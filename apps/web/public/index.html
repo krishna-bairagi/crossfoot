@@ -1,0 +1,352 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; style-src 'self'; img-src 'self' data: blob:; connect-src 'none'; base-uri 'none'; form-action 'none'" />
+  <title>Crossfoot — Zero-Upload PDF ↔ Excel Financial Tick-and-Tie Studio</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230f172a'/%3E%3Cpath d='M7 11h18M7 17h18M7 23h11M16 7v18' stroke='%2338bdf8' stroke-width='2.4' stroke-linecap='round'/%3E%3Ccircle cx='24' cy='23' r='3' fill='%2310b981'/%3E%3C/svg%3E" />
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">CF</div>
+        <div>
+          <div class="brand-title">
+            Crossfoot <span class="badge-pro">PDF &harr; Excel Studio</span>
+          </div>
+          <div class="brand-sub">Zero-upload financial tick-and-tie &middot; Rounding-interval math &middot; Mac &amp; Windows &middot; Free reviewer links</div>
+        </div>
+      </div>
+      <div class="topbar-actions">
+        <button id="privacy-pill-btn" class="privacy-pill" type="button" title="Click to inspect zero-upload proof">
+          <span class="dot-green"></span>
+          <span id="privacy-pill-text">0 KB uploaded &middot; Local Only</span>
+        </button>
+        <button id="pricing-btn" class="ghost-btn" type="button">Pricing ($29 Pass)</button>
+      </div>
+    </div>
+  </header>
+
+  <!-- Inline Error / Validation Banner (RT-08 / RT-20) -->
+  <section id="error-banner" class="error-banner hidden" role="alert">
+    <div class="error-banner-inner">
+      <span id="error-banner-text"></span>
+      <button id="close-error-banner" class="mini-btn" type="button">Dismiss</button>
+    </div>
+  </section>
+
+  <!-- Read-Only Zero-Seat Reviewer Banner (shown only when opened with #cf=... share link) -->
+  <section id="shared-review-banner" class="shared-banner hidden" aria-live="polite">
+    <div class="shared-banner-inner">
+      <div>
+        <strong>Zero-Seat Read-Only Reviewer View</strong>
+        <span id="shared-banner-meta"></span>
+      </div>
+      <button id="exit-shared-btn" class="mini-btn" type="button">Open Full Studio</button>
+    </div>
+  </section>
+
+  <!-- Read-Only Shared Manifest Table View -->
+  <main id="shared-review-main" class="container hidden">
+    <section class="panel">
+      <div class="panel-head">
+        <h2 id="shared-title">Verified Crossfoot Tie-Out Manifest</h2>
+        <span class="mono-pill" id="shared-hashes"></span>
+      </div>
+      <div id="shared-kpis" class="kpi-strip"></div>
+      <div class="table-scroll">
+        <table class="audit-table">
+          <thead>
+            <tr>
+              <th>Status</th>
+              <th>ID</th>
+              <th>Line Item</th>
+              <th>PDF Source</th>
+              <th>Excel Ref</th>
+              <th>Mathematical Proof</th>
+              <th>Sign-Off</th>
+            </tr>
+          </thead>
+          <tbody id="shared-tbody"></tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+
+  <!-- Primary Interactive Studio -->
+  <main id="studio-main" class="container">
+    <!-- Pack Selector + BYOD Upload Bar -->
+    <section class="pack-bar">
+      <div class="pack-bar-top">
+        <div class="eyebrow">Instant Financial Deal Packs (Real Binary PDF + Real .xlsx)</div>
+        <div class="byod-controls">
+          <label class="upload-btn">
+            <span>Drop / Upload PDF</span>
+            <input type="file" id="upload-pdf" accept=".pdf,application/pdf" />
+          </label>
+          <label class="upload-btn">
+            <span>Drop / Upload .xlsx or .csv</span>
+            <input type="file" id="upload-xlsx" accept=".xlsx,.csv,.tsv" />
+          </label>
+        </div>
+      </div>
+      <div class="pack-grid" id="pack-grid"></div>
+    </section>
+
+    <!-- Scanned PDF / Warnings Banner -->
+    <section id="warning-banner" class="warning-banner hidden" role="alert"></section>
+
+    <!-- Executive KPI Strip -->
+    <section class="kpi-strip" id="kpi-strip" aria-live="polite">
+      <div class="kpi-card kpi-red">
+        <div class="kpi-label">Red Breaks</div>
+        <div class="kpi-val" id="kpi-red">0</div>
+        <div class="kpi-sub" id="kpi-variance">$0 variance</div>
+      </div>
+      <div class="kpi-card kpi-amber">
+        <div class="kpi-label">Amber Reviews</div>
+        <div class="kpi-val" id="kpi-amber">0</div>
+        <div class="kpi-sub">Sign flips &amp; unmatched</div>
+      </div>
+      <div class="kpi-card kpi-green">
+        <div class="kpi-label">Verified / Rounding OK</div>
+        <div class="kpi-val" id="kpi-green">0</div>
+        <div class="kpi-sub" id="kpi-rounding">0 rounding-plausible</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label">Excel AST &amp; Footing</div>
+        <div class="kpi-val" id="kpi-ast">0</div>
+        <div class="kpi-sub" id="kpi-footing">0 PDF footing breaks</div>
+      </div>
+      <div class="kpi-card kpi-exports">
+        <div class="export-row">
+          <button id="export-xlsx-btn" class="primary-btn" type="button">Audited .xlsx</button>
+          <button id="export-pdf-btn" class="primary-btn secondary-blue" type="button">Tickmarked PDF</button>
+        </div>
+        <div class="export-row">
+          <button id="export-html-btn" class="mini-btn" type="button">Offline .html</button>
+          <button id="copy-share-btn" class="mini-btn" type="button">Free Reviewer Link</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Audit Policy & Interactive Toolbar -->
+    <section class="toolbar">
+      <div class="toolbar-group">
+        <label class="ctrl-label">
+          Materiality
+          <select id="materiality-select">
+            <option value="0">$0 (Exact)</option>
+            <option value="1000">$1,000</option>
+            <option value="10000">$10,000</option>
+            <option value="50000">$50,000</option>
+          </select>
+        </label>
+        <label class="ctrl-label">
+          Rounding
+          <select id="rounding-select">
+            <option value="half-away-from-zero">Half-Away-From-Zero</option>
+            <option value="half-to-even">Half-to-Even (Banker's)</option>
+            <option value="half-up">Half-Up</option>
+            <option value="truncate">Truncate</option>
+          </select>
+        </label>
+        <div class="filter-pills" id="filter-pills">
+          <button class="pill active" data-filter="ALL" type="button">All</button>
+          <button class="pill" data-filter="RED" type="button">Breaks</button>
+          <button class="pill" data-filter="AMBER" type="button">Review</button>
+          <button class="pill" data-filter="GREEN" type="button">Verified</button>
+        </div>
+      </div>
+      <div class="toolbar-group">
+        <button id="snip-mode-btn" class="mini-btn" type="button">Manual Drag-to-Snip: OFF</button>
+        <button id="rollover-btn" class="mini-btn hidden" type="button">Compare Prior Q3 (Rollover)</button>
+        <button id="save-recipe-btn" class="mini-btn" type="button">Save Recipe</button>
+      </div>
+    </section>
+
+    <!-- Rollover Comparison Drawer (shown when toggled on Rollover pack) -->
+    <section id="rollover-panel" class="panel rollover-panel hidden">
+      <div class="panel-head">
+        <h2>Q-over-Q Rollover Diff — Prior Restatements &amp; Persistent Overrides</h2>
+        <button id="close-rollover-btn" class="mini-btn" type="button">Close</button>
+      </div>
+      <div id="rollover-list" class="rollover-list"></div>
+    </section>
+
+    <!-- HERO SPLIT-PANE WORKSPACE WITH ANIMATED SVG LASER OVERLAY -->
+    <section class="split-stage" id="split-stage">
+      <!-- Single-focus SVG Laser Connector Overlay (coords synced on scroll/resize/zoom) -->
+      <svg id="laser-svg" class="laser-overlay" aria-hidden="true"></svg>
+
+      <!-- Left Pane: Real PDF Canvas Viewer + Bounding-Box Overlays -->
+      <div class="doc-pane pdf-pane">
+        <div class="pane-head">
+          <div class="pane-title">
+            <strong>PDF Source:</strong> <span id="pdf-filename" class="mono"></span>
+          </div>
+          <div class="pane-controls">
+            <button id="pdf-prev-btn" class="mini-btn" type="button">&lsaquo;</button>
+            <span id="pdf-page-label" class="mono-sm">Page 1 / 1</span>
+            <button id="pdf-next-btn" class="mini-btn" type="button">&rsaquo;</button>
+          </div>
+        </div>
+        <div class="pdf-viewport" id="pdf-viewport">
+          <div class="pdf-canvas-wrap" id="pdf-canvas-wrap">
+            <canvas id="pdf-canvas"></canvas>
+            <div id="pdf-bbox-layer" class="pdf-bbox-layer"></div>
+            <div id="snip-marquee" class="snip-marquee hidden"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Right Pane: Live Excel Model Grid + Formula Bar -->
+      <div class="doc-pane xlsx-pane">
+        <div class="pane-head">
+          <div class="pane-title">
+            <strong>Excel Model:</strong> <span id="xlsx-filename" class="mono"></span>
+          </div>
+          <div class="sheet-tabs" id="sheet-tabs"></div>
+        </div>
+        <div class="formula-bar">
+          <span id="formula-addr" class="formula-addr">A1</span>
+          <span class="formula-fx">fx</span>
+          <span id="formula-text" class="formula-text">Select a discrepancy or Excel cell to inspect formula AST</span>
+        </div>
+        <div class="xlsx-grid-wrap" id="xlsx-grid-wrap">
+          <table class="xlsx-table" id="xlsx-table"></table>
+        </div>
+      </div>
+    </section>
+
+    <!-- Bottom Triage Workbench & Reviewer Sign-Off -->
+    <section class="triage-grid">
+      <div class="panel">
+        <div class="panel-head">
+          <h2>Tie-Out Discrepancies, Footing &amp; Excel AST Findings</h2>
+          <span id="triage-count" class="mono-sm"></span>
+        </div>
+        <div id="findings-list" class="findings-list"></div>
+      </div>
+
+      <aside class="panel signoff-panel">
+        <div class="panel-head">
+          <h2>Active Proof &amp; Reviewer Sign-Off</h2>
+        </div>
+        <div id="active-proof-box" class="proof-box">
+          <div class="proof-title" id="proof-title">Click any discrepancy to fire the laser connector</div>
+          <div class="proof-math mono" id="proof-math"></div>
+          <div class="proof-detail" id="proof-detail"></div>
+        </div>
+
+        <form id="signoff-form" class="signoff-form">
+          <h3>Auditor Sign-Off Trail (carried into .xlsx &amp; PDF exports)</h3>
+          <div class="signoff-row">
+            <input id="signoff-initials" type="text" maxlength="6" placeholder="Initials (e.g. KB)" required />
+            <select id="signoff-decision">
+              <option value="APPROVED">Approve / Confirmed</option>
+              <option value="FLAGGED_FOR_CLIENT">Flag for Client</option>
+              <option value="DISMISSED">Dismiss (Immaterial)</option>
+            </select>
+          </div>
+          <input id="signoff-note" type="text" maxlength="120" placeholder="Audit note (e.g. Confirmed with controller)" />
+          <button class="primary-btn" type="submit">Record Sign-Off</button>
+        </form>
+
+        <div class="highlights-box">
+          <h3>What Crossfoot Caught In This Pack</h3>
+          <ul id="pack-highlights"></ul>
+        </div>
+      </aside>
+    </section>
+  </main>
+
+  <!-- Manual Snip Input Modal (RT-10: scanned PDF / non-text region capture without fabricated defaults) -->
+  <div id="snip-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="snip-modal-title">
+    <div class="modal-card">
+      <div class="panel-head">
+        <h2 id="snip-modal-title">Manual Snip — Enter Observed PDF Figure</h2>
+        <button id="close-snip-modal" class="mini-btn" type="button">Cancel</button>
+      </div>
+      <p class="modal-sub">No digital text token was detected inside your dragged region (e.g. scanned/image-only PDF). Enter the exact printed figure and table scale, then click the target Excel cell.</p>
+      <form id="snip-modal-form" class="signoff-form">
+        <label class="ctrl-label">Line Item Label
+          <input id="snip-label" type="text" maxlength="80" placeholder="e.g. Total Revenue (p.1)" required />
+        </label>
+        <div class="signoff-row">
+          <label class="ctrl-label">Printed Value
+            <input id="snip-raw" type="text" maxlength="40" placeholder="e.g. $48,250" required />
+          </label>
+          <label class="ctrl-label">Table Scale
+            <select id="snip-scale">
+              <option value="1">$1 (Units)</option>
+              <option value="1000">$K (Thousands)</option>
+              <option value="1000000">$M (Millions)</option>
+              <option value="1000000000">$B (Billions)</option>
+            </select>
+          </label>
+        </div>
+        <button class="primary-btn" type="submit">Continue — Click Target Excel Cell</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- Privacy Proof Modal -->
+  <div id="privacy-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="privacy-modal-title">
+    <div class="modal-card">
+      <div class="panel-head">
+        <h2 id="privacy-modal-title">Zero-Upload Privacy Proof (Verifiable in DevTools)</h2>
+        <button id="close-privacy-modal" class="mini-btn" type="button">Close</button>
+      </div>
+      <p>Crossfoot enforces <code>Content-Security-Policy: connect-src 'none'</code> at the HTTP header level. Your PDFs and Excel models are parsed strictly inside browser RAM — zero bytes are ever transmitted to any server.</p>
+      <div class="proof-metrics mono" id="privacy-proof-metrics"></div>
+      <ul class="modal-list">
+        <li><strong>Mode A — Local-Only Offline Export:</strong> Surgical <code>.xlsx</code>, tickmarked <code>pdf-lib</code> PDF, and single-file offline <code>.html</code> workpaper never touch a server.</li>
+        <li><strong>Mode B — Zero-Seat <code>#cf=</code> Reviewer Link:</strong> Compresses ONLY findings metadata + SHA-256 hashes of your source files into the URL fragment (never sent in HTTP requests, capped at 24 KB).</li>
+      </ul>
+    </div>
+  </div>
+
+  <!-- Pricing Modal -->
+  <div id="pricing-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="pricing-modal-title">
+    <div class="modal-card modal-wide">
+      <div class="panel-head">
+        <h2 id="pricing-modal-title">Simple Pricing — Zero Annual Seat Minimums &amp; Free Reviewer Links</h2>
+        <button id="close-pricing-modal" class="mini-btn" type="button">Close</button>
+      </div>
+      <p class="modal-sub">DataSnipper charges ~$1,500–$2,000/seat/yr behind a sales call, requires Windows Excel, and locks reviewers behind paid seats. Crossfoot works on Mac &amp; Windows in any browser.</p>
+      <div class="pricing-grid">
+        <div class="price-tier">
+          <div class="tier-name">Free Diagnostic</div>
+          <div class="tier-price">$0</div>
+          <p>Instant zero-upload tie-outs on up to 25 pages + unlimited free read-only reviewer links.</p>
+        </div>
+        <div class="price-tier featured">
+          <div class="tier-name">Deal-Pack Pass</div>
+          <div class="tier-price">$29 <span>/ 30 days</span></div>
+          <p>One-off board pack, fundraise, or busy-season audit pass. Unlimited pages, surgical .xlsx &amp; tickmarked PDF exports.</p>
+        </div>
+        <div class="price-tier">
+          <div class="tier-name">Solo Pro</div>
+          <div class="tier-price">$49 <span>/ mo</span></div>
+          <p>Unlimited local packs, saved Mapping Recipes, Q-over-Q Rollover Diff &amp; custom materiality presets.</p>
+        </div>
+        <div class="price-tier">
+          <div class="tier-name">Team / Firm</div>
+          <div class="tier-price">$199 <span>/ mo</span></div>
+          <p>5 editors + unlimited FREE read-only reviewers, white-label exception memos &amp; shared client recipes.</p>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <footer class="footer">
+    <div><strong>Crossfoot v1.0.0</strong> &mdash; Automated mathematical tie-out (not a GAAP audit opinion or attestation). 100% client-side verification (<code>CSP connect-src 'none'</code>).</div>
+  </footer>
+
+  <script type="module" src="./main.js"></script>
+</body>
+</html>

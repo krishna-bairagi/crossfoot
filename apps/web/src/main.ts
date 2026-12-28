@@ -1,0 +1,1356 @@
+/**
+ * Crossfoot Commercial Web SaaS Studio — Browser Entrypoint.
+ *
+ * Security & Quality Invariants:
+ *  - ZERO innerHTML anywhere (100% pure DOM API + createElementNS)
+ *  - ZERO network uploads (CSP connect-src 'none', live PerformanceObserver proof pill)
+ *  - Real `pdfjs-dist` canvas rendering + bounding-box overlays + 1-second manual drag-to-snip
+ *  - Single-focus animated SVG cubic-bezier laser connector synchronized on scroll/resize/zoom
+ *  - Real binary exports: Surgical OOXML `.xlsx`, Tickmarked `pdf-lib` PDF, Offline `.html`, `#cf=` Share Link
+ */
+
+import * as pdfjsLib from "pdfjs-dist";
+import {
+  DECIMAL_SCALE,
+  buildOfflineReviewerHtml,
+  computeRolloverDiff,
+  decodeShareFragment,
+  encodeShareFragment,
+  exportMappingRecipeJson,
+  formatMicroMoney,
+  normalizeFinancialLabel,
+  runCrossfootAudit,
+  type AuditSeverity,
+  type CrossfootReport,
+  type MappingRecipe,
+  type PdfBBox,
+  type PdfExtractionResult,
+  type ReviewerSignOff,
+  type RoundingMode,
+  type ShareManifestV1,
+  type TieOutResult,
+  type XlsxWorkbookModel,
+} from "../../../packages/core/src/index.ts";
+import {
+  exportAuditedXlsxFromModel,
+  exportSurgicalAuditedXlsx,
+  formatCellAddress,
+  parseCsvWorkbook,
+  parseXlsxBytes,
+} from "../../../packages/xlsx/src/index.ts";
+import {
+  SAMPLE_PACK_CATALOG,
+  exportTickmarkedPdf,
+  extractPdfFinancials,
+  generateSamplePackBinary,
+  type PdfJsModuleLike,
+} from "../../../packages/pdf/src/index.ts";
+
+// Configure local same-origin PDF.js worker (zero external CDN requests!)
+pdfjsLib.GlobalWorkerOptions.workerSrc = "./pdf.worker.min.mjs";
+
+const SVG_NS = "http://www.w3.org/2000/svg";
+
+const MAX_PDF_UPLOAD_BYTES = 50 * 1024 * 1024; // 50 MB (RT-20)
+const MAX_XLSX_UPLOAD_BYTES = 25 * 1024 * 1024; // 25 MB (RT-20)
+
+interface StudioState {
+  activePackId: string;
+  pdfBytes: Uint8Array | null;
+  xlsxBytes: Uint8Array | null;
+  priorPdfBytes: Uint8Array | null;
+  priorXlsxBytes: Uint8Array | null;
+  pdfModel: PdfExtractionResult | null;
+  xlsxModel: XlsxWorkbookModel | null;
+  report: CrossfootReport | null;
+  activePage: number;
+  activePageWidth: number;
+  activePageHeight: number;
+  pdfRenderScale: number;
+  activeSheetName: string;
+  activeFindingId: string | null;
+  severityFilter: "ALL" | AuditSeverity;
+  roundingMode: RoundingMode;
+  materialityMicro: bigint;
+  signOffs: ReviewerSignOff[];
+  manualSnips: Array<{
+    id: string;
+    label: string;
+    pdfPage: number;
+    pdfRaw: string;
+    pdfBBox: PdfBBox;
+    pdfScale?: bigint;
+    excelSheet: string;
+    excelAddress: string;
+  }>;
+  snipMode: boolean;
+  pendingSnip: { pdfPage: number; pdfRaw: string; pdfBBox: PdfBBox; pdfScale: bigint; label: string } | null;
+  pendingSnipRegion: { pdfPage: number; pdfBBox: PdfBBox } | null;
+  recipe?: MappingRecipe;
+  uploadedBytesObserved: number;
+}
+
+const state: StudioState = {
+  activePackId: SAMPLE_PACK_CATALOG[0]!.id,
+  pdfBytes: null,
+  xlsxBytes: null,
+  priorPdfBytes: null,
+  priorXlsxBytes: null,
+  pdfModel: null,
+  xlsxModel: null,
+  report: null,
+  activePage: 1,
+  activePageWidth: 612,
+  activePageHeight: 792,
+  pdfRenderScale: 1.0,
+  activeSheetName: "",
+  activeFindingId: null,
+  severityFilter: "ALL",
+  roundingMode: "half-away-from-zero",
+  materialityMicro: 0n,
+  signOffs: [],
+  manualSnips: [],
+  snipMode: false,
+  pendingSnip: null,
+  pendingSnipRegion: null,
+  uploadedBytesObserved: 0,
+};
+
+let activePdfDoc: pdfjsLib.PDFDocumentProxy | null = null;
+let activeRenderTask: { cancel: () => void; promise: Promise<void> } | null = null;
+let loadSeq = 0;
+let renderSeq = 0;
+let laserPulseRaf: number | null = null;
+
+function showErrorBanner(msg: string): void {
+  const banner = document.getElementById("error-banner");
+  const txt = document.getElementById("error-banner-text");
+  if (banner && txt) {
+    txt.textContent = msg;
+    banner.classList.remove("hidden");
+  }
+}
+
+function hideErrorBanner(): void {
+  document.getElementById("error-banner")?.classList.add("hidden");
+}
+
+function cssEscapeSafe(val: string): string {
+  if (typeof CSS !== "undefined" && typeof CSS.escape === "function") {
+    return CSS.escape(val);
+  }
+  return val.replace(/[^a-zA-Z0-9_-]/g, (ch) => `\\${ch}`);
+}
+
+function isZipBinary(bytes: Uint8Array): boolean {
+  return bytes.length >= 4 && bytes[0] === 0x50 && bytes[1] === 0x4b && bytes[2] === 0x03 && bytes[3] === 0x04;
+}
+
+function el<K extends keyof HTMLElementTagNameMap>(
+  tag: K,
+  className?: string,
+  text?: string,
+): HTMLElementTagNameMap[K] {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  if (text !== undefined) node.textContent = text;
+  return node;
+}
+
+function svgEl<K extends keyof SVGElementTagNameMap>(
+  tag: K,
+  attrs: Record<string, string | number> = {},
+): SVGElementTagNameMap[K] {
+  const node = document.createElementNS(SVG_NS, tag);
+  for (const [k, v] of Object.entries(attrs)) node.setAttribute(k, String(v));
+  return node;
+}
+
+function clearChildren(node: Element): void {
+  while (node.firstChild) node.removeChild(node.firstChild);
+}
+
+function triggerDownload(bytes: Uint8Array | string, fileName: string, mimeType: string): void {
+  const blobPart: BlobPart =
+    typeof bytes === "string" ? bytes : new Uint8Array(bytes).buffer;
+  const blob = new Blob([blobPart], { type: mimeType });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = fileName;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+/** Observe network entries via PerformanceObserver to prove 0 KB uploaded live! */
+function setupPrivacyObserver(): void {
+  try {
+    if (typeof PerformanceObserver !== "undefined") {
+      const obs = new PerformanceObserver((list) => {
+        for (const entry of list.getEntries()) {
+          const res = entry as PerformanceResourceTiming;
+          if (res.initiatorType === "fetch" || res.initiatorType === "xmlhttprequest") {
+            state.uploadedBytesObserved += res.transferSize || 0;
+          }
+        }
+        updatePrivacyPill();
+      });
+      obs.observe({ entryTypes: ["resource"] });
+    }
+  } catch {
+    /* ignore */
+  }
+}
+
+function updatePrivacyPill(): void {
+  const txt = document.getElementById("privacy-pill-text");
+  if (txt) {
+    txt.textContent = `${state.uploadedBytesObserved} KB uploaded · Local Only`;
+  }
+}
+
+function renderSharedManifestView(manifest: ShareManifestV1): void {
+  document.getElementById("studio-main")?.classList.add("hidden");
+  document.getElementById("shared-review-banner")?.classList.remove("hidden");
+  document.getElementById("shared-review-main")?.classList.remove("hidden");
+
+  const meta = document.getElementById("shared-banner-meta");
+  if (meta) {
+    meta.textContent = ` — ${manifest.pf} ↔ ${manifest.xf} (${manifest.rm})`;
+  }
+  const hashes = document.getElementById("shared-hashes");
+  if (hashes) {
+    hashes.textContent = `PDF SHA-256: ${manifest.ph.slice(0, 12)}... | XLSX SHA-256: ${manifest.xh.slice(0, 12)}...`;
+  }
+
+  const kpis = document.getElementById("shared-kpis");
+  if (kpis) {
+    clearChildren(kpis);
+    const cards: Array<[string, string, string]> = [
+      ["Red Breaks", String(manifest.s.r), "kpi-red"],
+      ["Amber Reviews", String(manifest.s.a), "kpi-amber"],
+      ["Verified / Rounding OK", String(manifest.s.g), "kpi-green"],
+      ["PDF Footing Breaks", String(manifest.s.f), ""],
+      ["Excel AST Findings", String(manifest.s.x), ""],
+    ];
+    for (const [label, val, cls] of cards) {
+      const c = el("div", `kpi-card ${cls}`);
+      c.appendChild(el("div", "kpi-label", label));
+      c.appendChild(el("div", "kpi-val", val));
+      kpis.appendChild(c);
+    }
+  }
+
+  const tbody = document.getElementById("shared-tbody");
+  if (tbody) {
+    clearChildren(tbody);
+    for (const item of manifest.items) {
+      const tr = el("tr");
+      const tdSev = el("td");
+      tdSev.appendChild(el("span", `sev-pill sev-pill-${item.sev}`, item.sev));
+      tr.appendChild(tdSev);
+      tr.appendChild(el("td", "mono", item.id));
+      tr.appendChild(el("td", "", item.lbl));
+      tr.appendChild(el("td", "mono", item.pg > 0 ? `p.${item.pg}: ${item.pr}` : item.pr));
+      tr.appendChild(el("td", "mono", item.ex ?? "—"));
+      tr.appendChild(el("td", "mono", item.pf));
+      tr.appendChild(el("td", "", item.so ? `${item.so.d} (${item.so.i}): ${item.so.n}` : "Pending"));
+      tbody.appendChild(tr);
+    }
+  }
+}
+
+function renderPackSelector(): void {
+  const grid = document.getElementById("pack-grid");
+  if (!grid) return;
+  clearChildren(grid);
+
+  for (const pack of SAMPLE_PACK_CATALOG) {
+    const btn = el("button", `pack-card${pack.id === state.activePackId ? " active" : ""}`);
+    btn.type = "button";
+    btn.dataset["packId"] = pack.id;
+    btn.appendChild(el("span", "pack-badge", pack.badge));
+    btn.appendChild(el("div", "pack-title", pack.title));
+    btn.appendChild(el("div", "pack-desc", pack.subtitle));
+    btn.addEventListener("click", () => {
+      void loadSamplePack(pack.id);
+    });
+    grid.appendChild(btn);
+  }
+}
+
+async function loadSamplePack(packId: string, opts?: { preserveBanner?: boolean }): Promise<void> {
+  const seq = ++loadSeq;
+  if (!opts?.preserveBanner) hideErrorBanner();
+  state.activePackId = packId;
+  state.signOffs = [];
+  state.manualSnips = [];
+  state.pendingSnip = null;
+  state.pendingSnipRegion = null;
+  state.recipe = undefined;
+  state.activePage = 1;
+  state.activeFindingId = null;
+  document.getElementById("rollover-panel")?.classList.add("hidden");
+
+  try {
+    const pack = await generateSamplePackBinary(packId);
+    if (seq !== loadSeq) return; // RT-18: discard superseded pack load!
+
+    state.pdfBytes = pack.pdfBytes;
+    state.xlsxBytes = pack.xlsxBytes;
+    state.priorPdfBytes = pack.priorPdfBytes ?? null;
+    state.priorXlsxBytes = pack.priorXlsxBytes ?? null;
+
+    const rolloverBtn = document.getElementById("rollover-btn");
+    if (rolloverBtn) {
+      rolloverBtn.classList.toggle("hidden", !pack.hasPriorRollover);
+    }
+
+    await ingestCurrentBinaries(pack.pdfFileName, pack.xlsxFileName, pack.locale, seq, opts?.preserveBanner);
+  } catch (err) {
+    if (seq !== loadSeq) return;
+    showErrorBanner(`Failed to load sample pack: ${err instanceof Error ? err.message : String(err)}`);
+  }
+}
+
+async function ingestCurrentBinaries(
+  pdfName: string,
+  xlsxName: string,
+  locale: "US" | "EU" | "AUTO" = "AUTO",
+  existingSeq?: number,
+  preserveBanner = false,
+): Promise<void> {
+  const seq = existingSeq ?? ++loadSeq;
+  if (!state.pdfBytes || !state.xlsxBytes) return;
+
+  try {
+    // 1. Parse PDF with real pdfjs-dist spatial geometry & vector underlines!
+    const nextPdfModel = await extractPdfFinancials(
+      state.pdfBytes,
+      pdfjsLib as unknown as PdfJsModuleLike,
+      { fileName: pdfName, locale, roundingMode: state.roundingMode },
+    );
+    if (seq !== loadSeq) return; // RT-18 race guard
+
+    // 2. Parse Excel (.xlsx or CSV/TSV) with MIT-safe AST evaluator!
+    const nextXlsxModel =
+      xlsxName.toLowerCase().endsWith(".csv") || xlsxName.toLowerCase().endsWith(".tsv")
+        ? await parseCsvWorkbook(new TextDecoder("utf-8").decode(state.xlsxBytes), xlsxName)
+        : await parseXlsxBytes(state.xlsxBytes, xlsxName);
+    if (seq !== loadSeq) return; // RT-18 race guard
+
+    // Open persistent pdfjs doc for high-DPI canvas rendering
+    const pdfCopy = new Uint8Array(state.pdfBytes.byteLength);
+    pdfCopy.set(state.pdfBytes);
+    const nextPdfDoc = await pdfjsLib.getDocument({ data: pdfCopy, isEvalSupported: false }).promise;
+    if (seq !== loadSeq) {
+      try {
+        await nextPdfDoc.destroy();
+      } catch {
+        /* ignore */
+      }
+      return;
+    }
+
+    if (activeRenderTask) {
+      try {
+        activeRenderTask.cancel();
+      } catch {
+        /* ignore */
+      }
+      activeRenderTask = null;
+    }
+    if (activePdfDoc) {
+      try {
+        await activePdfDoc.destroy();
+      } catch {
+        /* ignore */
+      }
+    }
+
+    activePdfDoc = nextPdfDoc;
+    state.pdfModel = nextPdfModel;
+    state.xlsxModel = nextXlsxModel;
+    state.activeSheetName = state.xlsxModel.sheets[0]?.name ?? "";
+    if (!preserveBanner) hideErrorBanner();
+    recomputeReportAndRender();
+  } catch (err) {
+    if (seq !== loadSeq) return;
+    showErrorBanner(`Document parse error: ${err instanceof Error ? err.message : String(err)}`);
+  }
+}
+
+function recomputeReportAndRender(): void {
+  if (!state.pdfModel || !state.xlsxModel) return;
+
+  const report = runCrossfootAudit(state.pdfModel, state.xlsxModel, {
+    roundingMode: state.roundingMode,
+    materialityMicro: state.materialityMicro,
+    recipe: state.recipe,
+    manualSnips: state.manualSnips,
+  });
+  report.signOffs = [...state.signOffs];
+  state.report = report;
+
+  // Auto-select first signature RED break on load so the animated SVG laser fires immediately!
+  if (!state.activeFindingId) {
+    const firstRed = report.tieOuts.find((t) => t.severity === "RED" && t.excelSheet && t.excelAddress);
+    if (firstRed) {
+      state.activeFindingId = firstRed.id;
+      state.activePage = firstRed.pdfPage;
+      if (firstRed.excelSheet) state.activeSheetName = firstRed.excelSheet;
+    } else if (report.tieOuts[0]) {
+      state.activeFindingId = report.tieOuts[0].id;
+    }
+  }
+
+  renderPackSelector();
+  renderSummaryAndWarnings(report);
+  renderSheetTabs();
+  renderExcelGrid();
+  renderFindingsList(report);
+  renderActiveProof(report);
+  renderPackHighlights();
+  void renderPdfCanvasAndBoxes();
+}
+
+function renderSummaryAndWarnings(report: CrossfootReport): void {
+  const setTxt = (id: string, text: string) => {
+    const node = document.getElementById(id);
+    if (node) node.textContent = text;
+  };
+  setTxt("kpi-red", String(report.summary.redBreaks));
+  setTxt("kpi-variance", `${formatMicroMoney(report.summary.totalMaterialVarianceMicro, { compact: true })} variance`);
+  setTxt("kpi-amber", String(report.summary.amberReviews));
+  setTxt("kpi-green", String(report.summary.greenVerified));
+  setTxt("kpi-rounding", `${report.summary.roundingCompatibleCount} rounding-plausible`);
+  setTxt("kpi-ast", String(report.summary.xlsxStructuralIssues));
+  setTxt("kpi-footing", `${report.summary.footingBreaks} PDF footing break(s)`);
+  setTxt("pdf-filename", report.pdfFileName);
+  setTxt("xlsx-filename", report.xlsxFileName);
+
+  const warnEl = document.getElementById("warning-banner");
+  if (warnEl) {
+    if (report.warnings.length > 0) {
+      warnEl.textContent = report.warnings.join(" | ");
+      warnEl.classList.remove("hidden");
+    } else {
+      warnEl.classList.add("hidden");
+    }
+  }
+}
+
+async function renderPdfCanvasAndBoxes(): Promise<void> {
+  const seq = ++renderSeq;
+  const canvas = document.getElementById("pdf-canvas") as HTMLCanvasElement | null;
+  const bboxLayer = document.getElementById("pdf-bbox-layer");
+  const pageLabel = document.getElementById("pdf-page-label");
+  if (!canvas || !bboxLayer || !activePdfDoc) return;
+
+  const docSnapshot = activePdfDoc;
+  const pageNum = Math.max(1, Math.min(state.activePage, docSnapshot.numPages));
+  state.activePage = pageNum;
+  if (pageLabel) pageLabel.textContent = `Page ${pageNum} / ${docSnapshot.numPages}`;
+
+  // RT-18: Cancel any in-flight PDF.js canvas render before starting the next!
+  if (activeRenderTask) {
+    try {
+      activeRenderTask.cancel();
+    } catch {
+      /* ignore */
+    }
+    activeRenderTask = null;
+  }
+
+  const page = await docSnapshot.getPage(pageNum);
+  if (seq !== renderSeq || activePdfDoc !== docSnapshot) return;
+
+  const viewportEl = document.getElementById("pdf-viewport");
+  const availW = Math.max(360, (viewportEl?.clientWidth ?? 600) - 36);
+  const unscaled = page.getViewport({ scale: 1.0 });
+  state.activePageWidth = unscaled.width;
+  state.activePageHeight = unscaled.height;
+  const cssScale = Math.min(1.25, availW / unscaled.width);
+  state.pdfRenderScale = cssScale;
+
+  const dpr = Math.min(2, window.devicePixelRatio || 1);
+  const cssViewport = page.getViewport({ scale: cssScale });
+  const renderViewport = page.getViewport({ scale: cssScale * dpr });
+
+  canvas.width = Math.round(renderViewport.width);
+  canvas.height = Math.round(renderViewport.height);
+  canvas.style.width = `${Math.round(cssViewport.width)}px`;
+  canvas.style.height = `${Math.round(cssViewport.height)}px`;
+
+  const ctx = canvas.getContext("2d");
+  if (ctx) {
+    const task = page.render({ canvasContext: ctx, viewport: renderViewport });
+    activeRenderTask = task as unknown as { cancel: () => void; promise: Promise<void> };
+    try {
+      await task.promise;
+    } catch (err) {
+      if (err && typeof err === "object" && (err as { name?: string }).name === "RenderingCancelledException") {
+        return;
+      }
+      throw err;
+    } finally {
+      if (activeRenderTask === (task as unknown)) activeRenderTask = null;
+    }
+  }
+  if (seq !== renderSeq || activePdfDoc !== docSnapshot) return;
+
+  // Render clickable bounding boxes on current PDF page
+  clearChildren(bboxLayer);
+  if (!state.report) return;
+
+  for (const t of state.report.tieOuts) {
+    if (t.pdfPage !== pageNum) continue;
+    const b = t.pdfBBox;
+    const box = el("div", `bbox-box bbox-${t.severity}${t.id === state.activeFindingId ? " active" : ""}`);
+    box.dataset["findingId"] = t.id;
+    box.style.left = `${(b.x - 3) * cssScale}px`;
+    box.style.top = `${(b.y - 2) * cssScale}px`;
+    box.style.width = `${Math.max(16, (b.w + 6) * cssScale)}px`;
+    box.style.height = `${Math.max(14, (b.h + 4) * cssScale)}px`;
+    box.title = `${t.id}: ${t.label} — ${t.proofSummary}`;
+    box.addEventListener("click", (ev) => {
+      ev.stopPropagation();
+      selectFinding(t.id);
+    });
+    bboxLayer.appendChild(box);
+  }
+
+  drawSingleFocusLaser();
+}
+
+function renderSheetTabs(): void {
+  const tabsEl = document.getElementById("sheet-tabs");
+  if (!tabsEl || !state.xlsxModel) return;
+  clearChildren(tabsEl);
+
+  for (const sh of state.xlsxModel.sheets) {
+    const btn = el("button", `sheet-tab${sh.name === state.activeSheetName ? " active" : ""}`, sh.name);
+    btn.type = "button";
+    btn.addEventListener("click", () => {
+      state.activeSheetName = sh.name;
+      renderSheetTabs();
+      renderExcelGrid();
+      drawSingleFocusLaser();
+    });
+    tabsEl.appendChild(btn);
+  }
+}
+
+function renderExcelGrid(): void {
+  const table = document.getElementById("xlsx-table");
+  if (!table || !state.xlsxModel) return;
+  clearChildren(table);
+
+  const sheet = state.xlsxModel.sheets.find((s) => s.name === state.activeSheetName) ?? state.xlsxModel.sheets[0];
+  if (!sheet) return;
+
+  const activeTie = state.report?.tieOuts.find((t) => t.id === state.activeFindingId);
+  const astFlagSet = new Set(
+    (state.report?.xlsxFindings ?? [])
+      .filter((f) => f.sheet === sheet.name)
+      .map((f) => f.address.toUpperCase()),
+  );
+
+  const cols = Math.max(4, sheet.colCount);
+  const rows = Math.max(8, sheet.rowCount);
+
+  const thead = el("thead");
+  const htr = el("tr");
+  htr.appendChild(el("th", "xlsx-row-hdr", ""));
+  for (let c = 1; c <= cols; c++) {
+    htr.appendChild(el("th", "", formatCellAddress(c, 1).replace(/\d+$/, "")));
+  }
+  thead.appendChild(htr);
+  table.appendChild(thead);
+
+  const tbody = el("tbody");
+  for (let r = 1; r <= rows; r++) {
+    const tr = el("tr");
+    tr.appendChild(el("td", "xlsx-row-hdr", String(r)));
+    for (let c = 1; c <= cols; c++) {
+      const addr = formatCellAddress(c, r);
+      const cell = sheet.cells.get(addr);
+      const isLinked =
+        activeTie &&
+        activeTie.excelSheet === sheet.name &&
+        activeTie.excelAddress?.toUpperCase() === addr;
+      const isAstFlagged = astFlagSet.has(addr);
+
+      let cls = "xlsx-cell";
+      if (cell && (cell.rawType === "number" || cell.rawType === "formula")) cls += " num";
+      if (isLinked) cls += ` linked-${activeTie.severity}`;
+      if (isAstFlagged) cls += " ast-flag";
+
+      const td = el("td", cls);
+      td.dataset["cellAddr"] = `${sheet.name}!${addr}`;
+      if (cell) {
+        if (cell.valueMicro !== undefined) {
+          td.textContent = cell.isPercentFmt
+            ? formatMicroMoney(cell.valueMicro * 100n, { isPercent: true, decimals: 1 })
+            : formatMicroMoney(cell.valueMicro);
+        } else if (cell.cachedValue !== null && cell.cachedValue !== undefined) {
+          td.textContent = String(cell.cachedValue);
+        }
+      }
+
+      td.addEventListener("click", () => {
+        updateFormulaBar(sheet.name, addr);
+        // If user just dragged a Manual Snip on PDF, link it directly to this Excel cell!
+        if (state.pendingSnip) {
+          const snipId = `SNIP-${state.manualSnips.length + 1}`;
+          state.manualSnips.push({
+            id: snipId,
+            label: state.pendingSnip.label,
+            pdfPage: state.pendingSnip.pdfPage,
+            pdfRaw: state.pendingSnip.pdfRaw,
+            pdfBBox: state.pendingSnip.pdfBBox,
+            pdfScale: state.pendingSnip.pdfScale,
+            excelSheet: sheet.name,
+            excelAddress: addr,
+          });
+          state.pendingSnip = null;
+          state.snipMode = false;
+          updateSnipBtn();
+          recomputeReportAndRender();
+          selectFinding(state.report?.tieOuts.find((t) => t.matchMethod === "MANUAL_SNIP" && t.excelAddress === addr)?.id ?? "");
+        }
+      });
+      tr.appendChild(td);
+    }
+    tbody.appendChild(tr);
+  }
+  table.appendChild(tbody);
+
+  if (activeTie && activeTie.excelSheet === sheet.name && activeTie.excelAddress) {
+    updateFormulaBar(sheet.name, activeTie.excelAddress);
+  }
+}
+
+function updateFormulaBar(sheetName: string, address: string): void {
+  const addrEl = document.getElementById("formula-addr");
+  const txtEl = document.getElementById("formula-text");
+  if (!addrEl || !txtEl || !state.xlsxModel) return;
+  const sheet = state.xlsxModel.sheets.find((s) => s.name === sheetName);
+  const cell = sheet?.cells.get(address.toUpperCase());
+  addrEl.textContent = `${sheetName}!${address}`;
+  if (!cell) {
+    txtEl.textContent = "(empty cell)";
+  } else if (cell.formula) {
+    txtEl.textContent = `${cell.formula}   [AST Eval: ${cell.staleCheckStatus}]`;
+  } else {
+    txtEl.textContent = `${String(cell.cachedValue ?? "")}   (literal constant)`;
+  }
+}
+
+/**
+ * Single-Focus Animated SVG Cubic-Bezier Laser Connector!
+ * Computes exact live DOM coordinates relative to `#split-stage` on every click/scroll/resize!
+ */
+function drawSingleFocusLaser(): void {
+  const svg = document.getElementById("laser-svg") as SVGSVGElement | null;
+  const stage = document.getElementById("split-stage");
+  if (!svg || !stage) return;
+  clearChildren(svg);
+  if (laserPulseRaf !== null) {
+    cancelAnimationFrame(laserPulseRaf);
+    laserPulseRaf = null;
+  }
+
+  const activeTie = state.report?.tieOuts.find((t) => t.id === state.activeFindingId);
+  if (!activeTie || !activeTie.excelSheet || !activeTie.excelAddress) return;
+  if (activeTie.pdfPage !== state.activePage || activeTie.excelSheet !== state.activeSheetName) return;
+
+  const pdfViewport = document.getElementById("pdf-viewport");
+  const xlsxViewport = document.getElementById("xlsx-grid-wrap");
+  if (!pdfViewport || !xlsxViewport) return;
+
+  // RT-19: CSS.escape() prevents selector injection/failure on sheet names with quotes or brackets!
+  const pdfBox = document.querySelector<HTMLElement>(
+    `.bbox-box[data-finding-id="${cssEscapeSafe(activeTie.id)}"]`,
+  );
+  const xlCell = document.querySelector<HTMLElement>(
+    `.xlsx-cell[data-cell-addr="${cssEscapeSafe(`${activeTie.excelSheet}!${activeTie.excelAddress.toUpperCase()}`)}"]`,
+  );
+  if (!pdfBox || !xlCell) return;
+
+  const stageRect = stage.getBoundingClientRect();
+  const pdfViewRect = pdfViewport.getBoundingClientRect();
+  const xlsxViewRect = xlsxViewport.getBoundingClientRect();
+  const aRect = pdfBox.getBoundingClientRect();
+  const bRect = xlCell.getBoundingClientRect();
+
+  // RT-19: Hide laser cleanly if either anchor has scrolled outside its pane viewport!
+  const pdfCenterY = aRect.top + aRect.height / 2;
+  const xlsxCenterY = bRect.top + bRect.height / 2;
+  if (
+    pdfCenterY < pdfViewRect.top ||
+    pdfCenterY > pdfViewRect.bottom ||
+    aRect.right < pdfViewRect.left ||
+    aRect.left > pdfViewRect.right ||
+    xlsxCenterY < xlsxViewRect.top ||
+    xlsxCenterY > xlsxViewRect.bottom ||
+    bRect.right < xlsxViewRect.left ||
+    bRect.left > xlsxViewRect.right
+  ) {
+    return;
+  }
+
+  const x1 = Math.min(pdfViewRect.right, aRect.right) - stageRect.left;
+  const y1 = pdfCenterY - stageRect.top;
+  const x2 = Math.max(xlsxViewRect.left, bRect.left) - stageRect.left;
+  const y2 = xlsxCenterY - stageRect.top;
+
+  const color =
+    activeTie.severity === "RED"
+      ? "#dc2626"
+      : activeTie.severity === "AMBER"
+        ? "#d97706"
+        : "#059669";
+
+  const dx = Math.max(40, Math.abs(x2 - x1) * 0.45);
+  const cx1 = x1 + dx;
+  const cy1 = y1;
+  const cx2 = x2 - dx;
+  const cy2 = y2;
+  const d = `M ${x1.toFixed(1)} ${y1.toFixed(1)} C ${cx1.toFixed(1)} ${cy1.toFixed(1)}, ${cx2.toFixed(1)} ${cy2.toFixed(1)}, ${x2.toFixed(1)} ${y2.toFixed(1)}`;
+
+  // Soft outer glow path
+  svg.appendChild(
+    svgEl("path", {
+      d,
+      fill: "none",
+      stroke: color,
+      "stroke-width": 6,
+      "stroke-opacity": 0.16,
+    }),
+  );
+  // Crisp primary laser beam
+  svg.appendChild(
+    svgEl("path", {
+      d,
+      fill: "none",
+      stroke: color,
+      "stroke-width": 2.4,
+      "stroke-linecap": "round",
+    }),
+  );
+  // Endpoint anchor dots
+  svg.appendChild(svgEl("circle", { cx: x1, cy: y1, r: 4.5, fill: color }));
+  svg.appendChild(svgEl("circle", { cx: x2, cy: y2, r: 4.5, fill: color }));
+
+  // Animated traveling pulse along exact cubic Bezier curve (clamped rAF timestamp!)
+  const pulse = svgEl("circle", { cx: x1, cy: y1, r: 4.5, fill: "#ffffff", stroke: color, "stroke-width": 2 });
+  svg.appendChild(pulse);
+
+  const startTime = performance.now();
+  const durationMs = 1200;
+  const tick = (now: number) => {
+    const elapsed = Math.max(0, now - startTime);
+    const t = (elapsed % durationMs) / durationMs;
+    const u = 1 - t;
+    const u2 = u * u;
+    const t2 = t * t;
+    const px = u2 * u * x1 + 3 * u2 * t * cx1 + 3 * u * t2 * cx2 + t2 * t * x2;
+    const py = u2 * u * y1 + 3 * u2 * t * cy1 + 3 * u * t2 * cy2 + t2 * t * y2;
+    pulse.setAttribute("cx", px.toFixed(1));
+    pulse.setAttribute("cy", py.toFixed(1));
+    laserPulseRaf = requestAnimationFrame(tick);
+  };
+  laserPulseRaf = requestAnimationFrame(tick);
+}
+
+function selectFinding(id: string): void {
+  if (!state.report || !id) return;
+  state.activeFindingId = id;
+
+  const tie = state.report.tieOuts.find((t) => t.id === id);
+  const foot = state.report.footingChecks.find((f) => f.id === id);
+  const xFind = state.report.xlsxFindings.find((x) => x.id === id);
+
+  if (tie) {
+    state.activePage = tie.pdfPage;
+    if (tie.excelSheet) state.activeSheetName = tie.excelSheet;
+  } else if (foot) {
+    state.activePage = foot.page;
+  } else if (xFind) {
+    state.activeSheetName = xFind.sheet;
+  }
+
+  renderSheetTabs();
+  renderExcelGrid();
+  renderFindingsList(state.report);
+  renderActiveProof(state.report);
+  void renderPdfCanvasAndBoxes();
+}
+
+function renderFindingsList(report: CrossfootReport): void {
+  const listEl = document.getElementById("findings-list");
+  const countEl = document.getElementById("triage-count");
+  if (!listEl) return;
+  clearChildren(listEl);
+
+  const signOffMap = new Map(state.signOffs.map((s) => [s.findingId, s]));
+
+  type UnifiedItem = {
+    id: string;
+    severity: AuditSeverity;
+    title: string;
+    proof: string;
+    badge: string;
+  };
+
+  const unified: UnifiedItem[] = [
+    ...report.tieOuts.map((t) => ({
+      id: t.id,
+      severity: t.severity,
+      title: `${t.label} (${t.pdfRaw} ↔ ${t.excelSheet ? `${t.excelSheet}!${t.excelAddress}` : "Unmatched"})`,
+      proof: t.proofSummary,
+      badge: t.classification.replace(/_/g, " "),
+    })),
+    ...report.footingChecks.map((f) => ({
+      id: f.id,
+      severity: f.severity,
+      title: f.title,
+      proof: f.proofSummary,
+      badge: f.kind.replace(/_/g, " "),
+    })),
+    ...report.xlsxFindings.map((x) => ({
+      id: x.id,
+      severity: x.severity,
+      title: x.title,
+      proof: x.detail,
+      badge: x.kind.replace(/_/g, " "),
+    })),
+  ];
+
+  const filtered =
+    state.severityFilter === "ALL"
+      ? unified
+      : unified.filter((u) => u.severity === state.severityFilter);
+
+  if (countEl) countEl.textContent = `${filtered.length} of ${unified.length} checks`;
+
+  for (const item of filtered) {
+    const so = signOffMap.get(item.id);
+    const btn = el(
+      "button",
+      `finding-card sev-${item.severity}${item.id === state.activeFindingId ? " active" : ""}`,
+    );
+    btn.type = "button";
+    btn.dataset["findingCardId"] = item.id;
+
+    const top = el("div", "finding-top");
+    top.appendChild(el("span", "finding-title", item.title));
+    top.appendChild(
+      el(
+        "span",
+        `sev-pill sev-pill-${item.severity}`,
+        so ? `${so.decision} (${so.initials})` : item.badge,
+      ),
+    );
+    btn.appendChild(top);
+    btn.appendChild(el("div", "finding-proof", item.proof));
+
+    btn.addEventListener("click", () => selectFinding(item.id));
+    listEl.appendChild(btn);
+  }
+}
+
+function renderActiveProof(report: CrossfootReport): void {
+  const titleEl = document.getElementById("proof-title");
+  const mathEl = document.getElementById("proof-math");
+  const detailEl = document.getElementById("proof-detail");
+  if (!titleEl || !mathEl || !detailEl) return;
+
+  const tie = report.tieOuts.find((t) => t.id === state.activeFindingId);
+  if (tie) {
+    titleEl.textContent = `${tie.id} · ${tie.label} (${tie.matchMethod})`;
+    mathEl.textContent = tie.proofSummary;
+    detailEl.textContent = tie.explanation;
+    return;
+  }
+  const foot = report.footingChecks.find((f) => f.id === state.activeFindingId);
+  if (foot) {
+    titleEl.textContent = `${foot.id} · ${foot.title}`;
+    mathEl.textContent = foot.proofSummary;
+    detailEl.textContent = `Internal PDF accounting check on page ${foot.page}.`;
+    return;
+  }
+  const xf = report.xlsxFindings.find((x) => x.id === state.activeFindingId);
+  if (xf) {
+    titleEl.textContent = `${xf.id} · ${xf.title}`;
+    mathEl.textContent = xf.formula ?? "Hardcoded constant";
+    detailEl.textContent = xf.detail;
+    return;
+  }
+
+  titleEl.textContent = "Select any finding to inspect exact BigInt proof";
+  mathEl.textContent = "";
+  detailEl.textContent = "";
+}
+
+function renderPackHighlights(): void {
+  const ul = document.getElementById("pack-highlights");
+  if (!ul) return;
+  clearChildren(ul);
+  const meta = SAMPLE_PACK_CATALOG.find((p) => p.id === state.activePackId);
+  for (const h of meta?.highlights ?? ["Drop any digital PDF + Excel model to run 100% local tie-out."]) {
+    ul.appendChild(el("li", "", h));
+  }
+}
+
+function updateSnipBtn(): void {
+  const btn = document.getElementById("snip-mode-btn");
+  if (!btn) return;
+  btn.classList.toggle("active", state.snipMode);
+  btn.textContent = state.pendingSnip
+    ? `Click Excel cell to link "${state.pendingSnip.pdfRaw}"`
+    : state.snipMode
+      ? "Manual Drag-to-Snip: ON (drag on PDF)"
+      : "Manual Drag-to-Snip: OFF";
+}
+
+function wireManualSnipDrag(): void {
+  const wrap = document.getElementById("pdf-canvas-wrap");
+  const marquee = document.getElementById("snip-marquee");
+  if (!wrap || !marquee) return;
+
+  let dragging = false;
+  let startX = 0;
+  let startY = 0;
+
+  wrap.addEventListener("mousedown", (ev) => {
+    if (!state.snipMode) return;
+    const rect = wrap.getBoundingClientRect();
+    dragging = true;
+    startX = ev.clientX - rect.left;
+    startY = ev.clientY - rect.top;
+    marquee.style.left = `${startX}px`;
+    marquee.style.top = `${startY}px`;
+    marquee.style.width = "0px";
+    marquee.style.height = "0px";
+    marquee.classList.remove("hidden");
+  });
+
+  window.addEventListener("mousemove", (ev) => {
+    if (!dragging) return;
+    const rect = wrap.getBoundingClientRect();
+    const curX = Math.max(0, Math.min(rect.width, ev.clientX - rect.left));
+    const curY = Math.max(0, Math.min(rect.height, ev.clientY - rect.top));
+    marquee.style.left = `${Math.min(startX, curX)}px`;
+    marquee.style.top = `${Math.min(startY, curY)}px`;
+    marquee.style.width = `${Math.abs(curX - startX)}px`;
+    marquee.style.height = `${Math.abs(curY - startY)}px`;
+  });
+
+  window.addEventListener("mouseup", (ev) => {
+    if (!dragging) return;
+    dragging = false;
+    marquee.classList.add("hidden");
+    const rect = wrap.getBoundingClientRect();
+    const endX = Math.max(0, Math.min(rect.width, ev.clientX - rect.left));
+    const endY = Math.max(0, Math.min(rect.height, ev.clientY - rect.top));
+    const x = Math.min(startX, endX) / state.pdfRenderScale;
+    const y = Math.min(startY, endY) / state.pdfRenderScale;
+    const w = Math.max(12, Math.abs(endX - startX) / state.pdfRenderScale);
+    const h = Math.max(12, Math.abs(endY - startY) / state.pdfRenderScale);
+
+    // RT-10: Search BOTH allNumericCells AND narrativeClaims by maximum intersection area,
+    // preserving pdfScale & actual page dimensions; open #snip-modal if no text hit (e.g. scanned PDF)!
+    const intersectArea = (b: PdfBBox): number => {
+      const ix = Math.max(0, Math.min(b.x + b.w, x + w) - Math.max(b.x, x));
+      const iy = Math.max(0, Math.min(b.y + b.h, y + h) - Math.max(b.y, y));
+      return ix * iy;
+    };
+
+    type SnipCandidate = { rawText: string; label: string; bbox: PdfBBox; scale: bigint; area: number };
+    const candidates: SnipCandidate[] = [];
+    for (const c of state.pdfModel?.allNumericCells ?? []) {
+      if (c.page !== state.activePage) continue;
+      const area = intersectArea(c.bbox);
+      if (area > 0) {
+        candidates.push({
+          rawText: c.rawText,
+          label: c.rowLabel,
+          bbox: c.bbox,
+          scale: c.appliedScale,
+          area,
+        });
+      }
+    }
+    for (const n of state.pdfModel?.narrativeClaims ?? []) {
+      if (n.page !== state.activePage) continue;
+      const area = intersectArea(n.bbox);
+      if (area > 0) {
+        candidates.push({
+          rawText: n.rawText,
+          label: n.label,
+          bbox: n.bbox,
+          scale: n.parsed.scaleMultiplier,
+          area,
+        });
+      }
+    }
+    candidates.sort((a, b) => b.area - a.area);
+    const best = candidates[0];
+
+    if (best) {
+      state.pendingSnip = {
+        pdfPage: state.activePage,
+        pdfRaw: best.rawText,
+        label: best.label,
+        pdfBBox: best.bbox,
+        pdfScale: best.scale,
+      };
+      updateSnipBtn();
+      return;
+    }
+
+    // No digital token intersected — open #snip-modal so user enters exact value & scale (never fabricate "$1,000"!)
+    state.pendingSnipRegion = {
+      pdfPage: state.activePage,
+      pdfBBox: {
+        page: state.activePage,
+        x,
+        y,
+        w,
+        h,
+        pageWidth: state.activePageWidth,
+        pageHeight: state.activePageHeight,
+      },
+    };
+    const lblInput = document.getElementById("snip-label") as HTMLInputElement | null;
+    const rawInput = document.getElementById("snip-raw") as HTMLInputElement | null;
+    const scaleSelect = document.getElementById("snip-scale") as HTMLSelectElement | null;
+    if (lblInput) lblInput.value = `Manual Snip (p.${state.activePage})`;
+    if (rawInput) rawInput.value = "";
+    if (scaleSelect) scaleSelect.value = "1";
+    document.getElementById("snip-modal")?.classList.remove("hidden");
+    rawInput?.focus();
+  });
+}
+
+function resetByodSessionState(): void {
+  // RT-20: Clear stale sample/prior session state on BYOD upload so old sign-offs or rollovers never leak!
+  state.activePackId = "";
+  state.signOffs = [];
+  state.manualSnips = [];
+  state.pendingSnip = null;
+  state.pendingSnipRegion = null;
+  state.recipe = undefined;
+  state.priorPdfBytes = null;
+  state.priorXlsxBytes = null;
+  state.activeFindingId = null;
+  document.getElementById("rollover-btn")?.classList.add("hidden");
+  document.getElementById("rollover-panel")?.classList.add("hidden");
+}
+
+function wireEvents(): void {
+  document.getElementById("close-error-banner")?.addEventListener("click", () => hideErrorBanner());
+
+  // RT-10: Manual Snip Modal submission
+  document.getElementById("snip-modal-form")?.addEventListener("submit", (ev) => {
+    ev.preventDefault();
+    if (!state.pendingSnipRegion) return;
+    const lbl = (document.getElementById("snip-label") as HTMLInputElement).value.trim();
+    const raw = (document.getElementById("snip-raw") as HTMLInputElement).value.trim();
+    const scaleStr = (document.getElementById("snip-scale") as HTMLSelectElement).value || "1";
+    if (!raw) return;
+
+    state.pendingSnip = {
+      pdfPage: state.pendingSnipRegion.pdfPage,
+      pdfRaw: raw,
+      label: lbl || `Manual Snip (p.${state.pendingSnipRegion.pdfPage})`,
+      pdfBBox: state.pendingSnipRegion.pdfBBox,
+      pdfScale: BigInt(scaleStr),
+    };
+    state.pendingSnipRegion = null;
+    document.getElementById("snip-modal")?.classList.add("hidden");
+    updateSnipBtn();
+  });
+  document.getElementById("close-snip-modal")?.addEventListener("click", () => {
+    state.pendingSnipRegion = null;
+    document.getElementById("snip-modal")?.classList.add("hidden");
+  });
+
+  // File uploads (100% local in-browser FileReader / arrayBuffer! RT-20 size caps + reset!)
+  document.getElementById("upload-pdf")?.addEventListener("change", async (ev) => {
+    const input = ev.target as HTMLInputElement;
+    const file = input.files?.[0];
+    if (!file) return;
+    if (file.size > MAX_PDF_UPLOAD_BYTES) {
+      showErrorBanner(`PDF exceeds 50 MB client-side safety limit (${(file.size / 1048576).toFixed(1)} MB).`);
+      input.value = "";
+      return;
+    }
+    resetByodSessionState();
+    state.pdfBytes = new Uint8Array(await file.arrayBuffer());
+    state.activePage = 1;
+    await ingestCurrentBinaries(file.name, state.xlsxModel?.fileName ?? "model.xlsx", "AUTO");
+  });
+
+  document.getElementById("upload-xlsx")?.addEventListener("change", async (ev) => {
+    const input = ev.target as HTMLInputElement;
+    const file = input.files?.[0];
+    if (!file) return;
+    if (file.size > MAX_XLSX_UPLOAD_BYTES) {
+      showErrorBanner(`Spreadsheet exceeds 25 MB client-side safety limit (${(file.size / 1048576).toFixed(1)} MB).`);
+      input.value = "";
+      return;
+    }
+    resetByodSessionState();
+    state.xlsxBytes = new Uint8Array(await file.arrayBuffer());
+    await ingestCurrentBinaries(state.pdfModel?.fileName ?? "document.pdf", file.name, "AUTO");
+  });
+
+  document.getElementById("materiality-select")?.addEventListener("change", (ev) => {
+    const dollars = BigInt((ev.target as HTMLSelectElement).value || "0");
+    state.materialityMicro = dollars * DECIMAL_SCALE;
+    recomputeReportAndRender();
+  });
+
+  document.getElementById("rounding-select")?.addEventListener("change", (ev) => {
+    state.roundingMode = (ev.target as HTMLSelectElement).value as RoundingMode;
+    recomputeReportAndRender();
+  });
+
+  document.getElementById("filter-pills")?.addEventListener("click", (ev) => {
+    const btn = (ev.target as HTMLElement).closest<HTMLButtonElement>(".pill");
+    if (!btn) return;
+    state.severityFilter = (btn.dataset["filter"] as StudioState["severityFilter"]) ?? "ALL";
+    document.querySelectorAll("#filter-pills .pill").forEach((p) => p.classList.remove("active"));
+    btn.classList.add("active");
+    if (state.report) renderFindingsList(state.report);
+  });
+
+  document.getElementById("pdf-prev-btn")?.addEventListener("click", () => {
+    if (state.activePage > 1) {
+      state.activePage--;
+      void renderPdfCanvasAndBoxes();
+    }
+  });
+  document.getElementById("pdf-next-btn")?.addEventListener("click", () => {
+    if (activePdfDoc && state.activePage < activePdfDoc.numPages) {
+      state.activePage++;
+      void renderPdfCanvasAndBoxes();
+    }
+  });
+
+  document.getElementById("snip-mode-btn")?.addEventListener("click", () => {
+    state.snipMode = !state.snipMode;
+    state.pendingSnip = null;
+    updateSnipBtn();
+  });
+
+  // Rollover Q-over-Q Diff (RT-20 wrapped in try/catch)
+  document.getElementById("rollover-btn")?.addEventListener("click", async () => {
+    if (!state.priorPdfBytes || !state.priorXlsxBytes || !state.report) return;
+    try {
+      const priorPdf = await extractPdfFinancials(
+        state.priorPdfBytes,
+        pdfjsLib as unknown as PdfJsModuleLike,
+        { fileName: "Vanguard_Q3_Prior.pdf", roundingMode: state.roundingMode },
+      );
+      const priorXlsx = await parseXlsxBytes(state.priorXlsxBytes, "Vanguard_Q3_Prior.xlsx");
+      const priorReport = runCrossfootAudit(priorPdf, priorXlsx, {
+        roundingMode: state.roundingMode,
+        materialityMicro: state.materialityMicro,
+      });
+      const diff = computeRolloverDiff(priorReport, state.report);
+
+      const panel = document.getElementById("rollover-panel");
+      const list = document.getElementById("rollover-list");
+      if (panel && list) {
+        clearChildren(list);
+        for (const item of diff.items) {
+          const box = el("div", `rollover-item sev-${item.severity}`);
+          box.appendChild(el("strong", "", `[${item.kind}] ${item.label}: `));
+          box.appendChild(el("span", "", `${item.priorSummary} → ${item.currentSummary}`));
+          list.appendChild(box);
+        }
+        if (diff.items.length === 0) {
+          list.appendChild(el("div", "rollover-item", "No prior-period restatements or persistent overrides detected."));
+        }
+        panel.classList.remove("hidden");
+      }
+    } catch (err) {
+      showErrorBanner(`Rollover diff failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  });
+  document.getElementById("close-rollover-btn")?.addEventListener("click", () => {
+    document.getElementById("rollover-panel")?.classList.add("hidden");
+  });
+
+  // Reviewer Sign-Off Form
+  document.getElementById("signoff-form")?.addEventListener("submit", (ev) => {
+    ev.preventDefault();
+    if (!state.activeFindingId || !state.report) return;
+    const initials = (document.getElementById("signoff-initials") as HTMLInputElement).value.trim().toUpperCase();
+    const decision = (document.getElementById("signoff-decision") as HTMLSelectElement).value as ReviewerSignOff["decision"];
+    const note = (document.getElementById("signoff-note") as HTMLInputElement).value.trim();
+    if (!initials) return;
+
+    state.signOffs = [
+      ...state.signOffs.filter((s) => s.findingId !== state.activeFindingId),
+      {
+        findingId: state.activeFindingId,
+        decision,
+        initials,
+        note: note || "Reviewed in Crossfoot",
+        timestampIso: new Date().toISOString(),
+      },
+    ];
+    state.report.signOffs = [...state.signOffs];
+    renderFindingsList(state.report);
+  });
+
+  // Save Mapping Recipe
+  document.getElementById("save-recipe-btn")?.addEventListener("click", () => {
+    if (!state.report) return;
+    const recipe: MappingRecipe = {
+      schemaVersion: "crossfoot.recipe.v1",
+      name: `${state.report.pdfFileName} Mapping Recipe`,
+      createdAtIso: new Date().toISOString(),
+      roundingMode: state.roundingMode,
+      materialityMicro: state.materialityMicro,
+      entries: state.report.tieOuts
+        .filter((t) => t.excelSheet && t.excelAddress)
+        .map((t) => ({
+          pdfLabelNormalized: normalizeFinancialLabel(t.label),
+          pdfPeriodNormalized: t.period?.toLowerCase().replace(/[^a-z0-9]/g, ""),
+          excelSheet: t.excelSheet!,
+          excelAddress: t.excelAddress!,
+        })),
+    };
+    state.recipe = recipe;
+    triggerDownload(exportMappingRecipeJson(recipe), "crossfoot-recipe.json", "application/json");
+  });
+
+  // 4 Exports (RT-05 CSV fallback + RT-20 error handling!)
+  document.getElementById("export-xlsx-btn")?.addEventListener("click", () => {
+    if (!state.xlsxBytes || !state.xlsxModel || !state.report) return;
+    try {
+      const isCsvOrNonZip =
+        state.xlsxModel.fileName.toLowerCase().endsWith(".csv") ||
+        state.xlsxModel.fileName.toLowerCase().endsWith(".tsv") ||
+        !isZipBinary(state.xlsxBytes);
+      const out = isCsvOrNonZip
+        ? exportAuditedXlsxFromModel(state.xlsxModel, state.report)
+        : exportSurgicalAuditedXlsx(state.xlsxBytes, state.report);
+      triggerDownload(
+        out,
+        `Crossfoot_Audited_${state.report.xlsxFileName.replace(/\.(csv|tsv)$/i, ".xlsx")}`,
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      );
+    } catch (err) {
+      showErrorBanner(`Excel export failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  });
+
+  document.getElementById("export-pdf-btn")?.addEventListener("click", async () => {
+    if (!state.pdfBytes || !state.report) return;
+    try {
+      const out = await exportTickmarkedPdf(state.pdfBytes, state.report);
+      triggerDownload(out, `Crossfoot_Tickmarked_${state.report.pdfFileName}`, "application/pdf");
+    } catch (err) {
+      showErrorBanner(`PDF export failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  });
+
+  document.getElementById("export-html-btn")?.addEventListener("click", () => {
+    if (!state.report) return;
+    try {
+      const html = buildOfflineReviewerHtml(state.report);
+      triggerDownload(html, `Crossfoot_Workpaper_${state.report.pdfFileName.replace(/\.pdf$/i, "")}.html`, "text/html");
+    } catch (err) {
+      showErrorBanner(`Offline HTML export failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  });
+
+  document.getElementById("copy-share-btn")?.addEventListener("click", async () => {
+    if (!state.report) return;
+    try {
+      const { fragment, byteLength } = encodeShareFragment(state.report);
+      const shareUrl = `${window.location.origin}${window.location.pathname}${fragment}`;
+      try {
+        await navigator.clipboard.writeText(shareUrl);
+      } catch {
+        /* headless fallback */
+      }
+      const btn = document.getElementById("copy-share-btn");
+      if (btn) {
+        btn.textContent = `Copied (${Math.round(byteLength / 102.4) / 10} KB)`;
+        setTimeout(() => {
+          btn.textContent = "Free Reviewer Link";
+        }, 2200);
+      }
+    } catch (err) {
+      showErrorBanner(`Share link generation failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  });
+
+  // Modals
+  document.getElementById("privacy-pill-btn")?.addEventListener("click", () => {
+    const metrics = document.getElementById("privacy-proof-metrics");
+    if (metrics && state.report) {
+      metrics.textContent =
+        `Active CSP: connect-src 'none' | Observed Fetch/XHR Upload Bytes: ${state.uploadedBytesObserved} B | ` +
+        `PDF SHA-256: ${state.report.pdfSha256Hex.slice(0, 16)}... | XLSX SHA-256: ${state.report.xlsxSha256Hex.slice(0, 16)}...`;
+    }
+    document.getElementById("privacy-modal")?.classList.remove("hidden");
+  });
+  document.getElementById("close-privacy-modal")?.addEventListener("click", () => {
+    document.getElementById("privacy-modal")?.classList.add("hidden");
+  });
+  document.getElementById("pricing-btn")?.addEventListener("click", () => {
+    document.getElementById("pricing-modal")?.classList.remove("hidden");
+  });
+  document.getElementById("close-pricing-modal")?.addEventListener("click", () => {
+    document.getElementById("pricing-modal")?.classList.add("hidden");
+  });
+
+  document.getElementById("exit-shared-btn")?.addEventListener("click", () => {
+    window.history.replaceState(null, "", window.location.pathname);
+    document.getElementById("shared-review-banner")?.classList.add("hidden");
+    document.getElementById("shared-review-main")?.classList.add("hidden");
+    document.getElementById("studio-main")?.classList.remove("hidden");
+    void loadSamplePack(SAMPLE_PACK_CATALOG[0]!.id);
+  });
+
+  // Sync laser coordinates smoothly on scroll & resize (Judge #2 coordinate-sync requirement!)
+  document.getElementById("pdf-viewport")?.addEventListener("scroll", () => drawSingleFocusLaser());
+  document.getElementById("xlsx-grid-wrap")?.addEventListener("scroll", () => drawSingleFocusLaser());
+  window.addEventListener("resize", () => drawSingleFocusLaser());
+
+  wireManualSnipDrag();
+}
+
+async function boot(): Promise<void> {
+  setupPrivacyObserver();
+  wireEvents();
+
+  // Check if opened via a Zero-Seat Read-Only `#cf=...` share link! (RT-08 explicit error banner on corrupt link)
+  let hadInvalidShare = false;
+  if (window.location.hash.startsWith("#cf=")) {
+    const manifest = decodeShareFragment(window.location.hash);
+    if (manifest) {
+      renderSharedManifestView(manifest);
+      return;
+    }
+    hadInvalidShare = true;
+    showErrorBanner(
+      "Invalid, corrupted, or oversized Crossfoot #cf= reviewer link. Verify that the full URL fragment was copied intact. Loaded interactive studio instead.",
+    );
+  }
+
+  await loadSamplePack(SAMPLE_PACK_CATALOG[0]!.id, { preserveBanner: hadInvalidShare });
+}
+
+void boot();

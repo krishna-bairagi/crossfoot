@@ -1,0 +1,378 @@
+/**
+ * Surgical OOXML `.xlsx` Exporter & Clean Real Binary `.xlsx` Builder!
+ *
+ * Hardened against RT-04, RT-05, RT-06, RT-17:
+ *  - RT-04: Preserves workbook XML namespace prefix (`<x:workbook>` / `<x:sheets>`) when patching!
+ *  - RT-05: Strips illegal XML 1.0 control chars in `escXml()`, guards missing `xl/workbook.xml`,
+ *           handles self-closing `<sheets/>`, ensures `xmlns:r` exists, deduplicates `_Crossfoot_Audit`
+ *           sheet name (<=31 chars), drops stale `xl/calcChain.xml` to prevent Excel repair dialogs,
+ *           and provides `exportAuditedXlsxFromModel()` for CSV/TSV uploads (ZERO crash on CSV!).
+ *  - RT-06: Uses `unzipOoxmlBounded()` against zip-bomb DoS!
+ *  - RT-17: Validates `Number.isFinite()` before emitting `<v>`!
+ */
+
+import { zipSync } from "fflate";
+import {
+  formatMicroMoney,
+  type CrossfootReport,
+  type XlsxWorkbookModel,
+} from "@crossfoot/core";
+import { formatCellAddress } from "./formula.ts";
+import { unzipOoxmlBounded } from "./reader.ts";
+
+const TEXT_ENCODER = new TextEncoder();
+const TEXT_DECODER = new TextDecoder("utf-8");
+
+/** Escape XML special chars AND strip XML 1.0 illegal control chars (`\x00-\x08`, `\x0B`, `\x0C`, `\x0E-\x1F`) (RT-05!). */
+function escXml(s: string): string {
+  return s
+    .replace(/[\x00-\x08\x0B\x0C\x0E-\x1F\uFFFE\uFFFF]/g, "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&apos;");
+}
+
+export interface SimpleCellInput {
+  value?: string | number;
+  formula?: string;
+  cachedValue?: number;
+  styleIdx?: number;
+}
+
+export interface SimpleSheetInput {
+  name: string;
+  rows: Array<Array<SimpleCellInput | string | number | null>>;
+}
+
+function buildWorksheetXmlFromRows(rows: SimpleSheetInput["rows"]): string {
+  const rowXmls: string[] = [];
+  for (let rIdx = 0; rIdx < rows.length; rIdx++) {
+    const r = rIdx + 1;
+    const row = rows[rIdx]!;
+    const cellXmls: string[] = [];
+    for (let cIdx = 0; cIdx < row.length; cIdx++) {
+      const raw = row[cIdx];
+      if (raw === null || raw === undefined) continue;
+      const addr = formatCellAddress(cIdx + 1, r);
+
+      let obj: SimpleCellInput;
+      if (typeof raw === "string" || typeof raw === "number") {
+        obj = { value: raw };
+      } else {
+        obj = raw;
+      }
+
+      const sAttr = obj.styleIdx ? ` s="${obj.styleIdx}"` : "";
+
+      if (obj.formula) {
+        const cleanF = obj.formula.startsWith("=") ? obj.formula.slice(1) : obj.formula;
+        const vNum =
+          obj.cachedValue !== undefined && Number.isFinite(obj.cachedValue)
+            ? obj.cachedValue
+            : typeof obj.value === "number" && Number.isFinite(obj.value)
+              ? obj.value
+              : undefined;
+        const vTag = vNum !== undefined ? `<v>${vNum}</v>` : "";
+        cellXmls.push(`<c r="${addr}"${sAttr}><f>${escXml(cleanF)}</f>${vTag}</c>`);
+      } else if (typeof obj.value === "number") {
+        // RT-17: Never emit `<v>NaN</v>` or `<v>Infinity</v>`!
+        if (!Number.isFinite(obj.value)) continue;
+        cellXmls.push(`<c r="${addr}"${sAttr}><v>${obj.value}</v></c>`);
+      } else if (typeof obj.value === "string") {
+        cellXmls.push(`<c r="${addr}" t="inlineStr"${sAttr}><is><t>${escXml(obj.value)}</t></is></c>`);
+      }
+    }
+    if (cellXmls.length > 0) {
+      rowXmls.push(`<row r="${r}">${cellXmls.join("")}</row>`);
+    }
+  }
+
+  return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
+  <sheetData>
+    ${rowXmls.join("\n    ")}
+  </sheetData>
+</worksheet>`;
+}
+
+export function buildCleanXlsxBytes(sheets: SimpleSheetInput[]): Uint8Array {
+  const files: Record<string, Uint8Array> = {};
+
+  const contentTypeOverrides = sheets
+    .map(
+      (_, i) =>
+        `<Override PartName="/xl/worksheets/sheet${i + 1}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`,
+    )
+    .join("\n  ");
+
+  files["[Content_Types].xml"] = TEXT_ENCODER.encode(`<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
+  <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
+  <Default Extension="xml" ContentType="application/xml"/>
+  <Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>
+  <Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>
+  ${contentTypeOverrides}
+</Types>`);
+
+  files["_rels/.rels"] = TEXT_ENCODER.encode(`<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+  <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/>
+</Relationships>`);
+
+  const sheetTags = sheets
+    .map((s, i) => `<sheet name="${escXml(s.name)}" sheetId="${i + 1}" r:id="rId${i + 1}"/>`)
+    .join("\n    ");
+
+  files["xl/workbook.xml"] = TEXT_ENCODER.encode(`<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
+  <sheets>
+    ${sheetTags}
+  </sheets>
+</workbook>`);
+
+  const sheetRels = sheets
+    .map(
+      (_, i) =>
+        `<Relationship Id="rId${i + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet${i + 1}.xml"/>`,
+    )
+    .join("\n  ");
+
+  files["xl/_rels/workbook.xml.rels"] = TEXT_ENCODER.encode(`<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+  ${sheetRels}
+  <Relationship Id="rId${sheets.length + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>
+</Relationships>`);
+
+  files["xl/styles.xml"] = TEXT_ENCODER.encode(`<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
+  <numFmts count="2">
+    <numFmt numFmtId="164" formatCode="$#,##0;($#,##0);&quot;-&quot;"/>
+    <numFmt numFmtId="165" formatCode="0.0%"/>
+  </numFmts>
+  <fonts count="2">
+    <font><sz val="11"/><name val="Calibri"/></font>
+    <font><b/><sz val="11"/><name val="Calibri"/></font>
+  </fonts>
+  <fills count="2">
+    <fill><patternFill patternType="none"/></fill>
+    <fill><patternFill patternType="gray125"/></fill>
+  </fills>
+  <borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders>
+  <cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>
+  <cellXfs count="4">
+    <xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>
+    <xf numFmtId="164" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/>
+    <xf numFmtId="165" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/>
+    <xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1"/>
+  </cellXfs>
+</styleSheet>`);
+
+  sheets.forEach((s, i) => {
+    files[`xl/worksheets/sheet${i + 1}.xml`] = TEXT_ENCODER.encode(buildWorksheetXmlFromRows(s.rows));
+  });
+
+  return zipSync(files, { level: 6 });
+}
+
+function buildAuditSheetRows(report: CrossfootReport): SimpleSheetInput["rows"] {
+  const auditRows: SimpleSheetInput["rows"] = [
+    ["Crossfoot Tie-Out Workpaper", `v${report.toolVersion}`, "Rounding Mode:", report.roundingMode],
+    ["PDF Source:", report.pdfFileName, "PDF SHA-256:", report.pdfSha256Hex.slice(0, 24)],
+    ["Excel Model:", report.xlsxFileName, "Excel SHA-256:", report.xlsxSha256Hex.slice(0, 24)],
+    ["Red Breaks", report.summary.redBreaks, "Amber Reviews", report.summary.amberReviews, "Verified / Rounding OK", report.summary.greenVerified],
+    [],
+    ["ID", "Severity", "Classification", "Line Item", "PDF Page", "PDF Raw", "Excel Ref", "Excel Formula", "Mathematical Proof", "Reviewer Sign-Off"],
+  ];
+
+  const signOffById = new Map(report.signOffs.map((s) => [s.findingId, s]));
+
+  for (const t of report.tieOuts) {
+    const so = signOffById.get(t.id);
+    auditRows.push([
+      t.id,
+      t.severity,
+      t.classification,
+      t.label,
+      t.pdfPage,
+      t.pdfRaw,
+      t.excelSheet && t.excelAddress ? `${t.excelSheet}!${t.excelAddress}` : "",
+      t.excelFormula ?? "",
+      t.proofSummary,
+      so ? `${so.decision} (${so.initials}): ${so.note}` : "Pending",
+    ]);
+  }
+
+  for (const f of report.footingChecks) {
+    const so = signOffById.get(f.id);
+    auditRows.push([
+      f.id,
+      f.severity,
+      f.kind,
+      f.title,
+      f.page,
+      formatMicroMoney(f.reportedTotalMicro),
+      "PDF Footing",
+      "",
+      f.proofSummary,
+      so ? `${so.decision} (${so.initials}): ${so.note}` : "Pending",
+    ]);
+  }
+
+  for (const x of report.xlsxFindings) {
+    const so = signOffById.get(x.id);
+    auditRows.push([
+      x.id,
+      x.severity,
+      x.kind,
+      `${x.sheet}!${x.address} (${x.rowLabel})`,
+      0,
+      "",
+      `${x.sheet}!${x.address}`,
+      x.formula ?? "Hardcoded",
+      `${x.title} — ${x.detail}`,
+      so ? `${so.decision} (${so.initials}): ${so.note}` : "Pending",
+    ]);
+  }
+
+  const lastDataRow = Math.max(7, auditRows.length);
+  auditRows.push([]);
+  auditRows.push([
+    "LIVE CHECK",
+    { formula: `=COUNTIF(B7:B${lastDataRow},"RED")`, cachedValue: report.summary.redBreaks },
+    "Automated mathematical tie-out — not a GAAP audit opinion or attestation.",
+  ]);
+  return auditRows;
+}
+
+/** Fallback `.xlsx` exporter when source model was uploaded as CSV/TSV (RT-05: ZERO crash!). */
+export function exportAuditedXlsxFromModel(
+  model: XlsxWorkbookModel,
+  report: CrossfootReport,
+): Uint8Array {
+  const sheets: SimpleSheetInput[] = model.sheets.map((sh) => {
+    const rows: SimpleSheetInput["rows"] = [];
+    for (let r = 1; r <= sh.rowCount; r++) {
+      const row: Array<SimpleCellInput | string | number | null> = [];
+      for (let c = 1; c <= sh.colCount; c++) {
+        const cell = sh.cells.get(formatCellAddress(c, r));
+        if (!cell) {
+          row.push(null);
+        } else if (cell.formula) {
+          row.push({
+            formula: cell.formula,
+            cachedValue: typeof cell.cachedValue === "number" ? cell.cachedValue : undefined,
+            styleIdx: cell.isPercentFmt ? 2 : 1,
+          });
+        } else if (typeof cell.cachedValue === "number") {
+          row.push({ value: cell.cachedValue, styleIdx: cell.isPercentFmt ? 2 : 1 });
+        } else if (cell.cachedValue !== null && cell.cachedValue !== undefined) {
+          row.push(String(cell.cachedValue));
+        } else {
+          row.push(null);
+        }
+      }
+      rows.push(row);
+    }
+    return { name: sh.name.slice(0, 31), rows };
+  });
+  sheets.push({ name: "_Crossfoot_Audit", rows: buildAuditSheetRows(report) });
+  return buildCleanXlsxBytes(sheets);
+}
+
+/**
+ * Surgical OOXML Exporter (RT-04, RT-05, RT-06 hardened!).
+ */
+export function exportSurgicalAuditedXlsx(
+  originalXlsxBytes: Uint8Array,
+  report: CrossfootReport,
+): Uint8Array {
+  const files = unzipOoxmlBounded(originalXlsxBytes);
+  if (!files["xl/workbook.xml"] || !files["xl/_rels/workbook.xml.rels"] || !files["[Content_Types].xml"]) {
+    throw new Error("Invalid .xlsx archive: missing required OOXML root parts.");
+  }
+
+  const auditRows = buildAuditSheetRows(report);
+
+  let nextSheetNum = 1;
+  while (files[`xl/worksheets/sheet${nextSheetNum}.xml`]) nextSheetNum++;
+  const newSheetPath = `xl/worksheets/sheet${nextSheetNum}.xml`;
+
+  let workbookXml = TEXT_DECODER.decode(files["xl/workbook.xml"]!);
+  let relsXml = TEXT_DECODER.decode(files["xl/_rels/workbook.xml.rels"]!);
+  let ctXml = TEXT_DECODER.decode(files["[Content_Types].xml"]!);
+
+  // RT-04: Detect existing namespace prefix on `<x:workbook>` / `<x:sheets>`!
+  const nsPrefixMatch = /<([A-Za-z0-9_]+:)?workbook\b/.exec(workbookXml);
+  const pfx = nsPrefixMatch?.[1] ?? "";
+
+  // RT-05: Ensure `xmlns:r` is declared on `<workbook>` so `r:id` is always valid XML!
+  if (!/xmlns:r\s*=/.test(workbookXml)) {
+    workbookXml = workbookXml.replace(
+      new RegExp(`(<${pfx}workbook\\b[^>]*)(>)`),
+      `$1 xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"$2`,
+    );
+  }
+
+  // Extract all existing sheet names, max sheetId, and max rId cleanly
+  const existingNames = new Set<string>();
+  for (const m of workbookXml.matchAll(/name="([^"]+)"/g)) existingNames.add(m[1]!);
+
+  let maxSheetId = 0;
+  for (const m of workbookXml.matchAll(/sheetId="(\d+)"/g)) {
+    maxSheetId = Math.max(maxSheetId, Number.parseInt(m[1]!, 10));
+  }
+  let maxRid = 0;
+  for (const m of relsXml.matchAll(/Id="rId(\d+)"/g)) {
+    maxRid = Math.max(maxRid, Number.parseInt(m[1]!, 10));
+  }
+
+  const newSheetId = maxSheetId + 1;
+  const newRid = `rId${maxRid + 1}`;
+
+  // RT-05: Deterministic unique sheet name <= 31 chars
+  let auditSheetName = "_Crossfoot_Audit";
+  let suffixNum = 2;
+  while (existingNames.has(auditSheetName)) {
+    auditSheetName = `_Crossfoot_Audit_${suffixNum++}`.slice(0, 31);
+  }
+
+  files[newSheetPath] = TEXT_ENCODER.encode(buildWorksheetXmlFromRows(auditRows));
+
+  const newSheetTag = `<${pfx}sheet name="${escXml(auditSheetName)}" sheetId="${newSheetId}" r:id="${newRid}"/>`;
+  const closeSheetsRe = new RegExp(`</${pfx}sheets>`);
+  const selfCloseSheetsRe = new RegExp(`<${pfx}sheets\\s*/>`);
+  if (closeSheetsRe.test(workbookXml)) {
+    workbookXml = workbookXml.replace(closeSheetsRe, `  ${newSheetTag}\n  </${pfx}sheets>`);
+  } else if (selfCloseSheetsRe.test(workbookXml)) {
+    workbookXml = workbookXml.replace(selfCloseSheetsRe, `<${pfx}sheets>\n  ${newSheetTag}\n  </${pfx}sheets>`);
+  } else {
+    throw new Error("Unable to locate <sheets> element in xl/workbook.xml.");
+  }
+
+  // RT-05: Drop stale `xl/calcChain.xml` (plus its rel & Content_Types override) so Excel recalculates cleanly without repair prompts!
+  if (files["xl/calcChain.xml"]) {
+    delete files["xl/calcChain.xml"];
+    relsXml = relsXml.replace(/<(?:[A-Za-z0-9_]+:)?Relationship\b[^>]*Target="[^"]*calcChain\.xml"[^>]*\/>\s*/gi, "");
+    ctXml = ctXml.replace(/<(?:[A-Za-z0-9_]+:)?Override\b[^>]*PartName="\/xl\/calcChain\.xml"[^>]*\/>\s*/gi, "");
+  }
+
+  files["xl/workbook.xml"] = TEXT_ENCODER.encode(workbookXml);
+  files["xl/_rels/workbook.xml.rels"] = TEXT_ENCODER.encode(
+    relsXml.replace(
+      /<\/(?:[A-Za-z0-9_]+:)?Relationships>/,
+      (closeTag) =>
+        `  <Relationship Id="${newRid}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet${nextSheetNum}.xml"/>\n${closeTag}`,
+    ),
+  );
+  files["[Content_Types].xml"] = TEXT_ENCODER.encode(
+    ctXml.replace(
+      /<\/(?:[A-Za-z0-9_]+:)?Types>/,
+      (closeTag) =>
+        `  <Override PartName="/${newSheetPath}" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>\n${closeTag}`,
+    ),
+  );
+
+  return zipSync(files, { level: 6 });
+}

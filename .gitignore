@@ -1,0 +1,9 @@
+node_modules/
+.DS_Store
+*.log
+.env
+.env.*
+apps/web/public/main.js
+apps/web/public/pdf.worker.min.mjs
+dist/
+coverage/

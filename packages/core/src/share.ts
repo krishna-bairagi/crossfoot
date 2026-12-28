@@ -1,0 +1,398 @@
+/**
+ * Crossfoot Honest Zero-Upload Sharing & Offline Reviewer Exports.
+ *
+ * Hardened against RT-06, RT-08, RT-17:
+ *  - RT-06: Streaming `fflate.Inflate` aborts IMMEDIATELY if decompressed output exceeds 512 KB (zip-bomb proof!)
+ *  - RT-08: Strict full schema validation on every field & item of `#cf=` ShareManifestV1 (rejects malformed/null/bad-enum!)
+ *  - RT-17: Strict allowlist validation on `roundingMode` in `parseMappingRecipeJson`!
+ */
+
+import { Inflate, deflateSync } from "fflate";
+import { formatMicroMoney } from "./decimal.ts";
+import type {
+  CrossfootReport,
+  MappingRecipe,
+  ReviewerSignOff,
+  RoundingMode,
+  ShareManifestV1,
+} from "./types.ts";
+
+export const MAX_SHARE_FRAGMENT_CHARS = 24_000;
+const MAX_INFLATED_MANIFEST_BYTES = 512_000;
+
+const VALID_ROUNDING_MODES = new Set<RoundingMode>([
+  "half-away-from-zero",
+  "half-up",
+  "half-to-even",
+  "truncate",
+]);
+const VALID_SEVERITIES = new Set(["RED", "AMBER", "GREEN"]);
+
+const TEXT_ENCODER = new TextEncoder();
+const TEXT_DECODER = new TextDecoder("utf-8");
+
+export async function sha256HexBytes(bytes: Uint8Array): Promise<string> {
+  const digest = await globalThis.crypto.subtle.digest("SHA-256", bytes as BufferSource);
+  const arr = new Uint8Array(digest);
+  let out = "";
+  for (let i = 0; i < arr.length; i++) out += arr[i]!.toString(16).padStart(2, "0");
+  return out;
+}
+
+function bytesToBase64Url(bytes: Uint8Array): string {
+  let bin = "";
+  for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]!);
+  return btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+
+function base64UrlToBytes(b64u: string): Uint8Array | null {
+  if (!/^[A-Za-z0-9\-_]+$/.test(b64u)) return null;
+  const pad = b64u.length % 4 === 0 ? "" : "=".repeat(4 - (b64u.length % 4));
+  const b64 = b64u.replace(/-/g, "+").replace(/_/g, "/") + pad;
+  try {
+    const bin = atob(b64);
+    const out = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+    return out;
+  } catch {
+    return null;
+  }
+}
+
+/** Streaming bounded inflate that aborts BEFORE allocating > maxBytes (RT-06 zip-bomb proof!). */
+function inflateBounded(compressed: Uint8Array, maxBytes: number): Uint8Array | null {
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  let exceeded = false;
+  let errored = false;
+
+  const inflator = new Inflate((chunk) => {
+    if (exceeded) return;
+    total += chunk.byteLength;
+    if (total > maxBytes) {
+      exceeded = true;
+      throw new Error("Inflate output limit exceeded");
+    }
+    chunks.push(chunk);
+  });
+
+  try {
+    inflator.push(compressed, true);
+  } catch {
+    errored = true;
+  }
+  if (exceeded || errored) return null;
+
+  const out = new Uint8Array(total);
+  let offset = 0;
+  for (const c of chunks) {
+    out.set(c, offset);
+    offset += c.byteLength;
+  }
+  return out;
+}
+
+export function buildShareManifest(report: CrossfootReport): ShareManifestV1 {
+  const signOffById = new Map<string, ReviewerSignOff>();
+  for (const s of report.signOffs) signOffById.set(s.findingId, s);
+
+  const items: ShareManifestV1["items"] = [];
+  for (const t of report.tieOuts) {
+    const so = signOffById.get(t.id);
+    items.push({
+      id: t.id,
+      sev: t.severity,
+      cls: t.classification,
+      lbl: t.label.slice(0, 80),
+      pg: t.pdfPage,
+      pr: t.pdfRaw.slice(0, 32),
+      ex: t.excelSheet && t.excelAddress ? `${t.excelSheet}!${t.excelAddress}` : undefined,
+      pf: t.proofSummary.slice(0, 140),
+      so: so ? { d: so.decision, i: so.initials.slice(0, 8), n: so.note.slice(0, 100) } : undefined,
+    });
+  }
+  for (const f of report.footingChecks) {
+    const so = signOffById.get(f.id);
+    items.push({
+      id: f.id,
+      sev: f.severity,
+      cls: f.kind,
+      lbl: f.title.slice(0, 80),
+      pg: f.page,
+      pr: formatMicroMoney(f.reportedTotalMicro),
+      pf: f.proofSummary.slice(0, 140),
+      so: so ? { d: so.decision, i: so.initials.slice(0, 8), n: so.note.slice(0, 100) } : undefined,
+    });
+  }
+  for (const x of report.xlsxFindings) {
+    const so = signOffById.get(x.id);
+    items.push({
+      id: x.id,
+      sev: x.severity,
+      cls: x.kind,
+      lbl: `${x.sheet}!${x.address} (${x.rowLabel})`.slice(0, 80),
+      pg: 0,
+      pr: x.formula ?? "",
+      ex: `${x.sheet}!${x.address}`,
+      pf: x.title.slice(0, 140),
+      so: so ? { d: so.decision, i: so.initials.slice(0, 8), n: so.note.slice(0, 100) } : undefined,
+    });
+  }
+
+  return {
+    v: 1,
+    t: report.generatedAtIso,
+    rm: report.roundingMode,
+    pf: report.pdfFileName,
+    ph: report.pdfSha256Hex,
+    xf: report.xlsxFileName,
+    xh: report.xlsxSha256Hex,
+    s: {
+      r: report.summary.redBreaks,
+      a: report.summary.amberReviews,
+      g: report.summary.greenVerified,
+      f: report.summary.footingBreaks,
+      x: report.summary.xlsxStructuralIssues,
+    },
+    items,
+  };
+}
+
+export function encodeShareFragment(report: CrossfootReport): { fragment: string; byteLength: number } {
+  const manifest = buildShareManifest(report);
+  const raw = TEXT_ENCODER.encode(JSON.stringify(manifest));
+  const compressed = deflateSync(raw, { level: 9 });
+  const encoded = bytesToBase64Url(compressed);
+  if (encoded.length > MAX_SHARE_FRAGMENT_CHARS) {
+    throw new Error(
+      `Share manifest exceeded ${MAX_SHARE_FRAGMENT_CHARS} chars (${encoded.length}); use Offline HTML Bundle export instead.`,
+    );
+  }
+  return { fragment: `#cf=${encoded}`, byteLength: encoded.length };
+}
+
+function isPlainObject(v: unknown): v is Record<string, unknown> {
+  return Boolean(v) && typeof v === "object" && !Array.isArray(v);
+}
+
+/** Strict ShareManifestV1 decoder & validator (RT-06 & RT-08 hardened!). */
+export function decodeShareFragment(hash: string): ShareManifestV1 | null {
+  const clean = hash.startsWith("#") ? hash.slice(1) : hash;
+  if (!clean.startsWith("cf=")) return null;
+  const payload = clean.slice(3);
+  if (!payload || payload.length > MAX_SHARE_FRAGMENT_CHARS) return null;
+  const bytes = base64UrlToBytes(payload);
+  if (!bytes) return null;
+  const inflated = inflateBounded(bytes, MAX_INFLATED_MANIFEST_BYTES);
+  if (!inflated) return null;
+
+  try {
+    const parsed: unknown = JSON.parse(TEXT_DECODER.decode(inflated));
+    if (!isPlainObject(parsed)) return null;
+    if (parsed["v"] !== 1) return null;
+    if (
+      typeof parsed["t"] !== "string" ||
+      typeof parsed["pf"] !== "string" ||
+      typeof parsed["ph"] !== "string" ||
+      typeof parsed["xf"] !== "string" ||
+      typeof parsed["xh"] !== "string" ||
+      typeof parsed["rm"] !== "string" ||
+      !VALID_ROUNDING_MODES.has(parsed["rm"] as RoundingMode)
+    ) {
+      return null;
+    }
+    const s = parsed["s"];
+    if (
+      !isPlainObject(s) ||
+      typeof s["r"] !== "number" ||
+      !Number.isInteger(s["r"]) ||
+      typeof s["a"] !== "number" ||
+      !Number.isInteger(s["a"]) ||
+      typeof s["g"] !== "number" ||
+      !Number.isInteger(s["g"]) ||
+      typeof s["f"] !== "number" ||
+      !Number.isInteger(s["f"]) ||
+      typeof s["x"] !== "number" ||
+      !Number.isInteger(s["x"])
+    ) {
+      return null;
+    }
+    const items = parsed["items"];
+    if (!Array.isArray(items) || items.length > 2000) return null;
+    for (const item of items) {
+      if (!isPlainObject(item)) return null;
+      if (
+        typeof item["id"] !== "string" ||
+        typeof item["sev"] !== "string" ||
+        !VALID_SEVERITIES.has(item["sev"]) ||
+        typeof item["cls"] !== "string" ||
+        typeof item["lbl"] !== "string" ||
+        typeof item["pg"] !== "number" ||
+        !Number.isFinite(item["pg"]) ||
+        typeof item["pr"] !== "string" ||
+        typeof item["pf"] !== "string"
+      ) {
+        return null;
+      }
+      if (item["ex"] !== undefined && typeof item["ex"] !== "string") return null;
+      if (item["so"] !== undefined) {
+        const so = item["so"];
+        if (!isPlainObject(so) || typeof so["d"] !== "string" || typeof so["i"] !== "string" || typeof so["n"] !== "string") {
+          return null;
+        }
+      }
+    }
+    return parsed as unknown as ShareManifestV1;
+  } catch {
+    return null;
+  }
+}
+
+function escapeHtml(s: string): string {
+  return s
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+export function buildOfflineReviewerHtml(report: CrossfootReport): string {
+  const signOffMap = new Map<string, ReviewerSignOff>();
+  for (const s of report.signOffs) signOffMap.set(s.findingId, s);
+
+  const rowsHtml = [
+    ...report.tieOuts.map((t) => {
+      const so = signOffMap.get(t.id);
+      const badgeCls = t.severity === "RED" ? "red" : t.severity === "AMBER" ? "amber" : "green";
+      return `<tr>
+        <td><span class="badge ${badgeCls}">${escapeHtml(t.severity)}</span></td>
+        <td><strong>${escapeHtml(t.label)}</strong>${t.period ? `<br><small>${escapeHtml(t.period)}</small>` : ""}</td>
+        <td class="mono">p.${t.pdfPage}: ${escapeHtml(t.pdfRaw)}</td>
+        <td class="mono">${t.excelSheet ? `${escapeHtml(t.excelSheet)}!${escapeHtml(t.excelAddress ?? "")}` : "—"}</td>
+        <td class="mono">${escapeHtml(t.proofSummary)}</td>
+        <td>${so ? `${escapeHtml(so.decision)} (${escapeHtml(so.initials)}): ${escapeHtml(so.note)}` : "Pending"}</td>
+      </tr>`;
+    }),
+    ...report.footingChecks.map((f) => {
+      const so = signOffMap.get(f.id);
+      const badgeCls = f.severity === "RED" ? "red" : "green";
+      return `<tr>
+        <td><span class="badge ${badgeCls}">${escapeHtml(f.severity)}</span></td>
+        <td><strong>${escapeHtml(f.title)}</strong></td>
+        <td class="mono">p.${f.page}</td>
+        <td class="mono">PDF Footing</td>
+        <td class="mono">${escapeHtml(f.proofSummary)}</td>
+        <td>${so ? `${escapeHtml(so.decision)} (${escapeHtml(so.initials)})` : "Pending"}</td>
+      </tr>`;
+    }),
+    ...report.xlsxFindings.map((x) => {
+      const so = signOffMap.get(x.id);
+      const badgeCls = x.severity === "RED" ? "red" : "amber";
+      return `<tr>
+        <td><span class="badge ${badgeCls}">${escapeHtml(x.severity)}</span></td>
+        <td><strong>${escapeHtml(x.title)}</strong><br><small>${escapeHtml(x.detail)}</small></td>
+        <td class="mono">Excel AST</td>
+        <td class="mono">${escapeHtml(x.sheet)}!${escapeHtml(x.address)}</td>
+        <td class="mono">${escapeHtml(x.formula ?? "Hardcoded value")}</td>
+        <td>${so ? `${escapeHtml(so.decision)} (${escapeHtml(so.initials)})` : "Pending"}</td>
+      </tr>`;
+    }),
+  ].join("\n");
+
+  return `<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline';" />
+<title>Crossfoot Offline Tie-Out Memo — ${escapeHtml(report.pdfFileName)}</title>
+<style>
+  body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; color: #0f172a; background: #f8fafc; margin: 0; padding: 28px; }
+  .sheet { max-width: 1120px; margin: 0 auto; background: #fff; border: 1px solid #cbd5e1; border-radius: 12px; padding: 28px; }
+  h1 { margin: 0 0 6px; font-size: 22px; }
+  .meta { font-size: 12.5px; color: #475569; margin-bottom: 18px; font-family: ui-monospace, monospace; }
+  .kpis { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin-bottom: 20px; }
+  .kpi { border: 1px solid #e2e8f0; border-radius: 8px; padding: 12px; background: #f8fafc; }
+  .kpi-v { font-size: 22px; font-weight: 800; font-family: ui-monospace, monospace; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th, td { text-align: left; padding: 9px 10px; border-bottom: 1px solid #e2e8f0; vertical-align: top; }
+  th { background: #f1f5f9; font-size: 11.5px; text-transform: uppercase; letter-spacing: 0.04em; color: #334155; }
+  .mono { font-family: ui-monospace, monospace; font-size: 12px; }
+  .badge { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 700; font-family: ui-monospace, monospace; }
+  .red { background: #fef2f2; color: #b91c1c; border: 1px solid #fecaca; }
+  .amber { background: #fffbeb; color: #b45309; border: 1px solid #fde68a; }
+  .green { background: #ecfdf5; color: #047857; border: 1px solid #a7f3d0; }
+  .disclaimer { margin-top: 20px; font-size: 11.5px; color: #64748b; border-top: 1px solid #e2e8f0; padding-top: 12px; }
+</style>
+</head>
+<body>
+<div class="sheet">
+  <h1>Crossfoot Tie-Out Workpaper Memo</h1>
+  <div class="meta">
+    PDF: ${escapeHtml(report.pdfFileName)} (SHA-256: ${escapeHtml(report.pdfSha256Hex.slice(0, 16))}...) |
+    Model: ${escapeHtml(report.xlsxFileName)} (SHA-256: ${escapeHtml(report.xlsxSha256Hex.slice(0, 16))}...) |
+    Rounding: ${escapeHtml(report.roundingMode)} | Generated: ${escapeHtml(report.generatedAtIso)}
+  </div>
+  <div class="kpis">
+    <div class="kpi"><div>Red Breaks</div><div class="kpi-v">${report.summary.redBreaks}</div></div>
+    <div class="kpi"><div>Amber Reviews</div><div class="kpi-v">${report.summary.amberReviews}</div></div>
+    <div class="kpi"><div>Verified / Rounding OK</div><div class="kpi-v">${report.summary.greenVerified}</div></div>
+    <div class="kpi"><div>Material Variance</div><div class="kpi-v">${escapeHtml(formatMicroMoney(report.summary.totalMaterialVarianceMicro))}</div></div>
+  </div>
+  <table>
+    <thead><tr><th>Status</th><th>Line Item / Check</th><th>PDF Source</th><th>Excel Target</th><th>Mathematical Proof</th><th>Sign-Off</th></tr></thead>
+    <tbody>${rowsHtml}</tbody>
+  </table>
+  <div class="disclaimer">Generated 100% locally in-browser by Crossfoot v${escapeHtml(report.toolVersion)} (0 bytes uploaded). Automated mathematical tie-out — not a GAAP audit opinion or attestation.</div>
+</div>
+</body>
+</html>`;
+}
+
+export function exportMappingRecipeJson(recipe: MappingRecipe): string {
+  return JSON.stringify(
+    {
+      ...recipe,
+      materialityMicro: recipe.materialityMicro.toString(),
+    },
+    null,
+    2,
+  );
+}
+
+/** Strict Mapping Recipe parser (RT-17: validates `roundingMode` against exact allowlist!). */
+export function parseMappingRecipeJson(raw: string): MappingRecipe | null {
+  try {
+    const obj: unknown = JSON.parse(raw);
+    if (!isPlainObject(obj) || obj["schemaVersion"] !== "crossfoot.recipe.v1" || !Array.isArray(obj["entries"])) {
+      return null;
+    }
+    const rm = obj["roundingMode"];
+    if (rm !== undefined && (typeof rm !== "string" || !VALID_ROUNDING_MODES.has(rm as RoundingMode))) {
+      return null;
+    }
+    return {
+      schemaVersion: "crossfoot.recipe.v1",
+      name: String(obj["name"] ?? "Saved Recipe"),
+      createdAtIso: String(obj["createdAtIso"] ?? new Date().toISOString()),
+      roundingMode: (rm as RoundingMode) ?? "half-away-from-zero",
+      materialityMicro: BigInt(String(obj["materialityMicro"] ?? "0")),
+      entries: (obj["entries"] as unknown[])
+        .filter(
+          (e): e is Record<string, unknown> =>
+            isPlainObject(e) &&
+            typeof e["pdfLabelNormalized"] === "string" &&
+            typeof e["excelSheet"] === "string" &&
+            typeof e["excelAddress"] === "string",
+        )
+        .map((e) => ({
+          pdfLabelNormalized: String(e["pdfLabelNormalized"]),
+          pdfPeriodNormalized: typeof e["pdfPeriodNormalized"] === "string" ? String(e["pdfPeriodNormalized"]) : undefined,
+          excelSheet: String(e["excelSheet"]),
+          excelAddress: String(e["excelAddress"]),
+        })),
+    };
+  } catch {
+    return null;
+  }
+}

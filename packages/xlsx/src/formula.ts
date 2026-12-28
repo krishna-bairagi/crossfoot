@@ -1,0 +1,1127 @@
+/**
+ * MIT-Safe Excel Formula Tokenizer, Recursive-Descent AST Parser,
+ * 28-Function Financial Evaluator, Shared-Formula Relative-Offset Expander,
+ * and R1C1 Structural Signature Normalizer (ZERO GPL dependencies!).
+ *
+ * Hardened against RT-11 & RT-16:
+ *  - RT-11: Implements `COUNTIF` & `COUNTIFS`, Excel wildcard `*`/`?`/`~*`/`~?`/`~~` in `matchesCriteria`,
+ *           mismatched-range `#VALUE!` guards in `SUMIFS`/`COUNTIFS`/`XLOOKUP`, and honest `UNSUPPORTED`
+ *           when `XLOOKUP` passes non-zero `match_mode`/`search_mode`.
+ *  - RT-16: `formulaToR1C1Signature` skips quoted sheet names (`'Q1'!B2`); strict Excel type semantics
+ *           (`"10"=10` is `false`, `"abc">10` is `true`, `""+5` is `#VALUE!`); supports sheet names with `&`/`-` (`P&L!B2`).
+ */
+
+export interface CellCoord {
+  sheet?: string;
+  col: number; // 1-indexed
+  row: number; // 1-indexed
+  colAbs: boolean;
+  rowAbs: boolean;
+}
+
+export function colLetterToIndex(letters: string): number {
+  let n = 0;
+  const up = letters.toUpperCase();
+  for (let i = 0; i < up.length; i++) {
+    n = n * 26 + (up.charCodeAt(i) - 64);
+  }
+  return n;
+}
+
+export function indexToColLetter(col: number): string {
+  let c = col;
+  let out = "";
+  while (c > 0) {
+    const rem = (c - 1) % 26;
+    out = String.fromCharCode(65 + rem) + out;
+    c = Math.floor((c - 1) / 26);
+  }
+  return out;
+}
+
+const A1_RE = /^(?:(?:'([^']+)'|([A-Za-z0-9_.\u00A0&\- ]+))!)?(\$?)([A-Za-z]{1,3})(\$?)(\d+)$/;
+
+export function parseCellRef(raw: string): CellCoord | null {
+  const m = A1_RE.exec(raw.trim());
+  if (!m) return null;
+  const sheet = m[1] ? m[1].replace(/''/g, "'") : m[2];
+  const col = colLetterToIndex(m[4]!);
+  const row = Number.parseInt(m[6]!, 10);
+  if (col < 1 || col > 16384 || row < 1 || row > 1048576) return null;
+  return {
+    sheet,
+    col,
+    row,
+    colAbs: m[3] === "$",
+    rowAbs: m[5] === "$",
+  };
+}
+
+export function formatCellAddress(col: number, row: number): string {
+  return `${indexToColLetter(col)}${row}`;
+}
+
+export function shiftFormulaRelative(formula: string, dRow: number, dCol: number): string {
+  if (dRow === 0 && dCol === 0) return formula;
+  let out = "";
+  let i = 0;
+  while (i < formula.length) {
+    const ch = formula[i]!;
+    if (ch === '"') {
+      out += ch;
+      i++;
+      while (i < formula.length) {
+        out += formula[i]!;
+        if (formula[i] === '"') {
+          if (formula[i + 1] === '"') {
+            out += '"';
+            i += 2;
+            continue;
+          }
+          i++;
+          break;
+        }
+        i++;
+      }
+      continue;
+    }
+    if (ch === "'") {
+      out += ch;
+      i++;
+      while (i < formula.length) {
+        out += formula[i]!;
+        if (formula[i] === "'") {
+          if (formula[i + 1] === "'") {
+            out += "'";
+            i += 2;
+            continue;
+          }
+          i++;
+          break;
+        }
+        i++;
+      }
+      continue;
+    }
+    const prev = i > 0 ? formula[i - 1]! : "";
+    if (!/[A-Za-z0-9_.]/.test(prev)) {
+      const m = /^(\$?)([A-Za-z]{1,3})(\$?)(\d+)(?![A-Za-z0-9_(])/.exec(formula.slice(i));
+      if (m) {
+        const colAbs = m[1] === "$";
+        const colIdx = colLetterToIndex(m[2]!);
+        const rowAbs = m[3] === "$";
+        const rowIdx = Number.parseInt(m[4]!, 10);
+        if (colIdx >= 1 && colIdx <= 16384 && rowIdx >= 1 && rowIdx <= 1048576) {
+          const newCol = colAbs ? colIdx : colIdx + dCol;
+          const newRow = rowAbs ? rowIdx : rowIdx + dRow;
+          if (newCol < 1 || newRow < 1) {
+            out += "#REF!";
+          } else {
+            out += `${colAbs ? "$" : ""}${indexToColLetter(newCol)}${rowAbs ? "$" : ""}${newRow}`;
+          }
+          i += m[0].length;
+          continue;
+        }
+      }
+    }
+    out += ch;
+    i++;
+  }
+  return out;
+}
+
+/**
+ * Convert formula at `(curRow, curCol)` into canonical R1C1 structural signature (RT-16: skips quoted sheet names!).
+ */
+export function formulaToR1C1Signature(formula: string, curRow: number, curCol: number): string {
+  const clean = formula.trim().replace(/^=/, "");
+  let out = "";
+  let i = 0;
+  while (i < clean.length) {
+    const ch = clean[i]!;
+    if (ch === '"') {
+      out += '"STR"';
+      i++;
+      while (i < clean.length) {
+        if (clean[i] === '"') {
+          if (clean[i + 1] === '"') {
+            i += 2;
+            continue;
+          }
+          i++;
+          break;
+        }
+        i++;
+      }
+      continue;
+    }
+    // RT-16: Skip single-quoted sheet names (`'Q1'!B2`) verbatim so `'Q1'` is NOT mangled as cell ref `Q1`!
+    if (ch === "'") {
+      out += ch;
+      i++;
+      while (i < clean.length) {
+        out += clean[i]!.toUpperCase();
+        if (clean[i] === "'") {
+          if (clean[i + 1] === "'") {
+            out += "'";
+            i += 2;
+            continue;
+          }
+          i++;
+          break;
+        }
+        i++;
+      }
+      continue;
+    }
+    const prev = i > 0 ? clean[i - 1]! : "";
+    if (!/[A-Za-z0-9_.]/.test(prev)) {
+      const m = /^(\$?)([A-Za-z]{1,3})(\$?)(\d+)(?![A-Za-z0-9_(])/.exec(clean.slice(i));
+      if (m) {
+        const colAbs = m[1] === "$";
+        const colIdx = colLetterToIndex(m[2]!);
+        const rowAbs = m[3] === "$";
+        const rowIdx = Number.parseInt(m[4]!, 10);
+        if (colIdx >= 1 && colIdx <= 16384 && rowIdx >= 1 && rowIdx <= 1048576) {
+          const rPart = rowAbs ? `R${rowIdx}` : `R[${rowIdx - curRow}]`;
+          const cPart = colAbs ? `C${colIdx}` : `C[${colIdx - curCol}]`;
+          out += `${rPart}${cPart}`;
+          i += m[0].length;
+          continue;
+        }
+      }
+    }
+    if (!/\s/.test(ch)) out += ch.toUpperCase();
+    i++;
+  }
+  return out;
+}
+
+export type EvalScalar = number | string | boolean | null;
+
+export interface EvalResult {
+  status: "OK" | "UNSUPPORTED" | "ERROR";
+  value?: EvalScalar;
+  errorCode?: string;
+  reason?: string;
+}
+
+export interface EvalContext {
+  currentSheet: string;
+  getCellValue: (sheet: string, col: number, row: number) => EvalResult;
+  isCellFormulaSubtotal?: (sheet: string, col: number, row: number) => boolean;
+  isRowHidden?: (sheet: string, row: number) => boolean;
+  resolveDefinedName?: (name: string) => string | undefined;
+}
+
+type TokKind = "NUM" | "STR" | "BOOL" | "ERR" | "IDENT" | "REF" | "OP" | "LPAREN" | "RPAREN" | "COMMA" | "COLON" | "EOF";
+interface Token {
+  kind: TokKind;
+  value: string;
+}
+
+function tokenizeFormula(src: string): { tokens: Token[]; unsupportedReason?: string } {
+  const s = src.trim().replace(/^=/, "");
+  if (/\[\d+\]/.test(s)) {
+    return { tokens: [], unsupportedReason: "External workbook reference is not modeled." };
+  }
+  const tokens: Token[] = [];
+  let i = 0;
+
+  while (i < s.length) {
+    const ch = s[i]!;
+    if (/\s/.test(ch)) {
+      i++;
+      continue;
+    }
+    if (ch === '"') {
+      i++;
+      let str = "";
+      while (i < s.length) {
+        if (s[i] === '"') {
+          if (s[i + 1] === '"') {
+            str += '"';
+            i += 2;
+            continue;
+          }
+          i++;
+          break;
+        }
+        str += s[i]!;
+        i++;
+      }
+      tokens.push({ kind: "STR", value: str });
+      continue;
+    }
+    if (ch === "'") {
+      const start = i;
+      i++;
+      while (i < s.length) {
+        if (s[i] === "'") {
+          if (s[i + 1] === "'") {
+            i += 2;
+            continue;
+          }
+          i++;
+          break;
+        }
+        i++;
+      }
+      if (s[i] === "!") {
+        i++;
+        const refMatch = /^\$?[A-Za-z]{1,3}\$?\d+/.exec(s.slice(i));
+        if (refMatch) {
+          i += refMatch[0].length;
+          tokens.push({ kind: "REF", value: s.slice(start, i) });
+          continue;
+        }
+      }
+      return { tokens: [], unsupportedReason: "Unsupported quoted sheet syntax." };
+    }
+    if (ch === "#") {
+      const em = /^#(?:REF!|DIV\/0!|VALUE!|NAME\?|N\/A|NUM!|NULL!)/i.exec(s.slice(i));
+      if (em) {
+        tokens.push({ kind: "ERR", value: em[0].toUpperCase() });
+        i += em[0].length;
+        continue;
+      }
+    }
+    if (/[0-9]/.test(ch) || (ch === "." && /[0-9]/.test(s[i + 1] ?? ""))) {
+      const nm = /^\d*(?:\.\d+)?(?:[eE][+-]?\d+)?/.exec(s.slice(i));
+      if (nm && nm[0]) {
+        tokens.push({ kind: "NUM", value: nm[0] });
+        i += nm[0].length;
+        continue;
+      }
+    }
+    if (ch === "(") {
+      tokens.push({ kind: "LPAREN", value: "(" });
+      i++;
+      continue;
+    }
+    if (ch === ")") {
+      tokens.push({ kind: "RPAREN", value: ")" });
+      i++;
+      continue;
+    }
+    if (ch === ",") {
+      tokens.push({ kind: "COMMA", value: "," });
+      i++;
+      continue;
+    }
+    if (ch === ":") {
+      tokens.push({ kind: "COLON", value: ":" });
+      i++;
+      continue;
+    }
+    const two = s.slice(i, i + 2);
+    if (two === "<>" || two === "<=" || two === ">=") {
+      tokens.push({ kind: "OP", value: two });
+      i += 2;
+      continue;
+    }
+    if ("+-*/^&=<>%".includes(ch)) {
+      tokens.push({ kind: "OP", value: ch });
+      i++;
+      continue;
+    }
+    // RT-16: Support unquoted sheet names with `&` or `-` (e.g. `P&L!B2`, `FY-25!C4`)!
+    const refSheetMatch = /^([A-Za-z0-9_.&-]+!\$?[A-Za-z]{1,3}\$?\d+)/.exec(s.slice(i));
+    if (refSheetMatch) {
+      tokens.push({ kind: "REF", value: refSheetMatch[1]! });
+      i += refSheetMatch[1]!.length;
+      continue;
+    }
+    const bareRefMatch = /^(\$?[A-Za-z]{1,3}\$?\d+)(?![A-Za-z0-9_(])/.exec(s.slice(i));
+    if (bareRefMatch && parseCellRef(bareRefMatch[1]!)) {
+      tokens.push({ kind: "REF", value: bareRefMatch[1]! });
+      i += bareRefMatch[1]!.length;
+      continue;
+    }
+    const identMatch = /^([A-Za-z_][A-Za-z0-9_.]*)/.exec(s.slice(i));
+    if (identMatch) {
+      const word = identMatch[1]!;
+      const up = word.toUpperCase();
+      if (up === "TRUE" || up === "FALSE") {
+        tokens.push({ kind: "BOOL", value: up });
+      } else {
+        tokens.push({ kind: "IDENT", value: word });
+      }
+      i += word.length;
+      continue;
+    }
+    return { tokens: [], unsupportedReason: `Unsupported formula token '${ch}'.` };
+  }
+
+  tokens.push({ kind: "EOF", value: "" });
+  return { tokens };
+}
+
+export type ExprNode =
+  | { kind: "num"; value: number }
+  | { kind: "str"; value: string }
+  | { kind: "bool"; value: boolean }
+  | { kind: "err"; code: string }
+  | { kind: "ref"; ref: CellCoord }
+  | { kind: "range"; start: CellCoord; end: CellCoord }
+  | { kind: "name"; name: string }
+  | { kind: "unary"; op: "+" | "-" | "%"; arg: ExprNode }
+  | { kind: "binary"; op: string; left: ExprNode; right: ExprNode }
+  | { kind: "call"; fn: string; args: ExprNode[] };
+
+export function parseFormulaAst(formula: string): { ast?: ExprNode; unsupportedReason?: string } {
+  const { tokens, unsupportedReason } = tokenizeFormula(formula);
+  if (unsupportedReason) return { unsupportedReason };
+
+  let pos = 0;
+  const peek = () => tokens[pos]!;
+  const next = () => tokens[pos++]!;
+
+  function parseComparison(): ExprNode {
+    let left = parseConcat();
+    while (peek().kind === "OP" && ["=", "<>", "<", "<=", ">", ">="].includes(peek().value)) {
+      const op = next().value;
+      const right = parseConcat();
+      left = { kind: "binary", op, left, right };
+    }
+    return left;
+  }
+
+  function parseConcat(): ExprNode {
+    let left = parseAddSub();
+    while (peek().kind === "OP" && peek().value === "&") {
+      next();
+      left = { kind: "binary", op: "&", left, right: parseAddSub() };
+    }
+    return left;
+  }
+
+  function parseAddSub(): ExprNode {
+    let left = parseMulDiv();
+    while (peek().kind === "OP" && (peek().value === "+" || peek().value === "-")) {
+      const op = next().value;
+      left = { kind: "binary", op, left, right: parseMulDiv() };
+    }
+    return left;
+  }
+
+  function parseMulDiv(): ExprNode {
+    let left = parsePow();
+    while (peek().kind === "OP" && (peek().value === "*" || peek().value === "/")) {
+      const op = next().value;
+      left = { kind: "binary", op, left, right: parsePow() };
+    }
+    return left;
+  }
+
+  function parsePow(): ExprNode {
+    let left = parseUnary();
+    while (peek().kind === "OP" && peek().value === "^") {
+      next();
+      left = { kind: "binary", op: "^", left, right: parseUnary() };
+    }
+    return left;
+  }
+
+  function parseUnary(): ExprNode {
+    if (peek().kind === "OP" && (peek().value === "+" || peek().value === "-")) {
+      const op = next().value as "+" | "-";
+      return { kind: "unary", op, arg: parseUnary() };
+    }
+    let expr = parsePrimary();
+    while (peek().kind === "OP" && peek().value === "%") {
+      next();
+      expr = { kind: "unary", op: "%", arg: expr };
+    }
+    return expr;
+  }
+
+  function parsePrimary(): ExprNode {
+    const tok = peek();
+    if (tok.kind === "NUM") {
+      next();
+      return { kind: "num", value: Number(tok.value) };
+    }
+    if (tok.kind === "STR") {
+      next();
+      return { kind: "str", value: tok.value };
+    }
+    if (tok.kind === "BOOL") {
+      next();
+      return { kind: "bool", value: tok.value === "TRUE" };
+    }
+    if (tok.kind === "ERR") {
+      next();
+      return { kind: "err", code: tok.value };
+    }
+    if (tok.kind === "REF") {
+      next();
+      const start = parseCellRef(tok.value)!;
+      if (peek().kind === "COLON") {
+        next();
+        const endTok = next();
+        if (endTok.kind !== "REF") throw new Error("Expected cell reference after ':'");
+        const end = parseCellRef(endTok.value)!;
+        if (start.sheet && !end.sheet) end.sheet = start.sheet;
+        return { kind: "range", start, end };
+      }
+      return { kind: "ref", ref: start };
+    }
+    if (tok.kind === "IDENT") {
+      next();
+      if (peek().kind === "LPAREN") {
+        next();
+        const args: ExprNode[] = [];
+        if (peek().kind !== "RPAREN") {
+          while (true) {
+            args.push(parseComparison());
+            if (peek().kind === "COMMA") {
+              next();
+            } else {
+              break;
+            }
+          }
+        }
+        if (peek().kind !== "RPAREN") throw new Error("Missing closing ')'");
+        next();
+        const fnName = tok.value.replace(/^_xlfn\./i, "").toUpperCase();
+        return { kind: "call", fn: fnName, args };
+      }
+      return { kind: "name", name: tok.value };
+    }
+    if (tok.kind === "LPAREN") {
+      next();
+      const inner = parseComparison();
+      if (peek().kind !== "RPAREN") throw new Error("Missing closing ')'");
+      next();
+      return inner;
+    }
+    throw new Error(`Unexpected token ${tok.kind}:${tok.value}`);
+  }
+
+  try {
+    const ast = parseComparison();
+    if (peek().kind !== "EOF") {
+      return { unsupportedReason: `Trailing token '${peek().value}' in formula.` };
+    }
+    return { ast };
+  } catch (err) {
+    return { unsupportedReason: err instanceof Error ? err.message : "Formula parse failed." };
+  }
+}
+
+export function extractSumRanges(
+  formula: string,
+  defaultSheet: string,
+): Array<{ fn: string; sheet: string; startCol: number; startRow: number; endCol: number; endRow: number }> {
+  const { ast } = parseFormulaAst(formula);
+  if (!ast) return [];
+  const out: Array<{ fn: string; sheet: string; startCol: number; startRow: number; endCol: number; endRow: number }> = [];
+
+  function walk(node: ExprNode): void {
+    if (node.kind === "call") {
+      if (node.fn === "SUM" || node.fn === "SUBTOTAL") {
+        for (const a of node.args) {
+          if (a.kind === "range") {
+            out.push({
+              fn: node.fn,
+              sheet: a.start.sheet ?? defaultSheet,
+              startCol: Math.min(a.start.col, a.end.col),
+              startRow: Math.min(a.start.row, a.end.row),
+              endCol: Math.max(a.start.col, a.end.col),
+              endRow: Math.max(a.start.row, a.end.row),
+            });
+          }
+        }
+      }
+      for (const a of node.args) walk(a);
+    } else if (node.kind === "binary") {
+      walk(node.left);
+      walk(node.right);
+    } else if (node.kind === "unary") {
+      walk(node.arg);
+    }
+  }
+  walk(ast);
+  return out;
+}
+
+const MAX_RANGE_CELLS = 20_000;
+
+/** Strict Excel numeric coercion for arithmetic ops (`""+5` -> NaN -> `#VALUE!`, null/empty cell -> `0` — RT-16!). */
+function toArithNum(v: EvalScalar | undefined): number {
+  if (typeof v === "number") return v;
+  if (typeof v === "boolean") return v ? 1 : 0;
+  if (v === null || v === undefined) return 0; // Empty cell coerces to 0
+  if (v === "") return Number.NaN; // Explicit empty string `""` in arithmetic -> `#VALUE!` in Excel!
+  const n = Number(v.trim());
+  return Number.isFinite(n) ? n : Number.NaN;
+}
+
+/** Excel type rank for cross-type comparisons: Number (1) < Text (2) < Boolean (3) (RT-16!). */
+function excelCompareScalars(a: EvalScalar, b: EvalScalar): number {
+  const na = a === null ? 0 : a;
+  const nb = b === null ? 0 : b;
+  const rank = (x: EvalScalar) => (typeof x === "number" ? 1 : typeof x === "string" ? 2 : 3);
+  const ra = rank(na);
+  const rb = rank(nb);
+  if (ra !== rb) return ra - rb;
+  if (typeof na === "number" && typeof nb === "number") return na - nb;
+  if (typeof na === "string" && typeof nb === "string") return na.toLowerCase().localeCompare(nb.toLowerCase());
+  return (na ? 1 : 0) - (nb ? 1 : 0);
+}
+
+/** Excel wildcard pattern matcher supporting `*`, `?`, and `~*`/`~?`/`~~` escapes (RT-11!). */
+function matchExcelWildcard(pattern: string, text: string): boolean {
+  let reStr = "^";
+  for (let i = 0; i < pattern.length; i++) {
+    const ch = pattern[i]!;
+    if (ch === "~" && i + 1 < pattern.length) {
+      const next = pattern[++i]!;
+      reStr += next.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    } else if (ch === "*") {
+      reStr += ".*";
+    } else if (ch === "?") {
+      reStr += ".";
+    } else {
+      reStr += ch.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    }
+  }
+  reStr += "$";
+  return new RegExp(reStr, "i").test(text);
+}
+
+function matchesCriteria(cellVal: EvalScalar, criteria: EvalScalar): boolean {
+  if (criteria === null || criteria === undefined) return cellVal === null || cellVal === "";
+  if (typeof criteria === "string") {
+    const opMatch = /^(<=|>=|<>|=|<|>)(.*)$/.exec(criteria);
+    if (opMatch) {
+      const op = opMatch[1]!;
+      const rhsRaw = opMatch[2]!;
+      if (rhsRaw === "") {
+        const isBlank = cellVal === null || cellVal === "";
+        return op === "=" ? isBlank : op === "<>" ? !isBlank : false;
+      }
+      const rhsNum = Number(rhsRaw);
+      const lhsNum = typeof cellVal === "number" ? cellVal : Number.NaN;
+      if (Number.isFinite(rhsNum) && Number.isFinite(lhsNum)) {
+        if (op === "=") return lhsNum === rhsNum;
+        if (op === "<>") return lhsNum !== rhsNum;
+        if (op === "<") return lhsNum < rhsNum;
+        if (op === "<=") return lhsNum <= rhsNum;
+        if (op === ">") return lhsNum > rhsNum;
+        if (op === ">=") return lhsNum >= rhsNum;
+      }
+      const ls = String(cellVal ?? "");
+      if (op === "=") return matchExcelWildcard(rhsRaw, ls);
+      if (op === "<>") return !matchExcelWildcard(rhsRaw, ls);
+      return false;
+    }
+    if (criteria.includes("*") || criteria.includes("?") || criteria.includes("~")) {
+      return typeof cellVal === "string" && matchExcelWildcard(criteria, cellVal);
+    }
+    if (typeof cellVal === "number") {
+      const cn = Number(criteria);
+      if (criteria.trim() !== "" && Number.isFinite(cn)) return cellVal === cn;
+      return false;
+    }
+    return String(cellVal ?? "").toLowerCase() === criteria.toLowerCase();
+  }
+  if (typeof criteria === "number" && typeof cellVal === "number") {
+    return cellVal === criteria;
+  }
+  return cellVal === criteria;
+}
+
+function collectRangeCells(
+  node: ExprNode,
+  ctx: EvalContext,
+  opts?: { skipHiddenRows?: boolean; skipNestedSubtotals?: boolean },
+): { status: "OK" | "UNSUPPORTED" | "ERROR"; values: EvalScalar[]; errorCode?: string; reason?: string } {
+  if (node.kind === "range") {
+    const sheet = node.start.sheet ?? ctx.currentSheet;
+    const c1 = Math.min(node.start.col, node.end.col);
+    const c2 = Math.max(node.start.col, node.end.col);
+    const r1 = Math.min(node.start.row, node.end.row);
+    const r2 = Math.max(node.start.row, node.end.row);
+    if ((c2 - c1 + 1) * (r2 - r1 + 1) > MAX_RANGE_CELLS) {
+      return { status: "UNSUPPORTED", values: [], reason: "Range exceeded safety cell cap." };
+    }
+    const values: EvalScalar[] = [];
+    for (let r = r1; r <= r2; r++) {
+      if (opts?.skipHiddenRows && ctx.isRowHidden?.(sheet, r)) continue;
+      for (let c = c1; c <= c2; c++) {
+        if (opts?.skipNestedSubtotals && ctx.isCellFormulaSubtotal?.(sheet, c, r)) continue;
+        const res = ctx.getCellValue(sheet, c, r);
+        if (res.status !== "OK") return { status: res.status, values: [], errorCode: res.errorCode, reason: res.reason };
+        values.push(res.value ?? null);
+      }
+    }
+    return { status: "OK", values };
+  }
+  const single = evaluateAst(node, ctx);
+  if (single.status !== "OK") return { status: single.status, values: [], errorCode: single.errorCode, reason: single.reason };
+  return { status: "OK", values: [single.value ?? null] };
+}
+
+function getRangeMatrix(
+  node: ExprNode,
+  ctx: EvalContext,
+): { status: "OK" | "UNSUPPORTED" | "ERROR"; matrix: EvalScalar[][]; errorCode?: string; reason?: string } {
+  if (node.kind !== "range") {
+    const s = evaluateAst(node, ctx);
+    if (s.status !== "OK") return { status: s.status, matrix: [], errorCode: s.errorCode, reason: s.reason };
+    return { status: "OK", matrix: [[s.value ?? null]] };
+  }
+  const sheet = node.start.sheet ?? ctx.currentSheet;
+  const c1 = Math.min(node.start.col, node.end.col);
+  const c2 = Math.max(node.start.col, node.end.col);
+  const r1 = Math.min(node.start.row, node.end.row);
+  const r2 = Math.max(node.start.row, node.end.row);
+  if ((c2 - c1 + 1) * (r2 - r1 + 1) > MAX_RANGE_CELLS) {
+    return { status: "UNSUPPORTED", matrix: [], reason: "Matrix range exceeded cap." };
+  }
+  const matrix: EvalScalar[][] = [];
+  for (let r = r1; r <= r2; r++) {
+    const rowVals: EvalScalar[] = [];
+    for (let c = c1; c <= c2; c++) {
+      const res = ctx.getCellValue(sheet, c, r);
+      if (res.status !== "OK") return { status: res.status, matrix: [], errorCode: res.errorCode, reason: res.reason };
+      rowVals.push(res.value ?? null);
+    }
+    matrix.push(rowVals);
+  }
+  return { status: "OK", matrix };
+}
+
+export function evaluateAst(node: ExprNode, ctx: EvalContext): EvalResult {
+  switch (node.kind) {
+    case "num":
+      return { status: "OK", value: node.value };
+    case "str":
+      return { status: "OK", value: node.value };
+    case "bool":
+      return { status: "OK", value: node.value };
+    case "err":
+      return { status: "ERROR", errorCode: node.code };
+    case "ref":
+      return ctx.getCellValue(node.ref.sheet ?? ctx.currentSheet, node.ref.col, node.ref.row);
+    case "name": {
+      const resolved = ctx.resolveDefinedName?.(node.name);
+      if (!resolved) return { status: "UNSUPPORTED", reason: `Unresolved defined name '${node.name}'.` };
+      const parsed = parseFormulaAst(resolved);
+      if (!parsed.ast) return { status: "UNSUPPORTED", reason: parsed.unsupportedReason };
+      return evaluateAst(parsed.ast, ctx);
+    }
+    case "range":
+      return { status: "UNSUPPORTED", reason: "Bare range expression outside function call." };
+    case "unary": {
+      const a = evaluateAst(node.arg, ctx);
+      if (a.status !== "OK") return a;
+      const n = toArithNum(a.value);
+      if (Number.isNaN(n)) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (node.op === "-") return { status: "OK", value: -n };
+      if (node.op === "%") return { status: "OK", value: n / 100 };
+      return { status: "OK", value: n };
+    }
+    case "binary": {
+      const l = evaluateAst(node.left, ctx);
+      if (l.status !== "OK") return l;
+      const r = evaluateAst(node.right, ctx);
+      if (r.status !== "OK") return r;
+
+      if (node.op === "&") {
+        return { status: "OK", value: `${l.value ?? ""}${r.value ?? ""}` };
+      }
+      if (["=", "<>", "<", "<=", ">", ">="].includes(node.op)) {
+        const cmp = excelCompareScalars(l.value ?? null, r.value ?? null);
+        if (node.op === "=") return { status: "OK", value: cmp === 0 };
+        if (node.op === "<>") return { status: "OK", value: cmp !== 0 };
+        if (node.op === "<") return { status: "OK", value: cmp < 0 };
+        if (node.op === "<=") return { status: "OK", value: cmp <= 0 };
+        if (node.op === ">") return { status: "OK", value: cmp > 0 };
+        return { status: "OK", value: cmp >= 0 };
+      }
+
+      const ln = toArithNum(l.value);
+      const rn = toArithNum(r.value);
+      if (Number.isNaN(ln) || Number.isNaN(rn)) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (node.op === "+") return { status: "OK", value: ln + rn };
+      if (node.op === "-") return { status: "OK", value: ln - rn };
+      if (node.op === "*") return { status: "OK", value: ln * rn };
+      if (node.op === "/") {
+        if (rn === 0) return { status: "ERROR", errorCode: "#DIV/0!" };
+        return { status: "OK", value: ln / rn };
+      }
+      if (node.op === "^") return { status: "OK", value: Math.pow(ln, rn) };
+      return { status: "UNSUPPORTED", reason: `Unsupported operator ${node.op}` };
+    }
+    case "call":
+      return evaluateFunction(node.fn, node.args, ctx);
+  }
+}
+
+function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalResult {
+  const collectNums = (
+    argList: ExprNode[],
+    opts?: { skipHiddenRows?: boolean; skipNestedSubtotals?: boolean },
+  ): { status: "OK"; nums: number[] } | { status: "UNSUPPORTED" | "ERROR"; errorCode?: string; reason?: string } => {
+    const nums: number[] = [];
+    for (const a of argList) {
+      const r = collectRangeCells(a, ctx, opts);
+      if (r.status !== "OK") return { status: r.status, errorCode: r.errorCode, reason: r.reason };
+      for (const v of r.values) {
+        if (typeof v === "number" && Number.isFinite(v)) nums.push(v);
+      }
+    }
+    return { status: "OK", nums };
+  };
+
+  switch (fn) {
+    case "SUM": {
+      const r = collectNums(args);
+      if (r.status !== "OK") return r;
+      return { status: "OK", value: r.nums.reduce((a, b) => a + b, 0) };
+    }
+    case "AVERAGE": {
+      const r = collectNums(args);
+      if (r.status !== "OK") return r;
+      if (r.nums.length === 0) return { status: "ERROR", errorCode: "#DIV/0!" };
+      return { status: "OK", value: r.nums.reduce((a, b) => a + b, 0) / r.nums.length };
+    }
+    case "COUNT": {
+      const r = collectNums(args);
+      if (r.status !== "OK") return r;
+      return { status: "OK", value: r.nums.length };
+    }
+    case "COUNTA": {
+      let count = 0;
+      for (const a of args) {
+        const r = collectRangeCells(a, ctx);
+        if (r.status !== "OK") return r;
+        for (const v of r.values) if (v !== null && v !== "") count++;
+      }
+      return { status: "OK", value: count };
+    }
+    case "COUNTIF": {
+      // RT-11: Native COUNTIF support!
+      if (args.length < 2) return { status: "ERROR", errorCode: "#VALUE!" };
+      const range = collectRangeCells(args[0]!, ctx);
+      if (range.status !== "OK") return range;
+      const crit = evaluateAst(args[1]!, ctx);
+      if (crit.status !== "OK") return crit;
+      let count = 0;
+      for (const v of range.values) {
+        if (matchesCriteria(v ?? null, crit.value ?? null)) count++;
+      }
+      return { status: "OK", value: count };
+    }
+    case "COUNTIFS": {
+      if (args.length < 2 || args.length % 2 !== 0) return { status: "ERROR", errorCode: "#VALUE!" };
+      const pairs: Array<{ vals: EvalScalar[]; crit: EvalScalar }> = [];
+      for (let i = 0; i + 1 < args.length; i += 2) {
+        const cr = collectRangeCells(args[i]!, ctx);
+        if (cr.status !== "OK") return cr;
+        const cv = evaluateAst(args[i + 1]!, ctx);
+        if (cv.status !== "OK") return cv;
+        pairs.push({ vals: cr.values, crit: cv.value ?? null });
+      }
+      const len = pairs[0]!.vals.length;
+      if (pairs.some((p) => p.vals.length !== len)) return { status: "ERROR", errorCode: "#VALUE!" };
+      let count = 0;
+      for (let idx = 0; idx < len; idx++) {
+        if (pairs.every((p) => matchesCriteria(p.vals[idx] ?? null, p.crit))) count++;
+      }
+      return { status: "OK", value: count };
+    }
+    case "MIN": {
+      const r = collectNums(args);
+      if (r.status !== "OK") return r;
+      return { status: "OK", value: r.nums.length ? Math.min(...r.nums) : 0 };
+    }
+    case "MAX": {
+      const r = collectNums(args);
+      if (r.status !== "OK") return r;
+      return { status: "OK", value: r.nums.length ? Math.max(...r.nums) : 0 };
+    }
+    case "ABS": {
+      if (args.length < 1) return { status: "ERROR", errorCode: "#VALUE!" };
+      const v = evaluateAst(args[0]!, ctx);
+      if (v.status !== "OK") return v;
+      const n = toArithNum(v.value);
+      return Number.isNaN(n) ? { status: "ERROR", errorCode: "#VALUE!" } : { status: "OK", value: Math.abs(n) };
+    }
+    case "INT": {
+      if (args.length < 1) return { status: "ERROR", errorCode: "#VALUE!" };
+      const v = evaluateAst(args[0]!, ctx);
+      if (v.status !== "OK") return v;
+      const n = toArithNum(v.value);
+      return Number.isNaN(n) ? { status: "ERROR", errorCode: "#VALUE!" } : { status: "OK", value: Math.floor(n) };
+    }
+    case "ROUND":
+    case "ROUNDUP":
+    case "ROUNDDOWN": {
+      if (args.length < 2) return { status: "ERROR", errorCode: "#VALUE!" };
+      const v = evaluateAst(args[0]!, ctx);
+      const d = evaluateAst(args[1]!, ctx);
+      if (v.status !== "OK") return v;
+      if (d.status !== "OK") return d;
+      const num = toArithNum(v.value);
+      const digits = Math.trunc(toArithNum(d.value));
+      if (Number.isNaN(num) || Number.isNaN(digits)) return { status: "ERROR", errorCode: "#VALUE!" };
+      const factor = Math.pow(10, digits);
+      if (fn === "ROUND") {
+        const scaled = num * factor;
+        const res = (scaled >= 0 ? Math.floor(scaled + 0.5) : Math.ceil(scaled - 0.5)) / factor;
+        return { status: "OK", value: res };
+      }
+      if (fn === "ROUNDUP") {
+        const scaled = num * factor;
+        const res = (scaled >= 0 ? Math.ceil(scaled) : Math.floor(scaled)) / factor;
+        return { status: "OK", value: res };
+      }
+      const scaled = num * factor;
+      return { status: "OK", value: Math.trunc(scaled) / factor };
+    }
+    case "IF": {
+      if (args.length < 2) return { status: "ERROR", errorCode: "#VALUE!" };
+      const cond = evaluateAst(args[0]!, ctx);
+      if (cond.status !== "OK") return cond;
+      const truthy = typeof cond.value === "boolean" ? cond.value : toArithNum(cond.value) !== 0;
+      if (truthy) return evaluateAst(args[1]!, ctx);
+      return args[2] ? evaluateAst(args[2]!, ctx) : { status: "OK", value: false };
+    }
+    case "IFERROR": {
+      if (args.length < 2) return { status: "ERROR", errorCode: "#VALUE!" };
+      const res = evaluateAst(args[0]!, ctx);
+      if (res.status === "ERROR") return evaluateAst(args[1]!, ctx);
+      return res;
+    }
+    case "IFS": {
+      for (let i = 0; i + 1 < args.length; i += 2) {
+        const c = evaluateAst(args[i]!, ctx);
+        if (c.status !== "OK") return c;
+        if (c.value === true || toArithNum(c.value) !== 0) return evaluateAst(args[i + 1]!, ctx);
+      }
+      return { status: "ERROR", errorCode: "#N/A" };
+    }
+    case "AND":
+    case "OR": {
+      const bools: boolean[] = [];
+      for (const a of args) {
+        const r = collectRangeCells(a, ctx);
+        if (r.status !== "OK") return r;
+        for (const v of r.values) {
+          if (typeof v === "boolean") bools.push(v);
+          else if (typeof v === "number") bools.push(v !== 0);
+        }
+      }
+      if (bools.length === 0) return { status: "ERROR", errorCode: "#VALUE!" };
+      return { status: "OK", value: fn === "AND" ? bools.every(Boolean) : bools.some(Boolean) };
+    }
+    case "NOT": {
+      if (args.length < 1) return { status: "ERROR", errorCode: "#VALUE!" };
+      const v = evaluateAst(args[0]!, ctx);
+      if (v.status !== "OK") return v;
+      return { status: "OK", value: !(v.value === true || toArithNum(v.value) !== 0) };
+    }
+    case "SUBTOTAL": {
+      if (args.length < 2) return { status: "ERROR", errorCode: "#VALUE!" };
+      const codeRes = evaluateAst(args[0]!, ctx);
+      if (codeRes.status !== "OK") return codeRes;
+      const code = Math.trunc(toArithNum(codeRes.value));
+      const skipHiddenRows = code >= 100;
+      const baseCode = code >= 100 ? code - 100 : code;
+      const r = collectNums(args.slice(1), { skipHiddenRows, skipNestedSubtotals: true });
+      if (r.status !== "OK") return r;
+      if (baseCode === 9) return { status: "OK", value: r.nums.reduce((a, b) => a + b, 0) };
+      if (baseCode === 1) return r.nums.length ? { status: "OK", value: r.nums.reduce((a, b) => a + b, 0) / r.nums.length } : { status: "ERROR", errorCode: "#DIV/0!" };
+      if (baseCode === 2) return { status: "OK", value: r.nums.length };
+      if (baseCode === 4) return { status: "OK", value: r.nums.length ? Math.max(...r.nums) : 0 };
+      if (baseCode === 5) return { status: "OK", value: r.nums.length ? Math.min(...r.nums) : 0 };
+      return { status: "UNSUPPORTED", reason: `SUBTOTAL code ${code} not implemented.` };
+    }
+    case "SUMIF": {
+      if (args.length < 2) return { status: "ERROR", errorCode: "#VALUE!" };
+      const range = collectRangeCells(args[0]!, ctx);
+      if (range.status !== "OK") return range;
+      const crit = evaluateAst(args[1]!, ctx);
+      if (crit.status !== "OK") return crit;
+      const sumRange = args[2] ? collectRangeCells(args[2]!, ctx) : range;
+      if (sumRange.status !== "OK") return sumRange;
+      if (sumRange.values.length !== range.values.length) return { status: "ERROR", errorCode: "#VALUE!" };
+      let total = 0;
+      for (let i = 0; i < range.values.length; i++) {
+        if (matchesCriteria(range.values[i] ?? null, crit.value ?? null)) {
+          const sv = sumRange.values[i];
+          if (typeof sv === "number") total += sv;
+        }
+      }
+      return { status: "OK", value: total };
+    }
+    case "SUMIFS": {
+      if (args.length < 3 || args.length % 2 === 0) return { status: "ERROR", errorCode: "#VALUE!" };
+      const sumRange = collectRangeCells(args[0]!, ctx);
+      if (sumRange.status !== "OK") return sumRange;
+      const pairs: Array<{ vals: EvalScalar[]; crit: EvalScalar }> = [];
+      for (let i = 1; i + 1 < args.length; i += 2) {
+        const cr = collectRangeCells(args[i]!, ctx);
+        if (cr.status !== "OK") return cr;
+        if (cr.values.length !== sumRange.values.length) return { status: "ERROR", errorCode: "#VALUE!" };
+        const cv = evaluateAst(args[i + 1]!, ctx);
+        if (cv.status !== "OK") return cv;
+        pairs.push({ vals: cr.values, crit: cv.value ?? null });
+      }
+      let total = 0;
+      for (let idx = 0; idx < sumRange.values.length; idx++) {
+        if (pairs.every((p) => matchesCriteria(p.vals[idx] ?? null, p.crit))) {
+          const sv = sumRange.values[idx];
+          if (typeof sv === "number") total += sv;
+        }
+      }
+      return { status: "OK", value: total };
+    }
+    case "SUMPRODUCT": {
+      if (args.length < 1) return { status: "ERROR", errorCode: "#VALUE!" };
+      const arrays: EvalScalar[][] = [];
+      for (const a of args) {
+        const r = collectRangeCells(a, ctx);
+        if (r.status !== "OK") return r;
+        arrays.push(r.values);
+      }
+      const len = arrays[0]!.length;
+      if (arrays.some((a) => a.length !== len)) return { status: "ERROR", errorCode: "#VALUE!" };
+      let sum = 0;
+      for (let i = 0; i < len; i++) {
+        let prod = 1;
+        for (const arr of arrays) {
+          const v = arr[i];
+          prod *= typeof v === "number" ? v : typeof v === "boolean" ? (v ? 1 : 0) : 0;
+        }
+        sum += prod;
+      }
+      return { status: "OK", value: sum };
+    }
+    case "CHOOSE": {
+      if (args.length < 2) return { status: "ERROR", errorCode: "#VALUE!" };
+      const idxRes = evaluateAst(args[0]!, ctx);
+      if (idxRes.status !== "OK") return idxRes;
+      const idx = Math.trunc(toArithNum(idxRes.value));
+      if (idx < 1 || idx >= args.length) return { status: "ERROR", errorCode: "#VALUE!" };
+      return evaluateAst(args[idx]!, ctx);
+    }
+    case "INDEX": {
+      if (args.length < 2) return { status: "ERROR", errorCode: "#VALUE!" };
+      const mat = getRangeMatrix(args[0]!, ctx);
+      if (mat.status !== "OK") return mat;
+      const rRes = evaluateAst(args[1]!, ctx);
+      if (rRes.status !== "OK") return rRes;
+      const rIdx = Math.trunc(toArithNum(rRes.value));
+      let cIdx = 1;
+      if (args[2]) {
+        const cRes = evaluateAst(args[2]!, ctx);
+        if (cRes.status !== "OK") return cRes;
+        cIdx = Math.trunc(toArithNum(cRes.value));
+      } else if (mat.matrix.length === 1 && mat.matrix[0]!.length > 1) {
+        const val = mat.matrix[0]![rIdx - 1];
+        return val !== undefined ? { status: "OK", value: val } : { status: "ERROR", errorCode: "#REF!" };
+      }
+      const val = mat.matrix[rIdx - 1]?.[cIdx - 1];
+      return val !== undefined ? { status: "OK", value: val } : { status: "ERROR", errorCode: "#REF!" };
+    }
+    case "MATCH": {
+      if (args.length < 2) return { status: "ERROR", errorCode: "#VALUE!" };
+      const lookup = evaluateAst(args[0]!, ctx);
+      if (lookup.status !== "OK") return lookup;
+      const arr = collectRangeCells(args[1]!, ctx);
+      if (arr.status !== "OK") return arr;
+      const matchType = args[2] ? Math.trunc(toArithNum(evaluateAst(args[2]!, ctx).value)) : 1;
+      if (matchType === 0) {
+        for (let i = 0; i < arr.values.length; i++) {
+          if (matchesCriteria(arr.values[i] ?? null, lookup.value ?? null)) {
+            return { status: "OK", value: i + 1 };
+          }
+        }
+        return { status: "ERROR", errorCode: "#N/A" };
+      }
+      return { status: "UNSUPPORTED", reason: `MATCH mode ${matchType} not implemented.` };
+    }
+    case "VLOOKUP": {
+      if (args.length < 3) return { status: "ERROR", errorCode: "#VALUE!" };
+      const key = evaluateAst(args[0]!, ctx);
+      if (key.status !== "OK") return key;
+      const mat = getRangeMatrix(args[1]!, ctx);
+      if (mat.status !== "OK") return mat;
+      const colRes = evaluateAst(args[2]!, ctx);
+      if (colRes.status !== "OK") return colRes;
+      const colIdx = Math.trunc(toArithNum(colRes.value));
+      const exactOnly = args[3] ? evaluateAst(args[3]!, ctx).value === false || toArithNum(evaluateAst(args[3]!, ctx).value) === 0 : false;
+      if (!exactOnly) return { status: "UNSUPPORTED", reason: "Approximate VLOOKUP not modeled; use exact FALSE." };
+      for (const row of mat.matrix) {
+        if (matchesCriteria(row[0] ?? null, key.value ?? null)) {
+          const val = row[colIdx - 1];
+          return val !== undefined ? { status: "OK", value: val } : { status: "ERROR", errorCode: "#REF!" };
+        }
+      }
+      return { status: "ERROR", errorCode: "#N/A" };
+    }
+    case "HLOOKUP": {
+      if (args.length < 3) return { status: "ERROR", errorCode: "#VALUE!" };
+      const key = evaluateAst(args[0]!, ctx);
+      if (key.status !== "OK") return key;
+      const mat = getRangeMatrix(args[1]!, ctx);
+      if (mat.status !== "OK") return mat;
+      const rowRes = evaluateAst(args[2]!, ctx);
+      if (rowRes.status !== "OK") return rowRes;
+      const rowIdx = Math.trunc(toArithNum(rowRes.value));
+      const exactOnly = args[3] ? evaluateAst(args[3]!, ctx).value === false || toArithNum(evaluateAst(args[3]!, ctx).value) === 0 : false;
+      if (!exactOnly) return { status: "UNSUPPORTED", reason: "Approximate HLOOKUP not modeled." };
+      const headerRow = mat.matrix[0] ?? [];
+      for (let c = 0; c < headerRow.length; c++) {
+        if (matchesCriteria(headerRow[c] ?? null, key.value ?? null)) {
+          const val = mat.matrix[rowIdx - 1]?.[c];
+          return val !== undefined ? { status: "OK", value: val } : { status: "ERROR", errorCode: "#REF!" };
+        }
+      }
+      return { status: "ERROR", errorCode: "#N/A" };
+    }
+    case "XLOOKUP": {
+      if (args.length < 3) return { status: "ERROR", errorCode: "#VALUE!" };
+      // RT-11: Honest UNSUPPORTED on non-zero match_mode (arg 5) or search_mode (arg 6)!
+      if (args[4]) {
+        const mm = evaluateAst(args[4]!, ctx);
+        if (mm.status !== "OK") return mm;
+        if (toArithNum(mm.value) !== 0) return { status: "UNSUPPORTED", reason: "XLOOKUP non-exact match_mode not modeled." };
+      }
+      if (args[5]) {
+        const sm = evaluateAst(args[5]!, ctx);
+        if (sm.status !== "OK") return sm;
+        if (toArithNum(sm.value) !== 1) return { status: "UNSUPPORTED", reason: "XLOOKUP custom search_mode not modeled." };
+      }
+      const key = evaluateAst(args[0]!, ctx);
+      if (key.status !== "OK") return key;
+      const lookupArr = collectRangeCells(args[1]!, ctx);
+      if (lookupArr.status !== "OK") return lookupArr;
+      const retArr = collectRangeCells(args[2]!, ctx);
+      if (retArr.status !== "OK") return retArr;
+      if (retArr.values.length !== lookupArr.values.length) return { status: "ERROR", errorCode: "#VALUE!" };
+      for (let i = 0; i < lookupArr.values.length; i++) {
+        if (matchesCriteria(lookupArr.values[i] ?? null, key.value ?? null)) {
+          return { status: "OK", value: retArr.values[i] ?? null };
+        }
+      }
+      if (args[3]) return evaluateAst(args[3]!, ctx);
+      return { status: "ERROR", errorCode: "#N/A" };
+    }
+    default:
+      return { status: "UNSUPPORTED", reason: `Function '${fn}' is not modeled in MIT-safe evaluator.` };
+  }
+}
+
+export function evaluateFormula(formula: string, ctx: EvalContext): EvalResult {
+  const parsed = parseFormulaAst(formula);
+  if (!parsed.ast) {
+    return { status: "UNSUPPORTED", reason: parsed.unsupportedReason };
+  }
+  return evaluateAst(parsed.ast, ctx);
+}

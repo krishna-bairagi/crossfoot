@@ -1,0 +1,41 @@
+name: Crossfoot CI (Typecheck, Fuzzer, Red-Team & Live LibreOffice Calc Oracle)
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: Typecheck, Build, 10k Fuzzer, Red-Team & Live LibreOffice Calc Oracle
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "latest"
+
+      - name: Install LibreOffice Calc (Real Spreadsheet Differential Oracle)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libreoffice-calc
+          soffice --version
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Typecheck monorepo
+        run: bun run typecheck
+
+      - name: Build zero-upload web studio bundle
+        run: bun run build:web
+
+      - name: Run full test suite (10k fuzzer + adversarial PDFs + Live LibreOffice Calc oracle + RT-01..RT-20)
+        run: bun test

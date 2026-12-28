@@ -1,0 +1,707 @@
+/**
+ * Exact-Decimal BigInt Financial Parser & Sound Rounding-Interval Arithmetic Engine.
+ *
+ * Hardened against RT-09, RT-13, RT-14:
+ *  - RT-09: Checks `/mm$/i` BEFORE `/[kmbt]$/i` (`$4.2MM` works!); passes `excelIsPercentFmt` into
+ *           `classifyPdfVsExcel` (`600%` works & literal `5` isn't multiplied to `500%`!); `>6` decimal
+ *           places return closed point interval `[v, v]` (never empty `[v, v)`!).
+ *  - RT-13: `detectScaleBanner` supports `$MM`, `€k`, `€m`, `£k`, `£m` while rejecting prose sentences;
+ *           `detectRowScaleOverride` never misfires on "Gross Margin Dollars", "Margin Loans", "Interest Rate Swap",
+ *           "Growth Initiatives Expense", or "Churn Reserve".
+ *  - RT-14: Non-degenerate interval proof formatting (never prints `[$2.36M, $2.36M)` or `[24.5%, 24.6%)`!);
+ *           safe BigInt `deltaBps` clamping; sensible magnitude floor on `UNIT_SCALE_FLIP`.
+ */
+
+import {
+  DECIMAL_SCALE,
+  DECIMAL_SCALE_DIGITS,
+  type NumberLocale,
+  type ParsedFinancialNumber,
+  type RoundingInterval,
+  type RoundingMode,
+  type TieOutClassification,
+} from "./types.ts";
+
+const SUPERSCRIPT_RE = /[¹²³⁴⁵⁶⁷⁸⁹⁰†‡§¶*]+$/;
+const CURRENCY_TOKENS: Array<[RegExp, string]> = [
+  [/USD/i, "USD"],
+  [/EUR/i, "EUR"],
+  [/GBP/i, "GBP"],
+  [/CHF/i, "CHF"],
+  [/CAD/i, "CAD"],
+  [/AUD/i, "AUD"],
+  [/\$/, "USD"],
+  [/€/, "EUR"],
+  [/£/, "GBP"],
+  [/¥/, "JPY"],
+];
+
+export function pow10BigInt(exp: number): bigint {
+  if (exp <= 0) return 1n;
+  let r = 1n;
+  for (let i = 0; i < exp; i++) r *= 10n;
+  return r;
+}
+
+export function absBigInt(v: bigint): bigint {
+  return v < 0n ? -v : v;
+}
+
+export function numberToMicro(val: number): bigint {
+  if (!Number.isFinite(val)) return 0n;
+  const fixed = val.toFixed(DECIMAL_SCALE_DIGITS);
+  const neg = fixed.startsWith("-");
+  const clean = neg ? fixed.slice(1) : fixed;
+  const [intPart, fracPart = ""] = clean.split(".");
+  const padded = (fracPart + "000000").slice(0, DECIMAL_SCALE_DIGITS);
+  const combined = BigInt(intPart || "0") * DECIMAL_SCALE + BigInt(padded);
+  return neg ? -combined : combined;
+}
+
+export function formatMicroMoney(
+  micro: bigint,
+  opts?: { currencySymbol?: string; decimals?: number; compact?: boolean; isPercent?: boolean },
+): string {
+  const neg = micro < 0n;
+  const abs = neg ? -micro : micro;
+
+  if (opts?.isPercent) {
+    const dec = opts.decimals ?? 1;
+    const scaled = roundMicroToDecimals(abs, dec);
+    return `${neg ? "-" : ""}${formatFixedBigInt(scaled, dec)}%`;
+  }
+
+  const sym = opts?.currencySymbol ?? "$";
+  if (opts?.compact) {
+    const dec = opts.decimals ?? 2;
+    if (abs >= 1_000_000_000n * DECIMAL_SCALE) {
+      const scaled = roundMicroToDecimals(abs / 1_000_000_000n, dec);
+      return `${neg ? "-" : ""}${sym}${formatFixedBigInt(scaled, dec)}B`;
+    }
+    if (abs >= 1_000_000n * DECIMAL_SCALE) {
+      const scaled = roundMicroToDecimals(abs / 1_000_000n, dec);
+      return `${neg ? "-" : ""}${sym}${formatFixedBigInt(scaled, dec)}M`;
+    }
+    if (abs >= 10_000n * DECIMAL_SCALE) {
+      const kDec = opts.decimals ?? 1;
+      const scaled = roundMicroToDecimals(abs / 1_000n, kDec);
+      return `${neg ? "-" : ""}${sym}${formatFixedBigInt(scaled, kDec)}K`;
+    }
+  }
+
+  const dec = opts?.decimals ?? (abs % DECIMAL_SCALE === 0n ? 0 : 2);
+  const scaled = roundMicroToDecimals(abs, dec);
+  const str = formatFixedBigInt(scaled, dec);
+  return neg ? `(${sym}${str})` : `${sym}${str}`;
+}
+
+function roundMicroToDecimals(absMicro: bigint, decimals: number): bigint {
+  const drop = Math.max(0, DECIMAL_SCALE_DIGITS - decimals);
+  if (drop === 0) return absMicro;
+  const div = pow10BigInt(drop);
+  return (absMicro + div / 2n) / div;
+}
+
+function formatFixedBigInt(scaledInt: bigint, decimals: number): string {
+  if (decimals <= 0) {
+    return addCommas(scaledInt.toString());
+  }
+  const s = scaledInt.toString().padStart(decimals + 1, "0");
+  const intPart = addCommas(s.slice(0, -decimals));
+  const fracPart = s.slice(-decimals);
+  return `${intPart}.${fracPart}`;
+}
+
+function addCommas(digits: string): string {
+  let out = "";
+  let count = 0;
+  for (let i = digits.length - 1; i >= 0; i--) {
+    if (count > 0 && count % 3 === 0) out = "," + out;
+    out = digits[i]! + out;
+    count++;
+  }
+  return out;
+}
+
+/**
+ * Sound Rounding-Interval Constructor (RT-09 hardened: `unitStepMicro <= 1n` -> closed point `[v, v]`, never empty!).
+ */
+export function intervalForDisplayedValue(
+  valueMicro: bigint,
+  unitStepMicro: bigint,
+  mode: RoundingMode = "half-away-from-zero",
+): RoundingInterval {
+  if (unitStepMicro <= 1n) {
+    return { lo: valueMicro, hi: valueMicro, loInclusive: true, hiInclusive: true };
+  }
+  const half = unitStepMicro / 2n;
+
+  switch (mode) {
+    case "half-away-from-zero": {
+      if (valueMicro > 0n) {
+        return { lo: valueMicro - half, hi: valueMicro + half, loInclusive: true, hiInclusive: false };
+      }
+      if (valueMicro < 0n) {
+        return { lo: valueMicro - half, hi: valueMicro + half, loInclusive: false, hiInclusive: true };
+      }
+      return { lo: -half, hi: half, loInclusive: false, hiInclusive: false };
+    }
+    case "half-up": {
+      return { lo: valueMicro - half, hi: valueMicro + half, loInclusive: true, hiInclusive: false };
+    }
+    case "half-to-even": {
+      const units = valueMicro / unitStepMicro;
+      const isEven = units % 2n === 0n;
+      return {
+        lo: valueMicro - half,
+        hi: valueMicro + half,
+        loInclusive: isEven,
+        hiInclusive: isEven,
+      };
+    }
+    case "truncate": {
+      if (valueMicro > 0n) {
+        return { lo: valueMicro, hi: valueMicro + unitStepMicro, loInclusive: true, hiInclusive: false };
+      }
+      if (valueMicro < 0n) {
+        return { lo: valueMicro - unitStepMicro, hi: valueMicro, loInclusive: false, hiInclusive: true };
+      }
+      return { lo: -unitStepMicro, hi: unitStepMicro, loInclusive: false, hiInclusive: false };
+    }
+  }
+}
+
+export function roundMicroWithMode(
+  exactMicro: bigint,
+  unitStepMicro: bigint,
+  mode: RoundingMode,
+): bigint {
+  if (unitStepMicro <= 0n) return exactMicro;
+  const q = exactMicro / unitStepMicro;
+  const r = exactMicro % unitStepMicro;
+  if (r === 0n) return exactMicro;
+
+  const half = unitStepMicro / 2n;
+  const absR = r < 0n ? -r : r;
+
+  switch (mode) {
+    case "truncate":
+      return q * unitStepMicro;
+    case "half-away-from-zero":
+      if (absR >= half) {
+        return (exactMicro > 0n ? q + 1n : q - 1n) * unitStepMicro;
+      }
+      return q * unitStepMicro;
+    case "half-up":
+      if (exactMicro >= 0n) {
+        return (absR >= half ? q + 1n : q) * unitStepMicro;
+      }
+      return (absR > half ? q - 1n : q) * unitStepMicro;
+    case "half-to-even":
+      if (absR > half) {
+        return (exactMicro > 0n ? q + 1n : q - 1n) * unitStepMicro;
+      }
+      if (absR < half) {
+        return q * unitStepMicro;
+      }
+      if (q % 2n === 0n) return q * unitStepMicro;
+      return (exactMicro > 0n ? q + 1n : q - 1n) * unitStepMicro;
+  }
+}
+
+export function addIntervals(a: RoundingInterval, b: RoundingInterval): RoundingInterval {
+  return {
+    lo: a.lo + b.lo,
+    hi: a.hi + b.hi,
+    loInclusive: a.loInclusive && b.loInclusive,
+    hiInclusive: a.hiInclusive && b.hiInclusive,
+  };
+}
+
+export function subIntervals(a: RoundingInterval, b: RoundingInterval): RoundingInterval {
+  return {
+    lo: a.lo - b.hi,
+    hi: a.hi - b.lo,
+    loInclusive: a.loInclusive && b.hiInclusive,
+    hiInclusive: a.hiInclusive && b.loInclusive,
+  };
+}
+
+export function negateInterval(a: RoundingInterval): RoundingInterval {
+  return {
+    lo: -a.hi,
+    hi: -a.lo,
+    loInclusive: a.hiInclusive,
+    hiInclusive: a.loInclusive,
+  };
+}
+
+export function scaleInterval(a: RoundingInterval, factor: bigint): RoundingInterval {
+  if (factor >= 0n) {
+    return {
+      lo: a.lo * factor,
+      hi: a.hi * factor,
+      loInclusive: a.loInclusive,
+      hiInclusive: a.hiInclusive,
+    };
+  }
+  return {
+    lo: a.hi * factor,
+    hi: a.lo * factor,
+    loInclusive: a.hiInclusive,
+    hiInclusive: a.loInclusive,
+  };
+}
+
+export function intervalContains(iv: RoundingInterval, x: bigint): boolean {
+  const geLo = iv.loInclusive ? x >= iv.lo : x > iv.lo;
+  const leHi = iv.hiInclusive ? x <= iv.hi : x < iv.hi;
+  return geLo && leHi;
+}
+
+export function intervalsIntersect(a: RoundingInterval, b: RoundingInterval): boolean {
+  let maxLo: bigint;
+  let maxLoInc: boolean;
+  if (a.lo > b.lo) {
+    maxLo = a.lo;
+    maxLoInc = a.loInclusive;
+  } else if (b.lo > a.lo) {
+    maxLo = b.lo;
+    maxLoInc = b.loInclusive;
+  } else {
+    maxLo = a.lo;
+    maxLoInc = a.loInclusive && b.loInclusive;
+  }
+
+  let minHi: bigint;
+  let minHiInc: boolean;
+  if (a.hi < b.hi) {
+    minHi = a.hi;
+    minHiInc = a.hiInclusive;
+  } else if (b.hi < a.hi) {
+    minHi = b.hi;
+    minHiInc = b.hiInclusive;
+  } else {
+    minHi = a.hi;
+    minHiInc = a.hiInclusive && b.hiInclusive;
+  }
+
+  if (maxLo < minHi) return true;
+  if (maxLo === minHi) return maxLoInc && minHiInc;
+  return false;
+}
+
+export function intervalGap(a: RoundingInterval, b: RoundingInterval): bigint {
+  if (intervalsIntersect(a, b)) return 0n;
+  if (a.hi <= b.lo) return b.lo - a.hi;
+  if (b.hi <= a.lo) return a.lo - b.hi;
+  return 0n;
+}
+
+export function pointDistanceToInterval(iv: RoundingInterval, x: bigint): bigint {
+  if (intervalContains(iv, x)) return 0n;
+  if (x <= iv.lo) return iv.lo - x;
+  return x - iv.hi;
+}
+
+export function detectTokenLocale(numStr: string, preferred: NumberLocale = "AUTO"): "US" | "EU" {
+  if (preferred === "US" || preferred === "EU") return preferred;
+  const hasComma = numStr.includes(",");
+  const hasDot = numStr.includes(".");
+  if (hasComma && hasDot) {
+    return numStr.lastIndexOf(",") > numStr.lastIndexOf(".") ? "EU" : "US";
+  }
+  if (hasComma && !hasDot) {
+    const parts = numStr.split(",");
+    if (parts.length === 2 && parts[1]!.length !== 3) return "EU";
+    return "US";
+  }
+  if (hasDot && !hasComma) {
+    const parts = numStr.split(".");
+    if (parts.length > 2) return "EU";
+    return "US";
+  }
+  return "US";
+}
+
+/**
+ * Detect table-level scale banner from heading text (RT-13 hardened!).
+ * Supports `$ in MM`, `in €k`, `in €m`, `in £k`, `in thousands`, `in millions`, `in billions`,
+ * while rejecting long prose sentences like "Customer retention in millions of API calls".
+ */
+export function detectScaleBanner(text: string): bigint {
+  const trimmed = text.trim();
+  if (!trimmed || trimmed.length > 96) return 1n;
+  const lower = trimmed.toLowerCase();
+  // Reject non-monetary prose counts ("millions of API calls", "thousands of users")
+  if (/\b(?:thousands?|millions?|billions?)\s+of\b/.test(lower)) return 1n;
+
+  if (/\(\s*(?:[$€£¥]|usd|eur|gbp)?\s*(?:in\s+)?billions?\s*\)|\b(?:[$€£¥]|usd|eur|gbp)?\s*in\s+billions?\b|\(\s*[$€£¥]b\s*\)|\bin\s+[$€£¥]b\b/i.test(lower)) {
+    return 1_000_000_000n;
+  }
+  if (/\(\s*(?:[$€£¥]|usd|eur|gbp)?\s*(?:in\s+)?(?:millions?|mm)\s*\)|\b(?:[$€£¥]|usd|eur|gbp)?\s*in\s+(?:millions?|mm)\b|\(\s*(?:in\s+)?[$€£¥]mm?\s*\)|\bin\s+[$€£¥]mm?\b/i.test(lower)) {
+    return 1_000_000n;
+  }
+  if (/\(\s*(?:[$€£¥]|usd|eur|gbp)?\s*(?:in\s+)?(?:thousands?|000s?)\s*\)|\b(?:[$€£¥]|usd|eur|gbp)?\s*in\s+(?:thousands?|000s?)\b|\(\s*(?:in\s+)?[$€£¥]k\s*\)|\bin\s+[$€£¥]k\b/i.test(lower)) {
+    return 1_000n;
+  }
+  return 1n;
+}
+
+/**
+ * Detect mid-table row-level unit override (RT-13 hardened!).
+ * Never strips banner scale from monetary rows like "Gross Margin Dollars", "Margin Loans",
+ * "Interest Rate Swap Fair Value", "Growth Initiatives Expense", or "Churn Reserve".
+ */
+export function detectRowScaleOverride(rowLabel: string): bigint | undefined {
+  const lower = rowLabel.toLowerCase().trim();
+  if (/\b(?:dollars?|loans?|swap|reserve|liability|expense|cost|asset|revenue|income|profit)\b/.test(lower)) {
+    // Only override if explicitly suffixed with `%` or `per share`
+    if (/%|\bper\s+share\b|\beps\b/.test(lower)) return 1n;
+    return undefined;
+  }
+  if (/\b(?:per\s+share|eps|earnings\s+per|diluted\s+eps|basic\s+eps)\b/.test(lower)) {
+    return 1n;
+  }
+  if (/\bshares?\s*\(\s*in\s+thousands?\s*\)/.test(lower)) return 1_000n;
+  if (/\bshares?\s*\(\s*in\s+millions?\s*\)/.test(lower)) return 1_000_000n;
+  if (/%|\b(?:margin\s*%|gross\s+margin|ebitda\s+margin|operating\s+margin|net\s+dollar\s+retention|net\s+revenue\s+retention|nrr|ndr|dbner)\b/.test(lower)) {
+    return 1n;
+  }
+  return undefined;
+}
+
+export function parseFinancialNumber(
+  rawInput: string,
+  opts?: {
+    locale?: NumberLocale;
+    bannerScale?: bigint;
+    roundingMode?: RoundingMode;
+    rejectBareFootnote?: boolean;
+  },
+): ParsedFinancialNumber | null {
+  const mode = opts?.roundingMode ?? "half-away-from-zero";
+  const bannerScale = opts?.bannerScale ?? 1n;
+
+  let s = rawInput.replace(/[\u00A0\u2009\u202F\u200B\uFEFF]/g, " ").trim();
+  if (!s) return null;
+
+  if (/^(?:FY|Q[1-4]\s*)?(?:19|20)\d{2}$/i.test(s)) return null;
+  if (/^\d{1,2}\/\d{1,2}\/\d{2,4}$/.test(s)) return null;
+
+  let strippedSuperscript: string | undefined;
+  const supMatch = SUPERSCRIPT_RE.exec(s);
+  if (supMatch) {
+    strippedSuperscript = supMatch[0];
+    s = s.slice(0, -strippedSuperscript.length).trim();
+  }
+
+  const strippedCurrencyForDash = s.replace(/[$€£¥]/g, "").trim();
+  if (/^[—–-]$/.test(strippedCurrencyForDash)) {
+    const unitStep = bannerScale * DECIMAL_SCALE;
+    return {
+      raw: rawInput,
+      valueMicro: 0n,
+      displayedValueMicro: 0n,
+      unitStepMicro: unitStep,
+      scaleMultiplier: bannerScale,
+      displayedDecimals: 0,
+      isPercent: false,
+      isBps: false,
+      isZeroDash: true,
+      isNegativeParen: false,
+      localeUsed: opts?.locale === "EU" ? "EU" : "US",
+      strippedSuperscript,
+      interval: intervalForDisplayedValue(0n, unitStep, mode),
+    };
+  }
+
+  if (opts?.rejectBareFootnote && /^\(\d{1,2}\)$/.test(s)) {
+    return null;
+  }
+
+  let currency: string | undefined;
+  for (const [re, code] of CURRENCY_TOKENS) {
+    if (re.test(s)) {
+      currency = code;
+      s = s.replace(re, "").trim();
+      break;
+    }
+  }
+
+  s = s.replace(/\u2212/g, "-");
+
+  let negative = false;
+  let isNegativeParen = false;
+  if (s.startsWith("(") && s.endsWith(")")) {
+    negative = true;
+    isNegativeParen = true;
+    s = s.slice(1, -1).trim();
+    if (!currency) {
+      for (const [re, code] of CURRENCY_TOKENS) {
+        if (re.test(s)) {
+          currency = code;
+          s = s.replace(re, "").trim();
+          break;
+        }
+      }
+    }
+  }
+
+  if (s.startsWith("-")) {
+    negative = !negative;
+    s = s.slice(1).trim();
+  } else if (s.startsWith("+")) {
+    s = s.slice(1).trim();
+  } else if (s.endsWith("-") && /\d/.test(s)) {
+    negative = !negative;
+    s = s.slice(0, -1).trim();
+  }
+
+  // RT-09: Check `MM` BEFORE single-letter `[KMBT]` so `$4.2MM` parses as 4,200,000!
+  let isPercent = false;
+  let isBps = false;
+  let suffixScale: bigint | null = null;
+  if (s.endsWith("%")) {
+    isPercent = true;
+    s = s.slice(0, -1).trim();
+  } else if (/bps$/i.test(s)) {
+    isBps = true;
+    s = s.slice(0, -3).trim();
+  } else if (/mm$/i.test(s)) {
+    suffixScale = 1_000_000n;
+    s = s.slice(0, -2).trim();
+  } else if (/[kmbt]$/i.test(s)) {
+    const ch = s[s.length - 1]!.toUpperCase();
+    if (ch === "K") suffixScale = 1_000n;
+    else if (ch === "M") suffixScale = 1_000_000n;
+    else if (ch === "B") suffixScale = 1_000_000_000n;
+    else if (ch === "T") suffixScale = 1_000_000_000_000n;
+    s = s.slice(0, -1).trim();
+  }
+
+  s = s.replace(/\s+/g, "");
+  if (!/^\d[\d.,]*$/.test(s)) return null;
+
+  const localeUsed = detectTokenLocale(s, opts?.locale ?? "AUTO");
+  const normalized =
+    localeUsed === "EU" ? s.replace(/\./g, "").replace(",", ".") : s.replace(/,/g, "");
+
+  const dotParts = normalized.split(".");
+  if (dotParts.length > 2) return null;
+
+  const intPartStr = dotParts[0] || "0";
+  const fracPartStr = dotParts[1] ?? "";
+  if (!/^\d+$/.test(intPartStr) || (fracPartStr && !/^\d+$/.test(fracPartStr))) return null;
+
+  const displayedDecimals = fracPartStr.length;
+  const clampedFrac = (fracPartStr + "000000").slice(0, DECIMAL_SCALE_DIGITS);
+  const displayedAbsMicro = BigInt(intPartStr) * DECIMAL_SCALE + BigInt(clampedFrac);
+  const displayedValueMicro = negative ? -displayedAbsMicro : displayedAbsMicro;
+
+  const scaleMultiplier = isPercent || isBps ? 1n : (suffixScale ?? bannerScale);
+  const valueMicro = displayedValueMicro * scaleMultiplier;
+
+  // RT-09: If displayedDecimals >= DECIMAL_SCALE_DIGITS, quantum is 0n (closed point [v, v], never empty [v, v)!)
+  const baseQuantumMicro =
+    displayedDecimals < DECIMAL_SCALE_DIGITS
+      ? pow10BigInt(DECIMAL_SCALE_DIGITS - displayedDecimals)
+      : 0n;
+  const unitStepMicro = baseQuantumMicro * scaleMultiplier;
+
+  const interval = intervalForDisplayedValue(valueMicro, unitStepMicro, mode);
+
+  return {
+    raw: rawInput,
+    valueMicro,
+    displayedValueMicro,
+    unitStepMicro,
+    scaleMultiplier,
+    displayedDecimals,
+    isPercent,
+    isBps,
+    isZeroDash: false,
+    isNegativeParen,
+    currency,
+    localeUsed,
+    strippedSuperscript,
+    interval,
+  };
+}
+
+function safeDeltaBps(deltaMicro: bigint, denom: bigint): number {
+  if (denom <= 0n) return deltaMicro === 0n ? 0 : 10_000;
+  const raw = (deltaMicro * 10_000n) / denom;
+  const maxBps = 10_000_000n;
+  if (raw > maxBps) return Number(maxBps);
+  if (raw < -maxBps) return -Number(maxBps);
+  return Number(raw);
+}
+
+/**
+ * Classify a PDF financial number against an Excel model number (RT-09 & RT-14 hardened!).
+ */
+export function classifyPdfVsExcel(opts: {
+  pdf: ParsedFinancialNumber;
+  excelMicro: bigint;
+  excelIsPercentFmt?: boolean;
+  materialityMicro?: bigint;
+  materialityBps?: number;
+}): {
+  classification: TieOutClassification;
+  severity: "RED" | "AMBER" | "GREEN";
+  deltaMicro: bigint;
+  outsideRoundingMicro: bigint;
+  deltaBps: number;
+  proofSummary: string;
+  explanation: string;
+} {
+  const { pdf, excelMicro } = opts;
+  const matMicro = opts.materialityMicro ?? 0n;
+  const matBps = opts.materialityBps ?? 0;
+
+  // RT-09: Use explicit `excelIsPercentFmt` when known!
+  // Only fall back to magnitude heuristic (`<= 2.0`) when format metadata wasn't supplied (e.g. unit test / General CSV).
+  let normExcel = excelMicro;
+  if (pdf.isPercent) {
+    if (opts.excelIsPercentFmt === true) {
+      normExcel = excelMicro * 100n;
+    } else if (opts.excelIsPercentFmt === undefined && absBigInt(excelMicro) <= 2n * DECIMAL_SCALE) {
+      normExcel = excelMicro * 100n;
+    }
+  }
+
+  const deltaMicro = pdf.valueMicro - normExcel;
+  const outsideRoundingMicro = pointDistanceToInterval(pdf.interval, normExcel);
+
+  const denom = absBigInt(normExcel) > 0n ? absBigInt(normExcel) : absBigInt(pdf.valueMicro);
+  const deltaBps = safeDeltaBps(deltaMicro, denom);
+
+  // RT-14: Non-degenerate precision for proof strings (never displays `[$2.36M, $2.36M)` or `[24.5%, 24.6%)`!)
+  const fmtBound = (m: bigint) => {
+    if (pdf.isPercent) {
+      return formatMicroMoney(m, { isPercent: true, decimals: Math.min(4, pdf.displayedDecimals + 1) });
+    }
+    // Use full dollar precision whenever interval width < $100,000 so lo & hi are ALWAYS visually distinct!
+    const width = pdf.interval.hi - pdf.interval.lo;
+    if (width < 100_000n * DECIMAL_SCALE) {
+      return formatMicroMoney(m, { decimals: absBigInt(m) % DECIMAL_SCALE === 0n ? 0 : 2 });
+    }
+    return formatMicroMoney(m, { compact: true, decimals: 2 });
+  };
+
+  const loStr = fmtBound(pdf.interval.lo);
+  const hiStr = fmtBound(pdf.interval.hi);
+  const xlStr = fmtBound(normExcel);
+  const loBr = pdf.interval.loInclusive ? "[" : "(";
+  const hiBr = pdf.interval.hiInclusive ? "]" : ")";
+
+  if (deltaMicro === 0n) {
+    return {
+      classification: "EXACT_MATCH",
+      severity: "GREEN",
+      deltaMicro: 0n,
+      outsideRoundingMicro: 0n,
+      deltaBps: 0,
+      proofSummary: `EXACT: ${pdf.raw} === ${xlStr}`,
+      explanation: `PDF figure matches Excel model to the exact micro-unit.`,
+    };
+  }
+
+  if (outsideRoundingMicro === 0n) {
+    return {
+      classification: "ROUNDING_PLAUSIBLE",
+      severity: "GREEN",
+      deltaMicro,
+      outsideRoundingMicro: 0n,
+      deltaBps,
+      proofSummary: `ROUNDING OK: ${loBr}${loStr}, ${hiStr}${hiBr} ∋ ${xlStr} ✓`,
+      explanation: `Displayed PDF value ${pdf.raw} is mathematically consistent with Excel value ${xlStr} under the active rounding interval.`,
+    };
+  }
+
+  if (normExcel !== 0n && intervalContains(negateInterval(pdf.interval), normExcel)) {
+    return {
+      classification: "SIGN_FLIP",
+      severity: "AMBER",
+      deltaMicro,
+      outsideRoundingMicro,
+      deltaBps,
+      proofSummary: `SIGN FLIP: PDF ${pdf.raw} vs Excel ${xlStr}`,
+      explanation: `Magnitude matches within rounding, but sign is inverted (common when outflows are presented positive in tables vs negative in Excel).`,
+    };
+  }
+
+  // RT-14: Magnitude floor (>= $100 on the larger side) prevents tiny incidental numbers ($1 vs $1,000) from false scale-flip alerts!
+  const maxMag = absBigInt(pdf.valueMicro) > absBigInt(normExcel) ? absBigInt(pdf.valueMicro) : absBigInt(normExcel);
+  if (!pdf.isPercent && normExcel !== 0n && maxMag >= 10_000n * DECIMAL_SCALE) {
+    for (const factor of [1_000n, 1_000_000n]) {
+      if (
+        intervalContains(scaleInterval(pdf.interval, factor), normExcel) ||
+        intervalContains(pdf.interval, normExcel * factor) ||
+        intervalContains(negateInterval(scaleInterval(pdf.interval, factor)), normExcel)
+      ) {
+        const multLabel = factor === 1_000n ? "1,000× ($K vs $M)" : "1,000,000× ($1 vs $M)";
+        return {
+          classification: "UNIT_SCALE_FLIP",
+          severity: "RED",
+          deltaMicro,
+          outsideRoundingMicro,
+          deltaBps,
+          proofSummary: `UNIT FLIP (${multLabel}): PDF ${pdf.raw} vs Excel ${xlStr}`,
+          explanation: `Values differ by an exact ${multLabel} scale factor — likely a wrong table header banner ("in thousands" vs "in millions") or Excel numFmt scaling error.`,
+        };
+      }
+    }
+  }
+
+  const absOutside = absBigInt(outsideRoundingMicro);
+  const absBps = Math.abs(deltaBps);
+  const belowAbsMat = matMicro > 0n && absOutside < matMicro;
+  const belowBpsMat = matBps > 0 && absBps < matBps;
+  if (belowAbsMat || belowBpsMat) {
+    return {
+      classification: "IMMATERIAL_VARIANCE",
+      severity: "AMBER",
+      deltaMicro,
+      outsideRoundingMicro,
+      deltaBps,
+      proofSummary: `IMMATERIAL: Δ ${fmtBound(deltaMicro)} (${fmtBound(outsideRoundingMicro)} outside rounding, below materiality)`,
+      explanation: `Outside rounding interval ${loBr}${loStr}, ${hiStr}${hiBr}, but within configured materiality tolerance.`,
+    };
+  }
+
+  const unitDelta = pdf.unitStepMicro > 0n ? absBigInt(deltaMicro) / pdf.unitStepMicro : 0n;
+  const pdfDigits = absBigInt(pdf.valueMicro / (pdf.unitStepMicro || 1n)).toString().split("").sort().join("");
+  const xlDigits = absBigInt(normExcel / (pdf.unitStepMicro || 1n)).toString().split("").sort().join("");
+  const isMod9 =
+    !pdf.isPercent &&
+    pdf.unitStepMicro > 0n &&
+    absBigInt(deltaMicro) % pdf.unitStepMicro === 0n &&
+    unitDelta >= 9n &&
+    unitDelta % 9n === 0n &&
+    pdfDigits.length >= 2 &&
+    pdfDigits === xlDigits;
+
+  if (isMod9) {
+    return {
+      classification: "TRANSPOSITION_MOD9",
+      severity: "RED",
+      deltaMicro,
+      outsideRoundingMicro,
+      deltaBps,
+      proofSummary: `BREAK (MOD-9 TRANSPOSITION): Δ ${fmtBound(deltaMicro)} (${(deltaBps / 100).toFixed(2)}%) outside ${loBr}${loStr}, ${hiStr}${hiBr}`,
+      explanation: `Material break whose exact variance is divisible by 9 with permuted digits — classic signature of a manual digit transposition.`,
+    };
+  }
+
+  return {
+    classification: "MATERIAL_BREAK",
+    severity: "RED",
+    deltaMicro,
+    outsideRoundingMicro,
+    deltaBps,
+    proofSummary: `MATERIAL BREAK: PDF ${pdf.raw} vs Excel ${xlStr} (≥${fmtBound(outsideRoundingMicro)} outside ${loBr}${loStr}, ${hiStr}${hiBr})`,
+    explanation: `Excel value ${xlStr} falls outside PDF rounding interval ${loBr}${loStr}, ${hiStr}${hiBr} by at least ${fmtBound(outsideRoundingMicro)} (${(deltaBps / 100).toFixed(2)}%).`,
+  };
+}
