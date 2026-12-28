@@ -276,6 +276,8 @@ export interface CrossfootAuditOptions {
   materialityMicro?: bigint;
   /** Optional relative materiality in basis points (e.g. 50 = 0.50%) */
   materialityBps?: number;
+  /** Optional interactive per-table scale overrides keyed by `table.id` (e.g. `{ "p1_t1": 1000n }`) */
+  tableScaleOverrides?: Record<string, bigint>;
   recipe?: MappingRecipe;
   manualSnips?: Array<{
     id: string;

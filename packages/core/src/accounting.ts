@@ -325,14 +325,67 @@ function collectExcelNumericCandidates(xlsx: XlsxWorkbookModel): XlsxCellModel[]
   return out;
 }
 
-export function runCrossfootAudit(
+function applyTableScaleOverrides(
   pdf: PdfExtractionResult,
+  overrides: Record<string, bigint> | undefined,
+  roundingMode: CrossfootAuditOptions["roundingMode"],
+): PdfExtractionResult {
+  if (!overrides || Object.keys(overrides).length === 0) return pdf;
+
+  const newAllCells: PdfNumericCell[] = [];
+  const newTables = pdf.tables.map((t) => {
+    const overrideScale = overrides[t.id];
+    if (overrideScale === undefined) {
+      for (const r of t.rows) newAllCells.push(...r.cells);
+      return t;
+    }
+    const newRows = t.rows.map((r) => {
+      const effectiveScale = r.rowScaleOverride ?? overrideScale;
+      const newCells = r.cells.map((c) => {
+        // Respect explicit inline suffix (e.g. "$4.2M") or percentages — override only banner/unscaled cells!
+        if (c.scaleSource === "suffix" || c.parsed.isPercent || c.parsed.isBps) {
+          newAllCells.push(c);
+          return c;
+        }
+        const reparsed = parseFinancialNumber(c.rawText, {
+          locale: pdf.detectedLocale,
+          bannerScale: effectiveScale,
+          roundingMode,
+        });
+        if (!reparsed) {
+          newAllCells.push(c);
+          return c;
+        }
+        const updated: PdfNumericCell = {
+          ...c,
+          parsed: reparsed,
+          appliedScale: effectiveScale,
+          scaleSource: r.rowScaleOverride ? "row_override" : "banner",
+        };
+        newAllCells.push(updated);
+        return updated;
+      });
+      return { ...r, cells: newCells };
+    });
+    return { ...t, bannerScale: overrideScale, rows: newRows };
+  });
+
+  return {
+    ...pdf,
+    tables: newTables,
+    allNumericCells: newAllCells,
+  };
+}
+
+export function runCrossfootAudit(
+  rawPdf: PdfExtractionResult,
   xlsx: XlsxWorkbookModel,
   opts: CrossfootAuditOptions = {},
 ): CrossfootReport {
   const startMs = performance.now();
   const roundingMode = opts.roundingMode ?? "half-away-from-zero";
   const materialityMicro = opts.materialityMicro ?? 0n;
+  const pdf = applyTableScaleOverrides(rawPdf, opts.tableScaleOverrides, roundingMode);
   const materialityBps = opts.materialityBps ?? 0;
 
   const excelCells = collectExcelNumericCandidates(xlsx);

@@ -354,7 +354,7 @@ function parseWorksheetXml(
       numFmt: fmtInfo?.fmt,
       numFmtScale: fmtInfo?.scale ?? 1n,
       isPercentFmt: fmtInfo?.isPercent ?? false,
-      staleCheckStatus: formula ? "OK" : "N/A",
+      staleCheckStatus: rawType === "error" ? "EVAL_ERROR" : formula ? "OK" : "N/A",
     });
   }
 
@@ -453,6 +453,7 @@ function runEvaluatorAndAudits(
   for (const sheet of sheets) {
     for (const cell of sheet.cells.values()) {
       if (cell.rawType === "error") {
+        cell.staleCheckStatus = "EVAL_ERROR";
         findings.push({
           id: `XLSX-${findingSeq++}`,
           kind: "FORMULA_ERROR",

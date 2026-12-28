@@ -173,10 +173,14 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
         expect(existsSync(loOutPath)).toBe(true);
         const parsedLo = await parseXlsxBytes(new Uint8Array(readFileSync(loOutPath)), "lo_recalc.xlsx");
         const modelSheet = parsedLo.sheets.find((s) => s.name === "Model")!;
-        for (let r = 2; r <= 23; r++) {
+        for (let r = 2; r <= 24; r++) {
           const cell = modelSheet.cells.get(`B${r}`)!;
-          expect(cell.staleCheckStatus).toBe("OK");
-          expect(Math.abs(Number(cell.evaluatedValue) - Number(cell.cachedValue))).toBeLessThan(1e-6);
+          if (cell.staleCheckStatus !== "OK" || typeof cell.cachedValue !== "number" || typeof cell.evaluatedValue !== "number") {
+            throw new Error(
+              `LibreOffice parity mismatch at B${r}: formula=${cell.formula} status=${cell.staleCheckStatus} eval=${String(cell.evaluatedValue)} cached=${String(cell.cachedValue)}`,
+            );
+          }
+          expect(Math.abs(cell.evaluatedValue - cell.cachedValue)).toBeLessThan(1e-6);
         }
 
         const expPath = join(dir, "exported.xlsx");

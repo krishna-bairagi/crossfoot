@@ -67,7 +67,12 @@ function buildWorksheetXmlFromRows(rows: SimpleSheetInput["rows"]): string {
       const sAttr = obj.styleIdx ? ` s="${obj.styleIdx}"` : "";
 
       if (obj.formula) {
-        const cleanF = obj.formula.startsWith("=") ? obj.formula.slice(1) : obj.formula;
+        const strippedF = obj.formula.startsWith("=") ? obj.formula.slice(1) : obj.formula;
+        // ECMA-376 OOXML requires `_xlfn.` prefix for modern functions (IFS, XLOOKUP, etc.) in real Excel & LibreOffice Calc!
+        const cleanF = strippedF.replace(
+          /(?<![A-Za-z0-9_.])(IFS|XLOOKUP|MAXIFS|MINIFS|SWITCH|CONCAT|TEXTJOIN)\s*\(/gi,
+          (_, fn: string) => `_xlfn.${fn.toUpperCase()}(`,
+        );
         const vNum =
           obj.cachedValue !== undefined && Number.isFinite(obj.cachedValue)
             ? obj.cachedValue

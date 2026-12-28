@@ -39,13 +39,13 @@ export async function sha256HexBytes(bytes: Uint8Array): Promise<string> {
   return out;
 }
 
-function bytesToBase64Url(bytes: Uint8Array): string {
+export function bytesToBase64Url(bytes: Uint8Array): string {
   let bin = "";
   for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]!);
   return btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 }
 
-function base64UrlToBytes(b64u: string): Uint8Array | null {
+export function base64UrlToBytes(b64u: string): Uint8Array | null {
   if (!/^[A-Za-z0-9\-_]+$/.test(b64u)) return null;
   const pad = b64u.length % 4 === 0 ? "" : "=".repeat(4 - (b64u.length % 4));
   const b64 = b64u.replace(/-/g, "+").replace(/_/g, "/") + pad;
@@ -60,7 +60,7 @@ function base64UrlToBytes(b64u: string): Uint8Array | null {
 }
 
 /** Streaming bounded inflate that aborts BEFORE allocating > maxBytes (RT-06 zip-bomb proof!). */
-function inflateBounded(compressed: Uint8Array, maxBytes: number): Uint8Array | null {
+export function inflateBounded(compressed: Uint8Array, maxBytes: number): Uint8Array | null {
   const chunks: Uint8Array[] = [];
   let total = 0;
   let exceeded = false;
@@ -175,6 +175,65 @@ function isPlainObject(v: unknown): v is Record<string, unknown> {
   return Boolean(v) && typeof v === "object" && !Array.isArray(v);
 }
 
+/** Strict ShareManifestV1 schema validator (RT-08 hardened!). */
+export function validateShareManifest(parsed: unknown): ShareManifestV1 | null {
+  if (!isPlainObject(parsed)) return null;
+  if (parsed["v"] !== 1) return null;
+  if (
+    typeof parsed["t"] !== "string" ||
+    typeof parsed["pf"] !== "string" ||
+    typeof parsed["ph"] !== "string" ||
+    typeof parsed["xf"] !== "string" ||
+    typeof parsed["xh"] !== "string" ||
+    typeof parsed["rm"] !== "string" ||
+    !VALID_ROUNDING_MODES.has(parsed["rm"] as RoundingMode)
+  ) {
+    return null;
+  }
+  const s = parsed["s"];
+  if (
+    !isPlainObject(s) ||
+    typeof s["r"] !== "number" ||
+    !Number.isInteger(s["r"]) ||
+    typeof s["a"] !== "number" ||
+    !Number.isInteger(s["a"]) ||
+    typeof s["g"] !== "number" ||
+    !Number.isInteger(s["g"]) ||
+    typeof s["f"] !== "number" ||
+    !Number.isInteger(s["f"]) ||
+    typeof s["x"] !== "number" ||
+    !Number.isInteger(s["x"])
+  ) {
+    return null;
+  }
+  const items = parsed["items"];
+  if (!Array.isArray(items) || items.length > 2000) return null;
+  for (const item of items) {
+    if (!isPlainObject(item)) return null;
+    if (
+      typeof item["id"] !== "string" ||
+      typeof item["sev"] !== "string" ||
+      !VALID_SEVERITIES.has(item["sev"]) ||
+      typeof item["cls"] !== "string" ||
+      typeof item["lbl"] !== "string" ||
+      typeof item["pg"] !== "number" ||
+      !Number.isFinite(item["pg"]) ||
+      typeof item["pr"] !== "string" ||
+      typeof item["pf"] !== "string"
+    ) {
+      return null;
+    }
+    if (item["ex"] !== undefined && typeof item["ex"] !== "string") return null;
+    if (item["so"] !== undefined) {
+      const so = item["so"];
+      if (!isPlainObject(so) || typeof so["d"] !== "string" || typeof so["i"] !== "string" || typeof so["n"] !== "string") {
+        return null;
+      }
+    }
+  }
+  return parsed as unknown as ShareManifestV1;
+}
+
 /** Strict ShareManifestV1 decoder & validator (RT-06 & RT-08 hardened!). */
 export function decodeShareFragment(hash: string): ShareManifestV1 | null {
   const clean = hash.startsWith("#") ? hash.slice(1) : hash;
@@ -188,61 +247,7 @@ export function decodeShareFragment(hash: string): ShareManifestV1 | null {
 
   try {
     const parsed: unknown = JSON.parse(TEXT_DECODER.decode(inflated));
-    if (!isPlainObject(parsed)) return null;
-    if (parsed["v"] !== 1) return null;
-    if (
-      typeof parsed["t"] !== "string" ||
-      typeof parsed["pf"] !== "string" ||
-      typeof parsed["ph"] !== "string" ||
-      typeof parsed["xf"] !== "string" ||
-      typeof parsed["xh"] !== "string" ||
-      typeof parsed["rm"] !== "string" ||
-      !VALID_ROUNDING_MODES.has(parsed["rm"] as RoundingMode)
-    ) {
-      return null;
-    }
-    const s = parsed["s"];
-    if (
-      !isPlainObject(s) ||
-      typeof s["r"] !== "number" ||
-      !Number.isInteger(s["r"]) ||
-      typeof s["a"] !== "number" ||
-      !Number.isInteger(s["a"]) ||
-      typeof s["g"] !== "number" ||
-      !Number.isInteger(s["g"]) ||
-      typeof s["f"] !== "number" ||
-      !Number.isInteger(s["f"]) ||
-      typeof s["x"] !== "number" ||
-      !Number.isInteger(s["x"])
-    ) {
-      return null;
-    }
-    const items = parsed["items"];
-    if (!Array.isArray(items) || items.length > 2000) return null;
-    for (const item of items) {
-      if (!isPlainObject(item)) return null;
-      if (
-        typeof item["id"] !== "string" ||
-        typeof item["sev"] !== "string" ||
-        !VALID_SEVERITIES.has(item["sev"]) ||
-        typeof item["cls"] !== "string" ||
-        typeof item["lbl"] !== "string" ||
-        typeof item["pg"] !== "number" ||
-        !Number.isFinite(item["pg"]) ||
-        typeof item["pr"] !== "string" ||
-        typeof item["pf"] !== "string"
-      ) {
-        return null;
-      }
-      if (item["ex"] !== undefined && typeof item["ex"] !== "string") return null;
-      if (item["so"] !== undefined) {
-        const so = item["so"];
-        if (!isPlainObject(so) || typeof so["d"] !== "string" || typeof so["i"] !== "string" || typeof so["n"] !== "string") {
-          return null;
-        }
-      }
-    }
-    return parsed as unknown as ShareManifestV1;
+    return validateShareManifest(parsed);
   } catch {
     return null;
   }

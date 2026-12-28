@@ -484,7 +484,7 @@ export function parseFormulaAst(formula: string): { ast?: ExprNode; unsupportedR
         }
         if (peek().kind !== "RPAREN") throw new Error("Missing closing ')'");
         next();
-        const fnName = tok.value.replace(/^_xlfn\./i, "").toUpperCase();
+        const fnName = tok.value.replace(/^_xlfn\.(?:_xlws\.)?/i, "").toUpperCase();
         return { kind: "call", fn: fnName, args };
       }
       return { kind: "name", name: tok.value };
