@@ -181,6 +181,10 @@
       <div class="toolbar-group">
         <button id="snip-mode-btn" class="mini-btn" type="button">Manual Drag-to-Snip: OFF</button>
         <button id="rollover-btn" class="mini-btn hidden" type="button">Compare Prior Q3 (Rollover)</button>
+        <label class="mini-btn upload-inline-btn" title="Load a saved Crossfoot Mapping Recipe JSON">
+          <span>Load Recipe</span>
+          <input type="file" id="load-recipe-input" accept=".json,application/json" />
+        </label>
         <button id="save-recipe-btn" class="mini-btn" type="button">Save Recipe</button>
       </div>
     </section>
@@ -238,6 +242,7 @@
           <span class="formula-fx">fx</span>
           <span id="formula-text" class="formula-text">Select a discrepancy or Excel cell to inspect formula AST</span>
         </div>
+        <div id="xlsx-window-bar" class="scale-override-bar hidden"></div>
         <div class="xlsx-grid-wrap" id="xlsx-grid-wrap">
           <table class="xlsx-table" id="xlsx-table"></table>
         </div>
@@ -265,6 +270,7 @@
           <div class="proof-title" id="proof-title">Click any discrepancy to fire the laser connector</div>
           <div class="proof-math mono" id="proof-math"></div>
           <div class="proof-detail" id="proof-detail"></div>
+          <div id="precedents-box" class="precedents-box hidden"></div>
         </div>
 
         <form id="signoff-form" class="signoff-form">
@@ -342,6 +348,7 @@
         <button id="close-enc-modal" class="mini-btn" type="button">Close</button>
       </div>
       <div id="enc-export-result" class="proof-metrics mono hidden"></div>
+      <div id="enc-error-inline" class="inline-error hidden" role="alert"></div>
       <form id="enc-decrypt-form" class="signoff-form">
         <h3>Decrypt Received .cfoot.enc Pack Locally</h3>
         <label class="ctrl-label">Encrypted Pack File (.cfoot.enc)
@@ -405,7 +412,7 @@
   </div>
 
   <footer class="footer">
-    <div><strong>Crossfoot v1.0.0</strong> &mdash; Automated mathematical tie-out (not a GAAP audit opinion or attestation). 100% client-side verification (<code>CSP connect-src 'none'</code>).</div>
+    <div><strong>Crossfoot v1.2.0</strong> &mdash; Automated mathematical tie-out (not a GAAP audit opinion or attestation). 100% client-side verification (<code>CSP connect-src 'none'</code>).</div>
   </footer>
 
   <script type="module" src="./main.js"></script>

@@ -12,6 +12,7 @@
 import * as pdfjsLib from "pdfjs-dist";
 import {
   DECIMAL_SCALE,
+  MAX_ENCRYPTED_PACK_BYTES,
   buildOfflineReviewerHtml,
   computeRolloverDiff,
   decodeShareFragment,
@@ -21,6 +22,7 @@ import {
   exportMappingRecipeJson,
   formatMicroMoney,
   normalizeFinancialLabel,
+  parseMappingRecipeJson,
   runCrossfootAudit,
   type AuditSeverity,
   type CrossfootReport,
@@ -30,12 +32,15 @@ import {
   type ReviewerSignOff,
   type RoundingMode,
   type ShareManifestV1,
+  type XlsxCellModel,
   type XlsxWorkbookModel,
 } from "../../../packages/core/src/index.ts";
 import {
   exportAuditedXlsxFromModel,
   exportSurgicalAuditedXlsx,
+  extractFormulaPrecedents,
   formatCellAddress,
+  parseCellRef,
   parseCsvWorkbook,
   parseXlsxBytes,
 } from "../../../packages/xlsx/src/index.ts";
@@ -78,6 +83,7 @@ interface StudioState {
   /** null = Fit-to-width; otherwise explicit zoom factor (0.5..2.0) */
   pdfZoomOverride: number | null;
   activeSheetName: string;
+  xlsxRowWindowStart: number;
   activeFindingId: string | null;
   severityFilter: "ALL" | AuditSeverity;
   roundingMode: RoundingMode;
@@ -116,6 +122,7 @@ const state: StudioState = {
   pdfRenderScale: 1.0,
   pdfZoomOverride: null,
   activeSheetName: "",
+  xlsxRowWindowStart: 1,
   activeFindingId: null,
   severityFilter: "ALL",
   roundingMode: "half-away-from-zero",
@@ -132,11 +139,31 @@ const state: StudioState = {
 let activePdfDoc: pdfjsLib.PDFDocumentProxy | null = null;
 let activeRenderTask: { cancel: () => void; promise: Promise<void> } | null = null;
 let auditWorker: Worker | null = null;
+let auditWorkerBusy = false;
 let workerReqSeq = 0;
 let loadSeq = 0;
 let renderSeq = 0;
 let laserPulseRaf: number | null = null;
 let lastRenderedFindingIds: string[] = [];
+
+class DocumentParseError extends Error {
+  constructor(msg: string) {
+    super(msg);
+    this.name = "DocumentParseError";
+  }
+}
+
+function terminateAuditWorker(): void {
+  if (auditWorker) {
+    try {
+      auditWorker.terminate();
+    } catch {
+      /* ignore */
+    }
+    auditWorker = null;
+  }
+  auditWorkerBusy = false;
+}
 
 function setWorkerProgress(visible: boolean, label = "", pct = 0): void {
   const bar = document.getElementById("worker-progress");
@@ -159,9 +186,12 @@ async function runAuditInWorkerOrFallback(
 ): Promise<{ pdfModel: PdfExtractionResult; xlsxModel: XlsxWorkbookModel }> {
   if (typeof Worker !== "undefined") {
     try {
+      // RT2-08: If a prior heavy job is still running, terminate & respawn so RAM never piles up!
+      if (auditWorkerBusy) terminateAuditWorker();
       if (!auditWorker) {
         auditWorker = new Worker("./audit.worker.js", { type: "module" });
       }
+      auditWorkerBusy = true;
       const reqId = ++workerReqSeq;
       const pdfCopy = new Uint8Array(pdfBytes.byteLength);
       pdfCopy.set(pdfBytes);
@@ -178,14 +208,18 @@ async function runAuditInWorkerOrFallback(
               setWorkerProgress(true, msg.step, msg.pct);
             } else if (msg.type === "result") {
               cleanup();
+              auditWorkerBusy = false;
               resolve({ pdfModel: msg.pdfModel, xlsxModel: msg.xlsxModel });
             } else if (msg.type === "error") {
               cleanup();
-              reject(new Error(msg.message));
+              auditWorkerBusy = false;
+              // RT2-07: Document parse errors must NOT re-parse corrupt files on main thread!
+              reject(new DocumentParseError(msg.message));
             }
           };
           const onErr = (err: ErrorEvent) => {
             cleanup();
+            terminateAuditWorker();
             reject(new Error(err.message || "Audit worker crashed"));
           };
           const cleanup = () => {
@@ -202,14 +236,15 @@ async function runAuditInWorkerOrFallback(
             xlsxFileName,
             locale,
             roundingMode: state.roundingMode,
-            materialityMicro: state.materialityMicro,
           };
-          worker.postMessage(payload);
+          // RT2-08: Zero-copy Transferables prevent double-cloning 50 MB PDFs!
+          worker.postMessage(payload, [pdfCopy.buffer, xlsxCopy.buffer]);
         },
       );
       return res;
-    } catch {
-      auditWorker = null;
+    } catch (err) {
+      if (err instanceof DocumentParseError) throw err;
+      terminateAuditWorker();
     }
   }
 
@@ -312,7 +347,10 @@ function setupPrivacyObserver(): void {
 function updatePrivacyPill(): void {
   const txt = document.getElementById("privacy-pill-text");
   if (txt) {
-    txt.textContent = `${state.uploadedBytesObserved} KB uploaded · Local Only`;
+    // RT2-22: Honest byte/KB formatting!
+    const bytes = state.uploadedBytesObserved;
+    const label = bytes < 1024 ? `${bytes} KB` : `${(bytes / 1024).toFixed(1)} KB`;
+    txt.textContent = `${label} uploaded · Local Only`;
   }
 }
 
@@ -653,8 +691,36 @@ function renderSheetTabs(): void {
   }
 }
 
+function formatExcelCellDisplay(cell: XlsxCellModel): string {
+  if (cell.valueMicro !== undefined) {
+    if (cell.isPercentFmt) {
+      return formatMicroMoney(cell.valueMicro * 100n, { isPercent: true, decimals: 1 });
+    }
+    // RT2-22: Respect actual Excel numFmt currency (never slap `$` on headcount, years, or EUR/GBP cells!)
+    const fmt = cell.numFmt ?? "";
+    const sym = fmt.includes("€")
+      ? "€"
+      : fmt.includes("£")
+        ? "£"
+        : fmt.includes("¥")
+          ? "¥"
+          : fmt.includes("$")
+            ? "$"
+            : "";
+    return formatMicroMoney(cell.valueMicro, { currencySymbol: sym });
+  }
+  if (cell.cachedValue !== null && cell.cachedValue !== undefined) {
+    return String(cell.cachedValue);
+  }
+  return "";
+}
+
+const MAX_GRID_WINDOW_ROWS = 150;
+const MAX_GRID_WINDOW_COLS = 32;
+
 function renderExcelGrid(): void {
   const table = document.getElementById("xlsx-table");
+  const windowBar = document.getElementById("xlsx-window-bar");
   if (!table || !state.xlsxModel) return;
   clearChildren(table);
 
@@ -668,8 +734,61 @@ function renderExcelGrid(): void {
       .map((f) => f.address.toUpperCase()),
   );
 
-  const cols = Math.max(4, sheet.colCount);
-  const rows = Math.max(8, sheet.rowCount);
+  // RT2-17: Windowed Excel grid keeps 5,000+ row GL sheets snappy instead of creating 150,000 DOM nodes!
+  const totalCols = Math.max(4, sheet.colCount);
+  const totalRows = Math.max(8, sheet.rowCount);
+  const cols = Math.min(totalCols, MAX_GRID_WINDOW_COLS);
+
+  let rowStart = 1;
+  let rowEnd = totalRows;
+  if (totalRows > MAX_GRID_WINDOW_ROWS) {
+    const activeAddr =
+      activeTie && activeTie.excelSheet === sheet.name ? activeTie.excelAddress : undefined;
+    const activeCoord = activeAddr ? parseCellRef(activeAddr) : null;
+    if (activeCoord && (activeCoord.row < state.xlsxRowWindowStart || activeCoord.row >= state.xlsxRowWindowStart + MAX_GRID_WINDOW_ROWS)) {
+      state.xlsxRowWindowStart = Math.max(1, activeCoord.row - Math.floor(MAX_GRID_WINDOW_ROWS / 2));
+    }
+    rowStart = Math.max(1, Math.min(state.xlsxRowWindowStart, totalRows - MAX_GRID_WINDOW_ROWS + 1));
+    rowEnd = Math.min(totalRows, rowStart + MAX_GRID_WINDOW_ROWS - 1);
+  } else {
+    state.xlsxRowWindowStart = 1;
+  }
+
+  if (windowBar) {
+    clearChildren(windowBar);
+    if (totalRows > MAX_GRID_WINDOW_ROWS || totalCols > MAX_GRID_WINDOW_COLS) {
+      windowBar.classList.remove("hidden");
+      windowBar.appendChild(
+        el(
+          "span",
+          "mono-sm",
+          `Showing rows ${rowStart}–${rowEnd} of ${totalRows} (${cols}/${totalCols} cols)`,
+        ),
+      );
+      if (rowStart > 1) {
+        const prevBtn = el("button", "mini-btn", "▲ Prev Rows");
+        prevBtn.type = "button";
+        prevBtn.addEventListener("click", () => {
+          state.xlsxRowWindowStart = Math.max(1, rowStart - MAX_GRID_WINDOW_ROWS);
+          renderExcelGrid();
+          drawSingleFocusLaser();
+        });
+        windowBar.appendChild(prevBtn);
+      }
+      if (rowEnd < totalRows) {
+        const nextBtn = el("button", "mini-btn", "▼ Next Rows");
+        nextBtn.type = "button";
+        nextBtn.addEventListener("click", () => {
+          state.xlsxRowWindowStart = Math.min(totalRows - MAX_GRID_WINDOW_ROWS + 1, rowEnd + 1);
+          renderExcelGrid();
+          drawSingleFocusLaser();
+        });
+        windowBar.appendChild(nextBtn);
+      }
+    } else {
+      windowBar.classList.add("hidden");
+    }
+  }
 
   const thead = el("thead");
   const htr = el("tr");
@@ -681,7 +800,7 @@ function renderExcelGrid(): void {
   table.appendChild(thead);
 
   const tbody = el("tbody");
-  for (let r = 1; r <= rows; r++) {
+  for (let r = rowStart; r <= rowEnd; r++) {
     const tr = el("tr");
     tr.appendChild(el("td", "xlsx-row-hdr", String(r)));
     for (let c = 1; c <= cols; c++) {
@@ -700,15 +819,7 @@ function renderExcelGrid(): void {
 
       const td = el("td", cls);
       td.dataset["cellAddr"] = `${sheet.name}!${addr}`;
-      if (cell) {
-        if (cell.valueMicro !== undefined) {
-          td.textContent = cell.isPercentFmt
-            ? formatMicroMoney(cell.valueMicro * 100n, { isPercent: true, decimals: 1 })
-            : formatMicroMoney(cell.valueMicro);
-        } else if (cell.cachedValue !== null && cell.cachedValue !== undefined) {
-          td.textContent = String(cell.cachedValue);
-        }
-      }
+      if (cell) td.textContent = formatExcelCellDisplay(cell);
 
       td.addEventListener("click", () => {
         updateFormulaBar(sheet.name, addr);
@@ -729,7 +840,14 @@ function renderExcelGrid(): void {
           state.snipMode = false;
           updateSnipBtn();
           recomputeReportAndRender();
-          selectFinding(state.report?.tieOuts.find((t) => t.matchMethod === "MANUAL_SNIP" && t.excelAddress === addr)?.id ?? "");
+          // RT2-22: Match BOTH `excelSheet` AND `excelAddress`!
+          const created = state.report?.tieOuts.find(
+            (t) =>
+              t.matchMethod === "MANUAL_SNIP" &&
+              t.excelSheet === sheet.name &&
+              t.excelAddress?.toUpperCase() === addr,
+          );
+          if (created) selectFinding(created.id);
         }
       });
       tr.appendChild(td);
@@ -743,6 +861,44 @@ function renderExcelGrid(): void {
   }
 }
 
+function renderFormulaPrecedents(sheetName: string, formula: string | undefined): void {
+  const box = document.getElementById("precedents-box");
+  if (!box || !state.xlsxModel) return;
+  clearChildren(box);
+  if (!formula) {
+    box.classList.add("hidden");
+    return;
+  }
+  const refs = extractFormulaPrecedents(formula, sheetName, 16);
+  if (refs.length === 0) {
+    box.classList.add("hidden");
+    return;
+  }
+  box.classList.remove("hidden");
+  box.appendChild(el("span", "mono-sm", "Formula Precedents:"));
+  for (const ref of refs) {
+    const sh = state.xlsxModel.sheets.find((s) => s.name === ref.sheet);
+    const cell = sh?.cells.get(ref.address);
+    const valStr = cell ? formatExcelCellDisplay(cell) : "∅";
+    const chip = el("button", "prec-chip", `${ref.sheet}!${ref.address} = ${valStr}`);
+    chip.type = "button";
+    chip.title = cell?.rowLabel ? `${cell.rowLabel} (${cell.formula ?? "literal"})` : "Jump to precedent cell";
+    chip.addEventListener("click", () => {
+      state.activeSheetName = ref.sheet;
+      const coord = parseCellRef(ref.address);
+      if (coord) state.xlsxRowWindowStart = Math.max(1, coord.row - 25);
+      renderSheetTabs();
+      renderExcelGrid();
+      updateFormulaBar(ref.sheet, ref.address);
+      const targetTd = document.querySelector<HTMLElement>(
+        `.xlsx-cell[data-cell-addr="${cssEscapeSafe(`${ref.sheet}!${ref.address}`)}"]`,
+      );
+      targetTd?.scrollIntoView({ block: "center", inline: "center" });
+    });
+    box.appendChild(chip);
+  }
+}
+
 function updateFormulaBar(sheetName: string, address: string): void {
   const addrEl = document.getElementById("formula-addr");
   const txtEl = document.getElementById("formula-text");
@@ -752,10 +908,13 @@ function updateFormulaBar(sheetName: string, address: string): void {
   addrEl.textContent = `${sheetName}!${address}`;
   if (!cell) {
     txtEl.textContent = "(empty cell)";
+    renderFormulaPrecedents(sheetName, undefined);
   } else if (cell.formula) {
     txtEl.textContent = `${cell.formula}   [AST Eval: ${cell.staleCheckStatus}]`;
+    renderFormulaPrecedents(sheetName, cell.formula);
   } else {
     txtEl.textContent = `${String(cell.cachedValue ?? "")}   (literal constant)`;
+    renderFormulaPrecedents(sheetName, undefined);
   }
 }
 
@@ -893,6 +1052,8 @@ function selectFinding(id: string): void {
     state.activeSheetName = xFind.sheet;
   }
 
+  // RT2-12: Sync Table Scale Override bar whenever selectFinding jumps across pages!
+  renderTableScaleOverrideBar();
   renderSheetTabs();
   renderExcelGrid();
   renderFindingsList(state.report);
@@ -1219,23 +1380,37 @@ async function refreshHistoryCountAndModal(renderList = false): Promise<void> {
       ),
     );
     card.addEventListener("click", async () => {
-      const full = await loadWorkpaperSession(s.id);
-      if (!full) return;
-      document.getElementById("history-modal")?.classList.add("hidden");
-      resetByodSessionState();
-      state.pdfBytes = full.pdfBytes;
-      state.xlsxBytes = full.xlsxBytes;
-      state.roundingMode = full.roundingMode;
-      state.materialityMicro = BigInt(full.materialityMicroStr || "0");
-      state.tableScaleOverrides = Object.fromEntries(
-        full.tableScaleOverrides.map(([k, v]) => [k, BigInt(v)]),
-      );
-      state.signOffs = [...full.signOffs];
-      state.manualSnips = full.manualSnips.map((m) => ({
-        ...m,
-        pdfScale: m.pdfScaleStr ? BigInt(m.pdfScaleStr) : undefined,
-      }));
-      await ingestCurrentBinaries(full.pdfFileName, full.xlsxFileName, "AUTO");
+      try {
+        const full = await loadWorkpaperSession(s.id);
+        if (!full) {
+          showErrorBanner("Saved session could not be loaded from local IndexedDB.");
+          return;
+        }
+        document.getElementById("history-modal")?.classList.add("hidden");
+        resetByodSessionState();
+        state.pdfBytes = full.pdfBytes;
+        state.xlsxBytes = full.xlsxBytes;
+        state.roundingMode = full.roundingMode;
+        const safeBigInt = (str: string | undefined, fallback = 0n): bigint => {
+          try {
+            return str ? BigInt(str) : fallback;
+          } catch {
+            return fallback;
+          }
+        };
+        state.materialityMicro = safeBigInt(full.materialityMicroStr, 0n);
+        state.tableScaleOverrides = Object.fromEntries(
+          (full.tableScaleOverrides ?? []).map(([k, v]) => [k, safeBigInt(v, 1n)]),
+        );
+        state.signOffs = [...full.signOffs];
+        state.manualSnips = full.manualSnips.map((m) => ({
+          ...m,
+          pdfScale: m.pdfScaleStr ? safeBigInt(m.pdfScaleStr, 1n) : undefined,
+        }));
+        await ingestCurrentBinaries(full.pdfFileName, full.xlsxFileName, "AUTO");
+      } catch (err) {
+        showErrorBanner(`Session restore failed: ${err instanceof Error ? err.message : String(err)}`);
+      }
     });
     listEl.appendChild(card);
   }
@@ -1285,14 +1460,14 @@ function wireEvents(): void {
     document.getElementById("snip-modal")?.classList.add("hidden");
   });
 
-  // File uploads (100% local in-browser FileReader / arrayBuffer! RT-20 size caps + reset!)
+  // File uploads (100% local in-browser FileReader / arrayBuffer! RT-20 size caps + reset + RT2-22 value clear!)
   document.getElementById("upload-pdf")?.addEventListener("change", async (ev) => {
     const input = ev.target as HTMLInputElement;
     const file = input.files?.[0];
+    input.value = ""; // RT2-22: allow re-uploading edited same-filename PDF
     if (!file) return;
     if (file.size > MAX_PDF_UPLOAD_BYTES) {
       showErrorBanner(`PDF exceeds 50 MB client-side safety limit (${(file.size / 1048576).toFixed(1)} MB).`);
-      input.value = "";
       return;
     }
     resetByodSessionState();
@@ -1304,15 +1479,40 @@ function wireEvents(): void {
   document.getElementById("upload-xlsx")?.addEventListener("change", async (ev) => {
     const input = ev.target as HTMLInputElement;
     const file = input.files?.[0];
+    input.value = ""; // RT2-22: allow re-uploading edited same-filename XLSX/CSV
     if (!file) return;
     if (file.size > MAX_XLSX_UPLOAD_BYTES) {
       showErrorBanner(`Spreadsheet exceeds 25 MB client-side safety limit (${(file.size / 1048576).toFixed(1)} MB).`);
-      input.value = "";
       return;
     }
     resetByodSessionState();
     state.xlsxBytes = new Uint8Array(await file.arrayBuffer());
     await ingestCurrentBinaries(state.pdfModel?.fileName ?? "document.pdf", file.name, "AUTO");
+  });
+
+  // v1.2.0: Load saved Mapping Recipe JSON for recurring monthly/quarterly closes!
+  document.getElementById("load-recipe-input")?.addEventListener("change", async (ev) => {
+    const input = ev.target as HTMLInputElement;
+    const file = input.files?.[0];
+    input.value = "";
+    if (!file) return;
+    try {
+      const text = await file.text();
+      const parsed = parseMappingRecipeJson(text);
+      if (!parsed) {
+        showErrorBanner("Invalid Crossfoot Mapping Recipe JSON (schema mismatch or invalid roundingMode).");
+        return;
+      }
+      state.recipe = parsed;
+      state.roundingMode = parsed.roundingMode;
+      state.materialityMicro = parsed.materialityMicro;
+      const rSel = document.getElementById("rounding-select") as HTMLSelectElement | null;
+      if (rSel) rSel.value = parsed.roundingMode;
+      hideErrorBanner();
+      recomputeReportAndRender();
+    } catch (err) {
+      showErrorBanner(`Recipe load failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
   });
 
   document.getElementById("materiality-select")?.addEventListener("change", (ev) => {
@@ -1365,18 +1565,41 @@ function wireEvents(): void {
     }
   });
 
-  // Keyboard Triage Shortcuts: j/k navigate findings, a quick-approve, s toggle manual snip, Esc close modals
+  function closeEncModalAndWipeSecrets(): void {
+    document.getElementById("enc-modal")?.classList.add("hidden");
+    const resEl = document.getElementById("enc-export-result");
+    if (resEl) {
+      resEl.textContent = "";
+      resEl.classList.add("hidden");
+    }
+    const errEl = document.getElementById("enc-error-inline");
+    if (errEl) {
+      errEl.textContent = "";
+      errEl.classList.add("hidden");
+    }
+    const keyInput = document.getElementById("enc-key-input") as HTMLInputElement | null;
+    if (keyInput) keyInput.value = "";
+  }
+
+  // Keyboard Triage Shortcuts (RT2-11 & RT2-22 hardened: disabled behind modals/shared view; requires real initials!)
   window.addEventListener("keydown", (ev) => {
     const tag = (ev.target as HTMLElement | null)?.tagName;
     if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
     if (ev.metaKey || ev.ctrlKey || ev.altKey) return;
 
     if (ev.key === "Escape") {
-      for (const id of ["privacy-modal", "pricing-modal", "snip-modal", "history-modal", "enc-modal"]) {
+      state.pendingSnipRegion = null;
+      closeEncModalAndWipeSecrets();
+      for (const id of ["privacy-modal", "pricing-modal", "snip-modal", "history-modal"]) {
         document.getElementById(id)?.classList.add("hidden");
       }
       return;
     }
+
+    // RT2-11: Do NOT fire studio shortcuts if Shared Review View is active or ANY modal is open!
+    if (document.getElementById("studio-main")?.classList.contains("hidden")) return;
+    if (document.querySelector(".modal-backdrop:not(.hidden)")) return;
+
     if (ev.key === "j" || ev.key === "k") {
       if (lastRenderedFindingIds.length === 0) return;
       const curIdx = state.activeFindingId ? lastRenderedFindingIds.indexOf(state.activeFindingId) : -1;
@@ -1388,13 +1611,23 @@ function wireEvents(): void {
       if (targetId) {
         ev.preventDefault();
         selectFinding(targetId);
+        const card = document.querySelector<HTMLElement>(
+          `.finding-card[data-finding-card-id="${cssEscapeSafe(targetId)}"]`,
+        );
+        card?.scrollIntoView({ block: "nearest" });
       }
       return;
     }
     if (ev.key === "a" && state.activeFindingId && state.report) {
       ev.preventDefault();
       const initialsInput = document.getElementById("signoff-initials") as HTMLInputElement | null;
-      const initials = (initialsInput?.value.trim() || "AUD").toUpperCase().slice(0, 6);
+      const initials = (initialsInput?.value.trim() ?? "").toUpperCase().slice(0, 6);
+      // RT2-11: Never fabricate fake "AUD" initials — prompt user to enter real reviewer initials!
+      if (!initials) {
+        showErrorBanner("Enter your reviewer initials in the Sign-Off box before using [a] quick-approve.");
+        initialsInput?.focus();
+        return;
+      }
       state.signOffs = [
         ...state.signOffs.filter((s) => s.findingId !== state.activeFindingId),
         {
@@ -1406,6 +1639,7 @@ function wireEvents(): void {
         },
       ];
       state.report.signOffs = [...state.signOffs];
+      hideErrorBanner();
       renderFindingsList(state.report);
       return;
     }
@@ -1423,19 +1657,24 @@ function wireEvents(): void {
     updateSnipBtn();
   });
 
-  // Rollover Q-over-Q Diff (RT-20 wrapped in try/catch)
+  // Rollover Q-over-Q Diff (RT-20 & RT2-22: runs via Worker + applies active tableScaleOverrides!)
   document.getElementById("rollover-btn")?.addEventListener("click", async () => {
     if (!state.priorPdfBytes || !state.priorXlsxBytes || !state.report) return;
     try {
-      const priorPdf = await extractPdfFinancials(
+      const priorPdfName = state.report.pdfFileName.replace(/Q4/i, "Q3_Prior");
+      const priorXlsxName = state.report.xlsxFileName.replace(/Q4/i, "Q3_Prior");
+      const { pdfModel: priorPdf, xlsxModel: priorXlsx } = await runAuditInWorkerOrFallback(
         state.priorPdfBytes,
-        pdfjsLib as unknown as PdfJsModuleLike,
-        { fileName: "Vanguard_Q3_Prior.pdf", roundingMode: state.roundingMode },
+        state.priorXlsxBytes,
+        priorPdfName,
+        priorXlsxName,
+        "AUTO",
       );
-      const priorXlsx = await parseXlsxBytes(state.priorXlsxBytes, "Vanguard_Q3_Prior.xlsx");
+      setWorkerProgress(false);
       const priorReport = runCrossfootAudit(priorPdf, priorXlsx, {
         roundingMode: state.roundingMode,
         materialityMicro: state.materialityMicro,
+        tableScaleOverrides: state.tableScaleOverrides,
       });
       const diff = computeRolloverDiff(priorReport, state.report);
 
@@ -1553,14 +1792,18 @@ function wireEvents(): void {
     try {
       const { fragment, byteLength } = encodeShareFragment(state.report);
       const shareUrl = `${window.location.origin}${window.location.pathname}${fragment}`;
+      let copied = false;
       try {
         await navigator.clipboard.writeText(shareUrl);
+        copied = true;
       } catch {
-        /* headless fallback */
+        /* clipboard blocked */
       }
       const btn = document.getElementById("copy-share-btn");
       if (btn) {
-        btn.textContent = `Copied (${Math.round(byteLength / 102.4) / 10} KB)`;
+        btn.textContent = copied
+          ? `Copied (${Math.round(byteLength / 102.4) / 10} KB)`
+          : `Ready (${Math.round(byteLength / 102.4) / 10} KB)`;
         setTimeout(() => {
           btn.textContent = "Free Reviewer Link";
         }, 2200);
@@ -1570,23 +1813,26 @@ function wireEvents(): void {
     }
   });
 
-  // Zero-Knowledge AES-256-GCM .cfoot.enc Export & Decrypt + Local IndexedDB History!
+  // Zero-Knowledge AES-256-GCM .cfoot.enc Export & Decrypt + Local IndexedDB History (RT2-10, RT2-13!)
   document.getElementById("export-enc-btn")?.addEventListener("click", async () => {
     if (!state.report) return;
     try {
       const pack = await encryptWorkpaperPack(state.report);
       const fname = `Crossfoot_${state.report.pdfFileName.replace(/\.pdf$/i, "")}.cfoot.enc`;
       triggerDownload(pack.fileBytes, fname, "application/octet-stream");
+      let copied = false;
       try {
         await navigator.clipboard.writeText(pack.keyFragment);
+        copied = true;
       } catch {
-        /* headless fallback */
+        /* clipboard blocked */
       }
+      document.getElementById("enc-error-inline")?.classList.add("hidden");
       const resEl = document.getElementById("enc-export-result");
       if (resEl) {
         resEl.textContent =
           `Encrypted ${fname} (${pack.fileBytes.byteLength} B, AES-256-GCM). ` +
-          `Send file over email/Slack and share key out-of-band: ${pack.keyFragment} (copied!)`;
+          `Share key out-of-band: ${pack.keyFragment}${copied ? " (copied!)" : " (copy key manually)"}`;
         resEl.classList.remove("hidden");
       }
       document.getElementById("enc-modal")?.classList.remove("hidden");
@@ -1596,38 +1842,52 @@ function wireEvents(): void {
   });
 
   document.getElementById("open-enc-btn")?.addEventListener("click", () => {
-    document.getElementById("enc-export-result")?.classList.add("hidden");
+    closeEncModalAndWipeSecrets();
     document.getElementById("enc-modal")?.classList.remove("hidden");
   });
   document.getElementById("close-enc-modal")?.addEventListener("click", () => {
-    document.getElementById("enc-modal")?.classList.add("hidden");
+    closeEncModalAndWipeSecrets();
   });
 
   document.getElementById("enc-decrypt-form")?.addEventListener("submit", async (ev) => {
     ev.preventDefault();
     const fileInput = document.getElementById("enc-file-input") as HTMLInputElement;
     const keyInput = document.getElementById("enc-key-input") as HTMLInputElement;
+    const errEl = document.getElementById("enc-error-inline");
+    const showEncErr = (m: string) => {
+      if (errEl) {
+        errEl.textContent = m;
+        errEl.classList.remove("hidden");
+      }
+    };
     const file = fileInput.files?.[0];
     if (!file || !keyInput.value.trim()) return;
+    // RT2-13: Pre-check encrypted file size BEFORE reading into RAM!
+    if (file.size > MAX_ENCRYPTED_PACK_BYTES) {
+      showEncErr(`Encrypted pack exceeds 4 MB safety limit (${(file.size / 1048576).toFixed(1)} MB).`);
+      return;
+    }
     try {
       const bytes = new Uint8Array(await file.arrayBuffer());
       const manifest = await decryptWorkpaperPack(bytes, keyInput.value.trim());
       if (!manifest) {
-        showErrorBanner("Decryption failed: wrong 256-bit key, tampered .cfoot.enc ciphertext, or invalid header.");
+        showEncErr("Decryption failed: wrong 256-bit key, tampered .cfoot.enc ciphertext, or invalid header.");
         return;
       }
-      document.getElementById("enc-modal")?.classList.add("hidden");
+      closeEncModalAndWipeSecrets();
+      fileInput.value = "";
       hideErrorBanner();
       renderSharedManifestView(manifest);
     } catch (err) {
-      showErrorBanner(`Decryption error: ${err instanceof Error ? err.message : String(err)}`);
+      showEncErr(`Decryption error: ${err instanceof Error ? err.message : String(err)}`);
     }
   });
 
   document.getElementById("save-session-btn")?.addEventListener("click", async () => {
     if (!state.pdfBytes || !state.xlsxBytes || !state.report) return;
-    const ok = await saveWorkpaperSession({
-      id: `${state.report.pdfSha256Hex.slice(0, 12)}-${state.report.xlsxSha256Hex.slice(0, 12)}`,
+    // RT2-10: Unique scenario ID prevents overwriting prior rounding/sign-off snapshots!
+    const res = await saveWorkpaperSession({
+      id: `${state.report.pdfSha256Hex.slice(0, 10)}-${state.report.xlsxSha256Hex.slice(0, 10)}-${Date.now().toString(36)}`,
       savedAtIso: new Date().toISOString(),
       pdfFileName: state.report.pdfFileName,
       xlsxFileName: state.report.xlsxFileName,
@@ -1646,11 +1906,15 @@ function wireEvents(): void {
       xlsxBytes: state.xlsxBytes,
     });
     const btn = document.getElementById("save-session-btn");
-    if (btn) {
-      btn.textContent = ok ? "Saved Locally ✓" : "Too Large (>12MB)";
-      setTimeout(() => {
-        btn.textContent = "Save Locally";
-      }, 2000);
+    if (res.ok) {
+      if (btn) {
+        btn.textContent = "Saved Locally ✓";
+        setTimeout(() => {
+          btn.textContent = "Save Locally";
+        }, 2000);
+      }
+    } else {
+      showErrorBanner(res.message);
     }
     await refreshHistoryCountAndModal(false);
   });
@@ -1692,6 +1956,11 @@ function wireEvents(): void {
     document.getElementById("shared-review-banner")?.classList.add("hidden");
     document.getElementById("shared-review-main")?.classList.add("hidden");
     document.getElementById("studio-main")?.classList.remove("hidden");
+    // RT2-13: Preserve any existing in-memory BYOD Studio session instead of overwriting with sample pack!
+    if (state.pdfModel && state.xlsxModel) {
+      drawSingleFocusLaser();
+      return;
+    }
     void loadSamplePack(SAMPLE_PACK_CATALOG[0]!.id);
   });
 

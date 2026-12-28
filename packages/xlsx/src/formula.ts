@@ -1041,7 +1041,14 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       if (lookup.status !== "OK") return lookup;
       const arr = collectRangeCells(args[1]!, ctx);
       if (arr.status !== "OK") return arr;
-      const matchType = args[2] ? Math.trunc(toArithNum(evaluateAst(args[2]!, ctx).value)) : 1;
+      let matchType = 1;
+      if (args[2]) {
+        const mtRes = evaluateAst(args[2]!, ctx);
+        if (mtRes.status !== "OK") return mtRes; // RT2-18: propagate errors instead of coercing to 0!
+        const mtNum = toArithNum(mtRes.value);
+        if (Number.isNaN(mtNum)) return { status: "ERROR", errorCode: "#VALUE!" };
+        matchType = Math.trunc(mtNum);
+      }
       if (matchType === 0) {
         for (let i = 0; i < arr.values.length; i++) {
           if (matchesCriteria(arr.values[i] ?? null, lookup.value ?? null)) {
@@ -1061,7 +1068,18 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       const colRes = evaluateAst(args[2]!, ctx);
       if (colRes.status !== "OK") return colRes;
       const colIdx = Math.trunc(toArithNum(colRes.value));
-      const exactOnly = args[3] ? evaluateAst(args[3]!, ctx).value === false || toArithNum(evaluateAst(args[3]!, ctx).value) === 0 : false;
+      let exactOnly = false;
+      if (args[3]) {
+        const modeRes = evaluateAst(args[3]!, ctx);
+        if (modeRes.status !== "OK") return modeRes; // RT2-18: propagate errors!
+        if (typeof modeRes.value === "boolean") {
+          exactOnly = modeRes.value === false;
+        } else {
+          const modeNum = toArithNum(modeRes.value);
+          if (Number.isNaN(modeNum)) return { status: "ERROR", errorCode: "#VALUE!" };
+          exactOnly = modeNum === 0;
+        }
+      }
       if (!exactOnly) return { status: "UNSUPPORTED", reason: "Approximate VLOOKUP not modeled; use exact FALSE." };
       for (const row of mat.matrix) {
         if (matchesCriteria(row[0] ?? null, key.value ?? null)) {
@@ -1080,7 +1098,18 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       const rowRes = evaluateAst(args[2]!, ctx);
       if (rowRes.status !== "OK") return rowRes;
       const rowIdx = Math.trunc(toArithNum(rowRes.value));
-      const exactOnly = args[3] ? evaluateAst(args[3]!, ctx).value === false || toArithNum(evaluateAst(args[3]!, ctx).value) === 0 : false;
+      let exactOnly = false;
+      if (args[3]) {
+        const modeRes = evaluateAst(args[3]!, ctx);
+        if (modeRes.status !== "OK") return modeRes; // RT2-18: propagate errors!
+        if (typeof modeRes.value === "boolean") {
+          exactOnly = modeRes.value === false;
+        } else {
+          const modeNum = toArithNum(modeRes.value);
+          if (Number.isNaN(modeNum)) return { status: "ERROR", errorCode: "#VALUE!" };
+          exactOnly = modeNum === 0;
+        }
+      }
       if (!exactOnly) return { status: "UNSUPPORTED", reason: "Approximate HLOOKUP not modeled." };
       const headerRow = mat.matrix[0] ?? [];
       for (let c = 0; c < headerRow.length; c++) {
@@ -1130,4 +1159,73 @@ export function evaluateFormula(formula: string, ctx: EvalContext): EvalResult {
     return { status: "UNSUPPORTED", reason: parsed.unsupportedReason };
   }
   return evaluateAst(parsed.ast, ctx);
+}
+
+export interface FormulaPrecedentRef {
+  sheet: string;
+  address: string;
+}
+
+/**
+ * Extract direct cell precedents referenced by an Excel formula AST (v1.2.0 Formula Precedent Drill-Down!).
+ * Bounds range expansion to 40 cells per range so huge column ranges never blow up memory.
+ */
+export function extractFormulaPrecedents(
+  formula: string,
+  defaultSheet: string,
+  maxPrecedents = 48,
+): FormulaPrecedentRef[] {
+  const parsed = parseFormulaAst(formula);
+  if (!parsed.ast) return [];
+
+  const out: FormulaPrecedentRef[] = [];
+  const seen = new Set<string>();
+
+  const pushRef = (sheet: string, col: number, row: number) => {
+    if (out.length >= maxPrecedents) return;
+    const addr = formatCellAddress(col, row);
+    const key = `${sheet}!${addr}`;
+    if (seen.has(key)) return;
+    seen.add(key);
+    out.push({ sheet, address: addr });
+  };
+
+  const walk = (node: ExprNode): void => {
+    if (out.length >= maxPrecedents) return;
+    switch (node.kind) {
+      case "ref":
+        pushRef(node.ref.sheet ?? defaultSheet, node.ref.col, node.ref.row);
+        return;
+      case "range": {
+        const sh = node.start.sheet ?? node.end.sheet ?? defaultSheet;
+        const r1 = Math.min(node.start.row, node.end.row);
+        const r2 = Math.max(node.start.row, node.end.row);
+        const c1 = Math.min(node.start.col, node.end.col);
+        const c2 = Math.max(node.start.col, node.end.col);
+        let added = 0;
+        for (let r = r1; r <= r2 && added < 40; r++) {
+          for (let c = c1; c <= c2 && added < 40; c++) {
+            pushRef(sh, c, r);
+            added++;
+          }
+        }
+        return;
+      }
+      case "unary":
+        walk(node.arg);
+        return;
+      case "binary":
+        walk(node.left);
+        walk(node.right);
+        return;
+      case "call":
+        for (const a of node.args) walk(a);
+        return;
+      default:
+        return;
+    }
+  };
+
+  walk(parsed.ast);
+  return out;
 }

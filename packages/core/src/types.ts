@@ -3,7 +3,7 @@
  * Rounding-Interval Proofs, PDF Spatial Geometry, XLSX AST Audit & Tie-Out.
  */
 
-export const CROSSFOOT_VERSION = "1.0.0";
+export const CROSSFOOT_VERSION = "1.2.0";
 
 /** Fixed-point BigInt scale: 1.000000 = 1_000_000n micro-units (zero IEEE-754 drift). */
 export const DECIMAL_SCALE = 1_000_000n;
@@ -194,6 +194,7 @@ export interface XlsxWorkbookModel {
 export type TieOutClassification =
   | "EXACT_MATCH"
   | "ROUNDING_PLAUSIBLE"
+  | "ROUNDING_TIEBREAK_BOUNDARY"
   | "SIGN_FLIP"
   | "UNIT_SCALE_FLIP"
   | "TRANSPOSITION_MOD9"

@@ -1,16 +1,19 @@
 /**
  * Crossfoot Zero-Knowledge Client-Side AES-256-GCM Encrypted Share Pack (`.cfoot.enc`).
  *
- * Security Properties:
- *  - Pure WebCrypto `crypto.subtle` AES-256-GCM authenticated encryption (zero Node `Buffer`, zero server!)
- *  - Fresh cryptographically random 256-bit key + 96-bit IV per export
- *  - Authenticated Additional Data (AAD) binds the magic header `"CFOOTENC1"` so header tampering fails GCM tag verification
- *  - Bounded streaming inflate (512 KB cap) + strict ShareManifestV1 schema validator on decrypt (zip-bomb & injection proof!)
- *  - Binary wire format: [9B Magic "CFOOTENC1"][12B IV][Ciphertext + 16B GCM Auth Tag]
+ * Hardened against RT2-04, RT2-09, RT2-24:
+ *  - Identical enforced bounds on BOTH encrypt & decrypt (`MAX_SHARE_MANIFEST_ITEMS = 5000`,
+ *    `MAX_DECRYPTED_JSON_BYTES = 2 MB`, `MAX_ENCRYPTED_PACK_BYTES = 4 MB`) so encrypt NEVER emits
+ *    an un-decryptable file!
+ *  - Pure WebCrypto `crypto.subtle` AES-256-GCM with fresh 256-bit key + 96-bit IV + AAD `"CFOOTENC1"`
+ *  - Wipes raw key bytes (`rawKey.fill(0)`) immediately after `importKey` / Base64URL export
+ *  - Accepts both `#k=...`, raw key, or full pasted URLs containing `#k=...`
+ *  - Strict fatal UTF-8 decoding + `validateShareManifest` schema check!
  */
 
 import { deflateSync } from "fflate";
 import {
+  MAX_SHARE_MANIFEST_ITEMS,
   base64UrlToBytes,
   buildShareManifest,
   bytesToBase64Url,
@@ -23,11 +26,11 @@ import type { CrossfootReport, ShareManifestV1 } from "./types.ts";
 const MAGIC_HEADER = new Uint8Array([0x43, 0x46, 0x4f, 0x4f, 0x54, 0x45, 0x4e, 0x43, 0x31]); // "CFOOTENC1"
 const IV_LENGTH = 12;
 const KEY_LENGTH_BYTES = 32;
-const MAX_ENCRYPTED_PACK_BYTES = 2 * 1024 * 1024; // 2 MB cap
-const MAX_DECRYPTED_JSON_BYTES = 512_000;
+export const MAX_ENCRYPTED_PACK_BYTES = 4 * 1024 * 1024; // 4 MB cap
+const MAX_DECRYPTED_JSON_BYTES = 2 * 1024 * 1024; // 2 MB cap
 
 const TEXT_ENCODER = new TextEncoder();
-const TEXT_DECODER = new TextDecoder("utf-8");
+const TEXT_DECODER = new TextDecoder("utf-8", { fatal: true });
 
 export interface EncryptedWorkpaperPack {
   /** Binary `.cfoot.enc` file bytes safe to email or send via Slack */
@@ -38,19 +41,35 @@ export interface EncryptedWorkpaperPack {
   packSha256Hex: string;
 }
 
-function constantTimeMagicCheck(bytes: Uint8Array): boolean {
+function hasMagicHeader(bytes: Uint8Array): boolean {
   if (bytes.byteLength < MAGIC_HEADER.byteLength + IV_LENGTH + 16) return false;
-  let diff = 0;
   for (let i = 0; i < MAGIC_HEADER.byteLength; i++) {
-    diff |= bytes[i]! ^ MAGIC_HEADER[i]!;
+    if (bytes[i] !== MAGIC_HEADER[i]) return false;
   }
-  return diff === 0;
+  return true;
+}
+
+function extractKeyToken(input: string): string {
+  const trimmed = input.trim();
+  const hashIdx = trimmed.lastIndexOf("#k=");
+  if (hashIdx >= 0) return trimmed.slice(hashIdx + 3).split(/[&\s]/)[0] ?? "";
+  return trimmed.replace(/^#?k=/i, "").split(/[&\s]/)[0] ?? "";
 }
 
 /** Encrypt a Crossfoot report into a zero-knowledge `.cfoot.enc` AES-256-GCM bundle. */
 export async function encryptWorkpaperPack(report: CrossfootReport): Promise<EncryptedWorkpaperPack> {
   const manifest = buildShareManifest(report);
+  if (manifest.items.length > MAX_SHARE_MANIFEST_ITEMS) {
+    throw new Error(
+      `Workpaper has ${manifest.items.length} findings (limit ${MAX_SHARE_MANIFEST_ITEMS} for .cfoot.enc); export Offline .html or Audited .xlsx instead.`,
+    );
+  }
   const plainJson = TEXT_ENCODER.encode(JSON.stringify(manifest));
+  if (plainJson.byteLength > MAX_DECRYPTED_JSON_BYTES) {
+    throw new Error(
+      `Workpaper manifest (${(plainJson.byteLength / 1048576).toFixed(2)} MB) exceeds 2 MB .cfoot.enc limit; export Offline .html instead.`,
+    );
+  }
   const compressed = deflateSync(plainJson, { level: 9 });
 
   const rawKey = new Uint8Array(KEY_LENGTH_BYTES);
@@ -58,30 +77,39 @@ export async function encryptWorkpaperPack(report: CrossfootReport): Promise<Enc
   globalThis.crypto.getRandomValues(rawKey);
   globalThis.crypto.getRandomValues(iv);
 
-  const cryptoKey = await globalThis.crypto.subtle.importKey(
-    "raw",
-    rawKey,
-    { name: "AES-GCM" },
-    false,
-    ["encrypt"],
-  );
+  let keyFragment = "";
+  let fileBytes: Uint8Array;
+  try {
+    const cryptoKey = await globalThis.crypto.subtle.importKey(
+      "raw",
+      rawKey,
+      { name: "AES-GCM" },
+      false,
+      ["encrypt"],
+    );
+    keyFragment = `#k=${bytesToBase64Url(rawKey)}`;
+    const cipherBuf = await globalThis.crypto.subtle.encrypt(
+      { name: "AES-GCM", iv, additionalData: MAGIC_HEADER, tagLength: 128 },
+      cryptoKey,
+      compressed as BufferSource,
+    );
+    const cipherBytes = new Uint8Array(cipherBuf);
+    fileBytes = new Uint8Array(MAGIC_HEADER.byteLength + IV_LENGTH + cipherBytes.byteLength);
+    fileBytes.set(MAGIC_HEADER, 0);
+    fileBytes.set(iv, MAGIC_HEADER.byteLength);
+    fileBytes.set(cipherBytes, MAGIC_HEADER.byteLength + IV_LENGTH);
+  } finally {
+    rawKey.fill(0); // RT2-24: zeroize raw key bytes in RAM
+  }
 
-  const cipherBuf = await globalThis.crypto.subtle.encrypt(
-    { name: "AES-GCM", iv, additionalData: MAGIC_HEADER, tagLength: 128 },
-    cryptoKey,
-    compressed as BufferSource,
-  );
-  const cipherBytes = new Uint8Array(cipherBuf);
-
-  const fileBytes = new Uint8Array(MAGIC_HEADER.byteLength + IV_LENGTH + cipherBytes.byteLength);
-  fileBytes.set(MAGIC_HEADER, 0);
-  fileBytes.set(iv, MAGIC_HEADER.byteLength);
-  fileBytes.set(cipherBytes, MAGIC_HEADER.byteLength + IV_LENGTH);
+  if (fileBytes.byteLength > MAX_ENCRYPTED_PACK_BYTES) {
+    throw new Error("Encrypted .cfoot.enc pack exceeded 4 MB safety limit.");
+  }
 
   const packSha256Hex = await sha256HexBytes(fileBytes);
   return {
     fileBytes,
-    keyFragment: `#k=${bytesToBase64Url(rawKey)}`,
+    keyFragment,
     packSha256Hex,
   };
 }
@@ -92,9 +120,9 @@ export async function decryptWorkpaperPack(
   keyInput: string,
 ): Promise<ShareManifestV1 | null> {
   if (fileBytes.byteLength > MAX_ENCRYPTED_PACK_BYTES) return null;
-  if (!constantTimeMagicCheck(fileBytes)) return null;
+  if (!hasMagicHeader(fileBytes)) return null;
 
-  const cleanKey = keyInput.trim().replace(/^#?k=/i, "");
+  const cleanKey = extractKeyToken(keyInput);
   const rawKey = base64UrlToBytes(cleanKey);
   if (!rawKey || rawKey.byteLength !== KEY_LENGTH_BYTES) return null;
 
@@ -119,7 +147,8 @@ export async function decryptWorkpaperPack(
     const parsed: unknown = JSON.parse(TEXT_DECODER.decode(inflated));
     return validateShareManifest(parsed);
   } catch {
-    // Authentication tag mismatch, corrupted IV/header, or invalid JSON -> fail closed!
     return null;
+  } finally {
+    rawKey.fill(0); // RT2-24: zeroize raw key bytes in RAM
   }
 }

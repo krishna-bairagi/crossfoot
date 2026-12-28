@@ -218,10 +218,10 @@ describe("Crossfoot v1.1.0 — AES-256-GCM Zero-Knowledge Packs, Scale Overrides
     const evenCls = classifyPdfVsExcel({ pdf: evenPdf, excelMicro: 12_250_000n * DECIMAL_SCALE });
     expect(evenCls.classification).toBe("ROUNDING_PLAUSIBLE");
 
-    // Half-away-from-zero: 12.25M rounds to 12.3M, so $12.2M vs 12.25M is NOT rounding-plausible!
+    // Half-away-from-zero: 12.25M hits the exact open upper bound of [12.15M, 12.25M) -> AMBER ROUNDING_TIEBREAK_BOUNDARY!
     const awayPdf = parseFinancialNumber("$12.2M", { roundingMode: "half-away-from-zero" })!;
     const awayCls = classifyPdfVsExcel({ pdf: awayPdf, excelMicro: 12_250_000n * DECIMAL_SCALE });
-    expect(awayCls.classification).toBe("MATERIAL_BREAK");
+    expect(awayCls.classification).toBe("ROUNDING_TIEBREAK_BOUNDARY");
   });
 
   test("High-volume 60-row x 4-column institutional financial schedule (240 cells) runs in < 500ms", async () => {

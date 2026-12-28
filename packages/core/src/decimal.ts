@@ -342,21 +342,22 @@ export function detectScaleBanner(text: string): bigint {
   if (/\(\s*(?:[$€£¥]|usd|eur|gbp)?\s*(?:in\s+)?(?:millions?|mm)\s*\)|\b(?:[$€£¥]|usd|eur|gbp)?\s*in\s+(?:millions?|mm)\b|\(\s*(?:in\s+)?[$€£¥]mm?\s*\)|\bin\s+[$€£¥]mm?\b/i.test(lower)) {
     return 1_000_000n;
   }
-  if (/\(\s*(?:[$€£¥]|usd|eur|gbp)?\s*(?:in\s+)?(?:thousands?|000s?)\s*\)|\b(?:[$€£¥]|usd|eur|gbp)?\s*in\s+(?:thousands?|000s?)\b|\(\s*(?:in\s+)?[$€£¥]k\s*\)|\bin\s+[$€£¥]k\b/i.test(lower)) {
+  if (/\(\s*(?:[$€£¥]|usd|eur|gbp)?\s*(?:in\s+)?(?:thousands?|'?000'?s?)\s*\)|\b(?:[$€£¥]|usd|eur|gbp)?\s*in\s+(?:thousands?|'?000'?s?)\b|\(\s*(?:in\s+)?[$€£¥](?:k|'?000'?s?)\s*\)|\bin\s+[$€£¥](?:k|'?000'?s?)\b|(?:[$€£¥]|usd|eur|gbp)\s*'000\b/i.test(lower)) {
     return 1_000n;
   }
   return 1n;
 }
 
 /**
- * Detect mid-table row-level unit override (RT-13 hardened!).
- * Never strips banner scale from monetary rows like "Gross Margin Dollars", "Margin Loans",
- * "Interest Rate Swap Fair Value", "Growth Initiatives Expense", or "Churn Reserve".
+ * Detect mid-table row-level unit override (RT-13 & RT2-14 hardened!).
+ * Checks explicit ratio/margin/retention/per-share metrics BEFORE dollar-noun exclusions
+ * (so "Net Revenue Retention" & "Operating Income Margin" stay unscaled at 1n!) while
+ * never stripping banner scale from dollar lines ("Gross Margin Dollars", "Margin Loans", etc.).
  */
 export function detectRowScaleOverride(rowLabel: string): bigint | undefined {
   const lower = rowLabel.toLowerCase().trim();
-  if (/\b(?:dollars?|loans?|swap|reserve|liability|expense|cost|asset|revenue|income|profit)\b/.test(lower)) {
-    // Only override if explicitly suffixed with `%` or `per share`
+  // Explicit dollar lines ("Gross Margin Dollars", "Gross Margin ($)") keep the table's monetary scale!
+  if (/\b(?:dollars?|loans?|swap|reserve|liability|expense|cost|asset)\b|\(\s*[$€£¥]\s*\)/.test(lower)) {
     if (/%|\bper\s+share\b|\beps\b/.test(lower)) return 1n;
     return undefined;
   }
@@ -365,7 +366,7 @@ export function detectRowScaleOverride(rowLabel: string): bigint | undefined {
   }
   if (/\bshares?\s*\(\s*in\s+thousands?\s*\)/.test(lower)) return 1_000n;
   if (/\bshares?\s*\(\s*in\s+millions?\s*\)/.test(lower)) return 1_000_000n;
-  if (/%|\b(?:margin\s*%|gross\s+margin|ebitda\s+margin|operating\s+margin|net\s+dollar\s+retention|net\s+revenue\s+retention|nrr|ndr|dbner)\b/.test(lower)) {
+  if (/%|\b(?:bps|basis\s+points?|margin|net\s+dollar\s+retention|net\s+revenue\s+retention|retention\s+rate|nrr|ndr|dbner|ratio)\b/.test(lower)) {
     return 1n;
   }
   return undefined;
@@ -496,7 +497,11 @@ export function parseFinancialNumber(
 
   const displayedDecimals = fracPartStr.length;
   const clampedFrac = (fracPartStr + "000000").slice(0, DECIMAL_SCALE_DIGITS);
-  const displayedAbsMicro = BigInt(intPartStr) * DECIMAL_SCALE + BigInt(clampedFrac);
+  let displayedAbsMicro = BigInt(intPartStr) * DECIMAL_SCALE + BigInt(clampedFrac);
+  // RT2-21: Match `numberToMicro` half-away-from-zero rounding when >6 fractional digits are present!
+  if (fracPartStr.length > DECIMAL_SCALE_DIGITS && Number(fracPartStr[DECIMAL_SCALE_DIGITS]!) >= 5) {
+    displayedAbsMicro += 1n;
+  }
   const displayedValueMicro = negative ? -displayedAbsMicro : displayedAbsMicro;
 
   const scaleMultiplier = isPercent || isBps ? 1n : (suffixScale ?? bannerScale);
@@ -531,15 +536,18 @@ export function parseFinancialNumber(
 
 function safeDeltaBps(deltaMicro: bigint, denom: bigint): number {
   if (denom <= 0n) return deltaMicro === 0n ? 0 : 10_000;
-  const raw = (deltaMicro * 10_000n) / denom;
+  // RT2-21: Proper half-away-from-zero rounding in basis points (not truncated toward zero!)
+  const sign = deltaMicro < 0n ? -1n : 1n;
+  const absNum = absBigInt(deltaMicro) * 10_000n;
+  const rounded = ((absNum + denom / 2n) / denom) * sign;
   const maxBps = 10_000_000n;
-  if (raw > maxBps) return Number(maxBps);
-  if (raw < -maxBps) return -Number(maxBps);
-  return Number(raw);
+  if (rounded > maxBps) return Number(maxBps);
+  if (rounded < -maxBps) return -Number(maxBps);
+  return Number(rounded);
 }
 
 /**
- * Classify a PDF financial number against an Excel model number (RT-09 & RT-14 hardened!).
+ * Classify a PDF financial number against an Excel model number (RT-09, RT-14, RT2-05, RT2-21 hardened!).
  */
 export function classifyPdfVsExcel(opts: {
   pdf: ParsedFinancialNumber;
@@ -560,14 +568,17 @@ export function classifyPdfVsExcel(opts: {
   const matMicro = opts.materialityMicro ?? 0n;
   const matBps = opts.materialityBps ?? 0;
 
-  // RT-09: Use explicit `excelIsPercentFmt` when known!
-  // Only fall back to magnitude heuristic (`<= 2.0`) when format metadata wasn't supplied (e.g. unit test / General CSV).
+  // RT-09 & RT2-21: Normalize Excel decimal representations for % (x100) AND bps (x10000)!
   let normExcel = excelMicro;
   if (pdf.isPercent) {
     if (opts.excelIsPercentFmt === true) {
       normExcel = excelMicro * 100n;
     } else if (opts.excelIsPercentFmt === undefined && absBigInt(excelMicro) <= 2n * DECIMAL_SCALE) {
       normExcel = excelMicro * 100n;
+    }
+  } else if (pdf.isBps) {
+    if (opts.excelIsPercentFmt === true || absBigInt(excelMicro) < DECIMAL_SCALE) {
+      normExcel = excelMicro * 10_000n;
     }
   }
 
@@ -620,6 +631,19 @@ export function classifyPdfVsExcel(opts: {
     };
   }
 
+  // RT2-05: Exact open half-way tie-break boundary (`outsideRoundingMicro === 0n` while excluded by open bracket!)
+  if (outsideRoundingMicro === 0n) {
+    return {
+      classification: "ROUNDING_TIEBREAK_BOUNDARY",
+      severity: "AMBER",
+      deltaMicro,
+      outsideRoundingMicro: 0n,
+      deltaBps,
+      proofSummary: `TIE-BREAK BOUNDARY: Excel ${xlStr} hits exact open bound of ${loBr}${loStr}, ${hiStr}${hiBr} (> $0; check rounding mode)`,
+      explanation: `Excel value ${xlStr} sits on the exact half-way tie-break boundary excluded by the active rounding mode (e.g. Half-Away vs Banker's Half-to-Even). Confirm the deck's rounding convention.`,
+    };
+  }
+
   if (normExcel !== 0n && intervalContains(negateInterval(pdf.interval), normExcel)) {
     return {
       classification: "SIGN_FLIP",
@@ -632,7 +656,7 @@ export function classifyPdfVsExcel(opts: {
     };
   }
 
-  // RT-14: Magnitude floor (>= $100 on the larger side) prevents tiny incidental numbers ($1 vs $1,000) from false scale-flip alerts!
+  // RT-14 & RT2-21: Magnitude floor (>= $10,000 on the larger side) prevents tiny incidental numbers from false scale-flip alerts!
   const maxMag = absBigInt(pdf.valueMicro) > absBigInt(normExcel) ? absBigInt(pdf.valueMicro) : absBigInt(normExcel);
   if (!pdf.isPercent && normExcel !== 0n && maxMag >= 10_000n * DECIMAL_SCALE) {
     for (const factor of [1_000n, 1_000_000n]) {

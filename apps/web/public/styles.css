@@ -294,6 +294,46 @@ body {
   font-size: 10.5px;
 }
 
+.upload-inline-btn {
+  display: inline-flex;
+  align-items: center;
+  cursor: pointer;
+}
+.upload-inline-btn input { display: none; }
+
+.inline-error {
+  background: var(--red-bg);
+  border: 1px solid var(--red-border);
+  color: #991b1b;
+  border-radius: 7px;
+  padding: 8px 10px;
+  font-size: 12px;
+  font-weight: 650;
+  margin-bottom: 10px;
+}
+
+.precedents-box {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px dashed var(--border);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  align-items: center;
+  font-size: 11.5px;
+}
+.prec-chip {
+  background: #fff;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 2px 7px;
+  font-family: var(--mono);
+  font-size: 11px;
+  cursor: pointer;
+  color: var(--ink);
+}
+.prec-chip:hover { border-color: var(--brand); color: var(--brand); }
+
 .warning-banner {
   background: var(--amber-bg);
   border: 1px solid var(--amber-border);

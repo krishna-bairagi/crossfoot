@@ -27,9 +27,12 @@ const VALID_ROUNDING_MODES = new Set<RoundingMode>([
   "truncate",
 ]);
 const VALID_SEVERITIES = new Set(["RED", "AMBER", "GREEN"]);
+const VALID_DECISIONS = new Set(["APPROVED", "DISMISSED", "FLAGGED_FOR_CLIENT"]);
+const SHA256_HEX_RE = /^[0-9a-f]{64}$/i;
+export const MAX_SHARE_MANIFEST_ITEMS = 5000;
 
 const TEXT_ENCODER = new TextEncoder();
-const TEXT_DECODER = new TextDecoder("utf-8");
+const TEXT_DECODER = new TextDecoder("utf-8", { fatal: true });
 
 export async function sha256HexBytes(bytes: Uint8Array): Promise<string> {
   const digest = await globalThis.crypto.subtle.digest("SHA-256", bytes as BufferSource);
@@ -175,58 +178,72 @@ function isPlainObject(v: unknown): v is Record<string, unknown> {
   return Boolean(v) && typeof v === "object" && !Array.isArray(v);
 }
 
-/** Strict ShareManifestV1 schema validator (RT-08 hardened!). */
+/** Strict ShareManifestV1 schema validator (RT-08 & RT2-09 hardened!). */
 export function validateShareManifest(parsed: unknown): ShareManifestV1 | null {
   if (!isPlainObject(parsed)) return null;
   if (parsed["v"] !== 1) return null;
   if (
     typeof parsed["t"] !== "string" ||
+    parsed["t"].length > 64 ||
     typeof parsed["pf"] !== "string" ||
+    parsed["pf"].length > 260 ||
     typeof parsed["ph"] !== "string" ||
+    !SHA256_HEX_RE.test(parsed["ph"]) ||
     typeof parsed["xf"] !== "string" ||
+    parsed["xf"].length > 260 ||
     typeof parsed["xh"] !== "string" ||
+    !SHA256_HEX_RE.test(parsed["xh"]) ||
     typeof parsed["rm"] !== "string" ||
     !VALID_ROUNDING_MODES.has(parsed["rm"] as RoundingMode)
   ) {
     return null;
   }
   const s = parsed["s"];
+  const isNonNegInt = (v: unknown): v is number =>
+    typeof v === "number" && Number.isInteger(v) && v >= 0 && v <= 1_000_000;
   if (
     !isPlainObject(s) ||
-    typeof s["r"] !== "number" ||
-    !Number.isInteger(s["r"]) ||
-    typeof s["a"] !== "number" ||
-    !Number.isInteger(s["a"]) ||
-    typeof s["g"] !== "number" ||
-    !Number.isInteger(s["g"]) ||
-    typeof s["f"] !== "number" ||
-    !Number.isInteger(s["f"]) ||
-    typeof s["x"] !== "number" ||
-    !Number.isInteger(s["x"])
+    !isNonNegInt(s["r"]) ||
+    !isNonNegInt(s["a"]) ||
+    !isNonNegInt(s["g"]) ||
+    !isNonNegInt(s["f"]) ||
+    !isNonNegInt(s["x"])
   ) {
     return null;
   }
   const items = parsed["items"];
-  if (!Array.isArray(items) || items.length > 2000) return null;
+  if (!Array.isArray(items) || items.length > MAX_SHARE_MANIFEST_ITEMS) return null;
   for (const item of items) {
     if (!isPlainObject(item)) return null;
     if (
       typeof item["id"] !== "string" ||
+      item["id"].length > 64 ||
       typeof item["sev"] !== "string" ||
       !VALID_SEVERITIES.has(item["sev"]) ||
       typeof item["cls"] !== "string" ||
+      item["cls"].length > 64 ||
       typeof item["lbl"] !== "string" ||
-      typeof item["pg"] !== "number" ||
-      !Number.isFinite(item["pg"]) ||
+      item["lbl"].length > 300 ||
+      !isNonNegInt(item["pg"]) ||
       typeof item["pr"] !== "string" ||
-      typeof item["pf"] !== "string"
+      item["pr"].length > 120 ||
+      typeof item["pf"] !== "string" ||
+      item["pf"].length > 500
     ) {
       return null;
     }
-    if (item["ex"] !== undefined && typeof item["ex"] !== "string") return null;
+    if (item["ex"] !== undefined && (typeof item["ex"] !== "string" || item["ex"].length > 160)) return null;
     if (item["so"] !== undefined) {
       const so = item["so"];
-      if (!isPlainObject(so) || typeof so["d"] !== "string" || typeof so["i"] !== "string" || typeof so["n"] !== "string") {
+      if (
+        !isPlainObject(so) ||
+        typeof so["d"] !== "string" ||
+        !VALID_DECISIONS.has(so["d"]) ||
+        typeof so["i"] !== "string" ||
+        so["i"].length > 16 ||
+        typeof so["n"] !== "string" ||
+        so["n"].length > 240
+      ) {
         return null;
       }
     }

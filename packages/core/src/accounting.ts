@@ -45,11 +45,11 @@ const SYNONYM_CLUSTERS: Array<[string, string[]]> = [
   ["total_equity", ["total stockholders equity", "total shareholders equity", "total equity", "stockholders equity", "shareholders equity"]],
   ["total_assets", ["total assets", "assets total"]],
   ["nrr", ["net dollar retention", "net revenue retention", "dollar based net retention", "nrr", "ndr", "dbner"]],
-  ["arr", ["annual recurring revenue", "ending arr", "total arr", "exit arr", "run rate arr", "arr"]],
+  ["arr", ["annualized recurring revenue", "annual recurring revenue", "ending arr", "total arr", "exit arr", "run rate arr", "arr"]],
   ["mrr", ["monthly recurring revenue", "ending mrr", "mrr"]],
-  ["cogs", ["cost of goods sold", "cost of revenue", "cost of sales", "direct costs", "cogs"]],
-  ["gross_margin", ["gross profit margin", "gross margin", "gm"]],
+  ["cogs", ["cost of goods sold", "cost of revenues", "cost of revenue", "cost of sales", "direct costs", "cogs"]],
   ["gross_profit", ["gross profit", "gross income", "gross margin dollars"]],
+  ["gross_margin", ["gross profit margin", "gross margin", "gm"]],
   ["opex", ["total operating expenses", "operating expenses", "total opex", "opex"]],
   ["rd", ["research and development", "r and d", "product development"]],
   ["sm", ["sales and marketing", "s and m"]],
@@ -58,16 +58,17 @@ const SYNONYM_CLUSTERS: Array<[string, string[]]> = [
   ["ebitda", ["adjusted ebitda", "adj ebitda", "ebitda"]],
   ["net_income", ["net income", "net profit", "net earnings", "net loss"]],
   ["revenue", ["total net sales", "operating revenue", "total revenue", "net revenue", "revenue net", "net sales", "revenues", "revenue", "sales"]],
-  ["cash", ["cash and cash equivalents", "cash at end of period", "ending cash balance", "ending cash", "cash balance", "total cash"]],
-  ["operating_cf", ["net cash provided by operating activities", "operating cash flow", "cash from operations", "cfo"]],
+  ["cash", ["cash and cash equivalents", "cash and equivalents", "cash at end of period", "ending cash balance", "ending cash", "cash balance", "total cash"]],
+  ["operating_cf", ["net cash provided by operating activities", "cash flow from operating activities", "operating cash flow", "cash from operations", "cfo"]],
   ["free_cash_flow", ["free cash flow", "fcf"]],
   ["eps_diluted", ["diluted earnings per share", "earnings per share diluted", "diluted eps", "eps diluted"]],
   ["burn", ["monthly burn", "cash burn", "net burn"]],
 ];
 
-// Exclude rows with qualifying accounting modifiers from colliding with headline revenue/income concepts (RT-02!)
-const REVENUE_EXCLUSION_RE = /\b(?:deferred|unearned|tax|payable|receivable|growth|warranty|carryforward|debit|credit|cost|retention|margin|per\s+share)\b/;
-const INCOME_EXCLUSION_RE = /\b(?:tax|deferred|debit|credit|other\s+comprehensive)\b/;
+// Exclude rows with qualifying accounting modifiers from colliding with headline dollar concepts (RT-02 & RT2-15!)
+const REVENUE_EXCLUSION_RE = /\b(?:deferred|unearned|tax|payable|receivable|growth|warranty|carryforward|debit|credit|cost|retention|margin|per\s+share|recurring)\b/;
+const DOLLAR_METRIC_EXCLUSION_RE = /\b(?:margin|ratio|rate|percent|pct|bps|per\s+share|growth)\b/;
+const INCOME_EXCLUSION_RE = /\b(?:tax|deferred|debit|credit|other\s+comprehensive|margin|ratio|per\s+share)\b/;
 
 export function normalizeFinancialLabel(raw: string): string {
   return raw
@@ -87,6 +88,9 @@ function escapeRegExp(s: string): string {
  * Word-boundary, exact-first, longest-alias-first concept resolver (RT-02 hardened!).
  */
 export function canonicalConceptForLabel(raw: string): string | null {
+  // RT2-15: "Gross Margin ($)" or "Gross Margin ($M)" is dollar gross_profit, NOT % gross_margin!
+  if (/gross\s+margin\s*\(\s*[$€£¥]/i.test(raw)) return "gross_profit";
+
   const norm = normalizeFinancialLabel(raw);
   if (!norm) return null;
 
@@ -97,14 +101,17 @@ export function canonicalConceptForLabel(raw: string): string | null {
     }
   }
 
-  // 2. Longest word-boundary alias match across ALL clusters (so "cost of revenue" beats "revenue",
-  //    "total liabilities and equity" beats "total liabilities", "net revenue retention" beats "revenue"!)
+  // 2. Longest word-boundary alias match across ALL clusters (RT-02 & RT2-15!)
   let bestConcept: string | null = null;
   let bestLen = 0;
 
   for (const [concept, aliases] of SYNONYM_CLUSTERS) {
     if (concept === "revenue" && REVENUE_EXCLUSION_RE.test(norm)) continue;
     if ((concept === "operating_income" || concept === "net_income") && INCOME_EXCLUSION_RE.test(norm)) continue;
+    if ((concept === "ebitda" || concept === "free_cash_flow" || concept === "operating_cf" || concept === "gross_profit") && DOLLAR_METRIC_EXCLUSION_RE.test(norm)) {
+      if (!(concept === "gross_profit" && /\bgross\s+margin\s+dollars?\b/.test(norm))) continue;
+    }
+    if (concept === "gross_margin" && /\bdollars?\b/.test(norm)) continue;
     for (const a of aliases) {
       if (a.length <= bestLen) continue;
       const re = new RegExp(`(?:^|\\s)${escapeRegExp(a)}(?:$|\\s)`);
@@ -132,8 +139,12 @@ function parsePeriodTuple(raw: string | undefined): ParsedPeriod | null {
   const rawNorm = s.toLowerCase().replace(/[^a-z0-9]/g, "");
   if (!rawNorm || /^col\d+$/.test(rawNorm)) return null;
 
-  const yearMatch = /(?:19|20)(\d{2})/.exec(s) ?? /fy\s*'?(\d{2})\b/i.exec(s);
-  const year = yearMatch ? (yearMatch[0]!.length >= 4 && !yearMatch[0]!.toLowerCase().startsWith("fy") ? Number(yearMatch[0]) : 2000 + Number(yearMatch[1])) : undefined;
+  // RT2-16: Support 4-digit years AND 2-digit shorthand years (`FY25`, `Q1 '25`, `H2 '25`, `Q4 25`)!
+  const y4 = /(?:19|20)\d{2}/.exec(s);
+  const y2 = !y4
+    ? (/(?:fy|q[1-4]|h[1-2])\s*'?\s*(\d{2})\b/i.exec(s) ?? /'(\d{2})\b/.exec(s))
+    : null;
+  const year = y4 ? Number(y4[0]) : y2 ? 2000 + Number(y2[1]) : undefined;
 
   const qMatch = /\bq([1-4])\b/i.exec(s);
   if (qMatch) return { year, kind: "Q", num: Number(qMatch[1]), rawNorm };
@@ -145,6 +156,22 @@ function parsePeriodTuple(raw: string | undefined): ParsedPeriod | null {
   if (/\bfy\b/i.test(s) || (year !== undefined && /^\d{4}$/.test(rawNorm))) return { year, kind: "FY", rawNorm };
 
   return { year, rawNorm };
+}
+
+/** Extract inline period from narrative text (RT2-20: e.g. "Q4 2025 Revenue reached $48.2M" -> "Q4 2025") */
+function extractInlinePeriod(text: string): string | undefined {
+  const m = /\b(?:Q[1-4]\s*'?\d{2,4}|H[1-2]\s*'?\d{2,4}|FY\s*'?\d{2,4}|YTD\s*'?\d{2,4}|Q[1-4]|(?:19|20)\d{2})\b/i.exec(text);
+  return m ? m[0].trim() : undefined;
+}
+
+/** Deterministic FNV-1a 32-bit hash for content-addressed finding IDs (RT2-01!). */
+function stableHash8(input: string): string {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < input.length; i++) {
+    h ^= input.charCodeAt(i);
+    h = Math.imul(h, 0x01000193);
+  }
+  return (h >>> 0).toString(16).padStart(8, "0");
 }
 
 /** Strict period compatibility (RT-12: `"2025"` does NOT match `"Q1 2025"`, `"Q1 2024"` does NOT match `"Q1 2025"`!). */
@@ -173,7 +200,6 @@ function normalizePeriodKey(raw: string | undefined): string {
  */
 export function runPdfFootingAndIdentityChecks(pdf: PdfExtractionResult): FootingCheckResult[] {
   const checks: FootingCheckResult[] = [];
-  let seq = 1;
 
   for (const table of pdf.tables) {
     const colIndices = new Set<number>();
@@ -197,11 +223,13 @@ export function runPdfFootingAndIdentityChecks(pdf: PdfExtractionResult): Footin
 
             const overlaps = intervalsIntersect(sumIv, cell.parsed.interval);
             const gap = intervalGap(sumIv, cell.parsed.interval);
+            const isBoundaryOnly = !overlaps && gap === 0n;
             const colLabel = cell.colHeader ? ` (${cell.colHeader})` : "";
+            const footId = `FOOT-${stableHash8(`V|${table.id}|${row.rowIndex}|${colIdx}|${normalizeFinancialLabel(row.label)}`)}`;
 
             checks.push({
-              id: `FOOT-${seq++}`,
-              severity: overlaps ? "GREEN" : "RED",
+              id: footId,
+              severity: overlaps ? "GREEN" : isBoundaryOnly ? "AMBER" : "RED",
               kind: "VERTICAL_FOOTING",
               page: table.page,
               tableId: table.id,
@@ -211,7 +239,9 @@ export function runPdfFootingAndIdentityChecks(pdf: PdfExtractionResult): Footin
               outsideRoundingMicro: gap,
               proofSummary: overlaps
                 ? `FOOTS OK: Reported ${cell.rawText} ∈ [${formatMicroMoney(sumIv.lo)}, ${formatMicroMoney(sumIv.hi)}] ✓`
-                : `FOOTING BREAK: Reported ${cell.rawText} vs sum [${formatMicroMoney(sumIv.lo)}, ${formatMicroMoney(sumIv.hi)}] (off by ≥${formatMicroMoney(gap)})`,
+                : isBoundaryOnly
+                  ? `TIE-BREAK BOUNDARY: Reported ${cell.rawText} touches open bound of sum [${formatMicroMoney(sumIv.lo)}, ${formatMicroMoney(sumIv.hi)}] (> $0; check rounding mode)`
+                  : `FOOTING BREAK: Reported ${cell.rawText} vs sum [${formatMicroMoney(sumIv.lo)}, ${formatMicroMoney(sumIv.hi)}] (off by ≥${formatMicroMoney(gap)})`,
               bbox: cell.bbox,
             });
           }
@@ -229,84 +259,122 @@ export function runPdfFootingAndIdentityChecks(pdf: PdfExtractionResult): Footin
     }
   }
 
-  const findConceptCell = (concept: string): PdfNumericCell | undefined =>
-    pdf.allNumericCells.find((c) => canonicalConceptForLabel(c.rowLabel) === concept);
+  // RT2-16: Check Balance Sheet & Income Statement identities across EVERY column/period
+  // (using `periodsCompatible` so both multi-column comparative statements AND split-section
+  // statements where the Liabilities section omits a repeated header work cleanly!).
+  const assetsCells = pdf.allNumericCells.filter((c) => canonicalConceptForLabel(c.rowLabel) === "total_assets");
+  const liabEqCells = pdf.allNumericCells.filter((c) => canonicalConceptForLabel(c.rowLabel) === "total_liab_equity");
+  const liabCells = pdf.allNumericCells.filter((c) => canonicalConceptForLabel(c.rowLabel) === "total_liabilities");
+  const eqCells = pdf.allNumericCells.filter((c) => canonicalConceptForLabel(c.rowLabel) === "total_equity");
 
-  // 2. Balance Sheet Identity: Total Assets = Total Liabilities & Equity
-  const assets = findConceptCell("total_assets");
-  const liabEq = findConceptCell("total_liab_equity");
-  const liab = findConceptCell("total_liabilities");
-  const eq = findConceptCell("total_equity");
+  const seenBs = new Set<string>();
+  for (const assets of assetsCells) {
+    const pk = normalizePeriodKey(assets.colHeader) || `col${assets.colIndex}`;
+    const pSuffix = assets.colHeader && !/^col\d+$/i.test(assets.colHeader) ? ` (${assets.colHeader})` : "";
+    const pickMatch = (pool: PdfNumericCell[]): PdfNumericCell | undefined =>
+      pool.find((c) => periodsCompatible(assets.colHeader, c.colHeader) && normalizePeriodKey(c.colHeader) === normalizePeriodKey(assets.colHeader)) ??
+      pool.find((c) => periodsCompatible(assets.colHeader, c.colHeader) && c.colIndex === assets.colIndex) ??
+      pool.find((c) => periodsCompatible(assets.colHeader, c.colHeader));
 
-  if (assets && liabEq && periodsCompatible(assets.colHeader, liabEq.colHeader)) {
-    const ok = intervalsIntersect(assets.parsed.interval, liabEq.parsed.interval);
-    const gap = intervalGap(assets.parsed.interval, liabEq.parsed.interval);
-    checks.push({
-      id: `FOOT-${seq++}`,
-      severity: ok ? "GREEN" : "RED",
-      kind: "BALANCE_SHEET_IDENTITY",
-      page: assets.page,
-      title: `Balance Sheet Identity: Total Assets = Total Liabilities & Equity`,
-      reportedTotalMicro: assets.parsed.valueMicro,
-      computedInterval: liabEq.parsed.interval,
-      outsideRoundingMicro: gap,
-      proofSummary: ok
-        ? `BALANCES: Assets ${assets.rawText} = L+E ${liabEq.rawText} ✓`
-        : `BALANCE SHEET BREAK: Assets ${assets.rawText} ≠ L+E ${liabEq.rawText} (off by ≥${formatMicroMoney(gap)})`,
-      bbox: assets.bbox,
-    });
-  } else if (assets && liab && eq && periodsCompatible(assets.colHeader, liab.colHeader) && periodsCompatible(assets.colHeader, eq.colHeader)) {
-    const sumLE = addIntervals(liab.parsed.interval, eq.parsed.interval);
-    const ok = intervalsIntersect(assets.parsed.interval, sumLE);
-    const gap = intervalGap(assets.parsed.interval, sumLE);
-    checks.push({
-      id: `FOOT-${seq++}`,
-      severity: ok ? "GREEN" : "RED",
-      kind: "BALANCE_SHEET_IDENTITY",
-      page: assets.page,
-      title: `Balance Sheet Identity: Total Assets = Liabilities + Equity`,
-      reportedTotalMicro: assets.parsed.valueMicro,
-      computedInterval: sumLE,
-      outsideRoundingMicro: gap,
-      proofSummary: ok
-        ? `BALANCES: Assets ${assets.rawText} = ${liab.rawText} + ${eq.rawText} ✓`
-        : `BALANCE SHEET BREAK: Assets ${assets.rawText} ≠ L+E sum (off by ≥${formatMicroMoney(gap)})`,
-      bbox: assets.bbox,
-    });
+    const liabEq = pickMatch(liabEqCells);
+    if (liabEq) {
+      const key = `BS1|${pk}|${assets.id}|${liabEq.id}`;
+      if (seenBs.has(key)) continue;
+      seenBs.add(key);
+      const ok = intervalsIntersect(assets.parsed.interval, liabEq.parsed.interval);
+      const gap = intervalGap(assets.parsed.interval, liabEq.parsed.interval);
+      const isBoundary = !ok && gap === 0n;
+      checks.push({
+        id: `FOOT-${stableHash8(key)}`,
+        severity: ok ? "GREEN" : isBoundary ? "AMBER" : "RED",
+        kind: "BALANCE_SHEET_IDENTITY",
+        page: assets.page,
+        title: `Balance Sheet Identity${pSuffix}: Total Assets = Total Liabilities & Equity`,
+        reportedTotalMicro: assets.parsed.valueMicro,
+        computedInterval: liabEq.parsed.interval,
+        outsideRoundingMicro: gap,
+        proofSummary: ok
+          ? `BALANCES: Assets ${assets.rawText} = L+E ${liabEq.rawText} ✓`
+          : isBoundary
+            ? `TIE-BREAK BOUNDARY: Assets ${assets.rawText} touches open bound of L+E ${liabEq.rawText} (> $0)`
+            : `BALANCE SHEET BREAK: Assets ${assets.rawText} ≠ L+E ${liabEq.rawText} (off by ≥${formatMicroMoney(gap)})`,
+        bbox: assets.bbox,
+      });
+      continue;
+    }
+
+    const liab = pickMatch(liabCells);
+    const eq = pickMatch(eqCells);
+    if (liab && eq && periodsCompatible(liab.colHeader, eq.colHeader)) {
+      const key = `BS2|${pk}|${assets.id}|${liab.id}|${eq.id}`;
+      if (seenBs.has(key)) continue;
+      seenBs.add(key);
+      const sumLE = addIntervals(liab.parsed.interval, eq.parsed.interval);
+      const ok = intervalsIntersect(assets.parsed.interval, sumLE);
+      const gap = intervalGap(assets.parsed.interval, sumLE);
+      const isBoundary = !ok && gap === 0n;
+      checks.push({
+        id: `FOOT-${stableHash8(key)}`,
+        severity: ok ? "GREEN" : isBoundary ? "AMBER" : "RED",
+        kind: "BALANCE_SHEET_IDENTITY",
+        page: assets.page,
+        title: `Balance Sheet Identity${pSuffix}: Total Assets = Liabilities + Equity`,
+        reportedTotalMicro: assets.parsed.valueMicro,
+        computedInterval: sumLE,
+        outsideRoundingMicro: gap,
+        proofSummary: ok
+          ? `BALANCES: Assets ${assets.rawText} = ${liab.rawText} + ${eq.rawText} ✓`
+          : isBoundary
+            ? `TIE-BREAK BOUNDARY: Assets ${assets.rawText} touches open bound of L+E sum (> $0)`
+            : `BALANCE SHEET BREAK: Assets ${assets.rawText} ≠ L+E sum (off by ≥${formatMicroMoney(gap)})`,
+        bbox: assets.bbox,
+      });
+    }
   }
 
-  // 3. Income Statement Identity: Gross Profit = Revenue - COGS (RT-12: checks ALL 3 legs' periods!)
-  const rev = findConceptCell("revenue");
-  const cogs = findConceptCell("cogs");
-  const gp = findConceptCell("gross_profit");
-  if (
-    rev &&
-    cogs &&
-    gp &&
-    periodsCompatible(rev.colHeader, gp.colHeader) &&
-    periodsCompatible(cogs.colHeader, gp.colHeader) &&
-    periodsCompatible(rev.colHeader, cogs.colHeader)
-  ) {
-    const expectedGp =
-      cogs.parsed.valueMicro >= 0n
-        ? subIntervals(rev.parsed.interval, cogs.parsed.interval)
-        : addIntervals(rev.parsed.interval, cogs.parsed.interval);
-    const ok = intervalsIntersect(expectedGp, gp.parsed.interval);
-    const gap = intervalGap(expectedGp, gp.parsed.interval);
-    checks.push({
-      id: `FOOT-${seq++}`,
-      severity: ok ? "GREEN" : "RED",
-      kind: "INCOME_STATEMENT_IDENTITY",
-      page: gp.page,
-      title: `Income Statement Identity: Gross Profit = Revenue − COGS`,
-      reportedTotalMicro: gp.parsed.valueMicro,
-      computedInterval: expectedGp,
-      outsideRoundingMicro: gap,
-      proofSummary: ok
-        ? `TIES: Gross Profit ${gp.rawText} = Revenue − COGS ✓`
-        : `INCOME STATEMENT BREAK: Gross Profit ${gp.rawText} vs expected (off by ≥${formatMicroMoney(gap)})`,
-      bbox: gp.bbox,
-    });
+  // 3. Income Statement Identity: Gross Profit = Revenue − COGS (per column/period!)
+  const gpCells = pdf.allNumericCells.filter((c) => canonicalConceptForLabel(c.rowLabel) === "gross_profit");
+  const revCells = pdf.allNumericCells.filter((c) => canonicalConceptForLabel(c.rowLabel) === "revenue");
+  const cogsCells = pdf.allNumericCells.filter((c) => canonicalConceptForLabel(c.rowLabel) === "cogs");
+  const seenIs = new Set<string>();
+  for (const gp of gpCells) {
+    const pk = normalizePeriodKey(gp.colHeader) || `col${gp.colIndex}`;
+    const pSuffix = gp.colHeader && !/^col\d+$/i.test(gp.colHeader) ? ` (${gp.colHeader})` : "";
+    const pickIsMatch = (pool: PdfNumericCell[]): PdfNumericCell | undefined =>
+      pool.find((c) => c.page === gp.page && periodsCompatible(gp.colHeader, c.colHeader) && normalizePeriodKey(c.colHeader) === normalizePeriodKey(gp.colHeader)) ??
+      pool.find((c) => periodsCompatible(gp.colHeader, c.colHeader) && c.colIndex === gp.colIndex) ??
+      pool.find((c) => periodsCompatible(gp.colHeader, c.colHeader));
+
+    const rev = pickIsMatch(revCells);
+    const cogs = pickIsMatch(cogsCells);
+    if (rev && cogs && periodsCompatible(rev.colHeader, cogs.colHeader)) {
+      const key = `IS|${pk}|${gp.id}|${rev.id}|${cogs.id}`;
+      if (seenIs.has(key)) continue;
+      seenIs.add(key);
+      const expectedGp =
+        cogs.parsed.valueMicro >= 0n
+          ? subIntervals(rev.parsed.interval, cogs.parsed.interval)
+          : addIntervals(rev.parsed.interval, cogs.parsed.interval);
+      const ok = intervalsIntersect(expectedGp, gp.parsed.interval);
+      const gap = intervalGap(expectedGp, gp.parsed.interval);
+      const isBoundary = !ok && gap === 0n;
+      checks.push({
+        id: `FOOT-${stableHash8(key)}`,
+        severity: ok ? "GREEN" : isBoundary ? "AMBER" : "RED",
+        kind: "INCOME_STATEMENT_IDENTITY",
+        page: gp.page,
+        title: `Income Statement Identity${pSuffix}: Gross Profit = Revenue − COGS`,
+        reportedTotalMicro: gp.parsed.valueMicro,
+        computedInterval: expectedGp,
+        outsideRoundingMicro: gap,
+        proofSummary: ok
+          ? `TIES: Gross Profit ${gp.rawText} = Revenue − COGS ✓`
+          : isBoundary
+            ? `TIE-BREAK BOUNDARY: Gross Profit ${gp.rawText} touches open bound of Revenue − COGS (> $0)`
+            : `INCOME STATEMENT BREAK: Gross Profit ${gp.rawText} vs expected (off by ≥${formatMicroMoney(gap)})`,
+        bbox: gp.bbox,
+      });
+    }
   }
 
   return checks;
@@ -332,19 +400,20 @@ function applyTableScaleOverrides(
 ): PdfExtractionResult {
   if (!overrides || Object.keys(overrides).length === 0) return pdf;
 
-  const newAllCells: PdfNumericCell[] = [];
+  const updatedById = new Map<string, PdfNumericCell>();
   const newTables = pdf.tables.map((t) => {
     const overrideScale = overrides[t.id];
     if (overrideScale === undefined) {
-      for (const r of t.rows) newAllCells.push(...r.cells);
+      for (const r of t.rows) {
+        for (const c of r.cells) updatedById.set(c.id, c);
+      }
       return t;
     }
     const newRows = t.rows.map((r) => {
       const effectiveScale = r.rowScaleOverride ?? overrideScale;
       const newCells = r.cells.map((c) => {
-        // Respect explicit inline suffix (e.g. "$4.2M") or percentages — override only banner/unscaled cells!
         if (c.scaleSource === "suffix" || c.parsed.isPercent || c.parsed.isBps) {
-          newAllCells.push(c);
+          updatedById.set(c.id, c);
           return c;
         }
         const reparsed = parseFinancialNumber(c.rawText, {
@@ -353,7 +422,7 @@ function applyTableScaleOverrides(
           roundingMode,
         });
         if (!reparsed) {
-          newAllCells.push(c);
+          updatedById.set(c.id, c);
           return c;
         }
         const updated: PdfNumericCell = {
@@ -362,13 +431,16 @@ function applyTableScaleOverrides(
           appliedScale: effectiveScale,
           scaleSource: r.rowScaleOverride ? "row_override" : "banner",
         };
-        newAllCells.push(updated);
+        updatedById.set(c.id, updated);
         return updated;
       });
       return { ...r, cells: newCells };
     });
     return { ...t, bannerScale: overrideScale, rows: newRows };
   });
+
+  // RT2-02: Preserve ALL cells from `pdf.allNumericCells` in original order, including orphan non-table cells!
+  const newAllCells = pdf.allNumericCells.map((c) => updatedById.get(c.id) ?? c);
 
   return {
     ...pdf,
@@ -395,10 +467,18 @@ export function runCrossfootAudit(
   }
 
   const tieOuts: TieOutResult[] = [];
-  let seq = 1;
+  const usedIds = new Map<string, number>();
+
+  function allocateStableId(prefix: string, seed: string): string {
+    const base = `${prefix}-${stableHash8(seed)}`;
+    const prev = usedIds.get(base) ?? 0;
+    usedIds.set(base, prev + 1);
+    return prev === 0 ? base : `${base}-${prev + 1}`;
+  }
 
   function buildTieOut(
     item: {
+      stableId: string;
       label: string;
       period?: string;
       pdfPage: number;
@@ -412,7 +492,7 @@ export function runCrossfootAudit(
   ): TieOutResult {
     if (!excelCell || excelCell.valueMicro === undefined) {
       return {
-        id: `TIE-${seq++}`,
+        id: item.stableId,
         severity: "AMBER",
         classification: "UNMATCHED_PDF",
         matchMethod: "UNMATCHED",
@@ -445,7 +525,7 @@ export function runCrossfootAudit(
     });
 
     return {
-      id: `TIE-${seq++}`,
+      id: item.stableId,
       severity: res.severity,
       classification: res.classification,
       matchMethod,
@@ -575,9 +655,15 @@ export function runCrossfootAudit(
     });
     if (!parsed) continue;
     const targetCell = excelByKey.get(`${snip.excelSheet}!${snip.excelAddress.toUpperCase()}`);
+    // RT2-01: Dedicated `SNIP-*` IDs NEVER collide with or shift existing `TIE-*` IDs!
+    const stableId = allocateStableId(
+      "SNIP",
+      `${snip.id}|${snip.pdfPage}|${snip.excelSheet}|${snip.excelAddress.toUpperCase()}|${snip.pdfRaw}`,
+    );
     tieOuts.push(
       buildTieOut(
         {
+          stableId,
           label: snip.label,
           pdfPage: snip.pdfPage,
           pdfRaw: snip.pdfRaw,
@@ -592,11 +678,19 @@ export function runCrossfootAudit(
   }
 
   for (const claim of pdf.narrativeClaims) {
-    const { cell, method } = findBestExcelMatch(claim.label, undefined, claim.parsed.valueMicro);
+    // RT2-20: Extract inline period from narrative claim context/label instead of always passing `undefined`!
+    const inferredPeriod = extractInlinePeriod(`${claim.label} ${claim.contextSnippet}`);
+    const { cell, method } = findBestExcelMatch(claim.label, inferredPeriod, claim.parsed.valueMicro);
+    const stableId = allocateStableId(
+      "TIE",
+      `NARR|${claim.page}|${normalizeFinancialLabel(claim.label)}|${claim.rawText}|${Math.round(claim.bbox.x)}|${Math.round(claim.bbox.y)}`,
+    );
     tieOuts.push(
       buildTieOut(
         {
+          stableId,
           label: claim.label,
+          period: inferredPeriod,
           pdfPage: claim.page,
           pdfRaw: claim.rawText,
           pdfBBox: claim.bbox,
@@ -615,9 +709,14 @@ export function runCrossfootAudit(
       cell.colHeader,
       cell.parsed.valueMicro,
     );
+    const stableId = allocateStableId(
+      "TIE",
+      `CELL|${cell.page}|${normalizeFinancialLabel(cell.rowLabel)}|${normalizePeriodKey(cell.colHeader)}|${cell.rawText}|${Math.round(cell.bbox.x)}|${Math.round(cell.bbox.y)}`,
+    );
     tieOuts.push(
       buildTieOut(
         {
+          stableId,
           label: cell.rowLabel,
           period: cell.colHeader,
           pdfPage: cell.page,

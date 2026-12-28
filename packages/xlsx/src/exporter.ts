@@ -46,6 +46,87 @@ export interface SimpleSheetInput {
   rows: Array<Array<SimpleCellInput | string | number | null>>;
 }
 
+const XLFN_FUTURE_FNS = new Set(["IFS", "XLOOKUP", "MAXIFS", "MINIFS", "SWITCH", "CONCAT", "TEXTJOIN"]);
+const XLWS_FUTURE_FNS = new Set(["FILTER", "SORT", "UNIQUE"]);
+
+/**
+ * RT2-03: Token-aware ECMA-376 `_xlfn.` / `_xlfn._xlws.` prefixer!
+ * Skips double-quoted `"..."` string literals and single-quoted `'...'` sheet names so
+ * formulas like `="IFS(foo)"` or `='SWITCH(1)'!A1` are NEVER corrupted!
+ */
+export function prefixOoxmlFutureFunctions(formulaBody: string): string {
+  let out = "";
+  let i = 0;
+  while (i < formulaBody.length) {
+    const ch = formulaBody[i]!;
+    // Preserve double-quoted string literals verbatim
+    if (ch === '"') {
+      out += ch;
+      i++;
+      while (i < formulaBody.length) {
+        out += formulaBody[i]!;
+        if (formulaBody[i] === '"') {
+          if (formulaBody[i + 1] === '"') {
+            out += '"';
+            i += 2;
+            continue;
+          }
+          i++;
+          break;
+        }
+        i++;
+      }
+      continue;
+    }
+    // Preserve single-quoted sheet names verbatim
+    if (ch === "'") {
+      out += ch;
+      i++;
+      while (i < formulaBody.length) {
+        out += formulaBody[i]!;
+        if (formulaBody[i] === "'") {
+          if (formulaBody[i + 1] === "'") {
+            out += "'";
+            i += 2;
+            continue;
+          }
+          i++;
+          break;
+        }
+        i++;
+      }
+      continue;
+    }
+
+    const prev = i > 0 ? formulaBody[i - 1]! : "";
+    if (!/[A-Za-z0-9_.]/.test(prev) && /[A-Za-z_]/.test(ch)) {
+      const m = /^([A-Za-z_][A-Za-z0-9_.]*)(\s*\()/.exec(formulaBody.slice(i));
+      if (m) {
+        const ident = m[1]!;
+        const paren = m[2]!;
+        const up = ident.toUpperCase();
+        if (XLFN_FUTURE_FNS.has(up)) {
+          out += `_xlfn.${up}${paren}`;
+          i += m[0].length;
+          continue;
+        }
+        if (XLWS_FUTURE_FNS.has(up)) {
+          out += `_xlfn._xlws.${up}${paren}`;
+          i += m[0].length;
+          continue;
+        }
+        out += m[0];
+        i += m[0].length;
+        continue;
+      }
+    }
+
+    out += ch;
+    i++;
+  }
+  return out;
+}
+
 function buildWorksheetXmlFromRows(rows: SimpleSheetInput["rows"]): string {
   const rowXmls: string[] = [];
   for (let rIdx = 0; rIdx < rows.length; rIdx++) {
@@ -68,11 +149,7 @@ function buildWorksheetXmlFromRows(rows: SimpleSheetInput["rows"]): string {
 
       if (obj.formula) {
         const strippedF = obj.formula.startsWith("=") ? obj.formula.slice(1) : obj.formula;
-        // ECMA-376 OOXML requires `_xlfn.` prefix for modern functions (IFS, XLOOKUP, etc.) in real Excel & LibreOffice Calc!
-        const cleanF = strippedF.replace(
-          /(?<![A-Za-z0-9_.])(IFS|XLOOKUP|MAXIFS|MINIFS|SWITCH|CONCAT|TEXTJOIN)\s*\(/gi,
-          (_, fn: string) => `_xlfn.${fn.toUpperCase()}(`,
-        );
+        const cleanF = prefixOoxmlFutureFunctions(strippedF);
         const vNum =
           obj.cachedValue !== undefined && Number.isFinite(obj.cachedValue)
             ? obj.cachedValue
@@ -320,17 +397,21 @@ export function exportSurgicalAuditedXlsx(
     );
   }
 
-  // Extract all existing sheet names, max sheetId, and max rId cleanly
+  // RT2-19: Extract existing sheet names strictly from `<sheet ...>` tags (both single & double quotes!)
   const existingNames = new Set<string>();
-  for (const m of workbookXml.matchAll(/name="([^"]+)"/g)) existingNames.add(m[1]!);
+  const sheetTagRe = new RegExp(`<${pfx}sheet\\b[^>]*>`, "g");
+  for (const sm of workbookXml.matchAll(sheetTagRe)) {
+    const nm = /\bname=(?:"([^"]+)"|'([^']+)')/.exec(sm[0]);
+    if (nm) existingNames.add(nm[1] ?? nm[2] ?? "");
+  }
 
   let maxSheetId = 0;
-  for (const m of workbookXml.matchAll(/sheetId="(\d+)"/g)) {
-    maxSheetId = Math.max(maxSheetId, Number.parseInt(m[1]!, 10));
+  for (const m of workbookXml.matchAll(/sheetId=(?:"(\d+)"|'(\d+)')/g)) {
+    maxSheetId = Math.max(maxSheetId, Number.parseInt(m[1] ?? m[2] ?? "0", 10));
   }
   let maxRid = 0;
-  for (const m of relsXml.matchAll(/Id="rId(\d+)"/g)) {
-    maxRid = Math.max(maxRid, Number.parseInt(m[1]!, 10));
+  for (const m of relsXml.matchAll(/Id=(?:"rId(\d+)"|'rId(\d+)')/g)) {
+    maxRid = Math.max(maxRid, Number.parseInt(m[1] ?? m[2] ?? "0", 10));
   }
 
   const newSheetId = maxSheetId + 1;
@@ -356,11 +437,17 @@ export function exportSurgicalAuditedXlsx(
     throw new Error("Unable to locate <sheets> element in xl/workbook.xml.");
   }
 
-  // RT-05: Drop stale `xl/calcChain.xml` (plus its rel & Content_Types override) so Excel recalculates cleanly without repair prompts!
+  // RT-05 & RT2-19: Drop stale `xl/calcChain.xml` (both self-closing & non-self-closing, single or double quotes!)
   if (files["xl/calcChain.xml"]) {
     delete files["xl/calcChain.xml"];
-    relsXml = relsXml.replace(/<(?:[A-Za-z0-9_]+:)?Relationship\b[^>]*Target="[^"]*calcChain\.xml"[^>]*\/>\s*/gi, "");
-    ctXml = ctXml.replace(/<(?:[A-Za-z0-9_]+:)?Override\b[^>]*PartName="\/xl\/calcChain\.xml"[^>]*\/>\s*/gi, "");
+    relsXml = relsXml.replace(
+      /<(?:[A-Za-z0-9_]+:)?Relationship\b[^>]*Target=(?:"[^"]*calcChain\.xml"|'[^']*calcChain\.xml')[^>]*?(?:\/>|>[\s\S]*?<\/(?:[A-Za-z0-9_]+:)?Relationship>)\s*/gi,
+      "",
+    );
+    ctXml = ctXml.replace(
+      /<(?:[A-Za-z0-9_]+:)?Override\b[^>]*PartName=(?:"\/xl\/calcChain\.xml"|'\/xl\/calcChain\.xml')[^>]*?(?:\/>|>[\s\S]*?<\/(?:[A-Za-z0-9_]+:)?Override>)\s*/gi,
+      "",
+    );
   }
 
   files["xl/workbook.xml"] = TEXT_ENCODER.encode(workbookXml);

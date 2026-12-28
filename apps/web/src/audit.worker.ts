@@ -1,15 +1,17 @@
 /**
  * Crossfoot Dedicated Audit Web Worker (`audit.worker.js`).
  *
- * Offloads heavy PDF spatial geometry extraction (`pdfjs-dist`), OOXML `.xlsx` / `.csv`
- * formula AST evaluation, and BigInt rounding-interval tie-out off the browser main thread
- * so 100-200 page SEC 10-K filings NEVER freeze UI scrolling or animations!
+ * Hardened against RT2-06, RT2-07, RT2-08:
+ *  - RT2-06: Imports `pdfjs-dist/build/pdf.worker.mjs` directly and binds `globalThis.pdfjsWorker`,
+ *            so PDF.js runs natively inside this off-main-thread Dedicated Worker with ZERO
+ *            `ReferenceError: window is not defined` and ZERO nested sub-worker or dynamic `import()`!
+ *  - RT2-08: Accepts zero-copy Transferred ArrayBuffers (`[pdfCopy.buffer, xlsxCopy.buffer]`) and
+ *            returns only `{ pdfModel, xlsxModel }` (eliminating duplicate `runCrossfootAudit` work!).
  */
 
 import * as pdfjsLib from "pdfjs-dist";
+import * as pdfjsWorkerModule from "pdfjs-dist/build/pdf.worker.mjs";
 import {
-  runCrossfootAudit,
-  type CrossfootReport,
   type NumberLocale,
   type PdfExtractionResult,
   type RoundingMode,
@@ -18,8 +20,8 @@ import {
 import { parseCsvWorkbook, parseXlsxBytes } from "../../../packages/xlsx/src/index.ts";
 import { extractPdfFinancials, type PdfJsModuleLike } from "../../../packages/pdf/src/index.ts";
 
-// Inside a dedicated Web Worker, disable nested sub-worker spawning cleanly (we are already off-main-thread!)
-pdfjsLib.GlobalWorkerOptions.workerSrc = "./pdf.worker.min.mjs";
+// RT2-06: Register bundled PDF.js worker message handler in-worker (no window access, no nested import!)
+(globalThis as unknown as { pdfjsWorker?: unknown }).pdfjsWorker = pdfjsWorkerModule;
 
 export interface AuditWorkerRequest {
   reqId: number;
@@ -29,7 +31,6 @@ export interface AuditWorkerRequest {
   xlsxFileName: string;
   locale: NumberLocale;
   roundingMode: RoundingMode;
-  materialityMicro: bigint;
 }
 
 export type AuditWorkerResponse =
@@ -39,7 +40,6 @@ export type AuditWorkerResponse =
       reqId: number;
       pdfModel: PdfExtractionResult;
       xlsxModel: XlsxWorkbookModel;
-      report: CrossfootReport;
     }
   | { type: "error"; reqId: number; message: string };
 
@@ -55,7 +55,7 @@ workerSelf.onmessage = async (ev: MessageEvent<AuditWorkerRequest>) => {
       type: "progress",
       reqId: req.reqId,
       step: `Extracting PDF spatial geometry (${req.pdfFileName})…`,
-      pct: 22,
+      pct: 25,
     });
 
     const pdfModel = await extractPdfFinancials(
@@ -68,7 +68,7 @@ workerSelf.onmessage = async (ev: MessageEvent<AuditWorkerRequest>) => {
       type: "progress",
       reqId: req.reqId,
       step: `Evaluating Excel formula AST (${req.xlsxFileName})…`,
-      pct: 64,
+      pct: 72,
     });
 
     const isCsv =
@@ -79,23 +79,10 @@ workerSelf.onmessage = async (ev: MessageEvent<AuditWorkerRequest>) => {
       : await parseXlsxBytes(req.xlsxBytes, req.xlsxFileName);
 
     workerSelf.postMessage({
-      type: "progress",
-      reqId: req.reqId,
-      step: "Computing BigInt rounding-interval proofs & accounting identities…",
-      pct: 88,
-    });
-
-    const report = runCrossfootAudit(pdfModel, xlsxModel, {
-      roundingMode: req.roundingMode,
-      materialityMicro: req.materialityMicro,
-    });
-
-    workerSelf.postMessage({
       type: "result",
       reqId: req.reqId,
       pdfModel,
       xlsxModel,
-      report,
     });
   } catch (err) {
     workerSelf.postMessage({
