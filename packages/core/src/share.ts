@@ -29,6 +29,10 @@ const VALID_ROUNDING_MODES = new Set<RoundingMode>([
 const VALID_SEVERITIES = new Set(["RED", "AMBER", "GREEN"]);
 const VALID_DECISIONS = new Set(["APPROVED", "DISMISSED", "FLAGGED_FOR_CLIENT"]);
 const SHA256_HEX_RE = /^[0-9a-f]{64}$/i;
+// Strict safe data-URL allowlist for cropped PDF evidence thumbnails (ZERO SVG/script/HTML XSS! RT4-16 strict Base64 + magic bytes!)
+export const SAFE_EVIDENCE_IMG_RE = /^data:image\/(webp|png);base64,(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/;
+export const MAX_EVIDENCE_IMG_CHARS = 65_536;
+export const MAX_EVIDENCE_IMG_COUNT = 20;
 export const MAX_SHARE_MANIFEST_ITEMS = 5000;
 
 const TEXT_ENCODER = new TextEncoder();
@@ -95,13 +99,37 @@ export function inflateBounded(compressed: Uint8Array, maxBytes: number): Uint8A
   return out;
 }
 
-export function buildShareManifest(report: CrossfootReport): ShareManifestV1 {
+export function isSafeEvidenceDataUrl(val: unknown): val is string {
+  if (typeof val !== "string" || val.length > MAX_EVIDENCE_IMG_CHARS) return false;
+  const m = SAFE_EVIDENCE_IMG_RE.exec(val);
+  if (!m) return false;
+  const mime = m[1];
+  const commaIdx = val.indexOf(",");
+  const b64 = val.slice(commaIdx + 1);
+  if (b64.length < 16 || b64.length % 4 !== 0) return false;
+  // RT4-16: Verify PNG (\x89PNG\r\n\x1a\n -> "iVBORw0KGgo") or WebP ("RIFF" -> "UklGR") magic prefix!
+  if (mime === "png" && !b64.startsWith("iVBORw0KGgo")) return false;
+  if (mime === "webp" && !b64.startsWith("UklGR")) return false;
+  return true;
+}
+
+export function buildShareManifest(
+  report: CrossfootReport,
+  opts?: { evidenceCrops?: Record<string, string> },
+): ShareManifestV1 {
   const signOffById = new Map<string, ReviewerSignOff>();
   for (const s of report.signOffs) signOffById.set(s.findingId, s);
+  const crops = opts?.evidenceCrops;
+  let embeddedImages = 0;
 
   const items: ShareManifestV1["items"] = [];
   for (const t of report.tieOuts) {
     const so = signOffById.get(t.id);
+    const rawImg = crops && Object.hasOwn(crops, t.id) ? crops[t.id] : undefined;
+    const safeImg =
+      rawImg && embeddedImages < MAX_EVIDENCE_IMG_COUNT && isSafeEvidenceDataUrl(rawImg)
+        ? (embeddedImages++, rawImg)
+        : undefined;
     items.push({
       id: t.id,
       sev: t.severity,
@@ -112,6 +140,7 @@ export function buildShareManifest(report: CrossfootReport): ShareManifestV1 {
       ex: t.excelSheet && t.excelAddress ? `${t.excelSheet}!${t.excelAddress}` : undefined,
       pf: t.proofSummary.slice(0, 140),
       so: so ? { d: so.decision, i: so.initials.slice(0, 8), n: so.note.slice(0, 100) } : undefined,
+      img: safeImg,
     });
   }
   for (const f of report.footingChecks) {
@@ -213,6 +242,7 @@ export function validateShareManifest(parsed: unknown): ShareManifestV1 | null {
   }
   const items = parsed["items"];
   if (!Array.isArray(items) || items.length > MAX_SHARE_MANIFEST_ITEMS) return null;
+  let imgCount = 0;
   for (const item of items) {
     if (!isPlainObject(item)) return null;
     if (
@@ -233,6 +263,9 @@ export function validateShareManifest(parsed: unknown): ShareManifestV1 | null {
       return null;
     }
     if (item["ex"] !== undefined && (typeof item["ex"] !== "string" || item["ex"].length > 160)) return null;
+    if (item["img"] !== undefined) {
+      if (!isSafeEvidenceDataUrl(item["img"]) || ++imgCount > MAX_EVIDENCE_IMG_COUNT) return null;
+    }
     if (item["so"] !== undefined) {
       const so = item["so"];
       if (
@@ -279,18 +312,28 @@ function escapeHtml(s: string): string {
     .replace(/'/g, "&#39;");
 }
 
-export function buildOfflineReviewerHtml(report: CrossfootReport): string {
+export function buildOfflineReviewerHtml(
+  report: CrossfootReport,
+  opts?: { evidenceCrops?: Record<string, string> },
+): string {
   const signOffMap = new Map<string, ReviewerSignOff>();
   for (const s of report.signOffs) signOffMap.set(s.findingId, s);
+  const crops = opts?.evidenceCrops;
+  let embeddedImgs = 0;
 
   const rowsHtml = [
     ...report.tieOuts.map((t) => {
       const so = signOffMap.get(t.id);
       const badgeCls = t.severity === "RED" ? "red" : t.severity === "AMBER" ? "amber" : "green";
+      const rawImg = crops && Object.hasOwn(crops, t.id) ? crops[t.id] : undefined;
+      const imgHtml =
+        rawImg && embeddedImgs < MAX_EVIDENCE_IMG_COUNT && isSafeEvidenceDataUrl(rawImg)
+          ? (embeddedImgs++, `<br><img class="crop-thumb" src="${rawImg}" alt="PDF crop p.${t.pdfPage}" />`)
+          : "";
       return `<tr>
         <td><span class="badge ${badgeCls}">${escapeHtml(t.severity)}</span></td>
         <td><strong>${escapeHtml(t.label)}</strong>${t.period ? `<br><small>${escapeHtml(t.period)}</small>` : ""}</td>
-        <td class="mono">p.${t.pdfPage}: ${escapeHtml(t.pdfRaw)}</td>
+        <td class="mono">p.${t.pdfPage}: ${escapeHtml(t.pdfRaw)}${imgHtml}</td>
         <td class="mono">${t.excelSheet ? `${escapeHtml(t.excelSheet)}!${escapeHtml(t.excelAddress ?? "")}` : "—"}</td>
         <td class="mono">${escapeHtml(t.proofSummary)}</td>
         <td>${so ? `${escapeHtml(so.decision)} (${escapeHtml(so.initials)}): ${escapeHtml(so.note)}` : "Pending"}</td>
@@ -326,9 +369,10 @@ export function buildOfflineReviewerHtml(report: CrossfootReport): string {
 <html lang="en">
 <head>
 <meta charset="UTF-8" />
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline';" />
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:;" />
 <title>Crossfoot Offline Tie-Out Memo — ${escapeHtml(report.pdfFileName)}</title>
 <style>
+  .crop-thumb { margin-top: 5px; max-width: 210px; max-height: 46px; border: 1px solid #cbd5e1; border-radius: 4px; display: block; }
   body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; color: #0f172a; background: #f8fafc; margin: 0; padding: 28px; }
   .sheet { max-width: 1120px; margin: 0 auto; background: #fff; border: 1px solid #cbd5e1; border-radius: 12px; padding: 28px; }
   h1 { margin: 0 0 6px; font-size: 22px; }

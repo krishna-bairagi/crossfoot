@@ -56,15 +56,27 @@ function extractKeyToken(input: string): string {
   return trimmed.replace(/^#?k=/i, "").split(/[&\s]/)[0] ?? "";
 }
 
-/** Encrypt a Crossfoot report into a zero-knowledge `.cfoot.enc` AES-256-GCM bundle. */
-export async function encryptWorkpaperPack(report: CrossfootReport): Promise<EncryptedWorkpaperPack> {
-  const manifest = buildShareManifest(report);
+/** Encrypt a Crossfoot report (with optional cropped PDF evidence images!) into a zero-knowledge `.cfoot.enc` AES-256-GCM bundle. */
+export async function encryptWorkpaperPack(
+  report: CrossfootReport,
+  opts?: { evidenceCrops?: Record<string, string> },
+): Promise<EncryptedWorkpaperPack> {
+  const manifest = buildShareManifest(report, opts);
   if (manifest.items.length > MAX_SHARE_MANIFEST_ITEMS) {
     throw new Error(
       `Workpaper has ${manifest.items.length} findings (limit ${MAX_SHARE_MANIFEST_ITEMS} for .cfoot.enc); export Offline .html or Audited .xlsx instead.`,
     );
   }
-  const plainJson = TEXT_ENCODER.encode(JSON.stringify(manifest));
+  let plainJson = TEXT_ENCODER.encode(JSON.stringify(manifest));
+  // RT4-15: Optional evidence crops must NEVER push a valid report over the 2 MB .cfoot.enc JSON cap!
+  if (plainJson.byteLength > MAX_DECRYPTED_JSON_BYTES) {
+    for (let i = manifest.items.length - 1; i >= 0 && plainJson.byteLength > MAX_DECRYPTED_JSON_BYTES; i--) {
+      if (manifest.items[i]!.img !== undefined) {
+        delete manifest.items[i]!.img;
+        plainJson = TEXT_ENCODER.encode(JSON.stringify(manifest));
+      }
+    }
+  }
   if (plainJson.byteLength > MAX_DECRYPTED_JSON_BYTES) {
     throw new Error(
       `Workpaper manifest (${(plainJson.byteLength / 1048576).toFixed(2)} MB) exceeds 2 MB .cfoot.enc limit; export Offline .html instead.`,

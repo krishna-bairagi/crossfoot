@@ -14,6 +14,7 @@
 import { zipSync } from "fflate";
 import {
   formatMicroMoney,
+  type BinderAuditReport,
   type CrossfootReport,
   type XlsxWorkbookModel,
 } from "@crossfoot/core";
@@ -46,7 +47,8 @@ export interface SimpleSheetInput {
   rows: Array<Array<SimpleCellInput | string | number | null>>;
 }
 
-const XLFN_FUTURE_FNS = new Set(["IFS", "XLOOKUP", "MAXIFS", "MINIFS", "SWITCH", "CONCAT", "TEXTJOIN"]);
+// RT4-01: Include Excel 2010+ STDEV.S and VAR.S in ECMA-376 `_xlfn.` future-function table!
+const XLFN_FUTURE_FNS = new Set(["IFS", "XLOOKUP", "MAXIFS", "MINIFS", "SWITCH", "CONCAT", "TEXTJOIN", "STDEV.S", "VAR.S"]);
 const XLWS_FUTURE_FNS = new Set(["FILTER", "SORT", "UNIQUE"]);
 
 /**
@@ -495,5 +497,217 @@ export function exportSurgicalAuditedXlsx(
     ),
   );
 
+  return zipSync(files, { level: 6 });
+}
+
+
+function buildBinderAuditRows(binder: BinderAuditReport): SimpleSheetInput["rows"] {
+  // RT4-06: Include Cross-PDF conflicts, Master Excel AST findings, per-doc tie-outs, per-doc footing checks, sign-offs & live =COUNTIF!
+  const dataRows: SimpleSheetInput["rows"] = [];
+
+  for (const c of binder.crossPdfConflicts) {
+    dataRows.push([
+      "CROSS-PDF",
+      c.id,
+      c.severity,
+      c.matchBasis,
+      c.label,
+      `${c.docAFileName} p.${c.docAPage} (${c.docARaw}) vs ${c.docBFileName} p.${c.docBPage} (${c.docBRaw})`,
+      c.excelRef ?? "",
+      c.proofSummary,
+      "",
+    ]);
+  }
+
+  const masterXlsxFindings = binder.documents[0]?.xlsxFindings ?? [];
+  const masterSignOffs = new Map((binder.documents[0]?.signOffs ?? []).map((s) => [s.findingId, s]));
+  for (const x of masterXlsxFindings) {
+    const so = masterSignOffs.get(x.id);
+    dataRows.push([
+      "MASTER EXCEL",
+      x.id,
+      x.severity,
+      x.kind,
+      x.rowLabel || x.title,
+      x.formula ?? "(hardcoded)",
+      `${x.sheet}!${x.address}`,
+      x.detail,
+      so ? `${so.decision} (${so.initials})${so.note ? `: ${so.note}` : ""}` : "",
+    ]);
+  }
+
+  for (const doc of binder.documents) {
+    const soById = new Map(doc.signOffs.map((s) => [s.findingId, s]));
+    for (const t of doc.tieOuts) {
+      const so = soById.get(t.id);
+      dataRows.push([
+        doc.pdfFileName,
+        t.id,
+        t.severity,
+        t.classification,
+        t.label,
+        `p.${t.pdfPage}: ${t.pdfRaw}`,
+        t.excelSheet && t.excelAddress ? `${t.excelSheet}!${t.excelAddress}` : "",
+        t.proofSummary,
+        so ? `${so.decision} (${so.initials})${so.note ? `: ${so.note}` : ""}` : "",
+      ]);
+    }
+    for (const f of doc.footingChecks) {
+      const so = soById.get(f.id);
+      dataRows.push([
+        doc.pdfFileName,
+        f.id,
+        f.severity,
+        f.kind,
+        f.title,
+        `p.${f.page}: ${formatMicroMoney(f.reportedTotalMicro)}`,
+        "",
+        f.proofSummary,
+        so ? `${so.decision} (${so.initials})${so.note ? `: ${so.note}` : ""}` : "",
+      ]);
+    }
+  }
+
+  const lastRow = 4 + dataRows.length;
+  const redCount = dataRows.filter((r) => r[2] === "RED").length;
+  const amberCount = dataRows.filter((r) => r[2] === "AMBER").length;
+  const greenCount = dataRows.filter((r) => r[2] === "GREEN").length;
+
+  const rows: SimpleSheetInput["rows"] = [
+    ["Crossfoot Multi-Document PBC Binder", `v${binder.toolVersion}`, "Master Model:", binder.xlsxFileName, "PDFs Audited:", binder.summary.pdfCount, "Cross-PDF Conflicts:", binder.summary.crossPdfConflicts],
+    [
+      "Total Red Breaks",
+      lastRow >= 5 ? { formula: `=COUNTIF(C5:C${lastRow},"RED")`, cachedValue: redCount } : 0,
+      "Total Amber Reviews",
+      lastRow >= 5 ? { formula: `=COUNTIF(C5:C${lastRow},"AMBER")`, cachedValue: amberCount } : 0,
+      "Total Verified",
+      lastRow >= 5 ? { formula: `=COUNTIF(C5:C${lastRow},"GREEN")`, cachedValue: greenCount } : 0,
+    ],
+    [],
+    ["Scope / Doc", "ID", "Severity", "Type", "Line Item", "PDF Source / Comparison", "Excel Ref", "Mathematical Proof", "Reviewer Sign-Off"],
+    ...dataRows,
+  ];
+  return rows;
+}
+
+/** RT4-21: Export a clean Binder `.xlsx` from a CSV/TSV master workbook model (ZERO crash on CSV!). */
+export function exportBinderAuditedXlsxFromModel(
+  wb: XlsxWorkbookModel,
+  binder: BinderAuditReport,
+): Uint8Array {
+  const sheets: SimpleSheetInput[] = wb.sheets.map((sh) => {
+    const rows: SimpleSheetInput["rows"] = [];
+    for (let r = 1; r <= sh.rowCount; r++) {
+      const row: SimpleSheetInput["rows"][number] = [];
+      for (let c = 1; c <= sh.colCount; c++) {
+        const cell = sh.cells.get(formatCellAddress(c, r));
+        if (!cell) {
+          row.push(null);
+        } else if (cell.formula) {
+          row.push({
+            formula: cell.formula,
+            cachedValue: typeof cell.cachedValue === "number" ? cell.cachedValue : undefined,
+          });
+        } else if (typeof cell.cachedValue === "number" || typeof cell.cachedValue === "string") {
+          row.push(cell.cachedValue);
+        } else {
+          row.push(null);
+        }
+      }
+      rows.push(row);
+    }
+    return { name: sh.name, rows };
+  });
+  sheets.push({ name: "_Crossfoot_Binder", rows: buildBinderAuditRows(binder) });
+  return buildCleanXlsxBytes(sheets);
+}
+
+/** Export a unified Multi-Document PBC Binder workbook (preserves original Excel sheets surgically!). */
+export function exportBinderAuditedXlsx(
+  originalXlsxBytes: Uint8Array,
+  binder: BinderAuditReport,
+): Uint8Array {
+  const files = unzipOoxmlBounded(originalXlsxBytes);
+  if (!files["xl/workbook.xml"] || !files["xl/_rels/workbook.xml.rels"] || !files["[Content_Types].xml"]) {
+    throw new Error("Invalid .xlsx archive: missing required OOXML root parts.");
+  }
+
+  let nextSheetNum = 1;
+  while (files[`xl/worksheets/sheet${nextSheetNum}.xml`]) nextSheetNum++;
+  const newSheetPath = `xl/worksheets/sheet${nextSheetNum}.xml`;
+
+  let workbookXml = TEXT_DECODER.decode(files["xl/workbook.xml"]!);
+  let relsXml = TEXT_DECODER.decode(files["xl/_rels/workbook.xml.rels"]!);
+  let ctXml = TEXT_DECODER.decode(files["[Content_Types].xml"]!);
+  const pfx = /<([A-Za-z0-9_]+:)?workbook\b/.exec(workbookXml)?.[1] ?? "";
+
+  if (!/xmlns:r\s*=/.test(workbookXml)) {
+    workbookXml = workbookXml.replace(
+      new RegExp(`(<${pfx}workbook\\b[^>]*)(>)`),
+      `$1 xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"$2`,
+    );
+  }
+
+  const existingNames = new Set<string>();
+  for (const sm of workbookXml.matchAll(new RegExp(`<${pfx}sheet\\b[^>]*>`, "g"))) {
+    const nm = /\bname=(?:"([^"]+)"|'([^']+)')/.exec(sm[0]);
+    if (nm) existingNames.add((nm[1] ?? nm[2] ?? "").toLowerCase());
+  }
+  let sheetName = "_Crossfoot_Binder";
+  let suffix = 2;
+  while (existingNames.has(sheetName.toLowerCase())) {
+    sheetName = `_Crossfoot_Binder_${suffix++}`.slice(0, 31);
+  }
+
+  let maxSheetId = 0;
+  for (const m of workbookXml.matchAll(/sheetId=(?:"(\d+)"|'(\d+)')/g)) {
+    maxSheetId = Math.max(maxSheetId, Number.parseInt(m[1] ?? m[2] ?? "0", 10));
+  }
+  let maxRid = 0;
+  for (const m of relsXml.matchAll(/Id=(?:"rId(\d+)"|'rId(\d+)')/g)) {
+    maxRid = Math.max(maxRid, Number.parseInt(m[1] ?? m[2] ?? "0", 10));
+  }
+  const newSheetId = maxSheetId + 1;
+  const newRid = `rId${maxRid + 1}`;
+
+  files[newSheetPath] = TEXT_ENCODER.encode(buildWorksheetXmlFromRows(buildBinderAuditRows(binder)));
+  const newSheetTag = `<${pfx}sheet name="${escXml(sheetName)}" sheetId="${newSheetId}" r:id="${newRid}"/>`;
+  const closeSheetsRe = new RegExp(`</${pfx}sheets>`);
+  const selfCloseSheetsRe = new RegExp(`<${pfx}sheets\\s*/>`);
+  if (closeSheetsRe.test(workbookXml)) {
+    workbookXml = workbookXml.replace(closeSheetsRe, `  ${newSheetTag}\n  </${pfx}sheets>`);
+  } else if (selfCloseSheetsRe.test(workbookXml)) {
+    workbookXml = workbookXml.replace(selfCloseSheetsRe, `<${pfx}sheets>\n  ${newSheetTag}\n  </${pfx}sheets>`);
+  } else {
+    throw new Error("Unable to locate <sheets> element in xl/workbook.xml.");
+  }
+
+  if (files["xl/calcChain.xml"]) {
+    delete files["xl/calcChain.xml"];
+    relsXml = relsXml.replace(
+      /<(?:[A-Za-z0-9_]+:)?Relationship\b[^>]*Target=(?:"[^"]*calcChain\.xml"|'[^']*calcChain\.xml')[^>]*?(?:\/>|>[\s\S]*?<\/(?:[A-Za-z0-9_]+:)?Relationship>)\s*/gi,
+      "",
+    );
+    ctXml = ctXml.replace(
+      /<(?:[A-Za-z0-9_]+:)?Override\b[^>]*PartName=(?:"\/xl\/calcChain\.xml"|'\/xl\/calcChain\.xml')[^>]*?(?:\/>|>[\s\S]*?<\/(?:[A-Za-z0-9_]+:)?Override>)\s*/gi,
+      "",
+    );
+  }
+
+  files["xl/workbook.xml"] = TEXT_ENCODER.encode(workbookXml);
+  files["xl/_rels/workbook.xml.rels"] = TEXT_ENCODER.encode(
+    relsXml.replace(
+      /<\/(?:[A-Za-z0-9_]+:)?Relationships>/,
+      (closeTag) =>
+        `  <Relationship Id="${newRid}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet${nextSheetNum}.xml"/>\n${closeTag}`,
+    ),
+  );
+  files["[Content_Types].xml"] = TEXT_ENCODER.encode(
+    ctXml.replace(
+      /<\/(?:[A-Za-z0-9_]+:)?Types>/,
+      (closeTag) =>
+        `  <Override PartName="/${newSheetPath}" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>\n${closeTag}`,
+    ),
+  );
   return zipSync(files, { level: 6 });
 }

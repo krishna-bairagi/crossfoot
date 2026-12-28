@@ -3,7 +3,7 @@
  * Rounding-Interval Proofs, PDF Spatial Geometry, XLSX AST Audit & Tie-Out.
  */
 
-export const CROSSFOOT_VERSION = "1.3.0";
+export const CROSSFOOT_VERSION = "1.4.0";
 
 /** Fixed-point BigInt scale: 1.000000 = 1_000_000n micro-units (zero IEEE-754 drift). */
 export const DECIMAL_SCALE = 1_000_000n;
@@ -349,6 +349,48 @@ export interface RolloverDiffResult {
   items: RolloverDiffItem[];
 }
 
+export interface CrossPdfConflict {
+  id: string;
+  severity: "RED" | "AMBER";
+  matchBasis: "SAME_EXCEL_CELL" | "SAME_CONCEPT_PERIOD";
+  label: string;
+  period?: string;
+  excelRef?: string;
+  docAFileName: string;
+  docAPage: number;
+  docARaw: string;
+  docAValueMicro: bigint;
+  docBFileName: string;
+  docBPage: number;
+  docBRaw: string;
+  docBValueMicro: bigint;
+  outsideRoundingMicro: bigint;
+  proofSummary: string;
+}
+
+export interface BinderAuditReport {
+  toolVersion: string;
+  generatedAtIso: string;
+  roundingMode: RoundingMode;
+  materialityMicro: bigint;
+  xlsxFileName: string;
+  xlsxSha256Hex: string;
+  engagement?: EngagementMetadata;
+  summary: {
+    pdfCount: number;
+    totalChecks: number;
+    totalRedBreaks: number;
+    totalAmberReviews: number;
+    totalGreenVerified: number;
+    crossPdfConflicts: number;
+    xlsxStructuralIssues: number;
+    totalMaterialVarianceMicro: bigint;
+  };
+  documents: CrossfootReport[];
+  crossPdfConflicts: CrossPdfConflict[];
+  elapsedMs: number;
+}
+
 export interface ShareManifestV1 {
   v: 1;
   t: string; // generatedAtIso
@@ -368,5 +410,7 @@ export interface ShareManifestV1 {
     ex?: string;
     pf: string;
     so?: { d: string; i: string; n: string };
+    /** Optional client-side cropped PDF evidence snippet (`data:image/webp|png;base64,...`, <=64KB) */
+    img?: string;
   }>;
 }

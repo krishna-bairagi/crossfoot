@@ -76,7 +76,8 @@ describe("Crossfoot Red-Team Hardening Regressions (RT-01..RT-20)", () => {
     expect(canonicalConceptForLabel("Warranty Expense")).toBeNull();
     expect(canonicalConceptForLabel("Debit Memo")).toBeNull();
     expect(canonicalConceptForLabel("Total Revenue")).toBe("revenue");
-    expect(canonicalConceptForLabel("Adjusted EBITDA")).toBe("ebitda");
+    expect(canonicalConceptForLabel("Adjusted EBITDA")).toBe("adjusted_ebitda");
+    expect(canonicalConceptForLabel("EBITDA")).toBe("ebitda");
   });
 
   test("RT-03: Blank table cells stay aligned to x-coordinate column anchors (never shift left)", async () => {

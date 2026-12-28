@@ -55,7 +55,8 @@ const SYNONYM_CLUSTERS: Array<[string, string[]]> = [
   ["sm", ["sales and marketing", "s and m"]],
   ["ga", ["general and administrative", "g and a"]],
   ["operating_income", ["income from operations", "operating income", "operating profit", "operating loss", "ebit"]],
-  ["ebitda", ["adjusted ebitda", "adj ebitda", "ebitda"]],
+  ["adjusted_ebitda", ["adjusted ebitda", "adj ebitda"]],
+  ["ebitda", ["ebitda"]],
   ["net_income", ["net income", "net profit", "net earnings", "net loss"]],
   ["revenue", ["total net sales", "operating revenue", "total revenue", "net revenue", "revenue net", "net sales", "revenues", "revenue", "sales"]],
   ["beginning_cash", [
@@ -170,7 +171,7 @@ export function canonicalConceptForLabel(raw: string): string | null {
   for (const [concept, aliases] of SYNONYM_CLUSTERS) {
     if (concept === "revenue" && REVENUE_EXCLUSION_RE.test(norm)) continue;
     if ((concept === "operating_income" || concept === "net_income") && INCOME_EXCLUSION_RE.test(norm)) continue;
-    if ((concept === "ebitda" || concept === "free_cash_flow" || concept === "operating_cf" || concept === "gross_profit") && DOLLAR_METRIC_EXCLUSION_RE.test(norm)) {
+    if ((concept === "ebitda" || concept === "adjusted_ebitda" || concept === "free_cash_flow" || concept === "operating_cf" || concept === "gross_profit") && DOLLAR_METRIC_EXCLUSION_RE.test(norm)) {
       if (!(concept === "gross_profit" && /\bgross\s+margin\s+dollars?\b/.test(norm))) continue;
     }
     if (concept === "gross_margin" && /\bdollars?\b/.test(norm)) continue;
@@ -234,6 +235,12 @@ function stableHash8(input: string): string {
     h = Math.imul(h, 0x01000193);
   }
   return (h >>> 0).toString(16).padStart(8, "0");
+}
+
+/** RT4-07: True only when `raw` carries an explicit fiscal period kind (Q/H/FY/YTD) or year (rejects fallback `Col 2`). */
+export function hasExplicitPeriod(raw: string | undefined): boolean {
+  const p = parsePeriodTuple(raw);
+  return Boolean(p && (p.kind !== undefined || p.year !== undefined));
 }
 
 /** Strict period compatibility (RT-12: `"2025"` does NOT match `"Q1 2025"`, `"Q1 2024"` does NOT match `"Q1 2025"`!). */

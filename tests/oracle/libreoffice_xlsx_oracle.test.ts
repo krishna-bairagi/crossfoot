@@ -55,18 +55,18 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
     expect(wb.unsupportedFormulaCount).toBe(1);
   });
 
-  test("23 financial Excel functions + surgical OOXML byte-preservation verified (with live LibreOffice Calc parity when installed)", async () => {
+  test("40 financial Excel functions + surgical OOXML byte-preservation verified (with live LibreOffice Calc parity when installed)", async () => {
     const dir = mkdtempSync(join(tmpdir(), "cf-lo-oracle-"));
     try {
       const rawBytes = buildCleanXlsxBytes([
         {
           name: "Data",
           rows: [
-            ["Dept", "Region", "Amount", "Weight"],
-            ["Eng", "US", 1200, 2],
-            ["Sales", "US", 850, 3],
-            ["Eng", "EU", 950, 1],
-            ["Ops", "EU", 400, 4],
+            ["Dept", "Region", "Amount", "Weight", "IRR_CF"],
+            ["Eng", "US", 1200, 2, -1000],
+            ["Sales", "US", 850, 3, 400],
+            ["Eng", "EU", 950, 1, 500],
+            ["Ops", "EU", 400, 4, 600],
           ],
         },
         {
@@ -103,6 +103,16 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
             ["SIGN", { formula: "=SIGN(-42)" }],
             ["NPV", { formula: "=NPV(0.1,Data!C2:C5)" }],
             ["PMT", { formula: "=PMT(0.05/12,60,100000)" }],
+            ["FV", { formula: "=FV(0.06/12,12,-500,-1000)" }],
+            ["PV", { formula: "=PV(0.08,10,-1000,0)" }],
+            ["IRR", { formula: "=IRR(Data!E2:E5)" }],
+            ["RATE", { formula: "=RATE(60,-1887.1233644,100000)" }],
+            ["LN", { formula: "=LN(100)" }],
+            ["LOG", { formula: "=LOG(1000,10)" }],
+            ["EXP", { formula: "=EXP(2)" }],
+            ["MEDIAN", { formula: "=MEDIAN(Data!C2:C5)" }],
+            ["STDEV", { formula: "=STDEV(Data!C2:C5)" }],
+            ["VAR", { formula: "=VAR(Data!C2:C5)" }],
           ],
         },
       ]);
@@ -138,6 +148,16 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
         29: -1,
         30: 1200 / 1.1 + 850 / 1.21 + 950 / 1.331 + 400 / 1.4641,
         31: -1887.1233644010988,
+        32: 7229.458998314331, // FV(0.06/12, 12, -500, -1000)
+        33: 6710.081398944462, // PV(0.08, 10, -1000, 0)
+        34: 0.21647858017289552, // IRR(-1000, 400, 500, 600)
+        35: 0.05 / 12, // RATE(60, -1887.1233644, 100000)
+        36: Math.log(100),
+        37: 3,
+        38: Math.exp(2),
+        39: 900, // median(400, 850, 950, 1200)
+        40: 334.16562759605704, // sample stdev
+        41: 111666.66666666667, // sample variance
       };
 
       const parsedLocal = await parseXlsxBytes(rawBytes, "local.xlsx");
@@ -187,7 +207,7 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
         expect(existsSync(loOutPath)).toBe(true);
         const parsedLo = await parseXlsxBytes(new Uint8Array(readFileSync(loOutPath)), "lo_recalc.xlsx");
         const modelSheet = parsedLo.sheets.find((s) => s.name === "Model")!;
-        for (let r = 2; r <= 31; r++) {
+        for (let r = 2; r <= 41; r++) {
           const cell = modelSheet.cells.get(`B${r}`)!;
           if (cell.staleCheckStatus !== "OK" || typeof cell.cachedValue !== "number" || typeof cell.evaluatedValue !== "number") {
             throw new Error(

@@ -398,6 +398,17 @@ body {
   color: var(--ink);
 }
 
+.search-compact { width: 138px; padding: 3px 7px; font-size: 11.5px; }
+.binder-panel { border-left: 4px solid var(--brand); }
+.crop-thumb {
+  margin-top: 4px;
+  max-width: 190px;
+  max-height: 44px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  display: block;
+}
+
 .warning-banner {
   background: var(--amber-bg);
   border: 1px solid var(--amber-border);

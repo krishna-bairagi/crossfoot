@@ -49,6 +49,17 @@ export function absBigInt(v: bigint): bigint {
 
 export function numberToMicro(val: number): bigint {
   if (!Number.isFinite(val)) return 0n;
+  // Guard scientific notation emitted by Number.prototype.toFixed() when |val| >= 1e21!
+  if (Math.abs(val) >= 1e20) {
+    const neg = val < 0;
+    const expStr = Math.abs(val).toExponential(15);
+    const [mant = "0", expPart = "0"] = expStr.split("e");
+    const [iPart = "0", fPart = ""] = mant.split(".");
+    const digits = BigInt(iPart + fPart);
+    const shift = Number.parseInt(expPart, 10) - fPart.length + DECIMAL_SCALE_DIGITS;
+    const mag = shift >= 0 ? digits * pow10BigInt(shift) : digits / pow10BigInt(-shift);
+    return neg ? -mag : mag;
+  }
   const fixed = val.toFixed(DECIMAL_SCALE_DIGITS);
   const neg = fixed.startsWith("-");
   const clean = neg ? fixed.slice(1) : fixed;

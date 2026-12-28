@@ -19,6 +19,7 @@ import {
   CROSSFOOT_VERSION,
   DECIMAL_SCALE,
   MAX_ENCRYPTED_PACK_BYTES,
+  buildBinderMemoMarkdown,
   buildExecutiveMemoMarkdown,
   buildOfflineReviewerHtml,
   computeRolloverDiff,
@@ -26,6 +27,7 @@ import {
   encryptWorkpaperPack,
   formatMicroMoney,
   parseMappingRecipeJson,
+  runBinderAudit,
   runCrossfootAudit,
   type CrossfootReport,
   type NumberLocale,
@@ -33,6 +35,8 @@ import {
 } from "@crossfoot/core";
 import {
   exportAuditedXlsxFromModel,
+  exportBinderAuditedXlsx,
+  exportBinderAuditedXlsxFromModel,
   exportSurgicalAuditedXlsx,
   parseCsvWorkbook,
   parseXlsxBytes,
@@ -193,6 +197,7 @@ Usage:
     --json                     Output full structured JSON report to stdout
     --fail-on-red              Exit with code 2 if any RED material break exists
 
+  crossfoot binder --xlsx <model.xlsx> <pdf1.pdf> <pdf2.pdf> [...] [--out-xlsx <path>] [--out-memo <path>] [--json] [--fail-on-red]
   crossfoot rollover --prior-pdf <p1> --prior-xlsx <x1> --pdf <p2> --xlsx <x2> [--json] [--fail-on-red]
   crossfoot decrypt <path.cfoot.enc> [--key-file <path> | --key "#k=..." | CROSSFOOT_KEY env]
 `);
@@ -281,6 +286,124 @@ export async function runCli(argv: string[]): Promise<number> {
     return 1;
   }
   const materialityMicro = BigInt(matStr) * DECIMAL_SCALE;
+
+  if (cmd === "binder") {
+    // RT4-21: Explicitly reject unsupported flags in `binder` (e.g. `--pdf` silently dropping a PDF!)
+    const ALLOWED_BINDER_FLAGS = new Set([
+      "xlsx",
+      "out-xlsx",
+      "out-memo",
+      "rounding",
+      "materiality",
+      "locale",
+      "client",
+      "period",
+      "prepared-by",
+      "reviewer",
+      "json",
+      "fail-on-red",
+    ]);
+    for (const fk of flags.keys()) {
+      if (!ALLOWED_BINDER_FLAGS.has(fk)) {
+        console.error(`Unsupported flag '--${fk}' for 'crossfoot binder'. Pass PDF paths as positional arguments after --xlsx <model.xlsx>.`);
+        return 1;
+      }
+    }
+
+    const xlsxPath = String(flags.get("xlsx") ?? "");
+    const pdfPaths = positionals;
+    if (!xlsxPath || pdfPaths.length < 1) {
+      console.error("Usage: crossfoot binder --xlsx <model.xlsx> <pdf1.pdf> [pdf2.pdf ...] [--out-xlsx <path>] [--out-memo <path>] [--json] [--fail-on-red]");
+      return 1;
+    }
+    const MAX_BINDER_PDFS = 25;
+    if (pdfPaths.length > MAX_BINDER_PDFS) {
+      console.error(`Binder PDF count (${pdfPaths.length}) exceeds maximum safety limit (${MAX_BINDER_PDFS}).`);
+      return 1;
+    }
+    const inputPaths = [xlsxPath, ...pdfPaths];
+    const outXlsx = flags.get("out-xlsx");
+    const outMemo = flags.get("out-memo");
+    if (typeof outXlsx === "string") assertNotOverwritingInputs(outXlsx, inputPaths);
+    if (typeof outMemo === "string") assertNotOverwritingInputs(outMemo, inputPaths);
+
+    const xlsxBytes = readBoundedFile(xlsxPath, MAX_XLSX_BYTES, "Spreadsheet");
+    const xlsxName = basename(xlsxPath);
+    const isCsv = xlsxName.toLowerCase().endsWith(".csv") || xlsxName.toLowerCase().endsWith(".tsv");
+    const xlsxModel = isCsv
+      ? await parseCsvWorkbook(new TextDecoder("utf-8").decode(xlsxBytes), xlsxName)
+      : await parseXlsxBytes(xlsxBytes, xlsxName);
+
+    // RT4-21: Disambiguate duplicate basenames (e.g. `v1/report.pdf` vs `v2/report.pdf`)!
+    const baseCounts = new Map<string, number>();
+    for (const pp of pdfPaths) {
+      const b = basename(pp);
+      baseCounts.set(b, (baseCounts.get(b) ?? 0) + 1);
+    }
+    const usedNames = new Set<string>();
+    const disambiguateName = (pp: string): string => {
+      const b = basename(pp);
+      if ((baseCounts.get(b) ?? 0) <= 1 && !usedNames.has(b)) {
+        usedNames.add(b);
+        return b;
+      }
+      const parts = pp.replace(/\\/g, "/").split("/").filter(Boolean);
+      let cand = parts.length >= 2 ? `${parts[parts.length - 2]}/${b}` : b;
+      let idx = 2;
+      while (usedNames.has(cand)) {
+        cand = `${parts.length >= 2 ? `${parts[parts.length - 2]}/` : ""}${b} (#${idx++})`;
+      }
+      usedNames.add(cand);
+      return cand;
+    };
+
+    const pdfModels = [];
+    for (const pp of pdfPaths) {
+      const pb = readBoundedFile(pp, MAX_PDF_BYTES, `PDF (${pp})`);
+      pdfModels.push(
+        await extractPdfFinancials(pb, pdfjs, {
+          fileName: disambiguateName(pp),
+          locale: rawLocale,
+          roundingMode: rawRounding,
+        }),
+      );
+    }
+
+    const binder = runBinderAudit(pdfModels, xlsxModel, {
+      roundingMode: rawRounding,
+      materialityMicro,
+      engagement: {
+        clientName: typeof flags.get("client") === "string" ? String(flags.get("client")) : undefined,
+        engagementPeriod: typeof flags.get("period") === "string" ? String(flags.get("period")) : undefined,
+        preparedBy: typeof flags.get("prepared-by") === "string" ? String(flags.get("prepared-by")) : undefined,
+        reviewer: typeof flags.get("reviewer") === "string" ? String(flags.get("reviewer")) : undefined,
+      },
+    });
+
+    if (typeof outXlsx === "string") {
+      // RT4-21: Support CSV/TSV master workbooks cleanly via exportBinderAuditedXlsxFromModel!
+      const outBytes = isZipBinary(xlsxBytes)
+        ? exportBinderAuditedXlsx(xlsxBytes, binder)
+        : exportBinderAuditedXlsxFromModel(xlsxModel, binder);
+      writeFileSync(outXlsx, outBytes);
+    }
+    if (typeof outMemo === "string") {
+      writeFileSync(outMemo, buildBinderMemoMarkdown(binder), "utf-8");
+    }
+
+    if (flags.get("json")) {
+      console.log(
+        JSON.stringify(
+          binder,
+          (_k, v) => (typeof v === "bigint" ? v.toString() : v),
+          2,
+        ),
+      );
+    } else {
+      console.log(buildBinderMemoMarkdown(binder));
+    }
+    return flags.get("fail-on-red") && binder.summary.totalRedBreaks > 0 ? 2 : 0;
+  }
 
   if (cmd === "rollover") {
     const priorPdfPath = String(flags.get("prior-pdf") ?? "");

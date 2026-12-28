@@ -367,7 +367,8 @@ export type ExprNode =
   | { kind: "name"; name: string }
   | { kind: "unary"; op: "+" | "-" | "%"; arg: ExprNode }
   | { kind: "binary"; op: string; left: ExprNode; right: ExprNode }
-  | { kind: "call"; fn: string; args: ExprNode[] };
+  | { kind: "call"; fn: string; args: ExprNode[] }
+  | { kind: "empty_arg" };
 
 export function parseFormulaAst(formula: string): { ast?: ExprNode; unsupportedReason?: string } {
   const { tokens, unsupportedReason } = tokenizeFormula(formula);
@@ -480,7 +481,12 @@ export function parseFormulaAst(formula: string): { ast?: ExprNode; unsupportedR
         const args: ExprNode[] = [];
         if (peek().kind !== "RPAREN") {
           while (true) {
-            args.push(parseComparison());
+            // RT4-05: Support omitted optional Excel arguments like `=FV(0.05, 10, -100, , 1)`!
+            if (peek().kind === "COMMA" || peek().kind === "RPAREN") {
+              args.push({ kind: "empty_arg" });
+            } else {
+              args.push(parseComparison());
+            }
             if (peek().kind === "COMMA") {
               next();
             } else {
@@ -710,6 +716,8 @@ export function evaluateAst(node: ExprNode, ctx: EvalContext): EvalResult {
       return { status: "OK", value: node.value };
     case "err":
       return { status: "ERROR", errorCode: node.code };
+    case "empty_arg":
+      return { status: "OK", value: null };
     case "ref":
       return ctx.getCellValue(node.ref.sheet ?? ctx.currentSheet, node.ref.col, node.ref.row);
     case "name": {
@@ -1127,14 +1135,14 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       const pvRes = evaluateAst(args[2]!, ctx);
       if (pvRes.status !== "OK") return pvRes;
       let fv = 0;
-      if (args[3]) {
-        const fvRes = evaluateAst(args[3]!, ctx);
+      if (args[3] && args[3].kind !== "empty_arg") {
+        const fvRes = evaluateAst(args[3], ctx);
         if (fvRes.status !== "OK") return fvRes;
         fv = toArithNum(fvRes.value);
       }
       let pmtType = 0;
-      if (args[4]) {
-        const tRes = evaluateAst(args[4]!, ctx);
+      if (args[4] && args[4].kind !== "empty_arg") {
+        const tRes = evaluateAst(args[4], ctx);
         if (tRes.status !== "OK") return tRes;
         const tNum = toArithNum(tRes.value);
         if (Number.isNaN(tNum)) return { status: "ERROR", errorCode: "#VALUE!" };
@@ -1159,6 +1167,353 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       const finalPmt = pmtType === 1 ? pmt / (1 + rate) : pmt;
       if (!Number.isFinite(finalPmt)) return { status: "ERROR", errorCode: "#NUM!" };
       return { status: "OK", value: finalPmt };
+    }
+    case "FV": {
+      if (args.length < 3) return { status: "ERROR", errorCode: "#VALUE!" };
+      const rRes = evaluateAst(args[0]!, ctx);
+      if (rRes.status !== "OK") return rRes;
+      const nRes = evaluateAst(args[1]!, ctx);
+      if (nRes.status !== "OK") return nRes;
+      const pRes = evaluateAst(args[2]!, ctx);
+      if (pRes.status !== "OK") return pRes;
+      let pv = 0;
+      if (args[3] && args[3].kind !== "empty_arg") {
+        const pvRes = evaluateAst(args[3], ctx);
+        if (pvRes.status !== "OK") return pvRes;
+        pv = toArithNum(pvRes.value);
+      }
+      let pType = 0;
+      if (args[4] && args[4].kind !== "empty_arg") {
+        const tRes = evaluateAst(args[4], ctx);
+        if (tRes.status !== "OK") return tRes;
+        const tn = toArithNum(tRes.value);
+        if (Number.isNaN(tn)) return { status: "ERROR", errorCode: "#VALUE!" };
+        pType = tn !== 0 ? 1 : 0;
+      }
+      const rate = toArithNum(rRes.value);
+      const nper = toArithNum(nRes.value);
+      const pmt = toArithNum(pRes.value);
+      if (Number.isNaN(rate) || Number.isNaN(nper) || Number.isNaN(pmt) || Number.isNaN(pv)) {
+        return { status: "ERROR", errorCode: "#VALUE!" };
+      }
+      // RT4-13: Cancellation-free evaluation near rate = 0 using expm1 / log1p
+      if (Math.abs(rate) < 1e-15) {
+        const out = -(pv + pmt * nper);
+        return Number.isFinite(out) ? { status: "OK", value: out } : { status: "ERROR", errorCode: "#NUM!" };
+      }
+      if (rate <= -1) return { status: "ERROR", errorCode: "#NUM!" };
+      const nLog = nper * Math.log1p(rate);
+      const term = Math.exp(nLog);
+      const annuity = Math.expm1(nLog) / rate;
+      const fv = -(pv * term + pmt * (1 + rate * pType) * annuity);
+      return Number.isFinite(fv) ? { status: "OK", value: fv } : { status: "ERROR", errorCode: "#NUM!" };
+    }
+    case "PV": {
+      if (args.length < 3) return { status: "ERROR", errorCode: "#VALUE!" };
+      const rRes = evaluateAst(args[0]!, ctx);
+      if (rRes.status !== "OK") return rRes;
+      const nRes = evaluateAst(args[1]!, ctx);
+      if (nRes.status !== "OK") return nRes;
+      const pRes = evaluateAst(args[2]!, ctx);
+      if (pRes.status !== "OK") return pRes;
+      let fv = 0;
+      if (args[3] && args[3].kind !== "empty_arg") {
+        const fvRes = evaluateAst(args[3], ctx);
+        if (fvRes.status !== "OK") return fvRes;
+        fv = toArithNum(fvRes.value);
+      }
+      let pType = 0;
+      if (args[4] && args[4].kind !== "empty_arg") {
+        const tRes = evaluateAst(args[4], ctx);
+        if (tRes.status !== "OK") return tRes;
+        const tn = toArithNum(tRes.value);
+        if (Number.isNaN(tn)) return { status: "ERROR", errorCode: "#VALUE!" };
+        pType = tn !== 0 ? 1 : 0;
+      }
+      const rate = toArithNum(rRes.value);
+      const nper = toArithNum(nRes.value);
+      const pmt = toArithNum(pRes.value);
+      if (Number.isNaN(rate) || Number.isNaN(nper) || Number.isNaN(pmt) || Number.isNaN(fv)) {
+        return { status: "ERROR", errorCode: "#VALUE!" };
+      }
+      // RT4-13: Cancellation-free evaluation near rate = 0 using expm1 / log1p
+      if (Math.abs(rate) < 1e-15) {
+        const out = -(fv + pmt * nper);
+        return Number.isFinite(out) ? { status: "OK", value: out } : { status: "ERROR", errorCode: "#NUM!" };
+      }
+      if (rate <= -1) return { status: "ERROR", errorCode: "#NUM!" };
+      const nLog = nper * Math.log1p(rate);
+      const term = Math.exp(nLog);
+      if (!Number.isFinite(term) || term === 0) return { status: "ERROR", errorCode: "#NUM!" };
+      const annuity = Math.expm1(nLog) / rate;
+      const pv = -(fv + pmt * (1 + rate * pType) * annuity) / term;
+      return Number.isFinite(pv) ? { status: "OK", value: pv } : { status: "ERROR", errorCode: "#NUM!" };
+    }
+    case "IRR": {
+      if (args.length < 1) return { status: "ERROR", errorCode: "#VALUE!" };
+      const cfs = collectNums([args[0]!]);
+      if (cfs.status !== "OK") return cfs;
+      const hasPos = cfs.nums.some((v) => v > 0);
+      const hasNeg = cfs.nums.some((v) => v < 0);
+      if (!hasPos || !hasNeg) return { status: "ERROR", errorCode: "#NUM!" };
+      let guess = 0.1;
+      if (args[1] && args[1].kind !== "empty_arg") {
+        const gRes = evaluateAst(args[1], ctx);
+        if (gRes.status !== "OK") return gRes;
+        guess = toArithNum(gRes.value);
+        // RT4-04: Non-numeric guess -> #VALUE!, invalid domain guess <= -1 -> #NUM!
+        if (Number.isNaN(guess)) return { status: "ERROR", errorCode: "#VALUE!" };
+        if (guess <= -1) return { status: "ERROR", errorCode: "#NUM!" };
+      }
+      const scale = Math.max(1e-300, ...cfs.nums.map((v) => Math.abs(v)));
+      const evalNpv = (x: number): { f: number; df: number } | null => {
+        if (x <= -1) return null;
+        let f = 0;
+        let df = 0;
+        const onePlusX = 1 + x;
+        for (let t = 0; t < cfs.nums.length; t++) {
+          const denom = Math.pow(onePlusX, t);
+          if (!Number.isFinite(denom) || denom === 0) return null;
+          const term = cfs.nums[t]! / denom;
+          f += term;
+          if (t > 0) df -= (t * term) / onePlusX;
+        }
+        return Number.isFinite(f) && Number.isFinite(df) ? { f, df } : null;
+      };
+      // RT4-04: Damped Newton-Raphson with scale-relative tolerance
+      let r = guess;
+      for (let iter = 0; iter < 100; iter++) {
+        const ev = evalNpv(r);
+        if (!ev) break;
+        if (Math.abs(ev.f) <= 1e-10 * scale) {
+          return { status: "OK", value: r };
+        }
+        if (Math.abs(ev.df) < 1e-300) break;
+        const rawStep = ev.f / ev.df;
+        let alpha = 1;
+        let nextR = r - rawStep;
+        while (alpha > 1e-6 && (!Number.isFinite(nextR) || nextR <= -1 || !evalNpv(nextR))) {
+          alpha *= 0.5;
+          nextR = r - alpha * rawStep;
+        }
+        if (!Number.isFinite(nextR) || nextR <= -1) break;
+        if (Math.abs(nextR - r) < 1e-11) {
+          const check = evalNpv(nextR);
+          if (check && Math.abs(check.f) <= 1e-6 * scale) {
+            return { status: "OK", value: nextR };
+          }
+          break;
+        }
+        r = nextR;
+      }
+      // RT4-04: Bracketed bisection fallback for steep negative/high IRR series where Newton diverges!
+      const grid = [-0.9999, -0.99, -0.9, -0.75, -0.5, -0.25, -0.1, 0, 0.1, 0.25, 0.5, 1, 2, 5, 10, 50, 200];
+      let prevX = grid[0]!;
+      let prevF = evalNpv(prevX)?.f;
+      for (let gi = 1; gi < grid.length; gi++) {
+        const curX = grid[gi]!;
+        const curF = evalNpv(curX)?.f;
+        if (prevF !== undefined && curF !== undefined && prevF * curF <= 0) {
+          let lo = prevX;
+          let hi = curX;
+          let fLo = prevF;
+          for (let bi = 0; bi < 100; bi++) {
+            const mid = (lo + hi) / 2;
+            const fMid = evalNpv(mid)?.f;
+            if (fMid === undefined) break;
+            if (Math.abs(fMid) <= 1e-10 * scale || hi - lo < 1e-11) {
+              return { status: "OK", value: mid };
+            }
+            if (fLo * fMid <= 0) {
+              hi = mid;
+            } else {
+              lo = mid;
+              fLo = fMid;
+            }
+          }
+        }
+        prevX = curX;
+        prevF = curF;
+      }
+      return { status: "ERROR", errorCode: "#NUM!" };
+    }
+    case "RATE": {
+      if (args.length < 3) return { status: "ERROR", errorCode: "#VALUE!" };
+      const nRes = evaluateAst(args[0]!, ctx);
+      if (nRes.status !== "OK") return nRes;
+      const pRes = evaluateAst(args[1]!, ctx);
+      if (pRes.status !== "OK") return pRes;
+      const pvRes = evaluateAst(args[2]!, ctx);
+      if (pvRes.status !== "OK") return pvRes;
+      let fv = 0;
+      if (args[3] && args[3].kind !== "empty_arg") {
+        const fvRes = evaluateAst(args[3], ctx);
+        if (fvRes.status !== "OK") return fvRes;
+        fv = toArithNum(fvRes.value);
+      }
+      let pType = 0;
+      if (args[4] && args[4].kind !== "empty_arg") {
+        const tRes = evaluateAst(args[4], ctx);
+        if (tRes.status !== "OK") return tRes;
+        const tn = toArithNum(tRes.value);
+        if (Number.isNaN(tn)) return { status: "ERROR", errorCode: "#VALUE!" };
+        pType = tn !== 0 ? 1 : 0;
+      }
+      let r = 0.1;
+      if (args[5] && args[5].kind !== "empty_arg") {
+        const gRes = evaluateAst(args[5], ctx);
+        if (gRes.status !== "OK") return gRes;
+        r = toArithNum(gRes.value);
+      }
+      const nper = toArithNum(nRes.value);
+      const pmt = toArithNum(pRes.value);
+      const pv = toArithNum(pvRes.value);
+      // RT4-03: Separate #VALUE! (NaN coercion) from #NUM! (domain violation)
+      if (Number.isNaN(nper) || Number.isNaN(pmt) || Number.isNaN(pv) || Number.isNaN(fv) || Number.isNaN(r)) {
+        return { status: "ERROR", errorCode: "#VALUE!" };
+      }
+      if (nper <= 0 || r <= -1) {
+        return { status: "ERROR", errorCode: "#NUM!" };
+      }
+      const scale = Math.max(1e-300, Math.abs(pv), Math.abs(fv), Math.abs(pmt * nper));
+      // RT4-03: Exact 0% short-circuit avoids near-zero oscillation on RATE(1, 100, -100)!
+      if (Math.abs(pv + pmt * nper + fv) <= 1e-12 * scale) {
+        return { status: "OK", value: 0 };
+      }
+      // RT4-03: Exact analytical value & derivative using expm1/log1p (no central-diff r - eps <= -1 bug!)
+      const evalRateFD = (x: number): { f: number; df: number } | null => {
+        if (x <= -1) return null;
+        if (Math.abs(x) < 1e-8) {
+          const c2 = (nper * (nper - 1)) / 2;
+          const c3 = (c2 * (nper - 2)) / 3;
+          const f =
+            pv * (1 + nper * x + c2 * x * x) +
+            pmt * (1 + x * pType) * (nper + c2 * x + c3 * x * x) +
+            fv;
+          const df =
+            pv * (nper + 2 * c2 * x) +
+            pmt * (pType * (nper + c2 * x) + (1 + x * pType) * (c2 + 2 * c3 * x));
+          return Number.isFinite(f) && Number.isFinite(df) ? { f, df } : null;
+        }
+        const log1pX = Math.log1p(x);
+        const nLog = nper * log1pX;
+        const term = Math.exp(nLog);
+        const exm1 = Math.expm1(nLog);
+        const termMinus1 = Math.exp((nper - 1) * log1pX);
+        const ann = exm1 / x;
+        const dAnn = (nper * termMinus1 * x - exm1) / (x * x);
+        const f = pv * term + pmt * (1 + x * pType) * ann + fv;
+        const df = pv * nper * termMinus1 + pmt * (pType * ann + (1 + x * pType) * dAnn);
+        return Number.isFinite(f) && Number.isFinite(df) ? { f, df } : null;
+      };
+      for (let iter = 0; iter < 100; iter++) {
+        const ev = evalRateFD(r);
+        if (!ev) break;
+        if (Math.abs(ev.f) <= 1e-10 * scale) return { status: "OK", value: r };
+        if (Math.abs(ev.df) < 1e-300) break;
+        const rawStep = ev.f / ev.df;
+        let alpha = 1;
+        let nextR = r - rawStep;
+        while (alpha > 1e-6 && (!Number.isFinite(nextR) || nextR <= -1 || !evalRateFD(nextR))) {
+          alpha *= 0.5;
+          nextR = r - alpha * rawStep;
+        }
+        if (!Number.isFinite(nextR) || nextR <= -1) break;
+        if (Math.abs(nextR - r) < 1e-11) {
+          const check = evalRateFD(nextR);
+          if (check && Math.abs(check.f) <= 1e-6 * scale) return { status: "OK", value: nextR };
+          break;
+        }
+        r = nextR;
+      }
+      return { status: "ERROR", errorCode: "#NUM!" };
+    }
+    case "LN": {
+      if (args.length < 1) return { status: "ERROR", errorCode: "#VALUE!" };
+      const a = evaluateAst(args[0]!, ctx);
+      if (a.status !== "OK") return a;
+      const n = toArithNum(a.value);
+      if (Number.isNaN(n)) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (n <= 0) return { status: "ERROR", errorCode: "#NUM!" };
+      return { status: "OK", value: Math.log(n) };
+    }
+    case "LOG": {
+      if (args.length < 1) return { status: "ERROR", errorCode: "#VALUE!" };
+      const a = evaluateAst(args[0]!, ctx);
+      if (a.status !== "OK") return a;
+      const n = toArithNum(a.value);
+      let base = 10;
+      if (args[1] && args[1].kind !== "empty_arg") {
+        const b = evaluateAst(args[1], ctx);
+        if (b.status !== "OK") return b;
+        base = toArithNum(b.value);
+      }
+      if (Number.isNaN(n) || Number.isNaN(base)) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (n <= 0 || base <= 0 || base === 1) return { status: "ERROR", errorCode: "#NUM!" };
+      return { status: "OK", value: Math.log(n) / Math.log(base) };
+    }
+    case "EXP": {
+      if (args.length < 1) return { status: "ERROR", errorCode: "#VALUE!" };
+      const a = evaluateAst(args[0]!, ctx);
+      if (a.status !== "OK") return a;
+      const n = toArithNum(a.value);
+      if (Number.isNaN(n)) return { status: "ERROR", errorCode: "#VALUE!" };
+      const res = Math.exp(n);
+      return Number.isFinite(res) ? { status: "OK", value: res } : { status: "ERROR", errorCode: "#NUM!" };
+    }
+    case "MEDIAN":
+    case "STDEV":
+    case "STDEV.S":
+    case "VAR":
+    case "VAR.S": {
+      // RT4-14: Excel skips text/booleans inside ranges/refs, coerces direct scalar args (errors #VALUE! on bad text), and guards Infinity -> #NUM!
+      const nums: number[] = [];
+      for (const a of args) {
+        if (a.kind === "empty_arg") continue;
+        if (a.kind === "range" || a.kind === "ref") {
+          const r = collectRangeCells(a, ctx);
+          if (r.status !== "OK") return r;
+          for (const v of r.values) {
+            if (typeof v === "number" && Number.isFinite(v)) nums.push(v);
+          }
+        } else {
+          const r = evaluateAst(a, ctx);
+          if (r.status !== "OK") return r;
+          const n = toArithNum(r.value);
+          if (Number.isNaN(n)) return { status: "ERROR", errorCode: "#VALUE!" };
+          nums.push(n);
+        }
+      }
+      if (fn === "MEDIAN") {
+        if (nums.length === 0) return { status: "ERROR", errorCode: "#NUM!" };
+        const sorted = [...nums].sort((a, b) => a - b);
+        const mid = Math.floor(sorted.length / 2);
+        const med =
+          sorted.length % 2 === 1
+            ? sorted[mid]!
+            : sorted[mid - 1]! / 2 + sorted[mid]! / 2;
+        return Number.isFinite(med) ? { status: "OK", value: med } : { status: "ERROR", errorCode: "#NUM!" };
+      }
+      if (nums.length < 2) return { status: "ERROR", errorCode: "#DIV/0!" };
+      // Overflow-safe scaled two-pass variance/stdev
+      let maxAbs = 0;
+      for (const x of nums) maxAbs = Math.max(maxAbs, Math.abs(x));
+      if (maxAbs === 0) return { status: "OK", value: 0 };
+      let sumScaled = 0;
+      for (const x of nums) sumScaled += x / maxAbs;
+      const meanScaled = sumScaled / nums.length;
+      let sumSqScaled = 0;
+      for (const x of nums) {
+        const d = x / maxAbs - meanScaled;
+        sumSqScaled += d * d;
+      }
+      const varScaled = sumSqScaled / (nums.length - 1);
+      if (fn === "STDEV" || fn === "STDEV.S") {
+        const sd = Math.sqrt(varScaled) * maxAbs;
+        return Number.isFinite(sd) ? { status: "OK", value: sd } : { status: "ERROR", errorCode: "#NUM!" };
+      }
+      const variance = varScaled * maxAbs * maxAbs;
+      return Number.isFinite(variance) ? { status: "OK", value: variance } : { status: "ERROR", errorCode: "#NUM!" };
     }
     case "CHOOSE": {
       if (args.length < 2) return { status: "ERROR", errorCode: "#VALUE!" };

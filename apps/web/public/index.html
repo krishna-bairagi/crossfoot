@@ -89,6 +89,11 @@
             <span>Drop / Upload PDF</span>
             <input type="file" id="upload-pdf" accept=".pdf,application/pdf" />
           </label>
+          <label class="upload-btn" title="Add a 2nd/3rd PDF to this PBC Binder to detect cross-PDF contradictions">
+            <span>+ Add PDF to Binder</span>
+            <input type="file" id="add-binder-pdf" accept=".pdf,application/pdf" />
+          </label>
+          <button id="demo-binder-btn" class="mini-btn" type="button" title="Run 2-PDF Board Deck vs Investor Memo contradiction binder demo">2-PDF Binder Demo</button>
           <label class="upload-btn">
             <span>Drop / Upload .xlsx or .csv</span>
             <input type="file" id="upload-xlsx" accept=".xlsx,.csv,.tsv" />
@@ -213,6 +218,21 @@
       </div>
     </section>
 
+    <!-- Multi-Document PBC Binder Bar & Cross-PDF Contradictions Drawer (v1.4.0) -->
+    <section id="binder-panel" class="panel binder-panel hidden">
+      <div class="panel-head">
+        <div class="pane-controls">
+          <h2>Multi-Document PBC Binder</h2>
+          <div id="binder-doc-pills" class="filter-pills"></div>
+        </div>
+        <div class="pane-controls">
+          <button id="export-binder-xlsx-btn" class="mini-btn" type="button">Binder .xlsx</button>
+          <button id="copy-binder-memo-btn" class="mini-btn" type="button">Copy Binder Memo</button>
+        </div>
+      </div>
+      <div id="binder-conflicts-list" class="rollover-list"></div>
+    </section>
+
     <!-- Rollover Comparison Drawer (shown when toggled on Rollover pack) -->
     <section id="rollover-panel" class="panel rollover-panel hidden">
       <div class="panel-head">
@@ -259,7 +279,10 @@
           <div class="pane-title">
             <strong>Excel Model:</strong> <span id="xlsx-filename" class="mono"></span>
           </div>
-          <div class="sheet-tabs" id="sheet-tabs"></div>
+          <div class="pane-controls">
+            <input id="xlsx-search-input" class="search-input search-compact" type="search" maxlength="48" placeholder="Jump cell / label…" title="Press Enter to jump across all Excel sheets" />
+            <div class="sheet-tabs" id="sheet-tabs"></div>
+          </div>
         </div>
         <div class="formula-bar">
           <span id="formula-addr" class="formula-addr">A1</span>
@@ -309,7 +332,10 @@
             </select>
           </div>
           <input id="signoff-note" type="text" maxlength="120" placeholder="Audit note (e.g. Confirmed with controller)" />
-          <button class="primary-btn" type="submit">Record Sign-Off</button>
+          <div class="export-row">
+            <button class="primary-btn" type="submit">Record Sign-Off</button>
+            <button id="batch-approve-btn" class="mini-btn" type="button" title="Batch-approve all GREEN verified & rounding-plausible tie-outs using your initials">Approve All Verified</button>
+          </div>
         </form>
 
         <div class="highlights-box">
@@ -458,7 +484,7 @@
   </div>
 
   <footer class="footer">
-    <div><strong>Crossfoot v1.3.0</strong> &mdash; Automated mathematical tie-out (not a GAAP audit opinion or attestation). 100% client-side verification (<code>CSP connect-src 'none'</code>).</div>
+    <div><strong>Crossfoot v1.4.0</strong> &mdash; Automated mathematical tie-out (not a GAAP audit opinion or attestation). 100% client-side verification (<code>CSP connect-src 'none'</code>).</div>
   </footer>
 
   <script type="module" src="./main.js"></script>

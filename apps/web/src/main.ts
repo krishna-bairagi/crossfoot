@@ -13,6 +13,7 @@ import * as pdfjsLib from "pdfjs-dist";
 import {
   DECIMAL_SCALE,
   MAX_ENCRYPTED_PACK_BYTES,
+  buildBinderMemoMarkdown,
   buildExecutiveMemoMarkdown,
   buildOfflineReviewerHtml,
   computeRolloverDiff,
@@ -22,10 +23,13 @@ import {
   encryptWorkpaperPack,
   exportMappingRecipeJson,
   formatMicroMoney,
+  isSafeEvidenceDataUrl,
   normalizeFinancialLabel,
   parseMappingRecipeJson,
+  runBinderAudit,
   runCrossfootAudit,
   type AuditSeverity,
+  type BinderAuditReport,
   type CrossfootReport,
   type EngagementMetadata,
   type MappingRecipe,
@@ -39,6 +43,8 @@ import {
 } from "../../../packages/core/src/index.ts";
 import {
   exportAuditedXlsxFromModel,
+  exportBinderAuditedXlsx,
+  exportBinderAuditedXlsxFromModel,
   exportSurgicalAuditedXlsx,
   extractFormulaPrecedents,
   formatCellAddress,
@@ -46,6 +52,7 @@ import {
   parseCsvWorkbook,
   parseXlsxBytes,
 } from "../../../packages/xlsx/src/index.ts";
+import { PDFDocument, StandardFonts } from "pdf-lib";
 import {
   SAMPLE_PACK_CATALOG,
   exportTickmarkedPdf,
@@ -72,6 +79,26 @@ const SVG_NS = "http://www.w3.org/2000/svg";
 const MAX_PDF_UPLOAD_BYTES = 50 * 1024 * 1024; // 50 MB (RT-20)
 const MAX_XLSX_UPLOAD_BYTES = 25 * 1024 * 1024; // 25 MB (RT-20)
 
+type ManualSnipEntry = {
+  id: string;
+  label: string;
+  pdfPage: number;
+  pdfRaw: string;
+  pdfBBox: PdfBBox;
+  pdfScale?: bigint;
+  excelSheet: string;
+  excelAddress: string;
+};
+
+interface BinderDocEntry {
+  fileName: string;
+  bytes: Uint8Array;
+  model: PdfExtractionResult;
+  manualSnips: ManualSnipEntry[];
+  tableScaleOverrides: Record<string, bigint>;
+  signOffs: ReviewerSignOff[];
+}
+
 interface StudioState {
   activePackId: string;
   pdfBytes: Uint8Array | null;
@@ -81,6 +108,10 @@ interface StudioState {
   pdfModel: PdfExtractionResult | null;
   xlsxModel: XlsxWorkbookModel | null;
   report: CrossfootReport | null;
+  /** v1.4.0 Multi-Document PBC Binder entries (per-doc scoped snips/overrides/signOffs — RT4-17!) */
+  binderDocs: BinderDocEntry[];
+  activeBinderIdx: number;
+  binderReport: BinderAuditReport | null;
   activePage: number;
   activePageWidth: number;
   activePageHeight: number;
@@ -89,6 +120,7 @@ interface StudioState {
   pdfZoomOverride: number | null;
   activeSheetName: string;
   xlsxRowWindowStart: number;
+  xlsxColWindowStart: number;
   activeFindingId: string | null;
   severityFilter: "ALL" | AuditSeverity;
   searchQuery: string;
@@ -97,16 +129,7 @@ interface StudioState {
   materialityMicro: bigint;
   tableScaleOverrides: Record<string, bigint>;
   signOffs: ReviewerSignOff[];
-  manualSnips: Array<{
-    id: string;
-    label: string;
-    pdfPage: number;
-    pdfRaw: string;
-    pdfBBox: PdfBBox;
-    pdfScale?: bigint;
-    excelSheet: string;
-    excelAddress: string;
-  }>;
+  manualSnips: ManualSnipEntry[];
   snipMode: boolean;
   pendingSnip: { pdfPage: number; pdfRaw: string; pdfBBox: PdfBBox; pdfScale: bigint; label: string } | null;
   pendingSnipRegion: { pdfPage: number; pdfBBox: PdfBBox } | null;
@@ -123,6 +146,9 @@ const state: StudioState = {
   pdfModel: null,
   xlsxModel: null,
   report: null,
+  binderDocs: [],
+  activeBinderIdx: 0,
+  binderReport: null,
   activePage: 1,
   activePageWidth: 612,
   activePageHeight: 792,
@@ -130,6 +156,7 @@ const state: StudioState = {
   pdfZoomOverride: null,
   activeSheetName: "",
   xlsxRowWindowStart: 1,
+  xlsxColWindowStart: 1,
   activeFindingId: null,
   severityFilter: "ALL",
   searchQuery: "",
@@ -147,6 +174,8 @@ const state: StudioState = {
 
 let activePdfDoc: pdfjsLib.PDFDocumentProxy | null = null;
 let activeRenderTask: { cancel: () => void; promise: Promise<void> } | null = null;
+let renderedCanvasPage = 0;
+let renderedCanvasDoc: pdfjsLib.PDFDocumentProxy | null = null;
 let auditWorker: Worker | null = null;
 let auditWorkerBusy = false;
 let rejectActiveWorkerJob: ((err: Error) => void) | null = null;
@@ -420,13 +449,210 @@ function renderSharedManifestView(manifest: ShareManifestV1): void {
       tr.appendChild(tdSev);
       tr.appendChild(el("td", "mono", item.id));
       tr.appendChild(el("td", "", item.lbl));
-      tr.appendChild(el("td", "mono", item.pg > 0 ? `p.${item.pg}: ${item.pr}` : item.pr));
+      const tdSrc = el("td", "mono", item.pg > 0 ? `p.${item.pg}: ${item.pr}` : item.pr);
+      // v1.4.0: Render validated cropped PDF evidence thumbnail in Zero-Seat Reviewer View!
+      if (item.img && isSafeEvidenceDataUrl(item.img)) {
+        const img = el("img", "crop-thumb");
+        img.src = item.img;
+        img.alt = `PDF snippet p.${item.pg}`;
+        tdSrc.appendChild(img);
+      }
+      tr.appendChild(tdSrc);
       tr.appendChild(el("td", "mono", item.ex ?? "—"));
       tr.appendChild(el("td", "mono", item.pf));
       tr.appendChild(el("td", "", item.so ? `${item.so.d} (${item.so.i}): ${item.so.n}` : "Pending"));
       tbody.appendChild(tr);
     }
   }
+}
+
+/**
+ * Capture cropped PNG/WebP thumbnails of RED/AMBER tie-out bboxes directly from the live rendered PDF canvas!
+ * 100% client-side, capped at <= 20 crops & <= 64 KB each (ZERO network upload!).
+ * RT4-02: Guards renderedCanvasPage/doc match, clips exact edge bounds, and preserves uniform aspect ratio!
+ */
+function captureVisiblePageEvidenceCrops(): Record<string, string> {
+  const out: Record<string, string> = {};
+  const srcCanvas = document.getElementById("pdf-canvas") as HTMLCanvasElement | null;
+  if (
+    !srcCanvas ||
+    !state.report ||
+    srcCanvas.width === 0 ||
+    srcCanvas.height === 0 ||
+    activeRenderTask !== null ||
+    renderedCanvasPage !== state.activePage ||
+    renderedCanvasDoc !== activePdfDoc
+  ) {
+    return out;
+  }
+
+  const dprScale = srcCanvas.width / Math.max(1, state.activePageWidth);
+  const tmp = document.createElement("canvas");
+  const ctx = tmp.getContext("2d");
+  if (!ctx) return out;
+
+  const targets = state.report.tieOuts
+    .filter((t) => t.pdfPage === state.activePage && t.severity !== "GREEN")
+    .slice(0, 12);
+
+  for (const t of targets) {
+    const b = t.pdfBBox;
+    const padX = 18;
+    const padY = 6;
+    // RT4-02: Exact clipped x0/y0/x1/y1 prevents right/down shift near page edges!
+    const x0 = Math.max(0, Math.floor((b.x - padX) * dprScale));
+    const y0 = Math.max(0, Math.floor((b.y - padY) * dprScale));
+    const x1 = Math.min(srcCanvas.width, Math.ceil((b.x + b.w + padX) * dprScale));
+    const y1 = Math.min(srcCanvas.height, Math.ceil((b.y + b.h + padY) * dprScale));
+    const sw = x1 - x0;
+    const sh = y1 - y0;
+    if (sw < 8 || sh < 8) continue;
+
+    // RT4-02: Uniform aspect-ratio scaling inside 260x60 box (no squashing!)
+    const fit = Math.min(1, 260 / sw, 60 / sh);
+    tmp.width = Math.max(16, Math.round(sw * fit));
+    tmp.height = Math.max(12, Math.round(sh * fit));
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(0, 0, tmp.width, tmp.height);
+    ctx.drawImage(srcCanvas, x0, y0, sw, sh, 0, 0, tmp.width, tmp.height);
+
+    let dataUrl = tmp.toDataURL("image/webp", 0.72);
+    if (!isSafeEvidenceDataUrl(dataUrl)) {
+      dataUrl = tmp.toDataURL("image/png");
+    }
+    if (isSafeEvidenceDataUrl(dataUrl)) {
+      out[t.id] = dataUrl;
+    }
+  }
+  return out;
+}
+
+function saveActiveBinderDocScopedState(): void {
+  const cur = state.binderDocs[state.activeBinderIdx];
+  if (!cur) return;
+  cur.manualSnips = [...state.manualSnips];
+  cur.tableScaleOverrides = { ...state.tableScaleOverrides };
+  cur.signOffs = [...state.signOffs];
+}
+
+function renderBinderPanel(): void {
+  const panel = document.getElementById("binder-panel");
+  const pills = document.getElementById("binder-doc-pills");
+  const list = document.getElementById("binder-conflicts-list");
+  if (!panel || !pills || !list) return;
+
+  if (state.binderDocs.length <= 1 || !state.xlsxModel) {
+    state.binderReport = null;
+    panel.classList.add("hidden");
+    return;
+  }
+
+  saveActiveBinderDocScopedState();
+
+  const binder = runBinderAudit(
+    state.binderDocs.map((d) => d.model),
+    state.xlsxModel,
+    {
+      roundingMode: state.roundingMode,
+      materialityMicro: state.materialityMicro,
+      engagement: { ...state.engagement },
+    },
+  );
+  // RT4-18: Keep active binder doc's report & per-doc sign-offs synced with live overrides/snips/recipe!
+  state.binderDocs.forEach((docEntry, idx) => {
+    if (idx === state.activeBinderIdx && state.report) {
+      binder.documents[idx] = state.report;
+    } else if (binder.documents[idx]) {
+      binder.documents[idx]!.signOffs = [...docEntry.signOffs];
+    }
+  });
+  state.binderReport = binder;
+  panel.classList.remove("hidden");
+
+  clearChildren(pills);
+  state.binderDocs.forEach((doc, idx) => {
+    const docRep = binder.documents[idx];
+    const red = docRep?.summary.redBreaks ?? 0;
+    const btn = el(
+      "button",
+      `pill${idx === state.activeBinderIdx ? " active" : ""}`,
+      `${doc.fileName} (${red} red)`,
+    );
+    btn.type = "button";
+    btn.addEventListener("click", () => {
+      void switchActiveBinderDoc(idx);
+    });
+    pills.appendChild(btn);
+  });
+
+  clearChildren(list);
+  if (binder.crossPdfConflicts.length === 0) {
+    list.appendChild(
+      el(
+        "div",
+        "rollover-item",
+        `All ${binder.summary.pdfCount} PDFs in this binder are mutually consistent (0 cross-PDF contradictions).`,
+      ),
+    );
+  } else {
+    for (const c of binder.crossPdfConflicts) {
+      const box = el("div", `rollover-item sev-${c.severity}`);
+      box.appendChild(el("strong", "", `[CROSS-PDF ${c.severity}] ${c.label}: `));
+      box.appendChild(el("span", "", c.proofSummary));
+      list.appendChild(box);
+    }
+  }
+}
+
+async function switchActiveBinderDoc(idx: number): Promise<void> {
+  const entry = state.binderDocs[idx];
+  if (!entry || !state.xlsxModel) return;
+  const seq = ++loadSeq;
+
+  // RT4-17: Load PDF.js document BEFORE mutating activeBinderIdx / scoped state so a bad PDF never corrupts state!
+  const pdfCopy = new Uint8Array(entry.bytes.byteLength);
+  pdfCopy.set(entry.bytes);
+  const nextDoc = await pdfjsLib.getDocument({ data: pdfCopy, isEvalSupported: false }).promise;
+  if (seq !== loadSeq) {
+    try {
+      await nextDoc.destroy();
+    } catch {
+      /* ignore */
+    }
+    return;
+  }
+
+  saveActiveBinderDocScopedState();
+  state.activeBinderIdx = idx;
+  state.pdfBytes = entry.bytes;
+  state.pdfModel = entry.model;
+  state.manualSnips = [...entry.manualSnips];
+  state.tableScaleOverrides = { ...entry.tableScaleOverrides };
+  state.signOffs = [...entry.signOffs];
+  state.pendingSnip = null;
+  state.pendingSnipRegion = null;
+  state.activePage = 1;
+  state.activeFindingId = null;
+
+  if (activeRenderTask) {
+    try {
+      activeRenderTask.cancel();
+    } catch {
+      /* ignore */
+    }
+    activeRenderTask = null;
+  }
+  renderedCanvasPage = 0;
+  renderedCanvasDoc = null;
+  if (activePdfDoc) {
+    try {
+      await activePdfDoc.destroy();
+    } catch {
+      /* ignore */
+    }
+  }
+  activePdfDoc = nextDoc;
+  recomputeReportAndRender();
 }
 
 function renderPackSelector(): void {
@@ -449,11 +675,13 @@ function renderPackSelector(): void {
 }
 
 function clearSearchAndEngagementInputs(): void {
-  // RT3-18: Clear stale search query & engagement metadata when switching packs or uploading BYOD files!
+  // RT3-18 & RT4-19: Clear stale search query, Excel jump input & engagement metadata when switching packs!
   state.searchQuery = "";
   state.engagement = {};
   const searchEl = document.getElementById("findings-search") as HTMLInputElement | null;
   if (searchEl) searchEl.value = "";
+  const xlsxSearchEl = document.getElementById("xlsx-search-input") as HTMLInputElement | null;
+  if (xlsxSearchEl) xlsxSearchEl.value = "";
   for (const id of ["eng-client", "eng-period", "eng-preparer"]) {
     const inp = document.getElementById(id) as HTMLInputElement | null;
     if (inp) inp.value = "";
@@ -483,6 +711,12 @@ async function loadSamplePack(packId: string, opts?: { preserveBanner?: boolean 
   if (!opts?.preserveBanner) hideErrorBanner();
   clearSearchAndEngagementInputs();
   state.activePackId = packId;
+  state.binderDocs = [];
+  state.activeBinderIdx = 0;
+  state.binderReport = null;
+  document.getElementById("binder-panel")?.classList.add("hidden");
+  state.xlsxRowWindowStart = 1;
+  state.xlsxColWindowStart = 1;
   state.signOffs = [];
   state.manualSnips = [];
   state.tableScaleOverrides = {};
@@ -565,9 +799,24 @@ async function ingestCurrentBinaries(
     }
 
     activePdfDoc = nextPdfDoc;
+    renderedCanvasPage = 0;
+    renderedCanvasDoc = null;
     state.pdfModel = nextPdfModel;
     state.xlsxModel = nextXlsxModel;
+    state.binderDocs = [
+      {
+        fileName: pdfName,
+        bytes: state.pdfBytes,
+        model: nextPdfModel,
+        manualSnips: [...state.manualSnips],
+        tableScaleOverrides: { ...state.tableScaleOverrides },
+        signOffs: [...state.signOffs],
+      },
+    ];
+    state.activeBinderIdx = 0;
     state.activeSheetName = state.xlsxModel.sheets[0]?.name ?? "";
+    state.xlsxRowWindowStart = 1;
+    state.xlsxColWindowStart = 1;
     setWorkerProgress(false);
     if (!preserveBanner) hideErrorBanner();
     recomputeReportAndRender();
@@ -647,6 +896,7 @@ function recomputeReportAndRender(): void {
 
   renderPackSelector();
   renderSummaryAndWarnings(report);
+  renderBinderPanel();
   renderTableScaleOverrideBar();
   renderSheetTabs();
   renderExcelGrid();
@@ -711,7 +961,9 @@ async function renderPdfCanvasAndBoxes(): Promise<void> {
   state.activePage = pageNum;
   if (pageLabel) pageLabel.textContent = `Page ${pageNum} / ${docSnapshot.numPages}`;
 
-  // RT-18: Cancel any in-flight PDF.js canvas render before starting the next!
+  // RT-18 & RT4-02: Cancel any in-flight PDF.js canvas render and mark canvas unrendered until task resolves!
+  renderedCanvasPage = 0;
+  renderedCanvasDoc = null;
   if (activeRenderTask) {
     try {
       activeRenderTask.cancel();
@@ -762,6 +1014,8 @@ async function renderPdfCanvasAndBoxes(): Promise<void> {
     }
   }
   if (seq !== renderSeq || activePdfDoc !== docSnapshot) return;
+  renderedCanvasPage = pageNum;
+  renderedCanvasDoc = docSnapshot;
 
   // Render clickable bounding boxes on current PDF page
   clearChildren(bboxLayer);
@@ -848,24 +1102,26 @@ function renderExcelGrid(): void {
       .map((f) => f.address.toUpperCase()),
   );
 
-  // RT2-17: Windowed Excel grid keeps 5,000+ row GL sheets snappy instead of creating 150,000 DOM nodes!
+  // RT2-17 & RT4-19: Windowed Excel grid (rows + cols) keeps 5,000+ row / 100+ col sheets snappy WITHOUT snapping back search jumps!
   const totalCols = Math.max(4, sheet.colCount);
   const totalRows = Math.max(8, sheet.rowCount);
-  const cols = Math.min(totalCols, MAX_GRID_WINDOW_COLS);
 
   let rowStart = 1;
   let rowEnd = totalRows;
   if (totalRows > MAX_GRID_WINDOW_ROWS) {
-    const activeAddr =
-      activeTie && activeTie.excelSheet === sheet.name ? activeTie.excelAddress : undefined;
-    const activeCoord = activeAddr ? parseCellRef(activeAddr) : null;
-    if (activeCoord && (activeCoord.row < state.xlsxRowWindowStart || activeCoord.row >= state.xlsxRowWindowStart + MAX_GRID_WINDOW_ROWS)) {
-      state.xlsxRowWindowStart = Math.max(1, activeCoord.row - Math.floor(MAX_GRID_WINDOW_ROWS / 2));
-    }
     rowStart = Math.max(1, Math.min(state.xlsxRowWindowStart, totalRows - MAX_GRID_WINDOW_ROWS + 1));
     rowEnd = Math.min(totalRows, rowStart + MAX_GRID_WINDOW_ROWS - 1);
   } else {
     state.xlsxRowWindowStart = 1;
+  }
+
+  let colStart = 1;
+  let colEnd = totalCols;
+  if (totalCols > MAX_GRID_WINDOW_COLS) {
+    colStart = Math.max(1, Math.min(state.xlsxColWindowStart, totalCols - MAX_GRID_WINDOW_COLS + 1));
+    colEnd = Math.min(totalCols, colStart + MAX_GRID_WINDOW_COLS - 1);
+  } else {
+    state.xlsxColWindowStart = 1;
   }
 
   if (windowBar) {
@@ -876,7 +1132,7 @@ function renderExcelGrid(): void {
         el(
           "span",
           "mono-sm",
-          `Showing rows ${rowStart}–${rowEnd} of ${totalRows} (${cols}/${totalCols} cols)`,
+          `Rows ${rowStart}–${rowEnd}/${totalRows} · Cols ${formatCellAddress(colStart, 1).replace(/\d+$/, "")}–${formatCellAddress(colEnd, 1).replace(/\d+$/, "")}/${totalCols}`,
         ),
       );
       if (rowStart > 1) {
@@ -899,6 +1155,26 @@ function renderExcelGrid(): void {
         });
         windowBar.appendChild(nextBtn);
       }
+      if (colStart > 1) {
+        const prevColBtn = el("button", "mini-btn", "◀ Prev Cols");
+        prevColBtn.type = "button";
+        prevColBtn.addEventListener("click", () => {
+          state.xlsxColWindowStart = Math.max(1, colStart - MAX_GRID_WINDOW_COLS);
+          renderExcelGrid();
+          drawSingleFocusLaser();
+        });
+        windowBar.appendChild(prevColBtn);
+      }
+      if (colEnd < totalCols) {
+        const nextColBtn = el("button", "mini-btn", "▶ Next Cols");
+        nextColBtn.type = "button";
+        nextColBtn.addEventListener("click", () => {
+          state.xlsxColWindowStart = Math.min(totalCols - MAX_GRID_WINDOW_COLS + 1, colEnd + 1);
+          renderExcelGrid();
+          drawSingleFocusLaser();
+        });
+        windowBar.appendChild(nextColBtn);
+      }
     } else {
       windowBar.classList.add("hidden");
     }
@@ -907,7 +1183,7 @@ function renderExcelGrid(): void {
   const thead = el("thead");
   const htr = el("tr");
   htr.appendChild(el("th", "xlsx-row-hdr", ""));
-  for (let c = 1; c <= cols; c++) {
+  for (let c = colStart; c <= colEnd; c++) {
     htr.appendChild(el("th", "", formatCellAddress(c, 1).replace(/\d+$/, "")));
   }
   thead.appendChild(htr);
@@ -917,7 +1193,7 @@ function renderExcelGrid(): void {
   for (let r = rowStart; r <= rowEnd; r++) {
     const tr = el("tr");
     tr.appendChild(el("td", "xlsx-row-hdr", String(r)));
-    for (let c = 1; c <= cols; c++) {
+    for (let c = colStart; c <= colEnd; c++) {
       const addr = formatCellAddress(c, r);
       const cell = sheet.cells.get(addr);
       const isLinked =
@@ -1000,10 +1276,14 @@ function renderFormulaPrecedents(sheetName: string, formula: string | undefined)
     chip.addEventListener("click", () => {
       state.activeSheetName = ref.sheet;
       const coord = parseCellRef(ref.address);
-      if (coord) state.xlsxRowWindowStart = Math.max(1, coord.row - 25);
+      if (coord) {
+        state.xlsxRowWindowStart = Math.max(1, coord.row - 25);
+        state.xlsxColWindowStart = Math.max(1, coord.col - 4);
+      }
       renderSheetTabs();
       renderExcelGrid();
       updateFormulaBar(ref.sheet, ref.address);
+      drawSingleFocusLaser();
       const targetTd = document.querySelector<HTMLElement>(
         `.xlsx-cell[data-cell-addr="${cssEscapeSafe(`${ref.sheet}!${ref.address}`)}"]`,
       );
@@ -1160,10 +1440,20 @@ function selectFinding(id: string): void {
   if (tie) {
     state.activePage = tie.pdfPage;
     if (tie.excelSheet) state.activeSheetName = tie.excelSheet;
+    const coord = tie.excelAddress ? parseCellRef(tie.excelAddress) : null;
+    if (coord) {
+      state.xlsxRowWindowStart = Math.max(1, coord.row - Math.floor(MAX_GRID_WINDOW_ROWS / 2));
+      state.xlsxColWindowStart = Math.max(1, coord.col - 4);
+    }
   } else if (foot) {
     state.activePage = foot.page;
   } else if (xFind) {
     state.activeSheetName = xFind.sheet;
+    const coord = parseCellRef(xFind.address);
+    if (coord) {
+      state.xlsxRowWindowStart = Math.max(1, coord.row - Math.floor(MAX_GRID_WINDOW_ROWS / 2));
+      state.xlsxColWindowStart = Math.max(1, coord.col - 4);
+    }
   }
 
   // RT2-12: Sync Table Scale Override bar whenever selectFinding jumps across pages!
@@ -1543,6 +1833,12 @@ function resetByodSessionState(): void {
   // RT-20 & RT3-18: Clear stale sample/prior/search/engagement state on BYOD upload!
   clearSearchAndEngagementInputs();
   state.activePackId = "";
+  state.binderDocs = [];
+  state.activeBinderIdx = 0;
+  state.binderReport = null;
+  document.getElementById("binder-panel")?.classList.add("hidden");
+  state.xlsxRowWindowStart = 1;
+  state.xlsxColWindowStart = 1;
   state.signOffs = [];
   state.manualSnips = [];
   state.tableScaleOverrides = {};
@@ -1582,6 +1878,249 @@ function wireEvents(): void {
   document.getElementById("close-snip-modal")?.addEventListener("click", () => {
     state.pendingSnipRegion = null;
     document.getElementById("snip-modal")?.classList.add("hidden");
+  });
+
+  // v1.4.0: Multi-Document PBC Binder (+ Add PDF to Binder & 2-PDF Conflict Demo — RT4-17 race-hardened!)
+  document.getElementById("add-binder-pdf")?.addEventListener("change", async (ev) => {
+    const input = ev.target as HTMLInputElement;
+    const file = input.files?.[0];
+    input.value = "";
+    if (!file || !state.xlsxBytes || !state.xlsxModel) return;
+    if (file.size > MAX_PDF_UPLOAD_BYTES) {
+      showErrorBanner(`PDF exceeds 50 MB client-side safety limit (${(file.size / 1048576).toFixed(1)} MB).`);
+      return;
+    }
+    const seqSnap = loadSeq;
+    try {
+      const pdfBytes = new Uint8Array(await file.arrayBuffer());
+      if (seqSnap !== loadSeq || !state.xlsxBytes || !state.xlsxModel) return;
+      // RT4-17: Pre-validate PDF.js load before committing to state.binderDocs!
+      const probeCopy = new Uint8Array(pdfBytes.byteLength);
+      probeCopy.set(pdfBytes);
+      const probeDoc = await pdfjsLib.getDocument({ data: probeCopy, isEvalSupported: false }).promise;
+      await probeDoc.destroy();
+      if (seqSnap !== loadSeq || !state.xlsxBytes || !state.xlsxModel) return;
+
+      const { pdfModel } = await runAuditInWorkerOrFallback(
+        pdfBytes,
+        state.xlsxBytes,
+        file.name,
+        state.xlsxModel.fileName,
+        "AUTO",
+      );
+      if (seqSnap !== loadSeq) return;
+      setWorkerProgress(false);
+      state.binderDocs.push({
+        fileName: file.name,
+        bytes: pdfBytes,
+        model: pdfModel,
+        manualSnips: [],
+        tableScaleOverrides: {},
+        signOffs: [],
+      });
+      await switchActiveBinderDoc(state.binderDocs.length - 1);
+    } catch (err) {
+      if (seqSnap === loadSeq) setWorkerProgress(false);
+      if (err instanceof WorkerSupersededError || seqSnap !== loadSeq) return;
+      showErrorBanner(`Failed adding PDF to binder: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  });
+
+  document.getElementById("demo-binder-btn")?.addEventListener("click", async () => {
+    let seqSnap = loadSeq;
+    try {
+      // Load Meridian Board Pack as Doc 1, then synthesize a contradicting Q4 Investor Memo PDF as Doc 2!
+      await loadSamplePack("meridian-board-pack");
+      seqSnap = loadSeq;
+      if (!state.xlsxBytes || !state.xlsxModel) return;
+      const doc2 = await PDFDocument.create();
+      const page = doc2.addPage([612, 792]);
+      const font = await doc2.embedFont(StandardFonts.Helvetica);
+      const bold = await doc2.embedFont(StandardFonts.HelveticaBold);
+      page.drawText("Meridian Cloud — Q4 2025 Investor Memo ($ in thousands)", { x: 40, y: 740, size: 12, font: bold });
+      page.drawText("Metric", { x: 40, y: 706, size: 10, font: bold });
+      page.drawText("Q4 2025", { x: 340, y: 706, size: 10, font: bold });
+      // Contradicts Board Deck's $48,250K Revenue (reports stale $47,800K!)
+      page.drawText("Total Revenue", { x: 40, y: 684, size: 10, font });
+      page.drawText("$47,800", { x: 340, y: 684, size: 10, font });
+      page.drawText("Cost of Revenue", { x: 40, y: 664, size: 10, font });
+      page.drawText("$12,500", { x: 340, y: 664, size: 10, font });
+      page.drawText("Gross Profit", { x: 40, y: 644, size: 10, font: bold });
+      page.drawText("$35,300", { x: 340, y: 644, size: 10, font: bold });
+      const doc2Bytes = new Uint8Array(await doc2.save());
+      if (seqSnap !== loadSeq || !state.xlsxBytes || !state.xlsxModel) return;
+
+      const { pdfModel: doc2Model } = await runAuditInWorkerOrFallback(
+        doc2Bytes,
+        state.xlsxBytes,
+        "Meridian_Q4_Investor_Memo.pdf",
+        state.xlsxModel.fileName,
+        "US",
+      );
+      if (seqSnap !== loadSeq) return;
+      setWorkerProgress(false);
+      // RT4-17: Prevent duplicate demo doc on rapid double-click
+      if (!state.binderDocs.some((d) => d.fileName === "Meridian_Q4_Investor_Memo.pdf")) {
+        state.binderDocs.push({
+          fileName: "Meridian_Q4_Investor_Memo.pdf",
+          bytes: doc2Bytes,
+          model: doc2Model,
+          manualSnips: [],
+          tableScaleOverrides: {},
+          signOffs: [],
+        });
+      }
+      renderBinderPanel();
+    } catch (err) {
+      if (seqSnap === loadSeq) setWorkerProgress(false);
+      if (err instanceof WorkerSupersededError || seqSnap !== loadSeq) return;
+      showErrorBanner(`2-PDF Binder demo failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  });
+
+  document.getElementById("export-binder-xlsx-btn")?.addEventListener("click", () => {
+    if (!state.xlsxBytes || !state.xlsxModel || !state.binderReport) return;
+    try {
+      const out = isZipBinary(state.xlsxBytes)
+        ? exportBinderAuditedXlsx(state.xlsxBytes, state.binderReport)
+        : exportBinderAuditedXlsxFromModel(state.xlsxModel, state.binderReport);
+      triggerDownload(
+        out,
+        `Crossfoot_Binder_${state.binderReport.xlsxFileName.replace(/\.(?:csv|tsv)$/i, ".xlsx")}`,
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      );
+    } catch (err) {
+      showErrorBanner(`Binder Excel export failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  });
+
+  document.getElementById("copy-binder-memo-btn")?.addEventListener("click", async () => {
+    if (!state.binderReport) return;
+    const md = buildBinderMemoMarkdown(state.binderReport);
+    let copied = false;
+    try {
+      await navigator.clipboard.writeText(md);
+      copied = true;
+    } catch {
+      triggerDownload(md, "Crossfoot_Binder_Memo.md", "text/markdown");
+    }
+    const btn = document.getElementById("copy-binder-memo-btn");
+    if (btn) {
+      btn.textContent = copied ? "Binder Memo Copied ✓" : "Saved .md";
+      setTimeout(() => {
+        btn.textContent = "Copy Binder Memo";
+      }, 2000);
+    }
+  });
+
+  // v1.4.0: Full-Workbook Excel Cell / Label Search & Jump (RT4-19 hardened!)
+  document.getElementById("xlsx-search-input")?.addEventListener("keydown", (ev) => {
+    const inp = ev.target as HTMLInputElement;
+    if (ev.key === "Escape") {
+      inp.value = "";
+      inp.blur();
+      return;
+    }
+    if (ev.key !== "Enter" || !state.xlsxModel) return;
+    ev.preventDefault();
+    const rawQ = inp.value.trim();
+    const q = rawQ.toLowerCase();
+    if (!q) return;
+
+    const jumpToCell = (sheetName: string, col: number, row: number, addr: string) => {
+      hideErrorBanner();
+      state.activeSheetName = sheetName;
+      state.xlsxRowWindowStart = Math.max(1, row - 25);
+      state.xlsxColWindowStart = Math.max(1, col - 4);
+      renderSheetTabs();
+      renderExcelGrid();
+      updateFormulaBar(sheetName, addr);
+      drawSingleFocusLaser();
+      document
+        .querySelector<HTMLElement>(`.xlsx-cell[data-cell-addr="${cssEscapeSafe(`${sheetName}!${addr}`)}"]`)
+        ?.scrollIntoView({ block: "center", inline: "center" });
+    };
+
+    // 1. Direct address match (`B11` or `P&L!B11`) — RT4-19: never hijack fiscal period tokens (`Q4`, `FY25`, `H2`, `ARR1`, `EPS1`)!
+    const directRef = parseCellRef(rawQ.toUpperCase());
+    if (directRef) {
+      const targetSheet = directRef.sheet
+        ? state.xlsxModel.sheets.find((s) => s.name.toLowerCase() === directRef.sheet!.toLowerCase())
+        : state.xlsxModel.sheets.find((s) => s.name === state.activeSheetName) ?? state.xlsxModel.sheets[0];
+      const isAmbiguousFinancialToken = !directRef.sheet && /^(?:q[1-4]|h[1-2]|fy\d{2,4}|arr\d+|eps\d+)$/i.test(rawQ);
+      if (targetSheet && !isAmbiguousFinancialToken) {
+        const addr = formatCellAddress(directRef.col, directRef.row);
+        if (directRef.sheet || targetSheet.cells.has(addr) || (directRef.col <= targetSheet.colCount && directRef.row <= targetSheet.rowCount)) {
+          jumpToCell(targetSheet.name, directRef.col, directRef.row, addr);
+          return;
+        }
+      }
+    }
+
+    // 2. Search across ALL sheets by address, label, formula, raw cachedValue, OR formatted display text!
+    for (const sh of state.xlsxModel.sheets) {
+      for (const cell of sh.cells.values()) {
+        const displayVal = formatExcelCellDisplay(cell);
+        const hay = `${cell.address} ${cell.rowLabel ?? ""} ${cell.formula ?? ""} ${String(cell.cachedValue ?? "")} ${displayVal}`.toLowerCase();
+        if (hay.includes(q)) {
+          jumpToCell(sh.name, cell.col, cell.row, cell.address);
+          return;
+        }
+      }
+    }
+    showErrorBanner(`No Excel cell matched "${rawQ}" across ${state.xlsxModel.sheets.length} sheet(s).`);
+  });
+
+  // v1.4.0: Batch Sign-Off ("Approve All Verified (Green)") requiring real reviewer initials! (RT4-20: includes GREEN footingChecks!)
+  document.getElementById("batch-approve-btn")?.addEventListener("click", () => {
+    if (!state.report) return;
+    const initialsInput = document.getElementById("signoff-initials") as HTMLInputElement | null;
+    const initials = (initialsInput?.value.trim() ?? "").toUpperCase().slice(0, 6);
+    if (!initials) {
+      showErrorBanner("Enter your reviewer initials before running Batch Approve All Verified.");
+      initialsInput?.focus();
+      return;
+    }
+    const existingIds = new Set(state.signOffs.map((s) => s.findingId));
+    const nowIso = new Date().toISOString();
+    let added = 0;
+    for (const t of state.report.tieOuts) {
+      if (t.severity === "GREEN" && !existingIds.has(t.id)) {
+        state.signOffs.push({
+          findingId: t.id,
+          decision: "APPROVED",
+          initials,
+          note: `Batch-approved (${t.classification})`,
+          timestampIso: nowIso,
+        });
+        existingIds.add(t.id);
+        added++;
+      }
+    }
+    for (const f of state.report.footingChecks) {
+      if (f.severity === "GREEN" && !existingIds.has(f.id)) {
+        state.signOffs.push({
+          findingId: f.id,
+          decision: "APPROVED",
+          initials,
+          note: `Batch-approved (${f.kind})`,
+          timestampIso: nowIso,
+        });
+        existingIds.add(f.id);
+        added++;
+      }
+    }
+    state.report.signOffs = [...state.signOffs];
+    saveActiveBinderDocScopedState();
+    hideErrorBanner();
+    renderFindingsList(state.report);
+    const btn = document.getElementById("batch-approve-btn");
+    if (btn) {
+      btn.textContent = added > 0 ? `Approved ${added} ✓` : "All Verified Signed";
+      setTimeout(() => {
+        btn.textContent = "Approve All Verified";
+      }, 2200);
+    }
   });
 
   // File uploads (100% local in-browser FileReader / arrayBuffer! RT-20 size caps + reset + RT2-22 value clear!)
@@ -1808,6 +2347,7 @@ function wireEvents(): void {
       preparedBy: (document.getElementById("eng-preparer") as HTMLInputElement | null)?.value.trim() || undefined,
     };
     if (state.report) state.report.engagement = { ...state.engagement };
+    if (state.binderReport) state.binderReport.engagement = { ...state.engagement };
   };
   document.getElementById("eng-client")?.addEventListener("input", syncEngagement);
   document.getElementById("eng-period")?.addEventListener("input", syncEngagement);
@@ -2054,7 +2594,8 @@ function wireEvents(): void {
   document.getElementById("export-html-btn")?.addEventListener("click", () => {
     if (!state.report) return;
     try {
-      const html = buildOfflineReviewerHtml(state.report);
+      const evidenceCrops = captureVisiblePageEvidenceCrops();
+      const html = buildOfflineReviewerHtml(state.report, { evidenceCrops });
       triggerDownload(html, `Crossfoot_Workpaper_${state.report.pdfFileName.replace(/\.pdf$/i, "")}.html`, "text/html");
     } catch (err) {
       showErrorBanner(`Offline HTML export failed: ${err instanceof Error ? err.message : String(err)}`);
@@ -2087,11 +2628,12 @@ function wireEvents(): void {
     }
   });
 
-  // Zero-Knowledge AES-256-GCM .cfoot.enc Export & Decrypt + Local IndexedDB History (RT2-10, RT2-13!)
+  // Zero-Knowledge AES-256-GCM .cfoot.enc Export (with embedded cropped PDF evidence thumbnails!) & Decrypt
   document.getElementById("export-enc-btn")?.addEventListener("click", async () => {
     if (!state.report) return;
     try {
-      const pack = await encryptWorkpaperPack(state.report);
+      const evidenceCrops = captureVisiblePageEvidenceCrops();
+      const pack = await encryptWorkpaperPack(state.report, { evidenceCrops });
       const fname = `Crossfoot_${state.report.pdfFileName.replace(/\.pdf$/i, "")}.cfoot.enc`;
       triggerDownload(pack.fileBytes, fname, "application/octet-stream");
       let copied = false;
