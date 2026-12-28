@@ -759,7 +759,13 @@ export function evaluateAst(node: ExprNode, ctx: EvalContext): EvalResult {
         if (rn === 0) return { status: "ERROR", errorCode: "#DIV/0!" };
         return { status: "OK", value: ln / rn };
       }
-      if (node.op === "^") return { status: "OK", value: Math.pow(ln, rn) };
+      if (node.op === "^") {
+        // RT3-06 & RT3-07: Excel 0^0 -> #NUM! and overflow/NaN -> #NUM!
+        if (ln === 0 && rn === 0) return { status: "ERROR", errorCode: "#NUM!" };
+        const res = Math.pow(ln, rn);
+        if (!Number.isFinite(res)) return { status: "ERROR", errorCode: "#NUM!" };
+        return { status: "OK", value: res };
+      }
       return { status: "UNSUPPORTED", reason: `Unsupported operator ${node.op}` };
     }
     case "call":
@@ -1007,6 +1013,152 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
         sum += prod;
       }
       return { status: "OK", value: sum };
+    }
+    case "PRODUCT": {
+      // RT3-06 & RT3-08: Excel requires >= 1 arg; direct scalar args coerce/error on bad text, ranges skip text/blanks!
+      if (args.length < 1) return { status: "ERROR", errorCode: "#VALUE!" };
+      let prod = 1;
+      let count = 0;
+      for (const a of args) {
+        if (a.kind === "range") {
+          const r = collectRangeCells(a, ctx);
+          if (r.status !== "OK") return r;
+          for (const v of r.values) {
+            if (typeof v === "number" && Number.isFinite(v)) {
+              prod *= v;
+              count++;
+            }
+          }
+        } else {
+          const r = evaluateAst(a, ctx);
+          if (r.status !== "OK") return r;
+          const n = toArithNum(r.value);
+          if (Number.isNaN(n)) return { status: "ERROR", errorCode: "#VALUE!" };
+          prod *= n;
+          count++;
+        }
+      }
+      if (!Number.isFinite(prod)) return { status: "ERROR", errorCode: "#NUM!" };
+      return { status: "OK", value: count === 0 ? 0 : prod };
+    }
+    case "POWER": {
+      if (args.length < 2) return { status: "ERROR", errorCode: "#VALUE!" };
+      const b = evaluateAst(args[0]!, ctx);
+      if (b.status !== "OK") return b;
+      const e = evaluateAst(args[1]!, ctx);
+      if (e.status !== "OK") return e;
+      const bn = toArithNum(b.value);
+      const en = toArithNum(e.value);
+      if (Number.isNaN(bn) || Number.isNaN(en)) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (bn === 0 && en === 0) return { status: "ERROR", errorCode: "#NUM!" };
+      const res = Math.pow(bn, en);
+      if (!Number.isFinite(res)) return { status: "ERROR", errorCode: "#NUM!" };
+      return { status: "OK", value: res };
+    }
+    case "SQRT": {
+      if (args.length < 1) return { status: "ERROR", errorCode: "#VALUE!" };
+      const a = evaluateAst(args[0]!, ctx);
+      if (a.status !== "OK") return a;
+      const n = toArithNum(a.value);
+      if (Number.isNaN(n)) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (n < 0) return { status: "ERROR", errorCode: "#NUM!" };
+      return { status: "OK", value: Math.sqrt(n) };
+    }
+    case "MOD": {
+      if (args.length < 2) return { status: "ERROR", errorCode: "#VALUE!" };
+      const a = evaluateAst(args[0]!, ctx);
+      if (a.status !== "OK") return a;
+      const b = evaluateAst(args[1]!, ctx);
+      if (b.status !== "OK") return b;
+      const n = toArithNum(a.value);
+      const d = toArithNum(b.value);
+      if (Number.isNaN(n) || Number.isNaN(d)) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (d === 0) return { status: "ERROR", errorCode: "#DIV/0!" };
+      // Excel MOD matches divisor sign: n - d * floor(n / d); guard overflow (RT3-06!)
+      const res = n - d * Math.floor(n / d);
+      if (!Number.isFinite(res)) return { status: "ERROR", errorCode: "#NUM!" };
+      return { status: "OK", value: res };
+    }
+    case "SIGN": {
+      if (args.length < 1) return { status: "ERROR", errorCode: "#VALUE!" };
+      const a = evaluateAst(args[0]!, ctx);
+      if (a.status !== "OK") return a;
+      const n = toArithNum(a.value);
+      if (Number.isNaN(n)) return { status: "ERROR", errorCode: "#VALUE!" };
+      return { status: "OK", value: n > 0 ? 1 : n < 0 ? -1 : 0 };
+    }
+    case "NPV": {
+      if (args.length < 2) return { status: "ERROR", errorCode: "#VALUE!" };
+      const rRes = evaluateAst(args[0]!, ctx);
+      if (rRes.status !== "OK") return rRes;
+      const rate = toArithNum(rRes.value);
+      if (Number.isNaN(rate)) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (rate === -1) return { status: "ERROR", errorCode: "#DIV/0!" };
+      // RT3-08: Direct scalar args coerce/error on non-numeric text; ranges skip text/blanks!
+      const cfNums: number[] = [];
+      for (const a of args.slice(1)) {
+        if (a.kind === "range") {
+          const r = collectRangeCells(a, ctx);
+          if (r.status !== "OK") return r;
+          for (const v of r.values) {
+            if (typeof v === "number" && Number.isFinite(v)) cfNums.push(v);
+          }
+        } else {
+          const r = evaluateAst(a, ctx);
+          if (r.status !== "OK") return r;
+          const n = toArithNum(r.value);
+          if (Number.isNaN(n)) return { status: "ERROR", errorCode: "#VALUE!" };
+          cfNums.push(n);
+        }
+      }
+      let npv = 0;
+      for (let i = 0; i < cfNums.length; i++) {
+        npv += cfNums[i]! / Math.pow(1 + rate, i + 1);
+      }
+      if (!Number.isFinite(npv)) return { status: "ERROR", errorCode: "#NUM!" };
+      return { status: "OK", value: npv };
+    }
+    case "PMT": {
+      if (args.length < 3) return { status: "ERROR", errorCode: "#VALUE!" };
+      const rRes = evaluateAst(args[0]!, ctx);
+      if (rRes.status !== "OK") return rRes;
+      const nRes = evaluateAst(args[1]!, ctx);
+      if (nRes.status !== "OK") return nRes;
+      const pvRes = evaluateAst(args[2]!, ctx);
+      if (pvRes.status !== "OK") return pvRes;
+      let fv = 0;
+      if (args[3]) {
+        const fvRes = evaluateAst(args[3]!, ctx);
+        if (fvRes.status !== "OK") return fvRes;
+        fv = toArithNum(fvRes.value);
+      }
+      let pmtType = 0;
+      if (args[4]) {
+        const tRes = evaluateAst(args[4]!, ctx);
+        if (tRes.status !== "OK") return tRes;
+        const tNum = toArithNum(tRes.value);
+        if (Number.isNaN(tNum)) return { status: "ERROR", errorCode: "#VALUE!" };
+        pmtType = tNum !== 0 ? 1 : 0;
+      }
+      const rate = toArithNum(rRes.value);
+      const nper = toArithNum(nRes.value);
+      const pv = toArithNum(pvRes.value);
+      if (Number.isNaN(rate) || Number.isNaN(nper) || Number.isNaN(pv) || Number.isNaN(fv)) {
+        return { status: "ERROR", errorCode: "#VALUE!" };
+      }
+      if (nper === 0) return { status: "ERROR", errorCode: "#DIV/0!" };
+      if (rate === 0) {
+        const res = -(pv + fv) / nper;
+        return Number.isFinite(res) ? { status: "OK", value: res } : { status: "ERROR", errorCode: "#NUM!" };
+      }
+      // RT3-06: Guard rate <= -1, tiny-rate underflow (pvif === 1), and non-finite overflow -> #NUM!
+      if (rate <= -1) return { status: "ERROR", errorCode: "#NUM!" };
+      const pvif = Math.pow(1 + rate, nper);
+      if (!Number.isFinite(pvif) || pvif === 1) return { status: "ERROR", errorCode: "#NUM!" };
+      const pmt = (rate / (pvif - 1)) * -(pv * pvif + fv);
+      const finalPmt = pmtType === 1 ? pmt / (1 + rate) : pmt;
+      if (!Number.isFinite(finalPmt)) return { status: "ERROR", errorCode: "#NUM!" };
+      return { status: "OK", value: finalPmt };
     }
     case "CHOOSE": {
       if (args.length < 2) return { status: "ERROR", errorCode: "#VALUE!" };

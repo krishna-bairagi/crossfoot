@@ -1,6 +1,6 @@
 {
   "name": "crossfoot",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "private": true,
   "type": "module",
   "workspaces": [
@@ -19,6 +19,7 @@
     "typecheck": "tsc --noEmit",
     "test": "bun test",
     "build:web": "bun build apps/web/src/main.ts --outfile apps/web/public/main.js --target browser --minify && bun build apps/web/src/audit.worker.ts --outfile apps/web/public/audit.worker.js --target browser --minify && cp node_modules/pdfjs-dist/build/pdf.worker.min.mjs apps/web/public/pdf.worker.min.mjs",
+    "cli": "bun run packages/cli/src/index.ts",
     "dev": "bun run scripts/dev-server.ts"
   }
 }

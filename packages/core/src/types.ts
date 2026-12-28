@@ -3,7 +3,7 @@
  * Rounding-Interval Proofs, PDF Spatial Geometry, XLSX AST Audit & Tie-Out.
  */
 
-export const CROSSFOOT_VERSION = "1.2.0";
+export const CROSSFOOT_VERSION = "1.3.0";
 
 /** Fixed-point BigInt scale: 1.000000 = 1_000_000n micro-units (zero IEEE-754 drift). */
 export const DECIMAL_SCALE = 1_000_000n;
@@ -235,7 +235,12 @@ export interface TieOutResult {
 export interface FootingCheckResult {
   id: string;
   severity: AuditSeverity;
-  kind: "VERTICAL_FOOTING" | "BALANCE_SHEET_IDENTITY" | "CASH_FLOW_TIE" | "INCOME_STATEMENT_IDENTITY";
+  kind:
+    | "VERTICAL_FOOTING"
+    | "HORIZONTAL_CROSSFOOT"
+    | "BALANCE_SHEET_IDENTITY"
+    | "CASH_FLOW_TIE"
+    | "INCOME_STATEMENT_IDENTITY";
   page: number;
   tableId?: string;
   title: string;
@@ -270,6 +275,13 @@ export interface MappingRecipe {
   entries: MappingRecipeEntry[];
 }
 
+export interface EngagementMetadata {
+  clientName?: string;
+  engagementPeriod?: string;
+  preparedBy?: string;
+  reviewer?: string;
+}
+
 export interface CrossfootAuditOptions {
   roundingMode?: RoundingMode;
   locale?: NumberLocale;
@@ -279,6 +291,7 @@ export interface CrossfootAuditOptions {
   materialityBps?: number;
   /** Optional interactive per-table scale overrides keyed by `table.id` (e.g. `{ "p1_t1": 1000n }`) */
   tableScaleOverrides?: Record<string, bigint>;
+  engagement?: EngagementMetadata;
   recipe?: MappingRecipe;
   manualSnips?: Array<{
     id: string;
@@ -303,6 +316,7 @@ export interface CrossfootReport {
   xlsxSha256Hex: string;
   isScannedPdf: boolean;
   scannedPages: number[];
+  engagement?: EngagementMetadata;
   summary: {
     totalChecks: number;
     redBreaks: number;

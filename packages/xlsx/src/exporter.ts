@@ -259,13 +259,33 @@ export function buildCleanXlsxBytes(sheets: SimpleSheetInput[]): Uint8Array {
 }
 
 function buildAuditSheetRows(report: CrossfootReport): SimpleSheetInput["rows"] {
+  const totalDataRows = report.tieOuts.length + report.footingChecks.length + report.xlsxFindings.length;
+  const lastRow = Math.max(8, 7 + totalDataRows);
   const auditRows: SimpleSheetInput["rows"] = [
-    ["Crossfoot Tie-Out Workpaper", `v${report.toolVersion}`, "Rounding Mode:", report.roundingMode],
-    ["PDF Source:", report.pdfFileName, "PDF SHA-256:", report.pdfSha256Hex.slice(0, 24)],
-    ["Excel Model:", report.xlsxFileName, "Excel SHA-256:", report.xlsxSha256Hex.slice(0, 24)],
-    ["Red Breaks", report.summary.redBreaks, "Amber Reviews", report.summary.amberReviews, "Verified / Rounding OK", report.summary.greenVerified],
+    [
+      "Crossfoot Tie-Out Workpaper",
+      `v${report.toolVersion}`,
+      "Client / Entity:",
+      report.engagement?.clientName || "—",
+      "Period:",
+      report.engagement?.engagementPeriod || "—",
+      "Prepared By:",
+      report.engagement?.preparedBy || "—",
+    ],
+    ["PDF Source:", report.pdfFileName, "PDF SHA-256:", report.pdfSha256Hex.slice(0, 24), "Rounding Mode:", report.roundingMode],
+    ["Excel Model:", report.xlsxFileName, "Excel SHA-256:", report.xlsxSha256Hex.slice(0, 24), "Materiality:", formatMicroMoney(report.materialityMicro)],
+    [
+      "Red Breaks",
+      { formula: `=COUNTIF(B8:B${lastRow},"RED")`, cachedValue: report.summary.redBreaks },
+      "Amber Reviews",
+      { formula: `=COUNTIF(B8:B${lastRow},"AMBER")`, cachedValue: report.summary.amberReviews },
+      "Verified / Rounding OK",
+      { formula: `=COUNTIF(B8:B${lastRow},"GREEN")`, cachedValue: report.summary.greenVerified },
+    ],
     [],
     ["ID", "Severity", "Classification", "Line Item", "PDF Page", "PDF Raw", "Excel Ref", "Excel Formula", "Mathematical Proof", "Reviewer Sign-Off"],
+    // Row 7 spacer / filter anchor
+    ["---", "---", "---", "---", "---", "---", "---", "---", "---", "---"],
   ];
 
   const signOffById = new Map(report.signOffs.map((s) => [s.findingId, s]));
@@ -318,14 +338,26 @@ function buildAuditSheetRows(report: CrossfootReport): SimpleSheetInput["rows"] 
     ]);
   }
 
-  const lastDataRow = Math.max(7, auditRows.length);
+  const lastDataRow = Math.max(8, auditRows.length);
   auditRows.push([]);
   auditRows.push([
     "LIVE CHECK",
-    { formula: `=COUNTIF(B7:B${lastDataRow},"RED")`, cachedValue: report.summary.redBreaks },
+    { formula: `=COUNTIF(B8:B${lastDataRow},"RED")`, cachedValue: report.summary.redBreaks },
     "Automated mathematical tie-out — not a GAAP audit opinion or attestation.",
   ]);
   return auditRows;
+}
+
+function allocateUniqueAuditSheetName(existingNames: Iterable<string>): string {
+  // RT3-09: Case-insensitive deduplication (Excel sheet names are case-insensitive, max 31 chars!)
+  const lowerSet = new Set<string>();
+  for (const n of existingNames) lowerSet.add(n.toLowerCase());
+  let name = "_Crossfoot_Audit";
+  let suffix = 2;
+  while (lowerSet.has(name.toLowerCase())) {
+    name = `_Crossfoot_Audit_${suffix++}`.slice(0, 31);
+  }
+  return name;
 }
 
 /** Fallback `.xlsx` exporter when source model was uploaded as CSV/TSV (RT-05: ZERO crash!). */
@@ -359,7 +391,8 @@ export function exportAuditedXlsxFromModel(
     }
     return { name: sh.name.slice(0, 31), rows };
   });
-  sheets.push({ name: "_Crossfoot_Audit", rows: buildAuditSheetRows(report) });
+  const auditName = allocateUniqueAuditSheetName(sheets.map((s) => s.name));
+  sheets.push({ name: auditName, rows: buildAuditSheetRows(report) });
   return buildCleanXlsxBytes(sheets);
 }
 
@@ -417,12 +450,8 @@ export function exportSurgicalAuditedXlsx(
   const newSheetId = maxSheetId + 1;
   const newRid = `rId${maxRid + 1}`;
 
-  // RT-05: Deterministic unique sheet name <= 31 chars
-  let auditSheetName = "_Crossfoot_Audit";
-  let suffixNum = 2;
-  while (existingNames.has(auditSheetName)) {
-    auditSheetName = `_Crossfoot_Audit_${suffixNum++}`.slice(0, 31);
-  }
+  // RT-05 & RT3-09: Case-insensitive unique sheet name <= 31 chars
+  const auditSheetName = allocateUniqueAuditSheetName(existingNames);
 
   files[newSheetPath] = TEXT_ENCODER.encode(buildWorksheetXmlFromRows(auditRows));
 

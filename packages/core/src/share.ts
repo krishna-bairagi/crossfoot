@@ -418,3 +418,120 @@ export function parseMappingRecipeJson(raw: string): MappingRecipe | null {
     return null;
   }
 }
+
+
+/** Sanitize untrusted strings for Markdown headings, table cells, and code spans (RT3-10!). */
+function escMdCell(raw: string): string {
+  return raw
+    .replace(/[\r\n]+/g, " ")
+    .replace(/\|/g, "\\|")
+    .replace(/`/g, "'")
+    .trim();
+}
+
+function escMdInline(raw: string): string {
+  return raw
+    .replace(/[\r\n]+/g, " ")
+    .replace(/`/g, "'")
+    .trim();
+}
+
+/**
+ * Board- & Slack-Ready Executive Exception Memo in crisp Markdown (v1.3.0 — RT3-10 & RT3-11 hardened!).
+ */
+export function buildExecutiveMemoMarkdown(report: CrossfootReport): string {
+  const signOffMap = new Map<string, ReviewerSignOff>();
+  for (const s of report.signOffs) signOffMap.set(s.findingId, s);
+  const tieById = new Map(report.tieOuts.map((t) => [t.id, t]));
+
+  const lines: string[] = [];
+  const client = report.engagement?.clientName ? escMdInline(report.engagement.clientName) : "";
+  const period = report.engagement?.engagementPeriod ? escMdInline(report.engagement.engagementPeriod) : "";
+  const prep = report.engagement?.preparedBy ? escMdInline(report.engagement.preparedBy) : "";
+
+  lines.push(`# Crossfoot Financial Tie-Out Exception Memo${client ? ` — ${client}` : ""}`);
+  lines.push("");
+  if (period || prep) {
+    lines.push(
+      `**Engagement:** ${[client || "General Audit", period, prep ? `Prepared by ${prep}` : ""].filter(Boolean).join(" · ")}`,
+    );
+  }
+  lines.push(`- **PDF Source:** \`${escMdInline(report.pdfFileName)}\` (SHA-256: \`${report.pdfSha256Hex.slice(0, 16)}...\`)`);
+  lines.push(`- **Excel Model:** \`${escMdInline(report.xlsxFileName)}\` (SHA-256: \`${report.xlsxSha256Hex.slice(0, 16)}...\`)`);
+  lines.push(
+    `- **Policy:** Rounding = \`${report.roundingMode}\` | Materiality = ${formatMicroMoney(report.materialityMicro)} | Generated = ${report.generatedAtIso}`,
+  );
+  lines.push(
+    `- **Summary:** **${report.summary.redBreaks} Red Breaks** (${formatMicroMoney(report.summary.totalMaterialVarianceMicro, { compact: true })} material variance) · **${report.summary.amberReviews} Amber Reviews** · **${report.summary.greenVerified} Verified** (${report.summary.roundingCompatibleCount} rounding-plausible) · **${report.summary.xlsxStructuralIssues} Excel AST Risks**`,
+  );
+  lines.push("");
+
+  // RT3-11: Keep FLAGGED_FOR_CLIENT RED breaks in Open Breaks (only APPROVED / DISMISSED clear an item!)
+  const openBreaks = report.tieOuts.filter((t) => {
+    if (t.severity !== "RED") return false;
+    const so = signOffMap.get(t.id);
+    return !so || so.decision === "FLAGGED_FOR_CLIENT";
+  });
+  if (openBreaks.length > 0) {
+    lines.push("## Open Unresolved Material Breaks");
+    lines.push("| ID | Line Item | PDF (Page) | Excel Ref | Status | Mathematical Proof |");
+    lines.push("| --- | --- | --- | --- | --- | --- |");
+    for (const t of openBreaks) {
+      const ex = t.excelSheet && t.excelAddress ? `${t.excelSheet}!${t.excelAddress}` : "—";
+      const so = signOffMap.get(t.id);
+      const status = so ? `FLAGGED (${escMdCell(so.initials)})` : "OPEN";
+      const lbl = `${t.label}${t.period ? ` (${t.period})` : ""}`;
+      lines.push(
+        `| \`${escMdCell(t.id)}\` | ${escMdCell(lbl)} | ${escMdCell(t.pdfRaw)} (p.${t.pdfPage}) | \`${escMdCell(ex)}\` | ${status} | ${escMdCell(t.proofSummary)} |`,
+      );
+    }
+    lines.push("");
+  }
+
+  // RT3-11: Include AMBER tie-out reviews (SIGN_FLIP, UNMATCHED_PDF, ROUNDING_TIEBREAK_BOUNDARY, IMMATERIAL_VARIANCE)
+  const amberTies = report.tieOuts.filter((t) => t.severity === "AMBER");
+  if (amberTies.length > 0) {
+    lines.push("## Amber Tie-Out Reviews (Sign Flips, Tie-Break Boundaries & Unmatched)");
+    for (const t of amberTies) {
+      const ex = t.excelSheet && t.excelAddress ? `${t.excelSheet}!${t.excelAddress}` : "UNMATCHED";
+      lines.push(
+        `- **[AMBER] \`${escMdInline(t.id)}\`** (p.${t.pdfPage}) ${escMdInline(t.label)} (${escMdInline(t.pdfRaw)} ↔ \`${escMdInline(ex)}\`): ${escMdInline(t.proofSummary)}`,
+      );
+    }
+    lines.push("");
+  }
+
+  const badFootings = report.footingChecks.filter((f) => f.severity !== "GREEN");
+  if (badFootings.length > 0) {
+    lines.push("## PDF Footing, Horizontal Crossfoot & Accounting Identity Exceptions");
+    for (const f of badFootings) {
+      lines.push(`- **[${f.severity}] \`${escMdInline(f.id)}\`** (p.${f.page}) ${escMdInline(f.title)}: ${escMdInline(f.proofSummary)}`);
+    }
+    lines.push("");
+  }
+
+  if (report.xlsxFindings.length > 0) {
+    lines.push("## Excel Formula AST & Structural Risks");
+    for (const x of report.xlsxFindings) {
+      lines.push(
+        `- **[${x.severity}] \`${escMdInline(x.id)}\`** \`${escMdInline(x.sheet)}!${escMdInline(x.address)}\` — ${escMdInline(x.title)}: ${escMdInline(x.detail)}`,
+      );
+    }
+    lines.push("");
+  }
+
+  if (report.signOffs.length > 0) {
+    lines.push("## Reviewer Sign-Off Audit Trail");
+    for (const so of report.signOffs) {
+      const tie = tieById.get(so.findingId);
+      const ctxLabel = tie ? ` (${escMdInline(tie.label)})` : "";
+      lines.push(
+        `- \`${escMdInline(so.findingId)}\`${ctxLabel}: **${so.decision}** by **${escMdInline(so.initials)}** (${so.timestampIso}) — ${escMdInline(so.note)}`,
+      );
+    }
+    lines.push("");
+  }
+
+  lines.push(`_Generated locally by Crossfoot v${report.toolVersion} (zero-upload verification; automated tie-out, not a GAAP audit opinion)._`);
+  return lines.join("\n");
+}

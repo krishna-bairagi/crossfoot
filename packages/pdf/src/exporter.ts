@@ -130,8 +130,70 @@ export async function exportTickmarkedPdf(
     });
   }
 
+  const signOffById = new Map(report.signOffs.map((s) => [s.findingId, s]));
+  const openRedCount = report.tieOuts.filter((t) => t.severity === "RED" && !signOffById.has(t.id)).length;
+  const signedCount = report.signOffs.length;
+
   let memoPage = pdfDoc.addPage([612, 792]);
-  let cursorY = 748;
+  // Institutional navy header banner
+  memoPage.drawRectangle({
+    x: 0,
+    y: 724,
+    width: 612,
+    height: 68,
+    color: rgb(0.06, 0.09, 0.16),
+  });
+  const clientTitle = report.engagement?.clientName?.trim()
+    ? `CROSSFOOT EXCEPTION MEMO — ${report.engagement.clientName.trim().toUpperCase()}`
+    : "CROSSFOOT — PARTNER TIE-OUT EXCEPTION MEMO";
+  memoPage.drawText(sanitizePdfAscii(clientTitle).slice(0, 74), {
+    x: 42,
+    y: 758,
+    size: 13.5,
+    font: fontBold,
+    color: rgb(0.97, 0.98, 1),
+  });
+  const engSub = [
+    report.engagement?.engagementPeriod ? `Period: ${report.engagement.engagementPeriod}` : null,
+    report.engagement?.preparedBy ? `Prepared by: ${report.engagement.preparedBy}` : null,
+    `Policy: ${report.roundingMode}`,
+    `Materiality: ${formatMicroMoney(report.materialityMicro)}`,
+    `Crossfoot v${report.toolVersion}`,
+  ]
+    .filter(Boolean)
+    .join("  |  ");
+  memoPage.drawText(sanitizePdfAscii(engSub).slice(0, 102), {
+    x: 42,
+    y: 738,
+    size: 8,
+    font,
+    color: rgb(0.72, 0.82, 0.96),
+  });
+
+  // 4-column executive KPI bar
+  const kpiBoxes: Array<[string, string, ReturnType<typeof rgb>]> = [
+    ["RED BREAKS (OPEN)", `${report.summary.redBreaks} (${openRedCount} open)`, rgb(0.82, 0.14, 0.14)],
+    ["AMBER REVIEWS", String(report.summary.amberReviews), rgb(0.8, 0.44, 0.02)],
+    ["VERIFIED / OK", String(report.summary.greenVerified), rgb(0.02, 0.55, 0.38)],
+    ["SIGNED-OFF / VAR", `${signedCount} | ${formatMicroMoney(report.summary.totalMaterialVarianceMicro, { compact: true })}`, rgb(0.11, 0.25, 0.68)],
+  ];
+  kpiBoxes.forEach(([lbl, val, col], i) => {
+    const bx = 42 + i * 134;
+    memoPage.drawRectangle({
+      x: bx,
+      y: 668,
+      width: 126,
+      height: 44,
+      color: rgb(0.97, 0.98, 0.99),
+      borderColor: rgb(0.84, 0.88, 0.92),
+      borderWidth: 0.8,
+    });
+    memoPage.drawRectangle({ x: bx, y: 709, width: 126, height: 3, color: col });
+    memoPage.drawText(sanitizePdfAscii(lbl), { x: bx + 6, y: 697, size: 6.5, font: fontBold, color: rgb(0.35, 0.42, 0.5) });
+    memoPage.drawText(sanitizePdfAscii(val).slice(0, 22), { x: bx + 6, y: 678, size: 10.5, font: fontBold, color: col });
+  });
+
+  let cursorY = 650;
 
   const drawLine = (
     text: string,
@@ -152,18 +214,13 @@ export async function exportTickmarkedPdf(
     cursorY -= size + 5;
   };
 
-  drawLine("CROSSFOOT — EXECUTIVE TIE-OUT EXCEPTION MEMO", { bold: true, size: 14, color: rgb(0.11, 0.25, 0.68) });
   drawLine(
-    `PDF: ${report.pdfFileName} (${report.pdfSha256Hex.slice(0, 12)})  |  Model: ${report.xlsxFileName} (${report.xlsxSha256Hex.slice(0, 12)})`,
-    { size: 8, color: rgb(0.35, 0.42, 0.5) },
+    `PDF Source: ${report.pdfFileName} (SHA-256 ${report.pdfSha256Hex.slice(0, 16)}...)  |  Excel: ${report.xlsxFileName} (SHA-256 ${report.xlsxSha256Hex.slice(0, 16)}...)`,
+    { size: 7.8, color: rgb(0.35, 0.42, 0.5) },
   );
-  drawLine(
-    `Rounding: ${report.roundingMode}  |  Red Breaks: ${report.summary.redBreaks}  |  Amber Reviews: ${report.summary.amberReviews}  |  Verified: ${report.summary.greenVerified}  |  Material Variance: ${formatMicroMoney(report.summary.totalMaterialVarianceMicro)}`,
-    { bold: true, size: 9, color: rgb(0.15, 0.18, 0.24) },
-  );
-  cursorY -= 8;
+  cursorY -= 6;
 
-  drawLine("1. Cross-Document Tie-Out Findings", { bold: true, size: 11 });
+  drawLine("1. Cross-Document Tie-Out Findings & Reviewer Sign-Off Status", { bold: true, size: 11 });
   for (const t of report.tieOuts) {
     const col =
       t.severity === "RED"
@@ -172,23 +229,25 @@ export async function exportTickmarkedPdf(
           ? rgb(0.7, 0.38, 0.02)
           : rgb(0.02, 0.48, 0.32);
     const ref = t.excelSheet && t.excelAddress ? `${t.excelSheet}!${t.excelAddress}` : "UNMATCHED";
-    drawLine(`[${t.severity}] ${t.id} | p.${t.pdfPage} ${t.label} (${t.pdfRaw}) <-> ${ref}`, {
+    const so = signOffById.get(t.id);
+    const soTag = so ? `  [${so.decision} by ${so.initials}: ${so.note}]` : "";
+    drawLine(`[${t.severity}] ${t.id} | p.${t.pdfPage} ${t.label} (${t.pdfRaw}) <-> ${ref}${soTag}`, {
       bold: t.severity === "RED",
       size: 8.5,
       color: col,
       indent: 6,
     });
-    drawLine(`    ${t.proofSummary}`, { size: 8, color: rgb(0.28, 0.33, 0.4), indent: 12 });
+    drawLine(`    ${t.proofSummary}`, { size: 7.8, color: rgb(0.28, 0.33, 0.4), indent: 12 });
   }
 
   if (report.footingChecks.length > 0) {
     cursorY -= 6;
-    drawLine("2. Internal PDF Footing & Accounting Identity Checks", { bold: true, size: 11 });
+    drawLine("2. Internal PDF Vertical Footing, Horizontal Crossfoot & Accounting Identities", { bold: true, size: 11 });
     for (const f of report.footingChecks) {
-      drawLine(`[${f.severity}] ${f.title}: ${f.proofSummary}`, {
+      drawLine(`[${f.severity}] ${f.id} | ${f.title}: ${f.proofSummary}`, {
         bold: f.severity === "RED",
         size: 8.5,
-        color: f.severity === "RED" ? rgb(0.75, 0.1, 0.1) : rgb(0.02, 0.48, 0.32),
+        color: f.severity === "RED" ? rgb(0.75, 0.1, 0.1) : f.severity === "AMBER" ? rgb(0.7, 0.38, 0.02) : rgb(0.02, 0.48, 0.32),
         indent: 6,
       });
     }
@@ -207,7 +266,14 @@ export async function exportTickmarkedPdf(
     }
   }
 
-  cursorY -= 12;
+  // 4. Partner Sign-Off Block
+  cursorY -= 10;
+  drawLine("4. Engagement Review & Partner Sign-Off Block", { bold: true, size: 11 });
+  drawLine(
+    `Prepared By: ${report.engagement?.preparedBy || "____________________"}   |   Reviewed By: ${report.engagement?.reviewer || "____________________"}   |   Date: ${report.generatedAtIso.slice(0, 10)}`,
+    { size: 8.5, indent: 6 },
+  );
+  cursorY -= 8;
   drawLine(
     "Automated mathematical tie-out — not a GAAP audit opinion or attestation. Generated 100% locally in-browser by Crossfoot.",
     { size: 7.5, color: rgb(0.45, 0.5, 0.58) },

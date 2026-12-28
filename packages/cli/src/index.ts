@@ -1,0 +1,426 @@
+#!/usr/bin/env bun
+/**
+ * Crossfoot Headless CLI (`crossfoot audit`, `crossfoot rollover`, `crossfoot decrypt`).
+ *
+ * Hardened against RT3-12, RT3-13, RT3-14, RT3-15:
+ *  - RT3-12: Writes AES-256-GCM `#k=...` key strictly to `stderr` (or `--key-out <file>` with 0600 perms),
+ *            NEVER mixing secret keys into stdout Markdown or dropping keys under `--json`!
+ *            Supports `CROSSFOOT_KEY` env var & `--key-file <path>` on `decrypt` (no key in `ps`!).
+ *  - RT3-13: Strictly rejects missing flag values or `--flag` passed as a value (never disables `--fail-on-red`!).
+ *  - RT3-14: Strictly validates `--locale` against `AUTO | US | EU`!
+ *  - RT3-15: Enforces 50 MB PDF / 25 MB XLSX / 4 MB `.cfoot.enc` file size caps before reading, and
+ *            refuses overwriting any source input path (including resolved symlinks)!
+ */
+
+import { existsSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
+import { basename, resolve } from "node:path";
+import * as pdfjsLegacy from "pdfjs-dist/legacy/build/pdf.mjs";
+import {
+  CROSSFOOT_VERSION,
+  DECIMAL_SCALE,
+  MAX_ENCRYPTED_PACK_BYTES,
+  buildExecutiveMemoMarkdown,
+  buildOfflineReviewerHtml,
+  computeRolloverDiff,
+  decryptWorkpaperPack,
+  encryptWorkpaperPack,
+  formatMicroMoney,
+  parseMappingRecipeJson,
+  runCrossfootAudit,
+  type CrossfootReport,
+  type NumberLocale,
+  type RoundingMode,
+} from "@crossfoot/core";
+import {
+  exportAuditedXlsxFromModel,
+  exportSurgicalAuditedXlsx,
+  parseCsvWorkbook,
+  parseXlsxBytes,
+} from "@crossfoot/xlsx";
+import {
+  exportTickmarkedPdf,
+  extractPdfFinancials,
+  type PdfJsModuleLike,
+} from "@crossfoot/pdf";
+
+const pdfjs = pdfjsLegacy as unknown as PdfJsModuleLike;
+
+const MAX_PDF_BYTES = 50 * 1024 * 1024;
+const MAX_XLSX_BYTES = 25 * 1024 * 1024;
+const VALID_LOCALES = new Set<NumberLocale>(["AUTO", "US", "EU"]);
+const VALID_ROUNDING = new Set<RoundingMode>([
+  "half-away-from-zero",
+  "half-to-even",
+  "half-up",
+  "truncate",
+]);
+
+function isZipBinary(bytes: Uint8Array): boolean {
+  return bytes.length >= 4 && bytes[0] === 0x50 && bytes[1] === 0x4b && bytes[2] === 0x03 && bytes[3] === 0x04;
+}
+
+function serializeReportJson(report: CrossfootReport): string {
+  return JSON.stringify(
+    report,
+    (_key, val) => (typeof val === "bigint" ? val.toString() : val),
+    2,
+  );
+}
+
+function canonicalPath(p: string): string {
+  const abs = resolve(p);
+  try {
+    return existsSync(abs) ? realpathSync(abs) : abs;
+  } catch {
+    return abs;
+  }
+}
+
+function readBoundedFile(path: string, maxBytes: number, label: string): Uint8Array {
+  const st = statSync(path);
+  if (!st.isFile()) throw new Error(`${label} path is not a regular file: ${path}`);
+  if (st.size > maxBytes) {
+    throw new Error(`${label} exceeds ${(maxBytes / 1048576).toFixed(0)} MB safety limit (${(st.size / 1048576).toFixed(1)} MB).`);
+  }
+  return new Uint8Array(readFileSync(path));
+}
+
+function assertNotOverwritingInputs(outPath: string, inputPaths: string[]): void {
+  const outCanon = canonicalPath(outPath);
+  for (const inp of inputPaths) {
+    if (canonicalPath(inp) === outCanon) {
+      throw new Error(`Refusing to overwrite source input file '${outPath}'. Choose a distinct output path.`);
+    }
+  }
+}
+
+interface ParsedCliArgs {
+  cmd: string;
+  positionals: string[];
+  flags: Map<string, string | boolean>;
+  error?: string;
+}
+
+const VALUE_FLAGS = new Set([
+  "materiality",
+  "rounding",
+  "locale",
+  "recipe",
+  "client",
+  "period",
+  "prepared-by",
+  "reviewer",
+  "out-xlsx",
+  "out-pdf",
+  "out-html",
+  "out-memo",
+  "out-enc",
+  "key-out",
+  "prior-pdf",
+  "prior-xlsx",
+  "pdf",
+  "xlsx",
+  "key",
+  "key-file",
+]);
+
+const BOOL_FLAGS = new Set(["json", "fail-on-red", "help"]);
+
+export function parseCliArgs(argv: string[]): ParsedCliArgs {
+  const cmd = argv[0] ?? "help";
+  const positionals: string[] = [];
+  const flags = new Map<string, string | boolean>();
+
+  for (let i = 1; i < argv.length; i++) {
+    const tok = argv[i]!;
+    if (tok === "--") {
+      positionals.push(...argv.slice(i + 1));
+      break;
+    }
+    if (tok.startsWith("--")) {
+      const eqIdx = tok.indexOf("=");
+      if (eqIdx > 2) {
+        const name = tok.slice(2, eqIdx);
+        const val = tok.slice(eqIdx + 1);
+        if (!VALUE_FLAGS.has(name)) {
+          return { cmd, positionals, flags, error: `Unknown option '--${name}'.` };
+        }
+        if (!val) {
+          return { cmd, positionals, flags, error: `Option '--${name}' requires a non-empty value.` };
+        }
+        flags.set(name, val);
+      } else {
+        const name = tok.slice(2);
+        if (VALUE_FLAGS.has(name)) {
+          const next = argv[i + 1];
+          // RT3-13: Never silently drop missing values OR consume another `--flag` as a value!
+          if (next === undefined || next.startsWith("--")) {
+            return { cmd, positionals, flags, error: `Option '--${name}' requires a value.` };
+          }
+          flags.set(name, argv[++i]!);
+        } else if (BOOL_FLAGS.has(name)) {
+          flags.set(name, true);
+        } else {
+          return { cmd, positionals, flags, error: `Unknown option '--${name}'.` };
+        }
+      }
+    } else {
+      positionals.push(tok);
+    }
+  }
+  return { cmd, positionals, flags };
+}
+
+function printHelp(): void {
+  console.log(`Crossfoot CLI v${CROSSFOOT_VERSION} — Zero-Upload PDF <-> Excel Financial Tie-Out
+
+Usage:
+  crossfoot audit <pdf-path> <xlsx-or-csv-path> [options]
+    --materiality <dollars>    Materiality threshold in whole dollars (default: 0)
+    --rounding <mode>          half-away-from-zero | half-to-even | half-up | truncate
+    --locale <locale>          AUTO | US | EU
+    --recipe <path.json>       Apply a saved Crossfoot Mapping Recipe JSON
+    --client <name>            Client / Entity name for Partner Exception Memo
+    --period <label>           Engagement period (e.g. "Q4 2025")
+    --prepared-by <initials>   Preparer initials for cover memo
+    --reviewer <initials>      Reviewer initials for sign-off block
+    --out-xlsx <path.xlsx>     Write Surgical Audited .xlsx workbook
+    --out-pdf <path.pdf>       Write Tickmarked PDF + Partner Exception Memo
+    --out-html <path.html>     Write single-file Offline Reviewer HTML bundle
+    --out-memo <path.md>       Write Board/Slack Markdown Exception Memo
+    --out-enc <path.cfoot.enc> Write AES-256-GCM encrypted pack (prints #k=... to stderr)
+    --key-out <path.key>       Write #k=... key to a 0600 file instead of stderr
+    --json                     Output full structured JSON report to stdout
+    --fail-on-red              Exit with code 2 if any RED material break exists
+
+  crossfoot rollover --prior-pdf <p1> --prior-xlsx <x1> --pdf <p2> --xlsx <x2> [--json] [--fail-on-red]
+  crossfoot decrypt <path.cfoot.enc> [--key-file <path> | --key "#k=..." | CROSSFOOT_KEY env]
+`);
+}
+
+async function ingestFiles(
+  pdfPath: string,
+  xlsxPath: string,
+  locale: NumberLocale,
+  roundingMode: RoundingMode,
+) {
+  const pdfBytes = readBoundedFile(pdfPath, MAX_PDF_BYTES, "PDF");
+  const xlsxBytes = readBoundedFile(xlsxPath, MAX_XLSX_BYTES, "Spreadsheet");
+  const pdfName = basename(pdfPath);
+  const xlsxName = basename(xlsxPath);
+
+  const pdfModel = await extractPdfFinancials(pdfBytes, pdfjs, {
+    fileName: pdfName,
+    locale,
+    roundingMode,
+  });
+  const isCsv = xlsxName.toLowerCase().endsWith(".csv") || xlsxName.toLowerCase().endsWith(".tsv");
+  const xlsxModel = isCsv
+    ? await parseCsvWorkbook(new TextDecoder("utf-8").decode(xlsxBytes), xlsxName)
+    : await parseXlsxBytes(xlsxBytes, xlsxName);
+
+  return { pdfBytes, xlsxBytes, pdfModel, xlsxModel };
+}
+
+export async function runCli(argv: string[]): Promise<number> {
+  const { cmd, positionals, flags, error } = parseCliArgs(argv);
+  if (error) {
+    console.error(`Error: ${error}`);
+    return 1;
+  }
+  if (cmd === "help" || cmd === "--help" || cmd === "-h" || flags.get("help")) {
+    printHelp();
+    return 0;
+  }
+  if (cmd === "--version" || cmd === "version") {
+    console.log(CROSSFOOT_VERSION);
+    return 0;
+  }
+
+  if (cmd === "decrypt") {
+    const encPath = positionals[0];
+    let key = "";
+    const keyFile = flags.get("key-file");
+    if (typeof keyFile === "string") {
+      key = readFileSync(keyFile, "utf-8").trim();
+    } else if (typeof flags.get("key") === "string") {
+      key = String(flags.get("key"));
+    } else if (process.env["CROSSFOOT_KEY"]) {
+      key = process.env["CROSSFOOT_KEY"].trim();
+    }
+    if (!encPath || !key) {
+      console.error("Usage: crossfoot decrypt <file.cfoot.enc> [--key-file <path> | --key '#k=...' | CROSSFOOT_KEY env]");
+      return 1;
+    }
+    const bytes = readBoundedFile(encPath, MAX_ENCRYPTED_PACK_BYTES, "Encrypted pack");
+    const manifest = await decryptWorkpaperPack(bytes, key);
+    if (!manifest) {
+      console.error("Error: Decryption failed (wrong key, tampered ciphertext, or invalid pack).");
+      return 1;
+    }
+    console.log(JSON.stringify(manifest, null, 2));
+    return 0;
+  }
+
+  const rawRounding = String(flags.get("rounding") ?? "half-away-from-zero") as RoundingMode;
+  if (!VALID_ROUNDING.has(rawRounding)) {
+    console.error(`Invalid --rounding '${rawRounding}'. Valid: ${[...VALID_ROUNDING].join(", ")}`);
+    return 1;
+  }
+
+  // RT3-14: Strictly validate --locale!
+  const rawLocale = String(flags.get("locale") ?? "AUTO").toUpperCase() as NumberLocale;
+  if (!VALID_LOCALES.has(rawLocale)) {
+    console.error(`Invalid --locale '${rawLocale}'. Valid: AUTO, US, EU`);
+    return 1;
+  }
+
+  const matStr = String(flags.get("materiality") ?? "0");
+  if (!/^\d+$/.test(matStr)) {
+    console.error(`Invalid --materiality '${matStr}': must be a non-negative integer dollar amount.`);
+    return 1;
+  }
+  const materialityMicro = BigInt(matStr) * DECIMAL_SCALE;
+
+  if (cmd === "rollover") {
+    const priorPdfPath = String(flags.get("prior-pdf") ?? "");
+    const priorXlsxPath = String(flags.get("prior-xlsx") ?? "");
+    const curPdfPath = String(flags.get("pdf") ?? "");
+    const curXlsxPath = String(flags.get("xlsx") ?? "");
+    if (!priorPdfPath || !priorXlsxPath || !curPdfPath || !curXlsxPath) {
+      console.error("Usage: crossfoot rollover --prior-pdf <p1> --prior-xlsx <x1> --pdf <p2> --xlsx <x2>");
+      return 1;
+    }
+    const priorIn = await ingestFiles(priorPdfPath, priorXlsxPath, rawLocale, rawRounding);
+    const curIn = await ingestFiles(curPdfPath, curXlsxPath, rawLocale, rawRounding);
+    const priorRep = runCrossfootAudit(priorIn.pdfModel, priorIn.xlsxModel, {
+      roundingMode: rawRounding,
+      materialityMicro,
+    });
+    const curRep = runCrossfootAudit(curIn.pdfModel, curIn.xlsxModel, {
+      roundingMode: rawRounding,
+      materialityMicro,
+    });
+    const diff = computeRolloverDiff(priorRep, curRep);
+    if (flags.get("json")) {
+      console.log(JSON.stringify(diff, null, 2));
+    } else {
+      console.log(`Crossfoot Rollover Diff (${diff.priorPackName} -> ${diff.currentPackName}): ${diff.items.length} change(s)`);
+      for (const item of diff.items) {
+        console.log(`  [${item.severity}] [${item.kind}] ${item.label}: ${item.priorSummary} -> ${item.currentSummary}`);
+      }
+    }
+    return flags.get("fail-on-red") && diff.items.some((i) => i.severity === "RED") ? 2 : 0;
+  }
+
+  if (cmd === "audit") {
+    const pdfPath = positionals[0] ?? String(flags.get("pdf") ?? "");
+    const xlsxPath = positionals[1] ?? String(flags.get("xlsx") ?? "");
+    if (!pdfPath || !xlsxPath) {
+      console.error("Usage: crossfoot audit <pdf-path> <xlsx-or-csv-path> [options]");
+      return 1;
+    }
+
+    const inputPaths = [pdfPath, xlsxPath];
+    let recipe;
+    const recipePath = flags.get("recipe");
+    if (typeof recipePath === "string") {
+      inputPaths.push(recipePath);
+      const parsed = parseMappingRecipeJson(readFileSync(recipePath, "utf-8"));
+      if (!parsed) {
+        console.error(`Invalid Crossfoot Mapping Recipe JSON at ${recipePath}`);
+        return 1;
+      }
+      recipe = parsed;
+    }
+
+    const outPaths = ["out-xlsx", "out-pdf", "out-html", "out-memo", "out-enc", "key-out"]
+      .map((k) => flags.get(k))
+      .filter((v): v is string => typeof v === "string");
+    for (const op of outPaths) assertNotOverwritingInputs(op, inputPaths);
+
+    const { pdfBytes, xlsxBytes, pdfModel, xlsxModel } = await ingestFiles(
+      pdfPath,
+      xlsxPath,
+      rawLocale,
+      rawRounding,
+    );
+
+    const report = runCrossfootAudit(pdfModel, xlsxModel, {
+      roundingMode: rawRounding,
+      materialityMicro,
+      recipe,
+      engagement: {
+        clientName: typeof flags.get("client") === "string" ? String(flags.get("client")) : undefined,
+        engagementPeriod: typeof flags.get("period") === "string" ? String(flags.get("period")) : undefined,
+        preparedBy: typeof flags.get("prepared-by") === "string" ? String(flags.get("prepared-by")) : undefined,
+        reviewer: typeof flags.get("reviewer") === "string" ? String(flags.get("reviewer")) : undefined,
+      },
+    });
+
+    const outXlsx = flags.get("out-xlsx");
+    if (typeof outXlsx === "string") {
+      const bytes = isZipBinary(xlsxBytes)
+        ? exportSurgicalAuditedXlsx(xlsxBytes, report)
+        : exportAuditedXlsxFromModel(xlsxModel, report);
+      writeFileSync(outXlsx, bytes);
+    }
+
+    const outPdf = flags.get("out-pdf");
+    if (typeof outPdf === "string") {
+      writeFileSync(outPdf, await exportTickmarkedPdf(pdfBytes, report));
+    }
+
+    const outHtml = flags.get("out-html");
+    if (typeof outHtml === "string") {
+      writeFileSync(outHtml, buildOfflineReviewerHtml(report), "utf-8");
+    }
+
+    const outMemo = flags.get("out-memo");
+    if (typeof outMemo === "string") {
+      writeFileSync(outMemo, buildExecutiveMemoMarkdown(report), "utf-8");
+    }
+
+    const outEnc = flags.get("out-enc");
+    if (typeof outEnc === "string") {
+      const enc = await encryptWorkpaperPack(report);
+      writeFileSync(outEnc, enc.fileBytes);
+      const keyOut = flags.get("key-out");
+      if (typeof keyOut === "string") {
+        // RT3-12: Write key to restricted 0600 file!
+        writeFileSync(keyOut, enc.keyFragment + "\n", { encoding: "utf-8", mode: 0o600 });
+      } else {
+        // RT3-12: Always emit key strictly to stderr (NEVER mixed into stdout Markdown or dropped under --json!)
+        console.error(`Crossfoot AES-256-GCM Pack Key (share out-of-band): ${enc.keyFragment}`);
+      }
+    }
+
+    if (flags.get("json")) {
+      console.log(serializeReportJson(report));
+    } else {
+      console.log(buildExecutiveMemoMarkdown(report));
+      console.log(
+        `\nSummary: ${report.summary.redBreaks} RED | ${report.summary.amberReviews} AMBER | ${report.summary.greenVerified} GREEN | Variance: ${formatMicroMoney(report.summary.totalMaterialVarianceMicro)} (${report.elapsedMs}ms)`,
+      );
+    }
+
+    if (flags.get("fail-on-red") && report.summary.redBreaks > 0) {
+      return 2;
+    }
+    return 0;
+  }
+
+  console.error(`Unknown command '${cmd}'. Run 'crossfoot --help'.`);
+  return 1;
+}
+
+if (import.meta.main) {
+  runCli(process.argv.slice(2))
+    .then((code) => {
+      process.exit(code);
+    })
+    .catch((err) => {
+      console.error(`Crossfoot CLI error: ${err instanceof Error ? err.message : String(err)}`);
+      process.exit(1);
+    });
+}

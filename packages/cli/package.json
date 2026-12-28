@@ -1,0 +1,14 @@
+{
+  "name": "@crossfoot/cli",
+  "version": "1.3.0",
+  "private": true,
+  "type": "module",
+  "bin": {
+    "crossfoot": "./src/index.ts"
+  },
+  "dependencies": {
+    "@crossfoot/core": "workspace:*",
+    "@crossfoot/pdf": "workspace:*",
+    "@crossfoot/xlsx": "workspace:*"
+  }
+}

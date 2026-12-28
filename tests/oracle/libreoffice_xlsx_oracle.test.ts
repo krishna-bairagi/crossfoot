@@ -96,6 +96,13 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
             ["SUBTOTAL_9", { formula: "=SUBTOTAL(9,Data!C2:C5)" }],
             ["CHOOSE", { formula: "=CHOOSE(2,10,20,30)" }],
             ["XLOOKUP", { formula: '=XLOOKUP("Sales",Data!A2:A5,Data!C2:C5)' }],
+            ["PRODUCT", { formula: "=PRODUCT(Data!D2:D5)" }],
+            ["POWER", { formula: "=POWER(2,10)" }],
+            ["SQRT", { formula: "=SQRT(144)" }],
+            ["MOD", { formula: "=MOD(-7,3)" }],
+            ["SIGN", { formula: "=SIGN(-42)" }],
+            ["NPV", { formula: "=NPV(0.1,Data!C2:C5)" }],
+            ["PMT", { formula: "=PMT(0.05/12,60,100000)" }],
           ],
         },
       ]);
@@ -124,6 +131,13 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
         22: 3400,
         23: 20,
         24: 850,
+        25: 24, // 2*3*1*4
+        26: 1024,
+        27: 12,
+        28: 2, // Excel MOD(-7, 3) === 2
+        29: -1,
+        30: 1200 / 1.1 + 850 / 1.21 + 950 / 1.331 + 400 / 1.4641,
+        31: -1887.1233644010988,
       };
 
       const parsedLocal = await parseXlsxBytes(rawBytes, "local.xlsx");
@@ -173,7 +187,7 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
         expect(existsSync(loOutPath)).toBe(true);
         const parsedLo = await parseXlsxBytes(new Uint8Array(readFileSync(loOutPath)), "lo_recalc.xlsx");
         const modelSheet = parsedLo.sheets.find((s) => s.name === "Model")!;
-        for (let r = 2; r <= 24; r++) {
+        for (let r = 2; r <= 31; r++) {
           const cell = modelSheet.cells.get(`B${r}`)!;
           if (cell.staleCheckStatus !== "OK" || typeof cell.cachedValue !== "number" || typeof cell.evaluatedValue !== "number") {
             throw new Error(

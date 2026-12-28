@@ -13,6 +13,7 @@ import * as pdfjsLib from "pdfjs-dist";
 import {
   DECIMAL_SCALE,
   MAX_ENCRYPTED_PACK_BYTES,
+  buildExecutiveMemoMarkdown,
   buildOfflineReviewerHtml,
   computeRolloverDiff,
   decodeShareFragment,
@@ -26,6 +27,7 @@ import {
   runCrossfootAudit,
   type AuditSeverity,
   type CrossfootReport,
+  type EngagementMetadata,
   type MappingRecipe,
   type PdfBBox,
   type PdfExtractionResult,
@@ -54,9 +56,12 @@ import {
 import type { AuditWorkerRequest, AuditWorkerResponse } from "./audit.worker.ts";
 import {
   clearWorkpaperHistory,
+  listClientRecipes,
   listWorkpaperSessions,
   loadWorkpaperSession,
+  saveClientRecipe,
   saveWorkpaperSession,
+  type StoredClientRecipe,
 } from "./historyDb.ts";
 
 // Configure local same-origin PDF.js worker (zero external CDN requests!)
@@ -86,6 +91,8 @@ interface StudioState {
   xlsxRowWindowStart: number;
   activeFindingId: string | null;
   severityFilter: "ALL" | AuditSeverity;
+  searchQuery: string;
+  engagement: EngagementMetadata;
   roundingMode: RoundingMode;
   materialityMicro: bigint;
   tableScaleOverrides: Record<string, bigint>;
@@ -125,6 +132,8 @@ const state: StudioState = {
   xlsxRowWindowStart: 1,
   activeFindingId: null,
   severityFilter: "ALL",
+  searchQuery: "",
+  engagement: {},
   roundingMode: "half-away-from-zero",
   materialityMicro: 0n,
   tableScaleOverrides: {},
@@ -140,6 +149,7 @@ let activePdfDoc: pdfjsLib.PDFDocumentProxy | null = null;
 let activeRenderTask: { cancel: () => void; promise: Promise<void> } | null = null;
 let auditWorker: Worker | null = null;
 let auditWorkerBusy = false;
+let rejectActiveWorkerJob: ((err: Error) => void) | null = null;
 let workerReqSeq = 0;
 let loadSeq = 0;
 let renderSeq = 0;
@@ -153,7 +163,19 @@ class DocumentParseError extends Error {
   }
 }
 
-function terminateAuditWorker(): void {
+class WorkerSupersededError extends Error {
+  constructor() {
+    super("Superseded by newer audit request");
+    this.name = "WorkerSupersededError";
+  }
+}
+
+function terminateAuditWorker(superseded = false): void {
+  if (rejectActiveWorkerJob) {
+    const rej = rejectActiveWorkerJob;
+    rejectActiveWorkerJob = null;
+    if (superseded) rej(new WorkerSupersededError());
+  }
   if (auditWorker) {
     try {
       auditWorker.terminate();
@@ -186,8 +208,8 @@ async function runAuditInWorkerOrFallback(
 ): Promise<{ pdfModel: PdfExtractionResult; xlsxModel: XlsxWorkbookModel }> {
   if (typeof Worker !== "undefined") {
     try {
-      // RT2-08: If a prior heavy job is still running, terminate & respawn so RAM never piles up!
-      if (auditWorkerBusy) terminateAuditWorker();
+      // RT2-08 & RT3-16: Reject superseded promise cleanly before terminating & respawning worker!
+      if (auditWorkerBusy) terminateAuditWorker(true);
       if (!auditWorker) {
         auditWorker = new Worker("./audit.worker.js", { type: "module" });
       }
@@ -201,6 +223,7 @@ async function runAuditInWorkerOrFallback(
       const res = await new Promise<{ pdfModel: PdfExtractionResult; xlsxModel: XlsxWorkbookModel }>(
         (resolve, reject) => {
           const worker = auditWorker!;
+          rejectActiveWorkerJob = reject;
           const onMsg = (ev: MessageEvent<AuditWorkerResponse>) => {
             const msg = ev.data;
             if (!msg || msg.reqId !== reqId) return;
@@ -209,17 +232,19 @@ async function runAuditInWorkerOrFallback(
             } else if (msg.type === "result") {
               cleanup();
               auditWorkerBusy = false;
+              rejectActiveWorkerJob = null;
               resolve({ pdfModel: msg.pdfModel, xlsxModel: msg.xlsxModel });
             } else if (msg.type === "error") {
               cleanup();
               auditWorkerBusy = false;
-              // RT2-07: Document parse errors must NOT re-parse corrupt files on main thread!
+              rejectActiveWorkerJob = null;
               reject(new DocumentParseError(msg.message));
             }
           };
           const onErr = (err: ErrorEvent) => {
             cleanup();
-            terminateAuditWorker();
+            rejectActiveWorkerJob = null;
+            terminateAuditWorker(false);
             reject(new Error(err.message || "Audit worker crashed"));
           };
           const cleanup = () => {
@@ -237,14 +262,13 @@ async function runAuditInWorkerOrFallback(
             locale,
             roundingMode: state.roundingMode,
           };
-          // RT2-08: Zero-copy Transferables prevent double-cloning 50 MB PDFs!
           worker.postMessage(payload, [pdfCopy.buffer, xlsxCopy.buffer]);
         },
       );
       return res;
     } catch (err) {
-      if (err instanceof DocumentParseError) throw err;
-      terminateAuditWorker();
+      if (err instanceof DocumentParseError || err instanceof WorkerSupersededError) throw err;
+      terminateAuditWorker(false);
     }
   }
 
@@ -424,9 +448,40 @@ function renderPackSelector(): void {
   }
 }
 
+function clearSearchAndEngagementInputs(): void {
+  // RT3-18: Clear stale search query & engagement metadata when switching packs or uploading BYOD files!
+  state.searchQuery = "";
+  state.engagement = {};
+  const searchEl = document.getElementById("findings-search") as HTMLInputElement | null;
+  if (searchEl) searchEl.value = "";
+  for (const id of ["eng-client", "eng-period", "eng-preparer"]) {
+    const inp = document.getElementById(id) as HTMLInputElement | null;
+    if (inp) inp.value = "";
+  }
+}
+
+function syncPolicyControlsToDom(): void {
+  // RT3-17: Keep Rounding & Materiality dropdowns synced after Recipe apply or IndexedDB restore!
+  const rSel = document.getElementById("rounding-select") as HTMLSelectElement | null;
+  if (rSel) rSel.value = state.roundingMode;
+  const mSel = document.getElementById("materiality-select") as HTMLSelectElement | null;
+  if (mSel) {
+    const dollarsStr = (state.materialityMicro / DECIMAL_SCALE).toString();
+    const hasOpt = [...mSel.options].some((o) => o.value === dollarsStr);
+    if (hasOpt) mSel.value = dollarsStr;
+  }
+  const cInp = document.getElementById("eng-client") as HTMLInputElement | null;
+  const pInp = document.getElementById("eng-period") as HTMLInputElement | null;
+  const prInp = document.getElementById("eng-preparer") as HTMLInputElement | null;
+  if (cInp) cInp.value = state.engagement.clientName ?? "";
+  if (pInp) pInp.value = state.engagement.engagementPeriod ?? "";
+  if (prInp) prInp.value = state.engagement.preparedBy ?? "";
+}
+
 async function loadSamplePack(packId: string, opts?: { preserveBanner?: boolean }): Promise<void> {
   const seq = ++loadSeq;
   if (!opts?.preserveBanner) hideErrorBanner();
+  clearSearchAndEngagementInputs();
   state.activePackId = packId;
   state.signOffs = [];
   state.manualSnips = [];
@@ -517,10 +572,51 @@ async function ingestCurrentBinaries(
     if (!preserveBanner) hideErrorBanner();
     recomputeReportAndRender();
   } catch (err) {
-    setWorkerProgress(false);
-    if (seq !== loadSeq) return;
+    if (seq === loadSeq) setWorkerProgress(false);
+    if (err instanceof WorkerSupersededError || seq !== loadSeq) return;
     showErrorBanner(`Document parse error: ${err instanceof Error ? err.message : String(err)}`);
   }
+}
+
+let cachedRecipes: StoredClientRecipe[] = [];
+
+async function refreshSavedRecipesDropdown(): Promise<void> {
+  cachedRecipes = await listClientRecipes();
+  const sel = document.getElementById("saved-recipes-select") as HTMLSelectElement | null;
+  if (!sel) return;
+  clearChildren(sel);
+  if (cachedRecipes.length === 0) {
+    sel.classList.add("hidden");
+    return;
+  }
+  sel.classList.remove("hidden");
+  const placeholder = el("option", "", `Saved Recipes (${cachedRecipes.length})`);
+  placeholder.value = "";
+  sel.appendChild(placeholder);
+  for (const r of cachedRecipes) {
+    const opt = el("option", "", `${r.name.slice(0, 32)} (${r.entries.length} ties)`);
+    opt.value = r.id;
+    sel.appendChild(opt);
+  }
+}
+
+function renderRolloverResultPanel(diff: ReturnType<typeof computeRolloverDiff>): void {
+  const panel = document.getElementById("rollover-panel");
+  const list = document.getElementById("rollover-list");
+  if (!panel || !list) return;
+  clearChildren(list);
+  for (const item of diff.items) {
+    const box = el("div", `rollover-item sev-${item.severity}`);
+    box.appendChild(el("strong", "", `[${item.kind}] ${item.label}: `));
+    box.appendChild(el("span", "", `${item.priorSummary} → ${item.currentSummary}`));
+    list.appendChild(box);
+  }
+  if (diff.items.length === 0) {
+    list.appendChild(
+      el("div", "rollover-item", "No prior-period restatements, persistent overrides, or new breaks detected."),
+    );
+  }
+  panel.classList.remove("hidden");
 }
 
 function recomputeReportAndRender(): void {
@@ -530,6 +626,7 @@ function recomputeReportAndRender(): void {
     roundingMode: state.roundingMode,
     materialityMicro: state.materialityMicro,
     tableScaleOverrides: state.tableScaleOverrides,
+    engagement: { ...state.engagement },
     recipe: state.recipe,
     manualSnips: state.manualSnips,
   });
@@ -573,6 +670,23 @@ function renderSummaryAndWarnings(report: CrossfootReport): void {
   setTxt("kpi-footing", `${report.summary.footingBreaks} PDF footing break(s)`);
   setTxt("pdf-filename", report.pdfFileName);
   setTxt("xlsx-filename", report.xlsxFileName);
+
+  // v1.3.0: Update visual tie-out coverage bar!
+  const total = Math.max(1, report.summary.redBreaks + report.summary.amberReviews + report.summary.greenVerified);
+  const gPct = (report.summary.greenVerified / total) * 100;
+  const aPct = (report.summary.amberReviews / total) * 100;
+  const rPct = (report.summary.redBreaks / total) * 100;
+  const setW = (id: string, pct: number) => {
+    const n = document.getElementById(id) as HTMLElement | null;
+    if (n) n.style.width = `${pct.toFixed(1)}%`;
+  };
+  setW("cov-green", gPct);
+  setW("cov-amber", aPct);
+  setW("cov-red", rPct);
+  setTxt(
+    "coverage-caption",
+    `${Math.round(gPct)}% Verified · ${Math.round(aPct)}% Review · ${Math.round(rPct)}% Breaks (${report.summary.totalChecks} checks in ${report.elapsedMs}ms)`,
+  );
 
   const warnEl = document.getElementById("warning-banner");
   if (warnEl) {
@@ -1101,10 +1215,17 @@ function renderFindingsList(report: CrossfootReport): void {
     })),
   ];
 
-  const filtered =
-    state.severityFilter === "ALL"
-      ? unified
-      : unified.filter((u) => u.severity === state.severityFilter);
+  const q = state.searchQuery.trim().toLowerCase();
+  const filtered = unified.filter((u) => {
+    if (state.severityFilter !== "ALL" && u.severity !== state.severityFilter) return false;
+    if (!q) return true;
+    return (
+      u.id.toLowerCase().includes(q) ||
+      u.title.toLowerCase().includes(q) ||
+      u.proof.toLowerCase().includes(q) ||
+      u.badge.toLowerCase().includes(q)
+    );
+  });
 
   if (countEl) countEl.textContent = `${filtered.length} of ${unified.length} checks`;
   lastRenderedFindingIds = filtered.map((u) => u.id);
@@ -1399,6 +1520,7 @@ async function refreshHistoryCountAndModal(renderList = false): Promise<void> {
           }
         };
         state.materialityMicro = safeBigInt(full.materialityMicroStr, 0n);
+        state.engagement = full.engagement ? { ...full.engagement } : {};
         state.tableScaleOverrides = Object.fromEntries(
           (full.tableScaleOverrides ?? []).map(([k, v]) => [k, safeBigInt(v, 1n)]),
         );
@@ -1407,6 +1529,7 @@ async function refreshHistoryCountAndModal(renderList = false): Promise<void> {
           ...m,
           pdfScale: m.pdfScaleStr ? safeBigInt(m.pdfScaleStr, 1n) : undefined,
         }));
+        syncPolicyControlsToDom();
         await ingestCurrentBinaries(full.pdfFileName, full.xlsxFileName, "AUTO");
       } catch (err) {
         showErrorBanner(`Session restore failed: ${err instanceof Error ? err.message : String(err)}`);
@@ -1417,7 +1540,8 @@ async function refreshHistoryCountAndModal(renderList = false): Promise<void> {
 }
 
 function resetByodSessionState(): void {
-  // RT-20: Clear stale sample/prior session state on BYOD upload so old sign-offs or rollovers never leak!
+  // RT-20 & RT3-18: Clear stale sample/prior/search/engagement state on BYOD upload!
+  clearSearchAndEngagementInputs();
   state.activePackId = "";
   state.signOffs = [];
   state.manualSnips = [];
@@ -1506,8 +1630,7 @@ function wireEvents(): void {
       state.recipe = parsed;
       state.roundingMode = parsed.roundingMode;
       state.materialityMicro = parsed.materialityMicro;
-      const rSel = document.getElementById("rounding-select") as HTMLSelectElement | null;
-      if (rSel) rSel.value = parsed.roundingMode;
+      syncPolicyControlsToDom();
       hideErrorBanner();
       recomputeReportAndRender();
     } catch (err) {
@@ -1581,16 +1704,26 @@ function wireEvents(): void {
     if (keyInput) keyInput.value = "";
   }
 
-  // Keyboard Triage Shortcuts (RT2-11 & RT2-22 hardened: disabled behind modals/shared view; requires real initials!)
+  // Keyboard Triage Shortcuts (RT2-11, RT2-22, RT3-18 hardened!)
   window.addEventListener("keydown", (ev) => {
-    const tag = (ev.target as HTMLElement | null)?.tagName;
+    const targetEl = ev.target as HTMLElement | null;
+    const tag = targetEl?.tagName;
+    // RT3-18: Escape inside #findings-search clears filter & blurs back to j/k triage!
+    if (ev.key === "Escape" && targetEl?.id === "findings-search") {
+      ev.preventDefault();
+      (targetEl as HTMLInputElement).value = "";
+      state.searchQuery = "";
+      if (state.report) renderFindingsList(state.report);
+      targetEl.blur();
+      return;
+    }
     if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
     if (ev.metaKey || ev.ctrlKey || ev.altKey) return;
 
     if (ev.key === "Escape") {
       state.pendingSnipRegion = null;
       closeEncModalAndWipeSecrets();
-      for (const id of ["privacy-modal", "pricing-modal", "snip-modal", "history-modal"]) {
+      for (const id of ["privacy-modal", "pricing-modal", "snip-modal", "history-modal", "byod-rollover-modal"]) {
         document.getElementById(id)?.classList.add("hidden");
       }
       return;
@@ -1599,6 +1732,16 @@ function wireEvents(): void {
     // RT2-11: Do NOT fire studio shortcuts if Shared Review View is active or ANY modal is open!
     if (document.getElementById("studio-main")?.classList.contains("hidden")) return;
     if (document.querySelector(".modal-backdrop:not(.hidden)")) return;
+
+    if (ev.key === "/") {
+      const searchEl = document.getElementById("findings-search") as HTMLInputElement | null;
+      if (searchEl) {
+        ev.preventDefault();
+        searchEl.focus();
+        searchEl.select();
+      }
+      return;
+    }
 
     if (ev.key === "j" || ev.key === "k") {
       if (lastRenderedFindingIds.length === 0) return;
@@ -1657,12 +1800,149 @@ function wireEvents(): void {
     updateSnipBtn();
   });
 
-  // Rollover Q-over-Q Diff (RT-20 & RT2-22: runs via Worker + applies active tableScaleOverrides!)
+  // v1.3.0: Engagement branding metadata inputs & Global Instant Search
+  const syncEngagement = () => {
+    state.engagement = {
+      clientName: (document.getElementById("eng-client") as HTMLInputElement | null)?.value.trim() || undefined,
+      engagementPeriod: (document.getElementById("eng-period") as HTMLInputElement | null)?.value.trim() || undefined,
+      preparedBy: (document.getElementById("eng-preparer") as HTMLInputElement | null)?.value.trim() || undefined,
+    };
+    if (state.report) state.report.engagement = { ...state.engagement };
+  };
+  document.getElementById("eng-client")?.addEventListener("input", syncEngagement);
+  document.getElementById("eng-period")?.addEventListener("input", syncEngagement);
+  document.getElementById("eng-preparer")?.addEventListener("input", syncEngagement);
+
+  document.getElementById("findings-search")?.addEventListener("input", (ev) => {
+    state.searchQuery = (ev.target as HTMLInputElement).value;
+    if (state.report) renderFindingsList(state.report);
+  });
+
+  // v1.3.0: Saved Client Recipe Library selector
+  document.getElementById("saved-recipes-select")?.addEventListener("change", (ev) => {
+    const sel = ev.target as HTMLSelectElement;
+    const hit = cachedRecipes.find((r) => r.id === sel.value);
+    sel.value = "";
+    if (!hit) return;
+    let mat = 0n;
+    try {
+      mat = BigInt(hit.materialityMicroStr || "0");
+    } catch {
+      mat = 0n;
+    }
+    state.recipe = {
+      schemaVersion: "crossfoot.recipe.v1",
+      name: hit.name,
+      createdAtIso: hit.createdAtIso,
+      roundingMode: hit.roundingMode,
+      materialityMicro: mat,
+      entries: hit.entries,
+    };
+    state.roundingMode = hit.roundingMode;
+    state.materialityMicro = mat;
+    syncPolicyControlsToDom();
+    recomputeReportAndRender();
+  });
+
+  // v1.3.0: Copy Board/Slack Markdown Executive Exception Memo
+  document.getElementById("copy-memo-btn")?.addEventListener("click", async () => {
+    if (!state.report) return;
+    syncEngagement();
+    const md = buildExecutiveMemoMarkdown(state.report);
+    let copied = false;
+    try {
+      await navigator.clipboard.writeText(md);
+      copied = true;
+    } catch {
+      /* clipboard blocked -> trigger download fallback */
+      triggerDownload(md, `Crossfoot_Memo_${state.report.pdfFileName.replace(/\.pdf$/i, "")}.md`, "text/markdown");
+    }
+    const btn = document.getElementById("copy-memo-btn");
+    if (btn) {
+      btn.textContent = copied ? "Memo Copied ✓" : "Memo Saved .md";
+      setTimeout(() => {
+        btn.textContent = "Copy Exec Memo";
+      }, 2000);
+    }
+  });
+
+  // v1.3.0: BYOD Prior-Period Rollover Modal (works on ANY uploaded or sample pack!)
+  document.getElementById("byod-rollover-open-btn")?.addEventListener("click", () => {
+    document.getElementById("byod-rollover-error")?.classList.add("hidden");
+    document.getElementById("byod-rollover-modal")?.classList.remove("hidden");
+  });
+  document.getElementById("close-byod-rollover-modal")?.addEventListener("click", () => {
+    document.getElementById("byod-rollover-modal")?.classList.add("hidden");
+  });
+  document.getElementById("byod-rollover-form")?.addEventListener("submit", async (ev) => {
+    ev.preventDefault();
+    if (!state.report) return;
+    const form = ev.currentTarget as HTMLFormElement;
+    const submitBtn = form.querySelector<HTMLButtonElement>('button[type="submit"]');
+    const pdfInput = document.getElementById("prior-pdf-input") as HTMLInputElement;
+    const xlsxInput = document.getElementById("prior-xlsx-input") as HTMLInputElement;
+    const errEl = document.getElementById("byod-rollover-error");
+    const showRollErr = (m: string) => {
+      if (errEl) {
+        errEl.textContent = m;
+        errEl.classList.remove("hidden");
+      }
+    };
+    const pFile = pdfInput.files?.[0];
+    const xFile = xlsxInput.files?.[0];
+    if (!pFile || !xFile) return;
+    if (pFile.size > MAX_PDF_UPLOAD_BYTES) {
+      pdfInput.value = "";
+      showRollErr("Prior PDF exceeds 50 MB limit.");
+      return;
+    }
+    if (xFile.size > MAX_XLSX_UPLOAD_BYTES) {
+      xlsxInput.value = "";
+      showRollErr("Prior spreadsheet exceeds 25 MB limit.");
+      return;
+    }
+    // RT3-16: Snapshot loadSeq & report before async await so mid-parse pack switch never mixes packs!
+    const seqSnap = loadSeq;
+    const reportSnap = state.report;
+    if (submitBtn) submitBtn.disabled = true;
+    try {
+      const pBytes = new Uint8Array(await pFile.arrayBuffer());
+      const xBytes = new Uint8Array(await xFile.arrayBuffer());
+      const { pdfModel: priorPdf, xlsxModel: priorXlsx } = await runAuditInWorkerOrFallback(
+        pBytes,
+        xBytes,
+        pFile.name,
+        xFile.name,
+        "AUTO",
+      );
+      if (seqSnap !== loadSeq) return;
+      setWorkerProgress(false);
+      const priorReport = runCrossfootAudit(priorPdf, priorXlsx, {
+        roundingMode: state.roundingMode,
+        materialityMicro: state.materialityMicro,
+      });
+      const diff = computeRolloverDiff(priorReport, reportSnap);
+      document.getElementById("byod-rollover-modal")?.classList.add("hidden");
+      pdfInput.value = "";
+      xlsxInput.value = "";
+      renderRolloverResultPanel(diff);
+    } catch (err) {
+      if (seqSnap === loadSeq) setWorkerProgress(false);
+      if (err instanceof WorkerSupersededError || seqSnap !== loadSeq) return;
+      showRollErr(`Rollover parse error: ${err instanceof Error ? err.message : String(err)}`);
+    } finally {
+      if (submitBtn) submitBtn.disabled = false;
+    }
+  });
+
+  // Rollover Q-over-Q Diff (built-in prior pack shortcut! RT3-16 seqSnap guard!)
   document.getElementById("rollover-btn")?.addEventListener("click", async () => {
     if (!state.priorPdfBytes || !state.priorXlsxBytes || !state.report) return;
+    const seqSnap = loadSeq;
+    const reportSnap = state.report;
     try {
-      const priorPdfName = state.report.pdfFileName.replace(/Q4/i, "Q3_Prior");
-      const priorXlsxName = state.report.xlsxFileName.replace(/Q4/i, "Q3_Prior");
+      const priorPdfName = reportSnap.pdfFileName.replace(/Q4/i, "Q3_Prior");
+      const priorXlsxName = reportSnap.xlsxFileName.replace(/Q4/i, "Q3_Prior");
       const { pdfModel: priorPdf, xlsxModel: priorXlsx } = await runAuditInWorkerOrFallback(
         state.priorPdfBytes,
         state.priorXlsxBytes,
@@ -1670,30 +1950,18 @@ function wireEvents(): void {
         priorXlsxName,
         "AUTO",
       );
+      if (seqSnap !== loadSeq) return;
       setWorkerProgress(false);
       const priorReport = runCrossfootAudit(priorPdf, priorXlsx, {
         roundingMode: state.roundingMode,
         materialityMicro: state.materialityMicro,
         tableScaleOverrides: state.tableScaleOverrides,
       });
-      const diff = computeRolloverDiff(priorReport, state.report);
-
-      const panel = document.getElementById("rollover-panel");
-      const list = document.getElementById("rollover-list");
-      if (panel && list) {
-        clearChildren(list);
-        for (const item of diff.items) {
-          const box = el("div", `rollover-item sev-${item.severity}`);
-          box.appendChild(el("strong", "", `[${item.kind}] ${item.label}: `));
-          box.appendChild(el("span", "", `${item.priorSummary} → ${item.currentSummary}`));
-          list.appendChild(box);
-        }
-        if (diff.items.length === 0) {
-          list.appendChild(el("div", "rollover-item", "No prior-period restatements or persistent overrides detected."));
-        }
-        panel.classList.remove("hidden");
-      }
+      const diff = computeRolloverDiff(priorReport, reportSnap);
+      renderRolloverResultPanel(diff);
     } catch (err) {
+      if (seqSnap === loadSeq) setWorkerProgress(false);
+      if (err instanceof WorkerSupersededError || seqSnap !== loadSeq) return;
       showErrorBanner(`Rollover diff failed: ${err instanceof Error ? err.message : String(err)}`);
     }
   });
@@ -1724,12 +1992,13 @@ function wireEvents(): void {
     renderFindingsList(state.report);
   });
 
-  // Save Mapping Recipe
-  document.getElementById("save-recipe-btn")?.addEventListener("click", () => {
+  // Save Mapping Recipe (downloads JSON AND persists to local IndexedDB Client Recipe Library!)
+  document.getElementById("save-recipe-btn")?.addEventListener("click", async () => {
     if (!state.report) return;
+    const clientPrefix = state.engagement.clientName ? `${state.engagement.clientName} — ` : "";
     const recipe: MappingRecipe = {
       schemaVersion: "crossfoot.recipe.v1",
-      name: `${state.report.pdfFileName} Mapping Recipe`,
+      name: `${clientPrefix}${state.report.pdfFileName} Recipe`,
       createdAtIso: new Date().toISOString(),
       roundingMode: state.roundingMode,
       materialityMicro: state.materialityMicro,
@@ -1743,6 +2012,11 @@ function wireEvents(): void {
         })),
     };
     state.recipe = recipe;
+    const savedOk = await saveClientRecipe(recipe);
+    if (!savedOk) {
+      showErrorBanner("Recipe downloaded as JSON, but could not be saved to local browser IndexedDB.");
+    }
+    await refreshSavedRecipesDropdown();
     triggerDownload(exportMappingRecipeJson(recipe), "crossfoot-recipe.json", "application/json");
   });
 
@@ -1896,6 +2170,7 @@ function wireEvents(): void {
       greenVerified: state.report.summary.greenVerified,
       roundingMode: state.roundingMode,
       materialityMicroStr: state.materialityMicro.toString(),
+      engagement: { ...state.engagement },
       tableScaleOverrides: Object.entries(state.tableScaleOverrides).map(([k, v]) => [k, v.toString()]),
       signOffs: [...state.signOffs],
       manualSnips: state.manualSnips.map((m) => ({
@@ -1976,6 +2251,7 @@ async function boot(): Promise<void> {
   setupPrivacyObserver();
   wireEvents();
   void refreshHistoryCountAndModal(false);
+  void refreshSavedRecipesDropdown();
 
   // Check if opened via a Zero-Seat Read-Only `#cf=...` share link! (RT-08 explicit error banner on corrupt link)
   let hadInvalidShare = false;

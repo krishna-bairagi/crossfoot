@@ -145,8 +145,29 @@
         </div>
         <div class="export-row">
           <button id="export-enc-btn" class="mini-btn" type="button" title="Zero-knowledge WebCrypto AES-256-GCM encrypted pack">AES-256 .cfoot.enc</button>
-          <button id="save-session-btn" class="mini-btn" type="button" title="Save workpaper to local browser IndexedDB">Save Locally</button>
+          <button id="copy-memo-btn" class="mini-btn" type="button" title="Copy board/Slack Markdown Exception Memo">Copy Exec Memo</button>
         </div>
+        <div class="export-row">
+          <button id="save-session-btn" class="mini-btn" type="button" title="Save workpaper to local browser IndexedDB">Save Locally</button>
+          <button id="byod-rollover-open-btn" class="mini-btn" type="button" title="Compare against any prior-period PDF + Excel pack">Prior Rollover</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Visual Tie-Out Coverage Analytics & Engagement Branding Strip -->
+    <section class="coverage-strip">
+      <div class="coverage-top">
+        <div class="engagement-fields">
+          <input id="eng-client" type="text" maxlength="60" placeholder="Client / Entity (e.g. Meridian Cloud)" title="Stamped onto Partner Exception Memo PDF & Excel cover" />
+          <input id="eng-period" type="text" maxlength="32" placeholder="Period (e.g. Q4 2025)" />
+          <input id="eng-preparer" type="text" maxlength="24" placeholder="Prepared by (e.g. KB)" />
+        </div>
+        <div id="coverage-caption" class="mono-sm">0% Tied</div>
+      </div>
+      <div class="coverage-track" id="coverage-track" aria-label="Tie-out coverage breakdown">
+        <div id="cov-green" class="cov-seg cov-green"></div>
+        <div id="cov-amber" class="cov-seg cov-amber"></div>
+        <div id="cov-red" class="cov-seg cov-red"></div>
       </div>
     </section>
 
@@ -181,6 +202,9 @@
       <div class="toolbar-group">
         <button id="snip-mode-btn" class="mini-btn" type="button">Manual Drag-to-Snip: OFF</button>
         <button id="rollover-btn" class="mini-btn hidden" type="button">Compare Prior Q3 (Rollover)</button>
+        <select id="saved-recipes-select" class="mini-select hidden" title="Apply saved local Client Mapping Recipe">
+          <option value="">Saved Recipes (0)</option>
+        </select>
         <label class="mini-btn upload-inline-btn" title="Load a saved Crossfoot Mapping Recipe JSON">
           <span>Load Recipe</span>
           <input type="file" id="load-recipe-input" accept=".json,application/json" />
@@ -255,7 +279,8 @@
         <div class="panel-head">
           <h2>Tie-Out Discrepancies, Footing &amp; Excel AST Findings</h2>
           <div class="pane-controls">
-            <span class="kbd-hint" title="Keyboard triage shortcuts">Keys: <code>j</code>/<code>k</code> nav &middot; <code>a</code> approve &middot; <code>s</code> snip</span>
+            <input id="findings-search" class="search-input" type="search" maxlength="64" placeholder="Search findings (/)" title="Press / to filter by label, ID, cell ref, or proof" />
+            <span class="kbd-hint" title="Keyboard triage shortcuts"><code>j</code>/<code>k</code> &middot; <code>a</code> &middot; <code>s</code> &middot; <code>/</code></span>
             <span id="triage-count" class="mono-sm"></span>
           </div>
         </div>
@@ -321,6 +346,27 @@
           </label>
         </div>
         <button class="primary-btn" type="submit">Continue — Click Target Excel Cell</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- BYOD Prior-Period Rollover Diff Modal (v1.3.0) -->
+  <div id="byod-rollover-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="byod-rollover-title">
+    <div class="modal-card">
+      <div class="panel-head">
+        <h2 id="byod-rollover-title">Compare Prior Period (Q-over-Q / M-over-M Rollover)</h2>
+        <button id="close-byod-rollover-modal" class="mini-btn" type="button">Close</button>
+      </div>
+      <p class="modal-sub">Upload your prior-period PDF &amp; Excel model (100% local in-browser) to detect quietly restated comparatives, persistent Excel overrides, new breaks, and resolved breaks.</p>
+      <div id="byod-rollover-error" class="inline-error hidden" role="alert"></div>
+      <form id="byod-rollover-form" class="signoff-form">
+        <label class="ctrl-label">Prior-Period PDF
+          <input id="prior-pdf-input" type="file" accept=".pdf,application/pdf" required />
+        </label>
+        <label class="ctrl-label">Prior-Period Excel (.xlsx / .csv)
+          <input id="prior-xlsx-input" type="file" accept=".xlsx,.csv,.tsv" required />
+        </label>
+        <button class="primary-btn" type="submit">Run Off-Main-Thread Rollover Diff</button>
       </form>
     </div>
   </div>
@@ -412,7 +458,7 @@
   </div>
 
   <footer class="footer">
-    <div><strong>Crossfoot v1.2.0</strong> &mdash; Automated mathematical tie-out (not a GAAP audit opinion or attestation). 100% client-side verification (<code>CSP connect-src 'none'</code>).</div>
+    <div><strong>Crossfoot v1.3.0</strong> &mdash; Automated mathematical tie-out (not a GAAP audit opinion or attestation). 100% client-side verification (<code>CSP connect-src 'none'</code>).</div>
   </footer>
 
   <script type="module" src="./main.js"></script>

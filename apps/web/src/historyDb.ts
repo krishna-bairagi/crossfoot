@@ -9,14 +9,46 @@
  *  - Returns structured `{ ok, reason, message }` so UI never mislabels private-browsing/quota errors as `>12MB`!
  */
 
-import type { PdfBBox, ReviewerSignOff, RoundingMode } from "../../../packages/core/src/index.ts";
+import type { EngagementMetadata, MappingRecipe, PdfBBox, ReviewerSignOff, RoundingMode } from "../../../packages/core/src/index.ts";
 
 const DB_NAME = "crossfoot_workpapers_v2";
-const DB_VERSION = 1;
+const DB_VERSION = 2;
 const META_STORE = "session_meta";
 const BLOB_STORE = "session_blobs";
+const RECIPE_STORE = "client_recipes";
 const MAX_STORED_SESSIONS = 10;
+const MAX_STORED_RECIPES = 25;
 const MAX_SESSION_BYTES = 12 * 1024 * 1024; // 12 MB cap per stored session
+
+const VALID_ROUNDING_SET = new Set<RoundingMode>([
+  "half-away-from-zero",
+  "half-to-even",
+  "half-up",
+  "truncate",
+]);
+
+export interface StoredClientRecipe {
+  id: string;
+  name: string;
+  createdAtIso: string;
+  roundingMode: RoundingMode;
+  materialityMicroStr: string;
+  entries: MappingRecipe["entries"];
+}
+
+function isValidClientRecipe(v: unknown): v is StoredClientRecipe {
+  if (!v || typeof v !== "object") return false;
+  const o = v as Record<string, unknown>;
+  return (
+    typeof o["id"] === "string" &&
+    typeof o["name"] === "string" &&
+    typeof o["createdAtIso"] === "string" &&
+    typeof o["roundingMode"] === "string" &&
+    VALID_ROUNDING_SET.has(o["roundingMode"] as RoundingMode) &&
+    typeof o["materialityMicroStr"] === "string" &&
+    Array.isArray(o["entries"])
+  );
+}
 
 export interface StoredWorkpaperSummary {
   id: string;
@@ -28,6 +60,7 @@ export interface StoredWorkpaperSummary {
   greenVerified: number;
   roundingMode: RoundingMode;
   materialityMicroStr: string;
+  engagement?: EngagementMetadata;
   tableScaleOverrides: Array<[string, string]>;
   signOffs: ReviewerSignOff[];
   manualSnips: Array<{
@@ -70,6 +103,9 @@ function openHistoryDb(): Promise<IDBDatabase | null> {
         }
         if (!db.objectStoreNames.contains(BLOB_STORE)) {
           db.createObjectStore(BLOB_STORE, { keyPath: "id" });
+        }
+        if (!db.objectStoreNames.contains(RECIPE_STORE)) {
+          db.createObjectStore(RECIPE_STORE, { keyPath: "id" });
         }
       };
       req.onsuccess = () => {
@@ -305,6 +341,99 @@ export async function clearWorkpaperHistory(): Promise<void> {
       tx.onabort = finish;
     } catch {
       finish();
+    }
+  });
+}
+
+export async function saveClientRecipe(recipe: MappingRecipe): Promise<boolean> {
+  const db = await openHistoryDb();
+  if (!db) return false;
+  const id = `rec-${recipe.name.toLowerCase().replace(/[^a-z0-9]+/g, "-").slice(0, 40)}-${Date.now().toString(36)}`;
+  const record: StoredClientRecipe = {
+    id,
+    name: recipe.name,
+    createdAtIso: recipe.createdAtIso,
+    roundingMode: recipe.roundingMode,
+    materialityMicroStr: recipe.materialityMicro.toString(),
+    entries: recipe.entries,
+  };
+  return new Promise((resolve) => {
+    let settled = false;
+    const finish = (ok: boolean) => {
+      if (settled) return;
+      settled = true;
+      try {
+        db.close();
+      } catch {
+        /* ignore */
+      }
+      resolve(ok);
+    };
+    try {
+      const tx = db.transaction(RECIPE_STORE, "readwrite");
+      const store = tx.objectStore(RECIPE_STORE);
+      const listReq = store.getAll();
+      listReq.onsuccess = () => {
+        try {
+          // RT3-17: Filter with strict `isValidClientRecipe` so 1 malformed record never aborts saves!
+          const existing = (listReq.result as unknown[])
+            .filter(isValidClientRecipe)
+            .sort((a, b) => b.createdAtIso.localeCompare(a.createdAtIso));
+          for (let i = MAX_STORED_RECIPES - 1; i < existing.length; i++) {
+            store.delete(existing[i]!.id);
+          }
+          store.put(record);
+        } catch {
+          try {
+            tx.abort();
+          } catch {
+            /* ignore */
+          }
+          finish(false);
+        }
+      };
+      tx.oncomplete = () => finish(true);
+      tx.onerror = () => finish(false);
+      tx.onabort = () => finish(false);
+    } catch {
+      finish(false);
+    }
+  });
+}
+
+export async function listClientRecipes(): Promise<StoredClientRecipe[]> {
+  const db = await openHistoryDb();
+  if (!db) return [];
+  return new Promise((resolve) => {
+    let settled = false;
+    const finish = (rows: StoredClientRecipe[]) => {
+      if (settled) return;
+      settled = true;
+      try {
+        db.close();
+      } catch {
+        /* ignore */
+      }
+      resolve(rows);
+    };
+    try {
+      const tx = db.transaction(RECIPE_STORE, "readonly");
+      const req = tx.objectStore(RECIPE_STORE).getAll();
+      req.onsuccess = () => {
+        try {
+          // RT3-17: Strictly validate stored client recipes before sorting!
+          const rows = (req.result as unknown[])
+            .filter(isValidClientRecipe)
+            .sort((a, b) => b.createdAtIso.localeCompare(a.createdAtIso));
+          finish(rows);
+        } catch {
+          finish([]);
+        }
+      };
+      req.onerror = () => finish([]);
+      tx.onabort = () => finish([]);
+    } catch {
+      finish([]);
     }
   });
 }

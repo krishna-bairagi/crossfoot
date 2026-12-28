@@ -58,8 +58,70 @@ const SYNONYM_CLUSTERS: Array<[string, string[]]> = [
   ["ebitda", ["adjusted ebitda", "adj ebitda", "ebitda"]],
   ["net_income", ["net income", "net profit", "net earnings", "net loss"]],
   ["revenue", ["total net sales", "operating revenue", "total revenue", "net revenue", "revenue net", "net sales", "revenues", "revenue", "sales"]],
-  ["cash", ["cash and cash equivalents", "cash and equivalents", "cash at end of period", "ending cash balance", "ending cash", "cash balance", "total cash"]],
-  ["operating_cf", ["net cash provided by operating activities", "cash flow from operating activities", "operating cash flow", "cash from operations", "cfo"]],
+  ["beginning_cash", [
+    "cash and cash equivalents at beginning of period",
+    "cash and cash equivalents beginning of period",
+    "cash at beginning of period",
+    "cash beginning of period",
+    "beginning cash and cash equivalents",
+    "beginning cash balance",
+    "beginning cash",
+    "opening cash balance",
+    "opening cash",
+  ]],
+  ["ending_cash", [
+    "cash and cash equivalents at end of period",
+    "cash and cash equivalents end of period",
+    "cash at end of period",
+    "cash end of period",
+    "ending cash and cash equivalents",
+    "ending cash balance",
+    "ending cash",
+  ]],
+  ["cash", ["cash and cash equivalents", "cash and equivalents", "cash balance", "total cash"]],
+  ["operating_cf", [
+    "net cash provided by used in operating activities",
+    "net cash provided by operating activities",
+    "net cash used in operating activities",
+    "cash flow from operating activities",
+    "operating cash flow",
+    "cash from operations",
+    "cfo",
+  ]],
+  ["investing_cf", [
+    "net cash provided by used in investing activities",
+    "net cash provided by investing activities",
+    "net cash used in investing activities",
+    "cash flow from investing activities",
+    "investing cash flow",
+    "cash from investing",
+    "cfi",
+  ]],
+  ["financing_cf", [
+    "net cash provided by used in financing activities",
+    "net cash provided by financing activities",
+    "net cash used in financing activities",
+    "cash flow from financing activities",
+    "financing cash flow",
+    "cash from financing",
+    "cff",
+  ]],
+  ["fx_cash_effect", [
+    "effect of exchange rate changes on cash",
+    "effect of foreign exchange on cash",
+    "foreign exchange effect on cash",
+    "fx effect on cash",
+  ]],
+  ["net_change_cash", [
+    "net increase decrease in cash and cash equivalents",
+    "net increase in cash and cash equivalents",
+    "net decrease in cash and cash equivalents",
+    "net increase decrease in cash",
+    "net increase in cash",
+    "net decrease in cash",
+    "net change in cash",
+    "change in cash and cash equivalents",
+  ]],
   ["free_cash_flow", ["free cash flow", "fcf"]],
   ["eps_diluted", ["diluted earnings per share", "earnings per share diluted", "diluted eps", "eps diluted"]],
   ["burn", ["monthly burn", "cash burn", "net burn"]],
@@ -259,6 +321,127 @@ export function runPdfFootingAndIdentityChecks(pdf: PdfExtractionResult): Footin
     }
   }
 
+  // 1b. Horizontal Cross-Footing (v1.3.0 hardened against RT3-01 & RT3-02!)
+  // Verifies additive partitions ONLY:
+  //  - If right-edge total is `FY YYYY` / `Full Year` / `Annual`: accepts ONLY exact 4-quarter `Q1..Q4`
+  //    or 2-half `H1+H2` partitions of the SAME year (never mixes years, never sums 2023+2024, never double-counts H1!)
+  //  - If right-edge total is `Total`: accepts segment/region/entity columns (rejecting mixed FY/period columns!).
+  const HORIZ_FY_HDR_RE = /^(?:fy\s*'?\d{2,4}|full\s*year|annual)$/i;
+  const HORIZ_TOTAL_HDR_RE = /^total$/i;
+  const HORIZ_YTD_HDR_RE = /^ytd(?:\s*'?\d{2,4})?$/i;
+  const NON_ADDITIVE_ROW_RE =
+    /(?:%|\b(?:margin|retention|nrr|ndr|eps|per\s+share|ratio|rate|percent|pct|bps|arr|mrr|headcount|employees|customers|cash|receivable|inventory|prepaid|property|equipment|goodwill|intangible|deferred\s+revenue|payable|debt|borrowing|lease|assets|liabilities|equity|working\s+capital|growth|multiple|price|yield|shares)\b)/i;
+
+  for (const table of pdf.tables) {
+    // Skip balance sheets completely for horizontal flow summation!
+    if (/\bbalance\s+sheet/i.test(table.title)) continue;
+
+    const headerByCol = new Map<number, string>();
+    for (const row of table.rows) {
+      for (const cell of row.cells) {
+        if (!headerByCol.has(cell.colIndex) && cell.colHeader) {
+          headerByCol.set(cell.colIndex, cell.colHeader.trim());
+        }
+      }
+    }
+    const sortedCols = [...headerByCol.keys()].sort((a, b) => a - b);
+    if (sortedCols.length < 3) continue;
+    const lastCol = sortedCols[sortedCols.length - 1]!;
+    const lastHdr = headerByCol.get(lastCol) ?? "";
+    const lastParsed = parsePeriodTuple(lastHdr);
+
+    let componentCols: number[] = [];
+    const candidateCols = sortedCols.slice(0, -1).filter((c) => {
+      const h = headerByCol.get(c) ?? "";
+      return !/(?:%|yoy|qoq|var|diff|change|notes?|total|full\s*year|annual|ytd)/i.test(h);
+    });
+
+    if (HORIZ_FY_HDR_RE.test(lastHdr)) {
+      // Must be a clean same-year additive partition: either Q1+Q2+Q3+Q4 OR H1+H2!
+      const qCols: Array<{ col: number; num: number }> = [];
+      const hCols: Array<{ col: number; num: number }> = [];
+      for (const c of candidateCols) {
+        const p = parsePeriodTuple(headerByCol.get(c));
+        if (!p) continue;
+        if (lastParsed?.year !== undefined && p.year !== undefined && p.year !== lastParsed.year) continue;
+        if (p.kind === "Q" && p.num !== undefined) qCols.push({ col: c, num: p.num });
+        else if (p.kind === "H" && p.num !== undefined) hCols.push({ col: c, num: p.num });
+      }
+      const qSet = new Set(qCols.map((q) => q.num));
+      const hSet = new Set(hCols.map((h) => h.num));
+      if (qSet.size === 4 && qCols.length === 4) {
+        componentCols = qCols.map((q) => q.col);
+      } else if (hSet.size === 2 && hCols.length === 2 && qCols.length === 0) {
+        componentCols = hCols.map((h) => h.col);
+      }
+    } else if (HORIZ_YTD_HDR_RE.test(lastHdr)) {
+      const qCols: Array<{ col: number; num: number }> = [];
+      for (const c of candidateCols) {
+        const p = parsePeriodTuple(headerByCol.get(c));
+        if (!p || p.kind !== "Q" || p.num === undefined) continue;
+        if (lastParsed?.year !== undefined && p.year !== undefined && p.year !== lastParsed.year) continue;
+        qCols.push({ col: c, num: p.num });
+      }
+      const nums = qCols.map((q) => q.num).sort((a, b) => a - b);
+      // Must be contiguous prefix starting from Q1 (e.g., Q1+Q2 or Q1+Q2+Q3)
+      if (nums.length >= 2 && nums.every((n, idx) => n === idx + 1)) {
+        componentCols = qCols.map((q) => q.col);
+      }
+    } else if (HORIZ_TOTAL_HDR_RE.test(lastHdr)) {
+      // Total over segment/region/entity columns OR uniform same-year quarters (NEVER mixed FY + Q!)
+      const parsedAll = candidateCols.map((c) => ({ col: c, p: parsePeriodTuple(headerByCol.get(c)) }));
+      const hasFyOrBareYear = parsedAll.some(({ p }) => p?.kind === "FY" || (p?.year !== undefined && !p.kind));
+      const hasH = parsedAll.some(({ p }) => p?.kind === "H");
+      const hasQ = parsedAll.some(({ p }) => p?.kind === "Q");
+      if (!hasFyOrBareYear && !(hasH && hasQ)) {
+        // Ensure all dated columns share the same year if years are present
+        const years = new Set(parsedAll.map(({ p }) => p?.year).filter((y): y is number => y !== undefined));
+        if (years.size <= 1) {
+          componentCols = candidateCols;
+        }
+      }
+    }
+
+    if (componentCols.length < 2) continue;
+
+    for (const row of table.rows) {
+      if (NON_ADDITIVE_ROW_RE.test(row.label)) continue;
+      const totalCell = row.cells.find((c) => c.colIndex === lastCol);
+      if (!totalCell || totalCell.parsed.isPercent || totalCell.parsed.isBps) continue;
+      const compCells = componentCols
+        .map((ci) => row.cells.find((c) => c.colIndex === ci))
+        .filter((c): c is PdfNumericCell => Boolean(c && !c.parsed.isPercent && !c.parsed.isBps));
+      if (compCells.length !== componentCols.length) continue;
+
+      let sumIv: RoundingInterval = compCells[0]!.parsed.interval;
+      for (let k = 1; k < compCells.length; k++) {
+        sumIv = addIntervals(sumIv, compCells[k]!.parsed.interval);
+      }
+      const overlaps = intervalsIntersect(sumIv, totalCell.parsed.interval);
+      const gap = intervalGap(sumIv, totalCell.parsed.interval);
+      const isBoundary = !overlaps && gap === 0n;
+      const hId = `FOOT-${stableHash8(`H|${table.id}|${row.rowIndex}|${lastCol}|${normalizeFinancialLabel(row.label)}`)}`;
+
+      checks.push({
+        id: hId,
+        severity: overlaps ? "GREEN" : isBoundary ? "AMBER" : "RED",
+        kind: "HORIZONTAL_CROSSFOOT",
+        page: table.page,
+        tableId: table.id,
+        title: `${table.title}: "${row.label}" horizontal crossfoot (${compCells.length} cols → ${lastHdr})`,
+        reportedTotalMicro: totalCell.parsed.valueMicro,
+        computedInterval: sumIv,
+        outsideRoundingMicro: gap,
+        proofSummary: overlaps
+          ? `CROSSFOOTS OK: ${lastHdr} ${totalCell.rawText} ∈ [${formatMicroMoney(sumIv.lo)}, ${formatMicroMoney(sumIv.hi)}] ✓`
+          : isBoundary
+            ? `TIE-BREAK BOUNDARY: ${lastHdr} ${totalCell.rawText} touches open bound of row sum (> $0)`
+            : `CROSSFOOT BREAK: ${lastHdr} ${totalCell.rawText} ≠ row sum [${formatMicroMoney(sumIv.lo)}, ${formatMicroMoney(sumIv.hi)}] (off by ≥${formatMicroMoney(gap)})`,
+        bbox: totalCell.bbox,
+      });
+    }
+  }
+
   // RT2-16: Check Balance Sheet & Income Statement identities across EVERY column/period
   // (using `periodsCompatible` so both multi-column comparative statements AND split-section
   // statements where the Liabilities section omits a repeated header work cleanly!).
@@ -374,6 +557,132 @@ export function runPdfFootingAndIdentityChecks(pdf: PdfExtractionResult): Footin
             : `INCOME STATEMENT BREAK: Gross Profit ${gp.rawText} vs expected (off by ≥${formatMicroMoney(gap)})`,
         bbox: gp.bbox,
       });
+    }
+  }
+
+  // 4. Cash Flow Statement Identity (v1.3.0 hardened against RT3-03, RT3-04, RT3-05!)
+  // Scoped strictly to same table/page so Cash Flow checks NEVER collide with Page 1 Balance Sheet Cash;
+  // respects `"used in"` / `"decrease in"` unsigned-positive sign convention AND optional FX translation line!
+  const cellTableId = new Map<string, string>();
+  for (const t of pdf.tables) {
+    for (const r of t.rows) {
+      for (const c of r.cells) cellTableId.set(c.id, t.id);
+    }
+  }
+  const signedFlowInterval = (cell: PdfNumericCell): RoundingInterval => {
+    const lbl = cell.rowLabel.toLowerCase();
+    const explicitlyOutflow =
+      (/\bused\s+in\b/.test(lbl) && !/\bprovided\s+by\b/.test(lbl)) ||
+      (/\bdecrease\s+in\b/.test(lbl) && !/\bincrease\b/.test(lbl));
+    if (explicitlyOutflow && cell.parsed.valueMicro > 0n) {
+      return {
+        lo: -cell.parsed.interval.hi,
+        hi: -cell.parsed.interval.lo,
+        loInclusive: cell.parsed.interval.hiInclusive,
+        hiInclusive: cell.parsed.interval.loInclusive,
+      };
+    }
+    return cell.parsed.interval;
+  };
+
+  const opCfCells = pdf.allNumericCells.filter((c) => canonicalConceptForLabel(c.rowLabel) === "operating_cf");
+  const invCfCells = pdf.allNumericCells.filter((c) => canonicalConceptForLabel(c.rowLabel) === "investing_cf");
+  const finCfCells = pdf.allNumericCells.filter((c) => canonicalConceptForLabel(c.rowLabel) === "financing_cf");
+  const fxCfCells = pdf.allNumericCells.filter((c) => canonicalConceptForLabel(c.rowLabel) === "fx_cash_effect");
+  const netChgCells = pdf.allNumericCells.filter((c) => canonicalConceptForLabel(c.rowLabel) === "net_change_cash");
+  const begCashCells = pdf.allNumericCells.filter((c) => canonicalConceptForLabel(c.rowLabel) === "beginning_cash");
+  const endCashOnlyCells = pdf.allNumericCells.filter((c) => canonicalConceptForLabel(c.rowLabel) === "ending_cash");
+  const seenCf = new Set<string>();
+
+  const pickSameScope = (anchor: PdfNumericCell, pool: PdfNumericCell[]): PdfNumericCell | undefined => {
+    const anchorTid = cellTableId.get(anchor.id);
+    const anchorPk = normalizePeriodKey(anchor.colHeader);
+    // 1. Exact same table AND exact same period/column
+    if (anchorTid) {
+      const hit =
+        pool.find((c) => cellTableId.get(c.id) === anchorTid && anchorPk !== "" && normalizePeriodKey(c.colHeader) === anchorPk) ??
+        pool.find((c) => cellTableId.get(c.id) === anchorTid && c.colIndex === anchor.colIndex && periodsCompatible(anchor.colHeader, c.colHeader));
+      if (hit) return hit;
+    }
+    // 2. Same page AND exact same period/column (never cross-page into Page 1 Balance Sheet!)
+    return (
+      pool.find((c) => c.page === anchor.page && anchorPk !== "" && normalizePeriodKey(c.colHeader) === anchorPk) ??
+      pool.find((c) => c.page === anchor.page && c.colIndex === anchor.colIndex && periodsCompatible(anchor.colHeader, c.colHeader))
+    );
+  };
+
+  for (const op of opCfCells) {
+    const pk = normalizePeriodKey(op.colHeader) || `col${op.colIndex}`;
+    const pSuffix = op.colHeader && !/^col\d+$/i.test(op.colHeader) ? ` (${op.colHeader})` : "";
+
+    const inv = pickSameScope(op, invCfCells);
+    const fin = pickSameScope(op, finCfCells);
+    const netChg = pickSameScope(op, netChgCells);
+    const fx = pickSameScope(op, fxCfCells);
+    if (inv && fin && netChg) {
+      const key = `CF1|${pk}|${op.id}|${inv.id}|${fin.id}|${netChg.id}`;
+      if (!seenCf.has(key)) {
+        seenCf.add(key);
+        let sumCf = addIntervals(
+          addIntervals(signedFlowInterval(op), signedFlowInterval(inv)),
+          signedFlowInterval(fin),
+        );
+        if (fx) sumCf = addIntervals(sumCf, signedFlowInterval(fx));
+        const netIv = signedFlowInterval(netChg);
+        const ok = intervalsIntersect(sumCf, netIv);
+        const gap = intervalGap(sumCf, netIv);
+        const isBoundary = !ok && gap === 0n;
+        checks.push({
+          id: `FOOT-${stableHash8(key)}`,
+          severity: ok ? "GREEN" : isBoundary ? "AMBER" : "RED",
+          kind: "CASH_FLOW_TIE",
+          page: netChg.page,
+          title: `Cash Flow Identity${pSuffix}: Operating + Investing + Financing${fx ? " + FX" : ""} = Net Change in Cash`,
+          reportedTotalMicro: netChg.parsed.valueMicro,
+          computedInterval: sumCf,
+          outsideRoundingMicro: gap,
+          proofSummary: ok
+            ? `CF TIES: ${op.rawText} + ${inv.rawText} + ${fin.rawText}${fx ? ` + ${fx.rawText}` : ""} = ${netChg.rawText} ✓`
+            : isBoundary
+              ? `TIE-BREAK BOUNDARY: Net Change in Cash ${netChg.rawText} touches open bound of CF sum (> $0)`
+              : `CASH FLOW BREAK: Net Change in Cash ${netChg.rawText} ≠ Operating + Investing + Financing${fx ? " + FX" : ""} (off by ≥${formatMicroMoney(gap)})`,
+          bbox: netChg.bbox,
+        });
+      }
+    }
+  }
+
+  for (const beg of begCashCells) {
+    const pk = normalizePeriodKey(beg.colHeader) || `col${beg.colIndex}`;
+    const pSuffix = beg.colHeader && !/^col\d+$/i.test(beg.colHeader) ? ` (${beg.colHeader})` : "";
+    const netChg = pickSameScope(beg, netChgCells);
+    // RT3-05: Only match explicit `ending_cash` cells in the SAME table/page (never collide with Balance Sheet "Cash and cash equivalents"!)
+    const endC = pickSameScope(beg, endCashOnlyCells);
+    if (netChg && endC) {
+      const key = `CF2|${pk}|${beg.id}|${netChg.id}|${endC.id}`;
+      if (!seenCf.has(key)) {
+        seenCf.add(key);
+        const expectedEnd = addIntervals(beg.parsed.interval, signedFlowInterval(netChg));
+        const ok = intervalsIntersect(expectedEnd, endC.parsed.interval);
+        const gap = intervalGap(expectedEnd, endC.parsed.interval);
+        const isBoundary = !ok && gap === 0n;
+        checks.push({
+          id: `FOOT-${stableHash8(key)}`,
+          severity: ok ? "GREEN" : isBoundary ? "AMBER" : "RED",
+          kind: "CASH_FLOW_TIE",
+          page: endC.page,
+          title: `Cash Rollforward${pSuffix}: Beginning Cash + Net Change = Ending Cash`,
+          reportedTotalMicro: endC.parsed.valueMicro,
+          computedInterval: expectedEnd,
+          outsideRoundingMicro: gap,
+          proofSummary: ok
+            ? `CASH ROLLFORWARD OK: ${beg.rawText} + ${netChg.rawText} = ${endC.rawText} ✓`
+            : isBoundary
+              ? `TIE-BREAK BOUNDARY: Ending Cash ${endC.rawText} touches open bound of rollforward (> $0)`
+              : `CASH ROLLFORWARD BREAK: Ending Cash ${endC.rawText} ≠ Beginning + Net Change (off by ≥${formatMicroMoney(gap)})`,
+          bbox: endC.bbox,
+        });
+      }
     }
   }
 
@@ -761,6 +1070,8 @@ export function runCrossfootAudit(
       redBreaks++;
       footingBreaks++;
       totalMaterialVarianceMicro += absBigInt(f.outsideRoundingMicro);
+    } else if (f.severity === "AMBER") {
+      amberReviews++;
     } else if (f.severity === "GREEN") {
       greenVerified++;
     }
@@ -791,6 +1102,7 @@ export function runCrossfootAudit(
     xlsxSha256Hex: xlsx.sha256Hex,
     isScannedPdf: pdf.isScannedOrLowText,
     scannedPages: pdf.scannedPages,
+    engagement: opts.engagement,
     summary: {
       totalChecks: tieOuts.length + footingChecks.length + xlsxFindings.length,
       redBreaks,
