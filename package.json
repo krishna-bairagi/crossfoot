@@ -18,7 +18,7 @@
   "scripts": {
     "typecheck": "tsc --noEmit",
     "test": "bun test",
-    "build:web": "bun build apps/web/src/main.ts --outfile apps/web/public/main.js --target browser --minify && cp node_modules/pdfjs-dist/build/pdf.worker.min.mjs apps/web/public/pdf.worker.min.mjs",
+    "build:web": "bun build apps/web/src/main.ts --outfile apps/web/public/main.js --target browser --minify && bun build apps/web/src/audit.worker.ts --outfile apps/web/public/audit.worker.js --target browser --minify && cp node_modules/pdfjs-dist/build/pdf.worker.min.mjs apps/web/public/pdf.worker.min.mjs",
     "dev": "bun run scripts/dev-server.ts"
   }
 }

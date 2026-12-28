@@ -608,7 +608,7 @@ export function classifyPdfVsExcel(opts: {
     };
   }
 
-  if (outsideRoundingMicro === 0n) {
+  if (intervalContains(pdf.interval, normExcel)) {
     return {
       classification: "ROUNDING_PLAUSIBLE",
       severity: "GREEN",

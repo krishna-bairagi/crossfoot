@@ -4,6 +4,7 @@ node_modules/
 .env
 .env.*
 apps/web/public/main.js
+apps/web/public/audit.worker.js
 apps/web/public/pdf.worker.min.mjs
 dist/
 coverage/

@@ -448,6 +448,12 @@ export function parseFormulaAst(formula: string): { ast?: ExprNode; unsupportedR
     }
     if (tok.kind === "BOOL") {
       next();
+      // Excel & LibreOffice Calc both allow zero-arg boolean functions TRUE() / FALSE()!
+      if (peek().kind === "LPAREN") {
+        next();
+        if (peek().kind !== "RPAREN") throw new Error("Expected ')' after boolean function");
+        next();
+      }
       return { kind: "bool", value: tok.value === "TRUE" };
     }
     if (tok.kind === "ERR") {

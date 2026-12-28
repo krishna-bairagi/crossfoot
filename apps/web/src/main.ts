@@ -15,7 +15,9 @@ import {
   buildOfflineReviewerHtml,
   computeRolloverDiff,
   decodeShareFragment,
+  decryptWorkpaperPack,
   encodeShareFragment,
+  encryptWorkpaperPack,
   exportMappingRecipeJson,
   formatMicroMoney,
   normalizeFinancialLabel,
@@ -28,7 +30,6 @@ import {
   type ReviewerSignOff,
   type RoundingMode,
   type ShareManifestV1,
-  type TieOutResult,
   type XlsxWorkbookModel,
 } from "../../../packages/core/src/index.ts";
 import {
@@ -45,6 +46,13 @@ import {
   generateSamplePackBinary,
   type PdfJsModuleLike,
 } from "../../../packages/pdf/src/index.ts";
+import type { AuditWorkerRequest, AuditWorkerResponse } from "./audit.worker.ts";
+import {
+  clearWorkpaperHistory,
+  listWorkpaperSessions,
+  loadWorkpaperSession,
+  saveWorkpaperSession,
+} from "./historyDb.ts";
 
 // Configure local same-origin PDF.js worker (zero external CDN requests!)
 pdfjsLib.GlobalWorkerOptions.workerSrc = "./pdf.worker.min.mjs";
@@ -67,11 +75,14 @@ interface StudioState {
   activePageWidth: number;
   activePageHeight: number;
   pdfRenderScale: number;
+  /** null = Fit-to-width; otherwise explicit zoom factor (0.5..2.0) */
+  pdfZoomOverride: number | null;
   activeSheetName: string;
   activeFindingId: string | null;
   severityFilter: "ALL" | AuditSeverity;
   roundingMode: RoundingMode;
   materialityMicro: bigint;
+  tableScaleOverrides: Record<string, bigint>;
   signOffs: ReviewerSignOff[];
   manualSnips: Array<{
     id: string;
@@ -103,11 +114,13 @@ const state: StudioState = {
   activePageWidth: 612,
   activePageHeight: 792,
   pdfRenderScale: 1.0,
+  pdfZoomOverride: null,
   activeSheetName: "",
   activeFindingId: null,
   severityFilter: "ALL",
   roundingMode: "half-away-from-zero",
   materialityMicro: 0n,
+  tableScaleOverrides: {},
   signOffs: [],
   manualSnips: [],
   snipMode: false,
@@ -118,9 +131,101 @@ const state: StudioState = {
 
 let activePdfDoc: pdfjsLib.PDFDocumentProxy | null = null;
 let activeRenderTask: { cancel: () => void; promise: Promise<void> } | null = null;
+let auditWorker: Worker | null = null;
+let workerReqSeq = 0;
 let loadSeq = 0;
 let renderSeq = 0;
 let laserPulseRaf: number | null = null;
+let lastRenderedFindingIds: string[] = [];
+
+function setWorkerProgress(visible: boolean, label = "", pct = 0): void {
+  const bar = document.getElementById("worker-progress");
+  const lbl = document.getElementById("worker-progress-label");
+  const pctEl = document.getElementById("worker-progress-pct");
+  const fill = document.getElementById("worker-progress-fill");
+  if (!bar) return;
+  bar.classList.toggle("hidden", !visible);
+  if (lbl) lbl.textContent = label;
+  if (pctEl) pctEl.textContent = `${Math.round(pct)}%`;
+  if (fill) fill.style.width = `${Math.max(0, Math.min(100, pct))}%`;
+}
+
+async function runAuditInWorkerOrFallback(
+  pdfBytes: Uint8Array,
+  xlsxBytes: Uint8Array,
+  pdfFileName: string,
+  xlsxFileName: string,
+  locale: "US" | "EU" | "AUTO",
+): Promise<{ pdfModel: PdfExtractionResult; xlsxModel: XlsxWorkbookModel }> {
+  if (typeof Worker !== "undefined") {
+    try {
+      if (!auditWorker) {
+        auditWorker = new Worker("./audit.worker.js", { type: "module" });
+      }
+      const reqId = ++workerReqSeq;
+      const pdfCopy = new Uint8Array(pdfBytes.byteLength);
+      pdfCopy.set(pdfBytes);
+      const xlsxCopy = new Uint8Array(xlsxBytes.byteLength);
+      xlsxCopy.set(xlsxBytes);
+
+      const res = await new Promise<{ pdfModel: PdfExtractionResult; xlsxModel: XlsxWorkbookModel }>(
+        (resolve, reject) => {
+          const worker = auditWorker!;
+          const onMsg = (ev: MessageEvent<AuditWorkerResponse>) => {
+            const msg = ev.data;
+            if (!msg || msg.reqId !== reqId) return;
+            if (msg.type === "progress") {
+              setWorkerProgress(true, msg.step, msg.pct);
+            } else if (msg.type === "result") {
+              cleanup();
+              resolve({ pdfModel: msg.pdfModel, xlsxModel: msg.xlsxModel });
+            } else if (msg.type === "error") {
+              cleanup();
+              reject(new Error(msg.message));
+            }
+          };
+          const onErr = (err: ErrorEvent) => {
+            cleanup();
+            reject(new Error(err.message || "Audit worker crashed"));
+          };
+          const cleanup = () => {
+            worker.removeEventListener("message", onMsg);
+            worker.removeEventListener("error", onErr);
+          };
+          worker.addEventListener("message", onMsg);
+          worker.addEventListener("error", onErr);
+          const payload: AuditWorkerRequest = {
+            reqId,
+            pdfBytes: pdfCopy,
+            xlsxBytes: xlsxCopy,
+            pdfFileName,
+            xlsxFileName,
+            locale,
+            roundingMode: state.roundingMode,
+            materialityMicro: state.materialityMicro,
+          };
+          worker.postMessage(payload);
+        },
+      );
+      return res;
+    } catch {
+      auditWorker = null;
+    }
+  }
+
+  setWorkerProgress(true, `Extracting PDF spatial geometry (${pdfFileName})…`, 35);
+  const pdfModel = await extractPdfFinancials(
+    pdfBytes,
+    pdfjsLib as unknown as PdfJsModuleLike,
+    { fileName: pdfFileName, locale, roundingMode: state.roundingMode },
+  );
+  setWorkerProgress(true, `Evaluating Excel formula AST (${xlsxFileName})…`, 75);
+  const xlsxModel =
+    xlsxFileName.toLowerCase().endsWith(".csv") || xlsxFileName.toLowerCase().endsWith(".tsv")
+      ? await parseCsvWorkbook(new TextDecoder("utf-8").decode(xlsxBytes), xlsxFileName)
+      : await parseXlsxBytes(xlsxBytes, xlsxFileName);
+  return { pdfModel, xlsxModel };
+}
 
 function showErrorBanner(msg: string): void {
   const banner = document.getElementById("error-banner");
@@ -287,6 +392,7 @@ async function loadSamplePack(packId: string, opts?: { preserveBanner?: boolean 
   state.activePackId = packId;
   state.signOffs = [];
   state.manualSnips = [];
+  state.tableScaleOverrides = {};
   state.pendingSnip = null;
   state.pendingSnipRegion = null;
   state.recipe = undefined;
@@ -326,19 +432,14 @@ async function ingestCurrentBinaries(
   if (!state.pdfBytes || !state.xlsxBytes) return;
 
   try {
-    // 1. Parse PDF with real pdfjs-dist spatial geometry & vector underlines!
-    const nextPdfModel = await extractPdfFinancials(
+    setWorkerProgress(true, `Parsing ${pdfName} & ${xlsxName} off-main-thread…`, 12);
+    const { pdfModel: nextPdfModel, xlsxModel: nextXlsxModel } = await runAuditInWorkerOrFallback(
       state.pdfBytes,
-      pdfjsLib as unknown as PdfJsModuleLike,
-      { fileName: pdfName, locale, roundingMode: state.roundingMode },
+      state.xlsxBytes,
+      pdfName,
+      xlsxName,
+      locale,
     );
-    if (seq !== loadSeq) return; // RT-18 race guard
-
-    // 2. Parse Excel (.xlsx or CSV/TSV) with MIT-safe AST evaluator!
-    const nextXlsxModel =
-      xlsxName.toLowerCase().endsWith(".csv") || xlsxName.toLowerCase().endsWith(".tsv")
-        ? await parseCsvWorkbook(new TextDecoder("utf-8").decode(state.xlsxBytes), xlsxName)
-        : await parseXlsxBytes(state.xlsxBytes, xlsxName);
     if (seq !== loadSeq) return; // RT-18 race guard
 
     // Open persistent pdfjs doc for high-DPI canvas rendering
@@ -374,9 +475,11 @@ async function ingestCurrentBinaries(
     state.pdfModel = nextPdfModel;
     state.xlsxModel = nextXlsxModel;
     state.activeSheetName = state.xlsxModel.sheets[0]?.name ?? "";
+    setWorkerProgress(false);
     if (!preserveBanner) hideErrorBanner();
     recomputeReportAndRender();
   } catch (err) {
+    setWorkerProgress(false);
     if (seq !== loadSeq) return;
     showErrorBanner(`Document parse error: ${err instanceof Error ? err.message : String(err)}`);
   }
@@ -388,6 +491,7 @@ function recomputeReportAndRender(): void {
   const report = runCrossfootAudit(state.pdfModel, state.xlsxModel, {
     roundingMode: state.roundingMode,
     materialityMicro: state.materialityMicro,
+    tableScaleOverrides: state.tableScaleOverrides,
     recipe: state.recipe,
     manualSnips: state.manualSnips,
   });
@@ -408,6 +512,7 @@ function recomputeReportAndRender(): void {
 
   renderPackSelector();
   renderSummaryAndWarnings(report);
+  renderTableScaleOverrideBar();
   renderSheetTabs();
   renderExcelGrid();
   renderFindingsList(report);
@@ -472,8 +577,13 @@ async function renderPdfCanvasAndBoxes(): Promise<void> {
   const unscaled = page.getViewport({ scale: 1.0 });
   state.activePageWidth = unscaled.width;
   state.activePageHeight = unscaled.height;
-  const cssScale = Math.min(1.25, availW / unscaled.width);
+  const fitScale = Math.min(1.25, availW / unscaled.width);
+  const cssScale = state.pdfZoomOverride ?? fitScale;
   state.pdfRenderScale = cssScale;
+  const zoomLbl = document.getElementById("pdf-zoom-label");
+  if (zoomLbl) {
+    zoomLbl.textContent = state.pdfZoomOverride ? `${Math.round(cssScale * 100)}%` : "Fit";
+  }
 
   const dpr = Math.min(2, window.devicePixelRatio || 1);
   const cssViewport = page.getViewport({ scale: cssScale });
@@ -836,6 +946,7 @@ function renderFindingsList(report: CrossfootReport): void {
       : unified.filter((u) => u.severity === state.severityFilter);
 
   if (countEl) countEl.textContent = `${filtered.length} of ${unified.length} checks`;
+  lastRenderedFindingIds = filtered.map((u) => u.id);
 
   for (const item of filtered) {
     const so = signOffMap.get(item.id);
@@ -1037,11 +1148,105 @@ function wireManualSnipDrag(): void {
   });
 }
 
+function renderTableScaleOverrideBar(): void {
+  const bar = document.getElementById("pdf-scale-bar");
+  if (!bar || !state.pdfModel) return;
+  clearChildren(bar);
+
+  const pageTables = state.pdfModel.tables.filter((t) => t.page === state.activePage);
+  if (pageTables.length === 0) {
+    bar.classList.add("hidden");
+    return;
+  }
+  bar.classList.remove("hidden");
+  bar.appendChild(el("span", "mono-sm", "Table Scale Override:"));
+
+  for (const tbl of pageTables) {
+    const chip = el("label", "scale-chip");
+    const shortTitle = tbl.title.length > 26 ? `${tbl.title.slice(0, 26)}…` : tbl.title;
+    chip.appendChild(el("span", "", `${shortTitle}:`));
+    const sel = el("select");
+    sel.dataset["tableId"] = tbl.id;
+    const currentScale = state.tableScaleOverrides[tbl.id] ?? tbl.bannerScale;
+    const options: Array<[string, string]> = [
+      ["1", "$1"],
+      ["1000", "$K"],
+      ["1000000", "$M"],
+      ["1000000000", "$B"],
+    ];
+    for (const [val, label] of options) {
+      const opt = el("option", "", label);
+      opt.value = val;
+      if (BigInt(val) === currentScale) opt.selected = true;
+      sel.appendChild(opt);
+    }
+    sel.addEventListener("change", () => {
+      state.tableScaleOverrides[tbl.id] = BigInt(sel.value);
+      recomputeReportAndRender();
+    });
+    chip.appendChild(sel);
+    bar.appendChild(chip);
+  }
+}
+
+async function refreshHistoryCountAndModal(renderList = false): Promise<void> {
+  const sessions = await listWorkpaperSessions();
+  const btn = document.getElementById("history-btn");
+  if (btn) btn.textContent = `History (${sessions.length})`;
+  if (!renderList) return;
+
+  const listEl = document.getElementById("history-list");
+  if (!listEl) return;
+  clearChildren(listEl);
+  if (sessions.length === 0) {
+    listEl.appendChild(el("div", "finding-proof", "No saved local workpaper sessions yet. Click 'Save Locally' in the studio to persist a snapshot in IndexedDB."));
+    return;
+  }
+  for (const s of sessions) {
+    const card = el("button", `finding-card sev-${s.redBreaks > 0 ? "RED" : "GREEN"}`);
+    card.type = "button";
+    const top = el("div", "finding-top");
+    top.appendChild(el("span", "finding-title", `${s.pdfFileName} ↔ ${s.xlsxFileName}`));
+    top.appendChild(
+      el("span", `sev-pill sev-pill-${s.redBreaks > 0 ? "RED" : "GREEN"}`, `${s.redBreaks} Red · ${s.greenVerified} OK`),
+    );
+    card.appendChild(top);
+    card.appendChild(
+      el(
+        "div",
+        "finding-proof",
+        `Saved ${new Date(s.savedAtIso).toLocaleString()} · ${s.signOffs.length} sign-offs · ${s.manualSnips.length} manual snips`,
+      ),
+    );
+    card.addEventListener("click", async () => {
+      const full = await loadWorkpaperSession(s.id);
+      if (!full) return;
+      document.getElementById("history-modal")?.classList.add("hidden");
+      resetByodSessionState();
+      state.pdfBytes = full.pdfBytes;
+      state.xlsxBytes = full.xlsxBytes;
+      state.roundingMode = full.roundingMode;
+      state.materialityMicro = BigInt(full.materialityMicroStr || "0");
+      state.tableScaleOverrides = Object.fromEntries(
+        full.tableScaleOverrides.map(([k, v]) => [k, BigInt(v)]),
+      );
+      state.signOffs = [...full.signOffs];
+      state.manualSnips = full.manualSnips.map((m) => ({
+        ...m,
+        pdfScale: m.pdfScaleStr ? BigInt(m.pdfScaleStr) : undefined,
+      }));
+      await ingestCurrentBinaries(full.pdfFileName, full.xlsxFileName, "AUTO");
+    });
+    listEl.appendChild(card);
+  }
+}
+
 function resetByodSessionState(): void {
   // RT-20: Clear stale sample/prior session state on BYOD upload so old sign-offs or rollovers never leak!
   state.activePackId = "";
   state.signOffs = [];
   state.manualSnips = [];
+  state.tableScaleOverrides = {};
   state.pendingSnip = null;
   state.pendingSnipRegion = null;
   state.recipe = undefined;
@@ -1130,16 +1335,85 @@ function wireEvents(): void {
     if (state.report) renderFindingsList(state.report);
   });
 
+  document.getElementById("pdf-zoom-in")?.addEventListener("click", () => {
+    const cur = state.pdfZoomOverride ?? state.pdfRenderScale;
+    state.pdfZoomOverride = Math.min(2.0, Math.round((cur + 0.25) * 100) / 100);
+    void renderPdfCanvasAndBoxes();
+  });
+  document.getElementById("pdf-zoom-out")?.addEventListener("click", () => {
+    const cur = state.pdfZoomOverride ?? state.pdfRenderScale;
+    state.pdfZoomOverride = Math.max(0.5, Math.round((cur - 0.25) * 100) / 100);
+    void renderPdfCanvasAndBoxes();
+  });
+  document.getElementById("pdf-zoom-fit")?.addEventListener("click", () => {
+    state.pdfZoomOverride = null;
+    void renderPdfCanvasAndBoxes();
+  });
+
   document.getElementById("pdf-prev-btn")?.addEventListener("click", () => {
     if (state.activePage > 1) {
       state.activePage--;
+      renderTableScaleOverrideBar();
       void renderPdfCanvasAndBoxes();
     }
   });
   document.getElementById("pdf-next-btn")?.addEventListener("click", () => {
     if (activePdfDoc && state.activePage < activePdfDoc.numPages) {
       state.activePage++;
+      renderTableScaleOverrideBar();
       void renderPdfCanvasAndBoxes();
+    }
+  });
+
+  // Keyboard Triage Shortcuts: j/k navigate findings, a quick-approve, s toggle manual snip, Esc close modals
+  window.addEventListener("keydown", (ev) => {
+    const tag = (ev.target as HTMLElement | null)?.tagName;
+    if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
+    if (ev.metaKey || ev.ctrlKey || ev.altKey) return;
+
+    if (ev.key === "Escape") {
+      for (const id of ["privacy-modal", "pricing-modal", "snip-modal", "history-modal", "enc-modal"]) {
+        document.getElementById(id)?.classList.add("hidden");
+      }
+      return;
+    }
+    if (ev.key === "j" || ev.key === "k") {
+      if (lastRenderedFindingIds.length === 0) return;
+      const curIdx = state.activeFindingId ? lastRenderedFindingIds.indexOf(state.activeFindingId) : -1;
+      const nextIdx =
+        ev.key === "j"
+          ? (curIdx + 1) % lastRenderedFindingIds.length
+          : (curIdx - 1 + lastRenderedFindingIds.length) % lastRenderedFindingIds.length;
+      const targetId = lastRenderedFindingIds[nextIdx];
+      if (targetId) {
+        ev.preventDefault();
+        selectFinding(targetId);
+      }
+      return;
+    }
+    if (ev.key === "a" && state.activeFindingId && state.report) {
+      ev.preventDefault();
+      const initialsInput = document.getElementById("signoff-initials") as HTMLInputElement | null;
+      const initials = (initialsInput?.value.trim() || "AUD").toUpperCase().slice(0, 6);
+      state.signOffs = [
+        ...state.signOffs.filter((s) => s.findingId !== state.activeFindingId),
+        {
+          findingId: state.activeFindingId,
+          decision: "APPROVED",
+          initials,
+          note: "Quick-approved via keyboard [a]",
+          timestampIso: new Date().toISOString(),
+        },
+      ];
+      state.report.signOffs = [...state.signOffs];
+      renderFindingsList(state.report);
+      return;
+    }
+    if (ev.key === "s") {
+      ev.preventDefault();
+      state.snipMode = !state.snipMode;
+      state.pendingSnip = null;
+      updateSnipBtn();
     }
   });
 
@@ -1296,6 +1570,103 @@ function wireEvents(): void {
     }
   });
 
+  // Zero-Knowledge AES-256-GCM .cfoot.enc Export & Decrypt + Local IndexedDB History!
+  document.getElementById("export-enc-btn")?.addEventListener("click", async () => {
+    if (!state.report) return;
+    try {
+      const pack = await encryptWorkpaperPack(state.report);
+      const fname = `Crossfoot_${state.report.pdfFileName.replace(/\.pdf$/i, "")}.cfoot.enc`;
+      triggerDownload(pack.fileBytes, fname, "application/octet-stream");
+      try {
+        await navigator.clipboard.writeText(pack.keyFragment);
+      } catch {
+        /* headless fallback */
+      }
+      const resEl = document.getElementById("enc-export-result");
+      if (resEl) {
+        resEl.textContent =
+          `Encrypted ${fname} (${pack.fileBytes.byteLength} B, AES-256-GCM). ` +
+          `Send file over email/Slack and share key out-of-band: ${pack.keyFragment} (copied!)`;
+        resEl.classList.remove("hidden");
+      }
+      document.getElementById("enc-modal")?.classList.remove("hidden");
+    } catch (err) {
+      showErrorBanner(`Encrypted pack export failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  });
+
+  document.getElementById("open-enc-btn")?.addEventListener("click", () => {
+    document.getElementById("enc-export-result")?.classList.add("hidden");
+    document.getElementById("enc-modal")?.classList.remove("hidden");
+  });
+  document.getElementById("close-enc-modal")?.addEventListener("click", () => {
+    document.getElementById("enc-modal")?.classList.add("hidden");
+  });
+
+  document.getElementById("enc-decrypt-form")?.addEventListener("submit", async (ev) => {
+    ev.preventDefault();
+    const fileInput = document.getElementById("enc-file-input") as HTMLInputElement;
+    const keyInput = document.getElementById("enc-key-input") as HTMLInputElement;
+    const file = fileInput.files?.[0];
+    if (!file || !keyInput.value.trim()) return;
+    try {
+      const bytes = new Uint8Array(await file.arrayBuffer());
+      const manifest = await decryptWorkpaperPack(bytes, keyInput.value.trim());
+      if (!manifest) {
+        showErrorBanner("Decryption failed: wrong 256-bit key, tampered .cfoot.enc ciphertext, or invalid header.");
+        return;
+      }
+      document.getElementById("enc-modal")?.classList.add("hidden");
+      hideErrorBanner();
+      renderSharedManifestView(manifest);
+    } catch (err) {
+      showErrorBanner(`Decryption error: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  });
+
+  document.getElementById("save-session-btn")?.addEventListener("click", async () => {
+    if (!state.pdfBytes || !state.xlsxBytes || !state.report) return;
+    const ok = await saveWorkpaperSession({
+      id: `${state.report.pdfSha256Hex.slice(0, 12)}-${state.report.xlsxSha256Hex.slice(0, 12)}`,
+      savedAtIso: new Date().toISOString(),
+      pdfFileName: state.report.pdfFileName,
+      xlsxFileName: state.report.xlsxFileName,
+      redBreaks: state.report.summary.redBreaks,
+      amberReviews: state.report.summary.amberReviews,
+      greenVerified: state.report.summary.greenVerified,
+      roundingMode: state.roundingMode,
+      materialityMicroStr: state.materialityMicro.toString(),
+      tableScaleOverrides: Object.entries(state.tableScaleOverrides).map(([k, v]) => [k, v.toString()]),
+      signOffs: [...state.signOffs],
+      manualSnips: state.manualSnips.map((m) => ({
+        ...m,
+        pdfScaleStr: m.pdfScale?.toString(),
+      })),
+      pdfBytes: state.pdfBytes,
+      xlsxBytes: state.xlsxBytes,
+    });
+    const btn = document.getElementById("save-session-btn");
+    if (btn) {
+      btn.textContent = ok ? "Saved Locally ✓" : "Too Large (>12MB)";
+      setTimeout(() => {
+        btn.textContent = "Save Locally";
+      }, 2000);
+    }
+    await refreshHistoryCountAndModal(false);
+  });
+
+  document.getElementById("history-btn")?.addEventListener("click", async () => {
+    await refreshHistoryCountAndModal(true);
+    document.getElementById("history-modal")?.classList.remove("hidden");
+  });
+  document.getElementById("close-history-modal")?.addEventListener("click", () => {
+    document.getElementById("history-modal")?.classList.add("hidden");
+  });
+  document.getElementById("clear-history-btn")?.addEventListener("click", async () => {
+    await clearWorkpaperHistory();
+    await refreshHistoryCountAndModal(true);
+  });
+
   // Modals
   document.getElementById("privacy-pill-btn")?.addEventListener("click", () => {
     const metrics = document.getElementById("privacy-proof-metrics");
@@ -1335,6 +1706,7 @@ function wireEvents(): void {
 async function boot(): Promise<void> {
   setupPrivacyObserver();
   wireEvents();
+  void refreshHistoryCountAndModal(false);
 
   // Check if opened via a Zero-Seat Read-Only `#cf=...` share link! (RT-08 explicit error banner on corrupt link)
   let hadInvalidShare = false;

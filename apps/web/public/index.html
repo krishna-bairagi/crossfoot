@@ -21,6 +21,8 @@
         </div>
       </div>
       <div class="topbar-actions">
+        <button id="history-btn" class="ghost-btn" type="button" title="Local IndexedDB workpaper sessions">History (0)</button>
+        <button id="open-enc-btn" class="ghost-btn" type="button" title="Decrypt an AES-256-GCM .cfoot.enc pack">Open .cfoot.enc</button>
         <button id="privacy-pill-btn" class="privacy-pill" type="button" title="Click to inspect zero-upload proof">
           <span class="dot-green"></span>
           <span id="privacy-pill-text">0 KB uploaded &middot; Local Only</span>
@@ -96,6 +98,17 @@
       <div class="pack-grid" id="pack-grid"></div>
     </section>
 
+    <!-- Live Web Worker Offload Progress Bar -->
+    <section id="worker-progress" class="worker-progress hidden" aria-live="polite">
+      <div class="worker-progress-row">
+        <span id="worker-progress-label" class="mono-sm">Parsing documents off-main-thread…</span>
+        <span id="worker-progress-pct" class="mono-sm">0%</span>
+      </div>
+      <div class="worker-progress-track">
+        <div id="worker-progress-fill" class="worker-progress-fill"></div>
+      </div>
+    </section>
+
     <!-- Scanned PDF / Warnings Banner -->
     <section id="warning-banner" class="warning-banner hidden" role="alert"></section>
 
@@ -129,6 +142,10 @@
         <div class="export-row">
           <button id="export-html-btn" class="mini-btn" type="button">Offline .html</button>
           <button id="copy-share-btn" class="mini-btn" type="button">Free Reviewer Link</button>
+        </div>
+        <div class="export-row">
+          <button id="export-enc-btn" class="mini-btn" type="button" title="Zero-knowledge WebCrypto AES-256-GCM encrypted pack">AES-256 .cfoot.enc</button>
+          <button id="save-session-btn" class="mini-btn" type="button" title="Save workpaper to local browser IndexedDB">Save Locally</button>
         </div>
       </div>
     </section>
@@ -189,11 +206,16 @@
             <strong>PDF Source:</strong> <span id="pdf-filename" class="mono"></span>
           </div>
           <div class="pane-controls">
+            <button id="pdf-zoom-out" class="mini-btn" type="button" title="Zoom out">&minus;</button>
+            <span id="pdf-zoom-label" class="mono-sm">Fit</span>
+            <button id="pdf-zoom-in" class="mini-btn" type="button" title="Zoom in">+</button>
+            <button id="pdf-zoom-fit" class="mini-btn" type="button" title="Fit width">Fit</button>
             <button id="pdf-prev-btn" class="mini-btn" type="button">&lsaquo;</button>
             <span id="pdf-page-label" class="mono-sm">Page 1 / 1</span>
             <button id="pdf-next-btn" class="mini-btn" type="button">&rsaquo;</button>
           </div>
         </div>
+        <div id="pdf-scale-bar" class="scale-override-bar hidden"></div>
         <div class="pdf-viewport" id="pdf-viewport">
           <div class="pdf-canvas-wrap" id="pdf-canvas-wrap">
             <canvas id="pdf-canvas"></canvas>
@@ -227,7 +249,10 @@
       <div class="panel">
         <div class="panel-head">
           <h2>Tie-Out Discrepancies, Footing &amp; Excel AST Findings</h2>
-          <span id="triage-count" class="mono-sm"></span>
+          <div class="pane-controls">
+            <span class="kbd-hint" title="Keyboard triage shortcuts">Keys: <code>j</code>/<code>k</code> nav &middot; <code>a</code> approve &middot; <code>s</code> snip</span>
+            <span id="triage-count" class="mono-sm"></span>
+          </div>
         </div>
         <div id="findings-list" class="findings-list"></div>
       </div>
@@ -290,6 +315,42 @@
           </label>
         </div>
         <button class="primary-btn" type="submit">Continue — Click Target Excel Cell</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- Local IndexedDB Workpaper History Modal -->
+  <div id="history-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="history-modal-title">
+    <div class="modal-card modal-wide">
+      <div class="panel-head">
+        <h2 id="history-modal-title">Local Browser Workpaper History (IndexedDB — 0 KB Uploaded)</h2>
+        <div class="pane-controls">
+          <button id="clear-history-btn" class="mini-btn" type="button">Clear Local History</button>
+          <button id="close-history-modal" class="mini-btn" type="button">Close</button>
+        </div>
+      </div>
+      <p class="modal-sub">Recent audit sessions, sign-offs, scale overrides, and manual snips saved strictly inside this browser&rsquo;s local IndexedDB.</p>
+      <div id="history-list" class="findings-list"></div>
+    </div>
+  </div>
+
+  <!-- Zero-Knowledge AES-256-GCM .cfoot.enc Modal -->
+  <div id="enc-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="enc-modal-title">
+    <div class="modal-card">
+      <div class="panel-head">
+        <h2 id="enc-modal-title">Zero-Knowledge AES-256-GCM Workpaper Pack (.cfoot.enc)</h2>
+        <button id="close-enc-modal" class="mini-btn" type="button">Close</button>
+      </div>
+      <div id="enc-export-result" class="proof-metrics mono hidden"></div>
+      <form id="enc-decrypt-form" class="signoff-form">
+        <h3>Decrypt Received .cfoot.enc Pack Locally</h3>
+        <label class="ctrl-label">Encrypted Pack File (.cfoot.enc)
+          <input id="enc-file-input" type="file" accept=".enc,.cfoot.enc,application/octet-stream" required />
+        </label>
+        <label class="ctrl-label">256-bit Key Fragment (#k=...)
+          <input id="enc-key-input" type="text" placeholder="#k=..." required />
+        </label>
+        <button class="primary-btn" type="submit">Decrypt &amp; Open Reviewer Manifest</button>
       </form>
     </div>
   </div>
