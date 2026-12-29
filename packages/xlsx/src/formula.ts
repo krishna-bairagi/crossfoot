@@ -914,7 +914,10 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     case "IFERROR": {
       if (args.length < 2) return { status: "ERROR", errorCode: "#VALUE!" };
       const res = evaluateAst(args[0]!, ctx);
-      if (res.status === "ERROR") return evaluateAst(args[1]!, ctx);
+      // RT7-02: Never swallow circular reference errors inside IFERROR (Excel cannot catch circular refs!)
+      if (res.status === "ERROR" && !res.reason?.startsWith("Circular reference")) {
+        return evaluateAst(args[1]!, ctx);
+      }
       return res;
     }
     case "IFS": {
@@ -2187,6 +2190,251 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       const cov = (sxy / denom) * (maxDx * sxScale) * (maxDy * syScale);
       return Number.isFinite(cov) ? { status: "OK", value: cov } : { status: "ERROR", errorCode: "#NUM!" };
     }
+    case "AVERAGEIF": {
+      if (args.length < 2) return { status: "ERROR", errorCode: "#VALUE!" };
+      // RT7-06 & RT7-09: Exact 2D shape validation & overflow-safe scaled average!
+      const critMat = getRangeMatrix(args[0]!, ctx);
+      if (critMat.status !== "OK") return critMat;
+      const crit = evaluateAst(args[1]!, ctx);
+      if (crit.status !== "OK") return crit;
+      const avgMat = args[2] && args[2].kind !== "empty_arg" ? getRangeMatrix(args[2], ctx) : critMat;
+      if (avgMat.status !== "OK") return avgMat;
+      if (
+        avgMat.matrix.length !== critMat.matrix.length ||
+        (avgMat.matrix[0]?.length ?? 0) !== (critMat.matrix[0]?.length ?? 0)
+      ) {
+        return { status: "ERROR", errorCode: "#VALUE!" };
+      }
+      const matched: number[] = [];
+      for (let r = 0; r < critMat.matrix.length; r++) {
+        const cRow = critMat.matrix[r]!;
+        const aRow = avgMat.matrix[r]!;
+        for (let c = 0; c < cRow.length; c++) {
+          if (matchesCriteria(cRow[c] ?? null, crit.value ?? null)) {
+            const av = aRow[c];
+            if (typeof av === "number" && Number.isFinite(av)) matched.push(av);
+          }
+        }
+      }
+      if (matched.length === 0) return { status: "ERROR", errorCode: "#DIV/0!" };
+      let maxAbs = 0;
+      for (const v of matched) if (Math.abs(v) > maxAbs) maxAbs = Math.abs(v);
+      if (maxAbs === 0) return { status: "OK", value: 0 };
+      let scaledSum = 0;
+      for (const v of matched) scaledSum += v / maxAbs;
+      const avg = (scaledSum / matched.length) * maxAbs;
+      return Number.isFinite(avg) ? { status: "OK", value: avg } : { status: "ERROR", errorCode: "#NUM!" };
+    }
+    case "AVERAGEIFS":
+    case "MAXIFS":
+    case "MINIFS": {
+      if (args.length < 3 || (args.length - 1) % 2 !== 0) return { status: "ERROR", errorCode: "#VALUE!" };
+      // RT7-06 & RT7-09: Exact 2D shape validation, scaled overflow-safe average & stack-safe loop min/max!
+      const targetMat = getRangeMatrix(args[0]!, ctx);
+      if (targetMat.status !== "OK") return targetMat;
+      const rows = targetMat.matrix.length;
+      const cols = targetMat.matrix[0]?.length ?? 0;
+      const pairs: Array<{ mat: EvalScalar[][]; crit: EvalScalar }> = [];
+      for (let i = 1; i + 1 < args.length; i += 2) {
+        const cm = getRangeMatrix(args[i]!, ctx);
+        if (cm.status !== "OK") return cm;
+        if (cm.matrix.length !== rows || (cm.matrix[0]?.length ?? 0) !== cols) {
+          return { status: "ERROR", errorCode: "#VALUE!" };
+        }
+        const cv = evaluateAst(args[i + 1]!, ctx);
+        if (cv.status !== "OK") return cv;
+        pairs.push({ mat: cm.matrix, crit: cv.value ?? null });
+      }
+      const matched: number[] = [];
+      for (let r = 0; r < rows; r++) {
+        for (let c = 0; c < cols; c++) {
+          if (pairs.every((p) => matchesCriteria(p.mat[r]?.[c] ?? null, p.crit))) {
+            const v = targetMat.matrix[r]?.[c];
+            if (typeof v === "number" && Number.isFinite(v)) matched.push(v);
+          }
+        }
+      }
+      if (fn === "AVERAGEIFS") {
+        if (matched.length === 0) return { status: "ERROR", errorCode: "#DIV/0!" };
+        let maxAbs = 0;
+        for (const v of matched) if (Math.abs(v) > maxAbs) maxAbs = Math.abs(v);
+        if (maxAbs === 0) return { status: "OK", value: 0 };
+        let scaledSum = 0;
+        for (const v of matched) scaledSum += v / maxAbs;
+        const avg = (scaledSum / matched.length) * maxAbs;
+        return Number.isFinite(avg) ? { status: "OK", value: avg } : { status: "ERROR", errorCode: "#NUM!" };
+      }
+      if (matched.length === 0) return { status: "OK", value: 0 };
+      let best = matched[0]!;
+      for (let i = 1; i < matched.length; i++) {
+        const v = matched[i]!;
+        if (fn === "MAXIFS" ? v > best : v < best) best = v;
+      }
+      return { status: "OK", value: best };
+    }
+    case "STDEV.P":
+    case "STDEVP":
+    case "VAR.P":
+    case "VARP": {
+      const nums: number[] = [];
+      for (const a of args) {
+        if (a.kind === "empty_arg") continue;
+        if (a.kind === "range" || a.kind === "ref") {
+          const r = collectRangeCells(a, ctx);
+          if (r.status !== "OK") return r;
+          for (const v of r.values) {
+            if (typeof v === "number" && Number.isFinite(v)) nums.push(v);
+          }
+        } else {
+          const r = evaluateAst(a, ctx);
+          if (r.status !== "OK") return r;
+          const n = toArithNum(r.value);
+          if (Number.isNaN(n)) return { status: "ERROR", errorCode: "#VALUE!" };
+          nums.push(n);
+        }
+      }
+      if (nums.length < 1) return { status: "ERROR", errorCode: "#DIV/0!" };
+      let maxAbs = 0;
+      for (const x of nums) maxAbs = Math.max(maxAbs, Math.abs(x));
+      if (maxAbs === 0) return { status: "OK", value: 0 };
+      let sumScaled = 0;
+      for (const x of nums) sumScaled += x / maxAbs;
+      const meanScaled = sumScaled / nums.length;
+      let sumSqScaled = 0;
+      for (const x of nums) {
+        const d = x / maxAbs - meanScaled;
+        sumSqScaled += d * d;
+      }
+      const varScaled = sumSqScaled / nums.length;
+      if (fn === "STDEV.P" || fn === "STDEVP") {
+        const sd = Math.sqrt(varScaled) * maxAbs;
+        return Number.isFinite(sd) ? { status: "OK", value: sd } : { status: "ERROR", errorCode: "#NUM!" };
+      }
+      const variance = varScaled * maxAbs * maxAbs;
+      return Number.isFinite(variance) ? { status: "OK", value: variance } : { status: "ERROR", errorCode: "#NUM!" };
+    }
+    case "GEOMEAN":
+    case "HARMEAN": {
+      if (args.length < 1) return { status: "ERROR", errorCode: "#VALUE!" };
+      const nums: number[] = [];
+      for (const a of args) {
+        if (a.kind === "empty_arg") continue;
+        if (a.kind === "range" || a.kind === "ref") {
+          const r = collectRangeCells(a, ctx);
+          if (r.status !== "OK") return r;
+          for (const v of r.values) {
+            if (typeof v === "number" && Number.isFinite(v)) nums.push(v);
+          }
+        } else {
+          const r = evaluateAst(a, ctx);
+          if (r.status !== "OK") return r;
+          const n = toArithNum(r.value);
+          if (Number.isNaN(n)) return { status: "ERROR", errorCode: "#VALUE!" };
+          nums.push(n);
+        }
+      }
+      if (nums.length === 0 || nums.some((v) => v <= 0)) return { status: "ERROR", errorCode: "#NUM!" };
+      if (fn === "GEOMEAN") {
+        // Log-sum overflow-free geometric mean
+        let logSum = 0;
+        for (const v of nums) logSum += Math.log(v);
+        const gm = Math.exp(logSum / nums.length);
+        return Number.isFinite(gm) ? { status: "OK", value: gm } : { status: "ERROR", errorCode: "#NUM!" };
+      }
+      // RT7-08: Scale reciprocals by minVal to prevent 1/v overflow on tiny positive values (<= 1e-308)!
+      let minVal = nums[0]!;
+      for (const v of nums) if (v < minVal) minVal = v;
+      let scaledInvSum = 0;
+      for (const v of nums) scaledInvSum += minVal / v;
+      const hm = (nums.length / scaledInvSum) * minVal;
+      return Number.isFinite(hm) ? { status: "OK", value: hm } : { status: "ERROR", errorCode: "#NUM!" };
+    }
+    case "LARGE":
+    case "SMALL": {
+      if (args.length < 2) return { status: "ERROR", errorCode: "#VALUE!" };
+      const nums: number[] = [];
+      const a0 = args[0]!;
+      if (a0.kind === "range" || a0.kind === "ref") {
+        const r = collectRangeCells(a0, ctx);
+        if (r.status !== "OK") return r;
+        for (const v of r.values) {
+          if (typeof v === "number" && Number.isFinite(v)) nums.push(v);
+        }
+      } else {
+        const r = evaluateAst(a0, ctx);
+        if (r.status !== "OK") return r;
+        const n = toArithNum(r.value);
+        if (Number.isNaN(n)) return { status: "ERROR", errorCode: "#VALUE!" };
+        nums.push(n);
+      }
+      const kRes = evaluateAst(args[1]!, ctx);
+      if (kRes.status !== "OK") return kRes;
+      const kRaw = toArithNum(kRes.value);
+      if (Number.isNaN(kRaw)) return { status: "ERROR", errorCode: "#VALUE!" };
+      // RT7-14: Microsoft Excel truncates fractional k >= 1 (Note: OpenFormula/Calc rounds up via ceil).
+      if (nums.length === 0 || kRaw < 1 || kRaw > nums.length) return { status: "ERROR", errorCode: "#NUM!" };
+      const k = Math.trunc(kRaw);
+      const sorted = [...nums].sort((a, b) => (fn === "LARGE" ? b - a : a - b));
+      return { status: "OK", value: sorted[k - 1]! };
+    }
+    case "SLOPE":
+    case "INTERCEPT": {
+      if (args.length < 2) return { status: "ERROR", errorCode: "#VALUE!" };
+      const myMat = getRangeMatrix(args[0]!, ctx);
+      if (myMat.status !== "OK") return myMat;
+      const mxMat = getRangeMatrix(args[1]!, ctx);
+      if (mxMat.status !== "OK") return mxMat;
+      if (
+        myMat.matrix.length !== mxMat.matrix.length ||
+        (myMat.matrix[0]?.length ?? 0) !== (mxMat.matrix[0]?.length ?? 0)
+      ) {
+        return { status: "ERROR", errorCode: "#N/A" };
+      }
+      const ys: number[] = [];
+      const xs: number[] = [];
+      for (let r = 0; r < myMat.matrix.length; r++) {
+        const rowY = myMat.matrix[r]!;
+        const rowX = mxMat.matrix[r]!;
+        for (let c = 0; c < rowY.length; c++) {
+          const vy = rowY[c];
+          const vx = rowX[c];
+          if (typeof vy === "number" && Number.isFinite(vy) && typeof vx === "number" && Number.isFinite(vx)) {
+            ys.push(vy);
+            xs.push(vx);
+          }
+        }
+      }
+      const n = xs.length;
+      if (n < 2) return { status: "ERROR", errorCode: "#DIV/0!" };
+      // RT7-07: Do NOT clamp scale floor to 1 so tiny values (e.g. 1e-200) never underflow dx*dx to 0!
+      const rawMaxX = Math.max(0, ...xs.map(Math.abs));
+      if (rawMaxX === 0) return { status: "ERROR", errorCode: "#DIV/0!" };
+      const rawMaxY = Math.max(0, ...ys.map(Math.abs));
+      const maxX = rawMaxX;
+      const maxY = rawMaxY > 0 ? rawMaxY : 1;
+      let sx = 0;
+      let sy = 0;
+      for (let i = 0; i < n; i++) {
+        sx += xs[i]! / maxX;
+        sy += ys[i]! / maxY;
+      }
+      const meanXs = sx / n;
+      const meanYs = sy / n;
+      let sxx = 0;
+      let sxy = 0;
+      for (let i = 0; i < n; i++) {
+        const dx = xs[i]! / maxX - meanXs;
+        const dy = ys[i]! / maxY - meanYs;
+        sxx += dx * dx;
+        sxy += dx * dy;
+      }
+      if (sxx <= 0) return { status: "ERROR", errorCode: "#DIV/0!" };
+      const slope = (sxy / sxx) * (maxY / maxX);
+      if (!Number.isFinite(slope)) return { status: "ERROR", errorCode: "#NUM!" };
+      if (fn === "SLOPE") return { status: "OK", value: slope };
+      const intercept = meanYs * maxY - slope * (meanXs * maxX);
+      return Number.isFinite(intercept) ? { status: "OK", value: intercept } : { status: "ERROR", errorCode: "#NUM!" };
+    }
     case "CHOOSE": {
       if (args.length < 2) return { status: "ERROR", errorCode: "#VALUE!" };
       const idxRes = evaluateAst(args[0]!, ctx);
@@ -2407,4 +2655,164 @@ export function extractFormulaPrecedents(
 
   walk(parsed.ast);
   return out;
+}
+
+// RT7-11: Full official Excel volatile function list (including CELL, INFO, RANDARRAY) + quote-aware lexical fallback!
+const VOLATILE_EXCEL_FNS = new Set(["NOW", "TODAY", "RAND", "RANDBETWEEN", "RANDARRAY", "OFFSET", "INDIRECT", "CELL", "INFO"]);
+// RT7-12: Only genuine additive calendar constants are benign on `+`/`-` (NEVER drop +1000/+10000/+1000000 manual plugs!)
+const BENIGN_ADDITIVE_CONSTANTS = new Set([0, 1, 2, 3, 4, 5, 6, 7, 10, 12, 24, 30, 31, 52, 60, 90, 120, 180, 360, 365, 366]);
+
+/** Strip double-quoted `"..."` strings and single-quoted `'...'` sheet names for safe fallback lexical scanning. */
+function stripQuotedLiterals(formula: string): string {
+  let out = "";
+  let i = 0;
+  while (i < formula.length) {
+    const ch = formula[i]!;
+    if (ch === '"' || ch === "'") {
+      const q = ch;
+      out += " ";
+      i++;
+      while (i < formula.length) {
+        if (formula[i] === q) {
+          if (formula[i + 1] === q) {
+            i += 2;
+            continue;
+          }
+          i++;
+          break;
+        }
+        i++;
+      }
+      continue;
+    }
+    out += ch;
+    i++;
+  }
+  return out;
+}
+
+/** v1.7.0 (RT7-11 hardened): Detect volatile Excel functions even in formulas using unsupported syntax (`[1]`, `Table1[Col]`, `{1,2}`, `#`). */
+export function findVolatileFunctionsInFormula(formula: string): string[] {
+  const found = new Set<string>();
+  const parsed = parseFormulaAst(formula);
+  if (parsed.ast) {
+    const walk = (node: ExprNode): void => {
+      switch (node.kind) {
+        case "unary":
+          walk(node.arg);
+          return;
+        case "binary":
+          walk(node.left);
+          walk(node.right);
+          return;
+        case "call":
+          if (VOLATILE_EXCEL_FNS.has(node.fn)) found.add(node.fn);
+          for (const a of node.args) walk(a);
+          return;
+        default:
+          return;
+      }
+    };
+    walk(parsed.ast);
+    return [...found];
+  }
+  // RT7-11 lexical fallback when formula contains syntax outside our AST grammar
+  const stripped = stripQuotedLiterals(formula);
+  for (const m of stripped.matchAll(/(?<![A-Za-z0-9_.])(?:_xlfn\.)?([A-Za-z_][A-Za-z0-9_.]*)\s*\(/gi)) {
+    const fn = m[1]!.toUpperCase();
+    if (VOLATILE_EXCEL_FNS.has(fn)) found.add(fn);
+  }
+  return [...found];
+}
+
+/**
+ * v1.7.0 (RT7-12 hardened): Detect non-trivial hardcoded plug constants added/subtracted directly inside
+ * cell-referencing formulas (recursively folding pure constant subtrees like `+(1000+250)` or `+2*2500`,
+ * catching `+$1,000` / `+$1,000,000`, while ignoring calendar years `1900..2100` and additive day constants `360`/`365`/`366`).
+ */
+export function findEmbeddedPlugConstants(formula: string): number[] {
+  const parsed = parseFormulaAst(formula);
+  if (!parsed.ast) return [];
+  const plugs: number[] = [];
+
+  const hasCellOrRange = (n: ExprNode): boolean => {
+    switch (n.kind) {
+      case "ref":
+      case "range":
+        return true;
+      case "unary":
+        return hasCellOrRange(n.arg);
+      case "binary":
+        return hasCellOrRange(n.left) || hasCellOrRange(n.right);
+      case "call":
+        return n.args.some(hasCellOrRange);
+      default:
+        return false;
+    }
+  };
+
+  // RT7-12: Recursively fold pure constant numeric subtrees (no ref/range/name/call) so `+(1000+250)` & `+2*2500` are caught!
+  const foldPureConst = (n: ExprNode): number | null => {
+    if (n.kind === "num") return n.value;
+    if (n.kind === "unary") {
+      const inner = foldPureConst(n.arg);
+      if (inner === null) return null;
+      if (n.op === "-") return -inner;
+      if (n.op === "+") return inner;
+      if (n.op === "%") return inner / 100;
+      return null;
+    }
+    if (n.kind === "binary") {
+      const l = foldPureConst(n.left);
+      const r = foldPureConst(n.right);
+      if (l === null || r === null) return null;
+      if (n.op === "+") return l + r;
+      if (n.op === "-") return l - r;
+      if (n.op === "*") return l * r;
+      if (n.op === "/" && r !== 0) return l / r;
+      if (n.op === "^") return Math.pow(l, r);
+      return null;
+    }
+    return null;
+  };
+
+  const isPlausibleCalendarYear = (absVal: number): boolean =>
+    Number.isInteger(absVal) && absVal >= 1900 && absVal <= 2100;
+
+  const maybePushPlug = (signedVal: number) => {
+    const absV = Math.abs(signedVal);
+    if (absV < 100) return;
+    if (BENIGN_ADDITIVE_CONSTANTS.has(absV)) return;
+    if (isPlausibleCalendarYear(absV)) return;
+    plugs.push(signedVal);
+  };
+
+  const walk = (node: ExprNode): void => {
+    if (node.kind === "binary") {
+      if (node.op === "+" || node.op === "-") {
+        const lNum = foldPureConst(node.left);
+        const rNum = foldPureConst(node.right);
+        if (rNum !== null && hasCellOrRange(node.left)) {
+          maybePushPlug(node.op === "-" ? -rNum : rNum);
+          walk(node.left);
+          return;
+        }
+        if (lNum !== null && hasCellOrRange(node.right)) {
+          maybePushPlug(lNum);
+          walk(node.right);
+          return;
+        }
+      }
+      walk(node.left);
+      walk(node.right);
+      return;
+    }
+    if (node.kind === "unary") walk(node.arg);
+    else if (node.kind === "call") {
+      for (const a of node.args) walk(a);
+    }
+  };
+
+  walk(parsed.ast);
+  return plugs;
 }

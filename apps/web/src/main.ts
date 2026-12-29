@@ -14,6 +14,7 @@ import {
   DECIMAL_SCALE,
   MAX_ENCRYPTED_PACK_BYTES,
   applyTableScaleOverrides,
+  buildAuditWorkpaperBundleZip,
   buildBinderMemoMarkdown,
   buildExecutiveMemoMarkdown,
   buildModelDiffMarkdown,
@@ -2529,6 +2530,65 @@ function wireEvents(): void {
       if (raw !== "" && String(n) !== raw) inp.value = String(n);
       state.materialityBps = n;
       recomputeReportAndRender();
+    }
+  });
+
+  document.getElementById("open-model-diff-btn-2")?.addEventListener("click", () => {
+    document.getElementById("model-diff-panel")?.classList.toggle("hidden");
+  });
+
+  // v1.7.0: 1-Click Complete Tamper-Evident Audit Workpaper Bundle (.zip — RT7-03 deep snapshot + syncEngagement!)
+  document.getElementById("export-bundle-zip-btn")?.addEventListener("click", async (ev) => {
+    if (!state.report || !state.pdfBytes || !state.xlsxBytes || !state.xlsxModel) return;
+    // RT7-03: Sync engagement DOM inputs & deep-clone mutable report fields BEFORE first await!
+    state.engagement = {
+      clientName: (document.getElementById("eng-client") as HTMLInputElement | null)?.value.trim() || undefined,
+      engagementPeriod: (document.getElementById("eng-period") as HTMLInputElement | null)?.value.trim() || undefined,
+      preparedBy: (document.getElementById("eng-preparer") as HTMLInputElement | null)?.value.trim() || undefined,
+    };
+    state.report.engagement = { ...state.engagement };
+    const btn = ev.currentTarget as HTMLButtonElement | null;
+    const liveReportRef = state.report;
+    const reportSnap: CrossfootReport = {
+      ...state.report,
+      summary: { ...state.report.summary },
+      signOffs: state.report.signOffs.map((s) => ({ ...s })),
+      engagement: state.report.engagement ? { ...state.report.engagement } : undefined,
+    };
+    const docSnap = activePdfDoc;
+    const pdfBytesSnap = state.pdfBytes;
+    const xlsxBytesSnap = state.xlsxBytes;
+    const xlsxModelSnap = state.xlsxModel;
+    const recipeSnap = state.recipe ? { ...state.recipe, entries: [...state.recipe.entries] } : undefined;
+    if (btn) btn.disabled = true;
+    try {
+      const evidenceCrops = await captureMultiPageEvidenceCrops(liveReportRef, docSnap);
+      if (state.report !== liveReportRef || activePdfDoc !== docSnap) return;
+      const isCsvOrNonZip =
+        xlsxModelSnap.fileName.toLowerCase().endsWith(".csv") ||
+        xlsxModelSnap.fileName.toLowerCase().endsWith(".tsv") ||
+        !isZipBinary(xlsxBytesSnap);
+      const auditedXlsxBytes = isCsvOrNonZip
+        ? exportAuditedXlsxFromModel(xlsxModelSnap, reportSnap)
+        : exportSurgicalAuditedXlsx(xlsxBytesSnap, reportSnap);
+      const tickmarkedPdfBytes = await exportTickmarkedPdf(pdfBytesSnap, reportSnap);
+      if (state.report !== liveReportRef || activePdfDoc !== docSnap) return;
+      const bundle = await buildAuditWorkpaperBundleZip({
+        report: reportSnap,
+        auditedXlsxBytes,
+        tickmarkedPdfBytes,
+        evidenceCrops,
+        recipe: recipeSnap,
+      });
+      triggerDownload(
+        bundle.zipBytes,
+        `Crossfoot_Workpaper_Bundle_${reportSnap.pdfFileName.replace(/\.pdf$/i, "")}.zip`,
+        "application/zip",
+      );
+    } catch (err) {
+      showErrorBanner(`Workpaper .zip bundle failed: ${err instanceof Error ? err.message : String(err)}`);
+    } finally {
+      if (btn) btn.disabled = false;
     }
   });
 

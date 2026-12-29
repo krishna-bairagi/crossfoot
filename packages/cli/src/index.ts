@@ -19,6 +19,7 @@ import {
   CROSSFOOT_VERSION,
   DECIMAL_SCALE,
   MAX_ENCRYPTED_PACK_BYTES,
+  buildAuditWorkpaperBundleZip,
   buildBinderMemoMarkdown,
   buildExecutiveMemoMarkdown,
   buildModelDiffMarkdown,
@@ -105,6 +106,21 @@ function assertNotOverwritingInputs(outPath: string, inputPaths: string[]): void
   }
 }
 
+/** RT7-10: Refuse colliding output paths across any pair of --out-* / --key-out flags! */
+function findOutputPathCollision(entries: Array<[string, string | boolean | undefined]>): string | null {
+  const seen = new Map<string, string>();
+  for (const [flagName, rawVal] of entries) {
+    if (typeof rawVal !== "string") continue;
+    const canon = canonicalPath(rawVal);
+    const prevFlag = seen.get(canon);
+    if (prevFlag) {
+      return `Output path collision: '--${prevFlag}' and '--${flagName}' resolve to the same file '${rawVal}'. Choose distinct file paths.`;
+    }
+    seen.set(canon, flagName);
+  }
+  return null;
+}
+
 interface ParsedCliArgs {
   cmd: string;
   positionals: string[];
@@ -127,6 +143,7 @@ const VALUE_FLAGS = new Set([
   "out-html",
   "out-memo",
   "out-signoffs",
+  "out-bundle",
   "out-enc",
   "key-out",
   "prior-pdf",
@@ -203,6 +220,7 @@ Usage:
     --out-html <path.html>     Write single-file Offline Reviewer HTML bundle
     --out-memo <path.md>       Write Board/Slack Markdown Exception Memo
     --out-signoffs <path.csv>  Write SOX/PCAOB Sign-Off Ledger template CSV (formula-injection safe)
+    --out-bundle <path.zip>    Write complete Audit Workpaper .zip bundle (all 6 deliverables + SHA-256 MANIFEST.json)
     --out-enc <path.cfoot.enc> Write AES-256-GCM encrypted pack (prints #k=... to stderr)
     --key-out <path.key>       Write #k=... key to a 0600 file instead of stderr
     --json                     Output full structured JSON report to stdout
@@ -346,8 +364,12 @@ export async function runCli(argv: string[]): Promise<number> {
     const outMemo = flags.get("out-memo");
     if (typeof outXlsx === "string") assertNotOverwritingInputs(outXlsx, [v1Path, v2Path]);
     if (typeof outMemo === "string") assertNotOverwritingInputs(outMemo, [v1Path, v2Path]);
-    if (typeof outXlsx === "string" && typeof outMemo === "string" && canonicalPath(outXlsx) === canonicalPath(outMemo)) {
-      console.error("Error: --out-xlsx and --out-memo must point to distinct file paths.");
+    const pdfDiffCol = findOutputPathCollision([
+      ["out-xlsx", outXlsx],
+      ["out-memo", outMemo],
+    ]);
+    if (pdfDiffCol) {
+      console.error(`Error: ${pdfDiffCol}`);
       return 1;
     }
 
@@ -394,6 +416,14 @@ export async function runCli(argv: string[]): Promise<number> {
     const outMemo = flags.get("out-memo");
     if (typeof outXlsx === "string") assertNotOverwritingInputs(outXlsx, [v1Path, v2Path]);
     if (typeof outMemo === "string") assertNotOverwritingInputs(outMemo, [v1Path, v2Path]);
+    const diffCol = findOutputPathCollision([
+      ["out-xlsx", outXlsx],
+      ["out-memo", outMemo],
+    ]);
+    if (diffCol) {
+      console.error(`Error: ${diffCol}`);
+      return 1;
+    }
 
     const parseModelPath = async (p: string) => {
       const b = readBoundedFile(p, MAX_XLSX_BYTES, `Spreadsheet (${p})`);
@@ -465,6 +495,14 @@ export async function runCli(argv: string[]): Promise<number> {
     const outMemo = flags.get("out-memo");
     if (typeof outXlsx === "string") assertNotOverwritingInputs(outXlsx, inputPaths);
     if (typeof outMemo === "string") assertNotOverwritingInputs(outMemo, inputPaths);
+    const binderCol = findOutputPathCollision([
+      ["out-xlsx", outXlsx],
+      ["out-memo", outMemo],
+    ]);
+    if (binderCol) {
+      console.error(`Error: ${binderCol}`);
+      return 1;
+    }
 
     const xlsxBytes = readBoundedFile(xlsxPath, MAX_XLSX_BYTES, "Spreadsheet");
     const xlsxName = basename(xlsxPath);
@@ -599,10 +637,25 @@ export async function runCli(argv: string[]): Promise<number> {
       recipe = parsed;
     }
 
-    const outPaths = ["out-xlsx", "out-pdf", "out-html", "out-memo", "out-signoffs", "out-enc", "key-out"]
-      .map((k) => flags.get(k))
-      .filter((v): v is string => typeof v === "string");
-    for (const op of outPaths) assertNotOverwritingInputs(op, inputPaths);
+    const outputFlagNames = [
+      "out-xlsx",
+      "out-pdf",
+      "out-html",
+      "out-memo",
+      "out-signoffs",
+      "out-bundle",
+      "out-enc",
+      "key-out",
+    ] as const;
+    const outputEntries: Array<[string, string | boolean | undefined]> = outputFlagNames.map((k) => [k, flags.get(k)]);
+    for (const [, op] of outputEntries) {
+      if (typeof op === "string") assertNotOverwritingInputs(op, inputPaths);
+    }
+    const auditCol = findOutputPathCollision(outputEntries);
+    if (auditCol) {
+      console.error(`Error: ${auditCol}`);
+      return 1;
+    }
 
     const { pdfBytes, xlsxBytes, pdfModel, xlsxModel } = await ingestFiles(
       pdfPath,
@@ -624,17 +677,33 @@ export async function runCli(argv: string[]): Promise<number> {
       },
     });
 
+    // RT7-10: Cache generated audited XLSX & tickmarked PDF so --out-bundle reuses exact bytes!
+    let cachedAuditedXlsx: Uint8Array | undefined;
+    const getAuditedXlsx = (): Uint8Array => {
+      if (!cachedAuditedXlsx) {
+        cachedAuditedXlsx = isZipBinary(xlsxBytes)
+          ? exportSurgicalAuditedXlsx(xlsxBytes, report)
+          : exportAuditedXlsxFromModel(xlsxModel, report);
+      }
+      return cachedAuditedXlsx;
+    };
+
+    let cachedTickmarkedPdf: Uint8Array | undefined;
+    const getTickmarkedPdf = async (): Promise<Uint8Array> => {
+      if (!cachedTickmarkedPdf) {
+        cachedTickmarkedPdf = await exportTickmarkedPdf(pdfBytes, report);
+      }
+      return cachedTickmarkedPdf;
+    };
+
     const outXlsx = flags.get("out-xlsx");
     if (typeof outXlsx === "string") {
-      const bytes = isZipBinary(xlsxBytes)
-        ? exportSurgicalAuditedXlsx(xlsxBytes, report)
-        : exportAuditedXlsxFromModel(xlsxModel, report);
-      writeFileSync(outXlsx, bytes);
+      writeFileSync(outXlsx, getAuditedXlsx());
     }
 
     const outPdf = flags.get("out-pdf");
     if (typeof outPdf === "string") {
-      writeFileSync(outPdf, await exportTickmarkedPdf(pdfBytes, report));
+      writeFileSync(outPdf, await getTickmarkedPdf());
     }
 
     const outHtml = flags.get("out-html");
@@ -649,6 +718,16 @@ export async function runCli(argv: string[]): Promise<number> {
     const outSignOffs = flags.get("out-signoffs");
     if (typeof outSignOffs === "string") {
       writeFileSync(outSignOffs, buildSignOffLedgerCsv(report), "utf-8");
+    }
+    const outBundle = flags.get("out-bundle");
+    if (typeof outBundle === "string") {
+      const bundle = await buildAuditWorkpaperBundleZip({
+        report,
+        auditedXlsxBytes: getAuditedXlsx(),
+        tickmarkedPdfBytes: await getTickmarkedPdf(),
+        recipe,
+      });
+      writeFileSync(outBundle, bundle.zipBytes);
     }
 
     const outEnc = flags.get("out-enc");

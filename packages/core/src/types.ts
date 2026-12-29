@@ -3,7 +3,7 @@
  * Rounding-Interval Proofs, PDF Spatial Geometry, XLSX AST Audit & Tie-Out.
  */
 
-export const CROSSFOOT_VERSION = "1.6.0";
+export const CROSSFOOT_VERSION = "1.7.0";
 
 /** Fixed-point BigInt scale: 1.000000 = 1_000_000n micro-units (zero IEEE-754 drift). */
 export const DECIMAL_SCALE = 1_000_000n;
@@ -164,7 +164,10 @@ export type XlsxStructuralFindingKind =
   | "DOUBLE_COUNTED_SUBTOTAL"
   | "FORMULA_PATTERN_BREAK"
   | "STALE_CACHED_VALUE"
-  | "FORMULA_ERROR";
+  | "FORMULA_ERROR"
+  | "CIRCULAR_REFERENCE"
+  | "VOLATILE_FUNCTION"
+  | "MAGIC_CONSTANT_IN_FORMULA";
 
 export interface XlsxStructuralFinding {
   id: string;

@@ -24,7 +24,10 @@ import {
 } from "@crossfoot/core";
 import {
   evaluateFormula,
+  extractFormulaPrecedents,
   extractSumRanges,
+  findEmbeddedPlugConstants,
+  findVolatileFunctionsInFormula,
   formatCellAddress,
   formulaToR1C1Signature,
   parseCellRef,
@@ -409,14 +412,92 @@ function runEvaluatorAndAudits(
   const memo = new Map<string, EvalResult>();
   const visiting = new Set<string>();
 
+  // RT7-01 & RT7-02: Static Tarjan SCC cycle detection on workbook formula AST graph BEFORE evaluation!
+  // Flags ONLY true cycle members (SCC size >= 2 or self-loop), including cycles hidden inside IFERROR / untaken IF branches,
+  // while NEVER falsely flagging downstream non-cyclic dependent cells!
+  const formulaNodeSet = new Set<string>();
+  const depGraph = new Map<string, Set<string>>();
+  for (const s of sheets) {
+    for (const c of s.cells.values()) {
+      if (c.formula) formulaNodeSet.add(`${s.name}!${c.address}`);
+    }
+  }
+  for (const s of sheets) {
+    for (const c of s.cells.values()) {
+      if (!c.formula) continue;
+      const u = `${s.name}!${c.address}`;
+      const precs = extractFormulaPrecedents(c.formula, s.name, 512);
+      const edges = new Set<string>();
+      for (const p of precs) {
+        const v = `${p.sheet}!${p.address}`;
+        if (formulaNodeSet.has(v)) edges.add(v);
+      }
+      depGraph.set(u, edges);
+    }
+  }
+
+  const cyclicCellPath = new Map<string, string>();
+  {
+    let nextIdx = 0;
+    const indexMap = new Map<string, number>();
+    const lowLink = new Map<string, number>();
+    const onStack = new Set<string>();
+    const stack: string[] = [];
+
+    const strongConnect = (v: string): void => {
+      indexMap.set(v, nextIdx);
+      lowLink.set(v, nextIdx);
+      nextIdx++;
+      stack.push(v);
+      onStack.add(v);
+
+      for (const w of depGraph.get(v) ?? []) {
+        if (!indexMap.has(w)) {
+          strongConnect(w);
+          lowLink.set(v, Math.min(lowLink.get(v)!, lowLink.get(w)!));
+        } else if (onStack.has(w)) {
+          lowLink.set(v, Math.min(lowLink.get(v)!, indexMap.get(w)!));
+        }
+      }
+
+      if (lowLink.get(v) === indexMap.get(v)) {
+        const scc: string[] = [];
+        while (true) {
+          const w = stack.pop()!;
+          onStack.delete(w);
+          scc.push(w);
+          if (w === v) break;
+        }
+        const isSelfLoop = scc.length === 1 && (depGraph.get(scc[0]!)?.has(scc[0]!) ?? false);
+        if (scc.length >= 2 || isSelfLoop) {
+          const ordered = [...scc].sort();
+          const chain = `${ordered.join(" -> ")} -> ${ordered[0]!}`;
+          for (const node of ordered) cyclicCellPath.set(node, chain);
+        }
+      }
+    };
+
+    for (const node of formulaNodeSet) {
+      if (!indexMap.has(node)) strongConnect(node);
+    }
+  }
+
   function getCellEval(sheetName: string, col: number, row: number): EvalResult {
     const sheet = sheetByName.get(sheetName);
     if (!sheet) return { status: "ERROR", errorCode: "#REF!" };
     const addr = formatCellAddress(col, row);
     const key = `${sheetName}!${addr}`;
+    if (cyclicCellPath.has(key)) {
+      return { status: "ERROR", errorCode: "#REF!", reason: `Circular reference: ${cyclicCellPath.get(key)!}` };
+    }
     const cached = memo.get(key);
     if (cached) return cached;
-    if (visiting.has(key)) return { status: "ERROR", errorCode: "#REF!", reason: "Circular reference" };
+    if (visiting.has(key)) {
+      const stackArr = [...visiting];
+      const startIdx = stackArr.indexOf(key);
+      const cycleChain = [...stackArr.slice(Math.max(0, startIdx)), key].join(" -> ");
+      return { status: "ERROR", errorCode: "#REF!", reason: `Circular reference: ${cycleChain}` };
+    }
 
     const cell = sheet.cells.get(addr);
     if (!cell || cell.rawType === "empty") {
@@ -442,8 +523,13 @@ function runEvaluatorAndAudits(
     };
     const res = evaluateFormula(cell.formula, ctx);
     visiting.delete(key);
-    memo.set(key, res);
-    return res;
+    // RT7-01: Downstream non-cyclic cell depending on a cycle gets a clean non-cycle error (never poisoned as Circular reference!)
+    const finalRes: EvalResult =
+      res.status === "ERROR" && res.reason?.startsWith("Circular reference") && !cyclicCellPath.has(key)
+        ? { status: "ERROR", errorCode: "#REF!", reason: "Depends on circular reference" }
+        : res;
+    memo.set(key, finalRes);
+    return finalRes;
   }
 
   const findings: XlsxStructuralFinding[] = [];
@@ -469,9 +555,55 @@ function runEvaluatorAndAudits(
       }
 
       if (!cell.formula) continue;
+      // v1.7.0: Flag volatile functions (NOW/TODAY/RAND/RANDBETWEEN/OFFSET/INDIRECT) & embedded magic plugs!
+      if (!sheet.hidden) {
+        const volatiles = findVolatileFunctionsInFormula(cell.formula);
+        if (volatiles.length > 0) {
+          findings.push({
+            id: `XLSX-${findingSeq++}`,
+            kind: "VOLATILE_FUNCTION",
+            severity: "AMBER",
+            sheet: sheet.name,
+            address: cell.address,
+            rowLabel: cell.rowLabel ?? cell.address,
+            formula: cell.formula,
+            title: `Volatile function (${volatiles.join(", ")}) at ${sheet.name}!${cell.address}`,
+            detail: `Formula ${cell.formula} uses volatile function(s) ${volatiles.join(", ")} which recalculate silently on every workbook open.`,
+          });
+        }
+        const plugs = findEmbeddedPlugConstants(cell.formula);
+        if (plugs.length > 0) {
+          findings.push({
+            id: `XLSX-${findingSeq++}`,
+            kind: "MAGIC_CONSTANT_IN_FORMULA",
+            severity: "AMBER",
+            sheet: sheet.name,
+            address: cell.address,
+            rowLabel: cell.rowLabel ?? cell.address,
+            formula: cell.formula,
+            title: `Embedded hardcoded plug (${plugs.join(", ")}) in formula at ${sheet.name}!${cell.address}`,
+            detail: `Formula ${cell.formula} adds/subtracts hardcoded constant(s) ${plugs.join(", ")} directly inside a cell-referencing formula — verify this is not an undocumented manual plug.`,
+          });
+        }
+      }
+
+      const cellKey = `${sheet.name}!${cell.address}`;
       const evalRes = getCellEval(sheet.name, cell.col, cell.row);
 
-      if (evalRes.status === "UNSUPPORTED") {
+      if (cyclicCellPath.has(cellKey)) {
+        cell.staleCheckStatus = "EVAL_ERROR";
+        findings.push({
+          id: `XLSX-${findingSeq++}`,
+          kind: "CIRCULAR_REFERENCE",
+          severity: "RED",
+          sheet: sheet.name,
+          address: cell.address,
+          rowLabel: cell.rowLabel ?? cell.address,
+          formula: cell.formula,
+          title: `Circular reference at ${sheet.name}!${cell.address}`,
+          detail: `Circular reference: ${cyclicCellPath.get(cellKey)!} in formula ${cell.formula}.`,
+        });
+      } else if (evalRes.status === "UNSUPPORTED") {
         cell.staleCheckStatus = "STALE_CHECK_UNSUPPORTED";
         unsupportedFormulaCount++;
       } else if (evalRes.status === "ERROR") {
@@ -485,7 +617,9 @@ function runEvaluatorAndAudits(
           rowLabel: cell.rowLabel ?? cell.address,
           formula: cell.formula,
           title: `Formula error ${evalRes.errorCode ?? "#ERROR"} at ${sheet.name}!${cell.address}`,
-          detail: `Formula ${cell.formula} evaluated to ${evalRes.errorCode ?? "error"}.`,
+          detail: evalRes.reason
+            ? `${evalRes.reason} in formula ${cell.formula}.`
+            : `Formula ${cell.formula} evaluated to ${evalRes.errorCode ?? "error"}.`,
         });
       } else {
         cell.evaluatedValue = evalRes.value ?? null;
@@ -634,7 +768,18 @@ function runEvaluatorAndAudits(
               for (const [, outliers] of sorted.slice(1)) {
                 if (outliers.length === 1) {
                   const o = outliers[0]!;
-                  if (findings.some((f) => f.sheet === sheet.name && f.address === o.address)) continue;
+                  // RT7-13: Do NOT let advisory AMBER VOLATILE_FUNCTION / MAGIC_CONSTANT findings suppress FORMULA_PATTERN_BREAK!
+                  if (
+                    findings.some(
+                      (f) =>
+                        f.sheet === sheet.name &&
+                        f.address === o.address &&
+                        f.kind !== "VOLATILE_FUNCTION" &&
+                        f.kind !== "MAGIC_CONSTANT_IN_FORMULA",
+                    )
+                  ) {
+                    continue;
+                  }
                   findings.push({
                     id: `XLSX-${findingSeq++}`,
                     kind: "FORMULA_PATTERN_BREAK",

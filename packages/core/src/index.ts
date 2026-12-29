@@ -6,3 +6,4 @@ export * from "./crypto.ts";
 export * from "./binder.ts";
 export * from "./modelDiff.ts";
 export * from "./pdfDiff.ts";
+export * from "./bundle.ts";

@@ -55,7 +55,7 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
     expect(wb.unsupportedFormulaCount).toBe(1);
   });
 
-  test("60 financial Excel functions + surgical OOXML byte-preservation verified (with live LibreOffice Calc parity when installed)", async () => {
+  test("72 financial Excel functions + surgical OOXML byte-preservation verified (with live LibreOffice Calc parity when installed)", async () => {
     const dir = mkdtempSync(join(tmpdir(), "cf-lo-oracle-"));
     try {
       const rawBytes = buildCleanXlsxBytes([
@@ -133,6 +133,18 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
             ["SUMSQ", { formula: "=SUMSQ(Data!D2:D5)" }],
             ["COVARIANCE_S", { formula: "=COVARIANCE.S(Data!C2:C5,Data!D2:D5)" }],
             ["CORREL", { formula: "=CORREL(Data!C2:C5,Data!D2:D5)" }],
+            ["AVERAGEIF", { formula: '=AVERAGEIF(Data!A2:A5,"Eng",Data!C2:C5)' }],
+            ["AVERAGEIFS", { formula: '=AVERAGEIFS(Data!C2:C5,Data!A2:A5,"Eng",Data!B2:B5,"US")' }],
+            ["MAXIFS", { formula: '=MAXIFS(Data!C2:C5,Data!A2:A5,"Eng")' }],
+            ["MINIFS", { formula: '=MINIFS(Data!C2:C5,Data!A2:A5,"Eng")' }],
+            ["STDEV_P", { formula: "=STDEV.P(Data!C2:C5)" }],
+            ["VAR_P", { formula: "=VAR.P(Data!C2:C5)" }],
+            ["GEOMEAN", { formula: "=GEOMEAN(Data!D2:D5)" }],
+            ["HARMEAN", { formula: "=HARMEAN(Data!D2:D5)" }],
+            ["LARGE", { formula: "=LARGE(Data!C2:C5,2)" }],
+            ["SMALL", { formula: "=SMALL(Data!C2:C5,2)" }],
+            ["SLOPE", { formula: "=SLOPE(Data!C2:C5,Data!D2:D5)" }],
+            ["INTERCEPT", { formula: "=INTERCEPT(Data!C2:C5,Data!D2:D5)" }],
           ],
         },
       ]);
@@ -202,6 +214,18 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
         59: 30, // SUMSQ(2, 3, 1, 4) = 4+9+1+16 = 30
         60: -1000 / 3, // COVARIANCE.S([1200,850,950,400], [2,3,1,4]) = -1000 / 3 = -333.333333...
         61: -1000 / Math.sqrt(335000 * 5), // CORREL
+        62: 1075, // AVERAGEIF(Eng -> 1200, 950) = 1075
+        63: 1200, // AVERAGEIFS(Eng & US -> 1200)
+        64: 1200, // MAXIFS(Eng -> 1200, 950)
+        65: 950, // MINIFS(Eng -> 1200, 950)
+        66: Math.sqrt(83750), // STDEV.P([1200,850,950,400]) = sqrt(335000 / 4) = 289.395922...
+        67: 83750, // VAR.P([1200,850,950,400]) = 335000 / 4 = 83750
+        68: Math.pow(2 * 3 * 1 * 4, 0.25), // GEOMEAN(2,3,1,4) = 24^0.25
+        69: 4 / (1 / 2 + 1 / 3 + 1 + 1 / 4), // HARMEAN(2,3,1,4) = 48 / 25 = 1.92
+        70: 950, // LARGE([1200,850,950,400], 2)
+        71: 850, // SMALL([1200,850,950,400], 2)
+        72: -200, // SLOPE(C2:C5, D2:D5) = -1000 / 5 = -200
+        73: 1350, // INTERCEPT = 850 - (-200)*2.5 = 1350
       };
 
       const parsedLocal = await parseXlsxBytes(rawBytes, "local.xlsx");
@@ -251,7 +275,7 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
         expect(existsSync(loOutPath)).toBe(true);
         const parsedLo = await parseXlsxBytes(new Uint8Array(readFileSync(loOutPath)), "lo_recalc.xlsx");
         const modelSheet = parsedLo.sheets.find((s) => s.name === "Model")!;
-        for (let r = 2; r <= 61; r++) {
+        for (let r = 2; r <= 73; r++) {
           const cell = modelSheet.cells.get(`B${r}`)!;
           if (cell.staleCheckStatus !== "OK" || typeof cell.cachedValue !== "number" || typeof cell.evaluatedValue !== "number") {
             throw new Error(

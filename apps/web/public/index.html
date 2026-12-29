@@ -145,20 +145,24 @@
           <button id="export-pdf-btn" class="primary-btn secondary-blue" type="button">Tickmarked PDF</button>
         </div>
         <div class="export-row">
+          <button id="export-bundle-zip-btn" class="mini-btn" type="button" title="Download complete Audit Workpaper .zip bundle (all 6 deliverables + SHA-256 MANIFEST.json)">Workpaper .zip</button>
           <button id="export-html-btn" class="mini-btn" type="button">Offline .html</button>
+        </div>
+        <div class="export-row">
           <button id="copy-share-btn" class="mini-btn" type="button">Free Reviewer Link</button>
-        </div>
-        <div class="export-row">
           <button id="export-enc-btn" class="mini-btn" type="button" title="Zero-knowledge WebCrypto AES-256-GCM encrypted pack">AES-256 .cfoot.enc</button>
-          <button id="copy-memo-btn" class="mini-btn" type="button" title="Copy board/Slack Markdown Exception Memo">Copy Exec Memo</button>
         </div>
         <div class="export-row">
-          <button id="save-session-btn" class="mini-btn" type="button" title="Save workpaper to local browser IndexedDB">Save Locally</button>
+          <button id="copy-memo-btn" class="mini-btn" type="button" title="Copy board/Slack Markdown Exception Memo">Copy Exec Memo</button>
           <button id="export-signoffs-csv-btn" class="mini-btn" type="button" title="Export SOX/PCAOB Sign-Off Workpaper Ledger CSV (formula-injection safe)">Sign-Off CSV</button>
         </div>
         <div class="export-row">
+          <button id="save-session-btn" class="mini-btn" type="button" title="Save workpaper to local browser IndexedDB">Save Locally</button>
           <button id="byod-rollover-open-btn" class="mini-btn" type="button" title="Compare against any prior-period PDF + Excel pack">Prior Rollover</button>
+        </div>
+        <div class="export-row">
           <button id="open-pdf-diff-btn" class="mini-btn" type="button" title="Redline PDF Draft v1 vs Printer Proof v2">PDF Redline</button>
+          <button id="open-model-diff-btn-2" class="mini-btn" type="button" title="Compare Excel Model v1 vs v2">Excel Diff</button>
         </div>
       </div>
     </section>
@@ -538,7 +542,7 @@
   </div>
 
   <footer class="footer">
-    <div><strong>Crossfoot v1.6.0</strong> &mdash; Automated mathematical tie-out (not a GAAP audit opinion or attestation). 100% client-side verification (<code>CSP connect-src 'none'</code>).</div>
+    <div><strong>Crossfoot v1.7.0</strong> &mdash; Automated mathematical tie-out (not a GAAP audit opinion or attestation). 100% client-side verification (<code>CSP connect-src 'none'</code>).</div>
   </footer>
 
   <script type="module" src="./main.js"></script>
