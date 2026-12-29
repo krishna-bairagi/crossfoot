@@ -632,6 +632,17 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
             ["ACCRINTM_1Y", { formula: "=ACCRINTM(DATE(2025,1,1),DATE(2026,1,1),0.08,1000,3)" }],
             ["RRI_5Y_10PCT", { formula: "=RRI(5,10000,16105.1)" }],
             ["FORECAST_ETS_10", { formula: "=FORECAST.ETS(10,Data!T1:T4,Data!S1:S4,0)" }],
+            // v4.1.0: +10 Live LibreOffice Calc rows (530 -> 540 LIVE CALC ROWS: fixed-income, T-bill & EFFECT/NOMINAL parity!)
+            ["PRICEDISC_9M", { formula: "=PRICEDISC(DATE(2025,1,1),DATE(2025,10,1),0.04,100,2)" }],
+            ["YIELDDISC_9M", { formula: "=YIELDDISC(DATE(2025,1,1),DATE(2025,10,1),97,100,2)" }],
+            ["DISC_9M", { formula: "=DISC(DATE(2025,1,1),DATE(2025,10,1),97,100,2)" }],
+            ["RECEIVED_9M", { formula: "=RECEIVED(DATE(2025,1,1),DATE(2025,10,1),100000,0.04,2)" }],
+            ["INTRATE_9M", { formula: "=INTRATE(DATE(2025,1,1),DATE(2025,10,1),100000,103000,2)" }],
+            ["TBILLPRICE_91D", { formula: "=TBILLPRICE(DATE(2025,1,1),DATE(2025,4,2),0.045)" }],
+            ["TBILLYIELD_91D", { formula: "=TBILLYIELD(DATE(2025,1,1),DATE(2025,4,2),98.8625)" }],
+            ["TBILLEQ_91D", { formula: "=TBILLEQ(DATE(2025,1,1),DATE(2025,4,2),0.045)" }],
+            ["EFFECT_12M", { formula: "=EFFECT(0.08,12)" }],
+            ["NOMINAL_12M", { formula: "=NOMINAL(0.08299950680750979,12)" }],
           ],
         },
       ]);
@@ -1222,6 +1233,17 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
         529: 80, // ACCRINTM(2025-01-01, 2026-01-01, 0.08, 1000, 3)
         530: 0.1, // RRI(5, 10000, 16105.1)
         531: 280, // FORECAST.ETS(10, [100,120,140,160], [1,2,3,4], 0)
+        // v4.1.0: +10 Live LibreOffice Calc rows (530 -> 540 LIVE CALC ROWS!)
+        532: 100 - 0.04 * 100 * (273 / 360), // PRICEDISC 9m Act/360
+        533: ((100 - 97) / 97) / (273 / 360), // YIELDDISC 9m Act/360
+        534: ((100 - 97) / 100) / (273 / 360), // DISC 9m Act/360
+        535: 100000 / (1 - 0.04 * (273 / 360)), // RECEIVED 9m Act/360
+        536: ((103000 - 100000) / 100000) / (273 / 360), // INTRATE 9m Act/360
+        537: 100 * (1 - (0.045 * 91) / 360), // TBILLPRICE 91d
+        538: ((100 - 98.8625) / 98.8625) * (360 / 91), // TBILLYIELD 91d
+        539: (365 * 0.045) / (360 - 0.045 * 91), // TBILLEQ 91d
+        540: Math.pow(1 + 0.08 / 12, 12) - 1, // EFFECT(0.08, 12)
+        541: 0.08, // NOMINAL(EFFECT(0.08,12), 12)
       };
 
       const parsedLocal = await parseXlsxBytes(rawBytes, "local.xlsx");
@@ -1277,7 +1299,7 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
         expect(existsSync(loOutPath)).toBe(true);
         const parsedLo = await parseXlsxBytes(new Uint8Array(readFileSync(loOutPath)), "lo_recalc.xlsx");
         const modelSheet = parsedLo.sheets.find((s) => s.name === "Model")!;
-        // Verify EVERY SINGLE ONE of the 530 oracle rows (B2..B531) against REAL LibreOffice Calc!
+        // Verify EVERY SINGLE ONE of the 540 oracle rows (B2..B541) against REAL LibreOffice Calc!
         for (const rowStr of Object.keys(expectedByRow)) {
           const r = Number(rowStr);
           const cell = modelSheet.cells.get(`B${r}`)!;

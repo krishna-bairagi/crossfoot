@@ -28,6 +28,7 @@ import {
   type SbcAuditReport,
   type FixedAssetsAuditReport,
   type InventoryAuditReport,
+  type CeclAuditReport,
   type SaasCohortAuditReport,
   type EngagementMetadata,
   type ForensicAuditReport,
@@ -517,9 +518,10 @@ export function buildCleanXlsxBytes(sheets: SimpleSheetInput[]): Uint8Array {
 
   files["xl/styles.xml"] = TEXT_ENCODER.encode(`<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
-  <numFmts count="2">
+  <numFmts count="3">
     <numFmt numFmtId="164" formatCode="$#,##0;($#,##0);&quot;-&quot;"/>
     <numFmt numFmtId="165" formatCode="0.0%"/>
+    <numFmt numFmtId="166" formatCode="0.00%"/>
   </numFmts>
   <fonts count="2">
     <font><sz val="11"/><name val="Calibri"/></font>
@@ -531,11 +533,12 @@ export function buildCleanXlsxBytes(sheets: SimpleSheetInput[]): Uint8Array {
   </fills>
   <borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders>
   <cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>
-  <cellXfs count="4">
+  <cellXfs count="5">
     <xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>
     <xf numFmtId="164" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/>
     <xf numFmtId="165" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/>
     <xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1"/>
+    <xf numFmtId="166" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/>
   </cellXfs>
 </styleSheet>`);
 
@@ -2168,7 +2171,8 @@ export function exportTaxProvisionAuditXlsx(
 
   const numCell = (v?: number) =>
     v !== undefined ? (report.currency === "USD" ? { value: v, styleIdx: 1 } : v) : null;
-  const pctCell = (v?: number) => (v !== undefined ? { value: v, styleIdx: 2 } : null);
+  // RT31-18: Use 2-decimal `0.00%` (styleIdx: 4) so ASC 326 loss rates like 0.25% display cleanly!
+  const pctCell = (v?: number) => (v !== undefined ? { value: v, styleIdx: 4 } : null);
 
   const scheduleRows: SimpleSheetInput["rows"] = [
     [
@@ -2289,7 +2293,8 @@ export function exportSbcAuditXlsx(
 
   const numCell = (v?: number) =>
     v !== undefined ? (report.currency === "USD" ? { value: v, styleIdx: 1 } : v) : null;
-  const pctCell = (v?: number) => (v !== undefined ? { value: v, styleIdx: 2 } : null);
+  // RT31-18: Use 2-decimal `0.00%` (styleIdx: 4) so ASC 326 loss rates like 0.25% display cleanly!
+  const pctCell = (v?: number) => (v !== undefined ? { value: v, styleIdx: 4 } : null);
   const plainNum = (v?: number) => (v !== undefined ? v : null);
 
   const scheduleRows: SimpleSheetInput["rows"] = [
@@ -2649,5 +2654,126 @@ export function exportInventoryAuditXlsx(
   return buildCleanXlsxBytes([
     { name: "_Crossfoot_Inv_Audit", rows: auditRows },
     { name: "_Crossfoot_Inv_Schedule", rows: scheduleRows },
+  ]);
+}
+
+/** v4.1.0: Export ASC 326 / IFRS 9 CECL Allowance for Credit Losses & AR Aging Audit `.xlsx` with live `=COUNTIF`! */
+export function exportCeclAuditXlsx(
+  report: CeclAuditReport,
+  engagement?: EngagementMetadata,
+): Uint8Array {
+  const clip = (s: string) => (s.length > 32000 ? `${s.slice(0, 31997)}...` : s);
+  const checkRows: SimpleSheetInput["rows"] = report.checks.map((c) => [
+    clip(c.id),
+    clip(c.kind),
+    clip(c.period ?? "—"),
+    clip(c.title),
+    clip(c.formattedExpected ?? "—"),
+    clip(c.formattedActual ?? "—"),
+    c.status,
+    clip(c.refs.map((r) => `${r.sheet}!${r.address}`).join(", ")),
+    clip(c.detail),
+  ]);
+  const lastCheckRow = 4 + checkRows.length;
+
+  const auditRows: SimpleSheetInput["rows"] = [
+    [
+      "Crossfoot ASC 326 / IFRS 9 CECL Allowance for Credit Losses & AR Aging Audit",
+      clip(engagement?.clientName ?? report.sourceName),
+      report.metrics.standardLabel,
+      report.currency,
+      report.overallStatus,
+      report.evaluatedAtIso,
+      clip(engagement?.engagementPeriod ?? ""),
+      clip(engagement?.preparedBy ?? ""),
+      clip(engagement?.reviewer ?? ""),
+    ],
+    [
+      "Passed Checks",
+      lastCheckRow >= 5 ? { formula: `=COUNTIF(G5:G${lastCheckRow},"PASS")`, cachedValue: report.passCount } : 0,
+      "Warnings",
+      lastCheckRow >= 5 ? { formula: `=COUNTIF(G5:G${lastCheckRow},"WARNING")`, cachedValue: report.warningCount } : 0,
+      "Failed Checks",
+      lastCheckRow >= 5 ? { formula: `=COUNTIF(G5:G${lastCheckRow},"FAIL")`, cachedValue: report.failCount } : 0,
+    ],
+    [],
+    ["ID", "Kind", "Period", "Check", "Expected", "Actual", "Status", "Cells", "Detail"],
+    ...checkRows,
+    ...(report.warnings.length > 0 ? [[], ["Warnings"], ...report.warnings.map((w) => [clip(w)])] : []),
+  ];
+
+  const numCell = (v?: number) =>
+    v !== undefined
+      ? report.currency === "USD" && Math.abs(v - Math.round(v)) < 1e-6
+        ? { value: v, styleIdx: 1 }
+        : v
+      : null;
+  // RT31-18: Use 2-decimal `0.00%` (styleIdx: 4) so ASC 326 loss rates like 0.25% display cleanly!
+  const pctCell = (v?: number) => (v !== undefined ? { value: v, styleIdx: 4 } : null);
+
+  const scheduleRows: SimpleSheetInput["rows"] = [
+    [
+      "ASC 326 / IFRS 9 CECL AR Aging, Loss-Rate Matrix & Allowance Rollforward Schedule",
+      clip(engagement?.clientName ?? report.sourceName),
+      report.currency,
+    ],
+    [],
+    [
+      "Period",
+      "Current AR",
+      "1-30 Days AR",
+      "31-60 Days AR",
+      "61-90 Days AR",
+      "91-120 Days AR",
+      "90+/120+ Days AR",
+      "Current Loss Rate",
+      "1-30d Loss Rate",
+      "31-60d Loss Rate",
+      "61-90d Loss Rate",
+      "91-120d Loss Rate",
+      "90+/120+d Loss Rate",
+      "Beg Gross AR",
+      "Gross AR",
+      "Beg Net AR",
+      "Net AR",
+      "Beg Allowance",
+      "Credit Loss Provision",
+      "Write-Offs",
+      "Recoveries",
+      "FX/Acq Adj",
+      "Required Allowance",
+      "End Allowance",
+    ],
+    ...report.schedule.map((s) => [
+      clip(s.period),
+      numCell(s.agingCurrent),
+      numCell(s.aging1To30),
+      numCell(s.aging31To60),
+      numCell(s.aging61To90),
+      numCell(s.aging91To120),
+      numCell(s.agingOver90),
+      pctCell(s.rateCurrent),
+      pctCell(s.rate1To30),
+      pctCell(s.rate31To60),
+      pctCell(s.rate61To90),
+      pctCell(s.rate91To120),
+      pctCell(s.rateOver90),
+      numCell(s.begGrossAr),
+      numCell(s.grossAr),
+      numCell(s.begNetAr),
+      numCell(s.netAr),
+      numCell(s.begAllowance),
+      numCell(s.creditLossProvision),
+      numCell(s.writeOffs),
+      numCell(s.recoveries),
+      numCell(s.fxAcqAllowance),
+      numCell(s.requiredAllowance),
+      numCell(s.endAllowance),
+    ]),
+  ];
+
+  return buildCleanXlsxBytes([
+    { name: "_Crossfoot_CECL_Audit", rows: auditRows },
+    { name: "_Crossfoot_CECL_Schedule", rows: scheduleRows },
   ]);
 }

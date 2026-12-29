@@ -44,6 +44,7 @@ import {
   buildSbcAuditMemoMarkdown,
   buildFixedAssetsMemoMarkdown,
   buildInventoryMemoMarkdown,
+  buildCeclMemoMarkdown,
   buildSaasAuditMemoMarkdown,
   buildSignOffLedgerCsv,
   buildValuationMemoMarkdown,
@@ -74,6 +75,7 @@ import {
   runSbcAudit,
   runFixedAssetsAudit,
   runInventoryAudit,
+  runCeclAudit,
   runSaasCohortAudit,
   runThreeStatementModelAudit,
   runValuationAudit,
@@ -104,6 +106,7 @@ import {
   exportSbcAuditXlsx,
   exportFixedAssetsAuditXlsx,
   exportInventoryAuditXlsx,
+  exportCeclAuditXlsx,
   exportSaasCohortAuditXlsx,
   exportSensitivityXlsx,
   exportSurgicalAuditedXlsx,
@@ -397,6 +400,10 @@ Usage:
   crossfoot inventory <model.xlsx|csv|tsv>
     [--materiality <$>] [--client <name>] [--period <label>] [--prepared-by <init>] [--reviewer <init>]
     [--out-xlsx <inv.xlsx>] [--out-memo <inv.md>] [--json] [--fail-on-red]
+
+  crossfoot cecl <model.xlsx|csv|tsv>
+    [--materiality <$>] [--client <name>] [--period <label>] [--prepared-by <init>] [--reviewer <init>]
+    [--out-xlsx <cecl.xlsx>] [--out-memo <cecl.md>] [--json] [--fail-on-red]
 
   crossfoot diligence <filing.pdf|ixbrl.htm|model.xlsx|csv> [companion.xlsx|pdf]
     [--period <label>] [--prior-period <label>] [--current-period <label>] [--materiality <$>]
@@ -841,7 +848,7 @@ export async function runCli(argv: string[]): Promise<number> {
 
   const matStr = String(flags.get("materiality") ?? "0");
   // RT23-19: Commands with decimal dollar materiality (`debt`, `captable`, `saas`, `fx`, `valuation`, `diligence`) validate materiality directly!
-  const DECIMAL_MAT_CMDS = new Set(["inventory", "ppe", "sbc", "tax", "revrec", "lease", "merger", "debt", "captable", "saas", "fx", "valuation", "diligence"]);
+  const DECIMAL_MAT_CMDS = new Set(["cecl", "inventory", "ppe", "sbc", "tax", "revrec", "lease", "merger", "debt", "captable", "saas", "fx", "valuation", "diligence"]);
   let materialityMicro = 0n;
   if (!DECIMAL_MAT_CMDS.has(cmd ?? "")) {
     if (!/^\d+$/.test(matStr)) {
@@ -1014,6 +1021,15 @@ export async function runCli(argv: string[]): Promise<number> {
     }
     const outXlsx = flags.get("out-xlsx");
     const outMemo = flags.get("out-memo");
+    // RT31-18: Reject bare boolean `--out-xlsx` / `--out-memo` without a path!
+    if (flags.has("out-xlsx") && (typeof outXlsx !== "string" || !outXlsx.trim())) {
+      console.error("Error: --out-xlsx requires a file path.");
+      return 1;
+    }
+    if (flags.has("out-memo") && (typeof outMemo !== "string" || !outMemo.trim())) {
+      console.error("Error: --out-memo requires a file path.");
+      return 1;
+    }
     if (typeof outXlsx === "string") assertNotOverwritingInputs(outXlsx, [targetPath]);
     if (typeof outMemo === "string") assertNotOverwritingInputs(outMemo, [targetPath]);
     const forCol = findOutputPathCollision([
@@ -1094,6 +1110,15 @@ export async function runCli(argv: string[]): Promise<number> {
     }
     const outXlsx = flags.get("out-xlsx");
     const outMemo = flags.get("out-memo");
+    // RT31-18: Reject bare boolean `--out-xlsx` / `--out-memo` without a path!
+    if (flags.has("out-xlsx") && (typeof outXlsx !== "string" || !outXlsx.trim())) {
+      console.error("Error: --out-xlsx requires a file path.");
+      return 1;
+    }
+    if (flags.has("out-memo") && (typeof outMemo !== "string" || !outMemo.trim())) {
+      console.error("Error: --out-memo requires a file path.");
+      return 1;
+    }
     if (typeof outXlsx === "string") assertNotOverwritingInputs(outXlsx, [targetPath]);
     if (typeof outMemo === "string") assertNotOverwritingInputs(outMemo, [targetPath]);
     const varCol = findOutputPathCollision([
@@ -1184,6 +1209,15 @@ export async function runCli(argv: string[]): Promise<number> {
     }
     const outXlsx = flags.get("out-xlsx");
     const outMemo = flags.get("out-memo");
+    // RT31-18: Reject bare boolean `--out-xlsx` / `--out-memo` without a path!
+    if (flags.has("out-xlsx") && (typeof outXlsx !== "string" || !outXlsx.trim())) {
+      console.error("Error: --out-xlsx requires a file path.");
+      return 1;
+    }
+    if (flags.has("out-memo") && (typeof outMemo !== "string" || !outMemo.trim())) {
+      console.error("Error: --out-memo requires a file path.");
+      return 1;
+    }
     if (typeof outXlsx === "string") assertNotOverwritingInputs(outXlsx, [targetPath]);
     if (typeof outMemo === "string") assertNotOverwritingInputs(outMemo, [targetPath]);
     const maCol = findOutputPathCollision([
@@ -1248,6 +1282,15 @@ export async function runCli(argv: string[]): Promise<number> {
     }
     const outXlsx = flags.get("out-xlsx");
     const outMemo = flags.get("out-memo");
+    // RT31-18: Reject bare boolean `--out-xlsx` / `--out-memo` without a path!
+    if (flags.has("out-xlsx") && (typeof outXlsx !== "string" || !outXlsx.trim())) {
+      console.error("Error: --out-xlsx requires a file path.");
+      return 1;
+    }
+    if (flags.has("out-memo") && (typeof outMemo !== "string" || !outMemo.trim())) {
+      console.error("Error: --out-memo requires a file path.");
+      return 1;
+    }
     if (typeof outXlsx === "string") assertNotOverwritingInputs(outXlsx, [targetPath]);
     if (typeof outMemo === "string") assertNotOverwritingInputs(outMemo, [targetPath]);
     const kpiCol = findOutputPathCollision([
@@ -1340,6 +1383,15 @@ export async function runCli(argv: string[]): Promise<number> {
     }
     const outXlsx = flags.get("out-xlsx");
     const outMemo = flags.get("out-memo");
+    // RT31-18: Reject bare boolean `--out-xlsx` / `--out-memo` without a path!
+    if (flags.has("out-xlsx") && (typeof outXlsx !== "string" || !outXlsx.trim())) {
+      console.error("Error: --out-xlsx requires a file path.");
+      return 1;
+    }
+    if (flags.has("out-memo") && (typeof outMemo !== "string" || !outMemo.trim())) {
+      console.error("Error: --out-memo requires a file path.");
+      return 1;
+    }
     if (typeof outXlsx === "string") assertNotOverwritingInputs(outXlsx, [targetPath]);
     if (typeof outMemo === "string") assertNotOverwritingInputs(outMemo, [targetPath]);
     const valCol = findOutputPathCollision([
@@ -1446,6 +1498,15 @@ export async function runCli(argv: string[]): Promise<number> {
     }
     const outXlsx = flags.get("out-xlsx");
     const outMemo = flags.get("out-memo");
+    // RT31-18: Reject bare boolean `--out-xlsx` / `--out-memo` without a path!
+    if (flags.has("out-xlsx") && (typeof outXlsx !== "string" || !outXlsx.trim())) {
+      console.error("Error: --out-xlsx requires a file path.");
+      return 1;
+    }
+    if (flags.has("out-memo") && (typeof outMemo !== "string" || !outMemo.trim())) {
+      console.error("Error: --out-memo requires a file path.");
+      return 1;
+    }
     if (typeof outXlsx === "string") assertNotOverwritingInputs(outXlsx, [targetPath]);
     if (typeof outMemo === "string") assertNotOverwritingInputs(outMemo, [targetPath]);
     const fxCol = findOutputPathCollision([
@@ -1630,6 +1691,15 @@ export async function runCli(argv: string[]): Promise<number> {
     const inputPaths = secondPath ? [targetPath, secondPath] : [targetPath];
     const outXlsx = flags.get("out-xlsx");
     const outMemo = flags.get("out-memo");
+    // RT31-18: Reject bare boolean `--out-xlsx` / `--out-memo` without a path!
+    if (flags.has("out-xlsx") && (typeof outXlsx !== "string" || !outXlsx.trim())) {
+      console.error("Error: --out-xlsx requires a file path.");
+      return 1;
+    }
+    if (flags.has("out-memo") && (typeof outMemo !== "string" || !outMemo.trim())) {
+      console.error("Error: --out-memo requires a file path.");
+      return 1;
+    }
     if (typeof outXlsx === "string") assertNotOverwritingInputs(outXlsx, inputPaths);
     if (typeof outMemo === "string") assertNotOverwritingInputs(outMemo, inputPaths);
     const dilCol = findOutputPathCollision([
@@ -1834,6 +1904,15 @@ export async function runCli(argv: string[]): Promise<number> {
     }
     const outXlsx = flags.get("out-xlsx");
     const outMemo = flags.get("out-memo");
+    // RT31-18: Reject bare boolean `--out-xlsx` / `--out-memo` without a path!
+    if (flags.has("out-xlsx") && (typeof outXlsx !== "string" || !outXlsx.trim())) {
+      console.error("Error: --out-xlsx requires a file path.");
+      return 1;
+    }
+    if (flags.has("out-memo") && (typeof outMemo !== "string" || !outMemo.trim())) {
+      console.error("Error: --out-memo requires a file path.");
+      return 1;
+    }
     if (typeof outXlsx === "string") assertNotOverwritingInputs(outXlsx, [targetPath]);
     if (typeof outMemo === "string") assertNotOverwritingInputs(outMemo, [targetPath]);
     const saasCol = findOutputPathCollision([
@@ -1936,6 +2015,15 @@ export async function runCli(argv: string[]): Promise<number> {
     }
     const outXlsx = flags.get("out-xlsx");
     const outMemo = flags.get("out-memo");
+    // RT31-18: Reject bare boolean `--out-xlsx` / `--out-memo` without a path!
+    if (flags.has("out-xlsx") && (typeof outXlsx !== "string" || !outXlsx.trim())) {
+      console.error("Error: --out-xlsx requires a file path.");
+      return 1;
+    }
+    if (flags.has("out-memo") && (typeof outMemo !== "string" || !outMemo.trim())) {
+      console.error("Error: --out-memo requires a file path.");
+      return 1;
+    }
     if (typeof outXlsx === "string") assertNotOverwritingInputs(outXlsx, [targetPath]);
     if (typeof outMemo === "string") assertNotOverwritingInputs(outMemo, [targetPath]);
     const capCol = findOutputPathCollision([
@@ -2035,6 +2123,15 @@ export async function runCli(argv: string[]): Promise<number> {
     }
     const outXlsx = flags.get("out-xlsx");
     const outMemo = flags.get("out-memo");
+    // RT31-18: Reject bare boolean `--out-xlsx` / `--out-memo` without a path!
+    if (flags.has("out-xlsx") && (typeof outXlsx !== "string" || !outXlsx.trim())) {
+      console.error("Error: --out-xlsx requires a file path.");
+      return 1;
+    }
+    if (flags.has("out-memo") && (typeof outMemo !== "string" || !outMemo.trim())) {
+      console.error("Error: --out-memo requires a file path.");
+      return 1;
+    }
     if (typeof outXlsx === "string") assertNotOverwritingInputs(outXlsx, [targetPath]);
     if (typeof outMemo === "string") assertNotOverwritingInputs(outMemo, [targetPath]);
     const debtCol = findOutputPathCollision([
@@ -2129,6 +2226,15 @@ export async function runCli(argv: string[]): Promise<number> {
     }
     const outXlsx = flags.get("out-xlsx");
     const outMemo = flags.get("out-memo");
+    // RT31-18: Reject bare boolean `--out-xlsx` / `--out-memo` without a path!
+    if (flags.has("out-xlsx") && (typeof outXlsx !== "string" || !outXlsx.trim())) {
+      console.error("Error: --out-xlsx requires a file path.");
+      return 1;
+    }
+    if (flags.has("out-memo") && (typeof outMemo !== "string" || !outMemo.trim())) {
+      console.error("Error: --out-memo requires a file path.");
+      return 1;
+    }
     if (typeof outXlsx === "string") assertNotOverwritingInputs(outXlsx, [targetPath]);
     if (typeof outMemo === "string") assertNotOverwritingInputs(outMemo, [targetPath]);
     const mCol = findOutputPathCollision([
@@ -2232,6 +2338,15 @@ export async function runCli(argv: string[]): Promise<number> {
     }
     const outXlsx = flags.get("out-xlsx");
     const outMemo = flags.get("out-memo");
+    // RT31-18: Reject bare boolean `--out-xlsx` / `--out-memo` without a path!
+    if (flags.has("out-xlsx") && (typeof outXlsx !== "string" || !outXlsx.trim())) {
+      console.error("Error: --out-xlsx requires a file path.");
+      return 1;
+    }
+    if (flags.has("out-memo") && (typeof outMemo !== "string" || !outMemo.trim())) {
+      console.error("Error: --out-memo requires a file path.");
+      return 1;
+    }
     if (typeof outXlsx === "string") assertNotOverwritingInputs(outXlsx, [targetPath]);
     if (typeof outMemo === "string") assertNotOverwritingInputs(outMemo, [targetPath]);
     const lCol = findOutputPathCollision([
@@ -2324,6 +2439,15 @@ export async function runCli(argv: string[]): Promise<number> {
     }
     const outXlsx = flags.get("out-xlsx");
     const outMemo = flags.get("out-memo");
+    // RT31-18: Reject bare boolean `--out-xlsx` / `--out-memo` without a path!
+    if (flags.has("out-xlsx") && (typeof outXlsx !== "string" || !outXlsx.trim())) {
+      console.error("Error: --out-xlsx requires a file path.");
+      return 1;
+    }
+    if (flags.has("out-memo") && (typeof outMemo !== "string" || !outMemo.trim())) {
+      console.error("Error: --out-memo requires a file path.");
+      return 1;
+    }
     if (typeof outXlsx === "string") assertNotOverwritingInputs(outXlsx, [targetPath]);
     if (typeof outMemo === "string") assertNotOverwritingInputs(outMemo, [targetPath]);
     const rCol = findOutputPathCollision([
@@ -2414,6 +2538,15 @@ export async function runCli(argv: string[]): Promise<number> {
     }
     const outXlsx = flags.get("out-xlsx");
     const outMemo = flags.get("out-memo");
+    // RT31-18: Reject bare boolean `--out-xlsx` / `--out-memo` without a path!
+    if (flags.has("out-xlsx") && (typeof outXlsx !== "string" || !outXlsx.trim())) {
+      console.error("Error: --out-xlsx requires a file path.");
+      return 1;
+    }
+    if (flags.has("out-memo") && (typeof outMemo !== "string" || !outMemo.trim())) {
+      console.error("Error: --out-memo requires a file path.");
+      return 1;
+    }
     if (typeof outXlsx === "string") assertNotOverwritingInputs(outXlsx, [targetPath]);
     if (typeof outMemo === "string") assertNotOverwritingInputs(outMemo, [targetPath]);
     const tCol = findOutputPathCollision([
@@ -2504,6 +2637,15 @@ export async function runCli(argv: string[]): Promise<number> {
     }
     const outXlsx = flags.get("out-xlsx");
     const outMemo = flags.get("out-memo");
+    // RT31-18: Reject bare boolean `--out-xlsx` / `--out-memo` without a path!
+    if (flags.has("out-xlsx") && (typeof outXlsx !== "string" || !outXlsx.trim())) {
+      console.error("Error: --out-xlsx requires a file path.");
+      return 1;
+    }
+    if (flags.has("out-memo") && (typeof outMemo !== "string" || !outMemo.trim())) {
+      console.error("Error: --out-memo requires a file path.");
+      return 1;
+    }
     if (typeof outXlsx === "string") assertNotOverwritingInputs(outXlsx, [targetPath]);
     if (typeof outMemo === "string") assertNotOverwritingInputs(outMemo, [targetPath]);
     const sCol = findOutputPathCollision([
@@ -2594,6 +2736,15 @@ export async function runCli(argv: string[]): Promise<number> {
     }
     const outXlsx = flags.get("out-xlsx");
     const outMemo = flags.get("out-memo");
+    // RT31-18: Reject bare boolean `--out-xlsx` / `--out-memo` without a path!
+    if (flags.has("out-xlsx") && (typeof outXlsx !== "string" || !outXlsx.trim())) {
+      console.error("Error: --out-xlsx requires a file path.");
+      return 1;
+    }
+    if (flags.has("out-memo") && (typeof outMemo !== "string" || !outMemo.trim())) {
+      console.error("Error: --out-memo requires a file path.");
+      return 1;
+    }
     if (typeof outXlsx === "string") assertNotOverwritingInputs(outXlsx, [targetPath]);
     if (typeof outMemo === "string") assertNotOverwritingInputs(outMemo, [targetPath]);
     const pCol = findOutputPathCollision([
@@ -2684,6 +2835,15 @@ export async function runCli(argv: string[]): Promise<number> {
     }
     const outXlsx = flags.get("out-xlsx");
     const outMemo = flags.get("out-memo");
+    // RT31-18: Reject bare boolean `--out-xlsx` / `--out-memo` without a path!
+    if (flags.has("out-xlsx") && (typeof outXlsx !== "string" || !outXlsx.trim())) {
+      console.error("Error: --out-xlsx requires a file path.");
+      return 1;
+    }
+    if (flags.has("out-memo") && (typeof outMemo !== "string" || !outMemo.trim())) {
+      console.error("Error: --out-memo requires a file path.");
+      return 1;
+    }
     if (typeof outXlsx === "string") assertNotOverwritingInputs(outXlsx, [targetPath]);
     if (typeof outMemo === "string") assertNotOverwritingInputs(outMemo, [targetPath]);
     const iCol = findOutputPathCollision([
@@ -2737,6 +2897,105 @@ export async function runCli(argv: string[]): Promise<number> {
     return flags.get("fail-on-red") && (iReport.failCount > 0 || iReport.overallStatus === "INCOMPLETE") ? 2 : 0;
   }
 
+  if (cmd === "cecl") {
+    const ALLOWED_CECL_FLAGS = new Set([
+      "materiality",
+      "client",
+      "period",
+      "prepared-by",
+      "reviewer",
+      "out-xlsx",
+      "out-memo",
+      "json",
+      "fail-on-red",
+    ]);
+    for (const fk of flags.keys()) {
+      if (!ALLOWED_CECL_FLAGS.has(fk)) {
+        console.error(`Unsupported flag '--${fk}' for 'crossfoot cecl'.`);
+        return 1;
+      }
+    }
+    const targetPath = positionals[0];
+    if (!targetPath || positionals.length > 1) {
+      console.error(
+        "Usage: crossfoot cecl <model.xlsx|csv|tsv> [--materiality <$>] [--out-xlsx <path>] [--out-memo <path>] [--json] [--fail-on-red]",
+      );
+      return 1;
+    }
+    let cMat: number | undefined;
+    if (flags.has("materiality")) {
+      const mRaw = String(flags.get("materiality") ?? "").trim();
+      const mNum = Number(mRaw);
+      if (!/^\d+(?:\.\d+)?$/.test(mRaw) || !Number.isFinite(mNum) || mNum < 0 || !Number.isSafeInteger(Math.round(mNum * 1_000_000))) {
+        console.error("Error: --materiality must be a non-negative finite decimal number within safe precision bounds.");
+        return 1;
+      }
+      cMat = mNum;
+    }
+    const outXlsx = flags.get("out-xlsx");
+    const outMemo = flags.get("out-memo");
+    // RT31-18: Reject bare boolean `--out-xlsx` / `--out-memo` without a path!
+    if (flags.has("out-xlsx") && (typeof outXlsx !== "string" || !outXlsx.trim())) {
+      console.error("Error: --out-xlsx requires a file path.");
+      return 1;
+    }
+    if (flags.has("out-memo") && (typeof outMemo !== "string" || !outMemo.trim())) {
+      console.error("Error: --out-memo requires a file path.");
+      return 1;
+    }
+    if (typeof outXlsx === "string") assertNotOverwritingInputs(outXlsx, [targetPath]);
+    if (typeof outMemo === "string") assertNotOverwritingInputs(outMemo, [targetPath]);
+    const cCol = findOutputPathCollision([
+      ["out-xlsx", outXlsx],
+      ["out-memo", outMemo],
+    ]);
+    if (cCol) {
+      console.error(`Error: ${cCol}`);
+      return 1;
+    }
+
+    const lower = targetPath.toLowerCase();
+    let xlsxModel: Awaited<ReturnType<typeof parseXlsxBytes>> | undefined;
+    if (lower.endsWith(".xlsx")) {
+      const b = readBoundedFile(targetPath, MAX_XLSX_BYTES, "Spreadsheet");
+      xlsxModel = await parseXlsxBytes(b, basename(targetPath));
+    } else if (lower.endsWith(".csv") || lower.endsWith(".tsv")) {
+      const b = readBoundedFile(targetPath, MAX_XLSX_BYTES, "CSV");
+      xlsxModel = await parseCsvWorkbook(new TextDecoder("utf-8", { fatal: true }).decode(b), basename(targetPath));
+    } else {
+      console.error("Error: 'crossfoot cecl' requires an .xlsx, .csv, or .tsv CECL / AR Aging workbook.");
+      return 1;
+    }
+
+    const engagement = {
+      clientName: typeof flags.get("client") === "string" ? String(flags.get("client")) : undefined,
+      engagementPeriod: typeof flags.get("period") === "string" ? String(flags.get("period")) : undefined,
+      preparedBy: typeof flags.get("prepared-by") === "string" ? String(flags.get("prepared-by")) : undefined,
+      reviewer: typeof flags.get("reviewer") === "string" ? String(flags.get("reviewer")) : undefined,
+    };
+
+    const cReport = runCeclAudit({ xlsxModel }, { materiality: cMat });
+    const safeMd = buildCeclMemoMarkdown(cReport, engagement)
+      .replace(/\r\n?/g, "\n")
+      .replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, "?");
+    if (typeof outXlsx === "string") {
+      if (cReport.overallStatus === "INCOMPLETE") {
+        console.error("WARNING: CECL audit is INCOMPLETE (0 checks); skipping empty --out-xlsx workbook write.");
+      } else {
+        writeFileSync(outXlsx, exportCeclAuditXlsx(cReport, engagement));
+      }
+    }
+    if (typeof outMemo === "string") writeFileSync(outMemo, safeMd, "utf-8");
+
+    if (flags.get("json")) {
+      console.log(JSON.stringify(cReport, null, 2).replace(/[\x7f-\x9f]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`));
+    } else {
+      for (const w of cReport.warnings) console.error(`WARNING: ${w.replace(/[\x00-\x1f\x7f-\x9f]/g, "?")}`);
+      console.log(safeMd);
+    }
+    return flags.get("fail-on-red") && (cReport.failCount > 0 || cReport.overallStatus === "INCOMPLETE") ? 2 : 0;
+  }
+
   if (cmd === "covenants") {
     const ALLOWED_COV_FLAGS = new Set([
       "covenants",
@@ -2771,6 +3030,15 @@ export async function runCli(argv: string[]): Promise<number> {
 
     const outXlsx = flags.get("out-xlsx");
     const outMemo = flags.get("out-memo");
+    // RT31-18: Reject bare boolean `--out-xlsx` / `--out-memo` without a path!
+    if (flags.has("out-xlsx") && (typeof outXlsx !== "string" || !outXlsx.trim())) {
+      console.error("Error: --out-xlsx requires a file path.");
+      return 1;
+    }
+    if (flags.has("out-memo") && (typeof outMemo !== "string" || !outMemo.trim())) {
+      console.error("Error: --out-memo requires a file path.");
+      return 1;
+    }
     if (typeof outXlsx === "string") assertNotOverwritingInputs(outXlsx, inputPaths);
     if (typeof outMemo === "string") assertNotOverwritingInputs(outMemo, inputPaths);
     const covCol = findOutputPathCollision([
@@ -3024,6 +3292,15 @@ export async function runCli(argv: string[]): Promise<number> {
     }
     const outXlsx = flags.get("out-xlsx");
     const outMemo = flags.get("out-memo");
+    // RT31-18: Reject bare boolean `--out-xlsx` / `--out-memo` without a path!
+    if (flags.has("out-xlsx") && (typeof outXlsx !== "string" || !outXlsx.trim())) {
+      console.error("Error: --out-xlsx requires a file path.");
+      return 1;
+    }
+    if (flags.has("out-memo") && (typeof outMemo !== "string" || !outMemo.trim())) {
+      console.error("Error: --out-memo requires a file path.");
+      return 1;
+    }
     if (typeof outXlsx === "string") assertNotOverwritingInputs(outXlsx, [v1Path, v2Path]);
     if (typeof outMemo === "string") assertNotOverwritingInputs(outMemo, [v1Path, v2Path]);
     const pdfDiffCol = findOutputPathCollision([
@@ -3076,6 +3353,15 @@ export async function runCli(argv: string[]): Promise<number> {
     }
     const outXlsx = flags.get("out-xlsx");
     const outMemo = flags.get("out-memo");
+    // RT31-18: Reject bare boolean `--out-xlsx` / `--out-memo` without a path!
+    if (flags.has("out-xlsx") && (typeof outXlsx !== "string" || !outXlsx.trim())) {
+      console.error("Error: --out-xlsx requires a file path.");
+      return 1;
+    }
+    if (flags.has("out-memo") && (typeof outMemo !== "string" || !outMemo.trim())) {
+      console.error("Error: --out-memo requires a file path.");
+      return 1;
+    }
     if (typeof outXlsx === "string") assertNotOverwritingInputs(outXlsx, [v1Path, v2Path]);
     if (typeof outMemo === "string") assertNotOverwritingInputs(outMemo, [v1Path, v2Path]);
     const diffCol = findOutputPathCollision([
@@ -3155,6 +3441,15 @@ export async function runCli(argv: string[]): Promise<number> {
     const inputPaths = [xlsxPath, ...pdfPaths];
     const outXlsx = flags.get("out-xlsx");
     const outMemo = flags.get("out-memo");
+    // RT31-18: Reject bare boolean `--out-xlsx` / `--out-memo` without a path!
+    if (flags.has("out-xlsx") && (typeof outXlsx !== "string" || !outXlsx.trim())) {
+      console.error("Error: --out-xlsx requires a file path.");
+      return 1;
+    }
+    if (flags.has("out-memo") && (typeof outMemo !== "string" || !outMemo.trim())) {
+      console.error("Error: --out-memo requires a file path.");
+      return 1;
+    }
     if (typeof outXlsx === "string") assertNotOverwritingInputs(outXlsx, inputPaths);
     if (typeof outMemo === "string") assertNotOverwritingInputs(outMemo, inputPaths);
     const binderCol = findOutputPathCollision([

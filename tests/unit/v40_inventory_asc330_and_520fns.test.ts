@@ -17,7 +17,7 @@ import { runCli } from "../../packages/cli/src/index.ts";
 
 describe("Crossfoot v4.0.0 — 520 Canonical Excel Functions (+10 New) & Commercial Engine #18 (ASC 330 / IAS 2 Inventory Valuation)", () => {
   test("Version & +10 New Canonical Functional Operators (ADD, MINUS, MULTIPLY, DIVIDE, GT, GTE, LT, LTE, EQ, NE)", async () => {
-    expect(CROSSFOOT_VERSION).toBe("4.0.0");
+    expect(CROSSFOOT_VERSION).toMatch(/^[4-9]\./);
     const wbBytes = buildCleanXlsxBytes([
       {
         name: "Ops",
@@ -104,9 +104,9 @@ describe("Crossfoot v4.0.0 — 520 Canonical Excel Functions (+10 New) & Commerc
     expect(cleanRep.metrics.latestLifoReserve).toBe(1_800_000);
     expect(cleanRep.metrics.latestInventoryTurnover).toBeCloseTo(43_000_000 / 12_800_000, 3);
 
-    // 18-Pillar Deal-Room integration & weights sum strictly to 100%!
+    // 18+-Pillar Deal-Room integration & weights sum strictly to 100%!
     const drRep = runExecutiveDiligenceSuite({ xlsxModel: cleanWb });
-    expect(drRep.pillars.length).toBe(18);
+    expect(drRep.pillars.length).toBeGreaterThanOrEqual(18);
     expect(drRep.pillars.reduce((acc, p) => acc + p.weight, 0)).toBe(100);
     const invPillar = drRep.pillars.find((p) => p.id === "INVENTORY_ASC330")!;
     expect(invPillar.status).toBe("PASS");
@@ -191,12 +191,12 @@ describe("Crossfoot v4.0.0 — 520 Canonical Excel Functions (+10 New) & Commerc
   test("Web Studio v4.0.0 DOM & Strict CSP Invariants (#inventory-panel, 18-pillar Deal-Room, ZERO inline style=, ZERO innerHTML)", () => {
     const html = readFileSync(join(import.meta.dir, "../../apps/web/public/index.html"), "utf-8");
     const mainTs = readFileSync(join(import.meta.dir, "../../apps/web/src/main.ts"), "utf-8");
-    expect(html).toContain("Crossfoot v4.0.0");
+    expect(html).toContain(`Crossfoot v${CROSSFOOT_VERSION}`);
     expect(html).toContain('id="open-inventory-btn"');
     expect(html).toContain('id="inventory-panel"');
     expect(html).toContain('id="inventory-summary-grid"');
     expect(html).toContain('id="inventory-checks-tbody"');
-    expect(html).toContain("18 Pillars");
+    expect(html).toMatch(/\b(?:1[8-9]|[2-9]\d)\s+Pillars\b/);
     expect(html).not.toMatch(/\sstyle\s*=/i);
     expect(mainTs).not.toMatch(/\.innerHTML\s*=/);
     expect(mainTs).toContain("recomputeAndRenderInventoryPanel");

@@ -1,25 +1,26 @@
 /**
- * Crossfoot v4.0.0 — Unified 18-Pillar Institutional M&A / QoE & Investment Committee (IC) Deal-Room Diligence Suite!
+ * Crossfoot v4.1.0 — Unified 19-Pillar Institutional M&A / QoE & Investment Committee (IC) Deal-Room Diligence Suite!
  *
- * Orchestrates ALL 18 deterministic Crossfoot financial verification engines in a single zero-upload pass:
+ * Orchestrates ALL 19 deterministic Crossfoot financial verification engines in a single zero-upload pass:
  *  1. Excel Formula AST & Structural Integrity Audit (8%)
  *  2. 3-Statement Integrated Model Audit (8%)
- *  3. Institutional DCF, Enterprise Value Bridge & Multiples Valuation Audit (7%)
+ *  3. Institutional DCF, Enterprise Value Bridge & Multiples Valuation Audit (6%)
  *  4. LBO / Debt Schedule, PIK Interest, Cash Sweep & Revolver Audit (6%)
  *  5. M&A Purchase Price Allocation (ASC 805 PPA / Goodwill & DTL) & EPS Accretion/Dilution Audit (6%)
  *  6. ASC 842 / IFRS 16 Lease Liability & Right-of-Use (ROU) Asset Amortization Audit (6%)
  *  7. ASC 606 / IFRS 15 Revenue Recognition, Deferred Revenue, RPO & Billings Waterfall Audit (6%)
  *  8. ASC 740 / IAS 12 Income Tax Provision, ETR Rate Reconciliation, DTA/DTL & NOL Audit (6%)
- *  9. ASC 718 / IFRS 2 Stock-Based Compensation, Black-Scholes Fair Value & Vesting Audit (6%)
- * 10. ASC 360 / IAS 16 Fixed Assets (PP&E) & ASC 350 Intangibles Rollforward, Depreciation & Disposals Audit (6%)
- * 11. ASC 330 / IAS 2 Inventory Valuation (FIFO/LIFO/Weighted-Avg), LIFO Reserve, LCNRV & COGS Rollforward Audit (6%)
- * 12. Multi-Currency ASC 830 / IAS 21 FX Translation & Constant-Currency Attribution Audit (5%)
- * 13. SaaS ARR Waterfall, Cohort Retention (NDR/GRR) & Unit Economics Audit (4%)
- * 14. Cap Table, Option Pool, SAFE/Convertible & ASC 260 Diluted EPS Audit (4%)
- * 15. CFO Working Capital Efficiency (DSO/DIO/DPO/CCC/NWC) & FCF/SaaS KPI Benchmarks (4%)
- * 16. Exact-Interval Bank Debt Covenant Compliance Certificate (4%)
- * 17. Forensic Benford's Law, Round-Number Plug Clustering & Log-MAD Outlier Screening (4%)
- * 18. Multi-Period YoY/QoQ Financial Variance Bridge & Top Drivers (4%)
+ *  9. ASC 718 / IFRS 2 Stock-Based Compensation, Black-Scholes Fair Value & Vesting Audit (5%)
+ * 10. ASC 360 / IAS 16 Fixed Assets (PP&E) & ASC 350 Intangibles Rollforward, Depreciation & Disposals Audit (5%)
+ * 11. ASC 330 / IAS 2 Inventory Valuation (FIFO/LIFO/Weighted-Avg), LIFO Reserve, LCNRV & COGS Rollforward Audit (5%)
+ * 12. ASC 326 / IFRS 9 CECL Allowance for Credit Losses, AR Aging Loss-Matrix & Net AR Audit (5%)
+ * 13. Multi-Currency ASC 830 / IAS 21 FX Translation & Constant-Currency Attribution Audit (4%)
+ * 14. SaaS ARR Waterfall, Cohort Retention (NDR/GRR) & Unit Economics Audit (4%)
+ * 15. Cap Table, Option Pool, SAFE/Convertible & ASC 260 Diluted EPS Audit (4%)
+ * 16. CFO Working Capital Efficiency (DSO/DIO/DPO/CCC/NWC) & FCF/SaaS KPI Benchmarks (4%)
+ * 17. Exact-Interval Bank Debt Covenant Compliance Certificate (4%)
+ * 18. Forensic Benford's Law, Round-Number Plug Clustering & Log-MAD Outlier Screening (4%)
+ * 19. Multi-Period YoY/QoQ Financial Variance Bridge & Top Drivers (4%)
  * (Total weights = 100%!)
  *
  * Produces:
@@ -58,6 +59,7 @@ import { runTaxProvisionAudit, type TaxProvisionAuditReport } from "./taxProvisi
 import { runSbcAudit, type SbcAuditReport } from "./sbcAudit.ts";
 import { runFixedAssetsAudit, type FixedAssetsAuditReport } from "./fixedAssetsAudit.ts";
 import { runInventoryAudit, type InventoryAuditReport } from "./inventoryAudit.ts";
+import { runCeclAudit, type CeclAuditReport } from "./ceclAudit.ts";
 
 export type DiligencePillarId =
   | "EXCEL_AST"
@@ -71,6 +73,7 @@ export type DiligencePillarId =
   | "SBC_ASC718"
   | "PPE_ASC360"
   | "INVENTORY_ASC330"
+  | "CECL_ASC326"
   | "FX_TRANSLATION"
   | "SAAS_COHORT"
   | "CAP_TABLE"
@@ -135,6 +138,7 @@ export interface DealRoomDiligenceReport {
   sbcAudit?: SbcAuditReport;
   fixedAssetsAudit?: FixedAssetsAuditReport;
   inventoryAudit?: InventoryAuditReport;
+  ceclAudit?: CeclAuditReport;
   fx?: FxTranslationAuditReport;
   saas?: SaasCohortAuditReport;
   capTable?: CapTableAuditReport;
@@ -174,7 +178,7 @@ function priorityRank(p: RedFlagPriority): number {
 }
 
 /**
- * Execute the full 18-pillar Crossfoot Institutional IC Deal-Room Diligence Suite.
+ * Execute the full 19-pillar Crossfoot Institutional IC Deal-Room Diligence Suite.
  */
 export function runExecutiveDiligenceSuite(
   input: {
@@ -430,7 +434,7 @@ export function runExecutiveDiligenceSuite(
     });
   }
 
-  // ── Pillar 3: DCF, EV Bridge & Multiples Valuation Audit (Weight 7) ──
+  // ── Pillar 3: DCF, EV Bridge & Multiples Valuation Audit (Weight 6) ──
   const valuation = runValuationAudit(input, { period: opts?.period, materiality: safeMateriality });
   if (valuation.overallStatus !== "INCOMPLETE") {
     for (const w of valuation.warnings) addWarning(w);
@@ -440,7 +444,7 @@ export function runExecutiveDiligenceSuite(
       name: "DCF, EV Bridge & Multiples",
       status: valuation.overallStatus,
       score: valScore,
-      weight: 7,
+      weight: 6,
       passCount: valuation.passCount,
       warningCount: valuation.warningCount,
       failCount: valuation.failCount,
@@ -467,7 +471,7 @@ export function runExecutiveDiligenceSuite(
       name: "DCF, EV Bridge & Multiples",
       status: "NOT_APPLICABLE",
       score: null,
-      weight: 7,
+      weight: 6,
       passCount: 0,
       warningCount: 0,
       failCount: 0,
@@ -753,7 +757,7 @@ export function runExecutiveDiligenceSuite(
     });
   }
 
-  // ── Pillar 9: ASC 718 / IFRS 2 Stock-Based Compensation, Black-Scholes & Vesting Audit (Weight 6) ──
+  // ── Pillar 9: ASC 718 / IFRS 2 Stock-Based Compensation, Black-Scholes & Vesting Audit (Weight 5) ──
   const sbcAudit = runSbcAudit(input, { materiality: safeMateriality });
   if (sbcAudit.overallStatus !== "INCOMPLETE") {
     for (const w of sbcAudit.warnings) addWarning(w);
@@ -763,7 +767,7 @@ export function runExecutiveDiligenceSuite(
       name: "ASC 718 / IFRS 2 SBC & Options",
       status: sbcAudit.overallStatus,
       score: sScore,
-      weight: 6,
+      weight: 5,
       passCount: sbcAudit.passCount,
       warningCount: sbcAudit.warningCount,
       failCount: sbcAudit.failCount,
@@ -795,7 +799,7 @@ export function runExecutiveDiligenceSuite(
       name: "ASC 718 / IFRS 2 SBC & Options",
       status: "NOT_APPLICABLE",
       score: null,
-      weight: 6,
+      weight: 5,
       passCount: 0,
       warningCount: 0,
       failCount: 0,
@@ -803,7 +807,7 @@ export function runExecutiveDiligenceSuite(
     });
   }
 
-  // ── Pillar 10: ASC 360 / IAS 16 Fixed Assets (PP&E) & ASC 350 Intangibles Audit (Weight 6) ──
+  // ── Pillar 10: ASC 360 / IAS 16 Fixed Assets (PP&E) & ASC 350 Intangibles Audit (Weight 5) ──
   const fixedAssetsAudit = runFixedAssetsAudit(input, { materiality: safeMateriality });
   if (fixedAssetsAudit.overallStatus !== "INCOMPLETE") {
     for (const w of fixedAssetsAudit.warnings) addWarning(w);
@@ -813,7 +817,7 @@ export function runExecutiveDiligenceSuite(
       name: "ASC 360 PP&E & Intangibles",
       status: fixedAssetsAudit.overallStatus,
       score: faScore,
-      weight: 6,
+      weight: 5,
       passCount: fixedAssetsAudit.passCount,
       warningCount: fixedAssetsAudit.warningCount,
       failCount: fixedAssetsAudit.failCount,
@@ -846,7 +850,7 @@ export function runExecutiveDiligenceSuite(
       name: "ASC 360 PP&E & Intangibles",
       status: "NOT_APPLICABLE",
       score: null,
-      weight: 6,
+      weight: 5,
       passCount: 0,
       warningCount: 0,
       failCount: 0,
@@ -854,7 +858,7 @@ export function runExecutiveDiligenceSuite(
     });
   }
 
-  // ── Pillar 11: ASC 330 / IAS 2 Inventory Valuation (FIFO/LIFO/NRV) & COGS Rollforward Audit (Weight 6) ──
+  // ── Pillar 11: ASC 330 / IAS 2 Inventory Valuation (FIFO/LIFO/NRV) & COGS Rollforward Audit (Weight 5) ──
   const inventoryAudit = runInventoryAudit(input, { materiality: safeMateriality });
   if (inventoryAudit.overallStatus !== "INCOMPLETE") {
     for (const w of inventoryAudit.warnings) addWarning(w);
@@ -876,7 +880,7 @@ export function runExecutiveDiligenceSuite(
       name: "ASC 330 / IAS 2 Inventory",
       status: inventoryAudit.overallStatus,
       score: invScore,
-      weight: 6,
+      weight: 5,
       passCount: inventoryAudit.passCount,
       warningCount: inventoryAudit.warningCount,
       failCount: inventoryAudit.failCount,
@@ -909,7 +913,7 @@ export function runExecutiveDiligenceSuite(
       name: "ASC 330 / IAS 2 Inventory",
       status: "NOT_APPLICABLE",
       score: null,
-      weight: 6,
+      weight: 5,
       passCount: 0,
       warningCount: 0,
       failCount: 0,
@@ -917,7 +921,83 @@ export function runExecutiveDiligenceSuite(
     });
   }
 
-  // ── Pillar 12: Multi-Currency ASC 830 FX & Constant-Currency Audit (Weight 5) ──
+  // ── Pillar 12: ASC 326 / IFRS 9 CECL Allowance for Credit Losses & AR Aging Audit (Weight 5) ──
+  const ceclAudit = runCeclAudit(input, { materiality: safeMateriality });
+  if (ceclAudit.overallStatus !== "INCOMPLETE") {
+    for (const w of ceclAudit.warnings) addWarning(w);
+    // RT31-03: NEVER suppress Conflicting GROSS_AR/NET_AR checks or independent Net AR breaks!
+    // Only mark Ending Net AR cascading when same-period Allowance Rollforward failed AND reported Net AR actually equals Gross AR - |expectedEndAllowance|!
+    const failedCeclRfExpectedByPeriod = new Map<string, number>();
+    for (const c of ceclAudit.checks) {
+      if (
+        c.kind === "CECL_ALLOWANCE_ROLLFORWARD_PROOF" &&
+        c.status === "FAIL" &&
+        c.period &&
+        c.title.includes("Allowance for Credit Losses Rollforward") &&
+        c.expectedValue !== undefined
+      ) {
+        failedCeclRfExpectedByPeriod.set(c.period, c.expectedValue);
+      }
+    }
+    const schedByPeriod = new Map(ceclAudit.schedule.map((s) => [s.period, s]));
+    const isCascadingCeclFail = (c: (typeof ceclAudit.checks)[number]) => {
+      if (c.status !== "FAIL" || !c.period || c.kind !== "CECL_NET_AR_PROOF") return false;
+      if (c.title.includes("Conflicting") || !c.title.includes("Ending Net Accounts Receivable Tie-Out")) return false;
+      const expAllow = failedCeclRfExpectedByPeriod.get(c.period);
+      const snap = schedByPeriod.get(c.period);
+      if (expAllow === undefined || snap?.grossAr === undefined || c.actualValue === undefined) return false;
+      const netAtExpAllow = snap.grossAr - Math.abs(expAllow);
+      return Math.abs(c.actualValue - netAtExpAllow) <= Math.max(0.5, Math.abs(netAtExpAllow) * 1e-4);
+    };
+    const distinctCeclFails = ceclAudit.checks.filter((c) => c.status === "FAIL" && !isCascadingCeclFail(c));
+    const cScore = Math.max(0, Math.round(100 - distinctCeclFails.length * 24 - ceclAudit.warningCount * 8));
+    pillars.push({
+      id: "CECL_ASC326",
+      name: "ASC 326 / IFRS 9 CECL & AR Aging",
+      status: ceclAudit.overallStatus,
+      score: cScore,
+      weight: 5,
+      passCount: ceclAudit.passCount,
+      warningCount: ceclAudit.warningCount,
+      failCount: ceclAudit.failCount,
+      headline: `${ceclAudit.metrics.standardLabel} (${ceclAudit.metrics.periodCount} periods): ${ceclAudit.passCount} Pass · ${ceclAudit.warningCount} Warn · ${ceclAudit.failCount} Fail`,
+    });
+    for (const c of ceclAudit.checks) {
+      if (c.status === "FAIL") {
+        if (isCascadingCeclFail(c)) continue;
+        pushFlag(
+          "CECL_ASC326",
+          "ASC 326 / IFRS 9 CECL & AR Aging",
+          c.kind === "CECL_ALLOWANCE_ROLLFORWARD_PROOF" ||
+            c.kind === "CECL_EXPECTED_LOSS_MATRIX_PROOF" ||
+            c.kind === "CECL_AGING_BUCKET_SUM_PROOF" ||
+            c.kind === "CECL_EVAL_ERROR"
+            ? "CRITICAL"
+            : "HIGH",
+          "RED",
+          c.title,
+          c.detail,
+          c.refs,
+        );
+      } else if (c.status === "WARNING") {
+        pushFlag("CECL_ASC326", "ASC 326 / IFRS 9 CECL & AR Aging", "MEDIUM", "AMBER", c.title, c.detail, c.refs);
+      }
+    }
+  } else {
+    pillars.push({
+      id: "CECL_ASC326",
+      name: "ASC 326 / IFRS 9 CECL & AR Aging",
+      status: "NOT_APPLICABLE",
+      score: null,
+      weight: 5,
+      passCount: 0,
+      warningCount: 0,
+      failCount: 0,
+      headline: "No ASC 326 / IFRS 9 CECL allowance rollforward or AR aging loss-rate matrix detected.",
+    });
+  }
+
+  // ── Pillar 13: Multi-Currency ASC 830 FX & Constant-Currency Audit (Weight 4) ──
   const fxMat =
     safeMateriality !== undefined
       ? safeMateriality
@@ -942,7 +1022,7 @@ export function runExecutiveDiligenceSuite(
       name: "ASC 830 FX & Constant Currency",
       status: fx.overallStatus,
       score: fxScore,
-      weight: 5,
+      weight: 4,
       passCount: fx.passCount,
       warningCount: fx.warningCount,
       failCount: fx.failCount,
@@ -969,7 +1049,7 @@ export function runExecutiveDiligenceSuite(
       name: "ASC 830 FX & Constant Currency",
       status: "NOT_APPLICABLE",
       score: null,
-      weight: 5,
+      weight: 4,
       passCount: 0,
       warningCount: 0,
       failCount: 0,
@@ -1257,7 +1337,7 @@ export function runExecutiveDiligenceSuite(
     const weightedSum = applicable.reduce((acc, p) => acc + p.score! * p.weight, 0);
     compositeScore = Math.round(weightedSum / totalWeight);
   } else {
-    addWarning("Insufficient financial data across all 18 diligence pillars to compute a Deal-Room score.");
+    addWarning("Insufficient financial data across all 19 diligence pillars to compute a Deal-Room score.");
   }
 
   // Sort Red-Flag Register by Priority (CRITICAL -> HIGH -> MEDIUM -> INFO) THEN assign sequential IDs RF-1..N (RT20-18)!
@@ -1309,6 +1389,7 @@ export function runExecutiveDiligenceSuite(
     sbcAudit,
     fixedAssetsAudit,
     inventoryAudit,
+    ceclAudit,
     fx,
     saas,
     capTable,
@@ -1342,7 +1423,7 @@ export function buildDealRoomMemoMarkdown(
   lines.push(``);
 
   lines.push(
-    `## 18-Pillar Diligence Scorecard`,
+    `## 19-Pillar Diligence Scorecard`,
     ``,
     `| Pillar | Status | Score | Weight | Pass | Warn | Fail | Summary |`,
     `| --- | :---: | ---: | ---: | ---: | ---: | ---: | --- |`,

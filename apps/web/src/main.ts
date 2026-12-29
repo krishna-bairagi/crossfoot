@@ -37,6 +37,7 @@ import {
   buildSbcAuditMemoMarkdown,
   buildFixedAssetsMemoMarkdown,
   buildInventoryMemoMarkdown,
+  buildCeclMemoMarkdown,
   buildSaasAuditMemoMarkdown,
   buildSignOffLedgerCsv,
   buildValuationMemoMarkdown,
@@ -75,6 +76,7 @@ import {
   runSbcAudit,
   runFixedAssetsAudit,
   runInventoryAudit,
+  runCeclAudit,
   runSaasCohortAudit,
   runThreeStatementModelAudit,
   runValuationAudit,
@@ -105,6 +107,7 @@ import {
   type SbcAuditReport,
   type FixedAssetsAuditReport,
   type InventoryAuditReport,
+  type CeclAuditReport,
   type ReviewerSignOff,
   type RoundingMode,
   type SaasCohortAuditReport,
@@ -137,6 +140,7 @@ import {
   exportSbcAuditXlsx,
   exportFixedAssetsAuditXlsx,
   exportInventoryAuditXlsx,
+  exportCeclAuditXlsx,
   exportSaasCohortAuditXlsx,
   exportSensitivityXlsx,
   exportSurgicalAuditedXlsx,
@@ -258,6 +262,7 @@ interface StudioState {
   sbcReport: SbcAuditReport | null;
   ppeReport: FixedAssetsAuditReport | null;
   inventoryReport: InventoryAuditReport | null;
+  ceclReport: CeclAuditReport | null;
   dealRoomReport: DealRoomDiligenceReport | null;
   activeExcelRiskKind: string | null;
   excelRiskCursor: number;
@@ -322,6 +327,7 @@ const state: StudioState = {
   sbcReport: null,
   ppeReport: null,
   inventoryReport: null,
+  ceclReport: null,
   dealRoomReport: null,
   activeExcelRiskKind: null,
   excelRiskCursor: 0,
@@ -1469,6 +1475,12 @@ function recomputeReportAndRender(): void {
     recomputeAndRenderInventoryPanel();
   } else {
     state.inventoryReport = null;
+  }
+  const ceclPanel = document.getElementById("cecl-panel");
+  if (ceclPanel && !ceclPanel.classList.contains("hidden")) {
+    recomputeAndRenderCeclPanel();
+  } else {
+    state.ceclReport = null;
   }
   const drPanel = document.getElementById("dealroom-panel");
   if (drPanel && !drPanel.classList.contains("hidden")) {
@@ -4215,6 +4227,7 @@ function wireEvents(): void {
   wireSbcPanelEvents();
   wirePpePanelEvents();
   wireInventoryPanelEvents();
+  wireCeclPanelEvents();
   wireDealRoomPanelEvents();
   wireManualSnipDrag();
 }
@@ -4241,6 +4254,7 @@ function resetSensitivityAndRiskUi(): void {
   state.sbcReport = null;
   state.ppeReport = null;
   state.inventoryReport = null;
+  state.ceclReport = null;
   state.dealRoomReport = null;
   lastSensWorkbookFileName = "";
   const sensPanel = document.getElementById("sensitivity-panel");
@@ -4294,6 +4308,8 @@ function resetSensitivityAndRiskUi(): void {
   document.getElementById("open-ppe-btn")?.setAttribute("aria-expanded", "false");
   document.getElementById("inventory-panel")?.classList.add("hidden");
   document.getElementById("open-inventory-btn")?.setAttribute("aria-expanded", "false");
+  document.getElementById("cecl-panel")?.classList.add("hidden");
+  document.getElementById("open-cecl-btn")?.setAttribute("aria-expanded", "false");
   document.getElementById("dealroom-panel")?.classList.add("hidden");
   document.getElementById("open-dealroom-btn")?.setAttribute("aria-expanded", "false");
   clearSensitivityOutputsDom();
@@ -8200,6 +8216,212 @@ function wireInventoryPanelEvents(): void {
       }, 2000);
     } catch {
       showErrorBanner("Clipboard write blocked by browser — download Inventory Audit .xlsx instead.");
+    }
+  });
+}
+
+// ── v4.1.0: Interactive ASC 326 / IFRS 9 CECL Credit Losses & AR Aging Audit Drawer (ZERO innerHTML!) ──
+function recomputeAndRenderCeclPanel(): void {
+  if (!state.pdfModel && !state.xlsxModel) return;
+  const matDollars = Number(state.materialityMicro) / Number(DECIMAL_SCALE);
+  const report = runCeclAudit(
+    { xlsxModel: state.xlsxModel ?? undefined, pdfModel: state.pdfModel ?? undefined },
+    { materiality: state.materialityMicro > 0n ? matDollars : undefined },
+  );
+  state.ceclReport = report;
+
+  const summaryEl = document.getElementById("cecl-summary");
+  const grid = document.getElementById("cecl-summary-grid");
+  const tbody = document.getElementById("cecl-checks-tbody");
+  const expBtn = document.getElementById("cecl-export-xlsx-btn") as HTMLButtonElement | null;
+  const copyBtn = document.getElementById("cecl-copy-md-btn") as HTMLButtonElement | null;
+  if (expBtn) expBtn.disabled = report.overallStatus === "INCOMPLETE";
+  if (copyBtn) copyBtn.disabled = report.overallStatus === "INCOMPLETE";
+
+  if (summaryEl) {
+    summaryEl.textContent =
+      report.overallStatus === "INCOMPLETE"
+        ? report.warnings[0] ?? "Load an ASC 326 / IFRS 9 CECL allowance rollforward or AR aging loss-rate matrix workbook."
+        : `${report.currency} · ${report.overallStatus} · ${report.metrics.standardLabel} · ${report.passCount} Pass · ${report.warningCount} Warn · ${report.failCount} Fail`;
+  }
+
+  if (grid) {
+    clearChildren(grid);
+    const sym = report.currency === "EUR" ? "€" : report.currency === "GBP" ? "£" : "$";
+    const fmtM = (v?: number) => {
+      if (v === undefined) return "—";
+      const abs = Math.abs(v);
+      if (abs < 0.005) return `${sym}0.00`;
+      const sign = v < 0 ? "-" : "";
+      if (abs < 1000) return `${sign}${sym}${abs.toFixed(2)}`;
+      return `${sign}${sym}${Math.round(abs).toLocaleString("en-US")}`;
+    };
+    const m = report.metrics;
+    const cards: Array<{ name: string; status: "PASS" | "BREACH" | "AMBIGUOUS_ROUNDING"; badge: string; lines: string[] }> = [];
+
+    if (report.checks.some((c) => c.kind === "CECL_EVAL_ERROR")) {
+      const errCount = report.checks.filter((c) => c.kind === "CECL_EVAL_ERROR").length;
+      cards.push({
+        name: "Formula Evaluation Errors",
+        status: "BREACH",
+        badge: "BREAK",
+        lines: [`${errCount} cell(s) evaluated to Excel error — sign-off halted.`],
+      });
+    }
+    const arKinds = new Set(["CECL_AGING_BUCKET_SUM_PROOF", "CECL_NET_AR_PROOF"]);
+    const arChecks = report.checks.filter((c) => arKinds.has(c.kind));
+    if (arChecks.length > 0 || m.latestGrossAr !== undefined || m.latestNetAr !== undefined) {
+      const fail = arChecks.some((c) => c.status === "FAIL");
+      const warn = !fail && arChecks.some((c) => c.status === "WARNING");
+      cards.push({
+        name: `AR Aging & Net AR (${m.latestPeriod ?? `${m.periodCount}p`})`,
+        status: fail ? "BREACH" : warn || arChecks.length === 0 ? "AMBIGUOUS_ROUNDING" : "PASS",
+        badge: fail ? "BREAK" : warn ? "REVIEW" : arChecks.length === 0 ? "INFO" : "TIED",
+        lines: [
+          `Gross AR: ${fmtM(m.latestGrossAr)}`,
+          `Net AR: ${fmtM(m.latestNetAr)}`,
+          `90+ Days Share: ${m.latestPastDue90PlusPct !== undefined ? `${(m.latestPastDue90PlusPct * 100).toFixed(1)}%` : "—"}`,
+        ],
+      });
+    }
+    const allowChecks = report.checks.filter((c) => c.kind === "CECL_ALLOWANCE_ROLLFORWARD_PROOF");
+    if (allowChecks.length > 0 || m.latestEndAllowance !== undefined || m.latestProvisionExpense !== undefined) {
+      const fail = allowChecks.some((c) => c.status === "FAIL");
+      const warn = !fail && allowChecks.some((c) => c.status === "WARNING");
+      cards.push({
+        name: "CECL Allowance Rollforward",
+        status: fail ? "BREACH" : warn || allowChecks.length === 0 ? "AMBIGUOUS_ROUNDING" : "PASS",
+        badge: fail ? "BREAK" : warn ? "REVIEW" : allowChecks.length === 0 ? "INFO" : "TIED",
+        lines: [
+          `Ending Allowance: ${fmtM(m.latestEndAllowance)}${m.latestAllowanceCoveragePct !== undefined ? ` (${(m.latestAllowanceCoveragePct * 100).toFixed(2)}%)` : ""}`,
+          `Provision / Write-Offs: ${fmtM(m.latestProvisionExpense)} · ${fmtM(m.latestWriteOffs)}`,
+        ],
+      });
+    }
+    const matChecks = report.checks.filter((c) => c.kind === "CECL_EXPECTED_LOSS_MATRIX_PROOF");
+    if (matChecks.length > 0) {
+      const fail = matChecks.some((c) => c.status === "FAIL");
+      const warn = !fail && matChecks.some((c) => c.status === "WARNING");
+      cards.push({
+        name: "Expected Loss-Rate Matrix",
+        status: fail ? "BREACH" : warn ? "AMBIGUOUS_ROUNDING" : "PASS",
+        badge: fail ? "BREAK" : warn ? "REVIEW" : "TIED",
+        lines: [
+          `Matrix Checks: ${matChecks.filter((c) => c.status === "PASS").length} Pass · ${matChecks.filter((c) => c.status === "WARNING").length} Warn · ${matChecks.filter((c) => c.status === "FAIL").length} Fail`,
+        ],
+      });
+    }
+    for (const c of cards) {
+      const card = el("div", `cov-card cov-${c.status}`);
+      const head = el("div", "cov-card-head");
+      head.appendChild(el("span", "cov-name", c.name));
+      const pillClass =
+        c.status === "BREACH"
+          ? "sev-pill sev-pill-RED"
+          : c.status === "AMBIGUOUS_ROUNDING"
+            ? "sev-pill sev-pill-AMBER"
+            : "sev-pill sev-pill-GREEN";
+      head.appendChild(el("span", pillClass, c.badge));
+      card.appendChild(head);
+      for (const l of c.lines) card.appendChild(el("div", "cov-detail mono-sm", l));
+      grid.appendChild(card);
+    }
+    for (const w of report.warnings) grid.appendChild(el("div", "rollover-item", `⚠ ${w}`));
+  }
+
+  if (tbody) {
+    clearChildren(tbody);
+    if (report.checks.length === 0) {
+      const tr = el("tr");
+      const td = el("td", "mono-sm", "No ASC 326 / IFRS 9 CECL checks triggered for this workbook.");
+      td.colSpan = 6;
+      tr.appendChild(td);
+      tbody.appendChild(tr);
+      return;
+    }
+    for (const c of report.checks) {
+      const tr = el("tr");
+      tr.appendChild(el("td", "mono-sm", c.id));
+      const titleTd = el("td");
+      titleTd.appendChild(el("strong", undefined, c.title));
+      titleTd.appendChild(el("div", "mono-sm", c.detail));
+      tr.appendChild(titleTd);
+      tr.appendChild(el("td", "mono-sm", c.formattedExpected ?? "—"));
+      tr.appendChild(el("td", "mono-sm", c.formattedActual ?? "—"));
+      const refsTd = el("td", "mono-sm");
+      if (c.refs.length === 0) {
+        refsTd.textContent = "—";
+      } else {
+        for (const r of c.refs) {
+          const btn = el("button", "mini-btn", `${r.sheet}!${r.address}`);
+          btn.type = "button";
+          btn.addEventListener("click", () => jumpToWorkbookCell(r.sheet, r.address));
+          refsTd.appendChild(btn);
+        }
+      }
+      tr.appendChild(refsTd);
+      const pillCls =
+        c.status === "FAIL" ? "sev-pill sev-pill-RED" : c.status === "WARNING" ? "sev-pill sev-pill-AMBER" : "sev-pill sev-pill-GREEN";
+      const stTd = el("td");
+      stTd.appendChild(el("span", pillCls, c.status));
+      tr.appendChild(stTd);
+      tbody.appendChild(tr);
+    }
+  }
+}
+
+function wireCeclPanelEvents(): void {
+  const openBtn = document.getElementById("open-cecl-btn");
+  const closeBtn = document.getElementById("close-cecl-btn");
+  const panel = document.getElementById("cecl-panel");
+  const exportXlsxBtn = document.getElementById("cecl-export-xlsx-btn");
+  const copyMdBtn = document.getElementById("cecl-copy-md-btn");
+  let copyTimer: ReturnType<typeof setTimeout> | null = null;
+
+  openBtn?.addEventListener("click", () => {
+    if (!panel || (!state.pdfModel && !state.xlsxModel)) return;
+    if (!panel.classList.contains("hidden")) {
+      panel.classList.add("hidden");
+      openBtn.setAttribute("aria-expanded", "false");
+      return;
+    }
+    panel.classList.remove("hidden");
+    openBtn.setAttribute("aria-expanded", "true");
+    recomputeAndRenderCeclPanel();
+    panel.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  });
+  closeBtn?.addEventListener("click", () => {
+    panel?.classList.add("hidden");
+    openBtn?.setAttribute("aria-expanded", "false");
+  });
+  exportXlsxBtn?.addEventListener("click", () => {
+    if (!state.ceclReport) recomputeAndRenderCeclPanel();
+    if (!state.ceclReport || state.ceclReport.overallStatus === "INCOMPLETE") return;
+    try {
+      const bytes = exportCeclAuditXlsx(state.ceclReport, state.engagement);
+      const base = state.ceclReport.sourceName.replace(/[^A-Za-z0-9._-]+/g, "_").slice(0, 48);
+      triggerDownload(
+        bytes,
+        `Crossfoot_CECL_ASC326_${base}.xlsx`,
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      );
+    } catch (err) {
+      showErrorBanner(`CECL Audit .xlsx export failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  });
+  copyMdBtn?.addEventListener("click", async () => {
+    if (!state.ceclReport) recomputeAndRenderCeclPanel();
+    if (!state.ceclReport || state.ceclReport.overallStatus === "INCOMPLETE") return;
+    const md = buildCeclMemoMarkdown(state.ceclReport, state.engagement).replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, "?");
+    try {
+      await navigator.clipboard.writeText(md);
+      copyMdBtn.textContent = "Copied Memo ✓";
+      if (copyTimer) clearTimeout(copyTimer);
+      copyTimer = setTimeout(() => {
+        copyMdBtn.textContent = "Copy CECL Memo";
+      }, 2000);
+    } catch {
+      showErrorBanner("Clipboard write blocked by browser — download CECL Audit .xlsx instead.");
     }
   });
 }

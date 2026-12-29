@@ -567,6 +567,10 @@ function runEvaluatorAndAudits(
         const target = (sheetByName.get(s) ?? sheetByLower.get(s.toLowerCase()))?.cells.get(formatCellAddress(c, r));
         return Boolean(target?.formula);
       },
+      isDateCell: (s, c, r) => {
+        const target = (sheetByName.get(s) ?? sheetByLower.get(s.toLowerCase()))?.cells.get(formatCellAddress(c, r));
+        return Boolean(target?.isDateFmt);
+      },
       getCellFormula: (s, c, r) => {
         const target = (sheetByName.get(s) ?? sheetByLower.get(s.toLowerCase()))?.cells.get(formatCellAddress(c, r));
         return target?.formula;
