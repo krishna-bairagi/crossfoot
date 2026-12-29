@@ -48,6 +48,7 @@ import {
   buildPensionAuditMemoMarkdown,
   buildGoodwillAuditMemoMarkdown,
   buildHedgeAuditMemoMarkdown,
+  buildSegmentAuditMemoMarkdown,
   buildSaasAuditMemoMarkdown,
   buildSignOffLedgerCsv,
   buildValuationMemoMarkdown,
@@ -82,6 +83,7 @@ import {
   runPensionAudit,
   runGoodwillAudit,
   runHedgeAudit,
+  runSegmentAudit,
   runSaasCohortAudit,
   runThreeStatementModelAudit,
   runValuationAudit,
@@ -116,6 +118,7 @@ import {
   exportPensionAuditXlsx,
   exportGoodwillAuditXlsx,
   exportHedgeAuditXlsx,
+  exportSegmentAuditXlsx,
   exportSaasCohortAuditXlsx,
   exportSensitivityXlsx,
   exportSurgicalAuditedXlsx,
@@ -425,6 +428,10 @@ Usage:
   crossfoot hedge <model.xlsx|csv|tsv>
     [--materiality <$>] [--client <name>] [--period <label>] [--prepared-by <init>] [--reviewer <init>]
     [--out-xlsx <hedge.xlsx>] [--out-memo <hedge.md>] [--json] [--fail-on-red]
+
+  crossfoot segment <model.xlsx|csv|tsv>
+    [--materiality <$>] [--client <name>] [--period <label>] [--prepared-by <init>] [--reviewer <init>]
+    [--out-xlsx <segment.xlsx>] [--out-memo <segment.md>] [--json] [--fail-on-red]
 
   crossfoot diligence <filing.pdf|ixbrl.htm|model.xlsx|csv> [companion.xlsx|pdf]
     [--period <label>] [--prior-period <label>] [--current-period <label>] [--materiality <$>]
@@ -869,7 +876,7 @@ export async function runCli(argv: string[]): Promise<number> {
 
   const matStr = String(flags.get("materiality") ?? "0");
   // RT23-19: Commands with decimal dollar materiality (`debt`, `captable`, `saas`, `fx`, `valuation`, `diligence`) validate materiality directly!
-  const DECIMAL_MAT_CMDS = new Set(["hedge", "goodwill", "pension", "cecl", "inventory", "ppe", "sbc", "tax", "revrec", "lease", "merger", "debt", "captable", "saas", "fx", "valuation", "diligence"]);
+  const DECIMAL_MAT_CMDS = new Set(["segment", "hedge", "goodwill", "pension", "cecl", "inventory", "ppe", "sbc", "tax", "revrec", "lease", "merger", "debt", "captable", "saas", "fx", "valuation", "diligence"]);
   let materialityMicro = 0n;
   if (!DECIMAL_MAT_CMDS.has(cmd ?? "")) {
     if (!/^\d+$/.test(matStr)) {
@@ -3309,6 +3316,104 @@ export async function runCli(argv: string[]): Promise<number> {
       console.log(safeMd);
     }
     return flags.get("fail-on-red") && (hdgReport.failCount > 0 || hdgReport.overallStatus === "INCOMPLETE") ? 2 : 0;
+  }
+
+  if (cmd === "segment") {
+    const ALLOWED_SEG_FLAGS = new Set([
+      "materiality",
+      "client",
+      "period",
+      "prepared-by",
+      "reviewer",
+      "out-xlsx",
+      "out-memo",
+      "json",
+      "fail-on-red",
+    ]);
+    for (const fk of flags.keys()) {
+      if (!ALLOWED_SEG_FLAGS.has(fk)) {
+        console.error(`Unsupported flag '--${fk}' for 'crossfoot segment'.`);
+        return 1;
+      }
+    }
+    const targetPath = positionals[0];
+    if (!targetPath || positionals.length > 1) {
+      console.error(
+        "Usage: crossfoot segment <model.xlsx|csv|tsv> [--materiality <$>] [--out-xlsx <path>] [--out-memo <path>] [--json] [--fail-on-red]",
+      );
+      return 1;
+    }
+    let segMat: number | undefined;
+    if (flags.has("materiality")) {
+      const mRaw = String(flags.get("materiality") ?? "").trim();
+      const mNum = Number(mRaw);
+      if (!/^\d+(?:\.\d+)?$/.test(mRaw) || !Number.isFinite(mNum) || mNum < 0 || !Number.isSafeInteger(Math.round(mNum * 1_000_000))) {
+        console.error("Error: --materiality must be a non-negative finite decimal number within safe precision bounds.");
+        return 1;
+      }
+      segMat = mNum;
+    }
+    const outXlsx = flags.get("out-xlsx");
+    const outMemo = flags.get("out-memo");
+    if (flags.has("out-xlsx") && (typeof outXlsx !== "string" || !outXlsx.trim())) {
+      console.error("Error: --out-xlsx requires a file path.");
+      return 1;
+    }
+    if (flags.has("out-memo") && (typeof outMemo !== "string" || !outMemo.trim())) {
+      console.error("Error: --out-memo requires a file path.");
+      return 1;
+    }
+    if (typeof outXlsx === "string") assertNotOverwritingInputs(outXlsx, [targetPath]);
+    if (typeof outMemo === "string") assertNotOverwritingInputs(outMemo, [targetPath]);
+    const segCol = findOutputPathCollision([
+      ["out-xlsx", outXlsx],
+      ["out-memo", outMemo],
+    ]);
+    if (segCol) {
+      console.error(`Error: ${segCol}`);
+      return 1;
+    }
+
+    const lower = targetPath.toLowerCase();
+    let xlsxModel: Awaited<ReturnType<typeof parseXlsxBytes>> | undefined;
+    if (lower.endsWith(".xlsx")) {
+      const b = readBoundedFile(targetPath, MAX_XLSX_BYTES, "Spreadsheet");
+      xlsxModel = await parseXlsxBytes(b, basename(targetPath));
+    } else if (lower.endsWith(".csv") || lower.endsWith(".tsv")) {
+      const b = readBoundedFile(targetPath, MAX_XLSX_BYTES, "CSV");
+      xlsxModel = await parseCsvWorkbook(new TextDecoder("utf-8", { fatal: true }).decode(b), basename(targetPath));
+    } else {
+      console.error("Error: 'crossfoot segment' requires an .xlsx, .csv, or .tsv ASC 280 / IFRS 8 Segment Reporting workbook.");
+      return 1;
+    }
+
+    const engagement = {
+      clientName: typeof flags.get("client") === "string" ? String(flags.get("client")) : undefined,
+      engagementPeriod: typeof flags.get("period") === "string" ? String(flags.get("period")) : undefined,
+      preparedBy: typeof flags.get("prepared-by") === "string" ? String(flags.get("prepared-by")) : undefined,
+      reviewer: typeof flags.get("reviewer") === "string" ? String(flags.get("reviewer")) : undefined,
+    };
+
+    const segReport = runSegmentAudit({ xlsxModel }, { materiality: segMat });
+    const safeMd = buildSegmentAuditMemoMarkdown(segReport, engagement)
+      .replace(/\r\n?/g, "\n")
+      .replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, "?");
+    if (typeof outXlsx === "string") {
+      if (segReport.overallStatus === "INCOMPLETE") {
+        console.error("WARNING: Segment audit is INCOMPLETE (0 checks); skipping empty --out-xlsx workbook write.");
+      } else {
+        writeFileSync(outXlsx, exportSegmentAuditXlsx(segReport, engagement));
+      }
+    }
+    if (typeof outMemo === "string") writeFileSync(outMemo, safeMd, "utf-8");
+
+    if (flags.get("json")) {
+      console.log(JSON.stringify(segReport, null, 2).replace(/[\x7f-\x9f]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`));
+    } else {
+      for (const w of segReport.warnings) console.error(`WARNING: ${w.replace(/[\x00-\x1f\x7f-\x9f]/g, "?")}`);
+      console.log(safeMd);
+    }
+    return flags.get("fail-on-red") && (segReport.failCount > 0 || segReport.overallStatus === "INCOMPLETE") ? 2 : 0;
   }
 
   if (cmd === "covenants") {

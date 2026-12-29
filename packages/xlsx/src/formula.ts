@@ -1040,6 +1040,7 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     "INT", "EVEN", "ODD", "SIN", "COS", "TAN", "ISEMAIL", "ISURL", "ISNUMBER", "ISTEXT", "ISBLANK",
     "ISERROR", "ISERR", "ISNA", "ISLOGICAL", "ISNONTEXT", "ISEVEN", "ISODD", "TO_TEXT", "TO_PERCENT",
     "TO_DOLLARS", "TO_PURE_NUMBER", "TO_DATE", "NORMSDIST", "NORMSINV", "LEGACY.NORMSDIST", "LEGACY.NORMSINV",
+    "SQRTPI", "SQRTPI_ADD", "FACTDOUBLE", "FACTDOUBLE_ADD", "ERF", "ERF_ADD", "ERF.PRECISE", "ERFC", "ERFC_ADD", "ISODD_ADD", "ISEVEN_ADD",
   ]);
   if (ctx._arrayContext && ELEMENTWISE_UNARY_FNS.has(fn) && args.length === 1) {
     const argRes = evaluateAst(args[0]!, ctx);
@@ -4116,8 +4117,9 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       if (fn === "ISNUMBER") return { status: "OK", value: typeof r.value === "number" && Number.isFinite(r.value) };
       return { status: "OK", value: typeof r.value === "string" };
     }
-    case "MROUND": {
-      if (args.length < 2) return { status: "ERROR", errorCode: "#VALUE!" };
+    case "MROUND":
+    case "MROUND_ADD": {
+      if (args.length !== 2) return { status: "ERROR", errorCode: "#VALUE!" };
       const nRes = evaluateAst(args[0]!, ctx);
       if (nRes.status !== "OK") return nRes;
       const mRes = evaluateAst(args[1]!, ctx);
@@ -5258,7 +5260,8 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       const asNum = Number(acc);
       return Number.isFinite(asNum) ? { status: "OK", value: asNum } : { status: "ERROR", errorCode: "#NUM!" };
     }
-    case "QUOTIENT": {
+    case "QUOTIENT":
+    case "QUOTIENT_ADD": {
       if (args.length !== 2) return { status: "ERROR", errorCode: "#VALUE!" };
       const nRes = evaluateAst(args[0]!, ctx);
       if (nRes.status !== "OK") return nRes;
@@ -5617,7 +5620,8 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     case "ASIN":
     case "ACOS":
     case "ATAN":
-    case "SQRTPI": {
+    case "SQRTPI":
+    case "SQRTPI_ADD": {
       if (args.length !== 1) return { status: "ERROR", errorCode: "#VALUE!" };
       const r = evaluateAst(args[0]!, ctx);
       if (r.status !== "OK") return r;
@@ -5625,7 +5629,7 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       if (Number.isNaN(x)) return { status: "ERROR", errorCode: "#VALUE!" };
       if (!Number.isFinite(x)) return { status: "ERROR", errorCode: "#NUM!" };
       if ((fn === "ASIN" || fn === "ACOS") && (x < -1 || x > 1)) return { status: "ERROR", errorCode: "#NUM!" };
-      if (fn === "SQRTPI" && x < 0) return { status: "ERROR", errorCode: "#NUM!" };
+      if ((fn === "SQRTPI" || fn === "SQRTPI_ADD") && x < 0) return { status: "ERROR", errorCode: "#NUM!" };
       let out: number;
       if (fn === "DEGREES") out = (x * 180) / Math.PI;
       else if (fn === "RADIANS") out = (x * Math.PI) / 180;
@@ -5636,6 +5640,7 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       else if (fn === "ACOS") out = Math.acos(x);
       else if (fn === "ATAN") out = Math.atan(x);
       else out = Math.sqrt(x * Math.PI);
+      if (out === 0) out = 0; // Normalize -0 -> +0 (RT35-13)
       return Number.isFinite(out) ? { status: "OK", value: out } : { status: "ERROR", errorCode: "#NUM!" };
     }
     case "ATAN2": {
@@ -5652,7 +5657,8 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       // Excel ATAN2(x_num, y_num) reverses JS Math.atan2(y, x)!
       return { status: "OK", value: Math.atan2(y === 0 ? 0 : y, x === 0 ? 0 : x) };
     }
-    case "MULTINOMIAL": {
+    case "MULTINOMIAL":
+    case "MULTINOMIAL_ADD": {
       if (args.length < 1) return { status: "ERROR", errorCode: "#VALUE!" };
       const vals: number[] = [];
       for (const arg of args) {
@@ -5700,7 +5706,8 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       const asNum = Number(acc);
       return Number.isFinite(asNum) ? { status: "OK", value: asNum } : { status: "ERROR", errorCode: "#NUM!" };
     }
-    case "SERIESSUM": {
+    case "SERIESSUM":
+    case "SERIESSUM_ADD": {
       if (args.length !== 4) return { status: "ERROR", errorCode: "#VALUE!" };
       const xRes = evaluateAst(args[0]!, ctx);
       if (xRes.status !== "OK") return xRes;
@@ -5950,7 +5957,9 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       return { status: "OK", value: cur };
     }
     case "ISODD":
-    case "ISEVEN": {
+    case "ISODD_ADD":
+    case "ISEVEN":
+    case "ISEVEN_ADD": {
       if (args.length !== 1) return { status: "ERROR", errorCode: "#VALUE!" };
       const r = evaluateAst(args[0]!, ctx);
       if (r.status !== "OK") return r;
@@ -5960,6 +5969,9 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       if (!Number.isFinite(n)) return { status: "ERROR", errorCode: "#NUM!" };
       // RT15-15: Every IEEE-754 float with |n| >= 2^53 is an exact even integer (ISODD(2^53) === FALSE)!
       const isOdd = Math.abs(n) >= 9007199254740992 ? false : Math.abs(Math.trunc(n)) % 2 === 1;
+      // RT35-05: LibreOffice Calc Analysis Add-In `ISODD_ADD`/`ISEVEN_ADD` return numeric 1/0 (TYPE=1), while ODF `ISODD`/`ISEVEN` return boolean (TYPE=4)!
+      if (fn === "ISODD_ADD") return { status: "OK", value: isOdd ? 1 : 0 };
+      if (fn === "ISEVEN_ADD") return { status: "OK", value: !isOdd ? 1 : 0 };
       return { status: "OK", value: fn === "ISODD" ? isOdd : !isOdd };
     }
     // ── v2.6.0: 25 NEW INSTITUTIONAL EXCEL FUNCTIONS (206 -> 231 Functions!) ──
@@ -6696,6 +6708,7 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       return { status: "OK", value: m3 / (nums.length * sdP * sdP * sdP) };
     }
     case "ERF":
+    case "ERF_ADD":
     case "ERF.PRECISE": {
       if (fn === "ERF.PRECISE" ? args.length !== 1 : args.length < 1 || args.length > 2) {
         return { status: "ERROR", errorCode: "#VALUE!" };
@@ -6723,6 +6736,7 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       return { status: "OK", value: erfOne(x1) - erfOne(x0) };
     }
     case "ERFC":
+    case "ERFC_ADD":
     case "ERFC.PRECISE": {
       if (args.length !== 1) return { status: "ERROR", errorCode: "#VALUE!" };
       const r0 = evaluateAst(args[0]!, ctx);
@@ -7079,7 +7093,8 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       if (n === 0) return { status: "OK", value: "" };
       return { status: "OK", value: formatExcelRoman(n, form) };
     }
-    case "FACTDOUBLE": {
+    case "FACTDOUBLE":
+    case "FACTDOUBLE_ADD": {
       if (args.length !== 1) return { status: "ERROR", errorCode: "#VALUE!" };
       const r0 = evaluateAst(args[0]!, ctx);
       if (r0.status !== "OK") return r0;

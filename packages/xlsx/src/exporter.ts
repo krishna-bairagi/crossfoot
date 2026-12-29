@@ -32,6 +32,7 @@ import {
   type PensionAuditReport,
   type GoodwillAuditReport,
   type HedgeAuditReport,
+  type SegmentAuditReport,
   type SaasCohortAuditReport,
   type EngagementMetadata,
   type ForensicAuditReport,
@@ -3162,5 +3163,102 @@ export function exportHedgeAuditXlsx(
   return buildCleanXlsxBytes([
     { name: "_Crossfoot_Hedge_Audit", rows: auditRows },
     { name: "_Crossfoot_Hedge_Schedule", rows: scheduleRows },
+  ]);
+}
+
+/** v4.5.0: Export ASC 280 / IFRS 8 Segment Reporting & Geographic Disaggregation Audit `.xlsx` with live `=COUNTIF`! */
+export function exportSegmentAuditXlsx(
+  report: SegmentAuditReport,
+  engagement?: EngagementMetadata,
+): Uint8Array {
+  const clip = (s: string) => (s.length > 32000 ? `${s.slice(0, 31997)}...` : s);
+  const checkRows: SimpleSheetInput["rows"] = report.checks.map((c) => [
+    clip(c.id),
+    clip(c.kind),
+    clip(c.period ?? "—"),
+    clip(c.title),
+    clip(c.formattedExpected ?? "—"),
+    clip(c.formattedActual ?? "—"),
+    c.status,
+    clip(c.refs.map((r) => `${r.sheet}!${r.address}`).join(", ")),
+    clip(c.detail),
+  ]);
+  const lastCheckRow = 4 + checkRows.length;
+
+  const auditRows: SimpleSheetInput["rows"] = [
+    [
+      "Crossfoot ASC 280 / IFRS 8 Segment Reporting & Geographic Disaggregation Audit",
+      clip(engagement?.clientName ?? report.sourceName),
+      report.metrics.standardLabel,
+      report.currency,
+      report.overallStatus,
+      report.evaluatedAtIso,
+      clip(engagement?.engagementPeriod ?? ""),
+      clip(engagement?.preparedBy ?? ""),
+      clip(engagement?.reviewer ?? ""),
+    ],
+    [
+      "Passed Checks",
+      lastCheckRow >= 5 ? { formula: `=COUNTIF(G5:G${lastCheckRow},"PASS")`, cachedValue: report.passCount } : 0,
+      "Warnings",
+      lastCheckRow >= 5 ? { formula: `=COUNTIF(G5:G${lastCheckRow},"WARNING")`, cachedValue: report.warningCount } : 0,
+      "Failed Checks",
+      lastCheckRow >= 5 ? { formula: `=COUNTIF(G5:G${lastCheckRow},"FAIL")`, cachedValue: report.failCount } : 0,
+    ],
+    [],
+    ["ID", "Kind", "Segment / Period", "Check", "Expected", "Actual", "Status", "Cells", "Detail"],
+    ...checkRows,
+    ...(report.warnings.length > 0 ? [[], ["Warnings"], ...report.warnings.map((w) => [clip(w)])] : []),
+  ];
+
+  const numCell = (v?: number) => (v !== undefined ? { value: v, styleIdx: 5 } : null);
+  const scheduleRows: SimpleSheetInput["rows"] = [
+    [
+      "ASC 280 / IFRS 8 Operating Segments, Eliminations & Geographic Disaggregation Schedule",
+      clip(engagement?.clientName ?? report.sourceName),
+      report.currency,
+    ],
+    [],
+    [
+      "Sheet",
+      "Segment / Region",
+      "Role",
+      "Period",
+      "Currency",
+      "External Revenue",
+      "Intersegment Revenue",
+      "Total Revenue",
+      "Significant Expenses",
+      "Other Segment Items",
+      "Segment Profit",
+      "Pretax Income",
+      "Segment Assets",
+      "CapEx",
+      "D&A",
+      "Long-Lived Assets",
+    ],
+    ...report.segments.map((s) => [
+      clip(s.sheet),
+      clip(s.name),
+      s.role,
+      clip(s.period ?? "—"),
+      s.currency,
+      numCell(s.externalRevenue),
+      numCell(s.intersegmentRevenue),
+      numCell(s.totalRevenue),
+      numCell(s.significantExpenses),
+      numCell(s.otherSegmentItems),
+      numCell(s.segmentProfit),
+      numCell(s.pretaxIncome),
+      numCell(s.segmentAssets),
+      numCell(s.capex),
+      numCell(s.depreciationAmort),
+      numCell(s.longLivedAssets),
+    ]),
+  ];
+
+  return buildCleanXlsxBytes([
+    { name: "_Crossfoot_Segment_Audit", rows: auditRows },
+    { name: "_Crossfoot_Segment_Sched", rows: scheduleRows },
   ]);
 }
