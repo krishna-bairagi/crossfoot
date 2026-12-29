@@ -169,7 +169,7 @@ describe("Crossfoot v4.3.0 — ASC 350-20 / IAS 36 Goodwill & Indefinite-Lived I
     expect(html).toContain('id="goodwill-panel"');
     expect(html).toContain('id="goodwill-summary-grid"');
     expect(html).toContain('id="goodwill-checks-tbody"');
-    expect(html).toMatch(/2[1-9] Pillars/);
+    expect(html).toMatch(/(?:2[1-9]|[3-9]\d) Pillars/);
     expect(html).not.toMatch(/\bstyle=/);
     expect(mainTs).not.toMatch(/\.innerHTML\s*=/);
   });

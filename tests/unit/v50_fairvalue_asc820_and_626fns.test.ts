@@ -216,7 +216,7 @@ describe("Crossfoot v5.0.0 — ASC 820 / IFRS 13 Fair Value Hierarchy, Level 3 R
     expect(html).toContain('id="fairvalue-panel"');
     expect(html).toContain('id="fairvalue-summary-grid"');
     expect(html).toContain('id="fairvalue-checks-tbody"');
-    expect(html).toMatch(/\b2[89]\s+Pillars\b/);
+    expect(html).toMatch(/\b(?:2[89]|[3-9]\d)\s+Pillars\b/);
     expect(html).toMatch(/Crossfoot v5\.\d+\.\d+/);
     expect(html).not.toMatch(/\sstyle\s*=/i);
     expect(mainTs).not.toMatch(/\.innerHTML\s*=/);

@@ -221,7 +221,7 @@ describe("Crossfoot v4.8.0 — ASC 230 / IAS 7 Cash Flow Statement, Working Capi
     expect(html).toContain('id="cashflow-panel"');
     expect(html).toContain('id="cashflow-summary-grid"');
     expect(html).toContain('id="cashflow-checks-tbody"');
-    expect(html).toMatch(/\b2[6-9]\s+Pillars\b/);
+    expect(html).toMatch(/\b(?:2[6-9]|[3-9]\d)\s+Pillars\b/);
     expect(html).toMatch(/Crossfoot v[45]\.\d+\.\d+/);
     expect(html).not.toMatch(/\sstyle\s*=/i);
     expect(mainTs).not.toMatch(/\.innerHTML\s*=/);

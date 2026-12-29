@@ -207,7 +207,7 @@ describe("Crossfoot v4.5.0 — ASC 280 / IFRS 8 & ASU 2023-07 Segment Reporting 
     expect(html).toContain('id="segment-panel"');
     expect(html).toContain('id="segment-summary-grid"');
     expect(html).toContain('id="segment-checks-tbody"');
-    expect(html).toMatch(/2[3-9] Pillars/);
+    expect(html).toMatch(/(?:2[3-9]|[3-9]\d) Pillars/);
     expect(html).toMatch(/Crossfoot v(?:4\.[5-9]|5\.\d+)\.\d+/);
     expect(html).not.toMatch(/\sstyle\s*=/i);
     expect(mainTs).not.toMatch(/\.innerHTML\s*=/);

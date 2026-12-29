@@ -753,6 +753,17 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
             ["FVSCHED_5K_3Y", { formula: "=FVSCHEDULE(5000,Data!G2:G4)" }],
             ["ODDLPRICE_SINGLE_B0", { formula: "=ODDLPRICE(DATE(2025,3,15),DATE(2025,6,1),DATE(2025,1,1),0.05,0.06,100,2,0)" }],
             ["ODDLYIELD_SINGLE_B0", { formula: "=ODDLYIELD(DATE(2025,3,15),DATE(2025,6,1),DATE(2025,1,1),0.05,99.77867383512546,100,2,0)" }],
+            // v5.2.0 (650 CANONICAL FNS -> 650/650 LIVE CALC ROWS MILESTONE!!): +10 Non-Duplicate Live LibreOffice Calc rows (TBILL*, YIELD*, PRICEMAT, YIELDMAT, IMTAN/IMSINH/IMCOSH)!
+            ["TBILLEQ_90D", { formula: "=TBILLEQ(DATE(2025,2,1),DATE(2025,5,2),0.048)" }],
+            ["TBILLPRICE_90D", { formula: "=TBILLPRICE(DATE(2025,2,1),DATE(2025,5,2),0.048)" }],
+            ["TBILLYIELD_90D", { formula: "=TBILLYIELD(DATE(2025,2,1),DATE(2025,5,2),98.8)" }],
+            ["YIELD_10Y_6_5", { formula: "=YIELD(DATE(2025,1,1),DATE(2035,1,1),0.06,107.7945811428234,100,2,0)" }],
+            ["YIELDDISC_6M_B0", { formula: "=YIELDDISC(DATE(2025,1,1),DATE(2025,7,1),97.5,100,0)" }],
+            ["PRICEMAT_6M_B0", { formula: "=PRICEMAT(DATE(2025,3,1),DATE(2025,9,1),DATE(2025,1,1),0.05,0.04,0)" }],
+            ["YIELDMAT_6M_B0", { formula: "=YIELDMAT(DATE(2025,3,1),DATE(2025,9,1),DATE(2025,1,1),0.05,B647,0)" }],
+            ["IMTAN_1_1I_RE", { formula: '=IMREAL(IMTAN("1+1i"))' }],
+            ["IMSINH_1_2I_RE", { formula: '=IMREAL(IMSINH("1+2i"))' }],
+            ["IMCOSH_1_2I_RE", { formula: '=IMREAL(IMCOSH("1+2i"))' }],
           ],
         },
       ]);
@@ -1464,6 +1475,17 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
         639: 6654.45, // FVSCHEDULE(5000, Data!G2:G4) = 5000 * 1.09 * 1.11 * 1.10
         640: 99.77867383512546, // ODDLPRICE single odd last coupon period Basis 0 (RT41-16 exact Calc/Excel parity!)
         641: 0.06, // ODDLYIELD single odd last coupon period Basis 0
+        // v5.2.0 (650 CANONICAL FNS! 640 -> 650/650 LIVE CALC ROWS MILESTONE!!)
+        642: (365 * 0.048) / (360 - 0.048 * 90), // TBILLEQ 90d (2025-02-01..2025-05-02)
+        643: 98.8, // TBILLPRICE 90d
+        644: ((100 - 98.8) / 98.8) * 4, // TBILLYIELD 90d
+        645: 0.05, // YIELD 10Y 6% coupon at 107.79458... -> 5%
+        646: 2.5 / 48.75, // YIELDDISC 6m Basis 0
+        647: (100 + 100 * 0.05 * (240 / 360)) / (1 + 0.04 * (180 / 360)) - 100 * 0.05 * (60 / 360), // PRICEMAT 6m Basis 0
+        648: 0.04, // YIELDMAT inverting B647
+        649: Math.sin(2) / (Math.cos(2) + Math.cosh(2)), // IMREAL(IMTAN("1+1i"))
+        650: Math.sinh(1) * Math.cos(2), // IMREAL(IMSINH("1+2i"))
+        651: Math.cosh(1) * Math.cos(2), // IMREAL(IMCOSH("1+2i"))
       };
 
       const parsedLocal = await parseXlsxBytes(rawBytes, "local.xlsx");
@@ -1519,7 +1541,7 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
         expect(existsSync(loOutPath)).toBe(true);
         const parsedLo = await parseXlsxBytes(new Uint8Array(readFileSync(loOutPath)), "lo_recalc.xlsx");
         const modelSheet = parsedLo.sheets.find((s) => s.name === "Model")!;
-        // Verify EVERY SINGLE ONE of the 640 oracle rows (B2..B641) against REAL LibreOffice Calc!
+        // Verify EVERY SINGLE ONE of the 650 oracle rows (B2..B651) against REAL LibreOffice Calc!
         for (const rowStr of Object.keys(expectedByRow)) {
           const r = Number(rowStr);
           const cell = modelSheet.cells.get(`B${r}`)!;

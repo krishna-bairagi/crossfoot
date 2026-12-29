@@ -39,6 +39,7 @@ import {
   type EquityAuditReport,
   type FairValueAuditReport,
   type DebtAmortAuditReport,
+  type DiscOpsAuditReport,
   type SaasCohortAuditReport,
   type EngagementMetadata,
   type ForensicAuditReport,
@@ -4131,5 +4132,139 @@ export function exportDebtAmortAuditXlsx(
   return buildCleanXlsxBytes([
     { name: "_Crossfoot_EIR_Audit", rows: auditRows },
     { name: "_Crossfoot_EIR_Schedule", rows: schedRows },
+  ]);
+}
+
+/**
+ * v5.2.0: Export ASC 205-20 / ASC 360-10-45 / IFRS 5 Discontinued Operations & HFS Audit Workbook
+ * (2-tab workpaper: `_Crossfoot_DiscOps_Audit`, `_Crossfoot_DiscOps_Sched`, live `=COUNTIF` summary!).
+ */
+export function exportDiscontinuedOpsAuditXlsx(
+  report: DiscOpsAuditReport,
+  engagement?: EngagementMetadata,
+): Uint8Array {
+  const clip = (s: string) => s.replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, "").slice(0, 32000);
+  const checkRows: SimpleSheetInput["rows"] = report.checks.map((c) => [
+    clip(c.id),
+    clip(c.kind),
+    clip(c.period ?? "—"),
+    clip(c.title),
+    clip(c.formattedExpected ?? "—"),
+    clip(c.formattedActual ?? "—"),
+    c.status,
+    clip(c.refs.map((r) => `${r.sheet}!${r.address}`).join(", ")),
+    clip(c.detail),
+  ]);
+  const lastCheckRow = 4 + checkRows.length;
+  const auditRows: SimpleSheetInput["rows"] = [
+    [
+      "Crossfoot ASC 205-20 / IFRS 5 Discontinued Operations & Held-for-Sale Audit",
+      clip(engagement?.clientName ?? report.sourceName),
+      `Engine v${CROSSFOOT_VERSION}`,
+      report.metrics.standardLabel,
+      report.overallStatus,
+      report.currency,
+      clip(engagement?.engagementPeriod ?? ""),
+    ],
+    [
+      "Passed Checks",
+      lastCheckRow >= 5 ? { formula: `=COUNTIF(G5:G${lastCheckRow},"PASS")`, cachedValue: report.passCount } : 0,
+      "Warnings",
+      lastCheckRow >= 5 ? { formula: `=COUNTIF(G5:G${lastCheckRow},"WARNING")`, cachedValue: report.warningCount } : 0,
+      "Failed Checks",
+      lastCheckRow >= 5 ? { formula: `=COUNTIF(G5:G${lastCheckRow},"FAIL")`, cachedValue: report.failCount } : 0,
+    ],
+    [],
+    ["ID", "Kind", "Period", "Check", "Expected", "Actual", "Status", "Cells", "Detail"],
+    ...checkRows,
+    ...(report.warnings.length > 0 ? [[], ["Warnings"], ...report.warnings.map((w) => [clip(w)])] : []),
+  ];
+
+  const numCell = (v?: number, rowCcy = report.currency) =>
+    v !== undefined
+      ? rowCcy === "USD"
+        ? Math.abs(v - Math.round(v)) < 1e-6
+          ? { value: v, styleIdx: 1 }
+          : { value: v, styleIdx: 7 }
+        : { value: v, styleIdx: 5 }
+      : null;
+
+  const epsCell = (v?: number, rowCcy = report.currency) =>
+    v !== undefined ? { value: v, styleIdx: rowCcy === "USD" ? 7 : 5 } : null;
+
+  const schedRows: SimpleSheetInput["rows"] = [
+    [
+      "ASC 205-20 / IFRS 5 Discontinued Operations, Held-for-Sale (HFS) & Disposal Schedule",
+      clip(engagement?.clientName ?? report.sourceName),
+      report.currency,
+    ],
+    [],
+    [
+      "Sheet",
+      "Period",
+      "Currency",
+      "Continuing Income",
+      "Disc Ops Pre-Tax",
+      "Disposal Gain/(Loss) Pre-Tax",
+      "Disc Ops Tax",
+      "Disc Ops Net",
+      "Consolidated Net Income",
+      "Basic EPS Cont",
+      "Basic EPS Disc",
+      "Basic EPS Total",
+      "Diluted EPS Cont",
+      "Diluted EPS Disc",
+      "Diluted EPS Total",
+      "HFS Assets",
+      "HFS Liabilities",
+      "HFS Net Assets",
+      "Pre-Write-Down CV",
+      "HFS Impairment",
+      "HFS Recovery",
+      "HFS Fair Value",
+      "Costs to Sell",
+      "FVLCTS",
+      "Reported HFS CV",
+      "Sale Proceeds",
+      "Selling Costs",
+      "Net Assets Disposed",
+      "CTA Reclassified",
+    ],
+    ...report.schedule.map((s) => [
+      clip(s.sheet),
+      clip(s.period),
+      s.currency,
+      numCell(s.continuingIncome, s.currency),
+      numCell(s.discOpsPreTax, s.currency),
+      numCell(s.disposalGainPreTax, s.currency),
+      numCell(s.discOpsTax, s.currency),
+      numCell(s.discOpsNet, s.currency),
+      numCell(s.consolidatedNetIncome, s.currency),
+      epsCell(s.basicEpsCont, s.currency),
+      epsCell(s.basicEpsDisc, s.currency),
+      epsCell(s.basicEpsTotal, s.currency),
+      epsCell(s.dilutedEpsCont, s.currency),
+      epsCell(s.dilutedEpsDisc, s.currency),
+      epsCell(s.dilutedEpsTotal, s.currency),
+      numCell(s.hfsAssetsTotal, s.currency),
+      numCell(s.hfsLiabilitiesTotal, s.currency),
+      numCell(s.hfsNetAssets, s.currency),
+      numCell(s.hfsPreWriteDownCv, s.currency),
+      numCell(s.hfsImpairment, s.currency),
+      numCell(s.hfsRecovery, s.currency),
+      numCell(s.hfsFairValue, s.currency),
+      numCell(s.hfsCostsToSell, s.currency),
+      numCell(s.hfsFvlcts, s.currency),
+      numCell(s.hfsReportedCv, s.currency),
+      numCell(s.saleProceeds, s.currency),
+      numCell(s.disposalSellingCosts, s.currency),
+      numCell(s.disposedNetAssetsCv, s.currency),
+      numCell(s.ctaReclassified, s.currency),
+    ]),
+  ];
+
+  return buildCleanXlsxBytes([
+    { name: "_Crossfoot_DiscOps_Audit", rows: auditRows },
+    { name: "_Crossfoot_DiscOps_Sched", rows: schedRows },
   ]);
 }

@@ -1047,26 +1047,29 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     "BIN2OCT", "BIN2OCT_ADD", "OCT2BIN", "OCT2BIN_ADD", "OCT2HEX", "OCT2HEX_ADD",
     "IMREAL", "IMREAL_ADD", "IMABS", "IMABS_ADD", "IMAGINARY", "IMAGINARY_ADD", "IMARGUMENT", "IMARGUMENT_ADD",
     "IMCONJUGATE", "IMCONJUGATE_ADD", "DELTA", "DELTA_ADD", "GESTEP", "GESTEP_ADD",
-    "IMSQRT", "IMSQRT_ADD", "IMEXP", "IMEXP_ADD", "IMLN", "IMLN_ADD", "IMLOG10", "IMLOG10_ADD", "IMLOG2", "IMLOG2_ADD", "IMSIN", "IMSIN_ADD", "IMCOS", "IMCOS_ADD",
+    "IMSQRT", "IMSQRT_ADD", "IMEXP", "IMEXP_ADD", "IMLN", "IMLN_ADD", "IMLOG10", "IMLOG10_ADD", "IMLOG2", "IMLOG2_ADD", "IMLOG", "IMLOG_ADD", "IMSIN", "IMSIN_ADD", "IMCOS", "IMCOS_ADD",
+    "IMTAN", "IMTAN_ADD", "IMSINH", "IMSINH_ADD", "IMCOSH", "IMCOSH_ADD",
   ]);
-  // RT36-04 + RT37-15 + v4.8.0: Full multi-arg (2..3 arg, multi-range) elementwise broadcast inside ARRAYFORMULA!
+  // RT36-04 + RT37-15 + RT42-14: Full multi-arg elementwise broadcast inside ARRAYFORMULA!
   const ELEMENTWISE_MULTIARG_FNS = new Set([
     "DEC2BIN", "DEC2BIN_ADD", "DEC2HEX", "DEC2HEX_ADD", "DEC2OCT", "DEC2OCT_ADD",
     "HEX2BIN", "HEX2BIN_ADD", "HEX2OCT", "HEX2OCT_ADD", "BIN2HEX", "BIN2HEX_ADD",
     "BIN2OCT", "BIN2OCT_ADD", "OCT2BIN", "OCT2BIN_ADD", "OCT2HEX", "OCT2HEX_ADD",
     "DELTA", "DELTA_ADD", "GESTEP", "GESTEP_ADD", "EDATE", "EDATE_ADD", "EOMONTH", "EOMONTH_ADD",
     "COMPLEX", "COMPLEX_ADD", "YEARFRAC", "YEARFRAC_ADD",
-    "IMSUB", "IMSUB_ADD", "IMDIV", "IMDIV_ADD", "IMPOWER", "IMPOWER_ADD",
+    "IMSUB", "IMSUB_ADD", "IMDIV", "IMDIV_ADD", "IMPOWER", "IMPOWER_ADD", "IMLOG", "IMLOG_ADD",
     "BESSELI", "BESSELI_ADD", "BESSELJ", "BESSELJ_ADD", "BESSELK", "BESSELK_ADD", "BESSELY", "BESSELY_ADD",
     "CONVERT", "CONVERT_ADD",
     "NETWORKDAYS", "NETWORKDAYS_ADD", "WORKDAY", "WORKDAY_ADD",
+    "TBILLEQ", "TBILLEQ_ADD", "TBILLPRICE", "TBILLPRICE_ADD", "TBILLYIELD", "TBILLYIELD_ADD",
+    "YIELD", "YIELD_ADD", "YIELDDISC", "YIELDDISC_ADD", "PRICEMAT", "PRICEMAT_ADD", "YIELDMAT", "YIELDMAT_ADD",
   ]);
   if (
     ctx._arrayContext &&
     ((ELEMENTWISE_UNARY_FNS.has(fn) && args.length === 1) ||
       (ELEMENTWISE_MULTIARG_FNS.has(fn) &&
         args.length >= 2 &&
-        args.length <= (fn.startsWith("NETWORKDAYS") || fn.startsWith("WORKDAY") ? 2 : 3)))
+        args.length <= (fn.startsWith("NETWORKDAYS") || fn.startsWith("WORKDAY") ? 2 : 7)))
   ) {
     const evaluatedArgs = args.map((a) => (a.kind === "empty_arg" ? ({ status: "OK" as const, value: null } as EvalResult) : evaluateAst(a, ctx)));
     let hasMatrixArg = false;
@@ -3783,15 +3786,28 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       return Number.isFinite(out) ? { status: "OK", value: out } : { status: "ERROR", errorCode: "#NUM!" };
     }
     case "TBILLEQ":
+    case "TBILLEQ_ADD":
     case "TBILLPRICE":
-    case "TBILLYIELD": {
-      if (args.length < 3) return { status: "ERROR", errorCode: "#VALUE!" };
+    case "TBILLPRICE_ADD":
+    case "TBILLYIELD":
+    case "TBILLYIELD_ADD": {
+      if (args.length !== 3) return { status: "ERROR", errorCode: "#VALUE!" };
       const sRes = evaluateAst(args[0]!, ctx);
       if (sRes.status !== "OK") return sRes;
       const mRes = evaluateAst(args[1]!, ctx);
       if (mRes.status !== "OK") return mRes;
       const v3Res = evaluateAst(args[2]!, ctx);
       if (v3Res.status !== "OK") return v3Res;
+      // RT42-13: Reject boolean arguments on T-Bill functions with #VALUE!
+      if (
+        typeof sRes.value === "boolean" ||
+        typeof mRes.value === "boolean" ||
+        typeof v3Res.value === "boolean" ||
+        sRes.value === "" ||
+        mRes.value === ""
+      ) {
+        return { status: "ERROR", errorCode: "#VALUE!" };
+      }
       const settle = parseExcelDateArg(sRes.value);
       const maturity = parseExcelDateArg(mRes.value);
       const v3 = toArithNum(v3Res.value);
@@ -3814,10 +3830,10 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       const maxMat = ymdToExcelSerial(sYmd.y + 1, sYmd.m, Math.min(sYmd.d === 0 ? 1 : sYmd.d, nextYrLastDay));
       if (dsm <= 0 || maxMat === null || mInt > maxMat) return { status: "ERROR", errorCode: "#NUM!" };
       let out: number;
-      if (fn === "TBILLPRICE") {
+      if (fn === "TBILLPRICE" || fn === "TBILLPRICE_ADD") {
         out = 100 * (1 - (v3 * dsm) / 360);
         if (out <= 0) return { status: "ERROR", errorCode: "#NUM!" };
-      } else if (fn === "TBILLYIELD") {
+      } else if (fn === "TBILLYIELD" || fn === "TBILLYIELD_ADD") {
         out = ((100 - v3) / v3) * (360 / dsm);
       } else {
         // TBILLEQ(settlement, maturity, discount)
@@ -4412,12 +4428,17 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       }
       return { status: "OK", value: sched.ncd };
     }
-    case "YIELD": {
+    case "YIELD":
+    case "YIELD_ADD": {
       if (args.length < 6 || args.length > 7) return { status: "ERROR", errorCode: "#VALUE!" };
       const evals = args.map((a) => (a.kind === "empty_arg" ? { status: "OK" as const, value: null } : evaluateAst(a, ctx)));
       for (const r of evals) if (r.status !== "OK") return r;
       const [sV, mV, rV, pV, redV, fV, bV] = evals.map((r) => (r.status === "OK" ? r.value : null));
-      if (typeof sV === "boolean" || typeof mV === "boolean" || sV === "" || mV === "") {
+      if (
+        [sV, mV, rV, pV, redV, fV, bV].some((x) => typeof x === "boolean") ||
+        sV === "" ||
+        mV === ""
+      ) {
         return { status: "ERROR", errorCode: "#VALUE!" };
       }
       const rawSet = parseExcelDateArg(sV ?? undefined);
@@ -4437,12 +4458,17 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       if (ySolved === null || !Number.isFinite(ySolved)) return { status: "ERROR", errorCode: "#NUM!" };
       return { status: "OK", value: ySolved };
     }
-    case "YIELDDISC": {
+    case "YIELDDISC":
+    case "YIELDDISC_ADD": {
       if (args.length < 4 || args.length > 5) return { status: "ERROR", errorCode: "#VALUE!" };
       const evals = args.map((a) => (a.kind === "empty_arg" ? { status: "OK" as const, value: null } : evaluateAst(a, ctx)));
       for (const r of evals) if (r.status !== "OK") return r;
       const [sV, mV, pV, redV, bV] = evals.map((r) => (r.status === "OK" ? r.value : null));
-      if (typeof sV === "boolean" || typeof mV === "boolean" || sV === "" || mV === "") {
+      if (
+        [sV, mV, pV, redV, bV].some((x) => typeof x === "boolean") ||
+        sV === "" ||
+        mV === ""
+      ) {
         return { status: "ERROR", errorCode: "#VALUE!" };
       }
       const rawSet = parseExcelDateArg(sV ?? undefined);
@@ -5242,15 +5268,15 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       return Number.isFinite(accDep) ? { status: "OK", value: accDep } : { status: "ERROR", errorCode: "#NUM!" };
     }
     case "PRICEMAT":
-    case "YIELDMAT": {
+    case "PRICEMAT_ADD":
+    case "YIELDMAT":
+    case "YIELDMAT_ADD": {
       if (args.length < 5 || args.length > 6) return { status: "ERROR", errorCode: "#VALUE!" };
       const evals = args.map((a) => (a.kind === "empty_arg" ? { status: "OK" as const, value: null } : evaluateAst(a, ctx)));
       for (const r of evals) if (r.status !== "OK") return r;
       const [sV, mV, iV, rV, fifthV, bV] = evals.map((r) => (r.status === "OK" ? r.value : null));
       if (
-        typeof sV === "boolean" ||
-        typeof mV === "boolean" ||
-        typeof iV === "boolean" ||
+        [sV, mV, iV, rV, fifthV, bV].some((x) => typeof x === "boolean") ||
         sV === "" ||
         mV === "" ||
         iV === ""
@@ -5276,8 +5302,8 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       if (sInt >= mInt || iInt >= mInt || iInt > sInt || rate < 0 || basis < 0 || basis > 4) {
         return { status: "ERROR", errorCode: "#NUM!" };
       }
-      if (fn === "PRICEMAT" && fifth < 0) return { status: "ERROR", errorCode: "#NUM!" };
-      if (fn === "YIELDMAT" && fifth <= 0) return { status: "ERROR", errorCode: "#NUM!" };
+      if ((fn === "PRICEMAT" || fn === "PRICEMAT_ADD") && fifth < 0) return { status: "ERROR", errorCode: "#NUM!" };
+      if ((fn === "YIELDMAT" || fn === "YIELDMAT_ADD") && fifth <= 0) return { status: "ERROR", errorCode: "#NUM!" };
 
       // Verified against LIVE LibreOffice Calc CI (#52486630821): both Excel & Calc evaluate
       // PRICEMAT/YIELDMAT Basis 1 via 3 independent YEARFRAC() calls (`100.751865438416` on 2024 leap)!
@@ -5287,7 +5313,7 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       if (dimFrac === null || dsmFrac === null || aFrac === null || dsmFrac <= 0) {
         return { status: "ERROR", errorCode: "#NUM!" };
       }
-      if (fn === "PRICEMAT") {
+      if (fn === "PRICEMAT" || fn === "PRICEMAT_ADD") {
         const yld = fifth;
         const denom = 1 + yld * dsmFrac;
         if (denom <= 0) return { status: "ERROR", errorCode: "#NUM!" };
@@ -7860,8 +7886,11 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     case "IMCOS":
     case "IMCOS_ADD":
     case "IMTAN":
+    case "IMTAN_ADD":
     case "IMSINH":
+    case "IMSINH_ADD":
     case "IMCOSH":
+    case "IMCOSH_ADD":
     case "IMCSC":
     case "IMSEC":
     case "IMCOT":
@@ -7910,13 +7939,13 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       } else if (fn === "IMCOS" || fn === "IMCOS_ADD") {
         re = Math.cos(a) * Math.cosh(b);
         im = -Math.sin(a) * Math.sinh(b);
-      } else if (fn === "IMSINH") {
+      } else if (fn === "IMSINH" || fn === "IMSINH_ADD") {
         re = Math.sinh(a) * Math.cos(b);
         im = Math.cosh(a) * Math.sin(b);
-      } else if (fn === "IMCOSH") {
+      } else if (fn === "IMCOSH" || fn === "IMCOSH_ADD") {
         re = Math.cosh(a) * Math.cos(b);
         im = Math.sinh(a) * Math.sin(b);
-      } else if (fn === "IMTAN") {
+      } else if (fn === "IMTAN" || fn === "IMTAN_ADD") {
         // RT20-10: Asymptotic overflow-free limits for large |b| (tan(a+bi) -> ±i as b -> ±inf)
         if (Math.abs(b) > 20) {
           re = 0;
@@ -11333,7 +11362,8 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       if (args.length !== 0) return { status: "ERROR", errorCode: "#VALUE!" };
       return { status: "OK", value: Math.random() };
     }
-    case "RANDBETWEEN": {
+    case "RANDBETWEEN":
+    case "RANDBETWEEN_ADD": {
       if (args.length !== 2) return { status: "ERROR", errorCode: "#VALUE!" };
       const bRes = evaluateAst(args[0]!, ctx);
       if (bRes.status !== "OK") return bRes;
@@ -11342,8 +11372,12 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       const b = Math.ceil(toArithNum(bRes.value));
       const t = Math.floor(toArithNum(tRes.value));
       if (Number.isNaN(b) || Number.isNaN(t)) return { status: "ERROR", errorCode: "#VALUE!" };
-      if (b > t) return { status: "ERROR", errorCode: "#NUM!" };
-      return { status: "OK", value: b + Math.floor(Math.random() * (t - b + 1)) };
+      // RT42-06: Guard non-finite inputs & span overflow (e.g. RANDBETWEEN_ADD(-1E308, 1E308)) -> #NUM!
+      if (!Number.isFinite(b) || !Number.isFinite(t) || b > t || !Number.isFinite(t - b + 1)) {
+        return { status: "ERROR", errorCode: "#NUM!" };
+      }
+      const out = b + Math.floor(Math.random() * (t - b + 1));
+      return Number.isFinite(out) ? { status: "OK", value: out } : { status: "ERROR", errorCode: "#NUM!" };
     }
     case "RANDARRAY": {
       if (args.length > 5) return { status: "ERROR", errorCode: "#VALUE!" };
@@ -11636,7 +11670,8 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       if (!z.ok) return { status: "ERROR", errorCode: z.errorCode };
       return evaluateExtendedComplexUnary(fn, z.re, z.im, z.suffix ?? "i");
     }
-    case "IMLOG": {
+    case "IMLOG":
+    case "IMLOG_ADD": {
       // v3.7.0: General base-b complex logarithm IMLOG(inumber, [base]) (defaults to base 10 like Excel LOG!)
       if (args.length < 1 || args.length > 2) return { status: "ERROR", errorCode: "#VALUE!" };
       const r0 = evaluateAst(args[0]!, ctx);
@@ -18135,8 +18170,8 @@ export function buildFormulaPrecedentTree(
   return buildNode(rootSheet.name, normRootAddr, 0, new Set());
 }
 
-// RT7-11: Full official Excel volatile function list (including CELL, INFO, RANDARRAY) + quote-aware lexical fallback!
-const VOLATILE_EXCEL_FNS = new Set(["NOW", "TODAY", "RAND", "RANDBETWEEN", "RANDARRAY", "OFFSET", "INDIRECT", "CELL", "INFO"]);
+// RT7-11 + RT42-05: Full official Excel + ODF volatile function list (including RANDBETWEEN_ADD, CELL, INFO, RANDARRAY)!
+const VOLATILE_EXCEL_FNS = new Set(["NOW", "TODAY", "RAND", "RANDBETWEEN", "RANDBETWEEN_ADD", "RANDARRAY", "OFFSET", "INDIRECT", "CELL", "INFO"]);
 // RT7-12: Only genuine additive calendar constants are benign on `+`/`-` (NEVER drop +1000/+10000/+1000000 manual plugs!)
 const BENIGN_ADDITIVE_CONSTANTS = new Set([0, 1, 2, 3, 4, 5, 6, 7, 10, 12, 24, 30, 31, 52, 60, 90, 120, 180, 360, 365, 366]);
 

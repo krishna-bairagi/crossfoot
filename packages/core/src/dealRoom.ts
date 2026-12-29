@@ -1,7 +1,7 @@
 /**
- * Crossfoot v5.1.0 — Unified 29-Pillar Institutional M&A / QoE & Investment Committee (IC) Deal-Room Diligence Suite!
+ * Crossfoot v5.2.0 — Unified 30-Pillar Institutional M&A / QoE & Investment Committee (IC) Deal-Room Diligence Suite!
  *
- * Orchestrates ALL 29 deterministic Crossfoot financial verification engines in a single zero-upload pass (weights sum = 100%: 21×4% + 8×2% = 100%).
+ * Orchestrates ALL 30 deterministic Crossfoot financial verification engines in a single zero-upload pass (weights sum = 100%: 20×4% + 10×2% = 100%).
  *  1. Excel Formula AST & Structural Integrity Audit (4%)
  *  2. 3-Statement Integrated Model Audit (4%)
  *  3. Institutional DCF, Enterprise Value Bridge & Multiples Valuation Audit (2%)
@@ -10,7 +10,7 @@
  *  6. ASC 842 / IFRS 16 Lease Liability & Right-of-Use (ROU) Asset Amortization Audit (4%)
  *  7. ASC 606 / IFRS 15 Revenue Recognition, Deferred Revenue, RPO & Billings Waterfall Audit (4%)
  *  8. ASC 740 / IAS 12 Income Tax Provision, ETR Rate Reconciliation, DTA/DTL & NOL Audit (4%)
- *  9. ASC 718 / IFRS 2 Stock-Based Compensation, Black-Scholes Fair Value & Vesting Audit (4%)
+ *  9. ASC 718 / IFRS 2 Stock-Based Compensation, Black-Scholes Fair Value & Vesting Audit (2%)
  * 10. ASC 360 / IAS 16 Fixed Assets (PP&E) & ASC 350 Intangibles Rollforward, Depreciation & Disposals Audit (4%)
  * 11. ASC 330 / IAS 2 Inventory Valuation (FIFO/LIFO/Weighted-Avg), LIFO Reserve, LCNRV & COGS Rollforward Audit (4%)
  * 12. ASC 326 / IFRS 9 CECL Allowance for Credit Losses, AR Aging Loss-Matrix & Net AR Audit (4%)
@@ -24,13 +24,14 @@
  * 20. ASC 505 / IAS 1 Statement of Stockholders' Equity Matrix, Retained Earnings, AOCI, Treasury & Share Rollforward (4%)
  * 21. ASC 820 / IFRS 13 Fair Value Measurement Hierarchy (L1/L2/L3/NAV), Level 3 Rollforward & Unobservable Inputs (4%)
  * 22. ASC 835-30 / IFRS 9 Debt Issuance Costs, Bond Discount/Premium & Effective Interest Rate (EIR) Amortization (4%)
- * 23. Multi-Currency ASC 830 / IAS 21 FX Translation & Constant-Currency Attribution Audit (2%)
- * 24. SaaS ARR Waterfall, Cohort Retention (NDR/GRR) & Unit Economics Audit (2%)
- * 25. Cap Table, Option Pool, SAFE/Convertible & ASC 260 Diluted EPS Audit (2%)
- * 26. CFO Working Capital Efficiency (DSO/DIO/DPO/CCC/NWC) & FCF/SaaS KPI Benchmarks (2%)
- * 27. Exact-Interval Bank Debt Covenant Compliance Certificate (2%)
- * 28. Forensic Benford's Law, Round-Number Plug Clustering & Log-MAD Outlier Screening (2%)
- * 29. Multi-Period YoY/QoQ Financial Variance Bridge & Top Drivers (2%)
+ * 23. ASC 205-20 / ASC 360-10-45 / IFRS 5 Discontinued Operations, Held-for-Sale (HFS) Valuation & Disposal Gain Audit (2%)
+ * 24. Multi-Currency ASC 830 / IAS 21 FX Translation & Constant-Currency Attribution Audit (2%)
+ * 25. SaaS ARR Waterfall, Cohort Retention (NDR/GRR) & Unit Economics Audit (2%)
+ * 26. Cap Table, Option Pool, SAFE/Convertible & ASC 260 Diluted EPS Audit (2%)
+ * 27. CFO Working Capital Efficiency (DSO/DIO/DPO/CCC/NWC) & FCF/SaaS KPI Benchmarks (2%)
+ * 28. Exact-Interval Bank Debt Covenant Compliance Certificate (2%)
+ * 29. Forensic Benford's Law, Round-Number Plug Clustering & Log-MAD Outlier Screening (2%)
+ * 30. Multi-Period YoY/QoQ Financial Variance Bridge & Top Drivers (2%)
  * (Total weights = 100%!)
  *
  * Produces:
@@ -80,6 +81,7 @@ import { runCashFlowAudit, type CashFlowAuditReport } from "./cashFlowAudit.ts";
 import { runEquityAudit, type EquityAuditReport } from "./equityAudit.ts";
 import { runFairValueAudit, type FairValueAuditReport } from "./fairValueAudit.ts";
 import { runDebtAmortAudit, type DebtAmortAuditReport } from "./debtAmortAudit.ts";
+import { runDiscontinuedOpsAudit, type DiscOpsAuditReport } from "./discontinuedOpsAudit.ts";
 
 export type DiligencePillarId =
   | "EXCEL_AST"
@@ -104,6 +106,7 @@ export type DiligencePillarId =
   | "EQUITY_ASC505"
   | "FAIRVALUE_ASC820"
   | "DEBT_AMORT_ASC835"
+  | "DISC_OPS_ASC205"
   | "FX_TRANSLATION"
   | "SAAS_COHORT"
   | "CAP_TABLE"
@@ -179,6 +182,7 @@ export interface DealRoomDiligenceReport {
   equityAudit?: EquityAuditReport;
   fairValueAudit?: FairValueAuditReport;
   debtAmortAudit?: DebtAmortAuditReport;
+  discOpsAudit?: DiscOpsAuditReport;
   fx?: FxTranslationAuditReport;
   saas?: SaasCohortAuditReport;
   capTable?: CapTableAuditReport;
@@ -797,7 +801,7 @@ export function runExecutiveDiligenceSuite(
     });
   }
 
-  // ── Pillar 9: ASC 718 / IFRS 2 Stock-Based Compensation, Black-Scholes & Vesting Audit (Weight 5) ──
+  // ── Pillar 9: ASC 718 / IFRS 2 Stock-Based Compensation, Black-Scholes & Vesting Audit (Weight 2) ──
   const sbcAudit = runSbcAudit(input, { materiality: safeMateriality });
   if (sbcAudit.overallStatus !== "INCOMPLETE") {
     for (const w of sbcAudit.warnings) addWarning(w);
@@ -807,7 +811,7 @@ export function runExecutiveDiligenceSuite(
       name: "ASC 718 / IFRS 2 SBC & Options",
       status: sbcAudit.overallStatus,
       score: sScore,
-      weight: 4,
+      weight: 2,
       passCount: sbcAudit.passCount,
       warningCount: sbcAudit.warningCount,
       failCount: sbcAudit.failCount,
@@ -839,7 +843,7 @@ export function runExecutiveDiligenceSuite(
       name: "ASC 718 / IFRS 2 SBC & Options",
       status: "NOT_APPLICABLE",
       score: null,
-      weight: 4,
+      weight: 2,
       passCount: 0,
       warningCount: 0,
       failCount: 0,
@@ -2137,7 +2141,109 @@ export function runExecutiveDiligenceSuite(
     });
   }
 
-  // ── Pillar 23: Multi-Currency ASC 830 FX & Constant-Currency Audit (Weight 2) ──
+  // ── Pillar 23: ASC 205-20 / ASC 360-10-45 / IFRS 5 Discontinued Operations, HFS & Disposal Gain Audit (Weight 2) ──
+  const discOpsAudit = runDiscontinuedOpsAudit(input, { materiality: safeMateriality });
+  if (discOpsAudit.overallStatus !== "INCOMPLETE") {
+    for (const w of discOpsAudit.warnings) addWarning(w);
+    // RT42-07: Algebraic residual-verified causal cascading — NEVER mask independent breaks or illegal HFS write-ups,
+    //          AND cascade HFS_NET_ASSETS -> HFS_LOWER_OF_CV_FVLCTS / HFS_IMPAIRMENT_BRIDGE when repCv originated from HFS_NET_ASSETS!
+    const failedDiscByKey = new Map<string, { delta: number; refAddrs: Set<string> }>();
+    for (const c of discOpsAudit.checks) {
+      if (c.status === "FAIL" && c.period && c.accountKey) {
+        const delta =
+          c.expectedValue !== undefined && c.actualValue !== undefined
+            ? Math.abs(c.actualValue - c.expectedValue)
+            : NaN;
+        failedDiscByKey.set(`${c.sheet}\0${c.period}\0${c.accountKey}`, {
+          delta,
+          refAddrs: new Set(c.refs.map((r) => `${r.sheet}!${r.address}`)),
+        });
+      }
+    }
+    const deltaMatches = (childDelta: number, parentDelta: number) =>
+      Number.isFinite(childDelta) &&
+      Number.isFinite(parentDelta) &&
+      Math.abs(childDelta - parentDelta) <= Math.max(safeMateriality ?? 0, 1, parentDelta * 0.05);
+    const isCascadingDiscDerived = (c: (typeof discOpsAudit.checks)[number]) => {
+      if (c.status !== "FAIL" || !c.period || !c.accountKey) return false;
+      const pfx = `${c.sheet}\0${c.period}\0`;
+      const cDelta =
+        c.expectedValue !== undefined && c.actualValue !== undefined
+          ? Math.abs(c.actualValue - c.expectedValue)
+          : NaN;
+      if (c.accountKey === "DISC_TAX_BRIDGE") {
+        const p = failedDiscByKey.get(`${pfx}DISPOSAL_GAIN`);
+        if (p && deltaMatches(cDelta, p.delta)) return true;
+      }
+      if (c.accountKey === "INCOME_BRIDGE") {
+        const pTax = failedDiscByKey.get(`${pfx}DISC_TAX_BRIDGE`);
+        const pDisp = failedDiscByKey.get(`${pfx}DISPOSAL_GAIN`);
+        if ((pTax && deltaMatches(cDelta, pTax.delta)) || (pDisp && deltaMatches(cDelta, pDisp.delta))) {
+          return true;
+        }
+      }
+      if (c.accountKey === "HFS_LOWER_OF_CV_FVLCTS" || c.accountKey === "HFS_IMPAIRMENT_BRIDGE") {
+        // NEVER suppress an independent Illegal HFS Write-Up above Carrying Value via FVLCTS!
+        if (c.accountKey === "HFS_LOWER_OF_CV_FVLCTS" && !c.title.includes("Illegal HFS Write-Up")) {
+          const pFv = failedDiscByKey.get(`${pfx}HFS_FVLCTS`);
+          if (pFv && deltaMatches(cDelta, pFv.delta)) return true;
+        }
+        // Cascade when HFS_NET_ASSETS broke AND this check consumed that exact HFS_NET_ASSETS cell as repCv!
+        const pNet = failedDiscByKey.get(`${pfx}HFS_NET_ASSETS`);
+        if (
+          pNet &&
+          deltaMatches(cDelta, pNet.delta) &&
+          c.refs.some((r) => pNet.refAddrs.has(`${r.sheet}!${r.address}`))
+        ) {
+          return true;
+        }
+      }
+      return false;
+    };
+    const distinctDiscFails = discOpsAudit.checks.filter((c) => c.status === "FAIL" && !isCascadingDiscDerived(c));
+    const discScore = Math.max(0, Math.round(100 - distinctDiscFails.length * 24 - discOpsAudit.warningCount * 8));
+    pillars.push({
+      id: "DISC_OPS_ASC205",
+      name: "ASC 205-20 / IFRS 5 Disc Ops & HFS",
+      status: discOpsAudit.overallStatus,
+      score: discScore,
+      weight: 2,
+      passCount: discOpsAudit.passCount,
+      warningCount: discOpsAudit.warningCount,
+      failCount: discOpsAudit.failCount,
+      headline: `${discOpsAudit.metrics.standardLabel} (${discOpsAudit.metrics.periodCount} periods): ${discOpsAudit.passCount} Pass · ${discOpsAudit.warningCount} Warn · ${discOpsAudit.failCount} Fail`,
+    });
+    for (const c of discOpsAudit.checks) {
+      if (c.status === "FAIL") {
+        const isDerived = isCascadingDiscDerived(c);
+        pushFlag(
+          "DISC_OPS_ASC205",
+          "ASC 205-20 / IFRS 5 Disc Ops & HFS",
+          isDerived ? "HIGH" : "CRITICAL",
+          "RED",
+          c.title,
+          c.detail,
+          c.refs,
+        );
+      } else if (c.status === "WARNING") {
+        pushFlag("DISC_OPS_ASC205", "ASC 205-20 / IFRS 5 Disc Ops & HFS", "MEDIUM", "AMBER", c.title, c.detail, c.refs);
+      }
+    }
+  } else {
+    pillars.push({
+      id: "DISC_OPS_ASC205",
+      name: "ASC 205-20 / IFRS 5 Disc Ops & HFS",
+      status: "NOT_APPLICABLE",
+      score: null,
+      weight: 2,
+      passCount: 0,
+      warningCount: 0,
+      failCount: 0,
+      headline: "No ASC 205-20 / IFRS 5 Discontinued Operations, Held-for-Sale (HFS) valuation, or carve-out disposal schedule detected.",
+    });
+  }
+
+  // ── Pillar 24: Multi-Currency ASC 830 FX & Constant-Currency Audit (Weight 2) ──
   const fxMat =
     safeMateriality !== undefined
       ? safeMateriality
@@ -2266,7 +2372,7 @@ export function runExecutiveDiligenceSuite(
     });
   }
 
-  // ── Pillar 24: Cap Table, Option Pool, SAFE & ASC 260 Diluted EPS (Weight 2) ──
+  // ── Pillar 26: Cap Table, Option Pool, SAFE & ASC 260 Diluted EPS (Weight 2) ──
   const capTable = runCapTableAudit(input, { materiality: safeMateriality });
   if (capTable.overallStatus !== "INCOMPLETE") {
     for (const w of capTable.warnings) addWarning(w);
@@ -2317,7 +2423,7 @@ export function runExecutiveDiligenceSuite(
     });
   }
 
-  // ── Pillar 25: CFO Working Capital & KPI Benchmarks (Weight 2) ──
+  // ── Pillar 27: CFO Working Capital & KPI Benchmarks (Weight 2) ──
   const kpis = computeWorkingCapitalAndKpis(input, { period: opts?.period });
   if (kpis.metrics.length > 0) {
     for (const w of kpis.warnings) addWarning(w);
@@ -2356,7 +2462,7 @@ export function runExecutiveDiligenceSuite(
     });
   }
 
-  // ── Pillar 25: Bank Debt Covenant Compliance (Weight 2) ──
+  // ── Pillar 28: Bank Debt Covenant Compliance (Weight 2) ──
   const covDefs = opts?.covenants ?? DEFAULT_CREDIT_COVENANTS;
   const covenants = input.pdfModel ? evaluateDebtCovenants(input.pdfModel, { covenants: covDefs }) : undefined;
   const evaluatedCovs = covenants ? covenants.checks.filter((r) => r.status !== "INSUFFICIENT_DATA") : [];
@@ -2397,7 +2503,7 @@ export function runExecutiveDiligenceSuite(
     });
   }
 
-  // ── Pillar 26: Forensic Benford's Law & Plug Screening (Weight 2) ──
+  // ── Pillar 29: Forensic Benford's Law & Plug Screening (Weight 2) ──
   const forensics = runForensicAudit(input);
   if (forensics.sampleSize >= 10) {
     for (const w of forensics.warnings) addWarning(w);
@@ -2436,7 +2542,7 @@ export function runExecutiveDiligenceSuite(
     });
   }
 
-  // ── Pillar 27: Multi-Period Variance Bridge (Weight 2) ──
+  // ── Pillar 30: Multi-Period Variance Bridge (Weight 2) ──
   const variance = computePeriodVarianceBridge(input, {
     priorPeriod: opts?.priorPeriod,
     currentPeriod: opts?.currentPeriod,
@@ -2540,6 +2646,7 @@ export function runExecutiveDiligenceSuite(
     equityAudit,
     fairValueAudit,
     debtAmortAudit,
+    discOpsAudit,
     fx,
     saas,
     capTable,
@@ -2573,7 +2680,7 @@ export function buildDealRoomMemoMarkdown(
   lines.push(``);
 
   lines.push(
-    `## 29-Pillar Diligence Scorecard`,
+    `## 30-Pillar Diligence Scorecard`,
     ``,
     `| Pillar | Status | Score | Weight | Pass | Warn | Fail | Summary |`,
     `| --- | :---: | ---: | ---: | ---: | ---: | ---: | --- |`,
