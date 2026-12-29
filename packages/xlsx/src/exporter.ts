@@ -78,6 +78,7 @@ const XLFN_FUTURE_FNS = new Set([
   "PERCENTRANK.EXC",
   "CEILING.MATH",
   "FLOOR.MATH",
+  "XOR",
 ]);
 const XLWS_FUTURE_FNS = new Set(["FILTER", "SORT", "UNIQUE"]);
 

@@ -394,7 +394,7 @@ function parseWorksheetXml(
   }
 
   return {
-    sheet: { name: sheetName, hidden, rowCount: maxRow, colCount: maxCol, cells, headersByCol, labelsByRow },
+    sheet: { name: sheetName, hidden, rowCount: maxRow, colCount: maxCol, cells, headersByCol, labelsByRow, hiddenRows },
     hiddenRows,
   };
 }

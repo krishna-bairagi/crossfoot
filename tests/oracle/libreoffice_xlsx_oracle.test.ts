@@ -55,7 +55,7 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
     expect(wb.unsupportedFormulaCount).toBe(1);
   });
 
-  test("111 financial, date, treasury, bond & statistical Excel functions + surgical OOXML byte-preservation verified (with live LibreOffice Calc parity when installed)", async () => {
+  test("125 financial, date, treasury, bond, logical & statistical Excel functions + surgical OOXML byte-preservation verified (with live LibreOffice Calc parity when installed)", async () => {
     const dir = mkdtempSync(join(tmpdir(), "cf-lo-oracle-"));
     try {
       const rawBytes = buildCleanXlsxBytes([
@@ -184,6 +184,21 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
             ["PERCENTRANK_EXC", { formula: "=PERCENTRANK.EXC(Data!C2:C5,850,3)" }],
             ["CEILING_MATH", { formula: "=CEILING.MATH(24.3,5)" }],
             ["FLOOR_MATH", { formula: "=FLOOR.MATH(-24.3,5,1)" }],
+            ["NOT", { formula: "=IF(NOT(FALSE),1,0)" }],
+            ["XOR", { formula: "=IF(XOR(TRUE,FALSE),1,0)" }],
+            ["SWITCH", { formula: '=SWITCH(Data!A2,"Eng",100,"Sales",200,0)' }],
+            ["ISBLANK", { formula: "=IF(ISBLANK(Data!Z99),1,0)" }],
+            ["ISNUMBER", { formula: "=IF(ISNUMBER(Data!C2),1,0)" }],
+            ["ISTEXT", { formula: "=IF(ISTEXT(Data!A2),1,0)" }],
+            ["ISERROR", { formula: "=IF(ISERROR(1/0),1,0)" }],
+            ["ISNA", { formula: '=IF(ISNA(MATCH("nope",Data!A2:A5,0)),1,0)' }],
+            ["MROUND", { formula: "=MROUND(10,3)" }],
+            ["TRUNC", { formula: "=TRUNC(1234.567,-2)" }],
+            ["LOG10", { formula: "=LOG10(10000)" }],
+            ["EVEN", { formula: "=EVEN(3.2)" }],
+            ["ODD", { formula: "=ODD(4.1)" }],
+            ["FACT", { formula: "=FACT(6)" }],
+            ["COMBIN", { formula: "=COMBIN(10,3)" }],
           ],
         },
       ]);
@@ -313,6 +328,21 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
         110: 0.4, // PERCENTRANK.EXC([400,850,950,1200], 850, 3) -> (1+1)/(4+1) = 0.4
         111: 25, // CEILING.MATH(24.3, 5) = 25
         112: -20, // FLOOR.MATH(-24.3, 5, 1) -> toward zero = -20
+        113: 1, // NOT(FALSE)
+        114: 1, // XOR(TRUE, FALSE)
+        115: 100, // SWITCH("Eng", ...)
+        116: 1, // ISBLANK(Z99)
+        117: 1, // ISNUMBER(1200)
+        118: 1, // ISTEXT("Eng")
+        119: 1, // ISERROR(1/0)
+        120: 1, // ISNA(MATCH("nope",...))
+        121: 9, // MROUND(10, 3) = 9
+        122: 1200, // TRUNC(1234.567, -2) = 1200
+        123: 4, // LOG10(10000) = 4
+        124: 4, // EVEN(3.2) = 4
+        125: 5, // ODD(4.1) = 5
+        126: 720, // FACT(6) = 720
+        127: 120, // COMBIN(10, 3) = 120
       };
 
       const parsedLocal = await parseXlsxBytes(rawBytes, "local.xlsx");

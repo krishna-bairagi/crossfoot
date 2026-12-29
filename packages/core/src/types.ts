@@ -3,7 +3,7 @@
  * Rounding-Interval Proofs, PDF Spatial Geometry, XLSX AST Audit & Tie-Out.
  */
 
-export const CROSSFOOT_VERSION = "2.0.0";
+export const CROSSFOOT_VERSION = "2.1.0";
 
 /** Fixed-point BigInt scale: 1.000000 = 1_000_000n micro-units (zero IEEE-754 drift). */
 export const DECIMAL_SCALE = 1_000_000n;
@@ -158,6 +158,8 @@ export interface XlsxSheetModel {
   cells: Map<string, XlsxCellModel>; // key: "B12"
   headersByCol: Map<number, string>;
   labelsByRow: Map<number, string>;
+  /** RT11-09: Hidden 1-indexed row numbers for SUBTOTAL(109, ...) parity in What-If sensitivity */
+  hiddenRows?: Set<number>;
 }
 
 export type XlsxStructuralFindingKind =

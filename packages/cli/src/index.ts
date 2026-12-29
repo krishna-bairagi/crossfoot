@@ -49,9 +49,12 @@ import {
   exportBinderAuditedXlsxFromModel,
   exportModelDiffXlsx,
   exportPdfDiffXlsx,
+  exportSensitivityXlsx,
   exportSurgicalAuditedXlsx,
   parseCsvWorkbook,
+  parseSensitivityTargetRef,
   parseXlsxBytes,
+  runModelSensitivityTable,
 } from "@crossfoot/xlsx";
 import {
   exportTickmarkedPdf,
@@ -153,6 +156,11 @@ const VALUE_FLAGS = new Set([
   "out-dir",
   "out-enc",
   "key-out",
+  "output",
+  "row-input",
+  "row-values",
+  "col-input",
+  "col-values",
   "prior-pdf",
   "prior-xlsx",
   "pdf",
@@ -256,9 +264,12 @@ Usage:
   crossfoot batch <manifest.json> [--out-dir <dir>] [--json] [--fail-on-red]
 
   crossfoot ixbrl <sec_filing.htm> <model.xlsx|csv>
-    [--materiality <$>] [--materiality-bps <bps>] [--rounding <mode>]
+    [--materiality <$>] [--materiality-bps <bps>] [--rounding <mode>] [--locale <AUTO|US|EU>]
     [--out-xlsx <path.xlsx>] [--out-memo <path.md>] [--out-sarif <path.sarif>] [--out-junit <path.xml>]
     [--json] [--fail-on-red]
+
+  crossfoot sensitivity <model.xlsx|csv> --output <Sheet!Cell> --row-input <Sheet!Cell> --row-values <v1,v2,...>
+    [--col-input <Sheet!Cell> --col-values <v1,v2,...>] [--out-xlsx <path.xlsx>] [--json] [--fail-on-red]
 
   crossfoot decrypt <path.cfoot.enc> [--key-file <path> | --key "#k=..." | CROSSFOOT_KEY env]
 `);
@@ -696,6 +707,137 @@ export async function runCli(argv: string[]): Promise<number> {
     return 1;
   }
   const materialityBps = Number(matBpsStr);
+
+  if (cmd === "sensitivity") {
+    const ALLOWED_SENS_FLAGS = new Set([
+      "output",
+      "row-input",
+      "row-values",
+      "col-input",
+      "col-values",
+      "out-xlsx",
+      "json",
+      "fail-on-red",
+    ]);
+    for (const fk of flags.keys()) {
+      if (!ALLOWED_SENS_FLAGS.has(fk)) {
+        console.error(`Unsupported flag '--${fk}' for 'crossfoot sensitivity'.`);
+        return 1;
+      }
+    }
+    const xlsxPath = positionals[0];
+    const outRefRaw = flags.get("output");
+    const rowInRaw = flags.get("row-input");
+    const rowValsRaw = flags.get("row-values");
+    const colInRaw = flags.get("col-input");
+    const colValsRaw = flags.get("col-values");
+    if (
+      !xlsxPath ||
+      positionals.length > 1 ||
+      typeof outRefRaw !== "string" ||
+      typeof rowInRaw !== "string" ||
+      typeof rowValsRaw !== "string"
+    ) {
+      console.error(
+        "Usage: crossfoot sensitivity <model.xlsx|csv> --output <Sheet!Cell> --row-input <Sheet!Cell> --row-values <v1,v2,...> [--col-input <Sheet!Cell> --col-values <v1,v2,...>] [--out-xlsx <path.xlsx>] [--json] [--fail-on-red]",
+      );
+      return 1;
+    }
+    if ((colInRaw !== undefined) !== (colValsRaw !== undefined)) {
+      console.error("Error: --col-input and --col-values must both be provided together for 2-way sensitivity.");
+      return 1;
+    }
+    const outXlsx = flags.get("out-xlsx");
+    if (typeof outXlsx === "string") assertNotOverwritingInputs(outXlsx, [xlsxPath]);
+
+    const parseNumList = (raw: string, label: string): number[] | null => {
+      const parts = raw
+        .split(",")
+        .map((s) => s.trim())
+        .filter((s) => s.length > 0);
+      if (parts.length === 0) {
+        console.error(`Error: ${label} must contain at least one numeric value.`);
+        return null;
+      }
+      const nums: number[] = [];
+      for (const p of parts) {
+        const n = Number(p);
+        if (!Number.isFinite(n)) {
+          console.error(`Error: Invalid number '${p}' in ${label}.`);
+          return null;
+        }
+        nums.push(n);
+      }
+      return nums;
+    };
+
+    const rowValues = parseNumList(rowValsRaw, "--row-values");
+    if (!rowValues) return 1;
+    const colValues = typeof colValsRaw === "string" ? parseNumList(colValsRaw, "--col-values") : undefined;
+    if (typeof colValsRaw === "string" && !colValues) return 1;
+
+    const wbBytes = readBoundedFile(xlsxPath, MAX_XLSX_BYTES, "Spreadsheet");
+    const wbName = basename(xlsxPath);
+    const isCsv = wbName.toLowerCase().endsWith(".csv") || wbName.toLowerCase().endsWith(".tsv");
+    const wbModel = isCsv
+      ? await parseCsvWorkbook(new TextDecoder("utf-8").decode(wbBytes), wbName)
+      : await parseXlsxBytes(wbBytes, wbName);
+
+    const outputTarget = parseSensitivityTargetRef(outRefRaw, wbModel);
+    const rowInput = parseSensitivityTargetRef(rowInRaw, wbModel);
+    const colInput = typeof colInRaw === "string" ? parseSensitivityTargetRef(colInRaw, wbModel) : undefined;
+    if (!outputTarget) {
+      console.error(`Error: Invalid --output cell reference '${outRefRaw}'.`);
+      return 1;
+    }
+    if (!rowInput) {
+      console.error(`Error: Invalid --row-input cell reference '${rowInRaw}'.`);
+      return 1;
+    }
+    if (typeof colInRaw === "string" && !colInput) {
+      console.error(`Error: Invalid --col-input cell reference '${colInRaw}'.`);
+      return 1;
+    }
+
+    let res;
+    try {
+      res = runModelSensitivityTable(wbModel, {
+        outputTarget,
+        rowInput,
+        rowValues,
+        colInput: colInput ?? undefined,
+        colValues: colValues ?? undefined,
+      });
+      if (typeof outXlsx === "string") {
+        writeFileSync(outXlsx, exportSensitivityXlsx(res));
+      }
+    } catch (err) {
+      console.error(`Error: ${err instanceof Error ? err.message : String(err)}`);
+      return 1;
+    }
+
+    const safeTerm = (s: string) => s.replace(/[\x00-\x1f\x7f]/g, "?");
+    const fmtSensNum = (v: number | undefined): string => {
+      if (v === undefined || !Number.isFinite(v)) return "N/A";
+      return Math.abs(v) < 10 && v !== 0 ? Number(v.toPrecision(6)).toString() : v.toFixed(2);
+    };
+
+    if (flags.get("json")) {
+      console.log(JSON.stringify(res, null, 2));
+    } else {
+      console.log(
+        `Crossfoot What-If Sensitivity (${safeTerm(res.fileName)}): ${safeTerm(res.outputTarget.sheet)}!${res.outputTarget.address} (Base=${fmtSensNum(res.baseOutputValue)}, Min=${fmtSensNum(res.minValue)}, Max=${fmtSensNum(res.maxValue)}, Errors=${res.errorCount})`,
+      );
+      for (const w of res.warnings) console.error(`WARNING: ${safeTerm(w)}`);
+      for (let r = 0; r < res.rowValues.length; r++) {
+        const vals = res.grid[r]!
+          .map((c) => (c.status === "OK" ? fmtSensNum(c.numericValue) : safeTerm(c.errorCode ?? "#ERR")))
+          .join(" | ");
+        console.log(`  ${res.rowValues[r]} => ${vals}`);
+      }
+    }
+    return flags.get("fail-on-red") && res.errorCount > 0 ? 2 : 0;
+  }
 
   if (cmd === "ixbrl") {
     const ALLOWED_IXBRL_FLAGS = new Set([

@@ -944,12 +944,6 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       if (bools.length === 0) return { status: "ERROR", errorCode: "#VALUE!" };
       return { status: "OK", value: fn === "AND" ? bools.every(Boolean) : bools.some(Boolean) };
     }
-    case "NOT": {
-      if (args.length < 1) return { status: "ERROR", errorCode: "#VALUE!" };
-      const v = evaluateAst(args[0]!, ctx);
-      if (v.status !== "OK") return v;
-      return { status: "OK", value: !(v.value === true || toArithNum(v.value) !== 0) };
-    }
     case "SUBTOTAL": {
       if (args.length < 2) return { status: "ERROR", errorCode: "#VALUE!" };
       const codeRes = evaluateAst(args[0]!, ctx);
@@ -3639,6 +3633,235 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
         else out = (mode !== 0 ? Math.ceil(q) : Math.floor(q)) * absSig;
       }
       return Number.isFinite(out) ? { status: "OK", value: out === 0 ? 0 : out } : { status: "ERROR", errorCode: "#NUM!" };
+    }
+    case "NA": {
+      return { status: "ERROR", errorCode: "#N/A" };
+    }
+    case "NOT": {
+      // RT11-01: Single canonical NOT() with Excel `"TRUE"`/`"FALSE"` text coercion & `#VALUE!` on arbitrary text!
+      if (args.length < 1) return { status: "ERROR", errorCode: "#VALUE!" };
+      const r = evaluateAst(args[0]!, ctx);
+      if (r.status !== "OK") return r;
+      if (typeof r.value === "boolean") return { status: "OK", value: !r.value };
+      if (r.value === null) return { status: "OK", value: true };
+      if (typeof r.value === "string") {
+        const low = r.value.trim().toLowerCase();
+        if (low === "true") return { status: "OK", value: false };
+        if (low === "false") return { status: "OK", value: true };
+      }
+      const n = toArithNum(r.value);
+      if (Number.isNaN(n)) return { status: "ERROR", errorCode: "#VALUE!" };
+      return { status: "OK", value: n === 0 };
+    }
+    case "XOR": {
+      if (args.length < 1) return { status: "ERROR", errorCode: "#VALUE!" };
+      let trueCount = 0;
+      let anyLogical = false;
+      for (const a of args) {
+        if (a.kind === "empty_arg") continue;
+        if (a.kind === "range" || a.kind === "ref") {
+          const r = collectRangeCells(a, ctx);
+          if (r.status !== "OK") return r;
+          for (const v of r.values) {
+            if (typeof v === "boolean") {
+              anyLogical = true;
+              if (v) trueCount++;
+            } else if (typeof v === "number" && Number.isFinite(v)) {
+              anyLogical = true;
+              if (v !== 0) trueCount++;
+            }
+          }
+        } else {
+          const r = evaluateAst(a, ctx);
+          if (r.status !== "OK") return r;
+          if (typeof r.value === "boolean") {
+            anyLogical = true;
+            if (r.value) trueCount++;
+          } else if (r.value === null) {
+            anyLogical = true;
+          } else if (typeof r.value === "string" && /^(?:true|false)$/i.test(r.value.trim())) {
+            // RT11-08: Excel coerces direct `"TRUE"`/`"FALSE"` logical text scalars!
+            anyLogical = true;
+            if (r.value.trim().toLowerCase() === "true") trueCount++;
+          } else {
+            const n = toArithNum(r.value);
+            if (Number.isNaN(n)) return { status: "ERROR", errorCode: "#VALUE!" };
+            anyLogical = true;
+            if (n !== 0) trueCount++;
+          }
+        }
+      }
+      if (!anyLogical) return { status: "ERROR", errorCode: "#VALUE!" };
+      return { status: "OK", value: trueCount % 2 === 1 };
+    }
+    case "SWITCH": {
+      if (args.length < 3) return { status: "ERROR", errorCode: "#VALUE!" };
+      const exprRes = evaluateAst(args[0]!, ctx);
+      if (exprRes.status !== "OK") return exprRes;
+      const target = exprRes.value ?? null;
+      // RT11-07: Excel evaluates SWITCH arguments eagerly (propagating errors in non-matching branches)!
+      const evaledArgs: EvalResult[] = [];
+      for (let k = 1; k < args.length; k++) {
+        const er = evaluateAst(args[k]!, ctx);
+        if (er.status !== "OK") return er;
+        evaledArgs.push(er);
+      }
+      let i = 0;
+      while (i + 1 < evaledArgs.length) {
+        const cand = evaledArgs[i]!.value ?? null;
+        const isMatch =
+          typeof target === "string" && typeof cand === "string"
+            ? target.toLowerCase() === cand.toLowerCase()
+            : target === cand;
+        if (isMatch) return evaledArgs[i + 1]!;
+        i += 2;
+      }
+      if (i < evaledArgs.length) return evaledArgs[i]!;
+      return { status: "ERROR", errorCode: "#N/A" };
+    }
+    case "ISBLANK":
+    case "ISNUMBER":
+    case "ISTEXT":
+    case "ISERROR":
+    case "ISNA": {
+      if (args.length < 1) return { status: "ERROR", errorCode: "#VALUE!" };
+      const r = evaluateAst(args[0]!, ctx);
+      // RT11-02: Propagate UNSUPPORTED BEFORE ISERROR/ISNA so unknown functions are never masked as `false`!
+      if (r.status === "UNSUPPORTED") return r;
+      if (fn === "ISERROR") {
+        if (r.status === "ERROR" && r.reason?.startsWith("Circular reference")) return r;
+        return { status: "OK", value: r.status === "ERROR" };
+      }
+      if (fn === "ISNA") {
+        if (r.status === "ERROR" && r.reason?.startsWith("Circular reference")) return r;
+        return { status: "OK", value: r.status === "ERROR" && r.errorCode === "#N/A" };
+      }
+      if (r.status === "ERROR") return { status: "OK", value: false };
+      if (fn === "ISBLANK") return { status: "OK", value: r.value === null || r.value === undefined };
+      if (fn === "ISNUMBER") return { status: "OK", value: typeof r.value === "number" && Number.isFinite(r.value) };
+      return { status: "OK", value: typeof r.value === "string" };
+    }
+    case "MROUND": {
+      if (args.length < 2) return { status: "ERROR", errorCode: "#VALUE!" };
+      const nRes = evaluateAst(args[0]!, ctx);
+      if (nRes.status !== "OK") return nRes;
+      const mRes = evaluateAst(args[1]!, ctx);
+      if (mRes.status !== "OK") return mRes;
+      const num = toArithNum(nRes.value);
+      const mult = toArithNum(mRes.value);
+      if (Number.isNaN(num) || Number.isNaN(mult)) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (num === 0 || mult === 0) return { status: "OK", value: 0 };
+      if ((num > 0 && mult < 0) || (num < 0 && mult > 0)) return { status: "ERROR", errorCode: "#NUM!" };
+      const absM = Math.abs(mult);
+      const absN = Math.abs(num);
+      // RT11-03: Avoid overflow when `absN / absM` exceeds float range or ULP(absN) >= absM!
+      if (absN >= 9007199254740992 * absM) return { status: "OK", value: num };
+      const q = absN / absM;
+      if (!Number.isFinite(q)) return { status: "OK", value: num };
+      // Apply half-tie epsilon ONLY strictly on fractional distance (never growing linearly with `q`!)
+      const qFloor = Math.floor(q);
+      const frac = q - qFloor;
+      const snapped = frac >= 0.5 - 16 * Number.EPSILON ? qFloor + 1 : qFloor;
+      const out = (num < 0 ? -1 : 1) * snapped * absM;
+      return Number.isFinite(out) ? { status: "OK", value: out === 0 ? 0 : out } : { status: "ERROR", errorCode: "#NUM!" };
+    }
+    case "TRUNC": {
+      if (args.length < 1) return { status: "ERROR", errorCode: "#VALUE!" };
+      const nRes = evaluateAst(args[0]!, ctx);
+      if (nRes.status !== "OK") return nRes;
+      const num = toArithNum(nRes.value);
+      let digits = 0;
+      if (args[1] && args[1].kind !== "empty_arg") {
+        const dRes = evaluateAst(args[1], ctx);
+        if (dRes.status !== "OK") return dRes;
+        digits = toArithNum(dRes.value);
+      }
+      if (Number.isNaN(num) || Number.isNaN(digits)) return { status: "ERROR", errorCode: "#VALUE!" };
+      const dInt = Math.trunc(digits);
+      if (dInt === 0) return { status: "OK", value: Math.trunc(num) === 0 ? 0 : Math.trunc(num) };
+      if (dInt > 0) {
+        // RT11-04: Never corrupt already-exact integers or round UP near 2 via unbounded scaled epsilon!
+        if (Math.abs(num) >= 9007199254740992 || dInt >= 16) return { status: "OK", value: num };
+        const f = Math.pow(10, dInt);
+        const scaled = num * f;
+        if (!Number.isFinite(scaled) || Math.abs(scaled) >= 9007199254740992) return { status: "OK", value: num };
+        const rounded = Math.round(scaled);
+        const snapped =
+          Math.abs(scaled) < 1e14 && Math.abs(rounded - scaled) <= 4 * Number.EPSILON * Math.max(1, Math.abs(scaled))
+            ? rounded
+            : scaled;
+        const out = Math.trunc(snapped) / f;
+        return Number.isFinite(out) ? { status: "OK", value: out === 0 ? 0 : out } : { status: "OK", value: num };
+      }
+      const f = Math.pow(10, Math.min(-dInt, 308));
+      const out = Math.trunc(num / f) * f;
+      return Number.isFinite(out) ? { status: "OK", value: out === 0 ? 0 : out } : { status: "OK", value: 0 };
+    }
+    case "LOG10": {
+      if (args.length < 1) return { status: "ERROR", errorCode: "#VALUE!" };
+      const r = evaluateAst(args[0]!, ctx);
+      if (r.status !== "OK") return r;
+      const n = toArithNum(r.value);
+      if (Number.isNaN(n)) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (n <= 0) return { status: "ERROR", errorCode: "#NUM!" };
+      return { status: "OK", value: Math.log10(n) };
+    }
+    case "EVEN":
+    case "ODD": {
+      if (args.length < 1) return { status: "ERROR", errorCode: "#VALUE!" };
+      const r = evaluateAst(args[0]!, ctx);
+      if (r.status !== "OK") return r;
+      const n = toArithNum(r.value);
+      if (Number.isNaN(n)) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (n === 0) return { status: "OK", value: fn === "EVEN" ? 0 : 1 };
+      // RT11-06: Float64 cannot represent odd integers >= 2^53!
+      if (fn === "ODD" && Math.abs(n) >= 9007199254740992) return { status: "ERROR", errorCode: "#NUM!" };
+      const sign = n < 0 ? -1 : 1;
+      const absCeil = Math.ceil(Math.abs(n));
+      let mag: number;
+      if (fn === "EVEN") {
+        mag = absCeil % 2 === 0 ? absCeil : absCeil + 1;
+      } else {
+        mag = absCeil % 2 === 1 ? absCeil : absCeil + 1;
+      }
+      const out = sign * mag;
+      return Number.isFinite(out) ? { status: "OK", value: out } : { status: "ERROR", errorCode: "#NUM!" };
+    }
+    case "FACT": {
+      if (args.length < 1) return { status: "ERROR", errorCode: "#VALUE!" };
+      const r = evaluateAst(args[0]!, ctx);
+      if (r.status !== "OK") return r;
+      const raw = toArithNum(r.value);
+      if (Number.isNaN(raw)) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (raw < 0 || raw >= 171) return { status: "ERROR", errorCode: "#NUM!" };
+      const n = Math.trunc(raw);
+      let acc = 1;
+      for (let i = 2; i <= n; i++) acc *= i;
+      return Number.isFinite(acc) ? { status: "OK", value: acc } : { status: "ERROR", errorCode: "#NUM!" };
+    }
+    case "COMBIN": {
+      if (args.length < 2) return { status: "ERROR", errorCode: "#VALUE!" };
+      const nRes = evaluateAst(args[0]!, ctx);
+      if (nRes.status !== "OK") return nRes;
+      const kRes = evaluateAst(args[1]!, ctx);
+      if (kRes.status !== "OK") return kRes;
+      const rawN = toArithNum(nRes.value);
+      const rawK = toArithNum(kRes.value);
+      if (Number.isNaN(rawN) || Number.isNaN(rawK)) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (rawN < 0 || rawK < 0) return { status: "ERROR", errorCode: "#NUM!" };
+      const n = Math.trunc(rawN);
+      const k = Math.trunc(rawK);
+      if (k > n) return { status: "ERROR", errorCode: "#NUM!" };
+      const r = Math.min(k, n - k);
+      if (r === 0) return { status: "OK", value: 1 };
+      if (r > 10_000) return { status: "ERROR", errorCode: "#NUM!" };
+      // RT11-05: Exact BigInt binomial accumulator prevents BOTH premature overflow (COMBIN(1029,514)) AND float drift!
+      let acc = 1n;
+      for (let i = 1; i <= r; i++) {
+        acc = (acc * BigInt(n - r + i)) / BigInt(i);
+      }
+      const asNum = Number(acc);
+      return Number.isFinite(asNum) ? { status: "OK", value: asNum } : { status: "ERROR", errorCode: "#NUM!" };
     }
     default:
       return { status: "UNSUPPORTED", reason: `Function '${fn}' is not modeled in MIT-safe evaluator.` };

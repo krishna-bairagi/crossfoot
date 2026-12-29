@@ -35,6 +35,8 @@ import {
   formatMicroMoney,
   isSafeEvidenceDataUrl,
   normalizeFinancialLabel,
+  normalizePeriodKey,
+  parseInlineXbrlBytes,
   parseMappingRecipeJson,
   runBinderAudit,
   runCrossfootAudit,
@@ -43,6 +45,7 @@ import {
   type BinderAuditReport,
   type CrossfootReport,
   type EngagementMetadata,
+  type IxbrlParseResult,
   type MappingRecipe,
   type ModelDiffReport,
   type PdfBBox,
@@ -156,6 +159,7 @@ interface StudioState {
   snipMode: boolean;
   pendingSnip: { pdfPage: number; pdfRaw: string; pdfBBox: PdfBBox; pdfScale: bigint; label: string } | null;
   pendingSnipRegion: { pdfPage: number; pdfBBox: PdfBBox } | null;
+  ixbrlResult: IxbrlParseResult | null;
   recipe?: MappingRecipe;
   uploadedBytesObserved: number;
 }
@@ -197,6 +201,7 @@ const state: StudioState = {
   snipMode: false,
   pendingSnip: null,
   pendingSnipRegion: null,
+  ixbrlResult: null,
   uploadedBytesObserved: 0,
 };
 
@@ -885,6 +890,9 @@ async function switchActiveBinderDoc(idx: number): Promise<void> {
   }
 
   saveActiveBinderDocScopedState();
+  state.ixbrlResult = null;
+  document.getElementById("ixbrl-facts-view")?.classList.add("hidden");
+  document.getElementById("pdf-canvas-wrap")?.classList.remove("hidden");
   state.activeBinderIdx = idx;
   state.pdfBytes = entry.bytes;
   state.pdfModel = entry.model;
@@ -1006,7 +1014,10 @@ async function loadSamplePack(packId: string, opts?: { preserveBanner?: boolean 
   document.getElementById("export-pdf-diff-xlsx-btn")?.classList.add("hidden");
   document.getElementById("copy-pdf-diff-memo-btn")?.classList.add("hidden");
   bundleVerifySeq++;
+  state.ixbrlResult = null;
   document.getElementById("bundle-verify-panel")?.classList.add("hidden");
+  document.getElementById("ixbrl-facts-view")?.classList.add("hidden");
+  document.getElementById("pdf-canvas-wrap")?.classList.remove("hidden");
   state.xlsxRowWindowStart = 1;
   state.xlsxColWindowStart = 1;
   state.signOffs = [];
@@ -1214,7 +1225,102 @@ function recomputeReportAndRender(): void {
   renderFindingsList(report);
   renderActiveProof(report);
   renderPackHighlights();
-  void renderPdfCanvasAndBoxes();
+  // RT11-15: Keep #ixbrl-facts-view synced on materiality/rounding/recipe changes!
+  if (state.ixbrlResult) {
+    renderIxbrlFactsPane(state.ixbrlResult, report);
+    const svg = document.getElementById("laser-svg");
+    if (svg) clearChildren(svg);
+  } else {
+    void renderPdfCanvasAndBoxes();
+  }
+}
+
+/** RT11-16: Render consolidated iXBRL facts table with (label, period, valueMicro) exact tie-out matching! */
+function renderIxbrlFactsPane(ixRes: IxbrlParseResult, report: CrossfootReport): void {
+  const view = document.getElementById("ixbrl-facts-view");
+  const canvasWrap = document.getElementById("pdf-canvas-wrap");
+  if (!view || !canvasWrap) return;
+  canvasWrap.classList.add("hidden");
+  view.classList.remove("hidden");
+  clearChildren(view);
+
+  const head = el("div", "ixbrl-header");
+  head.appendChild(
+    el(
+      "strong",
+      undefined,
+      `SEC/ESEF Inline XBRL: ${ixRes.fileName} (${ixRes.facts.length} facts · ${ixRes.asDocumentModel.allNumericCells.length} consolidated · ${ixRes.tagFindings.length} tag finding(s))`,
+    ),
+  );
+  view.appendChild(head);
+
+  if (ixRes.tagFindings.length > 0) {
+    const alertBox = el("div", "ixbrl-tag-alerts");
+    for (const tf of ixRes.tagFindings) {
+      const cls = tf.severity === "RED" ? "ixbrl-tag-alert" : "ixbrl-tag-alert ixbrl-tag-alert-amber";
+      alertBox.appendChild(el("div", cls, `[${tf.severity}] ${tf.kind}: ${tf.detail}`));
+    }
+    view.appendChild(alertBox);
+  }
+
+  const tbl = el("table", "ixbrl-table");
+  const thead = el("thead");
+  const htr = el("tr");
+  for (const h of ["Line Item", "XBRL Concept", "Period", "Displayed", "Scale / Decimals", "Tie-Out"]) {
+    htr.appendChild(el("th", undefined, h));
+  }
+  thead.appendChild(htr);
+  tbl.appendChild(thead);
+
+  const tbody = el("tbody");
+  const consolidated = ixRes.facts.filter((f) => !f.isDimensional);
+  const usedTieIds = new Set<string>();
+  for (const f of consolidated.slice(0, 200)) {
+    const tr = el("tr", "ixbrl-row-clickable");
+    const normLbl = normalizeFinancialLabel(f.humanLabel);
+    const normPer = normalizePeriodKey(f.periodLabel);
+    // RT11-16: Match strictly by (label, period, valueMicro) first so multi-period & duplicate facts never collide!
+    const matchedTie =
+      report.tieOuts.find(
+        (t) =>
+          !usedTieIds.has(t.id) &&
+          normalizeFinancialLabel(t.label) === normLbl &&
+          normalizePeriodKey(t.period) === normPer &&
+          t.pdfValueMicro === f.valueMicro,
+      ) ??
+      report.tieOuts.find(
+        (t) =>
+          !usedTieIds.has(t.id) &&
+          normalizeFinancialLabel(t.label) === normLbl &&
+          normalizePeriodKey(t.period) === normPer,
+      );
+    if (matchedTie) usedTieIds.add(matchedTie.id);
+
+    tr.appendChild(el("td", undefined, f.humanLabel));
+    tr.appendChild(el("td", "mono-sm", f.name));
+    tr.appendChild(el("td", "mono-sm", f.periodLabel));
+    tr.appendChild(el("td", "mono-sm", f.sign === "-" ? `(${f.rawText})` : f.rawText));
+    tr.appendChild(el("td", "mono-sm", `10^${f.scale} / dec=${f.decimals ?? "—"}`));
+    const statusCell = el("td");
+    if (matchedTie) {
+      const bCls =
+        matchedTie.severity === "RED"
+          ? "badge badge-red"
+          : matchedTie.severity === "AMBER"
+            ? "badge badge-amber"
+            : "badge badge-green";
+      statusCell.appendChild(el("span", bCls, matchedTie.severity));
+      tr.addEventListener("click", () => {
+        selectFinding(matchedTie.id);
+      });
+    } else {
+      statusCell.appendChild(el("span", "mono-sm", "—"));
+    }
+    tr.appendChild(statusCell);
+    tbody.appendChild(tr);
+  }
+  tbl.appendChild(tbody);
+  view.appendChild(tbl);
 }
 
 function renderSummaryAndWarnings(report: CrossfootReport): void {
@@ -2289,7 +2395,10 @@ function resetByodSessionState(): void {
   document.getElementById("export-pdf-diff-xlsx-btn")?.classList.add("hidden");
   document.getElementById("copy-pdf-diff-memo-btn")?.classList.add("hidden");
   bundleVerifySeq++;
+  state.ixbrlResult = null;
   document.getElementById("bundle-verify-panel")?.classList.add("hidden");
+  document.getElementById("ixbrl-facts-view")?.classList.add("hidden");
+  document.getElementById("pdf-canvas-wrap")?.classList.remove("hidden");
   state.xlsxRowWindowStart = 1;
   state.xlsxColWindowStart = 1;
   state.signOffs = [];
@@ -2602,8 +2711,30 @@ function wireEvents(): void {
       showErrorBanner(`Spreadsheet exceeds 25 MB client-side safety limit (${(file.size / 1048576).toFixed(1)} MB).`);
       return;
     }
+    // RT11-14: Preserve active Inline XBRL filing when user uploads a new .xlsx/.csv model!
+    const activeIx = state.ixbrlResult;
+    const nextBytes = new Uint8Array(await file.arrayBuffer());
+    if (activeIx && !state.pdfBytes) {
+      const seq = ++loadSeq;
+      try {
+        const isCsv = file.name.toLowerCase().endsWith(".csv") || file.name.toLowerCase().endsWith(".tsv");
+        const nextModel = isCsv
+          ? await parseCsvWorkbook(new TextDecoder("utf-8").decode(nextBytes), file.name)
+          : await parseXlsxBytes(nextBytes, file.name);
+        if (seq !== loadSeq) return;
+        state.xlsxBytes = nextBytes;
+        state.xlsxModel = nextModel;
+        state.activeSheetName = nextModel.sheets[0]?.name ?? "";
+        state.activeFindingId = null;
+        state.signOffs = [];
+        recomputeReportAndRender();
+      } catch (err) {
+        showErrorBanner(`Failed to parse spreadsheet: ${err instanceof Error ? err.message : String(err)}`);
+      }
+      return;
+    }
     resetByodSessionState();
-    state.xlsxBytes = new Uint8Array(await file.arrayBuffer());
+    state.xlsxBytes = nextBytes;
     await ingestCurrentBinaries(state.pdfModel?.fileName ?? "document.pdf", file.name, "AUTO");
   });
 
@@ -2676,7 +2807,11 @@ function wireEvents(): void {
 
   // v1.7.0: 1-Click Complete Tamper-Evident Audit Workpaper Bundle (.zip — RT7-03 deep snapshot + syncEngagement!)
   document.getElementById("export-bundle-zip-btn")?.addEventListener("click", async (ev) => {
-    if (!state.report || !state.pdfBytes || !state.xlsxBytes || !state.xlsxModel) return;
+    if (!state.report || !state.xlsxBytes || !state.xlsxModel) return;
+    if (!state.pdfBytes) {
+      showErrorBanner("Workpaper .zip bundle requires a PDF source document. In iXBRL mode, export Audited .xlsx, SARIF 2.1.0, Offline .html, or Copy Exec Memo.");
+      return;
+    }
     // RT7-03: Sync engagement DOM inputs & deep-clone mutable report fields BEFORE first await!
     state.engagement = {
       clientName: (document.getElementById("eng-client") as HTMLInputElement | null)?.value.trim() || undefined,
@@ -2805,6 +2940,102 @@ function wireEvents(): void {
       titleEl.style.color = "#b91c1c";
       bodyEl.appendChild(el("div", "mono-sm", err instanceof Error ? err.message : String(err)));
     }
+  });
+
+  // v2.1.0: Browser-Native SEC/ESEF Inline XBRL (.htm/.xhtml) Drop + Instant SEC 10-K iXBRL Demo (RT11-15 hardened!)
+  const loadIxbrlAndAudit = async (ixBytes: Uint8Array, ixFileName: string, xlsxBytesOverride?: Uint8Array, xlsxNameOverride?: string) => {
+    const seq = ++loadSeq;
+    hideErrorBanner();
+    resetByodSessionState();
+    try {
+      const ixRes = await parseInlineXbrlBytes(ixBytes, ixFileName, {
+        locale: "AUTO",
+        roundingMode: state.roundingMode,
+      });
+      if (seq !== loadSeq) return;
+      if (xlsxBytesOverride && xlsxNameOverride) {
+        const parsedXlsx = await parseXlsxBytes(xlsxBytesOverride, xlsxNameOverride);
+        if (seq !== loadSeq) return;
+        state.xlsxBytes = xlsxBytesOverride;
+        state.xlsxModel = parsedXlsx;
+      }
+      if (!state.xlsxModel) {
+        showErrorBanner("Upload an Excel (.xlsx/.csv) model to tie this iXBRL filing against.");
+        return;
+      }
+      // RT11-15: Properly cancel render task & destroy active PDFDocumentProxy before clearing PDF state!
+      if (activeRenderTask) {
+        try {
+          activeRenderTask.cancel();
+        } catch {
+          /* ignore */
+        }
+        activeRenderTask = null;
+      }
+      if (activePdfDoc) {
+        try {
+          await activePdfDoc.destroy();
+        } catch {
+          /* ignore */
+        }
+        activePdfDoc = null;
+      }
+      if (seq !== loadSeq) return;
+      state.pdfBytes = null;
+      state.pdfModel = ixRes.asDocumentModel;
+      state.ixbrlResult = ixRes;
+      state.activeSheetName = state.xlsxModel.sheets[0]?.name ?? "";
+      state.activePage = 1;
+      state.activeFindingId = null;
+      recomputeReportAndRender();
+      const pgLabel = document.getElementById("pdf-page-label");
+      if (pgLabel) pgLabel.textContent = "iXBRL View";
+    } catch (err) {
+      showErrorBanner(`iXBRL parse failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  };
+
+  document.getElementById("upload-ixbrl")?.addEventListener("change", async (ev) => {
+    const inp = ev.target as HTMLInputElement;
+    const file = inp.files?.[0];
+    inp.value = "";
+    if (!file) return;
+    if (file.size > 25 * 1024 * 1024) {
+      showErrorBanner("iXBRL file exceeds 25 MB safety limit.");
+      return;
+    }
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    await loadIxbrlAndAudit(bytes, file.name);
+  });
+
+  document.getElementById("demo-ixbrl-btn")?.addEventListener("click", async () => {
+    const demoHtml = `<!DOCTYPE html>
+<html xmlns:ix="http://www.xbrl.org/2013/inlineXBRL" xmlns:xbrli="http://www.xbrl.org/2003/instance">
+<body>
+  <xbrli:context id="c_fy25"><xbrli:period><xbrli:startDate>2025-01-01</xbrli:startDate><xbrli:endDate>2025-12-31</xbrli:endDate></xbrli:period></xbrli:context>
+  <xbrli:context id="c_inst25"><xbrli:period><xbrli:instant>2025-12-31</xbrli:instant></xbrli:period></xbrli:context>
+  <xbrli:unit id="usd"><xbrli:measure>iso4217:USD</xbrli:measure></xbrli:unit>
+  <ix:nonFraction name="us-gaap:Revenues" contextRef="c_fy25" unitRef="usd" scale="6" decimals="-5">148.2</ix:nonFraction>
+  <ix:nonFraction name="us-gaap:GrossProfit" contextRef="c_fy25" unitRef="usd" scale="6" decimals="-5">109.5</ix:nonFraction>
+  <ix:nonFraction name="us-gaap:OperatingIncomeLoss" contextRef="c_fy25" unitRef="usd" scale="6" decimals="-5">24.8</ix:nonFraction>
+  <ix:nonFraction name="us-gaap:NetIncomeLoss" contextRef="c_fy25" unitRef="usd" scale="6" decimals="-5" sign="-">8.4</ix:nonFraction>
+  <ix:nonFraction name="us-gaap:CashAndCashEquivalentsAtCarryingValue" contextRef="c_inst25" unitRef="usd" scale="6" decimals="-5">62.0</ix:nonFraction>
+  <ix:nonFraction name="us-gaap:OperatingIncomeLoss" contextRef="c_fy25" unitRef="usd" scale="6" decimals="-5">21.0</ix:nonFraction>
+</body></html>`;
+    const demoXlsx = buildCleanXlsxBytes([
+      {
+        name: "Consolidated_10K",
+        rows: [
+          ["Line Item", "FY 2025"],
+          ["Total Revenue", 148_200_000],
+          ["Gross Profit", 104_500_000], // Seeded $5.0M RED break vs 10-K iXBRL!
+          ["Operating Income", 24_800_000],
+          ["Net Income", -8_400_000],
+          ["Cash and Cash Equivalents", 62_000_000],
+        ],
+      },
+    ]);
+    await loadIxbrlAndAudit(new TextEncoder().encode(demoHtml), "Meridian_FY2025_10K_iXBRL.htm", demoXlsx, "Meridian_10K_TieOut_Model.xlsx");
   });
 
   // v1.9.0: SARIF 2.1.0 CI / GitHub Code Scanning Export
@@ -3478,7 +3709,11 @@ function wireEvents(): void {
   });
 
   document.getElementById("export-pdf-btn")?.addEventListener("click", async () => {
-    if (!state.pdfBytes || !state.report) return;
+    if (!state.report) return;
+    if (!state.pdfBytes) {
+      showErrorBanner("Tickmarked PDF export requires a PDF source document (in iXBRL mode, use Audited .xlsx, SARIF 2.1.0, or Offline .html).");
+      return;
+    }
     try {
       const out = await exportTickmarkedPdf(state.pdfBytes, state.report);
       triggerDownload(out, `Crossfoot_Tickmarked_${state.report.pdfFileName}`, "application/pdf");
