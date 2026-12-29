@@ -34,6 +34,7 @@ import {
   buildPdfDiffMarkdown,
   buildRevRecAuditMemoMarkdown,
   buildTaxProvisionMemoMarkdown,
+  buildSbcAuditMemoMarkdown,
   buildSaasAuditMemoMarkdown,
   buildSignOffLedgerCsv,
   buildValuationMemoMarkdown,
@@ -69,6 +70,7 @@ import {
   runMergerModelAudit,
   runRevRecAudit,
   runTaxProvisionAudit,
+  runSbcAudit,
   runSaasCohortAudit,
   runThreeStatementModelAudit,
   runValuationAudit,
@@ -96,6 +98,7 @@ import {
   type PeriodVarianceBridgeReport,
   type RevRecAuditReport,
   type TaxProvisionAuditReport,
+  type SbcAuditReport,
   type ReviewerSignOff,
   type RoundingMode,
   type SaasCohortAuditReport,
@@ -125,6 +128,7 @@ import {
   exportPdfDiffXlsx,
   exportRevRecAuditXlsx,
   exportTaxProvisionAuditXlsx,
+  exportSbcAuditXlsx,
   exportSaasCohortAuditXlsx,
   exportSensitivityXlsx,
   exportSurgicalAuditedXlsx,
@@ -243,6 +247,7 @@ interface StudioState {
   leaseReport: LeaseAuditReport | null;
   revRecReport: RevRecAuditReport | null;
   taxReport: TaxProvisionAuditReport | null;
+  sbcReport: SbcAuditReport | null;
   dealRoomReport: DealRoomDiligenceReport | null;
   activeExcelRiskKind: string | null;
   excelRiskCursor: number;
@@ -304,6 +309,7 @@ const state: StudioState = {
   leaseReport: null,
   revRecReport: null,
   taxReport: null,
+  sbcReport: null,
   dealRoomReport: null,
   activeExcelRiskKind: null,
   excelRiskCursor: 0,
@@ -1433,6 +1439,12 @@ function recomputeReportAndRender(): void {
     recomputeAndRenderTaxPanel();
   } else {
     state.taxReport = null;
+  }
+  const sbcPanel = document.getElementById("sbc-panel");
+  if (sbcPanel && !sbcPanel.classList.contains("hidden")) {
+    recomputeAndRenderSbcPanel();
+  } else {
+    state.sbcReport = null;
   }
   const drPanel = document.getElementById("dealroom-panel");
   if (drPanel && !drPanel.classList.contains("hidden")) {
@@ -4176,6 +4188,7 @@ function wireEvents(): void {
   wireLeasePanelEvents();
   wireRevRecPanelEvents();
   wireTaxPanelEvents();
+  wireSbcPanelEvents();
   wireDealRoomPanelEvents();
   wireManualSnipDrag();
 }
@@ -4199,6 +4212,7 @@ function resetSensitivityAndRiskUi(): void {
   state.leaseReport = null;
   state.revRecReport = null;
   state.taxReport = null;
+  state.sbcReport = null;
   state.dealRoomReport = null;
   lastSensWorkbookFileName = "";
   const sensPanel = document.getElementById("sensitivity-panel");
@@ -4246,6 +4260,8 @@ function resetSensitivityAndRiskUi(): void {
   document.getElementById("open-revrec-btn")?.setAttribute("aria-expanded", "false");
   document.getElementById("tax-panel")?.classList.add("hidden");
   document.getElementById("open-tax-btn")?.setAttribute("aria-expanded", "false");
+  document.getElementById("sbc-panel")?.classList.add("hidden");
+  document.getElementById("open-sbc-btn")?.setAttribute("aria-expanded", "false");
   document.getElementById("dealroom-panel")?.classList.add("hidden");
   document.getElementById("open-dealroom-btn")?.setAttribute("aria-expanded", "false");
   clearSensitivityOutputsDom();
@@ -7523,6 +7539,211 @@ function wireTaxPanelEvents(): void {
       }, 2000);
     } catch {
       showErrorBanner("Clipboard write blocked by browser — download Tax Audit .xlsx instead.");
+    }
+  });
+}
+
+// ── v3.8.0: Interactive ASC 718 / IFRS 2 Stock-Based Compensation & Black-Scholes Audit Drawer (ZERO innerHTML!) ──
+function recomputeAndRenderSbcPanel(): void {
+  if (!state.pdfModel && !state.xlsxModel) return;
+  const matDollars = Number(state.materialityMicro) / Number(DECIMAL_SCALE);
+  const report = runSbcAudit(
+    { xlsxModel: state.xlsxModel ?? undefined, pdfModel: state.pdfModel ?? undefined },
+    { materiality: state.materialityMicro > 0n ? matDollars : undefined },
+  );
+  state.sbcReport = report;
+
+  const summaryEl = document.getElementById("sbc-summary");
+  const grid = document.getElementById("sbc-summary-grid");
+  const tbody = document.getElementById("sbc-checks-tbody");
+  const expBtn = document.getElementById("sbc-export-xlsx-btn") as HTMLButtonElement | null;
+  const copyBtn = document.getElementById("sbc-copy-md-btn") as HTMLButtonElement | null;
+  if (expBtn) expBtn.disabled = report.overallStatus === "INCOMPLETE";
+  if (copyBtn) copyBtn.disabled = report.overallStatus === "INCOMPLETE";
+
+  if (summaryEl) {
+    summaryEl.textContent =
+      report.overallStatus === "INCOMPLETE"
+        ? report.warnings[0] ?? "Load an ASC 718 / IFRS 2 stock-based compensation or Black-Scholes grant workbook."
+        : `${report.currency} · ${report.overallStatus} · ${report.metrics.standardLabel} · ${report.passCount} Pass · ${report.warningCount} Warn · ${report.failCount} Fail`;
+  }
+
+  if (grid) {
+    clearChildren(grid);
+    const sym = report.currency === "EUR" ? "€" : report.currency === "GBP" ? "£" : "$";
+    const fmtM = (v?: number) => {
+      if (v === undefined) return "—";
+      const abs = Math.abs(v);
+      if (abs < 0.005) return `${sym}0.00`;
+      const sign = v < 0 ? "-" : "";
+      if (abs < 1000) return `${sign}${sym}${abs.toFixed(2)}`;
+      return `${sign}${sym}${Math.round(abs).toLocaleString("en-US")}`;
+    };
+    const fmtSh = (v?: number) => (v !== undefined ? Math.round(v).toLocaleString("en-US") : "—");
+    const m = report.metrics;
+    const cards: Array<{ name: string; status: "PASS" | "BREACH" | "AMBIGUOUS_ROUNDING"; badge: string; lines: string[] }> = [];
+
+    if (report.checks.some((c) => c.kind === "SBC_EVAL_ERROR")) {
+      const errCount = report.checks.filter((c) => c.kind === "SBC_EVAL_ERROR").length;
+      cards.push({
+        name: "Formula Evaluation Errors",
+        status: "BREACH",
+        badge: "BREAK",
+        lines: [`${errCount} cell(s) evaluated to Excel error — sign-off halted.`],
+      });
+    }
+    const fvKinds = new Set(["SBC_BS_FAIR_VALUE_PROOF", "SBC_WAEP_INTRINSIC_VALUE"]);
+    if (m.latestFairValuePerOption !== undefined || m.latestWaep !== undefined || report.checks.some((c) => fvKinds.has(c.kind))) {
+      const fail = report.checks.some((c) => fvKinds.has(c.kind) && c.status === "FAIL");
+      const warn = !fail && report.checks.some((c) => fvKinds.has(c.kind) && c.status === "WARNING");
+      cards.push({
+        name: `Black-Scholes Valuation (${m.latestPeriod ?? `${m.periodCount}p`})`,
+        status: fail ? "BREACH" : warn ? "AMBIGUOUS_ROUNDING" : "PASS",
+        badge: fail ? "BREAK" : warn ? "REVIEW" : "TIED",
+        lines: [
+          `Grant-Date FV / Option: ${fmtM(m.latestFairValuePerOption)}`,
+          `WAEP / Volatility: ${fmtM(m.latestWaep)} · ${m.latestExpectedVolatility !== undefined ? `${(m.latestExpectedVolatility * 100).toFixed(1)}%` : "—"}`,
+          `Aggregate Intrinsic Value: ${fmtM(m.latestAggregateIntrinsicValue)}`,
+        ],
+      });
+    }
+    if (m.latestEndingOutstanding !== undefined || report.checks.some((c) => c.kind === "SBC_GRANT_ROLLFORWARD")) {
+      const fail = report.checks.some((c) => c.kind === "SBC_GRANT_ROLLFORWARD" && c.status === "FAIL");
+      cards.push({
+        name: "Option / RSU Activity Rollforward",
+        status: fail ? "BREACH" : "PASS",
+        badge: fail ? "BREAK" : "TIED",
+        lines: [
+          `Periods Audited: ${m.periodCount}`,
+          `Ending Outstanding: ${fmtSh(m.latestEndingOutstanding)}`,
+        ],
+      });
+    }
+    const expKinds = new Set(["SBC_EXPENSE_AMORTIZATION", "SBC_UNRECOGNIZED_ROLLFORWARD"]);
+    if (m.latestTotalSbcExpense !== undefined || m.latestEndingUnrecognizedComp !== undefined || report.checks.some((c) => expKinds.has(c.kind))) {
+      const fail = report.checks.some((c) => expKinds.has(c.kind) && c.status === "FAIL");
+      const warn = !fail && report.checks.some((c) => expKinds.has(c.kind) && c.status === "WARNING");
+      cards.push({
+        name: "SBC Expense & Unrecognized Cost",
+        status: fail ? "BREACH" : warn ? "AMBIGUOUS_ROUNDING" : "PASS",
+        badge: fail ? "BREAK" : warn ? "REVIEW" : "TIED",
+        lines: [
+          `Total SBC Expense: ${fmtM(m.latestTotalSbcExpense)}`,
+          `Ending Unrecognized Comp: ${fmtM(m.latestEndingUnrecognizedComp)}`,
+        ],
+      });
+    }
+    for (const c of cards) {
+      const card = el("div", `cov-card cov-${c.status}`);
+      const head = el("div", "cov-card-head");
+      head.appendChild(el("span", "cov-name", c.name));
+      const pillClass =
+        c.status === "BREACH"
+          ? "sev-pill sev-pill-RED"
+          : c.status === "AMBIGUOUS_ROUNDING"
+            ? "sev-pill sev-pill-AMBER"
+            : "sev-pill sev-pill-GREEN";
+      head.appendChild(el("span", pillClass, c.badge));
+      card.appendChild(head);
+      for (const l of c.lines) card.appendChild(el("div", "cov-detail mono-sm", l));
+      grid.appendChild(card);
+    }
+    for (const w of report.warnings) grid.appendChild(el("div", "rollover-item", `⚠ ${w}`));
+  }
+
+  if (tbody) {
+    clearChildren(tbody);
+    if (report.checks.length === 0) {
+      const tr = el("tr");
+      const td = el("td", "mono-sm", "No ASC 718 / IFRS 2 checks triggered for this workbook.");
+      td.colSpan = 6;
+      tr.appendChild(td);
+      tbody.appendChild(tr);
+      return;
+    }
+    for (const c of report.checks) {
+      const tr = el("tr");
+      tr.appendChild(el("td", "mono-sm", c.id));
+      const titleTd = el("td");
+      titleTd.appendChild(el("strong", undefined, c.title));
+      titleTd.appendChild(el("div", "mono-sm", c.detail));
+      tr.appendChild(titleTd);
+      tr.appendChild(el("td", "mono-sm", c.formattedExpected ?? "—"));
+      tr.appendChild(el("td", "mono-sm", c.formattedActual ?? "—"));
+      const refsTd = el("td", "mono-sm");
+      if (c.refs.length === 0) {
+        refsTd.textContent = "—";
+      } else {
+        for (const r of c.refs) {
+          const btn = el("button", "mini-btn", `${r.sheet}!${r.address}`);
+          btn.type = "button";
+          btn.addEventListener("click", () => jumpToWorkbookCell(r.sheet, r.address));
+          refsTd.appendChild(btn);
+        }
+      }
+      tr.appendChild(refsTd);
+      const pillCls =
+        c.status === "FAIL" ? "sev-pill sev-pill-RED" : c.status === "WARNING" ? "sev-pill sev-pill-AMBER" : "sev-pill sev-pill-GREEN";
+      const stTd = el("td");
+      stTd.appendChild(el("span", pillCls, c.status));
+      tr.appendChild(stTd);
+      tbody.appendChild(tr);
+    }
+  }
+}
+
+function wireSbcPanelEvents(): void {
+  const openBtn = document.getElementById("open-sbc-btn");
+  const closeBtn = document.getElementById("close-sbc-btn");
+  const panel = document.getElementById("sbc-panel");
+  const exportXlsxBtn = document.getElementById("sbc-export-xlsx-btn");
+  const copyMdBtn = document.getElementById("sbc-copy-md-btn");
+  let copyTimer: ReturnType<typeof setTimeout> | null = null;
+
+  openBtn?.addEventListener("click", () => {
+    if (!panel || (!state.pdfModel && !state.xlsxModel)) return;
+    if (!panel.classList.contains("hidden")) {
+      panel.classList.add("hidden");
+      openBtn.setAttribute("aria-expanded", "false");
+      return;
+    }
+    panel.classList.remove("hidden");
+    openBtn.setAttribute("aria-expanded", "true");
+    recomputeAndRenderSbcPanel();
+    panel.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  });
+  closeBtn?.addEventListener("click", () => {
+    panel?.classList.add("hidden");
+    openBtn?.setAttribute("aria-expanded", "false");
+  });
+  exportXlsxBtn?.addEventListener("click", () => {
+    if (!state.sbcReport) recomputeAndRenderSbcPanel();
+    if (!state.sbcReport || state.sbcReport.overallStatus === "INCOMPLETE") return;
+    try {
+      const bytes = exportSbcAuditXlsx(state.sbcReport, state.engagement);
+      const base = state.sbcReport.sourceName.replace(/[^A-Za-z0-9._-]+/g, "_").slice(0, 48);
+      triggerDownload(
+        bytes,
+        `Crossfoot_SBC_ASC718_${base}.xlsx`,
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      );
+    } catch (err) {
+      showErrorBanner(`SBC Audit .xlsx export failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  });
+  copyMdBtn?.addEventListener("click", async () => {
+    if (!state.sbcReport) recomputeAndRenderSbcPanel();
+    if (!state.sbcReport || state.sbcReport.overallStatus === "INCOMPLETE") return;
+    const md = buildSbcAuditMemoMarkdown(state.sbcReport, state.engagement).replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, "?");
+    try {
+      await navigator.clipboard.writeText(md);
+      copyMdBtn.textContent = "Copied Memo ✓";
+      if (copyTimer) clearTimeout(copyTimer);
+      copyTimer = setTimeout(() => {
+        copyMdBtn.textContent = "Copy SBC Memo";
+      }, 2000);
+    } catch {
+      showErrorBanner("Clipboard write blocked by browser — download SBC Audit .xlsx instead.");
     }
   });
 }

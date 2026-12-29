@@ -25,6 +25,7 @@ import {
   type LeaseAuditReport,
   type RevRecAuditReport,
   type TaxProvisionAuditReport,
+  type SbcAuditReport,
   type SaasCohortAuditReport,
   type EngagementMetadata,
   type ForensicAuditReport,
@@ -2239,5 +2240,132 @@ export function exportTaxProvisionAuditXlsx(
   return buildCleanXlsxBytes([
     { name: "_Crossfoot_Tax_Audit", rows: auditRows },
     { name: "_Crossfoot_Tax_Schedule", rows: scheduleRows },
+  ]);
+}
+
+/** v3.8.0: Export ASC 718 / IFRS 2 Stock-Based Compensation & Black-Scholes Audit `.xlsx` with live `=COUNTIF`! */
+export function exportSbcAuditXlsx(
+  report: SbcAuditReport,
+  engagement?: EngagementMetadata,
+): Uint8Array {
+  const clip = (s: string) => (s.length > 32000 ? `${s.slice(0, 31997)}...` : s);
+  const checkRows: SimpleSheetInput["rows"] = report.checks.map((c) => [
+    clip(c.id),
+    clip(c.kind),
+    clip(c.period ?? "—"),
+    clip(c.title),
+    clip(c.formattedExpected ?? "—"),
+    clip(c.formattedActual ?? "—"),
+    c.status,
+    clip(c.refs.map((r) => `${r.sheet}!${r.address}`).join(", ")),
+    clip(c.detail),
+  ]);
+  const lastCheckRow = 4 + checkRows.length;
+
+  const auditRows: SimpleSheetInput["rows"] = [
+    [
+      "Crossfoot ASC 718 / IFRS 2 Stock-Based Compensation & Black-Scholes Audit",
+      clip(engagement?.clientName ?? report.sourceName),
+      report.metrics.standardLabel,
+      report.currency,
+      report.overallStatus,
+      report.evaluatedAtIso,
+    ],
+    [
+      "Passed Checks",
+      lastCheckRow >= 5 ? { formula: `=COUNTIF(G5:G${lastCheckRow},"PASS")`, cachedValue: report.passCount } : 0,
+      "Warnings",
+      lastCheckRow >= 5 ? { formula: `=COUNTIF(G5:G${lastCheckRow},"WARNING")`, cachedValue: report.warningCount } : 0,
+      "Failed Checks",
+      lastCheckRow >= 5 ? { formula: `=COUNTIF(G5:G${lastCheckRow},"FAIL")`, cachedValue: report.failCount } : 0,
+    ],
+    [],
+    ["ID", "Kind", "Period", "Check", "Expected", "Actual", "Status", "Cells", "Detail"],
+    ...checkRows,
+    ...(report.warnings.length > 0 ? [[], ["Warnings"], ...report.warnings.map((w) => [clip(w)])] : []),
+  ];
+
+  const numCell = (v?: number) =>
+    v !== undefined ? (report.currency === "USD" ? { value: v, styleIdx: 1 } : v) : null;
+  const pctCell = (v?: number) => (v !== undefined ? { value: v, styleIdx: 2 } : null);
+  const plainNum = (v?: number) => (v !== undefined ? v : null);
+
+  const scheduleRows: SimpleSheetInput["rows"] = [
+    [
+      "ASC 718 / IFRS 2 Stock-Based Compensation, Black-Scholes & Rollforward Schedule",
+      clip(engagement?.clientName ?? report.sourceName),
+      report.currency,
+    ],
+    [],
+    [
+      "Period",
+      "Beg Outstanding",
+      "Granted",
+      "Exercised/Vested",
+      "Forfeited",
+      "Expired/Cancelled",
+      "End Outstanding",
+      "Exercisable End",
+      "Stock Price",
+      "Exercise Price / WAEP",
+      "Expected Term (Yrs)",
+      "Volatility",
+      "Risk-Free Rate",
+      "Dividend Yield",
+      "FV / Option",
+      "Total Grant FV",
+      "Vesting Years",
+      "Forfeiture Rate",
+      "COGS SBC",
+      "R&D SBC",
+      "S&M SBC",
+      "G&A SBC",
+      "Other Dept SBC",
+      "Total SBC Expense",
+      "Beg Unrecognized",
+      "New Grants Unrec",
+      "Forfeited Unrec",
+      "End Unrecognized",
+      "Remaining Years",
+      "Aggregate Intrinsic Value",
+    ],
+    ...report.schedule.map((s) => [
+      clip(s.period),
+      plainNum(s.begOutstanding),
+      plainNum(s.granted),
+      plainNum(s.exercisedOrVested),
+      plainNum(s.forfeited),
+      plainNum(s.expiredOrCancelled),
+      plainNum(s.endOutstanding),
+      plainNum(s.exercisableOrVestedEnd),
+      // RT28-12: Preserve decimal precision on per-share prices (avoid integer `$#,##0` styleIdx 1 rounding `$9.63` -> `$10`!)
+      plainNum(s.stockPrice),
+      plainNum(s.exercisePriceWaep),
+      plainNum(s.expectedTermYears),
+      pctCell(s.expectedVolatility),
+      pctCell(s.riskFreeRate),
+      pctCell(s.dividendYield),
+      plainNum(s.grantDateFairValuePerShare),
+      numCell(s.totalGrantDateFairValue),
+      plainNum(s.vestingPeriodYears),
+      pctCell(s.forfeitureRate),
+      numCell(s.sbcCogs),
+      numCell(s.sbcRd),
+      numCell(s.sbcSm),
+      numCell(s.sbcGa),
+      numCell(s.sbcOtherDept),
+      numCell(s.totalSbcExpense),
+      numCell(s.begUnrecognizedComp),
+      numCell(s.newGrantsUnrecComp),
+      numCell(s.forfeitedUnrecComp),
+      numCell(s.endUnrecognizedComp),
+      plainNum(s.weightedAvgRemainingYears),
+      numCell(s.aggregateIntrinsicValue),
+    ]),
+  ];
+
+  return buildCleanXlsxBytes([
+    { name: "_Crossfoot_SBC_Audit", rows: auditRows },
+    { name: "_Crossfoot_SBC_Schedule", rows: scheduleRows },
   ]);
 }

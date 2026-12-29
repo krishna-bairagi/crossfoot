@@ -599,6 +599,17 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
             ["DOLLARFR_16", { formula: "=DOLLARFR(1.25,16)" }],
             ["CHISQ_INV_RT", { formula: "=CHISQ.INV.RT(0.05,10)" }],
             ["FORECAST_ETS_8", { formula: "=FORECAST.ETS(8,Data!T1:T4,Data!S1:S4,0)" }],
+            // v3.8.0: +10 Live LibreOffice Calc rows (500 -> 510 LIVE CALC ROWS across 500 canonical institutional functions!!)
+            ["BAHT_1M", { formula: "=BAHTTEXT(1000000)" }],
+            ["BAHT_075", { formula: "=BAHTTEXT(0.75)" }],
+            ["EURO_SIT_EUR", { formula: '=EUROCONVERT(1000,"SIT","EUR")' }],
+            ["EURO_CYP_EUR", { formula: '=EUROCONVERT(100,"CYP","EUR")' }],
+            ["EURO_MTL_EUR", { formula: '=EUROCONVERT(100,"MTL","EUR")' }],
+            ["EURO_SKK_EUR", { formula: '=EUROCONVERT(1000,"SKK","EUR")' }],
+            ["EURO_EEK_EUR", { formula: '=EUROCONVERT(1000,"EEK","EUR")' }],
+            ["EURO_LVL_EUR", { formula: '=EUROCONVERT(100,"LVL","EUR")' }],
+            ["EURO_LTL_EUR", { formula: '=EUROCONVERT(100,"LTL","EUR")' }],
+            ["EURO_HRK_EUR", { formula: '=EUROCONVERT(100,"HRK","EUR")' }],
           ],
         },
       ]);
@@ -1156,6 +1167,17 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
         499: 1.04, // DOLLARFR(1.25, 16)
         500: 18.307038053275146, // CHISQ.INV.RT(0.05, 10)
         501: 240, // FORECAST.ETS(8, [100,120,140,160], [1,2,3,4], 0)
+        // v3.8.0: +10 Live LibreOffice Calc rows (500 -> 510 LIVE CALC ROWS!)
+        502: "หนึ่งล้านบาทถ้วน", // BAHTTEXT(1000000)
+        503: "เจ็ดสิบห้าสตางค์", // BAHTTEXT(0.75)
+        504: 4.17, // EUROCONVERT(1000, "SIT", "EUR")
+        505: 170.86, // EUROCONVERT(100, "CYP", "EUR")
+        506: 232.94, // EUROCONVERT(100, "MTL", "EUR")
+        507: 33.19, // EUROCONVERT(1000, "SKK", "EUR")
+        508: 63.91, // EUROCONVERT(1000, "EEK", "EUR")
+        509: 142.29, // EUROCONVERT(100, "LVL", "EUR")
+        510: 28.96, // EUROCONVERT(100, "LTL", "EUR")
+        511: 13.27, // EUROCONVERT(100, "HRK", "EUR")
       };
 
       const parsedLocal = await parseXlsxBytes(rawBytes, "local.xlsx");

@@ -539,7 +539,7 @@ export function parseFormulaAst(formula: string): { ast?: ExprNode; unsupportedR
         const args = parseArgListAfterOpenParen();
         const fnName = normalizePricingAddinName(
           tok.value
-            .replace(/^(?:_xlfn\.(?:_xlws\.)?)?(?:org\.libreoffice\.|com\.sun\.star\.sheet\.addin\.pricingfunctions\.)?/i, "")
+            .replace(/^(?:_xlfn\.(?:_xlws\.)?)?(?:org\.(?:libreoffice|openoffice)\.|com\.sun\.star\.sheet\.addin\.(?:pricingfunctions|datefunctions)\.)?/i, "")
             .toUpperCase(),
         );
         let node: ExprNode = { kind: "call", fn: fnName, args };
@@ -8485,6 +8485,8 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       if (!Number.isFinite(rawN) || !Number.isFinite(p) || !Number.isFinite(rawS1) || !Number.isFinite(rawS2)) {
         return { status: "ERROR", errorCode: "#NUM!" };
       }
+      // RT28-10: Reject negative fractional values in (-1, 0) BEFORE Math.trunc!
+      if (rawN < 0 || rawS1 < 0 || rawS2 < 0) return { status: "ERROR", errorCode: "#NUM!" };
       const n = Math.trunc(rawN);
       const s1 = Math.trunc(rawS1);
       const s2 = Math.trunc(rawS2);
@@ -11229,6 +11231,240 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     case "OPT_BARRIER": {
       return evaluateBlackScholesExoticOption(fn, args, ctx);
     }
+    // --- v3.8.0: +15 Canonical Institutional Functions (485 -> SMASHED 500 CANONICAL EXCEL/CALC/SHEETS FUNCTIONS!!) ---
+    case "B": {
+      // ODF / Calc binomial range probability B(trials, SP, T [, T2]) === BINOM.DIST.RANGE
+      if (args.length < 3 || args.length > 4) return { status: "ERROR", errorCode: "#VALUE!" };
+      const evals = args.map((a) => evaluateAst(a, ctx));
+      for (const r of evals) if (r.status !== "OK") return r;
+      const rawN = toArithNum(evals[0]!.value);
+      const p = toArithNum(evals[1]!.value);
+      const rawS1 = toArithNum(evals[2]!.value);
+      const rawS2 = args[3] && args[3].kind !== "empty_arg" ? toArithNum(evals[3]!.value) : rawS1;
+      if ([rawN, p, rawS1, rawS2].some((v) => Number.isNaN(v))) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (!Number.isFinite(rawN) || !Number.isFinite(p) || !Number.isFinite(rawS1) || !Number.isFinite(rawS2)) {
+        return { status: "ERROR", errorCode: "#NUM!" };
+      }
+      // RT28-10: Reject negative fractional values in (-1, 0) BEFORE Math.trunc!
+      if (rawN < 0 || rawS1 < 0 || rawS2 < 0) return { status: "ERROR", errorCode: "#NUM!" };
+      const n = Math.trunc(rawN);
+      const s1 = Math.trunc(rawS1);
+      const s2 = Math.trunc(rawS2);
+      if (n < 0 || p < 0 || p > 1 || s1 < 0 || s2 < 0 || s1 > n || s2 > n || s2 < s1) {
+        return { status: "ERROR", errorCode: "#NUM!" };
+      }
+      if (n > 100_000) return { status: "UNSUPPORTED", reason: "B() trials > 100,000 cap." };
+      let sum = 0;
+      const logN = gammaLnLanczos(n + 1);
+      for (let k = s1; k <= s2; k++) {
+        if (p === 0) sum += k === 0 ? 1 : 0;
+        else if (p === 1) sum += k === n ? 1 : 0;
+        else {
+          const lp = logN - gammaLnLanczos(k + 1) - gammaLnLanczos(n - k + 1) + k * Math.log(p) + (n - k) * Math.log1p(-p);
+          sum += Math.exp(lp);
+        }
+      }
+      return { status: "OK", value: Math.min(1, Math.max(0, sum)) };
+    }
+    case "ISLEAPYEAR":
+    case "DAYSINMONTH":
+    case "DAYSINYEAR":
+    case "WEEKSINYEAR": {
+      if (args.length !== 1) return { status: "ERROR", errorCode: "#VALUE!" };
+      const r0 = evaluateAst(args[0]!, ctx);
+      if (r0.status !== "OK") return r0;
+      const ser = parseExcelDateArg(r0.value);
+      if (Number.isNaN(ser)) return { status: "ERROR", errorCode: "#VALUE!" };
+      const ymd = excelSerialToYmd(ser);
+      if (!ymd || ymd.y < 1900) return { status: "ERROR", errorCode: "#NUM!" };
+      const gregLeap = (ymd.y % 4 === 0 && ymd.y % 100 !== 0) || ymd.y % 400 === 0;
+      if (fn === "ISLEAPYEAR") return { status: "OK", value: gregLeap };
+      if (fn === "DAYSINYEAR") return { status: "OK", value: gregLeap ? 366 : 365 };
+      if (fn === "DAYSINMONTH") {
+        const md = [31, gregLeap ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+        return { status: "OK", value: md[ymd.m - 1]! };
+      }
+      // WEEKSINYEAR: ISO-8601 week count (53 iff Jan 1 is Thursday, or leap year with Jan 1 Wednesday!)
+      const jan1Dow = new Date(Date.UTC(ymd.y, 0, 1)).getUTCDay(); // 0=Sun..4=Thu
+      return { status: "OK", value: jan1Dow === 4 || (gregLeap && jan1Dow === 3) ? 53 : 52 };
+    }
+    case "WEEKS":
+    case "MONTHS":
+    case "YEARS": {
+      if (args.length !== 3) return { status: "ERROR", errorCode: "#VALUE!" };
+      const r0 = evaluateAst(args[0]!, ctx);
+      if (r0.status !== "OK") return r0;
+      const r1 = evaluateAst(args[1]!, ctx);
+      if (r1.status !== "OK") return r1;
+      const r2 = evaluateAst(args[2]!, ctx);
+      if (r2.status !== "OK") return r2;
+      const s0 = parseExcelDateArg(r0.value);
+      const s1 = parseExcelDateArg(r1.value);
+      const tp = toArithNum(r2.value);
+      if (Number.isNaN(s0) || Number.isNaN(s1) || Number.isNaN(tp)) return { status: "ERROR", errorCode: "#VALUE!" };
+      const y0 = excelSerialToYmd(s0);
+      const y1 = excelSerialToYmd(s1);
+      if (!y0 || !y1) return { status: "ERROR", errorCode: "#NUM!" };
+      const mode = Math.trunc(tp);
+      if (mode !== 0 && mode !== 1) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (fn === "WEEKS") {
+        const d0 = Math.trunc(s0);
+        const d1 = Math.trunc(s1);
+        if (mode === 0) return { status: "OK", value: Math.trunc((d1 - d0) / 7) };
+        // RT28-09: Shift pre-1900-03-01 Excel serials (+1) so Monday-aligned calendar weeks match Gregorian & LibreOffice Calc!
+        const adj0 = d0 < 60 ? d0 + 1 : d0;
+        const adj1 = d1 < 60 ? d1 + 1 : d1;
+        const mon0 = Math.floor((adj0 - 2) / 7);
+        const mon1 = Math.floor((adj1 - 2) / 7);
+        return { status: "OK", value: mon1 - mon0 };
+      }
+      if (fn === "MONTHS") {
+        const calDiff = (y1.y - y0.y) * 12 + (y1.m - y0.m);
+        if (mode === 1) return { status: "OK", value: calDiff };
+        if (s1 >= s0) return { status: "OK", value: calDiff - (y1.d < y0.d ? 1 : 0) };
+        return { status: "OK", value: calDiff + (y1.d > y0.d ? 1 : 0) };
+      }
+      // YEARS
+      const yDiff = y1.y - y0.y;
+      if (mode === 1) return { status: "OK", value: yDiff };
+      if (s1 >= s0) {
+        const beforeAnniv = y1.m < y0.m || (y1.m === y0.m && y1.d < y0.d);
+        return { status: "OK", value: yDiff - (beforeAnniv ? 1 : 0) };
+      }
+      const afterAnniv = y1.m > y0.m || (y1.m === y0.m && y1.d > y0.d);
+      return { status: "OK", value: yDiff + (afterAnniv ? 1 : 0) };
+    }
+    case "EASTERSUNDAY": {
+      if (args.length !== 1) return { status: "ERROR", errorCode: "#VALUE!" };
+      const r0 = evaluateAst(args[0]!, ctx);
+      if (r0.status !== "OK") return r0;
+      const yrRaw = toArithNum(r0.value);
+      if (Number.isNaN(yrRaw)) return { status: "ERROR", errorCode: "#VALUE!" };
+      const Y = Math.trunc(yrRaw);
+      if (!Number.isFinite(Y) || Y < 1900 || Y > 9956) return { status: "ERROR", errorCode: "#NUM!" };
+      // Meeus / Jones / Butcher Anonymous Gregorian Computus algorithm (exact 1900..9956!)
+      const a = Y % 19;
+      const b = Math.floor(Y / 100);
+      const c = Y % 100;
+      const d = Math.floor(b / 4);
+      const e = b % 4;
+      const f = Math.floor((b + 8) / 25);
+      const g = Math.floor((b - f + 1) / 3);
+      const h = (19 * a + b - d - g + 15) % 30;
+      const i = Math.floor(c / 4);
+      const k = c % 4;
+      const l = (32 + 2 * e + 2 * i - h - k) % 7;
+      const m = Math.floor((a + 11 * h + 22 * l) / 451);
+      const month = Math.floor((h + l - 7 * m + 114) / 31);
+      const day = ((h + l - 7 * m + 114) % 31) + 1;
+      const ser = ymdToExcelSerial(Y, month, day);
+      return ser === null ? { status: "ERROR", errorCode: "#NUM!" } : { status: "OK", value: ser };
+    }
+    case "ROT13": {
+      if (args.length !== 1) return { status: "ERROR", errorCode: "#VALUE!" };
+      const r0 = evaluateAst(args[0]!, ctx);
+      if (r0.status !== "OK") return r0;
+      const txt = toExcelText(r0.value);
+      const out = txt.replace(/[A-Za-z]/g, (ch) => {
+        const base = ch <= "Z" ? 65 : 97;
+        return String.fromCharCode(((ch.charCodeAt(0) - base + 13) % 26) + base);
+      });
+      return { status: "OK", value: out };
+    }
+    case "OPT_BS":
+    case "OPT_BS_GREEKS": {
+      return evaluateBlackScholesVanillaAndGreeks(fn, args, ctx);
+    }
+    case "COLOR": {
+      if (args.length < 3 || args.length > 4) return { status: "ERROR", errorCode: "#VALUE!" };
+      const vals: number[] = [];
+      for (let i = 0; i < args.length; i++) {
+        if (args[i]!.kind === "empty_arg") {
+          vals.push(0);
+          continue;
+        }
+        const r = evaluateAst(args[i]!, ctx);
+        if (r.status !== "OK") return r;
+        const n = toArithNum(r.value);
+        if (Number.isNaN(n)) return { status: "ERROR", errorCode: "#VALUE!" };
+        // RT28-10: Reject negative fractional values in (-1, 0) BEFORE Math.trunc!
+        if (!Number.isFinite(n) || n < 0) return { status: "ERROR", errorCode: "#NUM!" };
+        const t = Math.trunc(n);
+        if (t > 255) return { status: "ERROR", errorCode: "#NUM!" };
+        vals.push(t);
+      }
+      const rC = vals[0]!;
+      const gC = vals[1]!;
+      const bC = vals[2]!;
+      const aC = vals[3] ?? 0;
+      return { status: "OK", value: aC * 16_777_216 + rC * 65_536 + gC * 256 + bC };
+    }
+    case "TO_TEXT": {
+      if (args.length !== 1) return { status: "ERROR", errorCode: "#VALUE!" };
+      const r0 = evaluateAst(args[0]!, ctx);
+      if (r0.status !== "OK") return r0;
+      return { status: "OK", value: toExcelText(r0.value) };
+    }
+    case "TO_PURE_NUMBER": {
+      // RT28-06: Strict currency/accounting/percent/EU-decimal/date parser (rejects bare "%", 0x/0b/0o radix literals, malformed grouping!)
+      if (args.length !== 1) return { status: "ERROR", errorCode: "#VALUE!" };
+      const r0 = evaluateAst(args[0]!, ctx);
+      if (r0.status !== "OK") return r0;
+      if (typeof r0.value === "number") return { status: "OK", value: r0.value };
+      if (typeof r0.value === "boolean") return { status: "OK", value: r0.value ? 1 : 0 };
+      if (r0.value === null || r0.value === undefined) return { status: "OK", value: 0 };
+      const raw = String(r0.value).trim();
+      if (!raw) return { status: "ERROR", errorCode: "#VALUE!" };
+
+      let s = raw;
+      let neg = false;
+      // Optional accounting parens `($1,250.50)` or `(1,250.50)`
+      if (s.startsWith("(") && s.endsWith(")")) {
+        neg = true;
+        s = s.slice(1, -1).trim();
+      }
+      // Optional sign BEFORE currency (`-$1,250.50`) or AFTER currency (`$-1,250.50`), rejecting double signs!
+      let seenSign = false;
+      if (s.startsWith("-") || s.startsWith("+")) {
+        if (neg) return { status: "ERROR", errorCode: "#VALUE!" };
+        if (s.startsWith("-")) neg = true;
+        seenSign = true;
+        s = s.slice(1).trim();
+      }
+      if (/^[$€£¥]/.test(s)) {
+        s = s.slice(1).trim();
+        if (s.startsWith("-") || s.startsWith("+")) {
+          if (seenSign || neg) return { status: "ERROR", errorCode: "#VALUE!" };
+          if (s.startsWith("-")) neg = true;
+          s = s.slice(1).trim();
+        }
+      }
+      let isPct = false;
+      if (s.endsWith("%")) {
+        isPct = true;
+        s = s.slice(0, -1).trim();
+      }
+      if (s.length > 0) {
+        // Strict US decimal/grouped OR EU decimal-comma (`1.234,56`) OR scientific — NEVER JS `0x`/`0b`/`0o` or malformed `1,2,3`!
+        let normalized: string | null = null;
+        if (/^(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?(?:[eE][+-]?\d+)?$/.test(s) || /^\.\d+(?:[eE][+-]?\d+)?$/.test(s)) {
+          normalized = s.replace(/,/g, "");
+        } else if (/^(?:\d{1,3}(?:\.\d{3})+|\d+),\d+$/.test(s)) {
+          // EU format `1.234,56` -> `1234.56`
+          normalized = s.replace(/\./g, "").replace(",", ".");
+        }
+        if (normalized !== null) {
+          const n = Number(normalized);
+          if (Number.isFinite(n)) {
+            const out = (neg ? -n : n) / (isPct ? 100 : 1);
+            return { status: "OK", value: out === 0 ? 0 : out };
+          }
+        }
+      }
+      const dt = parseExcelDateValueString(raw);
+      if (dt !== null) return { status: "OK", value: dt };
+      return { status: "ERROR", errorCode: "#VALUE!" };
+    }
     case "GROUPBY":
     case "PIVOTBY": {
       return evaluateGroupOrPivotBy(fn, args, ctx);
@@ -11941,8 +12177,8 @@ function stripXlfnPrefixesOutsideQuotes(formula: string): string {
     const prevIsIdent = /[A-Za-z0-9_.]/.test(prev);
     if (!prevIsIdent) {
       const rest = formula.slice(i);
-      // RT26-16 & v3.7.0: Strip `_xlfn.`, `_xlfn._xlws.`, `ORG.LIBREOFFICE.`, and Calc Pricing Add-in prefixes!
-      const m = /^(?:(?:_xlfn\.(?:_xlws\.)?)?(?:org\.libreoffice\.|com\.sun\.star\.sheet\.addin\.pricingfunctions\.)|_xlfn\.(?:_xlws\.)?)(?=[A-Za-z_][A-Za-z0-9_.]*\s*\()/i.exec(rest);
+      // RT26-16 & v3.8.0: Strip `_xlfn.`, `_xlfn._xlws.`, `ORG.LIBREOFFICE.`, `ORG.OPENOFFICE.`, and Calc Add-in prefixes!
+      const m = /^(?:(?:_xlfn\.(?:_xlws\.)?)?(?:org\.(?:libreoffice|openoffice)\.|com\.sun\.star\.sheet\.addin\.(?:pricingfunctions|datefunctions)\.)|_xlfn\.(?:_xlws\.)?)(?=[A-Za-z_][A-Za-z0-9_.]*\s*\()/i.exec(rest);
       if (m) {
         i += m[0].length;
         continue;
@@ -13795,12 +14031,20 @@ function evaluateExtendedComplexUnary(fn: string, a: number, b: number, suf: "i"
 
 // --- v3.7.0 Helpers (Round 27 Hardened): BAHTTEXT, NUMBERSTRING & Black-Scholes Exotic Barrier/Touch Quant Suite ---
 
-/** RT27-04: Map LibreOffice Calc UNO PricingFunctions method names (`GETOPTBARRIER` -> `OPT_BARRIER`, etc.). */
+/** RT27-04 & v3.8.0: Map LibreOffice Calc UNO PricingFunctions & DateFunctions method names (`GETOPTBARRIER` -> `OPT_BARRIER`, `GETISLEAPYEAR` -> `ISLEAPYEAR`, etc.). */
 function normalizePricingAddinName(up: string): string {
   if (up === "GETOPTBARRIER") return "OPT_BARRIER";
   if (up === "GETOPTTOUCH") return "OPT_TOUCH";
   if (up === "GETOPTPROBHIT") return "OPT_PROB_HIT";
   if (up === "GETOPTPROBINMONEY") return "OPT_PROB_INMONEY";
+  if (up === "GETDIFFWEEKS") return "WEEKS";
+  if (up === "GETDIFFMONTHS") return "MONTHS";
+  if (up === "GETDIFFYEARS") return "YEARS";
+  if (up === "GETISLEAPYEAR") return "ISLEAPYEAR";
+  if (up === "GETDAYSINMONTH") return "DAYSINMONTH";
+  if (up === "GETDAYSINYEAR") return "DAYSINYEAR";
+  if (up === "GETWEEKSINYEAR") return "WEEKSINYEAR";
+  if (up === "GETROT13") return "ROT13";
   return up;
 }
 
@@ -14469,6 +14713,98 @@ function computeOptionGreek(
     default:
       return null;
   }
+}
+
+/** v3.8.0: Exact Analytical Black-Scholes-Merton Option Pricing (`OPT_BS`) & Full Analytical Greeks (`OPT_BS_GREEKS`)! */
+function evaluateBlackScholesVanillaAndGreeks(
+  fn: "OPT_BS" | "OPT_BS_GREEKS",
+  args: ExprNode[],
+  ctx: EvalContext,
+): EvalResult {
+  const expectedArgs = fn === "OPT_BS" ? 7 : 8;
+  if (args.length !== expectedArgs) return { status: "ERROR", errorCode: "#VALUE!" };
+  const nums: number[] = [];
+  for (let i = 0; i < 6; i++) {
+    const r = evaluateAst(args[i]!, ctx);
+    if (r.status !== "OK") return r;
+    const n = toArithNum(r.value);
+    if (Number.isNaN(n)) return { status: "ERROR", errorCode: "#VALUE!" };
+    nums.push(n);
+  }
+  const [S, vol, rRate, rf, T, K] = nums as [number, number, number, number, number, number];
+  if (S <= 0 || vol <= 0 || T <= 0 || K <= 0 || !Number.isFinite(S + vol + rRate + rf + T + K)) {
+    return { status: "ERROR", errorCode: "#NUM!" };
+  }
+  const pcR = evaluateAst(args[6]!, ctx);
+  if (pcR.status !== "OK") return pcR;
+  const pc = toExcelText(pcR.value).trim().toLowerCase();
+  if (pc !== "c" && pc !== "p" && pc !== "call" && pc !== "put") return { status: "ERROR", errorCode: "#VALUE!" };
+  const isCall = pc === "c" || pc === "call";
+
+  const sqrtT = Math.sqrt(T);
+  const sigT = vol * sqrtT;
+  const d1 = (Math.log(S / K) + (rRate - rf + 0.5 * vol * vol) * T) / sigT;
+  const d2 = d1 - sigT;
+  const dfR = Math.exp(-rRate * T);
+  const dfQ = Math.exp(-rf * T);
+  const pdfD1 = Math.exp(-0.5 * d1 * d1) / Math.sqrt(2 * Math.PI);
+  const value = isCall
+    ? S * dfQ * normalCdf(d1) - K * dfR * normalCdf(d2)
+    : K * dfR * normalCdf(-d2) - S * dfQ * normalCdf(-d1);
+
+  if (fn === "OPT_BS") {
+    return Number.isFinite(value) ? { status: "OK", value: Math.max(0, value) } : { status: "ERROR", errorCode: "#NUM!" };
+  }
+  const gR = evaluateAst(args[7]!, ctx);
+  if (gR.status !== "OK") return gR;
+  const greek = toExcelText(gR.value).trim().toLowerCase();
+  let out: number;
+  switch (greek) {
+    case "v":
+    case "value":
+    case "p":
+    case "price":
+      out = Math.max(0, value);
+      break;
+    case "d":
+    case "delta":
+      out = isCall ? dfQ * normalCdf(d1) : -dfQ * normalCdf(-d1);
+      break;
+    case "g":
+    case "gamma":
+      out = (dfQ * pdfD1) / (S * sigT);
+      break;
+    case "e":
+    case "vega":
+      out = S * dfQ * pdfD1 * sqrtT;
+      break;
+    case "t":
+    case "theta":
+      out = isCall
+        ? -(S * dfQ * pdfD1 * vol) / (2 * sqrtT) - rRate * K * dfR * normalCdf(d2) + rf * S * dfQ * normalCdf(d1)
+        : -(S * dfQ * pdfD1 * vol) / (2 * sqrtT) + rRate * K * dfR * normalCdf(-d2) - rf * S * dfQ * normalCdf(-d1);
+      break;
+    case "r":
+    case "rho":
+      out = isCall ? K * T * dfR * normalCdf(d2) : -K * T * dfR * normalCdf(-d2);
+      break;
+    case "f":
+    case "rhof":
+      out = isCall ? -S * T * dfQ * normalCdf(d1) : S * T * dfQ * normalCdf(-d1);
+      break;
+    case "a":
+    case "vanna":
+      out = (-dfQ * pdfD1 * d2) / vol;
+      break;
+    case "o":
+    case "volga":
+    case "vomma":
+      out = (S * dfQ * pdfD1 * sqrtT * d1 * d2) / vol;
+      break;
+    default:
+      return { status: "ERROR", errorCode: "#VALUE!" };
+  }
+  return Number.isFinite(out) ? { status: "OK", value: out } : { status: "ERROR", errorCode: "#NUM!" };
 }
 
 function aggregateEtaSlice(
