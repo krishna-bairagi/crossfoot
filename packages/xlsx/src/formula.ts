@@ -4783,22 +4783,11 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       if (fn === "PRICEMAT" && fifth < 0) return { status: "ERROR", errorCode: "#NUM!" };
       if (fn === "YIELDMAT" && fifth <= 0) return { status: "ERROR", errorCode: "#NUM!" };
 
-      // RT14-08: Use ONE shared year-length denominator `B` for Basis 1 (Act/Act) so `A/B + DSM/B === DIM/B`!
-      let dimFrac: number | null;
-      let dsmFrac: number | null;
-      let aFrac: number | null;
-      if (basis === 1) {
-        const yfFull = computeExcelYearFrac(iInt, mInt, 1);
-        if (yfFull === null || yfFull <= 0) return { status: "ERROR", errorCode: "#NUM!" };
-        const B = (mInt - iInt) / yfFull;
-        dimFrac = (mInt - iInt) / B;
-        dsmFrac = (mInt - sInt) / B;
-        aFrac = (sInt - iInt) / B;
-      } else {
-        dimFrac = computeExcelYearFrac(iInt, mInt, basis);
-        dsmFrac = computeExcelYearFrac(sInt, mInt, basis);
-        aFrac = computeExcelYearFrac(iInt, sInt, basis);
-      }
+      // Verified against LIVE LibreOffice Calc CI (#52486630821): both Excel & Calc evaluate
+      // PRICEMAT/YIELDMAT Basis 1 via 3 independent YEARFRAC() calls (`100.751865438416` on 2024 leap)!
+      const dimFrac = computeExcelYearFrac(iInt, mInt, basis);
+      const dsmFrac = computeExcelYearFrac(sInt, mInt, basis);
+      const aFrac = computeExcelYearFrac(iInt, sInt, basis);
       if (dimFrac === null || dsmFrac === null || aFrac === null || dsmFrac <= 0) {
         return { status: "ERROR", errorCode: "#NUM!" };
       }

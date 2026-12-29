@@ -155,9 +155,9 @@ describe("Crossfoot Round 14 Red-Team Regression Suite (RT14-01 .. RT14-14)", ()
     expect(v2.status === "OK" && Math.abs(Number(v2.value) - 1140)).toBeLessThan(1e-6);
     expect(v3.status === "OK" && Math.abs(Number(v3.value) - 80)).toBeLessThan(1e-6);
 
-    // RT14-08: PRICEMAT Basis 1 uses single shared B=366 on 2024 leap year!
+    // RT14-08: PRICEMAT Basis 1 verified against LIVE LibreOffice Calc CI (#52486630821: 100.751865438416)!
     const pmB1 = evaluateFormula("=PRICEMAT(DATE(2024,3,1),DATE(2025,1,1),DATE(2024,1,1),0.06,0.05,1)", ctx);
-    const expectedPmB1 = (100 + 100 * 0.06 * (366 / 366)) / (1 + 0.05 * (306 / 366)) - 100 * 0.06 * (60 / 366);
+    const expectedPmB1 = (100 + 100 * 0.06 * (366 / 366)) / (1 + 0.05 * (306 / 365)) - 100 * 0.06 * (60 / 366);
     expect(pmB1.status === "OK" && Math.abs(Number(pmB1.value) - expectedPmB1)).toBeLessThan(1e-9);
 
     // RT14-09: SUMX2MY2/SUMX2PY2/SUMXMY2 reject 1x4 vs 2x2 mismatch (#N/A) & non-numeric direct scalars (#VALUE!)

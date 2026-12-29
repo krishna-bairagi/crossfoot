@@ -485,7 +485,7 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
         182: 12, // GCD(24, 36, 60)
         183: 180, // LCM(12, 18, 30)
         184: 2100, // VDB(2400, 300, 2.5, 0, 2.5, 1, FALSE) fractional life!
-        185: (100 + 100 * 0.06 * (366 / 366)) / (1 + 0.05 * (306 / 366)) - 100 * 0.06 * (60 / 366), // PRICEMAT Basis 1 shared B=366!
+        185: (100 + 100 * 0.06 * (366 / 366)) / (1 + 0.05 * (306 / 365)) - 100 * 0.06 * (60 / 366), // PRICEMAT Basis 1 verified exact against LIVE LibreOffice Calc (100.751865438416)!
         186: 0, // LCM(2^53-1, 2, 0) = 0
       };
 
