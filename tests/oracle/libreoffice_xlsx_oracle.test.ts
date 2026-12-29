@@ -654,6 +654,17 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
             ["ISOWEEK_2025", { formula: "=ISOWEEKNUM(DATE(2025,1,1))" }],
             ["MROUND_17_3", { formula: "=MROUND(17.3,5)" }],
             ["FORECAST_ETS_11", { formula: "=FORECAST.ETS(11,Data!T1:T4,Data!S1:S4,0)" }],
+            // v4.3.0: +10 Live LibreOffice Calc rows (550 -> 560 LIVE CALC ROWS: mortgage amortization, bond duration/price/yield, CONFIDENCE.T & GAMMA.DIST!)
+            ["CUMIPMT_Y1", { formula: "=CUMIPMT(0.06/12,360,200000,1,12,0)" }],
+            ["CUMPRINC_Y1", { formula: "=CUMPRINC(0.06/12,360,200000,1,12,0)" }],
+            ["ISPMT_M1", { formula: "=ISPMT(0.12/12,1,12,12000)" }],
+            ["BOND_DUR_5Y", { formula: "=DURATION(DATE(2025,1,1),DATE(2030,1,1),0.06,0.05,2,0)" }],
+            ["BOND_MDUR_5Y", { formula: "=MDURATION(DATE(2025,1,1),DATE(2030,1,1),0.06,0.05,2,0)" }],
+            ["BOND_PRICE_5Y", { formula: "=PRICE(DATE(2025,1,1),DATE(2030,1,1),0.06,0.05,100,2,0)" }],
+            ["BOND_YIELD_5Y", { formula: "=YIELD(DATE(2025,1,1),DATE(2030,1,1),0.06,104.37603196095154,100,2,0)" }],
+            ["CONF_T_25", { formula: "=CONFIDENCE.T(0.05,10,25)" }],
+            ["GAMMA_DIST_3_2", { formula: "=GAMMA.DIST(3,2,1,TRUE)" }],
+            ["FORECAST_ETS_12", { formula: "=FORECAST.ETS(12,Data!T1:T4,Data!S1:S4,0)" }],
           ],
         },
       ]);
@@ -1266,6 +1277,17 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
         549: 1, // ISOWEEKNUM(2025-01-01)
         550: 15, // MROUND(17.3, 5)
         551: 300, // FORECAST.ETS(11, [100,120,140,160], [1,2,3,4], 0)
+        // v4.3.0: +10 Live LibreOffice Calc rows (550 -> 560 LIVE CALC ROWS!)
+        552: -11933.189179112618, // CUMIPMT(0.06/12, 360, 200000, 1, 12, 0)
+        553: -2456.0234245534375, // CUMPRINC(0.06/12, 360, 200000, 1, 12, 0)
+        554: -110, // ISPMT(0.12/12, 1, 12, 12000)
+        555: 4.408407590492557, // DURATION(2025-01-01, 2030-01-01, 6%, 5%, 2, 0)
+        556: 4.408407590492557 / 1.025, // MDURATION = DURATION / (1 + y/m)
+        557: 104.37603196095154, // PRICE(2025-01-01, 2030-01-01, 6%, 5%, 100, 2, 0)
+        558: 0.05, // YIELD inverse of PRICE
+        559: 4.127797123256043, // CONFIDENCE.T(0.05, 10, 25) = t_{0.975,24} * 10/5
+        560: 1 - 4 * Math.exp(-3), // GAMMA.DIST(3, 2, 1, TRUE)
+        561: 320, // FORECAST.ETS(12, [100,120,140,160], [1,2,3,4], 0)
       };
 
       const parsedLocal = await parseXlsxBytes(rawBytes, "local.xlsx");
@@ -1321,7 +1343,7 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
         expect(existsSync(loOutPath)).toBe(true);
         const parsedLo = await parseXlsxBytes(new Uint8Array(readFileSync(loOutPath)), "lo_recalc.xlsx");
         const modelSheet = parsedLo.sheets.find((s) => s.name === "Model")!;
-        // Verify EVERY SINGLE ONE of the 550 oracle rows (B2..B551) against REAL LibreOffice Calc!
+        // Verify EVERY SINGLE ONE of the 560 oracle rows (B2..B561) against REAL LibreOffice Calc!
         for (const rowStr of Object.keys(expectedByRow)) {
           const r = Number(rowStr);
           const cell = modelSheet.cells.get(`B${r}`)!;

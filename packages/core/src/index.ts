@@ -29,4 +29,5 @@ export * from "./fixedAssetsAudit.ts";
 export * from "./inventoryAudit.ts";
 export * from "./ceclAudit.ts";
 export * from "./pensionAudit.ts";
+export * from "./goodwillAudit.ts";
 export * from "./dealRoom.ts";

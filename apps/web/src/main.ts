@@ -39,6 +39,7 @@ import {
   buildInventoryMemoMarkdown,
   buildCeclMemoMarkdown,
   buildPensionAuditMemoMarkdown,
+  buildGoodwillAuditMemoMarkdown,
   buildSaasAuditMemoMarkdown,
   buildSignOffLedgerCsv,
   buildValuationMemoMarkdown,
@@ -79,6 +80,7 @@ import {
   runInventoryAudit,
   runCeclAudit,
   runPensionAudit,
+  runGoodwillAudit,
   runSaasCohortAudit,
   runThreeStatementModelAudit,
   runValuationAudit,
@@ -111,6 +113,7 @@ import {
   type InventoryAuditReport,
   type CeclAuditReport,
   type PensionAuditReport,
+  type GoodwillAuditReport,
   type ReviewerSignOff,
   type RoundingMode,
   type SaasCohortAuditReport,
@@ -145,6 +148,7 @@ import {
   exportInventoryAuditXlsx,
   exportCeclAuditXlsx,
   exportPensionAuditXlsx,
+  exportGoodwillAuditXlsx,
   exportSaasCohortAuditXlsx,
   exportSensitivityXlsx,
   exportSurgicalAuditedXlsx,
@@ -268,6 +272,7 @@ interface StudioState {
   inventoryReport: InventoryAuditReport | null;
   ceclReport: CeclAuditReport | null;
   pensionReport: PensionAuditReport | null;
+  goodwillReport: GoodwillAuditReport | null;
   dealRoomReport: DealRoomDiligenceReport | null;
   activeExcelRiskKind: string | null;
   excelRiskCursor: number;
@@ -334,6 +339,7 @@ const state: StudioState = {
   inventoryReport: null,
   ceclReport: null,
   pensionReport: null,
+  goodwillReport: null,
   dealRoomReport: null,
   activeExcelRiskKind: null,
   excelRiskCursor: 0,
@@ -1493,6 +1499,12 @@ function recomputeReportAndRender(): void {
     recomputeAndRenderPensionPanel();
   } else {
     state.pensionReport = null;
+  }
+  const goodwillPanel = document.getElementById("goodwill-panel");
+  if (goodwillPanel && !goodwillPanel.classList.contains("hidden")) {
+    recomputeAndRenderGoodwillPanel();
+  } else {
+    state.goodwillReport = null;
   }
   const drPanel = document.getElementById("dealroom-panel");
   if (drPanel && !drPanel.classList.contains("hidden")) {
@@ -4241,6 +4253,7 @@ function wireEvents(): void {
   wireInventoryPanelEvents();
   wireCeclPanelEvents();
   wirePensionPanelEvents();
+  wireGoodwillPanelEvents();
   wireDealRoomPanelEvents();
   wireManualSnipDrag();
 }
@@ -4269,6 +4282,7 @@ function resetSensitivityAndRiskUi(): void {
   state.inventoryReport = null;
   state.ceclReport = null;
   state.pensionReport = null;
+  state.goodwillReport = null;
   state.dealRoomReport = null;
   lastSensWorkbookFileName = "";
   const sensPanel = document.getElementById("sensitivity-panel");
@@ -4326,6 +4340,8 @@ function resetSensitivityAndRiskUi(): void {
   document.getElementById("open-cecl-btn")?.setAttribute("aria-expanded", "false");
   document.getElementById("pension-panel")?.classList.add("hidden");
   document.getElementById("open-pension-btn")?.setAttribute("aria-expanded", "false");
+  document.getElementById("goodwill-panel")?.classList.add("hidden");
+  document.getElementById("open-goodwill-btn")?.setAttribute("aria-expanded", "false");
   document.getElementById("dealroom-panel")?.classList.add("hidden");
   document.getElementById("open-dealroom-btn")?.setAttribute("aria-expanded", "false");
   clearSensitivityOutputsDom();
@@ -8750,6 +8766,227 @@ function wirePensionPanelEvents(): void {
       }, 2000);
     } catch {
       showErrorBanner("Clipboard write blocked by browser — download Pension Audit .xlsx instead.");
+    }
+  });
+}
+
+// ── v4.3.0: Interactive ASC 350-20 / IAS 36 Goodwill & Indefinite-Lived Intangibles Impairment Audit Drawer (ZERO innerHTML!) ──
+function recomputeAndRenderGoodwillPanel(): void {
+  if (!state.pdfModel && !state.xlsxModel) return;
+  const matDollars = Number(state.materialityMicro) / Number(DECIMAL_SCALE);
+  const report = runGoodwillAudit(
+    { xlsxModel: state.xlsxModel ?? undefined, pdfModel: state.pdfModel ?? undefined },
+    { materiality: state.materialityMicro > 0n ? matDollars : undefined },
+  );
+  state.goodwillReport = report;
+
+  const summaryEl = document.getElementById("goodwill-summary");
+  const grid = document.getElementById("goodwill-summary-grid");
+  const tbody = document.getElementById("goodwill-checks-tbody");
+  const expBtn = document.getElementById("goodwill-export-xlsx-btn") as HTMLButtonElement | null;
+  const copyBtn = document.getElementById("goodwill-copy-md-btn") as HTMLButtonElement | null;
+  if (expBtn) expBtn.disabled = report.overallStatus === "INCOMPLETE";
+  if (copyBtn) copyBtn.disabled = report.overallStatus === "INCOMPLETE";
+
+  if (summaryEl) {
+    summaryEl.textContent =
+      report.overallStatus === "INCOMPLETE"
+        ? report.warnings[0] ?? "Load an ASC 350-20 / IAS 36 goodwill rollforward or reporting unit impairment test workbook."
+        : `${report.currency} · ${report.overallStatus} · ${report.metrics.standardLabel} · ${report.passCount} Pass · ${report.warningCount} Warn · ${report.failCount} Fail`;
+  }
+
+  if (grid) {
+    clearChildren(grid);
+    const sym =
+      report.currency === "EUR"
+        ? "€"
+        : report.currency === "GBP"
+          ? "£"
+          : report.currency === "JPY"
+            ? "¥"
+            : report.currency === "CHF"
+              ? "CHF "
+              : report.currency === "CAD"
+                ? "CA$"
+                : report.currency === "AUD"
+                  ? "A$"
+                  : "$";
+    const fmtM = (v?: number) => {
+      if (v === undefined) return "—";
+      const abs = Math.abs(v);
+      if (abs < 0.005) return `${sym}0.00`;
+      const sign = v < 0 ? "-" : "";
+      if (abs >= 1e9) return `${sign}${sym}${(abs / 1e9).toFixed(2)}B`;
+      if (abs >= 1e6) return `${sign}${sym}${(abs / 1e6).toFixed(2)}M`;
+      return `${sign}${sym}${abs.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+    };
+    const m = report.metrics;
+    const cards: Array<{ name: string; status: "PASS" | "BREACH" | "AMBIGUOUS_ROUNDING"; badge: string; lines: string[] }> = [];
+
+    if (report.checks.some((c) => c.kind === "GW_EVAL_ERROR")) {
+      const errCount = report.checks.filter((c) => c.kind === "GW_EVAL_ERROR").length;
+      cards.push({
+        name: "Formula Evaluation Errors",
+        status: "BREACH",
+        badge: "BREAK",
+        lines: [`${errCount} cell(s) evaluated to Excel error — sign-off halted.`],
+      });
+    }
+    const rfChecks = report.checks.filter((c) => c.kind === "GW_ROLLFORWARD_PROOF");
+    if (rfChecks.length > 0 || m.latestEndGoodwill !== undefined) {
+      const fail = rfChecks.some((c) => c.status === "FAIL");
+      const warn = !fail && rfChecks.some((c) => c.status === "WARNING");
+      const hasEndGw = report.schedule.some((s) => s.endGoodwill !== undefined);
+      cards.push({
+        name: `${hasEndGw ? "Goodwill Rollforward" : "Allocated Goodwill"} (${m.periodCount}p)`,
+        status: fail ? "BREACH" : warn ? "AMBIGUOUS_ROUNDING" : "PASS",
+        badge: fail ? "BREAK" : warn ? "REVIEW" : rfChecks.length === 0 ? "INFO" : "TIED",
+        lines: [
+          `${hasEndGw ? "Ending Goodwill" : "Allocated Goodwill"}: ${fmtM(m.latestEndGoodwill)}`,
+          `Impairment Charge: ${fmtM(m.latestImpairmentLoss)}`,
+        ],
+      });
+    }
+    const hrChecks = report.checks.filter(
+      (c) => c.kind === "GW_CARRYING_AMOUNT_AND_HEADROOM_PROOF" || c.kind === "GW_IMPAIRMENT_CHARGE_PROOF",
+    );
+    if (hrChecks.length > 0 || m.latestHeadroomAmount !== undefined) {
+      const fail = hrChecks.some((c) => c.status === "FAIL");
+      const warn = !fail && hrChecks.some((c) => c.status === "WARNING");
+      cards.push({
+        name: "Headroom & Impairment Test",
+        status: fail ? "BREACH" : warn || hrChecks.length === 0 ? "AMBIGUOUS_ROUNDING" : "PASS",
+        badge: fail ? "BREAK" : warn ? "REVIEW" : hrChecks.length === 0 ? "INFO" : "TIED",
+        lines: [
+          `Fair Value / Carrying: ${fmtM(m.latestFairValue)} · ${fmtM(m.latestCarryingAmount)}`,
+          `Headroom: ${fmtM(m.latestHeadroomAmount)}${m.latestHeadroomPct !== undefined ? ` (${(m.latestHeadroomPct * 100).toFixed(1)}%)` : ""}`,
+        ],
+      });
+    }
+    const dcfChecks = report.checks.filter((c) => c.kind === "GW_DCF_AND_INTANGIBLE_PROOF");
+    if (dcfChecks.length > 0 || m.latestWaccPct !== undefined) {
+      const fail = dcfChecks.some((c) => c.status === "FAIL");
+      const warn = !fail && dcfChecks.some((c) => c.status === "WARNING");
+      cards.push({
+        name: "DCF & Indefinite Intangibles",
+        status: fail ? "BREACH" : warn || dcfChecks.length === 0 ? "AMBIGUOUS_ROUNDING" : "PASS",
+        badge: fail ? "BREAK" : warn ? "REVIEW" : dcfChecks.length === 0 ? "INFO" : "TIED",
+        lines: [
+          `WACC / Term Growth: ${m.latestWaccPct !== undefined ? `${(m.latestWaccPct * 100).toFixed(2)}%` : "—"} · ${m.latestTerminalGrowthPct !== undefined ? `${(m.latestTerminalGrowthPct * 100).toFixed(2)}%` : "—"}`,
+        ],
+      });
+    }
+    for (const c of cards) {
+      const card = el("div", `cov-card cov-${c.status}`);
+      const head = el("div", "cov-card-head");
+      head.appendChild(el("span", "cov-name", c.name));
+      const pillClass =
+        c.status === "BREACH"
+          ? "sev-pill sev-pill-RED"
+          : c.status === "AMBIGUOUS_ROUNDING"
+            ? "sev-pill sev-pill-AMBER"
+            : "sev-pill sev-pill-GREEN";
+      head.appendChild(el("span", pillClass, c.badge));
+      card.appendChild(head);
+      for (const l of c.lines) card.appendChild(el("div", "cov-detail mono-sm", l));
+      grid.appendChild(card);
+    }
+    for (const w of report.warnings) grid.appendChild(el("div", "rollover-item", `⚠ ${w}`));
+  }
+
+  if (tbody) {
+    clearChildren(tbody);
+    if (report.checks.length === 0) {
+      const tr = el("tr");
+      const td = el("td", "mono-sm", "No ASC 350-20 / IAS 36 Goodwill checks triggered for this workbook.");
+      td.colSpan = 6;
+      tr.appendChild(td);
+      tbody.appendChild(tr);
+      return;
+    }
+    for (const c of report.checks) {
+      const tr = el("tr");
+      tr.appendChild(el("td", "mono-sm", c.id));
+      const titleTd = el("td");
+      titleTd.appendChild(el("strong", undefined, c.title));
+      titleTd.appendChild(el("div", "mono-sm", c.detail));
+      tr.appendChild(titleTd);
+      tr.appendChild(el("td", "mono-sm", c.formattedExpected ?? "—"));
+      tr.appendChild(el("td", "mono-sm", c.formattedActual ?? "—"));
+      const refsTd = el("td", "mono-sm");
+      if (c.refs.length === 0) {
+        refsTd.textContent = "—";
+      } else {
+        for (const r of c.refs) {
+          const btn = el("button", "mini-btn", `${r.sheet}!${r.address}`);
+          btn.type = "button";
+          btn.addEventListener("click", () => jumpToWorkbookCell(r.sheet, r.address));
+          refsTd.appendChild(btn);
+        }
+      }
+      tr.appendChild(refsTd);
+      const pillCls =
+        c.status === "FAIL" ? "sev-pill sev-pill-RED" : c.status === "WARNING" ? "sev-pill sev-pill-AMBER" : "sev-pill sev-pill-GREEN";
+      const stTd = el("td");
+      stTd.appendChild(el("span", pillCls, c.status));
+      tr.appendChild(stTd);
+      tbody.appendChild(tr);
+    }
+  }
+}
+
+function wireGoodwillPanelEvents(): void {
+  const openBtn = document.getElementById("open-goodwill-btn");
+  const closeBtn = document.getElementById("close-goodwill-btn");
+  const panel = document.getElementById("goodwill-panel");
+  const exportXlsxBtn = document.getElementById("goodwill-export-xlsx-btn");
+  const copyMdBtn = document.getElementById("goodwill-copy-md-btn");
+  let copyTimer: ReturnType<typeof setTimeout> | null = null;
+
+  openBtn?.addEventListener("click", () => {
+    if (!panel || (!state.pdfModel && !state.xlsxModel)) return;
+    if (!panel.classList.contains("hidden")) {
+      panel.classList.add("hidden");
+      openBtn.setAttribute("aria-expanded", "false");
+      return;
+    }
+    panel.classList.remove("hidden");
+    openBtn.setAttribute("aria-expanded", "true");
+    recomputeAndRenderGoodwillPanel();
+    panel.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  });
+  closeBtn?.addEventListener("click", () => {
+    panel?.classList.add("hidden");
+    openBtn?.setAttribute("aria-expanded", "false");
+  });
+  exportXlsxBtn?.addEventListener("click", () => {
+    if (!state.goodwillReport) recomputeAndRenderGoodwillPanel();
+    if (!state.goodwillReport || state.goodwillReport.overallStatus === "INCOMPLETE") return;
+    try {
+      const bytes = exportGoodwillAuditXlsx(state.goodwillReport, state.engagement);
+      const base = state.goodwillReport.sourceName.replace(/[^A-Za-z0-9._-]+/g, "_").slice(0, 48);
+      triggerDownload(
+        bytes,
+        `Crossfoot_Goodwill_ASC350_${base}.xlsx`,
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      );
+    } catch (err) {
+      showErrorBanner(`Goodwill Audit .xlsx export failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  });
+  copyMdBtn?.addEventListener("click", async () => {
+    if (!state.goodwillReport) recomputeAndRenderGoodwillPanel();
+    if (!state.goodwillReport || state.goodwillReport.overallStatus === "INCOMPLETE") return;
+    const md = buildGoodwillAuditMemoMarkdown(state.goodwillReport, state.engagement).replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, "?");
+    try {
+      await navigator.clipboard.writeText(md);
+      copyMdBtn.textContent = "Copied Memo ✓";
+      if (copyTimer) clearTimeout(copyTimer);
+      copyTimer = setTimeout(() => {
+        copyMdBtn.textContent = "Copy Goodwill Memo";
+      }, 2000);
+    } catch {
+      showErrorBanner("Clipboard write blocked by browser — download Goodwill Audit .xlsx instead.");
     }
   });
 }

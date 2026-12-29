@@ -30,6 +30,7 @@ import {
   type InventoryAuditReport,
   type CeclAuditReport,
   type PensionAuditReport,
+  type GoodwillAuditReport,
   type SaasCohortAuditReport,
   type EngagementMetadata,
   type ForensicAuditReport,
@@ -2827,12 +2828,8 @@ export function exportPensionAuditXlsx(
   ];
 
   // RT32-11: Include all 34 PensionPeriodSnapshot columns & consistent numeric formatting across currencies/decimals!
-  const numCell = (v?: number) =>
-    v !== undefined
-      ? report.currency === "USD" && Math.abs(v - Math.round(v)) < 1e-6
-        ? { value: v, styleIdx: 1 }
-        : { value: v, styleIdx: 5 }
-      : null;
+  // RT33-18: Consistent 2-decimal comma formatting (`styleIdx: 5`) across all monetary values & currencies!
+  const numCell = (v?: number) => (v !== undefined ? { value: v, styleIdx: 5 } : null);
   const pctCell = (v?: number) => (v !== undefined ? { value: v, styleIdx: 4 } : null);
 
   const scheduleRows: SimpleSheetInput["rows"] = [
@@ -2919,5 +2916,123 @@ export function exportPensionAuditXlsx(
   return buildCleanXlsxBytes([
     { name: "_Crossfoot_Pension_Audit", rows: auditRows },
     { name: "_Crossfoot_Pension_Schedule", rows: scheduleRows },
+  ]);
+}
+
+/** v4.3.0: Export ASC 350-20 / IAS 36 Goodwill & Indefinite-Lived Intangibles Impairment Audit `.xlsx` with live `=COUNTIF`! */
+export function exportGoodwillAuditXlsx(
+  report: GoodwillAuditReport,
+  engagement?: EngagementMetadata,
+): Uint8Array {
+  const clip = (s: string) => (s.length > 32000 ? `${s.slice(0, 31997)}...` : s);
+  const checkRows: SimpleSheetInput["rows"] = report.checks.map((c) => [
+    clip(c.id),
+    clip(c.kind),
+    clip(c.period ?? "—"),
+    clip(c.title),
+    clip(c.formattedExpected ?? "—"),
+    clip(c.formattedActual ?? "—"),
+    c.status,
+    clip(c.refs.map((r) => `${r.sheet}!${r.address}`).join(", ")),
+    clip(c.detail),
+  ]);
+  const lastCheckRow = 4 + checkRows.length;
+
+  const auditRows: SimpleSheetInput["rows"] = [
+    [
+      "Crossfoot ASC 350-20 / IAS 36 Goodwill & Indefinite-Lived Intangibles Impairment Audit",
+      clip(engagement?.clientName ?? report.sourceName),
+      report.metrics.standardLabel,
+      report.currency,
+      report.overallStatus,
+      report.evaluatedAtIso,
+      clip(engagement?.engagementPeriod ?? ""),
+      clip(engagement?.preparedBy ?? ""),
+      clip(engagement?.reviewer ?? ""),
+    ],
+    [
+      "Passed Checks",
+      lastCheckRow >= 5 ? { formula: `=COUNTIF(G5:G${lastCheckRow},"PASS")`, cachedValue: report.passCount } : 0,
+      "Warnings",
+      lastCheckRow >= 5 ? { formula: `=COUNTIF(G5:G${lastCheckRow},"WARNING")`, cachedValue: report.warningCount } : 0,
+      "Failed Checks",
+      lastCheckRow >= 5 ? { formula: `=COUNTIF(G5:G${lastCheckRow},"FAIL")`, cachedValue: report.failCount } : 0,
+    ],
+    [],
+    ["ID", "Kind", "Period / RU", "Check", "Expected", "Actual", "Status", "Cells", "Detail"],
+    ...checkRows,
+    ...(report.warnings.length > 0 ? [[], ["Warnings"], ...report.warnings.map((w) => [clip(w)])] : []),
+  ];
+
+  // RT33-18: Consistent 2-decimal comma formatting (`styleIdx: 5`) across all monetary values & currencies!
+  const numCell = (v?: number) => (v !== undefined ? { value: v, styleIdx: 5 } : null);
+  const pctCell = (v?: number) => (v !== undefined ? { value: v, styleIdx: 4 } : null);
+
+  const scheduleRows: SimpleSheetInput["rows"] = [
+    [
+      "ASC 350-20 / IAS 36 Goodwill Rollforward, Reporting Unit Impairment & DCF Headroom Schedule",
+      clip(engagement?.clientName ?? report.sourceName),
+      report.currency,
+    ],
+    [],
+    [
+      "Period / RU",
+      "Beg Goodwill",
+      "Acquisitions",
+      "Disposals",
+      "Impairment Loss",
+      "Measurement Period Adj",
+      "FX Translation",
+      "End Goodwill",
+      "Gross Goodwill",
+      "Accum Impairment",
+      "Allocated Goodwill",
+      "Carrying Amount",
+      "Fair Value",
+      "Value in Use (VIU)",
+      "FVLCD",
+      "Recoverable Amount",
+      "Headroom ($)",
+      "Headroom %",
+      "PV Cash Flows",
+      "PV Terminal Value",
+      "WACC",
+      "Terminal Growth",
+      "Indef Intang Carrying",
+      "Indef Intang FV",
+      "Indef Intang Impairment",
+    ],
+    ...report.schedule.map((s) => [
+      clip(s.period),
+      numCell(s.begGoodwill),
+      numCell(s.acquisitions),
+      numCell(s.disposals),
+      numCell(s.impairmentLoss),
+      numCell(s.measurementAdj),
+      numCell(s.fxTranslation),
+      numCell(s.endGoodwill),
+      numCell(s.grossGoodwill),
+      numCell(s.accumImpairment),
+      numCell(s.allocatedGoodwill),
+      numCell(s.carryingAmount),
+      numCell(s.fairValue),
+      numCell(s.valueInUse),
+      numCell(s.fvlcd),
+      numCell(s.recoverableAmount),
+      numCell(s.headroomAmount),
+      pctCell(s.headroomPct),
+      numCell(s.pvCashFlows),
+      numCell(s.pvTerminalValue),
+      pctCell(s.waccRate),
+      pctCell(s.terminalGrowthRate),
+      numCell(s.indefIntangCarrying),
+      numCell(s.indefIntangFairValue),
+      numCell(s.indefIntangImpairment),
+    ]),
+  ];
+
+  return buildCleanXlsxBytes([
+    { name: "_Crossfoot_Goodwill_Audit", rows: auditRows },
+    { name: "_Crossfoot_Goodwill_Sched", rows: scheduleRows },
   ]);
 }

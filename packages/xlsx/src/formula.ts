@@ -2311,8 +2311,9 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       const total = fn === "CUMIPMT" ? (end - start + 1) * pmtSafe - cumPrinc : cumPrinc;
       return Number.isFinite(total) ? { status: "OK", value: total } : { status: "ERROR", errorCode: "#NUM!" };
     }
-    case "EFFECT": {
-      if (args.length < 2) return { status: "ERROR", errorCode: "#VALUE!" };
+    case "EFFECT":
+    case "EFFECT_ADD": {
+      if (args.length !== 2) return { status: "ERROR", errorCode: "#VALUE!" };
       const nomRes = evaluateAst(args[0]!, ctx);
       if (nomRes.status !== "OK") return nomRes;
       const nRes = evaluateAst(args[1]!, ctx);
@@ -2325,8 +2326,9 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       const res = Math.expm1(n * Math.log1p(nom / n));
       return Number.isFinite(res) ? { status: "OK", value: res } : { status: "ERROR", errorCode: "#NUM!" };
     }
-    case "NOMINAL": {
-      if (args.length < 2) return { status: "ERROR", errorCode: "#VALUE!" };
+    case "NOMINAL":
+    case "NOMINAL_ADD": {
+      if (args.length !== 2) return { status: "ERROR", errorCode: "#VALUE!" };
       const effRes = evaluateAst(args[0]!, ctx);
       if (effRes.status !== "OK") return effRes;
       const nRes = evaluateAst(args[1]!, ctx);
@@ -3094,8 +3096,9 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       const recovered = sign * Math.exp(logAbs);
       return Number.isFinite(recovered) ? { status: "OK", value: recovered } : { status: "ERROR", errorCode: "#NUM!" };
     }
-    case "PDURATION": {
-      if (args.length < 3) return { status: "ERROR", errorCode: "#VALUE!" };
+    case "PDURATION":
+    case "G_DURATION": {
+      if (args.length !== 3) return { status: "ERROR", errorCode: "#VALUE!" };
       const rRes = evaluateAst(args[0]!, ctx);
       if (rRes.status !== "OK") return rRes;
       const pvRes = evaluateAst(args[1]!, ctx);
@@ -5263,7 +5266,9 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       return Number.isFinite(q) ? { status: "OK", value: q === 0 ? 0 : q } : { status: "ERROR", errorCode: "#NUM!" };
     }
     case "GCD":
-    case "LCM": {
+    case "GCD_ADD":
+    case "LCM":
+    case "LCM_ADD": {
       if (args.length < 1) return { status: "ERROR", errorCode: "#VALUE!" };
       const nums: bigint[] = [];
       for (const arg of args) {
@@ -5301,7 +5306,7 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
         }
         return x;
       };
-      if (fn === "GCD") {
+      if (fn === "GCD" || fn === "GCD_ADD") {
         let acc = nums[0]!;
         for (let i = 1; i < nums.length; i++) acc = bigGcd(acc, nums[i]!);
         return { status: "OK", value: Number(acc) };
@@ -5359,10 +5364,11 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     case "CHISQ.DIST":
     case "CHISQDIST":
     case "CHIDIST":
-    case "CHISQ.DIST.RT": {
+    case "CHISQ.DIST.RT":
+    case "LEGACY.CHIDIST": {
       if (fn === "CHISQ.DIST" && args.length !== 3) return { status: "ERROR", errorCode: "#VALUE!" };
       if (fn === "CHISQDIST" && (args.length < 2 || args.length > 3)) return { status: "ERROR", errorCode: "#VALUE!" };
-      if ((fn === "CHISQ.DIST.RT" || fn === "CHIDIST") && args.length !== 2) return { status: "ERROR", errorCode: "#VALUE!" };
+      if ((fn === "CHISQ.DIST.RT" || fn === "CHIDIST" || fn === "LEGACY.CHIDIST") && args.length !== 2) return { status: "ERROR", errorCode: "#VALUE!" };
       const evals = args.map((a) => evaluateAst(a, ctx));
       for (const r of evals) if (r.status !== "OK") return r;
       const x = toArithNum(evals[0]!.value);
@@ -5378,7 +5384,7 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
         return { status: "ERROR", errorCode: "#NUM!" };
       }
       const a = Math.trunc(rawDf) / 2;
-      if (fn === "CHISQ.DIST.RT" || fn === "CHIDIST") {
+      if (fn === "CHISQ.DIST.RT" || fn === "CHIDIST" || fn === "LEGACY.CHIDIST") {
         const out = x === 0 ? 1 : gammaQ(a, x / 2);
         return Number.isFinite(out) ? { status: "OK", value: out } : { status: "ERROR", errorCode: "#NUM!" };
       }
@@ -5713,7 +5719,8 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       }
       return Number.isFinite(acc) ? { status: "OK", value: acc } : { status: "ERROR", errorCode: "#NUM!" };
     }
-    case "ISOWEEKNUM": {
+    case "ISOWEEKNUM":
+    case "ISO.WEEKNUM": {
       if (args.length !== 1) return { status: "ERROR", errorCode: "#VALUE!" };
       const r = evaluateAst(args[0]!, ctx);
       if (r.status !== "OK") return r;
@@ -5724,7 +5731,8 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       const out = computeIsoWeekNum(Math.trunc(raw));
       return out !== null ? { status: "OK", value: out } : { status: "ERROR", errorCode: "#NUM!" };
     }
-    case "WEEKNUM": {
+    case "WEEKNUM":
+    case "WEEKNUM_ADD": {
       if (args.length < 1 || args.length > 2) return { status: "ERROR", errorCode: "#VALUE!" };
       const dRes = evaluateAst(args[0]!, ctx);
       if (dRes.status !== "OK") return dRes;
@@ -5741,6 +5749,10 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
         retType = Math.trunc(rt);
       }
       const serial = Math.trunc(rawDate);
+      // RT33-14: LibreOffice Calc legacy `WEEKNUM_ADD` (WEEKNUM_EXCEL2003) strictly permits only return_type 1 or 2!
+      if (fn === "WEEKNUM_ADD" && retType !== 1 && retType !== 2) {
+        return { status: "ERROR", errorCode: "#NUM!" };
+      }
       if (retType === 21) {
         const iso = computeIsoWeekNum(serial);
         return iso !== null ? { status: "OK", value: iso } : { status: "ERROR", errorCode: "#NUM!" };
@@ -5766,6 +5778,44 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       const jan1Dow = ((jan1 + 6) % 7 + 7) % 7; // 0=Sun..6=Sat
       const offset = (jan1Dow - weekStart + 7) % 7;
       return { status: "OK", value: Math.floor((serial - jan1 + offset) / 7) + 1 };
+    }
+    // v4.3.0 (RT33-03 hardened): LibreOffice Calc / ODF `WEEKNUM_OOO(serial, mode)`
+    // Both mode=1 (Sunday start) and mode!=1 (ISO-8601 Monday start) anchor Week 1 to the week containing January 4th!
+    case "WEEKNUM_OOO": {
+      if (args.length !== 2) return { status: "ERROR", errorCode: "#VALUE!" };
+      const dRes = evaluateAst(args[0]!, ctx);
+      if (dRes.status !== "OK") return dRes;
+      if (typeof dRes.value === "boolean" || dRes.value === "") return { status: "ERROR", errorCode: "#VALUE!" };
+      const rawDate = parseExcelDateArg(dRes.value);
+      if (Number.isNaN(rawDate)) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (!Number.isFinite(rawDate) || rawDate < 0 || rawDate >= 2958466) return { status: "ERROR", errorCode: "#NUM!" };
+      const mRes = evaluateAst(args[1]!, ctx);
+      if (mRes.status !== "OK") return mRes;
+      const mode = Math.trunc(toArithNum(mRes.value));
+      if (Number.isNaN(mode) || !Number.isFinite(mode)) return { status: "ERROR", errorCode: "#VALUE!" };
+      const serial = Math.trunc(rawDate);
+      if (mode === 1) {
+        const ymd = excelSerialToYmd(serial);
+        if (!ymd) return { status: "ERROR", errorCode: "#NUM!" };
+        const sunWeek1Start = (yr: number): number | null => {
+          const j4 = ymdToExcelSerial(yr, 1, 4);
+          if (j4 === null) return null;
+          const dow = ((j4 + 6) % 7 + 7) % 7; // 0=Sun..6=Sat
+          return j4 - dow;
+        };
+        const w1Curr = sunWeek1Start(ymd.y);
+        const w1Next = sunWeek1Start(ymd.y + 1);
+        if (w1Curr === null) return { status: "ERROR", errorCode: "#NUM!" };
+        if (w1Next !== null && serial >= w1Next) return { status: "OK", value: 1 };
+        if (serial < w1Curr) {
+          const w1Prev = sunWeek1Start(ymd.y - 1);
+          if (w1Prev === null) return { status: "ERROR", errorCode: "#NUM!" };
+          return { status: "OK", value: Math.floor((serial - w1Prev) / 7) + 1 };
+        }
+        return { status: "OK", value: Math.floor((serial - w1Curr) / 7) + 1 };
+      }
+      const iso = computeIsoWeekNum(serial);
+      return iso !== null ? { status: "OK", value: iso } : { status: "ERROR", errorCode: "#NUM!" };
     }
     case "WORKDAY.INTL":
     case "NETWORKDAYS.INTL": {
@@ -6304,6 +6354,7 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     case "CHISQ.INV":
     case "CHISQINV":
     case "CHISQ.INV.RT":
+    case "LEGACY.CHIINV":
     case "CHIINV": {
       if (args.length !== 2) return { status: "ERROR", errorCode: "#VALUE!" };
       const r0 = evaluateAst(args[0]!, ctx);
@@ -6317,7 +6368,7 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
         return { status: "ERROR", errorCode: "#NUM!" };
       }
       const df = Math.trunc(rawDf);
-      const isRt = fn === "CHISQ.INV.RT" || fn === "CHIINV";
+      const isRt = fn === "CHISQ.INV.RT" || fn === "CHIINV" || fn === "LEGACY.CHIINV";
       if (isRt) {
         if (p <= 0 || p > 1) return { status: "ERROR", errorCode: "#NUM!" };
         if (p === 1) return { status: "OK", value: 0 };
