@@ -18,7 +18,7 @@ import { runCli } from "../../packages/cli/src/index.ts";
 
 describe("Crossfoot v4.4.0 — ASC 815 / IFRS 9 Derivatives & Hedge Accounting Engine, 22-Pillar Deal-Room & 560 Canonical Functions (+10 New)", () => {
   test("Institutional ASC 815 / IFRS 9 Hedge Audit verifies Dollar-Offset 80%-125% Corridor, Lesser-Of Cash Flow Split, AOCI Rollforward & Tax, Fair Value Basis, ASC 210-20 Netting, ASC 820 CVA/DVA, Notional Coverage, 22-Pillar Deal-Room & CLI", async () => {
-    expect(CROSSFOOT_VERSION.startsWith("4.")).toBe(true);
+    expect(CROSSFOOT_VERSION).toMatch(/^[45]\.\d+\.\d+/);
 
     // 1. Clean 2-period ASC 815 Derivatives & Hedge Accounting Schedule
     const cleanBytes = buildCleanXlsxBytes([
@@ -301,7 +301,7 @@ describe("Crossfoot v4.4.0 — ASC 815 / IFRS 9 Derivatives & Hedge Accounting E
     expect(html).toContain('id="hedge-summary-grid"');
     expect(html).toContain('id="hedge-checks-tbody"');
     expect(html).toMatch(/2[2-9] Pillars/);
-    expect(html).toMatch(/Crossfoot v4\.[4-9]\.0/);
+    expect(html).toMatch(/Crossfoot v(?:4\.[4-9]|5\.\d+)\.\d+/);
     expect(html).not.toMatch(/\sstyle\s*=/i);
     expect(mainTs).not.toMatch(/\.innerHTML\s*=/);
   });

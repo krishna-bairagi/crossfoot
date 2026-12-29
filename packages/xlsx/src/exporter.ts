@@ -37,6 +37,7 @@ import {
   type ConsolidationAuditReport,
   type CashFlowAuditReport,
   type EquityAuditReport,
+  type FairValueAuditReport,
   type SaasCohortAuditReport,
   type EngagementMetadata,
   type ForensicAuditReport,
@@ -3854,5 +3855,175 @@ export function exportEquityAuditXlsx(
     { name: "_Crossfoot_Equity_Audit", rows: auditRows },
     { name: "_Crossfoot_Equity_Matrix", rows: matrixSheetRows },
     { name: "_Crossfoot_Equity_Sched", rows: scheduleRows },
+  ]);
+}
+
+/**
+ * v5.0.0: Export ASC 820 / IFRS 13 Fair Value Measurement Hierarchy & Level 3 Rollforward Audit Workbook
+ * (3-tab workpaper: `_Crossfoot_FairValue_Audit`, `_Crossfoot_FV_Hierarchy`, `_Crossfoot_FV_Level3`, live `=COUNTIF` summary!).
+ */
+export function exportFairValueAuditXlsx(
+  report: FairValueAuditReport,
+  engagement?: EngagementMetadata,
+): Uint8Array {
+  const clip = (s: string) => s.replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, "").slice(0, 32000);
+  const checkRows: SimpleSheetInput["rows"] = report.checks.map((c) => [
+    clip(c.id),
+    clip(c.kind),
+    clip(c.period ?? "—"),
+    clip(c.title),
+    clip(c.formattedExpected ?? "—"),
+    clip(c.formattedActual ?? "—"),
+    c.status,
+    clip(c.refs.map((r) => `${r.sheet}!${r.address}`).join(", ")),
+    clip(c.detail),
+  ]);
+  const lastCheckRow = 4 + checkRows.length;
+  const auditRows: SimpleSheetInput["rows"] = [
+    [
+      "Crossfoot ASC 820 / IFRS 13 Fair Value Hierarchy & Level 3 Audit",
+      clip(engagement?.clientName ?? report.sourceName),
+      `Engine v${CROSSFOOT_VERSION}`,
+      report.metrics.standardLabel,
+      report.overallStatus,
+      report.currency,
+      clip(engagement?.engagementPeriod ?? ""),
+    ],
+    [
+      "Passed Checks",
+      lastCheckRow >= 5 ? { formula: `=COUNTIF(G5:G${lastCheckRow},"PASS")`, cachedValue: report.passCount } : 0,
+      "Warnings",
+      lastCheckRow >= 5 ? { formula: `=COUNTIF(G5:G${lastCheckRow},"WARNING")`, cachedValue: report.warningCount } : 0,
+      "Failed Checks",
+      lastCheckRow >= 5 ? { formula: `=COUNTIF(G5:G${lastCheckRow},"FAIL")`, cachedValue: report.failCount } : 0,
+    ],
+    [],
+    ["ID", "Kind", "Period", "Check", "Expected", "Actual", "Status", "Cells", "Detail"],
+    ...checkRows,
+    ...(report.warnings.length > 0 ? [[], ["Warnings"], ...report.warnings.map((w) => [clip(w)])] : []),
+  ];
+
+  const numCell = (v?: number, rowCcy = report.currency) =>
+    v !== undefined
+      ? rowCcy === "USD"
+        ? Math.abs(v - Math.round(v)) < 1e-6
+          ? { value: v, styleIdx: 1 }
+          : { value: v, styleIdx: 7 }
+        : { value: v, styleIdx: 5 }
+      : null;
+
+  const hierarchyRows: SimpleSheetInput["rows"] = [
+    [
+      "ASC 820 / IFRS 13 Fair Value Measurement Hierarchy (Level 1 / Level 2 / Level 3 / NAV)",
+      clip(engagement?.clientName ?? report.sourceName),
+      report.currency,
+    ],
+    [],
+    [
+      "Sheet",
+      "Currency",
+      "Section",
+      "Line Item",
+      "Level 1",
+      "Level 2",
+      "Level 3",
+      "NAV Expedient",
+      "Netting",
+      "Expected Total",
+      "Reported Total",
+      "Variance",
+      "Status",
+    ],
+    ...report.hierarchyRows.map((hr) => [
+      clip(hr.sheet),
+      hr.currency,
+      hr.section,
+      clip(hr.label),
+      numCell(hr.level1, hr.currency),
+      numCell(hr.level2, hr.currency),
+      numCell(hr.level3, hr.currency),
+      numCell(hr.navExpedient, hr.currency),
+      numCell(hr.netting, hr.currency),
+      numCell(hr.expectedTotal, hr.currency),
+      numCell(hr.reportedTotal, hr.currency),
+      numCell(hr.variance, hr.currency),
+      hr.status,
+    ]),
+  ];
+
+  const level3Rows: SimpleSheetInput["rows"] = [
+    [
+      "ASC 820-10-50-2(c) Level 3 Recurring Fair Value Rollforward & Unobservable Inputs",
+      clip(engagement?.clientName ?? report.sourceName),
+      report.currency,
+    ],
+    [],
+    [
+      "Sheet",
+      "Period",
+      "Currency",
+      "Beg Level 3",
+      "Gains/(Losses) P&L",
+      "Realized P&L",
+      "Unrealized P&L",
+      "Gains/(Losses) OCI",
+      "Purchases",
+      "Issuances",
+      "Sales",
+      "Settlements",
+      "Transfers In",
+      "Transfers Out",
+      "FX / Other",
+      "End Level 3",
+      "Unrealized Still Held",
+    ],
+    ...report.level3Schedule.map((s) => [
+      clip(s.sheet),
+      clip(s.period),
+      s.currency,
+      numCell(s.begLevel3, s.currency),
+      numCell(s.gainsLossesPnl, s.currency),
+      numCell(s.realizedGainsPnl, s.currency),
+      numCell(s.unrealizedGainsPnl, s.currency),
+      numCell(s.gainsLossesOci, s.currency),
+      numCell(s.purchases, s.currency),
+      numCell(s.issuances, s.currency),
+      numCell(s.sales, s.currency),
+      numCell(s.settlements, s.currency),
+      numCell(s.transfersIn, s.currency),
+      numCell(s.transfersOut, s.currency),
+      numCell(s.fxOther, s.currency),
+      numCell(s.endLevel3, s.currency),
+      numCell(s.unrealizedStillHeld, s.currency),
+    ]),
+    ...(report.inputBounds.length > 0
+      ? [
+          [],
+          ["Quantitative Unobservable Inputs (ASC 820-10-50-2(bbb))", "Min", "Max", "Weighted Average", "Status"],
+          ...report.inputBounds.map((ib) => {
+            // RT40-04: Never apply `0.00%` (`styleIdx: 4`) to raw whole-point percentages like 9.5 (would display 950.00%!) — normalize PERCENT_WHOLE by /100!
+            const toInputCell = (v?: number) => {
+              if (v === undefined) return null;
+              if (ib.unitKind === "PERCENT_DECIMAL") return { value: v, styleIdx: 4 };
+              if (ib.unitKind === "PERCENT_WHOLE") return { value: v / 100, styleIdx: 4 };
+              if (ib.unitKind === "CURRENCY" && report.currency === "USD") return { value: v, styleIdx: 7 };
+              return { value: v, styleIdx: 5 };
+            };
+            return [
+              clip(ib.inputLabel),
+              toInputCell(ib.minVal),
+              toInputCell(ib.maxVal),
+              toInputCell(ib.weightedAvg),
+              ib.status,
+            ];
+          }),
+        ]
+      : []),
+  ];
+
+  return buildCleanXlsxBytes([
+    { name: "_Crossfoot_FairValue_Audit", rows: auditRows },
+    { name: "_Crossfoot_FV_Hierarchy", rows: hierarchyRows },
+    { name: "_Crossfoot_FV_Level3", rows: level3Rows },
   ]);
 }

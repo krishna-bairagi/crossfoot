@@ -18,7 +18,7 @@ import { runCli } from "../../packages/cli/src/index.ts";
 
 describe("Crossfoot v4.2.0 — ASC 715 / IAS 19 Defined Benefit Pension & OPEB Engine, 20-Pillar Deal-Room & 540 Canonical Functions (+10 New)", () => {
   test("Institutional ASC 715 / IAS 19 Pension & OPEB audit verifies PBO, Plan Assets, Funded Status, NPBC, 10% Corridor, 20-Pillar Deal-Room & CLI", async () => {
-    expect(CROSSFOOT_VERSION.startsWith("4.")).toBe(true);
+    expect(CROSSFOOT_VERSION).toMatch(/^[45]\.\d+\.\d+/);
 
     // 1. Clean 2-period ASC 715 Defined Benefit Pension disclosure (USD in millions)
     const cleanBytes = buildCleanXlsxBytes([

@@ -731,6 +731,17 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
             ["XNPV_8PCT", { formula: "=XNPV(0.08,Data!E2:E5,Data!F2:F5)" }],
             ["XIRR_NEG_3CF", { formula: "=XIRR(Data!E2:E4,Data!F2:F4)" }],
             ["ACCRINT_8PCT_MAY", { formula: "=ACCRINT(DATE(2025,1,1),DATE(2025,7,1),DATE(2025,5,1),0.08,1000,2,0)" }],
+            // v5.0.0 (626 CANONICAL FNS -> 630/630 LIVE CALC ROWS!!): +10 Non-Duplicate Live LibreOffice Calc financial rows (ACCRINTM, AMOR*, COUP*, CUMIPMT, CUMPRINC)!
+            ["ACCRINTM_6M_B1", { formula: "=ACCRINTM(DATE(2025,1,1),DATE(2025,7,1),0.06,5000,1)" }],
+            ["AMORLINC_P0_B0", { formula: "=AMORLINC(4000,DATE(2025,4,1),DATE(2025,12,31),400,0,0.25,0)" }],
+            ["AMORDEGRC_P3", { formula: "=AMORDEGRC(2400,DATE(2008,8,19),DATE(2008,12,31),300,3,0.15,1)" }],
+            ["COUPDAYBS_JUL", { formula: "=COUPDAYBS(DATE(2025,7,15),DATE(2029,1,1),2,0)" }],
+            ["COUPDAYS_SEMI", { formula: "=COUPDAYS(DATE(2025,7,15),DATE(2029,1,1),2,0)" }],
+            ["COUPDAYSNC_JUL", { formula: "=COUPDAYSNC(DATE(2025,7,15),DATE(2029,1,1),2,0)" }],
+            ["COUPNCD_JUL", { formula: "=COUPNCD(DATE(2025,7,15),DATE(2029,1,1),2,0)" }],
+            ["COUPNUM_4YS", { formula: "=COUPNUM(DATE(2025,7,15),DATE(2029,1,1),2,0)" }],
+            ["CUMPRINC_Y2", { formula: "=CUMPRINC(0.06/12,360,200000,13,24,0)" }],
+            ["CUMIPMT_Y2", { formula: "=CUMIPMT(0.06/12,360,200000,13,24,0)" }],
           ],
         },
       ]);
@@ -1420,6 +1431,17 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
         619: 429.3138649197177, // XNPV(0.08, Data!E2:E5, Data!F2:F5)
         620: -0.2382466005965741, // XIRR(Data!E2:E4, Data!F2:F4) — genuinely distinct negative-IRR cash-flow stream (RT39-13!)
         621: 26.666666666666664, // ACCRINT(2025-01-01, 2025-07-01, 2025-05-01, 8%, 1000, 2, 0) = 1000*0.08*(120/360)
+        // v5.0.0 (626 CANONICAL FNS! 620 -> 630 LIVE CALC ROWS!)
+        622: 148.76712328767124, // ACCRINTM(2025-01-01, 2025-07-01, 6%, 5000, Act/Act) = 5000*0.06*(181/365)
+        623: 750, // AMORLINC(4000, 2025-04-01, 2025-12-31, 400, 0, 0.25, 0) = 4000*0.25*(270/360) = 750 (RT40-16 distinct dates/period/basis!)
+        624: 303, // AMORDEGRC(2400, 2008-08-19, 2008-12-31, 300, 3, 0.15, 1)
+        625: 14, // COUPDAYBS(2025-07-15, 2029-01-01, 2, 0)
+        626: 180, // COUPDAYS(2025-07-15, 2029-01-01, 2, 0)
+        627: 166, // COUPDAYSNC(2025-07-15, 2029-01-01, 2, 0)
+        628: 46023, // COUPNCD(2025-07-15, 2029-01-01, 2, 0) = 2026-01-01
+        629: 7, // COUPNUM(2025-07-15, 2029-01-01, 2, 0)
+        630: -2607.505575267849, // CUMPRINC(0.06/12, 360, 200000, 13, 24, 0) (RT40-16!)
+        631: -11781.707028398207, // CUMIPMT(0.06/12, 360, 200000, 13, 24, 0)
       };
 
       const parsedLocal = await parseXlsxBytes(rawBytes, "local.xlsx");
@@ -1475,7 +1497,7 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
         expect(existsSync(loOutPath)).toBe(true);
         const parsedLo = await parseXlsxBytes(new Uint8Array(readFileSync(loOutPath)), "lo_recalc.xlsx");
         const modelSheet = parsedLo.sheets.find((s) => s.name === "Model")!;
-        // Verify EVERY SINGLE ONE of the 620 oracle rows (B2..B621) against REAL LibreOffice Calc!
+        // Verify EVERY SINGLE ONE of the 630 oracle rows (B2..B631) against REAL LibreOffice Calc!
         for (const rowStr of Object.keys(expectedByRow)) {
           const r = Number(rowStr);
           const cell = modelSheet.cells.get(`B${r}`)!;

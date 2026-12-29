@@ -2316,7 +2316,9 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       return { status: "OK", value: rank };
     }
     case "CUMIPMT":
-    case "CUMPRINC": {
+    case "CUMIPMT_ADD":
+    case "CUMPRINC":
+    case "CUMPRINC_ADD": {
       if (args.length < 6) return { status: "ERROR", errorCode: "#VALUE!" };
       const evals = args.slice(0, 6).map((a) => evaluateAst(a, ctx));
       for (const e of evals) if (e.status !== "OK") return e;
@@ -2360,16 +2362,17 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
         return (pvN * Math.exp((e - len) * L) * -Math.expm1(-(e - s + 1) * L)) / exm1Len;
       };
 
+      const isCumIpmt = fn === "CUMIPMT" || fn === "CUMIPMT_ADD";
       let cumPrinc: number;
       if (pType === 0) {
         cumPrinc = princType0(pv!, nper, start, end);
       } else if (end === 1) {
-        return { status: "OK", value: fn === "CUMIPMT" ? 0 : pmtSafe };
+        return { status: "OK", value: isCumIpmt ? 0 : pmtSafe };
       } else {
         const p2 = princType0(pv! + pmtSafe, nper - 1, start === 1 ? 1 : start - 1, end - 1);
         cumPrinc = start === 1 ? pmtSafe + p2 : p2;
       }
-      const total = fn === "CUMIPMT" ? (end - start + 1) * pmtSafe - cumPrinc : cumPrinc;
+      const total = isCumIpmt ? (end - start + 1) * pmtSafe - cumPrinc : cumPrinc;
       return Number.isFinite(total) ? { status: "OK", value: total } : { status: "ERROR", errorCode: "#NUM!" };
     }
     case "EFFECT":
@@ -4323,7 +4326,8 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       return Number.isFinite(asNum) ? { status: "OK", value: asNum } : { status: "ERROR", errorCode: "#NUM!" };
     }
     // ── v2.2.0: Fixed-Income Bond / Coupon Math, Business-Day Calendar & Financial Model Text Functions (142 total!) ──
-    case "ACCRINTM": {
+    case "ACCRINTM":
+    case "ACCRINTM_ADD": {
       if (args.length < 3 || args.length > 5) return { status: "ERROR", errorCode: "#VALUE!" };
       const iRes = evaluateAst(args[0]!, ctx);
       if (iRes.status !== "OK") return iRes;
@@ -4361,11 +4365,17 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       return Number.isFinite(out) ? { status: "OK", value: out } : { status: "ERROR", errorCode: "#NUM!" };
     }
     case "COUPNUM":
+    case "COUPNUM_ADD":
     case "COUPDAYS":
+    case "COUPDAYS_ADD":
     case "COUPDAYBS":
+    case "COUPDAYBS_ADD":
     case "COUPDAYSNC":
+    case "COUPDAYSNC_ADD":
     case "COUPPCD":
-    case "COUPNCD": {
+    case "COUPPCD_ADD":
+    case "COUPNCD":
+    case "COUPNCD_ADD": {
       if (args.length < 3 || args.length > 4) return { status: "ERROR", errorCode: "#VALUE!" };
       const sRes = evaluateAst(args[0]!, ctx);
       if (sRes.status !== "OK") return sRes;
@@ -4387,11 +4397,11 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       }
       const sched = computeBondCouponSchedule(rawSet, rawMat, rawFreq, rawBasis);
       if (!sched) return { status: "ERROR", errorCode: "#NUM!" };
-      if (fn === "COUPNUM") return { status: "OK", value: sched.coupNum };
-      if (fn === "COUPDAYS") return { status: "OK", value: sched.coupDays };
-      if (fn === "COUPDAYBS") return { status: "OK", value: sched.coupDayBs };
-      if (fn === "COUPDAYSNC") return { status: "OK", value: sched.coupDaysNc };
-      if (fn === "COUPPCD") {
+      if (fn === "COUPNUM" || fn === "COUPNUM_ADD") return { status: "OK", value: sched.coupNum };
+      if (fn === "COUPDAYS" || fn === "COUPDAYS_ADD") return { status: "OK", value: sched.coupDays };
+      if (fn === "COUPDAYBS" || fn === "COUPDAYBS_ADD") return { status: "OK", value: sched.coupDayBs };
+      if (fn === "COUPDAYSNC" || fn === "COUPDAYSNC_ADD") return { status: "OK", value: sched.coupDaysNc };
+      if (fn === "COUPPCD" || fn === "COUPPCD_ADD") {
         if (sched.pcd < 0) return { status: "ERROR", errorCode: "#NUM!" };
         return { status: "OK", value: sched.pcd };
       }
@@ -8968,7 +8978,9 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       return Number.isFinite(out) ? { status: "OK", value: out } : { status: "ERROR", errorCode: "#NUM!" };
     }
     case "AMORLINC":
-    case "AMORDEGRC": {
+    case "AMORLINC_ADD":
+    case "AMORDEGRC":
+    case "AMORDEGRC_ADD": {
       if (args.length < 6 || args.length > 7) return { status: "ERROR", errorCode: "#VALUE!" };
       const evals = args.map((a) => (a.kind === "empty_arg" ? { status: "OK" as const, value: null } : evaluateAst(a, ctx)));
       for (const r of evals) if (r.status !== "OK") return r;
@@ -8998,7 +9010,7 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       const pInt = Math.trunc(period);
       const yf = computeExcelYearFrac(Math.trunc(purchased), Math.trunc(firstEnd), basis);
       if (yf === null) return { status: "ERROR", errorCode: "#NUM!" };
-      if (fn === "AMORLINC") {
+      if (fn === "AMORLINC" || fn === "AMORLINC_ADD") {
         const dep0 = cost * rate * yf;
         const annual = cost * rate;
         if (pInt === 0) return { status: "OK", value: Math.min(dep0, cost - salvage) };
@@ -12545,7 +12557,7 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       }
       if (typeof r0.value === "number") {
         // RT31-08: Inspect Excel date-formatted cells, date-producing AST calls, IF branches & DATE+/-n arithmetic!
-        const DATE_PRODUCING_FNS = new Set(["DATE", "DATEVALUE", "EDATE", "EDATE_ADD", "EOMONTH", "EOMONTH_ADD", "WORKDAY", "WORKDAY_ADD", "WORKDAY.INTL", "TODAY", "NOW", "TO_DATE"]);
+        const DATE_PRODUCING_FNS = new Set(["DATE", "DATEVALUE", "EDATE", "EDATE_ADD", "EOMONTH", "EOMONTH_ADD", "WORKDAY", "WORKDAY_ADD", "WORKDAY.INTL", "COUPNCD", "COUPNCD_ADD", "COUPPCD", "COUPPCD_ADD", "TODAY", "NOW", "TO_DATE"]);
         const isDateExpr = (n: ExprNode, depth = 0): boolean => {
           if (depth > 8) return false;
           if (n.kind === "call") {

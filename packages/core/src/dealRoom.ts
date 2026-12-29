@@ -1,7 +1,7 @@
 /**
- * Crossfoot v4.9.0 — Unified 27-Pillar Institutional M&A / QoE & Investment Committee (IC) Deal-Room Diligence Suite!
+ * Crossfoot v5.0.0 — Unified 28-Pillar Institutional M&A / QoE & Investment Committee (IC) Deal-Room Diligence Suite!
  *
- * Orchestrates ALL 27 deterministic Crossfoot financial verification engines in a single zero-upload pass (weights sum = 100%: 23×4% + 4×2% = 100%).
+ * Orchestrates ALL 28 deterministic Crossfoot financial verification engines in a single zero-upload pass (weights sum = 100%: 22×4% + 6×2% = 100%).
  *  1. Excel Formula AST & Structural Integrity Audit (4%)
  *  2. 3-Statement Integrated Model Audit (4%)
  *  3. Institutional DCF, Enterprise Value Bridge & Multiples Valuation Audit (4%)
@@ -22,13 +22,14 @@
  * 18. ASC 810 / ASC 323 & IFRS 10 Intercompany Consolidation, Dr/Cr Eliminations, NCI & Equity-Method Audit (4%)
  * 19. ASC 230 / ASU 2016-18 / IAS 7 Statement of Cash Flows, Working Capital Bridge & Free Cash Flow Audit (4%)
  * 20. ASC 505 / IAS 1 Statement of Stockholders' Equity Matrix, Retained Earnings, AOCI, Treasury & Share Rollforward (4%)
- * 21. Multi-Currency ASC 830 / IAS 21 FX Translation & Constant-Currency Attribution Audit (4%)
- * 22. SaaS ARR Waterfall, Cohort Retention (NDR/GRR) & Unit Economics Audit (4%)
- * 23. Cap Table, Option Pool, SAFE/Convertible & ASC 260 Diluted EPS Audit (4%)
- * 24. CFO Working Capital Efficiency (DSO/DIO/DPO/CCC/NWC) & FCF/SaaS KPI Benchmarks (2%)
- * 25. Exact-Interval Bank Debt Covenant Compliance Certificate (2%)
- * 26. Forensic Benford's Law, Round-Number Plug Clustering & Log-MAD Outlier Screening (2%)
- * 27. Multi-Period YoY/QoQ Financial Variance Bridge & Top Drivers (2%)
+ * 21. ASC 820 / IFRS 13 Fair Value Measurement Hierarchy (L1/L2/L3/NAV), Level 3 Rollforward & Unobservable Inputs (4%)
+ * 22. Multi-Currency ASC 830 / IAS 21 FX Translation & Constant-Currency Attribution Audit (4%)
+ * 23. SaaS ARR Waterfall, Cohort Retention (NDR/GRR) & Unit Economics Audit (2%)
+ * 24. Cap Table, Option Pool, SAFE/Convertible & ASC 260 Diluted EPS Audit (2%)
+ * 25. CFO Working Capital Efficiency (DSO/DIO/DPO/CCC/NWC) & FCF/SaaS KPI Benchmarks (2%)
+ * 26. Exact-Interval Bank Debt Covenant Compliance Certificate (2%)
+ * 27. Forensic Benford's Law, Round-Number Plug Clustering & Log-MAD Outlier Screening (2%)
+ * 28. Multi-Period YoY/QoQ Financial Variance Bridge & Top Drivers (2%)
  * (Total weights = 100%!)
  *
  * Produces:
@@ -76,6 +77,7 @@ import { runProvisionAudit, type ProvisionAuditReport } from "./provisionAudit.t
 import { runConsolidationAudit, type ConsolidationAuditReport } from "./consolidationAudit.ts";
 import { runCashFlowAudit, type CashFlowAuditReport } from "./cashFlowAudit.ts";
 import { runEquityAudit, type EquityAuditReport } from "./equityAudit.ts";
+import { runFairValueAudit, type FairValueAuditReport } from "./fairValueAudit.ts";
 
 export type DiligencePillarId =
   | "EXCEL_AST"
@@ -98,6 +100,7 @@ export type DiligencePillarId =
   | "CONSOLIDATION_ASC810"
   | "CASHFLOW_ASC230"
   | "EQUITY_ASC505"
+  | "FAIRVALUE_ASC820"
   | "FX_TRANSLATION"
   | "SAAS_COHORT"
   | "CAP_TABLE"
@@ -171,6 +174,7 @@ export interface DealRoomDiligenceReport {
   consolidationAudit?: ConsolidationAuditReport;
   cashFlowAudit?: CashFlowAuditReport;
   equityAudit?: EquityAuditReport;
+  fairValueAudit?: FairValueAuditReport;
   fx?: FxTranslationAuditReport;
   saas?: SaasCohortAuditReport;
   capTable?: CapTableAuditReport;
@@ -1888,7 +1892,146 @@ export function runExecutiveDiligenceSuite(
     });
   }
 
-  // ── Pillar 21: Multi-Currency ASC 830 FX & Constant-Currency Audit (Weight 4) ──
+  // ── Pillar 21: ASC 820 / IFRS 13 Fair Value Measurement Hierarchy & Level 3 Rollforward Audit (Weight 4) ──
+  const fairValueAudit = runFairValueAudit(input, { materiality: safeMateriality });
+  if (fairValueAudit.overallStatus !== "INCOMPLETE") {
+    for (const w of fairValueAudit.warnings) addWarning(w);
+    // RT40-13: Isolate horizontal diffs by (sheet, section) and cascade ONLY to TOT-column vertical proofs;
+    //          also isolate L3 rollforward failures by (sheet, accountKey, period) AND cascade L3_EARNINGS_SPLIT -> L3_ROLLFORWARD!
+    const fvHorizDiffsBySheetSec = new Map<string, number[]>();
+    const fvL3FailedExpByKey = new Map<string, number>();
+    const fvEarningsSplitDiffBySheetSecPeriod = new Map<string, number>();
+    const extractSecFromAcct = (acct?: string): string => {
+      if (!acct) return "GENERAL";
+      if (acct.includes("LIABILITIES")) return "LIABILITIES";
+      if (acct.includes("ASSETS")) return "ASSETS";
+      return "GENERAL";
+    };
+    for (const c of fairValueAudit.checks) {
+      if (c.status !== "FAIL") continue;
+      if (c.kind === "FV_HIERARCHY_HORIZONTAL_PROOF" && c.expectedValue !== undefined && c.actualValue !== undefined) {
+        const sec = extractSecFromAcct(c.accountKey);
+        const key = `${c.sheet}\0${sec}`;
+        const arr = fvHorizDiffsBySheetSec.get(key) ?? [];
+        arr.push(Math.abs(c.actualValue - c.expectedValue));
+        fvHorizDiffsBySheetSec.set(key, arr);
+      }
+      if (c.period && c.title.includes("Level 3 Rollforward Break") && c.expectedValue !== undefined) {
+        fvL3FailedExpByKey.set(`${c.sheet}\0${c.accountKey ?? "L3_ROLLFORWARD"}\0${c.period}`, c.expectedValue);
+      }
+      if (
+        c.period &&
+        c.accountKey?.startsWith("L3_EARNINGS_SPLIT") &&
+        c.expectedValue !== undefined &&
+        c.actualValue !== undefined
+      ) {
+        const secTag = c.accountKey.replace("L3_EARNINGS_SPLIT_", "");
+        fvEarningsSplitDiffBySheetSecPeriod.set(`${c.sheet}\0${secTag}\0${c.period}`, Math.abs(c.actualValue - c.expectedValue));
+      }
+    }
+    const fvSnapsBySheetSecGran = new Map<string, Array<{ sheet: string; section: string; period: string; seq: number }>>();
+    for (const s of fairValueAudit.level3Schedule) {
+      const parsed = parsePureTemporalPeriod(s.period);
+      if (!parsed) continue;
+      const gk = `${s.sheet}\0${s.section}\0${parsed.granularity}`;
+      let arr = fvSnapsBySheetSecGran.get(gk);
+      if (!arr) {
+        arr = [];
+        fvSnapsBySheetSecGran.set(gk, arr);
+      }
+      arr.push({ sheet: s.sheet, section: s.section, period: s.period, seq: parsed.seq });
+    }
+    const prevL3ExpByNextKey = new Map<string, number>();
+    for (const [, arr] of fvSnapsBySheetSecGran.entries()) {
+      arr.sort((a, b) => a.seq - b.seq);
+      for (let i = 0; i < arr.length - 1; i++) {
+        if (arr[i + 1]!.seq !== arr[i]!.seq + 1) continue;
+        const acctKey = `L3_ROLLFORWARD_${arr[i]!.section}`;
+        const expEnd = fvL3FailedExpByKey.get(`${arr[i]!.sheet}\0${acctKey}\0${arr[i]!.period}`);
+        if (expEnd !== undefined) {
+          prevL3ExpByNextKey.set(`${arr[i + 1]!.sheet}\0${acctKey}\0${arr[i + 1]!.period}`, expEnd);
+        }
+      }
+    }
+    const fvCascadeTol = (ref: number) => Math.max(safeMateriality ?? 0, 1, Math.abs(ref) * 1e-4);
+    const isCascadingFvDerived = (c: (typeof fairValueAudit.checks)[number]) => {
+      if (c.status !== "FAIL") return false;
+      // 1. Chronological Level 3 Opening Carryforward Break cascading from prior period Rollforward Break of the SAME section!
+      if (c.period && c.title.includes("Level 3 Opening Carryforward Break")) {
+        const prevExp = prevL3ExpByNextKey.get(`${c.sheet}\0${c.accountKey ?? "L3_ROLLFORWARD"}\0${c.period}`);
+        return prevExp !== undefined && c.actualValue !== undefined && Math.abs(c.actualValue - prevExp) <= fvCascadeTol(prevExp);
+      }
+      // 2. Hierarchy Vertical Roll-Up Break on TOT column ONLY when a horizontal break exists in the SAME (sheet, section) with matching variance!
+      if (
+        c.kind === "FV_HIERARCHY_VERTICAL_PROOF" &&
+        c.accountKey?.includes("_TOT_") &&
+        c.expectedValue !== undefined &&
+        c.actualValue !== undefined
+      ) {
+        const sec = extractSecFromAcct(c.accountKey);
+        const vDiff = Math.abs(c.actualValue - c.expectedValue);
+        const hDiffs = fvHorizDiffsBySheetSec.get(`${c.sheet}\0${sec}`) ?? [];
+        return hDiffs.some((hd) => Math.abs(vDiff - hd) <= fvCascadeTol(hd));
+      }
+      // 3. Level 3 Rollforward Break cascading from a Level 3 Earnings Split Break of identical variance in the SAME (sheet, section, period)!
+      if (
+        c.period &&
+        c.title.includes("Level 3 Rollforward Break") &&
+        c.accountKey?.startsWith("L3_ROLLFORWARD_") &&
+        c.expectedValue !== undefined &&
+        c.actualValue !== undefined
+      ) {
+        const secTag = c.accountKey.replace("L3_ROLLFORWARD_", "");
+        const splitDiff = fvEarningsSplitDiffBySheetSecPeriod.get(`${c.sheet}\0${secTag}\0${c.period}`);
+        const rfDiff = Math.abs(c.actualValue - c.expectedValue);
+        return splitDiff !== undefined && Math.abs(rfDiff - splitDiff) <= fvCascadeTol(splitDiff);
+      }
+      return false;
+    };
+    const distinctFvFails = fairValueAudit.checks.filter((c) => c.status === "FAIL" && !isCascadingFvDerived(c));
+    const fvScore = Math.max(0, Math.round(100 - distinctFvFails.length * 24 - fairValueAudit.warningCount * 8));
+    pillars.push({
+      id: "FAIRVALUE_ASC820",
+      name: "ASC 820 / IFRS 13 Fair Value",
+      status: fairValueAudit.overallStatus,
+      score: fvScore,
+      weight: 4,
+      passCount: fairValueAudit.passCount,
+      warningCount: fairValueAudit.warningCount,
+      failCount: fairValueAudit.failCount,
+      headline: `${fairValueAudit.metrics.standardLabel} (${fairValueAudit.metrics.hierarchyRowCount} hierarchy rows · ${fairValueAudit.metrics.level3PeriodCount} L3 periods · ${fairValueAudit.metrics.inputBoundCount} inputs): ${fairValueAudit.passCount} Pass · ${fairValueAudit.warningCount} Warn · ${fairValueAudit.failCount} Fail`,
+    });
+    for (const c of fairValueAudit.checks) {
+      if (c.status === "FAIL") {
+        const isDerived = isCascadingFvDerived(c);
+        pushFlag(
+          "FAIRVALUE_ASC820",
+          "ASC 820 / IFRS 13 Fair Value",
+          isDerived ? "HIGH" : "CRITICAL",
+          "RED",
+          c.title,
+          c.detail,
+          c.refs,
+        );
+      } else if (c.status === "WARNING") {
+        pushFlag("FAIRVALUE_ASC820", "ASC 820 / IFRS 13 Fair Value", "MEDIUM", "AMBER", c.title, c.detail, c.refs);
+      }
+    }
+  } else {
+    pillars.push({
+      id: "FAIRVALUE_ASC820",
+      name: "ASC 820 / IFRS 13 Fair Value",
+      status: "NOT_APPLICABLE",
+      score: null,
+      weight: 4,
+      passCount: 0,
+      warningCount: 0,
+      failCount: 0,
+      headline: "No ASC 820 / IFRS 13 Fair Value Hierarchy (Level 1/2/3), Level 3 Rollforward, or Unobservable Input schedule detected.",
+    });
+  }
+
+  // ── Pillar 22: Multi-Currency ASC 830 FX & Constant-Currency Audit (Weight 4) ──
   const fxMat =
     safeMateriality !== undefined
       ? safeMateriality
@@ -1948,7 +2091,7 @@ export function runExecutiveDiligenceSuite(
     });
   }
 
-  // ── Pillar 22: SaaS ARR Waterfall, NDR/GRR & Unit Economics Audit (Weight 4) ──
+  // ── Pillar 23: SaaS ARR Waterfall, NDR/GRR & Unit Economics Audit (Weight 2) ──
   const saas = runSaasCohortAudit(input, { period: opts?.period, materiality: safeMateriality });
   const saasAlertMetrics = saas.metrics.filter((m) => m.status === "ALERT");
   const saasWatchMetrics = saas.metrics.filter((m) => m.status === "WATCH");
@@ -1970,7 +2113,7 @@ export function runExecutiveDiligenceSuite(
       name: "SaaS ARR & Cohort Retention",
       status: saasStatus,
       score: saasScore,
-      weight: 4,
+      weight: 2,
       passCount: saas.passCount,
       warningCount: saas.warningCount + saasWatchMetrics.length,
       failCount: saas.failCount + saasAlertMetrics.length,
@@ -2009,7 +2152,7 @@ export function runExecutiveDiligenceSuite(
       name: "SaaS ARR & Cohort Retention",
       status: "NOT_APPLICABLE",
       score: null,
-      weight: 4,
+      weight: 2,
       passCount: 0,
       warningCount: 0,
       failCount: 0,
@@ -2017,7 +2160,7 @@ export function runExecutiveDiligenceSuite(
     });
   }
 
-  // ── Pillar 23: Cap Table, Option Pool, SAFE & ASC 260 Diluted EPS (Weight 4) ──
+  // ── Pillar 24: Cap Table, Option Pool, SAFE & ASC 260 Diluted EPS (Weight 2) ──
   const capTable = runCapTableAudit(input, { materiality: safeMateriality });
   if (capTable.overallStatus !== "INCOMPLETE") {
     for (const w of capTable.warnings) addWarning(w);
@@ -2027,7 +2170,7 @@ export function runExecutiveDiligenceSuite(
       name: "Cap Table & ASC 260 Dilution",
       status: capTable.overallStatus,
       score: capScore,
-      weight: 4,
+      weight: 2,
       passCount: capTable.passCount,
       warningCount: capTable.warningCount,
       failCount: capTable.failCount,
@@ -2060,7 +2203,7 @@ export function runExecutiveDiligenceSuite(
       name: "Cap Table & ASC 260 Dilution",
       status: "NOT_APPLICABLE",
       score: null,
-      weight: 4,
+      weight: 2,
       passCount: 0,
       warningCount: 0,
       failCount: 0,
@@ -2068,7 +2211,7 @@ export function runExecutiveDiligenceSuite(
     });
   }
 
-  // ── Pillar 24: CFO Working Capital & KPI Benchmarks (Weight 2) ──
+  // ── Pillar 25: CFO Working Capital & KPI Benchmarks (Weight 2) ──
   const kpis = computeWorkingCapitalAndKpis(input, { period: opts?.period });
   if (kpis.metrics.length > 0) {
     for (const w of kpis.warnings) addWarning(w);
@@ -2289,6 +2432,7 @@ export function runExecutiveDiligenceSuite(
     consolidationAudit,
     cashFlowAudit,
     equityAudit,
+    fairValueAudit,
     fx,
     saas,
     capTable,
@@ -2322,7 +2466,7 @@ export function buildDealRoomMemoMarkdown(
   lines.push(``);
 
   lines.push(
-    `## 27-Pillar Diligence Scorecard`,
+    `## 28-Pillar Diligence Scorecard`,
     ``,
     `| Pillar | Status | Score | Weight | Pass | Warn | Fail | Summary |`,
     `| --- | :---: | ---: | ---: | ---: | ---: | ---: | --- |`,

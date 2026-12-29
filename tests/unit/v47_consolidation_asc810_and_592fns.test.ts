@@ -18,7 +18,7 @@ import { runCli } from "../../packages/cli/src/index.ts";
 
 describe("Crossfoot v4.7.0 — ASC 810 / ASC 323 & IFRS 10 Consolidation, NCI & Equity-Method Engine, 25-Pillar Deal-Room & 592 Canonical Functions (+10 New)", () => {
   test("Institutional ASC 810/323 Consolidation Audit verifies Consolidating Worksheet Roll-Up, IC Eliminations, Unrealized Inventory Profit, NCI Rollforward & Attribution, Equity-Method Rollforward, 25-Pillar Deal-Room & CLI", async () => {
-    expect(CROSSFOOT_VERSION.startsWith("4.")).toBe(true);
+    expect(CROSSFOOT_VERSION).toMatch(/^[45]\.\d+\.\d+/);
 
     // 1. Clean 2-tab Institutional Consolidation Workbook: Tab 1 Consolidating Worksheet + Tab 2 Multi-Period NCI & Equity-Method Schedule
     const cleanBytes = buildCleanXlsxBytes([
@@ -230,7 +230,7 @@ describe("Crossfoot v4.7.0 — ASC 810 / ASC 323 & IFRS 10 Consolidation, NCI & 
     expect(html).toContain('id="consolidation-summary-grid"');
     expect(html).toContain('id="consolidation-checks-tbody"');
     expect(html).toMatch(/\b2[5-9]\s+Pillars\b/);
-    expect(html).toMatch(/Crossfoot v4\.\d+\.\d+/);
+    expect(html).toMatch(/Crossfoot v[45]\.\d+\.\d+/);
     expect(html).not.toMatch(/\sstyle\s*=/i);
     expect(mainTs).not.toMatch(/\.innerHTML\s*=/);
   });

@@ -18,7 +18,7 @@ import { runCli } from "../../packages/cli/src/index.ts";
 
 describe("Crossfoot v4.3.0 — ASC 350-20 / IAS 36 Goodwill & Indefinite-Lived Intangibles Impairment Engine, 21-Pillar Deal-Room & 550 Canonical Functions (+10 New)", () => {
   test("Institutional ASC 350-20 / IAS 36 Goodwill audit verifies Rollforward, Gross-to-Net, IAS 36 Recoverable Amount, Headroom, Impairment Cap, DCF, Indefinite Intangibles, 21-Pillar Deal-Room & CLI", async () => {
-    expect(CROSSFOOT_VERSION.startsWith("4.")).toBe(true);
+    expect(CROSSFOOT_VERSION).toMatch(/^[45]\.\d+\.\d+/);
 
     // 1. Clean 2-period Goodwill Rollforward + IAS 36 Recoverable Amount + Headroom + Impairment Cap + DCF + Indefinite Intangibles
     const cleanBytes = buildCleanXlsxBytes([
