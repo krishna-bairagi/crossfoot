@@ -19,6 +19,7 @@ import {
   type CrossfootReport,
   type EngagementMetadata,
   type ForensicAuditReport,
+  type FxTranslationAuditReport,
   type KpiBenchmarkReport,
   type ModelDiffReport,
   type PdfDiffReport,
@@ -150,6 +151,16 @@ const XLFN_FUTURE_FNS = new Set([
   "ISFORMULA",
   "SHEET",
   "SHEETS",
+  "CSC",
+  "SEC",
+  "COT",
+  "ACOT",
+  "CSCH",
+  "SECH",
+  "COTH",
+  "ACOTH",
+  "T.TEST",
+  "F.TEST",
 ]);
 const XLWS_FUTURE_FNS = new Set(["FILTER", "SORT", "UNIQUE"]);
 
@@ -1260,5 +1271,95 @@ export function exportValuationAuditXlsx(
   return buildCleanXlsxBytes([
     { name: "_Crossfoot_Valuation", rows: auditRows },
     { name: "_Crossfoot_EV_Multiples", rows: bridgeRows },
+  ]);
+}
+
+/** v2.9.0: Export Multi-Currency FX Translation & Constant-Currency Attribution Audit `.xlsx` with live `=COUNTIF` checks! */
+export function exportFxTranslationAuditXlsx(
+  report: FxTranslationAuditReport,
+  engagement?: EngagementMetadata,
+): Uint8Array {
+  const clip = (s: string) => (s.length > 32000 ? `${s.slice(0, 31997)}...` : s);
+  const checkRows: SimpleSheetInput["rows"] = report.checks.map((c) => [
+    clip(c.id),
+    clip(c.kind),
+    clip(c.title),
+    clip(c.formattedExpected ?? "—"),
+    clip(c.formattedActual ?? "—"),
+    c.status,
+    clip(c.refs.map((r) => `${r.sheet}!${r.address}`).join(", ")),
+    clip(c.detail),
+  ]);
+  const lastCheckRow = 4 + checkRows.length;
+
+  const auditRows: SimpleSheetInput["rows"] = [
+    [
+      "Crossfoot FX Translation & Constant-Currency Audit",
+      clip(engagement?.clientName ?? report.sourceName),
+      `${clip(report.priorPeriod)} -> ${clip(report.currentPeriod)}`,
+      `${report.localCurrency}/${report.reportingCurrency}`,
+      report.overallStatus,
+      report.evaluatedAtIso,
+    ],
+    [
+      "Passed Checks",
+      lastCheckRow >= 5 ? { formula: `=COUNTIF(F5:F${lastCheckRow},"PASS")`, cachedValue: report.passCount } : 0,
+      "Warnings",
+      lastCheckRow >= 5 ? { formula: `=COUNTIF(F5:F${lastCheckRow},"WARNING")`, cachedValue: report.warningCount } : 0,
+      "Failed Checks",
+      lastCheckRow >= 5 ? { formula: `=COUNTIF(F5:F${lastCheckRow},"FAIL")`, cachedValue: report.failCount } : 0,
+    ],
+    [],
+    ["ID", "Kind", "Check", "Expected", "Actual", "Status", "Cells", "Detail"],
+    ...checkRows,
+    ...(report.warnings.length > 0 ? [[], ["Warnings"], ...report.warnings.map((w) => [clip(w)])] : []),
+  ];
+
+  const attrRows: SimpleSheetInput["rows"] = [
+    [
+      "Constant-Currency & FX Impact Attribution",
+      `${report.localCurrency} -> ${report.reportingCurrency}`,
+      `${clip(report.priorPeriod)} -> ${clip(report.currentPeriod)}`,
+    ],
+    [],
+    [
+      "ID",
+      "Line Item",
+      "Basis",
+      `Prior (${report.localCurrency})`,
+      `Current (${report.localCurrency})`,
+      "Prior FX",
+      "Current FX",
+      `Prior (${report.reportingCurrency})`,
+      `Current (${report.reportingCurrency})`,
+      "Organic Δ (CC)",
+      "FX Impact Δ",
+      "Reported %",
+      "CC %",
+      "FX (bps)",
+      "Direction",
+    ],
+    ...report.attributions.map((a) => [
+      clip(a.id),
+      clip(a.label),
+      a.rateBasis,
+      Number(a.priorLocal.toPrecision(12)),
+      Number(a.currentLocal.toPrecision(12)),
+      Number(a.priorFxRate.toPrecision(12)),
+      Number(a.currentFxRate.toPrecision(12)),
+      Number(a.priorReported.toPrecision(12)),
+      Number(a.currentReported.toPrecision(12)),
+      Number(a.organicDelta.toPrecision(12)),
+      Number(a.fxImpactDelta.toPrecision(12)),
+      a.reportedGrowthPct !== undefined ? Number(a.reportedGrowthPct.toFixed(2)) : "",
+      a.ccGrowthPct !== undefined ? Number(a.ccGrowthPct.toFixed(2)) : "",
+      a.fxImpactBps !== undefined ? Number(a.fxImpactBps.toFixed(1)) : "",
+      a.direction,
+    ]),
+  ];
+
+  return buildCleanXlsxBytes([
+    { name: "_Crossfoot_FX_Audit", rows: auditRows },
+    { name: "_Crossfoot_FX_Bridge", rows: attrRows },
   ]);
 }

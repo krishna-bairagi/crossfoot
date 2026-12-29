@@ -396,6 +396,31 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
             ["SHEET_CUR", { formula: "=SHEET()" }],
             ["SHEETS_ALL", { formula: "=SHEETS()" }],
             ["NUMBERVALUE_PCT", { formula: '=NUMBERVALUE("50%")' }],
+            // v2.9.0: LANDMARK +22 NEW FUNCTIONS (286 -> 308 Institutional Functions — 336 LIVE LibreOffice Calc rows!)
+            ["CSC", { formula: "=CSC(PI()/6)" }],
+            ["SEC", { formula: "=SEC(PI()/3)" }],
+            ["COT", { formula: "=COT(PI()/4)" }],
+            ["ACOT", { formula: "=ACOT(1)" }],
+            ["CSCH", { formula: "=CSCH(1)" }],
+            ["SECH", { formula: "=SECH(1)" }],
+            ["COTH", { formula: "=COTH(1)" }],
+            ["ACOTH", { formula: "=ACOTH(2)" }],
+            ["T_TEST_PAIRED", { formula: "=T.TEST(Data!C2:C5,Data!D2:D5,2,1)" }],
+            ["T_TEST_EQUAL", { formula: "=T.TEST(Data!C2:C5,Data!D2:D5,2,2)" }],
+            ["T_TEST_WELCH", { formula: "=T.TEST(Data!C2:C5,Data!D2:D5,2,3)" }],
+            ["F_TEST", { formula: "=F.TEST(Data!C2:C5,Data!D2:D5)" }],
+            ["DELTA_EQ", { formula: "=DELTA(5,5)" }],
+            ["GESTEP_GE", { formula: "=GESTEP(5,4)" }],
+            ["COMPLEX", { formula: "=COMPLEX(3,4)" }],
+            ["IMREAL", { formula: '=IMREAL("3+4i")' }],
+            ["IMAGINARY", { formula: '=IMAGINARY("3+4i")' }],
+            ["IMABS", { formula: '=IMABS("3+4i")' }],
+            ["IMARGUMENT", { formula: '=IMARGUMENT("1+1i")' }],
+            ["IMCONJUGATE", { formula: '=IMCONJUGATE("3+4i")' }],
+            ["IMSUM", { formula: '=IMSUM("3+4i","1-2i")' }],
+            ["IMSUB", { formula: '=IMSUB("3+4i","1-2i")' }],
+            ["IMPRODUCT", { formula: '=IMPRODUCT("3+4i","1-2i")' }],
+            ["IMDIV", { formula: '=IMDIV("11-2i","1-2i")' }],
           ],
         },
       ]);
@@ -748,6 +773,31 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
         311: 2, // SHEET() on Model (2nd sheet after Data)
         312: 2, // SHEETS() = 2 sheets total
         313: 0.5, // NUMBERVALUE("50%") = 0.5
+        // v2.9.0: +24 Live LibreOffice Calc rows (312 -> 336 live rows across 308 functions!)
+        314: 2, // CSC(PI()/6) = 2
+        315: 2, // SEC(PI()/3) = 2
+        316: 1, // COT(PI()/4) = 1
+        317: Math.PI / 4, // ACOT(1) = PI/4
+        318: 1 / Math.sinh(1), // CSCH(1)
+        319: 1 / Math.cosh(1), // SECH(1)
+        320: 1 / Math.tanh(1), // COTH(1)
+        321: 0.5 * Math.log(3), // ACOTH(2) = 0.5 * ln(3)
+        322: 0.014919251885685247, // T.TEST([1200,850,950,400], [2,3,1,4], 2, 1)
+        323: 0.0022828076731979913, // T.TEST([1200,850,950,400], [2,3,1,4], 2, 2)
+        324: 0.01479670188053393, // T.TEST([1200,850,950,400], [2,3,1,4], 2, 3)
+        325: 1.9577398423819767e-7, // F.TEST([1200,850,950,400], [2,3,1,4]) (F=67000, df1=3, df2=3)
+        326: 1, // DELTA(5, 5)
+        327: 1, // GESTEP(5, 4)
+        328: "3+4i", // COMPLEX(3, 4)
+        329: 3, // IMREAL("3+4i")
+        330: 4, // IMAGINARY("3+4i")
+        331: 5, // IMABS("3+4i")
+        332: Math.PI / 4, // IMARGUMENT("1+1i")
+        333: "3-4i", // IMCONJUGATE("3+4i")
+        334: "4+2i", // IMSUM("3+4i", "1-2i")
+        335: "2+6i", // IMSUB("3+4i", "1-2i")
+        336: "11-2i", // IMPRODUCT("3+4i", "1-2i")
+        337: "3+4i", // IMDIV("11-2i", "1-2i") = 3+4i
       };
 
       const parsedLocal = await parseXlsxBytes(rawBytes, "local.xlsx");
@@ -757,7 +807,9 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
         if (typeof exp === "string") {
           expect(cell.evaluatedValue).toBe(exp);
         } else {
-          expect(Math.abs(Number(cell.evaluatedValue) - exp)).toBeLessThan(1e-6);
+          // RT19-22: Combined abs + relative precision floor so tiny p-values like F.TEST (1.9577e-7) enforce >=4 sig-fig parity!
+          const tol = exp === 0 ? 1e-6 : Math.min(1e-6, Math.max(1e-12, 1e-4 * Math.abs(exp)));
+          expect(Math.abs(Number(cell.evaluatedValue) - exp)).toBeLessThanOrEqual(tol);
         }
       }
 
@@ -801,7 +853,7 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
         expect(existsSync(loOutPath)).toBe(true);
         const parsedLo = await parseXlsxBytes(new Uint8Array(readFileSync(loOutPath)), "lo_recalc.xlsx");
         const modelSheet = parsedLo.sheets.find((s) => s.name === "Model")!;
-        // Verify EVERY SINGLE ONE of the 312 oracle rows (B2..B313) against REAL LibreOffice Calc!
+        // Verify EVERY SINGLE ONE of the 336 oracle rows (B2..B337) against REAL LibreOffice Calc!
         for (const rowStr of Object.keys(expectedByRow)) {
           const r = Number(rowStr);
           const cell = modelSheet.cells.get(`B${r}`)!;
@@ -821,7 +873,8 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
                 `LibreOffice parity mismatch at B${r}: formula=${cell.formula} status=${cell.staleCheckStatus} eval=${String(cell.evaluatedValue)} cached=${String(cell.cachedValue)}`,
               );
             }
-            expect(Math.abs(cell.evaluatedValue - cell.cachedValue)).toBeLessThan(1e-6);
+            const loTol = cell.cachedValue === 0 ? 1e-6 : Math.min(1e-6, Math.max(1e-12, 1e-4 * Math.abs(cell.cachedValue)));
+            expect(Math.abs(cell.evaluatedValue - cell.cachedValue)).toBeLessThanOrEqual(loTol);
           }
         }
 

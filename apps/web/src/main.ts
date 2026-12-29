@@ -21,6 +21,7 @@ import {
   buildCovenantCertificateMarkdown,
   buildExecutiveMemoMarkdown,
   buildForensicMemoMarkdown,
+  buildFxAuditMemoMarkdown,
   buildKpiBenchmarkMarkdown,
   buildModelAuditMarkdown,
   buildModelDiffMarkdown,
@@ -52,6 +53,7 @@ import {
   runBinderAudit,
   runCrossfootAudit,
   runForensicAudit,
+  runFxTranslationAudit,
   runThreeStatementModelAudit,
   runValuationAudit,
   verifyAuditWorkpaperBundleZip,
@@ -62,6 +64,7 @@ import {
   type CrossfootReport,
   type EngagementMetadata,
   type ForensicAuditReport,
+  type FxTranslationAuditReport,
   type IxbrlParseResult,
   type KpiBenchmarkReport,
   type MappingRecipe,
@@ -86,6 +89,7 @@ import {
   exportBinderAuditedXlsxFromModel,
   exportCovenantCertificateXlsx,
   exportForensicReportXlsx,
+  exportFxTranslationAuditXlsx,
   exportKpiBenchmarkXlsx,
   exportModelAuditXlsx,
   exportModelDiffXlsx,
@@ -199,6 +203,7 @@ interface StudioState {
   modelAuditReport: ThreeStatementAuditReport | null;
   kpiReport: KpiBenchmarkReport | null;
   valuationReport: ValuationAuditReport | null;
+  fxReport: FxTranslationAuditReport | null;
   activeExcelRiskKind: string | null;
   excelRiskCursor: number;
   recipe?: MappingRecipe;
@@ -251,6 +256,7 @@ const state: StudioState = {
   modelAuditReport: null,
   kpiReport: null,
   valuationReport: null,
+  fxReport: null,
   activeExcelRiskKind: null,
   excelRiskCursor: 0,
   uploadedBytesObserved: 0,
@@ -1328,6 +1334,14 @@ function recomputeReportAndRender(): void {
     recomputeAndRenderValuationPanel(vPer && vPer !== "N/A" ? vPer : undefined);
   } else {
     state.valuationReport = null;
+  }
+  const fxPanel = document.getElementById("fx-panel");
+  if (fxPanel && !fxPanel.classList.contains("hidden")) {
+    const fp = (document.getElementById("fx-prior-select") as HTMLSelectElement | null)?.value;
+    const fc = (document.getElementById("fx-current-select") as HTMLSelectElement | null)?.value;
+    recomputeAndRenderFxPanel(fp && fp !== "N/A" ? fp : undefined, fc && fc !== "N/A" ? fc : undefined);
+  } else {
+    state.fxReport = null;
   }
   // RT11-15: Keep #ixbrl-facts-view synced on materiality/rounding/recipe changes!
   if (state.ixbrlResult) {
@@ -4057,6 +4071,7 @@ function wireEvents(): void {
   wireModelAuditPanelEvents();
   wireKpisPanelEvents();
   wireValuationPanelEvents();
+  wireFxPanelEvents();
   wireManualSnipDrag();
 }
 
@@ -4071,6 +4086,7 @@ function resetSensitivityAndRiskUi(): void {
   state.modelAuditReport = null;
   state.kpiReport = null;
   state.valuationReport = null;
+  state.fxReport = null;
   lastSensWorkbookFileName = "";
   const sensPanel = document.getElementById("sensitivity-panel");
   if (sensPanel) sensPanel.classList.add("hidden");
@@ -4095,6 +4111,12 @@ function resetSensitivityAndRiskUi(): void {
   document.getElementById("open-valuation-btn")?.setAttribute("aria-expanded", "false");
   const valSel = document.getElementById("val-period-select");
   if (valSel) clearChildren(valSel);
+  document.getElementById("fx-panel")?.classList.add("hidden");
+  document.getElementById("open-fx-btn")?.setAttribute("aria-expanded", "false");
+  const fxpSel = document.getElementById("fx-prior-select");
+  if (fxpSel) clearChildren(fxpSel);
+  const fxcSel = document.getElementById("fx-current-select");
+  if (fxcSel) clearChildren(fxcSel);
   clearSensitivityOutputsDom();
 }
 
@@ -5516,9 +5538,10 @@ function recomputeAndRenderValuationPanel(period?: string): void {
     ? applyTableScaleOverrides(state.pdfModel, state.tableScaleOverrides, state.roundingMode)
     : undefined;
   const matDollars = Number(state.materialityMicro) / Number(DECIMAL_SCALE);
+  // RT19-01: Pass materiality only when user configured > 0 so default 0n doesn't override relative rounding tolerance!
   const report = runValuationAudit(
     { pdfModel: effectivePdf, xlsxModel: state.xlsxModel ?? undefined },
-    { period, materiality: matDollars },
+    { period, materiality: state.materialityMicro > 0n ? matDollars : undefined },
   );
   state.valuationReport = report;
 
@@ -5710,6 +5733,213 @@ function wireValuationPanelEvents(): void {
       }, 2000);
     } catch {
       showErrorBanner("Clipboard write blocked by browser — download Valuation .xlsx instead.");
+    }
+  });
+}
+
+// ── v2.9.0: Interactive Multi-Currency FX Translation & Constant-Currency Drawer (ZERO innerHTML!) ──
+function recomputeAndRenderFxPanel(priorPeriod?: string, currentPeriod?: string): void {
+  if (!state.pdfModel && !state.xlsxModel) return;
+  const effectivePdf = state.pdfModel
+    ? applyTableScaleOverrides(state.pdfModel, state.tableScaleOverrides, state.roundingMode)
+    : undefined;
+  const matDollars = Number(state.materialityMicro) / Number(DECIMAL_SCALE);
+  // RT19-01: Do NOT pass `materiality: 0` when Web Studio is at default `0n`!
+  const report = runFxTranslationAudit(
+    { pdfModel: effectivePdf, xlsxModel: state.xlsxModel ?? undefined },
+    { priorPeriod, currentPeriod, materiality: state.materialityMicro > 0n ? matDollars : undefined },
+  );
+  state.fxReport = report;
+
+  const summaryEl = document.getElementById("fx-summary");
+  const priorSel = document.getElementById("fx-prior-select") as HTMLSelectElement | null;
+  const curSel = document.getElementById("fx-current-select") as HTMLSelectElement | null;
+  const checksGrid = document.getElementById("fx-checks-grid");
+  const tbody = document.getElementById("fx-attribution-tbody");
+
+  if (summaryEl) {
+    summaryEl.textContent =
+      report.overallStatus === "INCOMPLETE"
+        ? report.warnings[0] ?? "Load a multi-currency model with local lines & FX rates to run Constant-Currency audit."
+        : `${report.localCurrency}/${report.reportingCurrency} · ${report.priorPeriod} → ${report.currentPeriod} · ${report.overallStatus} · ${report.attributions.length} Lines · ${report.passCount} Pass · ${report.warningCount} Warn · ${report.failCount} Fail`;
+  }
+
+  const populateSel = (sel: HTMLSelectElement | null, selected: string) => {
+    if (!sel) return;
+    clearChildren(sel);
+    const periods = report.availablePeriods.length > 0 ? report.availablePeriods : ["N/A"];
+    for (const p of periods) {
+      const opt = el("option", undefined, p);
+      opt.value = p;
+      if (p === selected) opt.selected = true;
+      sel.appendChild(opt);
+    }
+    sel.disabled = report.availablePeriods.length < 2;
+  };
+  populateSel(priorSel, report.priorPeriod);
+  populateSel(curSel, report.currentPeriod);
+
+  if (checksGrid) {
+    clearChildren(checksGrid);
+    for (const c of report.checks) {
+      const cardCls =
+        c.status === "FAIL" ? "cov-card cov-BREACH" : c.status === "WARNING" ? "cov-card cov-AMBIGUOUS_ROUNDING" : "cov-card cov-PASS";
+      const pillCls =
+        c.status === "FAIL" ? "sev-pill sev-pill-RED" : c.status === "WARNING" ? "sev-pill sev-pill-AMBER" : "sev-pill sev-pill-GREEN";
+      const card = el("div", cardCls);
+      const head = el("div", "cov-card-head");
+      head.appendChild(el("span", "cov-name", c.title));
+      head.appendChild(el("span", pillCls, c.status));
+      card.appendChild(head);
+      card.appendChild(el("div", "cov-detail", c.detail));
+      if (c.refs.length > 0) {
+        const refRow = el("div", "pane-controls");
+        for (const r of c.refs) {
+          const btn = el("button", "mini-btn", `${r.sheet}!${r.address}`);
+          btn.type = "button";
+          btn.addEventListener("click", () => {
+            if (!state.xlsxModel) return;
+            const sh = state.xlsxModel.sheets.find((s) => s.name === r.sheet);
+            const cell = sh?.cells.get(r.address);
+            if (!sh || !cell) return;
+            state.activeSheetName = sh.name;
+            state.xlsxRowWindowStart = Math.max(1, cell.row - 5);
+            state.xlsxColWindowStart = Math.max(1, cell.col - 2);
+            renderSheetTabs();
+            renderExcelGrid();
+            const gridWrap = document.getElementById("xlsx-grid-wrap");
+            const td = gridWrap?.querySelector<HTMLElement>(`td[data-cell-addr="${r.address.toUpperCase()}"]`);
+            if (td) {
+              td.classList.add("cell-active");
+              td.scrollIntoView({ behavior: "smooth", block: "center", inline: "center" });
+            }
+          });
+          refRow.appendChild(btn);
+        }
+        card.appendChild(refRow);
+      }
+      checksGrid.appendChild(card);
+    }
+    // RT19-21: Always surface ALL `report.warnings` even when checks exist!
+    for (const w of report.warnings) {
+      checksGrid.appendChild(el("div", "rollover-item", `⚠ ${w}`));
+    }
+  }
+
+  if (tbody) {
+    clearChildren(tbody);
+    if (report.attributions.length === 0) {
+      const tr = el("tr");
+      const td = el("td", "mono-sm", "No multi-period local-currency lines with FX rates detected in this workbook.");
+      td.colSpan = 9;
+      tr.appendChild(td);
+      tbody.appendChild(tr);
+      return;
+    }
+    // RT19-21: Display currency symbol (`$`/`€`/`£`/`¥`) & `-0.00` guard!
+    const repSym =
+      report.reportingCurrency === "USD"
+        ? "$"
+        : report.reportingCurrency === "EUR"
+          ? "€"
+          : report.reportingCurrency === "GBP"
+            ? "£"
+            : report.reportingCurrency === "JPY"
+              ? "¥"
+              : `${report.reportingCurrency} `;
+    const fmtM = (n: number) => {
+      const abs = Math.abs(n);
+      if (abs < 0.005) return `${repSym}0`;
+      const sgn = n < 0 ? "-" : "";
+      if (abs >= 1e9) return `${sgn}${repSym}${(abs / 1e9).toFixed(2)}B`;
+      if (abs >= 1e6) return `${sgn}${repSym}${(abs / 1e6).toFixed(2)}M`;
+      if (abs >= 1e3) return `${sgn}${repSym}${(abs / 1e3).toFixed(1)}K`;
+      return `${sgn}${repSym}${abs.toFixed(2)}`;
+    };
+    for (const a of report.attributions) {
+      const tr = el("tr");
+      tr.appendChild(el("td", undefined, a.label));
+      tr.appendChild(el("td", "mono-sm", a.rateBasis));
+      tr.appendChild(el("td", "mono-sm", fmtM(a.priorReported)));
+      tr.appendChild(el("td", "mono-sm", fmtM(a.currentReported)));
+      tr.appendChild(el("td", "mono-sm", fmtM(a.organicDelta)));
+      tr.appendChild(el("td", "mono-sm", fmtM(a.fxImpactDelta)));
+      tr.appendChild(el("td", "mono-sm", a.reportedGrowthPct !== undefined ? `${a.reportedGrowthPct.toFixed(1)}%` : "NM"));
+      tr.appendChild(el("td", "mono-sm", a.ccGrowthPct !== undefined ? `${a.ccGrowthPct.toFixed(1)}%` : "NM"));
+      const bpsTd = el("td", "mono-sm");
+      const pillCls =
+        a.direction === "HEADWIND" ? "sev-pill sev-pill-RED" : a.direction === "TAILWIND" ? "sev-pill sev-pill-GREEN" : "sev-pill sev-pill-AMBER";
+      bpsTd.appendChild(
+        el(
+          "span",
+          pillCls,
+          a.fxImpactBps !== undefined
+            ? `${a.fxImpactBps >= 0 ? "+" : ""}${a.fxImpactBps.toFixed(0)} bps (${a.direction})`
+            : a.direction,
+        ),
+      );
+      tr.appendChild(bpsTd);
+      tbody.appendChild(tr);
+    }
+  }
+}
+
+function wireFxPanelEvents(): void {
+  const openBtn = document.getElementById("open-fx-btn");
+  const closeBtn = document.getElementById("close-fx-btn");
+  const panel = document.getElementById("fx-panel");
+  const priorSel = document.getElementById("fx-prior-select") as HTMLSelectElement | null;
+  const curSel = document.getElementById("fx-current-select") as HTMLSelectElement | null;
+  const exportXlsxBtn = document.getElementById("fx-export-xlsx-btn");
+  const copyMdBtn = document.getElementById("fx-copy-md-btn");
+
+  openBtn?.addEventListener("click", () => {
+    if (!panel || (!state.pdfModel && !state.xlsxModel)) return;
+    panel.classList.remove("hidden");
+    openBtn.setAttribute("aria-expanded", "true");
+    const pv = priorSel?.value;
+    const cv = curSel?.value;
+    recomputeAndRenderFxPanel(pv && pv !== "N/A" ? pv : undefined, cv && cv !== "N/A" ? cv : undefined);
+    panel.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  });
+  closeBtn?.addEventListener("click", () => {
+    panel?.classList.add("hidden");
+    openBtn?.setAttribute("aria-expanded", "false");
+  });
+  const onPeriodChange = () => {
+    const pv = priorSel?.value;
+    const cv = curSel?.value;
+    recomputeAndRenderFxPanel(pv && pv !== "N/A" ? pv : undefined, cv && cv !== "N/A" ? cv : undefined);
+  };
+  priorSel?.addEventListener("change", onPeriodChange);
+  curSel?.addEventListener("change", onPeriodChange);
+  exportXlsxBtn?.addEventListener("click", () => {
+    if (!state.fxReport) recomputeAndRenderFxPanel();
+    if (!state.fxReport) return;
+    try {
+      const bytes = exportFxTranslationAuditXlsx(state.fxReport, state.engagement);
+      const base = state.fxReport.sourceName.replace(/[^A-Za-z0-9._-]+/g, "_").slice(0, 48);
+      triggerDownload(
+        bytes,
+        `Crossfoot_FX_Audit_${base}.xlsx`,
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      );
+    } catch (err) {
+      showErrorBanner(`FX Audit .xlsx export failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  });
+  copyMdBtn?.addEventListener("click", async () => {
+    if (!state.fxReport) recomputeAndRenderFxPanel();
+    if (!state.fxReport) return;
+    const md = buildFxAuditMemoMarkdown(state.fxReport, state.engagement);
+    try {
+      await navigator.clipboard.writeText(md);
+      copyMdBtn.textContent = "Copied Memo ✓";
+      setTimeout(() => {
+        copyMdBtn.textContent = "Copy FX Memo";
+      }, 2000);
+    } catch {
+      showErrorBanner("Clipboard write blocked by browser — download FX Audit .xlsx instead.");
     }
   });
 }

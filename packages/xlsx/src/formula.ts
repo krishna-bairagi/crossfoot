@@ -6897,9 +6897,476 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       }
       return { status: "ERROR", errorCode: "#VALUE!" };
     }
+    // --- v2.9.0: LANDMARK +22 Institutional Excel Functions (286 -> 308 — SMASHED 300+!!), hardened through RT19 ---
+    case "CSC":
+    case "SEC":
+    case "COT":
+    case "ACOT":
+    case "CSCH":
+    case "SECH":
+    case "COTH":
+    case "ACOTH": {
+      if (args.length !== 1) return { status: "ERROR", errorCode: "#VALUE!" };
+      const r0 = evaluateAst(args[0]!, ctx);
+      if (r0.status !== "OK") return r0;
+      const x = toArithNum(r0.value);
+      if (Number.isNaN(x)) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (!Number.isFinite(x)) return { status: "ERROR", errorCode: "#NUM!" };
+      if (fn === "CSC" || fn === "SEC" || fn === "COT") {
+        if (Math.abs(x) >= 134_217_728) return { status: "ERROR", errorCode: "#NUM!" }; // 2^27 Excel limit
+        // RT19-16: Only exact zero denominator (`x===0` / `s===0` / `c===0`) is `#DIV/0!`, preserving `CSC(1e-16) = 1e16`!
+        if (fn === "CSC") {
+          const s = Math.sin(x);
+          if (x === 0 || s === 0) return { status: "ERROR", errorCode: "#DIV/0!" };
+          const inv = 1 / s;
+          return Number.isFinite(inv) ? { status: "OK", value: inv } : { status: "ERROR", errorCode: "#NUM!" };
+        }
+        if (fn === "SEC") {
+          const c = Math.cos(x);
+          if (c === 0) return { status: "ERROR", errorCode: "#DIV/0!" };
+          const inv = 1 / c;
+          return Number.isFinite(inv) ? { status: "OK", value: inv } : { status: "ERROR", errorCode: "#NUM!" };
+        }
+        const s = Math.sin(x);
+        if (x === 0 || s === 0) return { status: "ERROR", errorCode: "#DIV/0!" };
+        const res = Math.cos(x) / s;
+        return Number.isFinite(res) ? { status: "OK", value: res } : { status: "ERROR", errorCode: "#NUM!" };
+      }
+      if (fn === "ACOT") {
+        if (x === 0) return { status: "OK", value: Math.PI / 2 };
+        const a = Math.atan(1 / x);
+        return { status: "OK", value: x > 0 ? a : Math.PI + a };
+      }
+      if (fn === "CSCH") {
+        if (x === 0) return { status: "ERROR", errorCode: "#DIV/0!" };
+        if (Math.abs(x) > 710) return { status: "OK", value: 0 };
+        const sh = Math.sinh(x);
+        if (sh === 0) return { status: "ERROR", errorCode: "#DIV/0!" };
+        const inv = 1 / sh;
+        // RT19-16: Overflow (`CSCH(1e-309)`) returns `#NUM!`, NOT `#DIV/0!`!
+        return Number.isFinite(inv) ? { status: "OK", value: inv } : { status: "ERROR", errorCode: "#NUM!" };
+      }
+      if (fn === "SECH") {
+        if (Math.abs(x) > 710) return { status: "OK", value: 0 };
+        return { status: "OK", value: 1 / Math.cosh(x) };
+      }
+      if (fn === "COTH") {
+        if (x === 0) return { status: "ERROR", errorCode: "#DIV/0!" };
+        const th = Math.tanh(x);
+        if (th === 0) return { status: "ERROR", errorCode: "#DIV/0!" };
+        const inv = 1 / th;
+        // RT19-05: Never leak `Infinity` (`COTH(1e-309)` -> `#NUM!`)!
+        return Number.isFinite(inv) ? { status: "OK", value: inv } : { status: "ERROR", errorCode: "#NUM!" };
+      }
+      // ACOTH: domain |x| > 1; cancellation-free `0.5 * log1p(2/(x-1))`
+      if (Math.abs(x) <= 1) return { status: "ERROR", errorCode: "#NUM!" };
+      const val = x > 0 ? 0.5 * Math.log1p(2 / (x - 1)) : -0.5 * Math.log1p(2 / (-x - 1));
+      return Number.isFinite(val) ? { status: "OK", value: val } : { status: "ERROR", errorCode: "#NUM!" };
+    }
+    case "T.TEST": {
+      if (args.length !== 4) return { status: "ERROR", errorCode: "#VALUE!" };
+      const rTails = evaluateAst(args[2]!, ctx);
+      if (rTails.status !== "OK") return rTails;
+      const rType = evaluateAst(args[3]!, ctx);
+      if (rType.status !== "OK") return rType;
+      const rawTails = toArithNum(rTails.value);
+      const rawType = toArithNum(rType.value);
+      if (Number.isNaN(rawTails) || Number.isNaN(rawType)) return { status: "ERROR", errorCode: "#VALUE!" };
+      const tails = Math.trunc(rawTails);
+      const tType = Math.trunc(rawType);
+      if ((tails !== 1 && tails !== 2) || (tType !== 1 && tType !== 2 && tType !== 3)) {
+        return { status: "ERROR", errorCode: "#NUM!" };
+      }
+      const rawA1 = collectRawCellsForStats(args[0]!, ctx);
+      if (rawA1.error) return rawA1.error;
+      const rawA2 = collectRawCellsForStats(args[1]!, ctx);
+      if (rawA2.error) return rawA2.error;
+
+      let tAbs = 0;
+      let df = 0;
+      if (tType === 1) {
+        // RT19-15: Paired T.TEST checks 2D range dimensions (`rows` & `cols`), not flattened length!
+        if (rawA1.rows !== rawA2.rows || rawA1.cols !== rawA2.cols) return { status: "ERROR", errorCode: "#N/A" };
+        const diffs: number[] = [];
+        for (let i = 0; i < rawA1.values.length; i++) {
+          const a = rawA1.values[i];
+          const b = rawA2.values[i];
+          if (typeof a === "number" && typeof b === "number") diffs.push(a - b);
+        }
+        const n = diffs.length;
+        if (n < 2) return { status: "ERROR", errorCode: "#DIV/0!" };
+        // RT19-06: Overflow/underflow-proof scaled mean & std dev!
+        const st = scaledMeanAndSd(diffs);
+        if (st.scale === 0 || st.sdNorm === 0) return { status: "ERROR", errorCode: "#DIV/0!" };
+        const meanOverScale = st.mean / st.scale;
+        tAbs = (Math.abs(meanOverScale) * Math.sqrt(n)) / st.sdNorm;
+        df = n - 1;
+      } else {
+        const xs = rawA1.values.filter((v): v is number => typeof v === "number");
+        const ys = rawA2.values.filter((v): v is number => typeof v === "number");
+        const n1 = xs.length;
+        const n2 = ys.length;
+        if (tType === 2) {
+          if (n1 < 1 || n2 < 1 || n1 + n2 < 3) return { status: "ERROR", errorCode: "#DIV/0!" };
+          const s1 = scaledMeanAndSd(xs);
+          const s2 = scaledMeanAndSd(ys);
+          df = n1 + n2 - 2;
+          const maxSc = Math.max(s1.scale, s2.scale);
+          if (maxSc === 0) return { status: "ERROR", errorCode: "#DIV/0!" };
+          const r1 = s1.scale / maxSc;
+          const r2 = s2.scale / maxSc;
+          const ssPoolNorm = s1.ssNorm * r1 * r1 + s2.ssNorm * r2 * r2;
+          const spNorm = Math.sqrt(ssPoolNorm / df);
+          if (spNorm === 0) return { status: "ERROR", errorCode: "#DIV/0!" };
+          const diffScaled = (s1.mean - s2.mean) / maxSc;
+          tAbs = Math.abs(diffScaled) / (spNorm * Math.sqrt(1 / n1 + 1 / n2));
+        } else {
+          // RT19-06: Scale-invariant Welch's two-sample unequal variance t-test (handles 1e160 & 1e-165 & 1e100 vs 1e-100!)
+          if (n1 < 2 || n2 < 2) return { status: "ERROR", errorCode: "#DIV/0!" };
+          const s1 = scaledMeanAndSd(xs);
+          const s2 = scaledMeanAndSd(ys);
+          const maxSc = Math.max(s1.scale, s2.scale);
+          if (maxSc === 0) return { status: "ERROR", errorCode: "#DIV/0!" };
+          const r1 = s1.scale / maxSc;
+          const r2 = s2.scale / maxSc;
+          const v1Scaled = (s1.varNorm * r1 * r1) / n1;
+          const v2Scaled = (s2.varNorm * r2 * r2) / n2;
+          const vSum = v1Scaled + v2Scaled;
+          if (vSum === 0) return { status: "ERROR", errorCode: "#DIV/0!" };
+          const p1 = v1Scaled / vSum;
+          const p2 = v2Scaled / vSum;
+          const denomDf = (p1 * p1) / (n1 - 1) + (p2 * p2) / (n2 - 1);
+          if (denomDf === 0) return { status: "ERROR", errorCode: "#DIV/0!" };
+          const diffScaled = (s1.mean - s2.mean) / maxSc;
+          tAbs = Math.abs(diffScaled) / Math.sqrt(vSum);
+          df = 1 / denomDf;
+        }
+      }
+      if (!Number.isFinite(tAbs)) {
+        return { status: "OK", value: 0 };
+      }
+      const rt = studentTRt(tAbs, df);
+      const pVal = tails === 1 ? rt : Math.min(1, 2 * rt);
+      return Number.isFinite(pVal) ? { status: "OK", value: pVal } : { status: "ERROR", errorCode: "#NUM!" };
+    }
+    case "F.TEST": {
+      if (args.length !== 2) return { status: "ERROR", errorCode: "#VALUE!" };
+      const rawA1 = collectRawCellsForStats(args[0]!, ctx);
+      if (rawA1.error) return rawA1.error;
+      const rawA2 = collectRawCellsForStats(args[1]!, ctx);
+      if (rawA2.error) return rawA2.error;
+      const xs = rawA1.values.filter((v): v is number => typeof v === "number");
+      const ys = rawA2.values.filter((v): v is number => typeof v === "number");
+      if (xs.length < 2 || ys.length < 2) return { status: "ERROR", errorCode: "#DIV/0!" };
+      // RT19-06: Scale-invariant log-ratio F-test (handles 1e160, 1e-165, and 1e100 vs 1e-100 without overflow/underflow!)
+      const s1 = scaledMeanAndSd(xs);
+      const s2 = scaledMeanAndSd(ys);
+      if (s1.scale === 0 || s2.scale === 0 || s1.varNorm === 0 || s2.varNorm === 0) {
+        return { status: "ERROR", errorCode: "#DIV/0!" };
+      }
+      const df1 = xs.length - 1;
+      const df2 = ys.length - 1;
+      const logF = Math.log(s1.varNorm) - Math.log(s2.varNorm) + 2 * (Math.log(s1.scale) - Math.log(s2.scale));
+      // u = (df1*F)/(df1*F + df2) = 1 / (1 + exp(log(df2/df1) - logF)); 1-u = 1 / (1 + exp(logF - log(df2/df1)))
+      const logRatio = logF + Math.log(df1) - Math.log(df2);
+      const u = logRatio > 700 ? 1 : logRatio < -700 ? 0 : 1 / (1 + Math.exp(-logRatio));
+      const oneMinusU = logRatio > 700 ? 0 : logRatio < -700 ? 1 : 1 / (1 + Math.exp(logRatio));
+      const cdf = betaInc(df1 / 2, df2 / 2, u);
+      const sf = betaInc(df2 / 2, df1 / 2, oneMinusU);
+      const pVal = Math.min(1, 2 * Math.min(cdf, sf));
+      return Number.isFinite(pVal) ? { status: "OK", value: pVal } : { status: "ERROR", errorCode: "#NUM!" };
+    }
+    case "DELTA":
+    case "GESTEP": {
+      if (args.length < 1 || args.length > 2) return { status: "ERROR", errorCode: "#VALUE!" };
+      const r0 = evaluateAst(args[0]!, ctx);
+      if (r0.status !== "OK") return r0;
+      // RT19-17: Excel Analysis ToolPak `DELTA` & `GESTEP` reject text strings AND booleans (`#VALUE!`)!
+      if (typeof r0.value === "boolean" || typeof r0.value === "string") {
+        return { status: "ERROR", errorCode: "#VALUE!" };
+      }
+      const n1 = r0.value === null || r0.value === undefined ? 0 : r0.value;
+      let n2 = 0;
+      if (args[1] && args[1].kind !== "empty_arg") {
+        const r1 = evaluateAst(args[1], ctx);
+        if (r1.status !== "OK") return r1;
+        if (typeof r1.value === "boolean" || typeof r1.value === "string") {
+          return { status: "ERROR", errorCode: "#VALUE!" };
+        }
+        n2 = r1.value === null || r1.value === undefined ? 0 : r1.value;
+      }
+      return { status: "OK", value: fn === "DELTA" ? (n1 === n2 ? 1 : 0) : (n1 >= n2 ? 1 : 0) };
+    }
+    case "COMPLEX": {
+      if (args.length < 2 || args.length > 3) return { status: "ERROR", errorCode: "#VALUE!" };
+      const r0 = evaluateAst(args[0]!, ctx);
+      if (r0.status !== "OK") return r0;
+      const r1 = evaluateAst(args[1]!, ctx);
+      if (r1.status !== "OK") return r1;
+      if (typeof r0.value === "boolean" || typeof r1.value === "boolean") {
+        return { status: "ERROR", errorCode: "#VALUE!" };
+      }
+      const re = toArithNum(r0.value);
+      const im = toArithNum(r1.value);
+      if (Number.isNaN(re) || Number.isNaN(im)) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (!Number.isFinite(re) || !Number.isFinite(im)) return { status: "ERROR", errorCode: "#NUM!" };
+      let suffix: "i" | "j" = "i";
+      if (args[2] && args[2].kind !== "empty_arg") {
+        const r2 = evaluateAst(args[2], ctx);
+        if (r2.status !== "OK") return r2;
+        const s = toExcelText(r2.value);
+        if (s !== "i" && s !== "j") return { status: "ERROR", errorCode: "#VALUE!" };
+        suffix = s;
+      }
+      return { status: "OK", value: formatExcelComplex(re, im, suffix) };
+    }
+    case "IMREAL":
+    case "IMAGINARY":
+    case "IMABS":
+    case "IMARGUMENT":
+    case "IMCONJUGATE": {
+      if (args.length !== 1) return { status: "ERROR", errorCode: "#VALUE!" };
+      const r0 = evaluateAst(args[0]!, ctx);
+      if (r0.status !== "OK") return r0;
+      const z = parseExcelComplex(r0.value);
+      if (!z.ok) return { status: "ERROR", errorCode: z.errorCode };
+      if (fn === "IMREAL") return { status: "OK", value: z.re === 0 ? 0 : z.re };
+      if (fn === "IMAGINARY") return { status: "OK", value: z.im === 0 ? 0 : z.im };
+      if (fn === "IMABS") {
+        const h = Math.hypot(z.re, z.im);
+        // RT19-05: Never leak `Infinity` (`IMABS("1.5E308+1.5E308i")` -> `#NUM!`)!
+        return Number.isFinite(h) ? { status: "OK", value: h } : { status: "ERROR", errorCode: "#NUM!" };
+      }
+      if (fn === "IMARGUMENT") {
+        if (z.re === 0 && z.im === 0) return { status: "ERROR", errorCode: "#DIV/0!" };
+        return { status: "OK", value: Math.atan2(z.im, z.re) };
+      }
+      return { status: "OK", value: formatExcelComplex(z.re, -z.im, z.suffix ?? "i") };
+    }
+    case "IMSUB":
+    case "IMDIV": {
+      if (args.length !== 2) return { status: "ERROR", errorCode: "#VALUE!" };
+      const r0 = evaluateAst(args[0]!, ctx);
+      if (r0.status !== "OK") return r0;
+      const r1 = evaluateAst(args[1]!, ctx);
+      if (r1.status !== "OK") return r1;
+      const z1 = parseExcelComplex(r0.value);
+      if (!z1.ok) return { status: "ERROR", errorCode: z1.errorCode };
+      const z2 = parseExcelComplex(r1.value);
+      if (!z2.ok) return { status: "ERROR", errorCode: z2.errorCode };
+      if (z1.suffix && z2.suffix && z1.suffix !== z2.suffix) return { status: "ERROR", errorCode: "#VALUE!" };
+      const suf = z1.suffix ?? z2.suffix ?? "i";
+      if (fn === "IMSUB") {
+        const re = z1.re - z2.re;
+        const im = z1.im - z2.im;
+        // RT19-05: Never leak `"Infinity"` (`IMSUB("1E308","-1E308")` -> `#NUM!`)!
+        if (!Number.isFinite(re) || !Number.isFinite(im)) return { status: "ERROR", errorCode: "#NUM!" };
+        return { status: "OK", value: formatExcelComplex(re, im, suf) };
+      }
+      // RT19-18: Pre-scaled Smith's complex division so `IMDIV("1E308+1E308i", "1E308-1E308i") === "i"`!
+      if (z2.re === 0 && z2.im === 0) return { status: "ERROR", errorCode: "#NUM!" };
+      let a = z1.re;
+      let b = z1.im;
+      let c = z2.re;
+      let d = z2.im;
+      const m2 = Math.max(Math.abs(c), Math.abs(d));
+      if (m2 > 1e150 || m2 < 1e-150) {
+        a /= m2;
+        b /= m2;
+        c /= m2;
+        d /= m2;
+      }
+      let re: number;
+      let im: number;
+      if (Math.abs(c) >= Math.abs(d)) {
+        const r = d / c;
+        const denom = c + d * r;
+        re = (a + b * r) / denom;
+        im = (b - a * r) / denom;
+      } else {
+        const r = c / d;
+        const denom = d + c * r;
+        re = (a * r + b) / denom;
+        im = (b * r - a) / denom;
+      }
+      if (!Number.isFinite(re) || !Number.isFinite(im)) return { status: "ERROR", errorCode: "#NUM!" };
+      return { status: "OK", value: formatExcelComplex(re, im, suf) };
+    }
+    case "IMSUM":
+    case "IMPRODUCT": {
+      if (args.length < 1) return { status: "ERROR", errorCode: "#VALUE!" };
+      let accRe = fn === "IMSUM" ? 0 : 1;
+      let accIm = 0;
+      let suf: "i" | "j" | undefined;
+      for (const a of args) {
+        const vals: EvalScalar[] = [];
+        const refNode = resolveAstToRefNode(a, ctx);
+        if (refNode && refNode.kind === "range") {
+          const collected = collectRawCellsForStats(refNode, ctx);
+          if (collected.error) return collected.error;
+          for (const cv of collected.values) {
+            if (cv === null || cv === "") continue;
+            vals.push(cv);
+          }
+        } else {
+          const ev = evaluateAst(a, ctx);
+          if (ev.status !== "OK") return ev;
+          vals.push(ev.value ?? null);
+        }
+        for (const v of vals) {
+          const z = parseExcelComplex(v);
+          if (!z.ok) return { status: "ERROR", errorCode: z.errorCode };
+          if (z.suffix) {
+            if (suf && suf !== z.suffix) return { status: "ERROR", errorCode: "#VALUE!" };
+            suf = z.suffix;
+          }
+          if (fn === "IMSUM") {
+            accRe += z.re;
+            accIm += z.im;
+          } else {
+            const nextRe = accRe * z.re - accIm * z.im;
+            const nextIm = accRe * z.im + accIm * z.re;
+            accRe = nextRe;
+            accIm = nextIm;
+          }
+          if (!Number.isFinite(accRe) || !Number.isFinite(accIm)) return { status: "ERROR", errorCode: "#NUM!" };
+        }
+      }
+      return { status: "OK", value: formatExcelComplex(accRe, accIm, suf ?? "i") };
+    }
     default:
       return { status: "UNSUPPORTED", reason: `Function '${fn}' is not modeled in MIT-safe evaluator.` };
   }
+}
+
+/** RT19-06: Overflow/underflow-proof shifted & scaled 2-pass mean/variance for `T.TEST` & `F.TEST`! */
+function scaledMeanAndSd(nums: number[]): { mean: number; scale: number; ssNorm: number; varNorm: number; sdNorm: number } {
+  const n = nums.length;
+  const x0 = nums[0]!;
+  let deltaSum = 0;
+  for (let i = 0; i < n; i++) deltaSum += (nums[i]! - x0) / n;
+  const mean = x0 + deltaSum;
+  let scale = 0;
+  for (let i = 0; i < n; i++) {
+    const ad = Math.abs(nums[i]! - mean);
+    if (ad > scale) scale = ad;
+  }
+  if (scale === 0) return { mean, scale: 0, ssNorm: 0, varNorm: 0, sdNorm: 0 };
+  let ssNorm = 0;
+  for (let i = 0; i < n; i++) {
+    const u = (nums[i]! - mean) / scale;
+    ssNorm += u * u;
+  }
+  const varNorm = n > 1 ? ssNorm / (n - 1) : 0;
+  return { mean, scale, ssNorm, varNorm, sdNorm: Math.sqrt(varNorm) };
+}
+
+/** RT19-15: Collect raw cell scalars with `{ rows, cols }` dimensions AND defined-name range resolution! */
+function collectRawCellsForStats(
+  node: ExprNode,
+  ctx: EvalContext,
+): { values: EvalScalar[]; rows: number; cols: number; error?: EvalResult } {
+  const resolved = resolveAstToRefNode(node, ctx);
+  if (resolved?.kind === "range") {
+    const sh = resolved.start.sheet ?? ctx.currentSheet;
+    const r1 = Math.min(resolved.start.row, resolved.end.row);
+    const r2 = Math.max(resolved.start.row, resolved.end.row);
+    const c1 = Math.min(resolved.start.col, resolved.end.col);
+    const c2 = Math.max(resolved.start.col, resolved.end.col);
+    const rows = r2 - r1 + 1;
+    const cols = c2 - c1 + 1;
+    if (rows * cols > 50_000) {
+      return { values: [], rows: 0, cols: 0, error: { status: "UNSUPPORTED", reason: "Range exceeds 50,000-cell bound." } };
+    }
+    const out: EvalScalar[] = [];
+    for (let r = r1; r <= r2; r++) {
+      for (let c = c1; c <= c2; c++) {
+        const res = ctx.getCellValue(sh, c, r);
+        if (res.status !== "OK") return { values: [], rows: 0, cols: 0, error: res };
+        out.push(res.value ?? null);
+      }
+    }
+    return { values: out, rows, cols };
+  }
+  if (resolved?.kind === "ref") {
+    const sh = resolved.ref.sheet ?? ctx.currentSheet;
+    const res = ctx.getCellValue(sh, resolved.ref.col, resolved.ref.row);
+    if (res.status !== "OK") return { values: [], rows: 0, cols: 0, error: res };
+    return { values: [res.value ?? null], rows: 1, cols: 1 };
+  }
+  const ev = evaluateAst(node, ctx);
+  if (ev.status !== "OK") return { values: [], rows: 0, cols: 0, error: ev };
+  return { values: [ev.value ?? null], rows: 1, cols: 1 };
+}
+
+/** v2.9.0 + RT19-18: Strict Excel complex number parser (rejects leading/trailing whitespace with `#NUM!`). */
+function parseExcelComplex(
+  val: EvalScalar | undefined,
+): { ok: true; re: number; im: number; suffix?: "i" | "j" } | { ok: false; errorCode: string } {
+  if (val === null || val === undefined) return { ok: true, re: 0, im: 0 };
+  if (typeof val === "boolean") return { ok: false, errorCode: "#VALUE!" };
+  if (typeof val === "number") {
+    return Number.isFinite(val) ? { ok: true, re: val, im: 0 } : { ok: false, errorCode: "#NUM!" };
+  }
+  // RT19-18: Excel rejects ANY whitespace (leading, trailing, or internal) in complex strings!
+  const s = val;
+  if (s.length === 0 || /\s/.test(s)) return { ok: false, errorCode: "#NUM!" };
+
+  if (/^[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?$/.test(s)) {
+    const n = Number(s);
+    return Number.isFinite(n) ? { ok: true, re: n, im: 0 } : { ok: false, errorCode: "#NUM!" };
+  }
+
+  const last = s[s.length - 1];
+  if (last !== "i" && last !== "j") return { ok: false, errorCode: "#NUM!" };
+  const suffix = last;
+  const body = s.slice(0, -1);
+  if (body === "" || body === "+") return { ok: true, re: 0, im: 1, suffix };
+  if (body === "-") return { ok: true, re: 0, im: -1, suffix };
+
+  if (/^[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?$/.test(body)) {
+    const im = Number(body);
+    return Number.isFinite(im) ? { ok: true, re: 0, im, suffix } : { ok: false, errorCode: "#NUM!" };
+  }
+
+  let splitIdx = -1;
+  for (let i = body.length - 1; i >= 1; i--) {
+    const ch = body[i]!;
+    const prev = body[i - 1]!;
+    if ((ch === "+" || ch === "-") && prev !== "e" && prev !== "E") {
+      splitIdx = i;
+      break;
+    }
+  }
+  if (splitIdx <= 0) return { ok: false, errorCode: "#NUM!" };
+  const reStr = body.slice(0, splitIdx);
+  const imStr = body.slice(splitIdx);
+  if (!/^[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?$/.test(reStr)) {
+    return { ok: false, errorCode: "#NUM!" };
+  }
+  const re = Number(reStr);
+  let im: number;
+  if (imStr === "+") im = 1;
+  else if (imStr === "-") im = -1;
+  else if (/^[+-](?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?$/.test(imStr)) im = Number(imStr);
+  else return { ok: false, errorCode: "#NUM!" };
+  if (!Number.isFinite(re) || !Number.isFinite(im)) return { ok: false, errorCode: "#NUM!" };
+  return { ok: true, re, im, suffix };
+}
+
+/** v2.9.0 + RT19-18: Exact 15-sig-fig Excel complex formatter (`0.30000000000000004` -> `"0.3"`). */
+function formatExcelComplex(reIn: number, imIn: number, suffix: "i" | "j"): string {
+  const clean = (x: number) => {
+    if (!Number.isFinite(x) || Math.abs(x) === 0) return 0;
+    const rounded = Number(x.toPrecision(15));
+    return Math.abs(rounded) === 0 ? 0 : rounded;
+  };
+  const re = clean(reIn);
+  const im = clean(imIn);
+  if (im === 0) return String(re);
+  const imPart = im === 1 ? suffix : im === -1 ? `-${suffix}` : `${im}${suffix}`;
+  if (re === 0) return imPart;
+  return im > 0 ? `${re}+${imPart}` : `${re}${imPart}`;
 }
 
 /** RT18-07: Resolve direct ref/range OR defined name pointing to a ref/range! */

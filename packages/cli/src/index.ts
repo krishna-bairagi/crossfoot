@@ -18,6 +18,7 @@ import * as pdfjsLegacy from "pdfjs-dist/legacy/build/pdf.mjs";
 import {
   CROSSFOOT_VERSION,
   DECIMAL_SCALE,
+  KNOWN_FX_CURRENCIES,
   MAX_COVENANT_THRESHOLD_ABS,
   MAX_ENCRYPTED_PACK_BYTES,
   buildAuditJunitXml,
@@ -27,6 +28,7 @@ import {
   buildCovenantCertificateMarkdown,
   buildExecutiveMemoMarkdown,
   buildForensicMemoMarkdown,
+  buildFxAuditMemoMarkdown,
   buildKpiBenchmarkMarkdown,
   buildModelAuditMarkdown,
   buildModelDiffMarkdown,
@@ -50,6 +52,7 @@ import {
   runBinderAudit,
   runCrossfootAudit,
   runForensicAudit,
+  runFxTranslationAudit,
   runThreeStatementModelAudit,
   runValuationAudit,
   verifyAuditWorkpaperBundleZip,
@@ -64,6 +67,7 @@ import {
   exportBinderAuditedXlsxFromModel,
   exportCovenantCertificateXlsx,
   exportForensicReportXlsx,
+  exportFxTranslationAuditXlsx,
   exportKpiBenchmarkXlsx,
   exportModelAuditXlsx,
   exportModelDiffXlsx,
@@ -191,6 +195,9 @@ const VALUE_FLAGS = new Set([
   "covenants",
   "prior-period",
   "current-period",
+  "fx-rates",
+  "local-currency",
+  "reporting-currency",
 ]);
 
 const BOOL_FLAGS = new Set(["json", "fail-on-red", "fail-on-breach", "help"]);
@@ -308,6 +315,12 @@ Usage:
   crossfoot valuation <filing.pdf|ixbrl.htm|model.xlsx|csv>
     [--period <label>] [--materiality <$>] [--locale <AUTO|US|EU>] [--client <name>] [--prepared-by <init>]
     [--out-xlsx <valuation.xlsx>] [--out-memo <valuation.md>] [--json] [--fail-on-red]
+
+  crossfoot fx <filing.pdf|ixbrl.htm|model.xlsx|csv>
+    [--prior-period <label>] [--current-period <label>] [--local-currency <EUR>] [--reporting-currency <USD>]
+    [--fx-rates '{"priorAvg":1.08,"currentAvg":1.12,"priorSpot":1.09,"currentSpot":1.14}'] [--materiality <$>]
+    [--locale <AUTO|US|EU>] [--client <name>] [--prepared-by <init>]
+    [--out-xlsx <fx.xlsx>] [--out-memo <fx.md>] [--json] [--fail-on-red]
 
   crossfoot verify <workpaper_bundle.zip> [--json]
 
@@ -1312,6 +1325,186 @@ export async function runCli(argv: string[]): Promise<number> {
       console.log(safeMd);
     }
     return flags.get("fail-on-red") && (valReport.failCount > 0 || valReport.overallStatus === "INCOMPLETE") ? 2 : 0;
+  }
+
+  if (cmd === "fx") {
+    const ALLOWED_FX_FLAGS = new Set([
+      "prior-period",
+      "current-period",
+      "local-currency",
+      "reporting-currency",
+      "fx-rates",
+      "materiality",
+      "rounding",
+      "locale",
+      "client",
+      "prepared-by",
+      "out-xlsx",
+      "out-memo",
+      "json",
+      "fail-on-red",
+    ]);
+    for (const fk of flags.keys()) {
+      if (!ALLOWED_FX_FLAGS.has(fk)) {
+        console.error(`Unsupported flag '--${fk}' for 'crossfoot fx'.`);
+        return 1;
+      }
+    }
+    const targetPath = positionals[0];
+    if (!targetPath || positionals.length > 1) {
+      console.error(
+        "Usage: crossfoot fx <filing.pdf|ixbrl.htm|model.xlsx|csv> [--prior-period <p>] [--current-period <p>] [--local-currency <EUR>] [--reporting-currency <USD>] [--fx-rates <json>] [--materiality <$>] [--out-xlsx <path>] [--out-memo <path>] [--json] [--fail-on-red]",
+      );
+      return 1;
+    }
+    const outXlsx = flags.get("out-xlsx");
+    const outMemo = flags.get("out-memo");
+    if (typeof outXlsx === "string") assertNotOverwritingInputs(outXlsx, [targetPath]);
+    if (typeof outMemo === "string") assertNotOverwritingInputs(outMemo, [targetPath]);
+    const fxCol = findOutputPathCollision([
+      ["out-xlsx", outXlsx],
+      ["out-memo", outMemo],
+    ]);
+    if (fxCol) {
+      console.error(`Error: ${fxCol}`);
+      return 1;
+    }
+
+    const hasPriorFlag = flags.has("prior-period");
+    const hasCurrentFlag = flags.has("current-period");
+    const reqPrior = hasPriorFlag ? String(flags.get("prior-period") ?? "") : undefined;
+    const reqCurrent = hasCurrentFlag ? String(flags.get("current-period") ?? "") : undefined;
+    if (hasPriorFlag && !reqPrior?.trim()) {
+      console.error("Error: --prior-period must be a non-empty fiscal period label.");
+      return 1;
+    }
+    if (hasCurrentFlag && !reqCurrent?.trim()) {
+      console.error("Error: --current-period must be a non-empty fiscal period label.");
+      return 1;
+    }
+
+    let fxMateriality: number | undefined;
+    if (flags.has("materiality")) {
+      const mRaw = String(flags.get("materiality") ?? "").trim();
+      const mNum = Number(mRaw);
+      if (!mRaw || !Number.isFinite(mNum) || mNum < 0) {
+        console.error("Error: --materiality must be a non-negative finite number.");
+        return 1;
+      }
+      fxMateriality = mNum;
+    }
+
+    let fxRatesOverride: { priorAvg: number; currentAvg: number; priorSpot?: number; currentSpot?: number } | undefined;
+    if (flags.has("fx-rates")) {
+      try {
+        const parsed = JSON.parse(String(flags.get("fx-rates") ?? "")) as Record<string, unknown>;
+        if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+          console.error("Error: --fx-rates must be a JSON object with priorAvg and currentAvg.");
+          return 1;
+        }
+        // RT19-14: Reject JSON `null`, booleans, arrays, and strings (`Number(null)===0` / `Number(true)===1` bug!)
+        const isJsonNum = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
+        if (!isJsonNum(parsed.priorAvg) || !isJsonNum(parsed.currentAvg)) {
+          console.error("Error: --fx-rates priorAvg and currentAvg must be finite JSON numbers.");
+          return 1;
+        }
+        if (parsed.priorSpot !== undefined && !isJsonNum(parsed.priorSpot)) {
+          console.error("Error: --fx-rates priorSpot must be a finite JSON number when provided.");
+          return 1;
+        }
+        if (parsed.currentSpot !== undefined && !isJsonNum(parsed.currentSpot)) {
+          console.error("Error: --fx-rates currentSpot must be a finite JSON number when provided.");
+          return 1;
+        }
+        fxRatesOverride = {
+          priorAvg: parsed.priorAvg,
+          currentAvg: parsed.currentAvg,
+          priorSpot: parsed.priorSpot,
+          currentSpot: parsed.currentSpot,
+        };
+      } catch (err) {
+        console.error(`Error: Failed to parse --fx-rates JSON: ${err instanceof Error ? err.message : String(err)}`);
+        return 1;
+      }
+    }
+
+    // RT19-12 & RT19-23: Strictly validate `--local-currency` and `--reporting-currency` (reject bare flags/unknown codes!)
+    let reqLocalCur: string | undefined;
+    if (flags.has("local-currency")) {
+      const raw = flags.get("local-currency");
+      if (typeof raw !== "string" || !KNOWN_FX_CURRENCIES.has(raw.trim().toUpperCase())) {
+        console.error(`Error: --local-currency must be a valid ISO currency code (got "${String(raw)}").`);
+        return 1;
+      }
+      reqLocalCur = raw.trim().toUpperCase();
+    }
+    let reqRepCur: string | undefined;
+    if (flags.has("reporting-currency")) {
+      const raw = flags.get("reporting-currency");
+      if (typeof raw !== "string" || !KNOWN_FX_CURRENCIES.has(raw.trim().toUpperCase())) {
+        console.error(`Error: --reporting-currency must be a valid ISO currency code (got "${String(raw)}").`);
+        return 1;
+      }
+      reqRepCur = raw.trim().toUpperCase();
+    }
+
+    const lower = targetPath.toLowerCase();
+    let pdfModel: Awaited<ReturnType<typeof extractPdfFinancials>> | undefined;
+    let xlsxModel: Awaited<ReturnType<typeof parseXlsxBytes>> | undefined;
+    if (lower.endsWith(".xlsx")) {
+      const b = readBoundedFile(targetPath, MAX_XLSX_BYTES, "Spreadsheet");
+      xlsxModel = await parseXlsxBytes(b, basename(targetPath));
+    } else if (lower.endsWith(".csv") || lower.endsWith(".tsv")) {
+      const b = readBoundedFile(targetPath, MAX_XLSX_BYTES, "CSV");
+      xlsxModel = await parseCsvWorkbook(new TextDecoder("utf-8").decode(b), basename(targetPath));
+    } else if (lower.endsWith(".htm") || lower.endsWith(".html") || lower.endsWith(".xhtml")) {
+      const b = readBoundedFile(targetPath, MAX_PDF_BYTES, "iXBRL filing");
+      pdfModel = (
+        await parseInlineXbrlBytes(b, basename(targetPath), { locale: rawLocale, roundingMode: rawRounding })
+      ).asDocumentModel;
+    } else {
+      const b = readBoundedFile(targetPath, MAX_PDF_BYTES, "PDF");
+      pdfModel = await extractPdfFinancials(b, pdfjs, {
+        fileName: basename(targetPath),
+        locale: rawLocale,
+        roundingMode: rawRounding,
+      });
+    }
+
+    const engagement = {
+      clientName: typeof flags.get("client") === "string" ? String(flags.get("client")) : undefined,
+      engagementPeriod: reqCurrent,
+      preparedBy: typeof flags.get("prepared-by") === "string" ? String(flags.get("prepared-by")) : undefined,
+    };
+    const fxReport = runFxTranslationAudit(
+      { pdfModel, xlsxModel },
+      {
+        priorPeriod: reqPrior,
+        currentPeriod: reqCurrent,
+        localCurrency: reqLocalCur,
+        reportingCurrency: reqRepCur,
+        fxRatesOverride,
+        materiality: fxMateriality,
+      },
+    );
+    if (
+      (hasPriorFlag && fxReport.warnings.some((w) => w.startsWith(`Requested prior period "`))) ||
+      (hasCurrentFlag && fxReport.warnings.some((w) => w.startsWith(`Requested current period "`)))
+    ) {
+      for (const w of fxReport.warnings) console.error(`Error: ${w.replace(/[\x00-\x1f\x7f]/g, "?")}`);
+      return 1;
+    }
+    if (typeof outXlsx === "string") writeFileSync(outXlsx, exportFxTranslationAuditXlsx(fxReport, engagement));
+    if (typeof outMemo === "string") writeFileSync(outMemo, buildFxAuditMemoMarkdown(fxReport, engagement), "utf-8");
+
+    if (flags.get("json")) {
+      console.log(JSON.stringify(fxReport, null, 2));
+    } else {
+      for (const w of fxReport.warnings) console.error(`WARNING: ${w.replace(/[\x00-\x1f\x7f]/g, "?")}`);
+      const safeMd = buildFxAuditMemoMarkdown(fxReport, engagement).replace(/[\x00-\x08\x0b-\x1f\x7f]/g, "?");
+      console.log(safeMd);
+    }
+    return flags.get("fail-on-red") && (fxReport.failCount > 0 || fxReport.overallStatus === "INCOMPLETE") ? 2 : 0;
   }
 
   if (cmd === "covenants") {

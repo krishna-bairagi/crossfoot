@@ -249,6 +249,7 @@
         <button id="open-model-audit-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="model-audit-panel" title="Audit 3-Statement Integrated Financial Model Links (BS, CF, Cash, Net Income & Retained Earnings)">3-Stmt Model Audit</button>
         <button id="open-kpis-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="kpis-panel" title="Compute Working Capital (DSO, DIO, DPO, CCC, NWC), FCF Quality & Rule of 40 CFO KPIs">Working Cap &amp; KPIs</button>
         <button id="open-valuation-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="valuation-panel" title="Audit DCF, WACC, Gordon Growth Terminal Value, Enterprise Value Bridge & LBO/Trading Multiples">DCF &amp; EV Audit</button>
+        <button id="open-fx-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="fx-panel" title="Audit Multi-Currency ASC 830 / IAS 21 FX Translation & Constant-Currency Revenue/EBITDA Growth Attribution">FX &amp; Constant Cur</button>
         <button id="open-model-diff-btn" class="mini-btn" type="button" title="Compare Excel Model v1 vs v2 cell-by-cell & formula-by-formula">Excel v1 vs v2 Diff</button>
         <button id="rollover-btn" class="mini-btn hidden" type="button">Compare Prior Q3 (Rollover)</button>
         <select id="saved-recipes-select" class="mini-select hidden" title="Apply saved local Client Mapping Recipe">
@@ -530,6 +531,42 @@
       </div>
     </section>
 
+    <!-- v2.9.0: Multi-Currency FX Translation (ASC 830 / IAS 21) & Constant-Currency Attribution Drawer -->
+    <section id="fx-panel" class="panel fx-panel hidden">
+      <div class="panel-head">
+        <div class="pane-controls">
+          <h2>Multi-Currency FX Translation &amp; Constant-Currency Audit</h2>
+          <span id="fx-summary" class="mono-sm" aria-live="polite"></span>
+        </div>
+        <div class="pane-controls">
+          <select id="fx-prior-select" class="mini-select" aria-label="FX prior period"></select>
+          <select id="fx-current-select" class="mini-select" aria-label="FX current period"></select>
+          <button id="fx-export-xlsx-btn" class="mini-btn" type="button">FX Audit .xlsx</button>
+          <button id="fx-copy-md-btn" class="mini-btn" type="button">Copy FX Memo</button>
+          <button id="close-fx-btn" class="mini-btn" type="button">Close</button>
+        </div>
+      </div>
+      <div id="fx-checks-grid" class="covenants-grid"></div>
+      <div class="findings-table-wrap">
+        <table class="findings-table">
+          <thead>
+            <tr>
+              <th>Line Item</th>
+              <th>Basis</th>
+              <th>Prior (Rep)</th>
+              <th>Current (Rep)</th>
+              <th>Organic Δ (CC)</th>
+              <th>FX Impact Δ</th>
+              <th>Reported %</th>
+              <th>CC %</th>
+              <th>FX (bps)</th>
+            </tr>
+          </thead>
+          <tbody id="fx-attribution-tbody"></tbody>
+        </table>
+      </div>
+    </section>
+
     <!-- HERO SPLIT-PANE WORKSPACE WITH ANIMATED SVG LASER OVERLAY -->
     <section class="split-stage" id="split-stage">
       <!-- Single-focus SVG Laser Connector Overlay (coords synced on scroll/resize/zoom) -->
@@ -775,7 +812,7 @@
   </div>
 
   <footer class="footer">
-    <div><strong>Crossfoot v2.8.0</strong> &mdash; Automated mathematical tie-out (not a GAAP audit opinion or attestation). 100% client-side verification (<code>CSP connect-src 'none'</code>).</div>
+    <div><strong>Crossfoot v2.9.0</strong> &mdash; Automated mathematical tie-out (not a GAAP audit opinion or attestation). 100% client-side verification (<code>CSP connect-src 'none'</code>).</div>
   </footer>
 
   <script type="module" src="./main.js"></script>
