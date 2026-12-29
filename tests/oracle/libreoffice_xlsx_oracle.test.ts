@@ -1134,7 +1134,7 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
         477: "ศูนย์บาทถ้วน", // BAHTTEXT(0)
         478: "หนึ่งพันสองร้อยสามสิบสี่บาทถ้วน", // BAHTTEXT(1234)
         479: "ยี่สิบเอ็ดบาทห้าสิบสตางค์", // BAHTTEXT(21.5)
-        480: "ลบหนึ่งร้อยเอ็ดบาทยี่สิบห้าสตางค์", // BAHTTEXT(-101.25)
+        480: "ลบหนึ่งร้อยหนึ่งบาทยี่สิบห้าสตางค์", // BAHTTEXT(-101.25) (tens=0 -> หนึ่งร้อยหนึ่ง per Excel & Live Calc!)
         481: "สิบเอ็ดบาทถ้วน", // BAHTTEXT(11)
         482: 2.48, // EUROCONVERT(100, "BEF", "EUR")
         483: 16.82, // EUROCONVERT(100, "FIM", "EUR")

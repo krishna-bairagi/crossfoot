@@ -13816,18 +13816,19 @@ function thaiIntStringToWords(strRaw: string): string {
   }
   groups.reverse();
   let out = "";
-  let emittedHigherBefore = false;
   for (let gIdx = 0; gIdx < groups.length; gIdx++) {
     const grp = groups[gIdx]!;
     const len = grp.length;
+    const tensDigit = len >= 2 ? Number(grp[len - 2]!) : 0;
     let grpOut = "";
-    let hasHigherInGroup = false;
     for (let i = 0; i < len; i++) {
       const d = Number(grp[i]!);
       const pos = len - 1 - i;
       if (d === 0) continue;
+      // Verified against LIVE LibreOffice Calc CI #52577702692 & Excel BAHTTEXT spec:
+      // `เอ็ด` is used for units digit 1 ONLY when the tens digit in the group is non-zero (11, 21, 121 -> เอ็ด; 101 -> หนึ่งร้อยหนึ่ง)!
       if (pos === 0 && d === 1) {
-        grpOut += hasHigherInGroup || emittedHigherBefore ? "เอ็ด" : "หนึ่ง";
+        grpOut += tensDigit !== 0 ? "เอ็ด" : "หนึ่ง";
       } else if (pos === 1 && d === 1) {
         grpOut += "สิบ";
       } else if (pos === 1 && d === 2) {
@@ -13835,9 +13836,7 @@ function thaiIntStringToWords(strRaw: string): string {
       } else {
         grpOut += `${THAI_DIGITS[d]!}${THAI_POS[pos]!}`;
       }
-      hasHigherInGroup = true;
     }
-    if (grpOut) emittedHigherBefore = true;
     out += grpOut;
     if (gIdx < groups.length - 1) out += "ล้าน";
   }

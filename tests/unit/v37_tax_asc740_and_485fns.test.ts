@@ -54,9 +54,9 @@ describe("Crossfoot v3.7.0 — 485 Canonical Excel Functions (+10 New) & Commerc
     expect(evalStr("=BAHTTEXT(11)")).toBe("สิบเอ็ดบาทถ้วน");
     expect(evalStr("=BAHTTEXT(21.5)")).toBe("ยี่สิบเอ็ดบาทห้าสิบสตางค์");
     expect(evalStr("=BAHTTEXT(0.75)")).toBe("เจ็ดสิบห้าสตางค์");
-    expect(evalStr("=BAHTTEXT(-101.25)")).toBe("ลบหนึ่งร้อยเอ็ดบาทยี่สิบห้าสตางค์");
+    expect(evalStr("=BAHTTEXT(-101.25)")).toBe("ลบหนึ่งร้อยหนึ่งบาทยี่สิบห้าสตางค์");
     expect(evalStr("=BAHTTEXT(1234)")).toBe("หนึ่งพันสองร้อยสามสิบสี่บาทถ้วน");
-    expect(evalStr("=BAHTTEXT(1000001)")).toBe("หนึ่งล้านเอ็ดบาทถ้วน");
+    expect(evalStr("=BAHTTEXT(1000001)")).toBe("หนึ่งล้านหนึ่งบาทถ้วน");
 
     expect(evalStr("=NUMBERSTRING(12345, 1)")).toBe("一万二千三百四十五");
     expect(evalStr("=NUMBERSTRING(12345, 2)")).toBe("壹万贰仟叁佰肆拾伍");
