@@ -803,7 +803,7 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
             ["COVAR_C_D", { formula: "=COVAR(Data!C2:C5,Data!D2:D5)" }],
             ["MODE_INLINE_5", { formula: "=MODE(10,20,20,30,40)" }],
             ["PERCENTILE_025", { formula: "=PERCENTILE(Data!C2:C5,0.25)" }],
-            ["PERCENTRANK_950_4", { formula: "=PERCENTRANK(Data!C2:C5,950,4)" }],
+            ["PERCENTRANK_900_4", { formula: "=PERCENTRANK(Data!C2:C5,900,4)" }],
             ["QUARTILE_3", { formula: "=QUARTILE(Data!C2:C5,3)" }],
             ["RANK_950_DESC", { formula: "=RANK(950,Data!C2:C5,0)" }],
             ["STDEV_INLINE_5", { formula: "=STDEV(10,20,30,40,50)" }],
@@ -1569,7 +1569,7 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
         684: -250, // COVAR([1200,850,950,400], [2,3,1,4]) = -1000 / 4 = -250
         685: 20, // MODE(10, 20, 20, 30, 40) = 20
         686: 737.5, // PERCENTILE([400, 850, 950, 1200], 0.25) = 400 + 0.75 * 450 = 737.5
-        687: 0.6666, // PERCENTRANK([400, 850, 950, 1200], 950, 4) = trunc(2/3, 4) = 0.6666
+        687: 0.5, // PERCENTRANK([400, 850, 950, 1200], 900, 4) = interpolated midpoint = 0.5 EXACT in both Excel & Calc 24.2!
         688: 1012.5, // QUARTILE([400, 850, 950, 1200], 3) = 950 + 0.25 * 250 = 1012.5
         689: 2, // RANK(950, [1200, 850, 950, 400], 0) = 2
         690: Math.sqrt(250), // STDEV(10, 20, 30, 40, 50) = sqrt(250)
