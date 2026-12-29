@@ -140,7 +140,20 @@ function parseSharedStrings(xml: string): string[] {
   return out;
 }
 
-function parseStyles(xml: string): { xfToFmt: Map<number, { fmt?: string; isPercent: boolean; scale: bigint }> } {
+// RT14-01: Built-in OOXML date/time format IDs (14..22, 45..47) + custom format code detector!
+const BUILTIN_DATE_FMT_IDS = new Set([14, 15, 16, 17, 18, 19, 20, 21, 22, 45, 46, 47]);
+
+function isDateFormatCode(code: string | undefined): boolean {
+  if (!code) return false;
+  // Strip quoted string literals, escaped chars, and bracketed locale/color tokens
+  const stripped = code
+    .replace(/"[^"]*"/g, "")
+    .replace(/\\./g, "")
+    .replace(/\[[^\]]*\]/g, "");
+  return /(?:yyyy|yy|mm|dd|hh|ss|am\/pm)/i.test(stripped) && !/[#0]/.test(stripped);
+}
+
+function parseStyles(xml: string): { xfToFmt: Map<number, { fmt?: string; isPercent: boolean; isDate: boolean; scale: bigint }> } {
   const customFmts = new Map<number, string>();
   const nfRe = /<(?:[A-Za-z0-9_]+:)?numFmt\b([^>]*)\/?>/g;
   let m: RegExpExecArray | null;
@@ -150,7 +163,7 @@ function parseStyles(xml: string): { xfToFmt: Map<number, { fmt?: string; isPerc
     if (Number.isFinite(id) && code) customFmts.set(id, code);
   }
 
-  const xfToFmt = new Map<number, { fmt?: string; isPercent: boolean; scale: bigint }>();
+  const xfToFmt = new Map<number, { fmt?: string; isPercent: boolean; isDate: boolean; scale: bigint }>();
   const cellXfsMatch = /<(?:[A-Za-z0-9_]+:)?cellXfs\b[^>]*>([\s\S]*?)<\/(?:[A-Za-z0-9_]+:)?cellXfs>/.exec(xml);
   if (cellXfsMatch) {
     const xfRe = /<(?:[A-Za-z0-9_]+:)?xf\b([^>]*)(?:\/>|>[\s\S]*?<\/(?:[A-Za-z0-9_]+:)?xf>)/g;
@@ -164,6 +177,7 @@ function parseStyles(xml: string): { xfToFmt: Map<number, { fmt?: string; isPerc
         fmt: code,
         scale: parsed.scale,
         isPercent: parsed.isPercent || BUILTIN_PERCENT_FMT_IDS.has(fmtId),
+        isDate: BUILTIN_DATE_FMT_IDS.has(fmtId) || isDateFormatCode(code),
       });
     }
   }
@@ -230,7 +244,7 @@ function parseWorksheetXml(
   hidden: boolean,
   xml: string,
   sharedStrings: string[],
-  xfToFmt: Map<number, { fmt?: string; isPercent: boolean; scale: bigint }>,
+  xfToFmt: Map<number, { fmt?: string; isPercent: boolean; isDate: boolean; scale: bigint }>,
 ): { sheet: XlsxSheetModel; hiddenRows: Set<number> } {
   const cells = new Map<string, XlsxCellModel>();
   const hiddenRows = new Set<number>();
@@ -357,6 +371,7 @@ function parseWorksheetXml(
       numFmt: fmtInfo?.fmt,
       numFmtScale: fmtInfo?.scale ?? 1n,
       isPercentFmt: fmtInfo?.isPercent ?? false,
+      isDateFmt: fmtInfo?.isDate ?? false,
       staleCheckStatus: rawType === "error" ? "EVAL_ERROR" : formula ? "OK" : "N/A",
     });
   }

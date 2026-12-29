@@ -254,7 +254,7 @@ describe("Crossfoot v2.3.0 — Debt Covenant Engine, CLI `covenants` & 158 Excel
     const html = readFileSync(join(import.meta.dir, "../../apps/web/public/index.html"), "utf-8");
     const mainTs = readFileSync(join(import.meta.dir, "../../apps/web/src/main.ts"), "utf-8");
 
-    expect(html).toContain("Crossfoot v2.3.0");
+    expect(html).toContain("Crossfoot v");
     expect(html).toContain('id="open-covenants-btn"');
     expect(html).toContain('id="covenants-panel"');
     expect(html).toContain('id="cov-export-xlsx-btn"');

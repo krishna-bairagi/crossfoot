@@ -20,6 +20,7 @@ import {
   buildBinderMemoMarkdown,
   buildCovenantCertificateMarkdown,
   buildExecutiveMemoMarkdown,
+  buildForensicMemoMarkdown,
   buildModelDiffMarkdown,
   buildOfflineReviewerHtml,
   buildPdfDiffMarkdown,
@@ -44,6 +45,7 @@ import {
   parseMappingRecipeJson,
   runBinderAudit,
   runCrossfootAudit,
+  runForensicAudit,
   verifyAuditWorkpaperBundleZip,
   type AuditSeverity,
   type BinderAuditReport,
@@ -51,6 +53,7 @@ import {
   type CovenantDefinition,
   type CrossfootReport,
   type EngagementMetadata,
+  type ForensicAuditReport,
   type IxbrlParseResult,
   type MappingRecipe,
   type ModelDiffReport,
@@ -70,6 +73,7 @@ import {
   exportBinderAuditedXlsx,
   exportBinderAuditedXlsxFromModel,
   exportCovenantCertificateXlsx,
+  exportForensicReportXlsx,
   exportModelDiffXlsx,
   exportPdfDiffXlsx,
   exportSensitivityXlsx,
@@ -174,6 +178,7 @@ interface StudioState {
   sensitivityResult: ModelSensitivityResult | null;
   covenantDefinitions: CovenantDefinition[];
   covenantReport: CovenantComplianceReport | null;
+  forensicReport: ForensicAuditReport | null;
   activeExcelRiskKind: string | null;
   excelRiskCursor: number;
   recipe?: MappingRecipe;
@@ -221,6 +226,7 @@ const state: StudioState = {
   sensitivityResult: null,
   covenantDefinitions: DEFAULT_CREDIT_COVENANTS.map((c) => ({ ...c })),
   covenantReport: null,
+  forensicReport: null,
   activeExcelRiskKind: null,
   excelRiskCursor: 0,
   uploadedBytesObserved: 0,
@@ -1260,6 +1266,12 @@ function recomputeReportAndRender(): void {
     recomputeAndRenderCovenantsPanel();
   } else {
     state.covenantReport = null;
+  }
+  const forPanel = document.getElementById("forensics-panel");
+  if (forPanel && !forPanel.classList.contains("hidden")) {
+    recomputeAndRenderForensicsPanel();
+  } else {
+    state.forensicReport = null;
   }
   // RT11-15: Keep #ixbrl-facts-view synced on materiality/rounding/recipe changes!
   if (state.ixbrlResult) {
@@ -3984,6 +3996,7 @@ function wireEvents(): void {
 
   wireSensitivityPanelEvents();
   wireCovenantsPanelEvents();
+  wireForensicsPanelEvents();
   wireManualSnipDrag();
 }
 
@@ -3993,12 +4006,15 @@ function resetSensitivityAndRiskUi(): void {
   state.excelRiskCursor = 0;
   state.sensitivityResult = null;
   state.covenantReport = null;
+  state.forensicReport = null;
   lastSensWorkbookFileName = "";
   const sensPanel = document.getElementById("sensitivity-panel");
   if (sensPanel) sensPanel.classList.add("hidden");
   document.getElementById("open-sensitivity-btn")?.setAttribute("aria-expanded", "false");
   document.getElementById("covenants-panel")?.classList.add("hidden");
   document.getElementById("open-covenants-btn")?.setAttribute("aria-expanded", "false");
+  document.getElementById("forensics-panel")?.classList.add("hidden");
+  document.getElementById("open-forensics-btn")?.setAttribute("aria-expanded", "false");
   clearSensitivityOutputsDom();
 }
 
@@ -4724,6 +4740,199 @@ function wireCovenantsPanelEvents(): void {
       }, 2000);
     } catch {
       showErrorBanner("Clipboard write blocked by browser — download Covenant Cert .xlsx instead.");
+    }
+  });
+}
+
+// ── v2.4.0: Interactive Forensic & Benford's Law Drawer (Pure SVG, ZERO innerHTML!) ──────
+function recomputeAndRenderForensicsPanel(): void {
+  if (!state.pdfModel && !state.xlsxModel) return;
+  const effectivePdf = state.pdfModel
+    ? applyTableScaleOverrides(state.pdfModel, state.tableScaleOverrides, state.roundingMode)
+    : undefined;
+  const report = runForensicAudit({
+    pdfModel: effectivePdf,
+    xlsxModel: state.xlsxModel ?? undefined,
+  });
+  state.forensicReport = report;
+
+  const summaryEl = document.getElementById("forensics-summary");
+  const kpisEl = document.getElementById("forensics-kpis");
+  const svg = document.getElementById("benford-svg") as SVGSVGElement | null;
+  const findingsEl = document.getElementById("forensics-findings");
+
+  if (summaryEl) {
+    summaryEl.textContent = `${report.benford.conformity.replace(/_/g, " ")} · N=${report.sampleSize} · MAD=${report.benford.mad.toFixed(4)} · χ²=${report.benford.chiSquare.toFixed(2)}`;
+  }
+
+  if (kpisEl) {
+    clearChildren(kpisEl);
+    const pills: Array<{ label: string; cls: string }> = [
+      {
+        label: `Benford: ${report.benford.conformity.replace(/_/g, " ")} (N=${report.sampleSize})`,
+        cls:
+          report.benford.conformity === "NONCONFORMING"
+            ? "sev-pill sev-pill-RED"
+            : report.benford.conformity === "INSUFFICIENT_SAMPLE" ||
+                report.benford.conformity === "MARGINALLY_ACCEPTABLE"
+              ? "sev-pill sev-pill-AMBER"
+              : "sev-pill sev-pill-GREEN",
+      },
+      {
+        label: `Round $1K Plugs: ${report.roundNumberPct.toFixed(1)}% (${report.roundNumberCount}/${report.eligibleRoundCount})`,
+        cls: report.roundNumberPct >= 75 && report.eligibleRoundCount >= 10 ? "sev-pill sev-pill-RED" : "mono-pill",
+      },
+      {
+        label: `Exact Duplicate Groups: ${report.duplicateGroupCount}`,
+        cls: report.duplicateGroupCount > 0 ? "sev-pill sev-pill-AMBER" : "mono-pill",
+      },
+      {
+        label: `Log-MAD Outliers: ${report.outlierCount}`,
+        cls: report.outlierCount > 0 ? "sev-pill sev-pill-AMBER" : "mono-pill",
+      },
+    ];
+    for (const p of pills) kpisEl.appendChild(el("span", p.cls, p.label));
+  }
+
+  // Render Pure SVG Benford's Law Observed Bars + Expected Curve Overlay
+  if (svg) {
+    clearChildren(svg);
+    const padL = 34;
+    const padR = 14;
+    const padT = 16;
+    const padB = 26;
+    const plotW = 540 - padL - padR;
+    const plotH = 210 - padT - padB;
+    const maxPct = Math.max(35, ...report.benford.buckets.map((b) => Math.max(b.observedPct, b.expectedPct)));
+
+    // Gridlines at 0%, 10%, 20%, 30%
+    for (const tick of [0, 10, 20, 30]) {
+      const y = padT + plotH - (tick / maxPct) * plotH;
+      svg.appendChild(
+        svgEl("line", { x1: padL, y1: y.toFixed(1), x2: padL + plotW, y2: y.toFixed(1), stroke: "#e2e8f0", "stroke-width": 1 }),
+      );
+      const lbl = svgEl("text", { x: padL - 6, y: (y + 3.5).toFixed(1), "text-anchor": "end", "font-size": 10, fill: "#64748b" });
+      lbl.textContent = `${tick}%`;
+      svg.appendChild(lbl);
+    }
+
+    const slotW = plotW / 9;
+    const barW = Math.max(18, slotW * 0.56);
+    const expPts: string[] = [];
+
+    for (let i = 0; i < 9; i++) {
+      const b = report.benford.buckets[i]!;
+      const cx = padL + slotW * i + slotW / 2;
+      const barH = (b.observedPct / maxPct) * plotH;
+      const barY = padT + plotH - barH;
+      const fill = Math.abs(b.zScore) >= 3.0 && report.sampleSize >= 30 ? "#dc2626" : "#0284c7";
+      if (barH > 0) {
+        svg.appendChild(
+          svgEl("rect", {
+            x: (cx - barW / 2).toFixed(1),
+            y: barY.toFixed(1),
+            width: barW.toFixed(1),
+            height: barH.toFixed(1),
+            rx: 3,
+            fill,
+            "fill-opacity": 0.82,
+          }),
+        );
+      }
+      const valLbl = svgEl("text", { x: cx.toFixed(1), y: Math.max(11, barY - 4).toFixed(1), "text-anchor": "middle", "font-size": 9.5, fill: "#0f172a" });
+      valLbl.textContent = `${b.observedPct.toFixed(0)}%`;
+      svg.appendChild(valLbl);
+
+      const xLbl = svgEl("text", { x: cx.toFixed(1), y: padT + plotH + 16, "text-anchor": "middle", "font-size": 11, "font-weight": 700, fill: "#334155" });
+      xLbl.textContent = String(b.digit);
+      svg.appendChild(xLbl);
+
+      const expY = padT + plotH - (b.expectedPct / maxPct) * plotH;
+      expPts.push(`${cx.toFixed(1)},${expY.toFixed(1)}`);
+    }
+
+    svg.appendChild(
+      svgEl("polyline", {
+        points: expPts.join(" "),
+        fill: "none",
+        stroke: "#0f172a",
+        "stroke-width": 2,
+        "stroke-dasharray": "4,3",
+      }),
+    );
+    for (const pt of expPts) {
+      const [px, py] = pt.split(",");
+      svg.appendChild(svgEl("circle", { cx: px!, cy: py!, r: 3, fill: "#0f172a" }));
+    }
+  }
+
+  if (findingsEl) {
+    clearChildren(findingsEl);
+    for (const w of report.warnings) {
+      const box = el("div", "rollover-item");
+      box.appendChild(el("strong", undefined, "[NOTE] "));
+      box.appendChild(el("span", undefined, w));
+      findingsEl.appendChild(box);
+    }
+    for (const f of report.findings) {
+      const box = el("div", `rollover-item sev-${f.severity}`);
+      box.appendChild(el("strong", undefined, `[${f.severity}] ${f.title}: `));
+      box.appendChild(el("span", undefined, f.detail));
+      findingsEl.appendChild(box);
+    }
+    if (report.findings.length === 0 && report.warnings.length === 0) {
+      findingsEl.appendChild(
+        el("div", "rollover-item", "No Benford nonconformity, round-number plug clusters, exact duplicates, or extreme log-MAD outliers detected."),
+      );
+    }
+  }
+}
+
+function wireForensicsPanelEvents(): void {
+  const openBtn = document.getElementById("open-forensics-btn");
+  const closeBtn = document.getElementById("close-forensics-btn");
+  const panel = document.getElementById("forensics-panel");
+  const exportXlsxBtn = document.getElementById("forensics-export-xlsx-btn");
+  const copyMdBtn = document.getElementById("forensics-copy-md-btn");
+
+  openBtn?.addEventListener("click", () => {
+    if (!panel || (!state.pdfModel && !state.xlsxModel)) return;
+    panel.classList.remove("hidden");
+    openBtn.setAttribute("aria-expanded", "true");
+    recomputeAndRenderForensicsPanel();
+    panel.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  });
+  closeBtn?.addEventListener("click", () => {
+    panel?.classList.add("hidden");
+    openBtn?.setAttribute("aria-expanded", "false");
+  });
+  exportXlsxBtn?.addEventListener("click", () => {
+    if (!state.forensicReport) recomputeAndRenderForensicsPanel();
+    if (!state.forensicReport) return;
+    try {
+      const bytes = exportForensicReportXlsx(state.forensicReport, state.engagement);
+      const base = state.forensicReport.sourceName.replace(/[^A-Za-z0-9._-]+/g, "_").slice(0, 48);
+      triggerDownload(
+        bytes,
+        `Crossfoot_Forensics_${base}.xlsx`,
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      );
+    } catch (err) {
+      showErrorBanner(`Forensic .xlsx export failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  });
+  copyMdBtn?.addEventListener("click", async () => {
+    if (!state.forensicReport) recomputeAndRenderForensicsPanel();
+    if (!state.forensicReport) return;
+    const md = buildForensicMemoMarkdown(state.forensicReport, state.engagement);
+    try {
+      await navigator.clipboard.writeText(md);
+      copyMdBtn.textContent = "Copied Memo ✓";
+      setTimeout(() => {
+        copyMdBtn.textContent = "Copy Forensic Memo";
+      }, 2000);
+    } catch {
+      showErrorBanner("Clipboard write blocked by browser — download Forensic .xlsx instead.");
     }
   });
 }

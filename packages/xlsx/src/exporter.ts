@@ -18,6 +18,7 @@ import {
   type CovenantComplianceReport,
   type CrossfootReport,
   type EngagementMetadata,
+  type ForensicAuditReport,
   type ModelDiffReport,
   type PdfDiffReport,
   type XlsxWorkbookModel,
@@ -81,6 +82,12 @@ const XLFN_FUTURE_FNS = new Set([
   "CEILING.MATH",
   "FLOOR.MATH",
   "XOR",
+  "NORM.S.DIST",
+  "NORM.DIST",
+  "NORM.S.INV",
+  "NORM.INV",
+  "LOGNORM.DIST",
+  "LOGNORM.INV",
 ]);
 const XLWS_FUTURE_FNS = new Set(["FILTER", "SORT", "UNIQUE"]);
 
@@ -900,4 +907,72 @@ export function exportCovenantCertificateXlsx(
     ...dataRows,
   ];
   return buildCleanXlsxBytes([{ name: "_Crossfoot_Covenants", rows }]);
+}
+
+/** v2.4.0: Export a Forensic & Benford's Law Audit `.xlsx` workbook with live `=SUM` / `=COUNTIF` checks! */
+export function exportForensicReportXlsx(
+  report: ForensicAuditReport,
+  engagement?: EngagementMetadata,
+): Uint8Array {
+  const clip = (s: string) => (s.length > 32000 ? `${s.slice(0, 31997)}...` : s);
+  const benfordRows: SimpleSheetInput["rows"] = [
+    [
+      "Crossfoot Forensic & Benford's Law Audit",
+      clip(engagement?.clientName ?? report.sourceName),
+      clip(engagement?.engagementPeriod ?? ""),
+      `Conformity: ${report.benford.conformity}`,
+      `MAD: ${report.benford.mad.toFixed(4)}`,
+      `Chi-Square: ${report.benford.chiSquare.toFixed(2)}`,
+    ],
+    [
+      "Sample Size",
+      { formula: "=SUM(B5:B13)", cachedValue: report.sampleSize },
+      "Round $1K Plug %",
+      `${report.roundNumberPct.toFixed(1)}% (${report.roundNumberCount}/${report.eligibleRoundCount})`,
+      "Duplicate Groups / Outliers",
+      `${report.duplicateGroupCount} / ${report.outlierCount}`,
+    ],
+    [],
+    ["Leading Digit", "Observed Count", "Observed %", "Benford Expected %", "Deviation (pp)", "Z-Score"],
+    ...report.benford.buckets.map((b) => [
+      b.digit,
+      b.observedCount,
+      Number(b.observedPct.toFixed(2)),
+      Number(b.expectedPct.toFixed(2)),
+      Number(b.deviationPct.toFixed(2)),
+      Number(b.zScore.toFixed(2)),
+    ]),
+    // RT14-12: Emit forensic/scanned/sample-size warnings into `_Crossfoot_Benford` sheet!
+    ...(report.warnings.length > 0 ? [[], ["Warnings"], ...report.warnings.map((w) => [clip(w)])] : []),
+  ];
+
+  const findingRows: SimpleSheetInput["rows"] = report.findings.map((f) => [
+    clip(f.id),
+    f.severity,
+    f.kind,
+    clip(f.title),
+    clip(f.detail),
+    clip(f.sampleRefs.join("; ")),
+  ]);
+  const lastFRow = 4 + findingRows.length;
+  const redCount = report.findings.filter((f) => f.severity === "RED").length;
+  const amberCount = report.findings.filter((f) => f.severity === "AMBER").length;
+
+  const anomaliesSheet: SimpleSheetInput["rows"] = [
+    ["Crossfoot Forensic Anomaly Findings", clip(report.sourceName), report.evaluatedAtIso],
+    [
+      "RED Anomalies",
+      lastFRow >= 5 ? { formula: `=COUNTIF(B5:B${lastFRow},"RED")`, cachedValue: redCount } : 0,
+      "AMBER Anomalies",
+      lastFRow >= 5 ? { formula: `=COUNTIF(B5:B${lastFRow},"AMBER")`, cachedValue: amberCount } : 0,
+    ],
+    [],
+    ["ID", "Severity", "Kind", "Title", "Detail", "Sample Refs"],
+    ...findingRows,
+  ];
+
+  return buildCleanXlsxBytes([
+    { name: "_Crossfoot_Benford", rows: benfordRows },
+    { name: "_Crossfoot_Forensics", rows: anomaliesSheet },
+  ]);
 }

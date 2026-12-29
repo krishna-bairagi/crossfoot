@@ -26,6 +26,7 @@ import {
   buildBinderMemoMarkdown,
   buildCovenantCertificateMarkdown,
   buildExecutiveMemoMarkdown,
+  buildForensicMemoMarkdown,
   buildModelDiffMarkdown,
   buildOfflineReviewerHtml,
   buildPdfDiffMarkdown,
@@ -42,6 +43,7 @@ import {
   parseMappingRecipeJson,
   runBinderAudit,
   runCrossfootAudit,
+  runForensicAudit,
   verifyAuditWorkpaperBundleZip,
   type CovenantDefinition,
   type CrossfootReport,
@@ -53,6 +55,7 @@ import {
   exportBinderAuditedXlsx,
   exportBinderAuditedXlsxFromModel,
   exportCovenantCertificateXlsx,
+  exportForensicReportXlsx,
   exportModelDiffXlsx,
   exportPdfDiffXlsx,
   exportSensitivityXlsx,
@@ -270,6 +273,10 @@ Usage:
     [--covenants <rules.json>] [--rounding <mode>] [--locale <AUTO|US|EU>]
     [--client <name>] [--period <label>] [--prepared-by <init>]
     [--out-xlsx <cert.xlsx>] [--out-memo <cert.md>] [--json] [--fail-on-breach]
+
+  crossfoot forensics <model.xlsx|csv|filing.pdf|ixbrl.htm>
+    [--locale <AUTO|US|EU>] [--client <name>] [--period <label>] [--prepared-by <init>]
+    [--out-xlsx <forensic.xlsx>] [--out-memo <forensic.md>] [--json] [--fail-on-red]
 
   crossfoot verify <workpaper_bundle.zip> [--json]
 
@@ -849,6 +856,85 @@ export async function runCli(argv: string[]): Promise<number> {
       }
     }
     return flags.get("fail-on-red") && res.errorCount > 0 ? 2 : 0;
+  }
+
+  if (cmd === "forensics") {
+    const ALLOWED_FOR_FLAGS = new Set([
+      "rounding",
+      "locale",
+      "client",
+      "period",
+      "prepared-by",
+      "out-xlsx",
+      "out-memo",
+      "json",
+      "fail-on-red",
+    ]);
+    for (const fk of flags.keys()) {
+      if (!ALLOWED_FOR_FLAGS.has(fk)) {
+        console.error(`Unsupported flag '--${fk}' for 'crossfoot forensics'.`);
+        return 1;
+      }
+    }
+    const targetPath = positionals[0];
+    if (!targetPath || positionals.length > 1) {
+      console.error("Usage: crossfoot forensics <model.xlsx|csv|filing.pdf|ixbrl.htm> [--out-xlsx <path>] [--out-memo <path>] [--json] [--fail-on-red]");
+      return 1;
+    }
+    const outXlsx = flags.get("out-xlsx");
+    const outMemo = flags.get("out-memo");
+    if (typeof outXlsx === "string") assertNotOverwritingInputs(outXlsx, [targetPath]);
+    if (typeof outMemo === "string") assertNotOverwritingInputs(outMemo, [targetPath]);
+    const forCol = findOutputPathCollision([
+      ["out-xlsx", outXlsx],
+      ["out-memo", outMemo],
+    ]);
+    if (forCol) {
+      console.error(`Error: ${forCol}`);
+      return 1;
+    }
+
+    const lower = targetPath.toLowerCase();
+    let pdfModel: Awaited<ReturnType<typeof extractPdfFinancials>> | undefined;
+    let xlsxModel: Awaited<ReturnType<typeof parseXlsxBytes>> | undefined;
+    if (lower.endsWith(".xlsx")) {
+      const b = readBoundedFile(targetPath, MAX_XLSX_BYTES, "Spreadsheet");
+      xlsxModel = await parseXlsxBytes(b, basename(targetPath));
+    } else if (lower.endsWith(".csv") || lower.endsWith(".tsv")) {
+      const b = readBoundedFile(targetPath, MAX_XLSX_BYTES, "CSV");
+      xlsxModel = await parseCsvWorkbook(new TextDecoder("utf-8").decode(b), basename(targetPath));
+    } else if (lower.endsWith(".htm") || lower.endsWith(".html") || lower.endsWith(".xhtml")) {
+      const b = readBoundedFile(targetPath, MAX_PDF_BYTES, "iXBRL filing");
+      pdfModel = (
+        await parseInlineXbrlBytes(b, basename(targetPath), { locale: rawLocale, roundingMode: rawRounding })
+      ).asDocumentModel;
+    } else {
+      const b = readBoundedFile(targetPath, MAX_PDF_BYTES, "PDF");
+      pdfModel = await extractPdfFinancials(b, pdfjs, {
+        fileName: basename(targetPath),
+        locale: rawLocale,
+        roundingMode: rawRounding,
+      });
+    }
+
+    const engagement = {
+      clientName: typeof flags.get("client") === "string" ? String(flags.get("client")) : undefined,
+      engagementPeriod: typeof flags.get("period") === "string" ? String(flags.get("period")) : undefined,
+      preparedBy: typeof flags.get("prepared-by") === "string" ? String(flags.get("prepared-by")) : undefined,
+    };
+    const forReport = runForensicAudit({ pdfModel, xlsxModel });
+    if (typeof outXlsx === "string") writeFileSync(outXlsx, exportForensicReportXlsx(forReport, engagement));
+    if (typeof outMemo === "string") writeFileSync(outMemo, buildForensicMemoMarkdown(forReport, engagement), "utf-8");
+
+    if (flags.get("json")) {
+      console.log(JSON.stringify(forReport, null, 2));
+    } else {
+      const safeMd = buildForensicMemoMarkdown(forReport, engagement).replace(/[\x00-\x08\x0b-\x1f\x7f]/g, "?");
+      console.log(safeMd);
+    }
+    const hasRed = forReport.findings.some((f) => f.severity === "RED");
+    // RT14-05: Fail closed (exit 2) under --fail-on-red on RED anomalies, 0 samples, or scanned PDFs!
+    return flags.get("fail-on-red") && (hasRed || forReport.sampleSize === 0 || Boolean(pdfModel?.isScannedOrLowText)) ? 2 : 0;
   }
 
   if (cmd === "covenants") {

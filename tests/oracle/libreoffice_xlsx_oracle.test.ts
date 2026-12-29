@@ -55,7 +55,7 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
     expect(wb.unsupportedFormulaCount).toBe(1);
   });
 
-  test("158 financial, bond, date, treasury, logical, text & statistical Excel functions + surgical OOXML byte-preservation verified (with live LibreOffice Calc parity when installed)", async () => {
+  test("176 financial, bond, quant/statistical, date, logical & text Excel functions + surgical OOXML byte-preservation verified (with live LibreOffice Calc parity when installed)", async () => {
     const dir = mkdtempSync(join(tmpdir(), "cf-lo-oracle-"));
     try {
       const rawBytes = buildCleanXlsxBytes([
@@ -238,6 +238,31 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
             ["REPT", { formula: '=REPT("CF",3)' }],
             ["EXACT", { formula: '=IF(EXACT("GAAP","GAAP"),1,0)' }],
             ["PROPER", { formula: '=PROPER("gross profit margin")' }],
+            // v2.4.0: 18 Quant/Risk Distributions, VDB, PRICEMAT/YIELDMAT, Matrix Sums, Fisher, PERMUT, QUOTIENT, GCD, LCM (176 fns, 180 oracle rows!)
+            ["NORM_S_DIST_CDF", { formula: "=NORM.S.DIST(1.96,TRUE)" }],
+            ["NORM_S_DIST_PDF", { formula: "=NORM.S.DIST(0,FALSE)" }],
+            ["NORM_DIST", { formula: "=NORM.DIST(115,100,15,TRUE)" }],
+            ["NORM_S_INV", { formula: "=NORM.S.INV(0.975)" }],
+            ["NORM_INV", { formula: "=NORM.INV(0.975,100,15)" }],
+            ["LOGNORM_DIST", { formula: "=LOGNORM.DIST(4,3.5,1.2,TRUE)" }],
+            ["LOGNORM_INV", { formula: "=LOGNORM.INV(0.5,3.5,1.2)" }],
+            ["STANDARDIZE", { formula: "=STANDARDIZE(130,100,15)" }],
+            ["VDB", { formula: "=VDB(2400,300,10,0,1)" }],
+            ["PRICEMAT", { formula: "=PRICEMAT(DATE(2025,4,1),DATE(2025,7,1),DATE(2025,1,1),0.06,0.05,2)" }],
+            ["YIELDMAT", { formula: "=YIELDMAT(DATE(2025,4,1),DATE(2025,7,1),DATE(2025,1,1),0.06,B173,2)" }],
+            ["SUMX2MY2", { formula: "=SUMX2MY2(Data!C2:C5,Data!D2:D5)" }],
+            ["SUMX2PY2", { formula: "=SUMX2PY2(Data!C2:C5,Data!D2:D5)" }],
+            ["SUMXMY2", { formula: "=SUMXMY2(Data!C2:C5,Data!D2:D5)" }],
+            ["FISHER", { formula: "=FISHER(0.5)" }],
+            ["FISHERINV", { formula: "=FISHERINV(0.5493061443340549)" }],
+            ["PERMUT", { formula: "=PERMUT(10,3)" }],
+            ["QUOTIENT", { formula: "=QUOTIENT(23,5)" }],
+            ["GCD", { formula: "=GCD(24,36,60)" }],
+            ["LCM", { formula: "=LCM(12,18,30)" }],
+            // RT14-14: Additional Live LibreOffice Calc edge-case rows (fractional VDB, PRICEMAT Basis 1, LCM zero short-circuit!)
+            ["VDB_FRAC", { formula: "=VDB(2400,300,2.5,0,2.5,1,FALSE)" }],
+            ["PRICEMAT_B1", { formula: "=PRICEMAT(DATE(2024,3,1),DATE(2025,1,1),DATE(2024,1,1),0.06,0.05,1)" }],
+            ["LCM_ZERO", { formula: "=LCM(9007199254740991,2,0)" }],
           ],
         },
       ]);
@@ -438,6 +463,30 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
         161: "CFCFCF", // REPT("CF", 3)
         162: 1, // EXACT("GAAP", "GAAP")
         163: "Gross Profit Margin", // PROPER("gross profit margin")
+        164: 0.9750021048517796, // NORM.S.DIST(1.96, TRUE)
+        165: 1 / Math.sqrt(2 * Math.PI), // NORM.S.DIST(0, FALSE)
+        166: 0.8413447460685429, // NORM.DIST(115, 100, 15, TRUE) = Phi(1)
+        167: 1.959963984540054, // NORM.S.INV(0.975)
+        168: 100 + 15 * 1.959963984540054, // NORM.INV(0.975, 100, 15)
+        169: 0.0390835557068005, // LOGNORM.DIST(4, 3.5, 1.2, TRUE)
+        170: Math.exp(3.5), // LOGNORM.INV(0.5, 3.5, 1.2)
+        171: 2, // STANDARDIZE(130, 100, 15)
+        172: 480, // VDB(2400, 300, 10, 0, 1)
+        173: (100 + 100 * 0.06 * (181 / 360)) / (1 + 0.05 * (91 / 360)) - 100 * 0.06 * (90 / 360), // PRICEMAT Act/360
+        174: 0.05, // YIELDMAT inverting PRICEMAT
+        175: 1200 * 1200 + 850 * 850 + 950 * 950 + 400 * 400 - (4 + 9 + 1 + 16), // SUMX2MY2
+        176: 1200 * 1200 + 850 * 850 + 950 * 950 + 400 * 400 + (4 + 9 + 1 + 16), // SUMX2PY2
+        177:
+          (1200 - 2) ** 2 + (850 - 3) ** 2 + (950 - 1) ** 2 + (400 - 4) ** 2, // SUMXMY2
+        178: 0.5 * Math.log(3), // FISHER(0.5)
+        179: 0.5, // FISHERINV(FISHER(0.5))
+        180: 720, // PERMUT(10, 3) = 10*9*8 = 720
+        181: 4, // QUOTIENT(23, 5)
+        182: 12, // GCD(24, 36, 60)
+        183: 180, // LCM(12, 18, 30)
+        184: 2100, // VDB(2400, 300, 2.5, 0, 2.5, 1, FALSE) fractional life!
+        185: (100 + 100 * 0.06 * (366 / 366)) / (1 + 0.05 * (306 / 366)) - 100 * 0.06 * (60 / 366), // PRICEMAT Basis 1 shared B=366!
+        186: 0, // LCM(2^53-1, 2, 0) = 0
       };
 
       const parsedLocal = await parseXlsxBytes(rawBytes, "local.xlsx");
@@ -491,7 +540,7 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
         expect(existsSync(loOutPath)).toBe(true);
         const parsedLo = await parseXlsxBytes(new Uint8Array(readFileSync(loOutPath)), "lo_recalc.xlsx");
         const modelSheet = parsedLo.sheets.find((s) => s.name === "Model")!;
-        // Verify EVERY SINGLE ONE of the 162 oracle rows (B2..B163) against REAL LibreOffice Calc!
+        // Verify EVERY SINGLE ONE of the 185 oracle rows (B2..B186) against REAL LibreOffice Calc!
         for (const rowStr of Object.keys(expectedByRow)) {
           const r = Number(rowStr);
           const cell = modelSheet.cells.get(`B${r}`)!;
