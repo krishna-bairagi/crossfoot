@@ -274,7 +274,8 @@
         <button id="open-discops-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="discops-panel" title="Audit ASC 205-20 / ASC 360-10-45 / IFRS 5 Discontinued Operations, Held-for-Sale (HFS) FVLCTS Valuation &amp; Carve-Out Disposal Gain/Loss">ASC 205 Disc Ops</button>
         <button id="open-convertible-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="convertible-panel" title="Audit ASC 470-20 / ASU 2020-06 / IAS 32 Convertible Debt, If-Converted Diluted EPS, Anti-Dilution Guard, Capped Call &amp; Induced Conversion">ASC 470 Convertibles</button>
         <button id="open-capint-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="capint-panel" title="Audit ASC 835-20 / IAS 23 Capitalized Interest, WAAE, Avoidable Interest Ceiling &amp; Construction-in-Progress (CIP) Rollforward">ASC 835 Cap Interest</button>
-        <button id="open-dealroom-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="dealroom-panel" title="Run Unified 32-Pillar Institutional IC Deal-Room Diligence Suite &amp; Composite Score">IC Deal-Room Suite</button>
+        <button id="open-swcap-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="swcap-panel" title="Audit ASC 350-40 / IAS 38 Internal-Use Software Capitalization, R&amp;D Cap Rate &amp; ASC 340-40 Deferred Sales Commissions">ASC 350-40 Software Cap</button>
+        <button id="open-dealroom-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="dealroom-panel" title="Run Unified 33-Pillar Institutional IC Deal-Room Diligence Suite &amp; Composite Score">IC Deal-Room Suite</button>
         <button id="open-model-diff-btn" class="mini-btn" type="button" title="Compare Excel Model v1 vs v2 cell-by-cell & formula-by-formula">Excel v1 vs v2 Diff</button>
         <button id="rollover-btn" class="mini-btn hidden" type="button">Compare Prior Q3 (Rollover)</button>
         <select id="saved-recipes-select" class="mini-select hidden" title="Apply saved local Client Mapping Recipe">
@@ -1350,11 +1351,42 @@
       </div>
     </section>
 
-    <!-- v3.0.0 / v5.4.0: Unified 32-Pillar Institutional IC Deal-Room Diligence Suite Drawer -->
+    <!-- v5.5.0: Interactive ASC 350-40 / IAS 38 Software Capitalization & ASC 340-40 Deferred Commissions Drawer -->
+    <section id="swcap-panel" class="panel swcap-panel hidden" role="region" aria-label="Software Capitalization Audit">
+      <div class="panel-head">
+        <div class="pane-controls">
+          <h2>ASC 350-40 / IAS 38 Software Capitalization &amp; ASC 340-40 Commissions Audit</h2>
+          <span id="swcap-summary" class="mono-sm" aria-live="polite"></span>
+        </div>
+        <div class="pane-controls">
+          <button id="swcap-export-xlsx-btn" class="mini-btn" type="button">Software Cap .xlsx</button>
+          <button id="swcap-copy-md-btn" class="mini-btn" type="button">Copy Software Cap Memo</button>
+          <button id="close-swcap-btn" class="mini-btn" type="button">Close</button>
+        </div>
+      </div>
+      <div id="swcap-summary-grid" class="covenants-grid"></div>
+      <div class="findings-table-wrap">
+        <table class="findings-table">
+          <thead>
+            <tr>
+              <th>ID</th>
+              <th>Check</th>
+              <th>Expected</th>
+              <th>Actual</th>
+              <th>Cells</th>
+              <th>Status</th>
+            </tr>
+          </thead>
+          <tbody id="swcap-checks-tbody"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- v3.0.0 / v5.5.0: Unified 33-Pillar Institutional IC Deal-Room Diligence Suite Drawer -->
     <section id="dealroom-panel" class="panel dealroom-panel hidden">
       <div class="panel-head">
         <div class="pane-controls">
-          <h2>Institutional IC Deal-Room Diligence Suite (32 Pillars)</h2>
+          <h2>Institutional IC Deal-Room Diligence Suite (33 Pillars)</h2>
           <span id="dealroom-summary" class="mono-sm" aria-live="polite"></span>
         </div>
         <div class="pane-controls">
@@ -1625,7 +1657,7 @@
   </div>
 
   <footer class="footer">
-    <div><strong>Crossfoot v5.4.0</strong> &mdash; Automated mathematical tie-out (not a GAAP audit opinion or attestation). 100% client-side verification (<code>CSP connect-src 'none'</code>).</div>
+    <div><strong>Crossfoot v5.5.0</strong> &mdash; Automated mathematical tie-out (not a GAAP audit opinion or attestation). 100% client-side verification (<code>CSP connect-src 'none'</code>).</div>
   </footer>
 
   <script type="module" src="./main.js"></script>

@@ -42,6 +42,7 @@ import {
   type DiscOpsAuditReport,
   type ConvertibleDebtAuditReport,
   type CapIntAuditReport,
+  type SoftwareCapAuditReport,
   type SaasCohortAuditReport,
   type EngagementMetadata,
   type ForensicAuditReport,
@@ -4535,5 +4536,165 @@ export function exportCapitalizedInterestAuditXlsx(
   return buildCleanXlsxBytes([
     { name: "_Crossfoot_CapInt_Audit", rows: auditRows },
     { name: "_Crossfoot_CapInt_Sched", rows: schedRows },
+  ]);
+}
+
+/** v5.5.0: Export ASC 350-40 / IAS 38 Internal-Use Software Capitalization & ASC 340-40 Deferred Commissions Audit `.xlsx` with live `=COUNTIF`! */
+export function exportSoftwareCapAuditXlsx(
+  report: SoftwareCapAuditReport,
+  engagement?: EngagementMetadata,
+): Uint8Array {
+  // RT45-13: Sanitize control chars BEFORE clipping to 32,000 chars!
+  const clip = (s: string) => {
+    const clean = s.replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]/g, " ");
+    return clean.length > 32000 ? `${clean.slice(0, 31997)}...` : clean;
+  };
+  const checkRows: SimpleSheetInput["rows"] = report.checks.map((c) => [
+    clip(c.id),
+    clip(c.kind),
+    clip(c.period ?? "—"),
+    clip(c.title),
+    clip(c.formattedExpected ?? "—"),
+    clip(c.formattedActual ?? "—"),
+    c.status,
+    clip(c.refs.map((r) => `${r.sheet}!${r.address}`).join(", ")),
+    clip(c.detail),
+  ]);
+  const lastCheckRow = 4 + checkRows.length;
+  const auditRows: SimpleSheetInput["rows"] = [
+    [
+      "Crossfoot ASC 350-40 / IAS 38 Internal-Use Software & ASC 340-40 Deferred Commissions Audit",
+      clip(engagement?.clientName ?? report.sourceName),
+      `Engine v${CROSSFOOT_VERSION}`,
+      report.metrics.standardLabel,
+      report.overallStatus,
+      report.currency,
+      clip(engagement?.engagementPeriod ?? ""),
+      clip(engagement?.preparedBy ?? ""),
+      clip(engagement?.reviewer ?? ""),
+    ],
+    [
+      "Passed Checks",
+      lastCheckRow >= 5 ? { formula: `=COUNTIF(G5:G${lastCheckRow},"PASS")`, cachedValue: report.passCount } : 0,
+      "Warnings",
+      lastCheckRow >= 5 ? { formula: `=COUNTIF(G5:G${lastCheckRow},"WARNING")`, cachedValue: report.warningCount } : 0,
+      "Failed Checks",
+      lastCheckRow >= 5 ? { formula: `=COUNTIF(G5:G${lastCheckRow},"FAIL")`, cachedValue: report.failCount } : 0,
+    ],
+    [],
+    ["ID", "Kind", "Period", "Check", "Expected", "Actual", "Status", "Cells", "Detail"],
+    ...checkRows,
+    ...(report.warnings.length > 0 ? [[], ["Warnings"], ...report.warnings.map((w) => [clip(w)])] : []),
+  ];
+
+  const numCell = (v?: number, rowCcy = report.currency) =>
+    v !== undefined
+      ? rowCcy === "USD"
+        ? Math.abs(v - Math.round(v)) < 1e-6
+          ? { value: v, styleIdx: 1 }
+          : { value: v, styleIdx: 7 }
+        : { value: v, styleIdx: 5 }
+      : null;
+  const pctCell = (v?: number) => (v !== undefined ? { value: v, styleIdx: 4 } : null);
+  const yrsCell = (v?: number) => (v !== undefined ? { value: v, styleIdx: 5 } : null);
+
+  const schedRows: SimpleSheetInput["rows"] = [
+    [
+      "ASC 350-40 / IAS 38 Internal-Use Software & ASC 340-40 Deferred Commissions Schedule",
+      clip(engagement?.clientName ?? report.sourceName),
+      report.currency,
+    ],
+    [],
+    [
+      "Sheet",
+      "Period",
+      "Currency",
+      "Gross R&D Spend",
+      "Capitalized Software Additions",
+      "Net P&L R&D Expense",
+      "Reported Cap Rate",
+      "Implied R&D Cap Rate",
+      "Beg Gross Cap Software",
+      "Software Retirements (Gross)",
+      "Retired Accum Amort",
+      "Disposed Software NBV",
+      "End Gross Cap Software",
+      "Beg Accum Amort",
+      "Software Amort Expense",
+      "Software Impairment",
+      "End Accum Amort",
+      "Beg Net Cap Software",
+      "End Net Cap Software",
+      "Software Life (Yrs)",
+      "Implied SW Life (Yrs)",
+      "Gross Commissions",
+      "Capitalized Commissions",
+      "Commission Amort Expense",
+      "Commission Impairment",
+      "Net Commission Expense",
+      "Beg Deferred Commissions",
+      "End Deferred Commissions",
+      "Commission Life (Yrs)",
+      "Implied Comm Life (Yrs)",
+    ],
+    ...report.schedule.map((s) => {
+      const impCapRate =
+        s.swCapAdditions !== undefined && s.swCapAdditions >= 0 && s.grossRdSpend !== undefined && Math.abs(s.grossRdSpend) > 0
+          ? s.swCapAdditions / Math.abs(s.grossRdSpend)
+          : undefined;
+      const avgGross =
+        s.begSwGross !== undefined && s.endSwGross !== undefined
+          ? (s.begSwGross + s.endSwGross) / 2
+          : (s.endSwGross ?? s.begSwGross);
+      const impSwLife =
+        avgGross !== undefined && avgGross > 0 && s.swAmortExpense !== undefined && Math.abs(s.swAmortExpense) > 0
+          ? avgGross / Math.abs(s.swAmortExpense)
+          : undefined;
+      const avgComm =
+        s.begDefComm !== undefined && s.endDefComm !== undefined
+          ? (s.begDefComm + s.endDefComm) / 2
+          : (s.endDefComm ?? s.begDefComm);
+      const impCommLife =
+        avgComm !== undefined && avgComm > 0 && s.commAmortExpense !== undefined && Math.abs(s.commAmortExpense) > 0
+          ? avgComm / Math.abs(s.commAmortExpense)
+          : undefined;
+      return [
+        clip(s.sheet),
+        clip(s.period),
+        s.currency,
+        numCell(s.grossRdSpend, s.currency),
+        numCell(s.swCapAdditions, s.currency),
+        numCell(s.netRdExpense, s.currency),
+        pctCell(s.reportedCapRate),
+        pctCell(impCapRate),
+        numCell(s.begSwGross, s.currency),
+        numCell(s.swRetirements, s.currency),
+        numCell(s.swRetirementsAccum, s.currency),
+        numCell(s.swDisposalNbv, s.currency),
+        numCell(s.endSwGross, s.currency),
+        numCell(s.begSwAccum, s.currency),
+        numCell(s.swAmortExpense, s.currency),
+        numCell(s.swImpairment, s.currency),
+        numCell(s.endSwAccum, s.currency),
+        numCell(s.begSwNbv, s.currency),
+        numCell(s.endSwNbv, s.currency),
+        yrsCell(s.swUsefulLifeYears),
+        yrsCell(impSwLife),
+        numCell(s.grossCommIncurred, s.currency),
+        numCell(s.commCapitalized, s.currency),
+        numCell(s.commAmortExpense, s.currency),
+        numCell(s.commImpairment, s.currency),
+        numCell(s.netCommExpense, s.currency),
+        numCell(s.begDefComm, s.currency),
+        numCell(s.endDefComm, s.currency),
+        yrsCell(s.commAmortLifeYears),
+        yrsCell(impCommLife),
+      ];
+    }),
+  ];
+
+  return buildCleanXlsxBytes([
+    { name: "_Crossfoot_SwCap_Audit", rows: auditRows },
+    { name: "_Crossfoot_SwCap_Sched", rows: schedRows },
   ]);
 }

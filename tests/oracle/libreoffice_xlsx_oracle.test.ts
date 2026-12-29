@@ -786,6 +786,17 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
             ["ARABIC_2026", { formula: '=ARABIC("MMXXVI")' }],
             ["ROMAN_2026", { formula: "=ROMAN(2026)" }],
             ["COMBINA_6_2", { formula: "=COMBINA(6,2)" }],
+            // v5.5.0 (680 CANONICAL FNS -> 680/680 LIVE CALC ROWS!!): +10 Non-Duplicate Live LibreOffice Calc OOXML statistical rows backing LEGACY.* handlers!
+            ["GAMMADIST_CDF_4_2_3", { formula: "=GAMMADIST(4,2,3,TRUE)" }],
+            ["GAMMAINV_05_2_3", { formula: "=GAMMAINV(0.5,2,3)" }],
+            ["BETADIST_04_2_5", { formula: "=BETADIST(0.4,2,5)" }],
+            ["BETAINV_05_2_5", { formula: "=BETAINV(0.5,2,5)" }],
+            ["BINOMDIST_3_10_04_T", { formula: "=BINOMDIST(3,10,0.4,TRUE)" }],
+            ["EXPONDIST_2_05_T", { formula: "=EXPONDIST(2,0.5,TRUE)" }],
+            ["HYPGEOMDIST_2_5_4_10", { formula: "=HYPGEOMDIST(2,5,4,10)" }],
+            ["NEGBINOMDIST_4_3_05", { formula: "=NEGBINOMDIST(4,3,0.5)" }],
+            ["POISSON_3_4_T", { formula: "=POISSON(3,4,TRUE)" }],
+            ["WEIBULL_3_2_4_T", { formula: "=WEIBULL(3,2,4,TRUE)" }],
           ],
         },
       ]);
@@ -1530,6 +1541,17 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
         669: 2026, // ARABIC("MMXXVI")
         670: "MMXXVI", // ROMAN(2026)
         671: 21, // COMBINA(6, 2) = C(7, 2) = 21
+        // v5.5.0 (680 CANONICAL FNS! 670 -> 680/680 LIVE CALC ROWS!!)
+        672: 1 - (1 + 4 / 3) * Math.exp(-4 / 3), // GAMMADIST(4, 2, 3, TRUE) = 0.384940153...
+        673: 5.035040970049981, // GAMMAINV(0.5, 2, 3) = 3 * 1.6783469900166605 (RT45-10 exact!)
+        674: 0.76672, // BETADIST(0.4, 2, 5) = 1 - (1-0.4)^5*(1 + 5*0.4) = 0.76672 EXACT!
+        675: 0.26444998329566, // BETAINV(0.5, 2, 5)
+        676: 0.3822806016, // BINOMDIST(3, 10, 0.4, TRUE)
+        677: 1 - Math.exp(-1), // EXPONDIST(2, 0.5, TRUE)
+        678: 10 / 21, // HYPGEOMDIST(2, 5, 4, 10) = C(4,2)*C(6,3)/C(10,5) = 6*20/252 = 10/21
+        679: 15 / 128, // NEGBINOMDIST(4, 3, 0.5) = C(6,2) * 0.5^7 = 15/128 = 0.1171875 EXACT!
+        680: (1 + 4 + 8 + 32 / 3) * Math.exp(-4), // POISSON(3, 4, TRUE)
+        681: 1 - Math.exp(-Math.pow(3 / 4, 2)), // WEIBULL(3, 2, 4, TRUE)
       };
 
       const parsedLocal = await parseXlsxBytes(rawBytes, "local.xlsx");
@@ -1585,7 +1607,7 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
         expect(existsSync(loOutPath)).toBe(true);
         const parsedLo = await parseXlsxBytes(new Uint8Array(readFileSync(loOutPath)), "lo_recalc.xlsx");
         const modelSheet = parsedLo.sheets.find((s) => s.name === "Model")!;
-        // Verify EVERY SINGLE ONE of the 670 oracle rows (B2..B671) against REAL LibreOffice Calc!
+        // Verify EVERY SINGLE ONE of the 680 oracle rows (B2..B681) against REAL LibreOffice Calc!
         for (const rowStr of Object.keys(expectedByRow)) {
           const r = Number(rowStr);
           const cell = modelSheet.cells.get(`B${r}`)!;

@@ -51,6 +51,7 @@ import {
   buildDiscontinuedOpsAuditMemoMarkdown,
   buildConvertibleDebtAuditMemoMarkdown,
   buildCapitalizedInterestAuditMemoMarkdown,
+  buildSoftwareCapAuditMemoMarkdown,
   buildSaasAuditMemoMarkdown,
   buildSignOffLedgerCsv,
   buildValuationMemoMarkdown,
@@ -103,6 +104,7 @@ import {
   runDiscontinuedOpsAudit,
   runConvertibleDebtAudit,
   runCapitalizedInterestAudit,
+  runSoftwareCapAudit,
   runSaasCohortAudit,
   runThreeStatementModelAudit,
   runValuationAudit,
@@ -147,6 +149,7 @@ import {
   type DiscOpsAuditReport,
   type ConvertibleDebtAuditReport,
   type CapIntAuditReport,
+  type SoftwareCapAuditReport,
   type ReviewerSignOff,
   type RoundingMode,
   type SaasCohortAuditReport,
@@ -193,6 +196,7 @@ import {
   exportDiscontinuedOpsAuditXlsx,
   exportConvertibleDebtAuditXlsx,
   exportCapitalizedInterestAuditXlsx,
+  exportSoftwareCapAuditXlsx,
   exportSaasCohortAuditXlsx,
   exportSensitivityXlsx,
   exportSurgicalAuditedXlsx,
@@ -328,6 +332,7 @@ interface StudioState {
   discOpsReport: DiscOpsAuditReport | null;
   convertibleReport: ConvertibleDebtAuditReport | null;
   capIntReport: CapIntAuditReport | null;
+  softwareCapReport: SoftwareCapAuditReport | null;
   dealRoomReport: DealRoomDiligenceReport | null;
   activeExcelRiskKind: string | null;
   excelRiskCursor: number;
@@ -406,6 +411,7 @@ const state: StudioState = {
   discOpsReport: null,
   convertibleReport: null,
   capIntReport: null,
+  softwareCapReport: null,
   dealRoomReport: null,
   activeExcelRiskKind: null,
   excelRiskCursor: 0,
@@ -1637,6 +1643,12 @@ function recomputeReportAndRender(): void {
     recomputeAndRenderCapIntPanel();
   } else {
     state.capIntReport = null;
+  }
+  const swCapPanel = document.getElementById("swcap-panel");
+  if (swCapPanel && !swCapPanel.classList.contains("hidden")) {
+    recomputeAndRenderSwCapPanel();
+  } else {
+    state.softwareCapReport = null;
   }
   const drPanel = document.getElementById("dealroom-panel");
   if (drPanel && !drPanel.classList.contains("hidden")) {
@@ -4397,6 +4409,7 @@ function wireEvents(): void {
   wireDiscOpsPanelEvents();
   wireConvertiblePanelEvents();
   wireCapIntPanelEvents();
+  wireSwCapPanelEvents();
   wireDealRoomPanelEvents();
   wireManualSnipDrag();
 }
@@ -4437,6 +4450,7 @@ function resetSensitivityAndRiskUi(): void {
   state.discOpsReport = null;
   state.convertibleReport = null;
   state.capIntReport = null;
+  state.softwareCapReport = null;
   state.dealRoomReport = null;
   lastSensWorkbookFileName = "";
   const sensPanel = document.getElementById("sensitivity-panel");
@@ -4572,6 +4586,18 @@ function resetSensitivityAndRiskUi(): void {
   if (ciGrid) clearChildren(ciGrid);
   const ciTbody = document.getElementById("capint-checks-tbody");
   if (ciTbody) clearChildren(ciTbody);
+  document.getElementById("swcap-panel")?.classList.add("hidden");
+  document.getElementById("open-swcap-btn")?.setAttribute("aria-expanded", "false");
+  const swSummary = document.getElementById("swcap-summary");
+  if (swSummary) swSummary.textContent = "";
+  const swExpBtn = document.getElementById("swcap-export-xlsx-btn") as HTMLButtonElement | null;
+  if (swExpBtn) swExpBtn.disabled = true;
+  const swCopyBtn = document.getElementById("swcap-copy-md-btn") as HTMLButtonElement | null;
+  if (swCopyBtn) swCopyBtn.disabled = true;
+  const swGrid = document.getElementById("swcap-summary-grid");
+  if (swGrid) clearChildren(swGrid);
+  const swTbody = document.getElementById("swcap-checks-tbody");
+  if (swTbody) clearChildren(swTbody);
   document.getElementById("dealroom-panel")?.classList.add("hidden");
   document.getElementById("open-dealroom-btn")?.setAttribute("aria-expanded", "false");
   clearSensitivityOutputsDom();
@@ -11718,6 +11744,271 @@ function wireCapIntPanelEvents(): void {
       }, 2000);
     } catch {
       showErrorBanner("Clipboard write blocked by browser — download Cap Interest .xlsx instead.");
+    }
+  });
+}
+
+// ── v5.5.0: Interactive ASC 350-40 / IAS 38 Software Capitalization & ASC 340-40 Commissions Drawer (ZERO innerHTML!) ──
+function recomputeAndRenderSwCapPanel(): void {
+  if (!state.pdfModel && !state.xlsxModel) {
+    state.softwareCapReport = null;
+    const summaryEl = document.getElementById("swcap-summary");
+    if (summaryEl) summaryEl.textContent = "";
+    const gridEl = document.getElementById("swcap-summary-grid");
+    if (gridEl) clearChildren(gridEl);
+    const tbody = document.getElementById("swcap-checks-tbody");
+    if (tbody) clearChildren(tbody);
+    const expBtn = document.getElementById("swcap-export-xlsx-btn") as HTMLButtonElement | null;
+    if (expBtn) expBtn.disabled = true;
+    const copyBtn = document.getElementById("swcap-copy-md-btn") as HTMLButtonElement | null;
+    if (copyBtn) copyBtn.disabled = true;
+    return;
+  }
+  const matDollars = Number(state.materialityMicro) / Number(DECIMAL_SCALE);
+  const report = runSoftwareCapAudit(
+    { xlsxModel: state.xlsxModel ?? undefined, pdfModel: state.pdfModel ?? undefined },
+    { materiality: state.materialityMicro > 0n ? matDollars : undefined },
+  );
+  state.softwareCapReport = report;
+  renderSwCapPanel(report);
+}
+
+function renderSwCapPanel(report: SoftwareCapAuditReport): void {
+  const summaryEl = document.getElementById("swcap-summary");
+  const gridEl = document.getElementById("swcap-summary-grid");
+  const tbody = document.getElementById("swcap-checks-tbody");
+  const expBtn = document.getElementById("swcap-export-xlsx-btn") as HTMLButtonElement | null;
+  const copyBtn = document.getElementById("swcap-copy-md-btn") as HTMLButtonElement | null;
+  if (expBtn) expBtn.disabled = report.overallStatus === "INCOMPLETE";
+  if (copyBtn) copyBtn.disabled = report.overallStatus === "INCOMPLETE";
+
+  if (summaryEl) {
+    summaryEl.textContent =
+      report.overallStatus === "INCOMPLETE"
+        ? "No ASC 350-40 / IAS 38 internal-use software capitalization or ASC 340-40 deferred commissions schedule detected."
+        : `${report.currency} · ${report.overallStatus} · ${report.metrics.standardLabel} · ${report.passCount} Pass · ${report.warningCount} Warn · ${report.failCount} Fail`;
+  }
+
+  if (gridEl) {
+    clearChildren(gridEl);
+    const fmtM = (v?: number, ccy?: string) => {
+      if (v === undefined || !Number.isFinite(v)) return "—";
+      const c = (ccy ?? report.currency).toUpperCase();
+      const sym =
+        c === "USD"
+          ? "$"
+          : c === "EUR"
+            ? "€"
+            : c === "GBP"
+              ? "£"
+              : c === "JPY" || c === "CNY"
+                ? "¥"
+                : c === "CHF"
+                  ? "CHF "
+                  : c === "HKD"
+                    ? "HK$"
+                    : c === "SGD"
+                      ? "S$"
+                      : c === "NZD"
+                        ? "NZ$"
+                        : c === "MXN"
+                          ? "MX$"
+                          : c === "BRL"
+                            ? "R$"
+                            : c === "CAD"
+                              ? "C$"
+                              : c === "AUD"
+                                ? "A$"
+                                : c === "INR"
+                                  ? "₹"
+                                  : `${c} `;
+      const abs = Math.abs(v);
+      if (abs < 0.005) return `${sym}0.00`;
+      const sign = v < 0 ? "-" : "";
+      if (abs >= 1e9) return `${sign}${sym}${(abs / 1e9).toFixed(2)}B`;
+      if (abs >= 1e6) return `${sign}${sym}${(abs / 1e6).toFixed(2)}M`;
+      return `${sign}${sym}${abs.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+    };
+
+    const m = report.metrics;
+    const cards: Array<{ name: string; status: string; badge: string; lines: string[] }> = [];
+
+    if (report.checks.some((c) => c.kind === "SWCAP_EVAL_ERROR")) {
+      const cnt = report.checks.filter((c) => c.kind === "SWCAP_EVAL_ERROR").length;
+      cards.push({
+        name: "Formula Evaluation Errors",
+        status: "BREACH",
+        badge: "BREAK",
+        lines: [`${cnt} cell(s) evaluated to Excel error — sign-off halted.`],
+      });
+    }
+
+    const rdChecks = report.checks.filter((c) => c.kind === "SWCAP_RD_BRIDGE_PROOF" || c.accountKey === "SW_CAP_RATE_WATCH");
+    if (rdChecks.length > 0 || m.latestSwCapAdditions !== undefined) {
+      const hasFail = rdChecks.some((c) => c.status === "FAIL");
+      const hasWarn = !hasFail && rdChecks.some((c) => c.status === "WARNING");
+      cards.push({
+        name: "R&D Bridge & Cap Rate",
+        status: hasFail ? "BREACH" : hasWarn ? "AMBIGUOUS_ROUNDING" : "PASS",
+        badge: hasFail ? "BREAK" : hasWarn ? "REVIEW" : "TIED",
+        lines: [
+          `Cap Software Additions: ${fmtM(m.latestSwCapAdditions, m.latestSwCapCurrency)}`,
+          `R&D Cap Rate: ${m.latestRdCapRatePct !== undefined ? `${(m.latestRdCapRatePct * 100).toFixed(1)}%` : "—"}`,
+        ],
+      });
+    }
+
+    const rfChecks = report.checks.filter(
+      (c) => c.kind === "SWCAP_ROLLFORWARD_PROOF" || c.kind === "SWCAP_NBV_PROOF" || c.accountKey === "SW_LIFE_WATCH" || c.accountKey === "SW_LIFE_DIVERGENCE_WATCH",
+    );
+    if (rfChecks.length > 0 || m.latestEndSwNbv !== undefined) {
+      const hasFail = rfChecks.some((c) => c.status === "FAIL");
+      const hasWarn = !hasFail && rfChecks.some((c) => c.status === "WARNING");
+      cards.push({
+        name: "Software Rollforward & NBV",
+        status: hasFail ? "BREACH" : hasWarn ? "AMBIGUOUS_ROUNDING" : "PASS",
+        badge: hasFail ? "BREAK" : hasWarn ? "REVIEW" : "TIED",
+        lines: [
+          `Ending Net Cap Software: ${fmtM(m.latestEndSwNbv, m.latestEndSwNbvCurrency)}`,
+          `Implied Useful Life: ${m.latestImpliedSwLifeYears !== undefined ? `${m.latestImpliedSwLifeYears.toFixed(1)} yrs` : "—"}`,
+        ],
+      });
+    }
+
+    const commChecks = report.checks.filter((c) => c.kind === "SWCAP_COMMISSION_PROOF" || c.accountKey === "COMM_LIFE_WATCH");
+    if (commChecks.length > 0 || m.latestEndDefComm !== undefined) {
+      const hasFail = commChecks.some((c) => c.status === "FAIL");
+      const hasWarn = !hasFail && commChecks.some((c) => c.status === "WARNING");
+      cards.push({
+        name: "ASC 340-40 Deferred Commissions",
+        status: hasFail ? "BREACH" : hasWarn ? "AMBIGUOUS_ROUNDING" : "PASS",
+        badge: hasFail ? "BREAK" : hasWarn ? "REVIEW" : "TIED",
+        lines: [
+          `Ending Deferred Comm: ${fmtM(m.latestEndDefComm, m.latestEndDefCommCurrency)}`,
+          `Periods Audited: ${m.periodCount}`,
+        ],
+      });
+    }
+
+    for (const card of cards) {
+      const elCard = el("div", `cov-card cov-${card.status}`);
+      const head = el("div", "cov-card-head");
+      head.appendChild(el("span", "cov-name", card.name));
+      const badgeCls =
+        card.status === "BREACH"
+          ? "sev-pill sev-pill-RED"
+          : card.status === "AMBIGUOUS_ROUNDING"
+            ? "sev-pill sev-pill-AMBER"
+            : "sev-pill sev-pill-GREEN";
+      head.appendChild(el("span", badgeCls, card.badge));
+      elCard.appendChild(head);
+      for (const line of card.lines) elCard.appendChild(el("div", "cov-detail mono-sm", line));
+      gridEl.appendChild(elCard);
+    }
+    for (const w of report.warnings) {
+      gridEl.appendChild(el("div", "rollover-item", `⚠ ${w}`));
+    }
+  }
+
+  if (tbody) {
+    clearChildren(tbody);
+    if (report.checks.length === 0) {
+      const tr = el("tr");
+      const td = el("td", "mono-sm", "No ASC 350-40 / IAS 38 software capitalization or ASC 340-40 commissions checks triggered.");
+      td.colSpan = 6;
+      tr.appendChild(td);
+      tbody.appendChild(tr);
+      return;
+    }
+    for (const c of report.checks) {
+      const tr = el("tr");
+      tr.appendChild(el("td", "mono-sm", c.id));
+      const tdTitle = el("td");
+      tdTitle.appendChild(el("div", "strong", c.title));
+      tdTitle.appendChild(el("div", "mono-sm muted", c.detail));
+      tr.appendChild(tdTitle);
+      tr.appendChild(el("td", "mono-sm", c.formattedExpected ?? "—"));
+      tr.appendChild(el("td", "mono-sm", c.formattedActual ?? "—"));
+      const tdRefs = el("td", "mono-sm");
+      if (c.refs.length === 0) {
+        tdRefs.textContent = "—";
+      } else {
+        for (const r of c.refs) {
+          const btn = el("button", "mini-btn", `${r.sheet}!${r.address}`);
+          btn.type = "button";
+          btn.addEventListener("click", () => jumpToWorkbookCell(r.sheet, r.address));
+          tdRefs.appendChild(btn);
+        }
+      }
+      tr.appendChild(tdRefs);
+      const tdStatus = el("td");
+      const pillCls =
+        c.status === "FAIL"
+          ? "sev-pill sev-pill-RED"
+          : c.status === "WARNING"
+            ? "sev-pill sev-pill-AMBER"
+            : "sev-pill sev-pill-GREEN";
+      tdStatus.appendChild(el("span", pillCls, c.status));
+      tr.appendChild(tdStatus);
+      tbody.appendChild(tr);
+    }
+  }
+}
+
+function wireSwCapPanelEvents(): void {
+  const openBtn = document.getElementById("open-swcap-btn");
+  const closeBtn = document.getElementById("close-swcap-btn");
+  const panel = document.getElementById("swcap-panel");
+  const exportXlsxBtn = document.getElementById("swcap-export-xlsx-btn");
+  const copyMdBtn = document.getElementById("swcap-copy-md-btn");
+  let copyTimer: ReturnType<typeof setTimeout> | null = null;
+
+  openBtn?.addEventListener("click", () => {
+    if (!panel || (!state.pdfModel && !state.xlsxModel)) return;
+    if (!panel.classList.contains("hidden")) {
+      panel.classList.add("hidden");
+      openBtn.setAttribute("aria-expanded", "false");
+      return;
+    }
+    panel.classList.remove("hidden");
+    openBtn.setAttribute("aria-expanded", "true");
+    recomputeAndRenderSwCapPanel();
+    panel.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  });
+  closeBtn?.addEventListener("click", () => {
+    panel?.classList.add("hidden");
+    openBtn?.setAttribute("aria-expanded", "false");
+  });
+  exportXlsxBtn?.addEventListener("click", () => {
+    if (!state.softwareCapReport) recomputeAndRenderSwCapPanel();
+    if (!state.softwareCapReport || state.softwareCapReport.overallStatus === "INCOMPLETE") return;
+    try {
+      const bytes = exportSoftwareCapAuditXlsx(state.softwareCapReport, state.engagement);
+      const base = state.softwareCapReport.sourceName.replace(/[^A-Za-z0-9._-]+/g, "_").slice(0, 48);
+      triggerDownload(
+        bytes,
+        `Crossfoot_SoftwareCap_ASC350_${base}.xlsx`,
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      );
+    } catch (err) {
+      showErrorBanner(`Software Cap .xlsx export failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  });
+  copyMdBtn?.addEventListener("click", async () => {
+    if (!state.softwareCapReport) recomputeAndRenderSwCapPanel();
+    if (!state.softwareCapReport || state.softwareCapReport.overallStatus === "INCOMPLETE") return;
+    const md = buildSoftwareCapAuditMemoMarkdown(state.softwareCapReport, state.engagement)
+      .replace(/\r\n?/g, "\n")
+      .replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, "?");
+    try {
+      await navigator.clipboard.writeText(md);
+      copyMdBtn.textContent = "Copied Memo ✓";
+      if (copyTimer) clearTimeout(copyTimer);
+      copyTimer = setTimeout(() => {
+        copyMdBtn.textContent = "Copy Software Cap Memo";
+      }, 2000);
+    } catch {
+      showErrorBanner("Clipboard write blocked by browser — download Software Cap .xlsx instead.");
     }
   });
 }

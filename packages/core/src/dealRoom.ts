@@ -1,7 +1,7 @@
 /**
- * Crossfoot v5.4.0 — Unified 32-Pillar Institutional M&A / QoE & Investment Committee (IC) Deal-Room Diligence Suite!
+ * Crossfoot v5.5.0 — Unified 33-Pillar Institutional M&A / QoE & Investment Committee (IC) Deal-Room Diligence Suite!
  *
- * Orchestrates ALL 32 deterministic Crossfoot financial verification engines in a single zero-upload pass (weights sum = 100%: 18×4% + 14×2% = 100%).
+ * Orchestrates ALL 33 deterministic Crossfoot financial verification engines in a single zero-upload pass (weights sum = 100%: 17×4% + 16×2% = 100%).
  *  1. Excel Formula AST & Structural Integrity Audit (4%)
  *  2. 3-Statement Integrated Model Audit (4%)
  *  3. Institutional DCF, Enterprise Value Bridge & Multiples Valuation Audit (2%)
@@ -12,7 +12,7 @@
  *  8. ASC 740 / IAS 12 Income Tax Provision, ETR Rate Reconciliation, DTA/DTL & NOL Audit (2%)
  *  9. ASC 718 / IFRS 2 Stock-Based Compensation, Black-Scholes Fair Value & Vesting Audit (2%)
  * 10. ASC 360 / IAS 16 Fixed Assets (PP&E) & ASC 350 Intangibles Rollforward, Depreciation & Disposals Audit (2%)
- * 11. ASC 330 / IAS 2 Inventory Valuation (FIFO/LIFO/Weighted-Avg), LIFO Reserve, LCNRV & COGS Rollforward Audit (4%)
+ * 11. ASC 330 / IAS 2 Inventory Valuation (FIFO/LIFO/Weighted-Avg), LIFO Reserve, LCNRV & COGS Rollforward Audit (2%)
  * 12. ASC 326 / IFRS 9 CECL Allowance for Credit Losses, AR Aging Loss-Matrix & Net AR Audit (4%)
  * 13. ASC 715 / IAS 19 Defined Benefit Pension & OPEB PBO, Plan Assets, Funded Status, NPBC & 10% Corridor Audit (4%)
  * 14. ASC 350-20 / IAS 36 Goodwill & Indefinite-Lived Intangibles Quantitative Impairment & Rollforward Audit (4%)
@@ -27,13 +27,14 @@
  * 23. ASC 205-20 / ASC 360-10-45 / IFRS 5 Discontinued Operations, Held-for-Sale (HFS) Valuation & Disposal Gain Audit (2%)
  * 24. ASC 470-20 / ASU 2020-06 / IAS 32 Convertible Debt, If-Converted Diluted EPS, Capped Call & Induced Conversion Audit (2%)
  * 25. ASC 835-20 / IAS 23 Capitalized Interest, WAAE, Avoidable Interest Cap & Construction-in-Progress (CIP) Audit (2%)
- * 26. Multi-Currency ASC 830 / IAS 21 FX Translation & Constant-Currency Attribution Audit (2%)
- * 27. SaaS ARR Waterfall, Cohort Retention (NDR/GRR) & Unit Economics Audit (2%)
- * 28. Cap Table, Option Pool, SAFE/Convertible & ASC 260 Diluted EPS Audit (2%)
- * 29. CFO Working Capital Efficiency (DSO/DIO/DPO/CCC/NWC) & FCF/SaaS KPI Benchmarks (2%)
- * 30. Exact-Interval Bank Debt Covenant Compliance Certificate (2%)
- * 31. Forensic Benford's Law, Round-Number Plug Clustering & Log-MAD Outlier Screening (2%)
- * 32. Multi-Period YoY/QoQ Financial Variance Bridge & Top Drivers (2%)
+ * 26. ASC 350-40 / IAS 38 Internal-Use Software Capitalization & ASC 340-40 Deferred Sales Commissions Audit (2%)
+ * 27. Multi-Currency ASC 830 / IAS 21 FX Translation & Constant-Currency Attribution Audit (2%)
+ * 28. SaaS ARR Waterfall, Cohort Retention (NDR/GRR) & Unit Economics Audit (2%)
+ * 29. Cap Table, Option Pool, SAFE/Convertible & ASC 260 Diluted EPS Audit (2%)
+ * 30. CFO Working Capital Efficiency (DSO/DIO/DPO/CCC/NWC) & FCF/SaaS KPI Benchmarks (2%)
+ * 31. Exact-Interval Bank Debt Covenant Compliance Certificate (2%)
+ * 32. Forensic Benford's Law, Round-Number Plug Clustering & Log-MAD Outlier Screening (2%)
+ * 33. Multi-Period YoY/QoQ Financial Variance Bridge & Top Drivers (2%)
  * (Total weights = 100%!)
  *
  * Produces:
@@ -86,6 +87,7 @@ import { runDebtAmortAudit, type DebtAmortAuditReport } from "./debtAmortAudit.t
 import { runDiscontinuedOpsAudit, type DiscOpsAuditReport } from "./discontinuedOpsAudit.ts";
 import { runConvertibleDebtAudit, type ConvertibleDebtAuditReport } from "./convertibleDebtAudit.ts";
 import { runCapitalizedInterestAudit, type CapIntAuditReport } from "./capitalizedInterestAudit.ts";
+import { runSoftwareCapAudit, type SoftwareCapAuditReport } from "./softwareCapAudit.ts";
 
 export type DiligencePillarId =
   | "EXCEL_AST"
@@ -113,6 +115,7 @@ export type DiligencePillarId =
   | "DISC_OPS_ASC205"
   | "CONVERTIBLE_ASC470"
   | "CAP_INTEREST_ASC835"
+  | "SOFTWARE_CAP_ASC350"
   | "FX_TRANSLATION"
   | "SAAS_COHORT"
   | "CAP_TABLE"
@@ -191,6 +194,7 @@ export interface DealRoomDiligenceReport {
   discOpsAudit?: DiscOpsAuditReport;
   convertibleDebtAudit?: ConvertibleDebtAuditReport;
   capitalizedInterestAudit?: CapIntAuditReport;
+  softwareCapAudit?: SoftwareCapAuditReport;
   fx?: FxTranslationAuditReport;
   saas?: SaasCohortAuditReport;
   capTable?: CapTableAuditReport;
@@ -932,7 +936,7 @@ export function runExecutiveDiligenceSuite(
       name: "ASC 330 / IAS 2 Inventory",
       status: inventoryAudit.overallStatus,
       score: invScore,
-      weight: 4,
+      weight: 2,
       passCount: inventoryAudit.passCount,
       warningCount: inventoryAudit.warningCount,
       failCount: inventoryAudit.failCount,
@@ -965,7 +969,7 @@ export function runExecutiveDiligenceSuite(
       name: "ASC 330 / IAS 2 Inventory",
       status: "NOT_APPLICABLE",
       score: null,
-      weight: 4,
+      weight: 2,
       passCount: 0,
       warningCount: 0,
       failCount: 0,
@@ -2421,7 +2425,115 @@ export function runExecutiveDiligenceSuite(
     });
   }
 
-  // ── Pillar 26: Multi-Currency ASC 830 FX & Constant-Currency Audit (Weight 2) ──
+  // ── Pillar 26: ASC 350-40 / IAS 38 Internal-Use Software Capitalization & ASC 340-40 Deferred Commissions Audit (Weight 2) ──
+  const softwareCapAudit = runSoftwareCapAudit(input, { materiality: safeMateriality });
+  if (softwareCapAudit.overallStatus !== "INCOMPLETE") {
+    for (const w of softwareCapAudit.warnings) addWarning(w);
+    // RT45-08: Signed delta tracking & full cascade graph (Gross/Accum -> NBV Proof & NBV Rollforward, RD Bridge -> Cap Rate, NBV Proof -> Carryforward)!
+    const failedSwByKey = new Map<string, { signedDelta: number; absDelta: number; expected?: number; actual?: number }>();
+    for (const c of softwareCapAudit.checks) {
+      if (c.status === "FAIL" && c.period && c.accountKey) {
+        const signedDelta = c.expectedValue !== undefined && c.actualValue !== undefined ? c.actualValue - c.expectedValue : NaN;
+        failedSwByKey.set(`${c.sheet}\0${c.period}\0${c.accountKey}`, {
+          signedDelta,
+          absDelta: Math.abs(signedDelta),
+          expected: c.expectedValue,
+          actual: c.actualValue,
+        });
+      }
+    }
+    const swSignedDeltaMatches = (cS: number, pS: number) =>
+      Number.isFinite(cS) && Number.isFinite(pS) && Math.abs(cS - pS) <= Math.max(safeMateriality ?? 0, 1, Math.abs(pS) * 0.05);
+    const isCascadingSwDerived = (c: (typeof softwareCapAudit.checks)[number]) => {
+      if (c.status !== "FAIL" || !c.period || !c.accountKey) return false;
+      const pfx = `${c.sheet}\0${c.period}\0`;
+      const cS = c.expectedValue !== undefined && c.actualValue !== undefined ? c.actualValue - c.expectedValue : NaN;
+      // 1. Gross / Accum Amort rollforward break cascading into End NBV proof OR End NBV rollforward (with signed delta match!)
+      if (c.accountKey === "SW_NBV_GROSS_NET" || c.accountKey === "SW_NBV_ROLLFORWARD") {
+        const pGr = failedSwByKey.get(`${pfx}SW_GROSS_ROLLFORWARD`);
+        const pAm = failedSwByKey.get(`${pfx}SW_AMORT_ROLLFORWARD`);
+        // If End Gross is overstated (+d), End NBV = End Gross - Accum is overstated (+d) (same sign);
+        // if End Gross is overstated (+d) but End NBV didn't move, SW_NBV_GROSS_NET has cS = -d (opposite sign to pGr).
+        // For SW_NBV_GROSS_NET: EndGross typo (+d) makes expected NBV higher (+d), so actual - expected = -d!
+        // For SW_NBV_ROLLFORWARD: EndGross typo (+d) propagated into EndNBV (+d) makes actual - expected = +d!
+        if (c.accountKey === "SW_NBV_GROSS_NET") {
+          if (pGr && swSignedDeltaMatches(cS, -pGr.signedDelta)) return true;
+          if (pAm && swSignedDeltaMatches(cS, pAm.signedDelta)) return true;
+        } else {
+          if (pGr && swSignedDeltaMatches(cS, pGr.signedDelta)) return true;
+          if (pAm && swSignedDeltaMatches(cS, -pAm.signedDelta)) return true;
+        }
+      }
+      // 2. RD_CAP_BRIDGE -> SW_CAP_RATE_PROOF cascade in same period
+      if (c.accountKey === "SW_CAP_RATE_PROOF" && failedSwByKey.has(`${pfx}RD_CAP_BRIDGE`)) {
+        return true;
+      }
+      // 3. Consecutive-period carryforward cascades (including SW_NBV_GROSS_NET -> SW_NBV_CARRYFORWARD!)
+      const carryPairs: Array<[string, string[]]> = [
+        ["SW_GROSS_CARRYFORWARD", ["SW_GROSS_ROLLFORWARD"]],
+        ["SW_ACCUM_CARRYFORWARD", ["SW_AMORT_ROLLFORWARD"]],
+        ["SW_NBV_CARRYFORWARD", ["SW_NBV_ROLLFORWARD", "SW_NBV_GROSS_NET"]],
+        ["COMM_CARRYFORWARD", ["COMM_ROLLFORWARD"]],
+      ];
+      for (const [carryKey, rfKeys] of carryPairs) {
+        if (c.accountKey === carryKey && c.actualValue !== undefined) {
+          const mPrev = c.title.match(/\((.+?)\s*->\s*(.+?)\)$/);
+          if (mPrev) {
+            for (const rfKey of rfKeys) {
+              const pRf = failedSwByKey.get(`${c.sheet}\0${mPrev[1]!.trim()}\0${rfKey}`);
+              if (pRf?.expected !== undefined && Math.abs(c.actualValue - pRf.expected) <= Math.max(safeMateriality ?? 0, 1, Math.abs(pRf.expected) * 1e-4)) {
+                return true;
+              }
+            }
+          }
+        }
+      }
+      return false;
+    };
+    const distinctSwFails = softwareCapAudit.checks.filter((c) => c.status === "FAIL" && !isCascadingSwDerived(c));
+    const swScore = Math.max(0, Math.round(100 - distinctSwFails.length * 24 - softwareCapAudit.warningCount * 8));
+    pillars.push({
+      id: "SOFTWARE_CAP_ASC350",
+      name: "ASC 350-40 Software Cap & ASC 340-40",
+      status: softwareCapAudit.overallStatus,
+      score: swScore,
+      weight: 2,
+      passCount: softwareCapAudit.passCount,
+      warningCount: softwareCapAudit.warningCount,
+      failCount: softwareCapAudit.failCount,
+      headline: `${softwareCapAudit.metrics.standardLabel} (${softwareCapAudit.metrics.periodCount} periods): ${softwareCapAudit.passCount} Pass · ${softwareCapAudit.warningCount} Warn · ${softwareCapAudit.failCount} Fail`,
+    });
+    for (const c of softwareCapAudit.checks) {
+      if (c.status === "FAIL") {
+        const isDerived = isCascadingSwDerived(c);
+        pushFlag(
+          "SOFTWARE_CAP_ASC350",
+          "ASC 350-40 Software Cap & ASC 340-40",
+          isDerived ? "HIGH" : "CRITICAL",
+          "RED",
+          c.title,
+          c.detail,
+          c.refs,
+        );
+      } else if (c.status === "WARNING") {
+        pushFlag("SOFTWARE_CAP_ASC350", "ASC 350-40 Software Cap & ASC 340-40", "MEDIUM", "AMBER", c.title, c.detail, c.refs);
+      }
+    }
+  } else {
+    pillars.push({
+      id: "SOFTWARE_CAP_ASC350",
+      name: "ASC 350-40 Software Cap & ASC 340-40",
+      status: "NOT_APPLICABLE",
+      score: null,
+      weight: 2,
+      passCount: 0,
+      warningCount: 0,
+      failCount: 0,
+      headline: "No ASC 350-40 / IAS 38 internal-use software capitalization or ASC 340-40 deferred commissions schedule detected.",
+    });
+  }
+
+  // ── Pillar 27: Multi-Currency ASC 830 FX & Constant-Currency Audit (Weight 2) ──
   const fxMat =
     safeMateriality !== undefined
       ? safeMateriality
@@ -2827,6 +2939,7 @@ export function runExecutiveDiligenceSuite(
     discOpsAudit,
     convertibleDebtAudit,
     capitalizedInterestAudit,
+    softwareCapAudit,
     fx,
     saas,
     capTable,
@@ -2860,7 +2973,7 @@ export function buildDealRoomMemoMarkdown(
   lines.push(``);
 
   lines.push(
-    `## 32-Pillar Diligence Scorecard`,
+    `## 33-Pillar Diligence Scorecard`,
     ``,
     `| Pillar | Status | Score | Weight | Pass | Warn | Fail | Summary |`,
     `| --- | :---: | ---: | ---: | ---: | ---: | ---: | --- |`,
