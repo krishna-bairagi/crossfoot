@@ -1,7 +1,7 @@
 /**
- * Crossfoot v5.5.0 — Unified 33-Pillar Institutional M&A / QoE & Investment Committee (IC) Deal-Room Diligence Suite!
+ * Crossfoot v5.6.0 — Unified 34-Pillar Institutional M&A / QoE & Investment Committee (IC) Deal-Room Diligence Suite!
  *
- * Orchestrates ALL 33 deterministic Crossfoot financial verification engines in a single zero-upload pass (weights sum = 100%: 17×4% + 16×2% = 100%).
+ * Orchestrates ALL 34 deterministic Crossfoot financial verification engines in a single zero-upload pass (weights sum = 100%: 16×4% + 18×2% = 100%).
  *  1. Excel Formula AST & Structural Integrity Audit (4%)
  *  2. 3-Statement Integrated Model Audit (4%)
  *  3. Institutional DCF, Enterprise Value Bridge & Multiples Valuation Audit (2%)
@@ -13,7 +13,7 @@
  *  9. ASC 718 / IFRS 2 Stock-Based Compensation, Black-Scholes Fair Value & Vesting Audit (2%)
  * 10. ASC 360 / IAS 16 Fixed Assets (PP&E) & ASC 350 Intangibles Rollforward, Depreciation & Disposals Audit (2%)
  * 11. ASC 330 / IAS 2 Inventory Valuation (FIFO/LIFO/Weighted-Avg), LIFO Reserve, LCNRV & COGS Rollforward Audit (2%)
- * 12. ASC 326 / IFRS 9 CECL Allowance for Credit Losses, AR Aging Loss-Matrix & Net AR Audit (4%)
+ * 12. ASC 326 / IFRS 9 CECL Allowance for Credit Losses, AR Aging Loss-Matrix & Net AR Audit (2%)
  * 13. ASC 715 / IAS 19 Defined Benefit Pension & OPEB PBO, Plan Assets, Funded Status, NPBC & 10% Corridor Audit (4%)
  * 14. ASC 350-20 / IAS 36 Goodwill & Indefinite-Lived Intangibles Quantitative Impairment & Rollforward Audit (4%)
  * 15. ASC 815 / IFRS 9 Derivatives, Hedge Accounting Effectiveness (80%-125%), AOCI Rollforward & CVA/Netting Audit (4%)
@@ -28,13 +28,14 @@
  * 24. ASC 470-20 / ASU 2020-06 / IAS 32 Convertible Debt, If-Converted Diluted EPS, Capped Call & Induced Conversion Audit (2%)
  * 25. ASC 835-20 / IAS 23 Capitalized Interest, WAAE, Avoidable Interest Cap & Construction-in-Progress (CIP) Audit (2%)
  * 26. ASC 350-40 / IAS 38 Internal-Use Software Capitalization & ASC 340-40 Deferred Sales Commissions Audit (2%)
- * 27. Multi-Currency ASC 830 / IAS 21 FX Translation & Constant-Currency Attribution Audit (2%)
- * 28. SaaS ARR Waterfall, Cohort Retention (NDR/GRR) & Unit Economics Audit (2%)
- * 29. Cap Table, Option Pool, SAFE/Convertible & ASC 260 Diluted EPS Audit (2%)
- * 30. CFO Working Capital Efficiency (DSO/DIO/DPO/CCC/NWC) & FCF/SaaS KPI Benchmarks (2%)
- * 31. Exact-Interval Bank Debt Covenant Compliance Certificate (2%)
- * 32. Forensic Benford's Law, Round-Number Plug Clustering & Log-MAD Outlier Screening (2%)
- * 33. Multi-Period YoY/QoQ Financial Variance Bridge & Top Drivers (2%)
+ * 27. ASC 860 / IFRS 9 AR Factoring, Securitization & ASU 2022-04 (ASC 405-50) Supplier Finance Programs Audit (2%)
+ * 28. Multi-Currency ASC 830 / IAS 21 FX Translation & Constant-Currency Attribution Audit (2%)
+ * 29. SaaS ARR Waterfall, Cohort Retention (NDR/GRR) & Unit Economics Audit (2%)
+ * 30. Cap Table, Option Pool, SAFE/Convertible & ASC 260 Diluted EPS Audit (2%)
+ * 31. CFO Working Capital Efficiency (DSO/DIO/DPO/CCC/NWC) & FCF/SaaS KPI Benchmarks (2%)
+ * 32. Exact-Interval Bank Debt Covenant Compliance Certificate (2%)
+ * 33. Forensic Benford's Law, Round-Number Plug Clustering & Log-MAD Outlier Screening (2%)
+ * 34. Multi-Period YoY/QoQ Financial Variance Bridge & Top Drivers (2%)
  * (Total weights = 100%!)
  *
  * Produces:
@@ -88,6 +89,7 @@ import { runDiscontinuedOpsAudit, type DiscOpsAuditReport } from "./discontinued
 import { runConvertibleDebtAudit, type ConvertibleDebtAuditReport } from "./convertibleDebtAudit.ts";
 import { runCapitalizedInterestAudit, type CapIntAuditReport } from "./capitalizedInterestAudit.ts";
 import { runSoftwareCapAudit, type SoftwareCapAuditReport } from "./softwareCapAudit.ts";
+import { runSecuritizationAudit, type SecuritizationAuditReport } from "./securitizationAudit.ts";
 
 export type DiligencePillarId =
   | "EXCEL_AST"
@@ -116,6 +118,7 @@ export type DiligencePillarId =
   | "CONVERTIBLE_ASC470"
   | "CAP_INTEREST_ASC835"
   | "SOFTWARE_CAP_ASC350"
+  | "SECURITIZATION_ASC860"
   | "FX_TRANSLATION"
   | "SAAS_COHORT"
   | "CAP_TABLE"
@@ -195,6 +198,7 @@ export interface DealRoomDiligenceReport {
   convertibleDebtAudit?: ConvertibleDebtAuditReport;
   capitalizedInterestAudit?: CapIntAuditReport;
   softwareCapAudit?: SoftwareCapAuditReport;
+  securitizationAudit?: SecuritizationAuditReport;
   fx?: FxTranslationAuditReport;
   saas?: SaasCohortAuditReport;
   capTable?: CapTableAuditReport;
@@ -1012,7 +1016,7 @@ export function runExecutiveDiligenceSuite(
       name: "ASC 326 / IFRS 9 CECL & AR Aging",
       status: ceclAudit.overallStatus,
       score: cScore,
-      weight: 4,
+      weight: 2,
       passCount: ceclAudit.passCount,
       warningCount: ceclAudit.warningCount,
       failCount: ceclAudit.failCount,
@@ -1045,7 +1049,7 @@ export function runExecutiveDiligenceSuite(
       name: "ASC 326 / IFRS 9 CECL & AR Aging",
       status: "NOT_APPLICABLE",
       score: null,
-      weight: 4,
+      weight: 2,
       passCount: 0,
       warningCount: 0,
       failCount: 0,
@@ -2533,7 +2537,119 @@ export function runExecutiveDiligenceSuite(
     });
   }
 
-  // ── Pillar 27: Multi-Currency ASC 830 FX & Constant-Currency Audit (Weight 2) ──
+  // ── Pillar 27: ASC 860 / IFRS 9 AR Factoring, Securitization & ASU 2022-04 Supplier Finance Audit (Weight 2) ──
+  const securitizationAudit = runSecuritizationAudit(input, { materiality: safeMateriality });
+  if (securitizationAudit.overallStatus !== "INCOMPLETE") {
+    for (const w of securitizationAudit.warnings) addWarning(w);
+    // RT46-07: Precision cascade graph (Loss -> Fee matching variance, Rollforward -> Exceeds AP, Cap -> Availability ONLY when un-floored!)
+    const failedSecByKey = new Map<string, { delta: number; expected?: number; actual?: number }>();
+    for (const c of securitizationAudit.checks) {
+      if (c.status === "FAIL" && c.period && c.accountKey) {
+        const delta = c.expectedValue !== undefined && c.actualValue !== undefined ? Math.abs(c.actualValue - c.expectedValue) : NaN;
+        failedSecByKey.set(`${c.sheet}\0${c.period}\0${c.accountKey}`, { delta, expected: c.expectedValue, actual: c.actualValue });
+      }
+    }
+    const secSchedByKey = new Map<string, (typeof securitizationAudit.schedule)[number]>();
+    for (const s of securitizationAudit.schedule) secSchedByKey.set(`${s.sheet}\0${s.period}`, s);
+    const isCascadingSecDerived = (c: (typeof securitizationAudit.checks)[number]) => {
+      if (c.status !== "FAIL" || !c.period || !c.accountKey) return false;
+      const pfx = `${c.sheet}\0${c.period}\0`;
+      const cD = c.expectedValue !== undefined && c.actualValue !== undefined ? Math.abs(c.actualValue - c.expectedValue) : NaN;
+      // 1. SEC_LOSS_ON_SALE -> SEC_FACTORING_FEE cascade when residual variance matches!
+      if (c.accountKey === "SEC_FACTORING_FEE") {
+        const pLoss = failedSecByKey.get(`${pfx}SEC_LOSS_ON_SALE`);
+        if (pLoss && Number.isFinite(cD) && Number.isFinite(pLoss.delta) && Math.abs(cD - pLoss.delta) <= Math.max(safeMateriality ?? 0, 1, pLoss.delta * 0.05)) {
+          return true;
+        }
+      }
+      // 2. SUPP_FIN_ROLLFORWARD -> SUPP_FIN_EXCEEDS_AP cascade when true expected Ending SF <= Total AP!
+      if (c.accountKey === "SUPP_FIN_EXCEEDS_AP") {
+        const pSf = failedSecByKey.get(`${pfx}SUPP_FIN_ROLLFORWARD`);
+        if (pSf?.expected !== undefined && c.expectedValue !== undefined && pSf.expected <= c.expectedValue + Math.max(safeMateriality ?? 0, 1)) {
+          return true;
+        }
+      }
+      // 3. SEC_BORROWING_BASE_CAP / SEC_COMMITMENT_CAP -> SEC_AVAILABILITY_PROOF ONLY when actual matches un-floored (cap - drawn)!
+      if (c.accountKey === "SEC_AVAILABILITY_PROOF" && c.actualValue !== undefined) {
+        const snap = secSchedByKey.get(`${c.sheet}\0${c.period}`);
+        if (snap?.drawnFacilityBalance !== undefined && (failedSecByKey.has(`${pfx}SEC_BORROWING_BASE_CAP`) || failedSecByKey.has(`${pfx}SEC_COMMITMENT_CAP`))) {
+          const tol = Math.max(safeMateriality ?? 0, 1);
+          const bbRaw =
+            snap.eligibleReceivables !== undefined && snap.advanceRate !== undefined
+              ? snap.eligibleReceivables * snap.advanceRate - snap.drawnFacilityBalance
+              : undefined;
+          const commRaw =
+            snap.facilityCommitment !== undefined ? snap.facilityCommitment - snap.drawnFacilityBalance : undefined;
+          if (
+            (bbRaw !== undefined && Math.abs(c.actualValue - bbRaw) <= tol) ||
+            (commRaw !== undefined && Math.abs(c.actualValue - commRaw) <= tol)
+          ) {
+            return true;
+          }
+        }
+      }
+      // 4. Consecutive-period carryforward cascades
+      const carryPairs: Array<[string, string]> = [
+        ["SEC_CARRYFORWARD", "SEC_ROLLFORWARD"],
+        ["SUPP_FIN_CARRYFORWARD", "SUPP_FIN_ROLLFORWARD"],
+      ];
+      for (const [carryKey, rfKey] of carryPairs) {
+        if (c.accountKey === carryKey && c.actualValue !== undefined) {
+          const mPrev = c.title.match(/\((.+?)\s*->\s*(.+?)\)$/);
+          if (mPrev) {
+            const pRf = failedSecByKey.get(`${c.sheet}\0${mPrev[1]!.trim()}\0${rfKey}`);
+            if (pRf?.expected !== undefined && Math.abs(c.actualValue - pRf.expected) <= Math.max(safeMateriality ?? 0, 1, Math.abs(pRf.expected) * 1e-4)) {
+              return true;
+            }
+          }
+        }
+      }
+      return false;
+    };
+    const distinctSecFails = securitizationAudit.checks.filter((c) => c.status === "FAIL" && !isCascadingSecDerived(c));
+    const secScore = Math.max(0, Math.round(100 - distinctSecFails.length * 24 - securitizationAudit.warningCount * 8));
+    pillars.push({
+      id: "SECURITIZATION_ASC860",
+      name: "ASC 860 Factoring & ASU 2022-04",
+      status: securitizationAudit.overallStatus,
+      score: secScore,
+      weight: 2,
+      passCount: securitizationAudit.passCount,
+      warningCount: securitizationAudit.warningCount,
+      failCount: securitizationAudit.failCount,
+      headline: `${securitizationAudit.metrics.standardLabel} (${securitizationAudit.metrics.periodCount} periods): ${securitizationAudit.passCount} Pass · ${securitizationAudit.warningCount} Warn · ${securitizationAudit.failCount} Fail`,
+    });
+    for (const c of securitizationAudit.checks) {
+      if (c.status === "FAIL") {
+        const isDerived = isCascadingSecDerived(c);
+        pushFlag(
+          "SECURITIZATION_ASC860",
+          "ASC 860 Factoring & ASU 2022-04",
+          isDerived ? "HIGH" : "CRITICAL",
+          "RED",
+          c.title,
+          c.detail,
+          c.refs,
+        );
+      } else if (c.status === "WARNING") {
+        pushFlag("SECURITIZATION_ASC860", "ASC 860 Factoring & ASU 2022-04", "MEDIUM", "AMBER", c.title, c.detail, c.refs);
+      }
+    }
+  } else {
+    pillars.push({
+      id: "SECURITIZATION_ASC860",
+      name: "ASC 860 Factoring & ASU 2022-04",
+      status: "NOT_APPLICABLE",
+      score: null,
+      weight: 2,
+      passCount: 0,
+      warningCount: 0,
+      failCount: 0,
+      headline: "No ASC 860 / IFRS 9 AR factoring, securitization, or ASU 2022-04 supplier finance schedule detected.",
+    });
+  }
+
+  // ── Pillar 28: Multi-Currency ASC 830 FX & Constant-Currency Audit (Weight 2) ──
   const fxMat =
     safeMateriality !== undefined
       ? safeMateriality
@@ -2940,6 +3056,7 @@ export function runExecutiveDiligenceSuite(
     convertibleDebtAudit,
     capitalizedInterestAudit,
     softwareCapAudit,
+    securitizationAudit,
     fx,
     saas,
     capTable,
@@ -2973,7 +3090,7 @@ export function buildDealRoomMemoMarkdown(
   lines.push(``);
 
   lines.push(
-    `## 33-Pillar Diligence Scorecard`,
+    `## 34-Pillar Diligence Scorecard`,
     ``,
     `| Pillar | Status | Score | Weight | Pass | Warn | Fail | Summary |`,
     `| --- | :---: | ---: | ---: | ---: | ---: | ---: | --- |`,

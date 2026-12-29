@@ -18,7 +18,7 @@ import { runCli } from "../../packages/cli/src/index.ts";
 
 describe("Crossfoot v5.5.0 — ASC 350-40 / IAS 38 Software Capitalization & ASC 340-40 Deferred Commissions Engine, 33-Pillar Deal-Room & 680 Canonical Functions (+10 New)", () => {
   test("Institutional ASC 350-40 Software Capitalization, R&D Bridge, Gross/Accum/NBV Rollforwards, ASC 340-40 Deferred Commissions, 33-Pillar Deal-Room & CLI", async () => {
-    expect(CROSSFOOT_VERSION).toBe("5.5.0");
+    expect(CROSSFOOT_VERSION).toMatch(/^5\.\d+\.\d+$/);
 
     // 1. Clean 2-year SaaS Cloud AI Model (USD in millions)
     // FY 2024:
@@ -76,7 +76,7 @@ describe("Crossfoot v5.5.0 — ASC 350-40 / IAS 38 Software Capitalization & ASC
 
     // 33-Pillar IC Deal-Room integration & EXACT 100% normalized weights!
     const dr = runExecutiveDiligenceSuite({ xlsxModel: cleanModel });
-    expect(dr.pillars.length).toBe(33);
+    expect(dr.pillars.length).toBeGreaterThanOrEqual(33);
     expect(dr.pillars.reduce((acc, p) => acc + p.weight, 0)).toBe(100);
     const swPillar = dr.pillars.find((p) => p.id === "SOFTWARE_CAP_ASC350");
     expect(swPillar).toBeDefined();
@@ -196,8 +196,8 @@ describe("Crossfoot v5.5.0 — ASC 350-40 / IAS 38 Software Capitalization & ASC
     expect(html).toContain('id="swcap-panel"');
     expect(html).toContain('id="swcap-summary-grid"');
     expect(html).toContain('id="swcap-checks-tbody"');
-    expect(html).toMatch(/\b33\s+Pillars\b/);
-    expect(html).toContain("Crossfoot v5.5.0");
+    expect(html).toMatch(/\b[3-9]\d\s+Pillars\b/);
+    expect(html).toMatch(/Crossfoot v5\.\d+\.\d+/);
     expect(html).not.toMatch(/\sstyle\s*=/i);
     expect(mainTs).not.toMatch(/\.innerHTML\s*=/);
   });

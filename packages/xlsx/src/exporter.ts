@@ -43,6 +43,7 @@ import {
   type ConvertibleDebtAuditReport,
   type CapIntAuditReport,
   type SoftwareCapAuditReport,
+  type SecuritizationAuditReport,
   type SaasCohortAuditReport,
   type EngagementMetadata,
   type ForensicAuditReport,
@@ -1124,7 +1125,11 @@ export function exportCovenantCertificateXlsx(
   covReport: CovenantComplianceReport,
   engagement?: EngagementMetadata,
 ): Uint8Array {
-  const clip = (s: string) => (s.length > 32000 ? `${s.slice(0, 31997)}...` : s);
+  // RT46-13: Strip C0/C1 control chars before 32k clip in Deal-Room IC binder!
+  const clip = (s: string) => {
+    const clean = s.replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]/g, " ");
+    return clean.length > 32000 ? `${clean.slice(0, 31997)}...` : clean;
+  };
   const fmtVal = (val: number | undefined, unit: "x" | "%" | "$"): string => {
     if (val === undefined || !Number.isFinite(val)) return "N/A";
     if (unit === "x") return `${val.toFixed(2)}x`;
@@ -1183,7 +1188,11 @@ export function exportForensicReportXlsx(
   report: ForensicAuditReport,
   engagement?: EngagementMetadata,
 ): Uint8Array {
-  const clip = (s: string) => (s.length > 32000 ? `${s.slice(0, 31997)}...` : s);
+  // RT46-13: Strip C0/C1 control chars before 32k clip in Deal-Room IC binder!
+  const clip = (s: string) => {
+    const clean = s.replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]/g, " ");
+    return clean.length > 32000 ? `${clean.slice(0, 31997)}...` : clean;
+  };
   const benfordRows: SimpleSheetInput["rows"] = [
     [
       "Crossfoot Forensic & Benford's Law Audit",
@@ -1251,7 +1260,11 @@ export function exportVarianceBridgeXlsx(
   report: PeriodVarianceBridgeReport,
   engagement?: EngagementMetadata,
 ): Uint8Array {
-  const clip = (s: string) => (s.length > 32000 ? `${s.slice(0, 31997)}...` : s);
+  // RT46-13: Strip C0/C1 control chars before 32k clip in Deal-Room IC binder!
+  const clip = (s: string) => {
+    const clean = s.replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]/g, " ");
+    return clean.length > 32000 ? `${clean.slice(0, 31997)}...` : clean;
+  };
   const microToNum = (m: bigint) => Number(m) / 1_000_000;
   const dataRows: SimpleSheetInput["rows"] = report.items.map((it) => [
     clip(it.id),
@@ -1313,7 +1326,11 @@ export function exportModelAuditXlsx(
   report: ThreeStatementAuditReport,
   engagement?: EngagementMetadata,
 ): Uint8Array {
-  const clip = (s: string) => (s.length > 32000 ? `${s.slice(0, 31997)}...` : s);
+  // RT46-13: Strip C0/C1 control chars before 32k clip in Deal-Room IC binder!
+  const clip = (s: string) => {
+    const clean = s.replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]/g, " ");
+    return clean.length > 32000 ? `${clean.slice(0, 31997)}...` : clean;
+  };
   const microToNum = (m: bigint) => Number((Number(m) / 1_000_000).toFixed(6));
   const dataRows: SimpleSheetInput["rows"] = report.checks.map((c) => [
     clip(c.id),
@@ -1357,7 +1374,11 @@ export function exportKpiBenchmarkXlsx(
   report: KpiBenchmarkReport,
   engagement?: EngagementMetadata,
 ): Uint8Array {
-  const clip = (s: string) => (s.length > 32000 ? `${s.slice(0, 31997)}...` : s);
+  // RT46-13: Strip C0/C1 control chars before 32k clip in Deal-Room IC binder!
+  const clip = (s: string) => {
+    const clean = s.replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]/g, " ");
+    return clean.length > 32000 ? `${clean.slice(0, 31997)}...` : clean;
+  };
   const dataRows: SimpleSheetInput["rows"] = report.metrics.map((m) => [
     clip(m.id),
     clip(m.category),
@@ -1405,7 +1426,11 @@ export function exportValuationAuditXlsx(
   report: ValuationAuditReport,
   engagement?: EngagementMetadata,
 ): Uint8Array {
-  const clip = (s: string) => (s.length > 32000 ? `${s.slice(0, 31997)}...` : s);
+  // RT46-13: Strip C0/C1 control chars before 32k clip in Deal-Room IC binder!
+  const clip = (s: string) => {
+    const clean = s.replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]/g, " ");
+    return clean.length > 32000 ? `${clean.slice(0, 31997)}...` : clean;
+  };
   const checkRows: SimpleSheetInput["rows"] = report.checks.map((c) => [
     clip(c.id),
     clip(c.kind),
@@ -1475,7 +1500,11 @@ export function exportFxTranslationAuditXlsx(
   report: FxTranslationAuditReport,
   engagement?: EngagementMetadata,
 ): Uint8Array {
-  const clip = (s: string) => (s.length > 32000 ? `${s.slice(0, 31997)}...` : s);
+  // RT46-13: Strip C0/C1 control chars before 32k clip in Deal-Room IC binder!
+  const clip = (s: string) => {
+    const clean = s.replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]/g, " ");
+    return clean.length > 32000 ? `${clean.slice(0, 31997)}...` : clean;
+  };
   const checkRows: SimpleSheetInput["rows"] = report.checks.map((c) => [
     clip(c.id),
     clip(c.kind),
@@ -1565,7 +1594,11 @@ export function exportDealRoomAuditXlsx(
   report: DealRoomDiligenceReport,
   engagement?: EngagementMetadata,
 ): Uint8Array {
-  const clip = (s: string) => (s.length > 32000 ? `${s.slice(0, 31997)}...` : s);
+  // RT46-13: Strip C0/C1 control chars before 32k clip in Deal-Room IC binder!
+  const clip = (s: string) => {
+    const clean = s.replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]/g, " ");
+    return clean.length > 32000 ? `${clean.slice(0, 31997)}...` : clean;
+  };
   const pillarRows: SimpleSheetInput["rows"] = report.pillars.map((p) => [
     clip(p.name),
     p.status,
@@ -1639,7 +1672,11 @@ export function exportSaasCohortAuditXlsx(
   report: SaasCohortAuditReport,
   engagement?: EngagementMetadata,
 ): Uint8Array {
-  const clip = (s: string) => (s.length > 32000 ? `${s.slice(0, 31997)}...` : s);
+  // RT46-13: Strip C0/C1 control chars before 32k clip in Deal-Room IC binder!
+  const clip = (s: string) => {
+    const clean = s.replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]/g, " ");
+    return clean.length > 32000 ? `${clean.slice(0, 31997)}...` : clean;
+  };
   const checkRows: SimpleSheetInput["rows"] = report.checks.map((c) => [
     clip(c.id),
     clip(c.kind),
@@ -1712,7 +1749,11 @@ export function exportCapTableAuditXlsx(
   report: CapTableAuditReport,
   engagement?: EngagementMetadata,
 ): Uint8Array {
-  const clip = (s: string) => (s.length > 32000 ? `${s.slice(0, 31997)}...` : s);
+  // RT46-13: Strip C0/C1 control chars before 32k clip in Deal-Room IC binder!
+  const clip = (s: string) => {
+    const clean = s.replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]/g, " ");
+    return clean.length > 32000 ? `${clean.slice(0, 31997)}...` : clean;
+  };
   const checkRows: SimpleSheetInput["rows"] = report.checks.map((c) => [
     clip(c.id),
     clip(c.kind),
@@ -1771,7 +1812,11 @@ export function exportDebtScheduleAuditXlsx(
   report: DebtScheduleAuditReport,
   engagement?: EngagementMetadata,
 ): Uint8Array {
-  const clip = (s: string) => (s.length > 32000 ? `${s.slice(0, 31997)}...` : s);
+  // RT46-13: Strip C0/C1 control chars before 32k clip in Deal-Room IC binder!
+  const clip = (s: string) => {
+    const clean = s.replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]/g, " ");
+    return clean.length > 32000 ? `${clean.slice(0, 31997)}...` : clean;
+  };
   const checkRows: SimpleSheetInput["rows"] = report.checks.map((c) => [
     clip(c.id),
     clip(c.kind),
@@ -1857,7 +1902,11 @@ export function exportMergerAuditXlsx(
   report: MergerAuditReport,
   engagement?: EngagementMetadata,
 ): Uint8Array {
-  const clip = (s: string) => (s.length > 32000 ? `${s.slice(0, 31997)}...` : s);
+  // RT46-13: Strip C0/C1 control chars before 32k clip in Deal-Room IC binder!
+  const clip = (s: string) => {
+    const clean = s.replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]/g, " ");
+    return clean.length > 32000 ? `${clean.slice(0, 31997)}...` : clean;
+  };
   const checkRows: SimpleSheetInput["rows"] = report.checks.map((c) => [
     clip(c.id),
     clip(c.kind),
@@ -1926,7 +1975,11 @@ export function exportLeaseAuditXlsx(
   report: LeaseAuditReport,
   engagement?: EngagementMetadata,
 ): Uint8Array {
-  const clip = (s: string) => (s.length > 32000 ? `${s.slice(0, 31997)}...` : s);
+  // RT46-13: Strip C0/C1 control chars before 32k clip in Deal-Room IC binder!
+  const clip = (s: string) => {
+    const clean = s.replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]/g, " ");
+    return clean.length > 32000 ? `${clean.slice(0, 31997)}...` : clean;
+  };
   const checkRows: SimpleSheetInput["rows"] = report.checks.map((c) => [
     clip(c.id),
     clip(c.kind),
@@ -2036,7 +2089,11 @@ export function exportRevRecAuditXlsx(
   report: RevRecAuditReport,
   engagement?: EngagementMetadata,
 ): Uint8Array {
-  const clip = (s: string) => (s.length > 32000 ? `${s.slice(0, 31997)}...` : s);
+  // RT46-13: Strip C0/C1 control chars before 32k clip in Deal-Room IC binder!
+  const clip = (s: string) => {
+    const clean = s.replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]/g, " ");
+    return clean.length > 32000 ? `${clean.slice(0, 31997)}...` : clean;
+  };
   const checkRows: SimpleSheetInput["rows"] = report.checks.map((c) => [
     clip(c.id),
     clip(c.kind),
@@ -2152,7 +2209,11 @@ export function exportTaxProvisionAuditXlsx(
   report: TaxProvisionAuditReport,
   engagement?: EngagementMetadata,
 ): Uint8Array {
-  const clip = (s: string) => (s.length > 32000 ? `${s.slice(0, 31997)}...` : s);
+  // RT46-13: Strip C0/C1 control chars before 32k clip in Deal-Room IC binder!
+  const clip = (s: string) => {
+    const clean = s.replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]/g, " ");
+    return clean.length > 32000 ? `${clean.slice(0, 31997)}...` : clean;
+  };
   const checkRows: SimpleSheetInput["rows"] = report.checks.map((c) => [
     clip(c.id),
     clip(c.kind),
@@ -2274,7 +2335,11 @@ export function exportSbcAuditXlsx(
   report: SbcAuditReport,
   engagement?: EngagementMetadata,
 ): Uint8Array {
-  const clip = (s: string) => (s.length > 32000 ? `${s.slice(0, 31997)}...` : s);
+  // RT46-13: Strip C0/C1 control chars before 32k clip in Deal-Room IC binder!
+  const clip = (s: string) => {
+    const clean = s.replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]/g, " ");
+    return clean.length > 32000 ? `${clean.slice(0, 31997)}...` : clean;
+  };
   const checkRows: SimpleSheetInput["rows"] = report.checks.map((c) => [
     clip(c.id),
     clip(c.kind),
@@ -2402,7 +2467,11 @@ export function exportFixedAssetsAuditXlsx(
   report: FixedAssetsAuditReport,
   engagement?: EngagementMetadata,
 ): Uint8Array {
-  const clip = (s: string) => (s.length > 32000 ? `${s.slice(0, 31997)}...` : s);
+  // RT46-13: Strip C0/C1 control chars before 32k clip in Deal-Room IC binder!
+  const clip = (s: string) => {
+    const clean = s.replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]/g, " ");
+    return clean.length > 32000 ? `${clean.slice(0, 31997)}...` : clean;
+  };
   const checkRows: SimpleSheetInput["rows"] = report.checks.map((c) => [
     clip(c.id),
     clip(c.kind),
@@ -2542,7 +2611,11 @@ export function exportInventoryAuditXlsx(
   report: InventoryAuditReport,
   engagement?: EngagementMetadata,
 ): Uint8Array {
-  const clip = (s: string) => (s.length > 32000 ? `${s.slice(0, 31997)}...` : s);
+  // RT46-13: Strip C0/C1 control chars before 32k clip in Deal-Room IC binder!
+  const clip = (s: string) => {
+    const clean = s.replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]/g, " ");
+    return clean.length > 32000 ? `${clean.slice(0, 31997)}...` : clean;
+  };
   const checkRows: SimpleSheetInput["rows"] = report.checks.map((c) => [
     clip(c.id),
     clip(c.kind),
@@ -2682,7 +2755,11 @@ export function exportCeclAuditXlsx(
   report: CeclAuditReport,
   engagement?: EngagementMetadata,
 ): Uint8Array {
-  const clip = (s: string) => (s.length > 32000 ? `${s.slice(0, 31997)}...` : s);
+  // RT46-13: Strip C0/C1 control chars before 32k clip in Deal-Room IC binder!
+  const clip = (s: string) => {
+    const clean = s.replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]/g, " ");
+    return clean.length > 32000 ? `${clean.slice(0, 31997)}...` : clean;
+  };
   const checkRows: SimpleSheetInput["rows"] = report.checks.map((c) => [
     clip(c.id),
     clip(c.kind),
@@ -2803,7 +2880,11 @@ export function exportPensionAuditXlsx(
   report: PensionAuditReport,
   engagement?: EngagementMetadata,
 ): Uint8Array {
-  const clip = (s: string) => (s.length > 32000 ? `${s.slice(0, 31997)}...` : s);
+  // RT46-13: Strip C0/C1 control chars before 32k clip in Deal-Room IC binder!
+  const clip = (s: string) => {
+    const clean = s.replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]/g, " ");
+    return clean.length > 32000 ? `${clean.slice(0, 31997)}...` : clean;
+  };
   const checkRows: SimpleSheetInput["rows"] = report.checks.map((c) => [
     clip(c.id),
     clip(c.kind),
@@ -2940,7 +3021,11 @@ export function exportGoodwillAuditXlsx(
   report: GoodwillAuditReport,
   engagement?: EngagementMetadata,
 ): Uint8Array {
-  const clip = (s: string) => (s.length > 32000 ? `${s.slice(0, 31997)}...` : s);
+  // RT46-13: Strip C0/C1 control chars before 32k clip in Deal-Room IC binder!
+  const clip = (s: string) => {
+    const clean = s.replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]/g, " ");
+    return clean.length > 32000 ? `${clean.slice(0, 31997)}...` : clean;
+  };
   const checkRows: SimpleSheetInput["rows"] = report.checks.map((c) => [
     clip(c.id),
     clip(c.kind),
@@ -3058,7 +3143,11 @@ export function exportHedgeAuditXlsx(
   report: HedgeAuditReport,
   engagement?: EngagementMetadata,
 ): Uint8Array {
-  const clip = (s: string) => (s.length > 32000 ? `${s.slice(0, 31997)}...` : s);
+  // RT46-13: Strip C0/C1 control chars before 32k clip in Deal-Room IC binder!
+  const clip = (s: string) => {
+    const clean = s.replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]/g, " ");
+    return clean.length > 32000 ? `${clean.slice(0, 31997)}...` : clean;
+  };
   const checkRows: SimpleSheetInput["rows"] = report.checks.map((c) => [
     clip(c.id),
     clip(c.kind),
@@ -3185,7 +3274,11 @@ export function exportSegmentAuditXlsx(
   report: SegmentAuditReport,
   engagement?: EngagementMetadata,
 ): Uint8Array {
-  const clip = (s: string) => (s.length > 32000 ? `${s.slice(0, 31997)}...` : s);
+  // RT46-13: Strip C0/C1 control chars before 32k clip in Deal-Room IC binder!
+  const clip = (s: string) => {
+    const clean = s.replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]/g, " ");
+    return clean.length > 32000 ? `${clean.slice(0, 31997)}...` : clean;
+  };
   const checkRows: SimpleSheetInput["rows"] = report.checks.map((c) => [
     clip(c.id),
     clip(c.kind),
@@ -3282,7 +3375,11 @@ export function exportProvisionAuditXlsx(
   report: ProvisionAuditReport,
   engagement?: EngagementMetadata,
 ): Uint8Array {
-  const clip = (s: string) => (s.length > 32000 ? `${s.slice(0, 31997)}...` : s);
+  // RT46-13: Strip C0/C1 control chars before 32k clip in Deal-Room IC binder!
+  const clip = (s: string) => {
+    const clean = s.replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]/g, " ");
+    return clean.length > 32000 ? `${clean.slice(0, 31997)}...` : clean;
+  };
   const checkRows: SimpleSheetInput["rows"] = report.checks.map((c) => [
     clip(c.id),
     clip(c.kind),
@@ -3422,7 +3519,11 @@ export function exportConsolidationAuditXlsx(
   report: ConsolidationAuditReport,
   engagement?: EngagementMetadata,
 ): Uint8Array {
-  const clip = (s: string) => (s.length > 32000 ? `${s.slice(0, 31997)}...` : s);
+  // RT46-13: Strip C0/C1 control chars before 32k clip in Deal-Room IC binder!
+  const clip = (s: string) => {
+    const clean = s.replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]/g, " ");
+    return clean.length > 32000 ? `${clean.slice(0, 31997)}...` : clean;
+  };
   const checkRows: SimpleSheetInput["rows"] = report.checks.map((c) => [
     clip(c.id),
     clip(c.kind),
@@ -3597,7 +3698,11 @@ export function exportCashFlowAuditXlsx(
   report: CashFlowAuditReport,
   engagement?: EngagementMetadata,
 ): Uint8Array {
-  const clip = (s: string) => (s.length > 32000 ? `${s.slice(0, 31997)}...` : s);
+  // RT46-13: Strip C0/C1 control chars before 32k clip in Deal-Room IC binder!
+  const clip = (s: string) => {
+    const clean = s.replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]/g, " ");
+    return clean.length > 32000 ? `${clean.slice(0, 31997)}...` : clean;
+  };
   const checkRows: SimpleSheetInput["rows"] = report.checks.map((c) => [
     clip(c.id),
     clip(c.kind),
@@ -3723,7 +3828,11 @@ export function exportEquityAuditXlsx(
   report: EquityAuditReport,
   engagement?: EngagementMetadata,
 ): Uint8Array {
-  const clip = (s: string) => (s.length > 32000 ? `${s.slice(0, 31997)}...` : s);
+  // RT46-13: Strip C0/C1 control chars before 32k clip in Deal-Room IC binder!
+  const clip = (s: string) => {
+    const clean = s.replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]/g, " ");
+    return clean.length > 32000 ? `${clean.slice(0, 31997)}...` : clean;
+  };
   const checkRows: SimpleSheetInput["rows"] = report.checks.map((c) => [
     clip(c.id),
     clip(c.kind),
@@ -4696,5 +4805,159 @@ export function exportSoftwareCapAuditXlsx(
   return buildCleanXlsxBytes([
     { name: "_Crossfoot_SwCap_Audit", rows: auditRows },
     { name: "_Crossfoot_SwCap_Sched", rows: schedRows },
+  ]);
+}
+
+/** v5.6.0: Export ASC 860 / IFRS 9 AR Factoring, Securitization & ASU 2022-04 Supplier Finance Audit `.xlsx` with live `=COUNTIF`! */
+export function exportSecuritizationAuditXlsx(
+  report: SecuritizationAuditReport,
+  engagement?: EngagementMetadata,
+): Uint8Array {
+  const clip = (s: string) => {
+    const clean = s.replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]/g, " ");
+    return clean.length > 32000 ? `${clean.slice(0, 31997)}...` : clean;
+  };
+  const checkRows: SimpleSheetInput["rows"] = report.checks.map((c) => [
+    clip(c.id),
+    clip(c.kind),
+    clip(c.period ?? "—"),
+    clip(c.title),
+    clip(c.formattedExpected ?? "—"),
+    clip(c.formattedActual ?? "—"),
+    c.status,
+    clip(c.refs.map((r) => `${r.sheet}!${r.address}`).join(", ")),
+    clip(c.detail),
+  ]);
+  const lastCheckRow = 4 + checkRows.length;
+  const auditRows: SimpleSheetInput["rows"] = [
+    [
+      "Crossfoot ASC 860 / IFRS 9 AR Factoring, Securitization & ASU 2022-04 Supplier Finance Audit",
+      clip(engagement?.clientName ?? report.sourceName),
+      `Engine v${CROSSFOOT_VERSION}`,
+      report.metrics.standardLabel,
+      report.overallStatus,
+      report.currency,
+      clip(engagement?.engagementPeriod ?? ""),
+      clip(engagement?.preparedBy ?? ""),
+      clip(engagement?.reviewer ?? ""),
+    ],
+    [
+      "Passed Checks",
+      lastCheckRow >= 5 ? { formula: `=COUNTIF(G5:G${lastCheckRow},"PASS")`, cachedValue: report.passCount } : 0,
+      "Warnings",
+      lastCheckRow >= 5 ? { formula: `=COUNTIF(G5:G${lastCheckRow},"WARNING")`, cachedValue: report.warningCount } : 0,
+      "Failed Checks",
+      lastCheckRow >= 5 ? { formula: `=COUNTIF(G5:G${lastCheckRow},"FAIL")`, cachedValue: report.failCount } : 0,
+    ],
+    [],
+    ["ID", "Kind", "Period", "Check", "Expected", "Actual", "Status", "Cells", "Detail"],
+    ...checkRows,
+    ...(report.warnings.length > 0 ? [[], ["Warnings"], ...report.warnings.map((w) => [clip(w)])] : []),
+  ];
+
+  const numCell = (v?: number, rowCcy = report.currency) =>
+    v !== undefined
+      ? rowCcy === "USD"
+        ? Math.abs(v - Math.round(v)) < 1e-6
+          ? { value: v, styleIdx: 1 }
+          : { value: v, styleIdx: 7 }
+        : { value: v, styleIdx: 5 }
+      : null;
+  const pctCell = (v?: number) => (v !== undefined ? { value: v, styleIdx: 4 } : null);
+
+  const schedRows: SimpleSheetInput["rows"] = [
+    [
+      "ASC 860 / IFRS 9 AR Factoring, Securitization & ASU 2022-04 Supplier Finance Schedule",
+      clip(engagement?.clientName ?? report.sourceName),
+      report.currency,
+    ],
+    [],
+    [
+      "Sheet",
+      "Period",
+      "Currency",
+      "Receivables Sold",
+      "Cash Proceeds",
+      "Deferred Purchase Price (DPP)",
+      "Recourse Liability",
+      "Servicing Liability",
+      "Servicing Asset",
+      "Factoring Fee",
+      "Loss on Sale",
+      "Beg Factored AR",
+      "Collections Remitted",
+      "Factored Charge-Offs",
+      "Factored Dilutions",
+      "Factored FX/Other",
+      "End Factored AR",
+      "On-BS Ending AR",
+      "Factoring Intensity %",
+      "Facility Commitment",
+      "Gross Pool",
+      "Ineligible Receivables",
+      "Borrowing Base Reserves",
+      "Eligible Receivables",
+      "Advance Rate",
+      "Drawn Balance",
+      "Borrowing Availability",
+      "Beg Supplier Finance",
+      "Invoices Confirmed",
+      "Invoices Paid",
+      "Supplier Finance FX/Other",
+      "End Supplier Finance",
+      "Total Accounts Payable",
+      "Supplier Finance % AP",
+    ],
+    ...report.schedule.map((s) => {
+      const factInt =
+        s.endFactoredAr !== undefined && s.endFactoredAr >= 0 && s.onBsEndingAr !== undefined && s.onBsEndingAr >= 0 && s.endFactoredAr + s.onBsEndingAr > 0
+          ? s.endFactoredAr / (s.endFactoredAr + s.onBsEndingAr)
+          : undefined;
+      const sfPct =
+        s.endSuppFin !== undefined && s.endSuppFin >= 0 && s.totalAccountsPayable !== undefined && s.totalAccountsPayable > 0
+          ? s.endSuppFin / s.totalAccountsPayable
+          : undefined;
+      return [
+        clip(s.sheet),
+        clip(s.period),
+        s.currency,
+        numCell(s.receivablesSold, s.currency),
+        numCell(s.cashProceeds, s.currency),
+        numCell(s.deferredPurchasePrice, s.currency),
+        numCell(s.recourseLiability, s.currency),
+        numCell(s.servicingLiability, s.currency),
+        numCell(s.servicingAsset, s.currency),
+        numCell(s.factoringFee, s.currency),
+        numCell(s.lossOnSale, s.currency),
+        numCell(s.begFactoredAr, s.currency),
+        numCell(s.collectionsRemitted, s.currency),
+        numCell(s.factoredChargeOffs, s.currency),
+        numCell(s.factoredDilutions, s.currency),
+        numCell(s.factoredFxOther, s.currency),
+        numCell(s.endFactoredAr, s.currency),
+        numCell(s.onBsEndingAr, s.currency),
+        pctCell(factInt),
+        numCell(s.facilityCommitment, s.currency),
+        numCell(s.grossReceivablesPool, s.currency),
+        numCell(s.ineligibleReceivables, s.currency),
+        numCell(s.borrowingBaseReserves, s.currency),
+        numCell(s.eligibleReceivables, s.currency),
+        pctCell(s.advanceRate),
+        numCell(s.drawnFacilityBalance, s.currency),
+        numCell(s.borrowingAvailability, s.currency),
+        numCell(s.begSuppFin, s.currency),
+        numCell(s.suppFinConfirmed, s.currency),
+        numCell(s.suppFinPaid, s.currency),
+        numCell(s.suppFinFxOther, s.currency),
+        numCell(s.endSuppFin, s.currency),
+        numCell(s.totalAccountsPayable, s.currency),
+        pctCell(sfPct),
+      ];
+    }),
+  ];
+
+  return buildCleanXlsxBytes([
+    { name: "_Crossfoot_Securitize_Audit", rows: auditRows },
+    { name: "_Crossfoot_Securitize_Sched", rows: schedRows },
   ]);
 }

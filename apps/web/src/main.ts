@@ -52,6 +52,7 @@ import {
   buildConvertibleDebtAuditMemoMarkdown,
   buildCapitalizedInterestAuditMemoMarkdown,
   buildSoftwareCapAuditMemoMarkdown,
+  buildSecuritizationAuditMemoMarkdown,
   buildSaasAuditMemoMarkdown,
   buildSignOffLedgerCsv,
   buildValuationMemoMarkdown,
@@ -105,6 +106,7 @@ import {
   runConvertibleDebtAudit,
   runCapitalizedInterestAudit,
   runSoftwareCapAudit,
+  runSecuritizationAudit,
   runSaasCohortAudit,
   runThreeStatementModelAudit,
   runValuationAudit,
@@ -150,6 +152,7 @@ import {
   type ConvertibleDebtAuditReport,
   type CapIntAuditReport,
   type SoftwareCapAuditReport,
+  type SecuritizationAuditReport,
   type ReviewerSignOff,
   type RoundingMode,
   type SaasCohortAuditReport,
@@ -197,6 +200,7 @@ import {
   exportConvertibleDebtAuditXlsx,
   exportCapitalizedInterestAuditXlsx,
   exportSoftwareCapAuditXlsx,
+  exportSecuritizationAuditXlsx,
   exportSaasCohortAuditXlsx,
   exportSensitivityXlsx,
   exportSurgicalAuditedXlsx,
@@ -333,6 +337,7 @@ interface StudioState {
   convertibleReport: ConvertibleDebtAuditReport | null;
   capIntReport: CapIntAuditReport | null;
   softwareCapReport: SoftwareCapAuditReport | null;
+  securitizationReport: SecuritizationAuditReport | null;
   dealRoomReport: DealRoomDiligenceReport | null;
   activeExcelRiskKind: string | null;
   excelRiskCursor: number;
@@ -412,6 +417,7 @@ const state: StudioState = {
   convertibleReport: null,
   capIntReport: null,
   softwareCapReport: null,
+  securitizationReport: null,
   dealRoomReport: null,
   activeExcelRiskKind: null,
   excelRiskCursor: 0,
@@ -1649,6 +1655,12 @@ function recomputeReportAndRender(): void {
     recomputeAndRenderSwCapPanel();
   } else {
     state.softwareCapReport = null;
+  }
+  const secPanel = document.getElementById("sec-panel");
+  if (secPanel && !secPanel.classList.contains("hidden")) {
+    recomputeAndRenderSecPanel();
+  } else {
+    state.securitizationReport = null;
   }
   const drPanel = document.getElementById("dealroom-panel");
   if (drPanel && !drPanel.classList.contains("hidden")) {
@@ -4410,6 +4422,7 @@ function wireEvents(): void {
   wireConvertiblePanelEvents();
   wireCapIntPanelEvents();
   wireSwCapPanelEvents();
+  wireSecPanelEvents();
   wireDealRoomPanelEvents();
   wireManualSnipDrag();
 }
@@ -4451,6 +4464,7 @@ function resetSensitivityAndRiskUi(): void {
   state.convertibleReport = null;
   state.capIntReport = null;
   state.softwareCapReport = null;
+  state.securitizationReport = null;
   state.dealRoomReport = null;
   lastSensWorkbookFileName = "";
   const sensPanel = document.getElementById("sensitivity-panel");
@@ -4598,6 +4612,18 @@ function resetSensitivityAndRiskUi(): void {
   if (swGrid) clearChildren(swGrid);
   const swTbody = document.getElementById("swcap-checks-tbody");
   if (swTbody) clearChildren(swTbody);
+  document.getElementById("sec-panel")?.classList.add("hidden");
+  document.getElementById("open-sec-btn")?.setAttribute("aria-expanded", "false");
+  const secSummary = document.getElementById("sec-summary");
+  if (secSummary) secSummary.textContent = "";
+  const secExpBtn = document.getElementById("sec-export-xlsx-btn") as HTMLButtonElement | null;
+  if (secExpBtn) secExpBtn.disabled = true;
+  const secCopyBtn = document.getElementById("sec-copy-md-btn") as HTMLButtonElement | null;
+  if (secCopyBtn) secCopyBtn.disabled = true;
+  const secGrid = document.getElementById("sec-summary-grid");
+  if (secGrid) clearChildren(secGrid);
+  const secTbody = document.getElementById("sec-checks-tbody");
+  if (secTbody) clearChildren(secTbody);
   document.getElementById("dealroom-panel")?.classList.add("hidden");
   document.getElementById("open-dealroom-btn")?.setAttribute("aria-expanded", "false");
   clearSensitivityOutputsDom();
@@ -12009,6 +12035,274 @@ function wireSwCapPanelEvents(): void {
       }, 2000);
     } catch {
       showErrorBanner("Clipboard write blocked by browser — download Software Cap .xlsx instead.");
+    }
+  });
+}
+
+// ── v5.6.0: Interactive ASC 860 / IFRS 9 AR Factoring, Securitization & ASU 2022-04 Supplier Finance Drawer (ZERO innerHTML!) ──
+function recomputeAndRenderSecPanel(): void {
+  if (!state.pdfModel && !state.xlsxModel) {
+    state.securitizationReport = null;
+    const summaryEl = document.getElementById("sec-summary");
+    if (summaryEl) summaryEl.textContent = "";
+    const gridEl = document.getElementById("sec-summary-grid");
+    if (gridEl) clearChildren(gridEl);
+    const tbody = document.getElementById("sec-checks-tbody");
+    if (tbody) clearChildren(tbody);
+    const expBtn = document.getElementById("sec-export-xlsx-btn") as HTMLButtonElement | null;
+    if (expBtn) expBtn.disabled = true;
+    const copyBtn = document.getElementById("sec-copy-md-btn") as HTMLButtonElement | null;
+    if (copyBtn) copyBtn.disabled = true;
+    return;
+  }
+  const matDollars = Number(state.materialityMicro) / Number(DECIMAL_SCALE);
+  const report = runSecuritizationAudit(
+    { xlsxModel: state.xlsxModel ?? undefined, pdfModel: state.pdfModel ?? undefined },
+    { materiality: state.materialityMicro > 0n ? matDollars : undefined },
+  );
+  state.securitizationReport = report;
+  renderSecPanel(report);
+}
+
+function renderSecPanel(report: SecuritizationAuditReport): void {
+  const summaryEl = document.getElementById("sec-summary");
+  const gridEl = document.getElementById("sec-summary-grid");
+  const tbody = document.getElementById("sec-checks-tbody");
+  const expBtn = document.getElementById("sec-export-xlsx-btn") as HTMLButtonElement | null;
+  const copyBtn = document.getElementById("sec-copy-md-btn") as HTMLButtonElement | null;
+  if (expBtn) expBtn.disabled = report.overallStatus === "INCOMPLETE";
+  if (copyBtn) copyBtn.disabled = report.overallStatus === "INCOMPLETE";
+
+  if (summaryEl) {
+    summaryEl.textContent =
+      report.overallStatus === "INCOMPLETE"
+        ? "No ASC 860 / IFRS 9 AR factoring, securitization, or ASU 2022-04 supplier finance schedule detected."
+        : `${report.currency} · ${report.overallStatus} · ${report.metrics.standardLabel} · ${report.passCount} Pass · ${report.warningCount} Warn · ${report.failCount} Fail`;
+  }
+
+  if (gridEl) {
+    clearChildren(gridEl);
+    const fmtM = (v?: number, ccy?: string) => {
+      if (v === undefined || !Number.isFinite(v)) return "—";
+      const c = (ccy ?? report.currency).toUpperCase();
+      const sym =
+        c === "USD"
+          ? "$"
+          : c === "EUR"
+            ? "€"
+            : c === "GBP"
+              ? "£"
+              : c === "JPY" || c === "CNY"
+                ? "¥"
+                : c === "CHF"
+                  ? "CHF "
+                  : c === "HKD"
+                    ? "HK$"
+                    : c === "SGD"
+                      ? "S$"
+                      : c === "NZD"
+                        ? "NZ$"
+                        : c === "MXN"
+                          ? "MX$"
+                          : c === "BRL"
+                            ? "R$"
+                            : c === "CAD"
+                              ? "C$"
+                              : c === "AUD"
+                                ? "A$"
+                                : c === "INR"
+                                  ? "₹"
+                                  : `${c} `;
+      const abs = Math.abs(v);
+      if (abs < 0.005) return `${sym}0.00`;
+      const sign = v < 0 ? "-" : "";
+      if (abs >= 1e9) return `${sign}${sym}${(abs / 1e9).toFixed(2)}B`;
+      if (abs >= 1e6) return `${sign}${sym}${(abs / 1e6).toFixed(2)}M`;
+      return `${sign}${sym}${abs.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+    };
+
+    const m = report.metrics;
+    const cards: Array<{ name: string; status: string; badge: string; lines: string[] }> = [];
+
+    if (report.checks.some((c) => c.kind === "SEC_EVAL_ERROR")) {
+      const cnt = report.checks.filter((c) => c.kind === "SEC_EVAL_ERROR").length;
+      cards.push({
+        name: "Formula Evaluation Errors",
+        status: "BREACH",
+        badge: "BREAK",
+        lines: [`${cnt} cell(s) evaluated to Excel error — sign-off halted.`],
+      });
+    }
+
+    const factChecks = report.checks.filter(
+      (c) =>
+        c.kind === "SEC_PROCEEDS_LOSS_PROOF" ||
+        c.kind === "SEC_ROLLFORWARD_PROOF" ||
+        c.accountKey === "SEC_FACTORING_INTENSITY_WATCH" ||
+        c.accountKey === "SEC_RECOURSE_DERECOGNITION_WATCH",
+    );
+    if (factChecks.length > 0 || m.latestEndFactoredAr !== undefined) {
+      const hasFail = factChecks.some((c) => c.status === "FAIL");
+      const hasWarn = !hasFail && factChecks.some((c) => c.status === "WARNING");
+      cards.push({
+        name: "ASC 860 Factoring & Securitization",
+        status: hasFail ? "BREACH" : hasWarn ? "AMBIGUOUS_ROUNDING" : "PASS",
+        badge: hasFail ? "BREAK" : hasWarn ? "REVIEW" : "TIED",
+        lines: [
+          `Ending Factored AR: ${fmtM(m.latestEndFactoredAr, m.latestEndFactoredCurrency)}`,
+          `Off-BS Intensity: ${m.latestFactoringIntensityPct !== undefined ? `${(m.latestFactoringIntensityPct * 100).toFixed(1)}%` : "—"}`,
+        ],
+      });
+    }
+
+    const facChecks = report.checks.filter((c) => c.kind === "SEC_FACILITY_CAP_PROOF");
+    if (facChecks.length > 0) {
+      const hasFail = facChecks.some((c) => c.status === "FAIL");
+      const hasWarn = !hasFail && facChecks.some((c) => c.status === "WARNING");
+      cards.push({
+        name: "Facility & Borrowing Base Caps",
+        status: hasFail ? "BREACH" : hasWarn ? "AMBIGUOUS_ROUNDING" : "PASS",
+        badge: hasFail ? "BREAK" : hasWarn ? "REVIEW" : "TIED",
+        lines: [`Compliance Checks: ${facChecks.length}`, `Periods Audited: ${m.periodCount}`],
+      });
+    }
+
+    const sfChecks = report.checks.filter(
+      (c) => c.kind === "SUPP_FIN_ROLLFORWARD_PROOF" || c.accountKey === "SUPP_FIN_CONCENTRATION_WATCH",
+    );
+    if (sfChecks.length > 0 || m.latestEndSuppFin !== undefined) {
+      const hasFail = sfChecks.some((c) => c.status === "FAIL");
+      const hasWarn = !hasFail && sfChecks.some((c) => c.status === "WARNING");
+      cards.push({
+        name: "ASU 2022-04 Supplier Finance",
+        status: hasFail ? "BREACH" : hasWarn ? "AMBIGUOUS_ROUNDING" : "PASS",
+        badge: hasFail ? "BREAK" : hasWarn ? "REVIEW" : "TIED",
+        lines: [
+          `Ending Obligations: ${fmtM(m.latestEndSuppFin, m.latestEndSuppFinCurrency)}`,
+          `% of Total AP: ${m.latestSuppFinApPct !== undefined ? `${(m.latestSuppFinApPct * 100).toFixed(1)}%` : "—"}`,
+        ],
+      });
+    }
+
+    for (const card of cards) {
+      const elCard = el("div", `cov-card cov-${card.status}`);
+      const head = el("div", "cov-card-head");
+      head.appendChild(el("span", "cov-name", card.name));
+      const badgeCls =
+        card.status === "BREACH"
+          ? "sev-pill sev-pill-RED"
+          : card.status === "AMBIGUOUS_ROUNDING"
+            ? "sev-pill sev-pill-AMBER"
+            : "sev-pill sev-pill-GREEN";
+      head.appendChild(el("span", badgeCls, card.badge));
+      elCard.appendChild(head);
+      for (const line of card.lines) elCard.appendChild(el("div", "cov-detail mono-sm", line));
+      gridEl.appendChild(elCard);
+    }
+    for (const w of report.warnings) {
+      gridEl.appendChild(el("div", "rollover-item", `⚠ ${w}`));
+    }
+  }
+
+  if (tbody) {
+    clearChildren(tbody);
+    if (report.checks.length === 0) {
+      const tr = el("tr");
+      const td = el("td", "mono-sm", "No ASC 860 / IFRS 9 factoring or ASU 2022-04 supplier finance checks triggered.");
+      td.colSpan = 6;
+      tr.appendChild(td);
+      tbody.appendChild(tr);
+      return;
+    }
+    for (const c of report.checks) {
+      const tr = el("tr");
+      tr.appendChild(el("td", "mono-sm", c.id));
+      const tdTitle = el("td");
+      tdTitle.appendChild(el("div", "strong", c.title));
+      tdTitle.appendChild(el("div", "mono-sm muted", c.detail));
+      tr.appendChild(tdTitle);
+      tr.appendChild(el("td", "mono-sm", c.formattedExpected ?? "—"));
+      tr.appendChild(el("td", "mono-sm", c.formattedActual ?? "—"));
+      const tdRefs = el("td", "mono-sm");
+      if (c.refs.length === 0) {
+        tdRefs.textContent = "—";
+      } else {
+        for (const r of c.refs) {
+          const btn = el("button", "mini-btn", `${r.sheet}!${r.address}`);
+          btn.type = "button";
+          btn.addEventListener("click", () => jumpToWorkbookCell(r.sheet, r.address));
+          tdRefs.appendChild(btn);
+        }
+      }
+      tr.appendChild(tdRefs);
+      const tdStatus = el("td");
+      const pillCls =
+        c.status === "FAIL"
+          ? "sev-pill sev-pill-RED"
+          : c.status === "WARNING"
+            ? "sev-pill sev-pill-AMBER"
+            : "sev-pill sev-pill-GREEN";
+      tdStatus.appendChild(el("span", pillCls, c.status));
+      tr.appendChild(tdStatus);
+      tbody.appendChild(tr);
+    }
+  }
+}
+
+function wireSecPanelEvents(): void {
+  const openBtn = document.getElementById("open-sec-btn");
+  const closeBtn = document.getElementById("close-sec-btn");
+  const panel = document.getElementById("sec-panel");
+  const exportXlsxBtn = document.getElementById("sec-export-xlsx-btn");
+  const copyMdBtn = document.getElementById("sec-copy-md-btn");
+  let copyTimer: ReturnType<typeof setTimeout> | null = null;
+
+  openBtn?.addEventListener("click", () => {
+    if (!panel || (!state.pdfModel && !state.xlsxModel)) return;
+    if (!panel.classList.contains("hidden")) {
+      panel.classList.add("hidden");
+      openBtn.setAttribute("aria-expanded", "false");
+      return;
+    }
+    panel.classList.remove("hidden");
+    openBtn.setAttribute("aria-expanded", "true");
+    recomputeAndRenderSecPanel();
+    panel.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  });
+  closeBtn?.addEventListener("click", () => {
+    panel?.classList.add("hidden");
+    openBtn?.setAttribute("aria-expanded", "false");
+  });
+  exportXlsxBtn?.addEventListener("click", () => {
+    if (!state.securitizationReport) recomputeAndRenderSecPanel();
+    if (!state.securitizationReport || state.securitizationReport.overallStatus === "INCOMPLETE") return;
+    try {
+      const bytes = exportSecuritizationAuditXlsx(state.securitizationReport, state.engagement);
+      const base = state.securitizationReport.sourceName.replace(/[^A-Za-z0-9._-]+/g, "_").slice(0, 48);
+      triggerDownload(
+        bytes,
+        `Crossfoot_Factoring_ASC860_${base}.xlsx`,
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      );
+    } catch (err) {
+      showErrorBanner(`Factoring .xlsx export failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  });
+  copyMdBtn?.addEventListener("click", async () => {
+    if (!state.securitizationReport) recomputeAndRenderSecPanel();
+    if (!state.securitizationReport || state.securitizationReport.overallStatus === "INCOMPLETE") return;
+    const md = buildSecuritizationAuditMemoMarkdown(state.securitizationReport, state.engagement)
+      .replace(/\r\n?/g, "\n")
+      .replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, "?");
+    try {
+      await navigator.clipboard.writeText(md);
+      copyMdBtn.textContent = "Copied Memo ✓";
+      if (copyTimer) clearTimeout(copyTimer);
+      copyTimer = setTimeout(() => {
+        copyMdBtn.textContent = "Copy Factoring Memo";
+      }, 2000);
+    } catch {
+      showErrorBanner("Clipboard write blocked by browser — download Factoring .xlsx instead.");
     }
   });
 }

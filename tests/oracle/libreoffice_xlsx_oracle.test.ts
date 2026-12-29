@@ -797,6 +797,17 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
             ["NEGBINOMDIST_4_3_05", { formula: "=NEGBINOMDIST(4,3,0.5)" }],
             ["POISSON_3_4_T", { formula: "=POISSON(3,4,TRUE)" }],
             ["WEIBULL_3_2_4_T", { formula: "=WEIBULL(3,2,4,TRUE)" }],
+            // v5.6.0 (690 CANONICAL FNS -> 690/690 LIVE CALC ROWS!!): +10 Non-Duplicate Live LibreOffice Calc OOXML descriptive stats rows backing LEGACY.* handlers!
+            ["CRITBINOM_10_04_075", { formula: "=CRITBINOM(10,0.4,0.75)" }],
+            ["CONFIDENCE_01_4_64", { formula: "=CONFIDENCE(0.1,4,64)" }],
+            ["COVAR_C_D", { formula: "=COVAR(Data!C2:C5,Data!D2:D5)" }],
+            ["MODE_INLINE_5", { formula: "=MODE(10,20,20,30,40)" }],
+            ["PERCENTILE_025", { formula: "=PERCENTILE(Data!C2:C5,0.25)" }],
+            ["PERCENTRANK_950_4", { formula: "=PERCENTRANK(Data!C2:C5,950,4)" }],
+            ["QUARTILE_3", { formula: "=QUARTILE(Data!C2:C5,3)" }],
+            ["RANK_950_DESC", { formula: "=RANK(950,Data!C2:C5,0)" }],
+            ["STDEV_INLINE_5", { formula: "=STDEV(10,20,30,40,50)" }],
+            ["VAR_INLINE_5", { formula: "=VAR(10,20,30,40,50)" }],
           ],
         },
       ]);
@@ -1552,6 +1563,17 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
         679: 15 / 128, // NEGBINOMDIST(4, 3, 0.5) = C(6,2) * 0.5^7 = 15/128 = 0.1171875 EXACT!
         680: (1 + 4 + 8 + 32 / 3) * Math.exp(-4), // POISSON(3, 4, TRUE)
         681: 1 - Math.exp(-Math.pow(3 / 4, 2)), // WEIBULL(3, 2, 4, TRUE)
+        // v5.6.0 (690 CANONICAL FNS! 680 -> 690/690 LIVE CALC ROWS!!)
+        682: 5, // CRITBINOM(10, 0.4, 0.75) = 5
+        683: (1.6448536269514722 * 4) / 8, // CONFIDENCE(0.1, 4, 64)
+        684: -250, // COVAR([1200,850,950,400], [2,3,1,4]) = -1000 / 4 = -250
+        685: 20, // MODE(10, 20, 20, 30, 40) = 20
+        686: 737.5, // PERCENTILE([400, 850, 950, 1200], 0.25) = 400 + 0.75 * 450 = 737.5
+        687: 0.6666, // PERCENTRANK([400, 850, 950, 1200], 950, 4) = trunc(2/3, 4) = 0.6666
+        688: 1012.5, // QUARTILE([400, 850, 950, 1200], 3) = 950 + 0.25 * 250 = 1012.5
+        689: 2, // RANK(950, [1200, 850, 950, 400], 0) = 2
+        690: Math.sqrt(250), // STDEV(10, 20, 30, 40, 50) = sqrt(250)
+        691: 250, // VAR(10, 20, 30, 40, 50) = 250
       };
 
       const parsedLocal = await parseXlsxBytes(rawBytes, "local.xlsx");
@@ -1607,7 +1629,7 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
         expect(existsSync(loOutPath)).toBe(true);
         const parsedLo = await parseXlsxBytes(new Uint8Array(readFileSync(loOutPath)), "lo_recalc.xlsx");
         const modelSheet = parsedLo.sheets.find((s) => s.name === "Model")!;
-        // Verify EVERY SINGLE ONE of the 680 oracle rows (B2..B681) against REAL LibreOffice Calc!
+        // Verify EVERY SINGLE ONE of the 690 oracle rows (B2..B691) against REAL LibreOffice Calc!
         for (const rowStr of Object.keys(expectedByRow)) {
           const r = Number(rowStr);
           const cell = modelSheet.cells.get(`B${r}`)!;
