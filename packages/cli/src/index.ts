@@ -27,6 +27,7 @@ import {
   buildCovenantCertificateMarkdown,
   buildExecutiveMemoMarkdown,
   buildForensicMemoMarkdown,
+  buildModelAuditMarkdown,
   buildModelDiffMarkdown,
   buildOfflineReviewerHtml,
   buildPdfDiffMarkdown,
@@ -46,6 +47,7 @@ import {
   runBinderAudit,
   runCrossfootAudit,
   runForensicAudit,
+  runThreeStatementModelAudit,
   verifyAuditWorkpaperBundleZip,
   type CovenantDefinition,
   type CrossfootReport,
@@ -58,6 +60,7 @@ import {
   exportBinderAuditedXlsxFromModel,
   exportCovenantCertificateXlsx,
   exportForensicReportXlsx,
+  exportModelAuditXlsx,
   exportModelDiffXlsx,
   exportPdfDiffXlsx,
   exportSensitivityXlsx,
@@ -287,6 +290,10 @@ Usage:
     [--prior-period <label>] [--current-period <label>] [--locale <AUTO|US|EU>]
     [--client <name>] [--period <label>] [--prepared-by <init>]
     [--out-xlsx <variance.xlsx>] [--out-memo <variance.md>] [--json]
+
+  crossfoot model-audit <model.xlsx|csv>
+    [--materiality <$>] [--client <name>] [--period <label>] [--prepared-by <init>]
+    [--out-xlsx <audit.xlsx>] [--out-memo <audit.md>] [--json] [--fail-on-red]
 
   crossfoot verify <workpaper_bundle.zip> [--json]
 
@@ -1037,6 +1044,69 @@ export async function runCli(argv: string[]): Promise<number> {
       console.log(safeMd);
     }
     return 0;
+  }
+
+  if (cmd === "model-audit") {
+    const ALLOWED_MA_FLAGS = new Set([
+      "materiality",
+      "client",
+      "period",
+      "prepared-by",
+      "out-xlsx",
+      "out-memo",
+      "json",
+      "fail-on-red",
+    ]);
+    for (const fk of flags.keys()) {
+      if (!ALLOWED_MA_FLAGS.has(fk)) {
+        console.error(`Unsupported flag '--${fk}' for 'crossfoot model-audit'.`);
+        return 1;
+      }
+    }
+    const targetPath = positionals[0];
+    if (!targetPath || positionals.length > 1) {
+      console.error("Usage: crossfoot model-audit <model.xlsx|csv> [--materiality <$>] [--out-xlsx <path>] [--out-memo <path>] [--json] [--fail-on-red]");
+      return 1;
+    }
+    const outXlsx = flags.get("out-xlsx");
+    const outMemo = flags.get("out-memo");
+    if (typeof outXlsx === "string") assertNotOverwritingInputs(outXlsx, [targetPath]);
+    if (typeof outMemo === "string") assertNotOverwritingInputs(outMemo, [targetPath]);
+    const maCol = findOutputPathCollision([
+      ["out-xlsx", outXlsx],
+      ["out-memo", outMemo],
+    ]);
+    if (maCol) {
+      console.error(`Error: ${maCol}`);
+      return 1;
+    }
+
+    const bytes = readBoundedFile(targetPath, MAX_XLSX_BYTES, "Spreadsheet");
+    const lower = targetPath.toLowerCase();
+    const isCsv = lower.endsWith(".csv") || lower.endsWith(".tsv");
+    const wbModel = isCsv
+      ? await parseCsvWorkbook(new TextDecoder("utf-8").decode(bytes), basename(targetPath))
+      : await parseXlsxBytes(bytes, basename(targetPath));
+
+    const engagement = {
+      clientName: typeof flags.get("client") === "string" ? String(flags.get("client")) : undefined,
+      engagementPeriod: typeof flags.get("period") === "string" ? String(flags.get("period")) : undefined,
+      preparedBy: typeof flags.get("prepared-by") === "string" ? String(flags.get("prepared-by")) : undefined,
+    };
+    // RT16-17: Honor explicit `--materiality 0`; only default to $1.00 when `--materiality` is omitted!
+    const tol = flags.has("materiality") ? materialityMicro : DECIMAL_SCALE;
+    const maReport = runThreeStatementModelAudit(wbModel, { toleranceMicro: tol });
+    if (typeof outXlsx === "string") writeFileSync(outXlsx, exportModelAuditXlsx(maReport, engagement));
+    if (typeof outMemo === "string") writeFileSync(outMemo, buildModelAuditMarkdown(maReport, engagement), "utf-8");
+
+    if (flags.get("json")) {
+      console.log(JSON.stringify(maReport, (_k, v) => (typeof v === "bigint" ? v.toString() : v), 2));
+    } else {
+      for (const w of maReport.warnings) console.error(`WARNING: ${w.replace(/[\x00-\x1f\x7f]/g, "?")}`);
+      const safeMd = buildModelAuditMarkdown(maReport, engagement).replace(/[\x00-\x08\x0b-\x1f\x7f]/g, "?");
+      console.log(safeMd);
+    }
+    return flags.get("fail-on-red") && (maReport.failCount > 0 || maReport.checks.length === 0) ? 2 : 0;
   }
 
   if (cmd === "covenants") {

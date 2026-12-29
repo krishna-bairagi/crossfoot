@@ -21,6 +21,7 @@ import {
   buildCovenantCertificateMarkdown,
   buildExecutiveMemoMarkdown,
   buildForensicMemoMarkdown,
+  buildModelAuditMarkdown,
   buildModelDiffMarkdown,
   buildOfflineReviewerHtml,
   buildPdfDiffMarkdown,
@@ -48,6 +49,7 @@ import {
   runBinderAudit,
   runCrossfootAudit,
   runForensicAudit,
+  runThreeStatementModelAudit,
   verifyAuditWorkpaperBundleZip,
   type AuditSeverity,
   type BinderAuditReport,
@@ -66,6 +68,7 @@ import {
   type ReviewerSignOff,
   type RoundingMode,
   type ShareManifestV1,
+  type ThreeStatementAuditReport,
   type XlsxCellModel,
   type XlsxWorkbookModel,
 } from "../../../packages/core/src/index.ts";
@@ -77,6 +80,7 @@ import {
   exportBinderAuditedXlsxFromModel,
   exportCovenantCertificateXlsx,
   exportForensicReportXlsx,
+  exportModelAuditXlsx,
   exportModelDiffXlsx,
   exportPdfDiffXlsx,
   exportSensitivityXlsx,
@@ -184,6 +188,7 @@ interface StudioState {
   covenantReport: CovenantComplianceReport | null;
   forensicReport: ForensicAuditReport | null;
   varianceReport: PeriodVarianceBridgeReport | null;
+  modelAuditReport: ThreeStatementAuditReport | null;
   activeExcelRiskKind: string | null;
   excelRiskCursor: number;
   recipe?: MappingRecipe;
@@ -233,6 +238,7 @@ const state: StudioState = {
   covenantReport: null,
   forensicReport: null,
   varianceReport: null,
+  modelAuditReport: null,
   activeExcelRiskKind: null,
   excelRiskCursor: 0,
   uploadedBytesObserved: 0,
@@ -1290,6 +1296,12 @@ function recomputeReportAndRender(): void {
     );
   } else {
     state.varianceReport = null;
+  }
+  const maPanel = document.getElementById("model-audit-panel");
+  if (maPanel && !maPanel.classList.contains("hidden")) {
+    recomputeAndRenderModelAuditPanel();
+  } else {
+    state.modelAuditReport = null;
   }
   // RT11-15: Keep #ixbrl-facts-view synced on materiality/rounding/recipe changes!
   if (state.ixbrlResult) {
@@ -4016,6 +4028,7 @@ function wireEvents(): void {
   wireCovenantsPanelEvents();
   wireForensicsPanelEvents();
   wireVariancePanelEvents();
+  wireModelAuditPanelEvents();
   wireManualSnipDrag();
 }
 
@@ -4027,6 +4040,7 @@ function resetSensitivityAndRiskUi(): void {
   state.covenantReport = null;
   state.forensicReport = null;
   state.varianceReport = null;
+  state.modelAuditReport = null;
   lastSensWorkbookFileName = "";
   const sensPanel = document.getElementById("sensitivity-panel");
   if (sensPanel) sensPanel.classList.add("hidden");
@@ -4037,6 +4051,8 @@ function resetSensitivityAndRiskUi(): void {
   document.getElementById("open-forensics-btn")?.setAttribute("aria-expanded", "false");
   document.getElementById("variance-panel")?.classList.add("hidden");
   document.getElementById("open-variance-btn")?.setAttribute("aria-expanded", "false");
+  document.getElementById("model-audit-panel")?.classList.add("hidden");
+  document.getElementById("open-model-audit-btn")?.setAttribute("aria-expanded", "false");
   clearSensitivityOutputsDom();
 }
 
@@ -5189,6 +5205,137 @@ function wireVariancePanelEvents(): void {
       }, 2000);
     } catch {
       showErrorBanner("Clipboard write blocked by browser — download Variance .xlsx instead.");
+    }
+  });
+}
+
+// ── v2.6.0: Interactive 3-Statement Integrated Financial Model Audit Drawer (ZERO innerHTML!) ──
+function recomputeAndRenderModelAuditPanel(): void {
+  if (!state.xlsxModel) return;
+  // RT16-17: Honor exact $0 materiality directly (no silent clamp to $1)!
+  const report = runThreeStatementModelAudit(state.xlsxModel, { toleranceMicro: state.materialityMicro });
+  state.modelAuditReport = report;
+
+  const summaryEl = document.getElementById("model-audit-summary");
+  const tbody = document.getElementById("model-audit-tbody");
+
+  if (summaryEl) {
+    summaryEl.textContent =
+      report.checks.length > 0
+        ? `${report.overallStatus.replace(/_/g, " ")} · ${report.passCount} Pass · ${report.failCount} Fail · ${report.warningCount} Warning`
+        : report.warnings[0] ?? "No 3-statement identities detected in this workbook";
+  }
+
+  if (tbody) {
+    clearChildren(tbody);
+    if (report.checks.length === 0) {
+      const tr = el("tr");
+      const td = el(
+        "td",
+        "mono-sm",
+        report.warnings[0] ?? "Drop a 3-statement Excel model (P&L, Balance Sheet, Cash Flow) to audit cross-statement links.",
+      );
+      td.colSpan = 7;
+      tr.appendChild(td);
+      tbody.appendChild(tr);
+      return;
+    }
+
+    const fmtExactMoney = (m: bigint) => {
+      const n = Number(m) / Number(DECIMAL_SCALE);
+      if (!Number.isFinite(n)) return `${m.toString()}u`;
+      const sign = n < 0 ? "-" : "";
+      return `${sign}$${Math.abs(n).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+    };
+
+    for (const c of report.checks) {
+      const tr = el("tr");
+      tr.appendChild(el("td", "mono-sm", c.period));
+      const titleTd = el("td");
+      titleTd.appendChild(el("div", undefined, c.title));
+      titleTd.appendChild(el("div", "mono-sm", c.detail));
+      tr.appendChild(titleTd);
+      // RT16-18: Keep expected & actual visually distinct on sub-unit breaks (never both "$100.0K"!)
+      const expCompact = formatVarianceMoney(c.expectedMicro, false);
+      const actCompact = formatVarianceMoney(c.actualMicro, false);
+      const useExact = c.expectedMicro !== c.actualMicro && expCompact === actCompact;
+      tr.appendChild(el("td", "mono-sm", useExact ? fmtExactMoney(c.expectedMicro) : expCompact));
+      tr.appendChild(el("td", "mono-sm", useExact ? fmtExactMoney(c.actualMicro) : actCompact));
+      const vAbs = c.varianceMicro < 0n ? -c.varianceMicro : c.varianceMicro;
+      const vSign = c.varianceMicro > 0n ? "+" : "";
+      const vStr = vAbs > 0n && vAbs < 1000n * DECIMAL_SCALE ? fmtExactMoney(c.varianceMicro) : formatVarianceMoney(c.varianceMicro, false);
+      tr.appendChild(el("td", "mono-sm", `${vSign}${vStr}`));
+
+      // RT16-18: Render ALL cell jump refs (never silently drop 5th ref like Net Change in Cash!)
+      const cellsTd = el("td");
+      for (const r of c.refs) {
+        const jumpBtn = el("button", "mini-btn", `${r.sheet}!${r.address}`);
+        jumpBtn.type = "button";
+        jumpBtn.title = `Jump to ${r.sheet}!${r.address} (${r.label})`;
+        jumpBtn.addEventListener("click", () => jumpToWorkbookCell(r.sheet, r.address));
+        cellsTd.appendChild(jumpBtn);
+      }
+      tr.appendChild(cellsTd);
+
+      const stTd = el("td");
+      const pillCls =
+        c.status === "PASS"
+          ? "sev-pill sev-pill-GREEN"
+          : c.status === "FAIL"
+            ? "sev-pill sev-pill-RED"
+            : "sev-pill sev-pill-AMBER";
+      stTd.appendChild(el("span", pillCls, c.status));
+      tr.appendChild(stTd);
+      tbody.appendChild(tr);
+    }
+  }
+}
+
+function wireModelAuditPanelEvents(): void {
+  const openBtn = document.getElementById("open-model-audit-btn");
+  const closeBtn = document.getElementById("close-model-audit-btn");
+  const panel = document.getElementById("model-audit-panel");
+  const exportXlsxBtn = document.getElementById("model-audit-export-xlsx-btn");
+  const copyMdBtn = document.getElementById("model-audit-copy-md-btn");
+
+  openBtn?.addEventListener("click", () => {
+    if (!panel || !state.xlsxModel) return;
+    panel.classList.remove("hidden");
+    openBtn.setAttribute("aria-expanded", "true");
+    recomputeAndRenderModelAuditPanel();
+    panel.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  });
+  closeBtn?.addEventListener("click", () => {
+    panel?.classList.add("hidden");
+    openBtn?.setAttribute("aria-expanded", "false");
+  });
+  exportXlsxBtn?.addEventListener("click", () => {
+    if (!state.modelAuditReport) recomputeAndRenderModelAuditPanel();
+    if (!state.modelAuditReport) return;
+    try {
+      const bytes = exportModelAuditXlsx(state.modelAuditReport, state.engagement);
+      const base = state.modelAuditReport.fileName.replace(/[^A-Za-z0-9._-]+/g, "_").slice(0, 48);
+      triggerDownload(
+        bytes,
+        `Crossfoot_ModelAudit_${base}.xlsx`,
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      );
+    } catch (err) {
+      showErrorBanner(`3-Statement Model Audit .xlsx export failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  });
+  copyMdBtn?.addEventListener("click", async () => {
+    if (!state.modelAuditReport) recomputeAndRenderModelAuditPanel();
+    if (!state.modelAuditReport) return;
+    const md = buildModelAuditMarkdown(state.modelAuditReport, state.engagement);
+    try {
+      await navigator.clipboard.writeText(md);
+      copyMdBtn.textContent = "Copied Memo ✓";
+      setTimeout(() => {
+        copyMdBtn.textContent = "Copy Audit Memo";
+      }, 2000);
+    } catch {
+      showErrorBanner("Clipboard write blocked by browser — download Model Audit .xlsx instead.");
     }
   });
 }

@@ -22,6 +22,7 @@ import {
   type ModelDiffReport,
   type PdfDiffReport,
   type PeriodVarianceBridgeReport,
+  type ThreeStatementAuditReport,
   type XlsxWorkbookModel,
 } from "@crossfoot/core";
 import { formatCellAddress } from "./formula.ts";
@@ -100,6 +101,25 @@ const XLFN_FUTURE_FNS = new Set([
   "CONFIDENCE.NORM",
   "Z.TEST",
   "ISOWEEKNUM",
+  "T.DIST",
+  "T.DIST.2T",
+  "T.DIST.RT",
+  "T.INV",
+  "T.INV.2T",
+  "F.DIST",
+  "F.DIST.RT",
+  "BETA.DIST",
+  "HYPGEOM.DIST",
+  "NEGBINOM.DIST",
+  "CONFIDENCE.T",
+  "GAMMA",
+  "PHI",
+  "GAUSS",
+  "COMBINA",
+  "PERMUTATIONA",
+  "BITAND",
+  "BITOR",
+  "BITXOR",
 ]);
 const XLWS_FUTURE_FNS = new Set(["FILTER", "SORT", "UNIQUE"]);
 
@@ -1049,4 +1069,48 @@ export function exportVarianceBridgeXlsx(
     ...(report.warnings.length > 0 ? [[], ["Warnings"], ...report.warnings.map((w) => [clip(w)])] : []),
   ];
   return buildCleanXlsxBytes([{ name: "_Crossfoot_Variance", rows }]);
+}
+
+/** v2.6.0: Export 3-Statement Integrated Financial Model Audit `.xlsx` with live `=COUNTIF` PASS/FAIL/WARNING checks! */
+export function exportModelAuditXlsx(
+  report: ThreeStatementAuditReport,
+  engagement?: EngagementMetadata,
+): Uint8Array {
+  const clip = (s: string) => (s.length > 32000 ? `${s.slice(0, 31997)}...` : s);
+  const microToNum = (m: bigint) => Number((Number(m) / 1_000_000).toFixed(6));
+  const dataRows: SimpleSheetInput["rows"] = report.checks.map((c) => [
+    clip(c.id),
+    clip(c.period),
+    clip(c.kind),
+    clip(c.title),
+    microToNum(c.expectedMicro),
+    microToNum(c.actualMicro),
+    microToNum(c.varianceMicro),
+    c.status,
+    clip(c.refs.map((r) => `${r.sheet}!${r.address}`).join(", ")),
+    clip(c.detail),
+  ]);
+  const lastRow = 4 + dataRows.length;
+
+  const rows: SimpleSheetInput["rows"] = [
+    [
+      "Crossfoot 3-Statement Integrated Model Audit",
+      clip(engagement?.clientName ?? report.fileName),
+      report.overallStatus,
+      report.evaluatedAtIso,
+    ],
+    [
+      "Passed Checks",
+      lastRow >= 5 ? { formula: `=COUNTIF(H5:H${lastRow},"PASS")`, cachedValue: report.passCount } : 0,
+      "Failed Breaks",
+      lastRow >= 5 ? { formula: `=COUNTIF(H5:H${lastRow},"FAIL")`, cachedValue: report.failCount } : 0,
+      "Warnings",
+      lastRow >= 5 ? { formula: `=COUNTIF(H5:H${lastRow},"WARNING")`, cachedValue: report.warningCount } : 0,
+    ],
+    [],
+    ["ID", "Period", "Check Kind", "Title", "Expected", "Actual", "Variance", "Status", "Cells", "Detail"],
+    ...dataRows,
+    ...(report.warnings.length > 0 ? [[], ["Warnings"], ...report.warnings.map((w) => [clip(w)])] : []),
+  ];
+  return buildCleanXlsxBytes([{ name: "_Crossfoot_ModelAudit", rows }]);
 }

@@ -300,6 +300,34 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
             ["CONFIDENCE_TINY", { formula: "=CONFIDENCE.NORM(1E-10,2,100)" }],
             ["WEEKNUM_ISO21", { formula: "=WEEKNUM(DATE(2025,1,1),21)" }],
             ["WORKDAY_INTL_MASK", { formula: '=WORKDAY.INTL(DATE(2025,1,1),5,"0000110")' }],
+            // v2.6.0: 25 NEW INSTITUTIONAL FUNCTIONS (206 -> 231 Functions, 247 LIVE LibreOffice Calc rows!)
+            ["GAMMA", { formula: "=GAMMA(5)" }],
+            ["PHI", { formula: "=PHI(0)" }],
+            ["GAUSS", { formula: "=GAUSS(1.96)" }],
+            ["SINH", { formula: "=SINH(1)" }],
+            ["COSH", { formula: "=COSH(1)" }],
+            ["TANH", { formula: "=TANH(1)" }],
+            ["ASINH", { formula: "=ASINH(1)" }],
+            ["ACOSH", { formula: "=ACOSH(2)" }],
+            ["ATANH", { formula: "=ATANH(0.5)" }],
+            ["COMBINA", { formula: "=COMBINA(4,3)" }],
+            ["PERMUTATIONA", { formula: "=PERMUTATIONA(3,4)" }],
+            ["BITAND", { formula: "=BITAND(13,25)" }],
+            ["BITOR", { formula: "=BITOR(23,10)" }],
+            ["BITXOR", { formula: "=BITXOR(5,3)" }],
+            ["BETA_DIST_CDF", { formula: "=BETA.DIST(0.5,2,2,TRUE)" }],
+            ["BETA_DIST_PDF", { formula: "=BETA.DIST(0.5,2,2,FALSE)" }],
+            ["T_DIST_CDF", { formula: "=T.DIST(1,1,TRUE)" }],
+            ["T_DIST_2T", { formula: "=T.DIST.2T(1,1)" }],
+            ["T_DIST_RT", { formula: "=T.DIST.RT(1,1)" }],
+            ["T_INV", { formula: "=T.INV(0.75,1)" }],
+            ["T_INV_2T", { formula: "=T.INV.2T(0.05,10)" }],
+            ["CONFIDENCE_T", { formula: "=CONFIDENCE.T(0.05,2,11)" }],
+            ["F_DIST_CDF", { formula: "=F.DIST(1,2,2,TRUE)" }],
+            ["F_DIST_RT", { formula: "=F.DIST.RT(3,2,2)" }],
+            ["HYPGEOM_DIST", { formula: "=HYPGEOM.DIST(1,4,8,20,FALSE)" }],
+            ["NEGBINOM_PMF", { formula: "=NEGBINOM.DIST(2,3,0.5,FALSE)" }],
+            ["NEGBINOM_CDF", { formula: "=NEGBINOM.DIST(2,3,0.5,TRUE)" }],
           ],
         },
       ]);
@@ -559,6 +587,33 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
         219: 1.2933902174481033, // CONFIDENCE.NORM(1e-10, 2, 100) = -Phi^-1(5e-11) * 0.2
         220: 1, // WEEKNUM(2025-01-01, 21) = ISO week 1
         221: 45665, // WORKDAY.INTL(2025-01-01, 5, "0000110") = 2025-01-08
+        222: 24, // GAMMA(5) = 4! = 24
+        223: 1 / Math.sqrt(2 * Math.PI), // PHI(0)
+        224: 0.4750021048517796, // GAUSS(1.96) = Phi(1.96) - 0.5
+        225: Math.sinh(1),
+        226: Math.cosh(1),
+        227: Math.tanh(1),
+        228: Math.asinh(1),
+        229: Math.acosh(2),
+        230: Math.atanh(0.5),
+        231: 20, // COMBINA(4, 3) = C(6, 3) = 20
+        232: 81, // PERMUTATIONA(3, 4) = 81
+        233: 9, // BITAND(13, 25)
+        234: 31, // BITOR(23, 10)
+        235: 6, // BITXOR(5, 3)
+        236: 0.5, // BETA.DIST(0.5, 2, 2, TRUE)
+        237: 1.5, // BETA.DIST(0.5, 2, 2, FALSE)
+        238: 0.75, // T.DIST(1, 1, TRUE)
+        239: 0.5, // T.DIST.2T(1, 1)
+        240: 0.25, // T.DIST.RT(1, 1)
+        241: 1, // T.INV(0.75, 1)
+        242: 2.2281388519649385, // T.INV.2T(0.05, 10)
+        243: (2.2281388519649385 * 2) / Math.sqrt(11), // CONFIDENCE.T(0.05, 2, 11)
+        244: 0.5, // F.DIST(1, 2, 2, TRUE)
+        245: 0.25, // F.DIST.RT(3, 2, 2)
+        246: 1760 / 4845, // HYPGEOM.DIST(1, 4, 8, 20, FALSE)
+        247: 0.1875, // NEGBINOM.DIST(2, 3, 0.5, FALSE)
+        248: 0.5, // NEGBINOM.DIST(2, 3, 0.5, TRUE)
       };
 
       const parsedLocal = await parseXlsxBytes(rawBytes, "local.xlsx");
@@ -612,7 +667,7 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
         expect(existsSync(loOutPath)).toBe(true);
         const parsedLo = await parseXlsxBytes(new Uint8Array(readFileSync(loOutPath)), "lo_recalc.xlsx");
         const modelSheet = parsedLo.sheets.find((s) => s.name === "Model")!;
-        // Verify EVERY SINGLE ONE of the 220 oracle rows (B2..B221) against REAL LibreOffice Calc!
+        // Verify EVERY SINGLE ONE of the 247 oracle rows (B2..B248) against REAL LibreOffice Calc!
         for (const rowStr of Object.keys(expectedByRow)) {
           const r = Number(rowStr);
           const cell = modelSheet.cells.get(`B${r}`)!;

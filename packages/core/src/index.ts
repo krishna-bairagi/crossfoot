@@ -13,3 +13,4 @@ export * from "./ixbrl.ts";
 export * from "./covenants.ts";
 export * from "./forensics.ts";
 export * from "./variance.ts";
+export * from "./modelAudit.ts";
