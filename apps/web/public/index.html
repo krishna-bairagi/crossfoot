@@ -247,6 +247,7 @@
         <button id="open-forensics-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="forensics-panel" title="Run Benford's Law, Round-Number Plug Clustering & Log-MAD Outlier Forensics">Benford Forensics</button>
         <button id="open-variance-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="variance-panel" title="Analyze Multi-Period YoY/QoQ Financial Variance Bridge & Top Drivers">Variance Bridge</button>
         <button id="open-model-audit-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="model-audit-panel" title="Audit 3-Statement Integrated Financial Model Links (BS, CF, Cash, Net Income & Retained Earnings)">3-Stmt Model Audit</button>
+        <button id="open-kpis-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="kpis-panel" title="Compute Working Capital (DSO, DIO, DPO, CCC, NWC), FCF Quality & Rule of 40 CFO KPIs">Working Cap &amp; KPIs</button>
         <button id="open-model-diff-btn" class="mini-btn" type="button" title="Compare Excel Model v1 vs v2 cell-by-cell & formula-by-formula">Excel v1 vs v2 Diff</button>
         <button id="rollover-btn" class="mini-btn hidden" type="button">Compare Prior Q3 (Rollover)</button>
         <select id="saved-recipes-select" class="mini-select hidden" title="Apply saved local Client Mapping Recipe">
@@ -477,6 +478,23 @@
           <tbody id="model-audit-tbody"></tbody>
         </table>
       </div>
+    </section>
+
+    <!-- v2.7.0: Working Capital Efficiency (DSO/DIO/DPO/CCC) & CFO KPI Benchmark Drawer -->
+    <section id="kpis-panel" class="panel kpis-panel hidden">
+      <div class="panel-head">
+        <div class="pane-controls">
+          <h2>Working Capital Efficiency (DSO / DIO / DPO / CCC) &amp; CFO KPIs</h2>
+          <span id="kpi-bench-summary" class="mono-sm" aria-live="polite"></span>
+        </div>
+        <div class="pane-controls">
+          <select id="kpi-period-select" class="mini-select" aria-label="KPI reporting period"></select>
+          <button id="kpis-export-xlsx-btn" class="mini-btn" type="button">KPIs .xlsx</button>
+          <button id="kpis-copy-md-btn" class="mini-btn" type="button">Copy KPI Memo</button>
+          <button id="close-kpis-btn" class="mini-btn" type="button">Close</button>
+        </div>
+      </div>
+      <div id="kpis-grid" class="covenants-grid"></div>
     </section>
 
     <!-- HERO SPLIT-PANE WORKSPACE WITH ANIMATED SVG LASER OVERLAY -->
@@ -724,7 +742,7 @@
   </div>
 
   <footer class="footer">
-    <div><strong>Crossfoot v2.6.0</strong> &mdash; Automated mathematical tie-out (not a GAAP audit opinion or attestation). 100% client-side verification (<code>CSP connect-src 'none'</code>).</div>
+    <div><strong>Crossfoot v2.7.0</strong> &mdash; Automated mathematical tie-out (not a GAAP audit opinion or attestation). 100% client-side verification (<code>CSP connect-src 'none'</code>).</div>
   </footer>
 
   <script type="module" src="./main.js"></script>

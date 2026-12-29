@@ -21,6 +21,7 @@ import {
   buildCovenantCertificateMarkdown,
   buildExecutiveMemoMarkdown,
   buildForensicMemoMarkdown,
+  buildKpiBenchmarkMarkdown,
   buildModelAuditMarkdown,
   buildModelDiffMarkdown,
   buildOfflineReviewerHtml,
@@ -31,6 +32,7 @@ import {
   computeFinancialRatioCrossChecks,
   computePeriodVarianceBridge,
   computeRolloverDiff,
+  computeWorkingCapitalAndKpis,
   decodeShareFragment,
   decryptWorkpaperPack,
   DEFAULT_CREDIT_COVENANTS,
@@ -59,6 +61,7 @@ import {
   type EngagementMetadata,
   type ForensicAuditReport,
   type IxbrlParseResult,
+  type KpiBenchmarkReport,
   type MappingRecipe,
   type ModelDiffReport,
   type PdfBBox,
@@ -80,6 +83,7 @@ import {
   exportBinderAuditedXlsxFromModel,
   exportCovenantCertificateXlsx,
   exportForensicReportXlsx,
+  exportKpiBenchmarkXlsx,
   exportModelAuditXlsx,
   exportModelDiffXlsx,
   exportPdfDiffXlsx,
@@ -189,6 +193,7 @@ interface StudioState {
   forensicReport: ForensicAuditReport | null;
   varianceReport: PeriodVarianceBridgeReport | null;
   modelAuditReport: ThreeStatementAuditReport | null;
+  kpiReport: KpiBenchmarkReport | null;
   activeExcelRiskKind: string | null;
   excelRiskCursor: number;
   recipe?: MappingRecipe;
@@ -239,6 +244,7 @@ const state: StudioState = {
   forensicReport: null,
   varianceReport: null,
   modelAuditReport: null,
+  kpiReport: null,
   activeExcelRiskKind: null,
   excelRiskCursor: 0,
   uploadedBytesObserved: 0,
@@ -1302,6 +1308,13 @@ function recomputeReportAndRender(): void {
     recomputeAndRenderModelAuditPanel();
   } else {
     state.modelAuditReport = null;
+  }
+  const kpiPanel = document.getElementById("kpis-panel");
+  if (kpiPanel && !kpiPanel.classList.contains("hidden")) {
+    const kPer = (document.getElementById("kpi-period-select") as HTMLSelectElement | null)?.value;
+    recomputeAndRenderKpisPanel(kPer && kPer !== "N/A" ? kPer : undefined);
+  } else {
+    state.kpiReport = null;
   }
   // RT11-15: Keep #ixbrl-facts-view synced on materiality/rounding/recipe changes!
   if (state.ixbrlResult) {
@@ -4029,6 +4042,7 @@ function wireEvents(): void {
   wireForensicsPanelEvents();
   wireVariancePanelEvents();
   wireModelAuditPanelEvents();
+  wireKpisPanelEvents();
   wireManualSnipDrag();
 }
 
@@ -4041,6 +4055,7 @@ function resetSensitivityAndRiskUi(): void {
   state.forensicReport = null;
   state.varianceReport = null;
   state.modelAuditReport = null;
+  state.kpiReport = null;
   lastSensWorkbookFileName = "";
   const sensPanel = document.getElementById("sensitivity-panel");
   if (sensPanel) sensPanel.classList.add("hidden");
@@ -4053,6 +4068,8 @@ function resetSensitivityAndRiskUi(): void {
   document.getElementById("open-variance-btn")?.setAttribute("aria-expanded", "false");
   document.getElementById("model-audit-panel")?.classList.add("hidden");
   document.getElementById("open-model-audit-btn")?.setAttribute("aria-expanded", "false");
+  document.getElementById("kpis-panel")?.classList.add("hidden");
+  document.getElementById("open-kpis-btn")?.setAttribute("aria-expanded", "false");
   clearSensitivityOutputsDom();
 }
 
@@ -5336,6 +5353,133 @@ function wireModelAuditPanelEvents(): void {
       }, 2000);
     } catch {
       showErrorBanner("Clipboard write blocked by browser — download Model Audit .xlsx instead.");
+    }
+  });
+}
+
+// ── v2.7.0: Interactive CFO Working Capital & KPI Benchmark Drawer (ZERO innerHTML!) ──
+function recomputeAndRenderKpisPanel(period?: string): void {
+  if (!state.pdfModel && !state.xlsxModel) return;
+  const effectivePdf = state.pdfModel
+    ? applyTableScaleOverrides(state.pdfModel, state.tableScaleOverrides, state.roundingMode)
+    : undefined;
+  const report = computeWorkingCapitalAndKpis(
+    { pdfModel: effectivePdf, xlsxModel: state.xlsxModel ?? undefined },
+    { period },
+  );
+  state.kpiReport = report;
+
+  const summaryEl = document.getElementById("kpi-bench-summary");
+  const periodSel = document.getElementById("kpi-period-select") as HTMLSelectElement | null;
+  const grid = document.getElementById("kpis-grid");
+
+  if (summaryEl) {
+    summaryEl.textContent =
+      report.metrics.length > 0
+        ? `${report.periodEvaluated} · ${report.metrics.length} KPIs · ${report.healthyCount} Healthy · ${report.watchCount} Watch · ${report.alertCount} Alert`
+        : report.warnings[0] ?? "Insufficient financial line items for Working Capital / FCF KPIs";
+  }
+
+  if (periodSel) {
+    clearChildren(periodSel);
+    const periods = report.availablePeriods.length > 0 ? report.availablePeriods : ["N/A"];
+    for (const p of periods) {
+      const opt = el("option", undefined, p);
+      opt.value = p;
+      if (p === report.periodEvaluated) opt.selected = true;
+      periodSel.appendChild(opt);
+    }
+    periodSel.disabled = report.availablePeriods.length < 2;
+  }
+
+  if (grid) {
+    clearChildren(grid);
+    if (report.metrics.length === 0) {
+      grid.appendChild(
+        el(
+          "div",
+          "rollover-item",
+          report.warnings[0] ?? "Load a multi-statement financial pack (Revenue, AR/AP, CFO, CapEx, Assets/Equity) to compute CFO KPIs.",
+        ),
+      );
+      return;
+    }
+
+    for (const m of report.metrics) {
+      const cardCls =
+        m.status === "ALERT" ? "cov-card cov-BREACH" : m.status === "WATCH" ? "cov-card cov-AMBIGUOUS_ROUNDING" : "cov-card cov-PASS";
+      const pillCls =
+        m.status === "ALERT" ? "sev-pill sev-pill-RED" : m.status === "WATCH" ? "sev-pill sev-pill-AMBER" : "sev-pill sev-pill-GREEN";
+      const card = el("div", cardCls);
+      const head = el("div", "cov-card-head");
+      head.appendChild(el("span", "cov-name", m.name));
+      head.appendChild(el("span", pillCls, m.status));
+      card.appendChild(head);
+
+      const valRow = el("div", "cov-metrics-row");
+      valRow.appendChild(el("strong", undefined, m.formattedValue));
+      valRow.appendChild(el("span", "mono-sm", m.category.replace(/_/g, " ")));
+      card.appendChild(valRow);
+
+      card.appendChild(el("div", "cov-detail mono-sm", m.formulaText));
+      card.appendChild(el("div", "cov-detail", m.benchmarkNote));
+      grid.appendChild(card);
+    }
+  }
+}
+
+function wireKpisPanelEvents(): void {
+  const openBtn = document.getElementById("open-kpis-btn");
+  const closeBtn = document.getElementById("close-kpis-btn");
+  const panel = document.getElementById("kpis-panel");
+  const periodSel = document.getElementById("kpi-period-select") as HTMLSelectElement | null;
+  const exportXlsxBtn = document.getElementById("kpis-export-xlsx-btn");
+  const copyMdBtn = document.getElementById("kpis-copy-md-btn");
+
+  openBtn?.addEventListener("click", () => {
+    if (!panel || (!state.pdfModel && !state.xlsxModel)) return;
+    panel.classList.remove("hidden");
+    openBtn.setAttribute("aria-expanded", "true");
+    // RT17-19: Preserve user's previously selected period on re-open!
+    const curSelVal = periodSel?.value;
+    recomputeAndRenderKpisPanel(curSelVal && curSelVal !== "N/A" ? curSelVal : undefined);
+    panel.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  });
+  closeBtn?.addEventListener("click", () => {
+    panel?.classList.add("hidden");
+    openBtn?.setAttribute("aria-expanded", "false");
+  });
+  periodSel?.addEventListener("change", () => {
+    if (!periodSel.value || periodSel.value === "N/A") return;
+    recomputeAndRenderKpisPanel(periodSel.value);
+  });
+  exportXlsxBtn?.addEventListener("click", () => {
+    if (!state.kpiReport) recomputeAndRenderKpisPanel();
+    if (!state.kpiReport) return;
+    try {
+      const bytes = exportKpiBenchmarkXlsx(state.kpiReport, state.engagement);
+      const base = state.kpiReport.sourceName.replace(/[^A-Za-z0-9._-]+/g, "_").slice(0, 48);
+      triggerDownload(
+        bytes,
+        `Crossfoot_KPIs_${base}.xlsx`,
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      );
+    } catch (err) {
+      showErrorBanner(`KPI Benchmark .xlsx export failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  });
+  copyMdBtn?.addEventListener("click", async () => {
+    if (!state.kpiReport) recomputeAndRenderKpisPanel();
+    if (!state.kpiReport) return;
+    const md = buildKpiBenchmarkMarkdown(state.kpiReport, state.engagement);
+    try {
+      await navigator.clipboard.writeText(md);
+      copyMdBtn.textContent = "Copied Memo ✓";
+      setTimeout(() => {
+        copyMdBtn.textContent = "Copy KPI Memo";
+      }, 2000);
+    } catch {
+      showErrorBanner("Clipboard write blocked by browser — download KPIs .xlsx instead.");
     }
   });
 }

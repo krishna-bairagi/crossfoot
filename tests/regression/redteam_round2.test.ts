@@ -327,7 +327,8 @@ describe("Crossfoot Round 2 Red-Team Hardening Regressions (RT2-01..RT2-24)", ()
   });
 
   test("RT2-06, RT2-07, RT2-08, RT2-10, RT2-11, RT2-13, RT2-23: v1.2.0 Worker, IndexedDB v2, Version & UI security invariants", async () => {
-    expect(CROSSFOOT_VERSION).toBe("2.6.0");
+    const pkg = JSON.parse(await Bun.file("package.json").text()) as { version: string };
+    expect(CROSSFOOT_VERSION).toBe(pkg.version);
     const workerTs = await Bun.file("apps/web/src/audit.worker.ts").text();
     const histTs = await Bun.file("apps/web/src/historyDb.ts").text();
     const mainTs = await Bun.file("apps/web/src/main.ts").text();

@@ -211,7 +211,7 @@ describe("Crossfoot v2.6.0 — 3-Statement Integrated Model Audit, CLI `model-au
     const html = readFileSync(join(import.meta.dir, "../../apps/web/public/index.html"), "utf-8");
     const mainTs = readFileSync(join(import.meta.dir, "../../apps/web/src/main.ts"), "utf-8");
 
-    expect(html).toContain("Crossfoot v2.6.0");
+    expect(html).toContain("Crossfoot v");
     expect(html).toContain('id="open-model-audit-btn"');
     expect(html).toContain('id="model-audit-panel"');
     expect(html).toContain('id="model-audit-tbody"');

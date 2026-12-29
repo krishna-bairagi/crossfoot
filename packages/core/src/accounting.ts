@@ -136,7 +136,7 @@ const INCOME_EXCLUSION_RE = /\b(?:tax|deferred|debit|credit|other\s+comprehensiv
 export function normalizeFinancialLabel(raw: string): string {
   return raw
     .toLowerCase()
-    .replace(/[()[\],.:;'"$€£¥%]/g, " ")
+    .replace(/[()[\],.:;'"\u2018\u2019\u201C\u201D$€£¥%]/g, " ")
     .replace(/[-/]/g, " ")
     .replace(/&/g, " and ")
     .replace(/\s+/g, " ")
@@ -190,7 +190,7 @@ export function canonicalConceptForLabel(raw: string): string | null {
 
 interface ParsedPeriod {
   year?: number;
-  kind?: "Q" | "H" | "FY" | "YTD";
+  kind?: "Q" | "H" | "M" | "FY" | "YTD";
   num?: number;
   rawNorm: string;
 }
@@ -202,10 +202,10 @@ function parsePeriodTuple(raw: string | undefined): ParsedPeriod | null {
   const rawNorm = s.toLowerCase().replace(/[^a-z0-9]/g, "");
   if (!rawNorm || /^col\d+$/.test(rawNorm)) return null;
 
-  // RT2-16: Support 4-digit years AND 2-digit shorthand years (`FY25`, `Q1 '25`, `H2 '25`, `Q4 25`)!
+  // RT2-16: Support 4-digit years AND 2-digit shorthand years (`FY25`, `Q1 '25`, `H2 '25`, `9M '25`)!
   const y4 = /(?:19|20)\d{2}/.exec(s);
   const y2 = !y4
-    ? (/(?:fy|q[1-4]|h[1-2])\s*'?\s*(\d{2})\b/i.exec(s) ?? /'(\d{2})\b/.exec(s))
+    ? (/(?:fy|q[1-4]|h[1-2]|(?:3|6|9|12)m)\s*'?\s*(\d{2})\b/i.exec(s) ?? /'(\d{2})\b/.exec(s))
     : null;
   const year = y4 ? Number(y4[0]) : y2 ? 2000 + Number(y2[1]) : undefined;
 
@@ -214,6 +214,9 @@ function parsePeriodTuple(raw: string | undefined): ParsedPeriod | null {
 
   const hMatch = /\bh([1-2])(?:\b|'?\d{2,4}\b)/i.exec(s);
   if (hMatch) return { year, kind: "H", num: Number(hMatch[1]), rawNorm };
+
+  const mMatch = /\b(3|6|9|12)m(?:\b|'?\d{2,4}\b)/i.exec(s);
+  if (mMatch) return { year, kind: "M", num: Number(mMatch[1]), rawNorm };
 
   if (/\bytd(?:\b|'?\d{2,4}\b)/i.test(s)) return { year, kind: "YTD", rawNorm };
   if (/\bfy(?:\b|'?\d{2,4}\b)/i.test(s) || (year !== undefined && /^\d{4}$/.test(rawNorm))) return { year, kind: "FY", rawNorm };

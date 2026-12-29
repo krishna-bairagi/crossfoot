@@ -19,6 +19,7 @@ import {
   type CrossfootReport,
   type EngagementMetadata,
   type ForensicAuditReport,
+  type KpiBenchmarkReport,
   type ModelDiffReport,
   type PdfDiffReport,
   type PeriodVarianceBridgeReport,
@@ -120,6 +121,24 @@ const XLFN_FUTURE_FNS = new Set([
   "BITAND",
   "BITOR",
   "BITXOR",
+  "CHISQ.INV",
+  "CHISQ.INV.RT",
+  "F.INV",
+  "F.INV.RT",
+  "BETA.INV",
+  "GAMMA.INV",
+  "BINOM.INV",
+  "CHISQ.TEST",
+  "MODE.SNGL",
+  "RANK.AVG",
+  "SKEW.P",
+  "ERF.PRECISE",
+  "ERFC.PRECISE",
+  "BITLSHIFT",
+  "BITRSHIFT",
+  "BASE",
+  "DECIMAL",
+  "ARABIC",
 ]);
 const XLWS_FUTURE_FNS = new Set(["FILTER", "SORT", "UNIQUE"]);
 
@@ -1113,4 +1132,52 @@ export function exportModelAuditXlsx(
     ...(report.warnings.length > 0 ? [[], ["Warnings"], ...report.warnings.map((w) => [clip(w)])] : []),
   ];
   return buildCleanXlsxBytes([{ name: "_Crossfoot_ModelAudit", rows }]);
+}
+
+/** v2.7.0: Export CFO Working Capital & KPI Benchmark `.xlsx` with live `=COUNTIF` health counts! */
+export function exportKpiBenchmarkXlsx(
+  report: KpiBenchmarkReport,
+  engagement?: EngagementMetadata,
+): Uint8Array {
+  const clip = (s: string) => (s.length > 32000 ? `${s.slice(0, 31997)}...` : s);
+  const dataRows: SimpleSheetInput["rows"] = report.metrics.map((m) => [
+    clip(m.id),
+    clip(m.category),
+    clip(m.name),
+    clip(m.period),
+    Number.isFinite(m.value) ? Number(m.value.toFixed(4)) : 0,
+    clip(m.formattedValue),
+    clip(m.formulaText),
+    m.status,
+    clip(m.benchmarkNote),
+  ]);
+  const lastRow = 4 + dataRows.length;
+  const rows: SimpleSheetInput["rows"] = [
+    [
+      "Crossfoot Working Capital & CFO KPI Benchmarks",
+      clip(engagement?.clientName ?? report.sourceName),
+      clip(report.periodEvaluated),
+      report.evaluatedAtIso,
+    ],
+    [
+      "Alerts",
+      lastRow >= 5 ? { formula: `=COUNTIF(H5:H${lastRow},"ALERT")`, cachedValue: report.alertCount } : 0,
+      "Watch",
+      lastRow >= 5 ? { formula: `=COUNTIF(H5:H${lastRow},"WATCH")`, cachedValue: report.watchCount } : 0,
+      "Healthy / Strong",
+      lastRow >= 5
+        ? {
+            formula: `=COUNTIF(H5:H${lastRow},"HEALTHY")+COUNTIF(H5:H${lastRow},"STRONG")`,
+            cachedValue: report.healthyCount,
+          }
+        : 0,
+      "Total KPIs",
+      report.metrics.length,
+    ],
+    [],
+    ["ID", "Category", "KPI", "Period", "Numeric Value", "Formatted", "Formula", "Health", "Benchmark Note"],
+    ...dataRows,
+    ...(report.warnings.length > 0 ? [[], ["Warnings"], ...report.warnings.map((w) => [clip(w)])] : []),
+  ];
+  return buildCleanXlsxBytes([{ name: "_Crossfoot_KPIs", rows }]);
 }

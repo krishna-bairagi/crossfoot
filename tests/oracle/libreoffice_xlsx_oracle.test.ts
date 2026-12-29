@@ -62,11 +62,11 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
         {
           name: "Data",
           rows: [
-            ["Dept", "Region", "Amount", "Weight", "IRR_CF", "XIRR_Date", "RateSched"],
-            ["Eng", "US", 1200, 2, -1000, 45658, 0.09],
-            ["Sales", "US", 850, 3, 400, 45748, 0.11],
-            ["Eng", "EU", 950, 1, 500, 45839, 0.1],
-            ["Ops", "EU", 400, 4, 600, 46023, 0.05],
+            ["Dept", "Region", "Amount", "Weight", "IRR_CF", "XIRR_Date", "RateSched", "Prob"],
+            ["Eng", "US", 1200, 2, -1000, 45658, 0.09, 0.1],
+            ["Sales", "US", 850, 3, 400, 45748, 0.11, 0.2],
+            ["Eng", "EU", 950, 1, 500, 45839, 0.1, 0.3],
+            ["Ops", "EU", 400, 4, 600, 46023, 0.05, 0.4],
           ],
         },
         {
@@ -328,6 +328,43 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
             ["HYPGEOM_DIST", { formula: "=HYPGEOM.DIST(1,4,8,20,FALSE)" }],
             ["NEGBINOM_PMF", { formula: "=NEGBINOM.DIST(2,3,0.5,FALSE)" }],
             ["NEGBINOM_CDF", { formula: "=NEGBINOM.DIST(2,3,0.5,TRUE)" }],
+            // v2.7.0: 29 NEW INSTITUTIONAL FUNCTIONS (231 -> 260 Functions — 276 LIVE LibreOffice Calc rows!)
+            ["CHISQ_INV", { formula: "=CHISQ.INV(0.5,2)" }],
+            ["CHISQ_INV_RT", { formula: "=CHISQ.INV.RT(0.5,2)" }],
+            ["GAMMA_INV", { formula: "=GAMMA.INV(0.5,1,2)" }],
+            ["BETA_INV", { formula: "=BETA.INV(0.5,2,2)" }],
+            ["F_INV", { formula: "=F.INV(0.5,2,2)" }],
+            ["F_INV_RT", { formula: "=F.INV.RT(0.25,2,2)" }],
+            ["BINOM_INV", { formula: "=BINOM.INV(10,0.5,0.5)" }],
+            ["CHISQ_TEST", { formula: "=CHISQ.TEST(Data!D2:D5,Data!D2:D5)" }],
+            ["ACCRINT", { formula: "=ACCRINT(DATE(2025,1,1),DATE(2025,7,1),DATE(2025,4,1),0.06,1000,2,0)" }],
+            ["MODE_SNGL", { formula: "=MODE.SNGL(10,20,20,30,40)" }],
+            ["RANK_AVG", { formula: "=RANK.AVG(850,Data!C2:C5,0)" }],
+            ["PROB", { formula: "=PROB(Data!D2:D5,Data!H2:H5,2,3)" }],
+            ["SKEW_P", { formula: "=SKEW.P(Data!C2:C5)" }],
+            ["ERF_PRECISE", { formula: "=ERF.PRECISE(1)" }],
+            ["ERFC_PRECISE", { formula: "=ERFC.PRECISE(1)" }],
+            ["BITLSHIFT", { formula: "=BITLSHIFT(4,2)" }],
+            ["BITRSHIFT", { formula: "=BITRSHIFT(13,2)" }],
+            ["BASE", { formula: "=BASE(255,16,4)" }],
+            ["DECIMAL", { formula: '=DECIMAL("FF",16)' }],
+            ["BIN2DEC", { formula: '=BIN2DEC("1101")' }],
+            ["DEC2BIN", { formula: "=DEC2BIN(13,6)" }],
+            ["HEX2DEC", { formula: '=HEX2DEC("FF")' }],
+            ["DEC2HEX", { formula: "=DEC2HEX(255,4)" }],
+            ["CHAR", { formula: "=CHAR(65)" }],
+            ["CODE", { formula: '=CODE("A")' }],
+            ["CLEAN", { formula: '=CLEAN("GAAP")' }],
+            ["T_FN", { formula: '=T("Sales")' }],
+            ["N_FN", { formula: "=N(TRUE)" }],
+            ["ARABIC", { formula: '=ARABIC("MCMXCIV")' }],
+            // RT17-20: Live LibreOffice Calc edge-case rows (ACCRINT Basis 1, MODE tie-break, BINOM.INV dyadic 56/1024, CHISQ.INV tail, F.INV.RT tail, ARABIC spaced!)
+            ["ACCRINT_B1", { formula: "=ACCRINT(DATE(2025,1,1),DATE(2025,7,1),DATE(2025,4,1),0.06,1000,2,1)" }],
+            ["MODE_TIE", { formula: "=MODE.SNGL(20,10,10,20)" }],
+            ["BINOM_INV_EXACT", { formula: "=BINOM.INV(10,0.5,56/1024)" }],
+            ["CHISQ_INV_TAIL", { formula: "=CHISQ.INV(0.999999,2)" }],
+            ["F_INV_RT_TAIL", { formula: "=F.INV.RT(1E-6,5,10)" }],
+            ["ARABIC_SPACE", { formula: '=ARABIC("M C")' }],
           ],
         },
       ]);
@@ -614,6 +651,41 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
         246: 1760 / 4845, // HYPGEOM.DIST(1, 4, 8, 20, FALSE)
         247: 0.1875, // NEGBINOM.DIST(2, 3, 0.5, FALSE)
         248: 0.5, // NEGBINOM.DIST(2, 3, 0.5, TRUE)
+        249: 2 * Math.LN2, // CHISQ.INV(0.5, 2)
+        250: 2 * Math.LN2, // CHISQ.INV.RT(0.5, 2)
+        251: 2 * Math.LN2, // GAMMA.INV(0.5, 1, 2)
+        252: 0.5, // BETA.INV(0.5, 2, 2)
+        253: 1, // F.INV(0.5, 2, 2)
+        254: 3, // F.INV.RT(0.25, 2, 2)
+        255: 5, // BINOM.INV(10, 0.5, 0.5)
+        256: 1, // CHISQ.TEST(identical) = 1
+        257: 15, // ACCRINT(2025-01-01, 2025-07-01, 2025-04-01, 6%, 1000, 2, 0) = 15
+        258: 20, // MODE.SNGL
+        259: 3, // RANK.AVG(850, [1200,850,950,400], 0)
+        260: 0.3, // PROB([2,3,1,4], [0.1,0.2,0.3,0.4], 2, 3) = 0.1 + 0.2 = 0.3
+        261: ((350 ** 3 + 100 ** 3 + (-450) ** 3) / 4) / Math.pow(Math.sqrt(335000 / 4), 3), // SKEW.P
+        262: 0.8427007929497149, // ERF.PRECISE(1)
+        263: 0.15729920705028513, // ERFC.PRECISE(1)
+        264: 16, // BITLSHIFT(4, 2)
+        265: 3, // BITRSHIFT(13, 2)
+        266: "00FF", // BASE(255, 16, 4)
+        267: 255, // DECIMAL("FF", 16)
+        268: 13, // BIN2DEC("1101")
+        269: "001101", // DEC2BIN(13, 6)
+        270: 255, // HEX2DEC("FF")
+        271: "00FF", // DEC2HEX(255, 4)
+        272: "A", // CHAR(65)
+        273: 65, // CODE("A")
+        274: "GAAP", // CLEAN("GAAP")
+        275: "Sales", // T("Sales")
+        276: 1, // N(TRUE)
+        277: 1994, // ARABIC("MCMXCIV")
+        278: 1000 * (0.06 / 2) * (90 / 181), // ACCRINT Basis 1 Act/Act exact quasi-coupon!
+        279: 20, // MODE.SNGL(20, 10, 10, 20) tie-breaks by first encountered = 20!
+        280: 2, // BINOM.INV(10, 0.5, 56/1024) exact dyadic boundary = 2!
+        281: -2 * Math.log(1e-6), // CHISQ.INV(0.999999, 2) = -2 * ln(1e-6)
+        282: 49.356539766891515, // F.INV.RT(1e-6, 5, 10) (verified F.DIST.RT = 1.000000000000e-6!)
+        283: 1100, // ARABIC("M C") = 1100
       };
 
       const parsedLocal = await parseXlsxBytes(rawBytes, "local.xlsx");
@@ -667,7 +739,7 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
         expect(existsSync(loOutPath)).toBe(true);
         const parsedLo = await parseXlsxBytes(new Uint8Array(readFileSync(loOutPath)), "lo_recalc.xlsx");
         const modelSheet = parsedLo.sheets.find((s) => s.name === "Model")!;
-        // Verify EVERY SINGLE ONE of the 247 oracle rows (B2..B248) against REAL LibreOffice Calc!
+        // Verify EVERY SINGLE ONE of the 282 oracle rows (B2..B283) against REAL LibreOffice Calc!
         for (const rowStr of Object.keys(expectedByRow)) {
           const r = Number(rowStr);
           const cell = modelSheet.cells.get(`B${r}`)!;
