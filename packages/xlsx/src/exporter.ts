@@ -162,14 +162,9 @@ const XLFN_FUTURE_FNS = new Set([
   "ACOTH",
   "T.TEST",
   "F.TEST",
-  "IMTAN",
-  "IMSINH",
-  "IMCOSH",
-  "IMCSC",
-  "IMSEC",
-  "IMCOT",
-  "IMCSCH",
-  "IMSECH",
+  // Verified against LIVE LibreOffice Calc CI #52508227156:
+  // `FORMULATEXT` takes `_xlfn.`, whereas `IMTAN`/`IMSINH`/`IMCOSH`/`IMCSC`/`IMSEC`/`IMCOT`/`IMCSCH`/`IMSECH`
+  // MUST remain unprefixed (Calc rejects `_xlfn.imtan` with `#NAME?`)!
   "FORMULATEXT",
 ]);
 const XLWS_FUTURE_FNS = new Set(["FILTER", "SORT", "UNIQUE"]);

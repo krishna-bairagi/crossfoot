@@ -97,12 +97,12 @@ describe("Crossfoot v3.0.0 — Unified 8-Pillar IC Deal-Room Diligence Suite & 3
     expect(v(29)).toBe("R[2]C[3]");
     expect(v(30)).toBe(1);
 
-    // Exact [MS-XLSX] 2.2.2 _xlfn. prefixing check
-    expect(prefixOoxmlFutureFunctions('IMTAN("1")+IMSINH("1")+IMCSCH("1")+FORMULATEXT(A1)')).toBe(
-      '_xlfn.IMTAN("1")+_xlfn.IMSINH("1")+_xlfn.IMCSCH("1")+_xlfn.FORMULATEXT(A1)',
+    // Exact [MS-XLSX] 2.2.2 + LIVE LibreOffice Calc CI #52508227156 _xlfn. prefixing check
+    expect(prefixOoxmlFutureFunctions('FORMULATEXT(A1)+ISFORMULA(A1)')).toBe(
+      '_xlfn.FORMULATEXT(A1)+_xlfn.ISFORMULA(A1)',
     );
-    expect(prefixOoxmlFutureFunctions('IMEXP("1")+IMSQRT("4")+ROW()+ADDRESS(1,1)+AREAS(A1:B2)')).toBe(
-      'IMEXP("1")+IMSQRT("4")+ROW()+ADDRESS(1,1)+AREAS(A1:B2)',
+    expect(prefixOoxmlFutureFunctions('IMTAN("1")+IMSINH("1")+IMCSCH("1")+IMEXP("1")+IMSQRT("4")+ROW()+ADDRESS(1,1)+AREAS(A1:B2)')).toBe(
+      'IMTAN("1")+IMSINH("1")+IMCSCH("1")+IMEXP("1")+IMSQRT("4")+ROW()+ADDRESS(1,1)+AREAS(A1:B2)',
     );
   });
 
