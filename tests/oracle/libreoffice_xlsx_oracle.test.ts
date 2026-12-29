@@ -555,8 +555,10 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
             ["EURO_FRF_DEM", { formula: '=EUROCONVERT(100,"FRF","DEM",TRUE)' }],
             ["EURO_EUR_ITL", { formula: '=EUROCONVERT(100,"EUR","ITL")' }],
             ["EURO_NLG_EUR", { formula: '=EUROCONVERT(220.371,"NLG","EUR",TRUE)' }],
-            ["ECMA_CEIL_POS", { formula: "=ECMA.CEILING(4.3,2)" }],
-            ["ECMA_CEIL_NEG", { formula: "=ECMA.CEILING(-4.3,2)" }],
+            // Note: ECMA.CEILING is Excel-only (Calc 24.2 XLSX importer returns #NAME? on both prefixed & unprefixed),
+            // so ECMA.CEILING is verified in unit tests while B461/B462 live-verify additional EMU EUROCONVERT pairs!
+            ["EURO_ESP_EUR", { formula: '=EUROCONVERT(100,"ESP","EUR")' }],
+            ["EURO_ATS_EUR", { formula: '=EUROCONVERT(100,"ATS","EUR")' }],
             ["CEIL_PREC_NEG", { formula: "=CEILING.PRECISE(-4.3,2)" }],
             ["FLOOR_PREC_NEG", { formula: "=FLOOR.PRECISE(-4.3,2)" }],
             ["ISO_CEIL_NEG", { formula: "=ISO.CEILING(-4.3,2)" }],
@@ -1086,8 +1088,8 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
         458: (100 / 6.55957) * 1.95583, // EUROCONVERT(100, "FRF", "DEM", TRUE)
         459: 193627, // EUROCONVERT(100, "EUR", "ITL")
         460: 100, // EUROCONVERT(220.371, "NLG", "EUR", TRUE)
-        461: 6, // ECMA.CEILING(4.3, 2)
-        462: -4, // ECMA.CEILING(-4.3, 2)
+        461: 0.6, // EUROCONVERT(100, "ESP", "EUR") = 100 / 166.386 = 0.601 -> 0.60
+        462: 7.27, // EUROCONVERT(100, "ATS", "EUR") = 100 / 13.7603 = 7.267 -> 7.27
         463: -4, // CEILING.PRECISE(-4.3, 2)
         464: -6, // FLOOR.PRECISE(-4.3, 2)
         465: -4, // ISO.CEILING(-4.3, 2)
