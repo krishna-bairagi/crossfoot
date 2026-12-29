@@ -709,7 +709,7 @@ function collectExcelNumericCandidates(xlsx: XlsxWorkbookModel): XlsxCellModel[]
   return out;
 }
 
-function applyTableScaleOverrides(
+export function applyTableScaleOverrides(
   pdf: PdfExtractionResult,
   overrides: Record<string, bigint> | undefined,
   roundingMode: CrossfootAuditOptions["roundingMode"],

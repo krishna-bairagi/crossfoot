@@ -13,14 +13,18 @@ import * as pdfjsLib from "pdfjs-dist";
 import {
   DECIMAL_SCALE,
   MAX_ENCRYPTED_PACK_BYTES,
+  applyTableScaleOverrides,
   buildBinderMemoMarkdown,
   buildExecutiveMemoMarkdown,
   buildModelDiffMarkdown,
   buildOfflineReviewerHtml,
+  buildPdfDiffMarkdown,
+  buildSignOffLedgerCsv,
   computeRolloverDiff,
   decodeShareFragment,
   decryptWorkpaperPack,
   diffExcelModels,
+  diffPdfFinancials,
   encodeShareFragment,
   encryptWorkpaperPack,
   exportMappingRecipeJson,
@@ -37,6 +41,7 @@ import {
   type MappingRecipe,
   type ModelDiffReport,
   type PdfBBox,
+  type PdfDiffReport,
   type PdfExtractionResult,
   type ReviewerSignOff,
   type RoundingMode,
@@ -50,6 +55,7 @@ import {
   exportBinderAuditedXlsx,
   exportBinderAuditedXlsxFromModel,
   exportModelDiffXlsx,
+  exportPdfDiffXlsx,
   exportSurgicalAuditedXlsx,
   extractFormulaPrecedents,
   formatCellAddress,
@@ -135,6 +141,8 @@ interface StudioState {
   materialityBps: number;
   modelDiffReport: ModelDiffReport | null;
   modelDiffInputs: { prior: XlsxWorkbookModel; current: XlsxWorkbookModel } | null;
+  pdfDiffReport: PdfDiffReport | null;
+  pdfDiffInputs: { prior: PdfExtractionResult; current: PdfExtractionResult } | null;
   tableScaleOverrides: Record<string, bigint>;
   signOffs: ReviewerSignOff[];
   manualSnips: ManualSnipEntry[];
@@ -174,6 +182,8 @@ const state: StudioState = {
   materialityBps: 0,
   modelDiffReport: null,
   modelDiffInputs: null,
+  pdfDiffReport: null,
+  pdfDiffInputs: null,
   tableScaleOverrides: {},
   signOffs: [],
   manualSnips: [],
@@ -193,6 +203,7 @@ let rejectActiveWorkerJob: ((err: Error) => void) | null = null;
 let workerReqSeq = 0;
 let loadSeq = 0;
 let renderSeq = 0;
+let pdfDiffSeq = 0;
 let laserPulseRaf: number | null = null;
 let lastRenderedFindingIds: string[] = [];
 
@@ -687,6 +698,60 @@ function renderPdfPageMinimap(): void {
   }
 }
 
+function renderPdfDiffPanel(diff: PdfDiffReport): void {
+  state.pdfDiffReport = diff;
+  const panel = document.getElementById("pdf-diff-panel");
+  const sumEl = document.getElementById("pdf-diff-summary");
+  const list = document.getElementById("pdf-diff-list");
+  const expXlsxBtn = document.getElementById("export-pdf-diff-xlsx-btn");
+  const copyBtn = document.getElementById("copy-pdf-diff-memo-btn");
+  if (!panel || !list) return;
+
+  panel.classList.remove("hidden");
+  expXlsxBtn?.classList.remove("hidden");
+  copyBtn?.classList.remove("hidden");
+  if (sumEl) {
+    sumEl.textContent = `${diff.summary.totalChanges} changes (${diff.summary.redCount} RED · ${diff.summary.signFlippedCount} sign flips · ${diff.summary.scaleChangedCount} scale shifts · ${diff.summary.footingRegressionCount} footing regressions)`;
+  }
+  clearChildren(list);
+  // RT6-03: Surface scanned / broken-CMap PDF warnings prominently inside #pdf-diff-panel!
+  for (const w of diff.warnings) {
+    const warnBox = el("div", "rollover-item sev-RED");
+    warnBox.appendChild(el("strong", "", "[WARNING] "));
+    warnBox.appendChild(el("span", "", w));
+    list.appendChild(warnBox);
+  }
+  if (diff.items.length === 0) {
+    list.appendChild(
+      el(
+        "div",
+        "rollover-item",
+        diff.warnings.length > 0
+          ? "No digital text differences found, but redline coverage is incomplete due to warning(s) above."
+          : `0 numerical differences between ${diff.priorFileName} and ${diff.currentFileName}.`,
+      ),
+    );
+    return;
+  }
+  const visibleItems = diff.items.slice(0, 60);
+  for (const it of visibleItems) {
+    const box = el("div", `rollover-item sev-${it.severity}`);
+    box.appendChild(el("strong", "", `[${it.kind}] ${it.label}${it.period ? ` (${it.period})` : ""}: `));
+    box.appendChild(el("span", "", it.summary));
+    list.appendChild(box);
+  }
+  // RT6-14: Explicit truncation notice whenever >60 items exist!
+  if (diff.summary.totalChanges > visibleItems.length || diff.truncated) {
+    list.appendChild(
+      el(
+        "div",
+        "rollover-item",
+        `Showing top ${visibleItems.length} of ${diff.summary.totalChanges} total changes — export Redline .xlsx for full report.`,
+      ),
+    );
+  }
+}
+
 function renderModelDiffPanel(diff: ModelDiffReport): void {
   state.modelDiffReport = diff;
   const panel = document.getElementById("model-diff-panel");
@@ -820,6 +885,12 @@ async function switchActiveBinderDoc(idx: number): Promise<void> {
   state.signOffs = [...entry.signOffs];
   state.pendingSnip = null;
   state.pendingSnipRegion = null;
+  // RT6-14: Clear stale PDF Redline Diff panel when switching binder documents!
+  state.pdfDiffReport = null;
+  state.pdfDiffInputs = null;
+  document.getElementById("pdf-diff-panel")?.classList.add("hidden");
+  document.getElementById("export-pdf-diff-xlsx-btn")?.classList.add("hidden");
+  document.getElementById("copy-pdf-diff-memo-btn")?.classList.add("hidden");
   state.activePage = 1;
   state.activeFindingId = null;
 
@@ -917,10 +988,15 @@ async function loadSamplePack(packId: string, opts?: { preserveBanner?: boolean 
   state.binderReport = null;
   state.modelDiffReport = null;
   state.modelDiffInputs = null;
+  state.pdfDiffReport = null;
+  state.pdfDiffInputs = null;
   document.getElementById("binder-panel")?.classList.add("hidden");
   document.getElementById("model-diff-panel")?.classList.add("hidden");
   document.getElementById("export-model-diff-xlsx-btn")?.classList.add("hidden");
   document.getElementById("copy-model-diff-memo-btn")?.classList.add("hidden");
+  document.getElementById("pdf-diff-panel")?.classList.add("hidden");
+  document.getElementById("export-pdf-diff-xlsx-btn")?.classList.add("hidden");
+  document.getElementById("copy-pdf-diff-memo-btn")?.classList.add("hidden");
   state.xlsxRowWindowStart = 1;
   state.xlsxColWindowStart = 1;
   state.signOffs = [];
@@ -1104,10 +1180,18 @@ function recomputeReportAndRender(): void {
   renderPackSelector();
   renderSummaryAndWarnings(report);
   renderBinderPanel();
-  // RT5-18: Keep open Model Diff synced when materiality changes!
+  // RT5-18 & v1.6.0: Keep open Model Diff & PDF Redline Diff synced when materiality changes!
   if (state.modelDiffInputs && !document.getElementById("model-diff-panel")?.classList.contains("hidden")) {
     renderModelDiffPanel(
       diffExcelModels(state.modelDiffInputs.prior, state.modelDiffInputs.current, {
+        materialityMicro: state.materialityMicro,
+        materialityBps: state.materialityBps,
+      }),
+    );
+  }
+  if (state.pdfDiffInputs && !document.getElementById("pdf-diff-panel")?.classList.contains("hidden")) {
+    renderPdfDiffPanel(
+      diffPdfFinancials(state.pdfDiffInputs.prior, state.pdfDiffInputs.current, {
         materialityMicro: state.materialityMicro,
         materialityBps: state.materialityBps,
       }),
@@ -2060,10 +2144,15 @@ function resetByodSessionState(): void {
   state.binderReport = null;
   state.modelDiffReport = null;
   state.modelDiffInputs = null;
+  state.pdfDiffReport = null;
+  state.pdfDiffInputs = null;
   document.getElementById("binder-panel")?.classList.add("hidden");
   document.getElementById("model-diff-panel")?.classList.add("hidden");
   document.getElementById("export-model-diff-xlsx-btn")?.classList.add("hidden");
   document.getElementById("copy-model-diff-memo-btn")?.classList.add("hidden");
+  document.getElementById("pdf-diff-panel")?.classList.add("hidden");
+  document.getElementById("export-pdf-diff-xlsx-btn")?.classList.add("hidden");
+  document.getElementById("copy-pdf-diff-memo-btn")?.classList.add("hidden");
   state.xlsxRowWindowStart = 1;
   state.xlsxColWindowStart = 1;
   state.signOffs = [];
@@ -2440,6 +2529,141 @@ function wireEvents(): void {
       if (raw !== "" && String(n) !== raw) inp.value = String(n);
       state.materialityBps = n;
       recomputeReportAndRender();
+    }
+  });
+
+  // v1.6.0: SOX / PCAOB Sign-Off Ledger CSV Export (formula-injection safe!)
+  document.getElementById("export-signoffs-csv-btn")?.addEventListener("click", () => {
+    if (!state.report) return;
+    const csv = buildSignOffLedgerCsv(state.report);
+    triggerDownload(
+      csv,
+      `Crossfoot_SignOff_Ledger_${state.report.pdfFileName.replace(/\.pdf$/i, "")}.csv`,
+      "text/csv;charset=utf-8",
+    );
+  });
+
+  // v1.6.0: PDF-to-PDF Financial Redline Diff UI (Draft v1 -> Printer Proof v2)
+  document.getElementById("open-pdf-diff-btn")?.addEventListener("click", () => {
+    document.getElementById("pdf-diff-panel")?.classList.toggle("hidden");
+  });
+  document.getElementById("close-pdf-diff-btn")?.addEventListener("click", () => {
+    document.getElementById("pdf-diff-panel")?.classList.add("hidden");
+  });
+  document.getElementById("pdf-diff-v1-input")?.addEventListener("change", async (ev) => {
+    const inp = ev.target as HTMLInputElement;
+    const file = inp.files?.[0];
+    inp.value = "";
+    if (!file || !state.pdfModel) return;
+    if (file.size > MAX_PDF_UPLOAD_BYTES) {
+      showErrorBanner(`Prior PDF exceeds 50 MB safety limit (${(file.size / 1048576).toFixed(1)} MB).`);
+      return;
+    }
+    const seqSnap = loadSeq;
+    const diffSeq = ++pdfDiffSeq;
+    // RT6-14: Apply active tableScaleOverrides to current PDF model before redlining!
+    const curPdfSnap = applyTableScaleOverrides(state.pdfModel, state.tableScaleOverrides, state.roundingMode);
+    try {
+      const bytes = new Uint8Array(await file.arrayBuffer());
+      const v1Model = await extractPdfFinancials(bytes, pdfjsLib as unknown as PdfJsModuleLike, {
+        fileName: file.name,
+        locale: "AUTO",
+        roundingMode: state.roundingMode,
+      });
+      if (seqSnap !== loadSeq || diffSeq !== pdfDiffSeq) return;
+      state.pdfDiffInputs = { prior: v1Model, current: curPdfSnap };
+      const diff = diffPdfFinancials(v1Model, curPdfSnap, {
+        materialityMicro: state.materialityMicro,
+        materialityBps: state.materialityBps,
+      });
+      hideErrorBanner();
+      renderPdfDiffPanel(diff);
+    } catch (err) {
+      if (seqSnap !== loadSeq || diffSeq !== pdfDiffSeq) return;
+      showErrorBanner(`PDF Redline Diff failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  });
+  document.getElementById("demo-pdf-diff-btn")?.addEventListener("click", async () => {
+    const seqSnap = loadSeq;
+    const diffSeq = ++pdfDiffSeq;
+    try {
+      const buildDraftPdf = async (title: string, rows: Array<[string, string]>) => {
+        const doc = await PDFDocument.create();
+        const page = doc.addPage([612, 792]);
+        const font = await doc.embedFont(StandardFonts.Helvetica);
+        const bold = await doc.embedFont(StandardFonts.HelveticaBold);
+        page.drawText(title, { x: 40, y: 740, size: 12, font: bold });
+        page.drawText("Line Item", { x: 40, y: 706, size: 10, font: bold });
+        page.drawText("Q4 2025", { x: 340, y: 706, size: 10, font: bold });
+        let y = 684;
+        for (const [l, v] of rows) {
+          page.drawText(l, { x: 40, y, size: 10, font });
+          page.drawText(v, { x: 340, y, size: 10, font });
+          y -= 20;
+        }
+        return new Uint8Array(await doc.save());
+      };
+      const v1Bytes = await buildDraftPdf("Meridian Cloud — Q4 2025 Draft v1 ($ in thousands)", [
+        ["Total Revenue", "$48,250"],
+        ["Cost of Revenue", "($12,500)"],
+        ["Operating Income", "$9,400"],
+      ]);
+      const v2Bytes = await buildDraftPdf("Meridian Cloud — Q4 2025 Printer Proof v2 ($ in thousands)", [
+        ["Total Revenue", "$48,250M"], // Planted 1,000x SCALE_CHANGED trap!
+        ["Cost of Revenue", "$12,500"], // Planted dropped-parens SIGN_FLIPPED trap!
+        ["Operating Income", "$9,100"], // Planted $300K VALUE_CHANGED trap!
+      ]);
+      const v1Model = await extractPdfFinancials(v1Bytes, pdfjsLib as unknown as PdfJsModuleLike, {
+        fileName: "Meridian_10Q_Draft_v1.pdf",
+        locale: "US",
+        roundingMode: state.roundingMode,
+      });
+      const v2Model = await extractPdfFinancials(v2Bytes, pdfjsLib as unknown as PdfJsModuleLike, {
+        fileName: "Meridian_10Q_Proof_v2.pdf",
+        locale: "US",
+        roundingMode: state.roundingMode,
+      });
+      if (seqSnap !== loadSeq || diffSeq !== pdfDiffSeq) return;
+      state.pdfDiffInputs = { prior: v1Model, current: v2Model };
+      const diff = diffPdfFinancials(v1Model, v2Model, {
+        materialityMicro: state.materialityMicro,
+        materialityBps: state.materialityBps,
+      });
+      hideErrorBanner();
+      renderPdfDiffPanel(diff);
+    } catch (err) {
+      if (seqSnap !== loadSeq || diffSeq !== pdfDiffSeq) return;
+      showErrorBanner(`Demo PDF Redline failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  });
+  document.getElementById("export-pdf-diff-xlsx-btn")?.addEventListener("click", () => {
+    if (!state.pdfDiffReport) return;
+    try {
+      triggerDownload(
+        exportPdfDiffXlsx(state.pdfDiffReport),
+        `Crossfoot_PDF_Redline_${state.pdfDiffReport.currentFileName.replace(/\.pdf$/i, "")}.xlsx`,
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      );
+    } catch (err) {
+      showErrorBanner(`PDF Redline .xlsx export failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  });
+  document.getElementById("copy-pdf-diff-memo-btn")?.addEventListener("click", async () => {
+    if (!state.pdfDiffReport) return;
+    const md = buildPdfDiffMarkdown(state.pdfDiffReport);
+    let copied = false;
+    try {
+      await navigator.clipboard.writeText(md);
+      copied = true;
+    } catch {
+      triggerDownload(md, "Crossfoot_PDF_Redline.md", "text/markdown");
+    }
+    const btn = document.getElementById("copy-pdf-diff-memo-btn");
+    if (btn) {
+      btn.textContent = copied ? "Redline Copied ✓" : "Saved .md";
+      setTimeout(() => {
+        btn.textContent = "Copy Redline Memo";
+      }, 2000);
     }
   });
 

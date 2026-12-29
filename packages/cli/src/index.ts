@@ -23,9 +23,12 @@ import {
   buildExecutiveMemoMarkdown,
   buildModelDiffMarkdown,
   buildOfflineReviewerHtml,
+  buildPdfDiffMarkdown,
+  buildSignOffLedgerCsv,
   computeRolloverDiff,
   decryptWorkpaperPack,
   diffExcelModels,
+  diffPdfFinancials,
   encryptWorkpaperPack,
   formatMicroMoney,
   parseMappingRecipeJson,
@@ -40,6 +43,7 @@ import {
   exportBinderAuditedXlsx,
   exportBinderAuditedXlsxFromModel,
   exportModelDiffXlsx,
+  exportPdfDiffXlsx,
   exportSurgicalAuditedXlsx,
   parseCsvWorkbook,
   parseXlsxBytes,
@@ -122,6 +126,7 @@ const VALUE_FLAGS = new Set([
   "out-pdf",
   "out-html",
   "out-memo",
+  "out-signoffs",
   "out-enc",
   "key-out",
   "prior-pdf",
@@ -197,6 +202,7 @@ Usage:
     --out-pdf <path.pdf>       Write Tickmarked PDF + Partner Exception Memo
     --out-html <path.html>     Write single-file Offline Reviewer HTML bundle
     --out-memo <path.md>       Write Board/Slack Markdown Exception Memo
+    --out-signoffs <path.csv>  Write SOX/PCAOB Sign-Off Ledger template CSV (formula-injection safe)
     --out-enc <path.cfoot.enc> Write AES-256-GCM encrypted pack (prints #k=... to stderr)
     --key-out <path.key>       Write #k=... key to a 0600 file instead of stderr
     --json                     Output full structured JSON report to stdout
@@ -210,6 +216,10 @@ Usage:
   crossfoot diff <model_v1.xlsx|csv> <model_v2.xlsx|csv>
     [--materiality <$>] [--materiality-bps <bps>] [--out-xlsx <path.xlsx>] [--out-memo <path.md>]
     [--json] [--fail-on-red]
+
+  crossfoot pdf-diff <draft_v1.pdf> <proof_v2.pdf>
+    [--materiality <$>] [--materiality-bps <bps>] [--rounding <mode>] [--locale <AUTO|US|EU>]
+    [--out-xlsx <path.xlsx>] [--out-memo <path.md>] [--json] [--fail-on-red]
 
   crossfoot rollover --prior-pdf <p1> --prior-xlsx <x1> --pdf <p2> --xlsx <x2>
     [--materiality <$>] [--materiality-bps <bps>] [--json] [--fail-on-red]
@@ -308,6 +318,56 @@ export async function runCli(argv: string[]): Promise<number> {
     return 1;
   }
   const materialityBps = Number(matBpsStr);
+
+  if (cmd === "pdf-diff") {
+    const ALLOWED_PDF_DIFF_FLAGS = new Set([
+      "materiality",
+      "materiality-bps",
+      "rounding",
+      "locale",
+      "out-xlsx",
+      "out-memo",
+      "json",
+      "fail-on-red",
+    ]);
+    for (const fk of flags.keys()) {
+      if (!ALLOWED_PDF_DIFF_FLAGS.has(fk)) {
+        console.error(`Unsupported flag '--${fk}' for 'crossfoot pdf-diff'.`);
+        return 1;
+      }
+    }
+    const v1Path = positionals[0];
+    const v2Path = positionals[1];
+    if (!v1Path || !v2Path || positionals.length > 2) {
+      console.error("Usage: crossfoot pdf-diff <draft_v1.pdf> <proof_v2.pdf> [--materiality <$>] [--materiality-bps <bps>] [--out-xlsx <path>] [--out-memo <path>] [--json] [--fail-on-red]");
+      return 1;
+    }
+    const outXlsx = flags.get("out-xlsx");
+    const outMemo = flags.get("out-memo");
+    if (typeof outXlsx === "string") assertNotOverwritingInputs(outXlsx, [v1Path, v2Path]);
+    if (typeof outMemo === "string") assertNotOverwritingInputs(outMemo, [v1Path, v2Path]);
+    if (typeof outXlsx === "string" && typeof outMemo === "string" && canonicalPath(outXlsx) === canonicalPath(outMemo)) {
+      console.error("Error: --out-xlsx and --out-memo must point to distinct file paths.");
+      return 1;
+    }
+
+    const b1 = readBoundedFile(v1Path, MAX_PDF_BYTES, `PDF (${v1Path})`);
+    const b2 = readBoundedFile(v2Path, MAX_PDF_BYTES, `PDF (${v2Path})`);
+    const p1 = await extractPdfFinancials(b1, pdfjs, { fileName: basename(v1Path), locale: rawLocale, roundingMode: rawRounding });
+    const p2 = await extractPdfFinancials(b2, pdfjs, { fileName: basename(v2Path), locale: rawLocale, roundingMode: rawRounding });
+    const diff = diffPdfFinancials(p1, p2, { materialityMicro, materialityBps });
+
+    // RT6-03: Surface scanned/low-text PDF warnings prominently on stderr!
+    for (const w of diff.warnings) console.error(`WARNING: ${w}`);
+    if (typeof outXlsx === "string") writeFileSync(outXlsx, exportPdfDiffXlsx(diff));
+    if (typeof outMemo === "string") writeFileSync(outMemo, buildPdfDiffMarkdown(diff), "utf-8");
+    if (flags.get("json")) {
+      console.log(JSON.stringify(diff, (_k, v) => (typeof v === "bigint" ? v.toString() : v), 2));
+    } else {
+      console.log(buildPdfDiffMarkdown(diff));
+    }
+    return flags.get("fail-on-red") && (diff.summary.redCount > 0 || diff.warnings.length > 0) ? 2 : 0;
+  }
 
   if (cmd === "diff") {
     const ALLOWED_DIFF_FLAGS = new Set([
@@ -539,7 +599,7 @@ export async function runCli(argv: string[]): Promise<number> {
       recipe = parsed;
     }
 
-    const outPaths = ["out-xlsx", "out-pdf", "out-html", "out-memo", "out-enc", "key-out"]
+    const outPaths = ["out-xlsx", "out-pdf", "out-html", "out-memo", "out-signoffs", "out-enc", "key-out"]
       .map((k) => flags.get(k))
       .filter((v): v is string => typeof v === "string");
     for (const op of outPaths) assertNotOverwritingInputs(op, inputPaths);
@@ -585,6 +645,10 @@ export async function runCli(argv: string[]): Promise<number> {
     const outMemo = flags.get("out-memo");
     if (typeof outMemo === "string") {
       writeFileSync(outMemo, buildExecutiveMemoMarkdown(report), "utf-8");
+    }
+    const outSignOffs = flags.get("out-signoffs");
+    if (typeof outSignOffs === "string") {
+      writeFileSync(outSignOffs, buildSignOffLedgerCsv(report), "utf-8");
     }
 
     const outEnc = flags.get("out-enc");

@@ -3,7 +3,7 @@
  * Rounding-Interval Proofs, PDF Spatial Geometry, XLSX AST Audit & Tie-Out.
  */
 
-export const CROSSFOOT_VERSION = "1.5.0";
+export const CROSSFOOT_VERSION = "1.6.0";
 
 /** Fixed-point BigInt scale: 1.000000 = 1_000_000n micro-units (zero IEEE-754 drift). */
 export const DECIMAL_SCALE = 1_000_000n;
@@ -443,6 +443,62 @@ export interface ModelDiffReport {
     totalAbsDeltaMicro: bigint;
   };
   items: ModelDiffItem[];
+  elapsedMs: number;
+}
+
+export type PdfDiffKind =
+  | "SIGN_FLIPPED"
+  | "SCALE_CHANGED"
+  | "FOOTING_REGRESSION"
+  | "VALUE_CHANGED"
+  | "LINE_REMOVED"
+  | "LINE_ADDED";
+
+export interface PdfDiffItem {
+  id: string;
+  severity: AuditSeverity;
+  kind: PdfDiffKind;
+  label: string;
+  period?: string;
+  priorPage?: number;
+  currentPage?: number;
+  priorRaw?: string;
+  currentRaw?: string;
+  priorValueMicro?: bigint;
+  currentValueMicro?: bigint;
+  deltaMicro?: bigint;
+  deltaBps?: number;
+  summary: string;
+}
+
+export interface PdfDiffReport {
+  toolVersion: string;
+  generatedAtIso: string;
+  priorFileName: string;
+  priorSha256Hex: string;
+  currentFileName: string;
+  currentSha256Hex: string;
+  materialityMicro: bigint;
+  materialityBps: number;
+  truncated: boolean;
+  /** RT6-03: Surface scanned / low-text / broken-CMap warnings instead of silent false-green 0 diffs! */
+  priorScannedPages: number[];
+  currentScannedPages: number[];
+  warnings: string[];
+  summary: {
+    totalChanges: number;
+    redCount: number;
+    amberCount: number;
+    greenCount: number;
+    signFlippedCount: number;
+    scaleChangedCount: number;
+    valueChangedCount: number;
+    footingRegressionCount: number;
+    linesAddedCount: number;
+    linesRemovedCount: number;
+    totalAbsDeltaMicro: bigint;
+  };
+  items: PdfDiffItem[];
   elapsedMs: number;
 }
 

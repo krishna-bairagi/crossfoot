@@ -55,7 +55,7 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
     expect(wb.unsupportedFormulaCount).toBe(1);
   });
 
-  test("50 financial Excel functions + surgical OOXML byte-preservation verified (with live LibreOffice Calc parity when installed)", async () => {
+  test("60 financial Excel functions + surgical OOXML byte-preservation verified (with live LibreOffice Calc parity when installed)", async () => {
     const dir = mkdtempSync(join(tmpdir(), "cf-lo-oracle-"));
     try {
       const rawBytes = buildCleanXlsxBytes([
@@ -123,6 +123,16 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
             ["XIRR", { formula: "=XIRR(Data!E2:E5,Data!F2:F5)" }],
             ["PERCENTILE_INC", { formula: "=PERCENTILE.INC(Data!C2:C5,0.75)" }],
             ["RANK_EQ", { formula: "=RANK.EQ(950,Data!C2:C5,0)" }],
+            ["CUMIPMT", { formula: "=CUMIPMT(0.09/12,360,125000,1,12,0)" }],
+            ["CUMPRINC", { formula: "=CUMPRINC(0.09/12,360,125000,1,12,0)" }],
+            ["EFFECT", { formula: "=EFFECT(0.0525,4)" }],
+            ["NOMINAL", { formula: "=NOMINAL(0.0535426673707582,4)" }],
+            ["MIRR", { formula: "=MIRR(Data!E2:E5,0.1,0.12)" }],
+            ["PERCENTILE_EXC", { formula: "=PERCENTILE.EXC(Data!C2:C5,0.5)" }],
+            ["QUARTILE_INC", { formula: "=QUARTILE.INC(Data!C2:C5,3)" }],
+            ["SUMSQ", { formula: "=SUMSQ(Data!D2:D5)" }],
+            ["COVARIANCE_S", { formula: "=COVARIANCE.S(Data!C2:C5,Data!D2:D5)" }],
+            ["CORREL", { formula: "=CORREL(Data!C2:C5,Data!D2:D5)" }],
           ],
         },
       ]);
@@ -182,6 +192,16 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
         49: 0.9707481581088262, // XIRR(-1000@0, 400@90d, 500@181d, 600@365d)
         50: 1012.5, // PERCENTILE.INC([400, 850, 950, 1200], 0.75)
         51: 2, // RANK.EQ(950, [1200, 850, 950, 400], 0)
+        52: -11215.342881128317, // CUMIPMT(0.09/12, 360, 125000, 1, 12, 0)
+        53: -853.9963730433963, // CUMPRINC(0.09/12, 360, 125000, 1, 12, 0)
+        54: Math.pow(1 + 0.0525 / 4, 4) - 1, // EFFECT(0.0525, 4)
+        55: 0.0525, // NOMINAL(EFFECT(0.0525, 4), 4)
+        56: Math.pow((400 * 1.12 * 1.12 + 500 * 1.12 + 600) / 1000, 1 / 3) - 1, // MIRR([-1000,400,500,600], 0.1, 0.12)
+        57: 900, // PERCENTILE.EXC([400, 850, 950, 1200], 0.5)
+        58: 1012.5, // QUARTILE.INC([400, 850, 950, 1200], 3)
+        59: 30, // SUMSQ(2, 3, 1, 4) = 4+9+1+16 = 30
+        60: -1000 / 3, // COVARIANCE.S([1200,850,950,400], [2,3,1,4]) = -1000 / 3 = -333.333333...
+        61: -1000 / Math.sqrt(335000 * 5), // CORREL
       };
 
       const parsedLocal = await parseXlsxBytes(rawBytes, "local.xlsx");
@@ -231,7 +251,7 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
         expect(existsSync(loOutPath)).toBe(true);
         const parsedLo = await parseXlsxBytes(new Uint8Array(readFileSync(loOutPath)), "lo_recalc.xlsx");
         const modelSheet = parsedLo.sheets.find((s) => s.name === "Model")!;
-        for (let r = 2; r <= 51; r++) {
+        for (let r = 2; r <= 61; r++) {
           const cell = modelSheet.cells.get(`B${r}`)!;
           if (cell.staleCheckStatus !== "OK" || typeof cell.cachedValue !== "number" || typeof cell.evaluatedValue !== "number") {
             throw new Error(

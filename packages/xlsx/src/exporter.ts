@@ -17,6 +17,7 @@ import {
   type BinderAuditReport,
   type CrossfootReport,
   type ModelDiffReport,
+  type PdfDiffReport,
   type XlsxWorkbookModel,
 } from "@crossfoot/core";
 import { formatCellAddress } from "./formula.ts";
@@ -48,7 +49,7 @@ export interface SimpleSheetInput {
   rows: Array<Array<SimpleCellInput | string | number | null>>;
 }
 
-// RT4-01 & v1.5.0: Include Excel 2010+ STDEV.S, VAR.S, PERCENTILE.INC, RANK.EQ in ECMA-376 `_xlfn.` future-function table!
+// RT4-01 & v1.5.0 & v1.6.0: Include Excel 2010+ future functions in ECMA-376 `_xlfn.` table!
 const XLFN_FUTURE_FNS = new Set([
   "IFS",
   "XLOOKUP",
@@ -60,7 +61,11 @@ const XLFN_FUTURE_FNS = new Set([
   "STDEV.S",
   "VAR.S",
   "PERCENTILE.INC",
+  "PERCENTILE.EXC",
+  "QUARTILE.INC",
   "RANK.EQ",
+  "COVARIANCE.S",
+  "COVARIANCE.P",
 ]);
 const XLWS_FUTURE_FNS = new Set(["FILTER", "SORT", "UNIQUE"]);
 
@@ -769,4 +774,56 @@ export function exportModelDiffXlsx(diff: ModelDiffReport): Uint8Array {
     ...dataRows,
   ];
   return buildCleanXlsxBytes([{ name: "_Crossfoot_Model_Diff", rows }]);
+}
+
+/** v1.6.0: Export a standalone PDF-to-PDF Financial Redline Diff `.xlsx` workbook with live `=COUNTIF` KPIs, FOOTING_REGRESSION KPI, SHA-256 & scanned-PDF warnings (RT6-03 & RT6-15)! */
+export function exportPdfDiffXlsx(diff: PdfDiffReport): Uint8Array {
+  const dataRows: SimpleSheetInput["rows"] = diff.items.map((it) => [
+    it.id,
+    it.severity,
+    it.kind,
+    it.label,
+    it.period ?? "",
+    it.priorRaw ? `p.${it.priorPage ?? "?"}: ${it.priorRaw}` : "",
+    it.currentRaw ? `p.${it.currentPage ?? "?"}: ${it.currentRaw}` : "",
+    it.deltaMicro !== undefined ? formatMicroMoney(it.deltaMicro, { currencySymbol: "" }) : "",
+    it.deltaBps !== undefined ? `${(it.deltaBps / 100).toFixed(2)}%` : "",
+    it.summary,
+  ]);
+  const lastRow = 4 + dataRows.length;
+  const emittedRed = diff.items.filter((i) => i.severity === "RED").length;
+  const emittedSigns = diff.items.filter((i) => i.kind === "SIGN_FLIPPED").length;
+  const emittedScales = diff.items.filter((i) => i.kind === "SCALE_CHANGED").length;
+  const emittedFootings = diff.items.filter((i) => i.kind === "FOOTING_REGRESSION").length;
+
+  const rows: SimpleSheetInput["rows"] = [
+    [
+      "Crossfoot PDF-to-PDF Financial Redline Diff",
+      `v${diff.toolVersion}`,
+      "Prior (v1):",
+      `${diff.priorFileName} (${diff.priorSha256Hex.slice(0, 12)})`,
+      "Current (v2):",
+      `${diff.currentFileName} (${diff.currentSha256Hex.slice(0, 12)})`,
+      `Policy: ${formatMicroMoney(diff.materialityMicro)} / ${diff.materialityBps} bps`,
+      diff.warnings.length > 0
+        ? `WARNING: ${diff.warnings.join(" | ")}`
+        : diff.truncated
+          ? `TRUNCATED: top ${diff.items.length} of ${diff.summary.totalChanges}`
+          : "",
+    ],
+    [
+      "High-Risk (RED)",
+      lastRow >= 5 ? { formula: `=COUNTIF(B5:B${lastRow},"RED")`, cachedValue: emittedRed } : 0,
+      "Sign Flips",
+      lastRow >= 5 ? { formula: `=COUNTIF(C5:C${lastRow},"SIGN_FLIPPED")`, cachedValue: emittedSigns } : 0,
+      "Scale Shifts",
+      lastRow >= 5 ? { formula: `=COUNTIF(C5:C${lastRow},"SCALE_CHANGED")`, cachedValue: emittedScales } : 0,
+      "Footing Regressions",
+      lastRow >= 5 ? { formula: `=COUNTIF(C5:C${lastRow},"FOOTING_REGRESSION")`, cachedValue: emittedFootings } : 0,
+    ],
+    [],
+    ["ID", "Severity", "Kind", "Line Item", "Period", "v1 (Prior)", "v2 (Current)", "Delta", "Delta %", "Summary"],
+    ...dataRows,
+  ];
+  return buildCleanXlsxBytes([{ name: "_Crossfoot_PDF_Diff", rows }]);
 }

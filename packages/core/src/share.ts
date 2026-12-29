@@ -591,3 +591,148 @@ export function buildExecutiveMemoMarkdown(report: CrossfootReport): string {
   lines.push(`_Generated locally by Crossfoot v${report.toolVersion} (zero-upload verification; automated tie-out, not a GAAP audit opinion)._`);
   return lines.join("\n");
 }
+
+/**
+ * CSV Formula-Injection-Safe Cell Escaper (OWASP CSV Injection Prevention — RT6-02 hardened!).
+ * Normalizes bare `\r`, `\n`, `\u2028`, `\u2029` to spaces (preventing unquoted row splitting!) and
+ * prefixes cells starting with `=`, `+`, `-`, `@` (after ASCII or Unicode whitespace) or leading `\t`/`\r` with `'`.
+ */
+function escCsvSafe(raw: string): string {
+  let clean = raw
+    .replace(/[\x00-\x08\x0B\x0C\x0E-\x1F]/g, "")
+    .replace(/[\r\n\u2028\u2029]+/g, " ");
+  if (/^[\s\u00A0\u2000-\u200B\uFEFF]*[=+\-@]/.test(clean) || /^[\t\r]/.test(raw)) {
+    clean = `'${clean}`;
+  }
+  if (/[",]/.test(clean)) {
+    return `"${clean.replace(/"/g, '""')}"`;
+  }
+  return clean;
+}
+
+/**
+ * v1.6.0: SOX / PCAOB Audit Workpaper Sign-Off Ledger CSV Exporter (RT6-02 & RT6-13 hardened!).
+ * Prepends UTF-8 BOM (`\uFEFF`) for lossless desktop Excel opening (`€`/`≥`/`✓`), neutralizes CSV formula
+ * injection, and preserves any orphaned sign-offs as `ORPHANED_SIGNOFF` rows!
+ */
+export function buildSignOffLedgerCsv(report: CrossfootReport): string {
+  const signOffMap = new Map<string, ReviewerSignOff>();
+  for (const s of report.signOffs) signOffMap.set(s.findingId, s);
+  const matchedSignOffIds = new Set<string>();
+
+  const header = [
+    "Finding_ID",
+    "Category",
+    "Severity",
+    "Classification",
+    "Line_Item",
+    "Period",
+    "PDF_Page",
+    "PDF_Value",
+    "Excel_Ref",
+    "Proof_Summary",
+    "SignOff_Decision",
+    "Reviewer_Initials",
+    "SignOff_Note",
+    "SignOff_Timestamp_ISO",
+    "PDF_SHA256",
+    "XLSX_SHA256",
+  ].join(",");
+
+  const rows: string[] = [header];
+  const pushRow = (cols: string[]) => rows.push(cols.map(escCsvSafe).join(","));
+
+  for (const t of report.tieOuts) {
+    const so = signOffMap.get(t.id);
+    if (so) matchedSignOffIds.add(t.id);
+    pushRow([
+      t.id,
+      "TIE_OUT",
+      t.severity,
+      t.classification,
+      t.label,
+      t.period ?? "",
+      String(t.pdfPage),
+      t.pdfRaw,
+      t.excelSheet && t.excelAddress ? `${t.excelSheet}!${t.excelAddress}` : "",
+      t.proofSummary,
+      so?.decision ?? "PENDING",
+      so?.initials ?? "",
+      so?.note ?? "",
+      so?.timestampIso ?? "",
+      report.pdfSha256Hex,
+      report.xlsxSha256Hex,
+    ]);
+  }
+
+  for (const f of report.footingChecks) {
+    const so = signOffMap.get(f.id);
+    if (so) matchedSignOffIds.add(f.id);
+    pushRow([
+      f.id,
+      "PDF_FOOTING",
+      f.severity,
+      f.kind,
+      f.title,
+      "",
+      String(f.page),
+      formatMicroMoney(f.reportedTotalMicro),
+      "",
+      f.proofSummary,
+      so?.decision ?? "PENDING",
+      so?.initials ?? "",
+      so?.note ?? "",
+      so?.timestampIso ?? "",
+      report.pdfSha256Hex,
+      report.xlsxSha256Hex,
+    ]);
+  }
+
+  for (const x of report.xlsxFindings) {
+    const so = signOffMap.get(x.id);
+    if (so) matchedSignOffIds.add(x.id);
+    pushRow([
+      x.id,
+      "EXCEL_AST",
+      x.severity,
+      x.kind,
+      x.rowLabel || x.title,
+      "",
+      "",
+      x.formula ?? "",
+      `${x.sheet}!${x.address}`,
+      x.detail,
+      so?.decision ?? "PENDING",
+      so?.initials ?? "",
+      so?.note ?? "",
+      so?.timestampIso ?? "",
+      report.pdfSha256Hex,
+      report.xlsxSha256Hex,
+    ]);
+  }
+
+  // RT6-13: Never silently drop orphaned sign-offs from prior rounding/scale states!
+  for (const so of report.signOffs) {
+    if (matchedSignOffIds.has(so.findingId)) continue;
+    pushRow([
+      so.findingId,
+      "ORPHANED_SIGNOFF",
+      "AMBER",
+      "PRIOR_FINDING_REMOVED",
+      "(Finding no longer present under current policy/document state)",
+      "",
+      "",
+      "",
+      "",
+      "Preserved reviewer sign-off audit trail entry",
+      so.decision,
+      so.initials,
+      so.note,
+      so.timestampIso,
+      report.pdfSha256Hex,
+      report.xlsxSha256Hex,
+    ]);
+  }
+
+  return "\uFEFF" + rows.join("\r\n") + "\r\n";
+}

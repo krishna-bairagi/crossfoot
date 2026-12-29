@@ -1888,6 +1888,305 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       }
       return { status: "OK", value: rank };
     }
+    case "CUMIPMT":
+    case "CUMPRINC": {
+      if (args.length < 6) return { status: "ERROR", errorCode: "#VALUE!" };
+      const evals = args.slice(0, 6).map((a) => evaluateAst(a, ctx));
+      for (const e of evals) if (e.status !== "OK") return e;
+      const [rate, nperRaw, pv, startRaw, endRaw, typeRaw] = evals.map((e) => toArithNum(e.value));
+      if (
+        Number.isNaN(rate!) ||
+        Number.isNaN(nperRaw!) ||
+        Number.isNaN(pv!) ||
+        Number.isNaN(startRaw!) ||
+        Number.isNaN(endRaw!) ||
+        Number.isNaN(typeRaw!)
+      ) {
+        return { status: "ERROR", errorCode: "#VALUE!" };
+      }
+      const nper = Math.trunc(nperRaw!);
+      const start = Math.trunc(startRaw!);
+      const end = Math.trunc(endRaw!);
+      const pType = typeRaw!;
+      if (
+        rate! <= 0 ||
+        nper < 1 ||
+        pv! <= 0 ||
+        start < 1 ||
+        end < 1 ||
+        start > end ||
+        end > nper ||
+        (pType !== 0 && pType !== 1)
+      ) {
+        return { status: "ERROR", errorCode: "#NUM!" };
+      }
+      // RT6-01: O(1) exact cancellation-free closed form using negative exponents (ZERO O(N) DoS & ZERO exponential cancellation!)
+      const L = Math.log1p(rate!);
+      const negExm1N = -Math.expm1(-nper * L);
+      if (!Number.isFinite(negExm1N) || negExm1N === 0) return { status: "ERROR", errorCode: "#NUM!" };
+      const pmtSafe = (-pv! * rate!) / negExm1N / (1 + rate! * pType);
+      if (!Number.isFinite(pmtSafe)) return { status: "ERROR", errorCode: "#NUM!" };
+
+      const princType0 = (pvN: number, len: number, s: number, e: number): number => {
+        const exm1Len = Math.expm1(-len * L);
+        if (exm1Len === 0) return NaN;
+        return (pvN * Math.exp((e - len) * L) * -Math.expm1(-(e - s + 1) * L)) / exm1Len;
+      };
+
+      let cumPrinc: number;
+      if (pType === 0) {
+        cumPrinc = princType0(pv!, nper, start, end);
+      } else if (end === 1) {
+        return { status: "OK", value: fn === "CUMIPMT" ? 0 : pmtSafe };
+      } else {
+        const p2 = princType0(pv! + pmtSafe, nper - 1, start === 1 ? 1 : start - 1, end - 1);
+        cumPrinc = start === 1 ? pmtSafe + p2 : p2;
+      }
+      const total = fn === "CUMIPMT" ? (end - start + 1) * pmtSafe - cumPrinc : cumPrinc;
+      return Number.isFinite(total) ? { status: "OK", value: total } : { status: "ERROR", errorCode: "#NUM!" };
+    }
+    case "EFFECT": {
+      if (args.length < 2) return { status: "ERROR", errorCode: "#VALUE!" };
+      const nomRes = evaluateAst(args[0]!, ctx);
+      if (nomRes.status !== "OK") return nomRes;
+      const nRes = evaluateAst(args[1]!, ctx);
+      if (nRes.status !== "OK") return nRes;
+      const nom = toArithNum(nomRes.value);
+      const nRaw = toArithNum(nRes.value);
+      if (Number.isNaN(nom) || Number.isNaN(nRaw)) return { status: "ERROR", errorCode: "#VALUE!" };
+      const n = Math.trunc(nRaw);
+      if (nom <= 0 || n < 1) return { status: "ERROR", errorCode: "#NUM!" };
+      const res = Math.expm1(n * Math.log1p(nom / n));
+      return Number.isFinite(res) ? { status: "OK", value: res } : { status: "ERROR", errorCode: "#NUM!" };
+    }
+    case "NOMINAL": {
+      if (args.length < 2) return { status: "ERROR", errorCode: "#VALUE!" };
+      const effRes = evaluateAst(args[0]!, ctx);
+      if (effRes.status !== "OK") return effRes;
+      const nRes = evaluateAst(args[1]!, ctx);
+      if (nRes.status !== "OK") return nRes;
+      const eff = toArithNum(effRes.value);
+      const nRaw = toArithNum(nRes.value);
+      if (Number.isNaN(eff) || Number.isNaN(nRaw)) return { status: "ERROR", errorCode: "#VALUE!" };
+      const n = Math.trunc(nRaw);
+      if (eff <= 0 || n < 1) return { status: "ERROR", errorCode: "#NUM!" };
+      const res = n * Math.expm1(Math.log1p(eff) / n);
+      return Number.isFinite(res) ? { status: "OK", value: res } : { status: "ERROR", errorCode: "#NUM!" };
+    }
+    case "MIRR": {
+      if (args.length < 3) return { status: "ERROR", errorCode: "#VALUE!" };
+      const cfs = collectNums([args[0]!]);
+      if (cfs.status !== "OK") return cfs;
+      const finRes = evaluateAst(args[1]!, ctx);
+      if (finRes.status !== "OK") return finRes;
+      const reinvRes = evaluateAst(args[2]!, ctx);
+      if (reinvRes.status !== "OK") return reinvRes;
+      const finRate = toArithNum(finRes.value);
+      const reinvRate = toArithNum(reinvRes.value);
+      if (Number.isNaN(finRate) || Number.isNaN(reinvRate)) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (finRate <= -1 || reinvRate <= -1 || cfs.nums.length < 2) return { status: "ERROR", errorCode: "#DIV/0!" };
+      // RT6-11: Log-sum-exp overflow-free MIRR for arbitrarily long schedules!
+      const n = cfs.nums.length;
+      const logReinv = Math.log1p(reinvRate);
+      const logFin = Math.log1p(finRate);
+      const posLogs: number[] = [];
+      const negLogs: number[] = [];
+      for (let i = 0; i < n; i++) {
+        const v = cfs.nums[i]!;
+        if (v > 0) {
+          posLogs.push(Math.log(v) + (n - 1 - i) * logReinv);
+        } else if (v < 0) {
+          negLogs.push(Math.log(-v) - i * logFin);
+        }
+      }
+      if (posLogs.length === 0 || negLogs.length === 0) return { status: "ERROR", errorCode: "#DIV/0!" };
+      const logSumExp = (arr: number[]): number => {
+        let m = -Infinity;
+        for (const x of arr) if (x > m) m = x;
+        let s = 0;
+        for (const x of arr) s += Math.exp(x - m);
+        return m + Math.log(s);
+      };
+      const logFvPos = logSumExp(posLogs);
+      const logAbsPvNeg = logSumExp(negLogs);
+      const res = Math.expm1((logFvPos - logAbsPvNeg) / (n - 1));
+      return Number.isFinite(res) ? { status: "OK", value: res } : { status: "ERROR", errorCode: "#NUM!" };
+    }
+    case "PERCENTILE.EXC": {
+      if (args.length < 2) return { status: "ERROR", errorCode: "#VALUE!" };
+      const nums: number[] = [];
+      const a0 = args[0]!;
+      if (a0.kind === "range" || a0.kind === "ref") {
+        const r = collectRangeCells(a0, ctx);
+        if (r.status !== "OK") return r;
+        for (const v of r.values) {
+          if (typeof v === "number" && Number.isFinite(v)) nums.push(v);
+        }
+      } else {
+        const r = evaluateAst(a0, ctx);
+        if (r.status !== "OK") return r;
+        const n = toArithNum(r.value);
+        if (Number.isNaN(n)) return { status: "ERROR", errorCode: "#VALUE!" };
+        nums.push(n);
+      }
+      const kRes = evaluateAst(args[1]!, ctx);
+      if (kRes.status !== "OK") return kRes;
+      const k = toArithNum(kRes.value);
+      if (Number.isNaN(k)) return { status: "ERROR", errorCode: "#VALUE!" };
+      // RT6-12: Strict domain bounds 1/(n+1) <= k <= n/(n+1) (only 2*EPSILON float noise tolerance!)
+      const n = nums.length;
+      const eps = Number.EPSILON * 2;
+      if (n < 1 || k <= 0 || k >= 1 || k < 1 / (n + 1) - eps || k > n / (n + 1) + eps) {
+        return { status: "ERROR", errorCode: "#NUM!" };
+      }
+      const sorted = [...nums].sort((a, b) => a - b);
+      const pos = Math.max(0, Math.min(n - 1, k * (n + 1) - 1));
+      const lo = Math.floor(pos);
+      const hi = Math.ceil(pos);
+      const val = sorted[lo]! + (pos - lo) * (sorted[hi]! - sorted[lo]!);
+      return Number.isFinite(val) ? { status: "OK", value: val } : { status: "ERROR", errorCode: "#NUM!" };
+    }
+    case "QUARTILE":
+    case "QUARTILE.INC": {
+      if (args.length < 2) return { status: "ERROR", errorCode: "#VALUE!" };
+      const nums: number[] = [];
+      const a0 = args[0]!;
+      if (a0.kind === "range" || a0.kind === "ref") {
+        const r = collectRangeCells(a0, ctx);
+        if (r.status !== "OK") return r;
+        for (const v of r.values) {
+          if (typeof v === "number" && Number.isFinite(v)) nums.push(v);
+        }
+      } else {
+        const r = evaluateAst(a0, ctx);
+        if (r.status !== "OK") return r;
+        const n = toArithNum(r.value);
+        if (Number.isNaN(n)) return { status: "ERROR", errorCode: "#VALUE!" };
+        nums.push(n);
+      }
+      const qRes = evaluateAst(args[1]!, ctx);
+      if (qRes.status !== "OK") return qRes;
+      const qRaw = toArithNum(qRes.value);
+      if (Number.isNaN(qRaw)) return { status: "ERROR", errorCode: "#VALUE!" };
+      // RT6-06: Reject negative fractional quart (e.g. -0.5) BEFORE Math.trunc() turns -0.5 into -0!
+      if (nums.length === 0 || qRaw < 0 || qRaw > 4) return { status: "ERROR", errorCode: "#NUM!" };
+      const q = Math.trunc(qRaw);
+      const sorted = [...nums].sort((a, b) => a - b);
+      const pos = (q / 4) * (sorted.length - 1);
+      const lo = Math.floor(pos);
+      const hi = Math.ceil(pos);
+      const val = sorted[lo]! + (pos - lo) * (sorted[hi]! - sorted[lo]!);
+      return Number.isFinite(val) ? { status: "OK", value: val } : { status: "ERROR", errorCode: "#NUM!" };
+    }
+    case "SUMSQ": {
+      // RT6-12: Require at least 1 argument matching Excel SUMSQ() -> #VALUE!
+      if (args.length < 1) return { status: "ERROR", errorCode: "#VALUE!" };
+      let sum = 0;
+      for (const a of args) {
+        if (a.kind === "empty_arg") continue;
+        if (a.kind === "range" || a.kind === "ref") {
+          const r = collectRangeCells(a, ctx);
+          if (r.status !== "OK") return r;
+          for (const v of r.values) {
+            if (typeof v === "number" && Number.isFinite(v)) sum += v * v;
+          }
+        } else {
+          const r = evaluateAst(a, ctx);
+          if (r.status !== "OK") return r;
+          const n = toArithNum(r.value);
+          if (Number.isNaN(n)) return { status: "ERROR", errorCode: "#VALUE!" };
+          sum += n * n;
+        }
+      }
+      return Number.isFinite(sum) ? { status: "OK", value: sum } : { status: "ERROR", errorCode: "#NUM!" };
+    }
+    case "COVAR":
+    case "COVARIANCE.P":
+    case "COVARIANCE.S":
+    case "CORREL": {
+      if (args.length < 2) return { status: "ERROR", errorCode: "#VALUE!" };
+      // RT6-07: Validate exact 2D matrix dimensions (rows x cols) & use scaled two-pass to prevent 1e200 overflow!
+      const m1 = getRangeMatrix(args[0]!, ctx);
+      if (m1.status !== "OK") return m1;
+      const m2 = getRangeMatrix(args[1]!, ctx);
+      if (m2.status !== "OK") return m2;
+      if (
+        m1.matrix.length !== m2.matrix.length ||
+        (m1.matrix[0]?.length ?? 0) !== (m2.matrix[0]?.length ?? 0)
+      ) {
+        return { status: "ERROR", errorCode: "#N/A" };
+      }
+      const xs: number[] = [];
+      const ys: number[] = [];
+      for (let r = 0; r < m1.matrix.length; r++) {
+        const row1 = m1.matrix[r]!;
+        const row2 = m2.matrix[r]!;
+        for (let c = 0; c < row1.length; c++) {
+          const vx = row1[c];
+          const vy = row2[c];
+          if (typeof vx === "number" && Number.isFinite(vx) && typeof vy === "number" && Number.isFinite(vy)) {
+            xs.push(vx);
+            ys.push(vy);
+          }
+        }
+      }
+      const n = xs.length;
+      if (fn === "COVAR" || fn === "COVARIANCE.P") {
+        if (n < 1) return { status: "ERROR", errorCode: "#DIV/0!" };
+      } else {
+        if (n < 2) return { status: "ERROR", errorCode: "#DIV/0!" };
+      }
+      const maxX = Math.max(0, ...xs.map(Math.abs));
+      const maxY = Math.max(0, ...ys.map(Math.abs));
+      const sxScale = maxX > 0 ? maxX : 1;
+      const syScale = maxY > 0 ? maxY : 1;
+      let sumX = 0;
+      let sumY = 0;
+      for (let i = 0; i < n; i++) {
+        sumX += xs[i]! / sxScale;
+        sumY += ys[i]! / syScale;
+      }
+      const mx = sumX / n;
+      const my = sumY / n;
+      let maxDx = 0;
+      let maxDy = 0;
+      const dxs: number[] = new Array(n);
+      const dys: number[] = new Array(n);
+      for (let i = 0; i < n; i++) {
+        const dx = xs[i]! / sxScale - mx;
+        const dy = ys[i]! / syScale - my;
+        dxs[i] = dx;
+        dys[i] = dy;
+        if (Math.abs(dx) > maxDx) maxDx = Math.abs(dx);
+        if (Math.abs(dy) > maxDy) maxDy = Math.abs(dy);
+      }
+      if (fn === "CORREL") {
+        if (maxDx === 0 || maxDy === 0) return { status: "ERROR", errorCode: "#DIV/0!" };
+        let sxy = 0;
+        let sxx = 0;
+        let syy = 0;
+        for (let i = 0; i < n; i++) {
+          const u = dxs[i]! / maxDx;
+          const v = dys[i]! / maxDy;
+          sxy += u * v;
+          sxx += u * u;
+          syy += v * v;
+        }
+        if (sxx <= 0 || syy <= 0) return { status: "ERROR", errorCode: "#DIV/0!" };
+        const corr = sxy / Math.sqrt(sxx * syy);
+        if (!Number.isFinite(corr)) return { status: "ERROR", errorCode: "#NUM!" };
+        return { status: "OK", value: Math.max(-1, Math.min(1, corr)) };
+      }
+      const denom = fn === "COVARIANCE.S" ? n - 1 : n;
+      if (maxDx === 0 || maxDy === 0) return { status: "OK", value: 0 };
+      let sxy = 0;
+      for (let i = 0; i < n; i++) {
+        sxy += (dxs[i]! / maxDx) * (dys[i]! / maxDy);
+      }
+      // Multiply carefully to avoid intermediate overflow when true covariance is finite (e.g. 1e308)!
+      const cov = (sxy / denom) * (maxDx * sxScale) * (maxDy * syScale);
+      return Number.isFinite(cov) ? { status: "OK", value: cov } : { status: "ERROR", errorCode: "#NUM!" };
+    }
     case "CHOOSE": {
       if (args.length < 2) return { status: "ERROR", errorCode: "#VALUE!" };
       const idxRes = evaluateAst(args[0]!, ctx);

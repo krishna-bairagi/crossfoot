@@ -154,7 +154,11 @@
         </div>
         <div class="export-row">
           <button id="save-session-btn" class="mini-btn" type="button" title="Save workpaper to local browser IndexedDB">Save Locally</button>
+          <button id="export-signoffs-csv-btn" class="mini-btn" type="button" title="Export SOX/PCAOB Sign-Off Workpaper Ledger CSV (formula-injection safe)">Sign-Off CSV</button>
+        </div>
+        <div class="export-row">
           <button id="byod-rollover-open-btn" class="mini-btn" type="button" title="Compare against any prior-period PDF + Excel pack">Prior Rollover</button>
+          <button id="open-pdf-diff-btn" class="mini-btn" type="button" title="Redline PDF Draft v1 vs Printer Proof v2">PDF Redline</button>
         </div>
       </div>
     </section>
@@ -238,6 +242,27 @@
         </div>
       </div>
       <div id="binder-conflicts-list" class="rollover-list"></div>
+    </section>
+
+    <!-- PDF-to-PDF Financial Redline Diff Panel (v1.6.0) -->
+    <section id="pdf-diff-panel" class="panel model-diff-panel hidden">
+      <div class="panel-head">
+        <div class="pane-controls">
+          <h2>PDF-to-PDF Financial Redline Diff (Draft v1 &rarr; Proof v2)</h2>
+          <span id="pdf-diff-summary" class="mono-sm"></span>
+        </div>
+        <div class="pane-controls">
+          <label class="mini-btn upload-inline-btn" title="Select prior PDF draft (v1) to redline against active PDF (v2)">
+            <span>Compare Prior PDF</span>
+            <input type="file" id="pdf-diff-v1-input" accept=".pdf,application/pdf" />
+          </label>
+          <button id="demo-pdf-diff-btn" class="mini-btn" type="button">Demo PDF Redline</button>
+          <button id="export-pdf-diff-xlsx-btn" class="mini-btn hidden" type="button">Redline .xlsx</button>
+          <button id="copy-pdf-diff-memo-btn" class="mini-btn hidden" type="button">Copy Redline Memo</button>
+          <button id="close-pdf-diff-btn" class="mini-btn" type="button">Close</button>
+        </div>
+      </div>
+      <div id="pdf-diff-list" class="rollover-list"></div>
     </section>
 
     <!-- Excel Model Diff & Version Compare Panel (v1.5.0) -->
@@ -513,7 +538,7 @@
   </div>
 
   <footer class="footer">
-    <div><strong>Crossfoot v1.5.0</strong> &mdash; Automated mathematical tie-out (not a GAAP audit opinion or attestation). 100% client-side verification (<code>CSP connect-src 'none'</code>).</div>
+    <div><strong>Crossfoot v1.6.0</strong> &mdash; Automated mathematical tie-out (not a GAAP audit opinion or attestation). 100% client-side verification (<code>CSP connect-src 'none'</code>).</div>
   </footer>
 
   <script type="module" src="./main.js"></script>
