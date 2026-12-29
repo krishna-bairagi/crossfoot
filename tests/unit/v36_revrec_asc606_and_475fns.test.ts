@@ -223,7 +223,7 @@ describe("Crossfoot v3.6.0 — Institutional ASC 606 / IFRS 15 RevRec, Deferred 
     expect(html).toContain('id="revrec-panel"');
     expect(html).toContain('id="revrec-summary-grid"');
     expect(html).toContain('id="revrec-checks-tbody"');
-    expect(html).toMatch(/1[4-9] Pillars/);
+    expect(html).toMatch(/(?:1[4-9]|[2-9]\d) Pillars/);
     expect(html).not.toMatch(/\sstyle\s*=/i);
     expect(mainTs).not.toMatch(/\.innerHTML\s*=/);
     expect(mainTs).toContain("recomputeAndRenderRevRecPanel");

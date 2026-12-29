@@ -1,26 +1,27 @@
 /**
- * Crossfoot v4.1.0 — Unified 19-Pillar Institutional M&A / QoE & Investment Committee (IC) Deal-Room Diligence Suite!
+ * Crossfoot v4.2.0 — Unified 20-Pillar Institutional M&A / QoE & Investment Committee (IC) Deal-Room Diligence Suite!
  *
- * Orchestrates ALL 19 deterministic Crossfoot financial verification engines in a single zero-upload pass:
+ * Orchestrates ALL 20 deterministic Crossfoot financial verification engines in a single zero-upload pass:
  *  1. Excel Formula AST & Structural Integrity Audit (8%)
  *  2. 3-Statement Integrated Model Audit (8%)
  *  3. Institutional DCF, Enterprise Value Bridge & Multiples Valuation Audit (6%)
  *  4. LBO / Debt Schedule, PIK Interest, Cash Sweep & Revolver Audit (6%)
  *  5. M&A Purchase Price Allocation (ASC 805 PPA / Goodwill & DTL) & EPS Accretion/Dilution Audit (6%)
- *  6. ASC 842 / IFRS 16 Lease Liability & Right-of-Use (ROU) Asset Amortization Audit (6%)
- *  7. ASC 606 / IFRS 15 Revenue Recognition, Deferred Revenue, RPO & Billings Waterfall Audit (6%)
- *  8. ASC 740 / IAS 12 Income Tax Provision, ETR Rate Reconciliation, DTA/DTL & NOL Audit (6%)
+ *  6. ASC 842 / IFRS 16 Lease Liability & Right-of-Use (ROU) Asset Amortization Audit (5%)
+ *  7. ASC 606 / IFRS 15 Revenue Recognition, Deferred Revenue, RPO & Billings Waterfall Audit (5%)
+ *  8. ASC 740 / IAS 12 Income Tax Provision, ETR Rate Reconciliation, DTA/DTL & NOL Audit (5%)
  *  9. ASC 718 / IFRS 2 Stock-Based Compensation, Black-Scholes Fair Value & Vesting Audit (5%)
  * 10. ASC 360 / IAS 16 Fixed Assets (PP&E) & ASC 350 Intangibles Rollforward, Depreciation & Disposals Audit (5%)
  * 11. ASC 330 / IAS 2 Inventory Valuation (FIFO/LIFO/Weighted-Avg), LIFO Reserve, LCNRV & COGS Rollforward Audit (5%)
  * 12. ASC 326 / IFRS 9 CECL Allowance for Credit Losses, AR Aging Loss-Matrix & Net AR Audit (5%)
- * 13. Multi-Currency ASC 830 / IAS 21 FX Translation & Constant-Currency Attribution Audit (4%)
- * 14. SaaS ARR Waterfall, Cohort Retention (NDR/GRR) & Unit Economics Audit (4%)
- * 15. Cap Table, Option Pool, SAFE/Convertible & ASC 260 Diluted EPS Audit (4%)
- * 16. CFO Working Capital Efficiency (DSO/DIO/DPO/CCC/NWC) & FCF/SaaS KPI Benchmarks (4%)
- * 17. Exact-Interval Bank Debt Covenant Compliance Certificate (4%)
- * 18. Forensic Benford's Law, Round-Number Plug Clustering & Log-MAD Outlier Screening (4%)
- * 19. Multi-Period YoY/QoQ Financial Variance Bridge & Top Drivers (4%)
+ * 13. ASC 715 / IAS 19 Defined Benefit Pension & OPEB PBO, Plan Assets, Funded Status, NPBC & 10% Corridor Audit (5%)
+ * 14. Multi-Currency ASC 830 / IAS 21 FX Translation & Constant-Currency Attribution Audit (4%)
+ * 15. SaaS ARR Waterfall, Cohort Retention (NDR/GRR) & Unit Economics Audit (4%)
+ * 16. Cap Table, Option Pool, SAFE/Convertible & ASC 260 Diluted EPS Audit (4%)
+ * 17. CFO Working Capital Efficiency (DSO/DIO/DPO/CCC/NWC) & FCF/SaaS KPI Benchmarks (4%)
+ * 18. Exact-Interval Bank Debt Covenant Compliance Certificate (4%)
+ * 19. Forensic Benford's Law, Round-Number Plug Clustering & Log-MAD Outlier Screening (3%)
+ * 20. Multi-Period YoY/QoQ Financial Variance Bridge & Top Drivers (3%)
  * (Total weights = 100%!)
  *
  * Produces:
@@ -60,6 +61,7 @@ import { runSbcAudit, type SbcAuditReport } from "./sbcAudit.ts";
 import { runFixedAssetsAudit, type FixedAssetsAuditReport } from "./fixedAssetsAudit.ts";
 import { runInventoryAudit, type InventoryAuditReport } from "./inventoryAudit.ts";
 import { runCeclAudit, type CeclAuditReport } from "./ceclAudit.ts";
+import { runPensionAudit, type PensionAuditReport } from "./pensionAudit.ts";
 
 export type DiligencePillarId =
   | "EXCEL_AST"
@@ -74,6 +76,7 @@ export type DiligencePillarId =
   | "PPE_ASC360"
   | "INVENTORY_ASC330"
   | "CECL_ASC326"
+  | "PENSION_ASC715"
   | "FX_TRANSLATION"
   | "SAAS_COHORT"
   | "CAP_TABLE"
@@ -139,6 +142,7 @@ export interface DealRoomDiligenceReport {
   fixedAssetsAudit?: FixedAssetsAuditReport;
   inventoryAudit?: InventoryAuditReport;
   ceclAudit?: CeclAuditReport;
+  pensionAudit?: PensionAuditReport;
   fx?: FxTranslationAuditReport;
   saas?: SaasCohortAuditReport;
   capTable?: CapTableAuditReport;
@@ -178,7 +182,7 @@ function priorityRank(p: RedFlagPriority): number {
 }
 
 /**
- * Execute the full 19-pillar Crossfoot Institutional IC Deal-Room Diligence Suite.
+ * Execute the full 20-pillar Crossfoot Institutional IC Deal-Room Diligence Suite.
  */
 export function runExecutiveDiligenceSuite(
   input: {
@@ -580,7 +584,7 @@ export function runExecutiveDiligenceSuite(
     });
   }
 
-  // ── Pillar 6: ASC 842 / IFRS 16 Lease Liability & ROU Asset Amortization Audit (Weight 6) ──
+  // ── Pillar 6: ASC 842 / IFRS 16 Lease Liability & ROU Asset Amortization Audit (Weight 5) ──
   const leaseAudit = runLeaseAudit(input, { materiality: safeMateriality });
   if (leaseAudit.overallStatus !== "INCOMPLETE") {
     for (const w of leaseAudit.warnings) addWarning(w);
@@ -590,7 +594,7 @@ export function runExecutiveDiligenceSuite(
       name: "ASC 842 / IFRS 16 Leases",
       status: leaseAudit.overallStatus,
       score: lScore,
-      weight: 6,
+      weight: 5,
       passCount: leaseAudit.passCount,
       warningCount: leaseAudit.warningCount,
       failCount: leaseAudit.failCount,
@@ -622,7 +626,7 @@ export function runExecutiveDiligenceSuite(
       name: "ASC 842 / IFRS 16 Leases",
       status: "NOT_APPLICABLE",
       score: null,
-      weight: 6,
+      weight: 5,
       passCount: 0,
       warningCount: 0,
       failCount: 0,
@@ -630,7 +634,7 @@ export function runExecutiveDiligenceSuite(
     });
   }
 
-  // ── Pillar 7: ASC 606 / IFRS 15 Revenue Recognition, Deferred Revenue & RPO Audit (Weight 6) ──
+  // ── Pillar 7: ASC 606 / IFRS 15 Revenue Recognition, Deferred Revenue & RPO Audit (Weight 5) ──
   const revRecAudit = runRevRecAudit(input, { materiality: safeMateriality });
   if (revRecAudit.overallStatus !== "INCOMPLETE") {
     for (const w of revRecAudit.warnings) addWarning(w);
@@ -651,7 +655,7 @@ export function runExecutiveDiligenceSuite(
       name: "ASC 606 / IFRS 15 RevRec & RPO",
       status: revRecAudit.overallStatus,
       score: rrScore,
-      weight: 6,
+      weight: 5,
       passCount: revRecAudit.passCount,
       warningCount: revRecAudit.warningCount,
       failCount: revRecAudit.failCount,
@@ -685,7 +689,7 @@ export function runExecutiveDiligenceSuite(
       name: "ASC 606 / IFRS 15 RevRec & RPO",
       status: "NOT_APPLICABLE",
       score: null,
-      weight: 6,
+      weight: 5,
       passCount: 0,
       warningCount: 0,
       failCount: 0,
@@ -693,7 +697,7 @@ export function runExecutiveDiligenceSuite(
     });
   }
 
-  // ── Pillar 8: ASC 740 / IAS 12 Income Tax Provision, ETR Rate Rec, DTA/DTL & NOL Audit (Weight 6) ──
+  // ── Pillar 8: ASC 740 / IAS 12 Income Tax Provision, ETR Rate Rec, DTA/DTL & NOL Audit (Weight 5) ──
   const taxAudit = runTaxProvisionAudit(input, { materiality: safeMateriality });
   if (taxAudit.overallStatus !== "INCOMPLETE") {
     for (const w of taxAudit.warnings) addWarning(w);
@@ -715,7 +719,7 @@ export function runExecutiveDiligenceSuite(
       name: "ASC 740 / IAS 12 Tax Provision",
       status: taxAudit.overallStatus,
       score: tScore,
-      weight: 6,
+      weight: 5,
       passCount: taxAudit.passCount,
       warningCount: taxAudit.warningCount,
       failCount: taxAudit.failCount,
@@ -749,7 +753,7 @@ export function runExecutiveDiligenceSuite(
       name: "ASC 740 / IAS 12 Tax Provision",
       status: "NOT_APPLICABLE",
       score: null,
-      weight: 6,
+      weight: 5,
       passCount: 0,
       warningCount: 0,
       failCount: 0,
@@ -997,7 +1001,85 @@ export function runExecutiveDiligenceSuite(
     });
   }
 
-  // ── Pillar 13: Multi-Currency ASC 830 FX & Constant-Currency Audit (Weight 4) ──
+  // ── Pillar 13: ASC 715 / IAS 19 Defined Benefit Pension & OPEB Plan Audit (Weight 5) ──
+  const pensionAudit = runPensionAudit(input, { materiality: safeMateriality });
+  if (pensionAudit.overallStatus !== "INCOMPLETE") {
+    for (const w of pensionAudit.warnings) addWarning(w);
+    // RT32-10: Prevent 5x CRITICAL cascading double-penalization when a single Ending PBO / Ending Plan Assets typo cascades into downstream Funded Status/Ratio/NPL/Carryforward!
+    const failedEndBalPeriods = new Set(
+      pensionAudit.checks
+        .filter(
+          (c) =>
+            c.status === "FAIL" &&
+            c.period &&
+            (c.title.includes("Projected Benefit Obligation (PBO) Rollforward") ||
+              c.title.includes("Fair Value of Plan Assets Rollforward")),
+        )
+        .map((c) => c.period!),
+    );
+    const failedEndBalPrevPeriods = new Set<string>();
+    for (let i = 0; i < pensionAudit.schedule.length - 1; i++) {
+      if (failedEndBalPeriods.has(pensionAudit.schedule[i]!.period)) {
+        failedEndBalPrevPeriods.add(pensionAudit.schedule[i + 1]!.period);
+      }
+    }
+    const isCascadingPensionDerived = (c: (typeof pensionAudit.checks)[number]) => {
+      if (c.status !== "FAIL" || !c.period) return false;
+      if (c.kind === "PENSION_FUNDED_STATUS_PROOF" && failedEndBalPeriods.has(c.period)) return true;
+      if (c.title.includes("Opening Carryforward") && failedEndBalPrevPeriods.has(c.period)) return true;
+      return false;
+    };
+    const distinctPenFails = pensionAudit.checks.filter((c) => c.status === "FAIL" && !isCascadingPensionDerived(c));
+    const pScore = Math.max(0, Math.round(100 - distinctPenFails.length * 24 - pensionAudit.warningCount * 8));
+    pillars.push({
+      id: "PENSION_ASC715",
+      name: "ASC 715 / IAS 19 Pension & OPEB",
+      status: pensionAudit.overallStatus,
+      score: pScore,
+      weight: 5,
+      passCount: pensionAudit.passCount,
+      warningCount: pensionAudit.warningCount,
+      failCount: pensionAudit.failCount,
+      headline: `${pensionAudit.metrics.standardLabel} (${pensionAudit.metrics.periodCount} periods${pensionAudit.metrics.latestFundedRatioPct !== undefined ? ` · Funded ${(pensionAudit.metrics.latestFundedRatioPct * 100).toFixed(1)}%` : ""}): ${pensionAudit.passCount} Pass · ${pensionAudit.warningCount} Warn · ${pensionAudit.failCount} Fail`,
+    });
+    for (const c of pensionAudit.checks) {
+      if (c.status === "FAIL") {
+        const isDerived = isCascadingPensionDerived(c);
+        const isCriticalPrimary =
+          !isDerived &&
+          (c.kind === "PENSION_PBO_ROLLFORWARD_PROOF" ||
+            c.kind === "PENSION_PLAN_ASSETS_ROLLFORWARD_PROOF" ||
+            (c.kind === "PENSION_FUNDED_STATUS_PROOF" && !c.title.includes("Funded Ratio")) ||
+            c.kind === "PENSION_NPBC_PROOF" ||
+            c.kind === "PENSION_EVAL_ERROR");
+        pushFlag(
+          "PENSION_ASC715",
+          "ASC 715 / IAS 19 Pension & OPEB",
+          isCriticalPrimary ? "CRITICAL" : "HIGH",
+          "RED",
+          c.title,
+          c.detail,
+          c.refs,
+        );
+      } else if (c.status === "WARNING") {
+        pushFlag("PENSION_ASC715", "ASC 715 / IAS 19 Pension & OPEB", "MEDIUM", "AMBER", c.title, c.detail, c.refs);
+      }
+    }
+  } else {
+    pillars.push({
+      id: "PENSION_ASC715",
+      name: "ASC 715 / IAS 19 Pension & OPEB",
+      status: "NOT_APPLICABLE",
+      score: null,
+      weight: 5,
+      passCount: 0,
+      warningCount: 0,
+      failCount: 0,
+      headline: "No ASC 715 / IAS 19 defined benefit pension PBO, plan assets, or NPBC schedule detected.",
+    });
+  }
+
+  // ── Pillar 14: Multi-Currency ASC 830 FX & Constant-Currency Audit (Weight 4) ──
   const fxMat =
     safeMateriality !== undefined
       ? safeMateriality
@@ -1057,7 +1139,7 @@ export function runExecutiveDiligenceSuite(
     });
   }
 
-  // ── Pillar 13: SaaS ARR Waterfall, NDR/GRR & Unit Economics Audit (Weight 4) ──
+  // ── Pillar 15: SaaS ARR Waterfall, NDR/GRR & Unit Economics Audit (Weight 4) ──
   const saas = runSaasCohortAudit(input, { period: opts?.period, materiality: safeMateriality });
   const saasAlertMetrics = saas.metrics.filter((m) => m.status === "ALERT");
   const saasWatchMetrics = saas.metrics.filter((m) => m.status === "WATCH");
@@ -1257,7 +1339,7 @@ export function runExecutiveDiligenceSuite(
     });
   }
 
-  // ── Pillar 17: Forensic Benford's Law & Plug Screening (Weight 4) ──
+  // ── Pillar 19: Forensic Benford's Law & Plug Screening (Weight 3) ──
   const forensics = runForensicAudit(input);
   if (forensics.sampleSize >= 10) {
     for (const w of forensics.warnings) addWarning(w);
@@ -1270,7 +1352,7 @@ export function runExecutiveDiligenceSuite(
       name: "Benford & Plug Forensics",
       status: forStatus,
       score: forScore,
-      weight: 4,
+      weight: 3,
       passCount: fRed.length === 0 && fAmb.length === 0 ? 1 : 0,
       warningCount: fAmb.length,
       failCount: fRed.length,
@@ -1288,7 +1370,7 @@ export function runExecutiveDiligenceSuite(
       name: "Benford & Plug Forensics",
       status: "NOT_APPLICABLE",
       score: null,
-      weight: 4,
+      weight: 3,
       passCount: 0,
       warningCount: 0,
       failCount: 0,
@@ -1296,7 +1378,7 @@ export function runExecutiveDiligenceSuite(
     });
   }
 
-  // ── Pillar 18: Multi-Period Variance Bridge (Weight 4) ──
+  // ── Pillar 20: Multi-Period Variance Bridge (Weight 3) ──
   const variance = computePeriodVarianceBridge(input, {
     priorPeriod: opts?.priorPeriod,
     currentPeriod: opts?.currentPeriod,
@@ -1309,7 +1391,7 @@ export function runExecutiveDiligenceSuite(
       name: "Multi-Period Variance Bridge",
       status: "PASS",
       score: 100,
-      weight: 4,
+      weight: 3,
       passCount: variance.items.length,
       warningCount: 0,
       failCount: 0,
@@ -1321,7 +1403,7 @@ export function runExecutiveDiligenceSuite(
       name: "Multi-Period Variance Bridge",
       status: "NOT_APPLICABLE",
       score: null,
-      weight: 4,
+      weight: 3,
       passCount: 0,
       warningCount: 0,
       failCount: 0,
@@ -1337,7 +1419,7 @@ export function runExecutiveDiligenceSuite(
     const weightedSum = applicable.reduce((acc, p) => acc + p.score! * p.weight, 0);
     compositeScore = Math.round(weightedSum / totalWeight);
   } else {
-    addWarning("Insufficient financial data across all 19 diligence pillars to compute a Deal-Room score.");
+    addWarning("Insufficient financial data across all 20 diligence pillars to compute a Deal-Room score.");
   }
 
   // Sort Red-Flag Register by Priority (CRITICAL -> HIGH -> MEDIUM -> INFO) THEN assign sequential IDs RF-1..N (RT20-18)!
@@ -1390,6 +1472,7 @@ export function runExecutiveDiligenceSuite(
     fixedAssetsAudit,
     inventoryAudit,
     ceclAudit,
+    pensionAudit,
     fx,
     saas,
     capTable,
@@ -1423,7 +1506,7 @@ export function buildDealRoomMemoMarkdown(
   lines.push(``);
 
   lines.push(
-    `## 19-Pillar Diligence Scorecard`,
+    `## 20-Pillar Diligence Scorecard`,
     ``,
     `| Pillar | Status | Score | Weight | Pass | Warn | Fail | Summary |`,
     `| --- | :---: | ---: | ---: | ---: | ---: | ---: | --- |`,

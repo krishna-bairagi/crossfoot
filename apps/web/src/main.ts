@@ -38,6 +38,7 @@ import {
   buildFixedAssetsMemoMarkdown,
   buildInventoryMemoMarkdown,
   buildCeclMemoMarkdown,
+  buildPensionAuditMemoMarkdown,
   buildSaasAuditMemoMarkdown,
   buildSignOffLedgerCsv,
   buildValuationMemoMarkdown,
@@ -77,6 +78,7 @@ import {
   runFixedAssetsAudit,
   runInventoryAudit,
   runCeclAudit,
+  runPensionAudit,
   runSaasCohortAudit,
   runThreeStatementModelAudit,
   runValuationAudit,
@@ -108,6 +110,7 @@ import {
   type FixedAssetsAuditReport,
   type InventoryAuditReport,
   type CeclAuditReport,
+  type PensionAuditReport,
   type ReviewerSignOff,
   type RoundingMode,
   type SaasCohortAuditReport,
@@ -141,6 +144,7 @@ import {
   exportFixedAssetsAuditXlsx,
   exportInventoryAuditXlsx,
   exportCeclAuditXlsx,
+  exportPensionAuditXlsx,
   exportSaasCohortAuditXlsx,
   exportSensitivityXlsx,
   exportSurgicalAuditedXlsx,
@@ -263,6 +267,7 @@ interface StudioState {
   ppeReport: FixedAssetsAuditReport | null;
   inventoryReport: InventoryAuditReport | null;
   ceclReport: CeclAuditReport | null;
+  pensionReport: PensionAuditReport | null;
   dealRoomReport: DealRoomDiligenceReport | null;
   activeExcelRiskKind: string | null;
   excelRiskCursor: number;
@@ -328,6 +333,7 @@ const state: StudioState = {
   ppeReport: null,
   inventoryReport: null,
   ceclReport: null,
+  pensionReport: null,
   dealRoomReport: null,
   activeExcelRiskKind: null,
   excelRiskCursor: 0,
@@ -1481,6 +1487,12 @@ function recomputeReportAndRender(): void {
     recomputeAndRenderCeclPanel();
   } else {
     state.ceclReport = null;
+  }
+  const pensionPanel = document.getElementById("pension-panel");
+  if (pensionPanel && !pensionPanel.classList.contains("hidden")) {
+    recomputeAndRenderPensionPanel();
+  } else {
+    state.pensionReport = null;
   }
   const drPanel = document.getElementById("dealroom-panel");
   if (drPanel && !drPanel.classList.contains("hidden")) {
@@ -4228,6 +4240,7 @@ function wireEvents(): void {
   wirePpePanelEvents();
   wireInventoryPanelEvents();
   wireCeclPanelEvents();
+  wirePensionPanelEvents();
   wireDealRoomPanelEvents();
   wireManualSnipDrag();
 }
@@ -4255,6 +4268,7 @@ function resetSensitivityAndRiskUi(): void {
   state.ppeReport = null;
   state.inventoryReport = null;
   state.ceclReport = null;
+  state.pensionReport = null;
   state.dealRoomReport = null;
   lastSensWorkbookFileName = "";
   const sensPanel = document.getElementById("sensitivity-panel");
@@ -4310,6 +4324,8 @@ function resetSensitivityAndRiskUi(): void {
   document.getElementById("open-inventory-btn")?.setAttribute("aria-expanded", "false");
   document.getElementById("cecl-panel")?.classList.add("hidden");
   document.getElementById("open-cecl-btn")?.setAttribute("aria-expanded", "false");
+  document.getElementById("pension-panel")?.classList.add("hidden");
+  document.getElementById("open-pension-btn")?.setAttribute("aria-expanded", "false");
   document.getElementById("dealroom-panel")?.classList.add("hidden");
   document.getElementById("open-dealroom-btn")?.setAttribute("aria-expanded", "false");
   clearSensitivityOutputsDom();
@@ -7196,14 +7212,29 @@ function recomputeAndRenderRevRecPanel(): void {
 
   if (grid) {
     clearChildren(grid);
-    const sym = report.currency === "EUR" ? "€" : report.currency === "GBP" ? "£" : "$";
+    // RT32-14: Support all 7 pension currencies (USD/EUR/GBP/JPY/CHF/CAD/AUD) & preserve cents precision!
+    const sym =
+      report.currency === "EUR"
+        ? "€"
+        : report.currency === "GBP"
+          ? "£"
+          : report.currency === "JPY"
+            ? "¥"
+            : report.currency === "CHF"
+              ? "CHF "
+              : report.currency === "CAD"
+                ? "CA$"
+                : report.currency === "AUD"
+                  ? "A$"
+                  : "$";
     const fmtM = (v?: number) => {
       if (v === undefined) return "—";
       const abs = Math.abs(v);
       if (abs < 0.005) return `${sym}0.00`;
       const sign = v < 0 ? "-" : "";
-      if (abs < 1000) return `${sign}${sym}${abs.toFixed(2)}`;
-      return `${sign}${sym}${Math.round(abs).toLocaleString("en-US")}`;
+      if (abs >= 1e9) return `${sign}${sym}${(abs / 1e9).toFixed(2)}B`;
+      if (abs >= 1e6) return `${sign}${sym}${(abs / 1e6).toFixed(2)}M`;
+      return `${sign}${sym}${abs.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
     };
     const m = report.metrics;
     const cards: Array<{ name: string; status: "PASS" | "BREACH" | "AMBIGUOUS_ROUNDING"; badge: string; lines: string[] }> = [];
@@ -7410,14 +7441,29 @@ function recomputeAndRenderTaxPanel(): void {
 
   if (grid) {
     clearChildren(grid);
-    const sym = report.currency === "EUR" ? "€" : report.currency === "GBP" ? "£" : "$";
+    // RT32-14: Support all 7 pension currencies (USD/EUR/GBP/JPY/CHF/CAD/AUD) & preserve cents precision!
+    const sym =
+      report.currency === "EUR"
+        ? "€"
+        : report.currency === "GBP"
+          ? "£"
+          : report.currency === "JPY"
+            ? "¥"
+            : report.currency === "CHF"
+              ? "CHF "
+              : report.currency === "CAD"
+                ? "CA$"
+                : report.currency === "AUD"
+                  ? "A$"
+                  : "$";
     const fmtM = (v?: number) => {
       if (v === undefined) return "—";
       const abs = Math.abs(v);
       if (abs < 0.005) return `${sym}0.00`;
       const sign = v < 0 ? "-" : "";
-      if (abs < 1000) return `${sign}${sym}${abs.toFixed(2)}`;
-      return `${sign}${sym}${Math.round(abs).toLocaleString("en-US")}`;
+      if (abs >= 1e9) return `${sign}${sym}${(abs / 1e9).toFixed(2)}B`;
+      if (abs >= 1e6) return `${sign}${sym}${(abs / 1e6).toFixed(2)}M`;
+      return `${sign}${sym}${abs.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
     };
     const fmtP = (v?: number) => (v !== undefined ? `${(v * 100).toFixed(2)}%` : "—");
     const m = report.metrics;
@@ -7618,14 +7664,29 @@ function recomputeAndRenderSbcPanel(): void {
 
   if (grid) {
     clearChildren(grid);
-    const sym = report.currency === "EUR" ? "€" : report.currency === "GBP" ? "£" : "$";
+    // RT32-14: Support all 7 pension currencies (USD/EUR/GBP/JPY/CHF/CAD/AUD) & preserve cents precision!
+    const sym =
+      report.currency === "EUR"
+        ? "€"
+        : report.currency === "GBP"
+          ? "£"
+          : report.currency === "JPY"
+            ? "¥"
+            : report.currency === "CHF"
+              ? "CHF "
+              : report.currency === "CAD"
+                ? "CA$"
+                : report.currency === "AUD"
+                  ? "A$"
+                  : "$";
     const fmtM = (v?: number) => {
       if (v === undefined) return "—";
       const abs = Math.abs(v);
       if (abs < 0.005) return `${sym}0.00`;
       const sign = v < 0 ? "-" : "";
-      if (abs < 1000) return `${sign}${sym}${abs.toFixed(2)}`;
-      return `${sign}${sym}${Math.round(abs).toLocaleString("en-US")}`;
+      if (abs >= 1e9) return `${sign}${sym}${(abs / 1e9).toFixed(2)}B`;
+      if (abs >= 1e6) return `${sign}${sym}${(abs / 1e6).toFixed(2)}M`;
+      return `${sign}${sym}${abs.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
     };
     const fmtSh = (v?: number) => (v !== undefined ? Math.round(v).toLocaleString("en-US") : "—");
     const m = report.metrics;
@@ -7823,14 +7884,29 @@ function recomputeAndRenderPpePanel(): void {
 
   if (grid) {
     clearChildren(grid);
-    const sym = report.currency === "EUR" ? "€" : report.currency === "GBP" ? "£" : "$";
+    // RT32-14: Support all 7 pension currencies (USD/EUR/GBP/JPY/CHF/CAD/AUD) & preserve cents precision!
+    const sym =
+      report.currency === "EUR"
+        ? "€"
+        : report.currency === "GBP"
+          ? "£"
+          : report.currency === "JPY"
+            ? "¥"
+            : report.currency === "CHF"
+              ? "CHF "
+              : report.currency === "CAD"
+                ? "CA$"
+                : report.currency === "AUD"
+                  ? "A$"
+                  : "$";
     const fmtM = (v?: number) => {
       if (v === undefined) return "—";
       const abs = Math.abs(v);
       if (abs < 0.005) return `${sym}0.00`;
       const sign = v < 0 ? "-" : "";
-      if (abs < 1000) return `${sign}${sym}${abs.toFixed(2)}`;
-      return `${sign}${sym}${Math.round(abs).toLocaleString("en-US")}`;
+      if (abs >= 1e9) return `${sign}${sym}${(abs / 1e9).toFixed(2)}B`;
+      if (abs >= 1e6) return `${sign}${sym}${(abs / 1e6).toFixed(2)}M`;
+      return `${sign}${sym}${abs.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
     };
     const m = report.metrics;
     const cards: Array<{ name: string; status: "PASS" | "BREACH" | "AMBIGUOUS_ROUNDING"; badge: string; lines: string[] }> = [];
@@ -8032,14 +8108,29 @@ function recomputeAndRenderInventoryPanel(): void {
 
   if (grid) {
     clearChildren(grid);
-    const sym = report.currency === "EUR" ? "€" : report.currency === "GBP" ? "£" : "$";
+    // RT32-14: Support all 7 pension currencies (USD/EUR/GBP/JPY/CHF/CAD/AUD) & preserve cents precision!
+    const sym =
+      report.currency === "EUR"
+        ? "€"
+        : report.currency === "GBP"
+          ? "£"
+          : report.currency === "JPY"
+            ? "¥"
+            : report.currency === "CHF"
+              ? "CHF "
+              : report.currency === "CAD"
+                ? "CA$"
+                : report.currency === "AUD"
+                  ? "A$"
+                  : "$";
     const fmtM = (v?: number) => {
       if (v === undefined) return "—";
       const abs = Math.abs(v);
       if (abs < 0.005) return `${sym}0.00`;
       const sign = v < 0 ? "-" : "";
-      if (abs < 1000) return `${sign}${sym}${abs.toFixed(2)}`;
-      return `${sign}${sym}${Math.round(abs).toLocaleString("en-US")}`;
+      if (abs >= 1e9) return `${sign}${sym}${(abs / 1e9).toFixed(2)}B`;
+      if (abs >= 1e6) return `${sign}${sym}${(abs / 1e6).toFixed(2)}M`;
+      return `${sign}${sym}${abs.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
     };
     // RT30-23: Preserve sub-cent precision & cents on unit costs!
     const fmtUc = (v?: number) => {
@@ -8247,14 +8338,29 @@ function recomputeAndRenderCeclPanel(): void {
 
   if (grid) {
     clearChildren(grid);
-    const sym = report.currency === "EUR" ? "€" : report.currency === "GBP" ? "£" : "$";
+    // RT32-14: Support all 7 pension currencies (USD/EUR/GBP/JPY/CHF/CAD/AUD) & preserve cents precision!
+    const sym =
+      report.currency === "EUR"
+        ? "€"
+        : report.currency === "GBP"
+          ? "£"
+          : report.currency === "JPY"
+            ? "¥"
+            : report.currency === "CHF"
+              ? "CHF "
+              : report.currency === "CAD"
+                ? "CA$"
+                : report.currency === "AUD"
+                  ? "A$"
+                  : "$";
     const fmtM = (v?: number) => {
       if (v === undefined) return "—";
       const abs = Math.abs(v);
       if (abs < 0.005) return `${sym}0.00`;
       const sign = v < 0 ? "-" : "";
-      if (abs < 1000) return `${sign}${sym}${abs.toFixed(2)}`;
-      return `${sign}${sym}${Math.round(abs).toLocaleString("en-US")}`;
+      if (abs >= 1e9) return `${sign}${sym}${(abs / 1e9).toFixed(2)}B`;
+      if (abs >= 1e6) return `${sign}${sym}${(abs / 1e6).toFixed(2)}M`;
+      return `${sign}${sym}${abs.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
     };
     const m = report.metrics;
     const cards: Array<{ name: string; status: "PASS" | "BREACH" | "AMBIGUOUS_ROUNDING"; badge: string; lines: string[] }> = [];
@@ -8422,6 +8528,228 @@ function wireCeclPanelEvents(): void {
       }, 2000);
     } catch {
       showErrorBanner("Clipboard write blocked by browser — download CECL Audit .xlsx instead.");
+    }
+  });
+}
+
+// ── v4.2.0: Interactive ASC 715 / IAS 19 Defined Benefit Pension & OPEB Audit Drawer (ZERO innerHTML!) ──
+function recomputeAndRenderPensionPanel(): void {
+  if (!state.pdfModel && !state.xlsxModel) return;
+  const matDollars = Number(state.materialityMicro) / Number(DECIMAL_SCALE);
+  const report = runPensionAudit(
+    { xlsxModel: state.xlsxModel ?? undefined, pdfModel: state.pdfModel ?? undefined },
+    { materiality: state.materialityMicro > 0n ? matDollars : undefined },
+  );
+  state.pensionReport = report;
+
+  const summaryEl = document.getElementById("pension-summary");
+  const grid = document.getElementById("pension-summary-grid");
+  const tbody = document.getElementById("pension-checks-tbody");
+  const expBtn = document.getElementById("pension-export-xlsx-btn") as HTMLButtonElement | null;
+  const copyBtn = document.getElementById("pension-copy-md-btn") as HTMLButtonElement | null;
+  if (expBtn) expBtn.disabled = report.overallStatus === "INCOMPLETE";
+  if (copyBtn) copyBtn.disabled = report.overallStatus === "INCOMPLETE";
+
+  if (summaryEl) {
+    summaryEl.textContent =
+      report.overallStatus === "INCOMPLETE"
+        ? report.warnings[0] ?? "Load an ASC 715 / IAS 19 defined benefit pension PBO, plan assets, or NPBC workbook."
+        : `${report.currency} · ${report.overallStatus} · ${report.metrics.standardLabel} · ${report.passCount} Pass · ${report.warningCount} Warn · ${report.failCount} Fail`;
+  }
+
+  if (grid) {
+    clearChildren(grid);
+    // RT32-14: Support all 7 pension currencies (USD/EUR/GBP/JPY/CHF/CAD/AUD) & preserve cents precision!
+    const sym =
+      report.currency === "EUR"
+        ? "€"
+        : report.currency === "GBP"
+          ? "£"
+          : report.currency === "JPY"
+            ? "¥"
+            : report.currency === "CHF"
+              ? "CHF "
+              : report.currency === "CAD"
+                ? "CA$"
+                : report.currency === "AUD"
+                  ? "A$"
+                  : "$";
+    const fmtM = (v?: number) => {
+      if (v === undefined) return "—";
+      const abs = Math.abs(v);
+      if (abs < 0.005) return `${sym}0.00`;
+      const sign = v < 0 ? "-" : "";
+      if (abs >= 1e9) return `${sign}${sym}${(abs / 1e9).toFixed(2)}B`;
+      if (abs >= 1e6) return `${sign}${sym}${(abs / 1e6).toFixed(2)}M`;
+      return `${sign}${sym}${abs.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+    };
+    const m = report.metrics;
+    const cards: Array<{ name: string; status: "PASS" | "BREACH" | "AMBIGUOUS_ROUNDING"; badge: string; lines: string[] }> = [];
+
+    if (report.checks.some((c) => c.kind === "PENSION_EVAL_ERROR")) {
+      const errCount = report.checks.filter((c) => c.kind === "PENSION_EVAL_ERROR").length;
+      cards.push({
+        name: "Formula Evaluation Errors",
+        status: "BREACH",
+        badge: "BREAK",
+        lines: [`${errCount} cell(s) evaluated to Excel error — sign-off halted.`],
+      });
+    }
+    const pboChecks = report.checks.filter((c) => c.kind === "PENSION_PBO_ROLLFORWARD_PROOF" || c.kind === "PENSION_PLAN_ASSETS_ROLLFORWARD_PROOF");
+    if (pboChecks.length > 0 || m.latestEndPbo !== undefined || m.latestEndPlanAssets !== undefined) {
+      const fail = pboChecks.some((c) => c.status === "FAIL");
+      const warn = !fail && pboChecks.some((c) => c.status === "WARNING");
+      cards.push({
+        name: `PBO & Plan Assets (${m.periodCount}p)`,
+        status: fail ? "BREACH" : warn || pboChecks.length === 0 ? "AMBIGUOUS_ROUNDING" : "PASS",
+        badge: fail ? "BREAK" : warn ? "REVIEW" : pboChecks.length === 0 ? "INFO" : "TIED",
+        lines: [
+          `Ending PBO: ${fmtM(m.latestEndPbo)}`,
+          `Plan Assets: ${fmtM(m.latestEndPlanAssets)}`,
+        ],
+      });
+    }
+    const fsChecks = report.checks.filter((c) => c.kind === "PENSION_FUNDED_STATUS_PROOF");
+    if (fsChecks.length > 0 || m.latestFundedStatus !== undefined) {
+      const fail = fsChecks.some((c) => c.status === "FAIL");
+      const warn = !fail && fsChecks.some((c) => c.status === "WARNING");
+      cards.push({
+        name: "Funded Status & Ratio",
+        status: fail ? "BREACH" : warn || fsChecks.length === 0 ? "AMBIGUOUS_ROUNDING" : "PASS",
+        badge: fail ? "BREAK" : warn ? "REVIEW" : fsChecks.length === 0 ? "INFO" : "TIED",
+        lines: [
+          `Funded Status: ${fmtM(m.latestFundedStatus)}`,
+          `Funded Ratio: ${m.latestFundedRatioPct !== undefined ? `${(m.latestFundedRatioPct * 100).toFixed(1)}%` : "—"}`,
+        ],
+      });
+    }
+    const npbcChecks = report.checks.filter(
+      (c) => c.kind === "PENSION_NPBC_PROOF" || c.kind === "PENSION_CORRIDOR_AND_ASSUMPTIONS_PROOF",
+    );
+    if (npbcChecks.length > 0 || m.latestNetPeriodicBenefitCost !== undefined) {
+      const fail = npbcChecks.some((c) => c.status === "FAIL");
+      const warn = !fail && npbcChecks.some((c) => c.status === "WARNING");
+      cards.push({
+        name: "NPBC & Actuarial Assumptions",
+        status: fail ? "BREACH" : warn || npbcChecks.length === 0 ? "AMBIGUOUS_ROUNDING" : "PASS",
+        badge: fail ? "BREAK" : warn ? "REVIEW" : npbcChecks.length === 0 ? "INFO" : "TIED",
+        lines: [
+          `Net Periodic Cost: ${fmtM(m.latestNetPeriodicBenefitCost)}`,
+          `Discount / EROA: ${m.latestDiscountRatePct !== undefined ? `${(m.latestDiscountRatePct * 100).toFixed(2)}%` : "—"} · ${m.latestEroaRatePct !== undefined ? `${(m.latestEroaRatePct * 100).toFixed(2)}%` : "—"}`,
+        ],
+      });
+    }
+    for (const c of cards) {
+      const card = el("div", `cov-card cov-${c.status}`);
+      const head = el("div", "cov-card-head");
+      head.appendChild(el("span", "cov-name", c.name));
+      const pillClass =
+        c.status === "BREACH"
+          ? "sev-pill sev-pill-RED"
+          : c.status === "AMBIGUOUS_ROUNDING"
+            ? "sev-pill sev-pill-AMBER"
+            : "sev-pill sev-pill-GREEN";
+      head.appendChild(el("span", pillClass, c.badge));
+      card.appendChild(head);
+      for (const l of c.lines) card.appendChild(el("div", "cov-detail mono-sm", l));
+      grid.appendChild(card);
+    }
+    for (const w of report.warnings) grid.appendChild(el("div", "rollover-item", `⚠ ${w}`));
+  }
+
+  if (tbody) {
+    clearChildren(tbody);
+    if (report.checks.length === 0) {
+      const tr = el("tr");
+      const td = el("td", "mono-sm", "No ASC 715 / IAS 19 Pension & OPEB checks triggered for this workbook.");
+      td.colSpan = 6;
+      tr.appendChild(td);
+      tbody.appendChild(tr);
+      return;
+    }
+    for (const c of report.checks) {
+      const tr = el("tr");
+      tr.appendChild(el("td", "mono-sm", c.id));
+      const titleTd = el("td");
+      titleTd.appendChild(el("strong", undefined, c.title));
+      titleTd.appendChild(el("div", "mono-sm", c.detail));
+      tr.appendChild(titleTd);
+      tr.appendChild(el("td", "mono-sm", c.formattedExpected ?? "—"));
+      tr.appendChild(el("td", "mono-sm", c.formattedActual ?? "—"));
+      const refsTd = el("td", "mono-sm");
+      if (c.refs.length === 0) {
+        refsTd.textContent = "—";
+      } else {
+        for (const r of c.refs) {
+          const btn = el("button", "mini-btn", `${r.sheet}!${r.address}`);
+          btn.type = "button";
+          btn.addEventListener("click", () => jumpToWorkbookCell(r.sheet, r.address));
+          refsTd.appendChild(btn);
+        }
+      }
+      tr.appendChild(refsTd);
+      const pillCls =
+        c.status === "FAIL" ? "sev-pill sev-pill-RED" : c.status === "WARNING" ? "sev-pill sev-pill-AMBER" : "sev-pill sev-pill-GREEN";
+      const stTd = el("td");
+      stTd.appendChild(el("span", pillCls, c.status));
+      tr.appendChild(stTd);
+      tbody.appendChild(tr);
+    }
+  }
+}
+
+function wirePensionPanelEvents(): void {
+  const openBtn = document.getElementById("open-pension-btn");
+  const closeBtn = document.getElementById("close-pension-btn");
+  const panel = document.getElementById("pension-panel");
+  const exportXlsxBtn = document.getElementById("pension-export-xlsx-btn");
+  const copyMdBtn = document.getElementById("pension-copy-md-btn");
+  let copyTimer: ReturnType<typeof setTimeout> | null = null;
+
+  openBtn?.addEventListener("click", () => {
+    if (!panel || (!state.pdfModel && !state.xlsxModel)) return;
+    if (!panel.classList.contains("hidden")) {
+      panel.classList.add("hidden");
+      openBtn.setAttribute("aria-expanded", "false");
+      return;
+    }
+    panel.classList.remove("hidden");
+    openBtn.setAttribute("aria-expanded", "true");
+    recomputeAndRenderPensionPanel();
+    panel.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  });
+  closeBtn?.addEventListener("click", () => {
+    panel?.classList.add("hidden");
+    openBtn?.setAttribute("aria-expanded", "false");
+  });
+  exportXlsxBtn?.addEventListener("click", () => {
+    if (!state.pensionReport) recomputeAndRenderPensionPanel();
+    if (!state.pensionReport || state.pensionReport.overallStatus === "INCOMPLETE") return;
+    try {
+      const bytes = exportPensionAuditXlsx(state.pensionReport, state.engagement);
+      const base = state.pensionReport.sourceName.replace(/[^A-Za-z0-9._-]+/g, "_").slice(0, 48);
+      triggerDownload(
+        bytes,
+        `Crossfoot_Pension_ASC715_${base}.xlsx`,
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      );
+    } catch (err) {
+      showErrorBanner(`Pension Audit .xlsx export failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  });
+  copyMdBtn?.addEventListener("click", async () => {
+    if (!state.pensionReport) recomputeAndRenderPensionPanel();
+    if (!state.pensionReport || state.pensionReport.overallStatus === "INCOMPLETE") return;
+    const md = buildPensionAuditMemoMarkdown(state.pensionReport, state.engagement).replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, "?");
+    try {
+      await navigator.clipboard.writeText(md);
+      copyMdBtn.textContent = "Copied Memo ✓";
+      if (copyTimer) clearTimeout(copyTimer);
+      copyTimer = setTimeout(() => {
+        copyMdBtn.textContent = "Copy Pension Memo";
+      }, 2000);
+    } catch {
+      showErrorBanner("Clipboard write blocked by browser — download Pension Audit .xlsx instead.");
     }
   });
 }

@@ -29,6 +29,7 @@ import {
   type FixedAssetsAuditReport,
   type InventoryAuditReport,
   type CeclAuditReport,
+  type PensionAuditReport,
   type SaasCohortAuditReport,
   type EngagementMetadata,
   type ForensicAuditReport,
@@ -179,7 +180,7 @@ const XLFN_FUTURE_FNS = new Set([
   // MUST remain unprefixed (Calc rejects `_xlfn.imtan` with `#NAME?`)!
   // Verified against LIVE LibreOffice Calc CI #52517766319 & #52518137995:
   // `AGGREGATE` & `FORMULATEXT` take `_xlfn.`; `BINOM.DIST.RANGE` also takes `_xlfn.` per official [MS-XLSX] 2.2.2
-  // (LibreOffice Calc 24.2 has known ODF `B(...)` XLSX-import gap #tdf100818 on BINOM.DIST.RANGE).
+  // (LibreOffice Calc 24.2 has a known XLSX-import gap mapping `_xlfn.BINOM.DIST.RANGE` to ODF `B(...)`).
   "FORMULATEXT",
   "AGGREGATE",
   "BINOM.DIST.RANGE",
@@ -518,10 +519,11 @@ export function buildCleanXlsxBytes(sheets: SimpleSheetInput[]): Uint8Array {
 
   files["xl/styles.xml"] = TEXT_ENCODER.encode(`<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
-  <numFmts count="3">
+  <numFmts count="4">
     <numFmt numFmtId="164" formatCode="$#,##0;($#,##0);&quot;-&quot;"/>
     <numFmt numFmtId="165" formatCode="0.0%"/>
     <numFmt numFmtId="166" formatCode="0.00%"/>
+    <numFmt numFmtId="167" formatCode="#,##0.00;(#,##0.00);&quot;-&quot;"/>
   </numFmts>
   <fonts count="2">
     <font><sz val="11"/><name val="Calibri"/></font>
@@ -533,12 +535,13 @@ export function buildCleanXlsxBytes(sheets: SimpleSheetInput[]): Uint8Array {
   </fills>
   <borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders>
   <cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>
-  <cellXfs count="5">
+  <cellXfs count="6">
     <xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>
     <xf numFmtId="164" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/>
     <xf numFmtId="165" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/>
     <xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1"/>
     <xf numFmtId="166" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/>
+    <xf numFmtId="167" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/>
   </cellXfs>
 </styleSheet>`);
 
@@ -2775,5 +2778,146 @@ export function exportCeclAuditXlsx(
   return buildCleanXlsxBytes([
     { name: "_Crossfoot_CECL_Audit", rows: auditRows },
     { name: "_Crossfoot_CECL_Schedule", rows: scheduleRows },
+  ]);
+}
+
+/** v4.2.0: Export ASC 715 / IAS 19 Defined Benefit Pension & OPEB Audit `.xlsx` with live `=COUNTIF`! */
+export function exportPensionAuditXlsx(
+  report: PensionAuditReport,
+  engagement?: EngagementMetadata,
+): Uint8Array {
+  const clip = (s: string) => (s.length > 32000 ? `${s.slice(0, 31997)}...` : s);
+  const checkRows: SimpleSheetInput["rows"] = report.checks.map((c) => [
+    clip(c.id),
+    clip(c.kind),
+    clip(c.period ?? "—"),
+    clip(c.title),
+    clip(c.formattedExpected ?? "—"),
+    clip(c.formattedActual ?? "—"),
+    c.status,
+    clip(c.refs.map((r) => `${r.sheet}!${r.address}`).join(", ")),
+    clip(c.detail),
+  ]);
+  const lastCheckRow = 4 + checkRows.length;
+
+  const auditRows: SimpleSheetInput["rows"] = [
+    [
+      "Crossfoot ASC 715 / IAS 19 Defined Benefit Pension & OPEB Audit",
+      clip(engagement?.clientName ?? report.sourceName),
+      report.metrics.standardLabel,
+      report.currency,
+      report.overallStatus,
+      report.evaluatedAtIso,
+      clip(engagement?.engagementPeriod ?? ""),
+      clip(engagement?.preparedBy ?? ""),
+      clip(engagement?.reviewer ?? ""),
+    ],
+    [
+      "Passed Checks",
+      lastCheckRow >= 5 ? { formula: `=COUNTIF(G5:G${lastCheckRow},"PASS")`, cachedValue: report.passCount } : 0,
+      "Warnings",
+      lastCheckRow >= 5 ? { formula: `=COUNTIF(G5:G${lastCheckRow},"WARNING")`, cachedValue: report.warningCount } : 0,
+      "Failed Checks",
+      lastCheckRow >= 5 ? { formula: `=COUNTIF(G5:G${lastCheckRow},"FAIL")`, cachedValue: report.failCount } : 0,
+    ],
+    [],
+    ["ID", "Kind", "Period", "Check", "Expected", "Actual", "Status", "Cells", "Detail"],
+    ...checkRows,
+    ...(report.warnings.length > 0 ? [[], ["Warnings"], ...report.warnings.map((w) => [clip(w)])] : []),
+  ];
+
+  // RT32-11: Include all 34 PensionPeriodSnapshot columns & consistent numeric formatting across currencies/decimals!
+  const numCell = (v?: number) =>
+    v !== undefined
+      ? report.currency === "USD" && Math.abs(v - Math.round(v)) < 1e-6
+        ? { value: v, styleIdx: 1 }
+        : { value: v, styleIdx: 5 }
+      : null;
+  const pctCell = (v?: number) => (v !== undefined ? { value: v, styleIdx: 4 } : null);
+
+  const scheduleRows: SimpleSheetInput["rows"] = [
+    [
+      "ASC 715 / IAS 19 Pension PBO, Plan Assets, Funded Status, NPBC & 10% Corridor Schedule",
+      clip(engagement?.clientName ?? report.sourceName),
+      report.currency,
+    ],
+    [],
+    [
+      "Period",
+      "Beg PBO",
+      "Service Cost",
+      "Interest Cost",
+      "Plan Amendments",
+      "Actuarial Loss/(Gain)",
+      "Participant Contrib (PBO)",
+      "Acq/Sett (PBO)",
+      "FX Translation (PBO)",
+      "Benefits Paid (PBO)",
+      "End PBO",
+      "Beg Plan Assets",
+      "Actual Return",
+      "Employer Contrib",
+      "Participant Contrib (Assets)",
+      "Acq/Sett (Assets)",
+      "FX Translation (Assets)",
+      "Benefits Paid (Assets)",
+      "End Plan Assets",
+      "Funded Status",
+      "Funded Ratio",
+      "Net Pension Liability",
+      "Expected Return ($)",
+      "Amort Prior Service",
+      "Amort Actuarial",
+      "Settlement/Curtailment Cost",
+      "Net Periodic Benefit Cost",
+      "Discount Rate",
+      "EROA Rate",
+      "Comp Growth Rate",
+      "Unrecognized Loss/(Gain)",
+      "10% Corridor",
+      "Corridor Excess",
+      "ARSL (Yrs)",
+    ],
+    ...report.schedule.map((s) => [
+      clip(s.period),
+      numCell(s.begPbo),
+      numCell(s.serviceCost),
+      numCell(s.interestCost),
+      numCell(s.planAmendments),
+      numCell(s.actuarialLossGain),
+      numCell(s.participantContribPbo),
+      numCell(s.acqSettPbo),
+      numCell(s.fxPbo),
+      numCell(s.benefitsPaidPbo),
+      numCell(s.endPbo),
+      numCell(s.begPlanAssets),
+      numCell(s.actualReturnAssets),
+      numCell(s.employerContrib),
+      numCell(s.participantContribAssets),
+      numCell(s.acqSettAssets),
+      numCell(s.fxAssets),
+      numCell(s.benefitsPaidAssets),
+      numCell(s.endPlanAssets),
+      numCell(s.fundedStatus),
+      pctCell(s.fundedRatio),
+      numCell(s.netPensionLiability),
+      numCell(s.expectedReturnAssets),
+      numCell(s.amortPriorServiceCost),
+      numCell(s.amortActuarialLoss),
+      numCell(s.settlementCurtailmentCost),
+      numCell(s.netPeriodicBenefitCost),
+      pctCell(s.discountRate),
+      pctCell(s.eroaRate),
+      pctCell(s.compGrowthRate),
+      numCell(s.unrecognizedActuarialLoss),
+      numCell(s.corridorThreshold),
+      numCell(s.corridorExcess),
+      s.avgRemainingServiceLife ?? null,
+    ]),
+  ];
+
+  return buildCleanXlsxBytes([
+    { name: "_Crossfoot_Pension_Audit", rows: auditRows },
+    { name: "_Crossfoot_Pension_Schedule", rows: scheduleRows },
   ]);
 }

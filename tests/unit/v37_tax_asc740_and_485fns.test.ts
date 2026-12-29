@@ -288,7 +288,7 @@ describe("Crossfoot v3.7.0 — 485 Canonical Excel Functions (+10 New) & Commerc
     expect(html).toContain('id="tax-panel"');
     expect(html).toContain('id="tax-summary-grid"');
     expect(html).toContain('id="tax-checks-tbody"');
-    expect(html).toMatch(/1[5-9] Pillars/);
+    expect(html).toMatch(/(?:1[5-9]|[2-9]\d) Pillars/);
     expect(html).not.toMatch(/\sstyle\s*=/i);
     expect(mainTs).not.toMatch(/\.innerHTML\s*=/);
     expect(mainTs).toContain("recomputeAndRenderTaxPanel");

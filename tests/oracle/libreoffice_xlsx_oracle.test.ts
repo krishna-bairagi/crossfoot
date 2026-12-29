@@ -643,6 +643,17 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
             ["TBILLEQ_62D", { formula: "=TBILLEQ(DATE(2025,3,31),DATE(2025,6,1),0.09)" }],
             ["EFFECT_12M", { formula: "=EFFECT(0.08,12)" }],
             ["NOMINAL_12M", { formula: "=NOMINAL(0.08299950680750979,12)" }],
+            // v4.2.0: +10 Live LibreOffice Calc rows (540 -> 550 LIVE CALC ROWS: distribution, error-fn, skewness, ISO week & ETS parity!)
+            ["BETA_DIST_04", { formula: "=BETA.DIST(0.4,2,5,TRUE)" }],
+            ["ERF_PRECISE_1", { formula: "=ERF.PRECISE(1)" }],
+            ["ERFC_PRECISE_1", { formula: "=ERFC.PRECISE(1)" }],
+            ["GAMMALN_PREC_6", { formula: "=GAMMALN.PRECISE(6)" }],
+            ["PHI_ZERO", { formula: "=PHI(0)" }],
+            ["GAUSS_ONE", { formula: "=GAUSS(1)" }],
+            ["SKEW_P_5", { formula: "=SKEW.P(10,20,30,40,100)" }],
+            ["ISOWEEK_2025", { formula: "=ISOWEEKNUM(DATE(2025,1,1))" }],
+            ["MROUND_17_3", { formula: "=MROUND(17.3,5)" }],
+            ["FORECAST_ETS_11", { formula: "=FORECAST.ETS(11,Data!T1:T4,Data!S1:S4,0)" }],
           ],
         },
       ]);
@@ -1244,6 +1255,17 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
         539: (365 * 0.09) / (360 - 0.09 * 62), // TBILLEQ 62d
         540: Math.pow(1 + 0.08 / 12, 12) - 1, // EFFECT(0.08, 12)
         541: 0.08, // NOMINAL(EFFECT(0.08,12), 12)
+        // v4.2.0: +10 Live LibreOffice Calc rows (540 -> 550 LIVE CALC ROWS!)
+        542: 0.76672, // BETA.DIST(0.4, 2, 5, TRUE) = 1 - 0.6^5 * 3 = 0.76672 exact!
+        543: 0.8427007929497149, // ERF.PRECISE(1)
+        544: 0.15729920705028513, // ERFC.PRECISE(1)
+        545: Math.log(120), // GAMMALN.PRECISE(6) = ln(5!)
+        546: 1 / Math.sqrt(2 * Math.PI), // PHI(0)
+        547: 0.3413447460685429, // GAUSS(1) = Phi(1) - 0.5
+        548: 36 / Math.sqrt(1000), // SKEW.P(10,20,30,40,100) = 1.1384199576606165
+        549: 1, // ISOWEEKNUM(2025-01-01)
+        550: 15, // MROUND(17.3, 5)
+        551: 300, // FORECAST.ETS(11, [100,120,140,160], [1,2,3,4], 0)
       };
 
       const parsedLocal = await parseXlsxBytes(rawBytes, "local.xlsx");
@@ -1299,7 +1321,7 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
         expect(existsSync(loOutPath)).toBe(true);
         const parsedLo = await parseXlsxBytes(new Uint8Array(readFileSync(loOutPath)), "lo_recalc.xlsx");
         const modelSheet = parsedLo.sheets.find((s) => s.name === "Model")!;
-        // Verify EVERY SINGLE ONE of the 540 oracle rows (B2..B541) against REAL LibreOffice Calc!
+        // Verify EVERY SINGLE ONE of the 550 oracle rows (B2..B551) against REAL LibreOffice Calc!
         for (const rowStr of Object.keys(expectedByRow)) {
           const r = Number(rowStr);
           const cell = modelSheet.cells.get(`B${r}`)!;

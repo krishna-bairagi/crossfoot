@@ -218,7 +218,7 @@ describe("Crossfoot v3.4.0 — Institutional M&A PPA (ASC 805 Goodwill/DTL) & EP
     expect(html).toContain('id="merger-panel"');
     expect(html).toContain('id="merger-summary-grid"');
     expect(html).toContain('id="merger-checks-tbody"');
-    expect(html).toMatch(/1[2-9] Pillars/);
+    expect(html).toMatch(/(?:1[2-9]|[2-9]\d) Pillars/);
     expect(html).not.toMatch(/\sstyle\s*=/i);
     expect(mainTs).toContain("recomputeAndRenderMergerPanel");
     expect(mainTs).not.toMatch(/\.innerHTML\s*=/);

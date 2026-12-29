@@ -245,6 +245,8 @@ export interface EvalContext {
   _evalBudget?: { steps: number; limit: number };
   /** v3.4.0: Lexical variable bindings for Excel 365 `LET(...)` */
   _letBindings?: Map<string, EvalResult>;
+  /** RT32-01: Google Sheets `ARRAYFORMULA(...)` elementwise array-broadcast context */
+  _arrayContext?: boolean;
 }
 
 type TokKind = "NUM" | "STR" | "BOOL" | "ERR" | "IDENT" | "REF" | "OP" | "LPAREN" | "RPAREN" | "COMMA" | "COLON" | "EOF";
@@ -861,16 +863,57 @@ export function evaluateAst(node: ExprNode, ctx: EvalContext): EvalResult {
       nextNames.add(nameKey);
       return evaluateAst(parsed.ast, { ...ctx, _activeNames: nextNames, _refDepth: (ctx._refDepth ?? 0) + 1 });
     }
-    case "range":
+    case "range": {
+      if (ctx._arrayContext) {
+        const gm = getRangeMatrix(node, ctx, { allowErrors: true });
+        if (gm.status !== "OK") return gm;
+        if (gm.matrix.length === 1 && (gm.matrix[0]?.length ?? 0) === 1 && gm.matrixErrors?.["0,0"]) {
+          return { status: "ERROR", errorCode: gm.matrixErrors["0,0"]! };
+        }
+        return {
+          status: "OK",
+          value: gm.matrix[0]?.[0] ?? null,
+          matrix: gm.matrix,
+          matrixErrors: gm.matrixErrors && Object.keys(gm.matrixErrors).length > 0 ? gm.matrixErrors : undefined,
+        };
+      }
       return { status: "UNSUPPORTED", reason: "Bare range expression outside function call." };
+    }
     case "unary": {
       const a = evaluateAst(node.arg, ctx);
       if (a.status !== "OK") return a;
-      const n = toArithNum(a.value);
-      if (Number.isNaN(n)) return { status: "ERROR", errorCode: "#VALUE!" };
-      if (node.op === "-") return { status: "OK", value: -n };
-      if (node.op === "%") return { status: "OK", value: n / 100 };
-      return { status: "OK", value: n };
+      const evalUnaryScalar = (av: EvalScalar): EvalResult => {
+        if (node.op === "+" && typeof av === "string") return { status: "OK", value: av };
+        const n = toArithNum(av);
+        if (Number.isNaN(n)) return { status: "ERROR", errorCode: "#VALUE!" };
+        if (node.op === "-") return { status: "OK", value: n === 0 ? 0 : -n };
+        if (node.op === "%") return { status: "OK", value: n / 100 };
+        return { status: "OK", value: n };
+      };
+      if (!a.matrix) return evalUnaryScalar(a.value ?? null);
+      const out: EvalScalar[][] = [];
+      const matrixErrors: Record<string, string> = {};
+      for (let r = 0; r < a.matrix.length; r++) {
+        const row: EvalScalar[] = [];
+        for (let c = 0; c < a.matrix[r]!.length; c++) {
+          const e = a.matrixErrors?.[`${r},${c}`];
+          if (e) {
+            matrixErrors[`${r},${c}`] = e;
+            row.push(null);
+            continue;
+          }
+          const res = evalUnaryScalar(a.matrix[r]![c] ?? null);
+          if (res.status === "ERROR") {
+            matrixErrors[`${r},${c}`] = res.errorCode ?? "#VALUE!";
+            row.push(null);
+          } else row.push(res.value ?? null);
+        }
+        out.push(row);
+      }
+      if (out.length === 1 && (out[0]?.length ?? 0) === 1 && matrixErrors["0,0"]) {
+        return { status: "ERROR", errorCode: matrixErrors["0,0"]! };
+      }
+      return { status: "OK", value: out[0]![0]!, matrix: out, matrixErrors: Object.keys(matrixErrors).length ? matrixErrors : undefined };
     }
     case "binary": {
       const l = evaluateAst(node.left, ctx);
@@ -878,42 +921,85 @@ export function evaluateAst(node: ExprNode, ctx: EvalContext): EvalResult {
       const r = evaluateAst(node.right, ctx);
       if (r.status !== "OK") return r;
 
-      if (node.op === "&") {
-        return { status: "OK", value: `${l.value ?? ""}${r.value ?? ""}` };
-      }
-      if (["=", "<>", "<", "<=", ">", ">="].includes(node.op)) {
-        // RT30-17: Match Excel/Sheets blank-cell coercion (`blank = ""`, `blank = FALSE`, `blank = 0`)!
-        const lv = l.value ?? null;
-        const rv = r.value ?? null;
-        const lhs: EvalScalar = lv === null ? (typeof rv === "string" ? "" : typeof rv === "boolean" ? false : 0) : lv;
-        const rhs: EvalScalar = rv === null ? (typeof lv === "string" ? "" : typeof lv === "boolean" ? false : 0) : rv;
-        const cmp = excelCompareScalars(lhs, rhs);
-        if (node.op === "=") return { status: "OK", value: cmp === 0 };
-        if (node.op === "<>") return { status: "OK", value: cmp !== 0 };
-        if (node.op === "<") return { status: "OK", value: cmp < 0 };
-        if (node.op === "<=") return { status: "OK", value: cmp <= 0 };
-        if (node.op === ">") return { status: "OK", value: cmp > 0 };
-        return { status: "OK", value: cmp >= 0 };
-      }
+      const evalBinaryScalar = (lvRaw: EvalScalar, rvRaw: EvalScalar): EvalResult => {
+        if (node.op === "&") {
+          return { status: "OK", value: `${lvRaw ?? ""}${rvRaw ?? ""}` };
+        }
+        if (["=", "<>", "<", "<=", ">", ">="].includes(node.op)) {
+          // RT30-17: Match Excel/Sheets blank-cell coercion (`blank = ""`, `blank = FALSE`, `blank = 0`)!
+          const lv = lvRaw ?? null;
+          const rv = rvRaw ?? null;
+          const lhs: EvalScalar = lv === null ? (typeof rv === "string" ? "" : typeof rv === "boolean" ? false : 0) : lv;
+          const rhs: EvalScalar = rv === null ? (typeof lv === "string" ? "" : typeof lv === "boolean" ? false : 0) : rv;
+          const cmp = excelCompareScalars(lhs, rhs);
+          if (node.op === "=") return { status: "OK", value: cmp === 0 };
+          if (node.op === "<>") return { status: "OK", value: cmp !== 0 };
+          if (node.op === "<") return { status: "OK", value: cmp < 0 };
+          if (node.op === "<=") return { status: "OK", value: cmp <= 0 };
+          if (node.op === ">") return { status: "OK", value: cmp > 0 };
+          return { status: "OK", value: cmp >= 0 };
+        }
 
-      const ln = toArithNum(l.value);
-      const rn = toArithNum(r.value);
-      if (Number.isNaN(ln) || Number.isNaN(rn)) return { status: "ERROR", errorCode: "#VALUE!" };
-      if (node.op === "+") return { status: "OK", value: ln + rn };
-      if (node.op === "-") return { status: "OK", value: ln - rn };
-      if (node.op === "*") return { status: "OK", value: ln * rn };
-      if (node.op === "/") {
-        if (rn === 0) return { status: "ERROR", errorCode: "#DIV/0!" };
-        return { status: "OK", value: ln / rn };
+        const ln = toArithNum(lvRaw);
+        const rn = toArithNum(rvRaw);
+        if (Number.isNaN(ln) || Number.isNaN(rn)) return { status: "ERROR", errorCode: "#VALUE!" };
+        if (node.op === "+") return { status: "OK", value: ln + rn };
+        if (node.op === "-") return { status: "OK", value: ln - rn };
+        if (node.op === "*") return { status: "OK", value: ln * rn };
+        if (node.op === "/") {
+          if (rn === 0) return { status: "ERROR", errorCode: "#DIV/0!" };
+          return { status: "OK", value: ln / rn };
+        }
+        if (node.op === "^") {
+          // RT3-06 & RT3-07: Excel 0^0 -> #NUM! and overflow/NaN -> #NUM!
+          if (ln === 0 && rn === 0) return { status: "ERROR", errorCode: "#NUM!" };
+          const res = Math.pow(ln, rn);
+          if (!Number.isFinite(res)) return { status: "ERROR", errorCode: "#NUM!" };
+          return { status: "OK", value: res };
+        }
+        return { status: "UNSUPPORTED", reason: `Unsupported operator ${node.op}` };
+      };
+
+      if (!l.matrix && !r.matrix) return evalBinaryScalar(l.value ?? null, r.value ?? null);
+      const mL = l.matrix ?? [[l.value ?? null]];
+      const mR = r.matrix ?? [[r.value ?? null]];
+      const rL = mL.length, cL = mL[0]?.length ?? 1;
+      const rR = mR.length, cR = mR[0]?.length ?? 1;
+      const nR = Math.max(rL, rR), nC = Math.max(cL, cR);
+      if (nR * nC > MAX_RANGE_CELLS) return { status: "UNSUPPORTED", reason: "Array operator exceeds safety cell cap." };
+      const out: EvalScalar[][] = [];
+      const matrixErrors: Record<string, string> = {};
+      for (let ri = 0; ri < nR; ri++) {
+        const row: EvalScalar[] = [];
+        for (let ci = 0; ci < nC; ci++) {
+          const lr = rL === 1 ? 0 : ri, lc = cL === 1 ? 0 : ci;
+          const rr = rR === 1 ? 0 : ri, rc = cR === 1 ? 0 : ci;
+          if (lr >= rL || lc >= cL || rr >= rR || rc >= cR) {
+            matrixErrors[`${ri},${ci}`] = "#N/A";
+            row.push(null);
+            continue;
+          }
+          const eL = l.matrixErrors?.[`${lr},${lc}`];
+          const eR = r.matrixErrors?.[`${rr},${rc}`];
+          if (eL || eR) {
+            matrixErrors[`${ri},${ci}`] = eL ?? eR!;
+            row.push(null);
+            continue;
+          }
+          const res = evalBinaryScalar(mL[lr]![lc] ?? null, mR[rr]![rc] ?? null);
+          if (res.status === "ERROR") {
+            matrixErrors[`${ri},${ci}`] = res.errorCode ?? "#VALUE!";
+            row.push(null);
+          } else if (res.status === "UNSUPPORTED") {
+            return res;
+          } else {
+            row.push(res.value ?? null);
+          }
+        }
+        out.push(row);
       }
-      if (node.op === "^") {
-        // RT3-06 & RT3-07: Excel 0^0 -> #NUM! and overflow/NaN -> #NUM!
-        if (ln === 0 && rn === 0) return { status: "ERROR", errorCode: "#NUM!" };
-        const res = Math.pow(ln, rn);
-        if (!Number.isFinite(res)) return { status: "ERROR", errorCode: "#NUM!" };
-        return { status: "OK", value: res };
-      }
-      return { status: "UNSUPPORTED", reason: `Unsupported operator ${node.op}` };
+      if (nR === 1 && nC === 1 && matrixErrors["0,0"]) return { status: "ERROR", errorCode: matrixErrors["0,0"]! };
+      return { status: "OK", value: out[0]![0]!, matrix: out, matrixErrors: Object.keys(matrixErrors).length ? matrixErrors : undefined };
     }
     case "call":
       return evaluateFunction(node.fn, node.args, ctx);
@@ -948,6 +1034,55 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       }
     }
   }
+  // RT32-01: Inside ARRAYFORMULA(), map unary elementwise functions over 2D matrices cleanly!
+  const ELEMENTWISE_UNARY_FNS = new Set([
+    "UPPER", "LOWER", "PROPER", "TRIM", "CLEAN", "LEN", "ABS", "SIGN", "SQRT", "EXP", "LN", "LOG10",
+    "INT", "EVEN", "ODD", "SIN", "COS", "TAN", "ISEMAIL", "ISURL", "ISNUMBER", "ISTEXT", "ISBLANK",
+    "ISERROR", "ISERR", "ISNA", "ISLOGICAL", "ISNONTEXT", "ISEVEN", "ISODD", "TO_TEXT", "TO_PERCENT",
+    "TO_DOLLARS", "TO_PURE_NUMBER", "TO_DATE",
+  ]);
+  if (ctx._arrayContext && ELEMENTWISE_UNARY_FNS.has(fn) && args.length === 1) {
+    const argRes = evaluateAst(args[0]!, ctx);
+    if (argRes.status !== "OK") return argRes;
+    if (argRes.matrix) {
+      const scalarCtx: EvalContext = { ...ctx, _arrayContext: false };
+      const out: EvalScalar[][] = [];
+      const matrixErrors: Record<string, string> = {};
+      for (let r = 0; r < argRes.matrix.length; r++) {
+        const row: EvalScalar[] = [];
+        for (let c = 0; c < argRes.matrix[r]!.length; c++) {
+          const e = argRes.matrixErrors?.[`${r},${c}`];
+          const lit: ExprNode = e
+            ? { kind: "err", code: e }
+            : (() => {
+                const v = argRes.matrix![r]![c] ?? null;
+                if (typeof v === "number") return { kind: "num", value: v };
+                if (typeof v === "boolean") return { kind: "bool", value: v };
+                if (typeof v === "string") return { kind: "str", value: v };
+                return { kind: "empty_arg" };
+              })();
+          const res =
+            lit.kind === "empty_arg"
+              ? evaluateFunction(fn, [{ kind: "str", value: "" }], scalarCtx)
+              : evaluateFunction(fn, [lit], scalarCtx);
+          if (res.status === "ERROR") {
+            matrixErrors[`${r},${c}`] = res.errorCode ?? "#VALUE!";
+            row.push(null);
+          } else if (res.status === "UNSUPPORTED") {
+            return res;
+          } else {
+            row.push(res.value ?? null);
+          }
+        }
+        out.push(row);
+      }
+      if (out.length === 1 && (out[0]?.length ?? 0) === 1 && matrixErrors["0,0"]) {
+        return { status: "ERROR", errorCode: matrixErrors["0,0"]! };
+      }
+      return { status: "OK", value: out[0]![0]!, matrix: out, matrixErrors: Object.keys(matrixErrors).length ? matrixErrors : undefined };
+    }
+  }
+
   const collectNums = (
     argList: ExprNode[],
     opts?: { skipHiddenRows?: boolean; skipNestedSubtotals?: boolean },
@@ -1073,6 +1208,74 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       if (args.length < 2) return { status: "ERROR", errorCode: "#VALUE!" };
       const cond = evaluateAst(args[0]!, ctx);
       if (cond.status !== "OK") return cond;
+      // RT32-01: Support array-broadcasting `IF(condMatrix, trueVal, falseVal)` inside ARRAYFORMULA / dynamic arrays!
+      if (cond.matrix) {
+        const tRes = evaluateAst(args[1]!, ctx);
+        if (tRes.status === "UNSUPPORTED") return tRes;
+        const fRes: EvalResult = args[2] ? evaluateAst(args[2]!, ctx) : { status: "OK", value: false };
+        if (fRes.status === "UNSUPPORTED") return fRes;
+        const mC = cond.matrix;
+        const mT = tRes.status === "OK" ? (tRes.matrix ?? [[tRes.value ?? null]]) : [[null]];
+        const mF = fRes.status === "OK" ? (fRes.matrix ?? [[fRes.value ?? null]]) : [[null]];
+        const rC = mC.length, cC = mC[0]?.length ?? 1;
+        const rT = mT.length, cT = mT[0]?.length ?? 1;
+        const rF = mF.length, cF = mF[0]?.length ?? 1;
+        const nR = Math.max(rC, rT, rF), nC = Math.max(cC, cT, cF);
+        if (nR * nC > MAX_RANGE_CELLS) return { status: "UNSUPPORTED", reason: "IF array exceeds safety cell cap." };
+        const out: EvalScalar[][] = [];
+        const matrixErrors: Record<string, string> = {};
+        for (let r = 0; r < nR; r++) {
+          const row: EvalScalar[] = [];
+          for (let c = 0; c < nC; c++) {
+            const cr = rC === 1 ? 0 : r, cc = cC === 1 ? 0 : c;
+            if (cr >= rC || cc >= cC) {
+              matrixErrors[`${r},${c}`] = "#N/A";
+              row.push(null);
+              continue;
+            }
+            const cErr = cond.matrixErrors?.[`${cr},${cc}`];
+            if (cErr) {
+              matrixErrors[`${r},${c}`] = cErr;
+              row.push(null);
+              continue;
+            }
+            const cv = mC[cr]![cc] ?? null;
+            const truthy = typeof cv === "boolean" ? cv : toArithNum(cv) !== 0;
+            if (truthy) {
+              if (tRes.status === "ERROR") {
+                matrixErrors[`${r},${c}`] = tRes.errorCode ?? "#VALUE!";
+                row.push(null);
+              } else {
+                const tr = rT === 1 ? 0 : r, tc = cT === 1 ? 0 : c;
+                if (tr >= rT || tc >= cT) {
+                  matrixErrors[`${r},${c}`] = "#N/A";
+                  row.push(null);
+                } else if (tRes.matrixErrors?.[`${tr},${tc}`]) {
+                  matrixErrors[`${r},${c}`] = tRes.matrixErrors[`${tr},${tc}`]!;
+                  row.push(null);
+                } else row.push(mT[tr]![tc] ?? null);
+              }
+            } else {
+              if (fRes.status === "ERROR") {
+                matrixErrors[`${r},${c}`] = fRes.errorCode ?? "#VALUE!";
+                row.push(null);
+              } else {
+                const fr = rF === 1 ? 0 : r, fc = cF === 1 ? 0 : c;
+                if (fr >= rF || fc >= cF) {
+                  matrixErrors[`${r},${c}`] = "#N/A";
+                  row.push(null);
+                } else if (fRes.matrixErrors?.[`${fr},${fc}`]) {
+                  matrixErrors[`${r},${c}`] = fRes.matrixErrors[`${fr},${fc}`]!;
+                  row.push(null);
+                } else row.push(mF[fr]![fc] ?? null);
+              }
+            }
+          }
+          out.push(row);
+        }
+        if (nR === 1 && nC === 1 && matrixErrors["0,0"]) return { status: "ERROR", errorCode: matrixErrors["0,0"]! };
+        return { status: "OK", value: out[0]![0]!, matrix: out, matrixErrors: Object.keys(matrixErrors).length ? matrixErrors : undefined };
+      }
       const truthy = typeof cond.value === "boolean" ? cond.value : toArithNum(cond.value) !== 0;
       if (truthy) return evaluateAst(args[1]!, ctx);
       return args[2] ? evaluateAst(args[2]!, ctx) : { status: "OK", value: false };
@@ -6388,7 +6591,8 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       if (Math.abs(pSum - 1) > 1e-6) return { status: "ERROR", errorCode: "#NUM!" };
       return { status: "OK", value: matchSum };
     }
-    case "SKEW.P": {
+    case "SKEW.P":
+    case "SKEWP": {
       if (args.length < 1) return { status: "ERROR", errorCode: "#VALUE!" };
       const nums: number[] = [];
       for (const arg of args) {
@@ -10944,7 +11148,13 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     case "FORECAST.ETS":
     case "FORECAST.ETS.CONFINT":
     case "FORECAST.ETS.SEASONALITY":
-    case "FORECAST.ETS.STAT": {
+    case "FORECAST.ETS.STAT":
+    case "FORECAST.ETS.ADD":
+    case "FORECAST.ETS.PI.ADD":
+    case "FORECAST.ETS.STAT.ADD":
+    case "FORECAST.ETS.MULT":
+    case "FORECAST.ETS.PI.MULT":
+    case "FORECAST.ETS.STAT.MULT": {
       return evaluateForecastEtsFamily(fn, args, ctx);
     }
     // --- v3.6.0: +20 Institutional Excel 365, Financial, Statistical & Complex Functions (455 -> 475 Canonical Functions!) ---
@@ -11804,9 +12014,15 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     case "EQ":
     case "NE": {
       if (args.length !== 2) return { status: "ERROR", errorCode: "#VALUE!" };
-      const aR = evaluateAst(args[0]!, ctx);
+      const evalBinArg = (node: ExprNode): EvalResult => {
+        if (node.kind !== "range") return evaluateAst(node, ctx);
+        const gm = getRangeMatrix(node, ctx, { allowErrors: true });
+        if (gm.status !== "OK") return gm;
+        return { status: "OK", value: gm.matrix[0]?.[0] ?? null, matrix: gm.matrix, matrixErrors: gm.matrixErrors };
+      };
+      const aR = evalBinArg(args[0]!);
       if (aR.status !== "OK") return aR;
-      const bR = evaluateAst(args[1]!, ctx);
+      const bR = evalBinArg(args[1]!);
       if (bR.status !== "OK") return bR;
       if (aR.lambda || bR.lambda) return { status: "ERROR", errorCode: "#VALUE!" };
       const isArith = fn === "ADD" || fn === "MINUS" || fn === "MULTIPLY" || fn === "DIVIDE";
@@ -12307,6 +12523,109 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       }
       if (out.length === 1 && nCols === 1 && matrixErrors["0,0"]) return { status: "ERROR", errorCode: matrixErrors["0,0"]! };
       return { status: "OK", value: out[0]![0]!, matrix: out, matrixErrors: Object.keys(matrixErrors).length ? matrixErrors : undefined };
+    }
+    // --- v4.2.0 (RT32-01, RT32-12, RT32-13 hardened): +10 Canonical Institutional Google Sheets & ODF / LibreOffice Calc Functions (530 -> 540!) ---
+    // ISEMAIL, EPOCHTODATE, ARRAYFORMULA, SKEWP, FORECAST.ETS.ADD, FORECAST.ETS.PI.ADD,
+    // FORECAST.ETS.STAT.ADD, FORECAST.ETS.MULT, FORECAST.ETS.PI.MULT, FORECAST.ETS.STAT.MULT
+    case "ISEMAIL": {
+      if (args.length !== 1) return { status: "ERROR", errorCode: "#VALUE!" };
+      const r = evaluateAst(args[0]!, ctx);
+      if (r.status === "UNSUPPORTED") return r;
+      if (r.status === "ERROR" || typeof r.value !== "string") return { status: "OK", value: false };
+      const raw = r.value;
+      if (raw.length === 0 || raw.length > 254) return { status: "OK", value: false };
+      // RT32-13: Split on last `@` outside quotes so quoted local parts (`"john doe"@example.com`) and comments (`john(c)@example.com`) work!
+      let inQ = false;
+      let atIdx = -1;
+      for (let i = 0; i < raw.length; i++) {
+        const ch = raw[i]!;
+        if (ch === '"') inQ = !inQ;
+        else if (ch === "@" && !inQ) atIdx = i;
+      }
+      if (inQ || atIdx <= 0 || atIdx >= raw.length - 1) return { status: "OK", value: false };
+      let local = raw.slice(0, atIdx);
+      let domain = raw.slice(atIdx + 1);
+      // Strip RFC 5322 comments `(comment)` outside quotes
+      if (!local.startsWith('"')) local = local.replace(/\([^()]*\)/g, "");
+      domain = domain.replace(/\([^()]*\)/g, "");
+      if (local.length === 0 || local.length > 64 || domain.length < 3 || domain.length > 253) {
+        return { status: "OK", value: false };
+      }
+      if (local.startsWith('"') && local.endsWith('"') && local.length >= 2) {
+        const inner = local.slice(1, -1);
+        if (/[\r\n]/.test(inner)) return { status: "OK", value: false };
+      } else {
+        if (/\s/.test(local) || local.startsWith(".") || local.endsWith(".") || local.includes("..")) {
+          return { status: "OK", value: false };
+        }
+        if (!/^[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+$/.test(local)) return { status: "OK", value: false };
+      }
+      if (/\s/.test(domain)) return { status: "OK", value: false };
+      // Support bracketed IPv4/IPv6 domain literals (`[192.168.1.1]`, `[IPv6:2001:db8::1]`)
+      if (domain.startsWith("[") && domain.endsWith("]")) {
+        const inner = domain.slice(1, -1);
+        const ipv4M = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(inner);
+        if (ipv4M) {
+          const ok4 = ipv4M.slice(1).every((oct) => {
+            const n = Number(oct);
+            return n >= 0 && n <= 255 && String(n) === oct;
+          });
+          return { status: "OK", value: ok4 };
+        }
+        if (/^ipv6:/i.test(inner)) {
+          const v6 = inner.slice(5);
+          if (!v6 || !/^[0-9a-fA-F:.]+$/.test(v6)) return { status: "OK", value: false };
+          const dCol = v6.split("::");
+          if (dCol.length > 2) return { status: "OK", value: false };
+          const parts = v6.split(":").filter((p) => p.length > 0);
+          if (dCol.length === 1 && parts.length !== 8) return { status: "OK", value: false };
+          if (dCol.length === 2 && parts.length > 7) return { status: "OK", value: false };
+          return { status: "OK", value: parts.every((p) => /^[0-9a-fA-F]{1,4}$/.test(p)) };
+        }
+        return { status: "OK", value: false };
+      }
+      if (domain.startsWith(".") || domain.endsWith(".") || domain.includes("..")) return { status: "OK", value: false };
+      const labels = domain.split(".");
+      if (labels.length < 2) return { status: "OK", value: false };
+      const tld = labels[labels.length - 1]!;
+      // Allow standard alpha TLDs and valid ICANN punycode TLDs (`xn--...`)!
+      if (!/^(?:[A-Za-z]{2,63}|xn--[A-Za-z0-9-]{2,59})$/i.test(tld)) return { status: "OK", value: false };
+      for (const lbl of labels) {
+        if (!/^[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?$/.test(lbl)) return { status: "OK", value: false };
+      }
+      return { status: "OK", value: true };
+    }
+    case "EPOCHTODATE": {
+      // RT32-12: Truncate fractional timestamps per Google Sheets spec & strictly reject boolean/non-integer `unit`!
+      if (args.length < 1 || args.length > 2) return { status: "ERROR", errorCode: "#VALUE!" };
+      const tsR = evaluateAst(args[0]!, ctx);
+      if (tsR.status !== "OK") return tsR;
+      if (typeof tsR.value === "boolean") return { status: "ERROR", errorCode: "#VALUE!" };
+      const rawTs = toArithNum(tsR.value);
+      if (Number.isNaN(rawTs)) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (!Number.isFinite(rawTs) || rawTs < 0) return { status: "ERROR", errorCode: "#NUM!" };
+      const ts = Math.trunc(rawTs);
+      let unit = 1;
+      if (args[1] && args[1].kind !== "empty_arg") {
+        const uR = evaluateAst(args[1]!, ctx);
+        if (uR.status !== "OK") return uR;
+        if (typeof uR.value === "boolean") return { status: "ERROR", errorCode: "#VALUE!" };
+        const rawU = toArithNum(uR.value);
+        if (Number.isNaN(rawU)) return { status: "ERROR", errorCode: "#VALUE!" };
+        if (!Number.isInteger(rawU) || (rawU !== 1 && rawU !== 2 && rawU !== 3)) {
+          return { status: "ERROR", errorCode: "#NUM!" };
+        }
+        unit = rawU;
+      }
+      const div = unit === 1 ? 1 : unit === 2 ? 1e3 : 1e6;
+      const serial = 25569 + ts / div / 86400;
+      if (!Number.isFinite(serial) || serial >= 2958466) return { status: "ERROR", errorCode: "#NUM!" };
+      return { status: "OK", value: serial };
+    }
+    case "ARRAYFORMULA": {
+      // RT32-01: Propagate `_arrayContext: true` so bare ranges, binary/unary operators, IF, SUM & scalar functions broadcast!
+      if (args.length !== 1) return { status: "ERROR", errorCode: "#VALUE!" };
+      return evaluateAst(args[0]!, { ...ctx, _arrayContext: true });
     }
     case "GROUPBY":
     case "PIVOTBY": {
@@ -14306,6 +14625,7 @@ interface EtsFitResult {
   lastT: number;
   seriesLen: number;
   isMonthlySerial: boolean;
+  multiplicative: boolean;
   level: number;
   trend: number;
   seasonals: number[];
@@ -14327,6 +14647,7 @@ function fitAdditiveHoltWinters(
   seasonalityParam: number,
   dataCompletion: number,
   aggregation: number,
+  multiplicative = false,
 ): EtsFitResult | { errorCode: string } {
   if (rawValues.length !== rawTimeline.length || rawValues.length < 2) return { errorCode: "#N/A" };
   const grouped = new Map<number, Array<number | null>>();
@@ -14455,9 +14776,10 @@ function fitAdditiveHoltWinters(
   if (seasonLen < 1) seasonLen = 1;
   if (seasonLen > 1 && vals.length < 2 * seasonLen) seasonLen = 1;
 
-  const evalParams = (alpha: number, beta: number, gamma: number) => {
+  const evalParams = (alpha: number, beta: number, gamma: number, multiplicative: boolean) => {
     const n = vals.length;
-    const seasonals = new Array<number>(seasonLen).fill(0);
+    const useMult = multiplicative && seasonLen > 1;
+    const seasonals = new Array<number>(seasonLen).fill(useMult ? 1 : 0);
     let level: number;
     let trend: number;
     if (seasonLen === 1) {
@@ -14466,9 +14788,12 @@ function fitAdditiveHoltWinters(
     } else {
       const avg1 = vals.slice(0, seasonLen).reduce((a, b) => a + b, 0) / seasonLen;
       const avg2 = vals.slice(seasonLen, 2 * seasonLen).reduce((a, b) => a + b, 0) / seasonLen;
+      if (useMult && (avg1 <= 0 || vals.some((v) => v <= 0))) {
+        return { level: Number.NaN, trend: Number.NaN, seasonals, rmse: Number.POSITIVE_INFINITY, mae: Number.POSITIVE_INFINITY, smape: Number.POSITIVE_INFINITY, mase: Number.POSITIVE_INFINITY };
+      }
       level = avg1;
       trend = (avg2 - avg1) / seasonLen;
-      for (let i = 0; i < seasonLen; i++) seasonals[i] = vals[i]! - avg1;
+      for (let i = 0; i < seasonLen; i++) seasonals[i] = useMult ? vals[i]! / avg1 : vals[i]! - avg1;
     }
     let sqErr = 0;
     let absErr = 0;
@@ -14478,7 +14803,7 @@ function fitAdditiveHoltWinters(
     for (let t = startT; t < n; t++) {
       const sIdx = t % seasonLen;
       const sPrev = seasonals[sIdx]!;
-      const pred = level + trend + (seasonLen > 1 ? sPrev : 0);
+      const pred = useMult ? (level + trend) * sPrev : level + trend + (seasonLen > 1 ? sPrev : 0);
       const actual = vals[t]!;
       if (t >= startT) {
         const e = actual - pred;
@@ -14489,9 +14814,18 @@ function fitAdditiveHoltWinters(
         count++;
       }
       const prevLevel = level;
-      level = alpha * (actual - (seasonLen > 1 ? sPrev : 0)) + (1 - alpha) * (level + trend);
-      trend = beta * (level - prevLevel) + (1 - beta) * trend;
-      if (seasonLen > 1) seasonals[sIdx] = gamma * (actual - level) + (1 - gamma) * sPrev;
+      if (useMult) {
+        if (sPrev <= 1e-12) return { level: Number.NaN, trend: Number.NaN, seasonals, rmse: Number.POSITIVE_INFINITY, mae: Number.POSITIVE_INFINITY, smape: Number.POSITIVE_INFINITY, mase: Number.POSITIVE_INFINITY };
+        level = alpha * (actual / sPrev) + (1 - alpha) * (level + trend);
+        // RT32-02: Guard `level <= 0` so negative level never flips multiplicative seasonal index sign!
+        if (level <= 1e-12) return { level: Number.NaN, trend: Number.NaN, seasonals, rmse: Number.POSITIVE_INFINITY, mae: Number.POSITIVE_INFINITY, smape: Number.POSITIVE_INFINITY, mase: Number.POSITIVE_INFINITY };
+        trend = beta * (level - prevLevel) + (1 - beta) * trend;
+        seasonals[sIdx] = gamma * (actual / level) + (1 - gamma) * sPrev;
+      } else {
+        level = alpha * (actual - (seasonLen > 1 ? sPrev : 0)) + (1 - alpha) * (level + trend);
+        trend = beta * (level - prevLevel) + (1 - beta) * trend;
+        if (seasonLen > 1) seasonals[sIdx] = gamma * (actual - level) + (1 - gamma) * sPrev;
+      }
     }
     const rmse = count > 0 ? Math.sqrt(sqErr / count) : 0;
     const mae = count > 0 ? absErr / count : 0;
@@ -14503,19 +14837,24 @@ function fitAdditiveHoltWinters(
     return { level, trend, seasonals, rmse, mae, smape, mase };
   };
 
+  if (multiplicative && seasonLen > 1 && vals.some((v) => v <= 0)) {
+    return { errorCode: "#NUM!" };
+  }
+
   // Compact deterministic grid search for optimal (alpha, beta, gamma) minimizing RMSE
   const alphas = [0.2, 0.5, 0.8, 0.99];
   const betas = [0.05, 0.2, 0.5, 0.9];
   const gammas = seasonLen > 1 ? [0.1, 0.4, 0.8] : [0];
-  let best = { alpha: 0.5, beta: 0.2, gamma: 0, ...evalParams(0.5, 0.2, 0) };
+  let best = { alpha: 0.5, beta: 0.2, gamma: 0, ...evalParams(0.5, 0.2, 0, multiplicative) };
   for (const a of alphas) {
     for (const b of betas) {
       for (const g of gammas) {
-        const cur = evalParams(a, b, g);
+        const cur = evalParams(a, b, g, multiplicative);
         if (cur.rmse < best.rmse) best = { alpha: a, beta: b, gamma: g, ...cur };
       }
     }
   }
+  if (!Number.isFinite(best.level) || !Number.isFinite(best.rmse)) return { errorCode: "#NUM!" };
 
   return {
     alpha: best.alpha,
@@ -14526,6 +14865,7 @@ function fitAdditiveHoltWinters(
     lastT: tEnd,
     seriesLen: totalSteps,
     isMonthlySerial,
+    multiplicative: multiplicative && seasonLen > 1,
     level: best.level,
     trend: best.trend,
     seasonals: best.seasonals,
@@ -14537,14 +14877,15 @@ function fitAdditiveHoltWinters(
 }
 
 function evaluateForecastEtsFamily(fn: string, args: ExprNode[], ctx: EvalContext): EvalResult {
-  const isPredict = fn === "FORECAST.ETS" || fn === "FORECAST.ETS.CONFINT";
-  const minArgs = fn === "FORECAST.ETS.SEASONALITY" ? 2 : fn === "FORECAST.ETS.STAT" ? 2 : 3;
-  const maxArgs =
-    fn === "FORECAST.ETS.CONFINT"
-      ? 7
-      : fn === "FORECAST.ETS.SEASONALITY"
-        ? 4
-        : 6;
+  const isMult = fn.endsWith(".MULT");
+  const isOdfStat = fn === "FORECAST.ETS.STAT.ADD" || fn === "FORECAST.ETS.STAT.MULT";
+  const isStat = fn === "FORECAST.ETS.STAT" || isOdfStat;
+  const isPi = fn === "FORECAST.ETS.CONFINT" || fn === "FORECAST.ETS.PI.ADD" || fn === "FORECAST.ETS.PI.MULT";
+  const isForecast = fn === "FORECAST.ETS" || fn === "FORECAST.ETS.ADD" || fn === "FORECAST.ETS.MULT";
+  const isPredict = isForecast || isPi;
+  // RT32-02: LibreOffice Calc `FORECAST.ETS.STAT.ADD`/`MULT` requires mandatory 3rd arg `stat_type`!
+  const minArgs = fn === "FORECAST.ETS.SEASONALITY" ? 2 : isOdfStat ? 3 : isStat ? 2 : 3;
+  const maxArgs = isPi ? 7 : fn === "FORECAST.ETS.SEASONALITY" ? 4 : 6;
   if (args.length < minArgs || args.length > maxArgs) return { status: "ERROR", errorCode: "#VALUE!" };
 
   let targetDate = 0;
@@ -14563,7 +14904,7 @@ function evaluateForecastEtsFamily(fn: string, args: ExprNode[], ctx: EvalContex
     if (Number.isNaN(targetDate) || !Number.isFinite(targetDate)) return { status: "ERROR", errorCode: "#VALUE!" };
     valArgIdx = 1;
     timeArgIdx = 2;
-    if (fn === "FORECAST.ETS.CONFINT") {
+    if (isPi) {
       if (args[3] && args[3].kind !== "empty_arg") {
         const cl = evaluateAst(args[3]!, ctx);
         if (cl.status !== "OK") return cl;
@@ -14578,12 +14919,16 @@ function evaluateForecastEtsFamily(fn: string, args: ExprNode[], ctx: EvalContex
       compArgIdx = 4;
       aggArgIdx = 5;
     }
-  } else if (fn === "FORECAST.ETS.STAT") {
+  } else if (isStat) {
+    if (isOdfStat && (!args[2] || args[2].kind === "empty_arg")) {
+      return { status: "ERROR", errorCode: "#VALUE!" };
+    }
     if (args[2] && args[2].kind !== "empty_arg") {
       const st = evaluateAst(args[2]!, ctx);
       if (st.status !== "OK") return st;
       statType = Math.trunc(toArithNum(st.value));
-      if (Number.isNaN(statType) || statType < 1 || statType > 8) return { status: "ERROR", errorCode: "#NUM!" };
+      const maxStat = isOdfStat ? 9 : 8;
+      if (Number.isNaN(statType) || statType < 1 || statType > maxStat) return { status: "ERROR", errorCode: "#NUM!" };
     }
     seasonArgIdx = 3;
     compArgIdx = 4;
@@ -14640,33 +14985,38 @@ function evaluateForecastEtsFamily(fn: string, args: ExprNode[], ctx: EvalContex
     if (Number.isNaN(aggregation) || aggregation < 1 || aggregation > 7) return { status: "ERROR", errorCode: "#NUM!" };
   }
 
-  const fit = fitAdditiveHoltWinters(vals, times, seasonality, completion, aggregation);
+  const fit = fitAdditiveHoltWinters(vals, times, seasonality, completion, aggregation, isMult);
   if ("errorCode" in fit) return { status: "ERROR", errorCode: fit.errorCode };
 
   if (fn === "FORECAST.ETS.SEASONALITY") {
     return { status: "OK", value: fit.seasonLen === 1 ? 0 : fit.seasonLen };
   }
-  if (fn === "FORECAST.ETS.STAT") {
-    const statsMap = [0, fit.alpha, fit.beta, fit.gamma, fit.mase, fit.smape, fit.mae, fit.rmse, fit.stepSize];
+  if (isStat) {
+    // RT32-02: Per LibreOffice Calc ODF spec, `stat_type = 9` returns periodicity (samples per period, 0 when non-seasonal)!
+    const periodicity = fit.seasonLen === 1 ? 0 : fit.seasonLen;
+    const statsMap = [0, fit.alpha, fit.beta, fit.gamma, fit.mase, fit.smape, fit.mae, fit.rmse, fit.stepSize, periodicity];
     return { status: "OK", value: statsMap[statType]! };
   }
   const h = fit.isMonthlySerial
     ? excelSerialToYearMonth(targetDate) - excelSerialToYearMonth(fit.lastT)
     : (targetDate - fit.lastT) / fit.stepSize;
   if (h < 0) return { status: "ERROR", errorCode: "#NUM!" };
-  if (fn === "FORECAST.ETS") {
+  const sIdx =
+    fit.seasonLen > 1
+      ? (((fit.seriesLen - 1 + Math.round(h)) % fit.seasonLen) + fit.seasonLen) % fit.seasonLen
+      : 0;
+  const sTerm = fit.seasonLen > 1 ? fit.seasonals[sIdx]! : fit.multiplicative ? 1 : 0;
+  if (isForecast) {
     // RT25-11: Use completed/deduplicated `fit.seriesLen` (NOT raw `vals.length`) and handle h === 0 cleanly!
-    const sIdx =
-      fit.seasonLen > 1
-        ? (((fit.seriesLen - 1 + Math.round(h)) % fit.seasonLen) + fit.seasonLen) % fit.seasonLen
-        : 0;
-    const sTerm = fit.seasonLen > 1 ? fit.seasonals[sIdx]! : 0;
-    const pred = fit.level + h * fit.trend + sTerm;
+    const pred = fit.multiplicative ? (fit.level + h * fit.trend) * sTerm : fit.level + h * fit.trend + sTerm;
     return Number.isFinite(pred) ? { status: "OK", value: pred } : { status: "ERROR", errorCode: "#NUM!" };
   }
-  // FORECAST.ETS.CONFINT: z_{1 - (1-conf)/2} * RMSE * sqrt(max(1, h))
+  // RT32-02: Scale `FORECAST.ETS.PI.MULT` prediction interval proportionally by seasonal amplitude & level ratio!
   const z = normalInvCdf(0.5 + confLevel / 2);
-  const ci = z * fit.rmse * Math.sqrt(Math.max(1, h));
+  const multScale = fit.multiplicative
+    ? Math.max(1e-6, Math.abs(sTerm)) * Math.max(1, Math.abs(fit.level + h * fit.trend) / Math.max(1e-6, Math.abs(fit.level)))
+    : 1;
+  const ci = z * fit.rmse * Math.sqrt(Math.max(1, h)) * multScale;
   return Number.isFinite(ci) ? { status: "OK", value: ci } : { status: "ERROR", errorCode: "#NUM!" };
 }
 
