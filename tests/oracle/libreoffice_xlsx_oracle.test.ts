@@ -698,6 +698,17 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
             ["DEC2BIN_NEG1_P4", { formula: "=DEC2BIN(-1,4)" }],
             ["OCT2DEC_MIN30", { formula: '=OCT2DEC("4000000000")' }],
             ["HEX2BIN_NEG512", { formula: '=HEX2BIN("FFFFFFFE00")' }],
+            // v4.7.0 (600/600 LIVE CALC ROWS MILESTONE!!): +10 Non-Duplicate Live LibreOffice Calc rows (590 -> 600 LIVE CALC ROWS: complex, engineering & date parity!)
+            ["COMPLEX_3_M4J", { formula: '=COMPLEX(3,-4,"j")' }],
+            ["IMABS_5_M12", { formula: '=IMABS("5-12i")' }],
+            ["IMAG_7_M95", { formula: '=IMAGINARY("7-9.5i")' }],
+            ["IMARG_M1_1", { formula: '=IMARGUMENT("-1+1i")' }],
+            ["IMCONJ_6_M8", { formula: '=IMCONJUGATE("6-8i")' }],
+            ["DELTA_42_42", { formula: "=DELTA(42,42)" }],
+            ["GESTEP_M3_M5", { formula: "=GESTEP(-3,-5)" }],
+            ["YEARFRAC_25_H1", { formula: "=YEARFRAC(DATE(2025,1,15),DATE(2025,7,15),1)" }],
+            ["EDATE_LEAP_24", { formula: "=EDATE(DATE(2024,1,31),1)" }],
+            ["EOMONTH_25_FEB", { formula: "=EOMONTH(DATE(2025,1,15),1)" }],
           ],
         },
       ]);
@@ -1354,6 +1365,17 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
         589: "1111111111", // DEC2BIN(-1, 4) (places ignored for negative in both Excel & Calc!)
         590: -536870912, // OCT2DEC("4000000000")
         591: "1000000000", // HEX2BIN("FFFFFFFE00")
+        // v4.7.0 (600/600 LIVE CALC ROWS MILESTONE!! 590 -> 600!)
+        592: "3-4j", // COMPLEX(3, -4, "j")
+        593: 13, // IMABS("5-12i")
+        594: -9.5, // IMAGINARY("7-9.5i")
+        595: (3 * Math.PI) / 4, // IMARGUMENT("-1+1i") (RT37-16 non-duplicate!)
+        596: "6+8i", // IMCONJUGATE("6-8i")
+        597: 1, // DELTA(42, 42)
+        598: 1, // GESTEP(-3, -5)
+        599: 181 / 365, // YEARFRAC(DATE(2025,1,15), DATE(2025,7,15), 1)
+        600: 45351, // EDATE(DATE(2024,1,31), 1) -> 2024-02-29
+        601: 45716, // EOMONTH(DATE(2025,1,15), 1) -> 2025-02-28
       };
 
       const parsedLocal = await parseXlsxBytes(rawBytes, "local.xlsx");

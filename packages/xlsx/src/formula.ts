@@ -1045,56 +1045,77 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     "DEC2BIN", "DEC2BIN_ADD", "DEC2HEX", "DEC2HEX_ADD", "DEC2OCT", "DEC2OCT_ADD",
     "HEX2BIN", "HEX2BIN_ADD", "HEX2OCT", "HEX2OCT_ADD", "BIN2HEX", "BIN2HEX_ADD",
     "BIN2OCT", "BIN2OCT_ADD", "OCT2BIN", "OCT2BIN_ADD", "OCT2HEX", "OCT2HEX_ADD",
+    "IMREAL", "IMREAL_ADD", "IMABS", "IMABS_ADD", "IMAGINARY", "IMAGINARY_ADD", "IMARGUMENT", "IMARGUMENT_ADD",
+    "IMCONJUGATE", "IMCONJUGATE_ADD", "DELTA", "DELTA_ADD", "GESTEP", "GESTEP_ADD",
   ]);
-  // RT36-04: Also support 2-arg radix functions (`DEC2BIN_ADD(A1:A2, 8)`) inside ARRAYFORMULA!
-  const ELEMENTWISE_RADIX_2ARG_FNS = new Set([
+  // RT36-04 + RT37-15: Full multi-arg (2..3 arg, multi-range) elementwise broadcast inside ARRAYFORMULA!
+  const ELEMENTWISE_MULTIARG_FNS = new Set([
     "DEC2BIN", "DEC2BIN_ADD", "DEC2HEX", "DEC2HEX_ADD", "DEC2OCT", "DEC2OCT_ADD",
     "HEX2BIN", "HEX2BIN_ADD", "HEX2OCT", "HEX2OCT_ADD", "BIN2HEX", "BIN2HEX_ADD",
     "BIN2OCT", "BIN2OCT_ADD", "OCT2BIN", "OCT2BIN_ADD", "OCT2HEX", "OCT2HEX_ADD",
+    "DELTA", "DELTA_ADD", "GESTEP", "GESTEP_ADD", "EDATE", "EDATE_ADD", "EOMONTH", "EOMONTH_ADD",
+    "COMPLEX", "COMPLEX_ADD", "YEARFRAC", "YEARFRAC_ADD",
   ]);
   if (
     ctx._arrayContext &&
-    ((ELEMENTWISE_UNARY_FNS.has(fn) && args.length === 1) || (ELEMENTWISE_RADIX_2ARG_FNS.has(fn) && args.length === 2))
+    ((ELEMENTWISE_UNARY_FNS.has(fn) && args.length === 1) ||
+      (ELEMENTWISE_MULTIARG_FNS.has(fn) && args.length >= 2 && args.length <= 3))
   ) {
-    const argRes = evaluateAst(args[0]!, ctx);
-    if (argRes.status !== "OK") return argRes;
-    if (argRes.matrix) {
-      const scalarCtx: EvalContext = { ...ctx, _arrayContext: false };
-      let secondArgNode: ExprNode | undefined;
-      if (args.length === 2) {
-        if (args[1]!.kind === "empty_arg") {
-          secondArgNode = { kind: "empty_arg" };
-        } else {
-          const r2 = evaluateAst(args[1]!, scalarCtx);
-          if (r2.status !== "OK") return r2;
-          const v2 = r2.value ?? null;
-          secondArgNode =
-            typeof v2 === "number"
-              ? { kind: "num", value: v2 }
-              : typeof v2 === "boolean"
-                ? { kind: "bool", value: v2 }
-                : typeof v2 === "string"
-                  ? { kind: "str", value: v2 }
-                  : { kind: "empty_arg" };
-        }
+    const evaluatedArgs = args.map((a) => (a.kind === "empty_arg" ? ({ status: "OK" as const, value: null } as EvalResult) : evaluateAst(a, ctx)));
+    let hasMatrixArg = false;
+    let rows = 1;
+    let cols = 1;
+    for (const r of evaluatedArgs) {
+      if (r.status === "UNSUPPORTED") return r;
+      if (r.status === "OK" && r.matrix) {
+        hasMatrixArg = true;
+        rows = Math.max(rows, r.matrix.length);
+        cols = Math.max(cols, r.matrix[0]?.length ?? 1);
       }
+    }
+    if (hasMatrixArg) {
+      const scalarCtx: EvalContext = { ...ctx, _arrayContext: false };
+      const scalarToExpr = (v: EvalScalar): ExprNode =>
+        typeof v === "number"
+          ? { kind: "num", value: v }
+          : typeof v === "boolean"
+            ? { kind: "bool", value: v }
+            : typeof v === "string"
+              ? { kind: "str", value: v }
+              : { kind: "empty_arg" };
       const out: EvalScalar[][] = [];
       const matrixErrors: Record<string, string> = {};
-      for (let r = 0; r < argRes.matrix.length; r++) {
+      for (let r = 0; r < rows; r++) {
         const row: EvalScalar[] = [];
-        for (let c = 0; c < argRes.matrix[r]!.length; c++) {
-          const e = argRes.matrixErrors?.[`${r},${c}`];
-          const lit: ExprNode = e
-            ? { kind: "err", code: e }
-            : (() => {
-                const v = argRes.matrix![r]![c] ?? null;
-                if (typeof v === "number") return { kind: "num", value: v };
-                if (typeof v === "boolean") return { kind: "bool", value: v };
-                if (typeof v === "string") return { kind: "str", value: v };
-                return { kind: "empty_arg" };
-              })();
-          // RT36-04: Preserve blank cells (`empty_arg` -> `null`) instead of coercing to literal `""` so BIN2DEC_ADD(blank)=0!
-          const callArgs = secondArgNode ? [lit, secondArgNode] : [lit];
+        for (let c = 0; c < cols; c++) {
+          const callArgs: ExprNode[] = [];
+          let oobErr = false;
+          for (let ai = 0; ai < evaluatedArgs.length; ai++) {
+            const ar = evaluatedArgs[ai]!;
+            if (args[ai]!.kind === "empty_arg") {
+              callArgs.push({ kind: "empty_arg" });
+            } else if (ar.status === "ERROR") {
+              callArgs.push({ kind: "err", code: ar.errorCode ?? "#VALUE!" });
+            } else if (ar.matrix) {
+              const mr = ar.matrix.length;
+              const mc = ar.matrix[0]?.length ?? 0;
+              if ((mr !== 1 && r >= mr) || (mc !== 1 && c >= mc)) {
+                oobErr = true;
+                break;
+              }
+              const rr = mr === 1 ? 0 : r;
+              const cc = mc === 1 ? 0 : c;
+              const me = ar.matrixErrors?.[`${rr},${cc}`];
+              callArgs.push(me ? { kind: "err", code: me } : scalarToExpr(ar.matrix[rr]?.[cc] ?? null));
+            } else {
+              callArgs.push(scalarToExpr(ar.value ?? null));
+            }
+          }
+          if (oobErr) {
+            matrixErrors[`${r},${c}`] = "#N/A";
+            row.push(null);
+            continue;
+          }
           const res = evaluateFunction(fn, callArgs, scalarCtx);
           if (res.status === "ERROR") {
             matrixErrors[`${r},${c}`] = res.errorCode ?? "#VALUE!";
@@ -3212,8 +3233,9 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       }
       return { status: "OK", value: eInt - sInt };
     }
-    case "YEARFRAC": {
-      if (args.length < 2) return { status: "ERROR", errorCode: "#VALUE!" };
+    case "YEARFRAC":
+    case "YEARFRAC_ADD": {
+      if (args.length < 2 || args.length > 3) return { status: "ERROR", errorCode: "#VALUE!" };
       const sRes = evaluateAst(args[0]!, ctx);
       if (sRes.status !== "OK") return sRes;
       const eRes = evaluateAst(args[1]!, ctx);
@@ -3453,8 +3475,10 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       return { status: "OK", value: ymd.d };
     }
     case "EOMONTH":
-    case "EDATE": {
-      if (args.length < 2) return { status: "ERROR", errorCode: "#VALUE!" };
+    case "EOMONTH_ADD":
+    case "EDATE":
+    case "EDATE_ADD": {
+      if (args.length !== 2) return { status: "ERROR", errorCode: "#VALUE!" };
       const sRes = evaluateAst(args[0]!, ctx);
       if (sRes.status !== "OK") return sRes;
       const mRes = evaluateAst(args[1]!, ctx);
@@ -3470,7 +3494,7 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       const tm = (((totalMonths % 12) + 12) % 12) + 1;
       if (ty < 1900 || ty > 9999) return { status: "ERROR", errorCode: "#NUM!" };
       const lastDay = ty === 1900 && tm === 2 ? 29 : new Date(Date.UTC(ty, tm, 0)).getUTCDate();
-      const targetDay = fn === "EOMONTH" ? lastDay : Math.min(ymd.d === 0 ? 1 : ymd.d, lastDay);
+      const targetDay = fn === "EOMONTH" || fn === "EOMONTH_ADD" ? lastDay : Math.min(ymd.d === 0 ? 1 : ymd.d, lastDay);
       const out = ymdToExcelSerial(ty, tm, targetDay);
       return out === null ? { status: "ERROR", errorCode: "#NUM!" } : { status: "OK", value: out };
     }
@@ -7589,7 +7613,9 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       return Number.isFinite(pVal) ? { status: "OK", value: pVal } : { status: "ERROR", errorCode: "#NUM!" };
     }
     case "DELTA":
-    case "GESTEP": {
+    case "DELTA_ADD":
+    case "GESTEP":
+    case "GESTEP_ADD": {
       if (args.length < 1 || args.length > 2) return { status: "ERROR", errorCode: "#VALUE!" };
       const r0 = evaluateAst(args[0]!, ctx);
       if (r0.status !== "OK") return r0;
@@ -7607,9 +7633,10 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
         }
         n2 = r1.value === null || r1.value === undefined ? 0 : r1.value;
       }
-      return { status: "OK", value: fn === "DELTA" ? (n1 === n2 ? 1 : 0) : (n1 >= n2 ? 1 : 0) };
+      return { status: "OK", value: fn === "DELTA" || fn === "DELTA_ADD" ? (n1 === n2 ? 1 : 0) : (n1 >= n2 ? 1 : 0) };
     }
-    case "COMPLEX": {
+    case "COMPLEX":
+    case "COMPLEX_ADD": {
       if (args.length < 2 || args.length > 3) return { status: "ERROR", errorCode: "#VALUE!" };
       const r0 = evaluateAst(args[0]!, ctx);
       if (r0.status !== "OK") return r0;
@@ -7633,23 +7660,28 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       return { status: "OK", value: formatExcelComplex(re, im, suffix) };
     }
     case "IMREAL":
+    case "IMREAL_ADD":
     case "IMAGINARY":
+    case "IMAGINARY_ADD":
     case "IMABS":
+    case "IMABS_ADD":
     case "IMARGUMENT":
-    case "IMCONJUGATE": {
+    case "IMARGUMENT_ADD":
+    case "IMCONJUGATE":
+    case "IMCONJUGATE_ADD": {
       if (args.length !== 1) return { status: "ERROR", errorCode: "#VALUE!" };
       const r0 = evaluateAst(args[0]!, ctx);
       if (r0.status !== "OK") return r0;
       const z = parseExcelComplex(r0.value);
       if (!z.ok) return { status: "ERROR", errorCode: z.errorCode };
-      if (fn === "IMREAL") return { status: "OK", value: z.re === 0 ? 0 : z.re };
-      if (fn === "IMAGINARY") return { status: "OK", value: z.im === 0 ? 0 : z.im };
-      if (fn === "IMABS") {
+      if (fn === "IMREAL" || fn === "IMREAL_ADD") return { status: "OK", value: z.re === 0 ? 0 : z.re };
+      if (fn === "IMAGINARY" || fn === "IMAGINARY_ADD") return { status: "OK", value: z.im === 0 ? 0 : z.im };
+      if (fn === "IMABS" || fn === "IMABS_ADD") {
         const h = Math.hypot(z.re, z.im);
         // RT19-05: Never leak `Infinity` (`IMABS("1.5E308+1.5E308i")` -> `#NUM!`)!
         return Number.isFinite(h) ? { status: "OK", value: h } : { status: "ERROR", errorCode: "#NUM!" };
       }
-      if (fn === "IMARGUMENT") {
+      if (fn === "IMARGUMENT" || fn === "IMARGUMENT_ADD") {
         if (z.re === 0 && z.im === 0) return { status: "ERROR", errorCode: "#DIV/0!" };
         return { status: "OK", value: Math.atan2(z.im, z.re) };
       }
@@ -12452,7 +12484,7 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       }
       if (typeof r0.value === "number") {
         // RT31-08: Inspect Excel date-formatted cells, date-producing AST calls, IF branches & DATE+/-n arithmetic!
-        const DATE_PRODUCING_FNS = new Set(["DATE", "DATEVALUE", "EDATE", "EOMONTH", "WORKDAY", "WORKDAY.INTL", "TODAY", "NOW", "TO_DATE"]);
+        const DATE_PRODUCING_FNS = new Set(["DATE", "DATEVALUE", "EDATE", "EDATE_ADD", "EOMONTH", "EOMONTH_ADD", "WORKDAY", "WORKDAY.INTL", "TODAY", "NOW", "TO_DATE"]);
         const isDateExpr = (n: ExprNode, depth = 0): boolean => {
           if (depth > 8) return false;
           if (n.kind === "call") {

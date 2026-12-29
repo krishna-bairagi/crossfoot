@@ -34,6 +34,7 @@ import {
   type HedgeAuditReport,
   type SegmentAuditReport,
   type ProvisionAuditReport,
+  type ConsolidationAuditReport,
   type SaasCohortAuditReport,
   type EngagementMetadata,
   type ForensicAuditReport,
@@ -3401,5 +3402,178 @@ export function exportProvisionAuditXlsx(
   return buildCleanXlsxBytes([
     { name: "_Crossfoot_Provisions_Audit", rows: auditRows },
     { name: "_Crossfoot_Provisions_Sched", rows: scheduleRows },
+  ]);
+}
+
+/** v4.7.0: Export ASC 810 / ASC 323 & IFRS 10 Intercompany Consolidation, NCI & Equity-Method Audit `.xlsx` with live `=COUNTIF`! */
+export function exportConsolidationAuditXlsx(
+  report: ConsolidationAuditReport,
+  engagement?: EngagementMetadata,
+): Uint8Array {
+  const clip = (s: string) => (s.length > 32000 ? `${s.slice(0, 31997)}...` : s);
+  const checkRows: SimpleSheetInput["rows"] = report.checks.map((c) => [
+    clip(c.id),
+    clip(c.kind),
+    clip(c.period ?? "—"),
+    clip(c.title),
+    clip(c.formattedExpected ?? "—"),
+    clip(c.formattedActual ?? "—"),
+    c.status,
+    clip(c.refs.map((r) => `${r.sheet}!${r.address}`).join(", ")),
+    clip(c.detail),
+  ]);
+  const lastCheckRow = 4 + checkRows.length;
+
+  const auditRows: SimpleSheetInput["rows"] = [
+    [
+      "Crossfoot ASC 810 / ASC 323 & IFRS 10 Consolidation, NCI & Equity-Method Audit",
+      clip(engagement?.clientName ?? report.sourceName),
+      report.metrics.standardLabel,
+      report.currency,
+      report.overallStatus,
+      report.evaluatedAtIso,
+      clip(engagement?.engagementPeriod ?? ""),
+      clip(engagement?.preparedBy ?? ""),
+      clip(engagement?.reviewer ?? ""),
+    ],
+    [
+      "Passed Checks",
+      lastCheckRow >= 5 ? { formula: `=COUNTIF(G5:G${lastCheckRow},"PASS")`, cachedValue: report.passCount } : 0,
+      "Warnings",
+      lastCheckRow >= 5 ? { formula: `=COUNTIF(G5:G${lastCheckRow},"WARNING")`, cachedValue: report.warningCount } : 0,
+      "Failed Checks",
+      lastCheckRow >= 5 ? { formula: `=COUNTIF(G5:G${lastCheckRow},"FAIL")`, cachedValue: report.failCount } : 0,
+    ],
+    [],
+    ["ID", "Kind", "Period", "Check", "Expected", "Actual", "Status", "Cells", "Detail"],
+    ...checkRows,
+    ...(report.warnings.length > 0 ? [[], ["Warnings"], ...report.warnings.map((w) => [clip(w)])] : []),
+  ];
+
+  // RT37-17: Format USD with `$#,##0` ONLY when the specific row's currency is USD (never format EUR/GBP rows with `$`)!
+  const numCell = (v?: number, rowCcy = report.currency) =>
+    v !== undefined
+      ? rowCcy === "USD" && Math.abs(v - Math.round(v)) < 1e-6
+        ? { value: v, styleIdx: 1 }
+        : v
+      : null;
+  const pctCell = (v?: number) => (v !== undefined ? { value: v, styleIdx: 4 } : null);
+
+  const rollupRows: SimpleSheetInput["rows"] = [
+    [
+      "ASC 810 / IFRS 10 Consolidating Worksheet Horizontal Roll-Up Proof",
+      clip(engagement?.clientName ?? report.sourceName),
+      report.currency,
+    ],
+    [],
+    [
+      "Sheet",
+      "Currency",
+      "Line Item",
+      "Parent",
+      "Subsidiaries Total",
+      "Eliminations",
+      "Expected Consolidated",
+      "Reported Consolidated",
+      "Variance",
+      "Status",
+    ],
+    ...report.rollupLines.map((rl) => [
+      clip(rl.sheet),
+      rl.currency,
+      clip(rl.lineItem),
+      numCell(rl.parentValue, rl.currency),
+      numCell(rl.subsidiariesTotal, rl.currency),
+      numCell(rl.eliminationsValue, rl.currency),
+      numCell(rl.expectedConsolidated, rl.currency),
+      numCell(rl.reportedConsolidated, rl.currency),
+      numCell(rl.variance, rl.currency),
+      rl.status,
+    ]),
+  ];
+
+  const scheduleRows: SimpleSheetInput["rows"] = [
+    [
+      "ASC 810 NCI Rollforward, Intercompany Unrealized Profit & ASC 323 Equity-Method Schedule",
+      clip(engagement?.clientName ?? report.sourceName),
+      report.currency,
+    ],
+    [],
+    [
+      "Sheet",
+      "Period",
+      "Currency",
+      "IC Receivables",
+      "IC Payables",
+      "IC Revenue",
+      "IC Expense",
+      "IC Ending Inventory",
+      "IC Gross Margin %",
+      "Unrealized IC Profit",
+      "Consolidated Net Income",
+      "Parent Net Income",
+      "Subsidiary Net Income",
+      "NCI Ownership %",
+      "Beg NCI",
+      "NCI Net Income",
+      "NCI OCI",
+      "NCI Dividends",
+      "NCI Acquisitions",
+      "NCI Disposals",
+      "NCI FX/Other",
+      "End NCI",
+      "Beg Equity-Method",
+      "EM Contributions",
+      "Affiliate Net Income",
+      "EM Ownership %",
+      "EM Share of Earnings",
+      "EM Share of OCI",
+      "EM Dividends Received",
+      "EM Basis Amort",
+      "EM Impairment/Disposals",
+      "EM FX/Other",
+      "End Equity-Method",
+    ],
+    ...report.schedule.map((s) => [
+      clip(s.sheet),
+      clip(s.period),
+      s.currency,
+      numCell(s.icReceivables, s.currency),
+      numCell(s.icPayables, s.currency),
+      numCell(s.icRevenue, s.currency),
+      numCell(s.icExpense, s.currency),
+      numCell(s.icEndingInventory, s.currency),
+      pctCell(s.icGrossMarginPct),
+      numCell(s.unrealizedIcProfit, s.currency),
+      numCell(s.consolidatedNetIncome, s.currency),
+      numCell(s.parentNetIncome, s.currency),
+      numCell(s.subsidiaryNetIncome, s.currency),
+      pctCell(s.nciOwnershipPct),
+      numCell(s.begNci, s.currency),
+      numCell(s.nciNetIncome, s.currency),
+      numCell(s.nciOci, s.currency),
+      numCell(s.nciDividends, s.currency),
+      numCell(s.nciAcquisitions, s.currency),
+      numCell(s.nciDisposals, s.currency),
+      numCell(s.nciFxOther, s.currency),
+      numCell(s.endNci, s.currency),
+      numCell(s.begEquityMethod, s.currency),
+      numCell(s.emContributions, s.currency),
+      numCell(s.affiliateNetIncome, s.currency),
+      pctCell(s.emOwnershipPct),
+      numCell(s.emShareOfEarnings, s.currency),
+      numCell(s.emShareOfOci, s.currency),
+      numCell(s.emDividendsReceived, s.currency),
+      numCell(s.emBasisAmortization, s.currency),
+      numCell(s.emImpairmentDisposals, s.currency),
+      numCell(s.emFxOther, s.currency),
+      numCell(s.endEquityMethod, s.currency),
+    ]),
+  ];
+
+  return buildCleanXlsxBytes([
+    { name: "_Crossfoot_Consol_Audit", rows: auditRows },
+    { name: "_Crossfoot_Consol_Rollup", rows: rollupRows },
+    { name: "_Crossfoot_Consol_Sched", rows: scheduleRows },
   ]);
 }

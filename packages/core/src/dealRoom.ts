@@ -70,6 +70,7 @@ import { runGoodwillAudit, type GoodwillAuditReport } from "./goodwillAudit.ts";
 import { parsePureTemporalPeriod, runHedgeAudit, type HedgeAuditReport } from "./hedgeAudit.ts";
 import { runSegmentAudit, type SegmentAuditReport } from "./segmentAudit.ts";
 import { runProvisionAudit, type ProvisionAuditReport } from "./provisionAudit.ts";
+import { runConsolidationAudit, type ConsolidationAuditReport } from "./consolidationAudit.ts";
 
 export type DiligencePillarId =
   | "EXCEL_AST"
@@ -89,6 +90,7 @@ export type DiligencePillarId =
   | "HEDGE_ASC815"
   | "SEGMENT_ASC280"
   | "PROVISIONS_ASC410"
+  | "CONSOLIDATION_ASC810"
   | "FX_TRANSLATION"
   | "SAAS_COHORT"
   | "CAP_TABLE"
@@ -159,6 +161,7 @@ export interface DealRoomDiligenceReport {
   hedgeAudit?: HedgeAuditReport;
   segmentAudit?: SegmentAuditReport;
   provisionAudit?: ProvisionAuditReport;
+  consolidationAudit?: ConsolidationAuditReport;
   fx?: FxTranslationAuditReport;
   saas?: SaasCohortAuditReport;
   capTable?: CapTableAuditReport;
@@ -296,7 +299,7 @@ export function runExecutiveDiligenceSuite(
         name: "Excel Formula AST Integrity",
         status: "NOT_APPLICABLE",
         score: null,
-        weight: 6,
+        weight: 5,
         passCount: 0,
         warningCount: 0,
         failCount: 0,
@@ -319,7 +322,7 @@ export function runExecutiveDiligenceSuite(
         name: "Excel Formula AST Integrity",
         status: astStatus,
         score: astScore,
-        weight: 6,
+        weight: 5,
         passCount: verifiedFormulaCount,
         warningCount: amberAst.length + (unsupportedFormulaCount > 0 ? 1 : 0),
         failCount: redAst.length,
@@ -374,7 +377,7 @@ export function runExecutiveDiligenceSuite(
       name: "Excel Formula AST Integrity",
       status: "NOT_APPLICABLE",
       score: null,
-      weight: 6,
+      weight: 5,
       passCount: 0,
       warningCount: 0,
       failCount: 0,
@@ -398,7 +401,7 @@ export function runExecutiveDiligenceSuite(
         name: "3-Statement Model Audit",
         status: maStatus,
         score: maScore,
-        weight: 6,
+        weight: 5,
         passCount: modelAudit.passCount,
         warningCount: modelAudit.warningCount,
         failCount: modelAudit.failCount,
@@ -433,7 +436,7 @@ export function runExecutiveDiligenceSuite(
         name: "3-Statement Model Audit",
         status: "NOT_APPLICABLE",
         score: null,
-        weight: 6,
+        weight: 5,
         passCount: 0,
         warningCount: 0,
         failCount: 0,
@@ -446,7 +449,7 @@ export function runExecutiveDiligenceSuite(
       name: "3-Statement Model Audit",
       status: "NOT_APPLICABLE",
       score: null,
-      weight: 6,
+      weight: 5,
       passCount: 0,
       warningCount: 0,
       failCount: 0,
@@ -671,7 +674,7 @@ export function runExecutiveDiligenceSuite(
       name: "ASC 606 / IFRS 15 RevRec & RPO",
       status: revRecAudit.overallStatus,
       score: rrScore,
-      weight: 5,
+      weight: 4,
       passCount: revRecAudit.passCount,
       warningCount: revRecAudit.warningCount,
       failCount: revRecAudit.failCount,
@@ -705,7 +708,7 @@ export function runExecutiveDiligenceSuite(
       name: "ASC 606 / IFRS 15 RevRec & RPO",
       status: "NOT_APPLICABLE",
       score: null,
-      weight: 5,
+      weight: 4,
       passCount: 0,
       warningCount: 0,
       failCount: 0,
@@ -735,7 +738,7 @@ export function runExecutiveDiligenceSuite(
       name: "ASC 740 / IAS 12 Tax Provision",
       status: taxAudit.overallStatus,
       score: tScore,
-      weight: 5,
+      weight: 4,
       passCount: taxAudit.passCount,
       warningCount: taxAudit.warningCount,
       failCount: taxAudit.failCount,
@@ -769,7 +772,7 @@ export function runExecutiveDiligenceSuite(
       name: "ASC 740 / IAS 12 Tax Provision",
       status: "NOT_APPLICABLE",
       score: null,
-      weight: 5,
+      weight: 4,
       passCount: 0,
       warningCount: 0,
       failCount: 0,
@@ -1471,6 +1474,137 @@ export function runExecutiveDiligenceSuite(
     });
   }
 
+  // ── Pillar 18: ASC 810 / ASC 323 & IFRS 10 Intercompany Consolidation, NCI & Equity-Method Audit (Weight 4) ──
+  const consolidationAudit = runConsolidationAudit(input, { materiality: safeMateriality });
+  if (consolidationAudit.overallStatus !== "INCOMPLETE") {
+    for (const w of consolidationAudit.warnings) addWarning(w);
+    const failedConRfExpByKey = new Map<string, number>();
+    for (const c of consolidationAudit.checks) {
+      if (c.status === "FAIL" && c.period && c.title.includes("Rollforward Break") && c.expectedValue !== undefined) {
+        failedConRfExpByKey.set(`${c.sheet}\0${c.kind}\0${c.period}`, c.expectedValue);
+      }
+    }
+    const conSnapsBySheetGran = new Map<string, Array<{ sheet: string; period: string; seq: number }>>();
+    for (const s of consolidationAudit.schedule) {
+      const parsed = parsePureTemporalPeriod(s.period);
+      if (!parsed) continue;
+      const gk = `${s.sheet}\0${parsed.granularity}`;
+      let arr = conSnapsBySheetGran.get(gk);
+      if (!arr) {
+        arr = [];
+        conSnapsBySheetGran.set(gk, arr);
+      }
+      arr.push({ sheet: s.sheet, period: s.period, seq: parsed.seq });
+    }
+    const prevConExpByNextKey = new Map<string, number>();
+    for (const [, arr] of conSnapsBySheetGran.entries()) {
+      arr.sort((a, b) => a.seq - b.seq);
+      for (let i = 0; i < arr.length - 1; i++) {
+        if (arr[i + 1]!.seq !== arr[i]!.seq + 1) continue;
+        for (const k of ["CONSOL_NCI_ROLLFORWARD_PROOF", "CONSOL_EQUITY_METHOD_PROOF"]) {
+          const expEnd = failedConRfExpByKey.get(`${arr[i]!.sheet}\0${k}\0${arr[i]!.period}`);
+          if (expEnd !== undefined) {
+            prevConExpByNextKey.set(`${arr[i + 1]!.sheet}\0${k}\0${arr[i + 1]!.period}`, expEnd);
+          }
+        }
+      }
+    }
+    // RT37-13: Expand expected-value-gated cascading downgrades across BS Identity, NCI Attribution, NCI Rollforward & Equity-Method Rollforward!
+    const failedBsRollupSheets = new Set<string>();
+    const failedNciShareByKey = new Map<string, { exp: number; act: number }>();
+    const failedEmEarnByKey = new Map<string, { exp: number; act: number }>();
+    for (const c of consolidationAudit.checks) {
+      if (c.status !== "FAIL") continue;
+      if (
+        (c.title.includes("Consolidating Roll-Up Break:") &&
+          /\b(?:total\s+assets|total\s+liabilities|total\s+(?:stockholders'?\s+|shareholders'?\s+)?equity)\b/i.test(c.title)) ||
+        c.title.includes("Uneliminated Intercompany Balance Break:")
+      ) {
+        failedBsRollupSheets.add(c.sheet);
+      }
+      if (c.period && c.title.includes("NCI Share of Subsidiary Net Income Break") && c.expectedValue !== undefined && c.actualValue !== undefined) {
+        failedNciShareByKey.set(`${c.sheet}\0${c.period}`, { exp: c.expectedValue, act: c.actualValue });
+      }
+      if (c.period && c.title.includes("ASC 323 Equity in Earnings of Affiliates Break") && c.expectedValue !== undefined && c.actualValue !== undefined) {
+        failedEmEarnByKey.set(`${c.sheet}\0${c.period}`, { exp: c.expectedValue, act: c.actualValue });
+      }
+    }
+    const isCascadingConDerived = (c: (typeof consolidationAudit.checks)[number]) => {
+      if (c.status !== "FAIL") return false;
+      if (c.title.includes("Consolidated Balance Sheet Out-of-Balance Break")) {
+        return failedBsRollupSheets.has(c.sheet);
+      }
+      if (!c.period) return false;
+      if (c.title.includes("Opening Carryforward Break")) {
+        const prevExp = prevConExpByNextKey.get(`${c.sheet}\0${c.kind}\0${c.period}`);
+        return prevExp !== undefined && c.actualValue !== undefined && Math.abs(c.actualValue - prevExp) <= Math.max(0.5, Math.abs(prevExp) * 1e-4);
+      }
+      if (c.title.includes("Consolidated Net Income Attribution Break") || c.title.includes("ASC 810 NCI Rollforward Break")) {
+        const nciDelta = failedNciShareByKey.get(`${c.sheet}\0${c.period}`);
+        if (nciDelta && c.expectedValue !== undefined && c.actualValue !== undefined) {
+          const correctedExp = c.expectedValue + (nciDelta.exp - nciDelta.act);
+          return Math.abs(c.actualValue - correctedExp) <= Math.max(0.5, Math.abs(correctedExp) * 1e-4);
+        }
+      }
+      if (c.title.includes("ASC 323 Equity-Method Rollforward Break")) {
+        const emDelta = failedEmEarnByKey.get(`${c.sheet}\0${c.period}`);
+        if (emDelta && c.expectedValue !== undefined && c.actualValue !== undefined) {
+          const correctedExp = c.expectedValue + (emDelta.exp - emDelta.act);
+          return Math.abs(c.actualValue - correctedExp) <= Math.max(0.5, Math.abs(correctedExp) * 1e-4);
+        }
+      }
+      return false;
+    };
+    const distinctConFails = consolidationAudit.checks.filter((c) => c.status === "FAIL" && !isCascadingConDerived(c));
+    const conScore = Math.max(0, Math.round(100 - distinctConFails.length * 24 - consolidationAudit.warningCount * 8));
+    pillars.push({
+      id: "CONSOLIDATION_ASC810",
+      name: "ASC 810 Consolidation, NCI & Equity-Method",
+      status: consolidationAudit.overallStatus,
+      score: conScore,
+      weight: 4,
+      passCount: consolidationAudit.passCount,
+      warningCount: consolidationAudit.warningCount,
+      failCount: consolidationAudit.failCount,
+      headline: `${consolidationAudit.metrics.standardLabel} (${consolidationAudit.rollupLines.length} roll-up lines · ${consolidationAudit.metrics.periodCount} periods): ${consolidationAudit.passCount} Pass · ${consolidationAudit.warningCount} Warn · ${consolidationAudit.failCount} Fail`,
+    });
+    for (const c of consolidationAudit.checks) {
+      if (c.status === "FAIL") {
+        const isDerived = isCascadingConDerived(c);
+        const isCriticalPrimary =
+          !isDerived &&
+          (c.kind === "CONSOL_ROLLUP_PROOF" ||
+            c.kind === "CONSOL_ELIM_PROOF" ||
+            c.kind === "CONSOL_NCI_ROLLFORWARD_PROOF" ||
+            c.kind === "CONSOL_EQUITY_METHOD_PROOF" ||
+            c.kind === "CONSOL_EVAL_ERROR");
+        pushFlag(
+          "CONSOLIDATION_ASC810",
+          "ASC 810 Consolidation, NCI & Equity-Method",
+          isCriticalPrimary ? "CRITICAL" : "HIGH",
+          "RED",
+          c.title,
+          c.detail,
+          c.refs,
+        );
+      } else if (c.status === "WARNING") {
+        pushFlag("CONSOLIDATION_ASC810", "ASC 810 Consolidation, NCI & Equity-Method", "MEDIUM", "AMBER", c.title, c.detail, c.refs);
+      }
+    }
+  } else {
+    pillars.push({
+      id: "CONSOLIDATION_ASC810",
+      name: "ASC 810 Consolidation, NCI & Equity-Method",
+      status: "NOT_APPLICABLE",
+      score: null,
+      weight: 4,
+      passCount: 0,
+      warningCount: 0,
+      failCount: 0,
+      headline: "No ASC 810 consolidating worksheet, intercompany elimination, NCI rollforward, or ASC 323 equity-method schedule detected.",
+    });
+  }
+
   // ── Pillar 18: Multi-Currency ASC 830 FX & Constant-Currency Audit (Weight 4) ──
   const fxMat =
     safeMateriality !== undefined
@@ -1811,7 +1945,7 @@ export function runExecutiveDiligenceSuite(
     const weightedSum = applicable.reduce((acc, p) => acc + p.score! * p.weight, 0);
     compositeScore = Math.round(weightedSum / totalWeight);
   } else {
-    addWarning("Insufficient financial data across all 24 diligence pillars to compute a Deal-Room score.");
+    addWarning(`Insufficient financial data across all ${pillars.length} diligence pillars to compute a Deal-Room score.`);
   }
 
   // Sort Red-Flag Register by Priority (CRITICAL -> HIGH -> MEDIUM -> INFO) THEN assign sequential IDs RF-1..N (RT20-18)!
@@ -1869,6 +2003,7 @@ export function runExecutiveDiligenceSuite(
     hedgeAudit,
     segmentAudit,
     provisionAudit,
+    consolidationAudit,
     fx,
     saas,
     capTable,
@@ -1902,7 +2037,7 @@ export function buildDealRoomMemoMarkdown(
   lines.push(``);
 
   lines.push(
-    `## 24-Pillar Diligence Scorecard`,
+    `## 25-Pillar Diligence Scorecard`,
     ``,
     `| Pillar | Status | Score | Weight | Pass | Warn | Fail | Summary |`,
     `| --- | :---: | ---: | ---: | ---: | ---: | ---: | --- |`,

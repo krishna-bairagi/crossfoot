@@ -33,4 +33,5 @@ export * from "./goodwillAudit.ts";
 export * from "./hedgeAudit.ts";
 export * from "./segmentAudit.ts";
 export * from "./provisionAudit.ts";
+export * from "./consolidationAudit.ts";
 export * from "./dealRoom.ts";

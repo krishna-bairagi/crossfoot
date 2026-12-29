@@ -43,6 +43,7 @@ import {
   buildHedgeAuditMemoMarkdown,
   buildSegmentAuditMemoMarkdown,
   buildProvisionAuditMemoMarkdown,
+  buildConsolidationAuditMemoMarkdown,
   buildSaasAuditMemoMarkdown,
   buildSignOffLedgerCsv,
   buildValuationMemoMarkdown,
@@ -87,6 +88,7 @@ import {
   runHedgeAudit,
   runSegmentAudit,
   runProvisionAudit,
+  runConsolidationAudit,
   runSaasCohortAudit,
   runThreeStatementModelAudit,
   runValuationAudit,
@@ -123,6 +125,7 @@ import {
   type HedgeAuditReport,
   type SegmentAuditReport,
   type ProvisionAuditReport,
+  type ConsolidationAuditReport,
   type ReviewerSignOff,
   type RoundingMode,
   type SaasCohortAuditReport,
@@ -161,6 +164,7 @@ import {
   exportHedgeAuditXlsx,
   exportSegmentAuditXlsx,
   exportProvisionAuditXlsx,
+  exportConsolidationAuditXlsx,
   exportSaasCohortAuditXlsx,
   exportSensitivityXlsx,
   exportSurgicalAuditedXlsx,
@@ -288,6 +292,7 @@ interface StudioState {
   hedgeReport: HedgeAuditReport | null;
   segmentReport: SegmentAuditReport | null;
   provisionReport: ProvisionAuditReport | null;
+  consolidationReport: ConsolidationAuditReport | null;
   dealRoomReport: DealRoomDiligenceReport | null;
   activeExcelRiskKind: string | null;
   excelRiskCursor: number;
@@ -358,6 +363,7 @@ const state: StudioState = {
   hedgeReport: null,
   segmentReport: null,
   provisionReport: null,
+  consolidationReport: null,
   dealRoomReport: null,
   activeExcelRiskKind: null,
   excelRiskCursor: 0,
@@ -1541,6 +1547,12 @@ function recomputeReportAndRender(): void {
     recomputeAndRenderProvisionsPanel();
   } else {
     state.provisionReport = null;
+  }
+  const consolPanel = document.getElementById("consolidation-panel");
+  if (consolPanel && !consolPanel.classList.contains("hidden")) {
+    recomputeAndRenderConsolidationPanel();
+  } else {
+    state.consolidationReport = null;
   }
   const drPanel = document.getElementById("dealroom-panel");
   if (drPanel && !drPanel.classList.contains("hidden")) {
@@ -4293,6 +4305,7 @@ function wireEvents(): void {
   wireHedgePanelEvents();
   wireSegmentPanelEvents();
   wireProvisionsPanelEvents();
+  wireConsolidationPanelEvents();
   wireDealRoomPanelEvents();
   wireManualSnipDrag();
 }
@@ -4390,6 +4403,8 @@ function resetSensitivityAndRiskUi(): void {
   document.getElementById("open-segment-btn")?.setAttribute("aria-expanded", "false");
   document.getElementById("provisions-panel")?.classList.add("hidden");
   document.getElementById("open-provisions-btn")?.setAttribute("aria-expanded", "false");
+  document.getElementById("consolidation-panel")?.classList.add("hidden");
+  document.getElementById("open-consolidation-btn")?.setAttribute("aria-expanded", "false");
   document.getElementById("dealroom-panel")?.classList.add("hidden");
   document.getElementById("open-dealroom-btn")?.setAttribute("aria-expanded", "false");
   clearSensitivityOutputsDom();
@@ -9694,6 +9709,225 @@ function wireProvisionsPanelEvents(): void {
       }, 2000);
     } catch {
       showErrorBanner("Clipboard write blocked by browser — download Provisions Audit .xlsx instead.");
+    }
+  });
+}
+
+// ── v4.7.0: Interactive ASC 810 / ASC 323 & IFRS 10 Intercompany Consolidation, NCI & Equity-Method Drawer (ZERO innerHTML!) ──
+function recomputeAndRenderConsolidationPanel(): void {
+  if (!state.pdfModel && !state.xlsxModel) return;
+  const matDollars = Number(state.materialityMicro) / Number(DECIMAL_SCALE);
+  const report = runConsolidationAudit(
+    { xlsxModel: state.xlsxModel ?? undefined, pdfModel: state.pdfModel ?? undefined },
+    { materiality: state.materialityMicro > 0n ? matDollars : undefined },
+  );
+  state.consolidationReport = report;
+
+  const summaryEl = document.getElementById("consolidation-summary");
+  const grid = document.getElementById("consolidation-summary-grid");
+  const tbody = document.getElementById("consolidation-checks-tbody");
+  const expBtn = document.getElementById("consolidation-export-xlsx-btn") as HTMLButtonElement | null;
+  const copyBtn = document.getElementById("consolidation-copy-md-btn") as HTMLButtonElement | null;
+  if (expBtn) expBtn.disabled = report.overallStatus === "INCOMPLETE";
+  if (copyBtn) copyBtn.disabled = report.overallStatus === "INCOMPLETE";
+
+  if (summaryEl) {
+    summaryEl.textContent =
+      report.overallStatus === "INCOMPLETE"
+        ? report.warnings[0] ?? "Load an ASC 810 consolidating worksheet, intercompany elimination, NCI rollforward, or ASC 323 equity-method workbook."
+        : `${report.currency} · ${report.overallStatus} · ${report.metrics.standardLabel} · ${report.passCount} Pass · ${report.warningCount} Warn · ${report.failCount} Fail`;
+  }
+
+  if (grid) {
+    clearChildren(grid);
+    const sym =
+      report.currency === "EUR"
+        ? "€"
+        : report.currency === "GBP"
+          ? "£"
+          : report.currency === "JPY"
+            ? "¥"
+            : report.currency === "CHF"
+              ? "CHF "
+              : report.currency === "CAD"
+                ? "CA$"
+                : report.currency === "AUD"
+                  ? "A$"
+                  : "$";
+    const fmtM = (v?: number) => {
+      if (v === undefined) return "—";
+      const abs = Math.abs(v);
+      if (abs < 0.005) return `${sym}0.00`;
+      const sign = v < 0 ? "-" : "";
+      if (abs >= 1e9) return `${sign}${sym}${(abs / 1e9).toFixed(2)}B`;
+      if (abs >= 1e6) return `${sign}${sym}${(abs / 1e6).toFixed(2)}M`;
+      return `${sign}${sym}${abs.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+    };
+    const m = report.metrics;
+    const cards: Array<{ name: string; status: "PASS" | "BREACH" | "AMBIGUOUS_ROUNDING"; badge: string; lines: string[] }> = [];
+
+    if (report.checks.some((c) => c.kind === "CONSOL_EVAL_ERROR")) {
+      const errCount = report.checks.filter((c) => c.kind === "CONSOL_EVAL_ERROR").length;
+      cards.push({
+        name: "Formula Evaluation Errors",
+        status: "BREACH",
+        badge: "BREAK",
+        lines: [`${errCount} cell(s) evaluated to Excel error — sign-off halted.`],
+      });
+    }
+    const rollupChecks = report.checks.filter((c) => c.kind === "CONSOL_ROLLUP_PROOF" || c.kind === "CONSOL_ELIM_PROOF");
+    if (rollupChecks.length > 0 || m.hasConsolidatingWorksheet) {
+      const fail = rollupChecks.some((c) => c.status === "FAIL");
+      const warn = !fail && rollupChecks.some((c) => c.status === "WARNING");
+      cards.push({
+        name: `Consolidation & Eliminations`,
+        status: fail ? "BREACH" : warn ? "AMBIGUOUS_ROUNDING" : "PASS",
+        badge: fail ? "BREAK" : warn ? "REVIEW" : "TIED",
+        lines: [
+          `Roll-Up Lines: ${m.rollupLineCount} (${m.entityColumnCount} entities)`,
+          `Unrealized IC Profit: ${fmtM(m.latestUnrealizedIcProfit)}`,
+        ],
+      });
+    }
+    const nciChecks = report.checks.filter((c) => c.kind === "CONSOL_NCI_ROLLFORWARD_PROOF");
+    if (nciChecks.length > 0 || m.latestEndNci !== undefined) {
+      const fail = nciChecks.some((c) => c.status === "FAIL");
+      const warn = !fail && nciChecks.some((c) => c.status === "WARNING");
+      cards.push({
+        name: `ASC 810 NCI Rollforward`,
+        status: fail ? "BREACH" : warn ? "AMBIGUOUS_ROUNDING" : "PASS",
+        badge: fail ? "BREAK" : warn ? "REVIEW" : "TIED",
+        lines: [`Ending NCI: ${fmtM(m.latestEndNci)}`, `Consol Net Income: ${fmtM(m.latestConsolidatedNetIncome)}`],
+      });
+    }
+    const emChecks = report.checks.filter((c) => c.kind === "CONSOL_EQUITY_METHOD_PROOF");
+    if (emChecks.length > 0 || m.latestEndEquityMethod !== undefined) {
+      const fail = emChecks.some((c) => c.status === "FAIL");
+      const warn = !fail && emChecks.some((c) => c.status === "WARNING");
+      cards.push({
+        name: "ASC 323 Equity-Method",
+        status: fail ? "BREACH" : warn ? "AMBIGUOUS_ROUNDING" : "PASS",
+        badge: fail ? "BREAK" : warn ? "REVIEW" : "TIED",
+        lines: [`Ending Investment: ${fmtM(m.latestEndEquityMethod)}`, `Periods Audited: ${m.periodCount}`],
+      });
+    }
+
+    for (const c of cards) {
+      const card = el("div", `cov-card cov-${c.status}`);
+      const head = el("div", "cov-card-head");
+      head.appendChild(el("span", "cov-name", c.name));
+      const pillClass =
+        c.status === "BREACH"
+          ? "sev-pill sev-pill-RED"
+          : c.status === "AMBIGUOUS_ROUNDING"
+            ? "sev-pill sev-pill-AMBER"
+            : "sev-pill sev-pill-GREEN";
+      head.appendChild(el("span", pillClass, c.badge));
+      card.appendChild(head);
+      for (const l of c.lines) card.appendChild(el("div", "cov-detail mono-sm", l));
+      grid.appendChild(card);
+    }
+    for (const w of report.warnings) grid.appendChild(el("div", "rollover-item", `⚠ ${w}`));
+  }
+
+  if (tbody) {
+    clearChildren(tbody);
+    if (report.checks.length === 0) {
+      const tr = el("tr");
+      const td = el("td", "mono-sm", "No ASC 810 / ASC 323 Consolidation checks triggered for this workbook.");
+      td.colSpan = 6;
+      tr.appendChild(td);
+      tbody.appendChild(tr);
+      return;
+    }
+    for (const c of report.checks) {
+      const tr = el("tr");
+      tr.appendChild(el("td", "mono-sm", c.id));
+      const tdTitle = el("td");
+      tdTitle.appendChild(el("div", "strong", c.title));
+      tdTitle.appendChild(el("div", "mono-sm muted", c.detail));
+      tr.appendChild(tdTitle);
+      tr.appendChild(el("td", "mono-sm", c.formattedExpected ?? "—"));
+      tr.appendChild(el("td", "mono-sm", c.formattedActual ?? "—"));
+      const tdRefs = el("td", "mono-sm");
+      if (c.refs.length === 0) {
+        tdRefs.textContent = "—";
+      } else {
+        // RT37-19: Render ALL cell-jump refs (never truncate Ending NCI / Ending Equity-Method refs!)
+        for (const r of c.refs) {
+          const btn = el("button", "mini-btn", `${r.sheet}!${r.address}`);
+          btn.type = "button";
+          btn.addEventListener("click", () => jumpToWorkbookCell(r.sheet, r.address));
+          tdRefs.appendChild(btn);
+        }
+      }
+      tr.appendChild(tdRefs);
+      const tdStatus = el("td");
+      const pillCls =
+        c.status === "FAIL"
+          ? "sev-pill sev-pill-RED"
+          : c.status === "WARNING"
+            ? "sev-pill sev-pill-AMBER"
+            : "sev-pill sev-pill-GREEN";
+      tdStatus.appendChild(el("span", pillCls, c.status));
+      tr.appendChild(tdStatus);
+      tbody.appendChild(tr);
+    }
+  }
+}
+
+function wireConsolidationPanelEvents(): void {
+  const openBtn = document.getElementById("open-consolidation-btn");
+  const closeBtn = document.getElementById("close-consolidation-btn");
+  const panel = document.getElementById("consolidation-panel");
+  const exportXlsxBtn = document.getElementById("consolidation-export-xlsx-btn");
+  const copyMdBtn = document.getElementById("consolidation-copy-md-btn");
+  let copyTimer: ReturnType<typeof setTimeout> | null = null;
+
+  openBtn?.addEventListener("click", () => {
+    if (!panel || (!state.pdfModel && !state.xlsxModel)) return;
+    if (!panel.classList.contains("hidden")) {
+      panel.classList.add("hidden");
+      openBtn.setAttribute("aria-expanded", "false");
+      return;
+    }
+    panel.classList.remove("hidden");
+    openBtn.setAttribute("aria-expanded", "true");
+    recomputeAndRenderConsolidationPanel();
+    panel.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  });
+  closeBtn?.addEventListener("click", () => {
+    panel?.classList.add("hidden");
+    openBtn?.setAttribute("aria-expanded", "false");
+  });
+  exportXlsxBtn?.addEventListener("click", () => {
+    if (!state.consolidationReport) recomputeAndRenderConsolidationPanel();
+    if (!state.consolidationReport || state.consolidationReport.overallStatus === "INCOMPLETE") return;
+    try {
+      const bytes = exportConsolidationAuditXlsx(state.consolidationReport, state.engagement);
+      const base = state.consolidationReport.sourceName.replace(/[^A-Za-z0-9._-]+/g, "_").slice(0, 48);
+      triggerDownload(
+        bytes,
+        `Crossfoot_Consolidation_ASC810_${base}.xlsx`,
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      );
+    } catch (err) {
+      showErrorBanner(`Consolidation Audit .xlsx export failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  });
+  copyMdBtn?.addEventListener("click", async () => {
+    if (!state.consolidationReport) recomputeAndRenderConsolidationPanel();
+    if (!state.consolidationReport || state.consolidationReport.overallStatus === "INCOMPLETE") return;
+    const md = buildConsolidationAuditMemoMarkdown(state.consolidationReport, state.engagement).replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, "?");
+    try {
+      await navigator.clipboard.writeText(md);
+      copyMdBtn.textContent = "Copied Memo ✓";
+      if (copyTimer) clearTimeout(copyTimer);
+      copyTimer = setTimeout(() => {
+        copyMdBtn.textContent = "Copy Consolidation Memo";
+      }, 2000);
+    } catch {
+      showErrorBanner("Clipboard write blocked by browser — download Consolidation Audit .xlsx instead.");
     }
   });
 }
