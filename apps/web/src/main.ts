@@ -19,6 +19,7 @@ import {
   buildAuditWorkpaperBundleZip,
   buildBinderMemoMarkdown,
   buildCovenantCertificateMarkdown,
+  buildDealRoomMemoMarkdown,
   buildExecutiveMemoMarkdown,
   buildForensicMemoMarkdown,
   buildFxAuditMemoMarkdown,
@@ -52,6 +53,7 @@ import {
   parseMappingRecipeJson,
   runBinderAudit,
   runCrossfootAudit,
+  runExecutiveDiligenceSuite,
   runForensicAudit,
   runFxTranslationAudit,
   runThreeStatementModelAudit,
@@ -62,6 +64,7 @@ import {
   type CovenantComplianceReport,
   type CovenantDefinition,
   type CrossfootReport,
+  type DealRoomDiligenceReport,
   type EngagementMetadata,
   type ForensicAuditReport,
   type FxTranslationAuditReport,
@@ -88,6 +91,7 @@ import {
   exportBinderAuditedXlsx,
   exportBinderAuditedXlsxFromModel,
   exportCovenantCertificateXlsx,
+  exportDealRoomAuditXlsx,
   exportForensicReportXlsx,
   exportFxTranslationAuditXlsx,
   exportKpiBenchmarkXlsx,
@@ -204,6 +208,7 @@ interface StudioState {
   kpiReport: KpiBenchmarkReport | null;
   valuationReport: ValuationAuditReport | null;
   fxReport: FxTranslationAuditReport | null;
+  dealRoomReport: DealRoomDiligenceReport | null;
   activeExcelRiskKind: string | null;
   excelRiskCursor: number;
   recipe?: MappingRecipe;
@@ -257,6 +262,7 @@ const state: StudioState = {
   kpiReport: null,
   valuationReport: null,
   fxReport: null,
+  dealRoomReport: null,
   activeExcelRiskKind: null,
   excelRiskCursor: 0,
   uploadedBytesObserved: 0,
@@ -1342,6 +1348,12 @@ function recomputeReportAndRender(): void {
     recomputeAndRenderFxPanel(fp && fp !== "N/A" ? fp : undefined, fc && fc !== "N/A" ? fc : undefined);
   } else {
     state.fxReport = null;
+  }
+  const drPanel = document.getElementById("dealroom-panel");
+  if (drPanel && !drPanel.classList.contains("hidden")) {
+    recomputeAndRenderDealRoomPanel();
+  } else {
+    state.dealRoomReport = null;
   }
   // RT11-15: Keep #ixbrl-facts-view synced on materiality/rounding/recipe changes!
   if (state.ixbrlResult) {
@@ -4072,6 +4084,7 @@ function wireEvents(): void {
   wireKpisPanelEvents();
   wireValuationPanelEvents();
   wireFxPanelEvents();
+  wireDealRoomPanelEvents();
   wireManualSnipDrag();
 }
 
@@ -4087,6 +4100,7 @@ function resetSensitivityAndRiskUi(): void {
   state.kpiReport = null;
   state.valuationReport = null;
   state.fxReport = null;
+  state.dealRoomReport = null;
   lastSensWorkbookFileName = "";
   const sensPanel = document.getElementById("sensitivity-panel");
   if (sensPanel) sensPanel.classList.add("hidden");
@@ -4117,6 +4131,8 @@ function resetSensitivityAndRiskUi(): void {
   if (fxpSel) clearChildren(fxpSel);
   const fxcSel = document.getElementById("fx-current-select");
   if (fxcSel) clearChildren(fxcSel);
+  document.getElementById("dealroom-panel")?.classList.add("hidden");
+  document.getElementById("open-dealroom-btn")?.setAttribute("aria-expanded", "false");
   clearSensitivityOutputsDom();
 }
 
@@ -5647,27 +5663,8 @@ function recomputeAndRenderValuationPanel(period?: string): void {
         for (const r of c.refs) {
           const btn = el("button", "mini-btn", `${r.sheet}!${r.address}`);
           btn.type = "button";
-          btn.addEventListener("click", () => {
-            if (!state.xlsxModel) return;
-            const sh = state.xlsxModel.sheets.find((s) => s.name === r.sheet);
-            const cell = sh?.cells.get(r.address);
-            if (!sh || !cell) return;
-            state.activeSheetName = sh.name;
-            state.xlsxRowWindowStart = Math.max(1, cell.row - 5);
-            state.xlsxColWindowStart = Math.max(1, cell.col - 2);
-            renderSheetTabs();
-            renderExcelGrid();
-            const gridWrap = document.getElementById("xlsx-grid-wrap");
-            const targetTd = gridWrap?.querySelector<HTMLElement>(
-              `td[data-cell-addr="${r.address.toUpperCase()}"]`,
-            );
-            if (targetTd) {
-              targetTd.classList.add("cell-active");
-              targetTd.scrollIntoView({ behavior: "smooth", block: "center", inline: "center" });
-            } else {
-              gridWrap?.scrollIntoView({ behavior: "smooth", block: "nearest" });
-            }
-          });
+          // RT20-05: Use canonical jumpToWorkbookCell (`sheet!ADDR` selector + cssEscapeSafe)!
+          btn.addEventListener("click", () => jumpToWorkbookCell(r.sheet, r.address));
           refsTd.appendChild(btn);
         }
       }
@@ -5797,23 +5794,8 @@ function recomputeAndRenderFxPanel(priorPeriod?: string, currentPeriod?: string)
         for (const r of c.refs) {
           const btn = el("button", "mini-btn", `${r.sheet}!${r.address}`);
           btn.type = "button";
-          btn.addEventListener("click", () => {
-            if (!state.xlsxModel) return;
-            const sh = state.xlsxModel.sheets.find((s) => s.name === r.sheet);
-            const cell = sh?.cells.get(r.address);
-            if (!sh || !cell) return;
-            state.activeSheetName = sh.name;
-            state.xlsxRowWindowStart = Math.max(1, cell.row - 5);
-            state.xlsxColWindowStart = Math.max(1, cell.col - 2);
-            renderSheetTabs();
-            renderExcelGrid();
-            const gridWrap = document.getElementById("xlsx-grid-wrap");
-            const td = gridWrap?.querySelector<HTMLElement>(`td[data-cell-addr="${r.address.toUpperCase()}"]`);
-            if (td) {
-              td.classList.add("cell-active");
-              td.scrollIntoView({ behavior: "smooth", block: "center", inline: "center" });
-            }
-          });
+          // RT20-05: Use canonical jumpToWorkbookCell (`sheet!ADDR` selector + cssEscapeSafe)!
+          btn.addEventListener("click", () => jumpToWorkbookCell(r.sheet, r.address));
           refRow.appendChild(btn);
         }
         card.appendChild(refRow);
@@ -5940,6 +5922,158 @@ function wireFxPanelEvents(): void {
       }, 2000);
     } catch {
       showErrorBanner("Clipboard write blocked by browser — download FX Audit .xlsx instead.");
+    }
+  });
+}
+
+// ── v3.0.0: Unified 8-Pillar Institutional IC Deal-Room Diligence Suite Drawer (ZERO innerHTML!) ──
+function recomputeAndRenderDealRoomPanel(): void {
+  if (!state.pdfModel && !state.xlsxModel) return;
+  const effectivePdf = state.pdfModel
+    ? applyTableScaleOverrides(state.pdfModel, state.tableScaleOverrides, state.roundingMode)
+    : undefined;
+  const matDollars = Number(state.materialityMicro) / Number(DECIMAL_SCALE);
+  const report = runExecutiveDiligenceSuite(
+    { pdfModel: effectivePdf, xlsxModel: state.xlsxModel ?? undefined },
+    {
+      // RT20-17: Match 3-Statement drawer's exact `toleranceMicro` while preserving Valuation/FX default tolerance!
+      toleranceMicro: state.materialityMicro,
+      materiality: state.materialityMicro > 0n ? matDollars : undefined,
+      covenants: state.covenantDefinitions,
+    },
+  );
+  state.dealRoomReport = report;
+
+  const summaryEl = document.getElementById("dealroom-summary");
+  const grid = document.getElementById("dealroom-pillars-grid");
+  const tbody = document.getElementById("dealroom-flags-tbody");
+
+  if (summaryEl) {
+    summaryEl.textContent = `Score ${report.compositeScore}/100 (Grade ${report.grade}) · ${report.overallVerdict} · ${report.applicablePillarCount}/${report.pillars.length} Active Pillars · ${report.criticalCount} Critical · ${report.highCount} High · ${report.mediumCount} Medium`;
+  }
+
+  if (grid) {
+    clearChildren(grid);
+    for (const p of report.pillars) {
+      const cardCls =
+        p.status === "FAIL"
+          ? "cov-card cov-BREACH"
+          : p.status === "WARNING"
+            ? "cov-card cov-AMBIGUOUS_ROUNDING"
+            : p.status === "PASS"
+              ? "cov-card cov-PASS"
+              : "cov-card";
+      const pillCls =
+        p.status === "FAIL"
+          ? "sev-pill sev-pill-RED"
+          : p.status === "WARNING"
+            ? "sev-pill sev-pill-AMBER"
+            : p.status === "PASS"
+              ? "sev-pill sev-pill-GREEN"
+              : "sev-pill";
+      const card = el("div", cardCls);
+      const head = el("div", "cov-card-head");
+      head.appendChild(el("span", "cov-name", p.name));
+      head.appendChild(el("span", pillCls, p.score !== null ? `${p.status} · ${p.score}` : "N/A"));
+      card.appendChild(head);
+      card.appendChild(el("div", "cov-detail", p.headline));
+      grid.appendChild(card);
+    }
+    for (const w of report.warnings) {
+      grid.appendChild(el("div", "rollover-item", `⚠ ${w}`));
+    }
+  }
+
+  if (tbody) {
+    clearChildren(tbody);
+    if (report.redFlags.length === 0) {
+      const tr = el("tr");
+      const td = el("td", "mono-sm", "No material red flags detected across active diligence pillars.");
+      td.colSpan = 5;
+      tr.appendChild(td);
+      tbody.appendChild(tr);
+      return;
+    }
+    for (const rf of report.redFlags) {
+      const tr = el("tr");
+      tr.appendChild(el("td", "mono-sm", rf.id));
+      const priTd = el("td");
+      const pCls =
+        rf.priority === "CRITICAL"
+          ? "sev-pill sev-pill-RED"
+          : rf.priority === "HIGH"
+            ? "sev-pill sev-pill-RED"
+            : "sev-pill sev-pill-AMBER";
+      priTd.appendChild(el("span", pCls, rf.priority));
+      tr.appendChild(priTd);
+      tr.appendChild(el("td", "mono-sm", rf.pillarName));
+      const detTd = el("td");
+      detTd.appendChild(el("strong", undefined, rf.title));
+      detTd.appendChild(el("div", "mono-sm", rf.detail));
+      tr.appendChild(detTd);
+      const refsTd = el("td", "mono-sm");
+      if (rf.refs.length === 0) {
+        refsTd.textContent = "—";
+      } else {
+        for (const r of rf.refs) {
+          const btn = el("button", "mini-btn", `${r.sheet}!${r.address}`);
+          btn.type = "button";
+          // RT20-05: Use canonical jumpToWorkbookCell (`sheet!ADDR` selector + cssEscapeSafe)!
+          btn.addEventListener("click", () => jumpToWorkbookCell(r.sheet, r.address));
+          refsTd.appendChild(btn);
+        }
+      }
+      tr.appendChild(refsTd);
+      tbody.appendChild(tr);
+    }
+  }
+}
+
+function wireDealRoomPanelEvents(): void {
+  const openBtn = document.getElementById("open-dealroom-btn");
+  const closeBtn = document.getElementById("close-dealroom-btn");
+  const panel = document.getElementById("dealroom-panel");
+  const exportXlsxBtn = document.getElementById("dealroom-export-xlsx-btn");
+  const copyMdBtn = document.getElementById("dealroom-copy-md-btn");
+
+  openBtn?.addEventListener("click", () => {
+    if (!panel || (!state.pdfModel && !state.xlsxModel)) return;
+    panel.classList.remove("hidden");
+    openBtn.setAttribute("aria-expanded", "true");
+    recomputeAndRenderDealRoomPanel();
+    panel.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  });
+  closeBtn?.addEventListener("click", () => {
+    panel?.classList.add("hidden");
+    openBtn?.setAttribute("aria-expanded", "false");
+  });
+  exportXlsxBtn?.addEventListener("click", () => {
+    if (!state.dealRoomReport) recomputeAndRenderDealRoomPanel();
+    if (!state.dealRoomReport) return;
+    try {
+      const bytes = exportDealRoomAuditXlsx(state.dealRoomReport, state.engagement);
+      const base = state.dealRoomReport.sourceName.replace(/[^A-Za-z0-9._-]+/g, "_").slice(0, 48);
+      triggerDownload(
+        bytes,
+        `Crossfoot_IC_DealRoom_${base}.xlsx`,
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      );
+    } catch (err) {
+      showErrorBanner(`IC Deal-Room .xlsx export failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  });
+  copyMdBtn?.addEventListener("click", async () => {
+    if (!state.dealRoomReport) recomputeAndRenderDealRoomPanel();
+    if (!state.dealRoomReport) return;
+    const md = buildDealRoomMemoMarkdown(state.dealRoomReport, state.engagement);
+    try {
+      await navigator.clipboard.writeText(md);
+      copyMdBtn.textContent = "Copied IC Memo ✓";
+      setTimeout(() => {
+        copyMdBtn.textContent = "Copy IC Memo";
+      }, 2000);
+    } catch {
+      showErrorBanner("Clipboard write blocked by browser — download IC Binder .xlsx instead.");
     }
   });
 }

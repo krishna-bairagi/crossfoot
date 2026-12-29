@@ -17,3 +17,4 @@ export * from "./modelAudit.ts";
 export * from "./kpis.ts";
 export * from "./valuation.ts";
 export * from "./fx.ts";
+export * from "./dealRoom.ts";

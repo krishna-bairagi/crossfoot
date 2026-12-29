@@ -211,9 +211,12 @@ export interface EvalResult {
 
 export interface EvalContext {
   currentSheet: string;
+  currentRow?: number;
+  currentCol?: number;
   getCellValue: (sheet: string, col: number, row: number) => EvalResult;
   isCellFormulaSubtotal?: (sheet: string, col: number, row: number) => boolean;
   isCellFormula?: (sheet: string, col: number, row: number) => boolean;
+  getCellFormula?: (sheet: string, col: number, row: number) => string | undefined;
   isRowHidden?: (sheet: string, row: number) => boolean;
   resolveDefinedName?: (name: string) => string | undefined;
   getSheetIndex?: (sheetName: string) => number | undefined;
@@ -7234,9 +7237,454 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       }
       return { status: "OK", value: formatExcelComplex(accRe, accIm, suf ?? "i") };
     }
+    // --- v3.0.0: +23 Institutional Excel Functions (308 -> 331: Complete Complex Library + Audit Reference Fns!) ---
+    case "IMEXP":
+    case "IMLN":
+    case "IMLOG10":
+    case "IMLOG2":
+    case "IMSQRT":
+    case "IMSIN":
+    case "IMCOS":
+    case "IMTAN":
+    case "IMSINH":
+    case "IMCOSH":
+    case "IMCSC":
+    case "IMSEC":
+    case "IMCOT":
+    case "IMCSCH":
+    case "IMSECH": {
+      if (args.length !== 1) return { status: "ERROR", errorCode: "#VALUE!" };
+      const r0 = evaluateAst(args[0]!, ctx);
+      if (r0.status !== "OK") return r0;
+      const z = parseExcelComplex(r0.value);
+      if (!z.ok) return { status: "ERROR", errorCode: z.errorCode };
+      const a = z.re;
+      const b = z.im;
+      const suf = z.suffix ?? "i";
+      let re = 0;
+      let im = 0;
+
+      if (fn === "IMEXP") {
+        const ea = Math.exp(a);
+        re = ea * Math.cos(b);
+        im = ea * Math.sin(b);
+      } else if (fn === "IMLN" || fn === "IMLOG10" || fn === "IMLOG2") {
+        if (a === 0 && b === 0) return { status: "ERROR", errorCode: "#NUM!" };
+        const m = Math.max(Math.abs(a), Math.abs(b));
+        const lnR = Math.log(m) + Math.log(Math.hypot(a / m, b / m));
+        const theta = Math.atan2(b, a);
+        const div = fn === "IMLN" ? 1 : fn === "IMLOG10" ? Math.LN10 : Math.LN2;
+        re = lnR / div;
+        im = theta / div;
+      } else if (fn === "IMSQRT") {
+        // RT20-11: Pre-scale by sqrt(m) so IMSQRT("1.5e308+1.5e308i") never overflows r to Infinity!
+        if (a === 0 && b === 0) return { status: "OK", value: "0" };
+        const m = Math.max(Math.abs(a), Math.abs(b));
+        const h = Math.hypot(a / m, b / m);
+        const sm = Math.sqrt(m);
+        if (a >= 0) {
+          re = sm * Math.sqrt(0.5 * (h + a / m));
+          im = re === 0 ? 0 : b / (2 * re);
+        } else {
+          const absIm = sm * Math.sqrt(0.5 * (h - a / m));
+          im = b < 0 ? -absIm : absIm;
+          re = absIm === 0 ? 0 : Math.abs(b) / (2 * absIm);
+        }
+      } else if (fn === "IMSIN") {
+        re = Math.sin(a) * Math.cosh(b);
+        im = Math.cos(a) * Math.sinh(b);
+      } else if (fn === "IMCOS") {
+        re = Math.cos(a) * Math.cosh(b);
+        im = -Math.sin(a) * Math.sinh(b);
+      } else if (fn === "IMSINH") {
+        re = Math.sinh(a) * Math.cos(b);
+        im = Math.cosh(a) * Math.sin(b);
+      } else if (fn === "IMCOSH") {
+        re = Math.cosh(a) * Math.cos(b);
+        im = Math.sinh(a) * Math.sin(b);
+      } else if (fn === "IMTAN") {
+        // RT20-10: Asymptotic overflow-free limits for large |b| (tan(a+bi) -> ±i as b -> ±inf)
+        if (Math.abs(b) > 20) {
+          re = 0;
+          im = b > 0 ? 1 : -1;
+        } else {
+          const sRe = Math.sin(a) * Math.cosh(b);
+          const sIm = Math.cos(a) * Math.sinh(b);
+          const cRe = Math.cos(a) * Math.cosh(b);
+          const cIm = -Math.sin(a) * Math.sinh(b);
+          const q = complexDivSafe(sRe, sIm, cRe, cIm);
+          if (!q) return { status: "ERROR", errorCode: "#NUM!" };
+          re = q[0];
+          im = q[1];
+        }
+      } else if (fn === "IMCOT") {
+        // RT20-10: Asymptotic overflow-free limits for large |b| (cot(a+bi) -> ∓i as b -> ±inf)
+        if (Math.abs(b) > 20) {
+          re = 0;
+          im = b > 0 ? -1 : 1;
+        } else {
+          const sRe = Math.sin(a) * Math.cosh(b);
+          const sIm = Math.cos(a) * Math.sinh(b);
+          const cRe = Math.cos(a) * Math.cosh(b);
+          const cIm = -Math.sin(a) * Math.sinh(b);
+          const q = complexDivSafe(cRe, cIm, sRe, sIm);
+          if (!q) return { status: "ERROR", errorCode: "#NUM!" };
+          re = q[0];
+          im = q[1];
+        }
+      } else if (fn === "IMCSC") {
+        // RT20-10: Overflow-free asymptotic decay for large |b| (1/sin(a+bi) -> 0 as |b| -> inf)
+        const absB = Math.abs(b);
+        if (absB > 709) {
+          re = 0;
+          im = 0;
+        } else if (absB > 350) {
+          const scale = 2 * Math.exp(-absB);
+          const sgn = b >= 0 ? 1 : -1;
+          re = scale * Math.sin(a);
+          im = -scale * sgn * Math.cos(a);
+        } else {
+          const sRe = Math.sin(a) * Math.cosh(b);
+          const sIm = Math.cos(a) * Math.sinh(b);
+          const q = complexDivSafe(1, 0, sRe, sIm);
+          if (!q) return { status: "ERROR", errorCode: "#NUM!" };
+          re = q[0];
+          im = q[1];
+        }
+      } else if (fn === "IMSEC") {
+        const absB = Math.abs(b);
+        if (absB > 709) {
+          re = 0;
+          im = 0;
+        } else if (absB > 350) {
+          const scale = 2 * Math.exp(-absB);
+          const sgn = b >= 0 ? 1 : -1;
+          re = scale * Math.cos(a);
+          im = scale * sgn * Math.sin(a);
+        } else {
+          const cRe = Math.cos(a) * Math.cosh(b);
+          const cIm = -Math.sin(a) * Math.sinh(b);
+          const q = complexDivSafe(1, 0, cRe, cIm);
+          if (!q) return { status: "ERROR", errorCode: "#NUM!" };
+          re = q[0];
+          im = q[1];
+        }
+      } else if (fn === "IMCSCH") {
+        const absA = Math.abs(a);
+        if (absA > 709) {
+          re = 0;
+          im = 0;
+        } else if (absA > 350) {
+          const scale = 2 * Math.exp(-absA);
+          const sgn = a >= 0 ? 1 : -1;
+          re = scale * sgn * Math.cos(b);
+          im = -scale * Math.sin(b);
+        } else {
+          const shRe = Math.sinh(a) * Math.cos(b);
+          const shIm = Math.cosh(a) * Math.sin(b);
+          const q = complexDivSafe(1, 0, shRe, shIm);
+          if (!q) return { status: "ERROR", errorCode: "#NUM!" };
+          re = q[0];
+          im = q[1];
+        }
+      } else {
+        // IMSECH
+        const absA = Math.abs(a);
+        if (absA > 709) {
+          re = 0;
+          im = 0;
+        } else if (absA > 350) {
+          const scale = 2 * Math.exp(-absA);
+          const sgn = a >= 0 ? 1 : -1;
+          re = scale * Math.cos(b);
+          im = -scale * sgn * Math.sin(b);
+        } else {
+          const chRe = Math.cosh(a) * Math.cos(b);
+          const chIm = Math.sinh(a) * Math.sin(b);
+          const q = complexDivSafe(1, 0, chRe, chIm);
+          if (!q) return { status: "ERROR", errorCode: "#NUM!" };
+          re = q[0];
+          im = q[1];
+        }
+      }
+
+      if (!Number.isFinite(re) || !Number.isFinite(im)) return { status: "ERROR", errorCode: "#NUM!" };
+      return { status: "OK", value: formatExcelComplex(re, im, suf) };
+    }
+    case "IMPOWER": {
+      if (args.length !== 2) return { status: "ERROR", errorCode: "#VALUE!" };
+      const r0 = evaluateAst(args[0]!, ctx);
+      if (r0.status !== "OK") return r0;
+      const r1 = evaluateAst(args[1]!, ctx);
+      if (r1.status !== "OK") return r1;
+      if (typeof r1.value === "boolean") return { status: "ERROR", errorCode: "#VALUE!" };
+      const z = parseExcelComplex(r0.value);
+      if (!z.ok) return { status: "ERROR", errorCode: z.errorCode };
+      const p = toArithNum(r1.value);
+      if (Number.isNaN(p)) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (!Number.isFinite(p)) return { status: "ERROR", errorCode: "#NUM!" };
+      const suf = z.suffix ?? "i";
+      if (z.re === 0 && z.im === 0) {
+        if (p <= 0) return { status: "ERROR", errorCode: "#NUM!" };
+        return { status: "OK", value: "0" };
+      }
+      if (p === 0) return { status: "OK", value: "1" };
+      // RT20-14: Exact integer exponentiation by squaring (|p| <= 1024) eliminates polar trig drift (e.g. (1+i)^2 === "2i", i^2 === "-1")!
+      if (Number.isInteger(p) && Math.abs(p) <= 1024) {
+        let exp = Math.abs(p);
+        let bRe = z.re;
+        let bIm = z.im;
+        let accRe = 1;
+        let accIm = 0;
+        let overflowed = false;
+        while (exp > 0) {
+          if ((exp & 1) === 1) {
+            const nr = accRe * bRe - accIm * bIm;
+            const ni = accRe * bIm + accIm * bRe;
+            accRe = nr;
+            accIm = ni;
+            if (!Number.isFinite(accRe) || !Number.isFinite(accIm)) {
+              overflowed = true;
+              break;
+            }
+          }
+          exp >>= 1;
+          if (exp > 0) {
+            const br = bRe * bRe - bIm * bIm;
+            const bi = 2 * bRe * bIm;
+            bRe = br;
+            bIm = bi;
+            if (!Number.isFinite(bRe) || !Number.isFinite(bIm)) {
+              overflowed = true;
+              break;
+            }
+          }
+        }
+        if (!overflowed) {
+          if (p < 0) {
+            const inv = complexDivSafe(1, 0, accRe, accIm);
+            if (!inv) return { status: "ERROR", errorCode: "#NUM!" };
+            return { status: "OK", value: formatExcelComplex(inv[0], inv[1], suf) };
+          }
+          return { status: "OK", value: formatExcelComplex(accRe, accIm, suf) };
+        }
+      }
+      const m = Math.max(Math.abs(z.re), Math.abs(z.im));
+      const lnR = Math.log(m) + Math.log(Math.hypot(z.re / m, z.im / m));
+      const theta = Math.atan2(z.im, z.re);
+      const rPow = Math.exp(p * lnR);
+      const angle = p * theta;
+      // RT20-14: Snap exact quarter-turn multiples of PI/2 so IMPOWER("-1", 0.5) === "i" cleanly!
+      const qTurns = angle / (Math.PI / 2);
+      const qRound = Math.round(qTurns);
+      let cosA: number;
+      let sinA: number;
+      if (Math.abs(qTurns - qRound) < 1e-12) {
+        const mod4 = ((qRound % 4) + 4) % 4;
+        cosA = mod4 === 0 ? 1 : mod4 === 2 ? -1 : 0;
+        sinA = mod4 === 1 ? 1 : mod4 === 3 ? -1 : 0;
+      } else {
+        cosA = Math.cos(angle);
+        sinA = Math.sin(angle);
+      }
+      const re = rPow * cosA;
+      const im = rPow * sinA;
+      if (!Number.isFinite(re) || !Number.isFinite(im)) return { status: "ERROR", errorCode: "#NUM!" };
+      return { status: "OK", value: formatExcelComplex(re, im, suf) };
+    }
+    case "FORMULATEXT": {
+      if (args.length !== 1) return { status: "ERROR", errorCode: "#VALUE!" };
+      const refNode = resolveAstToRefNode(args[0]!, ctx);
+      if (!refNode) return { status: "ERROR", errorCode: "#N/A" };
+      const sh = (refNode.kind === "ref" ? refNode.ref.sheet : refNode.start.sheet) ?? ctx.currentSheet;
+      const c = refNode.kind === "ref" ? refNode.ref.col : refNode.start.col;
+      const r = refNode.kind === "ref" ? refNode.ref.row : refNode.start.row;
+      const f = ctx.getCellFormula?.(sh, c, r);
+      if (!f) return { status: "ERROR", errorCode: "#N/A" };
+      // RT20-13: Strip OOXML `_xlfn._xlws.` / `_xlfn.` prefixes outside quoted strings & sheet names!
+      const cleaned = stripXlfnPrefixesOutsideQuotes(f.startsWith("=") ? f : `=${f}`);
+      return { status: "OK", value: cleaned };
+    }
+    case "ROW":
+    case "COLUMN": {
+      if (args.length > 1) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (args.length === 0 || args[0]!.kind === "empty_arg") {
+        return { status: "OK", value: fn === "ROW" ? (ctx.currentRow ?? 1) : (ctx.currentCol ?? 1) };
+      }
+      const refNode = resolveAstToRefNode(args[0]!, ctx);
+      if (!refNode) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (refNode.kind === "ref") {
+        return { status: "OK", value: fn === "ROW" ? refNode.ref.row : refNode.ref.col };
+      }
+      return {
+        status: "OK",
+        value:
+          fn === "ROW"
+            ? Math.min(refNode.start.row, refNode.end.row)
+            : Math.min(refNode.start.col, refNode.end.col),
+      };
+    }
+    case "ROWS":
+    case "COLUMNS": {
+      if (args.length !== 1) return { status: "ERROR", errorCode: "#VALUE!" };
+      const refNode = resolveAstToRefNode(args[0]!, ctx);
+      if (refNode?.kind === "range") {
+        return {
+          status: "OK",
+          value:
+            fn === "ROWS"
+              ? Math.abs(refNode.end.row - refNode.start.row) + 1
+              : Math.abs(refNode.end.col - refNode.start.col) + 1,
+        };
+      }
+      if (refNode?.kind === "ref") return { status: "OK", value: 1 };
+      const ev = evaluateAst(args[0]!, ctx);
+      if (ev.status !== "OK") return ev;
+      // RT20-15: Reject string literals in ROWS/COLUMNS with #VALUE! (matches Excel/Calc)
+      if (typeof ev.value === "string") return { status: "ERROR", errorCode: "#VALUE!" };
+      return { status: "OK", value: 1 };
+    }
+    case "ADDRESS": {
+      if (args.length < 2 || args.length > 5) return { status: "ERROR", errorCode: "#VALUE!" };
+      const r0 = evaluateAst(args[0]!, ctx);
+      if (r0.status !== "OK") return r0;
+      const r1 = evaluateAst(args[1]!, ctx);
+      if (r1.status !== "OK") return r1;
+      const rawRow = toArithNum(r0.value);
+      const rawCol = toArithNum(r1.value);
+      if (Number.isNaN(rawRow) || Number.isNaN(rawCol)) return { status: "ERROR", errorCode: "#VALUE!" };
+      const rowNum = Math.trunc(rawRow);
+      const colNum = Math.trunc(rawCol);
+      if (!Number.isFinite(rawRow) || !Number.isFinite(rawCol) || rowNum < 1 || rowNum > 1_048_576 || colNum < 1 || colNum > 16_384) {
+        return { status: "ERROR", errorCode: "#VALUE!" };
+      }
+      let absNum = 1;
+      if (args[2] && args[2].kind !== "empty_arg") {
+        const r2 = evaluateAst(args[2], ctx);
+        if (r2.status !== "OK") return r2;
+        const aVal = toArithNum(r2.value);
+        if (Number.isNaN(aVal)) return { status: "ERROR", errorCode: "#VALUE!" };
+        absNum = Math.trunc(aVal);
+        if (absNum < 1 || absNum > 4) return { status: "ERROR", errorCode: "#VALUE!" };
+      }
+      let a1Style = true;
+      if (args[3] && args[3].kind !== "empty_arg") {
+        const r3 = evaluateAst(args[3], ctx);
+        if (r3.status !== "OK") return r3;
+        if (typeof r3.value === "boolean") a1Style = r3.value;
+        else {
+          const n3 = toArithNum(r3.value);
+          if (Number.isNaN(n3)) return { status: "ERROR", errorCode: "#VALUE!" };
+          a1Style = n3 !== 0;
+        }
+      }
+      let sheetPrefix = "";
+      if (args[4] && args[4].kind !== "empty_arg") {
+        const r4 = evaluateAst(args[4], ctx);
+        if (r4.status !== "OK") return r4;
+        const sh = toExcelText(r4.value);
+        if (sh.length > 0) {
+          // RT20-12: Quote dots (`.`), R1C1-like names (`R1C1`, `R1`, `C1`, `R`, `C`), and booleans (`TRUE`/`FALSE`)!
+          const needsQuote =
+            !/^[A-Za-z_][A-Za-z0-9_]*$/.test(sh) ||
+            /^[A-Za-z]{1,3}\d+$/.test(sh) ||
+            /^(?:R\d*C\d*|R\d+|C\d+|R|C|TRUE|FALSE)$/i.test(sh);
+          sheetPrefix = needsQuote ? `'${sh.replace(/'/g, "''")}'!` : `${sh}!`;
+        }
+      }
+      if (a1Style) {
+        const colLetters = indexToColLetter(colNum);
+        const colPart = absNum === 1 || absNum === 3 ? `$${colLetters}` : colLetters;
+        const rowPart = absNum === 1 || absNum === 2 ? `$${rowNum}` : String(rowNum);
+        return { status: "OK", value: `${sheetPrefix}${colPart}${rowPart}` };
+      }
+      const rPart = absNum === 1 || absNum === 2 ? `R${rowNum}` : `R[${rowNum}]`;
+      const cPart = absNum === 1 || absNum === 3 ? `C${colNum}` : `C[${colNum}]`;
+      return { status: "OK", value: `${sheetPrefix}${rPart}${cPart}` };
+    }
+    case "AREAS": {
+      if (args.length !== 1) return { status: "ERROR", errorCode: "#VALUE!" };
+      // RT20-16: Support reference-returning expressions like AREAS(INDEX(...)) and AREAS(IF(TRUE,A1,B1))!
+      if (!isAstReferenceExpr(args[0]!, ctx)) return { status: "ERROR", errorCode: "#VALUE!" };
+      return { status: "OK", value: 1 };
+    }
     default:
       return { status: "UNSUPPORTED", reason: `Function '${fn}' is not modeled in MIT-safe evaluator.` };
   }
+}
+
+/** RT20-13: Token-aware stripper removing OOXML `_xlfn._xlws.` / `_xlfn.` prefixes outside `"..."` and `'...'` literals. */
+function stripXlfnPrefixesOutsideQuotes(formula: string): string {
+  let out = "";
+  let i = 0;
+  const n = formula.length;
+  while (i < n) {
+    const ch = formula[i]!;
+    if (ch === '"' || ch === "'") {
+      const q = ch;
+      out += ch;
+      i++;
+      while (i < n) {
+        const c2 = formula[i]!;
+        out += c2;
+        i++;
+        if (c2 === q) {
+          if (formula[i] === q) {
+            out += formula[i]!;
+            i++;
+            continue;
+          }
+          break;
+        }
+      }
+      continue;
+    }
+    const prev = i > 0 ? formula[i - 1]! : "";
+    const prevIsIdent = /[A-Za-z0-9_.]/.test(prev);
+    if (!prevIsIdent) {
+      const rest = formula.slice(i);
+      const m = /^(?:_xlfn\._xlws\.|_xlfn\.)(?=[A-Za-z_][A-Za-z0-9_.]*\s*\()/i.exec(rest);
+      if (m) {
+        i += m[0].length;
+        continue;
+      }
+    }
+    out += ch;
+    i++;
+  }
+  return out;
+}
+
+/** v3.0.0: Overflow-safe pre-scaled Smith's complex division `(a+bi)/(c+di)`. */
+function complexDivSafe(aIn: number, bIn: number, cIn: number, dIn: number): [number, number] | null {
+  if ((cIn === 0 && dIn === 0) || !Number.isFinite(aIn) || !Number.isFinite(bIn) || !Number.isFinite(cIn) || !Number.isFinite(dIn)) {
+    return null;
+  }
+  let a = aIn;
+  let b = bIn;
+  let c = cIn;
+  let d = dIn;
+  const m2 = Math.max(Math.abs(c), Math.abs(d));
+  if (m2 > 1e150 || m2 < 1e-150) {
+    a /= m2;
+    b /= m2;
+    c /= m2;
+    d /= m2;
+  }
+  let re: number;
+  let im: number;
+  if (Math.abs(c) >= Math.abs(d)) {
+    const r = d / c;
+    const denom = c + d * r;
+    re = (a + b * r) / denom;
+    im = (b - a * r) / denom;
+  } else {
+    const r = c / d;
+    const denom = d + c * r;
+    re = (a * r + b) / denom;
+    im = (b * r - a) / denom;
+  }
+  return Number.isFinite(re) && Number.isFinite(im) ? [re, im] : null;
 }
 
 /** RT19-06: Overflow/underflow-proof shifted & scaled 2-pass mean/variance for `T.TEST` & `F.TEST`! */

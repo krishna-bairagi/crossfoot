@@ -552,6 +552,8 @@ function runEvaluatorAndAudits(
     const curSheetIdx = sheetIdxByLower.get(canonSheet.toLowerCase());
     const ctx: EvalContext = {
       currentSheet: canonSheet,
+      currentRow: row,
+      currentCol: col,
       getCellValue: getCellEval,
       isRowHidden: (s, r) => {
         const sh = sheetByName.get(s) ?? sheetByLower.get(s.toLowerCase());
@@ -564,6 +566,10 @@ function runEvaluatorAndAudits(
       isCellFormula: (s, c, r) => {
         const target = (sheetByName.get(s) ?? sheetByLower.get(s.toLowerCase()))?.cells.get(formatCellAddress(c, r));
         return Boolean(target?.formula);
+      },
+      getCellFormula: (s, c, r) => {
+        const target = (sheetByName.get(s) ?? sheetByLower.get(s.toLowerCase()))?.cells.get(formatCellAddress(c, r));
+        return target?.formula;
       },
       resolveDefinedName: (name) => {
         const lower = name.toLowerCase();

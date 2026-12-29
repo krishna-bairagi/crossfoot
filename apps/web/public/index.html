@@ -250,6 +250,7 @@
         <button id="open-kpis-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="kpis-panel" title="Compute Working Capital (DSO, DIO, DPO, CCC, NWC), FCF Quality & Rule of 40 CFO KPIs">Working Cap &amp; KPIs</button>
         <button id="open-valuation-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="valuation-panel" title="Audit DCF, WACC, Gordon Growth Terminal Value, Enterprise Value Bridge & LBO/Trading Multiples">DCF &amp; EV Audit</button>
         <button id="open-fx-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="fx-panel" title="Audit Multi-Currency ASC 830 / IAS 21 FX Translation & Constant-Currency Revenue/EBITDA Growth Attribution">FX &amp; Constant Cur</button>
+        <button id="open-dealroom-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="dealroom-panel" title="Run Unified 8-Pillar Institutional IC Deal-Room Diligence Suite & Composite Score">IC Deal-Room Suite</button>
         <button id="open-model-diff-btn" class="mini-btn" type="button" title="Compare Excel Model v1 vs v2 cell-by-cell & formula-by-formula">Excel v1 vs v2 Diff</button>
         <button id="rollover-btn" class="mini-btn hidden" type="button">Compare Prior Q3 (Rollover)</button>
         <select id="saved-recipes-select" class="mini-select hidden" title="Apply saved local Client Mapping Recipe">
@@ -567,6 +568,36 @@
       </div>
     </section>
 
+    <!-- v3.0.0: Unified 8-Pillar Institutional IC Deal-Room Diligence Suite Drawer -->
+    <section id="dealroom-panel" class="panel dealroom-panel hidden">
+      <div class="panel-head">
+        <div class="pane-controls">
+          <h2>Institutional IC Deal-Room Diligence Suite (8 Pillars)</h2>
+          <span id="dealroom-summary" class="mono-sm" aria-live="polite"></span>
+        </div>
+        <div class="pane-controls">
+          <button id="dealroom-export-xlsx-btn" class="mini-btn" type="button">IC Binder .xlsx</button>
+          <button id="dealroom-copy-md-btn" class="mini-btn" type="button">Copy IC Memo</button>
+          <button id="close-dealroom-btn" class="mini-btn" type="button">Close</button>
+        </div>
+      </div>
+      <div id="dealroom-pillars-grid" class="covenants-grid"></div>
+      <div class="findings-table-wrap">
+        <table class="findings-table">
+          <thead>
+            <tr>
+              <th>ID</th>
+              <th>Priority</th>
+              <th>Pillar</th>
+              <th>Red Flag &amp; Detail</th>
+              <th>Cells</th>
+            </tr>
+          </thead>
+          <tbody id="dealroom-flags-tbody"></tbody>
+        </table>
+      </div>
+    </section>
+
     <!-- HERO SPLIT-PANE WORKSPACE WITH ANIMATED SVG LASER OVERLAY -->
     <section class="split-stage" id="split-stage">
       <!-- Single-focus SVG Laser Connector Overlay (coords synced on scroll/resize/zoom) -->
@@ -812,7 +843,7 @@
   </div>
 
   <footer class="footer">
-    <div><strong>Crossfoot v2.9.0</strong> &mdash; Automated mathematical tie-out (not a GAAP audit opinion or attestation). 100% client-side verification (<code>CSP connect-src 'none'</code>).</div>
+    <div><strong>Crossfoot v3.0.0</strong> &mdash; Automated mathematical tie-out (not a GAAP audit opinion or attestation). 100% client-side verification (<code>CSP connect-src 'none'</code>).</div>
   </footer>
 
   <script type="module" src="./main.js"></script>

@@ -26,6 +26,7 @@ import {
   buildAuditWorkpaperBundleZip,
   buildBinderMemoMarkdown,
   buildCovenantCertificateMarkdown,
+  buildDealRoomMemoMarkdown,
   buildExecutiveMemoMarkdown,
   buildForensicMemoMarkdown,
   buildFxAuditMemoMarkdown,
@@ -51,6 +52,7 @@ import {
   parseMappingRecipeJson,
   runBinderAudit,
   runCrossfootAudit,
+  runExecutiveDiligenceSuite,
   runForensicAudit,
   runFxTranslationAudit,
   runThreeStatementModelAudit,
@@ -66,6 +68,7 @@ import {
   exportBinderAuditedXlsx,
   exportBinderAuditedXlsxFromModel,
   exportCovenantCertificateXlsx,
+  exportDealRoomAuditXlsx,
   exportForensicReportXlsx,
   exportFxTranslationAuditXlsx,
   exportKpiBenchmarkXlsx,
@@ -321,6 +324,12 @@ Usage:
     [--fx-rates '{"priorAvg":1.08,"currentAvg":1.12,"priorSpot":1.09,"currentSpot":1.14}'] [--materiality <$>]
     [--locale <AUTO|US|EU>] [--client <name>] [--prepared-by <init>]
     [--out-xlsx <fx.xlsx>] [--out-memo <fx.md>] [--json] [--fail-on-red]
+
+  crossfoot diligence <filing.pdf|ixbrl.htm|model.xlsx|csv>
+    [--period <label>] [--prior-period <label>] [--current-period <label>] [--materiality <$>]
+    [--local-currency <EUR>] [--reporting-currency <USD>] [--fx-rates <json>]
+    [--locale <AUTO|US|EU>] [--client <name>] [--prepared-by <init>]
+    [--out-xlsx <dealroom.xlsx>] [--out-memo <ic_memo.md>] [--json] [--fail-on-red]
 
   crossfoot verify <workpaper_bundle.zip> [--json]
 
@@ -1505,6 +1514,201 @@ export async function runCli(argv: string[]): Promise<number> {
       console.log(safeMd);
     }
     return flags.get("fail-on-red") && (fxReport.failCount > 0 || fxReport.overallStatus === "INCOMPLETE") ? 2 : 0;
+  }
+
+  if (cmd === "diligence") {
+    const ALLOWED_DIL_FLAGS = new Set([
+      "period",
+      "prior-period",
+      "current-period",
+      "local-currency",
+      "reporting-currency",
+      "fx-rates",
+      "materiality",
+      "rounding",
+      "locale",
+      "client",
+      "prepared-by",
+      "out-xlsx",
+      "out-memo",
+      "json",
+      "fail-on-red",
+    ]);
+    for (const fk of flags.keys()) {
+      if (!ALLOWED_DIL_FLAGS.has(fk)) {
+        console.error(`Unsupported flag '--${fk}' for 'crossfoot diligence'.`);
+        return 1;
+      }
+    }
+    // RT20-18: Support 1 OR 2 positional inputs (`<filing|model> [companion]`) so PDF covenants + Excel AST/3-Stmt run together!
+    const targetPath = positionals[0];
+    const secondPath = positionals[1];
+    if (!targetPath || positionals.length > 2) {
+      console.error(
+        "Usage: crossfoot diligence <filing.pdf|ixbrl.htm|model.xlsx|csv> [companion.xlsx|pdf] [--period <p>] [--prior-period <p>] [--current-period <p>] [--materiality <$>] [--out-xlsx <path>] [--out-memo <path>] [--json] [--fail-on-red]",
+      );
+      return 1;
+    }
+    const inputPaths = secondPath ? [targetPath, secondPath] : [targetPath];
+    const outXlsx = flags.get("out-xlsx");
+    const outMemo = flags.get("out-memo");
+    if (typeof outXlsx === "string") assertNotOverwritingInputs(outXlsx, inputPaths);
+    if (typeof outMemo === "string") assertNotOverwritingInputs(outMemo, inputPaths);
+    const dilCol = findOutputPathCollision([
+      ["out-xlsx", outXlsx],
+      ["out-memo", outMemo],
+    ]);
+    if (dilCol) {
+      console.error(`Error: ${dilCol}`);
+      return 1;
+    }
+
+    // RT20-09: Reject empty/missing --period, --prior-period, --current-period and unknown ISO currencies!
+    for (const pf of ["period", "prior-period", "current-period"] as const) {
+      if (flags.has(pf)) {
+        const pv = flags.get(pf);
+        if (typeof pv !== "string" || !pv.trim()) {
+          console.error(`Error: --${pf} requires a non-empty period value.`);
+          return 1;
+        }
+      }
+    }
+    let dilLocalCcy: string | undefined;
+    if (flags.has("local-currency")) {
+      const raw = flags.get("local-currency");
+      if (typeof raw !== "string" || !KNOWN_FX_CURRENCIES.has(raw.trim().toUpperCase())) {
+        console.error(`Error: --local-currency must be a known 3-letter ISO currency code (got '${String(raw ?? "")}').`);
+        return 1;
+      }
+      dilLocalCcy = raw.trim().toUpperCase();
+    }
+    let dilRepCcy: string | undefined;
+    if (flags.has("reporting-currency")) {
+      const raw = flags.get("reporting-currency");
+      if (typeof raw !== "string" || !KNOWN_FX_CURRENCIES.has(raw.trim().toUpperCase())) {
+        console.error(`Error: --reporting-currency must be a known 3-letter ISO currency code (got '${String(raw ?? "")}').`);
+        return 1;
+      }
+      dilRepCcy = raw.trim().toUpperCase();
+    }
+
+    // RT20-04: Bound --materiality to safe micro-unit BigInt range (`<= 1e9` / `Number.isSafeInteger(Math.round(m * 1e6))`)!
+    let dilMat: number | undefined;
+    if (flags.has("materiality")) {
+      const mRaw = String(flags.get("materiality") ?? "").trim();
+      const mNum = Number(mRaw);
+      if (!mRaw || !Number.isFinite(mNum) || mNum < 0 || !Number.isSafeInteger(Math.round(mNum * 1_000_000))) {
+        console.error("Error: --materiality must be a non-negative finite number within safe precision bounds.");
+        return 1;
+      }
+      dilMat = mNum;
+    }
+
+    let fxRatesOverride: { priorAvg: number; currentAvg: number; priorSpot?: number; currentSpot?: number } | undefined;
+    if (flags.has("fx-rates")) {
+      try {
+        const parsed = JSON.parse(String(flags.get("fx-rates") ?? "")) as Record<string, unknown>;
+        const isJsonNum = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
+        if (!parsed || typeof parsed !== "object" || Array.isArray(parsed) || !isJsonNum(parsed.priorAvg) || !isJsonNum(parsed.currentAvg)) {
+          console.error("Error: --fx-rates must be a JSON object with finite numeric priorAvg and currentAvg.");
+          return 1;
+        }
+        if ((parsed.priorSpot !== undefined && !isJsonNum(parsed.priorSpot)) || (parsed.currentSpot !== undefined && !isJsonNum(parsed.currentSpot))) {
+          console.error("Error: --fx-rates priorSpot/currentSpot must be finite JSON numbers.");
+          return 1;
+        }
+        fxRatesOverride = {
+          priorAvg: parsed.priorAvg,
+          currentAvg: parsed.currentAvg,
+          priorSpot: parsed.priorSpot,
+          currentSpot: parsed.currentSpot,
+        };
+      } catch (err) {
+        console.error(`Error: Failed to parse --fx-rates JSON: ${err instanceof Error ? err.message : String(err)}`);
+        return 1;
+      }
+    }
+
+    let pdfModel: Awaited<ReturnType<typeof extractPdfFinancials>> | undefined;
+    let xlsxModel: Awaited<ReturnType<typeof parseXlsxBytes>> | undefined;
+    for (const p of inputPaths) {
+      const lower = p.toLowerCase();
+      if (lower.endsWith(".xlsx")) {
+        if (xlsxModel) {
+          console.error("Error: 'crossfoot diligence' accepts at most one spreadsheet (.xlsx/.csv/.tsv) input.");
+          return 1;
+        }
+        const b = readBoundedFile(p, MAX_XLSX_BYTES, "Spreadsheet");
+        xlsxModel = await parseXlsxBytes(b, basename(p));
+      } else if (lower.endsWith(".csv") || lower.endsWith(".tsv")) {
+        if (xlsxModel) {
+          console.error("Error: 'crossfoot diligence' accepts at most one spreadsheet (.xlsx/.csv/.tsv) input.");
+          return 1;
+        }
+        const b = readBoundedFile(p, MAX_XLSX_BYTES, "CSV");
+        xlsxModel = await parseCsvWorkbook(new TextDecoder("utf-8").decode(b), basename(p));
+      } else if (lower.endsWith(".htm") || lower.endsWith(".html") || lower.endsWith(".xhtml")) {
+        if (pdfModel) {
+          console.error("Error: 'crossfoot diligence' accepts at most one document (.pdf/.htm/.xhtml) input.");
+          return 1;
+        }
+        const b = readBoundedFile(p, MAX_PDF_BYTES, "iXBRL filing");
+        pdfModel = (
+          await parseInlineXbrlBytes(b, basename(p), { locale: rawLocale, roundingMode: rawRounding })
+        ).asDocumentModel;
+      } else {
+        if (pdfModel) {
+          console.error("Error: 'crossfoot diligence' accepts at most one document (.pdf/.htm/.xhtml) input.");
+          return 1;
+        }
+        const b = readBoundedFile(p, MAX_PDF_BYTES, "PDF");
+        pdfModel = await extractPdfFinancials(b, pdfjs, {
+          fileName: basename(p),
+          locale: rawLocale,
+          roundingMode: rawRounding,
+        });
+      }
+    }
+
+    const engagement = {
+      clientName: typeof flags.get("client") === "string" ? String(flags.get("client")) : undefined,
+      engagementPeriod: typeof flags.get("period") === "string" ? String(flags.get("period")) : undefined,
+      preparedBy: typeof flags.get("prepared-by") === "string" ? String(flags.get("prepared-by")) : undefined,
+    };
+
+    const dilReport = runExecutiveDiligenceSuite(
+      { pdfModel, xlsxModel },
+      {
+        period: typeof flags.get("period") === "string" ? String(flags.get("period")).trim() : undefined,
+        priorPeriod: typeof flags.get("prior-period") === "string" ? String(flags.get("prior-period")).trim() : undefined,
+        currentPeriod: typeof flags.get("current-period") === "string" ? String(flags.get("current-period")).trim() : undefined,
+        materiality: dilMat,
+        fxOptions: {
+          localCurrency: dilLocalCcy,
+          reportingCurrency: dilRepCcy,
+          fxRatesOverride,
+        },
+      },
+    );
+
+    if (typeof outXlsx === "string") writeFileSync(outXlsx, exportDealRoomAuditXlsx(dilReport, engagement));
+    if (typeof outMemo === "string") writeFileSync(outMemo, buildDealRoomMemoMarkdown(dilReport, engagement), "utf-8");
+
+    if (flags.get("json")) {
+      console.log(JSON.stringify(dilReport, (_k, v) => (typeof v === "bigint" ? v.toString() : v), 2));
+    } else {
+      for (const w of dilReport.warnings) console.error(`WARNING: ${w.replace(/[\x00-\x1f\x7f]/g, "?")}`);
+      const safeMd = buildDealRoomMemoMarkdown(dilReport, engagement).replace(/[\x00-\x08\x0b-\x1f\x7f]/g, "?");
+      console.log(safeMd);
+    }
+    // RT20-09: Fail CI under --fail-on-red on CRITICAL, HIGH, INSUFFICIENT_DATA, or scanned/low-text PDFs!
+    return flags.get("fail-on-red") &&
+      (dilReport.criticalCount > 0 ||
+        dilReport.highCount > 0 ||
+        dilReport.overallVerdict === "INSUFFICIENT_DATA" ||
+        Boolean(pdfModel?.isScannedOrLowText))
+      ? 2
+      : 0;
   }
 
   if (cmd === "covenants") {

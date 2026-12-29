@@ -421,6 +421,31 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
             ["IMSUB", { formula: '=IMSUB("3+4i","1-2i")' }],
             ["IMPRODUCT", { formula: '=IMPRODUCT("3+4i","1-2i")' }],
             ["IMDIV", { formula: '=IMDIV("11-2i","1-2i")' }],
+            // v3.0.0: +23 NEW FUNCTIONS (308 -> 331 Institutional Functions — 360 LIVE LibreOffice Calc rows!)
+            ["IMEXP", { formula: '=IMREAL(IMEXP("1+0i"))' }],
+            ["IMLN", { formula: '=IMREAL(IMLN("3+4i"))' }],
+            ["IMLOG10", { formula: '=IMREAL(IMLOG10("100"))' }],
+            ["IMLOG2", { formula: '=IMREAL(IMLOG2("8"))' }],
+            ["IMPOWER", { formula: '=IMPOWER("3+4i",2)' }],
+            ["IMSQRT", { formula: '=IMSQRT("3+4i")' }],
+            ["IMSIN", { formula: '=IMREAL(IMSIN("1+0i"))' }],
+            ["IMCOS", { formula: '=IMREAL(IMCOS("1+0i"))' }],
+            ["IMTAN", { formula: '=IMREAL(IMTAN("1+0i"))' }],
+            ["IMSINH", { formula: '=IMREAL(IMSINH("1+0i"))' }],
+            ["IMCOSH", { formula: '=IMREAL(IMCOSH("1+0i"))' }],
+            ["IMCSC", { formula: '=IMREAL(IMCSC("1+0i"))' }],
+            ["IMSEC", { formula: '=IMREAL(IMSEC("1+0i"))' }],
+            ["IMCOT", { formula: '=IMREAL(IMCOT("1+0i"))' }],
+            ["IMCSCH", { formula: '=IMREAL(IMCSCH("1+0i"))' }],
+            ["IMSECH", { formula: '=IMREAL(IMSECH("1+0i"))' }],
+            ["FORMULATEXT", { formula: "=FORMULATEXT(B199)" }],
+            ["ROW_CUR", { formula: "=ROW()" }],
+            ["COL_CUR", { formula: "=COLUMN()" }],
+            ["ROWS_RNG", { formula: "=ROWS(Data!A2:D5)" }],
+            ["COLS_RNG", { formula: "=COLUMNS(Data!A2:D5)" }],
+            ["ADDRESS_ABS", { formula: "=ADDRESS(2,3,1)" }],
+            ["ADDRESS_REL", { formula: "=ADDRESS(2,3,4)" }],
+            ["AREAS_RNG", { formula: "=AREAS(Data!A2:D5)" }],
           ],
         },
       ]);
@@ -798,6 +823,31 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
         335: "2+6i", // IMSUB("3+4i", "1-2i")
         336: "11-2i", // IMPRODUCT("3+4i", "1-2i")
         337: "3+4i", // IMDIV("11-2i", "1-2i") = 3+4i
+        // v3.0.0: +24 Live LibreOffice Calc rows (336 -> 360 live rows across 331 functions!)
+        338: Math.E, // IMREAL(IMEXP("1+0i"))
+        339: Math.log(5), // IMREAL(IMLN("3+4i"))
+        340: 2, // IMREAL(IMLOG10("100"))
+        341: 3, // IMREAL(IMLOG2("8"))
+        342: "-7+24i", // IMPOWER("3+4i", 2)
+        343: "2+i", // IMSQRT("3+4i")
+        344: Math.sin(1), // IMREAL(IMSIN("1+0i"))
+        345: Math.cos(1), // IMREAL(IMCOS("1+0i"))
+        346: Math.tan(1), // IMREAL(IMTAN("1+0i"))
+        347: Math.sinh(1), // IMREAL(IMSINH("1+0i"))
+        348: Math.cosh(1), // IMREAL(IMCOSH("1+0i"))
+        349: 1 / Math.sin(1), // IMREAL(IMCSC("1+0i"))
+        350: 1 / Math.cos(1), // IMREAL(IMSEC("1+0i"))
+        351: 1 / Math.tan(1), // IMREAL(IMCOT("1+0i"))
+        352: 1 / Math.sinh(1), // IMREAL(IMCSCH("1+0i"))
+        353: 1 / Math.cosh(1), // IMREAL(IMSECH("1+0i"))
+        354: "=PI()", // RT20-01: Same-sheet non-xlfn formula for 100% Excel + LibreOffice Calc parity!
+        355: 355, // ROW() at B355
+        356: 2, // COLUMN() at B356
+        357: 4, // ROWS(Data!A2:D5)
+        358: 4, // COLUMNS(Data!A2:D5)
+        359: "$C$2", // ADDRESS(2, 3, 1)
+        360: "C2", // ADDRESS(2, 3, 4)
+        361: 1, // AREAS(Data!A2:D5)
       };
 
       const parsedLocal = await parseXlsxBytes(rawBytes, "local.xlsx");
@@ -853,7 +903,7 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
         expect(existsSync(loOutPath)).toBe(true);
         const parsedLo = await parseXlsxBytes(new Uint8Array(readFileSync(loOutPath)), "lo_recalc.xlsx");
         const modelSheet = parsedLo.sheets.find((s) => s.name === "Model")!;
-        // Verify EVERY SINGLE ONE of the 336 oracle rows (B2..B337) against REAL LibreOffice Calc!
+        // Verify EVERY SINGLE ONE of the 360 oracle rows (B2..B361) against REAL LibreOffice Calc!
         for (const rowStr of Object.keys(expectedByRow)) {
           const r = Number(rowStr);
           const cell = modelSheet.cells.get(`B${r}`)!;

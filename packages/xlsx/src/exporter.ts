@@ -17,6 +17,7 @@ import {
   type BinderAuditReport,
   type CovenantComplianceReport,
   type CrossfootReport,
+  type DealRoomDiligenceReport,
   type EngagementMetadata,
   type ForensicAuditReport,
   type FxTranslationAuditReport,
@@ -161,6 +162,15 @@ const XLFN_FUTURE_FNS = new Set([
   "ACOTH",
   "T.TEST",
   "F.TEST",
+  "IMTAN",
+  "IMSINH",
+  "IMCOSH",
+  "IMCSC",
+  "IMSEC",
+  "IMCOT",
+  "IMCSCH",
+  "IMSECH",
+  "FORMULATEXT",
 ]);
 const XLWS_FUTURE_FNS = new Set(["FILTER", "SORT", "UNIQUE"]);
 
@@ -1361,5 +1371,79 @@ export function exportFxTranslationAuditXlsx(
   return buildCleanXlsxBytes([
     { name: "_Crossfoot_FX_Audit", rows: auditRows },
     { name: "_Crossfoot_FX_Bridge", rows: attrRows },
+  ]);
+}
+
+/** v3.0.0: Export Unified Institutional IC Deal-Room Diligence Binder `.xlsx` with live `=COUNTIF` scorecard! */
+export function exportDealRoomAuditXlsx(
+  report: DealRoomDiligenceReport,
+  engagement?: EngagementMetadata,
+): Uint8Array {
+  const clip = (s: string) => (s.length > 32000 ? `${s.slice(0, 31997)}...` : s);
+  const pillarRows: SimpleSheetInput["rows"] = report.pillars.map((p) => [
+    clip(p.name),
+    p.status,
+    p.score !== null ? p.score : "N/A",
+    p.weight,
+    p.passCount,
+    p.warningCount,
+    p.failCount,
+    clip(p.headline),
+  ]);
+  const lastPillarRow = 4 + pillarRows.length;
+
+  const execRows: SimpleSheetInput["rows"] = [
+    [
+      "Crossfoot v3.0.0 Institutional IC Deal-Room Diligence Scorecard",
+      clip(engagement?.clientName ?? report.sourceName),
+      `Score: ${report.compositeScore}/100 (Grade ${report.grade})`,
+      report.overallVerdict,
+      report.evaluatedAtIso,
+    ],
+    [
+      "Passed Pillars",
+      { formula: `=COUNTIF(B5:B${lastPillarRow},"PASS")`, cachedValue: report.pillars.filter((p) => p.status === "PASS").length },
+      "Warning Pillars",
+      { formula: `=COUNTIF(B5:B${lastPillarRow},"WARNING")`, cachedValue: report.pillars.filter((p) => p.status === "WARNING").length },
+      "Failed Pillars",
+      { formula: `=COUNTIF(B5:B${lastPillarRow},"FAIL")`, cachedValue: report.pillars.filter((p) => p.status === "FAIL").length },
+      "Critical Flags",
+      { formula: `=_Crossfoot_RedFlags!B2`, cachedValue: report.criticalCount },
+    ],
+    [],
+    ["Diligence Pillar", "Status", "Score", "Weight %", "Pass", "Warn", "Fail", "Executive Summary"],
+    ...pillarRows,
+    ...(report.warnings.length > 0 ? [[], ["Warnings"], ...report.warnings.map((w) => [clip(w)])] : []),
+  ];
+
+  const flagRows: SimpleSheetInput["rows"] = report.redFlags.map((rf) => [
+    clip(rf.id),
+    rf.priority,
+    clip(rf.pillarName),
+    clip(rf.title),
+    clip(rf.refs.map((r) => `${r.sheet}!${r.address}`).join(", ")),
+    clip(rf.detail),
+  ]);
+  const lastFlagRow = 4 + flagRows.length;
+
+  const redFlagSheetRows: SimpleSheetInput["rows"] = [
+    ["Executive Red-Flag Register", clip(engagement?.clientName ?? report.sourceName), report.overallVerdict],
+    [
+      "Critical",
+      lastFlagRow >= 5 ? { formula: `=COUNTIF(B5:B${lastFlagRow},"CRITICAL")`, cachedValue: report.criticalCount } : 0,
+      "High",
+      lastFlagRow >= 5 ? { formula: `=COUNTIF(B5:B${lastFlagRow},"HIGH")`, cachedValue: report.highCount } : 0,
+      "Medium",
+      lastFlagRow >= 5 ? { formula: `=COUNTIF(B5:B${lastFlagRow},"MEDIUM")`, cachedValue: report.mediumCount } : 0,
+    ],
+    [],
+    ["ID", "Priority", "Pillar", "Issue", "Cells", "Detail"],
+    ...flagRows,
+    ...(report.warnings.length > 0 ? [[], ["Warnings"], ...report.warnings.map((w) => [clip(w)])] : []),
+  ];
+
+  return buildCleanXlsxBytes([
+    { name: "_Crossfoot_IC_Scorecard", rows: execRows },
+    { name: "_Crossfoot_RedFlags", rows: redFlagSheetRows },
   ]);
 }

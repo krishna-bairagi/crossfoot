@@ -1,0 +1,768 @@
+/**
+ * Crossfoot v3.0.0 — Unified Institutional M&A / QoE & Investment Committee (IC) Deal-Room Diligence Suite!
+ *
+ * Orchestrates ALL 8 deterministic Crossfoot financial verification engines in a single zero-upload pass:
+ *  1. Excel Formula AST & Structural Integrity Audit (circular refs, formula errors, hardcoded overrides, skipped rows)
+ *  2. 3-Statement Integrated Model Audit (BS identity, CF footing, Cash & Retained Earnings roll-forward)
+ *  3. Institutional DCF, Enterprise Value Bridge & LBO/Comps Valuation Audit
+ *  4. Multi-Currency ASC 830 / IAS 21 FX Translation & Constant-Currency Attribution Audit
+ *  5. CFO Working Capital Efficiency (DSO/DIO/DPO/CCC/NWC) & FCF/SaaS KPI Benchmarks
+ *  6. Exact-Interval Bank Debt Covenant Compliance Certificate
+ *  7. Forensic Benford's Law, Round-Number Plug Clustering & Log-MAD Outlier Screening
+ *  8. Multi-Period YoY/QoQ Financial Variance Bridge & Top Drivers
+ *
+ * Produces:
+ *  - Weighted Composite Institutional Diligence Score (`0..100`, Grade `A+..F`) scoring ONLY applicable pillars
+ *    with actual data coverage (zero artificial penalty for absent optional modules!)
+ *  - Unified, severity-ranked Executive Red-Flag Register (`CRITICAL`, `HIGH`, `MEDIUM`, `LOW`) with clickable Excel cell refs
+ *  - Investment Committee Executive Memo Markdown (`buildDealRoomMemoMarkdown`)
+ */
+
+import {
+  CROSSFOOT_VERSION,
+  type AuditSeverity,
+  type EngagementMetadata,
+  type PdfExtractionResult,
+  type XlsxWorkbookModel,
+} from "./types.ts";
+import { runThreeStatementModelAudit, type ThreeStatementAuditReport } from "./modelAudit.ts";
+import { runValuationAudit, type ValuationAuditReport } from "./valuation.ts";
+import { runFxTranslationAudit, type FxAuditOptions, type FxTranslationAuditReport } from "./fx.ts";
+import { computeWorkingCapitalAndKpis, type KpiBenchmarkReport } from "./kpis.ts";
+import {
+  DEFAULT_CREDIT_COVENANTS,
+  evaluateDebtCovenants,
+  type CovenantComplianceReport,
+  type CovenantDefinition,
+} from "./covenants.ts";
+import { runForensicAudit, type ForensicAuditReport } from "./forensics.ts";
+import { computePeriodVarianceBridge, type PeriodVarianceBridgeReport } from "./variance.ts";
+
+export type DiligencePillarId =
+  | "EXCEL_AST"
+  | "THREE_STATEMENT"
+  | "VALUATION_DCF"
+  | "FX_TRANSLATION"
+  | "WORKING_CAPITAL_KPIS"
+  | "DEBT_COVENANTS"
+  | "BENFORD_FORENSICS"
+  | "VARIANCE_BRIDGE";
+
+export type DiligencePillarStatus = "PASS" | "WARNING" | "FAIL" | "NOT_APPLICABLE";
+
+export type RedFlagPriority = "CRITICAL" | "HIGH" | "MEDIUM" | "INFO";
+
+export interface DealRoomCellRef {
+  sheet: string;
+  address: string;
+  label?: string;
+}
+
+export interface DiligencePillarSummary {
+  id: DiligencePillarId;
+  name: string;
+  status: DiligencePillarStatus;
+  score: number | null; // 0..100 when applicable, null when NOT_APPLICABLE
+  weight: number;
+  passCount: number;
+  warningCount: number;
+  failCount: number;
+  headline: string;
+}
+
+export interface ExecutiveRedFlag {
+  id: string;
+  pillar: DiligencePillarId;
+  pillarName: string;
+  priority: RedFlagPriority;
+  severity: AuditSeverity;
+  title: string;
+  detail: string;
+  refs: DealRoomCellRef[];
+}
+
+export interface DealRoomDiligenceReport {
+  sourceName: string;
+  evaluatedAtIso: string;
+  compositeScore: number; // 0..100
+  grade: "A+" | "A" | "B" | "C" | "D" | "F" | "N/A";
+  overallVerdict: "IC_READY" | "REVIEW_REQUIRED" | "HOLD_CRITICAL_BREAKS" | "INSUFFICIENT_DATA";
+  applicablePillarCount: number;
+  pillars: DiligencePillarSummary[];
+  redFlags: ExecutiveRedFlag[];
+  criticalCount: number;
+  highCount: number;
+  mediumCount: number;
+  // Full underlying pillar reports for drill-down & multi-tab export
+  modelAudit?: ThreeStatementAuditReport;
+  valuation?: ValuationAuditReport;
+  fx?: FxTranslationAuditReport;
+  kpis?: KpiBenchmarkReport;
+  covenants?: CovenantComplianceReport;
+  forensics?: ForensicAuditReport;
+  variance?: PeriodVarianceBridgeReport;
+  warnings: string[];
+}
+
+export interface DealRoomOptions {
+  period?: string;
+  priorPeriod?: string;
+  currentPeriod?: string;
+  materiality?: number;
+  /** RT20-17: Optional exact micro-unit tolerance for 3-Statement audit (preserves Web Studio $0 exact match parity). */
+  toleranceMicro?: bigint;
+  covenants?: CovenantDefinition[];
+  fxOptions?: FxAuditOptions;
+}
+
+function scoreToGrade(score: number, hasApplicable: boolean): DealRoomDiligenceReport["grade"] {
+  if (!hasApplicable) return "N/A";
+  if (score >= 95) return "A+";
+  if (score >= 88) return "A";
+  if (score >= 78) return "B";
+  if (score >= 65) return "C";
+  if (score >= 50) return "D";
+  return "F";
+}
+
+function priorityRank(p: RedFlagPriority): number {
+  if (p === "CRITICAL") return 0;
+  if (p === "HIGH") return 1;
+  if (p === "MEDIUM") return 2;
+  return 3;
+}
+
+/**
+ * Execute the full 8-pillar Crossfoot Institutional IC Deal-Room Diligence Suite.
+ */
+export function runExecutiveDiligenceSuite(
+  input: {
+    pdfModel?: PdfExtractionResult;
+    xlsxModel?: XlsxWorkbookModel;
+  },
+  opts?: DealRoomOptions,
+): DealRoomDiligenceReport {
+  const sourceName = input.xlsxModel?.fileName ?? input.pdfModel?.fileName ?? "deal_room_pack";
+  const warnings: string[] = [];
+  const warningSeen = new Set<string>();
+  const addWarning = (w: string) => {
+    const clean = w.trim();
+    if (!clean || warningSeen.has(clean)) return;
+    warningSeen.add(clean);
+    warnings.push(clean);
+  };
+  const pillars: DiligencePillarSummary[] = [];
+  const redFlags: ExecutiveRedFlag[] = [];
+
+  // RT20-04: Strictly validate materiality before converting to BigInt micro-units (never throw RangeError on NaN/Infinity/1e305!).
+  let safeMateriality: number | undefined;
+  if (opts?.materiality !== undefined) {
+    const m = opts.materiality;
+    if (typeof m === "number" && Number.isFinite(m) && m >= 0 && Number.isSafeInteger(Math.round(m * 1_000_000))) {
+      safeMateriality = m;
+    } else {
+      addWarning(`Ignoring invalid materiality option (${String(m)}); falling back to default rounding tolerance.`);
+    }
+  }
+  const safeToleranceMicro: bigint | undefined =
+    opts?.toleranceMicro !== undefined && opts.toleranceMicro >= 0n
+      ? opts.toleranceMicro
+      : safeMateriality !== undefined
+        ? BigInt(Math.round(safeMateriality * 1_000_000))
+        : undefined;
+
+  const pushFlag = (
+    pillar: DiligencePillarId,
+    pillarName: string,
+    priority: RedFlagPriority,
+    severity: AuditSeverity,
+    title: string,
+    detail: string,
+    refs: DealRoomCellRef[] = [],
+  ) => {
+    redFlags.push({
+      id: "RF-0", // RT20-18: Assigned sequentially RF-1..N AFTER priority sorting!
+      pillar,
+      pillarName,
+      priority,
+      severity,
+      title,
+      detail,
+      refs,
+    });
+  };
+
+  // RT20-06: Surface scanned/low-text PDFs as an explicit HIGH diligence red flag so they NEVER score IC_READY!
+  if (input.pdfModel && (input.pdfModel.isScannedOrLowText || input.pdfModel.scannedPages.length > 0)) {
+    const pagesNote =
+      input.pdfModel.scannedPages.length > 0 ? `pages ${input.pdfModel.scannedPages.join(", ")}` : "document body";
+    const msg = `Scanned or low-text PDF detected (${pagesNote}) — automated extraction may be incomplete; manual review required before IC sign-off.`;
+    addWarning(msg);
+    pushFlag("DEBT_COVENANTS", "Document Extraction Integrity", "HIGH", "RED", "Scanned / Low-Text PDF Filing", msg);
+  }
+  if (input.pdfModel?.warnings) {
+    for (const w of input.pdfModel.warnings) addWarning(w);
+  }
+  if (input.xlsxModel?.warnings) {
+    for (const w of input.xlsxModel.warnings) addWarning(w);
+  }
+
+  // ── Pillar 1: Excel Formula AST & Structural Integrity (Weight 20) ──
+  if (input.xlsxModel) {
+    const fList = input.xlsxModel.structuralFindings;
+    let formulaCount = 0;
+    let unsupportedFormulaCount = 0;
+    for (const sh of input.xlsxModel.sheets) {
+      for (const c of sh.cells.values()) {
+        if (c.formula) {
+          formulaCount++;
+          if (c.staleCheckStatus === "STALE_CHECK_UNSUPPORTED") unsupportedFormulaCount++;
+        }
+      }
+    }
+    const redAst = fList.filter((f) => f.severity === "RED");
+    const amberAst = fList.filter((f) => f.severity === "AMBER");
+
+    // RT20-02: Static-value workbook with 0 formulas & 0 structural findings MUST be NOT_APPLICABLE (not 100/100 PASS!).
+    if (formulaCount === 0 && fList.length === 0) {
+      addWarning("Excel workbook contains 0 formulas (static values only) — Excel Formula AST Integrity marked N/A.");
+      pillars.push({
+        id: "EXCEL_AST",
+        name: "Excel Formula AST Integrity",
+        status: "NOT_APPLICABLE",
+        score: null,
+        weight: 20,
+        passCount: 0,
+        warningCount: 0,
+        failCount: 0,
+        headline: "0 formulas found (static values only) — AST integrity N/A.",
+      });
+    } else {
+      const verifiedFormulaCount = Math.max(0, formulaCount - unsupportedFormulaCount);
+      const unsupportedPenalty = Math.min(20, unsupportedFormulaCount * 4);
+      const astScore = Math.max(0, Math.round(100 - redAst.length * 18 - amberAst.length * 6 - unsupportedPenalty));
+      const astStatus: DiligencePillarStatus =
+        redAst.length > 0
+          ? "FAIL"
+          : amberAst.length > 0 || unsupportedFormulaCount > 0
+            ? "WARNING"
+            : "PASS";
+      const unsupportedSuffix =
+        unsupportedFormulaCount > 0 ? ` (${unsupportedFormulaCount} unsupported skipped)` : "";
+      pillars.push({
+        id: "EXCEL_AST",
+        name: "Excel Formula AST Integrity",
+        status: astStatus,
+        score: astScore,
+        weight: 20,
+        passCount: verifiedFormulaCount,
+        warningCount: amberAst.length + (unsupportedFormulaCount > 0 ? 1 : 0),
+        failCount: redAst.length,
+        headline:
+          redAst.length > 0
+            ? `${redAst.length} structural formula break(s), ${amberAst.length} warning(s) across ${verifiedFormulaCount} of ${formulaCount} formulas${unsupportedSuffix}`
+            : amberAst.length > 0
+              ? `${amberAst.length} formula warning(s) across ${verifiedFormulaCount} of ${formulaCount} formulas${unsupportedSuffix}`
+              : unsupportedFormulaCount > 0
+                ? `${verifiedFormulaCount} of ${formulaCount} formulas verified (${unsupportedFormulaCount} unsupported skipped)`
+                : `${formulaCount} formulas verified with 0 structural breaks`,
+      });
+      // RT20-03: Emit ALL red & amber AST findings BEFORE priority sorting — NEVER slice before counting!
+      for (const f of redAst) {
+        pushFlag(
+          "EXCEL_AST",
+          "Excel Formula AST Integrity",
+          f.kind === "CIRCULAR_REFERENCE" || f.kind === "FORMULA_ERROR" || f.kind === "STALE_CACHED_VALUE" ? "CRITICAL" : "HIGH",
+          "RED",
+          `${f.kind.replace(/_/g, " ")} at ${f.sheet}!${f.address}`,
+          f.detail,
+          [{ sheet: f.sheet, address: f.address }],
+        );
+      }
+      for (const f of amberAst) {
+        pushFlag(
+          "EXCEL_AST",
+          "Excel Formula AST Integrity",
+          "MEDIUM",
+          "AMBER",
+          `${f.kind.replace(/_/g, " ")} at ${f.sheet}!${f.address}`,
+          f.detail,
+          [{ sheet: f.sheet, address: f.address }],
+        );
+      }
+      if (unsupportedFormulaCount > 0) {
+        const msg = `${unsupportedFormulaCount} of ${formulaCount} formula(s) use syntax/functions not verified by the MIT evaluator — spot-check in Excel before IC approval.`;
+        addWarning(msg);
+        pushFlag(
+          "EXCEL_AST",
+          "Excel Formula AST Integrity",
+          "MEDIUM",
+          "AMBER",
+          `${unsupportedFormulaCount} Unsupported Excel Formula(s) Skipped`,
+          msg,
+        );
+      }
+    }
+  } else {
+    pillars.push({
+      id: "EXCEL_AST",
+      name: "Excel Formula AST Integrity",
+      status: "NOT_APPLICABLE",
+      score: null,
+      weight: 20,
+      passCount: 0,
+      warningCount: 0,
+      failCount: 0,
+      headline: "No Excel workbook loaded (PDF-only diligence).",
+    });
+  }
+
+  // ── Pillar 2: 3-Statement Integrated Financial Model Audit (Weight 20) ──
+  let modelAudit: ThreeStatementAuditReport | undefined;
+  if (input.xlsxModel) {
+    modelAudit = runThreeStatementModelAudit(input.xlsxModel, {
+      toleranceMicro: safeToleranceMicro,
+    });
+    for (const w of modelAudit.warnings) addWarning(w);
+    if (modelAudit.checks.length > 0) {
+      const maScore = Math.max(0, Math.round(100 - modelAudit.failCount * 28 - modelAudit.warningCount * 8));
+      const maStatus: DiligencePillarStatus =
+        modelAudit.failCount > 0 ? "FAIL" : modelAudit.warningCount > 0 ? "WARNING" : "PASS";
+      pillars.push({
+        id: "THREE_STATEMENT",
+        name: "3-Statement Model Audit",
+        status: maStatus,
+        score: maScore,
+        weight: 20,
+        passCount: modelAudit.passCount,
+        warningCount: modelAudit.warningCount,
+        failCount: modelAudit.failCount,
+        headline: `${modelAudit.overallStatus}: ${modelAudit.passCount} Pass · ${modelAudit.warningCount} Warn · ${modelAudit.failCount} Fail`,
+      });
+      for (const c of modelAudit.checks) {
+        if (c.status === "FAIL") {
+          pushFlag(
+            "THREE_STATEMENT",
+            "3-Statement Model Audit",
+            "CRITICAL",
+            "RED",
+            c.title,
+            c.detail,
+            c.refs.map((r) => ({ sheet: r.sheet, address: r.address, label: r.label })),
+          );
+        } else if (c.status === "WARNING") {
+          pushFlag(
+            "THREE_STATEMENT",
+            "3-Statement Model Audit",
+            "MEDIUM",
+            "AMBER",
+            c.title,
+            c.detail,
+            c.refs.map((r) => ({ sheet: r.sheet, address: r.address, label: r.label })),
+          );
+        }
+      }
+    } else {
+      pillars.push({
+        id: "THREE_STATEMENT",
+        name: "3-Statement Model Audit",
+        status: "NOT_APPLICABLE",
+        score: null,
+        weight: 20,
+        passCount: 0,
+        warningCount: 0,
+        failCount: 0,
+        headline: "No 3-statement identities (BS/CF/IS) detected.",
+      });
+    }
+  } else {
+    pillars.push({
+      id: "THREE_STATEMENT",
+      name: "3-Statement Model Audit",
+      status: "NOT_APPLICABLE",
+      score: null,
+      weight: 20,
+      passCount: 0,
+      warningCount: 0,
+      failCount: 0,
+      headline: "Requires Excel workbook.",
+    });
+  }
+
+  // ── Pillar 3: DCF, EV Bridge & Multiples Valuation Audit (Weight 15) ──
+  const valuation = runValuationAudit(input, { period: opts?.period, materiality: safeMateriality });
+  if (valuation.overallStatus !== "INCOMPLETE") {
+    for (const w of valuation.warnings) addWarning(w);
+    const valScore = Math.max(0, Math.round(100 - valuation.failCount * 25 - valuation.warningCount * 8));
+    pillars.push({
+      id: "VALUATION_DCF",
+      name: "DCF, EV Bridge & Multiples",
+      status: valuation.overallStatus,
+      score: valScore,
+      weight: 15,
+      passCount: valuation.passCount,
+      warningCount: valuation.warningCount,
+      failCount: valuation.failCount,
+      headline: `${valuation.periodEvaluated}: ${valuation.multiples.length} Multiples · ${valuation.passCount} Pass · ${valuation.warningCount} Warn · ${valuation.failCount} Fail`,
+    });
+    for (const c of valuation.checks) {
+      if (c.status === "FAIL") {
+        pushFlag(
+          "VALUATION_DCF",
+          "DCF, EV Bridge & Multiples",
+          c.kind === "GORDON_GROWTH" || c.kind === "EV_BRIDGE" || c.kind === "VALUATION_EVAL_ERROR" ? "CRITICAL" : "HIGH",
+          "RED",
+          c.title,
+          c.detail,
+          c.refs,
+        );
+      } else if (c.status === "WARNING") {
+        pushFlag("VALUATION_DCF", "DCF, EV Bridge & Multiples", "MEDIUM", "AMBER", c.title, c.detail, c.refs);
+      }
+    }
+  } else {
+    pillars.push({
+      id: "VALUATION_DCF",
+      name: "DCF, EV Bridge & Multiples",
+      status: "NOT_APPLICABLE",
+      score: null,
+      weight: 15,
+      passCount: 0,
+      warningCount: 0,
+      failCount: 0,
+      headline: "No EV Bridge / DCF valuation lines detected.",
+    });
+  }
+
+  // ── Pillar 4: Multi-Currency ASC 830 FX & Constant-Currency Audit (Weight 10) ──
+  const fxMat =
+    safeMateriality !== undefined
+      ? safeMateriality
+      : opts?.fxOptions?.materiality !== undefined &&
+          Number.isFinite(opts.fxOptions.materiality) &&
+          opts.fxOptions.materiality >= 0
+        ? opts.fxOptions.materiality
+        : undefined;
+  const fx = runFxTranslationAudit(input, {
+    priorPeriod: opts?.priorPeriod ?? opts?.fxOptions?.priorPeriod,
+    currentPeriod: opts?.currentPeriod ?? opts?.fxOptions?.currentPeriod,
+    localCurrency: opts?.fxOptions?.localCurrency,
+    reportingCurrency: opts?.fxOptions?.reportingCurrency,
+    fxRatesOverride: opts?.fxOptions?.fxRatesOverride,
+    materiality: fxMat,
+  });
+  if (fx.overallStatus !== "INCOMPLETE") {
+    for (const w of fx.warnings) addWarning(w);
+    const fxScore = Math.max(0, Math.round(100 - fx.failCount * 25 - fx.warningCount * 8));
+    pillars.push({
+      id: "FX_TRANSLATION",
+      name: "ASC 830 FX & Constant Currency",
+      status: fx.overallStatus,
+      score: fxScore,
+      weight: 10,
+      passCount: fx.passCount,
+      warningCount: fx.warningCount,
+      failCount: fx.failCount,
+      headline: `${fx.localCurrency}/${fx.reportingCurrency} (${fx.priorPeriod} → ${fx.currentPeriod}): ${fx.attributions.length} Lines · ${fx.failCount} Fail`,
+    });
+    for (const c of fx.checks) {
+      if (c.status === "FAIL") {
+        pushFlag(
+          "FX_TRANSLATION",
+          "ASC 830 FX & Constant Currency",
+          c.kind === "ASC830_RATE_BASIS" || c.kind === "FX_EVAL_ERROR" ? "CRITICAL" : "HIGH",
+          "RED",
+          c.title,
+          c.detail,
+          c.refs,
+        );
+      } else if (c.status === "WARNING") {
+        pushFlag("FX_TRANSLATION", "ASC 830 FX & Constant Currency", "MEDIUM", "AMBER", c.title, c.detail, c.refs);
+      }
+    }
+  } else {
+    pillars.push({
+      id: "FX_TRANSLATION",
+      name: "ASC 830 FX & Constant Currency",
+      status: "NOT_APPLICABLE",
+      score: null,
+      weight: 10,
+      passCount: 0,
+      warningCount: 0,
+      failCount: 0,
+      headline: "Single-currency or <2 periods — FX audit N/A.",
+    });
+  }
+
+  // ── Pillar 5: CFO Working Capital & KPI Benchmarks (Weight 10) ──
+  const kpis = computeWorkingCapitalAndKpis(input, { period: opts?.period });
+  if (kpis.metrics.length > 0) {
+    for (const w of kpis.warnings) addWarning(w);
+    const kpiScore = Math.max(0, Math.round(100 - kpis.alertCount * 20 - kpis.watchCount * 6));
+    const kpiStatus: DiligencePillarStatus = kpis.alertCount > 0 ? "FAIL" : kpis.watchCount > 0 ? "WARNING" : "PASS";
+    pillars.push({
+      id: "WORKING_CAPITAL_KPIS",
+      name: "Working Capital & CFO KPIs",
+      status: kpiStatus,
+      score: kpiScore,
+      weight: 10,
+      passCount: kpis.healthyCount,
+      warningCount: kpis.watchCount,
+      failCount: kpis.alertCount,
+      headline: `${kpis.periodEvaluated}: ${kpis.metrics.length} KPIs (${kpis.healthyCount} Healthy · ${kpis.watchCount} Watch · ${kpis.alertCount} Alert)`,
+    });
+    for (const m of kpis.metrics) {
+      if (m.status === "ALERT") {
+        pushFlag("WORKING_CAPITAL_KPIS", "Working Capital & CFO KPIs", "HIGH", "RED", `${m.name}: ${m.formattedValue}`, m.benchmarkNote);
+      } else if (m.status === "WATCH") {
+        // RT20-07: Surface WATCH KPIs as MEDIUM flags so KPI WARNING blocks IC_READY!
+        pushFlag("WORKING_CAPITAL_KPIS", "Working Capital & CFO KPIs", "MEDIUM", "AMBER", `${m.name}: ${m.formattedValue}`, m.benchmarkNote);
+      }
+    }
+  } else {
+    pillars.push({
+      id: "WORKING_CAPITAL_KPIS",
+      name: "Working Capital & CFO KPIs",
+      status: "NOT_APPLICABLE",
+      score: null,
+      weight: 10,
+      passCount: 0,
+      warningCount: 0,
+      failCount: 0,
+      headline: "Insufficient Working Capital / FCF lines.",
+    });
+  }
+
+  // ── Pillar 6: Bank Debt Covenant Compliance (Weight 10) ──
+  const covDefs = opts?.covenants ?? DEFAULT_CREDIT_COVENANTS;
+  const covenants = input.pdfModel ? evaluateDebtCovenants(input.pdfModel, { covenants: covDefs }) : undefined;
+  const evaluatedCovs = covenants ? covenants.checks.filter((r) => r.status !== "INSUFFICIENT_DATA") : [];
+  if (covenants && evaluatedCovs.length > 0) {
+    for (const w of covenants.warnings) addWarning(w);
+    const covScore = Math.max(0, Math.round(100 - covenants.breachCount * 35 - covenants.ambiguousCount * 12));
+    const covStatus: DiligencePillarStatus =
+      covenants.breachCount > 0 ? "FAIL" : covenants.ambiguousCount > 0 ? "WARNING" : "PASS";
+    pillars.push({
+      id: "DEBT_COVENANTS",
+      name: "Bank Debt Covenants",
+      status: covStatus,
+      score: covScore,
+      weight: 10,
+      passCount: covenants.passCount,
+      warningCount: covenants.ambiguousCount,
+      failCount: covenants.breachCount,
+      headline: `${covenants.passCount} Compliant · ${covenants.ambiguousCount} Rounding-Ambiguous · ${covenants.breachCount} Breach`,
+    });
+    for (const r of evaluatedCovs) {
+      if (r.status === "BREACH") {
+        pushFlag("DEBT_COVENANTS", "Bank Debt Covenants", "CRITICAL", "RED", `Covenant Breach: ${r.name}`, r.detail);
+      } else if (r.status === "AMBIGUOUS_ROUNDING") {
+        pushFlag("DEBT_COVENANTS", "Bank Debt Covenants", "MEDIUM", "AMBER", `Rounding-Ambiguous Covenant: ${r.name}`, r.detail);
+      }
+    }
+  } else {
+    pillars.push({
+      id: "DEBT_COVENANTS",
+      name: "Bank Debt Covenants",
+      status: "NOT_APPLICABLE",
+      score: null,
+      weight: 10,
+      passCount: 0,
+      warningCount: 0,
+      failCount: 0,
+      headline: input.pdfModel ? "No debt covenant ratios computable." : "Requires PDF / iXBRL filing for rounding-interval covenant certificate.",
+    });
+  }
+
+  // ── Pillar 7: Forensic Benford's Law & Plug Screening (Weight 10) ──
+  const forensics = runForensicAudit(input);
+  if (forensics.sampleSize >= 10) {
+    for (const w of forensics.warnings) addWarning(w);
+    const fRed = forensics.findings.filter((f) => f.severity === "RED");
+    const fAmb = forensics.findings.filter((f) => f.severity === "AMBER");
+    const forScore = Math.max(0, Math.round(100 - fRed.length * 25 - fAmb.length * 10));
+    const forStatus: DiligencePillarStatus = fRed.length > 0 ? "FAIL" : fAmb.length > 0 ? "WARNING" : "PASS";
+    pillars.push({
+      id: "BENFORD_FORENSICS",
+      name: "Benford & Plug Forensics",
+      status: forStatus,
+      score: forScore,
+      weight: 10,
+      passCount: fRed.length === 0 && fAmb.length === 0 ? 1 : 0,
+      warningCount: fAmb.length,
+      failCount: fRed.length,
+      headline: `N=${forensics.sampleSize} · Benford ${forensics.benford.conformity} (MAD ${forensics.benford.mad.toFixed(4)}) · ${fRed.length} Red · ${fAmb.length} Amber`,
+    });
+    for (const f of fRed) {
+      pushFlag("BENFORD_FORENSICS", "Benford & Plug Forensics", "HIGH", "RED", f.title, f.detail);
+    }
+    for (const f of fAmb) {
+      pushFlag("BENFORD_FORENSICS", "Benford & Plug Forensics", "MEDIUM", "AMBER", f.title, f.detail);
+    }
+  } else {
+    pillars.push({
+      id: "BENFORD_FORENSICS",
+      name: "Benford & Plug Forensics",
+      status: "NOT_APPLICABLE",
+      score: null,
+      weight: 10,
+      passCount: 0,
+      warningCount: 0,
+      failCount: 0,
+      headline: `Sample size N=${forensics.sampleSize} (<10 minimum for forensic screening).`,
+    });
+  }
+
+  // ── Pillar 8: Multi-Period Variance Bridge (Weight 5) ──
+  const variance = computePeriodVarianceBridge(input, {
+    priorPeriod: opts?.priorPeriod,
+    currentPeriod: opts?.currentPeriod,
+  });
+  if (variance.items.length > 0) {
+    for (const w of variance.warnings) addWarning(w);
+    // RT20-18: Clean variance bridge reconciliation is informational (100/100) — never penalize business headwinds as audit failure!
+    pillars.push({
+      id: "VARIANCE_BRIDGE",
+      name: "Multi-Period Variance Bridge",
+      status: "PASS",
+      score: 100,
+      weight: 5,
+      passCount: variance.items.length,
+      warningCount: 0,
+      failCount: 0,
+      headline: `${variance.priorPeriod} → ${variance.currentPeriod}: ${variance.items.length} Drivers (${variance.totalFavorableCount} Fav · ${variance.totalUnfavorableCount} Unfav)`,
+    });
+  } else {
+    pillars.push({
+      id: "VARIANCE_BRIDGE",
+      name: "Multi-Period Variance Bridge",
+      status: "NOT_APPLICABLE",
+      score: null,
+      weight: 5,
+      passCount: 0,
+      warningCount: 0,
+      failCount: 0,
+      headline: "Requires >=2 comparable fiscal periods.",
+    });
+  }
+
+  // Compute weighted Composite Institutional Diligence Score across applicable pillars ONLY!
+  const applicable = pillars.filter((p) => p.score !== null);
+  let compositeScore = 0;
+  if (applicable.length > 0) {
+    const totalWeight = applicable.reduce((acc, p) => acc + p.weight, 0);
+    const weightedSum = applicable.reduce((acc, p) => acc + p.score! * p.weight, 0);
+    compositeScore = Math.round(weightedSum / totalWeight);
+  } else {
+    addWarning("Insufficient financial data across all 8 diligence pillars to compute a Deal-Room score.");
+  }
+
+  // Sort Red-Flag Register by Priority (CRITICAL -> HIGH -> MEDIUM -> INFO) THEN assign sequential IDs RF-1..N (RT20-18)!
+  redFlags.sort((a, b) => priorityRank(a.priority) - priorityRank(b.priority));
+  for (let i = 0; i < redFlags.length; i++) {
+    redFlags[i]!.id = `RF-${i + 1}`;
+  }
+
+  const criticalCount = redFlags.filter((r) => r.priority === "CRITICAL").length;
+  const highCount = redFlags.filter((r) => r.priority === "HIGH").length;
+  const mediumCount = redFlags.filter((r) => r.priority === "MEDIUM").length;
+  const hasFailPillar = applicable.some((p) => p.status === "FAIL");
+  const hasWarnPillar = applicable.some((p) => p.status === "WARNING");
+
+  // RT20-08: Cap composite score on HIGH red flags / FAIL pillars (max 84 -> Grade B, never A/A+!) and CRITICAL breaks (max 74 -> Grade C or lower!)
+  if (highCount > 0 || hasFailPillar) compositeScore = Math.min(compositeScore, 84);
+  if (criticalCount > 0) compositeScore = Math.min(compositeScore, Math.max(20, 74 - (criticalCount - 1) * 10));
+  const grade = scoreToGrade(compositeScore, applicable.length > 0);
+
+  // RT20-07: ANY FAIL/WARNING pillar or ANY critical/high/medium flag blocks IC_READY!
+  const overallVerdict: DealRoomDiligenceReport["overallVerdict"] =
+    applicable.length === 0
+      ? "INSUFFICIENT_DATA"
+      : criticalCount > 0
+        ? "HOLD_CRITICAL_BREAKS"
+        : highCount > 0 || mediumCount > 0 || hasFailPillar || hasWarnPillar
+          ? "REVIEW_REQUIRED"
+          : "IC_READY";
+
+  return {
+    sourceName,
+    evaluatedAtIso: new Date().toISOString(),
+    compositeScore,
+    grade,
+    overallVerdict,
+    applicablePillarCount: applicable.length,
+    pillars,
+    redFlags,
+    criticalCount,
+    highCount,
+    mediumCount,
+    modelAudit,
+    valuation,
+    fx,
+    kpis,
+    covenants,
+    forensics,
+    variance,
+    warnings,
+  };
+}
+
+function mdCell(s: string): string {
+  return s.replace(/[\r\n]+/g, " ").replace(/\|/g, "\\|").trim();
+}
+
+export function buildDealRoomMemoMarkdown(
+  report: DealRoomDiligenceReport,
+  engagement?: EngagementMetadata,
+): string {
+  const lines: string[] = [
+    `# Crossfoot Institutional Deal-Room & Investment Committee Diligence Memo`,
+    ``,
+    `- **Engine:** Crossfoot v${CROSSFOOT_VERSION}`,
+    `- **Source:** ${mdCell(report.sourceName)}`,
+    `- **Composite Diligence Score:** **${report.compositeScore}/100 (Grade ${report.grade})**`,
+    `- **IC Verdict:** **${report.overallVerdict}** (${report.criticalCount} Critical · ${report.highCount} High · ${report.mediumCount} Medium)`,
+    `- **Active Pillars:** ${report.applicablePillarCount} of ${report.pillars.length}`,
+  ];
+  if (engagement?.clientName) lines.push(`- **Target / Client:** ${mdCell(engagement.clientName)}`);
+  if (engagement?.preparedBy) lines.push(`- **Lead Reviewer:** ${mdCell(engagement.preparedBy)}`);
+  lines.push(``);
+
+  lines.push(
+    `## 8-Pillar Diligence Scorecard`,
+    ``,
+    `| Pillar | Status | Score | Weight | Pass | Warn | Fail | Summary |`,
+    `| --- | :---: | ---: | ---: | ---: | ---: | ---: | --- |`,
+  );
+  for (const p of report.pillars) {
+    lines.push(
+      `| ${mdCell(p.name)} | **${p.status}** | ${p.score !== null ? `${p.score}/100` : "N/A"} | ${p.weight}% | ${p.passCount} | ${p.warningCount} | ${p.failCount} | ${mdCell(p.headline)} |`,
+    );
+  }
+  lines.push(``);
+
+  if (report.redFlags.length > 0) {
+    lines.push(
+      `## Executive Red-Flag Register`,
+      ``,
+      `| ID | Priority | Pillar | Issue | Cells | Detail |`,
+      `| --- | :---: | --- | --- | --- | --- |`,
+    );
+    for (const rf of report.redFlags) {
+      const cellsStr = rf.refs.length > 0 ? rf.refs.map((r) => `${r.sheet}!${r.address}`).join(", ") : "—";
+      lines.push(
+        `| ${rf.id} | **${rf.priority}** | ${mdCell(rf.pillarName)} | ${mdCell(rf.title)} | ${mdCell(cellsStr)} | ${mdCell(rf.detail)} |`,
+      );
+    }
+    lines.push(``);
+  } else if (report.applicablePillarCount > 0) {
+    lines.push(`## Executive Red-Flag Register`, ``, `No material red flags detected across all active diligence pillars.`, ``);
+  }
+
+  if (report.warnings.length > 0) {
+    lines.push(`## Warnings`, ``);
+    for (const w of report.warnings) lines.push(`- ${mdCell(w)}`);
+    lines.push(``);
+  }
+  return lines.join("\n");
+}

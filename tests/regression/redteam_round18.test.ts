@@ -347,9 +347,9 @@ describe("Crossfoot Round 18 Red-Team Regression Suite (RT18-01 .. RT18-17)", ()
     expect(v(22)).toBeCloseTo(1.2, 9); // NUMBERVALUE("1 2", " ", ",")
     expect(v(23)).toBe(64); // TYPE(Data!A2:B3) = 64!
 
-    // RT18-16: Web UI EV Bridge status reflects FAIL/WARN & cell jump highlights cell
+    // RT18-16 + RT20-05: Web UI EV Bridge status reflects FAIL/WARN & cell jump uses canonical jumpToWorkbookCell
     const mainTs = readFileSync(join(import.meta.dir, "../../apps/web/src/main.ts"), "utf-8");
     expect(mainTs).toContain("evBridgeFail");
-    expect(mainTs).toContain('td[data-cell-addr="${r.address.toUpperCase()}"]');
+    expect(mainTs).toContain("jumpToWorkbookCell(r.sheet, r.address)");
   });
 });

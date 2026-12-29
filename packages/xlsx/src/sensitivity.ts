@@ -107,6 +107,8 @@ function evaluateOutputWithOverrides(
       // RT11-09: Full EvalContext parity with reader.ts (`resolveDefinedName`, `isRowHidden`, `isCellFormulaSubtotal`)!
       const ctx: EvalContext = {
         currentSheet: sh.name,
+        currentRow: row,
+        currentCol: col,
         getCellValue: (s, c, r) => evalCell(s, c, r),
         isRowHidden: (s, r) => sheetByLower.get(s.toLowerCase())?.hiddenRows?.has(r) ?? false,
         isCellFormulaSubtotal: (s, c, r) => {
@@ -118,6 +120,11 @@ function evaluateOutputWithOverrides(
           const targetSh = sheetByLower.get(s.toLowerCase());
           const targetCell = targetSh?.cells.get(formatCellAddress(c, r));
           return Boolean(targetCell?.formula);
+        },
+        getCellFormula: (s, c, r) => {
+          const targetSh = sheetByLower.get(s.toLowerCase());
+          const targetCell = targetSh?.cells.get(formatCellAddress(c, r));
+          return targetCell?.formula;
         },
         resolveDefinedName: (name) => {
           const direct = workbook.definedNames.get(name);
