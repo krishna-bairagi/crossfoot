@@ -2970,9 +2970,11 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       if (nums.length === 0) return { status: "ERROR", errorCode: "#NUM!" };
       nums.sort((a, b) => a - b);
       const n = nums.length;
-      // RT8-17: Float tolerance matching RANK.EQ so `0.1+0.2` matches `0.3` cleanly!
-      const tol = 1e-14 * Math.max(1, Math.abs(x));
-      if (x < nums[0]! - tol || x > nums[n - 1]! + tol) return { status: "ERROR", errorCode: "#N/A" };
+      // RT10-10: Purely relative pair tolerance (handles 1e-15 small-magnitude datasets without false matches!)
+      const pairTol = (a: number, b: number) => 1e-14 * Math.max(Math.abs(a), Math.abs(b));
+      if (x < nums[0]! - pairTol(nums[0]!, x) || x > nums[n - 1]! + pairTol(nums[n - 1]!, x)) {
+        return { status: "ERROR", errorCode: "#N/A" };
+      }
       let rawRank: number;
       if (n === 1) {
         rawRank = 1;
@@ -2980,7 +2982,7 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
         let loIdx = -1;
         let exactIdx = -1;
         for (let i = 0; i < n; i++) {
-          if (Math.abs(nums[i]! - x) <= tol) {
+          if (Math.abs(nums[i]! - x) <= pairTol(nums[i]!, x)) {
             exactIdx = i;
             break;
           }
@@ -3312,6 +3314,331 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       for (let i = lo; i < hi; i++) sumS += nums[i]! / maxAbs;
       const out = (sumS / count) * maxAbs;
       return Number.isFinite(out) ? { status: "OK", value: out } : { status: "ERROR", errorCode: "#NUM!" };
+    }
+    case "DOLLARDE":
+    case "DOLLARFR": {
+      if (args.length < 2) return { status: "ERROR", errorCode: "#VALUE!" };
+      const dRes = evaluateAst(args[0]!, ctx);
+      if (dRes.status !== "OK") return dRes;
+      const fRes = evaluateAst(args[1]!, ctx);
+      if (fRes.status !== "OK") return fRes;
+      const dollar = toArithNum(dRes.value);
+      const rawFrac = toArithNum(fRes.value);
+      if (Number.isNaN(dollar) || Number.isNaN(rawFrac)) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (rawFrac < 0) return { status: "ERROR", errorCode: "#NUM!" };
+      const frac = Math.trunc(rawFrac);
+      if (frac === 0) return { status: "ERROR", errorCode: "#DIV/0!" };
+      // RT10-05: Exact integer digit power `10^(floor(log10(frac))+1)` (10->100, 100->1000, immune to log10 drift!)
+      let mult = 10;
+      while (mult <= frac) mult *= 10;
+      const sign = dollar < 0 ? -1 : 1;
+      const absD = Math.abs(dollar);
+      const intPart = Math.trunc(absD);
+      const rem = absD - intPart;
+      const out =
+        fn === "DOLLARDE"
+          ? sign * (intPart + (rem * mult) / frac)
+          : sign * (intPart + (rem * frac) / mult);
+      return Number.isFinite(out) ? { status: "OK", value: out } : { status: "ERROR", errorCode: "#NUM!" };
+    }
+    case "TBILLEQ":
+    case "TBILLPRICE":
+    case "TBILLYIELD": {
+      if (args.length < 3) return { status: "ERROR", errorCode: "#VALUE!" };
+      const sRes = evaluateAst(args[0]!, ctx);
+      if (sRes.status !== "OK") return sRes;
+      const mRes = evaluateAst(args[1]!, ctx);
+      if (mRes.status !== "OK") return mRes;
+      const v3Res = evaluateAst(args[2]!, ctx);
+      if (v3Res.status !== "OK") return v3Res;
+      const settle = parseExcelDateArg(sRes.value);
+      const maturity = parseExcelDateArg(mRes.value);
+      const v3 = toArithNum(v3Res.value);
+      if (Number.isNaN(settle) || Number.isNaN(maturity) || Number.isNaN(v3)) {
+        return { status: "ERROR", errorCode: "#VALUE!" };
+      }
+      if (settle < 0 || maturity < 0 || settle >= 2958466 || maturity >= 2958466 || v3 <= 0) {
+        return { status: "ERROR", errorCode: "#NUM!" };
+      }
+      const sInt = Math.trunc(settle);
+      const mInt = Math.trunc(maturity);
+      const dsm = mInt - sInt;
+      // RT10-07: Exact 1-calendar-year limit (`maturity <= same date next year`, never allowing dsm=366 in non-leap years!)
+      const sYmd = excelSerialToYmd(sInt);
+      if (!sYmd) return { status: "ERROR", errorCode: "#NUM!" };
+      const nextYrLastDay =
+        sYmd.y + 1 === 1900 && sYmd.m === 2
+          ? 29
+          : new Date(Date.UTC(sYmd.y + 1, sYmd.m, 0)).getUTCDate();
+      const maxMat = ymdToExcelSerial(sYmd.y + 1, sYmd.m, Math.min(sYmd.d === 0 ? 1 : sYmd.d, nextYrLastDay));
+      if (dsm <= 0 || maxMat === null || mInt > maxMat) return { status: "ERROR", errorCode: "#NUM!" };
+      let out: number;
+      if (fn === "TBILLPRICE") {
+        out = 100 * (1 - (v3 * dsm) / 360);
+        if (out <= 0) return { status: "ERROR", errorCode: "#NUM!" };
+      } else if (fn === "TBILLYIELD") {
+        out = ((100 - v3) / v3) * (360 / dsm);
+      } else {
+        // TBILLEQ(settlement, maturity, discount)
+        if (dsm <= 182) {
+          const denom = 360 - v3 * dsm;
+          if (denom <= 0) return { status: "ERROR", errorCode: "#NUM!" };
+          out = (365 * v3) / denom;
+        } else {
+          const pr = 100 * (1 - (v3 * dsm) / 360);
+          if (pr <= 0) return { status: "ERROR", errorCode: "#NUM!" };
+          const term = dsm / 365;
+          const a = 2 * term - 1;
+          const disc = term * term - a * (1 - 100 / pr);
+          if (disc < 0) return { status: "ERROR", errorCode: "#NUM!" };
+          out = (-2 * term + 2 * Math.sqrt(disc)) / a;
+        }
+      }
+      return Number.isFinite(out) ? { status: "OK", value: out } : { status: "ERROR", errorCode: "#NUM!" };
+    }
+    case "WEEKDAY": {
+      if (args.length < 1) return { status: "ERROR", errorCode: "#VALUE!" };
+      const sRes = evaluateAst(args[0]!, ctx);
+      if (sRes.status !== "OK") return sRes;
+      let retType = 1;
+      if (args[1] && args[1].kind !== "empty_arg") {
+        const tRes = evaluateAst(args[1], ctx);
+        if (tRes.status !== "OK") return tRes;
+        retType = toArithNum(tRes.value);
+      }
+      const rawSerial = parseExcelDateArg(sRes.value);
+      if (Number.isNaN(rawSerial) || Number.isNaN(retType)) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (rawSerial < 0 || rawSerial >= 2958466) return { status: "ERROR", errorCode: "#NUM!" };
+      const sInt = Math.trunc(rawSerial);
+      const rt = Math.trunc(retType);
+      // Excel serial 0 = Sat (dow=6), serial 1 = Sun (dow=0), serial 61 (1900-03-01) = Thu (dow=4)
+      // For sInt >= 61, (sInt + 6) % 7 gives 0=Sun, 1=Mon, ..., 6=Sat!
+      // For 0 <= sInt <= 60, serial 0=Sat(6), 1=Sun(0), 2=Mon(1)... so (sInt + 6) % 7 matches too!
+      const sun0 = (sInt + 6) % 7; // 0=Sun..6=Sat
+      if (rt === 1 || rt === 17) return { status: "OK", value: sun0 + 1 }; // Sun=1..Sat=7
+      if (rt === 2 || rt === 11) return { status: "OK", value: ((sun0 + 6) % 7) + 1 }; // Mon=1..Sun=7
+      if (rt === 3) return { status: "OK", value: (sun0 + 6) % 7 }; // Mon=0..Sun=6
+      if (rt >= 12 && rt <= 16) {
+        // 12: Tue=1..Mon=7, 13: Wed=1, 14: Thu=1, 15: Fri=1, 16: Sat=1
+        const startDaySun0 = rt - 10; // 12->2(Tue), 13->3(Wed), 14->4(Thu), 15->5(Fri), 16->6(Sat)
+        return { status: "OK", value: ((sun0 - startDaySun0 + 7) % 7) + 1 };
+      }
+      return { status: "ERROR", errorCode: "#NUM!" };
+    }
+    case "NETWORKDAYS": {
+      if (args.length < 2) return { status: "ERROR", errorCode: "#VALUE!" };
+      const sRes = evaluateAst(args[0]!, ctx);
+      if (sRes.status !== "OK") return sRes;
+      const eRes = evaluateAst(args[1]!, ctx);
+      if (eRes.status !== "OK") return eRes;
+      const rawStart = parseExcelDateArg(sRes.value);
+      const rawEnd = parseExcelDateArg(eRes.value);
+      if (Number.isNaN(rawStart) || Number.isNaN(rawEnd)) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (rawStart < 0 || rawEnd < 0 || rawStart >= 2958466 || rawEnd >= 2958466) {
+        return { status: "ERROR", errorCode: "#NUM!" };
+      }
+      const holidays = new Set<number>();
+      // RT10-08: Reject booleans & explicit `""` in holidays with `#VALUE!` (only true blank cells `null` skipped)!
+      const parseHolidayVal = (hv: EvalScalar | undefined): number | "#VALUE!" | "#NUM!" | null => {
+        if (hv === null || hv === undefined) return null;
+        if (typeof hv === "boolean" || hv === "") return "#VALUE!";
+        const hs = parseExcelDateArg(hv);
+        if (Number.isNaN(hs)) return "#VALUE!";
+        if (hs < 0 || hs >= 2958466) return "#NUM!";
+        return Math.trunc(hs);
+      };
+      if (args[2] && args[2].kind !== "empty_arg") {
+        const hArg = args[2];
+        if (hArg.kind === "range" || hArg.kind === "ref") {
+          const hCells = collectRangeCells(hArg, ctx);
+          if (hCells.status !== "OK") return hCells;
+          for (const hv of hCells.values) {
+            const parsedH = parseHolidayVal(hv);
+            if (parsedH === null) continue;
+            if (typeof parsedH === "string") return { status: "ERROR", errorCode: parsedH };
+            holidays.add(parsedH);
+          }
+        } else {
+          const hvRes = evaluateAst(hArg, ctx);
+          if (hvRes.status !== "OK") return hvRes;
+          const parsedH = parseHolidayVal(hvRes.value);
+          if (typeof parsedH === "string") return { status: "ERROR", errorCode: parsedH };
+          if (parsedH !== null) holidays.add(parsedH);
+        }
+      }
+      let sInt = Math.trunc(rawStart);
+      let eInt = Math.trunc(rawEnd);
+      const sign = sInt <= eInt ? 1 : -1;
+      if (sInt > eInt) {
+        const tmp = sInt;
+        sInt = eInt;
+        eInt = tmp;
+      }
+      // O(1) weekday count over [sInt, eInt] inclusive (no O(span) loop DoS!)
+      const totalDays = eInt - sInt + 1;
+      const fullWeeks = Math.floor(totalDays / 7);
+      const rem = totalDays % 7;
+      let workdays = fullWeeks * 5;
+      const startDow = (sInt + 6) % 7; // 0=Sun..6=Sat
+      for (let i = 0; i < rem; i++) {
+        const d = (startDow + i) % 7;
+        if (d !== 0 && d !== 6) workdays++;
+      }
+      for (const h of holidays) {
+        if (h >= sInt && h <= eInt) {
+          const d = (h + 6) % 7;
+          if (d !== 0 && d !== 6) workdays--;
+        }
+      }
+      return { status: "OK", value: sign * workdays };
+    }
+    case "QUARTILE.EXC": {
+      if (args.length < 2) return { status: "ERROR", errorCode: "#VALUE!" };
+      const a0 = args[0]!;
+      const nums: number[] = [];
+      if (a0.kind === "range" || a0.kind === "ref") {
+        const r = collectRangeCells(a0, ctx);
+        if (r.status !== "OK") return r;
+        for (const v of r.values) {
+          if (typeof v === "number" && Number.isFinite(v)) nums.push(v);
+        }
+      } else {
+        const s0 = evaluateAst(a0, ctx);
+        if (s0.status !== "OK") return s0;
+        const n0 = toArithNum(s0.value);
+        if (Number.isNaN(n0)) return { status: "ERROR", errorCode: "#VALUE!" };
+        nums.push(n0);
+      }
+      const qRes = evaluateAst(args[1]!, ctx);
+      if (qRes.status !== "OK") return qRes;
+      const qRaw = toArithNum(qRes.value);
+      if (Number.isNaN(qRaw)) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (qRaw < 1 || qRaw >= 4) return { status: "ERROR", errorCode: "#NUM!" };
+      const q = Math.trunc(qRaw);
+      const p = q * 0.25;
+      const n = nums.length;
+      // RT10-09: Allow n=2 for q=2 (pos=1.5 in [1,2]) matching PERCENTILE.EXC & Excel; overflow-safe interpolation!
+      if (n < 2) return { status: "ERROR", errorCode: "#NUM!" };
+      const pos = p * (n + 1);
+      if (pos < 1 || pos > n) return { status: "ERROR", errorCode: "#NUM!" };
+      nums.sort((a, b) => a - b);
+      const lo = Math.floor(pos) - 1;
+      const hi = Math.ceil(pos) - 1;
+      const frac = pos - Math.floor(pos);
+      const diff = nums[hi]! - nums[lo]!;
+      const out = Number.isFinite(diff)
+        ? nums[lo]! + frac * diff
+        : (1 - frac) * nums[lo]! + frac * nums[hi]!;
+      return Number.isFinite(out) ? { status: "OK", value: out } : { status: "ERROR", errorCode: "#NUM!" };
+    }
+    case "PERCENTRANK.EXC": {
+      if (args.length < 2) return { status: "ERROR", errorCode: "#VALUE!" };
+      const a0 = args[0]!;
+      const nums: number[] = [];
+      if (a0.kind === "range" || a0.kind === "ref") {
+        const r = collectRangeCells(a0, ctx);
+        if (r.status !== "OK") return r;
+        for (const v of r.values) {
+          if (typeof v === "number" && Number.isFinite(v)) nums.push(v);
+        }
+      } else {
+        const s0 = evaluateAst(a0, ctx);
+        if (s0.status !== "OK") return s0;
+        const n0 = toArithNum(s0.value);
+        if (Number.isNaN(n0)) return { status: "ERROR", errorCode: "#VALUE!" };
+        nums.push(n0);
+      }
+      const xRes = evaluateAst(args[1]!, ctx);
+      if (xRes.status !== "OK") return xRes;
+      const x = toArithNum(xRes.value);
+      if (Number.isNaN(x)) return { status: "ERROR", errorCode: "#VALUE!" };
+      let sig = 3;
+      if (args[2] && args[2].kind !== "empty_arg") {
+        const sRes = evaluateAst(args[2], ctx);
+        if (sRes.status !== "OK") return sRes;
+        const sn = toArithNum(sRes.value);
+        if (Number.isNaN(sn)) return { status: "ERROR", errorCode: "#VALUE!" };
+        sig = Math.trunc(sn);
+        if (sig < 1) return { status: "ERROR", errorCode: "#NUM!" };
+      }
+      if (nums.length === 0) return { status: "ERROR", errorCode: "#NUM!" };
+      nums.sort((a, b) => a - b);
+      const n = nums.length;
+      // RT10-10: Purely relative pair tolerance (handles 1e-15 small-magnitude datasets!)
+      const pairTol = (a: number, b: number) => 1e-14 * Math.max(Math.abs(a), Math.abs(b));
+      if (x < nums[0]! - pairTol(nums[0]!, x) || x > nums[n - 1]! + pairTol(nums[n - 1]!, x)) {
+        return { status: "ERROR", errorCode: "#N/A" };
+      }
+      let rawRank: number;
+      let loIdx = -1;
+      let exactIdx = -1;
+      for (let i = 0; i < n; i++) {
+        if (Math.abs(nums[i]! - x) <= pairTol(nums[i]!, x)) {
+          exactIdx = i;
+          break;
+        }
+        if (nums[i]! < x) loIdx = i;
+      }
+      if (exactIdx !== -1) {
+        rawRank = (exactIdx + 1) / (n + 1);
+      } else {
+        if (loIdx < 0) loIdx = 0;
+        const hiIdx = Math.min(n - 1, loIdx + 1);
+        const loVal = nums[loIdx]!;
+        const hiVal = nums[hiIdx]!;
+        const span = hiVal - loVal;
+        const frac =
+          span === 0
+            ? 0
+            : Number.isFinite(span)
+              ? (x - loVal) / span
+              : (() => {
+                  const sc = Math.max(Math.abs(loVal), Math.abs(hiVal));
+                  return (x / sc - loVal / sc) / (hiVal / sc - loVal / sc);
+                })();
+        rawRank = (loIdx + 1 + frac) / (n + 1);
+      }
+      const factor = Math.pow(10, Math.min(sig, 15));
+      const scaled = rawRank * factor;
+      const trunc = Math.trunc(scaled + 4 * Number.EPSILON * Math.max(1, scaled)) / factor;
+      return Number.isFinite(trunc) ? { status: "OK", value: trunc } : { status: "ERROR", errorCode: "#NUM!" };
+    }
+    case "CEILING.MATH":
+    case "FLOOR.MATH": {
+      if (args.length < 1) return { status: "ERROR", errorCode: "#VALUE!" };
+      const nRes = evaluateAst(args[0]!, ctx);
+      if (nRes.status !== "OK") return nRes;
+      const num = toArithNum(nRes.value);
+      let sig = 1;
+      if (args[1] && args[1].kind !== "empty_arg") {
+        const sRes = evaluateAst(args[1], ctx);
+        if (sRes.status !== "OK") return sRes;
+        sig = toArithNum(sRes.value);
+      }
+      let mode = 0;
+      if (args[2] && args[2].kind !== "empty_arg") {
+        const mRes = evaluateAst(args[2], ctx);
+        if (mRes.status !== "OK") return mRes;
+        mode = toArithNum(mRes.value);
+      }
+      if (Number.isNaN(num) || Number.isNaN(sig) || Number.isNaN(mode)) {
+        return { status: "ERROR", errorCode: "#VALUE!" };
+      }
+      if (num === 0 || sig === 0) return { status: "OK", value: 0 };
+      const absSig = Math.abs(sig);
+      const rawQ = num / absSig;
+      // RT10-06: Snap IEEE-754 representation dust (e.g. `0.3 / 0.1 = 2.9999999999999996`) within 16*EPSILON!
+      const nearestQ = Math.round(rawQ);
+      const q = Math.abs(rawQ - nearestQ) <= 16 * Number.EPSILON * Math.max(1, Math.abs(rawQ)) ? nearestQ : rawQ;
+      let out: number;
+      if (fn === "CEILING.MATH") {
+        if (num > 0) out = Math.ceil(q) * absSig;
+        else out = (mode !== 0 ? Math.floor(q) : Math.ceil(q)) * absSig;
+      } else {
+        if (num > 0) out = Math.floor(q) * absSig;
+        else out = (mode !== 0 ? Math.ceil(q) : Math.floor(q)) * absSig;
+      }
+      return Number.isFinite(out) ? { status: "OK", value: out === 0 ? 0 : out } : { status: "ERROR", errorCode: "#NUM!" };
     }
     default:
       return { status: "UNSUPPORTED", reason: `Function '${fn}' is not modeled in MIT-safe evaluator.` };

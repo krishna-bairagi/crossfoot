@@ -828,12 +828,14 @@ export function runCrossfootAudit(
       };
     }
 
-    const reparsed =
-      parseFinancialNumber(item.pdfRaw, {
-        locale: pdf.detectedLocale,
-        bannerScale: item.scale,
-        roundingMode,
-      }) ?? item.parsed;
+    // RT10-02: Preserve exact XBRL scale/decimals interval when flagged instead of reparsing display string!
+    const reparsed = item.parsed.preserveExactInterval
+      ? item.parsed
+      : (parseFinancialNumber(item.pdfRaw, {
+          locale: pdf.detectedLocale,
+          bannerScale: item.scale,
+          roundingMode,
+        }) ?? item.parsed);
 
     const res = classifyPdfVsExcel({
       pdf: reparsed,

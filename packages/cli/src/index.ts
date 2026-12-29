@@ -34,6 +34,7 @@ import {
   diffPdfFinancials,
   encryptWorkpaperPack,
   formatMicroMoney,
+  parseInlineXbrlBytes,
   parseMappingRecipeJson,
   runBinderAudit,
   runCrossfootAudit,
@@ -253,6 +254,11 @@ Usage:
   crossfoot verify <workpaper_bundle.zip> [--json]
 
   crossfoot batch <manifest.json> [--out-dir <dir>] [--json] [--fail-on-red]
+
+  crossfoot ixbrl <sec_filing.htm> <model.xlsx|csv>
+    [--materiality <$>] [--materiality-bps <bps>] [--rounding <mode>]
+    [--out-xlsx <path.xlsx>] [--out-memo <path.md>] [--out-sarif <path.sarif>] [--out-junit <path.xml>]
+    [--json] [--fail-on-red]
 
   crossfoot decrypt <path.cfoot.enc> [--key-file <path> | --key "#k=..." | CROSSFOOT_KEY env]
 `);
@@ -690,6 +696,110 @@ export async function runCli(argv: string[]): Promise<number> {
     return 1;
   }
   const materialityBps = Number(matBpsStr);
+
+  if (cmd === "ixbrl") {
+    const ALLOWED_IXBRL_FLAGS = new Set([
+      "materiality",
+      "materiality-bps",
+      "rounding",
+      "locale",
+      "client",
+      "period",
+      "prepared-by",
+      "reviewer",
+      "out-xlsx",
+      "out-memo",
+      "out-sarif",
+      "out-junit",
+      "json",
+      "fail-on-red",
+    ]);
+    for (const fk of flags.keys()) {
+      if (!ALLOWED_IXBRL_FLAGS.has(fk)) {
+        console.error(`Unsupported flag '--${fk}' for 'crossfoot ixbrl'.`);
+        return 1;
+      }
+    }
+    const ixbrlPath = positionals[0];
+    const xlsxPath = positionals[1];
+    if (!ixbrlPath || !xlsxPath || positionals.length > 2) {
+      console.error("Usage: crossfoot ixbrl <sec_filing.htm> <model.xlsx|csv> [options]");
+      return 1;
+    }
+    const inputPaths = [ixbrlPath, xlsxPath];
+    const outFlags = ["out-xlsx", "out-memo", "out-sarif", "out-junit"] as const;
+    const outEntries: Array<[string, string | boolean | undefined]> = outFlags.map((k) => [k, flags.get(k)]);
+    for (const [, op] of outEntries) {
+      if (typeof op === "string") assertNotOverwritingInputs(op, inputPaths);
+    }
+    const ixCol = findOutputPathCollision(outEntries);
+    if (ixCol) {
+      console.error(`Error: ${ixCol}`);
+      return 1;
+    }
+
+    const ixBytes = readBoundedFile(ixbrlPath, 25 * 1024 * 1024, "iXBRL filing");
+    const xlsxBytes = readBoundedFile(xlsxPath, MAX_XLSX_BYTES, "Spreadsheet");
+    const ixParsed = await parseInlineXbrlBytes(ixBytes, basename(ixbrlPath), {
+      locale: rawLocale,
+      roundingMode: rawRounding,
+    });
+    const xlsxName = basename(xlsxPath);
+    const isCsv = xlsxName.toLowerCase().endsWith(".csv") || xlsxName.toLowerCase().endsWith(".tsv");
+    const xlsxModel = isCsv
+      ? await parseCsvWorkbook(new TextDecoder("utf-8").decode(xlsxBytes), xlsxName)
+      : await parseXlsxBytes(xlsxBytes, xlsxName);
+
+    const report = runCrossfootAudit(ixParsed.asDocumentModel, xlsxModel, {
+      roundingMode: rawRounding,
+      materialityMicro,
+      materialityBps,
+      engagement: {
+        clientName: typeof flags.get("client") === "string" ? String(flags.get("client")) : undefined,
+        engagementPeriod: typeof flags.get("period") === "string" ? String(flags.get("period")) : undefined,
+        preparedBy: typeof flags.get("prepared-by") === "string" ? String(flags.get("prepared-by")) : undefined,
+        reviewer: typeof flags.get("reviewer") === "string" ? String(flags.get("reviewer")) : undefined,
+      },
+    });
+
+    const outXlsx = flags.get("out-xlsx");
+    if (typeof outXlsx === "string") {
+      writeFileSync(
+        outXlsx,
+        isZipBinary(xlsxBytes) ? exportSurgicalAuditedXlsx(xlsxBytes, report) : exportAuditedXlsxFromModel(xlsxModel, report),
+      );
+    }
+    const outMemo = flags.get("out-memo");
+    if (typeof outMemo === "string") writeFileSync(outMemo, buildExecutiveMemoMarkdown(report), "utf-8");
+    const outSarif = flags.get("out-sarif");
+    if (typeof outSarif === "string") writeFileSync(outSarif, buildAuditSarif210Json(report), "utf-8");
+    const outJunit = flags.get("out-junit");
+    if (typeof outJunit === "string") writeFileSync(outJunit, buildAuditJunitXml(report), "utf-8");
+
+    if (flags.get("json")) {
+      console.log(
+        JSON.stringify(
+          {
+            ixbrlFacts: ixParsed.facts.length,
+            ixbrlTagFindings: ixParsed.tagFindings,
+            report,
+          },
+          (_k, v) => (typeof v === "bigint" ? v.toString() : v),
+          2,
+        ),
+      );
+    } else {
+      // RT10-12: Strip terminal ANSI/control chars (except \n/\t) before printing untrusted filing labels to stdout!
+      const safeMemo = buildExecutiveMemoMarkdown(report).replace(/[\x00-\x08\x0b-\x1f\x7f]/g, "?");
+      console.log(safeMemo);
+      console.log(
+        `\niXBRL Summary: ${ixParsed.facts.length} facts · ${ixParsed.tagFindings.length} tag finding(s) · ${report.summary.redBreaks} RED | ${report.summary.amberReviews} AMBER | ${report.summary.greenVerified} GREEN`,
+      );
+    }
+    const hasRedTag = ixParsed.tagFindings.some((f) => f.severity === "RED");
+    const noExtractedFacts = ixParsed.facts.length === 0 || ixParsed.asDocumentModel.allNumericCells.length === 0;
+    return flags.get("fail-on-red") && (report.summary.redBreaks > 0 || hasRedTag || noExtractedFacts) ? 2 : 0;
+  }
 
   if (cmd === "pdf-diff") {
     const ALLOWED_PDF_DIFF_FLAGS = new Set([

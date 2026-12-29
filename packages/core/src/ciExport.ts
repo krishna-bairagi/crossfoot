@@ -128,6 +128,18 @@ const SARIF_RULES: SarifRule[] = [
     shortDescription: { text: "Advisory Excel model risk (volatile function, embedded magic plug constant, or formula pattern break)" },
     defaultConfiguration: { level: "warning" },
   },
+  {
+    id: "CF-DOC-WARNING-RED",
+    name: "DocumentIntegrityError",
+    shortDescription: { text: "Critical document or iXBRL tag integrity error (duplicate conflicting fact, invalid contextRef, or out-of-range scale)" },
+    defaultConfiguration: { level: "error" },
+  },
+  {
+    id: "CF-DOC-WARNING-AMBER",
+    name: "DocumentIntegrityWarning",
+    shortDescription: { text: "Document extraction or iXBRL tagging warning (sign mismatch, scanned pages, or dimensional-only filing)" },
+    defaultConfiguration: { level: "warning" },
+  },
 ];
 
 function mapXlsxKindToRuleId(kind: string, severity: "RED" | "AMBER"): string {
@@ -255,6 +267,39 @@ export function buildAuditSarif210Json(report: CrossfootReport): string {
     });
   }
 
+  // 4. RT10-12: Emit document & iXBRL tag integrity warnings in SARIF 2.1.0!
+  for (let wi = 0; wi < report.warnings.length; wi++) {
+    const w = report.warnings[wi]!;
+    const isRed = w.startsWith("[RED]");
+    const lineMatch = /\(line (\d+)\)/.exec(w);
+    const startLine = lineMatch ? Math.max(1, Number(lineMatch[1])) : 1;
+    results.push({
+      ruleId: isRed ? "CF-DOC-WARNING-RED" : "CF-DOC-WARNING-AMBER",
+      level: isRed ? "error" : "warning",
+      message: { text: w },
+      locations: [
+        {
+          physicalLocation: {
+            artifactLocation: { uri: pdfUri },
+            region: { startLine },
+          },
+          logicalLocations: [
+            {
+              fullyQualifiedName: `${report.pdfFileName}#warning-${wi + 1}`,
+              kind: "document-warning",
+            },
+          ],
+        },
+      ],
+      partialFingerprints: {
+        crossfootFindingId: `WARN-${fnv1aHex(w)}`,
+      },
+      properties: {
+        severity: isRed ? "RED" : "AMBER",
+      },
+    });
+  }
+
   const sarif = {
     $schema: "https://json.schemastore.org/sarif-2.1.0.json",
     version: "2.1.0",
@@ -361,6 +406,28 @@ export function buildAuditJunitXml(report: CrossfootReport): string {
       cases.push(
         `    <testcase classname="${escXmlAttr(classname)}" name="${escXmlAttr(name)}">\n` +
           `      <system-out>${escXmlAttr(`[AMBER] [${x.kind}] ${x.sheet}!${x.address}: ${x.title} — ${x.detail}`)}</system-out>\n` +
+          `    </testcase>`,
+      );
+    }
+  }
+
+  // RT10-12: Emit document & iXBRL tag integrity warnings in JUnit XML (RED -> <failure>, AMBER -> <system-out>)!
+  for (let wi = 0; wi < report.warnings.length; wi++) {
+    const w = report.warnings[wi]!;
+    totalTests++;
+    const isRed = w.startsWith("[RED]");
+    const name = `WARN-${wi + 1} ${w.slice(0, 80)}`;
+    if (isRed) {
+      totalFailures++;
+      cases.push(
+        `    <testcase classname="crossfoot.document.warning" name="${escXmlAttr(name)}">\n` +
+          `      <failure type="DOCUMENT_OR_IXBRL_ERROR" message="${escXmlAttr(w)}">${escXmlAttr(w)}</failure>\n` +
+          `    </testcase>`,
+      );
+    } else {
+      cases.push(
+        `    <testcase classname="crossfoot.document.warning" name="${escXmlAttr(name)}">\n` +
+          `      <system-out>${escXmlAttr(w)}</system-out>\n` +
           `    </testcase>`,
       );
     }

@@ -22,6 +22,8 @@ import {
   buildOfflineReviewerHtml,
   buildPdfDiffMarkdown,
   buildSignOffLedgerCsv,
+  computeAuditReadinessScore,
+  computeFinancialRatioCrossChecks,
   computeRolloverDiff,
   decodeShareFragment,
   decryptWorkpaperPack,
@@ -1246,6 +1248,55 @@ function renderSummaryAndWarnings(report: CrossfootReport): void {
     "coverage-caption",
     `${Math.round(gPct)}% Verified · ${Math.round(aPct)}% Review · ${Math.round(rPct)}% Breaks (${report.summary.totalChecks} checks in ${report.elapsedMs}ms)`,
   );
+
+  // v2.0.0: Render Live Audit Readiness Score Badge + Exact-Interval Financial Ratio Cross-Checks (RT10-16 hardened!)
+  const rrRow = document.getElementById("readiness-ratios-row");
+  if (rrRow) {
+    clearChildren(rrRow);
+    const effectivePdf = state.pdfModel
+      ? applyTableScaleOverrides(state.pdfModel, state.tableScaleOverrides, state.roundingMode)
+      : null;
+    const ratios = effectivePdf ? computeFinancialRatioCrossChecks(effectivePdf) : [];
+    const readiness = computeAuditReadinessScore(report, ratios);
+    const verdictLabel =
+      readiness.verdict === "READY_TO_FILE"
+        ? "READY TO FILE"
+        : readiness.verdict === "REVIEW_REQUIRED"
+          ? "REVIEW REQUIRED"
+          : "DO NOT FILE";
+    const rCls =
+      readiness.verdict === "READY_TO_FILE"
+        ? "readiness-pill readiness-pass"
+        : readiness.verdict === "REVIEW_REQUIRED"
+          ? "readiness-pill readiness-warn"
+          : "readiness-pill readiness-fail";
+    const rPill = el("span", rCls, `Readiness ${readiness.score}/100 (${readiness.grade} · ${verdictLabel})`);
+    rPill.id = "audit-readiness-badge";
+    rPill.title = `Tie-Out ${readiness.breakdown.tieOutScore}/45 · Footing ${readiness.breakdown.footingScore}/20 · Excel AST ${readiness.breakdown.excelHygieneScore}/20 · Ratios ${readiness.breakdown.ratioScore}/10 · Sign-Off ${readiness.breakdown.signOffBonus}/5`;
+    rrRow.appendChild(rPill);
+    for (const rc of ratios.slice(0, 6)) {
+      const valTxt = Number.isFinite(rc.impliedRatio)
+        ? rc.isPercent
+          ? `${(rc.impliedRatio * 100).toFixed(1)}%`
+          : `${rc.impliedRatio.toFixed(2)}x`
+        : "N/A";
+      const cls =
+        rc.severity === "RED"
+          ? "ratio-pill ratio-pill-red"
+          : rc.severity === "AMBER"
+            ? "ratio-pill ratio-pill-amber"
+            : "ratio-pill ratio-pill-green";
+      const icon = rc.severity === "RED" ? " ✗" : rc.severity === "AMBER" ? " ⚠" : " ✓";
+      const pill = el("span", cls, `${rc.name}: ${valTxt}${icon}`);
+      pill.title = `${rc.period} — ${rc.summary}`;
+      rrRow.appendChild(pill);
+    }
+    if (ratios.length > 6) {
+      const morePill = el("span", "ratio-pill", `+${ratios.length - 6} more`);
+      morePill.title = `${ratios.length} total financial ratios checked`;
+      rrRow.appendChild(morePill);
+    }
+  }
 
   const warnEl = document.getElementById("warning-banner");
   if (warnEl) {
@@ -2515,6 +2566,7 @@ function wireEvents(): void {
     state.report.signOffs = [...state.signOffs];
     saveActiveBinderDocScopedState();
     hideErrorBanner();
+    renderSummaryAndWarnings(state.report);
     renderFindingsList(state.report);
     const btn = document.getElementById("batch-approve-btn");
     if (btn) {
@@ -3159,6 +3211,7 @@ function wireEvents(): void {
       ];
       state.report.signOffs = [...state.signOffs];
       hideErrorBanner();
+      renderSummaryAndWarnings(state.report);
       renderFindingsList(state.report);
       return;
     }
@@ -3370,6 +3423,7 @@ function wireEvents(): void {
       },
     ];
     state.report.signOffs = [...state.signOffs];
+    renderSummaryAndWarnings(state.report);
     renderFindingsList(state.report);
   });
 

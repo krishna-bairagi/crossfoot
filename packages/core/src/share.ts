@@ -576,6 +576,15 @@ export function buildExecutiveMemoMarkdown(report: CrossfootReport): string {
     lines.push("");
   }
 
+  // RT10-12: Surface document extraction & iXBRL tag integrity warnings in Executive Memo!
+  if (report.warnings.length > 0) {
+    lines.push("## Document & iXBRL Tag Integrity Warnings");
+    for (const w of report.warnings) {
+      lines.push(`- ${escMdInline(w)}`);
+    }
+    lines.push("");
+  }
+
   if (report.signOffs.length > 0) {
     lines.push("## Reviewer Sign-Off Audit Trail");
     for (const so of report.signOffs) {

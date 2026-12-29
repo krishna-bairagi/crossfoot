@@ -74,6 +74,10 @@ const XLFN_FUTURE_FNS = new Set([
   "PERCENTRANK.INC",
   "IFNA",
   "FORECAST.LINEAR",
+  "QUARTILE.EXC",
+  "PERCENTRANK.EXC",
+  "CEILING.MATH",
+  "FLOOR.MATH",
 ]);
 const XLWS_FUTURE_FNS = new Set(["FILTER", "SORT", "UNIQUE"]);
 

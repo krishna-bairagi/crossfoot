@@ -17,7 +17,7 @@
  */
 
 import { extractInlinePeriod, normalizeFinancialLabel, normalizePeriodKey } from "./accounting.ts";
-import { DECIMAL_SCALE, type AuditSeverity, type ParsedFinancialNumber, type PdfExtractionResult, type RoundingInterval } from "./types.ts";
+import { DECIMAL_SCALE, type AuditSeverity, type CrossfootReport, type ParsedFinancialNumber, type PdfExtractionResult, type RoundingInterval } from "./types.ts";
 
 export interface FinancialRatioCheck {
   id: string;
@@ -171,23 +171,38 @@ function intervalsOverlapRatio(
 ): boolean {
   // Requires strictly positive denominator interval (denIv.lo > 0n)
   if (denIv.lo <= 0n || denIv.hi <= 0n) return false;
-  // Exact cross-multiplication avoids ALL floating-point rounding error!
-  // Check if there exists n in numIv, d in denIv, r in repIv such that (n * scaleFactor * DECIMAL_SCALE) / d = r
-  // Equivalently: [numIv.lo * S, numIv.hi * S] intersects [repIv.lo * denIv.lo .. repIv.hi * denIv.hi] (with sign care)!
+  // RT10-18: Track exact inclusivity of denominator endpoints alongside repIv endpoints!
   const S = scaleFactor * DECIMAL_SCALE;
   const nLo = numIv.lo * S;
   const nHi = numIv.hi * S;
-  const p1 = repIv.lo * denIv.lo;
-  const p2 = repIv.lo * denIv.hi;
-  const p3 = repIv.hi * denIv.lo;
-  const p4 = repIv.hi * denIv.hi;
-  const rhsLo = p1 < p2 ? p1 : p2;
-  const rhsHi = p3 > p4 ? p3 : p4;
-  // Intervals [nLo, nHi] and [rhsLo, rhsHi] overlap iff nLo <= rhsHi && rhsLo <= nHi
-  // Respect open endpoints strictly only when both touching bounds are non-inclusive
+  const prod = [
+    { v: repIv.lo * denIv.lo, inc: repIv.loInclusive && denIv.loInclusive },
+    { v: repIv.lo * denIv.hi, inc: repIv.loInclusive && denIv.hiInclusive },
+    { v: repIv.hi * denIv.lo, inc: repIv.hiInclusive && denIv.loInclusive },
+    { v: repIv.hi * denIv.hi, inc: repIv.hiInclusive && denIv.hiInclusive },
+  ];
+  let rhsLo = prod[0]!.v;
+  let rhsLoInc = prod[0]!.inc;
+  let rhsHi = prod[0]!.v;
+  let rhsHiInc = prod[0]!.inc;
+  for (let i = 1; i < prod.length; i++) {
+    const p = prod[i]!;
+    if (p.v < rhsLo) {
+      rhsLo = p.v;
+      rhsLoInc = p.inc;
+    } else if (p.v === rhsLo) {
+      rhsLoInc = rhsLoInc || p.inc;
+    }
+    if (p.v > rhsHi) {
+      rhsHi = p.v;
+      rhsHiInc = p.inc;
+    } else if (p.v === rhsHi) {
+      rhsHiInc = rhsHiInc || p.inc;
+    }
+  }
   if (nHi < rhsLo || rhsHi < nLo) return false;
-  if (nHi === rhsLo && (!numIv.hiInclusive || !repIv.loInclusive)) return false;
-  if (rhsHi === nLo && (!repIv.hiInclusive || !numIv.loInclusive)) return false;
+  if (nHi === rhsLo && (!numIv.hiInclusive || !rhsLoInc)) return false;
+  if (rhsHi === nLo && (!rhsHiInc || !numIv.loInclusive)) return false;
   return true;
 }
 
@@ -465,4 +480,133 @@ export function computeFinancialRatioCrossChecks(
   const order: Record<AuditSeverity, number> = { RED: 0, AMBER: 1, GREEN: 2 };
   out.sort((a, b) => order[a.severity] - order[b.severity] || a.name.localeCompare(b.name));
   return out;
+}
+
+export interface AuditReadinessScore {
+  /** Deterministic 0..100 composite audit readiness score */
+  score: number;
+  grade: "A+" | "A" | "B" | "C" | "D" | "F";
+  verdict: "READY_TO_FILE" | "REVIEW_REQUIRED" | "DO_NOT_FILE";
+  breakdown: {
+    tieOutScore: number; // 0..45
+    footingScore: number; // 0..20
+    excelHygieneScore: number; // 0..20
+    ratioScore: number; // 0..10
+    signOffBonus: number; // 0..5
+  };
+  openRedBlockers: number;
+}
+
+/**
+ * Crossfoot v2.0.0 — Deterministic Audit Readiness Score (`0..100`, `A+..F` grade).
+ * Transparent weighted rubric:
+ *  - Tie-Out Integrity (45 pts): penalizes open RED breaks (-12 each) & AMBER reviews (-3 each)
+ *  - Footing & Accounting Identity (20 pts): penalizes RED footing/BS/CF breaks (-10 each)
+ *  - Excel AST Model Hygiene (20 pts): penalizes RED AST risks (-8 each) & AMBER risks (-2 each)
+ *  - Financial Ratio Cross-Checks (10 pts): penalizes RED ratio breaks (-5 each) & AMBER (-2 each)
+ *  - Reviewer Sign-Off Coverage (5 pts): proportional to signed-off findings (or full 5 if 0 open breaks)
+ */
+export function computeAuditReadinessScore(
+  report: CrossfootReport,
+  ratios: FinancialRatioCheck[] = [],
+): AuditReadinessScore {
+  // RT10-11: Latest sign-off decision per findingId wins (so newer FLAGGED_FOR_CLIENT overrides stale APPROVED!)
+  const latestDecisionById = new Map<string, { decision: string; ts: number; idx: number }>();
+  for (let i = 0; i < report.signOffs.length; i++) {
+    const s = report.signOffs[i]!;
+    const ts = Date.parse(s.timestampIso);
+    const prev = latestDecisionById.get(s.findingId);
+    if (!prev || (Number.isFinite(ts) && (!Number.isFinite(prev.ts) || ts >= prev.ts)) || !Number.isFinite(ts)) {
+      latestDecisionById.set(s.findingId, { decision: s.decision, ts, idx: i });
+    }
+  }
+  const isResolvedBySignOff = (id: string, allowDismiss: boolean): boolean => {
+    const rec = latestDecisionById.get(id);
+    if (!rec) return false;
+    if (rec.decision === "APPROVED") return true;
+    return allowDismiss && rec.decision === "DISMISSED";
+  };
+
+  // RT10-01: Scanned PDF, 0 tie-outs, or 0 matched checks CANNOT score 100/100 A+ READY_TO_FILE!
+  const matchedTieCount = report.tieOuts.filter((t) => t.matchMethod !== "UNMATCHED").length;
+  const insufficientCoverage = report.isScannedPdf || report.tieOuts.length === 0 || matchedTieCount === 0;
+
+  const openRedTie = report.tieOuts.filter((t) => t.severity === "RED" && !isResolvedBySignOff(t.id, true)).length;
+  const openAmberTie = report.tieOuts.filter((t) => t.severity === "AMBER" && !isResolvedBySignOff(t.id, true)).length;
+  // RT10-11: Critical accounting identity breaks (BS/CF) & CIRCULAR_REFERENCE require APPROVED (not DISMISSED)!
+  const openRedFoot = report.footingChecks.filter((f) => {
+    const allowDismiss = f.kind !== "BALANCE_SHEET_IDENTITY" && f.kind !== "CASH_FLOW_TIE";
+    return f.severity === "RED" && !isResolvedBySignOff(f.id, allowDismiss);
+  }).length;
+  const openAmberFoot = report.footingChecks.filter((f) => f.severity === "AMBER" && !isResolvedBySignOff(f.id, true)).length;
+  const openRedXlsx = report.xlsxFindings.filter((x) => {
+    const allowDismiss = x.kind !== "CIRCULAR_REFERENCE";
+    return x.severity === "RED" && !isResolvedBySignOff(x.id, allowDismiss);
+  }).length;
+  const openAmberXlsx = report.xlsxFindings.filter((x) => x.severity === "AMBER" && !isResolvedBySignOff(x.id, true)).length;
+  const redRatios = ratios.filter((r) => r.severity === "RED").length;
+  const amberRatios = ratios.filter((r) => r.severity === "AMBER").length;
+  const redWarnings = report.warnings.filter((w) => w.startsWith("[RED]")).length;
+
+  const tieOutScore = insufficientCoverage ? 0 : Math.max(0, 45 - openRedTie * 12 - openAmberTie * 3);
+  const footingScore = Math.max(0, 20 - openRedFoot * 10 - openAmberFoot * 3);
+  const excelHygieneScore = Math.max(0, 20 - openRedXlsx * 8 - openAmberXlsx * 2);
+  const ratioScore = Math.max(0, 10 - redRatios * 5 - amberRatios * 2);
+
+  // RT10-11: Strictly intersect resolved sign-offs with actual actionable finding IDs (NEVER GREEN or orphaned IDs!)
+  const actionableIds = new Set<string>();
+  for (const t of report.tieOuts) if (t.severity !== "GREEN") actionableIds.add(t.id);
+  for (const f of report.footingChecks) if (f.severity !== "GREEN") actionableIds.add(f.id);
+  for (const x of report.xlsxFindings) actionableIds.add(x.id);
+
+  let resolvedActionable = 0;
+  for (const id of actionableIds) {
+    if (isResolvedBySignOff(id, true)) resolvedActionable++;
+  }
+  const totalActionable = actionableIds.size;
+  const signOffBonus = insufficientCoverage
+    ? 0
+    : totalActionable === 0
+      ? redRatios === 0 && amberRatios === 0 && redWarnings === 0
+        ? 5
+        : 0
+      : Math.round((resolvedActionable / totalActionable) * 5);
+
+  const openRedBlockers = openRedTie + openRedFoot + openRedXlsx + redRatios + redWarnings + (insufficientCoverage ? 1 : 0);
+  const openAmberCount = openAmberTie + openAmberFoot + openAmberXlsx + amberRatios;
+
+  let rawScore = Math.max(0, Math.min(100, tieOutScore + footingScore + excelHygieneScore + ratioScore + signOffBonus));
+  // RT10-01 & RT10-11: Keep numeric score coherent with blockers (never 95/100 B alongside DO_NOT_FILE!)
+  if (insufficientCoverage) rawScore = Math.min(rawScore, 45);
+  if (openRedBlockers > 0) rawScore = Math.min(rawScore, 79);
+  const score = rawScore;
+
+  let grade: AuditReadinessScore["grade"];
+  if (score >= 97 && openRedBlockers === 0 && openAmberCount === 0) grade = "A+";
+  else if (score >= 90 && openRedBlockers === 0) grade = "A";
+  else if (score >= 80 && openRedBlockers === 0) grade = "B";
+  else if (score >= 65) grade = "C";
+  else if (score >= 50) grade = "D";
+  else grade = "F";
+
+  const verdict: AuditReadinessScore["verdict"] =
+    openRedBlockers === 0 && !insufficientCoverage && score >= 90
+      ? "READY_TO_FILE"
+      : openRedBlockers > 0 || insufficientCoverage || score < 70
+        ? "DO_NOT_FILE"
+        : "REVIEW_REQUIRED";
+
+  return {
+    score,
+    grade,
+    verdict,
+    breakdown: {
+      tieOutScore,
+      footingScore,
+      excelHygieneScore,
+      ratioScore,
+      signOffBonus,
+    },
+    openRedBlockers,
+  };
 }

@@ -55,7 +55,7 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
     expect(wb.unsupportedFormulaCount).toBe(1);
   });
 
-  test("100 financial, date, bond & statistical Excel functions + surgical OOXML byte-preservation verified (with live LibreOffice Calc parity when installed)", async () => {
+  test("111 financial, date, treasury, bond & statistical Excel functions + surgical OOXML byte-preservation verified (with live LibreOffice Calc parity when installed)", async () => {
     const dir = mkdtempSync(join(tmpdir(), "cf-lo-oracle-"));
     try {
       const rawBytes = buildCleanXlsxBytes([
@@ -173,6 +173,17 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
             ["FORECAST_LINEAR", { formula: "=FORECAST.LINEAR(5,Data!C2:C5,Data!D2:D5)" }],
             ["TRIMMEAN", { formula: "=TRIMMEAN(Data!C2:C5,0.5)" }],
             ["IFNA", { formula: '=IFNA(VLOOKUP("Missing",Data!A2:C5,3,FALSE),777)' }],
+            ["DOLLARDE", { formula: "=DOLLARDE(1.02,16)" }],
+            ["DOLLARFR", { formula: "=DOLLARFR(1.125,16)" }],
+            ["TBILLEQ", { formula: "=TBILLEQ(Data!F2,Data!F4,0.05)" }],
+            ["TBILLPRICE", { formula: "=TBILLPRICE(Data!F2,Data!F4,0.05)" }],
+            ["TBILLYIELD", { formula: "=TBILLYIELD(Data!F2,Data!F4,97.48611111111111)" }],
+            ["WEEKDAY", { formula: "=WEEKDAY(Data!F2,2)" }],
+            ["NETWORKDAYS", { formula: "=NETWORKDAYS(Data!F2,Data!F3)" }],
+            ["QUARTILE_EXC", { formula: "=QUARTILE.EXC(Data!C2:C5,1)" }],
+            ["PERCENTRANK_EXC", { formula: "=PERCENTRANK.EXC(Data!C2:C5,850,3)" }],
+            ["CEILING_MATH", { formula: "=CEILING.MATH(24.3,5)" }],
+            ["FLOOR_MATH", { formula: "=FLOOR.MATH(-24.3,5,1)" }],
           ],
         },
       ]);
@@ -291,6 +302,17 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
         99: 1350 + -200 * 5, // FORECAST.LINEAR(5) = 350
         100: 900, // TRIMMEAN([400, 850, 950, 1200], 0.5) -> avg(850, 950) = 900
         101: 777, // IFNA(#N/A, 777) = 777
+        102: 1.125, // DOLLARDE(1.02, 16) = 1 + 2/16 = 1.125
+        103: 1.02, // DOLLARFR(1.125, 16) = 1.02
+        104: (365 * 0.05) / (360 - 0.05 * 181), // TBILLEQ(2025-01-01, 2025-07-01, 0.05) (dsm=181 <= 182)
+        105: 100 * (1 - (0.05 * 181) / 360), // TBILLPRICE
+        106: ((100 - 97.48611111111111) / 97.48611111111111) * (360 / 181), // TBILLYIELD
+        107: 3, // WEEKDAY(2025-01-01, 2) -> Wednesday = 3 (Mon=1)
+        108: 65, // NETWORKDAYS(2025-01-01 Wed, 2025-04-01 Tue) = 91 days (13 exact weeks) -> 65 business days!
+        109: 400 + 0.25 * (850 - 400), // QUARTILE.EXC([400,850,950,1200], 1) -> pos=1.25 -> 512.5
+        110: 0.4, // PERCENTRANK.EXC([400,850,950,1200], 850, 3) -> (1+1)/(4+1) = 0.4
+        111: 25, // CEILING.MATH(24.3, 5) = 25
+        112: -20, // FLOOR.MATH(-24.3, 5, 1) -> toward zero = -20
       };
 
       const parsedLocal = await parseXlsxBytes(rawBytes, "local.xlsx");

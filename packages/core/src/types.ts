@@ -3,7 +3,7 @@
  * Rounding-Interval Proofs, PDF Spatial Geometry, XLSX AST Audit & Tie-Out.
  */
 
-export const CROSSFOOT_VERSION = "1.9.0";
+export const CROSSFOOT_VERSION = "2.0.0";
 
 /** Fixed-point BigInt scale: 1.000000 = 1_000_000n micro-units (zero IEEE-754 drift). */
 export const DECIMAL_SCALE = 1_000_000n;
@@ -46,6 +46,8 @@ export interface ParsedFinancialNumber {
   strippedSuperscript?: string;
   /** Precomputed rounding interval under the requested RoundingMode */
   interval: RoundingInterval;
+  /** RT10-02: When true (e.g. iXBRL facts with explicit XBRL scale/decimals), do not reparse `raw` in `runCrossfootAudit` */
+  preserveExactInterval?: boolean;
 }
 
 export interface PdfBBox {
