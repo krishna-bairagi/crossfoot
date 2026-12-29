@@ -209,20 +209,20 @@ function parsePeriodTuple(raw: string | undefined): ParsedPeriod | null {
     : null;
   const year = y4 ? Number(y4[0]) : y2 ? 2000 + Number(y2[1]) : undefined;
 
-  const qMatch = /\bq([1-4])\b/i.exec(s);
+  const qMatch = /\bq([1-4])(?:\b|'?\d{2,4}\b)/i.exec(s);
   if (qMatch) return { year, kind: "Q", num: Number(qMatch[1]), rawNorm };
 
-  const hMatch = /\bh([1-2])\b/i.exec(s);
+  const hMatch = /\bh([1-2])(?:\b|'?\d{2,4}\b)/i.exec(s);
   if (hMatch) return { year, kind: "H", num: Number(hMatch[1]), rawNorm };
 
-  if (/\bytd\b/i.test(s)) return { year, kind: "YTD", rawNorm };
-  if (/\bfy\b/i.test(s) || (year !== undefined && /^\d{4}$/.test(rawNorm))) return { year, kind: "FY", rawNorm };
+  if (/\bytd(?:\b|'?\d{2,4}\b)/i.test(s)) return { year, kind: "YTD", rawNorm };
+  if (/\bfy(?:\b|'?\d{2,4}\b)/i.test(s) || (year !== undefined && /^\d{4}$/.test(rawNorm))) return { year, kind: "FY", rawNorm };
 
   return { year, rawNorm };
 }
 
 /** Extract inline period from narrative text (RT2-20: e.g. "Q4 2025 Revenue reached $48.2M" -> "Q4 2025") */
-function extractInlinePeriod(text: string): string | undefined {
+export function extractInlinePeriod(text: string): string | undefined {
   const m = /\b(?:Q[1-4]\s*'?\d{2,4}|H[1-2]\s*'?\d{2,4}|FY\s*'?\d{2,4}|YTD\s*'?\d{2,4}|Q[1-4]|(?:19|20)\d{2})\b/i.exec(text);
   return m ? m[0].trim() : undefined;
 }
@@ -257,7 +257,7 @@ export function periodsCompatible(a: string | undefined, b: string | undefined):
   return pa.rawNorm === pb.rawNorm;
 }
 
-function normalizePeriodKey(raw: string | undefined): string {
+export function normalizePeriodKey(raw: string | undefined): string {
   const p = parsePeriodTuple(raw);
   if (!p) return "";
   if (p.kind) return `${p.kind}${p.num ?? ""}_${p.year ?? ""}`;

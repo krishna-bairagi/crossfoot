@@ -2824,100 +2824,14 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
         if (bRes.status !== "OK") return bRes;
         basis = toArithNum(bRes.value);
       }
-      const rawStart = toArithNum(sRes.value);
-      const rawEnd = toArithNum(eRes.value);
+      const rawStart = parseExcelDateArg(sRes.value);
+      const rawEnd = parseExcelDateArg(eRes.value);
       if (Number.isNaN(rawStart) || Number.isNaN(rawEnd) || Number.isNaN(basis)) {
         return { status: "ERROR", errorCode: "#VALUE!" };
       }
-      const basisInt = Math.trunc(basis);
-      // RT8-09: Enforce Excel valid date serial domain [0, 2958465] (1900-01-00 .. 9999-12-31)!
-      if (
-        basisInt < 0 ||
-        basisInt > 4 ||
-        rawStart < 0 ||
-        rawEnd < 0 ||
-        rawStart > 2958465 ||
-        rawEnd > 2958465
-      ) {
-        return { status: "ERROR", errorCode: "#NUM!" };
-      }
-      let sSerial = Math.trunc(rawStart);
-      let eSerial = Math.trunc(rawEnd);
-      if (sSerial === eSerial) return { status: "OK", value: 0 };
-      if (sSerial > eSerial) {
-        const tmp = sSerial;
-        sSerial = eSerial;
-        eSerial = tmp;
-      }
-      // RT8-08: Consistent Excel 1900 date-system semantics (serial 0 = 1900-01-00, serial 60 = 1900-02-29, 1900 is Excel leap year!)
-      const serialToYmd = (serial: number): { y: number; m: number; d: number } => {
-        if (serial === 0) return { y: 1900, m: 1, d: 0 };
-        if (serial === 60) return { y: 1900, m: 2, d: 29 };
-        const adj = serial < 60 ? serial + 1 : serial;
-        const ms = Date.UTC(1899, 11, 30) + adj * 86_400_000;
-        const dt = new Date(ms);
-        return { y: dt.getUTCFullYear(), m: dt.getUTCMonth() + 1, d: dt.getUTCDate() };
-      };
-      const isExcelLeapYear = (y: number): boolean =>
-        y === 1900 || (y % 4 === 0 && y % 100 !== 0) || y % 400 === 0;
-      const isEndOfFeb = (y: number, m: number, d: number): boolean =>
-        m === 2 && d === (isExcelLeapYear(y) ? 29 : 28);
-      // RT8-09: O(1) prefix count of Excel leap years in [1..y] (eliminates O(yearSpan) CPU DoS!)
-      const excelLeapsUpTo = (y: number): number => {
-        if (y < 1) return 0;
-        const gregorian = Math.floor(y / 4) - Math.floor(y / 100) + Math.floor(y / 400);
-        return y >= 1900 ? gregorian + 1 : gregorian;
-      };
-
-      const d1Obj = serialToYmd(sSerial);
-      const d2Obj = serialToYmd(eSerial);
-      if (basisInt === 2) return { status: "OK", value: (eSerial - sSerial) / 360 };
-      if (basisInt === 3) return { status: "OK", value: (eSerial - sSerial) / 365 };
-      if (basisInt === 4) {
-        const day1 = Math.min(d1Obj.d, 30);
-        const day2 = Math.min(d2Obj.d, 30);
-        return {
-          status: "OK",
-          value: ((d2Obj.y - d1Obj.y) * 360 + (d2Obj.m - d1Obj.m) * 30 + (day2 - day1)) / 360,
-        };
-      }
-      if (basisInt === 0) {
-        // RT8-07: Check `day2 === 31 && origDay1 >= 30` BEFORE mutating EOM-Feb `day1 -> 30`!
-        const origDay1 = d1Obj.d;
-        let day1 = d1Obj.d;
-        let day2 = d2Obj.d;
-        const eomFeb1 = isEndOfFeb(d1Obj.y, d1Obj.m, day1);
-        const eomFeb2 = isEndOfFeb(d2Obj.y, d2Obj.m, day2);
-        if (eomFeb1 && eomFeb2) day2 = 30;
-        if (day2 === 31 && origDay1 >= 30) day2 = 30;
-        if (eomFeb1 || day1 === 31) day1 = 30;
-        return {
-          status: "OK",
-          value: ((d2Obj.y - d1Obj.y) * 360 + (d2Obj.m - d1Obj.m) * 30 + (day2 - day1)) / 360,
-        };
-      }
-      // Basis 1: Actual/Actual (ISDA / ODF / Excel exact rule, O(1) multi-year leap count!)
-      const isLeqOneYear =
-        d1Obj.y === d2Obj.y ||
-        (d2Obj.y === d1Obj.y + 1 &&
-          (d2Obj.m < d1Obj.m || (d2Obj.m === d1Obj.m && d2Obj.d <= d1Obj.d)));
-      let denom: number;
-      if (isLeqOneYear) {
-        if (d1Obj.y === d2Obj.y) {
-          denom = isExcelLeapYear(d1Obj.y) ? 366 : 365;
-        } else {
-          const feb29InY1 =
-            isExcelLeapYear(d1Obj.y) && (d1Obj.m < 2 || (d1Obj.m === 2 && d1Obj.d <= 29));
-          const feb29InY2 =
-            isExcelLeapYear(d2Obj.y) && (d2Obj.m > 2 || (d2Obj.m === 2 && d2Obj.d >= 29));
-          denom = feb29InY1 || feb29InY2 ? 366 : 365;
-        }
-      } else {
-        const nYears = d2Obj.y - d1Obj.y + 1;
-        const leapCount = excelLeapsUpTo(d2Obj.y) - excelLeapsUpTo(d1Obj.y - 1);
-        denom = (nYears * 365 + leapCount) / nYears;
-      }
-      return { status: "OK", value: (eSerial - sSerial) / denom };
+      // RT9-09 & RT9-10: Check raw bounds BEFORE truncating & delegate to single canonical `computeExcelYearFrac`!
+      const yf = computeExcelYearFrac(rawStart, rawEnd, Math.trunc(basis));
+      return yf === null ? { status: "ERROR", errorCode: "#NUM!" } : { status: "OK", value: yf };
     }
     case "AVEDEV":
     case "DEVSQ":
@@ -3099,9 +3013,453 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       const trunc = Math.trunc(scaled + 4 * Number.EPSILON * Math.max(1, scaled)) / factor;
       return Number.isFinite(trunc) ? { status: "OK", value: trunc } : { status: "ERROR", errorCode: "#NUM!" };
     }
+    case "IFNA": {
+      if (args.length < 2) return { status: "ERROR", errorCode: "#VALUE!" };
+      const v = evaluateAst(args[0]!, ctx);
+      if (v.status === "ERROR" && v.errorCode === "#N/A") {
+        return evaluateAst(args[1]!, ctx);
+      }
+      return v;
+    }
+    case "DATE": {
+      if (args.length < 3) return { status: "ERROR", errorCode: "#VALUE!" };
+      const yRes = evaluateAst(args[0]!, ctx);
+      if (yRes.status !== "OK") return yRes;
+      const mRes = evaluateAst(args[1]!, ctx);
+      if (mRes.status !== "OK") return mRes;
+      const dRes = evaluateAst(args[2]!, ctx);
+      if (dRes.status !== "OK") return dRes;
+      const y = toArithNum(yRes.value);
+      const m = toArithNum(mRes.value);
+      const d = toArithNum(dRes.value);
+      if (Number.isNaN(y) || Number.isNaN(m) || Number.isNaN(d)) return { status: "ERROR", errorCode: "#VALUE!" };
+      const serial = ymdToExcelSerial(y, m, d);
+      return serial === null ? { status: "ERROR", errorCode: "#NUM!" } : { status: "OK", value: serial };
+    }
+    case "YEAR":
+    case "MONTH":
+    case "DAY": {
+      if (args.length < 1) return { status: "ERROR", errorCode: "#VALUE!" };
+      const dRes = evaluateAst(args[0]!, ctx);
+      if (dRes.status !== "OK") return dRes;
+      const serial = parseExcelDateArg(dRes.value);
+      if (Number.isNaN(serial)) return { status: "ERROR", errorCode: "#VALUE!" };
+      const ymd = excelSerialToYmd(serial);
+      if (!ymd) return { status: "ERROR", errorCode: "#NUM!" };
+      if (fn === "YEAR") return { status: "OK", value: ymd.y };
+      if (fn === "MONTH") return { status: "OK", value: ymd.m };
+      return { status: "OK", value: ymd.d };
+    }
+    case "EOMONTH":
+    case "EDATE": {
+      if (args.length < 2) return { status: "ERROR", errorCode: "#VALUE!" };
+      const sRes = evaluateAst(args[0]!, ctx);
+      if (sRes.status !== "OK") return sRes;
+      const mRes = evaluateAst(args[1]!, ctx);
+      if (mRes.status !== "OK") return mRes;
+      const startSerial = parseExcelDateArg(sRes.value);
+      const months = toArithNum(mRes.value);
+      if (Number.isNaN(startSerial) || Number.isNaN(months)) return { status: "ERROR", errorCode: "#VALUE!" };
+      const ymd = excelSerialToYmd(startSerial);
+      if (!ymd) return { status: "ERROR", errorCode: "#NUM!" };
+      const mInt = Math.trunc(months);
+      const totalMonths = ymd.y * 12 + (ymd.m - 1) + mInt;
+      const ty = Math.floor(totalMonths / 12);
+      const tm = (((totalMonths % 12) + 12) % 12) + 1;
+      if (ty < 1900 || ty > 9999) return { status: "ERROR", errorCode: "#NUM!" };
+      const lastDay = ty === 1900 && tm === 2 ? 29 : new Date(Date.UTC(ty, tm, 0)).getUTCDate();
+      const targetDay = fn === "EOMONTH" ? lastDay : Math.min(ymd.d === 0 ? 1 : ymd.d, lastDay);
+      const out = ymdToExcelSerial(ty, tm, targetDay);
+      return out === null ? { status: "ERROR", errorCode: "#NUM!" } : { status: "OK", value: out };
+    }
+    case "DAYS360": {
+      if (args.length < 2) return { status: "ERROR", errorCode: "#VALUE!" };
+      const sRes = evaluateAst(args[0]!, ctx);
+      if (sRes.status !== "OK") return sRes;
+      const eRes = evaluateAst(args[1]!, ctx);
+      if (eRes.status !== "OK") return eRes;
+      let euro = false;
+      if (args[2] && args[2].kind !== "empty_arg") {
+        const methRes = evaluateAst(args[2], ctx);
+        if (methRes.status !== "OK") return methRes;
+        if (typeof methRes.value === "boolean") euro = methRes.value;
+        else {
+          const mn = toArithNum(methRes.value);
+          if (Number.isNaN(mn)) return { status: "ERROR", errorCode: "#VALUE!" };
+          euro = mn !== 0;
+        }
+      }
+      const sSerial = parseExcelDateArg(sRes.value);
+      const eSerial = parseExcelDateArg(eRes.value);
+      if (Number.isNaN(sSerial) || Number.isNaN(eSerial)) return { status: "ERROR", errorCode: "#VALUE!" };
+      const d1 = excelSerialToYmd(sSerial);
+      const d2 = excelSerialToYmd(eSerial);
+      if (!d1 || !d2) return { status: "ERROR", errorCode: "#NUM!" };
+      if (euro) {
+        const day1 = Math.min(d1.d, 30);
+        const day2 = Math.min(d2.d, 30);
+        return { status: "OK", value: (d2.y - d1.y) * 360 + (d2.m - d1.m) * 30 + (day2 - day1) };
+      }
+      // US NASD 30/360 (signed; RT9-10 aligned with computeExcelYearFrac Basis 0!)
+      const origDay1 = d1.d;
+      let day1 = d1.d;
+      let day2 = d2.d;
+      const eomFeb1 = isEndOfFebExcel(d1.y, d1.m, day1);
+      const eomFeb2 = isEndOfFebExcel(d2.y, d2.m, day2);
+      if (eomFeb1 && eomFeb2) day2 = 30;
+      if (day2 === 31 && origDay1 >= 30) day2 = 30;
+      if (eomFeb1 || day1 === 31) day1 = 30;
+      return { status: "OK", value: (d2.y - d1.y) * 360 + (d2.m - d1.m) * 30 + (day2 - day1) };
+    }
+    case "DISC":
+    case "INTRATE":
+    case "RECEIVED":
+    case "PRICEDISC": {
+      if (args.length < 4) return { status: "ERROR", errorCode: "#VALUE!" };
+      const stRes = evaluateAst(args[0]!, ctx);
+      if (stRes.status !== "OK") return stRes;
+      const mtRes = evaluateAst(args[1]!, ctx);
+      if (mtRes.status !== "OK") return mtRes;
+      const a3Res = evaluateAst(args[2]!, ctx);
+      if (a3Res.status !== "OK") return a3Res;
+      const a4Res = evaluateAst(args[3]!, ctx);
+      if (a4Res.status !== "OK") return a4Res;
+      let basis = 0;
+      if (args[4] && args[4].kind !== "empty_arg") {
+        const bRes = evaluateAst(args[4], ctx);
+        if (bRes.status !== "OK") return bRes;
+        basis = toArithNum(bRes.value);
+      }
+      const settle = parseExcelDateArg(stRes.value);
+      const maturity = parseExcelDateArg(mtRes.value);
+      const v3 = toArithNum(a3Res.value);
+      const v4 = toArithNum(a4Res.value);
+      if (
+        Number.isNaN(settle) ||
+        Number.isNaN(maturity) ||
+        Number.isNaN(v3) ||
+        Number.isNaN(v4) ||
+        Number.isNaN(basis)
+      ) {
+        return { status: "ERROR", errorCode: "#VALUE!" };
+      }
+      // RT9-09: Reject negative fractional serials BEFORE truncating!
+      if (settle < 0 || maturity < 0 || settle >= 2958466 || maturity >= 2958466) {
+        return { status: "ERROR", errorCode: "#NUM!" };
+      }
+      const sInt = Math.trunc(settle);
+      const mInt = Math.trunc(maturity);
+      const basisInt = Math.trunc(basis);
+      if (sInt >= mInt || v3 <= 0 || v4 <= 0 || basisInt < 0 || basisInt > 4) {
+        return { status: "ERROR", errorCode: "#NUM!" };
+      }
+      const yf = computeExcelYearFrac(sInt, mInt, basisInt);
+      if (yf === null || yf <= 0) return { status: "ERROR", errorCode: "#NUM!" };
+      let out: number;
+      if (fn === "DISC") {
+        // DISC(settlement, maturity, pr, redemption, [basis])
+        out = ((v4 - v3) / v4) / yf;
+      } else if (fn === "INTRATE") {
+        // INTRATE(settlement, maturity, investment, redemption, [basis])
+        out = ((v4 - v3) / v3) / yf;
+      } else if (fn === "RECEIVED") {
+        // RECEIVED(settlement, maturity, investment, discount, [basis])
+        const denom = 1 - v4 * yf;
+        if (denom <= 0) return { status: "ERROR", errorCode: "#NUM!" };
+        out = v3 / denom;
+      } else {
+        // PRICEDISC(settlement, maturity, discount, redemption, [basis])
+        out = v4 - v3 * v4 * yf;
+      }
+      return Number.isFinite(out) ? { status: "OK", value: out } : { status: "ERROR", errorCode: "#NUM!" };
+    }
+    case "RSQ":
+    case "STEYX":
+    case "FORECAST":
+    case "FORECAST.LINEAR": {
+      const isForecast = fn === "FORECAST" || fn === "FORECAST.LINEAR";
+      if (args.length < (isForecast ? 3 : 2)) return { status: "ERROR", errorCode: "#VALUE!" };
+      let targetX = 0;
+      if (isForecast) {
+        const txRes = evaluateAst(args[0]!, ctx);
+        if (txRes.status !== "OK") return txRes;
+        targetX = toArithNum(txRes.value);
+        if (Number.isNaN(targetX)) return { status: "ERROR", errorCode: "#VALUE!" };
+      }
+      const yArg = args[isForecast ? 1 : 0]!;
+      const xArg = args[isForecast ? 2 : 1]!;
+      // RT9-15: Direct non-numeric scalar arg returns `#VALUE!` (not `#DIV/0!`)!
+      if (yArg.kind !== "range" && yArg.kind !== "ref") {
+        const sy = evaluateAst(yArg, ctx);
+        if (sy.status !== "OK") return sy;
+        if (Number.isNaN(toArithNum(sy.value))) return { status: "ERROR", errorCode: "#VALUE!" };
+      }
+      if (xArg.kind !== "range" && xArg.kind !== "ref") {
+        const sx = evaluateAst(xArg, ctx);
+        if (sx.status !== "OK") return sx;
+        if (Number.isNaN(toArithNum(sx.value))) return { status: "ERROR", errorCode: "#VALUE!" };
+      }
+      const yMat = getRangeMatrix(yArg, ctx);
+      if (yMat.status !== "OK") return yMat;
+      const xMat = getRangeMatrix(xArg, ctx);
+      if (xMat.status !== "OK") return xMat;
+      if (
+        yMat.matrix.length !== xMat.matrix.length ||
+        (yMat.matrix[0]?.length ?? 0) !== (xMat.matrix[0]?.length ?? 0)
+      ) {
+        return { status: "ERROR", errorCode: "#N/A" };
+      }
+      const xs: number[] = [];
+      const ys: number[] = [];
+      for (let r = 0; r < yMat.matrix.length; r++) {
+        const yRow = yMat.matrix[r]!;
+        const xRow = xMat.matrix[r]!;
+        for (let c = 0; c < yRow.length; c++) {
+          const yv = yRow[c];
+          const xv = xRow[c];
+          if (typeof yv === "number" && Number.isFinite(yv) && typeof xv === "number" && Number.isFinite(xv)) {
+            ys.push(yv);
+            xs.push(xv);
+          }
+        }
+      }
+      const n = xs.length;
+      if (fn === "STEYX") {
+        if (n < 3) return { status: "ERROR", errorCode: "#DIV/0!" };
+      } else if (n < 2) {
+        return { status: "ERROR", errorCode: "#DIV/0!" };
+      }
+      let rawMaxX = 0;
+      let rawMaxY = 0;
+      for (let i = 0; i < n; i++) {
+        rawMaxX = Math.max(rawMaxX, Math.abs(xs[i]!));
+        rawMaxY = Math.max(rawMaxY, Math.abs(ys[i]!));
+      }
+      if (rawMaxX === 0) return { status: "ERROR", errorCode: "#DIV/0!" };
+      const scaleX = rawMaxX;
+      const scaleY = rawMaxY === 0 ? 1 : rawMaxY;
+      let sumX = 0;
+      let sumY = 0;
+      for (let i = 0; i < n; i++) {
+        sumX += xs[i]! / scaleX;
+        sumY += ys[i]! / scaleY;
+      }
+      const meanXS = sumX / n;
+      const meanYS = sumY / n;
+      let sxx = 0;
+      let syy = 0;
+      let sxy = 0;
+      for (let i = 0; i < n; i++) {
+        const dx = xs[i]! / scaleX - meanXS;
+        const dy = ys[i]! / scaleY - meanYS;
+        sxx += dx * dx;
+        syy += dy * dy;
+        sxy += dx * dy;
+      }
+      if (sxx === 0 || !Number.isFinite(sxx)) return { status: "ERROR", errorCode: "#DIV/0!" };
+      if (fn === "RSQ") {
+        if (syy === 0 || !Number.isFinite(syy)) return { status: "ERROR", errorCode: "#DIV/0!" };
+        const r2 = Math.min(1, (sxy * sxy) / (sxx * syy));
+        return Number.isFinite(r2) ? { status: "OK", value: r2 } : { status: "ERROR", errorCode: "#NUM!" };
+      }
+      if (fn === "STEYX") {
+        if (rawMaxY === 0) return { status: "OK", value: 0 };
+        const sseScaled = Math.max(0, syy - (sxy * sxy) / sxx);
+        const out = Math.sqrt(sseScaled / (n - 2)) * scaleY;
+        return Number.isFinite(out) ? { status: "OK", value: out } : { status: "ERROR", errorCode: "#NUM!" };
+      }
+      // FORECAST / FORECAST.LINEAR: centered prediction avoids intercept cancellation!
+      if (rawMaxY === 0) return { status: "OK", value: 0 };
+      const slopeScaled = sxy / sxx;
+      const predScaled = meanYS + slopeScaled * (targetX / scaleX - meanXS);
+      const out = predScaled * scaleY;
+      return Number.isFinite(out) ? { status: "OK", value: out } : { status: "ERROR", errorCode: "#NUM!" };
+    }
+    case "TRIMMEAN": {
+      if (args.length < 2) return { status: "ERROR", errorCode: "#VALUE!" };
+      const a0 = args[0]!;
+      const nums: number[] = [];
+      if (a0.kind === "range" || a0.kind === "ref") {
+        const arrRes = collectRangeCells(a0, ctx);
+        if (arrRes.status !== "OK") return arrRes;
+        for (const v of arrRes.values) {
+          if (typeof v === "number" && Number.isFinite(v)) nums.push(v);
+        }
+      } else {
+        const s0 = evaluateAst(a0, ctx);
+        if (s0.status !== "OK") return s0;
+        const n0 = toArithNum(s0.value);
+        if (Number.isNaN(n0)) return { status: "ERROR", errorCode: "#VALUE!" };
+        nums.push(n0);
+      }
+      const pRes = evaluateAst(args[1]!, ctx);
+      if (pRes.status !== "OK") return pRes;
+      const pct = toArithNum(pRes.value);
+      if (Number.isNaN(pct)) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (pct < 0 || pct >= 1 || nums.length === 0) return { status: "ERROR", errorCode: "#NUM!" };
+      nums.sort((a, b) => a - b);
+      // RT9-11: IEEE-754 floor epsilon prevents `(100 * 0.58) / 2 = 28.999999999999996 -> 28` bug!
+      const rawTrim = (nums.length * pct) / 2;
+      const trimEach = Math.floor(rawTrim + 16 * Number.EPSILON * Math.max(1, rawTrim));
+      const lo = trimEach;
+      const hi = nums.length - trimEach;
+      const count = hi - lo;
+      if (count <= 0) return { status: "ERROR", errorCode: "#NUM!" };
+      let maxAbs = 0;
+      for (let i = lo; i < hi; i++) maxAbs = Math.max(maxAbs, Math.abs(nums[i]!));
+      if (maxAbs === 0) return { status: "OK", value: 0 };
+      let sumS = 0;
+      for (let i = lo; i < hi; i++) sumS += nums[i]! / maxAbs;
+      const out = (sumS / count) * maxAbs;
+      return Number.isFinite(out) ? { status: "OK", value: out } : { status: "ERROR", errorCode: "#NUM!" };
+    }
     default:
       return { status: "UNSUPPORTED", reason: `Function '${fn}' is not modeled in MIT-safe evaluator.` };
   }
+}
+
+function computeExcelYearFrac(rawStart: number, rawEnd: number, basisInt: number): number | null {
+  // RT9-09: Reject negative fractional serials BEFORE truncating!
+  if (
+    !Number.isFinite(rawStart) ||
+    !Number.isFinite(rawEnd) ||
+    basisInt < 0 ||
+    basisInt > 4 ||
+    rawStart < 0 ||
+    rawEnd < 0 ||
+    rawStart >= 2958466 ||
+    rawEnd >= 2958466
+  ) {
+    return null;
+  }
+  const sSerial = Math.trunc(rawStart);
+  const eSerial = Math.trunc(rawEnd);
+  if (sSerial === eSerial) return 0;
+  let s = sSerial;
+  let e = eSerial;
+  if (s > e) {
+    const tmp = s;
+    s = e;
+    e = tmp;
+  }
+  const d1Obj = excelSerialToYmd(s)!;
+  const d2Obj = excelSerialToYmd(e)!;
+  if (basisInt === 2) return (e - s) / 360;
+  if (basisInt === 3) return (e - s) / 365;
+  if (basisInt === 4) {
+    const day1 = Math.min(d1Obj.d, 30);
+    const day2 = Math.min(d2Obj.d, 30);
+    return ((d2Obj.y - d1Obj.y) * 360 + (d2Obj.m - d1Obj.m) * 30 + (day2 - day1)) / 360;
+  }
+  if (basisInt === 0) {
+    const origDay1 = d1Obj.d;
+    let day1 = d1Obj.d;
+    let day2 = d2Obj.d;
+    const eomFeb1 = isEndOfFebExcel(d1Obj.y, d1Obj.m, day1);
+    const eomFeb2 = isEndOfFebExcel(d2Obj.y, d2Obj.m, day2);
+    if (eomFeb1 && eomFeb2) day2 = 30;
+    if (day2 === 31 && origDay1 >= 30) day2 = 30;
+    if (eomFeb1 || day1 === 31) day1 = 30;
+    return ((d2Obj.y - d1Obj.y) * 360 + (d2Obj.m - d1Obj.m) * 30 + (day2 - day1)) / 360;
+  }
+  // Basis 1: Actual/Actual (ISDA / ODF / Excel exact rule, O(1) multi-year leap count!)
+  const isLeqOneYear =
+    d1Obj.y === d2Obj.y ||
+    (d2Obj.y === d1Obj.y + 1 &&
+      (d2Obj.m < d1Obj.m || (d2Obj.m === d1Obj.m && d2Obj.d <= d1Obj.d)));
+  let denom: number;
+  if (isLeqOneYear) {
+    if (d1Obj.y === d2Obj.y) {
+      denom = isExcelLeapYear(d1Obj.y) ? 366 : 365;
+    } else {
+      const feb29InY1 =
+        isExcelLeapYear(d1Obj.y) && (d1Obj.m < 2 || (d1Obj.m === 2 && d1Obj.d <= 29));
+      const feb29InY2 =
+        isExcelLeapYear(d2Obj.y) && (d2Obj.m > 2 || (d2Obj.m === 2 && d2Obj.d >= 29));
+      denom = feb29InY1 || feb29InY2 ? 366 : 365;
+    }
+  } else {
+    const nYears = d2Obj.y - d1Obj.y + 1;
+    const leapCount = excelLeapsUpTo(d2Obj.y) - excelLeapsUpTo(d1Obj.y - 1);
+    denom = (nYears * 365 + leapCount) / nYears;
+  }
+  return (e - s) / denom;
+}
+
+function isExcelLeapYear(y: number): boolean {
+  return y === 1900 || (y % 4 === 0 && y % 100 !== 0) || y % 400 === 0;
+}
+
+function isEndOfFebExcel(y: number, m: number, d: number): boolean {
+  return m === 2 && d === (isExcelLeapYear(y) ? 29 : 28);
+}
+
+function excelLeapsUpTo(y: number): number {
+  if (y < 1) return 0;
+  const gregorian = Math.floor(y / 4) - Math.floor(y / 100) + Math.floor(y / 400);
+  return y >= 1900 ? gregorian + 1 : gregorian;
+}
+
+function excelSerialToYmd(serial: number): { y: number; m: number; d: number } | null {
+  // RT9-09: Reject negative fractional serials (e.g. -0.5) BEFORE Math.trunc()!
+  if (!Number.isFinite(serial) || serial < 0 || serial >= 2958466) return null;
+  const s = Math.trunc(serial);
+  if (s === 0) return { y: 1900, m: 1, d: 0 };
+  if (s === 60) return { y: 1900, m: 2, d: 29 };
+  const adj = s < 60 ? s + 1 : s;
+  const ms = Date.UTC(1899, 11, 30) + adj * 86_400_000;
+  const dt = new Date(ms);
+  return { y: dt.getUTCFullYear(), m: dt.getUTCMonth() + 1, d: dt.getUTCDate() };
+}
+
+function ymdToExcelSerial(year: number, month: number, day: number): number | null {
+  // RT9-01: Normalize (year, month) FIRST, compute Excel serial of 1st of (ty, tm)
+  // respecting Excel's phantom 1900-02-29 (serial 60), THEN add (day - 1) directly!
+  if (!Number.isFinite(year) || !Number.isFinite(month) || !Number.isFinite(day)) return null;
+  let y = Math.trunc(year);
+  const m = Math.trunc(month);
+  const d = Math.trunc(day);
+  if (y < 0 || y >= 10000) return null;
+  if (y < 1900) y += 1900;
+
+  const totalMonths = y * 12 + (m - 1);
+  const ty = Math.floor(totalMonths / 12);
+  const tm = (((totalMonths % 12) + 12) % 12) + 1;
+
+  // Excel serial of the 1st day of (ty, tm)
+  let firstOfMonthSerial: number;
+  if (ty === 1900 && tm === 1) {
+    firstOfMonthSerial = 1;
+  } else if (ty === 1900 && tm === 2) {
+    firstOfMonthSerial = 32;
+  } else {
+    const utcMs = Date.UTC(ty, tm - 1, 1);
+    if (!Number.isFinite(utcMs)) return null;
+    firstOfMonthSerial = Math.round((utcMs - Date.UTC(1899, 11, 30)) / 86_400_000);
+    // For dates strictly before 1900-03-01 (ty < 1900), Gregorian has no 1900-02-29 so offset by -1
+    if (ty < 1900) firstOfMonthSerial -= 1;
+  }
+
+  const serial = firstOfMonthSerial + (d - 1);
+  if (serial < 0 || serial > 2958465) return null;
+  return serial;
+}
+
+function parseExcelDateArg(v: EvalScalar | undefined): number {
+  if (typeof v === "string") {
+    const m = /^\s*(\d{4})-(\d{2})-(\d{2})\s*$/.exec(v);
+    if (m) {
+      const yy = Number(m[1]);
+      const mm = Number(m[2]);
+      const dd = Number(m[3]);
+      const dt = new Date(Date.UTC(yy, mm - 1, dd));
+      if (dt.getUTCFullYear() === yy && dt.getUTCMonth() + 1 === mm && dt.getUTCDate() === dd) {
+        const rawDays = Math.round((dt.getTime() - Date.UTC(1899, 11, 30)) / 86_400_000);
+        return rawDays <= 60 ? rawDays - 1 : rawDays;
+      }
+    }
+  }
+  return toArithNum(v);
 }
 
 export function evaluateFormula(formula: string, ctx: EvalContext): EvalResult {

@@ -14,6 +14,7 @@ import {
   DECIMAL_SCALE,
   MAX_ENCRYPTED_PACK_BYTES,
   applyTableScaleOverrides,
+  buildAuditSarif210Json,
   buildAuditWorkpaperBundleZip,
   buildBinderMemoMarkdown,
   buildExecutiveMemoMarkdown,
@@ -2752,6 +2753,17 @@ function wireEvents(): void {
       titleEl.style.color = "#b91c1c";
       bodyEl.appendChild(el("div", "mono-sm", err instanceof Error ? err.message : String(err)));
     }
+  });
+
+  // v1.9.0: SARIF 2.1.0 CI / GitHub Code Scanning Export
+  document.getElementById("export-sarif-btn")?.addEventListener("click", () => {
+    if (!state.report) return;
+    const sarif = buildAuditSarif210Json(state.report);
+    triggerDownload(
+      sarif,
+      `Crossfoot_${state.report.pdfFileName.replace(/\.pdf$/i, "")}.sarif`,
+      "application/sarif+json;charset=utf-8",
+    );
   });
 
   // v1.6.0: SOX / PCAOB Sign-Off Ledger CSV Export (formula-injection safe!)

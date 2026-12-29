@@ -72,6 +72,8 @@ const XLFN_FUTURE_FNS = new Set([
   "RRI",
   "DAYS",
   "PERCENTRANK.INC",
+  "IFNA",
+  "FORECAST.LINEAR",
 ]);
 const XLWS_FUTURE_FNS = new Set(["FILTER", "SORT", "UNIQUE"]);
 

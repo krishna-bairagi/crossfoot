@@ -55,7 +55,7 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
     expect(wb.unsupportedFormulaCount).toBe(1);
   });
 
-  test("84 financial Excel functions + surgical OOXML byte-preservation verified (with live LibreOffice Calc parity when installed)", async () => {
+  test("100 financial, date, bond & statistical Excel functions + surgical OOXML byte-preservation verified (with live LibreOffice Calc parity when installed)", async () => {
     const dir = mkdtempSync(join(tmpdir(), "cf-lo-oracle-"));
     try {
       const rawBytes = buildCleanXlsxBytes([
@@ -157,6 +157,22 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
             ["SKEW", { formula: "=SKEW(Data!C2:C5)" }],
             ["KURT", { formula: "=KURT(Data!C2:C5)" }],
             ["PERCENTRANK_INC", { formula: "=PERCENTRANK.INC(Data!C2:C5,900,3)" }],
+            ["DATE", { formula: "=DATE(2025,7,1)" }],
+            ["YEAR", { formula: "=YEAR(Data!F2)" }],
+            ["MONTH", { formula: "=MONTH(Data!F4)" }],
+            ["DAY", { formula: "=DAY(Data!F4)" }],
+            ["EOMONTH", { formula: "=EOMONTH(Data!F2,1)" }],
+            ["EDATE", { formula: "=EDATE(Data!F2,6)" }],
+            ["DAYS360", { formula: "=DAYS360(Data!F2,Data!F4,FALSE)" }],
+            ["DISC", { formula: "=DISC(Data!F2,Data!F4,97.975,100,2)" }],
+            ["INTRATE", { formula: "=INTRATE(Data!F2,Data!F4,1000000,1014420,2)" }],
+            ["RECEIVED", { formula: "=RECEIVED(Data!F2,Data!F4,1000000,0.0575,2)" }],
+            ["PRICEDISC", { formula: "=PRICEDISC(Data!F2,Data!F4,0.0525,100,2)" }],
+            ["RSQ", { formula: "=RSQ(Data!C2:C5,Data!D2:D5)" }],
+            ["STEYX", { formula: "=STEYX(Data!C2:C5,Data!D2:D5)" }],
+            ["FORECAST_LINEAR", { formula: "=FORECAST.LINEAR(5,Data!C2:C5,Data!D2:D5)" }],
+            ["TRIMMEAN", { formula: "=TRIMMEAN(Data!C2:C5,0.5)" }],
+            ["IFNA", { formula: '=IFNA(VLOOKUP("Missing",Data!A2:C5,3,FALSE),777)' }],
           ],
         },
       ]);
@@ -259,6 +275,22 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
               Math.pow(-450 / Math.sqrt(335000 / 3), 4)) -
           27 / 2, // KURT
         85: 0.5, // PERCENTRANK.INC([400,850,950,1200], 900, 3)
+        86: 45839, // DATE(2025, 7, 1)
+        87: 2025, // YEAR(45658)
+        88: 7, // MONTH(45839)
+        89: 1, // DAY(45839)
+        90: 45716, // EOMONTH(2025-01-01, 1) = 2025-02-28
+        91: 45839, // EDATE(2025-01-01, 6) = 2025-07-01
+        92: 180, // DAYS360(2025-01-01, 2025-07-01, FALSE)
+        93: ((100 - 97.975) / 100) / (181 / 360), // DISC basis 2
+        94: ((1014420 - 1000000) / 1000000) / (181 / 360), // INTRATE basis 2
+        95: 1000000 / (1 - 0.0575 * (181 / 360)), // RECEIVED basis 2
+        96: 100 - 0.0525 * 100 * (181 / 360), // PRICEDISC basis 2
+        97: (1000 * 1000) / (335000 * 5), // RSQ
+        98: Math.sqrt((335000 - (1000 * 1000) / 5) / 2), // STEYX
+        99: 1350 + -200 * 5, // FORECAST.LINEAR(5) = 350
+        100: 900, // TRIMMEAN([400, 850, 950, 1200], 0.5) -> avg(850, 950) = 900
+        101: 777, // IFNA(#N/A, 777) = 777
       };
 
       const parsedLocal = await parseXlsxBytes(rawBytes, "local.xlsx");

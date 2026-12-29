@@ -172,8 +172,9 @@
           <button id="export-signoffs-csv-btn" class="mini-btn" type="button" title="Export SOX/PCAOB Sign-Off Workpaper Ledger CSV (formula-injection safe)">Sign-Off CSV</button>
           <button id="save-session-btn" class="mini-btn" type="button" title="Save workpaper to local browser IndexedDB">Save Locally</button>
         </div>
-        <div class="export-row export-row-single">
+        <div class="export-row">
           <button id="byod-rollover-open-btn" class="mini-btn" type="button" title="Compare against any prior-period PDF + Excel pack">Prior Rollover</button>
+          <button id="export-sarif-btn" class="mini-btn" type="button" title="Download SARIF 2.1.0 report for GitHub Code Scanning / CI">SARIF 2.1.0</button>
         </div>
         <div class="export-row">
           <button id="open-pdf-diff-btn" class="mini-btn" type="button" title="Redline PDF Draft v1 vs Printer Proof v2">PDF Redline</button>
@@ -557,7 +558,7 @@
   </div>
 
   <footer class="footer">
-    <div><strong>Crossfoot v1.8.0</strong> &mdash; Automated mathematical tie-out (not a GAAP audit opinion or attestation). 100% client-side verification (<code>CSP connect-src 'none'</code>).</div>
+    <div><strong>Crossfoot v1.9.0</strong> &mdash; Automated mathematical tie-out (not a GAAP audit opinion or attestation). 100% client-side verification (<code>CSP connect-src 'none'</code>).</div>
   </footer>
 
   <script type="module" src="./main.js"></script>

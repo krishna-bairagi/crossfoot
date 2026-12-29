@@ -19,6 +19,8 @@ import {
   CROSSFOOT_VERSION,
   DECIMAL_SCALE,
   MAX_ENCRYPTED_PACK_BYTES,
+  buildAuditJunitXml,
+  buildAuditSarif210Json,
   buildAuditWorkpaperBundleZip,
   buildBinderMemoMarkdown,
   buildExecutiveMemoMarkdown,
@@ -145,6 +147,8 @@ const VALUE_FLAGS = new Set([
   "out-memo",
   "out-signoffs",
   "out-bundle",
+  "out-sarif",
+  "out-junit",
   "out-dir",
   "out-enc",
   "key-out",
@@ -223,6 +227,8 @@ Usage:
     --out-memo <path.md>       Write Board/Slack Markdown Exception Memo
     --out-signoffs <path.csv>  Write SOX/PCAOB Sign-Off Ledger template CSV (formula-injection safe)
     --out-bundle <path.zip>    Write complete Audit Workpaper .zip bundle (all 6 deliverables + SHA-256 MANIFEST.json)
+    --out-sarif <path.sarif>   Write SARIF 2.1.0 report for GitHub Code Scanning / CI
+    --out-junit <path.xml>     Write JUnit XML test report for Jenkins / GitLab / CircleCI
     --out-enc <path.cfoot.enc> Write AES-256-GCM encrypted pack (prints #k=... to stderr)
     --key-out <path.key>       Write #k=... key to a 0600 file instead of stderr
     --json                     Output full structured JSON report to stdout
@@ -992,6 +998,8 @@ export async function runCli(argv: string[]): Promise<number> {
       "out-memo",
       "out-signoffs",
       "out-bundle",
+      "out-sarif",
+      "out-junit",
       "out-enc",
       "key-out",
     ] as const;
@@ -1066,6 +1074,14 @@ export async function runCli(argv: string[]): Promise<number> {
     const outSignOffs = flags.get("out-signoffs");
     if (typeof outSignOffs === "string") {
       writeFileSync(outSignOffs, buildSignOffLedgerCsv(report), "utf-8");
+    }
+    const outSarif = flags.get("out-sarif");
+    if (typeof outSarif === "string") {
+      writeFileSync(outSarif, buildAuditSarif210Json(report), "utf-8");
+    }
+    const outJunit = flags.get("out-junit");
+    if (typeof outJunit === "string") {
+      writeFileSync(outJunit, buildAuditJunitXml(report), "utf-8");
     }
     const outBundle = flags.get("out-bundle");
     if (typeof outBundle === "string") {
