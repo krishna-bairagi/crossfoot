@@ -11465,6 +11465,326 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       if (dt !== null) return { status: "OK", value: dt };
       return { status: "ERROR", errorCode: "#VALUE!" };
     }
+    // --- v3.9.0: +10 Canonical Institutional & Google Sheets Coercion / Array / Predicate Functions (500 -> 510!) ---
+    // TO_PERCENT, TO_DOLLARS, TO_DATE, ISBETWEEN, JOIN, SPLIT, FLATTEN, ARRAY_CONSTRAIN, REGEXMATCH, ISURL
+    case "TO_PERCENT":
+    case "TO_DOLLARS": {
+      if (args.length !== 1) return { status: "ERROR", errorCode: "#VALUE!" };
+      const r0 = evaluateAst(args[0]!, ctx);
+      if (r0.status !== "OK") return r0;
+      if (typeof r0.value === "number") return { status: "OK", value: r0.value };
+      if (typeof r0.value === "boolean") return { status: "OK", value: r0.value ? 1 : 0 };
+      if (r0.value === null || r0.value === undefined) return { status: "OK", value: 0 };
+      const raw = String(r0.value);
+      const trimmed = raw.trim();
+      if (!trimmed) return { status: "OK", value: raw };
+      let s = trimmed;
+      let neg = false;
+      if (s.startsWith("(") && s.endsWith(")")) {
+        neg = true;
+        s = s.slice(1, -1).trim();
+      }
+      let seenSign = false;
+      if (s.startsWith("-") || s.startsWith("+")) {
+        if (neg) return { status: "OK", value: raw };
+        if (s.startsWith("-")) neg = true;
+        seenSign = true;
+        s = s.slice(1).trim();
+      }
+      if (/^[$€£¥]/.test(s)) {
+        s = s.slice(1).trim();
+        if (s.startsWith("-") || s.startsWith("+")) {
+          if (seenSign || neg) return { status: "OK", value: raw };
+          if (s.startsWith("-")) neg = true;
+          s = s.slice(1).trim();
+        }
+      }
+      let isPct = false;
+      if (s.endsWith("%")) {
+        isPct = true;
+        s = s.slice(0, -1).trim();
+      }
+      let normalized: string | null = null;
+      if (/^(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?(?:[eE][+-]?\d+)?$/.test(s) || /^\.\d+(?:[eE][+-]?\d+)?$/.test(s)) {
+        normalized = s.replace(/,/g, "");
+      } else if (/^(?:\d{1,3}(?:\.\d{3})+|\d+),\d+$/.test(s)) {
+        normalized = s.replace(/\./g, "").replace(",", ".");
+      }
+      if (normalized !== null) {
+        const n = Number(normalized);
+        if (Number.isFinite(n)) {
+          const out = (neg ? -n : n) / (isPct ? 100 : 1);
+          return { status: "OK", value: out === 0 ? 0 : out };
+        }
+      }
+      return { status: "OK", value: raw };
+    }
+    case "TO_DATE": {
+      if (args.length !== 1) return { status: "ERROR", errorCode: "#VALUE!" };
+      const r0 = evaluateAst(args[0]!, ctx);
+      if (r0.status !== "OK") return r0;
+      if (typeof r0.value === "number") return Number.isFinite(r0.value) ? { status: "OK", value: r0.value } : { status: "ERROR", errorCode: "#NUM!" };
+      if (typeof r0.value === "boolean") return { status: "OK", value: r0.value ? 1 : 0 };
+      if (r0.value === null || r0.value === undefined) return { status: "OK", value: 0 };
+      const raw = String(r0.value);
+      // RT29-15: Preserve parsed time fraction on date-time strings (`"2025-07-01 12:00:00"` -> `45839.5`)!
+      const dt = parseExcelDateTimeValueString(raw.trim());
+      if (dt !== null) return { status: "OK", value: dt };
+      return { status: "OK", value: raw };
+    }
+    case "ISBETWEEN": {
+      if (args.length < 3 || args.length > 5) return { status: "ERROR", errorCode: "#VALUE!" };
+      const vR = evaluateAst(args[0]!, ctx);
+      if (vR.status !== "OK") return vR;
+      const loR = evaluateAst(args[1]!, ctx);
+      if (loR.status !== "OK") return loR;
+      const hiR = evaluateAst(args[2]!, ctx);
+      if (hiR.status !== "OK") return hiR;
+      let loInc = true;
+      if (args[3] && args[3].kind !== "empty_arg") {
+        const r3 = evaluateAst(args[3]!, ctx);
+        if (r3.status !== "OK") return r3;
+        const b = toExcelBoolFlag(r3.value);
+        if (b === null) return { status: "ERROR", errorCode: "#VALUE!" };
+        loInc = b;
+      }
+      let hiInc = true;
+      if (args[4] && args[4].kind !== "empty_arg") {
+        const r4 = evaluateAst(args[4]!, ctx);
+        if (r4.status !== "OK") return r4;
+        const b = toExcelBoolFlag(r4.value);
+        if (b === null) return { status: "ERROR", errorCode: "#VALUE!" };
+        hiInc = b;
+      }
+      const v = vR.value ?? 0;
+      const lo = loR.value ?? 0;
+      const hi = hiR.value ?? 0;
+      if (excelCompareScalars(lo, hi) > 0) return { status: "OK", value: false };
+      const cLo = excelCompareScalars(v, lo);
+      const cHi = excelCompareScalars(v, hi);
+      return { status: "OK", value: (loInc ? cLo >= 0 : cLo > 0) && (hiInc ? cHi <= 0 : cHi < 0) };
+    }
+    case "JOIN": {
+      if (args.length < 2) return { status: "ERROR", errorCode: "#VALUE!" };
+      const dR = evaluateAst(args[0]!, ctx);
+      if (dR.status !== "OK") return dR;
+      const delim = toExcelText(dR.value);
+      const parts: string[] = [];
+      let totalLen = 0;
+      for (let i = 1; i < args.length; i++) {
+        const gm = getRangeMatrix(args[i]!, ctx, { allowErrors: false });
+        if (gm.status !== "OK") return gm;
+        for (const row of gm.matrix) {
+          for (const cell of row) {
+            const s = toExcelText(cell);
+            // RT29-15: Only add delimiter length when joining subsequent elements (no off-by-one on 1-element JOIN)!
+            totalLen += s.length + (parts.length > 0 ? delim.length : 0);
+            if (totalLen > 1_000_000) return { status: "ERROR", errorCode: "#VALUE!" };
+            parts.push(s);
+          }
+        }
+      }
+      return { status: "OK", value: parts.join(delim) };
+    }
+    case "SPLIT": {
+      if (args.length < 2 || args.length > 4) return { status: "ERROR", errorCode: "#VALUE!" };
+      const tR = evaluateAst(args[0]!, ctx);
+      if (tR.status !== "OK") return tR;
+      const dR = evaluateAst(args[1]!, ctx);
+      if (dR.status !== "OK") return dR;
+      const text = toExcelText(tR.value);
+      const delim = toExcelText(dR.value);
+      if (text.length === 0 || delim.length === 0) return { status: "ERROR", errorCode: "#VALUE!" };
+      let splitByEach = true;
+      if (args[2] && args[2].kind !== "empty_arg") {
+        const r2 = evaluateAst(args[2]!, ctx);
+        if (r2.status !== "OK") return r2;
+        const b = toExcelBoolFlag(r2.value);
+        if (b === null) return { status: "ERROR", errorCode: "#VALUE!" };
+        splitByEach = b;
+      }
+      let removeEmpty = true;
+      if (args[3] && args[3].kind !== "empty_arg") {
+        const r3 = evaluateAst(args[3]!, ctx);
+        if (r3.status !== "OK") return r3;
+        const b = toExcelBoolFlag(r3.value);
+        if (b === null) return { status: "ERROR", errorCode: "#VALUE!" };
+        removeEmpty = b;
+      }
+      let rawParts: string[];
+      if (splitByEach) {
+        const delims = new Set(Array.from(delim));
+        rawParts = [];
+        let cur = "";
+        for (const ch of text) {
+          if (delims.has(ch)) {
+            rawParts.push(cur);
+            cur = "";
+          } else {
+            cur += ch;
+          }
+        }
+        rawParts.push(cur);
+      } else {
+        rawParts = text.split(delim);
+      }
+      const parts = removeEmpty ? rawParts.filter((p) => p.length > 0) : rawParts;
+      if (parts.length === 0) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (parts.length > MAX_RANGE_CELLS) return { status: "UNSUPPORTED", reason: "SPLIT exceeds safety cell cap." };
+      return { status: "OK", value: parts[0]!, matrix: [parts] };
+    }
+    case "FLATTEN": {
+      if (args.length < 1) return { status: "ERROR", errorCode: "#VALUE!" };
+      const out: EvalScalar[][] = [];
+      const matrixErrors: Record<string, string> = {};
+      for (let i = 0; i < args.length; i++) {
+        const gm = getRangeMatrix(args[i]!, ctx, { allowErrors: true });
+        if (gm.status !== "OK") return gm;
+        for (let r = 0; r < gm.matrix.length; r++) {
+          for (let c = 0; c < gm.matrix[r]!.length; c++) {
+            if (out.length >= MAX_RANGE_CELLS) return { status: "UNSUPPORTED", reason: "FLATTEN exceeds safety cell cap." };
+            const err = gm.matrixErrors?.[`${r},${c}`];
+            if (err) {
+              matrixErrors[`${out.length},0`] = err;
+              out.push([null]);
+            } else {
+              out.push([gm.matrix[r]![c] ?? null]);
+            }
+          }
+        }
+      }
+      if (out.length === 0) return { status: "ERROR", errorCode: "#N/A" };
+      // RT29-02: Propagate 1x1 cell error directly so scalar evaluation never swallows #DIV/0! / #REF!
+      if (out.length === 1 && matrixErrors["0,0"]) {
+        return { status: "ERROR", errorCode: matrixErrors["0,0"]! };
+      }
+      return {
+        status: "OK",
+        value: out[0]![0]!,
+        matrix: out,
+        matrixErrors: Object.keys(matrixErrors).length > 0 ? matrixErrors : undefined,
+      };
+    }
+    case "ARRAY_CONSTRAIN": {
+      if (args.length !== 3) return { status: "ERROR", errorCode: "#VALUE!" };
+      const gm = getRangeMatrix(args[0]!, ctx, { allowErrors: true });
+      if (gm.status !== "OK") return gm;
+      const rR = evaluateAst(args[1]!, ctx);
+      if (rR.status !== "OK") return rR;
+      const cR = evaluateAst(args[2]!, ctx);
+      if (cR.status !== "OK") return cR;
+      const rawR = toArithNum(rR.value);
+      const rawC = toArithNum(cR.value);
+      if (Number.isNaN(rawR) || Number.isNaN(rawC)) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (!Number.isFinite(rawR) || !Number.isFinite(rawC) || rawR < 1 || rawC < 1) {
+        return { status: "ERROR", errorCode: "#NUM!" };
+      }
+      const maxR = Math.min(gm.matrix.length, Math.trunc(rawR));
+      const maxC = Math.min(gm.matrix[0]?.length ?? 0, Math.trunc(rawC));
+      if (maxR < 1 || maxC < 1) return { status: "ERROR", errorCode: "#REF!" };
+      const out: EvalScalar[][] = [];
+      const matrixErrors: Record<string, string> = {};
+      for (let r = 0; r < maxR; r++) {
+        const row: EvalScalar[] = [];
+        for (let c = 0; c < maxC; c++) {
+          const err = gm.matrixErrors?.[`${r},${c}`];
+          if (err) {
+            matrixErrors[`${r},${c}`] = err;
+            row.push(null);
+          } else {
+            row.push(gm.matrix[r]![c] ?? null);
+          }
+        }
+        out.push(row);
+      }
+      if (maxR === 1 && maxC === 1 && matrixErrors["0,0"]) {
+        return { status: "ERROR", errorCode: matrixErrors["0,0"]! };
+      }
+      return {
+        status: "OK",
+        value: out[0]![0]!,
+        matrix: out,
+        matrixErrors: Object.keys(matrixErrors).length > 0 ? matrixErrors : undefined,
+      };
+    }
+    case "REGEXMATCH": {
+      if (args.length !== 2) return { status: "ERROR", errorCode: "#VALUE!" };
+      const tRes = evaluateAst(args[0]!, ctx);
+      if (tRes.status !== "OK") return tRes;
+      const pRes = evaluateAst(args[1]!, ctx);
+      if (pRes.status !== "OK") return pRes;
+      const text = toExcelText(tRes.value);
+      const pat = toExcelText(pRes.value);
+      if (pat.length > 512 || text.length > 10_000 || isUnsafeRegexPattern(pat)) {
+        return { status: "ERROR", errorCode: "#VALUE!" };
+      }
+      try {
+        // RT29-15: Only enable `"u"` when Unicode escapes/properties are used so RE2-valid identity escapes (`\-`, `\/`, `\_`) succeed!
+        const needsUnicode = /\\[pPu]\{/.test(pat);
+        const re = new RegExp(pat, needsUnicode ? "u" : "");
+        return { status: "OK", value: re.test(text) };
+      } catch {
+        return { status: "ERROR", errorCode: "#VALUE!" };
+      }
+    }
+    case "ISURL": {
+      if (args.length !== 1) return { status: "ERROR", errorCode: "#VALUE!" };
+      const r0 = evaluateAst(args[0]!, ctx);
+      if (r0.status === "UNSUPPORTED") return r0;
+      if (r0.status === "ERROR") return { status: "OK", value: false };
+      if (typeof r0.value !== "string") return { status: "OK", value: false };
+      const s = r0.value.trim();
+      if (!s || s.length > 2048 || /\s/.test(s)) return { status: "OK", value: false };
+      // RT29-14: Strict RFC host/IPv4/IPv6/port/TLD/mailto validation!
+      const isValidPort = (portStr?: string): boolean => {
+        if (!portStr) return true;
+        const p = Number(portStr);
+        return Number.isInteger(p) && p >= 1 && p <= 65535;
+      };
+      const isValidIpv4 = (h: string): boolean => {
+        const m = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(h);
+        if (!m) return false;
+        return m.slice(1).every((oct) => {
+          const n = Number(oct);
+          return n >= 0 && n <= 255 && String(n) === oct;
+        });
+      };
+      const isValidIpv6 = (h: string): boolean => {
+        if (!h.startsWith("[") || !h.endsWith("]")) return false;
+        const inner = h.slice(1, -1);
+        if (!inner || !/^[0-9a-fA-F:.]+$/.test(inner)) return false;
+        const dCol = inner.split("::");
+        if (dCol.length > 2) return false;
+        const parts = inner.split(":").filter((p) => p.length > 0);
+        if (dCol.length === 1 && parts.length !== 8) return false;
+        if (dCol.length === 2 && parts.length > 7) return false;
+        return parts.every((p) => /^[0-9a-fA-F]{1,4}$/.test(p));
+      };
+      const isValidDomain = (h: string): boolean => {
+        if (h.toLowerCase() === "localhost") return true;
+        const labels = h.split(".");
+        if (labels.length < 2) return false;
+        const tld = labels[labels.length - 1]!;
+        if (!/^(?:[a-z]{2,63}|xn--[a-z0-9-]{2,59})$/i.test(tld)) return false;
+        return labels.every((lbl) => /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/i.test(lbl));
+      };
+      const mailM = /^mailto:([^\s@]+)@([^\s@]+)$/i.exec(s);
+      if (mailM) {
+        return { status: "OK", value: !mailM[1]!.includes("..") && isValidDomain(mailM[2]!) };
+      }
+      const schemeM = /^(?:https?|ftp):\/\/(\[[^\]]+\]|[^/?#:]+)(?::(\d+))?(?:[/?#][^\s]*)?$/i.exec(s);
+      if (schemeM) {
+        const host = schemeM[1]!;
+        const port = schemeM[2];
+        if (!isValidPort(port)) return { status: "OK", value: false };
+        return { status: "OK", value: isValidIpv6(host) || isValidIpv4(host) || isValidDomain(host) };
+      }
+      const wwwM = /^(www\.[^/?#:]+)(?::(\d+))?(?:[/?#][^\s]*)?$/i.exec(s);
+      if (wwwM) {
+        return { status: "OK", value: isValidPort(wwwM[2]) && isValidDomain(wwwM[1]!) };
+      }
+      return { status: "OK", value: false };
+    }
     case "GROUPBY":
     case "PIVOTBY": {
       return evaluateGroupOrPivotBy(fn, args, ctx);
@@ -12100,13 +12420,27 @@ function parseExcelTimeString(raw: string): number | null {
 
 /** v3.1.0 (RT21-13): Parse Excel date text and STRICTLY validate any trailing time suffix! */
 function parseExcelDateValueString(raw: string): number | null {
+  const dt = parseExcelDateTimeParts(raw);
+  return dt ? dt.dateSerial : null;
+}
+
+/** RT29-15: Parse Excel date-time string preserving fractional time for `TO_DATE`! */
+function parseExcelDateTimeValueString(raw: string): number | null {
+  const dt = parseExcelDateTimeParts(raw);
+  return dt ? dt.dateSerial + dt.timeFrac : null;
+}
+
+function parseExcelDateTimeParts(raw: string): { dateSerial: number; timeFrac: number } | null {
   const trimmed = raw.trim();
   if (!trimmed) return null;
   const timeSuffixMatch = /^(.+?)[T\s]+(\d{1,2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:\s*(?:AM|PM))?Z?)$/i.exec(trimmed);
   let datePart = trimmed;
+  let timeFrac = 0;
   if (timeSuffixMatch) {
     // RT21-13: Reject invalid trailing times like "2025-07-01 99:99"!
-    if (parseExcelTimeString(timeSuffixMatch[2]!) === null) return null;
+    const tf = parseExcelTimeString(timeSuffixMatch[2]!);
+    if (tf === null) return null;
+    timeFrac = tf;
     datePart = timeSuffixMatch[1]!.trim();
   }
   const s = datePart;
@@ -12141,10 +12475,11 @@ function parseExcelDateValueString(raw: string): number | null {
     y = Number(m[3]!);
   }
   if (y === null || mo === null || d === null || mo < 1 || mo > 12 || d < 1 || y < 1900 || y > 9999) return null;
-  if (y === 1900 && mo === 2 && d === 29) return 60;
+  if (y === 1900 && mo === 2 && d === 29) return { dateSerial: 60, timeFrac };
   const maxD = daysInMonthExcel(y, mo);
   if (d > maxD) return null;
-  return ymdToExcelSerial(y, mo, d);
+  const serial = ymdToExcelSerial(y, mo, d);
+  return serial !== null ? { dateSerial: serial, timeFrac } : null;
 }
 
 /** RT20-13: Token-aware stripper removing OOXML `_xlfn._xlws.` / `_xlfn.` prefixes outside `"..."` and `'...'` literals. */
@@ -13205,14 +13540,16 @@ function findUtf8BytePos(needle: string, hay: string, startByte1: number, wildca
 
 // --- v3.5.0 Helper Suite (Round 25 Hardened): Excel 365 LAMBDA Invocation, ReDoS Guard, DBCS/SBCS & Holt-Winters FORECAST.ETS.* ---
 
-/** RT25-01 & RT26-01: Static catastrophic-backtracking (ReDoS) detector rejecting nested quantifiers (including `?`!), quantified alternations, backreferences & chained polynomial backtracking (`a*a*a*`, `.*.*.*`). */
+/** RT25-01, RT26-01 & RT29-01: Static catastrophic-backtracking (ReDoS) detector rejecting nested quantifiers, quantified alternations, chained unquantified alternations `(a|aa)(a|aa)...`, backreferences & chained polynomial backtracking. */
 function isUnsafeRegexPattern(pat: string): boolean {
-  const stack: Array<{ hasQuantifier: boolean; hasAlt: boolean; seqUnbounded: number }> = [
-    { hasQuantifier: false, hasAlt: false, seqUnbounded: 0 },
+  const stack: Array<{ hasQuantifier: boolean; hasAlt: boolean; altBranches: number; seqUnbounded: number }> = [
+    { hasQuantifier: false, hasAlt: false, altBranches: 1, seqUnbounded: 0 },
   ];
   let inClass = false;
   let i = 0;
   let totalUnbounded = 0;
+  let altGroupCount = 0;
+  let altBranchProduct = 1;
   while (i < pat.length) {
     const ch = pat[i]!;
     if (ch === "\\") {
@@ -13231,13 +13568,14 @@ function isUnsafeRegexPattern(pat: string): boolean {
       continue;
     }
     if (ch === "(") {
-      stack.push({ hasQuantifier: false, hasAlt: false, seqUnbounded: 0 });
+      stack.push({ hasQuantifier: false, hasAlt: false, altBranches: 1, seqUnbounded: 0 });
       i++;
       continue;
     }
     if (ch === "|") {
       const top = stack[stack.length - 1]!;
       top.hasAlt = true;
+      top.altBranches++;
       top.seqUnbounded = 0;
       i++;
       continue;
@@ -13249,6 +13587,12 @@ function isUnsafeRegexPattern(pat: string): boolean {
       }
       const grp = stack.pop()!;
       i++;
+      if (grp.hasAlt) {
+        // RT29-01: Bound total & multiplicative branching across sequential unquantified alternations (`(a|aa)^n`)!
+        altGroupCount++;
+        altBranchProduct *= grp.altBranches;
+        if (altGroupCount >= 6 || altBranchProduct > 256) return true;
+      }
       const next = pat[i];
       const isQuant = next === "+" || next === "*" || next === "{" || next === "?";
       // Reject any quantified group containing an inner quantifier (including `?` -> `(a?a?){14}`, `((a)?)+`) or alternation!
@@ -16456,6 +16800,10 @@ export function evaluateFormula(formula: string, ctx: EvalContext): EvalResult {
   // RT25-12: Uninvoked top-level LAMBDA returns #CALC! per Excel 365!
   if (res.status === "OK" && res.lambda) {
     return { status: "ERROR", errorCode: "#CALC!", reason: "LAMBDA must be invoked with arguments." };
+  }
+  // RT29-02: Propagate top-left matrixErrors["0,0"] so direct scalar cell evaluation NEVER swallows #DIV/0! / #REF! from FLATTEN / ARRAY_CONSTRAIN!
+  if (res.status === "OK" && res.matrixErrors?.["0,0"]) {
+    return { status: "ERROR", errorCode: res.matrixErrors["0,0"]! };
   }
   return res;
 }

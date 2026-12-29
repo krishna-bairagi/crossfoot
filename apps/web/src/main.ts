@@ -35,6 +35,7 @@ import {
   buildRevRecAuditMemoMarkdown,
   buildTaxProvisionMemoMarkdown,
   buildSbcAuditMemoMarkdown,
+  buildFixedAssetsMemoMarkdown,
   buildSaasAuditMemoMarkdown,
   buildSignOffLedgerCsv,
   buildValuationMemoMarkdown,
@@ -71,6 +72,7 @@ import {
   runRevRecAudit,
   runTaxProvisionAudit,
   runSbcAudit,
+  runFixedAssetsAudit,
   runSaasCohortAudit,
   runThreeStatementModelAudit,
   runValuationAudit,
@@ -99,6 +101,7 @@ import {
   type RevRecAuditReport,
   type TaxProvisionAuditReport,
   type SbcAuditReport,
+  type FixedAssetsAuditReport,
   type ReviewerSignOff,
   type RoundingMode,
   type SaasCohortAuditReport,
@@ -129,6 +132,7 @@ import {
   exportRevRecAuditXlsx,
   exportTaxProvisionAuditXlsx,
   exportSbcAuditXlsx,
+  exportFixedAssetsAuditXlsx,
   exportSaasCohortAuditXlsx,
   exportSensitivityXlsx,
   exportSurgicalAuditedXlsx,
@@ -248,6 +252,7 @@ interface StudioState {
   revRecReport: RevRecAuditReport | null;
   taxReport: TaxProvisionAuditReport | null;
   sbcReport: SbcAuditReport | null;
+  ppeReport: FixedAssetsAuditReport | null;
   dealRoomReport: DealRoomDiligenceReport | null;
   activeExcelRiskKind: string | null;
   excelRiskCursor: number;
@@ -310,6 +315,7 @@ const state: StudioState = {
   revRecReport: null,
   taxReport: null,
   sbcReport: null,
+  ppeReport: null,
   dealRoomReport: null,
   activeExcelRiskKind: null,
   excelRiskCursor: 0,
@@ -1445,6 +1451,12 @@ function recomputeReportAndRender(): void {
     recomputeAndRenderSbcPanel();
   } else {
     state.sbcReport = null;
+  }
+  const ppePanel = document.getElementById("ppe-panel");
+  if (ppePanel && !ppePanel.classList.contains("hidden")) {
+    recomputeAndRenderPpePanel();
+  } else {
+    state.ppeReport = null;
   }
   const drPanel = document.getElementById("dealroom-panel");
   if (drPanel && !drPanel.classList.contains("hidden")) {
@@ -4189,6 +4201,7 @@ function wireEvents(): void {
   wireRevRecPanelEvents();
   wireTaxPanelEvents();
   wireSbcPanelEvents();
+  wirePpePanelEvents();
   wireDealRoomPanelEvents();
   wireManualSnipDrag();
 }
@@ -4213,6 +4226,7 @@ function resetSensitivityAndRiskUi(): void {
   state.revRecReport = null;
   state.taxReport = null;
   state.sbcReport = null;
+  state.ppeReport = null;
   state.dealRoomReport = null;
   lastSensWorkbookFileName = "";
   const sensPanel = document.getElementById("sensitivity-panel");
@@ -4262,6 +4276,8 @@ function resetSensitivityAndRiskUi(): void {
   document.getElementById("open-tax-btn")?.setAttribute("aria-expanded", "false");
   document.getElementById("sbc-panel")?.classList.add("hidden");
   document.getElementById("open-sbc-btn")?.setAttribute("aria-expanded", "false");
+  document.getElementById("ppe-panel")?.classList.add("hidden");
+  document.getElementById("open-ppe-btn")?.setAttribute("aria-expanded", "false");
   document.getElementById("dealroom-panel")?.classList.add("hidden");
   document.getElementById("open-dealroom-btn")?.setAttribute("aria-expanded", "false");
   clearSensitivityOutputsDom();
@@ -7744,6 +7760,215 @@ function wireSbcPanelEvents(): void {
       }, 2000);
     } catch {
       showErrorBanner("Clipboard write blocked by browser — download SBC Audit .xlsx instead.");
+    }
+  });
+}
+
+// ── v3.9.0: Interactive ASC 360 / IAS 16 Fixed Assets (PP&E) & ASC 350 Intangibles Audit Drawer (ZERO innerHTML!) ──
+function recomputeAndRenderPpePanel(): void {
+  if (!state.pdfModel && !state.xlsxModel) return;
+  const matDollars = Number(state.materialityMicro) / Number(DECIMAL_SCALE);
+  const report = runFixedAssetsAudit(
+    { xlsxModel: state.xlsxModel ?? undefined, pdfModel: state.pdfModel ?? undefined },
+    { materiality: state.materialityMicro > 0n ? matDollars : undefined },
+  );
+  state.ppeReport = report;
+
+  const summaryEl = document.getElementById("ppe-summary");
+  const grid = document.getElementById("ppe-summary-grid");
+  const tbody = document.getElementById("ppe-checks-tbody");
+  const expBtn = document.getElementById("ppe-export-xlsx-btn") as HTMLButtonElement | null;
+  const copyBtn = document.getElementById("ppe-copy-md-btn") as HTMLButtonElement | null;
+  if (expBtn) expBtn.disabled = report.overallStatus === "INCOMPLETE";
+  if (copyBtn) copyBtn.disabled = report.overallStatus === "INCOMPLETE";
+
+  if (summaryEl) {
+    summaryEl.textContent =
+      report.overallStatus === "INCOMPLETE"
+        ? report.warnings[0] ?? "Load an ASC 360 / IAS 16 Fixed Assets (PP&E) or ASC 350 Intangibles rollforward workbook."
+        : `${report.currency} · ${report.overallStatus} · ${report.metrics.standardLabel} · ${report.passCount} Pass · ${report.warningCount} Warn · ${report.failCount} Fail`;
+  }
+
+  if (grid) {
+    clearChildren(grid);
+    const sym = report.currency === "EUR" ? "€" : report.currency === "GBP" ? "£" : "$";
+    const fmtM = (v?: number) => {
+      if (v === undefined) return "—";
+      const abs = Math.abs(v);
+      if (abs < 0.005) return `${sym}0.00`;
+      const sign = v < 0 ? "-" : "";
+      if (abs < 1000) return `${sign}${sym}${abs.toFixed(2)}`;
+      return `${sign}${sym}${Math.round(abs).toLocaleString("en-US")}`;
+    };
+    const m = report.metrics;
+    const cards: Array<{ name: string; status: "PASS" | "BREACH" | "AMBIGUOUS_ROUNDING"; badge: string; lines: string[] }> = [];
+
+    if (report.checks.some((c) => c.kind === "PPE_EVAL_ERROR")) {
+      const errCount = report.checks.filter((c) => c.kind === "PPE_EVAL_ERROR").length;
+      cards.push({
+        name: "Formula Evaluation Errors",
+        status: "BREACH",
+        badge: "BREAK",
+        lines: [`${errCount} cell(s) evaluated to Excel error — sign-off halted.`],
+      });
+    }
+    const ppeKinds = new Set(["PPE_GROSS_COST_ROLLFORWARD", "PPE_ACCUM_DEPR_ROLLFORWARD", "PPE_NET_BOOK_VALUE_PROOF", "PPE_USEFUL_LIFE_SL_PROOF"]);
+    if (m.latestGrossPpe !== undefined || m.latestNetPpe !== undefined || report.checks.some((c) => ppeKinds.has(c.kind))) {
+      const fail = report.checks.some((c) => ppeKinds.has(c.kind) && c.status === "FAIL");
+      const warn = !fail && report.checks.some((c) => ppeKinds.has(c.kind) && c.status === "WARNING");
+      cards.push({
+        name: `PP&E Rollforward (${m.latestPeriod ?? `${m.periodCount}p`})`,
+        status: fail ? "BREACH" : warn ? "AMBIGUOUS_ROUNDING" : "PASS",
+        badge: fail ? "BREAK" : warn ? "REVIEW" : "TIED",
+        lines: [
+          `Ending Gross PP&E: ${fmtM(m.latestGrossPpe)}`,
+          `Ending Accum Depr: ${fmtM(m.latestAccumDepr)}`,
+          `Ending Net PP&E (NBV): ${fmtM(m.latestNetPpe)}`,
+        ],
+      });
+    }
+    // RT29-07: Reflect Disposal, Straight-Line Useful Life, AND Negative CapEx failures/warnings in this card!
+    const capDeprCheck = (c: (typeof report.checks)[number]) =>
+      c.kind === "PPE_DISPOSAL_GAIN_LOSS_PROOF" ||
+      c.kind === "PPE_USEFUL_LIFE_SL_PROOF" ||
+      (c.kind === "PPE_GROSS_COST_ROLLFORWARD" && /Negative CapEx/i.test(c.title));
+    if (m.latestCapex !== undefined || m.latestDeprExpense !== undefined || m.latestDisposalGainLoss !== undefined || report.checks.some(capDeprCheck)) {
+      const fail = report.checks.some((c) => capDeprCheck(c) && c.status === "FAIL");
+      const warn = !fail && report.checks.some((c) => capDeprCheck(c) && c.status === "WARNING");
+      cards.push({
+        name: "CapEx, Depreciation & Disposals",
+        status: fail ? "BREACH" : warn ? "AMBIGUOUS_ROUNDING" : "PASS",
+        badge: fail ? "BREAK" : warn ? "REVIEW" : "TIED",
+        lines: [
+          `CapEx / Depr: ${fmtM(m.latestCapex)} · ${fmtM(m.latestDeprExpense)}`,
+          `Disposal Gain/(Loss): ${fmtM(m.latestDisposalGainLoss)}`,
+          `Implied Rem Life: ${m.latestImpliedRemainingLifeYears !== undefined ? `${m.latestImpliedRemainingLifeYears.toFixed(1)} yrs` : "—"}`,
+        ],
+      });
+    }
+    if (m.latestNetIntangibles !== undefined || m.latestAmortExpense !== undefined || report.checks.some((c) => c.kind === "INTANGIBLES_ROLLFORWARD")) {
+      const fail = report.checks.some((c) => c.kind === "INTANGIBLES_ROLLFORWARD" && c.status === "FAIL");
+      cards.push({
+        name: "ASC 350 / IAS 38 Intangibles",
+        status: fail ? "BREACH" : "PASS",
+        badge: fail ? "BREAK" : "TIED",
+        lines: [
+          `Ending Net Intangibles: ${fmtM(m.latestNetIntangibles)}`,
+          `Amortization Expense: ${fmtM(m.latestAmortExpense)}`,
+        ],
+      });
+    }
+    for (const c of cards) {
+      const card = el("div", `cov-card cov-${c.status}`);
+      const head = el("div", "cov-card-head");
+      head.appendChild(el("span", "cov-name", c.name));
+      const pillClass =
+        c.status === "BREACH"
+          ? "sev-pill sev-pill-RED"
+          : c.status === "AMBIGUOUS_ROUNDING"
+            ? "sev-pill sev-pill-AMBER"
+            : "sev-pill sev-pill-GREEN";
+      head.appendChild(el("span", pillClass, c.badge));
+      card.appendChild(head);
+      for (const l of c.lines) card.appendChild(el("div", "cov-detail mono-sm", l));
+      grid.appendChild(card);
+    }
+    for (const w of report.warnings) grid.appendChild(el("div", "rollover-item", `⚠ ${w}`));
+  }
+
+  if (tbody) {
+    clearChildren(tbody);
+    if (report.checks.length === 0) {
+      const tr = el("tr");
+      const td = el("td", "mono-sm", "No ASC 360 / IAS 16 Fixed Assets or ASC 350 Intangibles checks triggered for this workbook.");
+      td.colSpan = 6;
+      tr.appendChild(td);
+      tbody.appendChild(tr);
+      return;
+    }
+    for (const c of report.checks) {
+      const tr = el("tr");
+      tr.appendChild(el("td", "mono-sm", c.id));
+      const titleTd = el("td");
+      titleTd.appendChild(el("strong", undefined, c.title));
+      titleTd.appendChild(el("div", "mono-sm", c.detail));
+      tr.appendChild(titleTd);
+      tr.appendChild(el("td", "mono-sm", c.formattedExpected ?? "—"));
+      tr.appendChild(el("td", "mono-sm", c.formattedActual ?? "—"));
+      const refsTd = el("td", "mono-sm");
+      if (c.refs.length === 0) {
+        refsTd.textContent = "—";
+      } else {
+        for (const r of c.refs) {
+          const btn = el("button", "mini-btn", `${r.sheet}!${r.address}`);
+          btn.type = "button";
+          btn.addEventListener("click", () => jumpToWorkbookCell(r.sheet, r.address));
+          refsTd.appendChild(btn);
+        }
+      }
+      tr.appendChild(refsTd);
+      const pillCls =
+        c.status === "FAIL" ? "sev-pill sev-pill-RED" : c.status === "WARNING" ? "sev-pill sev-pill-AMBER" : "sev-pill sev-pill-GREEN";
+      const stTd = el("td");
+      stTd.appendChild(el("span", pillCls, c.status));
+      tr.appendChild(stTd);
+      tbody.appendChild(tr);
+    }
+  }
+}
+
+function wirePpePanelEvents(): void {
+  const openBtn = document.getElementById("open-ppe-btn");
+  const closeBtn = document.getElementById("close-ppe-btn");
+  const panel = document.getElementById("ppe-panel");
+  const exportXlsxBtn = document.getElementById("ppe-export-xlsx-btn");
+  const copyMdBtn = document.getElementById("ppe-copy-md-btn");
+  let copyTimer: ReturnType<typeof setTimeout> | null = null;
+
+  openBtn?.addEventListener("click", () => {
+    if (!panel || (!state.pdfModel && !state.xlsxModel)) return;
+    if (!panel.classList.contains("hidden")) {
+      panel.classList.add("hidden");
+      openBtn.setAttribute("aria-expanded", "false");
+      return;
+    }
+    panel.classList.remove("hidden");
+    openBtn.setAttribute("aria-expanded", "true");
+    recomputeAndRenderPpePanel();
+    panel.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  });
+  closeBtn?.addEventListener("click", () => {
+    panel?.classList.add("hidden");
+    openBtn?.setAttribute("aria-expanded", "false");
+  });
+  exportXlsxBtn?.addEventListener("click", () => {
+    if (!state.ppeReport) recomputeAndRenderPpePanel();
+    if (!state.ppeReport || state.ppeReport.overallStatus === "INCOMPLETE") return;
+    try {
+      const bytes = exportFixedAssetsAuditXlsx(state.ppeReport, state.engagement);
+      const base = state.ppeReport.sourceName.replace(/[^A-Za-z0-9._-]+/g, "_").slice(0, 48);
+      triggerDownload(
+        bytes,
+        `Crossfoot_PPE_ASC360_${base}.xlsx`,
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      );
+    } catch (err) {
+      showErrorBanner(`PP&E Audit .xlsx export failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  });
+  copyMdBtn?.addEventListener("click", async () => {
+    if (!state.ppeReport) recomputeAndRenderPpePanel();
+    if (!state.ppeReport || state.ppeReport.overallStatus === "INCOMPLETE") return;
+    const md = buildFixedAssetsMemoMarkdown(state.ppeReport, state.engagement).replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, "?");
+    try {
+      await navigator.clipboard.writeText(md);
+      copyMdBtn.textContent = "Copied Memo ✓";
+      if (copyTimer) clearTimeout(copyTimer);
+      copyTimer = setTimeout(() => {
+        copyMdBtn.textContent = "Copy PP&E Memo";
+      }, 2000);
+    } catch {
+      showErrorBanner("Clipboard write blocked by browser — download PP&E Audit .xlsx instead.");
     }
   });
 }

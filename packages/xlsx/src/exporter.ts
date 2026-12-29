@@ -26,6 +26,7 @@ import {
   type RevRecAuditReport,
   type TaxProvisionAuditReport,
   type SbcAuditReport,
+  type FixedAssetsAuditReport,
   type SaasCohortAuditReport,
   type EngagementMetadata,
   type ForensicAuditReport,
@@ -2367,5 +2368,145 @@ export function exportSbcAuditXlsx(
   return buildCleanXlsxBytes([
     { name: "_Crossfoot_SBC_Audit", rows: auditRows },
     { name: "_Crossfoot_SBC_Schedule", rows: scheduleRows },
+  ]);
+}
+
+/** v3.9.0: Export ASC 360 / IAS 16 Fixed Assets (PP&E) & ASC 350 Intangibles Audit `.xlsx` with live `=COUNTIF`! */
+export function exportFixedAssetsAuditXlsx(
+  report: FixedAssetsAuditReport,
+  engagement?: EngagementMetadata,
+): Uint8Array {
+  const clip = (s: string) => (s.length > 32000 ? `${s.slice(0, 31997)}...` : s);
+  const checkRows: SimpleSheetInput["rows"] = report.checks.map((c) => [
+    clip(c.id),
+    clip(c.kind),
+    clip(c.period ?? "—"),
+    clip(c.title),
+    clip(c.formattedExpected ?? "—"),
+    clip(c.formattedActual ?? "—"),
+    c.status,
+    clip(c.refs.map((r) => `${r.sheet}!${r.address}`).join(", ")),
+    clip(c.detail),
+  ]);
+  const lastCheckRow = 4 + checkRows.length;
+
+  const auditRows: SimpleSheetInput["rows"] = [
+    [
+      "Crossfoot ASC 360 / IAS 16 Fixed Assets (PP&E) & ASC 350 Intangibles Audit",
+      clip(engagement?.clientName ?? report.sourceName),
+      report.metrics.standardLabel,
+      report.currency,
+      report.overallStatus,
+      report.evaluatedAtIso,
+    ],
+    [
+      "Passed Checks",
+      lastCheckRow >= 5 ? { formula: `=COUNTIF(G5:G${lastCheckRow},"PASS")`, cachedValue: report.passCount } : 0,
+      "Warnings",
+      lastCheckRow >= 5 ? { formula: `=COUNTIF(G5:G${lastCheckRow},"WARNING")`, cachedValue: report.warningCount } : 0,
+      "Failed Checks",
+      lastCheckRow >= 5 ? { formula: `=COUNTIF(G5:G${lastCheckRow},"FAIL")`, cachedValue: report.failCount } : 0,
+    ],
+    [],
+    ["ID", "Kind", "Period", "Check", "Expected", "Actual", "Status", "Cells", "Detail"],
+    ...checkRows,
+    ...(report.warnings.length > 0 ? [[], ["Warnings"], ...report.warnings.map((w) => [clip(w)])] : []),
+  ];
+
+  // RT29-13: Preserve fractional decimals when non-integer USD amounts exist, AND export ALL 35 extracted rollforward columns!
+  const numCell = (v?: number) =>
+    v !== undefined
+      ? report.currency === "USD" && Math.abs(v - Math.round(v)) < 1e-6
+        ? { value: v, styleIdx: 1 }
+        : v
+      : null;
+  const plainNum = (v?: number) => (v !== undefined ? v : null);
+
+  const scheduleRows: SimpleSheetInput["rows"] = [
+    [
+      "ASC 360 / IAS 16 PP&E & ASC 350 Intangibles Rollforward Schedule",
+      clip(engagement?.clientName ?? report.sourceName),
+      report.currency,
+    ],
+    [],
+    [
+      "Period",
+      "Beg Gross PP&E",
+      "CapEx / Additions",
+      "Acquisitions PP&E",
+      "CIP Transfers",
+      "Disposals Gross",
+      "FX/Reclass Gross",
+      "End Gross PP&E",
+      "Beg Accum Depr",
+      "Depreciation Expense",
+      "Disposals Accum Depr",
+      "PP&E Impairment",
+      "FX/Reclass Accum",
+      "End Accum Depr",
+      "Beg Net PP&E",
+      "End Net PP&E",
+      "Disposal Proceeds",
+      "Disposal NBV",
+      "Gain/(Loss) on Disposal",
+      "Useful Life (Yrs)",
+      "Salvage Value",
+      "Depreciable Base",
+      "Beg Gross Intangibles",
+      "Additions Intangibles",
+      "Disposals Gross Intangibles",
+      "FX/Reclass Gross Intangibles",
+      "End Gross Intangibles",
+      "Beg Accum Amort",
+      "Amortization Expense",
+      "Disposals Accum Amort",
+      "Intangibles Impairment",
+      "FX/Reclass Accum Amort",
+      "End Accum Amort",
+      "Beg Net Intangibles",
+      "End Net Intangibles",
+    ],
+    ...report.schedule.map((s) => [
+      clip(s.period),
+      numCell(s.begGrossPpe),
+      numCell(s.capexAdditions),
+      numCell(s.acquisitionsPpe),
+      numCell(s.cipTransfers),
+      numCell(s.disposalsGrossPpe),
+      numCell(s.fxReclassGrossPpe),
+      numCell(s.endGrossPpe),
+      numCell(s.begAccumDepr),
+      numCell(s.deprExpense),
+      numCell(s.disposalsAccumDepr),
+      numCell(s.impairmentPpe),
+      numCell(s.fxReclassAccumDepr),
+      numCell(s.endAccumDepr),
+      numCell(s.begNetPpe),
+      numCell(s.endNetPpe),
+      numCell(s.disposalProceeds),
+      numCell(s.disposalNbv),
+      numCell(s.disposalGainLoss),
+      plainNum(s.usefulLifeYears),
+      numCell(s.salvageValue),
+      numCell(s.depreciableBase),
+      numCell(s.begGrossIntangibles),
+      numCell(s.additionsIntangibles),
+      numCell(s.disposalsGrossIntangibles),
+      numCell(s.fxReclassGrossIntangibles),
+      numCell(s.endGrossIntangibles),
+      numCell(s.begAccumAmort),
+      numCell(s.amortExpense),
+      numCell(s.disposalsAccumAmort),
+      numCell(s.impairmentIntangibles),
+      numCell(s.fxReclassAccumAmort),
+      numCell(s.endAccumAmort),
+      numCell(s.begNetIntangibles),
+      numCell(s.endNetIntangibles),
+    ]),
+  ];
+
+  return buildCleanXlsxBytes([
+    { name: "_Crossfoot_PPE_Audit", rows: auditRows },
+    { name: "_Crossfoot_PPE_Schedule", rows: scheduleRows },
   ]);
 }
