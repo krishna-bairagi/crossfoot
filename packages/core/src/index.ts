@@ -39,4 +39,5 @@ export * from "./equityAudit.ts";
 export * from "./fairValueAudit.ts";
 export * from "./debtAmortAudit.ts";
 export * from "./discontinuedOpsAudit.ts";
+export * from "./convertibleDebtAudit.ts";
 export * from "./dealRoom.ts";

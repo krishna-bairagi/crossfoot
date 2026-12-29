@@ -40,6 +40,7 @@ import {
   type FairValueAuditReport,
   type DebtAmortAuditReport,
   type DiscOpsAuditReport,
+  type ConvertibleDebtAuditReport,
   type SaasCohortAuditReport,
   type EngagementMetadata,
   type ForensicAuditReport,
@@ -4266,5 +4267,152 @@ export function exportDiscontinuedOpsAuditXlsx(
   return buildCleanXlsxBytes([
     { name: "_Crossfoot_DiscOps_Audit", rows: auditRows },
     { name: "_Crossfoot_DiscOps_Sched", rows: schedRows },
+  ]);
+}
+
+/**
+ * v5.3.0: Export ASC 470-20 / ASU 2020-06 / IAS 32 Convertible Debt & If-Converted Diluted EPS Audit Workbook
+ * (2-tab workpaper: `_Crossfoot_ConvDebt_Audit`, `_Crossfoot_ConvDebt_Sched`, live `=COUNTIF` summary!).
+ */
+export function exportConvertibleDebtAuditXlsx(
+  report: ConvertibleDebtAuditReport,
+  engagement?: EngagementMetadata,
+): Uint8Array {
+  const clip = (s: string) => s.replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, "").slice(0, 32000);
+  const checkRows: SimpleSheetInput["rows"] = report.checks.map((c) => [
+    clip(c.id),
+    clip(c.kind),
+    clip(c.period ?? "—"),
+    clip(c.title),
+    clip(c.formattedExpected ?? "—"),
+    clip(c.formattedActual ?? "—"),
+    c.status,
+    clip(c.refs.map((r) => `${r.sheet}!${r.address}`).join(", ")),
+    clip(c.detail),
+  ]);
+  const lastCheckRow = 4 + checkRows.length;
+  const auditRows: SimpleSheetInput["rows"] = [
+    [
+      "Crossfoot ASC 470-20 / ASU 2020-06 / IAS 32 Convertible Debt & If-Converted EPS Audit",
+      clip(engagement?.clientName ?? report.sourceName),
+      `Engine v${CROSSFOOT_VERSION}`,
+      report.metrics.standardLabel,
+      report.overallStatus,
+      report.currency,
+      clip(engagement?.engagementPeriod ?? ""),
+    ],
+    [
+      "Passed Checks",
+      lastCheckRow >= 5 ? { formula: `=COUNTIF(G5:G${lastCheckRow},"PASS")`, cachedValue: report.passCount } : 0,
+      "Warnings",
+      lastCheckRow >= 5 ? { formula: `=COUNTIF(G5:G${lastCheckRow},"WARNING")`, cachedValue: report.warningCount } : 0,
+      "Failed Checks",
+      lastCheckRow >= 5 ? { formula: `=COUNTIF(G5:G${lastCheckRow},"FAIL")`, cachedValue: report.failCount } : 0,
+    ],
+    [],
+    ["ID", "Kind", "Period", "Check", "Expected", "Actual", "Status", "Cells", "Detail"],
+    ...checkRows,
+    ...(report.warnings.length > 0 ? [[], ["Warnings"], ...report.warnings.map((w) => [clip(w)])] : []),
+  ];
+
+  const numCell = (v?: number, rowCcy = report.currency) =>
+    v !== undefined
+      ? rowCcy === "USD"
+        ? Math.abs(v - Math.round(v)) < 1e-6
+          ? { value: v, styleIdx: 1 }
+          : { value: v, styleIdx: 7 }
+        : { value: v, styleIdx: 5 }
+      : null;
+  const pxCell = (v?: number, rowCcy = report.currency) =>
+    v !== undefined ? { value: v, styleIdx: rowCcy === "USD" ? 7 : 5 } : null;
+  const pctCell = (v?: number) => (v !== undefined ? { value: v, styleIdx: 4 } : null);
+  const shCell = (v?: number) => (v !== undefined ? { value: v, styleIdx: 5 } : null);
+
+  const schedRows: SimpleSheetInput["rows"] = [
+    [
+      "ASC 470-20 / ASU 2020-06 / IAS 32 Convertible Debt, If-Converted EPS & Capped Call Schedule",
+      clip(engagement?.clientName ?? report.sourceName),
+      report.currency,
+    ],
+    [],
+    [
+      "Sheet",
+      "Period / Tranche",
+      "Currency",
+      "Principal Face",
+      "Conversion Price",
+      "Conversion Ratio",
+      "Conversion Shares",
+      "Stock Price",
+      "Ref Stock Price",
+      "Conversion Value (Parity)",
+      "Conversion Premium %",
+      "Pre-Tax Conv Interest",
+      "Tax Rate",
+      "After-Tax Int Add-Back",
+      "NI Available to Common",
+      "Adj Diluted NI",
+      "Basic Shares",
+      "Other Dilutive Shares",
+      "Adj Diluted Shares",
+      "Basic EPS",
+      "Diluted EPS",
+      "Incremental EPS",
+      "Liability Component",
+      "Equity Component",
+      "Unamortized Discount",
+      "Unamortized DIC",
+      "Net Carrying Value",
+      "Capped Call Cap",
+      "Capped Call Offset Shares",
+      "Bond Hedge Cost",
+      "Warrant Proceeds",
+      "Net Call Spread Cost",
+      "Induced Total FV",
+      "Induced Orig FV",
+      "Induced Conv Expense",
+    ],
+    ...report.schedule.map((s) => [
+      clip(s.sheet),
+      clip(s.period),
+      s.currency,
+      numCell(s.principalFace, s.currency),
+      pxCell(s.conversionPrice, s.currency),
+      s.conversionRatio !== undefined ? s.conversionRatio : null,
+      shCell(s.conversionShares),
+      pxCell(s.currentStockPrice, s.currency),
+      pxCell(s.referenceStockPrice, s.currency),
+      numCell(s.conversionValue, s.currency),
+      pctCell(s.conversionPremiumPct),
+      numCell(s.preTaxConvInterest, s.currency),
+      pctCell(s.taxRate),
+      numCell(s.afterTaxIntAddBack, s.currency),
+      numCell(s.netIncomeCommon, s.currency),
+      numCell(s.adjDilutedNetIncome, s.currency),
+      shCell(s.basicShares),
+      shCell(s.otherDilutiveShares),
+      shCell(s.adjDilutedShares),
+      pxCell(s.basicEps, s.currency),
+      pxCell(s.dilutedEps, s.currency),
+      pxCell(s.incrementalEps, s.currency),
+      numCell(s.liabilityComponent, s.currency),
+      numCell(s.equityComponent, s.currency),
+      numCell(s.unamortizedDiscount, s.currency),
+      numCell(s.unamortizedDic, s.currency),
+      numCell(s.netCarryingValue, s.currency),
+      pxCell(s.cappedCallCapPrice, s.currency),
+      shCell(s.cappedCallOffsetShares),
+      numCell(s.bondHedgeCost, s.currency),
+      numCell(s.warrantProceeds, s.currency),
+      numCell(s.netCallSpreadCost, s.currency),
+      numCell(s.inducedTotalFv, s.currency),
+      numCell(s.inducedOrigFv, s.currency),
+      numCell(s.inducedConvExpense, s.currency),
+    ]),
+  ];
+
+  return buildCleanXlsxBytes([
+    { name: "_Crossfoot_ConvDebt_Audit", rows: auditRows },
+    { name: "_Crossfoot_ConvDebt_Sched", rows: schedRows },
   ]);
 }

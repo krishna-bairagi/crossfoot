@@ -764,6 +764,17 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
             ["IMTAN_1_1I_RE", { formula: '=IMREAL(IMTAN("1+1i"))' }],
             ["IMSINH_1_2I_RE", { formula: '=IMREAL(IMSINH("1+2i"))' }],
             ["IMCOSH_1_2I_RE", { formula: '=IMREAL(IMCOSH("1+2i"))' }],
+            // v5.3.0 (660 CANONICAL FNS -> 660/660 LIVE CALC ROWS!!): +10 Non-Duplicate Live LibreOffice Calc rows (DOLLARDE/FR 32nds, IMCOT/CSC/SEC/CSCH/SECH complex, TINV, ERFC.PRECISE)!
+            ["DOLLARDE_32ND", { formula: "=DOLLARDE(1.08,32)" }],
+            ["DOLLARFR_32ND", { formula: "=DOLLARFR(1.25,32)" }],
+            ["DOLLARDE_UST_10216", { formula: "=DOLLARDE(102.16,32)" }],
+            ["IMCOT_1_1I_RE", { formula: '=IMREAL(IMCOT("1+1i"))' }],
+            ["IMCSC_1_1I_RE", { formula: '=IMREAL(IMCSC("1+1i"))' }],
+            ["IMSEC_1_1I_RE", { formula: '=IMREAL(IMSEC("1+1i"))' }],
+            ["IMCSCH_1_1I_RE", { formula: '=IMREAL(IMCSCH("1+1i"))' }],
+            ["IMSECH_1_1I_RE", { formula: '=IMREAL(IMSECH("1+1i"))' }],
+            ["TINV_002_12", { formula: "=TINV(0.02,12)" }],
+            ["ERFC_PRECISE_15", { formula: "=ERFC.PRECISE(1.5)" }],
           ],
         },
       ]);
@@ -1486,6 +1497,17 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
         649: Math.sin(2) / (Math.cos(2) + Math.cosh(2)), // IMREAL(IMTAN("1+1i"))
         650: Math.sinh(1) * Math.cos(2), // IMREAL(IMSINH("1+2i"))
         651: Math.cosh(1) * Math.cos(2), // IMREAL(IMCOSH("1+2i"))
+        // v5.3.0 (660 CANONICAL FNS! 650 -> 660/660 LIVE CALC ROWS!!)
+        652: 1.25, // DOLLARDE(1.08, 32)
+        653: 1.08, // DOLLARFR(1.25, 32)
+        654: 102.5, // DOLLARDE(102.16, 32) UST 32nds quote
+        655: Math.sin(2) / (Math.cosh(2) - Math.cos(2)), // IMREAL(IMCOT("1+1i"))
+        656: (2 * Math.sin(1) * Math.cosh(1)) / (Math.cosh(2) - Math.cos(2)), // IMREAL(IMCSC("1+1i"))
+        657: (2 * Math.cos(1) * Math.cosh(1)) / (Math.cosh(2) + Math.cos(2)), // IMREAL(IMSEC("1+1i"))
+        658: (2 * Math.sinh(1) * Math.cos(1)) / (Math.cosh(2) - Math.cos(2)), // IMREAL(IMCSCH("1+1i"))
+        659: (2 * Math.cosh(1) * Math.cos(1)) / (Math.cosh(2) + Math.cos(2)), // IMREAL(IMSECH("1+1i"))
+        660: 2.6809979931209162, // TINV(0.02, 12) (RT43-21 distinct from B242!)
+        661: 0.033894853524689274, // ERFC.PRECISE(1.5) (RT43-21 distinct from B579!)
       };
 
       const parsedLocal = await parseXlsxBytes(rawBytes, "local.xlsx");
@@ -1541,7 +1563,7 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
         expect(existsSync(loOutPath)).toBe(true);
         const parsedLo = await parseXlsxBytes(new Uint8Array(readFileSync(loOutPath)), "lo_recalc.xlsx");
         const modelSheet = parsedLo.sheets.find((s) => s.name === "Model")!;
-        // Verify EVERY SINGLE ONE of the 650 oracle rows (B2..B651) against REAL LibreOffice Calc!
+        // Verify EVERY SINGLE ONE of the 660 oracle rows (B2..B661) against REAL LibreOffice Calc!
         for (const rowStr of Object.keys(expectedByRow)) {
           const r = Number(rowStr);
           const cell = modelSheet.cells.get(`B${r}`)!;

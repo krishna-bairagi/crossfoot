@@ -49,6 +49,7 @@ import {
   buildFairValueAuditMemoMarkdown,
   buildDebtAmortAuditMemoMarkdown,
   buildDiscontinuedOpsAuditMemoMarkdown,
+  buildConvertibleDebtAuditMemoMarkdown,
   buildSaasAuditMemoMarkdown,
   buildSignOffLedgerCsv,
   buildValuationMemoMarkdown,
@@ -99,6 +100,7 @@ import {
   runFairValueAudit,
   runDebtAmortAudit,
   runDiscontinuedOpsAudit,
+  runConvertibleDebtAudit,
   runSaasCohortAudit,
   runThreeStatementModelAudit,
   runValuationAudit,
@@ -141,6 +143,7 @@ import {
   type FairValueAuditReport,
   type DebtAmortAuditReport,
   type DiscOpsAuditReport,
+  type ConvertibleDebtAuditReport,
   type ReviewerSignOff,
   type RoundingMode,
   type SaasCohortAuditReport,
@@ -185,6 +188,7 @@ import {
   exportFairValueAuditXlsx,
   exportDebtAmortAuditXlsx,
   exportDiscontinuedOpsAuditXlsx,
+  exportConvertibleDebtAuditXlsx,
   exportSaasCohortAuditXlsx,
   exportSensitivityXlsx,
   exportSurgicalAuditedXlsx,
@@ -318,6 +322,7 @@ interface StudioState {
   fairValueReport: FairValueAuditReport | null;
   debtAmortReport: DebtAmortAuditReport | null;
   discOpsReport: DiscOpsAuditReport | null;
+  convertibleReport: ConvertibleDebtAuditReport | null;
   dealRoomReport: DealRoomDiligenceReport | null;
   activeExcelRiskKind: string | null;
   excelRiskCursor: number;
@@ -394,6 +399,7 @@ const state: StudioState = {
   fairValueReport: null,
   debtAmortReport: null,
   discOpsReport: null,
+  convertibleReport: null,
   dealRoomReport: null,
   activeExcelRiskKind: null,
   excelRiskCursor: 0,
@@ -1613,6 +1619,12 @@ function recomputeReportAndRender(): void {
     recomputeAndRenderDiscOpsPanel();
   } else {
     state.discOpsReport = null;
+  }
+  const convPanel = document.getElementById("convertible-panel");
+  if (convPanel && !convPanel.classList.contains("hidden")) {
+    recomputeAndRenderConvertiblePanel();
+  } else {
+    state.convertibleReport = null;
   }
   const drPanel = document.getElementById("dealroom-panel");
   if (drPanel && !drPanel.classList.contains("hidden")) {
@@ -4371,6 +4383,7 @@ function wireEvents(): void {
   wireFairValuePanelEvents();
   wireEirPanelEvents();
   wireDiscOpsPanelEvents();
+  wireConvertiblePanelEvents();
   wireDealRoomPanelEvents();
   wireManualSnipDrag();
 }
@@ -4409,6 +4422,7 @@ function resetSensitivityAndRiskUi(): void {
   state.fairValueReport = null;
   state.debtAmortReport = null;
   state.discOpsReport = null;
+  state.convertibleReport = null;
   state.dealRoomReport = null;
   lastSensWorkbookFileName = "";
   const sensPanel = document.getElementById("sensitivity-panel");
@@ -4520,6 +4534,18 @@ function resetSensitivityAndRiskUi(): void {
   if (discGrid) clearChildren(discGrid);
   const discTbody = document.getElementById("discops-checks-tbody");
   if (discTbody) clearChildren(discTbody);
+  document.getElementById("convertible-panel")?.classList.add("hidden");
+  document.getElementById("open-convertible-btn")?.setAttribute("aria-expanded", "false");
+  const convSummary = document.getElementById("convertible-summary");
+  if (convSummary) convSummary.textContent = "";
+  const convExpBtn = document.getElementById("convertible-export-xlsx-btn") as HTMLButtonElement | null;
+  if (convExpBtn) convExpBtn.disabled = true;
+  const convCopyBtn = document.getElementById("convertible-copy-md-btn") as HTMLButtonElement | null;
+  if (convCopyBtn) convCopyBtn.disabled = true;
+  const convGrid = document.getElementById("convertible-summary-grid");
+  if (convGrid) clearChildren(convGrid);
+  const convTbody = document.getElementById("convertible-checks-tbody");
+  if (convTbody) clearChildren(convTbody);
   document.getElementById("dealroom-panel")?.classList.add("hidden");
   document.getElementById("open-dealroom-btn")?.setAttribute("aria-expanded", "false");
   clearSensitivityOutputsDom();
@@ -11191,6 +11217,240 @@ function wireDiscOpsPanelEvents(): void {
       }, 2000);
     } catch {
       showErrorBanner("Clipboard write blocked by browser — download Disc Ops Audit .xlsx instead.");
+    }
+  });
+}
+
+// ── v5.3.0: Interactive ASC 470-20 / ASU 2020-06 / IAS 32 Convertible Debt & If-Converted EPS Drawer (ZERO innerHTML!) ──
+function recomputeAndRenderConvertiblePanel(): void {
+  if (!state.pdfModel && !state.xlsxModel) return;
+  const matDollars = Number(state.materialityMicro) / Number(DECIMAL_SCALE);
+  const report = runConvertibleDebtAudit(
+    { xlsxModel: state.xlsxModel ?? undefined, pdfModel: state.pdfModel ?? undefined },
+    { materiality: state.materialityMicro > 0n ? matDollars : undefined },
+  );
+  state.convertibleReport = report;
+
+  const summaryEl = document.getElementById("convertible-summary");
+  const grid = document.getElementById("convertible-summary-grid");
+  const tbody = document.getElementById("convertible-checks-tbody");
+  const expBtn = document.getElementById("convertible-export-xlsx-btn") as HTMLButtonElement | null;
+  const copyBtn = document.getElementById("convertible-copy-md-btn") as HTMLButtonElement | null;
+  if (expBtn) expBtn.disabled = report.overallStatus === "INCOMPLETE";
+  if (copyBtn) copyBtn.disabled = report.overallStatus === "INCOMPLETE";
+
+  if (summaryEl) {
+    summaryEl.textContent =
+      report.overallStatus === "INCOMPLETE"
+        ? report.warnings[0] ?? "Load an ASC 470-20 / ASU 2020-06 / IAS 32 Convertible Debt, If-Converted EPS, or Capped Call workbook."
+        : `${report.currency} · ${report.overallStatus} · ${report.metrics.standardLabel} · ${report.passCount} Pass · ${report.warningCount} Warn · ${report.failCount} Fail`;
+  }
+
+  if (grid) {
+    clearChildren(grid);
+    const ccySym = (ccy: string) =>
+      ccy === "EUR"
+        ? "€"
+        : ccy === "GBP"
+          ? "£"
+          : ccy === "JPY"
+            ? "¥"
+            : ccy === "CHF"
+              ? "CHF "
+              : ccy === "CAD"
+                ? "C$"
+                : ccy === "AUD"
+                  ? "A$"
+                  : ccy === "HKD"
+                    ? "HK$"
+                    : ccy === "SGD"
+                      ? "S$"
+                      : ccy === "NZD"
+                        ? "NZ$"
+                        : ccy === "MXN"
+                          ? "MX$"
+                          : ccy === "BRL"
+                            ? "R$"
+                            : "$";
+    const fmtM = (v?: number, ccy = report.currency) => {
+      if (v === undefined) return "—";
+      const sym = ccySym(ccy);
+      const abs = Math.abs(v);
+      if (abs < 0.005) return `${sym}0.00`;
+      const sign = v < 0 ? "-" : "";
+      if (abs >= 1e9) return `${sign}${sym}${(abs / 1e9).toFixed(2)}B`;
+      if (abs >= 1e6) return `${sign}${sym}${(abs / 1e6).toFixed(2)}M`;
+      return `${sign}${sym}${abs.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+    };
+    const m = report.metrics;
+    const cards: Array<{ name: string; status: "PASS" | "BREACH" | "AMBIGUOUS_ROUNDING"; badge: string; lines: string[] }> = [];
+
+    if (report.checks.some((c) => c.kind === "CONV_EVAL_ERROR")) {
+      const errCount = report.checks.filter((c) => c.kind === "CONV_EVAL_ERROR").length;
+      cards.push({
+        name: "Formula Evaluation Errors",
+        status: "BREACH",
+        badge: "BREAK",
+        lines: [`${errCount} cell(s) evaluated to Excel error — sign-off halted.`],
+      });
+    }
+    const termChecks = report.checks.filter((c) => c.kind === "CONV_CONVERSION_TERMS_PROOF" || c.kind === "CONV_MONEYNESS_WATCH");
+    if (termChecks.length > 0 || m.latestPrincipalFace !== undefined) {
+      const fail = termChecks.some((c) => c.status === "FAIL");
+      const warn = !fail && termChecks.some((c) => c.status === "WARNING");
+      cards.push({
+        name: "Conversion Terms, Ratio & Parity",
+        status: fail ? "BREACH" : warn ? "AMBIGUOUS_ROUNDING" : "PASS",
+        badge: fail ? "BREAK" : warn ? "REVIEW" : "TIED",
+        lines: [
+          `Principal Face: ${fmtM(m.latestPrincipalFace, m.latestPrincipalCurrency)}`,
+          `Conv Price: ${m.latestConversionPrice !== undefined ? fmtM(m.latestConversionPrice, m.latestConversionPriceCurrency ?? report.currency) : "—"}`,
+        ],
+      });
+    }
+    const epsChecks = report.checks.filter((c) => c.kind === "CONV_IF_CONVERTED_EPS_PROOF");
+    if (epsChecks.length > 0 || m.latestDilutedEps !== undefined) {
+      const fail = epsChecks.some((c) => c.status === "FAIL");
+      const warn = !fail && epsChecks.some((c) => c.status === "WARNING");
+      cards.push({
+        name: "ASU 2020-06 If-Converted Diluted EPS",
+        status: fail ? "BREACH" : warn ? "AMBIGUOUS_ROUNDING" : "PASS",
+        badge: fail ? "BREAK" : warn ? "REVIEW" : "TIED",
+        lines: [
+          `Diluted EPS: ${m.latestDilutedEps !== undefined ? fmtM(m.latestDilutedEps, m.latestDilutedEpsCurrency) : "—"}`,
+          `Checks: ${epsChecks.length}`,
+        ],
+      });
+    }
+    const structChecks = report.checks.filter(
+      (c) => c.kind === "CONV_IAS32_BIFURCATION_PROOF" || c.kind === "CONV_CAPPED_CALL_AND_INDUCED_PROOF",
+    );
+    if (structChecks.length > 0) {
+      const fail = structChecks.some((c) => c.status === "FAIL");
+      const warn = !fail && structChecks.some((c) => c.status === "WARNING");
+      cards.push({
+        name: "IAS 32 Bifurcation, Capped Call & Induced",
+        status: fail ? "BREACH" : warn ? "AMBIGUOUS_ROUNDING" : "PASS",
+        badge: fail ? "BREAK" : warn ? "REVIEW" : "TIED",
+        lines: [`Periods/Tranches: ${m.periodCount}`, `Checks: ${structChecks.length}`],
+      });
+    }
+
+    for (const c of cards) {
+      const card = el("div", `cov-card cov-${c.status}`);
+      const head = el("div", "cov-card-head");
+      head.appendChild(el("span", "cov-name", c.name));
+      const pillClass =
+        c.status === "BREACH"
+          ? "sev-pill sev-pill-RED"
+          : c.status === "AMBIGUOUS_ROUNDING"
+            ? "sev-pill sev-pill-AMBER"
+            : "sev-pill sev-pill-GREEN";
+      head.appendChild(el("span", pillClass, c.badge));
+      card.appendChild(head);
+      for (const l of c.lines) card.appendChild(el("div", "cov-detail mono-sm", l));
+      grid.appendChild(card);
+    }
+    for (const w of report.warnings) grid.appendChild(el("div", "rollover-item", `⚠ ${w}`));
+  }
+
+  if (tbody) {
+    clearChildren(tbody);
+    if (report.checks.length === 0) {
+      const tr = el("tr");
+      const td = el("td", "mono-sm", "No ASC 470-20 / ASU 2020-06 Convertible Debt checks triggered for this workbook.");
+      td.colSpan = 6;
+      tr.appendChild(td);
+      tbody.appendChild(tr);
+      return;
+    }
+    for (const c of report.checks) {
+      const tr = el("tr");
+      tr.appendChild(el("td", "mono-sm", c.id));
+      const tdTitle = el("td");
+      tdTitle.appendChild(el("div", "strong", c.title));
+      tdTitle.appendChild(el("div", "mono-sm muted", c.detail));
+      tr.appendChild(tdTitle);
+      tr.appendChild(el("td", "mono-sm", c.formattedExpected ?? "—"));
+      tr.appendChild(el("td", "mono-sm", c.formattedActual ?? "—"));
+      const tdRefs = el("td", "mono-sm");
+      if (c.refs.length === 0) {
+        tdRefs.textContent = "—";
+      } else {
+        for (const r of c.refs) {
+          const btn = el("button", "mini-btn", `${r.sheet}!${r.address}`);
+          btn.type = "button";
+          btn.addEventListener("click", () => jumpToWorkbookCell(r.sheet, r.address));
+          tdRefs.appendChild(btn);
+        }
+      }
+      tr.appendChild(tdRefs);
+      const tdStatus = el("td");
+      const pillCls =
+        c.status === "FAIL"
+          ? "sev-pill sev-pill-RED"
+          : c.status === "WARNING"
+            ? "sev-pill sev-pill-AMBER"
+            : "sev-pill sev-pill-GREEN";
+      tdStatus.appendChild(el("span", pillCls, c.status));
+      tr.appendChild(tdStatus);
+      tbody.appendChild(tr);
+    }
+  }
+}
+
+function wireConvertiblePanelEvents(): void {
+  const openBtn = document.getElementById("open-convertible-btn");
+  const closeBtn = document.getElementById("close-convertible-btn");
+  const panel = document.getElementById("convertible-panel");
+  const exportXlsxBtn = document.getElementById("convertible-export-xlsx-btn");
+  const copyMdBtn = document.getElementById("convertible-copy-md-btn");
+  let copyTimer: ReturnType<typeof setTimeout> | null = null;
+
+  openBtn?.addEventListener("click", () => {
+    if (!panel || (!state.pdfModel && !state.xlsxModel)) return;
+    if (!panel.classList.contains("hidden")) {
+      panel.classList.add("hidden");
+      openBtn.setAttribute("aria-expanded", "false");
+      return;
+    }
+    panel.classList.remove("hidden");
+    openBtn.setAttribute("aria-expanded", "true");
+    recomputeAndRenderConvertiblePanel();
+    panel.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  });
+  closeBtn?.addEventListener("click", () => {
+    panel?.classList.add("hidden");
+    openBtn?.setAttribute("aria-expanded", "false");
+  });
+  exportXlsxBtn?.addEventListener("click", () => {
+    if (!state.convertibleReport) recomputeAndRenderConvertiblePanel();
+    if (!state.convertibleReport || state.convertibleReport.overallStatus === "INCOMPLETE") return;
+    try {
+      const bytes = exportConvertibleDebtAuditXlsx(state.convertibleReport, state.engagement);
+      const base = state.convertibleReport.sourceName.replace(/[^A-Za-z0-9._-]+/g, "_").slice(0, 48);
+      triggerDownload(
+        bytes,
+        `Crossfoot_Convertible_ASC470_${base}.xlsx`,
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      );
+    } catch (err) {
+      showErrorBanner(`Convertible Audit .xlsx export failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  });
+  copyMdBtn?.addEventListener("click", async () => {
+    if (!state.convertibleReport) recomputeAndRenderConvertiblePanel();
+    if (!state.convertibleReport || state.convertibleReport.overallStatus === "INCOMPLETE") return;
+    const md = buildConvertibleDebtAuditMemoMarkdown(state.convertibleReport, state.engagement).replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, "?");
+    try {
+      await navigator.clipboard.writeText(md);
+      copyMdBtn.textContent = "Copied Memo ✓";
+      if (copyTimer) clearTimeout(copyTimer);
+      copyTimer = setTimeout(() => {
+        copyMdBtn.textContent = "Copy Convertible Memo";
+      }, 2000);
+    } catch {
+      showErrorBanner("Clipboard write blocked by browser — download Convertible Audit .xlsx instead.");
     }
   });
 }

@@ -1049,8 +1049,9 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     "IMCONJUGATE", "IMCONJUGATE_ADD", "DELTA", "DELTA_ADD", "GESTEP", "GESTEP_ADD",
     "IMSQRT", "IMSQRT_ADD", "IMEXP", "IMEXP_ADD", "IMLN", "IMLN_ADD", "IMLOG10", "IMLOG10_ADD", "IMLOG2", "IMLOG2_ADD", "IMLOG", "IMLOG_ADD", "IMSIN", "IMSIN_ADD", "IMCOS", "IMCOS_ADD",
     "IMTAN", "IMTAN_ADD", "IMSINH", "IMSINH_ADD", "IMCOSH", "IMCOSH_ADD",
+    "IMCOT", "IMCOT_ADD", "IMCOTH", "IMCOTH_ADD", "IMCSC", "IMCSC_ADD", "IMCSCH", "IMCSCH_ADD", "IMSEC", "IMSEC_ADD", "IMSECH", "IMSECH_ADD", "IMTANH", "IMTANH_ADD",
   ]);
-  // RT36-04 + RT37-15 + RT42-14: Full multi-arg elementwise broadcast inside ARRAYFORMULA!
+  // RT36-04 + RT37-15 + RT42-14 + v5.3.0: Full multi-arg elementwise broadcast inside ARRAYFORMULA!
   const ELEMENTWISE_MULTIARG_FNS = new Set([
     "DEC2BIN", "DEC2BIN_ADD", "DEC2HEX", "DEC2HEX_ADD", "DEC2OCT", "DEC2OCT_ADD",
     "HEX2BIN", "HEX2BIN_ADD", "HEX2OCT", "HEX2OCT_ADD", "BIN2HEX", "BIN2HEX_ADD",
@@ -1061,6 +1062,8 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     "BESSELI", "BESSELI_ADD", "BESSELJ", "BESSELJ_ADD", "BESSELK", "BESSELK_ADD", "BESSELY", "BESSELY_ADD",
     "CONVERT", "CONVERT_ADD",
     "NETWORKDAYS", "NETWORKDAYS_ADD", "WORKDAY", "WORKDAY_ADD",
+    "DOLLARDE", "DOLLARDE_ADD", "DOLLARFR", "DOLLARFR_ADD",
+    "TINV", "T.INV.2T", "LEGACY.TINV",
     "TBILLEQ", "TBILLEQ_ADD", "TBILLPRICE", "TBILLPRICE_ADD", "TBILLYIELD", "TBILLYIELD_ADD",
     "YIELD", "YIELD_ADD", "YIELDDISC", "YIELDDISC_ADD", "PRICEMAT", "PRICEMAT_ADD", "YIELDMAT", "YIELDMAT_ADD",
   ]);
@@ -3760,16 +3763,21 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       return Number.isFinite(out) ? { status: "OK", value: out } : { status: "ERROR", errorCode: "#NUM!" };
     }
     case "DOLLARDE":
-    case "DOLLARFR": {
-      if (args.length < 2) return { status: "ERROR", errorCode: "#VALUE!" };
+    case "DOLLARDE_ADD":
+    case "DOLLARFR":
+    case "DOLLARFR_ADD": {
+      if (args.length !== 2) return { status: "ERROR", errorCode: "#VALUE!" };
       const dRes = evaluateAst(args[0]!, ctx);
       if (dRes.status !== "OK") return dRes;
       const fRes = evaluateAst(args[1]!, ctx);
       if (fRes.status !== "OK") return fRes;
+      if (typeof dRes.value === "boolean" || typeof fRes.value === "boolean") {
+        return { status: "ERROR", errorCode: "#VALUE!" };
+      }
       const dollar = toArithNum(dRes.value);
       const rawFrac = toArithNum(fRes.value);
       if (Number.isNaN(dollar) || Number.isNaN(rawFrac)) return { status: "ERROR", errorCode: "#VALUE!" };
-      if (rawFrac < 0) return { status: "ERROR", errorCode: "#NUM!" };
+      if (!Number.isFinite(dollar) || !Number.isFinite(rawFrac) || rawFrac < 0) return { status: "ERROR", errorCode: "#NUM!" };
       const frac = Math.trunc(rawFrac);
       if (frac === 0) return { status: "ERROR", errorCode: "#DIV/0!" };
       // RT10-05: Exact integer digit power `10^(floor(log10(frac))+1)` (10->100, 100->1000, immune to log10 drift!)
@@ -3780,7 +3788,7 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       const intPart = Math.trunc(absD);
       const rem = absD - intPart;
       const out =
-        fn === "DOLLARDE"
+        fn === "DOLLARDE" || fn === "DOLLARDE_ADD"
           ? sign * (intPart + (rem * mult) / frac)
           : sign * (intPart + (rem * frac) / mult);
       return Number.isFinite(out) ? { status: "OK", value: out } : { status: "ERROR", errorCode: "#NUM!" };
@@ -6354,12 +6362,17 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     }
     case "T.INV":
     case "T.INV.2T":
-    case "TINV": {
+    case "TINV":
+    case "LEGACY.TINV": {
       if (args.length !== 2) return { status: "ERROR", errorCode: "#VALUE!" };
       const r0 = evaluateAst(args[0]!, ctx);
       if (r0.status !== "OK") return r0;
       const r1 = evaluateAst(args[1]!, ctx);
       if (r1.status !== "OK") return r1;
+      // RT43-05: Reject boolean arguments on T.INV / T.INV.2T / TINV / LEGACY.TINV with #VALUE!
+      if (typeof r0.value === "boolean" || typeof r1.value === "boolean") {
+        return { status: "ERROR", errorCode: "#VALUE!" };
+      }
       const p = toArithNum(r0.value);
       const rawDf = toArithNum(r1.value);
       if (Number.isNaN(p) || Number.isNaN(rawDf)) return { status: "ERROR", errorCode: "#VALUE!" };
@@ -6523,6 +6536,10 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       if (r0.status !== "OK") return r0;
       const r1 = evaluateAst(args[1]!, ctx);
       if (r1.status !== "OK") return r1;
+      // RT43-05: Reject boolean arguments on T.INV / T.INV.2T / TINV / LEGACY.TINV with #VALUE!
+      if (typeof r0.value === "boolean" || typeof r1.value === "boolean") {
+        return { status: "ERROR", errorCode: "#VALUE!" };
+      }
       const p = toArithNum(r0.value);
       const rawDf = toArithNum(r1.value);
       if (Number.isNaN(p) || Number.isNaN(rawDf)) return { status: "ERROR", errorCode: "#VALUE!" };
@@ -7892,10 +7909,15 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     case "IMCOSH":
     case "IMCOSH_ADD":
     case "IMCSC":
+    case "IMCSC_ADD":
     case "IMSEC":
+    case "IMSEC_ADD":
     case "IMCOT":
+    case "IMCOT_ADD":
     case "IMCSCH":
-    case "IMSECH": {
+    case "IMCSCH_ADD":
+    case "IMSECH":
+    case "IMSECH_ADD": {
       if (args.length !== 1) return { status: "ERROR", errorCode: "#VALUE!" };
       const r0 = evaluateAst(args[0]!, ctx);
       if (r0.status !== "OK") return r0;
@@ -7960,7 +7982,7 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
           re = q[0];
           im = q[1];
         }
-      } else if (fn === "IMCOT") {
+      } else if (fn === "IMCOT" || fn === "IMCOT_ADD") {
         // RT20-10: Asymptotic overflow-free limits for large |b| (cot(a+bi) -> ∓i as b -> ±inf)
         if (Math.abs(b) > 20) {
           re = 0;
@@ -7975,7 +7997,7 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
           re = q[0];
           im = q[1];
         }
-      } else if (fn === "IMCSC") {
+      } else if (fn === "IMCSC" || fn === "IMCSC_ADD") {
         // RT20-10: Overflow-free asymptotic decay for large |b| (1/sin(a+bi) -> 0 as |b| -> inf)
         const absB = Math.abs(b);
         if (absB > 709) {
@@ -7994,7 +8016,7 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
           re = q[0];
           im = q[1];
         }
-      } else if (fn === "IMSEC") {
+      } else if (fn === "IMSEC" || fn === "IMSEC_ADD") {
         const absB = Math.abs(b);
         if (absB > 709) {
           re = 0;
@@ -8012,7 +8034,7 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
           re = q[0];
           im = q[1];
         }
-      } else if (fn === "IMCSCH") {
+      } else if (fn === "IMCSCH" || fn === "IMCSCH_ADD") {
         const absA = Math.abs(a);
         if (absA > 709) {
           re = 0;
@@ -11656,7 +11678,9 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       return { status: "OK", value: out };
     }
     case "IMTANH":
+    case "IMTANH_ADD":
     case "IMCOTH":
+    case "IMCOTH_ADD":
     case "IMASIN":
     case "IMACOS":
     case "IMATAN":
@@ -11668,7 +11692,8 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       if (r0.status !== "OK") return r0;
       const z = parseExcelComplex(r0.value);
       if (!z.ok) return { status: "ERROR", errorCode: z.errorCode };
-      return evaluateExtendedComplexUnary(fn, z.re, z.im, z.suffix ?? "i");
+      const baseFn = fn.endsWith("_ADD") ? fn.slice(0, -4) : fn;
+      return evaluateExtendedComplexUnary(baseFn, z.re, z.im, z.suffix ?? "i");
     }
     case "IMLOG":
     case "IMLOG_ADD": {
@@ -15381,7 +15406,10 @@ function evaluateExtendedComplexUnary(fn: string, a: number, b: number, suf: "i"
     } else {
       if (a === 0) {
         if (fn === "IMTANH" && Math.abs(Math.cos(b)) < 1e-14) return { status: "ERROR", errorCode: "#NUM!" };
-        if (fn === "IMCOTH" && Math.abs(Math.sin(b)) < 1e-14) return { status: "ERROR", errorCode: "#NUM!" };
+        // RT43-15: Exact poles at b = k*pi (including b = 0), WITHOUT rejecting tiny finite b = 1e-200!
+        if (fn === "IMCOTH" && (b === 0 || (Math.round(b / Math.PI) !== 0 && Math.abs(Math.sin(b)) < 1e-14))) {
+          return { status: "ERROR", errorCode: "#NUM!" };
+        }
       }
       const den = Math.cosh(2 * a) + Math.cos(2 * b);
       if (den === 0 || !Number.isFinite(den)) return { status: "ERROR", errorCode: "#NUM!" };
@@ -15391,10 +15419,11 @@ function evaluateExtendedComplexUnary(fn: string, a: number, b: number, suf: "i"
         re = tRe;
         im = tIm;
       } else {
-        const m2 = tRe * tRe + tIm * tIm;
-        if (m2 === 0 || !Number.isFinite(m2)) return { status: "ERROR", errorCode: "#NUM!" };
-        re = tRe / m2;
-        im = -tIm / m2;
+        // RT43-15: Use underflow/overflow-safe complexDivSafe instead of tRe*tRe + tIm*tIm!
+        const inv = complexDivSafe(1, 0, tRe, tIm);
+        if (!inv) return { status: "ERROR", errorCode: "#NUM!" };
+        re = inv[0];
+        im = inv[1];
       }
     }
   } else if (fn === "IMASIN" || fn === "IMACOS") {
