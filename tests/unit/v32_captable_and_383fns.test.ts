@@ -90,7 +90,7 @@ describe("Crossfoot v3.2.0 — Institutional Cap Table, SAFE & ASC 260 Diluted E
   });
 
   test("runCapTableAudit ties clean Series B cap table & catches broken FD sum, ownership != 100%, SAFE cap/discount error, underwater TSM & anti-dilutive EPS + Pillar 10 + CLI", async () => {
-    expect(CROSSFOOT_VERSION.startsWith("3.")).toBe(true);
+    expect(CROSSFOOT_VERSION).toMatch(/^[3-9]\./);
 
     // 1. Clean Series B Cap Table + SAFE + ASC 260 TSM EPS
     // Basic Shares = 10,000,000; Options = 1,000,000 @ $2.50 strike; Share Price = $10.00 -> TSM incr = 750,000 -> Diluted = 10,750,000
@@ -193,7 +193,7 @@ describe("Crossfoot v3.2.0 — Institutional Cap Table, SAFE & ASC 260 Diluted E
   test("Web Studio v3.2.0 DOM & Strict CSP Invariants (#captable-panel, 10-pillar Deal-Room, ZERO inline style=, ZERO innerHTML)", () => {
     const html = readFileSync(join(import.meta.dir, "../../apps/web/public/index.html"), "utf-8");
     const mainTs = readFileSync(join(import.meta.dir, "../../apps/web/src/main.ts"), "utf-8");
-    expect(html).toContain("Crossfoot v3.");
+    expect(html).toContain(`Crossfoot v${CROSSFOOT_VERSION}`);
     expect(html).toContain('id="open-captable-btn"');
     expect(html).toContain('id="captable-panel"');
     expect(html).toContain('id="captable-holders-grid"');

@@ -36,6 +36,7 @@ import {
   buildTaxProvisionMemoMarkdown,
   buildSbcAuditMemoMarkdown,
   buildFixedAssetsMemoMarkdown,
+  buildInventoryMemoMarkdown,
   buildSaasAuditMemoMarkdown,
   buildSignOffLedgerCsv,
   buildValuationMemoMarkdown,
@@ -73,6 +74,7 @@ import {
   runTaxProvisionAudit,
   runSbcAudit,
   runFixedAssetsAudit,
+  runInventoryAudit,
   runSaasCohortAudit,
   runThreeStatementModelAudit,
   runValuationAudit,
@@ -102,6 +104,7 @@ import {
   type TaxProvisionAuditReport,
   type SbcAuditReport,
   type FixedAssetsAuditReport,
+  type InventoryAuditReport,
   type ReviewerSignOff,
   type RoundingMode,
   type SaasCohortAuditReport,
@@ -133,6 +136,7 @@ import {
   exportTaxProvisionAuditXlsx,
   exportSbcAuditXlsx,
   exportFixedAssetsAuditXlsx,
+  exportInventoryAuditXlsx,
   exportSaasCohortAuditXlsx,
   exportSensitivityXlsx,
   exportSurgicalAuditedXlsx,
@@ -253,6 +257,7 @@ interface StudioState {
   taxReport: TaxProvisionAuditReport | null;
   sbcReport: SbcAuditReport | null;
   ppeReport: FixedAssetsAuditReport | null;
+  inventoryReport: InventoryAuditReport | null;
   dealRoomReport: DealRoomDiligenceReport | null;
   activeExcelRiskKind: string | null;
   excelRiskCursor: number;
@@ -316,6 +321,7 @@ const state: StudioState = {
   taxReport: null,
   sbcReport: null,
   ppeReport: null,
+  inventoryReport: null,
   dealRoomReport: null,
   activeExcelRiskKind: null,
   excelRiskCursor: 0,
@@ -1457,6 +1463,12 @@ function recomputeReportAndRender(): void {
     recomputeAndRenderPpePanel();
   } else {
     state.ppeReport = null;
+  }
+  const invPanel = document.getElementById("inventory-panel");
+  if (invPanel && !invPanel.classList.contains("hidden")) {
+    recomputeAndRenderInventoryPanel();
+  } else {
+    state.inventoryReport = null;
   }
   const drPanel = document.getElementById("dealroom-panel");
   if (drPanel && !drPanel.classList.contains("hidden")) {
@@ -4202,6 +4214,7 @@ function wireEvents(): void {
   wireTaxPanelEvents();
   wireSbcPanelEvents();
   wirePpePanelEvents();
+  wireInventoryPanelEvents();
   wireDealRoomPanelEvents();
   wireManualSnipDrag();
 }
@@ -4227,6 +4240,7 @@ function resetSensitivityAndRiskUi(): void {
   state.taxReport = null;
   state.sbcReport = null;
   state.ppeReport = null;
+  state.inventoryReport = null;
   state.dealRoomReport = null;
   lastSensWorkbookFileName = "";
   const sensPanel = document.getElementById("sensitivity-panel");
@@ -4278,6 +4292,8 @@ function resetSensitivityAndRiskUi(): void {
   document.getElementById("open-sbc-btn")?.setAttribute("aria-expanded", "false");
   document.getElementById("ppe-panel")?.classList.add("hidden");
   document.getElementById("open-ppe-btn")?.setAttribute("aria-expanded", "false");
+  document.getElementById("inventory-panel")?.classList.add("hidden");
+  document.getElementById("open-inventory-btn")?.setAttribute("aria-expanded", "false");
   document.getElementById("dealroom-panel")?.classList.add("hidden");
   document.getElementById("open-dealroom-btn")?.setAttribute("aria-expanded", "false");
   clearSensitivityOutputsDom();
@@ -7969,6 +7985,221 @@ function wirePpePanelEvents(): void {
       }, 2000);
     } catch {
       showErrorBanner("Clipboard write blocked by browser — download PP&E Audit .xlsx instead.");
+    }
+  });
+}
+
+// ── v4.0.0: Interactive ASC 330 / IAS 2 Inventory Valuation (FIFO/LIFO/NRV) & COGS Rollforward Audit Drawer (ZERO innerHTML!) ──
+function recomputeAndRenderInventoryPanel(): void {
+  if (!state.pdfModel && !state.xlsxModel) return;
+  const matDollars = Number(state.materialityMicro) / Number(DECIMAL_SCALE);
+  const report = runInventoryAudit(
+    { xlsxModel: state.xlsxModel ?? undefined, pdfModel: state.pdfModel ?? undefined },
+    { materiality: state.materialityMicro > 0n ? matDollars : undefined },
+  );
+  state.inventoryReport = report;
+
+  const summaryEl = document.getElementById("inventory-summary");
+  const grid = document.getElementById("inventory-summary-grid");
+  const tbody = document.getElementById("inventory-checks-tbody");
+  const expBtn = document.getElementById("inventory-export-xlsx-btn") as HTMLButtonElement | null;
+  const copyBtn = document.getElementById("inventory-copy-md-btn") as HTMLButtonElement | null;
+  if (expBtn) expBtn.disabled = report.overallStatus === "INCOMPLETE";
+  if (copyBtn) copyBtn.disabled = report.overallStatus === "INCOMPLETE";
+
+  if (summaryEl) {
+    summaryEl.textContent =
+      report.overallStatus === "INCOMPLETE"
+        ? report.warnings[0] ?? "Load an ASC 330 / IAS 2 inventory rollforward, LIFO reserve, LCNRV, or unit costing workbook."
+        : `${report.currency} · ${report.overallStatus} · ${report.metrics.standardLabel} · ${report.passCount} Pass · ${report.warningCount} Warn · ${report.failCount} Fail`;
+  }
+
+  if (grid) {
+    clearChildren(grid);
+    const sym = report.currency === "EUR" ? "€" : report.currency === "GBP" ? "£" : "$";
+    const fmtM = (v?: number) => {
+      if (v === undefined) return "—";
+      const abs = Math.abs(v);
+      if (abs < 0.005) return `${sym}0.00`;
+      const sign = v < 0 ? "-" : "";
+      if (abs < 1000) return `${sign}${sym}${abs.toFixed(2)}`;
+      return `${sign}${sym}${Math.round(abs).toLocaleString("en-US")}`;
+    };
+    // RT30-23: Preserve sub-cent precision & cents on unit costs!
+    const fmtUc = (v?: number) => {
+      if (v === undefined) return "—";
+      const abs = Math.abs(v);
+      const sign = v < 0 ? "-" : "";
+      if (abs > 0 && abs < 1) return `${sign}${sym}${abs.toFixed(4)}`;
+      return `${sign}${sym}${abs.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+    };
+    const m = report.metrics;
+    const cards: Array<{ name: string; status: "PASS" | "BREACH" | "AMBIGUOUS_ROUNDING"; badge: string; lines: string[] }> = [];
+
+    if (report.checks.some((c) => c.kind === "INV_EVAL_ERROR")) {
+      const errCount = report.checks.filter((c) => c.kind === "INV_EVAL_ERROR").length;
+      cards.push({
+        name: "Formula Evaluation Errors",
+        status: "BREACH",
+        badge: "BREAK",
+        lines: [`${errCount} cell(s) evaluated to Excel error — sign-off halted.`],
+      });
+    }
+    const rfKinds = new Set(["INV_ROLLFORWARD_COGS_PROOF", "INV_COMPONENTS_SUM_PROOF"]);
+    const rfChecks = report.checks.filter((c) => rfKinds.has(c.kind));
+    if (rfChecks.length > 0 || m.latestEndingInventory !== undefined || m.latestCogs !== undefined) {
+      const fail = rfChecks.some((c) => c.status === "FAIL");
+      const warn = !fail && rfChecks.some((c) => c.status === "WARNING");
+      cards.push({
+        name: `Inventory & COGS (${m.latestPeriod ?? `${m.periodCount}p`})`,
+        status: fail ? "BREACH" : warn || rfChecks.length === 0 ? "AMBIGUOUS_ROUNDING" : "PASS",
+        badge: fail ? "BREAK" : warn ? "REVIEW" : rfChecks.length === 0 ? "INFO" : "TIED",
+        lines: [
+          `Ending Inventory: ${fmtM(m.latestEndingInventory)}`,
+          `COGS / Reserve: ${fmtM(m.latestCogs)} · ${fmtM(m.latestObsolescenceReserve)}`,
+          `Turnover / DIO: ${m.latestInventoryTurnover !== undefined ? `${m.latestInventoryTurnover.toFixed(2)}× (${m.latestDioDays?.toFixed(1) ?? "—"}d)` : "—"}`,
+        ],
+      });
+    }
+    const valKinds = new Set(["INV_LIFO_RESERVE_PROOF", "INV_LCNRV_CEILING_PROOF"]);
+    const valChecks = report.checks.filter((c) => valKinds.has(c.kind));
+    if (valChecks.length > 0 || m.latestLifoReserve !== undefined || m.latestLcnrvWriteDown !== undefined) {
+      const fail = valChecks.some((c) => c.status === "FAIL");
+      const warn = !fail && valChecks.some((c) => c.status === "WARNING");
+      cards.push({
+        name: "LIFO Reserve & LCNRV Valuation",
+        status: fail ? "BREACH" : warn || valChecks.length === 0 ? "AMBIGUOUS_ROUNDING" : "PASS",
+        badge: fail ? "BREAK" : warn ? "REVIEW" : valChecks.length === 0 ? "INFO" : "TIED",
+        lines: [
+          `LIFO Reserve: ${fmtM(m.latestLifoReserve)}`,
+          `LCNRV Write-Down: ${fmtM(m.latestLcnrvWriteDown)}`,
+        ],
+      });
+    }
+    const unitChecks = report.checks.filter((c) => c.kind === "INV_UNIT_COST_PROOF");
+    if (unitChecks.length > 0 || m.latestEndingUnits !== undefined || m.latestUnitCost !== undefined) {
+      const fail = unitChecks.some((c) => c.status === "FAIL");
+      cards.push({
+        name: "Unit Rollforward & Costing",
+        status: fail ? "BREACH" : unitChecks.length === 0 ? "AMBIGUOUS_ROUNDING" : "PASS",
+        badge: fail ? "BREAK" : unitChecks.length === 0 ? "INFO" : "TIED",
+        lines: [
+          `Ending Units: ${m.latestEndingUnits !== undefined ? Math.round(m.latestEndingUnits).toLocaleString("en-US") : "—"}`,
+          `Weighted-Avg / Unit Cost: ${fmtUc(m.latestUnitCost)}`,
+        ],
+      });
+    }
+    for (const c of cards) {
+      const card = el("div", `cov-card cov-${c.status}`);
+      const head = el("div", "cov-card-head");
+      head.appendChild(el("span", "cov-name", c.name));
+      const pillClass =
+        c.status === "BREACH"
+          ? "sev-pill sev-pill-RED"
+          : c.status === "AMBIGUOUS_ROUNDING"
+            ? "sev-pill sev-pill-AMBER"
+            : "sev-pill sev-pill-GREEN";
+      head.appendChild(el("span", pillClass, c.badge));
+      card.appendChild(head);
+      for (const l of c.lines) card.appendChild(el("div", "cov-detail mono-sm", l));
+      grid.appendChild(card);
+    }
+    for (const w of report.warnings) grid.appendChild(el("div", "rollover-item", `⚠ ${w}`));
+  }
+
+  if (tbody) {
+    clearChildren(tbody);
+    if (report.checks.length === 0) {
+      const tr = el("tr");
+      const td = el("td", "mono-sm", "No ASC 330 / IAS 2 Inventory valuation checks triggered for this workbook.");
+      td.colSpan = 6;
+      tr.appendChild(td);
+      tbody.appendChild(tr);
+      return;
+    }
+    for (const c of report.checks) {
+      const tr = el("tr");
+      tr.appendChild(el("td", "mono-sm", c.id));
+      const titleTd = el("td");
+      titleTd.appendChild(el("strong", undefined, c.title));
+      titleTd.appendChild(el("div", "mono-sm", c.detail));
+      tr.appendChild(titleTd);
+      tr.appendChild(el("td", "mono-sm", c.formattedExpected ?? "—"));
+      tr.appendChild(el("td", "mono-sm", c.formattedActual ?? "—"));
+      const refsTd = el("td", "mono-sm");
+      if (c.refs.length === 0) {
+        refsTd.textContent = "—";
+      } else {
+        for (const r of c.refs) {
+          const btn = el("button", "mini-btn", `${r.sheet}!${r.address}`);
+          btn.type = "button";
+          btn.addEventListener("click", () => jumpToWorkbookCell(r.sheet, r.address));
+          refsTd.appendChild(btn);
+        }
+      }
+      tr.appendChild(refsTd);
+      const pillCls =
+        c.status === "FAIL" ? "sev-pill sev-pill-RED" : c.status === "WARNING" ? "sev-pill sev-pill-AMBER" : "sev-pill sev-pill-GREEN";
+      const stTd = el("td");
+      stTd.appendChild(el("span", pillCls, c.status));
+      tr.appendChild(stTd);
+      tbody.appendChild(tr);
+    }
+  }
+}
+
+function wireInventoryPanelEvents(): void {
+  const openBtn = document.getElementById("open-inventory-btn");
+  const closeBtn = document.getElementById("close-inventory-btn");
+  const panel = document.getElementById("inventory-panel");
+  const exportXlsxBtn = document.getElementById("inventory-export-xlsx-btn");
+  const copyMdBtn = document.getElementById("inventory-copy-md-btn");
+  let copyTimer: ReturnType<typeof setTimeout> | null = null;
+
+  openBtn?.addEventListener("click", () => {
+    if (!panel || (!state.pdfModel && !state.xlsxModel)) return;
+    if (!panel.classList.contains("hidden")) {
+      panel.classList.add("hidden");
+      openBtn.setAttribute("aria-expanded", "false");
+      return;
+    }
+    panel.classList.remove("hidden");
+    openBtn.setAttribute("aria-expanded", "true");
+    recomputeAndRenderInventoryPanel();
+    panel.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  });
+  closeBtn?.addEventListener("click", () => {
+    panel?.classList.add("hidden");
+    openBtn?.setAttribute("aria-expanded", "false");
+  });
+  exportXlsxBtn?.addEventListener("click", () => {
+    if (!state.inventoryReport) recomputeAndRenderInventoryPanel();
+    if (!state.inventoryReport || state.inventoryReport.overallStatus === "INCOMPLETE") return;
+    try {
+      const bytes = exportInventoryAuditXlsx(state.inventoryReport, state.engagement);
+      const base = state.inventoryReport.sourceName.replace(/[^A-Za-z0-9._-]+/g, "_").slice(0, 48);
+      triggerDownload(
+        bytes,
+        `Crossfoot_Inventory_ASC330_${base}.xlsx`,
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      );
+    } catch (err) {
+      showErrorBanner(`Inventory Audit .xlsx export failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  });
+  copyMdBtn?.addEventListener("click", async () => {
+    if (!state.inventoryReport) recomputeAndRenderInventoryPanel();
+    if (!state.inventoryReport || state.inventoryReport.overallStatus === "INCOMPLETE") return;
+    const md = buildInventoryMemoMarkdown(state.inventoryReport, state.engagement).replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, "?");
+    try {
+      await navigator.clipboard.writeText(md);
+      copyMdBtn.textContent = "Copied Memo ✓";
+      if (copyTimer) clearTimeout(copyTimer);
+      copyTimer = setTimeout(() => {
+        copyMdBtn.textContent = "Copy Inv Memo";
+      }, 2000);
+    } catch {
+      showErrorBanner("Clipboard write blocked by browser — download Inventory Audit .xlsx instead.");
     }
   });
 }

@@ -275,7 +275,7 @@ describe("Crossfoot v3.5.0 — Institutional ASC 842 / IFRS 16 Lease Audit Engin
   test("Web Studio v3.5.0 DOM & Strict CSP Invariants (#lease-panel, 13-pillar Deal-Room, ZERO inline style=, ZERO innerHTML)", () => {
     const html = readFileSync(join(import.meta.dir, "../../apps/web/public/index.html"), "utf-8");
     const mainTs = readFileSync(join(import.meta.dir, "../../apps/web/src/main.ts"), "utf-8");
-    expect(html).toContain("Crossfoot v3.");
+    expect(html).toMatch(/Crossfoot v[3-9]\./);
     expect(html).toContain('id="open-lease-btn"');
     expect(html).toContain('id="lease-panel"');
     expect(html).toContain('id="lease-summary-grid"');

@@ -98,7 +98,7 @@ describe("Crossfoot v3.6.0 — Institutional ASC 606 / IFRS 15 RevRec, Deferred 
   });
 
   test("runRevRecAudit proves clean ASC 606 Deferred Revenue, Billings, RPO/cRPO, Unbilled Backlog, Contract Asset & Multi-Element SSP Allocation, catches material breaks + 14-pillar Deal-Room + CLI", async () => {
-    expect(CROSSFOOT_VERSION).toMatch(/^3\./);
+    expect(CROSSFOOT_VERSION).toMatch(/^[3-9]\./);
 
     const cleanBytes = buildCleanXlsxBytes([
       {
@@ -218,7 +218,7 @@ describe("Crossfoot v3.6.0 — Institutional ASC 606 / IFRS 15 RevRec, Deferred 
   test("Web Studio v3.6.0 DOM & Strict CSP Invariants (#revrec-panel, 14-pillar Deal-Room, ZERO inline style=, ZERO innerHTML)", () => {
     const html = readFileSync(join(import.meta.dir, "../../apps/web/public/index.html"), "utf-8");
     const mainTs = readFileSync(join(import.meta.dir, "../../apps/web/src/main.ts"), "utf-8");
-    expect(html).toContain("Crossfoot v3.");
+    expect(html).toContain(`Crossfoot v${CROSSFOOT_VERSION}`);
     expect(html).toContain('id="open-revrec-btn"');
     expect(html).toContain('id="revrec-panel"');
     expect(html).toContain('id="revrec-summary-grid"');

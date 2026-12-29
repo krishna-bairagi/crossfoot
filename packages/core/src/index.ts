@@ -26,4 +26,5 @@ export * from "./revRecAudit.ts";
 export * from "./taxProvisionAudit.ts";
 export * from "./sbcAudit.ts";
 export * from "./fixedAssetsAudit.ts";
+export * from "./inventoryAudit.ts";
 export * from "./dealRoom.ts";

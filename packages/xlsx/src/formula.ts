@@ -881,7 +881,12 @@ export function evaluateAst(node: ExprNode, ctx: EvalContext): EvalResult {
         return { status: "OK", value: `${l.value ?? ""}${r.value ?? ""}` };
       }
       if (["=", "<>", "<", "<=", ">", ">="].includes(node.op)) {
-        const cmp = excelCompareScalars(l.value ?? null, r.value ?? null);
+        // RT30-17: Match Excel/Sheets blank-cell coercion (`blank = ""`, `blank = FALSE`, `blank = 0`)!
+        const lv = l.value ?? null;
+        const rv = r.value ?? null;
+        const lhs: EvalScalar = lv === null ? (typeof rv === "string" ? "" : typeof rv === "boolean" ? false : 0) : lv;
+        const rhs: EvalScalar = rv === null ? (typeof lv === "string" ? "" : typeof lv === "boolean" ? false : 0) : rv;
+        const cmp = excelCompareScalars(lhs, rhs);
         if (node.op === "=") return { status: "OK", value: cmp === 0 };
         if (node.op === "<>") return { status: "OK", value: cmp !== 0 };
         if (node.op === "<") return { status: "OK", value: cmp < 0 };
@@ -11784,6 +11789,94 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
         return { status: "OK", value: isValidPort(wwwM[2]) && isValidDomain(wwwM[1]!) };
       }
       return { status: "OK", value: false };
+    }
+    // --- v4.0.0 (RT30-17 hardened): +10 Canonical Functional Arithmetic & Comparison Operator Functions (510 -> 520!) ---
+    // ADD, MINUS, MULTIPLY, DIVIDE, GT, GTE, LT, LTE, EQ, NE (with LAMBDA rejection + 2D dynamic-array broadcasting!)
+    case "ADD":
+    case "MINUS":
+    case "MULTIPLY":
+    case "DIVIDE":
+    case "GT":
+    case "GTE":
+    case "LT":
+    case "LTE":
+    case "EQ":
+    case "NE": {
+      if (args.length !== 2) return { status: "ERROR", errorCode: "#VALUE!" };
+      const aR = evaluateAst(args[0]!, ctx);
+      if (aR.status !== "OK") return aR;
+      const bR = evaluateAst(args[1]!, ctx);
+      if (bR.status !== "OK") return bR;
+      if (aR.lambda || bR.lambda) return { status: "ERROR", errorCode: "#VALUE!" };
+      const isArith = fn === "ADD" || fn === "MINUS" || fn === "MULTIPLY" || fn === "DIVIDE";
+      const evalPair = (av: EvalScalar, bv: EvalScalar): EvalResult => {
+        if (isArith) {
+          const a = toArithNum(av);
+          const b = toArithNum(bv);
+          if (Number.isNaN(a) || Number.isNaN(b)) return { status: "ERROR", errorCode: "#VALUE!" };
+          if (fn === "DIVIDE" && b === 0) return { status: "ERROR", errorCode: "#DIV/0!" };
+          const out = fn === "ADD" ? a + b : fn === "MINUS" ? a - b : fn === "MULTIPLY" ? a * b : a / b;
+          return Number.isFinite(out) ? { status: "OK", value: out === 0 ? 0 : out } : { status: "ERROR", errorCode: "#NUM!" };
+        }
+        const lhs: EvalScalar = av === null ? (typeof bv === "string" ? "" : typeof bv === "boolean" ? false : 0) : av;
+        const rhs: EvalScalar = bv === null ? (typeof av === "string" ? "" : typeof av === "boolean" ? false : 0) : bv;
+        const cmp = excelCompareScalars(lhs, rhs);
+        const res =
+          fn === "GT" ? cmp > 0 : fn === "GTE" ? cmp >= 0 : fn === "LT" ? cmp < 0 : fn === "LTE" ? cmp <= 0 : fn === "EQ" ? cmp === 0 : cmp !== 0;
+        return { status: "OK", value: res };
+      };
+      if (!aR.matrix && !bR.matrix) {
+        return evalPair(aR.value ?? null, bR.value ?? null);
+      }
+      const mA = aR.matrix ?? [[aR.value ?? null]];
+      const mB = bR.matrix ?? [[bR.value ?? null]];
+      const rA = mA.length;
+      const cA = mA[0]?.length ?? 1;
+      const rB = mB.length;
+      const cB = mB[0]?.length ?? 1;
+      const nR = Math.max(rA, rB);
+      const nC = Math.max(cA, cB);
+      if (nR * nC > MAX_RANGE_CELLS) return { status: "UNSUPPORTED", reason: `${fn} exceeds safety cell cap.` };
+      const out: EvalScalar[][] = [];
+      const matrixErrors: Record<string, string> = {};
+      for (let r = 0; r < nR; r++) {
+        const row: EvalScalar[] = [];
+        for (let c = 0; c < nC; c++) {
+          const aRowIdx = rA === 1 ? 0 : r;
+          const aColIdx = cA === 1 ? 0 : c;
+          const bRowIdx = rB === 1 ? 0 : r;
+          const bColIdx = cB === 1 ? 0 : c;
+          if (aRowIdx >= rA || aColIdx >= cA || bRowIdx >= rB || bColIdx >= cB) {
+            matrixErrors[`${r},${c}`] = "#N/A";
+            row.push(null);
+            continue;
+          }
+          const eA = aR.matrixErrors?.[`${aRowIdx},${aColIdx}`];
+          const eB = bR.matrixErrors?.[`${bRowIdx},${bColIdx}`];
+          if (eA || eB) {
+            matrixErrors[`${r},${c}`] = eA ?? eB!;
+            row.push(null);
+            continue;
+          }
+          const res = evalPair(mA[aRowIdx]![aColIdx] ?? null, mB[bRowIdx]![bColIdx] ?? null);
+          if (res.status === "ERROR") {
+            matrixErrors[`${r},${c}`] = res.errorCode ?? "#VALUE!";
+            row.push(null);
+          } else {
+            row.push(res.value ?? null);
+          }
+        }
+        out.push(row);
+      }
+      if (nR === 1 && nC === 1 && matrixErrors["0,0"]) {
+        return { status: "ERROR", errorCode: matrixErrors["0,0"]! };
+      }
+      return {
+        status: "OK",
+        value: out[0]![0]!,
+        matrix: out,
+        matrixErrors: Object.keys(matrixErrors).length > 0 ? matrixErrors : undefined,
+      };
     }
     case "GROUPBY":
     case "PIVOTBY": {

@@ -621,6 +621,17 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
             ["FA_DB_Y1", { formula: "=DB(500000,50000,10,1,12)" }],
             ["EURO_DEM_FRF", { formula: '=EUROCONVERT(100,"DEM","FRF",FALSE)' }],
             ["FORECAST_ETS_9", { formula: "=FORECAST.ETS(9,Data!T1:T4,Data!S1:S4,0)" }],
+            // v4.0.0: +10 Live LibreOffice Calc rows (520 -> 530 LIVE CALC ROWS across 520 canonical institutional functions!!)
+            ["EURO_ITL_ESP", { formula: '=EUROCONVERT(10000,"ITL","ESP",FALSE)' }],
+            ["EURO_BEF_NLG", { formula: '=EUROCONVERT(100,"BEF","NLG",FALSE)' }],
+            ["AMORLINC_3K", { formula: "=AMORLINC(3000,DATE(2025,1,1),DATE(2025,12,31),300,1,0.2,1)" }],
+            ["AMORDEGRC_P2", { formula: "=AMORDEGRC(2400,DATE(2008,8,19),DATE(2008,12,31),300,2,0.15,1)" }],
+            ["COUPNUM_5YQ", { formula: "=COUPNUM(DATE(2025,1,1),DATE(2030,1,1),4,1)" }],
+            ["COUPDAYBS_APR", { formula: "=COUPDAYBS(DATE(2025,4,15),DATE(2028,1,1),2,1)" }],
+            ["COUPDAYSNC_APR", { formula: "=COUPDAYSNC(DATE(2025,4,15),DATE(2028,1,1),2,1)" }],
+            ["ACCRINTM_1Y", { formula: "=ACCRINTM(DATE(2025,1,1),DATE(2026,1,1),0.08,1000,3)" }],
+            ["RRI_5Y_10PCT", { formula: "=RRI(5,10000,16105.1)" }],
+            ["FORECAST_ETS_10", { formula: "=FORECAST.ETS(10,Data!T1:T4,Data!S1:S4,0)" }],
           ],
         },
       ]);
@@ -1200,6 +1211,17 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
         519: 103000, // DB(500000, 50000, 10, 1, 12) = 500000 * 0.206
         520: 335.39, // EUROCONVERT(100, "DEM", "FRF", FALSE): (100/1.95583)*6.55957 = 335.3854... -> 335.39 in BOTH Excel & Live Calc!
         521: 260, // FORECAST.ETS(9, [100,120,140,160], [1,2,3,4], 0)
+        // v4.0.0: +10 Live LibreOffice Calc rows (520 -> 530 LIVE CALC ROWS!)
+        522: 859, // EUROCONVERT(10000, "ITL", "ESP", FALSE)
+        523: 5.46, // EUROCONVERT(100, "BEF", "NLG", FALSE)
+        524: 600, // AMORLINC(3000, 2025-01-01, 2025-12-31, 300, 1, 0.2, 1)
+        525: 485, // AMORDEGRC(2400, 2008-08-19, 2008-12-31, 300, 2, 0.15, 1)
+        526: 20, // COUPNUM(2025-01-01, 2030-01-01, 4, 1)
+        527: 104, // COUPDAYBS(2025-04-15, 2028-01-01, 2, 1)
+        528: 77, // COUPDAYSNC(2025-04-15, 2028-01-01, 2, 1)
+        529: 80, // ACCRINTM(2025-01-01, 2026-01-01, 0.08, 1000, 3)
+        530: 0.1, // RRI(5, 10000, 16105.1)
+        531: 280, // FORECAST.ETS(10, [100,120,140,160], [1,2,3,4], 0)
       };
 
       const parsedLocal = await parseXlsxBytes(rawBytes, "local.xlsx");
@@ -1255,7 +1277,7 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
         expect(existsSync(loOutPath)).toBe(true);
         const parsedLo = await parseXlsxBytes(new Uint8Array(readFileSync(loOutPath)), "lo_recalc.xlsx");
         const modelSheet = parsedLo.sheets.find((s) => s.name === "Model")!;
-        // Verify EVERY SINGLE ONE of the 415 oracle rows (B2..B416) against REAL LibreOffice Calc!
+        // Verify EVERY SINGLE ONE of the 530 oracle rows (B2..B531) against REAL LibreOffice Calc!
         for (const rowStr of Object.keys(expectedByRow)) {
           const r = Number(rowStr);
           const cell = modelSheet.cells.get(`B${r}`)!;

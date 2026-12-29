@@ -88,7 +88,7 @@ describe("Crossfoot v3.4.0 — Institutional M&A PPA (ASC 805 Goodwill/DTL) & EP
   });
 
   test("runMergerModelAudit proves clean M&A ASC 805 PPA / Goodwill / DTL & Accretion-Dilution model & catches Missing DTL in Goodwill, Unbalanced S&U, Untaxed Synergies & EPS Breaks + Pillar 12 + CLI", async () => {
-    expect(CROSSFOOT_VERSION.startsWith("3.")).toBe(true);
+    expect(CROSSFOOT_VERSION).toMatch(/^[3-9]\./);
 
     // 1. Clean Institutional M&A Deal Model ($ in millions, except per-share)
     // Offer Price = $50/sh, Target Diluted Shares = 20M -> Purchase Equity = $1,000M (50% Cash $500M / 50% Stock $500M)
@@ -213,7 +213,7 @@ describe("Crossfoot v3.4.0 — Institutional M&A PPA (ASC 805 Goodwill/DTL) & EP
   test("Web Studio v3.4.0 DOM & Strict CSP Invariants (#merger-panel, 12-pillar Deal-Room, ZERO inline style=, ZERO innerHTML)", () => {
     const html = readFileSync(join(import.meta.dir, "../../apps/web/public/index.html"), "utf-8");
     const mainTs = readFileSync(join(import.meta.dir, "../../apps/web/src/main.ts"), "utf-8");
-    expect(html).toContain("Crossfoot v3.");
+    expect(html).toContain(`Crossfoot v${CROSSFOOT_VERSION}`);
     expect(html).toContain('id="open-merger-btn"');
     expect(html).toContain('id="merger-panel"');
     expect(html).toContain('id="merger-summary-grid"');
