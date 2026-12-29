@@ -7608,9 +7608,681 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       if (!isAstReferenceExpr(args[0]!, ctx)) return { status: "ERROR", errorCode: "#VALUE!" };
       return { status: "OK", value: 1 };
     }
+    // --- v3.1.0: +28 Classic Native Excel Functions (331 -> 359: 12 Database D*, 8 Stat *A/COUNTBLANK, 6 Time/Date, LOOKUP, MDETERM!) ---
+    case "DSUM":
+    case "DAVERAGE":
+    case "DCOUNT":
+    case "DCOUNTA":
+    case "DMAX":
+    case "DMIN":
+    case "DGET":
+    case "DPRODUCT":
+    case "DSTDEV":
+    case "DSTDEVP":
+    case "DVAR":
+    case "DVARP": {
+      if (args.length !== 3) return { status: "ERROR", errorCode: "#VALUE!" };
+      const dbNode = resolveAstToRefNode(args[0]!, ctx);
+      const critNode = resolveAstToRefNode(args[2]!, ctx);
+      if (!dbNode || dbNode.kind !== "range" || !critNode || critNode.kind !== "range") {
+        return { status: "ERROR", errorCode: "#VALUE!" };
+      }
+      // RT21-11: Use lazy matrix reading so errors in UNMATCHED rows or UNUSED columns never abort D*!
+      const dbMat = readRangeMatrix2DLazy(dbNode, ctx);
+      if (dbMat.status !== "OK") return dbMat;
+      const critMat = readRangeMatrix2DLazy(critNode, ctx);
+      if (critMat.status !== "OK") return critMat;
+      if (dbMat.rows < 2 || critMat.rows < 2) return { status: "ERROR", errorCode: "#VALUE!" };
+
+      const dbHeaders: string[] = [];
+      for (const hCell of dbMat.grid[0]!) {
+        if (hCell.status !== "OK") return hCell;
+        dbHeaders.push(String(hCell.value ?? "").trim().toLowerCase());
+      }
+
+      let fieldColIdx: number | null = null;
+      if (args[1]!.kind === "empty_arg") {
+        if (fn !== "DCOUNT" && fn !== "DCOUNTA") return { status: "ERROR", errorCode: "#VALUE!" };
+      } else {
+        const fRes = evaluateAst(args[1]!, ctx);
+        if (fRes.status !== "OK") return fRes;
+        if (fRes.value === null || fRes.value === undefined) {
+          if (fn !== "DCOUNT" && fn !== "DCOUNTA") return { status: "ERROR", errorCode: "#VALUE!" };
+        } else if (typeof fRes.value === "number") {
+          const idx = Math.trunc(fRes.value);
+          if (idx < 1 || idx > dbMat.cols) return { status: "ERROR", errorCode: "#VALUE!" };
+          fieldColIdx = idx - 1;
+        } else if (typeof fRes.value === "string") {
+          const key = fRes.value.trim().toLowerCase();
+          const idx = dbHeaders.indexOf(key);
+          if (idx < 0) return { status: "ERROR", errorCode: "#VALUE!" };
+          fieldColIdx = idx;
+        } else {
+          return { status: "ERROR", errorCode: "#VALUE!" };
+        }
+      }
+
+      const critColMap: number[] = [];
+      for (const chCell of critMat.grid[0]!) {
+        if (chCell.status !== "OK") return chCell;
+        const key = String(chCell.value ?? "").trim().toLowerCase();
+        critColMap.push(key ? dbHeaders.indexOf(key) : -1);
+      }
+
+      const matchedCells: EvalScalar[] = [];
+      let matchedRowCount = 0;
+
+      for (let r = 1; r < dbMat.rows; r++) {
+        const dbRow = dbMat.grid[r]!;
+        let rowMatches = false;
+        for (let cr = 1; cr < critMat.rows; cr++) {
+          const critRow = critMat.grid[cr]!;
+          let branchOk = true;
+          for (let cc = 0; cc < critMat.cols; cc++) {
+            const cCell = critRow[cc]!;
+            if (cCell.status !== "OK") {
+              branchOk = false;
+              break;
+            }
+            const cVal = cCell.value;
+            // RT21-06: Only truly blank cells (null/undefined) mean "no filter"; explicit "" matches empty strings!
+            if (cVal === null || cVal === undefined) continue;
+            const targetCol = critColMap[cc]!;
+            if (targetCol < 0) {
+              if (typeof cVal === "boolean") {
+                if (!cVal) {
+                  branchOk = false;
+                  break;
+                }
+              } else {
+                branchOk = false;
+                break;
+              }
+            } else {
+              const targetCell = dbRow[targetCol]!;
+              if (targetCell.status !== "OK") {
+                branchOk = false;
+                break;
+              }
+              if (!matchesDatabaseCriterion(targetCell.value, cVal)) {
+                branchOk = false;
+                break;
+              }
+            }
+          }
+          if (branchOk) {
+            rowMatches = true;
+            break;
+          }
+        }
+        if (!rowMatches) continue;
+        matchedRowCount++;
+        if (fieldColIdx !== null) {
+          const fc = dbRow[fieldColIdx]!;
+          if (fc.status !== "OK") {
+            if (fn === "DCOUNT") continue;
+            if (fn === "DCOUNTA") {
+              matchedCells.push("__ERR__");
+              continue;
+            }
+            return fc;
+          }
+          matchedCells.push(fc.value);
+        }
+      }
+
+      if (fn === "DGET") {
+        if (matchedRowCount === 0) return { status: "ERROR", errorCode: "#VALUE!" };
+        if (matchedRowCount > 1) return { status: "ERROR", errorCode: "#NUM!" };
+        const v = matchedCells[0];
+        return { status: "OK", value: v === undefined || v === null ? 0 : v };
+      }
+      if (fn === "DCOUNT") {
+        if (fieldColIdx === null) return { status: "OK", value: matchedRowCount };
+        let cnt = 0;
+        for (const v of matchedCells) if (typeof v === "number") cnt++;
+        return { status: "OK", value: cnt };
+      }
+      if (fn === "DCOUNTA") {
+        if (fieldColIdx === null) return { status: "OK", value: matchedRowCount };
+        // RT21-11: In Excel/Calc, DCOUNTA counts any non-null cell (including explicit "" strings and error cells)!
+        let cnt = 0;
+        for (const v of matchedCells) if (v !== null && v !== undefined) cnt++;
+        return { status: "OK", value: cnt };
+      }
+
+      const nums = matchedCells.filter((v): v is number => typeof v === "number");
+      if (fn === "DSUM") return { status: "OK", value: nums.reduce((a, b) => a + b, 0) };
+      if (fn === "DMAX") {
+        if (nums.length === 0) return { status: "OK", value: 0 };
+        let mx = nums[0]!;
+        for (let i = 1; i < nums.length; i++) if (nums[i]! > mx) mx = nums[i]!;
+        return { status: "OK", value: mx };
+      }
+      if (fn === "DMIN") {
+        if (nums.length === 0) return { status: "OK", value: 0 };
+        let mn = nums[0]!;
+        for (let i = 1; i < nums.length; i++) if (nums[i]! < mn) mn = nums[i]!;
+        return { status: "OK", value: mn };
+      }
+      if (fn === "DPRODUCT") {
+        if (nums.length === 0) return { status: "OK", value: 0 };
+        let p = 1;
+        for (const x of nums) p *= x;
+        return Number.isFinite(p) ? { status: "OK", value: p } : { status: "ERROR", errorCode: "#NUM!" };
+      }
+      if (fn === "DAVERAGE") {
+        if (nums.length === 0) return { status: "ERROR", errorCode: "#DIV/0!" };
+        return { status: "OK", value: nums.reduce((a, b) => a + b, 0) / nums.length };
+      }
+      const isSample = fn === "DSTDEV" || fn === "DVAR";
+      if (nums.length < (isSample ? 2 : 1)) return { status: "ERROR", errorCode: "#DIV/0!" };
+      const mean = nums.reduce((a, b) => a + b, 0) / nums.length;
+      const ss = nums.reduce((a, b) => a + (b - mean) * (b - mean), 0);
+      const variance = ss / (isSample ? nums.length - 1 : nums.length);
+      const out = fn === "DSTDEV" || fn === "DSTDEVP" ? Math.sqrt(variance) : variance;
+      return Number.isFinite(out) ? { status: "OK", value: out } : { status: "ERROR", errorCode: "#NUM!" };
+    }
+    case "COUNTBLANK": {
+      if (args.length !== 1) return { status: "ERROR", errorCode: "#VALUE!" };
+      const refNode = resolveAstToRefNode(args[0]!, ctx);
+      if (!refNode) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (refNode.kind === "ref") {
+        const sh = refNode.ref.sheet ?? ctx.currentSheet;
+        const r = ctx.getCellValue(sh, refNode.ref.col, refNode.ref.row);
+        if (r.status === "UNSUPPORTED") return r;
+        if (r.status !== "OK") return { status: "OK", value: 0 };
+        return { status: "OK", value: r.value === null || r.value === "" ? 1 : 0 };
+      }
+      // RT21-09: Iterate range cells directly — ERROR cells are non-blank (0 contribution), matching Excel/Calc!
+      const sheet = refNode.start.sheet ?? ctx.currentSheet;
+      const c1 = Math.min(refNode.start.col, refNode.end.col);
+      const c2 = Math.max(refNode.start.col, refNode.end.col);
+      const r1 = Math.min(refNode.start.row, refNode.end.row);
+      const r2 = Math.max(refNode.start.row, refNode.end.row);
+      if ((c2 - c1 + 1) * (r2 - r1 + 1) > MAX_RANGE_CELLS) {
+        return { status: "UNSUPPORTED", reason: "Range exceeded safety cell cap." };
+      }
+      let blanks = 0;
+      for (let r = r1; r <= r2; r++) {
+        for (let c = c1; c <= c2; c++) {
+          const ev = ctx.getCellValue(sheet, c, r);
+          if (ev.status === "UNSUPPORTED") return ev;
+          if (ev.status === "OK" && (ev.value === null || ev.value === undefined || ev.value === "")) blanks++;
+        }
+      }
+      return { status: "OK", value: blanks };
+    }
+    case "AVERAGEA":
+    case "MAXA":
+    case "MINA":
+    case "STDEVA":
+    case "STDEVPA":
+    case "VARA":
+    case "VARPA": {
+      if (args.length < 1) return { status: "ERROR", errorCode: "#VALUE!" };
+      const vals: number[] = [];
+      for (const arg of args) {
+        if (arg.kind === "empty_arg") {
+          vals.push(0);
+          continue;
+        }
+        const refNode = resolveAstToRefNode(arg, ctx);
+        if (refNode?.kind === "range") {
+          const cells = collectRangeCells(refNode, ctx);
+          if (cells.status !== "OK") return cells;
+          for (const v of cells.values) {
+            if (v === null || v === undefined) continue;
+            if (typeof v === "number") vals.push(v);
+            else if (typeof v === "boolean") vals.push(v ? 1 : 0);
+            else if (typeof v === "string") vals.push(0);
+          }
+        } else if (refNode?.kind === "ref") {
+          const sh = refNode.ref.sheet ?? ctx.currentSheet;
+          const r = ctx.getCellValue(sh, refNode.ref.col, refNode.ref.row);
+          if (r.status !== "OK") return r;
+          if (r.value === null || r.value === undefined) continue;
+          if (typeof r.value === "number") vals.push(r.value);
+          else if (typeof r.value === "boolean") vals.push(r.value ? 1 : 0);
+          else if (typeof r.value === "string") vals.push(0);
+        } else {
+          const r = evaluateAst(arg, ctx);
+          if (r.status !== "OK") return r;
+          if (typeof r.value === "number") vals.push(r.value);
+          else if (typeof r.value === "boolean") vals.push(r.value ? 1 : 0);
+          else if (r.value === null || r.value === undefined) vals.push(0);
+          else {
+            const n = toArithNum(r.value);
+            if (Number.isNaN(n)) return { status: "ERROR", errorCode: "#VALUE!" };
+            vals.push(n);
+          }
+        }
+      }
+      // RT21-18: Explicit loops (NEVER Math.max(...vals) spread) to prevent RangeError on large ranges!
+      if (fn === "MAXA") {
+        if (vals.length === 0) return { status: "OK", value: 0 };
+        let mx = vals[0]!;
+        for (let i = 1; i < vals.length; i++) if (vals[i]! > mx) mx = vals[i]!;
+        return { status: "OK", value: mx };
+      }
+      if (fn === "MINA") {
+        if (vals.length === 0) return { status: "OK", value: 0 };
+        let mn = vals[0]!;
+        for (let i = 1; i < vals.length; i++) if (vals[i]! < mn) mn = vals[i]!;
+        return { status: "OK", value: mn };
+      }
+      if (fn === "AVERAGEA") {
+        if (vals.length === 0) return { status: "ERROR", errorCode: "#DIV/0!" };
+        return { status: "OK", value: vals.reduce((a, b) => a + b, 0) / vals.length };
+      }
+      const isSample = fn === "STDEVA" || fn === "VARA";
+      if (vals.length < (isSample ? 2 : 1)) return { status: "ERROR", errorCode: "#DIV/0!" };
+      const mean = vals.reduce((a, b) => a + b, 0) / vals.length;
+      const ss = vals.reduce((a, b) => a + (b - mean) * (b - mean), 0);
+      const variance = ss / (isSample ? vals.length - 1 : vals.length);
+      const out = fn === "STDEVA" || fn === "STDEVPA" ? Math.sqrt(variance) : variance;
+      return Number.isFinite(out) ? { status: "OK", value: out } : { status: "ERROR", errorCode: "#NUM!" };
+    }
+    case "TIME": {
+      if (args.length !== 3) return { status: "ERROR", errorCode: "#VALUE!" };
+      const r0 = evaluateAst(args[0]!, ctx);
+      if (r0.status !== "OK") return r0;
+      const r1 = evaluateAst(args[1]!, ctx);
+      if (r1.status !== "OK") return r1;
+      const r2 = evaluateAst(args[2]!, ctx);
+      if (r2.status !== "OK") return r2;
+      const hRaw = toArithNum(r0.value);
+      const mRaw = toArithNum(r1.value);
+      const sRaw = toArithNum(r2.value);
+      if (Number.isNaN(hRaw) || Number.isNaN(mRaw) || Number.isNaN(sRaw)) {
+        return { status: "ERROR", errorCode: "#VALUE!" };
+      }
+      if (!Number.isFinite(hRaw) || !Number.isFinite(mRaw) || !Number.isFinite(sRaw)) {
+        return { status: "ERROR", errorCode: "#NUM!" };
+      }
+      const h = Math.trunc(hRaw);
+      const m = Math.trunc(mRaw);
+      const s = Math.trunc(sRaw);
+      if (h > 32767 || m > 32767 || s > 32767 || h < -32768 || m < -32768 || s < -32768) {
+        return { status: "ERROR", errorCode: "#NUM!" };
+      }
+      const totalSec = h * 3600 + m * 60 + s;
+      if (totalSec < 0) return { status: "ERROR", errorCode: "#NUM!" };
+      return { status: "OK", value: (totalSec % 86400) / 86400 };
+    }
+    case "HOUR":
+    case "MINUTE":
+    case "SECOND": {
+      if (args.length !== 1) return { status: "ERROR", errorCode: "#VALUE!" };
+      const r0 = evaluateAst(args[0]!, ctx);
+      if (r0.status !== "OK") return r0;
+      let serial: number;
+      if (typeof r0.value === "string") {
+        const t = parseExcelTimeString(r0.value);
+        if (t !== null) {
+          serial = t;
+        } else {
+          // RT21-13: Accept pure date strings like HOUR("2025-07-01") -> 0!
+          const dv = parseExcelDateValueString(r0.value);
+          if (dv !== null) {
+            serial = dv;
+          } else {
+            const n = toArithNum(r0.value);
+            if (Number.isNaN(n)) return { status: "ERROR", errorCode: "#VALUE!" };
+            serial = n;
+          }
+        }
+      } else {
+        serial = toArithNum(r0.value);
+        if (Number.isNaN(serial)) return { status: "ERROR", errorCode: "#VALUE!" };
+      }
+      if (!Number.isFinite(serial) || serial < 0) return { status: "ERROR", errorCode: "#NUM!" };
+      const frac = serial - Math.floor(serial);
+      const totalSec = Math.round(frac * 86400) % 86400;
+      if (fn === "HOUR") return { status: "OK", value: Math.floor(totalSec / 3600) };
+      if (fn === "MINUTE") return { status: "OK", value: Math.floor((totalSec % 3600) / 60) };
+      return { status: "OK", value: totalSec % 60 };
+    }
+    case "TIMEVALUE": {
+      if (args.length !== 1) return { status: "ERROR", errorCode: "#VALUE!" };
+      const r0 = evaluateAst(args[0]!, ctx);
+      if (r0.status !== "OK") return r0;
+      if (typeof r0.value !== "string") return { status: "ERROR", errorCode: "#VALUE!" };
+      const tv = parseExcelTimeString(r0.value);
+      return tv === null ? { status: "ERROR", errorCode: "#VALUE!" } : { status: "OK", value: tv };
+    }
+    case "DATEVALUE": {
+      if (args.length !== 1) return { status: "ERROR", errorCode: "#VALUE!" };
+      const r0 = evaluateAst(args[0]!, ctx);
+      if (r0.status !== "OK") return r0;
+      if (typeof r0.value !== "string") return { status: "ERROR", errorCode: "#VALUE!" };
+      const dv = parseExcelDateValueString(r0.value);
+      return dv === null ? { status: "ERROR", errorCode: "#VALUE!" } : { status: "OK", value: dv };
+    }
+    case "LOOKUP": {
+      if (args.length < 2 || args.length > 3) return { status: "ERROR", errorCode: "#VALUE!" };
+      const lvRes = evaluateAst(args[0]!, ctx);
+      if (lvRes.status !== "OK") return lvRes;
+      // RT21-10: Coerce blank cell ref lookup_value (null) to 0 (matches Excel/Calc!)
+      const lv: EvalScalar = lvRes.value === null || lvRes.value === undefined ? 0 : lvRes.value;
+      const vecNode = resolveAstToRefNode(args[1]!, ctx);
+      if (!vecNode) return { status: "ERROR", errorCode: "#VALUE!" };
+      // RT21-10: Lazy matrix read so errors in unmatched result cells or unused inner columns NEVER fail LOOKUP!
+      const vecMat = readRefOrRangeMatrix2DLazy(vecNode, ctx);
+      if (vecMat.status !== "OK") return vecMat;
+
+      let lookupArr: LazyCell[];
+      let resultArr: LazyCell[];
+
+      if (args.length === 2 || args[2]!.kind === "empty_arg") {
+        if (vecMat.cols > vecMat.rows) {
+          lookupArr = vecMat.grid[0]!;
+          resultArr = vecMat.grid[vecMat.rows - 1]!;
+        } else {
+          lookupArr = vecMat.grid.map((row) => row[0]!);
+          resultArr = vecMat.grid.map((row) => row[vecMat.cols - 1]!);
+        }
+      } else {
+        // RT21-10: Vector form requires 1D lookup_vector & 1D result_vector (reject 2D ranges with #N/A!)
+        if (vecMat.rows > 1 && vecMat.cols > 1) return { status: "ERROR", errorCode: "#N/A" };
+        lookupArr = vecMat.rows === 1 ? vecMat.grid[0]! : vecMat.grid.map((row) => row[0]!);
+        const resNode = resolveAstToRefNode(args[2]!, ctx);
+        if (!resNode) return { status: "ERROR", errorCode: "#VALUE!" };
+        const resMat = readRefOrRangeMatrix2DLazy(resNode, ctx);
+        if (resMat.status !== "OK") return resMat;
+        if (resMat.rows > 1 && resMat.cols > 1) return { status: "ERROR", errorCode: "#N/A" };
+        resultArr = resMat.rows === 1 ? resMat.grid[0]! : resMat.grid.map((row) => row[0]!);
+      }
+
+      let matchIdx = -1;
+      for (let i = 0; i < lookupArr.length; i++) {
+        const cell = lookupArr[i]!;
+        if (cell.status !== "OK") continue;
+        const cur = cell.value;
+        if (cur === null || cur === undefined) continue;
+        if (typeof cur !== typeof lv) continue;
+        if (typeof lv === "number" && typeof cur === "number") {
+          if (cur <= lv) matchIdx = i;
+          else break;
+        } else if (typeof lv === "string" && typeof cur === "string") {
+          if (cur.toLowerCase() <= lv.toLowerCase()) matchIdx = i;
+          else break;
+        } else if (typeof lv === "boolean" && typeof cur === "boolean") {
+          if (Number(cur) <= Number(lv)) matchIdx = i;
+          else break;
+        }
+      }
+      if (matchIdx < 0 || matchIdx >= resultArr.length) return { status: "ERROR", errorCode: "#N/A" };
+      const outCell = resultArr[matchIdx]!;
+      if (outCell.status !== "OK") return outCell;
+      return { status: "OK", value: outCell.value === undefined || outCell.value === null ? 0 : outCell.value };
+    }
+    case "MDETERM": {
+      if (args.length !== 1) return { status: "ERROR", errorCode: "#VALUE!" };
+      const refNode = resolveAstToRefNode(args[0]!, ctx);
+      if (!refNode) {
+        const ev = evaluateAst(args[0]!, ctx);
+        if (ev.status !== "OK") return ev;
+        if (typeof ev.value !== "number") return { status: "ERROR", errorCode: "#VALUE!" };
+        return { status: "OK", value: ev.value };
+      }
+      if (refNode.kind === "ref") {
+        const sh = refNode.ref.sheet ?? ctx.currentSheet;
+        const r = ctx.getCellValue(sh, refNode.ref.col, refNode.ref.row);
+        if (r.status !== "OK") return r;
+        if (typeof r.value !== "number") return { status: "ERROR", errorCode: "#VALUE!" };
+        return { status: "OK", value: r.value };
+      }
+      const mat = readRangeMatrix2D(refNode, ctx);
+      if (mat.status !== "OK") return mat;
+      if (mat.rows !== mat.cols || mat.rows < 1) {
+        return { status: "ERROR", errorCode: "#VALUE!" };
+      }
+      // RT21-12: Matrices > 64x64 return honest UNSUPPORTED instead of false #VALUE!
+      if (mat.rows > 64) {
+        return { status: "UNSUPPORTED", reason: `MDETERM matrix size ${mat.rows}x${mat.cols} exceeds 64x64 evaluator cap.` };
+      }
+      const n = mat.rows;
+      const a: number[][] = [];
+      for (let i = 0; i < n; i++) {
+        const row: number[] = [];
+        for (let j = 0; j < n; j++) {
+          const v = mat.grid[i]![j];
+          if (typeof v !== "number" || !Number.isFinite(v)) return { status: "ERROR", errorCode: "#VALUE!" };
+          row.push(v);
+        }
+        a.push(row);
+      }
+      // RT21-12: Accumulate sign + log(|pivot|) so intermediate pivot products (1e200 * 1e200 * 1e-300 = 1e100) NEVER falsely overflow!
+      let detSign = 1;
+      let logAbsDet = 0;
+      for (let col = 0; col < n; col++) {
+        let pivotRow = col;
+        let maxAbs = Math.abs(a[col]![col]!);
+        for (let r = col + 1; r < n; r++) {
+          const v = Math.abs(a[r]![col]!);
+          if (v > maxAbs) {
+            maxAbs = v;
+            pivotRow = r;
+          }
+        }
+        if (maxAbs === 0) return { status: "OK", value: 0 };
+        if (pivotRow !== col) {
+          const tmp = a[col]!;
+          a[col] = a[pivotRow]!;
+          a[pivotRow] = tmp;
+          detSign = -detSign;
+        }
+        const pivot = a[col]![col]!;
+        if (pivot < 0) detSign = -detSign;
+        logAbsDet += Math.log(Math.abs(pivot));
+        for (let r = col + 1; r < n; r++) {
+          const factor = a[r]![col]! / pivot;
+          if (factor === 0) continue;
+          for (let c = col + 1; c < n; c++) {
+            a[r]![c] = a[r]![c]! - factor * a[col]![c]!;
+          }
+        }
+      }
+      const det = detSign * Math.exp(logAbsDet);
+      if (!Number.isFinite(det)) return { status: "ERROR", errorCode: "#NUM!" };
+      return { status: "OK", value: Object.is(det, -0) ? 0 : det };
+    }
     default:
       return { status: "UNSUPPORTED", reason: `Function '${fn}' is not modeled in MIT-safe evaluator.` };
   }
+}
+
+type LazyCell =
+  | { status: "OK"; value: EvalScalar }
+  | { status: "ERROR"; errorCode: string }
+  | { status: "UNSUPPORTED"; reason: string };
+
+type LazyMatrix2DResult =
+  | { status: "OK"; rows: number; cols: number; grid: LazyCell[][] }
+  | { status: "UNSUPPORTED"; reason: string };
+
+function readRefOrRangeMatrix2DLazy(
+  node: Extract<ExprNode, { kind: "ref" | "range" }>,
+  ctx: EvalContext,
+): LazyMatrix2DResult {
+  if (node.kind === "range") return readRangeMatrix2DLazy(node, ctx);
+  const sh = node.ref.sheet ?? ctx.currentSheet;
+  const ev = ctx.getCellValue(sh, node.ref.col, node.ref.row);
+  const cell: LazyCell =
+    ev.status === "ERROR"
+      ? { status: "ERROR", errorCode: ev.errorCode ?? "#VALUE!" }
+      : ev.status === "UNSUPPORTED"
+        ? { status: "UNSUPPORTED", reason: ev.reason ?? "Unsupported cell" }
+        : { status: "OK", value: ev.value ?? null };
+  return { status: "OK", rows: 1, cols: 1, grid: [[cell]] };
+}
+
+function readRangeMatrix2DLazy(
+  node: Extract<ExprNode, { kind: "range" }>,
+  ctx: EvalContext,
+): LazyMatrix2DResult {
+  const sheet = node.start.sheet ?? ctx.currentSheet;
+  const c1 = Math.min(node.start.col, node.end.col);
+  const c2 = Math.max(node.start.col, node.end.col);
+  const r1 = Math.min(node.start.row, node.end.row);
+  const r2 = Math.max(node.start.row, node.end.row);
+  const rows = r2 - r1 + 1;
+  const cols = c2 - c1 + 1;
+  if (rows * cols > MAX_RANGE_CELLS) {
+    return { status: "UNSUPPORTED", reason: "Range exceeded safety cell cap." };
+  }
+  const grid: LazyCell[][] = [];
+  for (let r = r1; r <= r2; r++) {
+    const rowArr: LazyCell[] = [];
+    for (let c = c1; c <= c2; c++) {
+      const ev = ctx.getCellValue(sheet, c, r);
+      if (ev.status === "ERROR") rowArr.push({ status: "ERROR", errorCode: ev.errorCode ?? "#VALUE!" });
+      else if (ev.status === "UNSUPPORTED") rowArr.push({ status: "UNSUPPORTED", reason: ev.reason ?? "Unsupported cell" });
+      else rowArr.push({ status: "OK", value: ev.value ?? null });
+    }
+    grid.push(rowArr);
+  }
+  return { status: "OK", rows, cols, grid };
+}
+
+type Matrix2DResult =
+  | { status: "OK"; rows: number; cols: number; grid: EvalScalar[][] }
+  | { status: "ERROR"; errorCode: string }
+  | { status: "UNSUPPORTED"; reason: string };
+
+/** v3.1.0: Read a 2D range into a rectangular grid (row-major), enforcing MAX_RANGE_CELLS & propagating errors. */
+function readRangeMatrix2D(
+  node: Extract<ExprNode, { kind: "range" }>,
+  ctx: EvalContext,
+): Matrix2DResult {
+  const sheet = node.start.sheet ?? ctx.currentSheet;
+  const c1 = Math.min(node.start.col, node.end.col);
+  const c2 = Math.max(node.start.col, node.end.col);
+  const r1 = Math.min(node.start.row, node.end.row);
+  const r2 = Math.max(node.start.row, node.end.row);
+  const rows = r2 - r1 + 1;
+  const cols = c2 - c1 + 1;
+  if (rows * cols > MAX_RANGE_CELLS) {
+    return { status: "UNSUPPORTED", reason: "Range exceeded safety cell cap." };
+  }
+  const grid: EvalScalar[][] = [];
+  for (let r = r1; r <= r2; r++) {
+    const rowArr: EvalScalar[] = [];
+    for (let c = c1; c <= c2; c++) {
+      const ev = ctx.getCellValue(sheet, c, r);
+      if (ev.status === "ERROR") return { status: "ERROR", errorCode: ev.errorCode ?? "#VALUE!" };
+      if (ev.status === "UNSUPPORTED") return { status: "UNSUPPORTED", reason: ev.reason ?? "Unsupported cell" };
+      rowArr.push(ev.value ?? null);
+    }
+    grid.push(rowArr);
+  }
+  return { status: "OK", rows, cols, grid };
+}
+
+/** v3.1.0 (RT21-06 & RT21-11): Excel Database (`D*`) criterion matching (operators, wildcards, empty-string, boolean text, and prefix match!). */
+function matchesDatabaseCriterion(cellVal: EvalScalar, criteria: EvalScalar): boolean {
+  if (typeof criteria === "string") {
+    if (criteria === "") {
+      return cellVal === null || cellVal === undefined || cellVal === "";
+    }
+    if (/^(<=|>=|<>|=|<|>)/.test(criteria) || criteria.includes("*") || criteria.includes("?") || criteria.includes("~")) {
+      return matchesCriteria(cellVal, criteria);
+    }
+    // RT21-11: Match "TRUE"/"FALSE" text criteria against boolean database cells!
+    if (typeof cellVal === "boolean") {
+      const up = criteria.trim().toUpperCase();
+      if (up === "TRUE") return cellVal === true;
+      if (up === "FALSE") return cellVal === false;
+      return false;
+    }
+    const cn = Number(criteria);
+    if (criteria.trim() !== "" && Number.isFinite(cn) && typeof cellVal === "number") {
+      return cellVal === cn;
+    }
+    if (typeof cellVal === "string") {
+      return cellVal.toLowerCase().startsWith(criteria.toLowerCase());
+    }
+    return false;
+  }
+  return matchesCriteria(cellVal, criteria);
+}
+
+/** v3.1.0 (RT21-13): Parse Excel time text (`"14:30"`, `"2:30:15 PM"`, `"01-Jul-2025 14:30"`, ISO with optional Z) into `[0, 1)`. */
+function parseExcelTimeString(raw: string): number | null {
+  const s = raw.trim();
+  if (!s) return null;
+  const timePart = s
+    .replace(
+      /^(?:\d{4}[-/]\d{1,2}[-/]\d{1,2}|\d{1,2}\/\d{1,2}\/\d{2,4}|\d{1,2}[-\s][A-Za-z]+[-\s]\d{2,4}|[A-Za-z]+\s+\d{1,2},?\s+\d{4})[T\s]+/,
+      "",
+    )
+    .replace(/Z$/i, "")
+    .trim();
+  const m = /^(\d{1,2}):(\d{2})(?::(\d{2}(?:\.\d+)?))?\s*(AM|PM)?$/i.exec(timePart);
+  if (!m) return null;
+  let hh = Number(m[1]!);
+  const mm = Number(m[2]!);
+  const ss = m[3] ? Number(m[3]!) : 0;
+  const ampm = m[4]?.toUpperCase();
+  if (!Number.isFinite(hh) || !Number.isFinite(mm) || !Number.isFinite(ss) || mm >= 60 || ss >= 60) return null;
+  if (ampm) {
+    if (hh < 1 || hh > 12) return null;
+    if (ampm === "AM") hh = hh === 12 ? 0 : hh;
+    else hh = hh === 12 ? 12 : hh + 12;
+  } else if (hh > 23) {
+    return null;
+  }
+  return ((hh * 3600 + mm * 60 + ss) % 86400) / 86400;
+}
+
+/** v3.1.0 (RT21-13): Parse Excel date text and STRICTLY validate any trailing time suffix! */
+function parseExcelDateValueString(raw: string): number | null {
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  const timeSuffixMatch = /^(.+?)[T\s]+(\d{1,2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:\s*(?:AM|PM))?Z?)$/i.exec(trimmed);
+  let datePart = trimmed;
+  if (timeSuffixMatch) {
+    // RT21-13: Reject invalid trailing times like "2025-07-01 99:99"!
+    if (parseExcelTimeString(timeSuffixMatch[2]!) === null) return null;
+    datePart = timeSuffixMatch[1]!.trim();
+  }
+  const s = datePart;
+  if (!s) return null;
+  const months: Record<string, number> = {
+    jan: 1, january: 1, feb: 2, february: 2, mar: 3, march: 3, apr: 4, april: 4,
+    may: 5, jun: 6, june: 6, jul: 7, july: 7, aug: 8, august: 8,
+    sep: 9, sept: 9, september: 9, oct: 10, october: 10, nov: 11, november: 11, dec: 12, december: 12,
+  };
+  let y: number | null = null;
+  let mo: number | null = null;
+  let d: number | null = null;
+
+  let m = /^(\d{4})[-/](\d{1,2})[-/](\d{1,2})$/.exec(s);
+  if (m) {
+    y = Number(m[1]!);
+    mo = Number(m[2]!);
+    d = Number(m[3]!);
+  } else if ((m = /^(\d{1,2})\/(\d{1,2})\/(\d{2,4})$/.exec(s))) {
+    mo = Number(m[1]!);
+    d = Number(m[2]!);
+    const yr = Number(m[3]!);
+    y = m[3]!.length === 2 ? (yr < 30 ? 2000 + yr : 1900 + yr) : yr;
+  } else if ((m = /^(\d{1,2})[-\s]([A-Za-z]+)[-\s](\d{2,4})$/.exec(s))) {
+    d = Number(m[1]!);
+    mo = months[m[2]!.toLowerCase()] ?? null;
+    const yr = Number(m[3]!);
+    y = m[3]!.length === 2 ? (yr < 30 ? 2000 + yr : 1900 + yr) : yr;
+  } else if ((m = /^([A-Za-z]+)\s+(\d{1,2}),?\s+(\d{4})$/.exec(s))) {
+    mo = months[m[1]!.toLowerCase()] ?? null;
+    d = Number(m[2]!);
+    y = Number(m[3]!);
+  }
+  if (y === null || mo === null || d === null || mo < 1 || mo > 12 || d < 1 || y < 1900 || y > 9999) return null;
+  if (y === 1900 && mo === 2 && d === 29) return 60;
+  const maxD = daysInMonthExcel(y, mo);
+  if (d > maxD) return null;
+  return ymdToExcelSerial(y, mo, d);
 }
 
 /** RT20-13: Token-aware stripper removing OOXML `_xlfn._xlws.` / `_xlfn.` prefixes outside `"..."` and `'...'` literals. */

@@ -62,10 +62,11 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
         {
           name: "Data",
           rows: [
-            ["Dept", "Region", "Amount", "Weight", "IRR_CF", "XIRR_Date", "RateSched", "Prob"],
-            ["Eng", "US", 1200, 2, -1000, 45658, 0.09, 0.1],
-            ["Sales", "US", 850, 3, 400, 45748, 0.11, 0.2],
-            ["Eng", "EU", 950, 1, 500, 45839, 0.1, 0.3],
+            ["Dept", "Region", "Amount", "Weight", "IRR_CF", "XIRR_Date", "RateSched", "Prob", "Dept", "Region", "Dept", "Region", 4, 7, 100, "Low", 10, 1],
+            // RT21-06: Data!J2 MUST be null (truly blank cell, NOT "" inlineStr) for 100% Excel + Live Ubuntu LibreOffice Calc D* parity!
+            ["Eng", "US", 1200, 2, -1000, 45658, 0.09, 0.1, "Eng", null, "Eng", "US", 2, 6, 500, "Mid", true, ""],
+            ["Sales", "US", 850, 3, 400, 45748, 0.11, 0.2, null, null, null, null, null, null, 1000, "High", "txt", null],
+            ["Eng", "EU", 950, 1, 500, 45839, 0.1, 0.3, null, null, null, null, null, null, 2000, "Top", 30, 5],
             ["Ops", "EU", 400, 4, 600, 46023, 0.05, 0.4],
           ],
         },
@@ -446,6 +447,35 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
             ["ADDRESS_ABS", { formula: "=ADDRESS(2,3,1)" }],
             ["ADDRESS_REL", { formula: "=ADDRESS(2,3,4)" }],
             ["AREAS_RNG", { formula: "=AREAS(Data!A2:D5)" }],
+            // v3.1.0: +28 CLASSIC NATIVE FUNCTIONS (331 -> 359 Institutional Functions — 388 LIVE LibreOffice Calc rows!)
+            ["DSUM", { formula: '=DSUM(Data!A1:D5,"Amount",Data!I1:J2)' }],
+            ["DAVERAGE", { formula: '=DAVERAGE(Data!A1:D5,"Amount",Data!I1:J2)' }],
+            ["DCOUNT", { formula: '=DCOUNT(Data!A1:D5,"Amount",Data!I1:J2)' }],
+            ["DCOUNTA", { formula: '=DCOUNTA(Data!A1:D5,"Dept",Data!I1:J2)' }],
+            ["DMAX", { formula: '=DMAX(Data!A1:D5,"Amount",Data!I1:J2)' }],
+            ["DMIN", { formula: '=DMIN(Data!A1:D5,"Amount",Data!I1:J2)' }],
+            ["DGET", { formula: '=DGET(Data!A1:D5,"Amount",Data!K1:L2)' }],
+            ["DPRODUCT", { formula: '=DPRODUCT(Data!A1:D5,"Weight",Data!I1:J2)' }],
+            ["DSTDEV", { formula: '=DSTDEV(Data!A1:D5,"Amount",Data!I1:J2)' }],
+            ["DSTDEVP", { formula: '=DSTDEVP(Data!A1:D5,"Amount",Data!I1:J2)' }],
+            ["DVAR", { formula: '=DVAR(Data!A1:D5,"Amount",Data!I1:J2)' }],
+            ["DVARP", { formula: '=DVARP(Data!A1:D5,"Amount",Data!I1:J2)' }],
+            ["COUNTBLANK", { formula: "=COUNTBLANK(Data!R1:R4)" }],
+            ["AVERAGEA", { formula: "=AVERAGEA(Data!Q1:Q4)" }],
+            ["MAXA", { formula: "=MAXA(Data!Q1:Q4)" }],
+            ["MINA", { formula: "=MINA(Data!Q1:Q4)" }],
+            ["STDEVA", { formula: "=STDEVA(Data!Q1:Q4)" }],
+            ["STDEVPA", { formula: "=STDEVPA(Data!Q1:Q4)" }],
+            ["VARA", { formula: "=VARA(Data!Q1:Q4)" }],
+            ["VARPA", { formula: "=VARPA(Data!Q1:Q4)" }],
+            ["TIME", { formula: "=TIME(14,30,0)" }],
+            ["HOUR", { formula: "=HOUR(0.625)" }],
+            ["MINUTE", { formula: "=MINUTE(TIME(14,45,30))" }],
+            ["SECOND", { formula: "=SECOND(TIME(14,45,30))" }],
+            ["TIMEVALUE", { formula: '=TIMEVALUE("14:30:00")' }],
+            ["DATEVALUE", { formula: '=DATEVALUE("2025-07-01")' }],
+            ["LOOKUP_VEC", { formula: "=LOOKUP(750,Data!O1:O4,Data!P1:P4)" }],
+            ["MDETERM", { formula: "=MDETERM(Data!M1:N2)" }],
           ],
         },
       ]);
@@ -848,6 +878,35 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
         359: "$C$2", // ADDRESS(2, 3, 1)
         360: "C2", // ADDRESS(2, 3, 4)
         361: 1, // AREAS(Data!A2:D5)
+        // v3.1.0: +28 Live LibreOffice Calc rows (360 -> 388 live rows across 359 institutional functions!)
+        362: 2150, // DSUM(Eng -> 1200 + 950)
+        363: 1075, // DAVERAGE(Eng -> 1075)
+        364: 2, // DCOUNT(Eng -> 2)
+        365: 2, // DCOUNTA(Eng -> 2)
+        366: 1200, // DMAX(Eng -> 1200)
+        367: 950, // DMIN(Eng -> 950)
+        368: 1200, // DGET(Eng & US -> 1200)
+        369: 2, // DPRODUCT(Weight for Eng -> 2 * 1 = 2)
+        370: Math.sqrt(31250), // DSTDEV([1200, 950]) = sqrt((125^2 + 125^2)/1) = 176.776695...
+        371: 125, // DSTDEVP([1200, 950]) = 125
+        372: 31250, // DVAR([1200, 950]) = 31250
+        373: 15625, // DVARP([1200, 950]) = 15625
+        374: 2, // COUNTBLANK([1, "", "", 5]) = 2
+        375: 10.25, // AVERAGEA([10, TRUE(1), "txt"(0), 30]) = 41 / 4 = 10.25
+        376: 30, // MAXA([10, 1, 0, 30]) = 30
+        377: 0, // MINA([10, 1, 0, 30]) = 0
+        378: Math.sqrt(((-0.25) ** 2 + (-9.25) ** 2 + (-10.25) ** 2 + 19.75 ** 2) / 3), // STDEVA
+        379: Math.sqrt(((-0.25) ** 2 + (-9.25) ** 2 + (-10.25) ** 2 + 19.75 ** 2) / 4), // STDEVPA
+        380: ((-0.25) ** 2 + (-9.25) ** 2 + (-10.25) ** 2 + 19.75 ** 2) / 3, // VARA
+        381: ((-0.25) ** 2 + (-9.25) ** 2 + (-10.25) ** 2 + 19.75 ** 2) / 4, // VARPA
+        382: 14.5 / 24, // TIME(14, 30, 0)
+        383: 15, // HOUR(0.625) = 15
+        384: 45, // MINUTE(TIME(14,45,30)) = 45
+        385: 30, // SECOND(TIME(14,45,30)) = 30
+        386: 14.5 / 24, // TIMEVALUE("14:30:00")
+        387: 45839, // DATEVALUE("2025-07-01") = 45839
+        388: "Mid", // LOOKUP(750, [100,500,1000,2000], ["Low","Mid","High","Top"])
+        389: 10, // MDETERM([[4,7],[2,6]]) = 24 - 14 = 10
       };
 
       const parsedLocal = await parseXlsxBytes(rawBytes, "local.xlsx");
@@ -903,7 +962,7 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
         expect(existsSync(loOutPath)).toBe(true);
         const parsedLo = await parseXlsxBytes(new Uint8Array(readFileSync(loOutPath)), "lo_recalc.xlsx");
         const modelSheet = parsedLo.sheets.find((s) => s.name === "Model")!;
-        // Verify EVERY SINGLE ONE of the 360 oracle rows (B2..B361) against REAL LibreOffice Calc!
+        // Verify EVERY SINGLE ONE of the 388 oracle rows (B2..B389) against REAL LibreOffice Calc!
         for (const rowStr of Object.keys(expectedByRow)) {
           const r = Number(rowStr);
           const cell = modelSheet.cells.get(`B${r}`)!;

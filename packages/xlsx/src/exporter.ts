@@ -13,11 +13,13 @@
 
 import { zipSync } from "fflate";
 import {
+  CROSSFOOT_VERSION,
   formatMicroMoney,
   type BinderAuditReport,
   type CovenantComplianceReport,
   type CrossfootReport,
   type DealRoomDiligenceReport,
+  type SaasCohortAuditReport,
   type EngagementMetadata,
   type ForensicAuditReport,
   type FxTranslationAuditReport,
@@ -47,7 +49,7 @@ function escXml(s: string): string {
 }
 
 export interface SimpleCellInput {
-  value?: string | number;
+  value?: string | number | boolean | null;
   formula?: string;
   cachedValue?: number;
   styleIdx?: number;
@@ -55,7 +57,7 @@ export interface SimpleCellInput {
 
 export interface SimpleSheetInput {
   name: string;
-  rows: Array<Array<SimpleCellInput | string | number | null>>;
+  rows: Array<Array<SimpleCellInput | string | number | boolean | null>>;
 }
 
 // RT4-01 & v1.5.0 & v1.6.0 & v1.7.0 & v1.8.0: Include Excel 2010+ future functions in ECMA-376 `_xlfn.` table!
@@ -259,7 +261,7 @@ function buildWorksheetXmlFromRows(rows: SimpleSheetInput["rows"]): string {
       const addr = formatCellAddress(cIdx + 1, r);
 
       let obj: SimpleCellInput;
-      if (typeof raw === "string" || typeof raw === "number") {
+      if (typeof raw === "string" || typeof raw === "number" || typeof raw === "boolean") {
         obj = { value: raw };
       } else {
         obj = raw;
@@ -282,6 +284,8 @@ function buildWorksheetXmlFromRows(rows: SimpleSheetInput["rows"]): string {
         // RT-17: Never emit `<v>NaN</v>` or `<v>Infinity</v>`!
         if (!Number.isFinite(obj.value)) continue;
         cellXmls.push(`<c r="${addr}"${sAttr}><v>${obj.value}</v></c>`);
+      } else if (typeof obj.value === "boolean") {
+        cellXmls.push(`<c r="${addr}" t="b"${sAttr}><v>${obj.value ? 1 : 0}</v></c>`);
       } else if (typeof obj.value === "string") {
         cellXmls.push(`<c r="${addr}" t="inlineStr"${sAttr}><is><t>${escXml(obj.value)}</t></is></c>`);
       }
@@ -1389,7 +1393,7 @@ export function exportDealRoomAuditXlsx(
 
   const execRows: SimpleSheetInput["rows"] = [
     [
-      "Crossfoot v3.0.0 Institutional IC Deal-Room Diligence Scorecard",
+      `Crossfoot v${CROSSFOOT_VERSION} Institutional IC Deal-Room Diligence Scorecard`,
       clip(engagement?.clientName ?? report.sourceName),
       `Score: ${report.compositeScore}/100 (Grade ${report.grade})`,
       report.overallVerdict,
@@ -1440,5 +1444,78 @@ export function exportDealRoomAuditXlsx(
   return buildCleanXlsxBytes([
     { name: "_Crossfoot_IC_Scorecard", rows: execRows },
     { name: "_Crossfoot_RedFlags", rows: redFlagSheetRows },
+  ]);
+}
+
+/** v3.1.0: Export SaaS ARR Waterfall, NDR/GRR Retention & Unit Economics Audit `.xlsx` with live `=COUNTIF` checks! */
+export function exportSaasCohortAuditXlsx(
+  report: SaasCohortAuditReport,
+  engagement?: EngagementMetadata,
+): Uint8Array {
+  const clip = (s: string) => (s.length > 32000 ? `${s.slice(0, 31997)}...` : s);
+  const checkRows: SimpleSheetInput["rows"] = report.checks.map((c) => [
+    clip(c.id),
+    clip(c.kind),
+    clip(c.title),
+    clip(c.formattedExpected ?? "—"),
+    clip(c.formattedActual ?? "—"),
+    c.status,
+    clip(c.refs.map((r) => `${r.sheet}!${r.address}`).join(", ")),
+    clip(c.detail),
+  ]);
+  const lastCheckRow = 4 + checkRows.length;
+
+  const auditRows: SimpleSheetInput["rows"] = [
+    [
+      "Crossfoot SaaS ARR Waterfall & Cohort Retention Audit",
+      clip(engagement?.clientName ?? report.sourceName),
+      clip(report.periodEvaluated),
+      report.currency,
+      report.overallStatus,
+      report.evaluatedAtIso,
+    ],
+    [
+      "Passed Checks",
+      lastCheckRow >= 5 ? { formula: `=COUNTIF(F5:F${lastCheckRow},"PASS")`, cachedValue: report.passCount } : 0,
+      "Warnings",
+      lastCheckRow >= 5 ? { formula: `=COUNTIF(F5:F${lastCheckRow},"WARNING")`, cachedValue: report.warningCount } : 0,
+      "Failed Checks",
+      lastCheckRow >= 5 ? { formula: `=COUNTIF(F5:F${lastCheckRow},"FAIL")`, cachedValue: report.failCount } : 0,
+    ],
+    [],
+    ["ID", "Kind", "Check", "Expected", "Actual", "Status", "Cells", "Detail"],
+    ...checkRows,
+    ...(report.warnings.length > 0 ? [[], ["Warnings"], ...report.warnings.map((w) => [clip(w)])] : []),
+  ];
+
+  const wfRows: SimpleSheetInput["rows"] = [
+    ["SaaS ARR Waterfall & Unit Economics", clip(report.periodEvaluated), report.currency],
+    [],
+    ["Sign", "ARR Component", "Numeric Amount", "Formatted", "Cell"],
+    ...report.waterfall.map((w) => [
+      w.sign,
+      clip(w.label),
+      Number.isFinite(w.value) ? Number(w.value.toFixed(4)) : null,
+      clip(w.formattedValue),
+      w.ref ? clip(`${w.ref.sheet}!${w.ref.address}`) : "—",
+    ]),
+    [],
+    ["SaaS Retention & Unit Economics KPIs"],
+    ["ID", "Metric", "Numeric", "Computed", "Reported", "Health", "Formula", "Benchmark Note"],
+    ...report.metrics.map((m) => [
+      clip(m.id),
+      clip(m.name),
+      Number.isFinite(m.value) ? Number(m.value.toFixed(4)) : null,
+      clip(m.formattedValue),
+      clip(m.formattedReported ?? "—"),
+      m.status,
+      clip(m.formulaText),
+      clip(m.benchmarkNote),
+    ]),
+  ];
+
+  return buildCleanXlsxBytes([
+    { name: "_Crossfoot_SaaS_Audit", rows: auditRows },
+    { name: "_Crossfoot_ARR_Waterfall", rows: wfRows },
   ]);
 }

@@ -28,6 +28,7 @@ import {
   buildModelDiffMarkdown,
   buildOfflineReviewerHtml,
   buildPdfDiffMarkdown,
+  buildSaasAuditMemoMarkdown,
   buildSignOffLedgerCsv,
   buildValuationMemoMarkdown,
   buildVarianceBridgeMarkdown,
@@ -56,6 +57,7 @@ import {
   runExecutiveDiligenceSuite,
   runForensicAudit,
   runFxTranslationAudit,
+  runSaasCohortAudit,
   runThreeStatementModelAudit,
   runValuationAudit,
   verifyAuditWorkpaperBundleZip,
@@ -78,6 +80,7 @@ import {
   type PeriodVarianceBridgeReport,
   type ReviewerSignOff,
   type RoundingMode,
+  type SaasCohortAuditReport,
   type ShareManifestV1,
   type ThreeStatementAuditReport,
   type ValuationAuditReport,
@@ -98,6 +101,7 @@ import {
   exportModelAuditXlsx,
   exportModelDiffXlsx,
   exportPdfDiffXlsx,
+  exportSaasCohortAuditXlsx,
   exportSensitivityXlsx,
   exportSurgicalAuditedXlsx,
   exportValuationAuditXlsx,
@@ -208,6 +212,7 @@ interface StudioState {
   kpiReport: KpiBenchmarkReport | null;
   valuationReport: ValuationAuditReport | null;
   fxReport: FxTranslationAuditReport | null;
+  saasReport: SaasCohortAuditReport | null;
   dealRoomReport: DealRoomDiligenceReport | null;
   activeExcelRiskKind: string | null;
   excelRiskCursor: number;
@@ -262,6 +267,7 @@ const state: StudioState = {
   kpiReport: null,
   valuationReport: null,
   fxReport: null,
+  saasReport: null,
   dealRoomReport: null,
   activeExcelRiskKind: null,
   excelRiskCursor: 0,
@@ -1348,6 +1354,13 @@ function recomputeReportAndRender(): void {
     recomputeAndRenderFxPanel(fp && fp !== "N/A" ? fp : undefined, fc && fc !== "N/A" ? fc : undefined);
   } else {
     state.fxReport = null;
+  }
+  const saasPanel = document.getElementById("saas-panel");
+  if (saasPanel && !saasPanel.classList.contains("hidden")) {
+    const sp = (document.getElementById("saas-period-select") as HTMLSelectElement | null)?.value;
+    recomputeAndRenderSaasPanel(sp && sp !== "N/A" ? sp : undefined);
+  } else {
+    state.saasReport = null;
   }
   const drPanel = document.getElementById("dealroom-panel");
   if (drPanel && !drPanel.classList.contains("hidden")) {
@@ -4084,6 +4097,7 @@ function wireEvents(): void {
   wireKpisPanelEvents();
   wireValuationPanelEvents();
   wireFxPanelEvents();
+  wireSaasPanelEvents();
   wireDealRoomPanelEvents();
   wireManualSnipDrag();
 }
@@ -4100,6 +4114,7 @@ function resetSensitivityAndRiskUi(): void {
   state.kpiReport = null;
   state.valuationReport = null;
   state.fxReport = null;
+  state.saasReport = null;
   state.dealRoomReport = null;
   lastSensWorkbookFileName = "";
   const sensPanel = document.getElementById("sensitivity-panel");
@@ -4131,6 +4146,10 @@ function resetSensitivityAndRiskUi(): void {
   if (fxpSel) clearChildren(fxpSel);
   const fxcSel = document.getElementById("fx-current-select");
   if (fxcSel) clearChildren(fxcSel);
+  document.getElementById("saas-panel")?.classList.add("hidden");
+  document.getElementById("open-saas-btn")?.setAttribute("aria-expanded", "false");
+  const saasSel = document.getElementById("saas-period-select");
+  if (saasSel) clearChildren(saasSel);
   document.getElementById("dealroom-panel")?.classList.add("hidden");
   document.getElementById("open-dealroom-btn")?.setAttribute("aria-expanded", "false");
   clearSensitivityOutputsDom();
@@ -6074,6 +6093,214 @@ function wireDealRoomPanelEvents(): void {
       }, 2000);
     } catch {
       showErrorBanner("Clipboard write blocked by browser — download IC Binder .xlsx instead.");
+    }
+  });
+}
+
+// ── v3.1.0: Interactive SaaS ARR Waterfall, NDR/GRR & Unit Economics Audit Drawer (ZERO innerHTML!) ──
+function recomputeAndRenderSaasPanel(period?: string): void {
+  if (!state.pdfModel && !state.xlsxModel) return;
+  const effectivePdf = state.pdfModel
+    ? applyTableScaleOverrides(state.pdfModel, state.tableScaleOverrides, state.roundingMode)
+    : undefined;
+  const matDollars = Number(state.materialityMicro) / Number(DECIMAL_SCALE);
+  const report = runSaasCohortAudit(
+    { pdfModel: effectivePdf, xlsxModel: state.xlsxModel ?? undefined },
+    { period, materiality: state.materialityMicro > 0n ? matDollars : undefined },
+  );
+  state.saasReport = report;
+
+  const summaryEl = document.getElementById("saas-summary");
+  const periodSel = document.getElementById("saas-period-select") as HTMLSelectElement | null;
+  const grid = document.getElementById("saas-metrics-grid");
+  const tbody = document.getElementById("saas-checks-tbody");
+
+  if (summaryEl) {
+    summaryEl.textContent =
+      report.overallStatus === "INCOMPLETE"
+        ? report.warnings[0] ?? "Load a SaaS ARR Waterfall / Cohort model to run NDR, GRR & CAC Payback verification."
+        : `${report.periodEvaluated} (${report.currency}) · ${report.overallStatus} · ${report.metrics.length} SaaS KPIs · ${report.passCount} Pass · ${report.warningCount} Warn · ${report.failCount} Fail`;
+  }
+
+  if (periodSel) {
+    clearChildren(periodSel);
+    const periods = report.availablePeriods.length > 0 ? report.availablePeriods : ["N/A"];
+    for (const p of periods) {
+      const opt = el("option", undefined, p);
+      opt.value = p;
+      if (p === report.periodEvaluated) opt.selected = true;
+      periodSel.appendChild(opt);
+    }
+    periodSel.disabled = report.availablePeriods.length <= 1;
+  }
+
+  if (grid) {
+    clearChildren(grid);
+    if (report.waterfall.length > 0) {
+      // RT21-14: Match card status class & pill to exact ARR_WATERFALL_BRIDGE result (BREAK / TIED / UNVERIFIED)!
+      const wfCheck = report.checks.find((c) => c.kind === "ARR_WATERFALL_BRIDGE");
+      const wfCardCls =
+        wfCheck?.status === "FAIL"
+          ? "cov-card cov-BREACH"
+          : wfCheck?.status === "PASS"
+            ? "cov-card cov-PASS"
+            : "cov-card cov-AMBIGUOUS_ROUNDING";
+      const wfPillCls =
+        wfCheck?.status === "FAIL"
+          ? "sev-pill sev-pill-RED"
+          : wfCheck?.status === "PASS"
+            ? "sev-pill sev-pill-GREEN"
+            : "sev-pill sev-pill-AMBER";
+      const wfPillTxt = wfCheck?.status === "FAIL" ? "BREAK" : wfCheck?.status === "PASS" ? "TIED" : "UNVERIFIED";
+      const wfCard = el("div", wfCardCls);
+      const head = el("div", "cov-card-head");
+      head.appendChild(el("span", "cov-name", "ARR Waterfall Bridge"));
+      head.appendChild(el("span", wfPillCls, wfPillTxt));
+      wfCard.appendChild(head);
+      for (const s of report.waterfall) {
+        const row = el("div", "cov-detail mono-sm");
+        row.appendChild(document.createTextNode(`${s.sign} ${s.label}: ${s.formattedValue} `));
+        // RT21-19: Clickable cell-jump button for every waterfall step!
+        if (s.ref) {
+          const ref = s.ref;
+          const btn = el("button", "mini-btn", `${ref.sheet}!${ref.address}`);
+          btn.type = "button";
+          btn.addEventListener("click", () => jumpToWorkbookCell(ref.sheet, ref.address));
+          row.appendChild(btn);
+        }
+        wfCard.appendChild(row);
+      }
+      grid.appendChild(wfCard);
+    }
+    for (const m of report.metrics) {
+      const cardCls =
+        m.status === "ALERT"
+          ? "cov-card cov-BREACH"
+          : m.status === "WATCH"
+            ? "cov-card cov-AMBIGUOUS_ROUNDING"
+            : "cov-card cov-PASS";
+      const pillCls =
+        m.status === "ALERT"
+          ? "sev-pill sev-pill-RED"
+          : m.status === "WATCH"
+            ? "sev-pill sev-pill-AMBER"
+            : "sev-pill sev-pill-GREEN";
+      const card = el("div", cardCls);
+      const head = el("div", "cov-card-head");
+      head.appendChild(el("span", "cov-name", m.name));
+      head.appendChild(el("span", pillCls, m.status));
+      card.appendChild(head);
+      const valRow = el("div", "cov-val-row");
+      valRow.appendChild(el("strong", undefined, m.formattedValue));
+      if (m.formattedReported) valRow.appendChild(el("span", "mono-sm", `Reported: ${m.formattedReported}`));
+      card.appendChild(valRow);
+      card.appendChild(el("div", "cov-detail mono-sm", m.formulaText));
+      card.appendChild(el("div", "cov-detail", m.benchmarkNote));
+      grid.appendChild(card);
+    }
+    for (const w of report.warnings) {
+      grid.appendChild(el("div", "rollover-item", `⚠ ${w}`));
+    }
+  }
+
+  // RT21-19: Disable SaaS export/copy buttons when overallStatus is INCOMPLETE
+  const saasExpBtn = document.getElementById("saas-export-xlsx-btn") as HTMLButtonElement | null;
+  const saasCopyBtn = document.getElementById("saas-copy-md-btn") as HTMLButtonElement | null;
+  if (saasExpBtn) saasExpBtn.disabled = report.overallStatus === "INCOMPLETE";
+  if (saasCopyBtn) saasCopyBtn.disabled = report.overallStatus === "INCOMPLETE";
+
+  if (tbody) {
+    clearChildren(tbody);
+    if (report.checks.length === 0) {
+      const tr = el("tr");
+      const td = el("td", "mono-sm", "No SaaS ARR / NDR / GRR / CAC Payback tie-out checks triggered for this pack.");
+      td.colSpan = 6;
+      tr.appendChild(td);
+      tbody.appendChild(tr);
+      return;
+    }
+    for (const c of report.checks) {
+      const tr = el("tr");
+      tr.appendChild(el("td", "mono-sm", c.id));
+      const titleTd = el("td");
+      titleTd.appendChild(el("strong", undefined, c.title));
+      titleTd.appendChild(el("div", "mono-sm", c.detail));
+      tr.appendChild(titleTd);
+      tr.appendChild(el("td", "mono-sm", c.formattedExpected ?? "—"));
+      tr.appendChild(el("td", "mono-sm", c.formattedActual ?? "—"));
+      const refsTd = el("td", "mono-sm");
+      if (c.refs.length === 0) {
+        refsTd.textContent = "—";
+      } else {
+        for (const r of c.refs) {
+          const btn = el("button", "mini-btn", `${r.sheet}!${r.address}`);
+          btn.type = "button";
+          btn.addEventListener("click", () => jumpToWorkbookCell(r.sheet, r.address));
+          refsTd.appendChild(btn);
+        }
+      }
+      tr.appendChild(refsTd);
+      const pillCls =
+        c.status === "FAIL" ? "sev-pill sev-pill-RED" : c.status === "WARNING" ? "sev-pill sev-pill-AMBER" : "sev-pill sev-pill-GREEN";
+      const stTd = el("td");
+      stTd.appendChild(el("span", pillCls, c.status));
+      tr.appendChild(stTd);
+      tbody.appendChild(tr);
+    }
+  }
+}
+
+function wireSaasPanelEvents(): void {
+  const openBtn = document.getElementById("open-saas-btn");
+  const closeBtn = document.getElementById("close-saas-btn");
+  const panel = document.getElementById("saas-panel");
+  const periodSel = document.getElementById("saas-period-select") as HTMLSelectElement | null;
+  const exportXlsxBtn = document.getElementById("saas-export-xlsx-btn");
+  const copyMdBtn = document.getElementById("saas-copy-md-btn");
+
+  openBtn?.addEventListener("click", () => {
+    if (!panel || (!state.pdfModel && !state.xlsxModel)) return;
+    panel.classList.remove("hidden");
+    openBtn.setAttribute("aria-expanded", "true");
+    const curVal = periodSel?.value;
+    recomputeAndRenderSaasPanel(curVal && curVal !== "N/A" ? curVal : undefined);
+    panel.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  });
+  closeBtn?.addEventListener("click", () => {
+    panel?.classList.add("hidden");
+    openBtn?.setAttribute("aria-expanded", "false");
+  });
+  periodSel?.addEventListener("change", () => {
+    if (!periodSel.value || periodSel.value === "N/A") return;
+    recomputeAndRenderSaasPanel(periodSel.value);
+  });
+  exportXlsxBtn?.addEventListener("click", () => {
+    if (!state.saasReport) recomputeAndRenderSaasPanel();
+    if (!state.saasReport) return;
+    try {
+      const bytes = exportSaasCohortAuditXlsx(state.saasReport, state.engagement);
+      const base = state.saasReport.sourceName.replace(/[^A-Za-z0-9._-]+/g, "_").slice(0, 48);
+      triggerDownload(
+        bytes,
+        `Crossfoot_SaaS_Audit_${base}.xlsx`,
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      );
+    } catch (err) {
+      showErrorBanner(`SaaS Audit .xlsx export failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  });
+  copyMdBtn?.addEventListener("click", async () => {
+    if (!state.saasReport) recomputeAndRenderSaasPanel();
+    if (!state.saasReport) return;
+    const md = buildSaasAuditMemoMarkdown(state.saasReport, state.engagement);
+    try {
+      await navigator.clipboard.writeText(md);
+      copyMdBtn.textContent = "Copied Memo ✓";
+      setTimeout(() => {
+        copyMdBtn.textContent = "Copy SaaS Memo";
+      }, 2000);
+    } catch {
+      showErrorBanner("Clipboard write blocked by browser — download SaaS Audit .xlsx instead.");
     }
   });
 }

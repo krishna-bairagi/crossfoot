@@ -179,7 +179,7 @@ describe("Crossfoot v3.0.0 — Unified 8-Pillar IC Deal-Room Diligence Suite & 3
     const scSh = expWb.sheets.find((s) => s.name === "_Crossfoot_IC_Scorecard")!;
     expect(scSh.cells.get("F2")?.evaluatedValue).toBe(0); // 0 failed pillars!
     const md = buildDealRoomMemoMarkdown(cleanRep, { clientName: "Apex Target Co" });
-    expect(md).toContain("8-Pillar Diligence Scorecard");
+    expect(md).toContain("Pillar Diligence Scorecard");
 
     // Broken model: g >= WACC singularity + broken BS -> HOLD_CRITICAL_BREAKS & CLI --fail-on-red exits 2!
     const brokenXlsx = buildCleanXlsxBytes([

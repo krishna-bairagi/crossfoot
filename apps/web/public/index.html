@@ -250,7 +250,8 @@
         <button id="open-kpis-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="kpis-panel" title="Compute Working Capital (DSO, DIO, DPO, CCC, NWC), FCF Quality & Rule of 40 CFO KPIs">Working Cap &amp; KPIs</button>
         <button id="open-valuation-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="valuation-panel" title="Audit DCF, WACC, Gordon Growth Terminal Value, Enterprise Value Bridge & LBO/Trading Multiples">DCF &amp; EV Audit</button>
         <button id="open-fx-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="fx-panel" title="Audit Multi-Currency ASC 830 / IAS 21 FX Translation & Constant-Currency Revenue/EBITDA Growth Attribution">FX &amp; Constant Cur</button>
-        <button id="open-dealroom-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="dealroom-panel" title="Run Unified 8-Pillar Institutional IC Deal-Room Diligence Suite & Composite Score">IC Deal-Room Suite</button>
+        <button id="open-saas-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="saas-panel" title="Audit SaaS ARR Waterfall, Net/Gross Dollar Retention (NDR/GRR), Logo Retention, CAC Payback & Magic Number">SaaS ARR &amp; NDR</button>
+        <button id="open-dealroom-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="dealroom-panel" title="Run Unified 9-Pillar Institutional IC Deal-Room Diligence Suite & Composite Score">IC Deal-Room Suite</button>
         <button id="open-model-diff-btn" class="mini-btn" type="button" title="Compare Excel Model v1 vs v2 cell-by-cell & formula-by-formula">Excel v1 vs v2 Diff</button>
         <button id="rollover-btn" class="mini-btn hidden" type="button">Compare Prior Q3 (Rollover)</button>
         <select id="saved-recipes-select" class="mini-select hidden" title="Apply saved local Client Mapping Recipe">
@@ -568,11 +569,46 @@
       </div>
     </section>
 
-    <!-- v3.0.0: Unified 8-Pillar Institutional IC Deal-Room Diligence Suite Drawer -->
+    <!-- v3.1.0: Interactive SaaS ARR Waterfall, NDR/GRR & Unit Economics Audit Drawer -->
+    <section id="saas-panel" class="panel saas-panel hidden">
+      <div class="panel-head">
+        <div class="pane-controls">
+          <h2>SaaS ARR Waterfall, NDR/GRR &amp; Unit Economics Audit</h2>
+          <span id="saas-summary" class="mono-sm" aria-live="polite"></span>
+        </div>
+        <div class="pane-controls">
+          <label class="ctrl-label">
+            Period
+            <select id="saas-period-select" class="mini-select"></select>
+          </label>
+          <button id="saas-export-xlsx-btn" class="mini-btn" type="button">SaaS Audit .xlsx</button>
+          <button id="saas-copy-md-btn" class="mini-btn" type="button">Copy SaaS Memo</button>
+          <button id="close-saas-btn" class="mini-btn" type="button">Close</button>
+        </div>
+      </div>
+      <div id="saas-metrics-grid" class="covenants-grid"></div>
+      <div class="findings-table-wrap">
+        <table class="findings-table">
+          <thead>
+            <tr>
+              <th>ID</th>
+              <th>Audit Check &amp; Detail</th>
+              <th>Expected</th>
+              <th>Actual</th>
+              <th>Cells</th>
+              <th>Status</th>
+            </tr>
+          </thead>
+          <tbody id="saas-checks-tbody"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- v3.0.0 / v3.1.0: Unified 9-Pillar Institutional IC Deal-Room Diligence Suite Drawer -->
     <section id="dealroom-panel" class="panel dealroom-panel hidden">
       <div class="panel-head">
         <div class="pane-controls">
-          <h2>Institutional IC Deal-Room Diligence Suite (8 Pillars)</h2>
+          <h2>Institutional IC Deal-Room Diligence Suite (9 Pillars)</h2>
           <span id="dealroom-summary" class="mono-sm" aria-live="polite"></span>
         </div>
         <div class="pane-controls">
@@ -843,7 +879,7 @@
   </div>
 
   <footer class="footer">
-    <div><strong>Crossfoot v3.0.0</strong> &mdash; Automated mathematical tie-out (not a GAAP audit opinion or attestation). 100% client-side verification (<code>CSP connect-src 'none'</code>).</div>
+    <div><strong>Crossfoot v3.1.0</strong> &mdash; Automated mathematical tie-out (not a GAAP audit opinion or attestation). 100% client-side verification (<code>CSP connect-src 'none'</code>).</div>
   </footer>
 
   <script type="module" src="./main.js"></script>

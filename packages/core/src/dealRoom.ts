@@ -37,12 +37,14 @@ import {
 } from "./covenants.ts";
 import { runForensicAudit, type ForensicAuditReport } from "./forensics.ts";
 import { computePeriodVarianceBridge, type PeriodVarianceBridgeReport } from "./variance.ts";
+import { runSaasCohortAudit, type SaasCohortAuditReport } from "./saasCohort.ts";
 
 export type DiligencePillarId =
   | "EXCEL_AST"
   | "THREE_STATEMENT"
   | "VALUATION_DCF"
   | "FX_TRANSLATION"
+  | "SAAS_COHORT"
   | "WORKING_CAPITAL_KPIS"
   | "DEBT_COVENANTS"
   | "BENFORD_FORENSICS"
@@ -97,6 +99,7 @@ export interface DealRoomDiligenceReport {
   modelAudit?: ThreeStatementAuditReport;
   valuation?: ValuationAuditReport;
   fx?: FxTranslationAuditReport;
+  saas?: SaasCohortAuditReport;
   kpis?: KpiBenchmarkReport;
   covenants?: CovenantComplianceReport;
   forensics?: ForensicAuditReport;
@@ -231,7 +234,7 @@ export function runExecutiveDiligenceSuite(
         name: "Excel Formula AST Integrity",
         status: "NOT_APPLICABLE",
         score: null,
-        weight: 20,
+        weight: 18,
         passCount: 0,
         warningCount: 0,
         failCount: 0,
@@ -254,7 +257,7 @@ export function runExecutiveDiligenceSuite(
         name: "Excel Formula AST Integrity",
         status: astStatus,
         score: astScore,
-        weight: 20,
+        weight: 18,
         passCount: verifiedFormulaCount,
         warningCount: amberAst.length + (unsupportedFormulaCount > 0 ? 1 : 0),
         failCount: redAst.length,
@@ -309,7 +312,7 @@ export function runExecutiveDiligenceSuite(
       name: "Excel Formula AST Integrity",
       status: "NOT_APPLICABLE",
       score: null,
-      weight: 20,
+      weight: 18,
       passCount: 0,
       warningCount: 0,
       failCount: 0,
@@ -333,7 +336,7 @@ export function runExecutiveDiligenceSuite(
         name: "3-Statement Model Audit",
         status: maStatus,
         score: maScore,
-        weight: 20,
+        weight: 18,
         passCount: modelAudit.passCount,
         warningCount: modelAudit.warningCount,
         failCount: modelAudit.failCount,
@@ -368,7 +371,7 @@ export function runExecutiveDiligenceSuite(
         name: "3-Statement Model Audit",
         status: "NOT_APPLICABLE",
         score: null,
-        weight: 20,
+        weight: 18,
         passCount: 0,
         warningCount: 0,
         failCount: 0,
@@ -381,7 +384,7 @@ export function runExecutiveDiligenceSuite(
       name: "3-Statement Model Audit",
       status: "NOT_APPLICABLE",
       score: null,
-      weight: 20,
+      weight: 18,
       passCount: 0,
       warningCount: 0,
       failCount: 0,
@@ -399,7 +402,7 @@ export function runExecutiveDiligenceSuite(
       name: "DCF, EV Bridge & Multiples",
       status: valuation.overallStatus,
       score: valScore,
-      weight: 15,
+      weight: 14,
       passCount: valuation.passCount,
       warningCount: valuation.warningCount,
       failCount: valuation.failCount,
@@ -426,7 +429,7 @@ export function runExecutiveDiligenceSuite(
       name: "DCF, EV Bridge & Multiples",
       status: "NOT_APPLICABLE",
       score: null,
-      weight: 15,
+      weight: 14,
       passCount: 0,
       warningCount: 0,
       failCount: 0,
@@ -494,7 +497,76 @@ export function runExecutiveDiligenceSuite(
     });
   }
 
-  // ── Pillar 5: CFO Working Capital & KPI Benchmarks (Weight 10) ──
+  // ── Pillar 5: SaaS ARR Waterfall, NDR/GRR & Unit Economics Audit (Weight 10) ──
+  const saas = runSaasCohortAudit(input, { period: opts?.period, materiality: safeMateriality });
+  const saasAlertMetrics = saas.metrics.filter((m) => m.status === "ALERT");
+  const saasWatchMetrics = saas.metrics.filter((m) => m.status === "WATCH");
+  if (saas.overallStatus !== "INCOMPLETE") {
+    for (const w of saas.warnings) addWarning(w);
+    // RT21-08: Surface ALERT/WATCH SaaS KPIs as flags & score penalties so 0-check shrinking ARR NEVER scores 100/100 IC_READY!
+    const saasScore = Math.max(
+      0,
+      Math.round(100 - saas.failCount * 25 - saas.warningCount * 8 - saasAlertMetrics.length * 18 - saasWatchMetrics.length * 6),
+    );
+    const saasStatus: DiligencePillarStatus =
+      saas.failCount > 0 || saasAlertMetrics.length > 0
+        ? "FAIL"
+        : saas.warningCount > 0 || saasWatchMetrics.length > 0
+          ? "WARNING"
+          : "PASS";
+    pillars.push({
+      id: "SAAS_COHORT",
+      name: "SaaS ARR & Cohort Retention",
+      status: saasStatus,
+      score: saasScore,
+      weight: 10,
+      passCount: saas.passCount,
+      warningCount: saas.warningCount + saasWatchMetrics.length,
+      failCount: saas.failCount + saasAlertMetrics.length,
+      headline: `${saas.periodEvaluated}: ${saas.metrics.length} SaaS KPIs · ${saas.passCount} Pass · ${saas.warningCount} Warn · ${saas.failCount} Fail`,
+    });
+    for (const c of saas.checks) {
+      if (c.status === "FAIL") {
+        pushFlag(
+          "SAAS_COHORT",
+          "SaaS ARR & Cohort Retention",
+          c.kind === "ARR_WATERFALL_BRIDGE" ||
+            c.kind === "NDR_NEW_LOGO_CONTAMINATION" ||
+            c.kind === "GRR_CEILING" ||
+            c.kind === "LOGO_RETENTION_CEILING" ||
+            c.kind === "SAAS_EVAL_ERROR"
+            ? "CRITICAL"
+            : "HIGH",
+          "RED",
+          c.title,
+          c.detail,
+          c.refs,
+        );
+      } else if (c.status === "WARNING") {
+        pushFlag("SAAS_COHORT", "SaaS ARR & Cohort Retention", "MEDIUM", "AMBER", c.title, c.detail, c.refs);
+      }
+    }
+    for (const m of saasAlertMetrics) {
+      pushFlag("SAAS_COHORT", "SaaS ARR & Cohort Retention", "HIGH", "RED", `${m.name}: ${m.formattedValue}`, m.benchmarkNote);
+    }
+    for (const m of saasWatchMetrics) {
+      pushFlag("SAAS_COHORT", "SaaS ARR & Cohort Retention", "MEDIUM", "AMBER", `${m.name}: ${m.formattedValue}`, m.benchmarkNote);
+    }
+  } else {
+    pillars.push({
+      id: "SAAS_COHORT",
+      name: "SaaS ARR & Cohort Retention",
+      status: "NOT_APPLICABLE",
+      score: null,
+      weight: 10,
+      passCount: 0,
+      warningCount: 0,
+      failCount: 0,
+      headline: "No verifiable SaaS ARR Waterfall / NDR / GRR checks detected.",
+    });
+  }
+
+  // ── Pillar 6: CFO Working Capital & KPI Benchmarks (Weight 8) ──
   const kpis = computeWorkingCapitalAndKpis(input, { period: opts?.period });
   if (kpis.metrics.length > 0) {
     for (const w of kpis.warnings) addWarning(w);
@@ -505,7 +577,7 @@ export function runExecutiveDiligenceSuite(
       name: "Working Capital & CFO KPIs",
       status: kpiStatus,
       score: kpiScore,
-      weight: 10,
+      weight: 8,
       passCount: kpis.healthyCount,
       warningCount: kpis.watchCount,
       failCount: kpis.alertCount,
@@ -525,7 +597,7 @@ export function runExecutiveDiligenceSuite(
       name: "Working Capital & CFO KPIs",
       status: "NOT_APPLICABLE",
       score: null,
-      weight: 10,
+      weight: 8,
       passCount: 0,
       warningCount: 0,
       failCount: 0,
@@ -587,7 +659,7 @@ export function runExecutiveDiligenceSuite(
       name: "Benford & Plug Forensics",
       status: forStatus,
       score: forScore,
-      weight: 10,
+      weight: 7,
       passCount: fRed.length === 0 && fAmb.length === 0 ? 1 : 0,
       warningCount: fAmb.length,
       failCount: fRed.length,
@@ -605,7 +677,7 @@ export function runExecutiveDiligenceSuite(
       name: "Benford & Plug Forensics",
       status: "NOT_APPLICABLE",
       score: null,
-      weight: 10,
+      weight: 7,
       passCount: 0,
       warningCount: 0,
       failCount: 0,
@@ -654,7 +726,7 @@ export function runExecutiveDiligenceSuite(
     const weightedSum = applicable.reduce((acc, p) => acc + p.score! * p.weight, 0);
     compositeScore = Math.round(weightedSum / totalWeight);
   } else {
-    addWarning("Insufficient financial data across all 8 diligence pillars to compute a Deal-Room score.");
+    addWarning("Insufficient financial data across all 9 diligence pillars to compute a Deal-Room score.");
   }
 
   // Sort Red-Flag Register by Priority (CRITICAL -> HIGH -> MEDIUM -> INFO) THEN assign sequential IDs RF-1..N (RT20-18)!
@@ -699,6 +771,7 @@ export function runExecutiveDiligenceSuite(
     modelAudit,
     valuation,
     fx,
+    saas,
     kpis,
     covenants,
     forensics,
@@ -729,7 +802,7 @@ export function buildDealRoomMemoMarkdown(
   lines.push(``);
 
   lines.push(
-    `## 8-Pillar Diligence Scorecard`,
+    `## 9-Pillar Diligence Scorecard`,
     ``,
     `| Pillar | Status | Score | Weight | Pass | Warn | Fail | Summary |`,
     `| --- | :---: | ---: | ---: | ---: | ---: | ---: | --- |`,
