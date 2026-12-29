@@ -243,6 +243,7 @@
       <div class="toolbar-group">
         <button id="snip-mode-btn" class="mini-btn" type="button">Manual Drag-to-Snip: OFF</button>
         <button id="open-sensitivity-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="sensitivity-panel" title="Run 1-Way or 2-Way Excel Model What-If Sensitivity Stress Test">What-If Sensitivity</button>
+        <button id="open-covenants-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="covenants-panel" title="Check Bank Credit Agreement Debt Covenants with exact rounding-interval proofs">Debt Covenants</button>
         <button id="open-model-diff-btn" class="mini-btn" type="button" title="Compare Excel Model v1 vs v2 cell-by-cell & formula-by-formula">Excel v1 vs v2 Diff</button>
         <button id="rollover-btn" class="mini-btn hidden" type="button">Compare Prior Q3 (Rollover)</button>
         <select id="saved-recipes-select" class="mini-select hidden" title="Apply saved local Client Mapping Recipe">
@@ -363,6 +364,23 @@
       </div>
       <div id="sens-warnings" class="sens-warnings hidden" role="alert"></div>
       <div id="sens-grid-wrap" class="sens-grid-wrap"></div>
+    </section>
+
+    <!-- v2.3.0: Interactive Bank Credit Agreement Debt Covenant Compliance & Headroom Drawer -->
+    <section id="covenants-panel" class="panel covenants-panel hidden">
+      <div class="panel-head">
+        <div class="pane-controls">
+          <h2>Debt Covenant Compliance &amp; Credit Agreement Headroom</h2>
+          <span id="cov-summary" class="mono-sm" aria-live="polite"></span>
+        </div>
+        <div class="pane-controls">
+          <button id="cov-export-xlsx-btn" class="mini-btn" type="button">Covenant Cert .xlsx</button>
+          <button id="cov-copy-md-btn" class="mini-btn" type="button">Copy Cert Markdown</button>
+          <button id="cov-reset-defaults-btn" class="mini-btn" type="button">Reset Limits</button>
+          <button id="close-covenants-btn" class="mini-btn" type="button">Close</button>
+        </div>
+      </div>
+      <div id="covenants-grid" class="covenants-grid"></div>
     </section>
 
     <!-- HERO SPLIT-PANE WORKSPACE WITH ANIMATED SVG LASER OVERLAY -->
@@ -610,7 +628,7 @@
   </div>
 
   <footer class="footer">
-    <div><strong>Crossfoot v2.2.0</strong> &mdash; Automated mathematical tie-out (not a GAAP audit opinion or attestation). 100% client-side verification (<code>CSP connect-src 'none'</code>).</div>
+    <div><strong>Crossfoot v2.3.0</strong> &mdash; Automated mathematical tie-out (not a GAAP audit opinion or attestation). 100% client-side verification (<code>CSP connect-src 'none'</code>).</div>
   </footer>
 
   <script type="module" src="./main.js"></script>

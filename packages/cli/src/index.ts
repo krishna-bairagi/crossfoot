@@ -18,11 +18,13 @@ import * as pdfjsLegacy from "pdfjs-dist/legacy/build/pdf.mjs";
 import {
   CROSSFOOT_VERSION,
   DECIMAL_SCALE,
+  MAX_COVENANT_THRESHOLD_ABS,
   MAX_ENCRYPTED_PACK_BYTES,
   buildAuditJunitXml,
   buildAuditSarif210Json,
   buildAuditWorkpaperBundleZip,
   buildBinderMemoMarkdown,
+  buildCovenantCertificateMarkdown,
   buildExecutiveMemoMarkdown,
   buildModelDiffMarkdown,
   buildOfflineReviewerHtml,
@@ -30,15 +32,18 @@ import {
   buildSignOffLedgerCsv,
   computeRolloverDiff,
   decryptWorkpaperPack,
+  DEFAULT_CREDIT_COVENANTS,
   diffExcelModels,
   diffPdfFinancials,
   encryptWorkpaperPack,
+  evaluateDebtCovenants,
   formatMicroMoney,
   parseInlineXbrlBytes,
   parseMappingRecipeJson,
   runBinderAudit,
   runCrossfootAudit,
   verifyAuditWorkpaperBundleZip,
+  type CovenantDefinition,
   type CrossfootReport,
   type NumberLocale,
   type RoundingMode,
@@ -47,6 +52,7 @@ import {
   exportAuditedXlsxFromModel,
   exportBinderAuditedXlsx,
   exportBinderAuditedXlsxFromModel,
+  exportCovenantCertificateXlsx,
   exportModelDiffXlsx,
   exportPdfDiffXlsx,
   exportSensitivityXlsx,
@@ -167,9 +173,10 @@ const VALUE_FLAGS = new Set([
   "xlsx",
   "key",
   "key-file",
+  "covenants",
 ]);
 
-const BOOL_FLAGS = new Set(["json", "fail-on-red", "help"]);
+const BOOL_FLAGS = new Set(["json", "fail-on-red", "fail-on-breach", "help"]);
 
 export function parseCliArgs(argv: string[]): ParsedCliArgs {
   const cmd = argv[0] ?? "help";
@@ -258,6 +265,11 @@ Usage:
 
   crossfoot rollover --prior-pdf <p1> --prior-xlsx <x1> --pdf <p2> --xlsx <x2>
     [--materiality <$>] [--materiality-bps <bps>] [--json] [--fail-on-red]
+
+  crossfoot covenants <filing.pdf|ixbrl.htm> [model.xlsx|csv]
+    [--covenants <rules.json>] [--rounding <mode>] [--locale <AUTO|US|EU>]
+    [--client <name>] [--period <label>] [--prepared-by <init>]
+    [--out-xlsx <cert.xlsx>] [--out-memo <cert.md>] [--json] [--fail-on-breach]
 
   crossfoot verify <workpaper_bundle.zip> [--json]
 
@@ -837,6 +849,164 @@ export async function runCli(argv: string[]): Promise<number> {
       }
     }
     return flags.get("fail-on-red") && res.errorCount > 0 ? 2 : 0;
+  }
+
+  if (cmd === "covenants") {
+    const ALLOWED_COV_FLAGS = new Set([
+      "covenants",
+      "rounding",
+      "locale",
+      "client",
+      "period",
+      "prepared-by",
+      "reviewer",
+      "out-xlsx",
+      "out-memo",
+      "json",
+      "fail-on-breach",
+      "fail-on-red",
+    ]);
+    for (const fk of flags.keys()) {
+      if (!ALLOWED_COV_FLAGS.has(fk)) {
+        console.error(`Unsupported flag '--${fk}' for 'crossfoot covenants'.`);
+        return 1;
+      }
+    }
+    const docPath = positionals[0];
+    const xlsxPath = positionals[1];
+    if (!docPath || positionals.length > 2) {
+      console.error("Usage: crossfoot covenants <filing.pdf|ixbrl.htm> [model.xlsx|csv] [--covenants <rules.json>] [--out-xlsx <cert.xlsx>] [--out-memo <cert.md>] [--json] [--fail-on-breach]");
+      return 1;
+    }
+    const covRulesPath = flags.get("covenants");
+    const inputPaths = [docPath];
+    if (xlsxPath) inputPaths.push(xlsxPath);
+    if (typeof covRulesPath === "string") inputPaths.push(covRulesPath);
+
+    const outXlsx = flags.get("out-xlsx");
+    const outMemo = flags.get("out-memo");
+    if (typeof outXlsx === "string") assertNotOverwritingInputs(outXlsx, inputPaths);
+    if (typeof outMemo === "string") assertNotOverwritingInputs(outMemo, inputPaths);
+    const covCol = findOutputPathCollision([
+      ["out-xlsx", outXlsx],
+      ["out-memo", outMemo],
+    ]);
+    if (covCol) {
+      console.error(`Error: ${covCol}`);
+      return 1;
+    }
+
+    let customCovenants: CovenantDefinition[] | undefined;
+    if (typeof covRulesPath === "string") {
+      // RT13-09: Fatal UTF-8 decode + try/catch JSON.parse + full schema validation & 200-rule cap!
+      let parsed: unknown;
+      try {
+        const rawJson = new TextDecoder("utf-8", { fatal: true }).decode(
+          readBoundedFile(covRulesPath, 2 * 1024 * 1024, "Covenant rules JSON"),
+        );
+        parsed = JSON.parse(rawJson) as unknown;
+      } catch (err) {
+        console.error(`Error: Failed to parse --covenants JSON: ${err instanceof Error ? err.message : String(err)}`);
+        return 1;
+      }
+      if (!Array.isArray(parsed) || parsed.length === 0 || parsed.length > 200) {
+        console.error("Error: --covenants JSON must be a non-empty array of 1..200 CovenantDefinition objects.");
+        return 1;
+      }
+      for (const item of parsed) {
+        if (!item || typeof item !== "object") {
+          console.error("Error: Invalid covenant rule entry in --covenants JSON.");
+          return 1;
+        }
+        const c = item as CovenantDefinition;
+        const validNumAliases =
+          Array.isArray(c.numeratorAliases) &&
+          c.numeratorAliases.length > 0 &&
+          c.numeratorAliases.every((a) => typeof a === "string" && a.trim().length > 0);
+        const validDenAliases =
+          c.denominatorAliases === undefined ||
+          (Array.isArray(c.denominatorAliases) &&
+            c.denominatorAliases.every((a) => typeof a === "string" && a.trim().length > 0));
+        const validBools =
+          (c.denominatorIsExpense === undefined || typeof c.denominatorIsExpense === "boolean") &&
+          (c.nonPositiveDenominatorBreaches === undefined || typeof c.nonPositiveDenominatorBreaches === "boolean");
+        if (
+          typeof c.id !== "string" ||
+          !c.id.trim() ||
+          typeof c.name !== "string" ||
+          !c.name.trim() ||
+          !validNumAliases ||
+          !validDenAliases ||
+          !validBools ||
+          !["<=", ">=", "<", ">"].includes(c.operator) ||
+          typeof c.threshold !== "number" ||
+          !Number.isFinite(c.threshold) ||
+          Math.abs(c.threshold) >= MAX_COVENANT_THRESHOLD_ABS ||
+          !["x", "%", "$"].includes(c.unit)
+        ) {
+          console.error("Error: Invalid covenant rule entry in --covenants JSON.");
+          return 1;
+        }
+      }
+      customCovenants = parsed as CovenantDefinition[];
+    }
+
+    const lowerDoc = docPath.toLowerCase();
+    const isHtml = lowerDoc.endsWith(".htm") || lowerDoc.endsWith(".html") || lowerDoc.endsWith(".xhtml");
+    const docBytes = readBoundedFile(docPath, MAX_PDF_BYTES, isHtml ? "iXBRL filing" : "PDF");
+    const pdfModel = isHtml
+      ? (
+          await parseInlineXbrlBytes(docBytes, basename(docPath), {
+            locale: rawLocale,
+            roundingMode: rawRounding,
+          })
+        ).asDocumentModel
+      : await extractPdfFinancials(docBytes, pdfjs, {
+          fileName: basename(docPath),
+          locale: rawLocale,
+          roundingMode: rawRounding,
+        });
+
+    let report: CrossfootReport | undefined;
+    if (xlsxPath) {
+      const xlsxBytes = readBoundedFile(xlsxPath, MAX_XLSX_BYTES, "Spreadsheet");
+      const xlsxName = basename(xlsxPath);
+      const isCsv = xlsxName.toLowerCase().endsWith(".csv") || xlsxName.toLowerCase().endsWith(".tsv");
+      const xlsxModel = isCsv
+        ? await parseCsvWorkbook(new TextDecoder("utf-8").decode(xlsxBytes), xlsxName)
+        : await parseXlsxBytes(xlsxBytes, xlsxName);
+      report = runCrossfootAudit(pdfModel, xlsxModel, {
+        roundingMode: rawRounding,
+        materialityMicro,
+        materialityBps,
+      });
+    }
+
+    const engagement = {
+      clientName: typeof flags.get("client") === "string" ? String(flags.get("client")) : undefined,
+      engagementPeriod: typeof flags.get("period") === "string" ? String(flags.get("period")) : undefined,
+      preparedBy: typeof flags.get("prepared-by") === "string" ? String(flags.get("prepared-by")) : undefined,
+      reviewer: typeof flags.get("reviewer") === "string" ? String(flags.get("reviewer")) : undefined,
+    };
+
+    const covReport = evaluateDebtCovenants(pdfModel, {
+      covenants: customCovenants ?? DEFAULT_CREDIT_COVENANTS,
+      report,
+    });
+
+    if (typeof outXlsx === "string") writeFileSync(outXlsx, exportCovenantCertificateXlsx(covReport, engagement));
+    if (typeof outMemo === "string") writeFileSync(outMemo, buildCovenantCertificateMarkdown(covReport, engagement), "utf-8");
+
+    if (flags.get("json")) {
+      console.log(JSON.stringify(covReport, (_k, v) => (typeof v === "bigint" ? v.toString() : v), 2));
+    } else {
+      const safeMd = buildCovenantCertificateMarkdown(covReport, engagement).replace(/[\x00-\x08\x0b-\x1f\x7f]/g, "?");
+      console.log(safeMd);
+    }
+    const failOnBreach = Boolean(flags.get("fail-on-breach") || flags.get("fail-on-red"));
+    const evaluatedCount = covReport.passCount + covReport.breachCount + covReport.ambiguousCount;
+    // RT13-08: Fail closed (exit 2) under --fail-on-breach on breaches, scanned PDFs, or 0 evaluated covenants!
+    return failOnBreach && (covReport.breachCount > 0 || covReport.warnings.length > 0 || evaluatedCount === 0) ? 2 : 0;
   }
 
   if (cmd === "ixbrl") {

@@ -3905,7 +3905,11 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       return Number.isFinite(out) ? { status: "OK", value: out } : { status: "ERROR", errorCode: "#NUM!" };
     }
     case "COUPNUM":
-    case "COUPDAYS": {
+    case "COUPDAYS":
+    case "COUPDAYBS":
+    case "COUPDAYSNC":
+    case "COUPPCD":
+    case "COUPNCD": {
       if (args.length < 3 || args.length > 4) return { status: "ERROR", errorCode: "#VALUE!" };
       const sRes = evaluateAst(args[0]!, ctx);
       if (sRes.status !== "OK") return sRes;
@@ -3927,7 +3931,70 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       }
       const sched = computeBondCouponSchedule(rawSet, rawMat, rawFreq, rawBasis);
       if (!sched) return { status: "ERROR", errorCode: "#NUM!" };
-      return { status: "OK", value: fn === "COUPNUM" ? sched.coupNum : sched.coupDays };
+      if (fn === "COUPNUM") return { status: "OK", value: sched.coupNum };
+      if (fn === "COUPDAYS") return { status: "OK", value: sched.coupDays };
+      if (fn === "COUPDAYBS") return { status: "OK", value: sched.coupDayBs };
+      if (fn === "COUPDAYSNC") return { status: "OK", value: sched.coupDaysNc };
+      if (fn === "COUPPCD") {
+        if (sched.pcd < 0) return { status: "ERROR", errorCode: "#NUM!" };
+        return { status: "OK", value: sched.pcd };
+      }
+      return { status: "OK", value: sched.ncd };
+    }
+    case "YIELD": {
+      if (args.length < 6 || args.length > 7) return { status: "ERROR", errorCode: "#VALUE!" };
+      const evals = args.map((a) => (a.kind === "empty_arg" ? { status: "OK" as const, value: null } : evaluateAst(a, ctx)));
+      for (const r of evals) if (r.status !== "OK") return r;
+      const [sV, mV, rV, pV, redV, fV, bV] = evals.map((r) => (r.status === "OK" ? r.value : null));
+      if (typeof sV === "boolean" || typeof mV === "boolean" || sV === "" || mV === "") {
+        return { status: "ERROR", errorCode: "#VALUE!" };
+      }
+      const rawSet = parseExcelDateArg(sV ?? undefined);
+      const rawMat = parseExcelDateArg(mV ?? undefined);
+      const rate = toArithNum(rV ?? undefined);
+      const pr = toArithNum(pV ?? undefined);
+      const redemption = toArithNum(redV ?? undefined);
+      const rawFreq = toArithNum(fV ?? undefined);
+      const rawBasis = bV === null || bV === undefined ? 0 : toArithNum(bV);
+      if ([rawSet, rawMat, rate, pr, redemption, rawFreq, rawBasis].some((x) => Number.isNaN(x))) {
+        return { status: "ERROR", errorCode: "#VALUE!" };
+      }
+      if (rate < 0 || pr <= 0 || redemption <= 0) return { status: "ERROR", errorCode: "#NUM!" };
+      const sched = computeBondCouponSchedule(rawSet, rawMat, rawFreq, rawBasis);
+      if (!sched) return { status: "ERROR", errorCode: "#NUM!" };
+      const ySolved = solveBondYieldFromSchedule(sched, rate, pr, redemption);
+      if (ySolved === null || !Number.isFinite(ySolved)) return { status: "ERROR", errorCode: "#NUM!" };
+      return { status: "OK", value: ySolved };
+    }
+    case "YIELDDISC": {
+      if (args.length < 4 || args.length > 5) return { status: "ERROR", errorCode: "#VALUE!" };
+      const evals = args.map((a) => (a.kind === "empty_arg" ? { status: "OK" as const, value: null } : evaluateAst(a, ctx)));
+      for (const r of evals) if (r.status !== "OK") return r;
+      const [sV, mV, pV, redV, bV] = evals.map((r) => (r.status === "OK" ? r.value : null));
+      if (typeof sV === "boolean" || typeof mV === "boolean" || sV === "" || mV === "") {
+        return { status: "ERROR", errorCode: "#VALUE!" };
+      }
+      const rawSet = parseExcelDateArg(sV ?? undefined);
+      const rawMat = parseExcelDateArg(mV ?? undefined);
+      const pr = toArithNum(pV ?? undefined);
+      const redemption = toArithNum(redV ?? undefined);
+      const rawBasis = bV === null || bV === undefined ? 0 : toArithNum(bV);
+      if ([rawSet, rawMat, pr, redemption, rawBasis].some((x) => Number.isNaN(x))) {
+        return { status: "ERROR", errorCode: "#VALUE!" };
+      }
+      if (rawSet < 0 || rawMat < 0 || rawSet >= 2958466 || rawMat >= 2958466) {
+        return { status: "ERROR", errorCode: "#NUM!" };
+      }
+      const sInt = Math.trunc(rawSet);
+      const mInt = Math.trunc(rawMat);
+      const basis = Math.trunc(rawBasis);
+      if (sInt >= mInt || pr <= 0 || redemption <= 0 || basis < 0 || basis > 4) {
+        return { status: "ERROR", errorCode: "#NUM!" };
+      }
+      const yf = computeExcelYearFrac(sInt, mInt, basis);
+      if (yf === null || yf <= 0) return { status: "ERROR", errorCode: "#NUM!" };
+      const out = ((redemption - pr) / pr) / yf;
+      return Number.isFinite(out) ? { status: "OK", value: out } : { status: "ERROR", errorCode: "#NUM!" };
     }
     case "PRICE": {
       if (args.length < 6 || args.length > 7) return { status: "ERROR", errorCode: "#VALUE!" };
@@ -4229,9 +4296,448 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       }
       return { status: "OK", value: out };
     }
+    // ── v2.3.0: Financial Model Date Interval & Text Parsing Functions (158 total!) ──
+    case "DATEDIF": {
+      if (args.length !== 3) return { status: "ERROR", errorCode: "#VALUE!" };
+      const sRes = evaluateAst(args[0]!, ctx);
+      if (sRes.status !== "OK") return sRes;
+      const eRes = evaluateAst(args[1]!, ctx);
+      if (eRes.status !== "OK") return eRes;
+      const uRes = evaluateAst(args[2]!, ctx);
+      if (uRes.status !== "OK") return uRes;
+      if (typeof sRes.value === "boolean" || typeof eRes.value === "boolean" || sRes.value === "" || eRes.value === "") {
+        return { status: "ERROR", errorCode: "#VALUE!" };
+      }
+      const rawStart = parseExcelDateArg(sRes.value);
+      const rawEnd = parseExcelDateArg(eRes.value);
+      if (Number.isNaN(rawStart) || Number.isNaN(rawEnd)) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (rawStart < 0 || rawEnd < 0 || rawStart >= 2958466 || rawEnd >= 2958466) {
+        return { status: "ERROR", errorCode: "#NUM!" };
+      }
+      const sInt = Math.trunc(rawStart);
+      const eInt = Math.trunc(rawEnd);
+      if (sInt > eInt) return { status: "ERROR", errorCode: "#NUM!" };
+      // RT13-16: Excel/Calc reject padded unit strings like `" M "` with `#NUM!`!
+      const unit = toExcelText(uRes.value).toUpperCase();
+      if (unit === "D") return { status: "OK", value: eInt - sInt };
+      const d1 = excelSerialToYmd(sInt);
+      const d2 = excelSerialToYmd(eInt);
+      if (!d1 || !d2) return { status: "ERROR", errorCode: "#NUM!" };
+      if (unit === "Y") {
+        const y = d2.y - d1.y - (d2.m < d1.m || (d2.m === d1.m && d2.d < d1.d) ? 1 : 0);
+        return { status: "OK", value: y };
+      }
+      if (unit === "M") {
+        const m = (d2.y - d1.y) * 12 + (d2.m - d1.m) - (d2.d < d1.d ? 1 : 0);
+        return { status: "OK", value: m };
+      }
+      if (unit === "YM") {
+        const ym = (((d2.m - d1.m - (d2.d < d1.d ? 1 : 0)) % 12) + 12) % 12;
+        return { status: "OK", value: ym };
+      }
+      if (unit === "YD") {
+        const afterAnniv = d2.m > d1.m || (d2.m === d1.m && d2.d >= d1.d);
+        const annivY = afterAnniv ? d2.y : d2.y - 1;
+        const annivD = Math.min(d1.d, daysInMonthExcel(annivY, d1.m));
+        const annivSer = ymdToExcelSerial(annivY, d1.m, annivD);
+        if (annivSer === null) return { status: "ERROR", errorCode: "#NUM!" };
+        return { status: "OK", value: eInt - annivSer };
+      }
+      if (unit === "MD") {
+        if (d2.d >= d1.d) return { status: "OK", value: d2.d - d1.d };
+        const prevM = d2.m === 1 ? 12 : d2.m - 1;
+        const prevY = d2.m === 1 ? d2.y - 1 : d2.y;
+        const prevDim = daysInMonthExcel(prevY, prevM);
+        const clampedStartD = Math.min(d1.d, prevDim);
+        return { status: "OK", value: prevDim - clampedStartD + d2.d };
+      }
+      return { status: "ERROR", errorCode: "#NUM!" };
+    }
+    case "FIND":
+    case "SEARCH": {
+      if (args.length < 2 || args.length > 3) return { status: "ERROR", errorCode: "#VALUE!" };
+      const fRes = evaluateAst(args[0]!, ctx);
+      if (fRes.status !== "OK") return fRes;
+      const wRes = evaluateAst(args[1]!, ctx);
+      if (wRes.status !== "OK") return wRes;
+      let start = 1;
+      if (args[2] && args[2].kind !== "empty_arg") {
+        const stRes = evaluateAst(args[2], ctx);
+        if (stRes.status !== "OK") return stRes;
+        const rawSt = toArithNum(stRes.value);
+        if (Number.isNaN(rawSt)) return { status: "ERROR", errorCode: "#VALUE!" };
+        start = Math.trunc(rawSt);
+      }
+      const findStr = toExcelText(fRes.value);
+      const withinStr = toExcelText(wRes.value);
+      // RT13-12: Allow start === withinStr.length + 1 ONLY when findStr is empty (Excel/Calc spec!)
+      if (start < 1 || (findStr.length === 0 ? start > withinStr.length + 1 : start > withinStr.length)) {
+        return { status: "ERROR", errorCode: "#VALUE!" };
+      }
+      if (findStr.length === 0) return { status: "OK", value: start };
+      if (fn === "FIND") {
+        const idx = withinStr.indexOf(findStr, start - 1);
+        return idx === -1 ? { status: "ERROR", errorCode: "#VALUE!" } : { status: "OK", value: idx + 1 };
+      }
+      // SEARCH: case-insensitive with Excel wildcards `*`, `?`, `~*`, `~?`, `~~`
+      const idx = excelWildcardSearch(findStr, withinStr, start - 1);
+      return idx === -1 ? { status: "ERROR", errorCode: "#VALUE!" } : { status: "OK", value: idx + 1 };
+    }
+    case "SUBSTITUTE": {
+      if (args.length < 3 || args.length > 4) return { status: "ERROR", errorCode: "#VALUE!" };
+      const tRes = evaluateAst(args[0]!, ctx);
+      if (tRes.status !== "OK") return tRes;
+      const oRes = evaluateAst(args[1]!, ctx);
+      if (oRes.status !== "OK") return oRes;
+      const nRes = evaluateAst(args[2]!, ctx);
+      if (nRes.status !== "OK") return nRes;
+      const text = toExcelText(tRes.value);
+      const oldTxt = toExcelText(oRes.value);
+      const newTxt = toExcelText(nRes.value);
+      if (oldTxt.length === 0) return { status: "OK", value: text };
+      // RT13-15: Explicit empty 4th argument (`SUBSTITUTE("aa","a","b",)`) coerces to 0 -> `#VALUE!`!
+      if (args[3]) {
+        if (args[3].kind === "empty_arg") return { status: "ERROR", errorCode: "#VALUE!" };
+        const iRes = evaluateAst(args[3], ctx);
+        if (iRes.status !== "OK") return iRes;
+        const rawInst = toArithNum(iRes.value);
+        if (Number.isNaN(rawInst) || rawInst < 1) return { status: "ERROR", errorCode: "#VALUE!" };
+        const inst = Math.trunc(rawInst);
+        let pos = 0;
+        let found = 0;
+        while (pos <= text.length) {
+          const idx = text.indexOf(oldTxt, pos);
+          if (idx === -1) return { status: "OK", value: text };
+          found++;
+          if (found === inst) {
+            const out = text.slice(0, idx) + newTxt + text.slice(idx + oldTxt.length);
+            return out.length > 32767 ? { status: "ERROR", errorCode: "#VALUE!" } : { status: "OK", value: out };
+          }
+          pos = idx + oldTxt.length;
+        }
+        return { status: "OK", value: text };
+      }
+      const parts = text.split(oldTxt);
+      const totalLen = text.length + (parts.length - 1) * (newTxt.length - oldTxt.length);
+      if (totalLen > 32767) return { status: "ERROR", errorCode: "#VALUE!" };
+      return { status: "OK", value: parts.join(newTxt) };
+    }
+    case "REPLACE": {
+      if (args.length !== 4) return { status: "ERROR", errorCode: "#VALUE!" };
+      const oRes = evaluateAst(args[0]!, ctx);
+      if (oRes.status !== "OK") return oRes;
+      const sRes = evaluateAst(args[1]!, ctx);
+      if (sRes.status !== "OK") return sRes;
+      const cRes = evaluateAst(args[2]!, ctx);
+      if (cRes.status !== "OK") return cRes;
+      const nRes = evaluateAst(args[3]!, ctx);
+      if (nRes.status !== "OK") return nRes;
+      const rawStart = toArithNum(sRes.value);
+      const rawCount = toArithNum(cRes.value);
+      if (Number.isNaN(rawStart) || Number.isNaN(rawCount)) return { status: "ERROR", errorCode: "#VALUE!" };
+      const start = Math.trunc(rawStart);
+      const count = Math.trunc(rawCount);
+      if (start < 1 || count < 0) return { status: "ERROR", errorCode: "#VALUE!" };
+      const oldTxt = toExcelText(oRes.value);
+      const newTxt = toExcelText(nRes.value);
+      const out = oldTxt.slice(0, start - 1) + newTxt + oldTxt.slice(start - 1 + count);
+      return out.length > 32767 ? { status: "ERROR", errorCode: "#VALUE!" } : { status: "OK", value: out };
+    }
+    case "TEXTJOIN": {
+      if (args.length < 3) return { status: "ERROR", errorCode: "#VALUE!" };
+      const dRes = evaluateAst(args[0]!, ctx);
+      if (dRes.status !== "OK") return dRes;
+      const igRes = evaluateAst(args[1]!, ctx);
+      if (igRes.status !== "OK") return igRes;
+      const delim = toExcelText(dRes.value);
+      let ignoreEmpty: boolean;
+      if (typeof igRes.value === "boolean") {
+        ignoreEmpty = igRes.value;
+      } else if (typeof igRes.value === "number") {
+        ignoreEmpty = igRes.value !== 0;
+      } else if (igRes.value === null || igRes.value === undefined) {
+        ignoreEmpty = false;
+      } else {
+        const up = String(igRes.value).trim().toUpperCase();
+        if (up === "TRUE" || up === "1") ignoreEmpty = true;
+        else if (up === "FALSE" || up === "0") ignoreEmpty = false;
+        else return { status: "ERROR", errorCode: "#VALUE!" };
+      }
+      const parts: string[] = [];
+      let lenAcc = 0;
+      for (let i = 2; i < args.length; i++) {
+        const arg = args[i]!;
+        if (arg.kind === "empty_arg") {
+          if (!ignoreEmpty) {
+            // RT13-13: Enforce 32,767-char Excel limit even across repeated empty arguments!
+            lenAcc += parts.length > 0 ? delim.length : 0;
+            if (lenAcc > 32767) return { status: "ERROR", errorCode: "#VALUE!" };
+            parts.push("");
+          }
+          continue;
+        }
+        if (arg.kind === "range") {
+          const cells = collectRangeCells(arg, ctx);
+          if (cells.status !== "OK") return cells;
+          for (const v of cells.values) {
+            const s = toExcelText(v);
+            if (ignoreEmpty && s.length === 0) continue;
+            lenAcc += s.length + (parts.length > 0 ? delim.length : 0);
+            if (lenAcc > 32767) return { status: "ERROR", errorCode: "#VALUE!" };
+            parts.push(s);
+          }
+        } else {
+          const r = evaluateAst(arg, ctx);
+          if (r.status !== "OK") return r;
+          const s = toExcelText(r.value);
+          if (ignoreEmpty && s.length === 0) continue;
+          lenAcc += s.length + (parts.length > 0 ? delim.length : 0);
+          if (lenAcc > 32767) return { status: "ERROR", errorCode: "#VALUE!" };
+          parts.push(s);
+        }
+      }
+      return { status: "OK", value: parts.join(delim) };
+    }
+    case "VALUE": {
+      if (args.length !== 1) return { status: "ERROR", errorCode: "#VALUE!" };
+      const r = evaluateAst(args[0]!, ctx);
+      if (r.status !== "OK") return r;
+      if (typeof r.value === "number") return { status: "OK", value: r.value };
+      // RT13-11: Blank cell evaluates to 0 in Excel/Calc `VALUE(A1)`!
+      if (r.value === null || r.value === undefined) return { status: "OK", value: 0 };
+      if (typeof r.value === "boolean") return { status: "ERROR", errorCode: "#VALUE!" };
+      let s = String(r.value).trim();
+      if (!s) return { status: "ERROR", errorCode: "#VALUE!" };
+      // RT13-11: Support ISO date strings (e.g. `VALUE("2025-01-01")` -> 45658)
+      if (/^\d{4}-\d{2}-\d{2}$/.test(s)) {
+        const serial = parseExcelDateArg(s);
+        if (Number.isFinite(serial)) return { status: "OK", value: serial };
+      }
+      let neg = false;
+      if (s.startsWith("(") && s.endsWith(")")) {
+        neg = true;
+        s = s.slice(1, -1).trim();
+        // RT13-11: Reject invalid double-signed `"(-100)"` or `"(-$100)"` with `#VALUE!`!
+        if (/^[+-]/.test(s)) return { status: "ERROR", errorCode: "#VALUE!" };
+      }
+      const isPct = s.endsWith("%");
+      if (isPct) s = s.slice(0, -1).trim();
+      if (/^[$€£]/.test(s)) {
+        s = s.slice(1).trim();
+        if (neg && /^[+-]/.test(s)) return { status: "ERROR", errorCode: "#VALUE!" };
+      } else if (/^-[$€£]/.test(s)) {
+        if (neg) return { status: "ERROR", errorCode: "#VALUE!" };
+        neg = true;
+        s = s.slice(2).trim();
+      } else if (/^\+[$€£]/.test(s)) {
+        if (neg) return { status: "ERROR", errorCode: "#VALUE!" };
+        s = s.slice(2).trim();
+      }
+      if (neg && /^[+-]/.test(s)) return { status: "ERROR", errorCode: "#VALUE!" };
+      // RT13-11: Allow optional exponent suffix after thousands-grouped comma numbers (`1,250.50e2`)!
+      const cleaned = s.replace(/,(?=\d{3}(?:,\d{3})*(?:\.\d+)?(?:[eE][+-]?\d+)?$)/g, "");
+      if (!/^[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?$/.test(cleaned)) {
+        return { status: "ERROR", errorCode: "#VALUE!" };
+      }
+      let num = Number(cleaned);
+      if (!Number.isFinite(num)) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (neg) num = -num;
+      if (isPct) num = num / 100;
+      return { status: "OK", value: num === 0 ? 0 : num };
+    }
+    case "REPT": {
+      if (args.length !== 2) return { status: "ERROR", errorCode: "#VALUE!" };
+      const tRes = evaluateAst(args[0]!, ctx);
+      if (tRes.status !== "OK") return tRes;
+      const nRes = evaluateAst(args[1]!, ctx);
+      if (nRes.status !== "OK") return nRes;
+      const rawN = toArithNum(nRes.value);
+      // RT13-14: Reject non-finite Infinity so `REPT("", Infinity)` never throws RangeError!
+      if (!Number.isFinite(rawN) || rawN < 0) return { status: "ERROR", errorCode: "#VALUE!" };
+      const n = Math.trunc(rawN);
+      const txt = toExcelText(tRes.value);
+      if (txt.length * n > 32767) return { status: "ERROR", errorCode: "#VALUE!" };
+      return { status: "OK", value: txt.repeat(n) };
+    }
+    case "EXACT": {
+      if (args.length !== 2) return { status: "ERROR", errorCode: "#VALUE!" };
+      const aRes = evaluateAst(args[0]!, ctx);
+      if (aRes.status !== "OK") return aRes;
+      const bRes = evaluateAst(args[1]!, ctx);
+      if (bRes.status !== "OK") return bRes;
+      return { status: "OK", value: toExcelText(aRes.value) === toExcelText(bRes.value) };
+    }
+    case "PROPER": {
+      if (args.length !== 1) return { status: "ERROR", errorCode: "#VALUE!" };
+      const tRes = evaluateAst(args[0]!, ctx);
+      if (tRes.status !== "OK") return tRes;
+      // RT13-17: Use Unicode `\p{L}` letter classes so `"société générale"` -> `"Société Générale"`!
+      const s = toExcelText(tRes.value)
+        .toLowerCase()
+        .replace(/(^|[^\p{L}])(\p{L})/gu, (_m, sep: string, ch: string) => `${sep}${ch.toUpperCase()}`);
+      return { status: "OK", value: s };
+    }
     default:
       return { status: "UNSUPPORTED", reason: `Function '${fn}' is not modeled in MIT-safe evaluator.` };
   }
+}
+
+/** Wildcard search for Excel `SEARCH` (case-insensitive, supports `*`, `?`, `~*`, `~?`, `~~`) in linear/bounded time! */
+function excelWildcardSearch(pattern: string, text: string, startIdx: number): number {
+  const hay = text.toLowerCase();
+  const pat = pattern.toLowerCase();
+  // Fast path: no wildcards or escape tilde
+  if (!/[*?~]/.test(pat)) {
+    return hay.indexOf(pat, startIdx);
+  }
+  // Parse pattern into tokens: literal char, '?', or '*' (collapsing adjacent '*')
+  const tokens: Array<{ kind: "lit" | "any" | "star"; ch?: string }> = [];
+  for (let i = 0; i < pat.length; i++) {
+    const ch = pat[i]!;
+    if (ch === "~" && i + 1 < pat.length) {
+      tokens.push({ kind: "lit", ch: pat[++i]! });
+    } else if (ch === "*") {
+      if (tokens[tokens.length - 1]?.kind !== "star") tokens.push({ kind: "star" });
+    } else if (ch === "?") {
+      tokens.push({ kind: "any" });
+    } else {
+      tokens.push({ kind: "lit", ch });
+    }
+  }
+  // Linear/DP prefix match at each candidate start position `s` (zero catastrophic regex backtracking!)
+  const matchFrom = (s: number): boolean => {
+    let ti = 0;
+    let hi = s;
+    let starTi = -1;
+    let starHi = -1;
+    while (ti < tokens.length) {
+      const tok = tokens[ti]!;
+      if (tok.kind === "star") {
+        starTi = ti++;
+        starHi = hi;
+        continue;
+      }
+      if (hi < hay.length && (tok.kind === "any" || hay[hi] === tok.ch)) {
+        ti++;
+        hi++;
+      } else if (starTi !== -1 && starHi < hay.length) {
+        starHi++;
+        hi = starHi;
+        ti = starTi + 1;
+      } else {
+        return false;
+      }
+    }
+    return true;
+  };
+  // RT13-12: If pattern begins with `*`, failing at `startIdx` proves NO later `s > startIdx` can match (eliminates O(N^2) DoS!)
+  if (tokens[0]?.kind === "star") {
+    return matchFrom(startIdx) ? startIdx : -1;
+  }
+  for (let s = startIdx; s <= hay.length; s++) {
+    if (matchFrom(s)) return s;
+  }
+  return -1;
+}
+
+/** Exact Bond Price evaluator shared by `YIELD` solver (supports negative yields down to `-freq + 1e-6`). */
+function evalBondPriceForYield(sched: BondCouponSchedule, rate: number, yld: number, redemption: number): number {
+  const { coupNum: N, coupDays: E, coupDayBs: A, coupDaysNc: DSC, freq } = sched;
+  const c = (100 * rate) / freq;
+  const d = DSC / E;
+  const x = yld / freq;
+  if (1 + x <= 0) return Number.NaN;
+  if (N === 1) {
+    const denom = 1 + x * d;
+    if (denom <= 0) return Number.NaN;
+    return (redemption + c) / denom - c * (A / E);
+  }
+  if (x === 0 || Math.abs(N * x) < 1e-15) {
+    return redemption + N * c - c * (A / E);
+  }
+  const lnG = Math.log1p(x);
+  let pvCoupons = 0;
+  if (N <= 5000) {
+    for (let k = 1; k <= N; k++) {
+      pvCoupons += c * Math.exp(-(k - 1 + d) * lnG);
+    }
+  } else {
+    pvCoupons = (c * Math.exp((1 - d) * lnG) * -Math.expm1(-N * lnG)) / x;
+  }
+  return redemption * Math.exp(-(N - 1 + d) * lnG) + pvCoupons - c * (A / E);
+}
+
+/** Safeguarded Newton-Bisection solver inverting `PRICE(y) = pr` for Excel `YIELD()`. */
+function solveBondYieldFromSchedule(
+  sched: BondCouponSchedule,
+  rate: number,
+  pr: number,
+  redemption: number,
+): number | null {
+  const { coupNum: N, coupDays: E, coupDayBs: A, coupDaysNc: DSC, freq } = sched;
+  const c = (100 * rate) / freq;
+  // Exact closed-form for N === 1 (official Excel/ODF specification!)
+  if (N === 1) {
+    const denom = pr + c * (A / E);
+    if (denom <= 0 || DSC <= 0) return null;
+    return ((redemption + c - denom) / denom) * ((freq * E) / DSC);
+  }
+
+  const f = (y: number) => evalBondPriceForYield(sched, rate, y, redemption) - pr;
+  // Bracket root: f(y) is strictly decreasing in y
+  let lo = 0;
+  let hi = Math.max(0.2, rate * 2 + 0.05);
+  let fLo = f(lo);
+  let fHi = f(hi);
+  if (!Number.isFinite(fLo) || !Number.isFinite(fHi)) return null;
+  if (Math.abs(fLo) < 1e-12) return lo;
+
+  // If price > zero-yield price, yield is negative; search down toward -freq
+  if (fLo < 0) {
+    hi = 0;
+    fHi = fLo;
+    lo = -0.05;
+    let guard = 0;
+    while (guard++ < 60) {
+      if (lo <= -freq + 1e-6) lo = -freq + 1e-6;
+      fLo = f(lo);
+      if (Number.isFinite(fLo) && fLo >= 0) break;
+      if (lo <= -freq + 1e-6) return null;
+      lo = lo * 2;
+    }
+    if (!Number.isFinite(fLo) || fLo < 0) return null;
+  } else {
+    // Expand hi until f(hi) <= 0
+    let guard = 0;
+    while (fHi > 0 && guard++ < 60) {
+      hi *= 2;
+      fHi = f(hi);
+      if (!Number.isFinite(fHi)) return null;
+    }
+    if (fHi > 0) return null;
+  }
+
+  let y = 0.5 * (lo + hi);
+  for (let iter = 0; iter < 100; iter++) {
+    const fy = f(y);
+    if (!Number.isFinite(fy)) return null;
+    if (Math.abs(fy) < 1e-11 || Math.abs(hi - lo) < 1e-12) return y;
+    if (fy > 0) lo = y;
+    else hi = y;
+
+    // Safeguarded central finite-difference Newton step inside (lo, hi)
+    const h = Math.max(1e-7, Math.abs(y) * 1e-6);
+    const df = (f(y + h) - f(Math.max(-freq + 1e-7, y - h))) / (y + h - Math.max(-freq + 1e-7, y - h));
+    if (Number.isFinite(df) && Math.abs(df) > 1e-14) {
+      const cand = y - fy / df;
+      if (cand > lo && cand < hi) {
+        y = cand;
+        continue;
+      }
+    }
+    y = 0.5 * (lo + hi);
+  }
+  return y;
 }
 
 function toExcelText(v: EvalScalar | undefined): string {

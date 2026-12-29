@@ -15,7 +15,9 @@ import { zipSync } from "fflate";
 import {
   formatMicroMoney,
   type BinderAuditReport,
+  type CovenantComplianceReport,
   type CrossfootReport,
+  type EngagementMetadata,
   type ModelDiffReport,
   type PdfDiffReport,
   type XlsxWorkbookModel,
@@ -839,4 +841,63 @@ export function exportPdfDiffXlsx(diff: PdfDiffReport): Uint8Array {
     ...dataRows,
   ];
   return buildCleanXlsxBytes([{ name: "_Crossfoot_PDF_Diff", rows }]);
+}
+
+/** v2.3.0: Export a Credit Agreement Debt Covenant Compliance Certificate `.xlsx` with live `=COUNTIF` breach/pass KPIs! (RT13-19 hardened!) */
+export function exportCovenantCertificateXlsx(
+  covReport: CovenantComplianceReport,
+  engagement?: EngagementMetadata,
+): Uint8Array {
+  const clip = (s: string) => (s.length > 32000 ? `${s.slice(0, 31997)}...` : s);
+  const fmtVal = (val: number | undefined, unit: "x" | "%" | "$"): string => {
+    if (val === undefined || !Number.isFinite(val)) return "N/A";
+    if (unit === "x") return `${val.toFixed(2)}x`;
+    if (unit === "%") return `${val.toFixed(2)}%`;
+    const sign = val < 0 ? "-" : "";
+    return `${sign}$${Math.abs(val).toLocaleString("en-US", { maximumFractionDigits: 0 })}`;
+  };
+
+  const dataRows: SimpleSheetInput["rows"] = covReport.checks.map((c) => [
+    clip(c.id),
+    clip(c.name),
+    clip(c.period),
+    `${c.operator} ${fmtVal(c.threshold, c.unit)}`,
+    fmtVal(c.actualValue, c.unit),
+    c.intervalMin !== undefined && c.intervalMax !== undefined
+      ? `[${fmtVal(c.intervalMin, c.unit)}, ${fmtVal(c.intervalMax, c.unit)}]`
+      : "—",
+    c.headroom !== undefined
+      ? c.headroom >= 0
+        ? `+${fmtVal(c.headroom, c.unit)}`
+        : fmtVal(c.headroom, c.unit)
+      : "—",
+    c.status,
+    clip(c.detail),
+  ]);
+  const lastRow = 4 + dataRows.length;
+
+  const rows: SimpleSheetInput["rows"] = [
+    [
+      "Crossfoot Debt Covenant Compliance Certificate",
+      clip(engagement?.clientName ?? covReport.documentName),
+      clip(engagement?.engagementPeriod ?? ""),
+      clip(engagement?.preparedBy ? `Prepared by: ${engagement.preparedBy}` : ""),
+      `Overall: ${covReport.overallStatus}`,
+      covReport.evaluatedAtIso,
+    ],
+    [
+      "Breaches",
+      lastRow >= 5 ? { formula: `=COUNTIF(H5:H${lastRow},"BREACH")`, cachedValue: covReport.breachCount } : 0,
+      "Rounding-Ambiguous",
+      lastRow >= 5 ? { formula: `=COUNTIF(H5:H${lastRow},"AMBIGUOUS_ROUNDING")`, cachedValue: covReport.ambiguousCount } : 0,
+      "Compliant (PASS)",
+      lastRow >= 5 ? { formula: `=COUNTIF(H5:H${lastRow},"PASS")`, cachedValue: covReport.passCount } : 0,
+      "Insufficient Data",
+      lastRow >= 5 ? { formula: `=COUNTIF(H5:H${lastRow},"INSUFFICIENT_DATA")`, cachedValue: covReport.insufficientCount } : 0,
+    ],
+    [],
+    ["ID", "Covenant", "Period", "Limit", "Actual", "Exact Rounding Interval", "Headroom", "Verdict", "Mathematical Proof"],
+    ...dataRows,
+  ];
+  return buildCleanXlsxBytes([{ name: "_Crossfoot_Covenants", rows }]);
 }

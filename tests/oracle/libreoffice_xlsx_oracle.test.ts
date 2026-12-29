@@ -55,7 +55,7 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
     expect(wb.unsupportedFormulaCount).toBe(1);
   });
 
-  test("142 financial, bond, date, treasury, logical, text & statistical Excel functions + surgical OOXML byte-preservation verified (with live LibreOffice Calc parity when installed)", async () => {
+  test("158 financial, bond, date, treasury, logical, text & statistical Excel functions + surgical OOXML byte-preservation verified (with live LibreOffice Calc parity when installed)", async () => {
     const dir = mkdtempSync(join(tmpdir(), "cf-lo-oracle-"));
     try {
       const rawBytes = buildCleanXlsxBytes([
@@ -220,6 +220,24 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
             ["WORKDAY_NEG", { formula: "=WORKDAY(DATE(2025,1,6),-1,DATE(2025,1,3))" }],
             ["LEFT_OMITTED", { formula: '=LEFT("Sales",)' }],
             ["CONCAT_NUM", { formula: "=CONCAT(0.1+0.2)" }],
+            // v2.3.0: 16 more Wall Street Fixed-Income, Date & Text functions (158 total, 162 oracle rows!)
+            ["COUPDAYBS", { formula: "=COUPDAYBS(DATE(2025,3,1),DATE(2028,1,1),2,1)" }],
+            ["COUPDAYSNC", { formula: "=COUPDAYSNC(DATE(2025,3,1),DATE(2028,1,1),2,1)" }],
+            ["COUPPCD", { formula: "=COUPPCD(DATE(2025,3,1),DATE(2028,1,1),2,1)" }],
+            ["COUPNCD", { formula: "=COUPNCD(DATE(2025,3,1),DATE(2028,1,1),2,1)" }],
+            ["YIELD", { formula: "=YIELD(DATE(2025,1,1),DATE(2028,1,1),0.06,102.75406265107388,100,2,0)" }],
+            ["YIELDDISC", { formula: "=YIELDDISC(Data!F2,Data!F4,97.5,100,2)" }],
+            ["DATEDIF_M", { formula: '=DATEDIF(DATE(2023,3,15),DATE(2025,7,1),"M")' }],
+            ["FIND", { formula: '=FIND("al",Data!A3)' }],
+            ["SEARCH", { formula: '=SEARCH("a?e",Data!A3)' }],
+            ["SUBSTITUTE", { formula: '=SUBSTITUTE("FY24-FY24","24","25",2)' }],
+            ["REPLACE", { formula: '=REPLACE("Q1-2024",4,4,"2025")' }],
+            ["TEXTJOIN", { formula: '=TEXTJOIN("|",TRUE,Data!A2:A4)' }],
+            // RT13-18: Locale-neutral numeric string for cross-locale Linux/macOS LibreOffice Calc oracle!
+            ["VALUE", { formula: '=VALUE("1250.50")' }],
+            ["REPT", { formula: '=REPT("CF",3)' }],
+            ["EXACT", { formula: '=IF(EXACT("GAAP","GAAP"),1,0)' }],
+            ["PROPER", { formula: '=PROPER("gross profit margin")' }],
           ],
         },
       ]);
@@ -404,6 +422,22 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
         145: 45659, // WORKDAY(2025-01-06 Mon, -1, 2025-01-03 Fri) -> 2025-01-02 Thu (45659)
         146: "", // LEFT("Sales",) -> ""
         147: "0.3", // CONCAT(0.1+0.2) -> "0.3" (15-sig-fig General!)
+        148: 59, // COUPDAYBS(2025-03-01, 2028-01-01, 2, Act/Act): 2025-01-01 -> 2025-03-01 = 59 days
+        149: 122, // COUPDAYSNC(2025-03-01, 2028-01-01, 2, Act/Act): 2025-03-01 -> 2025-07-01 = 122 days
+        150: 45658, // COUPPCD = 2025-01-01
+        151: 45839, // COUPNCD = 2025-07-01
+        152: 0.05, // YIELD inverting PRICE(..., rate=0.06, yld=0.05, ...) === 0.05!
+        153: ((100 - 97.5) / 97.5) / (181 / 360), // YIELDDISC Act/360
+        154: 27, // DATEDIF(2023-03-15, 2025-07-01, "M") = 27 months
+        155: 2, // FIND("al", "Sales") = 2
+        156: 2, // SEARCH("a?e", "Sales") = 2
+        157: "FY24-FY25", // SUBSTITUTE 2nd occurrence
+        158: "Q1-2025", // REPLACE
+        159: "Eng|Sales|Eng", // TEXTJOIN("|", TRUE, A2:A4)
+        160: 1250.5, // VALUE("$1,250.50")
+        161: "CFCFCF", // REPT("CF", 3)
+        162: 1, // EXACT("GAAP", "GAAP")
+        163: "Gross Profit Margin", // PROPER("gross profit margin")
       };
 
       const parsedLocal = await parseXlsxBytes(rawBytes, "local.xlsx");
@@ -457,7 +491,7 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
         expect(existsSync(loOutPath)).toBe(true);
         const parsedLo = await parseXlsxBytes(new Uint8Array(readFileSync(loOutPath)), "lo_recalc.xlsx");
         const modelSheet = parsedLo.sheets.find((s) => s.name === "Model")!;
-        // Verify EVERY SINGLE ONE of the 146 oracle rows (B2..B147) against REAL LibreOffice Calc!
+        // Verify EVERY SINGLE ONE of the 162 oracle rows (B2..B163) against REAL LibreOffice Calc!
         for (const rowStr of Object.keys(expectedByRow)) {
           const r = Number(rowStr);
           const cell = modelSheet.cells.get(`B${r}`)!;

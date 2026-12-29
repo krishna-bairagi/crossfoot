@@ -1127,3 +1127,56 @@ body {
 @media (max-width: 900px) {
   .sens-controls-grid { grid-template-columns: 1fr; }
 }
+
+/* v2.3.0: Debt Covenant Compliance & Credit Agreement Headroom Drawer */
+.covenants-panel { border-left: 4px solid #7c3aed; }
+.covenants-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  gap: 10px;
+}
+.cov-card {
+  background: var(--surface-alt);
+  border: 1px solid var(--border);
+  border-left: 4px solid var(--border-strong);
+  border-radius: 8px;
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.cov-card.cov-PASS { border-left-color: var(--green); }
+.cov-card.cov-BREACH { border-left-color: var(--red); background: #fef2f2; }
+.cov-card.cov-AMBIGUOUS_ROUNDING { border-left-color: var(--amber); background: #fffbeb; }
+.cov-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.cov-name { font-weight: 750; font-size: 12.5px; color: var(--ink); }
+.cov-limit-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11.5px;
+  color: var(--ink-muted);
+}
+.cov-threshold-input {
+  width: 92px;
+  padding: 3px 6px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  font-family: var(--mono);
+  font-size: 11.5px;
+  background: var(--surface);
+  color: var(--ink);
+}
+.cov-metrics-row {
+  display: flex;
+  justify-content: space-between;
+  font-family: var(--mono);
+  font-size: 12px;
+  font-weight: 700;
+}
+.cov-detail { font-size: 11.5px; color: var(--ink-muted); line-height: 1.4; }

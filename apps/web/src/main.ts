@@ -12,11 +12,13 @@
 import * as pdfjsLib from "pdfjs-dist";
 import {
   DECIMAL_SCALE,
+  MAX_COVENANT_THRESHOLD_ABS,
   MAX_ENCRYPTED_PACK_BYTES,
   applyTableScaleOverrides,
   buildAuditSarif210Json,
   buildAuditWorkpaperBundleZip,
   buildBinderMemoMarkdown,
+  buildCovenantCertificateMarkdown,
   buildExecutiveMemoMarkdown,
   buildModelDiffMarkdown,
   buildOfflineReviewerHtml,
@@ -27,10 +29,12 @@ import {
   computeRolloverDiff,
   decodeShareFragment,
   decryptWorkpaperPack,
+  DEFAULT_CREDIT_COVENANTS,
   diffExcelModels,
   diffPdfFinancials,
   encodeShareFragment,
   encryptWorkpaperPack,
+  evaluateDebtCovenants,
   exportMappingRecipeJson,
   formatMicroMoney,
   isSafeEvidenceDataUrl,
@@ -43,6 +47,8 @@ import {
   verifyAuditWorkpaperBundleZip,
   type AuditSeverity,
   type BinderAuditReport,
+  type CovenantComplianceReport,
+  type CovenantDefinition,
   type CrossfootReport,
   type EngagementMetadata,
   type IxbrlParseResult,
@@ -63,6 +69,7 @@ import {
   exportAuditedXlsxFromModel,
   exportBinderAuditedXlsx,
   exportBinderAuditedXlsxFromModel,
+  exportCovenantCertificateXlsx,
   exportModelDiffXlsx,
   exportPdfDiffXlsx,
   exportSensitivityXlsx,
@@ -165,6 +172,8 @@ interface StudioState {
   pendingSnipRegion: { pdfPage: number; pdfBBox: PdfBBox } | null;
   ixbrlResult: IxbrlParseResult | null;
   sensitivityResult: ModelSensitivityResult | null;
+  covenantDefinitions: CovenantDefinition[];
+  covenantReport: CovenantComplianceReport | null;
   activeExcelRiskKind: string | null;
   excelRiskCursor: number;
   recipe?: MappingRecipe;
@@ -210,6 +219,8 @@ const state: StudioState = {
   pendingSnipRegion: null,
   ixbrlResult: null,
   sensitivityResult: null,
+  covenantDefinitions: DEFAULT_CREDIT_COVENANTS.map((c) => ({ ...c })),
+  covenantReport: null,
   activeExcelRiskKind: null,
   excelRiskCursor: 0,
   uploadedBytesObserved: 0,
@@ -1243,6 +1254,12 @@ function recomputeReportAndRender(): void {
     syncSensitivityWorkbookContext();
   } else {
     state.sensitivityResult = null;
+  }
+  const covPanel = document.getElementById("covenants-panel");
+  if (covPanel && !covPanel.classList.contains("hidden")) {
+    recomputeAndRenderCovenantsPanel();
+  } else {
+    state.covenantReport = null;
   }
   // RT11-15: Keep #ixbrl-facts-view synced on materiality/rounding/recipe changes!
   if (state.ixbrlResult) {
@@ -3966,6 +3983,7 @@ function wireEvents(): void {
   window.addEventListener("resize", () => drawSingleFocusLaser());
 
   wireSensitivityPanelEvents();
+  wireCovenantsPanelEvents();
   wireManualSnipDrag();
 }
 
@@ -3974,10 +3992,13 @@ function resetSensitivityAndRiskUi(): void {
   state.activeExcelRiskKind = null;
   state.excelRiskCursor = 0;
   state.sensitivityResult = null;
+  state.covenantReport = null;
   lastSensWorkbookFileName = "";
   const sensPanel = document.getElementById("sensitivity-panel");
   if (sensPanel) sensPanel.classList.add("hidden");
   document.getElementById("open-sensitivity-btn")?.setAttribute("aria-expanded", "false");
+  document.getElementById("covenants-panel")?.classList.add("hidden");
+  document.getElementById("open-covenants-btn")?.setAttribute("aria-expanded", "false");
   clearSensitivityOutputsDom();
 }
 
@@ -4522,6 +4543,158 @@ function wireSensitivityPanelEvents(): void {
       );
     } catch (err) {
       showErrorBanner(`Sensitivity .xlsx export failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  });
+}
+
+// ── v2.3.0: Interactive Bank Debt Covenant Compliance & Headroom Drawer (RT13-06 & RT13-07 hardened!) ──
+function recomputeAndRenderCovenantsPanel(): void {
+  if (!state.pdfModel) return;
+  const grid = document.getElementById("covenants-grid");
+  const focusedCovId =
+    grid && document.activeElement instanceof HTMLInputElement && grid.contains(document.activeElement)
+      ? document.activeElement.dataset["covId"] ?? null
+      : null;
+
+  // RT13-06: Apply active tableScaleOverrides & roundingMode before covenant evaluation!
+  const effectivePdf = applyTableScaleOverrides(state.pdfModel, state.tableScaleOverrides, state.roundingMode);
+  const covReport = evaluateDebtCovenants(effectivePdf, {
+    covenants: state.covenantDefinitions,
+    report: state.report ?? undefined,
+  });
+  state.covenantReport = covReport;
+
+  const summaryEl = document.getElementById("cov-summary");
+  if (!grid) return;
+  clearChildren(grid);
+
+  if (summaryEl) {
+    summaryEl.textContent = `${covReport.overallStatus} · ${covReport.passCount} Pass · ${covReport.breachCount} Breach · ${covReport.ambiguousCount} Review · ${covReport.insufficientCount} N/A`;
+  }
+
+  for (const check of covReport.checks) {
+    const def = state.covenantDefinitions.find((d) => d.id === check.id);
+    const card = el("div", `cov-card cov-${check.status}`);
+
+    const head = el("div", "cov-card-head");
+    head.appendChild(el("span", "cov-name", check.name));
+    const pillCls =
+      check.status === "PASS"
+        ? "sev-pill sev-pill-GREEN"
+        : check.status === "BREACH"
+          ? "sev-pill sev-pill-RED"
+          : "sev-pill sev-pill-AMBER";
+    head.appendChild(el("span", pillCls, check.status.replace(/_/g, " ")));
+    card.appendChild(head);
+
+    if (def) {
+      const limitRow = el("label", "cov-limit-row");
+      limitRow.appendChild(document.createTextNode(`Limit (${check.period}): ${def.operator} `));
+      const inp = el("input", "cov-threshold-input") as HTMLInputElement;
+      inp.type = "number";
+      inp.step = def.unit === "$" ? "100000" : def.unit === "%" ? "1" : "0.25";
+      inp.value = String(def.threshold);
+      inp.dataset["covId"] = def.id;
+      inp.setAttribute("aria-label", `${def.name} threshold`);
+      inp.addEventListener("change", () => {
+        const raw = inp.value.trim();
+        // RT13-07: Reject blank input (would coerce to 0!) and >= 1e15 values!
+        if (!raw) {
+          inp.value = String(def.threshold);
+          return;
+        }
+        const nextVal = Number(raw);
+        if (!Number.isFinite(nextVal) || Math.abs(nextVal) >= MAX_COVENANT_THRESHOLD_ABS) {
+          inp.value = String(def.threshold);
+          return;
+        }
+        def.threshold = nextVal;
+        recomputeAndRenderCovenantsPanel();
+      });
+      limitRow.appendChild(inp);
+      limitRow.appendChild(document.createTextNode(` ${def.unit}`));
+      card.appendChild(limitRow);
+    }
+
+    const fmtMetric = (v: number | undefined) => {
+      if (v === undefined || !Number.isFinite(v)) return "N/A";
+      if (check.unit === "x") return `${v.toFixed(2)}x`;
+      if (check.unit === "%") return `${v.toFixed(2)}%`;
+      const sign = v < 0 ? "-" : "";
+      const abs = Math.abs(v);
+      return abs >= 1_000_000 ? `${sign}$${(abs / 1_000_000).toFixed(2)}M` : `${sign}$${Math.round(abs).toLocaleString("en-US")}`;
+    };
+
+    const metricsRow = el("div", "cov-metrics-row");
+    metricsRow.appendChild(el("span", undefined, `Actual: ${fmtMetric(check.actualValue)}`));
+    const headStr =
+      check.headroom !== undefined
+        ? `Headroom: ${check.headroom >= 0 ? "+" : ""}${fmtMetric(check.headroom)}`
+        : "Headroom: —";
+    metricsRow.appendChild(el("span", undefined, headStr));
+    card.appendChild(metricsRow);
+
+    card.appendChild(el("div", "cov-detail", check.detail));
+    grid.appendChild(card);
+  }
+
+  // RT13-07: Restore keyboard focus to the edited threshold input instead of dropping to document.body!
+  if (focusedCovId) {
+    const restored = grid.querySelector<HTMLInputElement>(`input[data-cov-id="${cssEscapeSafe(focusedCovId)}"]`);
+    restored?.focus();
+  }
+}
+
+function wireCovenantsPanelEvents(): void {
+  const openBtn = document.getElementById("open-covenants-btn");
+  const closeBtn = document.getElementById("close-covenants-btn");
+  const panel = document.getElementById("covenants-panel");
+  const exportXlsxBtn = document.getElementById("cov-export-xlsx-btn");
+  const copyMdBtn = document.getElementById("cov-copy-md-btn");
+  const resetBtn = document.getElementById("cov-reset-defaults-btn");
+
+  openBtn?.addEventListener("click", () => {
+    if (!panel || !state.pdfModel) return;
+    panel.classList.remove("hidden");
+    openBtn.setAttribute("aria-expanded", "true");
+    recomputeAndRenderCovenantsPanel();
+    panel.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  });
+  closeBtn?.addEventListener("click", () => {
+    panel?.classList.add("hidden");
+    openBtn?.setAttribute("aria-expanded", "false");
+  });
+  resetBtn?.addEventListener("click", () => {
+    state.covenantDefinitions = DEFAULT_CREDIT_COVENANTS.map((c) => ({ ...c }));
+    recomputeAndRenderCovenantsPanel();
+  });
+  exportXlsxBtn?.addEventListener("click", () => {
+    if (!state.covenantReport) recomputeAndRenderCovenantsPanel();
+    if (!state.covenantReport) return;
+    try {
+      const bytes = exportCovenantCertificateXlsx(state.covenantReport, state.engagement);
+      const base = state.covenantReport.documentName.replace(/\.(pdf|htm|html|xhtml)$/i, "");
+      triggerDownload(
+        bytes,
+        `Crossfoot_Covenants_${base}.xlsx`,
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      );
+    } catch (err) {
+      showErrorBanner(`Covenant Certificate .xlsx export failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  });
+  copyMdBtn?.addEventListener("click", async () => {
+    if (!state.covenantReport) recomputeAndRenderCovenantsPanel();
+    if (!state.covenantReport) return;
+    const md = buildCovenantCertificateMarkdown(state.covenantReport, state.engagement);
+    try {
+      await navigator.clipboard.writeText(md);
+      copyMdBtn.textContent = "Copied Cert ✓";
+      setTimeout(() => {
+        copyMdBtn.textContent = "Copy Cert Markdown";
+      }, 2000);
+    } catch {
+      showErrorBanner("Clipboard write blocked by browser — download Covenant Cert .xlsx instead.");
     }
   });
 }

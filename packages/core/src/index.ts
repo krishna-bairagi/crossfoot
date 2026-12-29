@@ -10,3 +10,4 @@ export * from "./bundle.ts";
 export * from "./ciExport.ts";
 export * from "./ratios.ts";
 export * from "./ixbrl.ts";
+export * from "./covenants.ts";
