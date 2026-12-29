@@ -40,6 +40,7 @@ import {
   buildCeclMemoMarkdown,
   buildPensionAuditMemoMarkdown,
   buildGoodwillAuditMemoMarkdown,
+  buildHedgeAuditMemoMarkdown,
   buildSaasAuditMemoMarkdown,
   buildSignOffLedgerCsv,
   buildValuationMemoMarkdown,
@@ -81,6 +82,7 @@ import {
   runCeclAudit,
   runPensionAudit,
   runGoodwillAudit,
+  runHedgeAudit,
   runSaasCohortAudit,
   runThreeStatementModelAudit,
   runValuationAudit,
@@ -114,6 +116,7 @@ import {
   type CeclAuditReport,
   type PensionAuditReport,
   type GoodwillAuditReport,
+  type HedgeAuditReport,
   type ReviewerSignOff,
   type RoundingMode,
   type SaasCohortAuditReport,
@@ -149,6 +152,7 @@ import {
   exportCeclAuditXlsx,
   exportPensionAuditXlsx,
   exportGoodwillAuditXlsx,
+  exportHedgeAuditXlsx,
   exportSaasCohortAuditXlsx,
   exportSensitivityXlsx,
   exportSurgicalAuditedXlsx,
@@ -273,6 +277,7 @@ interface StudioState {
   ceclReport: CeclAuditReport | null;
   pensionReport: PensionAuditReport | null;
   goodwillReport: GoodwillAuditReport | null;
+  hedgeReport: HedgeAuditReport | null;
   dealRoomReport: DealRoomDiligenceReport | null;
   activeExcelRiskKind: string | null;
   excelRiskCursor: number;
@@ -340,6 +345,7 @@ const state: StudioState = {
   ceclReport: null,
   pensionReport: null,
   goodwillReport: null,
+  hedgeReport: null,
   dealRoomReport: null,
   activeExcelRiskKind: null,
   excelRiskCursor: 0,
@@ -1505,6 +1511,12 @@ function recomputeReportAndRender(): void {
     recomputeAndRenderGoodwillPanel();
   } else {
     state.goodwillReport = null;
+  }
+  const hedgePanel = document.getElementById("hedge-panel");
+  if (hedgePanel && !hedgePanel.classList.contains("hidden")) {
+    recomputeAndRenderHedgePanel();
+  } else {
+    state.hedgeReport = null;
   }
   const drPanel = document.getElementById("dealroom-panel");
   if (drPanel && !drPanel.classList.contains("hidden")) {
@@ -4254,6 +4266,7 @@ function wireEvents(): void {
   wireCeclPanelEvents();
   wirePensionPanelEvents();
   wireGoodwillPanelEvents();
+  wireHedgePanelEvents();
   wireDealRoomPanelEvents();
   wireManualSnipDrag();
 }
@@ -4283,6 +4296,7 @@ function resetSensitivityAndRiskUi(): void {
   state.ceclReport = null;
   state.pensionReport = null;
   state.goodwillReport = null;
+  state.hedgeReport = null;
   state.dealRoomReport = null;
   lastSensWorkbookFileName = "";
   const sensPanel = document.getElementById("sensitivity-panel");
@@ -4342,6 +4356,8 @@ function resetSensitivityAndRiskUi(): void {
   document.getElementById("open-pension-btn")?.setAttribute("aria-expanded", "false");
   document.getElementById("goodwill-panel")?.classList.add("hidden");
   document.getElementById("open-goodwill-btn")?.setAttribute("aria-expanded", "false");
+  document.getElementById("hedge-panel")?.classList.add("hidden");
+  document.getElementById("open-hedge-btn")?.setAttribute("aria-expanded", "false");
   document.getElementById("dealroom-panel")?.classList.add("hidden");
   document.getElementById("open-dealroom-btn")?.setAttribute("aria-expanded", "false");
   clearSensitivityOutputsDom();
@@ -8987,6 +9003,229 @@ function wireGoodwillPanelEvents(): void {
       }, 2000);
     } catch {
       showErrorBanner("Clipboard write blocked by browser — download Goodwill Audit .xlsx instead.");
+    }
+  });
+}
+
+// ── v4.4.0: Interactive ASC 815 / IFRS 9 Derivatives & Hedge Accounting Audit Drawer (ZERO innerHTML!) ──
+function recomputeAndRenderHedgePanel(): void {
+  if (!state.pdfModel && !state.xlsxModel) return;
+  const matDollars = Number(state.materialityMicro) / Number(DECIMAL_SCALE);
+  const report = runHedgeAudit(
+    { xlsxModel: state.xlsxModel ?? undefined, pdfModel: state.pdfModel ?? undefined },
+    { materiality: state.materialityMicro > 0n ? matDollars : undefined },
+  );
+  state.hedgeReport = report;
+
+  const summaryEl = document.getElementById("hedge-summary");
+  const grid = document.getElementById("hedge-summary-grid");
+  const tbody = document.getElementById("hedge-checks-tbody");
+  const expBtn = document.getElementById("hedge-export-xlsx-btn") as HTMLButtonElement | null;
+  const copyBtn = document.getElementById("hedge-copy-md-btn") as HTMLButtonElement | null;
+  if (expBtn) expBtn.disabled = report.overallStatus === "INCOMPLETE";
+  if (copyBtn) copyBtn.disabled = report.overallStatus === "INCOMPLETE";
+
+  if (summaryEl) {
+    summaryEl.textContent =
+      report.overallStatus === "INCOMPLETE"
+        ? report.warnings[0] ?? "Load an ASC 815 / IFRS 9 derivatives & hedge accounting workbook."
+        : `${report.currency} · ${report.overallStatus} · ${report.metrics.standardLabel} · ${report.passCount} Pass · ${report.warningCount} Warn · ${report.failCount} Fail`;
+  }
+
+  if (grid) {
+    clearChildren(grid);
+    const sym =
+      report.currency === "EUR"
+        ? "€"
+        : report.currency === "GBP"
+          ? "£"
+          : report.currency === "JPY"
+            ? "¥"
+            : report.currency === "CHF"
+              ? "CHF "
+              : report.currency === "CAD"
+                ? "CA$"
+                : report.currency === "AUD"
+                  ? "A$"
+                  : "$";
+    const fmtM = (v?: number) => {
+      if (v === undefined) return "—";
+      const abs = Math.abs(v);
+      if (abs < 0.005) return `${sym}0.00`;
+      const sign = v < 0 ? "-" : "";
+      if (abs >= 1e9) return `${sign}${sym}${(abs / 1e9).toFixed(2)}B`;
+      if (abs >= 1e6) return `${sign}${sym}${(abs / 1e6).toFixed(2)}M`;
+      return `${sign}${sym}${abs.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+    };
+    const m = report.metrics;
+    const cards: Array<{ name: string; status: "PASS" | "BREACH" | "AMBIGUOUS_ROUNDING"; badge: string; lines: string[] }> = [];
+
+    if (report.checks.some((c) => c.kind === "HEDGE_EVAL_ERROR")) {
+      const errCount = report.checks.filter((c) => c.kind === "HEDGE_EVAL_ERROR").length;
+      cards.push({
+        name: "Formula Evaluation Errors",
+        status: "BREACH",
+        badge: "BREAK",
+        lines: [`${errCount} cell(s) evaluated to Excel error — sign-off halted.`],
+      });
+    }
+    const effChecks = report.checks.filter(
+      (c) => c.kind === "HEDGE_EFFECTIVENESS_PROOF" || c.kind === "HEDGE_NOTIONAL_COVERAGE_PROOF",
+    );
+    if (effChecks.length > 0 || m.latestEffectivenessRatioPct !== undefined || m.latestDerivNotional !== undefined) {
+      const fail = effChecks.some((c) => c.status === "FAIL");
+      const warn = !fail && effChecks.some((c) => c.status === "WARNING");
+      cards.push({
+        name: `Effectiveness & Notional (${m.periodCount}p)`,
+        status: fail ? "BREACH" : warn ? "AMBIGUOUS_ROUNDING" : "PASS",
+        badge: fail ? "BREAK" : warn ? "REVIEW" : effChecks.length === 0 ? "INFO" : "TIED",
+        lines: [
+          `Effectiveness Ratio: ${m.latestEffectivenessRatioPct !== undefined ? `${(m.latestEffectivenessRatioPct * 100).toFixed(2)}%` : "—"}`,
+          `Derivative Notional: ${fmtM(m.latestDerivNotional)}`,
+        ],
+      });
+    }
+    const cfChecks = report.checks.filter(
+      (c) => c.kind === "HEDGE_CASH_FLOW_SPLIT_PROOF" || c.kind === "HEDGE_AOCI_ROLLFORWARD_PROOF",
+    );
+    if (cfChecks.length > 0 || m.latestEndAoci !== undefined) {
+      const fail = cfChecks.some((c) => c.status === "FAIL");
+      const warn = !fail && cfChecks.some((c) => c.status === "WARNING");
+      cards.push({
+        name: "Cash Flow Hedge & AOCI",
+        status: fail ? "BREACH" : warn ? "AMBIGUOUS_ROUNDING" : "PASS",
+        badge: fail ? "BREAK" : warn ? "REVIEW" : cfChecks.length === 0 ? "INFO" : "TIED",
+        lines: [
+          `Ending AOCI Reserve: ${fmtM(m.latestEndAoci)}`,
+          `Ineffectiveness P&L: ${fmtM(m.latestIneffectivePortionPl)}`,
+        ],
+      });
+    }
+    const bsChecks = report.checks.filter(
+      (c) => c.kind === "HEDGE_FAIR_VALUE_BASIS_PROOF" || c.kind === "HEDGE_BALANCE_SHEET_CVA_PROOF",
+    );
+    if (bsChecks.length > 0 || m.latestNetDerivFv !== undefined) {
+      const fail = bsChecks.some((c) => c.status === "FAIL");
+      const warn = !fail && bsChecks.some((c) => c.status === "WARNING");
+      cards.push({
+        name: "FV Basis, Netting & CVA",
+        status: fail ? "BREACH" : warn ? "AMBIGUOUS_ROUNDING" : "PASS",
+        badge: fail ? "BREAK" : warn ? "REVIEW" : bsChecks.length === 0 ? "INFO" : "TIED",
+        lines: [`Net Derivative Fair Value: ${fmtM(m.latestNetDerivFv)}`],
+      });
+    }
+
+    for (const c of cards) {
+      const card = el("div", `cov-card cov-${c.status}`);
+      const head = el("div", "cov-card-head");
+      head.appendChild(el("span", "cov-name", c.name));
+      const pillClass =
+        c.status === "BREACH"
+          ? "sev-pill sev-pill-RED"
+          : c.status === "AMBIGUOUS_ROUNDING"
+            ? "sev-pill sev-pill-AMBER"
+            : "sev-pill sev-pill-GREEN";
+      head.appendChild(el("span", pillClass, c.badge));
+      card.appendChild(head);
+      for (const l of c.lines) card.appendChild(el("div", "cov-detail mono-sm", l));
+      grid.appendChild(card);
+    }
+    for (const w of report.warnings) grid.appendChild(el("div", "rollover-item", `⚠ ${w}`));
+  }
+
+  if (tbody) {
+    clearChildren(tbody);
+    if (report.checks.length === 0) {
+      const tr = el("tr");
+      const td = el("td", "mono-sm", "No ASC 815 / IFRS 9 Derivatives & Hedge checks triggered for this workbook.");
+      td.colSpan = 6;
+      tr.appendChild(td);
+      tbody.appendChild(tr);
+      return;
+    }
+    for (const c of report.checks) {
+      const tr = el("tr");
+      tr.appendChild(el("td", "mono-sm", c.id));
+      const titleTd = el("td");
+      titleTd.appendChild(el("strong", undefined, c.title));
+      titleTd.appendChild(el("div", "mono-sm", c.detail));
+      tr.appendChild(titleTd);
+      tr.appendChild(el("td", "mono-sm", c.formattedExpected ?? "—"));
+      tr.appendChild(el("td", "mono-sm", c.formattedActual ?? "—"));
+      const refsTd = el("td", "mono-sm");
+      if (c.refs.length === 0) {
+        refsTd.textContent = "—";
+      } else {
+        for (const r of c.refs) {
+          const btn = el("button", "mini-btn", `${r.sheet}!${r.address}`);
+          btn.type = "button";
+          btn.addEventListener("click", () => jumpToWorkbookCell(r.sheet, r.address));
+          refsTd.appendChild(btn);
+        }
+      }
+      tr.appendChild(refsTd);
+      const pillCls =
+        c.status === "FAIL" ? "sev-pill sev-pill-RED" : c.status === "WARNING" ? "sev-pill sev-pill-AMBER" : "sev-pill sev-pill-GREEN";
+      const stTd = el("td");
+      stTd.appendChild(el("span", pillCls, c.status));
+      tr.appendChild(stTd);
+      tbody.appendChild(tr);
+    }
+  }
+}
+
+function wireHedgePanelEvents(): void {
+  const openBtn = document.getElementById("open-hedge-btn");
+  const closeBtn = document.getElementById("close-hedge-btn");
+  const panel = document.getElementById("hedge-panel");
+  const exportXlsxBtn = document.getElementById("hedge-export-xlsx-btn");
+  const copyMdBtn = document.getElementById("hedge-copy-md-btn");
+  let copyTimer: ReturnType<typeof setTimeout> | null = null;
+
+  openBtn?.addEventListener("click", () => {
+    if (!panel || (!state.pdfModel && !state.xlsxModel)) return;
+    if (!panel.classList.contains("hidden")) {
+      panel.classList.add("hidden");
+      openBtn.setAttribute("aria-expanded", "false");
+      return;
+    }
+    panel.classList.remove("hidden");
+    openBtn.setAttribute("aria-expanded", "true");
+    recomputeAndRenderHedgePanel();
+    panel.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  });
+  closeBtn?.addEventListener("click", () => {
+    panel?.classList.add("hidden");
+    openBtn?.setAttribute("aria-expanded", "false");
+  });
+  exportXlsxBtn?.addEventListener("click", () => {
+    if (!state.hedgeReport) recomputeAndRenderHedgePanel();
+    if (!state.hedgeReport || state.hedgeReport.overallStatus === "INCOMPLETE") return;
+    try {
+      const bytes = exportHedgeAuditXlsx(state.hedgeReport, state.engagement);
+      const base = state.hedgeReport.sourceName.replace(/[^A-Za-z0-9._-]+/g, "_").slice(0, 48);
+      triggerDownload(
+        bytes,
+        `Crossfoot_Hedge_ASC815_${base}.xlsx`,
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      );
+    } catch (err) {
+      showErrorBanner(`Hedge Audit .xlsx export failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  });
+  copyMdBtn?.addEventListener("click", async () => {
+    if (!state.hedgeReport) recomputeAndRenderHedgePanel();
+    if (!state.hedgeReport || state.hedgeReport.overallStatus === "INCOMPLETE") return;
+    const md = buildHedgeAuditMemoMarkdown(state.hedgeReport, state.engagement).replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, "?");
+    try {
+      await navigator.clipboard.writeText(md);
+      copyMdBtn.textContent = "Copied Memo ✓";
+      if (copyTimer) clearTimeout(copyTimer);
+      copyTimer = setTimeout(() => {
+        copyMdBtn.textContent = "Copy Hedge Memo";
+      }, 2000);
+    } catch {
+      showErrorBanner("Clipboard write blocked by browser — download Hedge Audit .xlsx instead.");
     }
   });
 }

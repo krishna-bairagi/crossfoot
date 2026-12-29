@@ -1034,12 +1034,12 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       }
     }
   }
-  // RT32-01: Inside ARRAYFORMULA(), map unary elementwise functions over 2D matrices cleanly!
+  // RT32-01 & RT34-11: Inside ARRAYFORMULA(), map unary elementwise functions over 2D matrices cleanly!
   const ELEMENTWISE_UNARY_FNS = new Set([
     "UPPER", "LOWER", "PROPER", "TRIM", "CLEAN", "LEN", "ABS", "SIGN", "SQRT", "EXP", "LN", "LOG10",
     "INT", "EVEN", "ODD", "SIN", "COS", "TAN", "ISEMAIL", "ISURL", "ISNUMBER", "ISTEXT", "ISBLANK",
     "ISERROR", "ISERR", "ISNA", "ISLOGICAL", "ISNONTEXT", "ISEVEN", "ISODD", "TO_TEXT", "TO_PERCENT",
-    "TO_DOLLARS", "TO_PURE_NUMBER", "TO_DATE",
+    "TO_DOLLARS", "TO_PURE_NUMBER", "TO_DATE", "NORMSDIST", "NORMSINV", "LEGACY.NORMSDIST", "LEGACY.NORMSINV",
   ]);
   if (ctx._arrayContext && ELEMENTWISE_UNARY_FNS.has(fn) && args.length === 1) {
     const argRes = evaluateAst(args[0]!, ctx);
@@ -4954,8 +4954,9 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     }
     // ── v2.4.0: Quant/Risk Distributions (NORM*, LOGNORM*, STANDARDIZE), VDB, PRICEMAT, YIELDMAT, Matrix Sums, Fisher, PERMUT, QUOTIENT, GCD, LCM (176 total!) ──
     case "NORMSDIST":
+    case "LEGACY.NORMSDIST":
     case "NORM.S.DIST": {
-      if (fn === "NORMSDIST" && args.length !== 1) return { status: "ERROR", errorCode: "#VALUE!" };
+      if ((fn === "NORMSDIST" || fn === "LEGACY.NORMSDIST") && args.length !== 1) return { status: "ERROR", errorCode: "#VALUE!" };
       if (fn === "NORM.S.DIST" && args.length !== 2) return { status: "ERROR", errorCode: "#VALUE!" };
       const zRes = evaluateAst(args[0]!, ctx);
       if (zRes.status !== "OK") return zRes;
@@ -4990,6 +4991,7 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       return Number.isFinite(out) ? { status: "OK", value: out } : { status: "ERROR", errorCode: "#NUM!" };
     }
     case "NORMSINV":
+    case "LEGACY.NORMSINV":
     case "NORM.S.INV": {
       if (args.length !== 1) return { status: "ERROR", errorCode: "#VALUE!" };
       const pRes = evaluateAst(args[0]!, ctx);
@@ -5032,13 +5034,17 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       return Number.isFinite(out) ? { status: "OK", value: out } : { status: "ERROR", errorCode: "#NUM!" };
     }
     case "LOGINV":
+    case "LOGNORMINV":
     case "LOGNORM.INV": {
-      if (args.length !== 3) return { status: "ERROR", errorCode: "#VALUE!" };
+      // RT34-17: ODF 1.3 OpenFormula §6.18.43 allows optional mean=0 & sd=1 on LOGINV/LOGNORMINV (1..3 args); LOGNORM.INV requires 3!
+      if (fn === "LOGNORM.INV" ? args.length !== 3 : args.length < 1 || args.length > 3) {
+        return { status: "ERROR", errorCode: "#VALUE!" };
+      }
       const evals = args.map((a) => evaluateAst(a, ctx));
       for (const r of evals) if (r.status !== "OK") return r;
       const p = toArithNum(evals[0]!.value);
-      const mean = toArithNum(evals[1]!.value);
-      const sd = toArithNum(evals[2]!.value);
+      const mean = evals.length >= 2 ? toArithNum(evals[1]!.value) : 0;
+      const sd = evals.length >= 3 ? toArithNum(evals[2]!.value) : 1;
       if (Number.isNaN(p) || Number.isNaN(mean) || Number.isNaN(sd)) return { status: "ERROR", errorCode: "#VALUE!" };
       if (p <= 0 || p >= 1 || sd <= 0) return { status: "ERROR", errorCode: "#NUM!" };
       const out = Math.exp(mean + sd * normalInvCdf(p));
@@ -5533,6 +5539,7 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       return Number.isFinite(out) ? { status: "OK", value: out } : { status: "ERROR", errorCode: "#NUM!" };
     }
     case "ZTEST":
+    case "LEGACY.ZTEST":
     case "Z.TEST": {
       if (args.length < 2 || args.length > 3) return { status: "ERROR", errorCode: "#VALUE!" };
       // RT15-08: Reject direct non-numeric scalar arg 0 with #VALUE! (ranges ignore text/booleans).
@@ -6153,8 +6160,9 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     case "T.DIST":
     case "T.DIST.2T":
     case "T.DIST.RT":
-    case "TDIST": {
-      if (fn === "T.DIST" || fn === "TDIST") {
+    case "TDIST":
+    case "LEGACY.TDIST": {
+      if (fn === "T.DIST" || fn === "TDIST" || fn === "LEGACY.TDIST") {
         if (args.length !== 3) return { status: "ERROR", errorCode: "#VALUE!" };
       } else {
         if (args.length !== 2) return { status: "ERROR", errorCode: "#VALUE!" };
@@ -6164,7 +6172,8 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       const x = toArithNum(evals[0]!.value);
       const rawDf = toArithNum(evals[1]!.value);
       if (Number.isNaN(x) || Number.isNaN(rawDf)) return { status: "ERROR", errorCode: "#VALUE!" };
-      if (!Number.isFinite(x) || !Number.isFinite(rawDf) || rawDf < 1 || rawDf > 1e10) {
+      const tDfMaxFail = fn === "LEGACY.TDIST" ? rawDf >= 1e10 : rawDf > 1e10;
+      if (!Number.isFinite(x) || !Number.isFinite(rawDf) || rawDf < 1 || tDfMaxFail) {
         return { status: "ERROR", errorCode: "#NUM!" };
       }
       const df = Math.trunc(rawDf);
@@ -6240,7 +6249,8 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     }
     case "F.DIST":
     case "F.DIST.RT":
-    case "FDIST": {
+    case "FDIST":
+    case "LEGACY.FDIST": {
       const hasCum = fn === "F.DIST";
       if (args.length !== (hasCum ? 4 : 3)) return { status: "ERROR", errorCode: "#VALUE!" };
       const evals = args.map((a) => evaluateAst(a, ctx));
@@ -6252,12 +6262,13 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       if ([x, rawD1, rawD2].some((v) => Number.isNaN(v)) || cum === null) {
         return { status: "ERROR", errorCode: "#VALUE!" };
       }
-      if (!Number.isFinite(x) || !Number.isFinite(rawD1) || !Number.isFinite(rawD2) || x < 0 || rawD1 < 1 || rawD2 < 1 || rawD1 > 1e10 || rawD2 > 1e10) {
+      const fDfMaxFail = fn === "LEGACY.FDIST" ? rawD1 >= 1e10 || rawD2 >= 1e10 : rawD1 > 1e10 || rawD2 > 1e10;
+      if (!Number.isFinite(x) || !Number.isFinite(rawD1) || !Number.isFinite(rawD2) || x < 0 || rawD1 < 1 || rawD2 < 1 || fDfMaxFail) {
         return { status: "ERROR", errorCode: "#NUM!" };
       }
       const d1 = Math.trunc(rawD1);
       const d2 = Math.trunc(rawD2);
-      if (fn === "F.DIST.RT" || fn === "FDIST") {
+      if (fn === "F.DIST.RT" || fn === "FDIST" || fn === "LEGACY.FDIST") {
         if (x === 0) return { status: "OK", value: 1 };
         const z = d2 / (d2 + d1 * x);
         return { status: "OK", value: betaInc(d2 / 2, d1 / 2, z) };
@@ -6416,7 +6427,8 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     }
     case "F.INV":
     case "F.INV.RT":
-    case "FINV": {
+    case "FINV":
+    case "LEGACY.FINV": {
       if (args.length !== 3) return { status: "ERROR", errorCode: "#VALUE!" };
       const evals = args.map((a) => evaluateAst(a, ctx));
       for (const r of evals) if (r.status !== "OK") return r;
@@ -6424,13 +6436,17 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       const rawD1 = toArithNum(evals[1]!.value);
       const rawD2 = toArithNum(evals[2]!.value);
       if ([p, rawD1, rawD2].some((v) => Number.isNaN(v))) return { status: "ERROR", errorCode: "#VALUE!" };
-      if (!Number.isFinite(p) || !Number.isFinite(rawD1) || !Number.isFinite(rawD2) || p <= 0 || p >= 1 || rawD1 < 1 || rawD2 < 1 || rawD1 > 1e10 || rawD2 > 1e10) {
+      // RT34-12: ODF 1.3 OpenFormula §6.18.25 defines LEGACY.FINV(1; d1; d2) = 0 (domain 0 < p <= 1), while Excel FINV/F.INV.RT require 0 < p < 1!
+      const pUpperInvalid = fn === "LEGACY.FINV" ? p > 1 : p >= 1;
+      const finvDfMaxFail = fn === "LEGACY.FINV" ? rawD1 >= 1e10 || rawD2 >= 1e10 : rawD1 > 1e10 || rawD2 > 1e10;
+      if (!Number.isFinite(p) || !Number.isFinite(rawD1) || !Number.isFinite(rawD2) || p <= 0 || pUpperInvalid || rawD1 < 1 || rawD2 < 1 || finvDfMaxFail) {
         return { status: "ERROR", errorCode: "#NUM!" };
       }
+      if (fn === "LEGACY.FINV" && p === 1) return { status: "OK", value: 0 };
       const d1 = Math.trunc(rawD1);
       const d2 = Math.trunc(rawD2);
       // RT17-03: Flip F.INV(p > 0.5) -> F.INV.RT(1 - p) to eliminate 1 - u cancellation!
-      const isRt = fn === "F.INV.RT" || fn === "FINV";
+      const isRt = fn === "F.INV.RT" || fn === "FINV" || fn === "LEGACY.FINV";
       const solveRt = isRt ? p <= 0.5 : p > 0.5;
       const tailP = isRt ? (p <= 0.5 ? p : 1 - p) : p > 0.5 ? 1 - p : p;
       let out: number;
@@ -6489,7 +6505,8 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       return { status: "OK", value: lo };
     }
     case "CHISQ.TEST":
-    case "CHITEST": {
+    case "CHITEST":
+    case "LEGACY.CHITEST": {
       if (args.length !== 2) return { status: "ERROR", errorCode: "#VALUE!" };
       const aShape = collectPairedArrayShape(args[0]!, ctx);
       if (aShape.status !== "OK") return aShape;
@@ -7397,6 +7414,7 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       return Number.isFinite(val) ? { status: "OK", value: val } : { status: "ERROR", errorCode: "#NUM!" };
     }
     case "TTEST":
+    case "LEGACY.TTEST":
     case "T.TEST": {
       if (args.length !== 4) return { status: "ERROR", errorCode: "#VALUE!" };
       const rTails = evaluateAst(args[2]!, ctx);
@@ -7484,6 +7502,7 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       return Number.isFinite(pVal) ? { status: "OK", value: pVal } : { status: "ERROR", errorCode: "#NUM!" };
     }
     case "FTEST":
+    case "LEGACY.FTEST":
     case "F.TEST": {
       if (args.length !== 2) return { status: "ERROR", errorCode: "#VALUE!" };
       const rawA1 = collectRawCellsForStats(args[0]!, ctx);

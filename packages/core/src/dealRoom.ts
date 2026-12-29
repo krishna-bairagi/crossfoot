@@ -1,12 +1,12 @@
 /**
- * Crossfoot v4.3.0 — Unified 21-Pillar Institutional M&A / QoE & Investment Committee (IC) Deal-Room Diligence Suite!
+ * Crossfoot v4.4.0 — Unified 22-Pillar Institutional M&A / QoE & Investment Committee (IC) Deal-Room Diligence Suite!
  *
- * Orchestrates ALL 21 deterministic Crossfoot financial verification engines in a single zero-upload pass:
- *  1. Excel Formula AST & Structural Integrity Audit (7%)
- *  2. 3-Statement Integrated Model Audit (7%)
- *  3. Institutional DCF, Enterprise Value Bridge & Multiples Valuation Audit (6%)
- *  4. LBO / Debt Schedule, PIK Interest, Cash Sweep & Revolver Audit (6%)
- *  5. M&A Purchase Price Allocation (ASC 805 PPA / Goodwill & DTL) & EPS Accretion/Dilution Audit (6%)
+ * Orchestrates ALL 22 deterministic Crossfoot financial verification engines in a single zero-upload pass:
+ *  1. Excel Formula AST & Structural Integrity Audit (6%)
+ *  2. 3-Statement Integrated Model Audit (6%)
+ *  3. Institutional DCF, Enterprise Value Bridge & Multiples Valuation Audit (5%)
+ *  4. LBO / Debt Schedule, PIK Interest, Cash Sweep & Revolver Audit (5%)
+ *  5. M&A Purchase Price Allocation (ASC 805 PPA / Goodwill & DTL) & EPS Accretion/Dilution Audit (5%)
  *  6. ASC 842 / IFRS 16 Lease Liability & Right-of-Use (ROU) Asset Amortization Audit (5%)
  *  7. ASC 606 / IFRS 15 Revenue Recognition, Deferred Revenue, RPO & Billings Waterfall Audit (5%)
  *  8. ASC 740 / IAS 12 Income Tax Provision, ETR Rate Reconciliation, DTA/DTL & NOL Audit (5%)
@@ -16,13 +16,14 @@
  * 12. ASC 326 / IFRS 9 CECL Allowance for Credit Losses, AR Aging Loss-Matrix & Net AR Audit (5%)
  * 13. ASC 715 / IAS 19 Defined Benefit Pension & OPEB PBO, Plan Assets, Funded Status, NPBC & 10% Corridor Audit (5%)
  * 14. ASC 350-20 / IAS 36 Goodwill & Indefinite-Lived Intangibles Quantitative Impairment & Rollforward Audit (5%)
- * 15. Multi-Currency ASC 830 / IAS 21 FX Translation & Constant-Currency Attribution Audit (4%)
- * 16. SaaS ARR Waterfall, Cohort Retention (NDR/GRR) & Unit Economics Audit (4%)
- * 17. Cap Table, Option Pool, SAFE/Convertible & ASC 260 Diluted EPS Audit (4%)
- * 18. CFO Working Capital Efficiency (DSO/DIO/DPO/CCC/NWC) & FCF/SaaS KPI Benchmarks (3%)
- * 19. Exact-Interval Bank Debt Covenant Compliance Certificate (3%)
- * 20. Forensic Benford's Law, Round-Number Plug Clustering & Log-MAD Outlier Screening (2%)
- * 21. Multi-Period YoY/QoQ Financial Variance Bridge & Top Drivers (3%)
+ * 15. ASC 815 / IFRS 9 Derivatives, Hedge Accounting Effectiveness (80%-125%), AOCI Rollforward & CVA/Netting Audit (5%)
+ * 16. Multi-Currency ASC 830 / IAS 21 FX Translation & Constant-Currency Attribution Audit (4%)
+ * 17. SaaS ARR Waterfall, Cohort Retention (NDR/GRR) & Unit Economics Audit (4%)
+ * 18. Cap Table, Option Pool, SAFE/Convertible & ASC 260 Diluted EPS Audit (4%)
+ * 19. CFO Working Capital Efficiency (DSO/DIO/DPO/CCC/NWC) & FCF/SaaS KPI Benchmarks (3%)
+ * 20. Exact-Interval Bank Debt Covenant Compliance Certificate (3%)
+ * 21. Forensic Benford's Law, Round-Number Plug Clustering & Log-MAD Outlier Screening (2%)
+ * 22. Multi-Period YoY/QoQ Financial Variance Bridge & Top Drivers (3%)
  * (Total weights = 100%!)
  *
  * Produces:
@@ -64,6 +65,7 @@ import { runInventoryAudit, type InventoryAuditReport } from "./inventoryAudit.t
 import { runCeclAudit, type CeclAuditReport } from "./ceclAudit.ts";
 import { runPensionAudit, type PensionAuditReport } from "./pensionAudit.ts";
 import { runGoodwillAudit, type GoodwillAuditReport } from "./goodwillAudit.ts";
+import { parsePureTemporalPeriod, runHedgeAudit, type HedgeAuditReport } from "./hedgeAudit.ts";
 
 export type DiligencePillarId =
   | "EXCEL_AST"
@@ -80,6 +82,7 @@ export type DiligencePillarId =
   | "CECL_ASC326"
   | "PENSION_ASC715"
   | "GOODWILL_ASC350"
+  | "HEDGE_ASC815"
   | "FX_TRANSLATION"
   | "SAAS_COHORT"
   | "CAP_TABLE"
@@ -147,6 +150,7 @@ export interface DealRoomDiligenceReport {
   ceclAudit?: CeclAuditReport;
   pensionAudit?: PensionAuditReport;
   goodwillAudit?: GoodwillAuditReport;
+  hedgeAudit?: HedgeAuditReport;
   fx?: FxTranslationAuditReport;
   saas?: SaasCohortAuditReport;
   capTable?: CapTableAuditReport;
@@ -186,7 +190,7 @@ function priorityRank(p: RedFlagPriority): number {
 }
 
 /**
- * Execute the full 21-pillar Crossfoot Institutional IC Deal-Room Diligence Suite.
+ * Execute the full 22-pillar Crossfoot Institutional IC Deal-Room Diligence Suite.
  */
 export function runExecutiveDiligenceSuite(
   input: {
@@ -284,7 +288,7 @@ export function runExecutiveDiligenceSuite(
         name: "Excel Formula AST Integrity",
         status: "NOT_APPLICABLE",
         score: null,
-        weight: 7,
+        weight: 6,
         passCount: 0,
         warningCount: 0,
         failCount: 0,
@@ -307,7 +311,7 @@ export function runExecutiveDiligenceSuite(
         name: "Excel Formula AST Integrity",
         status: astStatus,
         score: astScore,
-        weight: 7,
+        weight: 6,
         passCount: verifiedFormulaCount,
         warningCount: amberAst.length + (unsupportedFormulaCount > 0 ? 1 : 0),
         failCount: redAst.length,
@@ -362,7 +366,7 @@ export function runExecutiveDiligenceSuite(
       name: "Excel Formula AST Integrity",
       status: "NOT_APPLICABLE",
       score: null,
-      weight: 7,
+      weight: 6,
       passCount: 0,
       warningCount: 0,
       failCount: 0,
@@ -370,7 +374,7 @@ export function runExecutiveDiligenceSuite(
     });
   }
 
-  // ── Pillar 2: 3-Statement Integrated Financial Model Audit (Weight 7) ──
+  // ── Pillar 2: 3-Statement Integrated Financial Model Audit (Weight 6) ──
   let modelAudit: ThreeStatementAuditReport | undefined;
   if (input.xlsxModel) {
     modelAudit = runThreeStatementModelAudit(input.xlsxModel, {
@@ -386,7 +390,7 @@ export function runExecutiveDiligenceSuite(
         name: "3-Statement Model Audit",
         status: maStatus,
         score: maScore,
-        weight: 7,
+        weight: 6,
         passCount: modelAudit.passCount,
         warningCount: modelAudit.warningCount,
         failCount: modelAudit.failCount,
@@ -421,7 +425,7 @@ export function runExecutiveDiligenceSuite(
         name: "3-Statement Model Audit",
         status: "NOT_APPLICABLE",
         score: null,
-        weight: 7,
+        weight: 6,
         passCount: 0,
         warningCount: 0,
         failCount: 0,
@@ -434,7 +438,7 @@ export function runExecutiveDiligenceSuite(
       name: "3-Statement Model Audit",
       status: "NOT_APPLICABLE",
       score: null,
-      weight: 7,
+      weight: 6,
       passCount: 0,
       warningCount: 0,
       failCount: 0,
@@ -442,7 +446,7 @@ export function runExecutiveDiligenceSuite(
     });
   }
 
-  // ── Pillar 3: DCF, EV Bridge & Multiples Valuation Audit (Weight 6) ──
+  // ── Pillar 3: DCF, EV Bridge & Multiples Valuation Audit (Weight 5) ──
   const valuation = runValuationAudit(input, { period: opts?.period, materiality: safeMateriality });
   if (valuation.overallStatus !== "INCOMPLETE") {
     for (const w of valuation.warnings) addWarning(w);
@@ -452,7 +456,7 @@ export function runExecutiveDiligenceSuite(
       name: "DCF, EV Bridge & Multiples",
       status: valuation.overallStatus,
       score: valScore,
-      weight: 6,
+      weight: 5,
       passCount: valuation.passCount,
       warningCount: valuation.warningCount,
       failCount: valuation.failCount,
@@ -479,7 +483,7 @@ export function runExecutiveDiligenceSuite(
       name: "DCF, EV Bridge & Multiples",
       status: "NOT_APPLICABLE",
       score: null,
-      weight: 6,
+      weight: 5,
       passCount: 0,
       warningCount: 0,
       failCount: 0,
@@ -487,7 +491,7 @@ export function runExecutiveDiligenceSuite(
     });
   }
 
-  // ── Pillar 4: LBO / Debt Schedule, PIK Interest & Cash Sweep Audit (Weight 6) ──
+  // ── Pillar 4: LBO / Debt Schedule, PIK Interest & Cash Sweep Audit (Weight 5) ──
   const debtSchedule = runDebtScheduleAudit(input, { period: opts?.period, materiality: safeMateriality });
   if (debtSchedule.overallStatus !== "INCOMPLETE") {
     for (const w of debtSchedule.warnings) addWarning(w);
@@ -497,7 +501,7 @@ export function runExecutiveDiligenceSuite(
       name: "LBO / Debt Schedule & Sweep",
       status: debtSchedule.overallStatus,
       score: debtScore,
-      weight: 6,
+      weight: 5,
       passCount: debtSchedule.passCount,
       warningCount: debtSchedule.warningCount,
       failCount: debtSchedule.failCount,
@@ -530,7 +534,7 @@ export function runExecutiveDiligenceSuite(
       name: "LBO / Debt Schedule & Sweep",
       status: "NOT_APPLICABLE",
       score: null,
-      weight: 6,
+      weight: 5,
       passCount: 0,
       warningCount: 0,
       failCount: 0,
@@ -538,7 +542,7 @@ export function runExecutiveDiligenceSuite(
     });
   }
 
-  // ── Pillar 5: M&A Purchase Price Allocation (ASC 805 PPA / Goodwill) & EPS Accretion/Dilution (Weight 6) ──
+  // ── Pillar 5: M&A Purchase Price Allocation (ASC 805 PPA / Goodwill) & EPS Accretion/Dilution (Weight 5) ──
   const mergerPpa = runMergerModelAudit(input, { materiality: safeMateriality });
   if (mergerPpa.overallStatus !== "INCOMPLETE") {
     for (const w of mergerPpa.warnings) addWarning(w);
@@ -548,7 +552,7 @@ export function runExecutiveDiligenceSuite(
       name: "M&A PPA (ASC 805) & Accretion",
       status: mergerPpa.overallStatus,
       score: mScore,
-      weight: 6,
+      weight: 5,
       passCount: mergerPpa.passCount,
       warningCount: mergerPpa.warningCount,
       failCount: mergerPpa.failCount,
@@ -580,7 +584,7 @@ export function runExecutiveDiligenceSuite(
       name: "M&A PPA (ASC 805) & Accretion",
       status: "NOT_APPLICABLE",
       score: null,
-      weight: 6,
+      weight: 5,
       passCount: 0,
       warningCount: 0,
       failCount: 0,
@@ -1173,7 +1177,107 @@ export function runExecutiveDiligenceSuite(
     });
   }
 
-  // ── Pillar 15: Multi-Currency ASC 830 FX & Constant-Currency Audit (Weight 4) ──
+  // ── Pillar 15: ASC 815 / IFRS 9 Derivatives, Hedge Effectiveness, AOCI & Fair Value Basis Audit (Weight 5) ──
+  const hedgeAudit = runHedgeAudit(input, { materiality: safeMateriality });
+  if (hedgeAudit.overallStatus !== "INCOMPLETE") {
+    for (const w of hedgeAudit.warnings) addWarning(w);
+    // RT34-05: Per-sheet + chronologically-sorted same-granularity expected-value-gated cascading downgrade (ZERO cross-sheet collision!)
+    const failedAociRfExpBySheetPeriod = new Map<string, number>();
+    for (const c of hedgeAudit.checks) {
+      if (
+        c.status === "FAIL" &&
+        c.period &&
+        c.kind === "HEDGE_AOCI_ROLLFORWARD_PROOF" &&
+        c.title.includes("Rollforward Break") &&
+        c.expectedValue !== undefined
+      ) {
+        failedAociRfExpBySheetPeriod.set(`${c.sheet}\0${c.period}`, c.expectedValue);
+      }
+    }
+    const failedAociPrevExpByNextSheetPeriod = new Map<string, number>();
+    const hedgeSnapsBySheetGran = new Map<string, Array<{ sheet: string; period: string; seq: number }>>();
+    for (const s of hedgeAudit.schedule) {
+      const parsed = parsePureTemporalPeriod(s.period);
+      if (!parsed) continue;
+      const gk = `${s.sheet}\0${parsed.granularity}`;
+      let arr = hedgeSnapsBySheetGran.get(gk);
+      if (!arr) {
+        arr = [];
+        hedgeSnapsBySheetGran.set(gk, arr);
+      }
+      arr.push({ sheet: s.sheet, period: s.period, seq: parsed.seq });
+    }
+    for (const [, arr] of hedgeSnapsBySheetGran.entries()) {
+      arr.sort((a, b) => a.seq - b.seq);
+      for (let i = 0; i < arr.length - 1; i++) {
+        if (arr[i + 1]!.seq !== arr[i]!.seq + 1) continue;
+        const expEnd = failedAociRfExpBySheetPeriod.get(`${arr[i]!.sheet}\0${arr[i]!.period}`);
+        if (expEnd !== undefined) {
+          failedAociPrevExpByNextSheetPeriod.set(`${arr[i + 1]!.sheet}\0${arr[i + 1]!.period}`, expEnd);
+        }
+      }
+    }
+    const isCascadingHedgeDerived = (c: (typeof hedgeAudit.checks)[number]) => {
+      if (c.status !== "FAIL" || !c.period) return false;
+      if (c.title.includes("Opening Carryforward Break")) {
+        const prevExpEnd = failedAociPrevExpByNextSheetPeriod.get(`${c.sheet}\0${c.period}`);
+        if (prevExpEnd !== undefined && c.actualValue !== undefined) {
+          return Math.abs(c.actualValue - prevExpEnd) <= Math.max(0.5, Math.abs(prevExpEnd) * 1e-4);
+        }
+      }
+      return false;
+    };
+    const distinctHedgeFails = hedgeAudit.checks.filter((c) => c.status === "FAIL" && !isCascadingHedgeDerived(c));
+    const hScore = Math.max(0, Math.round(100 - distinctHedgeFails.length * 24 - hedgeAudit.warningCount * 8));
+    pillars.push({
+      id: "HEDGE_ASC815",
+      name: "ASC 815 / IFRS 9 Derivatives & Hedges",
+      status: hedgeAudit.overallStatus,
+      score: hScore,
+      weight: 5,
+      passCount: hedgeAudit.passCount,
+      warningCount: hedgeAudit.warningCount,
+      failCount: hedgeAudit.failCount,
+      headline: `${hedgeAudit.metrics.standardLabel} (${hedgeAudit.metrics.periodCount} periods/hedges${hedgeAudit.metrics.latestEffectivenessRatioPct !== undefined ? ` · Eff ${(hedgeAudit.metrics.latestEffectivenessRatioPct * 100).toFixed(1)}%` : ""}): ${hedgeAudit.passCount} Pass · ${hedgeAudit.warningCount} Warn · ${hedgeAudit.failCount} Fail`,
+    });
+    for (const c of hedgeAudit.checks) {
+      if (c.status === "FAIL") {
+        const isDerived = isCascadingHedgeDerived(c);
+        const isCriticalPrimary =
+          !isDerived &&
+          (c.kind === "HEDGE_EFFECTIVENESS_PROOF" ||
+            c.kind === "HEDGE_CASH_FLOW_SPLIT_PROOF" ||
+            c.kind === "HEDGE_AOCI_ROLLFORWARD_PROOF" ||
+            c.kind === "HEDGE_FAIR_VALUE_BASIS_PROOF" ||
+            c.kind === "HEDGE_EVAL_ERROR");
+        pushFlag(
+          "HEDGE_ASC815",
+          "ASC 815 / IFRS 9 Derivatives & Hedges",
+          isCriticalPrimary ? "CRITICAL" : "HIGH",
+          "RED",
+          c.title,
+          c.detail,
+          c.refs,
+        );
+      } else if (c.status === "WARNING") {
+        pushFlag("HEDGE_ASC815", "ASC 815 / IFRS 9 Derivatives & Hedges", "MEDIUM", "AMBER", c.title, c.detail, c.refs);
+      }
+    }
+  } else {
+    pillars.push({
+      id: "HEDGE_ASC815",
+      name: "ASC 815 / IFRS 9 Derivatives & Hedges",
+      status: "NOT_APPLICABLE",
+      score: null,
+      weight: 5,
+      passCount: 0,
+      warningCount: 0,
+      failCount: 0,
+      headline: "No ASC 815 / IFRS 9 derivatives, hedge effectiveness, or AOCI hedge rollforward schedule detected.",
+    });
+  }
+
+  // ── Pillar 16: Multi-Currency ASC 830 FX & Constant-Currency Audit (Weight 4) ──
   const fxMat =
     safeMateriality !== undefined
       ? safeMateriality
@@ -1513,7 +1617,7 @@ export function runExecutiveDiligenceSuite(
     const weightedSum = applicable.reduce((acc, p) => acc + p.score! * p.weight, 0);
     compositeScore = Math.round(weightedSum / totalWeight);
   } else {
-    addWarning("Insufficient financial data across all 21 diligence pillars to compute a Deal-Room score.");
+    addWarning("Insufficient financial data across all 22 diligence pillars to compute a Deal-Room score.");
   }
 
   // Sort Red-Flag Register by Priority (CRITICAL -> HIGH -> MEDIUM -> INFO) THEN assign sequential IDs RF-1..N (RT20-18)!
@@ -1568,6 +1672,7 @@ export function runExecutiveDiligenceSuite(
     ceclAudit,
     pensionAudit,
     goodwillAudit,
+    hedgeAudit,
     fx,
     saas,
     capTable,
@@ -1601,7 +1706,7 @@ export function buildDealRoomMemoMarkdown(
   lines.push(``);
 
   lines.push(
-    `## 21-Pillar Diligence Scorecard`,
+    `## 22-Pillar Diligence Scorecard`,
     ``,
     `| Pillar | Status | Score | Weight | Pass | Warn | Fail | Summary |`,
     `| --- | :---: | ---: | ---: | ---: | ---: | ---: | --- |`,

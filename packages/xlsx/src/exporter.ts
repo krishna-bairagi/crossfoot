@@ -31,6 +31,7 @@ import {
   type CeclAuditReport,
   type PensionAuditReport,
   type GoodwillAuditReport,
+  type HedgeAuditReport,
   type SaasCohortAuditReport,
   type EngagementMetadata,
   type ForensicAuditReport,
@@ -3034,5 +3035,132 @@ export function exportGoodwillAuditXlsx(
   return buildCleanXlsxBytes([
     { name: "_Crossfoot_Goodwill_Audit", rows: auditRows },
     { name: "_Crossfoot_Goodwill_Sched", rows: scheduleRows },
+  ]);
+}
+
+/** v4.4.0: Export ASC 815 / IFRS 9 Derivatives & Hedge Accounting Audit `.xlsx` with live `=COUNTIF`! */
+export function exportHedgeAuditXlsx(
+  report: HedgeAuditReport,
+  engagement?: EngagementMetadata,
+): Uint8Array {
+  const clip = (s: string) => (s.length > 32000 ? `${s.slice(0, 31997)}...` : s);
+  const checkRows: SimpleSheetInput["rows"] = report.checks.map((c) => [
+    clip(c.id),
+    clip(c.kind),
+    clip(c.period ?? "—"),
+    clip(c.title),
+    clip(c.formattedExpected ?? "—"),
+    clip(c.formattedActual ?? "—"),
+    c.status,
+    clip(c.refs.map((r) => `${r.sheet}!${r.address}`).join(", ")),
+    clip(c.detail),
+  ]);
+  const lastCheckRow = 4 + checkRows.length;
+
+  const auditRows: SimpleSheetInput["rows"] = [
+    [
+      "Crossfoot ASC 815 / IFRS 9 Derivatives & Hedge Accounting Audit",
+      clip(engagement?.clientName ?? report.sourceName),
+      report.metrics.standardLabel,
+      report.currency,
+      report.overallStatus,
+      report.evaluatedAtIso,
+      clip(engagement?.engagementPeriod ?? ""),
+      clip(engagement?.preparedBy ?? ""),
+      clip(engagement?.reviewer ?? ""),
+    ],
+    [
+      "Passed Checks",
+      lastCheckRow >= 5 ? { formula: `=COUNTIF(G5:G${lastCheckRow},"PASS")`, cachedValue: report.passCount } : 0,
+      "Warnings",
+      lastCheckRow >= 5 ? { formula: `=COUNTIF(G5:G${lastCheckRow},"WARNING")`, cachedValue: report.warningCount } : 0,
+      "Failed Checks",
+      lastCheckRow >= 5 ? { formula: `=COUNTIF(G5:G${lastCheckRow},"FAIL")`, cachedValue: report.failCount } : 0,
+    ],
+    [],
+    ["ID", "Kind", "Period / Hedge", "Check", "Expected", "Actual", "Status", "Cells", "Detail"],
+    ...checkRows,
+    ...(report.warnings.length > 0 ? [[], ["Warnings"], ...report.warnings.map((w) => [clip(w)])] : []),
+  ];
+
+  const numCell = (v?: number) => (v !== undefined ? { value: v, styleIdx: 5 } : null);
+  const pctCell = (v?: number) => (v !== undefined ? { value: v, styleIdx: 4 } : null);
+
+  const scheduleRows: SimpleSheetInput["rows"] = [
+    [
+      "ASC 815 / IFRS 9 Derivatives, Hedge Effectiveness, AOCI & Fair Value Basis Schedule",
+      clip(engagement?.clientName ?? report.sourceName),
+      report.currency,
+    ],
+    [],
+    [
+      "Period / Hedge",
+      "Deriv Notional",
+      "Hedged Exposure",
+      "Hedge Ratio %",
+      "ΔFV Derivative",
+      "ΔFV Hedged Item",
+      "Effectiveness %",
+      "Effective OCI",
+      "Ineffective P&L",
+      "Beg AOCI",
+      "Reclass to Earnings",
+      "AOCI Tax Effect",
+      "End AOCI (Pre-Tax)",
+      "End AOCI (Net)",
+      "FV Hedge Deriv P&L",
+      "FV Hedge Item Adj",
+      "FV Hedge Net P&L",
+      "Hedged Item Par",
+      "Cum Basis Adj",
+      "Hedged Item Carrying",
+      "Gross Deriv Assets",
+      "Gross Deriv Liab",
+      "Master Netting",
+      "Cash Collateral",
+      "Net Deriv Assets",
+      "Net Deriv FV",
+      "Pre-CVA MTM",
+      "CVA",
+      "DVA",
+      "Post-CVA FV",
+    ],
+    ...report.schedule.map((s) => [
+      clip(s.period),
+      numCell(s.derivNotional),
+      numCell(s.hedgedExposure),
+      pctCell(s.hedgeRatioPct),
+      numCell(s.derivFvChange),
+      numCell(s.hedgedItemFvChange),
+      pctCell(s.effectivenessRatioPct),
+      numCell(s.effectivePortionOci),
+      numCell(s.ineffectivePortionPl),
+      numCell(s.begAoci),
+      numCell(s.reclassToEarnings),
+      numCell(s.aociTaxEffect),
+      numCell(s.endAociPreTax),
+      numCell(s.endAoci),
+      numCell(s.fvHedgeDerivPl),
+      numCell(s.fvHedgeItemAdj),
+      numCell(s.fvHedgeNetPl),
+      numCell(s.hedgedItemPar),
+      numCell(s.cumBasisAdj),
+      numCell(s.hedgedItemCarrying),
+      numCell(s.grossDerivAssets),
+      numCell(s.grossDerivLiabilities),
+      numCell(s.masterNettingOffset),
+      numCell(s.cashCollateralHeld),
+      numCell(s.netDerivAssets),
+      numCell(s.netDerivFv),
+      numCell(s.preCvaMtm),
+      numCell(s.cvaAdj),
+      numCell(s.dvaAdj),
+      numCell(s.postCvaFv),
+    ]),
+  ];
+
+  return buildCleanXlsxBytes([
+    { name: "_Crossfoot_Hedge_Audit", rows: auditRows },
+    { name: "_Crossfoot_Hedge_Schedule", rows: scheduleRows },
   ]);
 }

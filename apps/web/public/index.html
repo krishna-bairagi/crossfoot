@@ -263,7 +263,8 @@
         <button id="open-cecl-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="cecl-panel" title="Audit ASC 326 / IFRS 9 CECL Allowance for Credit Losses, AR Aging Loss-Rate Matrix, Write-Offs &amp; Net AR Rollforward">ASC 326 CECL</button>
         <button id="open-pension-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="pension-panel" title="Audit ASC 715 / IAS 19 Defined Benefit Pension &amp; OPEB PBO Rollforward, Plan Assets, Funded Status, Net Periodic Benefit Cost &amp; 10% Corridor">ASC 715 Pension</button>
         <button id="open-goodwill-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="goodwill-panel" title="Audit ASC 350-20 / IAS 36 Goodwill Rollforward, Reporting Unit Quantitative Impairment, Headroom Cushion &amp; Indefinite-Lived Intangibles">ASC 350 Goodwill</button>
-        <button id="open-dealroom-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="dealroom-panel" title="Run Unified 21-Pillar Institutional IC Deal-Room Diligence Suite &amp; Composite Score">IC Deal-Room Suite</button>
+        <button id="open-hedge-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="hedge-panel" title="Audit ASC 815 / IFRS 9 Derivatives, Hedge Accounting Effectiveness (80%-125% Corridor), Cash Flow AOCI Rollforward, Fair Value Basis &amp; CVA/Netting">ASC 815 Hedges</button>
+        <button id="open-dealroom-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="dealroom-panel" title="Run Unified 22-Pillar Institutional IC Deal-Room Diligence Suite &amp; Composite Score">IC Deal-Room Suite</button>
         <button id="open-model-diff-btn" class="mini-btn" type="button" title="Compare Excel Model v1 vs v2 cell-by-cell & formula-by-formula">Excel v1 vs v2 Diff</button>
         <button id="rollover-btn" class="mini-btn hidden" type="button">Compare Prior Q3 (Rollover)</button>
         <select id="saved-recipes-select" class="mini-select hidden" title="Apply saved local Client Mapping Recipe">
@@ -998,11 +999,42 @@
       </div>
     </section>
 
-    <!-- v3.0.0 / v4.3.0: Unified 21-Pillar Institutional IC Deal-Room Diligence Suite Drawer -->
+    <!-- v4.4.0: Interactive ASC 815 / IFRS 9 Derivatives & Hedge Accounting Audit Drawer -->
+    <section id="hedge-panel" class="panel hedge-panel hidden">
+      <div class="panel-head">
+        <div class="pane-controls">
+          <h2>ASC 815 / IFRS 9 Derivatives &amp; Hedge Accounting Audit</h2>
+          <span id="hedge-summary" class="mono-sm" aria-live="polite"></span>
+        </div>
+        <div class="pane-controls">
+          <button id="hedge-export-xlsx-btn" class="mini-btn" type="button">Hedge Audit .xlsx</button>
+          <button id="hedge-copy-md-btn" class="mini-btn" type="button">Copy Hedge Memo</button>
+          <button id="close-hedge-btn" class="mini-btn" type="button">Close</button>
+        </div>
+      </div>
+      <div id="hedge-summary-grid" class="covenants-grid"></div>
+      <div class="findings-table-wrap">
+        <table class="findings-table">
+          <thead>
+            <tr>
+              <th>ID</th>
+              <th>Check &amp; Detail</th>
+              <th>Expected</th>
+              <th>Actual</th>
+              <th>Cells</th>
+              <th>Status</th>
+            </tr>
+          </thead>
+          <tbody id="hedge-checks-tbody"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- v3.0.0 / v4.4.0: Unified 22-Pillar Institutional IC Deal-Room Diligence Suite Drawer -->
     <section id="dealroom-panel" class="panel dealroom-panel hidden">
       <div class="panel-head">
         <div class="pane-controls">
-          <h2>Institutional IC Deal-Room Diligence Suite (21 Pillars)</h2>
+          <h2>Institutional IC Deal-Room Diligence Suite (22 Pillars)</h2>
           <span id="dealroom-summary" class="mono-sm" aria-live="polite"></span>
         </div>
         <div class="pane-controls">
@@ -1273,7 +1305,7 @@
   </div>
 
   <footer class="footer">
-    <div><strong>Crossfoot v4.3.0</strong> &mdash; Automated mathematical tie-out (not a GAAP audit opinion or attestation). 100% client-side verification (<code>CSP connect-src 'none'</code>).</div>
+    <div><strong>Crossfoot v4.4.0</strong> &mdash; Automated mathematical tie-out (not a GAAP audit opinion or attestation). 100% client-side verification (<code>CSP connect-src 'none'</code>).</div>
   </footer>
 
   <script type="module" src="./main.js"></script>
