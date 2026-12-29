@@ -33,6 +33,7 @@ export interface StoredClientRecipe {
   createdAtIso: string;
   roundingMode: RoundingMode;
   materialityMicroStr: string;
+  materialityBps?: number;
   entries: MappingRecipe["entries"];
 }
 
@@ -60,6 +61,7 @@ export interface StoredWorkpaperSummary {
   greenVerified: number;
   roundingMode: RoundingMode;
   materialityMicroStr: string;
+  materialityBps?: number;
   engagement?: EngagementMetadata;
   tableScaleOverrides: Array<[string, string]>;
   signOffs: ReviewerSignOff[];
@@ -355,6 +357,7 @@ export async function saveClientRecipe(recipe: MappingRecipe): Promise<boolean> 
     createdAtIso: recipe.createdAtIso,
     roundingMode: recipe.roundingMode,
     materialityMicroStr: recipe.materialityMicro.toString(),
+    materialityBps: recipe.materialityBps,
     entries: recipe.entries,
   };
   return new Promise((resolve) => {

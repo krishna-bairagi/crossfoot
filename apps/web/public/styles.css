@@ -863,3 +863,40 @@ body {
   .split-stage, .triage-grid { grid-template-columns: 1fr; }
   .laser-overlay { display: none; }
 }
+
+/* v1.5.0: Basis-point / Custom Materiality, PDF Page Break Minimap & Excel Model Diff Panel */
+.mini-num-input {
+  width: 68px;
+  padding: 4px 6px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  font-family: var(--mono);
+  font-size: 12px;
+  background: var(--surface);
+  color: var(--ink);
+}
+.pdf-page-minimap {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface-alt);
+  align-items: center;
+}
+.minimap-pill {
+  font-family: var(--mono);
+  font-size: 11px;
+  font-weight: 700;
+  padding: 2px 7px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--ink-muted);
+  cursor: pointer;
+}
+.minimap-pill.sev-RED { border-color: var(--red); color: var(--red); background: #fef2f2; }
+.minimap-pill.sev-AMBER { border-color: var(--amber); color: var(--amber); background: #fffbeb; }
+.minimap-pill.sev-GREEN { border-color: var(--green); color: var(--green); background: #ecfdf5; }
+.minimap-pill.active { outline: 2px solid var(--brand); outline-offset: 1px; }
+.model-diff-panel { border-left: 4px solid var(--brand); }

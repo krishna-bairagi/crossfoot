@@ -55,18 +55,18 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
     expect(wb.unsupportedFormulaCount).toBe(1);
   });
 
-  test("40 financial Excel functions + surgical OOXML byte-preservation verified (with live LibreOffice Calc parity when installed)", async () => {
+  test("50 financial Excel functions + surgical OOXML byte-preservation verified (with live LibreOffice Calc parity when installed)", async () => {
     const dir = mkdtempSync(join(tmpdir(), "cf-lo-oracle-"));
     try {
       const rawBytes = buildCleanXlsxBytes([
         {
           name: "Data",
           rows: [
-            ["Dept", "Region", "Amount", "Weight", "IRR_CF"],
-            ["Eng", "US", 1200, 2, -1000],
-            ["Sales", "US", 850, 3, 400],
-            ["Eng", "EU", 950, 1, 500],
-            ["Ops", "EU", 400, 4, 600],
+            ["Dept", "Region", "Amount", "Weight", "IRR_CF", "XIRR_Date"],
+            ["Eng", "US", 1200, 2, -1000, 45658],
+            ["Sales", "US", 850, 3, 400, 45748],
+            ["Eng", "EU", 950, 1, 500, 45839],
+            ["Ops", "EU", 400, 4, 600, 46023],
           ],
         },
         {
@@ -113,6 +113,16 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
             ["MEDIAN", { formula: "=MEDIAN(Data!C2:C5)" }],
             ["STDEV", { formula: "=STDEV(Data!C2:C5)" }],
             ["VAR", { formula: "=VAR(Data!C2:C5)" }],
+            ["NPER", { formula: "=NPER(0.06/12,-500,10000)" }],
+            ["IPMT", { formula: "=IPMT(0.06/12,1,24,10000)" }],
+            ["PPMT", { formula: "=PPMT(0.06/12,1,24,10000)" }],
+            ["SLN", { formula: "=SLN(30000,7500,10)" }],
+            ["DDB", { formula: "=DDB(10000,1000,5,2)" }],
+            ["SYD", { formula: "=SYD(30000,7500,10,1)" }],
+            ["XNPV", { formula: "=XNPV(0.1,Data!E2:E5,Data!F2:F5)" }],
+            ["XIRR", { formula: "=XIRR(Data!E2:E5,Data!F2:F5)" }],
+            ["PERCENTILE_INC", { formula: "=PERCENTILE.INC(Data!C2:C5,0.75)" }],
+            ["RANK_EQ", { formula: "=RANK.EQ(950,Data!C2:C5,0)" }],
           ],
         },
       ]);
@@ -158,6 +168,20 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
         39: 900, // median(400, 850, 950, 1200)
         40: 334.16562759605704, // sample stdev
         41: 111666.66666666667, // sample variance
+        42: Math.log(100000 / (100000 - 10000)) / Math.log(1.005), // NPER(0.005, -500, 10000) = 21.124653...
+        43: -50, // IPMT(0.005, 1, 24, 10000) = -50
+        44: -393.2061025618082, // PPMT(0.005, 1, 24, 10000) = PMT - (-50)
+        45: 2250, // SLN(30000, 7500, 10)
+        46: 2400, // DDB(10000, 1000, 5, 2)
+        47: 4090.909090909091, // SYD(30000, 7500, 10, 1)
+        48:
+          -1000 +
+          400 / Math.pow(1.1, 90 / 365) +
+          500 / Math.pow(1.1, 181 / 365) +
+          600 / Math.pow(1.1, 365 / 365), // XNPV
+        49: 0.9707481581088262, // XIRR(-1000@0, 400@90d, 500@181d, 600@365d)
+        50: 1012.5, // PERCENTILE.INC([400, 850, 950, 1200], 0.75)
+        51: 2, // RANK.EQ(950, [1200, 850, 950, 400], 0)
       };
 
       const parsedLocal = await parseXlsxBytes(rawBytes, "local.xlsx");
@@ -207,7 +231,7 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
         expect(existsSync(loOutPath)).toBe(true);
         const parsedLo = await parseXlsxBytes(new Uint8Array(readFileSync(loOutPath)), "lo_recalc.xlsx");
         const modelSheet = parsedLo.sheets.find((s) => s.name === "Model")!;
-        for (let r = 2; r <= 41; r++) {
+        for (let r = 2; r <= 51; r++) {
           const cell = modelSheet.cells.get(`B${r}`)!;
           if (cell.staleCheckStatus !== "OK" || typeof cell.cachedValue !== "number" || typeof cell.evaluatedValue !== "number") {
             throw new Error(

@@ -15,7 +15,7 @@
  *  - RT4-22: Markdown escapes `\\`, `|`, `<`, `>`, `` ` `` and reconciles Master Excel AST counts cleanly!
  */
 
-import { absBigInt, formatMicroMoney, intervalGap, intervalsIntersect, negateInterval } from "./decimal.ts";
+import { absBigInt, formatMicroMoney, intervalGap, intervalsIntersect, negateInterval, safeDeltaBps } from "./decimal.ts";
 import { canonicalConceptForLabel, hasExplicitPeriod, periodsCompatible, runCrossfootAudit } from "./accounting.ts";
 import {
   CROSSFOOT_VERSION,
@@ -116,12 +116,17 @@ export function runBinderAudit(
   const startMs = performance.now();
   const roundingMode = opts.roundingMode ?? "half-away-from-zero";
   const materialityMicro = opts.materialityMicro ?? 0n;
+  const materialityBps =
+    typeof opts.materialityBps === "number" && Number.isFinite(opts.materialityBps) && opts.materialityBps > 0
+      ? Math.min(10_000, Math.round(opts.materialityBps))
+      : 0;
 
   const documents: CrossfootReport[] = pdfs.map((pdf) =>
     runCrossfootAudit(pdf, xlsx, {
       ...opts,
       roundingMode,
       materialityMicro,
+      materialityBps,
     }),
   );
 
@@ -166,8 +171,19 @@ export function runBinderAudit(
     const gap = intervalGap(anchor.tie.pdfInterval, other.tie.pdfInterval);
     const isBoundaryOnly = !isSignFlip && gap === 0n;
 
-    // RT4-10: Suppress boundary-only & immaterial conflicts whenever below a positive materiality threshold!
+    // RT4-10 & v1.5.0: Suppress boundary-only & immaterial conflicts whenever below dollar OR bps materiality threshold!
     if (!isSignFlip && materialityMicro > 0n && absBigInt(gap) < materialityMicro) return;
+    if (!isSignFlip && materialityBps > 0) {
+      const denom =
+        absBigInt(anchor.tie.pdfValueMicro) > absBigInt(other.tie.pdfValueMicro)
+          ? absBigInt(anchor.tie.pdfValueMicro)
+          : absBigInt(other.tie.pdfValueMicro);
+      if (denom > 0n) {
+        // RT5-16: Use shared half-away-from-zero safeDeltaBps helper!
+        const gapBps = Math.abs(safeDeltaBps(gap, denom));
+        if (gapBps < materialityBps) return;
+      }
+    }
 
     seenTiePair.add(tiePairKey);
     seenKeyDoc.add(docGroupKey);
@@ -319,6 +335,7 @@ export function runBinderAudit(
     generatedAtIso: new Date().toISOString(),
     roundingMode,
     materialityMicro,
+    materialityBps,
     xlsxFileName: xlsx.fileName,
     xlsxSha256Hex: xlsx.sha256Hex,
     engagement: opts.engagement,
@@ -353,6 +370,8 @@ export function buildBinderMemoMarkdown(binder: BinderAuditReport): string {
   }
   lines.push(`- **Master Excel Model:** \`${escMdInline(binder.xlsxFileName)}\` (SHA-256: \`${binder.xlsxSha256Hex.slice(0, 16)}...\`)`);
   lines.push(`- **PDF Documents Audited:** ${binder.summary.pdfCount} (${binder.documents.map((d) => `\`${escMdInline(d.pdfFileName)}\``).join(", ")})`);
+  const bpsStr = binder.materialityBps && binder.materialityBps > 0 ? ` | Relative: ${binder.materialityBps} bps` : "";
+  lines.push(`- **Policy:** Rounding = \`${binder.roundingMode}\` | Materiality = ${formatMicroMoney(binder.materialityMicro)}${bpsStr}`);
   lines.push(
     `- **Binder Summary:** **${binder.summary.totalRedBreaks} Red Breaks** · **${binder.summary.crossPdfConflicts} Cross-PDF Conflicts** · **${binder.summary.totalAmberReviews} Amber Reviews** · **${binder.summary.totalGreenVerified} Verified** · Variance: ${formatMicroMoney(binder.summary.totalMaterialVarianceMicro, { compact: true })}`,
   );

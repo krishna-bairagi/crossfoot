@@ -16,6 +16,7 @@ import {
   formatMicroMoney,
   type BinderAuditReport,
   type CrossfootReport,
+  type ModelDiffReport,
   type XlsxWorkbookModel,
 } from "@crossfoot/core";
 import { formatCellAddress } from "./formula.ts";
@@ -47,8 +48,20 @@ export interface SimpleSheetInput {
   rows: Array<Array<SimpleCellInput | string | number | null>>;
 }
 
-// RT4-01: Include Excel 2010+ STDEV.S and VAR.S in ECMA-376 `_xlfn.` future-function table!
-const XLFN_FUTURE_FNS = new Set(["IFS", "XLOOKUP", "MAXIFS", "MINIFS", "SWITCH", "CONCAT", "TEXTJOIN", "STDEV.S", "VAR.S"]);
+// RT4-01 & v1.5.0: Include Excel 2010+ STDEV.S, VAR.S, PERCENTILE.INC, RANK.EQ in ECMA-376 `_xlfn.` future-function table!
+const XLFN_FUTURE_FNS = new Set([
+  "IFS",
+  "XLOOKUP",
+  "MAXIFS",
+  "MINIFS",
+  "SWITCH",
+  "CONCAT",
+  "TEXTJOIN",
+  "STDEV.S",
+  "VAR.S",
+  "PERCENTILE.INC",
+  "RANK.EQ",
+]);
 const XLWS_FUTURE_FNS = new Set(["FILTER", "SORT", "UNIQUE"]);
 
 /**
@@ -710,4 +723,50 @@ export function exportBinderAuditedXlsx(
     ),
   );
   return zipSync(files, { level: 6 });
+}
+
+/** v1.5.0: Export a standalone Excel Model Diff & Version Compare `.xlsx` workbook with live `=COUNTIF` KPIs! (RT5-05: cached values strictly match emitted rows!) */
+export function exportModelDiffXlsx(diff: ModelDiffReport): Uint8Array {
+  const dataRows: SimpleSheetInput["rows"] = diff.items.map((it) => [
+    it.id,
+    it.severity,
+    it.kind,
+    it.sheet,
+    it.address,
+    it.rowLabel,
+    it.priorDisplay,
+    it.currentDisplay,
+    it.deltaMicro !== undefined ? Number(it.deltaMicro) / 1_000_000 : "",
+    it.deltaBps !== undefined ? `${(it.deltaBps / 100).toFixed(2)}%` : "",
+    it.summary,
+  ]);
+  const lastRow = 4 + dataRows.length;
+  // RT5-05: Compute cached =COUNTIF values strictly from emitted rows so truncated exports NEVER fail STALE_CACHED_VALUE!
+  const emittedRed = diff.items.filter((i) => i.severity === "RED").length;
+  const emittedHardcoded = diff.items.filter((i) => i.kind === "FORMULA_HARDCODED").length;
+  const emittedErrors = diff.items.filter((i) => i.kind === "ERROR_INTRODUCED").length;
+
+  const rows: SimpleSheetInput["rows"] = [
+    [
+      "Crossfoot Excel Model Diff",
+      `v${diff.toolVersion}`,
+      "Prior (v1):",
+      diff.priorFileName,
+      "Current (v2):",
+      diff.currentFileName,
+      diff.truncated ? `TRUNCATED: showing top ${diff.items.length} of ${diff.summary.totalChanges} changes` : "",
+    ],
+    [
+      "High-Risk (RED)",
+      lastRow >= 5 ? { formula: `=COUNTIF(B5:B${lastRow},"RED")`, cachedValue: emittedRed } : 0,
+      "Formulas Hardcoded",
+      lastRow >= 5 ? { formula: `=COUNTIF(C5:C${lastRow},"FORMULA_HARDCODED")`, cachedValue: emittedHardcoded } : 0,
+      "Errors Introduced",
+      lastRow >= 5 ? { formula: `=COUNTIF(C5:C${lastRow},"ERROR_INTRODUCED")`, cachedValue: emittedErrors } : 0,
+    ],
+    [],
+    ["ID", "Severity", "Kind", "Sheet", "Cell", "Line Item", "v1 (Prior)", "v2 (Current)", "Delta", "Delta %", "Summary"],
+    ...dataRows,
+  ];
+  return buildCleanXlsxBytes([{ name: "_Crossfoot_Model_Diff", rows }]);
 }

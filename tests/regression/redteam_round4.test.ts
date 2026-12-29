@@ -385,8 +385,8 @@ describe("Crossfoot Round 4 Red-Team Hardening Regressions (RT4-01..RT4-22)", ()
 
   test("RT4-02, RT4-17, RT4-18, RT4-19, RT4-20: Web Studio canvas-ready crop guard, binder race guards, Excel search & batch approve invariants", () => {
     const mainSrc = readFileSync(join(process.cwd(), "apps/web/src/main.ts"), "utf-8");
-    // RT4-02: renderedCanvasPage/Doc check + uniform fit scaling
-    expect(mainSrc).toContain("renderedCanvasPage !== state.activePage");
+    // RT4-02 & v1.5.0: renderedCanvasPage/Doc check + uniform fit scaling
+    expect(mainSrc).toContain("renderedCanvasPage === pageNum");
     expect(mainSrc).toContain("Math.min(1, 260 / sw, 60 / sh)");
     // RT4-17 & RT4-18: per-doc binder state, pre-validation, hidden panel reset, engagement sync
     expect(mainSrc).toContain("saveActiveBinderDocScopedState");

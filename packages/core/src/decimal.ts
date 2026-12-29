@@ -545,7 +545,7 @@ export function parseFinancialNumber(
   };
 }
 
-function safeDeltaBps(deltaMicro: bigint, denom: bigint): number {
+export function safeDeltaBps(deltaMicro: bigint, denom: bigint): number {
   if (denom <= 0n) return deltaMicro === 0n ? 0 : 10_000;
   // RT2-21: Proper half-away-from-zero rounding in basis points (not truncated toward zero!)
   const sign = deltaMicro < 0n ? -1n : 1n;

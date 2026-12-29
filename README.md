@@ -1,4 +1,4 @@
-# Crossfoot — Zero-Upload PDF ↔ Excel Financial Tick-and-Tie Studio (`v1.4.0`)
+# Crossfoot — Zero-Upload PDF ↔ Excel Financial Tick-and-Tie Studio (`v1.5.0`)
 
 **Live Studio:** [https://crossfoot-krishna-bairagis-projects-3d510404.vercel.app](https://crossfoot-krishna-bairagis-projects-3d510404.vercel.app)
 
@@ -6,13 +6,13 @@ Crossfoot is a browser-native + headless-CLI, zero-upload financial tick-and-tie
 
 ## Why Crossfoot Exists
 
-| Dimension | Legacy Excel Add-Ins (e.g. DataSnipper / Trullion) | Crossfoot Studio `v1.4.0` |
+| Dimension | Legacy Excel Add-Ins (e.g. DataSnipper / Trullion) | Crossfoot Studio `v1.5.0` |
 | --- | --- | --- |
 | **Platform** | Windows-only Excel desktop add-in | **Mac & Windows** in any modern browser + **Headless CI CLI** |
 | **Data Privacy** | Cloud uploads or enterprise IT install | **Zero-upload (`CSP connect-src 'none'`)** + **AES-256-GCM `.cfoot.enc`** |
 | **Multi-PDF Binder** | One document at a time | **Multi-Document PBC Binder** catches **Cross-PDF Contradictions** automatically |
 | **Rounding Math** | Heuristic tolerances or manual eyeballing | **Sound BigInt rounding-interval proofs** across all 4 rounding modes |
-| **Excel Formula Audit** | Relies on Excel cached values | **40-function MIT-safe OOXML formula AST evaluator** verified against live LibreOffice Calc |
+| **Excel Formula Audit** | Relies on Excel cached values | **50-function MIT-safe OOXML formula AST evaluator** verified against live LibreOffice Calc + **Excel v1 vs v2 Model Diff** |
 | **Reviewer Sharing** | Paid per-seat reviewer licenses | **Unlimited FREE read-only `#cf=` links**, **AES-256-GCM `.cfoot.enc`** & **Offline `.html`** with **cropped visual PDF evidence snips** |
 | **Workpaper Exports** | Proprietary add-in artifacts | **Surgical OOXML `.xlsx`** (live `=COUNTIF` `_Crossfoot_Audit` / `_Crossfoot_Binder`) + **Branded Partner Memo Tickmarked PDF** |
 
@@ -23,11 +23,12 @@ Crossfoot is a browser-native + headless-CLI, zero-upload financial tick-and-tie
    - Mathematically exact pre-image intervals for `half-away-from-zero`, `half-to-even` (Banker's), `half-up`, and `truncate`, with exact open-boundary `ROUNDING_TIEBREAK_BOUNDARY` detection.
    - Internal PDF accounting identities: vertical column footing, **Horizontal Cross-Footing** (`Q1+Q2+Q3+Q4 = FY`), **Balance Sheet** (`Assets = Liabilities + Equity`), **3-leg Income Statement**, and **Cash Flow Statement Identities** (`Operating + Investing + Financing = Net Change` & `Beginning + Net Change = Ending Cash`).
    - **Multi-Document PBC Binder (`runBinderAudit`)**: audits N PDFs simultaneously against 1 master Excel model, detects **Cross-PDF Contradictions** (`SAME_EXCEL_CELL` & `SAME_CONCEPT_PERIOD`) with consensus-anchor deduplication, GAAP vs Non-GAAP separation, unit-class guards (`$`/`%`/`bps`), and cross-PDF sign-flip classification.
-   - **Zero-Knowledge AES-256-GCM `.cfoot.enc` & Offline `.html`** with strict-validated **cropped visual PDF evidence thumbnails** (PNG/WebP magic-byte verified, zero SVG/script XSS) and Q-over-Q **Rollover Diff**.
+   - **Excel-to-Excel Model Diff (`diffExcelModels`)**: compares `Model_v1.xlsx` vs `Model_v2.xlsx` cell-by-cell & formula-by-formula, flagging `FORMULA_HARDCODED` plugs, `ERROR_INTRODUCED`, newly introduced `STALE_CACHE` corruptions, quote-aware formula edits, text↔number flips, and sheet changes with live `=COUNTIF` Diff `.xlsx` export.
+   - **Zero-Knowledge AES-256-GCM `.cfoot.enc` & Offline `.html`** with **multi-page offscreen cropped visual PDF evidence thumbnails** (PNG/WebP magic-byte verified, zero SVG/script XSS), **custom dollar & relative basis-point (`bps`) materiality**, and Q-over-Q **Rollover Diff**.
 
-2. **`@crossfoot/xlsx` — MIT-Safe OOXML Parser, 40-Function Formula AST Evaluator & Surgical Exporter**
+2. **`@crossfoot/xlsx` — MIT-Safe OOXML Parser, 50-Function Formula AST Evaluator & Surgical Exporter**
    - Built strictly on MIT/Apache-2.0 dependencies (`fflate`, `pdf-lib`, `pdfjs-dist` — **ZERO GPL-3**).
-   - Evaluates **40 institutional financial Excel functions** (`SUM`, `SUMIF`, `SUMIFS`, `COUNTIF`, `COUNTIFS`, `AVERAGE`, `MEDIAN`, `STDEV`/`STDEV.S`, `VAR`/`VAR.S`, `MIN`, `MAX`, `COUNT`, `COUNTA`, `IF`, `IFS`, `IFERROR`, `AND`, `OR`, `ABS`, `INT`, `SIGN`, `MOD`, `SQRT`, `POWER`, `PRODUCT`, `LN`, `LOG`, `EXP`, `ROUND`, `ROUNDUP`, `ROUNDDOWN`, `NPV`, `PMT`, `FV`, `PV`, `IRR`, `RATE`, `SUBTOTAL`, `SUMPRODUCT`, `CHOOSE`, `XLOOKUP`, `INDEX`, `MATCH`, `VLOOKUP`, `HLOOKUP`) with omitted optional arguments, Excel wildcard semantics, 1-click **Formula Precedent Drill-Down**, and token-aware ECMA-376 `_xlfn.`/`_xlfn._xlws.` emission.
+   - Evaluates **50 institutional financial Excel functions** (`SUM`, `SUMIF`, `SUMIFS`, `COUNTIF`, `COUNTIFS`, `AVERAGE`, `MEDIAN`, `PERCENTILE`/`PERCENTILE.INC`, `RANK`/`RANK.EQ`, `STDEV`/`STDEV.S`, `VAR`/`VAR.S`, `MIN`, `MAX`, `COUNT`, `COUNTA`, `IF`, `IFS`, `IFERROR`, `AND`, `OR`, `ABS`, `INT`, `SIGN`, `MOD`, `SQRT`, `POWER`, `PRODUCT`, `LN`, `LOG`, `EXP`, `ROUND`, `ROUNDUP`, `ROUNDDOWN`, `NPV`, `XNPV`, `IRR`, `XIRR`, `PMT`, `IPMT`, `PPMT`, `NPER`, `FV`, `PV`, `RATE`, `SLN`, `DDB`, `SYD`, `SUBTOTAL`, `SUMPRODUCT`, `CHOOSE`, `XLOOKUP`, `INDEX`, `MATCH`, `VLOOKUP`, `HLOOKUP`) with omitted optional arguments, Excel wildcard semantics, 1-click **Formula Precedent Drill-Down**, and token-aware ECMA-376 `_xlfn.`/`_xlfn._xlws.` emission.
    - Explicitly flags unsupported functions as `STALE_CHECK_UNSUPPORTED` rather than guessing.
    - **Surgical OOXML export** injects `_Crossfoot_Audit` / `_Crossfoot_Binder` (with live `=COUNTIF(...)` formulas) without touching original worksheets, styles, charts, or macros. CSV/TSV uploads cleanly export via `exportAuditedXlsxFromModel` / `exportBinderAuditedXlsxFromModel`.
 
@@ -43,6 +44,9 @@ Crossfoot is a browser-native + headless-CLI, zero-upload financial tick-and-tie
    # Multi-Document PBC Binder audit across N PDFs sharing 1 master model
    bun run packages/cli/src/index.ts binder --xlsx model.xlsx board_deck.pdf investor_memo.pdf --out-xlsx binder.xlsx --out-memo binder_memo.md --fail-on-red
 
+   # Excel-to-Excel Model Diff (v1 vs v2) with basis-point materiality & live =COUNTIF Diff .xlsx
+   bun run packages/cli/src/index.ts diff model_v1.xlsx model_v2.xlsx --materiality-bps 50 --out-xlsx diff.xlsx --out-memo diff.md --fail-on-red
+
    # Q-over-Q Rollover Diff & Zero-Knowledge .cfoot.enc Decryption
    bun run packages/cli/src/index.ts rollover --prior-pdf q3.pdf --prior-xlsx q3.xlsx --pdf q4.pdf --xlsx q4.xlsx
    bun run packages/cli/src/index.ts decrypt workpaper.cfoot.enc --key "#k=..."
@@ -50,10 +54,10 @@ Crossfoot is a browser-native + headless-CLI, zero-upload financial tick-and-tie
 
 ## Verification & Quality Gates
 
-- **53 automated test suites (`65,253` assertions)** passing in ~2s
+- **60 automated test suites (`65,324` assertions)** passing in ~1s
 - **10,000-case Mulberry32 property fuzzer** (`0.0%` false mathematical errors across all 4 rounding modes)
-- **Live LibreOffice Calc differential oracle** in GitHub Actions CI (`libreoffice-calc` `soffice --headless`) verifying **40/40 financial Excel functions** and surgical `.xlsx` reload integrity
-- **4 Rounds of Independent Staff Red-Team Audits** (**88 hardened fixes** across `RT-01`..`RT-20`, `RT2-01`..`RT2-24`, `RT3-01`..`RT3-18`, `RT4-01`..`RT4-22` + live oracle catches) permanently locked in `tests/regression/`
+- **Live LibreOffice Calc differential oracle** in GitHub Actions CI (`libreoffice-calc` `soffice --headless`) verifying **50/50 financial Excel functions** and surgical `.xlsx` reload integrity
+- **5 Rounds of Independent Staff Red-Team Audits** (**108 hardened fixes** across `RT-01`..`RT-20`, `RT2-01`..`RT2-24`, `RT3-01`..`RT3-18`, `RT4-01`..`RT4-22`, `RT5-01`..`RT5-20` + live oracle catches) permanently locked in `tests/regression/`
 - **Real Headless Chrome E2E** verifying `CSP connect-src 'none'`, 2-PDF Binder Demo, full-workbook Excel jump search, Batch Approve All Verified, Web Worker off-thread parsing, and zero console/network errors
 
 ## Development

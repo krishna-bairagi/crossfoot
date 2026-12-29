@@ -15,10 +15,12 @@ import {
   MAX_ENCRYPTED_PACK_BYTES,
   buildBinderMemoMarkdown,
   buildExecutiveMemoMarkdown,
+  buildModelDiffMarkdown,
   buildOfflineReviewerHtml,
   computeRolloverDiff,
   decodeShareFragment,
   decryptWorkpaperPack,
+  diffExcelModels,
   encodeShareFragment,
   encryptWorkpaperPack,
   exportMappingRecipeJson,
@@ -33,6 +35,7 @@ import {
   type CrossfootReport,
   type EngagementMetadata,
   type MappingRecipe,
+  type ModelDiffReport,
   type PdfBBox,
   type PdfExtractionResult,
   type ReviewerSignOff,
@@ -42,9 +45,11 @@ import {
   type XlsxWorkbookModel,
 } from "../../../packages/core/src/index.ts";
 import {
+  buildCleanXlsxBytes,
   exportAuditedXlsxFromModel,
   exportBinderAuditedXlsx,
   exportBinderAuditedXlsxFromModel,
+  exportModelDiffXlsx,
   exportSurgicalAuditedXlsx,
   extractFormulaPrecedents,
   formatCellAddress,
@@ -127,6 +132,9 @@ interface StudioState {
   engagement: EngagementMetadata;
   roundingMode: RoundingMode;
   materialityMicro: bigint;
+  materialityBps: number;
+  modelDiffReport: ModelDiffReport | null;
+  modelDiffInputs: { prior: XlsxWorkbookModel; current: XlsxWorkbookModel } | null;
   tableScaleOverrides: Record<string, bigint>;
   signOffs: ReviewerSignOff[];
   manualSnips: ManualSnipEntry[];
@@ -163,6 +171,9 @@ const state: StudioState = {
   engagement: {},
   roundingMode: "half-away-from-zero",
   materialityMicro: 0n,
+  materialityBps: 0,
+  modelDiffReport: null,
+  modelDiffInputs: null,
   tableScaleOverrides: {},
   signOffs: [],
   manualSnips: [],
@@ -467,64 +478,241 @@ function renderSharedManifestView(manifest: ShareManifestV1): void {
 }
 
 /**
- * Capture cropped PNG/WebP thumbnails of RED/AMBER tie-out bboxes directly from the live rendered PDF canvas!
- * 100% client-side, capped at <= 20 crops & <= 64 KB each (ZERO network upload!).
- * RT4-02: Guards renderedCanvasPage/doc match, clips exact edge bounds, and preserves uniform aspect ratio!
+ * v1.5.0: Multi-Page Offscreen PDF Evidence Crop Capture (RT5-06 hardened!).
+ * Renders RED/AMBER tie-out bounding-box thumbnails across ALL pages of a multi-page PDF onto
+ * an isolated offscreen canvas with snapshot guards, max-pixel caps, no concurrent page.render(),
+ * and explicit canvas buffer release in `finally`!
  */
-function captureVisiblePageEvidenceCrops(): Record<string, string> {
+async function captureMultiPageEvidenceCrops(
+  reportSnap: CrossfootReport,
+  docSnap: pdfjsLib.PDFDocumentProxy | null,
+): Promise<Record<string, string>> {
   const out: Record<string, string> = {};
-  const srcCanvas = document.getElementById("pdf-canvas") as HTMLCanvasElement | null;
-  if (
-    !srcCanvas ||
-    !state.report ||
-    srcCanvas.width === 0 ||
-    srcCanvas.height === 0 ||
-    activeRenderTask !== null ||
-    renderedCanvasPage !== state.activePage ||
-    renderedCanvasDoc !== activePdfDoc
-  ) {
-    return out;
+  if (!docSnap) return out;
+  const targets = reportSnap.tieOuts.filter((t) => t.severity !== "GREEN").slice(0, 20);
+  if (targets.length === 0) return out;
+
+  const byPage = new Map<number, typeof targets>();
+  for (const t of targets) {
+    const list = byPage.get(t.pdfPage) ?? [];
+    list.push(t);
+    byPage.set(t.pdfPage, list);
   }
 
-  const dprScale = srcCanvas.width / Math.max(1, state.activePageWidth);
   const tmp = document.createElement("canvas");
-  const ctx = tmp.getContext("2d");
-  if (!ctx) return out;
+  const tmpCtx = tmp.getContext("2d");
+  if (!tmpCtx) return out;
 
-  const targets = state.report.tieOuts
-    .filter((t) => t.pdfPage === state.activePage && t.severity !== "GREEN")
-    .slice(0, 12);
+  const offscreen = document.createElement("canvas");
+  const offCtx = offscreen.getContext("2d");
 
-  for (const t of targets) {
-    const b = t.pdfBBox;
-    const padX = 18;
-    const padY = 6;
-    // RT4-02: Exact clipped x0/y0/x1/y1 prevents right/down shift near page edges!
-    const x0 = Math.max(0, Math.floor((b.x - padX) * dprScale));
-    const y0 = Math.max(0, Math.floor((b.y - padY) * dprScale));
-    const x1 = Math.min(srcCanvas.width, Math.ceil((b.x + b.w + padX) * dprScale));
-    const y1 = Math.min(srcCanvas.height, Math.ceil((b.y + b.h + padY) * dprScale));
-    const sw = x1 - x0;
-    const sh = y1 - y0;
-    if (sw < 8 || sh < 8) continue;
+  const sliceFromCanvas = (
+    srcCanvas: HTMLCanvasElement,
+    pageWidth: number,
+    pageTargets: typeof targets,
+  ) => {
+    const dprScale = srcCanvas.width / Math.max(1, pageWidth);
+    for (const t of pageTargets) {
+      const b = t.pdfBBox;
+      const padX = 18;
+      const padY = 6;
+      const x0 = Math.max(0, Math.floor((b.x - padX) * dprScale));
+      const y0 = Math.max(0, Math.floor((b.y - padY) * dprScale));
+      const x1 = Math.min(srcCanvas.width, Math.ceil((b.x + b.w + padX) * dprScale));
+      const y1 = Math.min(srcCanvas.height, Math.ceil((b.y + b.h + padY) * dprScale));
+      const sw = x1 - x0;
+      const sh = y1 - y0;
+      if (sw < 8 || sh < 8) continue;
 
-    // RT4-02: Uniform aspect-ratio scaling inside 260x60 box (no squashing!)
-    const fit = Math.min(1, 260 / sw, 60 / sh);
-    tmp.width = Math.max(16, Math.round(sw * fit));
-    tmp.height = Math.max(12, Math.round(sh * fit));
-    ctx.fillStyle = "#ffffff";
-    ctx.fillRect(0, 0, tmp.width, tmp.height);
-    ctx.drawImage(srcCanvas, x0, y0, sw, sh, 0, 0, tmp.width, tmp.height);
+      const fit = Math.min(1, 260 / sw, 60 / sh);
+      tmp.width = Math.max(16, Math.round(sw * fit));
+      tmp.height = Math.max(12, Math.round(sh * fit));
+      tmpCtx.fillStyle = "#ffffff";
+      tmpCtx.fillRect(0, 0, tmp.width, tmp.height);
+      tmpCtx.drawImage(srcCanvas, x0, y0, sw, sh, 0, 0, tmp.width, tmp.height);
 
-    let dataUrl = tmp.toDataURL("image/webp", 0.72);
-    if (!isSafeEvidenceDataUrl(dataUrl)) {
-      dataUrl = tmp.toDataURL("image/png");
+      let dataUrl = tmp.toDataURL("image/webp", 0.72);
+      if (!isSafeEvidenceDataUrl(dataUrl)) {
+        dataUrl = tmp.toDataURL("image/png");
+      }
+      if (isSafeEvidenceDataUrl(dataUrl)) {
+        out[t.id] = dataUrl;
+      }
     }
-    if (isSafeEvidenceDataUrl(dataUrl)) {
-      out[t.id] = dataUrl;
+  };
+
+  const liveCanvas = document.getElementById("pdf-canvas") as HTMLCanvasElement | null;
+  const MAX_OFFSCREEN_PIXELS = 4_000_000;
+
+  try {
+    for (const [pageNum, pageTargets] of byPage) {
+      if (activePdfDoc !== docSnap || state.report !== reportSnap) break;
+      // Fast path: reuse verified rendered live canvas if already on this page
+      if (
+        liveCanvas &&
+        liveCanvas.width > 0 &&
+        liveCanvas.height > 0 &&
+        activeRenderTask === null &&
+        renderedCanvasPage === pageNum &&
+        renderedCanvasDoc === docSnap
+      ) {
+        sliceFromCanvas(liveCanvas, state.activePageWidth, pageTargets);
+        continue;
+      }
+      // RT5-06: Wait briefly if live PDF.js render is currently busy on this same page to avoid concurrent page.render()!
+      if (activeRenderTask !== null && pageNum === state.activePage) {
+        try {
+          await activeRenderTask.promise;
+        } catch {
+          /* ignore cancelled render */
+        }
+        if (
+          liveCanvas &&
+          liveCanvas.width > 0 &&
+          liveCanvas.height > 0 &&
+          activeRenderTask === null &&
+          renderedCanvasPage === pageNum &&
+          renderedCanvasDoc === docSnap
+        ) {
+          sliceFromCanvas(liveCanvas, state.activePageWidth, pageTargets);
+          continue;
+        }
+      }
+      if (!offCtx || pageNum < 1 || pageNum > docSnap.numPages) continue;
+      try {
+        const page = await docSnap.getPage(pageNum);
+        if (activePdfDoc !== docSnap || state.report !== reportSnap) break;
+        const unscaled = page.getViewport({ scale: 1.0 });
+        const rawArea = Math.max(1, unscaled.width * unscaled.height);
+        // RT5-06: Cap offscreen scale so poster/CAD PDFs never allocate huge GPU buffers!
+        const renderScale = Math.min(1.5, Math.sqrt(MAX_OFFSCREEN_PIXELS / rawArea));
+        const vp = page.getViewport({ scale: renderScale });
+        offscreen.width = Math.max(1, Math.round(vp.width));
+        offscreen.height = Math.max(1, Math.round(vp.height));
+        await page.render({ canvasContext: offCtx, viewport: vp }).promise;
+        if (activePdfDoc !== docSnap || state.report !== reportSnap) break;
+        sliceFromCanvas(offscreen, unscaled.width, pageTargets);
+      } catch {
+        /* skip page if offscreen render interrupted */
+      }
     }
+  } finally {
+    // RT5-06: Release detached canvas backing stores immediately!
+    offscreen.width = 0;
+    offscreen.height = 0;
+    tmp.width = 0;
+    tmp.height = 0;
   }
   return out;
+}
+
+/** v1.5.0: Color-coded PDF Page Break Minimap strip (RT5-19: never conceals breaks or active page on >40-page filings!) */
+function renderPdfPageMinimap(): void {
+  const bar = document.getElementById("pdf-page-minimap");
+  if (!bar) return;
+  const pageCount = state.pdfModel?.pageCount ?? activePdfDoc?.numPages ?? 0;
+  if (!state.report || pageCount <= 1) {
+    bar.classList.add("hidden");
+    clearChildren(bar);
+    return;
+  }
+
+  bar.classList.remove("hidden");
+  clearChildren(bar);
+  bar.appendChild(el("span", "mono-sm", "Jump to page:"));
+
+  const sevRank: Record<AuditSeverity, number> = { RED: 0, AMBER: 1, GREEN: 2 };
+  const pageSev = new Map<number, { sev: AuditSeverity; reds: number; total: number }>();
+  for (const t of state.report.tieOuts) {
+    const cur = pageSev.get(t.pdfPage);
+    if (!cur) {
+      pageSev.set(t.pdfPage, { sev: t.severity, reds: t.severity === "RED" ? 1 : 0, total: 1 });
+    } else {
+      cur.total++;
+      if (t.severity === "RED") cur.reds++;
+      if (sevRank[t.severity] < sevRank[cur.sev]) cur.sev = t.severity;
+    }
+  }
+  for (const f of state.report.footingChecks) {
+    const cur = pageSev.get(f.page);
+    if (!cur) {
+      pageSev.set(f.page, { sev: f.severity, reds: f.severity === "RED" ? 1 : 0, total: 1 });
+    } else {
+      cur.total++;
+      if (f.severity === "RED") cur.reds++;
+      if (sevRank[f.severity] < sevRank[cur.sev]) cur.sev = f.severity;
+    }
+  }
+
+  // RT5-19: For >40-page 10-K filings, ALWAYS include active page + all RED/AMBER pages + surrounding window!
+  const visiblePages = new Set<number>();
+  if (pageCount <= 40) {
+    for (let p = 1; p <= pageCount; p++) visiblePages.add(p);
+  } else {
+    visiblePages.add(1);
+    visiblePages.add(pageCount);
+    visiblePages.add(state.activePage);
+    for (const [pg, info] of pageSev) {
+      if (info.sev === "RED" || info.sev === "AMBER") visiblePages.add(pg);
+    }
+    for (let p = 1; p <= pageCount && visiblePages.size < 40; p++) visiblePages.add(p);
+  }
+  const sortedPages = [...visiblePages].sort((a, b) => a - b);
+
+  for (const p of sortedPages) {
+    const info = pageSev.get(p);
+    const cls = `minimap-pill${info ? ` sev-${info.sev}` : ""}${p === state.activePage ? " active" : ""}`;
+    const label = info && info.reds > 0 ? `p.${p} (${info.reds})` : `p.${p}`;
+    const btn = el("button", cls, label);
+    btn.type = "button";
+    btn.title = info
+      ? `Page ${p}: ${info.reds} red break(s), ${info.total} total check(s)`
+      : `Page ${p}: no findings`;
+    btn.addEventListener("click", () => {
+      state.activePage = p;
+      renderTableScaleOverrideBar();
+      renderPdfPageMinimap();
+      void renderPdfCanvasAndBoxes();
+    });
+    bar.appendChild(btn);
+  }
+  if (sortedPages.length < pageCount) {
+    bar.appendChild(
+      el(
+        "span",
+        "mono-sm",
+        `(+${pageCount - sortedPages.length} clean pages of ${pageCount})`,
+      ),
+    );
+  }
+}
+
+function renderModelDiffPanel(diff: ModelDiffReport): void {
+  state.modelDiffReport = diff;
+  const panel = document.getElementById("model-diff-panel");
+  const sumEl = document.getElementById("model-diff-summary");
+  const list = document.getElementById("model-diff-list");
+  const expXlsxBtn = document.getElementById("export-model-diff-xlsx-btn");
+  const copyBtn = document.getElementById("copy-model-diff-memo-btn");
+  if (!panel || !list) return;
+
+  panel.classList.remove("hidden");
+  expXlsxBtn?.classList.remove("hidden");
+  copyBtn?.classList.remove("hidden");
+  if (sumEl) {
+    sumEl.textContent = `${diff.summary.totalChanges} changes (${diff.summary.redCount} RED · ${diff.summary.formulaHardcodedCount} hardcoded · ${diff.summary.errorIntroducedCount} errors)`;
+  }
+  clearChildren(list);
+  if (diff.items.length === 0) {
+    list.appendChild(el("div", "rollover-item", `0 differences detected between ${diff.priorFileName} and ${diff.currentFileName}.`));
+    return;
+  }
+  for (const it of diff.items.slice(0, 60)) {
+    const box = el("div", `rollover-item sev-${it.severity}`);
+    box.appendChild(el("strong", "", `[${it.kind}] ${it.sheet}!${it.address} (${it.rowLabel}): `));
+    box.appendChild(el("span", "", it.summary));
+    list.appendChild(box);
+  }
 }
 
 function saveActiveBinderDocScopedState(): void {
@@ -555,6 +743,7 @@ function renderBinderPanel(): void {
     {
       roundingMode: state.roundingMode,
       materialityMicro: state.materialityMicro,
+      materialityBps: state.materialityBps,
       engagement: { ...state.engagement },
     },
   );
@@ -689,15 +878,27 @@ function clearSearchAndEngagementInputs(): void {
 }
 
 function syncPolicyControlsToDom(): void {
-  // RT3-17: Keep Rounding & Materiality dropdowns synced after Recipe apply or IndexedDB restore!
+  // RT3-17 & v1.5.0: Keep Rounding, Dollar Materiality (preset/custom) & bps Materiality synced!
   const rSel = document.getElementById("rounding-select") as HTMLSelectElement | null;
   if (rSel) rSel.value = state.roundingMode;
   const mSel = document.getElementById("materiality-select") as HTMLSelectElement | null;
+  const mCustom = document.getElementById("materiality-custom-dollars") as HTMLInputElement | null;
   if (mSel) {
     const dollarsStr = (state.materialityMicro / DECIMAL_SCALE).toString();
-    const hasOpt = [...mSel.options].some((o) => o.value === dollarsStr);
-    if (hasOpt) mSel.value = dollarsStr;
+    const hasOpt = [...mSel.options].some((o) => o.value === dollarsStr && o.value !== "custom");
+    if (hasOpt) {
+      mSel.value = dollarsStr;
+      mCustom?.classList.add("hidden");
+    } else {
+      mSel.value = "custom";
+      if (mCustom) {
+        mCustom.value = dollarsStr;
+        mCustom.classList.remove("hidden");
+      }
+    }
   }
+  const bpsInp = document.getElementById("materiality-bps-input") as HTMLInputElement | null;
+  if (bpsInp) bpsInp.value = String(state.materialityBps);
   const cInp = document.getElementById("eng-client") as HTMLInputElement | null;
   const pInp = document.getElementById("eng-period") as HTMLInputElement | null;
   const prInp = document.getElementById("eng-preparer") as HTMLInputElement | null;
@@ -714,7 +915,12 @@ async function loadSamplePack(packId: string, opts?: { preserveBanner?: boolean 
   state.binderDocs = [];
   state.activeBinderIdx = 0;
   state.binderReport = null;
+  state.modelDiffReport = null;
+  state.modelDiffInputs = null;
   document.getElementById("binder-panel")?.classList.add("hidden");
+  document.getElementById("model-diff-panel")?.classList.add("hidden");
+  document.getElementById("export-model-diff-xlsx-btn")?.classList.add("hidden");
+  document.getElementById("copy-model-diff-memo-btn")?.classList.add("hidden");
   state.xlsxRowWindowStart = 1;
   state.xlsxColWindowStart = 1;
   state.signOffs = [];
@@ -874,6 +1080,7 @@ function recomputeReportAndRender(): void {
   const report = runCrossfootAudit(state.pdfModel, state.xlsxModel, {
     roundingMode: state.roundingMode,
     materialityMicro: state.materialityMicro,
+    materialityBps: state.materialityBps,
     tableScaleOverrides: state.tableScaleOverrides,
     engagement: { ...state.engagement },
     recipe: state.recipe,
@@ -897,7 +1104,17 @@ function recomputeReportAndRender(): void {
   renderPackSelector();
   renderSummaryAndWarnings(report);
   renderBinderPanel();
+  // RT5-18: Keep open Model Diff synced when materiality changes!
+  if (state.modelDiffInputs && !document.getElementById("model-diff-panel")?.classList.contains("hidden")) {
+    renderModelDiffPanel(
+      diffExcelModels(state.modelDiffInputs.prior, state.modelDiffInputs.current, {
+        materialityMicro: state.materialityMicro,
+        materialityBps: state.materialityBps,
+      }),
+    );
+  }
   renderTableScaleOverrideBar();
+  renderPdfPageMinimap();
   renderSheetTabs();
   renderExcelGrid();
   renderFindingsList(report);
@@ -1456,8 +1673,9 @@ function selectFinding(id: string): void {
     }
   }
 
-  // RT2-12: Sync Table Scale Override bar whenever selectFinding jumps across pages!
+  // RT2-12 & v1.5.0: Sync Table Scale Override bar & Page Minimap whenever selectFinding jumps across pages!
   renderTableScaleOverrideBar();
+  renderPdfPageMinimap();
   renderSheetTabs();
   renderExcelGrid();
   renderFindingsList(state.report);
@@ -1810,6 +2028,10 @@ async function refreshHistoryCountAndModal(renderList = false): Promise<void> {
           }
         };
         state.materialityMicro = safeBigInt(full.materialityMicroStr, 0n);
+        state.materialityBps =
+          typeof full.materialityBps === "number" && Number.isFinite(full.materialityBps)
+            ? Math.max(0, Math.min(10_000, Math.round(full.materialityBps)))
+            : 0;
         state.engagement = full.engagement ? { ...full.engagement } : {};
         state.tableScaleOverrides = Object.fromEntries(
           (full.tableScaleOverrides ?? []).map(([k, v]) => [k, safeBigInt(v, 1n)]),
@@ -1836,7 +2058,12 @@ function resetByodSessionState(): void {
   state.binderDocs = [];
   state.activeBinderIdx = 0;
   state.binderReport = null;
+  state.modelDiffReport = null;
+  state.modelDiffInputs = null;
   document.getElementById("binder-panel")?.classList.add("hidden");
+  document.getElementById("model-diff-panel")?.classList.add("hidden");
+  document.getElementById("export-model-diff-xlsx-btn")?.classList.add("hidden");
+  document.getElementById("copy-model-diff-memo-btn")?.classList.add("hidden");
   state.xlsxRowWindowStart = 1;
   state.xlsxColWindowStart = 1;
   state.signOffs = [];
@@ -2169,6 +2396,7 @@ function wireEvents(): void {
       state.recipe = parsed;
       state.roundingMode = parsed.roundingMode;
       state.materialityMicro = parsed.materialityMicro;
+      state.materialityBps = parsed.materialityBps ?? 0;
       syncPolicyControlsToDom();
       hideErrorBanner();
       recomputeReportAndRender();
@@ -2178,9 +2406,158 @@ function wireEvents(): void {
   });
 
   document.getElementById("materiality-select")?.addEventListener("change", (ev) => {
-    const dollars = BigInt((ev.target as HTMLSelectElement).value || "0");
-    state.materialityMicro = dollars * DECIMAL_SCALE;
+    const val = (ev.target as HTMLSelectElement).value;
+    const customInp = document.getElementById("materiality-custom-dollars") as HTMLInputElement | null;
+    if (val === "custom") {
+      customInp?.classList.remove("hidden");
+      customInp?.focus();
+      const n = Math.max(0, Math.floor(Number(customInp?.value || "0")));
+      state.materialityMicro = BigInt(Number.isFinite(n) ? n : 0) * DECIMAL_SCALE;
+    } else {
+      customInp?.classList.add("hidden");
+      const dollars = BigInt(val || "0");
+      state.materialityMicro = dollars * DECIMAL_SCALE;
+    }
     recomputeReportAndRender();
+  });
+
+  document.getElementById("materiality-custom-dollars")?.addEventListener("input", (ev) => {
+    const inp = ev.target as HTMLInputElement;
+    const raw = inp.value.trim();
+    const n = raw === "" ? 0 : Math.max(0, Math.min(1_000_000_000, Math.floor(Number(raw))));
+    if (Number.isFinite(n)) {
+      if (raw !== "" && String(n) !== raw) inp.value = String(n);
+      state.materialityMicro = BigInt(n) * DECIMAL_SCALE;
+      recomputeReportAndRender();
+    }
+  });
+
+  document.getElementById("materiality-bps-input")?.addEventListener("input", (ev) => {
+    const inp = ev.target as HTMLInputElement;
+    const raw = inp.value.trim();
+    const n = raw === "" ? 0 : Math.max(0, Math.min(10_000, Math.round(Number(raw))));
+    if (Number.isFinite(n)) {
+      if (raw !== "" && String(n) !== raw) inp.value = String(n);
+      state.materialityBps = n;
+      recomputeReportAndRender();
+    }
+  });
+
+  // v1.5.0: Excel-to-Excel Model Diff & Version Compare UI (RT5-18 loadSeq & materiality sync hardened!)
+  document.getElementById("open-model-diff-btn")?.addEventListener("click", () => {
+    const panel = document.getElementById("model-diff-panel");
+    if (!panel) return;
+    panel.classList.toggle("hidden");
+  });
+  document.getElementById("close-model-diff-btn")?.addEventListener("click", () => {
+    document.getElementById("model-diff-panel")?.classList.add("hidden");
+  });
+  document.getElementById("model-diff-v1-input")?.addEventListener("change", async (ev) => {
+    const inp = ev.target as HTMLInputElement;
+    const file = inp.files?.[0];
+    inp.value = "";
+    if (!file || !state.xlsxModel) return;
+    if (file.size > MAX_XLSX_UPLOAD_BYTES) {
+      showErrorBanner(`Prior workbook exceeds 25 MB safety limit (${(file.size / 1048576).toFixed(1)} MB).`);
+      return;
+    }
+    const seqSnap = loadSeq;
+    const curXlsxSnap = state.xlsxModel;
+    try {
+      const bytes = new Uint8Array(await file.arrayBuffer());
+      const isCsv = file.name.toLowerCase().endsWith(".csv") || file.name.toLowerCase().endsWith(".tsv");
+      const v1Model = isCsv
+        ? await parseCsvWorkbook(new TextDecoder("utf-8").decode(bytes), file.name)
+        : await parseXlsxBytes(bytes, file.name);
+      if (seqSnap !== loadSeq) return;
+      state.modelDiffInputs = { prior: v1Model, current: curXlsxSnap };
+      const diff = diffExcelModels(v1Model, curXlsxSnap, {
+        materialityMicro: state.materialityMicro,
+        materialityBps: state.materialityBps,
+      });
+      hideErrorBanner();
+      renderModelDiffPanel(diff);
+    } catch (err) {
+      if (seqSnap !== loadSeq) return;
+      showErrorBanner(`Excel Model Diff failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  });
+  document.getElementById("demo-model-diff-btn")?.addEventListener("click", async () => {
+    const seqSnap = loadSeq;
+    try {
+      const v1Bytes = buildCleanXlsxBytes([
+        {
+          name: "P&L",
+          rows: [
+            ["Metric", "Q4 2025"],
+            ["Total Revenue", 48250000],
+            ["Cost of Revenue", 12500000],
+            ["Gross Profit", { formula: "=B2-B3", cachedValue: 35750000 }],
+            ["Operating Expenses", 26350000],
+            ["Operating Income", { formula: "=B4-B5", cachedValue: 9400000 }],
+          ],
+        },
+      ]);
+      const v2Bytes = buildCleanXlsxBytes([
+        {
+          name: "P&L",
+          rows: [
+            ["Metric", "Q4 2025"],
+            ["Total Revenue", 48250000],
+            ["Cost of Revenue", 12500000],
+            // Planted CFO audit trap: live formula overwritten with hardcoded plug!
+            ["Gross Profit", 36100000],
+            ["Operating Expenses", 26350000],
+            // Planted formula change + division error trap!
+            ["Operating Income", { formula: "=B4/0" }],
+          ],
+        },
+      ]);
+      const v1Model = await parseXlsxBytes(v1Bytes, "Meridian_Model_v1_Draft.xlsx");
+      const v2Model = await parseXlsxBytes(v2Bytes, "Meridian_Model_v2_Board.xlsx");
+      if (seqSnap !== loadSeq) return;
+      state.modelDiffInputs = { prior: v1Model, current: v2Model };
+      const diff = diffExcelModels(v1Model, v2Model, {
+        materialityMicro: state.materialityMicro,
+        materialityBps: state.materialityBps,
+      });
+      hideErrorBanner();
+      renderModelDiffPanel(diff);
+    } catch (err) {
+      if (seqSnap !== loadSeq) return;
+      showErrorBanner(`Demo Model Diff failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  });
+  document.getElementById("export-model-diff-xlsx-btn")?.addEventListener("click", () => {
+    if (!state.modelDiffReport) return;
+    try {
+      const out = exportModelDiffXlsx(state.modelDiffReport);
+      triggerDownload(
+        out,
+        `Crossfoot_Model_Diff_${state.modelDiffReport.currentFileName.replace(/\.(?:csv|tsv)$/i, ".xlsx")}`,
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      );
+    } catch (err) {
+      showErrorBanner(`Model Diff .xlsx export failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  });
+  document.getElementById("copy-model-diff-memo-btn")?.addEventListener("click", async () => {
+    if (!state.modelDiffReport) return;
+    const md = buildModelDiffMarkdown(state.modelDiffReport);
+    let copied = false;
+    try {
+      await navigator.clipboard.writeText(md);
+      copied = true;
+    } catch {
+      triggerDownload(md, "Crossfoot_Model_Diff.md", "text/markdown");
+    }
+    const btn = document.getElementById("copy-model-diff-memo-btn");
+    if (btn) {
+      btn.textContent = copied ? "Diff Memo Copied ✓" : "Saved .md";
+      setTimeout(() => {
+        btn.textContent = "Copy Diff Memo";
+      }, 2000);
+    }
   });
 
   document.getElementById("rounding-select")?.addEventListener("change", (ev) => {
@@ -2216,6 +2593,7 @@ function wireEvents(): void {
     if (state.activePage > 1) {
       state.activePage--;
       renderTableScaleOverrideBar();
+      renderPdfPageMinimap();
       void renderPdfCanvasAndBoxes();
     }
   });
@@ -2223,6 +2601,7 @@ function wireEvents(): void {
     if (activePdfDoc && state.activePage < activePdfDoc.numPages) {
       state.activePage++;
       renderTableScaleOverrideBar();
+      renderPdfPageMinimap();
       void renderPdfCanvasAndBoxes();
     }
   });
@@ -2376,10 +2755,12 @@ function wireEvents(): void {
       createdAtIso: hit.createdAtIso,
       roundingMode: hit.roundingMode,
       materialityMicro: mat,
+      materialityBps: hit.materialityBps ?? 0,
       entries: hit.entries,
     };
     state.roundingMode = hit.roundingMode;
     state.materialityMicro = mat;
+    state.materialityBps = hit.materialityBps ?? 0;
     syncPolicyControlsToDom();
     recomputeReportAndRender();
   });
@@ -2460,6 +2841,7 @@ function wireEvents(): void {
       const priorReport = runCrossfootAudit(priorPdf, priorXlsx, {
         roundingMode: state.roundingMode,
         materialityMicro: state.materialityMicro,
+        materialityBps: state.materialityBps,
       });
       const diff = computeRolloverDiff(priorReport, reportSnap);
       document.getElementById("byod-rollover-modal")?.classList.add("hidden");
@@ -2495,6 +2877,7 @@ function wireEvents(): void {
       const priorReport = runCrossfootAudit(priorPdf, priorXlsx, {
         roundingMode: state.roundingMode,
         materialityMicro: state.materialityMicro,
+        materialityBps: state.materialityBps,
         tableScaleOverrides: state.tableScaleOverrides,
       });
       const diff = computeRolloverDiff(priorReport, reportSnap);
@@ -2542,6 +2925,7 @@ function wireEvents(): void {
       createdAtIso: new Date().toISOString(),
       roundingMode: state.roundingMode,
       materialityMicro: state.materialityMicro,
+      materialityBps: state.materialityBps,
       entries: state.report.tieOuts
         .filter((t) => t.excelSheet && t.excelAddress)
         .map((t) => ({
@@ -2591,14 +2975,21 @@ function wireEvents(): void {
     }
   });
 
-  document.getElementById("export-html-btn")?.addEventListener("click", () => {
+  document.getElementById("export-html-btn")?.addEventListener("click", async (ev) => {
     if (!state.report) return;
+    const btn = ev.currentTarget as HTMLButtonElement | null;
+    const reportSnap = state.report;
+    const docSnap = activePdfDoc;
+    if (btn) btn.disabled = true;
     try {
-      const evidenceCrops = captureVisiblePageEvidenceCrops();
-      const html = buildOfflineReviewerHtml(state.report, { evidenceCrops });
-      triggerDownload(html, `Crossfoot_Workpaper_${state.report.pdfFileName.replace(/\.pdf$/i, "")}.html`, "text/html");
+      const evidenceCrops = await captureMultiPageEvidenceCrops(reportSnap, docSnap);
+      if (state.report !== reportSnap || activePdfDoc !== docSnap) return;
+      const html = buildOfflineReviewerHtml(reportSnap, { evidenceCrops });
+      triggerDownload(html, `Crossfoot_Workpaper_${reportSnap.pdfFileName.replace(/\.pdf$/i, "")}.html`, "text/html");
     } catch (err) {
       showErrorBanner(`Offline HTML export failed: ${err instanceof Error ? err.message : String(err)}`);
+    } finally {
+      if (btn) btn.disabled = false;
     }
   });
 
@@ -2628,13 +3019,18 @@ function wireEvents(): void {
     }
   });
 
-  // Zero-Knowledge AES-256-GCM .cfoot.enc Export (with embedded cropped PDF evidence thumbnails!) & Decrypt
-  document.getElementById("export-enc-btn")?.addEventListener("click", async () => {
+  // Zero-Knowledge AES-256-GCM .cfoot.enc Export (with embedded multi-page cropped PDF evidence thumbnails!) & Decrypt
+  document.getElementById("export-enc-btn")?.addEventListener("click", async (ev) => {
     if (!state.report) return;
+    const btn = ev.currentTarget as HTMLButtonElement | null;
+    const reportSnap = state.report;
+    const docSnap = activePdfDoc;
+    if (btn) btn.disabled = true;
     try {
-      const evidenceCrops = captureVisiblePageEvidenceCrops();
-      const pack = await encryptWorkpaperPack(state.report, { evidenceCrops });
-      const fname = `Crossfoot_${state.report.pdfFileName.replace(/\.pdf$/i, "")}.cfoot.enc`;
+      const evidenceCrops = await captureMultiPageEvidenceCrops(reportSnap, docSnap);
+      if (state.report !== reportSnap || activePdfDoc !== docSnap) return;
+      const pack = await encryptWorkpaperPack(reportSnap, { evidenceCrops });
+      const fname = `Crossfoot_${reportSnap.pdfFileName.replace(/\.pdf$/i, "")}.cfoot.enc`;
       triggerDownload(pack.fileBytes, fname, "application/octet-stream");
       let copied = false;
       try {
@@ -2654,6 +3050,8 @@ function wireEvents(): void {
       document.getElementById("enc-modal")?.classList.remove("hidden");
     } catch (err) {
       showErrorBanner(`Encrypted pack export failed: ${err instanceof Error ? err.message : String(err)}`);
+    } finally {
+      if (btn) btn.disabled = false;
     }
   });
 
@@ -2712,6 +3110,7 @@ function wireEvents(): void {
       greenVerified: state.report.summary.greenVerified,
       roundingMode: state.roundingMode,
       materialityMicroStr: state.materialityMicro.toString(),
+      materialityBps: state.materialityBps,
       engagement: { ...state.engagement },
       tableScaleOverrides: Object.entries(state.tableScaleOverrides).map(([k, v]) => [k, v.toString()]),
       signOffs: [...state.signOffs],

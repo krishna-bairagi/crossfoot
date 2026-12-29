@@ -774,7 +774,10 @@ export function runCrossfootAudit(
   const roundingMode = opts.roundingMode ?? "half-away-from-zero";
   const materialityMicro = opts.materialityMicro ?? 0n;
   const pdf = applyTableScaleOverrides(rawPdf, opts.tableScaleOverrides, roundingMode);
-  const materialityBps = opts.materialityBps ?? 0;
+  const materialityBps =
+    typeof opts.materialityBps === "number" && Number.isFinite(opts.materialityBps) && opts.materialityBps > 0
+      ? Math.min(10_000, Math.round(opts.materialityBps))
+      : 0;
 
   const excelCells = collectExcelNumericCandidates(xlsx);
   const excelByKey = new Map<string, XlsxCellModel>();
@@ -1103,6 +1106,7 @@ export function runCrossfootAudit(
     generatedAtIso: new Date().toISOString(),
     roundingMode,
     materialityMicro,
+    materialityBps,
     pdfFileName: pdf.fileName,
     pdfSha256Hex: pdf.sha256Hex,
     xlsxFileName: xlsx.fileName,

@@ -3,7 +3,7 @@
  * Rounding-Interval Proofs, PDF Spatial Geometry, XLSX AST Audit & Tie-Out.
  */
 
-export const CROSSFOOT_VERSION = "1.4.0";
+export const CROSSFOOT_VERSION = "1.5.0";
 
 /** Fixed-point BigInt scale: 1.000000 = 1_000_000n micro-units (zero IEEE-754 drift). */
 export const DECIMAL_SCALE = 1_000_000n;
@@ -272,6 +272,7 @@ export interface MappingRecipe {
   createdAtIso: string;
   roundingMode: RoundingMode;
   materialityMicro: bigint;
+  materialityBps?: number;
   entries: MappingRecipeEntry[];
 }
 
@@ -310,6 +311,7 @@ export interface CrossfootReport {
   generatedAtIso: string;
   roundingMode: RoundingMode;
   materialityMicro: bigint;
+  materialityBps?: number;
   pdfFileName: string;
   pdfSha256Hex: string;
   xlsxFileName: string;
@@ -373,6 +375,7 @@ export interface BinderAuditReport {
   generatedAtIso: string;
   roundingMode: RoundingMode;
   materialityMicro: bigint;
+  materialityBps?: number;
   xlsxFileName: string;
   xlsxSha256Hex: string;
   engagement?: EngagementMetadata;
@@ -388,6 +391,58 @@ export interface BinderAuditReport {
   };
   documents: CrossfootReport[];
   crossPdfConflicts: CrossPdfConflict[];
+  elapsedMs: number;
+}
+
+export type ModelDiffKind =
+  | "FORMULA_HARDCODED"
+  | "ERROR_INTRODUCED"
+  | "FORMULA_CHANGED"
+  | "VALUE_CHANGED"
+  | "ADDED_SHEET"
+  | "REMOVED_SHEET"
+  | "ADDED_CELL"
+  | "REMOVED_CELL";
+
+export interface ModelDiffItem {
+  id: string;
+  severity: AuditSeverity;
+  kind: ModelDiffKind;
+  sheet: string;
+  address: string;
+  rowLabel: string;
+  priorDisplay: string;
+  currentDisplay: string;
+  priorFormula?: string;
+  currentFormula?: string;
+  deltaMicro?: bigint;
+  deltaBps?: number;
+  summary: string;
+}
+
+export interface ModelDiffReport {
+  toolVersion: string;
+  generatedAtIso: string;
+  priorFileName: string;
+  priorSha256Hex: string;
+  currentFileName: string;
+  currentSha256Hex: string;
+  materialityMicro: bigint;
+  materialityBps: number;
+  truncated: boolean;
+  summary: {
+    totalChanges: number;
+    redCount: number;
+    amberCount: number;
+    greenCount: number;
+    formulaHardcodedCount: number;
+    errorIntroducedCount: number;
+    formulaChangedCount: number;
+    valueChangedCount: number;
+    sheetChangesCount: number;
+    totalAbsDeltaMicro: bigint;
+  };
+  items: ModelDiffItem[];
   elapsedMs: number;
 }
 

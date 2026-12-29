@@ -21,9 +21,11 @@ import {
   MAX_ENCRYPTED_PACK_BYTES,
   buildBinderMemoMarkdown,
   buildExecutiveMemoMarkdown,
+  buildModelDiffMarkdown,
   buildOfflineReviewerHtml,
   computeRolloverDiff,
   decryptWorkpaperPack,
+  diffExcelModels,
   encryptWorkpaperPack,
   formatMicroMoney,
   parseMappingRecipeJson,
@@ -37,6 +39,7 @@ import {
   exportAuditedXlsxFromModel,
   exportBinderAuditedXlsx,
   exportBinderAuditedXlsxFromModel,
+  exportModelDiffXlsx,
   exportSurgicalAuditedXlsx,
   parseCsvWorkbook,
   parseXlsxBytes,
@@ -107,6 +110,7 @@ interface ParsedCliArgs {
 
 const VALUE_FLAGS = new Set([
   "materiality",
+  "materiality-bps",
   "rounding",
   "locale",
   "recipe",
@@ -181,6 +185,7 @@ function printHelp(): void {
 Usage:
   crossfoot audit <pdf-path> <xlsx-or-csv-path> [options]
     --materiality <dollars>    Materiality threshold in whole dollars (default: 0)
+    --materiality-bps <bps>    Relative materiality in basis points 0..10000 (e.g. 50 = 0.50%)
     --rounding <mode>          half-away-from-zero | half-to-even | half-up | truncate
     --locale <locale>          AUTO | US | EU
     --recipe <path.json>       Apply a saved Crossfoot Mapping Recipe JSON
@@ -197,8 +202,18 @@ Usage:
     --json                     Output full structured JSON report to stdout
     --fail-on-red              Exit with code 2 if any RED material break exists
 
-  crossfoot binder --xlsx <model.xlsx> <pdf1.pdf> <pdf2.pdf> [...] [--out-xlsx <path>] [--out-memo <path>] [--json] [--fail-on-red]
-  crossfoot rollover --prior-pdf <p1> --prior-xlsx <x1> --pdf <p2> --xlsx <x2> [--json] [--fail-on-red]
+  crossfoot binder --xlsx <model.xlsx|csv> <pdf1.pdf> <pdf2.pdf> [...]
+    [--materiality <$>] [--materiality-bps <bps>] [--rounding <mode>] [--locale <AUTO|US|EU>]
+    [--client <name>] [--period <label>] [--prepared-by <init>] [--reviewer <init>]
+    [--out-xlsx <path.xlsx>] [--out-memo <path.md>] [--json] [--fail-on-red]
+
+  crossfoot diff <model_v1.xlsx|csv> <model_v2.xlsx|csv>
+    [--materiality <$>] [--materiality-bps <bps>] [--out-xlsx <path.xlsx>] [--out-memo <path.md>]
+    [--json] [--fail-on-red]
+
+  crossfoot rollover --prior-pdf <p1> --prior-xlsx <x1> --pdf <p2> --xlsx <x2>
+    [--materiality <$>] [--materiality-bps <bps>] [--json] [--fail-on-red]
+
   crossfoot decrypt <path.cfoot.enc> [--key-file <path> | --key "#k=..." | CROSSFOOT_KEY env]
 `);
 }
@@ -287,6 +302,69 @@ export async function runCli(argv: string[]): Promise<number> {
   }
   const materialityMicro = BigInt(matStr) * DECIMAL_SCALE;
 
+  const matBpsStr = String(flags.get("materiality-bps") ?? "0");
+  if (!/^\d+$/.test(matBpsStr) || Number(matBpsStr) > 10_000) {
+    console.error(`Invalid --materiality-bps '${matBpsStr}': must be an integer 0..10000 (e.g. 50 = 0.50%).`);
+    return 1;
+  }
+  const materialityBps = Number(matBpsStr);
+
+  if (cmd === "diff") {
+    const ALLOWED_DIFF_FLAGS = new Set([
+      "materiality",
+      "materiality-bps",
+      "out-xlsx",
+      "out-memo",
+      "json",
+      "fail-on-red",
+    ]);
+    for (const fk of flags.keys()) {
+      if (!ALLOWED_DIFF_FLAGS.has(fk)) {
+        console.error(`Unsupported flag '--${fk}' for 'crossfoot diff'.`);
+        return 1;
+      }
+    }
+    const v1Path = positionals[0];
+    const v2Path = positionals[1];
+    if (!v1Path || !v2Path || positionals.length > 2) {
+      console.error("Usage: crossfoot diff <model_v1.xlsx|csv> <model_v2.xlsx|csv> [--materiality <$>] [--materiality-bps <bps>] [--out-xlsx <path>] [--out-memo <path>] [--json] [--fail-on-red]");
+      return 1;
+    }
+    const outXlsx = flags.get("out-xlsx");
+    const outMemo = flags.get("out-memo");
+    if (typeof outXlsx === "string") assertNotOverwritingInputs(outXlsx, [v1Path, v2Path]);
+    if (typeof outMemo === "string") assertNotOverwritingInputs(outMemo, [v1Path, v2Path]);
+
+    const parseModelPath = async (p: string) => {
+      const b = readBoundedFile(p, MAX_XLSX_BYTES, `Spreadsheet (${p})`);
+      const nm = basename(p);
+      const isCsv = nm.toLowerCase().endsWith(".csv") || nm.toLowerCase().endsWith(".tsv");
+      return isCsv ? parseCsvWorkbook(new TextDecoder("utf-8").decode(b), nm) : parseXlsxBytes(b, nm);
+    };
+    const priorWb = await parseModelPath(v1Path);
+    const curWb = await parseModelPath(v2Path);
+    const diff = diffExcelModels(priorWb, curWb, { materialityMicro, materialityBps });
+
+    if (typeof outXlsx === "string") {
+      writeFileSync(outXlsx, exportModelDiffXlsx(diff));
+    }
+    if (typeof outMemo === "string") {
+      writeFileSync(outMemo, buildModelDiffMarkdown(diff), "utf-8");
+    }
+    if (flags.get("json")) {
+      console.log(
+        JSON.stringify(
+          diff,
+          (_k, v) => (typeof v === "bigint" ? v.toString() : v),
+          2,
+        ),
+      );
+    } else {
+      console.log(buildModelDiffMarkdown(diff));
+    }
+    return flags.get("fail-on-red") && diff.summary.redCount > 0 ? 2 : 0;
+  }
+
   if (cmd === "binder") {
     // RT4-21: Explicitly reject unsupported flags in `binder` (e.g. `--pdf` silently dropping a PDF!)
     const ALLOWED_BINDER_FLAGS = new Set([
@@ -295,6 +373,7 @@ export async function runCli(argv: string[]): Promise<number> {
       "out-memo",
       "rounding",
       "materiality",
+      "materiality-bps",
       "locale",
       "client",
       "period",
@@ -372,6 +451,7 @@ export async function runCli(argv: string[]): Promise<number> {
     const binder = runBinderAudit(pdfModels, xlsxModel, {
       roundingMode: rawRounding,
       materialityMicro,
+      materialityBps,
       engagement: {
         clientName: typeof flags.get("client") === "string" ? String(flags.get("client")) : undefined,
         engagementPeriod: typeof flags.get("period") === "string" ? String(flags.get("period")) : undefined,
@@ -419,10 +499,12 @@ export async function runCli(argv: string[]): Promise<number> {
     const priorRep = runCrossfootAudit(priorIn.pdfModel, priorIn.xlsxModel, {
       roundingMode: rawRounding,
       materialityMicro,
+      materialityBps,
     });
     const curRep = runCrossfootAudit(curIn.pdfModel, curIn.xlsxModel, {
       roundingMode: rawRounding,
       materialityMicro,
+      materialityBps,
     });
     const diff = computeRolloverDiff(priorRep, curRep);
     if (flags.get("json")) {
@@ -472,6 +554,7 @@ export async function runCli(argv: string[]): Promise<number> {
     const report = runCrossfootAudit(pdfModel, xlsxModel, {
       roundingMode: rawRounding,
       materialityMicro,
+      materialityBps,
       recipe,
       engagement: {
         clientName: typeof flags.get("client") === "string" ? String(flags.get("client")) : undefined,

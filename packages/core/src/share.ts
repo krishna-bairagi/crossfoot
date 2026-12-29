@@ -437,12 +437,23 @@ export function parseMappingRecipeJson(raw: string): MappingRecipe | null {
     if (rm !== undefined && (typeof rm !== "string" || !VALID_ROUNDING_MODES.has(rm as RoundingMode))) {
       return null;
     }
+    // RT5-17: Strictly reject invalid materialityBps and negative materialityMicro instead of silently dropping!
+    const rawBps = obj["materialityBps"];
+    if (
+      rawBps !== undefined &&
+      (typeof rawBps !== "number" || !Number.isInteger(rawBps) || rawBps < 0 || rawBps > 10_000)
+    ) {
+      return null;
+    }
+    const materialityMicro = BigInt(String(obj["materialityMicro"] ?? "0"));
+    if (materialityMicro < 0n) return null;
     return {
       schemaVersion: "crossfoot.recipe.v1",
       name: String(obj["name"] ?? "Saved Recipe"),
       createdAtIso: String(obj["createdAtIso"] ?? new Date().toISOString()),
       roundingMode: (rm as RoundingMode) ?? "half-away-from-zero",
-      materialityMicro: BigInt(String(obj["materialityMicro"] ?? "0")),
+      materialityMicro,
+      materialityBps: rawBps,
       entries: (obj["entries"] as unknown[])
         .filter(
           (e): e is Record<string, unknown> =>
@@ -502,8 +513,9 @@ export function buildExecutiveMemoMarkdown(report: CrossfootReport): string {
   }
   lines.push(`- **PDF Source:** \`${escMdInline(report.pdfFileName)}\` (SHA-256: \`${report.pdfSha256Hex.slice(0, 16)}...\`)`);
   lines.push(`- **Excel Model:** \`${escMdInline(report.xlsxFileName)}\` (SHA-256: \`${report.xlsxSha256Hex.slice(0, 16)}...\`)`);
+  const bpsSuffix = report.materialityBps && report.materialityBps > 0 ? ` (${report.materialityBps} bps)` : "";
   lines.push(
-    `- **Policy:** Rounding = \`${report.roundingMode}\` | Materiality = ${formatMicroMoney(report.materialityMicro)} | Generated = ${report.generatedAtIso}`,
+    `- **Policy:** Rounding = \`${report.roundingMode}\` | Materiality = ${formatMicroMoney(report.materialityMicro)}${bpsSuffix} | Generated = ${report.generatedAtIso}`,
   );
   lines.push(
     `- **Summary:** **${report.summary.redBreaks} Red Breaks** (${formatMicroMoney(report.summary.totalMaterialVarianceMicro, { compact: true })} material variance) · **${report.summary.amberReviews} Amber Reviews** · **${report.summary.greenVerified} Verified** (${report.summary.roundingCompatibleCount} rounding-plausible) · **${report.summary.xlsxStructuralIssues} Excel AST Risks**`,
