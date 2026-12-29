@@ -220,9 +220,9 @@ const XLFN_FUTURE_FNS = new Set([
   "FORECAST.ETS.CONFINT",
   "FORECAST.ETS.SEASONALITY",
   "FORECAST.ETS.STAT",
-  // RT26-17: PERMUTA is Calc-internal (Excel uses _xlfn.PERMUTATIONA); ECMA.CEILING, DBCS, GROUPBY, PIVOTBY are official [MS-XLSX] 2.2.2!
+  // RT26-17 & Live Calc CI #52572690467: PERMUTA is Calc-internal (Excel uses _xlfn.PERMUTATIONA);
+  // ECMA.CEILING MUST remain unprefixed (just like ISO.CEILING — Calc returns #NAME? on _xlfn.ECMA.CEILING!).
   "DBCS",
-  "ECMA.CEILING",
   "GROUPBY",
   "PIVOTBY",
 ]);

@@ -93,7 +93,7 @@ describe("Crossfoot v3.6.0 — Institutional ASC 606 / IFRS 15 RevRec, Deferred 
     expect(m.cells.get("B26")!.evaluatedValue).toBe(1000); // Pivot grand total = 1000
 
     expect(prefixOoxmlFutureFunctions("PERMUTATIONA(3,2)+ECMA.CEILING(4.3,2)+GROUPBY(A1:A5,B1:B5,SUM)")).toBe(
-      "_xlfn.PERMUTATIONA(3,2)+_xlfn.ECMA.CEILING(4.3,2)+_xlfn.GROUPBY(A1:A5,B1:B5,SUM)",
+      "_xlfn.PERMUTATIONA(3,2)+ECMA.CEILING(4.3,2)+_xlfn.GROUPBY(A1:A5,B1:B5,SUM)",
     );
   });
 
