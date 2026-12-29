@@ -986,7 +986,8 @@ export async function parseCsvWorkbook(
 ): Promise<XlsxWorkbookModel> {
   const sha256Hex = await sha256HexBytes(new TextEncoder().encode(csvText));
   const lines = csvText.replace(/\r\n/g, "\n").replace(/\r/g, "\n").split("\n").filter((l) => l.trim().length > 0);
-  const delim = lines[0]?.includes("\t") ? "\t" : ",";
+  // RT36-13: Honor `.tsv` extension & inspect first 10 non-empty lines so single-cell title banners never collapse TSV into column A!
+  const delim = fileName.toLowerCase().endsWith(".tsv") || lines.slice(0, 10).some((l) => l.includes("\t")) ? "\t" : ",";
 
   const cells = new Map<string, XlsxCellModel>();
   const labelsByRow = new Map<number, string>();

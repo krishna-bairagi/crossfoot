@@ -687,6 +687,17 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
             ["ERFC_05", { formula: "=ERFC(0.5)" }],
             ["ISODD_ISEVEN_1324", { formula: "=IF(AND(ISODD(13),ISEVEN(24)),1,0)" }],
             ["FORECAST_ETS_14", { formula: "=FORECAST.ETS(14,Data!T1:T4,Data!S1:S4,0)" }],
+            // v4.6.0 (RT36-06): +10 Live LibreOffice Calc rows (580 -> 590 LIVE CALC ROWS: non-duplicate two's-complement negative boundary & ignored-places radix parity; ODF *_ADD aliases verified in unit & RT36 suites!)
+            ["DEC2BIN_NEG512", { formula: "=DEC2BIN(-512)" }],
+            ["DEC2BIN_NEG1", { formula: "=DEC2BIN(-1)" }],
+            ["DEC2HEX_NEG1", { formula: "=DEC2HEX(-1)" }],
+            ["DEC2OCT_NEG1", { formula: "=DEC2OCT(-1)" }],
+            ["BIN2DEC_NEG1", { formula: '=BIN2DEC("1111111111")' }],
+            ["HEX2DEC_MIN40", { formula: '=HEX2DEC("8000000000")' }],
+            ["BIN2OCT_63_4", { formula: '=BIN2OCT("111111",4)' }],
+            ["DEC2BIN_NEG1_P0", { formula: "=DEC2BIN(-1,0)" }],
+            ["OCT2DEC_MIN30", { formula: '=OCT2DEC("4000000000")' }],
+            ["HEX2BIN_NEG512", { formula: '=HEX2BIN("FFFFFFFE00")' }],
           ],
         },
       ]);
@@ -1332,6 +1343,17 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
         579: 0.4795001221869535, // ERFC(0.5)
         580: 1, // IF(AND(ISODD(13), ISEVEN(24)), 1, 0)
         581: 360, // FORECAST.ETS(14, [100,120,140,160], [1,2,3,4], 0)
+        // v4.6.0 (RT36-06 +10 Live Calc rows: 580 -> 590!)
+        582: "1000000000", // DEC2BIN(-512)
+        583: "1111111111", // DEC2BIN(-1)
+        584: "FFFFFFFFFF", // DEC2HEX(-1)
+        585: "7777777777", // DEC2OCT(-1)
+        586: -1, // BIN2DEC("1111111111")
+        587: -549755813888, // HEX2DEC("8000000000")
+        588: "0077", // BIN2OCT("111111", 4)
+        589: "1111111111", // DEC2BIN(-1, 0) (places ignored for negative!)
+        590: -536870912, // OCT2DEC("4000000000")
+        591: "1000000000", // HEX2BIN("FFFFFFFE00")
       };
 
       const parsedLocal = await parseXlsxBytes(rawBytes, "local.xlsx");
@@ -1387,7 +1409,7 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
         expect(existsSync(loOutPath)).toBe(true);
         const parsedLo = await parseXlsxBytes(new Uint8Array(readFileSync(loOutPath)), "lo_recalc.xlsx");
         const modelSheet = parsedLo.sheets.find((s) => s.name === "Model")!;
-        // Verify EVERY SINGLE ONE of the 580 oracle rows (B2..B581) against REAL LibreOffice Calc!
+        // Verify EVERY SINGLE ONE of the 590 oracle rows (B2..B591) against REAL LibreOffice Calc!
         for (const rowStr of Object.keys(expectedByRow)) {
           const r = Number(rowStr);
           const cell = modelSheet.cells.get(`B${r}`)!;

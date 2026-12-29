@@ -33,6 +33,7 @@ import {
   type GoodwillAuditReport,
   type HedgeAuditReport,
   type SegmentAuditReport,
+  type ProvisionAuditReport,
   type SaasCohortAuditReport,
   type EngagementMetadata,
   type ForensicAuditReport,
@@ -3260,5 +3261,145 @@ export function exportSegmentAuditXlsx(
   return buildCleanXlsxBytes([
     { name: "_Crossfoot_Segment_Audit", rows: auditRows },
     { name: "_Crossfoot_Segment_Sched", rows: scheduleRows },
+  ]);
+}
+
+/** v4.6.0: Export ASC 410/420/450/460 & IAS 37 ARO, Restructuring, Warranty & Contingencies Audit `.xlsx` with live `=COUNTIF`! */
+export function exportProvisionAuditXlsx(
+  report: ProvisionAuditReport,
+  engagement?: EngagementMetadata,
+): Uint8Array {
+  const clip = (s: string) => (s.length > 32000 ? `${s.slice(0, 31997)}...` : s);
+  const checkRows: SimpleSheetInput["rows"] = report.checks.map((c) => [
+    clip(c.id),
+    clip(c.kind),
+    clip(c.period ?? "—"),
+    clip(c.title),
+    clip(c.formattedExpected ?? "—"),
+    clip(c.formattedActual ?? "—"),
+    c.status,
+    clip(c.refs.map((r) => `${r.sheet}!${r.address}`).join(", ")),
+    clip(c.detail),
+  ]);
+  const lastCheckRow = 4 + checkRows.length;
+
+  const auditRows: SimpleSheetInput["rows"] = [
+    [
+      "Crossfoot ASC 410/420/450/460 & IAS 37 ARO, Restructuring, Warranty & Contingencies Audit",
+      clip(engagement?.clientName ?? report.sourceName),
+      report.metrics.standardLabel,
+      report.currency,
+      report.overallStatus,
+      report.evaluatedAtIso,
+      clip(engagement?.engagementPeriod ?? ""),
+      clip(engagement?.preparedBy ?? ""),
+      clip(engagement?.reviewer ?? ""),
+    ],
+    [
+      "Passed Checks",
+      lastCheckRow >= 5 ? { formula: `=COUNTIF(G5:G${lastCheckRow},"PASS")`, cachedValue: report.passCount } : 0,
+      "Warnings",
+      lastCheckRow >= 5 ? { formula: `=COUNTIF(G5:G${lastCheckRow},"WARNING")`, cachedValue: report.warningCount } : 0,
+      "Failed Checks",
+      lastCheckRow >= 5 ? { formula: `=COUNTIF(G5:G${lastCheckRow},"FAIL")`, cachedValue: report.failCount } : 0,
+    ],
+    [],
+    ["ID", "Kind", "Period", "Check", "Expected", "Actual", "Status", "Cells", "Detail"],
+    ...checkRows,
+    ...(report.warnings.length > 0 ? [[], ["Warnings"], ...report.warnings.map((w) => [clip(w)])] : []),
+  ];
+
+  const numCell = (v?: number) => (v !== undefined ? { value: v, styleIdx: 5 } : null);
+  const pctCell = (v?: number) => (v !== undefined ? { value: v, styleIdx: 4 } : null);
+  const scheduleRows: SimpleSheetInput["rows"] = [
+    [
+      "ASC 410/420/450/460 & IAS 37 ARO, Restructuring, Warranty & Legal Contingencies Schedule",
+      clip(engagement?.clientName ?? report.sourceName),
+      report.currency,
+    ],
+    [],
+    [
+      "Sheet",
+      "Period",
+      "Currency",
+      "Beg ARO",
+      "ARO Incurred",
+      "ARO Accretion",
+      "ARO Settled",
+      "ARO Revisions",
+      "ARO FX",
+      "End ARO",
+      "ARO Current",
+      "ARO Non-Current",
+      "ARO Discount Rate",
+      "Beg Restruct",
+      "Restruct Charges",
+      "Restruct Payments",
+      "Restruct Non-Cash",
+      "Restruct Reversals",
+      "Restruct FX",
+      "End Restruct",
+      "Beg Warranty",
+      "Warranty Issued",
+      "Warranty Revisions",
+      "Warranty Claims",
+      "Warranty FX",
+      "End Warranty",
+      "Product Revenue",
+      "Warranty Rate",
+      "Beg Legal",
+      "Legal Provision",
+      "Legal Settlements",
+      "Legal Releases",
+      "Legal FX",
+      "End Legal",
+      "Loss Range Low",
+      "Loss Range High",
+      "Unaccrued Exposure",
+    ],
+    ...report.schedule.map((s) => [
+      clip(s.sheet),
+      clip(s.period),
+      s.currency,
+      numCell(s.begAro),
+      numCell(s.aroIncurred),
+      numCell(s.aroAccretion),
+      numCell(s.aroSettled),
+      numCell(s.aroRevisions),
+      numCell(s.aroFx),
+      numCell(s.endAro),
+      numCell(s.aroCurrent),
+      numCell(s.aroNonCurrent),
+      pctCell(s.aroDiscountRatePct),
+      numCell(s.begRestruct),
+      numCell(s.restructCharges),
+      numCell(s.restructPayments),
+      numCell(s.restructNonCash),
+      numCell(s.restructReversals),
+      numCell(s.restructFx),
+      numCell(s.endRestruct),
+      numCell(s.begWarranty),
+      numCell(s.warrantyIssued),
+      numCell(s.warrantyRevisions),
+      numCell(s.warrantyClaimsPaid),
+      numCell(s.warrantyFx),
+      numCell(s.endWarranty),
+      numCell(s.productRevenue),
+      pctCell(s.warrantyAccrualRatePct),
+      numCell(s.begLegal),
+      numCell(s.legalProvision),
+      numCell(s.legalSettlements),
+      numCell(s.legalReleases),
+      numCell(s.legalFx),
+      numCell(s.endLegal),
+      numCell(s.lossRangeLow),
+      numCell(s.lossRangeHigh),
+      numCell(s.unaccruedExposure),
+    ]),
+  ];
+
+  return buildCleanXlsxBytes([
+    { name: "_Crossfoot_Provisions_Audit", rows: auditRows },
+    { name: "_Crossfoot_Provisions_Sched", rows: scheduleRows },
   ]);
 }

@@ -1041,12 +1041,43 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     "ISERROR", "ISERR", "ISNA", "ISLOGICAL", "ISNONTEXT", "ISEVEN", "ISODD", "TO_TEXT", "TO_PERCENT",
     "TO_DOLLARS", "TO_PURE_NUMBER", "TO_DATE", "NORMSDIST", "NORMSINV", "LEGACY.NORMSDIST", "LEGACY.NORMSINV",
     "SQRTPI", "SQRTPI_ADD", "FACTDOUBLE", "FACTDOUBLE_ADD", "ERF", "ERF_ADD", "ERF.PRECISE", "ERFC", "ERFC_ADD", "ISODD_ADD", "ISEVEN_ADD",
+    "BIN2DEC", "BIN2DEC_ADD", "HEX2DEC", "HEX2DEC_ADD", "OCT2DEC", "OCT2DEC_ADD",
+    "DEC2BIN", "DEC2BIN_ADD", "DEC2HEX", "DEC2HEX_ADD", "DEC2OCT", "DEC2OCT_ADD",
+    "HEX2BIN", "HEX2BIN_ADD", "HEX2OCT", "HEX2OCT_ADD", "BIN2HEX", "BIN2HEX_ADD",
+    "BIN2OCT", "BIN2OCT_ADD", "OCT2BIN", "OCT2BIN_ADD", "OCT2HEX", "OCT2HEX_ADD",
   ]);
-  if (ctx._arrayContext && ELEMENTWISE_UNARY_FNS.has(fn) && args.length === 1) {
+  // RT36-04: Also support 2-arg radix functions (`DEC2BIN_ADD(A1:A2, 8)`) inside ARRAYFORMULA!
+  const ELEMENTWISE_RADIX_2ARG_FNS = new Set([
+    "DEC2BIN", "DEC2BIN_ADD", "DEC2HEX", "DEC2HEX_ADD", "DEC2OCT", "DEC2OCT_ADD",
+    "HEX2BIN", "HEX2BIN_ADD", "HEX2OCT", "HEX2OCT_ADD", "BIN2HEX", "BIN2HEX_ADD",
+    "BIN2OCT", "BIN2OCT_ADD", "OCT2BIN", "OCT2BIN_ADD", "OCT2HEX", "OCT2HEX_ADD",
+  ]);
+  if (
+    ctx._arrayContext &&
+    ((ELEMENTWISE_UNARY_FNS.has(fn) && args.length === 1) || (ELEMENTWISE_RADIX_2ARG_FNS.has(fn) && args.length === 2))
+  ) {
     const argRes = evaluateAst(args[0]!, ctx);
     if (argRes.status !== "OK") return argRes;
     if (argRes.matrix) {
       const scalarCtx: EvalContext = { ...ctx, _arrayContext: false };
+      let secondArgNode: ExprNode | undefined;
+      if (args.length === 2) {
+        if (args[1]!.kind === "empty_arg") {
+          secondArgNode = { kind: "empty_arg" };
+        } else {
+          const r2 = evaluateAst(args[1]!, scalarCtx);
+          if (r2.status !== "OK") return r2;
+          const v2 = r2.value ?? null;
+          secondArgNode =
+            typeof v2 === "number"
+              ? { kind: "num", value: v2 }
+              : typeof v2 === "boolean"
+                ? { kind: "bool", value: v2 }
+                : typeof v2 === "string"
+                  ? { kind: "str", value: v2 }
+                  : { kind: "empty_arg" };
+        }
+      }
       const out: EvalScalar[][] = [];
       const matrixErrors: Record<string, string> = {};
       for (let r = 0; r < argRes.matrix.length; r++) {
@@ -1062,10 +1093,9 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
                 if (typeof v === "string") return { kind: "str", value: v };
                 return { kind: "empty_arg" };
               })();
-          const res =
-            lit.kind === "empty_arg"
-              ? evaluateFunction(fn, [{ kind: "str", value: "" }], scalarCtx)
-              : evaluateFunction(fn, [lit], scalarCtx);
+          // RT36-04: Preserve blank cells (`empty_arg` -> `null`) instead of coercing to literal `""` so BIN2DEC_ADD(blank)=0!
+          const callArgs = secondArgNode ? [lit, secondArgNode] : [lit];
+          const res = evaluateFunction(fn, callArgs, scalarCtx);
           if (res.status === "ERROR") {
             matrixErrors[`${r},${c}`] = res.errorCode ?? "#VALUE!";
             row.push(null);
@@ -6837,14 +6867,16 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       return Number.isFinite(asNum) ? { status: "OK", value: asNum } : { status: "ERROR", errorCode: "#NUM!" };
     }
     case "BIN2DEC":
-    case "HEX2DEC": {
+    case "BIN2DEC_ADD":
+    case "HEX2DEC":
+    case "HEX2DEC_ADD": {
       if (args.length !== 1) return { status: "ERROR", errorCode: "#VALUE!" };
       const r0 = evaluateAst(args[0]!, ctx);
       if (r0.status !== "OK") return r0;
       if (typeof r0.value === "boolean") return { status: "ERROR", errorCode: "#VALUE!" };
       // RT18-09: Blank cell ref (`null`) coerces to "0" in Excel/Calc (literal `""` stays `#NUM!`)!
       const s = r0.value === null ? "0" : toExcelText(r0.value).trim().toUpperCase();
-      if (fn === "BIN2DEC") {
+      if (fn === "BIN2DEC" || fn === "BIN2DEC_ADD") {
         if (!/^[01]{1,10}$/.test(s)) return { status: "ERROR", errorCode: "#NUM!" };
         const val = parseInt(s, 2);
         return { status: "OK", value: s.length === 10 && s[0] === "1" ? val - 1024 : val };
@@ -6855,7 +6887,9 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       return { status: "OK", value: Number(signed) };
     }
     case "DEC2BIN":
-    case "DEC2HEX": {
+    case "DEC2BIN_ADD":
+    case "DEC2HEX":
+    case "DEC2HEX_ADD": {
       if (args.length < 1 || args.length > 2) return { status: "ERROR", errorCode: "#VALUE!" };
       const r0 = evaluateAst(args[0]!, ctx);
       if (r0.status !== "OK") return r0;
@@ -6876,7 +6910,7 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
           if (places <= 0 || places > 10) return { status: "ERROR", errorCode: "#NUM!" };
         }
       }
-      if (fn === "DEC2BIN") {
+      if (fn === "DEC2BIN" || fn === "DEC2BIN_ADD") {
         if (!Number.isFinite(rawN) || n < -512 || n > 511) return { status: "ERROR", errorCode: "#NUM!" };
         if (n < 0) return { status: "OK", value: (1024 + n).toString(2) };
         const s = n.toString(2);
@@ -6969,7 +7003,8 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       return { status: "OK", value: sign * total };
     }
     // --- v2.8.0: +26 Institutional Excel Functions (260 -> 286!) ---
-    case "OCT2DEC": {
+    case "OCT2DEC":
+    case "OCT2DEC_ADD": {
       if (args.length !== 1) return { status: "ERROR", errorCode: "#VALUE!" };
       const r0 = evaluateAst(args[0]!, ctx);
       if (r0.status !== "OK") return r0;
@@ -6980,7 +7015,8 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       const val = parseInt(s, 8);
       return { status: "OK", value: s.length === 10 && s[0]! >= "4" ? val - 1_073_741_824 : val };
     }
-    case "DEC2OCT": {
+    case "DEC2OCT":
+    case "DEC2OCT_ADD": {
       if (args.length < 1 || args.length > 2) return { status: "ERROR", errorCode: "#VALUE!" };
       const r0 = evaluateAst(args[0]!, ctx);
       if (r0.status !== "OK") return r0;
@@ -7009,11 +7045,18 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       return { status: "OK", value: places !== null ? s.padStart(places, "0") : s };
     }
     case "BIN2HEX":
+    case "BIN2HEX_ADD":
     case "BIN2OCT":
+    case "BIN2OCT_ADD":
     case "OCT2BIN":
+    case "OCT2BIN_ADD":
     case "OCT2HEX":
+    case "OCT2HEX_ADD":
     case "HEX2BIN":
-    case "HEX2OCT": {
+    case "HEX2BIN_ADD":
+    case "HEX2OCT":
+    case "HEX2OCT_ADD": {
+      const baseFn = fn.replace(/_ADD$/, "");
       if (args.length < 1 || args.length > 2) return { status: "ERROR", errorCode: "#VALUE!" };
       const r0 = evaluateAst(args[0]!, ctx);
       if (r0.status !== "OK") return r0;
@@ -7021,11 +7064,11 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       // RT18-09: Blank cell ref (`null`) coerces to "0" in all base converters!
       const s = r0.value === null ? "0" : toExcelText(r0.value).trim().toUpperCase();
       let nBig: bigint;
-      if (fn.startsWith("BIN")) {
+      if (baseFn.startsWith("BIN")) {
         if (!/^[01]{1,10}$/.test(s)) return { status: "ERROR", errorCode: "#NUM!" };
         const v = BigInt(parseInt(s, 2));
         nBig = s.length === 10 && s[0] === "1" ? v - 1024n : v;
-      } else if (fn.startsWith("OCT")) {
+      } else if (baseFn.startsWith("OCT")) {
         if (!/^[0-7]{1,10}$/.test(s)) return { status: "ERROR", errorCode: "#NUM!" };
         const v = BigInt(parseInt(s, 8));
         nBig = s.length === 10 && s[0]! >= "4" ? v - 1_073_741_824n : v;
@@ -7046,14 +7089,14 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
           if (places <= 0 || places > 10) return { status: "ERROR", errorCode: "#NUM!" };
         }
       }
-      if (fn.endsWith("BIN")) {
+      if (baseFn.endsWith("BIN")) {
         if (nBig < -512n || nBig > 511n) return { status: "ERROR", errorCode: "#NUM!" };
         if (nBig < 0n) return { status: "OK", value: (1024n + nBig).toString(2).padStart(10, "0") };
         const out = nBig.toString(2);
         if (places !== null && places < out.length) return { status: "ERROR", errorCode: "#NUM!" };
         return { status: "OK", value: places !== null ? out.padStart(places, "0") : out };
       }
-      if (fn.endsWith("OCT")) {
+      if (baseFn.endsWith("OCT")) {
         if (nBig < -536_870_912n || nBig > 536_870_911n) return { status: "ERROR", errorCode: "#NUM!" };
         if (nBig < 0n) return { status: "OK", value: (1_073_741_824n + nBig).toString(8).padStart(10, "0") };
         const out = nBig.toString(8);

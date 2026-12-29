@@ -1,13 +1,13 @@
 /**
- * Crossfoot v4.5.0 — Unified 23-Pillar Institutional M&A / QoE & Investment Committee (IC) Deal-Room Diligence Suite!
+ * Crossfoot v4.6.0 — Unified 24-Pillar Institutional M&A / QoE & Investment Committee (IC) Deal-Room Diligence Suite!
  *
- * Orchestrates ALL 23 deterministic Crossfoot financial verification engines in a single zero-upload pass:
+ * Orchestrates ALL 24 deterministic Crossfoot financial verification engines in a single zero-upload pass:
  *  1. Excel Formula AST & Structural Integrity Audit (6%)
  *  2. 3-Statement Integrated Model Audit (6%)
  *  3. Institutional DCF, Enterprise Value Bridge & Multiples Valuation Audit (5%)
  *  4. LBO / Debt Schedule, PIK Interest, Cash Sweep & Revolver Audit (5%)
  *  5. M&A Purchase Price Allocation (ASC 805 PPA / Goodwill & DTL) & EPS Accretion/Dilution Audit (5%)
- *  6. ASC 842 / IFRS 16 Lease Liability & Right-of-Use (ROU) Asset Amortization Audit (5%)
+ *  6. ASC 842 / IFRS 16 Lease Liability & Right-of-Use (ROU) Asset Amortization Audit (4%)
  *  7. ASC 606 / IFRS 15 Revenue Recognition, Deferred Revenue, RPO & Billings Waterfall Audit (5%)
  *  8. ASC 740 / IAS 12 Income Tax Provision, ETR Rate Reconciliation, DTA/DTL & NOL Audit (5%)
  *  9. ASC 718 / IFRS 2 Stock-Based Compensation, Black-Scholes Fair Value & Vesting Audit (4%)
@@ -15,16 +15,17 @@
  * 11. ASC 330 / IAS 2 Inventory Valuation (FIFO/LIFO/Weighted-Avg), LIFO Reserve, LCNRV & COGS Rollforward Audit (4%)
  * 12. ASC 326 / IFRS 9 CECL Allowance for Credit Losses, AR Aging Loss-Matrix & Net AR Audit (4%)
  * 13. ASC 715 / IAS 19 Defined Benefit Pension & OPEB PBO, Plan Assets, Funded Status, NPBC & 10% Corridor Audit (4%)
- * 14. ASC 350-20 / IAS 36 Goodwill & Indefinite-Lived Intangibles Quantitative Impairment & Rollforward Audit (5%)
- * 15. ASC 815 / IFRS 9 Derivatives, Hedge Accounting Effectiveness (80%-125%), AOCI Rollforward & CVA/Netting Audit (5%)
- * 16. ASC 280 / IFRS 8 & ASU 2023-07 Segment Reporting, Eliminations, CODM Bridge, 75% Limit & Geographic Audit (5%)
- * 17. Multi-Currency ASC 830 / IAS 21 FX Translation & Constant-Currency Attribution Audit (4%)
- * 18. SaaS ARR Waterfall, Cohort Retention (NDR/GRR) & Unit Economics Audit (4%)
- * 19. Cap Table, Option Pool, SAFE/Convertible & ASC 260 Diluted EPS Audit (4%)
- * 20. CFO Working Capital Efficiency (DSO/DIO/DPO/CCC/NWC) & FCF/SaaS KPI Benchmarks (3%)
- * 21. Exact-Interval Bank Debt Covenant Compliance Certificate (3%)
- * 22. Forensic Benford's Law, Round-Number Plug Clustering & Log-MAD Outlier Screening (2%)
- * 23. Multi-Period YoY/QoQ Financial Variance Bridge & Top Drivers (3%)
+ * 14. ASC 350-20 / IAS 36 Goodwill & Indefinite-Lived Intangibles Quantitative Impairment & Rollforward Audit (4%)
+ * 15. ASC 815 / IFRS 9 Derivatives, Hedge Accounting Effectiveness (80%-125%), AOCI Rollforward & CVA/Netting Audit (4%)
+ * 16. ASC 280 / IFRS 8 & ASU 2023-07 Segment Reporting, Eliminations, CODM Bridge, 75% Limit & Geographic Audit (4%)
+ * 17. ASC 410/420/450/460 & IAS 37 ARO, Restructuring Reserves, Warranties & Legal Contingencies Audit (4%)
+ * 18. Multi-Currency ASC 830 / IAS 21 FX Translation & Constant-Currency Attribution Audit (4%)
+ * 19. SaaS ARR Waterfall, Cohort Retention (NDR/GRR) & Unit Economics Audit (4%)
+ * 20. Cap Table, Option Pool, SAFE/Convertible & ASC 260 Diluted EPS Audit (4%)
+ * 21. CFO Working Capital Efficiency (DSO/DIO/DPO/CCC/NWC) & FCF/SaaS KPI Benchmarks (3%)
+ * 22. Exact-Interval Bank Debt Covenant Compliance Certificate (3%)
+ * 23. Forensic Benford's Law, Round-Number Plug Clustering & Log-MAD Outlier Screening (2%)
+ * 24. Multi-Period YoY/QoQ Financial Variance Bridge & Top Drivers (3%)
  * (Total weights = 100%!)
  *
  * Produces:
@@ -68,6 +69,7 @@ import { runPensionAudit, type PensionAuditReport } from "./pensionAudit.ts";
 import { runGoodwillAudit, type GoodwillAuditReport } from "./goodwillAudit.ts";
 import { parsePureTemporalPeriod, runHedgeAudit, type HedgeAuditReport } from "./hedgeAudit.ts";
 import { runSegmentAudit, type SegmentAuditReport } from "./segmentAudit.ts";
+import { runProvisionAudit, type ProvisionAuditReport } from "./provisionAudit.ts";
 
 export type DiligencePillarId =
   | "EXCEL_AST"
@@ -86,6 +88,7 @@ export type DiligencePillarId =
   | "GOODWILL_ASC350"
   | "HEDGE_ASC815"
   | "SEGMENT_ASC280"
+  | "PROVISIONS_ASC410"
   | "FX_TRANSLATION"
   | "SAAS_COHORT"
   | "CAP_TABLE"
@@ -155,6 +158,7 @@ export interface DealRoomDiligenceReport {
   goodwillAudit?: GoodwillAuditReport;
   hedgeAudit?: HedgeAuditReport;
   segmentAudit?: SegmentAuditReport;
+  provisionAudit?: ProvisionAuditReport;
   fx?: FxTranslationAuditReport;
   saas?: SaasCohortAuditReport;
   capTable?: CapTableAuditReport;
@@ -194,7 +198,7 @@ function priorityRank(p: RedFlagPriority): number {
 }
 
 /**
- * Execute the full 23-pillar Crossfoot Institutional IC Deal-Room Diligence Suite.
+ * Execute the full 24-pillar Crossfoot Institutional IC Deal-Room Diligence Suite.
  */
 export function runExecutiveDiligenceSuite(
   input: {
@@ -606,7 +610,7 @@ export function runExecutiveDiligenceSuite(
       name: "ASC 842 / IFRS 16 Leases",
       status: leaseAudit.overallStatus,
       score: lScore,
-      weight: 5,
+      weight: 4,
       passCount: leaseAudit.passCount,
       warningCount: leaseAudit.warningCount,
       failCount: leaseAudit.failCount,
@@ -638,7 +642,7 @@ export function runExecutiveDiligenceSuite(
       name: "ASC 842 / IFRS 16 Leases",
       status: "NOT_APPLICABLE",
       score: null,
-      weight: 5,
+      weight: 4,
       passCount: 0,
       warningCount: 0,
       failCount: 0,
@@ -1138,7 +1142,7 @@ export function runExecutiveDiligenceSuite(
       name: "ASC 350 / IAS 36 Goodwill Impairment",
       status: goodwillAudit.overallStatus,
       score: gwScore,
-      weight: 5,
+      weight: 4,
       passCount: goodwillAudit.passCount,
       warningCount: goodwillAudit.warningCount,
       failCount: goodwillAudit.failCount,
@@ -1173,7 +1177,7 @@ export function runExecutiveDiligenceSuite(
       name: "ASC 350 / IAS 36 Goodwill Impairment",
       status: "NOT_APPLICABLE",
       score: null,
-      weight: 5,
+      weight: 4,
       passCount: 0,
       warningCount: 0,
       failCount: 0,
@@ -1238,7 +1242,7 @@ export function runExecutiveDiligenceSuite(
       name: "ASC 815 / IFRS 9 Derivatives & Hedges",
       status: hedgeAudit.overallStatus,
       score: hScore,
-      weight: 5,
+      weight: 4,
       passCount: hedgeAudit.passCount,
       warningCount: hedgeAudit.warningCount,
       failCount: hedgeAudit.failCount,
@@ -1273,7 +1277,7 @@ export function runExecutiveDiligenceSuite(
       name: "ASC 815 / IFRS 9 Derivatives & Hedges",
       status: "NOT_APPLICABLE",
       score: null,
-      weight: 5,
+      weight: 4,
       passCount: 0,
       warningCount: 0,
       failCount: 0,
@@ -1308,7 +1312,7 @@ export function runExecutiveDiligenceSuite(
       name: "ASC 280 / IFRS 8 Segment Reporting",
       status: segmentAudit.overallStatus,
       score: segScore,
-      weight: 5,
+      weight: 4,
       passCount: segmentAudit.passCount,
       warningCount: segmentAudit.warningCount,
       failCount: segmentAudit.failCount,
@@ -1342,7 +1346,7 @@ export function runExecutiveDiligenceSuite(
       name: "ASC 280 / IFRS 8 Segment Reporting",
       status: "NOT_APPLICABLE",
       score: null,
-      weight: 5,
+      weight: 4,
       passCount: 0,
       warningCount: 0,
       failCount: 0,
@@ -1350,7 +1354,124 @@ export function runExecutiveDiligenceSuite(
     });
   }
 
-  // ── Pillar 17: Multi-Currency ASC 830 FX & Constant-Currency Audit (Weight 4) ──
+  // ── Pillar 17: ASC 410/420/450/460 & IAS 37 ARO, Restructuring, Warranty & Contingencies Audit (Weight 4) ──
+  const provisionAudit = runProvisionAudit(input, { materiality: safeMateriality });
+  if (provisionAudit.overallStatus !== "INCOMPLETE") {
+    for (const w of provisionAudit.warnings) addWarning(w);
+    // Expected-value-gated cascading downgrade: if a reserve rollforward breaks, avoid double-CRITICAL on derived Opening Carryforward!
+    const failedProvRfExpByKey = new Map<string, number>();
+    for (const c of provisionAudit.checks) {
+      if (c.status === "FAIL" && c.period && c.title.includes("Rollforward Break") && c.expectedValue !== undefined) {
+        failedProvRfExpByKey.set(`${c.sheet}\0${c.kind}\0${c.period}`, c.expectedValue);
+      }
+    }
+    const provSnapsBySheetGran = new Map<string, Array<{ sheet: string; period: string; seq: number }>>();
+    for (const s of provisionAudit.schedule) {
+      const parsed = parsePureTemporalPeriod(s.period);
+      if (!parsed) continue;
+      const gk = `${s.sheet}\0${parsed.granularity}`;
+      let arr = provSnapsBySheetGran.get(gk);
+      if (!arr) {
+        arr = [];
+        provSnapsBySheetGran.set(gk, arr);
+      }
+      arr.push({ sheet: s.sheet, period: s.period, seq: parsed.seq });
+    }
+    const prevExpByNextKey = new Map<string, number>();
+    for (const [, arr] of provSnapsBySheetGran.entries()) {
+      arr.sort((a, b) => a.seq - b.seq);
+      for (let i = 0; i < arr.length - 1; i++) {
+        if (arr[i + 1]!.seq !== arr[i]!.seq + 1) continue;
+        for (const k of [
+          "PROV_ARO_ROLLFORWARD_PROOF",
+          "PROV_RESTRUCTURING_ROLLFORWARD_PROOF",
+          "PROV_WARRANTY_ROLLFORWARD_PROOF",
+          "PROV_CONTINGENCY_RANGE_PROOF",
+        ]) {
+          const expEnd = failedProvRfExpByKey.get(`${arr[i]!.sheet}\0${k}\0${arr[i]!.period}`);
+          if (expEnd !== undefined) {
+            prevExpByNextKey.set(`${arr[i + 1]!.sheet}\0${k}\0${arr[i + 1]!.period}`, expEnd);
+          }
+        }
+      }
+    }
+    // RT36-09: Expected-value-gated cascading downgrade across Opening Carryforward, ARO Current/Non-Current Split & Unaccrued Exposure!
+    const provSnapBySheetPeriod = new Map<string, (typeof provisionAudit.schedule)[number]>();
+    for (const s of provisionAudit.schedule) {
+      const k = `${s.sheet}\0${s.period}`;
+      if (!provSnapBySheetPeriod.has(k)) provSnapBySheetPeriod.set(k, s);
+    }
+    const isCascadingProvDerived = (c: (typeof provisionAudit.checks)[number]) => {
+      if (c.status !== "FAIL" || !c.period) return false;
+      if (c.title.includes("Opening Carryforward Break")) {
+        const prevExp = prevExpByNextKey.get(`${c.sheet}\0${c.kind}\0${c.period}`);
+        return prevExp !== undefined && c.actualValue !== undefined && Math.abs(c.actualValue - prevExp) <= Math.max(0.5, Math.abs(prevExp) * 1e-4);
+      }
+      if (c.title.includes("ARO Current / Non-Current Split Break")) {
+        const expEnd = failedProvRfExpByKey.get(`${c.sheet}\0PROV_ARO_ROLLFORWARD_PROOF\0${c.period}`);
+        return expEnd !== undefined && c.expectedValue !== undefined && Math.abs(c.expectedValue - expEnd) <= Math.max(0.5, Math.abs(expEnd) * 1e-4);
+      }
+      if (c.title.includes("Unaccrued Reasonably Possible Exposure Break")) {
+        const expEnd = failedProvRfExpByKey.get(`${c.sheet}\0PROV_CONTINGENCY_RANGE_PROOF\0${c.period}`);
+        const snap = provSnapBySheetPeriod.get(`${c.sheet}\0${c.period}`);
+        if (expEnd !== undefined && snap?.lossRangeHigh !== undefined && c.actualValue !== undefined) {
+          const expUnaccAtRf = Math.max(0, snap.lossRangeHigh - expEnd);
+          return Math.abs(c.actualValue - expUnaccAtRf) <= Math.max(0.5, Math.abs(expUnaccAtRf) * 1e-4);
+        }
+      }
+      return false;
+    };
+    const distinctProvFails = provisionAudit.checks.filter((c) => c.status === "FAIL" && !isCascadingProvDerived(c));
+    const provScore = Math.max(0, Math.round(100 - distinctProvFails.length * 24 - provisionAudit.warningCount * 8));
+    pillars.push({
+      id: "PROVISIONS_ASC410",
+      name: "ASC 410/450 ARO & Provisions",
+      status: provisionAudit.overallStatus,
+      score: provScore,
+      weight: 4,
+      passCount: provisionAudit.passCount,
+      warningCount: provisionAudit.warningCount,
+      failCount: provisionAudit.failCount,
+      headline: `${provisionAudit.metrics.standardLabel} (${provisionAudit.metrics.periodCount} periods): ${provisionAudit.passCount} Pass · ${provisionAudit.warningCount} Warn · ${provisionAudit.failCount} Fail`,
+    });
+    for (const c of provisionAudit.checks) {
+      if (c.status === "FAIL") {
+        const isDerived = isCascadingProvDerived(c);
+        const isCriticalPrimary =
+          !isDerived &&
+          (c.kind === "PROV_ARO_ROLLFORWARD_PROOF" ||
+            c.kind === "PROV_RESTRUCTURING_ROLLFORWARD_PROOF" ||
+            c.kind === "PROV_WARRANTY_ROLLFORWARD_PROOF" ||
+            c.kind === "PROV_CONTINGENCY_RANGE_PROOF" ||
+            c.kind === "PROV_EVAL_ERROR");
+        pushFlag(
+          "PROVISIONS_ASC410",
+          "ASC 410/450 ARO & Provisions",
+          isCriticalPrimary ? "CRITICAL" : "HIGH",
+          "RED",
+          c.title,
+          c.detail,
+          c.refs,
+        );
+      } else if (c.status === "WARNING") {
+        pushFlag("PROVISIONS_ASC410", "ASC 410/450 ARO & Provisions", "MEDIUM", "AMBER", c.title, c.detail, c.refs);
+      }
+    }
+  } else {
+    pillars.push({
+      id: "PROVISIONS_ASC410",
+      name: "ASC 410/450 ARO & Provisions",
+      status: "NOT_APPLICABLE",
+      score: null,
+      weight: 4,
+      passCount: 0,
+      warningCount: 0,
+      failCount: 0,
+      headline: "No ASC 410 ARO, ASC 420 restructuring, ASC 460 warranty, or ASC 450 legal contingency schedule detected.",
+    });
+  }
+
+  // ── Pillar 18: Multi-Currency ASC 830 FX & Constant-Currency Audit (Weight 4) ──
   const fxMat =
     safeMateriality !== undefined
       ? safeMateriality
@@ -1690,7 +1811,7 @@ export function runExecutiveDiligenceSuite(
     const weightedSum = applicable.reduce((acc, p) => acc + p.score! * p.weight, 0);
     compositeScore = Math.round(weightedSum / totalWeight);
   } else {
-    addWarning("Insufficient financial data across all 23 diligence pillars to compute a Deal-Room score.");
+    addWarning("Insufficient financial data across all 24 diligence pillars to compute a Deal-Room score.");
   }
 
   // Sort Red-Flag Register by Priority (CRITICAL -> HIGH -> MEDIUM -> INFO) THEN assign sequential IDs RF-1..N (RT20-18)!
@@ -1747,6 +1868,7 @@ export function runExecutiveDiligenceSuite(
     goodwillAudit,
     hedgeAudit,
     segmentAudit,
+    provisionAudit,
     fx,
     saas,
     capTable,
@@ -1780,7 +1902,7 @@ export function buildDealRoomMemoMarkdown(
   lines.push(``);
 
   lines.push(
-    `## 23-Pillar Diligence Scorecard`,
+    `## 24-Pillar Diligence Scorecard`,
     ``,
     `| Pillar | Status | Score | Weight | Pass | Warn | Fail | Summary |`,
     `| --- | :---: | ---: | ---: | ---: | ---: | ---: | --- |`,
