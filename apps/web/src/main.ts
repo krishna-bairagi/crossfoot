@@ -4547,14 +4547,11 @@ function wireSensitivityPanelEvents(): void {
   });
 }
 
-// ── v2.3.0: Interactive Bank Debt Covenant Compliance & Headroom Drawer (RT13-06 & RT13-07 hardened!) ──
+// ── v2.3.0: Interactive Bank Debt Covenant Compliance & Headroom Drawer (RT13-06, RT13-07 & Chrome in-place DOM update!) ──
 function recomputeAndRenderCovenantsPanel(): void {
   if (!state.pdfModel) return;
   const grid = document.getElementById("covenants-grid");
-  const focusedCovId =
-    grid && document.activeElement instanceof HTMLInputElement && grid.contains(document.activeElement)
-      ? document.activeElement.dataset["covId"] ?? null
-      : null;
+  if (!grid) return;
 
   // RT13-06: Apply active tableScaleOverrides & roundingMode before covenant evaluation!
   const effectivePdf = applyTableScaleOverrides(state.pdfModel, state.tableScaleOverrides, state.roundingMode);
@@ -4565,50 +4562,101 @@ function recomputeAndRenderCovenantsPanel(): void {
   state.covenantReport = covReport;
 
   const summaryEl = document.getElementById("cov-summary");
-  if (!grid) return;
-  clearChildren(grid);
-
   if (summaryEl) {
     summaryEl.textContent = `${covReport.overallStatus} · ${covReport.passCount} Pass · ${covReport.breachCount} Breach · ${covReport.ambiguousCount} Review · ${covReport.insufficientCount} N/A`;
   }
 
-  for (const check of covReport.checks) {
-    const def = state.covenantDefinitions.find((d) => d.id === check.id);
-    const card = el("div", `cov-card cov-${check.status}`);
+  // Check if cards for the exact same covenant IDs already exist -> update IN-PLACE (zero focus loss & zero Chromium removeChild-on-blur re-entry!)
+  const existingCards = Array.from(grid.querySelectorAll<HTMLElement>(".cov-card[data-cov-card-id]"));
+  const canUpdateInPlace =
+    existingCards.length === covReport.checks.length &&
+    covReport.checks.every((c, idx) => existingCards[idx]?.dataset["covCardId"] === c.id);
 
-    const head = el("div", "cov-card-head");
-    head.appendChild(el("span", "cov-name", check.name));
+  if (!canUpdateInPlace) {
+    clearChildren(grid);
+  }
+
+  for (let idx = 0; idx < covReport.checks.length; idx++) {
+    const check = covReport.checks[idx]!;
+    const def = state.covenantDefinitions.find((d) => d.id === check.id);
     const pillCls =
       check.status === "PASS"
         ? "sev-pill sev-pill-GREEN"
         : check.status === "BREACH"
           ? "sev-pill sev-pill-RED"
           : "sev-pill sev-pill-AMBER";
-    head.appendChild(el("span", pillCls, check.status.replace(/_/g, " ")));
+    const fmtMetric = (v: number | undefined) => {
+      if (v === undefined || !Number.isFinite(v)) return "N/A";
+      if (check.unit === "x") return `${v.toFixed(2)}x`;
+      if (check.unit === "%") return `${v.toFixed(2)}%`;
+      const sign = v < 0 ? "-" : "";
+      const abs = Math.abs(v);
+      return abs >= 1_000_000
+        ? `${sign}$${(abs / 1_000_000).toFixed(2)}M`
+        : `${sign}$${Math.round(abs).toLocaleString("en-US")}`;
+    };
+    const actualStr = `Actual: ${fmtMetric(check.actualValue)}`;
+    const headStr =
+      check.headroom !== undefined
+        ? `Headroom: ${check.headroom >= 0 ? "+" : ""}${fmtMetric(check.headroom)}`
+        : "Headroom: —";
+
+    if (canUpdateInPlace) {
+      const card = existingCards[idx]!;
+      card.className = `cov-card cov-${check.status}`;
+      const pill = card.querySelector<HTMLElement>(".cov-status-pill");
+      if (pill) {
+        pill.className = `cov-status-pill ${pillCls}`;
+        pill.textContent = check.status.replace(/_/g, " ");
+      }
+      const perSpan = card.querySelector<HTMLElement>(".cov-period-lbl");
+      if (perSpan && def) perSpan.textContent = `Limit (${check.period}): ${def.operator} `;
+      const inp = card.querySelector<HTMLInputElement>("input[data-cov-id]");
+      if (inp && def && document.activeElement !== inp) {
+        inp.value = String(def.threshold);
+      }
+      const actEl = card.querySelector<HTMLElement>(".cov-actual-span");
+      if (actEl) actEl.textContent = actualStr;
+      const headEl = card.querySelector<HTMLElement>(".cov-headroom-span");
+      if (headEl) headEl.textContent = headStr;
+      const detEl = card.querySelector<HTMLElement>(".cov-detail");
+      if (detEl) detEl.textContent = check.detail;
+      continue;
+    }
+
+    const card = el("div", `cov-card cov-${check.status}`);
+    card.dataset["covCardId"] = check.id;
+
+    const head = el("div", "cov-card-head");
+    head.appendChild(el("span", "cov-name", check.name));
+    head.appendChild(el("span", `cov-status-pill ${pillCls}`, check.status.replace(/_/g, " ")));
     card.appendChild(head);
 
     if (def) {
       const limitRow = el("label", "cov-limit-row");
-      limitRow.appendChild(document.createTextNode(`Limit (${check.period}): ${def.operator} `));
+      limitRow.appendChild(el("span", "cov-period-lbl", `Limit (${check.period}): ${def.operator} `));
       const inp = el("input", "cov-threshold-input") as HTMLInputElement;
       inp.type = "number";
       inp.step = def.unit === "$" ? "100000" : def.unit === "%" ? "1" : "0.25";
       inp.value = String(def.threshold);
       inp.dataset["covId"] = def.id;
       inp.setAttribute("aria-label", `${def.name} threshold`);
+      const covId = def.id;
       inp.addEventListener("change", () => {
+        const curDef = state.covenantDefinitions.find((d) => d.id === covId);
+        if (!curDef) return;
         const raw = inp.value.trim();
         // RT13-07: Reject blank input (would coerce to 0!) and >= 1e15 values!
         if (!raw) {
-          inp.value = String(def.threshold);
+          inp.value = String(curDef.threshold);
           return;
         }
         const nextVal = Number(raw);
         if (!Number.isFinite(nextVal) || Math.abs(nextVal) >= MAX_COVENANT_THRESHOLD_ABS) {
-          inp.value = String(def.threshold);
+          inp.value = String(curDef.threshold);
           return;
         }
-        def.threshold = nextVal;
+        curDef.threshold = nextVal;
         recomputeAndRenderCovenantsPanel();
       });
       limitRow.appendChild(inp);
@@ -4616,32 +4664,13 @@ function recomputeAndRenderCovenantsPanel(): void {
       card.appendChild(limitRow);
     }
 
-    const fmtMetric = (v: number | undefined) => {
-      if (v === undefined || !Number.isFinite(v)) return "N/A";
-      if (check.unit === "x") return `${v.toFixed(2)}x`;
-      if (check.unit === "%") return `${v.toFixed(2)}%`;
-      const sign = v < 0 ? "-" : "";
-      const abs = Math.abs(v);
-      return abs >= 1_000_000 ? `${sign}$${(abs / 1_000_000).toFixed(2)}M` : `${sign}$${Math.round(abs).toLocaleString("en-US")}`;
-    };
-
     const metricsRow = el("div", "cov-metrics-row");
-    metricsRow.appendChild(el("span", undefined, `Actual: ${fmtMetric(check.actualValue)}`));
-    const headStr =
-      check.headroom !== undefined
-        ? `Headroom: ${check.headroom >= 0 ? "+" : ""}${fmtMetric(check.headroom)}`
-        : "Headroom: —";
-    metricsRow.appendChild(el("span", undefined, headStr));
+    metricsRow.appendChild(el("span", "cov-actual-span", actualStr));
+    metricsRow.appendChild(el("span", "cov-headroom-span", headStr));
     card.appendChild(metricsRow);
 
     card.appendChild(el("div", "cov-detail", check.detail));
     grid.appendChild(card);
-  }
-
-  // RT13-07: Restore keyboard focus to the edited threshold input instead of dropping to document.body!
-  if (focusedCovId) {
-    const restored = grid.querySelector<HTMLInputElement>(`input[data-cov-id="${cssEscapeSafe(focusedCovId)}"]`);
-    restored?.focus();
   }
 }
 

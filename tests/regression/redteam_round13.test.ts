@@ -278,10 +278,10 @@ describe("Crossfoot Round 13 Red-Team Regression Suite (RT13-01 .. RT13-19)", ()
     const certWb = await parseXlsxBytes(exportCovenantCertificateXlsx(covLow), "neg.xlsx");
     expect(String(certWb.sheets[0]!.cells.get("G5")!.cachedValue)).toBe("-$500,000");
 
-    // RT13-06 & RT13-07: Web Studio uses applyTableScaleOverrides & rejects blank/1e15 threshold inputs + restores focus
+    // RT13-06 & RT13-07: Web Studio uses applyTableScaleOverrides & rejects blank/1e15 threshold inputs + updates cards in-place
     const mainTs = readFileSync(join(import.meta.dir, "../../apps/web/src/main.ts"), "utf-8");
     expect(mainTs).toContain("applyTableScaleOverrides(state.pdfModel, state.tableScaleOverrides, state.roundingMode)");
     expect(mainTs).toContain("MAX_COVENANT_THRESHOLD_ABS");
-    expect(mainTs).toContain('input[data-cov-id=');
+    expect(mainTs).toContain("canUpdateInPlace");
   });
 });
