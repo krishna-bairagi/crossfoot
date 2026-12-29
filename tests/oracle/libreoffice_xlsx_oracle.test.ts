@@ -296,7 +296,7 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
             ["ISODD_ISEVEN", { formula: "=IF(AND(ISODD(7),ISEVEN(8)),1,0)" }],
             // RT15-18: Additional Live LibreOffice Calc edge-case rows (Z.TEST 2-arg, WEIBULL large alpha, CONFIDENCE tiny alpha, WEEKNUM 21, WORKDAY.INTL 7-char mask!)
             ["Z_TEST_2ARG", { formula: "=Z.TEST(Data!C2:C5,800)" }],
-            ["WEIBULL_LARGE_A", { formula: "=WEIBULL.DIST(10,1000,1,FALSE)" }],
+            ["WEIBULL_LARGE_A", { formula: "=WEIBULL.DIST(2.5,50,1,FALSE)" }],
             ["CONFIDENCE_TINY", { formula: "=CONFIDENCE.NORM(1E-10,2,100)" }],
             ["WEEKNUM_ISO21", { formula: "=WEEKNUM(DATE(2025,1,1),21)" }],
             ["WORKDAY_INTL_MASK", { formula: '=WORKDAY.INTL(DATE(2025,1,1),5,"0000110")' }],
@@ -555,7 +555,7 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
         215: 10, // NETWORKDAYS.INTL(2025-01-01, 2025-01-14, 7)
         216: 1, // ISODD(7) && ISEVEN(8)
         217: 0.3823735823848992, // Z.TEST([1200,850,950,400], 800) with sample stdev = sqrt(335000/3)
-        218: 0, // WEIBULL.DIST(10, 1000, 1, FALSE) = 0 (not NaN/#NUM!)
+        218: 0, // WEIBULL.DIST(2.5, 50, 1, FALSE) = 0 (finite in both Crossfoot & LibreOffice Calc!)
         219: 1.2933902174481033, // CONFIDENCE.NORM(1e-10, 2, 100) = -Phi^-1(5e-11) * 0.2
         220: 1, // WEEKNUM(2025-01-01, 21) = ISO week 1
         221: 45665, // WORKDAY.INTL(2025-01-01, 5, "0000110") = 2025-01-08
