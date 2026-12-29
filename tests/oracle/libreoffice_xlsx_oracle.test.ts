@@ -1144,7 +1144,7 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
         487: 2.48, // EUROCONVERT(100, "LUF", "EUR")
         488: 4034, // EUROCONVERT(100, "EUR", "BEF")
         489: 16639, // EUROCONVERT(100, "EUR", "ESP")
-        490: 20048, // EUROCONVERT(100, "EUR", "PTE")
+        490: 20048.2, // EUROCONVERT(100, "EUR", "PTE") (calcDecimals=2 per Excel & Live Calc!)
         491: 34075, // EUROCONVERT(100, "EUR", "GRD")
         492: 0.5, // YEARFRAC(2025-01-01, 2025-07-01, 0)
         493: 181 / 360, // YEARFRAC(2025-01-01, 2025-07-01, 2)

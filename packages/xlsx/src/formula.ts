@@ -13580,9 +13580,10 @@ const EMU_EURO_RATES: Record<string, { rate: number; calcDecimals: number }> = {
   ITL: { rate: 1936.27, calcDecimals: 0 },
   NLG: { rate: 2.20371, calcDecimals: 2 },
   ATS: { rate: 13.7603, calcDecimals: 2 },
-  PTE: { rate: 200.482, calcDecimals: 0 },
+  // Verified against LIVE LibreOffice Calc CI #52578033528: PTE & GRD have 2 display decimals (only BEF/LUF/ESP/ITL have 0)!
+  PTE: { rate: 200.482, calcDecimals: 2 },
   FIM: { rate: 5.94573, calcDecimals: 2 },
-  GRD: { rate: 340.75, calcDecimals: 0 },
+  GRD: { rate: 340.75, calcDecimals: 2 },
   SIT: { rate: 239.64, calcDecimals: 2 },
   CYP: { rate: 0.585274, calcDecimals: 2 },
   MTL: { rate: 0.4293, calcDecimals: 2 },
