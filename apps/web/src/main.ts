@@ -33,6 +33,7 @@ import {
   buildOfflineReviewerHtml,
   buildPdfDiffMarkdown,
   buildRevRecAuditMemoMarkdown,
+  buildTaxProvisionMemoMarkdown,
   buildSaasAuditMemoMarkdown,
   buildSignOffLedgerCsv,
   buildValuationMemoMarkdown,
@@ -67,6 +68,7 @@ import {
   runLeaseAudit,
   runMergerModelAudit,
   runRevRecAudit,
+  runTaxProvisionAudit,
   runSaasCohortAudit,
   runThreeStatementModelAudit,
   runValuationAudit,
@@ -93,6 +95,7 @@ import {
   type PdfExtractionResult,
   type PeriodVarianceBridgeReport,
   type RevRecAuditReport,
+  type TaxProvisionAuditReport,
   type ReviewerSignOff,
   type RoundingMode,
   type SaasCohortAuditReport,
@@ -121,6 +124,7 @@ import {
   exportModelDiffXlsx,
   exportPdfDiffXlsx,
   exportRevRecAuditXlsx,
+  exportTaxProvisionAuditXlsx,
   exportSaasCohortAuditXlsx,
   exportSensitivityXlsx,
   exportSurgicalAuditedXlsx,
@@ -238,6 +242,7 @@ interface StudioState {
   mergerReport: MergerAuditReport | null;
   leaseReport: LeaseAuditReport | null;
   revRecReport: RevRecAuditReport | null;
+  taxReport: TaxProvisionAuditReport | null;
   dealRoomReport: DealRoomDiligenceReport | null;
   activeExcelRiskKind: string | null;
   excelRiskCursor: number;
@@ -298,6 +303,7 @@ const state: StudioState = {
   mergerReport: null,
   leaseReport: null,
   revRecReport: null,
+  taxReport: null,
   dealRoomReport: null,
   activeExcelRiskKind: null,
   excelRiskCursor: 0,
@@ -1421,6 +1427,12 @@ function recomputeReportAndRender(): void {
     recomputeAndRenderRevRecPanel();
   } else {
     state.revRecReport = null;
+  }
+  const taxPanel = document.getElementById("tax-panel");
+  if (taxPanel && !taxPanel.classList.contains("hidden")) {
+    recomputeAndRenderTaxPanel();
+  } else {
+    state.taxReport = null;
   }
   const drPanel = document.getElementById("dealroom-panel");
   if (drPanel && !drPanel.classList.contains("hidden")) {
@@ -4163,6 +4175,7 @@ function wireEvents(): void {
   wireMergerPanelEvents();
   wireLeasePanelEvents();
   wireRevRecPanelEvents();
+  wireTaxPanelEvents();
   wireDealRoomPanelEvents();
   wireManualSnipDrag();
 }
@@ -4185,6 +4198,7 @@ function resetSensitivityAndRiskUi(): void {
   state.mergerReport = null;
   state.leaseReport = null;
   state.revRecReport = null;
+  state.taxReport = null;
   state.dealRoomReport = null;
   lastSensWorkbookFileName = "";
   const sensPanel = document.getElementById("sensitivity-panel");
@@ -4230,6 +4244,8 @@ function resetSensitivityAndRiskUi(): void {
   document.getElementById("open-lease-btn")?.setAttribute("aria-expanded", "false");
   document.getElementById("revrec-panel")?.classList.add("hidden");
   document.getElementById("open-revrec-btn")?.setAttribute("aria-expanded", "false");
+  document.getElementById("tax-panel")?.classList.add("hidden");
+  document.getElementById("open-tax-btn")?.setAttribute("aria-expanded", "false");
   document.getElementById("dealroom-panel")?.classList.add("hidden");
   document.getElementById("open-dealroom-btn")?.setAttribute("aria-expanded", "false");
   clearSensitivityOutputsDom();
@@ -7299,6 +7315,214 @@ function wireRevRecPanelEvents(): void {
       }, 2000);
     } catch {
       showErrorBanner("Clipboard write blocked by browser — download RevRec Audit .xlsx instead.");
+    }
+  });
+}
+
+// ── v3.7.0: Interactive ASC 740 / IAS 12 Income Tax Provision, ETR & DTA/NOL Audit Drawer (ZERO innerHTML!) ──
+function recomputeAndRenderTaxPanel(): void {
+  if (!state.pdfModel && !state.xlsxModel) return;
+  const matDollars = Number(state.materialityMicro) / Number(DECIMAL_SCALE);
+  const report = runTaxProvisionAudit(
+    { xlsxModel: state.xlsxModel ?? undefined, pdfModel: state.pdfModel ?? undefined },
+    { materiality: state.materialityMicro > 0n ? matDollars : undefined },
+  );
+  state.taxReport = report;
+
+  const summaryEl = document.getElementById("tax-summary");
+  const grid = document.getElementById("tax-summary-grid");
+  const tbody = document.getElementById("tax-checks-tbody");
+  const expBtn = document.getElementById("tax-export-xlsx-btn") as HTMLButtonElement | null;
+  const copyBtn = document.getElementById("tax-copy-md-btn") as HTMLButtonElement | null;
+  if (expBtn) expBtn.disabled = report.overallStatus === "INCOMPLETE";
+  if (copyBtn) copyBtn.disabled = report.overallStatus === "INCOMPLETE";
+
+  if (summaryEl) {
+    summaryEl.textContent =
+      report.overallStatus === "INCOMPLETE"
+        ? report.warnings[0] ?? "Load an ASC 740 / IAS 12 tax provision, ETR reconciliation, DTA/DTL, or NOL workbook."
+        : `${report.currency} · ${report.overallStatus} · ${report.metrics.standardLabel} · ${report.passCount} Pass · ${report.warningCount} Warn · ${report.failCount} Fail`;
+  }
+
+  if (grid) {
+    clearChildren(grid);
+    const sym = report.currency === "EUR" ? "€" : report.currency === "GBP" ? "£" : "$";
+    const fmtM = (v?: number) => {
+      if (v === undefined) return "—";
+      const abs = Math.abs(v);
+      if (abs < 0.005) return `${sym}0.00`;
+      const sign = v < 0 ? "-" : "";
+      if (abs < 1000) return `${sign}${sym}${abs.toFixed(2)}`;
+      return `${sign}${sym}${Math.round(abs).toLocaleString("en-US")}`;
+    };
+    const fmtP = (v?: number) => (v !== undefined ? `${(v * 100).toFixed(2)}%` : "—");
+    const m = report.metrics;
+    const cards: Array<{ name: string; status: "PASS" | "BREACH" | "AMBIGUOUS_ROUNDING"; badge: string; lines: string[] }> = [];
+
+    if (report.checks.some((c) => c.kind === "TAX_EVAL_ERROR")) {
+      const errCount = report.checks.filter((c) => c.kind === "TAX_EVAL_ERROR").length;
+      cards.push({
+        name: "Formula Evaluation Errors",
+        status: "BREACH",
+        badge: "BREAK",
+        lines: [`${errCount} cell(s) evaluated to Excel error — sign-off halted.`],
+      });
+    }
+    if (m.latestTotalTaxProvision !== undefined || m.latestEffectiveTaxRatePct !== undefined) {
+      const provKinds = new Set(["TOTAL_TAX_PROVISION_SUM", "EFFECTIVE_TAX_RATE_PROOF", "STATUTORY_TO_ETR_RATE_REC"]);
+      const fail = report.checks.some((c) => provKinds.has(c.kind) && c.status === "FAIL");
+      const warn = !fail && report.checks.some((c) => provKinds.has(c.kind) && c.status === "WARNING");
+      cards.push({
+        name: `Tax Provision & ETR (${m.latestPeriod ?? `${m.periodCount}p`})`,
+        status: fail ? "BREACH" : warn ? "AMBIGUOUS_ROUNDING" : "PASS",
+        badge: fail ? "BREAK" : warn ? "REVIEW" : "TIED",
+        lines: [
+          `Pre-Tax Income (EBT): ${fmtM(m.latestPreTaxIncome)}`,
+          `Total Tax Provision: ${fmtM(m.latestTotalTaxProvision)} (Cur ${fmtM(m.latestCurrentTax)} · Def ${fmtM(m.latestDeferredTax)})`,
+          `Effective / Statutory Rate: ${fmtP(m.latestEffectiveTaxRatePct)} / ${fmtP(m.latestStatutoryRatePct)}`,
+        ],
+      });
+    }
+    if (m.latestGrossDta !== undefined || m.latestNetDtaDtl !== undefined) {
+      const dtaKinds = new Set(["DTA_VALUATION_ALLOWANCE_NET_PROOF", "DEFERRED_TAX_ROLLFORWARD"]);
+      const fail = report.checks.some((c) => dtaKinds.has(c.kind) && c.status === "FAIL");
+      const warn = !fail && report.checks.some((c) => dtaKinds.has(c.kind) && c.status === "WARNING");
+      cards.push({
+        name: "DTA / Valuation Allowance & DTL",
+        status: fail ? "BREACH" : warn ? "AMBIGUOUS_ROUNDING" : "PASS",
+        badge: fail ? "BREAK" : warn ? "REVIEW" : "TIED",
+        lines: [
+          `Gross DTA / VA: ${fmtM(m.latestGrossDta)} / ${fmtM(m.latestValuationAllowance)}`,
+          `Net DTA / Gross DTL: ${fmtM(m.latestNetDta)} / ${fmtM(m.latestGrossDtl)}`,
+          `Ending Net DTA/(DTL): ${fmtM(m.latestNetDtaDtl)}`,
+        ],
+      });
+    }
+    if (m.latestEndingNol !== undefined || m.latestEndingUtb !== undefined) {
+      const nolKinds = new Set(["NOL_CARRYFORWARD_ROLLFORWARD", "FIN48_UTB_ROLLFORWARD"]);
+      const fail = report.checks.some((c) => nolKinds.has(c.kind) && c.status === "FAIL");
+      const warn = !fail && report.checks.some((c) => nolKinds.has(c.kind) && c.status === "WARNING");
+      cards.push({
+        name: "NOL Carryforwards & FIN 48 UTB",
+        status: fail ? "BREACH" : warn ? "AMBIGUOUS_ROUNDING" : "PASS",
+        badge: fail ? "BREAK" : warn ? "REVIEW" : "TIED",
+        lines: [
+          `Ending NOL Carryforward: ${fmtM(m.latestEndingNol)}`,
+          `Ending FIN 48 UTB: ${fmtM(m.latestEndingUtb)}`,
+        ],
+      });
+    }
+    for (const c of cards) {
+      const card = el("div", `cov-card cov-${c.status}`);
+      const head = el("div", "cov-card-head");
+      head.appendChild(el("span", "cov-name", c.name));
+      const pillClass =
+        c.status === "BREACH"
+          ? "sev-pill sev-pill-RED"
+          : c.status === "AMBIGUOUS_ROUNDING"
+            ? "sev-pill sev-pill-AMBER"
+            : "sev-pill sev-pill-GREEN";
+      head.appendChild(el("span", pillClass, c.badge));
+      card.appendChild(head);
+      for (const l of c.lines) card.appendChild(el("div", "cov-detail mono-sm", l));
+      grid.appendChild(card);
+    }
+    for (const w of report.warnings) grid.appendChild(el("div", "rollover-item", `⚠ ${w}`));
+  }
+
+  if (tbody) {
+    clearChildren(tbody);
+    if (report.checks.length === 0) {
+      const tr = el("tr");
+      const td = el("td", "mono-sm", "No ASC 740 / IAS 12 checks triggered for this workbook.");
+      td.colSpan = 6;
+      tr.appendChild(td);
+      tbody.appendChild(tr);
+      return;
+    }
+    for (const c of report.checks) {
+      const tr = el("tr");
+      tr.appendChild(el("td", "mono-sm", c.id));
+      const titleTd = el("td");
+      titleTd.appendChild(el("strong", undefined, c.title));
+      titleTd.appendChild(el("div", "mono-sm", c.detail));
+      tr.appendChild(titleTd);
+      tr.appendChild(el("td", "mono-sm", c.formattedExpected ?? "—"));
+      tr.appendChild(el("td", "mono-sm", c.formattedActual ?? "—"));
+      const refsTd = el("td", "mono-sm");
+      if (c.refs.length === 0) {
+        refsTd.textContent = "—";
+      } else {
+        for (const r of c.refs) {
+          const btn = el("button", "mini-btn", `${r.sheet}!${r.address}`);
+          btn.type = "button";
+          btn.addEventListener("click", () => jumpToWorkbookCell(r.sheet, r.address));
+          refsTd.appendChild(btn);
+        }
+      }
+      tr.appendChild(refsTd);
+      const pillCls =
+        c.status === "FAIL" ? "sev-pill sev-pill-RED" : c.status === "WARNING" ? "sev-pill sev-pill-AMBER" : "sev-pill sev-pill-GREEN";
+      const stTd = el("td");
+      stTd.appendChild(el("span", pillCls, c.status));
+      tr.appendChild(stTd);
+      tbody.appendChild(tr);
+    }
+  }
+}
+
+function wireTaxPanelEvents(): void {
+  const openBtn = document.getElementById("open-tax-btn");
+  const closeBtn = document.getElementById("close-tax-btn");
+  const panel = document.getElementById("tax-panel");
+  const exportXlsxBtn = document.getElementById("tax-export-xlsx-btn");
+  const copyMdBtn = document.getElementById("tax-copy-md-btn");
+  let copyTimer: ReturnType<typeof setTimeout> | null = null;
+
+  openBtn?.addEventListener("click", () => {
+    if (!panel || (!state.pdfModel && !state.xlsxModel)) return;
+    if (!panel.classList.contains("hidden")) {
+      panel.classList.add("hidden");
+      openBtn.setAttribute("aria-expanded", "false");
+      return;
+    }
+    panel.classList.remove("hidden");
+    openBtn.setAttribute("aria-expanded", "true");
+    recomputeAndRenderTaxPanel();
+    panel.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  });
+  closeBtn?.addEventListener("click", () => {
+    panel?.classList.add("hidden");
+    openBtn?.setAttribute("aria-expanded", "false");
+  });
+  exportXlsxBtn?.addEventListener("click", () => {
+    if (!state.taxReport) recomputeAndRenderTaxPanel();
+    if (!state.taxReport || state.taxReport.overallStatus === "INCOMPLETE") return;
+    try {
+      const bytes = exportTaxProvisionAuditXlsx(state.taxReport, state.engagement);
+      const base = state.taxReport.sourceName.replace(/[^A-Za-z0-9._-]+/g, "_").slice(0, 48);
+      triggerDownload(
+        bytes,
+        `Crossfoot_TaxASC740_${base}.xlsx`,
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      );
+    } catch (err) {
+      showErrorBanner(`Tax Audit .xlsx export failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  });
+  copyMdBtn?.addEventListener("click", async () => {
+    if (!state.taxReport) recomputeAndRenderTaxPanel();
+    if (!state.taxReport || state.taxReport.overallStatus === "INCOMPLETE") return;
+    const md = buildTaxProvisionMemoMarkdown(state.taxReport, state.engagement).replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, "?");
+    try {
+      await navigator.clipboard.writeText(md);
+      copyMdBtn.textContent = "Copied Memo ✓";
+      if (copyTimer) clearTimeout(copyTimer);
+      copyTimer = setTimeout(() => {
+        copyMdBtn.textContent = "Copy Tax Memo";
+      }, 2000);
+    } catch {
+      showErrorBanner("Clipboard write blocked by browser — download Tax Audit .xlsx instead.");
     }
   });
 }

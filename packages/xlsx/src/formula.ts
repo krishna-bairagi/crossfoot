@@ -537,7 +537,11 @@ export function parseFormulaAst(formula: string): { ast?: ExprNode; unsupportedR
       if (peek().kind === "LPAREN") {
         next();
         const args = parseArgListAfterOpenParen();
-        const fnName = tok.value.replace(/^(?:_xlfn\.(?:_xlws\.)?)?(?:org\.libreoffice\.)?/i, "").toUpperCase();
+        const fnName = normalizePricingAddinName(
+          tok.value
+            .replace(/^(?:_xlfn\.(?:_xlws\.)?)?(?:org\.libreoffice\.|com\.sun\.star\.sheet\.addin\.pricingfunctions\.)?/i, "")
+            .toUpperCase(),
+        );
         let node: ExprNode = { kind: "call", fn: fnName, args };
         // v3.5.0: Support chained immediate LAMBDA invocation `=LAMBDA(x, y, x+y)(3, 4)`!
         while (peek().kind === "LPAREN") {
@@ -11154,13 +11158,76 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     case "IMCOTH":
     case "IMASIN":
     case "IMACOS":
-    case "IMATAN": {
+    case "IMATAN":
+    case "IMASINH":
+    case "IMACOSH":
+    case "IMATANH": {
       if (args.length !== 1) return { status: "ERROR", errorCode: "#VALUE!" };
       const r0 = evaluateAst(args[0]!, ctx);
       if (r0.status !== "OK") return r0;
       const z = parseExcelComplex(r0.value);
       if (!z.ok) return { status: "ERROR", errorCode: z.errorCode };
       return evaluateExtendedComplexUnary(fn, z.re, z.im, z.suffix ?? "i");
+    }
+    case "IMLOG": {
+      // v3.7.0: General base-b complex logarithm IMLOG(inumber, [base]) (defaults to base 10 like Excel LOG!)
+      if (args.length < 1 || args.length > 2) return { status: "ERROR", errorCode: "#VALUE!" };
+      const r0 = evaluateAst(args[0]!, ctx);
+      if (r0.status !== "OK") return r0;
+      const z = parseExcelComplex(r0.value);
+      if (!z.ok) return { status: "ERROR", errorCode: z.errorCode };
+      let base = 10;
+      if (args.length === 2 && args[1]!.kind !== "empty_arg") {
+        const bR = evaluateAst(args[1]!, ctx);
+        if (bR.status !== "OK") return bR;
+        const bVal = toArithNum(bR.value);
+        if (Number.isNaN(bVal)) return { status: "ERROR", errorCode: "#VALUE!" };
+        if (!Number.isFinite(bVal) || bVal <= 0 || bVal === 1) return { status: "ERROR", errorCode: "#NUM!" };
+        base = bVal;
+      }
+      if (z.re === 0 && z.im === 0) return { status: "ERROR", errorCode: "#NUM!" };
+      const maxAbs = Math.max(Math.abs(z.re), Math.abs(z.im));
+      const logMod =
+        maxAbs > 1e150 || (maxAbs > 0 && maxAbs < 1e-150)
+          ? Math.log(maxAbs) + Math.log(Math.hypot(z.re / maxAbs, z.im / maxAbs))
+          : Math.log(Math.hypot(z.re, z.im));
+      const arg = Math.atan2(z.im, z.re);
+      const lnBase = Math.log(base);
+      const re = logMod / lnBase;
+      const im = arg / lnBase;
+      if (!Number.isFinite(re) || !Number.isFinite(im)) return { status: "ERROR", errorCode: "#NUM!" };
+      return { status: "OK", value: formatExcelComplex(re, im, z.suffix ?? "i") };
+    }
+    case "BAHTTEXT": {
+      // v3.7.0: Official Microsoft Excel & LibreOffice Calc Thai Baht currency text converter!
+      if (args.length !== 1) return { status: "ERROR", errorCode: "#VALUE!" };
+      const r0 = evaluateAst(args[0]!, ctx);
+      if (r0.status !== "OK") return r0;
+      const n = toArithNum(r0.value);
+      if (Number.isNaN(n)) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (!Number.isFinite(n) || Math.abs(n) >= 1e14) return { status: "ERROR", errorCode: "#NUM!" };
+      return { status: "OK", value: formatThaiBahtText(n) };
+    }
+    case "NUMBERSTRING": {
+      // v3.7.0: Official Excel / Lotus / Calc CJK financial numeral converter (type 1=lowercase, 2=accounting uppercase, 3=digit-by-digit)
+      if (args.length !== 2) return { status: "ERROR", errorCode: "#VALUE!" };
+      const vR = evaluateAst(args[0]!, ctx);
+      if (vR.status !== "OK") return vR;
+      const tR = evaluateAst(args[1]!, ctx);
+      if (tR.status !== "OK") return tR;
+      const v = toArithNum(vR.value);
+      const t = toArithNum(tR.value);
+      if (Number.isNaN(v) || Number.isNaN(t)) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (!Number.isFinite(v) || v < 0 || v >= 1e12) return { status: "ERROR", errorCode: "#NUM!" };
+      const mode = Math.trunc(t);
+      if (mode < 1 || mode > 3) return { status: "ERROR", errorCode: "#VALUE!" };
+      return { status: "OK", value: formatChineseNumberString(Math.floor(v), mode as 1 | 2 | 3) };
+    }
+    case "OPT_PROB_INMONEY":
+    case "OPT_PROB_HIT":
+    case "OPT_TOUCH":
+    case "OPT_BARRIER": {
+      return evaluateBlackScholesExoticOption(fn, args, ctx);
     }
     case "GROUPBY":
     case "PIVOTBY": {
@@ -11874,8 +11941,8 @@ function stripXlfnPrefixesOutsideQuotes(formula: string): string {
     const prevIsIdent = /[A-Za-z0-9_.]/.test(prev);
     if (!prevIsIdent) {
       const rest = formula.slice(i);
-      // RT26-16: Strip `_xlfn.`, `_xlfn._xlws.`, and `ORG.LIBREOFFICE.` prefixes consistently!
-      const m = /^(?:(?:_xlfn\.(?:_xlws\.)?)?(?:org\.libreoffice\.)|_xlfn\.(?:_xlws\.)?)(?=[A-Za-z_][A-Za-z0-9_.]*\s*\()/i.exec(rest);
+      // RT26-16 & v3.7.0: Strip `_xlfn.`, `_xlfn._xlws.`, `ORG.LIBREOFFICE.`, and Calc Pricing Add-in prefixes!
+      const m = /^(?:(?:_xlfn\.(?:_xlws\.)?)?(?:org\.libreoffice\.|com\.sun\.star\.sheet\.addin\.pricingfunctions\.)|_xlfn\.(?:_xlws\.)?)(?=[A-Za-z_][A-Za-z0-9_.]*\s*\()/i.exec(rest);
       if (m) {
         i += m[0].length;
         continue;
@@ -13624,6 +13691,82 @@ function evaluateExtendedComplexUnary(fn: string, a: number, b: number, suf: "i"
       re = Math.PI / 2 - asinRe;
       im = -asinIm;
     }
+  } else if (fn === "IMASINH") {
+    // v3.7.0 & RT27-07: C99 / IEEE-754 overflow-proof, cancellation-free & branch-cut-exact asinh(z)!
+    const x = Math.abs(b);
+    const y = Math.abs(a);
+    const maxAbs = Math.max(x, y);
+    if (b === 0) {
+      re = Math.asinh(a);
+      im = 0;
+    } else if (a === 0 && x <= 1) {
+      re = 0;
+      im = Math.asin(b);
+    } else if (maxAbs < 1e-4) {
+      // Exact 3-term complex Taylor series: z - z^3/6 + 3*z^5/40 (zero cancellation down to 1e-300!)
+      const z2r = a * a - b * b;
+      const z2i = 2 * a * b;
+      const z3r = z2r * a - z2i * b;
+      const z3i = z2r * b + z2i * a;
+      const z5r = z3r * z2r - z3i * z2i;
+      const z5i = z3r * z2i + z3i * z2r;
+      re = a - z3r / 6 + (3 * z5r) / 40;
+      im = b - z3i / 6 + (3 * z5i) / 40;
+    } else if (maxAbs > 1e8) {
+      const mag = Math.log(2) + Math.log(Math.hypot(x, y));
+      re = a < 0 ? -mag : mag;
+      im = Math.atan2(b, Math.abs(a));
+    } else {
+      const r1 = Math.hypot(x + 1, y);
+      const r2 = Math.hypot(x - 1, y);
+      const alpha = 0.5 * (r1 + r2);
+      const beta = Math.max(-1, Math.min(1, 0.5 * (r1 - r2)));
+      const acoshA = alpha <= 1 ? 0 : Math.acosh(alpha);
+      re = a < 0 ? -acoshA : acoshA;
+      im = (b < 0 ? -1 : 1) * Math.asin(beta);
+    }
+  } else if (fn === "IMACOSH") {
+    // v3.7.0: C99 / IEEE-754 overflow-proof & branch-cut-exact acosh(z) with Re >= 0!
+    if (Math.max(Math.abs(a), Math.abs(b)) > 1e8) {
+      re = Math.log(2) + Math.log(Math.hypot(a, b));
+      im = Math.atan2(b, a);
+    } else {
+      const r1 = Math.hypot(a + 1, b);
+      const r2 = Math.hypot(a - 1, b);
+      const alpha = 0.5 * (r1 + r2);
+      const beta = Math.max(-1, Math.min(1, 0.5 * (r1 - r2)));
+      re = alpha <= 1 ? 0 : Math.acosh(alpha);
+      im = (b < 0 ? -1 : 1) * Math.acos(beta);
+    }
+  } else if (fn === "IMATANH") {
+    // v3.7.0 & RT27-07: C99 Annex G.6.2.3 overflow-proof, cancellation-free & branch-cut-exact atanh(z)!
+    if (b === 0 && Math.abs(Math.abs(a) - 1) < 1e-15) return { status: "ERROR", errorCode: "#NUM!" };
+    const maxAbs = Math.max(Math.abs(a), Math.abs(b));
+    if (maxAbs > 1e150) {
+      const u = a / maxAbs;
+      const v = b / maxAbs;
+      re = u / (maxAbs * (u * u + v * v));
+      im = Object.is(b, -0) || b < 0 ? -Math.PI / 2 : Math.PI / 2;
+    } else {
+      const a2 = a * a;
+      const b2 = b * b;
+      // Cancellation-free log1p formulation for Re(atanh(z)) (full 15-digit accuracy down to |z|=1e-300!)
+      if (a >= 0) {
+        const den = (1 - a) * (1 - a) + b2;
+        if (den === 0) return { status: "ERROR", errorCode: "#NUM!" };
+        re = 0.25 * Math.log1p((4 * a) / den);
+      } else {
+        const den = (1 + a) * (1 + a) + b2;
+        if (den === 0) return { status: "ERROR", errorCode: "#NUM!" };
+        re = -0.25 * Math.log1p((-4 * a) / den);
+      }
+      if (b === 0 && Math.abs(a) > 1) {
+        // C99 Annex G.6.2.3: atanh(x + 0i) has +pi/2 imaginary part for |x| > 1 (and -pi/2 for -0i)
+        im = Object.is(b, -0) ? -Math.PI / 2 : Math.PI / 2;
+      } else {
+        im = 0.5 * Math.atan2(2 * b, 1 - a2 - b2);
+      }
+    }
   } else {
     // IMATAN: C99 principal branch (poles at ±i -> #NUM!; overflow-safe for large |z|; exact at a=0, |b|>1!)
     if (a === 0 && Math.abs(Math.abs(b) - 1) < 1e-15) return { status: "ERROR", errorCode: "#NUM!" };
@@ -13647,6 +13790,685 @@ function evaluateExtendedComplexUnary(fn: string, a: number, b: number, suf: "i"
   }
   if (!Number.isFinite(re) || !Number.isFinite(im)) return { status: "ERROR", errorCode: "#NUM!" };
   return { status: "OK", value: formatExcelComplex(re, im, suf) };
+}
+
+// --- v3.7.0 Helpers (Round 27 Hardened): BAHTTEXT, NUMBERSTRING & Black-Scholes Exotic Barrier/Touch Quant Suite ---
+
+/** RT27-04: Map LibreOffice Calc UNO PricingFunctions method names (`GETOPTBARRIER` -> `OPT_BARRIER`, etc.). */
+function normalizePricingAddinName(up: string): string {
+  if (up === "GETOPTBARRIER") return "OPT_BARRIER";
+  if (up === "GETOPTTOUCH") return "OPT_TOUCH";
+  if (up === "GETOPTPROBHIT") return "OPT_PROB_HIT";
+  if (up === "GETOPTPROBINMONEY") return "OPT_PROB_INMONEY";
+  return up;
+}
+
+const THAI_DIGITS = ["", "หนึ่ง", "สอง", "สาม", "สี่", "ห้า", "หก", "เจ็ด", "แปด", "เก้า"];
+const THAI_POS = ["", "สิบ", "ร้อย", "พัน", "หมื่น", "แสน"];
+
+function thaiIntStringToWords(strRaw: string): string {
+  const str = strRaw.replace(/^0+/, "") || "0";
+  if (str === "0") return "ศูนย์";
+  // Split into 6-digit groups from right to left (millions = ล้าน)
+  const groups: string[] = [];
+  for (let end = str.length; end > 0; end -= 6) {
+    groups.push(str.slice(Math.max(0, end - 6), end));
+  }
+  groups.reverse();
+  let out = "";
+  let emittedHigherBefore = false;
+  for (let gIdx = 0; gIdx < groups.length; gIdx++) {
+    const grp = groups[gIdx]!;
+    const len = grp.length;
+    let grpOut = "";
+    let hasHigherInGroup = false;
+    for (let i = 0; i < len; i++) {
+      const d = Number(grp[i]!);
+      const pos = len - 1 - i;
+      if (d === 0) continue;
+      if (pos === 0 && d === 1) {
+        grpOut += hasHigherInGroup || emittedHigherBefore ? "เอ็ด" : "หนึ่ง";
+      } else if (pos === 1 && d === 1) {
+        grpOut += "สิบ";
+      } else if (pos === 1 && d === 2) {
+        grpOut += "ยี่สิบ";
+      } else {
+        grpOut += `${THAI_DIGITS[d]!}${THAI_POS[pos]!}`;
+      }
+      hasHigherInGroup = true;
+    }
+    if (grpOut) emittedHigherBefore = true;
+    out += grpOut;
+    if (gIdx < groups.length - 1) out += "ล้าน";
+  }
+  return out;
+}
+
+/** RT27-08: Exact Excel 15-sig-fig decimal half-away-from-zero rounding without `num * 100 > MAX_SAFE_INTEGER` precision loss! */
+function formatThaiBahtText(num: number): string {
+  const absNum = Math.abs(num);
+  // Convert to canonical decimal representation with Excel's 15 significant digits
+  const sci = absNum.toPrecision(15);
+  const [mantPart, expPart] = sci.split("e");
+  const exp10 = expPart ? Number(expPart) : 0;
+  const dotIdx = mantPart!.indexOf(".");
+  const rawDigits = mantPart!.replace(".", "");
+  const fracLen = dotIdx >= 0 ? mantPart!.length - dotIdx - 1 : 0;
+  // Value = rawDigits * 10^(exp10 - fracLen). Shift right by +2 to align at satang (10^-2)!
+  const shift = exp10 - fracLen + 2;
+  let totalSatangBig: bigint;
+  if (shift >= 0) {
+    totalSatangBig = BigInt(rawDigits + "0".repeat(shift));
+  } else {
+    const cut = rawDigits.length + shift;
+    if (cut < 0) {
+      totalSatangBig = 0n;
+    } else {
+      const kept = cut === 0 ? "0" : rawDigits.slice(0, cut);
+      const nextDigit = Number(rawDigits[cut] ?? "0");
+      totalSatangBig = BigInt(kept) + (nextDigit >= 5 ? 1n : 0n);
+    }
+  }
+  if (totalSatangBig === 0n) return "ศูนย์บาทถ้วน";
+  const prefix = num < 0 ? "ลบ" : "";
+  const bahtBig = totalSatangBig / 100n;
+  const satangBig = totalSatangBig % 100n;
+  if (bahtBig === 0n) return `${prefix}${thaiIntStringToWords(satangBig.toString())}สตางค์`;
+  if (satangBig === 0n) return `${prefix}${thaiIntStringToWords(bahtBig.toString())}บาทถ้วน`;
+  return `${prefix}${thaiIntStringToWords(bahtBig.toString())}บาท${thaiIntStringToWords(satangBig.toString())}สตางค์`;
+}
+
+function formatChineseNumberString(intVal: number, mode: 1 | 2 | 3): string {
+  const digits =
+    mode === 2
+      ? ["零", "壹", "贰", "叁", "肆", "伍", "陆", "柒", "捌", "玖"]
+      : ["零", "一", "二", "三", "四", "五", "六", "七", "八", "九"];
+  const s = String(intVal);
+  if (mode === 3) {
+    return [...s].map((ch) => digits[Number(ch)]!).join("");
+  }
+  if (intVal === 0) return "零";
+  const smallUnits = mode === 2 ? ["", "拾", "佰", "仟"] : ["", "十", "百", "千"];
+  const bigUnits = ["", "万", "亿"];
+  const chunks: string[] = [];
+  for (let end = s.length; end > 0; end -= 4) {
+    chunks.push(s.slice(Math.max(0, end - 4), end));
+  }
+  let out = "";
+  let needZero = false;
+  for (let cIdx = chunks.length - 1; cIdx >= 0; cIdx--) {
+    const ch = chunks[cIdx]!;
+    const val = Number(ch);
+    if (val === 0) {
+      if (out.length > 0) needZero = true;
+      continue;
+    }
+    // RT27-06: Fold inter-chunk `needZero` into `zeroPending` so `100000010` NEVER emits double `零零`!
+    let chunkStr = "";
+    let zeroPending = needZero;
+    needZero = false;
+    for (let i = 0; i < ch.length; i++) {
+      const d = Number(ch[i]!);
+      const pos = ch.length - 1 - i;
+      if (d === 0) {
+        if (chunkStr.length > 0 || (out.length > 0 && i === 0)) zeroPending = true;
+      } else {
+        if (zeroPending) {
+          chunkStr += "零";
+          zeroPending = false;
+        }
+        // In lowercase Chinese (mode 1), leading 10..19 omits "一" ("十", "十五"), whereas mode 2 keeps "壹拾"!
+        if (mode === 1 && pos === 1 && d === 1 && chunkStr.length === 0 && out.length === 0) {
+          chunkStr += smallUnits[pos]!;
+        } else {
+          chunkStr += `${digits[d]!}${smallUnits[pos]!}`;
+        }
+      }
+    }
+    out += chunkStr + bigUnits[cIdx]!;
+  }
+  return out;
+}
+
+/** RT27-01: Overflow-safe log-space `ln(Phi(x))` preventing `Infinity * 0 = NaN` in barrier powers! */
+function logNormalCdf(x: number): number {
+  if (x > -25) {
+    const p = normalCdf(x);
+    return p <= 0 ? -Infinity : Math.log(p);
+  }
+  // Exact Mill's ratio asymptotic expansion for far left tail x <= -25
+  const ax = -x;
+  const inv2 = 1 / (ax * ax);
+  const series = 1 - inv2 * (1 - inv2 * (3 - 15 * inv2));
+  return -0.5 * ax * ax - Math.log(ax) - 0.5 * Math.log(2 * Math.PI) + Math.log(Math.max(1e-300, series));
+}
+
+function powerTimesNormalCdf(base: number, exponent: number, z: number): number {
+  if (base <= 0) return 0;
+  const logVal = exponent * Math.log(base) + logNormalCdf(z);
+  if (!Number.isFinite(logVal)) return logVal > 0 ? Infinity : 0;
+  if (logVal < -745) return 0;
+  return Math.exp(logVal);
+}
+
+function bsProbInMoney(
+  spot: number,
+  vol: number,
+  drift: number,
+  T: number,
+  lower: number,
+  upper: number,
+): number {
+  const sigT = vol * Math.sqrt(T);
+  const muT = (drift - 0.5 * vol * vol) * T;
+  const pLo = lower > 0 ? normalCdf((Math.log(lower / spot) - muT) / sigT) : 0;
+  const pHi = upper > 0 ? normalCdf((Math.log(upper / spot) - muT) / sigT) : 1;
+  return Math.max(0, Math.min(1, pHi - pLo));
+}
+
+function bsProbHit(
+  spot: number,
+  vol: number,
+  drift: number,
+  T: number,
+  lower: number,
+  upper: number,
+): number {
+  if ((lower > 0 && spot <= lower) || (upper > 0 && spot >= upper)) return 1;
+  if (lower <= 0 && upper <= 0) return 0;
+  const sigT = vol * Math.sqrt(T);
+  const mu = drift - 0.5 * vol * vol;
+  const muT = mu * T;
+  const lam = (2 * mu) / (vol * vol);
+
+  const hitUpperSingle = (u: number): number => {
+    const b = Math.log(u / spot);
+    const t1 = normalCdf((-b + muT) / sigT);
+    const t2 = powerTimesNormalCdf(u / spot, lam, (-b - muT) / sigT);
+    return Math.max(0, Math.min(1, t1 + t2));
+  };
+  const hitLowerSingle = (l: number): number => {
+    const a = Math.log(l / spot); // negative
+    const t1 = normalCdf((a - muT) / sigT);
+    const t2 = powerTimesNormalCdf(l / spot, lam, (a + muT) / sigT);
+    return Math.max(0, Math.min(1, t1 + t2));
+  };
+
+  if (lower <= 0) return hitUpperSingle(upper);
+  if (upper <= 0) return hitLowerSingle(lower);
+  if (lower >= upper) return 1;
+
+  // Double-barrier survival probability via Kunitomo-Ikeda / He-Keirstead-Rebholz method of images!
+  const a = Math.log(lower / spot); // < 0
+  const b = Math.log(upper / spot); // > 0
+  const L = b - a;
+  let survival = 0;
+  for (let n = -20; n <= 20; n++) {
+    const shift1 = 2 * n * L;
+    const logW1 = (2 * mu * n * L) / (vol * vol);
+    const term1 =
+      Math.abs(logW1) < 700
+        ? Math.exp(logW1) * (normalCdf((b - shift1 - muT) / sigT) - normalCdf((a - shift1 - muT) / sigT))
+        : 0;
+    const shift2 = 2 * b - 2 * n * L;
+    const logW2 = (2 * mu * (b - n * L)) / (vol * vol);
+    const term2 =
+      Math.abs(logW2) < 700
+        ? Math.exp(logW2) * (normalCdf((b - shift2 - muT) / sigT) - normalCdf((a - shift2 - muT) / sigT))
+        : 0;
+    survival += term1 - term2;
+  }
+  return Math.max(0, Math.min(1, 1 - survival));
+}
+
+function bsVanillaPrice(
+  spot: number,
+  vol: number,
+  r: number,
+  rf: number,
+  T: number,
+  strike: number,
+  isCall: boolean,
+): number {
+  const sigT = vol * Math.sqrt(T);
+  const d1 = (Math.log(spot / strike) + (r - rf + 0.5 * vol * vol) * T) / sigT;
+  const d2 = d1 - sigT;
+  const dfR = Math.exp(-r * T);
+  const dfQ = Math.exp(-rf * T);
+  return isCall
+    ? spot * dfQ * normalCdf(d1) - strike * dfR * normalCdf(d2)
+    : strike * dfR * normalCdf(-d2) - spot * dfQ * normalCdf(-d1);
+}
+
+/**
+ * RT27-02: Exact Ikeda-Kunitomo (1992) closed-form European Double-Barrier Knock-Out Call/Put (zero-rebate)!
+ * Reference: Haug, "The Complete Guide to Option Pricing Formulas" §4.17.2.
+ */
+function bsDoubleBarrierKnockOutZeroRebate(
+  spot: number,
+  vol: number,
+  r: number,
+  rf: number,
+  T: number,
+  strike: number,
+  L: number,
+  U: number,
+  isCall: boolean,
+): number {
+  if (L >= U || spot <= L || spot >= U) return 0;
+  if (isCall && strike >= U) return 0;
+  if (!isCall && strike <= L) return 0;
+
+  const b = r - rf;
+  const sig2 = vol * vol;
+  const sigT = vol * Math.sqrt(T);
+  const dfR = Math.exp(-r * T);
+  const dfQ = Math.exp(-rf * T);
+  const mu1 = (2 * b) / sig2 + 1;
+  const mu3 = (2 * b) / sig2 - 1;
+  const ul = U / L;
+  const effLower = Math.max(L, strike);
+  const effUpper = Math.min(U, strike);
+
+  let sum1 = 0;
+  let sum2 = 0;
+  for (let n = -10; n <= 10; n++) {
+    const uln = Math.pow(ul, n);
+    const l2OverS = (L * L) / (spot * uln * uln);
+    const su2 = spot * uln * uln;
+
+    if (isCall) {
+      const d1 = (Math.log(su2 / effLower) + (b + 0.5 * sig2) * T) / sigT;
+      const d2 = (Math.log(su2 / U) + (b + 0.5 * sig2) * T) / sigT;
+      const d3 = (Math.log(l2OverS / effLower) + (b + 0.5 * sig2) * T) / sigT;
+      const d4 = (Math.log(l2OverS / U) + (b + 0.5 * sig2) * T) / sigT;
+
+      const t1 =
+        powerTimesNormalCdf(ul, n * mu1, d1) -
+        powerTimesNormalCdf(ul, n * mu1, d2) -
+        (powerTimesNormalCdf(L / (spot * uln), mu1, d3) - powerTimesNormalCdf(L / (spot * uln), mu1, d4));
+      const t2 =
+        powerTimesNormalCdf(ul, n * mu3, d1 - sigT) -
+        powerTimesNormalCdf(ul, n * mu3, d2 - sigT) -
+        (powerTimesNormalCdf(L / (spot * uln), mu3, d3 - sigT) - powerTimesNormalCdf(L / (spot * uln), mu3, d4 - sigT));
+      sum1 += t1;
+      sum2 += t2;
+    } else {
+      const y1 = (Math.log(su2 / effUpper) + (b + 0.5 * sig2) * T) / sigT;
+      const y2 = (Math.log(su2 / L) + (b + 0.5 * sig2) * T) / sigT;
+      const y3 = (Math.log(l2OverS / effUpper) + (b + 0.5 * sig2) * T) / sigT;
+      const y4 = (Math.log(l2OverS / L) + (b + 0.5 * sig2) * T) / sigT;
+
+      const t1 =
+        powerTimesNormalCdf(ul, n * mu3, y2 - sigT) -
+        powerTimesNormalCdf(ul, n * mu3, y1 - sigT) -
+        (powerTimesNormalCdf(L / (spot * uln), mu3, y4 - sigT) - powerTimesNormalCdf(L / (spot * uln), mu3, y3 - sigT));
+      const t2 =
+        powerTimesNormalCdf(ul, n * mu1, y2) -
+        powerTimesNormalCdf(ul, n * mu1, y1) -
+        (powerTimesNormalCdf(L / (spot * uln), mu1, y4) - powerTimesNormalCdf(L / (spot * uln), mu1, y3));
+      sum1 += t1;
+      sum2 += t2;
+    }
+  }
+  const price = isCall
+    ? spot * dfQ * sum1 - strike * dfR * sum2
+    : strike * dfR * sum1 - spot * dfQ * sum2;
+  return Number.isFinite(price) ? Math.max(0, price) : Number.NaN;
+}
+
+/**
+ * Reiner-Rubinstein (1991) Single-Barrier, Ikeda-Kunitomo (1992) Double-Barrier,
+ * and Exact European End-of-Period (`continuous = "e"`) Barrier Option pricing (RT27-01, RT27-02, RT27-03 hardened!).
+ */
+function bsBarrierPrice(
+  spot: number,
+  vol: number,
+  r: number,
+  rf: number,
+  T: number,
+  strike: number,
+  lower: number,
+  upper: number,
+  rebate: number,
+  isCall: boolean,
+  isKnockIn: boolean,
+  isContinuous: boolean,
+): number {
+  const hasLower = lower > 0;
+  const hasUpper = upper > 0;
+  const vanilla = bsVanillaPrice(spot, vol, r, rf, T, strike, isCall);
+  const dfR = Math.exp(-r * T);
+  const dfQ = Math.exp(-rf * T);
+
+  if (!hasLower && !hasUpper) return isKnockIn ? 0 : vanilla;
+
+  // RT27-03: Exact European / End-of-Period ("e") barrier monitoring via truncated lognormal integral!
+  if (!isContinuous) {
+    if (hasLower && hasUpper && lower >= upper) {
+      return isKnockIn ? vanilla : rebate * dfR;
+    }
+    const sigT = vol * Math.sqrt(T);
+    const b = r - rf;
+    const d1Of = (x: number) => (Math.log(spot / x) + (b + 0.5 * vol * vol) * T) / sigT;
+    const pSurvive = bsProbInMoney(spot, vol, b, T, hasLower ? lower : 0, hasUpper ? upper : 0);
+    const pOut = 1 - pSurvive;
+
+    let koZero = 0;
+    if (isCall) {
+      const lo = hasLower ? Math.max(lower, strike) : strike;
+      const hi = hasUpper ? upper : Infinity;
+      if (lo < hi) {
+        const n1Lo = normalCdf(d1Of(lo));
+        const n2Lo = normalCdf(d1Of(lo) - sigT);
+        const n1Hi = Number.isFinite(hi) ? normalCdf(d1Of(hi)) : 0;
+        const n2Hi = Number.isFinite(hi) ? normalCdf(d1Of(hi) - sigT) : 0;
+        koZero = Math.max(0, spot * dfQ * (n1Lo - n1Hi) - strike * dfR * (n2Lo - n2Hi));
+      }
+    } else {
+      const lo = hasLower ? lower : 0;
+      const hi = hasUpper ? Math.min(upper, strike) : strike;
+      if (lo < hi) {
+        const n1Hi = normalCdf(-d1Of(hi));
+        const n2Hi = normalCdf(-(d1Of(hi) - sigT));
+        const n1Lo = lo > 0 ? normalCdf(-d1Of(lo)) : 0;
+        const n2Lo = lo > 0 ? normalCdf(-(d1Of(lo) - sigT)) : 0;
+        koZero = Math.max(0, strike * dfR * (n2Hi - n2Lo) - spot * dfQ * (n1Hi - n1Lo));
+      }
+    }
+    return isKnockIn ? Math.max(0, vanilla - koZero + rebate * dfR * pSurvive) : Math.max(0, koZero + rebate * dfR * pOut);
+  }
+
+  // Immediate knock-in / knock-out if barrier already breached at t=0 (or invalid crossed barriers L >= U)
+  if ((hasLower && hasUpper && lower >= upper) || (hasLower && spot <= lower) || (hasUpper && spot >= upper)) {
+    return isKnockIn ? vanilla : rebate;
+  }
+
+  // RT27-02: Exact Ikeda-Kunitomo (1992) double-barrier pricing (NO independence approximation, NO double-subtracted rebate!)
+  if (hasLower && hasUpper) {
+    const koZero = bsDoubleBarrierKnockOutZeroRebate(spot, vol, r, rf, T, strike, lower, upper, isCall);
+    if (!Number.isFinite(koZero)) return Number.NaN;
+    const pHit = bsProbHit(spot, vol, r - rf, T, lower, upper);
+    if (isKnockIn) {
+      return Math.max(0, vanilla - koZero + rebate * dfR * (1 - pHit));
+    }
+    return Math.max(0, koZero + rebate * dfR * pHit);
+  }
+
+  // Single-barrier exact Reiner-Rubinstein (1991) equations (A..F) with log-space overflow protection (RT27-01!)
+  const H = hasLower ? lower : upper;
+  const isDown = hasLower;
+  const eta = isDown ? 1 : -1;
+  const phi = isCall ? 1 : -1;
+  const b = r - rf;
+  const sig2 = vol * vol;
+  const sigT = vol * Math.sqrt(T);
+  const mu = (b - 0.5 * sig2) / sig2;
+
+  const x1 = Math.log(spot / strike) / sigT + (1 + mu) * sigT;
+  const x2 = Math.log(spot / H) / sigT + (1 + mu) * sigT;
+  const y1 = Math.log((H * H) / (spot * strike)) / sigT + (1 + mu) * sigT;
+  const y2 = Math.log(H / spot) / sigT + (1 + mu) * sigT;
+
+  const hs = H / spot;
+  const A = phi * spot * dfQ * normalCdf(phi * x1) - phi * strike * dfR * normalCdf(phi * (x1 - sigT));
+  const B = phi * spot * dfQ * normalCdf(phi * x2) - phi * strike * dfR * normalCdf(phi * (x2 - sigT));
+  const C =
+    phi * spot * dfQ * powerTimesNormalCdf(hs, 2 * (mu + 1), eta * y1) -
+    phi * strike * dfR * powerTimesNormalCdf(hs, 2 * mu, eta * (y1 - sigT));
+  const D =
+    phi * spot * dfQ * powerTimesNormalCdf(hs, 2 * (mu + 1), eta * y2) -
+    phi * strike * dfR * powerTimesNormalCdf(hs, 2 * mu, eta * (y2 - sigT));
+  const E =
+    rebate === 0
+      ? 0
+      : rebate * dfR * (normalCdf(eta * (x2 - sigT)) - powerTimesNormalCdf(hs, 2 * mu, eta * (y2 - sigT)));
+
+  // RT27-01: Skip F completely when rebate === 0 (avoids sqrt(neg) NaN under negative r!); fail closed to NaN -> #NUM! if rebate !== 0 & disc < 0!
+  let F = 0;
+  if (rebate !== 0) {
+    const disc = mu * mu + (2 * r) / sig2;
+    if (disc < 0) return Number.NaN;
+    const lam = Math.sqrt(disc);
+    const z = Math.log(H / spot) / sigT + lam * sigT;
+    F =
+      rebate *
+      (powerTimesNormalCdf(hs, mu + lam, eta * z) +
+        powerTimesNormalCdf(hs, mu - lam, eta * (z - 2 * lam * sigT)));
+  }
+
+  let price: number;
+  if (isCall) {
+    if (isDown) {
+      if (isKnockIn) price = strike > H ? C + E : A - B + D + E;
+      else price = strike > H ? A - C + F : B - D + F;
+    } else {
+      if (isKnockIn) price = strike > H ? A + E : B - C + D + E;
+      else price = strike > H ? F : A - B + C - D + F;
+    }
+  } else {
+    if (isDown) {
+      if (isKnockIn) price = strike > H ? B - C + D + E : A + E;
+      else price = strike > H ? A - B + C - D + F : F;
+    } else {
+      if (isKnockIn) price = strike > H ? A - B + D + E : C + E;
+      else price = strike > H ? B - D + F : A - C + F;
+    }
+  }
+  return Number.isFinite(price) ? Math.max(0, price) : Number.NaN;
+}
+
+function bsTouchPrice(
+  spot: number,
+  vol: number,
+  r: number,
+  rf: number,
+  T: number,
+  lower: number,
+  upper: number,
+  isForeign: boolean,
+  isKnockIn: boolean,
+  isContinuous: boolean,
+): number {
+  const drift = isForeign ? r - rf + vol * vol : r - rf;
+  const disc = Math.exp(-(isForeign ? rf : r) * T);
+  const scale = isForeign ? spot : 1;
+  if (!isContinuous) {
+    const pBetween = bsProbInMoney(spot, vol, drift, T, lower, upper);
+    const prob = isKnockIn ? 1 - pBetween : pBetween;
+    return scale * disc * prob;
+  }
+  const pHit = bsProbHit(spot, vol, drift, T, lower, upper);
+  const prob = isKnockIn ? pHit : 1 - pHit;
+  return scale * disc * prob;
+}
+
+function evaluateBlackScholesExoticOption(
+  fn: "OPT_PROB_INMONEY" | "OPT_PROB_HIT" | "OPT_TOUCH" | "OPT_BARRIER",
+  args: ExprNode[],
+  ctx: EvalContext,
+): EvalResult {
+  const ev = (idx: number): EvalResult =>
+    args[idx] && args[idx]!.kind !== "empty_arg" ? evaluateAst(args[idx]!, ctx) : { status: "OK", value: null };
+
+  if (fn === "OPT_PROB_INMONEY") {
+    if (args.length < 6 || args.length > 8) return { status: "ERROR", errorCode: "#VALUE!" };
+    const vals: number[] = [];
+    for (let i = 0; i < 6; i++) {
+      const r = ev(i);
+      if (r.status !== "OK") return r;
+      const n = toArithNum(r.value);
+      if (Number.isNaN(n)) return { status: "ERROR", errorCode: "#VALUE!" };
+      vals.push(n);
+    }
+    const [spot, vol, drift, T, rawLower, rawUpper] = vals as [number, number, number, number, number, number];
+    if (spot <= 0 || vol <= 0 || T <= 0 || !Number.isFinite(spot + vol + drift + T)) {
+      return { status: "ERROR", errorCode: "#NUM!" };
+    }
+    let lower = rawLower;
+    let upper = rawUpper;
+    if (args.length >= 7 && args[6]!.kind !== "empty_arg") {
+      const kR = ev(6);
+      if (kR.status !== "OK") return kR;
+      const strike = toArithNum(kR.value);
+      if (Number.isNaN(strike)) return { status: "ERROR", errorCode: "#VALUE!" };
+      let pc = "c";
+      if (args.length >= 8 && args[7]!.kind !== "empty_arg") {
+        const pcR = ev(7);
+        if (pcR.status !== "OK") return pcR;
+        pc = toExcelText(pcR.value).trim().toLowerCase();
+      }
+      if (pc !== "c" && pc !== "p") return { status: "ERROR", errorCode: "#VALUE!" };
+      if (strike > 0) {
+        if (pc === "c") lower = lower > 0 ? Math.max(lower, strike) : strike;
+        else upper = upper > 0 ? Math.min(upper, strike) : strike;
+      }
+    }
+    if (lower > 0 && upper > 0 && lower >= upper) return { status: "OK", value: 0 };
+    const out = bsProbInMoney(spot, vol, drift, T, lower, upper);
+    return Number.isFinite(out) ? { status: "OK", value: out } : { status: "ERROR", errorCode: "#NUM!" };
+  }
+
+  if (fn === "OPT_PROB_HIT") {
+    if (args.length !== 6) return { status: "ERROR", errorCode: "#VALUE!" };
+    const vals: number[] = [];
+    for (let i = 0; i < 6; i++) {
+      const r = ev(i);
+      if (r.status !== "OK") return r;
+      const n = toArithNum(r.value);
+      if (Number.isNaN(n)) return { status: "ERROR", errorCode: "#VALUE!" };
+      vals.push(n);
+    }
+    const [spot, vol, drift, T, lower, upper] = vals as [number, number, number, number, number, number];
+    if (spot <= 0 || vol <= 0 || T <= 0 || !Number.isFinite(spot + vol + drift + T)) {
+      return { status: "ERROR", errorCode: "#NUM!" };
+    }
+    const out = bsProbHit(spot, vol, drift, T, lower, upper);
+    return Number.isFinite(out) ? { status: "OK", value: out } : { status: "ERROR", errorCode: "#NUM!" };
+  }
+
+  if (fn === "OPT_TOUCH") {
+    if (args.length < 10 || args.length > 11) return { status: "ERROR", errorCode: "#VALUE!" };
+    const nums: number[] = [];
+    for (let i = 0; i < 7; i++) {
+      const r = ev(i);
+      if (r.status !== "OK") return r;
+      const n = toArithNum(r.value);
+      if (Number.isNaN(n)) return { status: "ERROR", errorCode: "#VALUE!" };
+      nums.push(n);
+    }
+    const [spot, vol, rRate, rf, T, lower, upper] = nums as [number, number, number, number, number, number, number];
+    if (spot <= 0 || vol <= 0 || T <= 0 || !Number.isFinite(spot + vol + rRate + rf + T)) {
+      return { status: "ERROR", errorCode: "#NUM!" };
+    }
+    const fdR = ev(7);
+    const ioR = ev(8);
+    const bcR = ev(9);
+    const grR = args.length === 11 ? ev(10) : { status: "OK" as const, value: "v" };
+    for (const x of [fdR, ioR, bcR, grR]) if (x.status !== "OK") return x;
+    const fd = toExcelText(fdR.value).trim().toLowerCase();
+    const io = toExcelText(ioR.value).trim().toLowerCase();
+    const bc = toExcelText(bcR.value).trim().toLowerCase();
+    const greek = grR.value === null ? "v" : toExcelText(grR.value).trim().toLowerCase();
+    if (!["d", "f"].includes(fd) || !["i", "o"].includes(io) || !["c", "e"].includes(bc)) {
+      return { status: "ERROR", errorCode: "#VALUE!" };
+    }
+    const evalFn = (s: number, v: number, r0: number, rf0: number, t0: number) =>
+      bsTouchPrice(s, v, r0, rf0, t0, lower, upper, fd === "f", io === "i", bc === "c");
+    const out = computeOptionGreek(greek, spot, vol, rRate, rf, T, evalFn, { lower, upper });
+    if (out === null) return { status: "ERROR", errorCode: "#VALUE!" };
+    return Number.isFinite(out) ? { status: "OK", value: out } : { status: "ERROR", errorCode: "#NUM!" };
+  }
+
+  // OPT_BARRIER(spot, vol, r, rf, T, strike, lower, upper, rebate, put_call, in_out, continuous [, greek])
+  if (args.length < 12 || args.length > 13) return { status: "ERROR", errorCode: "#VALUE!" };
+  const nums: number[] = [];
+  for (let i = 0; i < 9; i++) {
+    const r = ev(i);
+    if (r.status !== "OK") return r;
+    const n = toArithNum(r.value);
+    if (Number.isNaN(n)) return { status: "ERROR", errorCode: "#VALUE!" };
+    nums.push(n);
+  }
+  const [spot, vol, rRate, rf, T, strike, lower, upper, rebate] = nums as [
+    number, number, number, number, number, number, number, number, number,
+  ];
+  if (spot <= 0 || vol <= 0 || T <= 0 || strike <= 0 || !Number.isFinite(spot + vol + rRate + rf + T + strike + rebate)) {
+    return { status: "ERROR", errorCode: "#NUM!" };
+  }
+  const pcR = ev(9);
+  const ioR = ev(10);
+  const contR = ev(11);
+  const grR = args.length === 13 ? ev(12) : { status: "OK" as const, value: "v" };
+  for (const x of [pcR, ioR, contR, grR]) if (x.status !== "OK") return x;
+  const pc = toExcelText(pcR.value).trim().toLowerCase();
+  const io = toExcelText(ioR.value).trim().toLowerCase();
+  const cont = toExcelText(contR.value).trim().toLowerCase();
+  const greek = grR.value === null ? "v" : toExcelText(grR.value).trim().toLowerCase();
+  if (!["c", "p"].includes(pc) || !["i", "o"].includes(io) || !["c", "e"].includes(cont)) {
+    return { status: "ERROR", errorCode: "#VALUE!" };
+  }
+  const evalFn = (s: number, v: number, r0: number, rf0: number, t0: number) =>
+    bsBarrierPrice(s, v, r0, rf0, t0, strike, lower, upper, rebate, pc === "c", io === "i", cont === "c");
+  const out = computeOptionGreek(greek, spot, vol, rRate, rf, T, evalFn, { lower, upper });
+  if (out === null) return { status: "ERROR", errorCode: "#VALUE!" };
+  return Number.isFinite(out) ? { status: "OK", value: out } : { status: "ERROR", errorCode: "#NUM!" };
+}
+
+/** RT27-05: Barrier-safe finite-difference Greeks (never steps across L/U!) + Calc `"p"`/`"price"` aliases! */
+function computeOptionGreek(
+  greek: string,
+  spot: number,
+  vol: number,
+  r: number,
+  rf: number,
+  T: number,
+  priceFn: (s: number, v: number, r0: number, rf0: number, t0: number) => number,
+  barriers?: { lower: number; upper: number },
+): number | null {
+  let epsS = Math.max(1e-5, spot * 1e-4);
+  if (barriers) {
+    if (barriers.lower > 0 && spot > barriers.lower) {
+      epsS = Math.min(epsS, (spot - barriers.lower) * 0.25);
+    }
+    if (barriers.upper > 0 && spot < barriers.upper) {
+      epsS = Math.min(epsS, (barriers.upper - spot) * 0.25);
+    }
+    epsS = Math.max(epsS, spot * 1e-8);
+  }
+  const epsV = Math.min(1e-4, vol * 0.1);
+  const epsR = 1e-4;
+  const epsT = Math.min(1e-4, T * 0.1);
+  switch (greek) {
+    case "v":
+    case "value":
+    case "p":
+    case "price":
+      return priceFn(spot, vol, r, rf, T);
+    case "d":
+    case "delta":
+      return (priceFn(spot + epsS, vol, r, rf, T) - priceFn(Math.max(1e-9, spot - epsS), vol, r, rf, T)) / (2 * epsS);
+    case "g":
+    case "gamma":
+      return (
+        (priceFn(spot + epsS, vol, r, rf, T) - 2 * priceFn(spot, vol, r, rf, T) + priceFn(Math.max(1e-9, spot - epsS), vol, r, rf, T)) /
+        (epsS * epsS)
+      );
+    case "t":
+    case "theta":
+      return -(priceFn(spot, vol, r, rf, T + epsT) - priceFn(spot, vol, r, rf, Math.max(1e-9, T - epsT))) / (2 * epsT);
+    case "e":
+    case "vega":
+      return (priceFn(spot, vol + epsV, r, rf, T) - priceFn(spot, Math.max(1e-9, vol - epsV), r, rf, T)) / (2 * epsV);
+    case "r":
+    case "rho":
+      return (priceFn(spot, vol, r + epsR, rf, T) - priceFn(spot, vol, r - epsR, rf, T)) / (2 * epsR);
+    case "f":
+    case "rhof":
+      return (priceFn(spot, vol, r, rf + epsR, T) - priceFn(spot, vol, r, rf - epsR, T)) / (2 * epsR);
+    default:
+      return null;
+  }
 }
 
 function aggregateEtaSlice(

@@ -573,6 +573,32 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
             ["ASC_KATA", { formula: '=ASC("アイウ")' }],
             ["JIS_KATA", { formula: '=JIS("ｱｲｳ")' }],
             ["FORECAST_ETS_7", { formula: "=FORECAST.ETS(7,Data!T1:T4,Data!S1:S4,0)" }],
+            // v3.7.0: +25 Live LibreOffice Calc rows (475 -> 500 LIVE CALC ROWS — SMASHED 500/500 LIVE CALC ORACLE!!)
+            ["BAHT_0", { formula: "=BAHTTEXT(0)" }],
+            ["BAHT_1234", { formula: "=BAHTTEXT(1234)" }],
+            ["BAHT_21_50", { formula: "=BAHTTEXT(21.5)" }],
+            ["BAHT_NEG", { formula: "=BAHTTEXT(-101.25)" }],
+            ["BAHT_11", { formula: "=BAHTTEXT(11)" }],
+            ["EURO_BEF_EUR", { formula: '=EUROCONVERT(100,"BEF","EUR")' }],
+            ["EURO_FIM_EUR", { formula: '=EUROCONVERT(100,"FIM","EUR")' }],
+            ["EURO_IEP_EUR", { formula: '=EUROCONVERT(100,"IEP","EUR")' }],
+            ["EURO_PTE_EUR", { formula: '=EUROCONVERT(100,"PTE","EUR")' }],
+            ["EURO_GRD_EUR", { formula: '=EUROCONVERT(100,"GRD","EUR")' }],
+            ["EURO_LUF_EUR", { formula: '=EUROCONVERT(100,"LUF","EUR")' }],
+            ["EURO_EUR_BEF", { formula: '=EUROCONVERT(100,"EUR","BEF")' }],
+            ["EURO_EUR_ESP", { formula: '=EUROCONVERT(100,"EUR","ESP")' }],
+            ["EURO_EUR_PTE", { formula: '=EUROCONVERT(100,"EUR","PTE")' }],
+            ["EURO_EUR_GRD", { formula: '=EUROCONVERT(100,"EUR","GRD")' }],
+            ["YF_BASIS0", { formula: "=YEARFRAC(DATE(2025,1,1),DATE(2025,7,1),0)" }],
+            ["YF_BASIS2", { formula: "=YEARFRAC(DATE(2025,1,1),DATE(2025,7,1),2)" }],
+            ["YF_BASIS3", { formula: "=YEARFRAC(DATE(2025,1,1),DATE(2025,7,1),3)" }],
+            ["YF_BASIS4", { formula: "=YEARFRAC(DATE(2025,1,1),DATE(2025,7,1),4)" }],
+            ["PDUR_2X", { formula: "=PDURATION(0.05,1000,2000)" }],
+            ["RRI_10Y", { formula: "=RRI(10,1000,2000)" }],
+            ["DOLLARDE_16", { formula: "=DOLLARDE(1.04,16)" }],
+            ["DOLLARFR_16", { formula: "=DOLLARFR(1.25,16)" }],
+            ["CHISQ_INV_RT", { formula: "=CHISQ.INV.RT(0.05,10)" }],
+            ["FORECAST_ETS_8", { formula: "=FORECAST.ETS(8,Data!T1:T4,Data!S1:S4,0)" }],
           ],
         },
       ]);
@@ -1104,6 +1130,32 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
         474: "ｱｲｳ", // ASC("アイウ")
         475: "アイウ", // JIS("ｱｲｳ")
         476: 220, // FORECAST.ETS(7, [100,120,140,160], [1,2,3,4], 0)
+        // v3.7.0: +25 Live LibreOffice Calc rows (475 -> 500 LIVE CALC ROWS!)
+        477: "ศูนย์บาทถ้วน", // BAHTTEXT(0)
+        478: "หนึ่งพันสองร้อยสามสิบสี่บาทถ้วน", // BAHTTEXT(1234)
+        479: "ยี่สิบเอ็ดบาทห้าสิบสตางค์", // BAHTTEXT(21.5)
+        480: "ลบหนึ่งร้อยเอ็ดบาทยี่สิบห้าสตางค์", // BAHTTEXT(-101.25)
+        481: "สิบเอ็ดบาทถ้วน", // BAHTTEXT(11)
+        482: 2.48, // EUROCONVERT(100, "BEF", "EUR")
+        483: 16.82, // EUROCONVERT(100, "FIM", "EUR")
+        484: 126.97, // EUROCONVERT(100, "IEP", "EUR")
+        485: 0.5, // EUROCONVERT(100, "PTE", "EUR")
+        486: 0.29, // EUROCONVERT(100, "GRD", "EUR")
+        487: 2.48, // EUROCONVERT(100, "LUF", "EUR")
+        488: 4034, // EUROCONVERT(100, "EUR", "BEF")
+        489: 16639, // EUROCONVERT(100, "EUR", "ESP")
+        490: 20048, // EUROCONVERT(100, "EUR", "PTE")
+        491: 34075, // EUROCONVERT(100, "EUR", "GRD")
+        492: 0.5, // YEARFRAC(2025-01-01, 2025-07-01, 0)
+        493: 181 / 360, // YEARFRAC(2025-01-01, 2025-07-01, 2)
+        494: 181 / 365, // YEARFRAC(2025-01-01, 2025-07-01, 3)
+        495: 0.5, // YEARFRAC(2025-01-01, 2025-07-01, 4)
+        496: Math.log(2) / Math.log(1.05), // PDURATION(0.05, 1000, 2000)
+        497: Math.pow(2, 0.1) - 1, // RRI(10, 1000, 2000)
+        498: 1.25, // DOLLARDE(1.04, 16)
+        499: 1.04, // DOLLARFR(1.25, 16)
+        500: 18.307038053275146, // CHISQ.INV.RT(0.05, 10)
+        501: 240, // FORECAST.ETS(8, [100,120,140,160], [1,2,3,4], 0)
       };
 
       const parsedLocal = await parseXlsxBytes(rawBytes, "local.xlsx");

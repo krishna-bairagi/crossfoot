@@ -24,6 +24,7 @@ import {
   type MergerAuditReport,
   type LeaseAuditReport,
   type RevRecAuditReport,
+  type TaxProvisionAuditReport,
   type SaasCohortAuditReport,
   type EngagementMetadata,
   type ForensicAuditReport,
@@ -2115,5 +2116,126 @@ export function exportRevRecAuditXlsx(
   return buildCleanXlsxBytes([
     { name: "_Crossfoot_RevRec_Audit", rows: auditRows },
     { name: "_Crossfoot_RevRec_Schedule", rows: scheduleRows },
+  ]);
+}
+
+/** v3.7.0: Export ASC 740 / IAS 12 Income Tax Provision, ETR Reconciliation, DTA/DTL & NOL Audit `.xlsx` with live `=COUNTIF`! */
+export function exportTaxProvisionAuditXlsx(
+  report: TaxProvisionAuditReport,
+  engagement?: EngagementMetadata,
+): Uint8Array {
+  const clip = (s: string) => (s.length > 32000 ? `${s.slice(0, 31997)}...` : s);
+  const checkRows: SimpleSheetInput["rows"] = report.checks.map((c) => [
+    clip(c.id),
+    clip(c.kind),
+    clip(c.period ?? "—"),
+    clip(c.title),
+    clip(c.formattedExpected ?? "—"),
+    clip(c.formattedActual ?? "—"),
+    c.status,
+    clip(c.refs.map((r) => `${r.sheet}!${r.address}`).join(", ")),
+    clip(c.detail),
+  ]);
+  const lastCheckRow = 4 + checkRows.length;
+
+  const auditRows: SimpleSheetInput["rows"] = [
+    [
+      "Crossfoot ASC 740 / IAS 12 Income Tax Provision, ETR & DTA/NOL Audit",
+      clip(engagement?.clientName ?? report.sourceName),
+      report.metrics.standardLabel,
+      report.currency,
+      report.overallStatus,
+      report.evaluatedAtIso,
+    ],
+    [
+      "Passed Checks",
+      lastCheckRow >= 5 ? { formula: `=COUNTIF(G5:G${lastCheckRow},"PASS")`, cachedValue: report.passCount } : 0,
+      "Warnings",
+      lastCheckRow >= 5 ? { formula: `=COUNTIF(G5:G${lastCheckRow},"WARNING")`, cachedValue: report.warningCount } : 0,
+      "Failed Checks",
+      lastCheckRow >= 5 ? { formula: `=COUNTIF(G5:G${lastCheckRow},"FAIL")`, cachedValue: report.failCount } : 0,
+    ],
+    [],
+    ["ID", "Kind", "Period", "Check", "Expected", "Actual", "Status", "Cells", "Detail"],
+    ...checkRows,
+    ...(report.warnings.length > 0 ? [[], ["Warnings"], ...report.warnings.map((w) => [clip(w)])] : []),
+  ];
+
+  const numCell = (v?: number) =>
+    v !== undefined ? (report.currency === "USD" ? { value: v, styleIdx: 1 } : v) : null;
+  const pctCell = (v?: number) => (v !== undefined ? { value: v, styleIdx: 2 } : null);
+
+  const scheduleRows: SimpleSheetInput["rows"] = [
+    [
+      "ASC 740 / IAS 12 Income Tax Provision, ETR, DTA/DTL & NOL Schedule",
+      clip(engagement?.clientName ?? report.sourceName),
+      report.currency,
+    ],
+    [],
+    [
+      "Period",
+      "Pre-Tax Income (EBT)",
+      "Current Tax",
+      "Deferred Tax",
+      "Total Tax Provision",
+      "Statutory Rate",
+      "Effective Tax Rate",
+      "Gross DTA",
+      "Valuation Allowance",
+      "Net DTA",
+      "Gross DTL",
+      "Beg Net DTA/(DTL)",
+      "OCI/Acq/FX Adj",
+      "End Net DTA/(DTL)",
+      "Beg NOL",
+      "NOL Generated",
+      "NOL Utilized",
+      "NOL Expired/§382",
+      "NOL Adj",
+      "End NOL",
+      "Taxable Income Pre-NOL",
+      "Beg UTB",
+      "UTB Curr Additions",
+      "UTB Prior Increases",
+      "UTB Prior Decreases",
+      "UTB Settlements",
+      "UTB Lapses",
+      "End UTB",
+    ],
+    ...report.schedule.map((s) => [
+      clip(s.period),
+      numCell(s.preTaxIncome),
+      numCell(s.currentTaxTotal),
+      numCell(s.deferredTaxTotal),
+      numCell(s.totalTaxProvision),
+      pctCell(s.statutoryRatePct),
+      pctCell(s.effectiveTaxRatePct),
+      numCell(s.grossDta),
+      numCell(s.valuationAllowance),
+      numCell(s.netDta),
+      numCell(s.grossDtl),
+      numCell(s.begNetDtaDtl),
+      numCell(s.deferredTaxOciAdj),
+      numCell(s.endNetDtaDtl),
+      numCell(s.begNol),
+      numCell(s.nolGenerated),
+      numCell(s.nolUtilized),
+      numCell(s.nolExpired),
+      numCell(s.nolAdjustment),
+      numCell(s.endNol),
+      numCell(s.taxableIncomeBeforeNol),
+      numCell(s.begUtb),
+      numCell(s.utbCurrentAdditions),
+      numCell(s.utbPriorIncreases),
+      numCell(s.utbPriorDecreases),
+      numCell(s.utbSettlements),
+      numCell(s.utbLapses),
+      numCell(s.endUtb),
+    ]),
+  ];
+
+  return buildCleanXlsxBytes([
+    { name: "_Crossfoot_Tax_Audit", rows: auditRows },
+    { name: "_Crossfoot_Tax_Schedule", rows: scheduleRows },
   ]);
 }

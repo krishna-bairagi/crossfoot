@@ -23,4 +23,5 @@ export * from "./debtSchedule.ts";
 export * from "./mergerAudit.ts";
 export * from "./leaseAudit.ts";
 export * from "./revRecAudit.ts";
+export * from "./taxProvisionAudit.ts";
 export * from "./dealRoom.ts";
