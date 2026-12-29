@@ -651,6 +651,25 @@ function runEvaluatorAndAudits(
               cell.valueMicro = evalMicro;
             }
           }
+        } else if (
+          (typeof evalRes.value === "string" || typeof evalRes.value === "boolean") &&
+          cell.cachedValue !== null &&
+          cell.cachedValue !== undefined &&
+          cell.cachedValue !== evalRes.value
+        ) {
+          // RT12-07: Flag stale/tampered cached results on string & boolean formulas (LEFT/CONCAT/IF/AND/XOR)!
+          cell.staleCheckStatus = "STALE_CACHE";
+          findings.push({
+            id: `XLSX-${findingSeq++}`,
+            kind: "STALE_CACHED_VALUE",
+            severity: "RED",
+            sheet: sheet.name,
+            address: cell.address,
+            rowLabel: cell.rowLabel ?? cell.address,
+            formula: cell.formula,
+            title: `Stale cached value at ${sheet.name}!${cell.address} (${cell.rowLabel ?? ""})`,
+            detail: `Cached <v> is "${String(cell.cachedValue)}" but formula ${cell.formula} evaluates to "${String(evalRes.value)}".`,
+          });
         }
       }
     }

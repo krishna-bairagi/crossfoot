@@ -65,13 +65,17 @@ import {
   exportBinderAuditedXlsxFromModel,
   exportModelDiffXlsx,
   exportPdfDiffXlsx,
+  exportSensitivityXlsx,
   exportSurgicalAuditedXlsx,
   extractFormulaPrecedents,
   formatCellAddress,
   parseCellRef,
   parseCsvWorkbook,
+  parseSensitivityTargetRef,
   parseXlsxBytes,
+  runModelSensitivityTable,
   type FormulaPrecedentTreeNode,
+  type ModelSensitivityResult,
 } from "../../../packages/xlsx/src/index.ts";
 import { PDFDocument, StandardFonts } from "pdf-lib";
 import {
@@ -160,6 +164,9 @@ interface StudioState {
   pendingSnip: { pdfPage: number; pdfRaw: string; pdfBBox: PdfBBox; pdfScale: bigint; label: string } | null;
   pendingSnipRegion: { pdfPage: number; pdfBBox: PdfBBox } | null;
   ixbrlResult: IxbrlParseResult | null;
+  sensitivityResult: ModelSensitivityResult | null;
+  activeExcelRiskKind: string | null;
+  excelRiskCursor: number;
   recipe?: MappingRecipe;
   uploadedBytesObserved: number;
 }
@@ -202,6 +209,9 @@ const state: StudioState = {
   pendingSnip: null,
   pendingSnipRegion: null,
   ixbrlResult: null,
+  sensitivityResult: null,
+  activeExcelRiskKind: null,
+  excelRiskCursor: 0,
   uploadedBytesObserved: 0,
 };
 
@@ -1028,6 +1038,7 @@ async function loadSamplePack(packId: string, opts?: { preserveBanner?: boolean 
   state.recipe = undefined;
   state.activePage = 1;
   state.activeFindingId = null;
+  resetSensitivityAndRiskUi();
   document.getElementById("rollover-panel")?.classList.add("hidden");
 
   try {
@@ -1221,10 +1232,18 @@ function recomputeReportAndRender(): void {
   renderTableScaleOverrideBar();
   renderPdfPageMinimap();
   renderSheetTabs();
+  renderExcelRiskBar(report);
   renderExcelGrid();
   renderFindingsList(report);
   renderActiveProof(report);
   renderPackHighlights();
+  // v2.2.0: Keep sensitivity panel synced if open so stale workbook state is never exported!
+  const sensPanel = document.getElementById("sensitivity-panel");
+  if (sensPanel && !sensPanel.classList.contains("hidden")) {
+    syncSensitivityWorkbookContext();
+  } else {
+    state.sensitivityResult = null;
+  }
   // RT11-15: Keep #ixbrl-facts-view synced on materiality/rounding/recipe changes!
   if (state.ixbrlResult) {
     renderIxbrlFactsPane(state.ixbrlResult, report);
@@ -1567,6 +1586,17 @@ function renderExcelGrid(): void {
       .filter((f) => f.sheet === sheet.name)
       .map((f) => f.address.toUpperCase()),
   );
+  const riskFocusSet = new Set(
+    state.activeExcelRiskKind
+      ? (state.report?.xlsxFindings ?? [])
+          .filter(
+            (f) =>
+              f.sheet === sheet.name &&
+              (state.activeExcelRiskKind === "ALL" || f.kind === state.activeExcelRiskKind),
+          )
+          .map((f) => f.address.toUpperCase())
+      : [],
+  );
 
   // RT2-17 & RT4-19: Windowed Excel grid (rows + cols) keeps 5,000+ row / 100+ col sheets snappy WITHOUT snapping back search jumps!
   const totalCols = Math.max(4, sheet.colCount);
@@ -1672,6 +1702,7 @@ function renderExcelGrid(): void {
       if (cell && (cell.rawType === "number" || cell.rawType === "formula")) cls += " num";
       if (isLinked) cls += ` linked-${activeTie.severity}`;
       if (isAstFlagged) cls += " ast-flag";
+      if (riskFocusSet.has(addr)) cls += " risk-focus";
 
       const td = el("td", cls);
       td.dataset["cellAddr"] = `${sheet.name}!${addr}`;
@@ -2410,6 +2441,7 @@ function resetByodSessionState(): void {
   state.priorPdfBytes = null;
   state.priorXlsxBytes = null;
   state.activeFindingId = null;
+  resetSensitivityAndRiskUi();
   document.getElementById("rollover-btn")?.classList.add("hidden");
   document.getElementById("rollover-panel")?.classList.add("hidden");
 }
@@ -2727,6 +2759,7 @@ function wireEvents(): void {
         state.activeSheetName = nextModel.sheets[0]?.name ?? "";
         state.activeFindingId = null;
         state.signOffs = [];
+        resetSensitivityAndRiskUi();
         recomputeReportAndRender();
       } catch (err) {
         showErrorBanner(`Failed to parse spreadsheet: ${err instanceof Error ? err.message : String(err)}`);
@@ -3932,7 +3965,565 @@ function wireEvents(): void {
   document.getElementById("xlsx-grid-wrap")?.addEventListener("scroll", () => drawSingleFocusLaser());
   window.addEventListener("resize", () => drawSingleFocusLaser());
 
+  wireSensitivityPanelEvents();
   wireManualSnipDrag();
+}
+
+// ── v2.2.0: Interactive Excel Formula Risk & Audit Filter Bar (RT12-04 & RT12-11 hardened!) ──
+function resetSensitivityAndRiskUi(): void {
+  state.activeExcelRiskKind = null;
+  state.excelRiskCursor = 0;
+  state.sensitivityResult = null;
+  lastSensWorkbookFileName = "";
+  const sensPanel = document.getElementById("sensitivity-panel");
+  if (sensPanel) sensPanel.classList.add("hidden");
+  document.getElementById("open-sensitivity-btn")?.setAttribute("aria-expanded", "false");
+  clearSensitivityOutputsDom();
+}
+
+function clearSensitivityOutputsDom(clearInputs = false): void {
+  const wrap = document.getElementById("sens-grid-wrap");
+  if (wrap) clearChildren(wrap);
+  const summaryEl = document.getElementById("sens-summary");
+  if (summaryEl) summaryEl.textContent = "";
+  const warnEl = document.getElementById("sens-warnings");
+  if (warnEl) {
+    warnEl.textContent = "";
+    warnEl.classList.add("hidden");
+  }
+  document.getElementById("sens-export-xlsx-btn")?.classList.add("hidden");
+  if (clearInputs) {
+    for (const id of ["sens-output-custom", "sens-row-input", "sens-row-values", "sens-col-input", "sens-col-values"]) {
+      const inp = document.getElementById(id) as HTMLInputElement | null;
+      if (inp) inp.value = "";
+    }
+  }
+}
+
+/** RT12-02: Quote Excel sheet names containing spaces, apostrophes (doubled to ''), or special chars! */
+function formatSheetCellRef(sheet: string, address: string): string {
+  const cleanAddr = address.toUpperCase();
+  if (/^[A-Za-z0-9_.]+$/.test(sheet)) return `${sheet}!${cleanAddr}`;
+  return `'${sheet.replace(/'/g, "''")}'!${cleanAddr}`;
+}
+
+function renderExcelRiskBar(report: CrossfootReport): void {
+  const bar = document.getElementById("excel-risk-bar");
+  if (!bar) return;
+  const activeFocusKind =
+    document.activeElement instanceof HTMLElement && bar.contains(document.activeElement)
+      ? document.activeElement.dataset["riskKind"] ?? null
+      : null;
+  clearChildren(bar);
+  const findings = report.xlsxFindings;
+  if (findings.length === 0) {
+    bar.classList.add("hidden");
+    state.activeExcelRiskKind = null;
+    state.excelRiskCursor = 0;
+    return;
+  }
+  bar.classList.remove("hidden");
+  bar.appendChild(el("span", "mono-sm", "AST Risks:"));
+
+  const counts = new Map<string, { count: number; hasRed: boolean }>();
+  for (const f of findings) {
+    const prev = counts.get(f.kind) ?? { count: 0, hasRed: false };
+    prev.count++;
+    if (f.severity === "RED") prev.hasRed = true;
+    counts.set(f.kind, prev);
+  }
+
+  const makeChip = (kind: string, label: string, hasRed: boolean) => {
+    const isActive = state.activeExcelRiskKind === kind;
+    const chip = el("button", `risk-chip ${hasRed ? "sev-RED" : "sev-AMBER"}${isActive ? " active" : ""}`, label);
+    chip.type = "button";
+    chip.dataset["riskKind"] = kind;
+    chip.setAttribute("aria-pressed", isActive ? "true" : "false");
+    chip.title = "Click to highlight & cycle matching flagged Excel cells across sheets";
+    chip.addEventListener("click", () => {
+      const matching = findings.filter((f) => kind === "ALL" || f.kind === kind);
+      if (matching.length === 0) return;
+      if (state.activeExcelRiskKind === kind) {
+        state.excelRiskCursor = (state.excelRiskCursor + 1) % matching.length;
+      } else {
+        state.activeExcelRiskKind = kind;
+        state.excelRiskCursor = 0;
+      }
+      const target = matching[state.excelRiskCursor]!;
+      renderExcelRiskBar(report);
+      jumpToWorkbookCell(target.sheet, target.address);
+      // RT12-11: Preserve keyboard focus on the clicked risk chip across re-renders!
+      const restored = bar.querySelector<HTMLButtonElement>(`button[data-risk-kind="${cssEscapeSafe(kind)}"]`);
+      restored?.focus();
+    });
+    return chip;
+  };
+
+  bar.appendChild(
+    makeChip(
+      "ALL",
+      `All (${findings.length})`,
+      findings.some((f) => f.severity === "RED"),
+    ),
+  );
+  for (const [kind, info] of counts.entries()) {
+    bar.appendChild(makeChip(kind, `${kind.replace(/_/g, " ")} (${info.count})`, info.hasRed));
+  }
+  if (state.activeExcelRiskKind) {
+    const clearBtn = el("button", "mini-btn", "Clear");
+    clearBtn.type = "button";
+    clearBtn.addEventListener("click", () => {
+      state.activeExcelRiskKind = null;
+      state.excelRiskCursor = 0;
+      renderExcelRiskBar(report);
+      renderExcelGrid();
+    });
+    bar.appendChild(clearBtn);
+  }
+  if (activeFocusKind) {
+    const prevBtn = bar.querySelector<HTMLButtonElement>(`button[data-risk-kind="${cssEscapeSafe(activeFocusKind)}"]`);
+    prevBtn?.focus();
+  }
+}
+
+// ── v2.2.0: Interactive 1-Way & 2-Way Excel What-If Sensitivity Stress-Test Drawer ────────
+let lastSensWorkbookFileName = "";
+
+/** RT12-10: Scale-aware number formatter preserving 4 significant figures so nearby >=1M scenarios stay distinct! */
+function formatSensNum(n: number): string {
+  if (!Number.isFinite(n)) return String(n);
+  const abs = Math.abs(n);
+  if (abs >= 1_000_000_000_000) return `${Number((n / 1_000_000_000_000).toPrecision(5))}T`;
+  if (abs >= 1_000_000_000) return `${Number((n / 1_000_000_000).toPrecision(5))}B`;
+  if (abs >= 1_000_000) return `${Number((n / 1_000_000).toPrecision(5))}M`;
+  if (abs >= 10_000) return n.toLocaleString("en-US", { maximumFractionDigits: 0 });
+  if (abs >= 100) return n.toLocaleString("en-US", { maximumFractionDigits: 2 });
+  return Number(n.toPrecision(5)).toString();
+}
+
+function buildScenarioSeries(base: number, steps: 3 | 5): string {
+  if (!Number.isFinite(base) || base === 0) {
+    return steps === 5 ? "0, 10, 20, 50, 100" : "0, 25, 50";
+  }
+  const factors = steps === 5 ? [0.8, 0.9, 1.0, 1.1, 1.2] : [0.9, 1.0, 1.1];
+  const roundClean = (v: number) => {
+    const abs = Math.abs(v);
+    if (abs >= 1000) return Math.round(v);
+    if (abs >= 10) return Math.round(v * 100) / 100;
+    return Number(v.toPrecision(4));
+  };
+  return factors.map((f) => String(roundClean(base * f))).join(", ");
+}
+
+/**
+ * RT12-03: Strict scenario list parser — handles thousands-grouped currency (`$1,000, $2,000`),
+ * percentages (`8%, 10%`), and rejects bare symbols (`%`, `$`, `___`) instead of turning them into `0`!
+ */
+function parseScenarioListInput(raw: string): { values: number[]; error?: string } {
+  // Split on `;` or commas that are NOT thousands-group separators (`,ddd` followed by non-digit inside a number)
+  const parts = raw
+    .split(/;+|,(?=\s|$)|,(?!\d{3}(?:,\d{3})*(?:\.\d+)?%?(?:\s*[,;]|$))/)
+    .map((s) => s.trim())
+    .filter((s) => s.length > 0);
+  if (parts.length === 0) return { values: [], error: "Enter at least 1 numeric scenario value (comma-separated)." };
+  const values: number[] = [];
+  for (const p of parts) {
+    const isPct = p.endsWith("%");
+    const core = (isPct ? p.slice(0, -1) : p).trim();
+    const cleaned = core.replace(/^\$/, "").replace(/,(?=\d{3}(?:,\d{3})*(?:\.\d+)?$)/g, "");
+    if (!cleaned || !/^[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?$/.test(cleaned)) {
+      return {
+        values: [],
+        error: `Invalid numeric scenario "${p}". Use plain numbers or percentages (e.g. 1000, 1200 or 8%, 10%).`,
+      };
+    }
+    const n = Number(cleaned);
+    if (!Number.isFinite(n)) {
+      return { values: [], error: `Scenario "${p}" is out of finite numeric range.` };
+    }
+    values.push(isPct ? n / 100 : n);
+  }
+  return { values };
+}
+
+function getNumericCellVal(cell: XlsxCellModel | undefined): number | undefined {
+  if (!cell) return undefined;
+  if (typeof cell.evaluatedValue === "number" && Number.isFinite(cell.evaluatedValue)) return cell.evaluatedValue;
+  if (typeof cell.cachedValue === "number" && Number.isFinite(cell.cachedValue)) return cell.cachedValue;
+  return undefined;
+}
+
+function findLiteralNumericPrecedents(wb: XlsxWorkbookModel, sheetName: string, address: string): Array<{ ref: string; value: number }> {
+  const sh = wb.sheets.find((s) => s.name.toLowerCase() === sheetName.toLowerCase());
+  const cell = sh?.cells.get(address.toUpperCase());
+  if (!cell?.formula) return [];
+  const refs = extractFormulaPrecedents(cell.formula, sh!.name, 24, 24);
+  const out: Array<{ ref: string; value: number }> = [];
+  const seen = new Set<string>();
+  for (const r of refs) {
+    const rSh = wb.sheets.find((s) => s.name.toLowerCase() === r.sheet.toLowerCase());
+    const rCell = rSh?.cells.get(r.address.toUpperCase());
+    if (rCell && !rCell.formula && typeof rCell.cachedValue === "number" && Number.isFinite(rCell.cachedValue)) {
+      const fullRef = formatSheetCellRef(rSh!.name, r.address);
+      if (!seen.has(fullRef)) {
+        seen.add(fullRef);
+        out.push({ ref: fullRef, value: rCell.cachedValue });
+      }
+    }
+  }
+  return out;
+}
+
+function populateSensitivityInputsForOutput(wb: XlsxWorkbookModel, outputRef: string): void {
+  const rowInputEl = document.getElementById("sens-row-input") as HTMLInputElement | null;
+  const rowValsEl = document.getElementById("sens-row-values") as HTMLInputElement | null;
+  const colInputEl = document.getElementById("sens-col-input") as HTMLInputElement | null;
+  const colValsEl = document.getElementById("sens-col-values") as HTMLInputElement | null;
+  if (!rowInputEl || !rowValsEl || !colInputEl || !colValsEl) return;
+
+  const target = parseSensitivityTargetRef(outputRef, wb);
+  const precs = target ? findLiteralNumericPrecedents(wb, target.sheet, target.address) : [];
+  if (precs.length > 0) {
+    rowInputEl.value = precs[0]!.ref;
+    rowValsEl.value = buildScenarioSeries(precs[0]!.value, 5);
+    if (precs.length > 1) {
+      colInputEl.value = precs[1]!.ref;
+      colValsEl.value = buildScenarioSeries(precs[1]!.value, 3);
+    } else {
+      colInputEl.value = "";
+      colValsEl.value = "";
+    }
+    return;
+  }
+  // Fallback: first numeric literal cell anywhere in workbook
+  for (const sh of wb.sheets) {
+    for (const [addr, c] of sh.cells.entries()) {
+      if (!c.formula && typeof c.cachedValue === "number" && Number.isFinite(c.cachedValue)) {
+        rowInputEl.value = formatSheetCellRef(sh.name, addr);
+        rowValsEl.value = buildScenarioSeries(c.cachedValue, 5);
+        colInputEl.value = "";
+        colValsEl.value = "";
+        return;
+      }
+    }
+  }
+}
+
+function syncSensitivityWorkbookContext(): void {
+  const wb = state.xlsxModel;
+  const sel = document.getElementById("sens-output-select") as HTMLSelectElement | null;
+  const customOut = document.getElementById("sens-output-custom") as HTMLInputElement | null;
+  if (!wb || !sel) return;
+
+  const workbookKey = `${wb.fileName}:${wb.sha256Hex}`;
+  if (workbookKey === lastSensWorkbookFileName && sel.options.length > 0) {
+    // RT12-04: If panel was reopened after recompute cleared sensitivityResult, recompute instead of leaving dead Export btn!
+    if (!state.sensitivityResult && sel.value) {
+      runAndRenderSensitivityPanel();
+    }
+    return;
+  }
+  lastSensWorkbookFileName = workbookKey;
+  state.sensitivityResult = null;
+  clearSensitivityOutputsDom(true);
+  if (customOut) customOut.value = "";
+
+  clearChildren(sel);
+  const formulaCandidates: Array<{ ref: string; label: string; hasLiteralPrecs: boolean }> = [];
+  for (const sh of wb.sheets) {
+    for (const [addr, cell] of sh.cells.entries()) {
+      // RT12-05: Support programmatically generated .xlsx formula cells whose cachedValue is null but evaluatedValue is finite!
+      const numVal = cell.formula ? getNumericCellVal(cell) : undefined;
+      if (cell.formula && numVal !== undefined) {
+        const ref = formatSheetCellRef(sh.name, addr);
+        const hasPrecs = findLiteralNumericPrecedents(wb, sh.name, addr).length > 0;
+        const lbl = cell.rowLabel
+          ? `${ref} — ${cell.rowLabel.slice(0, 28)} (${formatSensNum(numVal)})`
+          : `${ref} (${formatSensNum(numVal)})`;
+        formulaCandidates.push({ ref, label: lbl, hasLiteralPrecs: hasPrecs });
+      }
+    }
+  }
+  formulaCandidates.sort((a, b) => Number(b.hasLiteralPrecs) - Number(a.hasLiteralPrecs));
+
+  if (formulaCandidates.length === 0) {
+    const opt = el("option", undefined, "(No numeric formula cells in workbook)");
+    opt.value = "";
+    sel.appendChild(opt);
+    return;
+  }
+  for (const cand of formulaCandidates.slice(0, 80)) {
+    const opt = el("option", undefined, cand.label);
+    opt.value = cand.ref;
+    sel.appendChild(opt);
+  }
+  sel.value = formulaCandidates[0]!.ref;
+  populateSensitivityInputsForOutput(wb, formulaCandidates[0]!.ref);
+  runAndRenderSensitivityPanel();
+}
+
+function wireInteractiveSensCell(td: HTMLTableCellElement, sheet: string, address: string): void {
+  td.tabIndex = 0;
+  td.setAttribute("role", "button");
+  td.title = `Inspect ${sheet}!${address} in Excel pane`;
+  const activate = () => jumpToWorkbookCell(sheet, address);
+  td.addEventListener("click", activate);
+  td.addEventListener("keydown", (ev) => {
+    if (ev.key === "Enter" || ev.key === " ") {
+      ev.preventDefault();
+      activate();
+    }
+  });
+}
+
+function renderSensitivityResult(res: ModelSensitivityResult): void {
+  const summaryEl = document.getElementById("sens-summary");
+  const warnEl = document.getElementById("sens-warnings");
+  const wrap = document.getElementById("sens-grid-wrap");
+  const exportBtn = document.getElementById("sens-export-xlsx-btn");
+  if (!wrap) return;
+  clearChildren(wrap);
+
+  if (summaryEl) {
+    const baseStr = res.baseOutputValue !== undefined ? formatSensNum(res.baseOutputValue) : "N/A";
+    const rangeStr =
+      res.minValue !== undefined && res.maxValue !== undefined
+        ? `${formatSensNum(res.minValue)} → ${formatSensNum(res.maxValue)}`
+        : "N/A";
+    const modeStr = res.colInput ? "2-Way" : "1-Way";
+    summaryEl.textContent = `${modeStr} · Output ${res.outputTarget.sheet}!${res.outputTarget.address} (Base: ${baseStr}) · Range: ${rangeStr} · ${res.errorCount} error(s) (${res.elapsedMs.toFixed(1)}ms)`;
+  }
+
+  if (warnEl) {
+    if (res.warnings.length > 0) {
+      warnEl.textContent = res.warnings.join(" | ");
+      warnEl.classList.remove("hidden");
+    } else {
+      warnEl.textContent = "";
+      warnEl.classList.add("hidden");
+    }
+  }
+  if (exportBtn) exportBtn.classList.remove("hidden");
+
+  // Determine baseline input values for highlighting BASE cell
+  const wb = state.xlsxModel;
+  const rowCell = wb?.sheets
+    .find((s) => s.name === res.rowInput.sheet)
+    ?.cells.get(res.rowInput.address);
+  const baseRowVal = getNumericCellVal(rowCell);
+  const colCell = res.colInput
+    ? wb?.sheets.find((s) => s.name === res.colInput!.sheet)?.cells.get(res.colInput.address)
+    : undefined;
+  const baseColVal = getNumericCellVal(colCell);
+
+  const tbl = el("table", "sens-table");
+  const thead = el("thead");
+  const htr = el("tr");
+  const cornerLabel = res.colInput
+    ? `${res.rowInput.sheet}!${res.rowInput.address} \\ ${res.colInput.sheet}!${res.colInput.address}`
+    : `${res.rowInput.sheet}!${res.rowInput.address}`;
+  htr.appendChild(el("th", undefined, cornerLabel));
+  if (res.colValues && res.colValues.length > 0) {
+    for (const cv of res.colValues) {
+      htr.appendChild(el("th", undefined, formatSensNum(cv)));
+    }
+  } else {
+    htr.appendChild(el("th", undefined, `${res.outputTarget.sheet}!${res.outputTarget.address}`));
+    htr.appendChild(el("th", undefined, "Delta vs Base"));
+  }
+  thead.appendChild(htr);
+  tbl.appendChild(thead);
+
+  const tbody = el("tbody");
+  for (let r = 0; r < res.rowValues.length; r++) {
+    const tr = el("tr");
+    const rv = res.rowValues[r]!;
+    tr.appendChild(el("th", undefined, formatSensNum(rv)));
+    const rowOutcomes = res.grid[r] ?? [];
+
+    if (res.colValues && res.colValues.length > 0) {
+      for (let c = 0; c < res.colValues.length; c++) {
+        const cellRes = rowOutcomes[c];
+        const cv = res.colValues[c]!;
+        const isBase =
+          baseRowVal !== undefined &&
+          baseColVal !== undefined &&
+          Math.abs(rv - baseRowVal) <= 1e-9 * Math.max(1, Math.abs(baseRowVal)) &&
+          Math.abs(cv - baseColVal) <= 1e-9 * Math.max(1, Math.abs(baseColVal));
+        const td = el("td");
+        if (!cellRes || cellRes.status !== "OK" || cellRes.numericValue === undefined) {
+          td.className = "sens-cell-err";
+          td.textContent = cellRes?.errorCode ?? (cellRes?.status === "UNSUPPORTED" ? "UNSUP" : "#ERR!");
+        } else {
+          const delta = cellRes.deltaFromBase ?? 0;
+          td.className = isBase
+            ? "sens-cell-base"
+            : delta > 1e-9
+              ? "sens-cell-pos"
+              : delta < -1e-9
+                ? "sens-cell-neg"
+                : "";
+          td.appendChild(document.createTextNode(formatSensNum(cellRes.numericValue)));
+          // RT12-10: Check finite after * 100 to prevent "Infinity%"!
+          if (cellRes.deltaPctFromBase !== undefined && Number.isFinite(cellRes.deltaPctFromBase * 100)) {
+            const pctStr = `${cellRes.deltaPctFromBase >= 0 ? "+" : ""}${(cellRes.deltaPctFromBase * 100).toFixed(1)}%`;
+            td.appendChild(el("span", "sens-delta", isBase ? "BASE" : pctStr));
+          } else if (isBase) {
+            td.appendChild(el("span", "sens-delta", "BASE"));
+          }
+        }
+        wireInteractiveSensCell(td, res.outputTarget.sheet, res.outputTarget.address);
+        tr.appendChild(td);
+      }
+    } else {
+      const cellRes = rowOutcomes[0];
+      const isBase =
+        baseRowVal !== undefined && Math.abs(rv - baseRowVal) <= 1e-9 * Math.max(1, Math.abs(baseRowVal));
+      const valTd = el("td");
+      const deltaTd = el("td");
+      if (!cellRes || cellRes.status !== "OK" || cellRes.numericValue === undefined) {
+        valTd.className = "sens-cell-err";
+        valTd.textContent = cellRes?.errorCode ?? (cellRes?.status === "UNSUPPORTED" ? "UNSUP" : "#ERR!");
+        deltaTd.textContent = "—";
+      } else {
+        const delta = cellRes.deltaFromBase ?? 0;
+        const cls = isBase
+          ? "sens-cell-base"
+          : delta > 1e-9
+            ? "sens-cell-pos"
+            : delta < -1e-9
+              ? "sens-cell-neg"
+              : "";
+        valTd.className = cls;
+        deltaTd.className = cls;
+        valTd.textContent = formatSensNum(cellRes.numericValue);
+        const pctPart =
+          cellRes.deltaPctFromBase !== undefined && Number.isFinite(cellRes.deltaPctFromBase * 100)
+            ? ` (${cellRes.deltaPctFromBase >= 0 ? "+" : ""}${(cellRes.deltaPctFromBase * 100).toFixed(1)}%)`
+            : "";
+        deltaTd.textContent = isBase ? "BASE (0)" : `${delta >= 0 ? "+" : ""}${formatSensNum(delta)}${pctPart}`;
+      }
+      wireInteractiveSensCell(valTd, res.outputTarget.sheet, res.outputTarget.address);
+      tr.appendChild(valTd);
+      tr.appendChild(deltaTd);
+    }
+    tbody.appendChild(tr);
+  }
+  tbl.appendChild(tbody);
+  wrap.appendChild(tbl);
+}
+
+function runAndRenderSensitivityPanel(): void {
+  const wb = state.xlsxModel;
+  const warnEl = document.getElementById("sens-warnings");
+  const wrap = document.getElementById("sens-grid-wrap");
+  if (!wb || !wrap) return;
+
+  const showSensWarn = (msg: string) => {
+    state.sensitivityResult = null;
+    clearSensitivityOutputsDom(false);
+    if (warnEl) {
+      warnEl.textContent = msg;
+      warnEl.classList.remove("hidden");
+    }
+  };
+
+  const outSel = (document.getElementById("sens-output-select") as HTMLSelectElement | null)?.value ?? "";
+  const outCustom = (document.getElementById("sens-output-custom") as HTMLInputElement | null)?.value.trim() ?? "";
+  const rowInputStr = (document.getElementById("sens-row-input") as HTMLInputElement | null)?.value.trim() ?? "";
+  const rowValsStr = (document.getElementById("sens-row-values") as HTMLInputElement | null)?.value ?? "";
+  const colInputStr = (document.getElementById("sens-col-input") as HTMLInputElement | null)?.value.trim() ?? "";
+  const colValsStr = (document.getElementById("sens-col-values") as HTMLInputElement | null)?.value ?? "";
+
+  const outRefStr = outCustom || outSel;
+  const outputTarget = parseSensitivityTargetRef(outRefStr, wb);
+  if (!outputTarget) {
+    showSensWarn(`Output cell "${outRefStr}" not found in workbook. Use Sheet!A1 syntax (e.g. ${wb.sheets[0]?.name ?? "Sheet1"}!C11).`);
+    return;
+  }
+  const rowInput = parseSensitivityTargetRef(rowInputStr, wb);
+  if (!rowInput) {
+    showSensWarn(`Row assumption cell "${rowInputStr}" not found in workbook.`);
+    return;
+  }
+  const parsedRow = parseScenarioListInput(rowValsStr);
+  if (parsedRow.error) {
+    showSensWarn(`Row scenarios: ${parsedRow.error}`);
+    return;
+  }
+
+  let colInput: ReturnType<typeof parseSensitivityTargetRef> = null;
+  let colValues: number[] | undefined;
+  if (colInputStr.length > 0) {
+    colInput = parseSensitivityTargetRef(colInputStr, wb);
+    if (!colInput) {
+      showSensWarn(`Column assumption cell "${colInputStr}" not found in workbook.`);
+      return;
+    }
+    const parsedCol = parseScenarioListInput(colValsStr);
+    if (parsedCol.error) {
+      showSensWarn(`Column scenarios: ${parsedCol.error}`);
+      return;
+    }
+    colValues = parsedCol.values;
+  }
+
+  try {
+    const res = runModelSensitivityTable(wb, {
+      outputTarget,
+      rowInput,
+      rowValues: parsedRow.values,
+      colInput: colInput ?? undefined,
+      colValues,
+    });
+    state.sensitivityResult = res;
+    renderSensitivityResult(res);
+  } catch (err) {
+    showSensWarn(`Sensitivity run error: ${err instanceof Error ? err.message : String(err)}`);
+  }
+}
+
+function wireSensitivityPanelEvents(): void {
+  const openBtn = document.getElementById("open-sensitivity-btn");
+  const closeBtn = document.getElementById("close-sensitivity-btn");
+  const panel = document.getElementById("sensitivity-panel");
+  const runBtn = document.getElementById("sens-run-btn");
+  const exportBtn = document.getElementById("sens-export-xlsx-btn");
+  const outSelect = document.getElementById("sens-output-select") as HTMLSelectElement | null;
+  const outCustom = document.getElementById("sens-output-custom") as HTMLInputElement | null;
+
+  openBtn?.addEventListener("click", () => {
+    if (!panel || !state.xlsxModel) return;
+    panel.classList.remove("hidden");
+    openBtn.setAttribute("aria-expanded", "true");
+    syncSensitivityWorkbookContext();
+    panel.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  });
+  closeBtn?.addEventListener("click", () => {
+    panel?.classList.add("hidden");
+    openBtn?.setAttribute("aria-expanded", "false");
+  });
+  outSelect?.addEventListener("change", () => {
+    if (!state.xlsxModel || !outSelect.value) return;
+    if (outCustom) outCustom.value = "";
+    populateSensitivityInputsForOutput(state.xlsxModel, outSelect.value);
+    runAndRenderSensitivityPanel();
+  });
+  runBtn?.addEventListener("click", () => runAndRenderSensitivityPanel());
+  exportBtn?.addEventListener("click", () => {
+    if (!state.sensitivityResult) return;
+    try {
+      const bytes = exportSensitivityXlsx(state.sensitivityResult);
+      const base = state.sensitivityResult.fileName.replace(/\.(xlsx|csv|tsv)$/i, "");
+      triggerDownload(
+        bytes,
+        `Crossfoot_Sensitivity_${base}.xlsx`,
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      );
+    } catch (err) {
+      showErrorBanner(`Sensitivity .xlsx export failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  });
 }
 
 async function boot(): Promise<void> {

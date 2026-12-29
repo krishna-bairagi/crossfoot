@@ -242,6 +242,7 @@
       </div>
       <div class="toolbar-group">
         <button id="snip-mode-btn" class="mini-btn" type="button">Manual Drag-to-Snip: OFF</button>
+        <button id="open-sensitivity-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="sensitivity-panel" title="Run 1-Way or 2-Way Excel Model What-If Sensitivity Stress Test">What-If Sensitivity</button>
         <button id="open-model-diff-btn" class="mini-btn" type="button" title="Compare Excel Model v1 vs v2 cell-by-cell & formula-by-formula">Excel v1 vs v2 Diff</button>
         <button id="rollover-btn" class="mini-btn hidden" type="button">Compare Prior Q3 (Rollover)</button>
         <select id="saved-recipes-select" class="mini-select hidden" title="Apply saved local Client Mapping Recipe">
@@ -321,6 +322,49 @@
       <div id="rollover-list" class="rollover-list"></div>
     </section>
 
+    <!-- v2.2.0: Interactive 1-Way & 2-Way Excel What-If Sensitivity Stress-Test Drawer -->
+    <section id="sensitivity-panel" class="panel sensitivity-panel hidden">
+      <div class="panel-head">
+        <div class="pane-controls">
+          <h2>Excel Model What-If Sensitivity Stress Test (1-Way &amp; 2-Way)</h2>
+          <span id="sens-summary" class="mono-sm" aria-live="polite"></span>
+        </div>
+        <div class="pane-controls">
+          <button id="sens-run-btn" class="primary-btn" type="button">Run Stress Test</button>
+          <button id="sens-export-xlsx-btn" class="mini-btn hidden" type="button">Export Sensitivity .xlsx</button>
+          <button id="close-sensitivity-btn" class="mini-btn" type="button">Close</button>
+        </div>
+      </div>
+      <div class="sens-controls-grid">
+        <label class="ctrl-label">
+          Output Formula Cell
+          <select id="sens-output-select"></select>
+        </label>
+        <label class="ctrl-label">
+          Custom Output Ref (optional)
+          <input id="sens-output-custom" type="text" maxlength="80" placeholder="e.g. P&amp;L!C11" />
+        </label>
+        <label class="ctrl-label">
+          Row Assumption Cell
+          <input id="sens-row-input" type="text" maxlength="80" placeholder="e.g. P&amp;L!C7" />
+        </label>
+        <label class="ctrl-label">
+          Row Scenarios (comma-separated)
+          <input id="sens-row-values" type="text" maxlength="240" placeholder="e.g. 500000, 600000, 700000" />
+        </label>
+        <label class="ctrl-label">
+          Col Assumption Cell (optional = 2-Way)
+          <input id="sens-col-input" type="text" maxlength="80" placeholder="Leave blank for 1-Way" />
+        </label>
+        <label class="ctrl-label">
+          Col Scenarios (comma-separated)
+          <input id="sens-col-values" type="text" maxlength="240" placeholder="e.g. 200000, 300000, 400000" />
+        </label>
+      </div>
+      <div id="sens-warnings" class="sens-warnings hidden" role="alert"></div>
+      <div id="sens-grid-wrap" class="sens-grid-wrap"></div>
+    </section>
+
     <!-- HERO SPLIT-PANE WORKSPACE WITH ANIMATED SVG LASER OVERLAY -->
     <section class="split-stage" id="split-stage">
       <!-- Single-focus SVG Laser Connector Overlay (coords synced on scroll/resize/zoom) -->
@@ -370,6 +414,7 @@
           <span class="formula-fx">fx</span>
           <span id="formula-text" class="formula-text">Select a discrepancy or Excel cell to inspect formula AST</span>
         </div>
+        <div id="excel-risk-bar" class="excel-risk-bar hidden" aria-label="Excel formula risk filter"></div>
         <div id="xlsx-window-bar" class="scale-override-bar hidden"></div>
         <div class="xlsx-grid-wrap" id="xlsx-grid-wrap">
           <table class="xlsx-table" id="xlsx-table"></table>
@@ -565,7 +610,7 @@
   </div>
 
   <footer class="footer">
-    <div><strong>Crossfoot v2.1.0</strong> &mdash; Automated mathematical tie-out (not a GAAP audit opinion or attestation). 100% client-side verification (<code>CSP connect-src 'none'</code>).</div>
+    <div><strong>Crossfoot v2.2.0</strong> &mdash; Automated mathematical tie-out (not a GAAP audit opinion or attestation). 100% client-side verification (<code>CSP connect-src 'none'</code>).</div>
   </footer>
 
   <script type="module" src="./main.js"></script>

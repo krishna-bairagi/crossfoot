@@ -41,7 +41,8 @@ export function indexToColLetter(col: number): string {
   return out;
 }
 
-const A1_RE = /^(?:(?:'([^']+)'|([A-Za-z0-9_.\u00A0&\- ]+))!)?(\$?)([A-Za-z]{1,3})(\$?)(\d+)$/;
+// RT12-02: Allow Excel-escaped doubled apostrophes (`''`) inside quoted sheet names (`'O''Brien'!A1`)!
+const A1_RE = /^(?:(?:'((?:[^']|'')+)'|([A-Za-z0-9_.\u00A0&\- ]+))!)?(\$?)([A-Za-z]{1,3})(\$?)(\d+)$/;
 
 export function parseCellRef(raw: string): CellCoord | null {
   const m = A1_RE.exec(raw.trim());
@@ -465,12 +466,14 @@ export function parseFormulaAst(formula: string): { ast?: ExprNode; unsupportedR
     }
     if (tok.kind === "REF") {
       next();
-      const start = parseCellRef(tok.value)!;
+      const start = parseCellRef(tok.value);
+      if (!start) throw new Error(`Invalid cell reference: ${tok.value}`);
       if (peek().kind === "COLON") {
         next();
         const endTok = next();
         if (endTok.kind !== "REF") throw new Error("Expected cell reference after ':'");
-        const end = parseCellRef(endTok.value)!;
+        const end = parseCellRef(endTok.value);
+        if (!end) throw new Error(`Invalid range end reference: ${endTok.value}`);
         if (start.sheet && !end.sheet) end.sheet = start.sheet;
         return { kind: "range", start, end };
       }
@@ -3863,9 +3866,539 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       const asNum = Number(acc);
       return Number.isFinite(asNum) ? { status: "OK", value: asNum } : { status: "ERROR", errorCode: "#NUM!" };
     }
+    // ── v2.2.0: Fixed-Income Bond / Coupon Math, Business-Day Calendar & Financial Model Text Functions (142 total!) ──
+    case "ACCRINTM": {
+      if (args.length < 3 || args.length > 5) return { status: "ERROR", errorCode: "#VALUE!" };
+      const iRes = evaluateAst(args[0]!, ctx);
+      if (iRes.status !== "OK") return iRes;
+      const sRes = evaluateAst(args[1]!, ctx);
+      if (sRes.status !== "OK") return sRes;
+      const rRes = evaluateAst(args[2]!, ctx);
+      if (rRes.status !== "OK") return rRes;
+      const parRes = args[3] && args[3].kind !== "empty_arg" ? evaluateAst(args[3], ctx) : { status: "OK" as const, value: 1000 };
+      if (parRes.status !== "OK") return parRes;
+      const bRes = args[4] && args[4].kind !== "empty_arg" ? evaluateAst(args[4], ctx) : { status: "OK" as const, value: 0 };
+      if (bRes.status !== "OK") return bRes;
+      if (typeof iRes.value === "boolean" || typeof sRes.value === "boolean" || iRes.value === "" || sRes.value === "") {
+        return { status: "ERROR", errorCode: "#VALUE!" };
+      }
+      const rawIssue = parseExcelDateArg(iRes.value);
+      const rawSet = parseExcelDateArg(sRes.value);
+      const rate = toArithNum(rRes.value);
+      const par = toArithNum(parRes.value);
+      const rawBasis = toArithNum(bRes.value);
+      if ([rawIssue, rawSet, rate, par, rawBasis].some((x) => Number.isNaN(x))) {
+        return { status: "ERROR", errorCode: "#VALUE!" };
+      }
+      if (rawIssue < 0 || rawSet < 0 || rawIssue >= 2958466 || rawSet >= 2958466) {
+        return { status: "ERROR", errorCode: "#NUM!" };
+      }
+      const issue = Math.trunc(rawIssue);
+      const settlement = Math.trunc(rawSet);
+      const basis = Math.trunc(rawBasis);
+      if (issue >= settlement || rate <= 0 || par <= 0 || basis < 0 || basis > 4) {
+        return { status: "ERROR", errorCode: "#NUM!" };
+      }
+      const yf = computeExcelYearFrac(issue, settlement, basis);
+      if (yf === null || !Number.isFinite(yf)) return { status: "ERROR", errorCode: "#NUM!" };
+      const out = par * rate * yf;
+      return Number.isFinite(out) ? { status: "OK", value: out } : { status: "ERROR", errorCode: "#NUM!" };
+    }
+    case "COUPNUM":
+    case "COUPDAYS": {
+      if (args.length < 3 || args.length > 4) return { status: "ERROR", errorCode: "#VALUE!" };
+      const sRes = evaluateAst(args[0]!, ctx);
+      if (sRes.status !== "OK") return sRes;
+      const mRes = evaluateAst(args[1]!, ctx);
+      if (mRes.status !== "OK") return mRes;
+      const fRes = evaluateAst(args[2]!, ctx);
+      if (fRes.status !== "OK") return fRes;
+      const bRes = args[3] && args[3].kind !== "empty_arg" ? evaluateAst(args[3], ctx) : { status: "OK" as const, value: 0 };
+      if (bRes.status !== "OK") return bRes;
+      if (typeof sRes.value === "boolean" || typeof mRes.value === "boolean" || sRes.value === "" || mRes.value === "") {
+        return { status: "ERROR", errorCode: "#VALUE!" };
+      }
+      const rawSet = parseExcelDateArg(sRes.value);
+      const rawMat = parseExcelDateArg(mRes.value);
+      const rawFreq = toArithNum(fRes.value);
+      const rawBasis = toArithNum(bRes.value);
+      if ([rawSet, rawMat, rawFreq, rawBasis].some((x) => Number.isNaN(x))) {
+        return { status: "ERROR", errorCode: "#VALUE!" };
+      }
+      const sched = computeBondCouponSchedule(rawSet, rawMat, rawFreq, rawBasis);
+      if (!sched) return { status: "ERROR", errorCode: "#NUM!" };
+      return { status: "OK", value: fn === "COUPNUM" ? sched.coupNum : sched.coupDays };
+    }
+    case "PRICE": {
+      if (args.length < 6 || args.length > 7) return { status: "ERROR", errorCode: "#VALUE!" };
+      const evals = args.map((a) => (a.kind === "empty_arg" ? { status: "OK" as const, value: null } : evaluateAst(a, ctx)));
+      for (const r of evals) if (r.status !== "OK") return r;
+      const [sV, mV, rV, yV, redV, fV, bV] = evals.map((r) => (r.status === "OK" ? r.value : null));
+      if (typeof sV === "boolean" || typeof mV === "boolean" || sV === "" || mV === "") {
+        return { status: "ERROR", errorCode: "#VALUE!" };
+      }
+      const rawSet = parseExcelDateArg(sV ?? undefined);
+      const rawMat = parseExcelDateArg(mV ?? undefined);
+      const rate = toArithNum(rV ?? undefined);
+      const yld = toArithNum(yV ?? undefined);
+      const redemption = toArithNum(redV ?? undefined);
+      const rawFreq = toArithNum(fV ?? undefined);
+      const rawBasis = bV === null || bV === undefined ? 0 : toArithNum(bV);
+      if ([rawSet, rawMat, rate, yld, redemption, rawFreq, rawBasis].some((x) => Number.isNaN(x))) {
+        return { status: "ERROR", errorCode: "#VALUE!" };
+      }
+      if (rate < 0 || yld < 0 || redemption <= 0) return { status: "ERROR", errorCode: "#NUM!" };
+      const sched = computeBondCouponSchedule(rawSet, rawMat, rawFreq, rawBasis);
+      if (!sched) return { status: "ERROR", errorCode: "#NUM!" };
+      const { coupNum: N, coupDays: E, coupDayBs: A, coupDaysNc: DSC, freq } = sched;
+      const c = (100 * rate) / freq;
+      const d = DSC / E;
+      const x = yld / freq;
+      let price: number;
+      if (N === 1) {
+        const denom = 1 + x * d;
+        if (denom <= 0) return { status: "ERROR", errorCode: "#NUM!" };
+        price = (redemption + c) / denom - c * (A / E);
+      } else if (x === 0 || N * x < 1e-15) {
+        // RT12-01: Exact zero/sub-epsilon yield limit prevents 0/0 catastrophic cancellation!
+        price = redemption + N * c - c * (A / E);
+      } else {
+        const lnG = Math.log1p(x);
+        let pvCoupons = 0;
+        if (N <= 5000) {
+          for (let k = 1; k <= N; k++) {
+            pvCoupons += c * Math.exp(-(k - 1 + d) * lnG);
+          }
+        } else {
+          // RT12-01: Stable log1p/expm1 closed form has full 15-digit precision for all tiny x > 0!
+          pvCoupons = (c * Math.exp((1 - d) * lnG) * -Math.expm1(-N * lnG)) / x;
+        }
+        const pvRedemption = redemption * Math.exp(-(N - 1 + d) * lnG);
+        price = pvRedemption + pvCoupons - c * (A / E);
+      }
+      return Number.isFinite(price) ? { status: "OK", value: price } : { status: "ERROR", errorCode: "#NUM!" };
+    }
+    case "DURATION":
+    case "MDURATION": {
+      if (args.length < 5 || args.length > 6) return { status: "ERROR", errorCode: "#VALUE!" };
+      const evals = args.map((a) => (a.kind === "empty_arg" ? { status: "OK" as const, value: null } : evaluateAst(a, ctx)));
+      for (const r of evals) if (r.status !== "OK") return r;
+      const [sV, mV, cV, yV, fV, bV] = evals.map((r) => (r.status === "OK" ? r.value : null));
+      if (typeof sV === "boolean" || typeof mV === "boolean" || sV === "" || mV === "") {
+        return { status: "ERROR", errorCode: "#VALUE!" };
+      }
+      const rawSet = parseExcelDateArg(sV ?? undefined);
+      const rawMat = parseExcelDateArg(mV ?? undefined);
+      const coupon = toArithNum(cV ?? undefined);
+      const yld = toArithNum(yV ?? undefined);
+      const rawFreq = toArithNum(fV ?? undefined);
+      const rawBasis = bV === null || bV === undefined ? 0 : toArithNum(bV);
+      if ([rawSet, rawMat, coupon, yld, rawFreq, rawBasis].some((x) => Number.isNaN(x))) {
+        return { status: "ERROR", errorCode: "#VALUE!" };
+      }
+      if (coupon < 0 || yld < 0) return { status: "ERROR", errorCode: "#NUM!" };
+      const sched = computeBondCouponSchedule(rawSet, rawMat, rawFreq, rawBasis);
+      if (!sched) return { status: "ERROR", errorCode: "#NUM!" };
+      const { coupNum: N, coupDays: E, coupDaysNc: DSC, freq } = sched;
+      const d = DSC / E;
+      const c = (100 * coupon) / freq;
+      const x = yld / freq;
+      let weighted = 0;
+      let pv = 0;
+      if (x === 0 || N * x < 1e-14) {
+        // RT12-01: Exact zero/sub-epsilon yield limit
+        pv = N * c + 100;
+        weighted = (c * (N * ((N - 1) / 2) + N * d) + 100 * (N - 1 + d)) / freq;
+      } else if (N <= 5000) {
+        const lnG = Math.log1p(x);
+        for (let k = 1; k <= N; k++) {
+          const t = k - 1 + d;
+          const df = Math.exp(-t * lnG);
+          const cf = k === N ? c + 100 : c;
+          pv += cf * df;
+          weighted += (t / freq) * cf * df;
+        }
+      } else {
+        const u = Math.log1p(x);
+        const rd = Math.exp(-d * u);
+        const rRed = Math.exp(-(N - 1 + d) * u);
+        let S0: number;
+        let S1: number;
+        if (N * u < 1e-2) {
+          // RT12-01: 4-term Faulhaber Taylor expansion avoids (1-r)^2 cancellation for huge N & tiny yield!
+          const p0 = N;
+          const p1 = (N * (N - 1)) / 2;
+          const p2 = (N * (N - 1) * (2 * N - 1)) / 6;
+          const p3 = p1 * p1;
+          const p4 = (N * (N - 1) * (2 * N - 1) * (3 * N * N - 3 * N - 1)) / 30;
+          S0 = p0 - u * p1 + ((u * u) / 2) * p2 - ((u * u * u) / 6) * p3 + ((u * u * u * u) / 24) * p4;
+          S1 = p1 - u * p2 + ((u * u) / 2) * p3 - ((u * u * u) / 6) * p4;
+        } else {
+          const q = -Math.expm1(-u);
+          S0 = -Math.expm1(-N * u) / q;
+          S1 = (Math.exp(-u) * -Math.expm1(-(N - 1) * u) - (N - 1) * Math.exp(-N * u) * q) / (q * q);
+        }
+        const pvC = c * rd * S0;
+        const pvR = 100 * rRed;
+        pv = pvC + pvR;
+        weighted = (c * rd * (S1 + d * S0) + 100 * (N - 1 + d) * rRed) / freq;
+      }
+      if (pv <= 0 || !Number.isFinite(pv) || !Number.isFinite(weighted)) {
+        return { status: "ERROR", errorCode: "#NUM!" };
+      }
+      const macDur = weighted / pv;
+      const out = fn === "MDURATION" ? macDur / (1 + yld / freq) : macDur;
+      return Number.isFinite(out) ? { status: "OK", value: out } : { status: "ERROR", errorCode: "#NUM!" };
+    }
+    case "WORKDAY": {
+      if (args.length < 2 || args.length > 3) return { status: "ERROR", errorCode: "#VALUE!" };
+      const sRes = evaluateAst(args[0]!, ctx);
+      if (sRes.status !== "OK") return sRes;
+      const dRes = evaluateAst(args[1]!, ctx);
+      if (dRes.status !== "OK") return dRes;
+      if (typeof sRes.value === "boolean" || sRes.value === "") return { status: "ERROR", errorCode: "#VALUE!" };
+      const rawStart = parseExcelDateArg(sRes.value);
+      const rawDays = toArithNum(dRes.value);
+      if (Number.isNaN(rawStart) || Number.isNaN(rawDays)) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (rawStart < 0 || rawStart >= 2958466) return { status: "ERROR", errorCode: "#NUM!" };
+      const startInt = Math.trunc(rawStart);
+      const daysInt = Math.trunc(rawDays);
+      if (Math.abs(daysInt) > 2_500_000) return { status: "ERROR", errorCode: "#NUM!" };
+
+      const holidays = new Set<number>();
+      const parseHolidayVal = (hv: EvalScalar | undefined): number | "#VALUE!" | "#NUM!" | null => {
+        if (hv === null || hv === undefined) return null;
+        if (typeof hv === "boolean" || hv === "") return "#VALUE!";
+        const hs = parseExcelDateArg(hv);
+        if (Number.isNaN(hs)) return "#VALUE!";
+        if (hs < 0 || hs >= 2958466) return "#NUM!";
+        return Math.trunc(hs);
+      };
+      if (args[2] && args[2].kind !== "empty_arg") {
+        const hArg = args[2];
+        if (hArg.kind === "range" || hArg.kind === "ref") {
+          const hCells = collectRangeCells(hArg, ctx);
+          if (hCells.status !== "OK") return hCells;
+          for (const hv of hCells.values) {
+            const p = parseHolidayVal(hv);
+            if (p === null) continue;
+            if (typeof p === "string") return { status: "ERROR", errorCode: p };
+            holidays.add(p);
+          }
+        } else {
+          const hvRes = evaluateAst(hArg, ctx);
+          if (hvRes.status !== "OK") return hvRes;
+          const p = parseHolidayVal(hvRes.value);
+          if (typeof p === "string") return { status: "ERROR", errorCode: p };
+          if (p !== null) holidays.add(p);
+        }
+      }
+      if (daysInt === 0) return { status: "OK", value: startInt };
+
+      const step = daysInt > 0 ? 1 : -1;
+      const isWeekend = (s: number) => {
+        const dow = ((s + 6) % 7 + 7) % 7; // 0=Sun, 6=Sat
+        return dow === 0 || dow === 6;
+      };
+      const advanceNoHolidays = (from: number, count: number): number => {
+        let cur = from;
+        let rem = count;
+        // Align to Monday (if forward) or Friday (if backward) in at most 6 steps
+        while (rem > 0) {
+          const dow = ((cur + 6) % 7 + 7) % 7;
+          if ((step > 0 && dow === 1) || (step < 0 && dow === 5)) break;
+          cur += step;
+          if (!isWeekend(cur)) rem--;
+        }
+        if (rem >= 5) {
+          const weeks = Math.floor(rem / 5);
+          cur += step * weeks * 7;
+          rem -= weeks * 5;
+        }
+        while (rem > 0) {
+          cur += step;
+          if (!isWeekend(cur)) rem--;
+        }
+        return cur;
+      };
+
+      const activeHolidays = [...holidays]
+        .filter((h) => !isWeekend(h) && (step > 0 ? h > startInt : h < startInt))
+        .sort((a, b) => (step > 0 ? a - b : b - a));
+      let cur = startInt;
+      let rem = Math.abs(daysInt);
+      let hIdx = 0;
+      while (rem > 0) {
+        const next = advanceNoHolidays(cur, rem);
+        if (next < 0 || next >= 2958466) return { status: "ERROR", errorCode: "#NUM!" };
+        let crossed = 0;
+        while (hIdx < activeHolidays.length) {
+          const h = activeHolidays[hIdx]!;
+          if (step > 0 ? h <= next : h >= next) {
+            crossed++;
+            hIdx++;
+          } else {
+            break;
+          }
+        }
+        cur = next;
+        rem = crossed;
+      }
+      if (cur < 0 || cur >= 2958466) return { status: "ERROR", errorCode: "#NUM!" };
+      return { status: "OK", value: cur };
+    }
+    case "LEFT":
+    case "RIGHT": {
+      if (args.length < 1 || args.length > 2) return { status: "ERROR", errorCode: "#VALUE!" };
+      const tRes = evaluateAst(args[0]!, ctx);
+      if (tRes.status !== "OK") return tRes;
+      const str = toExcelText(tRes.value);
+      let n = 1;
+      // RT12-08: Explicit omitted 2nd argument (`LEFT("Sales",)`) evaluates as 0 -> "" in Excel!
+      if (args[1]) {
+        if (args[1].kind === "empty_arg") {
+          n = 0;
+        } else {
+          const nRes = evaluateAst(args[1], ctx);
+          if (nRes.status !== "OK") return nRes;
+          const rawN = toArithNum(nRes.value);
+          if (Number.isNaN(rawN) || rawN < 0) return { status: "ERROR", errorCode: "#VALUE!" };
+          n = Math.trunc(rawN);
+        }
+      }
+      if (n === 0) return { status: "OK", value: "" };
+      return { status: "OK", value: fn === "LEFT" ? str.slice(0, n) : str.slice(Math.max(0, str.length - n)) };
+    }
+    case "MID": {
+      if (args.length !== 3) return { status: "ERROR", errorCode: "#VALUE!" };
+      const tRes = evaluateAst(args[0]!, ctx);
+      if (tRes.status !== "OK") return tRes;
+      const sRes = evaluateAst(args[1]!, ctx);
+      if (sRes.status !== "OK") return sRes;
+      const lRes = evaluateAst(args[2]!, ctx);
+      if (lRes.status !== "OK") return lRes;
+      const rawStart = toArithNum(sRes.value);
+      const rawLen = toArithNum(lRes.value);
+      if (Number.isNaN(rawStart) || Number.isNaN(rawLen)) return { status: "ERROR", errorCode: "#VALUE!" };
+      const start = Math.trunc(rawStart);
+      const len = Math.trunc(rawLen);
+      if (start < 1 || len < 0) return { status: "ERROR", errorCode: "#VALUE!" };
+      const str = toExcelText(tRes.value);
+      return { status: "OK", value: str.slice(start - 1, start - 1 + len) };
+    }
+    case "LEN": {
+      if (args.length !== 1) return { status: "ERROR", errorCode: "#VALUE!" };
+      const tRes = evaluateAst(args[0]!, ctx);
+      if (tRes.status !== "OK") return tRes;
+      return { status: "OK", value: toExcelText(tRes.value).length };
+    }
+    case "TRIM": {
+      if (args.length !== 1) return { status: "ERROR", errorCode: "#VALUE!" };
+      const tRes = evaluateAst(args[0]!, ctx);
+      if (tRes.status !== "OK") return tRes;
+      // Excel TRIM strips leading/trailing ASCII space (0x20) & collapses internal ASCII space runs to 1 space
+      const str = toExcelText(tRes.value).replace(/^ +| +$/g, "").replace(/ {2,}/g, " ");
+      return { status: "OK", value: str };
+    }
+    case "UPPER":
+    case "LOWER": {
+      if (args.length !== 1) return { status: "ERROR", errorCode: "#VALUE!" };
+      const tRes = evaluateAst(args[0]!, ctx);
+      if (tRes.status !== "OK") return tRes;
+      const str = toExcelText(tRes.value);
+      return { status: "OK", value: fn === "UPPER" ? str.toUpperCase() : str.toLowerCase() };
+    }
+    case "CONCAT": {
+      if (args.length < 1) return { status: "ERROR", errorCode: "#VALUE!" };
+      let out = "";
+      for (const arg of args) {
+        if (arg.kind === "empty_arg") continue;
+        if (arg.kind === "range") {
+          const cells = collectRangeCells(arg, ctx);
+          if (cells.status !== "OK") return cells;
+          for (const v of cells.values) {
+            out += toExcelText(v);
+            if (out.length > 32767) return { status: "ERROR", errorCode: "#VALUE!" };
+          }
+        } else {
+          const r = evaluateAst(arg, ctx);
+          if (r.status !== "OK") return r;
+          out += toExcelText(r.value);
+          if (out.length > 32767) return { status: "ERROR", errorCode: "#VALUE!" };
+        }
+      }
+      return { status: "OK", value: out };
+    }
     default:
       return { status: "UNSUPPORTED", reason: `Function '${fn}' is not modeled in MIT-safe evaluator.` };
   }
+}
+
+function toExcelText(v: EvalScalar | undefined): string {
+  if (v === null || v === undefined) return "";
+  if (typeof v === "boolean") return v ? "TRUE" : "FALSE";
+  if (typeof v === "number") {
+    if (!Number.isFinite(v)) return String(v);
+    if (v === 0) return "0";
+    // RT12-09: Excel/Calc 15-significant-digit General number formatting (e.g. 0.1+0.2 -> "0.3", 1/3 -> 17 chars, 1e-7 -> "0.0000001")!
+    const sig = Number(v.toPrecision(15));
+    const abs = Math.abs(sig);
+    if (abs >= 1e-9 && abs < 1e11) {
+      const str = sig.toString();
+      if (!/[eE]/.test(str)) return str;
+      // Convert JS scientific notation for 1e-9 <= abs < 1e-6 into fixed decimal without trailing zeros
+      const exp = Math.floor(Math.log10(abs));
+      const decPlaces = Math.min(24, Math.max(0, 14 - exp));
+      return sig.toFixed(decPlaces).replace(/\.?0+$/, "");
+    }
+    const expStr = sig.toExponential().replace(/e([+-])(\d)$/, "E$10$2").replace(/e([+-])(\d{2,})$/, "E$1$2");
+    return expStr;
+  }
+  return String(v);
+}
+
+function daysInMonthExcel(y: number, m: number): number {
+  if (m === 2) return isExcelLeapYear(y) ? 29 : 28;
+  return [0, 31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][m] ?? 30;
+}
+
+interface BondDatePoint {
+  serial: number;
+  y: number;
+  m: number;
+  d: number;
+}
+
+/** RT12-06: Support theoretical pre-1900 previous coupon dates (e.g. 1899) for valid early-1900 bonds! */
+function addMonthsBondPoint(
+  y: number,
+  m: number,
+  d: number,
+  deltaMonths: number,
+  preserveEom: boolean,
+): BondDatePoint | null {
+  const totalM = y * 12 + (m - 1) + deltaMonths;
+  const ny = Math.floor(totalM / 12);
+  const nm = (((totalM % 12) + 12) % 12) + 1;
+  if (ny < 1800 || ny > 9999) return null;
+  const dim = daysInMonthExcel(ny, nm);
+  const nd = preserveEom ? dim : Math.min(d, dim);
+  if (ny >= 1900) {
+    const s = ymdToExcelSerial(ny, nm, nd);
+    if (s === null) return null;
+    return { serial: s, y: ny, m: nm, d: nd };
+  }
+  // Exact Gregorian serial offset relative to 1900-01-01 (serial 1)
+  const preSerial = 1 + Math.round((Date.UTC(ny, nm - 1, nd) - Date.UTC(1900, 0, 1)) / 86_400_000);
+  return { serial: preSerial, y: ny, m: nm, d: nd };
+}
+
+interface BondCouponSchedule {
+  coupNum: number;
+  coupDays: number;
+  coupDayBs: number;
+  coupDaysNc: number;
+  pcd: number;
+  ncd: number;
+  freq: number;
+  basis: number;
+}
+
+function computeBondCouponSchedule(
+  rawSet: number,
+  rawMat: number,
+  rawFreq: number,
+  rawBasis: number,
+): BondCouponSchedule | null {
+  if (
+    !Number.isFinite(rawSet) ||
+    !Number.isFinite(rawMat) ||
+    !Number.isFinite(rawFreq) ||
+    !Number.isFinite(rawBasis) ||
+    rawSet < 0 ||
+    rawMat < 0 ||
+    rawSet >= 2958466 ||
+    rawMat >= 2958466
+  ) {
+    return null;
+  }
+  const settlement = Math.trunc(rawSet);
+  const maturity = Math.trunc(rawMat);
+  const freq = Math.trunc(rawFreq);
+  const basis = Math.trunc(rawBasis);
+  if (settlement >= maturity) return null;
+  if (freq !== 1 && freq !== 2 && freq !== 4) return null;
+  if (basis < 0 || basis > 4) return null;
+
+  const setYmd = excelSerialToYmd(settlement);
+  const matYmd = excelSerialToYmd(maturity);
+  if (!setYmd || !matYmd) return null;
+
+  const step = 12 / freq;
+  const matIsEom = matYmd.d === daysInMonthExcel(matYmd.y, matYmd.m);
+  const coupAt = (kBack: number): BondDatePoint | null =>
+    kBack === 0
+      ? { serial: maturity, y: matYmd.y, m: matYmd.m, d: matYmd.d }
+      : addMonthsBondPoint(matYmd.y, matYmd.m, matYmd.d, -kBack * step, matIsEom);
+
+  // O(1) initial estimate of coupon periods from settlement to maturity
+  let k = Math.max(1, Math.floor(((matYmd.y - setYmd.y) * 12 + (matYmd.m - setYmd.m)) / step));
+  // Guard loop bounds
+  let guard = 0;
+  while (guard++ < 32) {
+    const pcdPt = coupAt(k);
+    const ncdPt = coupAt(k - 1);
+    if (!pcdPt || !ncdPt) return null;
+    const pcd = pcdPt.serial;
+    const ncd = ncdPt.serial;
+    if (pcd <= settlement && settlement < ncd) {
+      let coupDays: number;
+      let coupDayBs: number;
+      let coupDaysNc: number;
+      if (basis === 0) {
+        coupDays = 360 / freq;
+        const origD1 = pcdPt.d;
+        let d1 = pcdPt.d;
+        let d2 = setYmd.d;
+        const eomFeb1 = isEndOfFebExcel(pcdPt.y, pcdPt.m, d1);
+        const eomFeb2 = isEndOfFebExcel(setYmd.y, setYmd.m, d2);
+        if (eomFeb1 && eomFeb2) d2 = 30;
+        if (d2 === 31 && origD1 >= 30) d2 = 30;
+        if (eomFeb1 || d1 === 31) d1 = 30;
+        coupDayBs = (setYmd.y - pcdPt.y) * 360 + (setYmd.m - pcdPt.m) * 30 + (d2 - d1);
+        coupDaysNc = coupDays - coupDayBs;
+      } else if (basis === 1) {
+        coupDays = ncd - pcd;
+        coupDayBs = settlement - pcd;
+        coupDaysNc = ncd - settlement;
+      } else if (basis === 2) {
+        coupDays = 360 / freq;
+        coupDayBs = settlement - pcd;
+        coupDaysNc = ncd - settlement;
+      } else if (basis === 3) {
+        coupDays = 365 / freq;
+        coupDayBs = settlement - pcd;
+        coupDaysNc = ncd - settlement;
+      } else {
+        // Basis 4: European 30/360
+        coupDays = 360 / freq;
+        const d1 = Math.min(pcdPt.d, 30);
+        const d2 = Math.min(setYmd.d, 30);
+        coupDayBs = (setYmd.y - pcdPt.y) * 360 + (setYmd.m - pcdPt.m) * 30 + (d2 - d1);
+        coupDaysNc = coupDays - coupDayBs;
+      }
+      if (coupDays <= 0) return null;
+      return { coupNum: k, coupDays, coupDayBs, coupDaysNc, pcd, ncd, freq, basis };
+    }
+    if (pcd > settlement) {
+      k++;
+    } else if (k > 1) {
+      k--;
+    } else {
+      return null;
+    }
+  }
+  return null;
 }
 
 function computeExcelYearFrac(rawStart: number, rawEnd: number, basisInt: number): number | null {

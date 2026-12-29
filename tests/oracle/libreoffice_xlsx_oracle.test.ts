@@ -55,7 +55,7 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
     expect(wb.unsupportedFormulaCount).toBe(1);
   });
 
-  test("125 financial, date, treasury, bond, logical & statistical Excel functions + surgical OOXML byte-preservation verified (with live LibreOffice Calc parity when installed)", async () => {
+  test("142 financial, bond, date, treasury, logical, text & statistical Excel functions + surgical OOXML byte-preservation verified (with live LibreOffice Calc parity when installed)", async () => {
     const dir = mkdtempSync(join(tmpdir(), "cf-lo-oracle-"));
     try {
       const rawBytes = buildCleanXlsxBytes([
@@ -199,11 +199,32 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
             ["ODD", { formula: "=ODD(4.1)" }],
             ["FACT", { formula: "=FACT(6)" }],
             ["COMBIN", { formula: "=COMBIN(10,3)" }],
+            ["ACCRINTM", { formula: "=ACCRINTM(Data!F2,Data!F4,0.06,1000,2)" }],
+            ["COUPNUM", { formula: "=COUPNUM(DATE(2025,1,1),DATE(2028,1,1),2,0)" }],
+            ["COUPDAYS", { formula: "=COUPDAYS(DATE(2025,1,1),DATE(2028,1,1),2,1)" }],
+            ["PRICE", { formula: "=PRICE(DATE(2025,1,1),DATE(2028,1,1),0.06,0.05,100,2,0)" }],
+            ["DURATION", { formula: "=DURATION(DATE(2025,1,1),DATE(2028,1,1),0.06,0.05,2,0)" }],
+            ["MDURATION", { formula: "=MDURATION(DATE(2025,1,1),DATE(2028,1,1),0.06,0.05,2,0)" }],
+            ["WORKDAY", { formula: "=WORKDAY(DATE(2025,1,1),10)" }],
+            ["LEFT", { formula: "=LEFT(Data!A3,3)" }],
+            ["RIGHT", { formula: "=RIGHT(Data!A3,2)" }],
+            ["MID", { formula: "=MID(Data!A3,2,3)" }],
+            ["LEN", { formula: "=LEN(Data!A3)" }],
+            ["TRIM", { formula: '=TRIM("  Gross   Margin  ")' }],
+            ["UPPER", { formula: "=UPPER(Data!A3)" }],
+            ["LOWER", { formula: "=LOWER(Data!A3)" }],
+            ["CONCAT", { formula: '=CONCAT(Data!A2,"-",Data!B2)' }],
+            // RT12-12: Edge-case oracle rows (basis 3/4, yld=0, negative WORKDAY + holiday, LEFT omitted 2nd arg, CONCAT range+num)
+            ["COUPDAYS_B3", { formula: "=COUPDAYS(DATE(2025,1,15),DATE(2026,1,15),2,3)" }],
+            ["PRICE_ZERO_YLD", { formula: "=PRICE(DATE(2025,1,1),DATE(2027,1,1),0.05,0,100,2,0)" }],
+            ["WORKDAY_NEG", { formula: "=WORKDAY(DATE(2025,1,6),-1,DATE(2025,1,3))" }],
+            ["LEFT_OMITTED", { formula: '=LEFT("Sales",)' }],
+            ["CONCAT_NUM", { formula: "=CONCAT(0.1+0.2)" }],
           ],
         },
       ]);
 
-      const expectedByRow: Record<number, number> = {
+      const expectedByRow: Record<number, number | string> = {
         2: 3400,
         3: 850,
         4: 4,
@@ -343,13 +364,57 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
         125: 5, // ODD(4.1) = 5
         126: 720, // FACT(6) = 720
         127: 120, // COMBIN(10, 3) = 120
+        128: 1000 * 0.06 * (181 / 360), // ACCRINTM(2025-01-01, 2025-07-01, 6%, 1000, Act/360)
+        129: 6, // COUPNUM(2025-01-01, 2028-01-01, 2, 0)
+        130: 181, // COUPDAYS(2025-01-01, 2028-01-01, 2, Act/Act)
+        131: 3 * ((1 - Math.pow(1.025, -6)) / 0.025) + 100 / Math.pow(1.025, 6), // PRICE
+        132: (() => {
+          let pv = 0;
+          let w = 0;
+          for (let k = 1; k <= 6; k++) {
+            const cf = k === 6 ? 103 : 3;
+            const df = Math.pow(1.025, -k);
+            pv += cf * df;
+            w += (k / 2) * cf * df;
+          }
+          return w / pv;
+        })(), // DURATION
+        133: (() => {
+          let pv = 0;
+          let w = 0;
+          for (let k = 1; k <= 6; k++) {
+            const cf = k === 6 ? 103 : 3;
+            const df = Math.pow(1.025, -k);
+            pv += cf * df;
+            w += (k / 2) * cf * df;
+          }
+          return w / pv / 1.025;
+        })(), // MDURATION
+        134: 45672, // WORKDAY(2025-01-01, 10) = 2025-01-15
+        135: "Sal",
+        136: "es",
+        137: "ale",
+        138: 5,
+        139: "Gross Margin",
+        140: "SALES",
+        141: "sales",
+        142: "Eng-US",
+        143: 182.5, // COUPDAYS Basis 3 (365/2)
+        144: 110, // PRICE yld=0 -> 100 + 4*2.5
+        145: 45659, // WORKDAY(2025-01-06 Mon, -1, 2025-01-03 Fri) -> 2025-01-02 Thu (45659)
+        146: "", // LEFT("Sales",) -> ""
+        147: "0.3", // CONCAT(0.1+0.2) -> "0.3" (15-sig-fig General!)
       };
 
       const parsedLocal = await parseXlsxBytes(rawBytes, "local.xlsx");
       const localModel = parsedLocal.sheets.find((s) => s.name === "Model")!;
       for (const [rowStr, exp] of Object.entries(expectedByRow)) {
         const cell = localModel.cells.get(`B${rowStr}`)!;
-        expect(Math.abs(Number(cell.evaluatedValue) - exp)).toBeLessThan(1e-6);
+        if (typeof exp === "string") {
+          expect(cell.evaluatedValue).toBe(exp);
+        } else {
+          expect(Math.abs(Number(cell.evaluatedValue) - exp)).toBeLessThan(1e-6);
+        }
       }
 
       // Surgical OOXML Export: original `xl/styles.xml` and `xl/worksheets/sheet1.xml` MUST be 100% BYTE-FOR-BYTE UNTOUCHED!
@@ -392,14 +457,28 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
         expect(existsSync(loOutPath)).toBe(true);
         const parsedLo = await parseXlsxBytes(new Uint8Array(readFileSync(loOutPath)), "lo_recalc.xlsx");
         const modelSheet = parsedLo.sheets.find((s) => s.name === "Model")!;
-        for (let r = 2; r <= 73; r++) {
+        // Verify EVERY SINGLE ONE of the 146 oracle rows (B2..B147) against REAL LibreOffice Calc!
+        for (const rowStr of Object.keys(expectedByRow)) {
+          const r = Number(rowStr);
           const cell = modelSheet.cells.get(`B${r}`)!;
-          if (cell.staleCheckStatus !== "OK" || typeof cell.cachedValue !== "number" || typeof cell.evaluatedValue !== "number") {
-            throw new Error(
-              `LibreOffice parity mismatch at B${r}: formula=${cell.formula} status=${cell.staleCheckStatus} eval=${String(cell.evaluatedValue)} cached=${String(cell.cachedValue)}`,
-            );
+          if (typeof expectedByRow[r] === "string") {
+            if (
+              cell.staleCheckStatus !== "OK" ||
+              cell.evaluatedValue !== cell.cachedValue ||
+              cell.evaluatedValue !== expectedByRow[r]
+            ) {
+              throw new Error(
+                `LibreOffice string parity mismatch at B${r}: formula=${cell.formula} status=${cell.staleCheckStatus} eval=${String(cell.evaluatedValue)} cached=${String(cell.cachedValue)} expected=${String(expectedByRow[r])}`,
+              );
+            }
+          } else {
+            if (cell.staleCheckStatus !== "OK" || typeof cell.cachedValue !== "number" || typeof cell.evaluatedValue !== "number") {
+              throw new Error(
+                `LibreOffice parity mismatch at B${r}: formula=${cell.formula} status=${cell.staleCheckStatus} eval=${String(cell.evaluatedValue)} cached=${String(cell.cachedValue)}`,
+              );
+            }
+            expect(Math.abs(cell.evaluatedValue - cell.cachedValue)).toBeLessThan(1e-6);
           }
-          expect(Math.abs(cell.evaluatedValue - cell.cachedValue)).toBeLessThan(1e-6);
         }
 
         const expPath = join(dir, "exported.xlsx");
