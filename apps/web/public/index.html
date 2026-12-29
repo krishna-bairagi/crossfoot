@@ -252,7 +252,8 @@
         <button id="open-fx-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="fx-panel" title="Audit Multi-Currency ASC 830 / IAS 21 FX Translation & Constant-Currency Revenue/EBITDA Growth Attribution">FX &amp; Constant Cur</button>
         <button id="open-saas-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="saas-panel" title="Audit SaaS ARR Waterfall, Net/Gross Dollar Retention (NDR/GRR), Logo Retention, CAC Payback & Magic Number">SaaS ARR &amp; NDR</button>
         <button id="open-captable-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="captable-panel" title="Audit Cap Table Ownership %, Option Pool, SAFE/Convertible Conversion Price & ASC 260 Treasury Stock Method Diluted EPS">Cap Table &amp; EPS</button>
-        <button id="open-dealroom-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="dealroom-panel" title="Run Unified 10-Pillar Institutional IC Deal-Room Diligence Suite & Composite Score">IC Deal-Room Suite</button>
+        <button id="open-debt-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="debt-panel" title="Audit LBO / Multi-Tranche Debt Schedule, PIK Interest, Cash Sweep & Credit Revolver Waterfall">LBO / Debt Sched</button>
+        <button id="open-dealroom-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="dealroom-panel" title="Run Unified 11-Pillar Institutional IC Deal-Room Diligence Suite & Composite Score">IC Deal-Room Suite</button>
         <button id="open-model-diff-btn" class="mini-btn" type="button" title="Compare Excel Model v1 vs v2 cell-by-cell & formula-by-formula">Excel v1 vs v2 Diff</button>
         <button id="rollover-btn" class="mini-btn hidden" type="button">Compare Prior Q3 (Rollover)</button>
         <select id="saved-recipes-select" class="mini-select hidden" title="Apply saved local Client Mapping Recipe">
@@ -636,11 +637,42 @@
       </div>
     </section>
 
-    <!-- v3.0.0 / v3.2.0: Unified 10-Pillar Institutional IC Deal-Room Diligence Suite Drawer -->
+    <!-- v3.3.0: Interactive LBO / Debt Schedule, PIK Interest & Cash Sweep Audit Drawer -->
+    <section id="debt-panel" class="panel debt-panel hidden">
+      <div class="panel-head">
+        <div class="pane-controls">
+          <h2>LBO / Debt Schedule, PIK Interest &amp; Cash Sweep Audit</h2>
+          <span id="debt-summary" class="mono-sm" aria-live="polite"></span>
+        </div>
+        <div class="pane-controls">
+          <button id="debt-export-xlsx-btn" class="mini-btn" type="button">Debt Audit .xlsx</button>
+          <button id="debt-copy-md-btn" class="mini-btn" type="button">Copy Debt Memo</button>
+          <button id="close-debt-btn" class="mini-btn" type="button">Close</button>
+        </div>
+      </div>
+      <div id="debt-tranches-grid" class="covenants-grid"></div>
+      <div class="findings-table-wrap">
+        <table class="findings-table">
+          <thead>
+            <tr>
+              <th>ID</th>
+              <th>Audit Check &amp; Detail</th>
+              <th>Expected</th>
+              <th>Actual</th>
+              <th>Cells</th>
+              <th>Status</th>
+            </tr>
+          </thead>
+          <tbody id="debt-checks-tbody"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- v3.0.0 / v3.3.0: Unified 11-Pillar Institutional IC Deal-Room Diligence Suite Drawer -->
     <section id="dealroom-panel" class="panel dealroom-panel hidden">
       <div class="panel-head">
         <div class="pane-controls">
-          <h2>Institutional IC Deal-Room Diligence Suite (10 Pillars)</h2>
+          <h2>Institutional IC Deal-Room Diligence Suite (11 Pillars)</h2>
           <span id="dealroom-summary" class="mono-sm" aria-live="polite"></span>
         </div>
         <div class="pane-controls">
@@ -911,7 +943,7 @@
   </div>
 
   <footer class="footer">
-    <div><strong>Crossfoot v3.2.0</strong> &mdash; Automated mathematical tie-out (not a GAAP audit opinion or attestation). 100% client-side verification (<code>CSP connect-src 'none'</code>).</div>
+    <div><strong>Crossfoot v3.3.0</strong> &mdash; Automated mathematical tie-out (not a GAAP audit opinion or attestation). 100% client-side verification (<code>CSP connect-src 'none'</code>).</div>
   </footer>
 
   <script type="module" src="./main.js"></script>

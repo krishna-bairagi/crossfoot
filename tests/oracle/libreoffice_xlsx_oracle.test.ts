@@ -45,7 +45,7 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
         name: "Unsup",
         rows: [
           ["Metric", "Value"],
-          ["Dynamic", { formula: '=INDIRECT("B3")', cachedValue: 42 }],
+          ["Dynamic", { formula: '=WEBSERVICE("https://example.com")', cachedValue: 42 }],
           ["Target", 42],
         ],
       },
@@ -504,6 +504,35 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
             ["CONVERT_TEMP", { formula: '=CONVERT(100,"C","F")' }],
             ["ODDLPRICE", { formula: "=ODDLPRICE(DATE(2025,2,7),DATE(2025,6,15),DATE(2024,10,15),0.0375,0.0405,100,2,0)" }],
             ["ODDLYIELD", { formula: "=ODDLYIELD(DATE(2025,2,7),DATE(2025,6,15),DATE(2024,10,15),0.0375,99.875,100,2,0)" }],
+            // v3.3.0: +25 LANDMARK INSTITUTIONAL FUNCTIONS (383 -> 408 Functions — SMASHED 400+ FUNCTIONS & 439 LIVE CALC ROWS!)
+            ["OFFSET_SUM", { formula: "=SUM(OFFSET(Data!C2,1,0,2,1))" }],
+            ["INDIRECT_A1", { formula: '=INDIRECT("Data!C3")' }],
+            ["INDIRECT_SUM", { formula: '=SUM(INDIRECT("Data!C2:C5"))' }],
+            ["INDIRECT_R1C1", { formula: '=INDIRECT("Data!R2C3",FALSE)' }],
+            ["MMULT_IDX", { formula: "=INDEX(MMULT(Data!M1:N2,Data!M1:N2),1,2)" }],
+            ["MMULT_SUM", { formula: "=SUM(MMULT(Data!M1:N2,Data!M1:N2))" }],
+            ["MINVERSE_11", { formula: "=INDEX(MINVERSE(Data!M1:N2),1,1)" }],
+            ["MINVERSE_12", { formula: "=INDEX(MINVERSE(Data!M1:N2),1,2)" }],
+            ["MDETERM_INV", { formula: "=MDETERM(MINVERSE(Data!M1:N2))" }],
+            ["TRANSPOSE_21", { formula: "=INDEX(TRANSPOSE(Data!M1:N2),2,1)" }],
+            ["MUNIT_SUM", { formula: "=SUM(MUNIT(4))" }],
+            ["TREND_5", { formula: "=TREND(Data!C2:C5,Data!D2:D5,5)" }],
+            ["GROWTH_25", { formula: "=GROWTH(Data!C2:C5,Data!D2:D5,2.5)" }],
+            ["LINEST_SLOPE", { formula: "=INDEX(LINEST(Data!C2:C5,Data!D2:D5),1,1)" }],
+            ["LINEST_INT", { formula: "=INDEX(LINEST(Data!C2:C5,Data!D2:D5),1,2)" }],
+            ["LOGEST_M", { formula: "=INDEX(LOGEST(Data!C2:C5,Data!D2:D5),1,1)" }],
+            ["FREQUENCY_3", { formula: "=INDEX(FREQUENCY(Data!C2:C5,Data!O1:O3),3,1)" }],
+            ["ODDFPRICE", { formula: "=ODDFPRICE(DATE(2008,11,11),DATE(2021,3,1),DATE(2008,10,15),DATE(2009,3,1),0.0785,0.0625,100,2,1)" }],
+            ["ODDFYIELD", { formula: "=ODDFYIELD(DATE(2008,11,11),DATE(2021,3,1),DATE(2008,10,15),DATE(2009,3,1),0.0785,113.597717474079,100,2,1)" }],
+            ["CELL_COL", { formula: '=CELL("col",Data!C2)' }],
+            ["CELL_ROW", { formula: '=CELL("row",Data!C2)' }],
+            ["LENB_ASCII", { formula: '=LENB("EBITDA")' }],
+            ["LEFTB_ASCII", { formula: '=LEFTB("EBITDA",4)' }],
+            ["RIGHTB_ASCII", { formula: '=RIGHTB("EBITDA",2)' }],
+            ["MIDB_ASCII", { formula: '=MIDB("EBITDA",2,3)' }],
+            ["FINDB_ASCII", { formula: '=FINDB("IT","EBITDA")' }],
+            ["SEARCHB_ASCII", { formula: '=SEARCHB("it","EBITDA")' }],
+            ["REPLACEB_ASCII", { formula: '=REPLACEB("FY2024",5,2,"25")' }],
           ],
         },
       ]);
@@ -963,6 +992,43 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
         414: 212, // CONVERT(100, "C", "F") = 212
         415: (100 + 100 * 0.0375 * (240 / 360)) / (1 + 0.0405 * (128 / 360)) - 100 * 0.0375 * (112 / 360), // ODDLPRICE basis 0
         416: ((100 + 100 * 0.0375 * (240 / 360) - (99.875 + 100 * 0.0375 * (112 / 360))) / (99.875 + 100 * 0.0375 * (112 / 360))) / (128 / 360), // ODDLYIELD basis 0
+        // v3.3.0: +28 Live LibreOffice Calc rows (415 -> 443 live rows across 408 institutional Excel functions!)
+        417: 1800, // SUM(OFFSET(Data!C2,1,0,2,1)) = 850 + 950 = 1800
+        418: 850, // INDIRECT("Data!C3")
+        419: 3400, // SUM(INDIRECT("Data!C2:C5"))
+        420: 1200, // INDIRECT("Data!R2C3", FALSE)
+        421: 70, // INDEX(MMULT([[4,7],[2,6]], [[4,7],[2,6]]), 1, 2) = 4*7 + 7*6 = 70
+        422: 170, // SUM(MMULT([[4,7],[2,6]], [[4,7],[2,6]])) = 30+70+20+50 = 170
+        423: 0.6, // INDEX(MINVERSE([[4,7],[2,6]]), 1, 1) = 6/10
+        424: -0.7, // INDEX(MINVERSE([[4,7],[2,6]]), 1, 2) = -7/10
+        425: 0.1, // MDETERM(MINVERSE([[4,7],[2,6]])) = 1/10
+        426: 7, // INDEX(TRANSPOSE([[4,7],[2,6]]), 2, 1) = 7
+        427: 4, // SUM(MUNIT(4)) = 4
+        428: 350, // TREND(C2:C5, D2:D5, 5) = 1350 - 200*5 = 350
+        429: Math.pow(1200 * 850 * 950 * 400, 0.25), // GROWTH at mean(x)=2.5 equals geometric mean!
+        430: -200, // LINEST slope
+        431: 1350, // LINEST intercept
+        432: (() => {
+          const xs = [2, 3, 1, 4];
+          const ys = [1200, 850, 950, 400].map(Math.log);
+          const mx = 2.5;
+          const my = ys.reduce((a, b) => a + b, 0) / 4;
+          const num = xs.reduce((a, x, i) => a + (x - mx) * (ys[i]! - my), 0);
+          const den = xs.reduce((a, x) => a + (x - mx) ** 2, 0);
+          return Math.exp(num / den);
+        })(), // LOGEST base m
+        433: 2, // FREQUENCY([1200,850,950,400], [100,500,1000]) bin 3 (500..1000) = 2
+        434: 113.597717474079, // Official Microsoft Excel ODDFPRICE example
+        435: 0.0625, // Official Microsoft Excel ODDFYIELD inverse
+        436: 3, // CELL("col", Data!C2)
+        437: 2, // CELL("row", Data!C2)
+        438: 6, // LENB("EBITDA")
+        439: "EBIT", // LEFTB("EBITDA", 4)
+        440: "DA", // RIGHTB("EBITDA", 2)
+        441: "BIT", // MIDB("EBITDA", 2, 3)
+        442: 3, // FINDB("IT", "EBITDA")
+        443: 3, // SEARCHB("it", "EBITDA")
+        444: "FY2025", // REPLACEB("FY2024", 5, 2, "25")
       };
 
       const parsedLocal = await parseXlsxBytes(rawBytes, "local.xlsx");

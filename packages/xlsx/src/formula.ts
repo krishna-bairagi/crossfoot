@@ -205,6 +205,12 @@ export type EvalScalar = number | string | boolean | null;
 export interface EvalResult {
   status: "OK" | "UNSUPPORTED" | "ERROR";
   value?: EvalScalar;
+  /** Optional 2D array value returned by matrix/regression/dynamic-array functions */
+  matrix?: EvalScalar[][];
+  /** Optional per-cell error codes inside a 2D array (keyed `"r,c"`, 0-indexed) (RT23-09) */
+  matrixErrors?: Record<string, string>;
+  /** Optional dynamic cell/range reference returned by OFFSET / INDIRECT */
+  refNode?: { kind: "ref"; ref: CellCoord } | { kind: "range"; start: CellCoord; end: CellCoord };
   errorCode?: string;
   reason?: string;
 }
@@ -221,6 +227,9 @@ export interface EvalContext {
   resolveDefinedName?: (name: string) => string | undefined;
   getSheetIndex?: (sheetName: string) => number | undefined;
   getSheetCount?: () => number;
+  /** Internal RT23-01 recursion & circular defined-name guard */
+  _activeNames?: Set<string>;
+  _refDepth?: number;
 }
 
 type TokKind = "NUM" | "STR" | "BOOL" | "ERR" | "IDENT" | "REF" | "OP" | "LPAREN" | "RPAREN" | "COMMA" | "COLON" | "EOF";
@@ -661,12 +670,13 @@ function collectRangeCells(
   ctx: EvalContext,
   opts?: { skipHiddenRows?: boolean; skipNestedSubtotals?: boolean },
 ): { status: "OK" | "UNSUPPORTED" | "ERROR"; values: EvalScalar[]; errorCode?: string; reason?: string } {
-  if (node.kind === "range") {
-    const sheet = node.start.sheet ?? ctx.currentSheet;
-    const c1 = Math.min(node.start.col, node.end.col);
-    const c2 = Math.max(node.start.col, node.end.col);
-    const r1 = Math.min(node.start.row, node.end.row);
-    const r2 = Math.max(node.start.row, node.end.row);
+  const refNode = resolveAstToRefNode(node, ctx);
+  if (refNode?.kind === "range") {
+    const sheet = refNode.start.sheet ?? ctx.currentSheet;
+    const c1 = Math.min(refNode.start.col, refNode.end.col);
+    const c2 = Math.max(refNode.start.col, refNode.end.col);
+    const r1 = Math.min(refNode.start.row, refNode.end.row);
+    const r2 = Math.max(refNode.start.row, refNode.end.row);
     if ((c2 - c1 + 1) * (r2 - r1 + 1) > MAX_RANGE_CELLS) {
       return { status: "UNSUPPORTED", values: [], reason: "Range exceeded safety cell cap." };
     }
@@ -682,25 +692,55 @@ function collectRangeCells(
     }
     return { status: "OK", values };
   }
+  if (refNode?.kind === "ref") {
+    const sheet = refNode.ref.sheet ?? ctx.currentSheet;
+    if (opts?.skipHiddenRows && ctx.isRowHidden?.(sheet, refNode.ref.row)) return { status: "OK", values: [] };
+    if (opts?.skipNestedSubtotals && ctx.isCellFormulaSubtotal?.(sheet, refNode.ref.col, refNode.ref.row)) {
+      return { status: "OK", values: [] };
+    }
+    const res = ctx.getCellValue(sheet, refNode.ref.col, refNode.ref.row);
+    if (res.status !== "OK") return { status: res.status, values: [], errorCode: res.errorCode, reason: res.reason };
+    return { status: "OK", values: [res.value ?? null] };
+  }
   const single = evaluateAst(node, ctx);
   if (single.status !== "OK") return { status: single.status, values: [], errorCode: single.errorCode, reason: single.reason };
+  if (single.matrix) {
+    const flat: EvalScalar[] = [];
+    for (const row of single.matrix) {
+      for (const v of row) flat.push(v ?? null);
+    }
+    return { status: "OK", values: flat };
+  }
   return { status: "OK", values: [single.value ?? null] };
 }
 
 function getRangeMatrix(
   node: ExprNode,
   ctx: EvalContext,
-): { status: "OK" | "UNSUPPORTED" | "ERROR"; matrix: EvalScalar[][]; errorCode?: string; reason?: string } {
-  if (node.kind !== "range") {
+): {
+  status: "OK" | "UNSUPPORTED" | "ERROR";
+  matrix: EvalScalar[][];
+  matrixErrors?: Record<string, string>;
+  errorCode?: string;
+  reason?: string;
+} {
+  const refNode = resolveAstToRefNode(node, ctx);
+  if (!refNode) {
     const s = evaluateAst(node, ctx);
     if (s.status !== "OK") return { status: s.status, matrix: [], errorCode: s.errorCode, reason: s.reason };
+    if (s.matrix) return { status: "OK", matrix: s.matrix, matrixErrors: s.matrixErrors };
     return { status: "OK", matrix: [[s.value ?? null]] };
   }
-  const sheet = node.start.sheet ?? ctx.currentSheet;
-  const c1 = Math.min(node.start.col, node.end.col);
-  const c2 = Math.max(node.start.col, node.end.col);
-  const r1 = Math.min(node.start.row, node.end.row);
-  const r2 = Math.max(node.start.row, node.end.row);
+  if (refNode.kind === "ref") {
+    const res = ctx.getCellValue(refNode.ref.sheet ?? ctx.currentSheet, refNode.ref.col, refNode.ref.row);
+    if (res.status !== "OK") return { status: res.status, matrix: [], errorCode: res.errorCode, reason: res.reason };
+    return { status: "OK", matrix: [[res.value ?? null]] };
+  }
+  const sheet = refNode.start.sheet ?? ctx.currentSheet;
+  const c1 = Math.min(refNode.start.col, refNode.end.col);
+  const c2 = Math.max(refNode.start.col, refNode.end.col);
+  const r1 = Math.min(refNode.start.row, refNode.end.row);
+  const r2 = Math.max(refNode.start.row, refNode.end.row);
   if ((c2 - c1 + 1) * (r2 - r1 + 1) > MAX_RANGE_CELLS) {
     return { status: "UNSUPPORTED", matrix: [], reason: "Matrix range exceeded cap." };
   }
@@ -732,11 +772,17 @@ export function evaluateAst(node: ExprNode, ctx: EvalContext): EvalResult {
     case "ref":
       return ctx.getCellValue(node.ref.sheet ?? ctx.currentSheet, node.ref.col, node.ref.row);
     case "name": {
+      const nameKey = node.name.toLowerCase();
+      if ((ctx._refDepth ?? 0) >= 16 || ctx._activeNames?.has(nameKey)) {
+        return { status: "ERROR", errorCode: "#REF!", reason: `Circular defined name '${node.name}'.` };
+      }
       const resolved = ctx.resolveDefinedName?.(node.name);
       if (!resolved) return { status: "UNSUPPORTED", reason: `Unresolved defined name '${node.name}'.` };
       const parsed = parseFormulaAst(resolved);
       if (!parsed.ast) return { status: "UNSUPPORTED", reason: parsed.unsupportedReason };
-      return evaluateAst(parsed.ast, ctx);
+      const nextNames = new Set(ctx._activeNames ?? []);
+      nextNames.add(nameKey);
+      return evaluateAst(parsed.ast, { ...ctx, _activeNames: nextNames, _refDepth: (ctx._refDepth ?? 0) + 1 });
     }
     case "range":
       return { status: "UNSUPPORTED", reason: "Bare range expression outside function call." };
@@ -2457,14 +2503,18 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       if (rRes.status !== "OK") return rRes;
       const rIdx = Math.trunc(toArithNum(rRes.value));
       let cIdx = 1;
-      if (args[2]) {
+      if (args[2] && args[2].kind !== "empty_arg") {
         const cRes = evaluateAst(args[2]!, ctx);
         if (cRes.status !== "OK") return cRes;
         cIdx = Math.trunc(toArithNum(cRes.value));
       } else if (mat.matrix.length === 1 && mat.matrix[0]!.length > 1) {
+        const err1 = mat.matrixErrors?.[`0,${rIdx - 1}`];
+        if (err1) return { status: "ERROR", errorCode: err1 };
         const val = mat.matrix[0]![rIdx - 1];
         return val !== undefined ? { status: "OK", value: val } : { status: "ERROR", errorCode: "#REF!" };
       }
+      const err2 = mat.matrixErrors?.[`${rIdx - 1},${cIdx - 1}`];
+      if (err2) return { status: "ERROR", errorCode: err2 };
       const val = mat.matrix[rIdx - 1]?.[cIdx - 1];
       return val !== undefined ? { status: "OK", value: val } : { status: "ERROR", errorCode: "#REF!" };
     }
@@ -7548,6 +7598,9 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       if (refNode?.kind === "ref") return { status: "OK", value: 1 };
       const ev = evaluateAst(args[0]!, ctx);
       if (ev.status !== "OK") return ev;
+      if (ev.matrix) {
+        return { status: "OK", value: fn === "ROWS" ? ev.matrix.length : (ev.matrix[0]?.length ?? 0) };
+      }
       // RT20-15: Reject string literals in ROWS/COLUMNS with #VALUE! (matches Excel/Calc)
       if (typeof ev.value === "string") return { status: "ERROR", errorCode: "#VALUE!" };
       return { status: "OK", value: 1 };
@@ -8027,35 +8080,23 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     }
     case "MDETERM": {
       if (args.length !== 1) return { status: "ERROR", errorCode: "#VALUE!" };
-      const refNode = resolveAstToRefNode(args[0]!, ctx);
-      if (!refNode) {
-        const ev = evaluateAst(args[0]!, ctx);
-        if (ev.status !== "OK") return ev;
-        if (typeof ev.value !== "number") return { status: "ERROR", errorCode: "#VALUE!" };
-        return { status: "OK", value: ev.value };
-      }
-      if (refNode.kind === "ref") {
-        const sh = refNode.ref.sheet ?? ctx.currentSheet;
-        const r = ctx.getCellValue(sh, refNode.ref.col, refNode.ref.row);
-        if (r.status !== "OK") return r;
-        if (typeof r.value !== "number") return { status: "ERROR", errorCode: "#VALUE!" };
-        return { status: "OK", value: r.value };
-      }
-      const mat = readRangeMatrix2D(refNode, ctx);
-      if (mat.status !== "OK") return mat;
-      if (mat.rows !== mat.cols || mat.rows < 1) {
+      const gm = getRangeMatrix(args[0]!, ctx);
+      if (gm.status !== "OK") return gm;
+      const rows = gm.matrix.length;
+      const cols = gm.matrix[0]?.length ?? 0;
+      if (rows !== cols || rows < 1) {
         return { status: "ERROR", errorCode: "#VALUE!" };
       }
       // RT21-12: Matrices > 64x64 return honest UNSUPPORTED instead of false #VALUE!
-      if (mat.rows > 64) {
-        return { status: "UNSUPPORTED", reason: `MDETERM matrix size ${mat.rows}x${mat.cols} exceeds 64x64 evaluator cap.` };
+      if (rows > 64) {
+        return { status: "UNSUPPORTED", reason: `MDETERM matrix size ${rows}x${cols} exceeds 64x64 evaluator cap.` };
       }
-      const n = mat.rows;
+      const n = rows;
       const a: number[][] = [];
       for (let i = 0; i < n; i++) {
         const row: number[] = [];
         for (let j = 0; j < n; j++) {
-          const v = mat.grid[i]![j];
+          const v = gm.matrix[i]![j];
           if (typeof v !== "number" || !Number.isFinite(v)) return { status: "ERROR", errorCode: "#VALUE!" };
           row.push(v);
         }
@@ -8516,6 +8557,809 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       const out = excelConvertUnit(num, toExcelText(fRes.value), toExcelText(tRes.value));
       if (out === null) return { status: "ERROR", errorCode: "#N/A" };
       return Number.isFinite(out) ? { status: "OK", value: out } : { status: "ERROR", errorCode: "#NUM!" };
+    }
+    // --- v3.3.0: +25 Landmark Institutional Excel Functions (383 -> 408 Functions — SMASHED 400+!) ---
+    // OFFSET, INDIRECT, MMULT, MINVERSE, TRANSPOSE, MUNIT, TREND, GROWTH, LINEST, LOGEST, FREQUENCY,
+    // ODDFPRICE, ODDFYIELD, XMATCH, FILTER, UNIQUE, SORT, CELL, LENB, LEFTB, RIGHTB, MIDB, FINDB, SEARCHB, REPLACEB!
+    case "OFFSET": {
+      const refRes = resolveOffsetRefNode(args, ctx);
+      if (refRes.status !== "OK") return refRes;
+      const targetRef = refRes.refNode!;
+      if (targetRef.kind === "ref") {
+        const cellRes = ctx.getCellValue(targetRef.ref.sheet ?? ctx.currentSheet, targetRef.ref.col, targetRef.ref.row);
+        if (cellRes.status !== "OK") return cellRes;
+        return { status: "OK", value: cellRes.value ?? null, refNode: targetRef };
+      }
+      const targetSheet = targetRef.start.sheet ?? ctx.currentSheet;
+      const r1 = Math.min(targetRef.start.row, targetRef.end.row);
+      const r2 = Math.max(targetRef.start.row, targetRef.end.row);
+      const c1 = Math.min(targetRef.start.col, targetRef.end.col);
+      const c2 = Math.max(targetRef.start.col, targetRef.end.col);
+      if ((r2 - r1 + 1) * (c2 - c1 + 1) > MAX_RANGE_CELLS) {
+        return { status: "UNSUPPORTED", reason: "OFFSET range exceeded safety cell cap." };
+      }
+      const mat: EvalScalar[][] = [];
+      for (let r = r1; r <= r2; r++) {
+        const rowVals: EvalScalar[] = [];
+        for (let c = c1; c <= c2; c++) {
+          const cr = ctx.getCellValue(targetSheet, c, r);
+          if (cr.status !== "OK") return cr;
+          rowVals.push(cr.value ?? null);
+        }
+        mat.push(rowVals);
+      }
+      return { status: "OK", value: mat[0]?.[0] ?? null, matrix: mat, refNode: targetRef };
+    }
+    case "INDIRECT": {
+      const refRes = resolveIndirectRefNode(args, ctx);
+      if (refRes.status !== "OK") return refRes;
+      const parsedRef = refRes.refNode!;
+      if (parsedRef.kind === "ref") {
+        const sh = parsedRef.ref.sheet ?? ctx.currentSheet;
+        const cellRes = ctx.getCellValue(sh, parsedRef.ref.col, parsedRef.ref.row);
+        if (cellRes.status !== "OK") return cellRes;
+        return { status: "OK", value: cellRes.value ?? null, refNode: parsedRef };
+      }
+      const sh = parsedRef.start.sheet ?? ctx.currentSheet;
+      const r1 = Math.min(parsedRef.start.row, parsedRef.end.row);
+      const r2 = Math.max(parsedRef.start.row, parsedRef.end.row);
+      const c1 = Math.min(parsedRef.start.col, parsedRef.end.col);
+      const c2 = Math.max(parsedRef.start.col, parsedRef.end.col);
+      if ((r2 - r1 + 1) * (c2 - c1 + 1) > MAX_RANGE_CELLS) {
+        return { status: "UNSUPPORTED", reason: "INDIRECT range exceeded safety cell cap." };
+      }
+      const mat: EvalScalar[][] = [];
+      for (let r = r1; r <= r2; r++) {
+        const rowVals: EvalScalar[] = [];
+        for (let c = c1; c <= c2; c++) {
+          const cr = ctx.getCellValue(sh, c, r);
+          if (cr.status !== "OK") return cr;
+          rowVals.push(cr.value ?? null);
+        }
+        mat.push(rowVals);
+      }
+      return { status: "OK", value: mat[0]?.[0] ?? null, matrix: mat, refNode: parsedRef };
+    }
+    case "MMULT": {
+      if (args.length !== 2) return { status: "ERROR", errorCode: "#VALUE!" };
+      const m1 = getRangeMatrix(args[0]!, ctx);
+      if (m1.status !== "OK") return m1;
+      const m2 = getRangeMatrix(args[1]!, ctx);
+      if (m2.status !== "OK") return m2;
+      const r1 = m1.matrix.length;
+      const c1 = m1.matrix[0]?.length ?? 0;
+      const r2 = m2.matrix.length;
+      const c2 = m2.matrix[0]?.length ?? 0;
+      if (r1 < 1 || c1 < 1 || r2 < 1 || c2 < 1 || c1 !== r2) {
+        return { status: "ERROR", errorCode: "#VALUE!" };
+      }
+      if (r1 > 64 || c1 > 64 || c2 > 64) {
+        return { status: "UNSUPPORTED", reason: `MMULT dimensions ${r1}x${c1} * ${r2}x${c2} exceed 64x64 evaluator cap.` };
+      }
+      const a: number[][] = [];
+      for (let i = 0; i < r1; i++) {
+        const row: number[] = [];
+        for (let j = 0; j < c1; j++) {
+          const v = m1.matrix[i]![j];
+          if (typeof v !== "number" || !Number.isFinite(v)) return { status: "ERROR", errorCode: "#VALUE!" };
+          row.push(v);
+        }
+        a.push(row);
+      }
+      const b: number[][] = [];
+      for (let i = 0; i < r2; i++) {
+        const row: number[] = [];
+        for (let j = 0; j < c2; j++) {
+          const v = m2.matrix[i]![j];
+          if (typeof v !== "number" || !Number.isFinite(v)) return { status: "ERROR", errorCode: "#VALUE!" };
+          row.push(v);
+        }
+        b.push(row);
+      }
+      const out: EvalScalar[][] = [];
+      for (let i = 0; i < r1; i++) {
+        const row: EvalScalar[] = [];
+        for (let j = 0; j < c2; j++) {
+          let sum = 0;
+          for (let k = 0; k < c1; k++) sum += a[i]![k]! * b[k]![j]!;
+          if (!Number.isFinite(sum)) return { status: "ERROR", errorCode: "#NUM!" };
+          row.push(Object.is(sum, -0) ? 0 : sum);
+        }
+        out.push(row);
+      }
+      return { status: "OK", value: out[0]![0]!, matrix: out };
+    }
+    case "MINVERSE": {
+      if (args.length !== 1) return { status: "ERROR", errorCode: "#VALUE!" };
+      const gm = getRangeMatrix(args[0]!, ctx);
+      if (gm.status !== "OK") return gm;
+      const n = gm.matrix.length;
+      const cols = gm.matrix[0]?.length ?? 0;
+      if (n < 1 || n !== cols) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (n > 64) {
+        return { status: "UNSUPPORTED", reason: `MINVERSE matrix size ${n}x${n} exceeds 64x64 evaluator cap.` };
+      }
+      const aug: number[][] = [];
+      let matNorm = 0;
+      for (let i = 0; i < n; i++) {
+        const row = new Array<number>(2 * n).fill(0);
+        for (let j = 0; j < n; j++) {
+          const v = gm.matrix[i]![j];
+          if (typeof v !== "number" || !Number.isFinite(v)) return { status: "ERROR", errorCode: "#VALUE!" };
+          row[j] = v;
+          if (Math.abs(v) > matNorm) matNorm = Math.abs(v);
+        }
+        row[n + i] = 1;
+        aug.push(row);
+      }
+      if (matNorm === 0) return { status: "ERROR", errorCode: "#NUM!" };
+      // Gauss-Jordan elimination with partial pivoting + RT23-02 relative singularity guard!
+      const pivEps = matNorm * 1e-13;
+      for (let col = 0; col < n; col++) {
+        let pivotRow = col;
+        let maxAbs = Math.abs(aug[col]![col]!);
+        for (let r = col + 1; r < n; r++) {
+          const v = Math.abs(aug[r]![col]!);
+          if (v > maxAbs) {
+            maxAbs = v;
+            pivotRow = r;
+          }
+        }
+        if (maxAbs <= pivEps || !Number.isFinite(maxAbs)) return { status: "ERROR", errorCode: "#NUM!" };
+        if (pivotRow !== col) {
+          const tmp = aug[col]!;
+          aug[col] = aug[pivotRow]!;
+          aug[pivotRow] = tmp;
+        }
+        const piv = aug[col]![col]!;
+        for (let j = 0; j < 2 * n; j++) aug[col]![j] = aug[col]![j]! / piv;
+        for (let r = 0; r < n; r++) {
+          if (r === col) continue;
+          const factor = aug[r]![col]!;
+          if (factor === 0) continue;
+          for (let j = 0; j < 2 * n; j++) {
+            aug[r]![j] = aug[r]![j]! - factor * aug[col]![j]!;
+          }
+        }
+      }
+      const inv: EvalScalar[][] = [];
+      for (let i = 0; i < n; i++) {
+        const row: EvalScalar[] = [];
+        for (let j = 0; j < n; j++) {
+          const v = aug[i]![n + j]!;
+          if (!Number.isFinite(v)) return { status: "ERROR", errorCode: "#NUM!" };
+          row.push(Object.is(v, -0) ? 0 : v);
+        }
+        inv.push(row);
+      }
+      return { status: "OK", value: inv[0]![0]!, matrix: inv };
+    }
+    case "TRANSPOSE": {
+      if (args.length !== 1) return { status: "ERROR", errorCode: "#VALUE!" };
+      const gm = getRangeMatrix(args[0]!, ctx);
+      if (gm.status !== "OK") return gm;
+      const rows = gm.matrix.length;
+      const cols = gm.matrix[0]?.length ?? 0;
+      if (rows < 1 || cols < 1) return { status: "ERROR", errorCode: "#VALUE!" };
+      const out: EvalScalar[][] = [];
+      for (let c = 0; c < cols; c++) {
+        const row: EvalScalar[] = [];
+        for (let r = 0; r < rows; r++) row.push(gm.matrix[r]![c] ?? null);
+        out.push(row);
+      }
+      return { status: "OK", value: out[0]![0]!, matrix: out };
+    }
+    case "MUNIT": {
+      if (args.length !== 1) return { status: "ERROR", errorCode: "#VALUE!" };
+      const dRes = evaluateAst(args[0]!, ctx);
+      if (dRes.status !== "OK") return dRes;
+      if (typeof dRes.value === "boolean") return { status: "ERROR", errorCode: "#VALUE!" };
+      const dRaw = toArithNum(dRes.value);
+      if (Number.isNaN(dRaw) || !Number.isFinite(dRaw)) return { status: "ERROR", errorCode: "#VALUE!" };
+      const n = Math.trunc(dRaw);
+      if (n < 1) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (n > 64) return { status: "UNSUPPORTED", reason: `MUNIT(${n}) exceeds 64x64 evaluator cap.` };
+      const out: EvalScalar[][] = [];
+      for (let i = 0; i < n; i++) {
+        const row: EvalScalar[] = new Array<EvalScalar>(n).fill(0);
+        row[i] = 1;
+        out.push(row);
+      }
+      return { status: "OK", value: 1, matrix: out };
+    }
+    case "LINEST":
+    case "LOGEST": {
+      if (args.length < 1 || args.length > 4) return { status: "ERROR", errorCode: "#VALUE!" };
+      const yMat = getRangeMatrix(args[0]!, ctx);
+      if (yMat.status !== "OK") return yMat;
+      const ys: number[] = [];
+      for (const row of yMat.matrix) {
+        for (const v of row) {
+          if (typeof v !== "number" || !Number.isFinite(v)) return { status: "ERROR", errorCode: "#VALUE!" };
+          if (fn === "LOGEST" && v <= 0) return { status: "ERROR", errorCode: "#NUM!" };
+          ys.push(fn === "LOGEST" ? Math.log(v) : v);
+        }
+      }
+      const yRows = yMat.matrix.length;
+      const yCols = yMat.matrix[0]?.length ?? 0;
+      if (ys.length < 1) return { status: "ERROR", errorCode: "#VALUE!" };
+      let xs: number[];
+      if (args[1] && args[1].kind !== "empty_arg") {
+        const xMat = getRangeMatrix(args[1]!, ctx);
+        if (xMat.status !== "OK") return xMat;
+        const xRows = xMat.matrix.length;
+        const xCols = xMat.matrix[0]?.length ?? 0;
+        // RT23-08: Detect multiple regression (multi-column/multi-row known_x) honestly as UNSUPPORTED & reject mismatched 2D shapes with #REF!
+        if (xRows !== yRows || xCols !== yCols) {
+          if ((yCols === 1 && xRows === yRows && xCols > 1) || (yRows === 1 && xCols === yCols && xRows > 1)) {
+            return { status: "UNSUPPORTED", reason: `${fn} multiple regression (${xRows}x${xCols} known_x) is not modeled.` };
+          }
+          return { status: "ERROR", errorCode: "#REF!" };
+        }
+        xs = [];
+        for (const row of xMat.matrix) {
+          for (const v of row) {
+            if (typeof v !== "number" || !Number.isFinite(v)) return { status: "ERROR", errorCode: "#VALUE!" };
+            xs.push(v);
+          }
+        }
+      } else {
+        xs = ys.map((_, idx) => idx + 1);
+      }
+      let useConst = true;
+      if (args[2] && args[2].kind !== "empty_arg") {
+        const cRes = evaluateAst(args[2]!, ctx);
+        if (cRes.status !== "OK") return cRes;
+        if (typeof cRes.value === "boolean") useConst = cRes.value;
+        else {
+          const cn = toArithNum(cRes.value);
+          if (Number.isNaN(cn)) return { status: "ERROR", errorCode: "#VALUE!" };
+          useConst = cn !== 0;
+        }
+      }
+      let wantStats = false;
+      if (args[3] && args[3].kind !== "empty_arg") {
+        const sRes = evaluateAst(args[3]!, ctx);
+        if (sRes.status !== "OK") return sRes;
+        if (typeof sRes.value === "boolean") wantStats = sRes.value;
+        else {
+          const sn = toArithNum(sRes.value);
+          if (Number.isNaN(sn)) return { status: "ERROR", errorCode: "#VALUE!" };
+          wantStats = sn !== 0;
+        }
+      }
+      const reg = computeSimpleOlsRegression(xs, ys, useConst);
+      if (!reg) return { status: "ERROR", errorCode: "#DIV/0!" };
+      const outSlope = fn === "LOGEST" ? Math.exp(reg.slope) : reg.slope;
+      const outIntercept = fn === "LOGEST" ? (useConst ? Math.exp(reg.intercept) : 1) : reg.intercept;
+      if (!Number.isFinite(outSlope) || !Number.isFinite(outIntercept)) return { status: "ERROR", errorCode: "#NUM!" };
+      const row1: EvalScalar[] = [outSlope, outIntercept];
+      if (!wantStats) {
+        return { status: "OK", value: outSlope, matrix: [row1] };
+      }
+      // RT23-09: Structured error cells (matrixErrors) so INDEX/ISNA/IFERROR observe real #N/A and #NUM! errors!
+      const matrixErrors: Record<string, string> = {};
+      if (!useConst) matrixErrors["1,1"] = "#N/A";
+      if (reg.df === 0) {
+        matrixErrors["1,0"] = "#N/A";
+        matrixErrors["1,1"] = "#N/A";
+        matrixErrors["2,1"] = "#N/A";
+        matrixErrors["3,0"] = "#NUM!";
+      } else if (reg.ssResid === 0) {
+        matrixErrors["3,0"] = "#NUM!";
+      }
+      const grid: EvalScalar[][] = [
+        row1,
+        [reg.seSlope, useConst ? reg.seIntercept : null],
+        [reg.r2, reg.seY],
+        [reg.fStat, reg.df],
+        [reg.ssReg, reg.ssResid],
+      ];
+      return { status: "OK", value: outSlope, matrix: grid, matrixErrors };
+    }
+    case "TREND":
+    case "GROWTH": {
+      if (args.length < 1 || args.length > 4) return { status: "ERROR", errorCode: "#VALUE!" };
+      const yMat = getRangeMatrix(args[0]!, ctx);
+      if (yMat.status !== "OK") return yMat;
+      const yRows = yMat.matrix.length;
+      const yCols = yMat.matrix[0]?.length ?? 0;
+      const ys: number[] = [];
+      for (const row of yMat.matrix) {
+        for (const v of row) {
+          if (typeof v !== "number" || !Number.isFinite(v)) return { status: "ERROR", errorCode: "#VALUE!" };
+          if (fn === "GROWTH" && v <= 0) return { status: "ERROR", errorCode: "#NUM!" };
+          ys.push(fn === "GROWTH" ? Math.log(v) : v);
+        }
+      }
+      if (ys.length < 1) return { status: "ERROR", errorCode: "#VALUE!" };
+      let xMatRaw: number[][];
+      const xs: number[] = [];
+      if (args[1] && args[1].kind !== "empty_arg") {
+        const xm = getRangeMatrix(args[1]!, ctx);
+        if (xm.status !== "OK") return xm;
+        const xRows = xm.matrix.length;
+        const xCols = xm.matrix[0]?.length ?? 0;
+        if (xRows !== yRows || xCols !== yCols) {
+          if ((yCols === 1 && xRows === yRows && xCols > 1) || (yRows === 1 && xCols === yCols && xRows > 1)) {
+            return { status: "UNSUPPORTED", reason: `${fn} multiple regression (${xRows}x${xCols} known_x) is not modeled.` };
+          }
+          return { status: "ERROR", errorCode: "#REF!" };
+        }
+        xMatRaw = [];
+        for (const row of xm.matrix) {
+          const rNum: number[] = [];
+          for (const v of row) {
+            if (typeof v !== "number" || !Number.isFinite(v)) return { status: "ERROR", errorCode: "#VALUE!" };
+            rNum.push(v);
+            xs.push(v);
+          }
+          xMatRaw.push(rNum);
+        }
+      } else {
+        let idx = 1;
+        xMatRaw = yMat.matrix.map((row) => row.map(() => idx++));
+        for (const r of xMatRaw) for (const v of r) xs.push(v);
+      }
+      let newXMat: number[][];
+      if (args[2] && args[2].kind !== "empty_arg") {
+        const nxm = getRangeMatrix(args[2]!, ctx);
+        if (nxm.status !== "OK") return nxm;
+        newXMat = [];
+        for (const row of nxm.matrix) {
+          const rNum: number[] = [];
+          for (const v of row) {
+            if (typeof v !== "number" || !Number.isFinite(v)) return { status: "ERROR", errorCode: "#VALUE!" };
+            rNum.push(v);
+          }
+          newXMat.push(rNum);
+        }
+      } else {
+        newXMat = xMatRaw;
+      }
+      let useConst = true;
+      if (args[3] && args[3].kind !== "empty_arg") {
+        const cRes = evaluateAst(args[3]!, ctx);
+        if (cRes.status !== "OK") return cRes;
+        if (typeof cRes.value === "boolean") useConst = cRes.value;
+        else {
+          const cn = toArithNum(cRes.value);
+          if (Number.isNaN(cn)) return { status: "ERROR", errorCode: "#VALUE!" };
+          useConst = cn !== 0;
+        }
+      }
+      const reg = computeSimpleOlsRegression(xs, ys, useConst);
+      if (!reg) return { status: "ERROR", errorCode: "#DIV/0!" };
+      const out: EvalScalar[][] = [];
+      for (const row of newXMat) {
+        const rOut: EvalScalar[] = [];
+        for (const x of row) {
+          const lin = reg.slope * x + reg.intercept;
+          const pred = fn === "GROWTH" ? Math.exp(lin) : lin;
+          if (!Number.isFinite(pred)) return { status: "ERROR", errorCode: "#NUM!" };
+          rOut.push(pred);
+        }
+        out.push(rOut);
+      }
+      return { status: "OK", value: out[0]![0]!, matrix: out };
+    }
+    case "FREQUENCY": {
+      if (args.length !== 2) return { status: "ERROR", errorCode: "#VALUE!" };
+      const dataCells = collectRangeCells(args[0]!, ctx);
+      if (dataCells.status !== "OK") return dataCells;
+      const binCells = collectRangeCells(args[1]!, ctx);
+      if (binCells.status !== "OK") return binCells;
+      const dataNums = dataCells.values.filter((v): v is number => typeof v === "number" && Number.isFinite(v));
+      const bins = binCells.values.filter((v): v is number => typeof v === "number" && Number.isFinite(v));
+      // Sort bin thresholds with their original indices so unsorted bins still match Excel's exact semantics!
+      const indexedBins = bins.map((val, idx) => ({ val, idx })).sort((a, b) => a.val - b.val || a.idx - b.idx);
+      const counts = new Array<number>(bins.length + 1).fill(0);
+      for (const x of dataNums) {
+        let placed = false;
+        for (let b = 0; b < indexedBins.length; b++) {
+          if (x <= indexedBins[b]!.val) {
+            counts[indexedBins[b]!.idx]!++;
+            placed = true;
+            break;
+          }
+        }
+        if (!placed) counts[bins.length]!++;
+      }
+      const mat: EvalScalar[][] = counts.map((c) => [c]);
+      return { status: "OK", value: counts[0] ?? 0, matrix: mat };
+    }
+    case "ODDFPRICE":
+    case "ODDFYIELD": {
+      if (args.length < 8 || args.length > 9) return { status: "ERROR", errorCode: "#VALUE!" };
+      const evals = args.map((a) => (a.kind === "empty_arg" ? { status: "OK" as const, value: null } : evaluateAst(a, ctx)));
+      for (const r of evals) {
+        if (r.status !== "OK") return r;
+        // RT23-22: Excel ODDFPRICE/ODDFYIELD reject booleans with #VALUE!
+        if (typeof r.value === "boolean") return { status: "ERROR", errorCode: "#VALUE!" };
+      }
+      const setD = parseExcelDateArg(evals[0]!.value);
+      const matD = parseExcelDateArg(evals[1]!.value);
+      const issueD = parseExcelDateArg(evals[2]!.value);
+      const firstCoupD = parseExcelDateArg(evals[3]!.value);
+      const rate = toArithNum(evals[4]!.value);
+      const sixth = toArithNum(evals[5]!.value); // yld for ODDFPRICE, pr for ODDFYIELD
+      const redemption = toArithNum(evals[6]!.value);
+      const freq = Math.trunc(toArithNum(evals[7]!.value));
+      const basis = evals[8]?.value === null || evals[8]?.value === undefined ? 0 : Math.trunc(toArithNum(evals[8]!.value));
+      if ([setD, matD, issueD, firstCoupD, rate, sixth, redemption, freq, basis].some((v) => Number.isNaN(v))) {
+        return { status: "ERROR", errorCode: "#VALUE!" };
+      }
+      const sInt = Math.trunc(setD);
+      const mInt = Math.trunc(matD);
+      const iInt = Math.trunc(issueD);
+      const fcInt = Math.trunc(firstCoupD);
+      if (
+        iInt > sInt ||
+        sInt >= fcInt ||
+        fcInt >= mInt ||
+        rate < 0 ||
+        redemption <= 0 ||
+        (freq !== 1 && freq !== 2 && freq !== 4) ||
+        basis < 0 ||
+        basis > 4 ||
+        (fn === "ODDFPRICE" && sixth < 0) ||
+        (fn === "ODDFYIELD" && sixth <= 0)
+      ) {
+        return { status: "ERROR", errorCode: "#NUM!" };
+      }
+      if (fn === "ODDFPRICE") {
+        const out = computeOddFirstBondPrice(sInt, mInt, iInt, fcInt, rate, sixth, redemption, freq, basis);
+        return out !== null && Number.isFinite(out) ? { status: "OK", value: out } : { status: "ERROR", errorCode: "#NUM!" };
+      }
+      const outY = computeOddFirstBondYield(sInt, mInt, iInt, fcInt, rate, sixth, redemption, freq, basis);
+      return outY !== null && Number.isFinite(outY) ? { status: "OK", value: outY } : { status: "ERROR", errorCode: "#NUM!" };
+    }
+    case "XMATCH": {
+      if (args.length < 2 || args.length > 4) return { status: "ERROR", errorCode: "#VALUE!" };
+      const lookup = evaluateAst(args[0]!, ctx);
+      if (lookup.status !== "OK") return lookup;
+      const arr = collectRangeCells(args[1]!, ctx);
+      if (arr.status !== "OK") return arr;
+      let matchMode = 0;
+      if (args[2] && args[2].kind !== "empty_arg") {
+        const mm = evaluateAst(args[2]!, ctx);
+        if (mm.status !== "OK") return mm;
+        const mn = toArithNum(mm.value);
+        if (Number.isNaN(mn)) return { status: "ERROR", errorCode: "#VALUE!" };
+        matchMode = Math.trunc(mn);
+      }
+      let searchMode = 1;
+      if (args[3] && args[3].kind !== "empty_arg") {
+        const sm = evaluateAst(args[3]!, ctx);
+        if (sm.status !== "OK") return sm;
+        const sn = toArithNum(sm.value);
+        if (Number.isNaN(sn)) return { status: "ERROR", errorCode: "#VALUE!" };
+        searchMode = Math.trunc(sn);
+      }
+      if (![0, -1, 1, 2].includes(matchMode) || ![1, -1, 2, -2].includes(searchMode)) {
+        return { status: "ERROR", errorCode: "#VALUE!" };
+      }
+      // RT23-13: Wildcard matchMode=2 is invalid with binary searchMode=2/-2 in Excel!
+      if (matchMode === 2 && (searchMode === 2 || searchMode === -2)) {
+        return { status: "ERROR", errorCode: "#VALUE!" };
+      }
+      const idx = executeXMatchSearch(lookup.value ?? null, arr.values, matchMode, searchMode);
+      return idx >= 0 ? { status: "OK", value: idx + 1 } : { status: "ERROR", errorCode: "#N/A" };
+    }
+    case "FILTER": {
+      if (args.length < 2 || args.length > 3) return { status: "ERROR", errorCode: "#VALUE!" };
+      const dataMat = getRangeMatrix(args[0]!, ctx);
+      if (dataMat.status !== "OK") return dataMat;
+      const incMat = evalElementwiseMatrix(args[1]!, ctx);
+      if (incMat.status !== "OK") return incMat;
+      const rows = dataMat.matrix.length;
+      const cols = dataMat.matrix[0]?.length ?? 0;
+      const incR = incMat.matrix.length;
+      const incC = incMat.matrix[0]?.length ?? 0;
+      const parseInc = (v: EvalScalar | undefined): boolean | null => {
+        if (typeof v === "boolean") return v;
+        if (typeof v === "number") return v !== 0;
+        if (v === null || v === undefined) return false;
+        return null; // RT23-11: Strings in FILTER include array -> #VALUE!
+      };
+      const out: EvalScalar[][] = [];
+      if (incR === rows && incC === 1) {
+        for (let r = 0; r < rows; r++) {
+          const keep = parseInc(incMat.matrix[r]![0]);
+          if (keep === null) return { status: "ERROR", errorCode: "#VALUE!" };
+          if (keep) out.push([...dataMat.matrix[r]!]);
+        }
+      } else if (incR === 1 && incC === cols) {
+        const keepCols: number[] = [];
+        for (let c = 0; c < cols; c++) {
+          const keep = parseInc(incMat.matrix[0]![c]);
+          if (keep === null) return { status: "ERROR", errorCode: "#VALUE!" };
+          if (keep) keepCols.push(c);
+        }
+        if (keepCols.length > 0) {
+          for (let r = 0; r < rows; r++) out.push(keepCols.map((c) => dataMat.matrix[r]![c] ?? null));
+        }
+      } else {
+        return { status: "ERROR", errorCode: "#VALUE!" };
+      }
+      if (out.length === 0) {
+        if (args[2] && args[2].kind !== "empty_arg") {
+          const fallback = getRangeMatrix(args[2]!, ctx);
+          if (fallback.status !== "OK") return fallback;
+          return {
+            status: "OK",
+            value: fallback.matrix[0]?.[0] ?? null,
+            matrix: fallback.matrix,
+            matrixErrors: fallback.matrixErrors,
+          };
+        }
+        return { status: "ERROR", errorCode: "#CALC!" };
+      }
+      return { status: "OK", value: out[0]![0]!, matrix: out };
+    }
+    case "UNIQUE": {
+      if (args.length < 1 || args.length > 3) return { status: "ERROR", errorCode: "#VALUE!" };
+      const gm = getRangeMatrix(args[0]!, ctx);
+      if (gm.status !== "OK") return gm;
+      let byCol = false;
+      if (args[1] && args[1].kind !== "empty_arg") {
+        const bc = evaluateAst(args[1]!, ctx);
+        if (bc.status !== "OK") return bc;
+        if (typeof bc.value === "boolean") byCol = bc.value;
+        else {
+          const bn = toArithNum(bc.value);
+          if (Number.isNaN(bn)) return { status: "ERROR", errorCode: "#VALUE!" };
+          byCol = bn !== 0;
+        }
+      }
+      let exactlyOnce = false;
+      if (args[2] && args[2].kind !== "empty_arg") {
+        const eo = evaluateAst(args[2]!, ctx);
+        if (eo.status !== "OK") return eo;
+        if (typeof eo.value === "boolean") exactlyOnce = eo.value;
+        else {
+          const en = toArithNum(eo.value);
+          if (Number.isNaN(en)) return { status: "ERROR", errorCode: "#VALUE!" };
+          exactlyOnce = en !== 0;
+        }
+      }
+      const keyOf = (vals: EvalScalar[]): string =>
+        JSON.stringify(vals.map((v) => (typeof v === "string" ? `s:${v.toLowerCase()}` : v === null ? "n:" : `${typeof v}:${String(v)}`)));
+      if (!byCol) {
+        const counts = new Map<string, number>();
+        const rows = gm.matrix;
+        const keys = rows.map(keyOf);
+        for (const k of keys) counts.set(k, (counts.get(k) ?? 0) + 1);
+        const seen = new Set<string>();
+        const out: EvalScalar[][] = [];
+        for (let i = 0; i < rows.length; i++) {
+          const k = keys[i]!;
+          if (exactlyOnce) {
+            if (counts.get(k) === 1) out.push([...rows[i]!]);
+          } else if (!seen.has(k)) {
+            seen.add(k);
+            out.push([...rows[i]!]);
+          }
+        }
+        if (out.length === 0) return { status: "ERROR", errorCode: "#CALC!" };
+        return { status: "OK", value: out[0]![0]!, matrix: out };
+      }
+      const nRows = gm.matrix.length;
+      const nCols = gm.matrix[0]?.length ?? 0;
+      const cols: EvalScalar[][] = [];
+      for (let c = 0; c < nCols; c++) {
+        const col: EvalScalar[] = [];
+        for (let r = 0; r < nRows; r++) col.push(gm.matrix[r]![c] ?? null);
+        cols.push(col);
+      }
+      const counts = new Map<string, number>();
+      const keys = cols.map(keyOf);
+      for (const k of keys) counts.set(k, (counts.get(k) ?? 0) + 1);
+      const seen = new Set<string>();
+      const keptCols: EvalScalar[][] = [];
+      for (let c = 0; c < cols.length; c++) {
+        const k = keys[c]!;
+        if (exactlyOnce) {
+          if (counts.get(k) === 1) keptCols.push(cols[c]!);
+        } else if (!seen.has(k)) {
+          seen.add(k);
+          keptCols.push(cols[c]!);
+        }
+      }
+      if (keptCols.length === 0) return { status: "ERROR", errorCode: "#CALC!" };
+      const out: EvalScalar[][] = [];
+      for (let r = 0; r < nRows; r++) out.push(keptCols.map((col) => col[r] ?? null));
+      return { status: "OK", value: out[0]![0]!, matrix: out };
+    }
+    case "SORT": {
+      if (args.length < 1 || args.length > 4) return { status: "ERROR", errorCode: "#VALUE!" };
+      const gm = getRangeMatrix(args[0]!, ctx);
+      if (gm.status !== "OK") return gm;
+      let sortIndex = 1;
+      if (args[1] && args[1].kind !== "empty_arg") {
+        const si = evaluateAst(args[1]!, ctx);
+        if (si.status !== "OK") return si;
+        const sn = toArithNum(si.value);
+        if (Number.isNaN(sn)) return { status: "ERROR", errorCode: "#VALUE!" };
+        sortIndex = Math.trunc(sn);
+      }
+      let sortOrder = 1;
+      if (args[2] && args[2].kind !== "empty_arg") {
+        const so = evaluateAst(args[2]!, ctx);
+        if (so.status !== "OK") return so;
+        const on = toArithNum(so.value);
+        if (Number.isNaN(on)) return { status: "ERROR", errorCode: "#VALUE!" };
+        sortOrder = Math.trunc(on);
+      }
+      let byCol = false;
+      if (args[3] && args[3].kind !== "empty_arg") {
+        const bc = evaluateAst(args[3]!, ctx);
+        if (bc.status !== "OK") return bc;
+        if (typeof bc.value === "boolean") byCol = bc.value;
+        else {
+          const bn = toArithNum(bc.value);
+          if (Number.isNaN(bn)) return { status: "ERROR", errorCode: "#VALUE!" };
+          byCol = bn !== 0;
+        }
+      }
+      if (sortOrder !== 1 && sortOrder !== -1) return { status: "ERROR", errorCode: "#VALUE!" };
+      const nRows = gm.matrix.length;
+      const nCols = gm.matrix[0]?.length ?? 0;
+      if (!byCol) {
+        if (sortIndex < 1 || sortIndex > nCols) return { status: "ERROR", errorCode: "#VALUE!" };
+        const out = gm.matrix.map((r) => [...r]).sort((a, b) => {
+          const va = a[sortIndex - 1] ?? null;
+          const vb = b[sortIndex - 1] ?? null;
+          if (va === null && vb === null) return 0;
+          if (va === null) return 1; // Blanks always sort last in Excel SORT!
+          if (vb === null) return -1;
+          return sortOrder * excelCompareScalars(va, vb);
+        });
+        return { status: "OK", value: out[0]![0]!, matrix: out };
+      }
+      if (sortIndex < 1 || sortIndex > nRows) return { status: "ERROR", errorCode: "#VALUE!" };
+      const colIdxs = Array.from({ length: nCols }, (_, i) => i).sort((ca, cb) => {
+        const va = gm.matrix[sortIndex - 1]![ca] ?? null;
+        const vb = gm.matrix[sortIndex - 1]![cb] ?? null;
+        if (va === null && vb === null) return 0;
+        if (va === null) return 1;
+        if (vb === null) return -1;
+        return sortOrder * excelCompareScalars(va, vb);
+      });
+      const out: EvalScalar[][] = [];
+      for (let r = 0; r < nRows; r++) out.push(colIdxs.map((c) => gm.matrix[r]![c] ?? null));
+      return { status: "OK", value: out[0]![0]!, matrix: out };
+    }
+    case "CELL": {
+      if (args.length < 1 || args.length > 2) return { status: "ERROR", errorCode: "#VALUE!" };
+      const tRes = evaluateAst(args[0]!, ctx);
+      if (tRes.status !== "OK") return tRes;
+      const infoType = toExcelText(tRes.value).trim().toLowerCase();
+      let targetSheet = ctx.currentSheet;
+      let targetCol = ctx.currentCol ?? 1;
+      let targetRow = ctx.currentRow ?? 1;
+      if (args[1] && args[1].kind !== "empty_arg") {
+        const refNode = resolveAstToRefNode(args[1]!, ctx);
+        if (!refNode) return { status: "ERROR", errorCode: "#VALUE!" };
+        targetSheet = (refNode.kind === "ref" ? refNode.ref.sheet : refNode.start.sheet) ?? ctx.currentSheet;
+        targetCol = refNode.kind === "ref" ? refNode.ref.col : Math.min(refNode.start.col, refNode.end.col);
+        targetRow = refNode.kind === "ref" ? refNode.ref.row : Math.min(refNode.start.row, refNode.end.row);
+      }
+      if (infoType === "col") return { status: "OK", value: targetCol };
+      if (infoType === "row") return { status: "OK", value: targetRow };
+      if (infoType === "address") {
+        const addr = `$${indexToColLetter(targetCol)}$${targetRow}`;
+        if (targetSheet !== ctx.currentSheet) {
+          const needsQ = !/^[A-Za-z_][A-Za-z0-9_]*$/.test(targetSheet);
+          const shPrefix = needsQ ? `'${targetSheet.replace(/'/g, "''")}'!` : `${targetSheet}!`;
+          return { status: "OK", value: `${shPrefix}${addr}` };
+        }
+        return { status: "OK", value: addr };
+      }
+      if (infoType === "contents") {
+        const cv = ctx.getCellValue(targetSheet, targetCol, targetRow);
+        if (cv.status !== "OK") return cv;
+        return { status: "OK", value: cv.value === null || cv.value === undefined ? 0 : cv.value };
+      }
+      if (infoType === "type") {
+        const cv = ctx.getCellValue(targetSheet, targetCol, targetRow);
+        if (cv.status !== "OK") return cv;
+        if (cv.value === null || cv.value === undefined) return { status: "OK", value: "b" };
+        if (typeof cv.value === "string") return { status: "OK", value: "l" };
+        return { status: "OK", value: "v" };
+      }
+      if (infoType === "sheet") {
+        const idx = ctx.getSheetIndex?.(targetSheet);
+        return idx !== undefined ? { status: "OK", value: idx } : { status: "ERROR", errorCode: "#N/A" };
+      }
+      // RT23-10: Valid Excel CELL info_types not modeled offline return honest UNSUPPORTED (never false RED #VALUE!)
+      if (["filename", "format", "width", "color", "coord", "parentheses", "prefix", "protect"].includes(infoType)) {
+        return { status: "UNSUPPORTED", reason: `CELL("${infoType}") is not modeled in zero-upload evaluator.` };
+      }
+      return { status: "ERROR", errorCode: "#VALUE!" };
+    }
+    case "LENB": {
+      if (args.length !== 1) return { status: "ERROR", errorCode: "#VALUE!" };
+      const r = evaluateAst(args[0]!, ctx);
+      if (r.status !== "OK") return r;
+      return { status: "OK", value: new TextEncoder().encode(toExcelText(r.value)).length };
+    }
+    case "LEFTB":
+    case "RIGHTB": {
+      if (args.length < 1 || args.length > 2) return { status: "ERROR", errorCode: "#VALUE!" };
+      const sRes = evaluateAst(args[0]!, ctx);
+      if (sRes.status !== "OK") return sRes;
+      let nBytes = 1;
+      if (args[1]) {
+        if (args[1].kind === "empty_arg") {
+          nBytes = 0;
+        } else {
+          const nRes = evaluateAst(args[1]!, ctx);
+          if (nRes.status !== "OK") return nRes;
+          const nn = toArithNum(nRes.value);
+          if (Number.isNaN(nn)) return { status: "ERROR", errorCode: "#VALUE!" };
+          nBytes = Math.trunc(nn);
+        }
+      }
+      if (nBytes < 0) return { status: "ERROR", errorCode: "#VALUE!" };
+      const txt = toExcelText(sRes.value);
+      return { status: "OK", value: fn === "LEFTB" ? sliceUtf8BytesLeft(txt, nBytes) : sliceUtf8BytesRight(txt, nBytes) };
+    }
+    case "MIDB": {
+      if (args.length !== 3) return { status: "ERROR", errorCode: "#VALUE!" };
+      const sRes = evaluateAst(args[0]!, ctx);
+      if (sRes.status !== "OK") return sRes;
+      const stRes = evaluateAst(args[1]!, ctx);
+      if (stRes.status !== "OK") return stRes;
+      const nbRes = evaluateAst(args[2]!, ctx);
+      if (nbRes.status !== "OK") return nbRes;
+      const startB = Math.trunc(toArithNum(stRes.value));
+      const countB = Math.trunc(toArithNum(nbRes.value));
+      if (Number.isNaN(startB) || Number.isNaN(countB) || startB < 1 || countB < 0) {
+        return { status: "ERROR", errorCode: "#VALUE!" };
+      }
+      return { status: "OK", value: sliceUtf8BytesMid(toExcelText(sRes.value), startB, countB) };
+    }
+    case "FINDB":
+    case "SEARCHB": {
+      if (args.length < 2 || args.length > 3) return { status: "ERROR", errorCode: "#VALUE!" };
+      const fRes = evaluateAst(args[0]!, ctx);
+      if (fRes.status !== "OK") return fRes;
+      const wRes = evaluateAst(args[1]!, ctx);
+      if (wRes.status !== "OK") return wRes;
+      let startByte = 1;
+      if (args[2] && args[2].kind !== "empty_arg") {
+        const stRes = evaluateAst(args[2]!, ctx);
+        if (stRes.status !== "OK") return stRes;
+        const sn = toArithNum(stRes.value);
+        if (Number.isNaN(sn)) return { status: "ERROR", errorCode: "#VALUE!" };
+        startByte = Math.trunc(sn);
+      }
+      const needle = toExcelText(fRes.value);
+      const hay = toExcelText(wRes.value);
+      const totalBytes = new TextEncoder().encode(hay).length;
+      if (startByte < 1 || startByte > totalBytes + 1) return { status: "ERROR", errorCode: "#VALUE!" };
+      const pos = findUtf8BytePos(needle, hay, startByte, fn === "SEARCHB");
+      return pos > 0 ? { status: "OK", value: pos } : { status: "ERROR", errorCode: "#VALUE!" };
+    }
+    case "REPLACEB": {
+      if (args.length !== 4) return { status: "ERROR", errorCode: "#VALUE!" };
+      const oRes = evaluateAst(args[0]!, ctx);
+      if (oRes.status !== "OK") return oRes;
+      const stRes = evaluateAst(args[1]!, ctx);
+      if (stRes.status !== "OK") return stRes;
+      const nbRes = evaluateAst(args[2]!, ctx);
+      if (nbRes.status !== "OK") return nbRes;
+      const nRes = evaluateAst(args[3]!, ctx);
+      if (nRes.status !== "OK") return nRes;
+      const startB = Math.trunc(toArithNum(stRes.value));
+      const countB = Math.trunc(toArithNum(nbRes.value));
+      if (Number.isNaN(startB) || Number.isNaN(countB) || startB < 1 || countB < 0) {
+        return { status: "ERROR", errorCode: "#VALUE!" };
+      }
+      const oldTxt = toExcelText(oRes.value);
+      const newTxt = toExcelText(nRes.value);
+      return { status: "OK", value: replaceUtf8Bytes(oldTxt, startB, countB, newTxt) };
     }
     default:
       return { status: "UNSUPPORTED", reason: `Function '${fn}' is not modeled in MIT-safe evaluator.` };
@@ -9399,22 +10243,850 @@ function formatExcelComplex(reIn: number, imIn: number, suffix: "i" | "j"): stri
   return im > 0 ? `${re}+${imPart}` : `${re}${imPart}`;
 }
 
-/** RT18-07: Resolve direct ref/range OR defined name pointing to a ref/range! */
+/** RT18-07 & v3.3.0 (RT23-01, RT23-14): Resolve direct ref/range, defined name, OR lazy OFFSET/INDIRECT ref with bounded depth! */
 function resolveAstToRefNode(
   node: ExprNode,
   ctx: EvalContext,
   depth = 0,
 ): Extract<ExprNode, { kind: "ref" | "range" }> | null {
-  if (depth > 8) return null;
+  const curDepth = Math.max(depth, ctx._refDepth ?? 0);
+  if (curDepth >= 16) return null;
   if (node.kind === "ref" || node.kind === "range") return node;
   if (node.kind === "name" && ctx.resolveDefinedName) {
+    const key = node.name.toLowerCase();
+    if (ctx._activeNames?.has(key)) return null;
     const def = ctx.resolveDefinedName(node.name);
     if (def) {
       const sub = parseFormulaAst(def);
-      if (sub.ast) return resolveAstToRefNode(sub.ast, ctx, depth + 1);
+      if (sub.ast) {
+        const nextNames = new Set(ctx._activeNames ?? []);
+        nextNames.add(key);
+        return resolveAstToRefNode(
+          sub.ast,
+          { ...ctx, _activeNames: nextNames, _refDepth: curDepth + 1 },
+          curDepth + 1,
+        );
+      }
     }
   }
+  if (node.kind === "call" && node.fn === "OFFSET") {
+    const r = resolveOffsetRefNode(node.args, { ...ctx, _refDepth: curDepth + 1 });
+    return r.status === "OK" && r.refNode ? r.refNode : null;
+  }
+  if (node.kind === "call" && node.fn === "INDIRECT") {
+    const r = resolveIndirectRefNode(node.args, { ...ctx, _refDepth: curDepth + 1 });
+    return r.status === "OK" && r.refNode ? r.refNode : null;
+  }
   return null;
+}
+
+function resolveOffsetRefNode(
+  args: ExprNode[],
+  ctx: EvalContext,
+): {
+  status: "OK" | "UNSUPPORTED" | "ERROR";
+  refNode?: Extract<ExprNode, { kind: "ref" | "range" }>;
+  errorCode?: string;
+  reason?: string;
+} {
+  if ((ctx._refDepth ?? 0) >= 16) return { status: "ERROR", errorCode: "#REF!", reason: "Circular OFFSET depth exceeded." };
+  if (args.length < 3 || args.length > 5) return { status: "ERROR", errorCode: "#VALUE!" };
+  const childCtx: EvalContext = { ...ctx, _refDepth: (ctx._refDepth ?? 0) + 1 };
+  const baseRef = resolveAstToRefNode(args[0]!, childCtx, childCtx._refDepth);
+  if (!baseRef) return { status: "ERROR", errorCode: "#VALUE!" };
+  const rOffRes = evaluateAst(args[1]!, childCtx);
+  if (rOffRes.status !== "OK") return rOffRes;
+  const cOffRes = evaluateAst(args[2]!, childCtx);
+  if (cOffRes.status !== "OK") return cOffRes;
+  const rOff = toArithNum(rOffRes.value);
+  const cOff = toArithNum(cOffRes.value);
+  if (Number.isNaN(rOff) || Number.isNaN(cOff) || !Number.isFinite(rOff) || !Number.isFinite(cOff)) {
+    return { status: "ERROR", errorCode: "#VALUE!" };
+  }
+  const baseSheet = baseRef.kind === "ref" ? baseRef.ref.sheet : baseRef.start.sheet;
+  const baseR1 = baseRef.kind === "ref" ? baseRef.ref.row : Math.min(baseRef.start.row, baseRef.end.row);
+  const baseC1 = baseRef.kind === "ref" ? baseRef.ref.col : Math.min(baseRef.start.col, baseRef.end.col);
+  const baseH = baseRef.kind === "ref" ? 1 : Math.abs(baseRef.end.row - baseRef.start.row) + 1;
+  const baseW = baseRef.kind === "ref" ? 1 : Math.abs(baseRef.end.col - baseRef.start.col) + 1;
+  let height = baseH;
+  let width = baseW;
+  if (args[3] && args[3].kind !== "empty_arg") {
+    const hRes = evaluateAst(args[3]!, childCtx);
+    if (hRes.status !== "OK") return hRes;
+    const hn = toArithNum(hRes.value);
+    if (Number.isNaN(hn) || !Number.isFinite(hn)) return { status: "ERROR", errorCode: "#VALUE!" };
+    height = Math.trunc(hn);
+  }
+  if (args[4] && args[4].kind !== "empty_arg") {
+    const wRes = evaluateAst(args[4]!, childCtx);
+    if (wRes.status !== "OK") return wRes;
+    const wn = toArithNum(wRes.value);
+    if (Number.isNaN(wn) || !Number.isFinite(wn)) return { status: "ERROR", errorCode: "#VALUE!" };
+    width = Math.trunc(wn);
+  }
+  if (height === 0 || width === 0) return { status: "ERROR", errorCode: "#REF!" };
+  const startRowRaw = baseR1 + Math.trunc(rOff);
+  const startColRaw = baseC1 + Math.trunc(cOff);
+  const r1 = height > 0 ? startRowRaw : startRowRaw + height + 1;
+  const r2 = height > 0 ? startRowRaw + height - 1 : startRowRaw;
+  const c1 = width > 0 ? startColRaw : startColRaw + width + 1;
+  const c2 = width > 0 ? startColRaw + width - 1 : startColRaw;
+  if (r1 < 1 || c1 < 1 || r2 > 1_048_576 || c2 > 16_384) {
+    return { status: "ERROR", errorCode: "#REF!" };
+  }
+  if (r1 === r2 && c1 === c2) {
+    return { status: "OK", refNode: { kind: "ref", ref: { sheet: baseSheet, col: c1, row: r1, colAbs: false, rowAbs: false } } };
+  }
+  return {
+    status: "OK",
+    refNode: {
+      kind: "range",
+      start: { sheet: baseSheet, col: c1, row: r1, colAbs: false, rowAbs: false },
+      end: { sheet: baseSheet, col: c2, row: r2, colAbs: false, rowAbs: false },
+    },
+  };
+}
+
+function resolveIndirectRefNode(
+  args: ExprNode[],
+  ctx: EvalContext,
+): {
+  status: "OK" | "UNSUPPORTED" | "ERROR";
+  refNode?: Extract<ExprNode, { kind: "ref" | "range" }>;
+  errorCode?: string;
+  reason?: string;
+} {
+  if ((ctx._refDepth ?? 0) >= 16) return { status: "ERROR", errorCode: "#REF!", reason: "Circular INDIRECT depth exceeded." };
+  if (args.length < 1 || args.length > 2) return { status: "ERROR", errorCode: "#VALUE!" };
+  const childCtx: EvalContext = { ...ctx, _refDepth: (ctx._refDepth ?? 0) + 1 };
+  const txtRes = evaluateAst(args[0]!, childCtx);
+  if (txtRes.status !== "OK") return txtRes;
+  const refText = toExcelText(txtRes.value).trim();
+  if (!refText) return { status: "ERROR", errorCode: "#REF!" };
+  let isA1 = true;
+  if (args[1] && args[1].kind !== "empty_arg") {
+    const a1Res = evaluateAst(args[1]!, childCtx);
+    if (a1Res.status !== "OK") return a1Res;
+    if (typeof a1Res.value === "boolean") {
+      isA1 = a1Res.value;
+    } else {
+      const n = toArithNum(a1Res.value);
+      if (Number.isNaN(n)) return { status: "ERROR", errorCode: "#VALUE!" };
+      isA1 = n !== 0;
+    }
+  }
+  const parsedRef = isA1
+    ? parseIndirectA1Ref(refText, childCtx)
+    : parseIndirectR1C1Ref(refText, ctx.currentRow ?? 1, ctx.currentCol ?? 1);
+  if (!parsedRef) return { status: "ERROR", errorCode: "#REF!" };
+  const targetSh = parsedRef.kind === "ref" ? parsedRef.ref.sheet : parsedRef.start.sheet;
+  if (targetSh && ctx.getSheetIndex && ctx.getSheetIndex(targetSh) === undefined) {
+    return { status: "ERROR", errorCode: "#REF!" };
+  }
+  return { status: "OK", refNode: parsedRef };
+}
+
+// --- v3.3.0 Helper Suite: INDIRECT, OLS Regression, Odd-First Bond, XMATCH, Elementwise Matrix & UTF-8 Byte Text ---
+
+// RT23-22: Strict INDIRECT A1 ref regex rejects unquoted spaces in sheet names ("Sheet 1!A1" -> #REF!, "'Sheet 1'!A1" -> OK!)
+const STRICT_INDIRECT_A1_RE = /^(?:(?:'((?:[^']|'')+)'|([A-Za-z0-9_.\u00A0&\-]+))!)?(\$?)([A-Za-z]{1,3})(\$?)(\d+)$/;
+
+function parseStrictIndirectCellRef(raw: string): CellCoord | null {
+  const m = STRICT_INDIRECT_A1_RE.exec(raw.trim());
+  if (!m) return null;
+  const sheet = m[1] ? m[1].replace(/''/g, "'") : m[2];
+  const col = colLetterToIndex(m[4]!);
+  const row = Number.parseInt(m[6]!, 10);
+  if (col < 1 || col > 16384 || row < 1 || row > 1048576) return null;
+  return { sheet, col, row, colAbs: m[3] === "$", rowAbs: m[5] === "$" };
+}
+
+function parseIndirectA1Ref(
+  raw: string,
+  ctx: EvalContext,
+): Extract<ExprNode, { kind: "ref" | "range" }> | null {
+  const trimmed = raw.trim();
+  if (!trimmed || /\[\d+\]/.test(trimmed)) return null;
+  // Support defined names inside INDIRECT("RevenueRange") with RT23-01 circular-name protection!
+  if (/^[A-Za-z_][A-Za-z0-9_.]*$/.test(trimmed) && !parseStrictIndirectCellRef(trimmed) && ctx.resolveDefinedName) {
+    const key = trimmed.toLowerCase();
+    if (ctx._activeNames?.has(key) || (ctx._refDepth ?? 0) >= 16) return null;
+    const def = ctx.resolveDefinedName(trimmed);
+    if (def) {
+      const parsed = parseFormulaAst(def);
+      if (parsed.ast) {
+        const nextNames = new Set(ctx._activeNames ?? []);
+        nextNames.add(key);
+        return resolveAstToRefNode(
+          parsed.ast,
+          { ...ctx, _activeNames: nextNames, _refDepth: (ctx._refDepth ?? 0) + 1 },
+          (ctx._refDepth ?? 0) + 1,
+        );
+      }
+    }
+  }
+  const colonIdx = trimmed.indexOf(":");
+  if (colonIdx >= 0) {
+    const left = trimmed.slice(0, colonIdx).trim();
+    const right = trimmed.slice(colonIdx + 1).trim();
+    const s = parseStrictIndirectCellRef(left);
+    const e = parseStrictIndirectCellRef(right);
+    if (!s || !e) return null;
+    // RT23-14: Reject cross-sheet range endpoints ("S!A1:OTHER!A2" -> #REF!)
+    if (e.sheet && s.sheet && e.sheet.toLowerCase() !== s.sheet.toLowerCase()) return null;
+    if (e.sheet && !s.sheet) return null;
+    if (s.sheet && !e.sheet) e.sheet = s.sheet;
+    return { kind: "range", start: s, end: e };
+  }
+  const single = parseStrictIndirectCellRef(trimmed);
+  return single ? { kind: "ref", ref: single } : null;
+}
+
+function parseSingleR1C1(part: string, curRow: number, curCol: number): CellCoord | null {
+  // RT23-22: Support full R1C1 AND single-axis R / C / R1 / C1 / R[-1] / C[1] references!
+  const m =
+    /^(?:(?:'((?:[^']|'')+)'|([A-Za-z0-9_.\u00A0&\-]+))!)?(?:[Rr](?:\[(-?\d+)\]|(\d+))?)?(?:[Cc](?:\[(-?\d+)\]|(\d+))?)?$/.exec(
+      part.trim(),
+    );
+  if (!m) return null;
+  const body = part.trim().replace(/^(?:(?:'(?:[^']|'')+'|[A-Za-z0-9_.\u00A0&\-]+)!)/, "");
+  if (!body || !/[RrCc]/.test(body)) return null;
+  const sheet = m[1] ? m[1].replace(/''/g, "'") : m[2];
+  const row = m[3] !== undefined ? curRow + Number.parseInt(m[3], 10) : m[4] !== undefined ? Number.parseInt(m[4], 10) : curRow;
+  const col = m[5] !== undefined ? curCol + Number.parseInt(m[5], 10) : m[6] !== undefined ? Number.parseInt(m[6], 10) : curCol;
+  if (row < 1 || row > 1_048_576 || col < 1 || col > 16_384) return null;
+  return { sheet, row, col, rowAbs: m[4] !== undefined, colAbs: m[6] !== undefined };
+}
+
+function parseIndirectR1C1Ref(
+  raw: string,
+  curRow: number,
+  curCol: number,
+): Extract<ExprNode, { kind: "ref" | "range" }> | null {
+  const trimmed = raw.trim();
+  if (!trimmed || /\[\d+\]/.test(trimmed)) return null;
+  const colonIdx = trimmed.indexOf(":");
+  if (colonIdx >= 0) {
+    const s = parseSingleR1C1(trimmed.slice(0, colonIdx), curRow, curCol);
+    const e = parseSingleR1C1(trimmed.slice(colonIdx + 1), curRow, curCol);
+    if (!s || !e) return null;
+    if (e.sheet && s.sheet && e.sheet.toLowerCase() !== s.sheet.toLowerCase()) return null;
+    if (e.sheet && !s.sheet) return null;
+    if (s.sheet && !e.sheet) e.sheet = s.sheet;
+    return { kind: "range", start: s, end: e };
+  }
+  const single = parseSingleR1C1(trimmed, curRow, curCol);
+  return single ? { kind: "ref", ref: single } : null;
+}
+
+interface OlsRegressionResult {
+  slope: number;
+  intercept: number;
+  seSlope: number;
+  seIntercept: number;
+  r2: number;
+  seY: number;
+  fStat: number;
+  df: number;
+  ssReg: number;
+  ssResid: number;
+}
+
+function computeSimpleOlsRegression(xs: number[], ys: number[], useConst: boolean): OlsRegressionResult | null {
+  const n = xs.length;
+  if (n < 1 || ys.length !== n) return null;
+  let slope: number;
+  let intercept: number;
+  let ssReg: number;
+  let ssResid: number;
+  let seSlope: number;
+  let seIntercept: number;
+  let df: number;
+
+  if (useConst) {
+    let sx = 0;
+    let sy = 0;
+    for (let i = 0; i < n; i++) {
+      sx += xs[i]!;
+      sy += ys[i]!;
+    }
+    const mx = sx / n;
+    const my = sy / n;
+    let sxx = 0;
+    let sxy = 0;
+    let syy = 0;
+    for (let i = 0; i < n; i++) {
+      const dx = xs[i]! - mx;
+      const dy = ys[i]! - my;
+      sxx += dx * dx;
+      sxy += dx * dy;
+      syy += dy * dy;
+    }
+    if (sxx === 0) return null;
+    slope = sxy / sxx;
+    intercept = my - slope * mx;
+    ssResid = 0;
+    for (let i = 0; i < n; i++) {
+      const err = ys[i]! - (slope * xs[i]! + intercept);
+      ssResid += err * err;
+    }
+    ssReg = Math.max(0, syy - ssResid);
+    df = Math.max(0, n - 2);
+    const seY = df > 0 ? Math.sqrt(ssResid / df) : 0;
+    seSlope = df > 0 ? seY / Math.sqrt(sxx) : 0;
+    seIntercept = df > 0 ? seY * Math.sqrt(1 / n + (mx * mx) / sxx) : 0;
+    const r2 = syy === 0 ? 1 : ssReg / syy;
+    const fStat = df > 0 && ssResid > 0 ? ssReg / (ssResid / df) : 0;
+    return { slope, intercept, seSlope, seIntercept, r2, seY, fStat, df, ssReg, ssResid };
+  }
+
+  let sxx = 0;
+  let sxy = 0;
+  let syy = 0;
+  for (let i = 0; i < n; i++) {
+    sxx += xs[i]! * xs[i]!;
+    sxy += xs[i]! * ys[i]!;
+    syy += ys[i]! * ys[i]!;
+  }
+  if (sxx === 0) return null;
+  slope = sxy / sxx;
+  intercept = 0;
+  ssResid = 0;
+  for (let i = 0; i < n; i++) {
+    const err = ys[i]! - slope * xs[i]!;
+    ssResid += err * err;
+  }
+  ssReg = Math.max(0, syy - ssResid);
+  df = Math.max(0, n - 1);
+  const seY = df > 0 ? Math.sqrt(ssResid / df) : 0;
+  seSlope = df > 0 ? seY / Math.sqrt(sxx) : 0;
+  seIntercept = 0;
+  const r2 = syy === 0 ? 1 : ssReg / syy;
+  const fStat = df > 0 && ssResid > 0 ? ssReg / (ssResid / df) : 0;
+  return { slope, intercept, seSlope, seIntercept, r2, seY, fStat, df, ssReg, ssResid };
+}
+
+function dayCountBetweenBondPoints(p1: BondDatePoint, p2: BondDatePoint, basis: number): number {
+  if (basis === 0) {
+    const origD1 = p1.d;
+    let d1 = p1.d;
+    let d2 = p2.d;
+    const eomFeb1 = isEndOfFebExcel(p1.y, p1.m, d1);
+    const eomFeb2 = isEndOfFebExcel(p2.y, p2.m, d2);
+    if (eomFeb1 && eomFeb2) d2 = 30;
+    if (d2 === 31 && origD1 >= 30) d2 = 30;
+    if (eomFeb1 || d1 === 31) d1 = 30;
+    return (p2.y - p1.y) * 360 + (p2.m - p1.m) * 30 + (d2 - d1);
+  }
+  if (basis === 4) {
+    const d1 = Math.min(p1.d, 30);
+    const d2 = Math.min(p2.d, 30);
+    return (p2.y - p1.y) * 360 + (p2.m - p1.m) * 30 + (d2 - d1);
+  }
+  return p2.serial - p1.serial;
+}
+
+function computeOddFirstBondPrice(
+  settlement: number,
+  maturity: number,
+  issue: number,
+  firstCoupon: number,
+  rate: number,
+  yld: number,
+  redemption: number,
+  freq: number,
+  basis: number,
+): number | null {
+  const fcYmd = excelSerialToYmd(firstCoupon);
+  const matYmd = excelSerialToYmd(maturity);
+  const setYmd = excelSerialToYmd(settlement);
+  const issYmd = excelSerialToYmd(issue);
+  if (!fcYmd || !matYmd || !setYmd || !issYmd) return null;
+
+  const step = 12 / freq;
+  // RT23-15: Determine EOM from BOTH firstCoupon AND maturity so a 28th-of-month bond landing on non-leap Feb 28 does NOT jump to Aug 31!
+  const fcIsEom =
+    fcYmd.d === daysInMonthExcel(fcYmd.y, fcYmd.m) &&
+    matYmd.d === daysInMonthExcel(matYmd.y, matYmd.m);
+  const fcPt: BondDatePoint = { serial: firstCoupon, y: fcYmd.y, m: fcYmd.m, d: fcYmd.d };
+  const setPt: BondDatePoint = { serial: settlement, y: setYmd.y, m: setYmd.m, d: setYmd.d };
+  const issPt: BondDatePoint = { serial: issue, y: issYmd.y, m: issYmd.m, d: issYmd.d };
+
+  // Count total coupons N from firstCoupon (inclusive) through maturity (inclusive)
+  // Step forward from firstCoupon until reaching maturity (exact cadence check!)
+  let nCoup = 1;
+  let guard = 0;
+  while (guard++ < 4000) {
+    const nextPt = addMonthsBondPoint(fcYmd.y, fcYmd.m, fcYmd.d, nCoup * step, fcIsEom);
+    if (!nextPt) return null;
+    if (nextPt.serial === maturity) {
+      nCoup += 1;
+      break;
+    }
+    if (nextPt.serial > maturity) {
+      // Allow EOM/month-alignment check (matching Excel ODDFPRICE when maturity is on coupon grid)
+      if (nextPt.y === matYmd.y && nextPt.m === matYmd.m && matYmd.d === daysInMonthExcel(matYmd.y, matYmd.m)) {
+        nCoup += 1;
+        break;
+      }
+      return null;
+    }
+    nCoup++;
+  }
+  if (guard >= 4000) return null;
+
+  const prevCoup = addMonthsBondPoint(fcYmd.y, fcYmd.m, fcYmd.d, -step, fcIsEom);
+  if (!prevCoup) return null;
+
+  const rPer = 1 + yld / freq;
+  if (rPer <= 0) return null;
+  const coupPay = (100 * rate) / freq;
+
+  // Short first coupon period: prevCoup <= issue < firstCoupon
+  if (prevCoup.serial <= issue) {
+    const eDays =
+      basis === 1 ? firstCoupon - prevCoup.serial : basis === 3 ? 365 / freq : 360 / freq;
+    if (eDays <= 0) return null;
+    const dsc = dayCountBetweenBondPoints(setPt, fcPt, basis);
+    const dfc = dayCountBetweenBondPoints(issPt, fcPt, basis);
+    const aDays = dayCountBetweenBondPoints(issPt, setPt, basis);
+    const dscFrac = dsc / eDays;
+    const dfcFrac = dfc / eDays;
+    const aFrac = aDays / eDays;
+    const t1 = redemption / Math.pow(rPer, nCoup - 1 + dscFrac);
+    const t2 = (coupPay * dfcFrac) / Math.pow(rPer, dscFrac);
+    let t3 = 0;
+    for (let k = 2; k <= nCoup; k++) {
+      t3 += coupPay / Math.pow(rPer, k - 1 + dscFrac);
+    }
+    return t1 + t2 + t3 - coupPay * aFrac;
+  }
+
+  // Long first coupon period: walk quasi-coupon dates backward from firstCoupon until q_k <= issue
+  const qPts: BondDatePoint[] = [fcPt];
+  for (let k = 1; k <= 200; k++) {
+    const qp = addMonthsBondPoint(fcYmd.y, fcYmd.m, fcYmd.d, -k * step, fcIsEom);
+    if (!qp) return null;
+    qPts.push(qp);
+    if (qp.serial <= issue) break;
+  }
+  const nc = qPts.length - 1;
+  if (qPts[nc]!.serial > issue) return null;
+
+  let sumDc = 0;
+  let sumA = 0;
+  let sumDsc = 0;
+  for (let j = 1; j <= nc; j++) {
+    const qEnd = qPts[j - 1]!;
+    const qStart = qPts[j]!;
+    const nl = basis === 1 ? qEnd.serial - qStart.serial : basis === 3 ? 365 / freq : 360 / freq;
+    if (nl <= 0) return null;
+
+    // Issue-to-first-coupon fraction in quasi-period j
+    const dcStart = issPt.serial > qStart.serial ? issPt : qStart;
+    if (dcStart.serial < qEnd.serial) {
+      sumDc += dayCountBetweenBondPoints(dcStart, qEnd, basis) / nl;
+    }
+    // Issue-to-settlement accrued fraction in quasi-period j
+    const aStart = issPt.serial > qStart.serial ? issPt : qStart;
+    const aEnd = setPt.serial < qEnd.serial ? setPt : qEnd;
+    if (aStart.serial < aEnd.serial) {
+      sumA += dayCountBetweenBondPoints(aStart, aEnd, basis) / nl;
+    }
+    // Settlement-to-first-coupon remaining fraction in quasi-period j
+    const dscStart = setPt.serial > qStart.serial ? setPt : qStart;
+    if (dscStart.serial < qEnd.serial) {
+      sumDsc += dayCountBetweenBondPoints(dscStart, qEnd, basis) / nl;
+    }
+  }
+  const t1 = redemption / Math.pow(rPer, nCoup - 1 + sumDsc);
+  const t2 = (coupPay * sumDc) / Math.pow(rPer, sumDsc);
+  let t3 = 0;
+  for (let k = 2; k <= nCoup; k++) {
+    t3 += coupPay / Math.pow(rPer, k - 1 + sumDsc);
+  }
+  return t1 + t2 + t3 - coupPay * sumA;
+}
+
+function computeOddFirstBondYield(
+  settlement: number,
+  maturity: number,
+  issue: number,
+  firstCoupon: number,
+  rate: number,
+  pr: number,
+  redemption: number,
+  freq: number,
+  basis: number,
+): number | null {
+  const f = (y: number): number | null => {
+    const p = computeOddFirstBondPrice(settlement, maturity, issue, firstCoupon, rate, y, redemption, freq, basis);
+    return p === null ? null : p - pr;
+  };
+  // Bracket root on (-freq + 1e-6, hi)
+  let lo = 0;
+  let fLo = f(lo);
+  if (fLo === null) return null;
+  if (Math.abs(fLo) < 1e-12) return 0;
+
+  let hi: number;
+  if (fLo > 0) {
+    // Need higher yield to lower price
+    hi = Math.max(0.1, rate * 2);
+    let fHi = f(hi);
+    let guard = 0;
+    while (fHi !== null && fHi > 0 && guard++ < 60) {
+      hi *= 2;
+      fHi = f(hi);
+    }
+    if (fHi === null || fHi > 0) return null;
+  } else {
+    // Need negative yield to raise price
+    hi = 0;
+    let fHi = fLo;
+    lo = -0.05;
+    let fNeg = f(lo);
+    let guard = 0;
+    while (fNeg !== null && fNeg < 0 && lo > -freq + 1e-4 && guard++ < 40) {
+      lo = Math.max(-freq + 1e-5, lo * 2);
+      fNeg = f(lo);
+    }
+    if (fNeg === null || fNeg < 0) return null;
+    fLo = fNeg;
+    if (Math.abs(fHi) < 1e-12) return hi;
+  }
+
+  // Safeguarded bisection + secant to 1e-12 tolerance
+  let a = lo;
+  let b = hi;
+  let fa = f(a);
+  let fb = f(b);
+  if (fa === null || fb === null) return null;
+  for (let iter = 0; iter < 120; iter++) {
+    const mid = 0.5 * (a + b);
+    const fm = f(mid);
+    if (fm === null) return null;
+    if (Math.abs(fm) < 1e-11 || Math.abs(b - a) < 1e-12) return mid;
+    if ((fa > 0 && fm > 0) || (fa < 0 && fm < 0)) {
+      a = mid;
+      fa = fm;
+    } else {
+      b = mid;
+      fb = fm;
+    }
+  }
+  return 0.5 * (a + b);
+}
+
+function executeXMatchSearch(
+  lookup: EvalScalar,
+  values: EvalScalar[],
+  matchMode: number,
+  searchMode: number,
+): number {
+  const n = values.length;
+  if (n === 0) return -1;
+  const exactEq = (v: EvalScalar): boolean => {
+    if (typeof v === "string" && typeof lookup === "string") return v.toLowerCase() === lookup.toLowerCase();
+    return v === lookup;
+  };
+  if (matchMode === 0 || matchMode === 2) {
+    const useWildcard = matchMode === 2 && typeof lookup === "string";
+    const isMatch = (v: EvalScalar): boolean => {
+      if (useWildcard) return typeof v === "string" && matchExcelWildcard(lookup, v);
+      return exactEq(v);
+    };
+    if (searchMode === -1) {
+      for (let i = n - 1; i >= 0; i--) if (isMatch(values[i] ?? null)) return i;
+      return -1;
+    }
+    if ((searchMode === 2 || searchMode === -2) && !useWildcard) {
+      const asc = searchMode === 2;
+      let lo = 0;
+      let hi = n - 1;
+      while (lo <= hi) {
+        const mid = (lo + hi) >> 1;
+        const v = values[mid] ?? null;
+        if (exactEq(v)) return mid;
+        // RT23-13: In binary search, blank cells (null) NEVER coerce to 0 — scan past contiguous blanks cleanly!
+        if (v === null) {
+          let left = mid - 1;
+          while (left >= lo && (values[left] ?? null) === null) left--;
+          let right = mid + 1;
+          while (right <= hi && (values[right] ?? null) === null) right++;
+          if (right <= hi) {
+            const rv = values[right]!;
+            if (exactEq(rv)) return right;
+            const rCmp = excelCompareScalars(rv, lookup);
+            if ((asc && rCmp < 0) || (!asc && rCmp > 0)) {
+              lo = right + 1;
+              continue;
+            }
+          }
+          hi = left;
+          continue;
+        }
+        const cmp = excelCompareScalars(v, lookup);
+        if ((asc && cmp < 0) || (!asc && cmp > 0)) lo = mid + 1;
+        else hi = mid - 1;
+      }
+      return -1;
+    }
+    for (let i = 0; i < n; i++) if (isMatch(values[i] ?? null)) return i;
+    return -1;
+  }
+
+  // Approximate match: -1 (exact or next smaller), 1 (exact or next larger)
+  let bestIdx = -1;
+  let bestVal: EvalScalar = null;
+  const start = searchMode === -1 ? n - 1 : 0;
+  const step = searchMode === -1 ? -1 : 1;
+  for (let i = start; i >= 0 && i < n; i += step) {
+    const v = values[i] ?? null;
+    if (v === null) continue;
+    if (typeof v !== typeof lookup) continue;
+    const cmp = excelCompareScalars(v, lookup);
+    if (cmp === 0) return i;
+    if (matchMode === -1 && cmp < 0) {
+      if (bestIdx === -1 || excelCompareScalars(v, bestVal) > 0) {
+        bestIdx = i;
+        bestVal = v;
+      }
+    } else if (matchMode === 1 && cmp > 0) {
+      if (bestIdx === -1 || excelCompareScalars(v, bestVal) < 0) {
+        bestIdx = i;
+        bestVal = v;
+      }
+    }
+  }
+  return bestIdx;
+}
+
+function evalElementwiseMatrix(
+  node: ExprNode,
+  ctx: EvalContext,
+): { status: "OK" | "UNSUPPORTED" | "ERROR"; matrix: EvalScalar[][]; errorCode?: string; reason?: string } {
+  if (node.kind === "unary") {
+    const am = evalElementwiseMatrix(node.arg, ctx);
+    if (am.status !== "OK") return am;
+    const out: EvalScalar[][] = [];
+    for (const row of am.matrix) {
+      const rOut: EvalScalar[] = [];
+      for (const v of row) {
+        const n = toArithNum(v);
+        if (Number.isNaN(n)) return { status: "ERROR", matrix: [], errorCode: "#VALUE!" };
+        rOut.push(node.op === "-" ? -n : node.op === "%" ? n / 100 : n);
+      }
+      out.push(rOut);
+    }
+    return { status: "OK", matrix: out };
+  }
+  if (node.kind === "binary") {
+    const lm = evalElementwiseMatrix(node.left, ctx);
+    if (lm.status !== "OK") return lm;
+    const rm = evalElementwiseMatrix(node.right, ctx);
+    if (rm.status !== "OK") return rm;
+    const lRows = lm.matrix.length;
+    const lCols = lm.matrix[0]?.length ?? 1;
+    const rRows = rm.matrix.length;
+    const rCols = rm.matrix[0]?.length ?? 1;
+    // RT23-11: Strict broadcast check — only size 1 may broadcast; mismatched sizes (e.g. 2 vs 4) return #N/A!
+    if ((lRows !== rRows && lRows !== 1 && rRows !== 1) || (lCols !== rCols && lCols !== 1 && rCols !== 1)) {
+      return { status: "ERROR", matrix: [], errorCode: "#N/A" };
+    }
+    const rows = Math.max(lRows, rRows);
+    const cols = Math.max(lCols, rCols);
+    const out: EvalScalar[][] = [];
+    for (let r = 0; r < rows; r++) {
+      const row: EvalScalar[] = [];
+      for (let c = 0; c < cols; c++) {
+        const lv = lm.matrix[lRows === 1 ? 0 : r]?.[lCols === 1 ? 0 : c] ?? null;
+        const rv = rm.matrix[rRows === 1 ? 0 : r]?.[rCols === 1 ? 0 : c] ?? null;
+        if (["=", "<>", "<", "<=", ">", ">="].includes(node.op)) {
+          // RT23-11: In Excel, blank cell (null) equals "" under = and <>!
+          const blankEqEmpty = (lv === null && rv === "") || (lv === "" && rv === null);
+          const cmp = blankEqEmpty ? 0 : excelCompareScalars(lv, rv);
+          row.push(
+            node.op === "="
+              ? cmp === 0
+              : node.op === "<>"
+                ? cmp !== 0
+                : node.op === "<"
+                  ? cmp < 0
+                  : node.op === "<="
+                    ? cmp <= 0
+                    : node.op === ">"
+                      ? cmp > 0
+                      : cmp >= 0,
+          );
+        } else if (node.op === "&") {
+          row.push(`${lv ?? ""}${rv ?? ""}`);
+        } else {
+          const ln = toArithNum(lv);
+          const rn = toArithNum(rv);
+          if (Number.isNaN(ln) || Number.isNaN(rn)) return { status: "ERROR", matrix: [], errorCode: "#VALUE!" };
+          if (node.op === "+") row.push(ln + rn);
+          else if (node.op === "-") row.push(ln - rn);
+          else if (node.op === "*") row.push(ln * rn);
+          else if (node.op === "/") {
+            if (rn === 0) return { status: "ERROR", matrix: [], errorCode: "#DIV/0!" };
+            row.push(ln / rn);
+          } else if (node.op === "^") {
+            if (ln === 0 && rn === 0) return { status: "ERROR", matrix: [], errorCode: "#NUM!" };
+            const pw = Math.pow(ln, rn);
+            if (!Number.isFinite(pw)) return { status: "ERROR", matrix: [], errorCode: "#NUM!" };
+            row.push(pw);
+          } else {
+            return { status: "UNSUPPORTED", matrix: [], reason: `Unsupported matrix operator ${node.op}` };
+          }
+        }
+      }
+      out.push(row);
+    }
+    return { status: "OK", matrix: out };
+  }
+  return getRangeMatrix(node, ctx);
+}
+
+const UTF8_ENC = new TextEncoder();
+
+function sliceUtf8BytesLeft(str: string, maxBytes: number): string {
+  let bytes = 0;
+  let out = "";
+  for (const ch of str) {
+    const bl = UTF8_ENC.encode(ch).length;
+    if (bytes + bl > maxBytes) break;
+    out += ch;
+    bytes += bl;
+  }
+  return out;
+}
+
+function sliceUtf8BytesRight(str: string, maxBytes: number): string {
+  const chars = [...str];
+  let bytes = 0;
+  const kept: string[] = [];
+  for (let i = chars.length - 1; i >= 0; i--) {
+    const bl = UTF8_ENC.encode(chars[i]!).length;
+    if (bytes + bl > maxBytes) break;
+    kept.push(chars[i]!);
+    bytes += bl;
+  }
+  return kept.reverse().join("");
+}
+
+function sliceUtf8BytesMid(str: string, startByte1: number, countBytes: number): string {
+  const start0 = startByte1 - 1;
+  const end0 = start0 + countBytes;
+  let pos = 0;
+  let out = "";
+  for (const ch of str) {
+    const bl = UTF8_ENC.encode(ch).length;
+    if (pos >= start0 && pos + bl <= end0) {
+      out += ch;
+    }
+    pos += bl;
+    if (pos >= end0) break;
+  }
+  return out;
+}
+
+/** RT23-18: Byte-safe REPLACEB that NEVER silently deletes intact multi-byte characters when countBytes === 0! */
+function replaceUtf8Bytes(oldTxt: string, startByte1: number, countBytes: number, newTxt: string): string {
+  const start0 = startByte1 - 1;
+  const end0 = start0 + countBytes;
+  let pos = 0;
+  let prefix = "";
+  let suffix = "";
+  for (const ch of oldTxt) {
+    const bl = UTF8_ENC.encode(ch).length;
+    const chEnd = pos + bl;
+    if (countBytes === 0) {
+      if (chEnd <= start0) prefix += ch;
+      else suffix += ch;
+    } else {
+      if (chEnd <= start0) prefix += ch;
+      else if (pos >= end0) suffix += ch;
+    }
+    pos = chEnd;
+  }
+  return `${prefix}${newTxt}${suffix}`;
+}
+
+/** RT23-18: Linear-time O(n*m) Unicode-codepoint wildcard matcher (ZERO ReDoS, supports astral emoji & newlines!) */
+function findWildcardSubstrLinear(pattern: string, hayChars: string[], startCharIdx: number): number {
+  const patTokens: Array<{ kind: "star" | "q" | "lit"; ch?: string }> = [];
+  const pChars = [...pattern];
+  for (let i = 0; i < pChars.length; i++) {
+    const ch = pChars[i]!;
+    if (ch === "~" && i + 1 < pChars.length) {
+      patTokens.push({ kind: "lit", ch: pChars[++i]!.toLowerCase() });
+    } else if (ch === "*") {
+      if (patTokens[patTokens.length - 1]?.kind !== "star") patTokens.push({ kind: "star" });
+    } else if (ch === "?") {
+      patTokens.push({ kind: "q" });
+    } else {
+      patTokens.push({ kind: "lit", ch: ch.toLowerCase() });
+    }
+  }
+  const m = patTokens.length;
+  const n = hayChars.length;
+  if (m === 0) return startCharIdx;
+
+  // Try each start position s in [startCharIdx..n]; O(m*n) greedy star-backtrack per start is bounded linear-polynomial, zero exponential ReDoS!
+  for (let s = startCharIdx; s <= n; s++) {
+    let pi = 0;
+    let hi = s;
+    let starPi = -1;
+    let starHi = -1;
+    while (pi < m) {
+      const tok = patTokens[pi]!;
+      if (tok.kind === "star") {
+        starPi = pi++;
+        starHi = hi;
+      } else if (hi < n && (tok.kind === "q" || hayChars[hi]!.toLowerCase() === tok.ch)) {
+        pi++;
+        hi++;
+      } else if (starPi >= 0 && starHi < n) {
+        starHi++;
+        hi = starHi;
+        pi = starPi + 1;
+      } else {
+        break;
+      }
+    }
+    while (pi < m && patTokens[pi]!.kind === "star") pi++;
+    if (pi === m) return s;
+  }
+  return -1;
+}
+
+function findUtf8BytePos(needle: string, hay: string, startByte1: number, wildcardCaseInsensitive: boolean): number {
+  const chars = [...hay];
+  const byteOffsets: number[] = [];
+  let acc = 0;
+  for (const ch of chars) {
+    byteOffsets.push(acc + 1);
+    acc += UTF8_ENC.encode(ch).length;
+  }
+  byteOffsets.push(acc + 1);
+  let startCharIdx = chars.length;
+  for (let i = 0; i < byteOffsets.length; i++) {
+    if (byteOffsets[i]! >= startByte1) {
+      startCharIdx = i;
+      break;
+    }
+  }
+  if (!needle) return byteOffsets[startCharIdx] ?? startByte1;
+  if (!wildcardCaseInsensitive) {
+    const sub = chars.slice(startCharIdx).join("");
+    const idx = sub.indexOf(needle);
+    if (idx < 0) return -1;
+    const prefixChars = [...sub.slice(0, idx)].length;
+    return byteOffsets[startCharIdx + prefixChars] ?? -1;
+  }
+  const matchCharIdx = findWildcardSubstrLinear(needle, chars, startCharIdx);
+  return matchCharIdx >= 0 ? (byteOffsets[matchCharIdx] ?? -1) : -1;
 }
 
 /** RT18-07: Check whether an AST node evaluates to a cell/range reference (direct, defined name, `INDEX`, or `IF` branch)! */

@@ -21,6 +21,7 @@ import {
   buildCapTableMemoMarkdown,
   buildCovenantCertificateMarkdown,
   buildDealRoomMemoMarkdown,
+  buildDebtScheduleMemoMarkdown,
   buildExecutiveMemoMarkdown,
   buildForensicMemoMarkdown,
   buildFxAuditMemoMarkdown,
@@ -56,6 +57,7 @@ import {
   runBinderAudit,
   runCapTableAudit,
   runCrossfootAudit,
+  runDebtScheduleAudit,
   runExecutiveDiligenceSuite,
   runForensicAudit,
   runFxTranslationAudit,
@@ -70,6 +72,7 @@ import {
   type CovenantDefinition,
   type CrossfootReport,
   type DealRoomDiligenceReport,
+  type DebtScheduleAuditReport,
   type EngagementMetadata,
   type ForensicAuditReport,
   type FxTranslationAuditReport,
@@ -99,6 +102,7 @@ import {
   exportCapTableAuditXlsx,
   exportCovenantCertificateXlsx,
   exportDealRoomAuditXlsx,
+  exportDebtScheduleAuditXlsx,
   exportForensicReportXlsx,
   exportFxTranslationAuditXlsx,
   exportKpiBenchmarkXlsx,
@@ -218,6 +222,7 @@ interface StudioState {
   fxReport: FxTranslationAuditReport | null;
   saasReport: SaasCohortAuditReport | null;
   capTableReport: CapTableAuditReport | null;
+  debtScheduleReport: DebtScheduleAuditReport | null;
   dealRoomReport: DealRoomDiligenceReport | null;
   activeExcelRiskKind: string | null;
   excelRiskCursor: number;
@@ -274,6 +279,7 @@ const state: StudioState = {
   fxReport: null,
   saasReport: null,
   capTableReport: null,
+  debtScheduleReport: null,
   dealRoomReport: null,
   activeExcelRiskKind: null,
   excelRiskCursor: 0,
@@ -1373,6 +1379,12 @@ function recomputeReportAndRender(): void {
     recomputeAndRenderCapTablePanel();
   } else {
     state.capTableReport = null;
+  }
+  const debtPanel = document.getElementById("debt-panel");
+  if (debtPanel && !debtPanel.classList.contains("hidden")) {
+    recomputeAndRenderDebtPanel();
+  } else {
+    state.debtScheduleReport = null;
   }
   const drPanel = document.getElementById("dealroom-panel");
   if (drPanel && !drPanel.classList.contains("hidden")) {
@@ -4111,6 +4123,7 @@ function wireEvents(): void {
   wireFxPanelEvents();
   wireSaasPanelEvents();
   wireCapTablePanelEvents();
+  wireDebtPanelEvents();
   wireDealRoomPanelEvents();
   wireManualSnipDrag();
 }
@@ -4129,6 +4142,7 @@ function resetSensitivityAndRiskUi(): void {
   state.fxReport = null;
   state.saasReport = null;
   state.capTableReport = null;
+  state.debtScheduleReport = null;
   state.dealRoomReport = null;
   lastSensWorkbookFileName = "";
   const sensPanel = document.getElementById("sensitivity-panel");
@@ -4166,6 +4180,8 @@ function resetSensitivityAndRiskUi(): void {
   if (saasSel) clearChildren(saasSel);
   document.getElementById("captable-panel")?.classList.add("hidden");
   document.getElementById("open-captable-btn")?.setAttribute("aria-expanded", "false");
+  document.getElementById("debt-panel")?.classList.add("hidden");
+  document.getElementById("open-debt-btn")?.setAttribute("aria-expanded", "false");
   document.getElementById("dealroom-panel")?.classList.add("hidden");
   document.getElementById("open-dealroom-btn")?.setAttribute("aria-expanded", "false");
   clearSensitivityOutputsDom();
@@ -6475,6 +6491,169 @@ function wireCapTablePanelEvents(): void {
       }, 2000);
     } catch {
       showErrorBanner("Clipboard write blocked by browser — download Cap Table .xlsx instead.");
+    }
+  });
+}
+
+// ── v3.3.0: Interactive LBO / Debt Schedule, PIK Interest & Cash Sweep Audit Drawer (ZERO innerHTML!) ──
+function recomputeAndRenderDebtPanel(): void {
+  if (!state.pdfModel && !state.xlsxModel) return;
+  const matDollars = Number(state.materialityMicro) / Number(DECIMAL_SCALE);
+  const report = runDebtScheduleAudit(
+    { xlsxModel: state.xlsxModel ?? undefined, pdfModel: state.pdfModel ?? undefined },
+    { materiality: state.materialityMicro > 0n ? matDollars : undefined },
+  );
+  state.debtScheduleReport = report;
+
+  const summaryEl = document.getElementById("debt-summary");
+  const grid = document.getElementById("debt-tranches-grid");
+  const tbody = document.getElementById("debt-checks-tbody");
+  const expBtn = document.getElementById("debt-export-xlsx-btn") as HTMLButtonElement | null;
+  const copyBtn = document.getElementById("debt-copy-md-btn") as HTMLButtonElement | null;
+  if (expBtn) expBtn.disabled = report.overallStatus === "INCOMPLETE";
+  if (copyBtn) copyBtn.disabled = report.overallStatus === "INCOMPLETE";
+
+  if (summaryEl) {
+    summaryEl.textContent =
+      report.overallStatus === "INCOMPLETE"
+        ? report.warnings[0] ?? "Load an LBO / Debt Schedule workbook to audit debt roll-forwards, PIK & cash sweeps."
+        : `${report.currency} · ${report.overallStatus} · ${report.metrics.trancheCount} Tranches · ${report.passCount} Pass · ${report.warningCount} Warn · ${report.failCount} Fail`;
+  }
+
+  if (grid) {
+    clearChildren(grid);
+    // RT23-16 & RT23-21: Currency-aware symbol AND group tranches by `${sheet}::${trancheName}` so cross-sheet tranches never merge!
+    const sym = report.currency === "EUR" ? "€" : report.currency === "GBP" ? "£" : "$";
+    const byTranche = new Map<string, { sheet: string; trancheName: string; rows: typeof report.tranches }>();
+    for (const t of report.tranches) {
+      const key = `${t.sheet}::${t.trancheName}`;
+      const entry = byTranche.get(key) ?? { sheet: t.sheet, trancheName: t.trancheName, rows: [] };
+      entry.rows.push(t);
+      byTranche.set(key, entry);
+    }
+    for (const { sheet: tSheet, trancheName: tName, rows } of byTranche.values()) {
+      const tChecks = report.checks.filter((c) => c.tranche === tName && (!c.sheet || c.sheet === tSheet));
+      const hasFail = tChecks.some((c) => c.status === "FAIL");
+      const hasPass = tChecks.some((c) => c.status === "PASS");
+      const card = el("div", hasFail ? "cov-card cov-BREACH" : hasPass ? "cov-card cov-PASS" : "cov-card cov-AMBIGUOUS_ROUNDING");
+      const head = el("div", "cov-card-head");
+      head.appendChild(el("span", "cov-name", `${tName} (${tSheet})`));
+      head.appendChild(
+        el(
+          "span",
+          hasFail ? "sev-pill sev-pill-RED" : hasPass ? "sev-pill sev-pill-GREEN" : "sev-pill sev-pill-AMBER",
+          hasFail ? "BREAK" : hasPass ? "TIED" : "CHECK",
+        ),
+      );
+      card.appendChild(head);
+      for (const r of rows) {
+        const endTxt = r.endingBalance !== undefined ? `${sym}${Math.round(r.endingBalance).toLocaleString("en-US")}` : "—";
+        const pikTxt = r.pikInterest ? ` · PIK ${sym}${Math.round(Math.abs(r.pikInterest)).toLocaleString("en-US")}` : "";
+        const swTxt = r.optionalSweep ? ` · Sweep ${sym}${Math.round(Math.abs(r.optionalSweep)).toLocaleString("en-US")}` : "";
+        const line = el("div", "cov-detail mono-sm");
+        line.appendChild(document.createTextNode(`${r.period}: End ${endTxt}${pikTxt}${swTxt} `));
+        if (r.endingRef) {
+          const ref = r.endingRef;
+          const btn = el("button", "mini-btn", `${ref.sheet}!${ref.address}`);
+          btn.type = "button";
+          btn.addEventListener("click", () => jumpToWorkbookCell(ref.sheet, ref.address));
+          line.appendChild(btn);
+        }
+        card.appendChild(line);
+      }
+      grid.appendChild(card);
+    }
+    for (const w of report.warnings) {
+      grid.appendChild(el("div", "rollover-item", `⚠ ${w}`));
+    }
+  }
+
+  if (tbody) {
+    clearChildren(tbody);
+    if (report.checks.length === 0) {
+      const tr = el("tr");
+      const td = el("td", "mono-sm", "No LBO / Debt Schedule roll-forward checks triggered for this workbook.");
+      td.colSpan = 6;
+      tr.appendChild(td);
+      tbody.appendChild(tr);
+      return;
+    }
+    for (const c of report.checks) {
+      const tr = el("tr");
+      tr.appendChild(el("td", "mono-sm", c.id));
+      const titleTd = el("td");
+      titleTd.appendChild(el("strong", undefined, c.title));
+      titleTd.appendChild(el("div", "mono-sm", c.detail));
+      tr.appendChild(titleTd);
+      tr.appendChild(el("td", "mono-sm", c.formattedExpected ?? "—"));
+      tr.appendChild(el("td", "mono-sm", c.formattedActual ?? "—"));
+      const refsTd = el("td", "mono-sm");
+      if (c.refs.length === 0) {
+        refsTd.textContent = "—";
+      } else {
+        for (const r of c.refs) {
+          const btn = el("button", "mini-btn", `${r.sheet}!${r.address}`);
+          btn.type = "button";
+          btn.addEventListener("click", () => jumpToWorkbookCell(r.sheet, r.address));
+          refsTd.appendChild(btn);
+        }
+      }
+      tr.appendChild(refsTd);
+      const pillCls =
+        c.status === "FAIL" ? "sev-pill sev-pill-RED" : c.status === "WARNING" ? "sev-pill sev-pill-AMBER" : "sev-pill sev-pill-GREEN";
+      const stTd = el("td");
+      stTd.appendChild(el("span", pillCls, c.status));
+      tr.appendChild(stTd);
+      tbody.appendChild(tr);
+    }
+  }
+}
+
+function wireDebtPanelEvents(): void {
+  const openBtn = document.getElementById("open-debt-btn");
+  const closeBtn = document.getElementById("close-debt-btn");
+  const panel = document.getElementById("debt-panel");
+  const exportXlsxBtn = document.getElementById("debt-export-xlsx-btn");
+  const copyMdBtn = document.getElementById("debt-copy-md-btn");
+
+  openBtn?.addEventListener("click", () => {
+    if (!panel || (!state.pdfModel && !state.xlsxModel)) return;
+    panel.classList.remove("hidden");
+    openBtn.setAttribute("aria-expanded", "true");
+    recomputeAndRenderDebtPanel();
+    panel.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  });
+  closeBtn?.addEventListener("click", () => {
+    panel?.classList.add("hidden");
+    openBtn?.setAttribute("aria-expanded", "false");
+  });
+  exportXlsxBtn?.addEventListener("click", () => {
+    if (!state.debtScheduleReport) recomputeAndRenderDebtPanel();
+    if (!state.debtScheduleReport) return;
+    try {
+      const bytes = exportDebtScheduleAuditXlsx(state.debtScheduleReport, state.engagement);
+      const base = state.debtScheduleReport.sourceName.replace(/[^A-Za-z0-9._-]+/g, "_").slice(0, 48);
+      triggerDownload(
+        bytes,
+        `Crossfoot_DebtSchedule_${base}.xlsx`,
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      );
+    } catch (err) {
+      showErrorBanner(`Debt Schedule .xlsx export failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  });
+  copyMdBtn?.addEventListener("click", async () => {
+    if (!state.debtScheduleReport) recomputeAndRenderDebtPanel();
+    if (!state.debtScheduleReport) return;
+    const md = buildDebtScheduleMemoMarkdown(state.debtScheduleReport, state.engagement);
+    try {
+      await navigator.clipboard.writeText(md);
+      copyMdBtn.textContent = "Copied Memo ✓";
+      setTimeout(() => {
+        copyMdBtn.textContent = "Copy Debt Memo";
+      }, 2000);
+    } catch {
+      showErrorBanner("Clipboard write blocked by browser — download Debt Audit .xlsx instead.");
     }
   });
 }

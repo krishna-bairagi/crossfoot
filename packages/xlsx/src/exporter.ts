@@ -20,6 +20,7 @@ import {
   type CrossfootReport,
   type DealRoomDiligenceReport,
   type CapTableAuditReport,
+  type DebtScheduleAuditReport,
   type SaasCohortAuditReport,
   type EngagementMetadata,
   type ForensicAuditReport,
@@ -174,6 +175,8 @@ const XLFN_FUTURE_FNS = new Set([
   "FORMULATEXT",
   "AGGREGATE",
   "BINOM.DIST.RANGE",
+  "MUNIT",
+  "XMATCH",
 ]);
 const XLWS_FUTURE_FNS = new Set(["FILTER", "SORT", "UNIQUE"]);
 
@@ -1582,5 +1585,91 @@ export function exportCapTableAuditXlsx(
   return buildCleanXlsxBytes([
     { name: "_Crossfoot_CapTable_Audit", rows: auditRows },
     { name: "_Crossfoot_CapTable_Waterfall", rows: wfRows },
+  ]);
+}
+
+/** v3.3.0: Export LBO / Debt Schedule, PIK Interest & Cash Sweep Audit `.xlsx` with live `=COUNTIF` checks! */
+export function exportDebtScheduleAuditXlsx(
+  report: DebtScheduleAuditReport,
+  engagement?: EngagementMetadata,
+): Uint8Array {
+  const clip = (s: string) => (s.length > 32000 ? `${s.slice(0, 31997)}...` : s);
+  const checkRows: SimpleSheetInput["rows"] = report.checks.map((c) => [
+    clip(c.id),
+    clip(c.kind),
+    clip(c.tranche ?? "Consolidated"),
+    clip(c.period ?? "—"),
+    clip(c.title),
+    clip(c.formattedExpected ?? "—"),
+    clip(c.formattedActual ?? "—"),
+    c.status,
+    clip(c.refs.map((r) => `${r.sheet}!${r.address}`).join(", ")),
+    clip(c.detail),
+  ]);
+  const lastCheckRow = 4 + checkRows.length;
+
+  const auditRows: SimpleSheetInput["rows"] = [
+    [
+      "Crossfoot LBO / Debt Schedule, PIK & Cash Sweep Audit",
+      clip(engagement?.clientName ?? report.sourceName),
+      clip(report.periodEvaluated ?? "Multi-Period"),
+      report.currency,
+      report.overallStatus,
+      report.evaluatedAtIso,
+    ],
+    [
+      "Passed Checks",
+      lastCheckRow >= 5 ? { formula: `=COUNTIF(H5:H${lastCheckRow},"PASS")`, cachedValue: report.passCount } : 0,
+      "Warnings",
+      lastCheckRow >= 5 ? { formula: `=COUNTIF(H5:H${lastCheckRow},"WARNING")`, cachedValue: report.warningCount } : 0,
+      "Failed Checks",
+      lastCheckRow >= 5 ? { formula: `=COUNTIF(H5:H${lastCheckRow},"FAIL")`, cachedValue: report.failCount } : 0,
+    ],
+    [],
+    ["ID", "Kind", "Tranche", "Period", "Check", "Expected", "Actual", "Status", "Cells", "Detail"],
+    ...checkRows,
+    ...(report.warnings.length > 0 ? [[], ["Warnings"], ...report.warnings.map((w) => [clip(w)])] : []),
+  ];
+
+  const trancheRows: SimpleSheetInput["rows"] = [
+    ["Debt Tranche Roll-Forward Schedule", clip(engagement?.clientName ?? report.sourceName), report.currency],
+    [],
+    [
+      "Sheet",
+      "Tranche",
+      "Period",
+      "Beginning",
+      "Draws",
+      "PIK Interest",
+      "Mandatory Amort",
+      "Optional Sweep",
+      "Ending",
+      "Commitment",
+      "Cash Rate",
+      "PIK Rate",
+      "Cash Interest",
+      "Unused Fee",
+    ],
+    ...report.tranches.map((t) => [
+      clip(t.sheet),
+      clip(t.trancheName),
+      clip(t.period),
+      t.beginningBalance ?? null,
+      t.draws ?? null,
+      t.pikInterest ?? null,
+      t.mandatoryAmort ?? null,
+      t.optionalSweep ?? null,
+      t.endingBalance ?? null,
+      t.commitmentLimit ?? null,
+      t.cashInterestRate !== undefined ? { value: t.cashInterestRate, styleIdx: 2 } : null,
+      t.pikRate !== undefined ? { value: t.pikRate, styleIdx: 2 } : null,
+      t.cashInterestExpense ?? null,
+      t.unusedFee ?? null,
+    ]),
+  ];
+
+  return buildCleanXlsxBytes([
+    { name: "_Crossfoot_Debt_Audit", rows: auditRows },
+    { name: "_Crossfoot_Debt_Tranches", rows: trancheRows },
   ]);
 }

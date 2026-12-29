@@ -28,6 +28,7 @@ import {
   buildCapTableMemoMarkdown,
   buildCovenantCertificateMarkdown,
   buildDealRoomMemoMarkdown,
+  buildDebtScheduleMemoMarkdown,
   buildExecutiveMemoMarkdown,
   buildForensicMemoMarkdown,
   buildFxAuditMemoMarkdown,
@@ -55,6 +56,7 @@ import {
   runBinderAudit,
   runCapTableAudit,
   runCrossfootAudit,
+  runDebtScheduleAudit,
   runExecutiveDiligenceSuite,
   runForensicAudit,
   runFxTranslationAudit,
@@ -74,6 +76,7 @@ import {
   exportCapTableAuditXlsx,
   exportCovenantCertificateXlsx,
   exportDealRoomAuditXlsx,
+  exportDebtScheduleAuditXlsx,
   exportForensicReportXlsx,
   exportFxTranslationAuditXlsx,
   exportKpiBenchmarkXlsx,
@@ -338,6 +341,10 @@ Usage:
   crossfoot captable <model.xlsx|csv|filing.pdf|ixbrl.htm>
     [--materiality <$>] [--locale <AUTO|US|EU>] [--client <name>] [--prepared-by <init>]
     [--out-xlsx <captable.xlsx>] [--out-memo <captable.md>] [--json] [--fail-on-red]
+
+  crossfoot debt <model.xlsx|csv>
+    [--period <label>] [--materiality <$>] [--client <name>] [--prepared-by <init>]
+    [--out-xlsx <debt.xlsx>] [--out-memo <debt.md>] [--json] [--fail-on-red]
 
   crossfoot diligence <filing.pdf|ixbrl.htm|model.xlsx|csv> [companion.xlsx|pdf]
     [--period <label>] [--prior-period <label>] [--current-period <label>] [--materiality <$>]
@@ -781,11 +788,16 @@ export async function runCli(argv: string[]): Promise<number> {
   }
 
   const matStr = String(flags.get("materiality") ?? "0");
-  if (!/^\d+$/.test(matStr)) {
-    console.error(`Invalid --materiality '${matStr}': must be a non-negative integer dollar amount.`);
-    return 1;
+  // RT23-19: Commands with decimal dollar materiality (`debt`, `captable`, `saas`, `fx`, `valuation`, `diligence`) validate materiality directly!
+  const DECIMAL_MAT_CMDS = new Set(["debt", "captable", "saas", "fx", "valuation", "diligence"]);
+  let materialityMicro = 0n;
+  if (!DECIMAL_MAT_CMDS.has(cmd ?? "")) {
+    if (!/^\d+$/.test(matStr)) {
+      console.error(`Invalid --materiality '${matStr}': must be a non-negative integer dollar amount.`);
+      return 1;
+    }
+    materialityMicro = BigInt(matStr) * DECIMAL_SCALE;
   }
-  const materialityMicro = BigInt(matStr) * DECIMAL_SCALE;
 
   const matBpsStr = String(flags.get("materiality-bps") ?? "0");
   if (!/^\d+$/.test(matBpsStr) || Number(matBpsStr) > 10_000) {
@@ -1926,6 +1938,98 @@ export async function runCli(argv: string[]): Promise<number> {
       (capReport.failCount > 0 || capReport.overallStatus === "INCOMPLETE" || Boolean(pdfModel?.isScannedOrLowText))
       ? 2
       : 0;
+  }
+
+  if (cmd === "debt") {
+    const ALLOWED_DEBT_FLAGS = new Set([
+      "period",
+      "materiality",
+      "client",
+      "prepared-by",
+      "out-xlsx",
+      "out-memo",
+      "json",
+      "fail-on-red",
+    ]);
+    for (const fk of flags.keys()) {
+      if (!ALLOWED_DEBT_FLAGS.has(fk)) {
+        console.error(`Unsupported flag '--${fk}' for 'crossfoot debt'.`);
+        return 1;
+      }
+    }
+    const targetPath = positionals[0];
+    if (!targetPath || positionals.length > 1) {
+      console.error(
+        "Usage: crossfoot debt <model.xlsx|csv> [--period <p>] [--materiality <$>] [--out-xlsx <path>] [--out-memo <path>] [--json] [--fail-on-red]",
+      );
+      return 1;
+    }
+    if (flags.has("period")) {
+      const pv = flags.get("period");
+      if (typeof pv !== "string" || !pv.trim()) {
+        console.error("Error: --period requires a non-empty value.");
+        return 1;
+      }
+    }
+    let debtMat: number | undefined;
+    if (flags.has("materiality")) {
+      const mRaw = String(flags.get("materiality") ?? "").trim();
+      const mNum = Number(mRaw);
+      if (!mRaw || !Number.isFinite(mNum) || mNum < 0 || !Number.isSafeInteger(Math.round(mNum * 1_000_000))) {
+        console.error("Error: --materiality must be a non-negative finite number within safe precision bounds.");
+        return 1;
+      }
+      debtMat = mNum;
+    }
+    const outXlsx = flags.get("out-xlsx");
+    const outMemo = flags.get("out-memo");
+    if (typeof outXlsx === "string") assertNotOverwritingInputs(outXlsx, [targetPath]);
+    if (typeof outMemo === "string") assertNotOverwritingInputs(outMemo, [targetPath]);
+    const debtCol = findOutputPathCollision([
+      ["out-xlsx", outXlsx],
+      ["out-memo", outMemo],
+    ]);
+    if (debtCol) {
+      console.error(`Error: ${debtCol}`);
+      return 1;
+    }
+
+    const lower = targetPath.toLowerCase();
+    let xlsxModel: Awaited<ReturnType<typeof parseXlsxBytes>> | undefined;
+    if (lower.endsWith(".xlsx")) {
+      const b = readBoundedFile(targetPath, MAX_XLSX_BYTES, "Spreadsheet");
+      xlsxModel = await parseXlsxBytes(b, basename(targetPath));
+    } else if (lower.endsWith(".csv") || lower.endsWith(".tsv")) {
+      const b = readBoundedFile(targetPath, MAX_XLSX_BYTES, "CSV");
+      xlsxModel = await parseCsvWorkbook(new TextDecoder("utf-8").decode(b), basename(targetPath));
+    } else {
+      console.error("Error: 'crossfoot debt' requires an .xlsx, .csv, or .tsv debt schedule workbook.");
+      return 1;
+    }
+
+    const reqPeriod = typeof flags.get("period") === "string" ? String(flags.get("period")).trim() : undefined;
+    const engagement = {
+      clientName: typeof flags.get("client") === "string" ? String(flags.get("client")) : undefined,
+      engagementPeriod: reqPeriod,
+      preparedBy: typeof flags.get("prepared-by") === "string" ? String(flags.get("prepared-by")) : undefined,
+    };
+
+    const debtReport = runDebtScheduleAudit({ xlsxModel }, { period: reqPeriod, materiality: debtMat });
+    if (flags.has("period") && debtReport.warnings.some((w) => w.startsWith(`Requested period "`))) {
+      for (const w of debtReport.warnings) console.error(`Error: ${w.replace(/[\x00-\x1f\x7f]/g, "?")}`);
+      return 1;
+    }
+    if (typeof outXlsx === "string") writeFileSync(outXlsx, exportDebtScheduleAuditXlsx(debtReport, engagement));
+    if (typeof outMemo === "string") writeFileSync(outMemo, buildDebtScheduleMemoMarkdown(debtReport, engagement), "utf-8");
+
+    if (flags.get("json")) {
+      console.log(JSON.stringify(debtReport, null, 2));
+    } else {
+      for (const w of debtReport.warnings) console.error(`WARNING: ${w.replace(/[\x00-\x1f\x7f-\x9f]/g, "?")}`);
+      const safeMd = buildDebtScheduleMemoMarkdown(debtReport, engagement).replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, "?");
+      console.log(safeMd);
+    }
+    return flags.get("fail-on-red") && (debtReport.failCount > 0 || debtReport.overallStatus === "INCOMPLETE") ? 2 : 0;
   }
 
   if (cmd === "covenants") {
