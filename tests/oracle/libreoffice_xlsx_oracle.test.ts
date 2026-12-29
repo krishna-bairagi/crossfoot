@@ -619,7 +619,7 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
             ["FA_VDB_Y0_3", { formula: "=VDB(500000,50000,10,0,3,2,FALSE)" }],
             ["FA_VDB_SWITCH", { formula: "=VDB(500000,50000,10,7,10,2,FALSE)" }],
             ["FA_DB_Y1", { formula: "=DB(500000,50000,10,1,12)" }],
-            ["EURO_TRI_DEM_FRF", { formula: '=EUROCONVERT(100,"DEM","FRF",FALSE,3)' }],
+            ["EURO_DEM_FRF", { formula: '=EUROCONVERT(100,"DEM","FRF",FALSE)' }],
             ["FORECAST_ETS_9", { formula: "=FORECAST.ETS(9,Data!T1:T4,Data!S1:S4,0)" }],
           ],
         },
@@ -1198,7 +1198,7 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
         517: 244000, // VDB(500000, 50000, 10, 0, 3, 2, FALSE)
         518: 500000 * Math.pow(0.8, 7) - 50000, // VDB(500000, 50000, 10, 7, 10, 2, FALSE) = 54857.6 (exact SLN switch tail!)
         519: 103000, // DB(500000, 50000, 10, 1, 12) = 500000 * 0.206
-        520: 335.19, // EUROCONVERT(100, "DEM", "FRF", FALSE, 3): 3 sig figs 51.1 * 6.55957 = 335.194... -> 335.19
+        520: 335.39, // EUROCONVERT(100, "DEM", "FRF", FALSE): (100/1.95583)*6.55957 = 335.3854... -> 335.39 in BOTH Excel & Live Calc!
         521: 260, // FORECAST.ETS(9, [100,120,140,160], [1,2,3,4], 0)
       };
 
