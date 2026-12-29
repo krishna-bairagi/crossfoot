@@ -41,6 +41,7 @@ import {
   type DebtAmortAuditReport,
   type DiscOpsAuditReport,
   type ConvertibleDebtAuditReport,
+  type CapIntAuditReport,
   type SaasCohortAuditReport,
   type EngagementMetadata,
   type ForensicAuditReport,
@@ -4414,5 +4415,125 @@ export function exportConvertibleDebtAuditXlsx(
   return buildCleanXlsxBytes([
     { name: "_Crossfoot_ConvDebt_Audit", rows: auditRows },
     { name: "_Crossfoot_ConvDebt_Sched", rows: schedRows },
+  ]);
+}
+
+/**
+ * v5.4.0: Export ASC 835-20 / IAS 23 Capitalized Interest & CIP Borrowing Costs Audit Workbook
+ * (2-tab workpaper: `_Crossfoot_CapInt_Audit`, `_Crossfoot_CapInt_Sched`, live `=COUNTIF` summary!).
+ */
+export function exportCapitalizedInterestAuditXlsx(
+  report: CapIntAuditReport,
+  engagement?: EngagementMetadata,
+): Uint8Array {
+  const clip = (s: string) => s.replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, "").slice(0, 32000);
+  const checkRows: SimpleSheetInput["rows"] = report.checks.map((c) => [
+    clip(c.id),
+    clip(c.kind),
+    clip(c.period ?? "—"),
+    clip(c.title),
+    clip(c.formattedExpected ?? "—"),
+    clip(c.formattedActual ?? "—"),
+    c.status,
+    clip(c.refs.map((r) => `${r.sheet}!${r.address}`).join(", ")),
+    clip(c.detail),
+  ]);
+  const lastCheckRow = 4 + checkRows.length;
+  const auditRows: SimpleSheetInput["rows"] = [
+    [
+      "Crossfoot ASC 835-20 / IAS 23 Capitalized Interest & CIP Borrowing Costs Audit",
+      clip(engagement?.clientName ?? report.sourceName),
+      `Engine v${CROSSFOOT_VERSION}`,
+      report.metrics.standardLabel,
+      report.overallStatus,
+      report.currency,
+      clip(engagement?.engagementPeriod ?? ""),
+    ],
+    [
+      "Passed Checks",
+      lastCheckRow >= 5 ? { formula: `=COUNTIF(G5:G${lastCheckRow},"PASS")`, cachedValue: report.passCount } : 0,
+      "Warnings",
+      lastCheckRow >= 5 ? { formula: `=COUNTIF(G5:G${lastCheckRow},"WARNING")`, cachedValue: report.warningCount } : 0,
+      "Failed Checks",
+      lastCheckRow >= 5 ? { formula: `=COUNTIF(G5:G${lastCheckRow},"FAIL")`, cachedValue: report.failCount } : 0,
+    ],
+    [],
+    ["ID", "Kind", "Period", "Check", "Expected", "Actual", "Status", "Cells", "Detail"],
+    ...checkRows,
+    ...(report.warnings.length > 0 ? [[], ["Warnings"], ...report.warnings.map((w) => [clip(w)])] : []),
+  ];
+
+  const numCell = (v?: number, rowCcy = report.currency) =>
+    v !== undefined
+      ? rowCcy === "USD"
+        ? Math.abs(v - Math.round(v)) < 1e-6
+          ? { value: v, styleIdx: 1 }
+          : { value: v, styleIdx: 7 }
+        : { value: v, styleIdx: 5 }
+      : null;
+  const pctCell = (v?: number) => (v !== undefined ? { value: v, styleIdx: 4 } : null);
+
+  const schedRows: SimpleSheetInput["rows"] = [
+    [
+      "ASC 835-20 / IAS 23 Capitalized Interest, WAAE & CIP Rollforward Schedule",
+      clip(engagement?.clientName ?? report.sourceName),
+      report.currency,
+    ],
+    [],
+    [
+      "Sheet",
+      "Period",
+      "Currency",
+      "Total WAAE",
+      "Specific WAAE",
+      "General WAAE",
+      "Specific Principal",
+      "Specific Rate",
+      "Temp Invest Income",
+      "General Principal",
+      "General Interest",
+      "General Cap Rate",
+      "Specific Avoidable",
+      "General Avoidable",
+      "Total Avoidable",
+      "Actual Interest",
+      "Capitalized Interest",
+      "Net Interest Expense",
+      "Beg CIP",
+      "CIP Additions",
+      "Transfers to PP&E",
+      "CIP Impairment",
+      "End CIP",
+    ],
+    ...report.schedule.map((s) => [
+      clip(s.sheet),
+      clip(s.period),
+      s.currency,
+      numCell(s.waaeTotal, s.currency),
+      numCell(s.waaeSpecific, s.currency),
+      numCell(s.waaeGeneral, s.currency),
+      numCell(s.specificPrincipal, s.currency),
+      pctCell(s.specificRate),
+      numCell(s.tempInvestIncome, s.currency),
+      numCell(s.generalPrincipal, s.currency),
+      numCell(s.generalInterest, s.currency),
+      pctCell(s.generalCapRate),
+      numCell(s.avoidableSpecific, s.currency),
+      numCell(s.avoidableGeneral, s.currency),
+      numCell(s.avoidableTotal, s.currency),
+      numCell(s.actualInterestTotal, s.currency),
+      numCell(s.capitalizedInterest, s.currency),
+      numCell(s.netInterestExpense, s.currency),
+      numCell(s.begCip, s.currency),
+      numCell(s.cipAdditions, s.currency),
+      numCell(s.cipTransfersInService, s.currency),
+      numCell(s.cipImpairment, s.currency),
+      numCell(s.endCip, s.currency),
+    ]),
+  ];
+
+  return buildCleanXlsxBytes([
+    { name: "_Crossfoot_CapInt_Audit", rows: auditRows },
+    { name: "_Crossfoot_CapInt_Sched", rows: schedRows },
   ]);
 }

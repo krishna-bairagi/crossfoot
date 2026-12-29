@@ -1,7 +1,7 @@
 /**
- * Crossfoot v5.3.0 — Unified 31-Pillar Institutional M&A / QoE & Investment Committee (IC) Deal-Room Diligence Suite!
+ * Crossfoot v5.4.0 — Unified 32-Pillar Institutional M&A / QoE & Investment Committee (IC) Deal-Room Diligence Suite!
  *
- * Orchestrates ALL 31 deterministic Crossfoot financial verification engines in a single zero-upload pass (weights sum = 100%: 19×4% + 12×2% = 100%).
+ * Orchestrates ALL 32 deterministic Crossfoot financial verification engines in a single zero-upload pass (weights sum = 100%: 18×4% + 14×2% = 100%).
  *  1. Excel Formula AST & Structural Integrity Audit (4%)
  *  2. 3-Statement Integrated Model Audit (4%)
  *  3. Institutional DCF, Enterprise Value Bridge & Multiples Valuation Audit (2%)
@@ -11,7 +11,7 @@
  *  7. ASC 606 / IFRS 15 Revenue Recognition, Deferred Revenue, RPO & Billings Waterfall Audit (4%)
  *  8. ASC 740 / IAS 12 Income Tax Provision, ETR Rate Reconciliation, DTA/DTL & NOL Audit (2%)
  *  9. ASC 718 / IFRS 2 Stock-Based Compensation, Black-Scholes Fair Value & Vesting Audit (2%)
- * 10. ASC 360 / IAS 16 Fixed Assets (PP&E) & ASC 350 Intangibles Rollforward, Depreciation & Disposals Audit (4%)
+ * 10. ASC 360 / IAS 16 Fixed Assets (PP&E) & ASC 350 Intangibles Rollforward, Depreciation & Disposals Audit (2%)
  * 11. ASC 330 / IAS 2 Inventory Valuation (FIFO/LIFO/Weighted-Avg), LIFO Reserve, LCNRV & COGS Rollforward Audit (4%)
  * 12. ASC 326 / IFRS 9 CECL Allowance for Credit Losses, AR Aging Loss-Matrix & Net AR Audit (4%)
  * 13. ASC 715 / IAS 19 Defined Benefit Pension & OPEB PBO, Plan Assets, Funded Status, NPBC & 10% Corridor Audit (4%)
@@ -26,13 +26,14 @@
  * 22. ASC 835-30 / IFRS 9 Debt Issuance Costs, Bond Discount/Premium & Effective Interest Rate (EIR) Amortization (4%)
  * 23. ASC 205-20 / ASC 360-10-45 / IFRS 5 Discontinued Operations, Held-for-Sale (HFS) Valuation & Disposal Gain Audit (2%)
  * 24. ASC 470-20 / ASU 2020-06 / IAS 32 Convertible Debt, If-Converted Diluted EPS, Capped Call & Induced Conversion Audit (2%)
- * 25. Multi-Currency ASC 830 / IAS 21 FX Translation & Constant-Currency Attribution Audit (2%)
- * 26. SaaS ARR Waterfall, Cohort Retention (NDR/GRR) & Unit Economics Audit (2%)
- * 27. Cap Table, Option Pool, SAFE/Convertible & ASC 260 Diluted EPS Audit (2%)
- * 28. CFO Working Capital Efficiency (DSO/DIO/DPO/CCC/NWC) & FCF/SaaS KPI Benchmarks (2%)
- * 29. Exact-Interval Bank Debt Covenant Compliance Certificate (2%)
- * 30. Forensic Benford's Law, Round-Number Plug Clustering & Log-MAD Outlier Screening (2%)
- * 31. Multi-Period YoY/QoQ Financial Variance Bridge & Top Drivers (2%)
+ * 25. ASC 835-20 / IAS 23 Capitalized Interest, WAAE, Avoidable Interest Cap & Construction-in-Progress (CIP) Audit (2%)
+ * 26. Multi-Currency ASC 830 / IAS 21 FX Translation & Constant-Currency Attribution Audit (2%)
+ * 27. SaaS ARR Waterfall, Cohort Retention (NDR/GRR) & Unit Economics Audit (2%)
+ * 28. Cap Table, Option Pool, SAFE/Convertible & ASC 260 Diluted EPS Audit (2%)
+ * 29. CFO Working Capital Efficiency (DSO/DIO/DPO/CCC/NWC) & FCF/SaaS KPI Benchmarks (2%)
+ * 30. Exact-Interval Bank Debt Covenant Compliance Certificate (2%)
+ * 31. Forensic Benford's Law, Round-Number Plug Clustering & Log-MAD Outlier Screening (2%)
+ * 32. Multi-Period YoY/QoQ Financial Variance Bridge & Top Drivers (2%)
  * (Total weights = 100%!)
  *
  * Produces:
@@ -84,6 +85,7 @@ import { runFairValueAudit, type FairValueAuditReport } from "./fairValueAudit.t
 import { runDebtAmortAudit, type DebtAmortAuditReport } from "./debtAmortAudit.ts";
 import { runDiscontinuedOpsAudit, type DiscOpsAuditReport } from "./discontinuedOpsAudit.ts";
 import { runConvertibleDebtAudit, type ConvertibleDebtAuditReport } from "./convertibleDebtAudit.ts";
+import { runCapitalizedInterestAudit, type CapIntAuditReport } from "./capitalizedInterestAudit.ts";
 
 export type DiligencePillarId =
   | "EXCEL_AST"
@@ -110,6 +112,7 @@ export type DiligencePillarId =
   | "DEBT_AMORT_ASC835"
   | "DISC_OPS_ASC205"
   | "CONVERTIBLE_ASC470"
+  | "CAP_INTEREST_ASC835"
   | "FX_TRANSLATION"
   | "SAAS_COHORT"
   | "CAP_TABLE"
@@ -187,6 +190,7 @@ export interface DealRoomDiligenceReport {
   debtAmortAudit?: DebtAmortAuditReport;
   discOpsAudit?: DiscOpsAuditReport;
   convertibleDebtAudit?: ConvertibleDebtAuditReport;
+  capitalizedInterestAudit?: CapIntAuditReport;
   fx?: FxTranslationAuditReport;
   saas?: SaasCohortAuditReport;
   capTable?: CapTableAuditReport;
@@ -226,7 +230,7 @@ function priorityRank(p: RedFlagPriority): number {
 }
 
 /**
- * Execute the full 31-pillar Crossfoot Institutional IC Deal-Room Diligence Suite.
+ * Execute the full 32-pillar Crossfoot Institutional IC Deal-Room Diligence Suite.
  */
 export function runExecutiveDiligenceSuite(
   input: {
@@ -855,7 +859,7 @@ export function runExecutiveDiligenceSuite(
     });
   }
 
-  // ── Pillar 10: ASC 360 / IAS 16 Fixed Assets (PP&E) & ASC 350 Intangibles Audit (Weight 5) ──
+  // ── Pillar 10: ASC 360 / IAS 16 Fixed Assets (PP&E) & ASC 350 Intangibles Audit (Weight 2) ──
   const fixedAssetsAudit = runFixedAssetsAudit(input, { materiality: safeMateriality });
   if (fixedAssetsAudit.overallStatus !== "INCOMPLETE") {
     for (const w of fixedAssetsAudit.warnings) addWarning(w);
@@ -865,7 +869,7 @@ export function runExecutiveDiligenceSuite(
       name: "ASC 360 PP&E & Intangibles",
       status: fixedAssetsAudit.overallStatus,
       score: faScore,
-      weight: 4,
+      weight: 2,
       passCount: fixedAssetsAudit.passCount,
       warningCount: fixedAssetsAudit.warningCount,
       failCount: fixedAssetsAudit.failCount,
@@ -898,7 +902,7 @@ export function runExecutiveDiligenceSuite(
       name: "ASC 360 PP&E & Intangibles",
       status: "NOT_APPLICABLE",
       score: null,
-      weight: 4,
+      weight: 2,
       passCount: 0,
       warningCount: 0,
       failCount: 0,
@@ -2325,7 +2329,99 @@ export function runExecutiveDiligenceSuite(
     });
   }
 
-  // ── Pillar 25: Multi-Currency ASC 830 FX & Constant-Currency Audit (Weight 2) ──
+  // ── Pillar 25: ASC 835-20 / IAS 23 Capitalized Interest, WAAE, Avoidable Interest Cap & CIP Audit (Weight 2) ──
+  const capitalizedInterestAudit = runCapitalizedInterestAudit(input, { materiality: safeMateriality });
+  if (capitalizedInterestAudit.overallStatus !== "INCOMPLETE") {
+    for (const w of capitalizedInterestAudit.warnings) addWarning(w);
+    // RT44-10: Full algebraic cascading (including CIP_ROLLFORWARD -> next-period CIP_CARRYFORWARD,
+    //          GEN_CAP_RATE/WAAE_SPLIT -> AVOID_GENERAL, and AVOID_* -> AVOID_TOTAL -> CAPINT_CEILING)!
+    const failedCiByKey = new Map<string, { delta: number; expected?: number; actual?: number }>();
+    for (const c of capitalizedInterestAudit.checks) {
+      if (c.status === "FAIL" && c.period && c.accountKey) {
+        const delta = c.expectedValue !== undefined && c.actualValue !== undefined ? Math.abs(c.actualValue - c.expectedValue) : NaN;
+        failedCiByKey.set(`${c.sheet}\0${c.period}\0${c.accountKey}`, {
+          delta,
+          expected: c.expectedValue,
+          actual: c.actualValue,
+        });
+      }
+    }
+    const ciDeltaMatches = (cD: number, pD: number) =>
+      Number.isFinite(cD) && Number.isFinite(pD) && Math.abs(cD - pD) <= Math.max(safeMateriality ?? 0, 1, pD * 0.05);
+    const isCascadingCiDerived = (c: (typeof capitalizedInterestAudit.checks)[number]) => {
+      if (c.status !== "FAIL" || !c.period || !c.accountKey) return false;
+      const pfx = `${c.sheet}\0${c.period}\0`;
+      const cD = c.expectedValue !== undefined && c.actualValue !== undefined ? Math.abs(c.actualValue - c.expectedValue) : NaN;
+      // 1. Consecutive-period CIP_ROLLFORWARD -> CIP_CARRYFORWARD cascade
+      if (c.accountKey === "CIP_CARRYFORWARD" && c.actualValue !== undefined) {
+        const mPrev = c.title.match(/\((.+?)\s*->\s*(.+?)\)$/);
+        if (mPrev) {
+          const prevPeriod = mPrev[1]!.trim();
+          const pRf = failedCiByKey.get(`${c.sheet}\0${prevPeriod}\0CIP_ROLLFORWARD`);
+          if (pRf?.expected !== undefined && Math.abs(c.actualValue - pRf.expected) <= Math.max(safeMateriality ?? 0, 1, Math.abs(pRf.expected) * 1e-4)) {
+            return true;
+          }
+        }
+      }
+      // 2. GEN_CAP_RATE / WAAE_SPLIT -> AVOID_GENERAL cascade
+      if (c.accountKey === "AVOID_GENERAL") {
+        if (failedCiByKey.has(`${pfx}GEN_CAP_RATE`) || failedCiByKey.has(`${pfx}WAAE_SPLIT`)) return true;
+      }
+      if (c.accountKey === "AVOID_TOTAL") {
+        const pSp = failedCiByKey.get(`${pfx}AVOID_SPECIFIC`);
+        const pGn = failedCiByKey.get(`${pfx}AVOID_GENERAL`);
+        if ((pSp && ciDeltaMatches(cD, pSp.delta)) || (pGn && ciDeltaMatches(cD, pGn.delta))) return true;
+      }
+      if (c.accountKey === "CAPINT_CEILING" && !c.title.includes("Illegal Over-Capitalization")) {
+        const pAv = failedCiByKey.get(`${pfx}AVOID_TOTAL`);
+        if (pAv && ciDeltaMatches(cD, pAv.delta)) return true;
+      }
+      return false;
+    };
+    const distinctCiFails = capitalizedInterestAudit.checks.filter((c) => c.status === "FAIL" && !isCascadingCiDerived(c));
+    const ciScore = Math.max(0, Math.round(100 - distinctCiFails.length * 24 - capitalizedInterestAudit.warningCount * 8));
+    pillars.push({
+      id: "CAP_INTEREST_ASC835",
+      name: "ASC 835-20 / IAS 23 Cap Interest & CIP",
+      status: capitalizedInterestAudit.overallStatus,
+      score: ciScore,
+      weight: 2,
+      passCount: capitalizedInterestAudit.passCount,
+      warningCount: capitalizedInterestAudit.warningCount,
+      failCount: capitalizedInterestAudit.failCount,
+      headline: `${capitalizedInterestAudit.metrics.standardLabel} (${capitalizedInterestAudit.metrics.periodCount} periods): ${capitalizedInterestAudit.passCount} Pass · ${capitalizedInterestAudit.warningCount} Warn · ${capitalizedInterestAudit.failCount} Fail`,
+    });
+    for (const c of capitalizedInterestAudit.checks) {
+      if (c.status === "FAIL") {
+        const isDerived = isCascadingCiDerived(c);
+        pushFlag(
+          "CAP_INTEREST_ASC835",
+          "ASC 835-20 / IAS 23 Cap Interest & CIP",
+          isDerived ? "HIGH" : "CRITICAL",
+          "RED",
+          c.title,
+          c.detail,
+          c.refs,
+        );
+      } else if (c.status === "WARNING") {
+        pushFlag("CAP_INTEREST_ASC835", "ASC 835-20 / IAS 23 Cap Interest & CIP", "MEDIUM", "AMBER", c.title, c.detail, c.refs);
+      }
+    }
+  } else {
+    pillars.push({
+      id: "CAP_INTEREST_ASC835",
+      name: "ASC 835-20 / IAS 23 Cap Interest & CIP",
+      status: "NOT_APPLICABLE",
+      score: null,
+      weight: 2,
+      passCount: 0,
+      warningCount: 0,
+      failCount: 0,
+      headline: "No ASC 835-20 / IAS 23 Capitalized Interest, WAAE, Avoidable Interest, or CIP rollforward schedule detected.",
+    });
+  }
+
+  // ── Pillar 26: Multi-Currency ASC 830 FX & Constant-Currency Audit (Weight 2) ──
   const fxMat =
     safeMateriality !== undefined
       ? safeMateriality
@@ -2385,7 +2481,7 @@ export function runExecutiveDiligenceSuite(
     });
   }
 
-  // ── Pillar 23: SaaS ARR Waterfall, NDR/GRR & Unit Economics Audit (Weight 2) ──
+  // ── Pillar 27: SaaS ARR Waterfall, NDR/GRR & Unit Economics Audit (Weight 2) ──
   const saas = runSaasCohortAudit(input, { period: opts?.period, materiality: safeMateriality });
   const saasAlertMetrics = saas.metrics.filter((m) => m.status === "ALERT");
   const saasWatchMetrics = saas.metrics.filter((m) => m.status === "WATCH");
@@ -2454,7 +2550,7 @@ export function runExecutiveDiligenceSuite(
     });
   }
 
-  // ── Pillar 27: Cap Table, Option Pool, SAFE & ASC 260 Diluted EPS (Weight 2) ──
+  // ── Pillar 28: Cap Table, Option Pool, SAFE & ASC 260 Diluted EPS (Weight 2) ──
   const capTable = runCapTableAudit(input, { materiality: safeMateriality });
   if (capTable.overallStatus !== "INCOMPLETE") {
     for (const w of capTable.warnings) addWarning(w);
@@ -2505,7 +2601,7 @@ export function runExecutiveDiligenceSuite(
     });
   }
 
-  // ── Pillar 28: CFO Working Capital & KPI Benchmarks (Weight 2) ──
+  // ── Pillar 29: CFO Working Capital & KPI Benchmarks (Weight 2) ──
   const kpis = computeWorkingCapitalAndKpis(input, { period: opts?.period });
   if (kpis.metrics.length > 0) {
     for (const w of kpis.warnings) addWarning(w);
@@ -2544,7 +2640,7 @@ export function runExecutiveDiligenceSuite(
     });
   }
 
-  // ── Pillar 29: Bank Debt Covenant Compliance (Weight 2) ──
+  // ── Pillar 30: Bank Debt Covenant Compliance (Weight 2) ──
   const covDefs = opts?.covenants ?? DEFAULT_CREDIT_COVENANTS;
   const covenants = input.pdfModel ? evaluateDebtCovenants(input.pdfModel, { covenants: covDefs }) : undefined;
   const evaluatedCovs = covenants ? covenants.checks.filter((r) => r.status !== "INSUFFICIENT_DATA") : [];
@@ -2585,7 +2681,7 @@ export function runExecutiveDiligenceSuite(
     });
   }
 
-  // ── Pillar 30: Forensic Benford's Law & Plug Screening (Weight 2) ──
+  // ── Pillar 31: Forensic Benford's Law & Plug Screening (Weight 2) ──
   const forensics = runForensicAudit(input);
   if (forensics.sampleSize >= 10) {
     for (const w of forensics.warnings) addWarning(w);
@@ -2624,7 +2720,7 @@ export function runExecutiveDiligenceSuite(
     });
   }
 
-  // ── Pillar 31: Multi-Period Variance Bridge (Weight 2) ──
+  // ── Pillar 32: Multi-Period Variance Bridge (Weight 2) ──
   const variance = computePeriodVarianceBridge(input, {
     priorPeriod: opts?.priorPeriod,
     currentPeriod: opts?.currentPeriod,
@@ -2730,6 +2826,7 @@ export function runExecutiveDiligenceSuite(
     debtAmortAudit,
     discOpsAudit,
     convertibleDebtAudit,
+    capitalizedInterestAudit,
     fx,
     saas,
     capTable,
@@ -2763,7 +2860,7 @@ export function buildDealRoomMemoMarkdown(
   lines.push(``);
 
   lines.push(
-    `## 31-Pillar Diligence Scorecard`,
+    `## 32-Pillar Diligence Scorecard`,
     ``,
     `| Pillar | Status | Score | Weight | Pass | Warn | Fail | Summary |`,
     `| --- | :---: | ---: | ---: | ---: | ---: | ---: | --- |`,

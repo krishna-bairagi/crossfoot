@@ -1050,8 +1050,10 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     "IMSQRT", "IMSQRT_ADD", "IMEXP", "IMEXP_ADD", "IMLN", "IMLN_ADD", "IMLOG10", "IMLOG10_ADD", "IMLOG2", "IMLOG2_ADD", "IMLOG", "IMLOG_ADD", "IMSIN", "IMSIN_ADD", "IMCOS", "IMCOS_ADD",
     "IMTAN", "IMTAN_ADD", "IMSINH", "IMSINH_ADD", "IMCOSH", "IMCOSH_ADD",
     "IMCOT", "IMCOT_ADD", "IMCOTH", "IMCOTH_ADD", "IMCSC", "IMCSC_ADD", "IMCSCH", "IMCSCH_ADD", "IMSEC", "IMSEC_ADD", "IMSECH", "IMSECH_ADD", "IMTANH", "IMTANH_ADD",
+    "IMASIN", "IMASIN_ADD", "IMACOS", "IMACOS_ADD", "IMATAN", "IMATAN_ADD", "IMASINH", "IMASINH_ADD", "IMACOSH", "IMACOSH_ADD", "IMATANH", "IMATANH_ADD",
+    "LOGINV", "LEGACY.LOGINV",
   ]);
-  // RT36-04 + RT37-15 + RT42-14 + v5.3.0: Full multi-arg elementwise broadcast inside ARRAYFORMULA!
+  // RT36-04 + RT37-15 + RT42-14 + v5.4.0: Full multi-arg elementwise broadcast inside ARRAYFORMULA!
   const ELEMENTWISE_MULTIARG_FNS = new Set([
     "DEC2BIN", "DEC2BIN_ADD", "DEC2HEX", "DEC2HEX_ADD", "DEC2OCT", "DEC2OCT_ADD",
     "HEX2BIN", "HEX2BIN_ADD", "HEX2OCT", "HEX2OCT_ADD", "BIN2HEX", "BIN2HEX_ADD",
@@ -1064,6 +1066,8 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     "NETWORKDAYS", "NETWORKDAYS_ADD", "WORKDAY", "WORKDAY_ADD",
     "DOLLARDE", "DOLLARDE_ADD", "DOLLARFR", "DOLLARFR_ADD",
     "TINV", "T.INV.2T", "LEGACY.TINV",
+    "NORMDIST", "NORM.DIST", "LEGACY.NORMDIST", "NORMINV", "NORM.INV", "LEGACY.NORMINV",
+    "LOGNORMDIST", "LOGNORM.DIST", "LEGACY.LOGNORMDIST", "LOGINV", "LOGNORMINV", "LOGNORM.INV", "LEGACY.LOGINV",
     "TBILLEQ", "TBILLEQ_ADD", "TBILLPRICE", "TBILLPRICE_ADD", "TBILLYIELD", "TBILLYIELD_ADD",
     "YIELD", "YIELD_ADD", "YIELDDISC", "YIELDDISC_ADD", "PRICEMAT", "PRICEMAT_ADD", "YIELDMAT", "YIELDMAT_ADD",
   ]);
@@ -5123,10 +5127,14 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       return Number.isFinite(out) ? { status: "OK", value: out } : { status: "ERROR", errorCode: "#NUM!" };
     }
     case "NORMDIST":
+    case "LEGACY.NORMDIST":
     case "NORM.DIST": {
       if (args.length !== 4) return { status: "ERROR", errorCode: "#VALUE!" };
       const evals = args.map((a) => evaluateAst(a, ctx));
       for (const r of evals) if (r.status !== "OK") return r;
+      if (typeof evals[0]!.value === "boolean" || typeof evals[1]!.value === "boolean" || typeof evals[2]!.value === "boolean") {
+        return { status: "ERROR", errorCode: "#VALUE!" };
+      }
       const x = toArithNum(evals[0]!.value);
       const mean = toArithNum(evals[1]!.value);
       const sd = toArithNum(evals[2]!.value);
@@ -5134,7 +5142,7 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       if (Number.isNaN(x) || Number.isNaN(mean) || Number.isNaN(sd) || cum === null) {
         return { status: "ERROR", errorCode: "#VALUE!" };
       }
-      if (sd <= 0) return { status: "ERROR", errorCode: "#NUM!" };
+      if (!Number.isFinite(x) || !Number.isFinite(mean) || !Number.isFinite(sd) || sd <= 0) return { status: "ERROR", errorCode: "#NUM!" };
       const z = (x - mean) / sd;
       const out = cum ? normalCdf(z) : normalPdf(z) / sd;
       return Number.isFinite(out) ? { status: "OK", value: out } : { status: "ERROR", errorCode: "#NUM!" };
@@ -5145,6 +5153,7 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       if (args.length !== 1) return { status: "ERROR", errorCode: "#VALUE!" };
       const pRes = evaluateAst(args[0]!, ctx);
       if (pRes.status !== "OK") return pRes;
+      if (typeof pRes.value === "boolean") return { status: "ERROR", errorCode: "#VALUE!" };
       const p = toArithNum(pRes.value);
       if (Number.isNaN(p)) return { status: "ERROR", errorCode: "#VALUE!" };
       if (p <= 0 || p >= 1) return { status: "ERROR", errorCode: "#NUM!" };
@@ -5152,50 +5161,68 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       return Number.isFinite(out) ? { status: "OK", value: out } : { status: "ERROR", errorCode: "#NUM!" };
     }
     case "NORMINV":
+    case "LEGACY.NORMINV":
     case "NORM.INV": {
       if (args.length !== 3) return { status: "ERROR", errorCode: "#VALUE!" };
       const evals = args.map((a) => evaluateAst(a, ctx));
       for (const r of evals) if (r.status !== "OK") return r;
+      if (evals.some((r) => typeof r.value === "boolean")) return { status: "ERROR", errorCode: "#VALUE!" };
       const p = toArithNum(evals[0]!.value);
       const mean = toArithNum(evals[1]!.value);
       const sd = toArithNum(evals[2]!.value);
       if (Number.isNaN(p) || Number.isNaN(mean) || Number.isNaN(sd)) return { status: "ERROR", errorCode: "#VALUE!" };
-      if (p <= 0 || p >= 1 || sd <= 0) return { status: "ERROR", errorCode: "#NUM!" };
+      if (!Number.isFinite(p) || !Number.isFinite(mean) || !Number.isFinite(sd) || p <= 0 || p >= 1 || sd <= 0) {
+        return { status: "ERROR", errorCode: "#NUM!" };
+      }
       const out = mean + sd * normalInvCdf(p);
       return Number.isFinite(out) ? { status: "OK", value: out } : { status: "ERROR", errorCode: "#NUM!" };
     }
     case "LOGNORMDIST":
+    case "LEGACY.LOGNORMDIST":
     case "LOGNORM.DIST": {
-      if (fn === "LOGNORMDIST" && args.length !== 3) return { status: "ERROR", errorCode: "#VALUE!" };
-      if (fn === "LOGNORM.DIST" && args.length !== 4) return { status: "ERROR", errorCode: "#VALUE!" };
+      const isLegacyLogNorm = fn === "LOGNORMDIST" || fn === "LEGACY.LOGNORMDIST";
+      if (isLegacyLogNorm && args.length !== 3) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (!isLegacyLogNorm && args.length !== 4) return { status: "ERROR", errorCode: "#VALUE!" };
       const evals = args.map((a) => evaluateAst(a, ctx));
       for (const r of evals) if (r.status !== "OK") return r;
+      if (typeof evals[0]!.value === "boolean" || typeof evals[1]!.value === "boolean" || typeof evals[2]!.value === "boolean") {
+        return { status: "ERROR", errorCode: "#VALUE!" };
+      }
       const x = toArithNum(evals[0]!.value);
       const mean = toArithNum(evals[1]!.value);
       const sd = toArithNum(evals[2]!.value);
-      const cum = fn === "LOGNORMDIST" ? true : toExcelBoolFlag(evals[3]!.value);
+      const cum = isLegacyLogNorm ? true : toExcelBoolFlag(evals[3]!.value);
       if (Number.isNaN(x) || Number.isNaN(mean) || Number.isNaN(sd) || cum === null) {
         return { status: "ERROR", errorCode: "#VALUE!" };
       }
-      if (x <= 0 || sd <= 0) return { status: "ERROR", errorCode: "#NUM!" };
+      if (!Number.isFinite(x) || !Number.isFinite(mean) || !Number.isFinite(sd) || x <= 0 || sd <= 0) {
+        return { status: "ERROR", errorCode: "#NUM!" };
+      }
       const z = (Math.log(x) - mean) / sd;
       const out = cum ? normalCdf(z) : normalPdf(z) / (x * sd);
       return Number.isFinite(out) ? { status: "OK", value: out } : { status: "ERROR", errorCode: "#NUM!" };
     }
     case "LOGINV":
+    case "LEGACY.LOGINV":
     case "LOGNORMINV":
     case "LOGNORM.INV": {
-      // RT34-17: ODF 1.3 OpenFormula §6.18.43 allows optional mean=0 & sd=1 on LOGINV/LOGNORMINV (1..3 args); LOGNORM.INV requires 3!
+      // RT34-17 + RT44-12: ODF 1.3 OpenFormula §6.18.43 allows optional/empty mean=0 & sd=1 on LOGINV/LEGACY.LOGINV/LOGNORMINV (1..3 args); LOGNORM.INV requires 3!
       if (fn === "LOGNORM.INV" ? args.length !== 3 : args.length < 1 || args.length > 3) {
         return { status: "ERROR", errorCode: "#VALUE!" };
       }
-      const evals = args.map((a) => evaluateAst(a, ctx));
+      const isLogInvOpt = fn !== "LOGNORM.INV";
+      const evals = args.map((a) => (a.kind === "empty_arg" ? { status: "OK" as const, value: null } : evaluateAst(a, ctx)));
       for (const r of evals) if (r.status !== "OK") return r;
+      if (evals.some((r) => typeof r.value === "boolean")) return { status: "ERROR", errorCode: "#VALUE!" };
       const p = toArithNum(evals[0]!.value);
-      const mean = evals.length >= 2 ? toArithNum(evals[1]!.value) : 0;
-      const sd = evals.length >= 3 ? toArithNum(evals[2]!.value) : 1;
+      const mean =
+        evals.length >= 2 && !(isLogInvOpt && args[1]!.kind === "empty_arg") ? toArithNum(evals[1]!.value) : 0;
+      const sd =
+        evals.length >= 3 && !(isLogInvOpt && args[2]!.kind === "empty_arg") ? toArithNum(evals[2]!.value) : 1;
       if (Number.isNaN(p) || Number.isNaN(mean) || Number.isNaN(sd)) return { status: "ERROR", errorCode: "#VALUE!" };
-      if (p <= 0 || p >= 1 || sd <= 0) return { status: "ERROR", errorCode: "#NUM!" };
+      if (!Number.isFinite(p) || !Number.isFinite(mean) || !Number.isFinite(sd) || p <= 0 || p >= 1 || sd <= 0) {
+        return { status: "ERROR", errorCode: "#NUM!" };
+      }
       const out = Math.exp(mean + sd * normalInvCdf(p));
       return Number.isFinite(out) ? { status: "OK", value: out } : { status: "ERROR", errorCode: "#NUM!" };
     }
@@ -11682,11 +11709,17 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     case "IMCOTH":
     case "IMCOTH_ADD":
     case "IMASIN":
+    case "IMASIN_ADD":
     case "IMACOS":
+    case "IMACOS_ADD":
     case "IMATAN":
+    case "IMATAN_ADD":
     case "IMASINH":
+    case "IMASINH_ADD":
     case "IMACOSH":
-    case "IMATANH": {
+    case "IMACOSH_ADD":
+    case "IMATANH":
+    case "IMATANH_ADD": {
       if (args.length !== 1) return { status: "ERROR", errorCode: "#VALUE!" };
       const r0 = evaluateAst(args[0]!, ctx);
       if (r0.status !== "OK") return r0;
@@ -15432,7 +15465,17 @@ function evaluateExtendedComplexUnary(fn: string, a: number, b: number, suf: "i"
     const y = Math.abs(b);
     let asinRe: number;
     let asinIm: number;
-    if (Math.max(x, y) > 1e8) {
+    if (Math.max(x, y) < 1e-4) {
+      // RT44-11: Exact 3-term complex Taylor series z + z^3/6 + 3*z^5/40 (zero cancellation down to 1e-300!)
+      const z2r = a * a - b * b;
+      const z2i = 2 * a * b;
+      const z3r = z2r * a - z2i * b;
+      const z3i = z2r * b + z2i * a;
+      const z5r = z3r * z2r - z3i * z2i;
+      const z5i = z3r * z2i + z3i * z2r;
+      asinRe = a + z3r / 6 + (3 * z5r) / 40;
+      asinIm = b + z3i / 6 + (3 * z5i) / 40;
+    } else if (Math.max(x, y) > 1e8) {
       // Asymptotic for large |z| prevents hypot^2 overflow and catastrophic cancellation!
       asinRe = Math.atan2(a, y);
       asinIm = Math.log(2) + Math.log(Math.hypot(x, y));
@@ -15446,9 +15489,8 @@ function evaluateExtendedComplexUnary(fn: string, a: number, b: number, suf: "i"
       asinRe = Math.asin(clampedBeta) * (a < 0 ? -1 : 1);
       // Use log1p-stable acosh(alpha) = log(alpha + sqrt(alpha^2 - 1))
       const acoshA = alpha <= 1 ? 0 : Math.acosh(alpha);
-      // C99 principal branch: for Im(z) === 0 and |a| > 1, Im(asin(a)) > 0 when a > 1, < 0 when a < -1?
-      // Wait: Python cmath.asin(2+0j) = pi/2 + 1.316958j (positive!), cmath.acos(2+0j) = 0 - 1.316958j!
-      const imSign = b < 0 ? -1 : b > 0 ? 1 : a < 0 ? -1 : 1;
+      // RT44-11: C99 Annex G.6 / Python cmath principal branch (`b < 0 ? -1 : 1` for +0i even when a < -1)!
+      const imSign = b < 0 || Object.is(b, -0) ? -1 : 1;
       asinIm = imSign * acoshA;
     }
     if (fn === "IMASIN") {
@@ -15493,10 +15535,13 @@ function evaluateExtendedComplexUnary(fn: string, a: number, b: number, suf: "i"
       im = (b < 0 ? -1 : 1) * Math.asin(beta);
     }
   } else if (fn === "IMACOSH") {
-    // v3.7.0: C99 / IEEE-754 overflow-proof & branch-cut-exact acosh(z) with Re >= 0!
+    // v3.7.0 + RT44-11: C99 / IEEE-754 overflow-proof, cancellation-free & branch-cut-exact acosh(z) with Re >= 0!
     if (Math.max(Math.abs(a), Math.abs(b)) > 1e8) {
       re = Math.log(2) + Math.log(Math.hypot(a, b));
       im = Math.atan2(b, a);
+    } else if (Math.abs(a) < 1 && b !== 0 && Math.abs(b) < 1e-7) {
+      re = Math.abs(b) / Math.sqrt(1 - a * a);
+      im = (b < 0 ? -1 : 1) * Math.acos(a);
     } else {
       const r1 = Math.hypot(a + 1, b);
       const r2 = Math.hypot(a - 1, b);
@@ -15506,8 +15551,8 @@ function evaluateExtendedComplexUnary(fn: string, a: number, b: number, suf: "i"
       im = (b < 0 ? -1 : 1) * Math.acos(beta);
     }
   } else if (fn === "IMATANH") {
-    // v3.7.0 & RT27-07: C99 Annex G.6.2.3 overflow-proof, cancellation-free & branch-cut-exact atanh(z)!
-    if (b === 0 && Math.abs(Math.abs(a) - 1) < 1e-15) return { status: "ERROR", errorCode: "#NUM!" };
+    // v3.7.0 & RT27-07 & RT44-11: C99 Annex G.6.2.3 overflow-proof, cancellation-free & exact pole guard at ±1!
+    if (b === 0 && Math.abs(a) === 1) return { status: "ERROR", errorCode: "#NUM!" };
     const maxAbs = Math.max(Math.abs(a), Math.abs(b));
     if (maxAbs > 1e150) {
       const u = a / maxAbs;
@@ -15535,8 +15580,8 @@ function evaluateExtendedComplexUnary(fn: string, a: number, b: number, suf: "i"
       }
     }
   } else {
-    // IMATAN: C99 principal branch (poles at ±i -> #NUM!; overflow-safe for large |z|; exact at a=0, |b|>1!)
-    if (a === 0 && Math.abs(Math.abs(b) - 1) < 1e-15) return { status: "ERROR", errorCode: "#NUM!" };
+    // IMATAN (RT44-11): C99 principal branch (exact poles at ±i -> #NUM!; cancellation-free log1p down to 1e-300!)
+    if (a === 0 && Math.abs(b) === 1) return { status: "ERROR", errorCode: "#NUM!" };
     const maxAbs = Math.max(Math.abs(a), Math.abs(b));
     if (maxAbs > 1e150) {
       re = a < 0 ? -Math.PI / 2 : Math.PI / 2;
@@ -15545,14 +15590,19 @@ function evaluateExtendedComplexUnary(fn: string, a: number, b: number, suf: "i"
       const a2 = a * a;
       const b2 = b * b;
       if (a === 0 && Math.abs(b) > 1) {
-        re = Math.PI / 2; // C99: atan(2i) = +pi/2 + 0.549306i
+        re = Object.is(a, -0) ? -Math.PI / 2 : Math.PI / 2; // C99: atan(2i) = +pi/2 + 0.549306i
       } else {
         re = 0.5 * Math.atan2(2 * a, 1 - a2 - b2);
       }
-      const num = a2 + (b + 1) * (b + 1);
-      const den = a2 + (b - 1) * (b - 1);
-      if (den === 0 || num === 0) return { status: "ERROR", errorCode: "#NUM!" };
-      im = 0.25 * Math.log(num / den);
+      if (b >= 0) {
+        const den = a2 + (1 - b) * (1 - b);
+        if (den === 0) return { status: "ERROR", errorCode: "#NUM!" };
+        im = 0.25 * Math.log1p((4 * b) / den);
+      } else {
+        const num = a2 + (1 + b) * (1 + b);
+        if (num === 0) return { status: "ERROR", errorCode: "#NUM!" };
+        im = -0.25 * Math.log1p((-4 * b) / num);
+      }
     }
   }
   if (!Number.isFinite(re) || !Number.isFinite(im)) return { status: "ERROR", errorCode: "#NUM!" };

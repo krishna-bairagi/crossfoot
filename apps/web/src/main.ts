@@ -50,6 +50,7 @@ import {
   buildDebtAmortAuditMemoMarkdown,
   buildDiscontinuedOpsAuditMemoMarkdown,
   buildConvertibleDebtAuditMemoMarkdown,
+  buildCapitalizedInterestAuditMemoMarkdown,
   buildSaasAuditMemoMarkdown,
   buildSignOffLedgerCsv,
   buildValuationMemoMarkdown,
@@ -101,6 +102,7 @@ import {
   runDebtAmortAudit,
   runDiscontinuedOpsAudit,
   runConvertibleDebtAudit,
+  runCapitalizedInterestAudit,
   runSaasCohortAudit,
   runThreeStatementModelAudit,
   runValuationAudit,
@@ -144,6 +146,7 @@ import {
   type DebtAmortAuditReport,
   type DiscOpsAuditReport,
   type ConvertibleDebtAuditReport,
+  type CapIntAuditReport,
   type ReviewerSignOff,
   type RoundingMode,
   type SaasCohortAuditReport,
@@ -189,6 +192,7 @@ import {
   exportDebtAmortAuditXlsx,
   exportDiscontinuedOpsAuditXlsx,
   exportConvertibleDebtAuditXlsx,
+  exportCapitalizedInterestAuditXlsx,
   exportSaasCohortAuditXlsx,
   exportSensitivityXlsx,
   exportSurgicalAuditedXlsx,
@@ -323,6 +327,7 @@ interface StudioState {
   debtAmortReport: DebtAmortAuditReport | null;
   discOpsReport: DiscOpsAuditReport | null;
   convertibleReport: ConvertibleDebtAuditReport | null;
+  capIntReport: CapIntAuditReport | null;
   dealRoomReport: DealRoomDiligenceReport | null;
   activeExcelRiskKind: string | null;
   excelRiskCursor: number;
@@ -400,6 +405,7 @@ const state: StudioState = {
   debtAmortReport: null,
   discOpsReport: null,
   convertibleReport: null,
+  capIntReport: null,
   dealRoomReport: null,
   activeExcelRiskKind: null,
   excelRiskCursor: 0,
@@ -1625,6 +1631,12 @@ function recomputeReportAndRender(): void {
     recomputeAndRenderConvertiblePanel();
   } else {
     state.convertibleReport = null;
+  }
+  const capIntPanel = document.getElementById("capint-panel");
+  if (capIntPanel && !capIntPanel.classList.contains("hidden")) {
+    recomputeAndRenderCapIntPanel();
+  } else {
+    state.capIntReport = null;
   }
   const drPanel = document.getElementById("dealroom-panel");
   if (drPanel && !drPanel.classList.contains("hidden")) {
@@ -4384,6 +4396,7 @@ function wireEvents(): void {
   wireEirPanelEvents();
   wireDiscOpsPanelEvents();
   wireConvertiblePanelEvents();
+  wireCapIntPanelEvents();
   wireDealRoomPanelEvents();
   wireManualSnipDrag();
 }
@@ -4423,6 +4436,7 @@ function resetSensitivityAndRiskUi(): void {
   state.debtAmortReport = null;
   state.discOpsReport = null;
   state.convertibleReport = null;
+  state.capIntReport = null;
   state.dealRoomReport = null;
   lastSensWorkbookFileName = "";
   const sensPanel = document.getElementById("sensitivity-panel");
@@ -4546,6 +4560,18 @@ function resetSensitivityAndRiskUi(): void {
   if (convGrid) clearChildren(convGrid);
   const convTbody = document.getElementById("convertible-checks-tbody");
   if (convTbody) clearChildren(convTbody);
+  document.getElementById("capint-panel")?.classList.add("hidden");
+  document.getElementById("open-capint-btn")?.setAttribute("aria-expanded", "false");
+  const ciSummary = document.getElementById("capint-summary");
+  if (ciSummary) ciSummary.textContent = "";
+  const ciExpBtn = document.getElementById("capint-export-xlsx-btn") as HTMLButtonElement | null;
+  if (ciExpBtn) ciExpBtn.disabled = true;
+  const ciCopyBtn = document.getElementById("capint-copy-md-btn") as HTMLButtonElement | null;
+  if (ciCopyBtn) ciCopyBtn.disabled = true;
+  const ciGrid = document.getElementById("capint-summary-grid");
+  if (ciGrid) clearChildren(ciGrid);
+  const ciTbody = document.getElementById("capint-checks-tbody");
+  if (ciTbody) clearChildren(ciTbody);
   document.getElementById("dealroom-panel")?.classList.add("hidden");
   document.getElementById("open-dealroom-btn")?.setAttribute("aria-expanded", "false");
   clearSensitivityOutputsDom();
@@ -11451,6 +11477,247 @@ function wireConvertiblePanelEvents(): void {
       }, 2000);
     } catch {
       showErrorBanner("Clipboard write blocked by browser — download Convertible Audit .xlsx instead.");
+    }
+  });
+}
+
+// ── v5.4.0: Interactive ASC 835-20 / IAS 23 Capitalized Interest & CIP Drawer (ZERO innerHTML!) ──
+function recomputeAndRenderCapIntPanel(): void {
+  if (!state.pdfModel && !state.xlsxModel) return;
+  const matDollars = Number(state.materialityMicro) / Number(DECIMAL_SCALE);
+  const report = runCapitalizedInterestAudit(
+    { xlsxModel: state.xlsxModel ?? undefined, pdfModel: state.pdfModel ?? undefined },
+    { materiality: state.materialityMicro > 0n ? matDollars : undefined },
+  );
+  state.capIntReport = report;
+
+  const summaryEl = document.getElementById("capint-summary");
+  const grid = document.getElementById("capint-summary-grid");
+  const tbody = document.getElementById("capint-checks-tbody");
+  const expBtn = document.getElementById("capint-export-xlsx-btn") as HTMLButtonElement | null;
+  const copyBtn = document.getElementById("capint-copy-md-btn") as HTMLButtonElement | null;
+  if (expBtn) expBtn.disabled = report.overallStatus === "INCOMPLETE";
+  if (copyBtn) copyBtn.disabled = report.overallStatus === "INCOMPLETE";
+
+  if (summaryEl) {
+    summaryEl.textContent =
+      report.overallStatus === "INCOMPLETE"
+        ? report.warnings[0] ?? "Load an ASC 835-20 / IAS 23 Capitalized Interest, WAAE, or CIP Rollforward workbook."
+        : `${report.currency} · ${report.overallStatus} · ${report.metrics.standardLabel} · ${report.passCount} Pass · ${report.warningCount} Warn · ${report.failCount} Fail`;
+  }
+
+  if (grid) {
+    clearChildren(grid);
+    const ccySym = (ccy: string) =>
+      ccy === "EUR"
+        ? "€"
+        : ccy === "GBP"
+          ? "£"
+          : ccy === "JPY"
+            ? "¥"
+            : ccy === "CHF"
+              ? "CHF "
+              : ccy === "CAD"
+                ? "C$"
+                : ccy === "AUD"
+                  ? "A$"
+                  : ccy === "HKD"
+                    ? "HK$"
+                    : ccy === "SGD"
+                      ? "S$"
+                      : ccy === "NZD"
+                        ? "NZ$"
+                        : ccy === "MXN"
+                          ? "MX$"
+                          : ccy === "BRL"
+                            ? "R$"
+                            : "$";
+    const fmtM = (v?: number, ccy = report.currency) => {
+      if (v === undefined) return "—";
+      const sym = ccySym(ccy);
+      const abs = Math.abs(v);
+      if (abs < 0.005) return `${sym}0.00`;
+      const sign = v < 0 ? "-" : "";
+      if (abs >= 1e9) return `${sign}${sym}${(abs / 1e9).toFixed(2)}B`;
+      if (abs >= 1e6) return `${sign}${sym}${(abs / 1e6).toFixed(2)}M`;
+      return `${sign}${sym}${abs.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+    };
+    const m = report.metrics;
+    const cards: Array<{ name: string; status: "PASS" | "BREACH" | "AMBIGUOUS_ROUNDING"; badge: string; lines: string[] }> = [];
+
+    if (report.checks.some((c) => c.kind === "CAPINT_EVAL_ERROR")) {
+      const errCount = report.checks.filter((c) => c.kind === "CAPINT_EVAL_ERROR").length;
+      cards.push({
+        name: "Formula Evaluation Errors",
+        status: "BREACH",
+        badge: "BREAK",
+        lines: [`${errCount} cell(s) evaluated to Excel error — sign-off halted.`],
+      });
+    }
+    const avoidChecks = report.checks.filter(
+      (c) => c.kind === "CAPINT_WAAE_AND_RATE_PROOF" || c.kind === "CAPINT_AVOIDABLE_AND_CAP_PROOF",
+    );
+    if (avoidChecks.length > 0 || m.latestWaae !== undefined) {
+      const fail = avoidChecks.some((c) => c.status === "FAIL");
+      const warn = !fail && avoidChecks.some((c) => c.status === "WARNING");
+      cards.push({
+        name: "WAAE & Avoidable Interest Ceiling",
+        status: fail ? "BREACH" : warn ? "AMBIGUOUS_ROUNDING" : "PASS",
+        badge: fail ? "BREAK" : warn ? "REVIEW" : "TIED",
+        lines: [
+          `Total WAAE: ${fmtM(m.latestWaae, m.latestWaaeCurrency)}`,
+          `Capitalized Interest: ${fmtM(m.latestCapitalizedInterest, m.latestCapIntCurrency)}`,
+        ],
+      });
+    }
+    const intChecks = report.checks.filter(
+      (c) => c.kind === "CAPINT_INTEREST_EXPENSE_BRIDGE" || c.kind === "CAPINT_QUALITY_WATCH",
+    );
+    if (intChecks.length > 0 || m.latestCapIntIntensityPct !== undefined) {
+      const fail = intChecks.some((c) => c.status === "FAIL");
+      const warn = !fail && intChecks.some((c) => c.status === "WARNING");
+      cards.push({
+        name: "P&L Interest Bridge & Intensity",
+        status: fail ? "BREACH" : warn ? "AMBIGUOUS_ROUNDING" : "PASS",
+        badge: fail ? "BREAK" : warn ? "REVIEW" : "TIED",
+        lines: [
+          `CapInt Intensity: ${m.latestCapIntIntensityPct !== undefined ? `${(m.latestCapIntIntensityPct * 100).toFixed(1)}%` : "—"}`,
+          `Checks: ${intChecks.length}`,
+        ],
+      });
+    }
+    const cipChecks = report.checks.filter((c) => c.kind === "CAPINT_CIP_ROLLFORWARD_PROOF");
+    if (cipChecks.length > 0 || m.latestEndCip !== undefined) {
+      const fail = cipChecks.some((c) => c.status === "FAIL");
+      const warn = !fail && cipChecks.some((c) => c.status === "WARNING");
+      cards.push({
+        name: "Construction-in-Progress (CIP) Rollforward",
+        status: fail ? "BREACH" : warn ? "AMBIGUOUS_ROUNDING" : "PASS",
+        badge: fail ? "BREAK" : warn ? "REVIEW" : "TIED",
+        lines: [
+          `Ending CIP: ${fmtM(m.latestEndCip, m.latestEndCipCurrency)}`,
+          `Periods Audited: ${m.periodCount}`,
+        ],
+      });
+    }
+
+    for (const c of cards) {
+      const card = el("div", `cov-card cov-${c.status}`);
+      const head = el("div", "cov-card-head");
+      head.appendChild(el("span", "cov-name", c.name));
+      const pillClass =
+        c.status === "BREACH"
+          ? "sev-pill sev-pill-RED"
+          : c.status === "AMBIGUOUS_ROUNDING"
+            ? "sev-pill sev-pill-AMBER"
+            : "sev-pill sev-pill-GREEN";
+      head.appendChild(el("span", pillClass, c.badge));
+      card.appendChild(head);
+      for (const l of c.lines) card.appendChild(el("div", "cov-detail mono-sm", l));
+      grid.appendChild(card);
+    }
+    for (const w of report.warnings) grid.appendChild(el("div", "rollover-item", `⚠ ${w}`));
+  }
+
+  if (tbody) {
+    clearChildren(tbody);
+    if (report.checks.length === 0) {
+      const tr = el("tr");
+      const td = el("td", "mono-sm", "No ASC 835-20 / IAS 23 Capitalized Interest checks triggered for this workbook.");
+      td.colSpan = 6;
+      tr.appendChild(td);
+      tbody.appendChild(tr);
+      return;
+    }
+    for (const c of report.checks) {
+      const tr = el("tr");
+      tr.appendChild(el("td", "mono-sm", c.id));
+      const tdTitle = el("td");
+      tdTitle.appendChild(el("div", "strong", c.title));
+      tdTitle.appendChild(el("div", "mono-sm muted", c.detail));
+      tr.appendChild(tdTitle);
+      tr.appendChild(el("td", "mono-sm", c.formattedExpected ?? "—"));
+      tr.appendChild(el("td", "mono-sm", c.formattedActual ?? "—"));
+      const tdRefs = el("td", "mono-sm");
+      if (c.refs.length === 0) {
+        tdRefs.textContent = "—";
+      } else {
+        for (const r of c.refs) {
+          const btn = el("button", "mini-btn", `${r.sheet}!${r.address}`);
+          btn.type = "button";
+          btn.addEventListener("click", () => jumpToWorkbookCell(r.sheet, r.address));
+          tdRefs.appendChild(btn);
+        }
+      }
+      tr.appendChild(tdRefs);
+      const tdStatus = el("td");
+      const pillCls =
+        c.status === "FAIL"
+          ? "sev-pill sev-pill-RED"
+          : c.status === "WARNING"
+            ? "sev-pill sev-pill-AMBER"
+            : "sev-pill sev-pill-GREEN";
+      tdStatus.appendChild(el("span", pillCls, c.status));
+      tr.appendChild(tdStatus);
+      tbody.appendChild(tr);
+    }
+  }
+}
+
+function wireCapIntPanelEvents(): void {
+  const openBtn = document.getElementById("open-capint-btn");
+  const closeBtn = document.getElementById("close-capint-btn");
+  const panel = document.getElementById("capint-panel");
+  const exportXlsxBtn = document.getElementById("capint-export-xlsx-btn");
+  const copyMdBtn = document.getElementById("capint-copy-md-btn");
+  let copyTimer: ReturnType<typeof setTimeout> | null = null;
+
+  openBtn?.addEventListener("click", () => {
+    if (!panel || (!state.pdfModel && !state.xlsxModel)) return;
+    if (!panel.classList.contains("hidden")) {
+      panel.classList.add("hidden");
+      openBtn.setAttribute("aria-expanded", "false");
+      return;
+    }
+    panel.classList.remove("hidden");
+    openBtn.setAttribute("aria-expanded", "true");
+    recomputeAndRenderCapIntPanel();
+    panel.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  });
+  closeBtn?.addEventListener("click", () => {
+    panel?.classList.add("hidden");
+    openBtn?.setAttribute("aria-expanded", "false");
+  });
+  exportXlsxBtn?.addEventListener("click", () => {
+    if (!state.capIntReport) recomputeAndRenderCapIntPanel();
+    if (!state.capIntReport || state.capIntReport.overallStatus === "INCOMPLETE") return;
+    try {
+      const bytes = exportCapitalizedInterestAuditXlsx(state.capIntReport, state.engagement);
+      const base = state.capIntReport.sourceName.replace(/[^A-Za-z0-9._-]+/g, "_").slice(0, 48);
+      triggerDownload(
+        bytes,
+        `Crossfoot_CapInt_ASC835_${base}.xlsx`,
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      );
+    } catch (err) {
+      showErrorBanner(`Cap Interest .xlsx export failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  });
+  copyMdBtn?.addEventListener("click", async () => {
+    if (!state.capIntReport) recomputeAndRenderCapIntPanel();
+    if (!state.capIntReport || state.capIntReport.overallStatus === "INCOMPLETE") return;
+    const md = buildCapitalizedInterestAuditMemoMarkdown(state.capIntReport, state.engagement)
+      .replace(/\r\n?/g, "\n")
+      .replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, "?");
+    try {
+      await navigator.clipboard.writeText(md);
+      copyMdBtn.textContent = "Copied Memo ✓";
+      if (copyTimer) clearTimeout(copyTimer);
+      copyTimer = setTimeout(() => {
+        copyMdBtn.textContent = "Copy Cap Interest Memo";
+      }, 2000);
+    } catch {
+      showErrorBanner("Clipboard write blocked by browser — download Cap Interest .xlsx instead.");
     }
   });
 }

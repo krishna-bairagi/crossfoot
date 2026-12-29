@@ -775,6 +775,17 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
             ["IMSECH_1_1I_RE", { formula: '=IMREAL(IMSECH("1+1i"))' }],
             ["TINV_002_12", { formula: "=TINV(0.02,12)" }],
             ["ERFC_PRECISE_15", { formula: "=ERFC.PRECISE(1.5)" }],
+            // v5.4.0 (670 CANONICAL FNS -> 670/670 LIVE CALC ROWS!!): +10 Non-Duplicate Live LibreOffice Calc rows (BIT*, BASE, DECIMAL, ARABIC, ROMAN, COMBINA)!
+            ["BITAND_255_170", { formula: "=BITAND(255,170)" }],
+            ["BITOR_170_85", { formula: "=BITOR(170,85)" }],
+            ["BITXOR_255_170", { formula: "=BITXOR(255,170)" }],
+            ["BITLSHIFT_7_4", { formula: "=BITLSHIFT(7,4)" }],
+            ["BITRSHIFT_112_4", { formula: "=BITRSHIFT(112,4)" }],
+            ["BASE_4095_16_6", { formula: "=BASE(4095,16,6)" }],
+            ["DECIMAL_BIN_42", { formula: '=DECIMAL("101010",2)' }],
+            ["ARABIC_2026", { formula: '=ARABIC("MMXXVI")' }],
+            ["ROMAN_2026", { formula: "=ROMAN(2026)" }],
+            ["COMBINA_6_2", { formula: "=COMBINA(6,2)" }],
           ],
         },
       ]);
@@ -1508,6 +1519,17 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
         659: (2 * Math.cosh(1) * Math.cos(1)) / (Math.cosh(2) + Math.cos(2)), // IMREAL(IMSECH("1+1i"))
         660: 2.6809979931209162, // TINV(0.02, 12) (RT43-21 distinct from B242!)
         661: 0.033894853524689274, // ERFC.PRECISE(1.5) (RT43-21 distinct from B579!)
+        // v5.4.0 (670 CANONICAL FNS! 660 -> 670/670 LIVE CALC ROWS!!)
+        662: 170, // BITAND(255, 170)
+        663: 255, // BITOR(170, 85)
+        664: 85, // BITXOR(255, 170)
+        665: 112, // BITLSHIFT(7, 4)
+        666: 7, // BITRSHIFT(112, 4)
+        667: "000FFF", // BASE(4095, 16, 6)
+        668: 42, // DECIMAL("101010", 2)
+        669: 2026, // ARABIC("MMXXVI")
+        670: "MMXXVI", // ROMAN(2026)
+        671: 21, // COMBINA(6, 2) = C(7, 2) = 21
       };
 
       const parsedLocal = await parseXlsxBytes(rawBytes, "local.xlsx");
@@ -1563,7 +1585,7 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
         expect(existsSync(loOutPath)).toBe(true);
         const parsedLo = await parseXlsxBytes(new Uint8Array(readFileSync(loOutPath)), "lo_recalc.xlsx");
         const modelSheet = parsedLo.sheets.find((s) => s.name === "Model")!;
-        // Verify EVERY SINGLE ONE of the 660 oracle rows (B2..B661) against REAL LibreOffice Calc!
+        // Verify EVERY SINGLE ONE of the 670 oracle rows (B2..B671) against REAL LibreOffice Calc!
         for (const rowStr of Object.keys(expectedByRow)) {
           const r = Number(rowStr);
           const cell = modelSheet.cells.get(`B${r}`)!;
