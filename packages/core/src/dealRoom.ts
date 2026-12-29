@@ -1,18 +1,19 @@
 /**
- * Crossfoot v3.3.0 — Unified 11-Pillar Institutional M&A / QoE & Investment Committee (IC) Deal-Room Diligence Suite!
+ * Crossfoot v3.4.0 — Unified 12-Pillar Institutional M&A / QoE & Investment Committee (IC) Deal-Room Diligence Suite!
  *
- * Orchestrates ALL 11 deterministic Crossfoot financial verification engines in a single zero-upload pass:
- *  1. Excel Formula AST & Structural Integrity Audit (14%)
- *  2. 3-Statement Integrated Model Audit (14%)
- *  3. Institutional DCF, Enterprise Value Bridge & Multiples Valuation Audit (11%)
- *  4. LBO / Debt Schedule, PIK Interest, Cash Sweep & Revolver Audit (9%)
- *  5. Multi-Currency ASC 830 / IAS 21 FX Translation & Constant-Currency Attribution Audit (8%)
- *  6. SaaS ARR Waterfall, Cohort Retention (NDR/GRR) & Unit Economics Audit (8%)
- *  7. Cap Table, Option Pool, SAFE/Convertible & ASC 260 Diluted EPS Audit (8%)
- *  8. CFO Working Capital Efficiency (DSO/DIO/DPO/CCC/NWC) & FCF/SaaS KPI Benchmarks (8%)
- *  9. Exact-Interval Bank Debt Covenant Compliance Certificate (8%)
- * 10. Forensic Benford's Law, Round-Number Plug Clustering & Log-MAD Outlier Screening (7%)
- * 11. Multi-Period YoY/QoQ Financial Variance Bridge & Top Drivers (5%)
+ * Orchestrates ALL 12 deterministic Crossfoot financial verification engines in a single zero-upload pass:
+ *  1. Excel Formula AST & Structural Integrity Audit (13%)
+ *  2. 3-Statement Integrated Model Audit (13%)
+ *  3. Institutional DCF, Enterprise Value Bridge & Multiples Valuation Audit (10%)
+ *  4. LBO / Debt Schedule, PIK Interest, Cash Sweep & Revolver Audit (8%)
+ *  5. M&A Purchase Price Allocation (ASC 805 PPA / Goodwill & DTL) & EPS Accretion/Dilution Audit (8%)
+ *  6. Multi-Currency ASC 830 / IAS 21 FX Translation & Constant-Currency Attribution Audit (8%)
+ *  7. SaaS ARR Waterfall, Cohort Retention (NDR/GRR) & Unit Economics Audit (8%)
+ *  8. Cap Table, Option Pool, SAFE/Convertible & ASC 260 Diluted EPS Audit (8%)
+ *  9. CFO Working Capital Efficiency (DSO/DIO/DPO/CCC/NWC) & FCF/SaaS KPI Benchmarks (7%)
+ * 10. Exact-Interval Bank Debt Covenant Compliance Certificate (7%)
+ * 11. Forensic Benford's Law, Round-Number Plug Clustering & Log-MAD Outlier Screening (6%)
+ * 12. Multi-Period YoY/QoQ Financial Variance Bridge & Top Drivers (4%)
  * (Total weights = 100%!)
  *
  * Produces:
@@ -44,12 +45,14 @@ import { computePeriodVarianceBridge, type PeriodVarianceBridgeReport } from "./
 import { runSaasCohortAudit, type SaasCohortAuditReport } from "./saasCohort.ts";
 import { runCapTableAudit, type CapTableAuditReport } from "./capTable.ts";
 import { runDebtScheduleAudit, type DebtScheduleAuditReport } from "./debtSchedule.ts";
+import { runMergerModelAudit, type MergerAuditReport } from "./mergerAudit.ts";
 
 export type DiligencePillarId =
   | "EXCEL_AST"
   | "THREE_STATEMENT"
   | "VALUATION_DCF"
   | "DEBT_SCHEDULE"
+  | "MERGER_PPA"
   | "FX_TRANSLATION"
   | "SAAS_COHORT"
   | "CAP_TABLE"
@@ -107,6 +110,7 @@ export interface DealRoomDiligenceReport {
   modelAudit?: ThreeStatementAuditReport;
   valuation?: ValuationAuditReport;
   debtSchedule?: DebtScheduleAuditReport;
+  mergerPpa?: MergerAuditReport;
   fx?: FxTranslationAuditReport;
   saas?: SaasCohortAuditReport;
   capTable?: CapTableAuditReport;
@@ -146,7 +150,7 @@ function priorityRank(p: RedFlagPriority): number {
 }
 
 /**
- * Execute the full 11-pillar Crossfoot Institutional IC Deal-Room Diligence Suite.
+ * Execute the full 12-pillar Crossfoot Institutional IC Deal-Room Diligence Suite.
  */
 export function runExecutiveDiligenceSuite(
   input: {
@@ -244,7 +248,7 @@ export function runExecutiveDiligenceSuite(
         name: "Excel Formula AST Integrity",
         status: "NOT_APPLICABLE",
         score: null,
-        weight: 14,
+        weight: 13,
         passCount: 0,
         warningCount: 0,
         failCount: 0,
@@ -267,7 +271,7 @@ export function runExecutiveDiligenceSuite(
         name: "Excel Formula AST Integrity",
         status: astStatus,
         score: astScore,
-        weight: 14,
+        weight: 13,
         passCount: verifiedFormulaCount,
         warningCount: amberAst.length + (unsupportedFormulaCount > 0 ? 1 : 0),
         failCount: redAst.length,
@@ -322,7 +326,7 @@ export function runExecutiveDiligenceSuite(
       name: "Excel Formula AST Integrity",
       status: "NOT_APPLICABLE",
       score: null,
-      weight: 14,
+      weight: 13,
       passCount: 0,
       warningCount: 0,
       failCount: 0,
@@ -330,7 +334,7 @@ export function runExecutiveDiligenceSuite(
     });
   }
 
-  // ── Pillar 2: 3-Statement Integrated Financial Model Audit (Weight 14) ──
+  // ── Pillar 2: 3-Statement Integrated Financial Model Audit (Weight 13) ──
   let modelAudit: ThreeStatementAuditReport | undefined;
   if (input.xlsxModel) {
     modelAudit = runThreeStatementModelAudit(input.xlsxModel, {
@@ -346,7 +350,7 @@ export function runExecutiveDiligenceSuite(
         name: "3-Statement Model Audit",
         status: maStatus,
         score: maScore,
-        weight: 14,
+        weight: 13,
         passCount: modelAudit.passCount,
         warningCount: modelAudit.warningCount,
         failCount: modelAudit.failCount,
@@ -381,7 +385,7 @@ export function runExecutiveDiligenceSuite(
         name: "3-Statement Model Audit",
         status: "NOT_APPLICABLE",
         score: null,
-        weight: 14,
+        weight: 13,
         passCount: 0,
         warningCount: 0,
         failCount: 0,
@@ -394,7 +398,7 @@ export function runExecutiveDiligenceSuite(
       name: "3-Statement Model Audit",
       status: "NOT_APPLICABLE",
       score: null,
-      weight: 14,
+      weight: 13,
       passCount: 0,
       warningCount: 0,
       failCount: 0,
@@ -402,7 +406,7 @@ export function runExecutiveDiligenceSuite(
     });
   }
 
-  // ── Pillar 3: DCF, EV Bridge & Multiples Valuation Audit (Weight 11) ──
+  // ── Pillar 3: DCF, EV Bridge & Multiples Valuation Audit (Weight 10) ──
   const valuation = runValuationAudit(input, { period: opts?.period, materiality: safeMateriality });
   if (valuation.overallStatus !== "INCOMPLETE") {
     for (const w of valuation.warnings) addWarning(w);
@@ -412,7 +416,7 @@ export function runExecutiveDiligenceSuite(
       name: "DCF, EV Bridge & Multiples",
       status: valuation.overallStatus,
       score: valScore,
-      weight: 11,
+      weight: 10,
       passCount: valuation.passCount,
       warningCount: valuation.warningCount,
       failCount: valuation.failCount,
@@ -439,7 +443,7 @@ export function runExecutiveDiligenceSuite(
       name: "DCF, EV Bridge & Multiples",
       status: "NOT_APPLICABLE",
       score: null,
-      weight: 11,
+      weight: 10,
       passCount: 0,
       warningCount: 0,
       failCount: 0,
@@ -447,7 +451,7 @@ export function runExecutiveDiligenceSuite(
     });
   }
 
-  // ── Pillar 4: LBO / Debt Schedule, PIK Interest & Cash Sweep Audit (Weight 9) ──
+  // ── Pillar 4: LBO / Debt Schedule, PIK Interest & Cash Sweep Audit (Weight 8) ──
   const debtSchedule = runDebtScheduleAudit(input, { period: opts?.period, materiality: safeMateriality });
   if (debtSchedule.overallStatus !== "INCOMPLETE") {
     for (const w of debtSchedule.warnings) addWarning(w);
@@ -457,7 +461,7 @@ export function runExecutiveDiligenceSuite(
       name: "LBO / Debt Schedule & Sweep",
       status: debtSchedule.overallStatus,
       score: debtScore,
-      weight: 9,
+      weight: 8,
       passCount: debtSchedule.passCount,
       warningCount: debtSchedule.warningCount,
       failCount: debtSchedule.failCount,
@@ -490,7 +494,7 @@ export function runExecutiveDiligenceSuite(
       name: "LBO / Debt Schedule & Sweep",
       status: "NOT_APPLICABLE",
       score: null,
-      weight: 9,
+      weight: 8,
       passCount: 0,
       warningCount: 0,
       failCount: 0,
@@ -498,7 +502,57 @@ export function runExecutiveDiligenceSuite(
     });
   }
 
-  // ── Pillar 5: Multi-Currency ASC 830 FX & Constant-Currency Audit (Weight 8) ──
+  // ── Pillar 5: M&A Purchase Price Allocation (ASC 805 PPA / Goodwill) & EPS Accretion/Dilution (Weight 8) ──
+  const mergerPpa = runMergerModelAudit(input, { materiality: safeMateriality });
+  if (mergerPpa.overallStatus !== "INCOMPLETE") {
+    for (const w of mergerPpa.warnings) addWarning(w);
+    const mScore = Math.max(0, Math.round(100 - mergerPpa.failCount * 24 - mergerPpa.warningCount * 8));
+    pillars.push({
+      id: "MERGER_PPA",
+      name: "M&A PPA (ASC 805) & Accretion",
+      status: mergerPpa.overallStatus,
+      score: mScore,
+      weight: 8,
+      passCount: mergerPpa.passCount,
+      warningCount: mergerPpa.warningCount,
+      failCount: mergerPpa.failCount,
+      headline: `${mergerPpa.sheetEvaluated ?? "Merger Model"}${mergerPpa.metrics.verdictLabel ? ` (${mergerPpa.metrics.verdictLabel})` : ""}: ${mergerPpa.passCount} Pass · ${mergerPpa.warningCount} Warn · ${mergerPpa.failCount} Fail`,
+    });
+    for (const c of mergerPpa.checks) {
+      if (c.status === "FAIL") {
+        pushFlag(
+          "MERGER_PPA",
+          "M&A PPA (ASC 805) & Accretion",
+          c.kind === "SOURCES_USES_BALANCE" ||
+            c.kind === "ASC805_DTL_CREATION" ||
+            c.kind === "ASC805_GOODWILL_PROOF" ||
+            c.kind === "MERGER_EVAL_ERROR"
+            ? "CRITICAL"
+            : "HIGH",
+          "RED",
+          c.title,
+          c.detail,
+          c.refs,
+        );
+      } else if (c.status === "WARNING") {
+        pushFlag("MERGER_PPA", "M&A PPA (ASC 805) & Accretion", "MEDIUM", "AMBER", c.title, c.detail, c.refs);
+      }
+    }
+  } else {
+    pillars.push({
+      id: "MERGER_PPA",
+      name: "M&A PPA (ASC 805) & Accretion",
+      status: "NOT_APPLICABLE",
+      score: null,
+      weight: 8,
+      passCount: 0,
+      warningCount: 0,
+      failCount: 0,
+      headline: "No M&A Sources & Uses, ASC 805 PPA, or EPS Accretion/Dilution schedule detected.",
+    });
+  }
+
+  // ── Pillar 6: Multi-Currency ASC 830 FX & Constant-Currency Audit (Weight 8) ──
   const fxMat =
     safeMateriality !== undefined
       ? safeMateriality
@@ -558,7 +612,7 @@ export function runExecutiveDiligenceSuite(
     });
   }
 
-  // ── Pillar 5: SaaS ARR Waterfall, NDR/GRR & Unit Economics Audit (Weight 10) ──
+  // ── Pillar 7: SaaS ARR Waterfall, NDR/GRR & Unit Economics Audit (Weight 8) ──
   const saas = runSaasCohortAudit(input, { period: opts?.period, materiality: safeMateriality });
   const saasAlertMetrics = saas.metrics.filter((m) => m.status === "ALERT");
   const saasWatchMetrics = saas.metrics.filter((m) => m.status === "WATCH");
@@ -627,7 +681,7 @@ export function runExecutiveDiligenceSuite(
     });
   }
 
-  // ── Pillar 6: Cap Table, Option Pool, SAFE & ASC 260 Diluted EPS (Weight 9) ──
+  // ── Pillar 8: Cap Table, Option Pool, SAFE & ASC 260 Diluted EPS (Weight 8) ──
   const capTable = runCapTableAudit(input, { materiality: safeMateriality });
   if (capTable.overallStatus !== "INCOMPLETE") {
     for (const w of capTable.warnings) addWarning(w);
@@ -678,7 +732,7 @@ export function runExecutiveDiligenceSuite(
     });
   }
 
-  // ── Pillar 6: CFO Working Capital & KPI Benchmarks (Weight 8) ──
+  // ── Pillar 9: CFO Working Capital & KPI Benchmarks (Weight 7) ──
   const kpis = computeWorkingCapitalAndKpis(input, { period: opts?.period });
   if (kpis.metrics.length > 0) {
     for (const w of kpis.warnings) addWarning(w);
@@ -689,7 +743,7 @@ export function runExecutiveDiligenceSuite(
       name: "Working Capital & CFO KPIs",
       status: kpiStatus,
       score: kpiScore,
-      weight: 8,
+      weight: 7,
       passCount: kpis.healthyCount,
       warningCount: kpis.watchCount,
       failCount: kpis.alertCount,
@@ -709,7 +763,7 @@ export function runExecutiveDiligenceSuite(
       name: "Working Capital & CFO KPIs",
       status: "NOT_APPLICABLE",
       score: null,
-      weight: 8,
+      weight: 7,
       passCount: 0,
       warningCount: 0,
       failCount: 0,
@@ -717,7 +771,7 @@ export function runExecutiveDiligenceSuite(
     });
   }
 
-  // ── Pillar 6: Bank Debt Covenant Compliance (Weight 10) ──
+  // ── Pillar 10: Bank Debt Covenant Compliance (Weight 7) ──
   const covDefs = opts?.covenants ?? DEFAULT_CREDIT_COVENANTS;
   const covenants = input.pdfModel ? evaluateDebtCovenants(input.pdfModel, { covenants: covDefs }) : undefined;
   const evaluatedCovs = covenants ? covenants.checks.filter((r) => r.status !== "INSUFFICIENT_DATA") : [];
@@ -731,7 +785,7 @@ export function runExecutiveDiligenceSuite(
       name: "Bank Debt Covenants",
       status: covStatus,
       score: covScore,
-      weight: 8,
+      weight: 7,
       passCount: covenants.passCount,
       warningCount: covenants.ambiguousCount,
       failCount: covenants.breachCount,
@@ -750,7 +804,7 @@ export function runExecutiveDiligenceSuite(
       name: "Bank Debt Covenants",
       status: "NOT_APPLICABLE",
       score: null,
-      weight: 8,
+      weight: 7,
       passCount: 0,
       warningCount: 0,
       failCount: 0,
@@ -758,7 +812,7 @@ export function runExecutiveDiligenceSuite(
     });
   }
 
-  // ── Pillar 7: Forensic Benford's Law & Plug Screening (Weight 10) ──
+  // ── Pillar 11: Forensic Benford's Law & Plug Screening (Weight 6) ──
   const forensics = runForensicAudit(input);
   if (forensics.sampleSize >= 10) {
     for (const w of forensics.warnings) addWarning(w);
@@ -771,7 +825,7 @@ export function runExecutiveDiligenceSuite(
       name: "Benford & Plug Forensics",
       status: forStatus,
       score: forScore,
-      weight: 7,
+      weight: 6,
       passCount: fRed.length === 0 && fAmb.length === 0 ? 1 : 0,
       warningCount: fAmb.length,
       failCount: fRed.length,
@@ -789,7 +843,7 @@ export function runExecutiveDiligenceSuite(
       name: "Benford & Plug Forensics",
       status: "NOT_APPLICABLE",
       score: null,
-      weight: 7,
+      weight: 6,
       passCount: 0,
       warningCount: 0,
       failCount: 0,
@@ -797,7 +851,7 @@ export function runExecutiveDiligenceSuite(
     });
   }
 
-  // ── Pillar 8: Multi-Period Variance Bridge (Weight 5) ──
+  // ── Pillar 12: Multi-Period Variance Bridge (Weight 4) ──
   const variance = computePeriodVarianceBridge(input, {
     priorPeriod: opts?.priorPeriod,
     currentPeriod: opts?.currentPeriod,
@@ -810,7 +864,7 @@ export function runExecutiveDiligenceSuite(
       name: "Multi-Period Variance Bridge",
       status: "PASS",
       score: 100,
-      weight: 5,
+      weight: 4,
       passCount: variance.items.length,
       warningCount: 0,
       failCount: 0,
@@ -822,7 +876,7 @@ export function runExecutiveDiligenceSuite(
       name: "Multi-Period Variance Bridge",
       status: "NOT_APPLICABLE",
       score: null,
-      weight: 5,
+      weight: 4,
       passCount: 0,
       warningCount: 0,
       failCount: 0,
@@ -838,7 +892,7 @@ export function runExecutiveDiligenceSuite(
     const weightedSum = applicable.reduce((acc, p) => acc + p.score! * p.weight, 0);
     compositeScore = Math.round(weightedSum / totalWeight);
   } else {
-    addWarning("Insufficient financial data across all 11 diligence pillars to compute a Deal-Room score.");
+    addWarning("Insufficient financial data across all 12 diligence pillars to compute a Deal-Room score.");
   }
 
   // Sort Red-Flag Register by Priority (CRITICAL -> HIGH -> MEDIUM -> INFO) THEN assign sequential IDs RF-1..N (RT20-18)!
@@ -883,6 +937,7 @@ export function runExecutiveDiligenceSuite(
     modelAudit,
     valuation,
     debtSchedule,
+    mergerPpa,
     fx,
     saas,
     capTable,
@@ -916,7 +971,7 @@ export function buildDealRoomMemoMarkdown(
   lines.push(``);
 
   lines.push(
-    `## 11-Pillar Diligence Scorecard`,
+    `## 12-Pillar Diligence Scorecard`,
     ``,
     `| Pillar | Status | Score | Weight | Pass | Warn | Fail | Summary |`,
     `| --- | :---: | ---: | ---: | ---: | ---: | ---: | --- |`,

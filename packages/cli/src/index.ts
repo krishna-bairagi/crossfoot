@@ -33,6 +33,7 @@ import {
   buildForensicMemoMarkdown,
   buildFxAuditMemoMarkdown,
   buildKpiBenchmarkMarkdown,
+  buildMergerAuditMemoMarkdown,
   buildModelAuditMarkdown,
   buildModelDiffMarkdown,
   buildOfflineReviewerHtml,
@@ -60,6 +61,7 @@ import {
   runExecutiveDiligenceSuite,
   runForensicAudit,
   runFxTranslationAudit,
+  runMergerModelAudit,
   runSaasCohortAudit,
   runThreeStatementModelAudit,
   runValuationAudit,
@@ -80,6 +82,7 @@ import {
   exportForensicReportXlsx,
   exportFxTranslationAuditXlsx,
   exportKpiBenchmarkXlsx,
+  exportMergerAuditXlsx,
   exportModelAuditXlsx,
   exportModelDiffXlsx,
   exportPdfDiffXlsx,
@@ -173,6 +176,7 @@ interface ParsedCliArgs {
 }
 
 const VALUE_FLAGS = new Set([
+  "deal-structure",
   "materiality",
   "materiality-bps",
   "rounding",
@@ -345,6 +349,10 @@ Usage:
   crossfoot debt <model.xlsx|csv>
     [--period <label>] [--materiality <$>] [--client <name>] [--prepared-by <init>]
     [--out-xlsx <debt.xlsx>] [--out-memo <debt.md>] [--json] [--fail-on-red]
+
+  crossfoot merger <model.xlsx|csv>
+    [--deal-structure <stock|asset>] [--materiality <$>] [--client <name>] [--prepared-by <init>]
+    [--out-xlsx <merger.xlsx>] [--out-memo <merger.md>] [--json] [--fail-on-red]
 
   crossfoot diligence <filing.pdf|ixbrl.htm|model.xlsx|csv> [companion.xlsx|pdf]
     [--period <label>] [--prior-period <label>] [--current-period <label>] [--materiality <$>]
@@ -789,7 +797,7 @@ export async function runCli(argv: string[]): Promise<number> {
 
   const matStr = String(flags.get("materiality") ?? "0");
   // RT23-19: Commands with decimal dollar materiality (`debt`, `captable`, `saas`, `fx`, `valuation`, `diligence`) validate materiality directly!
-  const DECIMAL_MAT_CMDS = new Set(["debt", "captable", "saas", "fx", "valuation", "diligence"]);
+  const DECIMAL_MAT_CMDS = new Set(["merger", "debt", "captable", "saas", "fx", "valuation", "diligence"]);
   let materialityMicro = 0n;
   if (!DECIMAL_MAT_CMDS.has(cmd ?? "")) {
     if (!/^\d+$/.test(matStr)) {
@@ -2030,6 +2038,96 @@ export async function runCli(argv: string[]): Promise<number> {
       console.log(safeMd);
     }
     return flags.get("fail-on-red") && (debtReport.failCount > 0 || debtReport.overallStatus === "INCOMPLETE") ? 2 : 0;
+  }
+
+  if (cmd === "merger") {
+    const ALLOWED_MERGER_FLAGS = new Set([
+      "deal-structure",
+      "materiality",
+      "client",
+      "prepared-by",
+      "out-xlsx",
+      "out-memo",
+      "json",
+      "fail-on-red",
+    ]);
+    for (const fk of flags.keys()) {
+      if (!ALLOWED_MERGER_FLAGS.has(fk)) {
+        console.error(`Unsupported flag '--${fk}' for 'crossfoot merger'.`);
+        return 1;
+      }
+    }
+    const targetPath = positionals[0];
+    if (!targetPath || positionals.length > 1) {
+      console.error(
+        "Usage: crossfoot merger <model.xlsx|csv> [--deal-structure <stock|asset>] [--materiality <$>] [--out-xlsx <path>] [--out-memo <path>] [--json] [--fail-on-red]",
+      );
+      return 1;
+    }
+    let dealStructure: "STOCK" | "ASSET" | undefined;
+    if (flags.has("deal-structure")) {
+      const ds = String(flags.get("deal-structure") ?? "").trim().toUpperCase();
+      if (ds !== "STOCK" && ds !== "ASSET") {
+        console.error(`Error: --deal-structure must be 'stock' or 'asset' (got '${ds}').`);
+        return 1;
+      }
+      dealStructure = ds;
+    }
+    let mMat: number | undefined;
+    if (flags.has("materiality")) {
+      const mRaw = String(flags.get("materiality") ?? "").trim();
+      const mNum = Number(mRaw);
+      if (!mRaw || !Number.isFinite(mNum) || mNum < 0 || !Number.isSafeInteger(Math.round(mNum * 1_000_000))) {
+        console.error("Error: --materiality must be a non-negative finite number within safe precision bounds.");
+        return 1;
+      }
+      mMat = mNum;
+    }
+    const outXlsx = flags.get("out-xlsx");
+    const outMemo = flags.get("out-memo");
+    if (typeof outXlsx === "string") assertNotOverwritingInputs(outXlsx, [targetPath]);
+    if (typeof outMemo === "string") assertNotOverwritingInputs(outMemo, [targetPath]);
+    const mCol = findOutputPathCollision([
+      ["out-xlsx", outXlsx],
+      ["out-memo", outMemo],
+    ]);
+    if (mCol) {
+      console.error(`Error: ${mCol}`);
+      return 1;
+    }
+
+    const lower = targetPath.toLowerCase();
+    let xlsxModel: Awaited<ReturnType<typeof parseXlsxBytes>> | undefined;
+    if (lower.endsWith(".xlsx")) {
+      const b = readBoundedFile(targetPath, MAX_XLSX_BYTES, "Spreadsheet");
+      xlsxModel = await parseXlsxBytes(b, basename(targetPath));
+    } else if (lower.endsWith(".csv") || lower.endsWith(".tsv")) {
+      const b = readBoundedFile(targetPath, MAX_XLSX_BYTES, "CSV");
+      // RT24-22: Strict UTF-8 decoding for CSV/TSV
+      xlsxModel = await parseCsvWorkbook(new TextDecoder("utf-8", { fatal: true }).decode(b), basename(targetPath));
+    } else {
+      console.error("Error: 'crossfoot merger' requires an .xlsx, .csv, or .tsv merger model workbook.");
+      return 1;
+    }
+
+    const engagement = {
+      clientName: typeof flags.get("client") === "string" ? String(flags.get("client")) : undefined,
+      preparedBy: typeof flags.get("prepared-by") === "string" ? String(flags.get("prepared-by")) : undefined,
+    };
+
+    const mReport = runMergerModelAudit({ xlsxModel }, { materiality: mMat, dealStructure });
+    const safeMd = buildMergerAuditMemoMarkdown(mReport, engagement).replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, "?");
+    if (typeof outXlsx === "string") writeFileSync(outXlsx, exportMergerAuditXlsx(mReport, engagement));
+    if (typeof outMemo === "string") writeFileSync(outMemo, safeMd, "utf-8");
+
+    if (flags.get("json")) {
+      // RT24-22: Escape C1 control sequences (e.g. CSI \u009b) in terminal JSON output!
+      console.log(JSON.stringify(mReport, null, 2).replace(/[\x7f-\x9f]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`));
+    } else {
+      for (const w of mReport.warnings) console.error(`WARNING: ${w.replace(/[\x00-\x1f\x7f-\x9f]/g, "?")}`);
+      console.log(safeMd);
+    }
+    return flags.get("fail-on-red") && (mReport.failCount > 0 || mReport.overallStatus === "INCOMPLETE") ? 2 : 0;
   }
 
   if (cmd === "covenants") {

@@ -21,6 +21,7 @@ import {
   type DealRoomDiligenceReport,
   type CapTableAuditReport,
   type DebtScheduleAuditReport,
+  type MergerAuditReport,
   type SaasCohortAuditReport,
   type EngagementMetadata,
   type ForensicAuditReport,
@@ -177,85 +178,192 @@ const XLFN_FUTURE_FNS = new Set([
   "BINOM.DIST.RANGE",
   "MUNIT",
   "XMATCH",
+  "MODE.MULT",
+  "ENCODEURL",
+  "LET",
+  "SEQUENCE",
+  "VSTACK",
+  "HSTACK",
+  "TAKE",
+  "DROP",
+  "TOCOL",
+  "TOROW",
+  "CHOOSEROWS",
+  "CHOOSECOLS",
+  "WRAPROWS",
+  "WRAPCOLS",
+  "EXPAND",
+  "SORTBY",
+  "TEXTBEFORE",
+  "TEXTAFTER",
+  "TEXTSPLIT",
+  "VALUETOTEXT",
+  "ARRAYTOTEXT",
+  "PERCENTOF",
 ]);
 const XLWS_FUTURE_FNS = new Set(["FILTER", "SORT", "UNIQUE"]);
 
 /**
- * RT2-03: Token-aware ECMA-376 `_xlfn.` / `_xlfn._xlws.` prefixer!
+ * RT2-03 & RT24-16: Token-aware ECMA-376 `_xlfn.` / `_xlfn._xlws.` / `_xlpm.` prefixer!
  * Skips double-quoted `"..."` string literals and single-quoted `'...'` sheet names so
- * formulas like `="IFS(foo)"` or `='SWITCH(1)'!A1` are NEVER corrupted!
+ * formulas like `="IFS(foo)"` or `='SWITCH(1)'!A1` are NEVER corrupted, AND prefixes
+ * bound `LET(...)` parameter names with `[MS-XLSX] _xlpm.` (`_xlfn.LET(_xlpm.x,1,_xlpm.x)`)!
  */
 export function prefixOoxmlFutureFunctions(formulaBody: string): string {
-  let out = "";
-  let i = 0;
-  while (i < formulaBody.length) {
-    const ch = formulaBody[i]!;
-    // Preserve double-quoted string literals verbatim
-    if (ch === '"') {
-      out += ch;
-      i++;
-      while (i < formulaBody.length) {
-        out += formulaBody[i]!;
-        if (formulaBody[i] === '"') {
-          if (formulaBody[i + 1] === '"') {
-            out += '"';
-            i += 2;
-            continue;
+  const rewriteScoped = (src: string, boundParams: ReadonlySet<string>): string => {
+    let out = "";
+    let i = 0;
+    while (i < src.length) {
+      const ch = src[i]!;
+      if (ch === '"') {
+        out += ch;
+        i++;
+        while (i < src.length) {
+          out += src[i]!;
+          if (src[i] === '"') {
+            if (src[i + 1] === '"') {
+              out += '"';
+              i += 2;
+              continue;
+            }
+            i++;
+            break;
           }
           i++;
-          break;
         }
-        i++;
-      }
-      continue;
-    }
-    // Preserve single-quoted sheet names verbatim
-    if (ch === "'") {
-      out += ch;
-      i++;
-      while (i < formulaBody.length) {
-        out += formulaBody[i]!;
-        if (formulaBody[i] === "'") {
-          if (formulaBody[i + 1] === "'") {
-            out += "'";
-            i += 2;
-            continue;
-          }
-          i++;
-          break;
-        }
-        i++;
-      }
-      continue;
-    }
-
-    const prev = i > 0 ? formulaBody[i - 1]! : "";
-    if (!/[A-Za-z0-9_.]/.test(prev) && /[A-Za-z_]/.test(ch)) {
-      const m = /^([A-Za-z_][A-Za-z0-9_.]*)(\s*\()/.exec(formulaBody.slice(i));
-      if (m) {
-        const ident = m[1]!;
-        const paren = m[2]!;
-        const up = ident.toUpperCase();
-        if (XLFN_FUTURE_FNS.has(up)) {
-          out += `_xlfn.${up}${paren}`;
-          i += m[0].length;
-          continue;
-        }
-        if (XLWS_FUTURE_FNS.has(up)) {
-          out += `_xlfn._xlws.${up}${paren}`;
-          i += m[0].length;
-          continue;
-        }
-        out += m[0];
-        i += m[0].length;
         continue;
       }
-    }
+      if (ch === "'") {
+        out += ch;
+        i++;
+        while (i < src.length) {
+          out += src[i]!;
+          if (src[i] === "'") {
+            if (src[i + 1] === "'") {
+              out += "'";
+              i += 2;
+              continue;
+            }
+            i++;
+            break;
+          }
+          i++;
+        }
+        continue;
+      }
 
-    out += ch;
+      const prev = i > 0 ? src[i - 1]! : "";
+      if (!/[A-Za-z0-9_.]/.test(prev) && /[A-Za-z_]/.test(ch)) {
+        const fnMatch = /^([A-Za-z_][A-Za-z0-9_.]*)(\s*\()/.exec(src.slice(i));
+        if (fnMatch) {
+          const ident = fnMatch[1]!;
+          const paren = fnMatch[2]!;
+          const up = ident.toUpperCase();
+          // RT24-16: Rewrite LET(...) argument list with `_xlpm.` on bound variable declarations & references!
+          if (up === "LET") {
+            const openPos = i + fnMatch[0].length - 1;
+            const argsAndEnd = splitTopLevelArgs(src, openPos);
+            if (argsAndEnd && argsAndEnd.args.length >= 3 && argsAndEnd.args.length % 2 === 1) {
+              const scopeParams = new Set(boundParams);
+              const rewrittenArgs: string[] = [];
+              for (let aIdx = 0; aIdx < argsAndEnd.args.length; aIdx++) {
+                const rawArg = argsAndEnd.args[aIdx]!;
+                if (aIdx < argsAndEnd.args.length - 1 && aIdx % 2 === 0) {
+                  const trimmed = rawArg.trim();
+                  if (/^[A-Za-z_][A-Za-z0-9_.]*$/.test(trimmed)) {
+                    const bare = trimmed.replace(/^_xlpm\./i, "");
+                    scopeParams.add(bare.toLowerCase());
+                    rewrittenArgs.push(rawArg.replace(trimmed, `_xlpm.${bare}`));
+                  } else {
+                    rewrittenArgs.push(rewriteScoped(rawArg, scopeParams));
+                  }
+                } else {
+                  rewrittenArgs.push(rewriteScoped(rawArg, scopeParams));
+                }
+              }
+              out += `_xlfn.LET(${rewrittenArgs.join(",")})`;
+              i = argsAndEnd.closePos + 1;
+              continue;
+            }
+          }
+          if (XLFN_FUTURE_FNS.has(up)) {
+            out += `_xlfn.${up}${paren}`;
+            i += fnMatch[0].length;
+            continue;
+          }
+          if (XLWS_FUTURE_FNS.has(up)) {
+            out += `_xlfn._xlws.${up}${paren}`;
+            i += fnMatch[0].length;
+            continue;
+          }
+          out += fnMatch[0];
+          i += fnMatch[0].length;
+          continue;
+        }
+        // Check bare identifier against active LET `_xlpm.` bindings (skip sheet prefixes ending with `!`)
+        if (boundParams.size > 0) {
+          const idMatch = /^([A-Za-z_][A-Za-z0-9_.]*)/.exec(src.slice(i));
+          if (idMatch) {
+            const word = idMatch[1]!;
+            const nextCh = src[i + word.length] ?? "";
+            if (nextCh !== "!" && boundParams.has(word.toLowerCase())) {
+              out += `_xlpm.${word}`;
+              i += word.length;
+              continue;
+            }
+            out += word;
+            i += word.length;
+            continue;
+          }
+        }
+      }
+
+      out += ch;
+      i++;
+    }
+    return out;
+  };
+
+  return rewriteScoped(formulaBody, new Set());
+}
+
+function splitTopLevelArgs(src: string, openParenIdx: number): { args: string[]; closePos: number } | null {
+  const args: string[] = [];
+  let depth = 1;
+  let argStart = openParenIdx + 1;
+  let i = openParenIdx + 1;
+  while (i < src.length) {
+    const ch = src[i]!;
+    if (ch === '"' || ch === "'") {
+      const q = ch;
+      i++;
+      while (i < src.length) {
+        if (src[i] === q) {
+          if (src[i + 1] === q) {
+            i += 2;
+            continue;
+          }
+          i++;
+          break;
+        }
+        i++;
+      }
+      continue;
+    }
+    if (ch === "(") depth++;
+    else if (ch === ")") {
+      depth--;
+      if (depth === 0) {
+        args.push(src.slice(argStart, i));
+        return { args, closePos: i };
+      }
+    } else if (ch === "," && depth === 1) {
+      args.push(src.slice(argStart, i));
+      argStart = i + 1;
+    }
     i++;
   }
-  return out;
+  return null;
 }
 
 function buildWorksheetXmlFromRows(rows: SimpleSheetInput["rows"]): string {
@@ -1671,5 +1779,74 @@ export function exportDebtScheduleAuditXlsx(
   return buildCleanXlsxBytes([
     { name: "_Crossfoot_Debt_Audit", rows: auditRows },
     { name: "_Crossfoot_Debt_Tranches", rows: trancheRows },
+  ]);
+}
+
+/** v3.4.0: Export M&A Purchase Price Allocation (ASC 805 PPA) & EPS Accretion/Dilution Audit `.xlsx` with live `=COUNTIF` checks! */
+export function exportMergerAuditXlsx(
+  report: MergerAuditReport,
+  engagement?: EngagementMetadata,
+): Uint8Array {
+  const clip = (s: string) => (s.length > 32000 ? `${s.slice(0, 31997)}...` : s);
+  const checkRows: SimpleSheetInput["rows"] = report.checks.map((c) => [
+    clip(c.id),
+    clip(c.kind),
+    clip(c.title),
+    clip(c.formattedExpected ?? "—"),
+    clip(c.formattedActual ?? "—"),
+    c.status,
+    clip(c.refs.map((r) => `${r.sheet}!${r.address}`).join(", ")),
+    clip(c.detail),
+  ]);
+  const lastCheckRow = 4 + checkRows.length;
+
+  const auditRows: SimpleSheetInput["rows"] = [
+    [
+      "Crossfoot M&A PPA (ASC 805) & EPS Accretion/Dilution Audit",
+      clip(engagement?.clientName ?? report.sourceName),
+      clip(report.sheetEvaluated ?? "Merger Model"),
+      report.currency,
+      report.overallStatus,
+      report.evaluatedAtIso,
+    ],
+    [
+      "Passed Checks",
+      lastCheckRow >= 5 ? { formula: `=COUNTIF(F5:F${lastCheckRow},"PASS")`, cachedValue: report.passCount } : 0,
+      "Warnings",
+      lastCheckRow >= 5 ? { formula: `=COUNTIF(F5:F${lastCheckRow},"WARNING")`, cachedValue: report.warningCount } : 0,
+      "Failed Checks",
+      lastCheckRow >= 5 ? { formula: `=COUNTIF(F5:F${lastCheckRow},"FAIL")`, cachedValue: report.failCount } : 0,
+    ],
+    [],
+    ["ID", "Kind", "Check", "Expected", "Actual", "Status", "Cells", "Detail"],
+    ...checkRows,
+    ...(report.warnings.length > 0 ? [[], ["Warnings"], ...report.warnings.map((w) => [clip(w)])] : []),
+  ];
+
+  const m = report.metrics;
+  const summaryRows: SimpleSheetInput["rows"] = [
+    ["M&A Deal Summary & ASC 805 PPA", clip(engagement?.clientName ?? report.sourceName), report.currency],
+    [],
+    ["Metric", "Value"],
+    ["Purchase Equity Value", m.purchaseEquityValue ?? null],
+    ["Total Sources", m.totalSources ?? null],
+    ["Total Uses", m.totalUses ?? null],
+    ["Cash Consideration", m.cashConsideration ?? null],
+    ["Stock Consideration", m.stockConsideration ?? null],
+    ["New DTL Created (ASC 805-740)", m.newDtlCreated ?? null],
+    ["New Goodwill Created (ASC 805)", m.newGoodwillCreated ?? null],
+    ["Stock Exchange Ratio", m.exchangeRatio ?? null],
+    ["New Acquirer Shares Issued", m.newSharesIssued ?? null],
+    ["Pro Forma Diluted Shares", m.proFormaShares ?? null],
+    ["Standalone Acquirer EPS", m.standaloneEps ?? null],
+    ["Pro Forma Combined EPS", m.proFormaEps ?? null],
+    ["EPS Accretion / (Dilution) ($)", m.accretionDollars ?? null],
+    ["EPS Accretion / (Dilution) (%)", m.accretionPct !== undefined ? { value: m.accretionPct, styleIdx: 2 } : null],
+    ["Deal Verdict", m.verdictLabel ?? "—"],
+  ];
+
+  return buildCleanXlsxBytes([
+    { name: "_Crossfoot_Merger_Audit", rows: auditRows },
+    { name: "_Crossfoot_PPA_Summary", rows: summaryRows },
   ]);
 }

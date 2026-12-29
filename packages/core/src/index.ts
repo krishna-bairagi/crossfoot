@@ -20,4 +20,5 @@ export * from "./fx.ts";
 export * from "./saasCohort.ts";
 export * from "./capTable.ts";
 export * from "./debtSchedule.ts";
+export * from "./mergerAudit.ts";
 export * from "./dealRoom.ts";

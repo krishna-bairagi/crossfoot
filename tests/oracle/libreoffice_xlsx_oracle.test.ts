@@ -536,6 +536,15 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
             ["FINDB_ASCII", { formula: '=FINDB("IT","EBITDA")' }],
             ["SEARCHB_ASCII", { formula: '=SEARCHB("it","EBITDA")' }],
             ["REPLACEB_ASCII", { formula: '=REPLACEB("FY2024",5,2,"25")' }],
+            // v3.4.0: +8 Live LibreOffice Calc rows (443 -> 451 live rows across 433 institutional functions — SMASHED 450 LIVE ROWS!)
+            ["ENCODEURL_STD", { formula: '=ENCODEURL("Crossfoot & Co/2025")' }],
+            ["MODE_MULT_1", { formula: "=INDEX(MODE.MULT(10,20,20,30,30,40),1,1)" }],
+            ["MODE_MULT_2", { formula: "=INDEX(MODE.MULT(10,20,20,30,30,40),2,1)" }],
+            ["INFO_RECALC", { formula: '=INFO("recalc")' }],
+            ["LINEST_DF", { formula: "=INDEX(LINEST(Data!C2:C5,Data!D2:D5,TRUE,TRUE),4,2)" }],
+            ["LINEST_SSREG", { formula: "=INDEX(LINEST(Data!C2:C5,Data!D2:D5,TRUE,TRUE),5,1)" }],
+            ["LINEST_SSRES", { formula: "=INDEX(LINEST(Data!C2:C5,Data!D2:D5,TRUE,TRUE),5,2)" }],
+            ["MMULT_IDENT", { formula: "=SUM(MMULT(Data!M1:N2,MINVERSE(Data!M1:N2)))" }],
           ],
         },
       ]);
@@ -1032,6 +1041,15 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
         442: 3, // FINDB("IT", "EBITDA")
         443: 3, // SEARCHB("it", "EBITDA")
         444: "FY2025", // REPLACEB("FY2024", 5, 2, "25")
+        // v3.4.0: +8 Live LibreOffice Calc rows (443 -> 451 live rows — SMASHED 450 LIVE CALC ROWS!)
+        445: "Crossfoot%20%26%20Co%2F2025", // ENCODEURL
+        446: 20, // MODE.MULT 1st mode
+        447: 30, // MODE.MULT 2nd tied mode
+        448: "Automatic", // INFO("recalc")
+        449: 2, // LINEST df = n - 2 = 2
+        450: 200000, // LINEST SS_reg = (-200)^2 * 5 = 200000
+        451: 135000, // LINEST SS_resid = 335000 - 200000 = 135000
+        452: 2, // Trace(M * M^-1) = 2
       };
 
       const parsedLocal = await parseXlsxBytes(rawBytes, "local.xlsx");

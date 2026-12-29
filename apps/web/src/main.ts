@@ -26,6 +26,7 @@ import {
   buildForensicMemoMarkdown,
   buildFxAuditMemoMarkdown,
   buildKpiBenchmarkMarkdown,
+  buildMergerAuditMemoMarkdown,
   buildModelAuditMarkdown,
   buildModelDiffMarkdown,
   buildOfflineReviewerHtml,
@@ -61,6 +62,7 @@ import {
   runExecutiveDiligenceSuite,
   runForensicAudit,
   runFxTranslationAudit,
+  runMergerModelAudit,
   runSaasCohortAudit,
   runThreeStatementModelAudit,
   runValuationAudit,
@@ -79,6 +81,7 @@ import {
   type IxbrlParseResult,
   type KpiBenchmarkReport,
   type MappingRecipe,
+  type MergerAuditReport,
   type ModelDiffReport,
   type PdfBBox,
   type PdfDiffReport,
@@ -106,6 +109,7 @@ import {
   exportForensicReportXlsx,
   exportFxTranslationAuditXlsx,
   exportKpiBenchmarkXlsx,
+  exportMergerAuditXlsx,
   exportModelAuditXlsx,
   exportModelDiffXlsx,
   exportPdfDiffXlsx,
@@ -223,6 +227,7 @@ interface StudioState {
   saasReport: SaasCohortAuditReport | null;
   capTableReport: CapTableAuditReport | null;
   debtScheduleReport: DebtScheduleAuditReport | null;
+  mergerReport: MergerAuditReport | null;
   dealRoomReport: DealRoomDiligenceReport | null;
   activeExcelRiskKind: string | null;
   excelRiskCursor: number;
@@ -280,6 +285,7 @@ const state: StudioState = {
   saasReport: null,
   capTableReport: null,
   debtScheduleReport: null,
+  mergerReport: null,
   dealRoomReport: null,
   activeExcelRiskKind: null,
   excelRiskCursor: 0,
@@ -1385,6 +1391,12 @@ function recomputeReportAndRender(): void {
     recomputeAndRenderDebtPanel();
   } else {
     state.debtScheduleReport = null;
+  }
+  const mergerPanel = document.getElementById("merger-panel");
+  if (mergerPanel && !mergerPanel.classList.contains("hidden")) {
+    recomputeAndRenderMergerPanel();
+  } else {
+    state.mergerReport = null;
   }
   const drPanel = document.getElementById("dealroom-panel");
   if (drPanel && !drPanel.classList.contains("hidden")) {
@@ -4124,6 +4136,7 @@ function wireEvents(): void {
   wireSaasPanelEvents();
   wireCapTablePanelEvents();
   wireDebtPanelEvents();
+  wireMergerPanelEvents();
   wireDealRoomPanelEvents();
   wireManualSnipDrag();
 }
@@ -4143,6 +4156,7 @@ function resetSensitivityAndRiskUi(): void {
   state.saasReport = null;
   state.capTableReport = null;
   state.debtScheduleReport = null;
+  state.mergerReport = null;
   state.dealRoomReport = null;
   lastSensWorkbookFileName = "";
   const sensPanel = document.getElementById("sensitivity-panel");
@@ -4182,6 +4196,8 @@ function resetSensitivityAndRiskUi(): void {
   document.getElementById("open-captable-btn")?.setAttribute("aria-expanded", "false");
   document.getElementById("debt-panel")?.classList.add("hidden");
   document.getElementById("open-debt-btn")?.setAttribute("aria-expanded", "false");
+  document.getElementById("merger-panel")?.classList.add("hidden");
+  document.getElementById("open-merger-btn")?.setAttribute("aria-expanded", "false");
   document.getElementById("dealroom-panel")?.classList.add("hidden");
   document.getElementById("open-dealroom-btn")?.setAttribute("aria-expanded", "false");
   clearSensitivityOutputsDom();
@@ -6654,6 +6670,178 @@ function wireDebtPanelEvents(): void {
       }, 2000);
     } catch {
       showErrorBanner("Clipboard write blocked by browser — download Debt Audit .xlsx instead.");
+    }
+  });
+}
+
+// ── v3.4.0: Interactive M&A PPA (ASC 805 Goodwill & DTL) & Accretion/Dilution Audit Drawer (ZERO innerHTML!) ──
+function recomputeAndRenderMergerPanel(): void {
+  if (!state.pdfModel && !state.xlsxModel) return;
+  const matDollars = Number(state.materialityMicro) / Number(DECIMAL_SCALE);
+  const report = runMergerModelAudit(
+    { xlsxModel: state.xlsxModel ?? undefined, pdfModel: state.pdfModel ?? undefined },
+    { materiality: state.materialityMicro > 0n ? matDollars : undefined },
+  );
+  state.mergerReport = report;
+
+  const summaryEl = document.getElementById("merger-summary");
+  const grid = document.getElementById("merger-summary-grid");
+  const tbody = document.getElementById("merger-checks-tbody");
+  const expBtn = document.getElementById("merger-export-xlsx-btn") as HTMLButtonElement | null;
+  const copyBtn = document.getElementById("merger-copy-md-btn") as HTMLButtonElement | null;
+  if (expBtn) expBtn.disabled = report.overallStatus === "INCOMPLETE";
+  if (copyBtn) copyBtn.disabled = report.overallStatus === "INCOMPLETE";
+
+  if (summaryEl) {
+    summaryEl.textContent =
+      report.overallStatus === "INCOMPLETE"
+        ? report.warnings[0] ?? "Load an M&A Sources & Uses, ASC 805 PPA, or Accretion/Dilution workbook."
+        : `${report.currency} · ${report.overallStatus}${report.metrics.verdictLabel ? ` · ${report.metrics.verdictLabel}` : ""} · ${report.passCount} Pass · ${report.warningCount} Warn · ${report.failCount} Fail`;
+  }
+
+  if (grid) {
+    clearChildren(grid);
+    const sym = report.currency === "EUR" ? "€" : report.currency === "GBP" ? "£" : "$";
+    const fmtM = (v?: number) => (v === undefined ? "—" : `${v < 0 ? "-" : ""}${sym}${Math.round(Math.abs(v)).toLocaleString("en-US")}`);
+    // RT24-20: Place minus sign BEFORE currency symbol (-$2.00, not $-2.00)!
+    const fmtPs = (v?: number) => (v === undefined ? "—" : `${v < 0 ? "-" : ""}${sym}${Math.abs(v).toFixed(2)}`);
+    const m = report.metrics;
+    const cards: Array<{ name: string; status: "PASS" | "BREACH" | "AMBIGUOUS_ROUNDING"; badge: string; lines: string[] }> = [];
+    if (m.purchaseEquityValue !== undefined || m.newGoodwillCreated !== undefined || report.checks.some((c) => c.kind === "MERGER_EVAL_ERROR")) {
+      // RT24-17: Include PURCHASE_PRICE_MIX & MERGER_EVAL_ERROR in PPA failure AND surface WARNING as AMBER REVIEW!
+      const ppaKinds = new Set(["ASC805_GOODWILL_PROOF", "ASC805_DTL_CREATION", "SOURCES_USES_BALANCE", "PURCHASE_PRICE_MIX", "MERGER_EVAL_ERROR"]);
+      const ppaFail = report.checks.some((c) => ppaKinds.has(c.kind) && c.status === "FAIL");
+      const ppaWarn = !ppaFail && report.checks.some((c) => ppaKinds.has(c.kind) && c.status === "WARNING");
+      cards.push({
+        name: "ASC 805 PPA & Goodwill",
+        status: ppaFail ? "BREACH" : ppaWarn ? "AMBIGUOUS_ROUNDING" : "PASS",
+        badge: ppaFail ? "BREAK" : ppaWarn ? "REVIEW" : "TIED",
+        lines: [
+          `Purchase Equity: ${fmtM(m.purchaseEquityValue)}`,
+          `New DTL Created: ${fmtM(m.newDtlCreated)}`,
+          `New Goodwill: ${fmtM(m.newGoodwillCreated)}`,
+        ],
+      });
+    }
+    if (m.standaloneEps !== undefined || m.proFormaEps !== undefined) {
+      const epsKinds = new Set(["EPS_ACCRETION_DILUTION", "PRO_FORMA_NET_INCOME", "EXCHANGE_RATIO_SHARES", "MERGER_EVAL_ERROR"]);
+      const epsFail = report.checks.some((c) => epsKinds.has(c.kind) && c.status === "FAIL");
+      const epsWarn = !epsFail && report.checks.some((c) => epsKinds.has(c.kind) && c.status === "WARNING");
+      cards.push({
+        name: "Pro Forma EPS & Accretion",
+        status: epsFail ? "BREACH" : epsWarn ? "AMBIGUOUS_ROUNDING" : "PASS",
+        badge: epsFail ? "BREAK" : epsWarn ? "REVIEW" : m.verdictLabel ?? "TIED",
+        lines: [
+          `Standalone EPS: ${fmtPs(m.standaloneEps)}`,
+          `Pro Forma EPS: ${fmtPs(m.proFormaEps)}`,
+          `Accretion / (Dilution): ${m.accretionPct !== undefined ? `${(m.accretionPct * 100).toFixed(2)}%` : "—"}`,
+        ],
+      });
+    }
+    for (const c of cards) {
+      const card = el("div", `cov-card cov-${c.status}`);
+      const head = el("div", "cov-card-head");
+      head.appendChild(el("span", "cov-name", c.name));
+      const pillClass =
+        c.status === "BREACH"
+          ? "sev-pill sev-pill-RED"
+          : c.status === "AMBIGUOUS_ROUNDING"
+            ? "sev-pill sev-pill-AMBER"
+            : "sev-pill sev-pill-GREEN";
+      head.appendChild(el("span", pillClass, c.badge));
+      card.appendChild(head);
+      for (const l of c.lines) card.appendChild(el("div", "cov-detail mono-sm", l));
+      grid.appendChild(card);
+    }
+    for (const w of report.warnings) grid.appendChild(el("div", "rollover-item", `⚠ ${w}`));
+  }
+
+  if (tbody) {
+    clearChildren(tbody);
+    if (report.checks.length === 0) {
+      const tr = el("tr");
+      const td = el("td", "mono-sm", "No M&A PPA (ASC 805) or EPS Accretion/Dilution checks triggered for this workbook.");
+      td.colSpan = 6;
+      tr.appendChild(td);
+      tbody.appendChild(tr);
+      return;
+    }
+    for (const c of report.checks) {
+      const tr = el("tr");
+      tr.appendChild(el("td", "mono-sm", c.id));
+      const titleTd = el("td");
+      titleTd.appendChild(el("strong", undefined, c.title));
+      titleTd.appendChild(el("div", "mono-sm", c.detail));
+      tr.appendChild(titleTd);
+      tr.appendChild(el("td", "mono-sm", c.formattedExpected ?? "—"));
+      tr.appendChild(el("td", "mono-sm", c.formattedActual ?? "—"));
+      const refsTd = el("td", "mono-sm");
+      if (c.refs.length === 0) {
+        refsTd.textContent = "—";
+      } else {
+        for (const r of c.refs) {
+          const btn = el("button", "mini-btn", `${r.sheet}!${r.address}`);
+          btn.type = "button";
+          btn.addEventListener("click", () => jumpToWorkbookCell(r.sheet, r.address));
+          refsTd.appendChild(btn);
+        }
+      }
+      tr.appendChild(refsTd);
+      const pillCls =
+        c.status === "FAIL" ? "sev-pill sev-pill-RED" : c.status === "WARNING" ? "sev-pill sev-pill-AMBER" : "sev-pill sev-pill-GREEN";
+      const stTd = el("td");
+      stTd.appendChild(el("span", pillCls, c.status));
+      tr.appendChild(stTd);
+      tbody.appendChild(tr);
+    }
+  }
+}
+
+function wireMergerPanelEvents(): void {
+  const openBtn = document.getElementById("open-merger-btn");
+  const closeBtn = document.getElementById("close-merger-btn");
+  const panel = document.getElementById("merger-panel");
+  const exportXlsxBtn = document.getElementById("merger-export-xlsx-btn");
+  const copyMdBtn = document.getElementById("merger-copy-md-btn");
+
+  openBtn?.addEventListener("click", () => {
+    if (!panel || (!state.pdfModel && !state.xlsxModel)) return;
+    panel.classList.remove("hidden");
+    openBtn.setAttribute("aria-expanded", "true");
+    recomputeAndRenderMergerPanel();
+    panel.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  });
+  closeBtn?.addEventListener("click", () => {
+    panel?.classList.add("hidden");
+    openBtn?.setAttribute("aria-expanded", "false");
+  });
+  exportXlsxBtn?.addEventListener("click", () => {
+    if (!state.mergerReport) recomputeAndRenderMergerPanel();
+    if (!state.mergerReport) return;
+    try {
+      const bytes = exportMergerAuditXlsx(state.mergerReport, state.engagement);
+      const base = state.mergerReport.sourceName.replace(/[^A-Za-z0-9._-]+/g, "_").slice(0, 48);
+      triggerDownload(
+        bytes,
+        `Crossfoot_MergerPPA_${base}.xlsx`,
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      );
+    } catch (err) {
+      showErrorBanner(`M&A Audit .xlsx export failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  });
+  copyMdBtn?.addEventListener("click", async () => {
+    if (!state.mergerReport) recomputeAndRenderMergerPanel();
+    if (!state.mergerReport) return;
+    const md = buildMergerAuditMemoMarkdown(state.mergerReport, state.engagement);
+    try {
+      await navigator.clipboard.writeText(md);
+      copyMdBtn.textContent = "Copied Memo ✓";
+      setTimeout(() => {
+        copyMdBtn.textContent = "Copy M&A Memo";
+      }, 2000);
+    } catch {
+      showErrorBanner("Clipboard write blocked by browser — download M&A Audit .xlsx instead.");
     }
   });
 }

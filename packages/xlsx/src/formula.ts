@@ -230,6 +230,8 @@ export interface EvalContext {
   /** Internal RT23-01 recursion & circular defined-name guard */
   _activeNames?: Set<string>;
   _refDepth?: number;
+  /** v3.4.0: Lexical variable bindings for Excel 365 `LET(...)` */
+  _letBindings?: Map<string, EvalResult>;
 }
 
 type TokKind = "NUM" | "STR" | "BOOL" | "ERR" | "IDENT" | "REF" | "OP" | "LPAREN" | "RPAREN" | "COMMA" | "COLON" | "EOF";
@@ -705,6 +707,11 @@ function collectRangeCells(
   const single = evaluateAst(node, ctx);
   if (single.status !== "OK") return { status: single.status, values: [], errorCode: single.errorCode, reason: single.reason };
   if (single.matrix) {
+    // RT24-03: Propagate any embedded matrixErrors (e.g. #N/A pads from VSTACK/HSTACK/WRAPROWS/EXPAND/TEXTSPLIT)!
+    if (single.matrixErrors) {
+      const firstErr = Object.values(single.matrixErrors)[0];
+      if (firstErr) return { status: "ERROR", values: [], errorCode: firstErr };
+    }
     const flat: EvalScalar[] = [];
     for (const row of single.matrix) {
       for (const v of row) flat.push(v ?? null);
@@ -717,6 +724,7 @@ function collectRangeCells(
 function getRangeMatrix(
   node: ExprNode,
   ctx: EvalContext,
+  opts?: { allowErrors?: boolean },
 ): {
   status: "OK" | "UNSUPPORTED" | "ERROR";
   matrix: EvalScalar[][];
@@ -724,16 +732,27 @@ function getRangeMatrix(
   errorCode?: string;
   reason?: string;
 } {
+  const allowErrs = Boolean(opts?.allowErrors);
   const refNode = resolveAstToRefNode(node, ctx);
   if (!refNode) {
     const s = evaluateAst(node, ctx);
-    if (s.status !== "OK") return { status: s.status, matrix: [], errorCode: s.errorCode, reason: s.reason };
+    if (s.status !== "OK") {
+      if (allowErrs && s.status === "ERROR") {
+        return { status: "OK", matrix: [[null]], matrixErrors: { "0,0": s.errorCode ?? "#VALUE!" } };
+      }
+      return { status: s.status, matrix: [], errorCode: s.errorCode, reason: s.reason };
+    }
     if (s.matrix) return { status: "OK", matrix: s.matrix, matrixErrors: s.matrixErrors };
     return { status: "OK", matrix: [[s.value ?? null]] };
   }
   if (refNode.kind === "ref") {
     const res = ctx.getCellValue(refNode.ref.sheet ?? ctx.currentSheet, refNode.ref.col, refNode.ref.row);
-    if (res.status !== "OK") return { status: res.status, matrix: [], errorCode: res.errorCode, reason: res.reason };
+    if (res.status !== "OK") {
+      if (allowErrs && res.status === "ERROR") {
+        return { status: "OK", matrix: [[null]], matrixErrors: { "0,0": res.errorCode ?? "#VALUE!" } };
+      }
+      return { status: res.status, matrix: [], errorCode: res.errorCode, reason: res.reason };
+    }
     return { status: "OK", matrix: [[res.value ?? null]] };
   }
   const sheet = refNode.start.sheet ?? ctx.currentSheet;
@@ -745,16 +764,28 @@ function getRangeMatrix(
     return { status: "UNSUPPORTED", matrix: [], reason: "Matrix range exceeded cap." };
   }
   const matrix: EvalScalar[][] = [];
+  const matrixErrors: Record<string, string> = {};
   for (let r = r1; r <= r2; r++) {
     const rowVals: EvalScalar[] = [];
     for (let c = c1; c <= c2; c++) {
       const res = ctx.getCellValue(sheet, c, r);
-      if (res.status !== "OK") return { status: res.status, matrix: [], errorCode: res.errorCode, reason: res.reason };
+      if (res.status !== "OK") {
+        if (allowErrs && res.status === "ERROR") {
+          matrixErrors[`${r - r1},${c - c1}`] = res.errorCode ?? "#VALUE!";
+          rowVals.push(null);
+          continue;
+        }
+        return { status: res.status, matrix: [], errorCode: res.errorCode, reason: res.reason };
+      }
       rowVals.push(res.value ?? null);
     }
     matrix.push(rowVals);
   }
-  return { status: "OK", matrix };
+  return {
+    status: "OK",
+    matrix,
+    matrixErrors: Object.keys(matrixErrors).length > 0 ? matrixErrors : undefined,
+  };
 }
 
 export function evaluateAst(node: ExprNode, ctx: EvalContext): EvalResult {
@@ -772,7 +803,10 @@ export function evaluateAst(node: ExprNode, ctx: EvalContext): EvalResult {
     case "ref":
       return ctx.getCellValue(node.ref.sheet ?? ctx.currentSheet, node.ref.col, node.ref.row);
     case "name": {
-      const nameKey = node.name.toLowerCase();
+      const rawName = node.name.replace(/^_xlpm\./i, "");
+      const nameKey = rawName.toLowerCase();
+      const letBound = ctx._letBindings?.get(nameKey);
+      if (letBound) return letBound;
       if ((ctx._refDepth ?? 0) >= 16 || ctx._activeNames?.has(nameKey)) {
         return { status: "ERROR", errorCode: "#REF!", reason: `Circular defined name '${node.name}'.` };
       }
@@ -9361,6 +9395,862 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       const newTxt = toExcelText(nRes.value);
       return { status: "OK", value: replaceUtf8Bytes(oldTxt, startB, countB, newTxt) };
     }
+    // --- v3.4.0: +25 Excel 365 Dynamic-Array, LET, Text, Statistical & Info Functions (408 -> 433!) ---
+    // LET, TEXTBEFORE, TEXTAFTER, TEXTSPLIT, VALUETOTEXT, ARRAYTOTEXT, SEQUENCE, VSTACK, HSTACK,
+    // TAKE, DROP, TOCOL, TOROW, CHOOSEROWS, CHOOSECOLS, WRAPROWS, WRAPCOLS, EXPAND, SORTBY,
+    // PERCENTOF, ENCODEURL, MODE.MULT, INFO, TODAY, NOW!
+    case "LET": {
+      if (args.length < 3 || args.length % 2 === 0) return { status: "ERROR", errorCode: "#VALUE!" };
+      if ((ctx._refDepth ?? 0) >= 16) return { status: "ERROR", errorCode: "#REF!", reason: "LET nesting depth exceeded." };
+      const bindings = new Map<string, EvalResult>(ctx._letBindings ?? []);
+      const declaredInThisLet = new Set<string>();
+      const letCtx: EvalContext = { ...ctx, _letBindings: bindings, _refDepth: (ctx._refDepth ?? 0) + 1 };
+      for (let i = 0; i < args.length - 1; i += 2) {
+        const nameNode = args[i]!;
+        const valNode = args[i + 1]!;
+        if (nameNode.kind !== "name") return { status: "ERROR", errorCode: "#NAME?" };
+        if (valNode.kind === "empty_arg") return { status: "ERROR", errorCode: "#VALUE!" };
+        const cleanName = nameNode.name.replace(/^_xlpm\./i, "").toLowerCase();
+        // RT24-14: Excel 365 disallows duplicate variable names in the same LET() call!
+        if (declaredInThisLet.has(cleanName)) return { status: "ERROR", errorCode: "#VALUE!" };
+        declaredInThisLet.add(cleanName);
+        const refN = resolveAstToRefNode(valNode, letCtx, letCtx._refDepth);
+        if (refN) {
+          // RT24-14: Capture cell/range errors inside bindings instead of aborting early so IFERROR(x,99) & TOCOL(x,2) work!
+          if (refN.kind === "ref") {
+            const cellRes = ctx.getCellValue(refN.ref.sheet ?? ctx.currentSheet, refN.ref.col, refN.ref.row);
+            if (cellRes.status === "UNSUPPORTED") return cellRes;
+            bindings.set(cleanName, cellRes.status === "OK" ? { ...cellRes, refNode: refN } : cellRes);
+          } else {
+            const gm = getRangeMatrix(valNode, letCtx, { allowErrors: true });
+            if (gm.status === "UNSUPPORTED") return gm;
+            bindings.set(cleanName, {
+              status: "OK",
+              value: gm.matrix[0]?.[0] ?? null,
+              matrix: gm.matrix,
+              matrixErrors: gm.matrixErrors,
+              refNode: refN,
+            });
+          }
+        } else {
+          const ev = evaluateAst(valNode, letCtx);
+          if (ev.status === "UNSUPPORTED") return ev;
+          bindings.set(cleanName, ev);
+        }
+      }
+      return evaluateAst(args[args.length - 1]!, letCtx);
+    }
+    case "TEXTBEFORE":
+    case "TEXTAFTER": {
+      if (args.length < 2 || args.length > 6) return { status: "ERROR", errorCode: "#VALUE!" };
+      const tRes = evaluateAst(args[0]!, ctx);
+      if (tRes.status !== "OK") return tRes;
+      const dRes = evaluateAst(args[1]!, ctx);
+      if (dRes.status !== "OK") return dRes;
+      const text = toExcelText(tRes.value);
+      const delim = toExcelText(dRes.value);
+      let inst = 1;
+      if (args[2] && args[2].kind !== "empty_arg") {
+        const ir = evaluateAst(args[2]!, ctx);
+        if (ir.status !== "OK") return ir;
+        const n = toArithNum(ir.value);
+        if (Number.isNaN(n) || !Number.isFinite(n)) return { status: "ERROR", errorCode: "#VALUE!" };
+        inst = Math.trunc(n);
+      }
+      if (inst === 0) return { status: "ERROR", errorCode: "#VALUE!" };
+      let matchMode = 0; // 0 = case-sensitive, 1 = case-insensitive
+      if (args[3] && args[3].kind !== "empty_arg") {
+        const mr = evaluateAst(args[3]!, ctx);
+        if (mr.status !== "OK") return mr;
+        const n = toArithNum(mr.value);
+        if (Number.isNaN(n)) return { status: "ERROR", errorCode: "#VALUE!" };
+        matchMode = Math.trunc(n);
+      }
+      if (matchMode !== 0 && matchMode !== 1) return { status: "ERROR", errorCode: "#VALUE!" };
+      let matchEnd = 0;
+      if (args[4] && args[4].kind !== "empty_arg") {
+        const er = evaluateAst(args[4]!, ctx);
+        if (er.status !== "OK") return er;
+        const n = toArithNum(er.value);
+        if (Number.isNaN(n)) return { status: "ERROR", errorCode: "#VALUE!" };
+        matchEnd = Math.trunc(n);
+      }
+      if (matchEnd !== 0 && matchEnd !== 1) return { status: "ERROR", errorCode: "#VALUE!" };
+      const notFound = (): EvalResult => {
+        if (args[5] && args[5].kind !== "empty_arg") return evaluateAst(args[5]!, ctx);
+        return { status: "ERROR", errorCode: "#N/A" };
+      };
+      if (delim === "") {
+        return { status: "OK", value: fn === "TEXTBEFORE" ? (inst > 0 ? "" : text) : (inst > 0 ? text : "") };
+      }
+      const hay = matchMode === 1 ? text.toLowerCase() : text;
+      const ndl = matchMode === 1 ? delim.toLowerCase() : delim;
+      const positions: number[] = [];
+      let pos = 0;
+      while (pos <= hay.length) {
+        const idx = hay.indexOf(ndl, pos);
+        if (idx < 0) break;
+        positions.push(idx);
+        pos = idx + ndl.length;
+      }
+      const absInst = Math.abs(inst);
+      if (absInst > positions.length) {
+        if (matchEnd === 1 && absInst === positions.length + 1) {
+          return { status: "OK", value: fn === "TEXTBEFORE" ? (inst > 0 ? text : "") : (inst > 0 ? "" : text) };
+        }
+        return notFound();
+      }
+      const hitIdx = inst > 0 ? positions[absInst - 1]! : positions[positions.length - absInst]!;
+      return {
+        status: "OK",
+        value: fn === "TEXTBEFORE" ? text.slice(0, hitIdx) : text.slice(hitIdx + delim.length),
+      };
+    }
+    case "TEXTSPLIT": {
+      if (args.length < 2 || args.length > 6) return { status: "ERROR", errorCode: "#VALUE!" };
+      const tRes = evaluateAst(args[0]!, ctx);
+      if (tRes.status !== "OK") return tRes;
+      const text = toExcelText(tRes.value);
+      let colDelim: string | null = null;
+      if (args[1] && args[1].kind !== "empty_arg") {
+        const cd = evaluateAst(args[1]!, ctx);
+        if (cd.status !== "OK") return cd;
+        colDelim = toExcelText(cd.value);
+      }
+      let rowDelim: string | null = null;
+      if (args[2] && args[2].kind !== "empty_arg") {
+        const rd = evaluateAst(args[2]!, ctx);
+        if (rd.status !== "OK") return rd;
+        rowDelim = toExcelText(rd.value);
+      }
+      if (!colDelim && !rowDelim) return { status: "ERROR", errorCode: "#VALUE!" };
+      let ignoreEmpty = false;
+      if (args[3] && args[3].kind !== "empty_arg") {
+        const ie = evaluateAst(args[3]!, ctx);
+        if (ie.status !== "OK") return ie;
+        if (typeof ie.value === "boolean") ignoreEmpty = ie.value;
+        else {
+          const n = toArithNum(ie.value);
+          if (Number.isNaN(n)) return { status: "ERROR", errorCode: "#VALUE!" };
+          ignoreEmpty = n !== 0;
+        }
+      }
+      let matchMode = 0;
+      if (args[4] && args[4].kind !== "empty_arg") {
+        const mm = evaluateAst(args[4]!, ctx);
+        if (mm.status !== "OK") return mm;
+        const n = toArithNum(mm.value);
+        if (Number.isNaN(n)) return { status: "ERROR", errorCode: "#VALUE!" };
+        matchMode = Math.trunc(n);
+      }
+      if (matchMode !== 0 && matchMode !== 1) return { status: "ERROR", errorCode: "#VALUE!" };
+      const splitBy = (src: string, sep: string): string[] => {
+        if (!sep) return [src];
+        const parts: string[] = [];
+        const hay = matchMode === 1 ? src.toLowerCase() : src;
+        const ndl = matchMode === 1 ? sep.toLowerCase() : sep;
+        let start = 0;
+        while (true) {
+          const idx = hay.indexOf(ndl, start);
+          if (idx < 0) {
+            parts.push(src.slice(start));
+            break;
+          }
+          parts.push(src.slice(start, idx));
+          start = idx + sep.length;
+        }
+        return ignoreEmpty ? parts.filter((p) => p !== "") : parts;
+      };
+      const rawRows = rowDelim ? splitBy(text, rowDelim) : [text];
+      const splitRows = rawRows.map((r) => (colDelim ? splitBy(r, colDelim) : [r])).filter((r) => !ignoreEmpty || r.length > 0);
+      // RT24-15: When ignore_empty=TRUE yields 0 elements (e.g. TEXTSPLIT(",,,", ",", , TRUE)), Excel returns #CALC!!
+      const maxCols = splitRows.reduce((acc, r) => Math.max(acc, r.length), 0);
+      if (splitRows.length === 0 || maxCols === 0) {
+        return { status: "ERROR", errorCode: "#CALC!" };
+      }
+      // RT24-15: Evaluate pad_with lazily ONLY if ragged rows actually require padding!
+      const needsPad = splitRows.some((r) => r.length < maxCols);
+      let padWith: EvalScalar = null;
+      let padErrCode: string | null = null;
+      let hasCustomPad = false;
+      if (needsPad && args[5] && args[5].kind !== "empty_arg") {
+        const pw = evaluateAst(args[5]!, ctx);
+        if (pw.status === "UNSUPPORTED") return pw;
+        hasCustomPad = true;
+        if (pw.status === "ERROR") padErrCode = pw.errorCode ?? "#VALUE!";
+        else padWith = pw.value ?? null;
+      }
+      const matrixErrors: Record<string, string> = {};
+      const out: EvalScalar[][] = splitRows.map((r, rIdx) => {
+        const padded: EvalScalar[] = [...r];
+        while (padded.length < maxCols) {
+          if (hasCustomPad) {
+            if (padErrCode) {
+              matrixErrors[`${rIdx},${padded.length}`] = padErrCode;
+              padded.push(null);
+            } else {
+              padded.push(padWith);
+            }
+          } else {
+            matrixErrors[`${rIdx},${padded.length}`] = "#N/A";
+            padded.push(null);
+          }
+        }
+        return padded;
+      });
+      return {
+        status: "OK",
+        value: out[0]?.[0] ?? "",
+        matrix: out,
+        matrixErrors: Object.keys(matrixErrors).length > 0 ? matrixErrors : undefined,
+      };
+    }
+    case "VALUETOTEXT": {
+      if (args.length < 1 || args.length > 2) return { status: "ERROR", errorCode: "#VALUE!" };
+      let fmt = 0;
+      if (args[1] && args[1].kind !== "empty_arg") {
+        const fRes = evaluateAst(args[1]!, ctx);
+        if (fRes.status !== "OK") return fRes;
+        const n = toArithNum(fRes.value);
+        if (Number.isNaN(n)) return { status: "ERROR", errorCode: "#VALUE!" };
+        fmt = Math.trunc(n);
+      }
+      if (fmt !== 0 && fmt !== 1) return { status: "ERROR", errorCode: "#VALUE!" };
+      const vRes = evaluateAst(args[0]!, ctx);
+      if (vRes.status === "UNSUPPORTED") return vRes;
+      // RT24-19: Excel VALUETOTEXT(1/0) returns "#DIV/0!" text instead of propagating error!
+      if (vRes.status === "ERROR") return { status: "OK", value: vRes.errorCode ?? "#VALUE!" };
+      const v = vRes.value;
+      if (fmt === 1 && typeof v === "string") return { status: "OK", value: `"${v.replace(/"/g, '""')}"` };
+      return { status: "OK", value: toExcelText(v) };
+    }
+    case "ARRAYTOTEXT": {
+      if (args.length < 1 || args.length > 2) return { status: "ERROR", errorCode: "#VALUE!" };
+      let fmt = 0;
+      if (args[1] && args[1].kind !== "empty_arg") {
+        const fRes = evaluateAst(args[1]!, ctx);
+        if (fRes.status !== "OK") return fRes;
+        const n = toArithNum(fRes.value);
+        if (Number.isNaN(n)) return { status: "ERROR", errorCode: "#VALUE!" };
+        fmt = Math.trunc(n);
+      }
+      if (fmt !== 0 && fmt !== 1) return { status: "ERROR", errorCode: "#VALUE!" };
+      // RT24-13 & RT24-19: Preserve & render cell/matrix error codes as text inside ARRAYTOTEXT!
+      const gm = getRangeMatrix(args[0]!, ctx, { allowErrors: true });
+      if (gm.status !== "OK") return gm;
+      const cellStr = (r: number, c: number, v: EvalScalar | undefined, strict: boolean): string => {
+        const err = gm.matrixErrors?.[`${r},${c}`];
+        if (err) return err;
+        if (strict && typeof v === "string") return `"${v.replace(/"/g, '""')}"`;
+        return toExcelText(v);
+      };
+      if (fmt === 0) {
+        const flat: string[] = [];
+        for (let r = 0; r < gm.matrix.length; r++) {
+          for (let c = 0; c < gm.matrix[r]!.length; c++) flat.push(cellStr(r, c, gm.matrix[r]![c], false));
+        }
+        return { status: "OK", value: flat.join(", ") };
+      }
+      const rowStrs = gm.matrix.map((row, r) => row.map((v, c) => cellStr(r, c, v, true)).join(","));
+      return { status: "OK", value: `{${rowStrs.join(";")}}` };
+    }
+    case "SEQUENCE": {
+      if (args.length < 1 || args.length > 4) return { status: "ERROR", errorCode: "#VALUE!" };
+      const rRes = evaluateAst(args[0]!, ctx);
+      if (rRes.status !== "OK") return rRes;
+      if (typeof rRes.value === "boolean") return { status: "ERROR", errorCode: "#VALUE!" };
+      const rows = Math.trunc(toArithNum(rRes.value));
+      let cols = 1;
+      let start = 1;
+      let step = 1;
+      if (args[1] && args[1].kind !== "empty_arg") {
+        const cRes = evaluateAst(args[1]!, ctx);
+        if (cRes.status !== "OK") return cRes;
+        if (typeof cRes.value === "boolean") return { status: "ERROR", errorCode: "#VALUE!" };
+        cols = Math.trunc(toArithNum(cRes.value));
+      }
+      if (args[2] && args[2].kind !== "empty_arg") {
+        const sRes = evaluateAst(args[2]!, ctx);
+        if (sRes.status !== "OK") return sRes;
+        start = toArithNum(sRes.value);
+      }
+      if (args[3] && args[3].kind !== "empty_arg") {
+        const stRes = evaluateAst(args[3]!, ctx);
+        if (stRes.status !== "OK") return stRes;
+        step = toArithNum(stRes.value);
+      }
+      if ([rows, cols, start, step].some((x) => Number.isNaN(x) || !Number.isFinite(x))) {
+        return { status: "ERROR", errorCode: "#VALUE!" };
+      }
+      if (rows < 1 || cols < 1) return { status: "ERROR", errorCode: "#CALC!" };
+      if (rows * cols > MAX_RANGE_CELLS) {
+        return { status: "UNSUPPORTED", reason: `SEQUENCE(${rows}x${cols}) exceeds safety cell cap.` };
+      }
+      const out: EvalScalar[][] = [];
+      let idx = 0;
+      for (let r = 0; r < rows; r++) {
+        const row: EvalScalar[] = [];
+        for (let c = 0; c < cols; c++) {
+          row.push(start + idx * step);
+          idx++;
+        }
+        out.push(row);
+      }
+      return { status: "OK", value: out[0]![0]!, matrix: out };
+    }
+    case "VSTACK": {
+      if (args.length < 1) return { status: "ERROR", errorCode: "#VALUE!" };
+      const mats: Array<{ matrix: EvalScalar[][]; matrixErrors?: Record<string, string> }> = [];
+      let maxCols = 0;
+      for (const a of args) {
+        if (a.kind === "empty_arg") return { status: "ERROR", errorCode: "#VALUE!" };
+        const gm = getRangeMatrix(a, ctx, { allowErrors: true });
+        if (gm.status !== "OK") return gm;
+        mats.push({ matrix: gm.matrix, matrixErrors: gm.matrixErrors });
+        maxCols = Math.max(maxCols, gm.matrix[0]?.length ?? 0);
+      }
+      const out: EvalScalar[][] = [];
+      const matrixErrors: Record<string, string> = {};
+      for (const m of mats) {
+        for (let r = 0; r < m.matrix.length; r++) {
+          const row = m.matrix[r]!;
+          const rIdx = out.length;
+          const rCopy: EvalScalar[] = [...row];
+          // RT24-13: Preserve & remap input matrixErrors!
+          if (m.matrixErrors) {
+            for (let c = 0; c < row.length; c++) {
+              const e = m.matrixErrors[`${r},${c}`];
+              if (e) matrixErrors[`${rIdx},${c}`] = e;
+            }
+          }
+          while (rCopy.length < maxCols) {
+            matrixErrors[`${rIdx},${rCopy.length}`] = "#N/A";
+            rCopy.push(null);
+          }
+          out.push(rCopy);
+        }
+      }
+      return {
+        status: "OK",
+        value: out[0]?.[0] ?? null,
+        matrix: out,
+        matrixErrors: Object.keys(matrixErrors).length > 0 ? matrixErrors : undefined,
+      };
+    }
+    case "HSTACK": {
+      if (args.length < 1) return { status: "ERROR", errorCode: "#VALUE!" };
+      const mats: Array<{ matrix: EvalScalar[][]; matrixErrors?: Record<string, string> }> = [];
+      let maxRows = 0;
+      for (const a of args) {
+        if (a.kind === "empty_arg") return { status: "ERROR", errorCode: "#VALUE!" };
+        const gm = getRangeMatrix(a, ctx, { allowErrors: true });
+        if (gm.status !== "OK") return gm;
+        mats.push({ matrix: gm.matrix, matrixErrors: gm.matrixErrors });
+        maxRows = Math.max(maxRows, gm.matrix.length);
+      }
+      const out: EvalScalar[][] = [];
+      const matrixErrors: Record<string, string> = {};
+      for (let r = 0; r < maxRows; r++) {
+        const row: EvalScalar[] = [];
+        for (const m of mats) {
+          const mCols = m.matrix[0]?.length ?? 0;
+          if (r < m.matrix.length) {
+            for (let c = 0; c < mCols; c++) {
+              const e = m.matrixErrors?.[`${r},${c}`];
+              if (e) matrixErrors[`${r},${row.length}`] = e;
+              row.push(m.matrix[r]![c] ?? null);
+            }
+          } else {
+            for (let c = 0; c < mCols; c++) {
+              matrixErrors[`${r},${row.length}`] = "#N/A";
+              row.push(null);
+            }
+          }
+        }
+        out.push(row);
+      }
+      return {
+        status: "OK",
+        value: out[0]?.[0] ?? null,
+        matrix: out,
+        matrixErrors: Object.keys(matrixErrors).length > 0 ? matrixErrors : undefined,
+      };
+    }
+    case "TAKE":
+    case "DROP": {
+      if (args.length < 2 || args.length > 3) return { status: "ERROR", errorCode: "#VALUE!" };
+      const gm = getRangeMatrix(args[0]!, ctx, { allowErrors: true });
+      if (gm.status !== "OK") return gm;
+      const nRows = gm.matrix.length;
+      const nCols = gm.matrix[0]?.length ?? 0;
+      let rArg: number | null = null;
+      let cArg: number | null = null;
+      if (args[1] && args[1].kind !== "empty_arg") {
+        const rRes = evaluateAst(args[1]!, ctx);
+        if (rRes.status !== "OK") return rRes;
+        const n = toArithNum(rRes.value);
+        if (Number.isNaN(n) || !Number.isFinite(n)) return { status: "ERROR", errorCode: "#VALUE!" };
+        rArg = Math.trunc(n);
+      }
+      if (args[2] && args[2].kind !== "empty_arg") {
+        const cRes = evaluateAst(args[2]!, ctx);
+        if (cRes.status !== "OK") return cRes;
+        const n = toArithNum(cRes.value);
+        if (Number.isNaN(n) || !Number.isFinite(n)) return { status: "ERROR", errorCode: "#VALUE!" };
+        cArg = Math.trunc(n);
+      }
+      if (rArg === null && cArg === null) return { status: "ERROR", errorCode: "#VALUE!" };
+      let rStart = 0;
+      let rEnd = nRows;
+      let cStart = 0;
+      let cEnd = nCols;
+      if (fn === "TAKE") {
+        if (rArg !== null) {
+          if (rArg === 0) return { status: "ERROR", errorCode: "#CALC!" };
+          if (rArg > 0) rEnd = Math.min(nRows, rArg);
+          else rStart = Math.max(0, nRows + rArg);
+        }
+        if (cArg !== null) {
+          if (cArg === 0) return { status: "ERROR", errorCode: "#CALC!" };
+          if (cArg > 0) cEnd = Math.min(nCols, cArg);
+          else cStart = Math.max(0, nCols + cArg);
+        }
+      } else {
+        if (rArg !== null) {
+          if (rArg > 0) rStart = Math.min(nRows, rArg);
+          else if (rArg < 0) rEnd = Math.max(0, nRows + rArg);
+        }
+        if (cArg !== null) {
+          if (cArg > 0) cStart = Math.min(nCols, cArg);
+          else if (cArg < 0) cEnd = Math.max(0, nCols + cArg);
+        }
+      }
+      if (rStart >= rEnd || cStart >= cEnd) return { status: "ERROR", errorCode: "#CALC!" };
+      const out: EvalScalar[][] = [];
+      const matrixErrors: Record<string, string> = {};
+      for (let r = rStart; r < rEnd; r++) {
+        out.push(gm.matrix[r]!.slice(cStart, cEnd));
+        if (gm.matrixErrors) {
+          for (let c = cStart; c < cEnd; c++) {
+            const e = gm.matrixErrors[`${r},${c}`];
+            if (e) matrixErrors[`${r - rStart},${c - cStart}`] = e;
+          }
+        }
+      }
+      return {
+        status: "OK",
+        value: out[0]![0]!,
+        matrix: out,
+        matrixErrors: Object.keys(matrixErrors).length > 0 ? matrixErrors : undefined,
+      };
+    }
+    case "TOCOL":
+    case "TOROW": {
+      if (args.length < 1 || args.length > 3) return { status: "ERROR", errorCode: "#VALUE!" };
+      let ignore = 0;
+      if (args[1] && args[1].kind !== "empty_arg") {
+        const ir = evaluateAst(args[1]!, ctx);
+        if (ir.status !== "OK") return ir;
+        const n = toArithNum(ir.value);
+        if (Number.isNaN(n)) return { status: "ERROR", errorCode: "#VALUE!" };
+        ignore = Math.trunc(n);
+      }
+      if (ignore < 0 || ignore > 3) return { status: "ERROR", errorCode: "#VALUE!" };
+      let byCol = false;
+      if (args[2] && args[2].kind !== "empty_arg") {
+        const bc = evaluateAst(args[2]!, ctx);
+        if (bc.status !== "OK") return bc;
+        if (typeof bc.value === "boolean") byCol = bc.value;
+        else {
+          const n = toArithNum(bc.value);
+          if (Number.isNaN(n)) return { status: "ERROR", errorCode: "#VALUE!" };
+          byCol = n !== 0;
+        }
+      }
+      // RT24-02: Capture cell errors lazily via allowErrors:true so ignore=2/3 skips them AND ignore=0/1 preserves them!
+      const gm = getRangeMatrix(args[0]!, ctx, { allowErrors: true });
+      if (gm.status !== "OK") return gm;
+      const nRows = gm.matrix.length;
+      const nCols = gm.matrix[0]?.length ?? 0;
+      const items: EvalScalar[] = [];
+      const itemErrors = new Map<number, string>();
+      const pushCell = (r: number, c: number) => {
+        const err = gm.matrixErrors?.[`${r},${c}`];
+        if (err) {
+          if (ignore === 2 || ignore === 3) return;
+          itemErrors.set(items.length, err);
+          items.push(null);
+          return;
+        }
+        const v = gm.matrix[r]![c] ?? null;
+        if ((ignore === 1 || ignore === 3) && v === null) return;
+        items.push(v);
+      };
+      if (!byCol) {
+        for (let r = 0; r < nRows; r++) for (let c = 0; c < nCols; c++) pushCell(r, c);
+      } else {
+        for (let c = 0; c < nCols; c++) for (let r = 0; r < nRows; r++) pushCell(r, c);
+      }
+      if (items.length === 0) return { status: "ERROR", errorCode: "#CALC!" };
+      const out: EvalScalar[][] = fn === "TOCOL" ? items.map((x) => [x]) : [items];
+      const matrixErrors: Record<string, string> = {};
+      for (const [idx, code] of itemErrors) {
+        matrixErrors[fn === "TOCOL" ? `${idx},0` : `0,${idx}`] = code;
+      }
+      return {
+        status: "OK",
+        value: items[0]!,
+        matrix: out,
+        matrixErrors: Object.keys(matrixErrors).length > 0 ? matrixErrors : undefined,
+      };
+    }
+    case "CHOOSEROWS":
+    case "CHOOSECOLS": {
+      if (args.length < 2) return { status: "ERROR", errorCode: "#VALUE!" };
+      const gm = getRangeMatrix(args[0]!, ctx, { allowErrors: true });
+      if (gm.status !== "OK") return gm;
+      const nRows = gm.matrix.length;
+      const nCols = gm.matrix[0]?.length ?? 0;
+      const idxs: number[] = [];
+      for (let i = 1; i < args.length; i++) {
+        const ir = evaluateAst(args[i]!, ctx);
+        if (ir.status !== "OK") return ir;
+        const n = toArithNum(ir.value);
+        if (Number.isNaN(n) || !Number.isFinite(n)) return { status: "ERROR", errorCode: "#VALUE!" };
+        const k = Math.trunc(n);
+        const dim = fn === "CHOOSEROWS" ? nRows : nCols;
+        const zeroIdx = k > 0 ? k - 1 : k < 0 ? dim + k : -1;
+        if (zeroIdx < 0 || zeroIdx >= dim) return { status: "ERROR", errorCode: "#VALUE!" };
+        idxs.push(zeroIdx);
+      }
+      const matrixErrors: Record<string, string> = {};
+      if (fn === "CHOOSEROWS") {
+        const out = idxs.map((srcR, outR) => {
+          if (gm.matrixErrors) {
+            for (let c = 0; c < nCols; c++) {
+              const e = gm.matrixErrors[`${srcR},${c}`];
+              if (e) matrixErrors[`${outR},${c}`] = e;
+            }
+          }
+          return [...gm.matrix[srcR]!];
+        });
+        return {
+          status: "OK",
+          value: out[0]![0]!,
+          matrix: out,
+          matrixErrors: Object.keys(matrixErrors).length > 0 ? matrixErrors : undefined,
+        };
+      }
+      const out: EvalScalar[][] = [];
+      for (let r = 0; r < nRows; r++) {
+        out.push(
+          idxs.map((srcC, outC) => {
+            const e = gm.matrixErrors?.[`${r},${srcC}`];
+            if (e) matrixErrors[`${r},${outC}`] = e;
+            return gm.matrix[r]![srcC] ?? null;
+          }),
+        );
+      }
+      return {
+        status: "OK",
+        value: out[0]![0]!,
+        matrix: out,
+        matrixErrors: Object.keys(matrixErrors).length > 0 ? matrixErrors : undefined,
+      };
+    }
+    case "WRAPROWS":
+    case "WRAPCOLS": {
+      if (args.length < 2 || args.length > 3) return { status: "ERROR", errorCode: "#VALUE!" };
+      const gm = getRangeMatrix(args[0]!, ctx, { allowErrors: true });
+      if (gm.status !== "OK") return gm;
+      const nRows = gm.matrix.length;
+      const nCols = gm.matrix[0]?.length ?? 0;
+      if (nRows > 1 && nCols > 1) return { status: "ERROR", errorCode: "#VALUE!" };
+      const vec: EvalScalar[] = [];
+      const vecErrs = new Map<number, string>();
+      for (let r = 0; r < nRows; r++) {
+        for (let c = 0; c < nCols; c++) {
+          const e = gm.matrixErrors?.[`${r},${c}`];
+          if (e) vecErrs.set(vec.length, e);
+          vec.push(gm.matrix[r]![c] ?? null);
+        }
+      }
+      const wcRes = evaluateAst(args[1]!, ctx);
+      if (wcRes.status !== "OK") return wcRes;
+      const wc = Math.trunc(toArithNum(wcRes.value));
+      if (Number.isNaN(wc) || wc < 1) return { status: "ERROR", errorCode: "#NUM!" };
+      const groups = Math.ceil(vec.length / wc);
+      const needsPad = groups * wc > vec.length;
+      let hasCustomPad = false;
+      let padVal: EvalScalar = null;
+      let padErrCode: string | null = null;
+      if (needsPad && args[2] && args[2].kind !== "empty_arg") {
+        const pw = evaluateAst(args[2]!, ctx);
+        if (pw.status === "UNSUPPORTED") return pw;
+        hasCustomPad = true;
+        if (pw.status === "ERROR") padErrCode = pw.errorCode ?? "#VALUE!";
+        else padVal = pw.value ?? null;
+      }
+      const matrixErrors: Record<string, string> = {};
+      if (fn === "WRAPROWS") {
+        const out: EvalScalar[][] = [];
+        for (let r = 0; r < groups; r++) {
+          const row: EvalScalar[] = [];
+          for (let c = 0; c < wc; c++) {
+            const idx = r * wc + c;
+            if (idx < vec.length) {
+              const e = vecErrs.get(idx);
+              if (e) matrixErrors[`${r},${c}`] = e;
+              row.push(vec[idx]!);
+            } else if (hasCustomPad) {
+              if (padErrCode) {
+                matrixErrors[`${r},${c}`] = padErrCode;
+                row.push(null);
+              } else row.push(padVal);
+            } else {
+              matrixErrors[`${r},${c}`] = "#N/A";
+              row.push(null);
+            }
+          }
+          out.push(row);
+        }
+        return { status: "OK", value: out[0]![0]!, matrix: out, matrixErrors: Object.keys(matrixErrors).length ? matrixErrors : undefined };
+      }
+      const out: EvalScalar[][] = Array.from({ length: wc }, () => new Array<EvalScalar>(groups).fill(null));
+      for (let c = 0; c < groups; c++) {
+        for (let r = 0; r < wc; r++) {
+          const idx = c * wc + r;
+          if (idx < vec.length) {
+            const e = vecErrs.get(idx);
+            if (e) matrixErrors[`${r},${c}`] = e;
+            out[r]![c] = vec[idx]!;
+          } else if (hasCustomPad) {
+            if (padErrCode) matrixErrors[`${r},${c}`] = padErrCode;
+            else out[r]![c] = padVal;
+          } else matrixErrors[`${r},${c}`] = "#N/A";
+        }
+      }
+      return { status: "OK", value: out[0]![0]!, matrix: out, matrixErrors: Object.keys(matrixErrors).length ? matrixErrors : undefined };
+    }
+    case "EXPAND": {
+      if (args.length < 2 || args.length > 4) return { status: "ERROR", errorCode: "#VALUE!" };
+      const gm = getRangeMatrix(args[0]!, ctx, { allowErrors: true });
+      if (gm.status !== "OK") return gm;
+      const srcR = gm.matrix.length;
+      const srcC = gm.matrix[0]?.length ?? 0;
+      let targetR = srcR;
+      let targetC = srcC;
+      if (args[1] && args[1].kind !== "empty_arg") {
+        const rr = evaluateAst(args[1]!, ctx);
+        if (rr.status !== "OK") return rr;
+        const n = toArithNum(rr.value);
+        if (Number.isNaN(n)) return { status: "ERROR", errorCode: "#VALUE!" };
+        targetR = Math.trunc(n);
+      }
+      if (args[2] && args[2].kind !== "empty_arg") {
+        const cr = evaluateAst(args[2]!, ctx);
+        if (cr.status !== "OK") return cr;
+        const n = toArithNum(cr.value);
+        if (Number.isNaN(n)) return { status: "ERROR", errorCode: "#VALUE!" };
+        targetC = Math.trunc(n);
+      }
+      if (targetR < srcR || targetC < srcC) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (targetR * targetC > MAX_RANGE_CELLS) return { status: "UNSUPPORTED", reason: "EXPAND exceeds safety cell cap." };
+      const needsPad = targetR > srcR || targetC > srcC;
+      let hasCustomPad = false;
+      let padVal: EvalScalar = null;
+      let padErrCode: string | null = null;
+      if (needsPad && args[3] && args[3].kind !== "empty_arg") {
+        const pw = evaluateAst(args[3]!, ctx);
+        if (pw.status === "UNSUPPORTED") return pw;
+        hasCustomPad = true;
+        if (pw.status === "ERROR") padErrCode = pw.errorCode ?? "#VALUE!";
+        else padVal = pw.value ?? null;
+      }
+      const out: EvalScalar[][] = [];
+      const matrixErrors: Record<string, string> = {};
+      for (let r = 0; r < targetR; r++) {
+        const row: EvalScalar[] = [];
+        for (let c = 0; c < targetC; c++) {
+          if (r < srcR && c < srcC) {
+            const e = gm.matrixErrors?.[`${r},${c}`];
+            if (e) matrixErrors[`${r},${c}`] = e;
+            row.push(gm.matrix[r]![c] ?? null);
+          } else if (hasCustomPad) {
+            if (padErrCode) {
+              matrixErrors[`${r},${c}`] = padErrCode;
+              row.push(null);
+            } else row.push(padVal);
+          } else {
+            matrixErrors[`${r},${c}`] = "#N/A";
+            row.push(null);
+          }
+        }
+        out.push(row);
+      }
+      return { status: "OK", value: out[0]![0]!, matrix: out, matrixErrors: Object.keys(matrixErrors).length ? matrixErrors : undefined };
+    }
+    case "SORTBY": {
+      if (args.length < 2) return { status: "ERROR", errorCode: "#VALUE!" };
+      const gm = getRangeMatrix(args[0]!, ctx, { allowErrors: true });
+      if (gm.status !== "OK") return gm;
+      const nRows = gm.matrix.length;
+      const nCols = gm.matrix[0]?.length ?? 0;
+      const keys: Array<{ vals: EvalScalar[]; order: number }> = [];
+      let byCol: boolean | null = null;
+      for (let i = 1; i < args.length; i += 2) {
+        const km = getRangeMatrix(args[i]!, ctx);
+        if (km.status !== "OK") return km;
+        if (km.matrixErrors) {
+          const firstKeyErr = Object.values(km.matrixErrors)[0];
+          if (firstKeyErr) return { status: "ERROR", errorCode: firstKeyErr };
+        }
+        const kr = km.matrix.length;
+        const kc = km.matrix[0]?.length ?? 0;
+        let vals: EvalScalar[];
+        if (kr === nRows && kc === 1) {
+          if (byCol === true) return { status: "ERROR", errorCode: "#VALUE!" };
+          byCol = false;
+          vals = km.matrix.map((r) => r[0] ?? null);
+        } else if (kr === 1 && kc === nCols) {
+          if (byCol === false) return { status: "ERROR", errorCode: "#VALUE!" };
+          byCol = true;
+          vals = [...km.matrix[0]!];
+        } else {
+          return { status: "ERROR", errorCode: "#VALUE!" };
+        }
+        let order = 1;
+        if (args[i + 1] && args[i + 1]!.kind !== "empty_arg") {
+          const orRes = evaluateAst(args[i + 1]!, ctx);
+          if (orRes.status !== "OK") return orRes;
+          const n = toArithNum(orRes.value);
+          if (Number.isNaN(n)) return { status: "ERROR", errorCode: "#VALUE!" };
+          order = Math.trunc(n);
+          if (order !== 1 && order !== -1) return { status: "ERROR", errorCode: "#VALUE!" };
+        }
+        keys.push({ vals, order });
+      }
+      const cmpIdx = (a: number, b: number): number => {
+        for (const k of keys) {
+          const va = k.vals[a] ?? null;
+          const vb = k.vals[b] ?? null;
+          if (va === null && vb === null) continue;
+          if (va === null) return 1;
+          if (vb === null) return -1;
+          const c = k.order * excelCompareScalars(va, vb);
+          if (c !== 0) return c;
+        }
+        return a - b;
+      };
+      const matrixErrors: Record<string, string> = {};
+      if (!byCol) {
+        const order = Array.from({ length: nRows }, (_, i) => i).sort(cmpIdx);
+        const out = order.map((srcR, outR) => {
+          if (gm.matrixErrors) {
+            for (let c = 0; c < nCols; c++) {
+              const e = gm.matrixErrors[`${srcR},${c}`];
+              if (e) matrixErrors[`${outR},${c}`] = e;
+            }
+          }
+          return [...gm.matrix[srcR]!];
+        });
+        return {
+          status: "OK",
+          value: out[0]![0]!,
+          matrix: out,
+          matrixErrors: Object.keys(matrixErrors).length > 0 ? matrixErrors : undefined,
+        };
+      }
+      const order = Array.from({ length: nCols }, (_, i) => i).sort(cmpIdx);
+      const out: EvalScalar[][] = [];
+      for (let r = 0; r < nRows; r++) {
+        out.push(
+          order.map((srcC, outC) => {
+            const e = gm.matrixErrors?.[`${r},${srcC}`];
+            if (e) matrixErrors[`${r},${outC}`] = e;
+            return gm.matrix[r]![srcC] ?? null;
+          }),
+        );
+      }
+      return {
+        status: "OK",
+        value: out[0]![0]!,
+        matrix: out,
+        matrixErrors: Object.keys(matrixErrors).length > 0 ? matrixErrors : undefined,
+      };
+    }
+    case "PERCENTOF": {
+      if (args.length !== 2) return { status: "ERROR", errorCode: "#VALUE!" };
+      const sub = collectNums([args[0]!]);
+      if (sub.status !== "OK") return sub;
+      const all = collectNums([args[1]!]);
+      if (all.status !== "OK") return all;
+      const den = all.nums.reduce((a, b) => a + b, 0);
+      if (den === 0) return { status: "ERROR", errorCode: "#DIV/0!" };
+      const num = sub.nums.reduce((a, b) => a + b, 0);
+      return { status: "OK", value: num / den };
+    }
+    case "ENCODEURL": {
+      if (args.length !== 1) return { status: "ERROR", errorCode: "#VALUE!" };
+      const r = evaluateAst(args[0]!, ctx);
+      if (r.status !== "OK") return r;
+      const s = toExcelText(r.value);
+      // RT24-01: Guard encodeURIComponent against uncaught URIError on lone UTF-16 surrogates!
+      try {
+        const enc = encodeURIComponent(s).replace(/[!'()*]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`);
+        return { status: "OK", value: enc };
+      } catch {
+        return { status: "ERROR", errorCode: "#VALUE!" };
+      }
+    }
+    case "MODE.MULT": {
+      if (args.length < 1) return { status: "ERROR", errorCode: "#VALUE!" };
+      const r = collectNums(args);
+      if (r.status !== "OK") return r;
+      const counts = new Map<number, number>();
+      const order: number[] = [];
+      let maxCount = 0;
+      for (const n of r.nums) {
+        const next = (counts.get(n) ?? 0) + 1;
+        if (!counts.has(n)) order.push(n);
+        counts.set(n, next);
+        if (next > maxCount) maxCount = next;
+      }
+      if (maxCount < 2) return { status: "ERROR", errorCode: "#N/A" };
+      const modes = order.filter((n) => counts.get(n) === maxCount);
+      const out: EvalScalar[][] = modes.map((m) => [m]);
+      return { status: "OK", value: modes[0]!, matrix: out };
+    }
+    case "INFO": {
+      if (args.length !== 1) return { status: "ERROR", errorCode: "#VALUE!" };
+      const r = evaluateAst(args[0]!, ctx);
+      if (r.status !== "OK") return r;
+      const key = toExcelText(r.value).trim().toLowerCase();
+      if (key === "recalc") return { status: "OK", value: "Automatic" };
+      if (key === "numfile") return { status: "OK", value: ctx.getSheetCount?.() ?? 1 };
+      if (key === "origin") return { status: "OK", value: "$A$1" };
+      if (key === "system" || key === "osversion" || key === "release" || key === "directory") {
+        return { status: "UNSUPPORTED", reason: `INFO("${key}") depends on host OS environment.` };
+      }
+      return { status: "ERROR", errorCode: "#VALUE!" };
+    }
+    // RT24-21: Deterministic UTC date/time serials for zero-upload cross-timezone reproducibility
+    case "TODAY": {
+      if (args.length !== 0) return { status: "ERROR", errorCode: "#VALUE!" };
+      const now = new Date();
+      const serial = ymdToExcelSerial(now.getUTCFullYear(), now.getUTCMonth() + 1, now.getUTCDate());
+      return serial !== null ? { status: "OK", value: serial } : { status: "ERROR", errorCode: "#VALUE!" };
+    }
+    case "NOW": {
+      if (args.length !== 0) return { status: "ERROR", errorCode: "#VALUE!" };
+      const now = new Date();
+      const daySerial = ymdToExcelSerial(now.getUTCFullYear(), now.getUTCMonth() + 1, now.getUTCDate());
+      if (daySerial === null) return { status: "ERROR", errorCode: "#VALUE!" };
+      const frac =
+        (now.getUTCHours() * 3600 + now.getUTCMinutes() * 60 + now.getUTCSeconds() + now.getUTCMilliseconds() / 1000) /
+        86_400;
+      return { status: "OK", value: daySerial + frac };
+    }
     default:
       return { status: "UNSUPPORTED", reason: `Function '${fn}' is not modeled in MIT-safe evaluator.` };
   }
@@ -10252,20 +11142,25 @@ function resolveAstToRefNode(
   const curDepth = Math.max(depth, ctx._refDepth ?? 0);
   if (curDepth >= 16) return null;
   if (node.kind === "ref" || node.kind === "range") return node;
-  if (node.kind === "name" && ctx.resolveDefinedName) {
-    const key = node.name.toLowerCase();
-    if (ctx._activeNames?.has(key)) return null;
-    const def = ctx.resolveDefinedName(node.name);
-    if (def) {
-      const sub = parseFormulaAst(def);
-      if (sub.ast) {
-        const nextNames = new Set(ctx._activeNames ?? []);
-        nextNames.add(key);
-        return resolveAstToRefNode(
-          sub.ast,
-          { ...ctx, _activeNames: nextNames, _refDepth: curDepth + 1 },
-          curDepth + 1,
-        );
+  if (node.kind === "name") {
+    const cleanName = node.name.replace(/^_xlpm\./i, "");
+    const letBound = ctx._letBindings?.get(cleanName.toLowerCase());
+    if (letBound?.status === "OK" && letBound.refNode) return letBound.refNode;
+    if (ctx.resolveDefinedName) {
+      const key = node.name.toLowerCase();
+      if (ctx._activeNames?.has(key)) return null;
+      const def = ctx.resolveDefinedName(node.name);
+      if (def) {
+        const sub = parseFormulaAst(def);
+        if (sub.ast) {
+          const nextNames = new Set(ctx._activeNames ?? []);
+          nextNames.add(key);
+          return resolveAstToRefNode(
+            sub.ast,
+            { ...ctx, _activeNames: nextNames, _refDepth: curDepth + 1 },
+            curDepth + 1,
+          );
+        }
       }
     }
   }
