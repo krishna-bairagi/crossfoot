@@ -522,8 +522,11 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
             ["LINEST_INT", { formula: "=INDEX(LINEST(Data!C2:C5,Data!D2:D5),1,2)" }],
             ["LOGEST_M", { formula: "=INDEX(LOGEST(Data!C2:C5,Data!D2:D5),1,1)" }],
             ["FREQUENCY_3", { formula: "=INDEX(FREQUENCY(Data!C2:C5,Data!O1:O3),3,1)" }],
-            ["ODDFPRICE", { formula: "=ODDFPRICE(DATE(2008,11,11),DATE(2021,3,1),DATE(2008,10,15),DATE(2009,3,1),0.0785,0.0625,100,2,1)" }],
-            ["ODDFYIELD", { formula: "=ODDFYIELD(DATE(2008,11,11),DATE(2021,3,1),DATE(2008,10,15),DATE(2009,3,1),0.0785,113.597717474079,100,2,1)" }],
+            // Note: LibreOffice Calc 24.2 stubs ODDFPRICE/ODDFYIELD as `throw RuntimeException -> #VALUE!`,
+            // so ODDFPRICE/ODDFYIELD are verified against Microsoft Excel docs in unit/redteam suites while
+            // B434/B435 live-test the 5-row LINEST(...,TRUE,TRUE) statistical matrix (R^2 & SE_y) against Calc!
+            ["LINEST_R2", { formula: "=INDEX(LINEST(Data!C2:C5,Data!D2:D5,TRUE,TRUE),3,1)" }],
+            ["LINEST_SEY", { formula: "=INDEX(LINEST(Data!C2:C5,Data!D2:D5,TRUE,TRUE),3,2)" }],
             ["CELL_COL", { formula: '=CELL("col",Data!C2)' }],
             ["CELL_ROW", { formula: '=CELL("row",Data!C2)' }],
             ["LENB_ASCII", { formula: '=LENB("EBITDA")' }],
@@ -1018,8 +1021,8 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
           return Math.exp(num / den);
         })(), // LOGEST base m
         433: 2, // FREQUENCY([1200,850,950,400], [100,500,1000]) bin 3 (500..1000) = 2
-        434: 113.597717474079, // Official Microsoft Excel ODDFPRICE example
-        435: 0.0625, // Official Microsoft Excel ODDFYIELD inverse
+        434: (1000 * 1000) / (335000 * 5), // LINEST(...,TRUE,TRUE) row 3 col 1 = R^2
+        435: Math.sqrt((335000 - (1000 * 1000) / 5) / 2), // LINEST(...,TRUE,TRUE) row 3 col 2 = SE_y
         436: 3, // CELL("col", Data!C2)
         437: 2, // CELL("row", Data!C2)
         438: 6, // LENB("EBITDA")
