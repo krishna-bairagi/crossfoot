@@ -18,4 +18,5 @@ export * from "./kpis.ts";
 export * from "./valuation.ts";
 export * from "./fx.ts";
 export * from "./saasCohort.ts";
+export * from "./capTable.ts";
 export * from "./dealRoom.ts";

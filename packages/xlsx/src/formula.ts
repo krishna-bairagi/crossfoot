@@ -4648,14 +4648,16 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       const out = mean + sd * normalInvCdf(p);
       return Number.isFinite(out) ? { status: "OK", value: out } : { status: "ERROR", errorCode: "#NUM!" };
     }
+    case "LOGNORMDIST":
     case "LOGNORM.DIST": {
-      if (args.length !== 4) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (fn === "LOGNORMDIST" && args.length !== 3) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (fn === "LOGNORM.DIST" && args.length !== 4) return { status: "ERROR", errorCode: "#VALUE!" };
       const evals = args.map((a) => evaluateAst(a, ctx));
       for (const r of evals) if (r.status !== "OK") return r;
       const x = toArithNum(evals[0]!.value);
       const mean = toArithNum(evals[1]!.value);
       const sd = toArithNum(evals[2]!.value);
-      const cum = toExcelBoolFlag(evals[3]!.value);
+      const cum = fn === "LOGNORMDIST" ? true : toExcelBoolFlag(evals[3]!.value);
       if (Number.isNaN(x) || Number.isNaN(mean) || Number.isNaN(sd) || cum === null) {
         return { status: "ERROR", errorCode: "#VALUE!" };
       }
@@ -4664,6 +4666,7 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       const out = cum ? normalCdf(z) : normalPdf(z) / (x * sd);
       return Number.isFinite(out) ? { status: "OK", value: out } : { status: "ERROR", errorCode: "#NUM!" };
     }
+    case "LOGINV":
     case "LOGNORM.INV": {
       if (args.length !== 3) return { status: "ERROR", errorCode: "#VALUE!" };
       const evals = args.map((a) => evaluateAst(a, ctx));
@@ -4963,6 +4966,7 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       const out = gammaLnLanczos(x);
       return Number.isFinite(out) ? { status: "OK", value: out } : { status: "ERROR", errorCode: "#NUM!" };
     }
+    case "GAMMADIST":
     case "GAMMA.DIST": {
       if (args.length !== 4) return { status: "ERROR", errorCode: "#VALUE!" };
       const evals = args.map((a) => evaluateAst(a, ctx));
@@ -4991,9 +4995,10 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       return Number.isFinite(out) ? { status: "OK", value: out } : { status: "ERROR", errorCode: "#NUM!" };
     }
     case "CHISQ.DIST":
+    case "CHIDIST":
     case "CHISQ.DIST.RT": {
       if (fn === "CHISQ.DIST" && args.length !== 3) return { status: "ERROR", errorCode: "#VALUE!" };
-      if (fn === "CHISQ.DIST.RT" && args.length !== 2) return { status: "ERROR", errorCode: "#VALUE!" };
+      if ((fn === "CHISQ.DIST.RT" || fn === "CHIDIST") && args.length !== 2) return { status: "ERROR", errorCode: "#VALUE!" };
       const evals = args.map((a) => evaluateAst(a, ctx));
       for (const r of evals) if (r.status !== "OK") return r;
       const x = toArithNum(evals[0]!.value);
@@ -5004,7 +5009,7 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
         return { status: "ERROR", errorCode: "#NUM!" };
       }
       const a = Math.trunc(rawDf) / 2;
-      if (fn === "CHISQ.DIST.RT") {
+      if (fn === "CHISQ.DIST.RT" || fn === "CHIDIST") {
         const out = x === 0 ? 1 : gammaQ(a, x / 2);
         return Number.isFinite(out) ? { status: "OK", value: out } : { status: "ERROR", errorCode: "#NUM!" };
       }
@@ -5099,6 +5104,7 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       const out = cum ? -Math.expm1(-lam * x) : lam * Math.exp(-lam * x);
       return Number.isFinite(out) ? { status: "OK", value: out } : { status: "ERROR", errorCode: "#NUM!" };
     }
+    case "WEIBULL":
     case "WEIBULL.DIST": {
       if (args.length !== 4) return { status: "ERROR", errorCode: "#VALUE!" };
       const evals = args.map((a) => evaluateAst(a, ctx));
@@ -6966,6 +6972,7 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       const val = x > 0 ? 0.5 * Math.log1p(2 / (x - 1)) : -0.5 * Math.log1p(2 / (-x - 1));
       return Number.isFinite(val) ? { status: "OK", value: val } : { status: "ERROR", errorCode: "#NUM!" };
     }
+    case "TTEST":
     case "T.TEST": {
       if (args.length !== 4) return { status: "ERROR", errorCode: "#VALUE!" };
       const rTails = evaluateAst(args[2]!, ctx);
@@ -7052,6 +7059,7 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       const pVal = tails === 1 ? rt : Math.min(1, 2 * rt);
       return Number.isFinite(pVal) ? { status: "OK", value: pVal } : { status: "ERROR", errorCode: "#NUM!" };
     }
+    case "FTEST":
     case "F.TEST": {
       if (args.length !== 2) return { status: "ERROR", errorCode: "#VALUE!" };
       const rawA1 = collectRawCellsForStats(args[0]!, ctx);
@@ -8088,9 +8096,911 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       if (!Number.isFinite(det)) return { status: "ERROR", errorCode: "#NUM!" };
       return { status: "OK", value: Object.is(det, -0) ? 0 : det };
     }
+    // --- v3.2.0: +24 Powerhouse Institutional Excel Functions (359 -> 383!) ---
+    // (7 legacy aliases wired above + 17 new: AGGREGATE, TEXT, CONCATENATE, ISERR, CEILING, FLOOR, HYPERLINK,
+    //  BINOM.DIST.RANGE, BESSELI/J/K/Y, AMORLINC/AMORDEGRC, ODDLPRICE/ODDLYIELD, CONVERT!)
+    case "ISERR": {
+      if (args.length !== 1) return { status: "ERROR", errorCode: "#VALUE!" };
+      const r = evaluateAst(args[0]!, ctx);
+      if (r.status === "UNSUPPORTED") return r;
+      return { status: "OK", value: r.status === "ERROR" && r.errorCode !== "#N/A" };
+    }
+    case "CONCATENATE": {
+      if (args.length < 1) return { status: "ERROR", errorCode: "#VALUE!" };
+      let out = "";
+      for (const a of args) {
+        if (a.kind === "empty_arg") continue;
+        const r = evaluateAst(a, ctx);
+        if (r.status !== "OK") return r;
+        out += toExcelText(r.value);
+        if (out.length > 32767) return { status: "ERROR", errorCode: "#VALUE!" };
+      }
+      return { status: "OK", value: out };
+    }
+    case "HYPERLINK": {
+      if (args.length < 1 || args.length > 2) return { status: "ERROR", errorCode: "#VALUE!" };
+      const linkR = evaluateAst(args[0]!, ctx);
+      if (linkR.status !== "OK") return linkR;
+      if (args.length === 2) {
+        // RT22-20: Explicit empty 2nd arg `HYPERLINK("https://...",)` evaluates to 0 in Excel!
+        if (args[1]!.kind === "empty_arg") return { status: "OK", value: 0 };
+        const fr = evaluateAst(args[1]!, ctx);
+        if (fr.status !== "OK") return fr;
+        return { status: "OK", value: fr.value ?? 0 };
+      }
+      return { status: "OK", value: toExcelText(linkR.value) };
+    }
+    case "CEILING":
+    case "FLOOR": {
+      if (args.length !== 2) return { status: "ERROR", errorCode: "#VALUE!" };
+      const r0 = evaluateAst(args[0]!, ctx);
+      if (r0.status !== "OK") return r0;
+      const r1 = evaluateAst(args[1]!, ctx);
+      if (r1.status !== "OK") return r1;
+      const num = toArithNum(r0.value);
+      const sig = toArithNum(r1.value);
+      if (Number.isNaN(num) || Number.isNaN(sig)) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (!Number.isFinite(num) || !Number.isFinite(sig)) return { status: "ERROR", errorCode: "#NUM!" };
+      if (sig === 0) {
+        if (fn === "CEILING") return { status: "OK", value: 0 };
+        return num === 0 ? { status: "OK", value: 0 } : { status: "ERROR", errorCode: "#DIV/0!" };
+      }
+      if (num > 0 && sig < 0) return { status: "ERROR", errorCode: "#NUM!" };
+      if (num === 0) return { status: "OK", value: 0 };
+      const ratio = num / sig;
+      // RT22-12: Relative-to-ratio snap guard so tiny numbers like CEILING(1e-13, 1) -> 1 (NEVER 0)!
+      const rounded = Math.round(ratio);
+      const isExactInt = rounded !== 0 && Math.abs(ratio - rounded) <= Math.abs(ratio) * 1e-12;
+      const mult = isExactInt ? rounded : fn === "CEILING" ? Math.ceil(ratio) : Math.floor(ratio);
+      const out = mult * sig;
+      return { status: "OK", value: Object.is(out, -0) ? 0 : out };
+    }
+    case "AGGREGATE": {
+      if (args.length < 3) return { status: "ERROR", errorCode: "#VALUE!" };
+      const fRes = evaluateAst(args[0]!, ctx);
+      if (fRes.status !== "OK") return fRes;
+      const oRes = evaluateAst(args[1]!, ctx);
+      if (oRes.status !== "OK") return oRes;
+      const fnNum = Math.trunc(toArithNum(fRes.value));
+      const optNum = Math.trunc(toArithNum(oRes.value));
+      if (!Number.isFinite(fnNum) || !Number.isFinite(optNum) || fnNum < 1 || fnNum > 19 || optNum < 0 || optNum > 7) {
+        return { status: "ERROR", errorCode: "#VALUE!" };
+      }
+      const ignoreNested = optNum <= 3;
+      const ignoreErrors = optNum === 2 || optNum === 3 || optNum === 6 || optNum === 7;
+      const ignoreHidden = optNum === 1 || optNum === 3 || optNum === 5 || optNum === 7;
+      const isArrayK = fnNum >= 14 && fnNum <= 19;
+      if (isArrayK && args.length !== 4) return { status: "ERROR", errorCode: "#VALUE!" };
+
+      const refArgs = isArrayK ? [args[2]!] : args.slice(2);
+      const nums: number[] = [];
+      let nonEmptyCount = 0;
+
+      for (const a of refArgs) {
+        if (a.kind === "empty_arg") continue;
+        const rn = resolveAstToRefNode(a, ctx);
+        if (rn?.kind === "range") {
+          const sh = rn.start.sheet ?? ctx.currentSheet;
+          const c1 = Math.min(rn.start.col, rn.end.col);
+          const c2 = Math.max(rn.start.col, rn.end.col);
+          const r1 = Math.min(rn.start.row, rn.end.row);
+          const r2 = Math.max(rn.start.row, rn.end.row);
+          if ((c2 - c1 + 1) * (r2 - r1 + 1) > MAX_RANGE_CELLS) {
+            return { status: "UNSUPPORTED", reason: "Range exceeded safety cell cap." };
+          }
+          for (let r = r1; r <= r2; r++) {
+            if (ignoreHidden && ctx.isRowHidden?.(sh, r)) continue;
+            for (let c = c1; c <= c2; c++) {
+              // RT22-11: Skip nested SUBTOTAL/AGGREGATE cells when options 0..3!
+              if (ignoreNested && ctx.isCellFormulaSubtotal?.(sh, c, r)) continue;
+              const ev = ctx.getCellValue(sh, c, r);
+              if (ev.status === "UNSUPPORTED") return ev;
+              if (ev.status === "ERROR") {
+                if (ignoreErrors) continue;
+                return ev;
+              }
+              if (ev.value !== null && ev.value !== undefined && ev.value !== "") nonEmptyCount++;
+              if (typeof ev.value === "number") nums.push(ev.value);
+            }
+          }
+        } else if (rn?.kind === "ref") {
+          const sh = rn.ref.sheet ?? ctx.currentSheet;
+          if (ignoreHidden && ctx.isRowHidden?.(sh, rn.ref.row)) continue;
+          if (ignoreNested && ctx.isCellFormulaSubtotal?.(sh, rn.ref.col, rn.ref.row)) continue;
+          const ev = ctx.getCellValue(sh, rn.ref.col, rn.ref.row);
+          if (ev.status === "UNSUPPORTED") return ev;
+          if (ev.status === "ERROR") {
+            if (ignoreErrors) continue;
+            return ev;
+          }
+          if (ev.value !== null && ev.value !== undefined && ev.value !== "") nonEmptyCount++;
+          if (typeof ev.value === "number") nums.push(ev.value);
+        } else {
+          const ev = evaluateAst(a, ctx);
+          if (ev.status === "UNSUPPORTED") return ev;
+          if (ev.status === "ERROR") {
+            if (ignoreErrors) continue;
+            return ev;
+          }
+          if (ev.value !== null && ev.value !== undefined && ev.value !== "") nonEmptyCount++;
+          if (typeof ev.value === "number") nums.push(ev.value);
+        }
+      }
+
+      if (fnNum === 2) return { status: "OK", value: nums.length };
+      if (fnNum === 3) return { status: "OK", value: nonEmptyCount };
+      if (fnNum === 9) return { status: "OK", value: nums.reduce((a, b) => a + b, 0) };
+      if (fnNum === 6) {
+        if (nums.length === 0) return { status: "OK", value: 0 };
+        let p = 1;
+        for (const x of nums) p *= x;
+        return Number.isFinite(p) ? { status: "OK", value: p } : { status: "ERROR", errorCode: "#NUM!" };
+      }
+      if (fnNum === 1) {
+        if (nums.length === 0) return { status: "ERROR", errorCode: "#DIV/0!" };
+        return { status: "OK", value: nums.reduce((a, b) => a + b, 0) / nums.length };
+      }
+      if (fnNum === 4) {
+        if (nums.length === 0) return { status: "OK", value: 0 };
+        let mx = nums[0]!;
+        for (let i = 1; i < nums.length; i++) if (nums[i]! > mx) mx = nums[i]!;
+        return { status: "OK", value: mx };
+      }
+      if (fnNum === 5) {
+        if (nums.length === 0) return { status: "OK", value: 0 };
+        let mn = nums[0]!;
+        for (let i = 1; i < nums.length; i++) if (nums[i]! < mn) mn = nums[i]!;
+        return { status: "OK", value: mn };
+      }
+      if (fnNum === 7 || fnNum === 8 || fnNum === 10 || fnNum === 11) {
+        const isSample = fnNum === 7 || fnNum === 10;
+        if (nums.length < (isSample ? 2 : 1)) return { status: "ERROR", errorCode: "#DIV/0!" };
+        const mean = nums.reduce((a, b) => a + b, 0) / nums.length;
+        const ss = nums.reduce((a, b) => a + (b - mean) * (b - mean), 0);
+        const variance = ss / (isSample ? nums.length - 1 : nums.length);
+        return { status: "OK", value: fnNum === 7 || fnNum === 8 ? Math.sqrt(variance) : variance };
+      }
+      const sorted = [...nums].sort((a, b) => a - b);
+      if (fnNum === 12) {
+        if (sorted.length === 0) return { status: "ERROR", errorCode: "#NUM!" };
+        const mid = Math.floor(sorted.length / 2);
+        return { status: "OK", value: sorted.length % 2 === 1 ? sorted[mid]! : (sorted[mid - 1]! + sorted[mid]!) / 2 };
+      }
+      if (fnNum === 13) {
+        // RT22-11: MODE.SNGL tie-break returns FIRST element in array order reaching max frequency!
+        const counts = new Map<number, number>();
+        let bestCount = 1;
+        for (const x of nums) {
+          const c = (counts.get(x) ?? 0) + 1;
+          counts.set(x, c);
+          if (c > bestCount) bestCount = c;
+        }
+        if (bestCount < 2) return { status: "ERROR", errorCode: "#N/A" };
+        for (const x of nums) {
+          if (counts.get(x) === bestCount) return { status: "OK", value: x };
+        }
+        return { status: "ERROR", errorCode: "#N/A" };
+      }
+      // 14..19 require k argument
+      const kRes = evaluateAst(args[3]!, ctx);
+      if (kRes.status !== "OK") return kRes;
+      const kVal = toArithNum(kRes.value);
+      if (Number.isNaN(kVal) || !Number.isFinite(kVal)) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (sorted.length === 0) return { status: "ERROR", errorCode: "#NUM!" };
+      if (fnNum === 14 || fnNum === 15) {
+        const ki = Math.trunc(kVal);
+        if (ki < 1 || ki > sorted.length) return { status: "ERROR", errorCode: "#NUM!" };
+        return { status: "OK", value: fnNum === 14 ? sorted[sorted.length - ki]! : sorted[ki - 1]! };
+      }
+      const isExc = fnNum === 18 || fnNum === 19;
+      const p = fnNum === 17 || fnNum === 19 ? Math.trunc(kVal) / 4 : kVal;
+      if (isExc) {
+        if (p <= 0 || p >= 1) return { status: "ERROR", errorCode: "#NUM!" };
+        const pos = p * (sorted.length + 1);
+        if (pos < 1 || pos > sorted.length) return { status: "ERROR", errorCode: "#NUM!" };
+        const lo = Math.floor(pos) - 1;
+        const hi = Math.ceil(pos) - 1;
+        const frac = pos - Math.floor(pos);
+        return { status: "OK", value: sorted[lo]! + frac * (sorted[hi]! - sorted[lo]!) };
+      }
+      if (p < 0 || p > 1) return { status: "ERROR", errorCode: "#NUM!" };
+      const pos = p * (sorted.length - 1);
+      const lo = Math.floor(pos);
+      const hi = Math.ceil(pos);
+      const frac = pos - lo;
+      return { status: "OK", value: sorted[lo]! + frac * (sorted[hi]! - sorted[lo]!) };
+    }
+    case "TEXT": {
+      if (args.length !== 2) return { status: "ERROR", errorCode: "#VALUE!" };
+      const vRes = evaluateAst(args[0]!, ctx);
+      if (vRes.status !== "OK") return vRes;
+      const fRes = evaluateAst(args[1]!, ctx);
+      if (fRes.status !== "OK") return fRes;
+      const fmt = toExcelText(fRes.value);
+      return { status: "OK", value: formatExcelTextValue(vRes.value, fmt) };
+    }
+    case "BINOM.DIST.RANGE": {
+      if (args.length < 3 || args.length > 4) return { status: "ERROR", errorCode: "#VALUE!" };
+      const evals = args.map((a) => evaluateAst(a, ctx));
+      for (const r of evals) if (r.status !== "OK") return r;
+      const rawN = toArithNum(evals[0]!.value);
+      const p = toArithNum(evals[1]!.value);
+      const rawS1 = toArithNum(evals[2]!.value);
+      const rawS2 = args[3] && args[3].kind !== "empty_arg" ? toArithNum(evals[3]!.value) : rawS1;
+      if ([rawN, p, rawS1, rawS2].some((v) => Number.isNaN(v))) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (!Number.isFinite(rawN) || !Number.isFinite(p) || !Number.isFinite(rawS1) || !Number.isFinite(rawS2)) {
+        return { status: "ERROR", errorCode: "#NUM!" };
+      }
+      const n = Math.trunc(rawN);
+      const s1 = Math.trunc(rawS1);
+      const s2 = Math.trunc(rawS2);
+      if (n < 0 || p < 0 || p > 1 || s1 < 0 || s2 < 0 || s1 > n || s2 > n || s2 < s1) {
+        return { status: "ERROR", errorCode: "#NUM!" };
+      }
+      if (n > 100_000) return { status: "UNSUPPORTED", reason: "BINOM.DIST.RANGE trials > 100,000 cap." };
+      let sum = 0;
+      const logN = gammaLnLanczos(n + 1);
+      for (let k = s1; k <= s2; k++) {
+        if (p === 0) sum += k === 0 ? 1 : 0;
+        else if (p === 1) sum += k === n ? 1 : 0;
+        else {
+          // RT22-19: Use Math.log1p(-p) for full precision in tiny-p tails!
+          const lp = logN - gammaLnLanczos(k + 1) - gammaLnLanczos(n - k + 1) + k * Math.log(p) + (n - k) * Math.log1p(-p);
+          sum += Math.exp(lp);
+        }
+      }
+      return { status: "OK", value: Math.min(1, Math.max(0, sum)) };
+    }
+    case "BESSELI":
+    case "BESSELJ":
+    case "BESSELK":
+    case "BESSELY": {
+      if (args.length !== 2) return { status: "ERROR", errorCode: "#VALUE!" };
+      const xRes = evaluateAst(args[0]!, ctx);
+      if (xRes.status !== "OK") return xRes;
+      const nRes = evaluateAst(args[1]!, ctx);
+      if (nRes.status !== "OK") return nRes;
+      if (typeof xRes.value === "boolean" || typeof nRes.value === "boolean") {
+        return { status: "ERROR", errorCode: "#VALUE!" };
+      }
+      const x = toArithNum(xRes.value);
+      const rawN = toArithNum(nRes.value);
+      if (Number.isNaN(x) || Number.isNaN(rawN)) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (!Number.isFinite(x) || !Number.isFinite(rawN) || rawN < 0) return { status: "ERROR", errorCode: "#NUM!" };
+      const n = Math.trunc(rawN);
+      if (n > 200) return { status: "ERROR", errorCode: "#NUM!" };
+      let out: number;
+      if (fn === "BESSELI") out = besselI(x, n);
+      else if (fn === "BESSELJ") out = besselJ(x, n);
+      else if (fn === "BESSELK") {
+        if (x <= 0) return { status: "ERROR", errorCode: "#NUM!" };
+        out = besselK(x, n);
+      } else {
+        if (x <= 0) return { status: "ERROR", errorCode: "#NUM!" };
+        out = besselY(x, n);
+      }
+      return Number.isFinite(out) ? { status: "OK", value: out } : { status: "ERROR", errorCode: "#NUM!" };
+    }
+    case "AMORLINC":
+    case "AMORDEGRC": {
+      if (args.length < 6 || args.length > 7) return { status: "ERROR", errorCode: "#VALUE!" };
+      const evals = args.map((a) => (a.kind === "empty_arg" ? { status: "OK" as const, value: null } : evaluateAst(a, ctx)));
+      for (const r of evals) if (r.status !== "OK") return r;
+      const cost = toArithNum(evals[0]!.value);
+      const purchased = parseExcelDateArg(evals[1]!.value);
+      const firstEnd = parseExcelDateArg(evals[2]!.value);
+      const salvage = toArithNum(evals[3]!.value);
+      const period = toArithNum(evals[4]!.value);
+      const rate = toArithNum(evals[5]!.value);
+      const basis = evals[6]?.value === null || evals[6]?.value === undefined ? 0 : Math.trunc(toArithNum(evals[6]!.value));
+      if ([cost, purchased, firstEnd, salvage, period, rate, basis].some((v) => Number.isNaN(v))) {
+        return { status: "ERROR", errorCode: "#VALUE!" };
+      }
+      if (
+        cost <= 0 ||
+        salvage < 0 ||
+        salvage >= cost ||
+        rate <= 0 ||
+        period < 0 ||
+        purchased > firstEnd ||
+        basis < 0 ||
+        basis > 4 ||
+        basis === 2
+      ) {
+        return { status: "ERROR", errorCode: "#NUM!" };
+      }
+      const pInt = Math.trunc(period);
+      const yf = computeExcelYearFrac(Math.trunc(purchased), Math.trunc(firstEnd), basis);
+      if (yf === null) return { status: "ERROR", errorCode: "#NUM!" };
+      if (fn === "AMORLINC") {
+        const dep0 = cost * rate * yf;
+        const annual = cost * rate;
+        if (pInt === 0) return { status: "OK", value: Math.min(dep0, cost - salvage) };
+        const remAfter0 = cost - salvage - dep0;
+        if (remAfter0 <= 0) return { status: "OK", value: 0 };
+        const fullBefore = (pInt - 1) * annual;
+        const remNow = remAfter0 - fullBefore;
+        if (remNow <= 0) return { status: "OK", value: 0 };
+        return { status: "OK", value: Math.min(annual, remNow) };
+      }
+      // AMORDEGRC (French GAAP degressive coefficient per Excel / ODF spec!)
+      const life = 1 / rate;
+      if (life < 3) return { status: "ERROR", errorCode: "#NUM!" };
+      const coeff = life < 5 ? 1.5 : life <= 6 ? 2.0 : 2.5;
+      const degRate = rate * coeff;
+      let rem = cost;
+      const dep0 = Math.round(cost * degRate * yf);
+      if (pInt === 0) return { status: "OK", value: Math.min(dep0, cost - salvage) };
+      rem -= dep0;
+      const nPeriods = Math.ceil(life);
+      // RT22-13: O(1) guard preventing CPU DoS loop on huge period (e.g. period = 1,000,000,000)!
+      if (pInt >= nPeriods) return { status: "OK", value: 0 };
+      for (let k = 1; k <= pInt; k++) {
+        if (rem <= salvage) return { status: "OK", value: 0 };
+        let dep: number;
+        const remPeriods = nPeriods - k;
+        if (remPeriods <= 0) {
+          return { status: "OK", value: 0 };
+        } else if (remPeriods === 1 || remPeriods === 2) {
+          dep = Math.round(rem * 0.5);
+        } else {
+          dep = Math.round(rem * degRate);
+        }
+        if (k === pInt) return { status: "OK", value: Math.max(0, Math.min(dep, rem - salvage)) };
+        rem -= dep;
+      }
+      return { status: "OK", value: 0 };
+    }
+    case "ODDLPRICE":
+    case "ODDLYIELD": {
+      if (args.length < 7 || args.length > 8) return { status: "ERROR", errorCode: "#VALUE!" };
+      const evals = args.map((a) => (a.kind === "empty_arg" ? { status: "OK" as const, value: null } : evaluateAst(a, ctx)));
+      for (const r of evals) if (r.status !== "OK") return r;
+      const setD = parseExcelDateArg(evals[0]!.value);
+      const matD = parseExcelDateArg(evals[1]!.value);
+      const lastIntD = parseExcelDateArg(evals[2]!.value);
+      const rate = toArithNum(evals[3]!.value);
+      const fifth = toArithNum(evals[4]!.value); // yld for ODDLPRICE, pr for ODDLYIELD
+      const redemption = toArithNum(evals[5]!.value);
+      const freq = Math.trunc(toArithNum(evals[6]!.value));
+      const basis = evals[7]?.value === null || evals[7]?.value === undefined ? 0 : Math.trunc(toArithNum(evals[7]!.value));
+      if ([setD, matD, lastIntD, rate, fifth, redemption, freq, basis].some((v) => Number.isNaN(v))) {
+        return { status: "ERROR", errorCode: "#VALUE!" };
+      }
+      const sInt = Math.trunc(setD);
+      const mInt = Math.trunc(matD);
+      const lInt = Math.trunc(lastIntD);
+      if (
+        lInt >= sInt ||
+        sInt >= mInt ||
+        rate < 0 ||
+        redemption <= 0 ||
+        (freq !== 1 && freq !== 2 && freq !== 4) ||
+        basis < 0 ||
+        basis > 4 ||
+        (fn === "ODDLPRICE" && fifth < 0) ||
+        (fn === "ODDLYIELD" && fifth <= 0)
+      ) {
+        return { status: "ERROR", errorCode: "#NUM!" };
+      }
+      // Exact Excel/ODF ODDLPRICE & ODDLYIELD single odd last coupon period formula via YEARFRAC!
+      const dcFrac = computeExcelYearFrac(lInt, mInt, basis);
+      const aFrac = computeExcelYearFrac(lInt, sInt, basis);
+      const dscFrac = computeExcelYearFrac(sInt, mInt, basis);
+      if (dcFrac === null || aFrac === null || dscFrac === null || dscFrac <= 0) {
+        return { status: "ERROR", errorCode: "#NUM!" };
+      }
+      if (fn === "ODDLPRICE") {
+        const yld = fifth;
+        const out = (redemption + 100 * rate * dcFrac) / (1 + yld * dscFrac) - 100 * rate * aFrac;
+        return Number.isFinite(out) ? { status: "OK", value: out } : { status: "ERROR", errorCode: "#NUM!" };
+      }
+      const pr = fifth;
+      const denom = pr + 100 * rate * aFrac;
+      if (denom <= 0) return { status: "ERROR", errorCode: "#NUM!" };
+      const out = ((redemption + 100 * rate * dcFrac - denom) / denom) / dscFrac;
+      return Number.isFinite(out) ? { status: "OK", value: out } : { status: "ERROR", errorCode: "#NUM!" };
+    }
+    case "CONVERT": {
+      if (args.length !== 3) return { status: "ERROR", errorCode: "#VALUE!" };
+      const nRes = evaluateAst(args[0]!, ctx);
+      if (nRes.status !== "OK") return nRes;
+      const fRes = evaluateAst(args[1]!, ctx);
+      if (fRes.status !== "OK") return fRes;
+      const tRes = evaluateAst(args[2]!, ctx);
+      if (tRes.status !== "OK") return tRes;
+      if (typeof nRes.value === "boolean") return { status: "ERROR", errorCode: "#VALUE!" };
+      const num = toArithNum(nRes.value);
+      if (Number.isNaN(num)) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (!Number.isFinite(num)) return { status: "ERROR", errorCode: "#NUM!" };
+      const out = excelConvertUnit(num, toExcelText(fRes.value), toExcelText(tRes.value));
+      if (out === null) return { status: "ERROR", errorCode: "#N/A" };
+      return Number.isFinite(out) ? { status: "OK", value: out } : { status: "ERROR", errorCode: "#NUM!" };
+    }
     default:
       return { status: "UNSUPPORTED", reason: `Function '${fn}' is not modeled in MIT-safe evaluator.` };
   }
+}
+
+/** v3.2.0 (RT22-10 hardened): Format number/date/time via Excel `TEXT(val, format_text)` codes. */
+function formatExcelTextValue(val: EvalScalar | undefined, fmtRaw: string): string {
+  if (typeof val === "string") return val;
+  if (typeof val === "boolean") return val ? "TRUE" : "FALSE";
+  const num = typeof val === "number" ? val : 0;
+  const fmt = fmtRaw.trim();
+  if (!fmt || fmt.toLowerCase() === "general") return toExcelText(num);
+
+  // Split sections outside quoted literals
+  const sections: string[] = [];
+  let curSec = "";
+  let inQ = false;
+  for (let i = 0; i < fmt.length; i++) {
+    const ch = fmt[i]!;
+    if (ch === '"') {
+      inQ = !inQ;
+      curSec += ch;
+    } else if (ch === ";" && !inQ) {
+      sections.push(curSec);
+      curSec = "";
+    } else {
+      curSec += ch;
+    }
+  }
+  sections.push(curSec);
+
+  const sec = num < 0 && sections[1] !== undefined ? sections[1] : num === 0 && sections[2] !== undefined ? sections[2] : sections[0]!;
+  const isExplicitNegSec = num < 0 && sections[1] !== undefined;
+
+  // Mask quoted literals `"..."` using Private-Use-Area codepoints (U+E000+idx) so NO digits (`0`) or format letters (`y/m/d/h/s`) appear in `masked`!
+  const lits: string[] = [];
+  const masked = sec.replace(/"((?:""|[^"])*)"/g, (_m, inner: string) => {
+    const idx = lits.length;
+    lits.push(inner.replace(/""/g, '"'));
+    return String.fromCharCode(0xe000 + idx);
+  });
+  const restoreLits = (s: string) => s.replace(/[\uE000-\uE0FF]/g, (ch) => lits[ch.charCodeAt(0) - 0xe000] ?? "");
+
+  // Pure literal text section (e.g. 3rd zero section `0.00;-0.00;"zero"`)
+  if (!/[#0?ymdhs]/i.test(masked)) {
+    return restoreLits(masked);
+  }
+
+  // Date/Time format check (with RT22-10 midnight day carry + `mm:ss` minute support!)
+  if (/[ymdhs]/i.test(masked) && !/[#0?]/.test(masked)) {
+    const rawDays = Math.floor(Math.max(0, num));
+    const frac = Math.max(0, num) - rawDays;
+    let totalSec = Math.round(frac * 86400);
+    let carryDays = 0;
+    if (totalSec >= 86400) {
+      carryDays = Math.floor(totalSec / 86400);
+      totalSec = totalSec % 86400;
+    }
+    const ymd = excelSerialToYmd(rawDays + carryDays);
+    const hh24 = Math.floor(totalSec / 3600);
+    const mm = Math.floor((totalSec % 3600) / 60);
+    const ss = totalSec % 60;
+    const hasAmPm = /AM\/PM/i.test(masked);
+    const hh = hasAmPm ? (hh24 % 12 === 0 ? 12 : hh24 % 12) : hh24;
+    const ampm = hh24 < 12 ? "AM" : "PM";
+    const monShort = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+    const monLong = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+    if (!ymd) return toExcelText(num);
+    let out = masked.replace(/AM\/PM/gi, ampm);
+    // Replace time minutes (`:mm` / `:m` AND `mm:` / `m:` like `mm:ss`!) BEFORE date months!
+    out = out.replace(/(:)(mm?)/gi, (_m, sep: string, tok: string) => `${sep}${tok.length === 2 ? String(mm).padStart(2, "0") : String(mm)}`);
+    out = out.replace(/(mm?)(:)/gi, (_m, tok: string, sep: string) => `${tok.length === 2 ? String(mm).padStart(2, "0") : String(mm)}${sep}`);
+    out = out.replace(/yyyy/gi, String(ymd.y));
+    out = out.replace(/yy/gi, String(ymd.y % 100).padStart(2, "0"));
+    out = out.replace(/mmmm/gi, monLong[ymd.m - 1]!);
+    out = out.replace(/mmm/gi, monShort[ymd.m - 1]!);
+    out = out.replace(/mm/gi, String(ymd.m).padStart(2, "0"));
+    out = out.replace(/\bm\b/gi, String(ymd.m));
+    out = out.replace(/dd/gi, String(ymd.d).padStart(2, "0"));
+    out = out.replace(/\bd\b/gi, String(ymd.d));
+    out = out.replace(/hh/gi, String(hh).padStart(2, "0"));
+    out = out.replace(/\bh\b/gi, String(hh));
+    out = out.replace(/ss/gi, String(ss).padStart(2, "0"));
+    return restoreLits(out);
+  }
+
+  // Scientific notation (`0.00E+00`)
+  const sciM = /^([^#0]*)(0(?:\.(0+))?)E([+-])(0+)(.*)$/i.exec(masked);
+  if (sciM) {
+    const dec = sciM[3]?.length ?? 0;
+    const expDigits = sciM[5]!.length;
+    const s = Math.abs(num).toExponential(dec);
+    const [mant, expPart] = s.split("e");
+    const eNum = Number(expPart ?? 0);
+    const eSign = eNum >= 0 ? "+" : "-";
+    const eStr = String(Math.abs(eNum)).padStart(expDigits, "0");
+    const signPrefix = num < 0 && !isExplicitNegSec ? "-" : "";
+    return restoreLits(`${signPrefix}${sciM[1]}${mant}E${eSign}${eStr}${sciM[6]}`);
+  }
+
+  // Standard / Currency / Percent / Comma-Scaled / Zero-Padded / Optional-# numeric format
+  const isPct = masked.includes("%");
+  // RT22-10: Detect trailing comma scaling (`#,##0,` -> /1e3, `$#,##0.0,,` -> /1e6)
+  const coreMatch = /^([^#0?]*)([#0?.,]+)([^#0?]*)$/.exec(masked);
+  const lead = coreMatch ? coreMatch[1]! : "";
+  const numSpec = coreMatch ? coreMatch[2]! : masked;
+  const trail = coreMatch ? coreMatch[3]! : "";
+
+  const trailCommasMatch = /(,+)$/.exec(numSpec);
+  const trailCommaCount = trailCommasMatch ? trailCommasMatch[1]!.length : 0;
+  const cleanNumSpec = trailCommaCount > 0 ? numSpec.slice(0, -trailCommaCount) : numSpec;
+
+  const scaleDiv = trailCommaCount > 0 ? Math.pow(1000, trailCommaCount) : 1;
+  const scaled = (isPct ? num * 100 : num) / scaleDiv;
+  const absScaled = Math.abs(scaled);
+  const useComma = /[#0],[#0]/.test(cleanNumSpec);
+
+  const [intSpecRaw, fracSpecRaw] = cleanNumSpec.split(".");
+  const minIntZeros = (intSpecRaw ?? "").replace(/[^0]/g, "").length;
+  const maxFracDigits = fracSpecRaw ? fracSpecRaw.replace(/[^0#?]/g, "").length : 0;
+  const minFracZeros = fracSpecRaw ? fracSpecRaw.replace(/[^0]/g, "").length : 0;
+
+  const fixedStr = absScaled.toFixed(maxFracDigits);
+  const [intPartRaw, fracPartRaw] = fixedStr.split(".");
+  let intPadded = intPartRaw!;
+  if (minIntZeros > intPadded.length) intPadded = intPadded.padStart(minIntZeros, "0");
+  const intPart = useComma ? intPadded.replace(/\B(?=(\d{3})+(?!\d))/g, ",") : intPadded;
+
+  let fracPart = fracPartRaw;
+  if (fracPart !== undefined && maxFracDigits > minFracZeros) {
+    // Strip optional trailing `#` zeros down to `minFracZeros`
+    let endIdx = fracPart.length;
+    while (endIdx > minFracZeros && fracPart[endIdx - 1] === "0") endIdx--;
+    fracPart = fracPart.slice(0, endIdx);
+  }
+  const formattedNum = fracPart !== undefined && fracPart.length > 0 ? `${intPart}.${fracPart}` : intPart;
+  const signPrefix = num < 0 && !isExplicitNegSec ? "-" : "";
+  return restoreLits(`${signPrefix}${lead}${formattedNum}${trail}`);
+}
+
+/** v3.2.0 (RT22-04 hardened): High-precision Bessel functions J_n(x), Y_n(x), I_n(x), K_n(x) for integer order n >= 0! */
+function besselJ(x: number, n: number): number {
+  if (x === 0) return n === 0 ? 1 : 0;
+  const neg = x < 0;
+  const ax = Math.abs(x);
+  let res: number;
+  if (ax <= 12) {
+    // Direct power series (zero cancellation for ax <= 12!)
+    const half = ax / 2;
+    let term = Math.exp(n * Math.log(half) - gammaLnLanczos(n + 1));
+    let sum = term;
+    const h2 = half * half;
+    for (let k = 1; k <= 120; k++) {
+      term *= -h2 / (k * (n + k));
+      sum += term;
+      if (Math.abs(term) <= Math.abs(sum) * 1e-16) break;
+    }
+    res = sum;
+  } else if (ax > 4 * n * n + 30) {
+    // Hankel asymptotic expansion ONLY when x >> n^2 (guaranteed rapid convergence!)
+    const mu = 4 * n * n;
+    const x8 = 8 * ax;
+    const t1 = (mu - 1) / x8;
+    const t2 = (mu - 1) * (mu - 9) / (2 * x8 * x8);
+    const t3 = (mu - 1) * (mu - 9) * (mu - 25) / (6 * x8 * x8 * x8);
+    const t4 = (mu - 1) * (mu - 9) * (mu - 25) * (mu - 49) / (24 * Math.pow(x8, 4));
+    const p = 1 - t2 + t4;
+    const q = t1 - t3;
+    const chi = ax - (n / 2 + 0.25) * Math.PI;
+    res = Math.sqrt(2 / (Math.PI * ax)) * (p * Math.cos(chi) - q * Math.sin(chi));
+  } else {
+    // RT22-04: Miller's backward recurrence (unconditionally stable to ~1e-13 across ALL (x, n) including J_20(30)!)
+    const baseM = Math.max(n, Math.ceil(ax));
+    let M = baseM + Math.ceil(40 + 3 * Math.sqrt(baseM));
+    if (M % 2 === 1) M++;
+    let jNext = 0;
+    let jCur = 1e-30;
+    let targetVal = 0;
+    let normSum = 0;
+    for (let k = M; k >= 1; k--) {
+      const jPrev = (2 * k * jCur) / ax - jNext;
+      jNext = jCur;
+      jCur = jPrev;
+      if (Math.abs(jCur) > 1e100) {
+        jCur *= 1e-100;
+        jNext *= 1e-100;
+        targetVal *= 1e-100;
+        normSum *= 1e-100;
+      }
+      const idx = k - 1;
+      if (idx === n) targetVal = jCur;
+      if (idx === 0) normSum += jCur;
+      else if (idx % 2 === 0) normSum += 2 * jCur;
+    }
+    res = targetVal / normSum;
+  }
+  return neg && n % 2 === 1 ? -res : res;
+}
+
+function besselY(x: number, n: number): number {
+  const gammaE = 0.5772156649015329;
+  const hankelY = (xx: number, order: number): number => {
+    const mu = 4 * order * order;
+    const x8 = 8 * xx;
+    const t1 = (mu - 1) / x8;
+    const t2 = (mu - 1) * (mu - 9) / (2 * x8 * x8);
+    const t3 = (mu - 1) * (mu - 9) * (mu - 25) / (6 * x8 * x8 * x8);
+    const t4 = (mu - 1) * (mu - 9) * (mu - 25) * (mu - 49) / (24 * Math.pow(x8, 4));
+    const t5 = (mu - 1) * (mu - 9) * (mu - 25) * (mu - 49) * (mu - 81) / (120 * Math.pow(x8, 5));
+    const p = 1 - t2 + t4;
+    const q = t1 - t3 + t5;
+    const chi = xx - (order / 2 + 0.25) * Math.PI;
+    return Math.sqrt(2 / (Math.PI * xx)) * (p * Math.sin(chi) + q * Math.cos(chi));
+  };
+  const y0 = (xx: number): number => {
+    // RT22-04: Switch to 5-term Hankel at x > 14 (zero alternating-series cancellation at x = 24.9!)
+    if (xx > 14) return hankelY(xx, 0);
+    const half = xx / 2;
+    const h2 = half * half;
+    let j0Val = 1;
+    let term = 1;
+    let sumH = 0;
+    let Hk = 0;
+    for (let k = 1; k <= 100; k++) {
+      term *= -h2 / (k * k);
+      j0Val += term;
+      Hk += 1 / k;
+      sumH += term * Hk;
+      if (Math.abs(term * Hk) <= 1e-16) break;
+    }
+    return (2 / Math.PI) * ((Math.log(half) + gammaE) * j0Val - sumH);
+  };
+  const y1 = (xx: number): number => {
+    if (xx > 14) return hankelY(xx, 1);
+    const half = xx / 2;
+    const h2 = half * half;
+    let j1Val = half;
+    let term = half;
+    let sumH = term;
+    let Hk = 0;
+    for (let k = 1; k <= 100; k++) {
+      term *= -h2 / (k * (k + 1));
+      j1Val += term;
+      Hk += 1 / k;
+      const Hk1 = Hk + 1 / (k + 1);
+      sumH += term * (Hk + Hk1);
+      if (Math.abs(term * (Hk + Hk1)) <= 1e-16) break;
+    }
+    return (2 / Math.PI) * ((Math.log(half) + gammaE) * j1Val - 1 / xx - 0.5 * sumH);
+  };
+  if (n === 0) return y0(x);
+  if (n === 1) return y1(x);
+  let ym = y0(x);
+  let yc = y1(x);
+  for (let k = 1; k < n; k++) {
+    const yn = (2 * k * yc) / x - ym;
+    ym = yc;
+    yc = yn;
+  }
+  return yc;
+}
+
+function besselI(x: number, n: number): number {
+  if (x === 0) return n === 0 ? 1 : 0;
+  const neg = x < 0;
+  const ax = Math.abs(x);
+  let res: number;
+  // RT22-04: All terms of I_n(x) are strictly positive (ZERO cancellation!) — only use Hankel when ax > max(50, 4*n^2 + 30)!
+  if (ax <= Math.max(50, 4 * n * n + 30)) {
+    const half = ax / 2;
+    let term = Math.exp(n * Math.log(half) - gammaLnLanczos(n + 1));
+    let sum = term;
+    const h2 = half * half;
+    for (let k = 1; k <= 200; k++) {
+      term *= h2 / (k * (n + k));
+      sum += term;
+      if (Math.abs(term) <= Math.abs(sum) * 1e-16) break;
+    }
+    res = sum;
+  } else {
+    const mu = 4 * n * n;
+    const x8 = 8 * ax;
+    let poly = 1;
+    let term = 1;
+    for (let k = 1; k <= 8; k++) {
+      term *= -(mu - (2 * k - 1) * (2 * k - 1)) / (k * x8);
+      poly += term;
+    }
+    res = (Math.exp(ax) / Math.sqrt(2 * Math.PI * ax)) * poly;
+  }
+  return neg && n % 2 === 1 ? -res : res;
+}
+
+function besselK(x: number, n: number): number {
+  const gammaE = 0.5772156649015329;
+  const k0 = (xx: number): number => {
+    if (xx > 10) {
+      const x8 = 8 * xx;
+      let poly = 1;
+      let term = 1;
+      for (let k = 1; k <= 10; k++) {
+        term *= -((2 * k - 1) * (2 * k - 1)) / (k * x8);
+        poly += term;
+      }
+      return Math.sqrt(Math.PI / (2 * xx)) * Math.exp(-xx) * poly;
+    }
+    const half = xx / 2;
+    const h2 = half * half;
+    let i0Val = 1;
+    let term = 1;
+    let sumH = 0;
+    let Hk = 0;
+    for (let k = 1; k <= 100; k++) {
+      term *= h2 / (k * k);
+      i0Val += term;
+      Hk += 1 / k;
+      sumH += term * Hk;
+      if (Math.abs(term * Hk) <= 1e-16) break;
+    }
+    return -(Math.log(half) + gammaE) * i0Val + sumH;
+  };
+  const k1 = (xx: number): number => {
+    if (xx > 10) {
+      const x8 = 8 * xx;
+      let poly = 1;
+      let term = 1;
+      for (let k = 1; k <= 10; k++) {
+        term *= (4 - (2 * k - 1) * (2 * k - 1)) / (k * x8);
+        poly += term;
+      }
+      return Math.sqrt(Math.PI / (2 * xx)) * Math.exp(-xx) * poly;
+    }
+    const half = xx / 2;
+    const h2 = half * half;
+    let i1Val = half;
+    let term = half;
+    let sumH = term; // k=0: H_0 + H_1 = 1
+    let Hk = 0;
+    for (let k = 1; k <= 100; k++) {
+      term *= h2 / (k * (k + 1));
+      i1Val += term;
+      Hk += 1 / k;
+      const Hk1 = Hk + 1 / (k + 1);
+      sumH += term * (Hk + Hk1);
+      if (Math.abs(term * (Hk + Hk1)) <= 1e-16) break;
+    }
+    return 1 / xx + (Math.log(half) + gammaE) * i1Val - 0.5 * sumH;
+  };
+  if (n === 0) return k0(x);
+  if (n === 1) return k1(x);
+  let km = k0(x);
+  let kc = k1(x);
+  for (let k = 1; k < n; k++) {
+    const kn = km + (2 * k * kc) / x;
+    km = kc;
+    kc = kn;
+  }
+  return kc;
+}
+
+/** v3.2.0: Excel `CONVERT(number, from_unit, to_unit)` across Mass, Distance, Time, Temp, Volume, Area, Info, Speed, Energy, Power & Pressure + SI prefixes! */
+function excelConvertUnit(val: number, fromUnit: string, toUnit: string): number | null {
+  if (fromUnit === toUnit) return val;
+  // Temperature (affine, not linear!)
+  const tempToK = (v: number, u: string): number | null => {
+    if (u === "C" || u === "cel") return v + 273.15;
+    if (u === "F" || u === "fah") return (v - 32) * (5 / 9) + 273.15;
+    if (u === "K" || u === "kel") return v;
+    if (u === "Rank") return v * (5 / 9);
+    if (u === "Reau") return v * 1.25 + 273.15;
+    return null;
+  };
+  const kToTemp = (k: number, u: string): number | null => {
+    if (u === "C" || u === "cel") return k - 273.15;
+    if (u === "F" || u === "fah") return (k - 273.15) * (9 / 5) + 32;
+    if (u === "K" || u === "kel") return k;
+    if (u === "Rank") return k * (9 / 5);
+    if (u === "Reau") return (k - 273.15) * 0.8;
+    return null;
+  };
+  const tk = tempToK(val, fromUnit);
+  if (tk !== null) return kToTemp(tk, toUnit);
+
+  const LINEAR_UNITS: Record<string, { dim: string; toBase: number; si?: boolean }> = {
+    // Mass (base: g)
+    g: { dim: "mass", toBase: 1, si: true },
+    sg: { dim: "mass", toBase: 14593.902937206364 },
+    lbm: { dim: "mass", toBase: 453.59237 },
+    u: { dim: "mass", toBase: 1.66053886e-24, si: true },
+    ozm: { dim: "mass", toBase: 28.349523125 },
+    ton: { dim: "mass", toBase: 907184.74 },
+    stone: { dim: "mass", toBase: 6350.29318 },
+    // Distance (base: m)
+    m: { dim: "dist", toBase: 1, si: true },
+    mi: { dim: "dist", toBase: 1609.344 },
+    Nmi: { dim: "dist", toBase: 1852 },
+    in: { dim: "dist", toBase: 0.0254, si: true },
+    ft: { dim: "dist", toBase: 0.3048 },
+    yd: { dim: "dist", toBase: 0.9144 },
+    ang: { dim: "dist", toBase: 1e-10, si: true },
+    // Time (base: sec) — RT22-07: "mn" is minute; NEVER map "min" (that's milli-inch = m + in)!
+    sec: { dim: "time", toBase: 1, si: true },
+    s: { dim: "time", toBase: 1, si: true },
+    mn: { dim: "time", toBase: 60 },
+    hr: { dim: "time", toBase: 3600 },
+    day: { dim: "time", toBase: 86400 },
+    d: { dim: "time", toBase: 86400 },
+    yr: { dim: "time", toBase: 31557600 },
+    // Volume (base: l)
+    l: { dim: "vol", toBase: 1, si: true },
+    L: { dim: "vol", toBase: 1, si: true },
+    lt: { dim: "vol", toBase: 1, si: true },
+    gal: { dim: "vol", toBase: 3.785411784 },
+    qt: { dim: "vol", toBase: 0.946352946 },
+    pt: { dim: "vol", toBase: 0.473176473 },
+    cup: { dim: "vol", toBase: 0.2365882365 },
+    oz: { dim: "vol", toBase: 0.0295735295625 },
+    // Area (base: m2)
+    m2: { dim: "area", toBase: 1 },
+    ft2: { dim: "area", toBase: 0.09290304 },
+    yd2: { dim: "area", toBase: 0.83612736 },
+    mi2: { dim: "area", toBase: 2589988.110336 },
+    ha: { dim: "area", toBase: 10000 },
+    us_acre: { dim: "area", toBase: 4046.872609874252 },
+    // Information (base: bit)
+    bit: { dim: "info", toBase: 1, si: true },
+    byte: { dim: "info", toBase: 8, si: true },
+    // Speed (base: m/s)
+    "m/s": { dim: "speed", toBase: 1 },
+    "m/h": { dim: "speed", toBase: 1 / 3600 },
+    mph: { dim: "speed", toBase: 0.44704 },
+    kn: { dim: "speed", toBase: 1852 / 3600 },
+    // Energy (base: J)
+    J: { dim: "energy", toBase: 1, si: true },
+    e: { dim: "energy", toBase: 1e-7, si: true },
+    c: { dim: "energy", toBase: 4.184, si: true },
+    cal: { dim: "energy", toBase: 4.1868, si: true },
+    Wh: { dim: "energy", toBase: 3600, si: true },
+    wh: { dim: "energy", toBase: 3600, si: true },
+    BTU: { dim: "energy", toBase: 1055.05585262 },
+    btu: { dim: "energy", toBase: 1055.05585262 },
+    // Power (base: W)
+    W: { dim: "power", toBase: 1, si: true },
+    w: { dim: "power", toBase: 1, si: true },
+    HP: { dim: "power", toBase: 745.6998715822702 },
+    h: { dim: "power", toBase: 745.6998715822702 },
+    // Pressure (base: Pa) — RT22-07: "at" is technical atmosphere = 98066.5 Pa (1 kgf/cm²), NOT 101325 Pa!
+    Pa: { dim: "press", toBase: 1, si: true },
+    p: { dim: "press", toBase: 1, si: true },
+    atm: { dim: "press", toBase: 101325 },
+    at: { dim: "press", toBase: 98066.5 },
+    mmHg: { dim: "press", toBase: 133.32236842105263 },
+    psi: { dim: "press", toBase: 6894.757293168361 },
+  };
+  const SI_PREFIXES: Record<string, number> = {
+    Y: 1e24, Z: 1e21, E: 1e18, P: 1e15, T: 1e12, G: 1e9, M: 1e6, k: 1e3, h: 1e2, da: 1e1,
+    d: 1e-1, c: 1e-2, m: 1e-3, u: 1e-6, n: 1e-9, p: 1e-12, f: 1e-15, a: 1e-18, z: 1e-21, y: 1e-24,
+  };
+  // RT22-07: Binary IEC prefixes apply ONLY to `info` units (bit/byte), NEVER to `m`/`g`!
+  const BIN_PREFIXES: Record<string, number> = {
+    Ki: 1024, Mi: 1024 ** 2, Gi: 1024 ** 3, Ti: 1024 ** 4, Pi: 1024 ** 5, Ei: 1024 ** 6,
+  };
+
+  const resolveUnit = (u: string): { dim: string; toBase: number } | null => {
+    if (LINEAR_UNITS[u]) return LINEAR_UNITS[u]!;
+    for (const pref of Object.keys(BIN_PREFIXES)) {
+      if (u.startsWith(pref) && u.length > pref.length) {
+        const base = LINEAR_UNITS[u.slice(pref.length)];
+        if (base?.dim === "info") return { dim: base.dim, toBase: base.toBase * BIN_PREFIXES[pref]! };
+      }
+    }
+    for (const pref of Object.keys(SI_PREFIXES)) {
+      if (u.startsWith(pref) && u.length > pref.length) {
+        const base = LINEAR_UNITS[u.slice(pref.length)];
+        if (base?.si) return { dim: base.dim, toBase: base.toBase * SI_PREFIXES[pref]! };
+      }
+    }
+    return null;
+  };
+
+  const fu = resolveUnit(fromUnit);
+  const tu = resolveUnit(toUnit);
+  if (!fu || !tu || fu.dim !== tu.dim) return null;
+  return (val * fu.toBase) / tu.toBase;
 }
 
 type LazyCell =

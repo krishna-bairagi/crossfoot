@@ -19,6 +19,7 @@ import {
   type CovenantComplianceReport,
   type CrossfootReport,
   type DealRoomDiligenceReport,
+  type CapTableAuditReport,
   type SaasCohortAuditReport,
   type EngagementMetadata,
   type ForensicAuditReport,
@@ -168,6 +169,8 @@ const XLFN_FUTURE_FNS = new Set([
   // `FORMULATEXT` takes `_xlfn.`, whereas `IMTAN`/`IMSINH`/`IMCOSH`/`IMCSC`/`IMSEC`/`IMCOT`/`IMCSCH`/`IMSECH`
   // MUST remain unprefixed (Calc rejects `_xlfn.imtan` with `#NAME?`)!
   "FORMULATEXT",
+  "AGGREGATE",
+  "BINOM.DIST.RANGE",
 ]);
 const XLWS_FUTURE_FNS = new Set(["FILTER", "SORT", "UNIQUE"]);
 
@@ -1517,5 +1520,64 @@ export function exportSaasCohortAuditXlsx(
   return buildCleanXlsxBytes([
     { name: "_Crossfoot_SaaS_Audit", rows: auditRows },
     { name: "_Crossfoot_ARR_Waterfall", rows: wfRows },
+  ]);
+}
+
+/** v3.2.0: Export Cap Table, Option Pool, SAFE & ASC 260 Diluted EPS Audit `.xlsx` with live `=COUNTIF` checks! */
+export function exportCapTableAuditXlsx(
+  report: CapTableAuditReport,
+  engagement?: EngagementMetadata,
+): Uint8Array {
+  const clip = (s: string) => (s.length > 32000 ? `${s.slice(0, 31997)}...` : s);
+  const checkRows: SimpleSheetInput["rows"] = report.checks.map((c) => [
+    clip(c.id),
+    clip(c.kind),
+    clip(c.title),
+    clip(c.formattedExpected ?? "—"),
+    clip(c.formattedActual ?? "—"),
+    c.status,
+    clip(c.refs.map((r) => `${r.sheet}!${r.address}`).join(", ")),
+    clip(c.detail),
+  ]);
+  const lastCheckRow = 4 + checkRows.length;
+
+  const auditRows: SimpleSheetInput["rows"] = [
+    [
+      "Crossfoot Cap Table, SAFE & ASC 260 Diluted EPS Audit",
+      clip(engagement?.clientName ?? report.sourceName),
+      report.currency,
+      report.overallStatus,
+      report.evaluatedAtIso,
+    ],
+    [
+      "Passed Checks",
+      lastCheckRow >= 5 ? { formula: `=COUNTIF(F5:F${lastCheckRow},"PASS")`, cachedValue: report.passCount } : 0,
+      "Warnings",
+      lastCheckRow >= 5 ? { formula: `=COUNTIF(F5:F${lastCheckRow},"WARNING")`, cachedValue: report.warningCount } : 0,
+      "Failed Checks",
+      lastCheckRow >= 5 ? { formula: `=COUNTIF(F5:F${lastCheckRow},"FAIL")`, cachedValue: report.failCount } : 0,
+    ],
+    [],
+    ["ID", "Kind", "Check", "Expected", "Actual", "Status", "Cells", "Detail"],
+    ...checkRows,
+    ...(report.warnings.length > 0 ? [[], ["Warnings"], ...report.warnings.map((w) => [clip(w)])] : []),
+  ];
+
+  const wfRows: SimpleSheetInput["rows"] = [
+    ["Fully Diluted Cap Table Waterfall", clip(engagement?.clientName ?? report.sourceName), report.currency],
+    [],
+    ["Security / Class", "Shares", "Computed %", "Reported %", "Cell"],
+    ...report.holders.map((h) => [
+      clip(h.label),
+      Number.isFinite(h.shares) ? Number(h.shares.toFixed(4)) : null,
+      h.computedOwnershipPct !== undefined ? Number(h.computedOwnershipPct.toFixed(4)) : null,
+      h.reportedOwnershipPct !== undefined ? Number(h.reportedOwnershipPct.toFixed(4)) : null,
+      h.ref ? clip(`${h.ref.sheet}!${h.ref.address}`) : "—",
+    ]),
+  ];
+
+  return buildCleanXlsxBytes([
+    { name: "_Crossfoot_CapTable_Audit", rows: auditRows },
+    { name: "_Crossfoot_CapTable_Waterfall", rows: wfRows },
   ]);
 }

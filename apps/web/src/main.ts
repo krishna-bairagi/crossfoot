@@ -18,6 +18,7 @@ import {
   buildAuditSarif210Json,
   buildAuditWorkpaperBundleZip,
   buildBinderMemoMarkdown,
+  buildCapTableMemoMarkdown,
   buildCovenantCertificateMarkdown,
   buildDealRoomMemoMarkdown,
   buildExecutiveMemoMarkdown,
@@ -53,6 +54,7 @@ import {
   parseInlineXbrlBytes,
   parseMappingRecipeJson,
   runBinderAudit,
+  runCapTableAudit,
   runCrossfootAudit,
   runExecutiveDiligenceSuite,
   runForensicAudit,
@@ -63,6 +65,7 @@ import {
   verifyAuditWorkpaperBundleZip,
   type AuditSeverity,
   type BinderAuditReport,
+  type CapTableAuditReport,
   type CovenantComplianceReport,
   type CovenantDefinition,
   type CrossfootReport,
@@ -93,6 +96,7 @@ import {
   exportAuditedXlsxFromModel,
   exportBinderAuditedXlsx,
   exportBinderAuditedXlsxFromModel,
+  exportCapTableAuditXlsx,
   exportCovenantCertificateXlsx,
   exportDealRoomAuditXlsx,
   exportForensicReportXlsx,
@@ -213,6 +217,7 @@ interface StudioState {
   valuationReport: ValuationAuditReport | null;
   fxReport: FxTranslationAuditReport | null;
   saasReport: SaasCohortAuditReport | null;
+  capTableReport: CapTableAuditReport | null;
   dealRoomReport: DealRoomDiligenceReport | null;
   activeExcelRiskKind: string | null;
   excelRiskCursor: number;
@@ -268,6 +273,7 @@ const state: StudioState = {
   valuationReport: null,
   fxReport: null,
   saasReport: null,
+  capTableReport: null,
   dealRoomReport: null,
   activeExcelRiskKind: null,
   excelRiskCursor: 0,
@@ -1361,6 +1367,12 @@ function recomputeReportAndRender(): void {
     recomputeAndRenderSaasPanel(sp && sp !== "N/A" ? sp : undefined);
   } else {
     state.saasReport = null;
+  }
+  const capPanel = document.getElementById("captable-panel");
+  if (capPanel && !capPanel.classList.contains("hidden")) {
+    recomputeAndRenderCapTablePanel();
+  } else {
+    state.capTableReport = null;
   }
   const drPanel = document.getElementById("dealroom-panel");
   if (drPanel && !drPanel.classList.contains("hidden")) {
@@ -4098,6 +4110,7 @@ function wireEvents(): void {
   wireValuationPanelEvents();
   wireFxPanelEvents();
   wireSaasPanelEvents();
+  wireCapTablePanelEvents();
   wireDealRoomPanelEvents();
   wireManualSnipDrag();
 }
@@ -4115,6 +4128,7 @@ function resetSensitivityAndRiskUi(): void {
   state.valuationReport = null;
   state.fxReport = null;
   state.saasReport = null;
+  state.capTableReport = null;
   state.dealRoomReport = null;
   lastSensWorkbookFileName = "";
   const sensPanel = document.getElementById("sensitivity-panel");
@@ -4150,6 +4164,8 @@ function resetSensitivityAndRiskUi(): void {
   document.getElementById("open-saas-btn")?.setAttribute("aria-expanded", "false");
   const saasSel = document.getElementById("saas-period-select");
   if (saasSel) clearChildren(saasSel);
+  document.getElementById("captable-panel")?.classList.add("hidden");
+  document.getElementById("open-captable-btn")?.setAttribute("aria-expanded", "false");
   document.getElementById("dealroom-panel")?.classList.add("hidden");
   document.getElementById("open-dealroom-btn")?.setAttribute("aria-expanded", "false");
   clearSensitivityOutputsDom();
@@ -6301,6 +6317,164 @@ function wireSaasPanelEvents(): void {
       }, 2000);
     } catch {
       showErrorBanner("Clipboard write blocked by browser — download SaaS Audit .xlsx instead.");
+    }
+  });
+}
+
+// ── v3.2.0: Interactive Cap Table, SAFE & ASC 260 Diluted EPS Audit Drawer (ZERO innerHTML!) ──
+function recomputeAndRenderCapTablePanel(): void {
+  if (!state.pdfModel && !state.xlsxModel) return;
+  const effectivePdf = state.pdfModel
+    ? applyTableScaleOverrides(state.pdfModel, state.tableScaleOverrides, state.roundingMode)
+    : undefined;
+  const matDollars = Number(state.materialityMicro) / Number(DECIMAL_SCALE);
+  const report = runCapTableAudit(
+    { pdfModel: effectivePdf, xlsxModel: state.xlsxModel ?? undefined },
+    { materiality: state.materialityMicro > 0n ? matDollars : undefined },
+  );
+  state.capTableReport = report;
+
+  const summaryEl = document.getElementById("captable-summary");
+  const grid = document.getElementById("captable-holders-grid");
+  const tbody = document.getElementById("captable-checks-tbody");
+  const expBtn = document.getElementById("captable-export-xlsx-btn") as HTMLButtonElement | null;
+  const copyBtn = document.getElementById("captable-copy-md-btn") as HTMLButtonElement | null;
+  if (expBtn) expBtn.disabled = report.overallStatus === "INCOMPLETE";
+  if (copyBtn) copyBtn.disabled = report.overallStatus === "INCOMPLETE";
+
+  if (summaryEl) {
+    summaryEl.textContent =
+      report.overallStatus === "INCOMPLETE"
+        ? report.warnings[0] ?? "Load a Cap Table, Option Pool, SAFE, or EPS schedule to audit dilution."
+        : `${report.currency} · ${report.overallStatus} · ${report.holders.length} Classes · ${report.passCount} Pass · ${report.warningCount} Warn · ${report.failCount} Fail`;
+  }
+
+  if (grid) {
+    clearChildren(grid);
+    if (report.holders.length > 0) {
+      const fdCheck = report.checks.find((c) => c.kind === "FD_SHARE_WATERFALL");
+      const ownCheck = report.checks.find((c) => c.kind === "OWNERSHIP_SUM_100");
+      const clsCheck = report.checks.find((c) => c.kind === "CLASS_OWNERSHIP_TIEOUT");
+      // RT22-16: Include CLASS_OWNERSHIP_TIEOUT so swapped class % shows BREAK (not green TIED)!
+      const hasBreak = fdCheck?.status === "FAIL" || ownCheck?.status === "FAIL" || clsCheck?.status === "FAIL";
+      const hasPass = fdCheck?.status === "PASS" || ownCheck?.status === "PASS" || clsCheck?.status === "PASS";
+      const card = el("div", hasBreak ? "cov-card cov-BREACH" : hasPass ? "cov-card cov-PASS" : "cov-card cov-AMBIGUOUS_ROUNDING");
+      const head = el("div", "cov-card-head");
+      head.appendChild(el("span", "cov-name", "Fully Diluted Ownership"));
+      head.appendChild(
+        el(
+          "span",
+          hasBreak ? "sev-pill sev-pill-RED" : hasPass ? "sev-pill sev-pill-GREEN" : "sev-pill sev-pill-AMBER",
+          hasBreak ? "BREAK" : hasPass ? "TIED" : "UNVERIFIED",
+        ),
+      );
+      card.appendChild(head);
+      for (const h of report.holders) {
+        const row = el("div", "cov-detail mono-sm");
+        const pctTxt = h.computedOwnershipPct !== undefined ? ` (${h.computedOwnershipPct.toFixed(2)}%)` : "";
+        row.appendChild(document.createTextNode(`${h.label}: ${Math.round(h.shares).toLocaleString("en-US")}${pctTxt} `));
+        if (h.ref) {
+          const ref = h.ref;
+          const btn = el("button", "mini-btn", `${ref.sheet}!${ref.address}`);
+          btn.type = "button";
+          btn.addEventListener("click", () => jumpToWorkbookCell(ref.sheet, ref.address));
+          row.appendChild(btn);
+        }
+        card.appendChild(row);
+      }
+      grid.appendChild(card);
+    }
+    for (const w of report.warnings) {
+      grid.appendChild(el("div", "rollover-item", `⚠ ${w}`));
+    }
+  }
+
+  if (tbody) {
+    clearChildren(tbody);
+    if (report.checks.length === 0) {
+      const tr = el("tr");
+      const td = el("td", "mono-sm", "No Cap Table, SAFE, or ASC 260 Diluted EPS checks triggered for this pack.");
+      td.colSpan = 6;
+      tr.appendChild(td);
+      tbody.appendChild(tr);
+      return;
+    }
+    for (const c of report.checks) {
+      const tr = el("tr");
+      tr.appendChild(el("td", "mono-sm", c.id));
+      const titleTd = el("td");
+      titleTd.appendChild(el("strong", undefined, c.title));
+      titleTd.appendChild(el("div", "mono-sm", c.detail));
+      tr.appendChild(titleTd);
+      tr.appendChild(el("td", "mono-sm", c.formattedExpected ?? "—"));
+      tr.appendChild(el("td", "mono-sm", c.formattedActual ?? "—"));
+      const refsTd = el("td", "mono-sm");
+      if (c.refs.length === 0) {
+        refsTd.textContent = "—";
+      } else {
+        for (const r of c.refs) {
+          const btn = el("button", "mini-btn", `${r.sheet}!${r.address}`);
+          btn.type = "button";
+          btn.addEventListener("click", () => jumpToWorkbookCell(r.sheet, r.address));
+          refsTd.appendChild(btn);
+        }
+      }
+      tr.appendChild(refsTd);
+      const pillCls =
+        c.status === "FAIL" ? "sev-pill sev-pill-RED" : c.status === "WARNING" ? "sev-pill sev-pill-AMBER" : "sev-pill sev-pill-GREEN";
+      const stTd = el("td");
+      stTd.appendChild(el("span", pillCls, c.status));
+      tr.appendChild(stTd);
+      tbody.appendChild(tr);
+    }
+  }
+}
+
+function wireCapTablePanelEvents(): void {
+  const openBtn = document.getElementById("open-captable-btn");
+  const closeBtn = document.getElementById("close-captable-btn");
+  const panel = document.getElementById("captable-panel");
+  const exportXlsxBtn = document.getElementById("captable-export-xlsx-btn");
+  const copyMdBtn = document.getElementById("captable-copy-md-btn");
+
+  openBtn?.addEventListener("click", () => {
+    if (!panel || (!state.pdfModel && !state.xlsxModel)) return;
+    panel.classList.remove("hidden");
+    openBtn.setAttribute("aria-expanded", "true");
+    recomputeAndRenderCapTablePanel();
+    panel.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  });
+  closeBtn?.addEventListener("click", () => {
+    panel?.classList.add("hidden");
+    openBtn?.setAttribute("aria-expanded", "false");
+  });
+  exportXlsxBtn?.addEventListener("click", () => {
+    if (!state.capTableReport) recomputeAndRenderCapTablePanel();
+    if (!state.capTableReport) return;
+    try {
+      const bytes = exportCapTableAuditXlsx(state.capTableReport, state.engagement);
+      const base = state.capTableReport.sourceName.replace(/[^A-Za-z0-9._-]+/g, "_").slice(0, 48);
+      triggerDownload(
+        bytes,
+        `Crossfoot_CapTable_${base}.xlsx`,
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      );
+    } catch (err) {
+      showErrorBanner(`Cap Table .xlsx export failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  });
+  copyMdBtn?.addEventListener("click", async () => {
+    if (!state.capTableReport) recomputeAndRenderCapTablePanel();
+    if (!state.capTableReport) return;
+    const md = buildCapTableMemoMarkdown(state.capTableReport, state.engagement);
+    try {
+      await navigator.clipboard.writeText(md);
+      copyMdBtn.textContent = "Copied Memo ✓";
+      setTimeout(() => {
+        copyMdBtn.textContent = "Copy Cap Table Memo";
+      }, 2000);
+    } catch {
+      showErrorBanner("Clipboard write blocked by browser — download Cap Table .xlsx instead.");
     }
   });
 }

@@ -476,6 +476,34 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
             ["DATEVALUE", { formula: '=DATEVALUE("2025-07-01")' }],
             ["LOOKUP_VEC", { formula: "=LOOKUP(750,Data!O1:O4,Data!P1:P4)" }],
             ["MDETERM", { formula: "=MDETERM(Data!M1:N2)" }],
+            // v3.2.0: +24 POWERHOUSE FUNCTIONS (359 -> 383 Institutional Functions — SMASHED 400+ LIVE LIBREOFFICE ROWS: 412 rows!)
+            ["AGGREGATE_SUM", { formula: "=AGGREGATE(9,6,Data!C2:C5)" }],
+            ["AGGREGATE_LARGE", { formula: "=AGGREGATE(14,6,Data!C2:C5,2)" }],
+            ["TEXT_CURR", { formula: '=TEXT(1234.5,"$#,##0.00")' }],
+            ["TEXT_PCT", { formula: '=TEXT(0.145,"0.0%")' }],
+            ["CONCATENATE", { formula: '=CONCATENATE("FY","2025")' }],
+            ["ISERR_DIV0", { formula: "=IF(ISERR(1/0),1,0)" }],
+            ["ISERR_NA", { formula: "=IF(ISERR(NA()),1,0)" }],
+            ["CEILING_CLASSIC", { formula: "=CEILING(4.3,2)" }],
+            ["FLOOR_CLASSIC", { formula: "=FLOOR(4.3,2)" }],
+            ["HYPERLINK_TXT", { formula: '=HYPERLINK("https://example.com","Deck")' }],
+            ["CHIDIST", { formula: "=CHIDIST(18.307,10)" }],
+            ["GAMMADIST", { formula: "=GAMMADIST(10,9,2,FALSE)" }],
+            ["WEIBULL", { formula: "=WEIBULL(105,20,100,TRUE)" }],
+            ["LOGNORMDIST", { formula: "=LOGNORMDIST(4,3.5,1.2)" }],
+            ["LOGINV", { formula: "=LOGINV(0.5,3.5,1.2)" }],
+            ["TTEST_LEG", { formula: "=TTEST(Data!C2:C5,Data!D2:D5,2,1)" }],
+            ["FTEST_LEG", { formula: "=FTEST(Data!C2:C5,Data!D2:D5)" }],
+            ["BINOM_RANGE", { formula: "=BINOM.DIST.RANGE(10,0.5,4,6)" }],
+            ["BESSELI", { formula: "=BESSELI(1.5,1)" }],
+            ["BESSELJ", { formula: "=BESSELJ(1.9,2)" }],
+            ["BESSELK", { formula: "=BESSELK(1.5,1)" }],
+            ["BESSELY", { formula: "=BESSELY(2.5,1)" }],
+            ["AMORLINC", { formula: "=AMORLINC(2400,DATE(2008,8,19),DATE(2008,12,31),300,1,0.15,1)" }],
+            ["CONVERT_DIST", { formula: '=CONVERT(10,"mi","km")' }],
+            ["CONVERT_TEMP", { formula: '=CONVERT(100,"C","F")' }],
+            ["ODDLPRICE", { formula: "=ODDLPRICE(DATE(2025,2,7),DATE(2025,6,15),DATE(2024,10,15),0.0375,0.0405,100,2,0)" }],
+            ["ODDLYIELD", { formula: "=ODDLYIELD(DATE(2025,2,7),DATE(2025,6,15),DATE(2024,10,15),0.0375,99.875,100,2,0)" }],
           ],
         },
       ]);
@@ -907,6 +935,34 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
         387: 45839, // DATEVALUE("2025-07-01") = 45839
         388: "Mid", // LOOKUP(750, [100,500,1000,2000], ["Low","Mid","High","Top"])
         389: 10, // MDETERM([[4,7],[2,6]]) = 24 - 14 = 10
+        // v3.2.0: +27 Live LibreOffice Calc rows (388 -> 415 live rows across 383 institutional functions — SMASHED 400+!)
+        390: 3400, // AGGREGATE(9, 6, Data!C2:C5)
+        391: 950, // AGGREGATE(14, 6, Data!C2:C5, 2) = 2nd largest
+        392: "$1,234.50", // TEXT(1234.5, "$#,##0.00")
+        393: "14.5%", // TEXT(0.145, "0.0%")
+        394: "FY2025", // CONCATENATE("FY", "2025")
+        395: 1, // ISERR(1/0) = TRUE -> 1
+        396: 0, // ISERR(NA()) = FALSE -> 0
+        397: 6, // CEILING(4.3, 2) = 6
+        398: 4, // FLOOR(4.3, 2) = 4
+        399: "Deck", // HYPERLINK("https://example.com", "Deck")
+        400: 0.05000058909139826, // CHIDIST(18.307, 10)
+        401: (Math.pow(10, 8) * Math.exp(-5)) / (Math.pow(2, 9) * 40320), // GAMMADIST(10, 9, 2, FALSE) = 0.03263901967...
+        402: 1 - Math.exp(-Math.pow(105 / 100, 20)), // WEIBULL(105, 20, 100, TRUE)
+        403: 0.0390835557068005, // LOGNORMDIST(4, 3.5, 1.2)
+        404: Math.exp(3.5), // LOGINV(0.5, 3.5, 1.2)
+        405: 0.014919251885685247, // TTEST(C2:C5, D2:D5, 2, 1)
+        406: 1.9577398423819767e-7, // FTEST(C2:C5, D2:D5)
+        407: (210 + 252 + 210) / 1024, // BINOM.DIST.RANGE(10, 0.5, 4, 6) = 672/1024 = 0.65625
+        408: 0.9816664285779075, // BESSELI(1.5, 1)
+        409: 0.32992572769238715, // BESSELJ(1.9, 2) exact mpmath value (RT22-21)
+        410: 0.2773878004568438, // BESSELK(1.5, 1)
+        411: 0.1459181379667827, // BESSELY(2.5, 1)
+        412: 360, // AMORLINC(2400, 2008-08-19, 2008-12-31, 300, 1, 0.15, 1) = 2400 * 0.15 = 360
+        413: 16.09344, // CONVERT(10, "mi", "km") = 16.09344
+        414: 212, // CONVERT(100, "C", "F") = 212
+        415: (100 + 100 * 0.0375 * (240 / 360)) / (1 + 0.0405 * (128 / 360)) - 100 * 0.0375 * (112 / 360), // ODDLPRICE basis 0
+        416: ((100 + 100 * 0.0375 * (240 / 360) - (99.875 + 100 * 0.0375 * (112 / 360))) / (99.875 + 100 * 0.0375 * (112 / 360))) / (128 / 360), // ODDLYIELD basis 0
       };
 
       const parsedLocal = await parseXlsxBytes(rawBytes, "local.xlsx");
@@ -962,7 +1018,7 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
         expect(existsSync(loOutPath)).toBe(true);
         const parsedLo = await parseXlsxBytes(new Uint8Array(readFileSync(loOutPath)), "lo_recalc.xlsx");
         const modelSheet = parsedLo.sheets.find((s) => s.name === "Model")!;
-        // Verify EVERY SINGLE ONE of the 388 oracle rows (B2..B389) against REAL LibreOffice Calc!
+        // Verify EVERY SINGLE ONE of the 415 oracle rows (B2..B416) against REAL LibreOffice Calc!
         for (const rowStr of Object.keys(expectedByRow)) {
           const r = Number(rowStr);
           const cell = modelSheet.cells.get(`B${r}`)!;

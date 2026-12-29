@@ -25,6 +25,7 @@ import {
   buildAuditSarif210Json,
   buildAuditWorkpaperBundleZip,
   buildBinderMemoMarkdown,
+  buildCapTableMemoMarkdown,
   buildCovenantCertificateMarkdown,
   buildDealRoomMemoMarkdown,
   buildExecutiveMemoMarkdown,
@@ -52,6 +53,7 @@ import {
   parseInlineXbrlBytes,
   parseMappingRecipeJson,
   runBinderAudit,
+  runCapTableAudit,
   runCrossfootAudit,
   runExecutiveDiligenceSuite,
   runForensicAudit,
@@ -69,6 +71,7 @@ import {
   exportAuditedXlsxFromModel,
   exportBinderAuditedXlsx,
   exportBinderAuditedXlsxFromModel,
+  exportCapTableAuditXlsx,
   exportCovenantCertificateXlsx,
   exportDealRoomAuditXlsx,
   exportForensicReportXlsx,
@@ -331,6 +334,10 @@ Usage:
   crossfoot saas <model.xlsx|csv|filing.pdf|ixbrl.htm>
     [--period <label>] [--materiality <$>] [--locale <AUTO|US|EU>] [--client <name>] [--prepared-by <init>]
     [--out-xlsx <saas.xlsx>] [--out-memo <saas.md>] [--json] [--fail-on-red]
+
+  crossfoot captable <model.xlsx|csv|filing.pdf|ixbrl.htm>
+    [--materiality <$>] [--locale <AUTO|US|EU>] [--client <name>] [--prepared-by <init>]
+    [--out-xlsx <captable.xlsx>] [--out-memo <captable.md>] [--json] [--fail-on-red]
 
   crossfoot diligence <filing.pdf|ixbrl.htm|model.xlsx|csv> [companion.xlsx|pdf]
     [--period <label>] [--prior-period <label>] [--current-period <label>] [--materiality <$>]
@@ -1824,6 +1831,99 @@ export async function runCli(argv: string[]): Promise<number> {
     // RT21-15: Fail closed on scanned/low-text PDFs under --fail-on-red!
     return flags.get("fail-on-red") &&
       (saasReport.failCount > 0 || saasReport.overallStatus === "INCOMPLETE" || Boolean(pdfModel?.isScannedOrLowText))
+      ? 2
+      : 0;
+  }
+
+  if (cmd === "captable") {
+    const ALLOWED_CAP_FLAGS = new Set([
+      "materiality",
+      "rounding",
+      "locale",
+      "client",
+      "prepared-by",
+      "out-xlsx",
+      "out-memo",
+      "json",
+      "fail-on-red",
+    ]);
+    for (const fk of flags.keys()) {
+      if (!ALLOWED_CAP_FLAGS.has(fk)) {
+        console.error(`Unsupported flag '--${fk}' for 'crossfoot captable'.`);
+        return 1;
+      }
+    }
+    const targetPath = positionals[0];
+    if (!targetPath || positionals.length > 1) {
+      console.error(
+        "Usage: crossfoot captable <model.xlsx|csv|filing.pdf|ixbrl.htm> [--materiality <$>] [--out-xlsx <path>] [--out-memo <path>] [--json] [--fail-on-red]",
+      );
+      return 1;
+    }
+    let capMat: number | undefined;
+    if (flags.has("materiality")) {
+      const mRaw = String(flags.get("materiality") ?? "").trim();
+      const mNum = Number(mRaw);
+      if (!mRaw || !Number.isFinite(mNum) || mNum < 0 || !Number.isSafeInteger(Math.round(mNum * 1_000_000))) {
+        console.error("Error: --materiality must be a non-negative finite number within safe precision bounds.");
+        return 1;
+      }
+      capMat = mNum;
+    }
+    const outXlsx = flags.get("out-xlsx");
+    const outMemo = flags.get("out-memo");
+    if (typeof outXlsx === "string") assertNotOverwritingInputs(outXlsx, [targetPath]);
+    if (typeof outMemo === "string") assertNotOverwritingInputs(outMemo, [targetPath]);
+    const capCol = findOutputPathCollision([
+      ["out-xlsx", outXlsx],
+      ["out-memo", outMemo],
+    ]);
+    if (capCol) {
+      console.error(`Error: ${capCol}`);
+      return 1;
+    }
+
+    const lower = targetPath.toLowerCase();
+    let pdfModel: Awaited<ReturnType<typeof extractPdfFinancials>> | undefined;
+    let xlsxModel: Awaited<ReturnType<typeof parseXlsxBytes>> | undefined;
+    if (lower.endsWith(".xlsx")) {
+      const b = readBoundedFile(targetPath, MAX_XLSX_BYTES, "Spreadsheet");
+      xlsxModel = await parseXlsxBytes(b, basename(targetPath));
+    } else if (lower.endsWith(".csv") || lower.endsWith(".tsv")) {
+      const b = readBoundedFile(targetPath, MAX_XLSX_BYTES, "CSV");
+      xlsxModel = await parseCsvWorkbook(new TextDecoder("utf-8").decode(b), basename(targetPath));
+    } else if (lower.endsWith(".htm") || lower.endsWith(".html") || lower.endsWith(".xhtml")) {
+      const b = readBoundedFile(targetPath, MAX_PDF_BYTES, "iXBRL filing");
+      pdfModel = (
+        await parseInlineXbrlBytes(b, basename(targetPath), { locale: rawLocale, roundingMode: rawRounding })
+      ).asDocumentModel;
+    } else {
+      const b = readBoundedFile(targetPath, MAX_PDF_BYTES, "PDF");
+      pdfModel = await extractPdfFinancials(b, pdfjs, {
+        fileName: basename(targetPath),
+        locale: rawLocale,
+        roundingMode: rawRounding,
+      });
+    }
+
+    const engagement = {
+      clientName: typeof flags.get("client") === "string" ? String(flags.get("client")) : undefined,
+      preparedBy: typeof flags.get("prepared-by") === "string" ? String(flags.get("prepared-by")) : undefined,
+    };
+
+    const capReport = runCapTableAudit({ pdfModel, xlsxModel }, { materiality: capMat });
+    if (typeof outXlsx === "string") writeFileSync(outXlsx, exportCapTableAuditXlsx(capReport, engagement));
+    if (typeof outMemo === "string") writeFileSync(outMemo, buildCapTableMemoMarkdown(capReport, engagement), "utf-8");
+
+    if (flags.get("json")) {
+      console.log(JSON.stringify(capReport, null, 2));
+    } else {
+      for (const w of capReport.warnings) console.error(`WARNING: ${w.replace(/[\x00-\x1f\x7f]/g, "?")}`);
+      const safeMd = buildCapTableMemoMarkdown(capReport, engagement).replace(/[\x00-\x08\x0b-\x1f\x7f]/g, "?");
+      console.log(safeMd);
+    }
+    return flags.get("fail-on-red") &&
+      (capReport.failCount > 0 || capReport.overallStatus === "INCOMPLETE" || Boolean(pdfModel?.isScannedOrLowText))
       ? 2
       : 0;
   }

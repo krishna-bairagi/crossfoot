@@ -561,7 +561,7 @@ function runEvaluatorAndAudits(
       },
       isCellFormulaSubtotal: (s, c, r) => {
         const target = (sheetByName.get(s) ?? sheetByLower.get(s.toLowerCase()))?.cells.get(formatCellAddress(c, r));
-        return Boolean(target?.formula && /\bSUBTOTAL\s*\(/i.test(target.formula));
+        return Boolean(target?.formula && /\b(?:SUBTOTAL|AGGREGATE)\s*\(/i.test(target.formula));
       },
       isCellFormula: (s, c, r) => {
         const target = (sheetByName.get(s) ?? sheetByLower.get(s.toLowerCase()))?.cells.get(formatCellAddress(c, r));

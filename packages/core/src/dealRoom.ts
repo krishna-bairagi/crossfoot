@@ -38,6 +38,7 @@ import {
 import { runForensicAudit, type ForensicAuditReport } from "./forensics.ts";
 import { computePeriodVarianceBridge, type PeriodVarianceBridgeReport } from "./variance.ts";
 import { runSaasCohortAudit, type SaasCohortAuditReport } from "./saasCohort.ts";
+import { runCapTableAudit, type CapTableAuditReport } from "./capTable.ts";
 
 export type DiligencePillarId =
   | "EXCEL_AST"
@@ -45,6 +46,7 @@ export type DiligencePillarId =
   | "VALUATION_DCF"
   | "FX_TRANSLATION"
   | "SAAS_COHORT"
+  | "CAP_TABLE"
   | "WORKING_CAPITAL_KPIS"
   | "DEBT_COVENANTS"
   | "BENFORD_FORENSICS"
@@ -100,6 +102,7 @@ export interface DealRoomDiligenceReport {
   valuation?: ValuationAuditReport;
   fx?: FxTranslationAuditReport;
   saas?: SaasCohortAuditReport;
+  capTable?: CapTableAuditReport;
   kpis?: KpiBenchmarkReport;
   covenants?: CovenantComplianceReport;
   forensics?: ForensicAuditReport;
@@ -136,7 +139,7 @@ function priorityRank(p: RedFlagPriority): number {
 }
 
 /**
- * Execute the full 8-pillar Crossfoot Institutional IC Deal-Room Diligence Suite.
+ * Execute the full 10-pillar Crossfoot Institutional IC Deal-Room Diligence Suite.
  */
 export function runExecutiveDiligenceSuite(
   input: {
@@ -234,7 +237,7 @@ export function runExecutiveDiligenceSuite(
         name: "Excel Formula AST Integrity",
         status: "NOT_APPLICABLE",
         score: null,
-        weight: 18,
+        weight: 16,
         passCount: 0,
         warningCount: 0,
         failCount: 0,
@@ -257,7 +260,7 @@ export function runExecutiveDiligenceSuite(
         name: "Excel Formula AST Integrity",
         status: astStatus,
         score: astScore,
-        weight: 18,
+        weight: 16,
         passCount: verifiedFormulaCount,
         warningCount: amberAst.length + (unsupportedFormulaCount > 0 ? 1 : 0),
         failCount: redAst.length,
@@ -312,7 +315,7 @@ export function runExecutiveDiligenceSuite(
       name: "Excel Formula AST Integrity",
       status: "NOT_APPLICABLE",
       score: null,
-      weight: 18,
+      weight: 16,
       passCount: 0,
       warningCount: 0,
       failCount: 0,
@@ -336,7 +339,7 @@ export function runExecutiveDiligenceSuite(
         name: "3-Statement Model Audit",
         status: maStatus,
         score: maScore,
-        weight: 18,
+        weight: 16,
         passCount: modelAudit.passCount,
         warningCount: modelAudit.warningCount,
         failCount: modelAudit.failCount,
@@ -371,7 +374,7 @@ export function runExecutiveDiligenceSuite(
         name: "3-Statement Model Audit",
         status: "NOT_APPLICABLE",
         score: null,
-        weight: 18,
+        weight: 16,
         passCount: 0,
         warningCount: 0,
         failCount: 0,
@@ -384,7 +387,7 @@ export function runExecutiveDiligenceSuite(
       name: "3-Statement Model Audit",
       status: "NOT_APPLICABLE",
       score: null,
-      weight: 18,
+      weight: 16,
       passCount: 0,
       warningCount: 0,
       failCount: 0,
@@ -402,7 +405,7 @@ export function runExecutiveDiligenceSuite(
       name: "DCF, EV Bridge & Multiples",
       status: valuation.overallStatus,
       score: valScore,
-      weight: 14,
+      weight: 12,
       passCount: valuation.passCount,
       warningCount: valuation.warningCount,
       failCount: valuation.failCount,
@@ -429,7 +432,7 @@ export function runExecutiveDiligenceSuite(
       name: "DCF, EV Bridge & Multiples",
       status: "NOT_APPLICABLE",
       score: null,
-      weight: 14,
+      weight: 12,
       passCount: 0,
       warningCount: 0,
       failCount: 0,
@@ -462,7 +465,7 @@ export function runExecutiveDiligenceSuite(
       name: "ASC 830 FX & Constant Currency",
       status: fx.overallStatus,
       score: fxScore,
-      weight: 10,
+      weight: 9,
       passCount: fx.passCount,
       warningCount: fx.warningCount,
       failCount: fx.failCount,
@@ -489,7 +492,7 @@ export function runExecutiveDiligenceSuite(
       name: "ASC 830 FX & Constant Currency",
       status: "NOT_APPLICABLE",
       score: null,
-      weight: 10,
+      weight: 9,
       passCount: 0,
       warningCount: 0,
       failCount: 0,
@@ -519,7 +522,7 @@ export function runExecutiveDiligenceSuite(
       name: "SaaS ARR & Cohort Retention",
       status: saasStatus,
       score: saasScore,
-      weight: 10,
+      weight: 9,
       passCount: saas.passCount,
       warningCount: saas.warningCount + saasWatchMetrics.length,
       failCount: saas.failCount + saasAlertMetrics.length,
@@ -558,11 +561,62 @@ export function runExecutiveDiligenceSuite(
       name: "SaaS ARR & Cohort Retention",
       status: "NOT_APPLICABLE",
       score: null,
-      weight: 10,
+      weight: 9,
       passCount: 0,
       warningCount: 0,
       failCount: 0,
       headline: "No verifiable SaaS ARR Waterfall / NDR / GRR checks detected.",
+    });
+  }
+
+  // ── Pillar 6: Cap Table, Option Pool, SAFE & ASC 260 Diluted EPS (Weight 9) ──
+  const capTable = runCapTableAudit(input, { materiality: safeMateriality });
+  if (capTable.overallStatus !== "INCOMPLETE") {
+    for (const w of capTable.warnings) addWarning(w);
+    const capScore = Math.max(0, Math.round(100 - capTable.failCount * 25 - capTable.warningCount * 8));
+    pillars.push({
+      id: "CAP_TABLE",
+      name: "Cap Table & ASC 260 Dilution",
+      status: capTable.overallStatus,
+      score: capScore,
+      weight: 9,
+      passCount: capTable.passCount,
+      warningCount: capTable.warningCount,
+      failCount: capTable.failCount,
+      headline: `${capTable.holders.length} Classes · ${capTable.passCount} Pass · ${capTable.warningCount} Warn · ${capTable.failCount} Fail`,
+    });
+    for (const c of capTable.checks) {
+      if (c.status === "FAIL") {
+        pushFlag(
+          "CAP_TABLE",
+          "Cap Table & ASC 260 Dilution",
+          c.kind === "FD_SHARE_WATERFALL" ||
+            c.kind === "OWNERSHIP_SUM_100" ||
+            c.kind === "TSM_ANTIDILUTIVE_GUARD" ||
+            c.kind === "EPS_ANTIDILUTION_GUARD" ||
+            c.kind === "CAPTABLE_EVAL_ERROR"
+            ? "CRITICAL"
+            : "HIGH",
+          "RED",
+          c.title,
+          c.detail,
+          c.refs,
+        );
+      } else if (c.status === "WARNING") {
+        pushFlag("CAP_TABLE", "Cap Table & ASC 260 Dilution", "MEDIUM", "AMBER", c.title, c.detail, c.refs);
+      }
+    }
+  } else {
+    pillars.push({
+      id: "CAP_TABLE",
+      name: "Cap Table & ASC 260 Dilution",
+      status: "NOT_APPLICABLE",
+      score: null,
+      weight: 9,
+      passCount: 0,
+      warningCount: 0,
+      failCount: 0,
+      headline: "No Cap Table, SAFE, Option Pool or Basic/Diluted EPS schedule detected.",
     });
   }
 
@@ -619,7 +673,7 @@ export function runExecutiveDiligenceSuite(
       name: "Bank Debt Covenants",
       status: covStatus,
       score: covScore,
-      weight: 10,
+      weight: 9,
       passCount: covenants.passCount,
       warningCount: covenants.ambiguousCount,
       failCount: covenants.breachCount,
@@ -638,7 +692,7 @@ export function runExecutiveDiligenceSuite(
       name: "Bank Debt Covenants",
       status: "NOT_APPLICABLE",
       score: null,
-      weight: 10,
+      weight: 9,
       passCount: 0,
       warningCount: 0,
       failCount: 0,
@@ -726,7 +780,7 @@ export function runExecutiveDiligenceSuite(
     const weightedSum = applicable.reduce((acc, p) => acc + p.score! * p.weight, 0);
     compositeScore = Math.round(weightedSum / totalWeight);
   } else {
-    addWarning("Insufficient financial data across all 9 diligence pillars to compute a Deal-Room score.");
+    addWarning("Insufficient financial data across all 10 diligence pillars to compute a Deal-Room score.");
   }
 
   // Sort Red-Flag Register by Priority (CRITICAL -> HIGH -> MEDIUM -> INFO) THEN assign sequential IDs RF-1..N (RT20-18)!
@@ -772,6 +826,7 @@ export function runExecutiveDiligenceSuite(
     valuation,
     fx,
     saas,
+    capTable,
     kpis,
     covenants,
     forensics,
@@ -802,7 +857,7 @@ export function buildDealRoomMemoMarkdown(
   lines.push(``);
 
   lines.push(
-    `## 9-Pillar Diligence Scorecard`,
+    `## 10-Pillar Diligence Scorecard`,
     ``,
     `| Pillar | Status | Score | Weight | Pass | Warn | Fail | Summary |`,
     `| --- | :---: | ---: | ---: | ---: | ---: | ---: | --- |`,
