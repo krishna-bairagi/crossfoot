@@ -1047,14 +1047,16 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     "BIN2OCT", "BIN2OCT_ADD", "OCT2BIN", "OCT2BIN_ADD", "OCT2HEX", "OCT2HEX_ADD",
     "IMREAL", "IMREAL_ADD", "IMABS", "IMABS_ADD", "IMAGINARY", "IMAGINARY_ADD", "IMARGUMENT", "IMARGUMENT_ADD",
     "IMCONJUGATE", "IMCONJUGATE_ADD", "DELTA", "DELTA_ADD", "GESTEP", "GESTEP_ADD",
+    "IMSQRT", "IMSQRT_ADD", "IMEXP", "IMEXP_ADD", "IMLN", "IMLN_ADD", "IMLOG10", "IMLOG10_ADD", "IMLOG2", "IMLOG2_ADD", "IMSIN", "IMSIN_ADD", "IMCOS", "IMCOS_ADD",
   ]);
-  // RT36-04 + RT37-15: Full multi-arg (2..3 arg, multi-range) elementwise broadcast inside ARRAYFORMULA!
+  // RT36-04 + RT37-15 + v4.8.0: Full multi-arg (2..3 arg, multi-range) elementwise broadcast inside ARRAYFORMULA!
   const ELEMENTWISE_MULTIARG_FNS = new Set([
     "DEC2BIN", "DEC2BIN_ADD", "DEC2HEX", "DEC2HEX_ADD", "DEC2OCT", "DEC2OCT_ADD",
     "HEX2BIN", "HEX2BIN_ADD", "HEX2OCT", "HEX2OCT_ADD", "BIN2HEX", "BIN2HEX_ADD",
     "BIN2OCT", "BIN2OCT_ADD", "OCT2BIN", "OCT2BIN_ADD", "OCT2HEX", "OCT2HEX_ADD",
     "DELTA", "DELTA_ADD", "GESTEP", "GESTEP_ADD", "EDATE", "EDATE_ADD", "EOMONTH", "EOMONTH_ADD",
     "COMPLEX", "COMPLEX_ADD", "YEARFRAC", "YEARFRAC_ADD",
+    "IMSUB", "IMSUB_ADD", "IMDIV", "IMDIV_ADD", "IMPOWER", "IMPOWER_ADD",
   ]);
   if (
     ctx._arrayContext &&
@@ -7688,7 +7690,9 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       return { status: "OK", value: formatExcelComplex(z.re, -z.im, z.suffix ?? "i") };
     }
     case "IMSUB":
-    case "IMDIV": {
+    case "IMSUB_ADD":
+    case "IMDIV":
+    case "IMDIV_ADD": {
       if (args.length !== 2) return { status: "ERROR", errorCode: "#VALUE!" };
       const r0 = evaluateAst(args[0]!, ctx);
       if (r0.status !== "OK") return r0;
@@ -7700,7 +7704,7 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       if (!z2.ok) return { status: "ERROR", errorCode: z2.errorCode };
       if (z1.suffix && z2.suffix && z1.suffix !== z2.suffix) return { status: "ERROR", errorCode: "#VALUE!" };
       const suf = z1.suffix ?? z2.suffix ?? "i";
-      if (fn === "IMSUB") {
+      if (fn === "IMSUB" || fn === "IMSUB_ADD") {
         const re = z1.re - z2.re;
         const im = z1.im - z2.im;
         // RT19-05: Never leak `"Infinity"` (`IMSUB("1E308","-1E308")` -> `#NUM!`)!
@@ -7737,9 +7741,12 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       return { status: "OK", value: formatExcelComplex(re, im, suf) };
     }
     case "IMSUM":
-    case "IMPRODUCT": {
+    case "IMSUM_ADD":
+    case "IMPRODUCT":
+    case "IMPRODUCT_ADD": {
       if (args.length < 1) return { status: "ERROR", errorCode: "#VALUE!" };
-      let accRe = fn === "IMSUM" ? 0 : 1;
+      const isSum = fn === "IMSUM" || fn === "IMSUM_ADD";
+      let accRe = isSum ? 0 : 1;
       let accIm = 0;
       let suf: "i" | "j" | undefined;
       for (const a of args) {
@@ -7764,7 +7771,7 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
             if (suf && suf !== z.suffix) return { status: "ERROR", errorCode: "#VALUE!" };
             suf = z.suffix;
           }
-          if (fn === "IMSUM") {
+          if (isSum) {
             accRe += z.re;
             accIm += z.im;
           } else {
@@ -7780,12 +7787,19 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     }
     // --- v3.0.0: +23 Institutional Excel Functions (308 -> 331: Complete Complex Library + Audit Reference Fns!) ---
     case "IMEXP":
+    case "IMEXP_ADD":
     case "IMLN":
+    case "IMLN_ADD":
     case "IMLOG10":
+    case "IMLOG10_ADD":
     case "IMLOG2":
+    case "IMLOG2_ADD":
     case "IMSQRT":
+    case "IMSQRT_ADD":
     case "IMSIN":
+    case "IMSIN_ADD":
     case "IMCOS":
+    case "IMCOS_ADD":
     case "IMTAN":
     case "IMSINH":
     case "IMCOSH":
@@ -7805,19 +7819,19 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       let re = 0;
       let im = 0;
 
-      if (fn === "IMEXP") {
+      if (fn === "IMEXP" || fn === "IMEXP_ADD") {
         const ea = Math.exp(a);
         re = ea * Math.cos(b);
         im = ea * Math.sin(b);
-      } else if (fn === "IMLN" || fn === "IMLOG10" || fn === "IMLOG2") {
+      } else if (fn === "IMLN" || fn === "IMLN_ADD" || fn === "IMLOG10" || fn === "IMLOG10_ADD" || fn === "IMLOG2" || fn === "IMLOG2_ADD") {
         if (a === 0 && b === 0) return { status: "ERROR", errorCode: "#NUM!" };
         const m = Math.max(Math.abs(a), Math.abs(b));
         const lnR = Math.log(m) + Math.log(Math.hypot(a / m, b / m));
         const theta = Math.atan2(b, a);
-        const div = fn === "IMLN" ? 1 : fn === "IMLOG10" ? Math.LN10 : Math.LN2;
+        const div = fn === "IMLN" || fn === "IMLN_ADD" ? 1 : fn === "IMLOG10" || fn === "IMLOG10_ADD" ? Math.LN10 : Math.LN2;
         re = lnR / div;
         im = theta / div;
-      } else if (fn === "IMSQRT") {
+      } else if (fn === "IMSQRT" || fn === "IMSQRT_ADD") {
         // RT20-11: Pre-scale by sqrt(m) so IMSQRT("1.5e308+1.5e308i") never overflows r to Infinity!
         if (a === 0 && b === 0) return { status: "OK", value: "0" };
         const m = Math.max(Math.abs(a), Math.abs(b));
@@ -7831,10 +7845,10 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
           im = b < 0 ? -absIm : absIm;
           re = absIm === 0 ? 0 : Math.abs(b) / (2 * absIm);
         }
-      } else if (fn === "IMSIN") {
+      } else if (fn === "IMSIN" || fn === "IMSIN_ADD") {
         re = Math.sin(a) * Math.cosh(b);
         im = Math.cos(a) * Math.sinh(b);
-      } else if (fn === "IMCOS") {
+      } else if (fn === "IMCOS" || fn === "IMCOS_ADD") {
         re = Math.cos(a) * Math.cosh(b);
         im = -Math.sin(a) * Math.sinh(b);
       } else if (fn === "IMSINH") {
@@ -7952,7 +7966,8 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       if (!Number.isFinite(re) || !Number.isFinite(im)) return { status: "ERROR", errorCode: "#NUM!" };
       return { status: "OK", value: formatExcelComplex(re, im, suf) };
     }
-    case "IMPOWER": {
+    case "IMPOWER":
+    case "IMPOWER_ADD": {
       if (args.length !== 2) return { status: "ERROR", errorCode: "#VALUE!" };
       const r0 = evaluateAst(args[0]!, ctx);
       if (r0.status !== "OK") return r0;

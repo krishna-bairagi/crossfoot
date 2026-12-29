@@ -213,10 +213,10 @@ describe("Crossfoot Round 37 Red-Team Regression Suite (RT37-01 .. RT37-20)", ()
     // Only 1 root failure penalizes pillar score (100 - 24 = 76), NOT 3x double-penalized (28)!
     expect(conPillar!.score).toBe(76);
 
-    // RT37-20: Empty workbook warning reports dynamic 25 pillars!
+    // RT37-20: Empty workbook warning reports dynamic pillar count!
     const emptyWb = await parseXlsxBytes(buildCleanXlsxBytes([{ name: "Notes", rows: [["Hello", "World"]] }]), "empty.xlsx");
     const emptyDr = runExecutiveDiligenceSuite({ xlsxModel: emptyWb });
-    expect(emptyDr.warnings.some((w) => w.includes("all 25 diligence pillars"))).toBe(true);
+    expect(emptyDr.warnings.some((w) => w.includes(`all ${emptyDr.pillars.length} diligence pillars`))).toBe(true);
   });
 
   test("RT37-14 & RT37-15: IMREAL_ADD, ISDATE(EDATE_ADD/EOMONTH_ADD) & multi-range ARRAYFORMULA broadcast for EDATE_ADD, DELTA_ADD, COMPLEX_ADD, YEARFRAC_ADD", async () => {

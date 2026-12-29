@@ -35,6 +35,7 @@ import {
   type SegmentAuditReport,
   type ProvisionAuditReport,
   type ConsolidationAuditReport,
+  type CashFlowAuditReport,
   type SaasCohortAuditReport,
   type EngagementMetadata,
   type ForensicAuditReport,
@@ -3455,7 +3456,7 @@ export function exportConsolidationAuditXlsx(
     v !== undefined
       ? rowCcy === "USD" && Math.abs(v - Math.round(v)) < 1e-6
         ? { value: v, styleIdx: 1 }
-        : v
+        : { value: v, styleIdx: 5 }
       : null;
   const pctCell = (v?: number) => (v !== undefined ? { value: v, styleIdx: 4 } : null);
 
@@ -3575,5 +3576,129 @@ export function exportConsolidationAuditXlsx(
     { name: "_Crossfoot_Consol_Audit", rows: auditRows },
     { name: "_Crossfoot_Consol_Rollup", rows: rollupRows },
     { name: "_Crossfoot_Consol_Sched", rows: scheduleRows },
+  ]);
+}
+
+/** v4.8.0: Export ASC 230 / IAS 7 Statement of Cash Flows, Working Capital Bridge & FCF Audit `.xlsx` with live `=COUNTIF`! */
+export function exportCashFlowAuditXlsx(
+  report: CashFlowAuditReport,
+  engagement?: EngagementMetadata,
+): Uint8Array {
+  const clip = (s: string) => (s.length > 32000 ? `${s.slice(0, 31997)}...` : s);
+  const checkRows: SimpleSheetInput["rows"] = report.checks.map((c) => [
+    clip(c.id),
+    clip(c.kind),
+    clip(c.period ?? "—"),
+    clip(c.title),
+    clip(c.formattedExpected ?? "—"),
+    clip(c.formattedActual ?? "—"),
+    c.status,
+    clip(c.refs.map((r) => `${r.sheet}!${r.address}`).join(", ")),
+    clip(c.detail),
+  ]);
+  const lastCheckRow = 4 + checkRows.length;
+
+  const auditRows: SimpleSheetInput["rows"] = [
+    [
+      "Crossfoot ASC 230 / IAS 7 Cash Flow Statement, Working Capital Bridge & FCF Audit",
+      clip(engagement?.clientName ?? report.sourceName),
+      report.metrics.standardLabel,
+      report.currency,
+      report.overallStatus,
+      report.evaluatedAtIso,
+      clip(engagement?.engagementPeriod ?? ""),
+      clip(engagement?.preparedBy ?? ""),
+      clip(engagement?.reviewer ?? ""),
+    ],
+    [
+      "Passed Checks",
+      lastCheckRow >= 5 ? { formula: `=COUNTIF(G5:G${lastCheckRow},"PASS")`, cachedValue: report.passCount } : 0,
+      "Warnings",
+      lastCheckRow >= 5 ? { formula: `=COUNTIF(G5:G${lastCheckRow},"WARNING")`, cachedValue: report.warningCount } : 0,
+      "Failed Checks",
+      lastCheckRow >= 5 ? { formula: `=COUNTIF(G5:G${lastCheckRow},"FAIL")`, cachedValue: report.failCount } : 0,
+    ],
+    [],
+    ["ID", "Kind", "Period", "Check", "Expected", "Actual", "Status", "Cells", "Detail"],
+    ...checkRows,
+    ...(report.warnings.length > 0 ? [[], ["Warnings"], ...report.warnings.map((w) => [clip(w)])] : []),
+  ];
+
+  const numCell = (v?: number, rowCcy = report.currency) =>
+    v !== undefined
+      ? rowCcy === "USD" && Math.abs(v - Math.round(v)) < 1e-6
+        ? { value: v, styleIdx: 1 }
+        : { value: v, styleIdx: 5 }
+      : null;
+  const pctCell = (v?: number) => (v !== undefined ? { value: v, styleIdx: 4 } : null);
+
+  const scheduleRows: SimpleSheetInput["rows"] = [
+    [
+      "ASC 230 / IAS 7 Statement of Cash Flows, Working Capital & Free Cash Flow Schedule",
+      clip(engagement?.clientName ?? report.sourceName),
+      report.currency,
+    ],
+    [],
+    [
+      "Sheet",
+      "Period",
+      "Currency",
+      "Net Income",
+      "Non-Cash Adjustments",
+      "Working Capital Total",
+      "CF ΔAR",
+      "CF ΔInventory",
+      "CF ΔAP",
+      "CF ΔDeferred Rev",
+      "Direct Operating Total",
+      "Operating Cash Flow (CFO)",
+      "CapEx",
+      "Investing Components",
+      "Investing Cash Flow (CFI)",
+      "Financing Components",
+      "Financing Cash Flow (CFF)",
+      "FX Effect on Cash",
+      "Net Change in Cash",
+      "Beginning Cash",
+      "Ending Cash",
+      "Ending Unrestricted Cash",
+      "Ending Restricted Cash",
+      "Reported FCF",
+      "Computed FCF",
+      "Cash Conversion (OCF/NI)",
+    ],
+    ...report.schedule.map((s) => [
+      clip(s.sheet),
+      clip(s.period),
+      s.currency,
+      numCell(s.netIncome, s.currency),
+      numCell(s.nonCashAdjustmentsTotal, s.currency),
+      numCell(s.workingCapitalChangesTotal, s.currency),
+      numCell(s.cfDeltaAr, s.currency),
+      numCell(s.cfDeltaInventory, s.currency),
+      numCell(s.cfDeltaAp, s.currency),
+      numCell(s.cfDeltaDeferredRev, s.currency),
+      numCell(s.directOperatingTotal, s.currency),
+      numCell(s.operatingCashFlow, s.currency),
+      numCell(s.capex, s.currency),
+      numCell(s.investingComponentsTotal, s.currency),
+      numCell(s.investingCashFlow, s.currency),
+      numCell(s.financingComponentsTotal, s.currency),
+      numCell(s.financingCashFlow, s.currency),
+      numCell(s.fxEffectOnCash, s.currency),
+      numCell(s.netChangeInCash, s.currency),
+      numCell(s.begCash, s.currency),
+      numCell(s.endCash, s.currency),
+      numCell(s.endUnrestrictedCash, s.currency),
+      numCell(s.endRestrictedCash, s.currency),
+      numCell(s.reportedFcf, s.currency),
+      numCell(s.computedFcf, s.currency),
+      pctCell(s.cashConversionRatio),
+    ]),
+  ];
+
+  return buildCleanXlsxBytes([
+    { name: "_Crossfoot_CashFlow_Audit", rows: auditRows },
+    { name: "_Crossfoot_CashFlow_Sched", rows: scheduleRows },
   ]);
 }

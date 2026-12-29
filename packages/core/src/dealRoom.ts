@@ -1,7 +1,7 @@
 /**
- * Crossfoot v4.6.0 — Unified 24-Pillar Institutional M&A / QoE & Investment Committee (IC) Deal-Room Diligence Suite!
+ * Crossfoot v4.8.0 — Unified 26-Pillar Institutional M&A / QoE & Investment Committee (IC) Deal-Room Diligence Suite!
  *
- * Orchestrates ALL 24 deterministic Crossfoot financial verification engines in a single zero-upload pass:
+ * Orchestrates ALL 26 deterministic Crossfoot financial verification engines in a single zero-upload pass (weights sum = 100%).
  *  1. Excel Formula AST & Structural Integrity Audit (6%)
  *  2. 3-Statement Integrated Model Audit (6%)
  *  3. Institutional DCF, Enterprise Value Bridge & Multiples Valuation Audit (5%)
@@ -71,6 +71,7 @@ import { parsePureTemporalPeriod, runHedgeAudit, type HedgeAuditReport } from ".
 import { runSegmentAudit, type SegmentAuditReport } from "./segmentAudit.ts";
 import { runProvisionAudit, type ProvisionAuditReport } from "./provisionAudit.ts";
 import { runConsolidationAudit, type ConsolidationAuditReport } from "./consolidationAudit.ts";
+import { runCashFlowAudit, type CashFlowAuditReport } from "./cashFlowAudit.ts";
 
 export type DiligencePillarId =
   | "EXCEL_AST"
@@ -91,6 +92,7 @@ export type DiligencePillarId =
   | "SEGMENT_ASC280"
   | "PROVISIONS_ASC410"
   | "CONSOLIDATION_ASC810"
+  | "CASHFLOW_ASC230"
   | "FX_TRANSLATION"
   | "SAAS_COHORT"
   | "CAP_TABLE"
@@ -162,6 +164,7 @@ export interface DealRoomDiligenceReport {
   segmentAudit?: SegmentAuditReport;
   provisionAudit?: ProvisionAuditReport;
   consolidationAudit?: ConsolidationAuditReport;
+  cashFlowAudit?: CashFlowAuditReport;
   fx?: FxTranslationAuditReport;
   saas?: SaasCohortAuditReport;
   capTable?: CapTableAuditReport;
@@ -467,7 +470,7 @@ export function runExecutiveDiligenceSuite(
       name: "DCF, EV Bridge & Multiples",
       status: valuation.overallStatus,
       score: valScore,
-      weight: 5,
+      weight: 4,
       passCount: valuation.passCount,
       warningCount: valuation.warningCount,
       failCount: valuation.failCount,
@@ -494,7 +497,7 @@ export function runExecutiveDiligenceSuite(
       name: "DCF, EV Bridge & Multiples",
       status: "NOT_APPLICABLE",
       score: null,
-      weight: 5,
+      weight: 4,
       passCount: 0,
       warningCount: 0,
       failCount: 0,
@@ -512,7 +515,7 @@ export function runExecutiveDiligenceSuite(
       name: "LBO / Debt Schedule & Sweep",
       status: debtSchedule.overallStatus,
       score: debtScore,
-      weight: 5,
+      weight: 4,
       passCount: debtSchedule.passCount,
       warningCount: debtSchedule.warningCount,
       failCount: debtSchedule.failCount,
@@ -545,7 +548,7 @@ export function runExecutiveDiligenceSuite(
       name: "LBO / Debt Schedule & Sweep",
       status: "NOT_APPLICABLE",
       score: null,
-      weight: 5,
+      weight: 4,
       passCount: 0,
       warningCount: 0,
       failCount: 0,
@@ -563,7 +566,7 @@ export function runExecutiveDiligenceSuite(
       name: "M&A PPA (ASC 805) & Accretion",
       status: mergerPpa.overallStatus,
       score: mScore,
-      weight: 5,
+      weight: 4,
       passCount: mergerPpa.passCount,
       warningCount: mergerPpa.warningCount,
       failCount: mergerPpa.failCount,
@@ -595,7 +598,7 @@ export function runExecutiveDiligenceSuite(
       name: "M&A PPA (ASC 805) & Accretion",
       status: "NOT_APPLICABLE",
       score: null,
-      weight: 5,
+      weight: 4,
       passCount: 0,
       warningCount: 0,
       failCount: 0,
@@ -1605,6 +1608,145 @@ export function runExecutiveDiligenceSuite(
     });
   }
 
+  // ── Pillar 19: ASC 230 / IAS 7 Statement of Cash Flows, Working Capital Bridge & Free Cash Flow Audit (Weight 4) ──
+  const cashFlowAudit = runCashFlowAudit(input, { materiality: safeMateriality });
+  if (cashFlowAudit.overallStatus !== "INCOMPLETE") {
+    for (const w of cashFlowAudit.warnings) addWarning(w);
+    // RT38-10 & RT38-15: Expected-value-gated cascading downgrades across Net Change, FCF, Ending Cash Rollforward, ASU 2016-18 Restricted Cash & Opening Carryforward!
+    const failedCfCfoDeltaByKey = new Map<string, number>();
+    const failedCfSubDeltaByKey = new Map<string, number>();
+    const failedCfNetChgDeltaByKey = new Map<string, number>();
+    const failedCfEndExpByKey = new Map<string, number>();
+    for (const c of cashFlowAudit.checks) {
+      if (c.status !== "FAIL" || !c.period || c.expectedValue === undefined || c.actualValue === undefined) continue;
+      const k = `${c.sheet}\0${c.period}`;
+      if (
+        c.title.includes("Operating Cash Flow Reconciliation Break") ||
+        c.title.includes("Direct-Method Operating Cash Flow Break")
+      ) {
+        failedCfCfoDeltaByKey.set(k, c.expectedValue - c.actualValue);
+        failedCfSubDeltaByKey.set(k, (failedCfSubDeltaByKey.get(k) ?? 0) + (c.expectedValue - c.actualValue));
+      } else if (
+        c.title.includes("Investing Cash Flow (CFI) Subtotal Break") ||
+        c.title.includes("Financing Cash Flow (CFF) Subtotal Break")
+      ) {
+        failedCfSubDeltaByKey.set(k, (failedCfSubDeltaByKey.get(k) ?? 0) + (c.expectedValue - c.actualValue));
+      } else if (c.title.includes("Net Change in Cash Reconciliation Break")) {
+        failedCfNetChgDeltaByKey.set(k, c.expectedValue - c.actualValue);
+      } else if (c.title.includes("Cash & Equivalents Rollforward Break")) {
+        failedCfEndExpByKey.set(k, c.expectedValue);
+      }
+    }
+    const cfSnapsBySheetGran = new Map<string, Array<{ sheet: string; period: string; seq: number }>>();
+    for (const s of cashFlowAudit.schedule) {
+      const parsed = parsePureTemporalPeriod(s.period);
+      if (!parsed) continue;
+      const gk = `${s.sheet}\0${parsed.granularity}`;
+      let arr = cfSnapsBySheetGran.get(gk);
+      if (!arr) {
+        arr = [];
+        cfSnapsBySheetGran.set(gk, arr);
+      }
+      arr.push({ sheet: s.sheet, period: s.period, seq: parsed.seq });
+    }
+    const prevCfEndExpByNextKey = new Map<string, number>();
+    for (const [, arr] of cfSnapsBySheetGran.entries()) {
+      arr.sort((a, b) => a.seq - b.seq);
+      for (let i = 0; i < arr.length - 1; i++) {
+        if (arr[i + 1]!.seq !== arr[i]!.seq + 1) continue;
+        const expEnd = failedCfEndExpByKey.get(`${arr[i]!.sheet}\0${arr[i]!.period}`);
+        if (expEnd !== undefined) {
+          prevCfEndExpByNextKey.set(`${arr[i + 1]!.sheet}\0${arr[i + 1]!.period}`, expEnd);
+        }
+      }
+    }
+    const cfCascadeTol = (ref: number) => Math.max(safeMateriality ?? 0, 0.5, Math.abs(ref) * 1e-6);
+    const isCascadingCfDerived = (c: (typeof cashFlowAudit.checks)[number]) => {
+      if (c.status !== "FAIL" || !c.period) return false;
+      const k = `${c.sheet}\0${c.period}`;
+      if (c.title.includes("Cash Opening Carryforward Break")) {
+        const prevExp = prevCfEndExpByNextKey.get(k);
+        return prevExp !== undefined && c.actualValue !== undefined && Math.abs(c.actualValue - prevExp) <= cfCascadeTol(prevExp);
+      }
+      if (c.title.includes("Net Change in Cash Reconciliation Break") && c.expectedValue !== undefined && c.actualValue !== undefined) {
+        const subDelta = failedCfSubDeltaByKey.get(k);
+        if (subDelta !== undefined) {
+          const corrected = c.expectedValue + subDelta;
+          return Math.abs(c.actualValue - corrected) <= cfCascadeTol(corrected);
+        }
+      }
+      if (c.title.includes("Free Cash Flow Reconciliation Break") && c.expectedValue !== undefined && c.actualValue !== undefined) {
+        const cfoDelta = failedCfCfoDeltaByKey.get(k);
+        if (cfoDelta !== undefined) {
+          const corrected = c.expectedValue + cfoDelta;
+          return Math.abs(c.actualValue - corrected) <= cfCascadeTol(corrected);
+        }
+      }
+      if (c.title.includes("Cash & Equivalents Rollforward Break") && c.expectedValue !== undefined && c.actualValue !== undefined) {
+        const delta = failedCfNetChgDeltaByKey.get(k) ?? failedCfSubDeltaByKey.get(k);
+        if (delta !== undefined) {
+          const corrected = c.expectedValue + delta;
+          return Math.abs(c.actualValue - corrected) <= cfCascadeTol(corrected);
+        }
+      }
+      if (c.title.includes("ASU 2016-18 Restricted Cash Reconciliation Break") && c.expectedValue !== undefined) {
+        const expEnd = failedCfEndExpByKey.get(k);
+        if (expEnd !== undefined && Math.abs(c.expectedValue - expEnd) <= cfCascadeTol(expEnd)) {
+          return true;
+        }
+      }
+      return false;
+    };
+    const distinctCfFails = cashFlowAudit.checks.filter((c) => c.status === "FAIL" && !isCascadingCfDerived(c));
+    const cfScore = Math.max(0, Math.round(100 - distinctCfFails.length * 24 - cashFlowAudit.warningCount * 8));
+    pillars.push({
+      id: "CASHFLOW_ASC230",
+      name: "ASC 230 / IAS 7 Cash Flow & FCF",
+      status: cashFlowAudit.overallStatus,
+      score: cfScore,
+      weight: 4,
+      passCount: cashFlowAudit.passCount,
+      warningCount: cashFlowAudit.warningCount,
+      failCount: cashFlowAudit.failCount,
+      headline: `${cashFlowAudit.metrics.standardLabel} (${cashFlowAudit.metrics.methodLabel}, ${cashFlowAudit.metrics.periodCount} periods): ${cashFlowAudit.passCount} Pass · ${cashFlowAudit.warningCount} Warn · ${cashFlowAudit.failCount} Fail`,
+    });
+    for (const c of cashFlowAudit.checks) {
+      if (c.status === "FAIL") {
+        const isDerived = isCascadingCfDerived(c);
+        const isCriticalPrimary =
+          !isDerived &&
+          (c.kind === "CF_OPERATING_PROOF" ||
+            c.kind === "CF_INVESTING_FINANCING_PROOF" ||
+            c.kind === "CF_CASH_BRIDGE_PROOF" ||
+            c.kind === "CF_FCF_QUALITY_PROOF" ||
+            c.kind === "CF_EVAL_ERROR");
+        pushFlag(
+          "CASHFLOW_ASC230",
+          "ASC 230 / IAS 7 Cash Flow & FCF",
+          isCriticalPrimary ? "CRITICAL" : "HIGH",
+          "RED",
+          c.title,
+          c.detail,
+          c.refs,
+        );
+      } else if (c.status === "WARNING") {
+        pushFlag("CASHFLOW_ASC230", "ASC 230 / IAS 7 Cash Flow & FCF", "MEDIUM", "AMBER", c.title, c.detail, c.refs);
+      }
+    }
+  } else {
+    pillars.push({
+      id: "CASHFLOW_ASC230",
+      name: "ASC 230 / IAS 7 Cash Flow & FCF",
+      status: "NOT_APPLICABLE",
+      score: null,
+      weight: 4,
+      passCount: 0,
+      warningCount: 0,
+      failCount: 0,
+      headline: "No ASC 230 / IAS 7 Statement of Cash Flows or Free Cash Flow reconciliation detected.",
+    });
+  }
+
   // ── Pillar 18: Multi-Currency ASC 830 FX & Constant-Currency Audit (Weight 4) ──
   const fxMat =
     safeMateriality !== undefined
@@ -1917,7 +2059,7 @@ export function runExecutiveDiligenceSuite(
       name: "Multi-Period Variance Bridge",
       status: "PASS",
       score: 100,
-      weight: 3,
+      weight: 2,
       passCount: variance.items.length,
       warningCount: 0,
       failCount: 0,
@@ -1929,7 +2071,7 @@ export function runExecutiveDiligenceSuite(
       name: "Multi-Period Variance Bridge",
       status: "NOT_APPLICABLE",
       score: null,
-      weight: 3,
+      weight: 2,
       passCount: 0,
       warningCount: 0,
       failCount: 0,
@@ -2004,6 +2146,7 @@ export function runExecutiveDiligenceSuite(
     segmentAudit,
     provisionAudit,
     consolidationAudit,
+    cashFlowAudit,
     fx,
     saas,
     capTable,
@@ -2037,7 +2180,7 @@ export function buildDealRoomMemoMarkdown(
   lines.push(``);
 
   lines.push(
-    `## 25-Pillar Diligence Scorecard`,
+    `## 26-Pillar Diligence Scorecard`,
     ``,
     `| Pillar | Status | Score | Weight | Pass | Warn | Fail | Summary |`,
     `| --- | :---: | ---: | ---: | ---: | ---: | ---: | --- |`,

@@ -709,6 +709,17 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
             ["YEARFRAC_25_H1", { formula: "=YEARFRAC(DATE(2025,1,15),DATE(2025,7,15),1)" }],
             ["EDATE_LEAP_24", { formula: "=EDATE(DATE(2024,1,31),1)" }],
             ["EOMONTH_25_FEB", { formula: "=EOMONTH(DATE(2025,1,15),1)" }],
+            // v4.8.0 (603 CANONICAL FNS MILESTONE -> 610 LIVE CALC ROWS!!): +10 Non-Duplicate Live LibreOffice Calc complex math rows!
+            ["IMSUB_10_7", { formula: '=IMSUB("10+7i","3+2i")' }],
+            ["IMSUM_3TERM", { formula: '=IMSUM("2+3i","4-5i","1+2i")' }],
+            ["IMPROD_23_4M1", { formula: '=IMPRODUCT("2+3i","4-i")' }],
+            ["IMDIV_11_10", { formula: '=IMDIV("11+10i","4-i")' }],
+            ["IMPOW_34_SQ_RE", { formula: '=IMREAL(IMPOWER("3+4i",2))' }],
+            ["IMSQRT_34_ABS", { formula: '=IMABS(IMSQRT("3+4i"))' }],
+            ["IMEXP_0_1I_RE", { formula: '=IMREAL(IMEXP("0+1i"))' }],
+            ["IMLN_1_1I_RE", { formula: '=IMREAL(IMLN("1+i"))' }],
+            ["IMSIN_2_1I_RE", { formula: '=IMREAL(IMSIN("2+i"))' }],
+            ["IMCOS_0_1I_RE", { formula: '=IMREAL(IMCOS("0+i"))' }],
           ],
         },
       ]);
@@ -1376,6 +1387,17 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
         599: 181 / 365, // YEARFRAC(DATE(2025,1,15), DATE(2025,7,15), 1)
         600: 45351, // EDATE(DATE(2024,1,31), 1) -> 2024-02-29
         601: 45716, // EOMONTH(DATE(2025,1,15), 1) -> 2025-02-28
+        // v4.8.0 (603 CANONICAL FNS MILESTONE! 600 -> 610 LIVE CALC ROWS!)
+        602: "7+5i", // IMSUB("10+7i","3+2i")
+        603: "7", // IMSUM("2+3i","4-5i","1+2i")
+        604: "11+10i", // IMPRODUCT("2+3i","4-i")
+        605: "2+3i", // IMDIV("11+10i","4-i")
+        606: -7, // IMREAL(IMPOWER("3+4i",2))
+        607: Math.sqrt(5), // IMABS(IMSQRT("3+4i"))
+        608: Math.cos(1), // IMREAL(IMEXP("0+1i")) (RT38-11 non-duplicate!)
+        609: Math.log(Math.SQRT2), // IMREAL(IMLN("1+i"))
+        610: Math.sin(2) * Math.cosh(1), // IMREAL(IMSIN("2+i"))
+        611: Math.cosh(1), // IMREAL(IMCOS("0+i"))
       };
 
       const parsedLocal = await parseXlsxBytes(rawBytes, "local.xlsx");
