@@ -364,7 +364,7 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
             ["BINOM_INV_EXACT", { formula: "=BINOM.INV(10,0.5,56/1024)" }],
             ["CHISQ_INV_TAIL", { formula: "=CHISQ.INV(0.999999,2)" }],
             ["F_INV_RT_TAIL", { formula: "=F.INV.RT(1E-6,5,10)" }],
-            ["ARABIC_NEG", { formula: '=ARABIC(" -XLII ")' }],
+            ["ARABIC_LOWER", { formula: '=ARABIC("cdxliv")' }],
           ],
         },
       ]);
@@ -685,7 +685,7 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
         280: 2, // BINOM.INV(10, 0.5, 56/1024) exact dyadic boundary = 2!
         281: -2 * Math.log(1e-6), // CHISQ.INV(0.999999, 2) = -2 * ln(1e-6)
         282: 49.356539766891515, // F.INV.RT(1e-6, 5, 10) (verified F.DIST.RT = 1.000000000000e-6!)
-        283: -42, // ARABIC(" -XLII ") = -42 (leading/trailing whitespace + negative Roman numeral!)
+        283: 444, // ARABIC("cdxliv") = 444 (lowercase multi-subtractive Roman numeral!)
       };
 
       const parsedLocal = await parseXlsxBytes(rawBytes, "local.xlsx");
