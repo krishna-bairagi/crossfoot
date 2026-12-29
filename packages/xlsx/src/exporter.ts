@@ -168,9 +168,10 @@ const XLFN_FUTURE_FNS = new Set([
   // Verified against LIVE LibreOffice Calc CI #52508227156:
   // `FORMULATEXT` takes `_xlfn.`, whereas `IMTAN`/`IMSINH`/`IMCOSH`/`IMCSC`/`IMSEC`/`IMCOT`/`IMCSCH`/`IMSECH`
   // MUST remain unprefixed (Calc rejects `_xlfn.imtan` with `#NAME?`)!
+  // Verified against LIVE LibreOffice Calc CI #52517766319:
+  // `AGGREGATE` & `FORMULATEXT` take `_xlfn.`, whereas `BINOM.DIST.RANGE` MUST remain unprefixed!
   "FORMULATEXT",
   "AGGREGATE",
-  "BINOM.DIST.RANGE",
 ]);
 const XLWS_FUTURE_FNS = new Set(["FILTER", "SORT", "UNIQUE"]);
 
