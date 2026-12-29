@@ -259,8 +259,9 @@ describe("Crossfoot Round 18 Red-Team Regression Suite (RT18-01 .. RT18-17)", ()
   });
 
   test("RT18-06, RT18-07, RT18-08, RT18-09, RT18-13, RT18-14, RT18-17: Excel engine parity hardening", async () => {
-    // RT18-06: ISO.CEILING prefixed with _xlfn.
-    expect(prefixOoxmlFutureFunctions("ISO.CEILING(4.3,2)")).toBe("_xlfn.ISO.CEILING(4.3,2)");
+    // RT18-06 verified against LIVE Ubuntu LibreOffice Calc CI #52500960122: CEILING.PRECISE/FLOOR.PRECISE take _xlfn., ISO.CEILING MUST stay unprefixed!
+    expect(prefixOoxmlFutureFunctions("CEILING.PRECISE(-4.3,2)")).toBe("_xlfn.CEILING.PRECISE(-4.3,2)");
+    expect(prefixOoxmlFutureFunctions("ISO.CEILING(4.3,2)")).toBe("ISO.CEILING(4.3,2)");
 
     // Build workbook with real <definedNames> (global + sheet-local localSheetId!)
     const baseBytes = buildCleanXlsxBytes([

@@ -142,7 +142,7 @@ describe("Crossfoot v2.8.0 — 286 Institutional Excel Functions (+26 New) & DCF
 
     // Exact [MS-XLSX] 2.2.2 _xlfn. prefixing check
     expect(prefixOoxmlFutureFunctions("CEILING.PRECISE(-4.3,2)")).toBe("_xlfn.CEILING.PRECISE(-4.3,2)");
-    expect(prefixOoxmlFutureFunctions("ISO.CEILING(4.3,2)")).toBe("_xlfn.ISO.CEILING(4.3,2)");
+    expect(prefixOoxmlFutureFunctions("ISO.CEILING(4.3,2)")).toBe("ISO.CEILING(4.3,2)");
     expect(prefixOoxmlFutureFunctions("UNICHAR(8364)+UNICODE(A1)")).toBe("_xlfn.UNICHAR(8364)+_xlfn.UNICODE(A1)");
     expect(prefixOoxmlFutureFunctions("ISFORMULA(A1)+SHEET()+SHEETS()")).toBe("_xlfn.ISFORMULA(A1)+_xlfn.SHEET()+_xlfn.SHEETS()");
     expect(prefixOoxmlFutureFunctions('OCT2DEC("77")+ROMAN(10)+ERROR.TYPE(1/0)')).toBe('OCT2DEC("77")+ROMAN(10)+ERROR.TYPE(1/0)');

@@ -140,9 +140,10 @@ const XLFN_FUTURE_FNS = new Set([
   "BASE",
   "DECIMAL",
   "ARABIC",
+  // Note: Per [MS-XLSX] 2.2.2 & verified against LIVE LibreOffice Calc CI #52500960122,
+  // `CEILING.PRECISE` & `FLOOR.PRECISE` take `_xlfn.`, whereas `ISO.CEILING` MUST remain unprefixed!
   "CEILING.PRECISE",
   "FLOOR.PRECISE",
-  "ISO.CEILING",
   "UNICHAR",
   "UNICODE",
   "NUMBERVALUE",
