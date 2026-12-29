@@ -12,8 +12,8 @@
  *            refuses overwriting any source input path (including resolved symlinks)!
  */
 
-import { existsSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
-import { basename, resolve } from "node:path";
+import { existsSync, mkdirSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
+import { basename, dirname, join, resolve } from "node:path";
 import * as pdfjsLegacy from "pdfjs-dist/legacy/build/pdf.mjs";
 import {
   CROSSFOOT_VERSION,
@@ -35,6 +35,7 @@ import {
   parseMappingRecipeJson,
   runBinderAudit,
   runCrossfootAudit,
+  verifyAuditWorkpaperBundleZip,
   type CrossfootReport,
   type NumberLocale,
   type RoundingMode,
@@ -144,6 +145,7 @@ const VALUE_FLAGS = new Set([
   "out-memo",
   "out-signoffs",
   "out-bundle",
+  "out-dir",
   "out-enc",
   "key-out",
   "prior-pdf",
@@ -242,6 +244,10 @@ Usage:
   crossfoot rollover --prior-pdf <p1> --prior-xlsx <x1> --pdf <p2> --xlsx <x2>
     [--materiality <$>] [--materiality-bps <bps>] [--json] [--fail-on-red]
 
+  crossfoot verify <workpaper_bundle.zip> [--json]
+
+  crossfoot batch <manifest.json> [--out-dir <dir>] [--json] [--fail-on-red]
+
   crossfoot decrypt <path.cfoot.enc> [--key-file <path> | --key "#k=..." | CROSSFOOT_KEY env]
 `);
 }
@@ -283,6 +289,348 @@ export async function runCli(argv: string[]): Promise<number> {
   if (cmd === "--version" || cmd === "version") {
     console.log(CROSSFOOT_VERSION);
     return 0;
+  }
+
+  if (cmd === "verify") {
+    const ALLOWED_VERIFY_FLAGS = new Set(["json"]);
+    for (const fk of flags.keys()) {
+      if (!ALLOWED_VERIFY_FLAGS.has(fk)) {
+        console.error(`Unsupported flag '--${fk}' for 'crossfoot verify'.`);
+        return 1;
+      }
+    }
+    const zipPath = positionals[0];
+    if (!zipPath || positionals.length > 1) {
+      console.error("Usage: crossfoot verify <workpaper_bundle.zip> [--json]");
+      return 1;
+    }
+    const bytes = readBoundedFile(zipPath, 100 * 1024 * 1024, "Workpaper bundle (.zip)");
+    const res = await verifyAuditWorkpaperBundleZip(bytes);
+    // RT8-20: Sanitize terminal control/ANSI chars before printing untrusted manifest strings!
+    const safeTerm = (s: string): string => s.replace(/[\x00-\x1f\x7f]/g, "?");
+    if (flags.get("json")) {
+      console.log(JSON.stringify(res, null, 2));
+    } else {
+      console.log(`Crossfoot Workpaper Bundle Verification: ${res.status}`);
+      console.log(`  Bundle SHA-256: ${res.bundleSha256Hex}`);
+      if (res.manifest) {
+        console.log(
+          `  Sources: PDF=${safeTerm(res.manifest.sourceDocuments.pdfFileName)} (${res.manifest.sourceDocuments.pdfSha256Hex.slice(0, 12)}…) | XLSX=${safeTerm(res.manifest.sourceDocuments.xlsxFileName)} (${res.manifest.sourceDocuments.xlsxSha256Hex.slice(0, 12)}…)`,
+        );
+        console.log(
+          `  Summary: ${res.manifest.summary.redBreaks} RED | ${res.manifest.summary.amberReviews} AMBER | ${res.manifest.summary.greenVerified} GREEN | ${res.manifest.summary.signOffCount} Sign-Offs`,
+        );
+      }
+      for (const fc of res.fileChecks) {
+        console.log(`  [${fc.status}] ${safeTerm(fc.path)} (${fc.actualBytes ?? fc.expectedBytes ?? 0} bytes)`);
+      }
+      for (const e of res.errors) console.error(`  ERROR: ${safeTerm(e)}`);
+    }
+    if (res.status === "VERIFIED") return 0;
+    return res.status === "TAMPERED" ? 2 : 1;
+  }
+
+  if (cmd === "batch") {
+    const ALLOWED_BATCH_FLAGS = new Set(["out-dir", "json", "fail-on-red"]);
+    for (const fk of flags.keys()) {
+      if (!ALLOWED_BATCH_FLAGS.has(fk)) {
+        console.error(`Unsupported flag '--${fk}' for 'crossfoot batch'.`);
+        return 1;
+      }
+    }
+    const manifestPath = positionals[0];
+    if (!manifestPath || positionals.length > 1) {
+      console.error("Usage: crossfoot batch <manifest.json> [--out-dir <dir>] [--json] [--fail-on-red]");
+      return 1;
+    }
+    const rawManifestBytes = readBoundedFile(manifestPath, 4 * 1024 * 1024, "Batch manifest JSON");
+    let rawParsed: unknown;
+    try {
+      rawParsed = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(rawManifestBytes));
+    } catch {
+      console.error(`Error: Invalid UTF-8 or JSON in batch manifest '${manifestPath}'.`);
+      return 1;
+    }
+    // RT8-13: Strict upfront schema & type validation for manifest root and ALL pairs!
+    if (!rawParsed || typeof rawParsed !== "object" || Array.isArray(rawParsed)) {
+      console.error("Error: Batch manifest root must be a JSON object.");
+      return 1;
+    }
+    const parsedBatch = rawParsed as Record<string, unknown>;
+    const checkOptStr = (val: unknown, field: string): string | undefined | null => {
+      if (val === undefined) return undefined;
+      if (typeof val !== "string") {
+        console.error(`Error: Batch manifest field '${field}' must be a string.`);
+        return null;
+      }
+      return val;
+    };
+    const clientName = checkOptStr(parsedBatch["clientName"], "clientName");
+    const engagementPeriod = checkOptStr(parsedBatch["engagementPeriod"], "engagementPeriod");
+    const preparedBy = checkOptStr(parsedBatch["preparedBy"], "preparedBy");
+    const reviewer = checkOptStr(parsedBatch["reviewer"], "reviewer");
+    if (clientName === null || engagementPeriod === null || preparedBy === null || reviewer === null) return 1;
+
+    const rawPairs = parsedBatch["pairs"];
+    if (!Array.isArray(rawPairs) || rawPairs.length === 0) {
+      console.error("Error: Batch manifest must include a non-empty 'pairs' array.");
+      return 1;
+    }
+    if (rawPairs.length > 50) {
+      console.error("Error: Batch manifest exceeds maximum 50 pairs safety cap.");
+      return 1;
+    }
+
+    const baseDir = dirname(resolve(manifestPath));
+    const outDirRaw = flags.get("out-dir");
+    const outDir = typeof outDirRaw === "string" ? resolve(outDirRaw) : undefined;
+
+    interface ValidatedBatchPair {
+      name: string;
+      resolvedPdf: string;
+      resolvedXlsx: string;
+      resolvedRecipe?: string;
+      pairRecipe?: ReturnType<typeof parseMappingRecipeJson> extends infer R ? Exclude<R, null> : never;
+      rounding: RoundingMode;
+      locale: NumberLocale;
+      materialityMicro: bigint;
+      materialityBps: number;
+      bundlePath?: string;
+    }
+
+    const validatedPairs: ValidatedBatchPair[] = [];
+    const allInputPaths: string[] = [resolve(manifestPath)];
+    const usedBundleNames = new Set<string>();
+
+    // Pass 1 (RT8-12, RT8-13, RT8-20): Validate ALL pairs, load bounded recipes, inherit recipe policy, collect ALL input paths!
+    for (let i = 0; i < rawPairs.length; i++) {
+      const pRaw = rawPairs[i];
+      if (!pRaw || typeof pRaw !== "object" || Array.isArray(pRaw)) {
+        console.error(`Error: Batch pair #${i + 1} must be a JSON object.`);
+        return 1;
+      }
+      const pair = pRaw as Record<string, unknown>;
+      if (typeof pair["pdf"] !== "string" || !pair["pdf"].trim() || typeof pair["xlsx"] !== "string" || !pair["xlsx"].trim()) {
+        console.error(`Error: Batch pair #${i + 1} requires non-empty string 'pdf' and 'xlsx' paths.`);
+        return 1;
+      }
+      if (pair["name"] !== undefined && typeof pair["name"] !== "string") {
+        console.error(`Error: Batch pair #${i + 1} 'name' must be a string.`);
+        return 1;
+      }
+      if (pair["recipe"] !== undefined && (typeof pair["recipe"] !== "string" || !pair["recipe"].trim())) {
+        console.error(`Error: Batch pair #${i + 1} 'recipe' must be a non-empty string path.`);
+        return 1;
+      }
+
+      const resolvedPdf = resolve(baseDir, pair["pdf"]);
+      const resolvedXlsx = resolve(baseDir, pair["xlsx"]);
+      allInputPaths.push(resolvedPdf, resolvedXlsx);
+
+      let resolvedRecipe: string | undefined;
+      let pairRecipe: ValidatedBatchPair["pairRecipe"];
+      if (typeof pair["recipe"] === "string") {
+        resolvedRecipe = resolve(baseDir, pair["recipe"]);
+        allInputPaths.push(resolvedRecipe);
+        // RT8-13: Use bounded file reader + fatal UTF-8 decode for recipes!
+        const recBytes = readBoundedFile(resolvedRecipe, 4 * 1024 * 1024, `Recipe JSON (pair #${i + 1})`);
+        let recText: string;
+        try {
+          recText = new TextDecoder("utf-8", { fatal: true }).decode(recBytes);
+        } catch {
+          console.error(`Error: Batch pair #${i + 1} recipe '${pair["recipe"]}' is not valid UTF-8.`);
+          return 1;
+        }
+        const recParsed = parseMappingRecipeJson(recText);
+        if (!recParsed) {
+          console.error(`Error: Batch pair #${i + 1} has invalid recipe JSON at '${pair["recipe"]}'.`);
+          return 1;
+        }
+        pairRecipe = recParsed;
+      }
+
+      // RT8-20: Inherit recipe policy when pair omits rounding/materiality/materialityBps!
+      let rounding: RoundingMode;
+      if (pair["rounding"] === undefined) {
+        rounding = pairRecipe?.roundingMode ?? "half-away-from-zero";
+      } else if (typeof pair["rounding"] === "string" && VALID_ROUNDING.has(pair["rounding"] as RoundingMode)) {
+        rounding = pair["rounding"] as RoundingMode;
+      } else {
+        console.error(`Error: Batch pair #${i + 1} has invalid rounding '${String(pair["rounding"])}'.`);
+        return 1;
+      }
+
+      let locale: NumberLocale;
+      if (pair["locale"] === undefined) {
+        locale = "AUTO";
+      } else if (typeof pair["locale"] === "string" && VALID_LOCALES.has(pair["locale"].toUpperCase() as NumberLocale)) {
+        locale = pair["locale"].toUpperCase() as NumberLocale;
+      } else {
+        console.error(`Error: Batch pair #${i + 1} has invalid locale '${String(pair["locale"])}'.`);
+        return 1;
+      }
+
+      let materialityMicro: bigint;
+      if (pair["materiality"] === undefined) {
+        materialityMicro = pairRecipe?.materialityMicro ?? 0n;
+      } else if (
+        typeof pair["materiality"] === "number" &&
+        Number.isSafeInteger(pair["materiality"]) &&
+        pair["materiality"] >= 0 &&
+        pair["materiality"] <= 1_000_000_000_000
+      ) {
+        materialityMicro = BigInt(pair["materiality"]) * DECIMAL_SCALE;
+      } else {
+        console.error(`Error: Batch pair #${i + 1} materiality must be a safe non-negative integer <= 1e12.`);
+        return 1;
+      }
+
+      let materialityBps: number;
+      if (pair["materialityBps"] === undefined) {
+        materialityBps = pairRecipe?.materialityBps ?? 0;
+      } else if (
+        typeof pair["materialityBps"] === "number" &&
+        Number.isInteger(pair["materialityBps"]) &&
+        pair["materialityBps"] >= 0 &&
+        pair["materialityBps"] <= 10_000
+      ) {
+        materialityBps = pair["materialityBps"];
+      } else {
+        console.error(`Error: Batch pair #${i + 1} materialityBps must be an integer 0..10000.`);
+        return 1;
+      }
+
+      const pairName = ((pair["name"] as string | undefined)?.trim() || basename(resolvedPdf)).slice(0, 80);
+      let bundlePath: string | undefined;
+      if (outDir) {
+        const safeSlug = pairName.replace(/[^A-Za-z0-9._-]+/g, "_").replace(/^_+|_+$/g, "") || `pair_${i + 1}`;
+        let fileName = `${String(i + 1).padStart(2, "0")}_${safeSlug}.zip`;
+        let suffix = 2;
+        while (usedBundleNames.has(fileName.toLowerCase())) {
+          fileName = `${String(i + 1).padStart(2, "0")}_${safeSlug}_${suffix++}.zip`;
+        }
+        usedBundleNames.add(fileName.toLowerCase());
+        bundlePath = join(outDir, fileName);
+      }
+
+      validatedPairs.push({
+        name: pairName,
+        resolvedPdf,
+        resolvedXlsx,
+        resolvedRecipe,
+        pairRecipe,
+        rounding,
+        locale,
+        materialityMicro,
+        materialityBps,
+        bundlePath,
+      });
+    }
+
+    // RT8-12: Verify NO planned bundle output collides with ANY pair's input/recipe/manifest BEFORE writing anything!
+    for (const vp of validatedPairs) {
+      if (vp.bundlePath) assertNotOverwritingInputs(vp.bundlePath, allInputPaths);
+    }
+
+    // Pass 2: Execute all audits & build bundles in memory before writing to disk (atomic: no partial disk writes on pair #2 error!)
+    const pendingWrites: Array<{ path: string; bytes: Uint8Array }> = [];
+    const results: Array<{
+      name: string;
+      pdf: string;
+      xlsx: string;
+      redBreaks: number;
+      amberReviews: number;
+      greenVerified: number;
+      xlsxStructuralIssues: number;
+      footingBreaks: number;
+      totalMaterialVarianceMicro: string;
+      bundlePath?: string;
+      bundleSha256Hex?: string;
+    }> = [];
+
+    let totalRed = 0;
+    for (const vp of validatedPairs) {
+      const { pdfBytes, xlsxBytes, pdfModel, xlsxModel } = await ingestFiles(
+        vp.resolvedPdf,
+        vp.resolvedXlsx,
+        vp.locale,
+        vp.rounding,
+      );
+      const rep = runCrossfootAudit(pdfModel, xlsxModel, {
+        roundingMode: vp.rounding,
+        materialityMicro: vp.materialityMicro,
+        materialityBps: vp.materialityBps,
+        recipe: vp.pairRecipe,
+        engagement: {
+          clientName,
+          engagementPeriod,
+          preparedBy,
+          reviewer,
+        },
+      });
+      totalRed += rep.summary.redBreaks;
+
+      let bundleSha256Hex: string | undefined;
+      if (vp.bundlePath) {
+        const auditedXlsxBytes = isZipBinary(xlsxBytes)
+          ? exportSurgicalAuditedXlsx(xlsxBytes, rep)
+          : exportAuditedXlsxFromModel(xlsxModel, rep);
+        const tickmarkedPdfBytes = await exportTickmarkedPdf(pdfBytes, rep);
+        const bundle = await buildAuditWorkpaperBundleZip({
+          report: rep,
+          auditedXlsxBytes,
+          tickmarkedPdfBytes,
+          recipe: vp.pairRecipe,
+        });
+        pendingWrites.push({ path: vp.bundlePath, bytes: bundle.zipBytes });
+        bundleSha256Hex = bundle.bundleSha256Hex;
+      }
+
+      results.push({
+        name: vp.name,
+        pdf: basename(vp.resolvedPdf),
+        xlsx: basename(vp.resolvedXlsx),
+        redBreaks: rep.summary.redBreaks,
+        amberReviews: rep.summary.amberReviews,
+        greenVerified: rep.summary.greenVerified,
+        xlsxStructuralIssues: rep.summary.xlsxStructuralIssues,
+        footingBreaks: rep.summary.footingBreaks,
+        totalMaterialVarianceMicro: rep.summary.totalMaterialVarianceMicro.toString(),
+        bundlePath: vp.bundlePath,
+        bundleSha256Hex,
+      });
+    }
+
+    if (outDir && pendingWrites.length > 0) {
+      mkdirSync(outDir, { recursive: true });
+      for (const w of pendingWrites) {
+        writeFileSync(w.path, w.bytes);
+      }
+    }
+
+    if (flags.get("json")) {
+      console.log(
+        JSON.stringify(
+          {
+            schemaVersion: "crossfoot.batch.v1",
+            toolVersion: CROSSFOOT_VERSION,
+            pairCount: results.length,
+            totalRedBreaks: totalRed,
+            results,
+          },
+          null,
+          2,
+        ),
+      );
+    } else {
+      console.log(`Crossfoot Batch Portfolio Audit (${results.length} pair(s), ${totalRed} total RED break(s))`);
+      for (const r of results) {
+        console.log(
+          `  - ${r.name}: ${r.redBreaks} RED | ${r.amberReviews} AMBER | ${r.greenVerified} GREEN | AST=${r.xlsxStructuralIssues} | Footing=${r.footingBreaks}${r.bundlePath ? ` -> ${basename(r.bundlePath)}` : ""}`,
+        );
+      }
+    }
+    return flags.get("fail-on-red") && totalRed > 0 ? 2 : 0;
   }
 
   if (cmd === "decrypt") {

@@ -49,7 +49,7 @@ export interface SimpleSheetInput {
   rows: Array<Array<SimpleCellInput | string | number | null>>;
 }
 
-// RT4-01 & v1.5.0 & v1.6.0 & v1.7.0: Include Excel 2010+ future functions in ECMA-376 `_xlfn.` table!
+// RT4-01 & v1.5.0 & v1.6.0 & v1.7.0 & v1.8.0: Include Excel 2010+ future functions in ECMA-376 `_xlfn.` table!
 const XLFN_FUTURE_FNS = new Set([
   "IFS",
   "XLOOKUP",
@@ -68,6 +68,10 @@ const XLFN_FUTURE_FNS = new Set([
   "RANK.EQ",
   "COVARIANCE.S",
   "COVARIANCE.P",
+  "PDURATION",
+  "RRI",
+  "DAYS",
+  "PERCENTRANK.INC",
 ]);
 const XLWS_FUTURE_FNS = new Set(["FILTER", "SORT", "UNIQUE"]);
 

@@ -445,6 +445,45 @@ body {
 
 .kpi-exports { gap: 6px; }
 .export-row { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.export-row-single { grid-template-columns: 1fr; }
+
+/* RT8-02: Strict CSP style-src 'self' classes for Workpaper Bundle Verifier */
+.verify-upload-label {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+.sr-only-file-input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+.bundle-verify-panel {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 14px 16px;
+  margin-bottom: 14px;
+}
+.bundle-verify-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 8px;
+}
+.bundle-verify-title {
+  font-weight: 700;
+  font-size: 14px;
+}
 
 .primary-btn {
   background: var(--brand-dark);

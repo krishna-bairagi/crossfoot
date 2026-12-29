@@ -35,6 +35,7 @@ import {
   parseMappingRecipeJson,
   runBinderAudit,
   runCrossfootAudit,
+  verifyAuditWorkpaperBundleZip,
   type AuditSeverity,
   type BinderAuditReport,
   type CrossfootReport,
@@ -52,6 +53,7 @@ import {
 } from "../../../packages/core/src/index.ts";
 import {
   buildCleanXlsxBytes,
+  buildFormulaPrecedentTree,
   exportAuditedXlsxFromModel,
   exportBinderAuditedXlsx,
   exportBinderAuditedXlsxFromModel,
@@ -63,6 +65,7 @@ import {
   parseCellRef,
   parseCsvWorkbook,
   parseXlsxBytes,
+  type FormulaPrecedentTreeNode,
 } from "../../../packages/xlsx/src/index.ts";
 import { PDFDocument, StandardFonts } from "pdf-lib";
 import {
@@ -203,6 +206,7 @@ let auditWorkerBusy = false;
 let rejectActiveWorkerJob: ((err: Error) => void) | null = null;
 let workerReqSeq = 0;
 let loadSeq = 0;
+let bundleVerifySeq = 0;
 let renderSeq = 0;
 let pdfDiffSeq = 0;
 let laserPulseRaf: number | null = null;
@@ -998,6 +1002,8 @@ async function loadSamplePack(packId: string, opts?: { preserveBanner?: boolean 
   document.getElementById("pdf-diff-panel")?.classList.add("hidden");
   document.getElementById("export-pdf-diff-xlsx-btn")?.classList.add("hidden");
   document.getElementById("copy-pdf-diff-memo-btn")?.classList.add("hidden");
+  bundleVerifySeq++;
+  document.getElementById("bundle-verify-panel")?.classList.add("hidden");
   state.xlsxRowWindowStart = 1;
   state.xlsxColWindowStart = 1;
   state.signOffs = [];
@@ -1553,7 +1559,72 @@ function renderExcelGrid(): void {
   }
 }
 
-function renderFormulaPrecedents(sheetName: string, formula: string | undefined): void {
+function jumpToWorkbookCell(sheet: string, address: string): void {
+  // RT8-21: Resolve Excel sheet references case-insensitively to canonical workbook sheet name!
+  const canonicalSheet =
+    state.xlsxModel?.sheets.find((s) => s.name.toLowerCase() === sheet.toLowerCase())?.name ?? sheet;
+  state.activeSheetName = canonicalSheet;
+  const coord = parseCellRef(address);
+  if (coord) {
+    state.xlsxRowWindowStart = Math.max(1, coord.row - 25);
+    state.xlsxColWindowStart = Math.max(1, coord.col - 4);
+  }
+  renderSheetTabs();
+  renderExcelGrid();
+  updateFormulaBar(canonicalSheet, address);
+  drawSingleFocusLaser();
+  const targetTd = document.querySelector<HTMLElement>(
+    `.xlsx-cell[data-cell-addr="${cssEscapeSafe(`${canonicalSheet}!${address.toUpperCase()}`)}"]`,
+  );
+  targetTd?.scrollIntoView({ block: "center", inline: "center" });
+}
+
+function renderPrecedentTreeNodes(
+  nodes: FormulaPrecedentTreeNode[],
+  container: HTMLElement,
+): void {
+  for (const node of nodes) {
+    const row = el("div", "prec-tree-row");
+    row.style.paddingLeft = `${Math.max(0, (node.depth - 1) * 14)}px`;
+    row.style.display = "flex";
+    row.style.alignItems = "center";
+    row.style.gap = "6px";
+    row.style.marginTop = "4px";
+    row.style.flexWrap = "wrap";
+
+    const btn = el("button", "prec-chip", `${node.sheet}!${node.address} = ${node.displayValue}`);
+    btn.type = "button";
+    btn.title = node.formula ? `${node.rowLabel ?? ""} · ${node.formula}` : (node.rowLabel ?? "Jump to cell");
+    btn.addEventListener("click", () => jumpToWorkbookCell(node.sheet, node.address));
+    row.appendChild(btn);
+
+    if (node.rowLabel) {
+      row.appendChild(el("span", "mono-sm", node.rowLabel));
+    }
+    if (node.formula) {
+      const fSpan = el("span", "mono-sm", node.formula);
+      fSpan.style.opacity = "0.72";
+      row.appendChild(fSpan);
+    }
+    if (node.isCycle) {
+      const cyc = el("span", "badge badge-red", "CYCLE");
+      row.appendChild(cyc);
+    }
+    for (const rk of node.riskKinds) {
+      const badge = el("span", rk === "CIRCULAR_REFERENCE" || rk === "HARDCODED_OVERRIDE" || rk === "STALE_CACHED_VALUE" ? "badge badge-red" : "badge badge-amber", rk);
+      row.appendChild(badge);
+    }
+    if (node.isTruncated) {
+      row.appendChild(el("span", "mono-sm", "… (more precedents)"));
+    }
+    container.appendChild(row);
+    if (node.children.length > 0) {
+      renderPrecedentTreeNodes(node.children, container);
+    }
+  }
+}
+
+function renderFormulaPrecedents(sheetName: string, address: string, formula: string | undefined): void {
   const box = document.getElementById("precedents-box");
   if (!box || !state.xlsxModel) return;
   clearChildren(box);
@@ -1569,29 +1640,39 @@ function renderFormulaPrecedents(sheetName: string, formula: string | undefined)
   box.classList.remove("hidden");
   box.appendChild(el("span", "mono-sm", "Formula Precedents:"));
   for (const ref of refs) {
-    const sh = state.xlsxModel.sheets.find((s) => s.name === ref.sheet);
-    const cell = sh?.cells.get(ref.address);
+    const sh = state.xlsxModel.sheets.find((s) => s.name.toLowerCase() === ref.sheet.toLowerCase());
+    const canonicalName = sh?.name ?? ref.sheet;
+    const cell = sh?.cells.get(ref.address.toUpperCase());
     const valStr = cell ? formatExcelCellDisplay(cell) : "∅";
-    const chip = el("button", "prec-chip", `${ref.sheet}!${ref.address} = ${valStr}`);
+    const chip = el("button", "prec-chip", `${canonicalName}!${ref.address} = ${valStr}`);
     chip.type = "button";
     chip.title = cell?.rowLabel ? `${cell.rowLabel} (${cell.formula ?? "literal"})` : "Jump to precedent cell";
-    chip.addEventListener("click", () => {
-      state.activeSheetName = ref.sheet;
-      const coord = parseCellRef(ref.address);
-      if (coord) {
-        state.xlsxRowWindowStart = Math.max(1, coord.row - 25);
-        state.xlsxColWindowStart = Math.max(1, coord.col - 4);
-      }
-      renderSheetTabs();
-      renderExcelGrid();
-      updateFormulaBar(ref.sheet, ref.address);
-      drawSingleFocusLaser();
-      const targetTd = document.querySelector<HTMLElement>(
-        `.xlsx-cell[data-cell-addr="${cssEscapeSafe(`${ref.sheet}!${ref.address}`)}"]`,
-      );
-      targetTd?.scrollIntoView({ block: "center", inline: "center" });
-    });
+    chip.addEventListener("click", () => jumpToWorkbookCell(canonicalName, ref.address));
     box.appendChild(chip);
+  }
+
+  // v1.8.0: Expandable 3-Hop Formula Dependency Precedent Tree (RT8-21: aria-expanded + aria-controls)!
+  const tree = buildFormulaPrecedentTree(state.xlsxModel, sheetName, address, { maxDepth: 3 });
+  if (tree && tree.children.length > 0) {
+    const treeToggle = el("button", "mini-btn", "3-Hop Tree ▸");
+    treeToggle.type = "button";
+    treeToggle.style.marginLeft = "6px";
+    treeToggle.setAttribute("aria-expanded", "false");
+    treeToggle.setAttribute("aria-controls", "precedent-tree-body");
+    const treeBody = el("div", "prec-tree-body hidden");
+    treeBody.id = "precedent-tree-body";
+    treeBody.style.width = "100%";
+    treeBody.style.marginTop = "6px";
+    treeBody.style.paddingTop = "6px";
+    treeBody.style.borderTop = "1px solid var(--border, #e2e8f0)";
+    renderPrecedentTreeNodes(tree.children, treeBody);
+    treeToggle.addEventListener("click", () => {
+      const isHidden = treeBody.classList.toggle("hidden");
+      treeToggle.textContent = isHidden ? "3-Hop Tree ▸" : "3-Hop Tree ▾";
+      treeToggle.setAttribute("aria-expanded", isHidden ? "false" : "true");
+    });
+    box.appendChild(treeToggle);
+    box.appendChild(treeBody);
   }
 }
 
@@ -1599,18 +1680,19 @@ function updateFormulaBar(sheetName: string, address: string): void {
   const addrEl = document.getElementById("formula-addr");
   const txtEl = document.getElementById("formula-text");
   if (!addrEl || !txtEl || !state.xlsxModel) return;
-  const sheet = state.xlsxModel.sheets.find((s) => s.name === sheetName);
+  const sheet = state.xlsxModel.sheets.find((s) => s.name.toLowerCase() === sheetName.toLowerCase());
+  const canonicalSheet = sheet?.name ?? sheetName;
   const cell = sheet?.cells.get(address.toUpperCase());
-  addrEl.textContent = `${sheetName}!${address}`;
+  addrEl.textContent = `${canonicalSheet}!${address.toUpperCase()}`;
   if (!cell) {
     txtEl.textContent = "(empty cell)";
-    renderFormulaPrecedents(sheetName, undefined);
+    renderFormulaPrecedents(canonicalSheet, address, undefined);
   } else if (cell.formula) {
     txtEl.textContent = `${cell.formula}   [AST Eval: ${cell.staleCheckStatus}]`;
-    renderFormulaPrecedents(sheetName, cell.formula);
+    renderFormulaPrecedents(canonicalSheet, address, cell.formula);
   } else {
     txtEl.textContent = `${String(cell.cachedValue ?? "")}   (literal constant)`;
-    renderFormulaPrecedents(sheetName, undefined);
+    renderFormulaPrecedents(canonicalSheet, address, undefined);
   }
 }
 
@@ -2154,6 +2236,8 @@ function resetByodSessionState(): void {
   document.getElementById("pdf-diff-panel")?.classList.add("hidden");
   document.getElementById("export-pdf-diff-xlsx-btn")?.classList.add("hidden");
   document.getElementById("copy-pdf-diff-memo-btn")?.classList.add("hidden");
+  bundleVerifySeq++;
+  document.getElementById("bundle-verify-panel")?.classList.add("hidden");
   state.xlsxRowWindowStart = 1;
   state.xlsxColWindowStart = 1;
   state.signOffs = [];
@@ -2589,6 +2673,84 @@ function wireEvents(): void {
       showErrorBanner(`Workpaper .zip bundle failed: ${err instanceof Error ? err.message : String(err)}`);
     } finally {
       if (btn) btn.disabled = false;
+    }
+  });
+
+  // v1.8.0: Cryptographic Workpaper `.zip` Bundle Verifier UI (zero-upload local SHA-256 check, RT8-06 size guard + RT8-21 reset!)
+  document.getElementById("close-bundle-verify-btn")?.addEventListener("click", () => {
+    document.getElementById("bundle-verify-panel")?.classList.add("hidden");
+  });
+  document.getElementById("verify-bundle-input")?.addEventListener("change", async (ev) => {
+    const inp = ev.target as HTMLInputElement;
+    const file = inp.files?.[0];
+    inp.value = "";
+    if (!file) return;
+    const seq = ++bundleVerifySeq;
+    const panel = document.getElementById("bundle-verify-panel");
+    const titleEl = document.getElementById("bundle-verify-title");
+    const bodyEl = document.getElementById("bundle-verify-body");
+    if (!panel || !titleEl || !bodyEl) return;
+    panel.classList.remove("hidden");
+    titleEl.style.color = "";
+    clearChildren(bodyEl);
+    // RT8-06: Reject oversized .zip BEFORE allocating `file.arrayBuffer()` in browser RAM!
+    if (file.size > 100 * 1024 * 1024) {
+      titleEl.textContent = `INVALID ✗ — ${file.name}`;
+      titleEl.style.color = "#b91c1c";
+      bodyEl.appendChild(el("div", "mono-sm", "ZIP archive exceeds 100 MB safety limit."));
+      return;
+    }
+    titleEl.textContent = `Verifying ${file.name}…`;
+    try {
+      const bytes = new Uint8Array(await file.arrayBuffer());
+      const res = await verifyAuditWorkpaperBundleZip(bytes);
+      if (seq !== bundleVerifySeq) return;
+      clearChildren(bodyEl);
+      const isOk = res.status === "VERIFIED";
+      titleEl.textContent = isOk
+        ? `VERIFIED ✓ — ${file.name} (All ${res.fileChecks.length} deliverables match SHA-256 MANIFEST.json)`
+        : `${res.status} ✗ — ${file.name} (${res.errors.length} integrity error${res.errors.length === 1 ? "" : "s"})`;
+      titleEl.style.color = isOk ? "#15803d" : "#b91c1c";
+
+      bodyEl.appendChild(el("div", "mono-sm", `Bundle SHA-256: ${res.bundleSha256Hex}`));
+      if (res.manifest) {
+        bodyEl.appendChild(
+          el(
+            "div",
+            "mono-sm",
+            `Sources: PDF=${res.manifest.sourceDocuments.pdfFileName} (${res.manifest.sourceDocuments.pdfSha256Hex.slice(0, 12)}…) · Excel=${res.manifest.sourceDocuments.xlsxFileName} (${res.manifest.sourceDocuments.xlsxSha256Hex.slice(0, 12)}…) · Policy=${res.manifest.policy.roundingMode} · Generated=${res.manifest.generatedAtIso}`,
+          ),
+        );
+      }
+      if (res.errors.length > 0) {
+        for (const errMsg of res.errors) {
+          const eRow = el("div", "mono-sm", `ERROR: ${errMsg}`);
+          eRow.style.color = "#b91c1c";
+          eRow.style.marginTop = "4px";
+          bodyEl.appendChild(eRow);
+        }
+      }
+      if (res.fileChecks.length > 0) {
+        const list = el("div");
+        list.style.marginTop = "8px";
+        list.style.display = "grid";
+        list.style.gap = "4px";
+        for (const fc of res.fileChecks) {
+          const item = el(
+            "div",
+            "mono-sm",
+            `[${fc.status}] ${fc.path} · ${fc.actualBytes ?? fc.expectedBytes ?? 0} bytes · SHA-256 ${(fc.actualSha256Hex ?? fc.expectedSha256Hex ?? "").slice(0, 16)}…`,
+          );
+          item.style.color = fc.status === "VERIFIED" ? "#166534" : "#b91c1c";
+          list.appendChild(item);
+        }
+        bodyEl.appendChild(list);
+      }
+    } catch (err) {
+      if (seq !== bundleVerifySeq) return;
+      titleEl.textContent = `INVALID ✗ — ${file.name}`;
+      titleEl.style.color = "#b91c1c";
+      bodyEl.appendChild(el("div", "mono-sm", err instanceof Error ? err.message : String(err)));
     }
   });
 

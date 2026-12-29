@@ -11,6 +11,8 @@
  *           (`"10"=10` is `false`, `"abc">10` is `true`, `""+5` is `#VALUE!`); supports sheet names with `&`/`-` (`P&L!B2`).
  */
 
+import type { XlsxStructuralFindingKind, XlsxWorkbookModel } from "@crossfoot/core";
+
 export interface CellCoord {
   sheet?: string;
   col: number; // 1-indexed
@@ -2575,6 +2577,528 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       if (args[3]) return evaluateAst(args[3]!, ctx);
       return { status: "ERROR", errorCode: "#N/A" };
     }
+    case "DB": {
+      // Fixed-declining balance depreciation (exact Excel 3-decimal rate rounding)
+      if (args.length < 4) return { status: "ERROR", errorCode: "#VALUE!" };
+      const cRes = evaluateAst(args[0]!, ctx);
+      if (cRes.status !== "OK") return cRes;
+      const sRes = evaluateAst(args[1]!, ctx);
+      if (sRes.status !== "OK") return sRes;
+      const lRes = evaluateAst(args[2]!, ctx);
+      if (lRes.status !== "OK") return lRes;
+      const pRes = evaluateAst(args[3]!, ctx);
+      if (pRes.status !== "OK") return pRes;
+      let month = 12;
+      if (args[4] && args[4].kind !== "empty_arg") {
+        const mRes = evaluateAst(args[4], ctx);
+        if (mRes.status !== "OK") return mRes;
+        month = toArithNum(mRes.value);
+      }
+      const cost = toArithNum(cRes.value);
+      const salvage = toArithNum(sRes.value);
+      const life = toArithNum(lRes.value);
+      const period = toArithNum(pRes.value);
+      if (
+        Number.isNaN(cost) ||
+        Number.isNaN(salvage) ||
+        Number.isNaN(life) ||
+        Number.isNaN(period) ||
+        Number.isNaN(month)
+      ) {
+        return { status: "ERROR", errorCode: "#VALUE!" };
+      }
+      const lifeInt = Math.trunc(life);
+      const periodInt = Math.trunc(period);
+      const monthInt = Math.trunc(month);
+      if (
+        cost < 0 ||
+        salvage < 0 ||
+        lifeInt <= 0 ||
+        periodInt <= 0 ||
+        monthInt < 1 ||
+        monthInt > 12 ||
+        (monthInt === 12 ? periodInt > lifeInt : periodInt > lifeInt + 1)
+      ) {
+        return { status: "ERROR", errorCode: "#NUM!" };
+      }
+      if (cost === 0) return { status: "OK", value: 0 };
+      const rawRate = 1 - Math.pow(salvage / cost, 1 / lifeInt);
+      const rate = Math.round(rawRate * 1000) / 1000;
+      if (!Number.isFinite(rate)) return { status: "ERROR", errorCode: "#NUM!" };
+      // RT8-16: Avoid intermediate overflow by multiplying `cost * rate * (monthInt / 12)`!
+      if (periodInt === 1) {
+        const dep1 = cost * rate * (monthInt / 12);
+        return Number.isFinite(dep1) ? { status: "OK", value: dep1 } : { status: "ERROR", errorCode: "#NUM!" };
+      }
+      let totalDep = cost * rate * (monthInt / 12);
+      let dep = 0;
+      const maxSteps = Math.min(periodInt, 100_000);
+      if (periodInt > 100_000) {
+        const remAfter1 = cost - totalDep;
+        const base = 1 - rate;
+        if (periodInt <= lifeInt) {
+          dep = remAfter1 * Math.pow(base, periodInt - 2) * rate;
+        } else {
+          dep = remAfter1 * Math.pow(base, lifeInt - 1) * rate * ((12 - monthInt) / 12);
+        }
+      } else {
+        for (let p = 2; p <= maxSteps; p++) {
+          if (p <= lifeInt) {
+            dep = (cost - totalDep) * rate;
+            totalDep += dep;
+          } else {
+            dep = (cost - totalDep) * rate * ((12 - monthInt) / 12);
+            totalDep += dep;
+          }
+        }
+      }
+      return Number.isFinite(dep) ? { status: "OK", value: dep } : { status: "ERROR", errorCode: "#NUM!" };
+    }
+    case "ISPMT": {
+      if (args.length < 4) return { status: "ERROR", errorCode: "#VALUE!" };
+      const rRes = evaluateAst(args[0]!, ctx);
+      if (rRes.status !== "OK") return rRes;
+      const pRes = evaluateAst(args[1]!, ctx);
+      if (pRes.status !== "OK") return pRes;
+      const nRes = evaluateAst(args[2]!, ctx);
+      if (nRes.status !== "OK") return nRes;
+      const pvRes = evaluateAst(args[3]!, ctx);
+      if (pvRes.status !== "OK") return pvRes;
+      const rate = toArithNum(rRes.value);
+      const per = toArithNum(pRes.value);
+      const nper = toArithNum(nRes.value);
+      const pv = toArithNum(pvRes.value);
+      if (Number.isNaN(rate) || Number.isNaN(per) || Number.isNaN(nper) || Number.isNaN(pv)) {
+        return { status: "ERROR", errorCode: "#VALUE!" };
+      }
+      if (nper === 0) return { status: "ERROR", errorCode: "#DIV/0!" };
+      // RT8-16: Short-circuit `per === nper` -> 0 and avoid premature `pv * rate` overflow!
+      if (per === nper) return { status: "OK", value: 0 };
+      const out = pv * (per / nper - 1) * rate;
+      return Number.isFinite(out) ? { status: "OK", value: out } : { status: "ERROR", errorCode: "#NUM!" };
+    }
+    case "FVSCHEDULE": {
+      if (args.length < 2) return { status: "ERROR", errorCode: "#VALUE!" };
+      const pRes = evaluateAst(args[0]!, ctx);
+      if (pRes.status !== "OK") return pRes;
+      const principal = toArithNum(pRes.value);
+      if (Number.isNaN(principal)) return { status: "ERROR", errorCode: "#VALUE!" };
+      // RT8-14: Support direct scalar schedule (coerced via toArithNum), reject explicit `""` as #VALUE!, and avoid intermediate overflow!
+      const rates: number[] = [];
+      const sArg = args[1]!;
+      if (sArg.kind === "range" || sArg.kind === "ref") {
+        const sched = collectRangeCells(sArg, ctx);
+        if (sched.status !== "OK") return sched;
+        for (const cellVal of sched.values) {
+          if (cellVal === null) continue; // Only true blank cells skipped
+          if (typeof cellVal !== "number") return { status: "ERROR", errorCode: "#VALUE!" };
+          rates.push(cellVal);
+        }
+      } else {
+        const sRes = evaluateAst(sArg, ctx);
+        if (sRes.status !== "OK") return sRes;
+        if (sRes.value === null) {
+          // blank scalar -> 0
+        } else {
+          const rn = toArithNum(sRes.value);
+          if (Number.isNaN(rn)) return { status: "ERROR", errorCode: "#VALUE!" };
+          rates.push(rn);
+        }
+      }
+      if (principal === 0) return { status: "OK", value: 0 };
+      let val = principal;
+      let overflowed = false;
+      for (const r of rates) {
+        val *= 1 + r;
+        if (!Number.isFinite(val)) {
+          overflowed = true;
+          break;
+        }
+      }
+      if (!overflowed) return { status: "OK", value: val };
+      // RT8-14: Log-domain exact recovery when intermediate product overflows/underflows!
+      let sign = Math.sign(principal);
+      let logAbs = Math.log(Math.abs(principal));
+      for (const r of rates) {
+        const factor = 1 + r;
+        if (factor === 0) return { status: "OK", value: 0 };
+        if (factor < 0) sign = -sign;
+        logAbs += Math.log(Math.abs(factor));
+      }
+      const recovered = sign * Math.exp(logAbs);
+      return Number.isFinite(recovered) ? { status: "OK", value: recovered } : { status: "ERROR", errorCode: "#NUM!" };
+    }
+    case "PDURATION": {
+      if (args.length < 3) return { status: "ERROR", errorCode: "#VALUE!" };
+      const rRes = evaluateAst(args[0]!, ctx);
+      if (rRes.status !== "OK") return rRes;
+      const pvRes = evaluateAst(args[1]!, ctx);
+      if (pvRes.status !== "OK") return pvRes;
+      const fvRes = evaluateAst(args[2]!, ctx);
+      if (fvRes.status !== "OK") return fvRes;
+      const rate = toArithNum(rRes.value);
+      const pv = toArithNum(pvRes.value);
+      const fv = toArithNum(fvRes.value);
+      if (Number.isNaN(rate) || Number.isNaN(pv) || Number.isNaN(fv)) {
+        return { status: "ERROR", errorCode: "#VALUE!" };
+      }
+      if (rate <= 0 || pv <= 0 || fv <= 0) return { status: "ERROR", errorCode: "#NUM!" };
+      // RT8-15: Cancellation-free log1p((fv - pv) / pv) when fv ≈ pv!
+      const diff = fv - pv;
+      const ratioMinus1 = Number.isFinite(diff) ? diff / pv : Number.POSITIVE_INFINITY;
+      const lnRatio =
+        Number.isFinite(ratioMinus1) && Math.abs(ratioMinus1) < 0.5
+          ? Math.log1p(ratioMinus1)
+          : Math.log(fv) - Math.log(pv);
+      const out = lnRatio / Math.log1p(rate);
+      return Number.isFinite(out) ? { status: "OK", value: out } : { status: "ERROR", errorCode: "#NUM!" };
+    }
+    case "RRI": {
+      if (args.length < 3) return { status: "ERROR", errorCode: "#VALUE!" };
+      const nRes = evaluateAst(args[0]!, ctx);
+      if (nRes.status !== "OK") return nRes;
+      const pvRes = evaluateAst(args[1]!, ctx);
+      if (pvRes.status !== "OK") return pvRes;
+      const fvRes = evaluateAst(args[2]!, ctx);
+      if (fvRes.status !== "OK") return fvRes;
+      const nper = toArithNum(nRes.value);
+      const pv = toArithNum(pvRes.value);
+      const fv = toArithNum(fvRes.value);
+      if (Number.isNaN(nper) || Number.isNaN(pv) || Number.isNaN(fv)) {
+        return { status: "ERROR", errorCode: "#VALUE!" };
+      }
+      if (nper <= 0 || pv <= 0 || fv < 0) return { status: "ERROR", errorCode: "#NUM!" };
+      if (fv === 0) return { status: "OK", value: -1 };
+      // RT8-15: Cancellation-free log1p((fv - pv) / pv) when fv ≈ pv!
+      const diff = fv - pv;
+      const ratioMinus1 = Number.isFinite(diff) ? diff / pv : Number.POSITIVE_INFINITY;
+      const lnRatio =
+        Number.isFinite(ratioMinus1) && Math.abs(ratioMinus1) < 0.5
+          ? Math.log1p(ratioMinus1)
+          : Math.log(fv) - Math.log(pv);
+      const out = Math.expm1(lnRatio / nper);
+      return Number.isFinite(out) ? { status: "OK", value: out } : { status: "ERROR", errorCode: "#NUM!" };
+    }
+    case "DAYS": {
+      if (args.length < 2) return { status: "ERROR", errorCode: "#VALUE!" };
+      const endRes = evaluateAst(args[0]!, ctx);
+      if (endRes.status !== "OK") return endRes;
+      const startRes = evaluateAst(args[1]!, ctx);
+      if (startRes.status !== "OK") return startRes;
+      // RT8-18: Support strict ISO YYYY-MM-DD text dates + enforce Excel serial bounds [0, 2958465]!
+      const parseDateSerial = (v: EvalScalar | undefined): number => {
+        if (typeof v === "string") {
+          const m = /^\s*(\d{4})-(\d{2})-(\d{2})\s*$/.exec(v);
+          if (m) {
+            const yy = Number(m[1]);
+            const mm = Number(m[2]);
+            const dd = Number(m[3]);
+            const dt = new Date(Date.UTC(yy, mm - 1, dd));
+            if (dt.getUTCFullYear() === yy && dt.getUTCMonth() + 1 === mm && dt.getUTCDate() === dd) {
+              const rawDays = Math.round((dt.getTime() - Date.UTC(1899, 11, 30)) / 86_400_000);
+              return rawDays < 61 ? rawDays - 1 : rawDays;
+            }
+          }
+        }
+        return toArithNum(v);
+      };
+      const endDate = parseDateSerial(endRes.value);
+      const startDate = parseDateSerial(startRes.value);
+      if (Number.isNaN(endDate) || Number.isNaN(startDate)) return { status: "ERROR", errorCode: "#VALUE!" };
+      const eInt = Math.trunc(endDate);
+      const sInt = Math.trunc(startDate);
+      if (eInt < 0 || sInt < 0 || eInt > 2958465 || sInt > 2958465) {
+        return { status: "ERROR", errorCode: "#NUM!" };
+      }
+      return { status: "OK", value: eInt - sInt };
+    }
+    case "YEARFRAC": {
+      if (args.length < 2) return { status: "ERROR", errorCode: "#VALUE!" };
+      const sRes = evaluateAst(args[0]!, ctx);
+      if (sRes.status !== "OK") return sRes;
+      const eRes = evaluateAst(args[1]!, ctx);
+      if (eRes.status !== "OK") return eRes;
+      let basis = 0;
+      if (args[2] && args[2].kind !== "empty_arg") {
+        const bRes = evaluateAst(args[2], ctx);
+        if (bRes.status !== "OK") return bRes;
+        basis = toArithNum(bRes.value);
+      }
+      const rawStart = toArithNum(sRes.value);
+      const rawEnd = toArithNum(eRes.value);
+      if (Number.isNaN(rawStart) || Number.isNaN(rawEnd) || Number.isNaN(basis)) {
+        return { status: "ERROR", errorCode: "#VALUE!" };
+      }
+      const basisInt = Math.trunc(basis);
+      // RT8-09: Enforce Excel valid date serial domain [0, 2958465] (1900-01-00 .. 9999-12-31)!
+      if (
+        basisInt < 0 ||
+        basisInt > 4 ||
+        rawStart < 0 ||
+        rawEnd < 0 ||
+        rawStart > 2958465 ||
+        rawEnd > 2958465
+      ) {
+        return { status: "ERROR", errorCode: "#NUM!" };
+      }
+      let sSerial = Math.trunc(rawStart);
+      let eSerial = Math.trunc(rawEnd);
+      if (sSerial === eSerial) return { status: "OK", value: 0 };
+      if (sSerial > eSerial) {
+        const tmp = sSerial;
+        sSerial = eSerial;
+        eSerial = tmp;
+      }
+      // RT8-08: Consistent Excel 1900 date-system semantics (serial 0 = 1900-01-00, serial 60 = 1900-02-29, 1900 is Excel leap year!)
+      const serialToYmd = (serial: number): { y: number; m: number; d: number } => {
+        if (serial === 0) return { y: 1900, m: 1, d: 0 };
+        if (serial === 60) return { y: 1900, m: 2, d: 29 };
+        const adj = serial < 60 ? serial + 1 : serial;
+        const ms = Date.UTC(1899, 11, 30) + adj * 86_400_000;
+        const dt = new Date(ms);
+        return { y: dt.getUTCFullYear(), m: dt.getUTCMonth() + 1, d: dt.getUTCDate() };
+      };
+      const isExcelLeapYear = (y: number): boolean =>
+        y === 1900 || (y % 4 === 0 && y % 100 !== 0) || y % 400 === 0;
+      const isEndOfFeb = (y: number, m: number, d: number): boolean =>
+        m === 2 && d === (isExcelLeapYear(y) ? 29 : 28);
+      // RT8-09: O(1) prefix count of Excel leap years in [1..y] (eliminates O(yearSpan) CPU DoS!)
+      const excelLeapsUpTo = (y: number): number => {
+        if (y < 1) return 0;
+        const gregorian = Math.floor(y / 4) - Math.floor(y / 100) + Math.floor(y / 400);
+        return y >= 1900 ? gregorian + 1 : gregorian;
+      };
+
+      const d1Obj = serialToYmd(sSerial);
+      const d2Obj = serialToYmd(eSerial);
+      if (basisInt === 2) return { status: "OK", value: (eSerial - sSerial) / 360 };
+      if (basisInt === 3) return { status: "OK", value: (eSerial - sSerial) / 365 };
+      if (basisInt === 4) {
+        const day1 = Math.min(d1Obj.d, 30);
+        const day2 = Math.min(d2Obj.d, 30);
+        return {
+          status: "OK",
+          value: ((d2Obj.y - d1Obj.y) * 360 + (d2Obj.m - d1Obj.m) * 30 + (day2 - day1)) / 360,
+        };
+      }
+      if (basisInt === 0) {
+        // RT8-07: Check `day2 === 31 && origDay1 >= 30` BEFORE mutating EOM-Feb `day1 -> 30`!
+        const origDay1 = d1Obj.d;
+        let day1 = d1Obj.d;
+        let day2 = d2Obj.d;
+        const eomFeb1 = isEndOfFeb(d1Obj.y, d1Obj.m, day1);
+        const eomFeb2 = isEndOfFeb(d2Obj.y, d2Obj.m, day2);
+        if (eomFeb1 && eomFeb2) day2 = 30;
+        if (day2 === 31 && origDay1 >= 30) day2 = 30;
+        if (eomFeb1 || day1 === 31) day1 = 30;
+        return {
+          status: "OK",
+          value: ((d2Obj.y - d1Obj.y) * 360 + (d2Obj.m - d1Obj.m) * 30 + (day2 - day1)) / 360,
+        };
+      }
+      // Basis 1: Actual/Actual (ISDA / ODF / Excel exact rule, O(1) multi-year leap count!)
+      const isLeqOneYear =
+        d1Obj.y === d2Obj.y ||
+        (d2Obj.y === d1Obj.y + 1 &&
+          (d2Obj.m < d1Obj.m || (d2Obj.m === d1Obj.m && d2Obj.d <= d1Obj.d)));
+      let denom: number;
+      if (isLeqOneYear) {
+        if (d1Obj.y === d2Obj.y) {
+          denom = isExcelLeapYear(d1Obj.y) ? 366 : 365;
+        } else {
+          const feb29InY1 =
+            isExcelLeapYear(d1Obj.y) && (d1Obj.m < 2 || (d1Obj.m === 2 && d1Obj.d <= 29));
+          const feb29InY2 =
+            isExcelLeapYear(d2Obj.y) && (d2Obj.m > 2 || (d2Obj.m === 2 && d2Obj.d >= 29));
+          denom = feb29InY1 || feb29InY2 ? 366 : 365;
+        }
+      } else {
+        const nYears = d2Obj.y - d1Obj.y + 1;
+        const leapCount = excelLeapsUpTo(d2Obj.y) - excelLeapsUpTo(d1Obj.y - 1);
+        denom = (nYears * 365 + leapCount) / nYears;
+      }
+      return { status: "OK", value: (eSerial - sSerial) / denom };
+    }
+    case "AVEDEV":
+    case "DEVSQ":
+    case "SKEW":
+    case "KURT": {
+      // RT8-18: Consistent `#VALUE!` on 0 arguments!
+      if (args.length < 1) return { status: "ERROR", errorCode: "#VALUE!" };
+      const nums: number[] = [];
+      for (const a of args) {
+        if (a.kind === "empty_arg") continue;
+        if (a.kind === "range" || a.kind === "ref") {
+          const r = collectRangeCells(a, ctx);
+          if (r.status !== "OK") return r;
+          for (const v of r.values) {
+            if (typeof v === "number" && Number.isFinite(v)) nums.push(v);
+          }
+        } else {
+          const r = evaluateAst(a, ctx);
+          if (r.status !== "OK") return r;
+          const n = toArithNum(r.value);
+          if (Number.isNaN(n)) return { status: "ERROR", errorCode: "#VALUE!" };
+          nums.push(n);
+        }
+      }
+      const n = nums.length;
+      if (fn === "AVEDEV") {
+        if (n === 0) return { status: "ERROR", errorCode: "#NUM!" };
+        let maxAbs = 0;
+        for (const x of nums) maxAbs = Math.max(maxAbs, Math.abs(x));
+        if (maxAbs === 0) return { status: "OK", value: 0 };
+        let sumS = 0;
+        for (const x of nums) sumS += x / maxAbs;
+        const meanS = sumS / n;
+        let absDevS = 0;
+        for (const x of nums) absDevS += Math.abs(x / maxAbs - meanS);
+        const out = (absDevS / n) * maxAbs;
+        return Number.isFinite(out) ? { status: "OK", value: out } : { status: "ERROR", errorCode: "#NUM!" };
+      }
+      if (fn === "DEVSQ") {
+        if (n === 0) return { status: "ERROR", errorCode: "#NUM!" };
+        let maxAbs = 0;
+        for (const x of nums) maxAbs = Math.max(maxAbs, Math.abs(x));
+        if (maxAbs === 0) return { status: "OK", value: 0 };
+        let sumS = 0;
+        for (const x of nums) sumS += x / maxAbs;
+        const meanS = sumS / n;
+        let sqS = 0;
+        for (const x of nums) {
+          const d = x / maxAbs - meanS;
+          sqS += d * d;
+        }
+        const out = sqS * maxAbs * maxAbs;
+        return Number.isFinite(out) ? { status: "OK", value: out } : { status: "ERROR", errorCode: "#NUM!" };
+      }
+      if (fn === "SKEW") {
+        if (n < 3) return { status: "ERROR", errorCode: "#DIV/0!" };
+        let maxAbs = 0;
+        for (const x of nums) maxAbs = Math.max(maxAbs, Math.abs(x));
+        if (maxAbs === 0) return { status: "ERROR", errorCode: "#DIV/0!" };
+        let sumS = 0;
+        for (const x of nums) sumS += x / maxAbs;
+        const meanS = sumS / n;
+        let sumSqS = 0;
+        for (const x of nums) {
+          const d = x / maxAbs - meanS;
+          sumSqS += d * d;
+        }
+        const sdS = Math.sqrt(sumSqS / (n - 1));
+        if (sdS === 0 || !Number.isFinite(sdS)) return { status: "ERROR", errorCode: "#DIV/0!" };
+        let sumCubeZ = 0;
+        for (const x of nums) {
+          const z = (x / maxAbs - meanS) / sdS;
+          sumCubeZ += z * z * z;
+        }
+        const out = (n / ((n - 1) * (n - 2))) * sumCubeZ;
+        return Number.isFinite(out) ? { status: "OK", value: out } : { status: "ERROR", errorCode: "#NUM!" };
+      }
+      // KURT
+      if (n < 4) return { status: "ERROR", errorCode: "#DIV/0!" };
+      let maxAbs = 0;
+      for (const x of nums) maxAbs = Math.max(maxAbs, Math.abs(x));
+      if (maxAbs === 0) return { status: "ERROR", errorCode: "#DIV/0!" };
+      let sumS = 0;
+      for (const x of nums) sumS += x / maxAbs;
+      const meanS = sumS / n;
+      let sumSqS = 0;
+      for (const x of nums) {
+        const d = x / maxAbs - meanS;
+        sumSqS += d * d;
+      }
+      const sdS = Math.sqrt(sumSqS / (n - 1));
+      if (sdS === 0 || !Number.isFinite(sdS)) return { status: "ERROR", errorCode: "#DIV/0!" };
+      let sumQuadZ = 0;
+      for (const x of nums) {
+        const z = (x / maxAbs - meanS) / sdS;
+        const z2 = z * z;
+        sumQuadZ += z2 * z2;
+      }
+      const out =
+        ((n * (n + 1)) / ((n - 1) * (n - 2) * (n - 3))) * sumQuadZ -
+        (3 * (n - 1) * (n - 1)) / ((n - 2) * (n - 3));
+      return Number.isFinite(out) ? { status: "OK", value: out } : { status: "ERROR", errorCode: "#NUM!" };
+    }
+    case "PERCENTRANK":
+    case "PERCENTRANK.INC": {
+      if (args.length < 2) return { status: "ERROR", errorCode: "#VALUE!" };
+      // RT8-17: Match PERCENTILE.INC scalar vs range error handling (#VALUE! on non-numeric direct scalar)!
+      const a0 = args[0]!;
+      const nums: number[] = [];
+      if (a0.kind === "range" || a0.kind === "ref") {
+        const arrRes = collectRangeCells(a0, ctx);
+        if (arrRes.status !== "OK") return arrRes;
+        for (const v of arrRes.values) {
+          if (typeof v === "number" && Number.isFinite(v)) nums.push(v);
+        }
+      } else {
+        const s0 = evaluateAst(a0, ctx);
+        if (s0.status !== "OK") return s0;
+        const n0 = toArithNum(s0.value);
+        if (Number.isNaN(n0)) return { status: "ERROR", errorCode: "#VALUE!" };
+        nums.push(n0);
+      }
+      const xRes = evaluateAst(args[1]!, ctx);
+      if (xRes.status !== "OK") return xRes;
+      const x = toArithNum(xRes.value);
+      if (Number.isNaN(x)) return { status: "ERROR", errorCode: "#VALUE!" };
+      let sig = 3;
+      if (args[2] && args[2].kind !== "empty_arg") {
+        const sRes = evaluateAst(args[2], ctx);
+        if (sRes.status !== "OK") return sRes;
+        const sn = toArithNum(sRes.value);
+        if (Number.isNaN(sn)) return { status: "ERROR", errorCode: "#VALUE!" };
+        sig = Math.trunc(sn);
+        if (sig < 1) return { status: "ERROR", errorCode: "#NUM!" };
+      }
+      if (nums.length === 0) return { status: "ERROR", errorCode: "#NUM!" };
+      nums.sort((a, b) => a - b);
+      const n = nums.length;
+      // RT8-17: Float tolerance matching RANK.EQ so `0.1+0.2` matches `0.3` cleanly!
+      const tol = 1e-14 * Math.max(1, Math.abs(x));
+      if (x < nums[0]! - tol || x > nums[n - 1]! + tol) return { status: "ERROR", errorCode: "#N/A" };
+      let rawRank: number;
+      if (n === 1) {
+        rawRank = 1;
+      } else {
+        let loIdx = -1;
+        let exactIdx = -1;
+        for (let i = 0; i < n; i++) {
+          if (Math.abs(nums[i]! - x) <= tol) {
+            exactIdx = i;
+            break;
+          }
+          if (nums[i]! < x) loIdx = i;
+        }
+        if (exactIdx !== -1) {
+          rawRank = exactIdx / (n - 1);
+        } else {
+          if (loIdx < 0) loIdx = 0;
+          const hiIdx = Math.min(n - 1, loIdx + 1);
+          const loVal = nums[loIdx]!;
+          const hiVal = nums[hiIdx]!;
+          // RT8-10: Scaled span fallback prevents `1e308 - (-1e308) -> Infinity -> frac = 0`!
+          const span = hiVal - loVal;
+          let frac: number;
+          if (span === 0) {
+            frac = 0;
+          } else if (Number.isFinite(span)) {
+            frac = (x - loVal) / span;
+          } else {
+            const s = Math.max(Math.abs(loVal), Math.abs(hiVal));
+            frac = (x / s - loVal / s) / (hiVal / s - loVal / s);
+          }
+          rawRank = (loIdx + frac) / (n - 1);
+        }
+      }
+      // RT8-11: Scaled IEEE-754 representation epsilon (4 * Number.EPSILON) instead of biased `+ 1e-12`!
+      const factor = Math.pow(10, Math.min(sig, 15));
+      const scaled = rawRank * factor;
+      const trunc = Math.trunc(scaled + 4 * Number.EPSILON * Math.max(1, scaled)) / factor;
+      return Number.isFinite(trunc) ? { status: "OK", value: trunc } : { status: "ERROR", errorCode: "#NUM!" };
+    }
     default:
       return { status: "UNSUPPORTED", reason: `Function '${fn}' is not modeled in MIT-safe evaluator.` };
   }
@@ -2601,15 +3125,18 @@ export function extractFormulaPrecedents(
   formula: string,
   defaultSheet: string,
   maxPrecedents = 48,
+  perRangeCap = 40,
 ): FormulaPrecedentRef[] {
   const parsed = parseFormulaAst(formula);
   if (!parsed.ast) return [];
 
   const out: FormulaPrecedentRef[] = [];
   const seen = new Set<string>();
+  const safeMax = Number.isFinite(maxPrecedents) ? Math.max(0, Math.trunc(maxPrecedents)) : 48;
+  const safeRangeCap = Number.isFinite(perRangeCap) ? Math.max(1, Math.trunc(perRangeCap)) : 40;
 
   const pushRef = (sheet: string, col: number, row: number) => {
-    if (out.length >= maxPrecedents) return;
+    if (out.length >= safeMax) return;
     const addr = formatCellAddress(col, row);
     const key = `${sheet}!${addr}`;
     if (seen.has(key)) return;
@@ -2618,7 +3145,7 @@ export function extractFormulaPrecedents(
   };
 
   const walk = (node: ExprNode): void => {
-    if (out.length >= maxPrecedents) return;
+    if (out.length >= safeMax) return;
     switch (node.kind) {
       case "ref":
         pushRef(node.ref.sheet ?? defaultSheet, node.ref.col, node.ref.row);
@@ -2630,8 +3157,8 @@ export function extractFormulaPrecedents(
         const c1 = Math.min(node.start.col, node.end.col);
         const c2 = Math.max(node.start.col, node.end.col);
         let added = 0;
-        for (let r = r1; r <= r2 && added < 40; r++) {
-          for (let c = c1; c <= c2 && added < 40; c++) {
+        for (let r = r1; r <= r2 && added < safeRangeCap && out.length < safeMax; r++) {
+          for (let c = c1; c <= c2 && added < safeRangeCap && out.length < safeMax; c++) {
             pushRef(sh, c, r);
             added++;
           }
@@ -2655,6 +3182,135 @@ export function extractFormulaPrecedents(
 
   walk(parsed.ast);
   return out;
+}
+
+export interface FormulaPrecedentTreeNode {
+  sheet: string;
+  address: string;
+  depth: number;
+  rowLabel?: string;
+  colHeader?: string;
+  formula?: string;
+  displayValue: string;
+  isCycle?: boolean;
+  isTruncated?: boolean;
+  riskKinds: XlsxStructuralFindingKind[];
+  children: FormulaPrecedentTreeNode[];
+}
+
+/**
+ * Crossfoot v1.8.0 — Interactive Multi-Hop Formula Dependency Precedent Tree!
+ * Walks upstream formula dependencies up to `maxDepth` (default 3) with cycle protection & node budget,
+ * surfacing upstream row labels, values, formulas, and structural AST risks at every hop.
+ */
+export function buildFormulaPrecedentTree(
+  workbook: XlsxWorkbookModel,
+  sheetName: string,
+  address: string,
+  options?: { maxDepth?: number; maxTotalNodes?: number; maxChildrenPerNode?: number },
+): FormulaPrecedentTreeNode | null {
+  // RT8-19: Guard NaN/Infinity options before clamping so depth/node caps can NEVER be bypassed!
+  const rawMaxDepth = options?.maxDepth;
+  const rawMaxTotal = options?.maxTotalNodes;
+  const rawMaxChildren = options?.maxChildrenPerNode;
+  const maxDepth = Number.isFinite(rawMaxDepth) ? Math.max(0, Math.min(Math.trunc(rawMaxDepth!), 6)) : 3;
+  const maxTotalNodes = Number.isFinite(rawMaxTotal) ? Math.max(1, Math.min(Math.trunc(rawMaxTotal!), 200)) : 60;
+  const maxChildrenPerNode = Number.isFinite(rawMaxChildren)
+    ? Math.max(1, Math.min(Math.trunc(rawMaxChildren!), 48))
+    : 16;
+
+  const sheetByLower = new Map<string, (typeof workbook.sheets)[number]>();
+  for (const s of workbook.sheets) sheetByLower.set(s.name.toLowerCase(), s);
+
+  const risksByCell = new Map<string, XlsxStructuralFindingKind[]>();
+  for (const f of workbook.structuralFindings) {
+    const k = `${f.sheet.toLowerCase()}!${f.address.toUpperCase()}`;
+    const arr = risksByCell.get(k) ?? [];
+    if (!arr.includes(f.kind)) arr.push(f.kind);
+    risksByCell.set(k, arr);
+  }
+
+  const rootSheet = sheetByLower.get(sheetName.toLowerCase());
+  const normRootAddr = address.toUpperCase();
+  if (!rootSheet) return null;
+
+  let visitedNodes = 0;
+
+  const formatCellDisplay = (val: number | string | boolean | null | undefined): string => {
+    if (val === undefined || val === null || val === "") return "(empty)";
+    if (typeof val === "number") {
+      return Math.abs(val) >= 1000
+        ? val.toLocaleString("en-US", { maximumFractionDigits: 2 })
+        : String(Number(val.toPrecision(6)));
+    }
+    return String(val);
+  };
+
+  const buildNode = (
+    shName: string,
+    addr: string,
+    depth: number,
+    ancestors: Set<string>,
+  ): FormulaPrecedentTreeNode => {
+    visitedNodes++;
+    const sh = sheetByLower.get(shName.toLowerCase());
+    const canonicalSheet = sh?.name ?? shName;
+    const upperAddr = addr.toUpperCase();
+    const key = `${canonicalSheet.toLowerCase()}!${upperAddr}`;
+    const cell = sh?.cells.get(upperAddr);
+    const val = cell?.evaluatedValue !== undefined ? cell.evaluatedValue : cell?.cachedValue;
+    const riskKinds = risksByCell.get(key) ?? [];
+
+    if (ancestors.has(key)) {
+      return {
+        sheet: canonicalSheet,
+        address: upperAddr,
+        depth,
+        rowLabel: cell?.rowLabel,
+        colHeader: cell?.colHeader,
+        formula: cell?.formula,
+        displayValue: formatCellDisplay(val),
+        isCycle: true,
+        riskKinds,
+        children: [],
+      };
+    }
+
+    const node: FormulaPrecedentTreeNode = {
+      sheet: canonicalSheet,
+      address: upperAddr,
+      depth,
+      rowLabel: cell?.rowLabel,
+      colHeader: cell?.colHeader,
+      formula: cell?.formula,
+      displayValue: formatCellDisplay(val),
+      riskKinds,
+      children: [],
+    };
+
+    if (!cell?.formula || depth >= maxDepth) return node;
+
+    const precs = extractFormulaPrecedents(
+      cell.formula,
+      canonicalSheet,
+      maxChildrenPerNode + 1,
+      Math.max(40, maxChildrenPerNode + 1),
+    );
+    const nextAncestors = new Set(ancestors);
+    nextAncestors.add(key);
+
+    for (let i = 0; i < precs.length; i++) {
+      if (i >= maxChildrenPerNode || visitedNodes >= maxTotalNodes) {
+        node.isTruncated = true;
+        break;
+      }
+      const p = precs[i]!;
+      node.children.push(buildNode(p.sheet, p.address, depth + 1, nextAncestors));
+    }
+    return node;
+  };
+
+  return buildNode(rootSheet.name, normRootAddr, 0, new Set());
 }
 
 // RT7-11: Full official Excel volatile function list (including CELL, INFO, RANDARRAY) + quote-aware lexical fallback!
