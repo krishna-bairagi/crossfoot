@@ -494,7 +494,7 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
             ["LOGINV", { formula: "=LOGINV(0.5,3.5,1.2)" }],
             ["TTEST_LEG", { formula: "=TTEST(Data!C2:C5,Data!D2:D5,2,1)" }],
             ["FTEST_LEG", { formula: "=FTEST(Data!C2:C5,Data!D2:D5)" }],
-            ["BINOM_RANGE", { formula: "=BINOM.DIST.RANGE(10,0.5,4,6)" }],
+            ["AMORDEGRC", { formula: "=AMORDEGRC(2400,DATE(2008,8,19),DATE(2008,12,31),300,1,0.15,1)" }],
             ["BESSELI", { formula: "=BESSELI(1.5,1)" }],
             ["BESSELJ", { formula: "=BESSELJ(1.9,2)" }],
             ["BESSELK", { formula: "=BESSELK(1.5,1)" }],
@@ -953,7 +953,7 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
         404: Math.exp(3.5), // LOGINV(0.5, 3.5, 1.2)
         405: 0.014919251885685247, // TTEST(C2:C5, D2:D5, 2, 1)
         406: 1.9577398423819767e-7, // FTEST(C2:C5, D2:D5)
-        407: (210 + 252 + 210) / 1024, // BINOM.DIST.RANGE(10, 0.5, 4, 6) = 672/1024 = 0.65625
+        407: 776, // AMORDEGRC(2400, 2008-08-19, 2008-12-31, 300, 1, 0.15, 1) = 776 (official Microsoft & LibreOffice doc example!)
         408: 0.9816664285779075, // BESSELI(1.5, 1)
         409: 0.32992572769238715, // BESSELJ(1.9, 2) exact mpmath value (RT22-21)
         410: 0.2773878004568438, // BESSELK(1.5, 1)

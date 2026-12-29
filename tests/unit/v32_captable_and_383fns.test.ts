@@ -83,9 +83,9 @@ describe("Crossfoot v3.2.0 — Institutional Cap Table, SAFE & ASC 260 Diluted E
     expect(Number(v(26))).toBeCloseTo(99.878286, 4);
     expect(Number(v(27))).toBeCloseTo(0.04059, 4);
 
-    // _xlfn. prefixing check (RT22-06 + LIVE LibreOffice Calc CI #52517766319: AGGREGATE takes _xlfn., BINOM.DIST.RANGE stays unprefixed!)
+    // _xlfn. prefixing check (RT22-06 + [MS-XLSX] 2.2.2: both BINOM.DIST.RANGE and AGGREGATE take _xlfn.!)
     expect(prefixOoxmlFutureFunctions("BINOM.DIST.RANGE(10,0.5,4,6)+AGGREGATE(9,6,A1:A5)")).toBe(
-      "BINOM.DIST.RANGE(10,0.5,4,6)+_xlfn.AGGREGATE(9,6,A1:A5)",
+      "_xlfn.BINOM.DIST.RANGE(10,0.5,4,6)+_xlfn.AGGREGATE(9,6,A1:A5)",
     );
   });
 

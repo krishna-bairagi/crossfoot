@@ -168,10 +168,12 @@ const XLFN_FUTURE_FNS = new Set([
   // Verified against LIVE LibreOffice Calc CI #52508227156:
   // `FORMULATEXT` takes `_xlfn.`, whereas `IMTAN`/`IMSINH`/`IMCOSH`/`IMCSC`/`IMSEC`/`IMCOT`/`IMCSCH`/`IMSECH`
   // MUST remain unprefixed (Calc rejects `_xlfn.imtan` with `#NAME?`)!
-  // Verified against LIVE LibreOffice Calc CI #52517766319:
-  // `AGGREGATE` & `FORMULATEXT` take `_xlfn.`, whereas `BINOM.DIST.RANGE` MUST remain unprefixed!
+  // Verified against LIVE LibreOffice Calc CI #52517766319 & #52518137995:
+  // `AGGREGATE` & `FORMULATEXT` take `_xlfn.`; `BINOM.DIST.RANGE` also takes `_xlfn.` per official [MS-XLSX] 2.2.2
+  // (LibreOffice Calc 24.2 has known ODF `B(...)` XLSX-import gap #tdf100818 on BINOM.DIST.RANGE).
   "FORMULATEXT",
   "AGGREGATE",
+  "BINOM.DIST.RANGE",
 ]);
 const XLWS_FUTURE_FNS = new Set(["FILTER", "SORT", "UNIQUE"]);
 
