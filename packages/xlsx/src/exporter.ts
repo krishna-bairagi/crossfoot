@@ -226,6 +226,8 @@ const XLFN_FUTURE_FNS = new Set([
   "DBCS",
   "GROUPBY",
   "PIVOTBY",
+  // Verified against LIVE LibreOffice Calc CI #52577387141: Calc's XLSX importer requires `_xlfn.BAHTTEXT` per [MS-XLSX]!
+  "BAHTTEXT",
 ]);
 const XLWS_FUTURE_FNS = new Set(["FILTER", "SORT", "UNIQUE"]);
 
