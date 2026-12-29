@@ -1215,3 +1215,6 @@ body {
 @media (max-width: 900px) {
   .forensics-layout { grid-template-columns: 1fr; }
 }
+
+/* v2.5.0: Multi-Period Variance Bridge Drawer */
+.variance-panel { border-left: 4px solid #059669; }

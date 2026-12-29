@@ -245,6 +245,7 @@
         <button id="open-sensitivity-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="sensitivity-panel" title="Run 1-Way or 2-Way Excel Model What-If Sensitivity Stress Test">What-If Sensitivity</button>
         <button id="open-covenants-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="covenants-panel" title="Check Bank Credit Agreement Debt Covenants with exact rounding-interval proofs">Debt Covenants</button>
         <button id="open-forensics-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="forensics-panel" title="Run Benford's Law, Round-Number Plug Clustering & Log-MAD Outlier Forensics">Benford Forensics</button>
+        <button id="open-variance-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="variance-panel" title="Analyze Multi-Period YoY/QoQ Financial Variance Bridge & Top Drivers">Variance Bridge</button>
         <button id="open-model-diff-btn" class="mini-btn" type="button" title="Compare Excel Model v1 vs v2 cell-by-cell & formula-by-formula">Excel v1 vs v2 Diff</button>
         <button id="rollover-btn" class="mini-btn hidden" type="button">Compare Prior Q3 (Rollover)</button>
         <select id="saved-recipes-select" class="mini-select hidden" title="Apply saved local Client Mapping Recipe">
@@ -404,6 +405,45 @@
           <svg id="benford-svg" class="benford-svg" viewBox="0 0 540 210" role="img" aria-label="Benford's Law leading-digit chart"></svg>
         </div>
         <div id="forensics-findings" class="rollover-list"></div>
+      </div>
+    </section>
+
+    <!-- v2.5.0: Multi-Period Financial Variance Bridge & Pure-SVG Driver Waterfall Drawer -->
+    <section id="variance-panel" class="panel variance-panel hidden">
+      <div class="panel-head">
+        <div class="pane-controls">
+          <h2>Multi-Period Financial Variance Bridge (YoY / QoQ Drivers)</h2>
+          <span id="variance-summary" class="mono-sm" aria-live="polite"></span>
+        </div>
+        <div class="pane-controls">
+          <select id="var-prior-select" class="mini-select" aria-label="Prior period"></select>
+          <span class="mono-sm">&rarr;</span>
+          <select id="var-current-select" class="mini-select" aria-label="Current period"></select>
+          <button id="variance-export-xlsx-btn" class="mini-btn" type="button">Variance .xlsx</button>
+          <button id="variance-copy-md-btn" class="mini-btn" type="button">Copy Variance Memo</button>
+          <button id="close-variance-btn" class="mini-btn" type="button">Close</button>
+        </div>
+      </div>
+      <div class="forensics-layout">
+        <div class="forensics-chart-box">
+          <div class="forensics-chart-title">Top Financial Drivers (Green = Favorable &middot; Red = Unfavorable)</div>
+          <svg id="variance-svg" class="benford-svg" viewBox="0 0 540 230" role="img" aria-label="Multi-period variance driver chart"></svg>
+        </div>
+        <div class="table-scroll">
+          <table class="audit-table">
+            <thead>
+              <tr>
+                <th>Line Item</th>
+                <th>Prior</th>
+                <th>Current</th>
+                <th>Delta</th>
+                <th>% / bps</th>
+                <th>Polarity</th>
+              </tr>
+            </thead>
+            <tbody id="variance-tbody"></tbody>
+          </table>
+        </div>
       </div>
     </section>
 
@@ -652,7 +692,7 @@
   </div>
 
   <footer class="footer">
-    <div><strong>Crossfoot v2.4.0</strong> &mdash; Automated mathematical tie-out (not a GAAP audit opinion or attestation). 100% client-side verification (<code>CSP connect-src 'none'</code>).</div>
+    <div><strong>Crossfoot v2.5.0</strong> &mdash; Automated mathematical tie-out (not a GAAP audit opinion or attestation). 100% client-side verification (<code>CSP connect-src 'none'</code>).</div>
   </footer>
 
   <script type="module" src="./main.js"></script>

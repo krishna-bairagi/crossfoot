@@ -2105,7 +2105,8 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     case "COVAR":
     case "COVARIANCE.P":
     case "COVARIANCE.S":
-    case "CORREL": {
+    case "CORREL":
+    case "PEARSON": {
       if (args.length < 2) return { status: "ERROR", errorCode: "#VALUE!" };
       // RT6-07: Validate exact 2D matrix dimensions (rows x cols) & use scaled two-pass to prevent 1e200 overflow!
       const m1 = getRangeMatrix(args[0]!, ctx);
@@ -2162,7 +2163,7 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
         if (Math.abs(dx) > maxDx) maxDx = Math.abs(dx);
         if (Math.abs(dy) > maxDy) maxDy = Math.abs(dy);
       }
-      if (fn === "CORREL") {
+      if (fn === "CORREL" || fn === "PEARSON") {
         if (maxDx === 0 || maxDy === 0) return { status: "ERROR", errorCode: "#DIV/0!" };
         let sxy = 0;
         let sxx = 0;
@@ -4944,9 +4945,752 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       }
       return { status: "OK", value: Number(acc) };
     }
+    // ── v2.5.0 LANDMARK: 206 Institutional Excel Functions (+30 Statistical, Quant, Trig, Calendar & Parity Fns!) ──
+    case "GAMMALN":
+    case "GAMMALN.PRECISE": {
+      if (args.length !== 1) return { status: "ERROR", errorCode: "#VALUE!" };
+      const r = evaluateAst(args[0]!, ctx);
+      if (r.status !== "OK") return r;
+      const x = toArithNum(r.value);
+      if (Number.isNaN(x)) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (!Number.isFinite(x) || x <= 0) return { status: "ERROR", errorCode: "#NUM!" };
+      const out = gammaLnLanczos(x);
+      return Number.isFinite(out) ? { status: "OK", value: out } : { status: "ERROR", errorCode: "#NUM!" };
+    }
+    case "GAMMA.DIST": {
+      if (args.length !== 4) return { status: "ERROR", errorCode: "#VALUE!" };
+      const evals = args.map((a) => evaluateAst(a, ctx));
+      for (const r of evals) if (r.status !== "OK") return r;
+      const x = toArithNum(evals[0]!.value);
+      const alpha = toArithNum(evals[1]!.value);
+      const beta = toArithNum(evals[2]!.value);
+      const cum = toExcelBoolFlag(evals[3]!.value);
+      if ([x, alpha, beta].some((v) => Number.isNaN(v)) || cum === null) {
+        return { status: "ERROR", errorCode: "#VALUE!" };
+      }
+      if (!Number.isFinite(x) || !Number.isFinite(alpha) || !Number.isFinite(beta) || x < 0 || alpha <= 0 || beta <= 0) {
+        return { status: "ERROR", errorCode: "#NUM!" };
+      }
+      if (cum) {
+        const out = x === 0 ? 0 : gammaP(alpha, x / beta);
+        return Number.isFinite(out) ? { status: "OK", value: out } : { status: "ERROR", errorCode: "#NUM!" };
+      }
+      if (x === 0) {
+        if (alpha === 1) return { status: "OK", value: 1 / beta };
+        if (alpha > 1) return { status: "OK", value: 0 };
+        return { status: "ERROR", errorCode: "#NUM!" };
+      }
+      const logPdf = (alpha - 1) * Math.log(x) - x / beta - alpha * Math.log(beta) - gammaLnLanczos(alpha);
+      const out = Math.exp(logPdf);
+      return Number.isFinite(out) ? { status: "OK", value: out } : { status: "ERROR", errorCode: "#NUM!" };
+    }
+    case "CHISQ.DIST":
+    case "CHISQ.DIST.RT": {
+      if (fn === "CHISQ.DIST" && args.length !== 3) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (fn === "CHISQ.DIST.RT" && args.length !== 2) return { status: "ERROR", errorCode: "#VALUE!" };
+      const evals = args.map((a) => evaluateAst(a, ctx));
+      for (const r of evals) if (r.status !== "OK") return r;
+      const x = toArithNum(evals[0]!.value);
+      const rawDf = toArithNum(evals[1]!.value);
+      const cum = fn === "CHISQ.DIST" ? toExcelBoolFlag(evals[2]!.value) : true;
+      if (Number.isNaN(x) || Number.isNaN(rawDf) || cum === null) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (!Number.isFinite(x) || !Number.isFinite(rawDf) || x < 0 || rawDf < 1 || rawDf > 1e10) {
+        return { status: "ERROR", errorCode: "#NUM!" };
+      }
+      const a = Math.trunc(rawDf) / 2;
+      if (fn === "CHISQ.DIST.RT") {
+        const out = x === 0 ? 1 : gammaQ(a, x / 2);
+        return Number.isFinite(out) ? { status: "OK", value: out } : { status: "ERROR", errorCode: "#NUM!" };
+      }
+      if (cum) {
+        const out = x === 0 ? 0 : gammaP(a, x / 2);
+        return Number.isFinite(out) ? { status: "OK", value: out } : { status: "ERROR", errorCode: "#NUM!" };
+      }
+      if (x === 0) {
+        if (a === 1) return { status: "OK", value: 0.5 };
+        if (a > 1) return { status: "OK", value: 0 };
+        return { status: "ERROR", errorCode: "#NUM!" };
+      }
+      const out = Math.exp((a - 1) * Math.log(x) - x / 2 - a * Math.log(2) - gammaLnLanczos(a));
+      return Number.isFinite(out) ? { status: "OK", value: out } : { status: "ERROR", errorCode: "#NUM!" };
+    }
+    case "BINOMDIST":
+    case "BINOM.DIST": {
+      if (args.length !== 4) return { status: "ERROR", errorCode: "#VALUE!" };
+      const evals = args.map((a) => evaluateAst(a, ctx));
+      for (const r of evals) if (r.status !== "OK") return r;
+      const rawK = toArithNum(evals[0]!.value);
+      const rawN = toArithNum(evals[1]!.value);
+      const p = toArithNum(evals[2]!.value);
+      const cum = toExcelBoolFlag(evals[3]!.value);
+      if ([rawK, rawN, p].some((v) => Number.isNaN(v)) || cum === null) {
+        return { status: "ERROR", errorCode: "#VALUE!" };
+      }
+      if (!Number.isFinite(rawK) || !Number.isFinite(rawN) || !Number.isFinite(p) || rawK < 0 || rawN < 0 || p < 0 || p > 1) {
+        return { status: "ERROR", errorCode: "#NUM!" };
+      }
+      const k = Math.trunc(rawK);
+      const n = Math.trunc(rawN);
+      if (k > n) return { status: "ERROR", errorCode: "#NUM!" };
+      // RT15-10: Return UNSUPPORTED (not false #NUM!) above safety cap; clamp PMF to [0,1]; use shorter tail for CDF!
+      if (n > 100_000) return { status: "UNSUPPORTED", reason: `BINOM.DIST trials (${n}) exceeds 100,000 safety cap.` };
+      const binomPmf = (j: number): number => {
+        if (p === 0) return j === 0 ? 1 : 0;
+        if (p === 1) return j === n ? 1 : 0;
+        if (n === 0) return j === 0 ? 1 : 0;
+        const logP =
+          gammaLnLanczos(n + 1) -
+          gammaLnLanczos(j + 1) -
+          gammaLnLanczos(n - j + 1) +
+          j * Math.log(p) +
+          (n - j) * Math.log1p(-p);
+        return Math.min(1, Math.max(0, Math.exp(logP)));
+      };
+      if (!cum) return { status: "OK", value: binomPmf(k) };
+      if (k === n) return { status: "OK", value: 1 };
+      if (k <= n - k - 1) {
+        let acc = 0;
+        for (let j = 0; j <= k; j++) acc += binomPmf(j);
+        return { status: "OK", value: Math.min(1, Math.max(0, acc)) };
+      }
+      let tail = 0;
+      for (let j = k + 1; j <= n; j++) tail += binomPmf(j);
+      return { status: "OK", value: Math.min(1, Math.max(0, 1 - tail)) };
+    }
+    case "POISSON":
+    case "POISSON.DIST": {
+      if (args.length !== 3) return { status: "ERROR", errorCode: "#VALUE!" };
+      const evals = args.map((a) => evaluateAst(a, ctx));
+      for (const r of evals) if (r.status !== "OK") return r;
+      const rawK = toArithNum(evals[0]!.value);
+      const mean = toArithNum(evals[1]!.value);
+      const cum = toExcelBoolFlag(evals[2]!.value);
+      if (Number.isNaN(rawK) || Number.isNaN(mean) || cum === null) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (!Number.isFinite(rawK) || !Number.isFinite(mean) || rawK < 0 || mean < 0) {
+        return { status: "ERROR", errorCode: "#NUM!" };
+      }
+      const k = Math.trunc(rawK);
+      if (mean === 0) return { status: "OK", value: cum ? 1 : k === 0 ? 1 : 0 };
+      if (cum) {
+        const out = gammaQ(k + 1, mean);
+        return Number.isFinite(out) ? { status: "OK", value: out } : { status: "ERROR", errorCode: "#NUM!" };
+      }
+      const out = Math.exp(k * Math.log(mean) - mean - gammaLnLanczos(k + 1));
+      return Number.isFinite(out) ? { status: "OK", value: out } : { status: "ERROR", errorCode: "#NUM!" };
+    }
+    case "EXPONDIST":
+    case "EXPON.DIST": {
+      if (args.length !== 3) return { status: "ERROR", errorCode: "#VALUE!" };
+      const evals = args.map((a) => evaluateAst(a, ctx));
+      for (const r of evals) if (r.status !== "OK") return r;
+      const x = toArithNum(evals[0]!.value);
+      const lam = toArithNum(evals[1]!.value);
+      const cum = toExcelBoolFlag(evals[2]!.value);
+      if (Number.isNaN(x) || Number.isNaN(lam) || cum === null) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (!Number.isFinite(x) || !Number.isFinite(lam) || x < 0 || lam <= 0) {
+        return { status: "ERROR", errorCode: "#NUM!" };
+      }
+      const out = cum ? -Math.expm1(-lam * x) : lam * Math.exp(-lam * x);
+      return Number.isFinite(out) ? { status: "OK", value: out } : { status: "ERROR", errorCode: "#NUM!" };
+    }
+    case "WEIBULL.DIST": {
+      if (args.length !== 4) return { status: "ERROR", errorCode: "#VALUE!" };
+      const evals = args.map((a) => evaluateAst(a, ctx));
+      for (const r of evals) if (r.status !== "OK") return r;
+      const x = toArithNum(evals[0]!.value);
+      const alpha = toArithNum(evals[1]!.value);
+      const beta = toArithNum(evals[2]!.value);
+      const cum = toExcelBoolFlag(evals[3]!.value);
+      if ([x, alpha, beta].some((v) => Number.isNaN(v)) || cum === null) {
+        return { status: "ERROR", errorCode: "#VALUE!" };
+      }
+      if (!Number.isFinite(x) || !Number.isFinite(alpha) || !Number.isFinite(beta) || x < 0 || alpha <= 0 || beta <= 0) {
+        return { status: "ERROR", errorCode: "#NUM!" };
+      }
+      if (x === 0) {
+        if (cum) return { status: "OK", value: 0 };
+        if (alpha === 1) return { status: "OK", value: 1 / beta };
+        if (alpha > 1) return { status: "OK", value: 0 };
+        return { status: "ERROR", errorCode: "#NUM!" };
+      }
+      const r = x / beta;
+      const logR = Math.log(r);
+      const logRa = alpha * logR;
+      const ra = logRa > 709 ? Infinity : Math.exp(logRa);
+      if (cum) {
+        const out = ra === Infinity ? 1 : -Math.expm1(-ra);
+        return Number.isFinite(out) ? { status: "OK", value: out } : { status: "ERROR", errorCode: "#NUM!" };
+      }
+      // RT15-09: Evaluate Weibull PDF in log space so large alpha/r never produces Infinity * 0 = NaN!
+      if (ra === Infinity) return { status: "OK", value: 0 };
+      const logPdf = Math.log(alpha) - Math.log(beta) + (alpha - 1) * logR - ra;
+      if (logPdf < -745) return { status: "OK", value: 0 };
+      const out = Math.exp(logPdf);
+      return Number.isFinite(out) ? { status: "OK", value: out } : { status: "ERROR", errorCode: "#NUM!" };
+    }
+    case "CONFIDENCE":
+    case "CONFIDENCE.NORM": {
+      if (args.length !== 3) return { status: "ERROR", errorCode: "#VALUE!" };
+      const evals = args.map((a) => evaluateAst(a, ctx));
+      for (const r of evals) if (r.status !== "OK") return r;
+      const alpha = toArithNum(evals[0]!.value);
+      const sd = toArithNum(evals[1]!.value);
+      const rawSize = toArithNum(evals[2]!.value);
+      if ([alpha, sd, rawSize].some((v) => Number.isNaN(v))) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (!Number.isFinite(alpha) || !Number.isFinite(sd) || !Number.isFinite(rawSize) || alpha <= 0 || alpha >= 1 || sd <= 0 || rawSize < 1) {
+        return { status: "ERROR", errorCode: "#NUM!" };
+      }
+      const size = Math.trunc(rawSize);
+      // RT15-11: Use symmetry -normalInvCdf(alpha/2) so tiny alpha <= 1e-16 never rounds 1 - alpha/2 to 1.0!
+      const out = (-normalInvCdf(alpha / 2) * sd) / Math.sqrt(size);
+      return Number.isFinite(out) ? { status: "OK", value: out } : { status: "ERROR", errorCode: "#NUM!" };
+    }
+    case "ZTEST":
+    case "Z.TEST": {
+      if (args.length < 2 || args.length > 3) return { status: "ERROR", errorCode: "#VALUE!" };
+      // RT15-08: Reject direct non-numeric scalar arg 0 with #VALUE! (ranges ignore text/booleans).
+      let nums: number[];
+      if (args[0]!.kind === "range" || args[0]!.kind === "ref") {
+        const arr = collectPairedArrayShape(args[0]!, ctx);
+        if (arr.status !== "OK") return arr;
+        nums = arr.values.filter((v): v is number => typeof v === "number" && Number.isFinite(v));
+      } else {
+        const sc = evaluateAst(args[0]!, ctx);
+        if (sc.status !== "OK") return sc;
+        const sv = toArithNum(sc.value);
+        if (Number.isNaN(sv)) return { status: "ERROR", errorCode: "#VALUE!" };
+        if (!Number.isFinite(sv)) return { status: "ERROR", errorCode: "#NUM!" };
+        nums = [sv];
+      }
+      if (nums.length === 0) return { status: "ERROR", errorCode: "#N/A" };
+      const xRes = evaluateAst(args[1]!, ctx);
+      if (xRes.status !== "OK") return xRes;
+      const x = toArithNum(xRes.value);
+      if (Number.isNaN(x)) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (!Number.isFinite(x)) return { status: "ERROR", errorCode: "#NUM!" };
+
+      // RT15-08: Scale-normalized two-pass mean & sample stddev (prevents 1e200 overflow & 1e-200 underflow!)
+      let scale = 0;
+      for (const v of nums) {
+        const a = Math.abs(v);
+        if (a > scale) scale = a;
+      }
+      const xAbs = Math.abs(x);
+      const meanScale = Math.max(scale, xAbs);
+      let meanScaled = 0;
+      if (meanScale > 0) {
+        for (const v of nums) meanScaled += v / meanScale;
+        meanScaled /= nums.length;
+      }
+      let z: number;
+      if (args[2] && args[2].kind !== "empty_arg") {
+        const sRes = evaluateAst(args[2], ctx);
+        if (sRes.status !== "OK") return sRes;
+        const sigma = toArithNum(sRes.value);
+        if (Number.isNaN(sigma)) return { status: "ERROR", errorCode: "#VALUE!" };
+        if (!Number.isFinite(sigma) || sigma <= 0) return { status: "ERROR", errorCode: "#NUM!" };
+        const diff = meanScale > 0 ? meanScaled - x / meanScale : 0;
+        const denom = (sigma / (meanScale || 1)) / Math.sqrt(nums.length);
+        z = diff / denom;
+      } else {
+        if (nums.length < 2) return { status: "ERROR", errorCode: "#DIV/0!" };
+        if (scale === 0) return { status: "ERROR", errorCode: "#DIV/0!" };
+        let mS = 0;
+        for (const v of nums) mS += v / scale;
+        mS /= nums.length;
+        let ss = 0;
+        for (const v of nums) {
+          const d = v / scale - mS;
+          ss += d * d;
+        }
+        const sdScaled = Math.sqrt(ss / (nums.length - 1));
+        if (sdScaled === 0) return { status: "ERROR", errorCode: "#DIV/0!" };
+        const diffScaled = mS - x / scale;
+        z = (diffScaled * Math.sqrt(nums.length)) / sdScaled;
+      }
+      // RT15-08: Use normalCdf(-z) instead of 1 - normalCdf(z) to preserve full right-tail precision (z > 8)!
+      return { status: "OK", value: normalCdf(-z) };
+    }
+    case "PI": {
+      if (args.length !== 0) return { status: "ERROR", errorCode: "#VALUE!" };
+      return { status: "OK", value: Math.PI };
+    }
+    case "DEGREES":
+    case "RADIANS":
+    case "SIN":
+    case "COS":
+    case "TAN":
+    case "ASIN":
+    case "ACOS":
+    case "ATAN":
+    case "SQRTPI": {
+      if (args.length !== 1) return { status: "ERROR", errorCode: "#VALUE!" };
+      const r = evaluateAst(args[0]!, ctx);
+      if (r.status !== "OK") return r;
+      const x = toArithNum(r.value);
+      if (Number.isNaN(x)) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (!Number.isFinite(x)) return { status: "ERROR", errorCode: "#NUM!" };
+      if ((fn === "ASIN" || fn === "ACOS") && (x < -1 || x > 1)) return { status: "ERROR", errorCode: "#NUM!" };
+      if (fn === "SQRTPI" && x < 0) return { status: "ERROR", errorCode: "#NUM!" };
+      let out: number;
+      if (fn === "DEGREES") out = (x * 180) / Math.PI;
+      else if (fn === "RADIANS") out = (x * Math.PI) / 180;
+      else if (fn === "SIN") out = Math.sin(x);
+      else if (fn === "COS") out = Math.cos(x);
+      else if (fn === "TAN") out = Math.tan(x);
+      else if (fn === "ASIN") out = Math.asin(x);
+      else if (fn === "ACOS") out = Math.acos(x);
+      else if (fn === "ATAN") out = Math.atan(x);
+      else out = Math.sqrt(x * Math.PI);
+      return Number.isFinite(out) ? { status: "OK", value: out } : { status: "ERROR", errorCode: "#NUM!" };
+    }
+    case "ATAN2": {
+      if (args.length !== 2) return { status: "ERROR", errorCode: "#VALUE!" };
+      const xRes = evaluateAst(args[0]!, ctx);
+      if (xRes.status !== "OK") return xRes;
+      const yRes = evaluateAst(args[1]!, ctx);
+      if (yRes.status !== "OK") return yRes;
+      const x = toArithNum(xRes.value);
+      const y = toArithNum(yRes.value);
+      if (Number.isNaN(x) || Number.isNaN(y)) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (x === 0 && y === 0) return { status: "ERROR", errorCode: "#DIV/0!" };
+      // RT15-15: Normalize -0 to +0 so ATAN2(-1, -0) returns +PI (Excel parity), not -PI!
+      // Excel ATAN2(x_num, y_num) reverses JS Math.atan2(y, x)!
+      return { status: "OK", value: Math.atan2(y === 0 ? 0 : y, x === 0 ? 0 : x) };
+    }
+    case "MULTINOMIAL": {
+      if (args.length < 1) return { status: "ERROR", errorCode: "#VALUE!" };
+      const vals: number[] = [];
+      for (const arg of args) {
+        if (arg.kind === "empty_arg") {
+          vals.push(0);
+          continue;
+        }
+        if (arg.kind === "range") {
+          const cells = collectRangeCells(arg, ctx);
+          if (cells.status !== "OK") return cells;
+          for (const v of cells.values) {
+            if (v === null || v === undefined || typeof v === "boolean" || typeof v === "string") continue;
+            if (!Number.isFinite(v) || v < 0) return { status: "ERROR", errorCode: "#NUM!" };
+            vals.push(Math.trunc(v));
+          }
+        } else {
+          const r = evaluateAst(arg, ctx);
+          if (r.status !== "OK") return r;
+          const n = toArithNum(r.value);
+          if (Number.isNaN(n)) return { status: "ERROR", errorCode: "#VALUE!" };
+          if (!Number.isFinite(n) || n < 0) return { status: "ERROR", errorCode: "#NUM!" };
+          vals.push(Math.trunc(n));
+        }
+      }
+      // RT15-15: Single non-zero element (e.g. MULTINOMIAL(10001) or MULTINOMIAL(0, 50000)) is always exactly 1!
+      const nonZero = vals.filter((v) => v > 0);
+      if (nonZero.length <= 1) return { status: "OK", value: 1 };
+      let sum = 0;
+      for (const v of nonZero) {
+        sum += v;
+        if (sum > 10_000) return { status: "ERROR", errorCode: "#NUM!" };
+      }
+      // Exact BigInt multinomial with inner-loop overflow short-circuit (RT15-15: prevents huge BigInt allocation!)
+      const MAX_FLOAT_BIGINT = 10n ** 309n;
+      let acc = 1n;
+      let running = 0;
+      for (const v of nonZero) {
+        running += v;
+        const r = Math.min(v, running - v);
+        for (let j = 1; j <= r; j++) {
+          acc = (acc * BigInt(running - r + j)) / BigInt(j);
+          if (acc > MAX_FLOAT_BIGINT) return { status: "ERROR", errorCode: "#NUM!" };
+        }
+      }
+      const asNum = Number(acc);
+      return Number.isFinite(asNum) ? { status: "OK", value: asNum } : { status: "ERROR", errorCode: "#NUM!" };
+    }
+    case "SERIESSUM": {
+      if (args.length !== 4) return { status: "ERROR", errorCode: "#VALUE!" };
+      const xRes = evaluateAst(args[0]!, ctx);
+      if (xRes.status !== "OK") return xRes;
+      const nRes = evaluateAst(args[1]!, ctx);
+      if (nRes.status !== "OK") return nRes;
+      const mRes = evaluateAst(args[2]!, ctx);
+      if (mRes.status !== "OK") return mRes;
+      const x = toArithNum(xRes.value);
+      const n = toArithNum(nRes.value);
+      const m = toArithNum(mRes.value);
+      if ([x, n, m].some((v) => Number.isNaN(v))) return { status: "ERROR", errorCode: "#VALUE!" };
+      const coeffs = collectPairedArrayShape(args[3]!, ctx);
+      if (coeffs.status !== "OK") return coeffs;
+      let acc = 0;
+      for (let i = 0; i < coeffs.values.length; i++) {
+        const cv = coeffs.values[i];
+        // RT15-15: Excel rejects booleans & text inside SERIESSUM coefficient range with #VALUE!
+        if (typeof cv === "boolean" || typeof cv === "string") return { status: "ERROR", errorCode: "#VALUE!" };
+        const c = typeof cv === "number" ? cv : 0;
+        const p = Math.pow(x, n + i * m);
+        if (!Number.isFinite(p)) return { status: "ERROR", errorCode: "#NUM!" };
+        acc += c * p;
+      }
+      return Number.isFinite(acc) ? { status: "OK", value: acc } : { status: "ERROR", errorCode: "#NUM!" };
+    }
+    case "ISOWEEKNUM": {
+      if (args.length !== 1) return { status: "ERROR", errorCode: "#VALUE!" };
+      const r = evaluateAst(args[0]!, ctx);
+      if (r.status !== "OK") return r;
+      if (typeof r.value === "boolean" || r.value === "") return { status: "ERROR", errorCode: "#VALUE!" };
+      const raw = parseExcelDateArg(r.value);
+      if (Number.isNaN(raw)) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (!Number.isFinite(raw) || raw < 0 || raw >= 2958466) return { status: "ERROR", errorCode: "#NUM!" };
+      const out = computeIsoWeekNum(Math.trunc(raw));
+      return out !== null ? { status: "OK", value: out } : { status: "ERROR", errorCode: "#NUM!" };
+    }
+    case "WEEKNUM": {
+      if (args.length < 1 || args.length > 2) return { status: "ERROR", errorCode: "#VALUE!" };
+      const dRes = evaluateAst(args[0]!, ctx);
+      if (dRes.status !== "OK") return dRes;
+      if (typeof dRes.value === "boolean" || dRes.value === "") return { status: "ERROR", errorCode: "#VALUE!" };
+      const rawDate = parseExcelDateArg(dRes.value);
+      if (Number.isNaN(rawDate)) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (!Number.isFinite(rawDate) || rawDate < 0 || rawDate >= 2958466) return { status: "ERROR", errorCode: "#NUM!" };
+      let retType = 1;
+      if (args[1] && args[1].kind !== "empty_arg") {
+        const tRes = evaluateAst(args[1], ctx);
+        if (tRes.status !== "OK") return tRes;
+        const rt = toArithNum(tRes.value);
+        if (Number.isNaN(rt)) return { status: "ERROR", errorCode: "#VALUE!" };
+        retType = Math.trunc(rt);
+      }
+      const serial = Math.trunc(rawDate);
+      if (retType === 21) {
+        const iso = computeIsoWeekNum(serial);
+        return iso !== null ? { status: "OK", value: iso } : { status: "ERROR", errorCode: "#NUM!" };
+      }
+      // Map return_type -> week start day-of-week (0=Sun..6=Sat)
+      const startDowMap: Record<number, number> = {
+        1: 0,
+        2: 1,
+        11: 1,
+        12: 2,
+        13: 3,
+        14: 4,
+        15: 5,
+        16: 6,
+        17: 0,
+      };
+      const weekStart = startDowMap[retType];
+      if (weekStart === undefined) return { status: "ERROR", errorCode: "#NUM!" };
+      const ymd = excelSerialToYmd(serial);
+      if (!ymd) return { status: "ERROR", errorCode: "#NUM!" };
+      const jan1 = ymdToExcelSerial(ymd.y, 1, 1);
+      if (jan1 === null) return { status: "ERROR", errorCode: "#NUM!" };
+      const jan1Dow = ((jan1 + 6) % 7 + 7) % 7; // 0=Sun..6=Sat
+      const offset = (jan1Dow - weekStart + 7) % 7;
+      return { status: "OK", value: Math.floor((serial - jan1 + offset) / 7) + 1 };
+    }
+    case "WORKDAY.INTL":
+    case "NETWORKDAYS.INTL": {
+      if (args.length < 2 || args.length > 4) return { status: "ERROR", errorCode: "#VALUE!" };
+      const a0 = evaluateAst(args[0]!, ctx);
+      if (a0.status !== "OK") return a0;
+      const a1 = evaluateAst(args[1]!, ctx);
+      if (a1.status !== "OK") return a1;
+      if (typeof a0.value === "boolean" || a0.value === "") return { status: "ERROR", errorCode: "#VALUE!" };
+      const raw0 = parseExcelDateArg(a0.value);
+      const raw1 = fn === "NETWORKDAYS.INTL" ? parseExcelDateArg(a1.value) : toArithNum(a1.value);
+      if (Number.isNaN(raw0) || Number.isNaN(raw1)) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (fn === "NETWORKDAYS.INTL" && (typeof a1.value === "boolean" || a1.value === "")) {
+        return { status: "ERROR", errorCode: "#VALUE!" };
+      }
+      if (raw0 < 0 || raw0 >= 2958466) return { status: "ERROR", errorCode: "#NUM!" };
+      if (fn === "NETWORKDAYS.INTL" && (raw1 < 0 || raw1 >= 2958466)) return { status: "ERROR", errorCode: "#NUM!" };
+
+      // Parse weekend parameter (Mon=0..Sun=6 mask of 7 booleans) — RT15-13: #NUM! for invalid numeric code, #VALUE! for invalid string!
+      let weekendMask: boolean[] = [false, false, false, false, false, true, true]; // default 1 = Sat/Sun
+      if (args[2] && args[2].kind !== "empty_arg") {
+        const wRes = evaluateAst(args[2], ctx);
+        if (wRes.status !== "OK") return wRes;
+        const parsedMask = parseExcelWeekendMask(wRes.value);
+        if (typeof parsedMask === "string") return { status: "ERROR", errorCode: parsedMask };
+        weekendMask = parsedMask;
+      }
+      const workdaysPerWeek = weekendMask.filter((w) => !w).length;
+      if (workdaysPerWeek === 0) return { status: "ERROR", errorCode: "#VALUE!" };
+
+      const holidays = new Set<number>();
+      if (args[3] && args[3].kind !== "empty_arg") {
+        const hArg = args[3];
+        const parseH = (hv: EvalScalar | undefined): number | "#VALUE!" | "#NUM!" | null => {
+          if (hv === null || hv === undefined) return null;
+          if (typeof hv === "boolean" || hv === "") return "#VALUE!";
+          const hs = parseExcelDateArg(hv);
+          if (Number.isNaN(hs)) return "#VALUE!";
+          if (hs < 0 || hs >= 2958466) return "#NUM!";
+          return Math.trunc(hs);
+        };
+        if (hArg.kind === "range" || hArg.kind === "ref") {
+          const hCells = collectRangeCells(hArg, ctx);
+          if (hCells.status !== "OK") return hCells;
+          for (const hv of hCells.values) {
+            const p = parseH(hv);
+            if (p === null) continue;
+            if (typeof p === "string") return { status: "ERROR", errorCode: p };
+            holidays.add(p);
+          }
+        } else {
+          const hvRes = evaluateAst(hArg, ctx);
+          if (hvRes.status !== "OK") return hvRes;
+          const p = parseH(hvRes.value);
+          if (typeof p === "string") return { status: "ERROR", errorCode: p };
+          if (p !== null) holidays.add(p);
+        }
+      }
+      // Convert Excel serial -> Mon=0..Sun=6 index: serial 1 (1900-01-01) is Sun (idx 6), serial 2 is Mon (idx 0)
+      const isOff = (s: number) => weekendMask[((s - 2) % 7 + 7) % 7]!;
+
+      if (fn === "NETWORKDAYS.INTL") {
+        let sInt = Math.trunc(raw0);
+        let eInt = Math.trunc(raw1);
+        const sign = sInt <= eInt ? 1 : -1;
+        if (sInt > eInt) {
+          const t = sInt;
+          sInt = eInt;
+          eInt = t;
+        }
+        const totalDays = eInt - sInt + 1;
+        const fullWeeks = Math.floor(totalDays / 7);
+        const rem = totalDays % 7;
+        let wd = fullWeeks * workdaysPerWeek;
+        for (let i = 0; i < rem; i++) {
+          if (!isOff(sInt + i)) wd++;
+        }
+        for (const h of holidays) {
+          if (h >= sInt && h <= eInt && !isOff(h)) wd--;
+        }
+        return { status: "OK", value: sign * wd };
+      }
+
+      // WORKDAY.INTL O(1) / O(holidays) exact jump!
+      const startInt = Math.trunc(raw0);
+      const daysInt = Math.trunc(raw1);
+      if (!Number.isFinite(daysInt) || Math.abs(daysInt) > 2_500_000) return { status: "ERROR", errorCode: "#NUM!" };
+      if (daysInt === 0) return { status: "OK", value: startInt };
+      const step = daysInt > 0 ? 1 : -1;
+      const advanceIntl = (from: number, count: number): number => {
+        let cur = from;
+        let rem = count;
+        if (rem >= workdaysPerWeek) {
+          const weeks = Math.floor(rem / workdaysPerWeek);
+          cur += step * weeks * 7;
+          rem -= weeks * workdaysPerWeek;
+        }
+        while (rem > 0) {
+          cur += step;
+          if (!isOff(cur)) rem--;
+        }
+        return cur;
+      };
+      const activeH = [...holidays]
+        .filter((h) => !isOff(h) && (step > 0 ? h > startInt : h < startInt))
+        .sort((a, b) => (step > 0 ? a - b : b - a));
+      let cur = startInt;
+      let rem = Math.abs(daysInt);
+      let hIdx = 0;
+      while (rem > 0) {
+        const next = advanceIntl(cur, rem);
+        if (next < 0 || next >= 2958466) return { status: "ERROR", errorCode: "#NUM!" };
+        let crossed = 0;
+        while (hIdx < activeH.length) {
+          const h = activeH[hIdx]!;
+          if (step > 0 ? h <= next : h >= next) {
+            crossed++;
+            hIdx++;
+          } else break;
+        }
+        cur = next;
+        rem = crossed;
+      }
+      if (cur < 0 || cur >= 2958466) return { status: "ERROR", errorCode: "#NUM!" };
+      return { status: "OK", value: cur };
+    }
+    case "ISODD":
+    case "ISEVEN": {
+      if (args.length !== 1) return { status: "ERROR", errorCode: "#VALUE!" };
+      const r = evaluateAst(args[0]!, ctx);
+      if (r.status !== "OK") return r;
+      if (typeof r.value === "boolean") return { status: "ERROR", errorCode: "#VALUE!" };
+      const n = toArithNum(r.value);
+      if (Number.isNaN(n)) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (!Number.isFinite(n)) return { status: "ERROR", errorCode: "#NUM!" };
+      // RT15-15: Every IEEE-754 float with |n| >= 2^53 is an exact even integer (ISODD(2^53) === FALSE)!
+      const isOdd = Math.abs(n) >= 9007199254740992 ? false : Math.abs(Math.trunc(n)) % 2 === 1;
+      return { status: "OK", value: fn === "ISODD" ? isOdd : !isOdd };
+    }
     default:
       return { status: "UNSUPPORTED", reason: `Function '${fn}' is not modeled in MIT-safe evaluator.` };
   }
+}
+
+/** Lanczos 9-term `ln(Gamma(x))` accurate to ~1e-13 for all x > 0 (exact 0 at x=1,2 per RT15-10)! */
+function gammaLnLanczos(x: number): number {
+  if (x === 1 || x === 2) return 0;
+  const coeffs = [
+    0.99999999999980993, 676.5203681218851, -1259.1392167224028, 771.32342877765313, -176.61502916214059,
+    12.507343278686905, -0.13857109526572012, 9.9843695780195716e-6, 1.5056327351493116e-7,
+  ];
+  const z = x - 1;
+  let sum = coeffs[0]!;
+  for (let i = 1; i < coeffs.length; i++) sum += coeffs[i]! / (z + i);
+  const t = z + 7.5;
+  return 0.5 * Math.log(2 * Math.PI) + (z + 0.5) * Math.log(t) - t + Math.log(sum);
+}
+
+/**
+ * RT15-03: 20-point Gauss-Legendre quadrature (Press et al. *Numerical Recipes* §6.2.1) for large `a >= 100`.
+ * Evaluates both `P(a, x)` and `Q(a, x)` in O(1) (20 terms) with < 1e-13 accuracy up to `a = 1e10`!
+ */
+const GL20_HALF_X = [
+  0.07652652113349733, 0.22778585114164508, 0.37370608871541956, 0.5108670019508271, 0.636053680726515,
+  0.7463319064601508, 0.8391169718222188, 0.9122344282513259, 0.9639719272779138, 0.9931285991850949,
+];
+const GL20_HALF_W = [
+  0.15275338713072585, 0.14917298647260375, 0.14209610931838205, 0.13168863844917663, 0.11819453196151842,
+  0.10193011981724044, 0.08327674157670475, 0.06267204833410906, 0.04060142980038694, 0.017614007139152118,
+];
+
+function gammaApproxLargeA(a: number, x: number, wantP: boolean): number {
+  const a1 = a - 1;
+  const lna1 = Math.log(a1);
+  const sqrta1 = Math.sqrt(a1);
+  const gln = gammaLnLanczos(a);
+  // Integrate strictly over the smaller tail `[x, xu]` (when x > a1) or `[xu, x]` (when x <= a1)
+  const hi = x > a1 ? Math.max(a1 + 11.5 * sqrta1, x + 6 * sqrta1) : x;
+  const lo = x > a1 ? x : Math.max(0, Math.min(a1 - 7.5 * sqrta1, x - 5 * sqrta1));
+  if (hi <= lo) return x > a1 ? (wantP ? 1 : 0) : wantP ? 0 : 1;
+  const mid = 0.5 * (lo + hi);
+  const half = 0.5 * (hi - lo);
+
+  const evalIntegrand = (t: number): number => {
+    if (t <= 0) return 0;
+    const u = (t - a1) / a1;
+    // Cancellation-free a1 * (log(1 + u) - u) even when a1 = 1e10 and |u| = 1e-5!
+    const exponent =
+      Math.abs(u) < 1e-3
+        ? -a1 * u * u * (0.5 - u * (1 / 3 - u * (0.25 - u * (0.2 - u / 6))))
+        : a1 * (Math.log1p(u) - u);
+    return exponent < -745 ? 0 : Math.exp(exponent);
+  };
+
+  let sum = 0;
+  for (let i = 0; i < 10; i++) {
+    const dx = half * GL20_HALF_X[i]!;
+    sum += GL20_HALF_W[i]! * (evalIntegrand(mid - dx) + evalIntegrand(mid + dx));
+  }
+  const scale = half * Math.exp(a1 * (lna1 - 1) - gln);
+  const tailVal = Math.min(1, Math.max(0, sum * scale));
+  if (x > a1) {
+    // tailVal is Q(a, x)
+    return wantP ? Math.min(1, Math.max(0, 1 - tailVal)) : tailVal;
+  }
+  // tailVal is P(a, x)
+  return wantP ? tailVal : Math.min(1, Math.max(0, 1 - tailVal));
+}
+
+/** Regularized lower incomplete gamma `P(a, x)` via Gauss-Legendre (a >= 100), series (x < a + 1), or Lentz CF (x >= a + 1). */
+function gammaP(a: number, x: number): number {
+  if (x <= 0) return 0;
+  if (a >= 100) return gammaApproxLargeA(a, x, true);
+  if (x < a + 1) {
+    const gln = gammaLnLanczos(a);
+    let ap = a;
+    let term = 1 / a;
+    let sum = term;
+    for (let n = 1; n <= 1000; n++) {
+      ap += 1;
+      term *= x / ap;
+      sum += term;
+      if (Math.abs(term) <= Math.abs(sum) * 1e-14) break;
+    }
+    return Math.min(1, Math.max(0, sum * Math.exp(-x + a * Math.log(x) - gln)));
+  }
+  return Math.min(1, Math.max(0, 1 - gammaQ(a, x)));
+}
+
+/** Regularized upper incomplete gamma `Q(a, x)` via Gauss-Legendre (a >= 100), Lentz CF (x >= a + 1), or `1 - P(a, x)`. */
+function gammaQ(a: number, x: number): number {
+  if (x <= 0) return 1;
+  if (a >= 100) return gammaApproxLargeA(a, x, false);
+  if (x < a + 1) return Math.min(1, Math.max(0, 1 - gammaP(a, x)));
+  const gln = gammaLnLanczos(a);
+  const FPMIN = 1e-300;
+  let b = x + 1 - a;
+  let c = 1 / FPMIN;
+  let d = 1 / b;
+  let h = d;
+  for (let i = 1; i <= 1000; i++) {
+    const an = -i * (i - a);
+    b += 2;
+    d = an * d + b;
+    if (Math.abs(d) < FPMIN) d = FPMIN;
+    c = b + an / c;
+    if (Math.abs(c) < FPMIN) c = FPMIN;
+    d = 1 / d;
+    const del = d * c;
+    h *= del;
+    if (Math.abs(del - 1) <= 1e-14) break;
+  }
+  return Math.min(1, Math.max(0, Math.exp(-x + a * Math.log(x) - gln) * h));
+}
+
+function computeIsoWeekNum(serial: number): number | null {
+  const ymd = excelSerialToYmd(serial);
+  if (!ymd) return null;
+  // RT15-14: Excel serials 0 and 1 (1900-01-00 / 1900-01-01) belong to ISO week 52 of 1899!
+  if (serial <= 1) return 52;
+  // ISO weekday: Mon=1..Sun=7
+  const dow = (((serial - 2) % 7) + 7) % 7 + 1;
+  const thuSerial = serial + (4 - dow);
+  if (thuSerial < 1) return 52;
+  const thuYmd = excelSerialToYmd(thuSerial);
+  if (!thuYmd) return null;
+  const jan1 = ymdToExcelSerial(thuYmd.y, 1, 1);
+  if (jan1 === null) return null;
+  return Math.floor((thuSerial - jan1) / 7) + 1;
+}
+
+/** RT15-13: Distinct `#NUM!` (invalid numeric weekend code) vs `#VALUE!` (invalid string/boolean)! */
+function parseExcelWeekendMask(v: EvalScalar | undefined): boolean[] | "#NUM!" | "#VALUE!" {
+  if (typeof v === "string") {
+    if (!/^[01]{7}$/.test(v)) return "#VALUE!";
+    const mask = Array.from(v, (ch) => ch === "1");
+    return mask.every(Boolean) ? "#VALUE!" : mask;
+  }
+  if (typeof v === "boolean") return "#VALUE!";
+  const n = toArithNum(v);
+  if (Number.isNaN(n)) return "#VALUE!";
+  if (!Number.isFinite(n)) return "#NUM!";
+  const code = Math.trunc(n);
+  // Mon=0, Tue=1, Wed=2, Thu=3, Fri=4, Sat=5, Sun=6
+  const pairs: Record<number, [number, number]> = {
+    1: [5, 6],
+    2: [6, 0],
+    3: [0, 1],
+    4: [1, 2],
+    5: [2, 3],
+    6: [3, 4],
+    7: [4, 5],
+  };
+  if (pairs[code]) {
+    const mask = [false, false, false, false, false, false, false];
+    mask[pairs[code]![0]] = true;
+    mask[pairs[code]![1]] = true;
+    return mask;
+  }
+  // 11=Sun(6), 12=Mon(0), 13=Tue(1), 14=Wed(2), 15=Thu(3), 16=Fri(4), 17=Sat(5)
+  if (code >= 11 && code <= 17) {
+    const mask = [false, false, false, false, false, false, false];
+    mask[(code - 11 + 6) % 7] = true;
+    return mask;
+  }
+  return "#NUM!";
 }
 
 function toExcelBoolFlag(v: EvalScalar | undefined): boolean | null {

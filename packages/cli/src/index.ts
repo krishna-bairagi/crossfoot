@@ -31,6 +31,8 @@ import {
   buildOfflineReviewerHtml,
   buildPdfDiffMarkdown,
   buildSignOffLedgerCsv,
+  buildVarianceBridgeMarkdown,
+  computePeriodVarianceBridge,
   computeRolloverDiff,
   decryptWorkpaperPack,
   DEFAULT_CREDIT_COVENANTS,
@@ -60,6 +62,7 @@ import {
   exportPdfDiffXlsx,
   exportSensitivityXlsx,
   exportSurgicalAuditedXlsx,
+  exportVarianceBridgeXlsx,
   parseCsvWorkbook,
   parseSensitivityTargetRef,
   parseXlsxBytes,
@@ -177,6 +180,8 @@ const VALUE_FLAGS = new Set([
   "key",
   "key-file",
   "covenants",
+  "prior-period",
+  "current-period",
 ]);
 
 const BOOL_FLAGS = new Set(["json", "fail-on-red", "fail-on-breach", "help"]);
@@ -277,6 +282,11 @@ Usage:
   crossfoot forensics <model.xlsx|csv|filing.pdf|ixbrl.htm>
     [--locale <AUTO|US|EU>] [--client <name>] [--period <label>] [--prepared-by <init>]
     [--out-xlsx <forensic.xlsx>] [--out-memo <forensic.md>] [--json] [--fail-on-red]
+
+  crossfoot variance <filing.pdf|ixbrl.htm|model.xlsx|csv>
+    [--prior-period <label>] [--current-period <label>] [--locale <AUTO|US|EU>]
+    [--client <name>] [--period <label>] [--prepared-by <init>]
+    [--out-xlsx <variance.xlsx>] [--out-memo <variance.md>] [--json]
 
   crossfoot verify <workpaper_bundle.zip> [--json]
 
@@ -935,6 +945,98 @@ export async function runCli(argv: string[]): Promise<number> {
     const hasRed = forReport.findings.some((f) => f.severity === "RED");
     // RT14-05: Fail closed (exit 2) under --fail-on-red on RED anomalies, 0 samples, or scanned PDFs!
     return flags.get("fail-on-red") && (hasRed || forReport.sampleSize === 0 || Boolean(pdfModel?.isScannedOrLowText)) ? 2 : 0;
+  }
+
+  if (cmd === "variance") {
+    const ALLOWED_VAR_FLAGS = new Set([
+      "prior-period",
+      "current-period",
+      "rounding",
+      "locale",
+      "client",
+      "period",
+      "prepared-by",
+      "out-xlsx",
+      "out-memo",
+      "json",
+    ]);
+    for (const fk of flags.keys()) {
+      if (!ALLOWED_VAR_FLAGS.has(fk)) {
+        console.error(`Unsupported flag '--${fk}' for 'crossfoot variance'.`);
+        return 1;
+      }
+    }
+    const targetPath = positionals[0];
+    if (!targetPath || positionals.length > 1) {
+      console.error("Usage: crossfoot variance <filing.pdf|ixbrl.htm|model.xlsx|csv> [--prior-period <p>] [--current-period <p>] [--out-xlsx <path>] [--out-memo <path>] [--json]");
+      return 1;
+    }
+    const outXlsx = flags.get("out-xlsx");
+    const outMemo = flags.get("out-memo");
+    if (typeof outXlsx === "string") assertNotOverwritingInputs(outXlsx, [targetPath]);
+    if (typeof outMemo === "string") assertNotOverwritingInputs(outMemo, [targetPath]);
+    const varCol = findOutputPathCollision([
+      ["out-xlsx", outXlsx],
+      ["out-memo", outMemo],
+    ]);
+    if (varCol) {
+      console.error(`Error: ${varCol}`);
+      return 1;
+    }
+
+    const lower = targetPath.toLowerCase();
+    let pdfModel: Awaited<ReturnType<typeof extractPdfFinancials>> | undefined;
+    let xlsxModel: Awaited<ReturnType<typeof parseXlsxBytes>> | undefined;
+    if (lower.endsWith(".xlsx")) {
+      const b = readBoundedFile(targetPath, MAX_XLSX_BYTES, "Spreadsheet");
+      xlsxModel = await parseXlsxBytes(b, basename(targetPath));
+    } else if (lower.endsWith(".csv") || lower.endsWith(".tsv")) {
+      const b = readBoundedFile(targetPath, MAX_XLSX_BYTES, "CSV");
+      xlsxModel = await parseCsvWorkbook(new TextDecoder("utf-8").decode(b), basename(targetPath));
+    } else if (lower.endsWith(".htm") || lower.endsWith(".html") || lower.endsWith(".xhtml")) {
+      const b = readBoundedFile(targetPath, MAX_PDF_BYTES, "iXBRL filing");
+      pdfModel = (
+        await parseInlineXbrlBytes(b, basename(targetPath), { locale: rawLocale, roundingMode: rawRounding })
+      ).asDocumentModel;
+    } else {
+      const b = readBoundedFile(targetPath, MAX_PDF_BYTES, "PDF");
+      pdfModel = await extractPdfFinancials(b, pdfjs, {
+        fileName: basename(targetPath),
+        locale: rawLocale,
+        roundingMode: rawRounding,
+      });
+    }
+
+    const engagement = {
+      clientName: typeof flags.get("client") === "string" ? String(flags.get("client")) : undefined,
+      engagementPeriod: typeof flags.get("period") === "string" ? String(flags.get("period")) : undefined,
+      preparedBy: typeof flags.get("prepared-by") === "string" ? String(flags.get("prepared-by")) : undefined,
+    };
+    const reqPrior = typeof flags.get("prior-period") === "string" ? String(flags.get("prior-period")) : undefined;
+    const reqCur = typeof flags.get("current-period") === "string" ? String(flags.get("current-period")) : undefined;
+    const varReport = computePeriodVarianceBridge(
+      { pdfModel, xlsxModel },
+      { priorPeriod: reqPrior, currentPeriod: reqCur },
+    );
+    // RT15-06: Reject explicitly requested unknown periods with exit 1 instead of silently substituting!
+    if (
+      (reqPrior && varReport.warnings.some((w) => w.startsWith(`Requested prior period "`))) ||
+      (reqCur && varReport.warnings.some((w) => w.startsWith(`Requested current period "`)))
+    ) {
+      for (const w of varReport.warnings) console.error(`Error: ${w.replace(/[\x00-\x1f\x7f]/g, "?")}`);
+      return 1;
+    }
+    if (typeof outXlsx === "string") writeFileSync(outXlsx, exportVarianceBridgeXlsx(varReport, engagement));
+    if (typeof outMemo === "string") writeFileSync(outMemo, buildVarianceBridgeMarkdown(varReport, engagement), "utf-8");
+
+    if (flags.get("json")) {
+      console.log(JSON.stringify(varReport, (_k, v) => (typeof v === "bigint" ? v.toString() : v), 2));
+    } else {
+      for (const w of varReport.warnings) console.error(`WARNING: ${w.replace(/[\x00-\x1f\x7f]/g, "?")}`);
+      const safeMd = buildVarianceBridgeMarkdown(varReport, engagement).replace(/[\x00-\x08\x0b-\x1f\x7f]/g, "?");
+      console.log(safeMd);
+    }
+    return 0;
   }
 
   if (cmd === "covenants") {

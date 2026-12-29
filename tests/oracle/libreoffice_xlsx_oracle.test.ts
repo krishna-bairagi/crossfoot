@@ -263,6 +263,43 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
             ["VDB_FRAC", { formula: "=VDB(2400,300,2.5,0,2.5,1,FALSE)" }],
             ["PRICEMAT_B1", { formula: "=PRICEMAT(DATE(2024,3,1),DATE(2025,1,1),DATE(2024,1,1),0.06,0.05,1)" }],
             ["LCM_ZERO", { formula: "=LCM(9007199254740991,2,0)" }],
+            // v2.5.0: LANDMARK 30 NEW FUNCTIONS (176 -> 206 Institutional Excel Functions, 215 live Calc oracle rows!)
+            ["GAMMALN", { formula: "=GAMMALN(5)" }],
+            ["GAMMALN_PRECISE", { formula: "=GAMMALN.PRECISE(5)" }],
+            ["GAMMA_DIST", { formula: "=GAMMA.DIST(4,2,2,TRUE)" }],
+            ["CHISQ_DIST", { formula: "=CHISQ.DIST(4,2,TRUE)" }],
+            ["CHISQ_DIST_RT", { formula: "=CHISQ.DIST.RT(4,2)" }],
+            ["BINOM_DIST", { formula: "=BINOM.DIST(3,10,0.5,FALSE)" }],
+            ["POISSON_DIST", { formula: "=POISSON.DIST(2,5,FALSE)" }],
+            ["EXPON_DIST", { formula: "=EXPON.DIST(2,0.5,TRUE)" }],
+            ["WEIBULL_DIST", { formula: "=WEIBULL.DIST(2,2,2,TRUE)" }],
+            ["CONFIDENCE_NORM", { formula: "=CONFIDENCE.NORM(0.05,2.5,100)" }],
+            ["Z_TEST", { formula: "=Z.TEST(Data!C2:C5,800,300)" }],
+            ["PEARSON", { formula: "=PEARSON(Data!C2:C5,Data!D2:D5)" }],
+            ["PI", { formula: "=PI()" }],
+            ["DEGREES", { formula: "=DEGREES(PI())" }],
+            ["RADIANS", { formula: "=RADIANS(180)" }],
+            ["SIN", { formula: "=SIN(PI()/6)" }],
+            ["COS", { formula: "=COS(PI()/3)" }],
+            ["TAN", { formula: "=TAN(PI()/4)" }],
+            ["ASIN", { formula: "=ASIN(0.5)" }],
+            ["ACOS", { formula: "=ACOS(0.5)" }],
+            ["ATAN", { formula: "=ATAN(1)" }],
+            ["ATAN2", { formula: "=ATAN2(0,1)" }],
+            ["SQRTPI", { formula: "=SQRTPI(2)" }],
+            ["MULTINOMIAL", { formula: "=MULTINOMIAL(2,3,4)" }],
+            ["SERIESSUM", { formula: "=SERIESSUM(2,1,2,Data!D2:D5)" }],
+            ["WEEKNUM", { formula: "=WEEKNUM(DATE(2025,1,15),2)" }],
+            ["ISOWEEKNUM", { formula: "=ISOWEEKNUM(DATE(2025,1,1))" }],
+            ["WORKDAY_INTL", { formula: "=WORKDAY.INTL(DATE(2025,1,1),5,7)" }],
+            ["NETWORKDAYS_INTL", { formula: "=NETWORKDAYS.INTL(DATE(2025,1,1),DATE(2025,1,14),7)" }],
+            ["ISODD_ISEVEN", { formula: "=IF(AND(ISODD(7),ISEVEN(8)),1,0)" }],
+            // RT15-18: Additional Live LibreOffice Calc edge-case rows (Z.TEST 2-arg, WEIBULL large alpha, CONFIDENCE tiny alpha, WEEKNUM 21, WORKDAY.INTL 7-char mask!)
+            ["Z_TEST_2ARG", { formula: "=Z.TEST(Data!C2:C5,800)" }],
+            ["WEIBULL_LARGE_A", { formula: "=WEIBULL.DIST(10,1000,1,FALSE)" }],
+            ["CONFIDENCE_TINY", { formula: "=CONFIDENCE.NORM(1E-10,2,100)" }],
+            ["WEEKNUM_ISO21", { formula: "=WEEKNUM(DATE(2025,1,1),21)" }],
+            ["WORKDAY_INTL_MASK", { formula: '=WORKDAY.INTL(DATE(2025,1,1),5,"0000110")' }],
           ],
         },
       ]);
@@ -487,6 +524,41 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
         184: 2100, // VDB(2400, 300, 2.5, 0, 2.5, 1, FALSE) fractional life!
         185: (100 + 100 * 0.06 * (366 / 366)) / (1 + 0.05 * (306 / 365)) - 100 * 0.06 * (60 / 366), // PRICEMAT Basis 1 verified exact against LIVE LibreOffice Calc (100.751865438416)!
         186: 0, // LCM(2^53-1, 2, 0) = 0
+        187: Math.log(24), // GAMMALN(5) = ln(4!)
+        188: Math.log(24), // GAMMALN.PRECISE(5)
+        189: 1 - 3 * Math.exp(-2), // GAMMA.DIST(4, 2, 2, TRUE)
+        190: 1 - Math.exp(-2), // CHISQ.DIST(4, 2, TRUE)
+        191: Math.exp(-2), // CHISQ.DIST.RT(4, 2)
+        192: 120 / 1024, // BINOM.DIST(3, 10, 0.5, FALSE)
+        193: (Math.exp(-5) * 25) / 2, // POISSON.DIST(2, 5, FALSE)
+        194: 1 - Math.exp(-1), // EXPON.DIST(2, 0.5, TRUE)
+        195: 1 - Math.exp(-1), // WEIBULL.DIST(2, 2, 2, TRUE)
+        196: (1.959963984540054 * 2.5) / 10, // CONFIDENCE.NORM(0.05, 2.5, 100)
+        197: 0.36944134018176367, // Z.TEST([1200,850,950,400], 800, 300) = 1 - Phi(1/3)
+        198: -1000 / Math.sqrt(335000 * 5), // PEARSON
+        199: Math.PI, // PI()
+        200: 180, // DEGREES(PI())
+        201: Math.PI, // RADIANS(180)
+        202: 0.5, // SIN(PI()/6)
+        203: 0.5, // COS(PI()/3)
+        204: 1, // TAN(PI()/4)
+        205: Math.PI / 6, // ASIN(0.5)
+        206: Math.PI / 3, // ACOS(0.5)
+        207: Math.PI / 4, // ATAN(1)
+        208: Math.PI / 2, // ATAN2(0, 1) — Excel (x, y) order!
+        209: Math.sqrt(2 * Math.PI), // SQRTPI(2)
+        210: 1260, // MULTINOMIAL(2, 3, 4)
+        211: 572, // SERIESSUM(2, 1, 2, [2, 3, 1, 4])
+        212: 3, // WEEKNUM(2025-01-15, 2)
+        213: 1, // ISOWEEKNUM(2025-01-01)
+        214: 45665, // WORKDAY.INTL(2025-01-01, 5, 7) = 2025-01-08
+        215: 10, // NETWORKDAYS.INTL(2025-01-01, 2025-01-14, 7)
+        216: 1, // ISODD(7) && ISEVEN(8)
+        217: 0.3823735823848992, // Z.TEST([1200,850,950,400], 800) with sample stdev = sqrt(335000/3)
+        218: 0, // WEIBULL.DIST(10, 1000, 1, FALSE) = 0 (not NaN/#NUM!)
+        219: 1.2933902174481033, // CONFIDENCE.NORM(1e-10, 2, 100) = -Phi^-1(5e-11) * 0.2
+        220: 1, // WEEKNUM(2025-01-01, 21) = ISO week 1
+        221: 45665, // WORKDAY.INTL(2025-01-01, 5, "0000110") = 2025-01-08
       };
 
       const parsedLocal = await parseXlsxBytes(rawBytes, "local.xlsx");
@@ -540,7 +612,7 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
         expect(existsSync(loOutPath)).toBe(true);
         const parsedLo = await parseXlsxBytes(new Uint8Array(readFileSync(loOutPath)), "lo_recalc.xlsx");
         const modelSheet = parsedLo.sheets.find((s) => s.name === "Model")!;
-        // Verify EVERY SINGLE ONE of the 185 oracle rows (B2..B186) against REAL LibreOffice Calc!
+        // Verify EVERY SINGLE ONE of the 220 oracle rows (B2..B221) against REAL LibreOffice Calc!
         for (const rowStr of Object.keys(expectedByRow)) {
           const r = Number(rowStr);
           const cell = modelSheet.cells.get(`B${r}`)!;

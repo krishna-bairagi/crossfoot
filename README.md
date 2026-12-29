@@ -1,4 +1,4 @@
-# Crossfoot — Zero-Upload PDF, Inline XBRL & Excel Financial Tick-and-Tie Studio (`v2.4.0`)
+# Crossfoot — Zero-Upload PDF, Inline XBRL & Excel Financial Tick-and-Tie Studio (`v2.5.0`)
 
 **Live Studio:** [https://crossfoot-krishna-bairagis-projects-3d510404.vercel.app](https://crossfoot-krishna-bairagis-projects-3d510404.vercel.app)
 
@@ -6,13 +6,13 @@ Crossfoot is a browser-native + headless-CLI, zero-upload financial tick-and-tie
 
 ## Why Crossfoot Exists
 
-| Dimension | Legacy Excel Add-Ins (e.g. DataSnipper / Trullion) | Crossfoot Studio `v2.4.0` |
+| Dimension | Legacy Excel Add-Ins (e.g. DataSnipper / Trullion) | Crossfoot Studio `v2.5.0` |
 | --- | --- | --- |
-| **Platform** | Windows-only Excel desktop add-in | **Mac & Windows** in any modern browser + **Headless CI, SEC iXBRL, What-If Sensitivity, SARIF 2.1.0, JUnit XML & Batch CLI** |
+| **Platform** | Windows-only Excel desktop add-in | **Mac & Windows** in any modern browser + **Headless CI, SEC iXBRL, What-If Sensitivity, Multi-Period Variance Bridge, SARIF 2.1.0, JUnit XML & Batch CLI** |
 | **Data Privacy** | Cloud uploads or enterprise IT install | **Zero-upload (`CSP connect-src 'none'`)** + **AES-256-GCM `.cfoot.enc`** |
 | **Multi-PDF & SEC iXBRL** | One PDF at a time, no XBRL tag audits | **Multi-Document PBC Binder** + **Browser-Native SEC/ESEF Inline XBRL Drop & Live Fact Viewer** + Tag Integrity Auditor |
-| **Rounding Math** | Heuristic tolerances or manual eyeballing | **Sound BigInt rounding-interval proofs** + **Exact-Interval Bank Debt Covenant Compliance Engine** + **Benford's Law & Forensic Anomaly Screening** + **Live Audit Readiness Score (`0..100`, `A+..F`)** |
-| **Excel Formula Audit** | Relies on Excel cached values | **176-function MIT-safe OOXML formula AST evaluator** verified against live LibreOffice Calc (185/185 rows!) + **Interactive Browser 1-Way/2-Way What-If Sensitivity Heatmap** + **Excel AST Risk Filter Bar** + **3-Hop Precedent Tree** |
+| **Rounding Math** | Heuristic tolerances or manual eyeballing | **Sound BigInt rounding-interval proofs** + **Multi-Period Variance Bridge (YoY/QoQ)** + **Exact-Interval Debt Covenants** + **Benford's Law & Forensic Screening** + **Live Audit Readiness Score (`0..100`, `A+..F`)** |
+| **Excel Formula Audit** | Relies on Excel cached values | **206-function MIT-safe OOXML formula AST evaluator** verified against live LibreOffice Calc (220/220 rows!) + **Interactive Browser 1-Way/2-Way What-If Sensitivity Heatmap** + **Excel AST Risk Filter Bar** + **3-Hop Precedent Tree** |
 | **Reviewer Sharing** | Paid per-seat reviewer licenses | **Unlimited FREE read-only `#cf=` links**, **AES-256-GCM `.cfoot.enc`** & **Offline `.html`** with **cropped visual PDF evidence snips** |
 | **Workpaper Exports** | Proprietary add-in artifacts | **Tamper-Evident Audit Workpaper `.zip` Bundle + Cryptographic `.zip` Verifier**, **SARIF 2.1.0 / JUnit XML**, **Surgical OOXML `.xlsx`** & **Branded Partner Memo PDF** |
 
@@ -27,6 +27,7 @@ Crossfoot is a browser-native + headless-CLI, zero-upload financial tick-and-tie
    - **SOX / PCAOB Sign-Off Workpaper Ledger CSV (`buildSignOffLedgerCsv`)**: exports UTF-8 BOM CSV with full OWASP CSV formula-injection neutralization (bare `\r`, Unicode whitespace, leading `= + - @ \t`) and preserves `ORPHANED_SIGNOFF` audit trail rows.
    - **Complete Tamper-Evident Audit Workpaper Package (`.zip`) & Cryptographic Verifier (`buildAuditWorkpaperBundleZip` / `verifyAuditWorkpaperBundleZip`)**: packages all 6 audit deliverables + cryptographic SHA-256 `MANIFEST.json` into a byte-deterministic `.zip` archive, and verifies bundles locally in-browser or via CLI with strict ZIP Central Directory / Local File Header anti-smuggling validation (rejects duplicate entries, LFH/CD filename desync, missing deliverables, unmanifested rogue files, and recipe policy tampering).
    - **Inline XBRL (SEC 10-Q/10-K & EU ESEF HTML) Parser & Tag Integrity Auditor (`parseInlineXbrlBytes`)**: single-pass O(N) XML/HTML state-machine tokenizer (supports custom namespace prefixes, nested `ix:nonFraction`/`ix:exclude`, self-closing nil tags, EU `ixt:numcommadecimal`, compound `<xbrli:divide>` units, `iso4217:*` currency extraction, exact BigInt `scale` + `decimals` rounding intervals), catches `IXBRL_DUPLICATE_CONFLICT`, `IXBRL_SIGN_TAG_MISMATCH`, `IXBRL_INVALID_CONTEXT`, and `IXBRL_INVALID_SCALE`, and ties consolidated facts directly to Excel!
+   - **Multi-Period Financial Variance Bridge (`computePeriodVarianceBridge` / `buildVarianceBridgeMarkdown` / `exportVarianceBridgeXlsx`)**: automatically compares any two reporting periods (e.g., `Q4 2024 → Q1 2025`, `FY2024 → FY2025`) with exact BigInt micro-unit deltas, cost/liability polarity awareness (`Cost of Revenue`, `R&D`, `SG&A`, `Cash Burn`, `ARR Churn`, tax credit reversals), currency preservation (`$`/`€`/`£`/`¥`), same-table/sheet pairing, Pure-SVG driver waterfall (`#variance-panel`), live `=COUNTIF` Variance `.xlsx` export, and CLI (`crossfoot variance`).
    - **Forensic Audit & Benford's Law Anomaly Engine (`runForensicAudit` / `buildForensicMemoMarkdown` / `exportForensicReportXlsx`)**: Big-4 Quality of Earnings (QoE) statistical screening locally in RAM — First-Digit Benford's Law (Nigrini `1/(2N)` continuity-corrected Z-scores, MAD conformity, `N >= 110` χ² gate, date/percent exclusion), unscaled Round-Number `$1K` Plug Clustering, sorted Exact Non-Round Duplicate detection, and Iglewicz-Hoaglin Log-MAD Outlier scanning, rendered as a pure-SVG chart inside Web Studio (`#forensics-panel`) and CLI (`crossfoot forensics`).
    - **Exact-Interval Debt Covenant & Credit Agreement Compliance Engine (`evaluateDebtCovenants` / `buildCovenantCertificateMarkdown` / `exportCovenantCertificateXlsx`)**: evaluates maintenance covenants (`Max Leverage <= 4.0x`, `Min Interest Coverage >= 3.0x`, `Min Current Ratio >= 1.25x`, `Max Debt/Equity <= 2.0x`, `Min Liquidity Cash`, `Gross/EBITDA Margins`, or custom JSON schedules) using sound BigInt `RoundingInterval` proofs — catching guaranteed `BREACH`, `AMBIGUOUS_ROUNDING` boundary straddles, straddle-zero EBITDA breaches, currency mismatches, and scanned-PDF gaps directly in Browser Studio (`#covenants-panel`) and CLI (`crossfoot covenants --fail-on-breach`).
    - **Audit Readiness Score (`0..100`, `A+..F`) & Exact-Interval Financial Ratio Cross-Check Engine (`computeAuditReadinessScore` / `computeFinancialRatioCrossChecks`)**: live Studio Readiness Badge + Ratio Pills (`Gross/Operating/Adjusted EBITDA/EBITDA/Net Margins`, `Current Ratio`, `Debt-to-Equity`, `Liabilities-to-Equity`) backed by exact BigInt `RoundingInterval` quotients, latest-decision-wins sign-offs, and insufficient-coverage gates.
@@ -34,9 +35,9 @@ Crossfoot is a browser-native + headless-CLI, zero-upload financial tick-and-tie
    - **Excel-to-Excel Model Diff (`diffExcelModels`)**: compares `Model_v1.xlsx` vs `Model_v2.xlsx` cell-by-cell & formula-by-formula, flagging `FORMULA_HARDCODED` plugs, `ERROR_INTRODUCED`, newly introduced `STALE_CACHE` corruptions, quote-aware formula edits, text↔number flips, and sheet changes with live `=COUNTIF` Diff `.xlsx` export.
    - **Zero-Knowledge AES-256-GCM `.cfoot.enc` & Offline `.html`** with **multi-page offscreen cropped visual PDF evidence thumbnails** (PNG/WebP magic-byte verified, zero SVG/script XSS), **custom dollar & relative basis-point (`bps`) materiality**, and Q-over-Q **Rollover Diff**.
 
-2. **`@crossfoot/xlsx` — MIT-Safe OOXML Parser, 176-Function Formula AST Evaluator, What-If Sensitivity Engine, 3-Hop Precedent Tree, Structural Risk Detectors & Surgical Exporter**
+2. **`@crossfoot/xlsx` — MIT-Safe OOXML Parser, 206-Function Formula AST Evaluator, What-If Sensitivity Engine, 3-Hop Precedent Tree, Structural Risk Detectors & Surgical Exporter**
    - Built strictly on MIT/Apache-2.0 dependencies (`fflate`, `pdf-lib`, `pdfjs-dist` — **ZERO GPL-3**).
-   - Evaluates **176 institutional financial, fixed-income bond, quant/statistical, business-day, date, treasury, logical & text Excel functions** (adding `NORM.S.DIST`, `NORM.DIST`, `NORM.S.INV`, `NORM.INV`, `LOGNORM.DIST`, `LOGNORM.INV` via Cody `erfc` & Acklam+Halley refinement to `<1e-14`, `STANDARDIZE`, fractional `VDB`, shared-`B` `PRICEMAT`/`YIELDMAT`, 2D-shape-checked `SUMX2MY2`/`SUMX2PY2`/`SUMXMY2`, `FISHER`/`FISHERINV`, `PERMUT`, `QUOTIENT`, `GCD`, `LCM` with full `_xlfn.` emission) + **Interactive Browser & CLI 1-Way/2-Way What-If Sensitivity Stress-Test Engine** (`runModelSensitivityTable` & `exportSensitivityXlsx`), **Excel Formula AST Risk Filter Bar**, **Interactive 3-Hop Formula Dependency Precedent Tree** (`buildFormulaPrecedentTree`), and string/boolean/numeric `STALE_CACHED_VALUE` detection.
+   - Evaluates **206 institutional financial, fixed-income bond, quant/statistical, trig/series, international business-day, date, treasury, logical & text Excel functions** (adding `GAMMALN`/`GAMMALN.PRECISE`, `GAMMA.DIST`, `CHISQ.DIST`/`CHISQ.DIST.RT`, `BINOM.DIST`, `POISSON.DIST`, `EXPON.DIST`, `WEIBULL.DIST` via 20-pt Gauss-Legendre quadrature up to `a = 1e10` & log-space PDF, `CONFIDENCE.NORM`, `Z.TEST`, `PEARSON`, `PI`, `DEGREES`, `RADIANS`, `SIN`/`COS`/`TAN`/`ASIN`/`ACOS`/`ATAN`/`ATAN2`, `SQRTPI`, `MULTINOMIAL`, `SERIESSUM`, `WEEKNUM`, `ISOWEEKNUM`, `WORKDAY.INTL`, `NETWORKDAYS.INTL`, `ISODD`/`ISEVEN`) + **Interactive Browser & CLI 1-Way/2-Way What-If Sensitivity Stress-Test Engine** (`runModelSensitivityTable` & `exportSensitivityXlsx`), **Excel Formula AST Risk Filter Bar**, **Interactive 3-Hop Formula Dependency Precedent Tree** (`buildFormulaPrecedentTree`), and string/boolean/numeric `STALE_CACHED_VALUE` detection.
    - **Excel Formula AST Structural Risk Detectors**: static **Tarjan SCC `CIRCULAR_REFERENCE`** detection (isolates true cycle members without poisoning downstream cells; catches cycles hidden inside `IFERROR` or untaken `IF` branches), **`VOLATILE_FUNCTION`** (`NOW`, `TODAY`, `RAND`, `RANDBETWEEN`, `RANDARRAY`, `OFFSET`, `INDIRECT`, `CELL`, `INFO`), and **`MAGIC_CONSTANT_IN_FORMULA`** (detects embedded manual plug constants like `+450000` or `+(1000+250)` while skipping benign divisors `/1000` and calendar years).
    - Explicitly flags unsupported functions as `STALE_CHECK_UNSUPPORTED` rather than guessing.
    - **Surgical OOXML export** injects `_Crossfoot_Audit` / `_Crossfoot_Binder` (with live `=COUNTIF(...)` formulas) without touching original worksheets, styles, charts, or macros. CSV/TSV uploads cleanly export via `exportAuditedXlsxFromModel` / `exportBinderAuditedXlsxFromModel`.
@@ -71,6 +72,9 @@ Crossfoot is a browser-native + headless-CLI, zero-upload financial tick-and-tie
    # Forensic Benford's Law, Round-Number Plug & Log-MAD Outlier Audit (Excel, CSV, PDF or iXBRL)
    bun run packages/cli/src/index.ts forensics trial_balance.xlsx --out-xlsx forensics.xlsx --out-memo forensics.md --fail-on-red
 
+   # Multi-Period Financial Variance Bridge (YoY / QoQ Exact BigInt Drivers)
+   bun run packages/cli/src/index.ts variance financials.xlsx --prior-period "Q4 2024" --current-period "Q1 2025" --out-xlsx variance.xlsx --out-memo variance.md
+
    # Cryptographically verify any Crossfoot Workpaper .zip bundle & run Multi-Pair Portfolio Batch Audits
    bun run packages/cli/src/index.ts verify workpaper_bundle.zip
    bun run packages/cli/src/index.ts batch quarter_end_manifest.json --out-dir ./workpapers --fail-on-red
@@ -82,10 +86,10 @@ Crossfoot is a browser-native + headless-CLI, zero-upload financial tick-and-tie
 
 ## Verification & Quality Gates
 
-- **125 automated test suites (`66,100+` assertions)** passing in ~1.8s
+- **132 automated test suites (`66,250+` assertions)** passing in ~1.8s
 - **10,000-case Mulberry32 property fuzzer** (`0.0%` false mathematical errors across all 4 rounding modes)
-- **Live LibreOffice Calc differential oracle** (`libreoffice-calc` `soffice --headless`) verifying **185/185 oracle rows across 176 financial, fixed-income bond, quant/statistical, date, business-day, logical & text Excel functions** and surgical `.xlsx` reload integrity
-- **14 Rounds of Independent Staff Red-Team Audits** (**253 hardened fixes** across `RT-01`..`RT14-14` + live oracle catches) permanently locked in `tests/regression/`
+- **Live LibreOffice Calc differential oracle** (`libreoffice-calc` `soffice --headless`) verifying **220/220 oracle rows across 206 financial, fixed-income bond, quant/statistical, trig/series, international business-day, date, logical & text Excel functions** and surgical `.xlsx` reload integrity
+- **15 Rounds of Independent Staff Red-Team Audits** (**271 hardened fixes** across `RT-01`..`RT15-18` + live oracle catches) permanently locked in `tests/regression/`
 - **Real Headless Chrome E2E** verifying `CSP connect-src 'none'`, 2-PDF Binder Demo, full-workbook Excel jump search, Batch Approve All Verified, Web Worker off-thread parsing, and zero console/network errors
 
 ## Development

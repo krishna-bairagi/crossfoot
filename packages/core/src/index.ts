@@ -12,3 +12,4 @@ export * from "./ratios.ts";
 export * from "./ixbrl.ts";
 export * from "./covenants.ts";
 export * from "./forensics.ts";
+export * from "./variance.ts";

@@ -21,6 +21,7 @@ import {
   type ForensicAuditReport,
   type ModelDiffReport,
   type PdfDiffReport,
+  type PeriodVarianceBridgeReport,
   type XlsxWorkbookModel,
 } from "@crossfoot/core";
 import { formatCellAddress } from "./formula.ts";
@@ -88,6 +89,17 @@ const XLFN_FUTURE_FNS = new Set([
   "NORM.INV",
   "LOGNORM.DIST",
   "LOGNORM.INV",
+  "BINOM.DIST",
+  "POISSON.DIST",
+  "EXPON.DIST",
+  "WEIBULL.DIST",
+  "GAMMALN.PRECISE",
+  "GAMMA.DIST",
+  "CHISQ.DIST",
+  "CHISQ.DIST.RT",
+  "CONFIDENCE.NORM",
+  "Z.TEST",
+  "ISOWEEKNUM",
 ]);
 const XLWS_FUTURE_FNS = new Set(["FILTER", "SORT", "UNIQUE"]);
 
@@ -975,4 +987,66 @@ export function exportForensicReportXlsx(
     { name: "_Crossfoot_Benford", rows: benfordRows },
     { name: "_Crossfoot_Forensics", rows: anomaliesSheet },
   ]);
+}
+
+/** v2.5.0: Export Multi-Period Financial Variance Bridge `.xlsx` with live `=COUNTIF` favorable/unfavorable checks! */
+export function exportVarianceBridgeXlsx(
+  report: PeriodVarianceBridgeReport,
+  engagement?: EngagementMetadata,
+): Uint8Array {
+  const clip = (s: string) => (s.length > 32000 ? `${s.slice(0, 31997)}...` : s);
+  const microToNum = (m: bigint) => Number(m) / 1_000_000;
+  const dataRows: SimpleSheetInput["rows"] = report.items.map((it) => [
+    clip(it.id),
+    clip(it.label),
+    it.isPercent ? "Percent" : it.isCostOrLiability ? "Cost / Liability" : "Revenue / Profit / Asset",
+    // RT15-16: Preserve full 6-decimal micro precision & currency/percent clarity!
+    it.isPercent ? `${microToNum(it.priorMicro).toFixed(2)}%` : Number(microToNum(it.priorMicro).toFixed(6)),
+    it.isPercent ? `${microToNum(it.currentMicro).toFixed(2)}%` : Number(microToNum(it.currentMicro).toFixed(6)),
+    it.isPercent
+      ? `${it.deltaMicro >= 0n ? "+" : ""}${microToNum(it.deltaMicro).toFixed(2)} pp`
+      : Number(microToNum(it.deltaMicro).toFixed(6)),
+    it.isPercent
+      ? it.deltaBps !== undefined
+        ? `${it.deltaBps >= 0 ? "+" : ""}${Math.round(it.deltaBps)} bps`
+        : "—"
+      : it.deltaPct !== undefined
+        ? `${it.deltaPct >= 0 ? "+" : ""}${(it.deltaPct * 100).toFixed(2)}%`
+        : it.signFlipped
+          ? "SIGN FLIP"
+          : "N/M",
+    it.direction,
+  ]);
+  const lastRow = 4 + dataRows.length;
+
+  const rows: SimpleSheetInput["rows"] = [
+    [
+      "Crossfoot Multi-Period Financial Variance Bridge",
+      clip(engagement?.clientName ?? report.sourceName),
+      `${clip(report.priorPeriod)} -> ${clip(report.currentPeriod)}`,
+      report.evaluatedAtIso,
+    ],
+    [
+      "Favorable Drivers",
+      lastRow >= 5 ? { formula: `=COUNTIF(H5:H${lastRow},"FAVORABLE")`, cachedValue: report.totalFavorableCount } : 0,
+      "Unfavorable Drivers",
+      lastRow >= 5 ? { formula: `=COUNTIF(H5:H${lastRow},"UNFAVORABLE")`, cachedValue: report.totalUnfavorableCount } : 0,
+      "Matched Line Items",
+      report.items.length,
+    ],
+    [],
+    [
+      "ID",
+      "Line Item",
+      "Class",
+      clip(report.priorPeriod),
+      clip(report.currentPeriod),
+      "Variance (Δ)",
+      "Δ % / bps",
+      "Polarity",
+    ],
+    ...dataRows,
+    ...(report.warnings.length > 0 ? [[], ["Warnings"], ...report.warnings.map((w) => [clip(w)])] : []),
+  ];
+  return buildCleanXlsxBytes([{ name: "_Crossfoot_Variance", rows }]);
 }

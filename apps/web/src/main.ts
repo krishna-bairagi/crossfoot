@@ -25,8 +25,10 @@ import {
   buildOfflineReviewerHtml,
   buildPdfDiffMarkdown,
   buildSignOffLedgerCsv,
+  buildVarianceBridgeMarkdown,
   computeAuditReadinessScore,
   computeFinancialRatioCrossChecks,
+  computePeriodVarianceBridge,
   computeRolloverDiff,
   decodeShareFragment,
   decryptWorkpaperPack,
@@ -60,6 +62,7 @@ import {
   type PdfBBox,
   type PdfDiffReport,
   type PdfExtractionResult,
+  type PeriodVarianceBridgeReport,
   type ReviewerSignOff,
   type RoundingMode,
   type ShareManifestV1,
@@ -78,6 +81,7 @@ import {
   exportPdfDiffXlsx,
   exportSensitivityXlsx,
   exportSurgicalAuditedXlsx,
+  exportVarianceBridgeXlsx,
   extractFormulaPrecedents,
   formatCellAddress,
   parseCellRef,
@@ -179,6 +183,7 @@ interface StudioState {
   covenantDefinitions: CovenantDefinition[];
   covenantReport: CovenantComplianceReport | null;
   forensicReport: ForensicAuditReport | null;
+  varianceReport: PeriodVarianceBridgeReport | null;
   activeExcelRiskKind: string | null;
   excelRiskCursor: number;
   recipe?: MappingRecipe;
@@ -227,6 +232,7 @@ const state: StudioState = {
   covenantDefinitions: DEFAULT_CREDIT_COVENANTS.map((c) => ({ ...c })),
   covenantReport: null,
   forensicReport: null,
+  varianceReport: null,
   activeExcelRiskKind: null,
   excelRiskCursor: 0,
   uploadedBytesObserved: 0,
@@ -1272,6 +1278,18 @@ function recomputeReportAndRender(): void {
     recomputeAndRenderForensicsPanel();
   } else {
     state.forensicReport = null;
+  }
+  const varPanel = document.getElementById("variance-panel");
+  if (varPanel && !varPanel.classList.contains("hidden")) {
+    // RT15-17: Preserve user's selected prior/current periods across recomputeReportAndRender()!
+    const pVal = (document.getElementById("var-prior-select") as HTMLSelectElement | null)?.value;
+    const cVal = (document.getElementById("var-current-select") as HTMLSelectElement | null)?.value;
+    recomputeAndRenderVariancePanel(
+      pVal && pVal !== "N/A" ? pVal : undefined,
+      cVal && cVal !== "N/A" ? cVal : undefined,
+    );
+  } else {
+    state.varianceReport = null;
   }
   // RT11-15: Keep #ixbrl-facts-view synced on materiality/rounding/recipe changes!
   if (state.ixbrlResult) {
@@ -3997,6 +4015,7 @@ function wireEvents(): void {
   wireSensitivityPanelEvents();
   wireCovenantsPanelEvents();
   wireForensicsPanelEvents();
+  wireVariancePanelEvents();
   wireManualSnipDrag();
 }
 
@@ -4007,6 +4026,7 @@ function resetSensitivityAndRiskUi(): void {
   state.sensitivityResult = null;
   state.covenantReport = null;
   state.forensicReport = null;
+  state.varianceReport = null;
   lastSensWorkbookFileName = "";
   const sensPanel = document.getElementById("sensitivity-panel");
   if (sensPanel) sensPanel.classList.add("hidden");
@@ -4015,6 +4035,8 @@ function resetSensitivityAndRiskUi(): void {
   document.getElementById("open-covenants-btn")?.setAttribute("aria-expanded", "false");
   document.getElementById("forensics-panel")?.classList.add("hidden");
   document.getElementById("open-forensics-btn")?.setAttribute("aria-expanded", "false");
+  document.getElementById("variance-panel")?.classList.add("hidden");
+  document.getElementById("open-variance-btn")?.setAttribute("aria-expanded", "false");
   clearSensitivityOutputsDom();
 }
 
@@ -4933,6 +4955,240 @@ function wireForensicsPanelEvents(): void {
       }, 2000);
     } catch {
       showErrorBanner("Clipboard write blocked by browser — download Forensic .xlsx instead.");
+    }
+  });
+}
+
+// ── v2.5.0: Interactive Multi-Period Financial Variance Bridge Drawer (Pure SVG, ZERO innerHTML!) ──
+function formatVarianceMoney(micro: bigint, isPercent: boolean, currency?: string): string {
+  const n = Number(micro) / Number(DECIMAL_SCALE);
+  if (!Number.isFinite(n)) return "N/A";
+  if (isPercent) return `${Math.abs(n) < 0.005 ? "0.00" : n.toFixed(2)}%`;
+  const sym = !currency || currency === "USD" ? "$" : currency === "EUR" ? "€" : currency === "GBP" ? "£" : currency === "JPY" ? "¥" : `${currency} `;
+  const abs = Math.abs(n);
+  // RT15-17: Never format "-$0"!
+  if (abs < 0.5) return `${sym}0`;
+  const sign = n < 0 ? "-" : "";
+  if (abs >= 1_000_000_000) return `${sign}${sym}${(abs / 1_000_000_000).toFixed(2)}B`;
+  if (abs >= 1_000_000) return `${sign}${sym}${(abs / 1_000_000).toFixed(2)}M`;
+  if (abs >= 1_000) return `${sign}${sym}${(abs / 1_000).toFixed(1)}K`;
+  return `${sign}${sym}${abs.toFixed(0)}`;
+}
+
+function recomputeAndRenderVariancePanel(priorPeriod?: string, currentPeriod?: string): void {
+  if (!state.pdfModel && !state.xlsxModel) return;
+  const effectivePdf = state.pdfModel
+    ? applyTableScaleOverrides(state.pdfModel, state.tableScaleOverrides, state.roundingMode)
+    : undefined;
+  const report = computePeriodVarianceBridge(
+    { pdfModel: effectivePdf, xlsxModel: state.xlsxModel ?? undefined },
+    { priorPeriod, currentPeriod },
+  );
+  state.varianceReport = report;
+
+  const summaryEl = document.getElementById("variance-summary");
+  const priorSel = document.getElementById("var-prior-select") as HTMLSelectElement | null;
+  const curSel = document.getElementById("var-current-select") as HTMLSelectElement | null;
+  const svg = document.getElementById("variance-svg") as SVGSVGElement | null;
+  const tbody = document.getElementById("variance-tbody");
+
+  if (summaryEl) {
+    summaryEl.textContent =
+      report.items.length > 0
+        ? `${report.priorPeriod} → ${report.currentPeriod} · ${report.items.length} lines · ${report.totalFavorableCount} Favorable · ${report.totalUnfavorableCount} Unfavorable`
+        : report.warnings[0] ?? "Need at least 2 distinct reporting periods";
+  }
+
+  // Populate period selectors
+  if (priorSel && curSel) {
+    clearChildren(priorSel);
+    clearChildren(curSel);
+    const periods = report.availablePeriods.length > 0 ? report.availablePeriods : ["N/A"];
+    for (const p of periods) {
+      const op1 = el("option", undefined, p);
+      op1.value = p;
+      if (p === report.priorPeriod) op1.selected = true;
+      priorSel.appendChild(op1);
+
+      const op2 = el("option", undefined, p);
+      op2.value = p;
+      if (p === report.currentPeriod) op2.selected = true;
+      curSel.appendChild(op2);
+    }
+    const disabled = report.availablePeriods.length < 2;
+    priorSel.disabled = disabled;
+    curSel.disabled = disabled;
+  }
+
+  // Render Pure SVG Horizontal Driver Bar Chart (Top 8 monetary drivers)
+  if (svg) {
+    clearChildren(svg);
+    const drivers = report.items.filter((i) => !i.isPercent && i.deltaMicro !== 0n).slice(0, 8);
+    if (drivers.length === 0) {
+      // RT15-17: Truncate empty-state SVG message so it never clips past the 540px viewBox!
+      const rawEmpty = report.warnings[0] ?? "No monetary period variances between selected periods";
+      const emptyTxt = svgEl("text", { x: 270, y: 118, "text-anchor": "middle", "font-size": 11, fill: "#64748b" });
+      emptyTxt.textContent = rawEmpty.length > 74 ? `${rawEmpty.slice(0, 73)}…` : rawEmpty;
+      svg.appendChild(emptyTxt);
+    } else {
+      const labelW = 158;
+      // RT15-17: Generous 96px right margin so large deltas (+$1234.56B) never clip!
+      const rightPad = 96;
+      const plotW = 540 - labelW - rightPad;
+      const topPad = 14;
+      const rowH = Math.min(26, (230 - topPad - 10) / drivers.length);
+      const maxAbs = Math.max(
+        1,
+        ...drivers.map((d) => Math.abs(Number(d.deltaMicro) / Number(DECIMAL_SCALE))),
+      );
+
+      for (let i = 0; i < drivers.length; i++) {
+        const d = drivers[i]!;
+        const y = topPad + i * rowH;
+        const val = Number(d.deltaMicro) / Number(DECIMAL_SCALE);
+        const frac = Math.min(1, Math.abs(val) / maxAbs);
+        const barW = Math.max(2, frac * plotW);
+        const shortLbl = d.label.length > 22 ? `${d.label.slice(0, 21)}…` : d.label;
+
+        const lbl = svgEl("text", {
+          x: labelW - 8,
+          y: (y + rowH * 0.64).toFixed(1),
+          "text-anchor": "end",
+          "font-size": 10.5,
+          fill: "#1e293b",
+        });
+        lbl.textContent = shortLbl;
+        svg.appendChild(lbl);
+
+        const fill =
+          d.direction === "FAVORABLE"
+            ? "#059669"
+            : d.direction === "UNFAVORABLE"
+              ? "#dc2626"
+              : "#64748b";
+        svg.appendChild(
+          svgEl("rect", {
+            x: labelW,
+            y: (y + 3).toFixed(1),
+            width: barW.toFixed(1),
+            height: Math.max(10, rowH - 7).toFixed(1),
+            rx: 3,
+            fill,
+            "fill-opacity": 0.84,
+          }),
+        );
+
+        const deltaSign = d.deltaMicro > 0n ? "+" : "";
+        const valLbl = svgEl("text", {
+          x: (labelW + barW + 6).toFixed(1),
+          y: (y + rowH * 0.64).toFixed(1),
+          "text-anchor": "start",
+          "font-size": 10,
+          "font-weight": 600,
+          fill: "#0f172a",
+        });
+        valLbl.textContent = `${deltaSign}${formatVarianceMoney(d.deltaMicro, d.isPercent, d.currency)}`;
+        svg.appendChild(valLbl);
+      }
+    }
+  }
+
+  // Render Variance Bridge Table
+  if (tbody) {
+    clearChildren(tbody);
+    if (report.items.length === 0) {
+      const tr = el("tr");
+      const td = el("td", "mono-sm", report.warnings[0] ?? "No comparable lines across selected periods.");
+      td.colSpan = 6;
+      tr.appendChild(td);
+      tbody.appendChild(tr);
+      return;
+    }
+    for (const it of report.items) {
+      const tr = el("tr");
+      tr.appendChild(el("td", undefined, it.label));
+      tr.appendChild(el("td", "mono-sm", formatVarianceMoney(it.priorMicro, it.isPercent, it.currency)));
+      tr.appendChild(el("td", "mono-sm", formatVarianceMoney(it.currentMicro, it.isPercent, it.currency)));
+      const dSign = it.deltaMicro > 0n ? "+" : "";
+      tr.appendChild(el("td", "mono-sm", `${dSign}${formatVarianceMoney(it.deltaMicro, it.isPercent, it.currency)}`));
+      const pctStr = it.isPercent
+        ? it.deltaBps !== undefined
+          ? `${it.deltaBps >= 0 ? "+" : ""}${Math.round(it.deltaBps)} bps`
+          : "—"
+        : it.deltaPct !== undefined
+          ? `${it.deltaPct >= 0 ? "+" : ""}${(it.deltaPct * 100).toFixed(1)}%`
+          : it.signFlipped
+            ? "SIGN FLIP"
+            : "N/M";
+      tr.appendChild(el("td", "mono-sm", pctStr));
+      const polTd = el("td");
+      const pillCls =
+        it.direction === "FAVORABLE"
+          ? "sev-pill sev-pill-GREEN"
+          : it.direction === "UNFAVORABLE"
+            ? "sev-pill sev-pill-RED"
+            : "mono-pill";
+      polTd.appendChild(el("span", pillCls, it.direction));
+      tr.appendChild(polTd);
+      tbody.appendChild(tr);
+    }
+  }
+}
+
+function wireVariancePanelEvents(): void {
+  const openBtn = document.getElementById("open-variance-btn");
+  const closeBtn = document.getElementById("close-variance-btn");
+  const panel = document.getElementById("variance-panel");
+  const priorSel = document.getElementById("var-prior-select") as HTMLSelectElement | null;
+  const curSel = document.getElementById("var-current-select") as HTMLSelectElement | null;
+  const exportXlsxBtn = document.getElementById("variance-export-xlsx-btn");
+  const copyMdBtn = document.getElementById("variance-copy-md-btn");
+
+  openBtn?.addEventListener("click", () => {
+    if (!panel || (!state.pdfModel && !state.xlsxModel)) return;
+    panel.classList.remove("hidden");
+    openBtn.setAttribute("aria-expanded", "true");
+    recomputeAndRenderVariancePanel();
+    panel.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  });
+  closeBtn?.addEventListener("click", () => {
+    panel?.classList.add("hidden");
+    openBtn?.setAttribute("aria-expanded", "false");
+  });
+  const onPeriodChange = () => {
+    if (!priorSel || !curSel) return;
+    recomputeAndRenderVariancePanel(priorSel.value, curSel.value);
+  };
+  priorSel?.addEventListener("change", onPeriodChange);
+  curSel?.addEventListener("change", onPeriodChange);
+
+  exportXlsxBtn?.addEventListener("click", () => {
+    if (!state.varianceReport) recomputeAndRenderVariancePanel();
+    if (!state.varianceReport) return;
+    try {
+      const bytes = exportVarianceBridgeXlsx(state.varianceReport, state.engagement);
+      const base = state.varianceReport.sourceName.replace(/[^A-Za-z0-9._-]+/g, "_").slice(0, 48);
+      triggerDownload(
+        bytes,
+        `Crossfoot_Variance_${base}.xlsx`,
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      );
+    } catch (err) {
+      showErrorBanner(`Variance .xlsx export failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  });
+  copyMdBtn?.addEventListener("click", async () => {
+    if (!state.varianceReport) recomputeAndRenderVariancePanel();
+    if (!state.varianceReport) return;
+    const md = buildVarianceBridgeMarkdown(state.varianceReport, state.engagement);
+    try {
+      await navigator.clipboard.writeText(md);
+      copyMdBtn.textContent = "Copied Memo ✓";
+      setTimeout(() => {
+        copyMdBtn.textContent = "Copy Variance Memo";
+      }, 2000);
+    } catch {
+      showErrorBanner("Clipboard write blocked by browser — download Variance .xlsx instead.");
     }
   });
 }
