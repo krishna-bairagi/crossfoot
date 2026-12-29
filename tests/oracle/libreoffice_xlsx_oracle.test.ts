@@ -638,9 +638,9 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
             ["DISC_9M", { formula: "=DISC(DATE(2025,1,1),DATE(2025,10,1),97,100,2)" }],
             ["RECEIVED_9M", { formula: "=RECEIVED(DATE(2025,1,1),DATE(2025,10,1),100000,0.04,2)" }],
             ["INTRATE_9M", { formula: "=INTRATE(DATE(2025,1,1),DATE(2025,10,1),100000,103000,2)" }],
-            ["TBILLPRICE_91D", { formula: "=TBILLPRICE(DATE(2025,1,1),DATE(2025,4,2),0.045)" }],
-            ["TBILLYIELD_91D", { formula: "=TBILLYIELD(DATE(2025,1,1),DATE(2025,4,2),98.8625)" }],
-            ["TBILLEQ_91D", { formula: "=TBILLEQ(DATE(2025,1,1),DATE(2025,4,2),0.045)" }],
+            ["TBILLPRICE_62D", { formula: "=TBILLPRICE(DATE(2025,3,31),DATE(2025,6,1),0.09)" }],
+            ["TBILLYIELD_62D", { formula: "=TBILLYIELD(DATE(2025,3,31),DATE(2025,6,1),98.45)" }],
+            ["TBILLEQ_62D", { formula: "=TBILLEQ(DATE(2025,3,31),DATE(2025,6,1),0.09)" }],
             ["EFFECT_12M", { formula: "=EFFECT(0.08,12)" }],
             ["NOMINAL_12M", { formula: "=NOMINAL(0.08299950680750979,12)" }],
           ],
@@ -1239,9 +1239,9 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
         534: ((100 - 97) / 100) / (273 / 360), // DISC 9m Act/360
         535: 100000 / (1 - 0.04 * (273 / 360)), // RECEIVED 9m Act/360
         536: ((103000 - 100000) / 100000) / (273 / 360), // INTRATE 9m Act/360
-        537: 100 * (1 - (0.045 * 91) / 360), // TBILLPRICE 91d
-        538: ((100 - 98.8625) / 98.8625) * (360 / 91), // TBILLYIELD 91d
-        539: (365 * 0.045) / (360 - 0.045 * 91), // TBILLEQ 91d
+        537: 98.45, // TBILLPRICE(2025-03-31, 2025-06-01, 0.09) — DSM=62 in BOTH Excel (Actual) & Live Calc!
+        538: ((100 - 98.45) / 98.45) * (360 / 62), // TBILLYIELD 62d
+        539: (365 * 0.09) / (360 - 0.09 * 62), // TBILLEQ 62d
         540: Math.pow(1 + 0.08 / 12, 12) - 1, // EFFECT(0.08, 12)
         541: 0.08, // NOMINAL(EFFECT(0.08,12), 12)
       };
