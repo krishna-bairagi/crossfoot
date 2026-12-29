@@ -1057,11 +1057,16 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     "DELTA", "DELTA_ADD", "GESTEP", "GESTEP_ADD", "EDATE", "EDATE_ADD", "EOMONTH", "EOMONTH_ADD",
     "COMPLEX", "COMPLEX_ADD", "YEARFRAC", "YEARFRAC_ADD",
     "IMSUB", "IMSUB_ADD", "IMDIV", "IMDIV_ADD", "IMPOWER", "IMPOWER_ADD",
+    "BESSELI", "BESSELI_ADD", "BESSELJ", "BESSELJ_ADD", "BESSELK", "BESSELK_ADD", "BESSELY", "BESSELY_ADD",
+    "CONVERT", "CONVERT_ADD",
+    "NETWORKDAYS", "NETWORKDAYS_ADD", "WORKDAY", "WORKDAY_ADD",
   ]);
   if (
     ctx._arrayContext &&
     ((ELEMENTWISE_UNARY_FNS.has(fn) && args.length === 1) ||
-      (ELEMENTWISE_MULTIARG_FNS.has(fn) && args.length >= 2 && args.length <= 3))
+      (ELEMENTWISE_MULTIARG_FNS.has(fn) &&
+        args.length >= 2 &&
+        args.length <= (fn.startsWith("NETWORKDAYS") || fn.startsWith("WORKDAY") ? 2 : 3)))
   ) {
     const evaluatedArgs = args.map((a) => (a.kind === "empty_arg" ? ({ status: "OK" as const, value: null } as EvalResult) : evaluateAst(a, ctx)));
     let hasMatrixArg = false;
@@ -2122,7 +2127,8 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       const res = ((cost - salvage) * (life - per + 1) * 2) / (life * (life + 1));
       return Number.isFinite(res) ? { status: "OK", value: res } : { status: "ERROR", errorCode: "#NUM!" };
     }
-    case "XNPV": {
+    case "XNPV":
+    case "XNPV_ADD": {
       if (args.length < 3) return { status: "ERROR", errorCode: "#VALUE!" };
       const rRes = evaluateAst(args[0]!, ctx);
       if (rRes.status !== "OK") return rRes;
@@ -2153,7 +2159,8 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       }
       return Number.isFinite(sum) ? { status: "OK", value: sum } : { status: "ERROR", errorCode: "#NUM!" };
     }
-    case "XIRR": {
+    case "XIRR":
+    case "XIRR_ADD": {
       if (args.length < 2) return { status: "ERROR", errorCode: "#VALUE!" };
       const valCells = collectRangeCells(args[0]!, ctx);
       if (valCells.status !== "OK") return valCells;
@@ -3851,7 +3858,8 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       }
       return { status: "ERROR", errorCode: "#NUM!" };
     }
-    case "NETWORKDAYS": {
+    case "NETWORKDAYS":
+    case "NETWORKDAYS_ADD": {
       if (args.length < 2) return { status: "ERROR", errorCode: "#VALUE!" };
       const sRes = evaluateAst(args[0]!, ctx);
       if (sRes.status !== "OK") return sRes;
@@ -3887,9 +3895,24 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
         } else {
           const hvRes = evaluateAst(hArg, ctx);
           if (hvRes.status !== "OK") return hvRes;
-          const parsedH = parseHolidayVal(hvRes.value);
-          if (typeof parsedH === "string") return { status: "ERROR", errorCode: parsedH };
-          if (parsedH !== null) holidays.add(parsedH);
+          if (hvRes.matrix) {
+            // RT39-12: Handle dynamic holiday matrices from OFFSET/INDEX/FILTER/IF!
+            for (let ri = 0; ri < hvRes.matrix.length; ri++) {
+              const rowArr = hvRes.matrix[ri]!;
+              for (let ci = 0; ci < rowArr.length; ci++) {
+                const err = hvRes.matrixErrors?.[ri]?.[ci];
+                if (err) return { status: "ERROR", errorCode: err };
+                const parsedH = parseHolidayVal(rowArr[ci]);
+                if (parsedH === null) continue;
+                if (typeof parsedH === "string") return { status: "ERROR", errorCode: parsedH };
+                holidays.add(parsedH);
+              }
+            }
+          } else {
+            const parsedH = parseHolidayVal(hvRes.value);
+            if (typeof parsedH === "string") return { status: "ERROR", errorCode: parsedH };
+            if (parsedH !== null) holidays.add(parsedH);
+          }
         }
       }
       let sInt = Math.trunc(rawStart);
@@ -4550,7 +4573,8 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       const out = fn === "MDURATION" ? macDur / (1 + yld / freq) : macDur;
       return Number.isFinite(out) ? { status: "OK", value: out } : { status: "ERROR", errorCode: "#NUM!" };
     }
-    case "WORKDAY": {
+    case "WORKDAY":
+    case "WORKDAY_ADD": {
       if (args.length < 2 || args.length > 3) return { status: "ERROR", errorCode: "#VALUE!" };
       const sRes = evaluateAst(args[0]!, ctx);
       if (sRes.status !== "OK") return sRes;
@@ -4588,9 +4612,24 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
         } else {
           const hvRes = evaluateAst(hArg, ctx);
           if (hvRes.status !== "OK") return hvRes;
-          const p = parseHolidayVal(hvRes.value);
-          if (typeof p === "string") return { status: "ERROR", errorCode: p };
-          if (p !== null) holidays.add(p);
+          if (hvRes.matrix) {
+            // RT39-12: Handle dynamic holiday matrices from OFFSET/INDEX/FILTER/IF!
+            for (let ri = 0; ri < hvRes.matrix.length; ri++) {
+              const rowArr = hvRes.matrix[ri]!;
+              for (let ci = 0; ci < rowArr.length; ci++) {
+                const err = hvRes.matrixErrors?.[ri]?.[ci];
+                if (err) return { status: "ERROR", errorCode: err };
+                const p = parseHolidayVal(rowArr[ci]);
+                if (p === null) continue;
+                if (typeof p === "string") return { status: "ERROR", errorCode: p };
+                holidays.add(p);
+              }
+            }
+          } else {
+            const p = parseHolidayVal(hvRes.value);
+            if (typeof p === "string") return { status: "ERROR", errorCode: p };
+            if (p !== null) holidays.add(p);
+          }
         }
       }
       if (daysInt === 0) return { status: "OK", value: startInt };
@@ -6596,7 +6635,8 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       }
       return { status: "OK", value: gammaQ(df / 2, chi2 / 2) };
     }
-    case "ACCRINT": {
+    case "ACCRINT":
+    case "ACCRINT_ADD": {
       // ACCRINT(issue, first_interest, settlement, rate, par, frequency, [basis], [calc_method])
       if (args.length < 6 || args.length > 8) return { status: "ERROR", errorCode: "#VALUE!" };
       const evals = args.map((a) => (a.kind === "empty_arg" ? { status: "OK" as const, value: null } : evaluateAst(a, ctx)));
@@ -6625,6 +6665,7 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
         firstInt < 0 ||
         settle < 0 ||
         issue >= settle ||
+        firstInt < issue ||
         rate <= 0 ||
         par <= 0 ||
         (freq !== 1 && freq !== 2 && freq !== 4) ||
@@ -8893,9 +8934,13 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       return { status: "OK", value: Math.min(1, Math.max(0, sum)) };
     }
     case "BESSELI":
+    case "BESSELI_ADD":
     case "BESSELJ":
+    case "BESSELJ_ADD":
     case "BESSELK":
-    case "BESSELY": {
+    case "BESSELK_ADD":
+    case "BESSELY":
+    case "BESSELY_ADD": {
       if (args.length !== 2) return { status: "ERROR", errorCode: "#VALUE!" };
       const xRes = evaluateAst(args[0]!, ctx);
       if (xRes.status !== "OK") return xRes;
@@ -8911,9 +8956,9 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       const n = Math.trunc(rawN);
       if (n > 200) return { status: "ERROR", errorCode: "#NUM!" };
       let out: number;
-      if (fn === "BESSELI") out = besselI(x, n);
-      else if (fn === "BESSELJ") out = besselJ(x, n);
-      else if (fn === "BESSELK") {
+      if (fn === "BESSELI" || fn === "BESSELI_ADD") out = besselI(x, n);
+      else if (fn === "BESSELJ" || fn === "BESSELJ_ADD") out = besselJ(x, n);
+      else if (fn === "BESSELK" || fn === "BESSELK_ADD") {
         if (x <= 0) return { status: "ERROR", errorCode: "#NUM!" };
         out = besselK(x, n);
       } else {
@@ -9042,7 +9087,8 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       const out = ((redemption + 100 * rate * dcFrac - denom) / denom) / dscFrac;
       return Number.isFinite(out) ? { status: "OK", value: out } : { status: "ERROR", errorCode: "#NUM!" };
     }
-    case "CONVERT": {
+    case "CONVERT":
+    case "CONVERT_ADD": {
       if (args.length !== 3) return { status: "ERROR", errorCode: "#VALUE!" };
       const nRes = evaluateAst(args[0]!, ctx);
       if (nRes.status !== "OK") return nRes;
@@ -12499,7 +12545,7 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       }
       if (typeof r0.value === "number") {
         // RT31-08: Inspect Excel date-formatted cells, date-producing AST calls, IF branches & DATE+/-n arithmetic!
-        const DATE_PRODUCING_FNS = new Set(["DATE", "DATEVALUE", "EDATE", "EDATE_ADD", "EOMONTH", "EOMONTH_ADD", "WORKDAY", "WORKDAY.INTL", "TODAY", "NOW", "TO_DATE"]);
+        const DATE_PRODUCING_FNS = new Set(["DATE", "DATEVALUE", "EDATE", "EDATE_ADD", "EOMONTH", "EOMONTH_ADD", "WORKDAY", "WORKDAY_ADD", "WORKDAY.INTL", "TODAY", "NOW", "TO_DATE"]);
         const isDateExpr = (n: ExprNode, depth = 0): boolean => {
           if (depth > 8) return false;
           if (n.kind === "call") {

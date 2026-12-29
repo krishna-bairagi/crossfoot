@@ -45,6 +45,7 @@ import {
   buildProvisionAuditMemoMarkdown,
   buildConsolidationAuditMemoMarkdown,
   buildCashFlowAuditMemoMarkdown,
+  buildEquityAuditMemoMarkdown,
   buildSaasAuditMemoMarkdown,
   buildSignOffLedgerCsv,
   buildValuationMemoMarkdown,
@@ -91,6 +92,7 @@ import {
   runProvisionAudit,
   runConsolidationAudit,
   runCashFlowAudit,
+  runEquityAudit,
   runSaasCohortAudit,
   runThreeStatementModelAudit,
   runValuationAudit,
@@ -129,6 +131,7 @@ import {
   type ProvisionAuditReport,
   type ConsolidationAuditReport,
   type CashFlowAuditReport,
+  type EquityAuditReport,
   type ReviewerSignOff,
   type RoundingMode,
   type SaasCohortAuditReport,
@@ -169,6 +172,7 @@ import {
   exportProvisionAuditXlsx,
   exportConsolidationAuditXlsx,
   exportCashFlowAuditXlsx,
+  exportEquityAuditXlsx,
   exportSaasCohortAuditXlsx,
   exportSensitivityXlsx,
   exportSurgicalAuditedXlsx,
@@ -298,6 +302,7 @@ interface StudioState {
   provisionReport: ProvisionAuditReport | null;
   consolidationReport: ConsolidationAuditReport | null;
   cashFlowReport: CashFlowAuditReport | null;
+  equityReport: EquityAuditReport | null;
   dealRoomReport: DealRoomDiligenceReport | null;
   activeExcelRiskKind: string | null;
   excelRiskCursor: number;
@@ -370,6 +375,7 @@ const state: StudioState = {
   provisionReport: null,
   consolidationReport: null,
   cashFlowReport: null,
+  equityReport: null,
   dealRoomReport: null,
   activeExcelRiskKind: null,
   excelRiskCursor: 0,
@@ -1565,6 +1571,12 @@ function recomputeReportAndRender(): void {
     recomputeAndRenderCashFlowPanel();
   } else {
     state.cashFlowReport = null;
+  }
+  const eqPanel = document.getElementById("equity-panel");
+  if (eqPanel && !eqPanel.classList.contains("hidden")) {
+    recomputeAndRenderEquityPanel();
+  } else {
+    state.equityReport = null;
   }
   const drPanel = document.getElementById("dealroom-panel");
   if (drPanel && !drPanel.classList.contains("hidden")) {
@@ -4319,6 +4331,7 @@ function wireEvents(): void {
   wireProvisionsPanelEvents();
   wireConsolidationPanelEvents();
   wireCashFlowPanelEvents();
+  wireEquityPanelEvents();
   wireDealRoomPanelEvents();
   wireManualSnipDrag();
 }
@@ -4353,6 +4366,7 @@ function resetSensitivityAndRiskUi(): void {
   state.provisionReport = null;
   state.consolidationReport = null;
   state.cashFlowReport = null;
+  state.equityReport = null;
   state.dealRoomReport = null;
   lastSensWorkbookFileName = "";
   const sensPanel = document.getElementById("sensitivity-panel");
@@ -4422,6 +4436,12 @@ function resetSensitivityAndRiskUi(): void {
   document.getElementById("open-consolidation-btn")?.setAttribute("aria-expanded", "false");
   document.getElementById("cashflow-panel")?.classList.add("hidden");
   document.getElementById("open-cashflow-btn")?.setAttribute("aria-expanded", "false");
+  document.getElementById("equity-panel")?.classList.add("hidden");
+  document.getElementById("open-equity-btn")?.setAttribute("aria-expanded", "false");
+  const eqGrid = document.getElementById("equity-summary-grid");
+  if (eqGrid) clearChildren(eqGrid);
+  const eqTbody = document.getElementById("equity-checks-tbody");
+  if (eqTbody) clearChildren(eqTbody);
   document.getElementById("dealroom-panel")?.classList.add("hidden");
   document.getElementById("open-dealroom-btn")?.setAttribute("aria-expanded", "false");
   clearSensitivityOutputsDom();
@@ -10163,6 +10183,232 @@ function wireCashFlowPanelEvents(): void {
       }, 2000);
     } catch {
       showErrorBanner("Clipboard write blocked by browser — download Cash Flow Audit .xlsx instead.");
+    }
+  });
+}
+
+// ── v4.9.0: Interactive ASC 505 / IAS 1 Statement of Stockholders' Equity & Share Count Audit Drawer (ZERO innerHTML!) ──
+function recomputeAndRenderEquityPanel(): void {
+  if (!state.pdfModel && !state.xlsxModel) return;
+  const matDollars = Number(state.materialityMicro) / Number(DECIMAL_SCALE);
+  const report = runEquityAudit(
+    { xlsxModel: state.xlsxModel ?? undefined, pdfModel: state.pdfModel ?? undefined },
+    { materiality: state.materialityMicro > 0n ? matDollars : undefined },
+  );
+  state.equityReport = report;
+
+  const summaryEl = document.getElementById("equity-summary");
+  const grid = document.getElementById("equity-summary-grid");
+  const tbody = document.getElementById("equity-checks-tbody");
+  const expBtn = document.getElementById("equity-export-xlsx-btn") as HTMLButtonElement | null;
+  const copyBtn = document.getElementById("equity-copy-md-btn") as HTMLButtonElement | null;
+  if (expBtn) expBtn.disabled = report.overallStatus === "INCOMPLETE";
+  if (copyBtn) copyBtn.disabled = report.overallStatus === "INCOMPLETE";
+
+  if (summaryEl) {
+    summaryEl.textContent =
+      report.overallStatus === "INCOMPLETE"
+        ? report.warnings[0] ?? "Load an ASC 505 / IAS 1 Statement of Stockholders' Equity, Retained Earnings, Treasury Stock, or Share Count workbook."
+        : `${report.currency} · ${report.overallStatus} · ${report.metrics.standardLabel} · ${report.passCount} Pass · ${report.warningCount} Warn · ${report.failCount} Fail`;
+  }
+
+  if (grid) {
+    clearChildren(grid);
+    const sym =
+      report.currency === "EUR"
+        ? "€"
+        : report.currency === "GBP"
+          ? "£"
+          : report.currency === "JPY"
+            ? "¥"
+            : report.currency === "CHF"
+              ? "CHF "
+              : report.currency === "CAD"
+                ? "CA$"
+                : report.currency === "AUD"
+                  ? "A$"
+                  : "$";
+    const fmtM = (v?: number) => {
+      if (v === undefined) return "—";
+      const abs = Math.abs(v);
+      if (abs < 0.005) return `${sym}0.00`;
+      const sign = v < 0 ? "-" : "";
+      if (abs >= 1e9) return `${sign}${sym}${(abs / 1e9).toFixed(2)}B`;
+      if (abs >= 1e6) return `${sign}${sym}${(abs / 1e6).toFixed(2)}M`;
+      return `${sign}${sym}${abs.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+    };
+    const fmtSh = (v?: number) => {
+      if (v === undefined) return "—";
+      const abs = Math.abs(v);
+      if (abs >= 1e9) return `${(v / 1e9).toFixed(2)}B sh`;
+      if (abs >= 1e6) return `${(v / 1e6).toFixed(2)}M sh`;
+      if (abs >= 1e3) return `${(v / 1e3).toFixed(2)}K sh`;
+      return `${v.toFixed(0)} sh`;
+    };
+    const m = report.metrics;
+    const cards: Array<{ name: string; status: "PASS" | "BREACH" | "AMBIGUOUS_ROUNDING"; badge: string; lines: string[] }> = [];
+
+    if (report.checks.some((c) => c.kind === "EQ_EVAL_ERROR")) {
+      const errCount = report.checks.filter((c) => c.kind === "EQ_EVAL_ERROR").length;
+      cards.push({
+        name: "Formula Evaluation Errors",
+        status: "BREACH",
+        badge: "BREAK",
+        lines: [`${errCount} cell(s) evaluated to Excel error — sign-off halted.`],
+      });
+    }
+    const matChecks = report.checks.filter((c) => c.kind === "EQ_HORIZONTAL_PROOF" || c.kind === "EQ_VERTICAL_ROLLFORWARD_PROOF");
+    if (matChecks.length > 0 || m.hasEquityMatrix) {
+      const fail = matChecks.some((c) => c.status === "FAIL");
+      const warn = !fail && matChecks.some((c) => c.status === "WARNING");
+      cards.push({
+        name: "Stockholders' Equity Matrix & Rollforwards",
+        status: fail ? "BREACH" : warn ? "AMBIGUOUS_ROUNDING" : "PASS",
+        badge: fail ? "BREAK" : warn ? "REVIEW" : "TIED",
+        lines: [
+          `Ending Total Equity: ${fmtM(m.latestEndTotalEquity)}`,
+          `Retained Earnings: ${fmtM(m.latestEndRetainedEarnings)} · Matrix Rows: ${m.matrixRowCount}`,
+        ],
+      });
+    }
+    const shChecks = report.checks.filter((c) => c.kind === "EQ_SHARE_COUNT_PROOF");
+    if (shChecks.length > 0 || m.latestEndSharesOutstanding !== undefined) {
+      const fail = shChecks.some((c) => c.status === "FAIL");
+      const warn = !fail && shChecks.some((c) => c.status === "WARNING");
+      cards.push({
+        name: "ASC 505 Share Count & Par Value",
+        status: fail ? "BREACH" : warn ? "AMBIGUOUS_ROUNDING" : "PASS",
+        badge: fail ? "BREAK" : warn ? "REVIEW" : "TIED",
+        lines: [`Ending Shares Out: ${fmtSh(m.latestEndSharesOutstanding)}`, `Periods Audited: ${m.periodCount}`],
+      });
+    }
+    const dbChecks = report.checks.filter((c) => c.kind === "EQ_DIVIDEND_BUYBACK_PROOF");
+    if (dbChecks.length > 0 || m.latestEndTreasuryStock !== undefined) {
+      const fail = dbChecks.some((c) => c.status === "FAIL");
+      const warn = !fail && dbChecks.some((c) => c.status === "WARNING");
+      cards.push({
+        name: "Treasury Stock & Capital Structure",
+        status: fail ? "BREACH" : warn ? "AMBIGUOUS_ROUNDING" : "PASS",
+        badge: fail ? "BREAK" : warn ? "REVIEW" : "TIED",
+        lines: [`Ending Treasury Stock: ${fmtM(m.latestEndTreasuryStock)}`, `Checks: ${dbChecks.length}`],
+      });
+    }
+
+    for (const c of cards) {
+      const card = el("div", `cov-card cov-${c.status}`);
+      const head = el("div", "cov-card-head");
+      head.appendChild(el("span", "cov-name", c.name));
+      const pillClass =
+        c.status === "BREACH"
+          ? "sev-pill sev-pill-RED"
+          : c.status === "AMBIGUOUS_ROUNDING"
+            ? "sev-pill sev-pill-AMBER"
+            : "sev-pill sev-pill-GREEN";
+      head.appendChild(el("span", pillClass, c.badge));
+      card.appendChild(head);
+      for (const l of c.lines) card.appendChild(el("div", "cov-detail mono-sm", l));
+      grid.appendChild(card);
+    }
+    for (const w of report.warnings) grid.appendChild(el("div", "rollover-item", `⚠ ${w}`));
+  }
+
+  if (tbody) {
+    clearChildren(tbody);
+    if (report.checks.length === 0) {
+      const tr = el("tr");
+      const td = el("td", "mono-sm", "No ASC 505 / IAS 1 Stockholders' Equity checks triggered for this workbook.");
+      td.colSpan = 6;
+      tr.appendChild(td);
+      tbody.appendChild(tr);
+      return;
+    }
+    for (const c of report.checks) {
+      const tr = el("tr");
+      tr.appendChild(el("td", "mono-sm", c.id));
+      const tdTitle = el("td");
+      tdTitle.appendChild(el("div", "strong", c.title));
+      tdTitle.appendChild(el("div", "mono-sm muted", c.detail));
+      tr.appendChild(tdTitle);
+      tr.appendChild(el("td", "mono-sm", c.formattedExpected ?? "—"));
+      tr.appendChild(el("td", "mono-sm", c.formattedActual ?? "—"));
+      const tdRefs = el("td", "mono-sm");
+      if (c.refs.length === 0) {
+        tdRefs.textContent = "—";
+      } else {
+        for (const r of c.refs) {
+          const btn = el("button", "mini-btn", `${r.sheet}!${r.address}`);
+          btn.type = "button";
+          btn.addEventListener("click", () => jumpToWorkbookCell(r.sheet, r.address));
+          tdRefs.appendChild(btn);
+        }
+      }
+      tr.appendChild(tdRefs);
+      const tdStatus = el("td");
+      const pillCls =
+        c.status === "FAIL"
+          ? "sev-pill sev-pill-RED"
+          : c.status === "WARNING"
+            ? "sev-pill sev-pill-AMBER"
+            : "sev-pill sev-pill-GREEN";
+      tdStatus.appendChild(el("span", pillCls, c.status));
+      tr.appendChild(tdStatus);
+      tbody.appendChild(tr);
+    }
+  }
+}
+
+function wireEquityPanelEvents(): void {
+  const openBtn = document.getElementById("open-equity-btn");
+  const closeBtn = document.getElementById("close-equity-btn");
+  const panel = document.getElementById("equity-panel");
+  const exportXlsxBtn = document.getElementById("equity-export-xlsx-btn");
+  const copyMdBtn = document.getElementById("equity-copy-md-btn");
+  let copyTimer: ReturnType<typeof setTimeout> | null = null;
+
+  openBtn?.addEventListener("click", () => {
+    if (!panel || (!state.pdfModel && !state.xlsxModel)) return;
+    if (!panel.classList.contains("hidden")) {
+      panel.classList.add("hidden");
+      openBtn.setAttribute("aria-expanded", "false");
+      return;
+    }
+    panel.classList.remove("hidden");
+    openBtn.setAttribute("aria-expanded", "true");
+    recomputeAndRenderEquityPanel();
+    panel.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  });
+  closeBtn?.addEventListener("click", () => {
+    panel?.classList.add("hidden");
+    openBtn?.setAttribute("aria-expanded", "false");
+  });
+  exportXlsxBtn?.addEventListener("click", () => {
+    if (!state.equityReport) recomputeAndRenderEquityPanel();
+    if (!state.equityReport || state.equityReport.overallStatus === "INCOMPLETE") return;
+    try {
+      const bytes = exportEquityAuditXlsx(state.equityReport, state.engagement);
+      const base = state.equityReport.sourceName.replace(/[^A-Za-z0-9._-]+/g, "_").slice(0, 48);
+      triggerDownload(
+        bytes,
+        `Crossfoot_Equity_ASC505_${base}.xlsx`,
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      );
+    } catch (err) {
+      showErrorBanner(`Equity Audit .xlsx export failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  });
+  copyMdBtn?.addEventListener("click", async () => {
+    if (!state.equityReport) recomputeAndRenderEquityPanel();
+    if (!state.equityReport || state.equityReport.overallStatus === "INCOMPLETE") return;
+    const md = buildEquityAuditMemoMarkdown(state.equityReport, state.engagement).replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, "?");
+    try {
+      await navigator.clipboard.writeText(md);
+      copyMdBtn.textContent = "Copied Memo ✓";
+      if (copyTimer) clearTimeout(copyTimer);
+      copyTimer = setTimeout(() => {
+        copyMdBtn.textContent = "Copy Equity Memo";
+      }, 2000);
+    } catch {
+      showErrorBanner("Clipboard write blocked by browser — download Equity Audit .xlsx instead.");
     }
   });
 }

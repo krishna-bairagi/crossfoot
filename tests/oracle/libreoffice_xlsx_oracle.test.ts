@@ -720,6 +720,17 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
             ["IMLN_1_1I_RE", { formula: '=IMREAL(IMLN("1+i"))' }],
             ["IMSIN_2_1I_RE", { formula: '=IMREAL(IMSIN("2+i"))' }],
             ["IMCOS_0_1I_RE", { formula: '=IMREAL(IMCOS("0+i"))' }],
+            // v4.9.0 (615 CANONICAL FNS -> 620/620 LIVE CALC ROWS!!): +10 Non-Duplicate Live LibreOffice Calc rows (Bessel, Convert, Workday/Networkdays, XNPV/XIRR, Accrint)!
+            ["BESSELI_2_2", { formula: "=BESSELI(2,2)" }],
+            ["BESSELJ_3_1", { formula: "=BESSELJ(3,1)" }],
+            ["BESSELK_2_0", { formula: "=BESSELK(2,0)" }],
+            ["BESSELY_35_2", { formula: "=BESSELY(3.5,2)" }],
+            ["CONVERT_LBM_KG", { formula: '=CONVERT(5,"lbm","kg")' }],
+            ["NETWORKDAYS_MAR", { formula: "=NETWORKDAYS(DATE(2025,3,3),DATE(2025,3,14))" }],
+            ["WORKDAY_JUN_15", { formula: "=WORKDAY(DATE(2025,6,2),15)" }],
+            ["XNPV_8PCT", { formula: "=XNPV(0.08,Data!E2:E5,Data!F2:F5)" }],
+            ["XIRR_NEG_3CF", { formula: "=XIRR(Data!E2:E4,Data!F2:F4)" }],
+            ["ACCRINT_8PCT_MAY", { formula: "=ACCRINT(DATE(2025,1,1),DATE(2025,7,1),DATE(2025,5,1),0.08,1000,2,0)" }],
           ],
         },
       ]);
@@ -1398,6 +1409,17 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
         609: Math.log(Math.SQRT2), // IMREAL(IMLN("1+i"))
         610: Math.sin(2) * Math.cosh(1), // IMREAL(IMSIN("2+i"))
         611: Math.cosh(1), // IMREAL(IMCOS("0+i"))
+        // v4.9.0 (615 CANONICAL FNS! 610 -> 620 LIVE CALC ROWS!)
+        612: 0.6889484476987374, // BESSELI(2, 2)
+        613: 0.3390589585259365, // BESSELJ(3, 1)
+        614: 0.11389387274953355, // BESSELK(2, 0)
+        615: 0.04537143772918045, // BESSELY(3.5, 2)
+        616: 2.26796185, // CONVERT(5, "lbm", "kg")
+        617: 10, // NETWORKDAYS(2025-03-03 Mon, 2025-03-14 Fri) = 10 business days
+        618: 45831, // WORKDAY(2025-06-02 Mon, 15) = 2025-06-23 Mon (serial 45831)
+        619: 429.3138649197177, // XNPV(0.08, Data!E2:E5, Data!F2:F5)
+        620: -0.2382466005965741, // XIRR(Data!E2:E4, Data!F2:F4) — genuinely distinct negative-IRR cash-flow stream (RT39-13!)
+        621: 26.666666666666664, // ACCRINT(2025-01-01, 2025-07-01, 2025-05-01, 8%, 1000, 2, 0) = 1000*0.08*(120/360)
       };
 
       const parsedLocal = await parseXlsxBytes(rawBytes, "local.xlsx");
@@ -1453,7 +1475,7 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
         expect(existsSync(loOutPath)).toBe(true);
         const parsedLo = await parseXlsxBytes(new Uint8Array(readFileSync(loOutPath)), "lo_recalc.xlsx");
         const modelSheet = parsedLo.sheets.find((s) => s.name === "Model")!;
-        // Verify EVERY SINGLE ONE of the 590 oracle rows (B2..B591) against REAL LibreOffice Calc!
+        // Verify EVERY SINGLE ONE of the 620 oracle rows (B2..B621) against REAL LibreOffice Calc!
         for (const rowStr of Object.keys(expectedByRow)) {
           const r = Number(rowStr);
           const cell = modelSheet.cells.get(`B${r}`)!;

@@ -36,6 +36,7 @@ import {
   type ProvisionAuditReport,
   type ConsolidationAuditReport,
   type CashFlowAuditReport,
+  type EquityAuditReport,
   type SaasCohortAuditReport,
   type EngagementMetadata,
   type ForensicAuditReport,
@@ -525,11 +526,13 @@ export function buildCleanXlsxBytes(sheets: SimpleSheetInput[]): Uint8Array {
 
   files["xl/styles.xml"] = TEXT_ENCODER.encode(`<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
-  <numFmts count="4">
+  <numFmts count="6">
     <numFmt numFmtId="164" formatCode="$#,##0;($#,##0);&quot;-&quot;"/>
     <numFmt numFmtId="165" formatCode="0.0%"/>
     <numFmt numFmtId="166" formatCode="0.00%"/>
     <numFmt numFmtId="167" formatCode="#,##0.00;(#,##0.00);&quot;-&quot;"/>
+    <numFmt numFmtId="168" formatCode="$#,##0.0000;($#,##0.0000);&quot;-&quot;"/>
+    <numFmt numFmtId="169" formatCode="$#,##0.00;($#,##0.00);&quot;-&quot;"/>
   </numFmts>
   <fonts count="2">
     <font><sz val="11"/><name val="Calibri"/></font>
@@ -541,13 +544,15 @@ export function buildCleanXlsxBytes(sheets: SimpleSheetInput[]): Uint8Array {
   </fills>
   <borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders>
   <cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>
-  <cellXfs count="6">
+  <cellXfs count="8">
     <xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>
     <xf numFmtId="164" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/>
     <xf numFmtId="165" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/>
     <xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1"/>
     <xf numFmtId="166" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/>
     <xf numFmtId="167" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/>
+    <xf numFmtId="168" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/>
+    <xf numFmtId="169" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/>
   </cellXfs>
 </styleSheet>`);
 
@@ -3454,8 +3459,10 @@ export function exportConsolidationAuditXlsx(
   // RT37-17: Format USD with `$#,##0` ONLY when the specific row's currency is USD (never format EUR/GBP rows with `$`)!
   const numCell = (v?: number, rowCcy = report.currency) =>
     v !== undefined
-      ? rowCcy === "USD" && Math.abs(v - Math.round(v)) < 1e-6
-        ? { value: v, styleIdx: 1 }
+      ? rowCcy === "USD"
+        ? Math.abs(v - Math.round(v)) < 1e-6
+          ? { value: v, styleIdx: 1 }
+          : { value: v, styleIdx: 7 }
         : { value: v, styleIdx: 5 }
       : null;
   const pctCell = (v?: number) => (v !== undefined ? { value: v, styleIdx: 4 } : null);
@@ -3626,8 +3633,10 @@ export function exportCashFlowAuditXlsx(
 
   const numCell = (v?: number, rowCcy = report.currency) =>
     v !== undefined
-      ? rowCcy === "USD" && Math.abs(v - Math.round(v)) < 1e-6
-        ? { value: v, styleIdx: 1 }
+      ? rowCcy === "USD"
+        ? Math.abs(v - Math.round(v)) < 1e-6
+          ? { value: v, styleIdx: 1 }
+          : { value: v, styleIdx: 7 }
         : { value: v, styleIdx: 5 }
       : null;
   const pctCell = (v?: number) => (v !== undefined ? { value: v, styleIdx: 4 } : null);
@@ -3700,5 +3709,150 @@ export function exportCashFlowAuditXlsx(
   return buildCleanXlsxBytes([
     { name: "_Crossfoot_CashFlow_Audit", rows: auditRows },
     { name: "_Crossfoot_CashFlow_Sched", rows: scheduleRows },
+  ]);
+}
+
+/** v4.9.0: Export ASC 505 / IAS 1 Statement of Stockholders' Equity, Retained Earnings, Treasury Stock & Share Count Audit `.xlsx` with live `=COUNTIF`! */
+export function exportEquityAuditXlsx(
+  report: EquityAuditReport,
+  engagement?: EngagementMetadata,
+): Uint8Array {
+  const clip = (s: string) => (s.length > 32000 ? `${s.slice(0, 31997)}...` : s);
+  const checkRows: SimpleSheetInput["rows"] = report.checks.map((c) => [
+    clip(c.id),
+    clip(c.kind),
+    clip(c.period ?? "—"),
+    clip(c.title),
+    clip(c.formattedExpected ?? "—"),
+    clip(c.formattedActual ?? "—"),
+    c.status,
+    clip(c.refs.map((r) => `${r.sheet}!${r.address}`).join(", ")),
+    clip(c.detail),
+  ]);
+  const lastCheckRow = 4 + checkRows.length;
+
+  const auditRows: SimpleSheetInput["rows"] = [
+    [
+      "Crossfoot ASC 505 / IAS 1 Statement of Stockholders' Equity & Share Count Audit",
+      clip(engagement?.clientName ?? report.sourceName),
+      report.metrics.standardLabel,
+      report.currency,
+      report.overallStatus,
+      report.evaluatedAtIso,
+      clip(engagement?.engagementPeriod ?? ""),
+      clip(engagement?.preparedBy ?? ""),
+      clip(engagement?.reviewer ?? ""),
+    ],
+    [
+      "Passed Checks",
+      lastCheckRow >= 5 ? { formula: `=COUNTIF(G5:G${lastCheckRow},"PASS")`, cachedValue: report.passCount } : 0,
+      "Warnings",
+      lastCheckRow >= 5 ? { formula: `=COUNTIF(G5:G${lastCheckRow},"WARNING")`, cachedValue: report.warningCount } : 0,
+      "Failed Checks",
+      lastCheckRow >= 5 ? { formula: `=COUNTIF(G5:G${lastCheckRow},"FAIL")`, cachedValue: report.failCount } : 0,
+    ],
+    [],
+    ["ID", "Kind", "Period", "Check", "Expected", "Actual", "Status", "Cells", "Detail"],
+    ...checkRows,
+    ...(report.warnings.length > 0 ? [[], ["Warnings"], ...report.warnings.map((w) => [clip(w)])] : []),
+  ];
+
+  const numCell = (v?: number, rowCcy = report.currency) =>
+    v !== undefined
+      ? rowCcy === "USD"
+        ? Math.abs(v - Math.round(v)) < 1e-6
+          ? { value: v, styleIdx: 1 }
+          : { value: v, styleIdx: 7 }
+        : { value: v, styleIdx: 5 }
+      : null;
+
+  const matrixSheetRows: SimpleSheetInput["rows"] = [
+    [
+      "ASC 505 / IAS 1 Equity Matrix Horizontal Cross-Foot Proof",
+      clip(engagement?.clientName ?? report.sourceName),
+      report.currency,
+    ],
+    [],
+    ["Sheet", "Currency", "Activity Line", "Expected Total", "Reported Total", "Variance", "Status"],
+    ...report.matrixRows.map((mr) => [
+      clip(mr.sheet),
+      mr.currency,
+      clip(mr.activityLabel),
+      numCell(mr.expectedTotal, mr.currency),
+      numCell(mr.reportedTotal, mr.currency),
+      numCell(mr.variance, mr.currency),
+      mr.status,
+    ]),
+  ];
+
+  const scheduleRows: SimpleSheetInput["rows"] = [
+    [
+      "ASC 505 / IAS 1 Retained Earnings, AOCI, Treasury Stock & Share Count Schedule",
+      clip(engagement?.clientName ?? report.sourceName),
+      report.currency,
+    ],
+    [],
+    [
+      "Sheet",
+      "Period",
+      "Currency",
+      "Beg Retained Earnings",
+      "Net Income",
+      "Dividends Declared",
+      "RE Other Adj",
+      "End Retained Earnings",
+      "Beg AOCI",
+      "Net OCI",
+      "End AOCI",
+      "Beg Treasury ($)",
+      "Share Repurchases ($)",
+      "Treasury Reissuances ($)",
+      "End Treasury ($)",
+      "Common Stock ($)",
+      "APIC ($)",
+      "End Total Equity",
+      "Par Value / Share",
+      "Shares Issued",
+      "Treasury Shares",
+      "Beg Shares Outstanding",
+      "Shares Issued (Period)",
+      "Shares Repurchased",
+      "End Shares Outstanding",
+      "Avg Repurchase Price",
+    ],
+    ...report.schedule.map((s) => [
+      clip(s.sheet),
+      clip(s.period),
+      s.currency,
+      numCell(s.begRetainedEarnings, s.currency),
+      numCell(s.netIncome, s.currency),
+      numCell(s.dividendsDeclared, s.currency),
+      numCell(s.reOtherAdj, s.currency),
+      numCell(s.endRetainedEarnings, s.currency),
+      numCell(s.begAoci, s.currency),
+      numCell(s.netOci, s.currency),
+      numCell(s.endAoci, s.currency),
+      numCell(s.begTreasuryStock, s.currency),
+      numCell(s.shareRepurchasesDollars, s.currency),
+      numCell(s.treasuryReissuancesDollars, s.currency),
+      numCell(s.endTreasuryStock, s.currency),
+      numCell(s.commonStockDollars, s.currency),
+      numCell(s.apicDollars, s.currency),
+      numCell(s.endTotalEquity, s.currency),
+      s.parValuePerShare !== undefined ? { value: s.parValuePerShare, styleIdx: 6 } : null,
+      s.sharesIssued !== undefined ? { value: s.sharesIssued, styleIdx: 5 } : null,
+      s.treasuryShares !== undefined ? { value: s.treasuryShares, styleIdx: 5 } : null,
+      s.begSharesOutstanding !== undefined ? { value: s.begSharesOutstanding, styleIdx: 5 } : null,
+      s.sharesIssuedInPeriod !== undefined ? { value: s.sharesIssuedInPeriod, styleIdx: 5 } : null,
+      s.sharesRepurchasedInPeriod !== undefined ? { value: s.sharesRepurchasedInPeriod, styleIdx: 5 } : null,
+      s.endSharesOutstanding !== undefined ? { value: s.endSharesOutstanding, styleIdx: 5 } : null,
+      s.avgRepurchasePrice !== undefined ? { value: s.avgRepurchasePrice, styleIdx: 5 } : null,
+    ]),
+  ];
+
+  return buildCleanXlsxBytes([
+    { name: "_Crossfoot_Equity_Audit", rows: auditRows },
+    { name: "_Crossfoot_Equity_Matrix", rows: matrixSheetRows },
+    { name: "_Crossfoot_Equity_Sched", rows: scheduleRows },
   ]);
 }

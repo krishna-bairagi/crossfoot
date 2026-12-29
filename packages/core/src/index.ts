@@ -35,4 +35,5 @@ export * from "./segmentAudit.ts";
 export * from "./provisionAudit.ts";
 export * from "./consolidationAudit.ts";
 export * from "./cashFlowAudit.ts";
+export * from "./equityAudit.ts";
 export * from "./dealRoom.ts";

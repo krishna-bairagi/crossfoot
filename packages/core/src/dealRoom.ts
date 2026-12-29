@@ -1,15 +1,15 @@
 /**
- * Crossfoot v4.8.0 — Unified 26-Pillar Institutional M&A / QoE & Investment Committee (IC) Deal-Room Diligence Suite!
+ * Crossfoot v4.9.0 — Unified 27-Pillar Institutional M&A / QoE & Investment Committee (IC) Deal-Room Diligence Suite!
  *
- * Orchestrates ALL 26 deterministic Crossfoot financial verification engines in a single zero-upload pass (weights sum = 100%).
- *  1. Excel Formula AST & Structural Integrity Audit (6%)
- *  2. 3-Statement Integrated Model Audit (6%)
- *  3. Institutional DCF, Enterprise Value Bridge & Multiples Valuation Audit (5%)
- *  4. LBO / Debt Schedule, PIK Interest, Cash Sweep & Revolver Audit (5%)
- *  5. M&A Purchase Price Allocation (ASC 805 PPA / Goodwill & DTL) & EPS Accretion/Dilution Audit (5%)
+ * Orchestrates ALL 27 deterministic Crossfoot financial verification engines in a single zero-upload pass (weights sum = 100%: 23×4% + 4×2% = 100%).
+ *  1. Excel Formula AST & Structural Integrity Audit (4%)
+ *  2. 3-Statement Integrated Model Audit (4%)
+ *  3. Institutional DCF, Enterprise Value Bridge & Multiples Valuation Audit (4%)
+ *  4. LBO / Debt Schedule, PIK Interest, Cash Sweep & Revolver Audit (4%)
+ *  5. M&A Purchase Price Allocation (ASC 805 PPA / Goodwill & DTL) & EPS Accretion/Dilution Audit (4%)
  *  6. ASC 842 / IFRS 16 Lease Liability & Right-of-Use (ROU) Asset Amortization Audit (4%)
- *  7. ASC 606 / IFRS 15 Revenue Recognition, Deferred Revenue, RPO & Billings Waterfall Audit (5%)
- *  8. ASC 740 / IAS 12 Income Tax Provision, ETR Rate Reconciliation, DTA/DTL & NOL Audit (5%)
+ *  7. ASC 606 / IFRS 15 Revenue Recognition, Deferred Revenue, RPO & Billings Waterfall Audit (4%)
+ *  8. ASC 740 / IAS 12 Income Tax Provision, ETR Rate Reconciliation, DTA/DTL & NOL Audit (4%)
  *  9. ASC 718 / IFRS 2 Stock-Based Compensation, Black-Scholes Fair Value & Vesting Audit (4%)
  * 10. ASC 360 / IAS 16 Fixed Assets (PP&E) & ASC 350 Intangibles Rollforward, Depreciation & Disposals Audit (4%)
  * 11. ASC 330 / IAS 2 Inventory Valuation (FIFO/LIFO/Weighted-Avg), LIFO Reserve, LCNRV & COGS Rollforward Audit (4%)
@@ -19,13 +19,16 @@
  * 15. ASC 815 / IFRS 9 Derivatives, Hedge Accounting Effectiveness (80%-125%), AOCI Rollforward & CVA/Netting Audit (4%)
  * 16. ASC 280 / IFRS 8 & ASU 2023-07 Segment Reporting, Eliminations, CODM Bridge, 75% Limit & Geographic Audit (4%)
  * 17. ASC 410/420/450/460 & IAS 37 ARO, Restructuring Reserves, Warranties & Legal Contingencies Audit (4%)
- * 18. Multi-Currency ASC 830 / IAS 21 FX Translation & Constant-Currency Attribution Audit (4%)
- * 19. SaaS ARR Waterfall, Cohort Retention (NDR/GRR) & Unit Economics Audit (4%)
- * 20. Cap Table, Option Pool, SAFE/Convertible & ASC 260 Diluted EPS Audit (4%)
- * 21. CFO Working Capital Efficiency (DSO/DIO/DPO/CCC/NWC) & FCF/SaaS KPI Benchmarks (3%)
- * 22. Exact-Interval Bank Debt Covenant Compliance Certificate (3%)
- * 23. Forensic Benford's Law, Round-Number Plug Clustering & Log-MAD Outlier Screening (2%)
- * 24. Multi-Period YoY/QoQ Financial Variance Bridge & Top Drivers (3%)
+ * 18. ASC 810 / ASC 323 & IFRS 10 Intercompany Consolidation, Dr/Cr Eliminations, NCI & Equity-Method Audit (4%)
+ * 19. ASC 230 / ASU 2016-18 / IAS 7 Statement of Cash Flows, Working Capital Bridge & Free Cash Flow Audit (4%)
+ * 20. ASC 505 / IAS 1 Statement of Stockholders' Equity Matrix, Retained Earnings, AOCI, Treasury & Share Rollforward (4%)
+ * 21. Multi-Currency ASC 830 / IAS 21 FX Translation & Constant-Currency Attribution Audit (4%)
+ * 22. SaaS ARR Waterfall, Cohort Retention (NDR/GRR) & Unit Economics Audit (4%)
+ * 23. Cap Table, Option Pool, SAFE/Convertible & ASC 260 Diluted EPS Audit (4%)
+ * 24. CFO Working Capital Efficiency (DSO/DIO/DPO/CCC/NWC) & FCF/SaaS KPI Benchmarks (2%)
+ * 25. Exact-Interval Bank Debt Covenant Compliance Certificate (2%)
+ * 26. Forensic Benford's Law, Round-Number Plug Clustering & Log-MAD Outlier Screening (2%)
+ * 27. Multi-Period YoY/QoQ Financial Variance Bridge & Top Drivers (2%)
  * (Total weights = 100%!)
  *
  * Produces:
@@ -72,6 +75,7 @@ import { runSegmentAudit, type SegmentAuditReport } from "./segmentAudit.ts";
 import { runProvisionAudit, type ProvisionAuditReport } from "./provisionAudit.ts";
 import { runConsolidationAudit, type ConsolidationAuditReport } from "./consolidationAudit.ts";
 import { runCashFlowAudit, type CashFlowAuditReport } from "./cashFlowAudit.ts";
+import { runEquityAudit, type EquityAuditReport } from "./equityAudit.ts";
 
 export type DiligencePillarId =
   | "EXCEL_AST"
@@ -93,6 +97,7 @@ export type DiligencePillarId =
   | "PROVISIONS_ASC410"
   | "CONSOLIDATION_ASC810"
   | "CASHFLOW_ASC230"
+  | "EQUITY_ASC505"
   | "FX_TRANSLATION"
   | "SAAS_COHORT"
   | "CAP_TABLE"
@@ -165,6 +170,7 @@ export interface DealRoomDiligenceReport {
   provisionAudit?: ProvisionAuditReport;
   consolidationAudit?: ConsolidationAuditReport;
   cashFlowAudit?: CashFlowAuditReport;
+  equityAudit?: EquityAuditReport;
   fx?: FxTranslationAuditReport;
   saas?: SaasCohortAuditReport;
   capTable?: CapTableAuditReport;
@@ -302,7 +308,7 @@ export function runExecutiveDiligenceSuite(
         name: "Excel Formula AST Integrity",
         status: "NOT_APPLICABLE",
         score: null,
-        weight: 5,
+        weight: 4,
         passCount: 0,
         warningCount: 0,
         failCount: 0,
@@ -325,7 +331,7 @@ export function runExecutiveDiligenceSuite(
         name: "Excel Formula AST Integrity",
         status: astStatus,
         score: astScore,
-        weight: 5,
+        weight: 4,
         passCount: verifiedFormulaCount,
         warningCount: amberAst.length + (unsupportedFormulaCount > 0 ? 1 : 0),
         failCount: redAst.length,
@@ -380,7 +386,7 @@ export function runExecutiveDiligenceSuite(
       name: "Excel Formula AST Integrity",
       status: "NOT_APPLICABLE",
       score: null,
-      weight: 5,
+      weight: 4,
       passCount: 0,
       warningCount: 0,
       failCount: 0,
@@ -404,7 +410,7 @@ export function runExecutiveDiligenceSuite(
         name: "3-Statement Model Audit",
         status: maStatus,
         score: maScore,
-        weight: 5,
+        weight: 4,
         passCount: modelAudit.passCount,
         warningCount: modelAudit.warningCount,
         failCount: modelAudit.failCount,
@@ -439,7 +445,7 @@ export function runExecutiveDiligenceSuite(
         name: "3-Statement Model Audit",
         status: "NOT_APPLICABLE",
         score: null,
-        weight: 5,
+        weight: 4,
         passCount: 0,
         warningCount: 0,
         failCount: 0,
@@ -452,7 +458,7 @@ export function runExecutiveDiligenceSuite(
       name: "3-Statement Model Audit",
       status: "NOT_APPLICABLE",
       score: null,
-      weight: 5,
+      weight: 4,
       passCount: 0,
       warningCount: 0,
       failCount: 0,
@@ -1747,7 +1753,142 @@ export function runExecutiveDiligenceSuite(
     });
   }
 
-  // ── Pillar 18: Multi-Currency ASC 830 FX & Constant-Currency Audit (Weight 4) ──
+  // ── Pillar 20: ASC 505 / IAS 1 Statement of Stockholders' Equity, Retained Earnings, Treasury & Shares Audit (Weight 4) ──
+  const equityAudit = runEquityAudit(input, { materiality: safeMateriality });
+  if (equityAudit.overallStatus !== "INCOMPLETE") {
+    for (const w of equityAudit.warnings) addWarning(w);
+    // RT39-07: Key rollforward failures by accountKey (RE / AOCI / TREASURY / SHARES) so RE, AOCI & Treasury NEVER collide!
+    const failedEqRfExpByKey = new Map<string, number>();
+    // RT39-08: Track Path A horizontal break variances per sheet & Path B share-count primary breaks per sheet+period!
+    const horizFailDiffsBySheet = new Map<string, number[]>();
+    const shareBridgeFailedBySheetPeriod = new Set<string>();
+    const sharesIssuedFailedBySheetPeriod = new Set<string>();
+    for (const c of equityAudit.checks) {
+      if (c.status !== "FAIL") continue;
+      if (c.period && c.title.includes("Rollforward Break") && c.expectedValue !== undefined) {
+        const acct = c.accountKey ?? c.kind;
+        failedEqRfExpByKey.set(`${c.sheet}\0${acct}\0${c.period}`, c.expectedValue);
+      }
+      if (c.kind === "EQ_HORIZONTAL_PROOF" && c.expectedValue !== undefined && c.actualValue !== undefined) {
+        const arr = horizFailDiffsBySheet.get(c.sheet) ?? [];
+        arr.push(Math.abs(c.actualValue - c.expectedValue));
+        horizFailDiffsBySheet.set(c.sheet, arr);
+      }
+      if (c.period && c.accountKey === "SHARES_BRIDGE") {
+        shareBridgeFailedBySheetPeriod.add(`${c.sheet}\0${c.period}`);
+      }
+      if (c.period && (c.accountKey === "SHARES_ISSUED" || c.accountKey === "SHARES_TREASURY_EXCEEDS_ISSUED")) {
+        sharesIssuedFailedBySheetPeriod.add(`${c.sheet}\0${c.period}`);
+      }
+    }
+    const eqSnapsBySheetGran = new Map<string, Array<{ sheet: string; period: string; seq: number }>>();
+    for (const s of equityAudit.schedule) {
+      const parsed = parsePureTemporalPeriod(s.period);
+      if (!parsed) continue;
+      const gk = `${s.sheet}\0${parsed.granularity}`;
+      let arr = eqSnapsBySheetGran.get(gk);
+      if (!arr) {
+        arr = [];
+        eqSnapsBySheetGran.set(gk, arr);
+      }
+      arr.push({ sheet: s.sheet, period: s.period, seq: parsed.seq });
+    }
+    const prevEqExpByNextKey = new Map<string, number>();
+    for (const [, arr] of eqSnapsBySheetGran.entries()) {
+      arr.sort((a, b) => a.seq - b.seq);
+      for (let i = 0; i < arr.length - 1; i++) {
+        if (arr[i + 1]!.seq !== arr[i]!.seq + 1) continue;
+        for (const acct of ["RE", "AOCI", "TREASURY", "SHARES"]) {
+          const expEnd = failedEqRfExpByKey.get(`${arr[i]!.sheet}\0${acct}\0${arr[i]!.period}`);
+          if (expEnd !== undefined) {
+            prevEqExpByNextKey.set(`${arr[i + 1]!.sheet}\0${acct}\0${arr[i + 1]!.period}`, expEnd);
+          }
+        }
+      }
+    }
+    const eqCascadeTol = (ref: number) => Math.max(safeMateriality ?? 0, 1, Math.abs(ref) * 1e-4);
+    const isCascadingEqDerived = (c: (typeof equityAudit.checks)[number]) => {
+      if (c.status !== "FAIL") return false;
+      // 1. Chronological Opening Carryforward Break cascading from prior period Rollforward Break of the SAME account!
+      if (c.period && c.title.includes("Opening Carryforward Break")) {
+        const acct = c.accountKey ?? c.kind;
+        const prevExp = prevEqExpByNextKey.get(`${c.sheet}\0${acct}\0${c.period}`);
+        return prevExp !== undefined && c.actualValue !== undefined && Math.abs(c.actualValue - prevExp) <= eqCascadeTol(prevExp);
+      }
+      // 2. RT39-08: Path A matrix vertical column rollforward break with variance matching a horizontal cross-foot break on the same sheet!
+      if (
+        !c.period &&
+        c.kind === "EQ_VERTICAL_ROLLFORWARD_PROOF" &&
+        c.expectedValue !== undefined &&
+        c.actualValue !== undefined
+      ) {
+        const vDiff = Math.abs(c.actualValue - c.expectedValue);
+        const hDiffs = horizFailDiffsBySheet.get(c.sheet) ?? [];
+        return hDiffs.some((hd) => Math.abs(vDiff - hd) <= eqCascadeTol(hd));
+      }
+      // 3. RT39-08: Path B Par Value Break or Share Count Bridge Break cascading from a Shares Issued failure in the same sheet+period!
+      if (c.period) {
+        const spk = `${c.sheet}\0${c.period}`;
+        if (c.accountKey === "PAR_VALUE" && (shareBridgeFailedBySheetPeriod.has(spk) || sharesIssuedFailedBySheetPeriod.has(spk))) {
+          return true;
+        }
+        if (c.accountKey === "SHARES_BRIDGE" && sharesIssuedFailedBySheetPeriod.has(spk)) {
+          return true;
+        }
+      }
+      return false;
+    };
+    const distinctEqFails = equityAudit.checks.filter((c) => c.status === "FAIL" && !isCascadingEqDerived(c));
+    const eqScore = Math.max(0, Math.round(100 - distinctEqFails.length * 24 - equityAudit.warningCount * 8));
+    pillars.push({
+      id: "EQUITY_ASC505",
+      name: "ASC 505 / IAS 1 Stockholders' Equity",
+      status: equityAudit.overallStatus,
+      score: eqScore,
+      weight: 4,
+      passCount: equityAudit.passCount,
+      warningCount: equityAudit.warningCount,
+      failCount: equityAudit.failCount,
+      headline: `${equityAudit.metrics.standardLabel} (${equityAudit.metrics.matrixRowCount} matrix rows · ${equityAudit.metrics.periodCount} periods): ${equityAudit.passCount} Pass · ${equityAudit.warningCount} Warn · ${equityAudit.failCount} Fail`,
+    });
+    for (const c of equityAudit.checks) {
+      if (c.status === "FAIL") {
+        const isDerived = isCascadingEqDerived(c);
+        const isCriticalPrimary =
+          !isDerived &&
+          (c.kind === "EQ_HORIZONTAL_PROOF" ||
+            c.kind === "EQ_VERTICAL_ROLLFORWARD_PROOF" ||
+            c.kind === "EQ_SHARE_COUNT_PROOF" ||
+            c.kind === "EQ_DIVIDEND_BUYBACK_PROOF" ||
+            c.kind === "EQ_EVAL_ERROR");
+        pushFlag(
+          "EQUITY_ASC505",
+          "ASC 505 / IAS 1 Stockholders' Equity",
+          isCriticalPrimary ? "CRITICAL" : "HIGH",
+          "RED",
+          c.title,
+          c.detail,
+          c.refs,
+        );
+      } else if (c.status === "WARNING") {
+        pushFlag("EQUITY_ASC505", "ASC 505 / IAS 1 Stockholders' Equity", "MEDIUM", "AMBER", c.title, c.detail, c.refs);
+      }
+    }
+  } else {
+    pillars.push({
+      id: "EQUITY_ASC505",
+      name: "ASC 505 / IAS 1 Stockholders' Equity",
+      status: "NOT_APPLICABLE",
+      score: null,
+      weight: 4,
+      passCount: 0,
+      warningCount: 0,
+      failCount: 0,
+      headline: "No ASC 505 / IAS 1 Statement of Stockholders' Equity, Retained Earnings, Treasury Stock, or Share Count schedule detected.",
+    });
+  }
+
+  // ── Pillar 21: Multi-Currency ASC 830 FX & Constant-Currency Audit (Weight 4) ──
   const fxMat =
     safeMateriality !== undefined
       ? safeMateriality
@@ -1807,7 +1948,7 @@ export function runExecutiveDiligenceSuite(
     });
   }
 
-  // ── Pillar 16: SaaS ARR Waterfall, NDR/GRR & Unit Economics Audit (Weight 4) ──
+  // ── Pillar 22: SaaS ARR Waterfall, NDR/GRR & Unit Economics Audit (Weight 4) ──
   const saas = runSaasCohortAudit(input, { period: opts?.period, materiality: safeMateriality });
   const saasAlertMetrics = saas.metrics.filter((m) => m.status === "ALERT");
   const saasWatchMetrics = saas.metrics.filter((m) => m.status === "WATCH");
@@ -1876,7 +2017,7 @@ export function runExecutiveDiligenceSuite(
     });
   }
 
-  // ── Pillar 17: Cap Table, Option Pool, SAFE & ASC 260 Diluted EPS (Weight 4) ──
+  // ── Pillar 23: Cap Table, Option Pool, SAFE & ASC 260 Diluted EPS (Weight 4) ──
   const capTable = runCapTableAudit(input, { materiality: safeMateriality });
   if (capTable.overallStatus !== "INCOMPLETE") {
     for (const w of capTable.warnings) addWarning(w);
@@ -1927,7 +2068,7 @@ export function runExecutiveDiligenceSuite(
     });
   }
 
-  // ── Pillar 18: CFO Working Capital & KPI Benchmarks (Weight 3) ──
+  // ── Pillar 24: CFO Working Capital & KPI Benchmarks (Weight 2) ──
   const kpis = computeWorkingCapitalAndKpis(input, { period: opts?.period });
   if (kpis.metrics.length > 0) {
     for (const w of kpis.warnings) addWarning(w);
@@ -1938,7 +2079,7 @@ export function runExecutiveDiligenceSuite(
       name: "Working Capital & CFO KPIs",
       status: kpiStatus,
       score: kpiScore,
-      weight: 3,
+      weight: 2,
       passCount: kpis.healthyCount,
       warningCount: kpis.watchCount,
       failCount: kpis.alertCount,
@@ -1958,7 +2099,7 @@ export function runExecutiveDiligenceSuite(
       name: "Working Capital & CFO KPIs",
       status: "NOT_APPLICABLE",
       score: null,
-      weight: 3,
+      weight: 2,
       passCount: 0,
       warningCount: 0,
       failCount: 0,
@@ -1966,7 +2107,7 @@ export function runExecutiveDiligenceSuite(
     });
   }
 
-  // ── Pillar 19: Bank Debt Covenant Compliance (Weight 3) ──
+  // ── Pillar 25: Bank Debt Covenant Compliance (Weight 2) ──
   const covDefs = opts?.covenants ?? DEFAULT_CREDIT_COVENANTS;
   const covenants = input.pdfModel ? evaluateDebtCovenants(input.pdfModel, { covenants: covDefs }) : undefined;
   const evaluatedCovs = covenants ? covenants.checks.filter((r) => r.status !== "INSUFFICIENT_DATA") : [];
@@ -1980,7 +2121,7 @@ export function runExecutiveDiligenceSuite(
       name: "Bank Debt Covenants",
       status: covStatus,
       score: covScore,
-      weight: 3,
+      weight: 2,
       passCount: covenants.passCount,
       warningCount: covenants.ambiguousCount,
       failCount: covenants.breachCount,
@@ -1999,7 +2140,7 @@ export function runExecutiveDiligenceSuite(
       name: "Bank Debt Covenants",
       status: "NOT_APPLICABLE",
       score: null,
-      weight: 3,
+      weight: 2,
       passCount: 0,
       warningCount: 0,
       failCount: 0,
@@ -2007,7 +2148,7 @@ export function runExecutiveDiligenceSuite(
     });
   }
 
-  // ── Pillar 20: Forensic Benford's Law & Plug Screening (Weight 2) ──
+  // ── Pillar 26: Forensic Benford's Law & Plug Screening (Weight 2) ──
   const forensics = runForensicAudit(input);
   if (forensics.sampleSize >= 10) {
     for (const w of forensics.warnings) addWarning(w);
@@ -2046,7 +2187,7 @@ export function runExecutiveDiligenceSuite(
     });
   }
 
-  // ── Pillar 21: Multi-Period Variance Bridge (Weight 3) ──
+  // ── Pillar 27: Multi-Period Variance Bridge (Weight 2) ──
   const variance = computePeriodVarianceBridge(input, {
     priorPeriod: opts?.priorPeriod,
     currentPeriod: opts?.currentPeriod,
@@ -2147,6 +2288,7 @@ export function runExecutiveDiligenceSuite(
     provisionAudit,
     consolidationAudit,
     cashFlowAudit,
+    equityAudit,
     fx,
     saas,
     capTable,
@@ -2180,7 +2322,7 @@ export function buildDealRoomMemoMarkdown(
   lines.push(``);
 
   lines.push(
-    `## 26-Pillar Diligence Scorecard`,
+    `## 27-Pillar Diligence Scorecard`,
     ``,
     `| Pillar | Status | Score | Weight | Pass | Warn | Fail | Summary |`,
     `| --- | :---: | ---: | ---: | ---: | ---: | ---: | --- |`,
