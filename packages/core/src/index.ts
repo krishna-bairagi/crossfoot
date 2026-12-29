@@ -21,4 +21,5 @@ export * from "./saasCohort.ts";
 export * from "./capTable.ts";
 export * from "./debtSchedule.ts";
 export * from "./mergerAudit.ts";
+export * from "./leaseAudit.ts";
 export * from "./dealRoom.ts";

@@ -33,6 +33,7 @@ import {
   buildForensicMemoMarkdown,
   buildFxAuditMemoMarkdown,
   buildKpiBenchmarkMarkdown,
+  buildLeaseAuditMemoMarkdown,
   buildMergerAuditMemoMarkdown,
   buildModelAuditMarkdown,
   buildModelDiffMarkdown,
@@ -61,6 +62,7 @@ import {
   runExecutiveDiligenceSuite,
   runForensicAudit,
   runFxTranslationAudit,
+  runLeaseAudit,
   runMergerModelAudit,
   runSaasCohortAudit,
   runThreeStatementModelAudit,
@@ -82,6 +84,7 @@ import {
   exportForensicReportXlsx,
   exportFxTranslationAuditXlsx,
   exportKpiBenchmarkXlsx,
+  exportLeaseAuditXlsx,
   exportMergerAuditXlsx,
   exportModelAuditXlsx,
   exportModelDiffXlsx,
@@ -177,6 +180,8 @@ interface ParsedCliArgs {
 
 const VALUE_FLAGS = new Set([
   "deal-structure",
+  "lease-type",
+  "payment-timing",
   "materiality",
   "materiality-bps",
   "rounding",
@@ -353,6 +358,10 @@ Usage:
   crossfoot merger <model.xlsx|csv>
     [--deal-structure <stock|asset>] [--materiality <$>] [--client <name>] [--prepared-by <init>]
     [--out-xlsx <merger.xlsx>] [--out-memo <merger.md>] [--json] [--fail-on-red]
+
+  crossfoot lease <model.xlsx|csv>
+    [--lease-type <operating|finance>] [--payment-timing <end|beginning>] [--materiality <$>]
+    [--client <name>] [--prepared-by <init>] [--out-xlsx <lease.xlsx>] [--out-memo <lease.md>] [--json] [--fail-on-red]
 
   crossfoot diligence <filing.pdf|ixbrl.htm|model.xlsx|csv> [companion.xlsx|pdf]
     [--period <label>] [--prior-period <label>] [--current-period <label>] [--materiality <$>]
@@ -797,7 +806,7 @@ export async function runCli(argv: string[]): Promise<number> {
 
   const matStr = String(flags.get("materiality") ?? "0");
   // RT23-19: Commands with decimal dollar materiality (`debt`, `captable`, `saas`, `fx`, `valuation`, `diligence`) validate materiality directly!
-  const DECIMAL_MAT_CMDS = new Set(["merger", "debt", "captable", "saas", "fx", "valuation", "diligence"]);
+  const DECIMAL_MAT_CMDS = new Set(["lease", "merger", "debt", "captable", "saas", "fx", "valuation", "diligence"]);
   let materialityMicro = 0n;
   if (!DECIMAL_MAT_CMDS.has(cmd ?? "")) {
     if (!/^\d+$/.test(matStr)) {
@@ -2128,6 +2137,118 @@ export async function runCli(argv: string[]): Promise<number> {
       console.log(safeMd);
     }
     return flags.get("fail-on-red") && (mReport.failCount > 0 || mReport.overallStatus === "INCOMPLETE") ? 2 : 0;
+  }
+
+  if (cmd === "lease") {
+    const ALLOWED_LEASE_FLAGS = new Set([
+      "lease-type",
+      "payment-timing",
+      "materiality",
+      "locale",
+      "client",
+      "period",
+      "prepared-by",
+      "reviewer",
+      "out-xlsx",
+      "out-memo",
+      "json",
+      "fail-on-red",
+    ]);
+    for (const fk of flags.keys()) {
+      if (!ALLOWED_LEASE_FLAGS.has(fk)) {
+        console.error(`Unsupported flag '--${fk}' for 'crossfoot lease'.`);
+        return 1;
+      }
+    }
+    const targetPath = positionals[0];
+    if (!targetPath || positionals.length > 1) {
+      console.error(
+        "Usage: crossfoot lease <model.xlsx|csv> [--lease-type <operating|finance>] [--payment-timing <end|beginning>] [--materiality <$>] [--out-xlsx <path>] [--out-memo <path>] [--json] [--fail-on-red]",
+      );
+      return 1;
+    }
+    let leaseType: "OPERATING" | "FINANCE" | undefined;
+    if (flags.has("lease-type")) {
+      const lt = String(flags.get("lease-type") ?? "").trim().toUpperCase();
+      if (lt !== "OPERATING" && lt !== "FINANCE") {
+        console.error(`Error: --lease-type must be 'operating' or 'finance' (got '${lt}').`);
+        return 1;
+      }
+      leaseType = lt;
+    }
+    let paymentTiming: "END" | "BEGINNING" | undefined;
+    if (flags.has("payment-timing")) {
+      const pt = String(flags.get("payment-timing") ?? "").trim().toUpperCase();
+      if (pt !== "END" && pt !== "BEGINNING") {
+        console.error(`Error: --payment-timing must be 'end' or 'beginning' (got '${pt}').`);
+        return 1;
+      }
+      paymentTiming = pt;
+    }
+    let lMat: number | undefined;
+    if (flags.has("materiality")) {
+      const mRaw = String(flags.get("materiality") ?? "").trim();
+      const mNum = Number(mRaw);
+      if (!mRaw || !Number.isFinite(mNum) || mNum < 0 || !Number.isSafeInteger(Math.round(mNum * 1_000_000))) {
+        console.error("Error: --materiality must be a non-negative finite number within safe precision bounds.");
+        return 1;
+      }
+      lMat = mNum;
+    }
+    const outXlsx = flags.get("out-xlsx");
+    const outMemo = flags.get("out-memo");
+    if (typeof outXlsx === "string") assertNotOverwritingInputs(outXlsx, [targetPath]);
+    if (typeof outMemo === "string") assertNotOverwritingInputs(outMemo, [targetPath]);
+    const lCol = findOutputPathCollision([
+      ["out-xlsx", outXlsx],
+      ["out-memo", outMemo],
+    ]);
+    if (lCol) {
+      console.error(`Error: ${lCol}`);
+      return 1;
+    }
+
+    const lower = targetPath.toLowerCase();
+    let xlsxModel: Awaited<ReturnType<typeof parseXlsxBytes>> | undefined;
+    if (lower.endsWith(".xlsx")) {
+      const b = readBoundedFile(targetPath, MAX_XLSX_BYTES, "Spreadsheet");
+      xlsxModel = await parseXlsxBytes(b, basename(targetPath));
+    } else if (lower.endsWith(".csv") || lower.endsWith(".tsv")) {
+      const b = readBoundedFile(targetPath, MAX_XLSX_BYTES, "CSV");
+      xlsxModel = await parseCsvWorkbook(new TextDecoder("utf-8", { fatal: true }).decode(b), basename(targetPath));
+    } else {
+      console.error("Error: 'crossfoot lease' requires an .xlsx, .csv, or .tsv lease schedule workbook.");
+      return 1;
+    }
+
+    const engagement = {
+      clientName: typeof flags.get("client") === "string" ? String(flags.get("client")) : undefined,
+      engagementPeriod: typeof flags.get("period") === "string" ? String(flags.get("period")) : undefined,
+      preparedBy: typeof flags.get("prepared-by") === "string" ? String(flags.get("prepared-by")) : undefined,
+      reviewer: typeof flags.get("reviewer") === "string" ? String(flags.get("reviewer")) : undefined,
+    };
+
+    const lReport = runLeaseAudit({ xlsxModel }, { materiality: lMat, leaseType, paymentTiming });
+    // RT25-26: Normalize CRLF cleanly instead of turning `\r` into `?`!
+    const safeMd = buildLeaseAuditMemoMarkdown(lReport, engagement)
+      .replace(/\r\n?/g, "\n")
+      .replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, "?");
+    if (typeof outXlsx === "string") {
+      if (lReport.overallStatus === "INCOMPLETE") {
+        console.error("WARNING: Lease audit is INCOMPLETE (0 checks); skipping empty --out-xlsx workbook write.");
+      } else {
+        writeFileSync(outXlsx, exportLeaseAuditXlsx(lReport, engagement));
+      }
+    }
+    if (typeof outMemo === "string") writeFileSync(outMemo, safeMd, "utf-8");
+
+    if (flags.get("json")) {
+      console.log(JSON.stringify(lReport, null, 2).replace(/[\x7f-\x9f]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`));
+    } else {
+      for (const w of lReport.warnings) console.error(`WARNING: ${w.replace(/[\x00-\x1f\x7f-\x9f]/g, "?")}`);
+      console.log(safeMd);
+    }
+    return flags.get("fail-on-red") && (lReport.failCount > 0 || lReport.overallStatus === "INCOMPLETE") ? 2 : 0;
   }
 
   if (cmd === "covenants") {

@@ -26,6 +26,7 @@ import {
   buildForensicMemoMarkdown,
   buildFxAuditMemoMarkdown,
   buildKpiBenchmarkMarkdown,
+  buildLeaseAuditMemoMarkdown,
   buildMergerAuditMemoMarkdown,
   buildModelAuditMarkdown,
   buildModelDiffMarkdown,
@@ -62,6 +63,7 @@ import {
   runExecutiveDiligenceSuite,
   runForensicAudit,
   runFxTranslationAudit,
+  runLeaseAudit,
   runMergerModelAudit,
   runSaasCohortAudit,
   runThreeStatementModelAudit,
@@ -80,6 +82,7 @@ import {
   type FxTranslationAuditReport,
   type IxbrlParseResult,
   type KpiBenchmarkReport,
+  type LeaseAuditReport,
   type MappingRecipe,
   type MergerAuditReport,
   type ModelDiffReport,
@@ -109,6 +112,7 @@ import {
   exportForensicReportXlsx,
   exportFxTranslationAuditXlsx,
   exportKpiBenchmarkXlsx,
+  exportLeaseAuditXlsx,
   exportMergerAuditXlsx,
   exportModelAuditXlsx,
   exportModelDiffXlsx,
@@ -228,6 +232,7 @@ interface StudioState {
   capTableReport: CapTableAuditReport | null;
   debtScheduleReport: DebtScheduleAuditReport | null;
   mergerReport: MergerAuditReport | null;
+  leaseReport: LeaseAuditReport | null;
   dealRoomReport: DealRoomDiligenceReport | null;
   activeExcelRiskKind: string | null;
   excelRiskCursor: number;
@@ -286,6 +291,7 @@ const state: StudioState = {
   capTableReport: null,
   debtScheduleReport: null,
   mergerReport: null,
+  leaseReport: null,
   dealRoomReport: null,
   activeExcelRiskKind: null,
   excelRiskCursor: 0,
@@ -1397,6 +1403,12 @@ function recomputeReportAndRender(): void {
     recomputeAndRenderMergerPanel();
   } else {
     state.mergerReport = null;
+  }
+  const leasePanel = document.getElementById("lease-panel");
+  if (leasePanel && !leasePanel.classList.contains("hidden")) {
+    recomputeAndRenderLeasePanel();
+  } else {
+    state.leaseReport = null;
   }
   const drPanel = document.getElementById("dealroom-panel");
   if (drPanel && !drPanel.classList.contains("hidden")) {
@@ -4137,6 +4149,7 @@ function wireEvents(): void {
   wireCapTablePanelEvents();
   wireDebtPanelEvents();
   wireMergerPanelEvents();
+  wireLeasePanelEvents();
   wireDealRoomPanelEvents();
   wireManualSnipDrag();
 }
@@ -4157,6 +4170,7 @@ function resetSensitivityAndRiskUi(): void {
   state.capTableReport = null;
   state.debtScheduleReport = null;
   state.mergerReport = null;
+  state.leaseReport = null;
   state.dealRoomReport = null;
   lastSensWorkbookFileName = "";
   const sensPanel = document.getElementById("sensitivity-panel");
@@ -4198,6 +4212,8 @@ function resetSensitivityAndRiskUi(): void {
   document.getElementById("open-debt-btn")?.setAttribute("aria-expanded", "false");
   document.getElementById("merger-panel")?.classList.add("hidden");
   document.getElementById("open-merger-btn")?.setAttribute("aria-expanded", "false");
+  document.getElementById("lease-panel")?.classList.add("hidden");
+  document.getElementById("open-lease-btn")?.setAttribute("aria-expanded", "false");
   document.getElementById("dealroom-panel")?.classList.add("hidden");
   document.getElementById("open-dealroom-btn")?.setAttribute("aria-expanded", "false");
   clearSensitivityOutputsDom();
@@ -6842,6 +6858,217 @@ function wireMergerPanelEvents(): void {
       }, 2000);
     } catch {
       showErrorBanner("Clipboard write blocked by browser — download M&A Audit .xlsx instead.");
+    }
+  });
+}
+
+// ── v3.5.0: Interactive ASC 842 / IFRS 16 Lease Liability & ROU Asset Audit Drawer (Round 25 Hardened — ZERO innerHTML!) ──
+function recomputeAndRenderLeasePanel(): void {
+  if (!state.pdfModel && !state.xlsxModel) return;
+  const matDollars = Number(state.materialityMicro) / Number(DECIMAL_SCALE);
+  const typeSel = document.getElementById("lease-type-select") as HTMLSelectElement | null;
+  const timingSel = document.getElementById("lease-timing-select") as HTMLSelectElement | null;
+  const leaseTypeOverride =
+    typeSel?.value === "OPERATING" || typeSel?.value === "FINANCE" ? typeSel.value : undefined;
+  const paymentTimingOverride =
+    timingSel?.value === "END" || timingSel?.value === "BEGINNING" ? timingSel.value : undefined;
+
+  const report = runLeaseAudit(
+    { xlsxModel: state.xlsxModel ?? undefined, pdfModel: state.pdfModel ?? undefined },
+    {
+      materiality: state.materialityMicro > 0n ? matDollars : undefined,
+      leaseType: leaseTypeOverride,
+      paymentTiming: paymentTimingOverride,
+    },
+  );
+  state.leaseReport = report;
+
+  const summaryEl = document.getElementById("lease-summary");
+  const grid = document.getElementById("lease-summary-grid");
+  const tbody = document.getElementById("lease-checks-tbody");
+  const expBtn = document.getElementById("lease-export-xlsx-btn") as HTMLButtonElement | null;
+  const copyBtn = document.getElementById("lease-copy-md-btn") as HTMLButtonElement | null;
+  if (expBtn) expBtn.disabled = report.overallStatus === "INCOMPLETE";
+  if (copyBtn) copyBtn.disabled = report.overallStatus === "INCOMPLETE";
+
+  if (summaryEl) {
+    summaryEl.textContent =
+      report.overallStatus === "INCOMPLETE"
+        ? report.warnings[0] ?? "Load an ASC 842 / IFRS 16 lease amortization workbook."
+        : `${report.currency} · ${report.overallStatus} · ${report.metrics.standardLabel} · ${report.passCount} Pass · ${report.warningCount} Warn · ${report.failCount} Fail`;
+  }
+
+  if (grid) {
+    clearChildren(grid);
+    const sym = report.currency === "EUR" ? "€" : report.currency === "GBP" ? "£" : "$";
+    // RT25-25: Show cents for values < 1000 and suppress negative sign when rounded to 0 (no `-$0`!)
+    const fmtM = (v?: number) => {
+      if (v === undefined) return "—";
+      const abs = Math.abs(v);
+      if (abs < 0.005) return `${sym}0.00`;
+      const sign = v < 0 ? "-" : "";
+      if (abs < 1000) return `${sign}${sym}${abs.toFixed(2)}`;
+      return `${sign}${sym}${Math.round(abs).toLocaleString("en-US")}`;
+    };
+    const m = report.metrics;
+    const cards: Array<{ name: string; status: "PASS" | "BREACH" | "AMBIGUOUS_ROUNDING"; badge: string; lines: string[] }> = [];
+    const hasDay1Err = report.checks.some((c) => c.kind === "LEASE_EVAL_ERROR" && c.period === "Day 1");
+    if (m.initialLeaseLiability !== undefined || m.initialRouAsset !== undefined || hasDay1Err) {
+      const day1Kinds = new Set(["LEASE_PV_INITIAL_LIABILITY", "ROU_ASSET_INITIAL_PROOF"]);
+      const d1Fail =
+        hasDay1Err || report.checks.some((c) => day1Kinds.has(c.kind) && c.status === "FAIL");
+      const d1Warn = !d1Fail && report.checks.some((c) => day1Kinds.has(c.kind) && c.status === "WARNING");
+      cards.push({
+        name: `Day-1 Recognition (${m.standardLabel})`,
+        status: d1Fail ? "BREACH" : d1Warn ? "AMBIGUOUS_ROUNDING" : "PASS",
+        badge: d1Fail ? "BREAK" : d1Warn ? "REVIEW" : "TIED",
+        lines: [
+          `Initial Liability: ${fmtM(m.initialLeaseLiability)}`,
+          `Initial ROU Asset: ${fmtM(m.initialRouAsset)}`,
+          `IBR / Term: ${m.discountRateIbr !== undefined ? `${(m.discountRateIbr * 100).toFixed(2)}%` : "—"} · ${m.termPeriods ?? m.periodCount} ${m.frequency.toLowerCase()}`,
+        ],
+      });
+    }
+    const hasSchedErr = report.checks.some((c) => c.kind === "LEASE_EVAL_ERROR" && c.period !== "Day 1");
+    if (m.periodCount > 0 || hasSchedErr) {
+      const schedKinds = new Set([
+        "LEASE_INTEREST_ACCRETION",
+        "LEASE_LIABILITY_ROLLFORWARD",
+        "ROU_ASSET_ROLLFORWARD",
+        "ASC842_EXPENSE_AMORTIZATION",
+        "LEASE_TERMINAL_ZERO_PROOF",
+        "SHORT_LONG_TERM_SPLIT",
+      ]);
+      const sFail =
+        hasSchedErr || report.checks.some((c) => schedKinds.has(c.kind) && c.status === "FAIL");
+      const sWarn = !sFail && report.checks.some((c) => schedKinds.has(c.kind) && c.status === "WARNING");
+      cards.push({
+        name: "Amortization & Terminal Proof",
+        status: sFail ? "BREACH" : sWarn ? "AMBIGUOUS_ROUNDING" : "PASS",
+        badge: sFail ? "BREAK" : sWarn ? "REVIEW" : "TIED",
+        lines: [
+          `Periods Audited: ${m.periodCount} (${m.paymentTiming === "BEGINNING" ? "Annuity Due" : "Ordinary Annuity"})`,
+          `Ending Liability: ${fmtM(m.endingLeaseLiability)}`,
+          `Ending ROU Asset: ${fmtM(m.endingRouAsset)}`,
+        ],
+      });
+    }
+    for (const c of cards) {
+      const card = el("div", `cov-card cov-${c.status}`);
+      const head = el("div", "cov-card-head");
+      head.appendChild(el("span", "cov-name", c.name));
+      const pillClass =
+        c.status === "BREACH"
+          ? "sev-pill sev-pill-RED"
+          : c.status === "AMBIGUOUS_ROUNDING"
+            ? "sev-pill sev-pill-AMBER"
+            : "sev-pill sev-pill-GREEN";
+      head.appendChild(el("span", pillClass, c.badge));
+      card.appendChild(head);
+      for (const l of c.lines) card.appendChild(el("div", "cov-detail mono-sm", l));
+      grid.appendChild(card);
+    }
+    for (const w of report.warnings) grid.appendChild(el("div", "rollover-item", `⚠ ${w}`));
+  }
+
+  if (tbody) {
+    clearChildren(tbody);
+    if (report.checks.length === 0) {
+      const tr = el("tr");
+      const td = el("td", "mono-sm", "No ASC 842 / IFRS 16 lease schedule checks triggered for this workbook.");
+      td.colSpan = 6;
+      tr.appendChild(td);
+      tbody.appendChild(tr);
+      return;
+    }
+    for (const c of report.checks) {
+      const tr = el("tr");
+      tr.appendChild(el("td", "mono-sm", c.id));
+      const titleTd = el("td");
+      titleTd.appendChild(el("strong", undefined, c.title));
+      titleTd.appendChild(el("div", "mono-sm", c.detail));
+      tr.appendChild(titleTd);
+      tr.appendChild(el("td", "mono-sm", c.formattedExpected ?? "—"));
+      tr.appendChild(el("td", "mono-sm", c.formattedActual ?? "—"));
+      const refsTd = el("td", "mono-sm");
+      if (c.refs.length === 0) {
+        refsTd.textContent = "—";
+      } else {
+        for (const r of c.refs) {
+          const btn = el("button", "mini-btn", `${r.sheet}!${r.address}`);
+          btn.type = "button";
+          btn.addEventListener("click", () => jumpToWorkbookCell(r.sheet, r.address));
+          refsTd.appendChild(btn);
+        }
+      }
+      tr.appendChild(refsTd);
+      const pillCls =
+        c.status === "FAIL" ? "sev-pill sev-pill-RED" : c.status === "WARNING" ? "sev-pill sev-pill-AMBER" : "sev-pill sev-pill-GREEN";
+      const stTd = el("td");
+      stTd.appendChild(el("span", pillCls, c.status));
+      tr.appendChild(stTd);
+      tbody.appendChild(tr);
+    }
+  }
+}
+
+function wireLeasePanelEvents(): void {
+  const openBtn = document.getElementById("open-lease-btn");
+  const closeBtn = document.getElementById("close-lease-btn");
+  const panel = document.getElementById("lease-panel");
+  const exportXlsxBtn = document.getElementById("lease-export-xlsx-btn");
+  const copyMdBtn = document.getElementById("lease-copy-md-btn");
+  const typeSel = document.getElementById("lease-type-select");
+  const timingSel = document.getElementById("lease-timing-select");
+  let copyTimer: ReturnType<typeof setTimeout> | null = null;
+
+  openBtn?.addEventListener("click", () => {
+    if (!panel || (!state.pdfModel && !state.xlsxModel)) return;
+    const isHidden = panel.classList.contains("hidden");
+    if (!isHidden) {
+      panel.classList.add("hidden");
+      openBtn.setAttribute("aria-expanded", "false");
+      return;
+    }
+    panel.classList.remove("hidden");
+    openBtn.setAttribute("aria-expanded", "true");
+    recomputeAndRenderLeasePanel();
+    panel.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  });
+  typeSel?.addEventListener("change", () => recomputeAndRenderLeasePanel());
+  timingSel?.addEventListener("change", () => recomputeAndRenderLeasePanel());
+  closeBtn?.addEventListener("click", () => {
+    panel?.classList.add("hidden");
+    openBtn?.setAttribute("aria-expanded", "false");
+  });
+  exportXlsxBtn?.addEventListener("click", () => {
+    if (!state.leaseReport) recomputeAndRenderLeasePanel();
+    if (!state.leaseReport || state.leaseReport.overallStatus === "INCOMPLETE") return;
+    try {
+      const bytes = exportLeaseAuditXlsx(state.leaseReport, state.engagement);
+      const base = state.leaseReport.sourceName.replace(/[^A-Za-z0-9._-]+/g, "_").slice(0, 48);
+      triggerDownload(
+        bytes,
+        `Crossfoot_LeaseASC842_${base}.xlsx`,
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      );
+    } catch (err) {
+      showErrorBanner(`Lease Audit .xlsx export failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  });
+  copyMdBtn?.addEventListener("click", async () => {
+    if (!state.leaseReport) recomputeAndRenderLeasePanel();
+    if (!state.leaseReport || state.leaseReport.overallStatus === "INCOMPLETE") return;
+    const md = buildLeaseAuditMemoMarkdown(state.leaseReport, state.engagement);
+    try {
+      await navigator.clipboard.writeText(md);
+      copyMdBtn.textContent = "Copied Memo ✓";
+      if (copyTimer) clearTimeout(copyTimer);
+      copyTimer = setTimeout(() => {
+        copyMdBtn.textContent = "Copy Lease Memo";
+      }, 2000);
+    } catch {
+      showErrorBanner("Clipboard write blocked by browser — download Lease Audit .xlsx instead.");
     }
   });
 }

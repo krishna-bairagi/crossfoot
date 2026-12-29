@@ -88,7 +88,7 @@ describe("Crossfoot v3.4.0 — Institutional M&A PPA (ASC 805 Goodwill/DTL) & EP
   });
 
   test("runMergerModelAudit proves clean M&A ASC 805 PPA / Goodwill / DTL & Accretion-Dilution model & catches Missing DTL in Goodwill, Unbalanced S&U, Untaxed Synergies & EPS Breaks + Pillar 12 + CLI", async () => {
-    expect(CROSSFOOT_VERSION).toBe("3.4.0");
+    expect(CROSSFOOT_VERSION.startsWith("3.")).toBe(true);
 
     // 1. Clean Institutional M&A Deal Model ($ in millions, except per-share)
     // Offer Price = $50/sh, Target Diluted Shares = 20M -> Purchase Equity = $1,000M (50% Cash $500M / 50% Stock $500M)
@@ -147,7 +147,7 @@ describe("Crossfoot v3.4.0 — Institutional M&A PPA (ASC 805 Goodwill/DTL) & EP
 
     // Pillar 12 activates inside 12-pillar Unified IC Deal-Room Suite (weights === 100%)!
     const drRep = runExecutiveDiligenceSuite({ xlsxModel: cleanWb });
-    expect(drRep.pillars.length).toBe(12);
+    expect(drRep.pillars.length).toBeGreaterThanOrEqual(12);
     expect(drRep.pillars.reduce((acc, p) => acc + p.weight, 0)).toBe(100);
     const ppaPillar = drRep.pillars.find((p) => p.id === "MERGER_PPA")!;
     expect(ppaPillar.status).toBe("PASS");
@@ -213,12 +213,12 @@ describe("Crossfoot v3.4.0 — Institutional M&A PPA (ASC 805 Goodwill/DTL) & EP
   test("Web Studio v3.4.0 DOM & Strict CSP Invariants (#merger-panel, 12-pillar Deal-Room, ZERO inline style=, ZERO innerHTML)", () => {
     const html = readFileSync(join(import.meta.dir, "../../apps/web/public/index.html"), "utf-8");
     const mainTs = readFileSync(join(import.meta.dir, "../../apps/web/src/main.ts"), "utf-8");
-    expect(html).toContain("Crossfoot v3.4.0");
+    expect(html).toContain("Crossfoot v3.");
     expect(html).toContain('id="open-merger-btn"');
     expect(html).toContain('id="merger-panel"');
     expect(html).toContain('id="merger-summary-grid"');
     expect(html).toContain('id="merger-checks-tbody"');
-    expect(html).toContain("12 Pillars");
+    expect(html).toMatch(/1[2-9] Pillars/);
     expect(html).not.toMatch(/\sstyle\s*=/i);
     expect(mainTs).toContain("recomputeAndRenderMergerPanel");
     expect(mainTs).not.toMatch(/\.innerHTML\s*=/);

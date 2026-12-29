@@ -619,9 +619,10 @@ function runEvaluatorAndAudits(
       }
 
       if (!cell.formula) continue;
-      // v1.7.0: Flag volatile functions (NOW/TODAY/RAND/RANDBETWEEN/OFFSET/INDIRECT) & embedded magic plugs!
+      // v1.7.0 / RT25-17: Flag volatile functions & track non-deterministic random calls to avoid false STALE_CACHED_VALUE!
+      const volatiles = findVolatileFunctionsInFormula(cell.formula);
+      const isNonDeterministicRandom = volatiles.some((v) => v === "RAND" || v === "RANDBETWEEN" || v === "RANDARRAY");
       if (!sheet.hidden) {
-        const volatiles = findVolatileFunctionsInFormula(cell.formula);
         if (volatiles.length > 0) {
           findings.push({
             id: `XLSX-${findingSeq++}`,
@@ -691,6 +692,9 @@ function runEvaluatorAndAudits(
           const evalMicro = numberToMicro(evalRes.value);
           if (cell.cachedValue === null || cell.cachedValue === undefined) {
             cell.valueMicro = evalMicro;
+            cell.staleCheckStatus = "OK";
+          } else if (isNonDeterministicRandom) {
+            // RT25-17: Preserve cachedValue & avoid false RED STALE_CACHED_VALUE on RAND/RANDBETWEEN/RANDARRAY (AMBER VOLATILE_FUNCTION already emitted!)
             cell.staleCheckStatus = "OK";
           } else if (typeof cell.cachedValue === "number") {
             const diff = Math.abs(cell.cachedValue - evalRes.value);

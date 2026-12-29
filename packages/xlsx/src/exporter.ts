@@ -22,6 +22,7 @@ import {
   type CapTableAuditReport,
   type DebtScheduleAuditReport,
   type MergerAuditReport,
+  type LeaseAuditReport,
   type SaasCohortAuditReport,
   type EngagementMetadata,
   type ForensicAuditReport,
@@ -40,10 +41,10 @@ import { unzipOoxmlBounded } from "./reader.ts";
 const TEXT_ENCODER = new TextEncoder();
 const TEXT_DECODER = new TextDecoder("utf-8");
 
-/** Escape XML special chars AND strip XML 1.0 illegal control chars (`\x00-\x08`, `\x0B`, `\x0C`, `\x0E-\x1F`) (RT-05!). */
+/** Escape XML special chars AND strip XML 1.0 illegal + C1 control chars (`\x00-\x08`, `\x0B`, `\x0C`, `\x0E-\x1F`, `\x7F-\x9F`) (RT-05 / RT25-26!). */
 function escXml(s: string): string {
   return s
-    .replace(/[\x00-\x08\x0B\x0C\x0E-\x1F\uFFFE\uFFFF]/g, "")
+    .replace(/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F-\x9F\uFFFE\uFFFF]/g, "")
     .replace(/&/g, "&amp;")
     .replace(/</g, "&lt;")
     .replace(/>/g, "&gt;")
@@ -200,6 +201,24 @@ const XLFN_FUTURE_FNS = new Set([
   "VALUETOTEXT",
   "ARRAYTOTEXT",
   "PERCENTOF",
+  "LAMBDA",
+  "ISOMITTED",
+  "MAP",
+  "REDUCE",
+  "SCAN",
+  "BYROW",
+  "BYCOL",
+  "MAKEARRAY",
+  "TRIMRANGE",
+  "REGEXTEST",
+  "REGEXEXTRACT",
+  "REGEXREPLACE",
+  "SINGLE",
+  "RANDARRAY",
+  "FORECAST.ETS",
+  "FORECAST.ETS.CONFINT",
+  "FORECAST.ETS.SEASONALITY",
+  "FORECAST.ETS.STAT",
 ]);
 const XLWS_FUTURE_FNS = new Set(["FILTER", "SORT", "UNIQUE"]);
 
@@ -259,16 +278,24 @@ export function prefixOoxmlFutureFunctions(formulaBody: string): string {
           const ident = fnMatch[1]!;
           const paren = fnMatch[2]!;
           const up = ident.toUpperCase();
-          // RT24-16: Rewrite LET(...) argument list with `_xlpm.` on bound variable declarations & references!
-          if (up === "LET") {
+          // RT25-24: Strip optional `_XLFN.` prefix so already-prefixed `_xlfn.LET`/`_xlfn.LAMBDA` still get `_xlpm.` on parameters!
+          const bareUp = up.replace(/^_XLFN\./, "");
+          // RT24-16 & v3.5.0: Rewrite LET(...) and LAMBDA(...) argument lists with `_xlpm.` on bound parameter names!
+          if (bareUp === "LET" || bareUp === "LAMBDA") {
             const openPos = i + fnMatch[0].length - 1;
             const argsAndEnd = splitTopLevelArgs(src, openPos);
-            if (argsAndEnd && argsAndEnd.args.length >= 3 && argsAndEnd.args.length % 2 === 1) {
+            const validLet = bareUp === "LET" && argsAndEnd && argsAndEnd.args.length >= 3 && argsAndEnd.args.length % 2 === 1;
+            const validLam = bareUp === "LAMBDA" && argsAndEnd && argsAndEnd.args.length >= 1;
+            if (argsAndEnd && (validLet || validLam)) {
               const scopeParams = new Set(boundParams);
               const rewrittenArgs: string[] = [];
               for (let aIdx = 0; aIdx < argsAndEnd.args.length; aIdx++) {
                 const rawArg = argsAndEnd.args[aIdx]!;
-                if (aIdx < argsAndEnd.args.length - 1 && aIdx % 2 === 0) {
+                const isParamSlot =
+                  bareUp === "LET"
+                    ? aIdx < argsAndEnd.args.length - 1 && aIdx % 2 === 0
+                    : aIdx < argsAndEnd.args.length - 1;
+                if (isParamSlot) {
                   const trimmed = rawArg.trim();
                   if (/^[A-Za-z_][A-Za-z0-9_.]*$/.test(trimmed)) {
                     const bare = trimmed.replace(/^_xlpm\./i, "");
@@ -281,10 +308,17 @@ export function prefixOoxmlFutureFunctions(formulaBody: string): string {
                   rewrittenArgs.push(rewriteScoped(rawArg, scopeParams));
                 }
               }
-              out += `_xlfn.LET(${rewrittenArgs.join(",")})`;
+              out += `_xlfn.${bareUp}(${rewrittenArgs.join(",")})`;
               i = argsAndEnd.closePos + 1;
               continue;
             }
+          }
+          // RT25-10: Prefix invoked LET/LAMBDA-bound callable identifiers (e.g. `sq(5)` -> `_xlpm.sq(5)`)!
+          const bareIdent = ident.replace(/^_xlpm\./i, "");
+          if (boundParams.has(bareIdent.toLowerCase())) {
+            out += `_xlpm.${bareIdent}${paren}`;
+            i += fnMatch[0].length;
+            continue;
           }
           if (XLFN_FUTURE_FNS.has(up)) {
             out += `_xlfn.${up}${paren}`;
@@ -300,13 +334,14 @@ export function prefixOoxmlFutureFunctions(formulaBody: string): string {
           i += fnMatch[0].length;
           continue;
         }
-        // Check bare identifier against active LET `_xlpm.` bindings (skip sheet prefixes ending with `!`)
+        // Check bare identifier against active LET/LAMBDA `_xlpm.` bindings (RT25-24: skip sheet prefixes including 3D `Sheet1:Sheet2!A1` & `Sheet1 !A1`)
         if (boundParams.size > 0) {
           const idMatch = /^([A-Za-z_][A-Za-z0-9_.]*)/.exec(src.slice(i));
           if (idMatch) {
             const word = idMatch[1]!;
-            const nextCh = src[i + word.length] ?? "";
-            if (nextCh !== "!" && boundParams.has(word.toLowerCase())) {
+            const tail = src.slice(i + word.length);
+            const isSheetRef = tail.startsWith("!") || tail.startsWith(":") || /^\s+!/.test(tail);
+            if (!isSheetRef && boundParams.has(word.toLowerCase())) {
               out += `_xlpm.${word}`;
               i += word.length;
               continue;
@@ -1848,5 +1883,115 @@ export function exportMergerAuditXlsx(
   return buildCleanXlsxBytes([
     { name: "_Crossfoot_Merger_Audit", rows: auditRows },
     { name: "_Crossfoot_PPA_Summary", rows: summaryRows },
+  ]);
+}
+
+/** v3.5.0: Export ASC 842 / IFRS 16 Lease Liability & ROU Asset Amortization Audit `.xlsx` with live `=COUNTIF` checks! */
+export function exportLeaseAuditXlsx(
+  report: LeaseAuditReport,
+  engagement?: EngagementMetadata,
+): Uint8Array {
+  const clip = (s: string) => (s.length > 32000 ? `${s.slice(0, 31997)}...` : s);
+  const checkRows: SimpleSheetInput["rows"] = report.checks.map((c) => [
+    clip(c.id),
+    clip(c.kind),
+    clip(c.period ?? "Day 1"),
+    clip(c.title),
+    clip(c.formattedExpected ?? "—"),
+    clip(c.formattedActual ?? "—"),
+    c.status,
+    clip(c.refs.map((r) => `${r.sheet}!${r.address}`).join(", ")),
+    clip(c.detail),
+  ]);
+  const lastCheckRow = 4 + checkRows.length;
+
+  const auditRows: SimpleSheetInput["rows"] = [
+    [
+      "Crossfoot ASC 842 / IFRS 16 Lease Liability & ROU Asset Audit",
+      clip(engagement?.clientName ?? report.sourceName),
+      clip(report.metrics.standardLabel),
+      report.currency,
+      report.overallStatus,
+      report.evaluatedAtIso,
+    ],
+    [
+      "Passed Checks",
+      lastCheckRow >= 5 ? { formula: `=COUNTIF(G5:G${lastCheckRow},"PASS")`, cachedValue: report.passCount } : 0,
+      "Warnings",
+      lastCheckRow >= 5 ? { formula: `=COUNTIF(G5:G${lastCheckRow},"WARNING")`, cachedValue: report.warningCount } : 0,
+      "Failed Checks",
+      lastCheckRow >= 5 ? { formula: `=COUNTIF(G5:G${lastCheckRow},"FAIL")`, cachedValue: report.failCount } : 0,
+    ],
+    [],
+    ["ID", "Kind", "Period", "Check", "Expected", "Actual", "Status", "Cells", "Detail"],
+    ...checkRows,
+    ...(report.warnings.length > 0 ? [[], ["Warnings"], ...report.warnings.map((w) => [clip(w)])] : []),
+  ];
+
+  const m = report.metrics;
+  const numCell = (v?: number) => (v !== undefined ? { value: v, styleIdx: 1 } : null);
+  const scheduleRows: SimpleSheetInput["rows"] = [
+    [
+      "ASC 842 / IFRS 16 Lease Amortization Schedule",
+      clip(engagement?.clientName ?? report.sourceName),
+      m.standardLabel,
+      report.currency,
+    ],
+    [
+      "IBR",
+      m.discountRateIbr !== undefined ? { value: m.discountRateIbr, styleIdx: 2 } : null,
+      "Term",
+      m.termPeriods ?? m.periodCount,
+      "Frequency",
+      m.frequency,
+      "Timing",
+      m.paymentTiming,
+    ],
+    [
+      "Initial Liability",
+      numCell(m.initialLeaseLiability),
+      "Initial ROU Asset",
+      numCell(m.initialRouAsset),
+      "IDC",
+      numCell(m.initialDirectCosts),
+      "Prepaid Rent",
+      numCell(m.prepaidRent),
+      "Lease Incentives",
+      numCell(m.leaseIncentives),
+    ],
+    [],
+    [
+      "Period",
+      "Beg Lease Liability",
+      "Cash Payment",
+      "Interest Accretion",
+      "End Lease Liability",
+      "Beg ROU Asset",
+      "ROU Amortization",
+      "End ROU Asset",
+      "SL Lease Expense",
+      "Total Lease Expense",
+      "Current Liability",
+      "Non-Current Liability",
+    ],
+    ...report.schedule.map((s) => [
+      clip(s.period),
+      numCell(s.beginningLiability),
+      numCell(s.cashPayment),
+      numCell(s.interestAccretion),
+      numCell(s.endingLiability),
+      numCell(s.beginningRou),
+      numCell(s.rouAmortization),
+      numCell(s.endingRou),
+      numCell(s.straightLineExpense),
+      numCell(s.totalLeaseExpense),
+      numCell(s.currentLiability),
+      numCell(s.nonCurrentLiability),
+    ]),
+  ];
+
+  return buildCleanXlsxBytes([
+    { name: "_Crossfoot_Lease_Audit", rows: auditRows },
+    { name: "_Crossfoot_Lease_Schedule", rows: scheduleRows },
   ]);
 }

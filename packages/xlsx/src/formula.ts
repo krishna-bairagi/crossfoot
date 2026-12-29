@@ -202,6 +202,12 @@ export function formulaToR1C1Signature(formula: string, curRow: number, curCol: 
 
 export type EvalScalar = number | string | boolean | null;
 
+export interface ExcelLambdaClosure {
+  params: string[];
+  body: ExprNode;
+  closureBindings?: Map<string, EvalResult>;
+}
+
 export interface EvalResult {
   status: "OK" | "UNSUPPORTED" | "ERROR";
   value?: EvalScalar;
@@ -211,6 +217,10 @@ export interface EvalResult {
   matrixErrors?: Record<string, string>;
   /** Optional dynamic cell/range reference returned by OFFSET / INDIRECT */
   refNode?: { kind: "ref"; ref: CellCoord } | { kind: "range"; start: CellCoord; end: CellCoord };
+  /** v3.5.0: First-class Excel 365 LAMBDA closure */
+  lambda?: ExcelLambdaClosure;
+  /** v3.5.0: Marks an omitted optional LAMBDA parameter for ISOMITTED() */
+  isOmitted?: boolean;
   errorCode?: string;
   reason?: string;
 }
@@ -230,6 +240,8 @@ export interface EvalContext {
   /** Internal RT23-01 recursion & circular defined-name guard */
   _activeNames?: Set<string>;
   _refDepth?: number;
+  /** RT25-02: Shared mutable evaluation step budget preventing branching LAMBDA / nested MAKEARRAY CPU DoS */
+  _evalBudget?: { steps: number; limit: number };
   /** v3.4.0: Lexical variable bindings for Excel 365 `LET(...)` */
   _letBindings?: Map<string, EvalResult>;
 }
@@ -299,7 +311,8 @@ function tokenizeFormula(src: string): { tokens: Token[]; unsupportedReason?: st
       return { tokens: [], unsupportedReason: "Unsupported quoted sheet syntax." };
     }
     if (ch === "#") {
-      const em = /^#(?:REF!|DIV\/0!|VALUE!|NAME\?|N\/A|NUM!|NULL!)/i.exec(s.slice(i));
+      // RT25-26: Include Excel 365 #CALC!, #SPILL!, #FIELD!, #UNKNOWN! error literals
+      const em = /^#(?:REF!|DIV\/0!|VALUE!|NAME\?|N\/A|NUM!|NULL!|CALC!|SPILL!|FIELD!|UNKNOWN!)/i.exec(s.slice(i));
       if (em) {
         tokens.push({ kind: "ERR", value: em[0].toUpperCase() });
         i += em[0].length;
@@ -388,6 +401,7 @@ export type ExprNode =
   | { kind: "unary"; op: "+" | "-" | "%"; arg: ExprNode }
   | { kind: "binary"; op: string; left: ExprNode; right: ExprNode }
   | { kind: "call"; fn: string; args: ExprNode[] }
+  | { kind: "invoke"; callee: ExprNode; args: ExprNode[] }
   | { kind: "empty_arg" };
 
 export function parseFormulaAst(formula: string): { ast?: ExprNode; unsupportedReason?: string } {
@@ -496,38 +510,53 @@ export function parseFormulaAst(formula: string): { ast?: ExprNode; unsupportedR
       }
       return { kind: "ref", ref: start };
     }
+    function parseArgListAfterOpenParen(): ExprNode[] {
+      const args: ExprNode[] = [];
+      if (peek().kind !== "RPAREN") {
+        while (true) {
+          // RT4-05: Support omitted optional Excel arguments like `=FV(0.05, 10, -100, , 1)`!
+          if (peek().kind === "COMMA" || peek().kind === "RPAREN") {
+            args.push({ kind: "empty_arg" });
+          } else {
+            args.push(parseComparison());
+          }
+          if (peek().kind === "COMMA") {
+            next();
+          } else {
+            break;
+          }
+        }
+      }
+      if (peek().kind !== "RPAREN") throw new Error("Missing closing ')'");
+      next();
+      return args;
+    }
+
     if (tok.kind === "IDENT") {
       next();
       if (peek().kind === "LPAREN") {
         next();
-        const args: ExprNode[] = [];
-        if (peek().kind !== "RPAREN") {
-          while (true) {
-            // RT4-05: Support omitted optional Excel arguments like `=FV(0.05, 10, -100, , 1)`!
-            if (peek().kind === "COMMA" || peek().kind === "RPAREN") {
-              args.push({ kind: "empty_arg" });
-            } else {
-              args.push(parseComparison());
-            }
-            if (peek().kind === "COMMA") {
-              next();
-            } else {
-              break;
-            }
-          }
-        }
-        if (peek().kind !== "RPAREN") throw new Error("Missing closing ')'");
-        next();
+        const args = parseArgListAfterOpenParen();
         const fnName = tok.value.replace(/^_xlfn\.(?:_xlws\.)?/i, "").toUpperCase();
-        return { kind: "call", fn: fnName, args };
+        let node: ExprNode = { kind: "call", fn: fnName, args };
+        // v3.5.0: Support chained immediate LAMBDA invocation `=LAMBDA(x, y, x+y)(3, 4)`!
+        while (peek().kind === "LPAREN") {
+          next();
+          node = { kind: "invoke", callee: node, args: parseArgListAfterOpenParen() };
+        }
+        return node;
       }
       return { kind: "name", name: tok.value };
     }
     if (tok.kind === "LPAREN") {
       next();
-      const inner = parseComparison();
+      let inner = parseComparison();
       if (peek().kind !== "RPAREN") throw new Error("Missing closing ')'");
       next();
+      while (peek().kind === "LPAREN") {
+        next();
+        inner = { kind: "invoke", callee: inner, args: parseArgListAfterOpenParen() };
+      }
       return inner;
     }
     throw new Error(`Unexpected token ${tok.kind}:${tok.value}`);
@@ -574,6 +603,9 @@ export function extractSumRanges(
       walk(node.right);
     } else if (node.kind === "unary") {
       walk(node.arg);
+    } else if (node.kind === "invoke") {
+      walk(node.callee);
+      for (const a of node.args) walk(a);
     }
   }
   walk(ast);
@@ -789,6 +821,12 @@ function getRangeMatrix(
 }
 
 export function evaluateAst(node: ExprNode, ctx: EvalContext): EvalResult {
+  // RT25-02: Shared evaluation step budget across all AST nodes & lambda invocations!
+  if (ctx._evalBudget) {
+    if (++ctx._evalBudget.steps > ctx._evalBudget.limit) {
+      return { status: "ERROR", errorCode: "#NUM!", reason: "Formula evaluation step budget exceeded." };
+    }
+  }
   switch (node.kind) {
     case "num":
       return { status: "OK", value: node.value };
@@ -869,10 +907,37 @@ export function evaluateAst(node: ExprNode, ctx: EvalContext): EvalResult {
     }
     case "call":
       return evaluateFunction(node.fn, node.args, ctx);
+    case "invoke": {
+      const calleeRes = evaluateAst(node.callee, ctx);
+      if (calleeRes.status !== "OK") return calleeRes;
+      if (!calleeRes.lambda) return { status: "ERROR", errorCode: "#VALUE!" };
+      return invokeExcelLambdaFromAstArgs(calleeRes.lambda, node.args, ctx);
+    }
   }
 }
 
 function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalResult {
+  // v3.5.0 / RT25-20: Check if `fn` is a LET-bound LAMBDA closure (only intercept when `.lambda` is bound so `LET(sum,10,sum+SUM(1,2))` works!)
+  const fnBare = fn.replace(/^_xlpm\./i, "").toLowerCase();
+  const boundFn = ctx._letBindings?.get(fnBare);
+  if (boundFn && boundFn.lambda) {
+    return invokeExcelLambdaFromAstArgs(boundFn.lambda, args, ctx);
+  }
+  // RT25-20: Also support Name Manager LAMBDA defined names (e.g. `=MY_TAX(100)`) with cycle guard!
+  if (!boundFn && ctx.resolveDefinedName && !ctx._activeNames?.has(fnBare)) {
+    const defExpr = ctx.resolveDefinedName(fn);
+    if (defExpr && /lambda\s*\(/i.test(defExpr)) {
+      const parsedDef = parseFormulaAst(defExpr);
+      if (parsedDef.ast) {
+        const nextActive = new Set(ctx._activeNames ?? []);
+        nextActive.add(fnBare);
+        const defRes = evaluateAst(parsedDef.ast, { ...ctx, _activeNames: nextActive });
+        if (defRes.status === "OK" && defRes.lambda) {
+          return invokeExcelLambdaFromAstArgs(defRes.lambda, args, { ...ctx, _activeNames: nextActive });
+        }
+      }
+    }
+  }
   const collectNums = (
     argList: ExprNode[],
     opts?: { skipHiddenRows?: boolean; skipNestedSubtotals?: boolean },
@@ -10251,6 +10316,615 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
         86_400;
       return { status: "OK", value: daySerial + frac };
     }
+    // --- v3.5.0: +22 Powerhouse Excel 365 LAMBDA/Higher-Order, Regex, Time-Series FORECAST.ETS & Math Functions (433 -> 455 — SMASHED 450+!) ---
+    // LAMBDA, ISOMITTED, MAP, REDUCE, SCAN, BYROW, BYCOL, MAKEARRAY, TRIMRANGE,
+    // REGEXTEST, REGEXEXTRACT, REGEXREPLACE, SINGLE, ASC, JIS, RAND, RANDBETWEEN, RANDARRAY,
+    // FORECAST.ETS, FORECAST.ETS.CONFINT, FORECAST.ETS.SEASONALITY, FORECAST.ETS.STAT!
+    case "LAMBDA": {
+      if (args.length < 1 || args.length > 254) return { status: "ERROR", errorCode: "#VALUE!" };
+      const params: string[] = [];
+      const seen = new Set<string>();
+      for (let i = 0; i < args.length - 1; i++) {
+        const pNode = args[i]!;
+        if (pNode.kind !== "name") return { status: "ERROR", errorCode: "#VALUE!" };
+        const cleanP = pNode.name.replace(/^_xlpm\./i, "").toLowerCase();
+        // RT25-20: Reject invalid Excel LAMBDA parameter names (cell refs like A1, >255 chars, duplicates; note `r`/`c` ARE valid in Excel 365 LAMBDA/MAKEARRAY!)
+        if (
+          !cleanP ||
+          cleanP.length > 255 ||
+          /^[a-z]{1,3}\d+$/.test(cleanP) ||
+          seen.has(cleanP)
+        ) {
+          return { status: "ERROR", errorCode: "#VALUE!" };
+        }
+        seen.add(cleanP);
+        params.push(cleanP);
+      }
+      // RT25-20: Always snapshot a Map (even empty) for strict lexical scoping (never leak caller dynamic LET bindings!)
+      const closureBindings = new Map<string, EvalResult>(ctx._letBindings ?? []);
+      return {
+        status: "OK",
+        value: null,
+        lambda: { params, body: args[args.length - 1]!, closureBindings },
+      };
+    }
+    case "ISOMITTED": {
+      if (args.length !== 1) return { status: "ERROR", errorCode: "#VALUE!" };
+      const a = args[0]!;
+      if (a.kind === "empty_arg") return { status: "OK", value: true };
+      if (a.kind === "name") {
+        const key = a.name.replace(/^_xlpm\./i, "").toLowerCase();
+        const bound = ctx._letBindings?.get(key);
+        if (bound) return { status: "OK", value: bound.isOmitted === true };
+      }
+      const ev = evaluateAst(a, ctx);
+      if (ev.status === "UNSUPPORTED") return ev;
+      return { status: "OK", value: ev.isOmitted === true };
+    }
+    case "MAP": {
+      if (args.length < 2) return { status: "ERROR", errorCode: "#VALUE!" };
+      const lamRes = evaluateAst(args[args.length - 1]!, ctx);
+      if (lamRes.status !== "OK") return lamRes;
+      if (!lamRes.lambda) return { status: "ERROR", errorCode: "#VALUE!" };
+      const arrCount = args.length - 1;
+      if (lamRes.lambda.params.length !== arrCount) return { status: "ERROR", errorCode: "#VALUE!" };
+      const mats: Array<{ matrix: EvalScalar[][]; matrixErrors?: Record<string, string> }> = [];
+      let nRows = 1;
+      let nCols = 1;
+      for (let i = 0; i < arrCount; i++) {
+        const gm = getRangeMatrix(args[i]!, ctx, { allowErrors: true });
+        if (gm.status !== "OK") return gm;
+        mats.push({ matrix: gm.matrix, matrixErrors: gm.matrixErrors });
+        nRows = Math.max(nRows, gm.matrix.length);
+        nCols = Math.max(nCols, gm.matrix[0]?.length ?? 1);
+      }
+      if (nRows * nCols > MAX_RANGE_CELLS) return { status: "UNSUPPORTED", reason: "MAP exceeds safety cell cap." };
+      const out: EvalScalar[][] = [];
+      const matrixErrors: Record<string, string> = {};
+      for (let r = 0; r < nRows; r++) {
+        const row: EvalScalar[] = [];
+        for (let c = 0; c < nCols; c++) {
+          // RT25-21: Exact index (r, c) per Excel 365 MAP (mismatched positions yield #N/A, no implicit 1->N broadcast!)
+          const vals: EvalResult[] = mats.map((m) => {
+            if (r >= m.matrix.length || c >= (m.matrix[r]?.length ?? 0)) {
+              return { status: "ERROR", errorCode: "#N/A" };
+            }
+            const err = m.matrixErrors?.[`${r},${c}`];
+            if (err) return { status: "ERROR", errorCode: err };
+            return { status: "OK", value: m.matrix[r]![c] ?? null };
+          });
+          const res = invokeExcelLambdaWithEvalArgs(lamRes.lambda, vals, ctx);
+          if (res.status === "UNSUPPORTED") return res;
+          if (res.status === "ERROR") {
+            matrixErrors[`${r},${c}`] = res.errorCode ?? "#VALUE!";
+            row.push(null);
+          } else if (isNonScalarLambdaResult(res)) {
+            // RT25-14: Nested multi-cell arrays or uninvoked lambdas inside MAP return #CALC!
+            matrixErrors[`${r},${c}`] = "#CALC!";
+            row.push(null);
+          } else {
+            row.push(res.value ?? null);
+          }
+        }
+        out.push(row);
+      }
+      return {
+        status: "OK",
+        value: out[0]?.[0] ?? null,
+        matrix: out,
+        matrixErrors: Object.keys(matrixErrors).length > 0 ? matrixErrors : undefined,
+      };
+    }
+    case "REDUCE": {
+      if (args.length !== 3) return { status: "ERROR", errorCode: "#VALUE!" };
+      const lamRes = evaluateAst(args[2]!, ctx);
+      if (lamRes.status !== "OK") return lamRes;
+      if (!lamRes.lambda || lamRes.lambda.params.length !== 2) return { status: "ERROR", errorCode: "#VALUE!" };
+      const gm = getRangeMatrix(args[1]!, ctx, { allowErrors: true });
+      if (gm.status !== "OK") return gm;
+      const omittedInit = args[0]!.kind === "empty_arg";
+      if (omittedInit && (gm.matrix.length === 0 || (gm.matrix[0]?.length ?? 0) === 0)) {
+        return { status: "ERROR", errorCode: "#CALC!" };
+      }
+      // RT25-13: Omitted initial_value seeds accumulator from element (0,0) and iterates from the 2nd element!
+      let acc: EvalResult = omittedInit
+        ? gm.matrixErrors?.["0,0"]
+          ? { status: "ERROR", errorCode: gm.matrixErrors["0,0"]! }
+          : { status: "OK", value: gm.matrix[0]![0] ?? null }
+        : evaluateAst(args[0]!, ctx);
+      if (acc.status === "UNSUPPORTED") return acc;
+      for (let r = 0; r < gm.matrix.length; r++) {
+        for (let c = 0; c < gm.matrix[r]!.length; c++) {
+          if (omittedInit && r === 0 && c === 0) continue;
+          const err = gm.matrixErrors?.[`${r},${c}`];
+          const item: EvalResult = err ? { status: "ERROR", errorCode: err } : { status: "OK", value: gm.matrix[r]![c] ?? null };
+          acc = invokeExcelLambdaWithEvalArgs(lamRes.lambda, [acc, item], ctx);
+          if (acc.status === "UNSUPPORTED") return acc;
+        }
+      }
+      return acc;
+    }
+    case "SCAN": {
+      if (args.length !== 3) return { status: "ERROR", errorCode: "#VALUE!" };
+      const lamRes = evaluateAst(args[2]!, ctx);
+      if (lamRes.status !== "OK") return lamRes;
+      if (!lamRes.lambda || lamRes.lambda.params.length !== 2) return { status: "ERROR", errorCode: "#VALUE!" };
+      const gm = getRangeMatrix(args[1]!, ctx, { allowErrors: true });
+      if (gm.status !== "OK") return gm;
+      const omittedInit = args[0]!.kind === "empty_arg";
+      if (omittedInit && (gm.matrix.length === 0 || (gm.matrix[0]?.length ?? 0) === 0)) {
+        return { status: "ERROR", errorCode: "#CALC!" };
+      }
+      // RT25-13: Omitted initial_value seeds acc & out[0][0] directly from element (0,0) without calling lambda on it!
+      let acc: EvalResult = omittedInit
+        ? gm.matrixErrors?.["0,0"]
+          ? { status: "ERROR", errorCode: gm.matrixErrors["0,0"]! }
+          : { status: "OK", value: gm.matrix[0]![0] ?? null }
+        : evaluateAst(args[0]!, ctx);
+      if (acc.status === "UNSUPPORTED") return acc;
+      const out: EvalScalar[][] = [];
+      const matrixErrors: Record<string, string> = {};
+      for (let r = 0; r < gm.matrix.length; r++) {
+        const row: EvalScalar[] = [];
+        for (let c = 0; c < gm.matrix[r]!.length; c++) {
+          if (omittedInit && r === 0 && c === 0) {
+            if (acc.status === "ERROR") {
+              matrixErrors["0,0"] = acc.errorCode ?? "#VALUE!";
+              row.push(null);
+            } else {
+              row.push(acc.value ?? null);
+            }
+            continue;
+          }
+          const err = gm.matrixErrors?.[`${r},${c}`];
+          const item: EvalResult = err ? { status: "ERROR", errorCode: err } : { status: "OK", value: gm.matrix[r]![c] ?? null };
+          acc = invokeExcelLambdaWithEvalArgs(lamRes.lambda, [acc, item], ctx);
+          if (acc.status === "UNSUPPORTED") return acc;
+          if (acc.status === "ERROR") {
+            matrixErrors[`${r},${c}`] = acc.errorCode ?? "#VALUE!";
+            row.push(null);
+          } else if (isNonScalarLambdaResult(acc)) {
+            matrixErrors[`${r},${c}`] = "#CALC!";
+            row.push(null);
+          } else {
+            row.push(acc.value ?? null);
+          }
+        }
+        out.push(row);
+      }
+      return {
+        status: "OK",
+        value: out[0]?.[0] ?? null,
+        matrix: out,
+        matrixErrors: Object.keys(matrixErrors).length > 0 ? matrixErrors : undefined,
+      };
+    }
+    case "BYROW":
+    case "BYCOL": {
+      if (args.length !== 2) return { status: "ERROR", errorCode: "#VALUE!" };
+      const lamRes = evaluateAst(args[1]!, ctx);
+      if (lamRes.status !== "OK") return lamRes;
+      if (!lamRes.lambda || lamRes.lambda.params.length !== 1) return { status: "ERROR", errorCode: "#VALUE!" };
+      const gm = getRangeMatrix(args[0]!, ctx, { allowErrors: true });
+      if (gm.status !== "OK") return gm;
+      const nRows = gm.matrix.length;
+      const nCols = gm.matrix[0]?.length ?? 0;
+      const matrixErrors: Record<string, string> = {};
+      if (fn === "BYROW") {
+        const out: EvalScalar[][] = [];
+        for (let r = 0; r < nRows; r++) {
+          const rowErrs: Record<string, string> = {};
+          if (gm.matrixErrors) {
+            for (let c = 0; c < nCols; c++) {
+              const e = gm.matrixErrors[`${r},${c}`];
+              if (e) rowErrs[`0,${c}`] = e;
+            }
+          }
+          const sliceArg: EvalResult = {
+            status: "OK",
+            value: gm.matrix[r]![0] ?? null,
+            matrix: [[...gm.matrix[r]!]],
+            matrixErrors: Object.keys(rowErrs).length > 0 ? rowErrs : undefined,
+          };
+          const res = invokeExcelLambdaWithEvalArgs(lamRes.lambda, [sliceArg], ctx);
+          if (res.status === "UNSUPPORTED") return res;
+          if (res.status === "ERROR") {
+            matrixErrors[`${r},0`] = res.errorCode ?? "#VALUE!";
+            out.push([null]);
+          } else if (isNonScalarLambdaResult(res)) {
+            return { status: "ERROR", errorCode: "#CALC!" };
+          } else {
+            out.push([res.value ?? null]);
+          }
+        }
+        return { status: "OK", value: out[0]?.[0] ?? null, matrix: out, matrixErrors: Object.keys(matrixErrors).length ? matrixErrors : undefined };
+      }
+      const outRow: EvalScalar[] = [];
+      for (let c = 0; c < nCols; c++) {
+        const colMat: EvalScalar[][] = [];
+        const colErrs: Record<string, string> = {};
+        for (let r = 0; r < nRows; r++) {
+          const e = gm.matrixErrors?.[`${r},${c}`];
+          if (e) colErrs[`${r},0`] = e;
+          colMat.push([gm.matrix[r]![c] ?? null]);
+        }
+        const sliceArg: EvalResult = {
+          status: "OK",
+          value: colMat[0]?.[0] ?? null,
+          matrix: colMat,
+          matrixErrors: Object.keys(colErrs).length > 0 ? colErrs : undefined,
+        };
+        const res = invokeExcelLambdaWithEvalArgs(lamRes.lambda, [sliceArg], ctx);
+        if (res.status === "UNSUPPORTED") return res;
+        if (res.status === "ERROR") {
+          matrixErrors[`0,${c}`] = res.errorCode ?? "#VALUE!";
+          outRow.push(null);
+        } else if (isNonScalarLambdaResult(res)) {
+          return { status: "ERROR", errorCode: "#CALC!" };
+        } else {
+          outRow.push(res.value ?? null);
+        }
+      }
+      return { status: "OK", value: outRow[0] ?? null, matrix: [outRow], matrixErrors: Object.keys(matrixErrors).length ? matrixErrors : undefined };
+    }
+    case "MAKEARRAY": {
+      if (args.length !== 3) return { status: "ERROR", errorCode: "#VALUE!" };
+      const rRes = evaluateAst(args[0]!, ctx);
+      if (rRes.status !== "OK") return rRes;
+      const cRes = evaluateAst(args[1]!, ctx);
+      if (cRes.status !== "OK") return cRes;
+      const lamRes = evaluateAst(args[2]!, ctx);
+      if (lamRes.status !== "OK") return lamRes;
+      if (!lamRes.lambda || lamRes.lambda.params.length !== 2) return { status: "ERROR", errorCode: "#VALUE!" };
+      const rows = Math.trunc(toArithNum(rRes.value));
+      const cols = Math.trunc(toArithNum(cRes.value));
+      if (Number.isNaN(rows) || Number.isNaN(cols) || rows < 1 || cols < 1) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (rows * cols > MAX_RANGE_CELLS) return { status: "UNSUPPORTED", reason: `MAKEARRAY(${rows}x${cols}) exceeds cap.` };
+      const out: EvalScalar[][] = [];
+      const matrixErrors: Record<string, string> = {};
+      for (let r = 1; r <= rows; r++) {
+        const row: EvalScalar[] = [];
+        for (let c = 1; c <= cols; c++) {
+          const res = invokeExcelLambdaWithEvalArgs(
+            lamRes.lambda,
+            [
+              { status: "OK", value: r },
+              { status: "OK", value: c },
+            ],
+            ctx,
+          );
+          if (res.status === "UNSUPPORTED") return res;
+          if (res.status === "ERROR") {
+            matrixErrors[`${r - 1},${c - 1}`] = res.errorCode ?? "#VALUE!";
+            row.push(null);
+          } else if (isNonScalarLambdaResult(res)) {
+            matrixErrors[`${r - 1},${c - 1}`] = "#CALC!";
+            row.push(null);
+          } else {
+            row.push(res.value ?? null);
+          }
+        }
+        out.push(row);
+      }
+      return { status: "OK", value: out[0]![0]!, matrix: out, matrixErrors: Object.keys(matrixErrors).length ? matrixErrors : undefined };
+    }
+    case "TRIMRANGE": {
+      if (args.length < 1 || args.length > 3) return { status: "ERROR", errorCode: "#VALUE!" };
+      const gm = getRangeMatrix(args[0]!, ctx, { allowErrors: true });
+      if (gm.status !== "OK") return gm;
+      let trimRows = 3; // 0=none, 1=leading, 2=trailing, 3=both
+      let trimCols = 3;
+      if (args[1] && args[1].kind !== "empty_arg") {
+        const tr = evaluateAst(args[1]!, ctx);
+        if (tr.status !== "OK") return tr;
+        const n = Math.trunc(toArithNum(tr.value));
+        if (Number.isNaN(n) || n < 0 || n > 3) return { status: "ERROR", errorCode: "#VALUE!" };
+        trimRows = n;
+      }
+      if (args[2] && args[2].kind !== "empty_arg") {
+        const tc = evaluateAst(args[2]!, ctx);
+        if (tc.status !== "OK") return tc;
+        const n = Math.trunc(toArithNum(tc.value));
+        if (Number.isNaN(n) || n < 0 || n > 3) return { status: "ERROR", errorCode: "#VALUE!" };
+        trimCols = n;
+      }
+      const nRows = gm.matrix.length;
+      const nCols = gm.matrix[0]?.length ?? 0;
+      const isCellBlank = (r: number, c: number) =>
+        !gm.matrixErrors?.[`${r},${c}`] && (gm.matrix[r]![c] === null || gm.matrix[r]![c] === undefined || gm.matrix[r]![c] === "");
+      let r1 = 0;
+      let r2 = nRows - 1;
+      let c1 = 0;
+      let c2 = nCols - 1;
+      if (trimRows === 1 || trimRows === 3) {
+        while (r1 <= r2 && Array.from({ length: nCols }, (_, c) => c).every((c) => isCellBlank(r1, c))) r1++;
+      }
+      if (trimRows === 2 || trimRows === 3) {
+        while (r2 >= r1 && Array.from({ length: nCols }, (_, c) => c).every((c) => isCellBlank(r2, c))) r2--;
+      }
+      if (trimCols === 1 || trimCols === 3) {
+        while (c1 <= c2 && Array.from({ length: r2 - r1 + 1 }, (_, i) => r1 + i).every((r) => isCellBlank(r, c1))) c1++;
+      }
+      if (trimCols === 2 || trimCols === 3) {
+        while (c2 >= c1 && Array.from({ length: r2 - r1 + 1 }, (_, i) => r1 + i).every((r) => isCellBlank(r, c2))) c2--;
+      }
+      if (r1 > r2 || c1 > c2) return { status: "ERROR", errorCode: "#CALC!" };
+      const out: EvalScalar[][] = [];
+      const matrixErrors: Record<string, string> = {};
+      for (let r = r1; r <= r2; r++) {
+        out.push(gm.matrix[r]!.slice(c1, c2 + 1));
+        if (gm.matrixErrors) {
+          for (let c = c1; c <= c2; c++) {
+            const e = gm.matrixErrors[`${r},${c}`];
+            if (e) matrixErrors[`${r - r1},${c - c1}`] = e;
+          }
+        }
+      }
+      return { status: "OK", value: out[0]![0]!, matrix: out, matrixErrors: Object.keys(matrixErrors).length ? matrixErrors : undefined };
+    }
+    case "REGEXTEST": {
+      if (args.length < 2 || args.length > 3) return { status: "ERROR", errorCode: "#VALUE!" };
+      const tRes = evaluateAst(args[0]!, ctx);
+      if (tRes.status !== "OK") return tRes;
+      const pRes = evaluateAst(args[1]!, ctx);
+      if (pRes.status !== "OK") return pRes;
+      let caseInsensitive = false;
+      if (args[2] && args[2].kind !== "empty_arg") {
+        const cr = evaluateAst(args[2]!, ctx);
+        if (cr.status !== "OK") return cr;
+        const n = Math.trunc(toArithNum(cr.value));
+        if (Number.isNaN(n) || (n !== 0 && n !== 1)) return { status: "ERROR", errorCode: "#VALUE!" };
+        caseInsensitive = n === 1;
+      }
+      const text = toExcelText(tRes.value);
+      const pat = toExcelText(pRes.value);
+      // RT25-01: Bounded text/pattern lengths + static ReDoS nested-quantifier guard!
+      if (pat.length > 512 || text.length > 10_000 || isUnsafeRegexPattern(pat)) {
+        return { status: "ERROR", errorCode: "#VALUE!" };
+      }
+      try {
+        const re = new RegExp(pat, caseInsensitive ? "iu" : "u");
+        return { status: "OK", value: re.test(text) };
+      } catch {
+        return { status: "ERROR", errorCode: "#VALUE!" };
+      }
+    }
+    case "REGEXEXTRACT": {
+      if (args.length < 2 || args.length > 4) return { status: "ERROR", errorCode: "#VALUE!" };
+      const tRes = evaluateAst(args[0]!, ctx);
+      if (tRes.status !== "OK") return tRes;
+      const pRes = evaluateAst(args[1]!, ctx);
+      if (pRes.status !== "OK") return pRes;
+      let returnMode = 0; // 0=first match, 1=all matches, 2=capture groups of first match
+      if (args[2] && args[2].kind !== "empty_arg") {
+        const rm = evaluateAst(args[2]!, ctx);
+        if (rm.status !== "OK") return rm;
+        const n = Math.trunc(toArithNum(rm.value));
+        if (Number.isNaN(n) || n < 0 || n > 2) return { status: "ERROR", errorCode: "#VALUE!" };
+        returnMode = n;
+      }
+      let caseInsensitive = false;
+      if (args[3] && args[3].kind !== "empty_arg") {
+        const cr = evaluateAst(args[3]!, ctx);
+        if (cr.status !== "OK") return cr;
+        const n = Math.trunc(toArithNum(cr.value));
+        if (Number.isNaN(n) || (n !== 0 && n !== 1)) return { status: "ERROR", errorCode: "#VALUE!" };
+        caseInsensitive = n === 1;
+      }
+      const text = toExcelText(tRes.value);
+      const pat = toExcelText(pRes.value);
+      if (pat.length > 512 || text.length > 10_000 || isUnsafeRegexPattern(pat)) {
+        return { status: "ERROR", errorCode: "#VALUE!" };
+      }
+      try {
+        if (returnMode === 1) {
+          const re = new RegExp(pat, caseInsensitive ? "giu" : "gu");
+          const matches: EvalScalar[] = [];
+          let m: RegExpExecArray | null;
+          while ((m = re.exec(text)) !== null) {
+            matches.push(m[0]!);
+            if (matches.length >= 10_000) break;
+            if (m[0]!.length === 0) re.lastIndex++;
+          }
+          if (matches.length === 0) return { status: "ERROR", errorCode: "#N/A" };
+          return { status: "OK", value: matches[0]!, matrix: [matches] };
+        }
+        const re = new RegExp(pat, caseInsensitive ? "iu" : "u");
+        const m = re.exec(text);
+        if (!m) return { status: "ERROR", errorCode: "#N/A" };
+        if (returnMode === 2) {
+          const groups: EvalScalar[] = m.slice(1).map((g) => g ?? "");
+          if (groups.length === 0) return { status: "ERROR", errorCode: "#N/A" };
+          return { status: "OK", value: groups[0]!, matrix: [groups] };
+        }
+        return { status: "OK", value: m[0]! };
+      } catch {
+        return { status: "ERROR", errorCode: "#VALUE!" };
+      }
+    }
+    case "REGEXREPLACE": {
+      if (args.length < 3 || args.length > 5) return { status: "ERROR", errorCode: "#VALUE!" };
+      const tRes = evaluateAst(args[0]!, ctx);
+      if (tRes.status !== "OK") return tRes;
+      const pRes = evaluateAst(args[1]!, ctx);
+      if (pRes.status !== "OK") return pRes;
+      const rRes = evaluateAst(args[2]!, ctx);
+      if (rRes.status !== "OK") return rRes;
+      let occurrence = 0; // 0 = all, >0 = nth, <0 = nth from end
+      if (args[3] && args[3].kind !== "empty_arg") {
+        const or = evaluateAst(args[3]!, ctx);
+        if (or.status !== "OK") return or;
+        const n = Math.trunc(toArithNum(or.value));
+        if (Number.isNaN(n)) return { status: "ERROR", errorCode: "#VALUE!" };
+        occurrence = n;
+      }
+      let caseInsensitive = false;
+      if (args[4] && args[4].kind !== "empty_arg") {
+        const cr = evaluateAst(args[4]!, ctx);
+        if (cr.status !== "OK") return cr;
+        const n = Math.trunc(toArithNum(cr.value));
+        if (Number.isNaN(n) || (n !== 0 && n !== 1)) return { status: "ERROR", errorCode: "#VALUE!" };
+        caseInsensitive = n === 1;
+      }
+      const text = toExcelText(tRes.value);
+      const pat = toExcelText(pRes.value);
+      const repl = toExcelText(rRes.value);
+      // RT25-01, RT25-15, RT25-23: Bounded lengths, ReDoS guard, single bounded exec() pass preserving lookarounds/anchors & $0/$1 expansion!
+      if (pat.length > 512 || text.length > 10_000 || repl.length > 2_000 || isUnsafeRegexPattern(pat)) {
+        return { status: "ERROR", errorCode: "#VALUE!" };
+      }
+      try {
+        const re = new RegExp(pat, caseInsensitive ? "giu" : "gu");
+        const matches: Array<{ index: number; len: number; groups: string[] }> = [];
+        let m: RegExpExecArray | null;
+        while ((m = re.exec(text)) !== null) {
+          matches.push({ index: m.index, len: m[0]!.length, groups: Array.from(m, (g) => g ?? "") });
+          if (occurrence > 0 && matches.length >= occurrence) break;
+          if (matches.length >= 10_000) return { status: "ERROR", errorCode: "#VALUE!" };
+          if (m[0]!.length === 0) re.lastIndex++;
+        }
+        if (matches.length === 0) return { status: "OK", value: text };
+        const expandExcelRepl = (groups: string[]): string =>
+          repl.replace(/\$(?:\$|0|[1-9]\d?)/g, (tok) => {
+            if (tok === "$$") return "$";
+            const idx = Number(tok.slice(1));
+            return idx < groups.length ? (groups[idx] ?? "") : "";
+          });
+        if (occurrence === 0) {
+          let out = "";
+          let cursor = 0;
+          for (const hit of matches) {
+            out += text.slice(cursor, hit.index) + expandExcelRepl(hit.groups);
+            if (out.length > 32_767) return { status: "ERROR", errorCode: "#VALUE!" };
+            cursor = hit.index + hit.len;
+          }
+          out += text.slice(cursor);
+          return out.length > 32_767 ? { status: "ERROR", errorCode: "#VALUE!" } : { status: "OK", value: out };
+        }
+        const targetIdx = occurrence > 0 ? occurrence - 1 : matches.length + occurrence;
+        if (targetIdx < 0 || targetIdx >= matches.length) return { status: "OK", value: text };
+        const hit = matches[targetIdx]!;
+        const out = text.slice(0, hit.index) + expandExcelRepl(hit.groups) + text.slice(hit.index + hit.len);
+        return out.length > 32_767 ? { status: "ERROR", errorCode: "#VALUE!" } : { status: "OK", value: out };
+      } catch {
+        return { status: "ERROR", errorCode: "#VALUE!" };
+      }
+    }
+    case "SINGLE": {
+      if (args.length !== 1) return { status: "ERROR", errorCode: "#VALUE!" };
+      // RT25-21: Proper implicit intersection using ctx.currentRow/ctx.currentCol with allowErrors: true!
+      const refNode = resolveAstToRefNode(args[0]!, ctx, ctx._refDepth);
+      if (refNode && refNode.kind === "range") {
+        const sh = refNode.start.sheet ?? refNode.end.sheet ?? ctx.currentSheet;
+        const r1 = Math.min(refNode.start.row, refNode.end.row);
+        const r2 = Math.max(refNode.start.row, refNode.end.row);
+        const c1 = Math.min(refNode.start.col, refNode.end.col);
+        const c2 = Math.max(refNode.start.col, refNode.end.col);
+        if (r1 === r2 && c1 === c2) {
+          return ctx.getCellValue(sh, c1, r1);
+        }
+        if (c1 === c2 && ctx.currentRow !== undefined) {
+          if (ctx.currentRow >= r1 && ctx.currentRow <= r2) {
+            return ctx.getCellValue(sh, c1, ctx.currentRow);
+          }
+          return { status: "ERROR", errorCode: "#VALUE!" };
+        }
+        if (r1 === r2 && ctx.currentCol !== undefined) {
+          if (ctx.currentCol >= c1 && ctx.currentCol <= c2) {
+            return ctx.getCellValue(sh, ctx.currentCol, r1);
+          }
+          return { status: "ERROR", errorCode: "#VALUE!" };
+        }
+      }
+      const gm = getRangeMatrix(args[0]!, ctx, { allowErrors: true });
+      if (gm.status !== "OK") return gm;
+      const err = gm.matrixErrors?.["0,0"];
+      if (err) return { status: "ERROR", errorCode: err };
+      return { status: "OK", value: gm.matrix[0]?.[0] ?? null };
+    }
+    case "ASC": {
+      if (args.length !== 1) return { status: "ERROR", errorCode: "#VALUE!" };
+      const r = evaluateAst(args[0]!, ctx);
+      if (r.status !== "OK") return r;
+      return { status: "OK", value: convertFullwidthToHalfwidth(toExcelText(r.value)) };
+    }
+    case "JIS": {
+      if (args.length !== 1) return { status: "ERROR", errorCode: "#VALUE!" };
+      const r = evaluateAst(args[0]!, ctx);
+      if (r.status !== "OK") return r;
+      return { status: "OK", value: convertHalfwidthToFullwidth(toExcelText(r.value)) };
+    }
+    case "RAND": {
+      if (args.length !== 0) return { status: "ERROR", errorCode: "#VALUE!" };
+      return { status: "OK", value: Math.random() };
+    }
+    case "RANDBETWEEN": {
+      if (args.length !== 2) return { status: "ERROR", errorCode: "#VALUE!" };
+      const bRes = evaluateAst(args[0]!, ctx);
+      if (bRes.status !== "OK") return bRes;
+      const tRes = evaluateAst(args[1]!, ctx);
+      if (tRes.status !== "OK") return tRes;
+      const b = Math.ceil(toArithNum(bRes.value));
+      const t = Math.floor(toArithNum(tRes.value));
+      if (Number.isNaN(b) || Number.isNaN(t)) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (b > t) return { status: "ERROR", errorCode: "#NUM!" };
+      return { status: "OK", value: b + Math.floor(Math.random() * (t - b + 1)) };
+    }
+    case "RANDARRAY": {
+      if (args.length > 5) return { status: "ERROR", errorCode: "#VALUE!" };
+      const getNumOpt = (idx: number, def: number): { status: "OK"; val: number } | EvalResult => {
+        if (!args[idx] || args[idx]!.kind === "empty_arg") return { status: "OK", val: def };
+        const r = evaluateAst(args[idx]!, ctx);
+        if (r.status !== "OK") return r;
+        const n = toArithNum(r.value);
+        if (Number.isNaN(n) || !Number.isFinite(n)) return { status: "ERROR", errorCode: "#VALUE!" };
+        return { status: "OK", val: n };
+      };
+      const rR = getNumOpt(0, 1);
+      if (!("val" in rR)) return rR;
+      const cR = getNumOpt(1, 1);
+      if (!("val" in cR)) return cR;
+      const minR = getNumOpt(2, 0);
+      if (!("val" in minR)) return minR;
+      const maxR = getNumOpt(3, 1);
+      if (!("val" in maxR)) return maxR;
+      let whole = false;
+      if (args[4] && args[4].kind !== "empty_arg") {
+        const wRes = evaluateAst(args[4]!, ctx);
+        if (wRes.status !== "OK") return wRes;
+        if (typeof wRes.value === "boolean") whole = wRes.value;
+        else {
+          const wn = toArithNum(wRes.value);
+          if (Number.isNaN(wn)) return { status: "ERROR", errorCode: "#VALUE!" };
+          whole = wn !== 0;
+        }
+      }
+      const rows = Math.trunc(rR.val);
+      const cols = Math.trunc(cR.val);
+      if (rows < 1 || cols < 1) return { status: "ERROR", errorCode: "#CALC!" };
+      if (minR.val > maxR.val) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (whole && (!Number.isInteger(minR.val) || !Number.isInteger(maxR.val))) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (rows * cols > MAX_RANGE_CELLS) return { status: "UNSUPPORTED", reason: "RANDARRAY exceeds cap." };
+      const out: EvalScalar[][] = [];
+      for (let r = 0; r < rows; r++) {
+        const row: EvalScalar[] = [];
+        for (let c = 0; c < cols; c++) {
+          row.push(
+            whole
+              ? minR.val + Math.floor(Math.random() * (maxR.val - minR.val + 1))
+              : minR.val + Math.random() * (maxR.val - minR.val),
+          );
+        }
+        out.push(row);
+      }
+      return { status: "OK", value: out[0]![0]!, matrix: out };
+    }
+    case "FORECAST.ETS":
+    case "FORECAST.ETS.CONFINT":
+    case "FORECAST.ETS.SEASONALITY":
+    case "FORECAST.ETS.STAT": {
+      return evaluateForecastEtsFamily(fn, args, ctx);
+    }
     default:
       return { status: "UNSUPPORTED", reason: `Function '${fn}' is not modeled in MIT-safe evaluator.` };
   }
@@ -11984,6 +12658,577 @@ function findUtf8BytePos(needle: string, hay: string, startByte1: number, wildca
   return matchCharIdx >= 0 ? (byteOffsets[matchCharIdx] ?? -1) : -1;
 }
 
+// --- v3.5.0 Helper Suite (Round 25 Hardened): Excel 365 LAMBDA Invocation, ReDoS Guard, DBCS/SBCS & Holt-Winters FORECAST.ETS.* ---
+
+/** RT25-01: Static catastrophic-backtracking (ReDoS) detector rejecting nested quantifiers & quantified backreferences. */
+function isUnsafeRegexPattern(pat: string): boolean {
+  const stack: Array<{ hasQuantifier: boolean; hasAlt: boolean }> = [];
+  let inClass = false;
+  let i = 0;
+  while (i < pat.length) {
+    const ch = pat[i]!;
+    if (ch === "\\") {
+      if (!inClass && i + 1 < pat.length && /[1-9]/.test(pat[i + 1]!)) return true;
+      i += 2;
+      continue;
+    }
+    if (inClass) {
+      if (ch === "]") inClass = false;
+      i++;
+      continue;
+    }
+    if (ch === "[") {
+      inClass = true;
+      i++;
+      continue;
+    }
+    if (ch === "(") {
+      stack.push({ hasQuantifier: false, hasAlt: false });
+      i++;
+      continue;
+    }
+    if (ch === "|") {
+      if (stack.length > 0) stack[stack.length - 1]!.hasAlt = true;
+      i++;
+      continue;
+    }
+    if (ch === ")") {
+      const grp = stack.pop();
+      i++;
+      const next = pat[i];
+      const isQuant = next === "+" || next === "*" || next === "{";
+      if (isQuant && grp && (grp.hasQuantifier || grp.hasAlt)) return true;
+      if (isQuant && stack.length > 0) stack[stack.length - 1]!.hasQuantifier = true;
+      continue;
+    }
+    if (ch === "+" || ch === "*" || ch === "{") {
+      if (stack.length > 0) stack[stack.length - 1]!.hasQuantifier = true;
+      if (ch === "{") {
+        const endBrace = pat.indexOf("}", i + 1);
+        if (endBrace > i) {
+          const after = pat[endBrace + 1];
+          if (after === "+" || after === "*" || after === "{") return true;
+          i = endBrace + 1;
+          continue;
+        }
+      }
+      i++;
+      continue;
+    }
+    i++;
+  }
+  return false;
+}
+
+function isNonScalarLambdaResult(res: EvalResult): boolean {
+  if (res.lambda) return true;
+  if (res.matrix && (res.matrix.length > 1 || (res.matrix[0]?.length ?? 0) > 1)) return true;
+  return false;
+}
+
+/** RT25-12: Collect parameter names referenced via `ISOMITTED(param)` in a LAMBDA body. */
+function collectIsOmittedParamNames(node: ExprNode, out = new Set<string>()): Set<string> {
+  switch (node.kind) {
+    case "call":
+      if (node.fn === "ISOMITTED" && node.args.length === 1 && node.args[0]!.kind === "name") {
+        out.add(node.args[0]!.name.replace(/^_xlpm\./i, "").toLowerCase());
+      }
+      for (const a of node.args) collectIsOmittedParamNames(a, out);
+      break;
+    case "unary":
+      collectIsOmittedParamNames(node.arg, out);
+      break;
+    case "binary":
+      collectIsOmittedParamNames(node.left, out);
+      collectIsOmittedParamNames(node.right, out);
+      break;
+    case "invoke":
+      collectIsOmittedParamNames(node.callee, out);
+      for (const a of node.args) collectIsOmittedParamNames(a, out);
+      break;
+  }
+  return out;
+}
+
+const FW_KATA_PAIRS: Array<[string, string]> = [
+  ["。", "｡"], ["「", "｢"], ["」", "｣"], ["、", "､"], ["・", "･"],
+  ["ヲ", "ｦ"], ["ァ", "ｧ"], ["ィ", "ｨ"], ["ゥ", "ｩ"], ["ェ", "ｪ"], ["ォ", "ｫ"],
+  ["ャ", "ｬ"], ["ュ", "ｭ"], ["ョ", "ｮ"], ["ッ", "ｯ"], ["ー", "ｰ"],
+  ["ア", "ｱ"], ["イ", "ｲ"], ["ウ", "ｳ"], ["エ", "ｴ"], ["オ", "ｵ"],
+  ["カ", "ｶ"], ["キ", "ｷ"], ["ク", "ｸ"], ["ケ", "ｹ"], ["コ", "ｺ"],
+  ["サ", "ｻ"], ["シ", "ｼ"], ["ス", "ｽ"], ["セ", "ｾ"], ["ソ", "ｿ"],
+  ["タ", "ﾀ"], ["チ", "ﾁ"], ["ツ", "ﾂ"], ["テ", "ﾃ"], ["ト", "ﾄ"],
+  ["ナ", "ﾅ"], ["ニ", "ﾆ"], ["ヌ", "ﾇ"], ["ネ", "ﾈ"], ["ノ", "ﾉ"],
+  ["ハ", "ﾊ"], ["ヒ", "ﾋ"], ["フ", "ﾌ"], ["ヘ", "ﾍ"], ["ホ", "ﾎ"],
+  ["マ", "ﾏ"], ["ミ", "ﾐ"], ["ム", "ﾑ"], ["メ", "ﾒ"], ["モ", "ﾓ"],
+  ["ヤ", "ﾔ"], ["ユ", "ﾕ"], ["ヨ", "ﾖ"],
+  ["ラ", "ﾗ"], ["リ", "ﾘ"], ["ル", "ﾙ"], ["レ", "ﾚ"], ["ロ", "ﾛ"],
+  ["ワ", "ﾜ"], ["ン", "ﾝ"], ["゛", "ﾞ"], ["゜", "ﾟ"],
+];
+const FW_TO_HW_KATA = new Map<string, string>(FW_KATA_PAIRS);
+const HW_TO_FW_KATA = new Map<string, string>(FW_KATA_PAIRS.map(([fw, hw]) => [hw, fw]));
+
+function convertFullwidthToHalfwidth(s: string): string {
+  let out = "";
+  for (const ch of s) {
+    const cp = ch.codePointAt(0)!;
+    if (cp === 0x3000) out += " ";
+    else if (cp >= 0xff01 && cp <= 0xff5e) out += String.fromCharCode(cp - 0xfee0);
+    else out += FW_TO_HW_KATA.get(ch) ?? ch;
+  }
+  return out;
+}
+
+function convertHalfwidthToFullwidth(s: string): string {
+  let out = "";
+  for (const ch of s) {
+    const cp = ch.codePointAt(0)!;
+    if (cp === 0x20) out += "\u3000";
+    else if (cp >= 0x21 && cp <= 0x7e) out += String.fromCharCode(cp + 0xfee0);
+    else out += HW_TO_FW_KATA.get(ch) ?? ch;
+  }
+  return out;
+}
+
+function invokeExcelLambdaFromAstArgs(
+  lambda: ExcelLambdaClosure,
+  argNodes: ExprNode[],
+  ctx: EvalContext,
+): EvalResult {
+  if ((ctx._refDepth ?? 0) >= 32) return { status: "ERROR", errorCode: "#NUM!", reason: "LAMBDA recursion depth exceeded." };
+  if (ctx._evalBudget && ++ctx._evalBudget.steps > ctx._evalBudget.limit) {
+    return { status: "ERROR", errorCode: "#NUM!", reason: "Formula evaluation step budget exceeded." };
+  }
+  if (argNodes.length > lambda.params.length) return { status: "ERROR", errorCode: "#VALUE!" };
+  const optionalParams = argNodes.length < lambda.params.length ? collectIsOmittedParamNames(lambda.body) : null;
+  const evaluatedArgs: EvalResult[] = [];
+  for (let i = 0; i < lambda.params.length; i++) {
+    const aNode = argNodes[i];
+    if (!aNode || aNode.kind === "empty_arg") {
+      if (!aNode && optionalParams && !optionalParams.has(lambda.params[i]!)) {
+        return { status: "ERROR", errorCode: "#VALUE!" };
+      }
+      evaluatedArgs.push({ status: "OK", value: null, isOmitted: true });
+      continue;
+    }
+    const refN = resolveAstToRefNode(aNode, ctx, ctx._refDepth);
+    if (refN) {
+      if (refN.kind === "ref") {
+        const cr = ctx.getCellValue(refN.ref.sheet ?? ctx.currentSheet, refN.ref.col, refN.ref.row);
+        if (cr.status === "UNSUPPORTED") return cr;
+        evaluatedArgs.push(cr.status === "OK" ? { ...cr, refNode: refN } : cr);
+      } else {
+        const gm = getRangeMatrix(aNode, ctx, { allowErrors: true });
+        if (gm.status === "UNSUPPORTED") return gm;
+        evaluatedArgs.push({
+          status: "OK",
+          value: gm.matrix[0]?.[0] ?? null,
+          matrix: gm.matrix,
+          matrixErrors: gm.matrixErrors,
+          refNode: refN,
+        });
+      }
+    } else {
+      const ev = evaluateAst(aNode, ctx);
+      if (ev.status === "UNSUPPORTED") return ev;
+      evaluatedArgs.push(ev);
+    }
+  }
+  return invokeExcelLambdaWithEvalArgs(lambda, evaluatedArgs, ctx);
+}
+
+function invokeExcelLambdaWithEvalArgs(
+  lambda: ExcelLambdaClosure,
+  evalArgs: EvalResult[],
+  ctx: EvalContext,
+): EvalResult {
+  if ((ctx._refDepth ?? 0) >= 32) return { status: "ERROR", errorCode: "#NUM!", reason: "LAMBDA recursion depth exceeded." };
+  if (ctx._evalBudget && ++ctx._evalBudget.steps > ctx._evalBudget.limit) {
+    return { status: "ERROR", errorCode: "#NUM!", reason: "Formula evaluation step budget exceeded." };
+  }
+  if (evalArgs.length > lambda.params.length) return { status: "ERROR", errorCode: "#VALUE!" };
+  const bindings = new Map<string, EvalResult>(lambda.closureBindings ?? []);
+  for (let i = 0; i < lambda.params.length; i++) {
+    const pName = lambda.params[i]!;
+    const val = evalArgs[i] ?? { status: "OK" as const, value: null, isOmitted: true };
+    bindings.set(pName, val);
+  }
+  return evaluateAst(lambda.body, { ...ctx, _letBindings: bindings, _refDepth: (ctx._refDepth ?? 0) + 1 });
+}
+
+interface EtsFitResult {
+  alpha: number;
+  beta: number;
+  gamma: number;
+  seasonLen: number;
+  stepSize: number;
+  lastT: number;
+  seriesLen: number;
+  isMonthlySerial: boolean;
+  level: number;
+  trend: number;
+  seasonals: number[];
+  mae: number;
+  rmse: number;
+  smape: number;
+  mase: number;
+}
+
+function excelSerialToYearMonth(serial: number): number {
+  const adj = serial <= 60 ? serial + 1 : serial;
+  const dt = new Date(Date.UTC(1899, 11, 30) + Math.round(adj) * 86_400_000);
+  return dt.getUTCFullYear() * 12 + dt.getUTCMonth();
+}
+
+function fitAdditiveHoltWinters(
+  rawValues: Array<number | null>,
+  rawTimeline: number[],
+  seasonalityParam: number,
+  dataCompletion: number,
+  aggregation: number,
+): EtsFitResult | { errorCode: string } {
+  if (rawValues.length !== rawTimeline.length || rawValues.length < 2) return { errorCode: "#N/A" };
+  const grouped = new Map<number, Array<number | null>>();
+  for (let i = 0; i < rawTimeline.length; i++) {
+    const t = rawTimeline[i]!;
+    const v = rawValues[i] ?? null;
+    const list = grouped.get(t) ?? [];
+    list.push(v);
+    grouped.set(t, list);
+  }
+  const sortedTimes = [...grouped.keys()].sort((a, b) => a - b);
+  if (sortedTimes.length < 2) return { errorCode: "#NUM!" };
+
+  const aggVals: Array<number | null> = sortedTimes.map((t) => {
+    const rawArr = grouped.get(t)!;
+    const nums = rawArr.filter((x): x is number => typeof x === "number" && Number.isFinite(x));
+    if (aggregation === 2) return nums.length;
+    if (aggregation === 3) return rawArr.filter((x) => x !== null).length;
+    if (nums.length === 0) return null;
+    if (aggregation === 4) return Math.max(...nums);
+    if (aggregation === 6) return Math.min(...nums);
+    if (aggregation === 7) return nums.reduce((a, b) => a + b, 0);
+    if (aggregation === 5) {
+      const s = [...nums].sort((a, b) => a - b);
+      const mid = s.length >> 1;
+      return s.length % 2 === 1 ? s[mid]! : (s[mid - 1]! + s[mid]!) / 2;
+    }
+    return nums.reduce((a, b) => a + b, 0) / nums.length; // 1 = AVERAGE
+  });
+
+  // RT25-22: Detect monthly Excel date serials (deltas between 28..31 days) to avoid 28-day drift!
+  const deltas: number[] = [];
+  for (let i = 1; i < sortedTimes.length; i++) {
+    const d = sortedTimes[i]! - sortedTimes[i - 1]!;
+    if (d > 0) deltas.push(d);
+  }
+  if (deltas.length === 0) return { errorCode: "#NUM!" };
+  const isMonthlySerial =
+    sortedTimes[0]! > 20_000 &&
+    deltas.every((d) => d >= 28 && d <= 31) &&
+    deltas.some((d) => d !== deltas[0]!);
+
+  let stepSize: number;
+  let totalSteps: number;
+  let timeToIdx: (t: number) => number;
+  const tStart = sortedTimes[0]!;
+  const tEnd = sortedTimes[sortedTimes.length - 1]!;
+  if (isMonthlySerial) {
+    const ymStart = excelSerialToYearMonth(tStart);
+    const ymEnd = excelSerialToYearMonth(tEnd);
+    stepSize = 30.4375;
+    totalSteps = ymEnd - ymStart + 1;
+    timeToIdx = (t) => excelSerialToYearMonth(t) - ymStart;
+  } else {
+    stepSize = Math.min(...deltas);
+    if (!Number.isFinite(stepSize) || stepSize <= 0) return { errorCode: "#NUM!" };
+    totalSteps = Math.round((tEnd - tStart) / stepSize) + 1;
+    timeToIdx = (t) => Math.round((t - tStart) / stepSize);
+  }
+  if (totalSteps > 4000 || totalSteps < 2) return { errorCode: "#NUM!" };
+  const series = new Array<number | null>(totalSteps).fill(null);
+  for (let i = 0; i < sortedTimes.length; i++) {
+    const idx = timeToIdx(sortedTimes[i]!);
+    if (idx >= 0 && idx < totalSteps) series[idx] = aggVals[i]!;
+  }
+  // RT25-11: Strictly enforce Excel's 30% maximum missing-point limit -> #NUM!
+  let missingCount = 0;
+  for (const x of series) if (x === null) missingCount++;
+  if (missingCount / totalSteps > 0.3 + 1e-12) return { errorCode: "#NUM!" };
+  if (series.every((x) => x === null)) return { errorCode: "#NUM!" };
+  const vals: number[] = new Array<number>(totalSteps);
+  for (let i = 0; i < totalSteps; i++) {
+    if (series[i] !== null) {
+      vals[i] = series[i]!;
+    } else if (dataCompletion === 0) {
+      vals[i] = 0;
+    } else {
+      let prev = i - 1;
+      while (prev >= 0 && series[prev] === null) prev--;
+      let next = i + 1;
+      while (next < totalSteps && series[next] === null) next++;
+      if (prev >= 0 && next < totalSteps) {
+        vals[i] = series[prev]! + ((series[next]! - series[prev]!) * (i - prev)) / (next - prev);
+      } else {
+        vals[i] = prev >= 0 ? series[prev]! : series[next]!;
+      }
+    }
+  }
+
+  // Detect seasonality when seasonalityParam === 1 (auto)
+  let seasonLen = seasonalityParam === 0 ? 1 : seasonalityParam;
+  if (seasonalityParam === 1) {
+    const n = vals.length;
+    seasonLen = 1;
+    if (n >= 6) {
+      // Detrend via OLS linear slope before autocorrelation so pure linear trends report seasonality = 0!
+      const meanT = (n - 1) / 2;
+      const meanY = vals.reduce((a, b) => a + b, 0) / n;
+      let covTY = 0;
+      let varT = 0;
+      for (let i = 0; i < n; i++) {
+        covTY += (i - meanT) * (vals[i]! - meanY);
+        varT += (i - meanT) ** 2;
+      }
+      const slope = varT > 0 ? covTY / varT : 0;
+      const resid = vals.map((v, i) => v - (meanY + slope * (i - meanT)));
+      let bestLag = 1;
+      let bestCorr = 0.35;
+      const maxLag = Math.min(Math.floor(n / 2), 24);
+      let varDen = 0;
+      for (const r of resid) varDen += r * r;
+      if (varDen > 1e-12) {
+        for (let lag = 2; lag <= maxLag; lag++) {
+          let num = 0;
+          for (let i = lag; i < n; i++) num += resid[i]! * resid[i - lag]!;
+          const corr = num / varDen;
+          if (corr > bestCorr) {
+            bestCorr = corr;
+            bestLag = lag;
+          }
+        }
+      }
+      seasonLen = bestLag;
+    }
+  }
+  if (seasonLen < 1) seasonLen = 1;
+  if (seasonLen > 1 && vals.length < 2 * seasonLen) seasonLen = 1;
+
+  const evalParams = (alpha: number, beta: number, gamma: number) => {
+    const n = vals.length;
+    const seasonals = new Array<number>(seasonLen).fill(0);
+    let level: number;
+    let trend: number;
+    if (seasonLen === 1) {
+      level = vals[0]!;
+      trend = vals[1]! - vals[0]!;
+    } else {
+      const avg1 = vals.slice(0, seasonLen).reduce((a, b) => a + b, 0) / seasonLen;
+      const avg2 = vals.slice(seasonLen, 2 * seasonLen).reduce((a, b) => a + b, 0) / seasonLen;
+      level = avg1;
+      trend = (avg2 - avg1) / seasonLen;
+      for (let i = 0; i < seasonLen; i++) seasonals[i] = vals[i]! - avg1;
+    }
+    let sqErr = 0;
+    let absErr = 0;
+    let smapeSum = 0;
+    let count = 0;
+    const startT = seasonLen === 1 ? 1 : 0;
+    for (let t = startT; t < n; t++) {
+      const sIdx = t % seasonLen;
+      const sPrev = seasonals[sIdx]!;
+      const pred = level + trend + (seasonLen > 1 ? sPrev : 0);
+      const actual = vals[t]!;
+      if (t >= startT) {
+        const e = actual - pred;
+        sqErr += e * e;
+        absErr += Math.abs(e);
+        const den = Math.abs(actual) + Math.abs(pred);
+        smapeSum += den === 0 ? 0 : (2 * Math.abs(e)) / den;
+        count++;
+      }
+      const prevLevel = level;
+      level = alpha * (actual - (seasonLen > 1 ? sPrev : 0)) + (1 - alpha) * (level + trend);
+      trend = beta * (level - prevLevel) + (1 - beta) * trend;
+      if (seasonLen > 1) seasonals[sIdx] = gamma * (actual - level) + (1 - gamma) * sPrev;
+    }
+    const rmse = count > 0 ? Math.sqrt(sqErr / count) : 0;
+    const mae = count > 0 ? absErr / count : 0;
+    const smape = count > 0 ? smapeSum / count : 0;
+    let naiveSum = 0;
+    for (let i = 1; i < n; i++) naiveSum += Math.abs(vals[i]! - vals[i - 1]!);
+    const naiveMae = n > 1 ? naiveSum / (n - 1) : 1;
+    const mase = naiveMae > 0 ? mae / naiveMae : 0;
+    return { level, trend, seasonals, rmse, mae, smape, mase };
+  };
+
+  // Compact deterministic grid search for optimal (alpha, beta, gamma) minimizing RMSE
+  const alphas = [0.2, 0.5, 0.8, 0.99];
+  const betas = [0.05, 0.2, 0.5, 0.9];
+  const gammas = seasonLen > 1 ? [0.1, 0.4, 0.8] : [0];
+  let best = { alpha: 0.5, beta: 0.2, gamma: 0, ...evalParams(0.5, 0.2, 0) };
+  for (const a of alphas) {
+    for (const b of betas) {
+      for (const g of gammas) {
+        const cur = evalParams(a, b, g);
+        if (cur.rmse < best.rmse) best = { alpha: a, beta: b, gamma: g, ...cur };
+      }
+    }
+  }
+
+  return {
+    alpha: best.alpha,
+    beta: best.beta,
+    gamma: best.gamma,
+    seasonLen,
+    stepSize,
+    lastT: tEnd,
+    seriesLen: totalSteps,
+    isMonthlySerial,
+    level: best.level,
+    trend: best.trend,
+    seasonals: best.seasonals,
+    mae: best.mae,
+    rmse: best.rmse,
+    smape: best.smape,
+    mase: best.mase,
+  };
+}
+
+function evaluateForecastEtsFamily(fn: string, args: ExprNode[], ctx: EvalContext): EvalResult {
+  const isPredict = fn === "FORECAST.ETS" || fn === "FORECAST.ETS.CONFINT";
+  const minArgs = fn === "FORECAST.ETS.SEASONALITY" ? 2 : fn === "FORECAST.ETS.STAT" ? 2 : 3;
+  const maxArgs =
+    fn === "FORECAST.ETS.CONFINT"
+      ? 7
+      : fn === "FORECAST.ETS.SEASONALITY"
+        ? 4
+        : 6;
+  if (args.length < minArgs || args.length > maxArgs) return { status: "ERROR", errorCode: "#VALUE!" };
+
+  let targetDate = 0;
+  let valArgIdx = 0;
+  let timeArgIdx = 1;
+  let confLevel = 0.95;
+  let statType = 1;
+  let seasonArgIdx = 2;
+  let compArgIdx = 3;
+  let aggArgIdx = 4;
+
+  if (isPredict) {
+    const tdRes = evaluateAst(args[0]!, ctx);
+    if (tdRes.status !== "OK") return tdRes;
+    targetDate = toArithNum(tdRes.value);
+    if (Number.isNaN(targetDate) || !Number.isFinite(targetDate)) return { status: "ERROR", errorCode: "#VALUE!" };
+    valArgIdx = 1;
+    timeArgIdx = 2;
+    if (fn === "FORECAST.ETS.CONFINT") {
+      if (args[3] && args[3].kind !== "empty_arg") {
+        const cl = evaluateAst(args[3]!, ctx);
+        if (cl.status !== "OK") return cl;
+        confLevel = toArithNum(cl.value);
+        if (Number.isNaN(confLevel) || confLevel <= 0 || confLevel >= 1) return { status: "ERROR", errorCode: "#NUM!" };
+      }
+      seasonArgIdx = 4;
+      compArgIdx = 5;
+      aggArgIdx = 6;
+    } else {
+      seasonArgIdx = 3;
+      compArgIdx = 4;
+      aggArgIdx = 5;
+    }
+  } else if (fn === "FORECAST.ETS.STAT") {
+    if (args[2] && args[2].kind !== "empty_arg") {
+      const st = evaluateAst(args[2]!, ctx);
+      if (st.status !== "OK") return st;
+      statType = Math.trunc(toArithNum(st.value));
+      if (Number.isNaN(statType) || statType < 1 || statType > 8) return { status: "ERROR", errorCode: "#NUM!" };
+    }
+    seasonArgIdx = 3;
+    compArgIdx = 4;
+    aggArgIdx = 5;
+  } else {
+    // FORECAST.ETS.SEASONALITY(values, timeline, [data_completion], [aggregation])
+    seasonArgIdx = -1;
+    compArgIdx = 2;
+    aggArgIdx = 3;
+  }
+
+  const vCells = collectRangeCells(args[valArgIdx]!, ctx);
+  if (vCells.status !== "OK") return vCells;
+  const tCells = collectRangeCells(args[timeArgIdx]!, ctx);
+  if (tCells.status !== "OK") return tCells;
+  if (vCells.values.length !== tCells.values.length) return { status: "ERROR", errorCode: "#N/A" };
+  const vals: Array<number | null> = [];
+  const times: number[] = [];
+  for (let i = 0; i < vCells.values.length; i++) {
+    const v = vCells.values[i];
+    const t = tCells.values[i];
+    if (typeof t !== "number" || !Number.isFinite(t)) {
+      return { status: "ERROR", errorCode: "#VALUE!" };
+    }
+    if (v === null || v === undefined || v === "") {
+      vals.push(null);
+    } else if (typeof v === "number" && Number.isFinite(v)) {
+      vals.push(v);
+    } else {
+      return { status: "ERROR", errorCode: "#VALUE!" };
+    }
+    times.push(t);
+  }
+
+  let seasonality = 1;
+  if (seasonArgIdx >= 0 && args[seasonArgIdx] && args[seasonArgIdx]!.kind !== "empty_arg") {
+    const sr = evaluateAst(args[seasonArgIdx]!, ctx);
+    if (sr.status !== "OK") return sr;
+    seasonality = Math.trunc(toArithNum(sr.value));
+    if (Number.isNaN(seasonality) || seasonality < 0) return { status: "ERROR", errorCode: "#NUM!" };
+  }
+  let completion = 1;
+  if (args[compArgIdx] && args[compArgIdx]!.kind !== "empty_arg") {
+    const cr = evaluateAst(args[compArgIdx]!, ctx);
+    if (cr.status !== "OK") return cr;
+    completion = Math.trunc(toArithNum(cr.value));
+    if (Number.isNaN(completion) || (completion !== 0 && completion !== 1)) return { status: "ERROR", errorCode: "#NUM!" };
+  }
+  let aggregation = 1;
+  if (args[aggArgIdx] && args[aggArgIdx]!.kind !== "empty_arg") {
+    const ar = evaluateAst(args[aggArgIdx]!, ctx);
+    if (ar.status !== "OK") return ar;
+    aggregation = Math.trunc(toArithNum(ar.value));
+    if (Number.isNaN(aggregation) || aggregation < 1 || aggregation > 7) return { status: "ERROR", errorCode: "#NUM!" };
+  }
+
+  const fit = fitAdditiveHoltWinters(vals, times, seasonality, completion, aggregation);
+  if ("errorCode" in fit) return { status: "ERROR", errorCode: fit.errorCode };
+
+  if (fn === "FORECAST.ETS.SEASONALITY") {
+    return { status: "OK", value: fit.seasonLen === 1 ? 0 : fit.seasonLen };
+  }
+  if (fn === "FORECAST.ETS.STAT") {
+    const statsMap = [0, fit.alpha, fit.beta, fit.gamma, fit.mase, fit.smape, fit.mae, fit.rmse, fit.stepSize];
+    return { status: "OK", value: statsMap[statType]! };
+  }
+  const h = fit.isMonthlySerial
+    ? excelSerialToYearMonth(targetDate) - excelSerialToYearMonth(fit.lastT)
+    : (targetDate - fit.lastT) / fit.stepSize;
+  if (h < 0) return { status: "ERROR", errorCode: "#NUM!" };
+  if (fn === "FORECAST.ETS") {
+    // RT25-11: Use completed/deduplicated `fit.seriesLen` (NOT raw `vals.length`) and handle h === 0 cleanly!
+    const sIdx =
+      fit.seasonLen > 1
+        ? (((fit.seriesLen - 1 + Math.round(h)) % fit.seasonLen) + fit.seasonLen) % fit.seasonLen
+        : 0;
+    const sTerm = fit.seasonLen > 1 ? fit.seasonals[sIdx]! : 0;
+    const pred = fit.level + h * fit.trend + sTerm;
+    return Number.isFinite(pred) ? { status: "OK", value: pred } : { status: "ERROR", errorCode: "#NUM!" };
+  }
+  // FORECAST.ETS.CONFINT: z_{1 - (1-conf)/2} * RMSE * sqrt(max(1, h))
+  const z = normalInvCdf(0.5 + confLevel / 2);
+  const ci = z * fit.rmse * Math.sqrt(Math.max(1, h));
+  return Number.isFinite(ci) ? { status: "OK", value: ci } : { status: "ERROR", errorCode: "#NUM!" };
+}
+
 /** RT18-07: Check whether an AST node evaluates to a cell/range reference (direct, defined name, `INDEX`, or `IF` branch)! */
 function isAstReferenceExpr(node: ExprNode, ctx: EvalContext, depth = 0): boolean {
   if (depth > 8) return false;
@@ -13249,7 +14494,15 @@ export function evaluateFormula(formula: string, ctx: EvalContext): EvalResult {
   if (!parsed.ast) {
     return { status: "UNSUPPORTED", reason: parsed.unsupportedReason };
   }
-  return evaluateAst(parsed.ast, ctx);
+  const budgetedCtx: EvalContext = ctx._evalBudget
+    ? ctx
+    : { ...ctx, _evalBudget: { steps: 0, limit: 100_000 } };
+  const res = evaluateAst(parsed.ast, budgetedCtx);
+  // RT25-12: Uninvoked top-level LAMBDA returns #CALC! per Excel 365!
+  if (res.status === "OK" && res.lambda) {
+    return { status: "ERROR", errorCode: "#CALC!", reason: "LAMBDA must be invoked with arguments." };
+  }
+  return res;
 }
 
 export interface FormulaPrecedentRef {
@@ -13313,6 +14566,10 @@ export function extractFormulaPrecedents(
         walk(node.right);
         return;
       case "call":
+        for (const a of node.args) walk(a);
+        return;
+      case "invoke":
+        walk(node.callee);
         for (const a of node.args) walk(a);
         return;
       default:
@@ -13505,6 +14762,10 @@ export function findVolatileFunctionsInFormula(formula: string): string[] {
           if (VOLATILE_EXCEL_FNS.has(node.fn)) found.add(node.fn);
           for (const a of node.args) walk(a);
           return;
+        case "invoke":
+          walk(node.callee);
+          for (const a of node.args) walk(a);
+          return;
         default:
           return;
       }
@@ -13535,6 +14796,7 @@ export function findEmbeddedPlugConstants(formula: string): number[] {
     switch (n.kind) {
       case "ref":
       case "range":
+      case "name":
         return true;
       case "unary":
         return hasCellOrRange(n.arg);
@@ -13542,6 +14804,8 @@ export function findEmbeddedPlugConstants(formula: string): number[] {
         return hasCellOrRange(n.left) || hasCellOrRange(n.right);
       case "call":
         return n.args.some(hasCellOrRange);
+      case "invoke":
+        return hasCellOrRange(n.callee) || n.args.some(hasCellOrRange);
       default:
         return false;
     }
@@ -13605,6 +14869,9 @@ export function findEmbeddedPlugConstants(formula: string): number[] {
     }
     if (node.kind === "unary") walk(node.arg);
     else if (node.kind === "call") {
+      for (const a of node.args) walk(a);
+    } else if (node.kind === "invoke") {
+      walk(node.callee);
       for (const a of node.args) walk(a);
     }
   };

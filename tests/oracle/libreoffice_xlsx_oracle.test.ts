@@ -62,11 +62,11 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
         {
           name: "Data",
           rows: [
-            ["Dept", "Region", "Amount", "Weight", "IRR_CF", "XIRR_Date", "RateSched", "Prob", "Dept", "Region", "Dept", "Region", 4, 7, 100, "Low", 10, 1],
+            ["Dept", "Region", "Amount", "Weight", "IRR_CF", "XIRR_Date", "RateSched", "Prob", "Dept", "Region", "Dept", "Region", 4, 7, 100, "Low", 10, 1, 1, 100],
             // RT21-06: Data!J2 MUST be null (truly blank cell, NOT "" inlineStr) for 100% Excel + Live Ubuntu LibreOffice Calc D* parity!
-            ["Eng", "US", 1200, 2, -1000, 45658, 0.09, 0.1, "Eng", null, "Eng", "US", 2, 6, 500, "Mid", true, ""],
-            ["Sales", "US", 850, 3, 400, 45748, 0.11, 0.2, null, null, null, null, null, null, 1000, "High", "txt", null],
-            ["Eng", "EU", 950, 1, 500, 45839, 0.1, 0.3, null, null, null, null, null, null, 2000, "Top", 30, 5],
+            ["Eng", "US", 1200, 2, -1000, 45658, 0.09, 0.1, "Eng", null, "Eng", "US", 2, 6, 500, "Mid", true, "", 2, 120],
+            ["Sales", "US", 850, 3, 400, 45748, 0.11, 0.2, null, null, null, null, null, null, 1000, "High", "txt", null, 3, 140],
+            ["Eng", "EU", 950, 1, 500, 45839, 0.1, 0.3, null, null, null, null, null, null, 2000, "Top", 30, 5, 4, 160],
             ["Ops", "EU", 400, 4, 600, 46023, 0.05, 0.4],
           ],
         },
@@ -545,6 +545,11 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
             ["LINEST_SSREG", { formula: "=INDEX(LINEST(Data!C2:C5,Data!D2:D5,TRUE,TRUE),5,1)" }],
             ["LINEST_SSRES", { formula: "=INDEX(LINEST(Data!C2:C5,Data!D2:D5,TRUE,TRUE),5,2)" }],
             ["MMULT_IDENT", { formula: "=SUM(MMULT(Data!M1:N2,MINVERSE(Data!M1:N2)))" }],
+            // v3.5.0: +4 Live LibreOffice Calc rows (451 -> 455 live Calc rows across 455 institutional functions!)
+            ["ASC_FULLWIDTH", { formula: '=ASC("ＥＢＩＴＤＡ")' }],
+            ["JIS_HALFWIDTH", { formula: '=JIS("EBITDA")' }],
+            ["FORECAST_ETS_5", { formula: "=FORECAST.ETS(5,Data!T1:T4,Data!S1:S4,0)" }],
+            ["FORECAST_ETS_6", { formula: "=FORECAST.ETS(6,Data!T1:T4,Data!S1:S4,0)" }],
           ],
         },
       ]);
@@ -1050,6 +1055,11 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
         450: 200000, // LINEST SS_reg = (-200)^2 * 5 = 200000
         451: 135000, // LINEST SS_resid = 335000 - 200000 = 135000
         452: 2, // Trace(M * M^-1) = 2
+        // v3.5.0: +4 Live LibreOffice Calc rows (451 -> 455 live Calc rows!)
+        453: "EBITDA", // ASC("ＥＢＩＴＤＡ")
+        454: "ＥＢＩＴＤＡ", // JIS("EBITDA")
+        455: 180, // FORECAST.ETS(5, [100,120,140,160], [1,2,3,4], 0)
+        456: 200, // FORECAST.ETS(6, [100,120,140,160], [1,2,3,4], 0)
       };
 
       const parsedLocal = await parseXlsxBytes(rawBytes, "local.xlsx");
