@@ -1,10 +1,10 @@
 /**
- * Crossfoot v5.0.0 — Unified 28-Pillar Institutional M&A / QoE & Investment Committee (IC) Deal-Room Diligence Suite!
+ * Crossfoot v5.1.0 — Unified 29-Pillar Institutional M&A / QoE & Investment Committee (IC) Deal-Room Diligence Suite!
  *
- * Orchestrates ALL 28 deterministic Crossfoot financial verification engines in a single zero-upload pass (weights sum = 100%: 22×4% + 6×2% = 100%).
+ * Orchestrates ALL 29 deterministic Crossfoot financial verification engines in a single zero-upload pass (weights sum = 100%: 21×4% + 8×2% = 100%).
  *  1. Excel Formula AST & Structural Integrity Audit (4%)
  *  2. 3-Statement Integrated Model Audit (4%)
- *  3. Institutional DCF, Enterprise Value Bridge & Multiples Valuation Audit (4%)
+ *  3. Institutional DCF, Enterprise Value Bridge & Multiples Valuation Audit (2%)
  *  4. LBO / Debt Schedule, PIK Interest, Cash Sweep & Revolver Audit (4%)
  *  5. M&A Purchase Price Allocation (ASC 805 PPA / Goodwill & DTL) & EPS Accretion/Dilution Audit (4%)
  *  6. ASC 842 / IFRS 16 Lease Liability & Right-of-Use (ROU) Asset Amortization Audit (4%)
@@ -23,13 +23,14 @@
  * 19. ASC 230 / ASU 2016-18 / IAS 7 Statement of Cash Flows, Working Capital Bridge & Free Cash Flow Audit (4%)
  * 20. ASC 505 / IAS 1 Statement of Stockholders' Equity Matrix, Retained Earnings, AOCI, Treasury & Share Rollforward (4%)
  * 21. ASC 820 / IFRS 13 Fair Value Measurement Hierarchy (L1/L2/L3/NAV), Level 3 Rollforward & Unobservable Inputs (4%)
- * 22. Multi-Currency ASC 830 / IAS 21 FX Translation & Constant-Currency Attribution Audit (4%)
- * 23. SaaS ARR Waterfall, Cohort Retention (NDR/GRR) & Unit Economics Audit (2%)
- * 24. Cap Table, Option Pool, SAFE/Convertible & ASC 260 Diluted EPS Audit (2%)
- * 25. CFO Working Capital Efficiency (DSO/DIO/DPO/CCC/NWC) & FCF/SaaS KPI Benchmarks (2%)
- * 26. Exact-Interval Bank Debt Covenant Compliance Certificate (2%)
- * 27. Forensic Benford's Law, Round-Number Plug Clustering & Log-MAD Outlier Screening (2%)
- * 28. Multi-Period YoY/QoQ Financial Variance Bridge & Top Drivers (2%)
+ * 22. ASC 835-30 / IFRS 9 Debt Issuance Costs, Bond Discount/Premium & Effective Interest Rate (EIR) Amortization (4%)
+ * 23. Multi-Currency ASC 830 / IAS 21 FX Translation & Constant-Currency Attribution Audit (2%)
+ * 24. SaaS ARR Waterfall, Cohort Retention (NDR/GRR) & Unit Economics Audit (2%)
+ * 25. Cap Table, Option Pool, SAFE/Convertible & ASC 260 Diluted EPS Audit (2%)
+ * 26. CFO Working Capital Efficiency (DSO/DIO/DPO/CCC/NWC) & FCF/SaaS KPI Benchmarks (2%)
+ * 27. Exact-Interval Bank Debt Covenant Compliance Certificate (2%)
+ * 28. Forensic Benford's Law, Round-Number Plug Clustering & Log-MAD Outlier Screening (2%)
+ * 29. Multi-Period YoY/QoQ Financial Variance Bridge & Top Drivers (2%)
  * (Total weights = 100%!)
  *
  * Produces:
@@ -78,6 +79,7 @@ import { runConsolidationAudit, type ConsolidationAuditReport } from "./consolid
 import { runCashFlowAudit, type CashFlowAuditReport } from "./cashFlowAudit.ts";
 import { runEquityAudit, type EquityAuditReport } from "./equityAudit.ts";
 import { runFairValueAudit, type FairValueAuditReport } from "./fairValueAudit.ts";
+import { runDebtAmortAudit, type DebtAmortAuditReport } from "./debtAmortAudit.ts";
 
 export type DiligencePillarId =
   | "EXCEL_AST"
@@ -101,6 +103,7 @@ export type DiligencePillarId =
   | "CASHFLOW_ASC230"
   | "EQUITY_ASC505"
   | "FAIRVALUE_ASC820"
+  | "DEBT_AMORT_ASC835"
   | "FX_TRANSLATION"
   | "SAAS_COHORT"
   | "CAP_TABLE"
@@ -175,6 +178,7 @@ export interface DealRoomDiligenceReport {
   cashFlowAudit?: CashFlowAuditReport;
   equityAudit?: EquityAuditReport;
   fairValueAudit?: FairValueAuditReport;
+  debtAmortAudit?: DebtAmortAuditReport;
   fx?: FxTranslationAuditReport;
   saas?: SaasCohortAuditReport;
   capTable?: CapTableAuditReport;
@@ -480,7 +484,7 @@ export function runExecutiveDiligenceSuite(
       name: "DCF, EV Bridge & Multiples",
       status: valuation.overallStatus,
       score: valScore,
-      weight: 4,
+      weight: 2,
       passCount: valuation.passCount,
       warningCount: valuation.warningCount,
       failCount: valuation.failCount,
@@ -507,7 +511,7 @@ export function runExecutiveDiligenceSuite(
       name: "DCF, EV Bridge & Multiples",
       status: "NOT_APPLICABLE",
       score: null,
-      weight: 4,
+      weight: 2,
       passCount: 0,
       warningCount: 0,
       failCount: 0,
@@ -2031,7 +2035,109 @@ export function runExecutiveDiligenceSuite(
     });
   }
 
-  // ── Pillar 22: Multi-Currency ASC 830 FX & Constant-Currency Audit (Weight 4) ──
+  // ── Pillar 22: ASC 835-30 / IFRS 9 Debt Issuance Costs, Bond Discount/Premium & EIR Amortization (Weight 4) ──
+  const debtAmortAudit = runDebtAmortAudit(input, { materiality: safeMateriality });
+  if (debtAmortAudit.overallStatus !== "INCOMPLETE") {
+    for (const w of debtAmortAudit.warnings) addWarning(w);
+    // RT41-09: Exact causal cascading — match exact prior period for Opening Carryforward, cascade Interest->Amortization,
+    //          cascade Carrying Value->Rollforward/Maturity Par, and NEVER mask Over-Amortized Negative / Unamortized breaks!
+    const eirInterestFailPeriods = new Set<string>();
+    const eirAmortFailPeriods = new Set<string>();
+    const eirCvFailPeriods = new Set<string>();
+    const eirRollforwardFailBySheetPeriod = new Map<string, number>();
+    for (const c of debtAmortAudit.checks) {
+      if (c.status !== "FAIL") continue;
+      if (c.period && c.kind === "EIR_INTEREST_EXPENSE_PROOF") {
+        eirInterestFailPeriods.add(`${c.sheet}\0${c.period}`);
+      }
+      if (c.period && c.kind === "EIR_AMORTIZATION_BRIDGE") {
+        eirAmortFailPeriods.add(`${c.sheet}\0${c.period}`);
+      }
+      if (c.period && c.kind === "EIR_CARRYING_VALUE_PROOF") {
+        eirCvFailPeriods.add(`${c.sheet}\0${c.period}`);
+      }
+      if (c.period && c.title.startsWith("Carrying Value Rollforward Break") && c.expectedValue !== undefined) {
+        eirRollforwardFailBySheetPeriod.set(`${c.sheet}\0${c.period}`, c.expectedValue);
+      }
+    }
+    const eirCascadeTol = (ref: number) => Math.max(safeMateriality ?? 0, 0.05, Math.abs(ref) * 1e-4);
+    const isCascadingEirDerived = (c: (typeof debtAmortAudit.checks)[number]) => {
+      if (c.status !== "FAIL") return false;
+      const spk = c.period ? `${c.sheet}\0${c.period}` : "";
+      // 1. Amortization Bridge Break caused by Effective Interest or Cash Coupon typo on the SAME (sheet, period)
+      if (c.period && c.kind === "EIR_AMORTIZATION_BRIDGE" && eirInterestFailPeriods.has(spk)) {
+        return true;
+      }
+      // 2. Carrying Value Rollforward Break caused by Net Carrying Value Break or Amortization Break on the SAME (sheet, period)
+      //    (NEVER mask Over-Amortized Negative / Unamortized Rollforward / unrelated Opening Carryforward!)
+      if (
+        c.period &&
+        c.title.startsWith("Carrying Value Rollforward Break") &&
+        (eirCvFailPeriods.has(spk) || eirAmortFailPeriods.has(spk) || eirInterestFailPeriods.has(spk))
+      ) {
+        return true;
+      }
+      // 3. Maturity Par Convergence Break caused by Net Carrying Value Break on the SAME (sheet, period)
+      if (c.period && c.title.startsWith("Maturity Par Convergence Break") && eirCvFailPeriods.has(spk)) {
+        return true;
+      }
+      // 4. Opening Carryforward Break caused by the EXACT immediately preceding period's Carrying Value Rollforward Break!
+      if (c.period && c.title.includes("Opening Carryforward Break") && c.actualValue !== undefined) {
+        const mPrev = c.title.match(/\((.+?)\s*->\s*(.+?)\)$/);
+        if (mPrev) {
+          const prevPeriod = mPrev[1]!.trim();
+          const prevExp = eirRollforwardFailBySheetPeriod.get(`${c.sheet}\0${prevPeriod}`);
+          if (prevExp !== undefined && Math.abs(c.actualValue - prevExp) <= eirCascadeTol(prevExp)) {
+            return true;
+          }
+        }
+      }
+      return false;
+    };
+    const distinctEirFails = debtAmortAudit.checks.filter((c) => c.status === "FAIL" && !isCascadingEirDerived(c));
+    const eirScore = Math.max(0, Math.round(100 - distinctEirFails.length * 24 - debtAmortAudit.warningCount * 8));
+    pillars.push({
+      id: "DEBT_AMORT_ASC835",
+      name: "ASC 835-30 / IFRS 9 EIR & DIC",
+      status: debtAmortAudit.overallStatus,
+      score: eirScore,
+      weight: 4,
+      passCount: debtAmortAudit.passCount,
+      warningCount: debtAmortAudit.warningCount,
+      failCount: debtAmortAudit.failCount,
+      headline: `${debtAmortAudit.metrics.standardLabel} (${debtAmortAudit.metrics.periodCount} periods): ${debtAmortAudit.passCount} Pass · ${debtAmortAudit.warningCount} Warn · ${debtAmortAudit.failCount} Fail`,
+    });
+    for (const c of debtAmortAudit.checks) {
+      if (c.status === "FAIL") {
+        const isDerived = isCascadingEirDerived(c);
+        pushFlag(
+          "DEBT_AMORT_ASC835",
+          "ASC 835-30 / IFRS 9 EIR & DIC",
+          isDerived ? "HIGH" : "CRITICAL",
+          "RED",
+          c.title,
+          c.detail,
+          c.refs,
+        );
+      } else if (c.status === "WARNING") {
+        pushFlag("DEBT_AMORT_ASC835", "ASC 835-30 / IFRS 9 EIR & DIC", "MEDIUM", "AMBER", c.title, c.detail, c.refs);
+      }
+    }
+  } else {
+    pillars.push({
+      id: "DEBT_AMORT_ASC835",
+      name: "ASC 835-30 / IFRS 9 EIR & DIC",
+      status: "NOT_APPLICABLE",
+      score: null,
+      weight: 4,
+      passCount: 0,
+      warningCount: 0,
+      failCount: 0,
+      headline: "No ASC 835-30 / IFRS 9 Effective Interest Rate (EIR) amortization or unamortized debt discount/DIC schedule detected.",
+    });
+  }
+
+  // ── Pillar 23: Multi-Currency ASC 830 FX & Constant-Currency Audit (Weight 2) ──
   const fxMat =
     safeMateriality !== undefined
       ? safeMateriality
@@ -2056,7 +2162,7 @@ export function runExecutiveDiligenceSuite(
       name: "ASC 830 FX & Constant Currency",
       status: fx.overallStatus,
       score: fxScore,
-      weight: 4,
+      weight: 2,
       passCount: fx.passCount,
       warningCount: fx.warningCount,
       failCount: fx.failCount,
@@ -2083,7 +2189,7 @@ export function runExecutiveDiligenceSuite(
       name: "ASC 830 FX & Constant Currency",
       status: "NOT_APPLICABLE",
       score: null,
-      weight: 4,
+      weight: 2,
       passCount: 0,
       warningCount: 0,
       failCount: 0,
@@ -2433,6 +2539,7 @@ export function runExecutiveDiligenceSuite(
     cashFlowAudit,
     equityAudit,
     fairValueAudit,
+    debtAmortAudit,
     fx,
     saas,
     capTable,
@@ -2466,7 +2573,7 @@ export function buildDealRoomMemoMarkdown(
   lines.push(``);
 
   lines.push(
-    `## 28-Pillar Diligence Scorecard`,
+    `## 29-Pillar Diligence Scorecard`,
     ``,
     `| Pillar | Status | Score | Weight | Pass | Warn | Fail | Summary |`,
     `| --- | :---: | ---: | ---: | ---: | ---: | ---: | --- |`,

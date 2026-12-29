@@ -742,6 +742,17 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
             ["COUPNUM_4YS", { formula: "=COUPNUM(DATE(2025,7,15),DATE(2029,1,1),2,0)" }],
             ["CUMPRINC_Y2", { formula: "=CUMPRINC(0.06/12,360,200000,13,24,0)" }],
             ["CUMIPMT_Y2", { formula: "=CUMIPMT(0.06/12,360,200000,13,24,0)" }],
+            // v5.1.0 (638 CANONICAL FNS -> 640/640 LIVE CALC ROWS!!): +10 Non-Duplicate Live LibreOffice Calc financial rows (DISC, INTRATE, RECEIVED, PRICEDISC, DURATION, MDURATION, PRICE, FVSCHEDULE, ODDLPRICE/YIELD)!
+            ["DISC_6M_B0", { formula: "=DISC(DATE(2025,1,1),DATE(2025,7,1),97.5,100,0)" }],
+            ["INTRATE_6M_B0", { formula: "=INTRATE(DATE(2025,1,1),DATE(2025,7,1),97500,100000,0)" }],
+            ["RECEIVED_6M_B0", { formula: "=RECEIVED(DATE(2025,1,1),DATE(2025,7,1),97500,0.05,0)" }],
+            ["PRICEDISC_6M_B0", { formula: "=PRICEDISC(DATE(2025,1,1),DATE(2025,7,1),0.05,100,0)" }],
+            ["DUR_10Y_6_5", { formula: "=DURATION(DATE(2025,1,1),DATE(2035,1,1),0.06,0.05,2,0)" }],
+            ["MDUR_10Y_6_5", { formula: "=MDURATION(DATE(2025,1,1),DATE(2035,1,1),0.06,0.05,2,0)" }],
+            ["PRICE_10Y_6_5", { formula: "=PRICE(DATE(2025,1,1),DATE(2035,1,1),0.06,0.05,100,2,0)" }],
+            ["FVSCHED_5K_3Y", { formula: "=FVSCHEDULE(5000,Data!G2:G4)" }],
+            ["ODDLPRICE_SINGLE_B0", { formula: "=ODDLPRICE(DATE(2025,3,15),DATE(2025,6,1),DATE(2025,1,1),0.05,0.06,100,2,0)" }],
+            ["ODDLYIELD_SINGLE_B0", { formula: "=ODDLYIELD(DATE(2025,3,15),DATE(2025,6,1),DATE(2025,1,1),0.05,99.77867383512546,100,2,0)" }],
           ],
         },
       ]);
@@ -1442,6 +1453,17 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
         629: 7, // COUPNUM(2025-07-15, 2029-01-01, 2, 0)
         630: -2607.505575267849, // CUMPRINC(0.06/12, 360, 200000, 13, 24, 0) (RT40-16!)
         631: -11781.707028398207, // CUMIPMT(0.06/12, 360, 200000, 13, 24, 0)
+        // v5.1.0 (638 CANONICAL FNS! 630 -> 640 LIVE CALC ROWS!)
+        632: 0.05, // DISC(2025-01-01, 2025-07-01, 97.5, 100, 0)
+        633: 0.05128205128205128, // INTRATE(2025-01-01, 2025-07-01, 97500, 100000, 0)
+        634: 100000, // RECEIVED(2025-01-01, 2025-07-01, 97500, 0.05, 0)
+        635: 97.5, // PRICEDISC(2025-01-01, 2025-07-01, 0.05, 100, 0)
+        636: 7.761793618242711, // DURATION(2025-01-01, 2035-01-01, 6%, 5%, 2, 0)
+        637: 7.5724815787733775, // MDURATION(2025-01-01, 2035-01-01, 6%, 5%, 2, 0)
+        638: 107.7945811428234, // PRICE(2025-01-01, 2035-01-01, 6%, 5%, 100, 2, 0)
+        639: 6654.45, // FVSCHEDULE(5000, Data!G2:G4) = 5000 * 1.09 * 1.11 * 1.10
+        640: 99.77867383512546, // ODDLPRICE single odd last coupon period Basis 0 (RT41-16 exact Calc/Excel parity!)
+        641: 0.06, // ODDLYIELD single odd last coupon period Basis 0
       };
 
       const parsedLocal = await parseXlsxBytes(rawBytes, "local.xlsx");
@@ -1497,7 +1519,7 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
         expect(existsSync(loOutPath)).toBe(true);
         const parsedLo = await parseXlsxBytes(new Uint8Array(readFileSync(loOutPath)), "lo_recalc.xlsx");
         const modelSheet = parsedLo.sheets.find((s) => s.name === "Model")!;
-        // Verify EVERY SINGLE ONE of the 630 oracle rows (B2..B631) against REAL LibreOffice Calc!
+        // Verify EVERY SINGLE ONE of the 640 oracle rows (B2..B641) against REAL LibreOffice Calc!
         for (const rowStr of Object.keys(expectedByRow)) {
           const r = Number(rowStr);
           const cell = modelSheet.cells.get(`B${r}`)!;

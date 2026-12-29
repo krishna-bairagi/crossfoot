@@ -38,6 +38,7 @@ import {
   type CashFlowAuditReport,
   type EquityAuditReport,
   type FairValueAuditReport,
+  type DebtAmortAuditReport,
   type SaasCohortAuditReport,
   type EngagementMetadata,
   type ForensicAuditReport,
@@ -4025,5 +4026,110 @@ export function exportFairValueAuditXlsx(
     { name: "_Crossfoot_FairValue_Audit", rows: auditRows },
     { name: "_Crossfoot_FV_Hierarchy", rows: hierarchyRows },
     { name: "_Crossfoot_FV_Level3", rows: level3Rows },
+  ]);
+}
+
+/**
+ * v5.1.0: Export ASC 835-30 / IFRS 9 Effective Interest Rate (EIR) & Debt Issuance Cost Audit Workbook
+ * (2-tab workpaper: `_Crossfoot_EIR_Audit`, `_Crossfoot_EIR_Schedule`, live `=COUNTIF` summary!).
+ */
+export function exportDebtAmortAuditXlsx(
+  report: DebtAmortAuditReport,
+  engagement?: EngagementMetadata,
+): Uint8Array {
+  const clip = (s: string) => s.replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, "").slice(0, 32000);
+  const checkRows: SimpleSheetInput["rows"] = report.checks.map((c) => [
+    clip(c.id),
+    clip(c.kind),
+    clip(c.period ?? "—"),
+    clip(c.title),
+    clip(c.formattedExpected ?? "—"),
+    clip(c.formattedActual ?? "—"),
+    c.status,
+    clip(c.refs.map((r) => `${r.sheet}!${r.address}`).join(", ")),
+    clip(c.detail),
+  ]);
+  const lastCheckRow = 4 + checkRows.length;
+  const auditRows: SimpleSheetInput["rows"] = [
+    [
+      "Crossfoot ASC 835-30 / IFRS 9 EIR & Debt Issuance Cost Audit",
+      clip(engagement?.clientName ?? report.sourceName),
+      `Engine v${CROSSFOOT_VERSION}`,
+      report.metrics.standardLabel,
+      report.overallStatus,
+      report.currency,
+      clip(engagement?.engagementPeriod ?? ""),
+    ],
+    [
+      "Passed Checks",
+      lastCheckRow >= 5 ? { formula: `=COUNTIF(G5:G${lastCheckRow},"PASS")`, cachedValue: report.passCount } : 0,
+      "Warnings",
+      lastCheckRow >= 5 ? { formula: `=COUNTIF(G5:G${lastCheckRow},"WARNING")`, cachedValue: report.warningCount } : 0,
+      "Failed Checks",
+      lastCheckRow >= 5 ? { formula: `=COUNTIF(G5:G${lastCheckRow},"FAIL")`, cachedValue: report.failCount } : 0,
+    ],
+    [],
+    ["ID", "Kind", "Period", "Check", "Expected", "Actual", "Status", "Cells", "Detail"],
+    ...checkRows,
+    ...(report.warnings.length > 0 ? [[], ["Warnings"], ...report.warnings.map((w) => [clip(w)])] : []),
+  ];
+
+  const numCell = (v?: number, rowCcy = report.currency) =>
+    v !== undefined
+      ? rowCcy === "USD"
+        ? Math.abs(v - Math.round(v)) < 1e-6
+          ? { value: v, styleIdx: 1 }
+          : { value: v, styleIdx: 7 }
+        : { value: v, styleIdx: 5 }
+      : null;
+
+  const schedRows: SimpleSheetInput["rows"] = [
+    [
+      "ASC 835-30 / IFRS 9 Effective Interest Rate (EIR) Amortization & Carrying Value Schedule",
+      clip(engagement?.clientName ?? report.sourceName),
+      report.currency,
+    ],
+    [],
+    [
+      "Sheet",
+      "Period",
+      "Currency",
+      "Principal Face",
+      "Beg Carrying Value",
+      "Cash Coupon",
+      "Effective Interest",
+      "Discount Amort",
+      "DIC Amort",
+      "Premium Amort",
+      "Total Amort",
+      "Principal Repaid",
+      "Unamortized Discount",
+      "Unamortized DIC",
+      "Unamortized Premium",
+      "End Net Carrying Value",
+    ],
+    ...report.schedule.map((s) => [
+      clip(s.sheet),
+      clip(s.period),
+      s.currency,
+      numCell(s.principalFace, s.currency),
+      numCell(s.begCarryingValue, s.currency),
+      numCell(s.cashCoupon, s.currency),
+      numCell(s.effectiveInterest, s.currency),
+      numCell(s.discountAmort, s.currency),
+      numCell(s.dicAmort, s.currency),
+      numCell(s.premiumAmort, s.currency),
+      numCell(s.totalAmort, s.currency),
+      numCell(s.principalRepayment, s.currency),
+      numCell(s.endUnamortDiscount, s.currency),
+      numCell(s.endUnamortDic, s.currency),
+      numCell(s.endUnamortPremium, s.currency),
+      numCell(s.endCarryingValue, s.currency),
+    ]),
+  ];
+
+  return buildCleanXlsxBytes([
+    { name: "_Crossfoot_EIR_Audit", rows: auditRows },
+    { name: "_Crossfoot_EIR_Schedule", rows: schedRows },
   ]);
 }

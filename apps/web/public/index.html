@@ -270,7 +270,8 @@
         <button id="open-cashflow-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="cashflow-panel" title="Audit ASC 230 / IAS 7 Statement of Cash Flows, Indirect/Direct OCF Bridge, Working Capital Sign-Flip Proof, ASU 2016-18 Restricted Cash &amp; Free Cash Flow">ASC 230 Cash Flow</button>
         <button id="open-equity-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="equity-panel" title="Audit ASC 505 / IAS 1 Statement of Stockholders' Equity Matrix, Retained Earnings Rollforward, Treasury Stock, AOCI &amp; Common Share Count Reconciliation">ASC 505 Equity</button>
         <button id="open-fairvalue-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="fairvalue-panel" title="Audit ASC 820 / IFRS 13 Fair Value Measurement Hierarchy (Level 1/2/3/NAV), Level 3 Recurring Rollforward &amp; Quantitative Unobservable Input Bounds">ASC 820 Fair Value</button>
-        <button id="open-dealroom-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="dealroom-panel" title="Run Unified 28-Pillar Institutional IC Deal-Room Diligence Suite &amp; Composite Score">IC Deal-Room Suite</button>
+        <button id="open-eir-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="eir-panel" title="Audit ASC 835-30 / IFRS 9 Bond Discount/Premium, Debt Issuance Costs &amp; Effective Interest Rate (EIR) Amortization">ASC 835 EIR / DIC</button>
+        <button id="open-dealroom-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="dealroom-panel" title="Run Unified 29-Pillar Institutional IC Deal-Room Diligence Suite &amp; Composite Score">IC Deal-Room Suite</button>
         <button id="open-model-diff-btn" class="mini-btn" type="button" title="Compare Excel Model v1 vs v2 cell-by-cell & formula-by-formula">Excel v1 vs v2 Diff</button>
         <button id="rollover-btn" class="mini-btn hidden" type="button">Compare Prior Q3 (Rollover)</button>
         <select id="saved-recipes-select" class="mini-select hidden" title="Apply saved local Client Mapping Recipe">
@@ -1222,11 +1223,42 @@
       </div>
     </section>
 
-    <!-- v3.0.0 / v5.0.0: Unified 28-Pillar Institutional IC Deal-Room Diligence Suite Drawer -->
+    <!-- v5.1.0: Interactive ASC 835-30 / IFRS 9 Bond Discount/Premium, Debt Issuance Costs & EIR Amortization Drawer -->
+    <section id="eir-panel" class="panel eir-panel hidden">
+      <div class="panel-head">
+        <div class="pane-controls">
+          <h2>ASC 835-30 / IFRS 9 Debt Issuance Costs &amp; EIR Amortization Audit</h2>
+          <span id="eir-summary" class="mono-sm" aria-live="polite"></span>
+        </div>
+        <div class="pane-controls">
+          <button id="eir-export-xlsx-btn" class="mini-btn" type="button">EIR Audit .xlsx</button>
+          <button id="eir-copy-md-btn" class="mini-btn" type="button">Copy EIR Memo</button>
+          <button id="close-eir-btn" class="mini-btn" type="button">Close</button>
+        </div>
+      </div>
+      <div id="eir-summary-grid" class="covenants-grid"></div>
+      <div class="findings-table-wrap">
+        <table class="findings-table">
+          <thead>
+            <tr>
+              <th>ID</th>
+              <th>Check</th>
+              <th>Expected</th>
+              <th>Actual</th>
+              <th>Cells</th>
+              <th>Status</th>
+            </tr>
+          </thead>
+          <tbody id="eir-checks-tbody"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- v3.0.0 / v5.1.0: Unified 29-Pillar Institutional IC Deal-Room Diligence Suite Drawer -->
     <section id="dealroom-panel" class="panel dealroom-panel hidden">
       <div class="panel-head">
         <div class="pane-controls">
-          <h2>Institutional IC Deal-Room Diligence Suite (28 Pillars)</h2>
+          <h2>Institutional IC Deal-Room Diligence Suite (29 Pillars)</h2>
           <span id="dealroom-summary" class="mono-sm" aria-live="polite"></span>
         </div>
         <div class="pane-controls">
@@ -1497,7 +1529,7 @@
   </div>
 
   <footer class="footer">
-    <div><strong>Crossfoot v5.0.0</strong> &mdash; Automated mathematical tie-out (not a GAAP audit opinion or attestation). 100% client-side verification (<code>CSP connect-src 'none'</code>).</div>
+    <div><strong>Crossfoot v5.1.0</strong> &mdash; Automated mathematical tie-out (not a GAAP audit opinion or attestation). 100% client-side verification (<code>CSP connect-src 'none'</code>).</div>
   </footer>
 
   <script type="module" src="./main.js"></script>
