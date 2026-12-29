@@ -24,6 +24,7 @@ import {
   type PdfDiffReport,
   type PeriodVarianceBridgeReport,
   type ThreeStatementAuditReport,
+  type ValuationAuditReport,
   type XlsxWorkbookModel,
 } from "@crossfoot/core";
 import { formatCellAddress } from "./formula.ts";
@@ -139,6 +140,15 @@ const XLFN_FUTURE_FNS = new Set([
   "BASE",
   "DECIMAL",
   "ARABIC",
+  "CEILING.PRECISE",
+  "FLOOR.PRECISE",
+  "ISO.CEILING",
+  "UNICHAR",
+  "UNICODE",
+  "NUMBERVALUE",
+  "ISFORMULA",
+  "SHEET",
+  "SHEETS",
 ]);
 const XLWS_FUTURE_FNS = new Set(["FILTER", "SORT", "UNIQUE"]);
 
@@ -1180,4 +1190,74 @@ export function exportKpiBenchmarkXlsx(
     ...(report.warnings.length > 0 ? [[], ["Warnings"], ...report.warnings.map((w) => [clip(w)])] : []),
   ];
   return buildCleanXlsxBytes([{ name: "_Crossfoot_KPIs", rows }]);
+}
+
+/** v2.8.0: Export Institutional DCF, Enterprise Value Bridge & Valuation Audit `.xlsx` with live `=COUNTIF` checks! */
+export function exportValuationAuditXlsx(
+  report: ValuationAuditReport,
+  engagement?: EngagementMetadata,
+): Uint8Array {
+  const clip = (s: string) => (s.length > 32000 ? `${s.slice(0, 31997)}...` : s);
+  const checkRows: SimpleSheetInput["rows"] = report.checks.map((c) => [
+    clip(c.id),
+    clip(c.kind),
+    clip(c.title),
+    clip(c.formattedExpected ?? "—"),
+    clip(c.formattedActual ?? "—"),
+    c.status,
+    clip(c.refs.map((r) => `${r.sheet}!${r.address}`).join(", ")),
+    clip(c.detail),
+  ]);
+  const lastCheckRow = 4 + checkRows.length;
+
+  const auditRows: SimpleSheetInput["rows"] = [
+    [
+      "Crossfoot DCF, EV Bridge & Valuation Audit",
+      clip(engagement?.clientName ?? report.sourceName),
+      clip(report.periodEvaluated),
+      report.overallStatus,
+      report.evaluatedAtIso,
+    ],
+    [
+      "Passed Checks",
+      lastCheckRow >= 5 ? { formula: `=COUNTIF(F5:F${lastCheckRow},"PASS")`, cachedValue: report.passCount } : 0,
+      "Warnings",
+      lastCheckRow >= 5 ? { formula: `=COUNTIF(F5:F${lastCheckRow},"WARNING")`, cachedValue: report.warningCount } : 0,
+      "Failed Checks",
+      lastCheckRow >= 5 ? { formula: `=COUNTIF(F5:F${lastCheckRow},"FAIL")`, cachedValue: report.failCount } : 0,
+    ],
+    [],
+    ["ID", "Kind", "Check", "Expected", "Actual", "Status", "Cells", "Detail"],
+    ...checkRows,
+    ...(report.warnings.length > 0 ? [[], ["Warnings"], ...report.warnings.map((w) => [clip(w)])] : []),
+  ];
+
+  const bridgeRows: SimpleSheetInput["rows"] = [
+    ["Enterprise Value Bridge", clip(report.periodEvaluated), report.currency],
+    [],
+    ["Sign", "Component", "Numeric Amount", "Formatted"],
+    ...report.evBridge.map((b) => [
+      b.sign,
+      clip(b.label),
+      Number.isFinite(b.value) ? Number(b.value.toFixed(4)) : 0,
+      clip(b.formattedValue),
+    ]),
+    [],
+    ["Trading & Deal Multiples"],
+    ["ID", "Multiple", "Computed", "Reported", "Status", "Formula", "Note"],
+    ...report.multiples.map((m) => [
+      clip(m.id),
+      clip(m.name),
+      clip(m.formattedComputed),
+      clip(m.formattedReported ?? "—"),
+      m.status,
+      clip(m.formulaText),
+      clip(m.note),
+    ]),
+  ];
+
+  return buildCleanXlsxBytes([
+    { name: "_Crossfoot_Valuation", rows: auditRows },
+    { name: "_Crossfoot_EV_Multiples", rows: bridgeRows },
+  ]);
 }

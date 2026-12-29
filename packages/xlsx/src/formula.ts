@@ -213,8 +213,11 @@ export interface EvalContext {
   currentSheet: string;
   getCellValue: (sheet: string, col: number, row: number) => EvalResult;
   isCellFormulaSubtotal?: (sheet: string, col: number, row: number) => boolean;
+  isCellFormula?: (sheet: string, col: number, row: number) => boolean;
   isRowHidden?: (sheet: string, row: number) => boolean;
   resolveDefinedName?: (name: string) => string | undefined;
+  getSheetIndex?: (sheetName: string) => number | undefined;
+  getSheetCount?: () => number;
 }
 
 type TokKind = "NUM" | "STR" | "BOOL" | "ERR" | "IDENT" | "REF" | "OP" | "LPAREN" | "RPAREN" | "COMMA" | "COLON" | "EOF";
@@ -6377,7 +6380,8 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       const r0 = evaluateAst(args[0]!, ctx);
       if (r0.status !== "OK") return r0;
       if (typeof r0.value === "boolean") return { status: "ERROR", errorCode: "#VALUE!" };
-      const s = toExcelText(r0.value).trim().toUpperCase();
+      // RT18-09: Blank cell ref (`null`) coerces to "0" in Excel/Calc (literal `""` stays `#NUM!`)!
+      const s = r0.value === null ? "0" : toExcelText(r0.value).trim().toUpperCase();
       if (fn === "BIN2DEC") {
         if (!/^[01]{1,10}$/.test(s)) return { status: "ERROR", errorCode: "#NUM!" };
         const val = parseInt(s, 2);
@@ -6502,9 +6506,527 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       }
       return { status: "OK", value: sign * total };
     }
+    // --- v2.8.0: +26 Institutional Excel Functions (260 -> 286!) ---
+    case "OCT2DEC": {
+      if (args.length !== 1) return { status: "ERROR", errorCode: "#VALUE!" };
+      const r0 = evaluateAst(args[0]!, ctx);
+      if (r0.status !== "OK") return r0;
+      if (typeof r0.value === "boolean") return { status: "ERROR", errorCode: "#VALUE!" };
+      // RT18-09: Blank cell ref (`null`) coerces to "0" (literal `""` stays `#NUM!`)!
+      const s = r0.value === null ? "0" : toExcelText(r0.value).trim();
+      if (!/^[0-7]{1,10}$/.test(s)) return { status: "ERROR", errorCode: "#NUM!" };
+      const val = parseInt(s, 8);
+      return { status: "OK", value: s.length === 10 && s[0]! >= "4" ? val - 1_073_741_824 : val };
+    }
+    case "DEC2OCT": {
+      if (args.length < 1 || args.length > 2) return { status: "ERROR", errorCode: "#VALUE!" };
+      const r0 = evaluateAst(args[0]!, ctx);
+      if (r0.status !== "OK") return r0;
+      if (typeof r0.value === "boolean") return { status: "ERROR", errorCode: "#VALUE!" };
+      const rawN = toArithNum(r0.value);
+      if (Number.isNaN(rawN)) return { status: "ERROR", errorCode: "#VALUE!" };
+      const n = Math.trunc(rawN);
+      let places: number | null = null;
+      if (args[1] && args[1].kind !== "empty_arg") {
+        const r1 = evaluateAst(args[1], ctx);
+        if (r1.status !== "OK") return r1;
+        if (typeof r1.value === "boolean") return { status: "ERROR", errorCode: "#VALUE!" };
+        const pNum = toArithNum(r1.value);
+        if (Number.isNaN(pNum)) return { status: "ERROR", errorCode: "#VALUE!" };
+        if (n >= 0) {
+          places = Math.trunc(pNum);
+          if (places <= 0 || places > 10) return { status: "ERROR", errorCode: "#NUM!" };
+        }
+      }
+      if (!Number.isFinite(rawN) || n < -536_870_912 || n > 536_870_911) {
+        return { status: "ERROR", errorCode: "#NUM!" };
+      }
+      if (n < 0) return { status: "OK", value: (1_073_741_824 + n).toString(8).padStart(10, "0") };
+      const s = n.toString(8);
+      if (places !== null && places < s.length) return { status: "ERROR", errorCode: "#NUM!" };
+      return { status: "OK", value: places !== null ? s.padStart(places, "0") : s };
+    }
+    case "BIN2HEX":
+    case "BIN2OCT":
+    case "OCT2BIN":
+    case "OCT2HEX":
+    case "HEX2BIN":
+    case "HEX2OCT": {
+      if (args.length < 1 || args.length > 2) return { status: "ERROR", errorCode: "#VALUE!" };
+      const r0 = evaluateAst(args[0]!, ctx);
+      if (r0.status !== "OK") return r0;
+      if (typeof r0.value === "boolean") return { status: "ERROR", errorCode: "#VALUE!" };
+      // RT18-09: Blank cell ref (`null`) coerces to "0" in all base converters!
+      const s = r0.value === null ? "0" : toExcelText(r0.value).trim().toUpperCase();
+      let nBig: bigint;
+      if (fn.startsWith("BIN")) {
+        if (!/^[01]{1,10}$/.test(s)) return { status: "ERROR", errorCode: "#NUM!" };
+        const v = BigInt(parseInt(s, 2));
+        nBig = s.length === 10 && s[0] === "1" ? v - 1024n : v;
+      } else if (fn.startsWith("OCT")) {
+        if (!/^[0-7]{1,10}$/.test(s)) return { status: "ERROR", errorCode: "#NUM!" };
+        const v = BigInt(parseInt(s, 8));
+        nBig = s.length === 10 && s[0]! >= "4" ? v - 1_073_741_824n : v;
+      } else {
+        if (!/^[0-9A-F]{1,10}$/.test(s)) return { status: "ERROR", errorCode: "#NUM!" };
+        const v = BigInt(`0x${s}`);
+        nBig = s.length === 10 && parseInt(s[0]!, 16) >= 8 ? v - (1n << 40n) : v;
+      }
+      let places: number | null = null;
+      if (args[1] && args[1].kind !== "empty_arg") {
+        const r1 = evaluateAst(args[1], ctx);
+        if (r1.status !== "OK") return r1;
+        if (typeof r1.value === "boolean") return { status: "ERROR", errorCode: "#VALUE!" };
+        const pNum = toArithNum(r1.value);
+        if (Number.isNaN(pNum)) return { status: "ERROR", errorCode: "#VALUE!" };
+        if (nBig >= 0n) {
+          places = Math.trunc(pNum);
+          if (places <= 0 || places > 10) return { status: "ERROR", errorCode: "#NUM!" };
+        }
+      }
+      if (fn.endsWith("BIN")) {
+        if (nBig < -512n || nBig > 511n) return { status: "ERROR", errorCode: "#NUM!" };
+        if (nBig < 0n) return { status: "OK", value: (1024n + nBig).toString(2).padStart(10, "0") };
+        const out = nBig.toString(2);
+        if (places !== null && places < out.length) return { status: "ERROR", errorCode: "#NUM!" };
+        return { status: "OK", value: places !== null ? out.padStart(places, "0") : out };
+      }
+      if (fn.endsWith("OCT")) {
+        if (nBig < -536_870_912n || nBig > 536_870_911n) return { status: "ERROR", errorCode: "#NUM!" };
+        if (nBig < 0n) return { status: "OK", value: (1_073_741_824n + nBig).toString(8).padStart(10, "0") };
+        const out = nBig.toString(8);
+        if (places !== null && places < out.length) return { status: "ERROR", errorCode: "#NUM!" };
+        return { status: "OK", value: places !== null ? out.padStart(places, "0") : out };
+      }
+      // endsWith("HEX")
+      if (nBig < -549_755_813_888n || nBig > 549_755_813_887n) return { status: "ERROR", errorCode: "#NUM!" };
+      if (nBig < 0n) {
+        return { status: "OK", value: ((1n << 40n) + nBig).toString(16).toUpperCase().padStart(10, "0") };
+      }
+      const out = nBig.toString(16).toUpperCase();
+      if (places !== null && places < out.length) return { status: "ERROR", errorCode: "#NUM!" };
+      return { status: "OK", value: places !== null ? out.padStart(places, "0") : out };
+    }
+    case "ROMAN": {
+      if (args.length < 1 || args.length > 2) return { status: "ERROR", errorCode: "#VALUE!" };
+      const r0 = evaluateAst(args[0]!, ctx);
+      if (r0.status !== "OK") return r0;
+      const rawN = toArithNum(r0.value);
+      if (Number.isNaN(rawN)) return { status: "ERROR", errorCode: "#VALUE!" };
+      const n = Math.trunc(rawN);
+      if (!Number.isFinite(rawN) || n < 0 || n > 3999) return { status: "ERROR", errorCode: "#VALUE!" };
+      let form = 0;
+      if (args[1] && args[1].kind !== "empty_arg") {
+        const r1 = evaluateAst(args[1], ctx);
+        if (r1.status !== "OK") return r1;
+        if (typeof r1.value === "boolean") {
+          form = r1.value ? 0 : 4;
+        } else {
+          const fNum = toArithNum(r1.value);
+          if (Number.isNaN(fNum)) return { status: "ERROR", errorCode: "#VALUE!" };
+          form = Math.trunc(fNum);
+          if (form < 0 || form > 4) return { status: "ERROR", errorCode: "#VALUE!" };
+        }
+      }
+      if (n === 0) return { status: "OK", value: "" };
+      return { status: "OK", value: formatExcelRoman(n, form) };
+    }
+    case "FACTDOUBLE": {
+      if (args.length !== 1) return { status: "ERROR", errorCode: "#VALUE!" };
+      const r0 = evaluateAst(args[0]!, ctx);
+      if (r0.status !== "OK") return r0;
+      if (typeof r0.value === "boolean") return { status: "ERROR", errorCode: "#VALUE!" };
+      const rawN = toArithNum(r0.value);
+      if (Number.isNaN(rawN)) return { status: "ERROR", errorCode: "#VALUE!" };
+      const n = Math.trunc(rawN);
+      if (!Number.isFinite(rawN) || n < -1) return { status: "ERROR", errorCode: "#NUM!" };
+      if (n <= 1) return { status: "OK", value: 1 };
+      let prod = 1;
+      for (let k = n; k >= 2; k -= 2) {
+        prod *= k;
+        if (!Number.isFinite(prod)) return { status: "ERROR", errorCode: "#NUM!" };
+      }
+      return { status: "OK", value: prod };
+    }
+    case "CEILING.PRECISE":
+    case "ISO.CEILING":
+    case "FLOOR.PRECISE": {
+      if (args.length < 1 || args.length > 2) return { status: "ERROR", errorCode: "#VALUE!" };
+      const r0 = evaluateAst(args[0]!, ctx);
+      if (r0.status !== "OK") return r0;
+      const num = toArithNum(r0.value);
+      if (Number.isNaN(num)) return { status: "ERROR", errorCode: "#VALUE!" };
+      let sig = 1;
+      if (args.length === 2) {
+        // RT18-13: Explicit empty 2nd arg `CEILING.PRECISE(4.3,)` coerces to 0 -> returns 0 in Excel!
+        if (args[1]!.kind === "empty_arg") {
+          sig = 0;
+        } else {
+          const r1 = evaluateAst(args[1]!, ctx);
+          if (r1.status !== "OK") return r1;
+          sig = toArithNum(r1.value);
+          if (Number.isNaN(sig)) return { status: "ERROR", errorCode: "#VALUE!" };
+        }
+      }
+      if (!Number.isFinite(num) || !Number.isFinite(sig)) return { status: "ERROR", errorCode: "#NUM!" };
+      if (num === 0 || sig === 0) return { status: "OK", value: 0 };
+      const step = Math.abs(sig);
+      const q = num / step;
+      const roundedQ = Math.round(q);
+      // RT18-13: Tight 1e-14 snap tolerance (handles 0.3/0.1 without swallowing 1.0000000000005!)
+      const exactInt = Math.abs(q - roundedQ) <= 1e-14 * Math.max(1, Math.abs(q));
+      const k = exactInt ? roundedQ : fn === "FLOOR.PRECISE" ? Math.floor(q) : Math.ceil(q);
+      const res = k * step;
+      return { status: "OK", value: res === 0 ? 0 : res };
+    }
+    case "UNICHAR": {
+      if (args.length !== 1) return { status: "ERROR", errorCode: "#VALUE!" };
+      const r0 = evaluateAst(args[0]!, ctx);
+      if (r0.status !== "OK") return r0;
+      const rawN = toArithNum(r0.value);
+      if (Number.isNaN(rawN)) return { status: "ERROR", errorCode: "#VALUE!" };
+      const cp = Math.trunc(rawN);
+      if (!Number.isFinite(rawN) || cp < 1 || cp > 0x10ffff || (cp >= 0xd800 && cp <= 0xdfff)) {
+        return { status: "ERROR", errorCode: "#VALUE!" };
+      }
+      return { status: "OK", value: String.fromCodePoint(cp) };
+    }
+    case "UNICODE": {
+      if (args.length !== 1) return { status: "ERROR", errorCode: "#VALUE!" };
+      const r0 = evaluateAst(args[0]!, ctx);
+      if (r0.status !== "OK") return r0;
+      const s = toExcelText(r0.value);
+      if (s.length === 0) return { status: "ERROR", errorCode: "#VALUE!" };
+      const cp = s.codePointAt(0);
+      return cp !== undefined ? { status: "OK", value: cp } : { status: "ERROR", errorCode: "#VALUE!" };
+    }
+    case "NUMBERVALUE": {
+      if (args.length < 1 || args.length > 3) return { status: "ERROR", errorCode: "#VALUE!" };
+      const r0 = evaluateAst(args[0]!, ctx);
+      if (r0.status !== "OK") return r0;
+      if (typeof r0.value === "boolean") return { status: "ERROR", errorCode: "#VALUE!" };
+      let decSep = ".";
+      if (args[1] && args[1].kind !== "empty_arg") {
+        const r1 = evaluateAst(args[1], ctx);
+        if (r1.status !== "OK") return r1;
+        const dStr = toExcelText(r1.value);
+        if (dStr.length === 0) return { status: "ERROR", errorCode: "#VALUE!" };
+        decSep = dStr[0]!;
+      }
+      // RT18-14: When 3rd arg `group_separator` is omitted and `decSep === ","`, disable group separator cleanly!
+      let grpSep = decSep === "," ? "" : ",";
+      if (args[2] && args[2].kind !== "empty_arg") {
+        const r2 = evaluateAst(args[2], ctx);
+        if (r2.status !== "OK") return r2;
+        const gStr = toExcelText(r2.value);
+        if (gStr.length === 0) return { status: "ERROR", errorCode: "#VALUE!" };
+        grpSep = gStr[0]!;
+      }
+      if (grpSep && decSep === grpSep) return { status: "ERROR", errorCode: "#VALUE!" };
+      // RT18-14: Strip whitespace characters ONLY when not used as `decSep` or `grpSep`!
+      let txt = toExcelText(r0.value);
+      let cleaned = "";
+      for (let i = 0; i < txt.length; i++) {
+        const ch = txt[i]!;
+        if (/\s/.test(ch) && ch !== decSep && ch !== grpSep) continue;
+        cleaned += ch;
+      }
+      txt = cleaned;
+      if (txt.length === 0) return { status: "OK", value: 0 };
+      let pctCount = 0;
+      while (txt.endsWith("%")) {
+        pctCount++;
+        txt = txt.slice(0, -1);
+      }
+      if (txt.length === 0) return { status: "ERROR", errorCode: "#VALUE!" };
+      const firstDec = txt.indexOf(decSep);
+      if (firstDec !== -1 && txt.indexOf(decSep, firstDec + 1) !== -1) {
+        return { status: "ERROR", errorCode: "#VALUE!" };
+      }
+      const intPartRaw = firstDec === -1 ? txt : txt.slice(0, firstDec);
+      const fracPartRaw = firstDec === -1 ? "" : txt.slice(firstDec + 1);
+      if (grpSep && fracPartRaw.includes(grpSep)) return { status: "ERROR", errorCode: "#VALUE!" };
+      const cleanInt = grpSep ? intPartRaw.split(grpSep).join("") : intPartRaw;
+      const canonical = firstDec === -1 ? cleanInt : `${cleanInt}.${fracPartRaw}`;
+      if (!/^[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?$/.test(canonical)) {
+        return { status: "ERROR", errorCode: "#VALUE!" };
+      }
+      let parsed = Number(canonical);
+      if (!Number.isFinite(parsed)) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (pctCount > 0) parsed /= Math.pow(100, pctCount);
+      return Number.isFinite(parsed) ? { status: "OK", value: parsed } : { status: "ERROR", errorCode: "#VALUE!" };
+    }
+    case "FIXED":
+    case "DOLLAR": {
+      const maxArgs = fn === "FIXED" ? 3 : 2;
+      if (args.length < 1 || args.length > maxArgs) return { status: "ERROR", errorCode: "#VALUE!" };
+      const r0 = evaluateAst(args[0]!, ctx);
+      if (r0.status !== "OK") return r0;
+      const num = toArithNum(r0.value);
+      if (Number.isNaN(num)) return { status: "ERROR", errorCode: "#VALUE!" };
+      let decimals = 2;
+      if (args[1] && args[1].kind !== "empty_arg") {
+        const r1 = evaluateAst(args[1], ctx);
+        if (r1.status !== "OK") return r1;
+        const dNum = toArithNum(r1.value);
+        if (Number.isNaN(dNum)) return { status: "ERROR", errorCode: "#VALUE!" };
+        decimals = Math.trunc(dNum);
+      }
+      if (!Number.isFinite(num) || decimals > 127) {
+        return { status: "ERROR", errorCode: "#VALUE!" };
+      }
+      let noCommas = false;
+      if (fn === "FIXED" && args[2] && args[2].kind !== "empty_arg") {
+        const r2 = evaluateAst(args[2], ctx);
+        if (r2.status !== "OK") return r2;
+        if (typeof r2.value === "boolean") noCommas = r2.value;
+        else {
+          const nc = toArithNum(r2.value);
+          if (Number.isNaN(nc)) return { status: "ERROR", errorCode: "#VALUE!" };
+          noCommas = nc !== 0;
+        }
+      }
+      // RT18-08: Exact decimal expansion without `1e+22` exponential output & full negative decimals support!
+      const rounded = roundHalfAwayExcel(num, decimals);
+      const isNeg = rounded < 0;
+      const absRounded = Math.abs(rounded);
+      const fracDigits = Math.max(0, decimals);
+      const [intPart, fracPart] = formatDecimalFixedNoSci(absRounded, fracDigits);
+      const intFmt = noCommas ? intPart : intPart.replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+      const body = fracDigits > 0 ? `${intFmt}.${fracPart}` : intFmt;
+      if (fn === "FIXED") {
+        return { status: "OK", value: isNeg && absRounded !== 0 ? `-${body}` : body };
+      }
+      return { status: "OK", value: isNeg && absRounded !== 0 ? `($${body})` : `$${body}` };
+    }
+    case "ISFORMULA": {
+      if (args.length !== 1) return { status: "ERROR", errorCode: "#VALUE!" };
+      // RT18-07: Resolve defined names cleanly in `ISFORMULA`!
+      const targetRef = resolveAstToRefNode(args[0]!, ctx);
+      if (targetRef) {
+        const sh = (targetRef.kind === "ref" ? targetRef.ref.sheet : targetRef.start.sheet) ?? ctx.currentSheet;
+        const c = targetRef.kind === "ref" ? targetRef.ref.col : targetRef.start.col;
+        const r = targetRef.kind === "ref" ? targetRef.ref.row : targetRef.start.row;
+        return { status: "OK", value: ctx.isCellFormula?.(sh, c, r) ?? false };
+      }
+      return { status: "ERROR", errorCode: "#VALUE!" };
+    }
+    case "ISLOGICAL": {
+      if (args.length !== 1) return { status: "ERROR", errorCode: "#VALUE!" };
+      const r0 = evaluateAst(args[0]!, ctx);
+      if (r0.status === "UNSUPPORTED") return r0;
+      if (r0.status === "ERROR") return { status: "OK", value: false };
+      return { status: "OK", value: typeof r0.value === "boolean" };
+    }
+    case "ISNONTEXT": {
+      if (args.length !== 1) return { status: "ERROR", errorCode: "#VALUE!" };
+      const r0 = evaluateAst(args[0]!, ctx);
+      if (r0.status === "UNSUPPORTED") return r0;
+      if (r0.status === "ERROR") return { status: "OK", value: true };
+      return { status: "OK", value: typeof r0.value !== "string" };
+    }
+    case "ISREF": {
+      if (args.length !== 1) return { status: "ERROR", errorCode: "#VALUE!" };
+      // RT18-07: Support direct ref/range, defined names, AND reference-returning `INDEX(...)` / `IF(cond, refA, refB)`!
+      return { status: "OK", value: isAstReferenceExpr(args[0]!, ctx) };
+    }
+    case "TYPE": {
+      if (args.length !== 1) return { status: "ERROR", errorCode: "#VALUE!" };
+      // RT18-17: Multi-cell range passed to `TYPE` returns `64` (array)!
+      if (args[0]!.kind === "range") return { status: "OK", value: 64 };
+      const r0 = evaluateAst(args[0]!, ctx);
+      if (r0.status === "UNSUPPORTED") return r0;
+      if (r0.status === "ERROR") return { status: "OK", value: 16 };
+      if (typeof r0.value === "string") return { status: "OK", value: 2 };
+      if (typeof r0.value === "boolean") return { status: "OK", value: 4 };
+      return { status: "OK", value: 1 };
+    }
+    case "ERROR.TYPE": {
+      if (args.length !== 1) return { status: "ERROR", errorCode: "#VALUE!" };
+      const r0 = evaluateAst(args[0]!, ctx);
+      if (r0.status === "UNSUPPORTED") return r0;
+      if (r0.status !== "ERROR") return { status: "ERROR", errorCode: "#N/A" };
+      const errMap: Record<string, number> = {
+        "#NULL!": 1,
+        "#DIV/0!": 2,
+        "#VALUE!": 3,
+        "#REF!": 4,
+        "#NAME?": 5,
+        "#NUM!": 6,
+        "#N/A": 7,
+        "#GETTING_DATA": 8,
+        "#SPILL!": 9,
+        "#CALC!": 14,
+      };
+      const code = errMap[(r0.errorCode ?? "").toUpperCase()];
+      return code !== undefined ? { status: "OK", value: code } : { status: "ERROR", errorCode: "#N/A" };
+    }
+    case "SHEET": {
+      if (args.length > 1) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (args.length === 0 || args[0]!.kind === "empty_arg") {
+        const idx = ctx.getSheetIndex?.(ctx.currentSheet);
+        return { status: "OK", value: idx ?? 1 };
+      }
+      // RT18-07: Resolve defined names cleanly in `SHEET` before evaluating as sheet-name string!
+      const refNode = resolveAstToRefNode(args[0]!, ctx);
+      if (refNode) {
+        const sh = (refNode.kind === "ref" ? refNode.ref.sheet : refNode.start.sheet) ?? ctx.currentSheet;
+        const idx = ctx.getSheetIndex?.(sh);
+        return idx !== undefined ? { status: "OK", value: idx } : { status: "ERROR", errorCode: "#REF!" };
+      }
+      const r0 = evaluateAst(args[0]!, ctx);
+      if (r0.status !== "OK") return r0;
+      const shName = toExcelText(r0.value).trim();
+      if (!shName) return { status: "ERROR", errorCode: "#N/A" };
+      const idx = ctx.getSheetIndex?.(shName);
+      return idx !== undefined ? { status: "OK", value: idx } : { status: "ERROR", errorCode: "#N/A" };
+    }
+    case "SHEETS": {
+      if (args.length > 1) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (args.length === 0 || args[0]!.kind === "empty_arg") {
+        return { status: "OK", value: ctx.getSheetCount?.() ?? 1 };
+      }
+      // RT18-07: Resolve defined names cleanly in `SHEETS`!
+      const refNode = resolveAstToRefNode(args[0]!, ctx);
+      if (refNode) {
+        const sh = (refNode.kind === "ref" ? refNode.ref.sheet : refNode.start.sheet) ?? ctx.currentSheet;
+        if (ctx.getSheetIndex && ctx.getSheetIndex(sh) === undefined) {
+          return { status: "ERROR", errorCode: "#REF!" };
+        }
+        return { status: "OK", value: 1 };
+      }
+      return { status: "ERROR", errorCode: "#VALUE!" };
+    }
     default:
       return { status: "UNSUPPORTED", reason: `Function '${fn}' is not modeled in MIT-safe evaluator.` };
   }
+}
+
+/** RT18-07: Resolve direct ref/range OR defined name pointing to a ref/range! */
+function resolveAstToRefNode(
+  node: ExprNode,
+  ctx: EvalContext,
+  depth = 0,
+): Extract<ExprNode, { kind: "ref" | "range" }> | null {
+  if (depth > 8) return null;
+  if (node.kind === "ref" || node.kind === "range") return node;
+  if (node.kind === "name" && ctx.resolveDefinedName) {
+    const def = ctx.resolveDefinedName(node.name);
+    if (def) {
+      const sub = parseFormulaAst(def);
+      if (sub.ast) return resolveAstToRefNode(sub.ast, ctx, depth + 1);
+    }
+  }
+  return null;
+}
+
+/** RT18-07: Check whether an AST node evaluates to a cell/range reference (direct, defined name, `INDEX`, or `IF` branch)! */
+function isAstReferenceExpr(node: ExprNode, ctx: EvalContext, depth = 0): boolean {
+  if (depth > 8) return false;
+  if (resolveAstToRefNode(node, ctx, depth)) return true;
+  if (node.kind === "call") {
+    if (node.fn === "INDEX" && node.args.length >= 2) {
+      if (!resolveAstToRefNode(node.args[0]!, ctx, depth + 1)) return false;
+      const ev = evaluateAst(node, ctx);
+      return ev.status === "OK";
+    }
+    if (node.fn === "IF" && node.args.length >= 2) {
+      const condRes = evaluateAst(node.args[0]!, ctx);
+      if (condRes.status !== "OK") return false;
+      const v = condRes.value;
+      const truthy = typeof v === "boolean" ? v : typeof v === "number" ? v !== 0 : v === null ? false : null;
+      if (truthy === null) return false;
+      const branch = truthy ? node.args[1]! : node.args[2];
+      return branch ? isAstReferenceExpr(branch, ctx, depth + 1) : false;
+    }
+  }
+  return false;
+}
+
+/** RT18-08: Exact Excel half-away-from-zero decimal rounding for `FIXED` / `DOLLAR` with full negative decimals & scaled EPSILON! */
+function roundHalfAwayExcel(x: number, decimals: number): number {
+  if (!Number.isFinite(x) || x === 0) return 0;
+  const sign = x < 0 ? -1 : 1;
+  const absX = Math.abs(x);
+  if (decimals >= 0) {
+    const f = Math.pow(10, Math.min(decimals, 15));
+    const scaled = absX * f;
+    if (!Number.isFinite(scaled) || scaled >= 1e16) return x;
+    return sign * (Math.floor(scaled + 0.5 + 4 * Number.EPSILON * Math.max(1, scaled)) / f);
+  }
+  const negD = -decimals;
+  if (negD > 308) return 0;
+  const f = Math.pow(10, negD);
+  if (!Number.isFinite(f) || absX < 0.5 * f) return 0;
+  const q = absX / f;
+  return sign * Math.floor(q + 0.5 + 4 * Number.EPSILON * Math.max(1, q)) * f;
+}
+
+/** RT18-08: Format non-negative number to exact `[intDigits, fracDigits]` string WITHOUT scientific notation (`1e+22`)! */
+function formatDecimalFixedNoSci(absX: number, fracDigits: number): [string, string] {
+  if (absX < 1e20) {
+    const s = absX.toFixed(Math.min(fracDigits, 100));
+    const [ip, fp = ""] = s.split(".");
+    const paddedFrac = fracDigits > 0 ? fp.padEnd(fracDigits, "0").slice(0, fracDigits) : "";
+    return [ip!, paddedFrac];
+  }
+  // Expand `1.23456e+22` to full integer digits + zero-filled fractional part!
+  const expStr = absX.toExponential(15);
+  const m = /^(\d)(?:\.(\d+))?e([+-]\d+)$/i.exec(expStr);
+  if (!m) return [String(absX), "0".repeat(fracDigits)];
+  const digits = (m[1]! + (m[2] ?? "")).replace(/0+$/, "") || "0";
+  const exp = Number(m[3]!);
+  const intLen = exp + 1;
+  const intPart = intLen >= digits.length ? digits + "0".repeat(intLen - digits.length) : digits.slice(0, intLen);
+  return [intPart, "0".repeat(fracDigits)];
+}
+
+/** v2.8.0: Exact Excel `ROMAN(n, form)` supporting forms `0` (classic) through `4` (most concise)! */
+function formatExcelRoman(num: number, form: number): string {
+  const tables: Array<Array<[number, string]>> = [
+    // form 0: classic
+    [
+      [1000, "M"], [900, "CM"], [500, "D"], [400, "CD"],
+      [100, "C"], [90, "XC"], [50, "L"], [40, "XL"],
+      [10, "X"], [9, "IX"], [5, "V"], [4, "IV"], [1, "I"],
+    ],
+    // form 1: more concise (adds LM, LD, VL, VC, etc.)
+    [
+      [1000, "M"], [950, "LM"], [900, "CM"], [500, "D"], [450, "LD"], [400, "CD"],
+      [100, "C"], [95, "VC"], [90, "XC"], [50, "L"], [45, "VL"], [40, "XL"],
+      [10, "X"], [9, "IX"], [5, "V"], [4, "IV"], [1, "I"],
+    ],
+    // form 2: even more concise (adds XM, XD, IL, IC)
+    [
+      [1000, "M"], [990, "XM"], [950, "LM"], [900, "CM"], [500, "D"], [490, "XD"], [450, "LD"], [400, "CD"],
+      [100, "C"], [99, "IC"], [95, "VC"], [90, "XC"], [50, "L"], [49, "IL"], [45, "VL"], [40, "XL"],
+      [10, "X"], [9, "IX"], [5, "V"], [4, "IV"], [1, "I"],
+    ],
+    // form 3: adds VM, VD
+    [
+      [1000, "M"], [995, "VM"], [990, "XM"], [950, "LM"], [900, "CM"],
+      [500, "D"], [495, "VD"], [490, "XD"], [450, "LD"], [400, "CD"],
+      [100, "C"], [99, "IC"], [95, "VC"], [90, "XC"], [50, "L"], [49, "IL"], [45, "VL"], [40, "XL"],
+      [10, "X"], [9, "IX"], [5, "V"], [4, "IV"], [1, "I"],
+    ],
+    // form 4: simplified (adds IM, ID)
+    [
+      [1000, "M"], [999, "IM"], [995, "VM"], [990, "XM"], [950, "LM"], [900, "CM"],
+      [500, "D"], [499, "ID"], [495, "VD"], [490, "XD"], [450, "LD"], [400, "CD"],
+      [100, "C"], [99, "IC"], [95, "VC"], [90, "XC"], [50, "L"], [49, "IL"], [45, "VL"], [40, "XL"],
+      [10, "X"], [9, "IX"], [5, "V"], [4, "IV"], [1, "I"],
+    ],
+  ];
+  const tbl = tables[form] ?? tables[0]!;
+  let rem = num;
+  let out = "";
+  for (const [val, sym] of tbl) {
+    while (rem >= val) {
+      out += sym;
+      rem -= val;
+    }
+  }
+  return out;
 }
 
 /** RT17-17: Exact Windows-1252 (CP1252) code points for Excel `CHAR(128..159)` / `CODE`! */

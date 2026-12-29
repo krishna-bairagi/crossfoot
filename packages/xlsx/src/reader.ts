@@ -187,6 +187,7 @@ function parseStyles(xml: string): { xfToFmt: Map<number, { fmt?: string; isPerc
 function parseWorkbookMeta(workbookXml: string, relsXml: string): {
   sheets: Array<{ name: string; target: string; hidden: boolean }>;
   definedNames: Map<string, string>;
+  localDefinedNames: Map<number, Map<string, string>>;
 } {
   const relMap = new Map<string, string>();
   const relRe = /<(?:[A-Za-z0-9_]+:)?Relationship\b([^>]*)\/?>/g;
@@ -212,17 +213,27 @@ function parseWorkbookMeta(workbookXml: string, relsXml: string): {
   }
 
   const definedNames = new Map<string, string>();
+  const localDefinedNames = new Map<number, Map<string, string>>();
   const dnRe = /<(?:[A-Za-z0-9_]+:)?definedName\b([^>]*)>([\s\S]*?)<\/(?:[A-Za-z0-9_]+:)?definedName>/g;
   let dm: RegExpExecArray | null;
   while ((dm = dnRe.exec(workbookXml)) !== null) {
     const name = getAttr(dm[1]!, "name");
+    const localSheetIdRaw = getAttr(dm[1]!, "localSheetId");
     const expr = decodeXmlEntities(dm[2]!.trim());
     if (name && expr && !name.startsWith("_xlnm.")) {
-      definedNames.set(name, expr);
+      // RT18-07: Separate sheet-scoped `localSheetId` defined names from workbook-global defined names!
+      if (localSheetIdRaw !== undefined && /^\d+$/.test(localSheetIdRaw.trim())) {
+        const sid = Number.parseInt(localSheetIdRaw.trim(), 10);
+        const m = localDefinedNames.get(sid) ?? new Map<string, string>();
+        m.set(name.toLowerCase(), expr);
+        localDefinedNames.set(sid, m);
+      } else {
+        definedNames.set(name, expr);
+      }
     }
   }
 
-  return { sheets, definedNames };
+  return { sheets, definedNames, localDefinedNames };
 }
 
 function parseSharedRefBounds(ref: string | undefined): { c1: number; r1: number; c2: number; r2: number } | undefined {
@@ -420,9 +431,19 @@ function runEvaluatorAndAudits(
   sheets: XlsxSheetModel[],
   hiddenRowsBySheet: Map<string, Set<number>>,
   definedNames: Map<string, string>,
+  localDefinedNames: Map<number, Map<string, string>> = new Map(),
 ): XlsxWorkbookModel {
   const sheetByName = new Map<string, XlsxSheetModel>();
-  for (const s of sheets) sheetByName.set(s.name, s);
+  const sheetByLower = new Map<string, XlsxSheetModel>();
+  const sheetIdxByLower = new Map<string, number>();
+  for (let i = 0; i < sheets.length; i++) {
+    const s = sheets[i]!;
+    sheetByName.set(s.name, s);
+    sheetByLower.set(s.name.toLowerCase(), s);
+    sheetIdxByLower.set(s.name.toLowerCase(), i);
+  }
+  const definedNamesLower = new Map<string, string>();
+  for (const [k, v] of definedNames.entries()) definedNamesLower.set(k.toLowerCase(), v);
 
   const memo = new Map<string, EvalResult>();
   const visiting = new Set<string>();
@@ -498,10 +519,12 @@ function runEvaluatorAndAudits(
   }
 
   function getCellEval(sheetName: string, col: number, row: number): EvalResult {
-    const sheet = sheetByName.get(sheetName);
+    // RT18-07: Case-insensitive sheet lookup matching Excel semantics (`data!B2` -> `Data`)!
+    const sheet = sheetByName.get(sheetName) ?? sheetByLower.get(sheetName.toLowerCase());
     if (!sheet) return { status: "ERROR", errorCode: "#REF!" };
+    const canonSheet = sheet.name;
     const addr = formatCellAddress(col, row);
-    const key = `${sheetName}!${addr}`;
+    const key = `${canonSheet}!${addr}`;
     if (cyclicCellPath.has(key)) {
       return { status: "ERROR", errorCode: "#REF!", reason: `Circular reference: ${cyclicCellPath.get(key)!}` };
     }
@@ -526,15 +549,35 @@ function runEvaluatorAndAudits(
     }
 
     visiting.add(key);
+    const curSheetIdx = sheetIdxByLower.get(canonSheet.toLowerCase());
     const ctx: EvalContext = {
-      currentSheet: sheetName,
+      currentSheet: canonSheet,
       getCellValue: getCellEval,
-      isRowHidden: (s, r) => hiddenRowsBySheet.get(s)?.has(r) ?? false,
+      isRowHidden: (s, r) => {
+        const sh = sheetByName.get(s) ?? sheetByLower.get(s.toLowerCase());
+        return sh ? (hiddenRowsBySheet.get(sh.name)?.has(r) ?? false) : false;
+      },
       isCellFormulaSubtotal: (s, c, r) => {
-        const target = sheetByName.get(s)?.cells.get(formatCellAddress(c, r));
+        const target = (sheetByName.get(s) ?? sheetByLower.get(s.toLowerCase()))?.cells.get(formatCellAddress(c, r));
         return Boolean(target?.formula && /\bSUBTOTAL\s*\(/i.test(target.formula));
       },
-      resolveDefinedName: (name) => definedNames.get(name),
+      isCellFormula: (s, c, r) => {
+        const target = (sheetByName.get(s) ?? sheetByLower.get(s.toLowerCase()))?.cells.get(formatCellAddress(c, r));
+        return Boolean(target?.formula);
+      },
+      resolveDefinedName: (name) => {
+        const lower = name.toLowerCase();
+        if (curSheetIdx !== undefined) {
+          const localVal = localDefinedNames.get(curSheetIdx)?.get(lower);
+          if (localVal !== undefined) return localVal;
+        }
+        return definedNamesLower.get(lower);
+      },
+      getSheetIndex: (s) => {
+        const idx = sheetIdxByLower.get(s.toLowerCase());
+        return idx !== undefined ? idx + 1 : undefined;
+      },
+      getSheetCount: () => sheets.length,
     };
     const res = evaluateFormula(cell.formula, ctx);
     visiting.delete(key);
@@ -905,7 +948,7 @@ export async function parseXlsxBytes(bytes: Uint8Array, fileName = "model.xlsx")
 
   const sharedStrings = sharedStringsXml ? parseSharedStrings(sharedStringsXml) : [];
   const { xfToFmt } = stylesXml ? parseStyles(stylesXml) : { xfToFmt: new Map() };
-  const { sheets: sheetMeta, definedNames } = parseWorkbookMeta(workbookXml, relsXml);
+  const { sheets: sheetMeta, definedNames, localDefinedNames } = parseWorkbookMeta(workbookXml, relsXml);
 
   const sheets: XlsxSheetModel[] = [];
   const hiddenRowsBySheet = new Map<string, Set<number>>();
@@ -918,7 +961,7 @@ export async function parseXlsxBytes(bytes: Uint8Array, fileName = "model.xlsx")
     hiddenRowsBySheet.set(sm.name, parsed.hiddenRows);
   }
 
-  return runEvaluatorAndAudits(fileName, sha256Hex, sheets, hiddenRowsBySheet, definedNames);
+  return runEvaluatorAndAudits(fileName, sha256Hex, sheets, hiddenRowsBySheet, definedNames, localDefinedNames);
 }
 
 /** Parse CSV or TSV text cleanly (RT-16: uses `parseFinancialNumber()` so EU `"1.234,56"` & `"($1,200)"` work!). */

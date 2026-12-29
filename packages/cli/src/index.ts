@@ -33,6 +33,7 @@ import {
   buildOfflineReviewerHtml,
   buildPdfDiffMarkdown,
   buildSignOffLedgerCsv,
+  buildValuationMemoMarkdown,
   buildVarianceBridgeMarkdown,
   computePeriodVarianceBridge,
   computeRolloverDiff,
@@ -50,6 +51,7 @@ import {
   runCrossfootAudit,
   runForensicAudit,
   runThreeStatementModelAudit,
+  runValuationAudit,
   verifyAuditWorkpaperBundleZip,
   type CovenantDefinition,
   type CrossfootReport,
@@ -68,6 +70,7 @@ import {
   exportPdfDiffXlsx,
   exportSensitivityXlsx,
   exportSurgicalAuditedXlsx,
+  exportValuationAuditXlsx,
   exportVarianceBridgeXlsx,
   parseCsvWorkbook,
   parseSensitivityTargetRef,
@@ -301,6 +304,10 @@ Usage:
   crossfoot kpis <filing.pdf|ixbrl.htm|model.xlsx|csv>
     [--period <label>] [--locale <AUTO|US|EU>] [--client <name>] [--prepared-by <init>]
     [--out-xlsx <kpis.xlsx>] [--out-memo <kpis.md>] [--json] [--fail-on-red]
+
+  crossfoot valuation <filing.pdf|ixbrl.htm|model.xlsx|csv>
+    [--period <label>] [--materiality <$>] [--locale <AUTO|US|EU>] [--client <name>] [--prepared-by <init>]
+    [--out-xlsx <valuation.xlsx>] [--out-memo <valuation.md>] [--json] [--fail-on-red]
 
   crossfoot verify <workpaper_bundle.zip> [--json]
 
@@ -1203,6 +1210,108 @@ export async function runCli(argv: string[]): Promise<number> {
       console.log(safeMd);
     }
     return flags.get("fail-on-red") && (kpiReport.alertCount > 0 || kpiReport.metrics.length === 0) ? 2 : 0;
+  }
+
+  if (cmd === "valuation") {
+    const ALLOWED_VAL_FLAGS = new Set([
+      "period",
+      "materiality",
+      "rounding",
+      "locale",
+      "client",
+      "prepared-by",
+      "out-xlsx",
+      "out-memo",
+      "json",
+      "fail-on-red",
+    ]);
+    for (const fk of flags.keys()) {
+      if (!ALLOWED_VAL_FLAGS.has(fk)) {
+        console.error(`Unsupported flag '--${fk}' for 'crossfoot valuation'.`);
+        return 1;
+      }
+    }
+    const targetPath = positionals[0];
+    if (!targetPath || positionals.length > 1) {
+      console.error(
+        "Usage: crossfoot valuation <filing.pdf|ixbrl.htm|model.xlsx|csv> [--period <p>] [--materiality <$>] [--out-xlsx <path>] [--out-memo <path>] [--json] [--fail-on-red]",
+      );
+      return 1;
+    }
+    const outXlsx = flags.get("out-xlsx");
+    const outMemo = flags.get("out-memo");
+    if (typeof outXlsx === "string") assertNotOverwritingInputs(outXlsx, [targetPath]);
+    if (typeof outMemo === "string") assertNotOverwritingInputs(outMemo, [targetPath]);
+    const valCol = findOutputPathCollision([
+      ["out-xlsx", outXlsx],
+      ["out-memo", outMemo],
+    ]);
+    if (valCol) {
+      console.error(`Error: ${valCol}`);
+      return 1;
+    }
+
+    const hasPeriodFlag = flags.has("period");
+    const reqPeriod = hasPeriodFlag ? String(flags.get("period") ?? "") : undefined;
+    if (hasPeriodFlag && !reqPeriod?.trim()) {
+      console.error("Error: --period must be a non-empty fiscal period label (e.g. FY2025 or Q4 2025).");
+      return 1;
+    }
+    let valMateriality: number | undefined;
+    if (flags.has("materiality")) {
+      const mRaw = String(flags.get("materiality") ?? "").trim();
+      const mNum = Number(mRaw);
+      if (!mRaw || !Number.isFinite(mNum) || mNum < 0) {
+        console.error("Error: --materiality must be a non-negative finite number.");
+        return 1;
+      }
+      valMateriality = mNum;
+    }
+
+    const lower = targetPath.toLowerCase();
+    let pdfModel: Awaited<ReturnType<typeof extractPdfFinancials>> | undefined;
+    let xlsxModel: Awaited<ReturnType<typeof parseXlsxBytes>> | undefined;
+    if (lower.endsWith(".xlsx")) {
+      const b = readBoundedFile(targetPath, MAX_XLSX_BYTES, "Spreadsheet");
+      xlsxModel = await parseXlsxBytes(b, basename(targetPath));
+    } else if (lower.endsWith(".csv") || lower.endsWith(".tsv")) {
+      const b = readBoundedFile(targetPath, MAX_XLSX_BYTES, "CSV");
+      xlsxModel = await parseCsvWorkbook(new TextDecoder("utf-8").decode(b), basename(targetPath));
+    } else if (lower.endsWith(".htm") || lower.endsWith(".html") || lower.endsWith(".xhtml")) {
+      const b = readBoundedFile(targetPath, MAX_PDF_BYTES, "iXBRL filing");
+      pdfModel = (
+        await parseInlineXbrlBytes(b, basename(targetPath), { locale: rawLocale, roundingMode: rawRounding })
+      ).asDocumentModel;
+    } else {
+      const b = readBoundedFile(targetPath, MAX_PDF_BYTES, "PDF");
+      pdfModel = await extractPdfFinancials(b, pdfjs, {
+        fileName: basename(targetPath),
+        locale: rawLocale,
+        roundingMode: rawRounding,
+      });
+    }
+
+    const engagement = {
+      clientName: typeof flags.get("client") === "string" ? String(flags.get("client")) : undefined,
+      engagementPeriod: reqPeriod,
+      preparedBy: typeof flags.get("prepared-by") === "string" ? String(flags.get("prepared-by")) : undefined,
+    };
+    const valReport = runValuationAudit({ pdfModel, xlsxModel }, { period: reqPeriod, materiality: valMateriality });
+    if (hasPeriodFlag && valReport.warnings.some((w) => w.startsWith(`Requested period "`))) {
+      for (const w of valReport.warnings) console.error(`Error: ${w.replace(/[\x00-\x1f\x7f]/g, "?")}`);
+      return 1;
+    }
+    if (typeof outXlsx === "string") writeFileSync(outXlsx, exportValuationAuditXlsx(valReport, engagement));
+    if (typeof outMemo === "string") writeFileSync(outMemo, buildValuationMemoMarkdown(valReport, engagement), "utf-8");
+
+    if (flags.get("json")) {
+      console.log(JSON.stringify(valReport, null, 2));
+    } else {
+      for (const w of valReport.warnings) console.error(`WARNING: ${w.replace(/[\x00-\x1f\x7f]/g, "?")}`);
+      const safeMd = buildValuationMemoMarkdown(valReport, engagement).replace(/[\x00-\x08\x0b-\x1f\x7f]/g, "?");
+      console.log(safeMd);
+    }
+    return flags.get("fail-on-red") && (valReport.failCount > 0 || valReport.overallStatus === "INCOMPLETE") ? 2 : 0;
   }
 
   if (cmd === "covenants") {

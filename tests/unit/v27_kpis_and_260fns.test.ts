@@ -11,6 +11,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
+  CROSSFOOT_VERSION,
   buildKpiBenchmarkMarkdown,
   computeWorkingCapitalAndKpis,
 } from "../../packages/core/src/index.ts";
@@ -158,7 +159,7 @@ describe("Crossfoot v2.7.0 — CFO Working Capital & KPI Engine, CLI `kpis` & 26
     const html = readFileSync(join(import.meta.dir, "../../apps/web/public/index.html"), "utf-8");
     const mainTs = readFileSync(join(import.meta.dir, "../../apps/web/src/main.ts"), "utf-8");
 
-    expect(html).toContain("Crossfoot v2.7.0");
+    expect(html).toContain(`Crossfoot v${CROSSFOOT_VERSION}`);
     expect(html).toContain('id="open-kpis-btn"');
     expect(html).toContain('id="kpis-panel"');
     expect(html).toContain('id="kpis-grid"');

@@ -114,7 +114,26 @@ function evaluateOutputWithOverrides(
           const targetCell = targetSh?.cells.get(formatCellAddress(c, r));
           return Boolean(targetCell?.formula && /\bSUBTOTAL\s*\(/i.test(targetCell.formula));
         },
-        resolveDefinedName: (name) => workbook.definedNames.get(name),
+        isCellFormula: (s, c, r) => {
+          const targetSh = sheetByLower.get(s.toLowerCase());
+          const targetCell = targetSh?.cells.get(formatCellAddress(c, r));
+          return Boolean(targetCell?.formula);
+        },
+        resolveDefinedName: (name) => {
+          const direct = workbook.definedNames.get(name);
+          if (direct !== undefined) return direct;
+          const lower = name.toLowerCase();
+          for (const [k, v] of workbook.definedNames.entries()) {
+            if (k.toLowerCase() === lower) return v;
+          }
+          return undefined;
+        },
+        getSheetIndex: (s) => {
+          const lower = s.toLowerCase();
+          const idx = workbook.sheets.findIndex((item) => item.name.toLowerCase() === lower);
+          return idx >= 0 ? idx + 1 : undefined;
+        },
+        getSheetCount: () => workbook.sheets.length,
       };
       const res = evaluateFormula(cell.formula, ctx);
       visiting.delete(key);

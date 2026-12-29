@@ -365,6 +365,37 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
             ["CHISQ_INV_TAIL", { formula: "=CHISQ.INV(0.999999,2)" }],
             ["F_INV_RT_TAIL", { formula: "=F.INV.RT(1E-6,5,10)" }],
             ["ARABIC_LOWER", { formula: '=ARABIC("cdxliv")' }],
+            // v2.8.0: 26 NEW INSTITUTIONAL FUNCTIONS (260 -> 286 Functions — 312 LIVE LibreOffice Calc rows!)
+            ["OCT2DEC", { formula: '=OCT2DEC("77")' }],
+            ["DEC2OCT", { formula: "=DEC2OCT(63,4)" }],
+            ["BIN2HEX", { formula: '=BIN2HEX("11111011",4)' }],
+            ["HEX2BIN", { formula: '=HEX2BIN("F",8)' }],
+            ["BIN2OCT", { formula: '=BIN2OCT("111010",4)' }],
+            ["OCT2BIN", { formula: '=OCT2BIN("17",6)' }],
+            ["HEX2OCT", { formula: '=HEX2OCT("3F",4)' }],
+            ["OCT2HEX", { formula: '=OCT2HEX("77",4)' }],
+            ["ROMAN_CLASSIC", { formula: "=ROMAN(1994)" }],
+            ["ROMAN_FORM4", { formula: "=ROMAN(499,4)" }],
+            ["FACTDOUBLE", { formula: "=FACTDOUBLE(7)" }],
+            ["CEILING_PRECISE", { formula: "=CEILING.PRECISE(-4.3,2)" }],
+            ["FLOOR_PRECISE", { formula: "=FLOOR.PRECISE(-4.3,2)" }],
+            ["ISO_CEILING", { formula: "=ISO.CEILING(4.3,2)" }],
+            ["UNICHAR", { formula: "=UNICHAR(8364)" }],
+            ["UNICODE", { formula: '=UNICODE("€")' }],
+            ["NUMBERVALUE_EU", { formula: '=NUMBERVALUE("2.500,27",",",".")' }],
+            ["FIXED_COMMA", { formula: "=FIXED(1234.567,2)" }],
+            ["FIXED_NEG_DEC", { formula: "=FIXED(1234.567,-1,TRUE)" }],
+            ["DOLLAR_POS", { formula: "=DOLLAR(1234.567,2)" }],
+            ["ISFORMULA_T", { formula: "=IF(ISFORMULA(B2),1,0)" }],
+            ["ISFORMULA_F", { formula: "=IF(ISFORMULA(Data!C2),1,0)" }],
+            ["ISLOGICAL", { formula: "=IF(ISLOGICAL(TRUE),1,0)" }],
+            ["ISNONTEXT", { formula: "=IF(ISNONTEXT(123),1,0)" }],
+            ["ISREF", { formula: "=IF(ISREF(Data!C2),1,0)" }],
+            ["TYPE_STR", { formula: '=TYPE("GAAP")' }],
+            ["ERROR_TYPE", { formula: "=ERROR.TYPE(1/0)" }],
+            ["SHEET_CUR", { formula: "=SHEET()" }],
+            ["SHEETS_ALL", { formula: "=SHEETS()" }],
+            ["NUMBERVALUE_PCT", { formula: '=NUMBERVALUE("50%")' }],
           ],
         },
       ]);
@@ -686,6 +717,37 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
         281: -2 * Math.log(1e-6), // CHISQ.INV(0.999999, 2) = -2 * ln(1e-6)
         282: 49.356539766891515, // F.INV.RT(1e-6, 5, 10) (verified F.DIST.RT = 1.000000000000e-6!)
         283: 444, // ARABIC("cdxliv") = 444 (lowercase multi-subtractive Roman numeral!)
+        // v2.8.0: +30 Live LibreOffice Calc rows (282 -> 312 live rows across 286 functions!)
+        284: 63, // OCT2DEC("77")
+        285: "0077", // DEC2OCT(63, 4)
+        286: "00FB", // BIN2HEX("11111011", 4)
+        287: "00001111", // HEX2BIN("F", 8)
+        288: "0072", // BIN2OCT("111010", 4)
+        289: "001111", // OCT2BIN("17", 6)
+        290: "0077", // HEX2OCT("3F", 4)
+        291: "003F", // OCT2HEX("77", 4)
+        292: "MCMXCIV", // ROMAN(1994)
+        293: "ID", // ROMAN(499, 4)
+        294: 105, // FACTDOUBLE(7) = 7*5*3*1
+        295: -4, // CEILING.PRECISE(-4.3, 2)
+        296: -6, // FLOOR.PRECISE(-4.3, 2)
+        297: 6, // ISO.CEILING(4.3, 2)
+        298: "€", // UNICHAR(8364)
+        299: 8364, // UNICODE("€")
+        300: 2500.27, // NUMBERVALUE("2.500,27", ",", ".")
+        301: "1,234.57", // FIXED(1234.567, 2)
+        302: "1230", // FIXED(1234.567, -1, TRUE)
+        303: "$1,234.57", // DOLLAR(1234.567, 2)
+        304: 1, // ISFORMULA(B2) = TRUE
+        305: 0, // ISFORMULA(Data!C2) = FALSE
+        306: 1, // ISLOGICAL(TRUE) = TRUE
+        307: 1, // ISNONTEXT(123) = TRUE
+        308: 1, // ISREF(Data!C2) = TRUE
+        309: 2, // TYPE("GAAP") = 2
+        310: 2, // ERROR.TYPE(1/0) = 2 (#DIV/0!)
+        311: 2, // SHEET() on Model (2nd sheet after Data)
+        312: 2, // SHEETS() = 2 sheets total
+        313: 0.5, // NUMBERVALUE("50%") = 0.5
       };
 
       const parsedLocal = await parseXlsxBytes(rawBytes, "local.xlsx");
@@ -739,7 +801,7 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
         expect(existsSync(loOutPath)).toBe(true);
         const parsedLo = await parseXlsxBytes(new Uint8Array(readFileSync(loOutPath)), "lo_recalc.xlsx");
         const modelSheet = parsedLo.sheets.find((s) => s.name === "Model")!;
-        // Verify EVERY SINGLE ONE of the 282 oracle rows (B2..B283) against REAL LibreOffice Calc!
+        // Verify EVERY SINGLE ONE of the 312 oracle rows (B2..B313) against REAL LibreOffice Calc!
         for (const rowStr of Object.keys(expectedByRow)) {
           const r = Number(rowStr);
           const cell = modelSheet.cells.get(`B${r}`)!;

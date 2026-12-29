@@ -27,6 +27,7 @@ import {
   buildOfflineReviewerHtml,
   buildPdfDiffMarkdown,
   buildSignOffLedgerCsv,
+  buildValuationMemoMarkdown,
   buildVarianceBridgeMarkdown,
   computeAuditReadinessScore,
   computeFinancialRatioCrossChecks,
@@ -52,6 +53,7 @@ import {
   runCrossfootAudit,
   runForensicAudit,
   runThreeStatementModelAudit,
+  runValuationAudit,
   verifyAuditWorkpaperBundleZip,
   type AuditSeverity,
   type BinderAuditReport,
@@ -72,6 +74,7 @@ import {
   type RoundingMode,
   type ShareManifestV1,
   type ThreeStatementAuditReport,
+  type ValuationAuditReport,
   type XlsxCellModel,
   type XlsxWorkbookModel,
 } from "../../../packages/core/src/index.ts";
@@ -89,6 +92,7 @@ import {
   exportPdfDiffXlsx,
   exportSensitivityXlsx,
   exportSurgicalAuditedXlsx,
+  exportValuationAuditXlsx,
   exportVarianceBridgeXlsx,
   extractFormulaPrecedents,
   formatCellAddress,
@@ -194,6 +198,7 @@ interface StudioState {
   varianceReport: PeriodVarianceBridgeReport | null;
   modelAuditReport: ThreeStatementAuditReport | null;
   kpiReport: KpiBenchmarkReport | null;
+  valuationReport: ValuationAuditReport | null;
   activeExcelRiskKind: string | null;
   excelRiskCursor: number;
   recipe?: MappingRecipe;
@@ -245,6 +250,7 @@ const state: StudioState = {
   varianceReport: null,
   modelAuditReport: null,
   kpiReport: null,
+  valuationReport: null,
   activeExcelRiskKind: null,
   excelRiskCursor: 0,
   uploadedBytesObserved: 0,
@@ -1315,6 +1321,13 @@ function recomputeReportAndRender(): void {
     recomputeAndRenderKpisPanel(kPer && kPer !== "N/A" ? kPer : undefined);
   } else {
     state.kpiReport = null;
+  }
+  const valPanel = document.getElementById("valuation-panel");
+  if (valPanel && !valPanel.classList.contains("hidden")) {
+    const vPer = (document.getElementById("val-period-select") as HTMLSelectElement | null)?.value;
+    recomputeAndRenderValuationPanel(vPer && vPer !== "N/A" ? vPer : undefined);
+  } else {
+    state.valuationReport = null;
   }
   // RT11-15: Keep #ixbrl-facts-view synced on materiality/rounding/recipe changes!
   if (state.ixbrlResult) {
@@ -4043,6 +4056,7 @@ function wireEvents(): void {
   wireVariancePanelEvents();
   wireModelAuditPanelEvents();
   wireKpisPanelEvents();
+  wireValuationPanelEvents();
   wireManualSnipDrag();
 }
 
@@ -4056,6 +4070,7 @@ function resetSensitivityAndRiskUi(): void {
   state.varianceReport = null;
   state.modelAuditReport = null;
   state.kpiReport = null;
+  state.valuationReport = null;
   lastSensWorkbookFileName = "";
   const sensPanel = document.getElementById("sensitivity-panel");
   if (sensPanel) sensPanel.classList.add("hidden");
@@ -4076,6 +4091,10 @@ function resetSensitivityAndRiskUi(): void {
   document.getElementById("open-kpis-btn")?.setAttribute("aria-expanded", "false");
   const kpSel = document.getElementById("kpi-period-select");
   if (kpSel) clearChildren(kpSel);
+  document.getElementById("valuation-panel")?.classList.add("hidden");
+  document.getElementById("open-valuation-btn")?.setAttribute("aria-expanded", "false");
+  const valSel = document.getElementById("val-period-select");
+  if (valSel) clearChildren(valSel);
   clearSensitivityOutputsDom();
 }
 
@@ -5486,6 +5505,211 @@ function wireKpisPanelEvents(): void {
       }, 2000);
     } catch {
       showErrorBanner("Clipboard write blocked by browser — download KPIs .xlsx instead.");
+    }
+  });
+}
+
+// ── v2.8.0: Interactive DCF, Enterprise Value Bridge & Multiples Audit Drawer (ZERO innerHTML!) ──
+function recomputeAndRenderValuationPanel(period?: string): void {
+  if (!state.pdfModel && !state.xlsxModel) return;
+  const effectivePdf = state.pdfModel
+    ? applyTableScaleOverrides(state.pdfModel, state.tableScaleOverrides, state.roundingMode)
+    : undefined;
+  const matDollars = Number(state.materialityMicro) / Number(DECIMAL_SCALE);
+  const report = runValuationAudit(
+    { pdfModel: effectivePdf, xlsxModel: state.xlsxModel ?? undefined },
+    { period, materiality: matDollars },
+  );
+  state.valuationReport = report;
+
+  const summaryEl = document.getElementById("valuation-summary");
+  const periodSel = document.getElementById("val-period-select") as HTMLSelectElement | null;
+  const grid = document.getElementById("valuation-bridge-grid");
+  const tbody = document.getElementById("valuation-checks-tbody");
+
+  if (summaryEl) {
+    summaryEl.textContent =
+      report.overallStatus === "INCOMPLETE"
+        ? report.warnings[0] ?? "Load a DCF / Valuation model or deal deck (Market Cap, Debt, Cash, WACC, Terminal Value) to run valuation audit."
+        : `${report.periodEvaluated} · ${report.overallStatus} · ${report.multiples.length} Multiples · ${report.passCount} Pass · ${report.warningCount} Warn · ${report.failCount} Fail`;
+  }
+
+  if (periodSel) {
+    clearChildren(periodSel);
+    const periods = report.availablePeriods.length > 0 ? report.availablePeriods : [report.periodEvaluated || "N/A"];
+    for (const p of periods) {
+      const opt = el("option", undefined, p);
+      opt.value = p;
+      if (p === report.periodEvaluated) opt.selected = true;
+      periodSel.appendChild(opt);
+    }
+    periodSel.disabled = report.availablePeriods.length < 2;
+  }
+
+  if (grid) {
+    clearChildren(grid);
+    if (report.evBridge.length === 0 && report.multiples.length === 0 && report.checks.length === 0) {
+      grid.appendChild(
+        el(
+          "div",
+          "rollover-item",
+          report.warnings[0] ??
+            "No EV Bridge, WACC, or DCF Terminal Value rows detected in the active pack. Upload a Valuation/DCF .xlsx or deal deck to audit.",
+        ),
+      );
+    } else {
+      if (report.evBridge.length > 0) {
+        const evBridgeFail = report.checks.some((c) => c.kind === "EV_BRIDGE" && c.status === "FAIL");
+        const evBridgeWarn = !evBridgeFail && report.checks.some((c) => c.kind === "EV_BRIDGE" && c.status === "WARNING");
+        const bCardCls = evBridgeFail ? "cov-card cov-BREACH" : evBridgeWarn ? "cov-card cov-AMBIGUOUS_ROUNDING" : "cov-card cov-PASS";
+        const bPillCls = evBridgeFail ? "sev-pill sev-pill-RED" : evBridgeWarn ? "sev-pill sev-pill-AMBER" : "sev-pill sev-pill-GREEN";
+        const bCard = el("div", bCardCls);
+        const head = el("div", "cov-card-head");
+        head.appendChild(el("span", "cov-name", "Enterprise Value Bridge"));
+        head.appendChild(el("span", bPillCls, evBridgeFail ? `${report.currency} · FAIL` : evBridgeWarn ? `${report.currency} · WARN` : report.currency));
+        bCard.appendChild(head);
+        for (const line of report.evBridge) {
+          const row = el("div", "cov-metrics-row");
+          row.appendChild(el("span", "mono-sm", `${line.sign} ${line.label}`));
+          row.appendChild(el("strong", "mono-sm", line.formattedValue));
+          bCard.appendChild(row);
+        }
+        grid.appendChild(bCard);
+      }
+
+      for (const m of report.multiples) {
+        const cardCls =
+          m.status === "FAIL" ? "cov-card cov-BREACH" : m.status === "WARNING" ? "cov-card cov-AMBIGUOUS_ROUNDING" : "cov-card cov-PASS";
+        const pillCls =
+          m.status === "FAIL" ? "sev-pill sev-pill-RED" : m.status === "WARNING" ? "sev-pill sev-pill-AMBER" : "sev-pill sev-pill-GREEN";
+        const card = el("div", cardCls);
+        const head = el("div", "cov-card-head");
+        head.appendChild(el("span", "cov-name", m.name));
+        head.appendChild(el("span", pillCls, m.status));
+        card.appendChild(head);
+        const valRow = el("div", "cov-metrics-row");
+        valRow.appendChild(el("strong", undefined, m.formattedComputed));
+        if (m.formattedReported) valRow.appendChild(el("span", "mono-sm", `Reported: ${m.formattedReported}`));
+        card.appendChild(valRow);
+        card.appendChild(el("div", "cov-detail mono-sm", m.formulaText));
+        card.appendChild(el("div", "cov-detail", m.note));
+        grid.appendChild(card);
+      }
+    }
+  }
+
+  if (tbody) {
+    clearChildren(tbody);
+    if (report.checks.length === 0) {
+      const tr = el("tr");
+      const td = el("td", "mono-sm", "No explicit EV / WACC / Gordon Growth audit checks triggered for this pack.");
+      td.colSpan = 6;
+      tr.appendChild(td);
+      tbody.appendChild(tr);
+      return;
+    }
+    for (const c of report.checks) {
+      const tr = el("tr");
+      tr.appendChild(el("td", "mono-sm", c.id));
+      const titleTd = el("td");
+      titleTd.appendChild(el("strong", undefined, c.title));
+      titleTd.appendChild(el("div", "mono-sm", c.detail));
+      tr.appendChild(titleTd);
+      tr.appendChild(el("td", "mono-sm", c.formattedExpected ?? "—"));
+      tr.appendChild(el("td", "mono-sm", c.formattedActual ?? "—"));
+      const refsTd = el("td", "mono-sm");
+      if (c.refs.length === 0) {
+        refsTd.textContent = "—";
+      } else {
+        for (const r of c.refs) {
+          const btn = el("button", "mini-btn", `${r.sheet}!${r.address}`);
+          btn.type = "button";
+          btn.addEventListener("click", () => {
+            if (!state.xlsxModel) return;
+            const sh = state.xlsxModel.sheets.find((s) => s.name === r.sheet);
+            const cell = sh?.cells.get(r.address);
+            if (!sh || !cell) return;
+            state.activeSheetName = sh.name;
+            state.xlsxRowWindowStart = Math.max(1, cell.row - 5);
+            state.xlsxColWindowStart = Math.max(1, cell.col - 2);
+            renderSheetTabs();
+            renderExcelGrid();
+            const gridWrap = document.getElementById("xlsx-grid-wrap");
+            const targetTd = gridWrap?.querySelector<HTMLElement>(
+              `td[data-cell-addr="${r.address.toUpperCase()}"]`,
+            );
+            if (targetTd) {
+              targetTd.classList.add("cell-active");
+              targetTd.scrollIntoView({ behavior: "smooth", block: "center", inline: "center" });
+            } else {
+              gridWrap?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+            }
+          });
+          refsTd.appendChild(btn);
+        }
+      }
+      tr.appendChild(refsTd);
+      const pillCls =
+        c.status === "FAIL" ? "sev-pill sev-pill-RED" : c.status === "WARNING" ? "sev-pill sev-pill-AMBER" : "sev-pill sev-pill-GREEN";
+      const stTd = el("td");
+      stTd.appendChild(el("span", pillCls, c.status));
+      tr.appendChild(stTd);
+      tbody.appendChild(tr);
+    }
+  }
+}
+
+function wireValuationPanelEvents(): void {
+  const openBtn = document.getElementById("open-valuation-btn");
+  const closeBtn = document.getElementById("close-valuation-btn");
+  const panel = document.getElementById("valuation-panel");
+  const periodSel = document.getElementById("val-period-select") as HTMLSelectElement | null;
+  const exportXlsxBtn = document.getElementById("val-export-xlsx-btn");
+  const copyMdBtn = document.getElementById("val-copy-md-btn");
+
+  openBtn?.addEventListener("click", () => {
+    if (!panel || (!state.pdfModel && !state.xlsxModel)) return;
+    panel.classList.remove("hidden");
+    openBtn.setAttribute("aria-expanded", "true");
+    const curVal = periodSel?.value;
+    recomputeAndRenderValuationPanel(curVal && curVal !== "N/A" ? curVal : undefined);
+    panel.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  });
+  closeBtn?.addEventListener("click", () => {
+    panel?.classList.add("hidden");
+    openBtn?.setAttribute("aria-expanded", "false");
+  });
+  periodSel?.addEventListener("change", () => {
+    if (!periodSel.value || periodSel.value === "N/A") return;
+    recomputeAndRenderValuationPanel(periodSel.value);
+  });
+  exportXlsxBtn?.addEventListener("click", () => {
+    if (!state.valuationReport) recomputeAndRenderValuationPanel();
+    if (!state.valuationReport) return;
+    try {
+      const bytes = exportValuationAuditXlsx(state.valuationReport, state.engagement);
+      const base = state.valuationReport.sourceName.replace(/[^A-Za-z0-9._-]+/g, "_").slice(0, 48);
+      triggerDownload(
+        bytes,
+        `Crossfoot_Valuation_${base}.xlsx`,
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      );
+    } catch (err) {
+      showErrorBanner(`Valuation Audit .xlsx export failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  });
+  copyMdBtn?.addEventListener("click", async () => {
+    if (!state.valuationReport) recomputeAndRenderValuationPanel();
+    if (!state.valuationReport) return;
+    const md = buildValuationMemoMarkdown(state.valuationReport, state.engagement);
+    try {
+      await navigator.clipboard.writeText(md);
+      copyMdBtn.textContent = "Copied Memo ✓";
+      setTimeout(() => {
+        copyMdBtn.textContent = "Copy Valuation Memo";
+      }, 2000);
+    } catch {
+      showErrorBanner("Clipboard write blocked by browser — download Valuation .xlsx instead.");
     }
   });
 }
