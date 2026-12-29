@@ -1,7 +1,7 @@
 /**
- * Crossfoot v5.6.0 — Unified 34-Pillar Institutional M&A / QoE & Investment Committee (IC) Deal-Room Diligence Suite!
+ * Crossfoot v5.7.0 — Unified 35-Pillar Institutional M&A / QoE & Investment Committee (IC) Deal-Room Diligence Suite!
  *
- * Orchestrates ALL 34 deterministic Crossfoot financial verification engines in a single zero-upload pass (weights sum = 100%: 16×4% + 18×2% = 100%).
+ * Orchestrates ALL 35 deterministic Crossfoot financial verification engines in a single zero-upload pass (weights sum = 100%: 15×4% + 20×2% = 100%).
  *  1. Excel Formula AST & Structural Integrity Audit (4%)
  *  2. 3-Statement Integrated Model Audit (4%)
  *  3. Institutional DCF, Enterprise Value Bridge & Multiples Valuation Audit (2%)
@@ -14,7 +14,7 @@
  * 10. ASC 360 / IAS 16 Fixed Assets (PP&E) & ASC 350 Intangibles Rollforward, Depreciation & Disposals Audit (2%)
  * 11. ASC 330 / IAS 2 Inventory Valuation (FIFO/LIFO/Weighted-Avg), LIFO Reserve, LCNRV & COGS Rollforward Audit (2%)
  * 12. ASC 326 / IFRS 9 CECL Allowance for Credit Losses, AR Aging Loss-Matrix & Net AR Audit (2%)
- * 13. ASC 715 / IAS 19 Defined Benefit Pension & OPEB PBO, Plan Assets, Funded Status, NPBC & 10% Corridor Audit (4%)
+ * 13. ASC 715 / IAS 19 Defined Benefit Pension & OPEB PBO, Plan Assets, Funded Status, NPBC & 10% Corridor Audit (2%)
  * 14. ASC 350-20 / IAS 36 Goodwill & Indefinite-Lived Intangibles Quantitative Impairment & Rollforward Audit (4%)
  * 15. ASC 815 / IFRS 9 Derivatives, Hedge Accounting Effectiveness (80%-125%), AOCI Rollforward & CVA/Netting Audit (4%)
  * 16. ASC 280 / IFRS 8 & ASU 2023-07 Segment Reporting, Eliminations, CODM Bridge, 75% Limit & Geographic Audit (4%)
@@ -29,13 +29,14 @@
  * 25. ASC 835-20 / IAS 23 Capitalized Interest, WAAE, Avoidable Interest Cap & Construction-in-Progress (CIP) Audit (2%)
  * 26. ASC 350-40 / IAS 38 Internal-Use Software Capitalization & ASC 340-40 Deferred Sales Commissions Audit (2%)
  * 27. ASC 860 / IFRS 9 AR Factoring, Securitization & ASU 2022-04 (ASC 405-50) Supplier Finance Programs Audit (2%)
- * 28. Multi-Currency ASC 830 / IAS 21 FX Translation & Constant-Currency Attribution Audit (2%)
- * 29. SaaS ARR Waterfall, Cohort Retention (NDR/GRR) & Unit Economics Audit (2%)
- * 30. Cap Table, Option Pool, SAFE/Convertible & ASC 260 Diluted EPS Audit (2%)
- * 31. CFO Working Capital Efficiency (DSO/DIO/DPO/CCC/NWC) & FCF/SaaS KPI Benchmarks (2%)
- * 32. Exact-Interval Bank Debt Covenant Compliance Certificate (2%)
- * 33. Forensic Benford's Law, Round-Number Plug Clustering & Log-MAD Outlier Screening (2%)
- * 34. Multi-Period YoY/QoQ Financial Variance Bridge & Top Drivers (2%)
+ * 28. ASC 832 / IAS 20 Government Grants, CHIPS Act / IRA §45X & §48E Transferable Tax Credits & Deferred Grants Audit (2%)
+ * 29. Multi-Currency ASC 830 / IAS 21 FX Translation & Constant-Currency Attribution Audit (2%)
+ * 30. SaaS ARR Waterfall, Cohort Retention (NDR/GRR) & Unit Economics Audit (2%)
+ * 31. Cap Table, Option Pool, SAFE/Convertible & ASC 260 Diluted EPS Audit (2%)
+ * 32. CFO Working Capital Efficiency (DSO/DIO/DPO/CCC/NWC) & FCF/SaaS KPI Benchmarks (2%)
+ * 33. Exact-Interval Bank Debt Covenant Compliance Certificate (2%)
+ * 34. Forensic Benford's Law, Round-Number Plug Clustering & Log-MAD Outlier Screening (2%)
+ * 35. Multi-Period YoY/QoQ Financial Variance Bridge & Top Drivers (2%)
  * (Total weights = 100%!)
  *
  * Produces:
@@ -90,6 +91,7 @@ import { runConvertibleDebtAudit, type ConvertibleDebtAuditReport } from "./conv
 import { runCapitalizedInterestAudit, type CapIntAuditReport } from "./capitalizedInterestAudit.ts";
 import { runSoftwareCapAudit, type SoftwareCapAuditReport } from "./softwareCapAudit.ts";
 import { runSecuritizationAudit, type SecuritizationAuditReport } from "./securitizationAudit.ts";
+import { runGovGrantsAudit, type GovGrantAuditReport } from "./govGrantsAudit.ts";
 
 export type DiligencePillarId =
   | "EXCEL_AST"
@@ -119,6 +121,7 @@ export type DiligencePillarId =
   | "CAP_INTEREST_ASC835"
   | "SOFTWARE_CAP_ASC350"
   | "SECURITIZATION_ASC860"
+  | "GOV_GRANTS_ASC832"
   | "FX_TRANSLATION"
   | "SAAS_COHORT"
   | "CAP_TABLE"
@@ -199,6 +202,7 @@ export interface DealRoomDiligenceReport {
   capitalizedInterestAudit?: CapIntAuditReport;
   softwareCapAudit?: SoftwareCapAuditReport;
   securitizationAudit?: SecuritizationAuditReport;
+  govGrantsAudit?: GovGrantAuditReport;
   fx?: FxTranslationAuditReport;
   saas?: SaasCohortAuditReport;
   capTable?: CapTableAuditReport;
@@ -238,7 +242,7 @@ function priorityRank(p: RedFlagPriority): number {
 }
 
 /**
- * Execute the full 32-pillar Crossfoot Institutional IC Deal-Room Diligence Suite.
+ * Execute the full 35-pillar Crossfoot Institutional IC Deal-Room Diligence Suite.
  */
 export function runExecutiveDiligenceSuite(
   input: {
@@ -1092,7 +1096,7 @@ export function runExecutiveDiligenceSuite(
       name: "ASC 715 / IAS 19 Pension & OPEB",
       status: pensionAudit.overallStatus,
       score: pScore,
-      weight: 4,
+      weight: 2,
       passCount: pensionAudit.passCount,
       warningCount: pensionAudit.warningCount,
       failCount: pensionAudit.failCount,
@@ -1127,7 +1131,7 @@ export function runExecutiveDiligenceSuite(
       name: "ASC 715 / IAS 19 Pension & OPEB",
       status: "NOT_APPLICABLE",
       score: null,
-      weight: 4,
+      weight: 2,
       passCount: 0,
       warningCount: 0,
       failCount: 0,
@@ -2649,7 +2653,88 @@ export function runExecutiveDiligenceSuite(
     });
   }
 
-  // ── Pillar 28: Multi-Currency ASC 830 FX & Constant-Currency Audit (Weight 2) ──
+  // ── Pillar 28: ASC 832 / IAS 20 Government Grants, CHIPS Act / IRA §45X & §48E Tax Credits Audit (Weight 2) ──
+  const govGrantsAudit = runGovGrantsAudit(input, { materiality: safeMateriality });
+  if (govGrantsAudit.overallStatus !== "INCOMPLETE") {
+    for (const w of govGrantsAudit.warnings) addWarning(w);
+    const failedGgByKey = new Map<string, { expected?: number; actual?: number }>();
+    for (const c of govGrantsAudit.checks) {
+      if (c.status === "FAIL" && c.period && c.accountKey) {
+        failedGgByKey.set(`${c.sheet}\0${c.period}\0${c.accountKey}`, { expected: c.expectedValue, actual: c.actualValue });
+      }
+    }
+    const isCascadingGgDerived = (c: (typeof govGrantsAudit.checks)[number]) => {
+      if (c.status !== "FAIL" || !c.period || !c.accountKey) return false;
+      // RT47-11: TAX_CREDIT_PROCEEDS_EXCEEDS_FACE -> TAX_CREDIT_TRANSFER_LOSS when reported loss is floored at 0!
+      if (
+        c.accountKey === "TAX_CREDIT_TRANSFER_LOSS" &&
+        c.actualValue !== undefined &&
+        Math.abs(c.actualValue) <= Math.max(safeMateriality ?? 0, 1) &&
+        failedGgByKey.has(`${c.sheet}\0${c.period}\0TAX_CREDIT_PROCEEDS_EXCEEDS_FACE`)
+      ) {
+        return true;
+      }
+      const carryPairs: Array<[string, string]> = [
+        ["GRANT_DEF_CARRYFORWARD", "GRANT_DEFERRED_ROLLFORWARD"],
+        ["GRANT_REC_CARRYFORWARD", "GRANT_REC_ROLLFORWARD"],
+      ];
+      for (const [carryKey, rfKey] of carryPairs) {
+        if (c.accountKey === carryKey && c.actualValue !== undefined) {
+          const mPrev = c.title.match(/\((.+?)\s*->\s*(.+?)\)$/);
+          if (mPrev) {
+            const pRf = failedGgByKey.get(`${c.sheet}\0${mPrev[1]!.trim()}\0${rfKey}`);
+            if (pRf?.expected !== undefined && Math.abs(c.actualValue - pRf.expected) <= Math.max(safeMateriality ?? 0, 1, Math.abs(pRf.expected) * 1e-4)) {
+              return true;
+            }
+          }
+        }
+      }
+      return false;
+    };
+    const distinctGgFails = govGrantsAudit.checks.filter((c) => c.status === "FAIL" && !isCascadingGgDerived(c));
+    const ggScore = Math.max(0, Math.round(100 - distinctGgFails.length * 24 - govGrantsAudit.warningCount * 8));
+    pillars.push({
+      id: "GOV_GRANTS_ASC832",
+      name: "ASC 832 / IAS 20 Gov Grants & IRA Credits",
+      status: govGrantsAudit.overallStatus,
+      score: ggScore,
+      weight: 2,
+      passCount: govGrantsAudit.passCount,
+      warningCount: govGrantsAudit.warningCount,
+      failCount: govGrantsAudit.failCount,
+      headline: `${govGrantsAudit.metrics.standardLabel} (${govGrantsAudit.metrics.periodCount} periods): ${govGrantsAudit.passCount} Pass · ${govGrantsAudit.warningCount} Warn · ${govGrantsAudit.failCount} Fail`,
+    });
+    for (const c of govGrantsAudit.checks) {
+      if (c.status === "FAIL") {
+        const isDerived = isCascadingGgDerived(c);
+        pushFlag(
+          "GOV_GRANTS_ASC832",
+          "ASC 832 / IAS 20 Gov Grants & IRA Credits",
+          isDerived ? "HIGH" : "CRITICAL",
+          "RED",
+          c.title,
+          c.detail,
+          c.refs,
+        );
+      } else if (c.status === "WARNING") {
+        pushFlag("GOV_GRANTS_ASC832", "ASC 832 / IAS 20 Gov Grants & IRA Credits", "MEDIUM", "AMBER", c.title, c.detail, c.refs);
+      }
+    }
+  } else {
+    pillars.push({
+      id: "GOV_GRANTS_ASC832",
+      name: "ASC 832 / IAS 20 Gov Grants & IRA Credits",
+      status: "NOT_APPLICABLE",
+      score: null,
+      weight: 2,
+      passCount: 0,
+      warningCount: 0,
+      failCount: 0,
+      headline: "No ASC 832 / IAS 20 government grant or IRA §45X / §48E transferable tax credit schedule detected.",
+    });
+  }
+
+  // ── Pillar 29: Multi-Currency ASC 830 FX & Constant-Currency Audit (Weight 2) ──
   const fxMat =
     safeMateriality !== undefined
       ? safeMateriality
@@ -3057,6 +3142,7 @@ export function runExecutiveDiligenceSuite(
     capitalizedInterestAudit,
     softwareCapAudit,
     securitizationAudit,
+    govGrantsAudit,
     fx,
     saas,
     capTable,
@@ -3090,7 +3176,7 @@ export function buildDealRoomMemoMarkdown(
   lines.push(``);
 
   lines.push(
-    `## 34-Pillar Diligence Scorecard`,
+    `## 35-Pillar Diligence Scorecard`,
     ``,
     `| Pillar | Status | Score | Weight | Pass | Warn | Fail | Summary |`,
     `| --- | :---: | ---: | ---: | ---: | ---: | ---: | --- |`,

@@ -808,6 +808,17 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
             ["RANK_950_DESC", { formula: "=RANK(950,Data!C2:C5,0)" }],
             ["STDEV_INLINE_5", { formula: "=STDEV(10,20,30,40,50)" }],
             ["VAR_INLINE_5", { formula: "=VAR(10,20,30,40,50)" }],
+            // v5.7.0 MEGA-MILESTONE (700 CANONICAL FNS -> 700/700 LIVE CALC ROWS!!): +10 Non-Duplicate Live LibreOffice Calc rows!
+            ["STDEVP_INLINE_5", { formula: "=STDEVP(10,20,30,40,50)" }],
+            ["VARP_INLINE_5", { formula: "=VARP(10,20,30,40,50)" }],
+            ["DAYS_LEAP_2024", { formula: "=DAYS(DATE(2025,1,1),DATE(2024,1,1))" }],
+            ["EFFECT_6PCT_2", { formula: "=EFFECT(0.06,2)" }],
+            ["GAMMALN_6", { formula: "=GAMMALN(6)" }],
+            ["CHISQ_DIST_6_4_T", { formula: "=CHISQ.DIST(6,4,TRUE)" }],
+            ["FORMULATEXT_B693", { formula: "=FORMULATEXT(B693)" }],
+            ["EUROCONVERT_DEM_EUR", { formula: '=EUROCONVERT(1.95583,"DEM","EUR")' }],
+            ["MROUND_37_5", { formula: "=MROUND(37,5)" }],
+            ["CEILING_MATH_43_5", { formula: "=CEILING.MATH(43,5)" }],
           ],
         },
       ]);
@@ -1574,6 +1585,17 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
         689: 2, // RANK(950, [1200, 850, 950, 400], 0) = 2
         690: Math.sqrt(250), // STDEV(10, 20, 30, 40, 50) = sqrt(250)
         691: 250, // VAR(10, 20, 30, 40, 50) = 250
+        // v5.7.0 MEGA-MILESTONE (700 CANONICAL FNS! 690 -> 700/700 LIVE CALC ROWS!!)
+        692: Math.sqrt(200), // STDEVP(10, 20, 30, 40, 50) = sqrt(200)
+        693: 200, // VARP(10, 20, 30, 40, 50) = 200
+        694: 366, // DAYS(2025-01-01, 2024-01-01) = 366 (leap year exact!)
+        695: 0.0609, // EFFECT(0.06, 2) = 1.03^2 - 1 = 0.0609
+        696: Math.log(120), // GAMMALN(6) = ln(5!)
+        697: 1 - 4 * Math.exp(-3), // CHISQ.DIST(6, 4, TRUE) = 1 - (1 + 3)*e^-3
+        698: "=VARP(10,20,30,40,50)", // FORMULATEXT(B693)
+        699: 1, // EUROCONVERT(1.95583, "DEM", "EUR") = 1
+        700: 35, // MROUND(37, 5) = 35
+        701: 45, // CEILING.MATH(43, 5) = 45
       };
 
       const parsedLocal = await parseXlsxBytes(rawBytes, "local.xlsx");
@@ -1629,7 +1651,7 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
         expect(existsSync(loOutPath)).toBe(true);
         const parsedLo = await parseXlsxBytes(new Uint8Array(readFileSync(loOutPath)), "lo_recalc.xlsx");
         const modelSheet = parsedLo.sheets.find((s) => s.name === "Model")!;
-        // Verify EVERY SINGLE ONE of the 690 oracle rows (B2..B691) against REAL LibreOffice Calc!
+        // Verify EVERY SINGLE ONE of the 700 oracle rows (B2..B701) against REAL LibreOffice Calc!
         for (const rowStr of Object.keys(expectedByRow)) {
           const r = Number(rowStr);
           const cell = modelSheet.cells.get(`B${r}`)!;

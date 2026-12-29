@@ -44,6 +44,7 @@ import {
   type CapIntAuditReport,
   type SoftwareCapAuditReport,
   type SecuritizationAuditReport,
+  type GovGrantAuditReport,
   type SaasCohortAuditReport,
   type EngagementMetadata,
   type ForensicAuditReport,
@@ -4959,5 +4960,143 @@ export function exportSecuritizationAuditXlsx(
   return buildCleanXlsxBytes([
     { name: "_Crossfoot_Securitize_Audit", rows: auditRows },
     { name: "_Crossfoot_Securitize_Sched", rows: schedRows },
+  ]);
+}
+
+/** v5.7.0: Export ASC 832 / IAS 20 Government Grants & IRA Transferable Tax Credits Audit `.xlsx` with live `=COUNTIF`! */
+export function exportGovGrantsAuditXlsx(
+  report: GovGrantAuditReport,
+  engagement?: EngagementMetadata,
+): Uint8Array {
+  const clip = (s: string) => {
+    const clean = s.replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]/g, " ");
+    return clean.length > 32000 ? `${clean.slice(0, 31997)}...` : clean;
+  };
+  const checkRows: SimpleSheetInput["rows"] = report.checks.map((c) => [
+    clip(c.id),
+    clip(c.kind),
+    clip(c.period ?? "—"),
+    clip(c.title),
+    clip(c.formattedExpected ?? "—"),
+    clip(c.formattedActual ?? "—"),
+    c.status,
+    clip(c.refs.map((r) => `${r.sheet}!${r.address}`).join(", ")),
+    clip(c.detail),
+  ]);
+  const lastCheckRow = 4 + checkRows.length;
+  const auditRows: SimpleSheetInput["rows"] = [
+    [
+      "Crossfoot ASC 832 / IAS 20 Government Grants & IRA Transferable Tax Credits Audit",
+      clip(engagement?.clientName ?? report.sourceName),
+      `Engine v${CROSSFOOT_VERSION}`,
+      report.metrics.standardLabel,
+      report.overallStatus,
+      report.currency,
+      clip(engagement?.engagementPeriod ?? ""),
+      clip(engagement?.preparedBy ?? ""),
+      clip(engagement?.reviewer ?? ""),
+    ],
+    [
+      "Passed Checks",
+      lastCheckRow >= 5 ? { formula: `=COUNTIF(G5:G${lastCheckRow},"PASS")`, cachedValue: report.passCount } : 0,
+      "Warnings",
+      lastCheckRow >= 5 ? { formula: `=COUNTIF(G5:G${lastCheckRow},"WARNING")`, cachedValue: report.warningCount } : 0,
+      "Failed Checks",
+      lastCheckRow >= 5 ? { formula: `=COUNTIF(G5:G${lastCheckRow},"FAIL")`, cachedValue: report.failCount } : 0,
+    ],
+    [],
+    ["ID", "Kind", "Period", "Check", "Expected", "Actual", "Status", "Cells", "Detail"],
+    ...checkRows,
+    ...(report.warnings.length > 0 ? [[], ["Warnings"], ...report.warnings.map((w) => [clip(w)])] : []),
+  ];
+
+  const numCell = (v?: number, rowCcy = report.currency) =>
+    v !== undefined
+      ? rowCcy === "USD"
+        ? Math.abs(v - Math.round(v)) < 1e-6
+          ? { value: v, styleIdx: 1 }
+          : { value: v, styleIdx: 7 }
+        : { value: v, styleIdx: 5 }
+      : null;
+  const pctCell = (v?: number) => (v !== undefined ? { value: v, styleIdx: 4 } : null);
+
+  const schedRows: SimpleSheetInput["rows"] = [
+    [
+      "ASC 832 / IAS 20 Government Grants, CHIPS Act / IRA §45X & §48E Tax Credits Schedule",
+      clip(engagement?.clientName ?? report.sourceName),
+      report.currency,
+    ],
+    [],
+    [
+      "Sheet",
+      "Period",
+      "Currency",
+      "Beg Deferred Grant",
+      "Grants Deferred / Added",
+      "Grant Income Recognized",
+      "Grant Clawback / Repaid",
+      "Deferred Grant FX/Other",
+      "End Deferred Grant",
+      "Beg Grant Receivable",
+      "Grants Awarded / Earned",
+      "Cash Grants Collected",
+      "Receivable Write-Offs",
+      "Receivable FX/Other",
+      "End Grant Receivable",
+      "Gross Grant-Funded Asset",
+      "Capital Grant Offset",
+      "Net Grant-Funded Asset",
+      "Tax Credits Sold (Face)",
+      "Credit Sale Cash Proceeds",
+      "Credit Transfer Fees",
+      "Credit Transfer Discount/Loss",
+      "IRC §6418 Realization %",
+      "Operating Income",
+      "Grant % Operating Income",
+      "Clawback Exposure",
+    ],
+    ...report.schedule.map((s) => {
+      const realPct =
+        s.taxCreditsSoldFace !== undefined && s.taxCreditsSoldFace > 0 && s.taxCreditCashProceeds !== undefined && s.taxCreditCashProceeds >= 0
+          ? s.taxCreditCashProceeds / s.taxCreditsSoldFace
+          : undefined;
+      const grantOpPct =
+        s.grantIncomeRecognized !== undefined && Math.abs(s.grantIncomeRecognized) > 0 && s.operatingIncome !== undefined && s.operatingIncome > 0
+          ? Math.abs(s.grantIncomeRecognized) / s.operatingIncome
+          : undefined;
+      return [
+        clip(s.sheet),
+        clip(s.period),
+        s.currency,
+        numCell(s.begDeferredGrant, s.currency),
+        numCell(s.grantsDeferredAdded, s.currency),
+        numCell(s.grantIncomeRecognized, s.currency),
+        numCell(s.grantClawbackRepaid, s.currency),
+        numCell(s.deferredGrantFxOther, s.currency),
+        numCell(s.endDeferredGrant, s.currency),
+        numCell(s.begGrantReceivable, s.currency),
+        numCell(s.grantsAwardedEarned, s.currency),
+        numCell(s.cashGrantCollected, s.currency),
+        numCell(s.grantReceivableWriteOff, s.currency),
+        numCell(s.grantReceivableFxOther, s.currency),
+        numCell(s.endGrantReceivable, s.currency),
+        numCell(s.grossAssetCost, s.currency),
+        numCell(s.capitalGrantOffset, s.currency),
+        numCell(s.netAssetCost, s.currency),
+        numCell(s.taxCreditsSoldFace, s.currency),
+        numCell(s.taxCreditCashProceeds, s.currency),
+        numCell(s.taxCreditBrokerFees, s.currency),
+        numCell(s.taxCreditTransferLoss, s.currency),
+        pctCell(realPct),
+        numCell(s.operatingIncome, s.currency),
+        pctCell(grantOpPct),
+        numCell(s.clawbackExposure, s.currency),
+      ];
+    }),
+  ];
+
+  return buildCleanXlsxBytes([
+    { name: "_Crossfoot_GovGrants_Audit", rows: auditRows },
+    { name: "_Crossfoot_GovGrants_Sched", rows: schedRows },
   ]);
 }

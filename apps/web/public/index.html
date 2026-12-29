@@ -276,7 +276,8 @@
         <button id="open-capint-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="capint-panel" title="Audit ASC 835-20 / IAS 23 Capitalized Interest, WAAE, Avoidable Interest Ceiling &amp; Construction-in-Progress (CIP) Rollforward">ASC 835 Cap Interest</button>
         <button id="open-swcap-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="swcap-panel" title="Audit ASC 350-40 / IAS 38 Internal-Use Software Capitalization, R&amp;D Cap Rate &amp; ASC 340-40 Deferred Sales Commissions">ASC 350-40 Software Cap</button>
         <button id="open-sec-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="sec-panel" title="Audit ASC 860 / IFRS 9 AR Factoring, Securitization Borrowing Base &amp; ASU 2022-04 (ASC 405-50) Supplier Finance Programs">ASC 860 Factoring</button>
-        <button id="open-dealroom-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="dealroom-panel" title="Run Unified 34-Pillar Institutional IC Deal-Room Diligence Suite &amp; Composite Score">IC Deal-Room Suite</button>
+        <button id="open-govgrants-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="govgrants-panel" title="Audit ASC 832 / IAS 20 Government Grants, CHIPS Act / IRA §45X &amp; §48E Transferable Tax Credits (IRC §6418) &amp; Deferred Grant Rollforwards">ASC 832 Gov Grants</button>
+        <button id="open-dealroom-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="dealroom-panel" title="Run Unified 35-Pillar Institutional IC Deal-Room Diligence Suite &amp; Composite Score">IC Deal-Room Suite</button>
         <button id="open-model-diff-btn" class="mini-btn" type="button" title="Compare Excel Model v1 vs v2 cell-by-cell & formula-by-formula">Excel v1 vs v2 Diff</button>
         <button id="rollover-btn" class="mini-btn hidden" type="button">Compare Prior Q3 (Rollover)</button>
         <select id="saved-recipes-select" class="mini-select hidden" title="Apply saved local Client Mapping Recipe">
@@ -1414,11 +1415,42 @@
       </div>
     </section>
 
-    <!-- v3.0.0 / v5.6.0: Unified 34-Pillar Institutional IC Deal-Room Diligence Suite Drawer -->
+    <!-- v5.7.0: Interactive ASC 832 / IAS 20 Government Grants & IRA Transferable Tax Credits Drawer -->
+    <section id="govgrants-panel" class="panel govgrants-panel hidden" role="region" aria-label="Government Grants and Tax Credits Audit">
+      <div class="panel-head">
+        <div class="pane-controls">
+          <h2>ASC 832 / IAS 20 Government Grants &amp; IRA §45X/§48E Tax Credits Audit</h2>
+          <span id="govgrants-summary" class="mono-sm" aria-live="polite"></span>
+        </div>
+        <div class="pane-controls">
+          <button id="govgrants-export-xlsx-btn" class="mini-btn" type="button" disabled>Gov Grants .xlsx</button>
+          <button id="govgrants-copy-md-btn" class="mini-btn" type="button" disabled>Copy Grants Memo</button>
+          <button id="close-govgrants-btn" class="mini-btn" type="button">Close</button>
+        </div>
+      </div>
+      <div id="govgrants-summary-grid" class="covenants-grid"></div>
+      <div class="findings-table-wrap">
+        <table class="findings-table">
+          <thead>
+            <tr>
+              <th>ID</th>
+              <th>Check</th>
+              <th>Expected</th>
+              <th>Actual</th>
+              <th>Cells</th>
+              <th>Status</th>
+            </tr>
+          </thead>
+          <tbody id="govgrants-checks-tbody"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- v3.0.0 / v5.7.0: Unified 35-Pillar Institutional IC Deal-Room Diligence Suite Drawer -->
     <section id="dealroom-panel" class="panel dealroom-panel hidden">
       <div class="panel-head">
         <div class="pane-controls">
-          <h2>Institutional IC Deal-Room Diligence Suite (34 Pillars)</h2>
+          <h2>Institutional IC Deal-Room Diligence Suite (35 Pillars)</h2>
           <span id="dealroom-summary" class="mono-sm" aria-live="polite"></span>
         </div>
         <div class="pane-controls">
@@ -1689,7 +1721,7 @@
   </div>
 
   <footer class="footer">
-    <div><strong>Crossfoot v5.6.0</strong> &mdash; Automated mathematical tie-out (not a GAAP audit opinion or attestation). 100% client-side verification (<code>CSP connect-src 'none'</code>).</div>
+    <div><strong>Crossfoot v5.7.0</strong> &mdash; Automated mathematical tie-out (not a GAAP audit opinion or attestation). 100% client-side verification (<code>CSP connect-src 'none'</code>).</div>
   </footer>
 
   <script type="module" src="./main.js"></script>

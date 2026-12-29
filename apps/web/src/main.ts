@@ -53,6 +53,7 @@ import {
   buildCapitalizedInterestAuditMemoMarkdown,
   buildSoftwareCapAuditMemoMarkdown,
   buildSecuritizationAuditMemoMarkdown,
+  buildGovGrantsAuditMemoMarkdown,
   buildSaasAuditMemoMarkdown,
   buildSignOffLedgerCsv,
   buildValuationMemoMarkdown,
@@ -107,6 +108,7 @@ import {
   runCapitalizedInterestAudit,
   runSoftwareCapAudit,
   runSecuritizationAudit,
+  runGovGrantsAudit,
   runSaasCohortAudit,
   runThreeStatementModelAudit,
   runValuationAudit,
@@ -153,6 +155,7 @@ import {
   type CapIntAuditReport,
   type SoftwareCapAuditReport,
   type SecuritizationAuditReport,
+  type GovGrantAuditReport,
   type ReviewerSignOff,
   type RoundingMode,
   type SaasCohortAuditReport,
@@ -201,6 +204,7 @@ import {
   exportCapitalizedInterestAuditXlsx,
   exportSoftwareCapAuditXlsx,
   exportSecuritizationAuditXlsx,
+  exportGovGrantsAuditXlsx,
   exportSaasCohortAuditXlsx,
   exportSensitivityXlsx,
   exportSurgicalAuditedXlsx,
@@ -338,6 +342,7 @@ interface StudioState {
   capIntReport: CapIntAuditReport | null;
   softwareCapReport: SoftwareCapAuditReport | null;
   securitizationReport: SecuritizationAuditReport | null;
+  govGrantsReport: GovGrantAuditReport | null;
   dealRoomReport: DealRoomDiligenceReport | null;
   activeExcelRiskKind: string | null;
   excelRiskCursor: number;
@@ -418,6 +423,7 @@ const state: StudioState = {
   capIntReport: null,
   softwareCapReport: null,
   securitizationReport: null,
+  govGrantsReport: null,
   dealRoomReport: null,
   activeExcelRiskKind: null,
   excelRiskCursor: 0,
@@ -1661,6 +1667,12 @@ function recomputeReportAndRender(): void {
     recomputeAndRenderSecPanel();
   } else {
     state.securitizationReport = null;
+  }
+  const ggPanel = document.getElementById("govgrants-panel");
+  if (ggPanel && !ggPanel.classList.contains("hidden")) {
+    recomputeAndRenderGovGrantsPanel();
+  } else {
+    state.govGrantsReport = null;
   }
   const drPanel = document.getElementById("dealroom-panel");
   if (drPanel && !drPanel.classList.contains("hidden")) {
@@ -4423,6 +4435,7 @@ function wireEvents(): void {
   wireCapIntPanelEvents();
   wireSwCapPanelEvents();
   wireSecPanelEvents();
+  wireGovGrantsPanelEvents();
   wireDealRoomPanelEvents();
   wireManualSnipDrag();
 }
@@ -4465,6 +4478,7 @@ function resetSensitivityAndRiskUi(): void {
   state.capIntReport = null;
   state.softwareCapReport = null;
   state.securitizationReport = null;
+  state.govGrantsReport = null;
   state.dealRoomReport = null;
   lastSensWorkbookFileName = "";
   const sensPanel = document.getElementById("sensitivity-panel");
@@ -4624,6 +4638,18 @@ function resetSensitivityAndRiskUi(): void {
   if (secGrid) clearChildren(secGrid);
   const secTbody = document.getElementById("sec-checks-tbody");
   if (secTbody) clearChildren(secTbody);
+  document.getElementById("govgrants-panel")?.classList.add("hidden");
+  document.getElementById("open-govgrants-btn")?.setAttribute("aria-expanded", "false");
+  const ggSummary = document.getElementById("govgrants-summary");
+  if (ggSummary) ggSummary.textContent = "";
+  const ggExpBtn = document.getElementById("govgrants-export-xlsx-btn") as HTMLButtonElement | null;
+  if (ggExpBtn) ggExpBtn.disabled = true;
+  const ggCopyBtn = document.getElementById("govgrants-copy-md-btn") as HTMLButtonElement | null;
+  if (ggCopyBtn) ggCopyBtn.disabled = true;
+  const ggGrid = document.getElementById("govgrants-summary-grid");
+  if (ggGrid) clearChildren(ggGrid);
+  const ggTbody = document.getElementById("govgrants-checks-tbody");
+  if (ggTbody) clearChildren(ggTbody);
   document.getElementById("dealroom-panel")?.classList.add("hidden");
   document.getElementById("open-dealroom-btn")?.setAttribute("aria-expanded", "false");
   clearSensitivityOutputsDom();
@@ -12303,6 +12329,275 @@ function wireSecPanelEvents(): void {
       }, 2000);
     } catch {
       showErrorBanner("Clipboard write blocked by browser — download Factoring .xlsx instead.");
+    }
+  });
+}
+
+// ── v5.7.0: Interactive ASC 832 / IAS 20 Government Grants & IRA Transferable Tax Credits Drawer (ZERO innerHTML!) ──
+function recomputeAndRenderGovGrantsPanel(): void {
+  if (!state.pdfModel && !state.xlsxModel) {
+    state.govGrantsReport = null;
+    const summaryEl = document.getElementById("govgrants-summary");
+    if (summaryEl) summaryEl.textContent = "";
+    const gridEl = document.getElementById("govgrants-summary-grid");
+    if (gridEl) clearChildren(gridEl);
+    const tbody = document.getElementById("govgrants-checks-tbody");
+    if (tbody) clearChildren(tbody);
+    const expBtn = document.getElementById("govgrants-export-xlsx-btn") as HTMLButtonElement | null;
+    if (expBtn) expBtn.disabled = true;
+    const copyBtn = document.getElementById("govgrants-copy-md-btn") as HTMLButtonElement | null;
+    if (copyBtn) copyBtn.disabled = true;
+    return;
+  }
+  const matDollars = Number(state.materialityMicro) / Number(DECIMAL_SCALE);
+  const report = runGovGrantsAudit(
+    { xlsxModel: state.xlsxModel ?? undefined, pdfModel: state.pdfModel ?? undefined },
+    { materiality: state.materialityMicro > 0n ? matDollars : undefined },
+  );
+  state.govGrantsReport = report;
+  renderGovGrantsPanel(report);
+}
+
+function renderGovGrantsPanel(report: GovGrantAuditReport): void {
+  const summaryEl = document.getElementById("govgrants-summary");
+  const gridEl = document.getElementById("govgrants-summary-grid");
+  const tbody = document.getElementById("govgrants-checks-tbody");
+  const expBtn = document.getElementById("govgrants-export-xlsx-btn") as HTMLButtonElement | null;
+  const copyBtn = document.getElementById("govgrants-copy-md-btn") as HTMLButtonElement | null;
+  if (expBtn) expBtn.disabled = report.overallStatus === "INCOMPLETE";
+  if (copyBtn) copyBtn.disabled = report.overallStatus === "INCOMPLETE";
+
+  if (summaryEl) {
+    summaryEl.textContent =
+      report.overallStatus === "INCOMPLETE"
+        ? "No ASC 832 / IAS 20 government grant or IRA §45X/§48E transferable tax credit schedule detected."
+        : `${report.currency} · ${report.overallStatus} · ${report.metrics.standardLabel} · ${report.passCount} Pass · ${report.warningCount} Warn · ${report.failCount} Fail`;
+  }
+
+  if (gridEl) {
+    clearChildren(gridEl);
+    const fmtM = (v?: number, ccy?: string) => {
+      if (v === undefined || !Number.isFinite(v)) return "—";
+      const c = (ccy ?? report.currency).toUpperCase();
+      const sym =
+        c === "USD"
+          ? "$"
+          : c === "EUR"
+            ? "€"
+            : c === "GBP"
+              ? "£"
+              : c === "JPY" || c === "CNY"
+                ? "¥"
+                : c === "CHF"
+                  ? "CHF "
+                  : c === "HKD"
+                    ? "HK$"
+                    : c === "SGD"
+                      ? "S$"
+                      : c === "NZD"
+                        ? "NZ$"
+                        : c === "MXN"
+                          ? "MX$"
+                          : c === "BRL"
+                            ? "R$"
+                            : c === "CAD"
+                              ? "C$"
+                              : c === "AUD"
+                                ? "A$"
+                                : c === "INR"
+                                  ? "₹"
+                                  : `${c} `;
+      const abs = Math.abs(v);
+      if (abs < 0.005) return `${sym}0.00`;
+      const sign = v < 0 ? "-" : "";
+      if (abs >= 1e9) return `${sign}${sym}${(abs / 1e9).toFixed(2)}B`;
+      if (abs >= 1e6) return `${sign}${sym}${(abs / 1e6).toFixed(2)}M`;
+      return `${sign}${sym}${abs.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+    };
+
+    const m = report.metrics;
+    const cards: Array<{ name: string; status: string; badge: string; lines: string[] }> = [];
+
+    if (report.checks.some((c) => c.kind === "GRANT_EVAL_ERROR")) {
+      const cnt = report.checks.filter((c) => c.kind === "GRANT_EVAL_ERROR").length;
+      cards.push({
+        name: "Formula Evaluation Errors",
+        status: "BREACH",
+        badge: "BREAK",
+        lines: [`${cnt} cell(s) evaluated to Excel error — sign-off halted.`],
+      });
+    }
+
+    const defChecks = report.checks.filter(
+      (c) =>
+        c.kind === "GRANT_DEFERRED_ROLLFORWARD_PROOF" ||
+        c.kind === "GRANT_RECEIVABLE_ROLLFORWARD_PROOF" ||
+        c.accountKey === "GRANT_OPINC_CONCENTRATION_WATCH" ||
+        c.accountKey === "GRANT_CLAWBACK_EVENT_WATCH" ||
+        c.accountKey === "GRANT_CLAWBACK_EXPOSURE_WATCH",
+    );
+    if (defChecks.length > 0 || m.latestEndDeferredGrant !== undefined) {
+      const hasFail = defChecks.some((c) => c.status === "FAIL");
+      const hasWarn = !hasFail && defChecks.some((c) => c.status === "WARNING");
+      cards.push({
+        name: "ASC 832 / IAS 20 Deferred Grants",
+        status: hasFail ? "BREACH" : hasWarn ? "AMBIGUOUS_ROUNDING" : "PASS",
+        badge: hasFail ? "BREAK" : hasWarn ? "REVIEW" : "TIED",
+        lines: [
+          `Ending Deferred Grant: ${fmtM(m.latestEndDeferredGrant, m.latestEndDeferredCurrency)}`,
+          `Grant Income (P&L): ${fmtM(m.latestGrantIncomeRecognized, m.latestGrantIncomeCurrency)}${m.latestGrantOpIncPct !== undefined ? ` (${(m.latestGrantOpIncPct * 100).toFixed(1)}% OpInc)` : ""}`,
+        ],
+      });
+    }
+
+    const assetChecks = report.checks.filter((c) => c.kind === "GRANT_ASSET_OFFSET_PROOF");
+    if (assetChecks.length > 0) {
+      const hasFail = assetChecks.some((c) => c.status === "FAIL");
+      const hasWarn = !hasFail && assetChecks.some((c) => c.status === "WARNING");
+      cards.push({
+        name: "IAS 20.24 Capital Grant Asset Offset",
+        status: hasFail ? "BREACH" : hasWarn ? "AMBIGUOUS_ROUNDING" : "PASS",
+        badge: hasFail ? "BREAK" : hasWarn ? "REVIEW" : "TIED",
+        lines: [`Net-of-Asset Proofs: ${assetChecks.length}`, `Periods Audited: ${m.periodCount}`],
+      });
+    }
+
+    const tcChecks = report.checks.filter(
+      (c) => c.kind === "GRANT_TAX_CREDIT_TRANSFER_PROOF" || c.accountKey === "TAX_CREDIT_REALIZATION_WATCH",
+    );
+    if (tcChecks.length > 0 || m.latestCreditRealizationPct !== undefined) {
+      const hasFail = tcChecks.some((c) => c.status === "FAIL");
+      const hasWarn = !hasFail && tcChecks.some((c) => c.status === "WARNING");
+      cards.push({
+        name: "IRC §6418 Transferable Tax Credits",
+        status: hasFail ? "BREACH" : hasWarn ? "AMBIGUOUS_ROUNDING" : "PASS",
+        badge: hasFail ? "BREAK" : hasWarn ? "REVIEW" : "TIED",
+        lines: [
+          `Cash Realization Rate: ${m.latestCreditRealizationPct !== undefined ? `${(m.latestCreditRealizationPct * 100).toFixed(1)}%` : "—"}`,
+          `Transfer Proofs: ${tcChecks.length}`,
+        ],
+      });
+    }
+
+    for (const card of cards) {
+      const elCard = el("div", `cov-card cov-${card.status}`);
+      const head = el("div", "cov-card-head");
+      head.appendChild(el("span", "cov-name", card.name));
+      const badgeCls =
+        card.status === "BREACH"
+          ? "sev-pill sev-pill-RED"
+          : card.status === "AMBIGUOUS_ROUNDING"
+            ? "sev-pill sev-pill-AMBER"
+            : "sev-pill sev-pill-GREEN";
+      head.appendChild(el("span", badgeCls, card.badge));
+      elCard.appendChild(head);
+      for (const line of card.lines) elCard.appendChild(el("div", "cov-detail mono-sm", line));
+      gridEl.appendChild(elCard);
+    }
+    for (const w of report.warnings) {
+      gridEl.appendChild(el("div", "rollover-item", `⚠ ${w}`));
+    }
+  }
+
+  if (tbody) {
+    clearChildren(tbody);
+    if (report.checks.length === 0) {
+      const tr = el("tr");
+      const td = el("td", "mono-sm", "No ASC 832 / IAS 20 government grant or IRA tax credit checks triggered.");
+      td.colSpan = 6;
+      tr.appendChild(td);
+      tbody.appendChild(tr);
+      return;
+    }
+    for (const c of report.checks) {
+      const tr = el("tr");
+      tr.appendChild(el("td", "mono-sm", c.id));
+      const tdTitle = el("td");
+      tdTitle.appendChild(el("div", "strong", c.title));
+      tdTitle.appendChild(el("div", "mono-sm muted", c.detail));
+      tr.appendChild(tdTitle);
+      tr.appendChild(el("td", "mono-sm", c.formattedExpected ?? "—"));
+      tr.appendChild(el("td", "mono-sm", c.formattedActual ?? "—"));
+      const tdRefs = el("td", "mono-sm");
+      if (c.refs.length === 0) {
+        tdRefs.textContent = "—";
+      } else {
+        for (const r of c.refs) {
+          const btn = el("button", "mini-btn", `${r.sheet}!${r.address}`);
+          btn.type = "button";
+          btn.addEventListener("click", () => jumpToWorkbookCell(r.sheet, r.address));
+          tdRefs.appendChild(btn);
+        }
+      }
+      tr.appendChild(tdRefs);
+      const tdStatus = el("td");
+      const pillCls =
+        c.status === "FAIL"
+          ? "sev-pill sev-pill-RED"
+          : c.status === "WARNING"
+            ? "sev-pill sev-pill-AMBER"
+            : "sev-pill sev-pill-GREEN";
+      tdStatus.appendChild(el("span", pillCls, c.status));
+      tr.appendChild(tdStatus);
+      tbody.appendChild(tr);
+    }
+  }
+}
+
+function wireGovGrantsPanelEvents(): void {
+  const openBtn = document.getElementById("open-govgrants-btn");
+  const closeBtn = document.getElementById("close-govgrants-btn");
+  const panel = document.getElementById("govgrants-panel");
+  const exportXlsxBtn = document.getElementById("govgrants-export-xlsx-btn");
+  const copyMdBtn = document.getElementById("govgrants-copy-md-btn");
+  let copyTimer: ReturnType<typeof setTimeout> | null = null;
+
+  openBtn?.addEventListener("click", () => {
+    if (!panel || (!state.pdfModel && !state.xlsxModel)) return;
+    if (!panel.classList.contains("hidden")) {
+      panel.classList.add("hidden");
+      openBtn.setAttribute("aria-expanded", "false");
+      return;
+    }
+    panel.classList.remove("hidden");
+    openBtn.setAttribute("aria-expanded", "true");
+    recomputeAndRenderGovGrantsPanel();
+    panel.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  });
+  closeBtn?.addEventListener("click", () => {
+    panel?.classList.add("hidden");
+    openBtn?.setAttribute("aria-expanded", "false");
+  });
+  exportXlsxBtn?.addEventListener("click", () => {
+    if (!state.govGrantsReport) recomputeAndRenderGovGrantsPanel();
+    if (!state.govGrantsReport || state.govGrantsReport.overallStatus === "INCOMPLETE") return;
+    try {
+      const bytes = exportGovGrantsAuditXlsx(state.govGrantsReport, state.engagement);
+      const base = state.govGrantsReport.sourceName.replace(/[^A-Za-z0-9._-]+/g, "_").slice(0, 48);
+      triggerDownload(
+        bytes,
+        `Crossfoot_GovGrants_ASC832_${base}.xlsx`,
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      );
+    } catch (err) {
+      showErrorBanner(`Gov Grants .xlsx export failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  });
+  copyMdBtn?.addEventListener("click", async () => {
+    if (!state.govGrantsReport) recomputeAndRenderGovGrantsPanel();
+    if (!state.govGrantsReport || state.govGrantsReport.overallStatus === "INCOMPLETE") return;
+    const md = buildGovGrantsAuditMemoMarkdown(state.govGrantsReport, state.engagement)
+      .replace(/\r\n?/g, "\n")
+      .replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, "?");
+    try {
+      await navigator.clipboard.writeText(md);
+      copyMdBtn.textContent = "Copied Memo ✓";
+      if (copyTimer) clearTimeout(copyTimer);
+      copyTimer = setTimeout(() => {
+        copyMdBtn.textContent = "Copy Grants Memo";
+      }, 2000);
+    } catch {
+      showErrorBanner("Clipboard write blocked by browser — download Gov Grants .xlsx instead.");
     }
   });
 }

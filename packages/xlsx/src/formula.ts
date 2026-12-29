@@ -1051,7 +1051,7 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     "IMTAN", "IMTAN_ADD", "IMSINH", "IMSINH_ADD", "IMCOSH", "IMCOSH_ADD",
     "IMCOT", "IMCOT_ADD", "IMCOTH", "IMCOTH_ADD", "IMCSC", "IMCSC_ADD", "IMCSCH", "IMCSCH_ADD", "IMSEC", "IMSEC_ADD", "IMSECH", "IMSECH_ADD", "IMTANH", "IMTANH_ADD",
     "IMASIN", "IMASIN_ADD", "IMACOS", "IMACOS_ADD", "IMATAN", "IMATAN_ADD", "IMASINH", "IMASINH_ADD", "IMACOSH", "IMACOSH_ADD", "IMATANH", "IMATANH_ADD",
-    "LOGINV", "LEGACY.LOGINV",
+    "LOGINV", "LEGACY.LOGINV", "GAMMA.LN", "ROUNDBANK",
   ]);
   // RT36-04 + RT37-15 + RT42-14 + v5.4.0: Full multi-arg elementwise broadcast inside ARRAYFORMULA!
   const ELEMENTWISE_MULTIARG_FNS = new Set([
@@ -1071,6 +1071,7 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     "TBILLEQ", "TBILLEQ_ADD", "TBILLPRICE", "TBILLPRICE_ADD", "TBILLYIELD", "TBILLYIELD_ADD",
     "YIELD", "YIELD_ADD", "YIELDDISC", "YIELDDISC_ADD", "PRICEMAT", "PRICEMAT_ADD", "YIELDMAT", "YIELDMAT_ADD",
     "CONFIDENCE", "CONFIDENCE.NORM", "LEGACY.CONFIDENCE", "CRITBINOM", "BINOM.INV", "LEGACY.CRITBINOM",
+    "ROUNDBANK", "EFFECTIVE", "EFFECTIVE_ADD", "DAYS_ADD", "EUROCONVERT_ADD", "CHISQ.DIST.LT",
   ]);
   if (
     ctx._arrayContext &&
@@ -1248,6 +1249,65 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       if (v.status !== "OK") return v;
       const n = toArithNum(v.value);
       return Number.isNaN(n) ? { status: "ERROR", errorCode: "#VALUE!" } : { status: "OK", value: Math.floor(n) };
+    }
+    case "ROUNDBANK": {
+      // v5.7.0 / RT47-01: Exact decimal-string / BigInt IEEE 754 Banker's Rounding (round-half-to-even)!
+      if (args.length < 1 || args.length > 2) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (args[0]!.kind === "empty_arg") return { status: "ERROR", errorCode: "#VALUE!" };
+      const v = evaluateAst(args[0]!, ctx);
+      if (v.status !== "OK") return v;
+      if (typeof v.value === "boolean") return { status: "ERROR", errorCode: "#VALUE!" };
+      const num = toArithNum(v.value);
+      let digits = 0;
+      if (args[1] && args[1]!.kind !== "empty_arg") {
+        const d = evaluateAst(args[1]!, ctx);
+        if (d.status !== "OK") return d;
+        if (typeof d.value === "boolean") return { status: "ERROR", errorCode: "#VALUE!" };
+        const dNum = toArithNum(d.value);
+        if (Number.isNaN(dNum) || !Number.isFinite(dNum)) return { status: "ERROR", errorCode: "#VALUE!" };
+        digits = Math.trunc(dNum);
+      }
+      if (Number.isNaN(num) || !Number.isFinite(num)) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (num === 0) return { status: "OK", value: 0 };
+      const sign = num < 0 ? -1 : 1;
+      const absStr = Math.abs(num).toString();
+      const [mantRaw, expRaw] = absStr.split(/[eE]/);
+      const dotIdx = mantRaw!.indexOf(".");
+      let digitsStr: string;
+      let exp10 = expRaw ? Number(expRaw) : 0;
+      if (dotIdx >= 0) {
+        digitsStr = mantRaw!.slice(0, dotIdx) + mantRaw!.slice(dotIdx + 1);
+        exp10 -= mantRaw!.length - dotIdx - 1;
+      } else {
+        digitsStr = mantRaw!;
+      }
+      digitsStr = digitsStr.replace(/^0+/, "");
+      if (!digitsStr) return { status: "OK", value: 0 };
+      const shift = exp10 + digits;
+      // Already an exact integer at the requested decimal precision (also handles |num| >= 1e21 & large digits)!
+      if (shift >= 0) return { status: "OK", value: num === 0 ? 0 : num };
+      const cut = digitsStr.length + shift;
+      if (cut < 0) return { status: "OK", value: 0 };
+      let roundedInt: bigint;
+      if (cut === 0) {
+        const first = digitsStr[0]!;
+        const rest = digitsStr.slice(1);
+        roundedInt = first > "5" || (first === "5" && /[1-9]/.test(rest)) ? 1n : 0n;
+      } else {
+        const intPart = BigInt(digitsStr.slice(0, cut));
+        const first = digitsStr[cut]!;
+        const rest = digitsStr.slice(cut + 1);
+        if (first > "5" || (first === "5" && /[1-9]/.test(rest))) {
+          roundedInt = intPart + 1n;
+        } else if (first === "5") {
+          roundedInt = intPart % 2n === 0n ? intPart : intPart + 1n;
+        } else {
+          roundedInt = intPart;
+        }
+      }
+      if (roundedInt === 0n) return { status: "OK", value: 0 };
+      const out = sign * Number(`${roundedInt.toString()}e${-digits}`);
+      return Number.isFinite(out) ? { status: "OK", value: out === 0 ? 0 : out } : { status: "ERROR", errorCode: "#NUM!" };
     }
     case "ROUND":
     case "ROUNDUP":
@@ -2428,12 +2488,20 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       return Number.isFinite(total) ? { status: "OK", value: total } : { status: "ERROR", errorCode: "#NUM!" };
     }
     case "EFFECT":
-    case "EFFECT_ADD": {
+    case "EFFECT_ADD":
+    case "EFFECTIVE":
+    case "EFFECTIVE_ADD": {
       if (args.length !== 2) return { status: "ERROR", errorCode: "#VALUE!" };
       const nomRes = evaluateAst(args[0]!, ctx);
       if (nomRes.status !== "OK") return nomRes;
       const nRes = evaluateAst(args[1]!, ctx);
       if (nRes.status !== "OK") return nRes;
+      if (
+        (fn === "EFFECTIVE" || fn === "EFFECTIVE_ADD") &&
+        (typeof nomRes.value === "boolean" || typeof nRes.value === "boolean")
+      ) {
+        return { status: "ERROR", errorCode: "#VALUE!" };
+      }
       const nom = toArithNum(nomRes.value);
       const nRaw = toArithNum(nRes.value);
       if (Number.isNaN(nom) || Number.isNaN(nRaw)) return { status: "ERROR", errorCode: "#VALUE!" };
@@ -2776,8 +2844,12 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     }
     case "STDEV.P":
     case "STDEVP":
+    case "LEGACY.STDEVP":
     case "VAR.P":
-    case "VARP": {
+    case "VARP":
+    case "LEGACY.VARP": {
+      const isLegacyP = fn === "LEGACY.STDEVP" || fn === "LEGACY.VARP";
+      if (isLegacyP && args.length < 1) return { status: "ERROR", errorCode: "#VALUE!" };
       const nums: number[] = [];
       for (const a of args) {
         if (a.kind === "empty_arg") continue;
@@ -2790,9 +2862,22 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
         } else {
           const r = evaluateAst(a, ctx);
           if (r.status !== "OK") return r;
-          const n = toArithNum(r.value);
-          if (Number.isNaN(n)) return { status: "ERROR", errorCode: "#VALUE!" };
-          nums.push(n);
+          if (r.matrix) {
+            if (r.matrixErrors) {
+              const firstErr = Object.values(r.matrixErrors)[0];
+              if (firstErr) return { status: "ERROR", errorCode: firstErr };
+            }
+            for (const row of r.matrix) {
+              for (const v of row) {
+                if (typeof v === "number" && Number.isFinite(v)) nums.push(v);
+              }
+            }
+          } else {
+            if (isLegacyP && typeof r.value === "boolean") return { status: "ERROR", errorCode: "#VALUE!" };
+            const n = toArithNum(r.value);
+            if (Number.isNaN(n)) return { status: "ERROR", errorCode: "#VALUE!" };
+            nums.push(n);
+          }
         }
       }
       if (nums.length < 1) return { status: "ERROR", errorCode: "#DIV/0!" };
@@ -2808,7 +2893,7 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
         sumSqScaled += d * d;
       }
       const varScaled = sumSqScaled / nums.length;
-      if (fn === "STDEV.P" || fn === "STDEVP") {
+      if (fn === "STDEV.P" || fn === "STDEVP" || fn === "LEGACY.STDEVP") {
         const sd = Math.sqrt(varScaled) * maxAbs;
         return Number.isFinite(sd) ? { status: "OK", value: sd } : { status: "ERROR", errorCode: "#NUM!" };
       }
@@ -3285,12 +3370,16 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       const out = Math.expm1(lnRatio / nper);
       return Number.isFinite(out) ? { status: "OK", value: out } : { status: "ERROR", errorCode: "#NUM!" };
     }
-    case "DAYS": {
-      if (args.length < 2) return { status: "ERROR", errorCode: "#VALUE!" };
+    case "DAYS":
+    case "DAYS_ADD": {
+      if (fn === "DAYS_ADD" ? args.length !== 2 : args.length < 2) return { status: "ERROR", errorCode: "#VALUE!" };
       const endRes = evaluateAst(args[0]!, ctx);
       if (endRes.status !== "OK") return endRes;
       const startRes = evaluateAst(args[1]!, ctx);
       if (startRes.status !== "OK") return startRes;
+      if (fn === "DAYS_ADD" && (typeof endRes.value === "boolean" || typeof startRes.value === "boolean")) {
+        return { status: "ERROR", errorCode: "#VALUE!" };
+      }
       // RT8-18: Support strict ISO YYYY-MM-DD text dates + enforce Excel serial bounds [0, 2958465]!
       const parseDateSerial = (v: EvalScalar | undefined): number => {
         if (typeof v === "string") {
@@ -5585,10 +5674,12 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     }
     // ── v2.5.0 LANDMARK: 206 Institutional Excel Functions (+30 Statistical, Quant, Trig, Calendar & Parity Fns!) ──
     case "GAMMALN":
+    case "GAMMA.LN":
     case "GAMMALN.PRECISE": {
       if (args.length !== 1) return { status: "ERROR", errorCode: "#VALUE!" };
       const r = evaluateAst(args[0]!, ctx);
       if (r.status !== "OK") return r;
+      if (fn === "GAMMA.LN" && typeof r.value === "boolean") return { status: "ERROR", errorCode: "#VALUE!" };
       const x = toArithNum(r.value);
       if (Number.isNaN(x)) return { status: "ERROR", errorCode: "#VALUE!" };
       if (!Number.isFinite(x) || x <= 0) return { status: "ERROR", errorCode: "#NUM!" };
@@ -5632,15 +5723,19 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       return Number.isFinite(out) ? { status: "OK", value: out } : { status: "ERROR", errorCode: "#NUM!" };
     }
     case "CHISQ.DIST":
+    case "CHISQ.DIST.LT":
     case "CHISQDIST":
     case "CHIDIST":
     case "CHISQ.DIST.RT":
     case "LEGACY.CHIDIST": {
       if (fn === "CHISQ.DIST" && args.length !== 3) return { status: "ERROR", errorCode: "#VALUE!" };
       if (fn === "CHISQDIST" && (args.length < 2 || args.length > 3)) return { status: "ERROR", errorCode: "#VALUE!" };
-      if ((fn === "CHISQ.DIST.RT" || fn === "CHIDIST" || fn === "LEGACY.CHIDIST") && args.length !== 2) return { status: "ERROR", errorCode: "#VALUE!" };
+      if ((fn === "CHISQ.DIST.RT" || fn === "CHISQ.DIST.LT" || fn === "CHIDIST" || fn === "LEGACY.CHIDIST") && args.length !== 2) return { status: "ERROR", errorCode: "#VALUE!" };
       const evals = args.map((a) => evaluateAst(a, ctx));
       for (const r of evals) if (r.status !== "OK") return r;
+      if (fn === "CHISQ.DIST.LT" && (typeof evals[0]!.value === "boolean" || typeof evals[1]!.value === "boolean")) {
+        return { status: "ERROR", errorCode: "#VALUE!" };
+      }
       const x = toArithNum(evals[0]!.value);
       const rawDf = toArithNum(evals[1]!.value);
       const cum =
@@ -8362,13 +8457,14 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       if (!Number.isFinite(re) || !Number.isFinite(im)) return { status: "ERROR", errorCode: "#NUM!" };
       return { status: "OK", value: formatExcelComplex(re, im, suf) };
     }
-    case "FORMULATEXT": {
+    case "FORMULATEXT":
+    case "FORMULA": {
       if (args.length !== 1) return { status: "ERROR", errorCode: "#VALUE!" };
       const refNode = resolveAstToRefNode(args[0]!, ctx);
       if (!refNode) return { status: "ERROR", errorCode: "#N/A" };
       const sh = (refNode.kind === "ref" ? refNode.ref.sheet : refNode.start.sheet) ?? ctx.currentSheet;
-      const c = refNode.kind === "ref" ? refNode.ref.col : refNode.start.col;
-      const r = refNode.kind === "ref" ? refNode.ref.row : refNode.start.row;
+      const c = refNode.kind === "ref" ? refNode.ref.col : Math.min(refNode.start.col, refNode.end.col);
+      const r = refNode.kind === "ref" ? refNode.ref.row : Math.min(refNode.start.row, refNode.end.row);
       const f = ctx.getCellFormula?.(sh, c, r);
       if (!f) return { status: "ERROR", errorCode: "#N/A" };
       // RT20-13: Strip OOXML `_xlfn._xlws.` / `_xlfn.` prefixes outside quoted strings & sheet names!
@@ -11689,7 +11785,8 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       if (r.status !== "OK") return r;
       return { status: "OK", value: convertHalfwidthToFullwidth(toExcelText(r.value)) };
     }
-    case "EUROCONVERT": {
+    case "EUROCONVERT":
+    case "EUROCONVERT_ADD": {
       if (args.length < 3 || args.length > 5) return { status: "ERROR", errorCode: "#VALUE!" };
       const nR = evaluateAst(args[0]!, ctx);
       if (nR.status !== "OK") return nR;
@@ -11697,6 +11794,9 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       if (srcR.status !== "OK") return srcR;
       const tgtR = evaluateAst(args[2]!, ctx);
       if (tgtR.status !== "OK") return tgtR;
+      if (fn === "EUROCONVERT_ADD" && typeof nR.value === "boolean") {
+        return { status: "ERROR", errorCode: "#VALUE!" };
+      }
       const num = toArithNum(nR.value);
       if (Number.isNaN(num) || !Number.isFinite(num)) return { status: "ERROR", errorCode: "#VALUE!" };
       const src = toExcelText(srcR.value).trim().toUpperCase();
