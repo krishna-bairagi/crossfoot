@@ -695,7 +695,7 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
             ["BIN2DEC_NEG1", { formula: '=BIN2DEC("1111111111")' }],
             ["HEX2DEC_MIN40", { formula: '=HEX2DEC("8000000000")' }],
             ["BIN2OCT_63_4", { formula: '=BIN2OCT("111111",4)' }],
-            ["DEC2BIN_NEG1_P0", { formula: "=DEC2BIN(-1,0)" }],
+            ["DEC2BIN_NEG1_P4", { formula: "=DEC2BIN(-1,4)" }],
             ["OCT2DEC_MIN30", { formula: '=OCT2DEC("4000000000")' }],
             ["HEX2BIN_NEG512", { formula: '=HEX2BIN("FFFFFFFE00")' }],
           ],
@@ -1351,7 +1351,7 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
         586: -1, // BIN2DEC("1111111111")
         587: -549755813888, // HEX2DEC("8000000000")
         588: "0077", // BIN2OCT("111111", 4)
-        589: "1111111111", // DEC2BIN(-1, 0) (places ignored for negative!)
+        589: "1111111111", // DEC2BIN(-1, 4) (places ignored for negative in both Excel & Calc!)
         590: -536870912, // OCT2DEC("4000000000")
         591: "1000000000", // HEX2BIN("FFFFFFFE00")
       };
