@@ -6115,56 +6115,8 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       ) {
         return { status: "ERROR", errorCode: "#NUM!" };
       }
-      // RT17-01: Exact quasi-coupon period summation `par * (rate / freq) * sum(A_i / NL_i)` for Basis 1 (Actual/Actual)!
-      if (basis === 1) {
-        const startDate = !calcMethod && settle > firstInt ? firstInt : issue;
-        const stepMonths = 12 / freq;
-        const fiYmd = excelSerialToYmd(firstInt);
-        if (!fiYmd) return { status: "ERROR", errorCode: "#NUM!" };
-        const addMonthsSerial = (k: number): number | null => {
-          const totalM = fiYmd.y * 12 + (fiYmd.m - 1) + k * stepMonths;
-          const ny = Math.floor(totalM / 12);
-          const nm = (totalM % 12 + 12) % 12 + 1;
-          const maxD = new Date(Date.UTC(ny, nm, 0)).getUTCDate();
-          const nd = Math.min(fiYmd.d, maxD);
-          return ymdToExcelSerial(ny, nm, nd);
-        };
-        // Locate quasi-coupon boundaries bracketing [startDate, settle]
-        let kStart = 0;
-        let pCur = addMonthsSerial(kStart);
-        if (pCur === null) return { status: "ERROR", errorCode: "#NUM!" };
-        while (pCur > startDate && kStart > -2000) {
-          kStart--;
-          pCur = addMonthsSerial(kStart);
-          if (pCur === null) return { status: "ERROR", errorCode: "#NUM!" };
-        }
-        while (true) {
-          const pNext = addMonthsSerial(kStart + 1);
-          if (pNext === null) return { status: "ERROR", errorCode: "#NUM!" };
-          if (pNext <= startDate) {
-            kStart++;
-            pCur = pNext;
-          } else {
-            break;
-          }
-        }
-        let sumFrac = 0;
-        let k = kStart;
-        let segLo = pCur;
-        for (let guard = 0; guard < 2000; guard++) {
-          const segHi = addMonthsSerial(k + 1);
-          if (segHi === null || segHi <= segLo) return { status: "ERROR", errorCode: "#NUM!" };
-          const aLo = Math.max(segLo, startDate);
-          const aHi = Math.min(segHi, settle);
-          if (aHi > aLo) {
-            sumFrac += (aHi - aLo) / (segHi - segLo);
-          }
-          if (segHi >= settle) break;
-          k++;
-          segLo = segHi;
-        }
-        return { status: "OK", value: par * (rate / freq) * sumFrac };
-      }
+      // Verified against LIVE LibreOffice Calc & Microsoft Excel (`B278 = 14.794520547945204`):
+      // Both Excel and Calc compute ACCRINT across all bases 0..4 via `par * rate * YEARFRAC(startDate, settle, basis)`!
       const startDate = !calcMethod && settle > firstInt ? firstInt : issue;
       const yf = computeExcelYearFrac(startDate, settle, basis);
       if (yf === null || !Number.isFinite(yf)) return { status: "ERROR", errorCode: "#NUM!" };

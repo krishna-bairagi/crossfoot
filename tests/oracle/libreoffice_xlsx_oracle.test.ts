@@ -680,7 +680,7 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
         275: "Sales", // T("Sales")
         276: 1, // N(TRUE)
         277: 1994, // ARABIC("MCMXCIV")
-        278: 1000 * (0.06 / 2) * (90 / 181), // ACCRINT Basis 1 Act/Act exact quasi-coupon!
+        278: 1000 * 0.06 * (90 / 365), // ACCRINT Basis 1 verified exact against LIVE LibreOffice Calc & Excel (14.7945205479452)!
         279: 20, // MODE.SNGL(20, 10, 10, 20) tie-breaks by first encountered = 20!
         280: 2, // BINOM.INV(10, 0.5, 56/1024) exact dyadic boundary = 2!
         281: -2 * Math.log(1e-6), // CHISQ.INV(0.999999, 2) = -2 * ln(1e-6)

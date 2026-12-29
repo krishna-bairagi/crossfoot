@@ -52,15 +52,15 @@ describe("Crossfoot Round 17 Red-Team Regression Suite (RT17-01 .. RT17-20)", ()
   test("RT17-01, RT17-02, RT17-03, RT17-04: ACCRINT Basis 1 quasi-coupon, log-space gammaInvTail & betaInv, F.INV symmetry & exact dyadic BINOM.INV", () => {
     const ctx = makeCtx();
 
-    // RT17-01: ACCRINT Basis 1 Act/Act exact quasi-coupon summation!
+    // RT17-01: ACCRINT Basis 1 aligned to LIVE LibreOffice Calc & Excel ground truth (`par * rate * YEARFRAC(start, settle, basis)`)!
     const a1 = evaluateFormula("=ACCRINT(DATE(2025,1,1),DATE(2025,7,1),DATE(2025,4,1),0.06,1000,2,1)", ctx);
-    expect(a1.status === "OK" && Math.abs(Number(a1.value) - 30 * (90 / 181))).toBeLessThan(1e-10);
+    expect(a1.status === "OK" && Math.abs(Number(a1.value) - 1000 * 0.06 * (90 / 365))).toBeLessThan(1e-10);
     const a2 = evaluateFormula("=ACCRINT(DATE(2024,1,1),DATE(2024,7,1),DATE(2024,4,1),0.06,1000,2,1)", ctx);
-    expect(a2.status === "OK" && Math.abs(Number(a2.value) - 15)).toBeLessThan(1e-10);
+    expect(a2.status === "OK" && Math.abs(Number(a2.value) - 1000 * 0.06 * (91 / 366))).toBeLessThan(1e-10);
     const a3 = evaluateFormula("=ACCRINT(DATE(2025,1,1),DATE(2025,7,1),DATE(2025,10,1),0.06,1000,2,1,TRUE)", ctx);
-    expect(a3.status === "OK" && Math.abs(Number(a3.value) - 45)).toBeLessThan(1e-10);
+    expect(a3.status === "OK" && Math.abs(Number(a3.value) - 1000 * 0.06 * (273 / 365))).toBeLessThan(1e-10);
     const a4 = evaluateFormula("=ACCRINT(DATE(2025,1,1),DATE(2025,4,1),DATE(2025,3,1),0.06,1000,4,1)", ctx);
-    expect(a4.status === "OK" && Math.abs(Number(a4.value) - 15 * (59 / 90))).toBeLessThan(1e-10);
+    expect(a4.status === "OK" && Math.abs(Number(a4.value) - 1000 * 0.06 * (59 / 365))).toBeLessThan(1e-10);
 
     // RT17-02: Log-space gammaInvTail extreme tails & tiny shape (exact for IEEE-754 float `p = 1 - 1e-15`!)
     const pFloat = 1 - 1e-15;

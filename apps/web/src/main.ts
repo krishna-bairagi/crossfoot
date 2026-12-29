@@ -4066,10 +4066,16 @@ function resetSensitivityAndRiskUi(): void {
   document.getElementById("open-forensics-btn")?.setAttribute("aria-expanded", "false");
   document.getElementById("variance-panel")?.classList.add("hidden");
   document.getElementById("open-variance-btn")?.setAttribute("aria-expanded", "false");
+  const vpSel = document.getElementById("var-prior-select");
+  if (vpSel) clearChildren(vpSel);
+  const vcSel = document.getElementById("var-current-select");
+  if (vcSel) clearChildren(vcSel);
   document.getElementById("model-audit-panel")?.classList.add("hidden");
   document.getElementById("open-model-audit-btn")?.setAttribute("aria-expanded", "false");
   document.getElementById("kpis-panel")?.classList.add("hidden");
   document.getElementById("open-kpis-btn")?.setAttribute("aria-expanded", "false");
+  const kpSel = document.getElementById("kpi-period-select");
+  if (kpSel) clearChildren(kpSel);
   clearSensitivityOutputsDom();
 }
 
