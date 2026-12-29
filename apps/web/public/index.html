@@ -255,7 +255,8 @@
         <button id="open-debt-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="debt-panel" title="Audit LBO / Multi-Tranche Debt Schedule, PIK Interest, Cash Sweep & Credit Revolver Waterfall">LBO / Debt Sched</button>
         <button id="open-merger-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="merger-panel" title="Audit M&A Sources & Uses, ASC 805 Purchase Price Allocation (Goodwill & DTL) & EPS Accretion/Dilution">M&amp;A PPA / EPS</button>
         <button id="open-lease-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="lease-panel" title="Audit ASC 842 / IFRS 16 Lease Liability PV, ROU Asset Rollforward, Straight-Line Expense & Terminal Zero Proof">ASC 842 Leases</button>
-        <button id="open-dealroom-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="dealroom-panel" title="Run Unified 13-Pillar Institutional IC Deal-Room Diligence Suite & Composite Score">IC Deal-Room Suite</button>
+        <button id="open-revrec-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="revrec-panel" title="Audit ASC 606 / IFRS 15 Deferred Revenue Rollforward, Billings Reconciliation, RPO/cRPO Waterfall & Relative SSP Allocation">ASC 606 RevRec</button>
+        <button id="open-dealroom-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="dealroom-panel" title="Run Unified 14-Pillar Institutional IC Deal-Room Diligence Suite & Composite Score">IC Deal-Room Suite</button>
         <button id="open-model-diff-btn" class="mini-btn" type="button" title="Compare Excel Model v1 vs v2 cell-by-cell & formula-by-formula">Excel v1 vs v2 Diff</button>
         <button id="rollover-btn" class="mini-btn hidden" type="button">Compare Prior Q3 (Rollover)</button>
         <select id="saved-recipes-select" class="mini-select hidden" title="Apply saved local Client Mapping Recipe">
@@ -742,11 +743,42 @@
       </div>
     </section>
 
-    <!-- v3.0.0 / v3.5.0: Unified 13-Pillar Institutional IC Deal-Room Diligence Suite Drawer -->
+    <!-- v3.6.0: Interactive ASC 606 / IFRS 15 Revenue Recognition, Deferred Revenue & RPO Audit Drawer -->
+    <section id="revrec-panel" class="panel revrec-panel hidden">
+      <div class="panel-head">
+        <div class="pane-controls">
+          <h2>ASC 606 / IFRS 15 Deferred Revenue, RPO &amp; Billings Audit</h2>
+          <span id="revrec-summary" class="mono-sm" aria-live="polite"></span>
+        </div>
+        <div class="pane-controls">
+          <button id="revrec-export-xlsx-btn" class="mini-btn" type="button">RevRec Audit .xlsx</button>
+          <button id="revrec-copy-md-btn" class="mini-btn" type="button">Copy RevRec Memo</button>
+          <button id="close-revrec-btn" class="mini-btn" type="button">Close</button>
+        </div>
+      </div>
+      <div id="revrec-summary-grid" class="covenants-grid"></div>
+      <div class="findings-table-wrap">
+        <table class="findings-table">
+          <thead>
+            <tr>
+              <th>ID</th>
+              <th>Audit Check &amp; Detail</th>
+              <th>Expected</th>
+              <th>Actual</th>
+              <th>Cells</th>
+              <th>Status</th>
+            </tr>
+          </thead>
+          <tbody id="revrec-checks-tbody"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- v3.0.0 / v3.6.0: Unified 14-Pillar Institutional IC Deal-Room Diligence Suite Drawer -->
     <section id="dealroom-panel" class="panel dealroom-panel hidden">
       <div class="panel-head">
         <div class="pane-controls">
-          <h2>Institutional IC Deal-Room Diligence Suite (13 Pillars)</h2>
+          <h2>Institutional IC Deal-Room Diligence Suite (14 Pillars)</h2>
           <span id="dealroom-summary" class="mono-sm" aria-live="polite"></span>
         </div>
         <div class="pane-controls">
@@ -1017,7 +1049,7 @@
   </div>
 
   <footer class="footer">
-    <div><strong>Crossfoot v3.5.0</strong> &mdash; Automated mathematical tie-out (not a GAAP audit opinion or attestation). 100% client-side verification (<code>CSP connect-src 'none'</code>).</div>
+    <div><strong>Crossfoot v3.6.0</strong> &mdash; Automated mathematical tie-out (not a GAAP audit opinion or attestation). 100% client-side verification (<code>CSP connect-src 'none'</code>).</div>
   </footer>
 
   <script type="module" src="./main.js"></script>

@@ -550,6 +550,27 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
             ["JIS_HALFWIDTH", { formula: '=JIS("EBITDA")' }],
             ["FORECAST_ETS_5", { formula: "=FORECAST.ETS(5,Data!T1:T4,Data!S1:S4,0)" }],
             ["FORECAST_ETS_6", { formula: "=FORECAST.ETS(6,Data!T1:T4,Data!S1:S4,0)" }],
+            // v3.6.0: +20 Live LibreOffice Calc rows (455 -> 475 live Calc rows across 475 institutional functions!)
+            ["EURO_DEM_EUR", { formula: '=EUROCONVERT(100,"DEM","EUR")' }],
+            ["EURO_FRF_DEM", { formula: '=EUROCONVERT(100,"FRF","DEM",TRUE)' }],
+            ["EURO_EUR_ITL", { formula: '=EUROCONVERT(100,"EUR","ITL")' }],
+            ["EURO_NLG_EUR", { formula: '=EUROCONVERT(220.371,"NLG","EUR",TRUE)' }],
+            ["ECMA_CEIL_POS", { formula: "=ECMA.CEILING(4.3,2)" }],
+            ["ECMA_CEIL_NEG", { formula: "=ECMA.CEILING(-4.3,2)" }],
+            ["CEIL_PREC_NEG", { formula: "=CEILING.PRECISE(-4.3,2)" }],
+            ["FLOOR_PREC_NEG", { formula: "=FLOOR.PRECISE(-4.3,2)" }],
+            ["ISO_CEIL_NEG", { formula: "=ISO.CEILING(-4.3,2)" }],
+            ["TRUE_FN", { formula: "=IF(TRUE(),1,0)" }],
+            ["FALSE_FN", { formula: "=IF(FALSE(),1,0)" }],
+            ["PERMUTATIONA_32", { formula: "=PERMUTATIONA(3,2)" }],
+            ["PERMUTATIONA_53", { formula: "=PERMUTATIONA(5,3)" }],
+            ["COMBINA_43", { formula: "=COMBINA(4,3)" }],
+            ["GAMMA_6", { formula: "=GAMMA(6)" }],
+            ["CHISQ_DIST_CDF", { formula: "=CHISQ.DIST(18.307,10,TRUE)" }],
+            ["CHISQ_INV_95", { formula: "=CHISQ.INV(0.95,10)" }],
+            ["ASC_KATA", { formula: '=ASC("アイウ")' }],
+            ["JIS_KATA", { formula: '=JIS("ｱｲｳ")' }],
+            ["FORECAST_ETS_7", { formula: "=FORECAST.ETS(7,Data!T1:T4,Data!S1:S4,0)" }],
           ],
         },
       ]);
@@ -1060,6 +1081,27 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
         454: "ＥＢＩＴＤＡ", // JIS("EBITDA")
         455: 180, // FORECAST.ETS(5, [100,120,140,160], [1,2,3,4], 0)
         456: 200, // FORECAST.ETS(6, [100,120,140,160], [1,2,3,4], 0)
+        // v3.6.0: +20 Live LibreOffice Calc rows (455 -> 475 live Calc rows!)
+        457: 51.13, // EUROCONVERT(100, "DEM", "EUR")
+        458: (100 / 6.55957) * 1.95583, // EUROCONVERT(100, "FRF", "DEM", TRUE)
+        459: 193627, // EUROCONVERT(100, "EUR", "ITL")
+        460: 100, // EUROCONVERT(220.371, "NLG", "EUR", TRUE)
+        461: 6, // ECMA.CEILING(4.3, 2)
+        462: -4, // ECMA.CEILING(-4.3, 2)
+        463: -4, // CEILING.PRECISE(-4.3, 2)
+        464: -6, // FLOOR.PRECISE(-4.3, 2)
+        465: -4, // ISO.CEILING(-4.3, 2)
+        466: 1, // IF(TRUE(), 1, 0)
+        467: 0, // IF(FALSE(), 1, 0)
+        468: 9, // PERMUTATIONA(3, 2)
+        469: 125, // PERMUTATIONA(5, 3)
+        470: 20, // COMBINA(4, 3) = C(6, 3) = 20
+        471: 120, // GAMMA(6) = 5! = 120
+        472: 1 - 0.05000058909139826, // CHISQ.DIST(18.307, 10, TRUE)
+        473: 18.307038053275146, // CHISQ.INV(0.95, 10)
+        474: "ｱｲｳ", // ASC("アイウ")
+        475: "アイウ", // JIS("ｱｲｳ")
+        476: 220, // FORECAST.ETS(7, [100,120,140,160], [1,2,3,4], 0)
       };
 
       const parsedLocal = await parseXlsxBytes(rawBytes, "local.xlsx");

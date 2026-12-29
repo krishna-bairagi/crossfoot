@@ -23,6 +23,7 @@ import {
   type DebtScheduleAuditReport,
   type MergerAuditReport,
   type LeaseAuditReport,
+  type RevRecAuditReport,
   type SaasCohortAuditReport,
   type EngagementMetadata,
   type ForensicAuditReport,
@@ -219,6 +220,11 @@ const XLFN_FUTURE_FNS = new Set([
   "FORECAST.ETS.CONFINT",
   "FORECAST.ETS.SEASONALITY",
   "FORECAST.ETS.STAT",
+  // RT26-17: PERMUTA is Calc-internal (Excel uses _xlfn.PERMUTATIONA); ECMA.CEILING, DBCS, GROUPBY, PIVOTBY are official [MS-XLSX] 2.2.2!
+  "DBCS",
+  "ECMA.CEILING",
+  "GROUPBY",
+  "PIVOTBY",
 ]);
 const XLWS_FUTURE_FNS = new Set(["FILTER", "SORT", "UNIQUE"]);
 
@@ -1993,5 +1999,121 @@ export function exportLeaseAuditXlsx(
   return buildCleanXlsxBytes([
     { name: "_Crossfoot_Lease_Audit", rows: auditRows },
     { name: "_Crossfoot_Lease_Schedule", rows: scheduleRows },
+  ]);
+}
+
+/** v3.6.0: Export ASC 606 / IFRS 15 Revenue Recognition, Deferred Revenue & RPO Audit `.xlsx` with live `=COUNTIF` checks! */
+export function exportRevRecAuditXlsx(
+  report: RevRecAuditReport,
+  engagement?: EngagementMetadata,
+): Uint8Array {
+  const clip = (s: string) => (s.length > 32000 ? `${s.slice(0, 31997)}...` : s);
+  const checkRows: SimpleSheetInput["rows"] = report.checks.map((c) => [
+    clip(c.id),
+    clip(c.kind),
+    clip(c.period ?? "—"),
+    clip(c.title),
+    clip(c.formattedExpected ?? "—"),
+    clip(c.formattedActual ?? "—"),
+    c.status,
+    clip(c.refs.map((r) => `${r.sheet}!${r.address}`).join(", ")),
+    clip(c.detail),
+  ]);
+  const lastCheckRow = 4 + checkRows.length;
+
+  const auditRows: SimpleSheetInput["rows"] = [
+    [
+      "Crossfoot ASC 606 / IFRS 15 Revenue Recognition, Deferred Revenue & RPO Audit",
+      clip(engagement?.clientName ?? report.sourceName),
+      report.metrics.standardLabel,
+      report.currency,
+      report.overallStatus,
+      report.evaluatedAtIso,
+    ],
+    [
+      "Passed Checks",
+      lastCheckRow >= 5 ? { formula: `=COUNTIF(G5:G${lastCheckRow},"PASS")`, cachedValue: report.passCount } : 0,
+      "Warnings",
+      lastCheckRow >= 5 ? { formula: `=COUNTIF(G5:G${lastCheckRow},"WARNING")`, cachedValue: report.warningCount } : 0,
+      "Failed Checks",
+      lastCheckRow >= 5 ? { formula: `=COUNTIF(G5:G${lastCheckRow},"FAIL")`, cachedValue: report.failCount } : 0,
+    ],
+    [],
+    ["ID", "Kind", "Period", "Check", "Expected", "Actual", "Status", "Cells", "Detail"],
+    ...checkRows,
+    ...(report.warnings.length > 0 ? [[], ["Warnings"], ...report.warnings.map((w) => [clip(w)])] : []),
+  ];
+
+  // RT26-18: Avoid hardcoded `$` currency style on EUR/GBP reports & include all 6 adjustment/contract-asset waterfall columns!
+  const numCell = (v?: number) =>
+    v !== undefined ? (report.currency === "USD" ? { value: v, styleIdx: 1 } : v) : null;
+  const scheduleRows: SimpleSheetInput["rows"] = [
+    [
+      "ASC 606 / IFRS 15 Deferred Revenue, Billings, RPO & Contract Asset Waterfall",
+      clip(engagement?.clientName ?? report.sourceName),
+      report.currency,
+    ],
+    [],
+    [
+      "Period",
+      "Beg Deferred Rev",
+      "Billings",
+      "Recognized Revenue",
+      "DefRev Adj",
+      "End Deferred Rev",
+      "Current DefRev",
+      "Non-Current DefRev",
+      "Beg RPO",
+      "New Bookings",
+      "RPO Adj / Cancellations",
+      "End RPO",
+      "cRPO",
+      "Non-Current RPO",
+      "Unbilled Backlog",
+      "Beg Contract Asset",
+      "Unbilled Rev Recognized",
+      "Transferred to AR",
+      "End Contract Asset",
+    ],
+    ...report.schedule.map((s) => [
+      clip(s.period),
+      numCell(s.beginningDeferredRev),
+      numCell(s.billings),
+      numCell(s.recognizedRevenue),
+      numCell(s.deferredRevAdjustment),
+      numCell(s.endingDeferredRev),
+      numCell(s.currentDeferredRev),
+      numCell(s.nonCurrentDeferredRev),
+      numCell(s.beginningRpo),
+      numCell(s.newBookings),
+      numCell(s.rpoAdjustment),
+      numCell(s.endingRpo),
+      numCell(s.currentRpo),
+      numCell(s.nonCurrentRpo),
+      numCell(s.unbilledBacklog),
+      numCell(s.beginningContractAsset),
+      numCell(s.unbilledRevRecognized),
+      numCell(s.transferredToAr),
+      numCell(s.endingContractAsset),
+    ]),
+    ...(report.sspAllocations.length > 0
+      ? [
+          [],
+          ["ASC 606-10-32-31 Relative SSP Allocation"],
+          ["Performance Obligation", "Standalone Selling Price (SSP)", "SSP Weight", "Allocated Price", "Expected Allocated"],
+          ...report.sspAllocations.map((row) => [
+            clip(row.obligation),
+            numCell(row.ssp),
+            { value: row.sspWeightPct, styleIdx: 2 },
+            numCell(row.allocatedPrice),
+            numCell(row.expectedAllocatedPrice),
+          ]),
+        ]
+      : []),
+  ];
+
+  return buildCleanXlsxBytes([
+    { name: "_Crossfoot_RevRec_Audit", rows: auditRows },
+    { name: "_Crossfoot_RevRec_Schedule", rows: scheduleRows },
   ]);
 }

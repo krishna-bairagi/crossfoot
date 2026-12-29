@@ -537,7 +537,7 @@ export function parseFormulaAst(formula: string): { ast?: ExprNode; unsupportedR
       if (peek().kind === "LPAREN") {
         next();
         const args = parseArgListAfterOpenParen();
-        const fnName = tok.value.replace(/^_xlfn\.(?:_xlws\.)?/i, "").toUpperCase();
+        const fnName = tok.value.replace(/^(?:_xlfn\.(?:_xlws\.)?)?(?:org\.libreoffice\.)?/i, "").toUpperCase();
         let node: ExprNode = { kind: "call", fn: fnName, args };
         // v3.5.0: Support chained immediate LAMBDA invocation `=LAMBDA(x, y, x+y)(3, 4)`!
         while (peek().kind === "LPAREN") {
@@ -5144,15 +5144,22 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       return Number.isFinite(out) ? { status: "OK", value: out } : { status: "ERROR", errorCode: "#NUM!" };
     }
     case "CHISQ.DIST":
+    case "CHISQDIST":
     case "CHIDIST":
     case "CHISQ.DIST.RT": {
       if (fn === "CHISQ.DIST" && args.length !== 3) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (fn === "CHISQDIST" && (args.length < 2 || args.length > 3)) return { status: "ERROR", errorCode: "#VALUE!" };
       if ((fn === "CHISQ.DIST.RT" || fn === "CHIDIST") && args.length !== 2) return { status: "ERROR", errorCode: "#VALUE!" };
       const evals = args.map((a) => evaluateAst(a, ctx));
       for (const r of evals) if (r.status !== "OK") return r;
       const x = toArithNum(evals[0]!.value);
       const rawDf = toArithNum(evals[1]!.value);
-      const cum = fn === "CHISQ.DIST" ? toExcelBoolFlag(evals[2]!.value) : true;
+      const cum =
+        fn === "CHISQ.DIST"
+          ? toExcelBoolFlag(evals[2]!.value)
+          : fn === "CHISQDIST" && args.length === 3
+            ? toExcelBoolFlag(evals[2]!.value)
+            : true;
       if (Number.isNaN(x) || Number.isNaN(rawDf) || cum === null) return { status: "ERROR", errorCode: "#VALUE!" };
       if (!Number.isFinite(x) || !Number.isFinite(rawDf) || x < 0 || rawDf < 1 || rawDf > 1e10) {
         return { status: "ERROR", errorCode: "#NUM!" };
@@ -6082,6 +6089,7 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     }
     // ── v2.7.0: 29 NEW INSTITUTIONAL EXCEL FUNCTIONS (231 -> 260 FUNCTIONS — PAST 250!!) ──
     case "CHISQ.INV":
+    case "CHISQINV":
     case "CHISQ.INV.RT":
     case "CHIINV": {
       if (args.length !== 2) return { status: "ERROR", errorCode: "#VALUE!" };
@@ -6807,6 +6815,7 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       return { status: "OK", value: prod };
     }
     case "CEILING.PRECISE":
+    case "ECMA.CEILING":
     case "ISO.CEILING":
     case "FLOOR.PRECISE": {
       if (args.length < 1 || args.length > 2) return { status: "ERROR", errorCode: "#VALUE!" };
@@ -6915,7 +6924,8 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       return Number.isFinite(parsed) ? { status: "OK", value: parsed } : { status: "ERROR", errorCode: "#VALUE!" };
     }
     case "FIXED":
-    case "DOLLAR": {
+    case "DOLLAR":
+    case "USDOLLAR": {
       const maxArgs = fn === "FIXED" ? 3 : 2;
       if (args.length < 1 || args.length > maxArgs) return { status: "ERROR", errorCode: "#VALUE!" };
       const r0 = evaluateAst(args[0]!, ctx);
@@ -10925,6 +10935,237 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     case "FORECAST.ETS.STAT": {
       return evaluateForecastEtsFamily(fn, args, ctx);
     }
+    // --- v3.6.0: +20 Institutional Excel 365, Financial, Statistical & Complex Functions (455 -> 475 Canonical Functions!) ---
+    // PERMUTA, DBCS, EUROCONVERT, GROUPBY, PIVOTBY, RAWSUBTRACT, ROUNDSIG, REGEX,
+    // CHISQDIST, CHISQINV, ECMA.CEILING, CEILING.XCL, FLOOR.XCL, USDOLLAR, PHONETIC,
+    // IMTANH, IMCOTH, IMASIN, IMACOS, IMATAN!
+    case "PERMUTA": {
+      if (args.length !== 2) return { status: "ERROR", errorCode: "#VALUE!" };
+      const nR = evaluateAst(args[0]!, ctx);
+      if (nR.status !== "OK") return nR;
+      const kR = evaluateAst(args[1]!, ctx);
+      if (kR.status !== "OK") return kR;
+      const n = Math.trunc(toArithNum(nR.value));
+      const k = Math.trunc(toArithNum(kR.value));
+      if (Number.isNaN(n) || Number.isNaN(k)) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (n < 0 || k < 0) return { status: "ERROR", errorCode: "#NUM!" };
+      const out = n === 0 && k === 0 ? 1 : Math.pow(n, k);
+      return Number.isFinite(out) ? { status: "OK", value: out } : { status: "ERROR", errorCode: "#NUM!" };
+    }
+    case "DBCS": {
+      if (args.length !== 1) return { status: "ERROR", errorCode: "#VALUE!" };
+      const r = evaluateAst(args[0]!, ctx);
+      if (r.status !== "OK") return r;
+      return { status: "OK", value: convertHalfwidthToFullwidth(toExcelText(r.value)) };
+    }
+    case "EUROCONVERT": {
+      if (args.length < 3 || args.length > 5) return { status: "ERROR", errorCode: "#VALUE!" };
+      const nR = evaluateAst(args[0]!, ctx);
+      if (nR.status !== "OK") return nR;
+      const srcR = evaluateAst(args[1]!, ctx);
+      if (srcR.status !== "OK") return srcR;
+      const tgtR = evaluateAst(args[2]!, ctx);
+      if (tgtR.status !== "OK") return tgtR;
+      const num = toArithNum(nR.value);
+      if (Number.isNaN(num) || !Number.isFinite(num)) return { status: "ERROR", errorCode: "#VALUE!" };
+      const src = toExcelText(srcR.value).trim().toUpperCase();
+      const tgt = toExcelText(tgtR.value).trim().toUpperCase();
+      let fullPrec = false;
+      if (args[3] && args[3].kind !== "empty_arg") {
+        const fp = evaluateAst(args[3]!, ctx);
+        if (fp.status !== "OK") return fp;
+        const fpFlag = toExcelBoolFlag(fp.value);
+        if (fpFlag === null) return { status: "ERROR", errorCode: "#VALUE!" };
+        fullPrec = fpFlag;
+      }
+      let triPrec: number | undefined;
+      if (args[4] && args[4].kind !== "empty_arg") {
+        const tp = evaluateAst(args[4]!, ctx);
+        if (tp.status !== "OK") return tp;
+        const rawTp = toArithNum(tp.value);
+        if (Number.isNaN(rawTp)) return { status: "ERROR", errorCode: "#VALUE!" };
+        if (!Number.isFinite(rawTp) || Math.trunc(rawTp) < 3) return { status: "ERROR", errorCode: "#VALUE!" };
+        triPrec = Math.trunc(rawTp);
+      }
+      return evaluateEuroConvert(num, src, tgt, fullPrec, triPrec);
+    }
+    case "RAWSUBTRACT": {
+      if (args.length < 2) return { status: "ERROR", errorCode: "#VALUE!" };
+      const first = evaluateAst(args[0]!, ctx);
+      if (first.status !== "OK") return first;
+      let acc = toArithNum(first.value);
+      if (Number.isNaN(acc)) return { status: "ERROR", errorCode: "#VALUE!" };
+      for (let i = 1; i < args.length; i++) {
+        const r = evaluateAst(args[i]!, ctx);
+        if (r.status !== "OK") return r;
+        const v = toArithNum(r.value);
+        if (Number.isNaN(v)) return { status: "ERROR", errorCode: "#VALUE!" };
+        acc -= v;
+      }
+      return Number.isFinite(acc) ? { status: "OK", value: acc } : { status: "ERROR", errorCode: "#NUM!" };
+    }
+    case "ROUNDSIG": {
+      if (args.length !== 2) return { status: "ERROR", errorCode: "#VALUE!" };
+      const vR = evaluateAst(args[0]!, ctx);
+      if (vR.status !== "OK") return vR;
+      const dR = evaluateAst(args[1]!, ctx);
+      if (dR.status !== "OK") return dR;
+      const v = toArithNum(vR.value);
+      const rawD = toArithNum(dR.value);
+      if (Number.isNaN(v) || Number.isNaN(rawD)) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (!Number.isFinite(v) || !Number.isFinite(rawD)) return { status: "ERROR", errorCode: "#NUM!" };
+      const d = Math.trunc(rawD);
+      if (d < 1) return { status: "ERROR", errorCode: "#NUM!" };
+      const out = roundSignificantDigits(v, d);
+      return Number.isFinite(out) ? { status: "OK", value: out } : { status: "ERROR", errorCode: "#NUM!" };
+    }
+    case "REGEX": {
+      if (args.length < 2 || args.length > 4) return { status: "ERROR", errorCode: "#VALUE!" };
+      const tR = evaluateAst(args[0]!, ctx);
+      if (tR.status !== "OK") return tR;
+      const pR = evaluateAst(args[1]!, ctx);
+      if (pR.status !== "OK") return pR;
+      const text = toExcelText(tR.value);
+      const pat = toExcelText(pR.value);
+      if (pat.length > 512 || text.length > 10_000 || isUnsafeRegexPattern(pat)) {
+        return { status: "ERROR", errorCode: "#VALUE!" };
+      }
+      const hasRepl = args[2] !== undefined && args[2]!.kind !== "empty_arg";
+      let repl = "";
+      if (hasRepl) {
+        const rR = evaluateAst(args[2]!, ctx);
+        if (rR.status !== "OK") return rR;
+        repl = toExcelText(rR.value);
+        if (repl.length > 2_000) return { status: "ERROR", errorCode: "#VALUE!" };
+      }
+      let replaceAll = false;
+      let occurrence = 1;
+      if (args[3] && args[3]!.kind !== "empty_arg") {
+        const fR = evaluateAst(args[3]!, ctx);
+        if (fR.status !== "OK") return fR;
+        // RT26-15: Calc REGEX strictly accepts exact lowercase `"g"` ONLY when replacement is provided!
+        if (typeof fR.value === "string") {
+          if (fR.value === "g" && hasRepl) {
+            replaceAll = true;
+          } else {
+            return { status: "ERROR", errorCode: "#VALUE!" };
+          }
+        } else {
+          const n = Math.trunc(toArithNum(fR.value));
+          if (Number.isNaN(n) || n < 0) return { status: "ERROR", errorCode: "#VALUE!" };
+          occurrence = n;
+        }
+      }
+      try {
+        const re = new RegExp(pat, "gu");
+        const matches: Array<{ index: number; len: number; groups: string[] }> = [];
+        let m: RegExpExecArray | null;
+        while ((m = re.exec(text)) !== null) {
+          matches.push({ index: m.index, len: m[0]!.length, groups: Array.from(m, (g) => g ?? "") });
+          if (!replaceAll && occurrence > 0 && matches.length >= occurrence) break;
+          if (matches.length >= 10_000) return { status: "ERROR", errorCode: "#VALUE!" };
+          if (m[0]!.length === 0) {
+            // RT26-15: Advance by full Unicode code point (never split UTF-16 astral surrogate pairs!)
+            const cp = text.codePointAt(re.lastIndex);
+            re.lastIndex += cp !== undefined && cp > 0xffff ? 2 : 1;
+          }
+        }
+        if (!hasRepl) {
+          if (occurrence === 0) return { status: "OK", value: text };
+          const hit = matches[occurrence - 1];
+          return hit ? { status: "OK", value: hit.groups[0]! } : { status: "ERROR", errorCode: "#N/A" };
+        }
+        if (matches.length === 0) return { status: "OK", value: text };
+        const expandRepl = (groups: string[]): string =>
+          repl.replace(/\$(?:\$|0|[1-9]\d?)/g, (tok) => {
+            if (tok === "$$") return "$";
+            const idx = Number(tok.slice(1));
+            return idx < groups.length ? (groups[idx] ?? "") : "";
+          });
+        if (replaceAll) {
+          let out = "";
+          let cur = 0;
+          for (const h of matches) {
+            out += text.slice(cur, h.index) + expandRepl(h.groups);
+            if (out.length > 32_767) return { status: "ERROR", errorCode: "#VALUE!" };
+            cur = h.index + h.len;
+          }
+          out += text.slice(cur);
+          return out.length > 32_767 ? { status: "ERROR", errorCode: "#VALUE!" } : { status: "OK", value: out };
+        }
+        if (occurrence === 0) return { status: "OK", value: text };
+        const hit = matches[occurrence - 1];
+        if (!hit) return { status: "OK", value: text };
+        const out = text.slice(0, hit.index) + expandRepl(hit.groups) + text.slice(hit.index + hit.len);
+        return out.length > 32_767 ? { status: "ERROR", errorCode: "#VALUE!" } : { status: "OK", value: out };
+      } catch {
+        return { status: "ERROR", errorCode: "#VALUE!" };
+      }
+    }
+    // RT26-19: LibreOffice Calc CEILING.XCL / FLOOR.XCL (rounds negative values with positive sig toward 0 / -inf per Calc spec) with finite guards & scaled tol!
+    case "CEILING.XCL":
+    case "FLOOR.XCL": {
+      if (args.length !== 2) return { status: "ERROR", errorCode: "#VALUE!" };
+      const nR = evaluateAst(args[0]!, ctx);
+      if (nR.status !== "OK") return nR;
+      const sR = evaluateAst(args[1]!, ctx);
+      if (sR.status !== "OK") return sR;
+      const num = toArithNum(nR.value);
+      const sig = toArithNum(sR.value);
+      if (Number.isNaN(num) || Number.isNaN(sig)) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (!Number.isFinite(num) || !Number.isFinite(sig)) return { status: "ERROR", errorCode: "#NUM!" };
+      if (num === 0) return { status: "OK", value: 0 };
+      if (sig === 0) return fn === "FLOOR.XCL" ? { status: "ERROR", errorCode: "#DIV/0!" } : { status: "OK", value: 0 };
+      if (num > 0 && sig < 0) return { status: "ERROR", errorCode: "#NUM!" };
+      const q = num / sig;
+      if (!Number.isFinite(q)) return { status: "ERROR", errorCode: "#NUM!" };
+      const eps = 1e-14 * Math.max(1, Math.abs(q));
+      const rounded =
+        fn === "CEILING.XCL"
+          ? num >= 0
+            ? Math.ceil(q - eps) * sig
+            : sig > 0
+              ? -Math.floor(-q + eps) * sig
+              : Math.ceil(q - eps) * sig
+          : num >= 0
+            ? Math.floor(q + eps) * sig
+            : sig > 0
+              ? -Math.ceil(-q - eps) * sig
+              : Math.floor(q + eps) * sig;
+      if (!Number.isFinite(rounded)) return { status: "ERROR", errorCode: "#NUM!" };
+      return { status: "OK", value: rounded === 0 ? 0 : rounded };
+    }
+    case "PHONETIC": {
+      if (args.length !== 1) return { status: "ERROR", errorCode: "#VALUE!" };
+      // RT26-22: Excel PHONETIC requires a cell/range reference (rejects literal non-references with #VALUE!)
+      const refNode = resolveAstToRefNode(args[0]!, ctx, ctx._refDepth);
+      if (!refNode) return { status: "ERROR", errorCode: "#VALUE!" };
+      const gm = getRangeMatrix(args[0]!, ctx);
+      if (gm.status !== "OK") return gm;
+      let out = "";
+      for (const row of gm.matrix) {
+        for (const cell of row) {
+          if (typeof cell === "string") out += cell;
+        }
+      }
+      return { status: "OK", value: out };
+    }
+    case "IMTANH":
+    case "IMCOTH":
+    case "IMASIN":
+    case "IMACOS":
+    case "IMATAN": {
+      if (args.length !== 1) return { status: "ERROR", errorCode: "#VALUE!" };
+      const r0 = evaluateAst(args[0]!, ctx);
+      if (r0.status !== "OK") return r0;
+      const z = parseExcelComplex(r0.value);
+      if (!z.ok) return { status: "ERROR", errorCode: z.errorCode };
+      return evaluateExtendedComplexUnary(fn, z.re, z.im, z.suffix ?? "i");
+    }
+    case "GROUPBY":
+    case "PIVOTBY": {
+      return evaluateGroupOrPivotBy(fn, args, ctx);
+    }
     default:
       return { status: "UNSUPPORTED", reason: `Function '${fn}' is not modeled in MIT-safe evaluator.` };
   }
@@ -11633,7 +11874,8 @@ function stripXlfnPrefixesOutsideQuotes(formula: string): string {
     const prevIsIdent = /[A-Za-z0-9_.]/.test(prev);
     if (!prevIsIdent) {
       const rest = formula.slice(i);
-      const m = /^(?:_xlfn\._xlws\.|_xlfn\.)(?=[A-Za-z_][A-Za-z0-9_.]*\s*\()/i.exec(rest);
+      // RT26-16: Strip `_xlfn.`, `_xlfn._xlws.`, and `ORG.LIBREOFFICE.` prefixes consistently!
+      const m = /^(?:(?:_xlfn\.(?:_xlws\.)?)?(?:org\.libreoffice\.)|_xlfn\.(?:_xlws\.)?)(?=[A-Za-z_][A-Za-z0-9_.]*\s*\()/i.exec(rest);
       if (m) {
         i += m[0].length;
         continue;
@@ -12660,11 +12902,14 @@ function findUtf8BytePos(needle: string, hay: string, startByte1: number, wildca
 
 // --- v3.5.0 Helper Suite (Round 25 Hardened): Excel 365 LAMBDA Invocation, ReDoS Guard, DBCS/SBCS & Holt-Winters FORECAST.ETS.* ---
 
-/** RT25-01: Static catastrophic-backtracking (ReDoS) detector rejecting nested quantifiers & quantified backreferences. */
+/** RT25-01 & RT26-01: Static catastrophic-backtracking (ReDoS) detector rejecting nested quantifiers (including `?`!), quantified alternations, backreferences & chained polynomial backtracking (`a*a*a*`, `.*.*.*`). */
 function isUnsafeRegexPattern(pat: string): boolean {
-  const stack: Array<{ hasQuantifier: boolean; hasAlt: boolean }> = [];
+  const stack: Array<{ hasQuantifier: boolean; hasAlt: boolean; seqUnbounded: number }> = [
+    { hasQuantifier: false, hasAlt: false, seqUnbounded: 0 },
+  ];
   let inClass = false;
   let i = 0;
+  let totalUnbounded = 0;
   while (i < pat.length) {
     const ch = pat[i]!;
     if (ch === "\\") {
@@ -12683,31 +12928,57 @@ function isUnsafeRegexPattern(pat: string): boolean {
       continue;
     }
     if (ch === "(") {
-      stack.push({ hasQuantifier: false, hasAlt: false });
+      stack.push({ hasQuantifier: false, hasAlt: false, seqUnbounded: 0 });
       i++;
       continue;
     }
     if (ch === "|") {
-      if (stack.length > 0) stack[stack.length - 1]!.hasAlt = true;
+      const top = stack[stack.length - 1]!;
+      top.hasAlt = true;
+      top.seqUnbounded = 0;
       i++;
       continue;
     }
     if (ch === ")") {
-      const grp = stack.pop();
+      if (stack.length <= 1) {
+        i++;
+        continue;
+      }
+      const grp = stack.pop()!;
       i++;
       const next = pat[i];
-      const isQuant = next === "+" || next === "*" || next === "{";
-      if (isQuant && grp && (grp.hasQuantifier || grp.hasAlt)) return true;
-      if (isQuant && stack.length > 0) stack[stack.length - 1]!.hasQuantifier = true;
+      const isQuant = next === "+" || next === "*" || next === "{" || next === "?";
+      // Reject any quantified group containing an inner quantifier (including `?` -> `(a?a?){14}`, `((a)?)+`) or alternation!
+      if ((next === "+" || next === "*" || next === "{") && (grp.hasQuantifier || grp.hasAlt)) return true;
+      const parent = stack[stack.length - 1]!;
+      if (isQuant || grp.hasQuantifier) parent.hasQuantifier = true;
+      if (next === "+" || next === "*") {
+        parent.seqUnbounded++;
+        totalUnbounded++;
+        if (parent.seqUnbounded >= 3 || totalUnbounded >= 5) return true;
+      }
       continue;
     }
-    if (ch === "+" || ch === "*" || ch === "{") {
-      if (stack.length > 0) stack[stack.length - 1]!.hasQuantifier = true;
-      if (ch === "{") {
+    if (ch === "+" || ch === "*" || ch === "?" || ch === "{") {
+      const top = stack[stack.length - 1]!;
+      top.hasQuantifier = true;
+      if (ch === "+" || ch === "*") {
+        // Note: lazy modifier `+?` / `*?` is single quantifier, not chained
+        top.seqUnbounded++;
+        totalUnbounded++;
+        if (top.seqUnbounded >= 3 || totalUnbounded >= 5) return true;
+        if (pat[i + 1] === "?") i++;
+      } else if (ch === "{") {
         const endBrace = pat.indexOf("}", i + 1);
         if (endBrace > i) {
+          const inner = pat.slice(i + 1, endBrace);
           const after = pat[endBrace + 1];
           if (after === "+" || after === "*" || after === "{") return true;
+          if (/^\d+,\s*$/.test(inner) || /,\s*(\d+)$/.test(inner)) {
+            top.seqUnbounded++;
+            totalUnbounded++;
+            if (top.seqUnbounded >= 3 || totalUnbounded >= 5) return true;
+          }
           i = endBrace + 1;
           continue;
         }
@@ -13227,6 +13498,532 @@ function evaluateForecastEtsFamily(fn: string, args: ExprNode[], ctx: EvalContex
   const z = normalInvCdf(0.5 + confLevel / 2);
   const ci = z * fit.rmse * Math.sqrt(Math.max(1, h));
   return Number.isFinite(ci) ? { status: "OK", value: ci } : { status: "ERROR", errorCode: "#NUM!" };
+}
+
+// --- v3.6.0 Helpers: EUROCONVERT, Extended Complex (IMTANH..IMATAN) & Excel 365 GROUPBY / PIVOTBY ---
+
+const EMU_EURO_RATES: Record<string, { rate: number; calcDecimals: number }> = {
+  EUR: { rate: 1, calcDecimals: 2 },
+  BEF: { rate: 40.3399, calcDecimals: 0 },
+  LUF: { rate: 40.3399, calcDecimals: 0 },
+  DEM: { rate: 1.95583, calcDecimals: 2 },
+  ESP: { rate: 166.386, calcDecimals: 0 },
+  FRF: { rate: 6.55957, calcDecimals: 2 },
+  IEP: { rate: 0.787564, calcDecimals: 2 },
+  ITL: { rate: 1936.27, calcDecimals: 0 },
+  NLG: { rate: 2.20371, calcDecimals: 2 },
+  ATS: { rate: 13.7603, calcDecimals: 2 },
+  PTE: { rate: 200.482, calcDecimals: 0 },
+  FIM: { rate: 5.94573, calcDecimals: 2 },
+  GRD: { rate: 340.75, calcDecimals: 0 },
+  SIT: { rate: 239.64, calcDecimals: 2 },
+  CYP: { rate: 0.585274, calcDecimals: 2 },
+  MTL: { rate: 0.4293, calcDecimals: 2 },
+  SKK: { rate: 30.126, calcDecimals: 2 },
+  EEK: { rate: 15.6466, calcDecimals: 2 },
+  LVL: { rate: 0.702804, calcDecimals: 2 },
+  LTL: { rate: 3.4528, calcDecimals: 2 },
+  HRK: { rate: 7.5345, calcDecimals: 2 },
+};
+
+/** RT26-07: Exact half-away-from-zero significant-digit rounding across full IEEE-754 range (`1e-305..1e305`, `d >= 16`!). */
+function roundSignificantDigits(v: number, digits: number): number {
+  if (!Number.isFinite(v)) return Number.NaN;
+  if (v === 0) return 0;
+  if (digits >= 16) return v;
+  const sign = v < 0 ? -1 : 1;
+  const absV = Math.abs(v);
+  // Extract exact scientific mantissa in [1, 10) and base-10 exponent via toExponential(15)
+  const expParts = absV.toExponential(15).split("e");
+  const mantissa = Number(expParts[0]!);
+  const exp10 = Number(expParts[1]!);
+  const scale = Math.pow(10, digits - 1);
+  const roundedMant = Math.floor(mantissa * scale + 0.5 + 1e-12) / scale;
+  const out = sign * Number(`${roundedMant.toFixed(digits - 1)}e${exp10}`);
+  return out === 0 ? 0 : out;
+}
+
+function evaluateEuroConvert(
+  num: number,
+  src: string,
+  tgt: string,
+  fullPrec: boolean,
+  triPrec?: number,
+): EvalResult {
+  const sInfo = EMU_EURO_RATES[src];
+  const tInfo = EMU_EURO_RATES[tgt];
+  if (!sInfo || !tInfo) return { status: "ERROR", errorCode: "#VALUE!" };
+  if (src === tgt) return { status: "OK", value: num };
+  let eurVal = num / sInfo.rate;
+  // RT26-08: Per Microsoft Excel EUROCONVERT spec, `triangulation_precision` (>=3) rounds intermediate EUR to SIGNIFICANT DIGITS!
+  if (src !== "EUR" && tgt !== "EUR" && triPrec !== undefined) {
+    eurVal = roundSignificantDigits(eurVal, triPrec);
+  }
+  const rawOut = eurVal * tInfo.rate;
+  const out = fullPrec ? rawOut : roundHalfAwayExcel(rawOut, tInfo.calcDecimals);
+  return Number.isFinite(out) ? { status: "OK", value: out } : { status: "ERROR", errorCode: "#NUM!" };
+}
+
+/** RT26-12: C99 / IEEE-754 overflow-proof & branch-cut-exact `IMTANH`, `IMCOTH`, `IMASIN`, `IMACOS`, `IMATAN`! */
+function evaluateExtendedComplexUnary(fn: string, a: number, b: number, suf: "i" | "j"): EvalResult {
+  let re = 0;
+  let im = 0;
+  if (fn === "IMTANH" || fn === "IMCOTH") {
+    // Asymptotic saturation for |2a| > 36 prevents Math.cosh/sinh overflow to Infinity/Infinity = NaN!
+    if (Math.abs(a) > 18) {
+      re = a > 0 ? 1 : -1;
+      im = 0;
+    } else {
+      if (a === 0) {
+        if (fn === "IMTANH" && Math.abs(Math.cos(b)) < 1e-14) return { status: "ERROR", errorCode: "#NUM!" };
+        if (fn === "IMCOTH" && Math.abs(Math.sin(b)) < 1e-14) return { status: "ERROR", errorCode: "#NUM!" };
+      }
+      const den = Math.cosh(2 * a) + Math.cos(2 * b);
+      if (den === 0 || !Number.isFinite(den)) return { status: "ERROR", errorCode: "#NUM!" };
+      const tRe = Math.sinh(2 * a) / den;
+      const tIm = Math.sin(2 * b) / den;
+      if (fn === "IMTANH") {
+        re = tRe;
+        im = tIm;
+      } else {
+        const m2 = tRe * tRe + tIm * tIm;
+        if (m2 === 0 || !Number.isFinite(m2)) return { status: "ERROR", errorCode: "#NUM!" };
+        re = tRe / m2;
+        im = -tIm / m2;
+      }
+    }
+  } else if (fn === "IMASIN" || fn === "IMACOS") {
+    // Hull / Kahan overflow-proof & cancellation-free complex arcsin / arccos (matches C99 / Python cmath!)
+    const x = Math.abs(a);
+    const y = Math.abs(b);
+    let asinRe: number;
+    let asinIm: number;
+    if (Math.max(x, y) > 1e8) {
+      // Asymptotic for large |z| prevents hypot^2 overflow and catastrophic cancellation!
+      asinRe = Math.atan2(a, y);
+      asinIm = Math.log(2) + Math.log(Math.hypot(x, y));
+      if (b < 0) asinIm = -asinIm;
+    } else {
+      const r1 = Math.hypot(x + 1, y);
+      const r2 = Math.hypot(x - 1, y);
+      const alpha = 0.5 * (r1 + r2);
+      const beta = 0.5 * (r1 - r2);
+      const clampedBeta = Math.max(-1, Math.min(1, beta));
+      asinRe = Math.asin(clampedBeta) * (a < 0 ? -1 : 1);
+      // Use log1p-stable acosh(alpha) = log(alpha + sqrt(alpha^2 - 1))
+      const acoshA = alpha <= 1 ? 0 : Math.acosh(alpha);
+      // C99 principal branch: for Im(z) === 0 and |a| > 1, Im(asin(a)) > 0 when a > 1, < 0 when a < -1?
+      // Wait: Python cmath.asin(2+0j) = pi/2 + 1.316958j (positive!), cmath.acos(2+0j) = 0 - 1.316958j!
+      const imSign = b < 0 ? -1 : b > 0 ? 1 : a < 0 ? -1 : 1;
+      asinIm = imSign * acoshA;
+    }
+    if (fn === "IMASIN") {
+      re = asinRe;
+      im = asinIm;
+    } else {
+      re = Math.PI / 2 - asinRe;
+      im = -asinIm;
+    }
+  } else {
+    // IMATAN: C99 principal branch (poles at ±i -> #NUM!; overflow-safe for large |z|; exact at a=0, |b|>1!)
+    if (a === 0 && Math.abs(Math.abs(b) - 1) < 1e-15) return { status: "ERROR", errorCode: "#NUM!" };
+    const maxAbs = Math.max(Math.abs(a), Math.abs(b));
+    if (maxAbs > 1e150) {
+      re = a < 0 ? -Math.PI / 2 : Math.PI / 2;
+      im = (b / maxAbs) / (maxAbs * ((a / maxAbs) ** 2 + (b / maxAbs) ** 2));
+    } else {
+      const a2 = a * a;
+      const b2 = b * b;
+      if (a === 0 && Math.abs(b) > 1) {
+        re = Math.PI / 2; // C99: atan(2i) = +pi/2 + 0.549306i
+      } else {
+        re = 0.5 * Math.atan2(2 * a, 1 - a2 - b2);
+      }
+      const num = a2 + (b + 1) * (b + 1);
+      const den = a2 + (b - 1) * (b - 1);
+      if (den === 0 || num === 0) return { status: "ERROR", errorCode: "#NUM!" };
+      im = 0.25 * Math.log(num / den);
+    }
+  }
+  if (!Number.isFinite(re) || !Number.isFinite(im)) return { status: "ERROR", errorCode: "#NUM!" };
+  return { status: "OK", value: formatExcelComplex(re, im, suf) };
+}
+
+function aggregateEtaSlice(
+  aggSpec: { kind: "eta"; fn: string } | { kind: "lambda"; lambda: ExcelLambdaClosure },
+  values: EvalScalar[],
+  allValues: EvalScalar[],
+  ctx: EvalContext,
+): EvalResult {
+  if (ctx._evalBudget && ++ctx._evalBudget.steps > ctx._evalBudget.limit) {
+    return { status: "ERROR", errorCode: "#NUM!", reason: "Formula evaluation step budget exceeded." };
+  }
+  if (aggSpec.kind === "lambda") {
+    const mat: EvalScalar[][] = values.map((v) => [v]);
+    const res = invokeExcelLambdaWithEvalArgs(
+      aggSpec.lambda,
+      [{ status: "OK", value: mat[0]?.[0] ?? null, matrix: mat }],
+      ctx,
+    );
+    // RT26-10: Reject non-scalar array or uninvoked lambda results with #CALC!
+    if (res.status === "OK" && isNonScalarLambdaResult(res)) {
+      return { status: "ERROR", errorCode: "#CALC!" };
+    }
+    return res;
+  }
+  const nums = values.filter((v): v is number => typeof v === "number" && Number.isFinite(v));
+  switch (aggSpec.fn) {
+    case "SUM":
+      return { status: "OK", value: nums.reduce((a, b) => a + b, 0) };
+    case "AVERAGE":
+      return nums.length > 0 ? { status: "OK", value: nums.reduce((a, b) => a + b, 0) / nums.length } : { status: "ERROR", errorCode: "#DIV/0!" };
+    case "COUNT":
+      return { status: "OK", value: nums.length };
+    case "COUNTA":
+      return { status: "OK", value: values.filter((v) => v !== null && v !== undefined && v !== "").length };
+    case "MIN":
+      return { status: "OK", value: nums.length > 0 ? Math.min(...nums) : 0 };
+    case "MAX":
+      return { status: "OK", value: nums.length > 0 ? Math.max(...nums) : 0 };
+    case "PRODUCT":
+      return { status: "OK", value: nums.length > 0 ? nums.reduce((a, b) => a * b, 1) : 0 };
+    case "MEDIAN": {
+      if (nums.length === 0) return { status: "ERROR", errorCode: "#NUM!" };
+      const s = [...nums].sort((a, b) => a - b);
+      const mid = s.length >> 1;
+      return { status: "OK", value: s.length % 2 === 1 ? s[mid]! : (s[mid - 1]! + s[mid]!) / 2 };
+    }
+    case "PERCENTOF": {
+      const allNums = allValues.filter((v): v is number => typeof v === "number" && Number.isFinite(v));
+      const den = allNums.reduce((a, b) => a + b, 0);
+      if (den === 0) return { status: "ERROR", errorCode: "#DIV/0!" };
+      return { status: "OK", value: nums.reduce((a, b) => a + b, 0) / den };
+    }
+    default:
+      return { status: "ERROR", errorCode: "#VALUE!" };
+  }
+}
+
+function makeGroupKeyTuple(vals: EvalScalar[]): string {
+  // RT26-10: Collision-free, type-tagged, case-folded group key (distinguishes 1 vs "1", folds "Apple" === "apple")!
+  return JSON.stringify(
+    vals.map((v) => {
+      if (v === null || v === undefined || v === "") return ["e"];
+      if (typeof v === "string") return ["s", v.toLowerCase()];
+      if (typeof v === "boolean") return ["b", v ? 1 : 0];
+      return ["n", v];
+    }),
+  );
+}
+
+function compareKeyTuples(a: EvalScalar[], b: EvalScalar[]): number {
+  const len = Math.max(a.length, b.length);
+  for (let i = 0; i < len; i++) {
+    const cmp = excelCompareScalars(a[i] ?? "", b[i] ?? "");
+    if (cmp !== 0) return cmp;
+  }
+  return 0;
+}
+
+function parseGroupByFuncArg(
+  node: ExprNode,
+  ctx: EvalContext,
+): { kind: "eta"; fn: string } | { kind: "lambda"; lambda: ExcelLambdaClosure } | EvalResult {
+  if (node.kind === "name") {
+    const up = node.name.replace(/^_xlfn\.|_xlpm\./i, "").toUpperCase();
+    if (["SUM", "AVERAGE", "COUNT", "COUNTA", "MIN", "MAX", "PRODUCT", "MEDIAN", "PERCENTOF"].includes(up)) {
+      return { kind: "eta", fn: up };
+    }
+  }
+  const ev = evaluateAst(node, ctx);
+  if (ev.status !== "OK") return ev;
+  if (ev.lambda) return { kind: "lambda", lambda: ev.lambda };
+  return { status: "ERROR", errorCode: "#VALUE!" };
+}
+
+function evaluateGroupOrPivotBy(fn: "GROUPBY" | "PIVOTBY", args: ExprNode[], ctx: EvalContext): EvalResult {
+  const isPivot = fn === "PIVOTBY";
+  const minArgs = isPivot ? 4 : 3;
+  const maxArgs = isPivot ? 11 : 8;
+  if (args.length < minArgs || args.length > maxArgs) return { status: "ERROR", errorCode: "#VALUE!" };
+
+  // RT26-10: Allow errors during initial fetch so rows excluded by `filter_array` do NOT poison the result!
+  const rowGm = getRangeMatrix(args[0]!, ctx, { allowErrors: true });
+  if (rowGm.status !== "OK") return rowGm;
+  const colGm = isPivot ? getRangeMatrix(args[1]!, ctx, { allowErrors: true }) : null;
+  if (colGm && colGm.status !== "OK") return colGm;
+  const valGm = getRangeMatrix(args[isPivot ? 2 : 1]!, ctx, { allowErrors: true });
+  if (valGm.status !== "OK") return valGm;
+
+  const funcArg = parseGroupByFuncArg(args[isPivot ? 3 : 2]!, ctx);
+  if ("status" in funcArg) return funcArg;
+
+  const nRows = rowGm.matrix.length;
+  if (valGm.matrix.length !== nRows || (colGm && colGm.matrix.length !== nRows)) {
+    return { status: "ERROR", errorCode: "#VALUE!" };
+  }
+
+  const evalOptInt = (idx: number, def: number): { status: "OK"; val: number } | EvalResult => {
+    if (!args[idx] || args[idx]!.kind === "empty_arg") return { status: "OK", val: def };
+    const r = evaluateAst(args[idx]!, ctx);
+    if (r.status !== "OK") return r;
+    const n = Math.trunc(toArithNum(r.value));
+    if (Number.isNaN(n)) return { status: "ERROR", errorCode: "#VALUE!" };
+    return { status: "OK", val: n };
+  };
+
+  // RT26-09: Evaluate & validate ALL optional arguments!
+  const fhRes = evalOptInt(isPivot ? 4 : 3, 0);
+  if (!("val" in fhRes)) return fhRes;
+  const fieldHeaders = fhRes.val;
+  if (fieldHeaders < 0 || fieldHeaders > 3) return { status: "ERROR", errorCode: "#VALUE!" };
+
+  const rowTdRes = evalOptInt(isPivot ? 5 : 4, 1);
+  if (!("val" in rowTdRes)) return rowTdRes;
+  const rowTotalDepth = rowTdRes.val;
+
+  const rowSortRes = evalOptInt(isPivot ? 6 : 5, 0);
+  if (!("val" in rowSortRes)) return rowSortRes;
+  const rowSortOrder = rowSortRes.val;
+
+  let colTotalDepth = 1;
+  let colSortOrder = 0;
+  if (isPivot) {
+    const colTdRes = evalOptInt(7, 1);
+    if (!("val" in colTdRes)) return colTdRes;
+    colTotalDepth = colTdRes.val;
+    const colSortRes = evalOptInt(8, 0);
+    if (!("val" in colSortRes)) return colSortRes;
+    colSortOrder = colSortRes.val;
+    if (args[10] && args[10]!.kind !== "empty_arg") {
+      const relRes = evalOptInt(10, 0);
+      if (!("val" in relRes)) return relRes;
+    }
+  } else if (args[7] && args[7]!.kind !== "empty_arg") {
+    const relRes = evalOptInt(7, 0);
+    if (!("val" in relRes)) return relRes;
+  }
+
+  // Optional filter_array (RT26-10: strictly validate boolean/number/empty, reject text strings with #VALUE!)
+  const filterIdx = isPivot ? 9 : 6;
+  let filterVec: boolean[] | null = null;
+  if (args[filterIdx] && args[filterIdx]!.kind !== "empty_arg") {
+    const fGm = getRangeMatrix(args[filterIdx]!, ctx);
+    if (fGm.status !== "OK") return fGm;
+    if (fGm.matrix.length !== nRows) return { status: "ERROR", errorCode: "#VALUE!" };
+    filterVec = [];
+    for (const r of fGm.matrix) {
+      const v = r[0];
+      if (typeof v === "boolean") filterVec.push(v);
+      else if (typeof v === "number") filterVec.push(v !== 0);
+      else if (v === null || v === undefined) filterVec.push(false);
+      else return { status: "ERROR", errorCode: "#VALUE!" };
+    }
+  }
+
+  const hasHeader = fieldHeaders === 1 || fieldHeaders === 3;
+  const showHeader = fieldHeaders === 2 || fieldHeaders === 3;
+  const startRow = hasHeader ? 1 : 0;
+  const nRowKeyCols = rowGm.matrix[0]?.length ?? 1;
+  const nValCols = valGm.matrix[0]?.length ?? 1;
+
+  // Collect surviving rows & propagate errors ONLY for surviving rows!
+  const filteredRows: number[] = [];
+  for (let r = startRow; r < nRows; r++) {
+    if (filterVec && !filterVec[r]) continue;
+    for (let c = 0; c < nRowKeyCols; c++) {
+      const err = rowGm.matrixErrors?.[`${r},${c}`];
+      if (err) return { status: "ERROR", errorCode: err };
+    }
+    if (colGm) {
+      const nColKeyCols = colGm.matrix[0]?.length ?? 1;
+      for (let c = 0; c < nColKeyCols; c++) {
+        const err = colGm.matrixErrors?.[`${r},${c}`];
+        if (err) return { status: "ERROR", errorCode: err };
+      }
+    }
+    for (let c = 0; c < nValCols; c++) {
+      const err = valGm.matrixErrors?.[`${r},${c}`];
+      if (err) return { status: "ERROR", errorCode: err };
+    }
+    filteredRows.push(r);
+  }
+  if (filteredRows.length === 0) return { status: "ERROR", errorCode: "#CALC!" };
+
+  const allValsByCol: EvalScalar[][] = Array.from({ length: nValCols }, (_, vc) =>
+    filteredRows.map((r) => valGm.matrix[r]![vc] ?? null),
+  );
+
+  if (!isPivot) {
+    const groups = new Map<string, { keys: EvalScalar[]; indices: number[] }>();
+    for (const r of filteredRows) {
+      const keys = rowGm.matrix[r]!;
+      const kStr = makeGroupKeyTuple(keys);
+      const g = groups.get(kStr);
+      if (g) g.indices.push(r);
+      else groups.set(kStr, { keys: [...keys], indices: [r] });
+    }
+    if ((groups.size + 2) * (nRowKeyCols + nValCols) > MAX_RANGE_CELLS) {
+      return { status: "UNSUPPORTED", reason: "GROUPBY output exceeds safety cell cap." };
+    }
+
+    const builtRows: EvalScalar[][] = [];
+    for (const ent of groups.values()) {
+      const rowOut: EvalScalar[] = [...ent.keys];
+      for (let vc = 0; vc < nValCols; vc++) {
+        const slice = ent.indices.map((r) => valGm.matrix[r]![vc] ?? null);
+        const res = aggregateEtaSlice(funcArg, slice, allValsByCol[vc]!, ctx);
+        if (res.status !== "OK") return res;
+        rowOut.push(res.value ?? null);
+      }
+      builtRows.push(rowOut);
+    }
+
+    // RT26-09: Full multi-column lexicographic sort + `sort_order` (1-indexed ascending / negative descending)!
+    if (rowSortOrder === 0) {
+      builtRows.sort((a, b) => compareKeyTuples(a.slice(0, nRowKeyCols), b.slice(0, nRowKeyCols)));
+    } else {
+      const colIdx = Math.abs(rowSortOrder) - 1;
+      const dir = rowSortOrder > 0 ? 1 : -1;
+      if (colIdx >= nRowKeyCols + nValCols) return { status: "ERROR", errorCode: "#VALUE!" };
+      builtRows.sort((a, b) => dir * excelCompareScalars(a[colIdx] ?? "", b[colIdx] ?? ""));
+    }
+
+    const out: EvalScalar[][] = [];
+    if (showHeader) {
+      if (fieldHeaders === 3 && nRows > 0) {
+        out.push([...rowGm.matrix[0]!, ...valGm.matrix[0]!]);
+      } else {
+        out.push([
+          ...Array.from({ length: nRowKeyCols }, (_, i) => `Row Field ${i + 1}`),
+          ...Array.from({ length: nValCols }, (_, i) => `Value ${i + 1}`),
+        ]);
+      }
+    }
+    const buildGrandTotalRow = (): EvalScalar[] | EvalResult => {
+      const gt: EvalScalar[] = Array.from({ length: nRowKeyCols }, (_, i) => (i === 0 ? "Total" : ""));
+      for (let vc = 0; vc < nValCols; vc++) {
+        const res = aggregateEtaSlice(funcArg, allValsByCol[vc]!, allValsByCol[vc]!, ctx);
+        if (res.status !== "OK") return res;
+        gt.push(res.value ?? null);
+      }
+      return gt;
+    };
+    if (rowTotalDepth < 0) {
+      const gt = buildGrandTotalRow();
+      if (!Array.isArray(gt)) return gt;
+      out.push(gt);
+    }
+    out.push(...builtRows);
+    if (rowTotalDepth > 0) {
+      const gt = buildGrandTotalRow();
+      if (!Array.isArray(gt)) return gt;
+      out.push(gt);
+    }
+    return { status: "OK", value: out[0]![0] ?? null, matrix: out };
+  }
+
+  // PIVOTBY 2D cross-tabulation (RT26-02 OOM cap + RT26-09 separate rowTotalDepth/colTotalDepth + sort orders + multi-col keys!)
+  const rowKeysMap = new Map<string, EvalScalar[]>();
+  const colKeysMap = new Map<string, EvalScalar[]>();
+  const buckets = new Map<string, EvalScalar[]>();
+  for (const r of filteredRows) {
+    const rk = rowGm.matrix[r]!;
+    const ck = colGm!.matrix[r]!;
+    const rKey = makeGroupKeyTuple(rk);
+    const cKey = makeGroupKeyTuple(ck);
+    if (!rowKeysMap.has(rKey)) rowKeysMap.set(rKey, [...rk]);
+    if (!colKeysMap.has(cKey)) colKeysMap.set(cKey, [...ck]);
+    const bk = `${rKey}|${cKey}`;
+    const arr = buckets.get(bk) ?? [];
+    arr.push(valGm.matrix[r]![0] ?? null);
+    buckets.set(bk, arr);
+  }
+
+  // RT26-02: Enforce hard output matrix size cap BEFORE allocating `out`!
+  const estOutCells = (rowKeysMap.size + 2) * (colKeysMap.size + nRowKeyCols + 2);
+  if (estOutCells > MAX_RANGE_CELLS) {
+    return { status: "UNSUPPORTED", reason: `PIVOTBY output (${estOutCells} cells) exceeds safety cap.` };
+  }
+
+  const sortedRows = [...rowKeysMap.entries()].sort((a, b) => {
+    const cmp = compareKeyTuples(a[1], b[1]);
+    return rowSortOrder < 0 ? -cmp : cmp;
+  });
+  const sortedCols = [...colKeysMap.entries()].sort((a, b) => {
+    const cmp = compareKeyTuples(a[1], b[1]);
+    return colSortOrder < 0 ? -cmp : cmp;
+  });
+
+  const colLabels = sortedCols.map(([, ck]) => (ck.length === 1 ? ck[0] ?? "" : ck.map((x) => String(x ?? "")).join(" / ")));
+  const out: EvalScalar[][] = [];
+  const headerRow: EvalScalar[] = [
+    ...(showHeader && fieldHeaders === 3 && nRows > 0
+      ? rowGm.matrix[0]!
+      : showHeader
+        ? Array.from({ length: nRowKeyCols }, (_, i) => `Row Field ${i + 1}`)
+        : Array.from({ length: nRowKeyCols }, () => "")),
+    ...(colTotalDepth < 0 ? ["Total"] : []),
+    ...colLabels,
+    ...(colTotalDepth > 0 ? ["Total"] : []),
+  ];
+  out.push(headerRow);
+
+  const buildPivotGrandTotalRow = (): EvalScalar[] | EvalResult => {
+    const gtRow: EvalScalar[] = Array.from({ length: nRowKeyCols }, (_, i) => (i === 0 ? "Total" : ""));
+    const allRes = aggregateEtaSlice(funcArg, allValsByCol[0]!, allValsByCol[0]!, ctx);
+    if (allRes.status !== "OK") return allRes;
+    if (colTotalDepth < 0) gtRow.push(allRes.value ?? null);
+    for (const [cKey] of sortedCols) {
+      const colAll: EvalScalar[] = [];
+      for (const [rKey] of sortedRows) colAll.push(...(buckets.get(`${rKey}|${cKey}`) ?? []));
+      const cRes = aggregateEtaSlice(funcArg, colAll, allValsByCol[0]!, ctx);
+      if (cRes.status !== "OK") return cRes;
+      gtRow.push(cRes.value ?? null);
+    }
+    if (colTotalDepth > 0) gtRow.push(allRes.value ?? null);
+    return gtRow;
+  };
+
+  if (rowTotalDepth < 0) {
+    const gt = buildPivotGrandTotalRow();
+    if (!Array.isArray(gt)) return gt;
+    out.push(gt);
+  }
+
+  for (const [rKey, rVals] of sortedRows) {
+    const rowOut: EvalScalar[] = [...rVals];
+    const rowAll: EvalScalar[] = [];
+    const colCells: EvalScalar[] = [];
+    for (const [cKey] of sortedCols) {
+      const slice = buckets.get(`${rKey}|${cKey}`) ?? [];
+      rowAll.push(...slice);
+      if (slice.length === 0) {
+        colCells.push(null);
+      } else {
+        const res = aggregateEtaSlice(funcArg, slice, allValsByCol[0]!, ctx);
+        if (res.status !== "OK") return res;
+        colCells.push(res.value ?? null);
+      }
+    }
+    if (colTotalDepth !== 0) {
+      const totRes = aggregateEtaSlice(funcArg, rowAll, allValsByCol[0]!, ctx);
+      if (totRes.status !== "OK") return totRes;
+      if (colTotalDepth < 0) rowOut.push(totRes.value ?? null);
+      rowOut.push(...colCells);
+      if (colTotalDepth > 0) rowOut.push(totRes.value ?? null);
+    } else {
+      rowOut.push(...colCells);
+    }
+    out.push(rowOut);
+  }
+
+  if (rowTotalDepth > 0) {
+    const gt = buildPivotGrandTotalRow();
+    if (!Array.isArray(gt)) return gt;
+    out.push(gt);
+  }
+  return { status: "OK", value: out[0]![0] ?? null, matrix: out };
 }
 
 /** RT18-07: Check whether an AST node evaluates to a cell/range reference (direct, defined name, `INDEX`, or `IF` branch)! */
