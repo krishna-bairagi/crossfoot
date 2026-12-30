@@ -1073,6 +1073,7 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     "LEGACY.IMCSC", "LEGACY.IMSEC", "LEGACY.IMCOT", "LEGACY.IMCSCH", "LEGACY.IMSECH", "LEGACY.IMTANH", "LEGACY.IMCOTH", "LEGACY.IMASIN", "LEGACY.IMACOS", "LEGACY.IMATAN",
     "LEGACY.IMASINH", "LEGACY.IMACOSH", "LEGACY.IMATANH", "LEGACY.IMLOG", "LEGACY.HEX2BIN",
     "LEGACY.BIN2HEX", "LEGACY.BIN2OCT", "LEGACY.OCT2BIN", "LEGACY.OCT2HEX", "LEGACY.HEX2OCT",
+    "DATEVALUE", "LEGACY.DATEVALUE", "LEGACY.LEFT", "LEGACY.RIGHT", "LEGACY.LEN", "LEGACY.TRIM",
   ]);
   // RT36-04 + RT37-15 + RT42-14 + v5.4.0: Full multi-arg elementwise broadcast inside ARRAYFORMULA!
   const ELEMENTWISE_MULTIARG_FNS = new Set([
@@ -1126,6 +1127,8 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     "LEGACY.DATE", "LEGACY.TIME", "LEGACY.DAYS", "LEGACY.DAYS360", "LEGACY.DATEDIF",
     "LEGACY.YEAR", "LEGACY.MONTH", "LEGACY.DAY", "LEGACY.HOUR", "LEGACY.MINUTE", "LEGACY.SECOND",
     "LEGACY.WEEKDAY", "LEGACY.WEEKNUM", "LEGACY.ISOWEEKNUM", "LEGACY.TIMEVALUE",
+    "LEGACY.LEFT", "LEGACY.RIGHT", "LEGACY.MID", "LEGACY.FIND", "LEGACY.SEARCH", "LEGACY.SUBSTITUTE", "LEGACY.REPLACE",
+    "LEFT", "RIGHT", "MID", "FIND", "SEARCH", "SUBSTITUTE", "REPLACE",
     "PMT", "PPMT", "IPMT", "PV", "FV", "NPER", "RATE",
     "DB", "VDB", "ISPMT", "PDURATION", "RRI", "DATE", "TIME", "DAYS", "DAYS360", "DATEDIF",
     "YEAR", "MONTH", "DAY", "HOUR", "MINUTE", "SECOND", "WEEKDAY", "WEEKNUM", "ISOWEEKNUM", "TIMEVALUE",
@@ -5713,8 +5716,12 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       return { status: "OK", value: cur };
     }
     case "LEFT":
-    case "RIGHT": {
+    case "LEGACY.LEFT":
+    case "RIGHT":
+    case "LEGACY.RIGHT": {
       if (args.length < 1 || args.length > 2) return { status: "ERROR", errorCode: "#VALUE!" };
+      const isLegLR = fn.startsWith("LEGACY.");
+      if (isLegLR && args[0]!.kind === "empty_arg") return { status: "ERROR", errorCode: "#VALUE!" };
       const tRes = evaluateAst(args[0]!, ctx);
       if (tRes.status !== "OK") return tRes;
       const str = toExcelText(tRes.value);
@@ -5722,26 +5729,34 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       // RT12-08: Explicit omitted 2nd argument (`LEFT("Sales",)`) evaluates as 0 -> "" in Excel!
       if (args[1]) {
         if (args[1].kind === "empty_arg") {
+          // RT74-12: Uniform strict empty_arg -> #VALUE! across all v8.4.0 LEGACY.* text handlers!
+          if (isLegLR) return { status: "ERROR", errorCode: "#VALUE!" };
           n = 0;
         } else {
           const nRes = evaluateAst(args[1], ctx);
           if (nRes.status !== "OK") return nRes;
+          if (isLegLR && typeof nRes.value === "boolean") return { status: "ERROR", errorCode: "#VALUE!" };
           const rawN = toArithNum(nRes.value);
           if (Number.isNaN(rawN) || rawN < 0) return { status: "ERROR", errorCode: "#VALUE!" };
           n = Math.trunc(rawN);
         }
       }
       if (n === 0) return { status: "OK", value: "" };
-      return { status: "OK", value: fn === "LEFT" ? str.slice(0, n) : str.slice(Math.max(0, str.length - n)) };
+      return { status: "OK", value: fn === "LEFT" || fn === "LEGACY.LEFT" ? str.slice(0, n) : str.slice(Math.max(0, str.length - n)) };
     }
-    case "MID": {
+    case "MID":
+    case "LEGACY.MID": {
       if (args.length !== 3) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (fn === "LEGACY.MID" && args.some((a) => a.kind === "empty_arg")) return { status: "ERROR", errorCode: "#VALUE!" };
       const tRes = evaluateAst(args[0]!, ctx);
       if (tRes.status !== "OK") return tRes;
       const sRes = evaluateAst(args[1]!, ctx);
       if (sRes.status !== "OK") return sRes;
       const lRes = evaluateAst(args[2]!, ctx);
       if (lRes.status !== "OK") return lRes;
+      if (fn === "LEGACY.MID" && (typeof sRes.value === "boolean" || typeof lRes.value === "boolean")) {
+        return { status: "ERROR", errorCode: "#VALUE!" };
+      }
       const rawStart = toArithNum(sRes.value);
       const rawLen = toArithNum(lRes.value);
       if (Number.isNaN(rawStart) || Number.isNaN(rawLen)) return { status: "ERROR", errorCode: "#VALUE!" };
@@ -5751,14 +5766,18 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       const str = toExcelText(tRes.value);
       return { status: "OK", value: str.slice(start - 1, start - 1 + len) };
     }
-    case "LEN": {
+    case "LEN":
+    case "LEGACY.LEN": {
       if (args.length !== 1) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (fn === "LEGACY.LEN" && args[0]!.kind === "empty_arg") return { status: "ERROR", errorCode: "#VALUE!" };
       const tRes = evaluateAst(args[0]!, ctx);
       if (tRes.status !== "OK") return tRes;
       return { status: "OK", value: toExcelText(tRes.value).length };
     }
-    case "TRIM": {
+    case "TRIM":
+    case "LEGACY.TRIM": {
       if (args.length !== 1) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (fn === "LEGACY.TRIM" && args[0]!.kind === "empty_arg") return { status: "ERROR", errorCode: "#VALUE!" };
       const tRes = evaluateAst(args[0]!, ctx);
       if (tRes.status !== "OK") return tRes;
       // Excel TRIM strips leading/trailing ASCII space (0x20) & collapses internal ASCII space runs to 1 space
@@ -5854,19 +5873,28 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       return { status: "ERROR", errorCode: "#NUM!" };
     }
     case "FIND":
-    case "SEARCH": {
+    case "LEGACY.FIND":
+    case "SEARCH":
+    case "LEGACY.SEARCH": {
       if (args.length < 2 || args.length > 3) return { status: "ERROR", errorCode: "#VALUE!" };
+      const isLegFS = fn.startsWith("LEGACY.");
+      if (isLegFS && (args[0]!.kind === "empty_arg" || args[1]!.kind === "empty_arg")) return { status: "ERROR", errorCode: "#VALUE!" };
       const fRes = evaluateAst(args[0]!, ctx);
       if (fRes.status !== "OK") return fRes;
       const wRes = evaluateAst(args[1]!, ctx);
       if (wRes.status !== "OK") return wRes;
       let start = 1;
-      if (args[2] && args[2].kind !== "empty_arg") {
-        const stRes = evaluateAst(args[2], ctx);
-        if (stRes.status !== "OK") return stRes;
-        const rawSt = toArithNum(stRes.value);
-        if (Number.isNaN(rawSt)) return { status: "ERROR", errorCode: "#VALUE!" };
-        start = Math.trunc(rawSt);
+      if (args[2]) {
+        if (args[2].kind === "empty_arg") {
+          if (isLegFS) return { status: "ERROR", errorCode: "#VALUE!" };
+        } else {
+          const stRes = evaluateAst(args[2], ctx);
+          if (stRes.status !== "OK") return stRes;
+          if (isLegFS && typeof stRes.value === "boolean") return { status: "ERROR", errorCode: "#VALUE!" };
+          const rawSt = toArithNum(stRes.value);
+          if (Number.isNaN(rawSt)) return { status: "ERROR", errorCode: "#VALUE!" };
+          start = Math.trunc(rawSt);
+        }
       }
       const findStr = toExcelText(fRes.value);
       const withinStr = toExcelText(wRes.value);
@@ -5875,7 +5903,7 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
         return { status: "ERROR", errorCode: "#VALUE!" };
       }
       if (findStr.length === 0) return { status: "OK", value: start };
-      if (fn === "FIND") {
+      if (fn === "FIND" || fn === "LEGACY.FIND") {
         const idx = withinStr.indexOf(findStr, start - 1);
         return idx === -1 ? { status: "ERROR", errorCode: "#VALUE!" } : { status: "OK", value: idx + 1 };
       }
@@ -5883,8 +5911,13 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       const idx = excelWildcardSearch(findStr, withinStr, start - 1);
       return idx === -1 ? { status: "ERROR", errorCode: "#VALUE!" } : { status: "OK", value: idx + 1 };
     }
-    case "SUBSTITUTE": {
+    case "SUBSTITUTE":
+    case "LEGACY.SUBSTITUTE": {
       if (args.length < 3 || args.length > 4) return { status: "ERROR", errorCode: "#VALUE!" };
+      const isLegSub = fn === "LEGACY.SUBSTITUTE";
+      if (isLegSub && (args[0]!.kind === "empty_arg" || args[1]!.kind === "empty_arg" || args[2]!.kind === "empty_arg")) {
+        return { status: "ERROR", errorCode: "#VALUE!" };
+      }
       const tRes = evaluateAst(args[0]!, ctx);
       if (tRes.status !== "OK") return tRes;
       const oRes = evaluateAst(args[1]!, ctx);
@@ -5900,6 +5933,7 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
         if (args[3].kind === "empty_arg") return { status: "ERROR", errorCode: "#VALUE!" };
         const iRes = evaluateAst(args[3], ctx);
         if (iRes.status !== "OK") return iRes;
+        if (isLegSub && typeof iRes.value === "boolean") return { status: "ERROR", errorCode: "#VALUE!" };
         const rawInst = toArithNum(iRes.value);
         if (Number.isNaN(rawInst) || rawInst < 1) return { status: "ERROR", errorCode: "#VALUE!" };
         const inst = Math.trunc(rawInst);
@@ -5922,8 +5956,10 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       if (totalLen > 32767) return { status: "ERROR", errorCode: "#VALUE!" };
       return { status: "OK", value: parts.join(newTxt) };
     }
-    case "REPLACE": {
+    case "REPLACE":
+    case "LEGACY.REPLACE": {
       if (args.length !== 4) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (fn === "LEGACY.REPLACE" && args.some((a) => a.kind === "empty_arg")) return { status: "ERROR", errorCode: "#VALUE!" };
       const oRes = evaluateAst(args[0]!, ctx);
       if (oRes.status !== "OK") return oRes;
       const sRes = evaluateAst(args[1]!, ctx);
@@ -5932,6 +5968,9 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       if (cRes.status !== "OK") return cRes;
       const nRes = evaluateAst(args[3]!, ctx);
       if (nRes.status !== "OK") return nRes;
+      if (fn === "LEGACY.REPLACE" && (typeof sRes.value === "boolean" || typeof cRes.value === "boolean")) {
+        return { status: "ERROR", errorCode: "#VALUE!" };
+      }
       const rawStart = toArithNum(sRes.value);
       const rawCount = toArithNum(cRes.value);
       if (Number.isNaN(rawStart) || Number.isNaN(rawCount)) return { status: "ERROR", errorCode: "#VALUE!" };
@@ -10196,8 +10235,10 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       const tv = parseExcelTimeString(r0.value);
       return tv === null ? { status: "ERROR", errorCode: "#VALUE!" } : { status: "OK", value: tv };
     }
-    case "DATEVALUE": {
+    case "DATEVALUE":
+    case "LEGACY.DATEVALUE": {
       if (args.length !== 1) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (fn === "LEGACY.DATEVALUE" && args[0]!.kind === "empty_arg") return { status: "ERROR", errorCode: "#VALUE!" };
       const r0 = evaluateAst(args[0]!, ctx);
       if (r0.status !== "OK") return r0;
       if (typeof r0.value !== "string") return { status: "ERROR", errorCode: "#VALUE!" };

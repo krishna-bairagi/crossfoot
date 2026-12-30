@@ -98,6 +98,9 @@ import {
   buildStaffingConsultingAuditMemoMarkdown,
   formatProMoney,
   formatProUnitMoney,
+  buildWasteEnvAuditMemoMarkdown,
+  formatWasteMoney,
+  formatWasteUnitMoney,
   formatChemUnitMoney,
   buildSaasAuditMemoMarkdown,
   buildSignOffLedgerCsv,
@@ -180,6 +183,7 @@ import {
   runMarketplaceGigAudit,
   runSportsEntertainmentAudit,
   runStaffingConsultingAudit,
+  runWasteEnvAudit,
   runSaasCohortAudit,
   runThreeStatementModelAudit,
   runValuationAudit,
@@ -253,6 +257,7 @@ import {
   type MarketplaceAuditReport,
   type EntAuditReport,
   type ProAuditReport,
+  type WasteAuditReport,
   type ReviewerSignOff,
   type RoundingMode,
   type SaasCohortAuditReport,
@@ -328,6 +333,7 @@ import {
   exportMarketplaceGigAuditXlsx,
   exportSportsEntertainmentAuditXlsx,
   exportStaffingConsultingAuditXlsx,
+  exportWasteEnvAuditXlsx,
   exportSaasCohortAuditXlsx,
   exportSensitivityXlsx,
   exportSurgicalAuditedXlsx,
@@ -492,6 +498,7 @@ interface StudioState {
   marketplaceReport: MarketplaceAuditReport | null;
   entertainmentReport: EntAuditReport | null;
   consultingReport: ProAuditReport | null;
+  wasteReport: WasteAuditReport | null;
   dealRoomReport: DealRoomDiligenceReport | null;
   activeExcelRiskKind: string | null;
   excelRiskCursor: number;
@@ -599,6 +606,7 @@ const state: StudioState = {
   marketplaceReport: null,
   entertainmentReport: null,
   consultingReport: null,
+  wasteReport: null,
   dealRoomReport: null,
   activeExcelRiskKind: null,
   excelRiskCursor: 0,
@@ -2004,6 +2012,12 @@ function recomputeReportAndRender(): void {
     recomputeAndRenderConsultingPanel();
   } else {
     state.consultingReport = null;
+  }
+  const wastePanel = document.getElementById("waste-panel");
+  if (wastePanel && !wastePanel.classList.contains("hidden")) {
+    recomputeAndRenderWastePanel();
+  } else {
+    state.wasteReport = null;
   }
   const drPanel = document.getElementById("dealroom-panel");
   if (drPanel && !drPanel.classList.contains("hidden")) {
@@ -4793,6 +4807,7 @@ function wireEvents(): void {
   wireMarketplacePanelEvents();
   wireEntertainmentPanelEvents();
   wireConsultingPanelEvents();
+  wireWastePanelEvents();
   wireDealRoomPanelEvents();
   wireManualSnipDrag();
 }
@@ -4862,6 +4877,7 @@ function resetSensitivityAndRiskUi(): void {
   state.marketplaceReport = null;
   state.entertainmentReport = null;
   state.consultingReport = null;
+  state.wasteReport = null;
   state.dealRoomReport = null;
   lastSensWorkbookFileName = "";
   const sensPanel = document.getElementById("sensitivity-panel");
@@ -5489,6 +5505,26 @@ function resetSensitivityAndRiskUi(): void {
   if (proGrid) clearChildren(proGrid);
   const proTbody = document.getElementById("consulting-checks-tbody");
   if (proTbody) clearChildren(proTbody);
+  document.getElementById("waste-panel")?.classList.add("hidden");
+  document.getElementById("open-waste-btn")?.setAttribute("aria-expanded", "false");
+  const wasteSummary = document.getElementById("waste-summary");
+  if (wasteSummary) wasteSummary.textContent = "";
+  const wasteExpBtn = document.getElementById("waste-export-xlsx-btn") as HTMLButtonElement | null;
+  if (wasteExpBtn) wasteExpBtn.disabled = true;
+  const wasteCopyBtn = document.getElementById("waste-copy-md-btn") as HTMLButtonElement | null;
+  wasteCopyGen++;
+  if (wasteCopyTimer) {
+    clearTimeout(wasteCopyTimer);
+    wasteCopyTimer = null;
+  }
+  if (wasteCopyBtn) {
+    wasteCopyBtn.disabled = true;
+    wasteCopyBtn.textContent = "Copy Waste Memo";
+  }
+  const wasteGrid = document.getElementById("waste-summary-grid");
+  if (wasteGrid) clearChildren(wasteGrid);
+  const wasteTbody = document.getElementById("waste-checks-tbody");
+  if (wasteTbody) clearChildren(wasteTbody);
   const autoGrid = document.getElementById("auto-summary-grid");
   if (autoGrid) clearChildren(autoGrid);
   const autoTbody = document.getElementById("auto-checks-tbody");
@@ -20491,6 +20527,293 @@ function wireConsultingPanelEvents(): void {
     } catch {
       if (gen === proCopyGen) {
         showErrorBanner("Clipboard write blocked by browser — download Consulting .xlsx instead.");
+      }
+    }
+  });
+}
+
+function recomputeAndRenderWastePanel(): void {
+  if (!state.xlsxModel && !state.pdfModel) {
+    state.wasteReport = null;
+    return;
+  }
+  const materiality = state.materialityMicro > 0n ? Number(state.materialityMicro) / 1_000_000 : undefined;
+  const report = runWasteEnvAudit(
+    { pdfModel: state.pdfModel ?? undefined, xlsxModel: state.xlsxModel ?? undefined },
+    { materiality },
+  );
+  state.wasteReport = report;
+  renderWastePanel(report);
+}
+
+function renderWastePanel(report: WasteAuditReport): void {
+  const summaryEl = document.getElementById("waste-summary");
+  const gridEl = document.getElementById("waste-summary-grid");
+  const tbody = document.getElementById("waste-checks-tbody");
+  const exportBtn = document.getElementById("waste-export-xlsx-btn") as HTMLButtonElement | null;
+  const copyBtn = document.getElementById("waste-copy-md-btn") as HTMLButtonElement | null;
+
+  const isIncomplete = report.overallStatus === "INCOMPLETE";
+  if (exportBtn) exportBtn.disabled = isIncomplete;
+  if (copyBtn) copyBtn.disabled = isIncomplete;
+
+  const m = report.metrics;
+  const mCcy = m.latestCurrency ?? report.currency;
+  const tipCcy = m.latestTippingFeeCurrency ?? mCcy;
+  if (summaryEl) {
+    const tags: string[] = [`${report.overallStatus} (${report.passCount} Pass · ${report.warningCount} Warn · ${report.failCount} Fail)`];
+    if (m.latestCorePricePct !== undefined) tags.push(`Price ${(m.latestCorePricePct * 100).toFixed(1)}%`);
+    if (m.latestTippingFee !== undefined) tags.push(`Tip ${formatWasteUnitMoney(m.latestTippingFee, tipCcy)}/t`);
+    if (m.latestInternalizationPct !== undefined) tags.push(`Int ${(m.latestInternalizationPct * 100).toFixed(1)}%`);
+    if (m.latestEbitdaMarginPct !== undefined) tags.push(`EBITDA ${(m.latestEbitdaMarginPct * 100).toFixed(1)}%`);
+    summaryEl.textContent = tags.join(" · ");
+  }
+
+  const fmtVal = (v: number | string, u: WasteAuditReport["checks"][number]["unit"], ccy: string): string => {
+    if (typeof v !== "number") return String(v);
+    if (u === "PERCENT") return `${(v * 100).toFixed(2)}%`;
+    if (u === "YEARS") return `${v.toFixed(1)} yrs`;
+    if (u === "UNIT_MONEY") return formatWasteUnitMoney(v, ccy);
+    if (u === "VOLUME") return Math.round(v).toLocaleString("en-US");
+    return formatWasteMoney(v, ccy);
+  };
+
+  if (gridEl) {
+    clearChildren(gridEl);
+    interface Card {
+      name: string;
+      status: "PASS" | "BREACH" | "AMBIGUOUS_ROUNDING";
+      badge: string;
+      lines: string[];
+    }
+    const cards: Card[] = [];
+
+    const isGrowthErr = (k: string) => /^WASTE_ERR_(?:CORE_PRICE_PCT|INTERNAL_VOLUME_PCT|ORGANIC_GROWTH_PCT|ACQUISITIONS_PCT|COMMODITY_FUEL_PCT|FX_GROWTH_PCT|REPORTED_GROWTH_PCT)/.test(k);
+    const isPnlErr = (k: string) => /^WASTE_ERR_(?:BEG_CLOSURE_LIAB|CLOSURE_|END_CLOSURE_LIAB|OPERATING_COSTS|GROSS_|ADJ_EBITDA|EBITDA_|OCF|CAPEX|FCF|TOTAL_REV)/.test(k);
+
+    const growthChecks = report.checks.filter(
+      (c) =>
+        [
+          "WASTE_ORGANIC_GROWTH_PROOF",
+          "WASTE_REPORTED_GROWTH_PROOF",
+          "WASTE_WATCH_WEAK_PRICING",
+          "WASTE_WATCH_VOLUME_CONTRACTION",
+        ].includes(c.accountKey) || isGrowthErr(c.accountKey),
+    );
+    if (growthChecks.length > 0 || m.latestCorePricePct !== undefined || m.latestOrganicGrowthPct !== undefined) {
+      const hasFail = growthChecks.some((c) => c.status === "FAIL");
+      const hasWarn = !hasFail && growthChecks.some((c) => c.status === "WARNING");
+      cards.push({
+        name: "Core Price, Volume & Organic Growth",
+        status: hasFail ? "BREACH" : hasWarn ? "AMBIGUOUS_ROUNDING" : "PASS",
+        badge: hasFail ? "BREAK" : hasWarn ? "REVIEW" : "TIED",
+        lines: [
+          `Core Price / Volume: ${m.latestCorePricePct !== undefined ? `${(m.latestCorePricePct * 100).toFixed(2)}%` : "—"} / ${m.latestInternalVolumePct !== undefined ? `${(m.latestInternalVolumePct * 100).toFixed(2)}%` : "—"}`,
+          `Organic Revenue Growth: ${m.latestOrganicGrowthPct !== undefined ? `${(m.latestOrganicGrowthPct * 100).toFixed(2)}%` : "—"}`,
+        ],
+      });
+    }
+
+    const opsChecks = report.checks.filter(
+      (c) =>
+        [
+          "WASTE_LANDFILL_REV_PROOF",
+          "WASTE_ROUTE_REV_PROOF",
+          "WASTE_RECYCLING_REV_PROOF",
+          "WASTE_INTERNALIZATION_PROOF",
+          "WASTE_AIRSPACE_LIFE_PROOF",
+          "WASTE_REV_MIX_PROOF",
+          "WASTE_WATCH_LOW_INTERNALIZATION",
+          "WASTE_WATCH_SHORT_AIRSPACE",
+          "WASTE_LF_TONS_DOMAIN_ERR",
+          "WASTE_TIP_FEE_DOMAIN_ERR",
+          "WASTE_ROUTES_DOMAIN_ERR",
+          "WASTE_REV_ROUTE_DOMAIN_ERR",
+          "WASTE_REC_TONS_DOMAIN_ERR",
+          "WASTE_REC_PRICE_WATCH",
+          "WASTE_INT_TONS_DOMAIN_ERR",
+          "WASTE_COLL_TONS_DOMAIN_ERR",
+          "WASTE_INT_EXCEEDS_COLL_ERR",
+          "WASTE_INTERNALIZATION_DOMAIN_ERR",
+          "WASTE_AIRSPACE_DOMAIN_ERR",
+          "WASTE_AIRSPACE_YRS_DOMAIN_ERR",
+          "WASTE_UNIT_MISMATCH",
+          "WASTE_CURRENCY_MISMATCH",
+        ].includes(c.accountKey) || (c.accountKey.startsWith("WASTE_ERR_") && !isGrowthErr(c.accountKey) && !isPnlErr(c.accountKey)),
+    );
+    if (opsChecks.length > 0 || m.latestTippingFee !== undefined || m.latestInternalizationPct !== undefined || m.latestAirspaceYears !== undefined) {
+      const hasFail = opsChecks.some((c) => c.status === "FAIL");
+      const hasWarn = !hasFail && opsChecks.some((c) => c.status === "WARNING");
+      cards.push({
+        name: "Landfills, Airspace & Recycling",
+        status: hasFail ? "BREACH" : hasWarn ? "AMBIGUOUS_ROUNDING" : "PASS",
+        badge: hasFail ? "BREAK" : hasWarn ? "REVIEW" : "TIED",
+        lines: [
+          `Tipping Fee / Internalization: ${m.latestTippingFee !== undefined ? `${formatWasteUnitMoney(m.latestTippingFee, tipCcy)}/ton` : "—"} / ${m.latestInternalizationPct !== undefined ? `${(m.latestInternalizationPct * 100).toFixed(1)}%` : "—"}`,
+          `Remaining Airspace Life: ${m.latestAirspaceYears !== undefined ? `${m.latestAirspaceYears.toFixed(1)} yrs` : "—"}`,
+        ],
+      });
+    }
+
+    const pnlChecks = report.checks.filter(
+      (c) =>
+        [
+          "WASTE_CLOSURE_ROLLFORWARD_PROOF",
+          "WASTE_CLOSURE_CARRYFORWARD_PROOF",
+          "WASTE_GROSS_PROFIT_PROOF",
+          "WASTE_GROSS_MARGIN_PROOF",
+          "WASTE_EBITDA_MARGIN_PROOF",
+          "WASTE_FCF_PROOF",
+          "WASTE_FCF_CONV_PROOF",
+          "WASTE_WATCH_WEAK_EBITDA",
+          "WASTE_BEG_CLOS_DOMAIN_ERR",
+          "WASTE_CLOS_ACCRETION_DOMAIN_ERR",
+          "WASTE_END_CLOS_DOMAIN_ERR",
+          "WASTE_REV_DOMAIN_ERR",
+          "WASTE_GM_DOMAIN_ERR",
+          "WASTE_EBITDA_MGN_DOMAIN_ERR",
+        ].includes(c.accountKey) || isPnlErr(c.accountKey),
+    );
+    if (pnlChecks.length > 0 || m.latestEbitdaMarginPct !== undefined || m.latestFcfConversionPct !== undefined) {
+      const hasFail = pnlChecks.some((c) => c.status === "FAIL");
+      const hasWarn = !hasFail && pnlChecks.some((c) => c.status === "WARNING");
+      cards.push({
+        name: "Closure ARO, EBITDA & FCF Conversion",
+        status: hasFail ? "BREACH" : hasWarn ? "AMBIGUOUS_ROUNDING" : "PASS",
+        badge: hasFail ? "BREAK" : hasWarn ? "REVIEW" : "TIED",
+        lines: [
+          `Adjusted EBITDA Margin: ${m.latestEbitdaMarginPct !== undefined ? `${(m.latestEbitdaMarginPct * 100).toFixed(1)}%` : "—"}`,
+          `FCF-to-EBITDA Conversion: ${m.latestFcfConversionPct !== undefined ? `${(m.latestFcfConversionPct * 100).toFixed(1)}%` : "—"}`,
+        ],
+      });
+    }
+
+    if (cards.length === 0) {
+      const emptyCard = el("div", "covenant-card");
+      emptyCard.appendChild(el("div", "covenant-title", "No Waste Management, Landfill or Recycling Schedule Detected"));
+      emptyCard.appendChild(
+        el(
+          "div",
+          "covenant-detail",
+          "Upload a workbook with Solid Waste Core Price/Volume, Landfill Tipping Fees/Airspace, Waste Internalization, Recycling Commodities, or Closure ARO.",
+        ),
+      );
+      gridEl.appendChild(emptyCard);
+    } else {
+      for (const card of cards) {
+        const div = el("div", `covenant-card covenant-${card.status}`);
+        const head = el("div", "covenant-head");
+        head.appendChild(el("span", "covenant-title", card.name));
+        head.appendChild(el("span", `covenant-badge covenant-badge-${card.status}`, card.badge));
+        div.appendChild(head);
+        for (const ln of card.lines) div.appendChild(el("div", "covenant-detail mono-sm", ln));
+        gridEl.appendChild(div);
+      }
+    }
+  }
+
+  if (tbody) {
+    clearChildren(tbody);
+    for (const c of report.checks) {
+      const tr = document.createElement("tr");
+      tr.appendChild(el("td", "mono-sm", c.id));
+      const titleTd = document.createElement("td");
+      titleTd.appendChild(el("div", "finding-title", c.label));
+      titleTd.appendChild(el("div", "finding-sub", c.detail));
+      tr.appendChild(titleTd);
+      tr.appendChild(el("td", "mono-sm", fmtVal(c.expected, c.unit, c.currency)));
+      tr.appendChild(el("td", "mono-sm", fmtVal(c.actual, c.unit, c.currency)));
+      const refsTd = el("td", "mono-sm");
+      if (c.refs.length === 0) {
+        refsTd.textContent = "—";
+      } else {
+        for (const ref of c.refs) {
+          const btn = el("button", "cell-jump-btn mono-sm", `${ref.sheet}!${ref.address}`);
+          btn.type = "button";
+          btn.addEventListener("click", () => {
+            jumpToWorkbookCell(ref.sheet, ref.address);
+          });
+          refsTd.appendChild(btn);
+        }
+      }
+      tr.appendChild(refsTd);
+      const pillTd = document.createElement("td");
+      const sevCls =
+        c.status === "FAIL" ? "sev-pill sev-pill-RED" : c.status === "WARNING" ? "sev-pill sev-pill-AMBER" : "sev-pill sev-pill-GREEN";
+      pillTd.appendChild(el("span", sevCls, c.status));
+      tr.appendChild(pillTd);
+      tbody.appendChild(tr);
+    }
+  }
+}
+
+let wasteCopyTimer: ReturnType<typeof setTimeout> | null = null;
+let wasteCopyGen = 0;
+
+function wireWastePanelEvents(): void {
+  const openBtn = document.getElementById("open-waste-btn");
+  const closeBtn = document.getElementById("close-waste-btn");
+  const panel = document.getElementById("waste-panel");
+  const exportXlsxBtn = document.getElementById("waste-export-xlsx-btn");
+  const copyMdBtn = document.getElementById("waste-copy-md-btn");
+
+  const closeWastePanel = () => {
+    wasteCopyGen++;
+    panel?.classList.add("hidden");
+    openBtn?.setAttribute("aria-expanded", "false");
+    if (wasteCopyTimer) {
+      clearTimeout(wasteCopyTimer);
+      wasteCopyTimer = null;
+      if (copyMdBtn) copyMdBtn.textContent = "Copy Waste Memo";
+    }
+  };
+  openBtn?.addEventListener("click", () => {
+    if (!panel || (!state.pdfModel && !state.xlsxModel)) return;
+    if (!panel.classList.contains("hidden")) {
+      closeWastePanel();
+      return;
+    }
+    panel.classList.remove("hidden");
+    openBtn.setAttribute("aria-expanded", "true");
+    recomputeAndRenderWastePanel();
+    panel.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  });
+  closeBtn?.addEventListener("click", closeWastePanel);
+  exportXlsxBtn?.addEventListener("click", () => {
+    if (!state.wasteReport) recomputeAndRenderWastePanel();
+    if (!state.wasteReport || state.wasteReport.overallStatus === "INCOMPLETE") return;
+    try {
+      const bytes = exportWasteEnvAuditXlsx(state.wasteReport, state.engagement);
+      const base = state.wasteReport.sourceName.replace(/[^A-Za-z0-9._-]+/g, "_").slice(0, 48);
+      triggerDownload(
+        bytes,
+        `Crossfoot_Waste_${base}.xlsx`,
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      );
+    } catch (err) {
+      showErrorBanner(`Waste .xlsx export failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  });
+  copyMdBtn?.addEventListener("click", async () => {
+    if (!state.wasteReport) recomputeAndRenderWastePanel();
+    if (!state.wasteReport || state.wasteReport.overallStatus === "INCOMPLETE") return;
+    const gen = ++wasteCopyGen;
+    const md = buildWasteEnvAuditMemoMarkdown(state.wasteReport, state.engagement)
+      .replace(/\r\n?/g, "\n")
+      .replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, "?");
+    try {
+      await navigator.clipboard.writeText(md);
+      if (gen !== wasteCopyGen || panel?.classList.contains("hidden")) return;
+      copyMdBtn.textContent = "Copied Memo ✓";
+      if (wasteCopyTimer) clearTimeout(wasteCopyTimer);
+      wasteCopyTimer = setTimeout(() => {
+        if (gen !== wasteCopyGen) return;
+        copyMdBtn.textContent = "Copy Waste Memo";
+        wasteCopyTimer = null;
+      }, 2000);
+    } catch {
+      if (gen === wasteCopyGen) {
+        showErrorBanner("Clipboard write blocked by browser — download Waste .xlsx instead.");
       }
     }
   });

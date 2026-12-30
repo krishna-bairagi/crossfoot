@@ -1105,6 +1105,17 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
             ["WEEKNUM_V83_M1", { formula: "=WEEKNUM(DATE(2027,8,19),2)" }],
             ["ISOWEEKNUM_V83_AUG", { formula: "=ISOWEEKNUM(DATE(2027,8,19))" }],
             ["TIMEVALUE_V83_1845", { formula: '=TIMEVALUE("18:45:00")' }],
+            // v8.4.0 (970 FNS -> 970/970 STRICTLY UNIQUE LIVE CALC ROWS!!): +10 Non-Duplicate Live LibreOffice Calc parity checks backing v8.4.0 LEGACY.* DateValue & Core Text handlers!
+            ["DATEVALUE_V84_ISO", { formula: '=DATEVALUE("2027-11-05")' }],
+            ["LEFT_V84_WASTE", { formula: '=LEFT("CrossfootWaste",9)' }],
+            ["RIGHT_V84_WASTE", { formula: '=RIGHT("CrossfootWaste",5)' }],
+            ["MID_V84_WASTE", { formula: '=MID("CrossfootWaste",6,4)' }],
+            ["LEN_V84_WASTE", { formula: '=LEN("CrossfootWaste")' }],
+            ["FIND_V84_WASTE", { formula: '=FIND("Waste","CrossfootWaste")' }],
+            ["SEARCH_V84_WASTE", { formula: '=SEARCH("w?ste","CrossfootWaste")' }],
+            ["SUBSTITUTE_V84_WASTE", { formula: '=SUBSTITUTE("WM-2026-WM","WM","RSG",2)' }],
+            ["REPLACE_V84_WASTE", { formula: '=REPLACE("WASTE-2025",7,4,"2027")' }],
+            ["TRIM_V84_WASTE", { formula: '=TRIM("  Tipping   Fee  ")' }],
           ],
         },
       ]);
@@ -2168,6 +2179,17 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
         959: 34, // WEEKNUM(2027-08-19, 2)
         960: 33, // ISOWEEKNUM(2027-08-19)
         961: (18 * 3600 + 45 * 60) / 86400, // TIMEVALUE("18:45:00") = 0.78125
+        // v8.4.0 (970 FNS! 960 -> 970/970 STRICTLY UNIQUE LIVE CALC ROWS!!)
+        962: 46696, // DATEVALUE("2027-11-05")
+        963: "Crossfoot", // LEFT("CrossfootWaste", 9)
+        964: "Waste", // RIGHT("CrossfootWaste", 5)
+        965: "foot", // MID("CrossfootWaste", 6, 4)
+        966: 14, // LEN("CrossfootWaste")
+        967: 10, // FIND("Waste", "CrossfootWaste")
+        968: 10, // SEARCH("w?ste", "CrossfootWaste")
+        969: "WM-2026-RSG", // SUBSTITUTE("WM-2026-WM", "WM", "RSG", 2)
+        970: "WASTE-2027", // REPLACE("WASTE-2025", 7, 4, "2027")
+        971: "Tipping Fee", // TRIM("  Tipping   Fee  ")
       };
 
       const parsedLocal = await parseXlsxBytes(rawBytes, "local.xlsx");
@@ -2223,7 +2245,7 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
         expect(existsSync(loOutPath)).toBe(true);
         const parsedLo = await parseXlsxBytes(new Uint8Array(readFileSync(loOutPath)), "lo_recalc.xlsx");
         const modelSheet = parsedLo.sheets.find((s) => s.name === "Model")!;
-        // Verify EVERY SINGLE ONE of the 960 oracle rows (B2..B961) against REAL LibreOffice Calc!
+        // Verify EVERY SINGLE ONE of the 970 oracle rows (B2..B971) against REAL LibreOffice Calc!
         for (const rowStr of Object.keys(expectedByRow)) {
           const r = Number(rowStr);
           const cell = modelSheet.cells.get(`B${r}`)!;

@@ -34,6 +34,8 @@ import {
   formatEntUnitMoney,
   formatProMoney,
   formatProUnitMoney,
+  formatWasteMoney,
+  formatWasteUnitMoney,
   type BinderAuditReport,
   type CovenantComplianceReport,
   type CrossfootReport,
@@ -90,6 +92,7 @@ import {
   type MarketplaceAuditReport,
   type EntAuditReport,
   type ProAuditReport,
+  type WasteAuditReport,
   type SaasCohortAuditReport,
   type EngagementMetadata,
   type ForensicAuditReport,
@@ -9059,5 +9062,176 @@ export function exportStaffingConsultingAuditXlsx(
   return buildCleanXlsxBytes([
     { name: "_Crossfoot_Pro_Audit", rows: auditRows },
     { name: "_Crossfoot_Pro_Sched", rows: schedRows },
+  ]);
+}
+
+/**
+ * v8.4.0: Export Institutional Waste Management, Environmental Services & Circular Recycling Audit Workbook!
+ * Two-tab binary .xlsx with live `=COUNTIF` audit summary + 44-column institutional schedule + formula-injection neutralization.
+ */
+export function exportWasteEnvAuditXlsx(
+  report: WasteAuditReport,
+  engagement?: EngagementMetadata,
+): Uint8Array {
+  const clip = (s: string) => s.replace(/[\x00-\x08\x0b-\x0c\x0e-\x1f\x7f-\x9f]/g, " ").slice(0, 32000);
+  const safeText = (s: string) => {
+    const c = clip(s);
+    return /^[=+\-@\t\r\n]/.test(c) || /^[=+\-@]/.test(c.trimStart()) ? `'${c}` : c;
+  };
+  const fmtVal = (v: number | string, u: WasteAuditReport["checks"][number]["unit"], ccy: string): string => {
+    if (typeof v === "string") return safeText(v);
+    if (u === "PERCENT") return `${(v * 100).toFixed(2)}%`;
+    if (u === "YEARS") return `${v.toFixed(1)} yrs`;
+    if (u === "VOLUME") return Math.round(v).toLocaleString("en-US");
+    if (u === "UNIT_MONEY") return formatWasteUnitMoney(v, ccy);
+    return formatWasteMoney(v, ccy);
+  };
+
+  const checkRows: SimpleSheetInput["rows"] = report.checks.map((c) => [
+    c.id,
+    c.accountKey,
+    safeText(c.period ?? "—"),
+    safeText(c.label),
+    safeText(fmtVal(c.expected, c.unit, c.currency)),
+    safeText(fmtVal(c.actual, c.unit, c.currency)),
+    c.status,
+    safeText(c.refs.map((r) => `${r.sheet}!${r.address}`).join(", ") || "—"),
+    safeText(c.detail),
+  ]);
+
+  const metaRows: SimpleSheetInput["rows"] = [
+    ["Crossfoot Waste Management, Environmental Services & Circular Recycling Audit Report", `v${CROSSFOOT_VERSION}`],
+    ["Operator / Client", safeText(engagement?.clientName ?? report.sourceName)],
+    ...(engagement?.engagementPeriod ? [["Engagement Period", safeText(engagement.engagementPeriod)]] : []),
+    ...(engagement?.preparedBy ? [["Prepared By", safeText(engagement.preparedBy)]] : []),
+    ...(engagement?.reviewer ? [["Reviewer", safeText(engagement.reviewer)]] : []),
+    ["Standard", report.metrics.standardLabel],
+    ["Overall Status", report.overallStatus],
+    ["Currency", safeText(report.currency)],
+  ];
+  const firstCheckRow = metaRows.length + 6;
+  const lastCheckRow = Math.max(firstCheckRow, firstCheckRow + checkRows.length - 1);
+
+  const auditRows: SimpleSheetInput["rows"] = [
+    ...metaRows,
+    ["Pass Checks", { formula: `=COUNTIF(G${firstCheckRow}:G${lastCheckRow},"PASS")`, value: report.passCount }],
+    ["Warning Checks", { formula: `=COUNTIF(G${firstCheckRow}:G${lastCheckRow},"WARNING")`, value: report.warningCount }],
+    ["Fail Checks", { formula: `=COUNTIF(G${firstCheckRow}:G${lastCheckRow},"FAIL")`, value: report.failCount }],
+    [],
+    ["ID", "AccountKey", "Period", "Check", "Expected", "Actual", "Status", "Cells", "Detail"],
+    ...checkRows,
+    ...(report.warnings.length > 0 ? [[], ["Warnings"], ...report.warnings.map((w) => [safeText(w)])] : []),
+  ];
+
+  const numCell = (v: number | undefined, ccy: string): SimpleCellInput | string =>
+    v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: ccy === "JPY" || ccy === "KRW" ? 8 : 5 } : "—";
+  const neutralDecCell = (v: number | undefined): SimpleCellInput | string =>
+    v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: 5 } : "—";
+  const intCell = (v: number | undefined): SimpleCellInput | string =>
+    v !== undefined && Number.isFinite(v) ? { value: Math.round(v), styleIdx: 8 } : "—";
+  const pctCell = (v: number | undefined): SimpleCellInput | string =>
+    v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: 4 } : "—";
+
+  const schedRows: SimpleSheetInput["rows"] = [
+    ["Crossfoot Waste Management, Environmental Services & Circular Recycling Schedule", `v${CROSSFOOT_VERSION}`],
+    ["Source", safeText(report.sourceName)],
+    [],
+    [
+      "Sheet",
+      "Period",
+      "Currency",
+      "Months",
+      "Core Price %",
+      "Internal Volume %",
+      "Organic Growth %",
+      "Acquisitions %",
+      "Commodity / Fuel %",
+      "FX Growth %",
+      "Reported Growth %",
+      "Landfill Tons",
+      "Tipping Fee / Ton",
+      "Landfill Revenue",
+      "Collection Routes",
+      "Rev / Route",
+      "Collection Revenue",
+      "Transfer Revenue",
+      "Recycled Tons",
+      "Recycling Price / Ton",
+      "Recycling Revenue",
+      "Env Services Revenue",
+      "Other Waste Revenue",
+      "Total Revenue",
+      "Internalized Tons",
+      "Collected Tons",
+      "Internalization %",
+      "Remaining Airspace",
+      "Airspace Life (yrs)",
+      "Beg Closure Liab",
+      "Closure Accretion",
+      "Closure Additions",
+      "Closure Cash Spend",
+      "End Closure Liab",
+      "Operating Costs",
+      "Gross Profit",
+      "Gross Margin %",
+      "Adj EBITDA",
+      "EBITDA Margin %",
+      "OCF",
+      "CapEx",
+      "FCF",
+      "FCF Conversion %",
+      "Money Tol",
+    ],
+    ...report.schedule.map((s) => [
+      safeText(s.sheet),
+      safeText(s.period),
+      safeText(s.currency),
+      intCell(s.monthsInPeriod),
+      pctCell(s.corePricePct),
+      pctCell(s.internalVolumePct),
+      pctCell(s.organicGrowthPct),
+      pctCell(s.acquisitionsPct),
+      pctCell(s.commodityFuelPct),
+      pctCell(s.fxGrowthPct),
+      pctCell(s.reportedGrowthPct),
+      intCell(s.landfillTons),
+      neutralDecCell(s.tippingFeePerTon),
+      numCell(s.landfillRevenue, s.currency),
+      intCell(s.collectionRoutes),
+      numCell(s.revPerRoute, s.currency),
+      numCell(s.collectionRevenue, s.currency),
+      numCell(s.transferRevenue, s.currency),
+      intCell(s.recycledTons),
+      neutralDecCell(s.recyclingCommodityPrice),
+      numCell(s.recyclingRevenue, s.currency),
+      numCell(s.envServicesRevenue, s.currency),
+      numCell(s.otherWasteRevenue, s.currency),
+      numCell(s.totalRevenue, s.currency),
+      intCell(s.internalizedTons),
+      intCell(s.totalCollectedTons),
+      pctCell(s.internalizationRatePct),
+      intCell(s.remainingAirspace),
+      neutralDecCell(s.remainingAirspaceYears),
+      numCell(s.begClosureLiab, s.currency),
+      numCell(s.closureAccretion, s.currency),
+      numCell(s.closureAdditions, s.currency),
+      numCell(s.closureCashSpend, s.currency),
+      numCell(s.endClosureLiab, s.currency),
+      numCell(s.operatingCosts, s.currency),
+      numCell(s.grossProfit, s.currency),
+      pctCell(s.grossMarginPct),
+      numCell(s.adjEbitda, s.currency),
+      pctCell(s.ebitdaMarginPct),
+      numCell(s.ocf, s.currency),
+      numCell(s.capex, s.currency),
+      numCell(s.fcf, s.currency),
+      pctCell(s.fcfConversionPct),
+      neutralDecCell(s.moneyTol),
+    ]),
+  ];
+
+  return buildCleanXlsxBytes([
+    { name: "_Crossfoot_Waste_Audit", rows: auditRows },
+    { name: "_Crossfoot_Waste_Sched", rows: schedRows },
   ]);
 }

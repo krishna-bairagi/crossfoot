@@ -1,7 +1,7 @@
 /**
- * Crossfoot v8.3.0 — 61-Pillar Institutional M&A / QoE & Investment Committee (IC) Deal-Room Diligence Suite!
+ * Crossfoot v8.4.0 — 62-Pillar Institutional M&A / QoE & Investment Committee (IC) Deal-Room Diligence Suite!
  *
- * Orchestrates ALL 61 deterministic Crossfoot financial verification engines in a single zero-upload pass (weights sum = 100%: 39×2% + 22×1% = 100% EXACT!).
+ * Orchestrates ALL 62 deterministic Crossfoot financial verification engines in a single zero-upload pass (weights sum = 100%: 38×2% + 24×1% = 100% EXACT!).
  *  1. Excel Formula AST & Structural Integrity Audit (2%)
  *  2. 3-Statement Integrated Model Audit (2%)
  *  3. Institutional DCF, Enterprise Value Bridge & Multiples Valuation Audit (2%)
@@ -129,6 +129,7 @@ import { runChemRefiningAudit, type ChemAuditReport } from "./chemRefiningAudit.
 import { runMarketplaceGigAudit, type MarketplaceAuditReport } from "./marketplaceGigAudit.ts";
 import { runSportsEntertainmentAudit, formatEntUnitMoney, type EntAuditReport } from "./sportsEntertainmentAudit.ts";
 import { runStaffingConsultingAudit, formatProUnitMoney, type ProAuditReport } from "./staffingConsultingAudit.ts";
+import { runWasteEnvAudit, formatWasteUnitMoney, type WasteAuditReport } from "./wasteEnvAudit.ts";
 
 export type DiligencePillarId =
   | "EXCEL_AST"
@@ -185,6 +186,7 @@ export type DiligencePillarId =
   | "MARKETPLACE_GIG_ECON"
   | "SPORTS_ENTERTAINMENT_VENUE"
   | "STAFFING_CONSULTING_PRO"
+  | "WASTE_ENV_CIRCULAR"
   | "FX_TRANSLATION"
   | "SAAS_COHORT"
   | "CAP_TABLE"
@@ -292,6 +294,7 @@ export interface DealRoomDiligenceReport {
   marketplaceAudit?: MarketplaceAuditReport;
   entertainmentAudit?: EntAuditReport;
   consultingAudit?: ProAuditReport;
+  wasteAudit?: WasteAuditReport;
   fx?: FxTranslationAuditReport;
   saas?: SaasCohortAuditReport;
   capTable?: CapTableAuditReport;
@@ -4171,7 +4174,7 @@ export function runExecutiveDiligenceSuite(
       name: "FERC / ASC 980 Utilities & Power",
       status: utilityAudit.overallStatus,
       score: utilScore,
-      weight: 2,
+      weight: 1,
       passCount: utilityAudit.passCount,
       warningCount: utilityAudit.warningCount,
       failCount: utilityAudit.failCount,
@@ -4199,7 +4202,7 @@ export function runExecutiveDiligenceSuite(
       name: "FERC / ASC 980 Utilities & Power",
       status: "NOT_APPLICABLE",
       score: null,
-      weight: 2,
+      weight: 1,
       passCount: 0,
       warningCount: 0,
       failCount: 0,
@@ -5861,7 +5864,115 @@ export function runExecutiveDiligenceSuite(
     });
   }
 
-  // ── Pillar 55: Multi-Currency ASC 830 FX & Constant-Currency Audit (Weight 1 — 39×2% + 22×1% = 100%) ──
+  // ── Pillar 55: Institutional Waste Management, Environmental Services & Circular Recycling (Weight 1 — v8.4.0; 38×2% + 24×1% = 100%) ──
+  const wasteAudit = runWasteEnvAudit(input, { materiality: safeMateriality });
+  if (wasteAudit.overallStatus !== "INCOMPLETE") {
+    for (const w of wasteAudit.warnings) addWarning(w);
+    const wFails = wasteAudit.checks.filter((c) => c.status === "FAIL");
+    const wSchedByKey = new Map(wasteAudit.schedule.map((s) => [`${s.sheet}|${s.period}`, s]));
+    // RT74-08: Exact numeric-substitution cascade dedup — never suppress independent breaks & catch Total Revenue -> GP/GM/EBITDA cascades!
+    const isCascadingWasteDerived = (c: (typeof wFails)[number]): boolean => {
+      const sched = wSchedByKey.get(`${c.sheet}|${c.period}`);
+      if (c.accountKey === "WASTE_REPORTED_GROWTH_PROOF" && sched && typeof c.actual === "number") {
+        const orgFail = wFails.find((o) => o.sheet === c.sheet && o.period === c.period && o.accountKey === "WASTE_ORGANIC_GROWTH_PROOF");
+        if (orgFail && typeof orgFail.expected === "number") {
+          const impRep = orgFail.expected + (sched.acquisitionsPct ?? 0) + (sched.commodityFuelPct ?? 0) + (sched.fxGrowthPct ?? 0);
+          if (Math.abs(c.actual - impRep) <= 0.003) return true;
+        }
+      }
+      if (c.accountKey === "WASTE_REV_MIX_PROOF" && sched && typeof c.actual === "number" && typeof c.expected === "number") {
+        const subFails = wFails.filter(
+          (o) =>
+            o.sheet === c.sheet &&
+            o.period === c.period &&
+            (o.accountKey === "WASTE_LANDFILL_REV_PROOF" || o.accountKey === "WASTE_ROUTE_REV_PROOF" || o.accountKey === "WASTE_RECYCLING_REV_PROOF") &&
+            typeof o.expected === "number" &&
+            typeof o.actual === "number",
+        );
+        if (subFails.length > 0) {
+          const adjustedSum = c.expected + subFails.reduce((acc, o) => acc + ((o.expected as number) - (o.actual as number)), 0);
+          if (Math.abs(c.actual - adjustedSum) <= Math.max(sched.moneyTol, 0.005 * Math.abs(adjustedSum))) return true;
+        }
+      }
+      if (c.accountKey === "WASTE_CLOSURE_CARRYFORWARD_PROOF" && sched && typeof c.actual === "number") {
+        const rfFail = wFails.find(
+          (o) => o.sheet === c.sheet && o.accountKey === "WASTE_CLOSURE_ROLLFORWARD_PROOF" && c.label.includes(`(${o.period} ->`),
+        );
+        if (rfFail && typeof rfFail.expected === "number") {
+          if (Math.abs(c.actual - rfFail.expected) <= Math.max(sched.moneyTol, 0.005 * Math.abs(rfFail.expected))) return true;
+        }
+      }
+      const mixFail = wFails.find((o) => o.sheet === c.sheet && o.period === c.period && o.accountKey === "WASTE_REV_MIX_PROOF");
+      if (mixFail && typeof mixFail.expected === "number" && mixFail.expected > 0 && sched && typeof c.actual === "number") {
+        const impRev = mixFail.expected;
+        if (c.accountKey === "WASTE_GROSS_PROFIT_PROOF" && sched.operatingCosts !== undefined) {
+          const impGp = impRev - Math.abs(sched.operatingCosts);
+          if (Math.abs(c.actual - impGp) <= Math.max(sched.moneyTol, 0.005 * Math.abs(impGp))) return true;
+        } else if (c.accountKey === "WASTE_GROSS_MARGIN_PROOF" && sched.grossProfit !== undefined) {
+          if (Math.abs(c.actual - sched.grossProfit / impRev) <= 0.005) return true;
+        } else if (c.accountKey === "WASTE_EBITDA_MARGIN_PROOF" && sched.adjEbitda !== undefined) {
+          if (Math.abs(c.actual - sched.adjEbitda / impRev) <= 0.005) return true;
+        }
+      }
+      if (c.accountKey === "WASTE_GROSS_MARGIN_PROOF") {
+        const gpFail = wFails.find((o) => o.sheet === c.sheet && o.period === c.period && o.accountKey === "WASTE_GROSS_PROFIT_PROOF");
+        if (gpFail && typeof gpFail.expected === "number" && sched?.totalRevenue && sched.totalRevenue > 0 && typeof c.actual === "number") {
+          if (Math.abs(c.actual - gpFail.expected / sched.totalRevenue) <= 0.005) return true;
+        }
+      }
+      if (c.accountKey === "WASTE_FCF_CONV_PROOF") {
+        const fcfFail = wFails.find((o) => o.sheet === c.sheet && o.period === c.period && o.accountKey === "WASTE_FCF_PROOF");
+        if (fcfFail && typeof fcfFail.expected === "number" && sched?.adjEbitda && sched.adjEbitda > 0 && typeof c.actual === "number") {
+          if (Math.abs(c.actual - fcfFail.expected / sched.adjEbitda) <= 0.005) return true;
+        }
+      }
+      return false;
+    };
+    const wIndepFails = wFails.filter((c) => !isCascadingWasteDerived(c)).length;
+    const wDerivedFails = wFails.length - wIndepFails;
+    const wScore = Math.max(0, Math.round(100 - wIndepFails * 25 - wDerivedFails * 8 - wasteAudit.warningCount * 8));
+    const wTags: string[] = [];
+    if (wasteAudit.metrics.latestCorePricePct !== undefined) wTags.push(`Price ${(wasteAudit.metrics.latestCorePricePct * 100).toFixed(1)}%`);
+    if (wasteAudit.metrics.latestTippingFee !== undefined) {
+      const tCcy = wasteAudit.metrics.latestTippingFeeCurrency ?? wasteAudit.currency;
+      wTags.push(`Tip ${formatWasteUnitMoney(wasteAudit.metrics.latestTippingFee, tCcy)}/t`);
+    }
+    if (wasteAudit.metrics.latestInternalizationPct !== undefined) wTags.push(`Int ${(wasteAudit.metrics.latestInternalizationPct * 100).toFixed(1)}%`);
+    if (wasteAudit.metrics.latestEbitdaMarginPct !== undefined) wTags.push(`EBITDA ${(wasteAudit.metrics.latestEbitdaMarginPct * 100).toFixed(1)}%`);
+    pillars.push({
+      id: "WASTE_ENV_CIRCULAR",
+      name: "Waste, Landfills & Recycling",
+      status: wasteAudit.overallStatus,
+      score: wScore,
+      weight: 1,
+      passCount: wasteAudit.passCount,
+      warningCount: wasteAudit.warningCount,
+      failCount: wasteAudit.failCount,
+      headline: `${wasteAudit.metrics.standardLabel} (${wasteAudit.metrics.periodCount} periods${wTags.length > 0 ? ` · ${wTags.join(" · ")}` : ""}): ${wasteAudit.passCount} Pass · ${wasteAudit.warningCount} Warn · ${wasteAudit.failCount} Fail`,
+    });
+    for (const c of wasteAudit.checks) {
+      if (c.status === "FAIL") {
+        const isDerived = isCascadingWasteDerived(c);
+        pushFlag("WASTE_ENV_CIRCULAR", "Waste, Landfills & Recycling", isDerived ? "HIGH" : "CRITICAL", "RED", c.label, c.detail, c.refs);
+      } else if (c.status === "WARNING") {
+        pushFlag("WASTE_ENV_CIRCULAR", "Waste, Landfills & Recycling", "MEDIUM", "AMBER", c.label, c.detail, c.refs);
+      }
+    }
+  } else {
+    pillars.push({
+      id: "WASTE_ENV_CIRCULAR",
+      name: "Waste, Landfills & Recycling",
+      status: "NOT_APPLICABLE",
+      score: null,
+      weight: 1,
+      passCount: 0,
+      warningCount: 0,
+      failCount: 0,
+      headline: "No Waste Management, Landfill Tipping/Airspace, Internalization, Recycling Commodity or Closure ARO schedule detected.",
+    });
+  }
+
+  // ── Pillar 56: Multi-Currency ASC 830 FX & Constant-Currency Audit (Weight 1 — 38×2% + 24×1% = 100%) ──
   const fxMat =
     safeMateriality !== undefined
       ? safeMateriality
@@ -6296,6 +6407,7 @@ export function runExecutiveDiligenceSuite(
     marketplaceAudit,
     entertainmentAudit,
     consultingAudit,
+    wasteAudit,
     fx,
     saas,
     capTable,
@@ -6336,7 +6448,7 @@ export function buildDealRoomMemoMarkdown(
   lines.push(``);
 
   lines.push(
-    `## 61-Pillar Diligence Scorecard`,
+    `## 62-Pillar Diligence Scorecard`,
     ``,
     `| Pillar | Status | Score | Weight | Pass | Warn | Fail | Summary |`,
     `| --- | :---: | ---: | ---: | ---: | ---: | ---: | --- |`,
