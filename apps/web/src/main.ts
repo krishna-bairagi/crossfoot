@@ -58,6 +58,7 @@ import {
   buildSaleLeasebackAuditMemoMarkdown,
   buildInsuranceAuditMemoMarkdown,
   buildFundNavAuditMemoMarkdown,
+  buildExtractiveAuditMemoMarkdown,
   buildSaasAuditMemoMarkdown,
   buildSignOffLedgerCsv,
   buildValuationMemoMarkdown,
@@ -117,6 +118,7 @@ import {
   runSaleLeasebackAudit,
   runInsuranceAudit,
   runFundNavAudit,
+  runExtractiveAudit,
   runSaasCohortAudit,
   runThreeStatementModelAudit,
   runValuationAudit,
@@ -168,6 +170,7 @@ import {
   type SlbAuditReport,
   type InsuranceAuditReport,
   type FundNavAuditReport,
+  type ExtractiveAuditReport,
   type ReviewerSignOff,
   type RoundingMode,
   type SaasCohortAuditReport,
@@ -221,6 +224,7 @@ import {
   exportSaleLeasebackAuditXlsx,
   exportInsuranceAuditXlsx,
   exportFundNavAuditXlsx,
+  exportExtractiveAuditXlsx,
   exportSaasCohortAuditXlsx,
   exportSensitivityXlsx,
   exportSurgicalAuditedXlsx,
@@ -363,6 +367,7 @@ interface StudioState {
   slbReport: SlbAuditReport | null;
   insuranceReport: InsuranceAuditReport | null;
   fundNavReport: FundNavAuditReport | null;
+  extractiveReport: ExtractiveAuditReport | null;
   dealRoomReport: DealRoomDiligenceReport | null;
   activeExcelRiskKind: string | null;
   excelRiskCursor: number;
@@ -448,6 +453,7 @@ const state: StudioState = {
   slbReport: null,
   insuranceReport: null,
   fundNavReport: null,
+  extractiveReport: null,
   dealRoomReport: null,
   activeExcelRiskKind: null,
   excelRiskCursor: 0,
@@ -1721,6 +1727,12 @@ function recomputeReportAndRender(): void {
     recomputeAndRenderFundNavPanel();
   } else {
     state.fundNavReport = null;
+  }
+  const extPanel = document.getElementById("extractive-panel");
+  if (extPanel && !extPanel.classList.contains("hidden")) {
+    recomputeAndRenderExtractivePanel();
+  } else {
+    state.extractiveReport = null;
   }
   const drPanel = document.getElementById("dealroom-panel");
   if (drPanel && !drPanel.classList.contains("hidden")) {
@@ -4488,6 +4500,7 @@ function wireEvents(): void {
   wireSlbPanelEvents();
   wireInsurancePanelEvents();
   wireFundNavPanelEvents();
+  wireExtractivePanelEvents();
   wireDealRoomPanelEvents();
   wireManualSnipDrag();
 }
@@ -4535,6 +4548,7 @@ function resetSensitivityAndRiskUi(): void {
   state.slbReport = null;
   state.insuranceReport = null;
   state.fundNavReport = null;
+  state.extractiveReport = null;
   state.dealRoomReport = null;
   lastSensWorkbookFileName = "";
   const sensPanel = document.getElementById("sensitivity-panel");
@@ -4757,6 +4771,21 @@ function resetSensitivityAndRiskUi(): void {
   if (fundGrid) clearChildren(fundGrid);
   const fundTbody = document.getElementById("fundnav-checks-tbody");
   if (fundTbody) clearChildren(fundTbody);
+  document.getElementById("extractive-panel")?.classList.add("hidden");
+  document.getElementById("open-extractive-btn")?.setAttribute("aria-expanded", "false");
+  const extSummary = document.getElementById("extractive-summary");
+  if (extSummary) extSummary.textContent = "";
+  const extExpBtn = document.getElementById("extractive-export-xlsx-btn") as HTMLButtonElement | null;
+  if (extExpBtn) extExpBtn.disabled = true;
+  const extCopyBtn = document.getElementById("extractive-copy-md-btn") as HTMLButtonElement | null;
+  if (extCopyBtn) {
+    extCopyBtn.disabled = true;
+    extCopyBtn.textContent = "Copy Reserves Memo";
+  }
+  const extGrid = document.getElementById("extractive-summary-grid");
+  if (extGrid) clearChildren(extGrid);
+  const extTbody = document.getElementById("extractive-checks-tbody");
+  if (extTbody) clearChildren(extTbody);
   document.getElementById("dealroom-panel")?.classList.add("hidden");
   document.getElementById("open-dealroom-btn")?.setAttribute("aria-expanded", "false");
   clearSensitivityOutputsDom();
@@ -13747,6 +13776,264 @@ function wireFundNavPanelEvents(): void {
       }, 2000);
     } catch {
       showErrorBanner("Clipboard write blocked by browser — download Fund NAV .xlsx instead.");
+    }
+  });
+}
+
+// ── v6.2.0: Interactive ASC 932 / SEC Reg S-X 4-10 Oil, Gas & Mining Reserves, DD&A & SMOG Panel ──
+function recomputeAndRenderExtractivePanel(): void {
+  if (!state.xlsxModel && !state.pdfModel) {
+    state.extractiveReport = null;
+    const summaryEl = document.getElementById("extractive-summary");
+    if (summaryEl) summaryEl.textContent = "";
+    const gridEl = document.getElementById("extractive-summary-grid");
+    if (gridEl) clearChildren(gridEl);
+    const tbody = document.getElementById("extractive-checks-tbody");
+    if (tbody) clearChildren(tbody);
+    const expBtn = document.getElementById("extractive-export-xlsx-btn") as HTMLButtonElement | null;
+    if (expBtn) expBtn.disabled = true;
+    const copyBtn = document.getElementById("extractive-copy-md-btn") as HTMLButtonElement | null;
+    if (copyBtn) copyBtn.disabled = true;
+    return;
+  }
+  const matDollars = Number(state.materialityMicro) / Number(DECIMAL_SCALE);
+  const report = runExtractiveAudit(
+    { pdfModel: state.pdfModel ?? undefined, xlsxModel: state.xlsxModel ?? undefined },
+    { materiality: matDollars },
+  );
+  state.extractiveReport = report;
+  renderExtractivePanel(report);
+}
+
+function renderExtractivePanel(report: ExtractiveAuditReport): void {
+  const summaryEl = document.getElementById("extractive-summary");
+  const gridEl = document.getElementById("extractive-summary-grid");
+  const tbody = document.getElementById("extractive-checks-tbody");
+  const expBtn = document.getElementById("extractive-export-xlsx-btn") as HTMLButtonElement | null;
+  const copyBtn = document.getElementById("extractive-copy-md-btn") as HTMLButtonElement | null;
+  const isEmpty = report.overallStatus === "INCOMPLETE";
+  if (expBtn) expBtn.disabled = isEmpty;
+  if (copyBtn) copyBtn.disabled = isEmpty;
+
+  if (summaryEl) {
+    summaryEl.textContent = `${report.currency} · ${report.volumeUnit} · ${report.overallStatus} · ${report.metrics.standardLabel} · ${report.passCount} Pass · ${report.warningCount} Warn · ${report.failCount} Fail`;
+  }
+
+  if (gridEl) {
+    clearChildren(gridEl);
+    const symFor = (ccy?: string) => {
+      const c = (ccy ?? report.currency).toUpperCase();
+      return c === "USD" ? "$" : c === "EUR" ? "€" : c === "GBP" ? "£" : c === "CAD" ? "C$" : c === "AUD" ? "A$" : `${c} `;
+    };
+    const fmtM = (v?: number, ccy?: string) => {
+      if (v === undefined) return "—";
+      const sym = symFor(ccy);
+      const abs = Math.abs(v);
+      if (abs < 0.005) return `${sym}0.00`;
+      const sign = v < 0 ? "-" : "";
+      if (abs >= 1e9) return `${sign}${sym}${(abs / 1e9).toFixed(2)}B`;
+      if (abs >= 1e6) return `${sign}${sym}${(abs / 1e6).toFixed(2)}M`;
+      return `${sign}${sym}${abs.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+    };
+
+    const m = report.metrics;
+    const cards: Array<{ name: string; status: string; badge: string; lines: string[] }> = [];
+    const evalErrKeys = new Set(
+      report.checks.filter((c) => c.kind === "EXT_EVAL_ERROR" && c.accountKey).map((c) => c.accountKey!),
+    );
+
+    if (evalErrKeys.size > 0) {
+      const cnt = report.checks.filter((c) => c.kind === "EXT_EVAL_ERROR").length;
+      cards.push({
+        name: "Formula Evaluation Errors",
+        status: "BREACH",
+        badge: "BREAK",
+        lines: [`${cnt} cell(s) evaluated to Excel error — sign-off halted.`],
+      });
+    }
+
+    const resChecks = report.checks.filter(
+      (c) =>
+        c.kind === "EXT_RESERVE_ROLLFORWARD_PROOF" ||
+        c.accountKey === "EXT_LOW_RRR_WATCH" ||
+        c.accountKey === "EXT_HIGH_PUD_WATCH" ||
+        c.accountKey === "EXT_SHORT_RESERVE_LIFE_WATCH",
+    );
+    const resErr = ["BEG_PROVED_ERR", "REVISIONS_ERR", "EXTENSIONS_ERR", "IMPROVED_REC_ERR", "PURCHASES_ERR", "SALES_ERR", "PRODUCTION_ERR", "END_PROVED_ERR", "PROVED_DEV_ERR", "PROVED_UNDEV_ERR"].some((k) =>
+      evalErrKeys.has(k),
+    );
+    if (resChecks.length > 0 || resErr || m.latestEndProvedReserves !== undefined) {
+      const hasFail = resErr || resChecks.some((c) => c.status === "FAIL");
+      const hasWarn = !hasFail && resChecks.some((c) => c.status === "WARNING");
+      cards.push({
+        name: "Proved Reserves & R/P Life (ASC 932)",
+        status: hasFail ? "BREACH" : hasWarn ? "AMBIGUOUS_ROUNDING" : "PASS",
+        badge: hasFail ? "BREAK" : hasWarn ? "REVIEW" : "TIED",
+        lines: [
+          `Ending Proved: ${m.latestEndProvedReserves !== undefined ? `${m.latestEndProvedReserves.toFixed(2)} ${report.volumeUnit}` : "—"}`,
+          `R/P Life / RRR: ${m.latestReserveLifeYears !== undefined ? `${m.latestReserveLifeYears.toFixed(1)} yrs` : "—"} / ${m.latestRrrPct !== undefined ? `${(m.latestRrrPct * 100).toFixed(1)}%` : "—"}`,
+        ],
+      });
+    }
+
+    const smogChecks = report.checks.filter(
+      (c) => c.kind === "EXT_SMOG_PV10_PROOF" || c.kind === "EXT_DDA_UOP_PROOF",
+    );
+    const smogErr = ["PRODUCTION_ERR", "END_PROVED_ERR", "PROVED_DEV_ERR", "DEPLETABLE_POOL_ERR", "DDA_RATE_ERR", "DDA_EXPENSE_ERR", "FUT_INFLOWS_ERR", "FUT_PROD_COSTS_ERR", "FUT_DEV_COSTS_ERR", "FUT_PROD_DEV_COSTS_ERR", "FUT_PRETAX_NCF_ERR", "FUT_TAXES_ERR", "FUT_AFTERTAX_NCF_ERR", "DISCOUNT_10PCT_ERR", "SMOG_ERR", "PV10_ERR", "PV10_TAX_DISC_ERR", "BEG_SMOG_ERR"].some((k) =>
+      evalErrKeys.has(k),
+    );
+    if (smogChecks.length > 0 || smogErr || m.latestSmogAfterTax !== undefined) {
+      const hasFail = smogErr || smogChecks.some((c) => c.status === "FAIL");
+      cards.push({
+        name: "SMOG / PV-10 & UOP DD&A",
+        status: hasFail ? "BREACH" : "PASS",
+        badge: hasFail ? "BREAK" : "TIED",
+        lines: [
+          `After-Tax SMOG: ${fmtM(m.latestSmogAfterTax, m.latestSmogCurrency)}`,
+          `SMOG & DD&A Proofs: ${smogChecks.length}`,
+        ],
+      });
+    }
+
+    const ceilChecks = report.checks.filter(
+      (c) => c.kind === "EXT_CEILING_TEST_PROOF" || c.accountKey === "EXT_CEILING_COMPRESSION_WATCH",
+    );
+    const ceilErr = ["UNEVAL_PROPS_ERR", "CEILING_TAX_ERR", "CEILING_LIMIT_ERR", "NET_CAP_PROPS_ERR", "CEILING_CUSHION_ERR", "CEILING_IMPAIRMENT_ERR", "SMOG_ERR", "PV10_ERR"].some((k) =>
+      evalErrKeys.has(k),
+    );
+    if (ceilChecks.length > 0 || ceilErr || m.latestCeilingCushion !== undefined) {
+      const hasFail = ceilErr || ceilChecks.some((c) => c.status === "FAIL");
+      const hasWarn = !hasFail && ceilChecks.some((c) => c.status === "WARNING");
+      cards.push({
+        name: "SEC 4-10 Full-Cost Ceiling Test",
+        status: hasFail ? "BREACH" : hasWarn ? "AMBIGUOUS_ROUNDING" : "PASS",
+        badge: hasFail ? "BREAK" : hasWarn ? "REVIEW" : "TIED",
+        lines: [
+          `Ceiling Cushion: ${fmtM(m.latestCeilingCushion, m.latestCeilingCurrency ?? m.latestSmogCurrency)}`,
+          `Ceiling Checks: ${ceilChecks.length}`,
+        ],
+      });
+    }
+
+    for (const card of cards) {
+      const elCard = el("div", `cov-card cov-${card.status}`);
+      const head = el("div", "cov-card-head");
+      head.appendChild(el("span", "cov-name", card.name));
+      const badgeCls =
+        card.status === "BREACH"
+          ? "sev-pill sev-pill-RED"
+          : card.status === "AMBIGUOUS_ROUNDING"
+            ? "sev-pill sev-pill-AMBER"
+            : "sev-pill sev-pill-GREEN";
+      head.appendChild(el("span", badgeCls, card.badge));
+      elCard.appendChild(head);
+      for (const line of card.lines) elCard.appendChild(el("div", "cov-detail mono-sm", line));
+      gridEl.appendChild(elCard);
+    }
+    for (const w of report.warnings) {
+      gridEl.appendChild(el("div", "rollover-item", `⚠ ${w}`));
+    }
+  }
+
+  if (tbody) {
+    clearChildren(tbody);
+    if (report.checks.length === 0) {
+      const tr = el("tr");
+      const td = el("td", "mono-sm", "No ASC 932 / SEC Reg S-X 4-10 proved reserve, DD&A, SMOG, or ceiling test checks triggered.");
+      td.colSpan = 6;
+      tr.appendChild(td);
+      tbody.appendChild(tr);
+      return;
+    }
+    for (const c of report.checks) {
+      const tr = el("tr");
+      tr.appendChild(el("td", "mono-sm", c.id));
+      const tdTitle = el("td");
+      tdTitle.appendChild(el("div", "strong", c.title));
+      tdTitle.appendChild(el("div", "mono-sm muted", c.detail));
+      tr.appendChild(tdTitle);
+      tr.appendChild(el("td", "mono-sm", c.formattedExpected ?? "—"));
+      tr.appendChild(el("td", "mono-sm", c.formattedActual ?? "—"));
+      const tdRefs = el("td", "mono-sm");
+      if (c.refs.length === 0) {
+        tdRefs.textContent = "—";
+      } else {
+        for (const r of c.refs) {
+          const btn = el("button", "mini-btn", `${r.sheet}!${r.address}`);
+          btn.type = "button";
+          btn.addEventListener("click", () => jumpToWorkbookCell(r.sheet, r.address));
+          tdRefs.appendChild(btn);
+        }
+      }
+      tr.appendChild(tdRefs);
+      const tdStatus = el("td");
+      const pillCls =
+        c.status === "FAIL"
+          ? "sev-pill sev-pill-RED"
+          : c.status === "WARNING"
+            ? "sev-pill sev-pill-AMBER"
+            : "sev-pill sev-pill-GREEN";
+      tdStatus.appendChild(el("span", pillCls, c.status));
+      tr.appendChild(tdStatus);
+      tbody.appendChild(tr);
+    }
+  }
+}
+
+function wireExtractivePanelEvents(): void {
+  const openBtn = document.getElementById("open-extractive-btn");
+  const closeBtn = document.getElementById("close-extractive-btn");
+  const panel = document.getElementById("extractive-panel");
+  const exportXlsxBtn = document.getElementById("extractive-export-xlsx-btn");
+  const copyMdBtn = document.getElementById("extractive-copy-md-btn");
+  let copyTimer: ReturnType<typeof setTimeout> | null = null;
+
+  openBtn?.addEventListener("click", () => {
+    if (!panel || (!state.pdfModel && !state.xlsxModel)) return;
+    if (!panel.classList.contains("hidden")) {
+      panel.classList.add("hidden");
+      openBtn.setAttribute("aria-expanded", "false");
+      return;
+    }
+    panel.classList.remove("hidden");
+    openBtn.setAttribute("aria-expanded", "true");
+    recomputeAndRenderExtractivePanel();
+    panel.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  });
+  closeBtn?.addEventListener("click", () => {
+    panel?.classList.add("hidden");
+    openBtn?.setAttribute("aria-expanded", "false");
+  });
+  exportXlsxBtn?.addEventListener("click", () => {
+    if (!state.extractiveReport) recomputeAndRenderExtractivePanel();
+    if (!state.extractiveReport || state.extractiveReport.overallStatus === "INCOMPLETE") return;
+    try {
+      const bytes = exportExtractiveAuditXlsx(state.extractiveReport, state.engagement);
+      const base = state.extractiveReport.sourceName.replace(/[^A-Za-z0-9._-]+/g, "_").slice(0, 48);
+      triggerDownload(
+        bytes,
+        `Crossfoot_Extractive_ASC932_${base}.xlsx`,
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      );
+    } catch (err) {
+      showErrorBanner(`Reserves .xlsx export failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  });
+  copyMdBtn?.addEventListener("click", async () => {
+    if (!state.extractiveReport) recomputeAndRenderExtractivePanel();
+    if (!state.extractiveReport || state.extractiveReport.overallStatus === "INCOMPLETE") return;
+    const md = buildExtractiveAuditMemoMarkdown(state.extractiveReport, state.engagement)
+      .replace(/\r\n?/g, "\n")
+      .replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, "?");
+    try {
+      await navigator.clipboard.writeText(md);
+      copyMdBtn.textContent = "Copied Memo ✓";
+      if (copyTimer) clearTimeout(copyTimer);
+      copyTimer = setTimeout(() => {
+        copyMdBtn.textContent = "Copy Reserves Memo";
+      }, 2000);
+    } catch {
+      showErrorBanner("Clipboard write blocked by browser — download Reserves .xlsx instead.");
     }
   });
 }

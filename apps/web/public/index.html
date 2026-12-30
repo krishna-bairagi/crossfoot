@@ -281,7 +281,8 @@
         <button id="open-slb-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="slb-panel" title="Audit ASC 842-40 / IFRS 16.100 Sale-Leaseback Transactions, Failed SLB Financing Obligations &amp; ASC 845 Non-Monetary Exchanges">ASC 842-40 SLB</button>
         <button id="open-insurance-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="insurance-panel" title="Audit ASC 944 / IFRS 17 Insurance Loss-Reserve &amp; IBNR Rollforward, Underwriting Combined Ratio, Reinsurance Recoverables, DAC &amp; Contractual Service Margin (CSM)">ASC 944 Insurance</button>
         <button id="open-fundnav-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="fundnav-panel" title="Audit ASC 946 / IFRS 10 PE &amp; VC Fund NAV Waterfall, Partner Capital Account (PCAP), Carried Interest, Unfunded Commitments &amp; ILPA TVPI/DPI/RVPI Multiples">ASC 946 Fund NAV</button>
-        <button id="open-dealroom-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="dealroom-panel" title="Run Unified 39-Pillar Institutional IC Deal-Room Diligence Suite &amp; Composite Score">IC Deal-Room Suite</button>
+        <button id="open-extractive-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="extractive-panel" title="Audit ASC 932 / SEC Reg S-X 4-10 / IFRS 6 Oil, Gas &amp; Mining Proved Reserves, Unit-of-Production DD&amp;A, Standardized Measure (SMOG / PV-10) &amp; Full-Cost Ceiling Test">ASC 932 Reserves</button>
+        <button id="open-dealroom-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="dealroom-panel" title="Run Unified 40-Pillar Institutional IC Deal-Room Diligence Suite &amp; Composite Score">IC Deal-Room Suite</button>
         <button id="open-model-diff-btn" class="mini-btn" type="button" title="Compare Excel Model v1 vs v2 cell-by-cell & formula-by-formula">Excel v1 vs v2 Diff</button>
         <button id="rollover-btn" class="mini-btn hidden" type="button">Compare Prior Q3 (Rollover)</button>
         <select id="saved-recipes-select" class="mini-select hidden" title="Apply saved local Client Mapping Recipe">
@@ -1574,11 +1575,42 @@
       </div>
     </section>
 
-    <!-- v3.0.0 / v6.1.0: Unified 39-Pillar Institutional IC Deal-Room Diligence Suite Drawer -->
+    <!-- v6.2.0: Interactive ASC 932 / SEC Reg S-X 4-10 Oil, Gas & Mining Extractive Reserves, DD&A & SMOG Drawer -->
+    <section id="extractive-panel" class="panel extractive-panel hidden" role="region" aria-label="Oil, Gas and Mining Reserves, DD&amp;A and SMOG Audit">
+      <div class="panel-head">
+        <div class="pane-controls">
+          <h2>ASC 932 / SEC Reg S-X 4-10 Oil, Gas &amp; Mining Reserves, DD&amp;A &amp; SMOG Audit</h2>
+          <span id="extractive-summary" class="mono-sm" aria-live="polite"></span>
+        </div>
+        <div class="pane-controls">
+          <button id="extractive-export-xlsx-btn" class="mini-btn" type="button" disabled>Reserves .xlsx</button>
+          <button id="extractive-copy-md-btn" class="mini-btn" type="button" disabled>Copy Reserves Memo</button>
+          <button id="close-extractive-btn" class="mini-btn" type="button">Close</button>
+        </div>
+      </div>
+      <div id="extractive-summary-grid" class="covenants-grid"></div>
+      <div class="findings-table-wrap">
+        <table class="findings-table">
+          <thead>
+            <tr>
+              <th>ID</th>
+              <th>Check</th>
+              <th>Expected</th>
+              <th>Actual</th>
+              <th>Cells</th>
+              <th>Status</th>
+            </tr>
+          </thead>
+          <tbody id="extractive-checks-tbody"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- v3.0.0 / v6.2.0: Unified 40-Pillar Institutional IC Deal-Room Diligence Suite Drawer -->
     <section id="dealroom-panel" class="panel dealroom-panel hidden">
       <div class="panel-head">
         <div class="pane-controls">
-          <h2>Institutional IC Deal-Room Diligence Suite (39 Pillars)</h2>
+          <h2>Institutional IC Deal-Room Diligence Suite (40 Pillars)</h2>
           <span id="dealroom-summary" class="mono-sm" aria-live="polite"></span>
         </div>
         <div class="pane-controls">
@@ -1849,7 +1881,7 @@
   </div>
 
   <footer class="footer">
-    <div><strong>Crossfoot v6.1.0</strong> &mdash; Automated mathematical tie-out (not a GAAP audit opinion or attestation). 100% client-side verification (<code>CSP connect-src 'none'</code>).</div>
+    <div><strong>Crossfoot v6.2.0</strong> &mdash; Automated mathematical tie-out (not a GAAP audit opinion or attestation). 100% client-side verification (<code>CSP connect-src 'none'</code>).</div>
   </footer>
 
   <script type="module" src="./main.js"></script>

@@ -198,7 +198,7 @@ describe("Crossfoot v5.1.0 — ASC 835-30 / IFRS 9 Debt Issuance Costs, Bond Dis
     expect(html).toContain('id="eir-panel"');
     expect(html).toContain('id="eir-summary-grid"');
     expect(html).toContain('id="eir-checks-tbody"');
-    expect(html).toMatch(/\b(29|3\d)\s+Pillars\b/);
+    expect(html).toMatch(/\b(29|[3-9]\d)\s+Pillars\b/);
     expect(html).toMatch(/Crossfoot v[5-9]\.\d+\.\d+/);
     expect(html).not.toMatch(/\sstyle\s*=/i);
     expect(mainTs).not.toMatch(/\.innerHTML\s*=/);

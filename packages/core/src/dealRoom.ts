@@ -1,7 +1,7 @@
 /**
- * Crossfoot v6.1.0 — Unified 39-Pillar Institutional M&A / QoE & Investment Committee (IC) Deal-Room Diligence Suite!
+ * Crossfoot v6.2.0 — Unified 40-Pillar Institutional M&A / QoE & Investment Committee (IC) Deal-Room Diligence Suite!
  *
- * Orchestrates ALL 39 deterministic Crossfoot financial verification engines in a single zero-upload pass (weights sum = 100%: 11×4% + 28×2% = 100%).
+ * Orchestrates ALL 40 deterministic Crossfoot financial verification engines in a single zero-upload pass (weights sum = 100%: 10×4% + 30×2% = 100%).
  *  1. Excel Formula AST & Structural Integrity Audit (4%)
  *  2. 3-Statement Integrated Model Audit (4%)
  *  3. Institutional DCF, Enterprise Value Bridge & Multiples Valuation Audit (2%)
@@ -19,7 +19,7 @@
  * 15. ASC 815 / IFRS 9 Derivatives, Hedge Accounting Effectiveness (80%-125%), AOCI Rollforward & CVA/Netting Audit (2%)
  * 16. ASC 280 / IFRS 8 & ASU 2023-07 Segment Reporting, Eliminations, CODM Bridge, 75% Limit & Geographic Audit (2%)
  * 17. ASC 410/420/450/460 & IAS 37 ARO, Restructuring Reserves, Warranties & Legal Contingencies Audit (2%)
- * 18. ASC 810 / ASC 323 & IFRS 10 Intercompany Consolidation, Dr/Cr Eliminations, NCI & Equity-Method Audit (4%)
+ * 18. ASC 810 / ASC 323 & IFRS 10 Intercompany Consolidation, Dr/Cr Eliminations, NCI & Equity-Method Audit (2%)
  * 19. ASC 230 / ASU 2016-18 / IAS 7 Statement of Cash Flows, Working Capital Bridge & Free Cash Flow Audit (4%)
  * 20. ASC 505 / IAS 1 Statement of Stockholders' Equity Matrix, Retained Earnings, AOCI, Treasury & Share Rollforward (4%)
  * 21. ASC 820 / IFRS 13 Fair Value Measurement Hierarchy (L1/L2/L3/NAV), Level 3 Rollforward & Unobservable Inputs (4%)
@@ -34,13 +34,14 @@
  * 30. ASC 842-40 / IFRS 16.100 Sale-Leaseback Transactions, Failed SLB Financing Obligations & ASC 845 Non-Monetary Exchanges (2%)
  * 31. ASC 944 / IFRS 17 Insurance Loss-Reserve & IBNR Rollforward, Underwriting Combined Ratio, DAC & CSM Audit (2%)
  * 32. ASC 946 / IFRS 10 PE/VC/Hedge Fund NAV Waterfall, Partner Capital Account, Carried Interest & ILPA Multiples Audit (2%)
- * 33. Multi-Currency ASC 830 / IAS 21 FX Translation & Constant-Currency Attribution Audit (2%)
- * 34. SaaS ARR Waterfall, Cohort Retention (NDR/GRR) & Unit Economics Audit (2%)
- * 35. Cap Table, Option Pool, SAFE/Convertible & ASC 260 Diluted EPS Audit (2%)
- * 36. CFO Working Capital Efficiency (DSO/DIO/DPO/CCC/NWC) & FCF/SaaS KPI Benchmarks (2%)
- * 37. Exact-Interval Bank Debt Covenant Compliance Certificate (2%)
- * 38. Forensic Benford's Law, Round-Number Plug Clustering & Log-MAD Outlier Screening (2%)
- * 39. Multi-Period YoY/QoQ Financial Variance Bridge & Top Drivers (2%)
+ * 33. ASC 932 / SEC Reg S-X 4-10 / IFRS 6 Oil, Gas & Mining Extractive Reserves, DD&A, SMOG / PV-10 & Ceiling Test Audit (2%)
+ * 34. Multi-Currency ASC 830 / IAS 21 FX Translation & Constant-Currency Attribution Audit (2%)
+ * 35. SaaS ARR Waterfall, Cohort Retention (NDR/GRR) & Unit Economics Audit (2%)
+ * 36. Cap Table, Option Pool, SAFE/Convertible & ASC 260 Diluted EPS Audit (2%)
+ * 37. CFO Working Capital Efficiency (DSO/DIO/DPO/CCC/NWC) & FCF/SaaS KPI Benchmarks (2%)
+ * 38. Exact-Interval Bank Debt Covenant Compliance Certificate (2%)
+ * 39. Forensic Benford's Law, Round-Number Plug Clustering & Log-MAD Outlier Screening (2%)
+ * 40. Multi-Period YoY/QoQ Financial Variance Bridge & Top Drivers (2%)
  * (Total weights = 100%!)
  *
  * Produces:
@@ -100,6 +101,7 @@ import { runSecuritiesAudit, type SecuritiesAuditReport } from "./securitiesAudi
 import { runSaleLeasebackAudit, type SlbAuditReport } from "./saleLeasebackAudit.ts";
 import { runInsuranceAudit, type InsuranceAuditReport } from "./insuranceAudit.ts";
 import { runFundNavAudit, type FundNavAuditReport } from "./fundNavAudit.ts";
+import { runExtractiveAudit, volumeUnitToBase, type ExtractiveAuditReport } from "./extractiveAudit.ts";
 
 export type DiligencePillarId =
   | "EXCEL_AST"
@@ -134,6 +136,7 @@ export type DiligencePillarId =
   | "SALE_LEASEBACK_ASC842"
   | "INSURANCE_ASC944"
   | "FUND_NAV_ASC946"
+  | "EXTRACTIVE_ASC932"
   | "FX_TRANSLATION"
   | "SAAS_COHORT"
   | "CAP_TABLE"
@@ -219,6 +222,7 @@ export interface DealRoomDiligenceReport {
   saleLeasebackAudit?: SlbAuditReport;
   insuranceAudit?: InsuranceAuditReport;
   fundNavAudit?: FundNavAuditReport;
+  extractiveAudit?: ExtractiveAuditReport;
   fx?: FxTranslationAuditReport;
   saas?: SaasCohortAuditReport;
   capTable?: CapTableAuditReport;
@@ -258,7 +262,7 @@ function priorityRank(p: RedFlagPriority): number {
 }
 
 /**
- * Execute the full 39-pillar Crossfoot Institutional IC Deal-Room Diligence Suite.
+ * Execute the full 40-pillar Crossfoot Institutional IC Deal-Room Diligence Suite.
  */
 export function runExecutiveDiligenceSuite(
   input: {
@@ -1619,7 +1623,7 @@ export function runExecutiveDiligenceSuite(
       name: "ASC 810 Consolidation, NCI & Equity-Method",
       status: consolidationAudit.overallStatus,
       score: conScore,
-      weight: 4,
+      weight: 2,
       passCount: consolidationAudit.passCount,
       warningCount: consolidationAudit.warningCount,
       failCount: consolidationAudit.failCount,
@@ -1654,7 +1658,7 @@ export function runExecutiveDiligenceSuite(
       name: "ASC 810 Consolidation, NCI & Equity-Method",
       status: "NOT_APPLICABLE",
       score: null,
-      weight: 4,
+      weight: 2,
       passCount: 0,
       warningCount: 0,
       failCount: 0,
@@ -3217,7 +3221,130 @@ export function runExecutiveDiligenceSuite(
     });
   }
 
-  // ── Pillar 33: Multi-Currency ASC 830 FX & Constant-Currency Audit (Weight 2) ──
+  // ── Pillar 33: ASC 932 / SEC Reg S-X 4-10 / IFRS 6 Oil, Gas & Mining Extractive Reserves, DD&A & SMOG Audit (Weight 2) ──
+  const extractiveAudit = runExtractiveAudit(input, { materiality: safeMateriality });
+  for (const w of extractiveAudit.warnings) addWarning(w);
+  if (extractiveAudit.overallStatus !== "INCOMPLETE") {
+    const failedProvedRf = new Map<string, { expected: number; actual: number }>();
+    const failedSmog = new Map<string, { expected: number; actual: number }>();
+    const failedPreTax = new Map<string, { expected: number; actual: number }>();
+    const failedAfterTax = new Map<string, { expected: number; actual: number }>();
+    const failedCeilLimit = new Map<string, { expected: number; actual: number }>();
+    const failedDdaRate = new Map<string, { expected: number; actual: number }>();
+    const extSchedByKey = new Map<string, (typeof extractiveAudit.schedule)[number]>();
+    for (const s of extractiveAudit.schedule) extSchedByKey.set(`${s.sheet}::${s.period}`, s);
+
+    for (const c of extractiveAudit.checks) {
+      if (c.status !== "FAIL" || !c.period || c.expectedValue === undefined || c.actualValue === undefined) continue;
+      const k = `${c.sheet}::${c.period}`;
+      if (c.accountKey === "EXT_PROVED_RESERVE_RF") failedProvedRf.set(k, { expected: c.expectedValue, actual: c.actualValue });
+      else if (c.accountKey === "EXT_SMOG_FINAL_PROOF") failedSmog.set(k, { expected: c.expectedValue, actual: c.actualValue });
+      else if (c.accountKey === "EXT_SMOG_PRETAX_NCF") failedPreTax.set(k, { expected: c.expectedValue, actual: c.actualValue });
+      else if (c.accountKey === "EXT_SMOG_AFTERTAX_NCF") failedAfterTax.set(k, { expected: c.expectedValue, actual: c.actualValue });
+      else if (c.accountKey === "EXT_CEILING_LIMIT_PROOF") failedCeilLimit.set(k, { expected: c.expectedValue, actual: c.actualValue });
+      else if (c.accountKey === "EXT_DDA_RATE_PROOF") failedDdaRate.set(k, { expected: c.expectedValue, actual: c.actualValue });
+    }
+    const isCascadingExtDerived = (c: (typeof extractiveAudit.checks)[number]): boolean => {
+      if (c.status !== "FAIL" || !c.period || c.expectedValue === undefined || c.actualValue === undefined) return false;
+      const key = `${c.sheet}::${c.period}`;
+      const tightTol = Math.max(safeMateriality ?? 0, 1, 1e-9 * Math.max(1, Math.abs(c.expectedValue), Math.abs(c.actualValue)));
+      const volTolFor = (refVal: number) => Math.min(0.05, Math.max(1e-6, Math.abs(refVal) * 1e-4));
+      const provedErr = failedProvedRf.get(key);
+      const sched = extSchedByKey.get(key);
+      if (provedErr && c.accountKey === "EXT_PDP_PUD_SUM" && Math.abs(c.expectedValue - provedErr.expected) <= volTolFor(provedErr.expected)) {
+        return true;
+      }
+      // RT52-12: Single-cell END_PROVED typo fanning out into EXT_DDA_RATE_PROOF!
+      if (provedErr && c.accountKey === "EXT_DDA_RATE_PROOF" && sched?.depletableCostPool !== undefined) {
+        const effVolMult = volumeUnitToBase(sched.volumeUnit) / (sched.ddaRateUnitMultiplier ?? 1);
+        const prodMag = sched.production !== undefined ? Math.abs(sched.production) : 0;
+        const trueDenom = provedErr.expected + prodMag;
+        if (trueDenom > 1e-6) {
+          const trueRate = sched.depletableCostPool / (trueDenom * effVolMult);
+          const rateTol = Math.min(0.02, Math.max(1e-4, Math.abs(trueRate) * 0.005));
+          if (Math.abs(c.actualValue - trueRate) <= rateTol) return true;
+        }
+      }
+      if (c.accountKey === "EXT_PROVED_CARRYFORWARD" && c.priorPeriod) {
+        const pRf = failedProvedRf.get(`${c.sheet}::${c.priorPeriod}`);
+        if (pRf && Math.abs(c.actualValue - pRf.expected) <= volTolFor(pRf.expected)) return true;
+      }
+      if (c.accountKey === "EXT_SMOG_CARRYFORWARD" && c.priorPeriod) {
+        const pSm = failedSmog.get(`${c.sheet}::${c.priorPeriod}`);
+        if (pSm && Math.abs(c.actualValue - pSm.expected) <= tightTol) return true;
+      }
+      const preErr = failedPreTax.get(key);
+      if (preErr && c.accountKey === "EXT_SMOG_AFTERTAX_NCF") {
+        const d = preErr.actual - preErr.expected;
+        if (Math.abs(c.actualValue - (c.expectedValue - d)) <= tightTol) return true;
+      }
+      const aftErr = failedAfterTax.get(key);
+      if (aftErr && c.accountKey === "EXT_SMOG_FINAL_PROOF") {
+        const d = aftErr.actual - aftErr.expected;
+        if (Math.abs(c.actualValue - (c.expectedValue - d)) <= tightTol) return true;
+      }
+      const smErr = failedSmog.get(key);
+      if (smErr && c.accountKey === "EXT_CEILING_LIMIT_PROOF") {
+        const d = smErr.actual - smErr.expected;
+        if (Math.abs(c.actualValue - (c.expectedValue - d)) <= tightTol) return true;
+      }
+      const clErr = failedCeilLimit.get(key);
+      if (clErr && c.accountKey === "EXT_CEILING_CUSHION_PROOF") {
+        const d = clErr.actual - clErr.expected;
+        if (Math.abs(c.actualValue - (c.expectedValue - d)) <= tightTol) return true;
+      }
+      const rateErr = failedDdaRate.get(key);
+      if (rateErr && c.accountKey === "EXT_DDA_EXPENSE_PROOF" && sched?.production !== undefined) {
+        const effVolMult = volumeUnitToBase(sched.volumeUnit) / (sched.ddaRateUnitMultiplier ?? 1);
+        const expTrue = Math.abs(sched.production) * effVolMult * rateErr.expected;
+        if (Math.abs(c.actualValue - expTrue) <= Math.max(tightTol, Math.abs(expTrue) * 0.005)) return true;
+      }
+      return false;
+    };
+    const distinctExtFails = extractiveAudit.checks.filter((c) => c.status === "FAIL" && !isCascadingExtDerived(c));
+    const extScore = Math.max(0, Math.round(100 - distinctExtFails.length * 24 - extractiveAudit.warningCount * 8));
+    pillars.push({
+      id: "EXTRACTIVE_ASC932",
+      name: "ASC 932 / SEC 4-10 Oil, Gas & Mining",
+      status: extractiveAudit.overallStatus,
+      score: extScore,
+      weight: 2,
+      passCount: extractiveAudit.passCount,
+      warningCount: extractiveAudit.warningCount,
+      failCount: extractiveAudit.failCount,
+      headline: `${extractiveAudit.metrics.standardLabel} (${extractiveAudit.metrics.periodCount} periods${extractiveAudit.metrics.latestReserveLifeYears !== undefined ? ` · R/P ${extractiveAudit.metrics.latestReserveLifeYears.toFixed(1)}y` : ""}): ${extractiveAudit.passCount} Pass · ${extractiveAudit.warningCount} Warn · ${extractiveAudit.failCount} Fail`,
+    });
+    for (const c of extractiveAudit.checks) {
+      if (c.status === "FAIL") {
+        const isDerived = isCascadingExtDerived(c);
+        pushFlag(
+          "EXTRACTIVE_ASC932",
+          "ASC 932 / SEC 4-10 Oil, Gas & Mining",
+          isDerived ? "HIGH" : "CRITICAL",
+          "RED",
+          c.title,
+          c.detail,
+          c.refs,
+        );
+      } else if (c.status === "WARNING") {
+        pushFlag("EXTRACTIVE_ASC932", "ASC 932 / SEC 4-10 Oil, Gas & Mining", "MEDIUM", "AMBER", c.title, c.detail, c.refs);
+      }
+    }
+  } else {
+    pillars.push({
+      id: "EXTRACTIVE_ASC932",
+      name: "ASC 932 / SEC 4-10 Oil, Gas & Mining",
+      status: "NOT_APPLICABLE",
+      score: null,
+      weight: 2,
+      passCount: 0,
+      warningCount: 0,
+      failCount: 0,
+      headline: "No ASC 932 / SEC Reg S-X 4-10 proved reserves, unit-of-production DD&A, SMOG / PV-10, or full-cost ceiling schedule detected.",
+    });
+  }
+
+  // ── Pillar 34: Multi-Currency ASC 830 FX & Constant-Currency Audit (Weight 2) ──
   const fxMat =
     safeMateriality !== undefined
       ? safeMateriality
@@ -3630,6 +3757,7 @@ export function runExecutiveDiligenceSuite(
     saleLeasebackAudit,
     insuranceAudit,
     fundNavAudit,
+    extractiveAudit,
     fx,
     saas,
     capTable,
@@ -3663,7 +3791,7 @@ export function buildDealRoomMemoMarkdown(
   lines.push(``);
 
   lines.push(
-    `## 39-Pillar Diligence Scorecard`,
+    `## 40-Pillar Diligence Scorecard`,
     ``,
     `| Pillar | Status | Score | Weight | Pass | Warn | Fail | Summary |`,
     `| --- | :---: | ---: | ---: | ---: | ---: | ---: | --- |`,

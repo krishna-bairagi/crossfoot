@@ -205,7 +205,7 @@ describe("Crossfoot v5.3.0 — ASC 470-20 / ASU 2020-06 / IAS 32 Convertible Deb
     expect(html).toContain('id="convertible-panel"');
     expect(html).toContain('id="convertible-summary-grid"');
     expect(html).toContain('id="convertible-checks-tbody"');
-    expect(html).toMatch(/\b3\d\s+Pillars\b/);
+    expect(html).toMatch(/\b[3-9]\d\s+Pillars\b/);
     expect(html).toMatch(/Crossfoot v[5-9]\.\d+\.\d+/);
     expect(html).not.toMatch(/\sstyle\s*=/i);
     expect(mainTs).not.toMatch(/\.innerHTML\s*=/);

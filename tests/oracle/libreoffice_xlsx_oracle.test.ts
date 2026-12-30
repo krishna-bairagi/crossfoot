@@ -863,6 +863,17 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
             ["BETA_DIST_025_2_3", { formula: "=BETA.DIST(0.25,2,3,TRUE)" }],
             ["T_DIST_15_8", { formula: "=T.DIST(1.5,8,TRUE)" }],
             ["NEGBINOM_DIST_2_4", { formula: "=NEGBINOM.DIST(2,4,0.5,TRUE)" }],
+            // v6.2.0 (750 FNS -> 750/750 LIVE CALC ROWS!!): +10 Non-Duplicate Live LibreOffice Calc parity checks backing v6.2.0 handlers!
+            ["F_DIST_3_4_8", { formula: "=F.DIST(3,4,8,TRUE)" }],
+            ["HYPGEOM_2_5_8_20", { formula: "=HYPGEOM.DIST(2,5,8,20,TRUE)" }],
+            ["NORM_S_DIST_1", { formula: "=NORM.S.DIST(1,TRUE)" }],
+            ["GAMMALN_7", { formula: "=GAMMALN(7)" }],
+            ["FACT_7", { formula: "=FACT(7)" }],
+            ["FISHER_025", { formula: "=FISHER(0.25)" }],
+            ["FISHERINV_1", { formula: "=FISHERINV(1)" }],
+            ["STANDARDIZE_85", { formula: "=STANDARDIZE(85,100,10)" }],
+            ["SKEW_INLINE_4", { formula: "=SKEW(10,20,30,80)" }],
+            ["KURT_INLINE_4", { formula: "=KURT(10,20,30,80)" }],
           ],
         },
       ]);
@@ -1684,6 +1695,17 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
         739: 0.26171875, // BETA.DIST(0.25, 2, 3, TRUE) exact
         740: 0.9139983540240443, // T.DIST(1.5, 8, TRUE)
         741: 0.34375, // NEGBINOM.DIST(2, 4, 0.5, TRUE) = 22/64 exact
+        // v6.2.0 (750 FNS MILESTONE! 740 -> 750/750 LIVE CALC ROWS!!)
+        742: 0.91296, // F.DIST(3, 4, 8, TRUE) = 1 - 0.4^4 * 3.4 exact
+        743: 10912 / 15504, // HYPGEOM.DIST(2, 5, 8, 20, TRUE) exact
+        744: 0.8413447460685429, // NORM.S.DIST(1, TRUE) = Phi(1)
+        745: Math.log(720), // GAMMALN(7) = ln(6!)
+        746: 5040, // FACT(7) = 5040
+        747: 0.5 * Math.log(1.25 / 0.75), // FISHER(0.25)
+        748: Math.tanh(1), // FISHERINV(1)
+        749: -1.5, // STANDARDIZE(85, 100, 10)
+        750: (4 / 6) * (72000 / Math.pow(2900 / 3, 1.5)), // SKEW(10, 20, 30, 80)
+        751: (20 / 6) * (4542500 / Math.pow(2900 / 3, 2)) - 13.5, // KURT(10, 20, 30, 80)
       };
 
       const parsedLocal = await parseXlsxBytes(rawBytes, "local.xlsx");

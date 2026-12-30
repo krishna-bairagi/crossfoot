@@ -49,6 +49,7 @@ import {
   type SlbAuditReport,
   type InsuranceAuditReport,
   type FundNavAuditReport,
+  type ExtractiveAuditReport,
   type SaasCohortAuditReport,
   type EngagementMetadata,
   type ForensicAuditReport,
@@ -5722,5 +5723,156 @@ export function exportFundNavAuditXlsx(
   return buildCleanXlsxBytes([
     { name: "_Crossfoot_Fund_Audit", rows: auditRows },
     { name: "_Crossfoot_Fund_Sched", rows: schedRows },
+  ]);
+}
+
+/** v6.2.0: Export ASC 932 / SEC Reg S-X 4-10 / IFRS 6 Oil, Gas & Mining Reserves, DD&A & SMOG Audit `.xlsx` with live `=COUNTIF`! */
+export function exportExtractiveAuditXlsx(
+  report: ExtractiveAuditReport,
+  engagement?: EngagementMetadata,
+): Uint8Array {
+  const clip = (s: string) => {
+    const clean = s.replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]/g, " ");
+    return clean.length > 32000 ? `${clean.slice(0, 31997)}...` : clean;
+  };
+  const checkRows: SimpleSheetInput["rows"] = report.checks.map((c) => [
+    clip(c.id),
+    clip(c.kind),
+    clip(c.period ?? "—"),
+    clip(c.title),
+    clip(c.formattedExpected ?? "—"),
+    clip(c.formattedActual ?? "—"),
+    c.status,
+    clip(c.refs.map((r) => `${r.sheet}!${r.address}`).join(", ")),
+    clip(c.detail),
+  ]);
+  const lastCheckRow = 4 + checkRows.length;
+  const auditRows: SimpleSheetInput["rows"] = [
+    [
+      "Crossfoot ASC 932 / SEC Reg S-X 4-10 Oil, Gas & Mining Reserves, DD&A & SMOG Audit",
+      clip(engagement?.clientName ?? report.sourceName),
+      `Engine v${CROSSFOOT_VERSION}`,
+      report.metrics.standardLabel,
+      report.overallStatus,
+      report.currency,
+      report.volumeUnit,
+      clip(engagement?.engagementPeriod ?? ""),
+      clip(engagement?.preparedBy ?? ""),
+    ],
+    [
+      "Passed Checks",
+      lastCheckRow >= 5 ? { formula: `=COUNTIF(G5:G${lastCheckRow},"PASS")`, cachedValue: report.passCount } : 0,
+      "Warnings",
+      lastCheckRow >= 5 ? { formula: `=COUNTIF(G5:G${lastCheckRow},"WARNING")`, cachedValue: report.warningCount } : 0,
+      "Failed Checks",
+      lastCheckRow >= 5 ? { formula: `=COUNTIF(G5:G${lastCheckRow},"FAIL")`, cachedValue: report.failCount } : 0,
+    ],
+    [],
+    ["ID", "Kind", "Period", "Check", "Expected", "Actual", "Status", "Cells", "Detail"],
+    ...checkRows,
+    ...(report.warnings.length > 0 ? [[], ["Warnings"], ...report.warnings.map((w) => [clip(w)])] : []),
+  ];
+
+  const numCell = (v?: number, rowCcy = report.currency) =>
+    v !== undefined
+      ? rowCcy === "USD"
+        ? Math.abs(v - Math.round(v)) < 1e-6
+          ? { value: v, styleIdx: 1 }
+          : { value: v, styleIdx: 7 }
+        : { value: v, styleIdx: 5 }
+      : null;
+  const decCell = (v?: number) => (v !== undefined ? { value: v, styleIdx: 5 } : null);
+  const rateCell = (v?: number, rowCcy = report.currency) =>
+    v !== undefined
+      ? rowCcy === "USD"
+        ? Math.abs(v) < 0.1 || Math.abs(v * 100 - Math.round(v * 100)) > 1e-4
+          ? { value: v, styleIdx: 6 }
+          : { value: v, styleIdx: 7 }
+        : { value: v, styleIdx: 5 }
+      : null;
+
+  const schedRows: SimpleSheetInput["rows"] = [
+    [
+      "ASC 932 / SEC Reg S-X 4-10 Proved Reserves Rollforward, Unit-of-Production DD&A, SMOG / PV-10 & Ceiling Test Schedule",
+      clip(engagement?.clientName ?? report.sourceName),
+      report.currency,
+      report.volumeUnit,
+    ],
+    [],
+    [
+      "Sheet",
+      "Period",
+      "Currency",
+      "Volume Unit",
+      "Beg Proved",
+      "Revisions",
+      "Extensions & Discoveries",
+      "Improved Recovery",
+      "Purchases",
+      "Sales",
+      "Production",
+      "End Proved",
+      "Proved Developed",
+      "Proved Undeveloped",
+      "Depletable Pool",
+      "DD&A Rate (/unit)",
+      "DD&A Expense",
+      "Future Cash Inflows",
+      "Future Prod Costs",
+      "Future Dev Costs",
+      "Pre-Tax Net CF",
+      "Future Income Taxes",
+      "After-Tax Net CF",
+      "10% Annual Discount",
+      "Beg SMOG",
+      "SMOG (After-Tax)",
+      "PV-10 (Pre-Tax)",
+      "Unevaluated Props",
+      "Ceiling Tax Effect",
+      "Ceiling Limit",
+      "Net Capitalized Props",
+      "Ceiling Cushion",
+      "Ceiling Impairment",
+    ],
+    ...report.schedule.map((s) => [
+      clip(s.sheet),
+      clip(s.period),
+      s.currency,
+      s.volumeUnit,
+      decCell(s.begProvedReserves),
+      decCell(s.revisions),
+      decCell(s.extensionsDiscoveries),
+      decCell(s.improvedRecovery),
+      decCell(s.purchasesInPlace),
+      decCell(s.salesInPlace),
+      decCell(s.production),
+      decCell(s.endProvedReserves),
+      decCell(s.provedDeveloped),
+      decCell(s.provedUndeveloped),
+      numCell(s.depletableCostPool, s.currency),
+      rateCell(s.ddaRatePerUnit, s.currency),
+      numCell(s.ddaExpense, s.currency),
+      numCell(s.futureCashInflows, s.currency),
+      numCell(s.futureProductionCosts, s.currency),
+      numCell(s.futureDevelopmentCosts, s.currency),
+      numCell(s.futurePreTaxNetCashFlows, s.currency),
+      numCell(s.futureIncomeTaxes, s.currency),
+      numCell(s.futureAfterTaxNetCashFlows, s.currency),
+      numCell(s.discount10Pct, s.currency),
+      numCell(s.begSmog, s.currency),
+      numCell(s.smogAfterTax, s.currency),
+      numCell(s.pv10PreTax, s.currency),
+      numCell(s.unevaluatedProperties, s.currency),
+      numCell(s.ceilingTaxEffect, s.currency),
+      numCell(s.ceilingLimit, s.currency),
+      numCell(s.netCapitalizedProperties, s.currency),
+      numCell(s.ceilingCushion, s.currency),
+      numCell(s.ceilingImpairment, s.currency),
+    ]),
+  ];
+
+  return buildCleanXlsxBytes([
+    { name: "_Crossfoot_Ext_Audit", rows: auditRows },
+    { name: "_Crossfoot_Ext_Sched", rows: schedRows },
   ]);
 }
