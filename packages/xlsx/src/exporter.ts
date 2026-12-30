@@ -55,6 +55,7 @@ import {
   type AirlineAuditReport,
   type TelecomAuditReport,
   type RetailAuditReport,
+  type UtilityAuditReport,
   type SaasCohortAuditReport,
   type EngagementMetadata,
   type ForensicAuditReport,
@@ -6633,5 +6634,152 @@ export function exportRetailHospitalityAuditXlsx(
   return buildCleanXlsxBytes([
     { name: "_Crossfoot_Ret_Audit", rows: auditRows },
     { name: "_Crossfoot_Ret_Sched", rows: schedRows },
+  ]);
+}
+
+/**
+ * v6.8.0: Export FERC / ASC 980 Regulated Utilities & Power Generation Audit Workbook!
+ * Two-tab binary .xlsx with live `=COUNTIF` audit summary + 36-column institutional schedule.
+ */
+export function exportUtilityRateBaseAuditXlsx(
+  report: UtilityAuditReport,
+  engagement?: EngagementMetadata,
+): Uint8Array {
+  const clip = (s: string) => s.replace(/[\x00-\x08\x0b-\x0c\x0e-\x1f\x7f-\x9f]/g, " ").slice(0, 32000);
+  const checkRows: SimpleSheetInput["rows"] = report.checks.map((c) => [
+    c.id,
+    c.kind,
+    c.period ?? "—",
+    clip(c.title),
+    clip(c.formattedExpected ?? "—"),
+    clip(c.formattedActual ?? "—"),
+    c.status,
+    clip(c.refs.map((r) => `${r.sheet}!${r.address}`).join(", ") || "—"),
+    clip(c.detail),
+  ]);
+  const metaRows: SimpleSheetInput["rows"] = [
+    ["Crossfoot FERC / ASC 980 Regulated Utilities & Power Generation Audit Report", `v${CROSSFOOT_VERSION}`],
+    ["Utility / IPP", clip(engagement?.clientName ?? report.sourceName)],
+    ...(engagement?.engagementPeriod ? [["Engagement Period", clip(engagement.engagementPeriod)]] : []),
+    ...(engagement?.preparedBy ? [["Prepared By", clip(engagement.preparedBy)]] : []),
+    ...(engagement?.reviewer ? [["Reviewer", clip(engagement.reviewer)]] : []),
+    ["Standard", report.metrics.standardLabel],
+    ["Overall Status", report.overallStatus],
+    ["Currency", report.currency],
+  ];
+  const firstCheckRow = metaRows.length + 6;
+  const lastCheckRow = Math.max(firstCheckRow, firstCheckRow + checkRows.length - 1);
+
+  const auditRows: SimpleSheetInput["rows"] = [
+    ...metaRows,
+    ["Pass Checks", { formula: `=COUNTIF(G${firstCheckRow}:G${lastCheckRow},"PASS")`, value: report.passCount }],
+    ["Warning Checks", { formula: `=COUNTIF(G${firstCheckRow}:G${lastCheckRow},"WARNING")`, value: report.warningCount }],
+    ["Fail Checks", { formula: `=COUNTIF(G${firstCheckRow}:G${lastCheckRow},"FAIL")`, value: report.failCount }],
+    [],
+    ["ID", "Kind", "Period", "Check", "Expected", "Actual", "Status", "Cells", "Detail"],
+    ...checkRows,
+    ...(report.warnings.length > 0 ? [[], ["Warnings"], ...report.warnings.map((w) => [clip(w)])] : []),
+  ];
+
+  const numCell = (v?: number, rowCcy = report.currency) => {
+    if (v === undefined) return null;
+    const c = rowCcy.toUpperCase();
+    if (c === "USD") return Math.abs(v - Math.round(v)) < 1e-6 ? { value: v, styleIdx: 1 } : { value: v, styleIdx: 7 };
+    if ((c === "JPY" || c === "KRW") && Math.abs(v - Math.round(v)) < 1e-6) return { value: v, styleIdx: 8 };
+    return { value: v, styleIdx: 5 };
+  };
+  const decCell = (v?: number) => (v !== undefined ? { value: v, styleIdx: 5 } : null);
+  const intCell = (v?: number) =>
+    v !== undefined ? { value: v, styleIdx: Math.abs(v - Math.round(v)) < 1e-6 ? 8 : 5 } : null;
+  const pctCell = (v?: number) => (v !== undefined ? { value: v, styleIdx: 4 } : null);
+
+  const schedRows: SimpleSheetInput["rows"] = [
+    [
+      "FERC / ASC 980 Regulated Utilities & Power Generation Schedule",
+      clip(engagement?.clientName ?? report.sourceName),
+      report.currency,
+    ],
+    [],
+    [
+      "Sheet",
+      "Period",
+      "Currency",
+      "Months",
+      "Hours",
+      "Beg Rate Base",
+      "Reg CapEx",
+      "Reg Dep",
+      "ADIT Chg",
+      "End Rate Base",
+      "Avg Rate Base",
+      "Equity Ratio",
+      "Debt Ratio",
+      "Allowed ROE",
+      "Cost of Debt",
+      "Allowed ROR",
+      "Allowed Return",
+      "O&M Exp",
+      "Tax Exp",
+      "Rev Req",
+      "Reg Net Inc",
+      "Earned ROE",
+      "Nameplate MW",
+      "Net Gen MWh",
+      "Cap Factor",
+      "Gen Rev",
+      "Price/MWh",
+      "Fuel MMBTU",
+      "Heat Rate",
+      "Fuel Exp",
+      "Fuel/MWh",
+      "FFO",
+      "Total Debt",
+      "FFO/Debt",
+      "Int Cov",
+      "Payout",
+    ],
+    ...report.schedule.map((s) => [
+      clip(s.sheet),
+      clip(s.period),
+      s.currency,
+      intCell(s.monthsInPeriod),
+      intCell(s.hoursInPeriod),
+      numCell(s.begRateBase, s.currency),
+      numCell(s.regCapex, s.currency),
+      numCell(s.regDepreciation, s.currency),
+      numCell(s.aditChange, s.currency),
+      numCell(s.endRateBase, s.currency),
+      numCell(s.avgRateBase, s.currency),
+      pctCell(s.equityRatio),
+      pctCell(s.debtRatio),
+      pctCell(s.allowedRoe),
+      pctCell(s.costOfDebt),
+      pctCell(s.allowedRor),
+      numCell(s.allowedReturn, s.currency),
+      numCell(s.omExpense, s.currency),
+      numCell(s.taxExpense, s.currency),
+      numCell(s.revRequirement, s.currency),
+      numCell(s.regNetIncome, s.currency),
+      pctCell(s.earnedRoe),
+      intCell(s.nameplateMw),
+      intCell(s.netGenMwh),
+      pctCell(s.capacityFactor),
+      numCell(s.genRevenue, s.currency),
+      numCell(s.realizedPricePerMwh, s.currency),
+      intCell(s.fuelMmbtu),
+      decCell(s.heatRateBtuKwh),
+      numCell(s.fuelExpense, s.currency),
+      numCell(s.fuelCostPerMwh, s.currency),
+      numCell(s.ffo, s.currency),
+      numCell(s.totalDebt, s.currency),
+      pctCell(s.ffoToDebt),
+      decCell(s.interestCoverage),
+      pctCell(s.payoutRatio),
+    ]),
+  ];
+
+  return buildCleanXlsxBytes([
+    { name: "_Crossfoot_Util_Audit", rows: auditRows },
+    { name: "_Crossfoot_Util_Sched", rows: schedRows },
   ]);
 }

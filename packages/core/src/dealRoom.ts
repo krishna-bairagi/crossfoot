@@ -1,13 +1,13 @@
 /**
- * Crossfoot v6.7.0 — Unified 45-Pillar Institutional M&A / QoE & Investment Committee (IC) Deal-Room Diligence Suite!
+ * Crossfoot v6.8.0 — Unified 46-Pillar Institutional M&A / QoE & Investment Committee (IC) Deal-Room Diligence Suite!
  *
- * Orchestrates ALL 45 deterministic Crossfoot financial verification engines in a single zero-upload pass (weights sum = 100%: 5×4% + 40×2% = 100%).
+ * Orchestrates ALL 46 deterministic Crossfoot financial verification engines in a single zero-upload pass (weights sum = 100%: 4×4% + 42×2% = 100%).
  *  1. Excel Formula AST & Structural Integrity Audit (4%)
  *  2. 3-Statement Integrated Model Audit (4%)
  *  3. Institutional DCF, Enterprise Value Bridge & Multiples Valuation Audit (2%)
  *  4. LBO / Debt Schedule, PIK Interest, Cash Sweep & Revolver Audit (4%)
  *  5. M&A Purchase Price Allocation (ASC 805 PPA / Goodwill & DTL) & EPS Accretion/Dilution Audit (4%)
- *  6. ASC 842 / IFRS 16 Lease Liability & Right-of-Use (ROU) Asset Amortization Audit (4%)
+ *  6. ASC 842 / IFRS 16 Lease Liability & Right-of-Use (ROU) Asset Amortization Audit (2%)
  *  7. ASC 606 / IFRS 15 Revenue Recognition, Deferred Revenue, RPO & Billings Waterfall Audit (2%)
  *  8. ASC 740 / IAS 12 Income Tax Provision, ETR Rate Reconciliation, DTA/DTL & NOL Audit (2%)
  *  9. ASC 718 / IFRS 2 Stock-Based Compensation, Black-Scholes Fair Value & Vesting Audit (2%)
@@ -40,13 +40,14 @@
  * 36. DOT Form 41 / IATA Aviation, Shipping & Fleet Economics (RASM, CASM, Fuel, EBITDAR & Utilization) Audit (2%)
  * 37. FCC / IFRS Telecom, Media & Cable Subscriber Economics (ARPU, Churn, Net Adds, SAC, LTV, OIBDA, CapEx & Tower Tenancy) Audit (2%)
  * 38. SEC / NRF Retail, E-Commerce & USALI Hospitality Unit Economics (Store Rollforward, Comp Sales, Sales/SqFt, GMV/Take Rate/AOV, RevPAR/ADR/Occupancy, 4-Wall EBITDA & GMROI) Audit (2%)
- * 39. Multi-Currency ASC 830 / IAS 21 FX Translation & Constant-Currency Attribution Audit (2%)
- * 40. SaaS ARR Waterfall, Cohort Retention (NDR/GRR) & Unit Economics Audit (2%)
- * 41. Cap Table, Option Pool, SAFE/Convertible & ASC 260 Diluted EPS Audit (2%)
- * 42. CFO Working Capital Efficiency (DSO/DIO/DPO/CCC/NWC) & FCF/SaaS KPI Benchmarks (2%)
- * 43. Exact-Interval Bank Debt Covenant Compliance Certificate (2%)
- * 44. Forensic Benford's Law, Round-Number Plug Clustering & Log-MAD Outlier Screening (2%)
- * 45. Multi-Period YoY/QoQ Financial Variance Bridge & Top Drivers (2%)
+ * 39. FERC / ASC 980 Regulated Utilities & Power Generation Rate-Base Economics (Rate Base Rollforward, Allowed ROE/WACC, Revenue Requirement, Capacity Factor, Heat Rate & FFO/Debt) Audit (2%)
+ * 40. Multi-Currency ASC 830 / IAS 21 FX Translation & Constant-Currency Attribution Audit (2%)
+ * 41. SaaS ARR Waterfall, Cohort Retention (NDR/GRR) & Unit Economics Audit (2%)
+ * 42. Cap Table, Option Pool, SAFE/Convertible & ASC 260 Diluted EPS Audit (2%)
+ * 43. CFO Working Capital Efficiency (DSO/DIO/DPO/CCC/NWC) & FCF/SaaS KPI Benchmarks (2%)
+ * 44. Exact-Interval Bank Debt Covenant Compliance Certificate (2%)
+ * 45. Forensic Benford's Law, Round-Number Plug Clustering & Log-MAD Outlier Screening (2%)
+ * 46. Multi-Period YoY/QoQ Financial Variance Bridge & Top Drivers (2%)
  * (Total weights = 100%!)
  *
  * Produces:
@@ -112,6 +113,7 @@ import { runBankCapitalAudit, type BankAuditReport } from "./bankCapitalAudit.ts
 import { runAirlineFleetAudit, type AirlineAuditReport } from "./airlineFleetAudit.ts";
 import { runTelecomSubAudit, type TelecomAuditReport } from "./telecomSubAudit.ts";
 import { runRetailHospitalityAudit, type RetailAuditReport } from "./retailHospitalityAudit.ts";
+import { runUtilityRateBaseAudit, type UtilityAuditReport } from "./utilityRateBaseAudit.ts";
 
 export type DiligencePillarId =
   | "EXCEL_AST"
@@ -152,6 +154,7 @@ export type DiligencePillarId =
   | "AIRLINE_FLEET_ECONOMICS"
   | "TELECOM_SUBSCRIBER_ECONOMICS"
   | "RETAIL_HOSPITALITY_UNIT_ECON"
+  | "UTILITY_RATE_BASE"
   | "FX_TRANSLATION"
   | "SAAS_COHORT"
   | "CAP_TABLE"
@@ -243,6 +246,7 @@ export interface DealRoomDiligenceReport {
   airlineAudit?: AirlineAuditReport;
   telecomAudit?: TelecomAuditReport;
   retailAudit?: RetailAuditReport;
+  utilityAudit?: UtilityAuditReport;
   fx?: FxTranslationAuditReport;
   saas?: SaasCohortAuditReport;
   capTable?: CapTableAuditReport;
@@ -694,7 +698,7 @@ export function runExecutiveDiligenceSuite(
       name: "ASC 842 / IFRS 16 Leases",
       status: leaseAudit.overallStatus,
       score: lScore,
-      weight: 4,
+      weight: 2,
       passCount: leaseAudit.passCount,
       warningCount: leaseAudit.warningCount,
       failCount: leaseAudit.failCount,
@@ -726,7 +730,7 @@ export function runExecutiveDiligenceSuite(
       name: "ASC 842 / IFRS 16 Leases",
       status: "NOT_APPLICABLE",
       score: null,
-      weight: 4,
+      weight: 2,
       passCount: 0,
       warningCount: 0,
       failCount: 0,
@@ -4041,7 +4045,124 @@ export function runExecutiveDiligenceSuite(
     });
   }
 
-  // ── Pillar 39: Multi-Currency ASC 830 FX & Constant-Currency Audit (Weight 2) ──
+  // ── Pillar 39: FERC / ASC 980 Regulated Utilities & Power Generation Rate-Base Economics Audit (Weight 2) ──
+  const utilityAudit = runUtilityRateBaseAudit(input, { materiality: safeMateriality });
+  for (const w of utilityAudit.warnings) addWarning(w);
+  if (utilityAudit.overallStatus !== "INCOMPLETE") {
+    const failedUtilRoll = new Map<string, { expected: number; actual: number }>();
+    const failedUtilAvg = new Map<string, { expected: number; actual: number }>();
+    const failedUtilCapStruct = new Map<string, { expected: number; actual: number }>();
+    const failedUtilWacc = new Map<string, { expected: number; actual: number }>();
+    const failedUtilRet = new Map<string, { expected: number; actual: number }>();
+    const utilSchedByKey = new Map<string, (typeof utilityAudit.schedule)[number]>();
+    for (const s of utilityAudit.schedule) utilSchedByKey.set(`${s.sheet}::${s.period}`, s);
+
+    for (const c of utilityAudit.checks) {
+      if (c.status !== "FAIL" || !c.period || c.expectedValue === undefined || c.actualValue === undefined) continue;
+      const k = `${c.sheet}::${c.period}`;
+      if (c.accountKey === "UTIL_RATEBASE_ROLLFORWARD_PROOF") failedUtilRoll.set(k, { expected: c.expectedValue, actual: c.actualValue });
+      else if (c.accountKey === "UTIL_AVG_RATEBASE_PROOF") failedUtilAvg.set(k, { expected: c.expectedValue, actual: c.actualValue });
+      else if (c.accountKey === "UTIL_CAP_STRUCT_SUM_PROOF") failedUtilCapStruct.set(k, { expected: c.expectedValue, actual: c.actualValue });
+      else if (c.accountKey === "UTIL_WACC_PROOF") failedUtilWacc.set(k, { expected: c.expectedValue, actual: c.actualValue });
+      else if (c.accountKey === "UTIL_ALLOWED_RETURN_PROOF") failedUtilRet.set(k, { expected: c.expectedValue, actual: c.actualValue });
+    }
+
+    const isCascadingUtilDerived = (c: (typeof utilityAudit.checks)[number]): boolean => {
+      if (c.status !== "FAIL" || !c.period || c.expectedValue === undefined || c.actualValue === undefined) return false;
+      const key = `${c.sheet}::${c.period}`;
+      const sched = utilSchedByKey.get(key);
+      const tightTol = Math.max(sched?.moneyTol ?? 1, 1e-9 * Math.max(1, Math.abs(c.expectedValue), Math.abs(c.actualValue)));
+      const annF = sched ? 12 / sched.monthsInPeriod : 1;
+      const rollErr = failedUtilRoll.get(key);
+      if (rollErr && c.accountKey === "UTIL_AVG_RATEBASE_PROOF" && sched?.begRateBase !== undefined) {
+        if (Math.abs(c.actualValue - (sched.begRateBase + rollErr.expected) / 2) <= tightTol) return true;
+      }
+      if (c.accountKey === "UTIL_RATEBASE_CARRYFORWARD_PROOF" && c.priorPeriod) {
+        const prevRoll = failedUtilRoll.get(`${c.sheet}::${c.priorPeriod}`);
+        if (prevRoll && Math.abs(c.actualValue - prevRoll.expected) <= tightTol) return true;
+      }
+      // RT58-14: rollErr -> UTIL_ALLOWED_RETURN_PROOF when AVG_RATE_BASE is absent (using END_RATE_BASE or derived avg)
+      if (rollErr && c.accountKey === "UTIL_ALLOWED_RETURN_PROOF" && sched?.allowedRor !== undefined) {
+        const trueRb = sched.begRateBase !== undefined ? (sched.begRateBase + rollErr.expected) / 2 : rollErr.expected;
+        if (Math.abs(c.actualValue - (trueRb * sched.allowedRor) / annF) <= tightTol) return true;
+      }
+      // RT58-14: avgErr -> UTIL_ALLOWED_RETURN_PROOF
+      const avgErr = failedUtilAvg.get(key);
+      if (avgErr && c.accountKey === "UTIL_ALLOWED_RETURN_PROOF" && sched?.allowedRor !== undefined) {
+        if (Math.abs(c.actualValue - (avgErr.expected * sched.allowedRor) / annF) <= tightTol) return true;
+      }
+      // RT58-14: capStructErr -> UTIL_WACC_PROOF (when debt ratio typo breaks Equity+Debt=100% AND WACC!)
+      const capErr = failedUtilCapStruct.get(key);
+      if (capErr && c.accountKey === "UTIL_WACC_PROOF" && sched?.equityRatio !== undefined && sched?.allowedRoe !== undefined && sched?.costOfDebt !== undefined) {
+        const trueWacc = sched.equityRatio * sched.allowedRoe + (1 - sched.equityRatio) * sched.costOfDebt;
+        const altWacc = sched.debtRatio !== undefined ? (1 - sched.debtRatio) * sched.allowedRoe + sched.debtRatio * sched.costOfDebt : undefined;
+        if (Math.abs(c.actualValue - trueWacc) <= 0.0015 || (altWacc !== undefined && Math.abs(c.actualValue - altWacc) <= 0.0015)) {
+          return true;
+        }
+      }
+      const waccErr = failedUtilWacc.get(key);
+      const rbUsed = sched?.avgRateBase ?? sched?.endRateBase;
+      if (waccErr && c.accountKey === "UTIL_ALLOWED_RETURN_PROOF" && rbUsed !== undefined) {
+        if (Math.abs(c.actualValue - (rbUsed * waccErr.expected) / annF) <= tightTol) return true;
+      }
+      // RT58-14: waccErr -> UTIL_REV_REQ_PROOF when ALLOWED_RETURN row is omitted
+      if (waccErr && c.accountKey === "UTIL_REV_REQ_PROOF" && rbUsed !== undefined && sched?.omExpense !== undefined && sched?.regDepreciation !== undefined) {
+        const taxV = sched.taxExpense ?? 0;
+        const expRetFromTrueWacc = (rbUsed * waccErr.expected) / annF;
+        if (Math.abs(c.actualValue - (sched.omExpense + sched.regDepreciation + expRetFromTrueWacc + taxV)) <= tightTol) return true;
+      }
+      const retErr = failedUtilRet.get(key);
+      if (retErr && c.accountKey === "UTIL_REV_REQ_PROOF" && sched?.omExpense !== undefined && sched?.regDepreciation !== undefined) {
+        const taxV = sched.taxExpense ?? 0;
+        if (Math.abs(c.actualValue - (sched.omExpense + sched.regDepreciation + retErr.expected + taxV)) <= tightTol) return true;
+      }
+      return false;
+    };
+
+    const distinctUtilFails = utilityAudit.checks.filter((c) => c.status === "FAIL" && !isCascadingUtilDerived(c));
+    const utilScore = Math.max(0, Math.round(100 - distinctUtilFails.length * 24 - utilityAudit.warningCount * 8));
+    pillars.push({
+      id: "UTILITY_RATE_BASE",
+      name: "FERC / ASC 980 Utilities & Power",
+      status: utilityAudit.overallStatus,
+      score: utilScore,
+      weight: 2,
+      passCount: utilityAudit.passCount,
+      warningCount: utilityAudit.warningCount,
+      failCount: utilityAudit.failCount,
+      headline: `${utilityAudit.metrics.standardLabel} (${utilityAudit.metrics.periodCount} periods${utilityAudit.metrics.latestAllowedRoe !== undefined ? ` · ROE ${(utilityAudit.metrics.latestAllowedRoe * 100).toFixed(2)}%` : utilityAudit.metrics.latestCapacityFactor !== undefined ? ` · CF ${(utilityAudit.metrics.latestCapacityFactor * 100).toFixed(1)}%` : ""}): ${utilityAudit.passCount} Pass · ${utilityAudit.warningCount} Warn · ${utilityAudit.failCount} Fail`,
+    });
+    for (const c of utilityAudit.checks) {
+      if (c.status === "FAIL") {
+        const isDerived = isCascadingUtilDerived(c);
+        pushFlag(
+          "UTILITY_RATE_BASE",
+          "FERC / ASC 980 Utilities & Power",
+          isDerived ? "HIGH" : "CRITICAL",
+          "RED",
+          c.title,
+          c.detail,
+          c.refs,
+        );
+      } else if (c.status === "WARNING") {
+        pushFlag("UTILITY_RATE_BASE", "FERC / ASC 980 Utilities & Power", "MEDIUM", "AMBER", c.title, c.detail, c.refs);
+      }
+    }
+  } else {
+    pillars.push({
+      id: "UTILITY_RATE_BASE",
+      name: "FERC / ASC 980 Utilities & Power",
+      status: "NOT_APPLICABLE",
+      score: null,
+      weight: 2,
+      passCount: 0,
+      warningCount: 0,
+      failCount: 0,
+      headline: "No FERC / ASC 980 regulated utility rate base, allowed ROE/WACC, revenue requirement, capacity factor, heat rate or FFO/Debt schedule detected.",
+    });
+  }
+
+  // ── Pillar 40: Multi-Currency ASC 830 FX & Constant-Currency Audit (Weight 2) ──
   const fxMat =
     safeMateriality !== undefined
       ? safeMateriality
@@ -4460,6 +4581,7 @@ export function runExecutiveDiligenceSuite(
     airlineAudit,
     telecomAudit,
     retailAudit,
+    utilityAudit,
     fx,
     saas,
     capTable,
@@ -4493,7 +4615,7 @@ export function buildDealRoomMemoMarkdown(
   lines.push(``);
 
   lines.push(
-    `## 45-Pillar Diligence Scorecard`,
+    `## 46-Pillar Diligence Scorecard`,
     ``,
     `| Pillar | Status | Score | Weight | Pass | Warn | Fail | Summary |`,
     `| --- | :---: | ---: | ---: | ---: | ---: | ---: | --- |`,

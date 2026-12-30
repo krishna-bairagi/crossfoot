@@ -1061,6 +1061,7 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     "LEGACY.LOG10", "LEGACY.LN", "LEGACY.LOG", "LOG",
     "LEGACY.EXP", "LEGACY.SQRT", "LEGACY.ABS", "LEGACY.SIGN", "LEGACY.INT", "LEGACY.TRUNC", "LEGACY.FACT",
     "LEGACY.SIN", "LEGACY.COS", "LEGACY.TAN", "LEGACY.ASIN", "LEGACY.ACOS", "LEGACY.ATAN", "LEGACY.SINH", "LEGACY.COSH", "LEGACY.TANH",
+    "LEGACY.ASINH", "LEGACY.ACOSH", "LEGACY.ATANH", "LEGACY.DEGREES", "LEGACY.RADIANS", "LEGACY.EVEN", "LEGACY.ODD",
   ]);
   // RT36-04 + RT37-15 + RT42-14 + v5.4.0: Full multi-arg elementwise broadcast inside ARRAYFORMULA!
   const ELEMENTWISE_MULTIARG_FNS = new Set([
@@ -1091,6 +1092,7 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     "LEGACY.MOD", "LEGACY.POWER", "LEGACY.LOG",
     "LEGACY.TRUNC", "LEGACY.ROUND", "LEGACY.ROUNDUP", "LEGACY.ROUNDDOWN",
     "ATAN2", "LEGACY.ATAN2",
+    "CEILING", "LEGACY.CEILING", "FLOOR", "LEGACY.FLOOR",
   ]);
   if (
     ctx._arrayContext &&
@@ -4834,25 +4836,32 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       return { status: "OK", value: Math.log10(n) };
     }
     case "EVEN":
-    case "ODD": {
-      if (args.length < 1) return { status: "ERROR", errorCode: "#VALUE!" };
+    case "LEGACY.EVEN":
+    case "ODD":
+    case "LEGACY.ODD": {
+      const isLegacyEo = fn.startsWith("LEGACY.");
+      if (isLegacyEo ? args.length !== 1 : args.length < 1) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (isLegacyEo && args[0]!.kind === "empty_arg") return { status: "ERROR", errorCode: "#VALUE!" };
       const r = evaluateAst(args[0]!, ctx);
       if (r.status !== "OK") return r;
+      if (isLegacyEo && typeof r.value === "boolean") return { status: "ERROR", errorCode: "#VALUE!" };
       const n = toArithNum(r.value);
       if (Number.isNaN(n)) return { status: "ERROR", errorCode: "#VALUE!" };
-      if (n === 0) return { status: "OK", value: fn === "EVEN" ? 0 : 1 };
+      if (!Number.isFinite(n)) return { status: "ERROR", errorCode: "#NUM!" };
+      const baseEo = isLegacyEo ? fn.slice(7) : fn;
+      if (n === 0) return { status: "OK", value: baseEo === "EVEN" ? 0 : 1 };
       // RT11-06: Float64 cannot represent odd integers >= 2^53!
-      if (fn === "ODD" && Math.abs(n) >= 9007199254740992) return { status: "ERROR", errorCode: "#NUM!" };
+      if (baseEo === "ODD" && Math.abs(n) >= 9007199254740992) return { status: "ERROR", errorCode: "#NUM!" };
       const sign = n < 0 ? -1 : 1;
       const absCeil = Math.ceil(Math.abs(n));
       let mag: number;
-      if (fn === "EVEN") {
+      if (baseEo === "EVEN") {
         mag = absCeil % 2 === 0 ? absCeil : absCeil + 1;
       } else {
         mag = absCeil % 2 === 1 ? absCeil : absCeil + 1;
       }
       const out = sign * mag;
-      return Number.isFinite(out) ? { status: "OK", value: out } : { status: "ERROR", errorCode: "#NUM!" };
+      return Number.isFinite(out) ? { status: "OK", value: out === 0 ? 0 : out } : { status: "ERROR", errorCode: "#NUM!" };
     }
     case "FACT":
     case "FACT_ADD":
@@ -6446,12 +6455,15 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       // RT15-08: Use normalCdf(-z) instead of 1 - normalCdf(z) to preserve full right-tail precision (z > 8)!
       return { status: "OK", value: normalCdf(-z) };
     }
-    case "PI": {
+    case "PI":
+    case "LEGACY.PI": {
       if (args.length !== 0) return { status: "ERROR", errorCode: "#VALUE!" };
       return { status: "OK", value: Math.PI };
     }
     case "DEGREES":
+    case "LEGACY.DEGREES":
     case "RADIANS":
+    case "LEGACY.RADIANS":
     case "SIN":
     case "LEGACY.SIN":
     case "COS":
@@ -6916,8 +6928,11 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     case "TANH":
     case "LEGACY.TANH":
     case "ASINH":
+    case "LEGACY.ASINH":
     case "ACOSH":
-    case "ATANH": {
+    case "LEGACY.ACOSH":
+    case "ATANH":
+    case "LEGACY.ATANH": {
       if (args.length !== 1) return { status: "ERROR", errorCode: "#VALUE!" };
       const isLegacyHyp = fn.startsWith("LEGACY.");
       if (isLegacyHyp && args[0]!.kind === "empty_arg") return { status: "ERROR", errorCode: "#VALUE!" };
@@ -9707,29 +9722,40 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       return { status: "OK", value: toExcelText(linkR.value) };
     }
     case "CEILING":
-    case "FLOOR": {
+    case "LEGACY.CEILING":
+    case "FLOOR":
+    case "LEGACY.FLOOR": {
       if (args.length !== 2) return { status: "ERROR", errorCode: "#VALUE!" };
+      const isLegacyCf = fn.startsWith("LEGACY.");
+      if (isLegacyCf && (args[0]!.kind === "empty_arg" || args[1]!.kind === "empty_arg")) {
+        return { status: "ERROR", errorCode: "#VALUE!" };
+      }
       const r0 = evaluateAst(args[0]!, ctx);
       if (r0.status !== "OK") return r0;
       const r1 = evaluateAst(args[1]!, ctx);
       if (r1.status !== "OK") return r1;
+      if (isLegacyCf && (typeof r0.value === "boolean" || typeof r1.value === "boolean")) {
+        return { status: "ERROR", errorCode: "#VALUE!" };
+      }
       const num = toArithNum(r0.value);
       const sig = toArithNum(r1.value);
       if (Number.isNaN(num) || Number.isNaN(sig)) return { status: "ERROR", errorCode: "#VALUE!" };
       if (!Number.isFinite(num) || !Number.isFinite(sig)) return { status: "ERROR", errorCode: "#NUM!" };
+      const baseCf = isLegacyCf ? fn.slice(7) : fn;
       if (sig === 0) {
-        if (fn === "CEILING") return { status: "OK", value: 0 };
+        if (baseCf === "CEILING") return { status: "OK", value: 0 };
         return num === 0 ? { status: "OK", value: 0 } : { status: "ERROR", errorCode: "#DIV/0!" };
       }
       if (num > 0 && sig < 0) return { status: "ERROR", errorCode: "#NUM!" };
       if (num === 0) return { status: "OK", value: 0 };
       const ratio = num / sig;
+      if (!Number.isFinite(ratio)) return { status: "ERROR", errorCode: "#NUM!" };
       // RT22-12: Relative-to-ratio snap guard so tiny numbers like CEILING(1e-13, 1) -> 1 (NEVER 0)!
       const rounded = Math.round(ratio);
       const isExactInt = rounded !== 0 && Math.abs(ratio - rounded) <= Math.abs(ratio) * 1e-12;
-      const mult = isExactInt ? rounded : fn === "CEILING" ? Math.ceil(ratio) : Math.floor(ratio);
+      const mult = isExactInt ? rounded : baseCf === "CEILING" ? Math.ceil(ratio) : Math.floor(ratio);
       const out = mult * sig;
-      return { status: "OK", value: Object.is(out, -0) ? 0 : out };
+      return Number.isFinite(out) ? { status: "OK", value: Object.is(out, -0) ? 0 : out } : { status: "ERROR", errorCode: "#NUM!" };
     }
     case "AGGREGATE": {
       if (args.length < 3) return { status: "ERROR", errorCode: "#VALUE!" };

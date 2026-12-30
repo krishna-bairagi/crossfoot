@@ -287,7 +287,8 @@
         <button id="open-airline-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="airline-panel" title="Audit DOT Form 41 / IATA Aviation &amp; Fleet Economics (RASM, PRASM, CASM, CASM-ex Fuel, Load Factor, Yield, Fuel Cost, EBITDAR &amp; Fleet Utilization)">Airline &amp; Fleet</button>
         <button id="open-telecom-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="telecom-panel" title="Audit FCC / IFRS Telecom, Media &amp; Cable Subscriber Economics (Subscriber Waterfall, Monthly Churn, ARPU/ARPA, SAC/CPGA, LTV/SAC, OIBDA, CapEx Intensity, OFCF &amp; Tower Tenancy)">Telecom &amp; Subs</button>
         <button id="open-retail-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="retail-panel" title="Audit SEC / NRF Retail, E-Commerce &amp; USALI Hospitality Unit Economics (Store Rollforward, Comp Sales, Sales/SqFt, GMV/Take Rate/AOV, RevPAR/ADR/Occupancy, 4-Wall EBITDA &amp; GMROI)">Retail &amp; Hosp</button>
-        <button id="open-dealroom-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="dealroom-panel" title="Run Unified 45-Pillar Institutional IC Deal-Room Diligence Suite &amp; Composite Score">IC Deal-Room Suite</button>
+        <button id="open-utility-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="utility-panel" title="Audit FERC / ASC 980 Regulated Utilities &amp; Power Generation Rate-Base Economics (Rate Base Rollforward, Allowed ROE/WACC, Revenue Requirement, Capacity Factor, Heat Rate &amp; FFO/Debt)">Utilities &amp; Power</button>
+        <button id="open-dealroom-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="dealroom-panel" title="Run Unified 46-Pillar Institutional IC Deal-Room Diligence Suite &amp; Composite Score">IC Deal-Room Suite</button>
         <button id="open-model-diff-btn" class="mini-btn" type="button" title="Compare Excel Model v1 vs v2 cell-by-cell & formula-by-formula">Excel v1 vs v2 Diff</button>
         <button id="rollover-btn" class="mini-btn hidden" type="button">Compare Prior Q3 (Rollover)</button>
         <select id="saved-recipes-select" class="mini-select hidden" title="Apply saved local Client Mapping Recipe">
@@ -1766,11 +1767,42 @@
       </div>
     </section>
 
-    <!-- v3.0.0 / v6.7.0: Unified 45-Pillar Institutional IC Deal-Room Diligence Suite Drawer -->
+    <!-- v6.8.0: Interactive FERC / ASC 980 Regulated Utilities & Power Generation Drawer -->
+    <section id="utility-panel" class="panel utility-panel hidden" role="region" aria-label="FERC and ASC 980 Regulated Utilities and Power Generation Rate-Base Audit">
+      <div class="panel-head">
+        <div class="pane-controls">
+          <h2>FERC / ASC 980 Regulated Utilities &amp; Power Generation Audit</h2>
+          <span id="utility-summary" class="mono-sm" aria-live="polite"></span>
+        </div>
+        <div class="pane-controls">
+          <button id="utility-export-xlsx-btn" class="mini-btn" type="button">Utility .xlsx</button>
+          <button id="utility-copy-md-btn" class="mini-btn" type="button">Copy Utility Memo</button>
+          <button id="close-utility-btn" class="mini-btn" type="button">Close</button>
+        </div>
+      </div>
+      <div id="utility-summary-grid" class="covenants-grid"></div>
+      <div class="findings-table-wrap">
+        <table class="findings-table">
+          <thead>
+            <tr>
+              <th>ID</th>
+              <th>Check</th>
+              <th>Expected</th>
+              <th>Actual</th>
+              <th>Cells</th>
+              <th>Status</th>
+            </tr>
+          </thead>
+          <tbody id="utility-checks-tbody"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- v3.0.0 / v6.8.0: Unified 46-Pillar Institutional IC Deal-Room Diligence Suite Drawer -->
     <section id="dealroom-panel" class="panel dealroom-panel hidden">
       <div class="panel-head">
         <div class="pane-controls">
-          <h2>Institutional IC Deal-Room Diligence Suite (45 Pillars)</h2>
+          <h2>Institutional IC Deal-Room Diligence Suite (46 Pillars)</h2>
           <span id="dealroom-summary" class="mono-sm" aria-live="polite"></span>
         </div>
         <div class="pane-controls">
@@ -2041,7 +2073,7 @@
   </div>
 
   <footer class="footer">
-    <div><strong>Crossfoot v6.7.0</strong> &mdash; Automated mathematical tie-out (not a GAAP audit opinion or attestation). 100% client-side verification (<code>CSP connect-src 'none'</code>).</div>
+    <div><strong>Crossfoot v6.8.0</strong> &mdash; Automated mathematical tie-out (not a GAAP audit opinion or attestation). 100% client-side verification (<code>CSP connect-src 'none'</code>).</div>
   </footer>
 
   <script type="module" src="./main.js"></script>
