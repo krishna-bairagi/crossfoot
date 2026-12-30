@@ -62,6 +62,7 @@ import {
   buildReitFfoAuditMemoMarkdown,
   buildBankCapitalAuditMemoMarkdown,
   buildAirlineFleetAuditMemoMarkdown,
+  buildTelecomSubAuditMemoMarkdown,
   buildSaasAuditMemoMarkdown,
   buildSignOffLedgerCsv,
   buildValuationMemoMarkdown,
@@ -125,6 +126,7 @@ import {
   runReitFfoAudit,
   runBankCapitalAudit,
   runAirlineFleetAudit,
+  runTelecomSubAudit,
   runSaasCohortAudit,
   runThreeStatementModelAudit,
   runValuationAudit,
@@ -180,6 +182,7 @@ import {
   type ReitAuditReport,
   type BankAuditReport,
   type AirlineAuditReport,
+  type TelecomAuditReport,
   type ReviewerSignOff,
   type RoundingMode,
   type SaasCohortAuditReport,
@@ -237,6 +240,7 @@ import {
   exportReitFfoAuditXlsx,
   exportBankCapitalAuditXlsx,
   exportAirlineFleetAuditXlsx,
+  exportTelecomSubAuditXlsx,
   exportSaasCohortAuditXlsx,
   exportSensitivityXlsx,
   exportSurgicalAuditedXlsx,
@@ -383,6 +387,7 @@ interface StudioState {
   reitReport: ReitAuditReport | null;
   bankReport: BankAuditReport | null;
   airlineReport: AirlineAuditReport | null;
+  telecomReport: TelecomAuditReport | null;
   dealRoomReport: DealRoomDiligenceReport | null;
   activeExcelRiskKind: string | null;
   excelRiskCursor: number;
@@ -472,6 +477,7 @@ const state: StudioState = {
   reitReport: null,
   bankReport: null,
   airlineReport: null,
+  telecomReport: null,
   dealRoomReport: null,
   activeExcelRiskKind: null,
   excelRiskCursor: 0,
@@ -1769,6 +1775,12 @@ function recomputeReportAndRender(): void {
     recomputeAndRenderAirlinePanel();
   } else {
     state.airlineReport = null;
+  }
+  const telecomPanel = document.getElementById("telecom-panel");
+  if (telecomPanel && !telecomPanel.classList.contains("hidden")) {
+    recomputeAndRenderTelecomPanel();
+  } else {
+    state.telecomReport = null;
   }
   const drPanel = document.getElementById("dealroom-panel");
   if (drPanel && !drPanel.classList.contains("hidden")) {
@@ -4540,6 +4552,7 @@ function wireEvents(): void {
   wireReitPanelEvents();
   wireBankPanelEvents();
   wireAirlinePanelEvents();
+  wireTelecomPanelEvents();
   wireDealRoomPanelEvents();
   wireManualSnipDrag();
 }
@@ -4591,6 +4604,7 @@ function resetSensitivityAndRiskUi(): void {
   state.reitReport = null;
   state.bankReport = null;
   state.airlineReport = null;
+  state.telecomReport = null;
   state.dealRoomReport = null;
   lastSensWorkbookFileName = "";
   const sensPanel = document.getElementById("sensitivity-panel");
@@ -4873,6 +4887,25 @@ function resetSensitivityAndRiskUi(): void {
   if (airGrid) clearChildren(airGrid);
   const airTbody = document.getElementById("airline-checks-tbody");
   if (airTbody) clearChildren(airTbody);
+  document.getElementById("telecom-panel")?.classList.add("hidden");
+  document.getElementById("open-telecom-btn")?.setAttribute("aria-expanded", "false");
+  const telSummary = document.getElementById("telecom-summary");
+  if (telSummary) telSummary.textContent = "";
+  const telExpBtn = document.getElementById("telecom-export-xlsx-btn") as HTMLButtonElement | null;
+  if (telExpBtn) telExpBtn.disabled = true;
+  const telCopyBtn = document.getElementById("telecom-copy-md-btn") as HTMLButtonElement | null;
+  if (telCopyTimer) {
+    clearTimeout(telCopyTimer);
+    telCopyTimer = null;
+  }
+  if (telCopyBtn) {
+    telCopyBtn.disabled = true;
+    telCopyBtn.textContent = "Copy Telecom Memo";
+  }
+  const telGrid = document.getElementById("telecom-summary-grid");
+  if (telGrid) clearChildren(telGrid);
+  const telTbody = document.getElementById("telecom-checks-tbody");
+  if (telTbody) clearChildren(telTbody);
   document.getElementById("dealroom-panel")?.classList.add("hidden");
   document.getElementById("open-dealroom-btn")?.setAttribute("aria-expanded", "false");
   clearSensitivityOutputsDom();
@@ -14435,14 +14468,17 @@ function renderBankPanel(report: BankAuditReport): void {
     };
     const fmtM = (v?: number, ccy?: string) => {
       if (v === undefined) return "—";
-      const sym = symFor(ccy);
+      const code = (ccy ?? report.currency).toUpperCase();
+      const sym = symFor(code);
+      const isZeroDec = code === "JPY" || code === "KRW";
       const abs = Math.abs(v);
-      if (abs < 0.005) return `${sym}0.00`;
+      if (abs < (isZeroDec ? 0.5 : 0.005)) return isZeroDec ? `${sym}0` : `${sym}0.00`;
       const sign = v < 0 ? "-" : "";
       if (abs >= 1e12) return `${sign}${sym}${(abs / 1e12).toFixed(2)}T`;
       if (abs >= 1e9) return `${sign}${sym}${(abs / 1e9).toFixed(2)}B`;
       if (abs >= 1e6) return `${sign}${sym}${(abs / 1e6).toFixed(2)}M`;
-      return `${sign}${sym}${abs.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+      const fd = isZeroDec ? 0 : 2;
+      return `${sign}${sym}${abs.toLocaleString("en-US", { minimumFractionDigits: fd, maximumFractionDigits: fd })}`;
     };
 
     const m = report.metrics;
@@ -14700,14 +14736,17 @@ function renderAirlinePanel(report: AirlineAuditReport): void {
     };
     const fmtM = (v?: number, ccy?: string) => {
       if (v === undefined) return "—";
-      const sym = symFor(ccy);
+      const code = (ccy ?? report.currency).toUpperCase();
+      const sym = symFor(code);
+      const isZeroDec = code === "JPY" || code === "KRW";
       const abs = Math.abs(v);
-      if (abs < 0.005) return `${sym}0.00`;
+      if (abs < (isZeroDec ? 0.5 : 0.005)) return isZeroDec ? `${sym}0` : `${sym}0.00`;
       const sign = v < 0 ? "-" : "";
       if (abs >= 1e12) return `${sign}${sym}${(abs / 1e12).toFixed(2)}T`;
       if (abs >= 1e9) return `${sign}${sym}${(abs / 1e9).toFixed(2)}B`;
       if (abs >= 1e6) return `${sign}${sym}${(abs / 1e6).toFixed(2)}M`;
-      return `${sign}${sym}${abs.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+      const fd = isZeroDec ? 0 : 2;
+      return `${sign}${sym}${abs.toLocaleString("en-US", { minimumFractionDigits: fd, maximumFractionDigits: fd })}`;
     };
     // RT55-02 & RT55-14: Currency-aware unit formatter (JPY/KRW whole currency, GBP p, EUR c, USD ¢) & same-sheet/period Unit Spread!
     const fmtC = (v?: number, ccy?: string) => {
@@ -14920,6 +14959,275 @@ function wireAirlinePanelEvents(): void {
       }, 2000);
     } catch {
       showErrorBanner("Clipboard write blocked by browser — download Fleet .xlsx instead.");
+    }
+  });
+}
+
+// ── v6.6.0: Interactive FCC / IFRS Telecom, Media & Cable Subscriber Economics Drawer ──
+function recomputeAndRenderTelecomPanel(): void {
+  if (!state.pdfModel && !state.xlsxModel) {
+    state.telecomReport = null;
+    const summaryEl = document.getElementById("telecom-summary");
+    if (summaryEl) summaryEl.textContent = "";
+    const gridEl = document.getElementById("telecom-summary-grid");
+    if (gridEl) clearChildren(gridEl);
+    const tbody = document.getElementById("telecom-checks-tbody");
+    if (tbody) clearChildren(tbody);
+    const expBtn = document.getElementById("telecom-export-xlsx-btn") as HTMLButtonElement | null;
+    if (expBtn) expBtn.disabled = true;
+    const copyBtn = document.getElementById("telecom-copy-md-btn") as HTMLButtonElement | null;
+    if (copyBtn) copyBtn.disabled = true;
+    return;
+  }
+  const matDollars = Number(state.materialityMicro) / Number(DECIMAL_SCALE);
+  const report = runTelecomSubAudit(
+    { pdfModel: state.pdfModel ?? undefined, xlsxModel: state.xlsxModel ?? undefined },
+    { materiality: matDollars > 0 ? matDollars : undefined },
+  );
+  state.telecomReport = report;
+  renderTelecomPanel(report);
+}
+
+function renderTelecomPanel(report: TelecomAuditReport): void {
+  const summaryEl = document.getElementById("telecom-summary");
+  const gridEl = document.getElementById("telecom-summary-grid");
+  const tbody = document.getElementById("telecom-checks-tbody");
+  const expBtn = document.getElementById("telecom-export-xlsx-btn") as HTMLButtonElement | null;
+  const copyBtn = document.getElementById("telecom-copy-md-btn") as HTMLButtonElement | null;
+  const isEmpty = report.overallStatus === "INCOMPLETE";
+  if (expBtn) expBtn.disabled = isEmpty;
+  if (copyBtn) copyBtn.disabled = isEmpty;
+
+  if (summaryEl) {
+    summaryEl.textContent = `${report.currency} · ${report.overallStatus} · ${report.metrics.standardLabel} · ${report.passCount} Pass · ${report.warningCount} Warn · ${report.failCount} Fail`;
+  }
+
+  if (gridEl) {
+    clearChildren(gridEl);
+    const symFor = (ccy?: string) => {
+      const c = (ccy ?? report.currency).toUpperCase();
+      return c === "USD" ? "$" : c === "EUR" ? "€" : c === "GBP" ? "£" : c === "JPY" || c === "CNY" ? "¥" : c === "KRW" ? "₩" : c === "INR" ? "₹" : c === "CAD" ? "C$" : c === "AUD" ? "A$" : c === "SGD" ? "S$" : c === "HKD" ? "HK$" : c === "BRL" ? "R$" : c === "CHF" ? "CHF " : `${c} `;
+    };
+    const fmtM = (v?: number, ccy?: string) => {
+      if (v === undefined) return "—";
+      const code = (ccy ?? report.currency).toUpperCase();
+      const sym = symFor(code);
+      const isZeroDec = code === "JPY" || code === "KRW";
+      const abs = Math.abs(v);
+      if (abs < (isZeroDec ? 0.5 : 0.005)) return isZeroDec ? `${sym}0` : `${sym}0.00`;
+      const sign = v < 0 ? "-" : "";
+      if (abs >= 1e12) return `${sign}${sym}${(abs / 1e12).toFixed(2)}T`;
+      if (abs >= 1e9) return `${sign}${sym}${(abs / 1e9).toFixed(2)}B`;
+      if (abs >= 1e6) return `${sign}${sym}${(abs / 1e6).toFixed(2)}M`;
+      const fd = isZeroDec ? 0 : 2;
+      return `${sign}${sym}${abs.toLocaleString("en-US", { minimumFractionDigits: fd, maximumFractionDigits: fd })}`;
+    };
+    const fmtSubCnt = (v?: number) => {
+      if (v === undefined) return "—";
+      const abs = Math.abs(v);
+      const sign = v < 0 ? "-" : "";
+      if (abs >= 1e6) return `${sign}${(abs / 1e6).toFixed(2)}M`;
+      if (abs >= 1e3) return `${sign}${(abs / 1e3).toFixed(1)}K`;
+      return `${sign}${abs.toLocaleString("en-US", { maximumFractionDigits: 0 })}`;
+    };
+
+    const m = report.metrics;
+    const cards: Array<{ name: string; status: string; badge: string; lines: string[] }> = [];
+    const evalErrKeys = new Set(
+      report.checks.filter((c) => c.kind === "TEL_EVAL_ERROR" && c.accountKey).map((c) => c.accountKey!),
+    );
+
+    if (evalErrKeys.size > 0) {
+      const cnt = report.checks.filter((c) => c.kind === "TEL_EVAL_ERROR").length;
+      cards.push({
+        name: "Formula Evaluation Errors",
+        status: "BREACH",
+        badge: "BREAK",
+        lines: [`${cnt} cell(s) evaluated to Excel error — sign-off halted.`],
+      });
+    }
+
+    const subChecks = report.checks.filter(
+      (c) => c.kind === "TEL_SUBSCRIBER_PROOF" || c.accountKey === "TEL_CHURN_WATCH",
+    );
+    const subErr = [
+      "BEG_SUBS_ERR", "GROSS_ADDS_ERR", "DISCONNECTS_ERR", "NET_ADDS_ERR", "END_SUBS_ERR",
+      "AVG_SUBS_ERR", "AVG_ACCOUNTS_ERR", "CHURN_RATE_ERR",
+    ].some((k) => evalErrKeys.has(k));
+    if (subChecks.length > 0 || subErr || m.latestEndSubscribers !== undefined || m.latestMonthlyChurn !== undefined) {
+      const hasFail = subErr || subChecks.some((c) => c.status === "FAIL");
+      const hasWarn = !hasFail && subChecks.some((c) => c.status === "WARNING");
+      cards.push({
+        name: "Subscriber Waterfall & Churn",
+        status: hasFail ? "BREACH" : hasWarn ? "AMBIGUOUS_ROUNDING" : "PASS",
+        badge: hasFail ? "BREAK" : hasWarn ? "REVIEW" : "TIED",
+        lines: [
+          `Ending Subs / Net Adds: ${fmtSubCnt(m.latestEndSubscribers)} / ${fmtSubCnt(m.latestNetAdditions)}`,
+          `Monthly Churn: ${m.latestMonthlyChurn !== undefined ? `${(m.latestMonthlyChurn * 100).toFixed(2)}%` : "—"}`,
+        ],
+      });
+    }
+
+    const ueChecks = report.checks.filter(
+      (c) => c.kind === "TEL_UNIT_ECON_PROOF" || c.accountKey === "TEL_UNIT_ECON_WATCH",
+    );
+    const ueErr = [
+      "SERVICE_REV_ERR", "TOTAL_REV_ERR", "ARPU_ERR", "ARPA_ERR", "GROSS_MARGIN_ERR",
+      "SAC_EXPENSE_ERR", "SAC_ERR", "LTV_ERR", "LTV_SAC_ERR",
+    ].some((k) => evalErrKeys.has(k));
+    if (ueChecks.length > 0 || ueErr || m.latestArpu !== undefined || m.latestLtvToSac !== undefined) {
+      const hasFail = ueErr || ueChecks.some((c) => c.status === "FAIL");
+      const hasWarn = !hasFail && ueChecks.some((c) => c.status === "WARNING");
+      cards.push({
+        name: "ARPU, SAC & Subscriber LTV",
+        status: hasFail ? "BREACH" : hasWarn ? "AMBIGUOUS_ROUNDING" : "PASS",
+        badge: hasFail ? "BREAK" : hasWarn ? "REVIEW" : "TIED",
+        lines: [
+          `ARPU / SAC: ${fmtM(m.latestArpu, m.latestArpuCurrency)} / ${fmtM(m.latestSac, m.latestSacCurrency)}`,
+          `LTV / SAC Multiple: ${m.latestLtvToSac !== undefined ? `${m.latestLtvToSac.toFixed(2)}x` : "—"}`,
+        ],
+      });
+    }
+
+    const infChecks = report.checks.filter(
+      (c) =>
+        c.kind === "TEL_INFRA_CASH_PROOF" ||
+        c.accountKey === "TEL_CAPEX_WATCH" ||
+        c.accountKey === "TEL_MARGIN_WATCH",
+    );
+    const infErr = [
+      "OIBDA_ERR", "OIBDA_MARGIN_ERR", "CAPEX_ERR", "CAPEX_INTENSITY_ERR", "OFCF_ERR",
+      "TOWERS_ERR", "TENANTS_ERR", "TENANCY_RATIO_ERR",
+    ].some((k) => evalErrKeys.has(k));
+    if (infChecks.length > 0 || infErr || m.latestOibdaMargin !== undefined || m.latestTenancyRatio !== undefined) {
+      const hasFail = infErr || infChecks.some((c) => c.status === "FAIL");
+      const hasWarn = !hasFail && infChecks.some((c) => c.status === "WARNING");
+      cards.push({
+        name: "OIBDA, CapEx & Tower Tenancy",
+        status: hasFail ? "BREACH" : hasWarn ? "AMBIGUOUS_ROUNDING" : "PASS",
+        badge: hasFail ? "BREAK" : hasWarn ? "REVIEW" : "TIED",
+        lines: [
+          `OIBDA / CapEx Int: ${m.latestOibdaMargin !== undefined ? `${(m.latestOibdaMargin * 100).toFixed(2)}%` : "—"} / ${m.latestCapexIntensity !== undefined ? `${(m.latestCapexIntensity * 100).toFixed(2)}%` : "—"}`,
+          `OFCF / Tenancy: ${fmtM(m.latestOfcf, m.latestOfcfCurrency)} / ${m.latestTenancyRatio !== undefined ? `${m.latestTenancyRatio.toFixed(2)}x` : "—"}`,
+        ],
+      });
+    }
+
+    if (cards.length === 0) {
+      const emptyCard = el("div", "covenant-card");
+      emptyCard.appendChild(el("div", "covenant-title", "No FCC / IFRS Telecom Schedule Detected"));
+      emptyCard.appendChild(
+        el(
+          "div",
+          "covenant-detail",
+          "Upload a workbook with Beginning/Ending Subscribers, Gross/Net Adds, Churn, ARPU/ARPA, SAC/LTV, OIBDA, CapEx Intensity, OFCF, or Tower Tenancy.",
+        ),
+      );
+      gridEl.appendChild(emptyCard);
+    } else {
+      for (const card of cards) {
+        const div = el("div", `covenant-card covenant-${card.status}`);
+        const head = el("div", "covenant-head");
+        head.appendChild(el("span", "covenant-title", card.name));
+        head.appendChild(el("span", `covenant-badge covenant-badge-${card.status}`, card.badge));
+        div.appendChild(head);
+        for (const ln of card.lines) div.appendChild(el("div", "covenant-detail mono-sm", ln));
+        gridEl.appendChild(div);
+      }
+    }
+  }
+
+  if (tbody) {
+    clearChildren(tbody);
+    for (const c of report.checks) {
+      const tr = document.createElement("tr");
+      tr.appendChild(el("td", "mono-sm", c.id));
+      const titleTd = document.createElement("td");
+      titleTd.appendChild(el("div", "finding-title", c.title));
+      titleTd.appendChild(el("div", "finding-sub", c.detail));
+      tr.appendChild(titleTd);
+      tr.appendChild(el("td", "mono-sm", c.formattedExpected ?? "—"));
+      tr.appendChild(el("td", "mono-sm", c.formattedActual ?? "—"));
+      const refsTd = el("td", "mono-sm");
+      if (c.refs.length === 0) {
+        refsTd.textContent = "—";
+      } else {
+        for (const ref of c.refs) {
+          const btn = el("button", "cell-jump-btn mono-sm", `${ref.sheet}!${ref.address}`);
+          btn.type = "button";
+          btn.addEventListener("click", () => {
+            jumpToWorkbookCell(ref.sheet, ref.address);
+          });
+          refsTd.appendChild(btn);
+        }
+      }
+      tr.appendChild(refsTd);
+      const pillTd = document.createElement("td");
+      const sevCls =
+        c.status === "FAIL" ? "sev-pill sev-pill-RED" : c.status === "WARNING" ? "sev-pill sev-pill-AMBER" : "sev-pill sev-pill-GREEN";
+      pillTd.appendChild(el("span", sevCls, c.status));
+      tr.appendChild(pillTd);
+      tbody.appendChild(tr);
+    }
+  }
+}
+
+let telCopyTimer: ReturnType<typeof setTimeout> | null = null;
+
+function wireTelecomPanelEvents(): void {
+  const openBtn = document.getElementById("open-telecom-btn");
+  const closeBtn = document.getElementById("close-telecom-btn");
+  const panel = document.getElementById("telecom-panel");
+  const exportXlsxBtn = document.getElementById("telecom-export-xlsx-btn");
+  const copyMdBtn = document.getElementById("telecom-copy-md-btn");
+
+  openBtn?.addEventListener("click", () => {
+    if (!panel || (!state.pdfModel && !state.xlsxModel)) return;
+    if (!panel.classList.contains("hidden")) {
+      panel.classList.add("hidden");
+      openBtn.setAttribute("aria-expanded", "false");
+      return;
+    }
+    panel.classList.remove("hidden");
+    openBtn.setAttribute("aria-expanded", "true");
+    recomputeAndRenderTelecomPanel();
+    panel.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  });
+  closeBtn?.addEventListener("click", () => {
+    panel?.classList.add("hidden");
+    openBtn?.setAttribute("aria-expanded", "false");
+  });
+  exportXlsxBtn?.addEventListener("click", () => {
+    if (!state.telecomReport) recomputeAndRenderTelecomPanel();
+    if (!state.telecomReport || state.telecomReport.overallStatus === "INCOMPLETE") return;
+    try {
+      const bytes = exportTelecomSubAuditXlsx(state.telecomReport, state.engagement);
+      const base = state.telecomReport.sourceName.replace(/[^A-Za-z0-9._-]+/g, "_").slice(0, 48);
+      triggerDownload(
+        bytes,
+        `Crossfoot_Telecom_Subs_${base}.xlsx`,
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      );
+    } catch (err) {
+      showErrorBanner(`Telecom .xlsx export failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  });
+  copyMdBtn?.addEventListener("click", async () => {
+    if (!state.telecomReport) recomputeAndRenderTelecomPanel();
+    if (!state.telecomReport || state.telecomReport.overallStatus === "INCOMPLETE") return;
+    const md = buildTelecomSubAuditMemoMarkdown(state.telecomReport, state.engagement)
+      .replace(/\r\n?/g, "\n")
+      .replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, "?");
+    try {
+      await navigator.clipboard.writeText(md);
+      copyMdBtn.textContent = "Copied Memo ✓";
+      if (telCopyTimer) clearTimeout(telCopyTimer);
+      telCopyTimer = setTimeout(() => {
+        copyMdBtn.textContent = "Copy Telecom Memo";
+        telCopyTimer = null;
+      }, 2000);
+    } catch {
+      showErrorBanner("Clipboard write blocked by browser — download Telecom .xlsx instead.");
     }
   });
 }

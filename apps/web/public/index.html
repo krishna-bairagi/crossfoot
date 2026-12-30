@@ -285,7 +285,8 @@
         <button id="open-reit-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="reit-panel" title="Audit NAREIT / EPRA Commercial Real Estate &amp; REIT FFO, AFFO, Same-Store NOI, Cap Rate Valuation, NAV per Share, Debt Yield, DSCR &amp; Lease Rollover">REIT FFO &amp; NOI</button>
         <button id="open-bank-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="bank-panel" title="Audit Basel III / FFIEC Call Report Capital Adequacy (CET1, Tier 1, Total RBC, Leverage), Net Interest Margin (NIM), Efficiency Ratio, LDR, LCR &amp; NSFR">Basel III Bank</button>
         <button id="open-airline-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="airline-panel" title="Audit DOT Form 41 / IATA Aviation &amp; Fleet Economics (RASM, PRASM, CASM, CASM-ex Fuel, Load Factor, Yield, Fuel Cost, EBITDAR &amp; Fleet Utilization)">Airline &amp; Fleet</button>
-        <button id="open-dealroom-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="dealroom-panel" title="Run Unified 43-Pillar Institutional IC Deal-Room Diligence Suite &amp; Composite Score">IC Deal-Room Suite</button>
+        <button id="open-telecom-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="telecom-panel" title="Audit FCC / IFRS Telecom, Media &amp; Cable Subscriber Economics (Subscriber Waterfall, Monthly Churn, ARPU/ARPA, SAC/CPGA, LTV/SAC, OIBDA, CapEx Intensity, OFCF &amp; Tower Tenancy)">Telecom &amp; Subs</button>
+        <button id="open-dealroom-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="dealroom-panel" title="Run Unified 44-Pillar Institutional IC Deal-Room Diligence Suite &amp; Composite Score">IC Deal-Room Suite</button>
         <button id="open-model-diff-btn" class="mini-btn" type="button" title="Compare Excel Model v1 vs v2 cell-by-cell & formula-by-formula">Excel v1 vs v2 Diff</button>
         <button id="rollover-btn" class="mini-btn hidden" type="button">Compare Prior Q3 (Rollover)</button>
         <select id="saved-recipes-select" class="mini-select hidden" title="Apply saved local Client Mapping Recipe">
@@ -1702,11 +1703,42 @@
       </div>
     </section>
 
-    <!-- v3.0.0 / v6.5.0: Unified 43-Pillar Institutional IC Deal-Room Diligence Suite Drawer -->
+    <!-- v6.6.0: Interactive FCC / IFRS Telecom, Media & Cable Subscriber Economics Drawer -->
+    <section id="telecom-panel" class="panel telecom-panel hidden" role="region" aria-label="FCC and IFRS Telecom, Media and Cable Subscriber Economics Audit">
+      <div class="panel-head">
+        <div class="pane-controls">
+          <h2>FCC / IFRS Telecom, Media &amp; Cable Subscriber Economics Audit</h2>
+          <span id="telecom-summary" class="mono-sm" aria-live="polite"></span>
+        </div>
+        <div class="pane-controls">
+          <button id="telecom-export-xlsx-btn" class="mini-btn" type="button">Telecom .xlsx</button>
+          <button id="telecom-copy-md-btn" class="mini-btn" type="button">Copy Telecom Memo</button>
+          <button id="close-telecom-btn" class="mini-btn" type="button">Close</button>
+        </div>
+      </div>
+      <div id="telecom-summary-grid" class="covenants-grid"></div>
+      <div class="findings-table-wrap">
+        <table class="findings-table">
+          <thead>
+            <tr>
+              <th>ID</th>
+              <th>Check</th>
+              <th>Expected</th>
+              <th>Actual</th>
+              <th>Cells</th>
+              <th>Status</th>
+            </tr>
+          </thead>
+          <tbody id="telecom-checks-tbody"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- v3.0.0 / v6.6.0: Unified 44-Pillar Institutional IC Deal-Room Diligence Suite Drawer -->
     <section id="dealroom-panel" class="panel dealroom-panel hidden">
       <div class="panel-head">
         <div class="pane-controls">
-          <h2>Institutional IC Deal-Room Diligence Suite (43 Pillars)</h2>
+          <h2>Institutional IC Deal-Room Diligence Suite (44 Pillars)</h2>
           <span id="dealroom-summary" class="mono-sm" aria-live="polite"></span>
         </div>
         <div class="pane-controls">
@@ -1977,7 +2009,7 @@
   </div>
 
   <footer class="footer">
-    <div><strong>Crossfoot v6.5.0</strong> &mdash; Automated mathematical tie-out (not a GAAP audit opinion or attestation). 100% client-side verification (<code>CSP connect-src 'none'</code>).</div>
+    <div><strong>Crossfoot v6.6.0</strong> &mdash; Automated mathematical tie-out (not a GAAP audit opinion or attestation). 100% client-side verification (<code>CSP connect-src 'none'</code>).</div>
   </footer>
 
   <script type="module" src="./main.js"></script>

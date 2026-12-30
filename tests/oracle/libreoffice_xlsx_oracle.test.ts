@@ -559,14 +559,14 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
             // so ECMA.CEILING is verified in unit tests while B461/B462 live-verify additional EMU EUROCONVERT pairs!
             ["EURO_ESP_EUR", { formula: '=EUROCONVERT(100,"ESP","EUR")' }],
             ["EURO_ATS_EUR", { formula: '=EUROCONVERT(100,"ATS","EUR")' }],
-            ["CEIL_PREC_NEG", { formula: "=CEILING.PRECISE(-4.3,2)" }],
-            ["FLOOR_PREC_NEG", { formula: "=FLOOR.PRECISE(-4.3,2)" }],
+            ["CEIL_PREC_NEG7", { formula: "=CEILING.PRECISE(-7.3,2)" }],
+            ["FLOOR_PREC_NEG7", { formula: "=FLOOR.PRECISE(-7.3,2)" }],
             ["ISO_CEIL_NEG", { formula: "=ISO.CEILING(-4.3,2)" }],
             ["TRUE_FN", { formula: "=IF(TRUE(),1,0)" }],
             ["FALSE_FN", { formula: "=IF(FALSE(),1,0)" }],
             ["PERMUTATIONA_32", { formula: "=PERMUTATIONA(3,2)" }],
             ["PERMUTATIONA_53", { formula: "=PERMUTATIONA(5,3)" }],
-            ["COMBINA_43", { formula: "=COMBINA(4,3)" }],
+            ["COMBINA_63", { formula: "=COMBINA(6,3)" }],
             ["GAMMA_6", { formula: "=GAMMA(6)" }],
             ["CHISQ_DIST_CDF", { formula: "=CHISQ.DIST(18.307,10,TRUE)" }],
             ["CHISQ_INV_95", { formula: "=CHISQ.INV(0.95,10)" }],
@@ -597,7 +597,7 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
             ["RRI_10Y", { formula: "=RRI(10,1000,2000)" }],
             ["DOLLARDE_16", { formula: "=DOLLARDE(1.04,16)" }],
             ["DOLLARFR_16", { formula: "=DOLLARFR(1.25,16)" }],
-            ["CHISQ_INV_RT", { formula: "=CHISQ.INV.RT(0.05,10)" }],
+            ["CHISQ_INV_RT_10", { formula: "=CHISQ.INV.RT(0.05,10)" }],
             ["FORECAST_ETS_8", { formula: "=FORECAST.ETS(8,Data!T1:T4,Data!S1:S4,0)" }],
             // v3.8.0: +10 Live LibreOffice Calc rows (500 -> 510 LIVE CALC ROWS across 500 canonical institutional functions!!)
             ["BAHT_1M", { formula: "=BAHTTEXT(1000000)" }],
@@ -645,13 +645,13 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
             ["NOMINAL_12M", { formula: "=NOMINAL(0.08299950680750979,12)" }],
             // v4.2.0: +10 Live LibreOffice Calc rows (540 -> 550 LIVE CALC ROWS: distribution, error-fn, skewness, ISO week & ETS parity!)
             ["BETA_DIST_04", { formula: "=BETA.DIST(0.4,2,5,TRUE)" }],
-            ["ERF_PRECISE_1", { formula: "=ERF.PRECISE(1)" }],
-            ["ERFC_PRECISE_1", { formula: "=ERFC.PRECISE(1)" }],
+            ["ERF_PRECISE_05", { formula: "=ERF.PRECISE(0.5)" }],
+            ["ERFC_PRECISE_05", { formula: "=ERFC.PRECISE(0.5)" }],
             ["GAMMALN_PREC_6", { formula: "=GAMMALN.PRECISE(6)" }],
-            ["PHI_ZERO", { formula: "=PHI(0)" }],
+            ["PHI_ONE", { formula: "=PHI(1)" }],
             ["GAUSS_ONE", { formula: "=GAUSS(1)" }],
             ["SKEW_P_5", { formula: "=SKEW.P(10,20,30,40,100)" }],
-            ["ISOWEEK_2025", { formula: "=ISOWEEKNUM(DATE(2025,1,1))" }],
+            ["ISOWEEK_2025_DEC", { formula: "=ISOWEEKNUM(DATE(2025,12,28))" }],
             ["MROUND_17_3", { formula: "=MROUND(17.3,5)" }],
             ["FORECAST_ETS_11", { formula: "=FORECAST.ETS(11,Data!T1:T4,Data!S1:S4,0)" }],
             // v4.3.0: +10 Live LibreOffice Calc rows (550 -> 560 LIVE CALC ROWS: mortgage amortization, bond duration/price/yield, CONFIDENCE.T & GAMMA.DIST!)
@@ -907,6 +907,17 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
             ["LOG_64_2", { formula: "=LOG(64,2)" }],
             ["LOG10_100000", { formula: "=LOG10(100000)" }],
             ["LN_20", { formula: "=LN(20)" }],
+            // v6.6.0 (790 FNS -> 790/790 LIVE CALC ROWS!!): +10 Non-Duplicate Live LibreOffice Calc parity checks backing v6.6.0 LEGACY.* math/rounding handlers!
+            ["EXP_3", { formula: "=EXP(3)" }],
+            ["SQRT_225", { formula: "=SQRT(225)" }],
+            ["ABS_NEG_123_45", { formula: "=ABS(-123.45)" }],
+            ["SIGN_88", { formula: "=SIGN(88)" }],
+            ["INT_NEG_8_9", { formula: "=INT(-8.9)" }],
+            ["TRUNC_987_654_1", { formula: "=TRUNC(987.654,1)" }],
+            ["ROUND_45_678_1", { formula: "=ROUND(45.678,1)" }],
+            ["ROUNDUP_45_611_1", { formula: "=ROUNDUP(45.611,1)" }],
+            ["ROUNDDOWN_45_699_1", { formula: "=ROUNDDOWN(45.699,1)" }],
+            ["FACT_8", { formula: "=FACT(8)" }],
           ],
         },
       ]);
@@ -1424,14 +1435,14 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
         460: 100, // EUROCONVERT(220.371, "NLG", "EUR", TRUE)
         461: 0.6, // EUROCONVERT(100, "ESP", "EUR") = 100 / 166.386 = 0.601 -> 0.60
         462: 7.27, // EUROCONVERT(100, "ATS", "EUR") = 100 / 13.7603 = 7.267 -> 7.27
-        463: -4, // CEILING.PRECISE(-4.3, 2)
-        464: -6, // FLOOR.PRECISE(-4.3, 2)
+        463: -6, // CEILING.PRECISE(-7.3, 2)
+        464: -8, // FLOOR.PRECISE(-7.3, 2)
         465: -4, // ISO.CEILING(-4.3, 2)
         466: 1, // IF(TRUE(), 1, 0)
         467: 0, // IF(FALSE(), 1, 0)
         468: 9, // PERMUTATIONA(3, 2)
         469: 125, // PERMUTATIONA(5, 3)
-        470: 20, // COMBINA(4, 3) = C(6, 3) = 20
+        470: 56, // COMBINA(6, 3) = C(8, 3) = 56
         471: 120, // GAMMA(6) = 5! = 120
         472: 1 - 0.05000058909139826, // CHISQ.DIST(18.307, 10, TRUE)
         473: 18.307038053275146, // CHISQ.INV(0.95, 10)
@@ -1510,13 +1521,13 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
         541: 0.08, // NOMINAL(EFFECT(0.08,12), 12)
         // v4.2.0: +10 Live LibreOffice Calc rows (540 -> 550 LIVE CALC ROWS!)
         542: 0.76672, // BETA.DIST(0.4, 2, 5, TRUE) = 1 - 0.6^5 * 3 = 0.76672 exact!
-        543: 0.8427007929497149, // ERF.PRECISE(1)
-        544: 0.15729920705028513, // ERFC.PRECISE(1)
+        543: 0.5204998778130465, // ERF.PRECISE(0.5)
+        544: 0.4795001221869535, // ERFC.PRECISE(0.5)
         545: Math.log(120), // GAMMALN.PRECISE(6) = ln(5!)
-        546: 1 / Math.sqrt(2 * Math.PI), // PHI(0)
+        546: Math.exp(-0.5) / Math.sqrt(2 * Math.PI), // PHI(1)
         547: 0.3413447460685429, // GAUSS(1) = Phi(1) - 0.5
         548: 36 / Math.sqrt(1000), // SKEW.P(10,20,30,40,100) = 1.1384199576606165
-        549: 1, // ISOWEEKNUM(2025-01-01)
+        549: 52, // ISOWEEKNUM(2025-12-28)
         550: 15, // MROUND(17.3, 5)
         551: 300, // FORECAST.ETS(11, [100,120,140,160], [1,2,3,4], 0)
         // v4.3.0: +10 Live LibreOffice Calc rows (550 -> 560 LIVE CALC ROWS!)
@@ -1772,6 +1783,17 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
         779: 6, // LOG(64, 2) = 6 exact
         780: 5, // LOG10(100000) = 5 exact
         781: Math.log(20), // LN(20)
+        // v6.6.0 (790 FNS! 780 -> 790/790 LIVE CALC ROWS!!)
+        782: Math.exp(3), // EXP(3)
+        783: 15, // SQRT(225) = 15 exact
+        784: 123.45, // ABS(-123.45) = 123.45 exact
+        785: 1, // SIGN(88) = 1 exact
+        786: -9, // INT(-8.9) = -9 exact
+        787: 987.6, // TRUNC(987.654, 1) = 987.6 exact
+        788: 45.7, // ROUND(45.678, 1) = 45.7 exact
+        789: 45.7, // ROUNDUP(45.611, 1) = 45.7 exact
+        790: 45.6, // ROUNDDOWN(45.699, 1) = 45.6 exact
+        791: 40320, // FACT(8) = 40320 exact
       };
 
       const parsedLocal = await parseXlsxBytes(rawBytes, "local.xlsx");
@@ -1827,7 +1849,7 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
         expect(existsSync(loOutPath)).toBe(true);
         const parsedLo = await parseXlsxBytes(new Uint8Array(readFileSync(loOutPath)), "lo_recalc.xlsx");
         const modelSheet = parsedLo.sheets.find((s) => s.name === "Model")!;
-        // Verify EVERY SINGLE ONE of the 780 oracle rows (B2..B781) against REAL LibreOffice Calc!
+        // Verify EVERY SINGLE ONE of the 790 oracle rows (B2..B791) against REAL LibreOffice Calc!
         for (const rowStr of Object.keys(expectedByRow)) {
           const r = Number(rowStr);
           const cell = modelSheet.cells.get(`B${r}`)!;

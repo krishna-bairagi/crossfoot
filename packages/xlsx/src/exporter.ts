@@ -53,6 +53,7 @@ import {
   type ReitAuditReport,
   type BankAuditReport,
   type AirlineAuditReport,
+  type TelecomAuditReport,
   type SaasCohortAuditReport,
   type EngagementMetadata,
   type ForensicAuditReport,
@@ -542,13 +543,14 @@ export function buildCleanXlsxBytes(sheets: SimpleSheetInput[]): Uint8Array {
 
   files["xl/styles.xml"] = TEXT_ENCODER.encode(`<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
-  <numFmts count="6">
+  <numFmts count="7">
     <numFmt numFmtId="164" formatCode="$#,##0;($#,##0);&quot;-&quot;"/>
     <numFmt numFmtId="165" formatCode="0.0%"/>
     <numFmt numFmtId="166" formatCode="0.00%"/>
     <numFmt numFmtId="167" formatCode="#,##0.00;(#,##0.00);&quot;-&quot;"/>
     <numFmt numFmtId="168" formatCode="$#,##0.0000;($#,##0.0000);&quot;-&quot;"/>
     <numFmt numFmtId="169" formatCode="$#,##0.00;($#,##0.00);&quot;-&quot;"/>
+    <numFmt numFmtId="170" formatCode="#,##0;(#,##0);&quot;-&quot;"/>
   </numFmts>
   <fonts count="2">
     <font><sz val="11"/><name val="Calibri"/></font>
@@ -560,7 +562,7 @@ export function buildCleanXlsxBytes(sheets: SimpleSheetInput[]): Uint8Array {
   </fills>
   <borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders>
   <cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>
-  <cellXfs count="8">
+  <cellXfs count="9">
     <xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>
     <xf numFmtId="164" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/>
     <xf numFmtId="165" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/>
@@ -569,6 +571,7 @@ export function buildCleanXlsxBytes(sheets: SimpleSheetInput[]): Uint8Array {
     <xf numFmtId="167" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/>
     <xf numFmtId="168" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/>
     <xf numFmtId="169" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/>
+    <xf numFmtId="170" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/>
   </cellXfs>
 </styleSheet>`);
 
@@ -5625,6 +5628,8 @@ export function exportFundNavAuditXlsx(
         : { value: v, styleIdx: 5 }
       : null;
   const decCell = (v?: number) => (v !== undefined ? { value: v, styleIdx: 5 } : null);
+  const intCell = (v?: number) =>
+    v !== undefined ? { value: v, styleIdx: Math.abs(v - Math.round(v)) < 1e-6 ? 8 : 5 } : null;
   const pctCell = (v?: number) => (v !== undefined ? { value: v, styleIdx: 4 } : null);
 
   const schedRows: SimpleSheetInput["rows"] = [
@@ -6354,5 +6359,133 @@ export function exportAirlineFleetAuditXlsx(
   return buildCleanXlsxBytes([
     { name: "_Crossfoot_Air_Audit", rows: auditRows },
     { name: "_Crossfoot_Air_Sched", rows: schedRows },
+  ]);
+}
+
+/**
+ * v6.6.0: Export FCC / IFRS Telecom, Media & Cable Subscriber Economics Audit Workbook!
+ * Generates a 2-tab live-formula Excel workbook (`_Crossfoot_Tel_Audit` + `_Crossfoot_Tel_Sched`).
+ */
+export function exportTelecomSubAuditXlsx(
+  report: TelecomAuditReport,
+  engagement?: EngagementMetadata,
+): Uint8Array {
+  const clip = (s: string) => s.replace(/[\x00-\x08\x0b-\x0c\x0e-\x1f\x7f-\x9f]/g, " ").slice(0, 32000);
+  const checkRows: SimpleSheetInput["rows"] = report.checks.map((c) => [
+    c.id,
+    c.kind,
+    c.period ?? "—",
+    clip(c.title),
+    clip(c.formattedExpected ?? "—"),
+    clip(c.formattedActual ?? "—"),
+    c.status,
+    clip(c.refs.map((r) => `${r.sheet}!${r.address}`).join(", ") || "—"),
+    clip(c.detail),
+  ]);
+  const firstCheckRow = 11;
+  const lastCheckRow = Math.max(firstCheckRow, firstCheckRow + checkRows.length - 1);
+
+  const auditRows: SimpleSheetInput["rows"] = [
+    ["Crossfoot Telecom, Media & Cable Subscriber Economics Audit Report", `v${CROSSFOOT_VERSION}`],
+    ["Carrier / Operator", clip(engagement?.clientName ?? report.sourceName)],
+    ["Standard", report.metrics.standardLabel],
+    ["Overall Status", report.overallStatus],
+    ["Currency", report.currency],
+    ["Pass Checks", { formula: `=COUNTIF(G${firstCheckRow}:G${lastCheckRow},"PASS")`, value: report.passCount }],
+    ["Warning Checks", { formula: `=COUNTIF(G${firstCheckRow}:G${lastCheckRow},"WARNING")`, value: report.warningCount }],
+    ["Fail Checks", { formula: `=COUNTIF(G${firstCheckRow}:G${lastCheckRow},"FAIL")`, value: report.failCount }],
+    [],
+    ["ID", "Kind", "Period", "Check", "Expected", "Actual", "Status", "Cells", "Detail"],
+    ...checkRows,
+    ...(report.warnings.length > 0 ? [[], ["Warnings"], ...report.warnings.map((w) => [clip(w)])] : []),
+  ];
+
+  const numCell = (v?: number, rowCcy = report.currency) =>
+    v !== undefined
+      ? rowCcy === "USD"
+        ? Math.abs(v - Math.round(v)) < 1e-6
+          ? { value: v, styleIdx: 1 }
+          : { value: v, styleIdx: 7 }
+        : { value: v, styleIdx: 5 }
+      : null;
+  const decCell = (v?: number) => (v !== undefined ? { value: v, styleIdx: 5 } : null);
+  const intCell = (v?: number) =>
+    v !== undefined ? { value: v, styleIdx: Math.abs(v - Math.round(v)) < 1e-6 ? 8 : 5 } : null;
+  const pctCell = (v?: number) => (v !== undefined ? { value: v, styleIdx: 4 } : null);
+
+  const schedRows: SimpleSheetInput["rows"] = [
+    [
+      "FCC / IFRS Telecom, Media & Cable Subscriber Economics Schedule (Waterfall, ARPU, Churn, SAC/LTV, OIBDA & Towers)",
+      clip(engagement?.clientName ?? report.sourceName),
+      report.currency,
+    ],
+    [],
+    [
+      "Sheet",
+      "Period",
+      "Currency",
+      "Months",
+      "Beg Subs",
+      "Gross Adds",
+      "Disconnects",
+      "Net Adds",
+      "End Subs",
+      "Avg Subs",
+      "Avg Accounts",
+      "Monthly Churn",
+      "Service Rev",
+      "Total Rev",
+      "ARPU",
+      "ARPA",
+      "Gross Margin",
+      "SAC Expense",
+      "SAC / CPGA",
+      "Subscriber LTV",
+      "LTV / SAC",
+      "OIBDA",
+      "OIBDA Margin",
+      "CapEx",
+      "CapEx Intensity",
+      "OFCF (OIBDA-CapEx)",
+      "Total Towers",
+      "Billed Tenants",
+      "Tenancy Ratio",
+    ],
+    ...report.schedule.map((s) => [
+      clip(s.sheet),
+      clip(s.period),
+      s.currency,
+      intCell(s.monthsInPeriod),
+      intCell(s.begSubscribers),
+      intCell(s.grossAdditions),
+      intCell(s.disconnections),
+      intCell(s.netAdditions),
+      intCell(s.endSubscribers),
+      intCell(s.avgSubscribers),
+      intCell(s.avgAccounts),
+      pctCell(s.monthlyChurnRate),
+      numCell(s.serviceRevenue, s.currency),
+      numCell(s.totalRevenue, s.currency),
+      numCell(s.arpu, s.currency),
+      numCell(s.arpa, s.currency),
+      pctCell(s.grossMargin),
+      numCell(s.sacExpense, s.currency),
+      numCell(s.sac, s.currency),
+      numCell(s.subscriberLtv, s.currency),
+      decCell(s.ltvToSac),
+      numCell(s.oibda, s.currency),
+      pctCell(s.oibdaMargin),
+      numCell(s.capex, s.currency),
+      pctCell(s.capexIntensity),
+      numCell(s.ofcf, s.currency),
+      intCell(s.totalTowers),
+      intCell(s.billedTenants),
+      decCell(s.tenancyRatio),
+    ]),
+  ];
+
+  return buildCleanXlsxBytes([
+    { name: "_Crossfoot_Tel_Audit", rows: auditRows },
+    { name: "_Crossfoot_Tel_Sched", rows: schedRows },
   ]);
 }

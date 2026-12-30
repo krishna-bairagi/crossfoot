@@ -1,7 +1,7 @@
 /**
- * Crossfoot v6.5.0 — Unified 43-Pillar Institutional M&A / QoE & Investment Committee (IC) Deal-Room Diligence Suite!
+ * Crossfoot v6.6.0 — Unified 44-Pillar Institutional M&A / QoE & Investment Committee (IC) Deal-Room Diligence Suite!
  *
- * Orchestrates ALL 43 deterministic Crossfoot financial verification engines in a single zero-upload pass (weights sum = 100%: 7×4% + 36×2% = 100%).
+ * Orchestrates ALL 44 deterministic Crossfoot financial verification engines in a single zero-upload pass (weights sum = 100%: 6×4% + 38×2% = 100%).
  *  1. Excel Formula AST & Structural Integrity Audit (4%)
  *  2. 3-Statement Integrated Model Audit (4%)
  *  3. Institutional DCF, Enterprise Value Bridge & Multiples Valuation Audit (2%)
@@ -38,13 +38,14 @@
  * 34. NAREIT / EPRA Commercial Real Estate & REIT FFO, AFFO, Same-Store NOI, Cap Rate Valuation & CRE Debt Audit (2%)
  * 35. Basel III / FFIEC Call Report Bank Capital Adequacy (CET1/T1/RBC/Leverage), NIM, Efficiency, LDR, LCR & NSFR Audit (2%)
  * 36. DOT Form 41 / IATA Aviation, Shipping & Fleet Economics (RASM, CASM, Fuel, EBITDAR & Utilization) Audit (2%)
- * 37. Multi-Currency ASC 830 / IAS 21 FX Translation & Constant-Currency Attribution Audit (2%)
- * 38. SaaS ARR Waterfall, Cohort Retention (NDR/GRR) & Unit Economics Audit (2%)
- * 39. Cap Table, Option Pool, SAFE/Convertible & ASC 260 Diluted EPS Audit (2%)
- * 40. CFO Working Capital Efficiency (DSO/DIO/DPO/CCC/NWC) & FCF/SaaS KPI Benchmarks (2%)
- * 41. Exact-Interval Bank Debt Covenant Compliance Certificate (2%)
- * 42. Forensic Benford's Law, Round-Number Plug Clustering & Log-MAD Outlier Screening (2%)
- * 43. Multi-Period YoY/QoQ Financial Variance Bridge & Top Drivers (2%)
+ * 37. FCC / IFRS Telecom, Media & Cable Subscriber Economics (ARPU, Churn, Net Adds, SAC, LTV, OIBDA, CapEx & Tower Tenancy) Audit (2%)
+ * 38. Multi-Currency ASC 830 / IAS 21 FX Translation & Constant-Currency Attribution Audit (2%)
+ * 39. SaaS ARR Waterfall, Cohort Retention (NDR/GRR) & Unit Economics Audit (2%)
+ * 40. Cap Table, Option Pool, SAFE/Convertible & ASC 260 Diluted EPS Audit (2%)
+ * 41. CFO Working Capital Efficiency (DSO/DIO/DPO/CCC/NWC) & FCF/SaaS KPI Benchmarks (2%)
+ * 42. Exact-Interval Bank Debt Covenant Compliance Certificate (2%)
+ * 43. Forensic Benford's Law, Round-Number Plug Clustering & Log-MAD Outlier Screening (2%)
+ * 44. Multi-Period YoY/QoQ Financial Variance Bridge & Top Drivers (2%)
  * (Total weights = 100%!)
  *
  * Produces:
@@ -108,6 +109,7 @@ import { runExtractiveAudit, volumeUnitToBase, type ExtractiveAuditReport } from
 import { runReitFfoAudit, type ReitAuditReport } from "./reitFfoAudit.ts";
 import { runBankCapitalAudit, type BankAuditReport } from "./bankCapitalAudit.ts";
 import { runAirlineFleetAudit, type AirlineAuditReport } from "./airlineFleetAudit.ts";
+import { runTelecomSubAudit, type TelecomAuditReport } from "./telecomSubAudit.ts";
 
 export type DiligencePillarId =
   | "EXCEL_AST"
@@ -146,6 +148,7 @@ export type DiligencePillarId =
   | "REIT_NAREIT_FFO"
   | "BANK_BASEL3_CAPITAL"
   | "AIRLINE_FLEET_ECONOMICS"
+  | "TELECOM_SUBSCRIBER_ECONOMICS"
   | "FX_TRANSLATION"
   | "SAAS_COHORT"
   | "CAP_TABLE"
@@ -235,6 +238,7 @@ export interface DealRoomDiligenceReport {
   reitAudit?: ReitAuditReport;
   bankAudit?: BankAuditReport;
   airlineAudit?: AirlineAuditReport;
+  telecomAudit?: TelecomAuditReport;
   fx?: FxTranslationAuditReport;
   saas?: SaasCohortAuditReport;
   capTable?: CapTableAuditReport;
@@ -274,7 +278,7 @@ function priorityRank(p: RedFlagPriority): number {
 }
 
 /**
- * Execute the full 43-pillar Crossfoot Institutional IC Deal-Room Diligence Suite.
+ * Execute the full 44-pillar Crossfoot Institutional IC Deal-Room Diligence Suite.
  */
 export function runExecutiveDiligenceSuite(
   input: {
@@ -2157,7 +2161,7 @@ export function runExecutiveDiligenceSuite(
       name: "ASC 835-30 / IFRS 9 EIR & DIC",
       status: debtAmortAudit.overallStatus,
       score: eirScore,
-      weight: 4,
+      weight: 2,
       passCount: debtAmortAudit.passCount,
       warningCount: debtAmortAudit.warningCount,
       failCount: debtAmortAudit.failCount,
@@ -2185,7 +2189,7 @@ export function runExecutiveDiligenceSuite(
       name: "ASC 835-30 / IFRS 9 EIR & DIC",
       status: "NOT_APPLICABLE",
       score: null,
-      weight: 4,
+      weight: 2,
       passCount: 0,
       warningCount: 0,
       failCount: 0,
@@ -3780,7 +3784,135 @@ export function runExecutiveDiligenceSuite(
     });
   }
 
-  // ── Pillar 37: Multi-Currency ASC 830 FX & Constant-Currency Audit (Weight 2) ──
+  // ── Pillar 37: FCC / IFRS Telecom, Media & Cable Subscriber Economics Audit (Weight 2) ──
+  const telecomAudit = runTelecomSubAudit(input, { materiality: safeMateriality });
+  for (const w of telecomAudit.warnings) addWarning(w);
+  if (telecomAudit.overallStatus !== "INCOMPLETE") {
+    const failedNetAdds = new Map<string, { expected: number; actual: number }>();
+    const failedRoll = new Map<string, { expected: number; actual: number }>();
+    const failedAvgSubs = new Map<string, { expected: number; actual: number }>();
+    const failedChurn = new Map<string, { expected: number; actual: number }>();
+    const failedArpu = new Map<string, { expected: number; actual: number }>();
+    const failedSac = new Map<string, { expected: number; actual: number }>();
+    const failedLtv = new Map<string, { expected: number; actual: number }>();
+    const telSchedByKey = new Map<string, (typeof telecomAudit.schedule)[number]>();
+    for (const s of telecomAudit.schedule) telSchedByKey.set(`${s.sheet}::${s.period}`, s);
+
+    for (const c of telecomAudit.checks) {
+      if (c.status !== "FAIL" || !c.period || c.expectedValue === undefined || c.actualValue === undefined) continue;
+      const k = `${c.sheet}::${c.period}`;
+      if (c.accountKey === "TEL_NET_ADDS_PROOF") failedNetAdds.set(k, { expected: c.expectedValue, actual: c.actualValue });
+      else if (c.accountKey === "TEL_SUB_ROLLFORWARD_PROOF") failedRoll.set(k, { expected: c.expectedValue, actual: c.actualValue });
+      else if (c.accountKey === "TEL_AVG_SUBS_PROOF") failedAvgSubs.set(k, { expected: c.expectedValue, actual: c.actualValue });
+      else if (c.accountKey === "TEL_CHURN_RATE_PROOF") failedChurn.set(k, { expected: c.expectedValue, actual: c.actualValue });
+      else if (c.accountKey === "TEL_ARPU_PROOF") failedArpu.set(k, { expected: c.expectedValue, actual: c.actualValue });
+      else if (c.accountKey === "TEL_SAC_PROOF") failedSac.set(k, { expected: c.expectedValue, actual: c.actualValue });
+      else if (c.accountKey === "TEL_LTV_PROOF") failedLtv.set(k, { expected: c.expectedValue, actual: c.actualValue });
+    }
+    const isCascadingTelDerived = (c: (typeof telecomAudit.checks)[number]): boolean => {
+      if (c.status !== "FAIL" || !c.period || c.expectedValue === undefined || c.actualValue === undefined) return false;
+      const key = `${c.sheet}::${c.period}`;
+      const sched = telSchedByKey.get(key);
+      const tightSubTol = Math.max(sched?.subTol ?? 1, 1e-9 * Math.max(1, Math.abs(c.expectedValue), Math.abs(c.actualValue)));
+      const naErr = failedNetAdds.get(key);
+      if (naErr && c.accountKey === "TEL_SUB_ROLLFORWARD_PROOF") {
+        const d = naErr.actual - naErr.expected;
+        if (Math.abs(c.actualValue - (c.expectedValue + d)) <= tightSubTol) return true;
+      }
+      const rollErr = failedRoll.get(key);
+      if (rollErr && c.accountKey === "TEL_AVG_SUBS_PROOF" && sched?.begSubscribers !== undefined) {
+        if (Math.abs(c.actualValue - (sched.begSubscribers + rollErr.expected) / 2) <= tightSubTol) return true;
+      }
+      // RT56-07: If prior period Ending Subscribers failed rollforward (actual != expected) and current period Beginning Subscribers ties to the uncorrupted expected ending balance, carryforward is a derived cascade!
+      if (c.accountKey === "TEL_SUB_CARRYFORWARD_PROOF" && c.priorPeriod) {
+        const prevRollErr = failedRoll.get(`${c.sheet}::${c.priorPeriod}`);
+        if (prevRollErr && Math.abs(c.actualValue - prevRollErr.expected) <= tightSubTol) return true;
+      }
+      const avgErr = failedAvgSubs.get(key);
+      if (avgErr && c.accountKey === "TEL_CHURN_RATE_PROOF" && sched?.disconnections !== undefined && avgErr.expected > 0) {
+        const base = Math.abs(sched.disconnections) / (avgErr.expected * sched.monthsInPeriod);
+        const expC = sched.churnIsAnnual ? base * 12 : base;
+        if (Math.abs(c.actualValue - expC) <= 0.0015) return true;
+      }
+      if (avgErr && c.accountKey === "TEL_ARPU_PROOF" && avgErr.expected > 0) {
+        const rev = sched?.serviceRevenue ?? sched?.totalRevenue;
+        if (rev !== undefined) {
+          const base = rev / (avgErr.expected * sched!.monthsInPeriod);
+          const expA = sched!.arpuIsAnnual ? base * 12 : base;
+          if (Math.abs(c.actualValue - expA) <= Math.max(0.025, 0.002 * Math.abs(expA))) return true;
+        }
+      }
+      const churnErr = failedChurn.get(key);
+      const arpuErr = failedArpu.get(key);
+      const derivedCellLtv = (() => {
+        if (!(churnErr || arpuErr) || !sched?.grossMargin || sched.grossMargin <= 0) return undefined;
+        const cellA = arpuErr
+          ? (sched.arpuIsAnnual ? arpuErr.actual / 12 : arpuErr.actual)
+          : (sched.arpu !== undefined ? (sched.arpuIsAnnual ? sched.arpu / 12 : sched.arpu) : undefined);
+        const cellC = churnErr ? (sched.churnIsAnnual ? churnErr.actual / 12 : churnErr.actual) : sched.monthlyChurnRate;
+        if (cellA !== undefined && cellC !== undefined && cellC > 1e-6) {
+          return (cellA * sched.grossMargin) / cellC;
+        }
+        return undefined;
+      })();
+      if (derivedCellLtv !== undefined && c.accountKey === "TEL_LTV_PROOF") {
+        if (Math.abs(c.actualValue - derivedCellLtv) <= Math.max(1.0, 0.005 * Math.abs(derivedCellLtv))) return true;
+      }
+      const ltvErr = failedLtv.get(key);
+      const sacErr = failedSac.get(key);
+      if ((ltvErr || sacErr || (sched?.subscriberLtv === undefined && derivedCellLtv !== undefined)) && c.accountKey === "TEL_LTV_SAC_PROOF") {
+        const cellLtv = ltvErr ? ltvErr.actual : (sched?.subscriberLtv ?? derivedCellLtv);
+        const cellSac = sacErr ? sacErr.actual : sched?.sac;
+        if (cellLtv !== undefined && cellSac !== undefined && cellSac > 1e-6) {
+          if (Math.abs(c.actualValue - cellLtv / cellSac) <= Math.max(0.025, 0.005 * Math.abs(cellLtv / cellSac))) return true;
+        }
+      }
+      return false;
+    };
+    const distinctTelFails = telecomAudit.checks.filter((c) => c.status === "FAIL" && !isCascadingTelDerived(c));
+    const telScore = Math.max(0, Math.round(100 - distinctTelFails.length * 24 - telecomAudit.warningCount * 8));
+    pillars.push({
+      id: "TELECOM_SUBSCRIBER_ECONOMICS",
+      name: "FCC / IFRS Telecom & Subscriber KPIs",
+      status: telecomAudit.overallStatus,
+      score: telScore,
+      weight: 2,
+      passCount: telecomAudit.passCount,
+      warningCount: telecomAudit.warningCount,
+      failCount: telecomAudit.failCount,
+      headline: `${telecomAudit.metrics.standardLabel} (${telecomAudit.metrics.periodCount} periods${telecomAudit.metrics.latestMonthlyChurn !== undefined ? ` · Churn ${(telecomAudit.metrics.latestMonthlyChurn * 100).toFixed(2)}%` : ""}): ${telecomAudit.passCount} Pass · ${telecomAudit.warningCount} Warn · ${telecomAudit.failCount} Fail`,
+    });
+    for (const c of telecomAudit.checks) {
+      if (c.status === "FAIL") {
+        const isDerived = isCascadingTelDerived(c);
+        pushFlag(
+          "TELECOM_SUBSCRIBER_ECONOMICS",
+          "FCC / IFRS Telecom & Subscriber KPIs",
+          isDerived ? "HIGH" : "CRITICAL",
+          "RED",
+          c.title,
+          c.detail,
+          c.refs,
+        );
+      } else if (c.status === "WARNING") {
+        pushFlag("TELECOM_SUBSCRIBER_ECONOMICS", "FCC / IFRS Telecom & Subscriber KPIs", "MEDIUM", "AMBER", c.title, c.detail, c.refs);
+      }
+    }
+  } else {
+    pillars.push({
+      id: "TELECOM_SUBSCRIBER_ECONOMICS",
+      name: "FCC / IFRS Telecom & Subscriber KPIs",
+      status: "NOT_APPLICABLE",
+      score: null,
+      weight: 2,
+      passCount: 0,
+      warningCount: 0,
+      failCount: 0,
+      headline: "No FCC / IFRS telecom subscriber rollforward, ARPU, churn, SAC/LTV, OIBDA, CapEx or tower tenancy schedule detected.",
+    });
+  }
+
+  // ── Pillar 38: Multi-Currency ASC 830 FX & Constant-Currency Audit (Weight 2) ──
   const fxMat =
     safeMateriality !== undefined
       ? safeMateriality
@@ -4197,6 +4329,7 @@ export function runExecutiveDiligenceSuite(
     reitAudit,
     bankAudit,
     airlineAudit,
+    telecomAudit,
     fx,
     saas,
     capTable,
@@ -4230,7 +4363,7 @@ export function buildDealRoomMemoMarkdown(
   lines.push(``);
 
   lines.push(
-    `## 43-Pillar Diligence Scorecard`,
+    `## 44-Pillar Diligence Scorecard`,
     ``,
     `| Pillar | Status | Score | Weight | Pass | Warn | Fail | Summary |`,
     `| --- | :---: | ---: | ---: | ---: | ---: | ---: | --- |`,
