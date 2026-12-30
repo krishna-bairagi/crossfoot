@@ -1215,6 +1215,17 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
             ["TREND_V93_PKG", { formula: "=INDEX(TREND(Data!T1:T4,Data!S1:S4,5,TRUE),1,1)" }],
             ["GROWTH_V93_PKG", { formula: "=INDEX(GROWTH(Data!T1:T4,Data!S1:S4,4,TRUE),1,1)" }],
             ["FREQUENCY_V93_PKG", { formula: "=INDEX(FREQUENCY(Data!C2:C5,Data!O2:O4),2,1)" }],
+            // v9.4.0 (1,070 CANONICAL FNS!! 1,060 -> 1,070/1,070 STRICTLY UNIQUE LIVE CALC ROWS!!): +10 Non-Duplicate Live LibreOffice Calc parity checks backing v9.4.0 LEGACY.* Regression, Conditional, Text & Aggregate handlers!
+            ["LOGEST_V94_HB", { formula: "=INDEX(LOGEST(Data!T1:T4,Data!S1:S4,TRUE,FALSE),1,1)" }],
+            ["DOLLAR_V94_HB", { formula: "=DOLLAR(425000,0)" }],
+            ["FORMULATEXT_V94_HB", { formula: "=FORMULATEXT(B1063)" }],
+            ["IFS_V94_HB", { formula: '=IFS(B2<1000,"Low",B2<3000,"Mid",B2>=3000,"High")' }],
+            ["SWITCH_V94_HB", { formula: '=SWITCH(2,1,"A",2,"Homebuilder",3,"C","Other")' }],
+            ["CONCAT_V94_HB", { formula: '=CONCAT("DHI","-","FY25")' }],
+            ["TEXTJOIN_V94_HB", { formula: '=TEXTJOIN("|",TRUE,"LEN","","PHM","TOL")' }],
+            ["MAXIFS_V94_HB", { formula: '=MAXIFS(Data!C2:C5,Data!B2:B5,"EU")' }],
+            ["MINIFS_V94_HB", { formula: '=MINIFS(Data!C2:C5,Data!B2:B5,"US")' }],
+            ["AGGREGATE_V94_HB", { formula: "=AGGREGATE(15,6,Data!C2:C5,2)" }],
           ],
         },
       ]);
@@ -2397,6 +2408,25 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
           })(),
         ), // GROWTH([100,120,140,160],[1,2,3,4],4,TRUE)
         1061: 2, // INDEX(FREQUENCY([1200,850,950,400],[500,1000,2000]),2,1) -> bin (500..1000] has 2 items
+        // v9.4.0 (1,070 CANONICAL FNS — 1,070/1,070 STRICTLY UNIQUE LIVE CALC ROWS!!)
+        1062: Math.exp(
+          (() => {
+            const xs = [1, 2, 3, 4];
+            const ys = [100, 120, 140, 160].map(Math.log);
+            const mx = 2.5;
+            const my = ys.reduce((a, b) => a + b, 0) / 4;
+            return xs.reduce((s, x, i) => s + (x - mx) * (ys[i]! - my), 0) / xs.reduce((s, x) => s + (x - mx) ** 2, 0);
+          })(),
+        ), // INDEX(LOGEST([100,120,140,160],[1,2,3,4],TRUE,FALSE),1,1)
+        1063: "$425,000", // DOLLAR(425000,0)
+        1064: "=DOLLAR(425000,0)", // FORMULATEXT(B1063)
+        1065: "High", // IFS(3400<1000,"Low",3400<3000,"Mid",3400>=3000,"High")
+        1066: "Homebuilder", // SWITCH(2,1,"A",2,"Homebuilder",3,"C","Other")
+        1067: "DHI-FY25", // CONCAT("DHI","-","FY25")
+        1068: "LEN|PHM|TOL", // TEXTJOIN("|",TRUE,"LEN","","PHM","TOL")
+        1069: 950, // MAXIFS(Data!C2:C5,Data!B2:B5,"EU") -> max(950, 400) = 950
+        1070: 850, // MINIFS(Data!C2:C5,Data!B2:B5,"US") -> min(1200, 850) = 850
+        1071: 850, // AGGREGATE(15,6,Data!C2:C5,2) -> 2nd smallest of [1200,850,950,400] = 850
       };
 
       const parsedLocal = await parseXlsxBytes(rawBytes, "local.xlsx");
@@ -2452,7 +2482,7 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
         expect(existsSync(loOutPath)).toBe(true);
         const parsedLo = await parseXlsxBytes(new Uint8Array(readFileSync(loOutPath)), "lo_recalc.xlsx");
         const modelSheet = parsedLo.sheets.find((s) => s.name === "Model")!;
-        // Verify EVERY SINGLE ONE of the 1060 oracle rows (B2..B1061) against REAL LibreOffice Calc!!
+        // Verify EVERY SINGLE ONE of the 1070 oracle rows (B2..B1071) against REAL LibreOffice Calc!!
         for (const rowStr of Object.keys(expectedByRow)) {
           const r = Number(rowStr);
           const cell = modelSheet.cells.get(`B${r}`)!;

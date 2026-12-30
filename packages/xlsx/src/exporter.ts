@@ -56,6 +56,9 @@ import {
   formatPkgMoney,
   formatPkgPerTon,
   formatPkgTons,
+  formatHbMoney,
+  formatHbAsp,
+  formatHbCount,
   type BinderAuditReport,
   type CovenantComplianceReport,
   type CrossfootReport,
@@ -122,6 +125,7 @@ import {
   type LifeSciAuditReport,
   type LessorAuditReport,
   type PkgAuditReport,
+  type HbAuditReport,
   type SaasCohortAuditReport,
   type EngagementMetadata,
   type ForensicAuditReport,
@@ -10323,8 +10327,8 @@ export function exportEquipmentLessorAuditXlsx(
   engagement?: EngagementMetadata,
 ): Uint8Array {
   const safeText = (s: string) => {
-    const cleaned = s.replace(/[\x00-\x08\x0b\x1f\x7f-\x9f]/g, "").slice(0, 32000);
-    return /^[=+\-@\t\r]/.test(cleaned) ? `'${cleaned}` : cleaned;
+    const cleaned = s.replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f\uFFFE\uFFFF]/g, "").slice(0, 32000);
+    return /^(?:[=+\-@\t\r\n]|\s+[=+\-@])/.test(cleaned) ? `'${cleaned}` : cleaned;
   };
   const fmtVal = (v: number | string, u: string, ccy: string): string => {
     if (typeof v !== "number") return String(v);
@@ -10475,8 +10479,8 @@ export function exportPackagingContainersAuditXlsx(
   engagement?: EngagementMetadata,
 ): Uint8Array {
   const safeText = (s: string) => {
-    const cleaned = s.replace(/[\x00-\x08\x0b\x1f\x7f-\x9f]/g, "").slice(0, 32000);
-    // RT83-14: Neutralize leading \n, \r, \t, or whitespace before formula triggers (=, +, -, @)!
+    const cleaned = s.replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f\uFFFE\uFFFF]/g, "").slice(0, 32000);
+    // RT83-14 + RT84-01: Strip full control range (\x0b-\x1f) BEFORE checking leading formula triggers!
     return /^(?:[=+\-@\t\r\n]|\s+[=+\-@])/.test(cleaned) ? `'${cleaned}` : cleaned;
   };
   const fmtVal = (v: number | string, u: string, ccy: string): string => {
@@ -10624,5 +10628,174 @@ export function exportPackagingContainersAuditXlsx(
   return buildCleanXlsxBytes([
     { name: "_Crossfoot_Pkg_Audit", rows: auditRows },
     { name: "_Crossfoot_Pkg_Sched", rows: schedRows },
+  ]);
+}
+
+export function exportHomebuilderAuditXlsx(
+  report: HbAuditReport,
+  engagement?: EngagementMetadata,
+): Uint8Array {
+  const safeText = (s: string) => {
+    const cleaned = s.replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f\uFFFE\uFFFF]/g, "").slice(0, 32000);
+    return /^(?:[=+\-@\t\r\n]|\s+[=+\-@])/.test(cleaned) ? `'${cleaned}` : cleaned;
+  };
+  const fmtVal = (v: number | string, u: string, ccy: string): string => {
+    if (typeof v !== "number") return String(v);
+    if (u === "PERCENT") return `${(v * 100).toFixed(2)}%`;
+    if (u === "HOMES") return formatHbCount(v, "homes");
+    if (u === "LOTS") return formatHbCount(v, "lots");
+    if (u === "COMMUNITIES") return formatHbCount(v, "communities");
+    if (u === "ASP") return formatHbAsp(v, ccy);
+    if (u === "PACE") return `${v.toFixed(2)}/mo`;
+    if (u === "YEARS") return `${v.toFixed(2)} yrs`;
+    return formatHbMoney(v, ccy);
+  };
+
+  const checkRows: SimpleSheetInput["rows"] = report.checks.map((c) => [
+    c.id,
+    c.accountKey,
+    safeText(c.period ?? "—"),
+    safeText(c.label),
+    safeText(fmtVal(c.expected, c.unit, c.currency)),
+    safeText(fmtVal(c.actual, c.unit, c.currency)),
+    c.status,
+    safeText(c.refs.map((r) => `${r.sheet}!${r.address}`).join(", ") || "—"),
+    safeText(c.detail),
+  ]);
+
+  const metaRows: SimpleSheetInput["rows"] = [
+    ["Crossfoot Homebuilders, Residential Developers & Building Products Audit Workpaper", "", "", "", "", "", "", "", ""],
+    ["Engine", `Crossfoot v${CROSSFOOT_VERSION}`],
+    ["Source Workbook", safeText(report.sourceName)],
+    ["Standard", safeText(report.metrics.standardLabel)],
+    ["Overall Status", report.overallStatus],
+  ];
+  if (engagement?.clientName) metaRows.push(["Client / Target", safeText(engagement.clientName)]);
+  if (engagement?.preparedBy) metaRows.push(["Prepared By", safeText(engagement.preparedBy)]);
+  if (engagement?.reviewer) metaRows.push(["Reviewer", safeText(engagement.reviewer)]);
+  if (engagement?.engagementPeriod) metaRows.push(["Engagement Period", safeText(engagement.engagementPeriod)]);
+
+  const firstCheckRow = metaRows.length + 6;
+  const lastCheckRow = Math.max(firstCheckRow, firstCheckRow + checkRows.length - 1);
+  const summaryRows: SimpleSheetInput["rows"] = [
+    ["Summary Metric", "Live Formula"],
+    ["Pass Checks", { formula: `=COUNTIF(G${firstCheckRow}:G${lastCheckRow},"PASS")`, value: report.passCount }],
+    ["AMBER Warnings", { formula: `=COUNTIF(G${firstCheckRow}:G${lastCheckRow},"WARNING")`, value: report.warningCount }],
+    ["RED Fails", { formula: `=COUNTIF(G${firstCheckRow}:G${lastCheckRow},"FAIL")`, value: report.failCount }],
+  ];
+
+  const auditRows: SimpleSheetInput["rows"] = [
+    ...metaRows,
+    ...summaryRows,
+    ["ID", "Rule Key", "Period", "Check", "Expected", "Actual", "Status", "Cells", "Detail"],
+    ...checkRows,
+  ];
+  if (report.warnings.length > 0) {
+    auditRows.push([]);
+    auditRows.push(["Warnings"]);
+    for (const w of report.warnings) auditRows.push([safeText(w)]);
+  }
+
+  const numCell = (v: number | undefined, ccy: string): SimpleCellInput | string =>
+    v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: ccy === "JPY" || ccy === "KRW" ? 8 : 5 } : "—";
+  const pctCell = (v: number | undefined): SimpleCellInput | string =>
+    v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: 4 } : "—";
+  const intCell = (v: number | undefined): SimpleCellInput | string =>
+    v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: Number.isInteger(v) ? 8 : 5 } : "—";
+  const decCell = (v: number | undefined): SimpleCellInput | string =>
+    v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: 5 } : "—";
+
+  const schedRows: SimpleSheetInput["rows"] = [
+    [
+      "Sheet",
+      "Period",
+      "Currency",
+      "Months",
+      "Beg Backlog Units",
+      "Gross Orders",
+      "Cancellations",
+      "Cancel Rate %",
+      "Net New Orders",
+      "Closings",
+      "End Backlog Units",
+      "Beg Backlog Val",
+      "Net Order Val",
+      "End Backlog Val",
+      "Backlog ASP",
+      "Closing ASP",
+      "Active Comm.",
+      "Absorption Pace",
+      "Home Sales Rev",
+      "Land Sales Rev",
+      "Fin Svcs Rev",
+      "Other Rev",
+      "Total Revenue",
+      "Home Sales COGS",
+      "Gross Profit",
+      "Gross Margin %",
+      "SG&A Expense",
+      "SG&A %",
+      "Fin Svcs Pre-Tax",
+      "Pre-Tax Income",
+      "Pre-Tax Margin %",
+      "Owned Lots",
+      "Optioned Lots",
+      "Total Controlled Lots",
+      "Optioned Share %",
+      "Land Supply (Yrs)",
+      "HB Debt",
+      "Cash",
+      "Net Debt",
+      "Equity",
+      "Debt-to-Cap %",
+    ],
+    ...report.schedule.map((s) => [
+      safeText(s.sheet),
+      safeText(s.period),
+      safeText(s.currency),
+      s.monthsInPeriod > 0 ? intCell(s.monthsInPeriod) : "—",
+      intCell(s.begBacklogUnits),
+      intCell(s.grossOrders),
+      intCell(s.cancellations),
+      pctCell(s.cancelRatePct),
+      intCell(s.netNewOrders),
+      intCell(s.closings),
+      intCell(s.endBacklogUnits),
+      numCell(s.begBacklogValue, s.begBacklogValueCcy ?? s.homeSalesRevCcy ?? s.currency),
+      numCell(s.netOrderValue, s.netOrderValueCcy ?? s.homeSalesRevCcy ?? s.currency),
+      numCell(s.endBacklogValue, s.endBacklogValueCcy ?? s.homeSalesRevCcy ?? s.currency),
+      numCell(s.backlogAsp, s.backlogAspCcy ?? s.endBacklogValueCcy ?? s.currency),
+      numCell(s.closingAsp, s.closingAspCcy ?? s.homeSalesRevCcy ?? s.currency),
+      intCell(s.activeCommunities),
+      decCell(s.absorptionPace),
+      numCell(s.homeSalesRev, s.homeSalesRevCcy ?? s.currency),
+      numCell(s.landSalesRev, s.landSalesRevCcy ?? s.currency),
+      numCell(s.finServicesRev, s.finServicesRevCcy ?? s.currency),
+      numCell(s.otherRev, s.otherRevCcy ?? s.currency),
+      numCell(s.totalRevenue, s.totalRevenueCcy ?? s.currency),
+      numCell(s.homeSalesCogs, s.homeSalesCogsCcy ?? s.currency),
+      numCell(s.grossProfit, s.grossProfitCcy ?? s.currency),
+      pctCell(s.grossMarginPct),
+      numCell(s.sgaExpense, s.sgaExpenseCcy ?? s.currency),
+      pctCell(s.sgaPct),
+      numCell(s.finServicesPretax, s.finServicesPretaxCcy ?? s.currency),
+      numCell(s.pretaxIncome, s.pretaxIncomeCcy ?? s.currency),
+      pctCell(s.pretaxMarginPct),
+      intCell(s.ownedLots),
+      intCell(s.optionedLots),
+      intCell(s.totalControlledLots),
+      pctCell(s.optionedSharePct),
+      decCell(s.landSupplyYears),
+      numCell(s.hbDebt, s.hbDebtCcy ?? s.currency),
+      numCell(s.cashEquiv, s.cashEquivCcy ?? s.currency),
+      numCell(s.netDebt, s.netDebtCcy ?? s.currency),
+      numCell(s.equity, s.equityCcy ?? s.currency),
+      pctCell(s.debtToCapPct),
+    ]),
+  ];
+
+  return buildCleanXlsxBytes([
+    { name: "_Crossfoot_HB_Audit", rows: auditRows },
+    { name: "_Crossfoot_HB_Sched", rows: schedRows },
   ]);
 }

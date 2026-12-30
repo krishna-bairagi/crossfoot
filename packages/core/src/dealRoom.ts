@@ -1,11 +1,11 @@
 /**
- * Crossfoot v9.3.0 — 71-Pillar Institutional M&A / QoE & Investment Committee (IC) Deal-Room Diligence Suite! (1,060 CANONICAL EXCEL FUNCTIONS!)
+ * Crossfoot v9.4.0 — 72-Pillar Institutional M&A / QoE & Investment Committee (IC) Deal-Room Diligence Suite! (1,070 CANONICAL EXCEL FUNCTIONS!)
  *
- * Orchestrates ALL 71 deterministic Crossfoot financial verification engines in a single zero-upload pass (weights sum = 100%: 29×2% + 42×1% = 100% EXACT!).
- *  1..29. Core GAAP/IFRS Accounting & Valuation Pillars (2% each × 29 = 58%: Excel AST, 3-Statement, DCF/EV, LBO/Debt, M&A PPA, ASC 842 Leases, ASC 606 RevRec, ASC 740 Tax, ASC 718 SBC, ASC 360 PP&E, ASC 330 Inventory, ASC 326 CECL, ASC 715 Pension, ASC 350-20 Goodwill, ASC 815 Hedges, ASC 280 Segments, ASC 410/450 Provisions, ASC 810 Consolidation, ASC 230 Cash Flow, ASC 505 Equity, ASC 820 Fair Value, ASC 835-30 EIR, ASC 205-20 Disc Ops, ASC 470-20 Convertibles, ASC 835-20 Cap Interest, ASC 350-40 Software Cap, ASC 860 Securitization, ASC 832 Gov Grants, ASC 320 Securities)
- * 30..64. Institutional Vertical & Sector Pillars (1% each × 35 = 35%: 30. Sale-Leaseback ASC 842-40, 31. Insurance ASC 944, 32. Fund NAV ASC 946, 33. Extractive ASC 932, 34. REIT NAREIT/EPRA, 35. Basel III Bank, 36. DOT Form 41 / IATA Aviation, 37. Telecom/Towers, 38. Retail/Hospitality, 39. Regulated Utilities, 40. Pharma/Biotech, 41. Semiconductor/AI, 42. Auto/EV OEM, 43. Defense/Aero, 44. Shipping/Logistics, 45. Payments/FinTech, 46. Media/AdTech, 47. Healthcare/Hospital, 48. Agri/CPG, 49. Industrial/Equipment Rental, 50. Wealth/Brokerage, 51. Chemicals/Refining, 52. Marketplace/Gig, 53. Sports/Venues, 54. Consulting/Staffing, 55. Waste/Recycling, 56. EdTech/Higher-Ed, 57. Cloud/Cyber/AI, 58. Consumer Lending/BNPL, 59. Data Centers/Digital Infra, 60. Private Credit/BDC, 61. Clean Energy/BESS, 62. Life Sciences/CRO/CDMO, 63. Aviation/Railcar/Container Equipment Lessors, 64. Packaging, Paperboard, Corrugated & Beverage Containers)
- * 65..71. Cross-Cutting Financial & Forensic Pillars (1% each × 7 = 7%: ASC 830 FX, SaaS ARR/NDR, Cap Table/ASC 260, Working Capital KPIs, Debt Covenants, Benford Forensics, Multi-Period Variance Bridge)
- * (Total weights = 29×2% + 42×1% = 100% EXACT!)
+ * Orchestrates ALL 72 deterministic Crossfoot financial verification engines in a single zero-upload pass (weights sum = 100%: 28×2% + 44×1% = 100% EXACT!).
+ *  1..28. Core GAAP/IFRS Accounting & Valuation Pillars (2% each × 28 = 56%: Excel AST, 3-Statement, DCF/EV, LBO/Debt, M&A PPA, ASC 842 Leases, ASC 606 RevRec, ASC 740 Tax, ASC 718 SBC, ASC 360 PP&E, ASC 330 Inventory, ASC 326 CECL, ASC 715 Pension, ASC 350-20 Goodwill, ASC 815 Hedges, ASC 280 Segments, ASC 410/450 Provisions, ASC 810 Consolidation, ASC 230 Cash Flow, ASC 505 Equity, ASC 820 Fair Value, ASC 835-30 EIR, ASC 205-20 Disc Ops, ASC 470-20 Convertibles, ASC 835-20 Cap Interest, ASC 350-40 Software Cap, ASC 860 Securitization, ASC 832 Gov Grants)
+ * 29..65. Institutional Vertical & Sector Pillars (1% each × 37 = 37%: 29. Marketable Securities ASC 320, 30. Sale-Leaseback ASC 842-40, 31. Insurance ASC 944, 32. Fund NAV ASC 946, 33. Extractive ASC 932, 34. REIT NAREIT/EPRA, 35. Basel III Bank, 36. DOT Form 41 / IATA Aviation, 37. Telecom/Towers, 38. Retail/Hospitality, 39. Regulated Utilities, 40. Pharma/Biotech, 41. Semiconductor/AI, 42. Auto/EV OEM, 43. Defense/Aero, 44. Shipping/Logistics, 45. Payments/FinTech, 46. Media/AdTech, 47. Healthcare/Hospital, 48. Agri/CPG, 49. Industrial/Equipment Rental, 50. Wealth/Brokerage, 51. Chemicals/Refining, 52. Marketplace/Gig, 53. Sports/Venues, 54. Consulting/Staffing, 55. Waste/Recycling, 56. EdTech/Higher-Ed, 57. Cloud/Cyber/AI, 58. Consumer Lending/BNPL, 59. Data Centers/Digital Infra, 60. Private Credit/BDC, 61. Clean Energy/BESS, 62. Life Sciences/CRO/CDMO, 63. Aviation/Railcar/Container Equipment Lessors, 64. Packaging, Paperboard, Corrugated & Beverage Containers, 65. Homebuilders, Residential Developers & Building Products)
+ * 66..72. Cross-Cutting Financial & Forensic Pillars (1% each × 7 = 7%: ASC 830 FX, SaaS ARR/NDR, Cap Table/ASC 260, Working Capital KPIs, Debt Covenants, Benford Forensics, Multi-Period Variance Bridge)
+ * (Total weights = 28×2% + 44×1% = 100% EXACT!)
  *
  * Produces:
  *  - Weighted Composite Institutional Diligence Score (`0..100`, Grade `A+..F`) scoring ONLY applicable pillars
@@ -96,6 +96,7 @@ import { runCleanEnergyAudit, type CleanEnergyAuditReport } from "./cleanEnergyA
 import { runLifeSciencesCroAudit, type LifeSciAuditReport } from "./lifeSciencesCroAudit.ts";
 import { runEquipmentLessorAudit, type LessorAuditReport } from "./equipmentLessorAudit.ts";
 import { runPackagingContainersAudit, type PkgAuditReport } from "./packagingContainersAudit.ts";
+import { runHomebuilderAudit, type HbAuditReport } from "./homebuilderAudit.ts";
 
 export type DiligencePillarId =
   | "EXCEL_AST"
@@ -162,6 +163,7 @@ export type DiligencePillarId =
   | "LIFE_SCIENCES_CRO_CDMO"
   | "EQUIPMENT_LESSOR_FLEET"
   | "PACKAGING_PAPER_CONTAINERS"
+  | "HOMEBUILDER_RESIDENTIAL"
   | "FX_TRANSLATION"
   | "SAAS_COHORT"
   | "CAP_TABLE"
@@ -279,6 +281,7 @@ export interface DealRoomDiligenceReport {
   lifeSciencesAudit?: LifeSciAuditReport;
   equipmentLessorAudit?: LessorAuditReport;
   packagingAudit?: PkgAuditReport;
+  homebuilderAudit?: HbAuditReport;
   fx?: FxTranslationAuditReport;
   saas?: SaasCohortAuditReport;
   capTable?: CapTableAuditReport;
@@ -2865,7 +2868,7 @@ export function runExecutiveDiligenceSuite(
       name: "ASC 320 / IFRS 9 Marketable Securities",
       status: securitiesAudit.overallStatus,
       score: s320Score,
-      weight: 2,
+      weight: 1,
       passCount: securitiesAudit.passCount,
       warningCount: securitiesAudit.warningCount,
       failCount: securitiesAudit.failCount,
@@ -2893,7 +2896,7 @@ export function runExecutiveDiligenceSuite(
       name: "ASC 320 / IFRS 9 Marketable Securities",
       status: "NOT_APPLICABLE",
       score: null,
-      weight: 2,
+      weight: 1,
       passCount: 0,
       warningCount: 0,
       failCount: 0,
@@ -7127,7 +7130,164 @@ export function runExecutiveDiligenceSuite(
     });
   }
 
-  // ── Pillar 65: Multi-Currency ASC 830 FX & Constant-Currency Audit (Weight 1 — 29×2% + 42×1% = 100%) ──
+  // ── Pillar 65: Institutional Homebuilders, Residential Developers & Building Products (Weight 1 — 28×2% + 44×1% = 100%!) ──
+  const homebuilderAudit = runHomebuilderAudit(input, { materiality: safeMateriality });
+  for (const w of homebuilderAudit.warnings) addWarning(w);
+  if (homebuilderAudit.overallStatus !== "INCOMPLETE") {
+    const hbFails = homebuilderAudit.checks.filter((c) => c.status === "FAIL");
+    const hbFailMap = new Map<string, (typeof hbFails)[number]>();
+    for (const c of hbFails) hbFailMap.set(`${c.sheet}::${c.period}::${c.accountKey}`, c);
+    const hbSchedMap = new Map<string, (typeof homebuilderAudit.schedule)[number]>();
+    for (const s of homebuilderAudit.schedule) hbSchedMap.set(`${s.sheet}::${s.period}`, s);
+
+    const isCascadingHbDerived = (c: (typeof hbFails)[number]): boolean => {
+      const k = (ak: string) => `${c.sheet}::${c.period}::${ak}`;
+      const sched = hbSchedMap.get(`${c.sheet}::${c.period}`);
+      const netOrdFail = hbFailMap.get(k("HB_NET_ORDERS_PROOF"));
+      const bklgUnitsFail = hbFailMap.get(k("HB_BACKLOG_UNITS_ROLLFORWARD"));
+      const bklgValFail = hbFailMap.get(k("HB_BACKLOG_VALUE_ROLLFORWARD"));
+      const revFail = hbFailMap.get(k("HB_REV_MIX_PROOF"));
+      const gpFail = hbFailMap.get(k("HB_GROSS_PROFIT_PROOF"));
+      const ptFail = hbFailMap.get(k("HB_PRETAX_BRIDGE_PROOF"));
+      const lotFail = hbFailMap.get(k("HB_LAND_LOTS_MIX_PROOF"));
+      const ndFail = hbFailMap.get(k("HB_NET_DEBT_PROOF"));
+
+      // RT84-18: Cross-period CARRYFORWARD dedup when prior period's ROLLFORWARD already failed!
+      if (c.accountKey === "HB_BACKLOG_UNITS_CARRYFORWARD" && typeof c.actual === "number") {
+        const priorRf = hbFails.find(
+          (f) => f.sheet === c.sheet && f.accountKey === "HB_BACKLOG_UNITS_ROLLFORWARD" && typeof f.expected === "number" && f.actual === c.expected,
+        );
+        if (priorRf && typeof priorRf.expected === "number" && Math.abs(c.actual - priorRf.expected) <= Math.max(1, 0.005 * Math.abs(priorRf.expected))) {
+          return true;
+        }
+      }
+      if (c.accountKey === "HB_BACKLOG_VALUE_CARRYFORWARD" && typeof c.actual === "number") {
+        const priorRf = hbFails.find(
+          (f) => f.sheet === c.sheet && f.accountKey === "HB_BACKLOG_VALUE_ROLLFORWARD" && typeof f.expected === "number" && f.actual === c.expected,
+        );
+        if (priorRf && typeof priorRf.expected === "number" && Math.abs(c.actual - priorRf.expected) <= Math.max(sched?.moneyTol ?? 100, 0.005 * Math.abs(priorRf.expected))) {
+          return true;
+        }
+      }
+      if (netOrdFail && typeof netOrdFail.expected === "number" && sched && typeof c.actual === "number") {
+        if (c.accountKey === "HB_BACKLOG_UNITS_ROLLFORWARD" && sched.begBacklogUnits !== undefined && sched.closings !== undefined) {
+          const impEnd = sched.begBacklogUnits + netOrdFail.expected - sched.closings;
+          if (Math.abs(c.actual - impEnd) <= Math.max(1, 0.005 * Math.abs(impEnd))) return true;
+        }
+        if (c.accountKey === "HB_ABSORPTION_PACE_PROOF" && sched.activeCommunities && sched.monthsInPeriod > 0) {
+          const impPace = netOrdFail.expected / (sched.activeCommunities * sched.monthsInPeriod);
+          if (Math.abs(c.actual - impPace) <= Math.max(0.05, 0.01 * Math.abs(impPace))) return true;
+        }
+      }
+      if (bklgUnitsFail && typeof bklgUnitsFail.expected === "number" && bklgUnitsFail.expected > 0 && sched && typeof c.actual === "number") {
+        if (c.accountKey === "HB_BACKLOG_ASP_PROOF" && sched.endBacklogValue !== undefined) {
+          const impAsp = sched.endBacklogValue / bklgUnitsFail.expected;
+          if (Math.abs(c.actual - impAsp) <= Math.max(500, 0.005 * Math.abs(impAsp))) return true;
+        }
+      }
+      if (bklgValFail && typeof bklgValFail.expected === "number" && sched && typeof c.actual === "number") {
+        if (c.accountKey === "HB_BACKLOG_ASP_PROOF" && sched.endBacklogUnits && sched.endBacklogUnits > 0) {
+          const impAsp = bklgValFail.expected / sched.endBacklogUnits;
+          if (Math.abs(c.actual - impAsp) <= Math.max(500, 0.005 * Math.abs(impAsp))) return true;
+        }
+      }
+      if (revFail && typeof revFail.expected === "number" && revFail.expected > 0 && sched && typeof c.actual === "number") {
+        if (c.accountKey === "HB_PRETAX_MARGIN_PROOF" && sched.pretaxIncome !== undefined) {
+          if (Math.abs(c.actual - sched.pretaxIncome / revFail.expected) <= 0.005) return true;
+        }
+        if (sched.homeSalesRev === undefined) {
+          if (c.accountKey === "HB_GROSS_PROFIT_PROOF" && sched.homeSalesCogs !== undefined) {
+            const impGp = revFail.expected - Math.abs(sched.homeSalesCogs);
+            if (Math.abs(c.actual - impGp) <= Math.max(sched.moneyTol, 0.005 * Math.abs(impGp))) return true;
+          }
+          if (c.accountKey === "HB_GROSS_MARGIN_PROOF" && sched.grossProfit !== undefined) {
+            if (Math.abs(c.actual - sched.grossProfit / revFail.expected) <= 0.005) return true;
+          }
+          if (c.accountKey === "HB_SGA_PCT_PROOF" && sched.sgaOutflow !== undefined) {
+            if (Math.abs(c.actual - sched.sgaOutflow / revFail.expected) <= 0.005) return true;
+          }
+          if (c.accountKey === "HB_PRETAX_BRIDGE_PROOF" && sched.homeSalesCogs !== undefined && sched.sgaOutflow !== undefined) {
+            const impPt = revFail.expected - Math.abs(sched.homeSalesCogs) - sched.sgaOutflow + (sched.finServicesPretax ?? 0);
+            if (Math.abs(c.actual - impPt) <= Math.max(sched.moneyTol, 0.005 * Math.abs(impPt))) return true;
+          }
+        }
+      }
+      if (gpFail && typeof gpFail.expected === "number" && sched && typeof c.actual === "number") {
+        const gpDen = sched.homeSalesRev ?? sched.totalRevenue;
+        if (c.accountKey === "HB_GROSS_MARGIN_PROOF" && gpDen && gpDen > 0) {
+          if (Math.abs(c.actual - gpFail.expected / gpDen) <= 0.005) return true;
+        }
+        if (c.accountKey === "HB_PRETAX_BRIDGE_PROOF" && sched.sgaOutflow !== undefined) {
+          const impPt = gpFail.expected - sched.sgaOutflow + (sched.finServicesPretax ?? 0);
+          if (Math.abs(c.actual - impPt) <= Math.max(sched.moneyTol, 0.005 * Math.abs(impPt))) return true;
+        }
+      }
+      if (ptFail && typeof ptFail.expected === "number" && sched && typeof c.actual === "number") {
+        const revDen = sched.totalRevenue ?? sched.homeSalesRev;
+        if (c.accountKey === "HB_PRETAX_MARGIN_PROOF" && revDen && revDen > 0) {
+          if (Math.abs(c.actual - ptFail.expected / revDen) <= 0.005) return true;
+        }
+      }
+      if (lotFail && typeof lotFail.expected === "number" && lotFail.expected > 0 && sched && typeof c.actual === "number") {
+        if (c.accountKey === "HB_OPTIONED_SHARE_PROOF" && sched.optionedLots !== undefined) {
+          if (Math.abs(c.actual - sched.optionedLots / lotFail.expected) <= 0.005) return true;
+        }
+        if (c.accountKey === "HB_LAND_SUPPLY_YEARS_PROOF" && sched.closings && sched.closings > 0) {
+          const annF = sched.monthsInPeriod > 0 && sched.monthsInPeriod < 12 ? 12 / sched.monthsInPeriod : 1;
+          const impYrs = lotFail.expected / (sched.closings * annF);
+          if (Math.abs(c.actual - impYrs) <= Math.max(0.1, 0.015 * Math.abs(impYrs))) return true;
+        }
+      }
+      if (ndFail && typeof ndFail.expected === "number" && sched?.cashEquiv !== undefined && sched?.equity && sched.equity > 0 && typeof c.actual === "number") {
+        if (c.accountKey === "HB_DEBT_TO_CAP_PROOF") {
+          const impDebt = ndFail.expected + sched.cashEquiv;
+          if (impDebt >= 0 && Math.abs(c.actual - impDebt / (impDebt + sched.equity)) <= 0.005) return true;
+        }
+      }
+      return false;
+    };
+    const hbIndepFails = hbFails.filter((c) => !isCascadingHbDerived(c)).length;
+    const hbDerivedFails = hbFails.length - hbIndepFails;
+    const hbScore = Math.max(0, Math.round(100 - hbIndepFails * 25 - hbDerivedFails * 8 - homebuilderAudit.warningCount * 8));
+    const hbTags: string[] = [];
+    if (homebuilderAudit.metrics.latestClosings !== undefined) hbTags.push(`${Math.round(homebuilderAudit.metrics.latestClosings).toLocaleString("en-US")} Closings`);
+    if (homebuilderAudit.metrics.latestGrossMarginPct !== undefined) hbTags.push(`GM ${(homebuilderAudit.metrics.latestGrossMarginPct * 100).toFixed(1)}%`);
+    if (homebuilderAudit.metrics.latestCancelRatePct !== undefined) hbTags.push(`Cancel ${(homebuilderAudit.metrics.latestCancelRatePct * 100).toFixed(1)}%`);
+    if (homebuilderAudit.metrics.latestOptionedSharePct !== undefined) hbTags.push(`Opt ${(homebuilderAudit.metrics.latestOptionedSharePct * 100).toFixed(1)}%`);
+    pillars.push({
+      id: "HOMEBUILDER_RESIDENTIAL",
+      name: "Homebuilders & Residential Dev",
+      status: homebuilderAudit.overallStatus,
+      score: hbScore,
+      weight: 1,
+      passCount: homebuilderAudit.passCount,
+      warningCount: homebuilderAudit.warningCount,
+      failCount: homebuilderAudit.failCount,
+      headline: `${homebuilderAudit.metrics.standardLabel} (${homebuilderAudit.metrics.periodCount} periods${hbTags.length > 0 ? ` · ${hbTags.join(" · ")}` : ""}): ${homebuilderAudit.passCount} Pass · ${homebuilderAudit.warningCount} Warn · ${homebuilderAudit.failCount} Fail`,
+    });
+    for (const c of homebuilderAudit.checks) {
+      if (c.status === "FAIL") {
+        const isDerived = isCascadingHbDerived(c);
+        pushFlag("HOMEBUILDER_RESIDENTIAL", "Homebuilders & Residential Dev", isDerived ? "HIGH" : "CRITICAL", "RED", c.label, c.detail, c.refs);
+      } else if (c.status === "WARNING") {
+        pushFlag("HOMEBUILDER_RESIDENTIAL", "Homebuilders & Residential Dev", "MEDIUM", "AMBER", c.label, c.detail, c.refs);
+      }
+    }
+  } else {
+    pillars.push({
+      id: "HOMEBUILDER_RESIDENTIAL",
+      name: "Homebuilders & Residential Dev",
+      status: "NOT_APPLICABLE",
+      score: null,
+      weight: 1,
+      passCount: 0,
+      warningCount: 0,
+      failCount: 0,
+      headline: "No Homebuilders or Residential Developer (Backlog Rollforward, Closings, ASP, Absorption Pace, Cancellation Rate, Land Lots or Debt-to-Cap) schedule detected.",
+    });
+  }
+
+  // ── Pillar 66: Multi-Currency ASC 830 FX & Constant-Currency Audit (Weight 1 — 28×2% + 44×1% = 100%) ──
   const fxMat =
     safeMateriality !== undefined
       ? safeMateriality
@@ -7572,6 +7732,7 @@ export function runExecutiveDiligenceSuite(
     lifeSciencesAudit,
     equipmentLessorAudit,
     packagingAudit,
+    homebuilderAudit,
     fx,
     saas,
     capTable,
@@ -7612,7 +7773,7 @@ export function buildDealRoomMemoMarkdown(
   lines.push(``);
 
   lines.push(
-    `## 71-Pillar Diligence Scorecard`,
+    `## 72-Pillar Diligence Scorecard`,
     ``,
     `| Pillar | Status | Score | Weight | Pass | Warn | Fail | Summary |`,
     `| --- | :---: | ---: | ---: | ---: | ---: | ---: | --- |`,

@@ -117,6 +117,7 @@ import {
   buildLifeSciencesCroAuditMemoMarkdown,
   buildEquipmentLessorAuditMemoMarkdown,
   buildPackagingContainersAuditMemoMarkdown,
+  buildHomebuilderAuditMemoMarkdown,
   formatBdcMoney,
   formatBdcPerShare,
   formatCleanEnergyMoney,
@@ -130,6 +131,9 @@ import {
   formatPkgMoney,
   formatPkgPerTon,
   formatPkgTons,
+  formatHbMoney,
+  formatHbAsp,
+  formatHbCount,
   formatChemUnitMoney,
   buildSaasAuditMemoMarkdown,
   buildSignOffLedgerCsv,
@@ -222,6 +226,7 @@ import {
   runLifeSciencesCroAudit,
   runEquipmentLessorAudit,
   runPackagingContainersAudit,
+  runHomebuilderAudit,
   runSaasCohortAudit,
   runThreeStatementModelAudit,
   runValuationAudit,
@@ -305,6 +310,7 @@ import {
   type LifeSciAuditReport,
   type LessorAuditReport,
   type PkgAuditReport,
+  type HbAuditReport,
   type ReviewerSignOff,
   type RoundingMode,
   type SaasCohortAuditReport,
@@ -390,6 +396,7 @@ import {
   exportLifeSciencesCroAuditXlsx,
   exportEquipmentLessorAuditXlsx,
   exportPackagingContainersAuditXlsx,
+  exportHomebuilderAuditXlsx,
   exportSaasCohortAuditXlsx,
   exportSensitivityXlsx,
   exportSurgicalAuditedXlsx,
@@ -564,6 +571,7 @@ interface StudioState {
   lifeSciencesReport: LifeSciAuditReport | null;
   equipmentLessorReport: LessorAuditReport | null;
   packagingReport: PkgAuditReport | null;
+  homebuilderReport: HbAuditReport | null;
   dealRoomReport: DealRoomDiligenceReport | null;
   activeExcelRiskKind: string | null;
   excelRiskCursor: number;
@@ -681,6 +689,7 @@ const state: StudioState = {
   lifeSciencesReport: null,
   equipmentLessorReport: null,
   packagingReport: null,
+  homebuilderReport: null,
   dealRoomReport: null,
   activeExcelRiskKind: null,
   excelRiskCursor: 0,
@@ -2146,6 +2155,12 @@ function recomputeReportAndRender(): void {
     recomputeAndRenderPackagingPanel();
   } else {
     state.packagingReport = null;
+  }
+  const hbPanel = document.getElementById("homebuilder-panel");
+  if (hbPanel && !hbPanel.classList.contains("hidden")) {
+    recomputeAndRenderHomebuilderPanel();
+  } else {
+    state.homebuilderReport = null;
   }
   const drPanel = document.getElementById("dealroom-panel");
   if (drPanel && !drPanel.classList.contains("hidden")) {
@@ -4945,6 +4960,7 @@ function wireEvents(): void {
   wireLifeSciPanelEvents();
   wireLessorPanelEvents();
   wirePackagingPanelEvents();
+  wireHomebuilderPanelEvents();
   wireDealRoomPanelEvents();
   wireManualSnipDrag();
 }
@@ -5024,6 +5040,7 @@ function resetSensitivityAndRiskUi(): void {
   state.lifeSciencesReport = null;
   state.equipmentLessorReport = null;
   state.packagingReport = null;
+  state.homebuilderReport = null;
   state.dealRoomReport = null;
   lastSensWorkbookFileName = "";
   const sensPanel = document.getElementById("sensitivity-panel");
@@ -5851,6 +5868,26 @@ function resetSensitivityAndRiskUi(): void {
   if (pkgGrid) clearChildren(pkgGrid);
   const pkgTbody = document.getElementById("packaging-checks-tbody");
   if (pkgTbody) clearChildren(pkgTbody);
+  document.getElementById("homebuilder-panel")?.classList.add("hidden");
+  document.getElementById("open-homebuilder-btn")?.setAttribute("aria-expanded", "false");
+  const hbSummary = document.getElementById("homebuilder-summary");
+  if (hbSummary) hbSummary.textContent = "";
+  const hbExpBtn = document.getElementById("homebuilder-export-xlsx-btn") as HTMLButtonElement | null;
+  if (hbExpBtn) hbExpBtn.disabled = true;
+  const hbCopyBtn = document.getElementById("homebuilder-copy-md-btn") as HTMLButtonElement | null;
+  hbCopyGen++;
+  if (hbCopyTimer) {
+    clearTimeout(hbCopyTimer);
+    hbCopyTimer = null;
+  }
+  if (hbCopyBtn) {
+    hbCopyBtn.disabled = true;
+    hbCopyBtn.textContent = "Copy Homebuilder Memo";
+  }
+  const hbGrid = document.getElementById("homebuilder-summary-grid");
+  if (hbGrid) clearChildren(hbGrid);
+  const hbTbody = document.getElementById("homebuilder-checks-tbody");
+  if (hbTbody) clearChildren(hbTbody);
   const autoGrid = document.getElementById("auto-summary-grid");
   if (autoGrid) clearChildren(autoGrid);
   const autoTbody = document.getElementById("auto-checks-tbody");
@@ -23807,6 +23844,271 @@ function wirePackagingPanelEvents(): void {
     } catch {
       if (gen === pkgCopyGen) {
         showErrorBanner("Clipboard write blocked by browser — download Packaging .xlsx instead.");
+      }
+    }
+  });
+}
+
+let hbCopyGen = 0;
+let hbCopyTimer: ReturnType<typeof setTimeout> | null = null;
+
+function recomputeAndRenderHomebuilderPanel(): void {
+  if (!state.xlsxModel) {
+    state.homebuilderReport = null;
+    renderHomebuilderPanel(null);
+    return;
+  }
+  const matVal = state.materialityMicro > 0n ? Number(state.materialityMicro) / 1e6 : undefined;
+  const report = runHomebuilderAudit(
+    { pdfModel: state.pdfModel ?? undefined, xlsxModel: state.xlsxModel ?? undefined },
+    { materiality: matVal },
+  );
+  state.homebuilderReport = report;
+  renderHomebuilderPanel(report);
+}
+
+function renderHomebuilderPanel(report: HbAuditReport | null): void {
+  const summaryEl = document.getElementById("homebuilder-summary");
+  const gridEl = document.getElementById("homebuilder-summary-grid");
+  const tbody = document.getElementById("homebuilder-checks-tbody");
+  const exportBtn = document.getElementById("homebuilder-export-xlsx-btn") as HTMLButtonElement | null;
+  const copyBtn = document.getElementById("homebuilder-copy-md-btn") as HTMLButtonElement | null;
+  if (!summaryEl || !gridEl || !tbody) return;
+
+  clearChildren(gridEl);
+  clearChildren(tbody);
+  hbCopyGen++;
+  if (hbCopyTimer) {
+    clearTimeout(hbCopyTimer);
+    hbCopyTimer = null;
+  }
+  if (copyBtn) copyBtn.textContent = "Copy Homebuilder Memo";
+
+  if (!report || report.overallStatus === "INCOMPLETE") {
+    summaryEl.textContent =
+      "No Homebuilders or Residential Developer (Backlog Rollforward, Closings, ASP, Absorption Pace, Cancellation Rate, Land Lots or Debt-to-Cap) schedule detected.";
+    if (exportBtn) exportBtn.disabled = true;
+    if (copyBtn) copyBtn.disabled = true;
+    const empty = el("div", "cov-card");
+    empty.appendChild(
+      el(
+        "div",
+        "covenant-meta",
+        "Upload a D.R. Horton, Lennar, PulteGroup, NVR, Toll Brothers, KB Home or residential developer workbook (.xlsx / .csv) with Backlog Units/Value, Net New Orders, Cancellations, Closings, Active Communities, Home Sales Revenue, Gross Margin, Owned/Optioned Lots and Debt-to-Capitalization.",
+      ),
+    );
+    gridEl.appendChild(empty);
+    return;
+  }
+
+  if (exportBtn) exportBtn.disabled = false;
+  if (copyBtn) copyBtn.disabled = false;
+
+  const fmtVal = (v: number | string, u: string, ccy: string): string => {
+    if (typeof v !== "number") return String(v);
+    if (u === "PERCENT") return `${(v * 100).toFixed(2)}%`;
+    if (u === "HOMES") return formatHbCount(v, "homes");
+    if (u === "LOTS") return formatHbCount(v, "lots");
+    if (u === "COMMUNITIES") return formatHbCount(v, "communities");
+    if (u === "ASP") return formatHbAsp(v, ccy);
+    if (u === "PACE") return `${v.toFixed(2)}/mo`;
+    if (u === "YEARS") return `${v.toFixed(2)} yrs`;
+    return formatHbMoney(v, ccy);
+  };
+
+  const m = report.metrics;
+  const mCcy = m.latestCurrency ?? report.currency;
+  const revCcy = m.latestTotalRevenueCurrency ?? mCcy;
+  const aspCcy = m.latestClosingAspCurrency ?? mCcy;
+  const bklgCcy = m.latestEndBacklogCurrency ?? mCcy;
+
+  const kpiBits: string[] = [
+    `${report.overallStatus}`,
+    `${report.passCount} Pass`,
+    `${report.warningCount} Warn`,
+    `${report.failCount} Fail`,
+  ];
+  if (m.latestClosings !== undefined) kpiBits.push(`${Math.round(m.latestClosings).toLocaleString("en-US")} Closings`);
+  if (m.latestClosingAsp !== undefined) kpiBits.push(`ASP ${formatHbAsp(m.latestClosingAsp, aspCcy)}`);
+  if (m.latestGrossMarginPct !== undefined) kpiBits.push(`GM ${(m.latestGrossMarginPct * 100).toFixed(1)}%`);
+  if (m.latestCancelRatePct !== undefined) kpiBits.push(`Cancel ${(m.latestCancelRatePct * 100).toFixed(1)}%`);
+  if (m.latestOptionedSharePct !== undefined) kpiBits.push(`Opt ${(m.latestOptionedSharePct * 100).toFixed(1)}%`);
+  summaryEl.textContent = kpiBits.join(" · ");
+
+  const cardStatus = (list: HbAuditReport["checks"]): "PASS" | "WARNING" | "FAIL" =>
+    list.some((c) => c.status === "FAIL")
+      ? "FAIL"
+      : list.some((c) => c.status === "WARNING")
+        ? "WARNING"
+        : "PASS";
+  const addCard = (title: string, status: "PASS" | "WARNING" | "FAIL", lines: string[]) => {
+    const card = el("div", `covenant-card ${status === "FAIL" ? "breach" : status === "WARNING" ? "watch" : "pass"}`);
+    const head = el("div", "covenant-head");
+    head.appendChild(el("span", "covenant-name", title));
+    head.appendChild(
+      el(
+        "span",
+        `sev-badge ${status === "FAIL" ? "sev-red" : status === "WARNING" ? "sev-amber" : "sev-green"}`,
+        status,
+      ),
+    );
+    card.appendChild(head);
+    for (const ln of lines) card.appendChild(el("div", "covenant-meta mono-sm", ln));
+    gridEl.appendChild(card);
+  };
+
+  // RT84-24: Ensure every check including HB_CURRENCY_MISMATCH and HB_ERR_* maps to a summary card!
+  const isOrderCcy = (c: HbAuditReport["checks"][number]) =>
+    c.accountKey === "HB_CURRENCY_MISMATCH" && /Backlog|ASP/i.test(c.label);
+  const isMarginCcy = (c: HbAuditReport["checks"][number]) =>
+    c.accountKey === "HB_CURRENCY_MISMATCH" && /Revenue|Gross|SG&A|Pre-Tax/i.test(c.label);
+  const orderChecks = report.checks.filter((c) =>
+    isOrderCcy(c) || /BACKLOG|ORDER|CANCEL|ABSORPTION|ASP|CLOSING|COMM/.test(c.accountKey),
+  );
+  const marginChecks = report.checks.filter((c) =>
+    isMarginCcy(c) || /REV_MIX|HOME_REV|HOME_SALES|TOT_REV|TOTAL_REVENUE|LAND_SALES|FIN_SERVICES|OTHER_REV|COGS|GROSS|GM_|SGA|PRETAX/.test(c.accountKey),
+  );
+  const landChecks = report.checks.filter((c) =>
+    (c.accountKey === "HB_CURRENCY_MISMATCH" && !isOrderCcy(c) && !isMarginCcy(c)) ||
+    /LAND|LOT|OPT|DEBT|CASH|DTC|EQUITY/.test(c.accountKey),
+  );
+
+  if (
+    orderChecks.length > 0 ||
+    m.latestClosings !== undefined ||
+    m.latestNetOrders !== undefined ||
+    m.latestEndBacklogUnits !== undefined ||
+    m.latestClosingAsp !== undefined
+  ) {
+    addCard("Backlog Rollforward, Orders, Closings & ASP", cardStatus(orderChecks), [
+      `Closings / Orders / Backlog: ${m.latestClosings !== undefined ? Math.round(m.latestClosings).toLocaleString("en-US") : "—"} / ${m.latestNetOrders !== undefined ? Math.round(m.latestNetOrders).toLocaleString("en-US") : "—"} / ${m.latestEndBacklogUnits !== undefined ? Math.round(m.latestEndBacklogUnits).toLocaleString("en-US") : "—"}`,
+      `ASP / Cancel / Pace: ${m.latestClosingAsp !== undefined ? formatHbAsp(m.latestClosingAsp, aspCcy) : "—"} / ${m.latestCancelRatePct !== undefined ? `${(m.latestCancelRatePct * 100).toFixed(1)}%` : "—"} / ${m.latestAbsorptionPace !== undefined ? `${m.latestAbsorptionPace.toFixed(2)}/mo` : "—"}`,
+    ]);
+  }
+  if (
+    marginChecks.length > 0 ||
+    m.latestTotalRevenue !== undefined ||
+    m.latestGrossMarginPct !== undefined ||
+    m.latestPretaxMarginPct !== undefined
+  ) {
+    addCard("Homebuilding Revenue, Gross Margin & Pre-Tax", cardStatus(marginChecks), [
+      `Revenue / Backlog $: ${m.latestTotalRevenue !== undefined ? formatHbMoney(m.latestTotalRevenue, revCcy) : "—"} / ${m.latestEndBacklogValue !== undefined ? formatHbMoney(m.latestEndBacklogValue, bklgCcy) : "—"}`,
+      `Gross Margin / Pre-Tax: ${m.latestGrossMarginPct !== undefined ? `${(m.latestGrossMarginPct * 100).toFixed(1)}%` : "—"} / ${m.latestPretaxMarginPct !== undefined ? `${(m.latestPretaxMarginPct * 100).toFixed(1)}%` : "—"}`,
+    ]);
+  }
+  if (
+    landChecks.length > 0 ||
+    m.latestTotalLots !== undefined ||
+    m.latestOptionedSharePct !== undefined ||
+    m.latestDebtToCapPct !== undefined
+  ) {
+    addCard("Land Bank, Optioned Lot Share & Debt-to-Cap", cardStatus(landChecks), [
+      `Lots / Optioned %: ${m.latestTotalLots !== undefined ? Math.round(m.latestTotalLots).toLocaleString("en-US") : "—"} / ${m.latestOptionedSharePct !== undefined ? `${(m.latestOptionedSharePct * 100).toFixed(1)}%` : "—"}`,
+      `Land Supply / Debt-to-Cap: ${m.latestLandSupplyYears !== undefined ? `${m.latestLandSupplyYears.toFixed(1)} yrs` : "—"} / ${m.latestDebtToCapPct !== undefined ? `${(m.latestDebtToCapPct * 100).toFixed(1)}%` : "—"}`,
+    ]);
+  }
+
+  for (const c of report.checks) {
+    const tr = document.createElement("tr");
+    tr.appendChild(el("td", "mono-sm", c.id));
+    const chkTd = document.createElement("td");
+    chkTd.appendChild(el("div", "", c.label));
+    chkTd.appendChild(el("div", "covenant-meta", c.detail));
+    tr.appendChild(chkTd);
+    tr.appendChild(el("td", "mono-sm", fmtVal(c.expected, c.unit, c.currency)));
+    tr.appendChild(el("td", "mono-sm", fmtVal(c.actual, c.unit, c.currency)));
+    const cellsTd = document.createElement("td");
+    if (c.refs.length === 0) {
+      cellsTd.textContent = "—";
+    } else {
+      for (const r of c.refs) {
+        const btn = el("button", "cell-link-btn mono-sm", `${r.sheet}!${r.address}`);
+        btn.type = "button";
+        btn.addEventListener("click", () => {
+          jumpToWorkbookCell(r.sheet, r.address);
+        });
+        cellsTd.appendChild(btn);
+      }
+    }
+    tr.appendChild(cellsTd);
+    const stTd = document.createElement("td");
+    stTd.appendChild(
+      el(
+        "span",
+        `sev-badge ${c.status === "FAIL" ? "sev-red" : c.status === "WARNING" ? "sev-amber" : "sev-green"}`,
+        c.status,
+      ),
+    );
+    tr.appendChild(stTd);
+    tbody.appendChild(tr);
+  }
+}
+
+function wireHomebuilderPanelEvents(): void {
+  const openBtn = document.getElementById("open-homebuilder-btn");
+  const closeBtn = document.getElementById("close-homebuilder-btn");
+  const panel = document.getElementById("homebuilder-panel");
+  const exportXlsxBtn = document.getElementById("homebuilder-export-xlsx-btn");
+  const copyMdBtn = document.getElementById("homebuilder-copy-md-btn");
+
+  const closeHbPanel = () => {
+    panel?.classList.add("hidden");
+    openBtn?.setAttribute("aria-expanded", "false");
+    hbCopyGen++;
+    if (hbCopyTimer) {
+      clearTimeout(hbCopyTimer);
+      hbCopyTimer = null;
+    }
+    if (copyMdBtn) copyMdBtn.textContent = "Copy Homebuilder Memo";
+  };
+
+  openBtn?.addEventListener("click", () => {
+    if (!panel) return;
+    if (!panel.classList.contains("hidden")) {
+      closeHbPanel();
+      return;
+    }
+    panel.classList.remove("hidden");
+    openBtn.setAttribute("aria-expanded", "true");
+    recomputeAndRenderHomebuilderPanel();
+    panel.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  });
+  closeBtn?.addEventListener("click", closeHbPanel);
+  exportXlsxBtn?.addEventListener("click", () => {
+    if (!state.homebuilderReport) recomputeAndRenderHomebuilderPanel();
+    if (!state.homebuilderReport || state.homebuilderReport.overallStatus === "INCOMPLETE") return;
+    try {
+      const bytes = exportHomebuilderAuditXlsx(state.homebuilderReport, state.engagement);
+      const base = state.homebuilderReport.sourceName.replace(/[^A-Za-z0-9._-]+/g, "_").slice(0, 48);
+      triggerDownload(
+        bytes,
+        `Crossfoot_Homebuilder_${base}.xlsx`,
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      );
+    } catch (err) {
+      showErrorBanner(`Homebuilder .xlsx export failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  });
+  copyMdBtn?.addEventListener("click", async () => {
+    if (!state.homebuilderReport) recomputeAndRenderHomebuilderPanel();
+    if (!state.homebuilderReport || state.homebuilderReport.overallStatus === "INCOMPLETE") return;
+    const gen = ++hbCopyGen;
+    const md = buildHomebuilderAuditMemoMarkdown(state.homebuilderReport, state.engagement)
+      .replace(/\r\n?/g, "\n")
+      .replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, "?");
+    try {
+      await navigator.clipboard.writeText(md);
+      if (gen !== hbCopyGen || panel?.classList.contains("hidden")) return;
+      copyMdBtn.textContent = "Copied Memo ✓";
+      if (hbCopyTimer) clearTimeout(hbCopyTimer);
+      hbCopyTimer = setTimeout(() => {
+        if (gen !== hbCopyGen) return;
+        copyMdBtn.textContent = "Copy Homebuilder Memo";
+        hbCopyTimer = null;
+      }, 2000);
+    } catch {
+      if (gen === hbCopyGen) {
+        showErrorBanner("Clipboard write blocked by browser — download Homebuilder .xlsx instead.");
       }
     }
   });
