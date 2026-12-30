@@ -2675,14 +2675,24 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     case "COVARIANCE.P":
     case "COVARIANCE.S":
     case "CORREL":
-    case "PEARSON": {
+    case "LEGACY.CORREL":
+    case "PEARSON":
+    case "LEGACY.PEARSON": {
       if (args.length !== 2) return { status: "ERROR", errorCode: "#VALUE!" };
       if (args[0]!.kind === "empty_arg" || args[1]!.kind === "empty_arg") return { status: "ERROR", errorCode: "#VALUE!" };
-      // RT6-07: Validate exact 2D matrix dimensions (rows x cols) & use scaled two-pass to prevent 1e200 overflow!
+      // RT6-07 + RT48-01: Validate exact 2D matrix dimensions & propagate VSTACK/dynamic-array matrixErrors!
       const m1 = getRangeMatrix(args[0]!, ctx);
       if (m1.status !== "OK") return m1;
+      if (m1.matrixErrors) {
+        const firstErr = Object.values(m1.matrixErrors)[0];
+        if (firstErr) return { status: "ERROR", errorCode: firstErr };
+      }
       const m2 = getRangeMatrix(args[1]!, ctx);
       if (m2.status !== "OK") return m2;
+      if (m2.matrixErrors) {
+        const firstErr = Object.values(m2.matrixErrors)[0];
+        if (firstErr) return { status: "ERROR", errorCode: firstErr };
+      }
       if (
         m1.matrix.length !== m2.matrix.length ||
         (m1.matrix[0]?.length ?? 0) !== (m2.matrix[0]?.length ?? 0)
@@ -2733,7 +2743,7 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
         if (Math.abs(dx) > maxDx) maxDx = Math.abs(dx);
         if (Math.abs(dy) > maxDy) maxDy = Math.abs(dy);
       }
-      if (fn === "CORREL" || fn === "PEARSON") {
+      if (fn === "CORREL" || fn === "LEGACY.CORREL" || fn === "PEARSON" || fn === "LEGACY.PEARSON") {
         if (maxDx === 0 || maxDy === 0) return { status: "ERROR", errorCode: "#DIV/0!" };
         let sxy = 0;
         let sxx = 0;
@@ -2965,12 +2975,24 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       return { status: "OK", value: sorted[k - 1]! };
     }
     case "SLOPE":
-    case "INTERCEPT": {
-      if (args.length < 2) return { status: "ERROR", errorCode: "#VALUE!" };
+    case "LEGACY.SLOPE":
+    case "INTERCEPT":
+    case "LEGACY.INTERCEPT": {
+      const isLegacyLin = fn === "LEGACY.SLOPE" || fn === "LEGACY.INTERCEPT";
+      if (isLegacyLin ? args.length !== 2 : args.length < 2) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (isLegacyLin && (args[0]!.kind === "empty_arg" || args[1]!.kind === "empty_arg")) return { status: "ERROR", errorCode: "#VALUE!" };
       const myMat = getRangeMatrix(args[0]!, ctx);
       if (myMat.status !== "OK") return myMat;
+      if (myMat.matrixErrors) {
+        const firstErr = Object.values(myMat.matrixErrors)[0];
+        if (firstErr) return { status: "ERROR", errorCode: firstErr };
+      }
       const mxMat = getRangeMatrix(args[1]!, ctx);
       if (mxMat.status !== "OK") return mxMat;
+      if (mxMat.matrixErrors) {
+        const firstErr = Object.values(mxMat.matrixErrors)[0];
+        if (firstErr) return { status: "ERROR", errorCode: firstErr };
+      }
       if (
         myMat.matrix.length !== mxMat.matrix.length ||
         (myMat.matrix[0]?.length ?? 0) !== (mxMat.matrix[0]?.length ?? 0)
@@ -3018,7 +3040,7 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       if (sxx <= 0) return { status: "ERROR", errorCode: "#DIV/0!" };
       const slope = (sxy / sxx) * (maxY / maxX);
       if (!Number.isFinite(slope)) return { status: "ERROR", errorCode: "#NUM!" };
-      if (fn === "SLOPE") return { status: "OK", value: slope };
+      if (fn === "SLOPE" || fn === "LEGACY.SLOPE") return { status: "OK", value: slope };
       const intercept = meanYs * maxY - slope * (meanXs * maxX);
       return Number.isFinite(intercept) ? { status: "OK", value: intercept } : { status: "ERROR", errorCode: "#NUM!" };
     }
@@ -3795,35 +3817,72 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       return Number.isFinite(out) ? { status: "OK", value: out } : { status: "ERROR", errorCode: "#NUM!" };
     }
     case "RSQ":
+    case "LEGACY.RSQ":
     case "STEYX":
+    case "LEGACY.STEYX":
     case "FORECAST":
+    case "LEGACY.FORECAST":
     case "FORECAST.LINEAR": {
-      const isForecast = fn === "FORECAST" || fn === "FORECAST.LINEAR";
-      if (args.length < (isForecast ? 3 : 2)) return { status: "ERROR", errorCode: "#VALUE!" };
+      const isForecast = fn === "FORECAST" || fn === "LEGACY.FORECAST" || fn === "FORECAST.LINEAR";
+      const isLegacyReg = fn === "LEGACY.RSQ" || fn === "LEGACY.STEYX" || fn === "LEGACY.FORECAST";
+      if (isLegacyReg ? args.length !== (isForecast ? 3 : 2) : args.length < (isForecast ? 3 : 2)) {
+        return { status: "ERROR", errorCode: "#VALUE!" };
+      }
+      if (isLegacyReg && args.some((a) => a.kind === "empty_arg")) return { status: "ERROR", errorCode: "#VALUE!" };
       let targetX = 0;
+      let targetXMatrix: EvalScalar[][] | undefined;
+      let targetXMatrixErrors: Record<string, string> | undefined;
       if (isForecast) {
         const txRes = evaluateAst(args[0]!, ctx);
         if (txRes.status !== "OK") return txRes;
-        targetX = toArithNum(txRes.value);
-        if (Number.isNaN(targetX)) return { status: "ERROR", errorCode: "#VALUE!" };
+        if (txRes.matrix && ctx._arrayContext) {
+          // RT48-11: Broadcast FORECAST / LEGACY.FORECAST over targetX matrix inside ARRAYFORMULA!
+          targetXMatrix = txRes.matrix;
+          targetXMatrixErrors = txRes.matrixErrors;
+        } else {
+          // RT48-01: Propagate any error inside a VSTACK/matrix passed as scalar targetX!
+          if (txRes.matrixErrors) {
+            const firstErr = Object.values(txRes.matrixErrors)[0];
+            if (firstErr) return { status: "ERROR", errorCode: firstErr };
+          }
+          if (fn === "LEGACY.FORECAST" && typeof txRes.value === "boolean") return { status: "ERROR", errorCode: "#VALUE!" };
+          targetX = toArithNum(txRes.value);
+          if (Number.isNaN(targetX)) return { status: "ERROR", errorCode: "#VALUE!" };
+        }
       }
       const yArg = args[isForecast ? 1 : 0]!;
       const xArg = args[isForecast ? 2 : 1]!;
-      // RT9-15: Direct non-numeric scalar arg returns `#VALUE!` (not `#DIV/0!`)!
-      if (yArg.kind !== "range" && yArg.kind !== "ref") {
-        const sy = evaluateAst(yArg, ctx);
-        if (sy.status !== "OK") return sy;
-        if (Number.isNaN(toArithNum(sy.value))) return { status: "ERROR", errorCode: "#VALUE!" };
-      }
-      if (xArg.kind !== "range" && xArg.kind !== "ref") {
-        const sx = evaluateAst(xArg, ctx);
-        if (sx.status !== "OK") return sx;
-        if (Number.isNaN(toArithNum(sx.value))) return { status: "ERROR", errorCode: "#VALUE!" };
-      }
+      // RT48-01 & RT48-02: Evaluate yArg & xArg ONCE via getRangeMatrix, propagate matrixErrors, and reject direct non-numeric scalar literals without penalizing text inside VSTACK!
       const yMat = getRangeMatrix(yArg, ctx);
       if (yMat.status !== "OK") return yMat;
+      if (yMat.matrixErrors) {
+        const firstErr = Object.values(yMat.matrixErrors)[0];
+        if (firstErr) return { status: "ERROR", errorCode: firstErr };
+      }
+      if (
+        yArg.kind !== "range" &&
+        yArg.kind !== "ref" &&
+        yMat.matrix.length === 1 &&
+        (yMat.matrix[0]?.length ?? 0) === 1 &&
+        Number.isNaN(toArithNum(yMat.matrix[0]![0]))
+      ) {
+        return { status: "ERROR", errorCode: "#VALUE!" };
+      }
       const xMat = getRangeMatrix(xArg, ctx);
       if (xMat.status !== "OK") return xMat;
+      if (xMat.matrixErrors) {
+        const firstErr = Object.values(xMat.matrixErrors)[0];
+        if (firstErr) return { status: "ERROR", errorCode: firstErr };
+      }
+      if (
+        xArg.kind !== "range" &&
+        xArg.kind !== "ref" &&
+        xMat.matrix.length === 1 &&
+        (xMat.matrix[0]?.length ?? 0) === 1 &&
+        Number.isNaN(toArithNum(xMat.matrix[0]![0]))
+      ) {
+        return { status: "ERROR", errorCode: "#VALUE!" };
+      }
       if (
         yMat.matrix.length !== xMat.matrix.length ||
         (yMat.matrix[0]?.length ?? 0) !== (xMat.matrix[0]?.length ?? 0)
@@ -3845,7 +3904,7 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
         }
       }
       const n = xs.length;
-      if (fn === "STEYX") {
+      if (fn === "STEYX" || fn === "LEGACY.STEYX") {
         if (n < 3) return { status: "ERROR", errorCode: "#DIV/0!" };
       } else if (n < 2) {
         return { status: "ERROR", errorCode: "#DIV/0!" };
@@ -3878,20 +3937,66 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
         sxy += dx * dy;
       }
       if (sxx === 0 || !Number.isFinite(sxx)) return { status: "ERROR", errorCode: "#DIV/0!" };
-      if (fn === "RSQ") {
+      if (fn === "RSQ" || fn === "LEGACY.RSQ") {
         if (syy === 0 || !Number.isFinite(syy)) return { status: "ERROR", errorCode: "#DIV/0!" };
         const r2 = Math.min(1, (sxy * sxy) / (sxx * syy));
         return Number.isFinite(r2) ? { status: "OK", value: r2 } : { status: "ERROR", errorCode: "#NUM!" };
       }
-      if (fn === "STEYX") {
+      if (fn === "STEYX" || fn === "LEGACY.STEYX") {
         if (rawMaxY === 0) return { status: "OK", value: 0 };
         const sseScaled = Math.max(0, syy - (sxy * sxy) / sxx);
         const out = Math.sqrt(sseScaled / (n - 2)) * scaleY;
         return Number.isFinite(out) ? { status: "OK", value: out } : { status: "ERROR", errorCode: "#NUM!" };
       }
-      // FORECAST / FORECAST.LINEAR: centered prediction avoids intercept cancellation!
-      if (rawMaxY === 0) return { status: "OK", value: 0 };
+      // FORECAST / LEGACY.FORECAST / FORECAST.LINEAR: centered prediction avoids intercept cancellation!
       const slopeScaled = sxy / sxx;
+      if (targetXMatrix) {
+        const outMat: EvalScalar[][] = [];
+        const outErrs: Record<string, string> = {};
+        let hasErr = false;
+        for (let r = 0; r < targetXMatrix.length; r++) {
+          const outRow: EvalScalar[] = [];
+          for (let c = 0; c < targetXMatrix[r]!.length; c++) {
+            const k = `${r},${c}`;
+            if (targetXMatrixErrors?.[k]) {
+              outErrs[k] = targetXMatrixErrors[k]!;
+              hasErr = true;
+              outRow.push(null);
+              continue;
+            }
+            const cellV = targetXMatrix[r]![c];
+            if (fn === "LEGACY.FORECAST" && typeof cellV === "boolean") {
+              outErrs[k] = "#VALUE!";
+              hasErr = true;
+              outRow.push(null);
+              continue;
+            }
+            const xv = toArithNum(cellV);
+            if (Number.isNaN(xv)) {
+              outErrs[k] = "#VALUE!";
+              hasErr = true;
+              outRow.push(null);
+              continue;
+            }
+            const pred = rawMaxY === 0 ? 0 : (meanYS + slopeScaled * (xv / scaleX - meanXS)) * scaleY;
+            if (!Number.isFinite(pred)) {
+              outErrs[k] = "#NUM!";
+              hasErr = true;
+              outRow.push(null);
+            } else {
+              outRow.push(pred);
+            }
+          }
+          outMat.push(outRow);
+        }
+        return {
+          status: "OK",
+          value: outMat[0]?.[0] ?? null,
+          matrix: outMat,
+          ...(hasErr ? { matrixErrors: outErrs } : {}),
+        };
+      }
+      if (rawMaxY === 0) return { status: "OK", value: 0 };
       const predScaled = meanYS + slopeScaled * (targetX / scaleX - meanXS);
       const out = predScaled * scaleY;
       return Number.isFinite(out) ? { status: "OK", value: out } : { status: "ERROR", errorCode: "#NUM!" };
@@ -8786,8 +8891,11 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     case "MAXA":
     case "MINA":
     case "STDEVA":
+    case "LEGACY.STDEVA":
     case "STDEVPA":
+    case "LEGACY.STDEVPA":
     case "VARA":
+    case "LEGACY.VARA":
     case "VARPA": {
       if (args.length < 1) return { status: "ERROR", errorCode: "#VALUE!" };
       const vals: number[] = [];
@@ -8817,7 +8925,20 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
         } else {
           const r = evaluateAst(arg, ctx);
           if (r.status !== "OK") return r;
-          if (typeof r.value === "number") vals.push(r.value);
+          if (r.matrix) {
+            if (r.matrixErrors) {
+              const firstErr = Object.values(r.matrixErrors)[0];
+              if (firstErr) return { status: "ERROR", errorCode: firstErr };
+            }
+            for (const row of r.matrix) {
+              for (const v of row) {
+                if (v === null || v === undefined) continue;
+                if (typeof v === "number") vals.push(v);
+                else if (typeof v === "boolean") vals.push(v ? 1 : 0);
+                else if (typeof v === "string") vals.push(0);
+              }
+            }
+          } else if (typeof r.value === "number") vals.push(r.value);
           else if (typeof r.value === "boolean") vals.push(r.value ? 1 : 0);
           else if (r.value === null || r.value === undefined) vals.push(0);
           else {
@@ -8844,12 +8965,26 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
         if (vals.length === 0) return { status: "ERROR", errorCode: "#DIV/0!" };
         return { status: "OK", value: vals.reduce((a, b) => a + b, 0) / vals.length };
       }
-      const isSample = fn === "STDEVA" || fn === "VARA";
+      const isSample = fn === "STDEVA" || fn === "LEGACY.STDEVA" || fn === "VARA" || fn === "LEGACY.VARA";
       if (vals.length < (isSample ? 2 : 1)) return { status: "ERROR", errorCode: "#DIV/0!" };
-      const mean = vals.reduce((a, b) => a + b, 0) / vals.length;
-      const ss = vals.reduce((a, b) => a + (b - mean) * (b - mean), 0);
-      const variance = ss / (isSample ? vals.length - 1 : vals.length);
-      const out = fn === "STDEVA" || fn === "STDEVPA" ? Math.sqrt(variance) : variance;
+      // RT48-10: Scale-invariant two-pass variance/stddev prevents 1e200 overflow & 1e-200 underflow!
+      let maxAbs = 0;
+      for (let i = 0; i < vals.length; i++) {
+        const a = Math.abs(vals[i]!);
+        if (a > maxAbs) maxAbs = a;
+      }
+      if (maxAbs === 0) return { status: "OK", value: 0 };
+      let sumScaled = 0;
+      for (let i = 0; i < vals.length; i++) sumScaled += vals[i]! / maxAbs;
+      const meanScaled = sumScaled / vals.length;
+      let ssScaled = 0;
+      for (let i = 0; i < vals.length; i++) {
+        const d = vals[i]! / maxAbs - meanScaled;
+        ssScaled += d * d;
+      }
+      const varScaled = ssScaled / (isSample ? vals.length - 1 : vals.length);
+      const isStd = fn === "STDEVA" || fn === "LEGACY.STDEVA" || fn === "STDEVPA" || fn === "LEGACY.STDEVPA";
+      const out = isStd ? Math.sqrt(varScaled) * maxAbs : varScaled * maxAbs * maxAbs;
       return Number.isFinite(out) ? { status: "OK", value: out } : { status: "ERROR", errorCode: "#NUM!" };
     }
     case "TIME": {

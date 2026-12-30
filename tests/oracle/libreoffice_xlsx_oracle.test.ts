@@ -819,6 +819,17 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
             ["EUROCONVERT_DEM_EUR", { formula: '=EUROCONVERT(1.95583,"DEM","EUR")' }],
             ["MROUND_37_5", { formula: "=MROUND(37,5)" }],
             ["CEILING_MATH_43_5", { formula: "=CEILING.MATH(43,5)" }],
+            // v5.8.0 (710 CANONICAL FNS -> 710/710 LIVE CALC ROWS!!): +10 Non-Duplicate Live LibreOffice Calc regression & A-stats rows backing LEGACY.* handlers!
+            ["PEARSON_D_C", { formula: "=PEARSON(Data!D2:D5,Data!C2:C5)" }],
+            ["CORREL_D_C", { formula: "=CORREL(Data!D2:D5,Data!C2:C5)" }],
+            ["RSQ_D_C", { formula: "=RSQ(Data!D2:D5,Data!C2:C5)" }],
+            ["SLOPE_D_C", { formula: "=SLOPE(Data!D2:D5,Data!C2:C5)" }],
+            ["INTERCEPT_D_C", { formula: "=INTERCEPT(Data!D2:D5,Data!C2:C5)" }],
+            ["STEYX_D_C", { formula: "=STEYX(Data!D2:D5,Data!C2:C5)" }],
+            ["FORECAST_5_C_D", { formula: "=FORECAST(5,Data!C2:C5,Data!D2:D5)" }],
+            ["STDEVA_INLINE_4", { formula: "=STDEVA(10,20,30,TRUE)" }],
+            ["VARA_INLINE_4", { formula: "=VARA(10,20,30,TRUE)" }],
+            ["STDEVPA_INLINE_4", { formula: "=STDEVPA(10,20,30,TRUE)" }],
           ],
         },
       ]);
@@ -1596,6 +1607,17 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
         699: 1, // EUROCONVERT(1.95583, "DEM", "EUR") = 1
         700: 35, // MROUND(37, 5) = 35
         701: 45, // CEILING.MATH(43, 5) = 45
+        // v5.8.0 (710 CANONICAL FNS! 700 -> 710/710 LIVE CALC ROWS!!)
+        702: -1000 / Math.sqrt(335000 * 5), // PEARSON(D2:D5, C2:C5)
+        703: -1000 / Math.sqrt(335000 * 5), // CORREL(D2:D5, C2:C5)
+        704: (1000 * 1000) / (335000 * 5), // RSQ(D2:D5, C2:C5) = 40/67
+        705: -1000 / 335000, // SLOPE(D2:D5, C2:C5) = -1/335
+        706: 2.5 + (1000 * 850) / 335000, // INTERCEPT(D2:D5, C2:C5)
+        707: Math.sqrt((5 - (1000 * 1000) / 335000) / 2), // STEYX(D2:D5, C2:C5)
+        708: 350, // FORECAST(5, C2:C5, D2:D5) = 1350 - 200*5 = 350
+        709: Math.sqrt(470.75 / 3), // STDEVA(10, 20, 30, TRUE)
+        710: 470.75 / 3, // VARA(10, 20, 30, TRUE)
+        711: Math.sqrt(470.75 / 4), // STDEVPA(10, 20, 30, TRUE)
       };
 
       const parsedLocal = await parseXlsxBytes(rawBytes, "local.xlsx");

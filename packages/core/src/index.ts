@@ -44,4 +44,5 @@ export * from "./capitalizedInterestAudit.ts";
 export * from "./softwareCapAudit.ts";
 export * from "./securitizationAudit.ts";
 export * from "./govGrantsAudit.ts";
+export * from "./securitiesAudit.ts";
 export * from "./dealRoom.ts";

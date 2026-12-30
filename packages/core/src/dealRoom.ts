@@ -1,7 +1,7 @@
 /**
- * Crossfoot v5.7.0 — Unified 35-Pillar Institutional M&A / QoE & Investment Committee (IC) Deal-Room Diligence Suite!
+ * Crossfoot v5.8.0 — Unified 36-Pillar Institutional M&A / QoE & Investment Committee (IC) Deal-Room Diligence Suite!
  *
- * Orchestrates ALL 35 deterministic Crossfoot financial verification engines in a single zero-upload pass (weights sum = 100%: 15×4% + 20×2% = 100%).
+ * Orchestrates ALL 36 deterministic Crossfoot financial verification engines in a single zero-upload pass (weights sum = 100%: 14×4% + 22×2% = 100%).
  *  1. Excel Formula AST & Structural Integrity Audit (4%)
  *  2. 3-Statement Integrated Model Audit (4%)
  *  3. Institutional DCF, Enterprise Value Bridge & Multiples Valuation Audit (2%)
@@ -15,7 +15,7 @@
  * 11. ASC 330 / IAS 2 Inventory Valuation (FIFO/LIFO/Weighted-Avg), LIFO Reserve, LCNRV & COGS Rollforward Audit (2%)
  * 12. ASC 326 / IFRS 9 CECL Allowance for Credit Losses, AR Aging Loss-Matrix & Net AR Audit (2%)
  * 13. ASC 715 / IAS 19 Defined Benefit Pension & OPEB PBO, Plan Assets, Funded Status, NPBC & 10% Corridor Audit (2%)
- * 14. ASC 350-20 / IAS 36 Goodwill & Indefinite-Lived Intangibles Quantitative Impairment & Rollforward Audit (4%)
+ * 14. ASC 350-20 / IAS 36 Goodwill & Indefinite-Lived Intangibles Quantitative Impairment & Rollforward Audit (2%)
  * 15. ASC 815 / IFRS 9 Derivatives, Hedge Accounting Effectiveness (80%-125%), AOCI Rollforward & CVA/Netting Audit (4%)
  * 16. ASC 280 / IFRS 8 & ASU 2023-07 Segment Reporting, Eliminations, CODM Bridge, 75% Limit & Geographic Audit (4%)
  * 17. ASC 410/420/450/460 & IAS 37 ARO, Restructuring Reserves, Warranties & Legal Contingencies Audit (4%)
@@ -30,13 +30,14 @@
  * 26. ASC 350-40 / IAS 38 Internal-Use Software Capitalization & ASC 340-40 Deferred Sales Commissions Audit (2%)
  * 27. ASC 860 / IFRS 9 AR Factoring, Securitization & ASU 2022-04 (ASC 405-50) Supplier Finance Programs Audit (2%)
  * 28. ASC 832 / IAS 20 Government Grants, CHIPS Act / IRA §45X & §48E Transferable Tax Credits & Deferred Grants Audit (2%)
- * 29. Multi-Currency ASC 830 / IAS 21 FX Translation & Constant-Currency Attribution Audit (2%)
- * 30. SaaS ARR Waterfall, Cohort Retention (NDR/GRR) & Unit Economics Audit (2%)
- * 31. Cap Table, Option Pool, SAFE/Convertible & ASC 260 Diluted EPS Audit (2%)
- * 32. CFO Working Capital Efficiency (DSO/DIO/DPO/CCC/NWC) & FCF/SaaS KPI Benchmarks (2%)
- * 33. Exact-Interval Bank Debt Covenant Compliance Certificate (2%)
- * 34. Forensic Benford's Law, Round-Number Plug Clustering & Log-MAD Outlier Screening (2%)
- * 35. Multi-Period YoY/QoQ Financial Variance Bridge & Top Drivers (2%)
+ * 29. ASC 320 / ASC 321 / IFRS 9 Marketable Debt & Equity Securities (HTM/AFS/Trading), SVB Underwater HTM & AOCI Audit (2%)
+ * 30. Multi-Currency ASC 830 / IAS 21 FX Translation & Constant-Currency Attribution Audit (2%)
+ * 31. SaaS ARR Waterfall, Cohort Retention (NDR/GRR) & Unit Economics Audit (2%)
+ * 32. Cap Table, Option Pool, SAFE/Convertible & ASC 260 Diluted EPS Audit (2%)
+ * 33. CFO Working Capital Efficiency (DSO/DIO/DPO/CCC/NWC) & FCF/SaaS KPI Benchmarks (2%)
+ * 34. Exact-Interval Bank Debt Covenant Compliance Certificate (2%)
+ * 35. Forensic Benford's Law, Round-Number Plug Clustering & Log-MAD Outlier Screening (2%)
+ * 36. Multi-Period YoY/QoQ Financial Variance Bridge & Top Drivers (2%)
  * (Total weights = 100%!)
  *
  * Produces:
@@ -92,6 +93,7 @@ import { runCapitalizedInterestAudit, type CapIntAuditReport } from "./capitaliz
 import { runSoftwareCapAudit, type SoftwareCapAuditReport } from "./softwareCapAudit.ts";
 import { runSecuritizationAudit, type SecuritizationAuditReport } from "./securitizationAudit.ts";
 import { runGovGrantsAudit, type GovGrantAuditReport } from "./govGrantsAudit.ts";
+import { runSecuritiesAudit, type SecuritiesAuditReport } from "./securitiesAudit.ts";
 
 export type DiligencePillarId =
   | "EXCEL_AST"
@@ -122,6 +124,7 @@ export type DiligencePillarId =
   | "SOFTWARE_CAP_ASC350"
   | "SECURITIZATION_ASC860"
   | "GOV_GRANTS_ASC832"
+  | "SECURITIES_ASC320"
   | "FX_TRANSLATION"
   | "SAAS_COHORT"
   | "CAP_TABLE"
@@ -203,6 +206,7 @@ export interface DealRoomDiligenceReport {
   softwareCapAudit?: SoftwareCapAuditReport;
   securitizationAudit?: SecuritizationAuditReport;
   govGrantsAudit?: GovGrantAuditReport;
+  securitiesAudit?: SecuritiesAuditReport;
   fx?: FxTranslationAuditReport;
   saas?: SaasCohortAuditReport;
   capTable?: CapTableAuditReport;
@@ -242,7 +246,7 @@ function priorityRank(p: RedFlagPriority): number {
 }
 
 /**
- * Execute the full 35-pillar Crossfoot Institutional IC Deal-Room Diligence Suite.
+ * Execute the full 36-pillar Crossfoot Institutional IC Deal-Room Diligence Suite.
  */
 export function runExecutiveDiligenceSuite(
   input: {
@@ -1186,7 +1190,7 @@ export function runExecutiveDiligenceSuite(
       name: "ASC 350 / IAS 36 Goodwill Impairment",
       status: goodwillAudit.overallStatus,
       score: gwScore,
-      weight: 4,
+      weight: 2,
       passCount: goodwillAudit.passCount,
       warningCount: goodwillAudit.warningCount,
       failCount: goodwillAudit.failCount,
@@ -1221,7 +1225,7 @@ export function runExecutiveDiligenceSuite(
       name: "ASC 350 / IAS 36 Goodwill Impairment",
       status: "NOT_APPLICABLE",
       score: null,
-      weight: 4,
+      weight: 2,
       passCount: 0,
       warningCount: 0,
       failCount: 0,
@@ -2734,7 +2738,98 @@ export function runExecutiveDiligenceSuite(
     });
   }
 
-  // ── Pillar 29: Multi-Currency ASC 830 FX & Constant-Currency Audit (Weight 2) ──
+  // ── Pillar 29: ASC 320 / ASC 321 / IFRS 9 Marketable Debt & Equity Securities Audit (Weight 2) ──
+  const securitiesAudit = runSecuritiesAudit(input, { materiality: safeMateriality });
+  if (securitiesAudit.overallStatus !== "INCOMPLETE") {
+    for (const w of securitiesAudit.warnings) addWarning(w);
+    const failedSec320ByKey = new Map<string, { expected?: number; actual?: number; delta: number }>();
+    for (const c of securitiesAudit.checks) {
+      if (c.status === "FAIL" && c.period && c.accountKey) {
+        const delta = c.expectedValue !== undefined && c.actualValue !== undefined ? Math.abs(c.actualValue - c.expectedValue) : NaN;
+        failedSec320ByKey.set(`${c.sheet}\0${c.period}\0${c.accountKey}`, { expected: c.expectedValue, actual: c.actualValue, delta });
+      }
+    }
+    const isCascadingSec320Derived = (c: (typeof securitiesAudit.checks)[number]) => {
+      if (c.status !== "FAIL" || !c.period || !c.accountKey) return false;
+      const pfx = `${c.sheet}\0${c.period}\0`;
+      const cD = c.expectedValue !== undefined && c.actualValue !== undefined ? Math.abs(c.actualValue - c.expectedValue) : NaN;
+      const tolMatch = (d1: number, d2: number) =>
+        Number.isFinite(d1) && Number.isFinite(d2) && Math.abs(d1 - d2) <= Math.max(safeMateriality ?? 0, 1, d2 * 0.02);
+      // RT48-09: Delta-matched single-typo cascades (never double-penalize AFS/HTM typo into Total/NetUnreal/HTM_FV!)
+      if (c.accountKey === "PORTFOLIO_TOTAL_SUM") {
+        const pAfs = failedSec320ByKey.get(`${pfx}AFS_FV_BRIDGE`);
+        const pHtm = failedSec320ByKey.get(`${pfx}HTM_NET_CV_PROOF`);
+        if ((pAfs && tolMatch(cD, pAfs.delta)) || (pHtm && tolMatch(cD, pHtm.delta))) return true;
+      }
+      if (c.accountKey === "AFS_NET_UNREAL_PROOF") {
+        const pAfs = failedSec320ByKey.get(`${pfx}AFS_FV_BRIDGE`);
+        if (pAfs && tolMatch(cD, pAfs.delta)) return true;
+      }
+      if (c.accountKey === "HTM_FV_BRIDGE") {
+        const pHtm = failedSec320ByKey.get(`${pfx}HTM_NET_CV_PROOF`);
+        if (pHtm && tolMatch(cD, pHtm.delta)) return true;
+      }
+      const carryPairs: Array<[string, string]> = [
+        ["AOCI_CARRYFORWARD", "AOCI_ROLLFORWARD"],
+        ["SEC_ACL_CARRYFORWARD", "SEC_ACL_ROLLFORWARD"],
+      ];
+      for (const [carryKey, rfKey] of carryPairs) {
+        if (c.accountKey === carryKey && c.actualValue !== undefined) {
+          const mPrev = c.title.match(/\((.+?)\s*->\s*(.+?)\)$/);
+          if (mPrev) {
+            const pRf = failedSec320ByKey.get(`${c.sheet}\0${mPrev[1]!.trim()}\0${rfKey}`);
+            if (pRf?.expected !== undefined && Math.abs(c.actualValue - pRf.expected) <= Math.max(safeMateriality ?? 0, 1, Math.abs(pRf.expected) * 1e-4)) {
+              return true;
+            }
+          }
+        }
+      }
+      return false;
+    };
+    const distinctSec320Fails = securitiesAudit.checks.filter((c) => c.status === "FAIL" && !isCascadingSec320Derived(c));
+    const s320Score = Math.max(0, Math.round(100 - distinctSec320Fails.length * 24 - securitiesAudit.warningCount * 8));
+    pillars.push({
+      id: "SECURITIES_ASC320",
+      name: "ASC 320 / IFRS 9 Marketable Securities",
+      status: securitiesAudit.overallStatus,
+      score: s320Score,
+      weight: 2,
+      passCount: securitiesAudit.passCount,
+      warningCount: securitiesAudit.warningCount,
+      failCount: securitiesAudit.failCount,
+      headline: `${securitiesAudit.metrics.standardLabel} (${securitiesAudit.metrics.periodCount} periods): ${securitiesAudit.passCount} Pass · ${securitiesAudit.warningCount} Warn · ${securitiesAudit.failCount} Fail`,
+    });
+    for (const c of securitiesAudit.checks) {
+      if (c.status === "FAIL") {
+        const isDerived = isCascadingSec320Derived(c);
+        pushFlag(
+          "SECURITIES_ASC320",
+          "ASC 320 / IFRS 9 Marketable Securities",
+          isDerived ? "HIGH" : "CRITICAL",
+          "RED",
+          c.title,
+          c.detail,
+          c.refs,
+        );
+      } else if (c.status === "WARNING") {
+        pushFlag("SECURITIES_ASC320", "ASC 320 / IFRS 9 Marketable Securities", "MEDIUM", "AMBER", c.title, c.detail, c.refs);
+      }
+    }
+  } else {
+    pillars.push({
+      id: "SECURITIES_ASC320",
+      name: "ASC 320 / IFRS 9 Marketable Securities",
+      status: "NOT_APPLICABLE",
+      score: null,
+      weight: 2,
+      passCount: 0,
+      warningCount: 0,
+      failCount: 0,
+      headline: "No ASC 320 / ASC 321 / IFRS 9 marketable debt or equity securities (AFS/HTM) schedule detected.",
+    });
+  }
+
+  // ── Pillar 30: Multi-Currency ASC 830 FX & Constant-Currency Audit (Weight 2) ──
   const fxMat =
     safeMateriality !== undefined
       ? safeMateriality
@@ -3143,6 +3238,7 @@ export function runExecutiveDiligenceSuite(
     softwareCapAudit,
     securitizationAudit,
     govGrantsAudit,
+    securitiesAudit,
     fx,
     saas,
     capTable,
@@ -3176,7 +3272,7 @@ export function buildDealRoomMemoMarkdown(
   lines.push(``);
 
   lines.push(
-    `## 35-Pillar Diligence Scorecard`,
+    `## 36-Pillar Diligence Scorecard`,
     ``,
     `| Pillar | Status | Score | Weight | Pass | Warn | Fail | Summary |`,
     `| --- | :---: | ---: | ---: | ---: | ---: | ---: | --- |`,

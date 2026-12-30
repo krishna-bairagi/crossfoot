@@ -54,6 +54,7 @@ import {
   buildSoftwareCapAuditMemoMarkdown,
   buildSecuritizationAuditMemoMarkdown,
   buildGovGrantsAuditMemoMarkdown,
+  buildSecuritiesAuditMemoMarkdown,
   buildSaasAuditMemoMarkdown,
   buildSignOffLedgerCsv,
   buildValuationMemoMarkdown,
@@ -109,6 +110,7 @@ import {
   runSoftwareCapAudit,
   runSecuritizationAudit,
   runGovGrantsAudit,
+  runSecuritiesAudit,
   runSaasCohortAudit,
   runThreeStatementModelAudit,
   runValuationAudit,
@@ -156,6 +158,7 @@ import {
   type SoftwareCapAuditReport,
   type SecuritizationAuditReport,
   type GovGrantAuditReport,
+  type SecuritiesAuditReport,
   type ReviewerSignOff,
   type RoundingMode,
   type SaasCohortAuditReport,
@@ -205,6 +208,7 @@ import {
   exportSoftwareCapAuditXlsx,
   exportSecuritizationAuditXlsx,
   exportGovGrantsAuditXlsx,
+  exportSecuritiesAuditXlsx,
   exportSaasCohortAuditXlsx,
   exportSensitivityXlsx,
   exportSurgicalAuditedXlsx,
@@ -343,6 +347,7 @@ interface StudioState {
   softwareCapReport: SoftwareCapAuditReport | null;
   securitizationReport: SecuritizationAuditReport | null;
   govGrantsReport: GovGrantAuditReport | null;
+  securitiesReport: SecuritiesAuditReport | null;
   dealRoomReport: DealRoomDiligenceReport | null;
   activeExcelRiskKind: string | null;
   excelRiskCursor: number;
@@ -424,6 +429,7 @@ const state: StudioState = {
   softwareCapReport: null,
   securitizationReport: null,
   govGrantsReport: null,
+  securitiesReport: null,
   dealRoomReport: null,
   activeExcelRiskKind: null,
   excelRiskCursor: 0,
@@ -1673,6 +1679,12 @@ function recomputeReportAndRender(): void {
     recomputeAndRenderGovGrantsPanel();
   } else {
     state.govGrantsReport = null;
+  }
+  const s320Panel = document.getElementById("securities-panel");
+  if (s320Panel && !s320Panel.classList.contains("hidden")) {
+    recomputeAndRenderSecuritiesPanel();
+  } else {
+    state.securitiesReport = null;
   }
   const drPanel = document.getElementById("dealroom-panel");
   if (drPanel && !drPanel.classList.contains("hidden")) {
@@ -4436,6 +4448,7 @@ function wireEvents(): void {
   wireSwCapPanelEvents();
   wireSecPanelEvents();
   wireGovGrantsPanelEvents();
+  wireSecuritiesPanelEvents();
   wireDealRoomPanelEvents();
   wireManualSnipDrag();
 }
@@ -4479,6 +4492,7 @@ function resetSensitivityAndRiskUi(): void {
   state.softwareCapReport = null;
   state.securitizationReport = null;
   state.govGrantsReport = null;
+  state.securitiesReport = null;
   state.dealRoomReport = null;
   lastSensWorkbookFileName = "";
   const sensPanel = document.getElementById("sensitivity-panel");
@@ -4650,6 +4664,18 @@ function resetSensitivityAndRiskUi(): void {
   if (ggGrid) clearChildren(ggGrid);
   const ggTbody = document.getElementById("govgrants-checks-tbody");
   if (ggTbody) clearChildren(ggTbody);
+  document.getElementById("securities-panel")?.classList.add("hidden");
+  document.getElementById("open-securities-btn")?.setAttribute("aria-expanded", "false");
+  const s320Summary = document.getElementById("securities-summary");
+  if (s320Summary) s320Summary.textContent = "";
+  const s320ExpBtn = document.getElementById("securities-export-xlsx-btn") as HTMLButtonElement | null;
+  if (s320ExpBtn) s320ExpBtn.disabled = true;
+  const s320CopyBtn = document.getElementById("securities-copy-md-btn") as HTMLButtonElement | null;
+  if (s320CopyBtn) s320CopyBtn.disabled = true;
+  const s320Grid = document.getElementById("securities-summary-grid");
+  if (s320Grid) clearChildren(s320Grid);
+  const s320Tbody = document.getElementById("securities-checks-tbody");
+  if (s320Tbody) clearChildren(s320Tbody);
   document.getElementById("dealroom-panel")?.classList.add("hidden");
   document.getElementById("open-dealroom-btn")?.setAttribute("aria-expanded", "false");
   clearSensitivityOutputsDom();
@@ -12598,6 +12624,250 @@ function wireGovGrantsPanelEvents(): void {
       }, 2000);
     } catch {
       showErrorBanner("Clipboard write blocked by browser — download Gov Grants .xlsx instead.");
+    }
+  });
+}
+
+// ── v5.8.0: Interactive ASC 320 / ASC 321 / IFRS 9 Marketable Securities Drawer (ZERO innerHTML!) ──
+function recomputeAndRenderSecuritiesPanel(): void {
+  if (!state.pdfModel && !state.xlsxModel) {
+    state.securitiesReport = null;
+    const summaryEl = document.getElementById("securities-summary");
+    if (summaryEl) summaryEl.textContent = "";
+    const gridEl = document.getElementById("securities-summary-grid");
+    if (gridEl) clearChildren(gridEl);
+    const tbody = document.getElementById("securities-checks-tbody");
+    if (tbody) clearChildren(tbody);
+    const expBtn = document.getElementById("securities-export-xlsx-btn") as HTMLButtonElement | null;
+    if (expBtn) expBtn.disabled = true;
+    const copyBtn = document.getElementById("securities-copy-md-btn") as HTMLButtonElement | null;
+    if (copyBtn) copyBtn.disabled = true;
+    return;
+  }
+  const matDollars = Number(state.materialityMicro) / Number(DECIMAL_SCALE);
+  const report = runSecuritiesAudit(
+    { xlsxModel: state.xlsxModel ?? undefined, pdfModel: state.pdfModel ?? undefined },
+    { materiality: state.materialityMicro > 0n ? matDollars : undefined },
+  );
+  state.securitiesReport = report;
+  renderSecuritiesPanel(report);
+}
+
+function renderSecuritiesPanel(report: SecuritiesAuditReport): void {
+  const summaryEl = document.getElementById("securities-summary");
+  const gridEl = document.getElementById("securities-summary-grid");
+  const tbody = document.getElementById("securities-checks-tbody");
+  const expBtn = document.getElementById("securities-export-xlsx-btn") as HTMLButtonElement | null;
+  const copyBtn = document.getElementById("securities-copy-md-btn") as HTMLButtonElement | null;
+  if (expBtn) expBtn.disabled = report.overallStatus === "INCOMPLETE";
+  if (copyBtn) copyBtn.disabled = report.overallStatus === "INCOMPLETE";
+
+  if (summaryEl) {
+    summaryEl.textContent =
+      report.overallStatus === "INCOMPLETE"
+        ? "No ASC 320 / ASC 321 / IFRS 9 marketable debt or equity securities schedule detected."
+        : `${report.currency} · ${report.overallStatus} · ${report.metrics.standardLabel} · ${report.passCount} Pass · ${report.warningCount} Warn · ${report.failCount} Fail`;
+  }
+
+  if (gridEl) {
+    clearChildren(gridEl);
+    const fmtM = (v?: number, ccy?: string) => {
+      if (v === undefined || !Number.isFinite(v)) return "—";
+      const c = (ccy ?? report.currency).toUpperCase();
+      const sym =
+        c === "USD" ? "$" : c === "EUR" ? "€" : c === "GBP" ? "£" : c === "JPY" || c === "CNY" ? "¥" : c === "KRW" ? "₩" : c === "CHF" ? "CHF " : c === "HKD" ? "HK$" : c === "SGD" ? "S$" : c === "NZD" ? "NZ$" : c === "MXN" ? "MX$" : c === "BRL" ? "R$" : c === "CAD" ? "C$" : c === "AUD" ? "A$" : c === "INR" ? "₹" : `${c} `;
+      const abs = Math.abs(v);
+      if (abs < 0.005) return `${sym}0.00`;
+      const sign = v < 0 ? "-" : "";
+      if (abs >= 1e9) return `${sign}${sym}${(abs / 1e9).toFixed(2)}B`;
+      if (abs >= 1e6) return `${sign}${sym}${(abs / 1e6).toFixed(2)}M`;
+      return `${sign}${sym}${abs.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+    };
+
+    const m = report.metrics;
+    const cards: Array<{ name: string; status: string; badge: string; lines: string[] }> = [];
+
+    if (report.checks.some((c) => c.kind === "SEC320_EVAL_ERROR")) {
+      const cnt = report.checks.filter((c) => c.kind === "SEC320_EVAL_ERROR").length;
+      cards.push({
+        name: "Formula Evaluation Errors",
+        status: "BREACH",
+        badge: "BREAK",
+        lines: [`${cnt} cell(s) evaluated to Excel error — sign-off halted.`],
+      });
+    }
+
+    const afsChecks = report.checks.filter((c) => c.kind === "SEC320_AFS_FV_PROOF" || c.accountKey === "AFS_LOSS_OVERHANG_WATCH");
+    if (afsChecks.length > 0 || m.latestAfsFairValue !== undefined) {
+      const hasFail = afsChecks.some((c) => c.status === "FAIL");
+      const hasWarn = !hasFail && afsChecks.some((c) => c.status === "WARNING");
+      cards.push({
+        name: "AFS Debt Portfolio (FVOCI)",
+        status: hasFail ? "BREACH" : hasWarn ? "AMBIGUOUS_ROUNDING" : "PASS",
+        badge: hasFail ? "BREAK" : hasWarn ? "REVIEW" : "TIED",
+        lines: [
+          `AFS Fair Value: ${fmtM(m.latestAfsFairValue, m.latestAfsCurrency)}`,
+          `Gross Loss Overhang: ${m.latestAfsLossOverhangPct !== undefined ? `${(m.latestAfsLossOverhangPct * 100).toFixed(1)}%` : "—"}`,
+        ],
+      });
+    }
+
+    const htmChecks = report.checks.filter((c) => c.kind === "SEC320_HTM_PROOF" || c.accountKey === "HTM_UNDERWATER_LIQUIDITY_WATCH");
+    if (htmChecks.length > 0 || m.latestHtmAmortizedCost !== undefined) {
+      const hasFail = htmChecks.some((c) => c.status === "FAIL");
+      const hasWarn = !hasFail && htmChecks.some((c) => c.status === "WARNING");
+      cards.push({
+        name: "HTM Debt Portfolio & Liquidity",
+        status: hasFail ? "BREACH" : hasWarn ? "AMBIGUOUS_ROUNDING" : "PASS",
+        badge: hasFail ? "BREAK" : hasWarn ? "REVIEW" : "TIED",
+        lines: [
+          `HTM Cost / FV: ${fmtM(m.latestHtmAmortizedCost, m.latestHtmCurrency)} / ${fmtM(m.latestHtmFairValue, m.latestHtmCurrency)}`,
+          `Unrecognized MTM Loss: ${m.latestHtmUnderwaterPct !== undefined ? `${(m.latestHtmUnderwaterPct * 100).toFixed(1)}%` : "—"}`,
+        ],
+      });
+    }
+
+    const rfChecks = report.checks.filter(
+      (c) =>
+        c.kind === "SEC320_PORTFOLIO_SUM_PROOF" ||
+        c.kind === "SEC320_AOCI_ROLLFORWARD_PROOF" ||
+        c.kind === "SEC320_ACL_ROLLFORWARD_PROOF" ||
+        c.accountKey === "SEC320_CREDIT_IMPAIRMENT_WATCH" ||
+        c.accountKey === "SEC320_FORCED_LIQUIDATION_WATCH",
+    );
+    if (rfChecks.length > 0 || m.latestTotalPortfolio !== undefined) {
+      const hasFail = rfChecks.some((c) => c.status === "FAIL");
+      const hasWarn = !hasFail && rfChecks.some((c) => c.status === "WARNING");
+      cards.push({
+        name: "Portfolio Totals, AOCI & CECL ACL",
+        status: hasFail ? "BREACH" : hasWarn ? "AMBIGUOUS_ROUNDING" : "PASS",
+        badge: hasFail ? "BREAK" : hasWarn ? "REVIEW" : "TIED",
+        lines: [
+          `Total Securities: ${fmtM(m.latestTotalPortfolio, m.latestTotalPortfolioCurrency)}`,
+          `Rollforward / Total Proofs: ${rfChecks.length}`,
+        ],
+      });
+    }
+
+    for (const card of cards) {
+      const elCard = el("div", `cov-card cov-${card.status}`);
+      const head = el("div", "cov-card-head");
+      head.appendChild(el("span", "cov-name", card.name));
+      const badgeCls =
+        card.status === "BREACH"
+          ? "sev-pill sev-pill-RED"
+          : card.status === "AMBIGUOUS_ROUNDING"
+            ? "sev-pill sev-pill-AMBER"
+            : "sev-pill sev-pill-GREEN";
+      head.appendChild(el("span", badgeCls, card.badge));
+      elCard.appendChild(head);
+      for (const line of card.lines) elCard.appendChild(el("div", "cov-detail mono-sm", line));
+      gridEl.appendChild(elCard);
+    }
+    for (const w of report.warnings) {
+      gridEl.appendChild(el("div", "rollover-item", `⚠ ${w}`));
+    }
+  }
+
+  if (tbody) {
+    clearChildren(tbody);
+    if (report.checks.length === 0) {
+      const tr = el("tr");
+      const td = el("td", "mono-sm", "No ASC 320 / ASC 321 / IFRS 9 marketable securities checks triggered.");
+      td.colSpan = 6;
+      tr.appendChild(td);
+      tbody.appendChild(tr);
+      return;
+    }
+    for (const c of report.checks) {
+      const tr = el("tr");
+      tr.appendChild(el("td", "mono-sm", c.id));
+      const tdTitle = el("td");
+      tdTitle.appendChild(el("div", "strong", c.title));
+      tdTitle.appendChild(el("div", "mono-sm muted", c.detail));
+      tr.appendChild(tdTitle);
+      tr.appendChild(el("td", "mono-sm", c.formattedExpected ?? "—"));
+      tr.appendChild(el("td", "mono-sm", c.formattedActual ?? "—"));
+      const tdRefs = el("td", "mono-sm");
+      if (c.refs.length === 0) {
+        tdRefs.textContent = "—";
+      } else {
+        for (const r of c.refs) {
+          const btn = el("button", "mini-btn", `${r.sheet}!${r.address}`);
+          btn.type = "button";
+          btn.addEventListener("click", () => jumpToWorkbookCell(r.sheet, r.address));
+          tdRefs.appendChild(btn);
+        }
+      }
+      tr.appendChild(tdRefs);
+      const tdStatus = el("td");
+      const pillCls =
+        c.status === "FAIL"
+          ? "sev-pill sev-pill-RED"
+          : c.status === "WARNING"
+            ? "sev-pill sev-pill-AMBER"
+            : "sev-pill sev-pill-GREEN";
+      tdStatus.appendChild(el("span", pillCls, c.status));
+      tr.appendChild(tdStatus);
+      tbody.appendChild(tr);
+    }
+  }
+}
+
+function wireSecuritiesPanelEvents(): void {
+  const openBtn = document.getElementById("open-securities-btn");
+  const closeBtn = document.getElementById("close-securities-btn");
+  const panel = document.getElementById("securities-panel");
+  const exportXlsxBtn = document.getElementById("securities-export-xlsx-btn");
+  const copyMdBtn = document.getElementById("securities-copy-md-btn");
+  let copyTimer: ReturnType<typeof setTimeout> | null = null;
+
+  openBtn?.addEventListener("click", () => {
+    if (!panel || (!state.pdfModel && !state.xlsxModel)) return;
+    if (!panel.classList.contains("hidden")) {
+      panel.classList.add("hidden");
+      openBtn.setAttribute("aria-expanded", "false");
+      return;
+    }
+    panel.classList.remove("hidden");
+    openBtn.setAttribute("aria-expanded", "true");
+    recomputeAndRenderSecuritiesPanel();
+    panel.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  });
+  closeBtn?.addEventListener("click", () => {
+    panel?.classList.add("hidden");
+    openBtn?.setAttribute("aria-expanded", "false");
+  });
+  exportXlsxBtn?.addEventListener("click", () => {
+    if (!state.securitiesReport) recomputeAndRenderSecuritiesPanel();
+    if (!state.securitiesReport || state.securitiesReport.overallStatus === "INCOMPLETE") return;
+    try {
+      const bytes = exportSecuritiesAuditXlsx(state.securitiesReport, state.engagement);
+      const base = state.securitiesReport.sourceName.replace(/[^A-Za-z0-9._-]+/g, "_").slice(0, 48);
+      triggerDownload(
+        bytes,
+        `Crossfoot_Securities_ASC320_${base}.xlsx`,
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      );
+    } catch (err) {
+      showErrorBanner(`Securities .xlsx export failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  });
+  copyMdBtn?.addEventListener("click", async () => {
+    if (!state.securitiesReport) recomputeAndRenderSecuritiesPanel();
+    if (!state.securitiesReport || state.securitiesReport.overallStatus === "INCOMPLETE") return;
+    const md = buildSecuritiesAuditMemoMarkdown(state.securitiesReport, state.engagement)
+      .replace(/\r\n?/g, "\n")
+      .replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, "?");
+    try {
+      await navigator.clipboard.writeText(md);
+      copyMdBtn.textContent = "Copied Memo ✓";
+      if (copyTimer) clearTimeout(copyTimer);
+      copyTimer = setTimeout(() => {
+        copyMdBtn.textContent = "Copy Securities Memo";
+      }, 2000);
+    } catch {
+      showErrorBanner("Clipboard write blocked by browser — download Securities .xlsx instead.");
     }
   });
 }

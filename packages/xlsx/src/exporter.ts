@@ -45,6 +45,7 @@ import {
   type SoftwareCapAuditReport,
   type SecuritizationAuditReport,
   type GovGrantAuditReport,
+  type SecuritiesAuditReport,
   type SaasCohortAuditReport,
   type EngagementMetadata,
   type ForensicAuditReport,
@@ -5098,5 +5099,153 @@ export function exportGovGrantsAuditXlsx(
   return buildCleanXlsxBytes([
     { name: "_Crossfoot_GovGrants_Audit", rows: auditRows },
     { name: "_Crossfoot_GovGrants_Sched", rows: schedRows },
+  ]);
+}
+
+/** v5.8.0: Export ASC 320 / ASC 321 / IFRS 9 Marketable Securities (HTM/AFS/Trading) Audit `.xlsx` with live `=COUNTIF`! */
+export function exportSecuritiesAuditXlsx(
+  report: SecuritiesAuditReport,
+  engagement?: EngagementMetadata,
+): Uint8Array {
+  const clip = (s: string) => {
+    const clean = s.replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]/g, " ");
+    return clean.length > 32000 ? `${clean.slice(0, 31997)}...` : clean;
+  };
+  const checkRows: SimpleSheetInput["rows"] = report.checks.map((c) => [
+    clip(c.id),
+    clip(c.kind),
+    clip(c.period ?? "—"),
+    clip(c.title),
+    clip(c.formattedExpected ?? "—"),
+    clip(c.formattedActual ?? "—"),
+    c.status,
+    clip(c.refs.map((r) => `${r.sheet}!${r.address}`).join(", ")),
+    clip(c.detail),
+  ]);
+  const lastCheckRow = 4 + checkRows.length;
+  const auditRows: SimpleSheetInput["rows"] = [
+    [
+      "Crossfoot ASC 320 / ASC 321 / IFRS 9 Marketable Securities (HTM / AFS / Trading) Audit",
+      clip(engagement?.clientName ?? report.sourceName),
+      `Engine v${CROSSFOOT_VERSION}`,
+      report.metrics.standardLabel,
+      report.overallStatus,
+      report.currency,
+      clip(engagement?.engagementPeriod ?? ""),
+      clip(engagement?.preparedBy ?? ""),
+      clip(engagement?.reviewer ?? ""),
+    ],
+    [
+      "Passed Checks",
+      lastCheckRow >= 5 ? { formula: `=COUNTIF(G5:G${lastCheckRow},"PASS")`, cachedValue: report.passCount } : 0,
+      "Warnings",
+      lastCheckRow >= 5 ? { formula: `=COUNTIF(G5:G${lastCheckRow},"WARNING")`, cachedValue: report.warningCount } : 0,
+      "Failed Checks",
+      lastCheckRow >= 5 ? { formula: `=COUNTIF(G5:G${lastCheckRow},"FAIL")`, cachedValue: report.failCount } : 0,
+    ],
+    [],
+    ["ID", "Kind", "Period", "Check", "Expected", "Actual", "Status", "Cells", "Detail"],
+    ...checkRows,
+    ...(report.warnings.length > 0 ? [[], ["Warnings"], ...report.warnings.map((w) => [clip(w)])] : []),
+  ];
+
+  const numCell = (v?: number, rowCcy = report.currency) =>
+    v !== undefined
+      ? rowCcy === "USD"
+        ? Math.abs(v - Math.round(v)) < 1e-6
+          ? { value: v, styleIdx: 1 }
+          : { value: v, styleIdx: 7 }
+        : { value: v, styleIdx: 5 }
+      : null;
+  const pctCell = (v?: number) => (v !== undefined ? { value: v, styleIdx: 4 } : null);
+
+  const schedRows: SimpleSheetInput["rows"] = [
+    [
+      "ASC 320 / ASC 321 / IFRS 9 Marketable Securities (AFS / HTM / Trading), AOCI & Credit Allowance Schedule",
+      clip(engagement?.clientName ?? report.sourceName),
+      report.currency,
+    ],
+    [],
+    [
+      "Sheet",
+      "Period",
+      "Currency",
+      "AFS Amortized Cost",
+      "AFS Gross Unrealized Gains",
+      "AFS Gross Unrealized Losses",
+      "AFS Net Unrealized G/(L)",
+      "AFS Credit Loss Allowance",
+      "AFS Fair Value",
+      "AFS Loss Overhang %",
+      "HTM Amortized Cost",
+      "HTM Credit Loss Allowance",
+      "HTM Net Carrying Amount",
+      "HTM Gross Unrec Gains",
+      "HTM Gross Unrec Losses",
+      "HTM Fair Value",
+      "HTM Underwater MTM %",
+      "Cash Equivalents / ST",
+      "Trading / Equity FV",
+      "Total Marketable Securities",
+      "Beg AOCI",
+      "AOCI Holding G/(L)",
+      "AOCI Realized Reclass",
+      "AOCI Tax/FX/Other",
+      "End AOCI",
+      "Beg Securities ACL",
+      "ACL Provision",
+      "ACL Write-Offs",
+      "ACL FX / Other",
+      "End Securities ACL",
+      "Realized G/(L) on Sale",
+    ],
+    ...report.schedule.map((s) => {
+      const afsOverhang =
+        s.afsAmortizedCost !== undefined && s.afsAmortizedCost > 0 && s.afsGrossUnrealizedLosses !== undefined
+          ? Math.abs(s.afsGrossUnrealizedLosses) / s.afsAmortizedCost
+          : undefined;
+      const htmUnderwater =
+        s.htmAmortizedCost !== undefined && s.htmAmortizedCost > 0 && s.htmFairValue !== undefined
+          ? Math.max(0, (s.htmAmortizedCost - s.htmFairValue) / s.htmAmortizedCost)
+          : undefined;
+      return [
+        clip(s.sheet),
+        clip(s.period),
+        s.currency,
+        numCell(s.afsAmortizedCost, s.currency),
+        numCell(s.afsGrossUnrealizedGains, s.currency),
+        numCell(s.afsGrossUnrealizedLosses, s.currency),
+        numCell(s.afsNetUnrealizedGainLoss, s.currency),
+        numCell(s.afsCreditLossAllowance, s.currency),
+        numCell(s.afsFairValue, s.currency),
+        pctCell(afsOverhang),
+        numCell(s.htmAmortizedCost, s.currency),
+        numCell(s.htmCreditLossAllowance, s.currency),
+        numCell(s.htmNetCarryingAmount, s.currency),
+        numCell(s.htmGrossUnrecGains, s.currency),
+        numCell(s.htmGrossUnrecLosses, s.currency),
+        numCell(s.htmFairValue, s.currency),
+        pctCell(htmUnderwater),
+        numCell(s.cashEquivalentsShortTerm, s.currency),
+        numCell(s.tradingEquityFairValue, s.currency),
+        numCell(s.totalMarketableSecurities, s.currency),
+        numCell(s.begAociUnrealized, s.currency),
+        numCell(s.aociHoldingGainLoss, s.currency),
+        numCell(s.aociRealizedReclass, s.currency),
+        numCell(s.aociTaxFxOther, s.currency),
+        numCell(s.endAociUnrealized, s.currency),
+        numCell(s.begSecAcl, s.currency),
+        numCell(s.secAclProvision, s.currency),
+        numCell(s.secAclWriteOffs, s.currency),
+        numCell(s.secAclFxOther, s.currency),
+        numCell(s.endSecAcl, s.currency),
+        numCell(s.realizedGainLossOnSale, s.currency),
+      ];
+    }),
+  ];
+
+  return buildCleanXlsxBytes([
+    { name: "_Crossfoot_Sec320_Audit", rows: auditRows },
+    { name: "_Crossfoot_Sec320_Sched", rows: schedRows },
   ]);
 }
