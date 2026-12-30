@@ -100,6 +100,7 @@ import { runHomebuilderAudit, type HbAuditReport } from "./homebuilderAudit.ts";
 import { runLuxuryApparelAudit, type LuxAuditReport } from "./luxuryApparelAudit.ts";
 import { runRestaurantQsrAudit, type QsrAuditReport } from "./restaurantQsrAudit.ts";
 import { runGroceryPharmacyAudit, type GrocAuditReport } from "./groceryPharmacyAudit.ts";
+import { runAutoDealershipAudit, type AutoDlrAuditReport } from "./autoDealershipAudit.ts";
 
 export type DiligencePillarId =
   | "EXCEL_AST"
@@ -170,6 +171,7 @@ export type DiligencePillarId =
   | "LUXURY_APPAREL_BRANDS"
   | "RESTAURANT_QSR_FRANCHISE"
   | "GROCERY_PHARMACY_CLUBS"
+  | "AUTO_DEALERSHIPS_AFTERMARKET"
   | "FX_TRANSLATION"
   | "SAAS_COHORT"
   | "CAP_TABLE"
@@ -291,6 +293,7 @@ export interface DealRoomDiligenceReport {
   luxuryApparelAudit?: LuxAuditReport;
   restaurantQsrAudit?: QsrAuditReport;
   groceryPharmacyAudit?: GrocAuditReport;
+  autoDealershipAudit?: AutoDlrAuditReport;
   fx?: FxTranslationAuditReport;
   saas?: SaasCohortAuditReport;
   capTable?: CapTableAuditReport;
@@ -2485,7 +2488,7 @@ export function runExecutiveDiligenceSuite(
       name: "ASC 835-20 / IAS 23 Cap Interest & CIP",
       status: capitalizedInterestAudit.overallStatus,
       score: ciScore,
-      weight: 2,
+      weight: 1,
       passCount: capitalizedInterestAudit.passCount,
       warningCount: capitalizedInterestAudit.warningCount,
       failCount: capitalizedInterestAudit.failCount,
@@ -2513,7 +2516,7 @@ export function runExecutiveDiligenceSuite(
       name: "ASC 835-20 / IAS 23 Cap Interest & CIP",
       status: "NOT_APPLICABLE",
       score: null,
-      weight: 2,
+      weight: 1,
       passCount: 0,
       warningCount: 0,
       failCount: 0,
@@ -7776,7 +7779,251 @@ export function runExecutiveDiligenceSuite(
     });
   }
 
-  // ── Pillar 69: Multi-Currency ASC 830 FX & Constant-Currency Audit (Weight 1 — 25×2% + 50×1% = 100%) ──
+  // ── Pillar 69: Institutional Automotive Dealerships, Mobility Retailers & Aftermarket Auto Parts Chains Audit (Weight 1 — 24×2% + 52×1% = 100%) ──
+  const autoDealershipAudit = runAutoDealershipAudit(input, { materiality: safeMateriality });
+  if (autoDealershipAudit.overallStatus !== "INCOMPLETE") {
+    for (const w of autoDealershipAudit.warnings) addWarning(w);
+    const autoFails = autoDealershipAudit.checks.filter((c) => c.status === "FAIL");
+    const autoFailMap = new Map<string, (typeof autoFails)[number]>();
+    for (const f of autoFails) autoFailMap.set(`${f.sheet}::${f.period}::${f.accountKey}`, f);
+    const autoSchedMap = new Map<string, (typeof autoDealershipAudit.schedule)[number]>();
+    for (const s of autoDealershipAudit.schedule) autoSchedMap.set(`${s.sheet}::${s.period}`, s);
+
+    const isCascadingAutoDerived = (c: (typeof autoFails)[number]): boolean => {
+      const k = (ak: string) => `${c.sheet}::${c.period}::${ak}`;
+      const sched = autoSchedMap.get(`${c.sheet}::${c.period}`);
+      const storeRfFail = autoFailMap.get(k("AUTO_STORE_ROLLFORWARD"));
+      const unitsFail = autoFailMap.get(k("AUTO_RETAIL_UNITS_MIX_PROOF"));
+      const newRevFail = autoFailMap.get(k("AUTO_NEW_VEHICLE_REV_PROOF"));
+      const usedRevFail = autoFailMap.get(k("AUTO_USED_VEHICLE_REV_PROOF"));
+      const revFail = autoFailMap.get(k("AUTO_REV_MIX_PROOF"));
+      const gpMixFail = autoFailMap.get(k("AUTO_GP_MIX_PROOF"));
+      const gpFail = autoFailMap.get(k("AUTO_GROSS_PROFIT_PROOF")) ?? gpMixFail;
+      const ebitFail = autoFailMap.get(k("AUTO_EBIT_BRIDGE_PROOF"));
+      const invTurnFail = autoFailMap.get(k("AUTO_INV_TURNOVER_PROOF"));
+      const fcfFail = autoFailMap.get(k("AUTO_FCF_BRIDGE_PROOF"));
+      const ndFail = autoFailMap.get(k("AUTO_NET_DEBT_PROOF"));
+      const annCandidates = (s: NonNullable<typeof sched>): number[] => {
+        if (s.monthsInPeriod > 0 && s.monthsInPeriod < 12) return [12 / s.monthsInPeriod];
+        if (s.weeksInPeriod === 53) return [52 / 53, 1];
+        return [1];
+      };
+      const ebitMatchesGp = (gpVal: number, ebitActual: number, s: NonNullable<typeof sched>): boolean => {
+        if (s.sgaOutflow === undefined) return false;
+        const oth = s.otherOpex !== undefined ? s.otherOpex : 0;
+        const da = s.daExpense !== undefined ? Math.abs(s.daExpense) : 0;
+        const fp = s.floorplanInt !== undefined ? Math.abs(s.floorplanInt) : 0;
+        const cands = [gpVal - s.sgaOutflow - oth];
+        if (da > 0) cands.push(gpVal - s.sgaOutflow - oth - da);
+        if (fp > 0) {
+          for (const base of [...cands]) cands.push(base - fp);
+        }
+        return cands.some((imp) => Math.abs(ebitActual - imp) <= Math.max(s.moneyTol, 0.005 * Math.abs(imp)));
+      };
+
+      if (c.accountKey === "AUTO_STORE_CARRYFORWARD" && typeof c.actual === "number" && typeof c.expected === "number") {
+        const priorRf = autoFails.find((f) => f.sheet === c.sheet && f.accountKey === "AUTO_STORE_ROLLFORWARD" && typeof f.expected === "number" && f.actual === c.expected);
+        if (priorRf && typeof priorRf.expected === "number" && Math.abs(c.actual - priorRf.expected) <= 0.01) return true;
+        if (storeRfFail && typeof storeRfFail.expected === "number" && typeof storeRfFail.actual === "number") {
+          const adjCurExp = storeRfFail.expected - c.actual + c.expected;
+          if (Math.abs(storeRfFail.actual - adjCurExp) <= 0.01) return true;
+        }
+      }
+      if (unitsFail && typeof unitsFail.expected === "number" && typeof unitsFail.actual === "number" && unitsFail.expected > 0 && sched && typeof c.actual === "number") {
+        if (c.accountKey === "AUTO_FI_PRU_PROOF" && sched.fiGp !== undefined) {
+          if (Math.abs(c.actual - sched.fiGp / unitsFail.expected) <= Math.max(20, 0.02 * Math.abs(c.actual))) return true;
+        }
+        if (c.accountKey === "AUTO_TOTAL_GPU_PROOF") {
+          const gpSum = (sched.newVehicleGp ?? 0) + (sched.usedVehicleGp ?? 0) + (sched.fiGp ?? 0);
+          if (gpSum > 0 && Math.abs(c.actual - gpSum / unitsFail.expected) <= Math.max(25, 0.02 * Math.abs(c.actual))) return true;
+          if (sched.grossProfit !== undefined && Math.abs(c.actual - sched.grossProfit / unitsFail.expected) <= Math.max(25, 0.02 * Math.abs(c.actual))) return true;
+        }
+        // RT88-03: Single-cell NEW_UNITS or USED_UNITS typo -> Units Mix implies trueNewUnits / trueUsedUnits!
+        if (sched.usedUnits !== undefined) {
+          const impNewUnits = unitsFail.actual - sched.usedUnits;
+          if (impNewUnits > 0) {
+            if (c.accountKey === "AUTO_NEW_VEHICLE_REV_PROOF" && sched.newAsp !== undefined) {
+              if (Math.abs(c.actual - impNewUnits * sched.newAsp) <= Math.max(sched.moneyTol, 0.015 * Math.abs(c.actual))) return true;
+            }
+            if (c.accountKey === "AUTO_NEW_GPU_PROOF" && sched.newVehicleGp !== undefined) {
+              if (Math.abs(c.actual - sched.newVehicleGp / impNewUnits) <= Math.max(20, 0.02 * Math.abs(c.actual))) return true;
+            }
+          }
+        }
+        if (sched.newUnits !== undefined) {
+          const impUsedUnits = unitsFail.actual - sched.newUnits;
+          if (impUsedUnits > 0) {
+            if (c.accountKey === "AUTO_USED_VEHICLE_REV_PROOF" && sched.usedAsp !== undefined) {
+              if (Math.abs(c.actual - impUsedUnits * sched.usedAsp) <= Math.max(sched.moneyTol, 0.015 * Math.abs(c.actual))) return true;
+            }
+            if (c.accountKey === "AUTO_USED_GPU_PROOF" && sched.usedVehicleGp !== undefined) {
+              if (Math.abs(c.actual - sched.usedVehicleGp / impUsedUnits) <= Math.max(20, 0.02 * Math.abs(c.actual))) return true;
+            }
+          }
+        }
+      }
+      // RT88-03: Single-cell NEW_VEHICLE_REV or USED_VEHICLE_REV typo -> dedup AUTO_NEW/USED_VEHICLE_REV_PROOF from AUTO_REV_MIX_PROOF!
+      if (revFail && typeof revFail.expected === "number" && typeof revFail.actual === "number" && sched && typeof c.actual === "number") {
+        if (c.accountKey === "AUTO_NEW_VEHICLE_REV_PROOF" && newRevFail && typeof newRevFail.expected === "number" && typeof newRevFail.actual === "number") {
+          const adjRevExp = revFail.expected - newRevFail.actual + newRevFail.expected;
+          if (Math.abs(revFail.actual - adjRevExp) <= Math.max(sched.moneyTol, 0.01 * Math.abs(revFail.actual))) return true;
+        }
+        if (c.accountKey === "AUTO_USED_VEHICLE_REV_PROOF" && usedRevFail && typeof usedRevFail.expected === "number" && typeof usedRevFail.actual === "number") {
+          const adjRevExp = revFail.expected - usedRevFail.actual + usedRevFail.expected;
+          if (Math.abs(revFail.actual - adjRevExp) <= Math.max(sched.moneyTol, 0.01 * Math.abs(revFail.actual))) return true;
+        }
+      }
+      if (revFail && typeof revFail.expected === "number" && revFail.expected > 0 && sched && typeof c.actual === "number") {
+        const trueRev = revFail.expected;
+        const trueGp = !sched.grossProfitWasDerived && sched.grossProfit !== undefined
+          ? sched.grossProfit
+          : sched.cogs !== undefined
+            ? trueRev - Math.abs(sched.cogs)
+            : undefined;
+        if (c.accountKey === "AUTO_GROSS_PROFIT_PROOF" && sched.cogs !== undefined) {
+          const impGp = trueRev - Math.abs(sched.cogs);
+          if (Math.abs(c.actual - impGp) <= Math.max(sched.moneyTol, 0.005 * Math.abs(impGp))) return true;
+        } else if (c.accountKey === "AUTO_GROSS_MARGIN_PROOF" && trueGp !== undefined) {
+          if (Math.abs(c.actual - trueGp / trueRev) <= 0.005) return true;
+        } else if (c.accountKey === "AUTO_EBIT_BRIDGE_PROOF" && sched.grossProfitWasDerived && trueGp !== undefined) {
+          if (ebitMatchesGp(trueGp, c.actual, sched)) return true;
+        } else if (c.accountKey === "AUTO_SGA_TO_REV_PROOF" && sched.sgaOutflow !== undefined) {
+          if (Math.abs(c.actual - sched.sgaOutflow / trueRev) <= 0.005) return true;
+        } else if (c.accountKey === "AUTO_EBIT_MARGIN_PROOF" && sched.ebit !== undefined) {
+          if (Math.abs(c.actual - sched.ebit / trueRev) <= 0.005) return true;
+        } else if (c.accountKey === "AUTO_FCF_MARGIN_PROOF" && sched.fcf !== undefined) {
+          if (Math.abs(c.actual - sched.fcf / trueRev) <= 0.005) return true;
+        }
+      }
+      // RT88-03: Single-cell FIXED_OPS_GP typo -> AUTO_GP_MIX_PROOF implies trueFixedOpsGp -> dedup FIXED_OPS_GM & FIXED_ABSORPTION!
+      if (gpMixFail && typeof gpMixFail.expected === "number" && typeof gpMixFail.actual === "number" && sched && typeof c.actual === "number") {
+        if (sched.fixedOpsGp !== undefined) {
+          const impFixedGp = sched.fixedOpsGp + (gpMixFail.actual - gpMixFail.expected);
+          if (impFixedGp > 0) {
+            if (c.accountKey === "AUTO_FIXED_OPS_GM_PROOF" && sched.fixedOpsRev && sched.fixedOpsRev > 0) {
+              if (Math.abs(c.actual - impFixedGp / sched.fixedOpsRev) <= 0.005) return true;
+            }
+            if (c.accountKey === "AUTO_FIXED_ABSORPTION_PROOF" && sched.sgaOutflow && sched.sgaOutflow > 0) {
+              const fpAdd = sched.floorplanInt && sched.floorplanInt > 0 ? sched.floorplanInt : 0;
+              if (
+                Math.abs(c.actual - impFixedGp / sched.sgaOutflow) <= 0.005 ||
+                (fpAdd > 0 && Math.abs(c.actual - impFixedGp / (sched.sgaOutflow + fpAdd)) <= 0.005)
+              ) return true;
+            }
+          }
+        }
+      }
+      if (gpFail && typeof gpFail.expected === "number" && sched && typeof c.actual === "number") {
+        if (c.accountKey === "AUTO_GP_MIX_PROOF" && gpFail.accountKey === "AUTO_GROSS_PROFIT_PROOF") {
+          if (Math.abs((c.expected as number) - gpFail.expected) <= Math.max(sched.moneyTol, 0.005 * Math.abs(gpFail.expected))) return true;
+        }
+        if (c.accountKey === "AUTO_GROSS_MARGIN_PROOF" && sched.totalRevenue && sched.totalRevenue > 0) {
+          if (Math.abs(c.actual - gpFail.expected / sched.totalRevenue) <= 0.005) return true;
+        }
+        if (c.accountKey === "AUTO_SGA_TO_GP_PROOF" && sched.sgaOutflow !== undefined && gpFail.expected > 0) {
+          if (Math.abs(c.actual - sched.sgaOutflow / gpFail.expected) <= 0.005) return true;
+        }
+        if (c.accountKey === "AUTO_EBIT_BRIDGE_PROOF" && ebitMatchesGp(gpFail.expected, c.actual, sched)) return true;
+        if (!revFail && gpFail.accountKey === "AUTO_GROSS_PROFIT_PROOF" && typeof gpFail.actual === "number" && sched.totalRevenue && sched.totalRevenue > 0 && sched.inventory && sched.inventory > 0) {
+          const impTrueCogs = sched.totalRevenue - gpFail.actual;
+          if (impTrueCogs > 0) {
+            if (c.accountKey === "AUTO_INV_TURNOVER_PROOF") {
+              if (annCandidates(sched).some((af) => Math.abs(c.actual as number - (impTrueCogs * af) / sched.inventory!) <= Math.max(0.1, 0.02 * Math.abs(c.actual as number)))) return true;
+            }
+            if (c.accountKey === "AUTO_DIO_PROOF") {
+              if (annCandidates(sched).some((af) => {
+                const d365 = (sched.inventory! / (impTrueCogs * af)) * 365;
+                const d360 = (sched.inventory! / (impTrueCogs * af)) * 360;
+                return Math.abs(c.actual as number - d365) <= Math.max(2.0, 0.02 * Math.abs(c.actual as number)) || Math.abs(c.actual as number - d360) <= Math.max(2.0, 0.02 * Math.abs(c.actual as number));
+              })) return true;
+            }
+          }
+        }
+      }
+      if (!gpFail && !revFail && invTurnFail && typeof invTurnFail.actual === "number" && invTurnFail.actual > 0 && sched && typeof c.actual === "number") {
+        if (c.accountKey === "AUTO_DIO_PROOF") {
+          if (Math.abs(c.actual - 365 / invTurnFail.actual) <= Math.max(2.0, 0.02 * Math.abs(c.actual)) || Math.abs(c.actual - 360 / invTurnFail.actual) <= Math.max(2.0, 0.02 * Math.abs(c.actual))) return true;
+        }
+        if (sched.grossProfitWasDerived && sched.inventory && sched.inventory > 0 && sched.totalRevenue && sched.totalRevenue > 0) {
+          for (const af of annCandidates(sched)) {
+            const impTrueCogs = (invTurnFail.actual * sched.inventory) / af;
+            const impTrueGp = sched.totalRevenue - impTrueCogs;
+            if (c.accountKey === "AUTO_GROSS_MARGIN_PROOF" && Math.abs(c.actual - impTrueGp / sched.totalRevenue) <= 0.005) return true;
+            if (c.accountKey === "AUTO_EBIT_BRIDGE_PROOF" && ebitMatchesGp(impTrueGp, c.actual, sched)) return true;
+          }
+        }
+      }
+      if (ebitFail && typeof ebitFail.expected === "number" && typeof ebitFail.actual === "number" && sched && typeof c.actual === "number") {
+        if (c.accountKey === "AUTO_EBIT_MARGIN_PROOF" && sched.totalRevenue && sched.totalRevenue > 0 && Math.abs(c.actual - ebitFail.expected / sched.totalRevenue) <= 0.005) return true;
+        if (c.accountKey === "AUTO_FLOORPLAN_COVERAGE_PROOF" && sched.floorplanInt && Math.abs(sched.floorplanInt) > 0 && Math.abs(c.actual - ebitFail.expected / Math.abs(sched.floorplanInt)) <= Math.max(0.15, 0.02 * Math.abs(c.actual))) return true;
+        // RT88-03: Single-cell SGA_EXPENSE typo -> EBIT Bridge implies trueSga = sgaOutflow + (ebitFail.expected - ebitFail.actual)!
+        if (!gpFail && sched.sgaOutflow !== undefined) {
+          const impTrueSga = sched.sgaOutflow + (ebitFail.expected - ebitFail.actual);
+          if (impTrueSga > 0) {
+            if (c.accountKey === "AUTO_SGA_TO_GP_PROOF" && sched.grossProfit && sched.grossProfit > 0 && Math.abs(c.actual - impTrueSga / sched.grossProfit) <= 0.005) return true;
+            if (c.accountKey === "AUTO_SGA_TO_REV_PROOF" && sched.totalRevenue && sched.totalRevenue > 0 && Math.abs(c.actual - impTrueSga / sched.totalRevenue) <= 0.005) return true;
+            if (c.accountKey === "AUTO_FIXED_ABSORPTION_PROOF" && sched.fixedOpsGp !== undefined) {
+              const fpAdd = sched.floorplanInt && sched.floorplanInt > 0 ? sched.floorplanInt : 0;
+              if (
+                Math.abs(c.actual - sched.fixedOpsGp / impTrueSga) <= 0.005 ||
+                (fpAdd > 0 && Math.abs(c.actual - sched.fixedOpsGp / (impTrueSga + fpAdd)) <= 0.005)
+              ) return true;
+            }
+          }
+        }
+      }
+      if (c.accountKey === "AUTO_DIO_PROOF" && invTurnFail && typeof invTurnFail.actual === "number" && invTurnFail.actual > 0 && typeof c.actual === "number") {
+        if (Math.abs(c.actual - 365 / invTurnFail.actual) <= Math.max(2.0, 0.02 * Math.abs(c.actual)) || Math.abs(c.actual - 360 / invTurnFail.actual) <= Math.max(2.0, 0.02 * Math.abs(c.actual))) return true;
+      }
+      if (fcfFail && typeof fcfFail.expected === "number" && sched?.totalRevenue && sched.totalRevenue > 0 && typeof c.actual === "number") {
+        if (c.accountKey === "AUTO_FCF_MARGIN_PROOF" && Math.abs(c.actual - fcfFail.expected / sched.totalRevenue) <= 0.005) return true;
+      }
+      if (ndFail && typeof ndFail.expected === "number" && sched?.adjEbitda && sched.adjEbitda > 0 && typeof c.actual === "number") {
+        if (c.accountKey === "AUTO_NET_LEVERAGE_PROOF" && annCandidates(sched).some((af) => Math.abs(c.actual as number - (ndFail.expected as number) / (sched.adjEbitda! * af)) <= 0.08)) return true;
+      }
+      return false;
+    };
+    const autoIndepFails = autoFails.filter((c) => !isCascadingAutoDerived(c)).length;
+    const autoScore = Math.max(0, Math.round(100 - autoIndepFails * 25 - autoDealershipAudit.warningCount * 8));
+    const autoTags: string[] = [];
+    if (autoDealershipAudit.metrics.latestEndStores !== undefined) autoTags.push(`${Math.round(autoDealershipAudit.metrics.latestEndStores).toLocaleString("en-US")} Stores`);
+    if (autoDealershipAudit.metrics.latestTotalRetailUnits !== undefined) autoTags.push(`${Math.round(autoDealershipAudit.metrics.latestTotalRetailUnits).toLocaleString("en-US")} Units`);
+    if (autoDealershipAudit.metrics.latestSgaToGpPct !== undefined) autoTags.push(`SG&A/GP ${(autoDealershipAudit.metrics.latestSgaToGpPct * 100).toFixed(1)}%`);
+    if (autoDealershipAudit.metrics.latestFixedAbsorptionPct !== undefined) autoTags.push(`Abs ${(autoDealershipAudit.metrics.latestFixedAbsorptionPct * 100).toFixed(1)}%`);
+    pillars.push({
+      id: "AUTO_DEALERSHIPS_AFTERMARKET",
+      name: "Auto Dealerships & Aftermarket Parts",
+      status: autoDealershipAudit.overallStatus,
+      score: autoScore,
+      weight: 1,
+      passCount: autoDealershipAudit.passCount,
+      warningCount: autoDealershipAudit.warningCount,
+      failCount: autoDealershipAudit.failCount,
+      headline: `${autoDealershipAudit.metrics.standardLabel} (${autoDealershipAudit.metrics.periodCount} periods${autoTags.length > 0 ? ` · ${autoTags.join(" · ")}` : ""}): ${autoDealershipAudit.passCount} Pass · ${autoDealershipAudit.warningCount} Warn · ${autoDealershipAudit.failCount} Fail`,
+    });
+    for (const c of autoDealershipAudit.checks) {
+      if (c.status === "FAIL") {
+        const isDerived = isCascadingAutoDerived(c);
+        pushFlag("AUTO_DEALERSHIPS_AFTERMARKET", "Auto Dealerships & Aftermarket Parts", isDerived ? "HIGH" : "CRITICAL", "RED", c.label, c.detail, c.refs);
+      } else if (c.status === "WARNING") {
+        pushFlag("AUTO_DEALERSHIPS_AFTERMARKET", "Auto Dealerships & Aftermarket Parts", "MEDIUM", "AMBER", c.label, c.detail, c.refs);
+      }
+    }
+  } else {
+    pillars.push({
+      id: "AUTO_DEALERSHIPS_AFTERMARKET",
+      name: "Auto Dealerships & Aftermarket Parts",
+      status: "NOT_APPLICABLE",
+      score: null,
+      weight: 1,
+      passCount: 0,
+      warningCount: 0,
+      failCount: 0,
+      headline: "No Automotive Dealership, Used Vehicle Retailer or Aftermarket Auto Parts (New/Used Units × ASP, GPU, F&I PRU, Fixed Ops Absorption, SG&A % GP or DIY/DIFM Mix) schedule detected.",
+    });
+  }
+
+  // ── Pillar 70: Multi-Currency ASC 830 FX & Constant-Currency Audit (Weight 1 — 24×2% + 52×1% = 100%) ──
   const fxMat =
     safeMateriality !== undefined
       ? safeMateriality
@@ -8225,6 +8472,7 @@ export function runExecutiveDiligenceSuite(
     luxuryApparelAudit,
     restaurantQsrAudit,
     groceryPharmacyAudit,
+    autoDealershipAudit,
     fx,
     saas,
     capTable,
@@ -8265,7 +8513,7 @@ export function buildDealRoomMemoMarkdown(
   lines.push(``);
 
   lines.push(
-    `## 75-Pillar Diligence Scorecard`,
+    `## 76-Pillar Diligence Scorecard`,
     ``,
     `| Pillar | Status | Score | Weight | Pass | Warn | Fail | Summary |`,
     `| --- | :---: | ---: | ---: | ---: | ---: | ---: | --- |`,

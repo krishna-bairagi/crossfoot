@@ -317,7 +317,8 @@
         <button id="open-luxury-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="luxury-panel" title="Audit Luxury Goods, Apparel, Footwear &amp; Global Brand Houses (Boutique Rollforward &amp; Carryforward, Sales/Sq Ft &amp; Sales/Store, DTC vs Wholesale Channel Mix, Regional Mix, Gross Margin, Marketing/SG&amp;A Intensity, EBIT Margin, Inventory Turnover &amp; DIO, FCF &amp; Net Debt)">Luxury &amp; Apparel</button>
         <button id="open-restaurant-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="restaurant-panel" title="Audit Restaurants, QSR, Franchise Systems &amp; Foodservice Chains (Unit Rollforward &amp; Carryforward, Franchised Mix, Systemwide Sales, AUV, Same-Store Sales Traffic/Ticket, Royalty Rate, Four-Wall Restaurant Margin, Prime Cost, G&amp;A % Systemwide, Adj. EBITDA, FCF &amp; Net Leverage)">QSR &amp; Restaurants</button>
         <button id="open-grocery-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="grocery-panel" title="Audit Grocery, Warehouse Clubs, Pharmacy Chains &amp; Convenience Retail (Store Rollforward/Carryforward, Retail Mix, Identical Sales Traffic/Basket, Membership ARPU &amp; Renewal, Fuel Gallons × CPG, Pharmacy Rev/Script, Gross Margin, SG&amp;A %, EBIT, Inventory Turns/DIO, FCF &amp; Net Leverage)">Grocery &amp; Pharmacy</button>
-        <button id="open-dealroom-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="dealroom-panel" title="Run Unified 75-Pillar Institutional IC Deal-Room Diligence Suite &amp; Composite Score">IC Deal-Room Suite</button>
+        <button id="open-autodealer-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="autodealer-panel" title="Audit Automotive Dealerships, Mobility Retailers &amp; Aftermarket Auto Parts Chains (Store Rollforward, New/Used Units × ASP, New/Used/Total GPU, F&amp;I PRU, Fixed Ops GM &amp; Absorption Rate, SG&amp;A % of Gross Profit, Floorplan Coverage, DIY/DIFM Mix, Inventory Turns/DIO, FCF &amp; Net Leverage)">Auto Dealers &amp; Parts</button>
+        <button id="open-dealroom-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="dealroom-panel" title="Run Unified 76-Pillar Institutional IC Deal-Room Diligence Suite &amp; Composite Score">IC Deal-Room Suite</button>
         <button id="open-model-diff-btn" class="mini-btn" type="button" title="Compare Excel Model v1 vs v2 cell-by-cell & formula-by-formula">Excel v1 vs v2 Diff</button>
         <button id="rollover-btn" class="mini-btn hidden" type="button">Compare Prior Q3 (Rollover)</button>
         <select id="saved-recipes-select" class="mini-select hidden" title="Apply saved local Client Mapping Recipe">
@@ -2726,11 +2727,42 @@
       </div>
     </section>
 
-    <!-- v3.0.0 / v9.7.0: Unified 75-Pillar Institutional IC Deal-Room Diligence Suite Drawer -->
+    <!-- v9.8.0 (1,110 CANONICAL FUNCTIONS · 76-PILLAR DEAL-ROOM!): Interactive Automotive Dealerships, Mobility Retailers & Aftermarket Auto Parts Audit Drawer -->
+    <section id="autodealer-panel" class="panel autodealer-panel hidden" role="region" aria-label="Automotive Dealerships, Mobility Retailers and Aftermarket Auto Parts Audit">
+      <div class="panel-head">
+        <div class="pane-controls">
+          <h2>Automotive Dealerships &amp; Aftermarket Auto Parts Audit</h2>
+          <span id="autodealer-summary" class="mono-sm" aria-live="polite"></span>
+        </div>
+        <div class="pane-controls">
+          <button id="autodealer-export-xlsx-btn" class="mini-btn" type="button">Auto Dealer .xlsx</button>
+          <button id="autodealer-copy-md-btn" class="mini-btn" type="button">Copy Auto Dealer Memo</button>
+          <button id="close-autodealer-btn" class="mini-btn" type="button">Close</button>
+        </div>
+      </div>
+      <div id="autodealer-summary-grid" class="covenants-grid"></div>
+      <div class="findings-table-wrap">
+        <table class="findings-table">
+          <thead>
+            <tr>
+              <th>ID</th>
+              <th>Check</th>
+              <th>Expected</th>
+              <th>Actual</th>
+              <th>Cells</th>
+              <th>Status</th>
+            </tr>
+          </thead>
+          <tbody id="autodealer-checks-tbody"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- v3.0.0 / v9.8.0: Unified 76-Pillar Institutional IC Deal-Room Diligence Suite Drawer -->
     <section id="dealroom-panel" class="panel dealroom-panel hidden">
       <div class="panel-head">
         <div class="pane-controls">
-          <h2>Institutional IC Deal-Room Diligence Suite (75 Pillars)</h2>
+          <h2>Institutional IC Deal-Room Diligence Suite (76 Pillars)</h2>
           <span id="dealroom-summary" class="mono-sm" aria-live="polite"></span>
         </div>
         <div class="pane-controls">
@@ -3001,7 +3033,7 @@
   </div>
 
   <footer class="footer">
-    <div><strong>Crossfoot v9.7.0</strong> &mdash; Automated mathematical tie-out (not a GAAP audit opinion or attestation). 100% client-side verification (<code>CSP connect-src 'none'</code>).</div>
+    <div><strong>Crossfoot v9.8.0</strong> &mdash; Automated mathematical tie-out (not a GAAP audit opinion or attestation). 100% client-side verification (<code>CSP connect-src 'none'</code>).</div>
   </footer>
 
   <script type="module" src="./main.js"></script>

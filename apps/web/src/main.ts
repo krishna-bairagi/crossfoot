@@ -121,6 +121,7 @@ import {
   buildLuxuryApparelAuditMemoMarkdown,
   buildRestaurantQsrAuditMemoMarkdown,
   buildGroceryPharmacyAuditMemoMarkdown,
+  buildAutoDealershipAuditMemoMarkdown,
   formatBdcMoney,
   formatBdcPerShare,
   formatCleanEnergyMoney,
@@ -142,6 +143,7 @@ import {
   formatLuxSqFt,
   formatQsrMoney,
   formatGrocMoney,
+  formatAutoDlrMoney,
   formatChemUnitMoney,
   buildSaasAuditMemoMarkdown,
   buildSignOffLedgerCsv,
@@ -238,6 +240,7 @@ import {
   runLuxuryApparelAudit,
   runRestaurantQsrAudit,
   runGroceryPharmacyAudit,
+  runAutoDealershipAudit,
   runSaasCohortAudit,
   runThreeStatementModelAudit,
   runValuationAudit,
@@ -325,6 +328,7 @@ import {
   type LuxAuditReport,
   type QsrAuditReport,
   type GrocAuditReport,
+  type AutoDlrAuditReport,
   type ReviewerSignOff,
   type RoundingMode,
   type SaasCohortAuditReport,
@@ -414,6 +418,7 @@ import {
   exportLuxuryApparelAuditXlsx,
   exportRestaurantQsrAuditXlsx,
   exportGroceryPharmacyAuditXlsx,
+  exportAutoDealershipAuditXlsx,
   exportSaasCohortAuditXlsx,
   exportSensitivityXlsx,
   exportSurgicalAuditedXlsx,
@@ -592,6 +597,7 @@ interface StudioState {
   luxuryReport: LuxAuditReport | null;
   restaurantReport: QsrAuditReport | null;
   groceryReport: GrocAuditReport | null;
+  autoDealershipReport: AutoDlrAuditReport | null;
   dealRoomReport: DealRoomDiligenceReport | null;
   activeExcelRiskKind: string | null;
   excelRiskCursor: number;
@@ -713,6 +719,7 @@ const state: StudioState = {
   luxuryReport: null,
   restaurantReport: null,
   groceryReport: null,
+  autoDealershipReport: null,
   dealRoomReport: null,
   activeExcelRiskKind: null,
   excelRiskCursor: 0,
@@ -2202,6 +2209,12 @@ function recomputeReportAndRender(): void {
     recomputeAndRenderGroceryPanel();
   } else {
     state.groceryReport = null;
+  }
+  const autoDlrPanel = document.getElementById("autodealer-panel");
+  if (autoDlrPanel && !autoDlrPanel.classList.contains("hidden")) {
+    recomputeAndRenderAutoDealerPanel();
+  } else {
+    state.autoDealershipReport = null;
   }
   const drPanel = document.getElementById("dealroom-panel");
   if (drPanel && !drPanel.classList.contains("hidden")) {
@@ -5005,6 +5018,7 @@ function wireEvents(): void {
   wireLuxuryPanelEvents();
   wireRestaurantPanelEvents();
   wireGroceryPanelEvents();
+  wireAutoDealerPanelEvents();
   wireDealRoomPanelEvents();
   wireManualSnipDrag();
 }
@@ -5088,6 +5102,7 @@ function resetSensitivityAndRiskUi(): void {
   state.luxuryReport = null;
   state.restaurantReport = null;
   state.groceryReport = null;
+  state.autoDealershipReport = null;
   state.dealRoomReport = null;
   lastSensWorkbookFileName = "";
   const sensPanel = document.getElementById("sensitivity-panel");
@@ -5995,6 +6010,26 @@ function resetSensitivityAndRiskUi(): void {
   if (grocGrid) clearChildren(grocGrid);
   const grocTbody = document.getElementById("grocery-checks-tbody");
   if (grocTbody) clearChildren(grocTbody);
+  document.getElementById("autodealer-panel")?.classList.add("hidden");
+  document.getElementById("open-autodealer-btn")?.setAttribute("aria-expanded", "false");
+  const autoDlrSummary = document.getElementById("autodealer-summary");
+  if (autoDlrSummary) autoDlrSummary.textContent = "";
+  const autoDlrExpBtn = document.getElementById("autodealer-export-xlsx-btn") as HTMLButtonElement | null;
+  if (autoDlrExpBtn) autoDlrExpBtn.disabled = true;
+  const autoDlrCopyBtn = document.getElementById("autodealer-copy-md-btn") as HTMLButtonElement | null;
+  autoDlrCopyGen++;
+  if (autoDlrCopyTimer) {
+    clearTimeout(autoDlrCopyTimer);
+    autoDlrCopyTimer = null;
+  }
+  if (autoDlrCopyBtn) {
+    autoDlrCopyBtn.disabled = true;
+    autoDlrCopyBtn.textContent = "Copy Auto Dealer Memo";
+  }
+  const autoDlrGrid = document.getElementById("autodealer-summary-grid");
+  if (autoDlrGrid) clearChildren(autoDlrGrid);
+  const autoDlrTbody = document.getElementById("autodealer-checks-tbody");
+  if (autoDlrTbody) clearChildren(autoDlrTbody);
   const autoGrid = document.getElementById("auto-summary-grid");
   if (autoGrid) clearChildren(autoGrid);
   const autoTbody = document.getElementById("auto-checks-tbody");
@@ -24986,6 +25021,233 @@ function wireGroceryPanelEvents(): void {
     } catch {
       if (gen === grocCopyGen) {
         showErrorBanner("Clipboard write blocked by browser — download Grocery .xlsx instead.");
+      }
+    }
+  });
+}
+
+// ── v9.8.0: Interactive Automotive Dealerships, Mobility Retailers & Aftermarket Auto Parts Audit Drawer ──
+let autoDlrCopyGen = 0;
+let autoDlrCopyTimer: ReturnType<typeof setTimeout> | null = null;
+
+function recomputeAndRenderAutoDealerPanel(): void {
+  if (!state.xlsxModel) {
+    state.autoDealershipReport = null;
+    renderAutoDealerPanel(null);
+    return;
+  }
+  const matDollars = state.materialityMicro > 0n ? Number(state.materialityMicro) / 1_000_000 : undefined;
+  const report = runAutoDealershipAudit(
+    { pdfModel: state.pdfModel ?? undefined, xlsxModel: state.xlsxModel },
+    { materiality: matDollars },
+  );
+  state.autoDealershipReport = report;
+  renderAutoDealerPanel(report);
+}
+
+function renderAutoDealerPanel(report: AutoDlrAuditReport | null): void {
+  const summaryEl = document.getElementById("autodealer-summary");
+  const gridEl = document.getElementById("autodealer-summary-grid");
+  const tbody = document.getElementById("autodealer-checks-tbody");
+  const exportBtn = document.getElementById("autodealer-export-xlsx-btn") as HTMLButtonElement | null;
+  const copyBtn = document.getElementById("autodealer-copy-md-btn") as HTMLButtonElement | null;
+  if (!summaryEl || !gridEl || !tbody) return;
+  clearChildren(gridEl);
+  clearChildren(tbody);
+  autoDlrCopyGen++;
+  if (autoDlrCopyTimer) {
+    clearTimeout(autoDlrCopyTimer);
+    autoDlrCopyTimer = null;
+  }
+  if (copyBtn) copyBtn.textContent = "Copy Auto Dealer Memo";
+
+  if (!report || report.overallStatus === "INCOMPLETE") {
+    summaryEl.textContent =
+      "No Automotive Dealership, Used Vehicle Retailer or Aftermarket Auto Parts (New/Used Units × ASP, GPU, F&I PRU, Fixed Ops Absorption, SG&A % GP or DIY/DIFM Mix) schedule detected.";
+    if (exportBtn) exportBtn.disabled = true;
+    if (copyBtn) copyBtn.disabled = true;
+    return;
+  }
+  if (exportBtn) exportBtn.disabled = false;
+  if (copyBtn) copyBtn.disabled = false;
+
+  const m = report.metrics;
+  const mCcy = m.latestCurrency;
+  const revCcy = m.latestTotalRevenueCurrency ?? mCcy;
+  const gpuCcy = m.latestTotalGpuCurrency ?? mCcy;
+  const fcfCcy = m.latestFcfCurrency ?? mCcy;
+
+  summaryEl.textContent = `${report.overallStatus} · ${report.passCount} Pass · ${report.warningCount} Watch · ${report.failCount} Fail${
+    m.latestEndStores !== undefined ? ` · ${Math.round(m.latestEndStores).toLocaleString("en-US")} Stores` : ""
+  }${m.latestTotalGpu !== undefined ? ` · GPU ${formatAutoDlrMoney(m.latestTotalGpu, gpuCcy)}` : ""}${
+    m.latestSgaToGpPct !== undefined ? ` · SG&A/GP ${(m.latestSgaToGpPct * 100).toFixed(1)}%` : ""
+  }`;
+
+  const fmtVal = (v: number | string, unit: AutoDlrAuditReport["checks"][number]["unit"], ccy: string): string => {
+    if (typeof v === "string") return v;
+    if (!Number.isFinite(v)) return "—";
+    if (unit === "PERCENT") return `${(v * 100).toFixed(2)}%`;
+    if (unit === "STORES") return `${Math.round(v).toLocaleString("en-US")} stores`;
+    if (unit === "UNITS") return `${Math.round(v).toLocaleString("en-US")} units`;
+    if (unit === "DAYS") return `${v.toFixed(1)} days`;
+    if (unit === "TURNS") return `${v.toFixed(2)}x`;
+    if (unit === "MULTIPLE") return `${v.toFixed(2)}x`;
+    return formatAutoDlrMoney(v, ccy);
+  };
+
+  const cardStatus = (list: AutoDlrAuditReport["checks"]): "PASS" | "WARNING" | "FAIL" =>
+    list.some((c) => c.status === "FAIL") ? "FAIL" : list.some((c) => c.status === "WARNING") ? "WARNING" : "PASS";
+
+  const addCard = (title: string, status: "PASS" | "WARNING" | "FAIL", lines: string[]) => {
+    const card = el("div", "covenant-card");
+    const head = el("div", "covenant-card-head");
+    head.appendChild(el("strong", "", title));
+    head.appendChild(
+      el(
+        "span",
+        `sev-badge ${status === "FAIL" ? "sev-red" : status === "WARNING" ? "sev-amber" : "sev-green"}`,
+        status === "FAIL" ? "FAIL" : status === "WARNING" ? "WATCH" : "PASS",
+      ),
+    );
+    card.appendChild(head);
+    for (const ln of lines) card.appendChild(el("div", "covenant-meta mono-sm", ln));
+    gridEl.appendChild(card);
+  };
+
+  const isMarginCcy = (c: AutoDlrAuditReport["checks"][number]) =>
+    c.accountKey === "AUTO_CURRENCY_MISMATCH" && /\bGP\b|Gross|Fixed|SG&A|Operating|Floorplan/i.test(c.label);
+  const isUnitCcy = (c: AutoDlrAuditReport["checks"][number]) =>
+    c.accountKey === "AUTO_CURRENCY_MISMATCH" && !isMarginCcy(c) && /Vehicle|F&I|GPU|Revenue Mix|DIY|DIFM/i.test(c.label);
+
+  const unitChecks = report.checks.filter((c) =>
+    isUnitCcy(c) || /STORE|OPENINGS|UNITS|ASP|VEHICLE_REV|GPU|FI_PRU|FI_REV|FI_GP|REV_MIX|COMP_|DIY|DIFM|NET_SALES|WHOLESALE_OTHER_REV/.test(c.accountKey),
+  );
+  const marginChecks = report.checks.filter((c) =>
+    isMarginCcy(c) || /REV_DOMAIN|TOTAL_REVENUE|COGS|GP_MIX|VEHICLE_GP|GROSS|GM_|FIXED_OPS|FIXED_ABSORPTION|SGA|FLOORPLAN|EBIT|DA_EXPENSE|OTHER_OPEX|WHOLESALE_OTHER_GP/.test(c.accountKey),
+  );
+  const cfChecks = report.checks.filter((c) =>
+    (c.accountKey === "AUTO_CURRENCY_MISMATCH" && !isUnitCcy(c) && !isMarginCcy(c)) ||
+    /INV|DIO|AP_TO_INV|ACCOUNTS_PAYABLE|FCF|OCF|CAPEX|DEBT|CASH|LEVERAGE/.test(c.accountKey),
+  );
+
+  if (unitChecks.length > 0 || m.latestEndStores !== undefined || m.latestTotalRetailUnits !== undefined) {
+    addCard("Stores, Retail Units, ASP, GPU & F&I PRU", cardStatus(unitChecks), [
+      `Stores / Retail Units: ${m.latestEndStores !== undefined ? Math.round(m.latestEndStores).toLocaleString("en-US") : "—"} / ${m.latestTotalRetailUnits !== undefined ? Math.round(m.latestTotalRetailUnits).toLocaleString("en-US") : "—"}`,
+      `Total GPU / F&I PRU: ${m.latestTotalGpu !== undefined ? formatAutoDlrMoney(m.latestTotalGpu, gpuCcy) : "—"} / ${m.latestFiPru !== undefined ? formatAutoDlrMoney(m.latestFiPru, m.latestFiPruCurrency ?? mCcy) : "—"}`,
+    ]);
+  }
+  if (marginChecks.length > 0 || m.latestGrossMarginPct !== undefined || m.latestSgaToGpPct !== undefined) {
+    addCard("Gross Margin, Fixed Absorption & SG&A % GP", cardStatus(marginChecks), [
+      `Revenue / GM / EBIT: ${m.latestTotalRevenue !== undefined ? formatAutoDlrMoney(m.latestTotalRevenue, revCcy) : "—"} / ${m.latestGrossMarginPct !== undefined ? `${(m.latestGrossMarginPct * 100).toFixed(1)}%` : "—"} / ${m.latestEbitMarginPct !== undefined ? `${(m.latestEbitMarginPct * 100).toFixed(2)}%` : "—"}`,
+      `SG&A % GP / Fixed Abs: ${m.latestSgaToGpPct !== undefined ? `${(m.latestSgaToGpPct * 100).toFixed(1)}%` : "—"} / ${m.latestFixedAbsorptionPct !== undefined ? `${(m.latestFixedAbsorptionPct * 100).toFixed(1)}%` : "—"}`,
+    ]);
+  }
+  if (cfChecks.length > 0 || m.latestInvTurnover !== undefined || m.latestFcf !== undefined || m.latestNetDebt !== undefined) {
+    addCard("Inventory Turns, Free Cash Flow & Leverage", cardStatus(cfChecks), [
+      `Inv Turns / DIO: ${m.latestInvTurnover !== undefined ? `${m.latestInvTurnover.toFixed(2)}x` : "—"} / ${m.latestDioDays !== undefined ? `${m.latestDioDays.toFixed(1)} days` : "—"}`,
+      `FCF / Net Debt / Lev: ${m.latestFcf !== undefined ? formatAutoDlrMoney(m.latestFcf, fcfCcy) : "—"} / ${m.latestNetDebt !== undefined ? formatAutoDlrMoney(m.latestNetDebt, m.latestNetDebtCurrency ?? mCcy) : "—"} (${m.latestNetLeverageX !== undefined ? `${m.latestNetLeverageX.toFixed(2)}x` : "—"})`,
+    ]);
+  }
+
+  for (const c of report.checks) {
+    const tr = document.createElement("tr");
+    tr.appendChild(el("td", "mono-sm", c.id));
+    const chkTd = document.createElement("td");
+    chkTd.appendChild(el("div", "", c.label));
+    chkTd.appendChild(el("div", "covenant-meta", c.detail));
+    tr.appendChild(chkTd);
+    tr.appendChild(el("td", "mono-sm", fmtVal(c.expected, c.unit, c.currency)));
+    tr.appendChild(el("td", "mono-sm", fmtVal(c.actual, c.unit, c.currency)));
+    const cellsTd = document.createElement("td");
+    if (c.refs.length === 0) {
+      cellsTd.textContent = "—";
+    } else {
+      for (const r of c.refs) {
+        const btn = el("button", "cell-jump-btn mono-sm", `${r.sheet}!${r.address}`);
+        btn.type = "button";
+        btn.addEventListener("click", () => {
+          jumpToWorkbookCell(r.sheet, r.address);
+        });
+        cellsTd.appendChild(btn);
+      }
+    }
+    tr.appendChild(cellsTd);
+    const stTd = document.createElement("td");
+    stTd.appendChild(
+      el(
+        "span",
+        `sev-badge ${c.status === "FAIL" ? "sev-red" : c.status === "WARNING" ? "sev-amber" : "sev-green"}`,
+        c.status === "FAIL" ? "FAIL" : c.status === "WARNING" ? "WATCH" : "PASS",
+      ),
+    );
+    tr.appendChild(stTd);
+    tbody.appendChild(tr);
+  }
+}
+
+function wireAutoDealerPanelEvents(): void {
+  const openBtn = document.getElementById("open-autodealer-btn");
+  const closeBtn = document.getElementById("close-autodealer-btn");
+  const panel = document.getElementById("autodealer-panel");
+  const exportXlsxBtn = document.getElementById("autodealer-export-xlsx-btn");
+  const copyMdBtn = document.getElementById("autodealer-copy-md-btn");
+  const closeAutoDlrPanel = () => {
+    panel?.classList.add("hidden");
+    openBtn?.setAttribute("aria-expanded", "false");
+    autoDlrCopyGen++;
+    if (autoDlrCopyTimer) {
+      clearTimeout(autoDlrCopyTimer);
+      autoDlrCopyTimer = null;
+    }
+    if (copyMdBtn) copyMdBtn.textContent = "Copy Auto Dealer Memo";
+  };
+  openBtn?.addEventListener("click", () => {
+    if (!panel) return;
+    if (!panel.classList.contains("hidden")) {
+      closeAutoDlrPanel();
+      return;
+    }
+    panel.classList.remove("hidden");
+    openBtn.setAttribute("aria-expanded", "true");
+    recomputeAndRenderAutoDealerPanel();
+    panel.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  });
+  closeBtn?.addEventListener("click", closeAutoDlrPanel);
+  exportXlsxBtn?.addEventListener("click", () => {
+    if (!state.autoDealershipReport) recomputeAndRenderAutoDealerPanel();
+    if (!state.autoDealershipReport || state.autoDealershipReport.overallStatus === "INCOMPLETE") return;
+    try {
+      const bytes = exportAutoDealershipAuditXlsx(state.autoDealershipReport, state.engagement);
+      const base = state.autoDealershipReport.sourceName.replace(/[^A-Za-z0-9._-]+/g, "_").slice(0, 48);
+      triggerDownload(
+        bytes,
+        `Crossfoot_AutoDealer_${base}.xlsx`,
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      );
+    } catch (err) {
+      showErrorBanner(`Auto Dealer .xlsx export failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  });
+  copyMdBtn?.addEventListener("click", async () => {
+    if (!state.autoDealershipReport) recomputeAndRenderAutoDealerPanel();
+    if (!state.autoDealershipReport || state.autoDealershipReport.overallStatus === "INCOMPLETE") return;
+    const gen = ++autoDlrCopyGen;
+    const md = buildAutoDealershipAuditMemoMarkdown(state.autoDealershipReport, state.engagement)
+      .replace(/\r\n?/g, "\n")
+      .replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, "?");
+    try {
+      await navigator.clipboard.writeText(md);
+      if (gen !== autoDlrCopyGen || panel?.classList.contains("hidden")) return;
+      copyMdBtn.textContent = "Copied Memo ✓";
+      if (autoDlrCopyTimer) clearTimeout(autoDlrCopyTimer);
+      autoDlrCopyTimer = setTimeout(() => {
+        if (gen !== autoDlrCopyGen) return;
+        copyMdBtn.textContent = "Copy Auto Dealer Memo";
+        autoDlrCopyTimer = null;
+      }, 2000);
+    } catch {
+      if (gen === autoDlrCopyGen) {
+        showErrorBanner("Clipboard write blocked by browser — download Auto Dealer .xlsx instead.");
       }
     }
   });

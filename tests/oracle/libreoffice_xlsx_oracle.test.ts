@@ -1259,6 +1259,17 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
             ["SKEWP_V97_GROC", { formula: "=SKEW.P(2,4,6,8,20)" }],
             ["BINOMRANGE_V97_GROC", { formula: "=BINOM.DIST(5,10,0.4,TRUE)-BINOM.DIST(2,10,0.4,TRUE)" }],
             ["MODESNGL_V97_GROC", { formula: "=MODE.SNGL(5,15,25,15,35)" }],
+            // v9.8.0 (1,110 CANONICAL FNS!! 1,100 -> 1,110/1,110 STRICTLY UNIQUE LIVE CALC ROWS!!): +10 Non-Duplicate Live LibreOffice Calc parity checks backing v9.8.0 LEGACY.* Ranking, Quantile & Stdev handlers!
+            ["RANKEQ_V98_AUTO", { formula: "=RANK.EQ(850,Data!C2:C5,0)" }],
+            ["RANKAVG_V98_AUTO", { formula: "=RANK.AVG(850,Data!C2:C5,1)" }],
+            ["PCTINC_V98_AUTO", { formula: "=PERCENTILE.INC(Data!C2:C5,0.6)" }],
+            ["PCTEXC_V98_AUTO", { formula: "=PERCENTILE.EXC(Data!C2:C5,0.4)" }],
+            ["PRANKINC_V98_AUTO", { formula: "=PERCENTRANK.INC(Data!C2:C5,900,4)" }],
+            ["PRANKEXC_V98_AUTO", { formula: "=PERCENTRANK.EXC(Data!C2:C5,900,4)" }],
+            ["QRTINC_V98_AUTO", { formula: "=QUARTILE.INC(Data!C2:C5,1)" }],
+            ["QRTEXC_V98_AUTO", { formula: "=QUARTILE.EXC(Data!C2:C5,2)" }],
+            ["STDEVS_V98_AUTO", { formula: "=STDEV.S(12,18,24,30,46)" }],
+            ["STDEVP_V98_AUTO", { formula: "=STDEV.P(12,18,24,30,46)" }],
           ],
         },
       ]);
@@ -2493,6 +2504,17 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
         1099: 36 / Math.sqrt(1000), // SKEW.P(2,4,6,8,20)
         1100: 120 * 0.4 ** 3 * 0.6 ** 7 + 210 * 0.4 ** 4 * 0.6 ** 6 + 252 * 0.4 ** 5 * 0.6 ** 5, // BINOM.DIST.RANGE(10,0.4,3,5)
         1101: 15, // MODE.SNGL(5,15,25,15,35)
+        // v9.8.0 (1,110 CANONICAL FNS — 1,110/1,110 STRICTLY UNIQUE LIVE CALC ROWS!!)
+        1102: 3, // RANK.EQ(850, Data!C2:C5, 0)
+        1103: 2, // RANK.AVG(850, Data!C2:C5, 1)
+        1104: 930, // PERCENTILE.INC([400,850,950,1200], 0.6)
+        1105: 850, // PERCENTILE.EXC([400,850,950,1200], 0.4)
+        1106: 0.5, // PERCENTRANK.INC([400,850,950,1200], 900, 4)
+        1107: 0.5, // PERCENTRANK.EXC([400,850,950,1200], 900, 4)
+        1108: 737.5, // QUARTILE.INC([400,850,950,1200], 1)
+        1109: 900, // QUARTILE.EXC([400,850,950,1200], 2)
+        1110: Math.sqrt(170), // STDEV.S(12,18,24,30,46)
+        1111: Math.sqrt(136), // STDEV.P(12,18,24,30,46)
       };
 
       const parsedLocal = await parseXlsxBytes(rawBytes, "local.xlsx");
@@ -2548,7 +2570,7 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
         expect(existsSync(loOutPath)).toBe(true);
         const parsedLo = await parseXlsxBytes(new Uint8Array(readFileSync(loOutPath)), "lo_recalc.xlsx");
         const modelSheet = parsedLo.sheets.find((s) => s.name === "Model")!;
-        // Verify EVERY SINGLE ONE of the 1100 oracle rows (B2..B1101) against REAL LibreOffice Calc!!
+        // Verify EVERY SINGLE ONE of the 1110 oracle rows (B2..B1111) against REAL LibreOffice Calc!!
         for (const rowStr of Object.keys(expectedByRow)) {
           const r = Number(rowStr);
           const cell = modelSheet.cells.get(`B${r}`)!;

@@ -64,6 +64,7 @@ import {
   formatLuxSqFt,
   formatQsrMoney,
   formatGrocMoney,
+  formatAutoDlrMoney,
   type BinderAuditReport,
   type CovenantComplianceReport,
   type CrossfootReport,
@@ -134,6 +135,7 @@ import {
   type LuxAuditReport,
   type QsrAuditReport,
   type GrocAuditReport,
+  type AutoDlrAuditReport,
   type SaasCohortAuditReport,
   type EngagementMetadata,
   type ForensicAuditReport,
@@ -11323,5 +11325,181 @@ export function exportGroceryPharmacyAuditXlsx(
   return buildCleanXlsxBytes([
     { name: "_Crossfoot_Groc_Audit", rows: auditRows },
     { name: "_Crossfoot_Groc_Sched", rows: schedRows },
+  ]);
+}
+
+/**
+ * v9.8.0: Export Institutional Automotive Dealerships, Mobility Retailers & Aftermarket Auto Parts Audit Workbook
+ * (`_Crossfoot_AutoDlr_Audit` with live `=COUNTIF` formulas + 46-col `_Crossfoot_AutoDlr_Sched`).
+ */
+export function exportAutoDealershipAuditXlsx(report: AutoDlrAuditReport, meta?: EngagementMetadata): Uint8Array {
+  const safeText = (v: unknown): string => {
+    const s = String(v ?? "")
+      .replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f\u200B-\u200F\u202A-\u202E\u2060-\u2064\uFEFF\uFFFE\uFFFF]/g, "")
+      .slice(0, 32000);
+    return /^(?:[=+\-@\t\r\n]|\s+[=+\-@])/.test(s) ? `'${s}` : s;
+  };
+  const numCell = (v: number | undefined, ccy: string): SimpleCellInput | string =>
+    v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: ccy === "JPY" || ccy === "KRW" ? 8 : 5 } : "—";
+  const pctCell = (v: number | undefined): SimpleCellInput | string =>
+    v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: 4 } : "—";
+  const intCell = (v: number | undefined): SimpleCellInput | string =>
+    v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: Number.isInteger(v) ? 8 : 5 } : "—";
+  const decCell = (v: number | undefined): SimpleCellInput | string =>
+    v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: 5 } : "—";
+
+  const fmtVal = (v: number | string, unit: AutoDlrAuditReport["checks"][number]["unit"], ccy: string): string => {
+    if (typeof v === "string") return safeText(v);
+    if (!Number.isFinite(v)) return "—";
+    if (unit === "PERCENT") return `${(v * 100).toFixed(2)}%`;
+    if (unit === "STORES") return `${Math.round(v).toLocaleString("en-US")} stores`;
+    if (unit === "UNITS") return `${Math.round(v).toLocaleString("en-US")} units`;
+    if (unit === "DAYS") return `${v.toFixed(1)} days`;
+    if (unit === "TURNS") return `${v.toFixed(2)}x`;
+    if (unit === "MULTIPLE") return `${v.toFixed(2)}x`;
+    return safeText(formatAutoDlrMoney(v, ccy));
+  };
+
+  const metaRows: SimpleSheetInput["rows"] = [
+    ["Crossfoot Institutional Automotive Dealerships & Aftermarket Auto Parts Audit Workpaper"],
+    ["Client / Target", safeText(meta?.clientName ?? "—")],
+    ["Engagement Period", safeText(meta?.engagementPeriod ?? report.metrics.latestPeriod ?? "—")],
+    ["Prepared By", safeText(meta?.preparedBy ?? "—")],
+    ["Reviewer", safeText(meta?.reviewer ?? "—")],
+    ["Source Workbook", safeText(report.sourceName)],
+    ["Reporting Currency", safeText(report.currency)],
+    ["Overall Status", safeText(report.overallStatus)],
+  ];
+  const headerRowNum = metaRows.length + 6;
+  const firstDataRow = headerRowNum + 1;
+  const lastDataRow = Math.max(firstDataRow, firstDataRow + report.checks.length - 1);
+
+  const summaryRows: SimpleSheetInput["rows"] = [
+    ["PASS Checks (Live =COUNTIF)", { formula: `=COUNTIF(G${firstDataRow}:G${lastDataRow},"PASS")`, value: report.passCount }],
+    ["WARNING Watches (Live =COUNTIF)", { formula: `=COUNTIF(G${firstDataRow}:G${lastDataRow},"WARNING")`, value: report.warningCount }],
+    ["FAIL Checks (Live =COUNTIF)", { formula: `=COUNTIF(G${firstDataRow}:G${lastDataRow},"FAIL")`, value: report.failCount }],
+    ["Total Audited Checks (Live =COUNTA)", { formula: `=COUNTA(A${firstDataRow}:A${lastDataRow})`, value: report.checks.length }],
+    [],
+  ];
+
+  const auditRows: SimpleSheetInput["rows"] = [
+    ...metaRows,
+    ...summaryRows,
+    ["ID", "Sheet", "Period", "Check", "Expected", "Actual", "Status", "Cells", "Detail"],
+    ...report.checks.map((c) => [
+      safeText(c.id),
+      safeText(c.sheet),
+      safeText(c.period),
+      safeText(c.label),
+      fmtVal(c.expected, c.unit, c.currency),
+      fmtVal(c.actual, c.unit, c.currency),
+      safeText(c.status),
+      safeText(c.refs.map((r) => `${r.sheet}!${r.address}`).join(", ") || "—"),
+      safeText(c.detail),
+    ]),
+  ];
+
+  const schedRows: SimpleSheetInput["rows"] = [
+    [
+      "Sheet",
+      "Period",
+      "Currency",
+      "Months",
+      "Beg Stores",
+      "Openings/Acq",
+      "Closures/Divest",
+      "End Stores",
+      "New Units",
+      "Used Units",
+      "Total Retail Units",
+      "New ASP",
+      "Used ASP",
+      "New Vehicle Rev",
+      "Used Vehicle Rev",
+      "Fixed Ops Rev",
+      "F&I Rev",
+      "Wholesale/Other Rev",
+      "DIY Sales",
+      "DIFM Sales",
+      "Total Revenue",
+      "Comp Sales %",
+      "New Vehicle GP",
+      "Used Vehicle GP",
+      "Fixed Ops GP",
+      "Fixed Ops GM %",
+      "F&I GP",
+      "New GPU",
+      "Used GPU",
+      "F&I PRU",
+      "Total GPU",
+      "COGS",
+      "Gross Profit",
+      "Gross Margin %",
+      "SG&A Expense",
+      "SG&A % GP",
+      "Fixed Absorption %",
+      "Floorplan Int",
+      "EBIT",
+      "EBIT Margin %",
+      "Adj. EBITDA",
+      "Inventory",
+      "Inv Turnover",
+      "FCF",
+      "Net Debt",
+      "Net Leverage (x)",
+    ],
+    ...report.schedule.map((s) => [
+      safeText(s.sheet),
+      safeText(s.period),
+      safeText(s.currency),
+      s.monthsInPeriod > 0 ? intCell(s.monthsInPeriod) : "—",
+      intCell(s.begStores),
+      intCell(s.storeOpenings),
+      intCell(s.storeClosures),
+      intCell(s.endStores),
+      intCell(s.newUnits),
+      intCell(s.usedUnits),
+      intCell(s.totalRetailUnits),
+      numCell(s.newAsp, s.newAspCcy ?? s.currency),
+      numCell(s.usedAsp, s.usedAspCcy ?? s.currency),
+      numCell(s.newVehicleRev, s.newVehicleRevCcy ?? s.currency),
+      numCell(s.usedVehicleRev, s.usedVehicleRevCcy ?? s.currency),
+      numCell(s.fixedOpsRev, s.fixedOpsRevCcy ?? s.currency),
+      numCell(s.fiRev, s.fiRevCcy ?? s.currency),
+      numCell(s.wholesaleOtherRev, s.wholesaleOtherRevCcy ?? s.currency),
+      numCell(s.diySales, s.diySalesCcy ?? s.currency),
+      numCell(s.difmSales, s.difmSalesCcy ?? s.currency),
+      numCell(s.totalRevenue, s.totalRevenueCcy ?? s.currency),
+      pctCell(s.compSalesPct),
+      numCell(s.newVehicleGp, s.newVehicleGpCcy ?? s.currency),
+      numCell(s.usedVehicleGp, s.usedVehicleGpCcy ?? s.currency),
+      numCell(s.fixedOpsGp, s.fixedOpsGpCcy ?? s.currency),
+      pctCell(s.fixedOpsGmPct),
+      numCell(s.fiGp, s.fiGpCcy ?? s.currency),
+      numCell(s.newGpu, s.newGpuCcy ?? s.currency),
+      numCell(s.usedGpu, s.usedGpuCcy ?? s.currency),
+      numCell(s.fiPru, s.fiPruCcy ?? s.currency),
+      numCell(s.totalGpu, s.totalGpuCcy ?? s.currency),
+      numCell(s.cogs, s.cogsCcy ?? s.currency),
+      numCell(s.grossProfit, s.grossProfitCcy ?? s.currency),
+      pctCell(s.grossMarginPct),
+      numCell(s.sgaExpense, s.sgaExpenseCcy ?? s.currency),
+      pctCell(s.sgaToGpPct),
+      pctCell(s.fixedAbsorptionPct),
+      numCell(s.floorplanInt, s.floorplanIntCcy ?? s.currency),
+      numCell(s.ebit, s.ebitCcy ?? s.currency),
+      pctCell(s.ebitMarginPct),
+      numCell(s.adjEbitda, s.adjEbitdaCcy ?? s.currency),
+      numCell(s.inventory, s.inventoryCcy ?? s.currency),
+      decCell(s.invTurnover),
+      numCell(s.fcf, s.fcfCcy ?? s.currency),
+      numCell(s.netDebt, s.netDebtCcy ?? s.currency),
+      decCell(s.netLeverageX),
+    ]),
+  ];
+
+  return buildCleanXlsxBytes([
+    { name: "_Crossfoot_AutoDlr_Audit", rows: auditRows },
+    { name: "_Crossfoot_AutoDlr_Sched", rows: schedRows },
   ]);
 }
