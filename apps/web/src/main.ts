@@ -73,6 +73,8 @@ import {
   formatAutoMoney,
   buildDefenseAeroAuditMemoMarkdown,
   formatDefenseMoney,
+  buildShippingLogisticsAuditMemoMarkdown,
+  formatLogisticsMoney,
   buildSaasAuditMemoMarkdown,
   buildSignOffLedgerCsv,
   buildValuationMemoMarkdown,
@@ -143,6 +145,7 @@ import {
   runSemiconductorAiInfraAudit,
   runAutoEvOemAudit,
   runDefenseAeroAudit,
+  runShippingLogisticsAudit,
   runSaasCohortAudit,
   runThreeStatementModelAudit,
   runValuationAudit,
@@ -205,6 +208,7 @@ import {
   type SemiAuditReport,
   type AutoAuditReport,
   type DefenseAuditReport,
+  type LogisticsAuditReport,
   type ReviewerSignOff,
   type RoundingMode,
   type SaasCohortAuditReport,
@@ -269,6 +273,7 @@ import {
   exportSemiconductorAiInfraAuditXlsx,
   exportAutoEvOemAuditXlsx,
   exportDefenseAeroAuditXlsx,
+  exportShippingLogisticsAuditXlsx,
   exportSaasCohortAuditXlsx,
   exportSensitivityXlsx,
   exportSurgicalAuditedXlsx,
@@ -422,6 +427,7 @@ interface StudioState {
   semiReport: SemiAuditReport | null;
   autoReport: AutoAuditReport | null;
   defenseReport: DefenseAuditReport | null;
+  logisticsReport: LogisticsAuditReport | null;
   dealRoomReport: DealRoomDiligenceReport | null;
   activeExcelRiskKind: string | null;
   excelRiskCursor: number;
@@ -518,6 +524,7 @@ const state: StudioState = {
   semiReport: null,
   autoReport: null,
   defenseReport: null,
+  logisticsReport: null,
   dealRoomReport: null,
   activeExcelRiskKind: null,
   excelRiskCursor: 0,
@@ -1857,6 +1864,12 @@ function recomputeReportAndRender(): void {
     recomputeAndRenderDefensePanel();
   } else {
     state.defenseReport = null;
+  }
+  const logisticsPanel = document.getElementById("logistics-panel");
+  if (logisticsPanel && !logisticsPanel.classList.contains("hidden")) {
+    recomputeAndRenderLogisticsPanel();
+  } else {
+    state.logisticsReport = null;
   }
   const drPanel = document.getElementById("dealroom-panel");
   if (drPanel && !drPanel.classList.contains("hidden")) {
@@ -4635,6 +4648,7 @@ function wireEvents(): void {
   wireSemiPanelEvents();
   wireAutoPanelEvents();
   wireDefensePanelEvents();
+  wireLogisticsPanelEvents();
   wireDealRoomPanelEvents();
   wireManualSnipDrag();
 }
@@ -4693,6 +4707,7 @@ function resetSensitivityAndRiskUi(): void {
   state.semiReport = null;
   state.autoReport = null;
   state.defenseReport = null;
+  state.logisticsReport = null;
   state.dealRoomReport = null;
   lastSensWorkbookFileName = "";
   const sensPanel = document.getElementById("sensitivity-panel");
@@ -5104,6 +5119,25 @@ function resetSensitivityAndRiskUi(): void {
   if (defGrid) clearChildren(defGrid);
   const defTbody = document.getElementById("defense-checks-tbody");
   if (defTbody) clearChildren(defTbody);
+  document.getElementById("logistics-panel")?.classList.add("hidden");
+  document.getElementById("open-logistics-btn")?.setAttribute("aria-expanded", "false");
+  const logSummary = document.getElementById("logistics-summary");
+  if (logSummary) logSummary.textContent = "";
+  const logExpBtn = document.getElementById("logistics-export-xlsx-btn") as HTMLButtonElement | null;
+  if (logExpBtn) logExpBtn.disabled = true;
+  const logCopyBtn = document.getElementById("logistics-copy-md-btn") as HTMLButtonElement | null;
+  if (logisticsCopyTimer) {
+    clearTimeout(logisticsCopyTimer);
+    logisticsCopyTimer = null;
+  }
+  if (logCopyBtn) {
+    logCopyBtn.disabled = true;
+    logCopyBtn.textContent = "Copy Logistics Memo";
+  }
+  const logGrid = document.getElementById("logistics-summary-grid");
+  if (logGrid) clearChildren(logGrid);
+  const logTbody = document.getElementById("logistics-checks-tbody");
+  if (logTbody) clearChildren(logTbody);
   const autoGrid = document.getElementById("auto-summary-grid");
   if (autoGrid) clearChildren(autoGrid);
   const autoTbody = document.getElementById("auto-checks-tbody");
@@ -16962,6 +16996,257 @@ function wireDefensePanelEvents(): void {
       }, 2000);
     } catch {
       showErrorBanner("Clipboard write blocked by browser — download Defense .xlsx instead.");
+    }
+  });
+}
+
+// ── v7.3.0: Interactive Maritime Shipping, Rail & Freight Logistics Drawer ──
+function recomputeAndRenderLogisticsPanel(): void {
+  if (!state.pdfModel && !state.xlsxModel) {
+    state.logisticsReport = null;
+    const grid = document.getElementById("logistics-summary-grid");
+    const tbody = document.getElementById("logistics-checks-tbody");
+    const sum = document.getElementById("logistics-summary");
+    const expBtn = document.getElementById("logistics-export-xlsx-btn") as HTMLButtonElement | null;
+    const copyBtn = document.getElementById("logistics-copy-md-btn") as HTMLButtonElement | null;
+    if (grid) clearChildren(grid);
+    if (tbody) clearChildren(tbody);
+    if (expBtn) expBtn.disabled = true;
+    if (copyBtn) copyBtn.disabled = true;
+    if (sum) sum.textContent = "Upload a Maritime Shipping, Rail, LTL or Parcel workbook to run TCE, Operating Ratio & yield audit.";
+    return;
+  }
+  const matDollars = Number(state.materialityMicro) / Number(DECIMAL_SCALE);
+  const report = runShippingLogisticsAudit(
+    { pdfModel: state.pdfModel ?? undefined, xlsxModel: state.xlsxModel ?? undefined },
+    { materiality: matDollars > 0 ? matDollars : undefined },
+  );
+  state.logisticsReport = report;
+  renderLogisticsPanel(report);
+}
+
+function renderLogisticsPanel(report: LogisticsAuditReport): void {
+  const summaryEl = document.getElementById("logistics-summary");
+  const gridEl = document.getElementById("logistics-summary-grid");
+  const tbody = document.getElementById("logistics-checks-tbody");
+  const expBtn = document.getElementById("logistics-export-xlsx-btn") as HTMLButtonElement | null;
+  const copyBtn = document.getElementById("logistics-copy-md-btn") as HTMLButtonElement | null;
+  const isEmpty = report.overallStatus === "INCOMPLETE";
+  if (expBtn) expBtn.disabled = isEmpty;
+  if (copyBtn) copyBtn.disabled = isEmpty;
+
+  if (summaryEl) {
+    summaryEl.textContent = `${report.currency} · ${report.overallStatus} · ${report.metrics.standardLabel} · ${report.passCount} Pass · ${report.warningCount} Warn · ${report.failCount} Fail`;
+  }
+
+  const fmtM = (v?: number, ccy?: string) => (v === undefined ? "—" : formatLogisticsMoney(v, ccy ?? report.currency));
+  const fmtVal = (v: number | string, u: LogisticsAuditReport["checks"][number]["unit"], ccy: string): string => {
+    if (typeof v === "string") return v;
+    if (u === "CURRENCY") return formatLogisticsMoney(v, ccy);
+    if (u === "PERCENT") return `${(v * 100).toFixed(2)}%`;
+    if (u === "DAYS") return `${v.toLocaleString("en-US", { maximumFractionDigits: 1 })}d`;
+    if (u === "RATE_DAY") return `${formatLogisticsMoney(v, ccy)}/day`;
+    if (u === "RATE_UNIT") return formatLogisticsMoney(v, ccy);
+    return String(v);
+  };
+
+  if (gridEl) {
+    clearChildren(gridEl);
+    const m = report.metrics;
+    const cards: Array<{ name: string; status: string; badge: string; lines: string[] }> = [];
+    const evalErrs = report.checks.filter((c) => c.accountKey.endsWith("_ERR"));
+    const evalErrKeys = new Set<string>(evalErrs.map((c) => c.accountKey));
+    if (evalErrs.length > 0) {
+      cards.push({
+        name: "Formula / Domain Errors",
+        status: "BREACH",
+        badge: "BREAK",
+        lines: [`${evalErrs.length} cell(s) failed evaluation or domain checks — dependent proofs halted.`],
+      });
+    }
+
+    const oceanErr = [
+      "OWNERSHIP_DAYS_ERR", "DRYDOCK_DAYS_ERR", "AVAILABLE_DAYS_ERR", "OPERATING_DAYS_ERR",
+      "FLEET_UTIL_ERR", "VOYAGE_REV_ERR", "VOYAGE_EXP_ERR", "TCE_RATE_ERR",
+      "VESSEL_OPEX_ERR", "VESSEL_OPEX_DAY_ERR", "TEU_VOLUME_ERR", "FREIGHT_RATE_TEU_ERR",
+      "CONTAINER_REV_ERR", "BUNKER_EXP_ERR", "BUNKER_SHARE_ERR",
+    ].some((k) => evalErrKeys.has(k));
+    const oceanChecks = report.checks.filter((c) =>
+      [
+        "LOG_AVAIL_DAYS_PROOF", "LOG_FLEET_UTIL_PROOF", "LOG_TCE_RATE_PROOF", "LOG_VESSEL_OPEX_DAY_PROOF",
+        "LOG_TEU_FREIGHT_REV_PROOF", "LOG_BUNKER_SHARE_PROOF", "LOG_TCE_BREAKEVEN_WATCH",
+        "LOG_FLEET_UTIL_WATCH", "LOG_BUNKER_SURGE_WATCH", "LOG_DRYDOCK_SPIKE_WATCH",
+      ].includes(c.accountKey),
+    );
+    if (oceanChecks.length > 0 || oceanErr || m.latestTceRatePerDay !== undefined || m.latestFreightRatePerTeu !== undefined) {
+      const hasFail = oceanErr || oceanChecks.some((c) => c.status === "FAIL");
+      const hasWarn = !hasFail && oceanChecks.some((c) => c.status === "WARNING");
+      cards.push({
+        name: "Maritime Fleet, TCE & Bunker",
+        status: hasFail ? "BREACH" : hasWarn ? "AMBIGUOUS_ROUNDING" : "PASS",
+        badge: hasFail ? "BREAK" : hasWarn ? "REVIEW" : "TIED",
+        lines: [
+          `TCE / Rate per ${m.containerUnit ?? "TEU"}: ${m.latestTceRatePerDay !== undefined ? `${fmtM(m.latestTceRatePerDay, m.latestTceRateCurrency)}/d` : "—"} / ${m.latestFreightRatePerTeu !== undefined ? `${fmtM(m.latestFreightRatePerTeu, m.latestFreightRateCurrency)}/${m.containerUnit ?? "TEU"}` : "—"}`,
+          `Fleet Util / Bunker %: ${m.latestFleetUtilizationPct !== undefined ? `${(m.latestFleetUtilizationPct * 100).toFixed(1)}%` : "—"} / ${m.latestBunkerSharePct !== undefined ? `${(m.latestBunkerSharePct * 100).toFixed(1)}%` : "—"}`,
+        ],
+      });
+    }
+
+    const railErr = [
+      "RAIL_RTM_ERR", "RAIL_YIELD_RTM_ERR", "LTL_SHIPMENTS_ERR", "LTL_REV_SHIPMENT_ERR",
+      "LTL_CWT_ERR", "LTL_REV_CWT_ERR", "PARCEL_VOLUME_ERR", "PARCEL_REV_PKG_ERR",
+    ].some((k) => evalErrKeys.has(k));
+    const railChecks = report.checks.filter((c) =>
+      ["LOG_RAIL_RTM_REV_PROOF", "LOG_LTL_SHIPMENT_REV_PROOF", "LOG_LTL_CWT_REV_PROOF", "LOG_PARCEL_ADV_REV_PROOF"].includes(c.accountKey),
+    );
+    if (railChecks.length > 0 || railErr) {
+      const hasFail = railErr || railChecks.some((c) => c.status === "FAIL");
+      cards.push({
+        name: "Class I Rail, LTL & Parcel Yield",
+        status: hasFail ? "BREACH" : "PASS",
+        badge: hasFail ? "BREAK" : "TIED",
+        lines: [
+          `Carrier Rev: ${fmtM(m.latestFreightRev, m.latestFreightRevCurrency)}`,
+          `Yield Proofs: ${railChecks.filter((c) => c.status === "PASS").length} Pass · ${railChecks.filter((c) => c.status === "FAIL").length} Fail`,
+        ],
+      });
+    }
+
+    const orErr = ["FREIGHT_REV_ERR", "OPERATING_EXP_ERR", "OPERATING_RATIO_ERR", "OP_MARGIN_ERR", "EBITDA_ERR", "EBITDA_MARGIN_ERR"].some((k) =>
+      evalErrKeys.has(k),
+    );
+    const orChecks = report.checks.filter((c) =>
+      ["LOG_OPERATING_RATIO_PROOF", "LOG_OP_MARGIN_OR_PROOF", "LOG_EBITDA_MARGIN_PROOF", "LOG_OR_DETERIORATION_WATCH"].includes(c.accountKey),
+    );
+    if (orChecks.length > 0 || orErr || m.latestOperatingRatioPct !== undefined || m.latestEbitdaMarginPct !== undefined) {
+      const hasFail = orErr || orChecks.some((c) => c.status === "FAIL");
+      const hasWarn = !hasFail && orChecks.some((c) => c.status === "WARNING");
+      cards.push({
+        name: "Operating Ratio & EBITDA Margin",
+        status: hasFail ? "BREACH" : hasWarn ? "AMBIGUOUS_ROUNDING" : "PASS",
+        badge: hasFail ? "BREAK" : hasWarn ? "REVIEW" : "TIED",
+        lines: [
+          `Operating Ratio: ${m.latestOperatingRatioPct !== undefined ? `${(m.latestOperatingRatioPct * 100).toFixed(1)}%` : "—"}`,
+          `EBITDA Margin: ${m.latestEbitdaMarginPct !== undefined ? `${(m.latestEbitdaMarginPct * 100).toFixed(1)}%` : "—"}`,
+        ],
+      });
+    }
+
+    if (cards.length === 0) {
+      const emptyCard = el("div", "covenant-card");
+      emptyCard.appendChild(el("div", "covenant-title", "No Maritime Shipping / Rail / Logistics Schedule Detected"));
+      emptyCard.appendChild(
+        el(
+          "div",
+          "covenant-detail",
+          "Upload a workbook with Vessel TCE/OPEX, TEU Freight Rates, Bunker Fuel, Class I Rail RTMs, LTL CWT, or Operating Ratio.",
+        ),
+      );
+      gridEl.appendChild(emptyCard);
+    } else {
+      for (const card of cards) {
+        const div = el("div", `covenant-card covenant-${card.status}`);
+        const head = el("div", "covenant-head");
+        head.appendChild(el("span", "covenant-title", card.name));
+        head.appendChild(el("span", `covenant-badge covenant-badge-${card.status}`, card.badge));
+        div.appendChild(head);
+        for (const ln of card.lines) div.appendChild(el("div", "covenant-detail mono-sm", ln));
+        gridEl.appendChild(div);
+      }
+    }
+  }
+
+  if (tbody) {
+    clearChildren(tbody);
+    for (const c of report.checks) {
+      const tr = document.createElement("tr");
+      tr.appendChild(el("td", "mono-sm", c.id));
+      const titleTd = document.createElement("td");
+      titleTd.appendChild(el("div", "finding-title", c.label));
+      titleTd.appendChild(el("div", "finding-sub", c.detail));
+      tr.appendChild(titleTd);
+      tr.appendChild(el("td", "mono-sm", fmtVal(c.expected, c.unit, c.currency)));
+      tr.appendChild(el("td", "mono-sm", fmtVal(c.actual, c.unit, c.currency)));
+      const refsTd = el("td", "mono-sm");
+      if (c.refs.length === 0) {
+        refsTd.textContent = "—";
+      } else {
+        for (const ref of c.refs) {
+          const btn = el("button", "cell-jump-btn mono-sm", `${ref.sheet}!${ref.address}`);
+          btn.type = "button";
+          btn.addEventListener("click", () => {
+            jumpToWorkbookCell(ref.sheet, ref.address);
+          });
+          refsTd.appendChild(btn);
+        }
+      }
+      tr.appendChild(refsTd);
+      const pillTd = document.createElement("td");
+      const sevCls =
+        c.status === "FAIL" ? "sev-pill sev-pill-RED" : c.status === "WARNING" ? "sev-pill sev-pill-AMBER" : "sev-pill sev-pill-GREEN";
+      pillTd.appendChild(el("span", sevCls, c.status));
+      tr.appendChild(pillTd);
+      tbody.appendChild(tr);
+    }
+  }
+}
+
+let logisticsCopyTimer: ReturnType<typeof setTimeout> | null = null;
+
+function wireLogisticsPanelEvents(): void {
+  const openBtn = document.getElementById("open-logistics-btn");
+  const closeBtn = document.getElementById("close-logistics-btn");
+  const panel = document.getElementById("logistics-panel");
+  const exportXlsxBtn = document.getElementById("logistics-export-xlsx-btn");
+  const copyMdBtn = document.getElementById("logistics-copy-md-btn");
+
+  openBtn?.addEventListener("click", () => {
+    if (!panel || (!state.pdfModel && !state.xlsxModel)) return;
+    if (!panel.classList.contains("hidden")) {
+      panel.classList.add("hidden");
+      openBtn.setAttribute("aria-expanded", "false");
+      return;
+    }
+    panel.classList.remove("hidden");
+    openBtn.setAttribute("aria-expanded", "true");
+    recomputeAndRenderLogisticsPanel();
+    panel.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  });
+  closeBtn?.addEventListener("click", () => {
+    panel?.classList.add("hidden");
+    openBtn?.setAttribute("aria-expanded", "false");
+  });
+  exportXlsxBtn?.addEventListener("click", () => {
+    if (!state.logisticsReport) recomputeAndRenderLogisticsPanel();
+    if (!state.logisticsReport || state.logisticsReport.overallStatus === "INCOMPLETE") return;
+    try {
+      const bytes = exportShippingLogisticsAuditXlsx(state.logisticsReport, state.engagement);
+      const base = state.logisticsReport.sourceName.replace(/[^A-Za-z0-9._-]+/g, "_").slice(0, 48);
+      triggerDownload(
+        bytes,
+        `Crossfoot_Shipping_Logistics_${base}.xlsx`,
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      );
+    } catch (err) {
+      showErrorBanner(`Logistics .xlsx export failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  });
+  copyMdBtn?.addEventListener("click", async () => {
+    if (!state.logisticsReport) recomputeAndRenderLogisticsPanel();
+    if (!state.logisticsReport || state.logisticsReport.overallStatus === "INCOMPLETE") return;
+    const md = buildShippingLogisticsAuditMemoMarkdown(state.logisticsReport, state.engagement)
+      .replace(/\r\n?/g, "\n")
+      .replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, "?");
+    try {
+      await navigator.clipboard.writeText(md);
+      copyMdBtn.textContent = "Copied Memo ✓";
+      if (logisticsCopyTimer) clearTimeout(logisticsCopyTimer);
+      logisticsCopyTimer = setTimeout(() => {
+        copyMdBtn.textContent = "Copy Logistics Memo";
+        logisticsCopyTimer = null;
+      }, 2000);
+    } catch {
+      showErrorBanner("Clipboard write blocked by browser — download Logistics .xlsx instead.");
     }
   });
 }

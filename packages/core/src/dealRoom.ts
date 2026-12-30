@@ -1,7 +1,7 @@
 /**
- * Crossfoot v7.2.0 — HISTORIC 50-Pillar Institutional M&A / QoE & Investment Committee (IC) Deal-Room Diligence Suite!
+ * Crossfoot v7.3.0 — 51-Pillar Institutional M&A / QoE & Investment Committee (IC) Deal-Room Diligence Suite!
  *
- * Orchestrates ALL 50 deterministic Crossfoot financial verification engines in a single zero-upload pass (weights sum = 100%: 50 × 2% = 100% EXACT!).
+ * Orchestrates ALL 51 deterministic Crossfoot financial verification engines in a single zero-upload pass (weights sum = 100%: 49×2% + 2×1% = 100% EXACT!).
  *  1. Excel Formula AST & Structural Integrity Audit (2%)
  *  2. 3-Statement Integrated Model Audit (2%)
  *  3. Institutional DCF, Enterprise Value Bridge & Multiples Valuation Audit (2%)
@@ -118,6 +118,7 @@ import { runPharmaPipelineAudit, type PharmaAuditReport } from "./pharmaPipeline
 import { runSemiconductorAiInfraAudit, type SemiAuditReport } from "./semiconductorAiInfraAudit.ts";
 import { runAutoEvOemAudit, type AutoAuditReport } from "./autoEvOemAudit.ts";
 import { runDefenseAeroAudit, type DefenseAuditReport } from "./defenseAeroAudit.ts";
+import { runShippingLogisticsAudit, formatLogisticsMoney, type LogisticsAuditReport } from "./shippingLogisticsAudit.ts";
 
 export type DiligencePillarId =
   | "EXCEL_AST"
@@ -163,6 +164,7 @@ export type DiligencePillarId =
   | "SEMICONDUCTOR_AI_INFRA"
   | "AUTO_EV_OEM_ECON"
   | "DEFENSE_AERO_CONTRACTS"
+  | "SHIPPING_LOGISTICS"
   | "FX_TRANSLATION"
   | "SAAS_COHORT"
   | "CAP_TABLE"
@@ -259,6 +261,7 @@ export interface DealRoomDiligenceReport {
   semiAudit?: SemiAuditReport;
   autoAudit?: AutoAuditReport;
   defenseAudit?: DefenseAuditReport;
+  logisticsAudit?: LogisticsAuditReport;
   fx?: FxTranslationAuditReport;
   saas?: SaasCohortAuditReport;
   capTable?: CapTableAuditReport;
@@ -298,7 +301,7 @@ function priorityRank(p: RedFlagPriority): number {
 }
 
 /**
- * Execute the full 50-pillar Crossfoot Institutional IC Deal-Room Diligence Suite.
+ * Execute the full 51-pillar Crossfoot Institutional IC Deal-Room Diligence Suite.
  */
 export function runExecutiveDiligenceSuite(
   input: {
@@ -4720,7 +4723,131 @@ export function runExecutiveDiligenceSuite(
     });
   }
 
-  // ── Pillar 44: Multi-Currency ASC 830 FX & Constant-Currency Audit (Weight 2) ──
+  // ── Pillar 44: Institutional Maritime Shipping, Freight Logistics & Rail Economics (Weight 1) ──
+  const logisticsAudit = runShippingLogisticsAudit(input, { materiality: safeMateriality });
+  for (const w of logisticsAudit.warnings) addWarning(w);
+  if (logisticsAudit.overallStatus !== "INCOMPLETE") {
+    const failedAvailDays = new Map<string, { expected: number; actual: number }>();
+    const failedRevProofs = new Map<string, Array<{ expected: number; actual: number; revRefs: Set<string> }>>();
+    const failedOpRatio = new Map<string, { expected: number; actual: number }>();
+    const logSchedByKey = new Map<string, (typeof logisticsAudit.schedule)[number]>();
+    for (const s of logisticsAudit.schedule) logSchedByKey.set(`${s.sheet}::${s.period}::${s.periodColIdx}`, s);
+    for (const c of logisticsAudit.checks) {
+      if (c.status !== "FAIL" || typeof c.expected !== "number" || typeof c.actual !== "number") continue;
+      const k = `${c.sheet}::${c.period}::${c.periodColIdx ?? 0}`;
+      if (c.accountKey === "LOG_AVAIL_DAYS_PROOF") failedAvailDays.set(k, { expected: c.expected, actual: c.actual });
+      if (
+        c.accountKey === "LOG_TEU_FREIGHT_REV_PROOF" ||
+        c.accountKey === "LOG_RAIL_RTM_REV_PROOF" ||
+        c.accountKey === "LOG_LTL_SHIPMENT_REV_PROOF" ||
+        c.accountKey === "LOG_LTL_CWT_REV_PROOF" ||
+        c.accountKey === "LOG_PARCEL_ADV_REV_PROOF"
+      ) {
+        const list = failedRevProofs.get(k) ?? [];
+        const revRef = c.refs[c.refs.length - 1];
+        list.push({
+          expected: c.expected,
+          actual: c.actual,
+          revRefs: new Set(revRef ? [`${revRef.sheet}!${revRef.address}`] : c.refs.map((r) => `${r.sheet}!${r.address}`)),
+        });
+        failedRevProofs.set(k, list);
+      }
+      if (c.accountKey === "LOG_OPERATING_RATIO_PROOF") failedOpRatio.set(k, { expected: c.expected, actual: c.actual });
+    }
+    const isCascadingLogDerived = (c: (typeof logisticsAudit.checks)[number]): boolean => {
+      if (c.status !== "FAIL" || typeof c.actual !== "number") return false;
+      const k = `${c.sheet}::${c.period}::${c.periodColIdx ?? 0}`;
+      const sched = logSchedByKey.get(k);
+      // RT63-13: Tighter cascade check tolerance (1e-6 under materiality=0, 5e-4 default) + exact cell-ref matching!
+      const pctTightTol = safeMateriality === 0 ? 1e-6 : 5e-4;
+      const checkRefKeys = new Set(c.refs.map((r) => `${r.sheet}!${r.address}`));
+
+      const availErr = failedAvailDays.get(k);
+      if (availErr && c.accountKey === "LOG_FLEET_UTIL_PROOF" && sched?.operatingDays !== undefined && availErr.expected > 0) {
+        if (Math.abs(c.actual - sched.operatingDays / availErr.expected) <= pctTightTol) return true;
+      }
+      const revErrList = failedRevProofs.get(k) ?? [];
+      for (const revErr of revErrList) {
+        if (revErr.expected <= 0) continue;
+        const sharesRevRef = [...revErr.revRefs].some((rk) => checkRefKeys.has(rk));
+        if (!sharesRevRef) continue;
+        if (c.accountKey === "LOG_OPERATING_RATIO_PROOF" && sched?.operatingExp !== undefined) {
+          if (Math.abs(c.actual - sched.operatingExp / revErr.expected) <= pctTightTol) return true;
+        }
+        if (c.accountKey === "LOG_EBITDA_MARGIN_PROOF" && sched?.ebitda !== undefined) {
+          if (Math.abs(c.actual - sched.ebitda / revErr.expected) <= pctTightTol) return true;
+        }
+        if (c.accountKey === "LOG_BUNKER_SHARE_PROOF" && sched?.bunkerExp !== undefined) {
+          if (Math.abs(c.actual - sched.bunkerExp / revErr.expected) <= pctTightTol) return true;
+        }
+      }
+      const orErr = failedOpRatio.get(k);
+      // RT63-12: Compare against reported OR (`1 - orErr.actual`) as well as computed (`1 - orErr.expected`)!
+      if (orErr && c.accountKey === "LOG_OP_MARGIN_OR_PROOF") {
+        if (
+          Math.abs(c.actual - (1.0 - orErr.actual)) <= pctTightTol ||
+          Math.abs(c.actual - (1.0 - orErr.expected)) <= pctTightTol
+        ) {
+          return true;
+        }
+      }
+      return false;
+    };
+
+    const distinctLogFails = logisticsAudit.checks.filter((c) => c.status === "FAIL" && !isCascadingLogDerived(c));
+    const logScore = Math.max(0, Math.round(100 - distinctLogFails.length * 24 - logisticsAudit.warningCount * 8));
+    const logTags: string[] = [];
+    if (logisticsAudit.metrics.latestOperatingRatioPct !== undefined) {
+      logTags.push(`OR ${(logisticsAudit.metrics.latestOperatingRatioPct * 100).toFixed(1)}%`);
+    }
+    if (logisticsAudit.metrics.latestTceRatePerDay !== undefined) {
+      // RT63-14: Use source currency instead of hardcoded `$`!
+      logTags.push(
+        `TCE ${formatLogisticsMoney(logisticsAudit.metrics.latestTceRatePerDay, logisticsAudit.metrics.latestTceRateCurrency ?? logisticsAudit.currency)}/d`,
+      );
+    }
+    pillars.push({
+      id: "SHIPPING_LOGISTICS",
+      name: "Maritime Shipping, Rail & Freight Logistics",
+      status: logisticsAudit.overallStatus,
+      score: logScore,
+      weight: 1,
+      passCount: logisticsAudit.passCount,
+      warningCount: logisticsAudit.warningCount,
+      failCount: logisticsAudit.failCount,
+      headline: `${logisticsAudit.metrics.standardLabel} (${logisticsAudit.metrics.periodCount} periods${logTags.length > 0 ? ` · ${logTags.join(" · ")}` : ""}): ${logisticsAudit.passCount} Pass · ${logisticsAudit.warningCount} Warn · ${logisticsAudit.failCount} Fail`,
+    });
+    for (const c of logisticsAudit.checks) {
+      if (c.status === "FAIL") {
+        const isDerived = isCascadingLogDerived(c);
+        pushFlag(
+          "SHIPPING_LOGISTICS",
+          "Maritime Shipping, Rail & Freight Logistics",
+          isDerived ? "HIGH" : "CRITICAL",
+          "RED",
+          c.label,
+          c.detail,
+          c.refs,
+        );
+      } else if (c.status === "WARNING") {
+        pushFlag("SHIPPING_LOGISTICS", "Maritime Shipping, Rail & Freight Logistics", "MEDIUM", "AMBER", c.label, c.detail, c.refs);
+      }
+    }
+  } else {
+    pillars.push({
+      id: "SHIPPING_LOGISTICS",
+      name: "Maritime Shipping, Rail & Freight Logistics",
+      status: "NOT_APPLICABLE",
+      score: null,
+      weight: 1,
+      passCount: 0,
+      warningCount: 0,
+      failCount: 0,
+      headline: "No Maritime Shipping TCE/TEU/Bunker, Class I Rail RTM, LTL CWT, or Freight Operating Ratio schedule detected.",
+    });
+  }
+
+  // ── Pillar 45: Multi-Currency ASC 830 FX & Constant-Currency Audit (Weight 2) ──
   const fxMat =
     safeMateriality !== undefined
       ? safeMateriality
@@ -5032,7 +5159,7 @@ export function runExecutiveDiligenceSuite(
       name: "Multi-Period Variance Bridge",
       status: "PASS",
       score: 100,
-      weight: 2,
+      weight: 1,
       passCount: variance.items.length,
       warningCount: 0,
       failCount: 0,
@@ -5044,7 +5171,7 @@ export function runExecutiveDiligenceSuite(
       name: "Multi-Period Variance Bridge",
       status: "NOT_APPLICABLE",
       score: null,
-      weight: 2,
+      weight: 1,
       passCount: 0,
       warningCount: 0,
       failCount: 0,
@@ -5144,6 +5271,7 @@ export function runExecutiveDiligenceSuite(
     semiAudit,
     autoAudit,
     defenseAudit,
+    logisticsAudit,
     fx,
     saas,
     capTable,
@@ -5184,7 +5312,7 @@ export function buildDealRoomMemoMarkdown(
   lines.push(``);
 
   lines.push(
-    `## 50-Pillar Diligence Scorecard`,
+    `## 51-Pillar Diligence Scorecard`,
     ``,
     `| Pillar | Status | Score | Weight | Pass | Warn | Fail | Summary |`,
     `| --- | :---: | ---: | ---: | ---: | ---: | ---: | --- |`,

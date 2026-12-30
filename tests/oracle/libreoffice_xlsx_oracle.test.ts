@@ -984,6 +984,17 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
             ["IMPROD_V72_PAIR", { formula: '=IMPRODUCT("4+3i","2+5i")' }],
             ["IMDIV_V72_PAIR", { formula: '=IMDIV("-7+26i","2+5i")' }],
             ["IMPOW_V72_2_1_3", { formula: '=IMPOWER("2+i",3)' }],
+            // v7.3.0 (860 FNS -> 860/860 STRICTLY UNIQUE LIVE CALC ROWS!!): +10 Non-Duplicate Live LibreOffice Calc parity checks backing v7.3.0 LEGACY.IM* transcendental handlers!
+            ["IMEXP_V73_05_05", { formula: '=IMREAL(IMEXP("0.5+0.5i"))' }],
+            ["IMLN_V73_5_12", { formula: '=IMREAL(IMLN("5+12i"))' }],
+            ["IMLOG10_V73_1000", { formula: '=IMREAL(IMLOG10("1000"))' }],
+            ["IMLOG2_V73_32", { formula: '=IMREAL(IMLOG2("32"))' }],
+            ["IMSQRT_V73_5_12", { formula: '=IMSQRT("5+12i")' }],
+            ["IMSIN_V73_05_1", { formula: '=IMREAL(IMSIN("0.5+1i"))' }],
+            ["IMCOS_V73_05_1", { formula: '=IMREAL(IMCOS("0.5+1i"))' }],
+            ["IMTAN_V73_05_1", { formula: '=IMREAL(IMTAN("0.5+1i"))' }],
+            ["IMSINH_V73_05_1", { formula: '=IMREAL(IMSINH("0.5+1i"))' }],
+            ["IMCOSH_V73_05_1", { formula: '=IMREAL(IMCOSH("0.5+1i"))' }],
           ],
         },
       ]);
@@ -1926,6 +1937,17 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
         849: "-7+26i", // IMPRODUCT("4+3i", "2+5i")
         850: "4+3i", // IMDIV("-7+26i", "2+5i")
         851: "2+11i", // IMPOWER("2+i", 3)
+        // v7.3.0 (860 FNS! 850 -> 860/860 STRICTLY UNIQUE LIVE CALC ROWS!!)
+        852: 1.4468890365841693, // IMREAL(IMEXP("0.5+0.5i"))
+        853: 2.5649493574615367, // IMREAL(IMLN("5+12i"))
+        854: 3, // IMREAL(IMLOG10("1000"))
+        855: 5, // IMREAL(IMLOG2("32"))
+        856: "3+2i", // IMSQRT("5+12i")
+        857: 0.7397922644560138, // IMREAL(IMSIN("0.5+1i"))
+        858: 1.3541806567045842, // IMREAL(IMCOS("0.5+1i"))
+        859: 0.19557731006593404, // IMREAL(IMTAN("0.5+1i"))
+        860: 0.28154899513533443, // IMREAL(IMSINH("0.5+1i"))
+        861: 0.6092589091577942, // IMREAL(IMCOSH("0.5+1i"))
       };
 
       const parsedLocal = await parseXlsxBytes(rawBytes, "local.xlsx");

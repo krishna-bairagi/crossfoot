@@ -19,6 +19,7 @@ import {
   formatSemiMoney,
   formatAutoMoney,
   formatDefenseMoney,
+  formatLogisticsMoney,
   type BinderAuditReport,
   type CovenantComplianceReport,
   type CrossfootReport,
@@ -64,6 +65,7 @@ import {
   type SemiAuditReport,
   type AutoAuditReport,
   type DefenseAuditReport,
+  type LogisticsAuditReport,
   type SaasCohortAuditReport,
   type EngagementMetadata,
   type ForensicAuditReport,
@@ -7401,5 +7403,155 @@ export function exportDefenseAeroAuditXlsx(
   return buildCleanXlsxBytes([
     { name: "_Crossfoot_Defense_Audit", rows: auditRows },
     { name: "_Crossfoot_Defense_Sched", rows: schedRows },
+  ]);
+}
+
+/**
+ * v7.3.0: Export Maritime Shipping, Freight Logistics & Class I Rail Audit Workbook!
+ * Two-tab binary .xlsx with live `=COUNTIF` audit summary + 33-column institutional schedule + formula-injection neutralization.
+ */
+export function exportShippingLogisticsAuditXlsx(
+  report: LogisticsAuditReport,
+  engagement?: EngagementMetadata,
+): Uint8Array {
+  const clip = (s: string) => s.replace(/[\x00-\x08\x0b-\x0c\x0e-\x1f\x7f-\x9f]/g, " ").slice(0, 32000);
+  const safeText = (s: string) => {
+    const c = clip(s);
+    return /^[=+\-@\t\r]/.test(c) ? `'${c}` : c;
+  };
+  const fmtVal = (v: number | string, u: LogisticsAuditReport["checks"][number]["unit"], ccy: string): string => {
+    if (typeof v === "string") return safeText(v);
+    if (u === "PERCENT") return `${(v * 100).toFixed(2)}%`;
+    if (u === "DAYS") return `${v.toLocaleString("en-US", { maximumFractionDigits: 1 })}d`;
+    if (u === "RATE_DAY") return `${formatLogisticsMoney(v, ccy)}/day`;
+    if (u === "RATE_UNIT") return formatLogisticsMoney(v, ccy);
+    if (u === "CURRENCY") return formatLogisticsMoney(v, ccy);
+    return String(v);
+  };
+
+  const checkRows: SimpleSheetInput["rows"] = report.checks.map((c) => [
+    c.id,
+    c.accountKey,
+    safeText(c.period ?? "—"),
+    safeText(c.label),
+    safeText(fmtVal(c.expected, c.unit, c.currency)),
+    safeText(fmtVal(c.actual, c.unit, c.currency)),
+    c.status,
+    safeText(c.refs.map((r) => `${r.sheet}!${r.address}`).join(", ") || "—"),
+    safeText(c.detail),
+  ]);
+
+  const metaRows: SimpleSheetInput["rows"] = [
+    ["Crossfoot Maritime Shipping, Freight Logistics & Rail Audit Report", `v${CROSSFOOT_VERSION}`],
+    ["Carrier / Operator", safeText(engagement?.clientName ?? report.sourceName)],
+    ...(engagement?.engagementPeriod ? [["Engagement Period", safeText(engagement.engagementPeriod)]] : []),
+    ...(engagement?.preparedBy ? [["Prepared By", safeText(engagement.preparedBy)]] : []),
+    ...(engagement?.reviewer ? [["Reviewer", safeText(engagement.reviewer)]] : []),
+    ["Standard", report.metrics.standardLabel],
+    ["Overall Status", report.overallStatus],
+    ["Currency", report.currency],
+  ];
+  const firstCheckRow = metaRows.length + 6;
+  const lastCheckRow = Math.max(firstCheckRow, firstCheckRow + checkRows.length - 1);
+
+  const auditRows: SimpleSheetInput["rows"] = [
+    ...metaRows,
+    ["Pass Checks", { formula: `=COUNTIF(G${firstCheckRow}:G${lastCheckRow},"PASS")`, value: report.passCount }],
+    ["Warning Checks", { formula: `=COUNTIF(G${firstCheckRow}:G${lastCheckRow},"WARNING")`, value: report.warningCount }],
+    ["Fail Checks", { formula: `=COUNTIF(G${firstCheckRow}:G${lastCheckRow},"FAIL")`, value: report.failCount }],
+    [],
+    ["ID", "AccountKey", "Period", "Check", "Expected", "Actual", "Status", "Cells", "Detail"],
+    ...checkRows,
+    ...(report.warnings.length > 0 ? [[], ["Warnings"], ...report.warnings.map((w) => [safeText(w)])] : []),
+  ];
+
+  const numCell = (v: number | undefined, ccy: string): SimpleCellInput | string =>
+    v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: ccy === "JPY" || ccy === "KRW" ? 8 : 5 } : "—";
+  const intCell = (v: number | undefined): SimpleCellInput | string =>
+    v !== undefined && Number.isFinite(v) ? { value: Math.round(v), styleIdx: 8 } : "—";
+  const pctCell = (v: number | undefined): SimpleCellInput | string =>
+    v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: 4 } : "—";
+  const rate4Cell = (v: number | undefined): SimpleCellInput | string =>
+    v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: 6 } : "—";
+
+  const schedRows: SimpleSheetInput["rows"] = [
+    ["Crossfoot Maritime Shipping, Rail & Freight Logistics Schedule", `v${CROSSFOOT_VERSION}`],
+    ["Source", safeText(report.sourceName)],
+    [],
+    [
+      "Sheet",
+      "Period",
+      "Currency",
+      "Ownership Days",
+      "Drydock Days",
+      "Available Days",
+      "Operating Days",
+      "Fleet Util %",
+      "Voyage Rev",
+      "Voyage Exp",
+      "TCE / Day",
+      "Vessel OPEX",
+      "OPEX / Day",
+      "TEU Volume",
+      "Rate / TEU",
+      "Container Rev",
+      "Bunker Exp",
+      "Bunker %",
+      "Rail RTM",
+      "Yield / RTM",
+      "LTL Shipments",
+      "Rev / Shipment",
+      "LTL CWT",
+      "Rev / CWT",
+      "Parcel Vol",
+      "Rev / Pkg",
+      "Freight Rev",
+      "Operating Exp",
+      "Operating Ratio %",
+      "Op Margin %",
+      "EBITDA",
+      "EBITDA Margin %",
+      "Money Tol",
+    ],
+    ...report.schedule.map((s) => [
+      safeText(s.sheet),
+      safeText(s.period),
+      s.currency,
+      intCell(s.ownershipDays),
+      intCell(s.drydockDays),
+      intCell(s.availableDays),
+      intCell(s.operatingDays),
+      pctCell(s.fleetUtilizationPct),
+      numCell(s.voyageRev, s.currency),
+      numCell(s.voyageExp, s.currency),
+      numCell(s.tceRatePerDay, s.currency),
+      numCell(s.vesselOpex, s.currency),
+      numCell(s.vesselOpexPerDay, s.currency),
+      intCell(s.teuVolume),
+      numCell(s.freightRatePerTeu, s.currency),
+      numCell(s.containerRev, s.currency),
+      numCell(s.bunkerExp, s.currency),
+      pctCell(s.bunkerSharePct),
+      intCell(s.railRtm),
+      rate4Cell(s.railYieldPerRtm),
+      intCell(s.ltlShipments),
+      numCell(s.ltlRevPerShipment, s.currency),
+      intCell(s.ltlCwt),
+      numCell(s.ltlRevPerCwt, s.currency),
+      intCell(s.parcelVolume),
+      numCell(s.parcelRevPerPkg, s.currency),
+      numCell(s.freightRev, s.currency),
+      numCell(s.operatingExp, s.currency),
+      pctCell(s.operatingRatioPct),
+      pctCell(s.opMarginPct),
+      numCell(s.ebitda, s.currency),
+      pctCell(s.ebitdaMarginPct),
+      numCell(s.moneyTol, s.currency),
+    ]),
+  ];
+
+  return buildCleanXlsxBytes([
+    { name: "_Crossfoot_Logistics_Audit", rows: auditRows },
+    { name: "_Crossfoot_Logistics_Sched", rows: schedRows },
   ]);
 }

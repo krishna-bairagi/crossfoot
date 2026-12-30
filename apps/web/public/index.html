@@ -292,7 +292,8 @@
         <button id="open-semi-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="semi-panel" title="Audit Semiconductor, Foundry &amp; AI Data Center Infrastructure Economics (Wafer ASP/Yield/Fab Utilization, Book-to-Bill, CHIPS CapEx, DIO, PUE, Rack Density &amp; GPU Cluster Power)">Semis &amp; AI Infra</button>
         <button id="open-auto-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="auto-panel" title="Audit Automotive, EV &amp; Mobility OEM Economics (Vehicle Deliveries/Inventory Rollforward, ASP, Auto Gross Margin ex-ZEV Credits, Battery Pack $/kWh &amp; GWh, Days Supply &amp; Warranty)">Auto &amp; EV OEM</button>
         <button id="open-defense-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="defense-panel" title="Audit Defense, Aerospace &amp; Government Contracting Economics (Funded/Unfunded Backlog Bridge, Book-to-Bill, FFP/Cost-Plus/T&amp;M Mix, ASC 606 Cost-to-Cost EAC % Complete, Forward-Loss Reserves &amp; FCF Conversion)">Defense &amp; Aero</button>
-        <button id="open-dealroom-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="dealroom-panel" title="Run Unified 50-Pillar Institutional IC Deal-Room Diligence Suite &amp; Composite Score">IC Deal-Room Suite</button>
+        <button id="open-logistics-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="logistics-panel" title="Audit Maritime Shipping, Class I Rail, LTL Trucking &amp; Parcel Logistics Economics (TCE $/day, Vessel OPEX/day, Fleet Utilization, TEU Freight Rate, Bunker %, Operating Ratio &amp; RTM/CWT Yield)">Shipping &amp; Rail</button>
+        <button id="open-dealroom-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="dealroom-panel" title="Run Unified 51-Pillar Institutional IC Deal-Room Diligence Suite &amp; Composite Score">IC Deal-Room Suite</button>
         <button id="open-model-diff-btn" class="mini-btn" type="button" title="Compare Excel Model v1 vs v2 cell-by-cell & formula-by-formula">Excel v1 vs v2 Diff</button>
         <button id="rollover-btn" class="mini-btn hidden" type="button">Compare Prior Q3 (Rollover)</button>
         <select id="saved-recipes-select" class="mini-select hidden" title="Apply saved local Client Mapping Recipe">
@@ -1926,11 +1927,42 @@
       </div>
     </section>
 
-    <!-- v3.0.0 / v7.2.0: Unified 50-Pillar Institutional IC Deal-Room Diligence Suite Drawer -->
+    <!-- v7.3.0: Interactive Maritime Shipping, Rail & Freight Logistics Drawer -->
+    <section id="logistics-panel" class="panel logistics-panel hidden" role="region" aria-label="Maritime Shipping, Rail and Freight Logistics Economics Audit">
+      <div class="panel-head">
+        <div class="pane-controls">
+          <h2>Maritime Shipping, Rail &amp; Freight Logistics Audit</h2>
+          <span id="logistics-summary" class="mono-sm" aria-live="polite"></span>
+        </div>
+        <div class="pane-controls">
+          <button id="logistics-export-xlsx-btn" class="mini-btn" type="button">Logistics .xlsx</button>
+          <button id="logistics-copy-md-btn" class="mini-btn" type="button">Copy Logistics Memo</button>
+          <button id="close-logistics-btn" class="mini-btn" type="button">Close</button>
+        </div>
+      </div>
+      <div id="logistics-summary-grid" class="covenants-grid"></div>
+      <div class="findings-table-wrap">
+        <table class="findings-table">
+          <thead>
+            <tr>
+              <th>ID</th>
+              <th>Check</th>
+              <th>Expected</th>
+              <th>Actual</th>
+              <th>Cells</th>
+              <th>Status</th>
+            </tr>
+          </thead>
+          <tbody id="logistics-checks-tbody"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- v3.0.0 / v7.3.0: Unified 51-Pillar Institutional IC Deal-Room Diligence Suite Drawer -->
     <section id="dealroom-panel" class="panel dealroom-panel hidden">
       <div class="panel-head">
         <div class="pane-controls">
-          <h2>Institutional IC Deal-Room Diligence Suite (50 Pillars)</h2>
+          <h2>Institutional IC Deal-Room Diligence Suite (51 Pillars)</h2>
           <span id="dealroom-summary" class="mono-sm" aria-live="polite"></span>
         </div>
         <div class="pane-controls">
@@ -2201,7 +2233,7 @@
   </div>
 
   <footer class="footer">
-    <div><strong>Crossfoot v7.2.0</strong> &mdash; Automated mathematical tie-out (not a GAAP audit opinion or attestation). 100% client-side verification (<code>CSP connect-src 'none'</code>).</div>
+    <div><strong>Crossfoot v7.3.0</strong> &mdash; Automated mathematical tie-out (not a GAAP audit opinion or attestation). 100% client-side verification (<code>CSP connect-src 'none'</code>).</div>
   </footer>
 
   <script type="module" src="./main.js"></script>

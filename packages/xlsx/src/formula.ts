@@ -1066,6 +1066,7 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     "LEGACY.ISODD", "LEGACY.ISEVEN", "LEGACY.DELTA",
     "LEGACY.GESTEP", "LEGACY.ERF", "LEGACY.ERFC", "LEGACY.BIN2DEC", "LEGACY.HEX2DEC", "LEGACY.OCT2DEC", "LEGACY.DEC2BIN", "LEGACY.DEC2HEX", "LEGACY.DEC2OCT",
     "LEGACY.IMREAL", "LEGACY.IMAGINARY", "LEGACY.IMABS", "LEGACY.IMARGUMENT", "LEGACY.IMCONJUGATE",
+    "LEGACY.IMEXP", "LEGACY.IMLN", "LEGACY.IMLOG10", "LEGACY.IMLOG2", "LEGACY.IMSQRT", "LEGACY.IMSIN", "LEGACY.IMCOS", "LEGACY.IMTAN", "LEGACY.IMSINH", "LEGACY.IMCOSH",
   ]);
   // RT36-04 + RT37-15 + RT42-14 + v5.4.0: Full multi-arg elementwise broadcast inside ARRAYFORMULA!
   const ELEMENTWISE_MULTIARG_FNS = new Set([
@@ -8929,24 +8930,34 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     // --- v3.0.0: +23 Institutional Excel Functions (308 -> 331: Complete Complex Library + Audit Reference Fns!) ---
     case "IMEXP":
     case "IMEXP_ADD":
+    case "LEGACY.IMEXP":
     case "IMLN":
     case "IMLN_ADD":
+    case "LEGACY.IMLN":
     case "IMLOG10":
     case "IMLOG10_ADD":
+    case "LEGACY.IMLOG10":
     case "IMLOG2":
     case "IMLOG2_ADD":
+    case "LEGACY.IMLOG2":
     case "IMSQRT":
     case "IMSQRT_ADD":
+    case "LEGACY.IMSQRT":
     case "IMSIN":
     case "IMSIN_ADD":
+    case "LEGACY.IMSIN":
     case "IMCOS":
     case "IMCOS_ADD":
+    case "LEGACY.IMCOS":
     case "IMTAN":
     case "IMTAN_ADD":
+    case "LEGACY.IMTAN":
     case "IMSINH":
     case "IMSINH_ADD":
+    case "LEGACY.IMSINH":
     case "IMCOSH":
     case "IMCOSH_ADD":
+    case "LEGACY.IMCOSH":
     case "IMCSC":
     case "IMCSC_ADD":
     case "IMSEC":
@@ -8958,6 +8969,7 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     case "IMSECH":
     case "IMSECH_ADD": {
       if (args.length !== 1) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (fn.startsWith("LEGACY.") && args[0]!.kind === "empty_arg") return { status: "ERROR", errorCode: "#VALUE!" };
       const r0 = evaluateAst(args[0]!, ctx);
       if (r0.status !== "OK") return r0;
       const z = parseExcelComplex(r0.value);
@@ -8968,19 +8980,34 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       let re = 0;
       let im = 0;
 
-      if (fn === "IMEXP" || fn === "IMEXP_ADD") {
+      if (fn === "IMEXP" || fn === "IMEXP_ADD" || fn === "LEGACY.IMEXP") {
         const ea = Math.exp(a);
         re = ea * Math.cos(b);
         im = ea * Math.sin(b);
-      } else if (fn === "IMLN" || fn === "IMLN_ADD" || fn === "IMLOG10" || fn === "IMLOG10_ADD" || fn === "IMLOG2" || fn === "IMLOG2_ADD") {
+      } else if (
+        fn === "IMLN" ||
+        fn === "IMLN_ADD" ||
+        fn === "LEGACY.IMLN" ||
+        fn === "IMLOG10" ||
+        fn === "IMLOG10_ADD" ||
+        fn === "LEGACY.IMLOG10" ||
+        fn === "IMLOG2" ||
+        fn === "IMLOG2_ADD" ||
+        fn === "LEGACY.IMLOG2"
+      ) {
         if (a === 0 && b === 0) return { status: "ERROR", errorCode: "#NUM!" };
         const m = Math.max(Math.abs(a), Math.abs(b));
         const lnR = Math.log(m) + Math.log(Math.hypot(a / m, b / m));
         const theta = Math.atan2(b, a);
-        const div = fn === "IMLN" || fn === "IMLN_ADD" ? 1 : fn === "IMLOG10" || fn === "IMLOG10_ADD" ? Math.LN10 : Math.LN2;
+        const div =
+          fn === "IMLN" || fn === "IMLN_ADD" || fn === "LEGACY.IMLN"
+            ? 1
+            : fn === "IMLOG10" || fn === "IMLOG10_ADD" || fn === "LEGACY.IMLOG10"
+              ? Math.LN10
+              : Math.LN2;
         re = lnR / div;
         im = theta / div;
-      } else if (fn === "IMSQRT" || fn === "IMSQRT_ADD") {
+      } else if (fn === "IMSQRT" || fn === "IMSQRT_ADD" || fn === "LEGACY.IMSQRT") {
         // RT20-11: Pre-scale by sqrt(m) so IMSQRT("1.5e308+1.5e308i") never overflows r to Infinity!
         if (a === 0 && b === 0) return { status: "OK", value: "0" };
         const m = Math.max(Math.abs(a), Math.abs(b));
@@ -8994,19 +9021,19 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
           im = b < 0 ? -absIm : absIm;
           re = absIm === 0 ? 0 : Math.abs(b) / (2 * absIm);
         }
-      } else if (fn === "IMSIN" || fn === "IMSIN_ADD") {
+      } else if (fn === "IMSIN" || fn === "IMSIN_ADD" || fn === "LEGACY.IMSIN") {
         re = Math.sin(a) * Math.cosh(b);
         im = Math.cos(a) * Math.sinh(b);
-      } else if (fn === "IMCOS" || fn === "IMCOS_ADD") {
+      } else if (fn === "IMCOS" || fn === "IMCOS_ADD" || fn === "LEGACY.IMCOS") {
         re = Math.cos(a) * Math.cosh(b);
         im = -Math.sin(a) * Math.sinh(b);
-      } else if (fn === "IMSINH" || fn === "IMSINH_ADD") {
+      } else if (fn === "IMSINH" || fn === "IMSINH_ADD" || fn === "LEGACY.IMSINH") {
         re = Math.sinh(a) * Math.cos(b);
         im = Math.cosh(a) * Math.sin(b);
-      } else if (fn === "IMCOSH" || fn === "IMCOSH_ADD") {
+      } else if (fn === "IMCOSH" || fn === "IMCOSH_ADD" || fn === "LEGACY.IMCOSH") {
         re = Math.cosh(a) * Math.cos(b);
         im = Math.sinh(a) * Math.sin(b);
-      } else if (fn === "IMTAN" || fn === "IMTAN_ADD") {
+      } else if (fn === "IMTAN" || fn === "IMTAN_ADD" || fn === "LEGACY.IMTAN") {
         // RT20-10: Asymptotic overflow-free limits for large |b| (tan(a+bi) -> ±i as b -> ±inf)
         if (Math.abs(b) > 20) {
           re = 0;
