@@ -21,6 +21,7 @@ import {
   formatDefenseMoney,
   formatLogisticsMoney,
   formatPaymentsMoney,
+  formatMediaMoney,
   type BinderAuditReport,
   type CovenantComplianceReport,
   type CrossfootReport,
@@ -68,6 +69,7 @@ import {
   type DefenseAuditReport,
   type LogisticsAuditReport,
   type PaymentsAuditReport,
+  type MediaAuditReport,
   type SaasCohortAuditReport,
   type EngagementMetadata,
   type ForensicAuditReport,
@@ -7698,5 +7700,155 @@ export function exportPaymentsFintechAuditXlsx(
   return buildCleanXlsxBytes([
     { name: "_Crossfoot_Payments_Audit", rows: auditRows },
     { name: "_Crossfoot_Payments_Sched", rows: schedRows },
+  ]);
+}
+
+/**
+ * v7.5.0: Export Media, Streaming, Gaming & Digital Advertising Audit Workbook!
+ * Two-tab binary .xlsx with live `=COUNTIF` audit summary + 34-column institutional schedule + formula-injection neutralization.
+ */
+export function exportMediaAdtechAuditXlsx(
+  report: MediaAuditReport,
+  engagement?: EngagementMetadata,
+): Uint8Array {
+  const clip = (s: string) => s.replace(/[\x00-\x08\x0b-\x0c\x0e-\x1f\x7f-\x9f]/g, " ").slice(0, 32000);
+  const safeText = (s: string) => {
+    const c = clip(s);
+    return /^[=+\-@\t\r\n]/.test(c) || /^[=+\-@]/.test(c.trimStart()) ? `'${c}` : c;
+  };
+  const fmtVal = (v: number | string, u: MediaAuditReport["checks"][number]["unit"], ccy: string): string => {
+    if (typeof v === "string") return safeText(v);
+    if (u === "PERCENT") return `${(v * 100).toFixed(2)}%`;
+    if (u === "COUNT") return Math.round(v).toLocaleString("en-US");
+    if (u === "MULTIPLE") return `${v.toFixed(2)}x`;
+    return formatMediaMoney(v, ccy);
+  };
+
+  const checkRows: SimpleSheetInput["rows"] = report.checks.map((c) => [
+    c.id,
+    c.accountKey,
+    safeText(c.period ?? "—"),
+    safeText(c.label),
+    safeText(fmtVal(c.expected, c.unit, c.currency)),
+    safeText(fmtVal(c.actual, c.unit, c.currency)),
+    c.status,
+    safeText(c.refs.map((r) => `${r.sheet}!${r.address}`).join(", ") || "—"),
+    safeText(c.detail),
+  ]);
+
+  const metaRows: SimpleSheetInput["rows"] = [
+    ["Crossfoot Media, Streaming, Gaming & Digital Advertising Audit Report", `v${CROSSFOOT_VERSION}`],
+    ["Platform / Studio", safeText(engagement?.clientName ?? report.sourceName)],
+    ...(engagement?.engagementPeriod ? [["Engagement Period", safeText(engagement.engagementPeriod)]] : []),
+    ...(engagement?.preparedBy ? [["Prepared By", safeText(engagement.preparedBy)]] : []),
+    ...(engagement?.reviewer ? [["Reviewer", safeText(engagement.reviewer)]] : []),
+    ["Standard", report.metrics.standardLabel],
+    ["Overall Status", report.overallStatus],
+    ["Currency", safeText(report.currency)],
+  ];
+  const firstCheckRow = metaRows.length + 6;
+  const lastCheckRow = Math.max(firstCheckRow, firstCheckRow + checkRows.length - 1);
+
+  const auditRows: SimpleSheetInput["rows"] = [
+    ...metaRows,
+    ["Pass Checks", { formula: `=COUNTIF(G${firstCheckRow}:G${lastCheckRow},"PASS")`, value: report.passCount }],
+    ["Warning Checks", { formula: `=COUNTIF(G${firstCheckRow}:G${lastCheckRow},"WARNING")`, value: report.warningCount }],
+    ["Fail Checks", { formula: `=COUNTIF(G${firstCheckRow}:G${lastCheckRow},"FAIL")`, value: report.failCount }],
+    [],
+    ["ID", "AccountKey", "Period", "Check", "Expected", "Actual", "Status", "Cells", "Detail"],
+    ...checkRows,
+    ...(report.warnings.length > 0 ? [[], ["Warnings"], ...report.warnings.map((w) => [safeText(w)])] : []),
+  ];
+
+  const numCell = (v: number | undefined, ccy: string): SimpleCellInput | string =>
+    v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: ccy === "JPY" || ccy === "KRW" ? 8 : 5 } : "—";
+  const rate4Cell = (v: number | undefined): SimpleCellInput | string =>
+    v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: 6 } : "—";
+  const intCell = (v: number | undefined): SimpleCellInput | string =>
+    v !== undefined && Number.isFinite(v) ? { value: Math.round(v), styleIdx: 8 } : "—";
+  const pctCell = (v: number | undefined): SimpleCellInput | string =>
+    v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: 4 } : "—";
+
+  const schedRows: SimpleSheetInput["rows"] = [
+    ["Crossfoot Media, Streaming, Gaming & Digital Advertising Schedule", `v${CROSSFOOT_VERSION}`],
+    ["Source", safeText(report.sourceName)],
+    [],
+    [
+      "Sheet",
+      "Period",
+      "Currency",
+      "Beg Subs",
+      "Gross Adds",
+      "Churned Subs",
+      "Net Adds",
+      "End Subs",
+      "Sub Churn %",
+      "Monthly ARM",
+      "Sub Revenue",
+      "Ad Impressions",
+      "eCPM",
+      "Ad Clicks",
+      "CTR %",
+      "CPC",
+      "Ad Revenue",
+      "Gross Media Spend",
+      "AdTech Net Rev",
+      "AdTech Take %",
+      "DAU",
+      "MAU",
+      "DAU/MAU %",
+      "Cash Content Spend",
+      "Content Amort",
+      "Content Amort %",
+      "Cash/Amort (x)",
+      "Gaming GAAP Rev",
+      "Deferred Rev Delta",
+      "Gross Bookings",
+      "Total Revenue",
+      "Gross Profit",
+      "Gross Margin %",
+      "Money Tol",
+    ],
+    ...report.schedule.map((s) => [
+      safeText(s.sheet),
+      safeText(s.period),
+      safeText(s.currency),
+      intCell(s.begSubs),
+      intCell(s.grossAddSubs),
+      intCell(s.churnedSubs),
+      intCell(s.netAddSubs),
+      intCell(s.endSubs),
+      pctCell(s.subChurnPct),
+      numCell(s.monthlyArm, s.currency),
+      numCell(s.subRevenue, s.currency),
+      intCell(s.adImpressions),
+      numCell(s.ecpm, s.currency),
+      intCell(s.adClicks),
+      pctCell(s.ctrPct),
+      rate4Cell(s.cpc),
+      numCell(s.adRevenue, s.currency),
+      numCell(s.grossMediaSpend, s.currency),
+      numCell(s.adtechNetRev, s.currency),
+      pctCell(s.adtechTakeRatePct),
+      intCell(s.dau),
+      intCell(s.mau),
+      pctCell(s.dauMauPct),
+      numCell(s.cashContentSpend, s.currency),
+      numCell(s.contentAmort, s.currency),
+      pctCell(s.contentAmortPct),
+      numCell(s.contentCashToAmort, "USD"),
+      numCell(s.gamingGaapRev, s.currency),
+      numCell(s.deferredRevDelta, s.currency),
+      numCell(s.grossBookings, s.currency),
+      numCell(s.totalRevenue, s.currency),
+      numCell(s.grossProfit, s.currency),
+      pctCell(s.grossMarginPct),
+      rate4Cell(s.moneyTol),
+    ]),
+  ];
+
+  return buildCleanXlsxBytes([
+    { name: "_Crossfoot_Media_Audit", rows: auditRows },
+    { name: "_Crossfoot_Media_Sched", rows: schedRows },
   ]);
 }

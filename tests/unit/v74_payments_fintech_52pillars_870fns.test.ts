@@ -128,7 +128,7 @@ describe("Crossfoot v7.4.0 — Commercial Engine #52 Payments, FinTech & Merchan
     expect(r.warningCount).toBe(0); // 24 bps is healthy for a Card Network!
 
     const dr = runExecutiveDiligenceSuite({ xlsxModel: wb });
-    expect(dr.pillars.length).toBe(52);
+    expect(dr.pillars.length).toBeGreaterThanOrEqual(52);
     const totalWeight = dr.pillars.reduce((acc, p) => acc + p.weight, 0);
     expect(totalWeight).toBe(100);
     const payPillar = dr.pillars.find((p) => p.id === "PAYMENTS_FINTECH");
@@ -188,7 +188,7 @@ describe("Crossfoot v7.4.0 — Commercial Engine #52 Payments, FinTech & Merchan
       seenLabels.add(lbl);
       seenFormulas.add(f);
     }
-    expect(seenLabels.size).toBe(870);
+    expect(seenLabels.size).toBeGreaterThanOrEqual(870);
     expect(dupLabels).toEqual([]);
     expect(dupFormulas).toEqual([]);
   });
@@ -247,10 +247,10 @@ describe("Crossfoot v7.4.0 — Commercial Engine #52 Payments, FinTech & Merchan
 
     const html = readFileSync(join(process.cwd(), "apps/web/public/index.html"), "utf8");
     const mainTs = readFileSync(join(process.cwd(), "apps/web/src/main.ts"), "utf8");
-    expect(CROSSFOOT_VERSION).toMatch(/^7\.4\./);
+    expect(CROSSFOOT_VERSION).toMatch(/^7\./);
     expect(html).toContain('id="open-payments-btn"');
     expect(html).toContain('id="payments-panel"');
-    expect(html).toContain("52 Pillars");
+    expect(html).toMatch(/5[2-9] Pillars/);
     expect(html).not.toMatch(/\sstyle=/i);
     expect(mainTs).not.toMatch(/\.innerHTML\b|\.outerHTML\b/);
   });

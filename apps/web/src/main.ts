@@ -77,6 +77,8 @@ import {
   formatLogisticsMoney,
   buildPaymentsFintechAuditMemoMarkdown,
   formatPaymentsMoney,
+  buildMediaAdtechAuditMemoMarkdown,
+  formatMediaMoney,
   buildSaasAuditMemoMarkdown,
   buildSignOffLedgerCsv,
   buildValuationMemoMarkdown,
@@ -149,6 +151,7 @@ import {
   runDefenseAeroAudit,
   runShippingLogisticsAudit,
   runPaymentsFintechAudit,
+  runMediaAdtechAudit,
   runSaasCohortAudit,
   runThreeStatementModelAudit,
   runValuationAudit,
@@ -213,6 +216,7 @@ import {
   type DefenseAuditReport,
   type LogisticsAuditReport,
   type PaymentsAuditReport,
+  type MediaAuditReport,
   type ReviewerSignOff,
   type RoundingMode,
   type SaasCohortAuditReport,
@@ -279,6 +283,7 @@ import {
   exportDefenseAeroAuditXlsx,
   exportShippingLogisticsAuditXlsx,
   exportPaymentsFintechAuditXlsx,
+  exportMediaAdtechAuditXlsx,
   exportSaasCohortAuditXlsx,
   exportSensitivityXlsx,
   exportSurgicalAuditedXlsx,
@@ -434,6 +439,7 @@ interface StudioState {
   defenseReport: DefenseAuditReport | null;
   logisticsReport: LogisticsAuditReport | null;
   paymentsReport: PaymentsAuditReport | null;
+  mediaReport: MediaAuditReport | null;
   dealRoomReport: DealRoomDiligenceReport | null;
   activeExcelRiskKind: string | null;
   excelRiskCursor: number;
@@ -532,6 +538,7 @@ const state: StudioState = {
   defenseReport: null,
   logisticsReport: null,
   paymentsReport: null,
+  mediaReport: null,
   dealRoomReport: null,
   activeExcelRiskKind: null,
   excelRiskCursor: 0,
@@ -1883,6 +1890,12 @@ function recomputeReportAndRender(): void {
     recomputeAndRenderPaymentsPanel();
   } else {
     state.paymentsReport = null;
+  }
+  const mediaPanel = document.getElementById("media-panel");
+  if (mediaPanel && !mediaPanel.classList.contains("hidden")) {
+    recomputeAndRenderMediaPanel();
+  } else {
+    state.mediaReport = null;
   }
   const drPanel = document.getElementById("dealroom-panel");
   if (drPanel && !drPanel.classList.contains("hidden")) {
@@ -4663,6 +4676,7 @@ function wireEvents(): void {
   wireDefensePanelEvents();
   wireLogisticsPanelEvents();
   wirePaymentsPanelEvents();
+  wireMediaPanelEvents();
   wireDealRoomPanelEvents();
   wireManualSnipDrag();
 }
@@ -4723,6 +4737,7 @@ function resetSensitivityAndRiskUi(): void {
   state.defenseReport = null;
   state.logisticsReport = null;
   state.paymentsReport = null;
+  state.mediaReport = null;
   state.dealRoomReport = null;
   lastSensWorkbookFileName = "";
   const sensPanel = document.getElementById("sensitivity-panel");
@@ -5172,6 +5187,25 @@ function resetSensitivityAndRiskUi(): void {
   if (payGrid) clearChildren(payGrid);
   const payTbody = document.getElementById("payments-checks-tbody");
   if (payTbody) clearChildren(payTbody);
+  document.getElementById("media-panel")?.classList.add("hidden");
+  document.getElementById("open-media-btn")?.setAttribute("aria-expanded", "false");
+  const medSummary = document.getElementById("media-summary");
+  if (medSummary) medSummary.textContent = "";
+  const medExpBtn = document.getElementById("media-export-xlsx-btn") as HTMLButtonElement | null;
+  if (medExpBtn) medExpBtn.disabled = true;
+  const medCopyBtn = document.getElementById("media-copy-md-btn") as HTMLButtonElement | null;
+  if (mediaCopyTimer) {
+    clearTimeout(mediaCopyTimer);
+    mediaCopyTimer = null;
+  }
+  if (medCopyBtn) {
+    medCopyBtn.disabled = true;
+    medCopyBtn.textContent = "Copy Media Memo";
+  }
+  const medGrid = document.getElementById("media-summary-grid");
+  if (medGrid) clearChildren(medGrid);
+  const medTbody = document.getElementById("media-checks-tbody");
+  if (medTbody) clearChildren(medTbody);
   const autoGrid = document.getElementById("auto-summary-grid");
   if (autoGrid) clearChildren(autoGrid);
   const autoTbody = document.getElementById("auto-checks-tbody");
@@ -17518,6 +17552,243 @@ function wirePaymentsPanelEvents(): void {
       }, 2000);
     } catch {
       showErrorBanner("Clipboard write blocked by browser — download Payments .xlsx instead.");
+    }
+  });
+}
+
+// ── v7.5.0: Interactive Media, Streaming, Gaming & Digital Advertising Drawer ──
+function recomputeAndRenderMediaPanel(): void {
+  if (!state.pdfModel && !state.xlsxModel) {
+    state.mediaReport = null;
+    const grid = document.getElementById("media-summary-grid");
+    const tbody = document.getElementById("media-checks-tbody");
+    const sum = document.getElementById("media-summary");
+    const expBtn = document.getElementById("media-export-xlsx-btn") as HTMLButtonElement | null;
+    const copyBtn = document.getElementById("media-copy-md-btn") as HTMLButtonElement | null;
+    if (grid) clearChildren(grid);
+    if (tbody) clearChildren(tbody);
+    if (expBtn) expBtn.disabled = true;
+    if (copyBtn) copyBtn.disabled = true;
+    if (sum) sum.textContent = "Upload a Streaming, Gaming or Digital AdTech workbook to run ARM, eCPM, CTR, DAU/MAU & ASC 926 Content audit.";
+    return;
+  }
+  const matDollars = Number(state.materialityMicro) / Number(DECIMAL_SCALE);
+  const report = runMediaAdtechAudit(
+    { pdfModel: state.pdfModel ?? undefined, xlsxModel: state.xlsxModel ?? undefined },
+    { materiality: matDollars > 0 ? matDollars : undefined },
+  );
+  state.mediaReport = report;
+  renderMediaPanel(report);
+}
+
+function renderMediaPanel(report: MediaAuditReport): void {
+  const summaryEl = document.getElementById("media-summary");
+  const gridEl = document.getElementById("media-summary-grid");
+  const tbody = document.getElementById("media-checks-tbody");
+  const expBtn = document.getElementById("media-export-xlsx-btn") as HTMLButtonElement | null;
+  const copyBtn = document.getElementById("media-copy-md-btn") as HTMLButtonElement | null;
+  const isEmpty = report.overallStatus === "INCOMPLETE";
+  if (expBtn) expBtn.disabled = isEmpty;
+  if (copyBtn) copyBtn.disabled = isEmpty;
+
+  if (summaryEl) {
+    summaryEl.textContent = `${report.currency} · ${report.overallStatus} · ${report.metrics.standardLabel} · ${report.passCount} Pass · ${report.warningCount} Warn · ${report.failCount} Fail`;
+  }
+
+  const fmtM = (v?: number, ccy?: string) => (v === undefined ? "—" : formatMediaMoney(v, ccy ?? report.currency));
+  const fmtVal = (v: number | string, u: MediaAuditReport["checks"][number]["unit"], ccy: string): string => {
+    if (typeof v === "string") return v;
+    if (u === "PERCENT") return `${(v * 100).toFixed(2)}%`;
+    if (u === "COUNT") return Math.round(v).toLocaleString("en-US");
+    if (u === "MULTIPLE") return `${v.toFixed(2)}x`;
+    return formatMediaMoney(v, ccy);
+  };
+
+  if (gridEl) {
+    clearChildren(gridEl);
+    const m = report.metrics;
+    const cards: Array<{ name: string; status: string; badge: string; lines: string[] }> = [];
+    const evalErrs = report.checks.filter((c) => c.accountKey.includes("_ERR"));
+    if (evalErrs.length > 0) {
+      cards.push({
+        name: "Formula / Domain Errors",
+        status: "BREACH",
+        badge: "BREAK",
+        lines: [`${evalErrs.length} cell(s) failed evaluation or domain checks.`],
+      });
+    }
+
+    const subChecks = report.checks.filter((c) =>
+      ["MEDIA_SUB_ROLLFORWARD_PROOF", "MEDIA_NET_ADDS_PROOF", "MEDIA_SUB_CARRYFORWARD_PROOF", "MEDIA_SUB_CHURN_PROOF", "MEDIA_ARM_REV_PROOF", "MEDIA_WATCH_HIGH_CHURN"].includes(c.accountKey),
+    );
+    if (subChecks.length > 0 || m.latestEndSubs !== undefined || m.latestMonthlyArm !== undefined) {
+      const hasFail = subChecks.some((c) => c.status === "FAIL");
+      const hasWarn = !hasFail && subChecks.some((c) => c.status === "WARNING");
+      cards.push({
+        name: "Streaming Subscribers & ARM",
+        status: hasFail ? "BREACH" : hasWarn ? "AMBIGUOUS_ROUNDING" : "PASS",
+        badge: hasFail ? "BREAK" : hasWarn ? "REVIEW" : "TIED",
+        lines: [
+          `Paid Subscribers: ${m.latestEndSubs !== undefined ? Math.round(m.latestEndSubs).toLocaleString("en-US") : "—"}`,
+          `Monthly ARM / ARPU: ${m.latestMonthlyArm !== undefined ? `${fmtM(m.latestMonthlyArm, m.latestArmCurrency)}/mo` : "—"}`,
+        ],
+      });
+    }
+
+    const adChecks = report.checks.filter((c) =>
+      ["MEDIA_CPM_REV_PROOF", "MEDIA_CTR_PROOF", "MEDIA_CPC_REV_PROOF", "MEDIA_ADTECH_TAKE_RATE_PROOF", "MEDIA_DAU_MAU_PROOF", "MEDIA_WATCH_LOW_STICKINESS", "MEDIA_WATCH_THIN_ADTECH_TAKE"].includes(c.accountKey),
+    );
+    if (adChecks.length > 0 || m.latestEcpm !== undefined || m.latestDauMauPct !== undefined || m.latestAdtechTakeRatePct !== undefined) {
+      const hasFail = adChecks.some((c) => c.status === "FAIL");
+      const hasWarn = !hasFail && adChecks.some((c) => c.status === "WARNING");
+      cards.push({
+        name: "Digital Ads, AdTech & DAU/MAU",
+        status: hasFail ? "BREACH" : hasWarn ? "AMBIGUOUS_ROUNDING" : "PASS",
+        badge: hasFail ? "BREAK" : hasWarn ? "REVIEW" : "TIED",
+        lines: [
+          `eCPM / AdTech Take: ${fmtM(m.latestEcpm, m.latestEcpmCurrency)} / ${m.latestAdtechTakeRatePct !== undefined ? `${(m.latestAdtechTakeRatePct * 100).toFixed(2)}%` : "—"}`,
+          `DAU/MAU Stickiness: ${m.latestDauMauPct !== undefined ? `${(m.latestDauMauPct * 100).toFixed(2)}%` : "—"}`,
+        ],
+      });
+    }
+
+    const contentChecks = report.checks.filter((c) =>
+      ["MEDIA_CONTENT_AMORT_RATIO_PROOF", "MEDIA_CONTENT_CASH_TO_AMORT_PROOF", "MEDIA_BOOKINGS_BRIDGE_PROOF", "MEDIA_GROSS_MARGIN_PROOF", "MEDIA_WATCH_CONTENT_BURN", "MEDIA_WATCH_LOW_GROSS_MARGIN"].includes(c.accountKey),
+    );
+    if (contentChecks.length > 0 || m.latestContentCashToAmort !== undefined || m.latestGrossBookings !== undefined || m.latestGrossMarginPct !== undefined) {
+      const hasFail = contentChecks.some((c) => c.status === "FAIL");
+      const hasWarn = !hasFail && contentChecks.some((c) => c.status === "WARNING");
+      cards.push({
+        name: "ASC 926 Content, Bookings & Margin",
+        status: hasFail ? "BREACH" : hasWarn ? "AMBIGUOUS_ROUNDING" : "PASS",
+        badge: hasFail ? "BREAK" : hasWarn ? "REVIEW" : "TIED",
+        lines: [
+          `Content Cash/Amort: ${m.latestContentCashToAmort !== undefined ? `${m.latestContentCashToAmort.toFixed(2)}x` : "—"} · Bookings: ${fmtM(m.latestGrossBookings, m.latestBookingsCurrency)}`,
+          `Gross Margin: ${m.latestGrossMarginPct !== undefined ? `${(m.latestGrossMarginPct * 100).toFixed(2)}%` : "—"}`,
+        ],
+      });
+    }
+
+    if (cards.length === 0) {
+      const emptyCard = el("div", "covenant-card");
+      emptyCard.appendChild(el("div", "covenant-title", "No Media / Streaming / AdTech Schedule Detected"));
+      emptyCard.appendChild(
+        el(
+          "div",
+          "covenant-detail",
+          "Upload a workbook with Paid Subscribers/ARM, Ad Impressions/eCPM/CTR, AdTech Take Rate, DAU/MAU, ASC 926 Content or Gaming Bookings.",
+        ),
+      );
+      gridEl.appendChild(emptyCard);
+    } else {
+      for (const card of cards) {
+        const div = el("div", `covenant-card covenant-${card.status}`);
+        const head = el("div", "covenant-head");
+        head.appendChild(el("span", "covenant-title", card.name));
+        head.appendChild(el("span", `covenant-badge covenant-badge-${card.status}`, card.badge));
+        div.appendChild(head);
+        for (const ln of card.lines) div.appendChild(el("div", "covenant-detail mono-sm", ln));
+        gridEl.appendChild(div);
+      }
+    }
+  }
+
+  if (tbody) {
+    clearChildren(tbody);
+    for (const c of report.checks) {
+      const tr = document.createElement("tr");
+      tr.appendChild(el("td", "mono-sm", c.id));
+      const titleTd = document.createElement("td");
+      titleTd.appendChild(el("div", "finding-title", c.label));
+      titleTd.appendChild(el("div", "finding-sub", c.detail));
+      tr.appendChild(titleTd);
+      tr.appendChild(el("td", "mono-sm", fmtVal(c.expected, c.unit, c.currency)));
+      tr.appendChild(el("td", "mono-sm", fmtVal(c.actual, c.unit, c.currency)));
+      const refsTd = el("td", "mono-sm");
+      if (c.refs.length === 0) {
+        refsTd.textContent = "—";
+      } else {
+        for (const ref of c.refs) {
+          const btn = el("button", "cell-jump-btn mono-sm", `${ref.sheet}!${ref.address}`);
+          btn.type = "button";
+          btn.addEventListener("click", () => {
+            jumpToWorkbookCell(ref.sheet, ref.address);
+          });
+          refsTd.appendChild(btn);
+        }
+      }
+      tr.appendChild(refsTd);
+      const pillTd = document.createElement("td");
+      const sevCls =
+        c.status === "FAIL" ? "sev-pill sev-pill-RED" : c.status === "WARNING" ? "sev-pill sev-pill-AMBER" : "sev-pill sev-pill-GREEN";
+      pillTd.appendChild(el("span", sevCls, c.status));
+      tr.appendChild(pillTd);
+      tbody.appendChild(tr);
+    }
+  }
+}
+
+let mediaCopyTimer: ReturnType<typeof setTimeout> | null = null;
+
+function wireMediaPanelEvents(): void {
+  const openBtn = document.getElementById("open-media-btn");
+  const closeBtn = document.getElementById("close-media-btn");
+  const panel = document.getElementById("media-panel");
+  const exportXlsxBtn = document.getElementById("media-export-xlsx-btn");
+  const copyMdBtn = document.getElementById("media-copy-md-btn");
+
+  const closeMediaPanel = () => {
+    panel?.classList.add("hidden");
+    openBtn?.setAttribute("aria-expanded", "false");
+    if (mediaCopyTimer) {
+      clearTimeout(mediaCopyTimer);
+      mediaCopyTimer = null;
+      if (copyMdBtn) copyMdBtn.textContent = "Copy Media Memo";
+    }
+  };
+  openBtn?.addEventListener("click", () => {
+    if (!panel || (!state.pdfModel && !state.xlsxModel)) return;
+    if (!panel.classList.contains("hidden")) {
+      closeMediaPanel();
+      return;
+    }
+    panel.classList.remove("hidden");
+    openBtn.setAttribute("aria-expanded", "true");
+    recomputeAndRenderMediaPanel();
+    panel.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  });
+  closeBtn?.addEventListener("click", closeMediaPanel);
+  exportXlsxBtn?.addEventListener("click", () => {
+    if (!state.mediaReport) recomputeAndRenderMediaPanel();
+    if (!state.mediaReport || state.mediaReport.overallStatus === "INCOMPLETE") return;
+    try {
+      const bytes = exportMediaAdtechAuditXlsx(state.mediaReport, state.engagement);
+      const base = state.mediaReport.sourceName.replace(/[^A-Za-z0-9._-]+/g, "_").slice(0, 48);
+      triggerDownload(
+        bytes,
+        `Crossfoot_Media_AdTech_${base}.xlsx`,
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      );
+    } catch (err) {
+      showErrorBanner(`Media .xlsx export failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  });
+  copyMdBtn?.addEventListener("click", async () => {
+    if (!state.mediaReport) recomputeAndRenderMediaPanel();
+    if (!state.mediaReport || state.mediaReport.overallStatus === "INCOMPLETE") return;
+    const md = buildMediaAdtechAuditMemoMarkdown(state.mediaReport, state.engagement)
+      .replace(/\r\n?/g, "\n")
+      .replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, "?");
+    try {
+      await navigator.clipboard.writeText(md);
+      copyMdBtn.textContent = "Copied Memo ✓";
+      if (mediaCopyTimer) clearTimeout(mediaCopyTimer);
+      mediaCopyTimer = setTimeout(() => {
+        copyMdBtn.textContent = "Copy Media Memo";
+        mediaCopyTimer = null;
+      }, 2000);
+    } catch {
+      showErrorBanner("Clipboard write blocked by browser — download Media .xlsx instead.");
     }
   });
 }

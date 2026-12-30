@@ -1068,6 +1068,7 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     "LEGACY.IMREAL", "LEGACY.IMAGINARY", "LEGACY.IMABS", "LEGACY.IMARGUMENT", "LEGACY.IMCONJUGATE",
     "LEGACY.IMEXP", "LEGACY.IMLN", "LEGACY.IMLOG10", "LEGACY.IMLOG2", "LEGACY.IMSQRT", "LEGACY.IMSIN", "LEGACY.IMCOS", "LEGACY.IMTAN", "LEGACY.IMSINH", "LEGACY.IMCOSH",
     "LEGACY.IMCSC", "LEGACY.IMSEC", "LEGACY.IMCOT", "LEGACY.IMCSCH", "LEGACY.IMSECH", "LEGACY.IMTANH", "LEGACY.IMCOTH", "LEGACY.IMASIN", "LEGACY.IMACOS", "LEGACY.IMATAN",
+    "LEGACY.IMASINH", "LEGACY.IMACOSH", "LEGACY.IMATANH", "LEGACY.IMLOG", "LEGACY.HEX2BIN",
   ]);
   // RT36-04 + RT37-15 + RT42-14 + v5.4.0: Full multi-arg elementwise broadcast inside ARRAYFORMULA!
   const ELEMENTWISE_MULTIARG_FNS = new Set([
@@ -1105,6 +1106,7 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     "BASE", "LEGACY.BASE", "DECIMAL", "LEGACY.DECIMAL", "LEGACY.DELTA",
     "LEGACY.GESTEP", "LEGACY.ERF", "LEGACY.DEC2BIN", "LEGACY.DEC2HEX", "LEGACY.DEC2OCT", "LEGACY.COMPLEX",
     "LEGACY.IMSUB", "LEGACY.IMDIV", "LEGACY.IMPOWER",
+    "LEGACY.IMLOG", "LEGACY.BESSELI", "LEGACY.BESSELJ", "LEGACY.BESSELK", "LEGACY.BESSELY", "LEGACY.CONVERT", "LEGACY.HEX2BIN",
   ]);
   if (
     ctx._arrayContext &&
@@ -8153,10 +8155,12 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     case "OCT2HEX_ADD":
     case "HEX2BIN":
     case "HEX2BIN_ADD":
+    case "LEGACY.HEX2BIN":
     case "HEX2OCT":
     case "HEX2OCT_ADD": {
-      const baseFn = fn.replace(/_ADD$/, "");
+      const baseFn = fn.replace(/^LEGACY\./, "").replace(/_ADD$/, "");
       if (args.length < 1 || args.length > 2) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (fn.startsWith("LEGACY.") && args[0]!.kind === "empty_arg") return { status: "ERROR", errorCode: "#VALUE!" };
       const r0 = evaluateAst(args[0]!, ctx);
       if (r0.status !== "OK") return r0;
       if (typeof r0.value === "boolean") return { status: "ERROR", errorCode: "#VALUE!" };
@@ -10129,13 +10133,20 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     }
     case "BESSELI":
     case "BESSELI_ADD":
+    case "LEGACY.BESSELI":
     case "BESSELJ":
     case "BESSELJ_ADD":
+    case "LEGACY.BESSELJ":
     case "BESSELK":
     case "BESSELK_ADD":
+    case "LEGACY.BESSELK":
     case "BESSELY":
-    case "BESSELY_ADD": {
+    case "BESSELY_ADD":
+    case "LEGACY.BESSELY": {
       if (args.length !== 2) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (fn.startsWith("LEGACY.") && (args[0]!.kind === "empty_arg" || args[1]!.kind === "empty_arg")) {
+        return { status: "ERROR", errorCode: "#VALUE!" };
+      }
       const xRes = evaluateAst(args[0]!, ctx);
       if (xRes.status !== "OK") return xRes;
       const nRes = evaluateAst(args[1]!, ctx);
@@ -10150,9 +10161,9 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       const n = Math.trunc(rawN);
       if (n > 200) return { status: "ERROR", errorCode: "#NUM!" };
       let out: number;
-      if (fn === "BESSELI" || fn === "BESSELI_ADD") out = besselI(x, n);
-      else if (fn === "BESSELJ" || fn === "BESSELJ_ADD") out = besselJ(x, n);
-      else if (fn === "BESSELK" || fn === "BESSELK_ADD") {
+      if (fn === "BESSELI" || fn === "BESSELI_ADD" || fn === "LEGACY.BESSELI") out = besselI(x, n);
+      else if (fn === "BESSELJ" || fn === "BESSELJ_ADD" || fn === "LEGACY.BESSELJ") out = besselJ(x, n);
+      else if (fn === "BESSELK" || fn === "BESSELK_ADD" || fn === "LEGACY.BESSELK") {
         if (x <= 0) return { status: "ERROR", errorCode: "#NUM!" };
         out = besselK(x, n);
       } else {
@@ -10290,8 +10301,12 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       return Number.isFinite(out) ? { status: "OK", value: out } : { status: "ERROR", errorCode: "#NUM!" };
     }
     case "CONVERT":
-    case "CONVERT_ADD": {
+    case "CONVERT_ADD":
+    case "LEGACY.CONVERT": {
       if (args.length !== 3) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (fn === "LEGACY.CONVERT" && (args[0]!.kind === "empty_arg" || args[1]!.kind === "empty_arg" || args[2]!.kind === "empty_arg")) {
+        return { status: "ERROR", errorCode: "#VALUE!" };
+      }
       const nRes = evaluateAst(args[0]!, ctx);
       if (nRes.status !== "OK") return nRes;
       const fRes = evaluateAst(args[1]!, ctx);
@@ -12823,10 +12838,13 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     case "LEGACY.IMATAN":
     case "IMASINH":
     case "IMASINH_ADD":
+    case "LEGACY.IMASINH":
     case "IMACOSH":
     case "IMACOSH_ADD":
+    case "LEGACY.IMACOSH":
     case "IMATANH":
-    case "IMATANH_ADD": {
+    case "IMATANH_ADD":
+    case "LEGACY.IMATANH": {
       if (args.length !== 1) return { status: "ERROR", errorCode: "#VALUE!" };
       if (fn.startsWith("LEGACY.") && args[0]!.kind === "empty_arg") return { status: "ERROR", errorCode: "#VALUE!" };
       const r0 = evaluateAst(args[0]!, ctx);
@@ -12837,9 +12855,11 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       return evaluateExtendedComplexUnary(baseFn, z.re, z.im, z.suffix ?? "i");
     }
     case "IMLOG":
-    case "IMLOG_ADD": {
+    case "IMLOG_ADD":
+    case "LEGACY.IMLOG": {
       // v3.7.0: General base-b complex logarithm IMLOG(inumber, [base]) (defaults to base 10 like Excel LOG!)
       if (args.length < 1 || args.length > 2) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (fn === "LEGACY.IMLOG" && args[0]!.kind === "empty_arg") return { status: "ERROR", errorCode: "#VALUE!" };
       const r0 = evaluateAst(args[0]!, ctx);
       if (r0.status !== "OK") return r0;
       const z = parseExcelComplex(r0.value);
@@ -12848,6 +12868,8 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       if (args.length === 2 && args[1]!.kind !== "empty_arg") {
         const bR = evaluateAst(args[1]!, ctx);
         if (bR.status !== "OK") return bR;
+        // RT65-04: Reject boolean base consistently with args[0]!
+        if (typeof bR.value === "boolean") return { status: "ERROR", errorCode: "#VALUE!" };
         const bVal = toArithNum(bR.value);
         if (Number.isNaN(bVal)) return { status: "ERROR", errorCode: "#VALUE!" };
         if (!Number.isFinite(bVal) || bVal <= 0 || bVal === 1) return { status: "ERROR", errorCode: "#NUM!" };
@@ -16646,7 +16668,8 @@ function evaluateExtendedComplexUnary(fn: string, a: number, b: number, suf: "i"
       re = a - z3r / 6 + (3 * z5r) / 40;
       im = b - z3i / 6 + (3 * z5i) / 40;
     } else if (maxAbs > 1e8) {
-      const mag = Math.log(2) + Math.log(Math.hypot(x, y));
+      // RT65-02: Pre-scale by maxAbs so IMASINH("1.5e308+1.5e308i") never overflows Math.hypot!
+      const mag = Math.log(2) + Math.log(maxAbs) + Math.log(Math.hypot(x / maxAbs, y / maxAbs));
       re = a < 0 ? -mag : mag;
       im = Math.atan2(b, Math.abs(a));
     } else {
@@ -16656,23 +16679,35 @@ function evaluateExtendedComplexUnary(fn: string, a: number, b: number, suf: "i"
       const beta = Math.max(-1, Math.min(1, 0.5 * (r1 - r2)));
       const acoshA = alpha <= 1 ? 0 : Math.acosh(alpha);
       re = a < 0 ? -acoshA : acoshA;
-      im = (b < 0 ? -1 : 1) * Math.asin(beta);
+      im = (b < 0 || Object.is(b, -0) ? -1 : 1) * Math.asin(beta);
     }
   } else if (fn === "IMACOSH") {
-    // v3.7.0 + RT44-11: C99 / IEEE-754 overflow-proof, cancellation-free & branch-cut-exact acosh(z) with Re >= 0!
-    if (Math.max(Math.abs(a), Math.abs(b)) > 1e8) {
-      re = Math.log(2) + Math.log(Math.hypot(a, b));
+    // v3.7.0 + RT44-11 + RT65-01/02/03: Exact Kahan/CPython acosh(z) — 15-digit accurate near ±1, overflow-proof at 1.5e308 & exact -0 branch cut!
+    const maxAbs = Math.max(Math.abs(a), Math.abs(b));
+    if (maxAbs > 1e8) {
+      re = Math.log(2) + Math.log(maxAbs) + Math.log(Math.hypot(a / maxAbs, b / maxAbs));
       im = Math.atan2(b, a);
-    } else if (Math.abs(a) < 1 && b !== 0 && Math.abs(b) < 1e-7) {
-      re = Math.abs(b) / Math.sqrt(1 - a * a);
-      im = (b < 0 ? -1 : 1) * Math.acos(a);
     } else {
-      const r1 = Math.hypot(a + 1, b);
-      const r2 = Math.hypot(a - 1, b);
-      const alpha = 0.5 * (r1 + r2);
-      const beta = Math.max(-1, Math.min(1, 0.5 * (r1 - r2)));
-      re = alpha <= 1 ? 0 : Math.acosh(alpha);
-      im = (b < 0 ? -1 : 1) * Math.acos(beta);
+      const csqrtSigned = (xr: number, xi: number): [number, number] => {
+        if (xr === 0 && xi === 0) return [0, 0];
+        const m = Math.max(Math.abs(xr), Math.abs(xi));
+        const h = Math.hypot(xr / m, xi / m);
+        const sm = Math.sqrt(m);
+        const negIm = xi < 0 || Object.is(xi, -0);
+        if (xr >= 0) {
+          const u = sm * Math.sqrt(0.5 * (h + xr / m));
+          const v = u === 0 ? 0 : xi / (2 * u);
+          return [u, v === 0 ? (negIm ? -0 : 0) : v];
+        }
+        const absV = sm * Math.sqrt(0.5 * (h - xr / m));
+        const v = negIm ? -absV : absV;
+        const u = absV === 0 ? 0 : Math.abs(xi) / (2 * absV);
+        return [u, v];
+      };
+      const [s1r, s1i] = csqrtSigned(a - 1, b);
+      const [s2r, s2i] = csqrtSigned(a + 1, b);
+      re = Math.asinh(s1r * s2r + s1i * s2i);
+      im = 2 * Math.atan2(s1i, s2r);
     }
   } else if (fn === "IMATANH") {
     // v3.7.0 & RT27-07 & RT44-11: C99 Annex G.6.2.3 overflow-proof, cancellation-free & exact pole guard at ±1!

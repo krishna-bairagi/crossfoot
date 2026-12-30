@@ -1,7 +1,7 @@
 /**
- * Crossfoot v7.3.0 — 51-Pillar Institutional M&A / QoE & Investment Committee (IC) Deal-Room Diligence Suite!
+ * Crossfoot v7.5.0 — 53-Pillar Institutional M&A / QoE & Investment Committee (IC) Deal-Room Diligence Suite!
  *
- * Orchestrates ALL 51 deterministic Crossfoot financial verification engines in a single zero-upload pass (weights sum = 100%: 49×2% + 2×1% = 100% EXACT!).
+ * Orchestrates ALL 53 deterministic Crossfoot financial verification engines in a single zero-upload pass (weights sum = 100%: 47×2% + 6×1% = 100% EXACT!).
  *  1. Excel Formula AST & Structural Integrity Audit (2%)
  *  2. 3-Statement Integrated Model Audit (2%)
  *  3. Institutional DCF, Enterprise Value Bridge & Multiples Valuation Audit (2%)
@@ -120,6 +120,7 @@ import { runAutoEvOemAudit, type AutoAuditReport } from "./autoEvOemAudit.ts";
 import { runDefenseAeroAudit, type DefenseAuditReport } from "./defenseAeroAudit.ts";
 import { runShippingLogisticsAudit, formatLogisticsMoney, type LogisticsAuditReport } from "./shippingLogisticsAudit.ts";
 import { runPaymentsFintechAudit, formatPaymentsMoney, type PaymentsAuditReport } from "./paymentsFintechAudit.ts";
+import { runMediaAdtechAudit, formatMediaMoney, type MediaAuditReport } from "./mediaAdtechAudit.ts";
 
 export type DiligencePillarId =
   | "EXCEL_AST"
@@ -167,6 +168,7 @@ export type DiligencePillarId =
   | "DEFENSE_AERO_CONTRACTS"
   | "SHIPPING_LOGISTICS"
   | "PAYMENTS_FINTECH"
+  | "MEDIA_ADTECH"
   | "FX_TRANSLATION"
   | "SAAS_COHORT"
   | "CAP_TABLE"
@@ -265,6 +267,7 @@ export interface DealRoomDiligenceReport {
   defenseAudit?: DefenseAuditReport;
   logisticsAudit?: LogisticsAuditReport;
   paymentsAudit?: PaymentsAuditReport;
+  mediaAudit?: MediaAuditReport;
   fx?: FxTranslationAuditReport;
   saas?: SaasCohortAuditReport;
   capTable?: CapTableAuditReport;
@@ -304,7 +307,7 @@ function priorityRank(p: RedFlagPriority): number {
 }
 
 /**
- * Execute the full 52-pillar Crossfoot Institutional IC Deal-Room Diligence Suite.
+ * Execute the full 53-pillar Crossfoot Institutional IC Deal-Room Diligence Suite.
  */
 export function runExecutiveDiligenceSuite(
   input: {
@@ -5018,6 +5021,143 @@ export function runExecutiveDiligenceSuite(
     });
   }
 
+  // ── Pillar 46: Institutional Media, Streaming, Gaming & Digital Advertising Economics (Weight 1) ──
+  const mediaAudit = runMediaAdtechAudit(input, { materiality: safeMateriality });
+  for (const w of mediaAudit.warnings) addWarning(w);
+  if (mediaAudit.overallStatus !== "INCOMPLETE") {
+    const failedSubRoll = new Map<string, { expected: number; actual: number; refAddr?: string }>();
+    const failedSubRollByRef = new Map<string, { expected: number; actual: number }>();
+    const failedArmRev = new Map<string, { expected: number; actual: number; refAddr?: string }>();
+    const failedCpmRev = new Map<string, { expected: number; actual: number; refAddr?: string }>();
+    const medSchedByKey = new Map<string, (typeof mediaAudit.schedule)[number]>();
+    for (const s of mediaAudit.schedule) {
+      medSchedByKey.set(`${s.sheet}::${s.period}::${s.periodColIdx}`, s);
+    }
+    for (const c of mediaAudit.checks) {
+      if (c.status !== "FAIL" || typeof c.expected !== "number" || typeof c.actual !== "number") continue;
+      const k = `${c.sheet}::${c.period}::${c.periodColIdx}`;
+      const lastRef = c.refs[c.refs.length - 1]?.address;
+      if (c.accountKey === "MEDIA_SUB_ROLLFORWARD_PROOF") {
+        failedSubRoll.set(k, { expected: c.expected, actual: c.actual, refAddr: lastRef });
+        if (lastRef) failedSubRollByRef.set(`${c.sheet}!${lastRef}`, { expected: c.expected, actual: c.actual });
+      }
+      if (c.accountKey === "MEDIA_ARM_REV_PROOF") failedArmRev.set(k, { expected: c.expected, actual: c.actual, refAddr: lastRef });
+      if (c.accountKey === "MEDIA_CPM_REV_PROOF") failedCpmRev.set(k, { expected: c.expected, actual: c.actual, refAddr: lastRef });
+    }
+    const isCascadingMediaDerived = (c: (typeof mediaAudit.checks)[number]): boolean => {
+      if (c.status !== "FAIL" || typeof c.actual !== "number") return false;
+      const actualNum = c.actual;
+      const k = `${c.sheet}::${c.period}::${c.periodColIdx}`;
+      const sched = medSchedByKey.get(k);
+      const moneyTol =
+        safeMateriality === 0
+          ? 1e-4
+          : Math.max(sched?.moneyTol ?? 0, safeMateriality ?? 0, 1e-3, 0.005 * Math.max(1, Math.abs(actualNum)));
+      const countTol = safeMateriality === 0 ? 0.5 : Math.max(1, 0.002 * Math.max(1, Math.abs(actualNum)));
+      const pctTightTol = safeMateriality === 0 ? 1e-4 : 0.0025;
+      const refAddrs = new Set(c.refs.map((r) => r.address));
+
+      if (c.accountKey === "MEDIA_SUB_CARRYFORWARD_PROOF") {
+        const prevRef = c.refs[0];
+        if (prevRef) {
+          const prevErr = failedSubRollByRef.get(`${prevRef.sheet}!${prevRef.address}`);
+          if (prevErr && Math.abs(actualNum - prevErr.expected) <= countTol) return true;
+        }
+      }
+
+      const srErr = failedSubRoll.get(k);
+      if (srErr && srErr.expected > 0) {
+        if (c.accountKey === "MEDIA_NET_ADDS_PROOF" && sched?.begSubs !== undefined) {
+          if (Math.abs(actualNum - (srErr.expected - sched.begSubs)) <= countTol) return true;
+        }
+        if (c.accountKey === "MEDIA_ARM_REV_PROOF" && sched?.monthlyArm !== undefined) {
+          const bases: number[] = [srErr.expected];
+          if (sched.begSubs !== undefined && sched.begSubs + srErr.expected > 0) {
+            bases.push((sched.begSubs + srErr.expected) / 2);
+          }
+          if (bases.some((b) => Math.abs(actualNum - b * sched.monthlyArm! * sched.monthsInPeriod) <= moneyTol)) return true;
+        }
+        if (c.accountKey === "MEDIA_SUB_CHURN_PROOF" && sched?.churnedSubs !== undefined) {
+          // RT65-17: Honor isAnnualizedChurn (12 / monthsInPeriod) in addition to isMonthlyChurn!
+          const divM = sched.isMonthlyChurn ? sched.monthsInPeriod : 1;
+          const annMult = sched.isAnnualizedChurn && !sched.isMonthlyChurn && sched.monthsInPeriod < 12 ? 12 / sched.monthsInPeriod : 1;
+          const absC = Math.abs(sched.churnedSubs);
+          const bases: number[] = [srErr.expected];
+          if (sched.begSubs !== undefined && sched.begSubs + srErr.expected > 0) {
+            bases.push((sched.begSubs + srErr.expected) / 2);
+          }
+          if (bases.some((b) => Math.abs(actualNum - (absC / b / divM) * annMult) <= pctTightTol)) return true;
+        }
+      }
+
+      const armErr = failedArmRev.get(k);
+      if (armErr && armErr.expected > 0 && (!armErr.refAddr || refAddrs.has(armErr.refAddr))) {
+        if (c.accountKey === "MEDIA_CONTENT_AMORT_RATIO_PROOF" && !sched?.contentAmortUsedTotalRev && sched?.contentAmort !== undefined) {
+          if (Math.abs(actualNum - Math.abs(sched.contentAmort) / armErr.expected) <= pctTightTol) return true;
+        }
+        if (c.accountKey === "MEDIA_GROSS_MARGIN_PROOF" && sched?.grossMarginUsedSubRev && sched?.grossProfit !== undefined) {
+          if (Math.abs(actualNum - sched.grossProfit / armErr.expected) <= pctTightTol) return true;
+        }
+      }
+
+      const cpmErr = failedCpmRev.get(k);
+      if (cpmErr && cpmErr.expected > 0 && (!cpmErr.refAddr || refAddrs.has(cpmErr.refAddr))) {
+        if (c.accountKey === "MEDIA_ADTECH_TAKE_RATE_PROOF" && sched?.grossMediaSpend && sched.grossMediaSpend > 0) {
+          if (Math.abs(actualNum - cpmErr.expected / sched.grossMediaSpend) <= pctTightTol) return true;
+        }
+        // RT65-17: Cascade MEDIA_CPM_REV_PROOF -> MEDIA_GROSS_MARGIN_PROOF when Ad Revenue is the GM denominator!
+        if (c.accountKey === "MEDIA_GROSS_MARGIN_PROOF" && sched?.grossMarginUsedAdRev && sched?.grossProfit !== undefined) {
+          if (Math.abs(actualNum - sched.grossProfit / cpmErr.expected) <= pctTightTol) return true;
+        }
+      }
+      return false;
+    };
+
+    const distinctMedFails = mediaAudit.checks.filter((c) => c.status === "FAIL" && !isCascadingMediaDerived(c));
+    const medScore = Math.max(0, Math.round(100 - distinctMedFails.length * 24 - mediaAudit.warningCount * 8));
+    const medTags: string[] = [];
+    if (mediaAudit.metrics.latestMonthlyArm !== undefined) {
+      medTags.push(`ARM ${formatMediaMoney(mediaAudit.metrics.latestMonthlyArm, mediaAudit.metrics.latestArmCurrency ?? mediaAudit.currency)}/mo`);
+    }
+    if (mediaAudit.metrics.latestEcpm !== undefined) {
+      medTags.push(`eCPM ${formatMediaMoney(mediaAudit.metrics.latestEcpm, mediaAudit.metrics.latestEcpmCurrency ?? mediaAudit.currency)}`);
+    }
+    if (mediaAudit.metrics.latestDauMauPct !== undefined) {
+      medTags.push(`DAU/MAU ${(mediaAudit.metrics.latestDauMauPct * 100).toFixed(1)}%`);
+    }
+    pillars.push({
+      id: "MEDIA_ADTECH",
+      name: "Media, Streaming, Gaming & AdTech",
+      status: mediaAudit.overallStatus,
+      score: medScore,
+      weight: 1,
+      passCount: mediaAudit.passCount,
+      warningCount: mediaAudit.warningCount,
+      failCount: mediaAudit.failCount,
+      headline: `${mediaAudit.metrics.standardLabel} (${mediaAudit.metrics.periodCount} periods${medTags.length > 0 ? ` · ${medTags.join(" · ")}` : ""}): ${mediaAudit.passCount} Pass · ${mediaAudit.warningCount} Warn · ${mediaAudit.failCount} Fail`,
+    });
+    for (const c of mediaAudit.checks) {
+      if (c.status === "FAIL") {
+        const isDerived = isCascadingMediaDerived(c);
+        pushFlag("MEDIA_ADTECH", "Media, Streaming, Gaming & AdTech", isDerived ? "HIGH" : "CRITICAL", "RED", c.label, c.detail, c.refs);
+      } else if (c.status === "WARNING") {
+        pushFlag("MEDIA_ADTECH", "Media, Streaming, Gaming & AdTech", "MEDIUM", "AMBER", c.label, c.detail, c.refs);
+      }
+    }
+  } else {
+    pillars.push({
+      id: "MEDIA_ADTECH",
+      name: "Media, Streaming, Gaming & AdTech",
+      status: "NOT_APPLICABLE",
+      score: null,
+      weight: 1,
+      passCount: 0,
+      warningCount: 0,
+      failCount: 0,
+      headline: "No Streaming Subscribers/ARM, Digital Ad Impressions/eCPM/CTR, AdTech Take Rate, DAU/MAU, ASC 926 Content or Gaming Bookings schedule detected.",
+    });
+  }
+
   // ── Pillar 46: Multi-Currency ASC 830 FX & Constant-Currency Audit (Weight 2) ──
   const fxMat =
     safeMateriality !== undefined
@@ -5251,7 +5391,7 @@ export function runExecutiveDiligenceSuite(
       name: "Bank Debt Covenants",
       status: covStatus,
       score: covScore,
-      weight: 2,
+      weight: 1,
       passCount: covenants.passCount,
       warningCount: covenants.ambiguousCount,
       failCount: covenants.breachCount,
@@ -5270,7 +5410,7 @@ export function runExecutiveDiligenceSuite(
       name: "Bank Debt Covenants",
       status: "NOT_APPLICABLE",
       score: null,
-      weight: 2,
+      weight: 1,
       passCount: 0,
       warningCount: 0,
       failCount: 0,
@@ -5444,6 +5584,7 @@ export function runExecutiveDiligenceSuite(
     defenseAudit,
     logisticsAudit,
     paymentsAudit,
+    mediaAudit,
     fx,
     saas,
     capTable,
@@ -5484,7 +5625,7 @@ export function buildDealRoomMemoMarkdown(
   lines.push(``);
 
   lines.push(
-    `## 52-Pillar Diligence Scorecard`,
+    `## 53-Pillar Diligence Scorecard`,
     ``,
     `| Pillar | Status | Score | Weight | Pass | Warn | Fail | Summary |`,
     `| --- | :---: | ---: | ---: | ---: | ---: | ---: | --- |`,

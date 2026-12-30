@@ -294,7 +294,8 @@
         <button id="open-defense-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="defense-panel" title="Audit Defense, Aerospace &amp; Government Contracting Economics (Funded/Unfunded Backlog Bridge, Book-to-Bill, FFP/Cost-Plus/T&amp;M Mix, ASC 606 Cost-to-Cost EAC % Complete, Forward-Loss Reserves &amp; FCF Conversion)">Defense &amp; Aero</button>
         <button id="open-logistics-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="logistics-panel" title="Audit Maritime Shipping, Class I Rail, LTL Trucking &amp; Parcel Logistics Economics (TCE $/day, Vessel OPEX/day, Fleet Utilization, TEU Freight Rate, Bunker %, Operating Ratio &amp; RTM/CWT Yield)">Shipping &amp; Rail</button>
         <button id="open-payments-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="payments-panel" title="Audit Payments, FinTech, Card Networks &amp; Merchant Acquiring Economics (TPV/GPV, Gross-to-Net Interchange Waterfall, Gross &amp; Net Take Rate bps, Fraud/Chargeback VAMP Loss Rate, Active Merchant Rollforward &amp; Float Yield)">Payments &amp; FinTech</button>
-        <button id="open-dealroom-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="dealroom-panel" title="Run Unified 52-Pillar Institutional IC Deal-Room Diligence Suite &amp; Composite Score">IC Deal-Room Suite</button>
+        <button id="open-media-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="media-panel" title="Audit Media, Streaming, Gaming &amp; Digital Advertising Economics (Paid Subscriber Rollforward/Churn/ARM, Ad Impressions &times; eCPM, Clicks &times; CPC &amp; CTR, AdTech Take Rate, DAU/MAU Stickiness, ASC 926 Content Spend/Amort &amp; Gaming Bookings)">Media &amp; AdTech</button>
+        <button id="open-dealroom-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="dealroom-panel" title="Run Unified 53-Pillar Institutional IC Deal-Room Diligence Suite &amp; Composite Score">IC Deal-Room Suite</button>
         <button id="open-model-diff-btn" class="mini-btn" type="button" title="Compare Excel Model v1 vs v2 cell-by-cell & formula-by-formula">Excel v1 vs v2 Diff</button>
         <button id="rollover-btn" class="mini-btn hidden" type="button">Compare Prior Q3 (Rollover)</button>
         <select id="saved-recipes-select" class="mini-select hidden" title="Apply saved local Client Mapping Recipe">
@@ -1990,11 +1991,42 @@
       </div>
     </section>
 
-    <!-- v3.0.0 / v7.4.0: Unified 52-Pillar Institutional IC Deal-Room Diligence Suite Drawer -->
+    <!-- v7.5.0: Interactive Media, Streaming, Gaming & Digital Advertising Drawer -->
+    <section id="media-panel" class="panel media-panel hidden" role="region" aria-label="Media, Streaming, Gaming and Digital Advertising Economics Audit">
+      <div class="panel-head">
+        <div class="pane-controls">
+          <h2>Media, Streaming, Gaming &amp; AdTech Audit</h2>
+          <span id="media-summary" class="mono-sm" aria-live="polite"></span>
+        </div>
+        <div class="pane-controls">
+          <button id="media-export-xlsx-btn" class="mini-btn" type="button">Media .xlsx</button>
+          <button id="media-copy-md-btn" class="mini-btn" type="button">Copy Media Memo</button>
+          <button id="close-media-btn" class="mini-btn" type="button">Close</button>
+        </div>
+      </div>
+      <div id="media-summary-grid" class="covenants-grid"></div>
+      <div class="findings-table-wrap">
+        <table class="findings-table">
+          <thead>
+            <tr>
+              <th>ID</th>
+              <th>Check</th>
+              <th>Expected</th>
+              <th>Actual</th>
+              <th>Cells</th>
+              <th>Status</th>
+            </tr>
+          </thead>
+          <tbody id="media-checks-tbody"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- v3.0.0 / v7.5.0: Unified 53-Pillar Institutional IC Deal-Room Diligence Suite Drawer -->
     <section id="dealroom-panel" class="panel dealroom-panel hidden">
       <div class="panel-head">
         <div class="pane-controls">
-          <h2>Institutional IC Deal-Room Diligence Suite (52 Pillars)</h2>
+          <h2>Institutional IC Deal-Room Diligence Suite (53 Pillars)</h2>
           <span id="dealroom-summary" class="mono-sm" aria-live="polite"></span>
         </div>
         <div class="pane-controls">
@@ -2265,7 +2297,7 @@
   </div>
 
   <footer class="footer">
-    <div><strong>Crossfoot v7.4.0</strong> &mdash; Automated mathematical tie-out (not a GAAP audit opinion or attestation). 100% client-side verification (<code>CSP connect-src 'none'</code>).</div>
+    <div><strong>Crossfoot v7.5.0</strong> &mdash; Automated mathematical tie-out (not a GAAP audit opinion or attestation). 100% client-side verification (<code>CSP connect-src 'none'</code>).</div>
   </footer>
 
   <script type="module" src="./main.js"></script>
