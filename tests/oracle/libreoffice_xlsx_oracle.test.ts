@@ -1402,6 +1402,17 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
             ["BINOMR_V110_STOR", { formula: "=BINOM.DIST(6,12,0.35,TRUE)-BINOM.DIST(3,12,0.35,TRUE)" }],
             ["MIDUP_V110_STOR", { formula: '=UPPER(MID("PublicStorageREIT",7,7))' }],
             ["SUBST_V110_STOR", { formula: '=SUBSTITUTE("Cold-Storage 2025 vs 2025","2025","FY26")' }],
+            // v11.1.0 (1,240 CANONICAL FNS!! 1,230 -> 1,240/1,240 STRICTLY UNIQUE LIVE CALC ROWS!!): +10 Non-Duplicate Calc-24.2-native rows backing v11.1.0 LEGACY.{TO_TEXT,TO_PURE_NUMBER,TO_PERCENT,TO_DOLLARS,TO_DATE,ISBETWEEN,JOIN,SPLIT,FLATTEN,AVERAGE.WEIGHTED}!
+            ["TXT_V111_HIMP", { formula: '=TEXT(1234.5,"#,##0.0")' }],
+            ["VAL_V111_HIMP", { formula: '=VALUE("2450.75")' }],
+            ["VPCT_V111_HIMP", { formula: '=VALUE("12.5%")' }],
+            ["DLR_V111_HIMP", { formula: "=DOLLAR(199.5,2)" }],
+            ["DTVAL_V111_HIMP", { formula: '=DATEVALUE("2026-07-04")' }],
+            ["BETW_V111_HIMP", { formula: "=AND(25>=10,25<=50)" }],
+            ["JOIN_V111_HIMP", { formula: '=TEXTJOIN("|",TRUE,"HD","LOW","FND")' }],
+            ["SPLT_V111_HIMP", { formula: '=MID("HomeDepot-Pro",FIND("-","HomeDepot-Pro")+1,99)' }],
+            ["FLAT_V111_HIMP", { formula: "=COUNT(Data!C3:D5)" }],
+            ["WAVG_V111_HIMP", { formula: "=SUMPRODUCT(Data!C2:C4,Data!D2:D4)/SUM(Data!D2:D4)" }],
           ],
         },
       ]);
@@ -2779,6 +2790,17 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
         1229: 495 * Math.pow(0.35, 4) * Math.pow(0.65, 8) + 792 * Math.pow(0.35, 5) * Math.pow(0.65, 7) + 924 * Math.pow(0.35, 6) * Math.pow(0.65, 6), // BINOM.DIST(6,12,0.35,TRUE)-BINOM.DIST(3,12,0.35,TRUE) = P(4<=X<=6) (Calc-24.2-native equivalent of B!)
         1230: "STORAGE", // UPPER(MID("PublicStorageREIT", 7, 7))
         1231: "Cold-Storage FY26 vs FY26", // SUBSTITUTE("Cold-Storage 2025 vs 2025","2025","FY26")
+        // v11.1.0 (1,240 CANONICAL FNS!! 1,240/1,240 STRICTLY UNIQUE LIVE CALC ROWS!!)
+        1232: "1,234.5", // TEXT(1234.5, "#,##0.0")
+        1233: 2450.75, // VALUE("2450.75")
+        1234: 0.125, // VALUE("12.5%")
+        1235: "$199.50", // DOLLAR(199.5, 2)
+        1236: 46207, // DATEVALUE("2026-07-04")
+        1237: true, // AND(25>=10, 25<=50)
+        1238: "HD|LOW|FND", // TEXTJOIN("|", TRUE, "HD", "LOW", "FND")
+        1239: "Pro", // MID("HomeDepot-Pro", FIND("-", "HomeDepot-Pro")+1, 99)
+        1240: 6, // COUNT(Data!C3:D5)
+        1241: 5900 / 6, // SUMPRODUCT([1200,850,950], [2,3,1]) / SUM([2,3,1]) = 5900/6
       };
 
       const parsedLocal = await parseXlsxBytes(rawBytes, "local.xlsx");
@@ -2834,7 +2856,7 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
         expect(existsSync(loOutPath)).toBe(true);
         const parsedLo = await parseXlsxBytes(new Uint8Array(readFileSync(loOutPath)), "lo_recalc.xlsx");
         const modelSheet = parsedLo.sheets.find((s) => s.name === "Model")!;
-        // Verify EVERY SINGLE ONE of the 1230 oracle rows (B2..B1231) against REAL LibreOffice Calc!!
+        // Verify EVERY SINGLE ONE of the 1240 oracle rows (B2..B1241) against REAL LibreOffice Calc!!
         for (const rowStr of Object.keys(expectedByRow)) {
           const r = Number(rowStr);
           const cell = modelSheet.cells.get(`B${r}`)!;

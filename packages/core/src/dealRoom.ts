@@ -1,11 +1,11 @@
 /**
- * Crossfoot v11.0.0 — 88-Pillar Institutional M&A / QoE & Investment Committee (IC) Deal-Room Diligence Suite! (1,230 CANONICAL EXCEL FUNCTIONS!)
+ * Crossfoot v11.1.0 — 89-Pillar Institutional M&A / QoE & Investment Committee (IC) Deal-Room Diligence Suite! (1,240 CANONICAL EXCEL FUNCTIONS!)
  *
- * Orchestrates ALL 88 deterministic Crossfoot financial verification engines in a single zero-upload pass (weights sum = 100%: 12×2% + 76×1% = 100% EXACT!).
- *  1..12. Core GAAP/IFRS Accounting & Valuation Pillars (2% each × 12 = 24%)
- * 13..81. Institutional Accounting & Vertical Sector Pillars (1% each × 69 = 69%, incl. 36. DOT Form 41 / IATA Aviation through 80. Oilfield Services & Drilling and 81. Institutional Self-Storage, Cold-Storage & Specialty Infrastructure REITs!)
- * 82..88. Cross-Cutting Financial & Forensic Pillars (1% each × 7 = 7%: ASC 830 FX, SaaS ARR/NDR, Cap Table/ASC 260, Working Capital KPIs, Debt Covenants, Benford Forensics, Multi-Period Variance Bridge)
- * (Total weights = 12×2% + 76×1% = 100% EXACT!)
+ * Orchestrates ALL 89 deterministic Crossfoot financial verification engines in a single zero-upload pass (weights sum = 100%: 11×2% + 78×1% = 100% EXACT!).
+ *  1..11. Core GAAP/IFRS Accounting & Valuation Pillars (2% each × 11 = 22%)
+ * 12..82. Institutional Accounting & Vertical Sector Pillars (1% each × 71 = 71%, incl. 36. DOT Form 41 / IATA Aviation through 81. Institutional Self-Storage & Cold-Storage REITs and 82. Institutional Home Improvement, Building Materials Retail & Omnichannel Hardlines!)
+ * 83..89. Cross-Cutting Financial & Forensic Pillars (1% each × 7 = 7%: ASC 830 FX, SaaS ARR/NDR, Cap Table/ASC 260, Working Capital KPIs, Debt Covenants, Benford Forensics, Multi-Period Variance Bridge)
+ * (Total weights = 11×2% + 78×1% = 100% EXACT!)
  *
  * Produces:
  *  - Weighted Composite Institutional Diligence Score (`0..100`, Grade `A+..F`) scoring ONLY applicable pillars
@@ -113,6 +113,7 @@ import { runLifeAnnuityReinsuranceAudit, formatLifeAnnuityMoney, type LifeAnnuit
 import { runTimberForestryLumberAudit, formatTimberMoney, formatTimberAcres, type TimberForestryAuditReport } from "./timberForestryLumberAudit.ts";
 import { runOilfieldServicesDrillingAudit, formatOfsMoney, formatOfsCurrencySymbol, type OfsDrillingAuditReport } from "./oilfieldServicesDrillingAudit.ts";
 import { runSelfStorageColdStorageReitAudit, formatStorageMoney, formatStorageCurrencySymbol, type StorageReitAuditReport } from "./selfStorageColdStorageReitAudit.ts";
+import { runHomeImprovementHardlinesAudit, formatHomeImpMoney, formatHomeImpCurrencySymbol, type HomeImpAuditReport } from "./homeImprovementHardwareRetailAudit.ts";
 
 export type DiligencePillarId =
   | "EXCEL_AST"
@@ -196,6 +197,7 @@ export type DiligencePillarId =
   | "TIMBER_FORESTRY_REITS"
   | "OILFIELD_SERVICES_DRILLING"
   | "SELF_STORAGE_COLD_REITS"
+  | "HOME_IMPROVEMENT_HARDLINES"
   | "FX_TRANSLATION"
   | "SAAS_COHORT"
   | "CAP_TABLE"
@@ -330,6 +332,7 @@ export interface DealRoomDiligenceReport {
   timberForestryAudit?: TimberForestryAuditReport;
   ofsDrillingAudit?: OfsDrillingAuditReport;
   storageReitAudit?: StorageReitAuditReport;
+  homeImpAudit?: HomeImpAuditReport;
   fx?: FxTranslationAuditReport;
   saas?: SaasCohortAuditReport;
   capTable?: CapTableAuditReport;
@@ -1112,7 +1115,7 @@ export function runExecutiveDiligenceSuite(
     });
   }
 
-  // ── Pillar 12: ASC 326 / IFRS 9 CECL Allowance for Credit Losses & AR Aging Audit (Weight 5) ──
+  // ── Pillar 12: ASC 326 / IFRS 9 CECL Allowance for Credit Losses & AR Aging Audit (Weight 1 — rebalanced 2->1 for v11.1.0 89-pillar exact 100%) ──
   const ceclAudit = runCeclAudit(input, { materiality: safeMateriality });
   if (ceclAudit.overallStatus !== "INCOMPLETE") {
     for (const w of ceclAudit.warnings) addWarning(w);
@@ -1147,7 +1150,7 @@ export function runExecutiveDiligenceSuite(
       name: "ASC 326 / IFRS 9 CECL & AR Aging",
       status: ceclAudit.overallStatus,
       score: cScore,
-      weight: 2,
+      weight: 1,
       passCount: ceclAudit.passCount,
       warningCount: ceclAudit.warningCount,
       failCount: ceclAudit.failCount,
@@ -1180,7 +1183,7 @@ export function runExecutiveDiligenceSuite(
       name: "ASC 326 / IFRS 9 CECL & AR Aging",
       status: "NOT_APPLICABLE",
       score: null,
-      weight: 2,
+      weight: 1,
       passCount: 0,
       warningCount: 0,
       failCount: 0,
@@ -1188,7 +1191,7 @@ export function runExecutiveDiligenceSuite(
     });
   }
 
-  // ── Pillar 13: ASC 715 / IAS 19 Defined Benefit Pension & OPEB Plan Audit (Weight 1 — rebalanced 2->1 for v11.0.0 88-pillar exact 100%) ──
+  // ── Pillar 13: ASC 715 / IAS 19 Defined Benefit Pension & OPEB Plan Audit (Weight 1 — rebalanced 2->1 in v11.0.0; 89-pillar exact 100% in v11.1.0) ──
   const pensionAudit = runPensionAudit(input, { materiality: safeMateriality });
   if (pensionAudit.overallStatus !== "INCOMPLETE") {
     for (const w of pensionAudit.warnings) addWarning(w);
@@ -10679,7 +10682,219 @@ export function runExecutiveDiligenceSuite(
     });
   }
 
-  // ── Pillar 82: Multi-Currency ASC 830 FX & Constant-Currency Audit (Weight 1 — 12×2% + 76×1% = 100%) ──
+  // ── Pillar 82: Institutional Home Improvement, Building Materials Retail & Omnichannel Hardlines Audit (Weight 1 — 11×2% + 78×1% = 100% EXACT!) ──
+  const homeImpAudit = runHomeImprovementHardlinesAudit(
+    { xlsxModel: input.xlsxModel, pdfDoc: input.pdfModel, sourceName },
+    { materiality: safeMateriality },
+  );
+  if (homeImpAudit.overallStatus !== "INCOMPLETE") {
+    for (const w of homeImpAudit.warnings) addWarning(w);
+    const himpFails = homeImpAudit.checks.filter((c) => c.status === "FAIL");
+    const isCascadingHimpDerived = (c: (typeof homeImpAudit.checks)[number]): boolean => {
+      if (c.status !== "FAIL") return false;
+      const samePerFails = himpFails.filter((o) => o !== c && o.sheetName === c.sheetName && o.period === c.period);
+      const sched = homeImpAudit.schedule.find((s) => s.sheetName === c.sheetName && s.period === c.period);
+      if (!sched) return false;
+      const tightMoneyRel = (v: number) => Math.max(safeMateriality ?? 0, Math.abs(v) * 1e-4, 1e-3);
+      const tightCountRel = () => 0.5;
+      const tightSqftRel = (v: number) => Math.max(Math.abs(v) * 0.002, 0.5);
+      const pctCascTol = 0.15;
+
+      const revFail = samePerFails.find((o) => o.kind === "HIMP_REV_MIX_PROOF" && o.unit === "MONEY");
+      const gpFail = samePerFails.find((o) => o.kind === "HIMP_GROSS_MARGIN_PROOF" && o.unit === "MONEY");
+      const ebitFail = samePerFails.find((o) => o.kind === "HIMP_OPEX_EBIT_PROOF" && o.unit === "MONEY");
+      const ebitdaFail = samePerFails.find((o) => o.kind === "HIMP_EBITDA_BRIDGE_PROOF" && o.unit === "MONEY");
+      const invTurnsFail = samePerFails.find((o) => o.kind === "HIMP_INVENTORY_TURNS_PROOF" && o.unit === "RATIO");
+      const dioFail = samePerFails.find((o) => o.kind === "HIMP_INVENTORY_TURNS_PROOF" && o.unit === "DAYS");
+      const fcfFail = samePerFails.find((o) => o.kind === "HIMP_FCF_ROIC_PROOF" && o.unit === "MONEY");
+      const ndFail = samePerFails.find((o) => o.kind === "HIMP_NET_DEBT_PROOF");
+
+      // Strict seriesKey + seqStep - 1 carryforward cascade (NEVER mix dollar materiality into COUNT/SQFT!)
+      if (c.kind === "HIMP_STORE_CARRYFORWARD_PROOF") {
+        const prevSched = homeImpAudit.schedule.find(
+          (s) => s.sheetName === c.sheetName && s.seriesKey === sched.seriesKey && s.seqStep === sched.seqStep - 1,
+        );
+        if (prevSched) {
+          const prevRf = himpFails.find((o) => o.sheetName === c.sheetName && o.period === prevSched.period && o.kind === "HIMP_STORE_ROLLFORWARD_PROOF");
+          if (prevRf && typeof prevRf.expectedValue === "number" && typeof c.actualValue === "number") {
+            if (Math.abs(c.actualValue - prevRf.expectedValue) <= tightCountRel()) return true;
+          }
+        }
+      }
+      if (c.kind === "HIMP_SQFT_CARRYFORWARD_PROOF") {
+        const prevSched = homeImpAudit.schedule.find(
+          (s) => s.sheetName === c.sheetName && s.seriesKey === sched.seriesKey && s.seqStep === sched.seqStep - 1,
+        );
+        if (prevSched) {
+          const prevRf = himpFails.find((o) => o.sheetName === c.sheetName && o.period === prevSched.period && o.kind === "HIMP_SQFT_ROLLFORWARD_PROOF");
+          if (prevRf && typeof prevRf.expectedValue === "number" && typeof c.actualValue === "number") {
+            if (Math.abs(c.actualValue - prevRf.expectedValue) <= tightSqftRel(prevRf.expectedValue)) return true;
+          }
+        }
+      }
+
+      // Total Net Sales typo -> Pro Mix, Online Penetration, Txns*Ticket, Sales/SqFt, Sales/Store, GP, Margins
+      if (revFail && typeof revFail.expectedValue === "number" && revFail.expectedValue > 0 && typeof c.actualValue === "number") {
+        if (c.kind === "HIMP_REV_MIX_PROOF" && c.unit === "PCT" && sched.proSales !== undefined) {
+          if (Math.abs(c.actualValue - (sched.proSales / revFail.expectedValue) * 100) <= pctCascTol) return true;
+        }
+        if (c.kind === "HIMP_ONLINE_MIX_PROOF" && sched.onlineSales !== undefined) {
+          if (Math.abs(c.actualValue - (sched.onlineSales / revFail.expectedValue) * 100) <= pctCascTol) return true;
+        }
+        if (c.kind === "HIMP_COMP_DECOMP_PROOF" && c.unit === "MONEY" && typeof c.expectedValue === "number") {
+          if (Math.abs(c.expectedValue - revFail.expectedValue) <= tightMoneyRel(revFail.expectedValue)) return true;
+        }
+        if (c.kind === "HIMP_SALES_SQFT_PROOF" && c.unit === "PER_UNIT" && sched.sellingSqFt && sched.sellingSqFt > 0 && sched.annualizationFactor > 0) {
+          const avgArea =
+            sched.begSellingSqFt !== undefined && sched.endSellingSqFt !== undefined
+              ? (sched.begSellingSqFt + sched.endSellingSqFt) / 2
+              : sched.sellingSqFt;
+          const impSpsfEnd = (revFail.expectedValue * sched.annualizationFactor) / sched.sellingSqFt;
+          const impSpsfAvg = avgArea > 0 ? (revFail.expectedValue * sched.annualizationFactor) / avgArea : impSpsfEnd;
+          if (
+            Math.abs(c.actualValue - impSpsfEnd) <= Math.max(0.5, Math.abs(impSpsfEnd) * 0.005) ||
+            Math.abs(c.actualValue - impSpsfAvg) <= Math.max(0.5, Math.abs(impSpsfAvg) * 0.005)
+          ) {
+            return true;
+          }
+        }
+        if (c.kind === "HIMP_SALES_SQFT_PROOF" && c.unit === "MONEY" && sched.endStores && sched.endStores > 0 && sched.annualizationFactor > 0) {
+          const avgSt = sched.begStores !== undefined ? (sched.begStores + sched.endStores) / 2 : sched.endStores;
+          const impStAvg = (revFail.expectedValue * sched.annualizationFactor) / avgSt;
+          const impStEnd = (revFail.expectedValue * sched.annualizationFactor) / sched.endStores;
+          if (
+            Math.abs(c.actualValue - impStAvg) <= Math.max(Math.abs(impStAvg) * 0.005, 1.0) ||
+            Math.abs(c.actualValue - impStEnd) <= Math.max(Math.abs(impStEnd) * 0.005, 1.0)
+          ) {
+            return true;
+          }
+        }
+        if (c.kind === "HIMP_GROSS_MARGIN_PROOF" && c.unit === "MONEY" && sched.cogs !== undefined) {
+          const expGp = revFail.expectedValue - Math.abs(sched.cogs);
+          if (Math.abs(c.actualValue - expGp) <= tightMoneyRel(expGp)) return true;
+        }
+        if (c.kind === "HIMP_GROSS_MARGIN_PROOF" && c.unit === "PCT" && sched.grossProfit !== undefined) {
+          if (Math.abs(c.actualValue - (sched.grossProfit / revFail.expectedValue) * 100) <= pctCascTol) return true;
+        }
+        if (c.kind === "HIMP_OPEX_EBIT_PROOF" && c.unit === "PCT") {
+          if (c.title.includes("SG&A") && sched.sgaExpense !== undefined && Math.abs(c.actualValue - (Math.abs(sched.sgaExpense) / revFail.expectedValue) * 100) <= pctCascTol) return true;
+          if (c.title.includes("Operating") && sched.operatingIncome !== undefined && Math.abs(c.actualValue - (sched.operatingIncome / revFail.expectedValue) * 100) <= pctCascTol) return true;
+        }
+        if (c.kind === "HIMP_EBITDA_BRIDGE_PROOF" && c.unit === "PCT" && sched.adjEbitda !== undefined) {
+          if (Math.abs(c.actualValue - (sched.adjEbitda / revFail.expectedValue) * 100) <= pctCascTol) return true;
+        }
+      }
+      // Gross Profit typo -> Gross Margin % & EBIT Bridge
+      if (gpFail && typeof gpFail.expectedValue === "number" && typeof c.actualValue === "number") {
+        if (c.kind === "HIMP_GROSS_MARGIN_PROOF" && c.unit === "PCT" && sched.totalNetSales && sched.totalNetSales > 0) {
+          if (Math.abs(c.actualValue - (gpFail.expectedValue / sched.totalNetSales) * 100) <= pctCascTol) return true;
+        }
+        if (c.kind === "HIMP_OPEX_EBIT_PROOF" && c.unit === "MONEY" && sched.sgaExpense !== undefined) {
+          const e1 = gpFail.expectedValue - Math.abs(sched.sgaExpense) - Math.abs(sched.depreciationAmort ?? 0);
+          const e2 = gpFail.expectedValue - Math.abs(sched.sgaExpense);
+          if (Math.abs(c.actualValue - e1) <= tightMoneyRel(e1) || Math.abs(c.actualValue - e2) <= tightMoneyRel(e2)) return true;
+        }
+      }
+      // EBIT typo -> Operating Margin % & EBITDA Bridge
+      if (ebitFail && typeof ebitFail.expectedValue === "number" && typeof c.actualValue === "number") {
+        if (c.kind === "HIMP_OPEX_EBIT_PROOF" && c.unit === "PCT" && c.title.includes("Operating") && sched.totalNetSales && sched.totalNetSales > 0) {
+          if (Math.abs(c.actualValue - (ebitFail.expectedValue / sched.totalNetSales) * 100) <= pctCascTol) return true;
+        }
+        if (c.kind === "HIMP_EBITDA_BRIDGE_PROOF" && c.unit === "MONEY") {
+          const expEb = ebitFail.expectedValue + Math.abs(sched.depreciationAmort ?? 0) + (sched.ebitdaAdjustments ?? 0);
+          if (Math.abs(c.actualValue - expEb) <= tightMoneyRel(expEb)) return true;
+        }
+      }
+      // Adj EBITDA typo -> EBITDA Margin %, FCF Conversion %, Net Leverage
+      if (ebitdaFail && typeof ebitdaFail.expectedValue === "number" && ebitdaFail.expectedValue > 0 && typeof c.actualValue === "number") {
+        if (c.kind === "HIMP_EBITDA_BRIDGE_PROOF" && c.unit === "PCT" && sched.totalNetSales && sched.totalNetSales > 0) {
+          if (Math.abs(c.actualValue - (ebitdaFail.expectedValue / sched.totalNetSales) * 100) <= pctCascTol) return true;
+        }
+        if (c.kind === "HIMP_FCF_ROIC_PROOF" && c.unit === "PCT" && c.title.includes("FCF") && sched.freeCashFlow !== undefined) {
+          if (Math.abs(c.actualValue - (sched.freeCashFlow / ebitdaFail.expectedValue) * 100) <= pctCascTol) return true;
+        }
+        if (c.kind === "HIMP_LEVERAGE_PROOF" && sched.netDebt !== undefined && sched.annualizationFactor > 0) {
+          if (Math.abs(c.actualValue - sched.netDebt / (ebitdaFail.expectedValue * sched.annualizationFactor)) <= 0.08) return true;
+        }
+      }
+      // Inventory typo -> Inventory Turns & Net Working Capital (NWC) cascade
+      if (
+        c.kind === "HIMP_CCC_NWC_PROOF" &&
+        c.unit === "MONEY" &&
+        invTurnsFail &&
+        typeof invTurnsFail.actualValue === "number" &&
+        invTurnsFail.actualValue > 0 &&
+        sched.cogs !== undefined &&
+        sched.accountsReceivable !== undefined &&
+        sched.accountsPayable !== undefined &&
+        sched.annualizationFactor > 0 &&
+        typeof c.actualValue === "number"
+      ) {
+        const impliedTrueInv = (Math.abs(sched.cogs) * sched.annualizationFactor) / invTurnsFail.actualValue;
+        const impliedNwc = sched.accountsReceivable + impliedTrueInv - Math.abs(sched.accountsPayable);
+        if (Math.abs(c.actualValue - impliedNwc) <= Math.max(tightMoneyRel(impliedNwc), Math.abs(impliedTrueInv) * 0.01)) return true;
+      }
+      // Inventory Turns typo -> DIO & CCC
+      if (c.kind === "HIMP_INVENTORY_TURNS_PROOF" && c.unit === "DAYS" && invTurnsFail && typeof invTurnsFail.expectedValue === "number" && invTurnsFail.expectedValue > 0 && typeof c.actualValue === "number") {
+        if (Math.abs(c.actualValue - 365 / invTurnsFail.expectedValue) <= 0.6) return true;
+      }
+      if (c.kind === "HIMP_CCC_NWC_PROOF" && c.unit === "DAYS" && dioFail && typeof dioFail.expectedValue === "number" && sched.dsoDays !== undefined && sched.dpoDays !== undefined && typeof c.actualValue === "number") {
+        if (Math.abs(c.actualValue - (sched.dsoDays + dioFail.expectedValue - Math.abs(sched.dpoDays))) <= 0.6) return true;
+      }
+      // FCF typo -> FCF Conversion %
+      if (c.kind === "HIMP_FCF_ROIC_PROOF" && c.unit === "PCT" && c.title.includes("FCF") && fcfFail && typeof fcfFail.expectedValue === "number" && sched.adjEbitda && sched.adjEbitda > 0 && typeof c.actualValue === "number") {
+        if (Math.abs(c.actualValue - (fcfFail.expectedValue / sched.adjEbitda) * 100) <= pctCascTol) return true;
+      }
+      // Net Debt typo -> Net Leverage
+      if (c.kind === "HIMP_LEVERAGE_PROOF" && ndFail && typeof ndFail.expectedValue === "number" && sched.adjEbitda && sched.adjEbitda > 0 && sched.annualizationFactor > 0 && typeof c.actualValue === "number") {
+        if (Math.abs(c.actualValue - ndFail.expectedValue / (sched.adjEbitda * sched.annualizationFactor)) <= 0.08) return true;
+      }
+      return false;
+    };
+    const distinctHimpFails = himpFails.filter((c) => !isCascadingHimpDerived(c));
+    const himpScore = Math.max(0, Math.round(100 - distinctHimpFails.length * 25 - homeImpAudit.warningCount * 8));
+    const himpTags: string[] = [];
+    const hCcy = homeImpAudit.metrics.currency;
+    const hSym = formatHomeImpCurrencySymbol(hCcy);
+    if (homeImpAudit.metrics.latestTotalNetSales !== undefined) himpTags.push(`Sales ${formatHomeImpMoney(homeImpAudit.metrics.latestTotalNetSales, hCcy)}`);
+    if (homeImpAudit.metrics.latestCompSalesPct !== undefined) himpTags.push(`Comp ${homeImpAudit.metrics.latestCompSalesPct.toFixed(1)}%`);
+    if (homeImpAudit.metrics.latestAvgTicket !== undefined) himpTags.push(`Ticket ${hSym}${homeImpAudit.metrics.latestAvgTicket.toFixed(2)}`);
+    if (homeImpAudit.metrics.latestInventoryTurns !== undefined) himpTags.push(`Turns ${homeImpAudit.metrics.latestInventoryTurns.toFixed(2)}×`);
+    if (homeImpAudit.metrics.latestRoicPct !== undefined) himpTags.push(`ROIC ${homeImpAudit.metrics.latestRoicPct.toFixed(1)}%`);
+    pillars.push({
+      id: "HOME_IMPROVEMENT_HARDLINES",
+      name: "Home Improvement & Hardlines",
+      status: homeImpAudit.overallStatus,
+      score: himpScore,
+      weight: 1,
+      passCount: homeImpAudit.passCount,
+      warningCount: homeImpAudit.warningCount,
+      failCount: homeImpAudit.failCount,
+      headline: `${homeImpAudit.metrics.subsectorLabel} (${homeImpAudit.metrics.periodCount} periods${himpTags.length > 0 ? ` · ${himpTags.join(" · ")}` : ""}): ${homeImpAudit.passCount} Pass · ${homeImpAudit.warningCount} Warn · ${homeImpAudit.failCount} Fail`,
+    });
+    for (const c of homeImpAudit.checks) {
+      if (c.status === "FAIL") {
+        const isDerived = isCascadingHimpDerived(c);
+        pushFlag("HOME_IMPROVEMENT_HARDLINES", "Home Improvement & Hardlines", isDerived ? "HIGH" : "CRITICAL", "RED", c.title, c.detail, c.refs);
+      } else if (c.status === "WARNING") {
+        pushFlag("HOME_IMPROVEMENT_HARDLINES", "Home Improvement & Hardlines", "MEDIUM", "AMBER", c.title, c.detail, c.refs);
+      }
+    }
+  } else {
+    pillars.push({
+      id: "HOME_IMPROVEMENT_HARDLINES",
+      name: "Home Improvement & Hardlines",
+      status: "NOT_APPLICABLE",
+      score: null,
+      weight: 1,
+      passCount: 0,
+      warningCount: 0,
+      failCount: 0,
+      headline: "No Home Improvement, Pro/DIY Channel Mix, Comp Txn×Ticket, Sales/SqFt, Inventory Turns or Hardlines ROIC schedule detected.",
+    });
+  }
+
+  // ── Pillar 83: Multi-Currency ASC 830 FX & Constant-Currency Audit (Weight 1 — 11×2% + 78×1% = 100%) ──
   const fxMat =
     safeMateriality !== undefined
       ? safeMateriality
@@ -11141,6 +11356,7 @@ export function runExecutiveDiligenceSuite(
     timberForestryAudit,
     ofsDrillingAudit,
     storageReitAudit,
+    homeImpAudit,
     fx,
     saas,
     capTable,
@@ -11181,7 +11397,7 @@ export function buildDealRoomMemoMarkdown(
   lines.push(``);
 
   lines.push(
-    `## 88-Pillar Diligence Scorecard`,
+    `## 89-Pillar Diligence Scorecard`,
     ``,
     `| Pillar | Status | Score | Weight | Pass | Warn | Fail | Summary |`,
     `| --- | :---: | ---: | ---: | ---: | ---: | ---: | --- |`,

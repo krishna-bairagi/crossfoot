@@ -1107,7 +1107,8 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     "UPPER", "LOWER", "PROPER", "TRIM", "CLEAN", "LEN", "ABS", "SIGN", "SQRT", "EXP", "LN", "LOG10",
     "INT", "EVEN", "ODD", "SIN", "COS", "TAN", "ISEMAIL", "ISURL", "ISNUMBER", "ISTEXT", "ISBLANK",
     "ISERROR", "ISERR", "ISNA", "ISLOGICAL", "ISNONTEXT", "ISEVEN", "ISODD", "TO_TEXT", "TO_PERCENT",
-    "TO_DOLLARS", "TO_PURE_NUMBER", "TO_DATE", "NORMSDIST", "NORMSINV", "LEGACY.NORMSDIST", "LEGACY.NORMSINV",
+    "TO_DOLLARS", "TO_PURE_NUMBER", "TO_DATE", "LEGACY.TO_TEXT", "LEGACY.TO_PERCENT", "LEGACY.TO_DOLLARS",
+    "LEGACY.TO_PURE_NUMBER", "LEGACY.TO_DATE", "NORMSDIST", "NORMSINV", "LEGACY.NORMSDIST", "LEGACY.NORMSINV",
     "SQRTPI", "SQRTPI_ADD", "FACTDOUBLE", "FACTDOUBLE_ADD", "ERF", "ERF_ADD", "ERF.PRECISE", "ERFC", "ERFC_ADD", "ISODD_ADD", "ISEVEN_ADD",
     "BIN2DEC", "BIN2DEC_ADD", "HEX2DEC", "HEX2DEC_ADD", "OCT2DEC", "OCT2DEC_ADD",
     "DEC2BIN", "DEC2BIN_ADD", "DEC2HEX", "DEC2HEX_ADD", "DEC2OCT", "DEC2OCT_ADD",
@@ -15566,18 +15567,35 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       const aC = vals[3] ?? 0;
       return { status: "OK", value: aC * 16_777_216 + rC * 65_536 + gC * 256 + bC };
     }
-    case "TO_TEXT": {
+    case "TO_TEXT":
+    case "LEGACY.TO_TEXT": {
       if (args.length !== 1) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (fn === "LEGACY.TO_TEXT") {
+        if (args[0]!.kind === "empty_arg" || args[0]!.kind === "range" || resolveAstToRefNode(args[0]!, ctx)?.kind === "range") {
+          return { status: "ERROR", errorCode: "#VALUE!" };
+        }
+      }
       const r0 = evaluateAst(args[0]!, ctx);
       if (r0.status !== "OK") return r0;
+      if (r0.lambda) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (fn === "LEGACY.TO_TEXT" && r0.matrix) return { status: "ERROR", errorCode: "#VALUE!" };
       return { status: "OK", value: toExcelText(r0.value) };
     }
-    case "TO_PURE_NUMBER": {
-      // RT28-06: Strict currency/accounting/percent/EU-decimal/date parser (rejects bare "%", 0x/0b/0o radix literals, malformed grouping!)
+    case "TO_PURE_NUMBER":
+    case "LEGACY.TO_PURE_NUMBER": {
+      // RT28-06 + v11.1.0 + RT101-13: Strict currency/accounting/percent/EU-decimal/date parser (rejects bare "%", 0x/0b/0o radix literals, malformed grouping, non-finite & LAMBDA!)
       if (args.length !== 1) return { status: "ERROR", errorCode: "#VALUE!" };
+      const isLegPure = fn === "LEGACY.TO_PURE_NUMBER";
+      if (isLegPure) {
+        if (args[0]!.kind === "empty_arg" || args[0]!.kind === "range" || resolveAstToRefNode(args[0]!, ctx)?.kind === "range") {
+          return { status: "ERROR", errorCode: "#VALUE!" };
+        }
+      }
       const r0 = evaluateAst(args[0]!, ctx);
       if (r0.status !== "OK") return r0;
-      if (typeof r0.value === "number") return { status: "OK", value: r0.value };
+      if (r0.lambda) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (isLegPure && r0.matrix) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (typeof r0.value === "number") return Number.isFinite(r0.value) ? { status: "OK", value: r0.value } : { status: "ERROR", errorCode: "#NUM!" };
       if (typeof r0.value === "boolean") return { status: "OK", value: r0.value ? 1 : 0 };
       if (r0.value === null || r0.value === undefined) return { status: "OK", value: 0 };
       const raw = String(r0.value).trim();
@@ -15598,8 +15616,9 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
         seenSign = true;
         s = s.slice(1).trim();
       }
-      if (/^[$€£¥]/.test(s)) {
-        s = s.slice(1).trim();
+      const ccyPrefix = s.match(/^(?:US\$|CA\$|AU\$|C\$|A\$|CHF|EUR|GBP|CAD|AUD|[$€£¥])/i);
+      if (ccyPrefix) {
+        s = s.slice(ccyPrefix[0]!.length).trim();
         if (s.startsWith("-") || s.startsWith("+")) {
           if (seenSign || neg) return { status: "ERROR", errorCode: "#VALUE!" };
           if (s.startsWith("-")) neg = true;
@@ -15635,11 +15654,21 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     // --- v3.9.0: +10 Canonical Institutional & Google Sheets Coercion / Array / Predicate Functions (500 -> 510!) ---
     // TO_PERCENT, TO_DOLLARS, TO_DATE, ISBETWEEN, JOIN, SPLIT, FLATTEN, ARRAY_CONSTRAIN, REGEXMATCH, ISURL
     case "TO_PERCENT":
-    case "TO_DOLLARS": {
+    case "LEGACY.TO_PERCENT":
+    case "TO_DOLLARS":
+    case "LEGACY.TO_DOLLARS": {
       if (args.length !== 1) return { status: "ERROR", errorCode: "#VALUE!" };
+      const isLegToFmt = fn.startsWith("LEGACY.");
+      if (isLegToFmt) {
+        if (args[0]!.kind === "empty_arg" || args[0]!.kind === "range" || resolveAstToRefNode(args[0]!, ctx)?.kind === "range") {
+          return { status: "ERROR", errorCode: "#VALUE!" };
+        }
+      }
       const r0 = evaluateAst(args[0]!, ctx);
       if (r0.status !== "OK") return r0;
-      if (typeof r0.value === "number") return { status: "OK", value: r0.value };
+      if (r0.lambda) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (isLegToFmt && r0.matrix) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (typeof r0.value === "number") return Number.isFinite(r0.value) ? { status: "OK", value: r0.value } : { status: "ERROR", errorCode: "#NUM!" };
       if (typeof r0.value === "boolean") return { status: "OK", value: r0.value ? 1 : 0 };
       if (r0.value === null || r0.value === undefined) return { status: "OK", value: 0 };
       const raw = String(r0.value);
@@ -15658,8 +15687,9 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
         seenSign = true;
         s = s.slice(1).trim();
       }
-      if (/^[$€£¥]/.test(s)) {
-        s = s.slice(1).trim();
+      const ccyPrefixFmt = s.match(/^(?:US\$|CA\$|AU\$|C\$|A\$|CHF|EUR|GBP|CAD|AUD|[$€£¥])/i);
+      if (ccyPrefixFmt) {
+        s = s.slice(ccyPrefixFmt[0]!.length).trim();
         if (s.startsWith("-") || s.startsWith("+")) {
           if (seenSign || neg) return { status: "OK", value: raw };
           if (s.startsWith("-")) neg = true;
@@ -15686,11 +15716,22 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       }
       return { status: "OK", value: raw };
     }
-    case "TO_DATE": {
+    case "TO_DATE":
+    case "LEGACY.TO_DATE": {
       if (args.length !== 1) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (fn === "LEGACY.TO_DATE") {
+        if (args[0]!.kind === "empty_arg" || args[0]!.kind === "range" || resolveAstToRefNode(args[0]!, ctx)?.kind === "range") {
+          return { status: "ERROR", errorCode: "#VALUE!" };
+        }
+      }
       const r0 = evaluateAst(args[0]!, ctx);
       if (r0.status !== "OK") return r0;
-      if (typeof r0.value === "number") return Number.isFinite(r0.value) ? { status: "OK", value: r0.value } : { status: "ERROR", errorCode: "#NUM!" };
+      if (r0.lambda) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (fn === "LEGACY.TO_DATE" && r0.matrix) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (typeof r0.value === "number") {
+        if (!Number.isFinite(r0.value) || (fn === "LEGACY.TO_DATE" && r0.value < 0)) return { status: "ERROR", errorCode: "#NUM!" };
+        return { status: "OK", value: r0.value };
+      }
       if (typeof r0.value === "boolean") return { status: "OK", value: r0.value ? 1 : 0 };
       if (r0.value === null || r0.value === undefined) return { status: "OK", value: 0 };
       const raw = String(r0.value);
@@ -15699,18 +15740,28 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       if (dt !== null) return { status: "OK", value: dt };
       return { status: "OK", value: raw };
     }
-    case "ISBETWEEN": {
+    case "ISBETWEEN":
+    case "LEGACY.ISBETWEEN": {
       if (args.length < 3 || args.length > 5) return { status: "ERROR", errorCode: "#VALUE!" };
+      const isLegBet = fn === "LEGACY.ISBETWEEN";
+      if (isLegBet) {
+        if (args[0]!.kind === "empty_arg" || args[1]!.kind === "empty_arg" || args[2]!.kind === "empty_arg") return { status: "ERROR", errorCode: "#VALUE!" };
+        for (const a of args) {
+          if (a.kind === "range" || resolveAstToRefNode(a, ctx)?.kind === "range") return { status: "ERROR", errorCode: "#VALUE!" };
+        }
+      }
       const vR = evaluateAst(args[0]!, ctx);
       if (vR.status !== "OK") return vR;
       const loR = evaluateAst(args[1]!, ctx);
       if (loR.status !== "OK") return loR;
       const hiR = evaluateAst(args[2]!, ctx);
       if (hiR.status !== "OK") return hiR;
+      if (isLegBet && (vR.matrix || loR.matrix || hiR.matrix)) return { status: "ERROR", errorCode: "#VALUE!" };
       let loInc = true;
       if (args[3] && args[3].kind !== "empty_arg") {
         const r3 = evaluateAst(args[3]!, ctx);
         if (r3.status !== "OK") return r3;
+        if (isLegBet && (r3.matrix || r3.lambda)) return { status: "ERROR", errorCode: "#VALUE!" };
         const b = toExcelBoolFlag(r3.value);
         if (b === null) return { status: "ERROR", errorCode: "#VALUE!" };
         loInc = b;
@@ -15719,6 +15770,7 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       if (args[4] && args[4].kind !== "empty_arg") {
         const r4 = evaluateAst(args[4]!, ctx);
         if (r4.status !== "OK") return r4;
+        if (isLegBet && (r4.matrix || r4.lambda)) return { status: "ERROR", errorCode: "#VALUE!" };
         const b = toExcelBoolFlag(r4.value);
         if (b === null) return { status: "ERROR", errorCode: "#VALUE!" };
         hiInc = b;
@@ -15731,10 +15783,18 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       const cHi = excelCompareScalars(v, hi);
       return { status: "OK", value: (loInc ? cLo >= 0 : cLo > 0) && (hiInc ? cHi <= 0 : cHi < 0) };
     }
-    case "JOIN": {
+    case "JOIN":
+    case "LEGACY.JOIN": {
       if (args.length < 2) return { status: "ERROR", errorCode: "#VALUE!" };
+      const isLegJoin = fn === "LEGACY.JOIN";
+      if (isLegJoin) {
+        if (args.some((a) => a.kind === "empty_arg")) return { status: "ERROR", errorCode: "#VALUE!" };
+        if (args[0]!.kind === "range" || resolveAstToRefNode(args[0]!, ctx)?.kind === "range") return { status: "ERROR", errorCode: "#VALUE!" };
+      }
       const dR = evaluateAst(args[0]!, ctx);
       if (dR.status !== "OK") return dR;
+      if (dR.lambda) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (isLegJoin && (typeof dR.value === "boolean" || dR.matrix)) return { status: "ERROR", errorCode: "#VALUE!" };
       const delim = toExcelText(dR.value);
       const parts: string[] = [];
       let totalLen = 0;
@@ -15753,12 +15813,24 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       }
       return { status: "OK", value: parts.join(delim) };
     }
-    case "SPLIT": {
+    case "SPLIT":
+    case "LEGACY.SPLIT": {
       if (args.length < 2 || args.length > 4) return { status: "ERROR", errorCode: "#VALUE!" };
+      const isLegSplit = fn === "LEGACY.SPLIT";
+      if (isLegSplit) {
+        if (args[0]!.kind === "empty_arg" || args[1]!.kind === "empty_arg") return { status: "ERROR", errorCode: "#VALUE!" };
+        for (const a of args) {
+          if (a.kind === "range" || resolveAstToRefNode(a, ctx)?.kind === "range") return { status: "ERROR", errorCode: "#VALUE!" };
+        }
+      }
       const tR = evaluateAst(args[0]!, ctx);
       if (tR.status !== "OK") return tR;
       const dR = evaluateAst(args[1]!, ctx);
       if (dR.status !== "OK") return dR;
+      if (tR.lambda || dR.lambda) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (isLegSplit && (typeof tR.value === "boolean" || typeof dR.value === "boolean" || tR.matrix || dR.matrix)) {
+        return { status: "ERROR", errorCode: "#VALUE!" };
+      }
       const text = toExcelText(tR.value);
       const delim = toExcelText(dR.value);
       if (text.length === 0 || delim.length === 0) return { status: "ERROR", errorCode: "#VALUE!" };
@@ -15766,6 +15838,7 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       if (args[2] && args[2].kind !== "empty_arg") {
         const r2 = evaluateAst(args[2]!, ctx);
         if (r2.status !== "OK") return r2;
+        if (isLegSplit && (r2.matrix || r2.lambda)) return { status: "ERROR", errorCode: "#VALUE!" };
         const b = toExcelBoolFlag(r2.value);
         if (b === null) return { status: "ERROR", errorCode: "#VALUE!" };
         splitByEach = b;
@@ -15774,6 +15847,7 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       if (args[3] && args[3].kind !== "empty_arg") {
         const r3 = evaluateAst(args[3]!, ctx);
         if (r3.status !== "OK") return r3;
+        if (isLegSplit && (r3.matrix || r3.lambda)) return { status: "ERROR", errorCode: "#VALUE!" };
         const b = toExcelBoolFlag(r3.value);
         if (b === null) return { status: "ERROR", errorCode: "#VALUE!" };
         removeEmpty = b;
@@ -15800,8 +15874,10 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       if (parts.length > MAX_RANGE_CELLS) return { status: "UNSUPPORTED", reason: "SPLIT exceeds safety cell cap." };
       return { status: "OK", value: parts[0]!, matrix: [parts] };
     }
-    case "FLATTEN": {
+    case "FLATTEN":
+    case "LEGACY.FLATTEN": {
       if (args.length < 1) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (fn === "LEGACY.FLATTEN" && args.some((a) => a.kind === "empty_arg")) return { status: "ERROR", errorCode: "#VALUE!" };
       const out: EvalScalar[][] = [];
       const matrixErrors: Record<string, string> = {};
       for (let i = 0; i < args.length; i++) {
@@ -16155,9 +16231,11 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       }
       return { status: "OK", value: out[0]![0]!, matrix: out, matrixErrors: Object.keys(matrixErrors).length ? matrixErrors : undefined };
     }
-    case "AVERAGE.WEIGHTED": {
-      // RT31-10: Strict Google Sheets semantics — reject non-empty text & ANY negative weight, treat blank weight as 0 (#DIV/0! when sum=0)!
+    case "AVERAGE.WEIGHTED":
+    case "LEGACY.AVERAGE.WEIGHTED": {
+      // RT31-10 + v11.1.0: Strict Google Sheets semantics — reject non-empty text & ANY negative weight, treat blank weight as 0 (#DIV/0! when sum=0)!
       if (args.length < 2 || args.length % 2 !== 0) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (fn === "LEGACY.AVERAGE.WEIGHTED" && args.some((a) => a.kind === "empty_arg")) return { status: "ERROR", errorCode: "#VALUE!" };
       let weightedSum = 0;
       let totalWeight = 0;
       for (let i = 0; i < args.length; i += 2) {
@@ -16275,7 +16353,7 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       }
       if (typeof r0.value === "number") {
         // RT31-08: Inspect Excel date-formatted cells, date-producing AST calls, IF branches & DATE+/-n arithmetic!
-        const DATE_PRODUCING_FNS = new Set(["DATE", "DATEVALUE", "EDATE", "EDATE_ADD", "LEGACY.EDATE", "EOMONTH", "EOMONTH_ADD", "LEGACY.EOMONTH", "WORKDAY", "WORKDAY_ADD", "LEGACY.WORKDAY", "WORKDAY.INTL", "LEGACY.WORKDAY.INTL", "COUPNCD", "COUPNCD_ADD", "LEGACY.COUPNCD", "COUPPCD", "COUPPCD_ADD", "LEGACY.COUPPCD", "TODAY", "NOW", "TO_DATE"]);
+        const DATE_PRODUCING_FNS = new Set(["DATE", "DATEVALUE", "EDATE", "EDATE_ADD", "LEGACY.EDATE", "EOMONTH", "EOMONTH_ADD", "LEGACY.EOMONTH", "WORKDAY", "WORKDAY_ADD", "LEGACY.WORKDAY", "WORKDAY.INTL", "LEGACY.WORKDAY.INTL", "COUPNCD", "COUPNCD_ADD", "LEGACY.COUPNCD", "COUPPCD", "COUPPCD_ADD", "LEGACY.COUPPCD", "TODAY", "NOW", "TO_DATE", "LEGACY.TO_DATE"]);
         const isDateExpr = (n: ExprNode, depth = 0): boolean => {
           if (depth > 8) return false;
           if (n.kind === "call") {

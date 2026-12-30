@@ -179,6 +179,10 @@ import {
   formatStorageCurrencySymbol,
   formatStorageSubsectorLabel,
   renderSelfStorageColdStorageAuditMarkdown,
+  formatHomeImpMoney,
+  formatHomeImpCurrencySymbol,
+  formatHomeImpSubsectorLabel,
+  renderHomeImprovementAuditMarkdown,
   formatChemUnitMoney,
   buildSaasAuditMemoMarkdown,
   buildSignOffLedgerCsv,
@@ -288,6 +292,7 @@ import {
   runTimberForestryLumberAudit,
   runOilfieldServicesDrillingAudit,
   runSelfStorageColdStorageReitAudit,
+  runHomeImprovementHardlinesAudit,
   runSaasCohortAudit,
   runThreeStatementModelAudit,
   runValuationAudit,
@@ -388,6 +393,7 @@ import {
   type TimberForestryAuditReport,
   type OfsDrillingAuditReport,
   type StorageReitAuditReport,
+  type HomeImpAuditReport,
   type ReviewerSignOff,
   type RoundingMode,
   type SaasCohortAuditReport,
@@ -490,6 +496,7 @@ import {
   exportTimberForestryLumberAuditXlsx,
   exportOilfieldServicesDrillingAuditXlsx,
   exportSelfStorageColdStorageAuditXlsx,
+  exportHomeImprovementHardlinesAuditXlsx,
   exportSaasCohortAuditXlsx,
   exportSensitivityXlsx,
   exportSurgicalAuditedXlsx,
@@ -681,6 +688,7 @@ interface StudioState {
   timberReport: TimberForestryAuditReport | null;
   ofsReport: OfsDrillingAuditReport | null;
   storageReport: StorageReitAuditReport | null;
+  homeImpReport: HomeImpAuditReport | null;
   dealRoomReport: DealRoomDiligenceReport | null;
   activeExcelRiskKind: string | null;
   excelRiskCursor: number;
@@ -815,6 +823,7 @@ const state: StudioState = {
   timberReport: null,
   ofsReport: null,
   storageReport: null,
+  homeImpReport: null,
   dealRoomReport: null,
   activeExcelRiskKind: null,
   excelRiskCursor: 0,
@@ -2382,6 +2391,12 @@ function recomputeReportAndRender(): void {
     recomputeAndRenderStoragePanel();
   } else {
     state.storageReport = null;
+  }
+  const homeImpPanel = document.getElementById("homeimp-panel");
+  if (homeImpPanel && !homeImpPanel.classList.contains("hidden")) {
+    recomputeAndRenderHomeImpPanel();
+  } else {
+    state.homeImpReport = null;
   }
   const drPanel = document.getElementById("dealroom-panel");
   if (drPanel && !drPanel.classList.contains("hidden")) {
@@ -5198,6 +5213,7 @@ function wireEvents(): void {
   wireTimberPanelEvents();
   wireOfsPanelEvents();
   wireStoragePanelEvents();
+  wireHomeImpPanelEvents();
   wireDealRoomPanelEvents();
   wireManualSnipDrag();
 }
@@ -5294,6 +5310,7 @@ function resetSensitivityAndRiskUi(): void {
   state.timberReport = null;
   state.ofsReport = null;
   state.storageReport = null;
+  state.homeImpReport = null;
   state.dealRoomReport = null;
   lastSensWorkbookFileName = "";
   const sensPanel = document.getElementById("sensitivity-panel");
@@ -6462,6 +6479,26 @@ function resetSensitivityAndRiskUi(): void {
   if (storageGrid) clearChildren(storageGrid);
   const storageTbody = document.getElementById("storage-checks-tbody");
   if (storageTbody) clearChildren(storageTbody);
+  document.getElementById("homeimp-panel")?.classList.add("hidden");
+  document.getElementById("open-homeimp-btn")?.setAttribute("aria-expanded", "false");
+  const homeImpSummary = document.getElementById("homeimp-summary");
+  if (homeImpSummary) homeImpSummary.textContent = "";
+  const homeImpExpBtn = document.getElementById("homeimp-export-xlsx-btn") as HTMLButtonElement | null;
+  if (homeImpExpBtn) homeImpExpBtn.disabled = true;
+  const homeImpCopyBtn = document.getElementById("homeimp-copy-md-btn") as HTMLButtonElement | null;
+  homeImpCopyGen++;
+  if (homeImpCopyTimer) {
+    clearTimeout(homeImpCopyTimer);
+    homeImpCopyTimer = null;
+  }
+  if (homeImpCopyBtn) {
+    homeImpCopyBtn.disabled = true;
+    homeImpCopyBtn.textContent = "Copy Hardlines Memo";
+  }
+  const homeImpGrid = document.getElementById("homeimp-summary-grid");
+  if (homeImpGrid) clearChildren(homeImpGrid);
+  const homeImpTbody = document.getElementById("homeimp-checks-tbody");
+  if (homeImpTbody) clearChildren(homeImpTbody);
   const autoGrid = document.getElementById("auto-summary-grid");
   if (autoGrid) clearChildren(autoGrid);
   const autoTbody = document.getElementById("auto-checks-tbody");
@@ -8307,63 +8344,68 @@ function recomputeAndRenderDealRoomPanel(): void {
               ? "sev-pill sev-pill-GREEN"
               : "sev-pill";
       const card = el("div", cardCls);
-      if (p.id === "INFO_SERVICES_RATINGS" || p.id === "EXCHANGES_MARKET_INFRA" || p.id === "MEDTECH_DEVICES_DIAG" || p.id === "EPC_CONSTRUCTION_AGGREGATES" || p.id === "INSURANCE_BROKERS_MGA" || p.id === "AIRPORTS_TOLLROADS_INFRA" || p.id === "MINING_METALS_ROYALTIES" || p.id === "SPECIALTY_DISTRIBUTION_WHOLESALE" || p.id === "LIFE_ANNUITY_REINSURANCE" || p.id === "TIMBER_FORESTRY_REITS" || p.id === "OILFIELD_SERVICES_DRILLING" || p.id === "SELF_STORAGE_COLD_REITS") {
+      if (p.id === "INFO_SERVICES_RATINGS" || p.id === "EXCHANGES_MARKET_INFRA" || p.id === "MEDTECH_DEVICES_DIAG" || p.id === "EPC_CONSTRUCTION_AGGREGATES" || p.id === "INSURANCE_BROKERS_MGA" || p.id === "AIRPORTS_TOLLROADS_INFRA" || p.id === "MINING_METALS_ROYALTIES" || p.id === "SPECIALTY_DISTRIBUTION_WHOLESALE" || p.id === "LIFE_ANNUITY_REINSURANCE" || p.id === "TIMBER_FORESTRY_REITS" || p.id === "OILFIELD_SERVICES_DRILLING" || p.id === "SELF_STORAGE_COLD_REITS" || p.id === "HOME_IMPROVEMENT_HARDLINES") {
         card.setAttribute("role", "button");
         card.setAttribute("tabindex", "0");
         const openPillarPanel = () => {
           const panelId =
-            p.id === "SELF_STORAGE_COLD_REITS"
-              ? "storage-panel"
-              : p.id === "OILFIELD_SERVICES_DRILLING"
-                ? "ofs-panel"
-                : p.id === "TIMBER_FORESTRY_REITS"
-                  ? "timber-panel"
-                  : p.id === "LIFE_ANNUITY_REINSURANCE"
-                    ? "life-panel"
-                    : p.id === "SPECIALTY_DISTRIBUTION_WHOLESALE"
-                      ? "dist-panel"
-                      : p.id === "MINING_METALS_ROYALTIES"
-                        ? "mining-panel"
-                        : p.id === "AIRPORTS_TOLLROADS_INFRA"
-                          ? "infra-panel"
-                          : p.id === "INSURANCE_BROKERS_MGA"
-                            ? "broker-panel"
-                            : p.id === "EPC_CONSTRUCTION_AGGREGATES"
-                              ? "epc-panel"
-                              : p.id === "MEDTECH_DEVICES_DIAG"
-                                ? "medtech-panel"
-                                : p.id === "EXCHANGES_MARKET_INFRA"
-                                  ? "exchanges-panel"
-                                  : "infoservices-panel";
+            p.id === "HOME_IMPROVEMENT_HARDLINES"
+              ? "homeimp-panel"
+              : p.id === "SELF_STORAGE_COLD_REITS"
+                ? "storage-panel"
+                : p.id === "OILFIELD_SERVICES_DRILLING"
+                  ? "ofs-panel"
+                  : p.id === "TIMBER_FORESTRY_REITS"
+                    ? "timber-panel"
+                    : p.id === "LIFE_ANNUITY_REINSURANCE"
+                      ? "life-panel"
+                      : p.id === "SPECIALTY_DISTRIBUTION_WHOLESALE"
+                        ? "dist-panel"
+                        : p.id === "MINING_METALS_ROYALTIES"
+                          ? "mining-panel"
+                          : p.id === "AIRPORTS_TOLLROADS_INFRA"
+                            ? "infra-panel"
+                            : p.id === "INSURANCE_BROKERS_MGA"
+                              ? "broker-panel"
+                              : p.id === "EPC_CONSTRUCTION_AGGREGATES"
+                                ? "epc-panel"
+                                : p.id === "MEDTECH_DEVICES_DIAG"
+                                  ? "medtech-panel"
+                                  : p.id === "EXCHANGES_MARKET_INFRA"
+                                    ? "exchanges-panel"
+                                    : "infoservices-panel";
           const btnId =
-            p.id === "SELF_STORAGE_COLD_REITS"
-              ? "open-storage-btn"
-              : p.id === "OILFIELD_SERVICES_DRILLING"
-                ? "open-ofs-btn"
-                : p.id === "TIMBER_FORESTRY_REITS"
-                  ? "open-timber-btn"
-                  : p.id === "LIFE_ANNUITY_REINSURANCE"
-                    ? "open-life-btn"
-                    : p.id === "SPECIALTY_DISTRIBUTION_WHOLESALE"
-                      ? "open-dist-btn"
-                      : p.id === "MINING_METALS_ROYALTIES"
-                        ? "open-mining-btn"
-                        : p.id === "AIRPORTS_TOLLROADS_INFRA"
-                          ? "open-infra-btn"
-                          : p.id === "INSURANCE_BROKERS_MGA"
-                            ? "open-broker-btn"
-                            : p.id === "EPC_CONSTRUCTION_AGGREGATES"
-                              ? "open-epc-btn"
-                              : p.id === "MEDTECH_DEVICES_DIAG"
-                                ? "open-medtech-btn"
-                                : p.id === "EXCHANGES_MARKET_INFRA"
-                                  ? "open-exchanges-btn"
-                                  : "open-infoservices-btn";
+            p.id === "HOME_IMPROVEMENT_HARDLINES"
+              ? "open-homeimp-btn"
+              : p.id === "SELF_STORAGE_COLD_REITS"
+                ? "open-storage-btn"
+                : p.id === "OILFIELD_SERVICES_DRILLING"
+                  ? "open-ofs-btn"
+                  : p.id === "TIMBER_FORESTRY_REITS"
+                    ? "open-timber-btn"
+                    : p.id === "LIFE_ANNUITY_REINSURANCE"
+                      ? "open-life-btn"
+                      : p.id === "SPECIALTY_DISTRIBUTION_WHOLESALE"
+                        ? "open-dist-btn"
+                        : p.id === "MINING_METALS_ROYALTIES"
+                          ? "open-mining-btn"
+                          : p.id === "AIRPORTS_TOLLROADS_INFRA"
+                            ? "open-infra-btn"
+                            : p.id === "INSURANCE_BROKERS_MGA"
+                              ? "open-broker-btn"
+                              : p.id === "EPC_CONSTRUCTION_AGGREGATES"
+                                ? "open-epc-btn"
+                                : p.id === "MEDTECH_DEVICES_DIAG"
+                                  ? "open-medtech-btn"
+                                  : p.id === "EXCHANGES_MARKET_INFRA"
+                                    ? "open-exchanges-btn"
+                                    : "open-infoservices-btn";
           const panel = document.getElementById(panelId);
           if (panel) {
             panel.classList.remove("hidden");
             document.getElementById(btnId)?.setAttribute("aria-expanded", "true");
-            if (p.id === "SELF_STORAGE_COLD_REITS") recomputeAndRenderStoragePanel();
+            if (p.id === "HOME_IMPROVEMENT_HARDLINES") recomputeAndRenderHomeImpPanel();
+            else if (p.id === "SELF_STORAGE_COLD_REITS") recomputeAndRenderStoragePanel();
             else if (p.id === "OILFIELD_SERVICES_DRILLING") recomputeAndRenderOfsPanel();
             else if (p.id === "TIMBER_FORESTRY_REITS") recomputeAndRenderTimberPanel();
             else if (p.id === "LIFE_ANNUITY_REINSURANCE") recomputeAndRenderLifePanel();
@@ -28290,6 +28332,217 @@ function wireStoragePanelEvents(): void {
     } catch {
       if (gen === storageCopyGen) {
         showErrorBanner("Clipboard write blocked by browser — download Storage REIT .xlsx instead.");
+      }
+    }
+  });
+}
+
+let homeImpCopyTimer: ReturnType<typeof setTimeout> | null = null;
+let homeImpCopyGen = 0;
+
+function recomputeAndRenderHomeImpPanel(): void {
+  const summaryEl = document.getElementById("homeimp-summary");
+  const gridEl = document.getElementById("homeimp-summary-grid");
+  const tbody = document.getElementById("homeimp-checks-tbody");
+  const exportBtn = document.getElementById("homeimp-export-xlsx-btn") as HTMLButtonElement | null;
+  const copyBtn = document.getElementById("homeimp-copy-md-btn") as HTMLButtonElement | null;
+  if (!gridEl || !tbody) return;
+  clearChildren(gridEl);
+  clearChildren(tbody);
+  if (!state.xlsxModel && !state.pdfModel) {
+    state.homeImpReport = null;
+    if (summaryEl) summaryEl.textContent = "Upload an Excel/CSV or PDF Home Improvement, Building Materials Retail or Hardlines model to run audit.";
+    if (exportBtn) exportBtn.disabled = true;
+    if (copyBtn) copyBtn.disabled = true;
+    return;
+  }
+  const report = runHomeImprovementHardlinesAudit({
+    pdfDoc: state.pdfModel ?? undefined,
+    xlsxModel: state.xlsxModel ?? undefined,
+  });
+  state.homeImpReport = report;
+  const hasChecks = report.overallStatus !== "INCOMPLETE";
+  if (exportBtn) exportBtn.disabled = !hasChecks;
+  if (copyBtn) copyBtn.disabled = !hasChecks;
+
+  const m = report.metrics;
+  const hCcy = m.currency || "USD";
+  const hSym = formatHomeImpCurrencySymbol(hCcy);
+  const au = m.areaUnit ?? "sf";
+  const fmtVal = (
+    v: number | undefined,
+    unit: HomeImpAuditReport["checks"][number]["unit"],
+    ccy: string,
+    chkAreaUnit: "sf" | "sqm",
+  ): string => {
+    if (v === undefined || !Number.isFinite(v)) return "—";
+    if (unit === "PCT") return `${v.toFixed(2)}%`;
+    if (unit === "RATIO") return `${v.toFixed(2)}×`;
+    if (unit === "DAYS") return `${v.toFixed(1)} d`;
+    if (unit === "SQFT") return Math.abs(v) >= 1e6 ? `${(v / 1e6).toFixed(2)}M ${chkAreaUnit}` : `${Math.round(v).toLocaleString("en-US")} ${chkAreaUnit}`;
+    if (unit === "COUNT") return Number.isInteger(v) ? v.toLocaleString("en-US") : v.toLocaleString("en-US", { maximumFractionDigits: 2 });
+    if (unit === "PER_UNIT") return `${formatHomeImpCurrencySymbol(ccy)}${v.toFixed(2)}`;
+    return formatHomeImpMoney(v, ccy);
+  };
+
+  if (summaryEl) {
+    const warnSuffix = report.warnings.length > 0 ? ` · ${report.warnings.length} notice(s): ${report.warnings.join(" | ")}` : "";
+    summaryEl.textContent = hasChecks
+      ? `${report.overallStatus} · ${report.passCount} Pass · ${report.warningCount} Watch · ${report.failCount} Fail (${m.periodCount} periods)${warnSuffix}`
+      : "No Home Improvement, Pro/DIY Mix, Comp Txn×Ticket or Hardlines ROIC schedule detected.";
+  }
+
+  const cardStatus = (list: HomeImpAuditReport["checks"]): "PASS" | "WARNING" | "FAIL" =>
+    list.some((c) => c.status === "FAIL") ? "FAIL" : list.some((c) => c.status === "WARNING") ? "WARNING" : "PASS";
+
+  const addCard = (title: string, status: "PASS" | "WARNING" | "FAIL", lines: string[]) => {
+    const card = el("div", "covenant-card");
+    const head = el("div", "covenant-card-head");
+    head.appendChild(el("strong", "", title));
+    head.appendChild(
+      el(
+        "span",
+        `sev-badge ${status === "FAIL" ? "sev-red" : status === "WARNING" ? "sev-amber" : "sev-green"}`,
+        status === "FAIL" ? "FAIL" : status === "WARNING" ? "WATCH" : "PASS",
+      ),
+    );
+    card.appendChild(head);
+    for (const ln of lines) card.appendChild(el("div", "covenant-meta mono-sm", ln));
+    gridEl.appendChild(card);
+  };
+
+  const isStoreRoll = (c: HomeImpAuditReport["checks"][number]) =>
+    /STORE_ROLL|STORE_CARRY|SQFT_ROLL|SQFT_CARRY|SALES_SQFT/.test(c.kind) ||
+    ((c.kind === "HIMP_EVAL_ERROR" || c.kind === "HIMP_DOMAIN_PROOF") &&
+      /(?:beginning|opening|ending|closing|added|opened|closed)\s+(?:stores?|selling\s+sq|selling\s+area)|stores?\s+(?:opened|closed)|selling\s+sq/i.test(c.title));
+  const isSalesOps = (c: HomeImpAuditReport["checks"][number]) =>
+    !isStoreRoll(c) &&
+    (/REV_MIX|COMP_DECOMP|ONLINE_MIX|GROSS_MARGIN|OPEX_EBIT|EBITDA|WATCH_COMP|WATCH_GROSS/.test(c.kind) ||
+      ((c.kind === "HIMP_EVAL_ERROR" || c.kind === "HIMP_DOMAIN_PROOF") &&
+        /\b(?:sales|pro|diy|online|comp|comparable|ticket|transaction|transactions|gross|cogs|sg&a|operating|ebit|ebitda)\b/i.test(c.title)));
+
+  const opsChecks = report.checks.filter(isSalesOps);
+  const storeChecks = report.checks.filter(isStoreRoll);
+  const capChecks = report.checks.filter((c) => !isSalesOps(c) && !isStoreRoll(c));
+
+  if (opsChecks.length > 0 || m.latestTotalNetSales !== undefined || m.latestCompSalesPct !== undefined) {
+    addCard("Pro/DIY Mix, Comp Sales & Margins", cardStatus(opsChecks), [
+      `Net Sales / Comp Sales / Pro Mix: ${m.latestTotalNetSales !== undefined ? formatHomeImpMoney(m.latestTotalNetSales, hCcy) : "—"} · ${m.latestCompSalesPct !== undefined ? `${m.latestCompSalesPct.toFixed(1)}%` : "—"} · ${m.latestProMixPct !== undefined ? `${m.latestProMixPct.toFixed(1)}%` : "—"}`,
+      `Avg Ticket / GM / EBIT (${formatHomeImpSubsectorLabel(m.subsector)}): ${m.latestAvgTicket !== undefined ? `${hSym}${m.latestAvgTicket.toFixed(2)}` : "—"} · ${m.latestGrossMarginPct !== undefined ? `${m.latestGrossMarginPct.toFixed(1)}%` : "—"} · ${m.latestOperatingMarginPct !== undefined ? `${m.latestOperatingMarginPct.toFixed(1)}%` : "—"}`,
+    ]);
+  }
+  if (storeChecks.length > 0 || m.latestEndStores !== undefined || m.latestSalesPerSqFt !== undefined) {
+    addCard("Store Footprint & Retail Productivity", cardStatus(storeChecks), [
+      `Ending Stores / Online Pen: ${m.latestEndStores !== undefined ? Math.round(m.latestEndStores).toLocaleString("en-US") : "—"} · ${m.latestOnlinePenetrationPct !== undefined ? `${m.latestOnlinePenetrationPct.toFixed(1)}%` : "—"}`,
+      `Sales / Retail ${au.toUpperCase()}: ${m.latestSalesPerSqFt !== undefined ? `${hSym}${m.latestSalesPerSqFt.toFixed(2)}/${au}` : "—"}`,
+    ]);
+  }
+  if (capChecks.length > 0 || m.latestInventoryTurns !== undefined || m.latestRoicPct !== undefined || m.latestNetDebtToEbitda !== undefined) {
+    addCard("Inventory Turns, CCC, ROIC & Leverage", cardStatus(capChecks), [
+      `Inv Turns / CCC / FCF: ${m.latestInventoryTurns !== undefined ? `${m.latestInventoryTurns.toFixed(2)}×` : "—"} · ${m.latestCccDays !== undefined ? `${m.latestCccDays.toFixed(1)}d` : "—"} · ${m.latestFreeCashFlow !== undefined ? formatHomeImpMoney(m.latestFreeCashFlow, hCcy) : "—"}`,
+      `ROIC / Net Leverage: ${m.latestRoicPct !== undefined ? `${m.latestRoicPct.toFixed(1)}%` : "—"} · ${m.latestNetDebtToEbitda !== undefined ? `${m.latestNetDebtToEbitda.toFixed(2)}×` : "—"}`,
+    ]);
+  }
+
+  for (const c of report.checks) {
+    const tr = document.createElement("tr");
+    tr.appendChild(el("td", "mono-sm", c.id));
+    const chkTd = document.createElement("td");
+    chkTd.appendChild(el("div", "", c.title));
+    chkTd.appendChild(el("div", "covenant-meta", c.detail));
+    tr.appendChild(chkTd);
+    const chkCcy = c.currency || hCcy;
+    const chkAu = c.areaUnit ?? au;
+    tr.appendChild(el("td", "mono-sm", fmtVal(c.expectedValue, c.unit, chkCcy, chkAu)));
+    tr.appendChild(el("td", "mono-sm", fmtVal(c.actualValue, c.unit, chkCcy, chkAu)));
+    const cellsTd = document.createElement("td");
+    if (c.refs.length === 0) {
+      cellsTd.textContent = "—";
+    } else {
+      for (const r of c.refs) {
+        const btn = el("button", "cell-jump-btn mono-sm", `${r.sheet}!${r.address}`);
+        btn.type = "button";
+        btn.addEventListener("click", () => jumpToWorkbookCell(r.sheet, r.address));
+        cellsTd.appendChild(btn);
+      }
+    }
+    tr.appendChild(cellsTd);
+    const stTd = document.createElement("td");
+    stTd.appendChild(
+      el(
+        "span",
+        `sev-badge ${c.status === "FAIL" ? "sev-red" : c.status === "WARNING" ? "sev-amber" : "sev-green"}`,
+        c.status === "FAIL" ? "FAIL" : c.status === "WARNING" ? "WATCH" : "PASS",
+      ),
+    );
+    tr.appendChild(stTd);
+    tbody.appendChild(tr);
+  }
+}
+
+function wireHomeImpPanelEvents(): void {
+  const openBtn = document.getElementById("open-homeimp-btn");
+  const closeBtn = document.getElementById("close-homeimp-btn");
+  const panel = document.getElementById("homeimp-panel");
+  const exportXlsxBtn = document.getElementById("homeimp-export-xlsx-btn");
+  const copyMdBtn = document.getElementById("homeimp-copy-md-btn");
+  const closeHomeImpPanel = () => {
+    panel?.classList.add("hidden");
+    openBtn?.setAttribute("aria-expanded", "false");
+    homeImpCopyGen++;
+    if (homeImpCopyTimer) {
+      clearTimeout(homeImpCopyTimer);
+      homeImpCopyTimer = null;
+    }
+    if (copyMdBtn) copyMdBtn.textContent = "Copy Hardlines Memo";
+  };
+  openBtn?.addEventListener("click", () => {
+    if (!panel) return;
+    if (!panel.classList.contains("hidden")) {
+      closeHomeImpPanel();
+      return;
+    }
+    panel.classList.remove("hidden");
+    openBtn.setAttribute("aria-expanded", "true");
+    recomputeAndRenderHomeImpPanel();
+    panel.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  });
+  closeBtn?.addEventListener("click", closeHomeImpPanel);
+  exportXlsxBtn?.addEventListener("click", () => {
+    if (!state.homeImpReport) recomputeAndRenderHomeImpPanel();
+    if (!state.homeImpReport || state.homeImpReport.overallStatus === "INCOMPLETE") return;
+    try {
+      const bytes = exportHomeImprovementHardlinesAuditXlsx(state.homeImpReport, state.engagement);
+      const base = state.homeImpReport.sourceName.replace(/[^A-Za-z0-9._-]+/g, "_").slice(0, 48);
+      triggerDownload(
+        bytes,
+        `Crossfoot_HomeImp_${base}.xlsx`,
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      );
+    } catch (err) {
+      showErrorBanner(`Home Improvement .xlsx export failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  });
+  copyMdBtn?.addEventListener("click", async () => {
+    if (!state.homeImpReport) recomputeAndRenderHomeImpPanel();
+    if (!state.homeImpReport || state.homeImpReport.overallStatus === "INCOMPLETE") return;
+    const gen = ++homeImpCopyGen;
+    const md = renderHomeImprovementAuditMarkdown(state.homeImpReport, state.engagement)
+      .replace(/\r\n?/g, "\n")
+      .replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, "?");
+    try {
+      await navigator.clipboard.writeText(md);
+      if (gen !== homeImpCopyGen || panel?.classList.contains("hidden")) return;
+      copyMdBtn.textContent = "Copied Memo ✓";
+      if (homeImpCopyTimer) clearTimeout(homeImpCopyTimer);
+      homeImpCopyTimer = setTimeout(() => {
+        if (gen !== homeImpCopyGen) return;
+        copyMdBtn.textContent = "Copy Hardlines Memo";
+        homeImpCopyTimer = null;
+      }, 2000);
+    } catch {
+      if (gen === homeImpCopyGen) {
+        showErrorBanner("Clipboard write blocked by browser — download Home Imp .xlsx instead.");
       }
     }
   });
