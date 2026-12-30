@@ -1127,6 +1127,17 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
             ["CONCATENATE_V85_EDU", { formula: '=CONCATENATE("Edu","-","2027")' }],
             ["CLEAN_V85_EDU", { formula: '=CLEAN("Ed"&CHAR(10)&"Tech")' }],
             ["CODE_V85_EDU", { formula: '=CODE("E")' }],
+            // v8.6.0 (990 FNS -> 990/990 STRICTLY UNIQUE LIVE CALC ROWS!!): +10 Non-Duplicate Live LibreOffice Calc parity checks backing v8.6.0 LEGACY.* Character/Type/Info handlers!
+            ["CHAR_V86_CLD", { formula: '=CHAR(67)' }],
+            ["T_V86_CLD", { formula: '=T("CloudAI")' }],
+            ["N_V86_CLD", { formula: '=N(42.5)' }],
+            ["TYPE_V86_CLD", { formula: '=TYPE("Cyber")' }],
+            ["ISBLANK_V86_CLD", { formula: '=ISBLANK(Z999)' }],
+            ["ISERR_V86_CLD", { formula: '=ISERR(1/0)' }],
+            ["ISERROR_V86_CLD", { formula: '=ISERROR(0/0)' }],
+            ["ISLOGICAL_V86_CLD", { formula: '=ISLOGICAL(FALSE)' }],
+            ["ISNA_V86_CLD", { formula: '=ISNA(NA())' }],
+            ["ISNONTEXT_V86_CLD", { formula: '=ISNONTEXT(40)' }],
           ],
         },
       ]);
@@ -2212,6 +2223,17 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
         979: "Edu-2027", // CONCATENATE("Edu", "-", "2027")
         980: "EdTech", // CLEAN("Ed"&CHAR(10)&"Tech")
         981: 69, // CODE("E")
+        // v8.6.0 (990 FNS! 980 -> 990/990 STRICTLY UNIQUE LIVE CALC ROWS — standard Excel/Calc aliases sharing LEGACY.* implementation!)
+        982: "C", // CHAR(67)
+        983: "CloudAI", // T("CloudAI")
+        984: 42.5, // N(42.5)
+        985: 2, // TYPE("Cyber")
+        986: true, // ISBLANK(Z999)
+        987: true, // ISERR(1/0)
+        988: true, // ISERROR(0/0)
+        989: true, // ISLOGICAL(FALSE)
+        990: true, // ISNA(NA())
+        991: true, // ISNONTEXT(40)
       };
 
       const parsedLocal = await parseXlsxBytes(rawBytes, "local.xlsx");
@@ -2267,7 +2289,7 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
         expect(existsSync(loOutPath)).toBe(true);
         const parsedLo = await parseXlsxBytes(new Uint8Array(readFileSync(loOutPath)), "lo_recalc.xlsx");
         const modelSheet = parsedLo.sheets.find((s) => s.name === "Model")!;
-        // Verify EVERY SINGLE ONE of the 980 oracle rows (B2..B981) against REAL LibreOffice Calc!
+        // Verify EVERY SINGLE ONE of the 990 oracle rows (B2..B991) against REAL LibreOffice Calc!
         for (const rowStr of Object.keys(expectedByRow)) {
           const r = Number(rowStr);
           const cell = modelSheet.cells.get(`B${r}`)!;

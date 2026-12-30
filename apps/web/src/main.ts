@@ -104,6 +104,9 @@ import {
   buildEdtechEduAuditMemoMarkdown,
   formatEduMoney,
   formatEduUnitMoney,
+  buildCloudCyberAiAuditMemoMarkdown,
+  formatCloudMoney,
+  formatCloudUnitMoney,
   formatChemUnitMoney,
   buildSaasAuditMemoMarkdown,
   buildSignOffLedgerCsv,
@@ -188,6 +191,7 @@ import {
   runStaffingConsultingAudit,
   runWasteEnvAudit,
   runEdtechEduAudit,
+  runCloudCyberAiAudit,
   runSaasCohortAudit,
   runThreeStatementModelAudit,
   runValuationAudit,
@@ -263,6 +267,7 @@ import {
   type ProAuditReport,
   type WasteAuditReport,
   type EduAuditReport,
+  type CloudAuditReport,
   type ReviewerSignOff,
   type RoundingMode,
   type SaasCohortAuditReport,
@@ -340,6 +345,7 @@ import {
   exportStaffingConsultingAuditXlsx,
   exportWasteEnvAuditXlsx,
   exportEdtechEduAuditXlsx,
+  exportCloudCyberAiAuditXlsx,
   exportSaasCohortAuditXlsx,
   exportSensitivityXlsx,
   exportSurgicalAuditedXlsx,
@@ -506,6 +512,7 @@ interface StudioState {
   consultingReport: ProAuditReport | null;
   wasteReport: WasteAuditReport | null;
   edtechReport: EduAuditReport | null;
+  cloudReport: CloudAuditReport | null;
   dealRoomReport: DealRoomDiligenceReport | null;
   activeExcelRiskKind: string | null;
   excelRiskCursor: number;
@@ -615,6 +622,7 @@ const state: StudioState = {
   consultingReport: null,
   wasteReport: null,
   edtechReport: null,
+  cloudReport: null,
   dealRoomReport: null,
   activeExcelRiskKind: null,
   excelRiskCursor: 0,
@@ -2032,6 +2040,12 @@ function recomputeReportAndRender(): void {
     recomputeAndRenderEdtechPanel();
   } else {
     state.edtechReport = null;
+  }
+  const cloudPanel = document.getElementById("cloud-panel");
+  if (cloudPanel && !cloudPanel.classList.contains("hidden")) {
+    recomputeAndRenderCloudPanel();
+  } else {
+    state.cloudReport = null;
   }
   const drPanel = document.getElementById("dealroom-panel");
   if (drPanel && !drPanel.classList.contains("hidden")) {
@@ -4823,6 +4837,7 @@ function wireEvents(): void {
   wireConsultingPanelEvents();
   wireWastePanelEvents();
   wireEdtechPanelEvents();
+  wireCloudPanelEvents();
   wireDealRoomPanelEvents();
   wireManualSnipDrag();
 }
@@ -4894,6 +4909,7 @@ function resetSensitivityAndRiskUi(): void {
   state.consultingReport = null;
   state.wasteReport = null;
   state.edtechReport = null;
+  state.cloudReport = null;
   state.dealRoomReport = null;
   lastSensWorkbookFileName = "";
   const sensPanel = document.getElementById("sensitivity-panel");
@@ -5561,6 +5577,26 @@ function resetSensitivityAndRiskUi(): void {
   if (edtechGrid) clearChildren(edtechGrid);
   const edtechTbody = document.getElementById("edtech-checks-tbody");
   if (edtechTbody) clearChildren(edtechTbody);
+  document.getElementById("cloud-panel")?.classList.add("hidden");
+  document.getElementById("open-cloud-btn")?.setAttribute("aria-expanded", "false");
+  const cloudSummary = document.getElementById("cloud-summary");
+  if (cloudSummary) cloudSummary.textContent = "";
+  const cloudExpBtn = document.getElementById("cloud-export-xlsx-btn") as HTMLButtonElement | null;
+  if (cloudExpBtn) cloudExpBtn.disabled = true;
+  const cloudCopyBtn = document.getElementById("cloud-copy-md-btn") as HTMLButtonElement | null;
+  cloudCopyGen++;
+  if (cloudCopyTimer) {
+    clearTimeout(cloudCopyTimer);
+    cloudCopyTimer = null;
+  }
+  if (cloudCopyBtn) {
+    cloudCopyBtn.disabled = true;
+    cloudCopyBtn.textContent = "Copy Cloud Memo";
+  }
+  const cloudGrid = document.getElementById("cloud-summary-grid");
+  if (cloudGrid) clearChildren(cloudGrid);
+  const cloudTbody = document.getElementById("cloud-checks-tbody");
+  if (cloudTbody) clearChildren(cloudTbody);
   const autoGrid = document.getElementById("auto-summary-grid");
   if (autoGrid) clearChildren(autoGrid);
   const autoTbody = document.getElementById("auto-checks-tbody");
@@ -21149,6 +21185,300 @@ function wireEdtechPanelEvents(): void {
     } catch {
       if (gen === edtechCopyGen) {
         showErrorBanner("Clipboard write blocked by browser — download EdTech .xlsx instead.");
+      }
+    }
+  });
+}
+
+function recomputeAndRenderCloudPanel(): void {
+  if (!state.xlsxModel && !state.pdfModel) {
+    state.cloudReport = null;
+    return;
+  }
+  const materiality = state.materialityMicro > 0n ? Number(state.materialityMicro) / 1_000_000 : undefined;
+  const report = runCloudCyberAiAudit(
+    { pdfModel: state.pdfModel ?? undefined, xlsxModel: state.xlsxModel ?? undefined },
+    { materiality },
+  );
+  state.cloudReport = report;
+  renderCloudPanel(report);
+}
+
+function renderCloudPanel(report: CloudAuditReport): void {
+  const summaryEl = document.getElementById("cloud-summary");
+  const gridEl = document.getElementById("cloud-summary-grid");
+  const tbody = document.getElementById("cloud-checks-tbody");
+  const exportBtn = document.getElementById("cloud-export-xlsx-btn") as HTMLButtonElement | null;
+  const copyBtn = document.getElementById("cloud-copy-md-btn") as HTMLButtonElement | null;
+
+  const isIncomplete = report.overallStatus === "INCOMPLETE";
+  if (exportBtn) exportBtn.disabled = isIncomplete;
+  if (copyBtn) copyBtn.disabled = isIncomplete;
+
+  const m = report.metrics;
+  const mCcy = m.latestCurrency ?? report.currency;
+  const consCcy = m.latestConsumptionRevenueCurrency ?? mCcy;
+  const prCcy = m.latestPricePerCreditCurrency ?? mCcy;
+  const rpoCcy = m.latestEndRpoCurrency ?? mCcy;
+  if (summaryEl) {
+    const tags: string[] = [`${report.overallStatus} (${report.passCount} Pass · ${report.warningCount} Warn · ${report.failCount} Fail)`];
+    if (m.latestRuleOf40Pct !== undefined) tags.push(`R40 ${(m.latestRuleOf40Pct * 100).toFixed(1)}%`);
+    if (m.latestCrpoCoverage !== undefined) tags.push(`cRPO ${m.latestCrpoCoverage.toFixed(2)}x`);
+    if (m.latestGrossMarginPct !== undefined) tags.push(`GM ${(m.latestGrossMarginPct * 100).toFixed(1)}%`);
+    if (m.latestMultiModulePct !== undefined) tags.push(`MultiMod ${(m.latestMultiModulePct * 100).toFixed(1)}%`);
+    summaryEl.textContent = tags.join(" · ");
+  }
+
+  const fmtVal = (v: number | string, u: CloudAuditReport["checks"][number]["unit"], ccy: string): string => {
+    if (typeof v !== "number") return String(v);
+    if (u === "PERCENT") return `${(v * 100).toFixed(2)}%`;
+    if (u === "MULTIPLE") return `${v.toFixed(2)}x`;
+    if (u === "UNIT_MONEY") return formatCloudUnitMoney(v, ccy);
+    if (u === "COUNT") return Math.round(v).toLocaleString("en-US");
+    return formatCloudMoney(v, ccy);
+  };
+
+  if (gridEl) {
+    clearChildren(gridEl);
+    interface Card {
+      name: string;
+      status: "PASS" | "BREACH" | "AMBIGUOUS_ROUNDING";
+      badge: string;
+      lines: string[];
+    }
+    const cards: Card[] = [];
+
+    const isConsErr = (k: string) => /^CLD_ERR_(?:COMPUTE_CREDITS|PRICE_PER_CREDIT|CONSUMPTION_REV|PLATFORM_SUB_REV|PROF_SERV_REV|OTHER_CLOUD_REV|TOTAL_REV)$/.test(k);
+    const isRpoErr = (k: string) => /^CLD_ERR_(?:BEG_RPO|RPO_BOOKINGS|END_RPO|CRPO|CRPO_MIX_PCT|CRPO_COVERAGE|TOTAL_CUST|MULTI_MODULE_CUST|MULTI_MODULE_PCT)$/.test(k);
+    const isConsCcy = (c: CloudAuditReport["checks"][number]) =>
+      c.accountKey === "CLD_CURRENCY_MISMATCH" && /\b(?:Consumption Revenue|Cloud Revenue Mix Bridge)\b/i.test(c.label);
+    const isRpoCcy = (c: CloudAuditReport["checks"][number]) =>
+      c.accountKey === "CLD_CURRENCY_MISMATCH" && /\b(?:RPO|cRPO)\b/i.test(c.label);
+
+    const consChecks = report.checks.filter(
+      (c) =>
+        [
+          "CLD_CONSUMPTION_REV_PROOF",
+          "CLD_REV_MIX_PROOF",
+          "CLD_CREDITS_DOMAIN_ERR",
+          "CLD_PRICE_DOMAIN_ERR",
+          "CLD_CONS_REV_DOMAIN_ERR",
+          "CLD_REV_DOMAIN_ERR",
+        ].includes(c.accountKey) ||
+        isConsErr(c.accountKey) ||
+        isConsCcy(c),
+    );
+    if (consChecks.length > 0 || m.latestConsumptionRevenue !== undefined || m.latestPricePerCredit !== undefined) {
+      const hasFail = consChecks.some((c) => c.status === "FAIL");
+      const hasWarn = !hasFail && consChecks.some((c) => c.status === "WARNING");
+      cards.push({
+        name: "Metered Consumption & Revenue Mix",
+        status: hasFail ? "BREACH" : hasWarn ? "AMBIGUOUS_ROUNDING" : "PASS",
+        badge: hasFail ? "BREAK" : hasWarn ? "REVIEW" : "TIED",
+        lines: [
+          `Consumption Revenue: ${m.latestConsumptionRevenue !== undefined ? formatCloudMoney(m.latestConsumptionRevenue, consCcy) : "—"}`,
+          `Price per Credit / Unit: ${m.latestPricePerCredit !== undefined ? formatCloudUnitMoney(m.latestPricePerCredit, prCcy) : "—"}`,
+        ],
+      });
+    }
+
+    const rpoChecks = report.checks.filter(
+      (c) =>
+        [
+          "CLD_RPO_ROLLFORWARD_PROOF",
+          "CLD_RPO_CARRYFORWARD_PROOF",
+          "CLD_CRPO_MIX_PROOF",
+          "CLD_CRPO_COVERAGE_PROOF",
+          "CLD_MULTI_MODULE_PROOF",
+          "CLD_WATCH_THIN_CRPO_COVERAGE",
+          "CLD_WATCH_LOW_MULTI_MODULE",
+          "CLD_BEG_RPO_DOMAIN_ERR",
+          "CLD_END_RPO_DOMAIN_ERR",
+          "CLD_CRPO_DOMAIN_ERR",
+          "CLD_CRPO_EXCEEDS_RPO_ERR",
+          "CLD_CRPO_MIX_DOMAIN_ERR",
+          "CLD_CRPO_COV_DOMAIN_ERR",
+          "CLD_CUST_DOMAIN_ERR",
+          "CLD_MM_CUST_DOMAIN_ERR",
+          "CLD_MM_EXCEEDS_CUST_ERR",
+          "CLD_MM_PCT_DOMAIN_ERR",
+        ].includes(c.accountKey) ||
+        isRpoErr(c.accountKey) ||
+        isRpoCcy(c),
+    );
+    if (rpoChecks.length > 0 || m.latestEndRpo !== undefined || m.latestCrpoCoverage !== undefined || m.latestMultiModulePct !== undefined) {
+      const hasFail = rpoChecks.some((c) => c.status === "FAIL");
+      const hasWarn = !hasFail && rpoChecks.some((c) => c.status === "WARNING");
+      cards.push({
+        name: "RPO, cRPO Visibility & Multi-Module",
+        status: hasFail ? "BREACH" : hasWarn ? "AMBIGUOUS_ROUNDING" : "PASS",
+        badge: hasFail ? "BREAK" : hasWarn ? "REVIEW" : "TIED",
+        lines: [
+          `Ending RPO / cRPO Coverage: ${m.latestEndRpo !== undefined ? formatCloudMoney(m.latestEndRpo, rpoCcy) : "—"} / ${m.latestCrpoCoverage !== undefined ? `${m.latestCrpoCoverage.toFixed(2)}x` : "—"}`,
+          `Multi-Module Adoption: ${m.latestMultiModulePct !== undefined ? `${(m.latestMultiModulePct * 100).toFixed(1)}%` : "—"}`,
+        ],
+      });
+    }
+
+    const pnlChecks = report.checks.filter(
+      (c) =>
+        [
+          "CLD_HOSTING_INTENSITY_PROOF",
+          "CLD_GROSS_PROFIT_PROOF",
+          "CLD_GROSS_MARGIN_PROOF",
+          "CLD_FCF_PROOF",
+          "CLD_FCF_MARGIN_PROOF",
+          "CLD_RULE_OF_40_PROOF",
+          "CLD_WATCH_LOW_RULE_OF_40",
+          "CLD_WATCH_LOW_GROSS_MARGIN",
+          "CLD_WATCH_HIGH_HOSTING_COGS",
+          "CLD_HOSTING_PCT_DOMAIN_ERR",
+          "CLD_HOSTING_EXCEEDS_COGS_ERR",
+          "CLD_GM_DOMAIN_ERR",
+        ].includes(c.accountKey) ||
+        (c.accountKey === "CLD_CURRENCY_MISMATCH" && !isConsCcy(c) && !isRpoCcy(c)) ||
+        (c.accountKey.startsWith("CLD_ERR_") && !isConsErr(c.accountKey) && !isRpoErr(c.accountKey)),
+    );
+    if (pnlChecks.length > 0 || m.latestGrossMarginPct !== undefined || m.latestRuleOf40Pct !== undefined || m.latestHostingCogsPct !== undefined) {
+      const hasFail = pnlChecks.some((c) => c.status === "FAIL");
+      const hasWarn = !hasFail && pnlChecks.some((c) => c.status === "WARNING");
+      cards.push({
+        name: "GPU/Hosting COGS, Margins & Rule of 40",
+        status: hasFail ? "BREACH" : hasWarn ? "AMBIGUOUS_ROUNDING" : "PASS",
+        badge: hasFail ? "BREAK" : hasWarn ? "REVIEW" : "TIED",
+        lines: [
+          `Gross / Hosting COGS %: ${m.latestGrossMarginPct !== undefined ? `${(m.latestGrossMarginPct * 100).toFixed(1)}%` : "—"} / ${m.latestHostingCogsPct !== undefined ? `${(m.latestHostingCogsPct * 100).toFixed(1)}%` : "—"}`,
+          `FCF Margin / Rule of 40: ${m.latestFcfMarginPct !== undefined ? `${(m.latestFcfMarginPct * 100).toFixed(1)}%` : "—"} / ${m.latestRuleOf40Pct !== undefined ? `${(m.latestRuleOf40Pct * 100).toFixed(1)}%` : "—"}`,
+        ],
+      });
+    }
+
+    if (cards.length === 0) {
+      const emptyCard = el("div", "covenant-card");
+      emptyCard.appendChild(el("div", "covenant-title", "No Cloud Infrastructure, Cybersecurity or Consumption AI Schedule Detected"));
+      emptyCard.appendChild(
+        el(
+          "div",
+          "covenant-detail",
+          "Upload a workbook with Compute Credits × $/Credit, RPO/cRPO Rollforward & Coverage, Multi-Module Adoption %, Hosting/GPU Inference COGS, or Rule of 40.",
+        ),
+      );
+      gridEl.appendChild(emptyCard);
+    } else {
+      for (const card of cards) {
+        const div = el("div", `covenant-card covenant-${card.status}`);
+        const head = el("div", "covenant-head");
+        head.appendChild(el("span", "covenant-title", card.name));
+        head.appendChild(el("span", `covenant-badge covenant-badge-${card.status}`, card.badge));
+        div.appendChild(head);
+        for (const ln of card.lines) div.appendChild(el("div", "covenant-detail mono-sm", ln));
+        gridEl.appendChild(div);
+      }
+    }
+  }
+
+  if (tbody) {
+    clearChildren(tbody);
+    for (const c of report.checks) {
+      const tr = document.createElement("tr");
+      tr.appendChild(el("td", "mono-sm", c.id));
+      const titleTd = document.createElement("td");
+      titleTd.appendChild(el("div", "finding-title", c.label));
+      titleTd.appendChild(el("div", "finding-sub", c.detail));
+      tr.appendChild(titleTd);
+      tr.appendChild(el("td", "mono-sm", fmtVal(c.expected, c.unit, c.currency)));
+      tr.appendChild(el("td", "mono-sm", fmtVal(c.actual, c.unit, c.currency)));
+      const refsTd = el("td", "mono-sm");
+      if (c.refs.length === 0) {
+        refsTd.textContent = "—";
+      } else {
+        for (const ref of c.refs) {
+          const btn = el("button", "cell-jump-btn mono-sm", `${ref.sheet}!${ref.address}`);
+          btn.type = "button";
+          btn.addEventListener("click", () => {
+            jumpToWorkbookCell(ref.sheet, ref.address);
+          });
+          refsTd.appendChild(btn);
+        }
+      }
+      tr.appendChild(refsTd);
+      const pillTd = document.createElement("td");
+      const sevCls =
+        c.status === "FAIL" ? "sev-pill sev-pill-RED" : c.status === "WARNING" ? "sev-pill sev-pill-AMBER" : "sev-pill sev-pill-GREEN";
+      pillTd.appendChild(el("span", sevCls, c.status));
+      tr.appendChild(pillTd);
+      tbody.appendChild(tr);
+    }
+  }
+}
+
+let cloudCopyTimer: ReturnType<typeof setTimeout> | null = null;
+let cloudCopyGen = 0;
+
+function wireCloudPanelEvents(): void {
+  const openBtn = document.getElementById("open-cloud-btn");
+  const closeBtn = document.getElementById("close-cloud-btn");
+  const panel = document.getElementById("cloud-panel");
+  const exportXlsxBtn = document.getElementById("cloud-export-xlsx-btn");
+  const copyMdBtn = document.getElementById("cloud-copy-md-btn");
+
+  const closeCloudPanel = () => {
+    cloudCopyGen++;
+    panel?.classList.add("hidden");
+    openBtn?.setAttribute("aria-expanded", "false");
+    if (cloudCopyTimer) {
+      clearTimeout(cloudCopyTimer);
+      cloudCopyTimer = null;
+      if (copyMdBtn) copyMdBtn.textContent = "Copy Cloud Memo";
+    }
+  };
+  openBtn?.addEventListener("click", () => {
+    if (!panel || (!state.pdfModel && !state.xlsxModel)) return;
+    if (!panel.classList.contains("hidden")) {
+      closeCloudPanel();
+      return;
+    }
+    panel.classList.remove("hidden");
+    openBtn.setAttribute("aria-expanded", "true");
+    recomputeAndRenderCloudPanel();
+    panel.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  });
+  closeBtn?.addEventListener("click", closeCloudPanel);
+  exportXlsxBtn?.addEventListener("click", () => {
+    if (!state.cloudReport) recomputeAndRenderCloudPanel();
+    if (!state.cloudReport || state.cloudReport.overallStatus === "INCOMPLETE") return;
+    try {
+      const bytes = exportCloudCyberAiAuditXlsx(state.cloudReport, state.engagement);
+      const base = state.cloudReport.sourceName.replace(/[^A-Za-z0-9._-]+/g, "_").slice(0, 48);
+      triggerDownload(
+        bytes,
+        `Crossfoot_Cloud_${base}.xlsx`,
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      );
+    } catch (err) {
+      showErrorBanner(`Cloud .xlsx export failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  });
+  copyMdBtn?.addEventListener("click", async () => {
+    if (!state.cloudReport) recomputeAndRenderCloudPanel();
+    if (!state.cloudReport || state.cloudReport.overallStatus === "INCOMPLETE") return;
+    const gen = ++cloudCopyGen;
+    const md = buildCloudCyberAiAuditMemoMarkdown(state.cloudReport, state.engagement)
+      .replace(/\r\n?/g, "\n")
+      .replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, "?");
+    try {
+      await navigator.clipboard.writeText(md);
+      if (gen !== cloudCopyGen || panel?.classList.contains("hidden")) return;
+      copyMdBtn.textContent = "Copied Memo ✓";
+      if (cloudCopyTimer) clearTimeout(cloudCopyTimer);
+      cloudCopyTimer = setTimeout(() => {
+        if (gen !== cloudCopyGen) return;
+        copyMdBtn.textContent = "Copy Cloud Memo";
+        cloudCopyTimer = null;
+      }, 2000);
+    } catch {
+      if (gen === cloudCopyGen) {
+        showErrorBanner("Clipboard write blocked by browser — download Cloud .xlsx instead.");
       }
     }
   });

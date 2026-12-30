@@ -1,7 +1,7 @@
 /**
- * Crossfoot v8.5.0 — 63-Pillar Institutional M&A / QoE & Investment Committee (IC) Deal-Room Diligence Suite!
+ * Crossfoot v8.6.0 — 64-Pillar Institutional M&A / QoE & Investment Committee (IC) Deal-Room Diligence Suite!
  *
- * Orchestrates ALL 63 deterministic Crossfoot financial verification engines in a single zero-upload pass (weights sum = 100%: 37×2% + 26×1% = 100% EXACT!).
+ * Orchestrates ALL 64 deterministic Crossfoot financial verification engines in a single zero-upload pass (weights sum = 100%: 36×2% + 28×1% = 100% EXACT!).
  *  1. Excel Formula AST & Structural Integrity Audit (2%)
  *  2. 3-Statement Integrated Model Audit (2%)
  *  3. Institutional DCF, Enterprise Value Bridge & Multiples Valuation Audit (2%)
@@ -131,6 +131,7 @@ import { runSportsEntertainmentAudit, formatEntUnitMoney, type EntAuditReport } 
 import { runStaffingConsultingAudit, formatProUnitMoney, type ProAuditReport } from "./staffingConsultingAudit.ts";
 import { runWasteEnvAudit, formatWasteUnitMoney, type WasteAuditReport } from "./wasteEnvAudit.ts";
 import { runEdtechEduAudit, formatEduUnitMoney, type EduAuditReport } from "./edtechEduAudit.ts";
+import { runCloudCyberAiAudit, type CloudAuditReport } from "./cloudCyberAiAudit.ts";
 
 export type DiligencePillarId =
   | "EXCEL_AST"
@@ -189,6 +190,7 @@ export type DiligencePillarId =
   | "STAFFING_CONSULTING_PRO"
   | "WASTE_ENV_CIRCULAR"
   | "EDTECH_HIGHER_ED"
+  | "CLOUD_CYBER_AI"
   | "FX_TRANSLATION"
   | "SAAS_COHORT"
   | "CAP_TABLE"
@@ -298,6 +300,7 @@ export interface DealRoomDiligenceReport {
   consultingAudit?: ProAuditReport;
   wasteAudit?: WasteAuditReport;
   edtechAudit?: EduAuditReport;
+  cloudAudit?: CloudAuditReport;
   fx?: FxTranslationAuditReport;
   saas?: SaasCohortAuditReport;
   capTable?: CapTableAuditReport;
@@ -3935,7 +3938,7 @@ export function runExecutiveDiligenceSuite(
       name: "FCC / IFRS Telecom & Subscriber KPIs",
       status: telecomAudit.overallStatus,
       score: telScore,
-      weight: 2,
+      weight: 1,
       passCount: telecomAudit.passCount,
       warningCount: telecomAudit.warningCount,
       failCount: telecomAudit.failCount,
@@ -3963,7 +3966,7 @@ export function runExecutiveDiligenceSuite(
       name: "FCC / IFRS Telecom & Subscriber KPIs",
       status: "NOT_APPLICABLE",
       score: null,
-      weight: 2,
+      weight: 1,
       passCount: 0,
       warningCount: 0,
       failCount: 0,
@@ -5975,7 +5978,7 @@ export function runExecutiveDiligenceSuite(
     });
   }
 
-  // ── Pillar 56: Institutional EdTech, Higher Education, For-Profit Schools & Online Learning (Weight 1 — v8.5.0; 37×2% + 26×1% = 100%) ──
+  // ── Pillar 56: Institutional EdTech, Higher Education, For-Profit Schools & Online Learning (Weight 1 — v8.5.0) ──
   const edtechAudit = runEdtechEduAudit(input, { materiality: safeMateriality });
   if (edtechAudit.overallStatus !== "INCOMPLETE") {
     for (const w of edtechAudit.warnings) addWarning(w);
@@ -6111,7 +6114,133 @@ export function runExecutiveDiligenceSuite(
     });
   }
 
-  // ── Pillar 57: Multi-Currency ASC 830 FX & Constant-Currency Audit (Weight 1 — 37×2% + 26×1% = 100%) ──
+  // ── Pillar 57: Institutional Cybersecurity, Cloud Infrastructure (IaaS/PaaS) & Consumption-Metered AI Platforms (Weight 1 — v8.6.0; 36×2% + 28×1% = 100%) ──
+  const cloudAudit = runCloudCyberAiAudit(input, { materiality: safeMateriality });
+  if (cloudAudit.overallStatus !== "INCOMPLETE") {
+    for (const w of cloudAudit.warnings) addWarning(w);
+    const cldFails = cloudAudit.checks.filter((c) => c.status === "FAIL");
+    const cldSchedByKey = new Map(cloudAudit.schedule.map((s) => [`${s.sheet}|${s.period}`, s]));
+    const isCascadingCloudDerived = (c: (typeof cldFails)[number]): boolean => {
+      const sched = cldSchedByKey.get(`${c.sheet}|${c.period}`);
+      const consFail = cldFails.find(
+        (o) => o.sheet === c.sheet && o.period === c.period && o.accountKey === "CLD_CONSUMPTION_REV_PROOF" && typeof o.expected === "number" && typeof o.actual === "number",
+      );
+      if (c.accountKey === "CLD_REV_MIX_PROOF" && sched && typeof c.actual === "number" && typeof c.expected === "number") {
+        if (consFail) {
+          const adjSum = c.expected + ((consFail.expected as number) - (consFail.actual as number));
+          if (Math.abs(c.actual - adjSum) <= Math.max(sched.moneyTol, 0.005 * Math.abs(adjSum))) return true;
+        }
+      }
+      if (c.accountKey === "CLD_RPO_CARRYFORWARD_PROOF" && sched && typeof c.actual === "number") {
+        const rfFail = cldFails.find(
+          (o) => o.sheet === c.sheet && o.accountKey === "CLD_RPO_ROLLFORWARD_PROOF" && c.label.includes(`(${o.period} ->`),
+        );
+        if (rfFail && typeof rfFail.expected === "number") {
+          if (Math.abs(c.actual - rfFail.expected) <= Math.max(sched.moneyTol, 0.005 * Math.abs(rfFail.expected))) return true;
+        }
+      }
+      if (c.accountKey === "CLD_CRPO_MIX_PROOF" && sched && typeof c.actual === "number") {
+        const rfFail = cldFails.find((o) => o.sheet === c.sheet && o.period === c.period && o.accountKey === "CLD_RPO_ROLLFORWARD_PROOF");
+        if (rfFail && typeof rfFail.expected === "number" && rfFail.expected > 0 && sched.crpo !== undefined) {
+          if (Math.abs(c.actual - sched.crpo / rfFail.expected) <= 0.005) return true;
+        }
+      }
+      const mixFail = cldFails.find((o) => o.sheet === c.sheet && o.period === c.period && o.accountKey === "CLD_REV_MIX_PROOF");
+      const impRevCands: number[] = [];
+      if (mixFail && typeof mixFail.expected === "number" && mixFail.expected > 0) impRevCands.push(mixFail.expected);
+      if (consFail && typeof consFail.expected === "number" && typeof consFail.actual === "number" && sched) {
+        if (sched.totalRevenue !== undefined) {
+          const propRev = sched.totalRevenue + (consFail.expected - consFail.actual);
+          if (propRev > 0) impRevCands.push(propRev);
+        } else if (consFail.expected > 0) {
+          impRevCands.push(consFail.expected);
+        }
+      }
+      if (impRevCands.length > 0 && sched && typeof c.actual === "number") {
+        for (const impRev of impRevCands) {
+          if (c.accountKey === "CLD_RPO_ROLLFORWARD_PROOF" && sched.begRpo !== undefined && sched.rpoBookings !== undefined) {
+            const impEnd = sched.begRpo + sched.rpoBookings - impRev;
+            if (Math.abs(c.actual - impEnd) <= Math.max(sched.moneyTol, 0.005 * Math.abs(impEnd))) return true;
+          } else if (c.accountKey === "CLD_CRPO_COVERAGE_PROOF" && sched.crpo !== undefined) {
+            const impAnn = impRev * (12 / Math.max(1, sched.monthsInPeriod));
+            if (Math.abs(c.actual - sched.crpo / impAnn) <= 0.03) return true;
+          } else if (c.accountKey === "CLD_HOSTING_INTENSITY_PROOF" && sched.hostingGpuCogs !== undefined) {
+            if (Math.abs(c.actual - Math.abs(sched.hostingGpuCogs) / impRev) <= 0.005) return true;
+          } else if (c.accountKey === "CLD_GROSS_PROFIT_PROOF" && sched.costOfRevenue !== undefined) {
+            const impGp = impRev - Math.abs(sched.costOfRevenue);
+            if (Math.abs(c.actual - impGp) <= Math.max(sched.moneyTol, 0.005 * Math.abs(impGp))) return true;
+          } else if (c.accountKey === "CLD_GROSS_MARGIN_PROOF") {
+            if (sched.grossProfit !== undefined && Math.abs(c.actual - sched.grossProfit / impRev) <= 0.005) return true;
+            if (sched.costOfRevenue !== undefined && Math.abs(c.actual - (impRev - Math.abs(sched.costOfRevenue)) / impRev) <= 0.005) return true;
+          } else if (c.accountKey === "CLD_FCF_MARGIN_PROOF" && sched.fcf !== undefined) {
+            if (Math.abs(c.actual - sched.fcf / impRev) <= 0.005) return true;
+          } else if (c.accountKey === "CLD_RULE_OF_40_PROOF" && sched.revenueGrowthPct !== undefined) {
+            if (sched.fcf !== undefined && Math.abs(c.actual - (sched.revenueGrowthPct + sched.fcf / impRev)) <= 0.005) return true;
+            if (sched.operatingIncome !== undefined && Math.abs(c.actual - (sched.revenueGrowthPct + sched.operatingIncome / impRev)) <= 0.005) return true;
+          }
+        }
+      }
+      if (c.accountKey === "CLD_GROSS_MARGIN_PROOF") {
+        const gpFail = cldFails.find((o) => o.sheet === c.sheet && o.period === c.period && o.accountKey === "CLD_GROSS_PROFIT_PROOF");
+        if (gpFail && typeof gpFail.expected === "number" && sched?.totalRevenue && sched.totalRevenue > 0 && typeof c.actual === "number") {
+          if (Math.abs(c.actual - gpFail.expected / sched.totalRevenue) <= 0.005) return true;
+        }
+      }
+      const fcfFail = cldFails.find((o) => o.sheet === c.sheet && o.period === c.period && o.accountKey === "CLD_FCF_PROOF");
+      if (c.accountKey === "CLD_FCF_MARGIN_PROOF" && fcfFail && typeof fcfFail.expected === "number" && sched?.totalRevenue && sched.totalRevenue > 0 && typeof c.actual === "number") {
+        if (Math.abs(c.actual - fcfFail.expected / sched.totalRevenue) <= 0.005) return true;
+      }
+      if (c.accountKey === "CLD_RULE_OF_40_PROOF" && sched?.revenueGrowthPct !== undefined && typeof c.actual === "number") {
+        const fcfMFail = cldFails.find((o) => o.sheet === c.sheet && o.period === c.period && o.accountKey === "CLD_FCF_MARGIN_PROOF");
+        if (fcfMFail && typeof fcfMFail.expected === "number" && Math.abs(c.actual - (sched.revenueGrowthPct + fcfMFail.expected)) <= 0.005) return true;
+        if (fcfFail && typeof fcfFail.expected === "number" && sched.totalRevenue && sched.totalRevenue > 0) {
+          if (Math.abs(c.actual - (sched.revenueGrowthPct + fcfFail.expected / sched.totalRevenue)) <= 0.005) return true;
+        }
+      }
+      return false;
+    };
+    const cldIndepFails = cldFails.filter((c) => !isCascadingCloudDerived(c)).length;
+    const cldDerivedFails = cldFails.length - cldIndepFails;
+    const cldScore = Math.max(0, Math.round(100 - cldIndepFails * 25 - cldDerivedFails * 8 - cloudAudit.warningCount * 8));
+    const cldTags: string[] = [];
+    if (cloudAudit.metrics.latestRuleOf40Pct !== undefined) cldTags.push(`R40 ${(cloudAudit.metrics.latestRuleOf40Pct * 100).toFixed(1)}%`);
+    if (cloudAudit.metrics.latestCrpoCoverage !== undefined) cldTags.push(`cRPO ${cloudAudit.metrics.latestCrpoCoverage.toFixed(2)}x`);
+    if (cloudAudit.metrics.latestGrossMarginPct !== undefined) cldTags.push(`GM ${(cloudAudit.metrics.latestGrossMarginPct * 100).toFixed(1)}%`);
+    if (cloudAudit.metrics.latestMultiModulePct !== undefined) cldTags.push(`MultiMod ${(cloudAudit.metrics.latestMultiModulePct * 100).toFixed(1)}%`);
+    pillars.push({
+      id: "CLOUD_CYBER_AI",
+      name: "Cloud, Cyber & Consumption AI",
+      status: cloudAudit.overallStatus,
+      score: cldScore,
+      weight: 1,
+      passCount: cloudAudit.passCount,
+      warningCount: cloudAudit.warningCount,
+      failCount: cloudAudit.failCount,
+      headline: `${cloudAudit.metrics.standardLabel} (${cloudAudit.metrics.periodCount} periods${cldTags.length > 0 ? ` · ${cldTags.join(" · ")}` : ""}): ${cloudAudit.passCount} Pass · ${cloudAudit.warningCount} Warn · ${cloudAudit.failCount} Fail`,
+    });
+    for (const c of cloudAudit.checks) {
+      if (c.status === "FAIL") {
+        const isDerived = isCascadingCloudDerived(c);
+        pushFlag("CLOUD_CYBER_AI", "Cloud, Cyber & Consumption AI", isDerived ? "HIGH" : "CRITICAL", "RED", c.label, c.detail, c.refs);
+      } else if (c.status === "WARNING") {
+        pushFlag("CLOUD_CYBER_AI", "Cloud, Cyber & Consumption AI", "MEDIUM", "AMBER", c.label, c.detail, c.refs);
+      }
+    }
+  } else {
+    pillars.push({
+      id: "CLOUD_CYBER_AI",
+      name: "Cloud, Cyber & Consumption AI",
+      status: "NOT_APPLICABLE",
+      score: null,
+      weight: 1,
+      passCount: 0,
+      warningCount: 0,
+      failCount: 0,
+      headline: "No Cybersecurity, Cloud Infrastructure (IaaS/PaaS) or Consumption-Metered AI (Compute Credits, RPO/cRPO, Multi-Module, GPU Hosting COGS or Rule of 40) schedule detected.",
+    });
+  }
+
+  // ── Pillar 58: Multi-Currency ASC 830 FX & Constant-Currency Audit (Weight 1 — 36×2% + 28×1% = 100%) ──
   const fxMat =
     safeMateriality !== undefined
       ? safeMateriality
@@ -6548,6 +6677,7 @@ export function runExecutiveDiligenceSuite(
     consultingAudit,
     wasteAudit,
     edtechAudit,
+    cloudAudit,
     fx,
     saas,
     capTable,
@@ -6588,7 +6718,7 @@ export function buildDealRoomMemoMarkdown(
   lines.push(``);
 
   lines.push(
-    `## 63-Pillar Diligence Scorecard`,
+    `## 64-Pillar Diligence Scorecard`,
     ``,
     `| Pillar | Status | Score | Weight | Pass | Warn | Fail | Summary |`,
     `| --- | :---: | ---: | ---: | ---: | ---: | ---: | --- |`,

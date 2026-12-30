@@ -38,6 +38,8 @@ import {
   formatWasteUnitMoney,
   formatEduMoney,
   formatEduUnitMoney,
+  formatCloudMoney,
+  formatCloudUnitMoney,
   type BinderAuditReport,
   type CovenantComplianceReport,
   type CrossfootReport,
@@ -96,6 +98,7 @@ import {
   type ProAuditReport,
   type WasteAuditReport,
   type EduAuditReport,
+  type CloudAuditReport,
   type SaasCohortAuditReport,
   type EngagementMetadata,
   type ForensicAuditReport,
@@ -585,7 +588,7 @@ export function buildCleanXlsxBytes(sheets: SimpleSheetInput[]): Uint8Array {
 
   files["xl/styles.xml"] = TEXT_ENCODER.encode(`<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
-  <numFmts count="7">
+  <numFmts count="8">
     <numFmt numFmtId="164" formatCode="$#,##0;($#,##0);&quot;-&quot;"/>
     <numFmt numFmtId="165" formatCode="0.0%"/>
     <numFmt numFmtId="166" formatCode="0.00%"/>
@@ -593,6 +596,7 @@ export function buildCleanXlsxBytes(sheets: SimpleSheetInput[]): Uint8Array {
     <numFmt numFmtId="168" formatCode="$#,##0.0000;($#,##0.0000);&quot;-&quot;"/>
     <numFmt numFmtId="169" formatCode="$#,##0.00;($#,##0.00);&quot;-&quot;"/>
     <numFmt numFmtId="170" formatCode="#,##0;(#,##0);&quot;-&quot;"/>
+    <numFmt numFmtId="171" formatCode="#,##0.0000;(#,##0.0000);&quot;0.0000&quot;"/>
   </numFmts>
   <fonts count="2">
     <font><sz val="11"/><name val="Calibri"/></font>
@@ -604,7 +608,7 @@ export function buildCleanXlsxBytes(sheets: SimpleSheetInput[]): Uint8Array {
   </fills>
   <borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders>
   <cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>
-  <cellXfs count="9">
+  <cellXfs count="10">
     <xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>
     <xf numFmtId="164" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/>
     <xf numFmtId="165" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/>
@@ -614,6 +618,7 @@ export function buildCleanXlsxBytes(sheets: SimpleSheetInput[]): Uint8Array {
     <xf numFmtId="168" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/>
     <xf numFmtId="169" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/>
     <xf numFmtId="170" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/>
+    <xf numFmtId="171" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/>
   </cellXfs>
 </styleSheet>`);
 
@@ -9386,5 +9391,156 @@ export function exportEdtechEduAuditXlsx(
   return buildCleanXlsxBytes([
     { name: "_Crossfoot_Edu_Audit", rows: auditRows },
     { name: "_Crossfoot_Edu_Sched", rows: schedRows },
+  ]);
+}
+
+/**
+ * v8.6.0: Export Institutional Cybersecurity, Cloud Infrastructure (IaaS/PaaS) & Consumption-Metered AI Audit Workbook!
+ * Two-tab binary .xlsx with live `=COUNTIF` audit summary + 34-column institutional schedule + formula-injection neutralization.
+ */
+export function exportCloudCyberAiAuditXlsx(
+  report: CloudAuditReport,
+  engagement?: EngagementMetadata,
+): Uint8Array {
+  const clip = (s: string) => s.replace(/[\x00-\x08\x0b-\x0c\x0e-\x1f\x7f-\x9f]/g, " ").slice(0, 32000);
+  const safeText = (s: string) => {
+    const c = clip(s);
+    return /^[=+\-@\t\r\n]/.test(c) || /^[=+\-@]/.test(c.trimStart()) ? `'${c}` : c;
+  };
+  const fmtVal = (v: number | string, u: CloudAuditReport["checks"][number]["unit"], ccy: string): string => {
+    if (typeof v === "string") return safeText(v);
+    if (u === "PERCENT") return `${(v * 100).toFixed(2)}%`;
+    if (u === "MULTIPLE") return `${v.toFixed(2)}x`;
+    if (u === "COUNT") return Math.round(v).toLocaleString("en-US");
+    if (u === "UNIT_MONEY") return formatCloudUnitMoney(v, ccy);
+    return formatCloudMoney(v, ccy);
+  };
+
+  const checkRows: SimpleSheetInput["rows"] = report.checks.map((c) => [
+    c.id,
+    c.accountKey,
+    safeText(c.period ?? "—"),
+    safeText(c.label),
+    safeText(fmtVal(c.expected, c.unit, c.currency)),
+    safeText(fmtVal(c.actual, c.unit, c.currency)),
+    c.status,
+    safeText(c.refs.map((r) => `${r.sheet}!${r.address}`).join(", ") || "—"),
+    safeText(c.detail),
+  ]);
+
+  const metaRows: SimpleSheetInput["rows"] = [
+    ["Crossfoot Cybersecurity, Cloud Infrastructure & Consumption AI Audit Report", `v${CROSSFOOT_VERSION}`],
+    ["Platform / Client", safeText(engagement?.clientName ?? report.sourceName)],
+    ...(engagement?.engagementPeriod ? [["Engagement Period", safeText(engagement.engagementPeriod)]] : []),
+    ...(engagement?.preparedBy ? [["Prepared By", safeText(engagement.preparedBy)]] : []),
+    ...(engagement?.reviewer ? [["Reviewer", safeText(engagement.reviewer)]] : []),
+    ["Standard", report.metrics.standardLabel],
+    ["Overall Status", report.overallStatus],
+    ["Currency", safeText(report.currency)],
+  ];
+  const firstCheckRow = metaRows.length + 6;
+  const lastCheckRow = Math.max(firstCheckRow, firstCheckRow + checkRows.length - 1);
+
+  const auditRows: SimpleSheetInput["rows"] = [
+    ...metaRows,
+    ["Pass Checks", { formula: `=COUNTIF(G${firstCheckRow}:G${lastCheckRow},"PASS")`, value: report.passCount }],
+    ["Warning Checks", { formula: `=COUNTIF(G${firstCheckRow}:G${lastCheckRow},"WARNING")`, value: report.warningCount }],
+    ["Fail Checks", { formula: `=COUNTIF(G${firstCheckRow}:G${lastCheckRow},"FAIL")`, value: report.failCount }],
+    [],
+    ["ID", "AccountKey", "Period", "Check", "Expected", "Actual", "Status", "Cells", "Detail"],
+    ...checkRows,
+    ...(report.warnings.length > 0 ? [[], ["Warnings"], ...report.warnings.map((w) => [safeText(w)])] : []),
+  ];
+
+  const numCell = (v: number | undefined, ccy: string): SimpleCellInput | string =>
+    v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: ccy === "JPY" || ccy === "KRW" ? 8 : 5 } : "—";
+  const neutralDecCell = (v: number | undefined): SimpleCellInput | string =>
+    v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: 5 } : "—";
+  const intCell = (v: number | undefined): SimpleCellInput | string =>
+    v !== undefined && Number.isFinite(v) ? { value: Math.round(v), styleIdx: 8 } : "—";
+  const pctCell = (v: number | undefined): SimpleCellInput | string =>
+    v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: 4 } : "—";
+
+  const schedRows: SimpleSheetInput["rows"] = [
+    ["Crossfoot Cybersecurity, Cloud Infrastructure & Consumption AI Schedule", `v${CROSSFOOT_VERSION}`],
+    ["Source", safeText(report.sourceName)],
+    [],
+    [
+      "Sheet",
+      "Period",
+      "Currency",
+      "Months",
+      "Compute Credits",
+      "Price / Credit",
+      "Consumption Rev",
+      "Platform Sub Rev",
+      "Prof Services Rev",
+      "Other Cloud Rev",
+      "Total Revenue",
+      "Rev Growth %",
+      "Beg RPO",
+      "RPO Bookings",
+      "End RPO",
+      "cRPO",
+      "cRPO % of RPO",
+      "cRPO Coverage (x)",
+      "Total Customers",
+      "Multi-Module Cust",
+      "Multi-Module %",
+      "Hosting/GPU COGS",
+      "Hosting COGS %",
+      "Cost of Revenue",
+      "Gross Profit",
+      "Gross Margin %",
+      "Operating Income",
+      "Operating Margin %",
+      "OCF",
+      "CapEx",
+      "FCF",
+      "FCF Margin %",
+      "Rule of 40 %",
+      "Money Tol",
+    ],
+    ...report.schedule.map((s) => [
+      safeText(s.sheet),
+      safeText(s.period),
+      safeText(s.currency),
+      intCell(s.monthsInPeriod),
+      intCell(s.computeCredits),
+      s.pricePerCredit !== undefined && Number.isFinite(s.pricePerCredit) ? { value: s.pricePerCredit, styleIdx: 9 } : "—",
+      numCell(s.consumptionRevenue, s.currency),
+      numCell(s.platformSubRevenue, s.currency),
+      numCell(s.profServicesRevenue, s.currency),
+      numCell(s.otherCloudRevenue, s.currency),
+      numCell(s.totalRevenue, s.currency),
+      pctCell(s.revenueGrowthPct),
+      numCell(s.begRpo, s.currency),
+      numCell(s.rpoBookings, s.currency),
+      numCell(s.endRpo, s.currency),
+      numCell(s.crpo, s.currency),
+      pctCell(s.crpoMixPct),
+      neutralDecCell(s.crpoCoverage),
+      intCell(s.totalCustomers),
+      intCell(s.multiModuleCustomers),
+      pctCell(s.multiModulePct),
+      numCell(s.hostingGpuCogs, s.currency),
+      pctCell(s.hostingCogsPct),
+      numCell(s.costOfRevenue, s.currency),
+      numCell(s.grossProfit, s.currency),
+      pctCell(s.grossMarginPct),
+      numCell(s.operatingIncome, s.currency),
+      pctCell(s.operatingMarginPct),
+      numCell(s.ocf, s.currency),
+      numCell(s.capex, s.currency),
+      numCell(s.fcf, s.currency),
+      pctCell(s.fcfMarginPct),
+      pctCell(s.ruleOf40Pct),
+      neutralDecCell(s.moneyTol),
+    ]),
+  ];
+
+  return buildCleanXlsxBytes([
+    { name: "_Crossfoot_Cloud_Audit", rows: auditRows },
+    { name: "_Crossfoot_Cloud_Sched", rows: schedRows },
   ]);
 }

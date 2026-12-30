@@ -305,7 +305,8 @@
         <button id="open-consulting-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="consulting-panel" title="Audit Professional Services, IT Consulting, Management Advisory &amp; Staffing Economics (Billable Hours, Utilization %, Realized Bill Rate, Bill-to-Pay Spread &amp; GM %, Headcount Rollforward &amp; Attrition %, Book-to-Bill, Backlog Coverage &amp; Rev/FTE)">Consulting &amp; Staffing</button>
         <button id="open-waste-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="waste-panel" title="Audit Waste Management, Environmental Services, Landfills &amp; Circular Recycling Economics (Core Price + Volume Organic Bridge, Landfill Tipping Fees &amp; Remaining Airspace Life, Collection Route Productivity, Recycling Commodity Revenue, Waste Internalization %, Closure/Post-Closure ARO Rollforward &amp; FCF Conversion)">Waste &amp; Recycling</button>
         <button id="open-edtech-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="edtech-panel" title="Audit EdTech, Higher Education, For-Profit Schools &amp; Online Learning Platforms Economics (DAU/MAU Stickiness, Paid Conversion, ARPU &times; Paid Subscribers, Student Enrollment Rollforward &amp; Persistence %, Revenue/Student, Instructor Rev Share %, US DoE 90/10 Title IV Aid Share &amp; S&amp;M Intensity)">EdTech &amp; Higher-Ed</button>
-        <button id="open-dealroom-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="dealroom-panel" title="Run Unified 63-Pillar Institutional IC Deal-Room Diligence Suite &amp; Composite Score">IC Deal-Room Suite</button>
+        <button id="open-cloud-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="cloud-panel" title="Audit Cybersecurity, Cloud Infrastructure (IaaS/PaaS) &amp; Consumption-Metered AI Platforms Economics (Compute Credits &times; $/Credit, RPO Rollforward &amp; cRPO Coverage, Multi-Module Adoption %, Cloud Hosting/GPU Inference COGS %, Gross Margin, FCF Margin &amp; Rule of 40)">Cloud, Cyber &amp; AI</button>
+        <button id="open-dealroom-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="dealroom-panel" title="Run Unified 64-Pillar Institutional IC Deal-Room Diligence Suite &amp; Composite Score">IC Deal-Room Suite</button>
         <button id="open-model-diff-btn" class="mini-btn" type="button" title="Compare Excel Model v1 vs v2 cell-by-cell & formula-by-formula">Excel v1 vs v2 Diff</button>
         <button id="rollover-btn" class="mini-btn hidden" type="button">Compare Prior Q3 (Rollover)</button>
         <select id="saved-recipes-select" class="mini-select hidden" title="Apply saved local Client Mapping Recipe">
@@ -2342,11 +2343,42 @@
       </div>
     </section>
 
-    <!-- v3.0.0 / v8.5.0: Unified 63-Pillar Institutional IC Deal-Room Diligence Suite Drawer -->
+    <!-- v8.6.0: Interactive Cybersecurity, Cloud Infrastructure (IaaS/PaaS) & Consumption-Metered AI Audit Drawer -->
+    <section id="cloud-panel" class="panel cloud-panel hidden" role="region" aria-label="Cybersecurity, Cloud Infrastructure and Consumption AI Audit">
+      <div class="panel-head">
+        <div class="pane-controls">
+          <h2>Cybersecurity, Cloud Infra &amp; Consumption AI Audit</h2>
+          <span id="cloud-summary" class="mono-sm" aria-live="polite"></span>
+        </div>
+        <div class="pane-controls">
+          <button id="cloud-export-xlsx-btn" class="mini-btn" type="button">Cloud .xlsx</button>
+          <button id="cloud-copy-md-btn" class="mini-btn" type="button">Copy Cloud Memo</button>
+          <button id="close-cloud-btn" class="mini-btn" type="button">Close</button>
+        </div>
+      </div>
+      <div id="cloud-summary-grid" class="covenants-grid"></div>
+      <div class="findings-table-wrap">
+        <table class="findings-table">
+          <thead>
+            <tr>
+              <th>ID</th>
+              <th>Check</th>
+              <th>Expected</th>
+              <th>Actual</th>
+              <th>Cells</th>
+              <th>Status</th>
+            </tr>
+          </thead>
+          <tbody id="cloud-checks-tbody"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- v3.0.0 / v8.6.0: Unified 64-Pillar Institutional IC Deal-Room Diligence Suite Drawer -->
     <section id="dealroom-panel" class="panel dealroom-panel hidden">
       <div class="panel-head">
         <div class="pane-controls">
-          <h2>Institutional IC Deal-Room Diligence Suite (63 Pillars)</h2>
+          <h2>Institutional IC Deal-Room Diligence Suite (64 Pillars)</h2>
           <span id="dealroom-summary" class="mono-sm" aria-live="polite"></span>
         </div>
         <div class="pane-controls">
@@ -2617,7 +2649,7 @@
   </div>
 
   <footer class="footer">
-    <div><strong>Crossfoot v8.5.0</strong> &mdash; Automated mathematical tie-out (not a GAAP audit opinion or attestation). 100% client-side verification (<code>CSP connect-src 'none'</code>).</div>
+    <div><strong>Crossfoot v8.6.0</strong> &mdash; Automated mathematical tie-out (not a GAAP audit opinion or attestation). 100% client-side verification (<code>CSP connect-src 'none'</code>).</div>
   </footer>
 
   <script type="module" src="./main.js"></script>

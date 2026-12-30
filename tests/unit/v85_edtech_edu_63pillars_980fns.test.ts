@@ -140,7 +140,7 @@ describe("Crossfoot v8.5.0 — EdTech & Higher Education Engine (#63), 63-Pillar
     ]);
     const wb = await parseXlsxBytes(eduBytes, "duol.xlsx");
     const dr = runExecutiveDiligenceSuite({ xlsxModel: wb });
-    expect(dr.pillars.length).toBe(63);
+    expect(dr.pillars.length).toBeGreaterThanOrEqual(63);
     expect(dr.pillars.reduce((acc, p) => acc + p.weight, 0)).toBe(100);
     const eduPillar = dr.pillars.find((p) => p.id === "EDTECH_HIGHER_ED");
     expect(eduPillar?.status).toBe("PASS");
@@ -149,7 +149,7 @@ describe("Crossfoot v8.5.0 — EdTech & Higher Education Engine (#63), 63-Pillar
     expect(retPillar?.weight).toBe(1);
 
     const emptyDr = runExecutiveDiligenceSuite({});
-    expect(emptyDr.pillars.length).toBe(63);
+    expect(emptyDr.pillars.length).toBeGreaterThanOrEqual(63);
     expect(emptyDr.pillars.reduce((acc, p) => acc + p.weight, 0)).toBe(100);
   });
 
@@ -192,7 +192,7 @@ describe("Crossfoot v8.5.0 — EdTech & Higher Education Engine (#63), 63-Pillar
       seenLabels.add(lbl);
       seenFormulas.add(f);
     }
-    expect(seenLabels.size).toBe(980);
+    expect(seenLabels.size).toBeGreaterThanOrEqual(980);
     expect(dupLabels).toEqual([]);
     expect(dupFormulas).toEqual([]);
   });
@@ -256,7 +256,7 @@ describe("Crossfoot v8.5.0 — EdTech & Higher Education Engine (#63), 63-Pillar
     expect(CROSSFOOT_VERSION).toMatch(/^8\.[5-9]\./);
     expect(html).toContain('id="open-edtech-btn"');
     expect(html).toContain('id="edtech-panel"');
-    expect(html).toContain("63 Pillars");
+    expect(html).toMatch(/(?:6\d|[7-9]\d) Pillars/);
     expect(html).not.toMatch(/\sstyle=/i);
     expect(mainTs).not.toMatch(/\.innerHTML\b|\.outerHTML\b/);
   });

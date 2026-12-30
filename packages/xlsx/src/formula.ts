@@ -777,7 +777,7 @@ function getRangeMatrix(
   if (!refNode) {
     const s = evaluateAst(node, ctx);
     if (s.status !== "OK") {
-      if (allowErrs && s.status === "ERROR") {
+      if (allowErrs && s.status === "ERROR" && !s.reason?.startsWith("Circular reference")) {
         return { status: "OK", matrix: [[null]], matrixErrors: { "0,0": s.errorCode ?? "#VALUE!" } };
       }
       return { status: s.status, matrix: [], errorCode: s.errorCode, reason: s.reason };
@@ -788,7 +788,7 @@ function getRangeMatrix(
   if (refNode.kind === "ref") {
     const res = ctx.getCellValue(refNode.ref.sheet ?? ctx.currentSheet, refNode.ref.col, refNode.ref.row);
     if (res.status !== "OK") {
-      if (allowErrs && res.status === "ERROR") {
+      if (allowErrs && res.status === "ERROR" && !res.reason?.startsWith("Circular reference")) {
         return { status: "OK", matrix: [[null]], matrixErrors: { "0,0": res.errorCode ?? "#VALUE!" } };
       }
       return { status: res.status, matrix: [], errorCode: res.errorCode, reason: res.reason };
@@ -810,7 +810,7 @@ function getRangeMatrix(
     for (let c = c1; c <= c2; c++) {
       const res = ctx.getCellValue(sheet, c, r);
       if (res.status !== "OK") {
-        if (allowErrs && res.status === "ERROR") {
+        if (allowErrs && res.status === "ERROR" && !res.reason?.startsWith("Circular reference")) {
           matrixErrors[`${r - r1},${c - c1}`] = res.errorCode ?? "#VALUE!";
           rowVals.push(null);
           continue;
@@ -1075,6 +1075,8 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     "LEGACY.BIN2HEX", "LEGACY.BIN2OCT", "LEGACY.OCT2BIN", "LEGACY.OCT2HEX", "LEGACY.HEX2OCT",
     "DATEVALUE", "LEGACY.DATEVALUE", "LEGACY.LEFT", "LEGACY.RIGHT", "LEGACY.LEN", "LEGACY.TRIM",
     "VALUE", "CODE", "LEGACY.UPPER", "LEGACY.LOWER", "LEGACY.PROPER", "LEGACY.VALUE", "LEGACY.CLEAN", "LEGACY.CODE",
+    "CHAR", "T", "N", "TYPE", "ISBLANK", "ISERR", "ISERROR", "ISLOGICAL", "ISNA", "ISNONTEXT",
+    "LEGACY.CHAR", "LEGACY.T", "LEGACY.N", "LEGACY.TYPE", "LEGACY.ISBLANK", "LEGACY.ISERR", "LEGACY.ISERROR", "LEGACY.ISLOGICAL", "LEGACY.ISNA", "LEGACY.ISNONTEXT",
   ]);
   // RT36-04 + RT37-15 + RT42-14 + v5.4.0: Full multi-arg elementwise broadcast inside ARRAYFORMULA!
   const ELEMENTWISE_MULTIARG_FNS = new Set([
@@ -5094,24 +5096,29 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       return { status: "ERROR", errorCode: "#N/A" };
     }
     case "ISBLANK":
+    case "LEGACY.ISBLANK":
     case "ISNUMBER":
     case "ISTEXT":
     case "ISERROR":
-    case "ISNA": {
-      if (args.length < 1) return { status: "ERROR", errorCode: "#VALUE!" };
+    case "LEGACY.ISERROR":
+    case "ISNA":
+    case "LEGACY.ISNA": {
+      if (args.length !== 1) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (fn.startsWith("LEGACY.") && args[0]!.kind === "empty_arg") return { status: "ERROR", errorCode: "#VALUE!" };
       const r = evaluateAst(args[0]!, ctx);
       // RT11-02: Propagate UNSUPPORTED BEFORE ISERROR/ISNA so unknown functions are never masked as `false`!
       if (r.status === "UNSUPPORTED") return r;
-      if (fn === "ISERROR") {
+      if (fn === "ISERROR" || fn === "LEGACY.ISERROR") {
         if (r.status === "ERROR" && r.reason?.startsWith("Circular reference")) return r;
         return { status: "OK", value: r.status === "ERROR" };
       }
-      if (fn === "ISNA") {
+      if (fn === "ISNA" || fn === "LEGACY.ISNA") {
         if (r.status === "ERROR" && r.reason?.startsWith("Circular reference")) return r;
         return { status: "OK", value: r.status === "ERROR" && r.errorCode === "#N/A" };
       }
+      if (r.status === "ERROR" && r.reason?.startsWith("Circular reference")) return r;
       if (r.status === "ERROR") return { status: "OK", value: false };
-      if (fn === "ISBLANK") return { status: "OK", value: r.value === null || r.value === undefined };
+      if (fn === "ISBLANK" || fn === "LEGACY.ISBLANK") return { status: "OK", value: r.value === null || r.value === undefined };
       if (fn === "ISNUMBER") return { status: "OK", value: typeof r.value === "number" && Number.isFinite(r.value) };
       return { status: "OK", value: typeof r.value === "string" };
     }
@@ -8505,10 +8512,13 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       if (places !== null && places < s.length) return { status: "ERROR", errorCode: "#NUM!" };
       return { status: "OK", value: places !== null ? s.padStart(places, "0") : s };
     }
-    case "CHAR": {
+    case "CHAR":
+    case "LEGACY.CHAR": {
       if (args.length !== 1) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (fn === "LEGACY.CHAR" && args[0]!.kind === "empty_arg") return { status: "ERROR", errorCode: "#VALUE!" };
       const r0 = evaluateAst(args[0]!, ctx);
       if (r0.status !== "OK") return r0;
+      if (fn === "LEGACY.CHAR" && typeof r0.value === "boolean") return { status: "ERROR", errorCode: "#VALUE!" };
       const n = toArithNum(r0.value);
       if (Number.isNaN(n)) return { status: "ERROR", errorCode: "#VALUE!" };
       const code = Math.trunc(n);
@@ -8540,14 +8550,18 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       if (r0.status !== "OK") return r0;
       return { status: "OK", value: toExcelText(r0.value).replace(/[\x00-\x1f]/g, "") };
     }
-    case "T": {
+    case "T":
+    case "LEGACY.T": {
       if (args.length !== 1) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (fn === "LEGACY.T" && args[0]!.kind === "empty_arg") return { status: "ERROR", errorCode: "#VALUE!" };
       const r0 = evaluateAst(args[0]!, ctx);
       if (r0.status !== "OK") return r0;
       return { status: "OK", value: typeof r0.value === "string" ? r0.value : "" };
     }
-    case "N": {
+    case "N":
+    case "LEGACY.N": {
       if (args.length !== 1) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (fn === "LEGACY.N" && args[0]!.kind === "empty_arg") return { status: "ERROR", errorCode: "#VALUE!" };
       const r0 = evaluateAst(args[0]!, ctx);
       if (r0.status !== "OK") return r0;
       if (typeof r0.value === "number") return { status: "OK", value: r0.value };
@@ -8928,17 +8942,23 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       }
       return { status: "ERROR", errorCode: "#VALUE!" };
     }
-    case "ISLOGICAL": {
+    case "ISLOGICAL":
+    case "LEGACY.ISLOGICAL": {
       if (args.length !== 1) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (fn === "LEGACY.ISLOGICAL" && args[0]!.kind === "empty_arg") return { status: "ERROR", errorCode: "#VALUE!" };
       const r0 = evaluateAst(args[0]!, ctx);
       if (r0.status === "UNSUPPORTED") return r0;
+      if (r0.status === "ERROR" && r0.reason?.startsWith("Circular reference")) return r0;
       if (r0.status === "ERROR") return { status: "OK", value: false };
       return { status: "OK", value: typeof r0.value === "boolean" };
     }
-    case "ISNONTEXT": {
+    case "ISNONTEXT":
+    case "LEGACY.ISNONTEXT": {
       if (args.length !== 1) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (fn === "LEGACY.ISNONTEXT" && args[0]!.kind === "empty_arg") return { status: "ERROR", errorCode: "#VALUE!" };
       const r0 = evaluateAst(args[0]!, ctx);
       if (r0.status === "UNSUPPORTED") return r0;
+      if (r0.status === "ERROR" && r0.reason?.startsWith("Circular reference")) return r0;
       if (r0.status === "ERROR") return { status: "OK", value: true };
       return { status: "OK", value: typeof r0.value !== "string" };
     }
@@ -8947,13 +8967,28 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       // RT18-07: Support direct ref/range, defined names, AND reference-returning `INDEX(...)` / `IF(cond, refA, refB)`!
       return { status: "OK", value: isAstReferenceExpr(args[0]!, ctx) };
     }
-    case "TYPE": {
+    case "TYPE":
+    case "LEGACY.TYPE": {
       if (args.length !== 1) return { status: "ERROR", errorCode: "#VALUE!" };
-      // RT18-17: Multi-cell range passed to `TYPE` returns `64` (array)!
-      if (args[0]!.kind === "range") return { status: "OK", value: 64 };
+      if (fn === "LEGACY.TYPE" && args[0]!.kind === "empty_arg") return { status: "ERROR", errorCode: "#VALUE!" };
+      // RT18-17 + RT76-07: Multi-cell range OR computed matrix (VSTACK/SEQUENCE) returns `64` (array); 1×1 range evaluates its cell!
+      if (args[0]!.kind === "range") {
+        if (args[0]!.start.col !== args[0]!.end.col || args[0]!.start.row !== args[0]!.end.row) {
+          return { status: "OK", value: 64 };
+        }
+        const single = ctx.getCellValue(args[0]!.start.sheet ?? ctx.currentSheet, args[0]!.start.col, args[0]!.start.row);
+        if (single.status === "UNSUPPORTED") return single;
+        if (single.status === "ERROR" && single.reason?.startsWith("Circular reference")) return single;
+        if (single.status === "ERROR") return { status: "OK", value: 16 };
+        if (typeof single.value === "string") return { status: "OK", value: 2 };
+        if (typeof single.value === "boolean") return { status: "OK", value: 4 };
+        return { status: "OK", value: 1 };
+      }
       const r0 = evaluateAst(args[0]!, ctx);
       if (r0.status === "UNSUPPORTED") return r0;
+      if (r0.status === "ERROR" && r0.reason?.startsWith("Circular reference")) return r0;
       if (r0.status === "ERROR") return { status: "OK", value: 16 };
+      if (r0.matrix && (r0.matrix.length > 1 || (r0.matrix[0]?.length ?? 0) > 1)) return { status: "OK", value: 64 };
       if (typeof r0.value === "string") return { status: "OK", value: 2 };
       if (typeof r0.value === "boolean") return { status: "OK", value: 4 };
       return { status: "OK", value: 1 };
@@ -10385,10 +10420,13 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     // --- v3.2.0: +24 Powerhouse Institutional Excel Functions (359 -> 383!) ---
     // (7 legacy aliases wired above + 17 new: AGGREGATE, TEXT, CONCATENATE, ISERR, CEILING, FLOOR, HYPERLINK,
     //  BINOM.DIST.RANGE, BESSELI/J/K/Y, AMORLINC/AMORDEGRC, ODDLPRICE/ODDLYIELD, CONVERT!)
-    case "ISERR": {
+    case "ISERR":
+    case "LEGACY.ISERR": {
       if (args.length !== 1) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (fn === "LEGACY.ISERR" && args[0]!.kind === "empty_arg") return { status: "ERROR", errorCode: "#VALUE!" };
       const r = evaluateAst(args[0]!, ctx);
       if (r.status === "UNSUPPORTED") return r;
+      if (r.status === "ERROR" && r.reason?.startsWith("Circular reference")) return r;
       return { status: "OK", value: r.status === "ERROR" && r.errorCode !== "#N/A" };
     }
     case "CONCATENATE":
