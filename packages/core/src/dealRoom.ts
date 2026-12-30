@@ -1,7 +1,7 @@
 /**
- * Crossfoot v7.7.0 — 55-Pillar Institutional M&A / QoE & Investment Committee (IC) Deal-Room Diligence Suite!
+ * Crossfoot v7.8.0 — 56-Pillar Institutional M&A / QoE & Investment Committee (IC) Deal-Room Diligence Suite!
  *
- * Orchestrates ALL 55 deterministic Crossfoot financial verification engines in a single zero-upload pass (weights sum = 100%: 45×2% + 10×1% = 100% EXACT!).
+ * Orchestrates ALL 56 deterministic Crossfoot financial verification engines in a single zero-upload pass (weights sum = 100%: 44×2% + 12×1% = 100% EXACT!).
  *  1. Excel Formula AST & Structural Integrity Audit (2%)
  *  2. 3-Statement Integrated Model Audit (2%)
  *  3. Institutional DCF, Enterprise Value Bridge & Multiples Valuation Audit (2%)
@@ -123,6 +123,7 @@ import { runPaymentsFintechAudit, formatPaymentsMoney, type PaymentsAuditReport 
 import { runMediaAdtechAudit, formatMediaMoney, type MediaAuditReport } from "./mediaAdtechAudit.ts";
 import { runHealthcareHospitalAudit, formatHealthcareMoney, type HealthcareAuditReport } from "./healthcareHospitalAudit.ts";
 import { runAgriCpgAudit, formatAgriCpgMoney, type AgriCpgAuditReport } from "./agriCpgAudit.ts";
+import { runIndustrialEquipAudit, type IndEquipAuditReport } from "./industrialEquipAudit.ts";
 
 export type DiligencePillarId =
   | "EXCEL_AST"
@@ -173,6 +174,7 @@ export type DiligencePillarId =
   | "MEDIA_ADTECH"
   | "HEALTHCARE_HOSPITAL_PAYER"
   | "AGRI_CPG_ECON"
+  | "INDUSTRIAL_EQUIP_MRO"
   | "FX_TRANSLATION"
   | "SAAS_COHORT"
   | "CAP_TABLE"
@@ -274,6 +276,7 @@ export interface DealRoomDiligenceReport {
   mediaAudit?: MediaAuditReport;
   healthcareAudit?: HealthcareAuditReport;
   agriCpgAudit?: AgriCpgAuditReport;
+  industrialAudit?: IndEquipAuditReport;
   fx?: FxTranslationAuditReport;
   saas?: SaasCohortAuditReport;
   capTable?: CapTableAuditReport;
@@ -313,7 +316,7 @@ function priorityRank(p: RedFlagPriority): number {
 }
 
 /**
- * Execute the full 55-pillar Crossfoot Institutional IC Deal-Room Diligence Suite.
+ * Execute the full 56-pillar Crossfoot Institutional IC Deal-Room Diligence Suite.
  */
 export function runExecutiveDiligenceSuite(
   input: {
@@ -5358,6 +5361,78 @@ export function runExecutiveDiligenceSuite(
     });
   }
 
+  // ── Pillar 49: Industrial Machinery, Equipment Rental, MRO & Construction Engineering (Weight 1) ──
+  const industrialAudit = runIndustrialEquipAudit(input, { materiality: safeMateriality });
+  if (industrialAudit.overallStatus !== "INCOMPLETE") {
+    for (const w of industrialAudit.warnings) addWarning(w);
+    const indOecBroken = new Set<string>();
+    const indBacklogBroken = new Set<string>();
+    const indPocBroken = new Set<string>();
+    const indGpBroken = new Set<string>();
+    for (const c of industrialAudit.checks) {
+      if (c.status !== "FAIL") continue;
+      const pk = `${c.sheet}|${c.periodColIdx}`;
+      if (c.accountKey === "IND_OEC_ROLLFORWARD_PROOF") indOecBroken.add(pk);
+      else if (c.accountKey === "IND_BACKLOG_ROLLFORWARD_PROOF") indBacklogBroken.add(pk);
+      else if (c.accountKey === "IND_POC_PCT_PROOF") indPocBroken.add(pk);
+      else if (c.accountKey === "IND_GROSS_PROFIT_PROOF") indGpBroken.add(pk);
+    }
+    const isCascadingIndDerived = (c: IndEquipAuditReport["checks"][number]): boolean => {
+      const pk = `${c.sheet}|${c.periodColIdx}`;
+      if (c.accountKey === "IND_DOLLAR_UTIL_PROOF" && indOecBroken.has(pk)) return true;
+      if (c.accountKey === "IND_BACKLOG_MONTHS_PROOF" && indBacklogBroken.has(pk)) return true;
+      if (c.accountKey === "IND_POC_REV_PROOF" && indPocBroken.has(pk)) return true;
+      if (c.accountKey === "IND_GROSS_MARGIN_PROOF" && indGpBroken.has(pk)) return true;
+      return false;
+    };
+    const distinctIndFails = industrialAudit.checks.filter((c) => c.status === "FAIL" && !isCascadingIndDerived(c));
+    const indScore = Math.max(0, Math.round(100 - distinctIndFails.length * 24 - industrialAudit.warningCount * 8));
+    const indTags: string[] = [];
+    if (industrialAudit.metrics.latestTimeUtilPct !== undefined) {
+      indTags.push(`TimeUtil ${(industrialAudit.metrics.latestTimeUtilPct * 100).toFixed(1)}%`);
+    }
+    if (industrialAudit.metrics.latestDollarUtilPct !== undefined) {
+      indTags.push(`$Util ${(industrialAudit.metrics.latestDollarUtilPct * 100).toFixed(1)}%`);
+    }
+    if (industrialAudit.metrics.latestBookToBill !== undefined) {
+      indTags.push(`B2B ${industrialAudit.metrics.latestBookToBill.toFixed(2)}x`);
+    }
+    if (industrialAudit.metrics.latestPocPct !== undefined) {
+      indTags.push(`POC ${(industrialAudit.metrics.latestPocPct * 100).toFixed(1)}%`);
+    }
+    pillars.push({
+      id: "INDUSTRIAL_EQUIP_MRO",
+      name: "Industrial Equipment, MRO & EPC",
+      status: industrialAudit.overallStatus,
+      score: indScore,
+      weight: 1,
+      passCount: industrialAudit.passCount,
+      warningCount: industrialAudit.warningCount,
+      failCount: industrialAudit.failCount,
+      headline: `${industrialAudit.metrics.standardLabel} (${industrialAudit.metrics.periodCount} periods${indTags.length > 0 ? ` · ${indTags.join(" · ")}` : ""}): ${industrialAudit.passCount} Pass · ${industrialAudit.warningCount} Warn · ${industrialAudit.failCount} Fail`,
+    });
+    for (const c of industrialAudit.checks) {
+      if (c.status === "FAIL") {
+        const isDerived = isCascadingIndDerived(c);
+        pushFlag("INDUSTRIAL_EQUIP_MRO", "Industrial Equipment, MRO & EPC", isDerived ? "HIGH" : "CRITICAL", "RED", c.label, c.detail, c.refs);
+      } else if (c.status === "WARNING") {
+        pushFlag("INDUSTRIAL_EQUIP_MRO", "Industrial Equipment, MRO & EPC", "MEDIUM", "AMBER", c.label, c.detail, c.refs);
+      }
+    }
+  } else {
+    pillars.push({
+      id: "INDUSTRIAL_EQUIP_MRO",
+      name: "Industrial Equipment, MRO & EPC",
+      status: "NOT_APPLICABLE",
+      score: null,
+      weight: 1,
+      passCount: 0,
+      warningCount: 0,
+      failCount: 0,
+      headline: "No Rental Fleet OEC/Utilization, Industrial Aftermarket/Book-to-Bill/Backlog or Construction POC/CIE/BIE schedule detected.",
+    });
+  }
+
   // ── Pillar 46: Multi-Currency ASC 830 FX & Constant-Currency Audit (Weight 2) ──
   const fxMat =
     safeMateriality !== undefined
@@ -5440,7 +5515,7 @@ export function runExecutiveDiligenceSuite(
       name: "SaaS ARR & Cohort Retention",
       status: saasStatus,
       score: saasScore,
-      weight: 2,
+      weight: 1,
       passCount: saas.passCount,
       warningCount: saas.warningCount + saasWatchMetrics.length,
       failCount: saas.failCount + saasAlertMetrics.length,
@@ -5479,7 +5554,7 @@ export function runExecutiveDiligenceSuite(
       name: "SaaS ARR & Cohort Retention",
       status: "NOT_APPLICABLE",
       score: null,
-      weight: 2,
+      weight: 1,
       passCount: 0,
       warningCount: 0,
       failCount: 0,
@@ -5487,7 +5562,7 @@ export function runExecutiveDiligenceSuite(
     });
   }
 
-  // ── Pillar 51: Cap Table, Option Pool, SAFE & ASC 260 Diluted EPS (Weight 1 — rebalanced in v7.7.0 for 45×2% + 10×1% = 100%) ──
+  // ── Pillar 51: Cap Table, Option Pool, SAFE & ASC 260 Diluted EPS (Weight 1 — rebalanced for 44×2% + 12×1% = 100%) ──
   const capTable = runCapTableAudit(input, { materiality: safeMateriality });
   if (capTable.overallStatus !== "INCOMPLETE") {
     for (const w of capTable.warnings) addWarning(w);
@@ -5538,7 +5613,7 @@ export function runExecutiveDiligenceSuite(
     });
   }
 
-  // ── Pillar 52: CFO Working Capital & KPI Benchmarks (Weight 1 — rebalanced for 45×2% + 10×1% = 100%) ──
+  // ── Pillar 52: CFO Working Capital & KPI Benchmarks (Weight 1 — rebalanced for 44×2% + 12×1% = 100%) ──
   const kpis = computeWorkingCapitalAndKpis(input, { period: opts?.period });
   if (kpis.metrics.length > 0) {
     for (const w of kpis.warnings) addWarning(w);
@@ -5787,6 +5862,7 @@ export function runExecutiveDiligenceSuite(
     mediaAudit,
     healthcareAudit,
     agriCpgAudit,
+    industrialAudit,
     fx,
     saas,
     capTable,
@@ -5827,7 +5903,7 @@ export function buildDealRoomMemoMarkdown(
   lines.push(``);
 
   lines.push(
-    `## 55-Pillar Diligence Scorecard`,
+    `## 56-Pillar Diligence Scorecard`,
     ``,
     `| Pillar | Status | Score | Weight | Pass | Warn | Fail | Summary |`,
     `| --- | :---: | ---: | ---: | ---: | ---: | ---: | --- |`,

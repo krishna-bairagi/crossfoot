@@ -83,6 +83,8 @@ import {
   formatHealthcareMoney,
   buildAgriCpgAuditMemoMarkdown,
   formatAgriCpgMoney,
+  buildIndustrialEquipAuditMemoMarkdown,
+  formatIndEquipMoney,
   buildSaasAuditMemoMarkdown,
   buildSignOffLedgerCsv,
   buildValuationMemoMarkdown,
@@ -158,6 +160,7 @@ import {
   runMediaAdtechAudit,
   runHealthcareHospitalAudit,
   runAgriCpgAudit,
+  runIndustrialEquipAudit,
   runSaasCohortAudit,
   runThreeStatementModelAudit,
   runValuationAudit,
@@ -225,6 +228,7 @@ import {
   type MediaAuditReport,
   type HealthcareAuditReport,
   type AgriCpgAuditReport,
+  type IndEquipAuditReport,
   type ReviewerSignOff,
   type RoundingMode,
   type SaasCohortAuditReport,
@@ -294,6 +298,7 @@ import {
   exportMediaAdtechAuditXlsx,
   exportHealthcareHospitalAuditXlsx,
   exportAgriCpgAuditXlsx,
+  exportIndustrialEquipAuditXlsx,
   exportSaasCohortAuditXlsx,
   exportSensitivityXlsx,
   exportSurgicalAuditedXlsx,
@@ -452,6 +457,7 @@ interface StudioState {
   mediaReport: MediaAuditReport | null;
   healthcareReport: HealthcareAuditReport | null;
   agriCpgReport: AgriCpgAuditReport | null;
+  industrialReport: IndEquipAuditReport | null;
   dealRoomReport: DealRoomDiligenceReport | null;
   activeExcelRiskKind: string | null;
   excelRiskCursor: number;
@@ -553,6 +559,7 @@ const state: StudioState = {
   mediaReport: null,
   healthcareReport: null,
   agriCpgReport: null,
+  industrialReport: null,
   dealRoomReport: null,
   activeExcelRiskKind: null,
   excelRiskCursor: 0,
@@ -1922,6 +1929,12 @@ function recomputeReportAndRender(): void {
     recomputeAndRenderAgriCpgPanel();
   } else {
     state.agriCpgReport = null;
+  }
+  const indPanel = document.getElementById("industrial-panel");
+  if (indPanel && !indPanel.classList.contains("hidden")) {
+    recomputeAndRenderIndustrialPanel();
+  } else {
+    state.industrialReport = null;
   }
   const drPanel = document.getElementById("dealroom-panel");
   if (drPanel && !drPanel.classList.contains("hidden")) {
@@ -4705,6 +4718,7 @@ function wireEvents(): void {
   wireMediaPanelEvents();
   wireHealthcarePanelEvents();
   wireAgriCpgPanelEvents();
+  wireIndustrialPanelEvents();
   wireDealRoomPanelEvents();
   wireManualSnipDrag();
 }
@@ -4768,6 +4782,7 @@ function resetSensitivityAndRiskUi(): void {
   state.mediaReport = null;
   state.healthcareReport = null;
   state.agriCpgReport = null;
+  state.industrialReport = null;
   state.dealRoomReport = null;
   lastSensWorkbookFileName = "";
   const sensPanel = document.getElementById("sensitivity-panel");
@@ -5275,6 +5290,26 @@ function resetSensitivityAndRiskUi(): void {
   if (agriGrid) clearChildren(agriGrid);
   const agriTbody = document.getElementById("agricpg-checks-tbody");
   if (agriTbody) clearChildren(agriTbody);
+  document.getElementById("industrial-panel")?.classList.add("hidden");
+  document.getElementById("open-industrial-btn")?.setAttribute("aria-expanded", "false");
+  const indSummary = document.getElementById("industrial-summary");
+  if (indSummary) indSummary.textContent = "";
+  const indExpBtn = document.getElementById("industrial-export-xlsx-btn") as HTMLButtonElement | null;
+  if (indExpBtn) indExpBtn.disabled = true;
+  const indCopyBtn = document.getElementById("industrial-copy-md-btn") as HTMLButtonElement | null;
+  industrialCopyGen++;
+  if (industrialCopyTimer) {
+    clearTimeout(industrialCopyTimer);
+    industrialCopyTimer = null;
+  }
+  if (indCopyBtn) {
+    indCopyBtn.disabled = true;
+    indCopyBtn.textContent = "Copy Industrial Memo";
+  }
+  const indGrid = document.getElementById("industrial-summary-grid");
+  if (indGrid) clearChildren(indGrid);
+  const indTbody = document.getElementById("industrial-checks-tbody");
+  if (indTbody) clearChildren(indTbody);
   const autoGrid = document.getElementById("auto-summary-grid");
   if (autoGrid) clearChildren(autoGrid);
   const autoTbody = document.getElementById("auto-checks-tbody");
@@ -18478,6 +18513,334 @@ function wireAgriCpgPanelEvents(): void {
     } catch {
       if (gen === agriCpgCopyGen) {
         showErrorBanner("Clipboard write blocked by browser — download Agri/CPG .xlsx instead.");
+      }
+    }
+  });
+}
+
+// ── v7.8.0: Interactive Industrial Machinery, Equipment Rental, MRO & Construction Engineering Drawer ──
+function recomputeAndRenderIndustrialPanel(): void {
+  if (!state.pdfModel && !state.xlsxModel) {
+    state.industrialReport = null;
+    return;
+  }
+  const matDollars = Number(state.materialityMicro) / Number(DECIMAL_SCALE);
+  const materiality = Number.isFinite(matDollars) && matDollars > 0 ? matDollars : undefined;
+  const report = runIndustrialEquipAudit(
+    { pdfModel: state.pdfModel ?? undefined, xlsxModel: state.xlsxModel ?? undefined },
+    { materiality },
+  );
+  state.industrialReport = report;
+  renderIndustrialPanel(report);
+}
+
+function renderIndustrialPanel(report: IndEquipAuditReport): void {
+  const summaryEl = document.getElementById("industrial-summary");
+  const gridEl = document.getElementById("industrial-summary-grid");
+  const tbody = document.getElementById("industrial-checks-tbody");
+  const expBtn = document.getElementById("industrial-export-xlsx-btn") as HTMLButtonElement | null;
+  const copyBtn = document.getElementById("industrial-copy-md-btn") as HTMLButtonElement | null;
+
+  const isIncomplete = report.overallStatus === "INCOMPLETE";
+  if (expBtn) expBtn.disabled = isIncomplete;
+  if (copyBtn) copyBtn.disabled = isIncomplete;
+
+  if (summaryEl) {
+    const m = report.metrics;
+    const tags: string[] = [`${report.passCount} Pass`, `${report.warningCount} Warn`, `${report.failCount} Fail`];
+    if (m.latestTimeUtilPct !== undefined) tags.push(`Time Util ${(m.latestTimeUtilPct * 100).toFixed(1)}%`);
+    if (m.latestDollarUtilPct !== undefined) tags.push(`$ Util ${(m.latestDollarUtilPct * 100).toFixed(1)}%`);
+    if (m.latestBookToBill !== undefined) tags.push(`BtB ${m.latestBookToBill.toFixed(2)}x`);
+    if (m.latestAftermarketMixPct !== undefined) tags.push(`MRO ${(m.latestAftermarketMixPct * 100).toFixed(1)}%`);
+    if (m.latestPocPct !== undefined) tags.push(`POC ${(m.latestPocPct * 100).toFixed(1)}%`);
+    if (report.warnings.length > 0) tags.push(`${report.warnings.length} Notice${report.warnings.length > 1 ? "s" : ""}`);
+    summaryEl.textContent = `${report.overallStatus} · ${tags.join(" · ")}`;
+  }
+
+  const fmtVal = (v: number | string, u: IndEquipAuditReport["checks"][number]["unit"], ccy: string): string => {
+    if (typeof v === "string") return v;
+    if (u === "PERCENT") return `${(v * 100).toFixed(2)}%`;
+    if (u === "COUNT") return Math.round(v).toLocaleString("en-US");
+    if (u === "MULTIPLE") return `${v.toFixed(2)}x`;
+    if (u === "MONTHS") return `${v.toFixed(1)} mos`;
+    return formatIndEquipMoney(v, ccy);
+  };
+
+  if (gridEl) {
+    clearChildren(gridEl);
+    const m = report.metrics;
+    const cards: Array<{ name: string; status: "PASS" | "AMBIGUOUS_ROUNDING" | "BREACH"; badge: string; lines: string[] }> = [];
+
+    const rentalChecks = report.checks.filter((c) =>
+      [
+        "IND_TIME_UTIL_PROOF",
+        "IND_DOLLAR_UTIL_PROOF",
+        "IND_OEC_ROLLFORWARD_PROOF",
+        "IND_OEC_CARRYFORWARD_PROOF",
+        "IND_NET_CAPEX_PROOF",
+        "IND_WATCH_LOW_TIME_UTIL",
+        "IND_WATCH_LOW_DOLLAR_UTIL",
+        "IND_WATCH_AGING_FLEET",
+        "IND_BEG_OEC_DOMAIN_ERR",
+        "IND_END_OEC_DOMAIN_ERR",
+        "IND_GROSS_CAPEX_DOMAIN_ERR",
+        "IND_RENTAL_REV_DOMAIN_ERR",
+        "IND_DAYS_ON_RENT_DOMAIN_ERR",
+        "IND_AVAIL_DAYS_DOMAIN_ERR",
+        "IND_TIME_UTIL_DOMAIN_ERR",
+        "IND_DOLLAR_UTIL_DOMAIN_ERR",
+        "IND_FLEET_AGE_DOMAIN_ERR",
+        "IND_ERR_BEG_OEC",
+        "IND_ERR_GROSS_RENTAL_CAPEX",
+        "IND_ERR_OEC_DISPOSALS",
+        "IND_ERR_END_OEC",
+        "IND_ERR_DISPOSAL_PROCEEDS",
+        "IND_ERR_NET_RENTAL_CAPEX",
+        "IND_ERR_RENTAL_REV",
+        "IND_ERR_DAYS_ON_RENT",
+        "IND_ERR_AVAIL_FLEET_DAYS",
+        "IND_ERR_TIME_UTIL",
+        "IND_ERR_DOLLAR_UTIL",
+        "IND_ERR_FLEET_AGE_MONTHS",
+      ].includes(c.accountKey),
+    );
+    if (rentalChecks.length > 0 || m.latestTimeUtilPct !== undefined || m.latestDollarUtilPct !== undefined || m.latestFleetAgeMonths !== undefined) {
+      const hasFail = rentalChecks.some((c) => c.status === "FAIL");
+      const hasWarn = !hasFail && rentalChecks.some((c) => c.status === "WARNING");
+      cards.push({
+        name: "Equipment Rental Fleet & OEC",
+        status: hasFail ? "BREACH" : hasWarn ? "AMBIGUOUS_ROUNDING" : "PASS",
+        badge: hasFail ? "BREAK" : hasWarn ? "REVIEW" : "TIED",
+        lines: [
+          `Time / Dollar Util: ${m.latestTimeUtilPct !== undefined ? `${(m.latestTimeUtilPct * 100).toFixed(2)}%` : "—"} / ${m.latestDollarUtilPct !== undefined ? `${(m.latestDollarUtilPct * 100).toFixed(2)}%` : "—"}`,
+          `Average Fleet Age: ${m.latestFleetAgeMonths !== undefined ? `${m.latestFleetAgeMonths.toFixed(1)} mos` : "—"}`,
+        ],
+      });
+    }
+
+    const oemChecks = report.checks.filter((c) =>
+      [
+        "IND_AFTERMARKET_MIX_PROOF",
+        "IND_BOOK_TO_BILL_PROOF",
+        "IND_BACKLOG_ROLLFORWARD_PROOF",
+        "IND_BACKLOG_CARRYFORWARD_PROOF",
+        "IND_BACKLOG_MONTHS_PROOF",
+        "IND_WATCH_WEAK_BOOK_TO_BILL",
+        "IND_TOTAL_REV_DOMAIN_ERR",
+        "IND_AFTERMARKET_REV_DOMAIN_ERR",
+        "IND_AFTERMARKET_MIX_DOMAIN_ERR",
+        "IND_NEW_ORDERS_DOMAIN_ERR",
+        "IND_BOOK_TO_BILL_DOMAIN_ERR",
+        "IND_BEG_BACKLOG_DOMAIN_ERR",
+        "IND_END_BACKLOG_DOMAIN_ERR",
+        "IND_BACKLOG_MONTHS_DOMAIN_ERR",
+        "IND_ERR_TOTAL_REV",
+        "IND_ERR_AFTERMARKET_REV",
+        "IND_ERR_AFTERMARKET_MIX",
+        "IND_ERR_NEW_ORDERS",
+        "IND_ERR_BOOK_TO_BILL",
+        "IND_ERR_BEG_BACKLOG",
+        "IND_ERR_END_BACKLOG",
+        "IND_ERR_BACKLOG_MONTHS",
+      ].includes(c.accountKey),
+    );
+    if (oemChecks.length > 0 || m.latestBookToBill !== undefined || m.latestAftermarketMixPct !== undefined || m.latestBacklogMonths !== undefined) {
+      const hasFail = oemChecks.some((c) => c.status === "FAIL");
+      const hasWarn = !hasFail && oemChecks.some((c) => c.status === "WARNING");
+      cards.push({
+        name: "Industrial OEM, MRO & Backlog",
+        status: hasFail ? "BREACH" : hasWarn ? "AMBIGUOUS_ROUNDING" : "PASS",
+        badge: hasFail ? "BREAK" : hasWarn ? "REVIEW" : "TIED",
+        lines: [
+          `Book-to-Bill / Backlog: ${m.latestBookToBill !== undefined ? `${m.latestBookToBill.toFixed(2)}x` : "—"} / ${m.latestBacklogMonths !== undefined ? `${m.latestBacklogMonths.toFixed(1)} mos` : "—"}`,
+          `Aftermarket Parts & Service Mix: ${m.latestAftermarketMixPct !== undefined ? `${(m.latestAftermarketMixPct * 100).toFixed(2)}%` : "—"}`,
+        ],
+      });
+    }
+
+    const epcChecks = report.checks.filter((c) =>
+      [
+        "IND_POC_PCT_PROOF",
+        "IND_POC_REV_PROOF",
+        "IND_NET_BILLING_POS_PROOF",
+        "IND_GROSS_PROFIT_PROOF",
+        "IND_GROSS_MARGIN_PROOF",
+        "IND_EBITDA_MARGIN_PROOF",
+        "IND_WATCH_HIGH_UNDERBILLING",
+        "IND_CONTRACT_VAL_DOMAIN_ERR",
+        "IND_CUM_COSTS_DOMAIN_ERR",
+        "IND_EAC_DOMAIN_ERR",
+        "IND_POC_DOMAIN_ERR",
+        "IND_BILLINGS_DOMAIN_ERR",
+        "IND_CIE_DOMAIN_ERR",
+        "IND_BIE_DOMAIN_ERR",
+        "IND_GROSS_MARGIN_DOMAIN_ERR",
+        "IND_EBITDA_MARGIN_DOMAIN_ERR",
+        "IND_ERR_CONTRACT_VALUE",
+        "IND_ERR_CUM_COSTS_INCURRED",
+        "IND_ERR_EST_TOTAL_COST",
+        "IND_ERR_POC_PCT",
+        "IND_ERR_CUM_EARNED_REV",
+        "IND_ERR_PROGRESS_BILLINGS",
+        "IND_ERR_CIE_UNDERBILLINGS",
+        "IND_ERR_BIE_OVERBILLINGS",
+        "IND_ERR_NET_BILLINGS_POS",
+        "IND_ERR_COGS",
+        "IND_ERR_GROSS_PROFIT",
+        "IND_ERR_GROSS_MARGIN",
+        "IND_ERR_EBITDA",
+        "IND_ERR_EBITDA_MARGIN",
+      ].includes(c.accountKey),
+    );
+    if (epcChecks.length > 0 || m.latestPocPct !== undefined || m.latestGrossMarginPct !== undefined || m.latestEbitdaMarginPct !== undefined) {
+      const hasFail = epcChecks.some((c) => c.status === "FAIL");
+      const hasWarn = !hasFail && epcChecks.some((c) => c.status === "WARNING");
+      cards.push({
+        name: "ASC 606 Construction POC & Margins",
+        status: hasFail ? "BREACH" : hasWarn ? "AMBIGUOUS_ROUNDING" : "PASS",
+        badge: hasFail ? "BREAK" : hasWarn ? "REVIEW" : "TIED",
+        lines: [
+          `POC % Complete: ${m.latestPocPct !== undefined ? `${(m.latestPocPct * 100).toFixed(2)}%` : "—"}`,
+          `Gross / EBITDA Margin: ${m.latestGrossMarginPct !== undefined ? `${(m.latestGrossMarginPct * 100).toFixed(2)}%` : "—"} / ${m.latestEbitdaMarginPct !== undefined ? `${(m.latestEbitdaMarginPct * 100).toFixed(2)}%` : "—"}`,
+        ],
+      });
+    }
+
+    if (report.warnings.length > 0) {
+      cards.push({
+        name: "Audit Notices & Halts",
+        status: "AMBIGUOUS_ROUNDING",
+        badge: `${report.warnings.length} WARN`,
+        lines: report.warnings.slice(0, 3),
+      });
+    }
+
+    if (cards.length === 0) {
+      const emptyCard = el("div", "covenant-card");
+      emptyCard.appendChild(el("div", "covenant-title", "No Industrial / Equipment Rental / EPC Schedule Detected"));
+      emptyCard.appendChild(
+        el(
+          "div",
+          "covenant-detail",
+          "Upload a workbook with Fleet OEC/Time & Dollar Util, Aftermarket MRO Mix, Industrial Book-to-Bill/Backlog, or ASC 606 Construction POC/CIE-BIE.",
+        ),
+      );
+      gridEl.appendChild(emptyCard);
+    } else {
+      for (const card of cards) {
+        const div = el("div", `covenant-card covenant-${card.status}`);
+        const head = el("div", "covenant-head");
+        head.appendChild(el("span", "covenant-title", card.name));
+        head.appendChild(el("span", `covenant-badge covenant-badge-${card.status}`, card.badge));
+        div.appendChild(head);
+        for (const ln of card.lines) div.appendChild(el("div", "covenant-detail mono-sm", ln));
+        gridEl.appendChild(div);
+      }
+    }
+  }
+
+  if (tbody) {
+    clearChildren(tbody);
+    for (const c of report.checks) {
+      const tr = document.createElement("tr");
+      tr.appendChild(el("td", "mono-sm", c.id));
+      const titleTd = document.createElement("td");
+      titleTd.appendChild(el("div", "finding-title", c.label));
+      titleTd.appendChild(el("div", "finding-sub", c.detail));
+      tr.appendChild(titleTd);
+      tr.appendChild(el("td", "mono-sm", fmtVal(c.expected, c.unit, c.currency)));
+      tr.appendChild(el("td", "mono-sm", fmtVal(c.actual, c.unit, c.currency)));
+      const refsTd = el("td", "mono-sm");
+      if (c.refs.length === 0) {
+        refsTd.textContent = "—";
+      } else {
+        for (const ref of c.refs) {
+          const btn = el("button", "cell-jump-btn mono-sm", `${ref.sheet}!${ref.address}`);
+          btn.type = "button";
+          btn.addEventListener("click", () => {
+            jumpToWorkbookCell(ref.sheet, ref.address);
+          });
+          refsTd.appendChild(btn);
+        }
+      }
+      tr.appendChild(refsTd);
+      const pillTd = document.createElement("td");
+      const sevCls =
+        c.status === "FAIL" ? "sev-pill sev-pill-RED" : c.status === "WARNING" ? "sev-pill sev-pill-AMBER" : "sev-pill sev-pill-GREEN";
+      pillTd.appendChild(el("span", sevCls, c.status));
+      tr.appendChild(pillTd);
+      tbody.appendChild(tr);
+    }
+  }
+}
+
+let industrialCopyTimer: ReturnType<typeof setTimeout> | null = null;
+let industrialCopyGen = 0;
+
+function wireIndustrialPanelEvents(): void {
+  const openBtn = document.getElementById("open-industrial-btn");
+  const closeBtn = document.getElementById("close-industrial-btn");
+  const panel = document.getElementById("industrial-panel");
+  const exportXlsxBtn = document.getElementById("industrial-export-xlsx-btn");
+  const copyMdBtn = document.getElementById("industrial-copy-md-btn");
+
+  const closeIndustrialPanel = () => {
+    industrialCopyGen++;
+    panel?.classList.add("hidden");
+    openBtn?.setAttribute("aria-expanded", "false");
+    if (industrialCopyTimer) {
+      clearTimeout(industrialCopyTimer);
+      industrialCopyTimer = null;
+      if (copyMdBtn) copyMdBtn.textContent = "Copy Industrial Memo";
+    }
+  };
+  openBtn?.addEventListener("click", () => {
+    if (!panel || (!state.pdfModel && !state.xlsxModel)) return;
+    if (!panel.classList.contains("hidden")) {
+      closeIndustrialPanel();
+      return;
+    }
+    panel.classList.remove("hidden");
+    openBtn.setAttribute("aria-expanded", "true");
+    recomputeAndRenderIndustrialPanel();
+    panel.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  });
+  closeBtn?.addEventListener("click", closeIndustrialPanel);
+  exportXlsxBtn?.addEventListener("click", () => {
+    if (!state.industrialReport) recomputeAndRenderIndustrialPanel();
+    if (!state.industrialReport || state.industrialReport.overallStatus === "INCOMPLETE") return;
+    try {
+      const bytes = exportIndustrialEquipAuditXlsx(state.industrialReport, state.engagement);
+      const base = state.industrialReport.sourceName.replace(/[^A-Za-z0-9._-]+/g, "_").slice(0, 48);
+      triggerDownload(
+        bytes,
+        `Crossfoot_Industrial_${base}.xlsx`,
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      );
+    } catch (err) {
+      showErrorBanner(`Industrial .xlsx export failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  });
+  copyMdBtn?.addEventListener("click", async () => {
+    if (!state.industrialReport) recomputeAndRenderIndustrialPanel();
+    if (!state.industrialReport || state.industrialReport.overallStatus === "INCOMPLETE") return;
+    const gen = ++industrialCopyGen;
+    const md = buildIndustrialEquipAuditMemoMarkdown(state.industrialReport, state.engagement)
+      .replace(/\r\n?/g, "\n")
+      .replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, "?");
+    try {
+      await navigator.clipboard.writeText(md);
+      if (gen !== industrialCopyGen || panel?.classList.contains("hidden")) return;
+      copyMdBtn.textContent = "Copied Memo ✓";
+      if (industrialCopyTimer) clearTimeout(industrialCopyTimer);
+      industrialCopyTimer = setTimeout(() => {
+        if (gen !== industrialCopyGen) return;
+        copyMdBtn.textContent = "Copy Industrial Memo";
+        industrialCopyTimer = null;
+      }, 2000);
+    } catch {
+      if (gen === industrialCopyGen) {
+        showErrorBanner("Clipboard write blocked by browser — download Industrial .xlsx instead.");
       }
     }
   });

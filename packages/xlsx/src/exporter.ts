@@ -24,6 +24,7 @@ import {
   formatMediaMoney,
   formatHealthcareMoney,
   formatAgriCpgMoney,
+  formatIndEquipMoney,
   type BinderAuditReport,
   type CovenantComplianceReport,
   type CrossfootReport,
@@ -74,6 +75,7 @@ import {
   type MediaAuditReport,
   type HealthcareAuditReport,
   type AgriCpgAuditReport,
+  type IndEquipAuditReport,
   type SaasCohortAuditReport,
   type EngagementMetadata,
   type ForensicAuditReport,
@@ -8154,5 +8156,167 @@ export function exportAgriCpgAuditXlsx(
   return buildCleanXlsxBytes([
     { name: "_Crossfoot_AgriCPG_Audit", rows: auditRows },
     { name: "_Crossfoot_AgriCPG_Sched", rows: schedRows },
+  ]);
+}
+
+/**
+ * v7.8.0: Export Industrial Machinery, Equipment Rental, MRO & Construction Engineering Audit Workbook!
+ * Two-tab binary .xlsx with live `=COUNTIF` audit summary + 36-column institutional schedule + formula-injection neutralization.
+ */
+export function exportIndustrialEquipAuditXlsx(
+  report: IndEquipAuditReport,
+  engagement?: EngagementMetadata,
+): Uint8Array {
+  const clip = (s: string) => s.replace(/[\x00-\x08\x0b-\x0c\x0e-\x1f\x7f-\x9f]/g, " ").slice(0, 32000);
+  const safeText = (s: string) => {
+    const c = clip(s);
+    return /^[=+\-@\t\r\n]/.test(c) || /^[=+\-@]/.test(c.trimStart()) ? `'${c}` : c;
+  };
+  const fmtVal = (v: number | string, u: IndEquipAuditReport["checks"][number]["unit"], ccy: string): string => {
+    if (typeof v === "string") return safeText(v);
+    if (u === "PERCENT") return `${(v * 100).toFixed(2)}%`;
+    if (u === "COUNT") return Math.round(v).toLocaleString("en-US");
+    if (u === "MULTIPLE") return `${v.toFixed(2)}x`;
+    if (u === "MONTHS") return `${v.toFixed(1)} mos`;
+    return formatIndEquipMoney(v, ccy);
+  };
+
+  const checkRows: SimpleSheetInput["rows"] = report.checks.map((c) => [
+    c.id,
+    c.accountKey,
+    safeText(c.period ?? "—"),
+    safeText(c.label),
+    safeText(fmtVal(c.expected, c.unit, c.currency)),
+    safeText(fmtVal(c.actual, c.unit, c.currency)),
+    c.status,
+    safeText(c.refs.map((r) => `${r.sheet}!${r.address}`).join(", ") || "—"),
+    safeText(c.detail),
+  ]);
+
+  const metaRows: SimpleSheetInput["rows"] = [
+    ["Crossfoot Industrial Machinery, Equipment Rental, MRO & Construction Audit Report", `v${CROSSFOOT_VERSION}`],
+    ["Company / OEM / Fleet", safeText(engagement?.clientName ?? report.sourceName)],
+    ...(engagement?.engagementPeriod ? [["Engagement Period", safeText(engagement.engagementPeriod)]] : []),
+    ...(engagement?.preparedBy ? [["Prepared By", safeText(engagement.preparedBy)]] : []),
+    ...(engagement?.reviewer ? [["Reviewer", safeText(engagement.reviewer)]] : []),
+    ["Standard", report.metrics.standardLabel],
+    ["Overall Status", report.overallStatus],
+    ["Currency", safeText(report.currency)],
+  ];
+  const firstCheckRow = metaRows.length + 6;
+  const lastCheckRow = Math.max(firstCheckRow, firstCheckRow + checkRows.length - 1);
+
+  const auditRows: SimpleSheetInput["rows"] = [
+    ...metaRows,
+    ["Pass Checks", { formula: `=COUNTIF(G${firstCheckRow}:G${lastCheckRow},"PASS")`, value: report.passCount }],
+    ["Warning Checks", { formula: `=COUNTIF(G${firstCheckRow}:G${lastCheckRow},"WARNING")`, value: report.warningCount }],
+    ["Fail Checks", { formula: `=COUNTIF(G${firstCheckRow}:G${lastCheckRow},"FAIL")`, value: report.failCount }],
+    [],
+    ["ID", "AccountKey", "Period", "Check", "Expected", "Actual", "Status", "Cells", "Detail"],
+    ...checkRows,
+    ...(report.warnings.length > 0 ? [[], ["Warnings"], ...report.warnings.map((w) => [safeText(w)])] : []),
+  ];
+
+  // Currency-neutral styleIdx 5 (`#,##0.00`) for all decimals, multiples, months & moneyTol (never hardcoded `$` styleIdx 6!)
+  const numCell = (v: number | undefined, ccy: string): SimpleCellInput | string =>
+    v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: ccy === "JPY" || ccy === "KRW" ? 8 : 5 } : "—";
+  const neutralDecCell = (v: number | undefined): SimpleCellInput | string =>
+    v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: 5 } : "—";
+  const intCell = (v: number | undefined): SimpleCellInput | string =>
+    v !== undefined && Number.isFinite(v) ? { value: Math.round(v), styleIdx: 8 } : "—";
+  const pctCell = (v: number | undefined): SimpleCellInput | string =>
+    v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: 4 } : "—";
+
+  const schedRows: SimpleSheetInput["rows"] = [
+    ["Crossfoot Industrial Machinery, Equipment Rental, MRO & Construction Schedule", `v${CROSSFOOT_VERSION}`],
+    ["Source", safeText(report.sourceName)],
+    [],
+    [
+      "Sheet",
+      "Period",
+      "Currency",
+      "Months",
+      "Beg Fleet OEC",
+      "Gross Rental CapEx",
+      "OEC Disposals",
+      "End Fleet OEC",
+      "Disposal Proceeds",
+      "Net Rental CapEx",
+      "Rental Revenue",
+      "Days on Rent",
+      "Avail Fleet Days",
+      "Time Util %",
+      "Dollar Util %",
+      "Fleet Age (mos)",
+      "Total Industrial Rev",
+      "Aftermarket MRO Rev",
+      "Aftermarket Mix %",
+      "New Orders",
+      "Book-to-Bill (x)",
+      "Beg Backlog",
+      "End Backlog",
+      "Backlog Months",
+      "Contract Value",
+      "Cum Costs Incurred",
+      "Est Total Cost (EAC)",
+      "POC % Complete",
+      "Cum Earned Rev",
+      "Progress Billings",
+      "CIE Underbillings",
+      "BIE Overbillings",
+      "Net Billings Pos",
+      "COGS",
+      "Gross Profit",
+      "Gross Margin %",
+      "Adj EBITDA",
+      "EBITDA Margin %",
+      "Money Tol",
+    ],
+    ...report.schedule.map((s) => [
+      safeText(s.sheet),
+      safeText(s.period),
+      safeText(s.currency),
+      intCell(s.monthsInPeriod),
+      numCell(s.begOec, s.currency),
+      numCell(s.grossRentalCapex, s.currency),
+      numCell(s.oecDisposals, s.currency),
+      numCell(s.endOec, s.currency),
+      numCell(s.disposalProceeds, s.currency),
+      numCell(s.netRentalCapex, s.currency),
+      numCell(s.rentalRevenue, s.currency),
+      intCell(s.daysOnRent),
+      intCell(s.availFleetDays),
+      pctCell(s.timeUtilPct),
+      pctCell(s.dollarUtilPct),
+      neutralDecCell(s.fleetAgeMonths),
+      numCell(s.totalRevenue, s.currency),
+      numCell(s.aftermarketRev, s.currency),
+      pctCell(s.aftermarketMixPct),
+      numCell(s.newOrders, s.currency),
+      neutralDecCell(s.bookToBill),
+      numCell(s.begBacklog, s.currency),
+      numCell(s.endBacklog, s.currency),
+      neutralDecCell(s.backlogMonths),
+      numCell(s.contractValue, s.currency),
+      numCell(s.cumCostsIncurred, s.currency),
+      numCell(s.estTotalCost, s.currency),
+      pctCell(s.pocPct),
+      numCell(s.cumEarnedRev, s.currency),
+      numCell(s.progressBillings, s.currency),
+      numCell(s.cieUnderbillings, s.currency),
+      numCell(s.bieOverbillings, s.currency),
+      numCell(s.netBillingsPos, s.currency),
+      numCell(s.cogs, s.currency),
+      numCell(s.grossProfit, s.currency),
+      pctCell(s.grossMarginPct),
+      numCell(s.ebitda, s.currency),
+      pctCell(s.ebitdaMarginPct),
+      neutralDecCell(s.moneyTol),
+    ]),
+  ];
+
+  return buildCleanXlsxBytes([
+    { name: "_Crossfoot_Industrial_Audit", rows: auditRows },
+    { name: "_Crossfoot_Industrial_Sched", rows: schedRows },
   ]);
 }

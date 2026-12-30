@@ -1112,6 +1112,10 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     "LEGACY.NETWORKDAYS", "LEGACY.WORKDAY", "LEGACY.EDATE", "LEGACY.EOMONTH", "LEGACY.YEARFRAC",
     "LEGACY.ACCRINT", "LEGACY.ACCRINTM", "LEGACY.EFFECT", "LEGACY.NOMINAL",
     "LEGACY.CUMIPMT", "LEGACY.CUMPRINC", "LEGACY.DOLLARDE", "LEGACY.DOLLARFR",
+    "LEGACY.DISC", "LEGACY.INTRATE", "LEGACY.RECEIVED", "LEGACY.PRICEDISC",
+    "LEGACY.COUPNUM", "LEGACY.COUPDAYS", "LEGACY.COUPDAYBS", "LEGACY.COUPDAYSNC", "LEGACY.COUPPCD", "LEGACY.COUPNCD",
+    "DISC", "DISC_ADD", "INTRATE", "INTRATE_ADD", "RECEIVED", "RECEIVED_ADD", "PRICEDISC", "PRICEDISC_ADD",
+    "COUPNUM", "COUPNUM_ADD", "COUPDAYS", "COUPDAYS_ADD", "COUPDAYBS", "COUPDAYBS_ADD", "COUPDAYSNC", "COUPDAYSNC_ADD", "COUPPCD", "COUPPCD_ADD", "COUPNCD", "COUPNCD_ADD",
     "ACCRINT", "ACCRINT_ADD", "ACCRINTM", "ACCRINTM_ADD", "EFFECT", "EFFECT_ADD", "NOMINAL", "NOMINAL_ADD",
     "CUMIPMT", "CUMIPMT_ADD", "CUMPRINC", "CUMPRINC_ADD",
   ]);
@@ -4080,13 +4084,20 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     }
     case "DISC":
     case "DISC_ADD":
+    case "LEGACY.DISC":
     case "INTRATE":
     case "INTRATE_ADD":
+    case "LEGACY.INTRATE":
     case "RECEIVED":
     case "RECEIVED_ADD":
+    case "LEGACY.RECEIVED":
     case "PRICEDISC":
-    case "PRICEDISC_ADD": {
+    case "PRICEDISC_ADD":
+    case "LEGACY.PRICEDISC": {
       if (args.length < 4 || args.length > 5) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (args.slice(0, 4).some((a) => a.kind === "empty_arg")) {
+        return { status: "ERROR", errorCode: "#VALUE!" };
+      }
       const stRes = evaluateAst(args[0]!, ctx);
       if (stRes.status !== "OK") return stRes;
       const mtRes = evaluateAst(args[1]!, ctx);
@@ -4095,10 +4106,21 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       if (a3Res.status !== "OK") return a3Res;
       const a4Res = evaluateAst(args[3]!, ctx);
       if (a4Res.status !== "OK") return a4Res;
+      if (
+        typeof stRes.value === "boolean" ||
+        typeof mtRes.value === "boolean" ||
+        typeof a3Res.value === "boolean" ||
+        typeof a4Res.value === "boolean" ||
+        stRes.value === "" ||
+        mtRes.value === ""
+      ) {
+        return { status: "ERROR", errorCode: "#VALUE!" };
+      }
       let basis = 0;
       if (args[4] && args[4].kind !== "empty_arg") {
         const bRes = evaluateAst(args[4], ctx);
         if (bRes.status !== "OK") return bRes;
+        if (typeof bRes.value === "boolean") return { status: "ERROR", errorCode: "#VALUE!" };
         basis = toArithNum(bRes.value);
       }
       const settle = parseExcelDateArg(stRes.value);
@@ -4127,13 +4149,13 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       const yf = computeExcelYearFrac(sInt, mInt, basisInt);
       if (yf === null || yf <= 0) return { status: "ERROR", errorCode: "#NUM!" };
       let out: number;
-      if (fn === "DISC" || fn === "DISC_ADD") {
+      if (fn === "DISC" || fn === "DISC_ADD" || fn === "LEGACY.DISC") {
         // DISC(settlement, maturity, pr, redemption, [basis])
         out = ((v4 - v3) / v4) / yf;
-      } else if (fn === "INTRATE" || fn === "INTRATE_ADD") {
+      } else if (fn === "INTRATE" || fn === "INTRATE_ADD" || fn === "LEGACY.INTRATE") {
         // INTRATE(settlement, maturity, investment, redemption, [basis])
         out = ((v4 - v3) / v3) / yf;
-      } else if (fn === "RECEIVED" || fn === "RECEIVED_ADD") {
+      } else if (fn === "RECEIVED" || fn === "RECEIVED_ADD" || fn === "LEGACY.RECEIVED") {
         // RECEIVED(settlement, maturity, investment, discount, [basis])
         const denom = 1 - v4 * yf;
         if (denom <= 0) return { status: "ERROR", errorCode: "#NUM!" };
@@ -5091,17 +5113,26 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     }
     case "COUPNUM":
     case "COUPNUM_ADD":
+    case "LEGACY.COUPNUM":
     case "COUPDAYS":
     case "COUPDAYS_ADD":
+    case "LEGACY.COUPDAYS":
     case "COUPDAYBS":
     case "COUPDAYBS_ADD":
+    case "LEGACY.COUPDAYBS":
     case "COUPDAYSNC":
     case "COUPDAYSNC_ADD":
+    case "LEGACY.COUPDAYSNC":
     case "COUPPCD":
     case "COUPPCD_ADD":
+    case "LEGACY.COUPPCD":
     case "COUPNCD":
-    case "COUPNCD_ADD": {
+    case "COUPNCD_ADD":
+    case "LEGACY.COUPNCD": {
       if (args.length < 3 || args.length > 4) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (args.slice(0, 3).some((a) => a.kind === "empty_arg")) {
+        return { status: "ERROR", errorCode: "#VALUE!" };
+      }
       const sRes = evaluateAst(args[0]!, ctx);
       if (sRes.status !== "OK") return sRes;
       const mRes = evaluateAst(args[1]!, ctx);
@@ -5110,7 +5141,14 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       if (fRes.status !== "OK") return fRes;
       const bRes = args[3] && args[3].kind !== "empty_arg" ? evaluateAst(args[3], ctx) : { status: "OK" as const, value: 0 };
       if (bRes.status !== "OK") return bRes;
-      if (typeof sRes.value === "boolean" || typeof mRes.value === "boolean" || sRes.value === "" || mRes.value === "") {
+      if (
+        typeof sRes.value === "boolean" ||
+        typeof mRes.value === "boolean" ||
+        typeof fRes.value === "boolean" ||
+        typeof bRes.value === "boolean" ||
+        sRes.value === "" ||
+        mRes.value === ""
+      ) {
         return { status: "ERROR", errorCode: "#VALUE!" };
       }
       const rawSet = parseExcelDateArg(sRes.value);
@@ -5122,11 +5160,11 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       }
       const sched = computeBondCouponSchedule(rawSet, rawMat, rawFreq, rawBasis);
       if (!sched) return { status: "ERROR", errorCode: "#NUM!" };
-      if (fn === "COUPNUM" || fn === "COUPNUM_ADD") return { status: "OK", value: sched.coupNum };
-      if (fn === "COUPDAYS" || fn === "COUPDAYS_ADD") return { status: "OK", value: sched.coupDays };
-      if (fn === "COUPDAYBS" || fn === "COUPDAYBS_ADD") return { status: "OK", value: sched.coupDayBs };
-      if (fn === "COUPDAYSNC" || fn === "COUPDAYSNC_ADD") return { status: "OK", value: sched.coupDaysNc };
-      if (fn === "COUPPCD" || fn === "COUPPCD_ADD") {
+      if (fn === "COUPNUM" || fn === "COUPNUM_ADD" || fn === "LEGACY.COUPNUM") return { status: "OK", value: sched.coupNum };
+      if (fn === "COUPDAYS" || fn === "COUPDAYS_ADD" || fn === "LEGACY.COUPDAYS") return { status: "OK", value: sched.coupDays };
+      if (fn === "COUPDAYBS" || fn === "COUPDAYBS_ADD" || fn === "LEGACY.COUPDAYBS") return { status: "OK", value: sched.coupDayBs };
+      if (fn === "COUPDAYSNC" || fn === "COUPDAYSNC_ADD" || fn === "LEGACY.COUPDAYSNC") return { status: "OK", value: sched.coupDaysNc };
+      if (fn === "COUPPCD" || fn === "COUPPCD_ADD" || fn === "LEGACY.COUPPCD") {
         if (sched.pcd < 0) return { status: "ERROR", errorCode: "#NUM!" };
         return { status: "OK", value: sched.pcd };
       }
@@ -13954,7 +13992,7 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       }
       if (typeof r0.value === "number") {
         // RT31-08: Inspect Excel date-formatted cells, date-producing AST calls, IF branches & DATE+/-n arithmetic!
-        const DATE_PRODUCING_FNS = new Set(["DATE", "DATEVALUE", "EDATE", "EDATE_ADD", "LEGACY.EDATE", "EOMONTH", "EOMONTH_ADD", "LEGACY.EOMONTH", "WORKDAY", "WORKDAY_ADD", "LEGACY.WORKDAY", "WORKDAY.INTL", "COUPNCD", "COUPNCD_ADD", "COUPPCD", "COUPPCD_ADD", "TODAY", "NOW", "TO_DATE"]);
+        const DATE_PRODUCING_FNS = new Set(["DATE", "DATEVALUE", "EDATE", "EDATE_ADD", "LEGACY.EDATE", "EOMONTH", "EOMONTH_ADD", "LEGACY.EOMONTH", "WORKDAY", "WORKDAY_ADD", "LEGACY.WORKDAY", "WORKDAY.INTL", "COUPNCD", "COUPNCD_ADD", "LEGACY.COUPNCD", "COUPPCD", "COUPPCD_ADD", "LEGACY.COUPPCD", "TODAY", "NOW", "TO_DATE"]);
         const isDateExpr = (n: ExprNode, depth = 0): boolean => {
           if (depth > 8) return false;
           if (n.kind === "call") {

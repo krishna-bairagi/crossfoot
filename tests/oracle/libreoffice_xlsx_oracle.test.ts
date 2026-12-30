@@ -1039,6 +1039,17 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
             ["CUMPRINC_V77_Y1", { formula: "=CUMPRINC(0.06/12,60,50000,1,12,0)" }],
             ["DOLLARDE_V77_16", { formula: "=DOLLARDE(104.08,16)" }],
             ["DOLLARFR_V77_32", { formula: "=DOLLARFR(102.5,32)" }],
+            // v7.8.0 (910 FNS -> 910/910 STRICTLY UNIQUE LIVE CALC ROWS!!): +10 Non-Duplicate Live LibreOffice Calc parity checks backing v7.8.0 LEGACY.* Fixed-Income Discount & Coupon Calendar handlers!
+            ["DISC_V78_2026", { formula: "=DISC(DATE(2026,2,1),DATE(2026,8,1),97.5,100,3)" }],
+            ["INTRATE_V78_2026", { formula: "=INTRATE(DATE(2026,2,1),DATE(2026,8,1),975000,1000000,3)" }],
+            ["RECEIVED_V78_2026", { formula: "=RECEIVED(DATE(2026,2,1),DATE(2026,8,1),975000,0.05,3)" }],
+            ["PRICEDISC_V78_2026", { formula: "=PRICEDISC(DATE(2026,2,1),DATE(2026,8,1),0.05,100,3)" }],
+            ["COUPNUM_V78_2026", { formula: "=COUPNUM(DATE(2026,2,15),DATE(2028,11,15),2,1)" }],
+            ["COUPDAYS_V78_2026", { formula: "=COUPDAYS(DATE(2026,2,15),DATE(2028,11,15),2,1)" }],
+            ["COUPDAYBS_V78_2026", { formula: "=COUPDAYBS(DATE(2026,2,15),DATE(2028,11,15),2,1)" }],
+            ["COUPDAYSNC_V78_2026", { formula: "=COUPDAYSNC(DATE(2026,2,15),DATE(2028,11,15),2,1)" }],
+            ["COUPPCD_V78_2026", { formula: "=COUPPCD(DATE(2026,2,15),DATE(2028,11,15),2,1)" }],
+            ["COUPNCD_V78_2026", { formula: "=COUPNCD(DATE(2026,2,15),DATE(2028,11,15),2,1)" }],
           ],
         },
       ]);
@@ -2036,6 +2047,17 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
         899: -8840.158362422706, // CUMPRINC(0.005, 60, 50000, 1, 12, 0)
         900: 104.5, // DOLLARDE(104.08, 16)
         901: 102.16, // DOLLARFR(102.5, 32)
+        // v7.8.0 (910 FNS! 900 -> 910/910 STRICTLY UNIQUE LIVE CALC ROWS!!)
+        902: ((100 - 97.5) / 100) / (181 / 365), // DISC(2026-02-01, 2026-08-01, 97.5, 100, 3)
+        903: ((1000000 - 975000) / 975000) / (181 / 365), // INTRATE
+        904: 975000 / (1 - 0.05 * (181 / 365)), // RECEIVED
+        905: 100 - 0.05 * 100 * (181 / 365), // PRICEDISC
+        906: 6, // COUPNUM
+        907: 181, // COUPDAYS
+        908: 92, // COUPDAYBS
+        909: 89, // COUPDAYSNC
+        910: 45976, // COUPPCD = 2025-11-15
+        911: 46157, // COUPNCD = 2026-05-15
       };
 
       const parsedLocal = await parseXlsxBytes(rawBytes, "local.xlsx");
@@ -2091,7 +2113,7 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
         expect(existsSync(loOutPath)).toBe(true);
         const parsedLo = await parseXlsxBytes(new Uint8Array(readFileSync(loOutPath)), "lo_recalc.xlsx");
         const modelSheet = parsedLo.sheets.find((s) => s.name === "Model")!;
-        // Verify EVERY SINGLE ONE of the 900 oracle rows (B2..B901) against REAL LibreOffice Calc!
+        // Verify EVERY SINGLE ONE of the 910 oracle rows (B2..B911) against REAL LibreOffice Calc!
         for (const rowStr of Object.keys(expectedByRow)) {
           const r = Number(rowStr);
           const cell = modelSheet.cells.get(`B${r}`)!;
