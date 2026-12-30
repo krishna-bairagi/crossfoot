@@ -247,7 +247,7 @@ describe("Crossfoot v7.4.0 — Commercial Engine #52 Payments, FinTech & Merchan
 
     const html = readFileSync(join(process.cwd(), "apps/web/public/index.html"), "utf8");
     const mainTs = readFileSync(join(process.cwd(), "apps/web/src/main.ts"), "utf8");
-    expect(CROSSFOOT_VERSION).toMatch(/^7\./);
+    expect(CROSSFOOT_VERSION).toMatch(/^[78]\./);
     expect(html).toContain('id="open-payments-btn"');
     expect(html).toContain('id="payments-panel"');
     expect(html).toMatch(/5[2-9] Pillars/);

@@ -229,7 +229,7 @@ describe("Crossfoot v7.1.0 — Commercial Engine #49 Automotive, EV & Mobility O
     expect(html).toContain('id="open-auto-btn"');
     expect(html).toContain('id="auto-panel"');
     expect(html).toMatch(/\d{2}\s+Pillars/);
-    expect(html).toMatch(/Crossfoot v7\./);
+    expect(html).toMatch(/Crossfoot v[7-9]\./);
     expect(html).not.toMatch(/\sstyle=/i);
     const mainSrc = readFileSync(join(process.cwd(), "apps/web/src/main.ts"), "utf8");
     expect(mainSrc).not.toMatch(/\.innerHTML\b|\.outerHTML\b/);

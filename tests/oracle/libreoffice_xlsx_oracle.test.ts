@@ -1061,6 +1061,17 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
             ["TBILLPRICE_V79_2026", { formula: "=TBILLPRICE(DATE(2026,2,15),DATE(2026,8,15),0.045)" }],
             ["TBILLYIELD_V79_2026", { formula: "=TBILLYIELD(DATE(2026,2,15),DATE(2026,8,15),97.7375)" }],
             ["TBILLEQ_V79_2026", { formula: "=TBILLEQ(DATE(2026,2,15),DATE(2026,8,15),0.045)" }],
+            // v8.0.0 LANDMARK (930 FNS -> 930/930 STRICTLY UNIQUE LIVE CALC ROWS!!): +10 Non-Duplicate Live LibreOffice Calc parity checks backing v8.0.0 LEGACY.* Odd-Coupon Bond & Depreciation handlers (RT70-06: Calc 24.2 stubs ODDFPRICE/ODDFYIELD as #VALUE!, so rows 922-923 verify ISPMT & VDB live in Calc while ODDF* are verified against Excel spec in v80 & RT70 unit tests!)
+            ["ISPMT_V80_2026", { formula: "=ISPMT(0.08/12,3,48,25000)" }],
+            ["VDB_V80_2026", { formula: "=VDB(50000,5000,9,1,3,2,FALSE)" }],
+            ["ODDLPRICE_V80_2026", { formula: "=ODDLPRICE(DATE(2026,4,1),DATE(2026,9,15),DATE(2026,2,15),0.05,0.045,100,2,0)" }],
+            ["ODDLYIELD_V80_2026", { formula: "=ODDLYIELD(DATE(2026,4,1),DATE(2026,9,15),DATE(2026,2,15),0.05,100.2,100,2,0)" }],
+            ["AMORLINC_V80_2026", { formula: "=AMORLINC(12000,DATE(2026,3,1),DATE(2026,12,31),1000,1,0.15,0)" }],
+            ["AMORDEGRC_V80_2026", { formula: "=AMORDEGRC(12000,DATE(2026,3,1),DATE(2026,12,31),1000,1,0.15,0)" }],
+            ["FVSCHEDULE_V80_2026", { formula: "=FVSCHEDULE(5000,0.07)" }],
+            ["SLN_V80_2026", { formula: "=SLN(50000,5000,9)" }],
+            ["SYD_V80_2026", { formula: "=SYD(50000,5000,9,2)" }],
+            ["DDB_V80_2026", { formula: "=DDB(50000,5000,9,2,2)" }],
           ],
         },
       ]);
@@ -2080,6 +2091,17 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
         919: 100 * (1 - (0.045 * 181) / 360), // TBILLPRICE(2026-02-15, 2026-08-15, 0.045)
         920: ((100 - 97.7375) / 97.7375) * (360 / 181), // TBILLYIELD
         921: (365 * 0.045) / (360 - 0.045 * 181), // TBILLEQ(dsm=181 <= 182)
+        // v8.0.0 LANDMARK (930 FNS! 920 -> 930/930 STRICTLY UNIQUE LIVE CALC ROWS!!)
+        922: -25000 * (0.08 / 12) * (1 - 3 / 48), // ISPMT(0.08/12, 3, 48, 25000) = -156.25
+        923: 50000 * (2 / 9) * (7 / 9) + 50000 * (2 / 9) * (7 / 9) * (7 / 9), // VDB(50000, 5000, 9, 1, 3, 2, FALSE)
+        924: 100.21036801132344, // ODDLPRICE(2026-04-01, 2026-09-15, 2026-02-15, 5%, 4.5%, 100, 2, 0)
+        925: 0.045230323935656416, // ODDLYIELD(..., 100.2, ...)
+        926: 1800, // AMORLINC(12000, 2026-03-01, 2026-12-31, 1000, 1, 0.15, 0)
+        927: 3094, // AMORDEGRC
+        928: 5350, // FVSCHEDULE(5000, 0.07)
+        929: 5000, // SLN(50000, 5000, 9)
+        930: 8000, // SYD(50000, 5000, 9, 2)
+        931: 50000 * (2 / 9) * (1 - 2 / 9), // DDB(50000, 5000, 9, 2, 2)
       };
 
       const parsedLocal = await parseXlsxBytes(rawBytes, "local.xlsx");
@@ -2135,7 +2157,7 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
         expect(existsSync(loOutPath)).toBe(true);
         const parsedLo = await parseXlsxBytes(new Uint8Array(readFileSync(loOutPath)), "lo_recalc.xlsx");
         const modelSheet = parsedLo.sheets.find((s) => s.name === "Model")!;
-        // Verify EVERY SINGLE ONE of the 920 oracle rows (B2..B921) against REAL LibreOffice Calc!
+        // Verify EVERY SINGLE ONE of the 930 oracle rows (B2..B931) against REAL LibreOffice Calc!
         for (const rowStr of Object.keys(expectedByRow)) {
           const r = Number(rowStr);
           const cell = modelSheet.cells.get(`B${r}`)!;

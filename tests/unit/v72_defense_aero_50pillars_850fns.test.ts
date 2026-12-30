@@ -229,7 +229,7 @@ describe("Crossfoot HISTORIC v7.2.0 — Commercial Engine #50 Defense, Aerospace
 
     const html = readFileSync(join(process.cwd(), "apps/web/public/index.html"), "utf8");
     const mainTs = readFileSync(join(process.cwd(), "apps/web/src/main.ts"), "utf8");
-    expect(CROSSFOOT_VERSION).toMatch(/^7\./);
+    expect(CROSSFOOT_VERSION).toMatch(/^[78]\./);
     expect(html).toContain('id="open-defense-btn"');
     expect(html).toContain('id="defense-panel"');
     expect(html).toMatch(/\b[5-9]\d\s+Pillars\b/);

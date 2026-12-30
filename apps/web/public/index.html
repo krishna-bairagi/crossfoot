@@ -299,7 +299,8 @@
         <button id="open-agricpg-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="agricpg-panel" title="Audit Agriculture, Timberland, Food Processing &amp; CPG Economics (Organic Growth = Volume/Mix + Price/Mix + FX Bridge, Trade Promotions %, Brand A&amp;P %, Crush Margin/Unit, Crop Yield/Acre, Timber Stumpage Revenue, Inventory Turnover &amp; Perishable Shrinkage %)">Agri &amp; CPG</button>
         <button id="open-industrial-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="industrial-panel" title="Audit Industrial Machinery, Equipment Rental, MRO &amp; Construction Engineering Economics (Fleet Time &amp; Dollar Utilization, OEC Rollforward, Net Rental CapEx, Aftermarket MRO Mix %, Book-to-Bill, Backlog Rollforward/Months, ASC 606 Construction POC &amp; CIE/BIE Net Position)">Industrial &amp; Rental</button>
         <button id="open-wealth-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="wealth-panel" title="Audit Asset &amp; Wealth Management, Private Banking &amp; Brokerage Economics (AUM Rollforward/Carryforward, Organic NNA Growth %, Advisory Fee Rate bps, Fee-Based Mix %, Client Cash Sweep NII Yield, Brokerage DARTs &times; Rev/Trade, Margin Loan Yield, Comp Ratio &amp; Pre-Tax Margin)">Wealth &amp; Brokerage</button>
-        <button id="open-dealroom-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="dealroom-panel" title="Run Unified 57-Pillar Institutional IC Deal-Room Diligence Suite &amp; Composite Score">IC Deal-Room Suite</button>
+        <button id="open-chem-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="chem-panel" title="Audit Chemicals, Petrochemicals, Oil Refining &amp; Basic Materials Economics (3-2-1 Crack Spread, Refining Throughput &amp; Capture Rate %, Plant Utilization %, Chemical Unit Cash Margin $/MT, Volume &times; Price, EBITDA/MT, Feedstock &amp; Energy % &amp; Turnaround CapEx)">Chemicals &amp; Refining</button>
+        <button id="open-dealroom-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="dealroom-panel" title="Run Unified 58-Pillar Institutional IC Deal-Room Diligence Suite &amp; Composite Score">IC Deal-Room Suite</button>
         <button id="open-model-diff-btn" class="mini-btn" type="button" title="Compare Excel Model v1 vs v2 cell-by-cell & formula-by-formula">Excel v1 vs v2 Diff</button>
         <button id="rollover-btn" class="mini-btn hidden" type="button">Compare Prior Q3 (Rollover)</button>
         <select id="saved-recipes-select" class="mini-select hidden" title="Apply saved local Client Mapping Recipe">
@@ -2150,11 +2151,42 @@
       </div>
     </section>
 
-    <!-- v3.0.0 / v7.9.0: Unified 57-Pillar Institutional IC Deal-Room Diligence Suite Drawer -->
+    <!-- v8.0.0 LANDMARK: Interactive Chemicals, Petrochemicals, Oil Refining & Basic Materials Economics Drawer -->
+    <section id="chem-panel" class="panel chem-panel hidden" role="region" aria-label="Chemicals, Petrochemicals, Oil Refining and Basic Materials Economics Audit">
+      <div class="panel-head">
+        <div class="pane-controls">
+          <h2>Chemicals, Petrochemicals, Oil Refining &amp; Materials Audit</h2>
+          <span id="chem-summary" class="mono-sm" aria-live="polite"></span>
+        </div>
+        <div class="pane-controls">
+          <button id="chem-export-xlsx-btn" class="mini-btn" type="button">Chem/Ref .xlsx</button>
+          <button id="chem-copy-md-btn" class="mini-btn" type="button">Copy Chem/Ref Memo</button>
+          <button id="close-chem-btn" class="mini-btn" type="button">Close</button>
+        </div>
+      </div>
+      <div id="chem-summary-grid" class="covenants-grid"></div>
+      <div class="findings-table-wrap">
+        <table class="findings-table">
+          <thead>
+            <tr>
+              <th>ID</th>
+              <th>Check</th>
+              <th>Expected</th>
+              <th>Actual</th>
+              <th>Cells</th>
+              <th>Status</th>
+            </tr>
+          </thead>
+          <tbody id="chem-checks-tbody"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- v3.0.0 / v8.0.0: Unified 58-Pillar Institutional IC Deal-Room Diligence Suite Drawer -->
     <section id="dealroom-panel" class="panel dealroom-panel hidden">
       <div class="panel-head">
         <div class="pane-controls">
-          <h2>Institutional IC Deal-Room Diligence Suite (57 Pillars)</h2>
+          <h2>Institutional IC Deal-Room Diligence Suite (58 Pillars)</h2>
           <span id="dealroom-summary" class="mono-sm" aria-live="polite"></span>
         </div>
         <div class="pane-controls">
@@ -2425,7 +2457,7 @@
   </div>
 
   <footer class="footer">
-    <div><strong>Crossfoot v7.9.0</strong> &mdash; Automated mathematical tie-out (not a GAAP audit opinion or attestation). 100% client-side verification (<code>CSP connect-src 'none'</code>).</div>
+    <div><strong>Crossfoot v8.0.0</strong> &mdash; Automated mathematical tie-out (not a GAAP audit opinion or attestation). 100% client-side verification (<code>CSP connect-src 'none'</code>).</div>
   </footer>
 
   <script type="module" src="./main.js"></script>

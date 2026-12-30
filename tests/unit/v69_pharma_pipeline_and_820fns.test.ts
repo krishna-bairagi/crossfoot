@@ -239,7 +239,7 @@ describe("Crossfoot v6.9.0 — Commercial Engine #47 Pharma/Biotech Pipeline, GT
     expect(html).toContain('id="open-pharma-btn"');
     expect(html).toContain('id="pharma-panel"');
     expect(html).toMatch(/\d{2}\s+Pillars/);
-    expect(html).toContain("Crossfoot v7.");
+    expect(html).toMatch(/Crossfoot v[7-9]\./);
     expect(html).not.toMatch(/\sstyle=/i);
     const mainSrc = readFileSync(join(process.cwd(), "apps/web/src/main.ts"), "utf8");
     expect(mainSrc).not.toMatch(/\.innerHTML\b|\.outerHTML\b/);

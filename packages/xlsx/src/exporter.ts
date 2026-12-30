@@ -26,6 +26,8 @@ import {
   formatAgriCpgMoney,
   formatIndEquipMoney,
   formatWealthMoney,
+  formatChemMoney,
+  formatChemUnitMoney,
   type BinderAuditReport,
   type CovenantComplianceReport,
   type CrossfootReport,
@@ -78,6 +80,7 @@ import {
   type AgriCpgAuditReport,
   type IndEquipAuditReport,
   type WealthAuditReport,
+  type ChemAuditReport,
   type SaasCohortAuditReport,
   type EngagementMetadata,
   type ForensicAuditReport,
@@ -8470,5 +8473,151 @@ export function exportWealthBrokerageAuditXlsx(
   return buildCleanXlsxBytes([
     { name: "_Crossfoot_Wealth_Audit", rows: auditRows },
     { name: "_Crossfoot_Wealth_Sched", rows: schedRows },
+  ]);
+}
+
+/**
+ * v8.0.0 LANDMARK: Export Institutional Chemicals, Petrochemicals, Oil Refining & Basic Materials Audit Workbook!
+ * Two-tab binary .xlsx with live `=COUNTIF` audit summary + 31-column institutional schedule + formula-injection neutralization.
+ */
+export function exportChemRefiningAuditXlsx(
+  report: ChemAuditReport,
+  engagement?: EngagementMetadata,
+): Uint8Array {
+  const clip = (s: string) => s.replace(/[\x00-\x08\x0b-\x0c\x0e-\x1f\x7f-\x9f]/g, " ").slice(0, 32000);
+  const safeText = (s: string) => {
+    const c = clip(s);
+    return /^[=+\-@\t\r\n]/.test(c) || /^[=+\-@]/.test(c.trimStart()) ? `'${c}` : c;
+  };
+  const fmtVal = (v: number | string, u: ChemAuditReport["checks"][number]["unit"], ccy: string): string => {
+    if (typeof v === "string") return safeText(v);
+    if (u === "PERCENT") return `${(v * 100).toFixed(2)}%`;
+    if (u === "VOLUME") return Math.round(v).toLocaleString("en-US");
+    if (u === "DAYS") return `${Math.round(v)} days`;
+    if (u === "UNIT_MONEY") return formatChemUnitMoney(v, ccy);
+    return formatChemMoney(v, ccy);
+  };
+
+  const checkRows: SimpleSheetInput["rows"] = report.checks.map((c) => [
+    c.id,
+    c.accountKey,
+    safeText(c.period ?? "—"),
+    safeText(c.label),
+    safeText(fmtVal(c.expected, c.unit, c.currency)),
+    safeText(fmtVal(c.actual, c.unit, c.currency)),
+    c.status,
+    safeText(c.refs.map((r) => `${r.sheet}!${r.address}`).join(", ") || "—"),
+    safeText(c.detail),
+  ]);
+
+  const metaRows: SimpleSheetInput["rows"] = [
+    ["Crossfoot Chemicals, Petrochemicals, Oil Refining & Basic Materials Audit Report", `v${CROSSFOOT_VERSION}`],
+    ["Company / Refinery / Complex", safeText(engagement?.clientName ?? report.sourceName)],
+    ...(engagement?.engagementPeriod ? [["Engagement Period", safeText(engagement.engagementPeriod)]] : []),
+    ...(engagement?.preparedBy ? [["Prepared By", safeText(engagement.preparedBy)]] : []),
+    ...(engagement?.reviewer ? [["Reviewer", safeText(engagement.reviewer)]] : []),
+    ["Standard", report.metrics.standardLabel],
+    ["Overall Status", report.overallStatus],
+    ["Currency", safeText(report.currency)],
+  ];
+  const firstCheckRow = metaRows.length + 6;
+  const lastCheckRow = Math.max(firstCheckRow, firstCheckRow + checkRows.length - 1);
+
+  const auditRows: SimpleSheetInput["rows"] = [
+    ...metaRows,
+    ["Pass Checks", { formula: `=COUNTIF(G${firstCheckRow}:G${lastCheckRow},"PASS")`, value: report.passCount }],
+    ["Warning Checks", { formula: `=COUNTIF(G${firstCheckRow}:G${lastCheckRow},"WARNING")`, value: report.warningCount }],
+    ["Fail Checks", { formula: `=COUNTIF(G${firstCheckRow}:G${lastCheckRow},"FAIL")`, value: report.failCount }],
+    [],
+    ["ID", "AccountKey", "Period", "Check", "Expected", "Actual", "Status", "Cells", "Detail"],
+    ...checkRows,
+    ...(report.warnings.length > 0 ? [[], ["Warnings"], ...report.warnings.map((w) => [safeText(w)])] : []),
+  ];
+
+  // Currency-neutral styleIdx 5 (`#,##0.00`), 8 (`#,##0`), 4 (`0.00%`) — never hardcoded `$` styleIdx 6!
+  const numCell = (v: number | undefined, ccy: string): SimpleCellInput | string =>
+    v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: ccy === "JPY" || ccy === "KRW" ? 8 : 5 } : "—";
+  const neutralDecCell = (v: number | undefined): SimpleCellInput | string =>
+    v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: 5 } : "—";
+  const intCell = (v: number | undefined): SimpleCellInput | string =>
+    v !== undefined && Number.isFinite(v) ? { value: Math.round(v), styleIdx: 8 } : "—";
+  const pctCell = (v: number | undefined): SimpleCellInput | string =>
+    v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: 4 } : "—";
+
+  const schedRows: SimpleSheetInput["rows"] = [
+    ["Crossfoot Chemicals, Petrochemicals, Oil Refining & Basic Materials Schedule", `v${CROSSFOOT_VERSION}`],
+    ["Source", safeText(report.sourceName)],
+    [],
+    [
+      "Sheet",
+      "Period",
+      "Currency",
+      "Days",
+      "Crude Price",
+      "Gasoline Price",
+      "Distillate Price",
+      "3-2-1 Crack Spread",
+      "Throughput (bpd)",
+      "Operating Days",
+      "Total Throughput (bbl)",
+      "Nameplate Capacity",
+      "Plant Utilization %",
+      "Realized Ref Margin/bbl",
+      "Crack Capture Rate %",
+      "Total Ref Gross Margin",
+      "Sales Volume",
+      "Realized Price/Unit",
+      "Unit Feedstock Cost",
+      "Unit Cash Margin",
+      "EBITDA/Unit",
+      "Total Revenue",
+      "Feedstock & Energy Cost",
+      "Feedstock %",
+      "COGS",
+      "Gross Profit",
+      "Gross Margin %",
+      "Adj EBITDA",
+      "EBITDA Margin %",
+      "Turnaround CapEx",
+      "Money Tol",
+    ],
+    ...report.schedule.map((s) => [
+      safeText(s.sheet),
+      safeText(s.period),
+      safeText(s.currency),
+      intCell(s.daysInPeriod),
+      neutralDecCell(s.crudePrice),
+      neutralDecCell(s.gasolinePrice),
+      neutralDecCell(s.distillatePrice),
+      neutralDecCell(s.crackSpread321),
+      intCell(s.throughputBpd),
+      intCell(s.operatingDays),
+      intCell(s.totalThroughputBbl),
+      intCell(s.nameplateCap),
+      pctCell(s.plantUtilPct),
+      neutralDecCell(s.realizedRefMarginBbl),
+      pctCell(s.captureRatePct),
+      numCell(s.totalRefGrossMargin, s.currency),
+      intCell(s.salesVolume),
+      neutralDecCell(s.realizedPricePerUnit),
+      neutralDecCell(s.unitFeedstockCost),
+      neutralDecCell(s.unitCashMargin),
+      neutralDecCell(s.ebitdaPerUnit),
+      numCell(s.totalRevenue, s.currency),
+      numCell(s.feedstockEnergyCost, s.currency),
+      pctCell(s.feedstockPct),
+      numCell(s.cogs, s.currency),
+      numCell(s.grossProfit, s.currency),
+      pctCell(s.grossMarginPct),
+      numCell(s.ebitda, s.currency),
+      pctCell(s.ebitdaMarginPct),
+      numCell(s.turnaroundCapex, s.currency),
+      neutralDecCell(s.moneyTol),
+    ]),
+  ];
+
+  return buildCleanXlsxBytes([
+    { name: "_Crossfoot_ChemRef_Audit", rows: auditRows },
+    { name: "_Crossfoot_ChemRef_Sched", rows: schedRows },
   ]);
 }

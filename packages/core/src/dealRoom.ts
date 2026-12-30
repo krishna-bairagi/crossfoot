@@ -125,6 +125,7 @@ import { runHealthcareHospitalAudit, formatHealthcareMoney, type HealthcareAudit
 import { runAgriCpgAudit, formatAgriCpgMoney, type AgriCpgAuditReport } from "./agriCpgAudit.ts";
 import { runIndustrialEquipAudit, type IndEquipAuditReport } from "./industrialEquipAudit.ts";
 import { runWealthBrokerageAudit, type WealthAuditReport } from "./wealthBrokerageAudit.ts";
+import { runChemRefiningAudit, type ChemAuditReport } from "./chemRefiningAudit.ts";
 
 export type DiligencePillarId =
   | "EXCEL_AST"
@@ -177,6 +178,7 @@ export type DiligencePillarId =
   | "AGRI_CPG_ECON"
   | "INDUSTRIAL_EQUIP_MRO"
   | "WEALTH_BROKERAGE"
+  | "CHEM_REFINING_MATERIALS"
   | "FX_TRANSLATION"
   | "SAAS_COHORT"
   | "CAP_TABLE"
@@ -280,6 +282,7 @@ export interface DealRoomDiligenceReport {
   agriCpgAudit?: AgriCpgAuditReport;
   industrialAudit?: IndEquipAuditReport;
   wealthAudit?: WealthAuditReport;
+  chemAudit?: ChemAuditReport;
   fx?: FxTranslationAuditReport;
   saas?: SaasCohortAuditReport;
   capTable?: CapTableAuditReport;
@@ -4619,7 +4622,7 @@ export function runExecutiveDiligenceSuite(
     });
   }
 
-  // ── Pillar 43: Institutional Defense, Aerospace & Government Contracting Economics (Weight 2) ──
+  // ── Pillar 43: Institutional Defense, Aerospace & Government Contracting Economics (Weight 1 — rebalanced in v8.0.0 for 42×2% + 16×1% = 100%) ──
   const defenseAudit = runDefenseAeroAudit(input, { materiality: safeMateriality });
   for (const w of defenseAudit.warnings) addWarning(w);
   if (defenseAudit.overallStatus !== "INCOMPLETE") {
@@ -4705,7 +4708,7 @@ export function runExecutiveDiligenceSuite(
       name: "Defense, Aerospace & Gov Contracting",
       status: defenseAudit.overallStatus,
       score: defScore,
-      weight: 2,
+      weight: 1,
       passCount: defenseAudit.passCount,
       warningCount: defenseAudit.warningCount,
       failCount: defenseAudit.failCount,
@@ -4733,7 +4736,7 @@ export function runExecutiveDiligenceSuite(
       name: "Defense, Aerospace & Gov Contracting",
       status: "NOT_APPLICABLE",
       score: null,
-      weight: 2,
+      weight: 1,
       passCount: 0,
       warningCount: 0,
       failCount: 0,
@@ -5436,7 +5439,7 @@ export function runExecutiveDiligenceSuite(
     });
   }
 
-  // ── Pillar 50: Institutional Asset & Wealth Management, Private Banking & Brokerage Economics (Weight 1 — v7.9.0; 43×2% + 14×1% = 100%) ──
+  // ── Pillar 50: Institutional Asset & Wealth Management, Private Banking & Brokerage Economics (Weight 1 — v7.9.0; 42×2% + 16×1% = 100%) ──
   const wealthAudit = runWealthBrokerageAudit(input, { materiality: safeMateriality });
   if (wealthAudit.overallStatus !== "INCOMPLETE") {
     for (const w of wealthAudit.warnings) addWarning(w);
@@ -5513,7 +5516,76 @@ export function runExecutiveDiligenceSuite(
     });
   }
 
-  // ── Pillar 51: Multi-Currency ASC 830 FX & Constant-Currency Audit (Weight 1 — rebalanced in v7.9.0 for 43×2% + 14×1% = 100%) ──
+  // ── Pillar 51: Institutional Chemicals, Petrochemicals, Oil Refining & Basic Materials Economics (Weight 1 — v8.0.0; 42×2% + 16×1% = 100%) ──
+  const chemAudit = runChemRefiningAudit(input, { materiality: safeMateriality });
+  if (chemAudit.overallStatus !== "INCOMPLETE") {
+    for (const w of chemAudit.warnings) addWarning(w);
+    const chemFails = chemAudit.checks.filter((c) => c.status === "FAIL");
+    const isCascadingChemDerived = (c: (typeof chemFails)[number]): boolean => {
+      if (c.accountKey === "CHEM_CAPTURE_RATE_PROOF") {
+        return chemFails.some((o) => o.sheet === c.sheet && o.period === c.period && o.accountKey === "CHEM_CRACK_SPREAD_PROOF");
+      }
+      if (c.accountKey === "CHEM_REFINING_MARGIN_PROOF") {
+        return chemFails.some((o) => o.sheet === c.sheet && o.period === c.period && o.accountKey === "CHEM_THROUGHPUT_PROOF");
+      }
+      if (c.accountKey === "CHEM_GROSS_MARGIN_PROOF") {
+        return chemFails.some((o) => o.sheet === c.sheet && o.period === c.period && o.accountKey === "CHEM_GROSS_PROFIT_PROOF");
+      }
+      if (c.accountKey === "CHEM_EBITDA_MARGIN_PROOF" || c.accountKey === "CHEM_FEEDSTOCK_PCT_PROOF" || c.accountKey === "CHEM_GROSS_PROFIT_PROOF") {
+        return chemFails.some((o) => o.sheet === c.sheet && o.period === c.period && o.accountKey === "CHEM_VOL_REV_PROOF");
+      }
+      return false;
+    };
+    const chemIndepFails = chemFails.filter((c) => !isCascadingChemDerived(c)).length;
+    const chemDerivedFails = chemFails.length - chemIndepFails;
+    const chemScore = Math.max(0, Math.round(100 - chemIndepFails * 25 - chemDerivedFails * 8 - chemAudit.warningCount * 8));
+    const chemTags: string[] = [];
+    if (chemAudit.metrics.latestCrackSpread321 !== undefined) {
+      chemTags.push(`3-2-1 ${chemAudit.metrics.latestCrackSpread321.toFixed(1)}/bbl`);
+    }
+    if (chemAudit.metrics.latestCaptureRatePct !== undefined) {
+      chemTags.push(`Capture ${(chemAudit.metrics.latestCaptureRatePct * 100).toFixed(1)}%`);
+    }
+    if (chemAudit.metrics.latestPlantUtilPct !== undefined) {
+      chemTags.push(`Util ${(chemAudit.metrics.latestPlantUtilPct * 100).toFixed(1)}%`);
+    }
+    if (chemAudit.metrics.latestEbitdaMarginPct !== undefined) {
+      chemTags.push(`EBITDA ${(chemAudit.metrics.latestEbitdaMarginPct * 100).toFixed(1)}%`);
+    }
+    pillars.push({
+      id: "CHEM_REFINING_MATERIALS",
+      name: "Chemicals, Refining & Materials",
+      status: chemAudit.overallStatus,
+      score: chemScore,
+      weight: 1,
+      passCount: chemAudit.passCount,
+      warningCount: chemAudit.warningCount,
+      failCount: chemAudit.failCount,
+      headline: `${chemAudit.metrics.standardLabel} (${chemAudit.metrics.periodCount} periods${chemTags.length > 0 ? ` · ${chemTags.join(" · ")}` : ""}): ${chemAudit.passCount} Pass · ${chemAudit.warningCount} Warn · ${chemAudit.failCount} Fail`,
+    });
+    for (const c of chemAudit.checks) {
+      if (c.status === "FAIL") {
+        const isDerived = isCascadingChemDerived(c);
+        pushFlag("CHEM_REFINING_MATERIALS", "Chemicals, Refining & Materials", isDerived ? "HIGH" : "CRITICAL", "RED", c.label, c.detail, c.refs);
+      } else if (c.status === "WARNING") {
+        pushFlag("CHEM_REFINING_MATERIALS", "Chemicals, Refining & Materials", "MEDIUM", "AMBER", c.label, c.detail, c.refs);
+      }
+    }
+  } else {
+    pillars.push({
+      id: "CHEM_REFINING_MATERIALS",
+      name: "Chemicals, Refining & Materials",
+      status: "NOT_APPLICABLE",
+      score: null,
+      weight: 1,
+      passCount: 0,
+      warningCount: 0,
+      failCount: 0,
+      headline: "No Refining 3-2-1 Crack Spread, Throughput/Capture, Chemical Unit Margin or Feedstock Intensity schedule detected.",
+    });
+  }
+
+  // ── Pillar 52: Multi-Currency ASC 830 FX & Constant-Currency Audit (Weight 1 — 42×2% + 16×1% = 100%) ──
   const fxMat =
     safeMateriality !== undefined
       ? safeMateriality
@@ -5642,7 +5714,7 @@ export function runExecutiveDiligenceSuite(
     });
   }
 
-  // ── Pillar 53: Cap Table, Option Pool, SAFE & ASC 260 Diluted EPS (Weight 1 — rebalanced for 43×2% + 14×1% = 100%) ──
+  // ── Pillar 54: Cap Table, Option Pool, SAFE & ASC 260 Diluted EPS (Weight 1 — 42×2% + 16×1% = 100%) ──
   const capTable = runCapTableAudit(input, { materiality: safeMateriality });
   if (capTable.overallStatus !== "INCOMPLETE") {
     for (const w of capTable.warnings) addWarning(w);
@@ -5693,7 +5765,7 @@ export function runExecutiveDiligenceSuite(
     });
   }
 
-  // ── Pillar 54: CFO Working Capital & KPI Benchmarks (Weight 1 — rebalanced for 43×2% + 14×1% = 100%) ──
+  // ── Pillar 55: CFO Working Capital & KPI Benchmarks (Weight 1 — 42×2% + 16×1% = 100%) ──
   const kpis = computeWorkingCapitalAndKpis(input, { period: opts?.period });
   if (kpis.metrics.length > 0) {
     for (const w of kpis.warnings) addWarning(w);
@@ -5944,6 +6016,7 @@ export function runExecutiveDiligenceSuite(
     agriCpgAudit,
     industrialAudit,
     wealthAudit,
+    chemAudit,
     fx,
     saas,
     capTable,
@@ -5984,7 +6057,7 @@ export function buildDealRoomMemoMarkdown(
   lines.push(``);
 
   lines.push(
-    `## 57-Pillar Diligence Scorecard`,
+    `## 58-Pillar Diligence Scorecard`,
     ``,
     `| Pillar | Status | Score | Weight | Pass | Warn | Fail | Summary |`,
     `| --- | :---: | ---: | ---: | ---: | ---: | ---: | --- |`,

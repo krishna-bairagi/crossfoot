@@ -295,7 +295,7 @@ describe("Crossfoot v7.8.0 — Commercial Engine #56 Industrial Machinery, Equip
 
     const html = readFileSync(join(process.cwd(), "apps/web/public/index.html"), "utf8");
     const mainTs = readFileSync(join(process.cwd(), "apps/web/src/main.ts"), "utf8");
-    expect(CROSSFOOT_VERSION).toMatch(/^7\./);
+    expect(CROSSFOOT_VERSION).toMatch(/^[78]\./);
     expect(html).toContain('id="open-industrial-btn"');
     expect(html).toContain('id="industrial-panel"');
     expect(html).toMatch(/5[6-9] Pillars/);

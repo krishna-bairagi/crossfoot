@@ -87,6 +87,9 @@ import {
   formatIndEquipMoney,
   buildWealthBrokerageAuditMemoMarkdown,
   formatWealthMoney,
+  buildChemRefiningAuditMemoMarkdown,
+  formatChemMoney,
+  formatChemUnitMoney,
   buildSaasAuditMemoMarkdown,
   buildSignOffLedgerCsv,
   buildValuationMemoMarkdown,
@@ -164,6 +167,7 @@ import {
   runAgriCpgAudit,
   runIndustrialEquipAudit,
   runWealthBrokerageAudit,
+  runChemRefiningAudit,
   runSaasCohortAudit,
   runThreeStatementModelAudit,
   runValuationAudit,
@@ -233,6 +237,7 @@ import {
   type AgriCpgAuditReport,
   type IndEquipAuditReport,
   type WealthAuditReport,
+  type ChemAuditReport,
   type ReviewerSignOff,
   type RoundingMode,
   type SaasCohortAuditReport,
@@ -304,6 +309,7 @@ import {
   exportAgriCpgAuditXlsx,
   exportIndustrialEquipAuditXlsx,
   exportWealthBrokerageAuditXlsx,
+  exportChemRefiningAuditXlsx,
   exportSaasCohortAuditXlsx,
   exportSensitivityXlsx,
   exportSurgicalAuditedXlsx,
@@ -464,6 +470,7 @@ interface StudioState {
   agriCpgReport: AgriCpgAuditReport | null;
   industrialReport: IndEquipAuditReport | null;
   wealthReport: WealthAuditReport | null;
+  chemReport: ChemAuditReport | null;
   dealRoomReport: DealRoomDiligenceReport | null;
   activeExcelRiskKind: string | null;
   excelRiskCursor: number;
@@ -567,6 +574,7 @@ const state: StudioState = {
   agriCpgReport: null,
   industrialReport: null,
   wealthReport: null,
+  chemReport: null,
   dealRoomReport: null,
   activeExcelRiskKind: null,
   excelRiskCursor: 0,
@@ -1948,6 +1956,12 @@ function recomputeReportAndRender(): void {
     recomputeAndRenderWealthPanel();
   } else {
     state.wealthReport = null;
+  }
+  const chemPanel = document.getElementById("chem-panel");
+  if (chemPanel && !chemPanel.classList.contains("hidden")) {
+    recomputeAndRenderChemPanel();
+  } else {
+    state.chemReport = null;
   }
   const drPanel = document.getElementById("dealroom-panel");
   if (drPanel && !drPanel.classList.contains("hidden")) {
@@ -4733,6 +4747,7 @@ function wireEvents(): void {
   wireAgriCpgPanelEvents();
   wireIndustrialPanelEvents();
   wireWealthPanelEvents();
+  wireChemPanelEvents();
   wireDealRoomPanelEvents();
   wireManualSnipDrag();
 }
@@ -4798,6 +4813,7 @@ function resetSensitivityAndRiskUi(): void {
   state.agriCpgReport = null;
   state.industrialReport = null;
   state.wealthReport = null;
+  state.chemReport = null;
   state.dealRoomReport = null;
   lastSensWorkbookFileName = "";
   const sensPanel = document.getElementById("sensitivity-panel");
@@ -5345,6 +5361,26 @@ function resetSensitivityAndRiskUi(): void {
   if (wmGrid) clearChildren(wmGrid);
   const wmTbody = document.getElementById("wealth-checks-tbody");
   if (wmTbody) clearChildren(wmTbody);
+  document.getElementById("chem-panel")?.classList.add("hidden");
+  document.getElementById("open-chem-btn")?.setAttribute("aria-expanded", "false");
+  const chemSummary = document.getElementById("chem-summary");
+  if (chemSummary) chemSummary.textContent = "";
+  const chemExpBtn = document.getElementById("chem-export-xlsx-btn") as HTMLButtonElement | null;
+  if (chemExpBtn) chemExpBtn.disabled = true;
+  const chemCopyBtn = document.getElementById("chem-copy-md-btn") as HTMLButtonElement | null;
+  chemCopyGen++;
+  if (chemCopyTimer) {
+    clearTimeout(chemCopyTimer);
+    chemCopyTimer = null;
+  }
+  if (chemCopyBtn) {
+    chemCopyBtn.disabled = true;
+    chemCopyBtn.textContent = "Copy Chem/Ref Memo";
+  }
+  const chemGrid = document.getElementById("chem-summary-grid");
+  if (chemGrid) clearChildren(chemGrid);
+  const chemTbody = document.getElementById("chem-checks-tbody");
+  if (chemTbody) clearChildren(chemTbody);
   const autoGrid = document.getElementById("auto-summary-grid");
   if (autoGrid) clearChildren(autoGrid);
   const autoTbody = document.getElementById("auto-checks-tbody");
@@ -19184,6 +19220,321 @@ function wireWealthPanelEvents(): void {
     } catch {
       if (gen === wealthCopyGen) {
         showErrorBanner("Clipboard write blocked by browser — download Wealth .xlsx instead.");
+      }
+    }
+  });
+}
+
+// ── v8.0.0 LANDMARK: Interactive Chemicals, Petrochemicals, Oil Refining & Basic Materials Economics Drawer ──
+function recomputeAndRenderChemPanel(): void {
+  if (!state.pdfModel && !state.xlsxModel) {
+    state.chemReport = null;
+    return;
+  }
+  const matDollars = Number(state.materialityMicro) / Number(DECIMAL_SCALE);
+  const materiality = Number.isFinite(matDollars) && matDollars > 0 ? matDollars : undefined;
+  const report = runChemRefiningAudit(
+    { pdfModel: state.pdfModel ?? undefined, xlsxModel: state.xlsxModel ?? undefined },
+    { materiality },
+  );
+  state.chemReport = report;
+  renderChemPanel(report);
+}
+
+function renderChemPanel(report: ChemAuditReport): void {
+  const summaryEl = document.getElementById("chem-summary");
+  const gridEl = document.getElementById("chem-summary-grid");
+  const tbody = document.getElementById("chem-checks-tbody");
+  const expBtn = document.getElementById("chem-export-xlsx-btn") as HTMLButtonElement | null;
+  const copyBtn = document.getElementById("chem-copy-md-btn") as HTMLButtonElement | null;
+
+  const isIncomplete = report.overallStatus === "INCOMPLETE";
+  if (expBtn) expBtn.disabled = isIncomplete;
+  if (copyBtn) copyBtn.disabled = isIncomplete;
+
+  if (summaryEl) {
+    const m = report.metrics;
+    const mCcy = m.latestMarginCurrency ?? report.currency;
+    const tags: string[] = [`${report.passCount} Pass`, `${report.warningCount} Warn`, `${report.failCount} Fail`];
+    if (m.latestCrackSpread321 !== undefined) tags.push(`3-2-1 ${formatChemMoney(m.latestCrackSpread321, mCcy)}/bbl`);
+    if (m.latestCaptureRatePct !== undefined) tags.push(`Capture ${(m.latestCaptureRatePct * 100).toFixed(1)}%`);
+    if (m.latestPlantUtilPct !== undefined) tags.push(`Util ${(m.latestPlantUtilPct * 100).toFixed(1)}%`);
+    if (m.latestUnitCashMargin !== undefined) tags.push(`Margin ${formatChemMoney(m.latestUnitCashMargin, mCcy)}/u`);
+    if (report.warnings.length > 0) tags.push(`${report.warnings.length} Notice${report.warnings.length > 1 ? "s" : ""}`);
+    summaryEl.textContent = `${report.overallStatus} · ${tags.join(" · ")}`;
+  }
+
+  const fmtVal = (v: number | string, u: ChemAuditReport["checks"][number]["unit"], ccy: string): string => {
+    if (typeof v === "string") return v;
+    if (u === "PERCENT") return `${(v * 100).toFixed(2)}%`;
+    if (u === "VOLUME") return Math.round(v).toLocaleString("en-US");
+    if (u === "DAYS") return `${Math.round(v)} days`;
+    if (u === "UNIT_MONEY") return formatChemUnitMoney(v, ccy);
+    return formatChemMoney(v, ccy);
+  };
+
+  if (gridEl) {
+    clearChildren(gridEl);
+    const m = report.metrics;
+    const mCcy = m.latestMarginCurrency ?? report.currency;
+    const cards: Array<{ name: string; status: "PASS" | "AMBIGUOUS_ROUNDING" | "BREACH"; badge: string; lines: string[] }> = [];
+
+    const refChecks = report.checks.filter((c) =>
+      [
+        "CHEM_CRACK_SPREAD_PROOF",
+        "CHEM_THROUGHPUT_PROOF",
+        "CHEM_REFINING_MARGIN_PROOF",
+        "CHEM_CAPTURE_RATE_PROOF",
+        "CHEM_UTILIZATION_PROOF",
+        "CHEM_UTIL_UNIT_MISMATCH",
+        "CHEM_WATCH_LOW_UTIL",
+        "CHEM_WATCH_LOW_CAPTURE",
+        "CHEM_WATCH_THIN_REFINING_MARGIN",
+        "CHEM_CRUDE_DOMAIN_ERR",
+        "CHEM_GASOLINE_DOMAIN_ERR",
+        "CHEM_DISTILLATE_DOMAIN_ERR",
+        "CHEM_THROUGHPUT_DOMAIN_ERR",
+        "CHEM_DAYS_DOMAIN_ERR",
+        "CHEM_TOT_BBL_DOMAIN_ERR",
+        "CHEM_CAP_DOMAIN_ERR",
+        "CHEM_UTIL_DOMAIN_ERR",
+        "CHEM_CAPTURE_DOMAIN_ERR",
+        "CHEM_ERR_CRUDE_PRICE",
+        "CHEM_ERR_GASOLINE_PRICE",
+        "CHEM_ERR_DISTILLATE_PRICE",
+        "CHEM_ERR_CRACK_SPREAD_321",
+        "CHEM_ERR_THROUGHPUT_BPD",
+        "CHEM_ERR_OPERATING_DAYS",
+        "CHEM_ERR_TOTAL_THROUGHPUT_BBL",
+        "CHEM_ERR_NAMEPLATE_CAP",
+        "CHEM_ERR_PLANT_UTIL",
+        "CHEM_ERR_REALIZED_REF_MARGIN_BBL",
+        "CHEM_ERR_CAPTURE_RATE",
+        "CHEM_ERR_TOTAL_REF_GROSS_MARGIN",
+      ].includes(c.accountKey),
+    );
+    if (refChecks.length > 0 || m.latestCrackSpread321 !== undefined || m.latestCaptureRatePct !== undefined || m.latestPlantUtilPct !== undefined) {
+      const hasFail = refChecks.some((c) => c.status === "FAIL");
+      const hasWarn = !hasFail && refChecks.some((c) => c.status === "WARNING");
+      cards.push({
+        name: "Refining 3-2-1 Crack, Capture & Utilization",
+        status: hasFail ? "BREACH" : hasWarn ? "AMBIGUOUS_ROUNDING" : "PASS",
+        badge: hasFail ? "BREAK" : hasWarn ? "REVIEW" : "TIED",
+        lines: [
+          `3-2-1 Crack / Realized Margin: ${m.latestCrackSpread321 !== undefined ? `${formatChemMoney(m.latestCrackSpread321, mCcy)}/bbl` : "—"} / ${m.latestRealizedRefMarginBbl !== undefined ? `${formatChemMoney(m.latestRealizedRefMarginBbl, mCcy)}/bbl` : "—"}`,
+          `Capture Rate / Plant Util: ${m.latestCaptureRatePct !== undefined ? `${(m.latestCaptureRatePct * 100).toFixed(1)}%` : "—"} / ${m.latestPlantUtilPct !== undefined ? `${(m.latestPlantUtilPct * 100).toFixed(1)}%` : "—"}`,
+        ],
+      });
+    }
+
+    const chemUnitChecks = report.checks.filter((c) =>
+      [
+        "CHEM_UNIT_MARGIN_PROOF",
+        "CHEM_UNIT_MISMATCH_ERR",
+        "CHEM_VOL_REV_PROOF",
+        "CHEM_VOL_UNIT_MISMATCH",
+        "CHEM_EBITDA_PER_TON_PROOF",
+        "CHEM_EBITDA_UNIT_MISMATCH",
+        "CHEM_VOL_DOMAIN_ERR",
+        "CHEM_PRICE_DOMAIN_ERR",
+        "CHEM_FEED_UNIT_DOMAIN_ERR",
+        "CHEM_ERR_SALES_VOLUME",
+        "CHEM_ERR_REALIZED_PRICE_UNIT",
+        "CHEM_ERR_UNIT_FEEDSTOCK_COST",
+        "CHEM_ERR_UNIT_CASH_MARGIN",
+        "CHEM_ERR_EBITDA_PER_UNIT",
+      ].includes(c.accountKey),
+    );
+    if (chemUnitChecks.length > 0 || m.latestUnitCashMargin !== undefined || m.latestEbitdaPerUnit !== undefined) {
+      const hasFail = chemUnitChecks.some((c) => c.status === "FAIL");
+      const hasWarn = !hasFail && chemUnitChecks.some((c) => c.status === "WARNING");
+      cards.push({
+        name: "Chemicals & Materials Unit Cash Margin",
+        status: hasFail ? "BREACH" : hasWarn ? "AMBIGUOUS_ROUNDING" : "PASS",
+        badge: hasFail ? "BREAK" : hasWarn ? "REVIEW" : "TIED",
+        lines: [
+          `Unit Cash Margin: ${m.latestUnitCashMargin !== undefined ? `${formatChemMoney(m.latestUnitCashMargin, mCcy)}/unit` : "—"}`,
+          `EBITDA per Ton: ${m.latestEbitdaPerUnit !== undefined ? `${formatChemMoney(m.latestEbitdaPerUnit, mCcy)}/unit` : "—"}`,
+        ],
+      });
+    }
+
+    const plChecks = report.checks.filter((c) =>
+      [
+        "CHEM_FEEDSTOCK_PCT_PROOF",
+        "CHEM_GROSS_PROFIT_PROOF",
+        "CHEM_GROSS_MARGIN_PROOF",
+        "CHEM_EBITDA_MARGIN_PROOF",
+        "CHEM_WATCH_HIGH_FEEDSTOCK_PCT",
+        "CHEM_WATCH_HEAVY_TURNAROUND",
+        "CHEM_REV_DOMAIN_ERR",
+        "CHEM_FEED_COST_DOMAIN_ERR",
+        "CHEM_FEED_PCT_DOMAIN_ERR",
+        "CHEM_GROSS_MARGIN_DOMAIN_ERR",
+        "CHEM_EBITDA_MARGIN_DOMAIN_ERR",
+        "CHEM_TURNAROUND_DOMAIN_ERR",
+        "CHEM_ERR_CHEM_REV",
+        "CHEM_ERR_REFINING_REV",
+        "CHEM_ERR_TOTAL_REV",
+        "CHEM_ERR_FEEDSTOCK_ENERGY_COST",
+        "CHEM_ERR_FEEDSTOCK_PCT",
+        "CHEM_ERR_COGS",
+        "CHEM_ERR_GROSS_PROFIT",
+        "CHEM_ERR_GROSS_MARGIN",
+        "CHEM_ERR_EBITDA",
+        "CHEM_ERR_EBITDA_MARGIN",
+        "CHEM_ERR_TURNAROUND_CAPEX",
+      ].includes(c.accountKey),
+    );
+    if (plChecks.length > 0 || m.latestFeedstockPct !== undefined || m.latestGrossMarginPct !== undefined || m.latestEbitdaMarginPct !== undefined) {
+      const hasFail = plChecks.some((c) => c.status === "FAIL");
+      const hasWarn = !hasFail && plChecks.some((c) => c.status === "WARNING");
+      cards.push({
+        name: "Feedstock Intensity, Turnaround & Margins",
+        status: hasFail ? "BREACH" : hasWarn ? "AMBIGUOUS_ROUNDING" : "PASS",
+        badge: hasFail ? "BREAK" : hasWarn ? "REVIEW" : "TIED",
+        lines: [
+          `Feedstock & Energy % of Rev: ${m.latestFeedstockPct !== undefined ? `${(m.latestFeedstockPct * 100).toFixed(2)}%` : "—"}`,
+          `Gross / EBITDA Margin: ${m.latestGrossMarginPct !== undefined ? `${(m.latestGrossMarginPct * 100).toFixed(2)}%` : "—"} / ${m.latestEbitdaMarginPct !== undefined ? `${(m.latestEbitdaMarginPct * 100).toFixed(2)}%` : "—"}`,
+        ],
+      });
+    }
+
+    if (report.warnings.length > 0) {
+      cards.push({
+        name: "Audit Notices & Halts",
+        status: "AMBIGUOUS_ROUNDING",
+        badge: `${report.warnings.length} WARN`,
+        lines: report.warnings.slice(0, 3),
+      });
+    }
+
+    if (cards.length === 0) {
+      const emptyCard = el("div", "covenant-card");
+      emptyCard.appendChild(el("div", "covenant-title", "No Chemicals / Refining / Basic Materials Schedule Detected"));
+      emptyCard.appendChild(
+        el(
+          "div",
+          "covenant-detail",
+          "Upload a workbook with Refining 3-2-1 Crack Spread/Capture/Throughput, Plant Utilization, Chemical Unit Margin $/MT, Feedstock % or Turnaround CapEx.",
+        ),
+      );
+      gridEl.appendChild(emptyCard);
+    } else {
+      for (const card of cards) {
+        const div = el("div", `covenant-card covenant-${card.status}`);
+        const head = el("div", "covenant-head");
+        head.appendChild(el("span", "covenant-title", card.name));
+        head.appendChild(el("span", `covenant-badge covenant-badge-${card.status}`, card.badge));
+        div.appendChild(head);
+        for (const ln of card.lines) div.appendChild(el("div", "covenant-detail mono-sm", ln));
+        gridEl.appendChild(div);
+      }
+    }
+  }
+
+  if (tbody) {
+    clearChildren(tbody);
+    for (const c of report.checks) {
+      const tr = document.createElement("tr");
+      tr.appendChild(el("td", "mono-sm", c.id));
+      const titleTd = document.createElement("td");
+      titleTd.appendChild(el("div", "finding-title", c.label));
+      titleTd.appendChild(el("div", "finding-sub", c.detail));
+      tr.appendChild(titleTd);
+      tr.appendChild(el("td", "mono-sm", fmtVal(c.expected, c.unit, c.currency)));
+      tr.appendChild(el("td", "mono-sm", fmtVal(c.actual, c.unit, c.currency)));
+      const refsTd = el("td", "mono-sm");
+      if (c.refs.length === 0) {
+        refsTd.textContent = "—";
+      } else {
+        for (const ref of c.refs) {
+          const btn = el("button", "cell-jump-btn mono-sm", `${ref.sheet}!${ref.address}`);
+          btn.type = "button";
+          btn.addEventListener("click", () => {
+            jumpToWorkbookCell(ref.sheet, ref.address);
+          });
+          refsTd.appendChild(btn);
+        }
+      }
+      tr.appendChild(refsTd);
+      const pillTd = document.createElement("td");
+      const sevCls =
+        c.status === "FAIL" ? "sev-pill sev-pill-RED" : c.status === "WARNING" ? "sev-pill sev-pill-AMBER" : "sev-pill sev-pill-GREEN";
+      pillTd.appendChild(el("span", sevCls, c.status));
+      tr.appendChild(pillTd);
+      tbody.appendChild(tr);
+    }
+  }
+}
+
+let chemCopyTimer: ReturnType<typeof setTimeout> | null = null;
+let chemCopyGen = 0;
+
+function wireChemPanelEvents(): void {
+  const openBtn = document.getElementById("open-chem-btn");
+  const closeBtn = document.getElementById("close-chem-btn");
+  const panel = document.getElementById("chem-panel");
+  const exportXlsxBtn = document.getElementById("chem-export-xlsx-btn");
+  const copyMdBtn = document.getElementById("chem-copy-md-btn");
+
+  const closeChemPanel = () => {
+    chemCopyGen++;
+    panel?.classList.add("hidden");
+    openBtn?.setAttribute("aria-expanded", "false");
+    if (chemCopyTimer) {
+      clearTimeout(chemCopyTimer);
+      chemCopyTimer = null;
+      if (copyMdBtn) copyMdBtn.textContent = "Copy Chem/Ref Memo";
+    }
+  };
+  openBtn?.addEventListener("click", () => {
+    if (!panel || (!state.pdfModel && !state.xlsxModel)) return;
+    if (!panel.classList.contains("hidden")) {
+      closeChemPanel();
+      return;
+    }
+    panel.classList.remove("hidden");
+    openBtn.setAttribute("aria-expanded", "true");
+    recomputeAndRenderChemPanel();
+    panel.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  });
+  closeBtn?.addEventListener("click", closeChemPanel);
+  exportXlsxBtn?.addEventListener("click", () => {
+    if (!state.chemReport) recomputeAndRenderChemPanel();
+    if (!state.chemReport || state.chemReport.overallStatus === "INCOMPLETE") return;
+    try {
+      const bytes = exportChemRefiningAuditXlsx(state.chemReport, state.engagement);
+      const base = state.chemReport.sourceName.replace(/[^A-Za-z0-9._-]+/g, "_").slice(0, 48);
+      triggerDownload(
+        bytes,
+        `Crossfoot_ChemRef_${base}.xlsx`,
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      );
+    } catch (err) {
+      showErrorBanner(`Chem/Ref .xlsx export failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  });
+  copyMdBtn?.addEventListener("click", async () => {
+    if (!state.chemReport) recomputeAndRenderChemPanel();
+    if (!state.chemReport || state.chemReport.overallStatus === "INCOMPLETE") return;
+    const gen = ++chemCopyGen;
+    const md = buildChemRefiningAuditMemoMarkdown(state.chemReport, state.engagement)
+      .replace(/\r\n?/g, "\n")
+      .replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, "?");
+    try {
+      await navigator.clipboard.writeText(md);
+      if (gen !== chemCopyGen || panel?.classList.contains("hidden")) return;
+      copyMdBtn.textContent = "Copied Memo ✓";
+      if (chemCopyTimer) clearTimeout(chemCopyTimer);
+      chemCopyTimer = setTimeout(() => {
+        if (gen !== chemCopyGen) return;
+        copyMdBtn.textContent = "Copy Chem/Ref Memo";
+        chemCopyTimer = null;
+      }, 2000);
+    } catch {
+      if (gen === chemCopyGen) {
+        showErrorBanner("Clipboard write blocked by browser — download Chem/Ref .xlsx instead.");
       }
     }
   });

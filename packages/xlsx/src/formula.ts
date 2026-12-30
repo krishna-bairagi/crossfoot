@@ -1116,6 +1116,10 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     "LEGACY.COUPNUM", "LEGACY.COUPDAYS", "LEGACY.COUPDAYBS", "LEGACY.COUPDAYSNC", "LEGACY.COUPPCD", "LEGACY.COUPNCD",
     "LEGACY.PRICE", "LEGACY.YIELD", "LEGACY.YIELDDISC", "LEGACY.PRICEMAT", "LEGACY.YIELDMAT",
     "LEGACY.DURATION", "LEGACY.MDURATION", "LEGACY.TBILLPRICE", "LEGACY.TBILLYIELD", "LEGACY.TBILLEQ",
+    "LEGACY.ODDFPRICE", "LEGACY.ODDFYIELD", "LEGACY.ODDLPRICE", "LEGACY.ODDLYIELD",
+    "LEGACY.AMORLINC", "LEGACY.AMORDEGRC", "LEGACY.SLN", "LEGACY.SYD", "LEGACY.DDB",
+    "ODDFPRICE", "ODDFPRICE_ADD", "ODDFYIELD", "ODDFYIELD_ADD", "ODDLPRICE", "ODDLPRICE_ADD", "ODDLYIELD", "ODDLYIELD_ADD",
+    "AMORLINC", "AMORLINC_ADD", "AMORDEGRC", "AMORDEGRC_ADD", "SLN", "SYD", "DDB",
     "PRICE", "PRICE_ADD", "DURATION", "DURATION_ADD", "MDURATION", "MDURATION_ADD",
     "DISC", "DISC_ADD", "INTRATE", "INTRATE_ADD", "RECEIVED", "RECEIVED_ADD", "PRICEDISC", "PRICEDISC_ADD",
     "COUPNUM", "COUPNUM_ADD", "COUPDAYS", "COUPDAYS_ADD", "COUPDAYBS", "COUPDAYBS_ADD", "COUPDAYSNC", "COUPDAYSNC_ADD", "COUPPCD", "COUPPCD_ADD", "COUPNCD", "COUPNCD_ADD",
@@ -1124,7 +1128,22 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
   ]);
   const isWorkdayHolidayFn =
     fn.startsWith("NETWORKDAYS") || fn.startsWith("WORKDAY") || fn === "LEGACY.NETWORKDAYS" || fn === "LEGACY.WORKDAY";
-  const maxBroadcastArgs = fn === "ACCRINT" || fn === "ACCRINT_ADD" || fn === "LEGACY.ACCRINT" ? 8 : isWorkdayHolidayFn ? 3 : 7;
+  const maxBroadcastArgs =
+    fn === "ODDFPRICE" || fn === "ODDFPRICE_ADD" || fn === "LEGACY.ODDFPRICE" || fn === "ODDFYIELD" || fn === "ODDFYIELD_ADD" || fn === "LEGACY.ODDFYIELD"
+      ? 9
+      : fn === "ACCRINT" ||
+          fn === "ACCRINT_ADD" ||
+          fn === "LEGACY.ACCRINT" ||
+          fn === "ODDLPRICE" ||
+          fn === "ODDLPRICE_ADD" ||
+          fn === "LEGACY.ODDLPRICE" ||
+          fn === "ODDLYIELD" ||
+          fn === "ODDLYIELD_ADD" ||
+          fn === "LEGACY.ODDLYIELD"
+        ? 8
+        : isWorkdayHolidayFn
+          ? 3
+          : 7;
   if (
     ctx._arrayContext &&
     ((ELEMENTWISE_UNARY_FNS.has(fn) && args.length === 1) ||
@@ -2309,14 +2328,19 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       const out = fn === "IPMT" ? ipmt : pmt - ipmt;
       return Number.isFinite(out) ? { status: "OK", value: out } : { status: "ERROR", errorCode: "#NUM!" };
     }
-    case "SLN": {
-      if (args.length < 3) return { status: "ERROR", errorCode: "#VALUE!" };
+    case "SLN":
+    case "LEGACY.SLN": {
+      if (args.length !== 3) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (args.some((a) => a.kind === "empty_arg")) return { status: "ERROR", errorCode: "#VALUE!" };
       const cRes = evaluateAst(args[0]!, ctx);
       if (cRes.status !== "OK") return cRes;
       const sRes = evaluateAst(args[1]!, ctx);
       if (sRes.status !== "OK") return sRes;
       const lRes = evaluateAst(args[2]!, ctx);
       if (lRes.status !== "OK") return lRes;
+      if (fn === "LEGACY.SLN" && (typeof cRes.value === "boolean" || typeof sRes.value === "boolean" || typeof lRes.value === "boolean")) {
+        return { status: "ERROR", errorCode: "#VALUE!" };
+      }
       const cost = toArithNum(cRes.value);
       const salvage = toArithNum(sRes.value);
       const life = toArithNum(lRes.value);
@@ -2327,8 +2351,10 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       const res = (cost - salvage) / life;
       return Number.isFinite(res) ? { status: "OK", value: res } : { status: "ERROR", errorCode: "#NUM!" };
     }
-    case "DDB": {
-      if (args.length < 4) return { status: "ERROR", errorCode: "#VALUE!" };
+    case "DDB":
+    case "LEGACY.DDB": {
+      if (args.length < 4 || args.length > 5) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (args.slice(0, 4).some((a) => a.kind === "empty_arg")) return { status: "ERROR", errorCode: "#VALUE!" };
       const cRes = evaluateAst(args[0]!, ctx);
       if (cRes.status !== "OK") return cRes;
       const sRes = evaluateAst(args[1]!, ctx);
@@ -2337,10 +2363,20 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       if (lRes.status !== "OK") return lRes;
       const pRes = evaluateAst(args[3]!, ctx);
       if (pRes.status !== "OK") return pRes;
+      if (
+        fn === "LEGACY.DDB" &&
+        (typeof cRes.value === "boolean" ||
+          typeof sRes.value === "boolean" ||
+          typeof lRes.value === "boolean" ||
+          typeof pRes.value === "boolean")
+      ) {
+        return { status: "ERROR", errorCode: "#VALUE!" };
+      }
       let factor = 2;
       if (args[4] && args[4].kind !== "empty_arg") {
         const fRes = evaluateAst(args[4], ctx);
         if (fRes.status !== "OK") return fRes;
+        if (fn === "LEGACY.DDB" && typeof fRes.value === "boolean") return { status: "ERROR", errorCode: "#VALUE!" };
         factor = toArithNum(fRes.value);
       }
       const cost = toArithNum(cRes.value);
@@ -2371,8 +2407,10 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       const dep = Math.max(0, clampedAt - clampedBefore);
       return Number.isFinite(dep) ? { status: "OK", value: dep } : { status: "ERROR", errorCode: "#NUM!" };
     }
-    case "SYD": {
-      if (args.length < 4) return { status: "ERROR", errorCode: "#VALUE!" };
+    case "SYD":
+    case "LEGACY.SYD": {
+      if (args.length !== 4) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (args.some((a) => a.kind === "empty_arg")) return { status: "ERROR", errorCode: "#VALUE!" };
       const cRes = evaluateAst(args[0]!, ctx);
       if (cRes.status !== "OK") return cRes;
       const sRes = evaluateAst(args[1]!, ctx);
@@ -2381,6 +2419,15 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       if (lRes.status !== "OK") return lRes;
       const pRes = evaluateAst(args[3]!, ctx);
       if (pRes.status !== "OK") return pRes;
+      if (
+        fn === "LEGACY.SYD" &&
+        (typeof cRes.value === "boolean" ||
+          typeof sRes.value === "boolean" ||
+          typeof lRes.value === "boolean" ||
+          typeof pRes.value === "boolean")
+      ) {
+        return { status: "ERROR", errorCode: "#VALUE!" };
+      }
       const cost = toArithNum(cRes.value);
       const salvage = toArithNum(sRes.value);
       const life = toArithNum(lRes.value);
@@ -3575,13 +3622,16 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       return Number.isFinite(out) ? { status: "OK", value: out } : { status: "ERROR", errorCode: "#NUM!" };
     }
     case "FVSCHEDULE":
-    case "FVSCHEDULE_ADD": {
+    case "FVSCHEDULE_ADD":
+    case "LEGACY.FVSCHEDULE": {
       if (args.length !== 2) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (args.some((a) => a.kind === "empty_arg")) return { status: "ERROR", errorCode: "#VALUE!" };
       const pRes = evaluateAst(args[0]!, ctx);
       if (pRes.status !== "OK") return pRes;
+      if (typeof pRes.value === "boolean") return { status: "ERROR", errorCode: "#VALUE!" };
       const principal = toArithNum(pRes.value);
       if (Number.isNaN(principal)) return { status: "ERROR", errorCode: "#VALUE!" };
-      // RT8-14: Support direct scalar schedule (coerced via toArithNum), reject explicit `""` as #VALUE!, and avoid intermediate overflow!
+      // RT8-14 & RT70-05: Support range, ref, dynamic matrix (TRANSPOSE/HSTACK/VSTACK) & scalar schedule, rejecting booleans/strings with #VALUE!
       const rates: number[] = [];
       const sArg = args[1]!;
       if (sArg.kind === "range" || sArg.kind === "ref") {
@@ -3595,9 +3645,22 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       } else {
         const sRes = evaluateAst(sArg, ctx);
         if (sRes.status !== "OK") return sRes;
-        if (sRes.value === null) {
+        if (sRes.matrix) {
+          for (let ri = 0; ri < sRes.matrix.length; ri++) {
+            const row = sRes.matrix[ri]!;
+            for (let ci = 0; ci < row.length; ci++) {
+              const mErr = sRes.matrixErrors?.[`${ri},${ci}`];
+              if (mErr) return { status: "ERROR", errorCode: mErr };
+              const cellVal = row[ci];
+              if (cellVal === null || cellVal === undefined) continue;
+              if (typeof cellVal !== "number") return { status: "ERROR", errorCode: "#VALUE!" };
+              rates.push(cellVal);
+            }
+          }
+        } else if (sRes.value === null) {
           // blank scalar -> 0
         } else {
+          if (typeof sRes.value === "boolean") return { status: "ERROR", errorCode: "#VALUE!" };
           const rn = toArithNum(sRes.value);
           if (Number.isNaN(rn)) return { status: "ERROR", errorCode: "#VALUE!" };
           rates.push(rn);
@@ -10395,11 +10458,17 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     }
     case "AMORLINC":
     case "AMORLINC_ADD":
+    case "LEGACY.AMORLINC":
     case "AMORDEGRC":
-    case "AMORDEGRC_ADD": {
+    case "AMORDEGRC_ADD":
+    case "LEGACY.AMORDEGRC": {
       if (args.length < 6 || args.length > 7) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (args.slice(0, 6).some((a) => a.kind === "empty_arg")) return { status: "ERROR", errorCode: "#VALUE!" };
       const evals = args.map((a) => (a.kind === "empty_arg" ? { status: "OK" as const, value: null } : evaluateAst(a, ctx)));
-      for (const r of evals) if (r.status !== "OK") return r;
+      for (const r of evals) {
+        if (r.status !== "OK") return r;
+        if (typeof r.value === "boolean") return { status: "ERROR", errorCode: "#VALUE!" };
+      }
       const cost = toArithNum(evals[0]!.value);
       const purchased = parseExcelDateArg(evals[1]!.value);
       const firstEnd = parseExcelDateArg(evals[2]!.value);
@@ -10426,7 +10495,7 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       const pInt = Math.trunc(period);
       const yf = computeExcelYearFrac(Math.trunc(purchased), Math.trunc(firstEnd), basis);
       if (yf === null) return { status: "ERROR", errorCode: "#NUM!" };
-      if (fn === "AMORLINC" || fn === "AMORLINC_ADD") {
+      if (fn === "AMORLINC" || fn === "AMORLINC_ADD" || fn === "LEGACY.AMORLINC") {
         const dep0 = cost * rate * yf;
         const annual = cost * rate;
         if (pInt === 0) return { status: "OK", value: Math.min(dep0, cost - salvage) };
@@ -10447,8 +10516,9 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       if (pInt === 0) return { status: "OK", value: Math.min(dep0, cost - salvage) };
       rem -= dep0;
       const nPeriods = Math.ceil(life);
-      // RT22-13: O(1) guard preventing CPU DoS loop on huge period (e.g. period = 1,000,000,000)!
+      // RT22-13 & RT70-11: O(1) guard preventing CPU DoS loop on huge period (even with tiny rate = 1e-8)!
       if (pInt >= nPeriods) return { status: "OK", value: 0 };
+      if (pInt > 10_000) return { status: "ERROR", errorCode: "#NUM!" };
       for (let k = 1; k <= pInt; k++) {
         if (rem <= salvage) return { status: "OK", value: 0 };
         let dep: number;
@@ -10467,9 +10537,12 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     }
     case "ODDLPRICE":
     case "ODDLPRICE_ADD":
+    case "LEGACY.ODDLPRICE":
     case "ODDLYIELD":
-    case "ODDLYIELD_ADD": {
+    case "ODDLYIELD_ADD":
+    case "LEGACY.ODDLYIELD": {
       if (args.length < 7 || args.length > 8) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (args.slice(0, 7).some((a) => a.kind === "empty_arg")) return { status: "ERROR", errorCode: "#VALUE!" };
       const evals = args.map((a) => (a.kind === "empty_arg" ? { status: "OK" as const, value: null } : evaluateAst(a, ctx)));
       for (const r of evals) {
         if (r.status !== "OK") return r;
@@ -10498,8 +10571,8 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
         (freq !== 1 && freq !== 2 && freq !== 4) ||
         basis < 0 ||
         basis > 4 ||
-        ((fn === "ODDLPRICE" || fn === "ODDLPRICE_ADD") && fifth < 0) ||
-        ((fn === "ODDLYIELD" || fn === "ODDLYIELD_ADD") && fifth <= 0)
+        ((fn === "ODDLPRICE" || fn === "ODDLPRICE_ADD" || fn === "LEGACY.ODDLPRICE") && fifth < 0) ||
+        ((fn === "ODDLYIELD" || fn === "ODDLYIELD_ADD" || fn === "LEGACY.ODDLYIELD") && fifth <= 0)
       ) {
         return { status: "ERROR", errorCode: "#NUM!" };
       }
@@ -10510,7 +10583,7 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       if (dcFrac === null || aFrac === null || dscFrac === null || dscFrac <= 0) {
         return { status: "ERROR", errorCode: "#NUM!" };
       }
-      if (fn === "ODDLPRICE" || fn === "ODDLPRICE_ADD") {
+      if (fn === "ODDLPRICE" || fn === "ODDLPRICE_ADD" || fn === "LEGACY.ODDLPRICE") {
         const yld = fifth;
         const out = (redemption + 100 * rate * dcFrac) / (1 + yld * dscFrac) - 100 * rate * aFrac;
         return Number.isFinite(out) ? { status: "OK", value: out } : { status: "ERROR", errorCode: "#NUM!" };
@@ -10954,9 +11027,12 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     }
     case "ODDFPRICE":
     case "ODDFPRICE_ADD":
+    case "LEGACY.ODDFPRICE":
     case "ODDFYIELD":
-    case "ODDFYIELD_ADD": {
+    case "ODDFYIELD_ADD":
+    case "LEGACY.ODDFYIELD": {
       if (args.length < 8 || args.length > 9) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (args.slice(0, 8).some((a) => a.kind === "empty_arg")) return { status: "ERROR", errorCode: "#VALUE!" };
       const evals = args.map((a) => (a.kind === "empty_arg" ? { status: "OK" as const, value: null } : evaluateAst(a, ctx)));
       for (const r of evals) {
         if (r.status !== "OK") return r;
@@ -10988,12 +11064,12 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
         (freq !== 1 && freq !== 2 && freq !== 4) ||
         basis < 0 ||
         basis > 4 ||
-        ((fn === "ODDFPRICE" || fn === "ODDFPRICE_ADD") && sixth < 0) ||
-        ((fn === "ODDFYIELD" || fn === "ODDFYIELD_ADD") && sixth <= 0)
+        ((fn === "ODDFPRICE" || fn === "ODDFPRICE_ADD" || fn === "LEGACY.ODDFPRICE") && sixth < 0) ||
+        ((fn === "ODDFYIELD" || fn === "ODDFYIELD_ADD" || fn === "LEGACY.ODDFYIELD") && sixth <= 0)
       ) {
         return { status: "ERROR", errorCode: "#NUM!" };
       }
-      if (fn === "ODDFPRICE" || fn === "ODDFPRICE_ADD") {
+      if (fn === "ODDFPRICE" || fn === "ODDFPRICE_ADD" || fn === "LEGACY.ODDFPRICE") {
         const out = computeOddFirstBondPrice(sInt, mInt, iInt, fcInt, rate, sixth, redemption, freq, basis);
         return out !== null && Number.isFinite(out) ? { status: "OK", value: out } : { status: "ERROR", errorCode: "#NUM!" };
       }
