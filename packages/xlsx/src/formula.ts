@@ -14927,38 +14927,71 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       return { status: "OK", value: out[0]![0]!, matrix: out };
     }
     case "FORECAST.ETS":
+    case "LEGACY.FORECAST.ETS":
     case "FORECAST.ETS.CONFINT":
+    case "LEGACY.FORECAST.ETS.CONFINT":
     case "FORECAST.ETS.SEASONALITY":
+    case "LEGACY.FORECAST.ETS.SEASONALITY":
     case "FORECAST.ETS.STAT":
+    case "LEGACY.FORECAST.ETS.STAT":
     case "FORECAST.ETS.ADD":
     case "FORECAST.ETS.PI.ADD":
     case "FORECAST.ETS.STAT.ADD":
     case "FORECAST.ETS.MULT":
     case "FORECAST.ETS.PI.MULT":
     case "FORECAST.ETS.STAT.MULT": {
-      return evaluateForecastEtsFamily(fn, args, ctx);
+      if (fn.startsWith("LEGACY.")) {
+        // RT99-12: FORECAST.ETS.SEASONALITY & FORECAST.ETS.STAT have 2 required args; reject booleans/matrices strictly!
+        const minReq = fn === "LEGACY.FORECAST.ETS.SEASONALITY" || fn === "LEGACY.FORECAST.ETS.STAT" ? 2 : 3;
+        for (let i = 0; i < Math.min(args.length, minReq); i++) {
+          if (args[i]!.kind === "empty_arg") return { status: "ERROR", errorCode: "#VALUE!" };
+        }
+        return evaluateForecastEtsFamily(fn.slice("LEGACY.".length), args, ctx, true);
+      }
+      return evaluateForecastEtsFamily(fn, args, ctx, false);
     }
     // --- v3.6.0: +20 Institutional Excel 365, Financial, Statistical & Complex Functions (455 -> 475 Canonical Functions!) ---
     // PERMUTA, DBCS, EUROCONVERT, GROUPBY, PIVOTBY, RAWSUBTRACT, ROUNDSIG, REGEX,
     // CHISQDIST, CHISQINV, ECMA.CEILING, CEILING.XCL, FLOOR.XCL, USDOLLAR, PHONETIC,
     // IMTANH, IMCOTH, IMASIN, IMACOS, IMATAN!
-    case "PERMUTA": {
+    case "PERMUTA":
+    case "LEGACY.PERMUTA": {
       if (args.length !== 2) return { status: "ERROR", errorCode: "#VALUE!" };
+      const isLegPermuta = fn === "LEGACY.PERMUTA";
+      if (isLegPermuta) {
+        if (args[0]!.kind === "empty_arg" || args[1]!.kind === "empty_arg") return { status: "ERROR", errorCode: "#VALUE!" };
+        if (args[0]!.kind === "range" || args[1]!.kind === "range" || resolveAstToRefNode(args[0]!, ctx)?.kind === "range" || resolveAstToRefNode(args[1]!, ctx)?.kind === "range") {
+          return { status: "ERROR", errorCode: "#VALUE!" };
+        }
+      }
       const nR = evaluateAst(args[0]!, ctx);
       if (nR.status !== "OK") return nR;
       const kR = evaluateAst(args[1]!, ctx);
       if (kR.status !== "OK") return kR;
-      const n = Math.trunc(toArithNum(nR.value));
-      const k = Math.trunc(toArithNum(kR.value));
-      if (Number.isNaN(n) || Number.isNaN(k)) return { status: "ERROR", errorCode: "#VALUE!" };
-      if (n < 0 || k < 0) return { status: "ERROR", errorCode: "#NUM!" };
+      if (isLegPermuta && (typeof nR.value === "boolean" || typeof kR.value === "boolean" || nR.matrix || kR.matrix)) {
+        return { status: "ERROR", errorCode: "#VALUE!" };
+      }
+      // RT99-13: Check rawN < 0 || rawK < 0 BEFORE Math.trunc (so (-1, 0) returns #NUM!, not 0/1!)
+      const rawN = toArithNum(nR.value);
+      const rawK = toArithNum(kR.value);
+      if (Number.isNaN(rawN) || Number.isNaN(rawK)) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (!Number.isFinite(rawN) || !Number.isFinite(rawK) || rawN < 0 || rawK < 0) return { status: "ERROR", errorCode: "#NUM!" };
+      const n = Math.trunc(rawN);
+      const k = Math.trunc(rawK);
       const out = n === 0 && k === 0 ? 1 : Math.pow(n, k);
       return Number.isFinite(out) ? { status: "OK", value: out } : { status: "ERROR", errorCode: "#NUM!" };
     }
-    case "DBCS": {
+    case "DBCS":
+    case "LEGACY.DBCS": {
       if (args.length !== 1) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (fn === "LEGACY.DBCS") {
+        if (args[0]!.kind === "empty_arg" || args[0]!.kind === "range" || resolveAstToRefNode(args[0]!, ctx)?.kind === "range") {
+          return { status: "ERROR", errorCode: "#VALUE!" };
+        }
+      }
       const r = evaluateAst(args[0]!, ctx);
       if (r.status !== "OK") return r;
+      if (fn === "LEGACY.DBCS" && (typeof r.value === "boolean" || r.matrix)) return { status: "ERROR", errorCode: "#VALUE!" };
       return { status: "OK", value: convertHalfwidthToFullwidth(toExcelText(r.value)) };
     }
     case "EUROCONVERT":
@@ -15120,24 +15153,39 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     }
     // RT26-19: LibreOffice Calc CEILING.XCL / FLOOR.XCL (rounds negative values with positive sig toward 0 / -inf per Calc spec) with finite guards & scaled tol!
     case "CEILING.XCL":
-    case "FLOOR.XCL": {
+    case "LEGACY.CEILING.XCL":
+    case "FLOOR.XCL":
+    case "LEGACY.FLOOR.XCL": {
       if (args.length !== 2) return { status: "ERROR", errorCode: "#VALUE!" };
+      const isLegXcl = fn.startsWith("LEGACY.");
+      const isFloorXcl = fn === "FLOOR.XCL" || fn === "LEGACY.FLOOR.XCL";
+      const isCeilXcl = fn === "CEILING.XCL" || fn === "LEGACY.CEILING.XCL";
+      if (isLegXcl) {
+        if (args[0]!.kind === "empty_arg" || args[1]!.kind === "empty_arg") return { status: "ERROR", errorCode: "#VALUE!" };
+        if (args[0]!.kind === "range" || args[1]!.kind === "range" || resolveAstToRefNode(args[0]!, ctx)?.kind === "range" || resolveAstToRefNode(args[1]!, ctx)?.kind === "range") {
+          return { status: "ERROR", errorCode: "#VALUE!" };
+        }
+      }
       const nR = evaluateAst(args[0]!, ctx);
       if (nR.status !== "OK") return nR;
       const sR = evaluateAst(args[1]!, ctx);
       if (sR.status !== "OK") return sR;
+      if (isLegXcl && (typeof nR.value === "boolean" || typeof sR.value === "boolean" || nR.matrix || sR.matrix)) {
+        return { status: "ERROR", errorCode: "#VALUE!" };
+      }
       const num = toArithNum(nR.value);
       const sig = toArithNum(sR.value);
       if (Number.isNaN(num) || Number.isNaN(sig)) return { status: "ERROR", errorCode: "#VALUE!" };
       if (!Number.isFinite(num) || !Number.isFinite(sig)) return { status: "ERROR", errorCode: "#NUM!" };
       if (num === 0) return { status: "OK", value: 0 };
-      if (sig === 0) return fn === "FLOOR.XCL" ? { status: "ERROR", errorCode: "#DIV/0!" } : { status: "OK", value: 0 };
+      if (sig === 0) return isFloorXcl ? { status: "ERROR", errorCode: "#DIV/0!" } : { status: "OK", value: 0 };
       if (num > 0 && sig < 0) return { status: "ERROR", errorCode: "#NUM!" };
       const q = num / sig;
       if (!Number.isFinite(q)) return { status: "ERROR", errorCode: "#NUM!" };
-      const eps = 1e-14 * Math.max(1, Math.abs(q));
+      // RT99-19: Only apply decimal-division epsilon when sig is non-integer (e.g. 0.6/0.2), so integer sigs like (-5+1e-15, 5) round strictly to 0!
+      const eps = Number.isInteger(sig) ? 0 : 4 * Number.EPSILON * Math.max(1, Math.abs(q));
       const rounded =
-        fn === "CEILING.XCL"
+        isCeilXcl
           ? num >= 0
             ? Math.ceil(q - eps) * sig
             : sig > 0
@@ -15151,13 +15199,15 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       if (!Number.isFinite(rounded)) return { status: "ERROR", errorCode: "#NUM!" };
       return { status: "OK", value: rounded === 0 ? 0 : rounded };
     }
-    case "PHONETIC": {
+    case "PHONETIC":
+    case "LEGACY.PHONETIC": {
       if (args.length !== 1) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (fn === "LEGACY.PHONETIC" && args[0]!.kind === "empty_arg") return { status: "ERROR", errorCode: "#VALUE!" };
       // RT26-22: Excel PHONETIC requires a cell/range reference (rejects literal non-references with #VALUE!)
       const refNode = resolveAstToRefNode(args[0]!, ctx, ctx._refDepth);
       if (!refNode) return { status: "ERROR", errorCode: "#VALUE!" };
       const gm = getRangeMatrix(args[0]!, ctx);
-      if (gm.status !== "OK") return gm;
+      if (gm.status !== "OK") return { status: "ERROR", errorCode: gm.errorCode };
       let out = "";
       for (const row of gm.matrix) {
         for (const cell of row) {
@@ -15235,11 +15285,16 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       if (!Number.isFinite(re) || !Number.isFinite(im)) return { status: "ERROR", errorCode: "#NUM!" };
       return { status: "OK", value: formatExcelComplex(re, im, z.suffix ?? "i") };
     }
-    case "BAHTTEXT": {
+    case "BAHTTEXT":
+    case "LEGACY.BAHTTEXT": {
       // v3.7.0: Official Microsoft Excel & LibreOffice Calc Thai Baht currency text converter!
       if (args.length !== 1) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (fn === "LEGACY.BAHTTEXT" && (args[0]!.kind === "empty_arg" || args[0]!.kind === "range" || resolveAstToRefNode(args[0]!, ctx)?.kind === "range")) {
+        return { status: "ERROR", errorCode: "#VALUE!" };
+      }
       const r0 = evaluateAst(args[0]!, ctx);
       if (r0.status !== "OK") return r0;
+      if (fn === "LEGACY.BAHTTEXT" && (typeof r0.value === "boolean" || r0.matrix)) return { status: "ERROR", errorCode: "#VALUE!" };
       const n = toArithNum(r0.value);
       if (Number.isNaN(n)) return { status: "ERROR", errorCode: "#VALUE!" };
       if (!Number.isFinite(n) || Math.abs(n) >= 1e14) return { status: "ERROR", errorCode: "#NUM!" };
@@ -18503,9 +18558,33 @@ function convertFullwidthToHalfwidth(s: string): string {
   return out;
 }
 
+// RT99-17: Precompose halfwidth voiced (ﾞ U+FF9E) & semi-voiced (ﾟ U+FF9F) Katakana pairs per JIS/Excel/Calc DBCS!
+const HW_VOICED_KATA = new Map<string, string>([
+  ["ｳ", "ヴ"], ["ｶ", "ガ"], ["ｷ", "ギ"], ["ｸ", "グ"], ["ｹ", "ゲ"], ["ｺ", "ゴ"],
+  ["ｻ", "ザ"], ["ｼ", "ジ"], ["ｽ", "ズ"], ["ｾ", "ゼ"], ["ｿ", "ゾ"],
+  ["ﾀ", "ダ"], ["ﾁ", "ヂ"], ["ﾂ", "ヅ"], ["ﾃ", "デ"], ["ﾄ", "ド"],
+  ["ﾊ", "バ"], ["ﾋ", "ビ"], ["ﾌ", "ブ"], ["ﾍ", "ベ"], ["ﾎ", "ボ"],
+]);
+const HW_SEMIVOICED_KATA = new Map<string, string>([
+  ["ﾊ", "パ"], ["ﾋ", "ピ"], ["ﾌ", "プ"], ["ﾍ", "ペ"], ["ﾎ", "ポ"],
+]);
+
 function convertHalfwidthToFullwidth(s: string): string {
+  const chars = Array.from(s);
   let out = "";
-  for (const ch of s) {
+  for (let i = 0; i < chars.length; i++) {
+    const ch = chars[i]!;
+    const next = chars[i + 1];
+    if (next === "\uFF9E" && HW_VOICED_KATA.has(ch)) {
+      out += HW_VOICED_KATA.get(ch)!;
+      i++;
+      continue;
+    }
+    if (next === "\uFF9F" && HW_SEMIVOICED_KATA.has(ch)) {
+      out += HW_SEMIVOICED_KATA.get(ch)!;
+      i++;
+      continue;
+    }
     const cp = ch.codePointAt(0)!;
     if (cp === 0x20) out += "\u3000";
     else if (cp >= 0x21 && cp <= 0x7e) out += String.fromCharCode(cp + 0xfee0);
@@ -18840,7 +18919,7 @@ function fitAdditiveHoltWinters(
   };
 }
 
-function evaluateForecastEtsFamily(fn: string, args: ExprNode[], ctx: EvalContext): EvalResult {
+function evaluateForecastEtsFamily(fn: string, args: ExprNode[], ctx: EvalContext, strictLegacy = false): EvalResult {
   const isMult = fn.endsWith(".MULT");
   const isOdfStat = fn === "FORECAST.ETS.STAT.ADD" || fn === "FORECAST.ETS.STAT.MULT";
   const isStat = fn === "FORECAST.ETS.STAT" || isOdfStat;
@@ -18864,6 +18943,7 @@ function evaluateForecastEtsFamily(fn: string, args: ExprNode[], ctx: EvalContex
   if (isPredict) {
     const tdRes = evaluateAst(args[0]!, ctx);
     if (tdRes.status !== "OK") return tdRes;
+    if (strictLegacy && (typeof tdRes.value === "boolean" || tdRes.matrix)) return { status: "ERROR", errorCode: "#VALUE!" };
     targetDate = toArithNum(tdRes.value);
     if (Number.isNaN(targetDate) || !Number.isFinite(targetDate)) return { status: "ERROR", errorCode: "#VALUE!" };
     valArgIdx = 1;
@@ -18872,6 +18952,7 @@ function evaluateForecastEtsFamily(fn: string, args: ExprNode[], ctx: EvalContex
       if (args[3] && args[3].kind !== "empty_arg") {
         const cl = evaluateAst(args[3]!, ctx);
         if (cl.status !== "OK") return cl;
+        if (strictLegacy && (typeof cl.value === "boolean" || cl.matrix)) return { status: "ERROR", errorCode: "#VALUE!" };
         confLevel = toArithNum(cl.value);
         if (Number.isNaN(confLevel) || confLevel <= 0 || confLevel >= 1) return { status: "ERROR", errorCode: "#NUM!" };
       }
@@ -18890,6 +18971,7 @@ function evaluateForecastEtsFamily(fn: string, args: ExprNode[], ctx: EvalContex
     if (args[2] && args[2].kind !== "empty_arg") {
       const st = evaluateAst(args[2]!, ctx);
       if (st.status !== "OK") return st;
+      if (strictLegacy && (typeof st.value === "boolean" || st.matrix)) return { status: "ERROR", errorCode: "#VALUE!" };
       statType = Math.trunc(toArithNum(st.value));
       const maxStat = isOdfStat ? 9 : 8;
       if (Number.isNaN(statType) || statType < 1 || statType > maxStat) return { status: "ERROR", errorCode: "#NUM!" };
@@ -18931,6 +19013,7 @@ function evaluateForecastEtsFamily(fn: string, args: ExprNode[], ctx: EvalContex
   if (seasonArgIdx >= 0 && args[seasonArgIdx] && args[seasonArgIdx]!.kind !== "empty_arg") {
     const sr = evaluateAst(args[seasonArgIdx]!, ctx);
     if (sr.status !== "OK") return sr;
+    if (strictLegacy && (typeof sr.value === "boolean" || sr.matrix)) return { status: "ERROR", errorCode: "#VALUE!" };
     seasonality = Math.trunc(toArithNum(sr.value));
     if (Number.isNaN(seasonality) || seasonality < 0) return { status: "ERROR", errorCode: "#NUM!" };
   }
@@ -18938,6 +19021,7 @@ function evaluateForecastEtsFamily(fn: string, args: ExprNode[], ctx: EvalContex
   if (args[compArgIdx] && args[compArgIdx]!.kind !== "empty_arg") {
     const cr = evaluateAst(args[compArgIdx]!, ctx);
     if (cr.status !== "OK") return cr;
+    if (strictLegacy && (typeof cr.value === "boolean" || cr.matrix)) return { status: "ERROR", errorCode: "#VALUE!" };
     completion = Math.trunc(toArithNum(cr.value));
     if (Number.isNaN(completion) || (completion !== 0 && completion !== 1)) return { status: "ERROR", errorCode: "#NUM!" };
   }
@@ -18945,6 +19029,7 @@ function evaluateForecastEtsFamily(fn: string, args: ExprNode[], ctx: EvalContex
   if (args[aggArgIdx] && args[aggArgIdx]!.kind !== "empty_arg") {
     const ar = evaluateAst(args[aggArgIdx]!, ctx);
     if (ar.status !== "OK") return ar;
+    if (strictLegacy && (typeof ar.value === "boolean" || ar.matrix)) return { status: "ERROR", errorCode: "#VALUE!" };
     aggregation = Math.trunc(toArithNum(ar.value));
     if (Number.isNaN(aggregation) || aggregation < 1 || aggregation > 7) return { status: "ERROR", errorCode: "#NUM!" };
   }

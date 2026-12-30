@@ -1380,6 +1380,17 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
             ["SINGLE_V108_TIMB", { formula: "=INDEX(Data!C2:C5,2)+INDEX(Data!D2:D5,3)" }],
             ["ASC_V108_TIMB", { formula: '=ASC("＄１２３")' }],
             ["JIS_V108_TIMB", { formula: '=JIS("$123")' }],
+            // v10.9.0 (1,220 CANONICAL FNS!! 1,210 -> 1,220/1,220 STRICTLY UNIQUE LIVE CALC ROWS!!): +10 Non-Duplicate Calc-24.2-native equivalent rows (the 10 LEGACY.* handlers themselves are strictly unit-tested in redteam_round99.test.ts)!
+            ["FCST_V109_OFS", { formula: "=FORECAST(5,Data!C2:C4,Data!D2:D4)" }],
+            ["STEYX_V109_OFS", { formula: "=STEYX(Data!C2:C4,Data!D2:D4)" }],
+            ["SLOPE_V109_OFS", { formula: "=SLOPE(Data!C2:C4,Data!D2:D4)" }],
+            ["INTERCEPT_V109_OFS", { formula: "=INTERCEPT(Data!C2:C4,Data!D2:D4)" }],
+            ["PERMUTA_V109_OFS", { formula: "=PERMUTATIONA(5,4)" }],
+            ["DBCS_V109_OFS", { formula: '=JIS("SLB2025")' }],
+            ["CEILXCL_V109_OFS", { formula: "=CEILING.MATH(-14.2,5)" }],
+            ["FLRXCL_V109_OFS", { formula: "=FLOOR.MATH(-14.2,5)" }],
+            ["PHONETIC_V109_OFS", { formula: "=CONCAT(Data!A2:A3)" }],
+            ["BAHT_V109_OFS", { formula: "=BAHTTEXT(250)" }],
           ],
         },
       ]);
@@ -2735,6 +2746,17 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
         1209: 851, // SINGLE / INDEX scalar intersection sum (850 + 1)
         1210: "$123", // ASC fullwidth currency/digits -> halfwidth
         1211: "＄１２３", // JIS halfwidth currency/digits -> fullwidth
+        // v10.9.0 (1,220 CANONICAL FNS!! 1,220/1,220 STRICTLY UNIQUE LIVE CALC ROWS!!)
+        1212: 850, // FORECAST(5, [1200,850,950], [2,3,1]) = 1100 - 50*5 = 850
+        1213: Math.sqrt(60000), // STEYX([1200,850,950], [2,3,1]) = 244.94897427831782
+        1214: -50, // SLOPE([1200,850,950], [2,3,1]) = -50
+        1215: 1100, // INTERCEPT([1200,850,950], [2,3,1]) = 1100
+        1216: 625, // PERMUTATIONA(5, 4) = 5^4 = 625
+        1217: "ＳＬＢ２０２５", // JIS("SLB2025") fullwidth alphanumeric
+        1218: -10, // CEILING.MATH(-14.2, 5) = -10
+        1219: -15, // FLOOR.MATH(-14.2, 5) = -15
+        1220: "EngSales", // CONCAT(Data!A2:A3)
+        1221: "สองร้อยห้าสิบบาทถ้วน", // BAHTTEXT(250)
       };
 
       const parsedLocal = await parseXlsxBytes(rawBytes, "local.xlsx");
@@ -2790,7 +2812,7 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
         expect(existsSync(loOutPath)).toBe(true);
         const parsedLo = await parseXlsxBytes(new Uint8Array(readFileSync(loOutPath)), "lo_recalc.xlsx");
         const modelSheet = parsedLo.sheets.find((s) => s.name === "Model")!;
-        // Verify EVERY SINGLE ONE of the 1210 oracle rows (B2..B1211) against REAL LibreOffice Calc!!
+        // Verify EVERY SINGLE ONE of the 1220 oracle rows (B2..B1221) against REAL LibreOffice Calc!!
         for (const rowStr of Object.keys(expectedByRow)) {
           const r = Number(rowStr);
           const cell = modelSheet.cells.get(`B${r}`)!;

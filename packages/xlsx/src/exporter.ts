@@ -85,6 +85,9 @@ import {
   formatTimberCurrencySymbol,
   formatTimberSubsectorLabel,
   formatTimberAcres,
+  formatOfsMoney,
+  formatOfsCurrencySymbol,
+  formatOfsSubsectorLabel,
   type BinderAuditReport,
   type CovenantComplianceReport,
   type CrossfootReport,
@@ -166,6 +169,7 @@ import {
   type DistributionAuditReport,
   type LifeAnnuityAuditReport,
   type TimberForestryAuditReport,
+  type OfsDrillingAuditReport,
   type SaasCohortAuditReport,
   type EngagementMetadata,
   type ForensicAuditReport,
@@ -13174,8 +13178,8 @@ export function exportTimberForestryLumberAuditXlsx(report: TimberForestryAuditR
       safeText(c.sheetName),
       safeText(c.period),
       safeText(c.title),
-      fmtCheckVal(c.expectedValue, c.unit, c.currency || ccy),
-      fmtCheckVal(c.actualValue, c.unit, c.currency || ccy),
+      safeText(fmtCheckVal(c.expectedValue, c.unit, c.currency || ccy)),
+      safeText(fmtCheckVal(c.actualValue, c.unit, c.currency || ccy)),
       safeText(c.status),
       safeText(c.refs.map((r) => `${r.sheet}!${r.address}`).join(", ") || "—"),
       safeText(c.detail),
@@ -13309,5 +13313,202 @@ export function exportTimberForestryLumberAuditXlsx(report: TimberForestryAuditR
   return buildCleanXlsxBytes([
     { name: "_Crossfoot_Timber_Audit", rows: auditRows },
     { name: "_Crossfoot_Timber_Sched", rows: schedRows },
+  ]);
+}
+
+/**
+ * v10.9.0 (1,220 CANONICAL FUNCTIONS · 87-PILLAR DEAL-ROOM!): Export Institutional Oilfield Services, Offshore Drilling & Energy Equipment Audit Workbook
+ * (`_Crossfoot_OFS_Audit` with live `=COUNTIF` formulas + 58-col `_Crossfoot_OFS_Sched`).
+ */
+export function exportOilfieldServicesDrillingAuditXlsx(report: OfsDrillingAuditReport, meta?: EngagementMetadata): Uint8Array {
+  const safeText = (v: unknown): string => {
+    const s = String(v ?? "")
+      .replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f\u200B-\u200F\u202A-\u202E\u2060-\u2064\uFEFF\uFFFE\uFFFF]/g, "")
+      .slice(0, 32000);
+    return /^(?:[=+\-@\t\r\n]|\s+[=+\-@])/.test(s) ? `'${s}` : s;
+  };
+  const numCell = (v: number | undefined, ccy: string): SimpleCellInput | string =>
+    v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: ccy === "JPY" ? 8 : 5 } : "—";
+  const pctCell = (v: number | undefined): SimpleCellInput | string =>
+    v !== undefined && Number.isFinite(v) ? { value: v / 100, styleIdx: 4 } : "—";
+  const intCell = (v: number | undefined): SimpleCellInput | string =>
+    v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: Number.isInteger(v) ? 8 : 5 } : "—";
+  const decCell = (v: number | undefined): SimpleCellInput | string =>
+    v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: 5 } : "—";
+  const fmtCheckVal = (
+    v: number | undefined,
+    unit: OfsDrillingAuditReport["checks"][number]["unit"],
+    ccy: string,
+  ): string => {
+    if (v === undefined || !Number.isFinite(v)) return "—";
+    if (unit === "PCT") return `${v.toFixed(2)}%`;
+    if (unit === "RATIO") return `${v.toFixed(2)}×`;
+    if (unit === "DAYS") return `${Math.round(v).toLocaleString("en-US")} d`;
+    if (unit === "COUNT") return Number.isInteger(v) ? v.toLocaleString("en-US") : v.toLocaleString("en-US", { maximumFractionDigits: 2 });
+    if (unit === "PER_UNIT") return `${formatOfsCurrencySymbol(ccy)}${v.toFixed(2)}`;
+    return formatOfsMoney(v, ccy);
+  };
+
+  const ccy = report.metrics.currency || "USD";
+  const metaRows: SimpleSheetInput["rows"] = [
+    ["Crossfoot Institutional Oilfield Services, Offshore Drilling & Energy Equipment Audit Workpaper"],
+    ["Client / Target", safeText(meta?.clientName ?? "—")],
+    ["Sub-Sector", safeText(formatOfsSubsectorLabel(report.metrics.subsector))],
+    ["Engagement Period", safeText(meta?.engagementPeriod ?? report.schedule[report.schedule.length - 1]?.period ?? "—")],
+    ["Prepared By", safeText(meta?.preparedBy ?? "—")],
+    ["Reviewer", safeText(meta?.reviewer ?? "—")],
+    ["Source Workbook", safeText(report.sourceName)],
+    ["Engine Version", `Crossfoot v${CROSSFOOT_VERSION}`],
+    ["Overall Status", safeText(report.overallStatus)],
+    ["Total Checks", report.checks.length > 0 ? { formula: `=COUNTA(A16:A${15 + report.checks.length})`, cachedValue: report.checks.length, styleIdx: 8 } : 0],
+    ["PASS Checks", report.checks.length > 0 ? { formula: `=COUNTIF(G16:G${15 + report.checks.length},"PASS")`, cachedValue: report.passCount, styleIdx: 8 } : 0],
+    ["WARNING Watches", report.checks.length > 0 ? { formula: `=COUNTIF(G16:G${15 + report.checks.length},"WARNING")`, cachedValue: report.warningCount, styleIdx: 8 } : 0],
+    ["FAIL Breaks", report.checks.length > 0 ? { formula: `=COUNTIF(G16:G${15 + report.checks.length},"FAIL")`, cachedValue: report.failCount, styleIdx: 8 } : 0],
+    [],
+    ["ID", "Sheet", "Period", "Check", "Expected", "Actual", "Status", "Cells", "Detail"],
+  ];
+
+  const auditRows: SimpleSheetInput["rows"] = [
+    ...metaRows,
+    ...report.checks.map((c) => [
+      safeText(c.id),
+      safeText(c.sheetName),
+      safeText(c.period),
+      safeText(c.title),
+      safeText(fmtCheckVal(c.expectedValue, c.unit, c.currency || ccy)),
+      safeText(fmtCheckVal(c.actualValue, c.unit, c.currency || ccy)),
+      safeText(c.status),
+      safeText(c.refs.map((r) => `${r.sheet}!${r.address}`).join(", ") || "—"),
+      safeText(c.detail),
+    ]),
+    ...(report.warnings.length > 0 ? [[], ["Warnings"], ...report.warnings.map((w) => [safeText(w)])] : []),
+  ];
+
+  const schedRows: SimpleSheetInput["rows"] = [
+    [
+      "Sheet",
+      "Period",
+      "Currency",
+      "Sub-Sector",
+      "Ann Factor",
+      "YTD / Partial",
+      "Drilling / Well Rev",
+      "Completion / Prod Rev",
+      "Subsea / Equip Rev",
+      "Digital / Other Rev",
+      "North America Rev",
+      "International Rev",
+      "International Mix %",
+      "Total Revenue",
+      "Active Rig Days",
+      "Available Rig Days",
+      "Avg Dayrate",
+      "Contract Drilling Rev",
+      "Rig Utilization %",
+      "Max Contracted Rev",
+      "Rev Efficiency %",
+      "Active Frac Fleets",
+      "Rev / Frac Fleet",
+      "Frac Stages",
+      "Price / Stage",
+      "Beg Rigs",
+      "Rigs Added",
+      "Rigs Retired",
+      "End Rigs",
+      "Cost of Services",
+      "Gross Profit",
+      "Gross Margin %",
+      "Operating Income",
+      "Operating Margin %",
+      "D&A",
+      "EBITDA Adjustments",
+      "Adj. EBITDA",
+      "Adj. EBITDA Margin %",
+      "Beg Backlog",
+      "Inbound Orders",
+      "Backlog Rev Rec",
+      "Backlog FX / Adj",
+      "End Backlog",
+      "Book-to-Bill",
+      "Backlog Coverage (Yrs)",
+      "CFO",
+      "CapEx",
+      "Free Cash Flow",
+      "FCF Conversion %",
+      "CapEx Intensity %",
+      "NOPAT",
+      "Stockholders Equity",
+      "Invested Capital",
+      "ROCE %",
+      "Total Debt",
+      "Cash",
+      "Net Debt",
+      "Net Debt / EBITDA",
+    ],
+    ...report.schedule.map((s) => [
+      safeText(s.sheetName),
+      safeText(s.period),
+      safeText(s.currency),
+      safeText(s.subsector),
+      decCell(s.annualizationFactor),
+      s.isYtdOrPartial ? "Yes" : "No",
+      numCell(s.drillingWellRevenue, s.currency),
+      numCell(s.completionProdRevenue, s.currency),
+      numCell(s.subseaEquipmentRevenue, s.currency),
+      numCell(s.digitalOtherRevenue, s.currency),
+      numCell(s.northAmericaRevenue, s.currency),
+      numCell(s.internationalRevenue, s.currency),
+      pctCell(s.internationalMixPct),
+      numCell(s.totalRevenue, s.currency),
+      intCell(s.activeRigDays),
+      intCell(s.availableRigDays),
+      decCell(s.avgDayrate),
+      numCell(s.contractDrillingRevenue, s.currency),
+      pctCell(s.rigUtilizationPct),
+      numCell(s.maxContractedRevenue, s.currency),
+      pctCell(s.revenueEfficiencyPct),
+      decCell(s.activeFracFleets),
+      numCell(s.revPerFracFleet, s.currency),
+      intCell(s.fracStages),
+      decCell(s.pricePerStage),
+      intCell(s.begRigs),
+      intCell(s.rigsAdded),
+      intCell(s.rigsRetired),
+      intCell(s.endRigs),
+      numCell(s.costOfServices, s.currency),
+      numCell(s.grossProfit, s.currency),
+      pctCell(s.grossMarginPct),
+      numCell(s.operatingIncome, s.currency),
+      pctCell(s.operatingMarginPct),
+      numCell(s.depreciationAmort, s.currency),
+      numCell(s.ebitdaAdjustments, s.currency),
+      numCell(s.adjEbitda, s.currency),
+      pctCell(s.adjEbitdaMarginPct),
+      numCell(s.begBacklog, s.currency),
+      numCell(s.inboundOrders, s.currency),
+      numCell(s.backlogRevRecognized, s.currency),
+      numCell(s.backlogFxAdj, s.currency),
+      numCell(s.endBacklog, s.currency),
+      decCell(s.bookToBill),
+      decCell(s.backlogCoverageYears),
+      numCell(s.operatingCashFlow, s.currency),
+      numCell(s.capex, s.currency),
+      numCell(s.freeCashFlow, s.currency),
+      pctCell(s.fcfConversionPct),
+      pctCell(s.capexIntensityPct),
+      numCell(s.nopat, s.currency),
+      numCell(s.stockholdersEquity, s.currency),
+      numCell(s.investedCapital, s.currency),
+      pctCell(s.rocePct),
+      numCell(s.totalDebt, s.currency),
+      numCell(s.cashAndEquivalents, s.currency),
+      numCell(s.netDebt, s.currency),
+      decCell(s.netDebtToEbitda),
+    ]),
+  ];
+
+  return buildCleanXlsxBytes([
+    { name: "_Crossfoot_OFS_Audit", rows: auditRows },
+    { name: "_Crossfoot_OFS_Sched", rows: schedRows },
   ]);
 }

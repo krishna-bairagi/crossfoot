@@ -1,11 +1,11 @@
 /**
- * Crossfoot v10.8.0 — 86-Pillar Institutional M&A / QoE & Investment Committee (IC) Deal-Room Diligence Suite! (1,210 CANONICAL EXCEL FUNCTIONS!)
+ * Crossfoot v10.9.0 — 87-Pillar Institutional M&A / QoE & Investment Committee (IC) Deal-Room Diligence Suite! (1,220 CANONICAL EXCEL FUNCTIONS!)
  *
- * Orchestrates ALL 86 deterministic Crossfoot financial verification engines in a single zero-upload pass (weights sum = 100%: 14×2% + 72×1% = 100% EXACT!).
- *  1..14. Core GAAP/IFRS Accounting & Valuation Pillars (2% each × 14 = 28%)
- * 15..79. Institutional Accounting & Vertical Sector Pillars (1% each × 65 = 65%, incl. 36. DOT Form 41 / IATA Aviation through 78. Institutional Life Insurance, Annuities & Reinsurance and 79. Institutional Timberland, Forestry, Lumber & Wood Products REITs!)
- * 80..86. Cross-Cutting Financial & Forensic Pillars (1% each × 7 = 7%: ASC 830 FX, SaaS ARR/NDR, Cap Table/ASC 260, Working Capital KPIs, Debt Covenants, Benford Forensics, Multi-Period Variance Bridge)
- * (Total weights = 14×2% + 72×1% = 100% EXACT!)
+ * Orchestrates ALL 87 deterministic Crossfoot financial verification engines in a single zero-upload pass (weights sum = 100%: 13×2% + 74×1% = 100% EXACT!).
+ *  1..13. Core GAAP/IFRS Accounting & Valuation Pillars (2% each × 13 = 26%)
+ * 14..80. Institutional Accounting & Vertical Sector Pillars (1% each × 67 = 67%, incl. 36. DOT Form 41 / IATA Aviation through 79. Institutional Timberland, Forestry & Lumber REITs and 80. Institutional Oilfield Services, Offshore Drilling & Energy Equipment!)
+ * 81..87. Cross-Cutting Financial & Forensic Pillars (1% each × 7 = 7%: ASC 830 FX, SaaS ARR/NDR, Cap Table/ASC 260, Working Capital KPIs, Debt Covenants, Benford Forensics, Multi-Period Variance Bridge)
+ * (Total weights = 13×2% + 74×1% = 100% EXACT!)
  *
  * Produces:
  *  - Weighted Composite Institutional Diligence Score (`0..100`, Grade `A+..F`) scoring ONLY applicable pillars
@@ -111,6 +111,7 @@ import { runMiningMetalsRoyaltiesAudit, formatMiningCurrencySymbol, type MiningA
 import { runSpecialtyDistributionAudit, formatDistributionMoney, type DistributionAuditReport } from "./specialtyDistributionAudit.ts";
 import { runLifeAnnuityReinsuranceAudit, formatLifeAnnuityMoney, type LifeAnnuityAuditReport } from "./lifeAnnuityReinsuranceAudit.ts";
 import { runTimberForestryLumberAudit, formatTimberMoney, formatTimberAcres, type TimberForestryAuditReport } from "./timberForestryLumberAudit.ts";
+import { runOilfieldServicesDrillingAudit, formatOfsMoney, formatOfsCurrencySymbol, type OfsDrillingAuditReport } from "./oilfieldServicesDrillingAudit.ts";
 
 export type DiligencePillarId =
   | "EXCEL_AST"
@@ -192,6 +193,7 @@ export type DiligencePillarId =
   | "SPECIALTY_DISTRIBUTION_WHOLESALE"
   | "LIFE_ANNUITY_REINSURANCE"
   | "TIMBER_FORESTRY_REITS"
+  | "OILFIELD_SERVICES_DRILLING"
   | "FX_TRANSLATION"
   | "SAAS_COHORT"
   | "CAP_TABLE"
@@ -324,6 +326,7 @@ export interface DealRoomDiligenceReport {
   distributionAudit?: DistributionAuditReport;
   lifeAnnuityAudit?: LifeAnnuityAuditReport;
   timberForestryAudit?: TimberForestryAuditReport;
+  ofsDrillingAudit?: OfsDrillingAuditReport;
   fx?: FxTranslationAuditReport;
   saas?: SaasCohortAuditReport;
   capTable?: CapTableAuditReport;
@@ -1260,7 +1263,7 @@ export function runExecutiveDiligenceSuite(
     });
   }
 
-  // ── Pillar 14: ASC 350-20 / IAS 36 Goodwill & Indefinite-Lived Intangibles Impairment Audit (Weight 5) ──
+  // ── Pillar 14: ASC 350-20 / IAS 36 Goodwill & Indefinite-Lived Intangibles Impairment Audit (Weight 1) ──
   const goodwillAudit = runGoodwillAudit(input, { materiality: safeMateriality });
   if (goodwillAudit.overallStatus !== "INCOMPLETE") {
     for (const w of goodwillAudit.warnings) addWarning(w);
@@ -1307,7 +1310,7 @@ export function runExecutiveDiligenceSuite(
       name: "ASC 350 / IAS 36 Goodwill Impairment",
       status: goodwillAudit.overallStatus,
       score: gwScore,
-      weight: 2,
+      weight: 1,
       passCount: goodwillAudit.passCount,
       warningCount: goodwillAudit.warningCount,
       failCount: goodwillAudit.failCount,
@@ -1342,7 +1345,7 @@ export function runExecutiveDiligenceSuite(
       name: "ASC 350 / IAS 36 Goodwill Impairment",
       status: "NOT_APPLICABLE",
       score: null,
-      weight: 2,
+      weight: 1,
       passCount: 0,
       warningCount: 0,
       failCount: 0,
@@ -1450,7 +1453,7 @@ export function runExecutiveDiligenceSuite(
     });
   }
 
-  // ── Pillar 16: ASC 280 / IFRS 8 & ASU 2023-07 Segment Reporting & Geographic Disaggregation Audit (Weight 5) ──
+  // ── Pillar 16: ASC 280 / IFRS 8 & ASU 2023-07 Segment Reporting & Geographic Disaggregation Audit (Weight 1) ──
   const segmentAudit = runSegmentAudit(input, { materiality: safeMateriality });
   if (segmentAudit.overallStatus !== "INCOMPLETE") {
     for (const w of segmentAudit.warnings) addWarning(w);
@@ -10151,7 +10154,265 @@ export function runExecutiveDiligenceSuite(
     });
   }
 
-  // ── Pillar 80: Multi-Currency ASC 830 FX & Constant-Currency Audit (Weight 1 — 14×2% + 72×1% = 100%) ──
+  // ── Pillar 80: Institutional Oilfield Services, Offshore Drilling & Energy Equipment Audit (Weight 1 — 13×2% + 74×1% = 100% EXACT!) ──
+  const ofsDrillingAudit = runOilfieldServicesDrillingAudit(
+    { xlsxModel: input.xlsxModel, pdfDoc: input.pdfModel, sourceName },
+    { materiality: safeMateriality },
+  );
+  if (ofsDrillingAudit.overallStatus !== "INCOMPLETE") {
+    for (const w of ofsDrillingAudit.warnings) addWarning(w);
+    const ofsFails = ofsDrillingAudit.checks.filter((c) => c.status === "FAIL");
+    const isCascadingOfsDerived = (c: (typeof ofsDrillingAudit.checks)[number]): boolean => {
+      if (c.status !== "FAIL") return false;
+      const samePerFails = ofsFails.filter((o) => o !== c && o.sheetName === c.sheetName && o.period === c.period);
+      const sched = ofsDrillingAudit.schedule.find((s) => s.sheetName === c.sheetName && s.period === c.period);
+      if (!sched) return false;
+      const tightRel = (v: number) => Math.max(safeMateriality ?? 0, Math.abs(v) * 1e-4, 1e-3);
+
+      const revFail = samePerFails.find((o) => o.kind === "OFS_REV_MIX_PROOF");
+      const geoFail = samePerFails.find((o) => o.kind === "OFS_GEO_MIX_PROOF" && o.unit === "MONEY");
+      const gpFail = samePerFails.find((o) => o.kind === "OFS_GROSS_PROFIT_PROOF" && o.unit === "MONEY");
+      const opMarginFail = samePerFails.find((o) => o.kind === "OFS_OP_MARGIN_PROOF");
+      const ebitdaFail = samePerFails.find((o) => o.kind === "OFS_EBITDA_BRIDGE_PROOF" && o.unit === "MONEY");
+      const blFail = samePerFails.find((o) => o.kind === "OFS_BACKLOG_ROLLFORWARD_PROOF");
+      const fcfFail = samePerFails.find((o) => o.kind === "OFS_FCF_BRIDGE_PROOF" && o.unit === "MONEY");
+      const ndFail = samePerFails.find((o) => o.kind === "OFS_NET_DEBT_PROOF");
+      const rigRevFail = samePerFails.find((o) => o.kind === "OFS_RIG_REV_PROOF");
+
+      // RT99-11: Consecutive Carryforward cascades match strict seriesKey + seqStep - 1 (never colliding with YTD!)
+      if (c.kind === "OFS_BACKLOG_CARRYFORWARD_PROOF") {
+        const prevSched = ofsDrillingAudit.schedule.find(
+          (s) => s.sheetName === c.sheetName && s.seriesKey === sched.seriesKey && s.seqStep === sched.seqStep - 1,
+        );
+        if (prevSched) {
+          const prevRf = ofsFails.find((o) => o.sheetName === c.sheetName && o.period === prevSched.period && o.kind === "OFS_BACKLOG_ROLLFORWARD_PROOF");
+          if (prevRf && typeof prevRf.expectedValue === "number" && typeof c.actualValue === "number") {
+            if (Math.abs(c.actualValue - prevRf.expectedValue) <= tightRel(prevRf.expectedValue)) return true;
+          }
+        }
+      }
+      if (c.kind === "OFS_FLEET_CARRYFORWARD_PROOF") {
+        const prevSched = ofsDrillingAudit.schedule.find(
+          (s) => s.sheetName === c.sheetName && s.seriesKey === sched.seriesKey && s.seqStep === sched.seqStep - 1,
+        );
+        if (prevSched) {
+          const prevRf = ofsFails.find((o) => o.sheetName === c.sheetName && o.period === prevSched.period && o.kind === "OFS_FLEET_ROLLFORWARD_PROOF");
+          if (prevRf && typeof prevRf.expectedValue === "number" && typeof c.actualValue === "number") {
+            if (Math.abs(c.actualValue - prevRf.expectedValue) <= tightRel(prevRf.expectedValue)) return true;
+          }
+        }
+      }
+
+      // Segment Revenue typo -> Contract Drilling Revenue / Frac Revenue / Offshore Revenue Efficiency % (RT99-03)
+      if (revFail && typeof revFail.expectedValue === "number" && typeof revFail.actualValue === "number") {
+        const revVar = revFail.actualValue - revFail.expectedValue;
+        const drillBase = sched.contractDrillingRevenue ?? sched.drillingWellRevenue;
+        if (c.kind === "OFS_RIG_REV_PROOF" && drillBase !== undefined && typeof c.expectedValue === "number") {
+          const imp = drillBase + revVar;
+          if (Math.abs(c.expectedValue - imp) <= tightRel(imp)) return true;
+        }
+        if (c.kind === "OFS_FRAC_REV_PROOF" && sched.completionProdRevenue !== undefined && typeof c.expectedValue === "number") {
+          const imp = sched.completionProdRevenue + revVar;
+          if (Math.abs(c.expectedValue - imp) <= tightRel(imp)) return true;
+        }
+        if (
+          c.kind === "OFS_RIG_UTIL_PROOF" &&
+          c.title.includes("Revenue Efficiency") &&
+          drillBase !== undefined &&
+          sched.maxContractedRevenue &&
+          sched.maxContractedRevenue > 0 &&
+          typeof c.actualValue === "number"
+        ) {
+          const imp = drillBase + revVar;
+          if (Math.abs(c.actualValue - (imp / sched.maxContractedRevenue) * 100) <= 0.25) return true;
+        }
+      }
+      // Total Revenue typo -> Geo Mix, Gross Profit, Margins, CapEx Intensity, Fallback Backlog/B2B/Coverage/RigRev/FracRev/RevEff (RT99-03)
+      if (revFail && typeof revFail.expectedValue === "number" && revFail.expectedValue > 0 && typeof c.actualValue === "number") {
+        if (c.kind === "OFS_GEO_MIX_PROOF" && c.unit === "MONEY" && typeof c.expectedValue === "number") {
+          if (Math.abs(revFail.expectedValue - c.expectedValue) <= tightRel(revFail.expectedValue)) return true;
+        }
+        if (c.kind === "OFS_GEO_MIX_PROOF" && c.unit === "PCT" && sched.internationalRevenue !== undefined) {
+          if (Math.abs(c.actualValue - (sched.internationalRevenue / revFail.expectedValue) * 100) <= 0.25) return true;
+        }
+        if (c.kind === "OFS_GROSS_PROFIT_PROOF" && c.unit === "MONEY" && sched.costOfServices !== undefined) {
+          const expGp = revFail.expectedValue - Math.abs(sched.costOfServices);
+          if (Math.abs(c.actualValue - expGp) <= tightRel(expGp)) return true;
+        }
+        if (c.kind === "OFS_GROSS_PROFIT_PROOF" && c.unit === "PCT" && sched.grossProfit !== undefined) {
+          if (Math.abs(c.actualValue - (sched.grossProfit / revFail.expectedValue) * 100) <= 0.25) return true;
+        }
+        if (c.kind === "OFS_OP_MARGIN_PROOF" && sched.operatingIncome !== undefined) {
+          if (Math.abs(c.actualValue - (sched.operatingIncome / revFail.expectedValue) * 100) <= 0.25) return true;
+        }
+        if (c.kind === "OFS_EBITDA_BRIDGE_PROOF" && c.unit === "PCT" && sched.adjEbitda !== undefined) {
+          if (Math.abs(c.actualValue - (sched.adjEbitda / revFail.expectedValue) * 100) <= 0.25) return true;
+        }
+        if (c.kind === "OFS_FCF_BRIDGE_PROOF" && c.unit === "PCT" && c.title.includes("CapEx") && sched.capex !== undefined) {
+          if (Math.abs(c.actualValue - (Math.abs(sched.capex) / revFail.expectedValue) * 100) <= 0.25) return true;
+        }
+        if (
+          c.kind === "OFS_BACKLOG_ROLLFORWARD_PROOF" &&
+          sched.backlogRevRecognized === undefined &&
+          sched.subseaEquipmentRevenue === undefined &&
+          sched.begBacklog !== undefined &&
+          sched.inboundOrders !== undefined
+        ) {
+          const expBl = sched.begBacklog + sched.inboundOrders - Math.abs(revFail.expectedValue) + (sched.backlogFxAdj ?? 0);
+          if (Math.abs(c.actualValue - expBl) <= tightRel(expBl)) return true;
+        }
+        if (c.kind === "OFS_BOOK_TO_BILL_PROOF" && c.title.includes("Book-to-Bill") && sched.backlogRevRecognized === undefined && sched.inboundOrders !== undefined) {
+          if (Math.abs(c.actualValue - sched.inboundOrders / revFail.expectedValue) <= 0.08) return true;
+        }
+        if (c.kind === "OFS_BOOK_TO_BILL_PROOF" && c.title.includes("Coverage") && sched.backlogRevRecognized === undefined && sched.endBacklog !== undefined) {
+          if (Math.abs(c.actualValue - sched.endBacklog / (revFail.expectedValue * sched.annualizationFactor)) <= 0.08) return true;
+        }
+        if (c.kind === "OFS_RIG_REV_PROOF" && sched.contractDrillingRevenue === undefined && sched.drillingWellRevenue === undefined && typeof c.expectedValue === "number") {
+          if (Math.abs(c.expectedValue - revFail.expectedValue) <= tightRel(revFail.expectedValue)) return true;
+        }
+        if (c.kind === "OFS_FRAC_REV_PROOF" && sched.completionProdRevenue === undefined && typeof c.expectedValue === "number") {
+          if (Math.abs(c.expectedValue - revFail.expectedValue) <= tightRel(revFail.expectedValue)) return true;
+        }
+        if (
+          c.kind === "OFS_RIG_UTIL_PROOF" &&
+          c.title.includes("Revenue Efficiency") &&
+          sched.contractDrillingRevenue === undefined &&
+          sched.drillingWellRevenue === undefined &&
+          sched.maxContractedRevenue &&
+          sched.maxContractedRevenue > 0
+        ) {
+          if (Math.abs(c.actualValue - (revFail.expectedValue / sched.maxContractedRevenue) * 100) <= 0.25) return true;
+        }
+      }
+      // RT99-03: ACTIVE_RIG_DAYS typo -> OFS_RIG_REV_PROOF (primary) dedups OFS_RIG_UTIL_PROOF Utilization %
+      if (
+        c.kind === "OFS_RIG_UTIL_PROOF" &&
+        c.title.includes("Utilization") &&
+        rigRevFail &&
+        sched.avgDayrate &&
+        sched.avgDayrate > 0 &&
+        sched.availableRigDays &&
+        sched.availableRigDays > 0 &&
+        typeof rigRevFail.actualValue === "number" &&
+        typeof c.actualValue === "number"
+      ) {
+        const impActiveDays = rigRevFail.actualValue / sched.avgDayrate;
+        if (Math.abs(c.actualValue - (impActiveDays / sched.availableRigDays) * 100) <= 0.25) return true;
+      }
+      // Geo Mix International typo -> International Mix %
+      if (c.kind === "OFS_GEO_MIX_PROOF" && c.unit === "PCT" && geoFail && sched.totalRevenue && sched.totalRevenue > 0 && sched.northAmericaRevenue !== undefined && typeof c.actualValue === "number") {
+        const impIntl = sched.totalRevenue - sched.northAmericaRevenue;
+        if (impIntl >= 0 && Math.abs(c.actualValue - (impIntl / sched.totalRevenue) * 100) <= 0.25) return true;
+      }
+      // Gross Profit typo -> Gross Margin %
+      if (c.kind === "OFS_GROSS_PROFIT_PROOF" && c.unit === "PCT" && gpFail && typeof gpFail.expectedValue === "number" && sched.totalRevenue && sched.totalRevenue > 0 && typeof c.actualValue === "number") {
+        if (Math.abs(c.actualValue - (gpFail.expectedValue / sched.totalRevenue) * 100) <= 0.25) return true;
+      }
+      // RT99-03: OP_INCOME typo -> Adjusted EBITDA Bridge (primary) dedups Operating (EBIT) Margin %
+      if (
+        c.kind === "OFS_OP_MARGIN_PROOF" &&
+        ebitdaFail &&
+        sched.adjEbitda !== undefined &&
+        sched.totalRevenue &&
+        sched.totalRevenue > 0 &&
+        typeof c.actualValue === "number"
+      ) {
+        const impOpInc = sched.adjEbitda - Math.abs(sched.depreciationAmort ?? 0) - (sched.ebitdaAdjustments ?? 0);
+        if (Math.abs(c.actualValue - (impOpInc / sched.totalRevenue) * 100) <= 0.25) return true;
+      }
+      // Adj EBITDA typo -> Adj EBITDA Margin %, FCF Conversion %, Net Leverage
+      if (ebitdaFail && !opMarginFail && typeof ebitdaFail.expectedValue === "number" && ebitdaFail.expectedValue > 0 && typeof c.actualValue === "number") {
+        if (c.kind === "OFS_EBITDA_BRIDGE_PROOF" && c.unit === "PCT" && sched.totalRevenue && sched.totalRevenue > 0) {
+          if (Math.abs(c.actualValue - (ebitdaFail.expectedValue / sched.totalRevenue) * 100) <= 0.25) return true;
+        }
+        if (c.kind === "OFS_FCF_BRIDGE_PROOF" && c.unit === "PCT" && c.title.includes("FCF") && sched.freeCashFlow !== undefined) {
+          if (Math.abs(c.actualValue - (sched.freeCashFlow / ebitdaFail.expectedValue) * 100) <= 0.25) return true;
+        }
+        if (c.kind === "OFS_LEVERAGE_PROOF" && sched.netDebt !== undefined) {
+          if (Math.abs(c.actualValue - sched.netDebt / (ebitdaFail.expectedValue * sched.annualizationFactor)) <= 0.08) return true;
+        }
+      }
+      // RT99-03: Backlog Rollforward typo (End Backlog / Inbound Orders / Backlog Rev Rec) -> Backlog Coverage & Book-to-Bill Ratio
+      if (c.kind === "OFS_BOOK_TO_BILL_PROOF" && blFail && typeof c.actualValue === "number") {
+        if (c.title.includes("Coverage") && typeof blFail.expectedValue === "number") {
+          const covDen = sched.backlogRevRecognized ?? sched.subseaEquipmentRevenue ?? sched.totalRevenue;
+          if (covDen && covDen > 0 && Math.abs(c.actualValue - blFail.expectedValue / (covDen * sched.annualizationFactor)) <= 0.08) return true;
+          if (sched.totalRevenue && sched.totalRevenue > 0 && Math.abs(c.actualValue - blFail.expectedValue / (sched.totalRevenue * sched.annualizationFactor)) <= 0.08) return true;
+        }
+        if (c.title.includes("Book-to-Bill") && sched.begBacklog !== undefined && sched.endBacklog !== undefined) {
+          const revDen = sched.backlogRevRecognized ?? sched.totalRevenue;
+          if (revDen && revDen > 0) {
+            const impInbound = sched.endBacklog - sched.begBacklog + Math.abs(revDen) - (sched.backlogFxAdj ?? 0);
+            if (Math.abs(c.actualValue - impInbound / Math.abs(revDen)) <= 0.08) return true;
+          }
+          if (sched.inboundOrders !== undefined && sched.backlogRevRecognized !== undefined) {
+            const impRevRec = sched.begBacklog + sched.inboundOrders + (sched.backlogFxAdj ?? 0) - sched.endBacklog;
+            if (impRevRec > 0 && Math.abs(c.actualValue - sched.inboundOrders / impRevRec) <= 0.08) return true;
+          }
+        }
+      }
+      // RT99-03: FCF / CapEx typo -> FCF Conversion % & CapEx Intensity %
+      if (c.kind === "OFS_FCF_BRIDGE_PROOF" && c.unit === "PCT" && fcfFail && typeof c.actualValue === "number") {
+        if (c.title.includes("FCF") && typeof fcfFail.expectedValue === "number" && sched.adjEbitda && sched.adjEbitda > 0) {
+          if (Math.abs(c.actualValue - (fcfFail.expectedValue / sched.adjEbitda) * 100) <= 0.25) return true;
+        }
+        if (c.title.includes("CapEx") && sched.operatingCashFlow !== undefined && sched.freeCashFlow !== undefined && sched.totalRevenue && sched.totalRevenue > 0) {
+          const impCapex = sched.operatingCashFlow - sched.freeCashFlow;
+          if (impCapex >= 0 && Math.abs(c.actualValue - (impCapex / sched.totalRevenue) * 100) <= 0.25) return true;
+        }
+      }
+      // Net Debt typo -> Net Leverage
+      if (c.kind === "OFS_LEVERAGE_PROOF" && ndFail && typeof ndFail.expectedValue === "number" && sched.adjEbitda && sched.adjEbitda > 0 && typeof c.actualValue === "number") {
+        if (Math.abs(c.actualValue - ndFail.expectedValue / (sched.adjEbitda * sched.annualizationFactor)) <= 0.08) return true;
+      }
+      return false;
+    };
+    const distinctOfsFails = ofsFails.filter((c) => !isCascadingOfsDerived(c));
+    const ofsScore = Math.max(0, Math.round(100 - distinctOfsFails.length * 25 - ofsDrillingAudit.warningCount * 8));
+    const ofsTags: string[] = [];
+    if (ofsDrillingAudit.metrics.latestTotalRevenue !== undefined) ofsTags.push(`Rev ${formatOfsMoney(ofsDrillingAudit.metrics.latestTotalRevenue, ofsDrillingAudit.metrics.currency)}`);
+    if (ofsDrillingAudit.metrics.latestAvgDayrate !== undefined) {
+      const dr = ofsDrillingAudit.metrics.latestAvgDayrate;
+      const sym = formatOfsCurrencySymbol(ofsDrillingAudit.metrics.currency);
+      ofsTags.push(dr >= 1000 ? `Dayrate ${sym}${Math.round(dr / 1000)}k/d` : `Dayrate ${sym}${Math.round(dr)}/d`);
+    }
+    if (ofsDrillingAudit.metrics.latestRigUtilizationPct !== undefined) ofsTags.push(`Util ${ofsDrillingAudit.metrics.latestRigUtilizationPct.toFixed(1)}%`);
+    if (ofsDrillingAudit.metrics.latestEndBacklog !== undefined) ofsTags.push(`Backlog ${formatOfsMoney(ofsDrillingAudit.metrics.latestEndBacklog, ofsDrillingAudit.metrics.currency)}`);
+    if (ofsDrillingAudit.metrics.latestBookToBill !== undefined) ofsTags.push(`B2B ${ofsDrillingAudit.metrics.latestBookToBill.toFixed(2)}×`);
+    pillars.push({
+      id: "OILFIELD_SERVICES_DRILLING",
+      name: "Oilfield Services & Drilling",
+      status: ofsDrillingAudit.overallStatus,
+      score: ofsScore,
+      weight: 1,
+      passCount: ofsDrillingAudit.passCount,
+      warningCount: ofsDrillingAudit.warningCount,
+      failCount: ofsDrillingAudit.failCount,
+      headline: `${ofsDrillingAudit.metrics.subsectorLabel} (${ofsDrillingAudit.metrics.periodCount} periods${ofsTags.length > 0 ? ` · ${ofsTags.join(" · ")}` : ""}): ${ofsDrillingAudit.passCount} Pass · ${ofsDrillingAudit.warningCount} Warn · ${ofsDrillingAudit.failCount} Fail`,
+    });
+    for (const c of ofsDrillingAudit.checks) {
+      if (c.status === "FAIL") {
+        const isDerived = isCascadingOfsDerived(c);
+        pushFlag("OILFIELD_SERVICES_DRILLING", "Oilfield Services & Drilling", isDerived ? "HIGH" : "CRITICAL", "RED", c.title, c.detail, c.refs);
+      } else if (c.status === "WARNING") {
+        pushFlag("OILFIELD_SERVICES_DRILLING", "Oilfield Services & Drilling", "MEDIUM", "AMBER", c.title, c.detail, c.refs);
+      }
+    }
+  } else {
+    pillars.push({
+      id: "OILFIELD_SERVICES_DRILLING",
+      name: "Oilfield Services & Drilling",
+      status: "NOT_APPLICABLE",
+      score: null,
+      weight: 1,
+      passCount: 0,
+      warningCount: 0,
+      failCount: 0,
+      headline: "No Oilfield Services, Offshore Contract Drilling, Dayrate/Utilization, Subsea Backlog/Book-to-Bill or Pressure Pumping schedule detected.",
+    });
+  }
+
+  // ── Pillar 81: Multi-Currency ASC 830 FX & Constant-Currency Audit (Weight 1 — 13×2% + 74×1% = 100%) ──
   const fxMat =
     safeMateriality !== undefined
       ? safeMateriality
@@ -10611,6 +10872,7 @@ export function runExecutiveDiligenceSuite(
     distributionAudit,
     lifeAnnuityAudit,
     timberForestryAudit,
+    ofsDrillingAudit,
     fx,
     saas,
     capTable,
@@ -10651,7 +10913,7 @@ export function buildDealRoomMemoMarkdown(
   lines.push(``);
 
   lines.push(
-    `## 86-Pillar Diligence Scorecard`,
+    `## 87-Pillar Diligence Scorecard`,
     ``,
     `| Pillar | Status | Score | Weight | Pass | Warn | Fail | Summary |`,
     `| --- | :---: | ---: | ---: | ---: | ---: | ---: | --- |`,

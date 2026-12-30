@@ -171,6 +171,10 @@ import {
   formatTimberSubsectorLabel,
   formatTimberAcres,
   renderTimberForestryAuditMarkdown,
+  formatOfsMoney,
+  formatOfsCurrencySymbol,
+  formatOfsSubsectorLabel,
+  renderOilfieldServicesAuditMarkdown,
   formatChemUnitMoney,
   buildSaasAuditMemoMarkdown,
   buildSignOffLedgerCsv,
@@ -278,6 +282,7 @@ import {
   runSpecialtyDistributionAudit,
   runLifeAnnuityReinsuranceAudit,
   runTimberForestryLumberAudit,
+  runOilfieldServicesDrillingAudit,
   runSaasCohortAudit,
   runThreeStatementModelAudit,
   runValuationAudit,
@@ -376,6 +381,7 @@ import {
   type DistributionAuditReport,
   type LifeAnnuityAuditReport,
   type TimberForestryAuditReport,
+  type OfsDrillingAuditReport,
   type ReviewerSignOff,
   type RoundingMode,
   type SaasCohortAuditReport,
@@ -476,6 +482,7 @@ import {
   exportSpecialtyDistributionAuditXlsx,
   exportLifeAnnuityReinsuranceAuditXlsx,
   exportTimberForestryLumberAuditXlsx,
+  exportOilfieldServicesDrillingAuditXlsx,
   exportSaasCohortAuditXlsx,
   exportSensitivityXlsx,
   exportSurgicalAuditedXlsx,
@@ -665,6 +672,7 @@ interface StudioState {
   distReport: DistributionAuditReport | null;
   lifeReport: LifeAnnuityAuditReport | null;
   timberReport: TimberForestryAuditReport | null;
+  ofsReport: OfsDrillingAuditReport | null;
   dealRoomReport: DealRoomDiligenceReport | null;
   activeExcelRiskKind: string | null;
   excelRiskCursor: number;
@@ -797,6 +805,7 @@ const state: StudioState = {
   distReport: null,
   lifeReport: null,
   timberReport: null,
+  ofsReport: null,
   dealRoomReport: null,
   activeExcelRiskKind: null,
   excelRiskCursor: 0,
@@ -2352,6 +2361,12 @@ function recomputeReportAndRender(): void {
     recomputeAndRenderTimberPanel();
   } else {
     state.timberReport = null;
+  }
+  const ofsPanel = document.getElementById("ofs-panel");
+  if (ofsPanel && !ofsPanel.classList.contains("hidden")) {
+    recomputeAndRenderOfsPanel();
+  } else {
+    state.ofsReport = null;
   }
   const drPanel = document.getElementById("dealroom-panel");
   if (drPanel && !drPanel.classList.contains("hidden")) {
@@ -5166,6 +5181,7 @@ function wireEvents(): void {
   wireDistPanelEvents();
   wireLifePanelEvents();
   wireTimberPanelEvents();
+  wireOfsPanelEvents();
   wireDealRoomPanelEvents();
   wireManualSnipDrag();
 }
@@ -5260,6 +5276,7 @@ function resetSensitivityAndRiskUi(): void {
   state.distReport = null;
   state.lifeReport = null;
   state.timberReport = null;
+  state.ofsReport = null;
   state.dealRoomReport = null;
   lastSensWorkbookFileName = "";
   const sensPanel = document.getElementById("sensitivity-panel");
@@ -6388,6 +6405,26 @@ function resetSensitivityAndRiskUi(): void {
   if (timberGrid) clearChildren(timberGrid);
   const timberTbody = document.getElementById("timber-checks-tbody");
   if (timberTbody) clearChildren(timberTbody);
+  document.getElementById("ofs-panel")?.classList.add("hidden");
+  document.getElementById("open-ofs-btn")?.setAttribute("aria-expanded", "false");
+  const ofsSummary = document.getElementById("ofs-summary");
+  if (ofsSummary) ofsSummary.textContent = "";
+  const ofsExpBtn = document.getElementById("ofs-export-xlsx-btn") as HTMLButtonElement | null;
+  if (ofsExpBtn) ofsExpBtn.disabled = true;
+  const ofsCopyBtn = document.getElementById("ofs-copy-md-btn") as HTMLButtonElement | null;
+  ofsCopyGen++;
+  if (ofsCopyTimer) {
+    clearTimeout(ofsCopyTimer);
+    ofsCopyTimer = null;
+  }
+  if (ofsCopyBtn) {
+    ofsCopyBtn.disabled = true;
+    ofsCopyBtn.textContent = "Copy OFS Memo";
+  }
+  const ofsGrid = document.getElementById("ofs-summary-grid");
+  if (ofsGrid) clearChildren(ofsGrid);
+  const ofsTbody = document.getElementById("ofs-checks-tbody");
+  if (ofsTbody) clearChildren(ofsTbody);
   const autoGrid = document.getElementById("auto-summary-grid");
   if (autoGrid) clearChildren(autoGrid);
   const autoTbody = document.getElementById("auto-checks-tbody");
@@ -8233,55 +8270,60 @@ function recomputeAndRenderDealRoomPanel(): void {
               ? "sev-pill sev-pill-GREEN"
               : "sev-pill";
       const card = el("div", cardCls);
-      if (p.id === "INFO_SERVICES_RATINGS" || p.id === "EXCHANGES_MARKET_INFRA" || p.id === "MEDTECH_DEVICES_DIAG" || p.id === "EPC_CONSTRUCTION_AGGREGATES" || p.id === "INSURANCE_BROKERS_MGA" || p.id === "AIRPORTS_TOLLROADS_INFRA" || p.id === "MINING_METALS_ROYALTIES" || p.id === "SPECIALTY_DISTRIBUTION_WHOLESALE" || p.id === "LIFE_ANNUITY_REINSURANCE" || p.id === "TIMBER_FORESTRY_REITS") {
+      if (p.id === "INFO_SERVICES_RATINGS" || p.id === "EXCHANGES_MARKET_INFRA" || p.id === "MEDTECH_DEVICES_DIAG" || p.id === "EPC_CONSTRUCTION_AGGREGATES" || p.id === "INSURANCE_BROKERS_MGA" || p.id === "AIRPORTS_TOLLROADS_INFRA" || p.id === "MINING_METALS_ROYALTIES" || p.id === "SPECIALTY_DISTRIBUTION_WHOLESALE" || p.id === "LIFE_ANNUITY_REINSURANCE" || p.id === "TIMBER_FORESTRY_REITS" || p.id === "OILFIELD_SERVICES_DRILLING") {
         card.setAttribute("role", "button");
         card.setAttribute("tabindex", "0");
         const openPillarPanel = () => {
           const panelId =
-            p.id === "TIMBER_FORESTRY_REITS"
-              ? "timber-panel"
-              : p.id === "LIFE_ANNUITY_REINSURANCE"
-                ? "life-panel"
-                : p.id === "SPECIALTY_DISTRIBUTION_WHOLESALE"
-                  ? "dist-panel"
-                  : p.id === "MINING_METALS_ROYALTIES"
-                    ? "mining-panel"
-                    : p.id === "AIRPORTS_TOLLROADS_INFRA"
-                      ? "infra-panel"
-                      : p.id === "INSURANCE_BROKERS_MGA"
-                        ? "broker-panel"
-                        : p.id === "EPC_CONSTRUCTION_AGGREGATES"
-                          ? "epc-panel"
-                          : p.id === "MEDTECH_DEVICES_DIAG"
-                            ? "medtech-panel"
-                            : p.id === "EXCHANGES_MARKET_INFRA"
-                              ? "exchanges-panel"
-                              : "infoservices-panel";
+            p.id === "OILFIELD_SERVICES_DRILLING"
+              ? "ofs-panel"
+              : p.id === "TIMBER_FORESTRY_REITS"
+                ? "timber-panel"
+                : p.id === "LIFE_ANNUITY_REINSURANCE"
+                  ? "life-panel"
+                  : p.id === "SPECIALTY_DISTRIBUTION_WHOLESALE"
+                    ? "dist-panel"
+                    : p.id === "MINING_METALS_ROYALTIES"
+                      ? "mining-panel"
+                      : p.id === "AIRPORTS_TOLLROADS_INFRA"
+                        ? "infra-panel"
+                        : p.id === "INSURANCE_BROKERS_MGA"
+                          ? "broker-panel"
+                          : p.id === "EPC_CONSTRUCTION_AGGREGATES"
+                            ? "epc-panel"
+                            : p.id === "MEDTECH_DEVICES_DIAG"
+                              ? "medtech-panel"
+                              : p.id === "EXCHANGES_MARKET_INFRA"
+                                ? "exchanges-panel"
+                                : "infoservices-panel";
           const btnId =
-            p.id === "TIMBER_FORESTRY_REITS"
-              ? "open-timber-btn"
-              : p.id === "LIFE_ANNUITY_REINSURANCE"
-                ? "open-life-btn"
-                : p.id === "SPECIALTY_DISTRIBUTION_WHOLESALE"
-                  ? "open-dist-btn"
-                  : p.id === "MINING_METALS_ROYALTIES"
-                    ? "open-mining-btn"
-                    : p.id === "AIRPORTS_TOLLROADS_INFRA"
-                      ? "open-infra-btn"
-                      : p.id === "INSURANCE_BROKERS_MGA"
-                        ? "open-broker-btn"
-                        : p.id === "EPC_CONSTRUCTION_AGGREGATES"
-                          ? "open-epc-btn"
-                          : p.id === "MEDTECH_DEVICES_DIAG"
-                            ? "open-medtech-btn"
-                            : p.id === "EXCHANGES_MARKET_INFRA"
-                              ? "open-exchanges-btn"
-                              : "open-infoservices-btn";
+            p.id === "OILFIELD_SERVICES_DRILLING"
+              ? "open-ofs-btn"
+              : p.id === "TIMBER_FORESTRY_REITS"
+                ? "open-timber-btn"
+                : p.id === "LIFE_ANNUITY_REINSURANCE"
+                  ? "open-life-btn"
+                  : p.id === "SPECIALTY_DISTRIBUTION_WHOLESALE"
+                    ? "open-dist-btn"
+                    : p.id === "MINING_METALS_ROYALTIES"
+                      ? "open-mining-btn"
+                      : p.id === "AIRPORTS_TOLLROADS_INFRA"
+                        ? "open-infra-btn"
+                        : p.id === "INSURANCE_BROKERS_MGA"
+                          ? "open-broker-btn"
+                          : p.id === "EPC_CONSTRUCTION_AGGREGATES"
+                            ? "open-epc-btn"
+                            : p.id === "MEDTECH_DEVICES_DIAG"
+                              ? "open-medtech-btn"
+                              : p.id === "EXCHANGES_MARKET_INFRA"
+                                ? "open-exchanges-btn"
+                                : "open-infoservices-btn";
           const panel = document.getElementById(panelId);
           if (panel) {
             panel.classList.remove("hidden");
             document.getElementById(btnId)?.setAttribute("aria-expanded", "true");
-            if (p.id === "TIMBER_FORESTRY_REITS") recomputeAndRenderTimberPanel();
+            if (p.id === "OILFIELD_SERVICES_DRILLING") recomputeAndRenderOfsPanel();
+            else if (p.id === "TIMBER_FORESTRY_REITS") recomputeAndRenderTimberPanel();
             else if (p.id === "LIFE_ANNUITY_REINSURANCE") recomputeAndRenderLifePanel();
             else if (p.id === "SPECIALTY_DISTRIBUTION_WHOLESALE") recomputeAndRenderDistPanel();
             else if (p.id === "MINING_METALS_ROYALTIES") recomputeAndRenderMiningPanel();
@@ -27792,6 +27834,212 @@ function wireTimberPanelEvents(): void {
     } catch {
       if (gen === timberCopyGen) {
         showErrorBanner("Clipboard write blocked by browser — download Timber/Lumber .xlsx instead.");
+      }
+    }
+  });
+}
+
+let ofsCopyTimer: ReturnType<typeof setTimeout> | null = null;
+let ofsCopyGen = 0;
+
+function recomputeAndRenderOfsPanel(): void {
+  const summaryEl = document.getElementById("ofs-summary");
+  const gridEl = document.getElementById("ofs-summary-grid");
+  const tbody = document.getElementById("ofs-checks-tbody");
+  const exportBtn = document.getElementById("ofs-export-xlsx-btn") as HTMLButtonElement | null;
+  const copyBtn = document.getElementById("ofs-copy-md-btn") as HTMLButtonElement | null;
+  if (!gridEl || !tbody) return;
+  clearChildren(gridEl);
+  clearChildren(tbody);
+  if (!state.xlsxModel && !state.pdfModel) {
+    state.ofsReport = null;
+    if (summaryEl) summaryEl.textContent = "Upload an Excel/CSV or PDF Oilfield Services, Offshore Drilling or Energy Equipment model to run audit.";
+    if (exportBtn) exportBtn.disabled = true;
+    if (copyBtn) copyBtn.disabled = true;
+    return;
+  }
+  const report = runOilfieldServicesDrillingAudit({
+    pdfDoc: state.pdfModel ?? undefined,
+    xlsxModel: state.xlsxModel ?? undefined,
+  });
+  state.ofsReport = report;
+  const hasChecks = report.overallStatus !== "INCOMPLETE";
+  if (exportBtn) exportBtn.disabled = !hasChecks;
+  if (copyBtn) copyBtn.disabled = !hasChecks;
+
+  const m = report.metrics;
+  const oCcy = m.currency || "USD";
+  const fmtVal = (
+    v: number | undefined,
+    unit: OfsDrillingAuditReport["checks"][number]["unit"],
+    ccy: string,
+  ): string => {
+    if (v === undefined || !Number.isFinite(v)) return "—";
+    if (unit === "PCT") return `${v.toFixed(2)}%`;
+    if (unit === "RATIO") return `${v.toFixed(2)}×`;
+    if (unit === "DAYS") return `${Math.round(v).toLocaleString("en-US")} d`;
+    if (unit === "COUNT") return Math.round(v).toLocaleString("en-US");
+    if (unit === "PER_UNIT") return `${formatOfsCurrencySymbol(ccy)}${v.toFixed(2)}`;
+    return formatOfsMoney(v, ccy);
+  };
+
+  if (summaryEl) {
+    const warnSuffix = report.warnings.length > 0 ? ` · ${report.warnings.length} notice(s): ${report.warnings.join(" | ")}` : "";
+    summaryEl.textContent = hasChecks
+      ? `${report.overallStatus} · ${report.passCount} Pass · ${report.warningCount} Watch · ${report.failCount} Fail (${m.periodCount} periods)${warnSuffix}`
+      : "No Oilfield Services, Offshore Drilling, Dayrate or Subsea Backlog schedule detected.";
+  }
+
+  const cardStatus = (list: OfsDrillingAuditReport["checks"]): "PASS" | "WARNING" | "FAIL" =>
+    list.some((c) => c.status === "FAIL") ? "FAIL" : list.some((c) => c.status === "WARNING") ? "WARNING" : "PASS";
+
+  const addCard = (title: string, status: "PASS" | "WARNING" | "FAIL", lines: string[]) => {
+    const card = el("div", "covenant-card");
+    const head = el("div", "covenant-card-head");
+    head.appendChild(el("strong", "", title));
+    head.appendChild(
+      el(
+        "span",
+        `sev-badge ${status === "FAIL" ? "sev-red" : status === "WARNING" ? "sev-amber" : "sev-green"}`,
+        status === "FAIL" ? "FAIL" : status === "WARNING" ? "WATCH" : "PASS",
+      ),
+    );
+    card.appendChild(head);
+    for (const ln of lines) card.appendChild(el("div", "covenant-meta mono-sm", ln));
+    gridEl.appendChild(card);
+  };
+
+  const isBacklogFleet = (c: OfsDrillingAuditReport["checks"][number]) =>
+    /BACKLOG|BOOK_TO_BILL|FLEET/.test(c.kind) ||
+    ((c.kind === "OFS_EVAL_ERROR" || c.kind === "OFS_DOMAIN_PROOF") &&
+      /backlog|inbound|orders?|book[- ]?to[- ]?bill|rig\/fleet\s+count|(?:beginning|opening|ending|closing)\s+(?:rigs?|fleets?|drillships?|jack-?ups?|vessels?)|(?:rigs?|fleets?)\s+(?:beg|end|add|retir|stack)/i.test(c.title));
+  const isOpsRig = (c: OfsDrillingAuditReport["checks"][number]) =>
+    !isBacklogFleet(c) &&
+    (/REV_MIX|GEO_MIX|RIG_REV|RIG_UTIL|FRAC_REV|GROSS_PROFIT|OP_MARGIN|EBITDA/.test(c.kind) ||
+      ((c.kind === "OFS_EVAL_ERROR" || c.kind === "OFS_DOMAIN_PROOF") &&
+        /revenue|drilling|day[- ]?rate|rig\s+days?|util|efficiency|frac|stage|gross|operating\s+income|cost\s+of|cogs|d\s*&\s*a|depreciation|well\s+construction|completion|production\s+systems?|subsea|surface|oilfield|ebit|ebitda|north\s+america|international/i.test(c.title)));
+
+  const opsChecks = report.checks.filter(isOpsRig);
+  const blChecks = report.checks.filter(isBacklogFleet);
+  const capChecks = report.checks.filter((c) => !isOpsRig(c) && !isBacklogFleet(c));
+
+  if (opsChecks.length > 0 || m.latestTotalRevenue !== undefined || m.latestAvgDayrate !== undefined) {
+    addCard("Rig Dayrates, Utilization & EBITDA", cardStatus(opsChecks), [
+      `Revenue / EBITDA Margin: ${m.latestTotalRevenue !== undefined ? formatOfsMoney(m.latestTotalRevenue, oCcy) : "—"} / ${m.latestAdjEbitdaMarginPct !== undefined ? `${m.latestAdjEbitdaMarginPct.toFixed(1)}%` : "—"}`,
+      `Dayrate / Util / Rev Eff (${formatOfsSubsectorLabel(m.subsector)}): ${m.latestAvgDayrate !== undefined ? `${formatOfsCurrencySymbol(oCcy)}${Math.round(m.latestAvgDayrate).toLocaleString("en-US")}/d` : "—"} · ${m.latestRigUtilizationPct !== undefined ? `${m.latestRigUtilizationPct.toFixed(1)}%` : "—"} · ${m.latestRevenueEfficiencyPct !== undefined ? `${m.latestRevenueEfficiencyPct.toFixed(1)}%` : "—"}`,
+    ]);
+  }
+  if (blChecks.length > 0 || m.latestEndBacklog !== undefined || m.latestBookToBill !== undefined) {
+    addCard("Subsea Backlog, Orders & Fleet Rollforward", cardStatus(blChecks), [
+      `Ending Backlog: ${m.latestEndBacklog !== undefined ? formatOfsMoney(m.latestEndBacklog, oCcy) : "—"}`,
+      `Book-to-Bill Ratio: ${m.latestBookToBill !== undefined ? `${m.latestBookToBill.toFixed(2)}×` : "—"}`,
+    ]);
+  }
+  if (capChecks.length > 0 || m.latestFreeCashFlow !== undefined || m.latestRocePct !== undefined || m.latestNetDebtToEbitda !== undefined) {
+    addCard("FCF Conversion, ROCE & Net Leverage", cardStatus(capChecks), [
+      `FCF / Conv / CapEx Int: ${m.latestFreeCashFlow !== undefined ? formatOfsMoney(m.latestFreeCashFlow, oCcy) : "—"} · ${m.latestFcfConversionPct !== undefined ? `${m.latestFcfConversionPct.toFixed(1)}%` : "—"} · ${m.latestCapexIntensityPct !== undefined ? `${m.latestCapexIntensityPct.toFixed(1)}%` : "—"}`,
+      `ROCE / Leverage: ${m.latestRocePct !== undefined ? `${m.latestRocePct.toFixed(1)}%` : "—"} · ${m.latestNetDebtToEbitda !== undefined ? `${m.latestNetDebtToEbitda.toFixed(2)}×` : "—"}`,
+    ]);
+  }
+
+  for (const c of report.checks) {
+    const tr = document.createElement("tr");
+    tr.appendChild(el("td", "mono-sm", c.id));
+    const chkTd = document.createElement("td");
+    chkTd.appendChild(el("div", "", c.title));
+    chkTd.appendChild(el("div", "covenant-meta", c.detail));
+    tr.appendChild(chkTd);
+    const chkCcy = c.currency || oCcy;
+    tr.appendChild(el("td", "mono-sm", fmtVal(c.expectedValue, c.unit, chkCcy)));
+    tr.appendChild(el("td", "mono-sm", fmtVal(c.actualValue, c.unit, chkCcy)));
+    const cellsTd = document.createElement("td");
+    if (c.refs.length === 0) {
+      cellsTd.textContent = "—";
+    } else {
+      for (const r of c.refs) {
+        const btn = el("button", "cell-jump-btn mono-sm", `${r.sheet}!${r.address}`);
+        btn.type = "button";
+        btn.addEventListener("click", () => jumpToWorkbookCell(r.sheet, r.address));
+        cellsTd.appendChild(btn);
+      }
+    }
+    tr.appendChild(cellsTd);
+    const stTd = document.createElement("td");
+    stTd.appendChild(
+      el(
+        "span",
+        `sev-badge ${c.status === "FAIL" ? "sev-red" : c.status === "WARNING" ? "sev-amber" : "sev-green"}`,
+        c.status === "FAIL" ? "FAIL" : c.status === "WARNING" ? "WATCH" : "PASS",
+      ),
+    );
+    tr.appendChild(stTd);
+    tbody.appendChild(tr);
+  }
+}
+
+function wireOfsPanelEvents(): void {
+  const openBtn = document.getElementById("open-ofs-btn");
+  const closeBtn = document.getElementById("close-ofs-btn");
+  const panel = document.getElementById("ofs-panel");
+  const exportXlsxBtn = document.getElementById("ofs-export-xlsx-btn");
+  const copyMdBtn = document.getElementById("ofs-copy-md-btn");
+  const closeOfsPanel = () => {
+    panel?.classList.add("hidden");
+    openBtn?.setAttribute("aria-expanded", "false");
+    ofsCopyGen++;
+    if (ofsCopyTimer) {
+      clearTimeout(ofsCopyTimer);
+      ofsCopyTimer = null;
+    }
+    if (copyMdBtn) copyMdBtn.textContent = "Copy OFS Memo";
+  };
+  openBtn?.addEventListener("click", () => {
+    if (!panel) return;
+    if (!panel.classList.contains("hidden")) {
+      closeOfsPanel();
+      return;
+    }
+    panel.classList.remove("hidden");
+    openBtn.setAttribute("aria-expanded", "true");
+    recomputeAndRenderOfsPanel();
+    panel.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  });
+  closeBtn?.addEventListener("click", closeOfsPanel);
+  exportXlsxBtn?.addEventListener("click", () => {
+    if (!state.ofsReport) recomputeAndRenderOfsPanel();
+    if (!state.ofsReport || state.ofsReport.overallStatus === "INCOMPLETE") return;
+    try {
+      const bytes = exportOilfieldServicesDrillingAuditXlsx(state.ofsReport, state.engagement);
+      const base = state.ofsReport.sourceName.replace(/[^A-Za-z0-9._-]+/g, "_").slice(0, 48);
+      triggerDownload(
+        bytes,
+        `Crossfoot_OFSDrilling_${base}.xlsx`,
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      );
+    } catch (err) {
+      showErrorBanner(`OFS/Drilling .xlsx export failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  });
+  copyMdBtn?.addEventListener("click", async () => {
+    if (!state.ofsReport) recomputeAndRenderOfsPanel();
+    if (!state.ofsReport || state.ofsReport.overallStatus === "INCOMPLETE") return;
+    const gen = ++ofsCopyGen;
+    const md = renderOilfieldServicesAuditMarkdown(state.ofsReport)
+      .replace(/\r\n?/g, "\n")
+      .replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, "?");
+    try {
+      await navigator.clipboard.writeText(md);
+      if (gen !== ofsCopyGen || panel?.classList.contains("hidden")) return;
+      copyMdBtn.textContent = "Copied Memo ✓";
+      if (ofsCopyTimer) clearTimeout(ofsCopyTimer);
+      ofsCopyTimer = setTimeout(() => {
+        if (gen !== ofsCopyGen) return;
+        copyMdBtn.textContent = "Copy OFS Memo";
+        ofsCopyTimer = null;
+      }, 2000);
+    } catch {
+      if (gen === ofsCopyGen) {
+        showErrorBanner("Clipboard write blocked by browser — download OFS/Drilling .xlsx instead.");
       }
     }
   });
