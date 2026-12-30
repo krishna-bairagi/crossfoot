@@ -941,9 +941,10 @@ export function runReitFfoAudit(
 
     const moneyTol = safeMat !== undefined ? safeMat : Math.max(0.01 * effectiveMaxMoneyScale, 1);
     const tolMoney = (exp: number, act: number) => Math.max(moneyTol, 1e-9 * Math.max(1, effectiveMaxMoneyScale, Math.abs(exp), Math.abs(act)));
-    const tolPerShare = safeMat === 0 ? 1e-6 : 0.015; // $0.015/sh rounding tolerance for 2-decimal FFO/AFFO/NAV per share
-    const tolPct = safeMat === 0 ? 1e-6 : 0.0015; // 15 bps tolerance for 1-decimal percentage display
-    const tolRatio = safeMat === 0 ? 1e-6 : 0.015; // 0.015x tolerance for 2-decimal DSCR
+    // Dollar materiality (`--materiality 0`) tightens currency proofs to IEEE-754 epsilon, while 2-decimal display-rounded per-share/ratio/pct rows retain institutional display tolerances!
+    const tolPerShare = 0.015;
+    const tolPct = 0.0015;
+    const tolRatio = 0.015;
     const zeroCcy = fmtCurrency(0, sheetCurrency);
 
     const periodSnapshots: Array<{ period: string; colIdx: number; m: Map<ReitKey, ExtractedCell>; errKeys: Set<ReitKey> }> = [];
