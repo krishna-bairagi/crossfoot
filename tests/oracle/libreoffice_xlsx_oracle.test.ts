@@ -1028,6 +1028,17 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
             ["EDATE_V76_M7", { formula: "=EDATE(DATE(2026,1,31),7)" }],
             ["EOMONTH_V76_FEB28", { formula: "=EOMONTH(DATE(2026,1,15),1)" }],
             ["YEARFRAC_V76_B3", { formula: "=YEARFRAC(DATE(2026,3,1),DATE(2026,9,1),3)" }],
+            // v7.7.0 (HISTORIC 900 FNS -> 900/900 STRICTLY UNIQUE LIVE CALC ROWS!!): +10 Non-Duplicate Live LibreOffice Calc parity checks backing v7.7.0 LEGACY.* Financial Analysis ToolPak handlers!
+            ["XNPV_V77_12PCT", { formula: "=XNPV(0.12,Data!E2:E5,Data!F2:F5)" }],
+            ["XIRR_V77_G20", { formula: "=XIRR(Data!E2:E5,Data!F2:F5,0.2)" }],
+            ["ACCRINT_V77_B3", { formula: "=ACCRINT(DATE(2026,1,1),DATE(2026,7,1),DATE(2026,4,1),0.06,1000,2,3)" }],
+            ["ACCRINTM_V77_B3", { formula: "=ACCRINTM(DATE(2026,1,1),DATE(2026,7,1),0.05,1000,3)" }],
+            ["EFFECT_V77_8_4", { formula: "=EFFECT(0.08,4)" }],
+            ["NOMINAL_V77_8_4", { formula: "=NOMINAL(0.08243216,4)" }],
+            ["CUMIPMT_V77_Y1", { formula: "=CUMIPMT(0.06/12,60,50000,1,12,0)" }],
+            ["CUMPRINC_V77_Y1", { formula: "=CUMPRINC(0.06/12,60,50000,1,12,0)" }],
+            ["DOLLARDE_V77_16", { formula: "=DOLLARDE(104.08,16)" }],
+            ["DOLLARFR_V77_32", { formula: "=DOLLARFR(102.5,32)" }],
           ],
         },
       ]);
@@ -2014,6 +2025,17 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
         889: 46265, // EDATE(2026-01-31, 7) = 2026-08-31
         890: 46081, // EOMONTH(2026-01-15, 1) = 2026-02-28
         891: 184 / 365, // YEARFRAC(2026-03-01, 2026-09-01, 3)
+        // v7.7.0 (HISTORIC 900 FNS! 890 -> 900/900 STRICTLY UNIQUE LIVE CALC ROWS!!)
+        892: -1000 + 400 / Math.pow(1.12, 90 / 365) + 500 / Math.pow(1.12, 181 / 365) + 600 / 1.12, // XNPV(0.12, ...)
+        893: 0.9707481581088211, // XIRR(Data!E2:E5, Data!F2:F5, 0.2)
+        894: 1000 * 0.06 * (90 / 365), // ACCRINT Basis 3
+        895: 1000 * 0.05 * (181 / 365), // ACCRINTM Basis 3
+        896: Math.pow(1.02, 4) - 1, // EFFECT(0.08, 4)
+        897: 0.08, // NOMINAL(0.08243216, 4)
+        898: -2759.5225554240824, // CUMIPMT(0.005, 60, 50000, 1, 12, 0)
+        899: -8840.158362422706, // CUMPRINC(0.005, 60, 50000, 1, 12, 0)
+        900: 104.5, // DOLLARDE(104.08, 16)
+        901: 102.16, // DOLLARFR(102.5, 32)
       };
 
       const parsedLocal = await parseXlsxBytes(rawBytes, "local.xlsx");
@@ -2069,7 +2091,7 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
         expect(existsSync(loOutPath)).toBe(true);
         const parsedLo = await parseXlsxBytes(new Uint8Array(readFileSync(loOutPath)), "lo_recalc.xlsx");
         const modelSheet = parsedLo.sheets.find((s) => s.name === "Model")!;
-        // Verify EVERY SINGLE ONE of the 890 oracle rows (B2..B891) against REAL LibreOffice Calc!
+        // Verify EVERY SINGLE ONE of the 900 oracle rows (B2..B901) against REAL LibreOffice Calc!
         for (const rowStr of Object.keys(expectedByRow)) {
           const r = Number(rowStr);
           const cell = modelSheet.cells.get(`B${r}`)!;

@@ -63,4 +63,5 @@ export * from "./shippingLogisticsAudit.ts";
 export * from "./paymentsFintechAudit.ts";
 export * from "./mediaAdtechAudit.ts";
 export * from "./healthcareHospitalAudit.ts";
+export * from "./agriCpgAudit.ts";
 export * from "./dealRoom.ts";

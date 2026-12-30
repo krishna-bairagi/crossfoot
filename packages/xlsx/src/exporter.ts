@@ -23,6 +23,7 @@ import {
   formatPaymentsMoney,
   formatMediaMoney,
   formatHealthcareMoney,
+  formatAgriCpgMoney,
   type BinderAuditReport,
   type CovenantComplianceReport,
   type CrossfootReport,
@@ -72,6 +73,7 @@ import {
   type PaymentsAuditReport,
   type MediaAuditReport,
   type HealthcareAuditReport,
+  type AgriCpgAuditReport,
   type SaasCohortAuditReport,
   type EngagementMetadata,
   type ForensicAuditReport,
@@ -8000,5 +8002,157 @@ export function exportHealthcareHospitalAuditXlsx(
   return buildCleanXlsxBytes([
     { name: "_Crossfoot_Healthcare_Audit", rows: auditRows },
     { name: "_Crossfoot_Healthcare_Sched", rows: schedRows },
+  ]);
+}
+
+/**
+ * v7.7.0: Export Agriculture, Timberland, Food Processing & CPG Economics Audit Workbook!
+ * Two-tab binary .xlsx with live `=COUNTIF` audit summary + 33-column institutional schedule + formula-injection neutralization.
+ */
+export function exportAgriCpgAuditXlsx(
+  report: AgriCpgAuditReport,
+  engagement?: EngagementMetadata,
+): Uint8Array {
+  const clip = (s: string) => s.replace(/[\x00-\x08\x0b-\x0c\x0e-\x1f\x7f-\x9f]/g, " ").slice(0, 32000);
+  const safeText = (s: string) => {
+    const c = clip(s);
+    return /^[=+\-@\t\r\n]/.test(c) || /^[=+\-@]/.test(c.trimStart()) ? `'${c}` : c;
+  };
+  const fmtVal = (v: number | string, u: AgriCpgAuditReport["checks"][number]["unit"], ccy: string): string => {
+    if (typeof v === "string") return safeText(v);
+    if (u === "PERCENT") return `${(v * 100).toFixed(2)}%`;
+    if (u === "COUNT") return Math.round(v).toLocaleString("en-US");
+    if (u === "MULTIPLE") return `${v.toFixed(2)}x`;
+    if (u === "YIELD_UNIT") return v.toFixed(2);
+    return formatAgriCpgMoney(v, ccy);
+  };
+
+  const checkRows: SimpleSheetInput["rows"] = report.checks.map((c) => [
+    c.id,
+    c.accountKey,
+    safeText(c.period ?? "—"),
+    safeText(c.label),
+    safeText(fmtVal(c.expected, c.unit, c.currency)),
+    safeText(fmtVal(c.actual, c.unit, c.currency)),
+    c.status,
+    safeText(c.refs.map((r) => `${r.sheet}!${r.address}`).join(", ") || "—"),
+    safeText(c.detail),
+  ]);
+
+  const metaRows: SimpleSheetInput["rows"] = [
+    ["Crossfoot Agriculture, Timberland, Food Processing & CPG Audit Report", `v${CROSSFOOT_VERSION}`],
+    ["Company / Brand", safeText(engagement?.clientName ?? report.sourceName)],
+    ...(engagement?.engagementPeriod ? [["Engagement Period", safeText(engagement.engagementPeriod)]] : []),
+    ...(engagement?.preparedBy ? [["Prepared By", safeText(engagement.preparedBy)]] : []),
+    ...(engagement?.reviewer ? [["Reviewer", safeText(engagement.reviewer)]] : []),
+    ["Standard", report.metrics.standardLabel],
+    ["Overall Status", report.overallStatus],
+    ["Currency", safeText(report.currency)],
+  ];
+  const firstCheckRow = metaRows.length + 6;
+  const lastCheckRow = Math.max(firstCheckRow, firstCheckRow + checkRows.length - 1);
+
+  const auditRows: SimpleSheetInput["rows"] = [
+    ...metaRows,
+    ["Pass Checks", { formula: `=COUNTIF(G${firstCheckRow}:G${lastCheckRow},"PASS")`, value: report.passCount }],
+    ["Warning Checks", { formula: `=COUNTIF(G${firstCheckRow}:G${lastCheckRow},"WARNING")`, value: report.warningCount }],
+    ["Fail Checks", { formula: `=COUNTIF(G${firstCheckRow}:G${lastCheckRow},"FAIL")`, value: report.failCount }],
+    [],
+    ["ID", "AccountKey", "Period", "Check", "Expected", "Actual", "Status", "Cells", "Detail"],
+    ...checkRows,
+    ...(report.warnings.length > 0 ? [[], ["Warnings"], ...report.warnings.map((w) => [safeText(w)])] : []),
+  ];
+
+  // RT67-15: Use currency-neutral styleIdx 5 (`#,##0.00`) for Crop Yield, Inv Turnover, Money Tol & non-USD rates (never hardcoded `$` styleIdx 6!)
+  const numCell = (v: number | undefined, ccy: string): SimpleCellInput | string =>
+    v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: ccy === "JPY" || ccy === "KRW" ? 8 : 5 } : "—";
+  const neutralDecCell = (v: number | undefined): SimpleCellInput | string =>
+    v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: 5 } : "—";
+  const intCell = (v: number | undefined): SimpleCellInput | string =>
+    v !== undefined && Number.isFinite(v) ? { value: Math.round(v), styleIdx: 8 } : "—";
+  const pctCell = (v: number | undefined): SimpleCellInput | string =>
+    v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: 4 } : "—";
+
+  const schedRows: SimpleSheetInput["rows"] = [
+    ["Crossfoot Agriculture, Timberland, Food Processing & CPG Schedule", `v${CROSSFOOT_VERSION}`],
+    ["Source", safeText(report.sourceName)],
+    [],
+    [
+      "Sheet",
+      "Period",
+      "Currency",
+      "Volume/Mix %",
+      "Price/Mix %",
+      "Organic Growth %",
+      "FX Impact %",
+      "M&A Impact %",
+      "Reported Growth %",
+      "Gross Sales",
+      "Trade Promotions",
+      "Trade Promo %",
+      "Net Sales",
+      "Brand A&P Spend",
+      "Brand A&P %",
+      "COGS",
+      "Gross Profit",
+      "Gross Margin %",
+      "Adj EBITDA",
+      "EBITDA Margin %",
+      "Crush Volume",
+      "Crush Margin/Unit",
+      "Total Crush Margin",
+      "Harvested Area",
+      "Crop Yield",
+      "Crop Production",
+      "Timber Volume",
+      "Stumpage Price",
+      "Timber Revenue",
+      "Inventory",
+      "Inv Turnover (x)",
+      "Shrinkage Cost",
+      "Shrinkage %",
+      "Money Tol",
+    ],
+    ...report.schedule.map((s) => [
+      safeText(s.sheet),
+      safeText(s.period),
+      safeText(s.currency),
+      pctCell(s.volumeMixGrowthPct),
+      pctCell(s.priceMixGrowthPct),
+      pctCell(s.organicGrowthPct),
+      pctCell(s.fxImpactPct),
+      pctCell(s.mnaImpactPct),
+      pctCell(s.reportedGrowthPct),
+      numCell(s.grossSales, s.currency),
+      numCell(s.tradePromotions, s.currency),
+      pctCell(s.tradePromoPct),
+      numCell(s.netSales, s.currency),
+      numCell(s.apSpend, s.currency),
+      pctCell(s.apPct),
+      numCell(s.cogs, s.currency),
+      numCell(s.grossProfit, s.currency),
+      pctCell(s.grossMarginPct),
+      numCell(s.ebitda, s.currency),
+      pctCell(s.ebitdaMarginPct),
+      intCell(s.crushVolume),
+      neutralDecCell(s.crushMarginPerUnit),
+      numCell(s.totalCrushMargin, s.currency),
+      intCell(s.harvestedArea),
+      neutralDecCell(s.cropYield),
+      intCell(s.cropProduction),
+      intCell(s.timberVolume),
+      neutralDecCell(s.stumpagePrice),
+      numCell(s.timberRevenue, s.currency),
+      numCell(s.inventory, s.currency),
+      neutralDecCell(s.inventoryTurnover),
+      numCell(s.shrinkageCost, s.currency),
+      pctCell(s.shrinkagePct),
+      neutralDecCell(s.moneyTol),
+    ]),
+  ];
+
+  return buildCleanXlsxBytes([
+    { name: "_Crossfoot_AgriCPG_Audit", rows: auditRows },
+    { name: "_Crossfoot_AgriCPG_Sched", rows: schedRows },
   ]);
 }

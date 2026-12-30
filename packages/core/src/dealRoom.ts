@@ -1,7 +1,7 @@
 /**
- * Crossfoot v7.6.0 — 54-Pillar Institutional M&A / QoE & Investment Committee (IC) Deal-Room Diligence Suite!
+ * Crossfoot v7.7.0 — 55-Pillar Institutional M&A / QoE & Investment Committee (IC) Deal-Room Diligence Suite!
  *
- * Orchestrates ALL 54 deterministic Crossfoot financial verification engines in a single zero-upload pass (weights sum = 100%: 46×2% + 8×1% = 100% EXACT!).
+ * Orchestrates ALL 55 deterministic Crossfoot financial verification engines in a single zero-upload pass (weights sum = 100%: 45×2% + 10×1% = 100% EXACT!).
  *  1. Excel Formula AST & Structural Integrity Audit (2%)
  *  2. 3-Statement Integrated Model Audit (2%)
  *  3. Institutional DCF, Enterprise Value Bridge & Multiples Valuation Audit (2%)
@@ -122,6 +122,7 @@ import { runShippingLogisticsAudit, formatLogisticsMoney, type LogisticsAuditRep
 import { runPaymentsFintechAudit, formatPaymentsMoney, type PaymentsAuditReport } from "./paymentsFintechAudit.ts";
 import { runMediaAdtechAudit, formatMediaMoney, type MediaAuditReport } from "./mediaAdtechAudit.ts";
 import { runHealthcareHospitalAudit, formatHealthcareMoney, type HealthcareAuditReport } from "./healthcareHospitalAudit.ts";
+import { runAgriCpgAudit, formatAgriCpgMoney, type AgriCpgAuditReport } from "./agriCpgAudit.ts";
 
 export type DiligencePillarId =
   | "EXCEL_AST"
@@ -171,6 +172,7 @@ export type DiligencePillarId =
   | "PAYMENTS_FINTECH"
   | "MEDIA_ADTECH"
   | "HEALTHCARE_HOSPITAL_PAYER"
+  | "AGRI_CPG_ECON"
   | "FX_TRANSLATION"
   | "SAAS_COHORT"
   | "CAP_TABLE"
@@ -271,6 +273,7 @@ export interface DealRoomDiligenceReport {
   paymentsAudit?: PaymentsAuditReport;
   mediaAudit?: MediaAuditReport;
   healthcareAudit?: HealthcareAuditReport;
+  agriCpgAudit?: AgriCpgAuditReport;
   fx?: FxTranslationAuditReport;
   saas?: SaasCohortAuditReport;
   capTable?: CapTableAuditReport;
@@ -310,7 +313,7 @@ function priorityRank(p: RedFlagPriority): number {
 }
 
 /**
- * Execute the full 54-pillar Crossfoot Institutional IC Deal-Room Diligence Suite.
+ * Execute the full 55-pillar Crossfoot Institutional IC Deal-Room Diligence Suite.
  */
 export function runExecutiveDiligenceSuite(
   input: {
@@ -5253,6 +5256,108 @@ export function runExecutiveDiligenceSuite(
     });
   }
 
+  // ── Pillar 48: Agriculture, Timberland, Food Processing & CPG Economics (Weight 1) ──
+  const agriCpgAudit = runAgriCpgAudit(input, { materiality: safeMateriality });
+  if (agriCpgAudit.overallStatus !== "INCOMPLETE") {
+    for (const w of agriCpgAudit.warnings) addWarning(w);
+    // RT67-12: Fine-grained upstream cascade tracking (Organic -> Reported Bridge; Gross-to-Net -> Trade Promo % / Net Sales ratios ONLY when implied expected matches; Gross Profit -> Gross Margin)!
+    const agriSchedByKey = new Map(agriCpgAudit.schedule.map((s) => [`${s.sheet}|${s.periodColIdx}`, s]));
+    const agriOrgBroken = new Set<string>();
+    const agriGtnBroken = new Map<string, number>(); // periodKey -> implied expected netSales
+    const agriGpBroken = new Map<string, number>(); // periodKey -> implied expected grossProfit
+    for (const c of agriCpgAudit.checks) {
+      if (c.status !== "FAIL") continue;
+      const pk = `${c.sheet}|${c.periodColIdx}`;
+      if (c.accountKey === "AGRI_ORGANIC_GROWTH_PROOF") agriOrgBroken.add(pk);
+      else if (c.accountKey === "AGRI_GROSS_TO_NET_PROOF" && typeof c.expected === "number") agriGtnBroken.set(pk, c.expected);
+      else if (c.accountKey === "AGRI_GROSS_PROFIT_PROOF" && typeof c.expected === "number") agriGpBroken.set(pk, c.expected);
+    }
+    const isCascadingAgriDerived = (c: AgriCpgAuditReport["checks"][number]): boolean => {
+      const pk = `${c.sheet}|${c.periodColIdx}`;
+      const sched = agriSchedByKey.get(pk);
+      if (c.accountKey === "AGRI_REPORTED_GROWTH_BRIDGE_PROOF") {
+        return agriOrgBroken.has(pk);
+      }
+      if (c.accountKey === "AGRI_TRADE_PROMO_PCT_PROOF") {
+        if (!agriGtnBroken.has(pk) || !sched || !sched.grossSales || sched.grossSales <= 0 || sched.netSales === undefined) return false;
+        const impliedPromoPct = Math.abs(sched.grossSales - sched.netSales) / sched.grossSales;
+        return typeof c.actual === "number" && Math.abs(c.actual - impliedPromoPct) <= 0.005;
+      }
+      if (c.accountKey === "AGRI_GROSS_MARGIN_PROOF") {
+        if (agriGpBroken.has(pk) && sched && sched.netSales && sched.netSales > 0) {
+          const impliedGm = agriGpBroken.get(pk)! / sched.netSales;
+          if (typeof c.actual === "number" && Math.abs(c.actual - impliedGm) <= 0.005) return true;
+        }
+        if (agriGtnBroken.has(pk) && sched && sched.grossProfit !== undefined) {
+          const impNet = agriGtnBroken.get(pk)!;
+          if (impNet > 0 && typeof c.actual === "number" && Math.abs(c.actual - sched.grossProfit / impNet) <= 0.005) return true;
+        }
+        return false;
+      }
+      if (c.accountKey === "AGRI_EBITDA_MARGIN_PROOF" && agriGtnBroken.has(pk) && sched && sched.ebitda !== undefined) {
+        const impNet = agriGtnBroken.get(pk)!;
+        return impNet > 0 && typeof c.actual === "number" && Math.abs(c.actual - sched.ebitda / impNet) <= 0.005;
+      }
+      if (c.accountKey === "AGRI_AP_INTENSITY_PROOF" && agriGtnBroken.has(pk) && sched && sched.apSpend !== undefined) {
+        const impNet = agriGtnBroken.get(pk)!;
+        return impNet > 0 && typeof c.actual === "number" && Math.abs(c.actual - Math.abs(sched.apSpend) / impNet) <= 0.005;
+      }
+      if (c.accountKey === "AGRI_SHRINKAGE_PCT_PROOF" && agriGtnBroken.has(pk) && sched && sched.shrinkageCost !== undefined) {
+        const impNet = agriGtnBroken.get(pk)!;
+        return impNet > 0 && typeof c.actual === "number" && Math.abs(c.actual - Math.abs(sched.shrinkageCost) / impNet) <= 0.005;
+      }
+      return false;
+    };
+    const distinctAgriFails = agriCpgAudit.checks.filter((c) => c.status === "FAIL" && !isCascadingAgriDerived(c));
+    const agriScore = Math.max(0, Math.round(100 - distinctAgriFails.length * 24 - agriCpgAudit.warningCount * 8));
+    const agriTags: string[] = [];
+    if (agriCpgAudit.metrics.latestOrganicGrowthPct !== undefined) {
+      agriTags.push(`Org ${(agriCpgAudit.metrics.latestOrganicGrowthPct * 100).toFixed(1)}%`);
+    }
+    if (agriCpgAudit.metrics.latestTradePromoPct !== undefined) {
+      agriTags.push(`Trade ${(agriCpgAudit.metrics.latestTradePromoPct * 100).toFixed(1)}%`);
+    }
+    if (agriCpgAudit.metrics.latestGrossMarginPct !== undefined) {
+      agriTags.push(`GM ${(agriCpgAudit.metrics.latestGrossMarginPct * 100).toFixed(1)}%`);
+    }
+    if (agriCpgAudit.metrics.latestCrushMarginPerUnit !== undefined) {
+      agriTags.push(
+        `Crush ${formatAgriCpgMoney(agriCpgAudit.metrics.latestCrushMarginPerUnit, agriCpgAudit.metrics.latestCrushCurrency ?? agriCpgAudit.currency)}/u`,
+      );
+    }
+    pillars.push({
+      id: "AGRI_CPG_ECON",
+      name: "Agriculture, Timberland & CPG",
+      status: agriCpgAudit.overallStatus,
+      score: agriScore,
+      weight: 1,
+      passCount: agriCpgAudit.passCount,
+      warningCount: agriCpgAudit.warningCount,
+      failCount: agriCpgAudit.failCount,
+      headline: `${agriCpgAudit.metrics.standardLabel} (${agriCpgAudit.metrics.periodCount} periods${agriTags.length > 0 ? ` · ${agriTags.join(" · ")}` : ""}): ${agriCpgAudit.passCount} Pass · ${agriCpgAudit.warningCount} Warn · ${agriCpgAudit.failCount} Fail`,
+    });
+    for (const c of agriCpgAudit.checks) {
+      if (c.status === "FAIL") {
+        const isDerived = isCascadingAgriDerived(c);
+        pushFlag("AGRI_CPG_ECON", "Agriculture, Timberland & CPG", isDerived ? "HIGH" : "CRITICAL", "RED", c.label, c.detail, c.refs);
+      } else if (c.status === "WARNING") {
+        pushFlag("AGRI_CPG_ECON", "Agriculture, Timberland & CPG", "MEDIUM", "AMBER", c.label, c.detail, c.refs);
+      }
+    }
+  } else {
+    pillars.push({
+      id: "AGRI_CPG_ECON",
+      name: "Agriculture, Timberland & CPG",
+      status: "NOT_APPLICABLE",
+      score: null,
+      weight: 1,
+      passCount: 0,
+      warningCount: 0,
+      failCount: 0,
+      headline: "No CPG Organic Growth/Trade Promo/A&P, Agribusiness Crush Margin, Crop Yield or Timberland Harvest schedule detected.",
+    });
+  }
+
   // ── Pillar 46: Multi-Currency ASC 830 FX & Constant-Currency Audit (Weight 2) ──
   const fxMat =
     safeMateriality !== undefined
@@ -5382,7 +5487,7 @@ export function runExecutiveDiligenceSuite(
     });
   }
 
-  // ── Pillar 28: Cap Table, Option Pool, SAFE & ASC 260 Diluted EPS (Weight 2) ──
+  // ── Pillar 51: Cap Table, Option Pool, SAFE & ASC 260 Diluted EPS (Weight 1 — rebalanced in v7.7.0 for 45×2% + 10×1% = 100%) ──
   const capTable = runCapTableAudit(input, { materiality: safeMateriality });
   if (capTable.overallStatus !== "INCOMPLETE") {
     for (const w of capTable.warnings) addWarning(w);
@@ -5392,7 +5497,7 @@ export function runExecutiveDiligenceSuite(
       name: "Cap Table & ASC 260 Dilution",
       status: capTable.overallStatus,
       score: capScore,
-      weight: 2,
+      weight: 1,
       passCount: capTable.passCount,
       warningCount: capTable.warningCount,
       failCount: capTable.failCount,
@@ -5425,7 +5530,7 @@ export function runExecutiveDiligenceSuite(
       name: "Cap Table & ASC 260 Dilution",
       status: "NOT_APPLICABLE",
       score: null,
-      weight: 2,
+      weight: 1,
       passCount: 0,
       warningCount: 0,
       failCount: 0,
@@ -5433,7 +5538,7 @@ export function runExecutiveDiligenceSuite(
     });
   }
 
-  // ── Pillar 51: CFO Working Capital & KPI Benchmarks (Weight 1 — rebalanced in v7.6.0 for 46×2% + 8×1% = 100%) ──
+  // ── Pillar 52: CFO Working Capital & KPI Benchmarks (Weight 1 — rebalanced for 45×2% + 10×1% = 100%) ──
   const kpis = computeWorkingCapitalAndKpis(input, { period: opts?.period });
   if (kpis.metrics.length > 0) {
     for (const w of kpis.warnings) addWarning(w);
@@ -5681,6 +5786,7 @@ export function runExecutiveDiligenceSuite(
     paymentsAudit,
     mediaAudit,
     healthcareAudit,
+    agriCpgAudit,
     fx,
     saas,
     capTable,
@@ -5721,7 +5827,7 @@ export function buildDealRoomMemoMarkdown(
   lines.push(``);
 
   lines.push(
-    `## 54-Pillar Diligence Scorecard`,
+    `## 55-Pillar Diligence Scorecard`,
     ``,
     `| Pillar | Status | Score | Weight | Pass | Warn | Fail | Summary |`,
     `| --- | :---: | ---: | ---: | ---: | ---: | ---: | --- |`,

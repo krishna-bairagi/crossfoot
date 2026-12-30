@@ -81,6 +81,8 @@ import {
   formatMediaMoney,
   buildHealthcareHospitalAuditMemoMarkdown,
   formatHealthcareMoney,
+  buildAgriCpgAuditMemoMarkdown,
+  formatAgriCpgMoney,
   buildSaasAuditMemoMarkdown,
   buildSignOffLedgerCsv,
   buildValuationMemoMarkdown,
@@ -155,6 +157,7 @@ import {
   runPaymentsFintechAudit,
   runMediaAdtechAudit,
   runHealthcareHospitalAudit,
+  runAgriCpgAudit,
   runSaasCohortAudit,
   runThreeStatementModelAudit,
   runValuationAudit,
@@ -221,6 +224,7 @@ import {
   type PaymentsAuditReport,
   type MediaAuditReport,
   type HealthcareAuditReport,
+  type AgriCpgAuditReport,
   type ReviewerSignOff,
   type RoundingMode,
   type SaasCohortAuditReport,
@@ -289,6 +293,7 @@ import {
   exportPaymentsFintechAuditXlsx,
   exportMediaAdtechAuditXlsx,
   exportHealthcareHospitalAuditXlsx,
+  exportAgriCpgAuditXlsx,
   exportSaasCohortAuditXlsx,
   exportSensitivityXlsx,
   exportSurgicalAuditedXlsx,
@@ -446,6 +451,7 @@ interface StudioState {
   paymentsReport: PaymentsAuditReport | null;
   mediaReport: MediaAuditReport | null;
   healthcareReport: HealthcareAuditReport | null;
+  agriCpgReport: AgriCpgAuditReport | null;
   dealRoomReport: DealRoomDiligenceReport | null;
   activeExcelRiskKind: string | null;
   excelRiskCursor: number;
@@ -546,6 +552,7 @@ const state: StudioState = {
   paymentsReport: null,
   mediaReport: null,
   healthcareReport: null,
+  agriCpgReport: null,
   dealRoomReport: null,
   activeExcelRiskKind: null,
   excelRiskCursor: 0,
@@ -1909,6 +1916,12 @@ function recomputeReportAndRender(): void {
     recomputeAndRenderHealthcarePanel();
   } else {
     state.healthcareReport = null;
+  }
+  const agriPanel = document.getElementById("agricpg-panel");
+  if (agriPanel && !agriPanel.classList.contains("hidden")) {
+    recomputeAndRenderAgriCpgPanel();
+  } else {
+    state.agriCpgReport = null;
   }
   const drPanel = document.getElementById("dealroom-panel");
   if (drPanel && !drPanel.classList.contains("hidden")) {
@@ -4691,6 +4704,7 @@ function wireEvents(): void {
   wirePaymentsPanelEvents();
   wireMediaPanelEvents();
   wireHealthcarePanelEvents();
+  wireAgriCpgPanelEvents();
   wireDealRoomPanelEvents();
   wireManualSnipDrag();
 }
@@ -4753,6 +4767,7 @@ function resetSensitivityAndRiskUi(): void {
   state.paymentsReport = null;
   state.mediaReport = null;
   state.healthcareReport = null;
+  state.agriCpgReport = null;
   state.dealRoomReport = null;
   lastSensWorkbookFileName = "";
   const sensPanel = document.getElementById("sensitivity-panel");
@@ -5240,6 +5255,26 @@ function resetSensitivityAndRiskUi(): void {
   if (hcGrid) clearChildren(hcGrid);
   const hcTbody = document.getElementById("healthcare-checks-tbody");
   if (hcTbody) clearChildren(hcTbody);
+  document.getElementById("agricpg-panel")?.classList.add("hidden");
+  document.getElementById("open-agricpg-btn")?.setAttribute("aria-expanded", "false");
+  const agriSummary = document.getElementById("agricpg-summary");
+  if (agriSummary) agriSummary.textContent = "";
+  const agriExpBtn = document.getElementById("agricpg-export-xlsx-btn") as HTMLButtonElement | null;
+  if (agriExpBtn) agriExpBtn.disabled = true;
+  const agriCopyBtn = document.getElementById("agricpg-copy-md-btn") as HTMLButtonElement | null;
+  agriCpgCopyGen++;
+  if (agriCpgCopyTimer) {
+    clearTimeout(agriCpgCopyTimer);
+    agriCpgCopyTimer = null;
+  }
+  if (agriCopyBtn) {
+    agriCopyBtn.disabled = true;
+    agriCopyBtn.textContent = "Copy Agri/CPG Memo";
+  }
+  const agriGrid = document.getElementById("agricpg-summary-grid");
+  if (agriGrid) clearChildren(agriGrid);
+  const agriTbody = document.getElementById("agricpg-checks-tbody");
+  if (agriTbody) clearChildren(agriTbody);
   const autoGrid = document.getElementById("auto-summary-grid");
   if (autoGrid) clearChildren(autoGrid);
   const autoTbody = document.getElementById("auto-checks-tbody");
@@ -17833,9 +17868,9 @@ function recomputeAndRenderHealthcarePanel(): void {
     state.healthcareReport = null;
     return;
   }
-  const matInput = document.getElementById("materiality-input") as HTMLInputElement | null;
-  const matVal = matInput ? Number(matInput.value) : 0;
-  const materiality = Number.isFinite(matVal) && matVal > 0 ? matVal : undefined;
+  // RT67-13: Read live studio materiality from state.materialityMicro (not nonexistent #materiality-input!)
+  const matDollars = Number(state.materialityMicro) / Number(DECIMAL_SCALE);
+  const materiality = Number.isFinite(matDollars) && matDollars > 0 ? matDollars : undefined;
   const report = runHealthcareHospitalAudit(
     { pdfModel: state.pdfModel ?? undefined, xlsxModel: state.xlsxModel ?? undefined },
     { materiality },
@@ -18128,6 +18163,321 @@ function wireHealthcarePanelEvents(): void {
     } catch {
       if (gen === healthcareCopyGen) {
         showErrorBanner("Clipboard write blocked by browser — download Healthcare .xlsx instead.");
+      }
+    }
+  });
+}
+
+// ── v7.7.0: Interactive Agriculture, Timberland, Food Processing & CPG Economics Drawer ──
+function recomputeAndRenderAgriCpgPanel(): void {
+  if (!state.pdfModel && !state.xlsxModel) {
+    state.agriCpgReport = null;
+    return;
+  }
+  // RT67-13: Read live studio materiality from state.materialityMicro!
+  const matDollars = Number(state.materialityMicro) / Number(DECIMAL_SCALE);
+  const materiality = Number.isFinite(matDollars) && matDollars > 0 ? matDollars : undefined;
+  const report = runAgriCpgAudit(
+    { pdfModel: state.pdfModel ?? undefined, xlsxModel: state.xlsxModel ?? undefined },
+    { materiality },
+  );
+  state.agriCpgReport = report;
+  renderAgriCpgPanel(report);
+}
+
+function renderAgriCpgPanel(report: AgriCpgAuditReport): void {
+  const summaryEl = document.getElementById("agricpg-summary");
+  const gridEl = document.getElementById("agricpg-summary-grid");
+  const tbody = document.getElementById("agricpg-checks-tbody");
+  const expBtn = document.getElementById("agricpg-export-xlsx-btn") as HTMLButtonElement | null;
+  const copyBtn = document.getElementById("agricpg-copy-md-btn") as HTMLButtonElement | null;
+
+  const isIncomplete = report.overallStatus === "INCOMPLETE";
+  if (expBtn) expBtn.disabled = isIncomplete;
+  if (copyBtn) copyBtn.disabled = isIncomplete;
+
+  if (summaryEl) {
+    const m = report.metrics;
+    const tags: string[] = [`${report.passCount} Pass`, `${report.warningCount} Warn`, `${report.failCount} Fail`];
+    if (m.latestOrganicGrowthPct !== undefined) tags.push(`Org ${(m.latestOrganicGrowthPct * 100).toFixed(1)}%`);
+    if (m.latestTradePromoPct !== undefined) tags.push(`Trade ${(m.latestTradePromoPct * 100).toFixed(1)}%`);
+    if (m.latestGrossMarginPct !== undefined) tags.push(`GM ${(m.latestGrossMarginPct * 100).toFixed(1)}%`);
+    if (m.latestInventoryTurnover !== undefined) tags.push(`Turns ${m.latestInventoryTurnover.toFixed(1)}x`);
+    if (report.warnings.length > 0) tags.push(`${report.warnings.length} Notice${report.warnings.length > 1 ? "s" : ""}`);
+    summaryEl.textContent = `${report.overallStatus} · ${tags.join(" · ")}`;
+  }
+
+  const fmtVal = (v: number | string, u: AgriCpgAuditReport["checks"][number]["unit"], ccy: string): string => {
+    if (typeof v === "string") return v;
+    if (u === "PERCENT") return `${(v * 100).toFixed(2)}%`;
+    if (u === "COUNT") return Math.round(v).toLocaleString("en-US");
+    if (u === "MULTIPLE") return `${v.toFixed(2)}x`;
+    if (u === "YIELD_UNIT") return v.toFixed(2);
+    return formatAgriCpgMoney(v, ccy);
+  };
+
+  if (gridEl) {
+    clearChildren(gridEl);
+    const m = report.metrics;
+    const cards: Array<{ name: string; status: "PASS" | "AMBIGUOUS_ROUNDING" | "BREACH"; badge: string; lines: string[] }> = [];
+
+    const cpgChecks = report.checks.filter((c) =>
+      [
+        "AGRI_ORGANIC_GROWTH_PROOF",
+        "AGRI_REPORTED_GROWTH_BRIDGE_PROOF",
+        "AGRI_GROSS_TO_NET_PROOF",
+        "AGRI_TRADE_PROMO_PCT_PROOF",
+        "AGRI_AP_INTENSITY_PROOF",
+        "AGRI_WATCH_HIGH_TRADE_PROMO",
+        "AGRI_WATCH_LOW_AP_SUPPORT",
+        "AGRI_WATCH_VOLUME_DECLINE",
+        "AGRI_GROSS_SALES_DOMAIN_ERR",
+        "AGRI_NET_SALES_DOMAIN_ERR",
+        "AGRI_GROSS_LT_NET_DOMAIN_ERR",
+        "AGRI_TRADE_PROMO_PCT_DOMAIN_ERR",
+        "AGRI_AP_PCT_DOMAIN_ERR",
+        "AGRI_ERR_VOL_MIX_GROWTH",
+        "AGRI_ERR_PRICE_MIX_GROWTH",
+        "AGRI_ERR_ORGANIC_GROWTH",
+        "AGRI_ERR_FX_IMPACT_PCT",
+        "AGRI_ERR_MNA_IMPACT_PCT",
+        "AGRI_ERR_REPORTED_GROWTH",
+        "AGRI_ERR_GROSS_SALES",
+        "AGRI_ERR_TRADE_PROMO",
+        "AGRI_ERR_TRADE_PROMO_PCT",
+        "AGRI_ERR_NET_SALES",
+        "AGRI_ERR_AP_SPEND",
+        "AGRI_ERR_AP_PCT",
+      ].includes(c.accountKey),
+    );
+    if (cpgChecks.length > 0 || m.latestOrganicGrowthPct !== undefined || m.latestTradePromoPct !== undefined || m.latestApPct !== undefined) {
+      const hasFail = cpgChecks.some((c) => c.status === "FAIL");
+      const hasWarn = !hasFail && cpgChecks.some((c) => c.status === "WARNING");
+      cards.push({
+        name: "CPG Organic Growth, Trade Promo & A&P",
+        status: hasFail ? "BREACH" : hasWarn ? "AMBIGUOUS_ROUNDING" : "PASS",
+        badge: hasFail ? "BREAK" : hasWarn ? "REVIEW" : "TIED",
+        lines: [
+          `Organic Growth / Trade Promo: ${m.latestOrganicGrowthPct !== undefined ? `${(m.latestOrganicGrowthPct * 100).toFixed(2)}%` : "—"} / ${m.latestTradePromoPct !== undefined ? `${(m.latestTradePromoPct * 100).toFixed(2)}%` : "—"}`,
+          `Brand A&P % of Net Sales: ${m.latestApPct !== undefined ? `${(m.latestApPct * 100).toFixed(2)}%` : "—"}`,
+        ],
+      });
+    }
+
+    const agriChecks = report.checks.filter((c) =>
+      [
+        "AGRI_CRUSH_MARGIN_PROOF",
+        "AGRI_CRUSH_UNIT_MISMATCH",
+        "AGRI_CROP_YIELD_PROOF",
+        "AGRI_CROP_UNIT_MISMATCH",
+        "AGRI_TIMBER_REV_PROOF",
+        "AGRI_TIMBER_UNIT_MISMATCH",
+        "AGRI_CRUSH_VOL_DOMAIN_ERR",
+        "AGRI_AREA_DOMAIN_ERR",
+        "AGRI_YIELD_DOMAIN_ERR",
+        "AGRI_PROD_DOMAIN_ERR",
+        "AGRI_TIMBER_VOL_DOMAIN_ERR",
+        "AGRI_STUMPAGE_DOMAIN_ERR",
+        "AGRI_TIMBER_REV_DOMAIN_ERR",
+        "AGRI_ERR_CRUSH_VOL",
+        "AGRI_ERR_CRUSH_MARGIN_UNIT",
+        "AGRI_ERR_CRUSH_MARGIN_TOTAL",
+        "AGRI_ERR_HARVESTED_AREA",
+        "AGRI_ERR_CROP_YIELD",
+        "AGRI_ERR_CROP_PRODUCTION",
+        "AGRI_ERR_TIMBER_VOL",
+        "AGRI_ERR_STUMPAGE_PRICE",
+        "AGRI_ERR_TIMBER_REV",
+      ].includes(c.accountKey),
+    );
+    if (agriChecks.length > 0 || m.latestCrushMarginPerUnit !== undefined || m.latestCropYield !== undefined || m.latestStumpagePrice !== undefined) {
+      const hasFail = agriChecks.some((c) => c.status === "FAIL");
+      const hasWarn = !hasFail && agriChecks.some((c) => c.status === "WARNING");
+      cards.push({
+        name: "Agribusiness Crush, Crop Yield & Timber",
+        status: hasFail ? "BREACH" : hasWarn ? "AMBIGUOUS_ROUNDING" : "PASS",
+        badge: hasFail ? "BREAK" : hasWarn ? "REVIEW" : "TIED",
+        lines: [
+          `Crush Margin / Yield: ${m.latestCrushMarginPerUnit !== undefined ? formatAgriCpgMoney(m.latestCrushMarginPerUnit, m.latestCrushCurrency ?? report.currency) : "—"} / ${m.latestCropYield !== undefined ? m.latestCropYield.toFixed(1) : "—"}`,
+          `Timber Stumpage Price: ${m.latestStumpagePrice !== undefined ? formatAgriCpgMoney(m.latestStumpagePrice, m.latestStumpageCurrency ?? report.currency) : "—"}`,
+        ],
+      });
+    }
+
+    const marginChecks = report.checks.filter((c) =>
+      [
+        "AGRI_GROSS_PROFIT_PROOF",
+        "AGRI_GROSS_MARGIN_PROOF",
+        "AGRI_GROSS_MARGIN_DOMAIN_ERR",
+        "AGRI_EBITDA_MARGIN_PROOF",
+        "AGRI_INV_TURN_PROOF",
+        "AGRI_SHRINKAGE_PCT_PROOF",
+        "AGRI_WATCH_THIN_GROSS_MARGIN",
+        "AGRI_WATCH_HIGH_SHRINKAGE",
+        "AGRI_INV_DOMAIN_ERR",
+        "AGRI_INV_TURN_DOMAIN_ERR",
+        "AGRI_SHRINKAGE_PCT_DOMAIN_ERR",
+        "AGRI_ERR_COGS",
+        "AGRI_ERR_GROSS_PROFIT",
+        "AGRI_ERR_GROSS_MARGIN",
+        "AGRI_ERR_EBITDA",
+        "AGRI_ERR_EBITDA_MARGIN",
+        "AGRI_ERR_INVENTORY",
+        "AGRI_ERR_INV_TURNOVER",
+        "AGRI_ERR_SHRINKAGE_COST",
+        "AGRI_ERR_SHRINKAGE_PCT",
+      ].includes(c.accountKey),
+    );
+    if (marginChecks.length > 0 || m.latestGrossMarginPct !== undefined || m.latestInventoryTurnover !== undefined || m.latestShrinkagePct !== undefined) {
+      const hasFail = marginChecks.some((c) => c.status === "FAIL");
+      const hasWarn = !hasFail && marginChecks.some((c) => c.status === "WARNING");
+      cards.push({
+        name: "Margins, Inventory Turns & Shrinkage",
+        status: hasFail ? "BREACH" : hasWarn ? "AMBIGUOUS_ROUNDING" : "PASS",
+        badge: hasFail ? "BREAK" : hasWarn ? "REVIEW" : "TIED",
+        lines: [
+          `Gross / EBITDA Margin: ${m.latestGrossMarginPct !== undefined ? `${(m.latestGrossMarginPct * 100).toFixed(2)}%` : "—"} / ${m.latestEbitdaMarginPct !== undefined ? `${(m.latestEbitdaMarginPct * 100).toFixed(2)}%` : "—"}`,
+          `Inv Turns / Shrinkage: ${m.latestInventoryTurnover !== undefined ? `${m.latestInventoryTurnover.toFixed(2)}x` : "—"} / ${m.latestShrinkagePct !== undefined ? `${(m.latestShrinkagePct * 100).toFixed(2)}%` : "—"}`,
+        ],
+      });
+    }
+
+    // RT67-23: Surface audit warnings (including cross-currency halts!) inside #agricpg-panel!
+    if (report.warnings.length > 0) {
+      cards.push({
+        name: "Audit Notices & Halts",
+        status: "AMBIGUOUS_ROUNDING",
+        badge: `${report.warnings.length} WARN`,
+        lines: report.warnings.slice(0, 3),
+      });
+    }
+
+    if (cards.length === 0) {
+      const emptyCard = el("div", "covenant-card");
+      emptyCard.appendChild(el("div", "covenant-title", "No Agriculture / Timberland / CPG Schedule Detected"));
+      emptyCard.appendChild(
+        el(
+          "div",
+          "covenant-detail",
+          "Upload a workbook with CPG Organic Growth/Trade Promo/A&P, Agribusiness Crush Margin, Crop Yield, Timber Stumpage or Food Shrinkage.",
+        ),
+      );
+      gridEl.appendChild(emptyCard);
+    } else {
+      for (const card of cards) {
+        const div = el("div", `covenant-card covenant-${card.status}`);
+        const head = el("div", "covenant-head");
+        head.appendChild(el("span", "covenant-title", card.name));
+        head.appendChild(el("span", `covenant-badge covenant-badge-${card.status}`, card.badge));
+        div.appendChild(head);
+        for (const ln of card.lines) div.appendChild(el("div", "covenant-detail mono-sm", ln));
+        gridEl.appendChild(div);
+      }
+    }
+  }
+
+  if (tbody) {
+    clearChildren(tbody);
+    for (const c of report.checks) {
+      const tr = document.createElement("tr");
+      tr.appendChild(el("td", "mono-sm", c.id));
+      const titleTd = document.createElement("td");
+      titleTd.appendChild(el("div", "finding-title", c.label));
+      titleTd.appendChild(el("div", "finding-sub", c.detail));
+      tr.appendChild(titleTd);
+      tr.appendChild(el("td", "mono-sm", fmtVal(c.expected, c.unit, c.currency)));
+      tr.appendChild(el("td", "mono-sm", fmtVal(c.actual, c.unit, c.currency)));
+      const refsTd = el("td", "mono-sm");
+      if (c.refs.length === 0) {
+        refsTd.textContent = "—";
+      } else {
+        for (const ref of c.refs) {
+          const btn = el("button", "cell-jump-btn mono-sm", `${ref.sheet}!${ref.address}`);
+          btn.type = "button";
+          btn.addEventListener("click", () => {
+            jumpToWorkbookCell(ref.sheet, ref.address);
+          });
+          refsTd.appendChild(btn);
+        }
+      }
+      tr.appendChild(refsTd);
+      const pillTd = document.createElement("td");
+      const sevCls =
+        c.status === "FAIL" ? "sev-pill sev-pill-RED" : c.status === "WARNING" ? "sev-pill sev-pill-AMBER" : "sev-pill sev-pill-GREEN";
+      pillTd.appendChild(el("span", sevCls, c.status));
+      tr.appendChild(pillTd);
+      tbody.appendChild(tr);
+    }
+  }
+}
+
+let agriCpgCopyTimer: ReturnType<typeof setTimeout> | null = null;
+let agriCpgCopyGen = 0;
+
+function wireAgriCpgPanelEvents(): void {
+  const openBtn = document.getElementById("open-agricpg-btn");
+  const closeBtn = document.getElementById("close-agricpg-btn");
+  const panel = document.getElementById("agricpg-panel");
+  const exportXlsxBtn = document.getElementById("agricpg-export-xlsx-btn");
+  const copyMdBtn = document.getElementById("agricpg-copy-md-btn");
+
+  const closeAgriCpgPanel = () => {
+    agriCpgCopyGen++;
+    panel?.classList.add("hidden");
+    openBtn?.setAttribute("aria-expanded", "false");
+    if (agriCpgCopyTimer) {
+      clearTimeout(agriCpgCopyTimer);
+      agriCpgCopyTimer = null;
+      if (copyMdBtn) copyMdBtn.textContent = "Copy Agri/CPG Memo";
+    }
+  };
+  openBtn?.addEventListener("click", () => {
+    if (!panel || (!state.pdfModel && !state.xlsxModel)) return;
+    if (!panel.classList.contains("hidden")) {
+      closeAgriCpgPanel();
+      return;
+    }
+    panel.classList.remove("hidden");
+    openBtn.setAttribute("aria-expanded", "true");
+    recomputeAndRenderAgriCpgPanel();
+    panel.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  });
+  closeBtn?.addEventListener("click", closeAgriCpgPanel);
+  exportXlsxBtn?.addEventListener("click", () => {
+    if (!state.agriCpgReport) recomputeAndRenderAgriCpgPanel();
+    if (!state.agriCpgReport || state.agriCpgReport.overallStatus === "INCOMPLETE") return;
+    try {
+      const bytes = exportAgriCpgAuditXlsx(state.agriCpgReport, state.engagement);
+      const base = state.agriCpgReport.sourceName.replace(/[^A-Za-z0-9._-]+/g, "_").slice(0, 48);
+      triggerDownload(
+        bytes,
+        `Crossfoot_AgriCPG_${base}.xlsx`,
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      );
+    } catch (err) {
+      showErrorBanner(`Agri/CPG .xlsx export failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  });
+  copyMdBtn?.addEventListener("click", async () => {
+    if (!state.agriCpgReport) recomputeAndRenderAgriCpgPanel();
+    if (!state.agriCpgReport || state.agriCpgReport.overallStatus === "INCOMPLETE") return;
+    const gen = ++agriCpgCopyGen;
+    const md = buildAgriCpgAuditMemoMarkdown(state.agriCpgReport, state.engagement)
+      .replace(/\r\n?/g, "\n")
+      .replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, "?");
+    try {
+      await navigator.clipboard.writeText(md);
+      if (gen !== agriCpgCopyGen || panel?.classList.contains("hidden")) return;
+      copyMdBtn.textContent = "Copied Memo ✓";
+      if (agriCpgCopyTimer) clearTimeout(agriCpgCopyTimer);
+      agriCpgCopyTimer = setTimeout(() => {
+        if (gen !== agriCpgCopyGen) return;
+        copyMdBtn.textContent = "Copy Agri/CPG Memo";
+        agriCpgCopyTimer = null;
+      }, 2000);
+    } catch {
+      if (gen === agriCpgCopyGen) {
+        showErrorBanner("Clipboard write blocked by browser — download Agri/CPG .xlsx instead.");
       }
     }
   });

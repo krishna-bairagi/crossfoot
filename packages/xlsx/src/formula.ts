@@ -1110,13 +1110,18 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     "LEGACY.IMLOG", "LEGACY.BESSELI", "LEGACY.BESSELJ", "LEGACY.BESSELK", "LEGACY.BESSELY", "LEGACY.CONVERT", "LEGACY.HEX2BIN",
     "LEGACY.BIN2HEX", "LEGACY.BIN2OCT", "LEGACY.OCT2BIN", "LEGACY.OCT2HEX", "LEGACY.HEX2OCT",
     "LEGACY.NETWORKDAYS", "LEGACY.WORKDAY", "LEGACY.EDATE", "LEGACY.EOMONTH", "LEGACY.YEARFRAC",
+    "LEGACY.ACCRINT", "LEGACY.ACCRINTM", "LEGACY.EFFECT", "LEGACY.NOMINAL",
+    "LEGACY.CUMIPMT", "LEGACY.CUMPRINC", "LEGACY.DOLLARDE", "LEGACY.DOLLARFR",
+    "ACCRINT", "ACCRINT_ADD", "ACCRINTM", "ACCRINTM_ADD", "EFFECT", "EFFECT_ADD", "NOMINAL", "NOMINAL_ADD",
+    "CUMIPMT", "CUMIPMT_ADD", "CUMPRINC", "CUMPRINC_ADD",
   ]);
   const isWorkdayHolidayFn =
     fn.startsWith("NETWORKDAYS") || fn.startsWith("WORKDAY") || fn === "LEGACY.NETWORKDAYS" || fn === "LEGACY.WORKDAY";
+  const maxBroadcastArgs = fn === "ACCRINT" || fn === "ACCRINT_ADD" || fn === "LEGACY.ACCRINT" ? 8 : isWorkdayHolidayFn ? 3 : 7;
   if (
     ctx._arrayContext &&
     ((ELEMENTWISE_UNARY_FNS.has(fn) && args.length === 1) ||
-      (ELEMENTWISE_MULTIARG_FNS.has(fn) && args.length >= 2 && args.length <= (isWorkdayHolidayFn ? 3 : 7)))
+      (ELEMENTWISE_MULTIARG_FNS.has(fn) && args.length >= 2 && args.length <= maxBroadcastArgs))
   ) {
     // RT66-14: For 3-arg NETWORKDAYS/WORKDAY, broadcast args[0..1] while keeping args[2] as the shared holiday set!
     const broadcastLimit = isWorkdayHolidayFn ? Math.min(args.length, 2) : args.length;
@@ -2381,10 +2386,13 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       return Number.isFinite(res) ? { status: "OK", value: res } : { status: "ERROR", errorCode: "#NUM!" };
     }
     case "XNPV":
-    case "XNPV_ADD": {
-      if (args.length < 3) return { status: "ERROR", errorCode: "#VALUE!" };
+    case "XNPV_ADD":
+    case "LEGACY.XNPV": {
+      if (fn === "LEGACY.XNPV" ? args.length !== 3 : args.length < 3) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (fn === "LEGACY.XNPV" && args.some((a) => a.kind === "empty_arg")) return { status: "ERROR", errorCode: "#VALUE!" };
       const rRes = evaluateAst(args[0]!, ctx);
       if (rRes.status !== "OK") return rRes;
+      if (fn === "LEGACY.XNPV" && typeof rRes.value === "boolean") return { status: "ERROR", errorCode: "#VALUE!" };
       const rate = toArithNum(rRes.value);
       if (Number.isNaN(rate)) return { status: "ERROR", errorCode: "#VALUE!" };
       // Note (RT5-13): Allows rate > -1 matching LibreOffice Calc (Microsoft Excel restricts XNPV to rate > 0).
@@ -2396,12 +2404,24 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       if (valCells.values.length !== dateCells.values.length || valCells.values.length === 0) {
         return { status: "ERROR", errorCode: "#NUM!" };
       }
+      // RT67-22: Reject mismatched 2D shapes in LEGACY.XNPV (e.g. 1×2 vs 2×1)
+      if (fn === "LEGACY.XNPV" && args[1]!.kind === "range" && args[2]!.kind === "range") {
+        const s1 = args[1]!;
+        const s2 = args[2]!;
+        const r1 = Math.abs(s1.end.row - s1.start.row) + 1;
+        const c1 = Math.abs(s1.end.col - s1.start.col) + 1;
+        const r2 = Math.abs(s2.end.row - s2.start.row) + 1;
+        const c2 = Math.abs(s2.end.col - s2.start.col) + 1;
+        if (r1 !== r2 || c1 !== c2) return { status: "ERROR", errorCode: "#NUM!" };
+      }
       const pairs: Array<{ v: number; d: number }> = [];
       for (let i = 0; i < valCells.values.length; i++) {
         const vv = valCells.values[i];
         const dv = dateCells.values[i];
         if (typeof vv !== "number" || typeof dv !== "number") return { status: "ERROR", errorCode: "#VALUE!" };
-        pairs.push({ v: vv, d: Math.trunc(dv) });
+        const di = Math.trunc(dv);
+        if (fn === "LEGACY.XNPV" && (di < 0 || di >= 2958466)) return { status: "ERROR", errorCode: "#NUM!" };
+        pairs.push({ v: vv, d: di });
       }
       const d0 = pairs[0]!.d;
       let sum = 0;
@@ -2413,8 +2433,14 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       return Number.isFinite(sum) ? { status: "OK", value: sum } : { status: "ERROR", errorCode: "#NUM!" };
     }
     case "XIRR":
-    case "XIRR_ADD": {
-      if (args.length < 2) return { status: "ERROR", errorCode: "#VALUE!" };
+    case "XIRR_ADD":
+    case "LEGACY.XIRR": {
+      if (fn === "LEGACY.XIRR" ? args.length < 2 || args.length > 3 : args.length < 2) {
+        return { status: "ERROR", errorCode: "#VALUE!" };
+      }
+      if (fn === "LEGACY.XIRR" && (args[0]!.kind === "empty_arg" || args[1]!.kind === "empty_arg")) {
+        return { status: "ERROR", errorCode: "#VALUE!" };
+      }
       const valCells = collectRangeCells(args[0]!, ctx);
       if (valCells.status !== "OK") return valCells;
       const dateCells = collectRangeCells(args[1]!, ctx);
@@ -2422,10 +2448,21 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       if (valCells.values.length !== dateCells.values.length || valCells.values.length < 2) {
         return { status: "ERROR", errorCode: "#NUM!" };
       }
+      // RT67-22: Reject mismatched 2D shapes in LEGACY.XIRR (e.g. 1×2 vs 2×1)
+      if (fn === "LEGACY.XIRR" && args[0]!.kind === "range" && args[1]!.kind === "range") {
+        const s1 = args[0]!;
+        const s2 = args[1]!;
+        const r1 = Math.abs(s1.end.row - s1.start.row) + 1;
+        const c1 = Math.abs(s1.end.col - s1.start.col) + 1;
+        const r2 = Math.abs(s2.end.row - s2.start.row) + 1;
+        const c2 = Math.abs(s2.end.col - s2.start.col) + 1;
+        if (r1 !== r2 || c1 !== c2) return { status: "ERROR", errorCode: "#NUM!" };
+      }
       let guess = 0.1;
       if (args[2] && args[2].kind !== "empty_arg") {
         const gRes = evaluateAst(args[2], ctx);
         if (gRes.status !== "OK") return gRes;
+        if (fn === "LEGACY.XIRR" && typeof gRes.value === "boolean") return { status: "ERROR", errorCode: "#VALUE!" };
         guess = toArithNum(gRes.value);
         if (Number.isNaN(guess)) return { status: "ERROR", errorCode: "#VALUE!" };
         if (guess <= -1) return { status: "ERROR", errorCode: "#NUM!" };
@@ -2440,6 +2477,7 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
         const dv = dateCells.values[i];
         if (typeof vv !== "number" || typeof dv !== "number") return { status: "ERROR", errorCode: "#VALUE!" };
         const di = Math.trunc(dv);
+        if (fn === "LEGACY.XIRR" && (di < 0 || di >= 2958466)) return { status: "ERROR", errorCode: "#NUM!" };
         if (i === 0) d0 = di;
         if (di < d0) return { status: "ERROR", errorCode: "#NUM!" };
         if (vv > 0) hasPos = true;
@@ -2592,11 +2630,17 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     }
     case "CUMIPMT":
     case "CUMIPMT_ADD":
+    case "LEGACY.CUMIPMT":
     case "CUMPRINC":
-    case "CUMPRINC_ADD": {
-      if (args.length < 6) return { status: "ERROR", errorCode: "#VALUE!" };
+    case "CUMPRINC_ADD":
+    case "LEGACY.CUMPRINC": {
+      if (fn.startsWith("LEGACY.") ? args.length !== 6 : args.length < 6) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (fn.startsWith("LEGACY.") && args.some((a) => a.kind === "empty_arg")) return { status: "ERROR", errorCode: "#VALUE!" };
       const evals = args.slice(0, 6).map((a) => evaluateAst(a, ctx));
-      for (const e of evals) if (e.status !== "OK") return e;
+      for (const e of evals) {
+        if (e.status !== "OK") return e;
+        if (fn.startsWith("LEGACY.") && typeof e.value === "boolean") return { status: "ERROR", errorCode: "#VALUE!" };
+      }
       const [rate, nperRaw, pv, startRaw, endRaw, typeRaw] = evals.map((e) => toArithNum(e.value));
       if (
         Number.isNaN(rate!) ||
@@ -2637,7 +2681,7 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
         return (pvN * Math.exp((e - len) * L) * -Math.expm1(-(e - s + 1) * L)) / exm1Len;
       };
 
-      const isCumIpmt = fn === "CUMIPMT" || fn === "CUMIPMT_ADD";
+      const isCumIpmt = fn === "CUMIPMT" || fn === "CUMIPMT_ADD" || fn === "LEGACY.CUMIPMT";
       let cumPrinc: number;
       if (pType === 0) {
         cumPrinc = princType0(pv!, nper, start, end);
@@ -2652,15 +2696,19 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     }
     case "EFFECT":
     case "EFFECT_ADD":
+    case "LEGACY.EFFECT":
     case "EFFECTIVE":
     case "EFFECTIVE_ADD": {
       if (args.length !== 2) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (fn === "LEGACY.EFFECT" && (args[0]!.kind === "empty_arg" || args[1]!.kind === "empty_arg")) {
+        return { status: "ERROR", errorCode: "#VALUE!" };
+      }
       const nomRes = evaluateAst(args[0]!, ctx);
       if (nomRes.status !== "OK") return nomRes;
       const nRes = evaluateAst(args[1]!, ctx);
       if (nRes.status !== "OK") return nRes;
       if (
-        (fn === "EFFECTIVE" || fn === "EFFECTIVE_ADD") &&
+        (fn === "EFFECTIVE" || fn === "EFFECTIVE_ADD" || fn === "LEGACY.EFFECT") &&
         (typeof nomRes.value === "boolean" || typeof nRes.value === "boolean")
       ) {
         return { status: "ERROR", errorCode: "#VALUE!" };
@@ -2674,12 +2722,19 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       return Number.isFinite(res) ? { status: "OK", value: res } : { status: "ERROR", errorCode: "#NUM!" };
     }
     case "NOMINAL":
-    case "NOMINAL_ADD": {
+    case "NOMINAL_ADD":
+    case "LEGACY.NOMINAL": {
       if (args.length !== 2) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (fn === "LEGACY.NOMINAL" && (args[0]!.kind === "empty_arg" || args[1]!.kind === "empty_arg")) {
+        return { status: "ERROR", errorCode: "#VALUE!" };
+      }
       const effRes = evaluateAst(args[0]!, ctx);
       if (effRes.status !== "OK") return effRes;
       const nRes = evaluateAst(args[1]!, ctx);
       if (nRes.status !== "OK") return nRes;
+      if (fn === "LEGACY.NOMINAL" && (typeof effRes.value === "boolean" || typeof nRes.value === "boolean")) {
+        return { status: "ERROR", errorCode: "#VALUE!" };
+      }
       const eff = toArithNum(effRes.value);
       const nRaw = toArithNum(nRes.value);
       if (Number.isNaN(eff) || Number.isNaN(nRaw)) return { status: "ERROR", errorCode: "#VALUE!" };
@@ -4335,9 +4390,14 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     }
     case "DOLLARDE":
     case "DOLLARDE_ADD":
+    case "LEGACY.DOLLARDE":
     case "DOLLARFR":
-    case "DOLLARFR_ADD": {
+    case "DOLLARFR_ADD":
+    case "LEGACY.DOLLARFR": {
       if (args.length !== 2) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (fn.startsWith("LEGACY.") && (args[0]!.kind === "empty_arg" || args[1]!.kind === "empty_arg")) {
+        return { status: "ERROR", errorCode: "#VALUE!" };
+      }
       const dRes = evaluateAst(args[0]!, ctx);
       if (dRes.status !== "OK") return dRes;
       const fRes = evaluateAst(args[1]!, ctx);
@@ -4351,16 +4411,18 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       if (!Number.isFinite(dollar) || !Number.isFinite(rawFrac) || rawFrac < 0) return { status: "ERROR", errorCode: "#NUM!" };
       const frac = Math.trunc(rawFrac);
       if (frac === 0) return { status: "ERROR", errorCode: "#DIV/0!" };
-      // RT10-05: Exact integer digit power `10^(floor(log10(frac))+1)` (10->100, 100->1000, immune to log10 drift!)
+      // RT10-05 & RT67-21: Exact integer digit power `10^(floor(log10(frac))+1)` & cancellation-free scaled remainder so DOLLARDE(102.16, 32) === 102.5 EXACT!
       let mult = 10;
       while (mult <= frac) mult *= 10;
       const sign = dollar < 0 ? -1 : 1;
       const absD = Math.abs(dollar);
       const intPart = Math.trunc(absD);
+      const rawRemScaled = absD * mult - intPart * mult;
+      const remScaled = Math.abs(rawRemScaled - Math.round(rawRemScaled)) <= 1e-9 ? Math.round(rawRemScaled) : rawRemScaled;
       const rem = absD - intPart;
       const out =
-        fn === "DOLLARDE" || fn === "DOLLARDE_ADD"
-          ? sign * (intPart + (rem * mult) / frac)
+        fn === "DOLLARDE" || fn === "DOLLARDE_ADD" || fn === "LEGACY.DOLLARDE"
+          ? sign * (intPart + remScaled / frac)
           : sign * (intPart + (rem * frac) / mult);
       return Number.isFinite(out) ? { status: "OK", value: out } : { status: "ERROR", errorCode: "#NUM!" };
     }
@@ -4979,8 +5041,12 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     }
     // ── v2.2.0: Fixed-Income Bond / Coupon Math, Business-Day Calendar & Financial Model Text Functions (142 total!) ──
     case "ACCRINTM":
-    case "ACCRINTM_ADD": {
+    case "ACCRINTM_ADD":
+    case "LEGACY.ACCRINTM": {
       if (args.length < 3 || args.length > 5) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (fn === "LEGACY.ACCRINTM" && (args[0]!.kind === "empty_arg" || args[1]!.kind === "empty_arg" || args[2]!.kind === "empty_arg")) {
+        return { status: "ERROR", errorCode: "#VALUE!" };
+      }
       const iRes = evaluateAst(args[0]!, ctx);
       if (iRes.status !== "OK") return iRes;
       const sRes = evaluateAst(args[1]!, ctx);
@@ -4991,7 +5057,14 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       if (parRes.status !== "OK") return parRes;
       const bRes = args[4] && args[4].kind !== "empty_arg" ? evaluateAst(args[4], ctx) : { status: "OK" as const, value: 0 };
       if (bRes.status !== "OK") return bRes;
-      if (typeof iRes.value === "boolean" || typeof sRes.value === "boolean" || iRes.value === "" || sRes.value === "") {
+      if (
+        typeof iRes.value === "boolean" ||
+        typeof sRes.value === "boolean" ||
+        iRes.value === "" ||
+        sRes.value === "" ||
+        (fn === "LEGACY.ACCRINTM" &&
+          (typeof rRes.value === "boolean" || typeof parRes.value === "boolean" || typeof bRes.value === "boolean"))
+      ) {
         return { status: "ERROR", errorCode: "#VALUE!" };
       }
       const rawIssue = parseExcelDateArg(iRes.value);
@@ -7641,11 +7714,18 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       return { status: "OK", value: gammaQ(df / 2, chi2 / 2) };
     }
     case "ACCRINT":
-    case "ACCRINT_ADD": {
+    case "ACCRINT_ADD":
+    case "LEGACY.ACCRINT": {
       // ACCRINT(issue, first_interest, settlement, rate, par, frequency, [basis], [calc_method])
       if (args.length < 6 || args.length > 8) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (fn === "LEGACY.ACCRINT" && args.slice(0, 6).some((a) => a.kind === "empty_arg")) {
+        return { status: "ERROR", errorCode: "#VALUE!" };
+      }
       const evals = args.map((a) => (a.kind === "empty_arg" ? { status: "OK" as const, value: null } : evaluateAst(a, ctx)));
       for (const r of evals) if (r.status !== "OK") return r;
+      if (fn === "LEGACY.ACCRINT" && evals.slice(0, 7).some((e) => typeof e.value === "boolean")) {
+        return { status: "ERROR", errorCode: "#VALUE!" };
+      }
       const issueRaw = parseExcelDateArg(evals[0]!.value);
       const firstIntRaw = parseExcelDateArg(evals[1]!.value);
       const settleRaw = parseExcelDateArg(evals[2]!.value);
