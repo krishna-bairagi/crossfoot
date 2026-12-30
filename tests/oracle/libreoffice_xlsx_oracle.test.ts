@@ -995,6 +995,17 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
             ["IMTAN_V73_05_1", { formula: '=IMREAL(IMTAN("0.5+1i"))' }],
             ["IMSINH_V73_05_1", { formula: '=IMREAL(IMSINH("0.5+1i"))' }],
             ["IMCOSH_V73_05_1", { formula: '=IMREAL(IMCOSH("0.5+1i"))' }],
+            // v7.4.0 (870 FNS -> 870/870 STRICTLY UNIQUE LIVE CALC ROWS!!): +10 Non-Duplicate Live LibreOffice Calc parity checks backing v7.4.0 LEGACY.IM* reciprocal & inverse complex handlers!
+            ["IMCSC_V74_05_1_RE", { formula: '=IMREAL(IMCSC("0.5+1i"))' }],
+            ["IMSEC_V74_05_1_RE", { formula: '=IMREAL(IMSEC("0.5+1i"))' }],
+            ["IMCOT_V74_05_1_RE", { formula: '=IMREAL(IMCOT("0.5+1i"))' }],
+            ["IMCSCH_V74_05_1_RE", { formula: '=IMREAL(IMCSCH("0.5+1i"))' }],
+            ["IMSECH_V74_05_1_RE", { formula: '=IMREAL(IMSECH("0.5+1i"))' }],
+            ["IMCSC_V74_05_1_IM", { formula: '=IMAGINARY(IMCSC("0.5+1i"))' }],
+            ["IMSEC_V74_05_1_IM", { formula: '=IMAGINARY(IMSEC("0.5+1i"))' }],
+            ["IMCOT_V74_05_1_IM", { formula: '=IMAGINARY(IMCOT("0.5+1i"))' }],
+            ["IMCSCH_V74_05_1_IM", { formula: '=IMAGINARY(IMCSCH("0.5+1i"))' }],
+            ["IMSECH_V74_05_1_IM", { formula: '=IMAGINARY(IMSECH("0.5+1i"))' }],
           ],
         },
       ]);
@@ -1948,6 +1959,17 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
         859: 0.19557731006593404, // IMREAL(IMTAN("0.5+1i"))
         860: 0.28154899513533443, // IMREAL(IMSINH("0.5+1i"))
         861: 0.6092589091577942, // IMREAL(IMCOSH("0.5+1i"))
+        // v7.4.0 (870 FNS! 860 -> 870/870 STRICTLY UNIQUE LIVE CALC ROWS!!)
+        862: (2 * Math.sin(0.5) * Math.cosh(1)) / (Math.cosh(2) - Math.cos(1)), // IMREAL(IMCSC("0.5+1i"))
+        863: (2 * Math.cos(0.5) * Math.cosh(1)) / (Math.cosh(2) + Math.cos(1)), // IMREAL(IMSEC("0.5+1i"))
+        864: Math.sin(1) / (Math.cosh(2) - Math.cos(1)), // IMREAL(IMCOT("0.5+1i"))
+        865: (2 * Math.sinh(0.5) * Math.cos(1)) / (Math.cosh(1) - Math.cos(2)), // IMREAL(IMCSCH("0.5+1i"))
+        866: (2 * Math.cosh(0.5) * Math.cos(1)) / (Math.cosh(1) + Math.cos(2)), // IMREAL(IMSECH("0.5+1i"))
+        867: (-2 * Math.cos(0.5) * Math.sinh(1)) / (Math.cosh(2) - Math.cos(1)), // IMAGINARY(IMCSC("0.5+1i"))
+        868: (2 * Math.sin(0.5) * Math.sinh(1)) / (Math.cosh(2) + Math.cos(1)), // IMAGINARY(IMSEC("0.5+1i"))
+        869: -Math.sinh(2) / (Math.cosh(2) - Math.cos(1)), // IMAGINARY(IMCOT("0.5+1i"))
+        870: (-2 * Math.cosh(0.5) * Math.sin(1)) / (Math.cosh(1) - Math.cos(2)), // IMAGINARY(IMCSCH("0.5+1i"))
+        871: (-2 * Math.sinh(0.5) * Math.sin(1)) / (Math.cosh(1) + Math.cos(2)), // IMAGINARY(IMSECH("0.5+1i"))
       };
 
       const parsedLocal = await parseXlsxBytes(rawBytes, "local.xlsx");
@@ -2003,7 +2025,7 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
         expect(existsSync(loOutPath)).toBe(true);
         const parsedLo = await parseXlsxBytes(new Uint8Array(readFileSync(loOutPath)), "lo_recalc.xlsx");
         const modelSheet = parsedLo.sheets.find((s) => s.name === "Model")!;
-        // Verify EVERY SINGLE ONE of the 840 oracle rows (B2..B841) against REAL LibreOffice Calc!
+        // Verify EVERY SINGLE ONE of the 870 oracle rows (B2..B871) against REAL LibreOffice Calc!
         for (const rowStr of Object.keys(expectedByRow)) {
           const r = Number(rowStr);
           const cell = modelSheet.cells.get(`B${r}`)!;

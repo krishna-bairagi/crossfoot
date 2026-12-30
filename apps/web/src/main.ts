@@ -75,6 +75,8 @@ import {
   formatDefenseMoney,
   buildShippingLogisticsAuditMemoMarkdown,
   formatLogisticsMoney,
+  buildPaymentsFintechAuditMemoMarkdown,
+  formatPaymentsMoney,
   buildSaasAuditMemoMarkdown,
   buildSignOffLedgerCsv,
   buildValuationMemoMarkdown,
@@ -146,6 +148,7 @@ import {
   runAutoEvOemAudit,
   runDefenseAeroAudit,
   runShippingLogisticsAudit,
+  runPaymentsFintechAudit,
   runSaasCohortAudit,
   runThreeStatementModelAudit,
   runValuationAudit,
@@ -209,6 +212,7 @@ import {
   type AutoAuditReport,
   type DefenseAuditReport,
   type LogisticsAuditReport,
+  type PaymentsAuditReport,
   type ReviewerSignOff,
   type RoundingMode,
   type SaasCohortAuditReport,
@@ -274,6 +278,7 @@ import {
   exportAutoEvOemAuditXlsx,
   exportDefenseAeroAuditXlsx,
   exportShippingLogisticsAuditXlsx,
+  exportPaymentsFintechAuditXlsx,
   exportSaasCohortAuditXlsx,
   exportSensitivityXlsx,
   exportSurgicalAuditedXlsx,
@@ -428,6 +433,7 @@ interface StudioState {
   autoReport: AutoAuditReport | null;
   defenseReport: DefenseAuditReport | null;
   logisticsReport: LogisticsAuditReport | null;
+  paymentsReport: PaymentsAuditReport | null;
   dealRoomReport: DealRoomDiligenceReport | null;
   activeExcelRiskKind: string | null;
   excelRiskCursor: number;
@@ -525,6 +531,7 @@ const state: StudioState = {
   autoReport: null,
   defenseReport: null,
   logisticsReport: null,
+  paymentsReport: null,
   dealRoomReport: null,
   activeExcelRiskKind: null,
   excelRiskCursor: 0,
@@ -1870,6 +1877,12 @@ function recomputeReportAndRender(): void {
     recomputeAndRenderLogisticsPanel();
   } else {
     state.logisticsReport = null;
+  }
+  const paymentsPanel = document.getElementById("payments-panel");
+  if (paymentsPanel && !paymentsPanel.classList.contains("hidden")) {
+    recomputeAndRenderPaymentsPanel();
+  } else {
+    state.paymentsReport = null;
   }
   const drPanel = document.getElementById("dealroom-panel");
   if (drPanel && !drPanel.classList.contains("hidden")) {
@@ -4649,6 +4662,7 @@ function wireEvents(): void {
   wireAutoPanelEvents();
   wireDefensePanelEvents();
   wireLogisticsPanelEvents();
+  wirePaymentsPanelEvents();
   wireDealRoomPanelEvents();
   wireManualSnipDrag();
 }
@@ -4708,6 +4722,7 @@ function resetSensitivityAndRiskUi(): void {
   state.autoReport = null;
   state.defenseReport = null;
   state.logisticsReport = null;
+  state.paymentsReport = null;
   state.dealRoomReport = null;
   lastSensWorkbookFileName = "";
   const sensPanel = document.getElementById("sensitivity-panel");
@@ -5138,6 +5153,25 @@ function resetSensitivityAndRiskUi(): void {
   if (logGrid) clearChildren(logGrid);
   const logTbody = document.getElementById("logistics-checks-tbody");
   if (logTbody) clearChildren(logTbody);
+  document.getElementById("payments-panel")?.classList.add("hidden");
+  document.getElementById("open-payments-btn")?.setAttribute("aria-expanded", "false");
+  const paySummary = document.getElementById("payments-summary");
+  if (paySummary) paySummary.textContent = "";
+  const payExpBtn = document.getElementById("payments-export-xlsx-btn") as HTMLButtonElement | null;
+  if (payExpBtn) payExpBtn.disabled = true;
+  const payCopyBtn = document.getElementById("payments-copy-md-btn") as HTMLButtonElement | null;
+  if (paymentsCopyTimer) {
+    clearTimeout(paymentsCopyTimer);
+    paymentsCopyTimer = null;
+  }
+  if (payCopyBtn) {
+    payCopyBtn.disabled = true;
+    payCopyBtn.textContent = "Copy Payments Memo";
+  }
+  const payGrid = document.getElementById("payments-summary-grid");
+  if (payGrid) clearChildren(payGrid);
+  const payTbody = document.getElementById("payments-checks-tbody");
+  if (payTbody) clearChildren(payTbody);
   const autoGrid = document.getElementById("auto-summary-grid");
   if (autoGrid) clearChildren(autoGrid);
   const autoTbody = document.getElementById("auto-checks-tbody");
@@ -17247,6 +17281,243 @@ function wireLogisticsPanelEvents(): void {
       }, 2000);
     } catch {
       showErrorBanner("Clipboard write blocked by browser — download Logistics .xlsx instead.");
+    }
+  });
+}
+
+// ── v7.4.0: Interactive Payments, FinTech & Merchant Acquiring Drawer ──
+function recomputeAndRenderPaymentsPanel(): void {
+  if (!state.pdfModel && !state.xlsxModel) {
+    state.paymentsReport = null;
+    const grid = document.getElementById("payments-summary-grid");
+    const tbody = document.getElementById("payments-checks-tbody");
+    const sum = document.getElementById("payments-summary");
+    const expBtn = document.getElementById("payments-export-xlsx-btn") as HTMLButtonElement | null;
+    const copyBtn = document.getElementById("payments-copy-md-btn") as HTMLButtonElement | null;
+    if (grid) clearChildren(grid);
+    if (tbody) clearChildren(tbody);
+    if (expBtn) expBtn.disabled = true;
+    if (copyBtn) copyBtn.disabled = true;
+    if (sum) sum.textContent = "Upload a Payments, Card Network or Merchant Acquiring workbook to run TPV, Take Rate & VAMP audit.";
+    return;
+  }
+  const matDollars = Number(state.materialityMicro) / Number(DECIMAL_SCALE);
+  const report = runPaymentsFintechAudit(
+    { pdfModel: state.pdfModel ?? undefined, xlsxModel: state.xlsxModel ?? undefined },
+    { materiality: matDollars > 0 ? matDollars : undefined },
+  );
+  state.paymentsReport = report;
+  renderPaymentsPanel(report);
+}
+
+function renderPaymentsPanel(report: PaymentsAuditReport): void {
+  const summaryEl = document.getElementById("payments-summary");
+  const gridEl = document.getElementById("payments-summary-grid");
+  const tbody = document.getElementById("payments-checks-tbody");
+  const expBtn = document.getElementById("payments-export-xlsx-btn") as HTMLButtonElement | null;
+  const copyBtn = document.getElementById("payments-copy-md-btn") as HTMLButtonElement | null;
+  const isEmpty = report.overallStatus === "INCOMPLETE";
+  if (expBtn) expBtn.disabled = isEmpty;
+  if (copyBtn) copyBtn.disabled = isEmpty;
+
+  if (summaryEl) {
+    summaryEl.textContent = `${report.currency} · ${report.overallStatus} · ${report.metrics.standardLabel} · ${report.passCount} Pass · ${report.warningCount} Warn · ${report.failCount} Fail`;
+  }
+
+  const fmtM = (v?: number, ccy?: string) => (v === undefined ? "—" : formatPaymentsMoney(v, ccy ?? report.currency));
+  const fmtVal = (v: number | string, u: PaymentsAuditReport["checks"][number]["unit"], ccy: string): string => {
+    if (typeof v === "string") return v;
+    if (u === "BPS") return `${(v * 10000).toFixed(1)} bps`;
+    if (u === "PERCENT") return `${(v * 100).toFixed(2)}%`;
+    if (u === "COUNT") return Math.round(v).toLocaleString("en-US");
+    return formatPaymentsMoney(v, ccy);
+  };
+
+  if (gridEl) {
+    clearChildren(gridEl);
+    const m = report.metrics;
+    const cards: Array<{ name: string; status: string; badge: string; lines: string[] }> = [];
+    const evalErrs = report.checks.filter((c) => c.accountKey.includes("_ERR"));
+    if (evalErrs.length > 0) {
+      cards.push({
+        name: "Formula / Domain Errors",
+        status: "BREACH",
+        badge: "BREAK",
+        lines: [`${evalErrs.length} cell(s) failed evaluation or domain checks.`],
+      });
+    }
+
+    const volChecks = report.checks.filter((c) =>
+      ["PAY_TPV_PROOF", "PAY_CROSS_BORDER_SHARE_PROOF", "PAY_GROSS_TAKE_RATE_PROOF", "PAY_NET_TAKE_RATE_PROOF", "PAY_WATCH_THIN_TAKE_RATE"].includes(c.accountKey),
+    );
+    if (volChecks.length > 0 || m.latestTpv !== undefined || m.latestNetTakeRatePct !== undefined) {
+      const hasFail = volChecks.some((c) => c.status === "FAIL");
+      const hasWarn = !hasFail && volChecks.some((c) => c.status === "WARNING");
+      cards.push({
+        name: "Payment Volume (TPV) & Take Rate",
+        status: hasFail ? "BREACH" : hasWarn ? "AMBIGUOUS_ROUNDING" : "PASS",
+        badge: hasFail ? "BREAK" : hasWarn ? "REVIEW" : "TIED",
+        lines: [
+          `Latest TPV: ${fmtM(m.latestTpv, m.latestTpvCurrency)}`,
+          `Gross / Net Take Rate: ${m.latestGrossTakeRatePct !== undefined ? `${(m.latestGrossTakeRatePct * 10000).toFixed(1)} bps` : "—"} / ${m.latestNetTakeRatePct !== undefined ? `${(m.latestNetTakeRatePct * 10000).toFixed(1)} bps` : "—"}`,
+        ],
+      });
+    }
+
+    const wfChecks = report.checks.filter((c) =>
+      ["PAY_GROSS_TO_NET_PROOF", "PAY_GROSS_PROFIT_PROOF", "PAY_GROSS_MARGIN_PROOF", "PAY_WATCH_INTERCHANGE_DRAG", "PAY_WATCH_LOW_GROSS_MARGIN"].includes(c.accountKey),
+    );
+    if (wfChecks.length > 0 || m.latestGrossMarginPct !== undefined) {
+      const hasFail = wfChecks.some((c) => c.status === "FAIL");
+      const hasWarn = !hasFail && wfChecks.some((c) => c.status === "WARNING");
+      cards.push({
+        name: "Interchange Waterfall & Margin",
+        status: hasFail ? "BREACH" : hasWarn ? "AMBIGUOUS_ROUNDING" : "PASS",
+        badge: hasFail ? "BREAK" : hasWarn ? "REVIEW" : "TIED",
+        lines: [
+          `Processing Gross Margin: ${m.latestGrossMarginPct !== undefined ? `${(m.latestGrossMarginPct * 100).toFixed(2)}%` : "—"}`,
+          `Checks: ${wfChecks.filter((c) => c.status === "PASS").length} Pass · ${wfChecks.filter((c) => c.status === "WARNING").length} Warn · ${wfChecks.filter((c) => c.status === "FAIL").length} Fail`,
+        ],
+      });
+    }
+
+    const riskChecks = report.checks.filter((c) =>
+      ["PAY_LOSS_RATE_PROOF", "PAY_WATCH_VAMP_LOSS", "PAY_MERCHANT_ROLLFORWARD_PROOF", "PAY_MERCHANT_CARRYFORWARD_PROOF", "PAY_MERCHANT_CHURN_PROOF", "PAY_TPV_PER_MERCHANT_PROOF", "PAY_FLOAT_YIELD_PROOF", "PAY_WATCH_MERCHANT_CHURN"].includes(c.accountKey),
+    );
+    if (riskChecks.length > 0 || m.latestLossRatePct !== undefined || m.latestActiveMerchants !== undefined || m.latestFloatYieldPct !== undefined) {
+      const hasFail = riskChecks.some((c) => c.status === "FAIL");
+      const hasWarn = !hasFail && riskChecks.some((c) => c.status === "WARNING");
+      cards.push({
+        name: "Fraud VAMP, Merchants & Float",
+        status: hasFail ? "BREACH" : hasWarn ? "AMBIGUOUS_ROUNDING" : "PASS",
+        badge: hasFail ? "BREAK" : hasWarn ? "REVIEW" : "TIED",
+        lines: [
+          `Loss Rate / Float Yield: ${m.latestLossRatePct !== undefined ? `${(m.latestLossRatePct * 10000).toFixed(1)} bps` : "—"} / ${m.latestFloatYieldPct !== undefined ? `${(m.latestFloatYieldPct * 100).toFixed(2)}%` : "—"}`,
+          `Merchants / Churn: ${m.latestActiveMerchants !== undefined ? Math.round(m.latestActiveMerchants).toLocaleString("en-US") : "—"} / ${m.latestMerchantChurnPct !== undefined ? `${(m.latestMerchantChurnPct * 100).toFixed(2)}%` : "—"}`,
+        ],
+      });
+    }
+
+    if (cards.length === 0) {
+      const emptyCard = el("div", "covenant-card");
+      emptyCard.appendChild(el("div", "covenant-title", "No Payments / FinTech Schedule Detected"));
+      emptyCard.appendChild(
+        el(
+          "div",
+          "covenant-detail",
+          "Upload a workbook with TPV/GPV, Gross-to-Net Interchange Fees, Take Rate (bps/%), Fraud Loss Rate, Active Merchants, or Float Yield.",
+        ),
+      );
+      gridEl.appendChild(emptyCard);
+    } else {
+      for (const card of cards) {
+        const div = el("div", `covenant-card covenant-${card.status}`);
+        const head = el("div", "covenant-head");
+        head.appendChild(el("span", "covenant-title", card.name));
+        head.appendChild(el("span", `covenant-badge covenant-badge-${card.status}`, card.badge));
+        div.appendChild(head);
+        for (const ln of card.lines) div.appendChild(el("div", "covenant-detail mono-sm", ln));
+        gridEl.appendChild(div);
+      }
+    }
+  }
+
+  if (tbody) {
+    clearChildren(tbody);
+    for (const c of report.checks) {
+      const tr = document.createElement("tr");
+      tr.appendChild(el("td", "mono-sm", c.id));
+      const titleTd = document.createElement("td");
+      titleTd.appendChild(el("div", "finding-title", c.label));
+      titleTd.appendChild(el("div", "finding-sub", c.detail));
+      tr.appendChild(titleTd);
+      tr.appendChild(el("td", "mono-sm", fmtVal(c.expected, c.unit, c.currency)));
+      tr.appendChild(el("td", "mono-sm", fmtVal(c.actual, c.unit, c.currency)));
+      const refsTd = el("td", "mono-sm");
+      if (c.refs.length === 0) {
+        refsTd.textContent = "—";
+      } else {
+        for (const ref of c.refs) {
+          const btn = el("button", "cell-jump-btn mono-sm", `${ref.sheet}!${ref.address}`);
+          btn.type = "button";
+          btn.addEventListener("click", () => {
+            jumpToWorkbookCell(ref.sheet, ref.address);
+          });
+          refsTd.appendChild(btn);
+        }
+      }
+      tr.appendChild(refsTd);
+      const pillTd = document.createElement("td");
+      const sevCls =
+        c.status === "FAIL" ? "sev-pill sev-pill-RED" : c.status === "WARNING" ? "sev-pill sev-pill-AMBER" : "sev-pill sev-pill-GREEN";
+      pillTd.appendChild(el("span", sevCls, c.status));
+      tr.appendChild(pillTd);
+      tbody.appendChild(tr);
+    }
+  }
+}
+
+let paymentsCopyTimer: ReturnType<typeof setTimeout> | null = null;
+
+function wirePaymentsPanelEvents(): void {
+  const openBtn = document.getElementById("open-payments-btn");
+  const closeBtn = document.getElementById("close-payments-btn");
+  const panel = document.getElementById("payments-panel");
+  const exportXlsxBtn = document.getElementById("payments-export-xlsx-btn");
+  const copyMdBtn = document.getElementById("payments-copy-md-btn");
+
+  openBtn?.addEventListener("click", () => {
+    if (!panel || (!state.pdfModel && !state.xlsxModel)) return;
+    if (!panel.classList.contains("hidden")) {
+      panel.classList.add("hidden");
+      openBtn.setAttribute("aria-expanded", "false");
+      return;
+    }
+    panel.classList.remove("hidden");
+    openBtn.setAttribute("aria-expanded", "true");
+    recomputeAndRenderPaymentsPanel();
+    panel.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  });
+  closeBtn?.addEventListener("click", () => {
+    panel?.classList.add("hidden");
+    openBtn?.setAttribute("aria-expanded", "false");
+    if (paymentsCopyTimer) {
+      clearTimeout(paymentsCopyTimer);
+      paymentsCopyTimer = null;
+      if (copyMdBtn) copyMdBtn.textContent = "Copy Payments Memo";
+    }
+  });
+  exportXlsxBtn?.addEventListener("click", () => {
+    if (!state.paymentsReport) recomputeAndRenderPaymentsPanel();
+    if (!state.paymentsReport || state.paymentsReport.overallStatus === "INCOMPLETE") return;
+    try {
+      const bytes = exportPaymentsFintechAuditXlsx(state.paymentsReport, state.engagement);
+      const base = state.paymentsReport.sourceName.replace(/[^A-Za-z0-9._-]+/g, "_").slice(0, 48);
+      triggerDownload(
+        bytes,
+        `Crossfoot_Payments_FinTech_${base}.xlsx`,
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      );
+    } catch (err) {
+      showErrorBanner(`Payments .xlsx export failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  });
+  copyMdBtn?.addEventListener("click", async () => {
+    if (!state.paymentsReport) recomputeAndRenderPaymentsPanel();
+    if (!state.paymentsReport || state.paymentsReport.overallStatus === "INCOMPLETE") return;
+    const md = buildPaymentsFintechAuditMemoMarkdown(state.paymentsReport, state.engagement)
+      .replace(/\r\n?/g, "\n")
+      .replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, "?");
+    try {
+      await navigator.clipboard.writeText(md);
+      copyMdBtn.textContent = "Copied Memo ✓";
+      if (paymentsCopyTimer) clearTimeout(paymentsCopyTimer);
+      paymentsCopyTimer = setTimeout(() => {
+        copyMdBtn.textContent = "Copy Payments Memo";
+        paymentsCopyTimer = null;
+      }, 2000);
+    } catch {
+      showErrorBanner("Clipboard write blocked by browser — download Payments .xlsx instead.");
     }
   });
 }

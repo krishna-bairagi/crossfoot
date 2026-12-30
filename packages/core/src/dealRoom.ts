@@ -119,6 +119,7 @@ import { runSemiconductorAiInfraAudit, type SemiAuditReport } from "./semiconduc
 import { runAutoEvOemAudit, type AutoAuditReport } from "./autoEvOemAudit.ts";
 import { runDefenseAeroAudit, type DefenseAuditReport } from "./defenseAeroAudit.ts";
 import { runShippingLogisticsAudit, formatLogisticsMoney, type LogisticsAuditReport } from "./shippingLogisticsAudit.ts";
+import { runPaymentsFintechAudit, formatPaymentsMoney, type PaymentsAuditReport } from "./paymentsFintechAudit.ts";
 
 export type DiligencePillarId =
   | "EXCEL_AST"
@@ -165,6 +166,7 @@ export type DiligencePillarId =
   | "AUTO_EV_OEM_ECON"
   | "DEFENSE_AERO_CONTRACTS"
   | "SHIPPING_LOGISTICS"
+  | "PAYMENTS_FINTECH"
   | "FX_TRANSLATION"
   | "SAAS_COHORT"
   | "CAP_TABLE"
@@ -262,6 +264,7 @@ export interface DealRoomDiligenceReport {
   autoAudit?: AutoAuditReport;
   defenseAudit?: DefenseAuditReport;
   logisticsAudit?: LogisticsAuditReport;
+  paymentsAudit?: PaymentsAuditReport;
   fx?: FxTranslationAuditReport;
   saas?: SaasCohortAuditReport;
   capTable?: CapTableAuditReport;
@@ -301,7 +304,7 @@ function priorityRank(p: RedFlagPriority): number {
 }
 
 /**
- * Execute the full 51-pillar Crossfoot Institutional IC Deal-Room Diligence Suite.
+ * Execute the full 52-pillar Crossfoot Institutional IC Deal-Room Diligence Suite.
  */
 export function runExecutiveDiligenceSuite(
   input: {
@@ -4847,7 +4850,175 @@ export function runExecutiveDiligenceSuite(
     });
   }
 
-  // ── Pillar 45: Multi-Currency ASC 830 FX & Constant-Currency Audit (Weight 2) ──
+  // ── Pillar 45: Institutional Payments, FinTech, Card Networks & Merchant Acquiring Economics (Weight 1) ──
+  const paymentsAudit = runPaymentsFintechAudit(input, { materiality: safeMateriality });
+  for (const w of paymentsAudit.warnings) addWarning(w);
+  if (paymentsAudit.overallStatus !== "INCOMPLETE") {
+    const failedTpv = new Map<string, { expected: number; actual: number; refAddr?: string }>();
+    const failedG2n = new Map<string, { expected: number; actual: number; refAddr?: string }>();
+    const failedGp = new Map<string, { expected: number; actual: number; refAddr?: string }>();
+    const failedMerchRoll = new Map<string, { expected: number; actual: number; refAddr?: string }>();
+    const failedMerchRollByRef = new Map<string, { expected: number; actual: number }>();
+    const paySchedByKey = new Map<string, (typeof paymentsAudit.schedule)[number]>();
+    for (const s of paymentsAudit.schedule) {
+      paySchedByKey.set(`${s.sheet}::${s.period}::${s.periodColIdx}`, s);
+    }
+    for (const c of paymentsAudit.checks) {
+      if (c.status !== "FAIL" || typeof c.expected !== "number" || typeof c.actual !== "number") continue;
+      const k = `${c.sheet}::${c.period}::${c.periodColIdx}`;
+      const lastRef = c.refs[c.refs.length - 1]?.address;
+      if (c.accountKey === "PAY_TPV_PROOF") failedTpv.set(k, { expected: c.expected, actual: c.actual, refAddr: lastRef });
+      if (c.accountKey === "PAY_GROSS_TO_NET_PROOF") failedG2n.set(k, { expected: c.expected, actual: c.actual, refAddr: lastRef });
+      if (c.accountKey === "PAY_GROSS_PROFIT_PROOF") failedGp.set(k, { expected: c.expected, actual: c.actual, refAddr: lastRef });
+      if (c.accountKey === "PAY_MERCHANT_ROLLFORWARD_PROOF") {
+        failedMerchRoll.set(k, { expected: c.expected, actual: c.actual, refAddr: lastRef });
+        if (lastRef) failedMerchRollByRef.set(`${c.sheet}!${lastRef}`, { expected: c.expected, actual: c.actual });
+      }
+    }
+    const isCascadingPayDerived = (c: (typeof paymentsAudit.checks)[number]): boolean => {
+      if (c.status !== "FAIL" || typeof c.actual !== "number") return false;
+      const actualNum = c.actual;
+      const k = `${c.sheet}::${c.period}::${c.periodColIdx}`;
+      const sched = paySchedByKey.get(k);
+      // RT64-08: Respect safeMateriality === 0 strictly!
+      const moneyTol =
+        safeMateriality === 0
+          ? 1e-4
+          : Math.max(sched?.moneyTol ?? 0, safeMateriality ?? 0, 1e-3, 0.005 * Math.max(1, Math.abs(actualNum)));
+      const tpmTol = safeMateriality === 0 ? 0.01 : Math.max(1, 0.005 * Math.abs(actualNum));
+      const countTol = safeMateriality === 0 ? 0.5 : Math.max(1, 0.002 * Math.max(1, Math.abs(actualNum)));
+      const bpsTightTol = safeMateriality === 0 ? 1e-5 : 0.0005;
+      const pctTightTol = safeMateriality === 0 ? 1e-4 : 0.0025;
+      const refAddrs = new Set(c.refs.map((r) => r.address));
+
+      const tpvErr = failedTpv.get(k);
+      if (tpvErr && tpvErr.expected > 0 && (!tpvErr.refAddr || refAddrs.has(tpvErr.refAddr))) {
+        if (c.accountKey === "PAY_GROSS_TAKE_RATE_PROOF" && sched?.grossProcRev !== undefined) {
+          if (Math.abs(actualNum - sched.grossProcRev / tpvErr.expected) <= bpsTightTol) return true;
+        }
+        if (c.accountKey === "PAY_NET_TAKE_RATE_PROOF") {
+          const rev = sched?.netTakeRateUsedTotalRev ? sched.totalNetRev : (sched?.netProcRev ?? sched?.totalNetRev);
+          if (rev !== undefined && Math.abs(actualNum - rev / tpvErr.expected) <= bpsTightTol) return true;
+        }
+        if (c.accountKey === "PAY_LOSS_RATE_PROOF" && sched?.fraudChargebackLoss !== undefined) {
+          if (Math.abs(actualNum - Math.abs(sched.fraudChargebackLoss) / tpvErr.expected) <= bpsTightTol) return true;
+        }
+        if (c.accountKey === "PAY_CROSS_BORDER_SHARE_PROOF" && sched?.crossBorderVol !== undefined) {
+          if (Math.abs(actualNum - sched.crossBorderVol / tpvErr.expected) <= pctTightTol) return true;
+        }
+        // RT64-07: Check Ending, Average (beg+end)/2, and Beginning merchant bases for TPV/Merchant!
+        if (c.accountKey === "PAY_TPV_PER_MERCHANT_PROOF") {
+          const bases: number[] = [];
+          if (sched?.endMerchants && sched.endMerchants > 0) bases.push(sched.endMerchants);
+          if (sched?.begMerchants && sched?.endMerchants && sched.begMerchants + sched.endMerchants > 0) {
+            bases.push((sched.begMerchants + sched.endMerchants) / 2);
+          }
+          if (sched?.begMerchants && sched.begMerchants > 0) bases.push(sched.begMerchants);
+          if (bases.some((b) => Math.abs(actualNum - tpvErr.expected / b) <= tpmTol)) return true;
+        }
+      }
+
+      const g2nErr = failedG2n.get(k);
+      if (g2nErr && (!g2nErr.refAddr || refAddrs.has(g2nErr.refAddr))) {
+        if (c.accountKey === "PAY_NET_TAKE_RATE_PROOF" && !sched?.netTakeRateUsedTotalRev && sched?.tpv && sched.tpv > 0) {
+          if (Math.abs(actualNum - g2nErr.expected / sched.tpv) <= bpsTightTol) return true;
+        }
+        if (c.accountKey === "PAY_GROSS_PROFIT_PROOF" && sched?.procDirectCost !== undefined) {
+          if (Math.abs(actualNum - (g2nErr.expected - Math.abs(sched.procDirectCost))) <= moneyTol) return true;
+        }
+        if (c.accountKey === "PAY_GROSS_MARGIN_PROOF" && sched?.grossProfit !== undefined && g2nErr.expected > 0) {
+          if (Math.abs(actualNum - sched.grossProfit / g2nErr.expected) <= pctTightTol) return true;
+        }
+      }
+
+      // RT64-19: Check BOTH netProcRev and totalNetRev (matching grossMarginUsedTotalRev) for gpErr -> PAY_GROSS_MARGIN_PROOF!
+      const gpErr = failedGp.get(k);
+      if (gpErr && c.accountKey === "PAY_GROSS_MARGIN_PROOF" && (!gpErr.refAddr || refAddrs.has(gpErr.refAddr))) {
+        const rev = sched?.grossMarginUsedTotalRev ? sched.totalNetRev : (sched?.netProcRev ?? sched?.totalNetRev);
+        if (rev && rev > 0 && Math.abs(actualNum - gpErr.expected / rev) <= pctTightTol) return true;
+      }
+
+      // RT64-07: Cascade Merchant Rollforward -> Carryforward (next period), Avg/End TPV/Merchant & Avg/End Churn!
+      if (c.accountKey === "PAY_MERCHANT_CARRYFORWARD_PROOF") {
+        const prevRef = c.refs[0];
+        if (prevRef) {
+          const prevErr = failedMerchRollByRef.get(`${prevRef.sheet}!${prevRef.address}`);
+          if (prevErr && Math.abs(actualNum - prevErr.expected) <= countTol) return true;
+        }
+      }
+
+      const mErr = failedMerchRoll.get(k);
+      if (mErr && mErr.expected > 0) {
+        if (c.accountKey === "PAY_TPV_PER_MERCHANT_PROOF" && sched?.tpv !== undefined) {
+          const bases: number[] = [mErr.expected];
+          if (sched.begMerchants !== undefined && sched.begMerchants + mErr.expected > 0) {
+            bases.push((sched.begMerchants + mErr.expected) / 2);
+          }
+          if (bases.some((b) => Math.abs(actualNum - sched.tpv! / b) <= tpmTol)) return true;
+        }
+        if (c.accountKey === "PAY_MERCHANT_CHURN_PROOF" && sched?.churnedMerchants !== undefined) {
+          const absChurned = Math.abs(sched.churnedMerchants);
+          const bases: number[] = [mErr.expected];
+          if (sched.begMerchants !== undefined && sched.begMerchants + mErr.expected > 0) {
+            bases.push((sched.begMerchants + mErr.expected) / 2);
+          }
+          if (bases.some((b) => Math.abs(actualNum - absChurned / b) <= pctTightTol)) return true;
+        }
+      }
+      return false;
+    };
+
+    const distinctPayFails = paymentsAudit.checks.filter((c) => c.status === "FAIL" && !isCascadingPayDerived(c));
+    const payScore = Math.max(0, Math.round(100 - distinctPayFails.length * 24 - paymentsAudit.warningCount * 8));
+    const payTags: string[] = [];
+    if (paymentsAudit.metrics.latestTpv !== undefined) {
+      payTags.push(`TPV ${formatPaymentsMoney(paymentsAudit.metrics.latestTpv, paymentsAudit.metrics.latestTpvCurrency ?? paymentsAudit.currency)}`);
+    }
+    if (paymentsAudit.metrics.latestNetTakeRatePct !== undefined) {
+      payTags.push(`Net Take ${(paymentsAudit.metrics.latestNetTakeRatePct * 10000).toFixed(1)} bps`);
+    }
+    pillars.push({
+      id: "PAYMENTS_FINTECH",
+      name: "Payments, FinTech & Merchant Acquiring",
+      status: paymentsAudit.overallStatus,
+      score: payScore,
+      weight: 1,
+      passCount: paymentsAudit.passCount,
+      warningCount: paymentsAudit.warningCount,
+      failCount: paymentsAudit.failCount,
+      headline: `${paymentsAudit.metrics.standardLabel} (${paymentsAudit.metrics.periodCount} periods${payTags.length > 0 ? ` · ${payTags.join(" · ")}` : ""}): ${paymentsAudit.passCount} Pass · ${paymentsAudit.warningCount} Warn · ${paymentsAudit.failCount} Fail`,
+    });
+    for (const c of paymentsAudit.checks) {
+      if (c.status === "FAIL") {
+        const isDerived = isCascadingPayDerived(c);
+        pushFlag(
+          "PAYMENTS_FINTECH",
+          "Payments, FinTech & Merchant Acquiring",
+          isDerived ? "HIGH" : "CRITICAL",
+          "RED",
+          c.label,
+          c.detail,
+          c.refs,
+        );
+      } else if (c.status === "WARNING") {
+        pushFlag("PAYMENTS_FINTECH", "Payments, FinTech & Merchant Acquiring", "MEDIUM", "AMBER", c.label, c.detail, c.refs);
+      }
+    }
+  } else {
+    pillars.push({
+      id: "PAYMENTS_FINTECH",
+      name: "Payments, FinTech & Merchant Acquiring",
+      status: "NOT_APPLICABLE",
+      score: null,
+      weight: 1,
+      passCount: 0,
+      warningCount: 0,
+      failCount: 0,
+      headline: "No Payments TPV/GPV, Gross-to-Net Interchange Waterfall, Take Rate (bps), Chargeback Loss or Active Merchant schedule detected.",
+    });
+  }
+
+  // ── Pillar 46: Multi-Currency ASC 830 FX & Constant-Currency Audit (Weight 2) ──
   const fxMat =
     safeMateriality !== undefined
       ? safeMateriality
@@ -5120,7 +5291,7 @@ export function runExecutiveDiligenceSuite(
       name: "Benford & Plug Forensics",
       status: forStatus,
       score: forScore,
-      weight: 2,
+      weight: 1,
       passCount: fRed.length === 0 && fAmb.length === 0 ? 1 : 0,
       warningCount: fAmb.length,
       failCount: fRed.length,
@@ -5138,7 +5309,7 @@ export function runExecutiveDiligenceSuite(
       name: "Benford & Plug Forensics",
       status: "NOT_APPLICABLE",
       score: null,
-      weight: 2,
+      weight: 1,
       passCount: 0,
       warningCount: 0,
       failCount: 0,
@@ -5272,6 +5443,7 @@ export function runExecutiveDiligenceSuite(
     autoAudit,
     defenseAudit,
     logisticsAudit,
+    paymentsAudit,
     fx,
     saas,
     capTable,
@@ -5312,7 +5484,7 @@ export function buildDealRoomMemoMarkdown(
   lines.push(``);
 
   lines.push(
-    `## 51-Pillar Diligence Scorecard`,
+    `## 52-Pillar Diligence Scorecard`,
     ``,
     `| Pillar | Status | Score | Weight | Pass | Warn | Fail | Summary |`,
     `| --- | :---: | ---: | ---: | ---: | ---: | ---: | --- |`,

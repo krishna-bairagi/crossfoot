@@ -60,4 +60,5 @@ export * from "./semiconductorAiInfraAudit.ts";
 export * from "./autoEvOemAudit.ts";
 export * from "./defenseAeroAudit.ts";
 export * from "./shippingLogisticsAudit.ts";
+export * from "./paymentsFintechAudit.ts";
 export * from "./dealRoom.ts";

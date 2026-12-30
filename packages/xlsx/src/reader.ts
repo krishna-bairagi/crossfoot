@@ -1012,6 +1012,12 @@ export async function parseCsvWorkbook(
       if (parsedNum) {
         const valMicro = parsedNum.isPercent ? parsedNum.valueMicro / 100n : parsedNum.valueMicro;
         const jsVal = Number(valMicro) / Number(DECIMAL_SCALE);
+        // RT64-02: Preserve bps, currency, inline K/M/B/T suffix scaling, and zero-dash metadata from CSV tokens!
+        const synthNumFmt = parsedNum.isBps
+          ? '0.0" bps"'
+          : parsedNum.currency
+            ? `[$${parsedNum.currency}]${parsedNum.isPercent ? "0.0%" : "#,##0.00"}`
+            : undefined;
         cells.set(addr, {
           sheet: sheetName,
           address: addr,
@@ -1020,8 +1026,12 @@ export async function parseCsvWorkbook(
           rawType: "number",
           cachedValue: jsVal,
           valueMicro: valMicro,
+          numFmt: synthNumFmt,
           numFmtScale: 1n,
           isPercentFmt: parsedNum.isPercent,
+          isBpsFmt: parsedNum.isBps || undefined,
+          inlineSuffixScaled: parsedNum.scaleMultiplier > 1n ? true : undefined,
+          isZeroDash: parsedNum.isZeroDash || undefined,
           staleCheckStatus: "N/A",
         });
       } else {

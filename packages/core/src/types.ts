@@ -3,7 +3,7 @@
  * Rounding-Interval Proofs, PDF Spatial Geometry, XLSX AST Audit & Tie-Out.
  */
 
-export const CROSSFOOT_VERSION = "7.3.0";
+export const CROSSFOOT_VERSION = "7.4.0";
 
 /** Fixed-point BigInt scale: 1.000000 = 1_000_000n micro-units (zero IEEE-754 drift). */
 export const DECIMAL_SCALE = 1_000_000n;
@@ -145,6 +145,12 @@ export interface XlsxCellModel {
   /** Display scale implied by Excel custom numFmt commas (1, 1000, 1_000_000) */
   numFmtScale: bigint;
   isPercentFmt: boolean;
+  /** RT64-02: True when CSV/XLSX cell uses basis-points format ("bps") */
+  isBpsFmt?: boolean;
+  /** RT64-02: True when CSV token already applied an inline K/M/B/T suffix scale */
+  inlineSuffixScaled?: boolean;
+  /** RT64-02: True when CSV token was a zero-dash placeholder ("—", "–", "-") */
+  isZeroDash?: boolean;
   /** RT14-01: True when cell uses a built-in (14..22, 45..47) or custom date/time number format */
   isDateFmt?: boolean;
   staleCheckStatus: "OK" | "STALE_CACHE" | "STALE_CHECK_UNSUPPORTED" | "EVAL_ERROR" | "N/A";

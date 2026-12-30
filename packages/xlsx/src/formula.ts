@@ -1067,6 +1067,7 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     "LEGACY.GESTEP", "LEGACY.ERF", "LEGACY.ERFC", "LEGACY.BIN2DEC", "LEGACY.HEX2DEC", "LEGACY.OCT2DEC", "LEGACY.DEC2BIN", "LEGACY.DEC2HEX", "LEGACY.DEC2OCT",
     "LEGACY.IMREAL", "LEGACY.IMAGINARY", "LEGACY.IMABS", "LEGACY.IMARGUMENT", "LEGACY.IMCONJUGATE",
     "LEGACY.IMEXP", "LEGACY.IMLN", "LEGACY.IMLOG10", "LEGACY.IMLOG2", "LEGACY.IMSQRT", "LEGACY.IMSIN", "LEGACY.IMCOS", "LEGACY.IMTAN", "LEGACY.IMSINH", "LEGACY.IMCOSH",
+    "LEGACY.IMCSC", "LEGACY.IMSEC", "LEGACY.IMCOT", "LEGACY.IMCSCH", "LEGACY.IMSECH", "LEGACY.IMTANH", "LEGACY.IMCOTH", "LEGACY.IMASIN", "LEGACY.IMACOS", "LEGACY.IMATAN",
   ]);
   // RT36-04 + RT37-15 + RT42-14 + v5.4.0: Full multi-arg elementwise broadcast inside ARRAYFORMULA!
   const ELEMENTWISE_MULTIARG_FNS = new Set([
@@ -8960,14 +8961,19 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     case "LEGACY.IMCOSH":
     case "IMCSC":
     case "IMCSC_ADD":
+    case "LEGACY.IMCSC":
     case "IMSEC":
     case "IMSEC_ADD":
+    case "LEGACY.IMSEC":
     case "IMCOT":
     case "IMCOT_ADD":
+    case "LEGACY.IMCOT":
     case "IMCSCH":
     case "IMCSCH_ADD":
+    case "LEGACY.IMCSCH":
     case "IMSECH":
-    case "IMSECH_ADD": {
+    case "IMSECH_ADD":
+    case "LEGACY.IMSECH": {
       if (args.length !== 1) return { status: "ERROR", errorCode: "#VALUE!" };
       if (fn.startsWith("LEGACY.") && args[0]!.kind === "empty_arg") return { status: "ERROR", errorCode: "#VALUE!" };
       const r0 = evaluateAst(args[0]!, ctx);
@@ -9048,7 +9054,7 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
           re = q[0];
           im = q[1];
         }
-      } else if (fn === "IMCOT" || fn === "IMCOT_ADD") {
+      } else if (fn === "IMCOT" || fn === "IMCOT_ADD" || fn === "LEGACY.IMCOT") {
         // RT20-10: Asymptotic overflow-free limits for large |b| (cot(a+bi) -> ∓i as b -> ±inf)
         if (Math.abs(b) > 20) {
           re = 0;
@@ -9063,7 +9069,7 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
           re = q[0];
           im = q[1];
         }
-      } else if (fn === "IMCSC" || fn === "IMCSC_ADD") {
+      } else if (fn === "IMCSC" || fn === "IMCSC_ADD" || fn === "LEGACY.IMCSC") {
         // RT20-10: Overflow-free asymptotic decay for large |b| (1/sin(a+bi) -> 0 as |b| -> inf)
         const absB = Math.abs(b);
         if (absB > 709) {
@@ -9082,7 +9088,7 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
           re = q[0];
           im = q[1];
         }
-      } else if (fn === "IMSEC" || fn === "IMSEC_ADD") {
+      } else if (fn === "IMSEC" || fn === "IMSEC_ADD" || fn === "LEGACY.IMSEC") {
         const absB = Math.abs(b);
         if (absB > 709) {
           re = 0;
@@ -9100,7 +9106,7 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
           re = q[0];
           im = q[1];
         }
-      } else if (fn === "IMCSCH" || fn === "IMCSCH_ADD") {
+      } else if (fn === "IMCSCH" || fn === "IMCSCH_ADD" || fn === "LEGACY.IMCSCH") {
         const absA = Math.abs(a);
         if (absA > 709) {
           re = 0;
@@ -12802,14 +12808,19 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     }
     case "IMTANH":
     case "IMTANH_ADD":
+    case "LEGACY.IMTANH":
     case "IMCOTH":
     case "IMCOTH_ADD":
+    case "LEGACY.IMCOTH":
     case "IMASIN":
     case "IMASIN_ADD":
+    case "LEGACY.IMASIN":
     case "IMACOS":
     case "IMACOS_ADD":
+    case "LEGACY.IMACOS":
     case "IMATAN":
     case "IMATAN_ADD":
+    case "LEGACY.IMATAN":
     case "IMASINH":
     case "IMASINH_ADD":
     case "IMACOSH":
@@ -12817,11 +12828,12 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     case "IMATANH":
     case "IMATANH_ADD": {
       if (args.length !== 1) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (fn.startsWith("LEGACY.") && args[0]!.kind === "empty_arg") return { status: "ERROR", errorCode: "#VALUE!" };
       const r0 = evaluateAst(args[0]!, ctx);
       if (r0.status !== "OK") return r0;
       const z = parseExcelComplex(r0.value);
       if (!z.ok) return { status: "ERROR", errorCode: z.errorCode };
-      const baseFn = fn.endsWith("_ADD") ? fn.slice(0, -4) : fn;
+      const baseFn = fn.startsWith("LEGACY.") ? fn.slice(7) : fn.endsWith("_ADD") ? fn.slice(0, -4) : fn;
       return evaluateExtendedComplexUnary(baseFn, z.re, z.im, z.suffix ?? "i");
     }
     case "IMLOG":
@@ -16541,19 +16553,33 @@ function evaluateExtendedComplexUnary(fn: string, a: number, b: number, suf: "i"
           return { status: "ERROR", errorCode: "#NUM!" };
         }
       }
-      const den = Math.cosh(2 * a) + Math.cos(2 * b);
-      if (den === 0 || !Number.isFinite(den)) return { status: "ERROR", errorCode: "#NUM!" };
-      const tRe = Math.sinh(2 * a) / den;
-      const tIm = Math.sin(2 * b) / den;
       if (fn === "IMTANH") {
-        re = tRe;
-        im = tIm;
+        // RT64-06: Cancellation-free denominator 2*sinh^2(a) + 2*cos^2(b) prevents false #NUM! near a=1e-10, b=pi/2!
+        const shA = Math.sinh(a);
+        const cB = Math.cos(b);
+        const den = 2 * shA * shA + 2 * cB * cB;
+        if (den === 0 || !Number.isFinite(den)) return { status: "ERROR", errorCode: "#NUM!" };
+        re = Math.sinh(2 * a) / den;
+        im = Math.sin(2 * b) / den;
       } else {
-        // RT43-15: Use underflow/overflow-safe complexDivSafe instead of tRe*tRe + tIm*tIm!
-        const inv = complexDivSafe(1, 0, tRe, tIm);
-        if (!inv) return { status: "ERROR", errorCode: "#NUM!" };
-        re = inv[0];
-        im = inv[1];
+        // RT64-06 + RT43-15: Direct cancellation-free coth(a+bi) = (sinh(2a) - i*sin(2b)) / (2*sinh^2(a) + 2*sin^2(b))
+        // with tiny-|z| asymptotic 1/z (underflow-proof down to 1e-200!) and exact "0" at z = i*(k+0.5)*pi!
+        if (a === 0 && Math.abs(Math.cos(b)) < 1e-14) {
+          re = 0;
+          im = 0;
+        } else if (Math.max(Math.abs(a), Math.abs(b)) < 1e-8) {
+          const inv = complexDivSafe(1, 0, a, b);
+          if (!inv) return { status: "ERROR", errorCode: "#NUM!" };
+          re = inv[0];
+          im = inv[1];
+        } else {
+          const shA = Math.sinh(a);
+          const sB = Math.sin(b);
+          const den = 2 * shA * shA + 2 * sB * sB;
+          if (den === 0 || !Number.isFinite(den)) return { status: "ERROR", errorCode: "#NUM!" };
+          re = Math.sinh(2 * a) / den;
+          im = -Math.sin(2 * b) / den;
+        }
       }
     }
   } else if (fn === "IMASIN" || fn === "IMACOS") {
@@ -16573,9 +16599,10 @@ function evaluateExtendedComplexUnary(fn: string, a: number, b: number, suf: "i"
       asinRe = a + z3r / 6 + (3 * z5r) / 40;
       asinIm = b + z3i / 6 + (3 * z5i) / 40;
     } else if (Math.max(x, y) > 1e8) {
-      // Asymptotic for large |z| prevents hypot^2 overflow and catastrophic cancellation!
+      // RT64-20: Pre-scale by m = max(x, y) so IMASIN("1.5e308+1.5e308i") never overflows Math.hypot!
+      const m = Math.max(x, y);
       asinRe = Math.atan2(a, y);
-      asinIm = Math.log(2) + Math.log(Math.hypot(x, y));
+      asinIm = Math.log(2) + Math.log(m) + Math.log(Math.hypot(x / m, y / m));
       if (b < 0) asinIm = -asinIm;
     } else {
       const r1 = Math.hypot(x + 1, y);

@@ -20,6 +20,7 @@ import {
   formatAutoMoney,
   formatDefenseMoney,
   formatLogisticsMoney,
+  formatPaymentsMoney,
   type BinderAuditReport,
   type CovenantComplianceReport,
   type CrossfootReport,
@@ -66,6 +67,7 @@ import {
   type AutoAuditReport,
   type DefenseAuditReport,
   type LogisticsAuditReport,
+  type PaymentsAuditReport,
   type SaasCohortAuditReport,
   type EngagementMetadata,
   type ForensicAuditReport,
@@ -7553,5 +7555,148 @@ export function exportShippingLogisticsAuditXlsx(
   return buildCleanXlsxBytes([
     { name: "_Crossfoot_Logistics_Audit", rows: auditRows },
     { name: "_Crossfoot_Logistics_Sched", rows: schedRows },
+  ]);
+}
+
+/**
+ * v7.4.0: Export Payments, FinTech, Card Networks & Merchant Acquiring Audit Workbook!
+ * Two-tab binary .xlsx with live `=COUNTIF` audit summary + 31-column institutional schedule + formula-injection neutralization.
+ */
+export function exportPaymentsFintechAuditXlsx(
+  report: PaymentsAuditReport,
+  engagement?: EngagementMetadata,
+): Uint8Array {
+  const clip = (s: string) => s.replace(/[\x00-\x08\x0b-\x0c\x0e-\x1f\x7f-\x9f]/g, " ").slice(0, 32000);
+  const safeText = (s: string) => {
+    // RT64-09: Neutralize leading whitespace/newlines/control chars before dangerous formula prefixes!
+    const c = clip(s);
+    return /^[=+\-@\t\r\n]/.test(c) || /^[=+\-@]/.test(c.trimStart()) ? `'${c}` : c;
+  };
+  const fmtVal = (v: number | string, u: PaymentsAuditReport["checks"][number]["unit"], ccy: string): string => {
+    if (typeof v === "string") return safeText(v);
+    if (u === "BPS") return `${(v * 10000).toFixed(1)} bps`;
+    if (u === "PERCENT") return `${(v * 100).toFixed(2)}%`;
+    if (u === "COUNT") return Math.round(v).toLocaleString("en-US");
+    return formatPaymentsMoney(v, ccy);
+  };
+
+  const checkRows: SimpleSheetInput["rows"] = report.checks.map((c) => [
+    c.id,
+    c.accountKey,
+    safeText(c.period ?? "—"),
+    safeText(c.label),
+    safeText(fmtVal(c.expected, c.unit, c.currency)),
+    safeText(fmtVal(c.actual, c.unit, c.currency)),
+    c.status,
+    safeText(c.refs.map((r) => `${r.sheet}!${r.address}`).join(", ") || "—"),
+    safeText(c.detail),
+  ]);
+
+  const metaRows: SimpleSheetInput["rows"] = [
+    ["Crossfoot Payments, FinTech & Merchant Acquiring Audit Report", `v${CROSSFOOT_VERSION}`],
+    ["Issuer / PSP / Acquirer", safeText(engagement?.clientName ?? report.sourceName)],
+    ...(engagement?.engagementPeriod ? [["Engagement Period", safeText(engagement.engagementPeriod)]] : []),
+    ...(engagement?.preparedBy ? [["Prepared By", safeText(engagement.preparedBy)]] : []),
+    ...(engagement?.reviewer ? [["Reviewer", safeText(engagement.reviewer)]] : []),
+    ["Standard", report.metrics.standardLabel],
+    ["Overall Status", report.overallStatus],
+    ["Currency", report.currency],
+  ];
+  const firstCheckRow = metaRows.length + 6;
+  const lastCheckRow = Math.max(firstCheckRow, firstCheckRow + checkRows.length - 1);
+
+  const auditRows: SimpleSheetInput["rows"] = [
+    ...metaRows,
+    ["Pass Checks", { formula: `=COUNTIF(G${firstCheckRow}:G${lastCheckRow},"PASS")`, value: report.passCount }],
+    ["Warning Checks", { formula: `=COUNTIF(G${firstCheckRow}:G${lastCheckRow},"WARNING")`, value: report.warningCount }],
+    ["Fail Checks", { formula: `=COUNTIF(G${firstCheckRow}:G${lastCheckRow},"FAIL")`, value: report.failCount }],
+    [],
+    ["ID", "AccountKey", "Period", "Check", "Expected", "Actual", "Status", "Cells", "Detail"],
+    ...checkRows,
+    ...(report.warnings.length > 0 ? [[], ["Warnings"], ...report.warnings.map((w) => [safeText(w)])] : []),
+  ];
+
+  const numCell = (v: number | undefined, ccy: string): SimpleCellInput | string =>
+    v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: ccy === "JPY" || ccy === "KRW" ? 8 : 5 } : "—";
+  const intCell = (v: number | undefined): SimpleCellInput | string =>
+    v !== undefined && Number.isFinite(v) ? { value: Math.round(v), styleIdx: 8 } : "—";
+  const pctCell = (v: number | undefined): SimpleCellInput | string =>
+    v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: 4 } : "—";
+
+  const schedRows: SimpleSheetInput["rows"] = [
+    ["Crossfoot Payments, FinTech & Merchant Acquiring Schedule", `v${CROSSFOOT_VERSION}`],
+    ["Source", safeText(report.sourceName)],
+    [],
+    [
+      "Sheet",
+      "Period",
+      "Currency",
+      "TPV / GPV",
+      "Transactions",
+      "Avg Ticket",
+      "Cross-Border Vol",
+      "Cross-Border %",
+      "Gross Proc Rev",
+      "Interchange & Scheme",
+      "Interchange Fees",
+      "Scheme Fees",
+      "Net Proc Rev",
+      "Total Net Rev",
+      "Gross Take Rate %",
+      "Net Take Rate %",
+      "Direct Proc Cost",
+      "Gross Profit",
+      "Gross Margin %",
+      "Fraud / CB Loss",
+      "Loss Rate %",
+      "Beg Merchants",
+      "Added Merchants",
+      "Churned Merchants",
+      "End Merchants",
+      "Merchant Churn %",
+      "TPV / Merchant",
+      "Customer Funds",
+      "Float Income",
+      "Float Yield %",
+      "Money Tol",
+    ],
+    ...report.schedule.map((s) => [
+      safeText(s.sheet),
+      safeText(s.period),
+      s.currency,
+      numCell(s.tpv, s.currency),
+      intCell(s.transactions),
+      numCell(s.avgTicket, s.currency),
+      numCell(s.crossBorderVol, s.currency),
+      pctCell(s.crossBorderSharePct),
+      numCell(s.grossProcRev, s.currency),
+      numCell(s.interchangeSchemeFees, s.currency),
+      numCell(s.interchangeFees, s.currency),
+      numCell(s.schemeFees, s.currency),
+      numCell(s.netProcRev, s.currency),
+      numCell(s.totalNetRev, s.currency),
+      pctCell(s.grossTakeRatePct),
+      pctCell(s.netTakeRatePct),
+      numCell(s.procDirectCost, s.currency),
+      numCell(s.grossProfit, s.currency),
+      pctCell(s.grossMarginPct),
+      numCell(s.fraudChargebackLoss, s.currency),
+      pctCell(s.lossRatePct),
+      intCell(s.begMerchants),
+      intCell(s.addedMerchants),
+      intCell(s.churnedMerchants),
+      intCell(s.endMerchants),
+      pctCell(s.merchantChurnPct),
+      numCell(s.tpvPerMerchant, s.currency),
+      numCell(s.customerFunds, s.currency),
+      numCell(s.floatIncome, s.currency),
+      pctCell(s.floatYieldPct),
+      numCell(s.moneyTol, s.currency),
+    ]),
+  ];
+
+  return buildCleanXlsxBytes([
+    { name: "_Crossfoot_Payments_Audit", rows: auditRows },
+    { name: "_Crossfoot_Payments_Sched", rows: schedRows },
   ]);
 }
