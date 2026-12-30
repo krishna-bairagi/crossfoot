@@ -41,6 +41,8 @@ import {
   formatCloudMoney,
   formatCloudUnitMoney,
   formatLendMoney,
+  formatDcMoney,
+  formatDcUnitPrice,
   type BinderAuditReport,
   type CovenantComplianceReport,
   type CrossfootReport,
@@ -101,6 +103,7 @@ import {
   type EduAuditReport,
   type CloudAuditReport,
   type LendAuditReport,
+  type DcAuditReport,
   type SaasCohortAuditReport,
   type EngagementMetadata,
   type ForensicAuditReport,
@@ -9685,5 +9688,154 @@ export function exportConsumerLendingAuditXlsx(
   return buildCleanXlsxBytes([
     { name: "_Crossfoot_Lend_Audit", rows: auditRows },
     { name: "_Crossfoot_Lend_Sched", rows: schedRows },
+  ]);
+}
+
+/**
+ * v8.8.0 (1,010 CANONICAL FUNCTIONS!): Export Institutional Data Center, Colocation & Digital Infrastructure Audit Workbook!
+ * Two-tab binary .xlsx with live `=COUNTIF` audit summary + 32-column institutional schedule + formula-injection neutralization.
+ */
+export function exportDataCenterInfraAuditXlsx(
+  report: DcAuditReport,
+  engagement?: EngagementMetadata,
+): Uint8Array {
+  const clip = (s: string) => s.replace(/[\x00-\x08\x0b-\x0c\x0e-\x1f\x7f-\x9f]/g, " ").slice(0, 32000);
+  const safeText = (s: string) => {
+    const c = clip(s);
+    return /^[=+\-@\t\r\n]/.test(c) || /^[=+\-@]/.test(c.trimStart()) ? `'${c}` : c;
+  };
+  const fmtVal = (v: number | string, u: DcAuditReport["checks"][number]["unit"], ccy: string): string => {
+    if (typeof v === "string") return safeText(v);
+    if (u === "PERCENT") return `${(v * 100).toFixed(2)}%`;
+    if (u === "MULTIPLE") return `${v.toFixed(2)}x`;
+    if (u === "POWER_MW") return `${v.toFixed(1)} MW`;
+    if (u === "POWER_MWH") return `${v.toFixed(1)} MWh`;
+    if (u === "UNIT_PRICE") return formatDcUnitPrice(v, ccy);
+    if (u === "RATIO") return v.toFixed(2);
+    return formatDcMoney(v, ccy);
+  };
+
+  const checkRows: SimpleSheetInput["rows"] = report.checks.map((c) => [
+    c.id,
+    c.accountKey,
+    safeText(c.period ?? "—"),
+    safeText(c.label),
+    safeText(fmtVal(c.expected, c.unit, c.currency)),
+    safeText(fmtVal(c.actual, c.unit, c.currency)),
+    c.status,
+    safeText(c.refs.map((r) => `${r.sheet}!${r.address}`).join(", ") || "—"),
+    safeText(c.detail),
+  ]);
+
+  const metaRows: SimpleSheetInput["rows"] = [
+    ["Crossfoot Data Center, Colocation & Digital Infrastructure Audit Report", `v${CROSSFOOT_VERSION}`],
+    ["Issuer / Client", safeText(engagement?.clientName ?? report.sourceName)],
+    ...(engagement?.engagementPeriod ? [["Engagement Period", safeText(engagement.engagementPeriod)]] : []),
+    ...(engagement?.preparedBy ? [["Prepared By", safeText(engagement.preparedBy)]] : []),
+    ...(engagement?.reviewer ? [["Reviewer", safeText(engagement.reviewer)]] : []),
+    ["Standard", report.metrics.standardLabel],
+    ["Overall Status", report.overallStatus],
+    ["Currency", safeText(report.currency)],
+  ];
+  const firstCheckRow = metaRows.length + 6;
+  const lastCheckRow = Math.max(firstCheckRow, firstCheckRow + checkRows.length - 1);
+
+  const auditRows: SimpleSheetInput["rows"] = [
+    ...metaRows,
+    ["Pass Checks", { formula: `=COUNTIF(G${firstCheckRow}:G${lastCheckRow},"PASS")`, value: report.passCount }],
+    ["Warning Checks", { formula: `=COUNTIF(G${firstCheckRow}:G${lastCheckRow},"WARNING")`, value: report.warningCount }],
+    ["Fail Checks", { formula: `=COUNTIF(G${firstCheckRow}:G${lastCheckRow},"FAIL")`, value: report.failCount }],
+    [],
+    ["ID", "AccountKey", "Period", "Check", "Expected", "Actual", "Status", "Cells", "Detail"],
+    ...checkRows,
+    ...(report.warnings.length > 0 ? [[], ["Warnings"], ...report.warnings.map((w) => [safeText(w)])] : []),
+  ];
+
+  const numCell = (v: number | undefined, ccy: string): SimpleCellInput | string =>
+    v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: ccy === "JPY" || ccy === "KRW" ? 8 : 5 } : "—";
+  const neutralDecCell = (v: number | undefined): SimpleCellInput | string =>
+    v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: 5 } : "—";
+  const intCell = (v: number | undefined): SimpleCellInput | string =>
+    v !== undefined && Number.isFinite(v) ? { value: Math.round(v), styleIdx: 8 } : "—";
+  const pctCell = (v: number | undefined): SimpleCellInput | string =>
+    v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: 4 } : "—";
+
+  const schedRows: SimpleSheetInput["rows"] = [
+    ["Crossfoot Data Center, Colocation & Digital Infrastructure Schedule", `v${CROSSFOOT_VERSION}`],
+    ["Source", safeText(report.sourceName)],
+    [],
+    [
+      "Sheet",
+      "Period",
+      "Currency",
+      "Months",
+      "Beg Op MW",
+      "Delivered MW",
+      "Decomm MW",
+      "End Op MW",
+      "Billed IT MW",
+      "Utilization %",
+      "MRR / kW-mo",
+      "Colocation Rev",
+      "Interconnect Rev",
+      "Power/Managed Rev",
+      "Total DC Rev",
+      "Interconnect Mix %",
+      "Facility Power",
+      "IT Load Power",
+      "PUE",
+      "Power Expense",
+      "Power Cost %",
+      "Site OpEx",
+      "DC NOI",
+      "NOI Margin %",
+      "Stab Dev NOI",
+      "Dev CapEx",
+      "Dev YoC %",
+      "AFFO",
+      "AFFO / Share",
+      "Net Debt",
+      "Adj EBITDA",
+      "Net Lev (x)",
+    ],
+    ...report.schedule.map((s) => [
+      safeText(s.sheet),
+      safeText(s.period),
+      safeText(s.currency),
+      intCell(s.monthsInPeriod),
+      neutralDecCell(s.begOpMw),
+      neutralDecCell(s.newDeliveredMw),
+      neutralDecCell(s.decommMw),
+      neutralDecCell(s.endOpMw),
+      neutralDecCell(s.billedItLoadMw),
+      pctCell(s.utilizationPct),
+      numCell(s.mrrPerKw, s.mrrPerKwCcy ?? s.currency),
+      numCell(s.coloRev, s.coloRevCcy ?? s.currency),
+      numCell(s.interconnectRev, s.interconnectRevCcy ?? s.currency),
+      numCell(s.powerManagedRev, s.powerManagedRevCcy ?? s.currency),
+      numCell(s.totalDcRev, s.totalDcRevCcy ?? s.currency),
+      pctCell(s.interconnectMixPct),
+      neutralDecCell(s.totalFacilityPower),
+      neutralDecCell(s.itLoadPower),
+      neutralDecCell(s.pue),
+      numCell(s.powerExpense, s.powerExpenseCcy ?? s.currency),
+      pctCell(s.powerCostPct),
+      numCell(s.siteOpex, s.siteOpexCcy ?? s.currency),
+      numCell(s.dcNoi, s.dcNoiCcy ?? s.currency),
+      pctCell(s.noiMarginPct),
+      numCell(s.stabilizedDevNoi, s.stabilizedDevNoiCcy ?? s.currency),
+      numCell(s.devCapex, s.devCapexCcy ?? s.currency),
+      pctCell(s.devYocPct),
+      numCell(s.affo, s.affoCcy ?? s.currency),
+      numCell(s.affoPerShare, s.affoPerShareCcy ?? s.currency),
+      numCell(s.netDebt, s.netDebtCcy ?? s.currency),
+      numCell(s.adjEbitda, s.adjEbitdaCcy ?? s.currency),
+      neutralDecCell(s.netLeverage),
+    ]),
+  ];
+
+  return buildCleanXlsxBytes([
+    { name: "_Crossfoot_DC_Audit", rows: auditRows },
+    { name: "_Crossfoot_DC_Sched", rows: schedRows },
   ]);
 }

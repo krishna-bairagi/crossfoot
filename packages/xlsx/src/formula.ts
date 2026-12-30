@@ -257,7 +257,9 @@ interface Token {
 
 function tokenizeFormula(src: string): { tokens: Token[]; unsupportedReason?: string } {
   const s = src.trim().replace(/^=/, "");
-  if (/\[\d+\]/.test(s)) {
+  // RT78-02: Strip double-quoted string literals before checking for `[1]` external workbook refs so `INDIRECT("Data!R[1]C1",FALSE)` works!
+  const unquoted = s.replace(/"(?:""|[^"])*"/g, '""');
+  if (/\[\d+\]/.test(unquoted)) {
     return { tokens: [], unsupportedReason: "External workbook reference is not modeled." };
   }
   const tokens: Token[] = [];
@@ -705,6 +707,25 @@ function matchesCriteria(cellVal: EvalScalar, criteria: EvalScalar): boolean {
     return cellVal === criteria;
   }
   return cellVal === criteria;
+}
+
+/** RT78-07: Exact lookup matcher for VLOOKUP/HLOOKUP/MATCH (wildcards * ? ~ and case-insensitive equality WITHOUT SUMIF relational operators > < =). */
+function matchesLookupKey(cellVal: EvalScalar, key: EvalScalar): boolean {
+  if (key === null || key === undefined) return cellVal === null || cellVal === 0 || cellVal === "";
+  if (typeof key === "string") {
+    if (typeof cellVal !== "string") return false;
+    if (key.includes("*") || key.includes("?") || key.includes("~")) {
+      return matchExcelWildcard(key, cellVal);
+    }
+    return cellVal.toLowerCase() === key.toLowerCase();
+  }
+  if (typeof key === "number" && typeof cellVal === "number") {
+    return cellVal === key;
+  }
+  if (typeof key === "boolean" && typeof cellVal === "boolean") {
+    return cellVal === key;
+  }
+  return false;
 }
 
 function collectRangeCells(
@@ -3564,54 +3585,114 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       const intercept = meanYs * maxY - slope * (meanXs * maxX);
       return Number.isFinite(intercept) ? { status: "OK", value: intercept } : { status: "ERROR", errorCode: "#NUM!" };
     }
-    case "CHOOSE": {
+    case "CHOOSE":
+    case "LEGACY.CHOOSE": {
       if (args.length < 2) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (fn === "LEGACY.CHOOSE" && args[0]!.kind === "empty_arg") return { status: "ERROR", errorCode: "#VALUE!" };
       const idxRes = evaluateAst(args[0]!, ctx);
       if (idxRes.status !== "OK") return idxRes;
+      if (fn === "LEGACY.CHOOSE" && typeof idxRes.value === "boolean") return { status: "ERROR", errorCode: "#VALUE!" };
       const idx = Math.trunc(toArithNum(idxRes.value));
-      if (idx < 1 || idx >= args.length) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (Number.isNaN(idx) || idx < 1 || idx >= args.length) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (fn === "LEGACY.CHOOSE" && args[idx]!.kind === "empty_arg") return { status: "ERROR", errorCode: "#VALUE!" };
       return evaluateAst(args[idx]!, ctx);
     }
-    case "INDEX": {
-      if (args.length < 2) return { status: "ERROR", errorCode: "#VALUE!" };
-      const mat = getRangeMatrix(args[0]!, ctx);
+    case "INDEX":
+    case "LEGACY.INDEX": {
+      if (args.length < 2 || args.length > 3) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (fn === "LEGACY.INDEX" && (args[0]!.kind === "empty_arg" || args[1]!.kind === "empty_arg")) return { status: "ERROR", errorCode: "#VALUE!" };
+      // RT78-06: Pass allowErrors:true so unrelated errors in unselected cells NEVER break INDEX!
+      const mat = getRangeMatrix(args[0]!, ctx, { allowErrors: true });
       if (mat.status !== "OK") return mat;
       const rRes = evaluateAst(args[1]!, ctx);
       if (rRes.status !== "OK") return rRes;
+      if (fn === "LEGACY.INDEX" && typeof rRes.value === "boolean") return { status: "ERROR", errorCode: "#VALUE!" };
       const rIdx = Math.trunc(toArithNum(rRes.value));
+      if (Number.isNaN(rIdx) || rIdx < 0) return { status: "ERROR", errorCode: "#VALUE!" };
+      const nRows = mat.matrix.length;
+      const nCols = mat.matrix[0]?.length ?? 0;
+      const hasColArg = Boolean(args[2] && args[2].kind !== "empty_arg");
       let cIdx = 1;
-      if (args[2] && args[2].kind !== "empty_arg") {
+      if (hasColArg) {
         const cRes = evaluateAst(args[2]!, ctx);
         if (cRes.status !== "OK") return cRes;
+        if (fn === "LEGACY.INDEX" && typeof cRes.value === "boolean") return { status: "ERROR", errorCode: "#VALUE!" };
         cIdx = Math.trunc(toArithNum(cRes.value));
-      } else if (mat.matrix.length === 1 && mat.matrix[0]!.length > 1) {
+        if (Number.isNaN(cIdx) || cIdx < 0) return { status: "ERROR", errorCode: "#VALUE!" };
+      } else if (nRows === 1 && nCols > 1) {
+        if (rIdx === 0) {
+          return { status: "OK", value: mat.matrix[0]![0] ?? null, matrix: mat.matrix, matrixErrors: mat.matrixErrors };
+        }
         const err1 = mat.matrixErrors?.[`0,${rIdx - 1}`];
         if (err1) return { status: "ERROR", errorCode: err1 };
         const val = mat.matrix[0]![rIdx - 1];
         return val !== undefined ? { status: "OK", value: val } : { status: "ERROR", errorCode: "#REF!" };
+      } else if (nRows > 1 && nCols > 1) {
+        // RT78-08: 2-arg INDEX on a 2D range returns #REF! in Excel/Calc (unless rIdx === 0)!
+        if (rIdx === 0) {
+          return { status: "OK", value: mat.matrix[0]![0] ?? null, matrix: mat.matrix, matrixErrors: mat.matrixErrors };
+        }
+        return { status: "ERROR", errorCode: "#REF!" };
+      }
+      // RT78-08: Support full-column (`rIdx === 0`) and full-row (`cIdx === 0`) matrix slices!
+      if (rIdx === 0 && cIdx === 0) {
+        return { status: "OK", value: mat.matrix[0]?.[0] ?? null, matrix: mat.matrix, matrixErrors: mat.matrixErrors };
+      }
+      if (rIdx === 0) {
+        if (cIdx < 1 || cIdx > nCols) return { status: "ERROR", errorCode: "#REF!" };
+        const slice: EvalScalar[][] = [];
+        const sliceErrs: Record<string, string> = {};
+        for (let r = 0; r < nRows; r++) {
+          const e = mat.matrixErrors?.[`${r},${cIdx - 1}`];
+          if (e) sliceErrs[`${r},0`] = e;
+          slice.push([mat.matrix[r]![cIdx - 1] ?? null]);
+        }
+        return { status: "OK", value: slice[0]?.[0] ?? null, matrix: slice, matrixErrors: Object.keys(sliceErrs).length ? sliceErrs : undefined };
+      }
+      if (cIdx === 0) {
+        if (rIdx < 1 || rIdx > nRows) return { status: "ERROR", errorCode: "#REF!" };
+        const sliceRow: EvalScalar[] = [];
+        const sliceErrs: Record<string, string> = {};
+        for (let c = 0; c < nCols; c++) {
+          const e = mat.matrixErrors?.[`${rIdx - 1},${c}`];
+          if (e) sliceErrs[`0,${c}`] = e;
+          sliceRow.push(mat.matrix[rIdx - 1]![c] ?? null);
+        }
+        return { status: "OK", value: sliceRow[0] ?? null, matrix: [sliceRow], matrixErrors: Object.keys(sliceErrs).length ? sliceErrs : undefined };
       }
       const err2 = mat.matrixErrors?.[`${rIdx - 1},${cIdx - 1}`];
       if (err2) return { status: "ERROR", errorCode: err2 };
       const val = mat.matrix[rIdx - 1]?.[cIdx - 1];
       return val !== undefined ? { status: "OK", value: val } : { status: "ERROR", errorCode: "#REF!" };
     }
-    case "MATCH": {
-      if (args.length < 2) return { status: "ERROR", errorCode: "#VALUE!" };
+    case "MATCH":
+    case "LEGACY.MATCH": {
+      if (args.length < 2 || args.length > 3) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (fn === "LEGACY.MATCH" && args.some((a) => a.kind === "empty_arg")) return { status: "ERROR", errorCode: "#VALUE!" };
       const lookup = evaluateAst(args[0]!, ctx);
       if (lookup.status !== "OK") return lookup;
-      const arr = collectRangeCells(args[1]!, ctx);
-      if (arr.status !== "OK") return arr;
+      // RT78-06 & RT78-07: Use getRangeMatrix with allowErrors:true, reject 2D ranges with #N/A, and use exact matchesLookupKey!
+      const mat = getRangeMatrix(args[1]!, ctx, { allowErrors: true });
+      if (mat.status !== "OK") return mat;
+      const nR = mat.matrix.length;
+      const nC = mat.matrix[0]?.length ?? 0;
+      if (nR > 1 && nC > 1) return { status: "ERROR", errorCode: "#N/A" };
       let matchType = 1;
       if (args[2]) {
         const mtRes = evaluateAst(args[2]!, ctx);
         if (mtRes.status !== "OK") return mtRes; // RT2-18: propagate errors instead of coercing to 0!
+        if (fn === "LEGACY.MATCH" && typeof mtRes.value === "boolean") return { status: "ERROR", errorCode: "#VALUE!" };
         const mtNum = toArithNum(mtRes.value);
         if (Number.isNaN(mtNum)) return { status: "ERROR", errorCode: "#VALUE!" };
         matchType = Math.trunc(mtNum);
       }
       if (matchType === 0) {
-        for (let i = 0; i < arr.values.length; i++) {
-          if (matchesCriteria(arr.values[i] ?? null, lookup.value ?? null)) {
+        const len = nR === 1 ? nC : nR;
+        for (let i = 0; i < len; i++) {
+          const r = nR === 1 ? 0 : i;
+          const c = nR === 1 ? i : 0;
+          if (mat.matrixErrors?.[`${r},${c}`]) continue;
+          if (matchesLookupKey(mat.matrix[r]![c] ?? null, lookup.value ?? null)) {
             return { status: "OK", value: i + 1 };
           }
         }
@@ -3619,15 +3700,20 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       }
       return { status: "UNSUPPORTED", reason: `MATCH mode ${matchType} not implemented.` };
     }
-    case "VLOOKUP": {
-      if (args.length < 3) return { status: "ERROR", errorCode: "#VALUE!" };
+    case "VLOOKUP":
+    case "LEGACY.VLOOKUP": {
+      if (args.length < 3 || args.length > 4) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (fn === "LEGACY.VLOOKUP" && args.some((a) => a.kind === "empty_arg")) return { status: "ERROR", errorCode: "#VALUE!" };
       const key = evaluateAst(args[0]!, ctx);
       if (key.status !== "OK") return key;
-      const mat = getRangeMatrix(args[1]!, ctx);
+      // RT78-06 & RT78-07: Pass allowErrors:true so unrelated error cells never break VLOOKUP, and use exact matchesLookupKey!
+      const mat = getRangeMatrix(args[1]!, ctx, { allowErrors: true });
       if (mat.status !== "OK") return mat;
       const colRes = evaluateAst(args[2]!, ctx);
       if (colRes.status !== "OK") return colRes;
+      if (fn === "LEGACY.VLOOKUP" && typeof colRes.value === "boolean") return { status: "ERROR", errorCode: "#VALUE!" };
       const colIdx = Math.trunc(toArithNum(colRes.value));
+      if (Number.isNaN(colIdx) || colIdx < 1) return { status: "ERROR", errorCode: "#VALUE!" };
       let exactOnly = false;
       if (args[3]) {
         const modeRes = evaluateAst(args[3]!, ctx);
@@ -3641,23 +3727,32 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
         }
       }
       if (!exactOnly) return { status: "UNSUPPORTED", reason: "Approximate VLOOKUP not modeled; use exact FALSE." };
-      for (const row of mat.matrix) {
-        if (matchesCriteria(row[0] ?? null, key.value ?? null)) {
+      for (let r = 0; r < mat.matrix.length; r++) {
+        if (mat.matrixErrors?.[`${r},0`]) continue;
+        const row = mat.matrix[r]!;
+        if (matchesLookupKey(row[0] ?? null, key.value ?? null)) {
+          const err = mat.matrixErrors?.[`${r},${colIdx - 1}`];
+          if (err) return { status: "ERROR", errorCode: err };
           const val = row[colIdx - 1];
           return val !== undefined ? { status: "OK", value: val } : { status: "ERROR", errorCode: "#REF!" };
         }
       }
       return { status: "ERROR", errorCode: "#N/A" };
     }
-    case "HLOOKUP": {
-      if (args.length < 3) return { status: "ERROR", errorCode: "#VALUE!" };
+    case "HLOOKUP":
+    case "LEGACY.HLOOKUP": {
+      if (args.length < 3 || args.length > 4) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (fn === "LEGACY.HLOOKUP" && args.some((a) => a.kind === "empty_arg")) return { status: "ERROR", errorCode: "#VALUE!" };
       const key = evaluateAst(args[0]!, ctx);
       if (key.status !== "OK") return key;
-      const mat = getRangeMatrix(args[1]!, ctx);
+      // RT78-06 & RT78-07: Pass allowErrors:true so unrelated error cells never break HLOOKUP, and use exact matchesLookupKey!
+      const mat = getRangeMatrix(args[1]!, ctx, { allowErrors: true });
       if (mat.status !== "OK") return mat;
       const rowRes = evaluateAst(args[2]!, ctx);
       if (rowRes.status !== "OK") return rowRes;
+      if (fn === "LEGACY.HLOOKUP" && typeof rowRes.value === "boolean") return { status: "ERROR", errorCode: "#VALUE!" };
       const rowIdx = Math.trunc(toArithNum(rowRes.value));
+      if (Number.isNaN(rowIdx) || rowIdx < 1) return { status: "ERROR", errorCode: "#VALUE!" };
       let exactOnly = false;
       if (args[3]) {
         const modeRes = evaluateAst(args[3]!, ctx);
@@ -3673,7 +3768,10 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       if (!exactOnly) return { status: "UNSUPPORTED", reason: "Approximate HLOOKUP not modeled." };
       const headerRow = mat.matrix[0] ?? [];
       for (let c = 0; c < headerRow.length; c++) {
-        if (matchesCriteria(headerRow[c] ?? null, key.value ?? null)) {
+        if (mat.matrixErrors?.[`0,${c}`]) continue;
+        if (matchesLookupKey(headerRow[c] ?? null, key.value ?? null)) {
+          const err = mat.matrixErrors?.[`${rowIdx - 1},${c}`];
+          if (err) return { status: "ERROR", errorCode: err };
           const val = mat.matrix[rowIdx - 1]?.[c];
           return val !== undefined ? { status: "OK", value: val } : { status: "ERROR", errorCode: "#REF!" };
         }
@@ -5239,7 +5337,7 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       // RT77-19: Support 1×1 deref AND multi-cell dynamic spill for bare ranges outside ARRAYFORMULA (`=LEGACY.ISNUMBER(A1:A2)`, `=LEGACY.ISNUMBER(A1:A1)`)!
       if (args[0]!.kind === "range") {
         const mat = getRangeMatrix(args[0]!, ctx, { allowErrors: true });
-        if (mat.status !== "OK") return mat;
+        if (mat.status !== "OK") return { status: mat.status, errorCode: mat.errorCode, reason: mat.reason };
         const rows = mat.matrix;
         const nR = rows.length, nC = rows[0]?.length ?? 1;
         const evalCell = (v: EvalScalar, err?: string): boolean => {
@@ -9953,22 +10051,30 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       return { status: "OK", value: cleaned };
     }
     case "ROW":
-    case "COLUMN": {
+    case "LEGACY.ROW":
+    case "COLUMN":
+    case "LEGACY.COLUMN": {
       if (args.length > 1) return { status: "ERROR", errorCode: "#VALUE!" };
+      const isRow = fn === "ROW" || fn === "LEGACY.ROW";
+      if ((fn === "LEGACY.ROW" || fn === "LEGACY.COLUMN") && args.length === 1 && args[0]!.kind === "empty_arg") {
+        return { status: "ERROR", errorCode: "#VALUE!" };
+      }
       if (args.length === 0 || args[0]!.kind === "empty_arg") {
-        return { status: "OK", value: fn === "ROW" ? (ctx.currentRow ?? 1) : (ctx.currentCol ?? 1) };
+        return { status: "OK", value: isRow ? (ctx.currentRow ?? 1) : (ctx.currentCol ?? 1) };
       }
       const refNode = resolveAstToRefNode(args[0]!, ctx);
-      if (!refNode) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (!refNode) {
+        // RT78-18: Propagate underlying error (#DIV/0!, #REF!) from error expressions instead of masking as #VALUE!
+        const ev = evaluateAst(args[0]!, ctx);
+        if (ev.status !== "OK") return ev;
+        return { status: "ERROR", errorCode: "#VALUE!" };
+      }
       if (refNode.kind === "ref") {
-        return { status: "OK", value: fn === "ROW" ? refNode.ref.row : refNode.ref.col };
+        return { status: "OK", value: isRow ? refNode.ref.row : refNode.ref.col };
       }
       return {
         status: "OK",
-        value:
-          fn === "ROW"
-            ? Math.min(refNode.start.row, refNode.end.row)
-            : Math.min(refNode.start.col, refNode.end.col),
+        value: isRow ? Math.min(refNode.start.row, refNode.end.row) : Math.min(refNode.start.col, refNode.end.col),
       };
     }
     case "ROWS":
@@ -10236,7 +10342,12 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     case "COUNTBLANK": {
       if (args.length !== 1) return { status: "ERROR", errorCode: "#VALUE!" };
       const refNode = resolveAstToRefNode(args[0]!, ctx);
-      if (!refNode) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (!refNode) {
+        // RT78-18: Propagate underlying error (#DIV/0!, #REF!) from error expressions instead of masking as #VALUE!
+        const ev = evaluateAst(args[0]!, ctx);
+        if (ev.status !== "OK") return ev;
+        return { status: "ERROR", errorCode: "#VALUE!" };
+      }
       if (refNode.kind === "ref") {
         const sh = refNode.ref.sheet ?? ctx.currentSheet;
         const r = ctx.getCellValue(sh, refNode.ref.col, refNode.ref.row);
@@ -10455,16 +10566,31 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       const dv = parseExcelDateValueString(r0.value);
       return dv === null ? { status: "ERROR", errorCode: "#VALUE!" } : { status: "OK", value: dv };
     }
-    case "LOOKUP": {
+    case "LOOKUP":
+    case "LEGACY.LOOKUP": {
       if (args.length < 2 || args.length > 3) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (fn === "LEGACY.LOOKUP" && args.some((a) => a.kind === "empty_arg")) return { status: "ERROR", errorCode: "#VALUE!" };
       const lvRes = evaluateAst(args[0]!, ctx);
       if (lvRes.status !== "OK") return lvRes;
       // RT21-10: Coerce blank cell ref lookup_value (null) to 0 (matches Excel/Calc!)
       const lv: EvalScalar = lvRes.value === null || lvRes.value === undefined ? 0 : lvRes.value;
-      const vecNode = resolveAstToRefNode(args[1]!, ctx);
-      if (!vecNode) return { status: "ERROR", errorCode: "#VALUE!" };
-      // RT21-10: Lazy matrix read so errors in unmatched result cells or unused inner columns NEVER fail LOOKUP!
-      const vecMat = readRefOrRangeMatrix2DLazy(vecNode, ctx);
+      const readLookupGrid = (
+        arg: ExprNode,
+      ): { status: "OK"; rows: number; cols: number; grid: LazyCell[][] } | { status: "ERROR" | "UNSUPPORTED"; errorCode?: string; reason?: string } => {
+        const refN = resolveAstToRefNode(arg, ctx);
+        if (refN) return readRefOrRangeMatrix2DLazy(refN, ctx);
+        // RT78-16: Support array literals & dynamic arrays (VSTACK/HSTACK/SEQUENCE) inside LOOKUP / LEGACY.LOOKUP!
+        const mat = getRangeMatrix(arg, ctx, { allowErrors: true });
+        if (mat.status !== "OK") return { status: mat.status, errorCode: mat.errorCode, reason: mat.reason };
+        const grid: LazyCell[][] = mat.matrix.map((row, r) =>
+          row.map((val, c) => {
+            const err = mat.matrixErrors?.[`${r},${c}`];
+            return err ? { status: "ERROR" as const, errorCode: err } : { status: "OK" as const, value: val ?? null };
+          }),
+        );
+        return { status: "OK", rows: grid.length, cols: grid[0]?.length ?? 0, grid };
+      };
+      const vecMat = readLookupGrid(args[1]!);
       if (vecMat.status !== "OK") return vecMat;
 
       let lookupArr: LazyCell[];
@@ -10482,9 +10608,7 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
         // RT21-10: Vector form requires 1D lookup_vector & 1D result_vector (reject 2D ranges with #N/A!)
         if (vecMat.rows > 1 && vecMat.cols > 1) return { status: "ERROR", errorCode: "#N/A" };
         lookupArr = vecMat.rows === 1 ? vecMat.grid[0]! : vecMat.grid.map((row) => row[0]!);
-        const resNode = resolveAstToRefNode(args[2]!, ctx);
-        if (!resNode) return { status: "ERROR", errorCode: "#VALUE!" };
-        const resMat = readRefOrRangeMatrix2DLazy(resNode, ctx);
+        const resMat = readLookupGrid(args[2]!);
         if (resMat.status !== "OK") return resMat;
         if (resMat.rows > 1 && resMat.cols > 1) return { status: "ERROR", errorCode: "#N/A" };
         resultArr = resMat.rows === 1 ? resMat.grid[0]! : resMat.grid.map((row) => row[0]!);
@@ -11060,8 +11184,10 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     // --- v3.3.0: +25 Landmark Institutional Excel Functions (383 -> 408 Functions — SMASHED 400+!) ---
     // OFFSET, INDIRECT, MMULT, MINVERSE, TRANSPOSE, MUNIT, TREND, GROWTH, LINEST, LOGEST, FREQUENCY,
     // ODDFPRICE, ODDFYIELD, XMATCH, FILTER, UNIQUE, SORT, CELL, LENB, LEFTB, RIGHTB, MIDB, FINDB, SEARCHB, REPLACEB!
-    case "OFFSET": {
-      const refRes = resolveOffsetRefNode(args, ctx);
+    case "OFFSET":
+    case "LEGACY.OFFSET": {
+      if (fn === "LEGACY.OFFSET" && args.some((a) => a.kind === "empty_arg")) return { status: "ERROR", errorCode: "#VALUE!" };
+      const refRes = resolveOffsetRefNode(args, ctx, fn === "LEGACY.OFFSET");
       if (refRes.status !== "OK") return refRes;
       const targetRef = refRes.refNode!;
       if (targetRef.kind === "ref") {
@@ -11089,7 +11215,9 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       }
       return { status: "OK", value: mat[0]?.[0] ?? null, matrix: mat, refNode: targetRef };
     }
-    case "INDIRECT": {
+    case "INDIRECT":
+    case "LEGACY.INDIRECT": {
+      if (fn === "LEGACY.INDIRECT" && args.some((a) => a.kind === "empty_arg")) return { status: "ERROR", errorCode: "#VALUE!" };
       const refRes = resolveIndirectRefNode(args, ctx);
       if (refRes.status !== "OK") return refRes;
       const parsedRef = refRes.refNode!;
@@ -15780,13 +15908,85 @@ function resolveAstToRefNode(
       }
     }
   }
-  if (node.kind === "call" && node.fn === "OFFSET") {
-    const r = resolveOffsetRefNode(node.args, { ...ctx, _refDepth: curDepth + 1 });
+  if (node.kind === "call" && (node.fn === "OFFSET" || node.fn === "LEGACY.OFFSET")) {
+    if (node.fn === "LEGACY.OFFSET" && node.args.some((a) => a.kind === "empty_arg")) return null;
+    const r = resolveOffsetRefNode(node.args, { ...ctx, _refDepth: curDepth + 1 }, node.fn === "LEGACY.OFFSET");
     return r.status === "OK" && r.refNode ? r.refNode : null;
   }
-  if (node.kind === "call" && node.fn === "INDIRECT") {
+  if (node.kind === "call" && (node.fn === "INDIRECT" || node.fn === "LEGACY.INDIRECT")) {
+    if (node.fn === "LEGACY.INDIRECT" && node.args.some((a) => a.kind === "empty_arg")) return null;
     const r = resolveIndirectRefNode(node.args, { ...ctx, _refDepth: curDepth + 1 });
     return r.status === "OK" && r.refNode ? r.refNode : null;
+  }
+  // RT78-18: Resolve INDEX, CHOOSE & IF reference returns so ROW(INDEX(...)) and OFFSET(INDEX(...),1,0) work!
+  if (node.kind === "call" && (node.fn === "INDEX" || node.fn === "LEGACY.INDEX") && node.args.length >= 2 && node.args.length <= 3) {
+    const childCtx: EvalContext = { ...ctx, _refDepth: curDepth + 1 };
+    const baseRef = resolveAstToRefNode(node.args[0]!, childCtx, curDepth + 1);
+    if (!baseRef) return null;
+    const rRes = evaluateAst(node.args[1]!, childCtx);
+    if (rRes.status !== "OK") return null;
+    if (node.fn === "LEGACY.INDEX" && typeof rRes.value === "boolean") return null;
+    const rIdx = Math.trunc(toArithNum(rRes.value));
+    if (Number.isNaN(rIdx) || rIdx < 0) return null;
+    const baseSh = baseRef.kind === "ref" ? baseRef.ref.sheet : baseRef.start.sheet;
+    const r1 = baseRef.kind === "ref" ? baseRef.ref.row : Math.min(baseRef.start.row, baseRef.end.row);
+    const r2 = baseRef.kind === "ref" ? baseRef.ref.row : Math.max(baseRef.start.row, baseRef.end.row);
+    const c1 = baseRef.kind === "ref" ? baseRef.ref.col : Math.min(baseRef.start.col, baseRef.end.col);
+    const c2 = baseRef.kind === "ref" ? baseRef.ref.col : Math.max(baseRef.start.col, baseRef.end.col);
+    const nRows = r2 - r1 + 1;
+    const nCols = c2 - c1 + 1;
+    let cIdx = 1;
+    if (node.args[2] && node.args[2].kind !== "empty_arg") {
+      const cRes = evaluateAst(node.args[2]!, childCtx);
+      if (cRes.status !== "OK") return null;
+      if (node.fn === "LEGACY.INDEX" && typeof cRes.value === "boolean") return null;
+      cIdx = Math.trunc(toArithNum(cRes.value));
+      if (Number.isNaN(cIdx) || cIdx < 0) return null;
+    } else if (nRows === 1 && nCols > 1) {
+      if (rIdx === 0) return baseRef;
+      if (rIdx > nCols) return null;
+      return { kind: "ref", ref: { sheet: baseSh, col: c1 + rIdx - 1, row: r1, colAbs: false, rowAbs: false } };
+    } else if (nRows > 1 && nCols > 1) {
+      return rIdx === 0 ? baseRef : null;
+    }
+    if (rIdx === 0 && cIdx === 0) return baseRef;
+    if (rIdx === 0) {
+      if (cIdx < 1 || cIdx > nCols) return null;
+      return {
+        kind: "range",
+        start: { sheet: baseSh, col: c1 + cIdx - 1, row: r1, colAbs: false, rowAbs: false },
+        end: { sheet: baseSh, col: c1 + cIdx - 1, row: r2, colAbs: false, rowAbs: false },
+      };
+    }
+    if (cIdx === 0) {
+      if (rIdx < 1 || rIdx > nRows) return null;
+      return {
+        kind: "range",
+        start: { sheet: baseSh, col: c1, row: r1 + rIdx - 1, colAbs: false, rowAbs: false },
+        end: { sheet: baseSh, col: c2, row: r1 + rIdx - 1, colAbs: false, rowAbs: false },
+      };
+    }
+    if (rIdx > nRows || cIdx > nCols) return null;
+    return { kind: "ref", ref: { sheet: baseSh, col: c1 + cIdx - 1, row: r1 + rIdx - 1, colAbs: false, rowAbs: false } };
+  }
+  if (node.kind === "call" && (node.fn === "CHOOSE" || node.fn === "LEGACY.CHOOSE") && node.args.length >= 2) {
+    const childCtx: EvalContext = { ...ctx, _refDepth: curDepth + 1 };
+    const idxRes = evaluateAst(node.args[0]!, childCtx);
+    if (idxRes.status !== "OK") return null;
+    if (node.fn === "LEGACY.CHOOSE" && typeof idxRes.value === "boolean") return null;
+    const n = Math.trunc(toArithNum(idxRes.value));
+    if (!Number.isFinite(n) || n < 1 || n >= node.args.length) return null;
+    return resolveAstToRefNode(node.args[n]!, childCtx, curDepth + 1);
+  }
+  if (node.kind === "call" && (node.fn === "IF" || node.fn === "LEGACY.IF") && node.args.length >= 2 && node.args.length <= 3) {
+    const childCtx: EvalContext = { ...ctx, _refDepth: curDepth + 1 };
+    const condRes = evaluateAst(node.args[0]!, childCtx);
+    if (condRes.status !== "OK") return null;
+    const v = condRes.value;
+    const truthy = typeof v === "boolean" ? v : typeof v === "number" ? v !== 0 : v === null ? false : null;
+    if (truthy === null) return null;
+    const branch = truthy ? node.args[1]! : node.args[2];
+    return branch ? resolveAstToRefNode(branch, childCtx, curDepth + 1) : null;
   }
   return null;
 }
@@ -15794,6 +15994,7 @@ function resolveAstToRefNode(
 function resolveOffsetRefNode(
   args: ExprNode[],
   ctx: EvalContext,
+  rejectBooleans = false,
 ): {
   status: "OK" | "UNSUPPORTED" | "ERROR";
   refNode?: Extract<ExprNode, { kind: "ref" | "range" }>;
@@ -15809,6 +16010,10 @@ function resolveOffsetRefNode(
   if (rOffRes.status !== "OK") return rOffRes;
   const cOffRes = evaluateAst(args[2]!, childCtx);
   if (cOffRes.status !== "OK") return cOffRes;
+  // RT78-17: Enforce consistent boolean rejection in LEGACY.OFFSET!
+  if (rejectBooleans && (typeof rOffRes.value === "boolean" || typeof cOffRes.value === "boolean")) {
+    return { status: "ERROR", errorCode: "#VALUE!" };
+  }
   const rOff = toArithNum(rOffRes.value);
   const cOff = toArithNum(cOffRes.value);
   if (Number.isNaN(rOff) || Number.isNaN(cOff) || !Number.isFinite(rOff) || !Number.isFinite(cOff)) {
@@ -15824,6 +16029,7 @@ function resolveOffsetRefNode(
   if (args[3] && args[3].kind !== "empty_arg") {
     const hRes = evaluateAst(args[3]!, childCtx);
     if (hRes.status !== "OK") return hRes;
+    if (rejectBooleans && typeof hRes.value === "boolean") return { status: "ERROR", errorCode: "#VALUE!" };
     const hn = toArithNum(hRes.value);
     if (Number.isNaN(hn) || !Number.isFinite(hn)) return { status: "ERROR", errorCode: "#VALUE!" };
     height = Math.trunc(hn);
@@ -15831,6 +16037,7 @@ function resolveOffsetRefNode(
   if (args[4] && args[4].kind !== "empty_arg") {
     const wRes = evaluateAst(args[4]!, childCtx);
     if (wRes.status !== "OK") return wRes;
+    if (rejectBooleans && typeof wRes.value === "boolean") return { status: "ERROR", errorCode: "#VALUE!" };
     const wn = toArithNum(wRes.value);
     if (Number.isNaN(wn) || !Number.isFinite(wn)) return { status: "ERROR", errorCode: "#VALUE!" };
     width = Math.trunc(wn);
@@ -15975,7 +16182,8 @@ function parseIndirectR1C1Ref(
   curCol: number,
 ): Extract<ExprNode, { kind: "ref" | "range" }> | null {
   const trimmed = raw.trim();
-  if (!trimmed || /\[\d+\]/.test(trimmed)) return null;
+  // RT78-02: Allow positive/zero relative R1C1 offsets (`R[1]C1`, `R[0]C[2]`) while still rejecting external workbook prefixes (`[1]Sheet!R1C1`)!
+  if (!trimmed || /^(?:'?\[\d+\]|\[[^\]]+\.xls)/i.test(trimmed)) return null;
   const colonIdx = trimmed.indexOf(":");
   if (colonIdx >= 0) {
     const s = parseSingleR1C1(trimmed.slice(0, colonIdx), curRow, curCol);
@@ -18692,6 +18900,7 @@ function isAstReferenceExpr(node: ExprNode, ctx: EvalContext, depth = 0): boolea
     if ((node.fn === "CHOOSE" || node.fn === "LEGACY.CHOOSE") && node.args.length >= 2) {
       const idxRes = evaluateAst(node.args[0]!, ctx);
       if (idxRes.status !== "OK") return false;
+      if (node.fn === "LEGACY.CHOOSE" && typeof idxRes.value === "boolean") return false;
       const n = Math.trunc(toArithNum(idxRes.value));
       if (!Number.isFinite(n) || n < 1 || n >= node.args.length) return false;
       return isAstReferenceExpr(node.args[n]!, ctx, depth + 1);

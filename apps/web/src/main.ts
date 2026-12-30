@@ -109,6 +109,9 @@ import {
   formatCloudUnitMoney,
   buildConsumerLendingAuditMemoMarkdown,
   formatLendMoney,
+  buildDataCenterInfraAuditMemoMarkdown,
+  formatDcMoney,
+  formatDcUnitPrice,
   formatChemUnitMoney,
   buildSaasAuditMemoMarkdown,
   buildSignOffLedgerCsv,
@@ -195,6 +198,7 @@ import {
   runEdtechEduAudit,
   runCloudCyberAiAudit,
   runConsumerLendingAudit,
+  runDataCenterInfraAudit,
   runSaasCohortAudit,
   runThreeStatementModelAudit,
   runValuationAudit,
@@ -272,6 +276,7 @@ import {
   type EduAuditReport,
   type CloudAuditReport,
   type LendAuditReport,
+  type DcAuditReport,
   type ReviewerSignOff,
   type RoundingMode,
   type SaasCohortAuditReport,
@@ -351,6 +356,7 @@ import {
   exportEdtechEduAuditXlsx,
   exportCloudCyberAiAuditXlsx,
   exportConsumerLendingAuditXlsx,
+  exportDataCenterInfraAuditXlsx,
   exportSaasCohortAuditXlsx,
   exportSensitivityXlsx,
   exportSurgicalAuditedXlsx,
@@ -519,6 +525,7 @@ interface StudioState {
   edtechReport: EduAuditReport | null;
   cloudReport: CloudAuditReport | null;
   lendingReport: LendAuditReport | null;
+  dcReport: DcAuditReport | null;
   dealRoomReport: DealRoomDiligenceReport | null;
   activeExcelRiskKind: string | null;
   excelRiskCursor: number;
@@ -630,6 +637,7 @@ const state: StudioState = {
   edtechReport: null,
   cloudReport: null,
   lendingReport: null,
+  dcReport: null,
   dealRoomReport: null,
   activeExcelRiskKind: null,
   excelRiskCursor: 0,
@@ -2059,6 +2067,12 @@ function recomputeReportAndRender(): void {
     recomputeAndRenderLendingPanel();
   } else {
     state.lendingReport = null;
+  }
+  const dcPanel = document.getElementById("dc-panel");
+  if (dcPanel && !dcPanel.classList.contains("hidden")) {
+    recomputeAndRenderDcPanel();
+  } else {
+    state.dcReport = null;
   }
   const drPanel = document.getElementById("dealroom-panel");
   if (drPanel && !drPanel.classList.contains("hidden")) {
@@ -4852,6 +4866,7 @@ function wireEvents(): void {
   wireEdtechPanelEvents();
   wireCloudPanelEvents();
   wireLendingPanelEvents();
+  wireDcPanelEvents();
   wireDealRoomPanelEvents();
   wireManualSnipDrag();
 }
@@ -4925,6 +4940,7 @@ function resetSensitivityAndRiskUi(): void {
   state.edtechReport = null;
   state.cloudReport = null;
   state.lendingReport = null;
+  state.dcReport = null;
   state.dealRoomReport = null;
   lastSensWorkbookFileName = "";
   const sensPanel = document.getElementById("sensitivity-panel");
@@ -5632,6 +5648,26 @@ function resetSensitivityAndRiskUi(): void {
   if (lendingGrid) clearChildren(lendingGrid);
   const lendingTbody = document.getElementById("lending-checks-tbody");
   if (lendingTbody) clearChildren(lendingTbody);
+  document.getElementById("dc-panel")?.classList.add("hidden");
+  document.getElementById("open-dc-btn")?.setAttribute("aria-expanded", "false");
+  const dcSummary = document.getElementById("dc-summary");
+  if (dcSummary) dcSummary.textContent = "";
+  const dcExpBtn = document.getElementById("dc-export-xlsx-btn") as HTMLButtonElement | null;
+  if (dcExpBtn) dcExpBtn.disabled = true;
+  const dcCopyBtn = document.getElementById("dc-copy-md-btn") as HTMLButtonElement | null;
+  dcCopyGen++;
+  if (dcCopyTimer) {
+    clearTimeout(dcCopyTimer);
+    dcCopyTimer = null;
+  }
+  if (dcCopyBtn) {
+    dcCopyBtn.disabled = true;
+    dcCopyBtn.textContent = "Copy DC Memo";
+  }
+  const dcGrid = document.getElementById("dc-summary-grid");
+  if (dcGrid) clearChildren(dcGrid);
+  const dcTbody = document.getElementById("dc-checks-tbody");
+  if (dcTbody) clearChildren(dcTbody);
   const autoGrid = document.getElementById("auto-summary-grid");
   if (autoGrid) clearChildren(autoGrid);
   const autoTbody = document.getElementById("auto-checks-tbody");
@@ -21811,6 +21847,307 @@ function wireLendingPanelEvents(): void {
     } catch {
       if (gen === lendingCopyGen) {
         showErrorBanner("Clipboard write blocked by browser — download Lending .xlsx instead.");
+      }
+    }
+  });
+}
+
+function recomputeAndRenderDcPanel(): void {
+  if (!state.xlsxModel && !state.pdfModel) {
+    state.dcReport = null;
+    return;
+  }
+  const materiality = state.materialityMicro > 0n ? Number(state.materialityMicro) / 1_000_000 : undefined;
+  const report = runDataCenterInfraAudit(
+    { pdfModel: state.pdfModel ?? undefined, xlsxModel: state.xlsxModel ?? undefined },
+    { materiality },
+  );
+  state.dcReport = report;
+  renderDcPanel(report);
+}
+
+function renderDcPanel(report: DcAuditReport): void {
+  const summaryEl = document.getElementById("dc-summary");
+  const gridEl = document.getElementById("dc-summary-grid");
+  const tbody = document.getElementById("dc-checks-tbody");
+  const exportBtn = document.getElementById("dc-export-xlsx-btn") as HTMLButtonElement | null;
+  const copyBtn = document.getElementById("dc-copy-md-btn") as HTMLButtonElement | null;
+
+  const isIncomplete = report.overallStatus === "INCOMPLETE";
+  if (exportBtn) exportBtn.disabled = isIncomplete;
+  if (copyBtn) copyBtn.disabled = isIncomplete;
+
+  const m = report.metrics;
+  const mCcy = m.latestCurrency ?? report.currency;
+  const revCcy = m.latestTotalDcRevCurrency ?? mCcy;
+  const mrrCcy = m.latestMrrPerKwCurrency ?? mCcy;
+  const affoCcy = m.latestAffoPerShareCurrency ?? mCcy;
+  if (summaryEl) {
+    const tags: string[] = [`${report.overallStatus} (${report.passCount} Pass · ${report.warningCount} Warn · ${report.failCount} Fail)`];
+    if (m.latestEndOpMw !== undefined) tags.push(`${m.latestEndOpMw.toFixed(0)} MW`);
+    if (m.latestUtilizationPct !== undefined) tags.push(`Util ${(m.latestUtilizationPct * 100).toFixed(1)}%`);
+    if (m.latestPue !== undefined) tags.push(`PUE ${m.latestPue.toFixed(2)}`);
+    if (m.latestNoiMarginPct !== undefined) tags.push(`NOI ${(m.latestNoiMarginPct * 100).toFixed(1)}%`);
+    summaryEl.textContent = tags.join(" · ");
+  }
+
+  const fmtVal = (v: number | string, u: DcAuditReport["checks"][number]["unit"], ccy: string): string => {
+    if (typeof v !== "number") return String(v);
+    if (u === "PERCENT") return `${(v * 100).toFixed(2)}%`;
+    if (u === "MULTIPLE") return `${v.toFixed(2)}x`;
+    if (u === "POWER_MW") return `${v.toFixed(1)} MW`;
+    if (u === "POWER_MWH") return `${v.toFixed(1)} MWh`;
+    if (u === "UNIT_PRICE") return formatDcUnitPrice(v, ccy);
+    if (u === "RATIO") return v.toFixed(2);
+    return formatDcMoney(v, ccy);
+  };
+
+  if (gridEl) {
+    clearChildren(gridEl);
+    interface Card {
+      name: string;
+      status: "PASS" | "BREACH" | "AMBIGUOUS_ROUNDING";
+      badge: string;
+      lines: string[];
+    }
+    const cards: Card[] = [];
+
+    const isCapErr = (k: string) => /^DC_ERR_(?:BEG_OP_MW|NEW_DELIVERED_MW|DECOMM_MW|END_OP_MW|BILLED_IT_LOAD|UTILIZATION_PCT|MRR_PER_KW|COLO_REV|INTERCONNECT_REV|POWER_MANAGED_REV|TOTAL_DC_REV|INTERCONNECT_MIX_PCT)$/.test(k);
+    const isPueErr = (k: string) => /^DC_ERR_(?:TOTAL_FACILITY_POWER|IT_LOAD_POWER|PUE|POWER_EXPENSE|POWER_COST_PCT|SITE_OPEX|DC_NOI|NOI_MARGIN_PCT)$/.test(k);
+    const isCapCcy = (c: DcAuditReport["checks"][number]) =>
+      c.accountKey === "DC_CURRENCY_MISMATCH" && /\b(?:Colocation|Total Data Center Revenue|Interconnection)\b/i.test(c.label);
+    const isPueCcy = (c: DcAuditReport["checks"][number]) =>
+      c.accountKey === "DC_CURRENCY_MISMATCH" && /\b(?:Power Cost|NOI)\b/i.test(c.label);
+
+    const capChecks = report.checks.filter(
+      (c) =>
+        [
+          "DC_COLO_REV_PROOF",
+          "DC_REV_MIX_PROOF",
+          "DC_INTERCONNECT_PCT_PROOF",
+          "DC_MW_ROLLFORWARD_PROOF",
+          "DC_MW_CARRYFORWARD_PROOF",
+          "DC_UTILIZATION_PROOF",
+          "DC_WATCH_LOW_UTILIZATION",
+          "DC_BEG_MW_DOMAIN_ERR",
+          "DC_DELIV_MW_DOMAIN_ERR",
+          "DC_END_MW_DOMAIN_ERR",
+          "DC_BILLED_MW_DOMAIN_ERR",
+          "DC_BILLED_EXCEEDS_CAP_ERR",
+          "DC_UTIL_DOMAIN_ERR",
+          "DC_MRR_DOMAIN_ERR",
+          "DC_COLO_REV_DOMAIN_ERR",
+          "DC_IC_REV_DOMAIN_ERR",
+          "DC_TOTAL_REV_DOMAIN_ERR",
+          "DC_IC_MIX_DOMAIN_ERR",
+        ].includes(c.accountKey) ||
+        isCapErr(c.accountKey) ||
+        isCapCcy(c),
+    );
+    if (capChecks.length > 0 || m.latestEndOpMw !== undefined || m.latestTotalDcRev !== undefined) {
+      const hasFail = capChecks.some((c) => c.status === "FAIL");
+      const hasWarn = !hasFail && capChecks.some((c) => c.status === "WARNING");
+      cards.push({
+        name: "Capacity, Colocation & Interconnection",
+        status: hasFail ? "BREACH" : hasWarn ? "AMBIGUOUS_ROUNDING" : "PASS",
+        badge: hasFail ? "BREAK" : hasWarn ? "REVIEW" : "TIED",
+        lines: [
+          `Op IT Load / Util: ${m.latestEndOpMw !== undefined ? `${m.latestEndOpMw.toFixed(1)} MW` : "—"} / ${m.latestUtilizationPct !== undefined ? `${(m.latestUtilizationPct * 100).toFixed(1)}%` : "—"}`,
+          `MRR/kW / Interconnect Mix: ${m.latestMrrPerKw !== undefined ? `${formatDcUnitPrice(m.latestMrrPerKw, mrrCcy)}/kW` : "—"} / ${m.latestInterconnectMixPct !== undefined ? `${(m.latestInterconnectMixPct * 100).toFixed(1)}%` : "—"}`,
+        ],
+      });
+    }
+
+    const pueChecks = report.checks.filter(
+      (c) =>
+        [
+          "DC_PUE_PROOF",
+          "DC_PUE_PHYSICS_ERR",
+          "DC_PUE_UNIT_MISMATCH",
+          "DC_POWER_COST_PCT_PROOF",
+          "DC_NOI_BRIDGE_PROOF",
+          "DC_NOI_MARGIN_PROOF",
+          "DC_WATCH_HIGH_PUE",
+          "DC_WATCH_HIGH_POWER_COST",
+          "DC_WATCH_THIN_NOI_MARGIN",
+          "DC_FAC_PWR_DOMAIN_ERR",
+          "DC_IT_PWR_DOMAIN_ERR",
+          "DC_PUE_DOMAIN_ERR",
+          "DC_PWR_PCT_DOMAIN_ERR",
+          "DC_NOI_MARGIN_DOMAIN_ERR",
+        ].includes(c.accountKey) ||
+        isPueErr(c.accountKey) ||
+        isPueCcy(c),
+    );
+    if (pueChecks.length > 0 || m.latestPue !== undefined || m.latestNoiMarginPct !== undefined) {
+      const hasFail = pueChecks.some((c) => c.status === "FAIL");
+      const hasWarn = !hasFail && pueChecks.some((c) => c.status === "WARNING");
+      cards.push({
+        name: "PUE, Power Cost & Site NOI",
+        status: hasFail ? "BREACH" : hasWarn ? "AMBIGUOUS_ROUNDING" : "PASS",
+        badge: hasFail ? "BREAK" : hasWarn ? "REVIEW" : "TIED",
+        lines: [
+          `Fleet PUE / Power Cost %: ${m.latestPue !== undefined ? m.latestPue.toFixed(2) : "—"} / ${m.latestPowerCostPct !== undefined ? `${(m.latestPowerCostPct * 100).toFixed(1)}%` : "—"}`,
+          `DC NOI Margin / Total Rev: ${m.latestNoiMarginPct !== undefined ? `${(m.latestNoiMarginPct * 100).toFixed(1)}%` : "—"} / ${m.latestTotalDcRev !== undefined ? formatDcMoney(m.latestTotalDcRev, revCcy) : "—"}`,
+        ],
+      });
+    }
+
+    const finChecks = report.checks.filter(
+      (c) =>
+        [
+          "DC_DEV_YOC_PROOF",
+          "DC_AFFO_PS_PROOF",
+          "DC_NET_LEVERAGE_PROOF",
+          "DC_WATCH_HIGH_LEVERAGE",
+          "DC_DEV_CAPEX_DOMAIN_ERR",
+          "DC_DEV_YOC_DOMAIN_ERR",
+          "DC_SHARES_DOMAIN_ERR",
+          "DC_EBITDA_DOMAIN_ERR",
+        ].includes(c.accountKey) ||
+        (c.accountKey === "DC_CURRENCY_MISMATCH" && !isCapCcy(c) && !isPueCcy(c)) ||
+        (c.accountKey.startsWith("DC_ERR_") && !isCapErr(c.accountKey) && !isPueErr(c.accountKey)),
+    );
+    if (finChecks.length > 0 || m.latestDevYocPct !== undefined || m.latestAffoPerShare !== undefined || m.latestNetLeverage !== undefined) {
+      const hasFail = finChecks.some((c) => c.status === "FAIL");
+      const hasWarn = !hasFail && finChecks.some((c) => c.status === "WARNING");
+      cards.push({
+        name: "Dev Yield, AFFO/Sh & Leverage",
+        status: hasFail ? "BREACH" : hasWarn ? "AMBIGUOUS_ROUNDING" : "PASS",
+        badge: hasFail ? "BREAK" : hasWarn ? "REVIEW" : "TIED",
+        lines: [
+          `Dev Yield on Cost / AFFO/Sh: ${m.latestDevYocPct !== undefined ? `${(m.latestDevYocPct * 100).toFixed(2)}%` : "—"} / ${m.latestAffoPerShare !== undefined ? formatDcUnitPrice(m.latestAffoPerShare, affoCcy) : "—"}`,
+          `Net Debt / EBITDA: ${m.latestNetLeverage !== undefined ? `${m.latestNetLeverage.toFixed(2)}x` : "—"}`,
+        ],
+      });
+    }
+
+    if (cards.length === 0) {
+      const emptyCard = el("div", "covenant-card");
+      emptyCard.appendChild(el("div", "covenant-title", "No Data Center, Colocation or Digital Infrastructure Schedule Detected"));
+      emptyCard.appendChild(
+        el(
+          "div",
+          "covenant-detail",
+          "Upload a workbook with Critical IT Load (MW/kW), $/kW-mo MRR, Colocation/Interconnection Revenue, PUE, Data Center NOI, Development Yield on Cost, AFFO/Share or Net Leverage.",
+        ),
+      );
+      gridEl.appendChild(emptyCard);
+    } else {
+      for (const card of cards) {
+        const div = el("div", `covenant-card covenant-${card.status}`);
+        const head = el("div", "covenant-head");
+        head.appendChild(el("span", "covenant-title", card.name));
+        head.appendChild(el("span", `covenant-badge covenant-badge-${card.status}`, card.badge));
+        div.appendChild(head);
+        for (const ln of card.lines) div.appendChild(el("div", "covenant-detail mono-sm", ln));
+        gridEl.appendChild(div);
+      }
+    }
+  }
+
+  if (tbody) {
+    clearChildren(tbody);
+    for (const c of report.checks) {
+      const tr = document.createElement("tr");
+      tr.appendChild(el("td", "mono-sm", c.id));
+      const titleTd = document.createElement("td");
+      titleTd.appendChild(el("div", "finding-title", c.label));
+      titleTd.appendChild(el("div", "finding-sub", c.detail));
+      tr.appendChild(titleTd);
+      tr.appendChild(el("td", "mono-sm", fmtVal(c.expected, c.unit, c.currency)));
+      tr.appendChild(el("td", "mono-sm", fmtVal(c.actual, c.unit, c.currency)));
+      const refsTd = el("td", "mono-sm");
+      if (c.refs.length === 0) {
+        refsTd.textContent = "—";
+      } else {
+        for (const ref of c.refs) {
+          const btn = el("button", "cell-jump-btn mono-sm", `${ref.sheet}!${ref.address}`);
+          btn.type = "button";
+          btn.addEventListener("click", () => {
+            jumpToWorkbookCell(ref.sheet, ref.address);
+          });
+          refsTd.appendChild(btn);
+        }
+      }
+      tr.appendChild(refsTd);
+      const pillTd = document.createElement("td");
+      const sevCls =
+        c.status === "FAIL" ? "sev-pill sev-pill-RED" : c.status === "WARNING" ? "sev-pill sev-pill-AMBER" : "sev-pill sev-pill-GREEN";
+      pillTd.appendChild(el("span", sevCls, c.status));
+      tr.appendChild(pillTd);
+      tbody.appendChild(tr);
+    }
+  }
+}
+
+let dcCopyTimer: ReturnType<typeof setTimeout> | null = null;
+let dcCopyGen = 0;
+
+function wireDcPanelEvents(): void {
+  const openBtn = document.getElementById("open-dc-btn");
+  const closeBtn = document.getElementById("close-dc-btn");
+  const panel = document.getElementById("dc-panel");
+  const exportXlsxBtn = document.getElementById("dc-export-xlsx-btn");
+  const copyMdBtn = document.getElementById("dc-copy-md-btn");
+
+  const closeDcPanel = () => {
+    dcCopyGen++;
+    panel?.classList.add("hidden");
+    openBtn?.setAttribute("aria-expanded", "false");
+    if (dcCopyTimer) {
+      clearTimeout(dcCopyTimer);
+      dcCopyTimer = null;
+      if (copyMdBtn) copyMdBtn.textContent = "Copy DC Memo";
+    }
+  };
+  openBtn?.addEventListener("click", () => {
+    if (!panel || (!state.pdfModel && !state.xlsxModel)) return;
+    if (!panel.classList.contains("hidden")) {
+      closeDcPanel();
+      return;
+    }
+    panel.classList.remove("hidden");
+    openBtn.setAttribute("aria-expanded", "true");
+    recomputeAndRenderDcPanel();
+    panel.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  });
+  closeBtn?.addEventListener("click", closeDcPanel);
+  exportXlsxBtn?.addEventListener("click", () => {
+    if (!state.dcReport) recomputeAndRenderDcPanel();
+    if (!state.dcReport || state.dcReport.overallStatus === "INCOMPLETE") return;
+    try {
+      const bytes = exportDataCenterInfraAuditXlsx(state.dcReport, state.engagement);
+      const base = state.dcReport.sourceName.replace(/[^A-Za-z0-9._-]+/g, "_").slice(0, 48);
+      triggerDownload(
+        bytes,
+        `Crossfoot_DataCenter_${base}.xlsx`,
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      );
+    } catch (err) {
+      showErrorBanner(`Data Center .xlsx export failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  });
+  copyMdBtn?.addEventListener("click", async () => {
+    if (!state.dcReport) recomputeAndRenderDcPanel();
+    if (!state.dcReport || state.dcReport.overallStatus === "INCOMPLETE") return;
+    const gen = ++dcCopyGen;
+    const md = buildDataCenterInfraAuditMemoMarkdown(state.dcReport, state.engagement)
+      .replace(/\r\n?/g, "\n")
+      .replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, "?");
+    try {
+      await navigator.clipboard.writeText(md);
+      if (gen !== dcCopyGen || panel?.classList.contains("hidden")) return;
+      copyMdBtn.textContent = "Copied Memo ✓";
+      if (dcCopyTimer) clearTimeout(dcCopyTimer);
+      dcCopyTimer = setTimeout(() => {
+        if (gen !== dcCopyGen) return;
+        copyMdBtn.textContent = "Copy DC Memo";
+        dcCopyTimer = null;
+      }, 2000);
+    } catch {
+      if (gen === dcCopyGen) {
+        showErrorBanner("Clipboard write blocked by browser — download Data Center .xlsx instead.");
       }
     }
   });

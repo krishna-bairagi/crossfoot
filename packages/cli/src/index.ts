@@ -91,6 +91,7 @@ import {
   buildEdtechEduAuditMemoMarkdown,
   buildCloudCyberAiAuditMemoMarkdown,
   buildConsumerLendingAuditMemoMarkdown,
+  buildDataCenterInfraAuditMemoMarkdown,
   buildSaasAuditMemoMarkdown,
   buildSignOffLedgerCsv,
   buildValuationMemoMarkdown,
@@ -168,6 +169,7 @@ import {
   runEdtechEduAudit,
   runCloudCyberAiAudit,
   runConsumerLendingAudit,
+  runDataCenterInfraAudit,
   runSaasCohortAudit,
   runThreeStatementModelAudit,
   runValuationAudit,
@@ -245,6 +247,7 @@ import {
   exportEdtechEduAuditXlsx,
   exportCloudCyberAiAuditXlsx,
   exportConsumerLendingAuditXlsx,
+  exportDataCenterInfraAuditXlsx,
   exportSaasCohortAuditXlsx,
   exportSensitivityXlsx,
   exportSurgicalAuditedXlsx,
@@ -728,6 +731,10 @@ Usage:
     [--materiality <$>] [--currency <ISO>] [--client <name>] [--period <label>] [--prepared-by <init>] [--reviewer <init>]
     [--out-xlsx <lending.xlsx>] [--out-memo <lending.md>] [--json] [--fail-on-red]
 
+  crossfoot datacenter <model.xlsx|csv|tsv>
+    [--materiality <$>] [--currency <ISO>] [--client <name>] [--period <label>] [--prepared-by <init>] [--reviewer <init>]
+    [--out-xlsx <datacenter.xlsx>] [--out-memo <datacenter.md>] [--json] [--fail-on-red]
+
   crossfoot diligence <filing.pdf|ixbrl.htm|model.xlsx|csv> [companion.xlsx|pdf]
     [--period <label>] [--prior-period <label>] [--current-period <label>] [--materiality <$>]
     [--local-currency <EUR>] [--reporting-currency <USD>] [--fx-rates <json>]
@@ -1171,7 +1178,7 @@ export async function runCli(argv: string[]): Promise<number> {
 
   const matStr = String(flags.get("materiality") ?? "0");
   // RT23-19: Commands with decimal dollar materiality (`debt`, `captable`, `saas`, `fx`, `valuation`, `diligence`) validate materiality directly!
-  const DECIMAL_MAT_CMDS = new Set(["lending", "cloud", "edtech", "waste", "consulting", "entertainment", "marketplace", "chem", "wealth", "industrial", "agricpg", "healthcare", "media", "payments", "logistics", "defense", "auto", "semi", "pharma", "utility", "retail", "telecom", "airline", "bank", "reit", "extractive", "fundnav", "insurance", "saleleaseback", "securities", "govgrants", "securitize", "swcap", "capint", "convertible", "discops", "bondamort", "fairvalue", "equity", "cashflow", "consolidate", "provisions", "segment", "hedge", "goodwill", "pension", "cecl", "inventory", "ppe", "sbc", "tax", "revrec", "lease", "merger", "debt", "captable", "saas", "fx", "valuation", "diligence"]);
+  const DECIMAL_MAT_CMDS = new Set(["datacenter", "lending", "cloud", "edtech", "waste", "consulting", "entertainment", "marketplace", "chem", "wealth", "industrial", "agricpg", "healthcare", "media", "payments", "logistics", "defense", "auto", "semi", "pharma", "utility", "retail", "telecom", "airline", "bank", "reit", "extractive", "fundnav", "insurance", "saleleaseback", "securities", "govgrants", "securitize", "swcap", "capint", "convertible", "discops", "bondamort", "fairvalue", "equity", "cashflow", "consolidate", "provisions", "segment", "hedge", "goodwill", "pension", "cecl", "inventory", "ppe", "sbc", "tax", "revrec", "lease", "merger", "debt", "captable", "saas", "fx", "valuation", "diligence"]);
   let materialityMicro = 0n;
   if (!DECIMAL_MAT_CMDS.has(cmd ?? "")) {
     if (!/^\d+$/.test(matStr)) {
@@ -8707,6 +8714,135 @@ export async function runCli(argv: string[]): Promise<number> {
       console.log(safeMd);
     }
     return flags.get("fail-on-red") && (lendReport.failCount > 0 || lendReport.overallStatus === "INCOMPLETE") ? 2 : 0;
+  }
+
+  if (cmd === "datacenter") {
+    const ALLOWED_DC_FLAGS = new Set([
+      "materiality",
+      "currency",
+      "client",
+      "period",
+      "prepared-by",
+      "reviewer",
+      "out-xlsx",
+      "out-memo",
+      "json",
+      "fail-on-red",
+    ]);
+    for (const fk of flags.keys()) {
+      if (!ALLOWED_DC_FLAGS.has(fk)) {
+        const safeFk = fk.replace(/[\x00-\x1f\x7f-\x9f]/g, "?");
+        console.error(`Unsupported flag '--${safeFk}' for 'crossfoot datacenter'.`);
+        return 1;
+      }
+    }
+    const targetPath = positionals[0];
+    if (!targetPath || positionals.length > 1) {
+      console.error(
+        "Usage: crossfoot datacenter <model.xlsx|csv|tsv> [--materiality <$>] [--currency <ISO>] [--client <name>] [--period <label>] [--prepared-by <init>] [--reviewer <init>] [--out-xlsx <path>] [--out-memo <path>] [--json] [--fail-on-red]",
+      );
+      return 1;
+    }
+    let dcMat: number | undefined;
+    if (flags.has("materiality")) {
+      const mRaw = String(flags.get("materiality") ?? "").trim();
+      const parsedM = Number(mRaw);
+      if (
+        !mRaw ||
+        !Number.isFinite(parsedM) ||
+        parsedM < 0 ||
+        parsedM > 1e12 ||
+        (parsedM === 0 && !/^(?:0+(?:\.0+)?|\.0+)$/.test(mRaw))
+      ) {
+        console.error(`Error: --materiality must be a finite number in [0, 1e12] (got "${mRaw.replace(/[\x00-\x1f\x7f-\x9f]/g, "?")}").`);
+        return 1;
+      }
+      dcMat = parsedM;
+    }
+    let dcCurrency: string | undefined;
+    if (flags.has("currency")) {
+      const cRaw = String(flags.get("currency") ?? "").trim().toUpperCase();
+      if (!/^[A-Z]{3}$/.test(cRaw)) {
+        const safeC = cRaw.replace(/[\x00-\x1f\x7f-\x9f]/g, "?");
+        console.error(`Error: --currency must be a 3-letter ISO currency code (got "${safeC}").`);
+        return 1;
+      }
+      dcCurrency = cRaw;
+    }
+    for (const sf of ["client", "period", "prepared-by", "reviewer"] as const) {
+      if (flags.has(sf) && (typeof flags.get(sf) !== "string" || !String(flags.get(sf)).trim())) {
+        console.error(`Error: --${sf} requires a non-empty value.`);
+        return 1;
+      }
+    }
+    const outXlsx = flags.get("out-xlsx");
+    const outMemo = flags.get("out-memo");
+    if (flags.has("out-xlsx") && (typeof outXlsx !== "string" || !outXlsx.trim())) {
+      console.error("Error: --out-xlsx requires a file path.");
+      return 1;
+    }
+    if (flags.has("out-memo") && (typeof outMemo !== "string" || !outMemo.trim())) {
+      console.error("Error: --out-memo requires a file path.");
+      return 1;
+    }
+    if (typeof outXlsx === "string") assertNotOverwritingInputs(outXlsx, [targetPath]);
+    if (typeof outMemo === "string") assertNotOverwritingInputs(outMemo, [targetPath]);
+    const dcCol = findOutputPathCollision([
+      ["out-xlsx", outXlsx],
+      ["out-memo", outMemo],
+    ]);
+    if (dcCol) {
+      console.error(`Error: ${dcCol}`);
+      return 1;
+    }
+
+    const lower = targetPath.toLowerCase();
+    let xlsxModel: Awaited<ReturnType<typeof parseXlsxBytes>> | undefined;
+    if (lower.endsWith(".xlsx")) {
+      const b = readBoundedFile(targetPath, MAX_XLSX_BYTES, "Spreadsheet");
+      xlsxModel = await parseXlsxBytes(b, basename(targetPath));
+    } else if (lower.endsWith(".csv") || lower.endsWith(".tsv")) {
+      const b = readBoundedFile(targetPath, MAX_XLSX_BYTES, "CSV");
+      let csvText: string;
+      try {
+        csvText = new TextDecoder("utf-8", { fatal: true }).decode(b);
+      } catch {
+        console.error("Error: CSV/TSV input is not valid UTF-8.");
+        return 1;
+      }
+      xlsxModel = await parseCsvWorkbook(csvText, basename(targetPath));
+    } else {
+      console.error("Error: 'crossfoot datacenter' requires an .xlsx, .csv, or .tsv data center/digital infrastructure workbook.");
+      return 1;
+    }
+
+    const engagement = {
+      clientName: typeof flags.get("client") === "string" ? String(flags.get("client")) : undefined,
+      engagementPeriod: typeof flags.get("period") === "string" ? String(flags.get("period")) : undefined,
+      preparedBy: typeof flags.get("prepared-by") === "string" ? String(flags.get("prepared-by")) : undefined,
+      reviewer: typeof flags.get("reviewer") === "string" ? String(flags.get("reviewer")) : undefined,
+    };
+
+    const dcReport = runDataCenterInfraAudit({ xlsxModel }, { materiality: dcMat, currency: dcCurrency });
+    const safeMd = buildDataCenterInfraAuditMemoMarkdown(dcReport, engagement)
+      .replace(/\r\n?/g, "\n")
+      .replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, "?");
+    if (typeof outXlsx === "string") {
+      if (dcReport.overallStatus === "INCOMPLETE") {
+        console.error("WARNING: Data Center audit is INCOMPLETE (0 checks); skipping empty --out-xlsx workbook write.");
+      } else {
+        writeFileSync(outXlsx, exportDataCenterInfraAuditXlsx(dcReport, engagement));
+      }
+    }
+    if (typeof outMemo === "string") writeFileSync(outMemo, safeMd, "utf-8");
+
+    if (flags.get("json")) {
+      console.log(JSON.stringify(dcReport, null, 2).replace(/[\x7f-\x9f]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`));
+    } else {
+      for (const w of dcReport.warnings) console.error(`WARNING: ${w.replace(/[\x00-\x1f\x7f-\x9f]/g, "?")}`);
+      console.log(safeMd);
+    }
+    return flags.get("fail-on-red") && (dcReport.failCount > 0 || dcReport.overallStatus === "INCOMPLETE") ? 2 : 0;
   }
 
   if (cmd === "covenants") {

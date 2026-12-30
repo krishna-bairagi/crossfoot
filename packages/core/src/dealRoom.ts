@@ -1,5 +1,5 @@
 /**
- * Crossfoot v8.7.0 — HISTORIC 65-Pillar Institutional M&A / QoE & Investment Committee (IC) Deal-Room Diligence Suite! (1,000 CANONICAL EXCEL FUNCTIONS!)
+ * Crossfoot v8.8.0 — 66-Pillar Institutional M&A / QoE & Investment Committee (IC) Deal-Room Diligence Suite! (1,010 CANONICAL EXCEL FUNCTIONS!)
  *
  * Orchestrates ALL 65 deterministic Crossfoot financial verification engines in a single zero-upload pass (weights sum = 100%: 35×2% + 30×1% = 100% EXACT!).
  *  1. Excel Formula AST & Structural Integrity Audit (2%)
@@ -133,6 +133,7 @@ import { runWasteEnvAudit, formatWasteUnitMoney, type WasteAuditReport } from ".
 import { runEdtechEduAudit, formatEduUnitMoney, type EduAuditReport } from "./edtechEduAudit.ts";
 import { runCloudCyberAiAudit, type CloudAuditReport } from "./cloudCyberAiAudit.ts";
 import { runConsumerLendingAudit, type LendAuditReport } from "./consumerLendingAudit.ts";
+import { runDataCenterInfraAudit, type DcAuditReport } from "./dataCenterInfraAudit.ts";
 
 export type DiligencePillarId =
   | "EXCEL_AST"
@@ -193,6 +194,7 @@ export type DiligencePillarId =
   | "EDTECH_HIGHER_ED"
   | "CLOUD_CYBER_AI"
   | "CONSUMER_LENDING_BNPL"
+  | "DATA_CENTER_DIGITAL_INFRA"
   | "FX_TRANSLATION"
   | "SAAS_COHORT"
   | "CAP_TABLE"
@@ -304,6 +306,7 @@ export interface DealRoomDiligenceReport {
   edtechAudit?: EduAuditReport;
   cloudAudit?: CloudAuditReport;
   lendingAudit?: LendAuditReport;
+  dataCenterAudit?: DcAuditReport;
   fx?: FxTranslationAuditReport;
   saas?: SaasCohortAuditReport;
   capTable?: CapTableAuditReport;
@@ -3671,7 +3674,7 @@ export function runExecutiveDiligenceSuite(
       name: "Basel III / FFIEC Bank Capital & NIM",
       status: bankAudit.overallStatus,
       score: bankScore,
-      weight: 2,
+      weight: 1,
       passCount: bankAudit.passCount,
       warningCount: bankAudit.warningCount,
       failCount: bankAudit.failCount,
@@ -3699,7 +3702,7 @@ export function runExecutiveDiligenceSuite(
       name: "Basel III / FFIEC Bank Capital & NIM",
       status: "NOT_APPLICABLE",
       score: null,
-      weight: 2,
+      weight: 1,
       passCount: 0,
       warningCount: 0,
       failCount: 0,
@@ -6379,7 +6382,118 @@ export function runExecutiveDiligenceSuite(
     });
   }
 
-  // ── Pillar 59: Multi-Currency ASC 830 FX & Constant-Currency Audit (Weight 1 — 35×2% + 30×1% = 100%) ──
+  // ── Pillar 59: Institutional Data Centers, Colocation, Fiber & Digital Infrastructure (Weight 1 — v8.8.0; 34×2% + 32×1% = 100%) ──
+  const dataCenterAudit = runDataCenterInfraAudit(input, { materiality: safeMateriality });
+  if (dataCenterAudit.overallStatus !== "INCOMPLETE") {
+    for (const w of dataCenterAudit.warnings) addWarning(w);
+    const dcFails = dataCenterAudit.checks.filter((c) => c.status === "FAIL");
+    // RT78-15: Key by periodColIdx (never duplicate period header string!) & respect usedBundledSiteOpex!
+    const dcSchedByKey = new Map(dataCenterAudit.schedule.map((s) => [`${s.sheet}|${s.periodColIdx}`, s]));
+    const isCascadingDcDerived = (c: (typeof dcFails)[number]): boolean => {
+      const sched = dcSchedByKey.get(`${c.sheet}|${c.periodColIdx}`);
+      if (c.accountKey === "DC_MW_CARRYFORWARD_PROOF" && typeof c.actual === "number") {
+        const mwFail = dcFails.find(
+          (o) => o.sheet === c.sheet && o.accountKey === "DC_MW_ROLLFORWARD_PROOF" && c.label.includes(`(${o.period} ->`),
+        );
+        if (mwFail && typeof mwFail.expected === "number") {
+          const tol = Math.max(0.1, 0.005 * Math.abs(mwFail.expected));
+          if (Math.abs(c.actual - mwFail.expected) <= tol) return true;
+        }
+      }
+      const mwFail = dcFails.find((o) => o.sheet === c.sheet && o.periodColIdx === c.periodColIdx && o.accountKey === "DC_MW_ROLLFORWARD_PROOF");
+      if (mwFail && typeof mwFail.expected === "number" && mwFail.expected > 0 && sched && typeof c.actual === "number") {
+        if (c.accountKey === "DC_UTILIZATION_PROOF" && sched.billedItLoadMw !== undefined) {
+          if (Math.abs(c.actual - sched.billedItLoadMw / mwFail.expected) <= 0.005) return true;
+        }
+      }
+      const coloFail = dcFails.find((o) => o.sheet === c.sheet && o.periodColIdx === c.periodColIdx && o.accountKey === "DC_COLO_REV_PROOF");
+      const mixFail = dcFails.find((o) => o.sheet === c.sheet && o.periodColIdx === c.periodColIdx && o.accountKey === "DC_REV_MIX_PROOF");
+      const noiBridgeFail = dcFails.find((o) => o.sheet === c.sheet && o.periodColIdx === c.periodColIdx && o.accountKey === "DC_NOI_BRIDGE_PROOF");
+      const impRevs: number[] = [];
+      if (mixFail && typeof mixFail.expected === "number" && mixFail.expected > 0) impRevs.push(mixFail.expected);
+      if (coloFail && typeof coloFail.expected === "number" && sched) {
+        const impMix = coloFail.expected + (sched.interconnectRev ?? 0) + (sched.powerManagedRev ?? 0);
+        if (impMix > 0) impRevs.push(impMix);
+      }
+      const calcNoi = (rev: number): number => {
+        const pwr =
+          !sched?.usedBundledSiteOpex && sched?.powerExpense !== undefined
+            ? sched.powerExpense < 0 && sched.siteOpex !== undefined && sched.siteOpex > 0
+              ? sched.powerExpense
+              : Math.abs(sched.powerExpense)
+            : 0;
+        const site = sched?.siteOpex !== undefined ? Math.abs(sched.siteOpex) : 0;
+        return rev - pwr - site;
+      };
+      if (c.accountKey === "DC_REV_MIX_PROOF" && coloFail && typeof coloFail.expected === "number" && sched && typeof c.actual === "number") {
+        const impTotal = coloFail.expected + (sched.interconnectRev ?? 0) + (sched.powerManagedRev ?? 0);
+        if (Math.abs(c.actual - impTotal) <= Math.max(sched.moneyTol, 0.005 * Math.abs(impTotal))) return true;
+      }
+      if (impRevs.length > 0 && sched && typeof c.actual === "number") {
+        if (c.accountKey === "DC_INTERCONNECT_PCT_PROOF" && sched.interconnectRev !== undefined) {
+          if (impRevs.some((r) => Math.abs((c.actual as number) - sched.interconnectRev! / r) <= 0.005)) return true;
+        } else if (c.accountKey === "DC_POWER_COST_PCT_PROOF" && sched.powerExpense !== undefined) {
+          if (impRevs.some((r) => Math.abs((c.actual as number) - Math.abs(sched.powerExpense!) / r) <= 0.005)) return true;
+        } else if (c.accountKey === "DC_NOI_BRIDGE_PROOF") {
+          if (impRevs.some((r) => Math.abs((c.actual as number) - calcNoi(r)) <= Math.max(sched.moneyTol, 0.005 * Math.abs(r)))) return true;
+        }
+      }
+      if (c.accountKey === "DC_NOI_MARGIN_PROOF" && sched && typeof c.actual === "number" && (noiBridgeFail || impRevs.length > 0)) {
+        const noiCands: number[] = [];
+        if (noiBridgeFail && typeof noiBridgeFail.expected === "number") noiCands.push(noiBridgeFail.expected);
+        for (const r of impRevs) noiCands.push(calcNoi(r));
+        if (sched.dcNoi !== undefined) noiCands.push(sched.dcNoi);
+        const revCands = [...impRevs, ...(sched.totalDcRev && sched.totalDcRev > 0 ? [sched.totalDcRev] : [])];
+        for (const n of noiCands) {
+          for (const r of revCands) {
+            if (r > 0 && Math.abs(c.actual - n / r) <= 0.005) return true;
+          }
+        }
+      }
+      return false;
+    };
+    const dcIndepFails = dcFails.filter((c) => !isCascadingDcDerived(c)).length;
+    const dcDerivedFails = dcFails.length - dcIndepFails;
+    const dcScore = Math.max(0, Math.round(100 - dcIndepFails * 25 - dcDerivedFails * 8 - dataCenterAudit.warningCount * 8));
+    const dcTags: string[] = [];
+    if (dataCenterAudit.metrics.latestEndOpMw !== undefined) dcTags.push(`${dataCenterAudit.metrics.latestEndOpMw.toFixed(0)} MW`);
+    if (dataCenterAudit.metrics.latestUtilizationPct !== undefined) dcTags.push(`Util ${(dataCenterAudit.metrics.latestUtilizationPct * 100).toFixed(1)}%`);
+    if (dataCenterAudit.metrics.latestPue !== undefined) dcTags.push(`PUE ${dataCenterAudit.metrics.latestPue.toFixed(2)}`);
+    if (dataCenterAudit.metrics.latestNoiMarginPct !== undefined) dcTags.push(`NOI ${(dataCenterAudit.metrics.latestNoiMarginPct * 100).toFixed(1)}%`);
+    pillars.push({
+      id: "DATA_CENTER_DIGITAL_INFRA",
+      name: "Data Centers & Digital Infra",
+      status: dataCenterAudit.overallStatus,
+      score: dcScore,
+      weight: 1,
+      passCount: dataCenterAudit.passCount,
+      warningCount: dataCenterAudit.warningCount,
+      failCount: dataCenterAudit.failCount,
+      headline: `${dataCenterAudit.metrics.standardLabel} (${dataCenterAudit.metrics.periodCount} periods${dcTags.length > 0 ? ` · ${dcTags.join(" · ")}` : ""}): ${dataCenterAudit.passCount} Pass · ${dataCenterAudit.warningCount} Warn · ${dataCenterAudit.failCount} Fail`,
+    });
+    for (const c of dataCenterAudit.checks) {
+      if (c.status === "FAIL") {
+        const isDerived = isCascadingDcDerived(c);
+        pushFlag("DATA_CENTER_DIGITAL_INFRA", "Data Centers & Digital Infra", isDerived ? "HIGH" : "CRITICAL", "RED", c.label, c.detail, c.refs);
+      } else if (c.status === "WARNING") {
+        pushFlag("DATA_CENTER_DIGITAL_INFRA", "Data Centers & Digital Infra", "MEDIUM", "AMBER", c.label, c.detail, c.refs);
+      }
+    }
+  } else {
+    pillars.push({
+      id: "DATA_CENTER_DIGITAL_INFRA",
+      name: "Data Centers & Digital Infra",
+      status: "NOT_APPLICABLE",
+      score: null,
+      weight: 1,
+      passCount: 0,
+      warningCount: 0,
+      failCount: 0,
+      headline: "No Data Center, Colocation (kW × $/kW-mo), Critical IT Load (MW), PUE, Interconnection Mix or Development Yield on Cost schedule detected.",
+    });
+  }
+
+  // ── Pillar 60: Multi-Currency ASC 830 FX & Constant-Currency Audit (Weight 1 — 34×2% + 32×1% = 100%) ──
   const fxMat =
     safeMateriality !== undefined
       ? safeMateriality
@@ -6818,6 +6932,7 @@ export function runExecutiveDiligenceSuite(
     edtechAudit,
     cloudAudit,
     lendingAudit,
+    dataCenterAudit,
     fx,
     saas,
     capTable,
@@ -6858,7 +6973,7 @@ export function buildDealRoomMemoMarkdown(
   lines.push(``);
 
   lines.push(
-    `## 65-Pillar Diligence Scorecard`,
+    `## 66-Pillar Diligence Scorecard`,
     ``,
     `| Pillar | Status | Score | Weight | Pass | Warn | Fail | Summary |`,
     `| --- | :---: | ---: | ---: | ---: | ---: | ---: | --- |`,
