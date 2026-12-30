@@ -1193,6 +1193,17 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
             ["DVAR_V91_LS", { formula: '=DVAR(Data!A1:D5,"Weight",Data!I1:J2)' }],
             ["DVARP_V91_LS", { formula: '=DVARP(Data!A1:D5,"Weight",Data!I1:J2)' }],
             ["AVERAGEA_V91_LS", { formula: "=AVERAGEA(Data!A2:A3,Data!D2:D3)" }],
+            // v9.2.0 (MILESTONE 1,050 CANONICAL FNS!! 1,040 -> 1,050/1,050 STRICTLY UNIQUE LIVE CALC ROWS!!): +10 Non-Duplicate Live LibreOffice Calc parity checks backing v9.2.0 LEGACY.* Matrix, Reference & Encoding handlers!
+            ["MAXA_V92_LSR", { formula: "=MAXA(Data!A2:A3,Data!D2:D4)" }],
+            ["MINA_V92_LSR", { formula: "=MINA(Data!A2:A3,Data!D2:D4)" }],
+            ["MDETERM_V92_LSR", { formula: "=MDETERM(Data!C2:D3)" }],
+            ["MMULT_V92_LSR", { formula: "=INDEX(MMULT(Data!M1:N2,Data!M1:N2),2,2)" }],
+            ["MINVERSE_V92_LSR", { formula: "=INDEX(MINVERSE(Data!M1:N2),2,2)" }],
+            ["ADDRESS_V92_LSR", { formula: '=ADDRESS(7,5,4,TRUE,"Lessor")' }],
+            ["AREAS_V92_LSR", { formula: "=AREAS(Data!C2:D5)" }],
+            ["ERRORTYPE_V92_LSR", { formula: "=ERROR.TYPE(NA())" }],
+            ["ISFORMULA_V92_LSR", { formula: "=ISFORMULA(B1042)" }],
+            ["UNICHAR_V92_LSR", { formula: "=UNICHAR(76)" }],
           ],
         },
       ]);
@@ -2344,6 +2355,17 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
         1039: 0.5, // DVAR(Data!A1:D5,"Weight",Data!I1:J2)
         1040: 0.25, // DVARP(Data!A1:D5,"Weight",Data!I1:J2)
         1041: 1.25, // AVERAGEA(Data!A2:A3,Data!D2:D3) -> (0+0+2+3)/4
+        // v9.2.0 (MILESTONE 1,050 CANONICAL FNS — 1,050/1,050 STRICTLY UNIQUE LIVE CALC ROWS!!)
+        1042: 3, // MAXA(Data!A2:A3,Data!D2:D4) -> max(0,0,2,3,1) = 3
+        1043: 0, // MINA(Data!A2:A3,Data!D2:D4) -> min(0,0,2,3,1) = 0
+        1044: 1900, // MDETERM([[1200,2],[850,3]]) = 3600 - 1700 = 1900
+        1045: 50, // INDEX(MMULT([[4,7],[2,6]],[[4,7],[2,6]]),2,2) = 2*7 + 6*6 = 50
+        1046: 0.4, // INDEX(MINVERSE([[4,7],[2,6]]),2,2) = 4 / 10 = 0.4
+        1047: "Lessor!E7", // ADDRESS(7,5,4,TRUE,"Lessor")
+        1048: 1, // AREAS(Data!C2:D5)
+        1049: 7, // ERROR.TYPE(NA())
+        1050: true, // ISFORMULA(B1042)
+        1051: "L", // UNICHAR(76)
       };
 
       const parsedLocal = await parseXlsxBytes(rawBytes, "local.xlsx");
@@ -2399,7 +2421,7 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
         expect(existsSync(loOutPath)).toBe(true);
         const parsedLo = await parseXlsxBytes(new Uint8Array(readFileSync(loOutPath)), "lo_recalc.xlsx");
         const modelSheet = parsedLo.sheets.find((s) => s.name === "Model")!;
-        // Verify EVERY SINGLE ONE of the 1040 oracle rows (B2..B1041) against REAL LibreOffice Calc!!
+        // Verify EVERY SINGLE ONE of the 1050 oracle rows (B2..B1051) against REAL LibreOffice Calc!!
         for (const rowStr of Object.keys(expectedByRow)) {
           const r = Number(rowStr);
           const cell = modelSheet.cells.get(`B${r}`)!;

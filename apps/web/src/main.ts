@@ -115,6 +115,7 @@ import {
   buildPrivateCreditBdcAuditMemoMarkdown,
   buildCleanEnergyAuditMemoMarkdown,
   buildLifeSciencesCroAuditMemoMarkdown,
+  buildEquipmentLessorAuditMemoMarkdown,
   formatBdcMoney,
   formatBdcPerShare,
   formatCleanEnergyMoney,
@@ -124,6 +125,7 @@ import {
   formatLifeSciMoney,
   formatLifeSciPerUnit,
   formatLifeSciKl,
+  formatLessorMoney,
   formatChemUnitMoney,
   buildSaasAuditMemoMarkdown,
   buildSignOffLedgerCsv,
@@ -214,6 +216,7 @@ import {
   runPrivateCreditBdcAudit,
   runCleanEnergyAudit,
   runLifeSciencesCroAudit,
+  runEquipmentLessorAudit,
   runSaasCohortAudit,
   runThreeStatementModelAudit,
   runValuationAudit,
@@ -295,6 +298,7 @@ import {
   type BdcAuditReport,
   type CleanEnergyAuditReport,
   type LifeSciAuditReport,
+  type LessorAuditReport,
   type ReviewerSignOff,
   type RoundingMode,
   type SaasCohortAuditReport,
@@ -378,6 +382,7 @@ import {
   exportPrivateCreditBdcAuditXlsx,
   exportCleanEnergyAuditXlsx,
   exportLifeSciencesCroAuditXlsx,
+  exportEquipmentLessorAuditXlsx,
   exportSaasCohortAuditXlsx,
   exportSensitivityXlsx,
   exportSurgicalAuditedXlsx,
@@ -550,6 +555,7 @@ interface StudioState {
   bdcReport: BdcAuditReport | null;
   cleanEnergyReport: CleanEnergyAuditReport | null;
   lifeSciencesReport: LifeSciAuditReport | null;
+  equipmentLessorReport: LessorAuditReport | null;
   dealRoomReport: DealRoomDiligenceReport | null;
   activeExcelRiskKind: string | null;
   excelRiskCursor: number;
@@ -665,6 +671,7 @@ const state: StudioState = {
   bdcReport: null,
   cleanEnergyReport: null,
   lifeSciencesReport: null,
+  equipmentLessorReport: null,
   dealRoomReport: null,
   activeExcelRiskKind: null,
   excelRiskCursor: 0,
@@ -2118,6 +2125,12 @@ function recomputeReportAndRender(): void {
     recomputeAndRenderLifeSciPanel();
   } else {
     state.lifeSciencesReport = null;
+  }
+  const lsrPanel = document.getElementById("lessor-panel");
+  if (lsrPanel && !lsrPanel.classList.contains("hidden")) {
+    recomputeAndRenderLessorPanel();
+  } else {
+    state.equipmentLessorReport = null;
   }
   const drPanel = document.getElementById("dealroom-panel");
   if (drPanel && !drPanel.classList.contains("hidden")) {
@@ -4915,6 +4928,7 @@ function wireEvents(): void {
   wireBdcPanelEvents();
   wireCleanEnergyPanelEvents();
   wireLifeSciPanelEvents();
+  wireLessorPanelEvents();
   wireDealRoomPanelEvents();
   wireManualSnipDrag();
 }
@@ -4992,6 +5006,7 @@ function resetSensitivityAndRiskUi(): void {
   state.bdcReport = null;
   state.cleanEnergyReport = null;
   state.lifeSciencesReport = null;
+  state.equipmentLessorReport = null;
   state.dealRoomReport = null;
   lastSensWorkbookFileName = "";
   const sensPanel = document.getElementById("sensitivity-panel");
@@ -5779,6 +5794,26 @@ function resetSensitivityAndRiskUi(): void {
   if (lsGrid) clearChildren(lsGrid);
   const lsTbody = document.getElementById("lifesci-checks-tbody");
   if (lsTbody) clearChildren(lsTbody);
+  document.getElementById("lessor-panel")?.classList.add("hidden");
+  document.getElementById("open-lessor-btn")?.setAttribute("aria-expanded", "false");
+  const lsrSummary = document.getElementById("lessor-summary");
+  if (lsrSummary) lsrSummary.textContent = "";
+  const lsrExpBtn = document.getElementById("lessor-export-xlsx-btn") as HTMLButtonElement | null;
+  if (lsrExpBtn) lsrExpBtn.disabled = true;
+  const lsrCopyBtn = document.getElementById("lessor-copy-md-btn") as HTMLButtonElement | null;
+  lsrCopyGen++;
+  if (lsrCopyTimer) {
+    clearTimeout(lsrCopyTimer);
+    lsrCopyTimer = null;
+  }
+  if (lsrCopyBtn) {
+    lsrCopyBtn.disabled = true;
+    lsrCopyBtn.textContent = "Copy Lessor Memo";
+  }
+  const lsrGrid = document.getElementById("lessor-summary-grid");
+  if (lsrGrid) clearChildren(lsrGrid);
+  const lsrTbody = document.getElementById("lessor-checks-tbody");
+  if (lsrTbody) clearChildren(lsrTbody);
   const autoGrid = document.getElementById("auto-summary-grid");
   if (autoGrid) clearChildren(autoGrid);
   const autoTbody = document.getElementById("auto-checks-tbody");
@@ -23143,6 +23178,311 @@ function wireLifeSciPanelEvents(): void {
     } catch {
       if (gen === lsCopyGen) {
         showErrorBanner("Clipboard write blocked by browser — download Life Sci .xlsx instead.");
+      }
+    }
+  });
+}
+
+// ── v9.2.0 (70-PILLAR MILESTONE · 1,050 CANONICAL FUNCTIONS!): Aviation, Railcar & Container Equipment Lessor Drawer ──
+function recomputeAndRenderLessorPanel(): void {
+  if (!state.pdfModel && !state.xlsxModel) {
+    state.equipmentLessorReport = null;
+    return;
+  }
+  const matVal = state.materialityMicro > 0n ? Number(state.materialityMicro) / 1e6 : undefined;
+  const report = runEquipmentLessorAudit(
+    { pdfModel: state.pdfModel ?? undefined, xlsxModel: state.xlsxModel ?? undefined },
+    { materiality: matVal },
+  );
+  state.equipmentLessorReport = report;
+  renderLessorPanel(report);
+}
+
+function renderLessorPanel(report: LessorAuditReport): void {
+  const summaryEl = document.getElementById("lessor-summary");
+  const gridEl = document.getElementById("lessor-summary-grid");
+  const tbody = document.getElementById("lessor-checks-tbody");
+  const exportBtn = document.getElementById("lessor-export-xlsx-btn") as HTMLButtonElement | null;
+  const copyBtn = document.getElementById("lessor-copy-md-btn") as HTMLButtonElement | null;
+  const canExport = report.overallStatus !== "INCOMPLETE";
+  if (exportBtn) exportBtn.disabled = !canExport;
+  if (copyBtn) copyBtn.disabled = !canExport;
+
+  const m = report.metrics;
+  const ccy = m.latestCurrency ?? report.currency;
+  const nbvCcy = m.latestEndFleetNbvCurrency ?? ccy;
+  const revCcy = m.latestTotalRevenueCurrency ?? ccy;
+  const gainCcy = m.latestGainOnSaleCurrency ?? ccy;
+  const ebtCcy = m.latestPretaxIncomeCurrency ?? ccy;
+
+  if (summaryEl) {
+    if (report.overallStatus === "INCOMPLETE") {
+      summaryEl.textContent = "No Aviation, Railcar or Container Equipment Lessor schedule detected in this workbook.";
+    } else {
+      const tags: string[] = [];
+      if (m.latestEndFleetNbv !== undefined) tags.push(`NBV ${formatLessorMoney(m.latestEndFleetNbv, nbvCcy)}`);
+      if (m.latestFleetUtilPct !== undefined) tags.push(`Util ${(m.latestFleetUtilPct * 100).toFixed(1)}%`);
+      if (m.latestLeaseYieldPct !== undefined) tags.push(`Yield ${(m.latestLeaseYieldPct * 100).toFixed(1)}%`);
+      if (m.latestNetSpreadPct !== undefined) tags.push(`Spread ${(m.latestNetSpreadPct * 100).toFixed(1)}%`);
+      if (m.latestDebtToEquity !== undefined) tags.push(`D/E ${m.latestDebtToEquity.toFixed(2)}x`);
+      summaryEl.textContent = `${m.standardLabel} · ${m.periodCount} periods · ${report.overallStatus} (${report.passCount} Pass · ${report.warningCount} Warn · ${report.failCount} Fail)${tags.length ? ` · ${tags.join(" · ")}` : ""}`;
+    }
+  }
+
+  const fmtVal = (v: number | string, u: LessorAuditReport["checks"][number]["unit"], rCcy: string): string => {
+    if (typeof v !== "number") return String(v);
+    if (u === "PERCENT") return `${(v * 100).toFixed(2)}%`;
+    if (u === "MULTIPLE") return `${v.toFixed(2)}x`;
+    if (u === "UNITS") return v.toLocaleString("en-US", { maximumFractionDigits: 0 });
+    if (u === "YEARS") return `${v.toFixed(1)} yrs`;
+    return formatLessorMoney(v, rCcy);
+  };
+
+  if (gridEl) {
+    clearChildren(gridEl);
+    const cardStatus = (subset: LessorAuditReport["checks"]): string => {
+      if (subset.length === 0) return "N/A";
+      if (subset.some((c) => c.status === "FAIL")) return "FAIL";
+      if (subset.some((c) => c.status === "WARNING")) return "WARN";
+      return "PASS";
+    };
+    const isFleetCcy = (c: LessorAuditReport["checks"][number]) =>
+      c.accountKey === "LESSOR_CURRENCY_MISMATCH" && /Fleet|NBV/i.test(c.label);
+    const isRevCcy = (c: LessorAuditReport["checks"][number]) =>
+      c.accountKey === "LESSOR_CURRENCY_MISMATCH" && /Revenue|Gain|Yield|Cost of Debt|Spread/i.test(c.label);
+    const isFleetErr = (c: LessorAuditReport["checks"][number]) =>
+      /^LESSOR_ERR_(?:BEG_FLEET|FLEET_|END_FLEET|UNITS_|LEASED_UNITS|AVG_REM_LEASE)/.test(c.accountKey);
+    const isRevErr = (c: LessorAuditReport["checks"][number]) =>
+      /^LESSOR_ERR_(?:BASIC_LEASE|MAINT_RESERVE|SALES_PROCEEDS|GAIN_ON_SALE|OTHER_LEASE|TOTAL_REVENUE|LEASE_YIELD|COST_OF_DEBT|NET_SPREAD)/.test(c.accountKey);
+    const isLevErr = (c: LessorAuditReport["checks"][number]) =>
+      c.accountKey.startsWith("LESSOR_ERR_") && !isFleetErr(c) && !isRevErr(c);
+    const fleetChecks = report.checks.filter(
+      (c) =>
+        isFleetCcy(c) ||
+        isFleetErr(c) ||
+        [
+          "LESSOR_FLEET_NBV_ROLLFORWARD_PROOF",
+          "LESSOR_FLEET_NBV_CARRYFORWARD_PROOF",
+          "LESSOR_FLEET_COUNT_ROLLFORWARD_PROOF",
+          "LESSOR_FLEET_COUNT_CARRYFORWARD_PROOF",
+          "LESSOR_FLEET_UTIL_PROOF",
+          "LESSOR_BEG_NBV_DOMAIN_ERR",
+          "LESSOR_END_NBV_DOMAIN_ERR",
+          "LESSOR_BEG_UNITS_DOMAIN_ERR",
+          "LESSOR_UNITS_DOMAIN_ERR",
+          "LESSOR_LEASED_UNITS_DOMAIN_ERR",
+          "LESSOR_LEASED_EXCEEDS_OWNED_ERR",
+          "LESSOR_UTIL_DOMAIN_ERR",
+          "LESSOR_TERM_DOMAIN_ERR",
+          "LESSOR_WATCH_LOW_UTILIZATION",
+          "LESSOR_WATCH_SHORT_LEASE_TERM",
+        ].includes(c.accountKey),
+    );
+    const yieldChecks = report.checks.filter(
+      (c) =>
+        isRevCcy(c) ||
+        isRevErr(c) ||
+        [
+          "LESSOR_LEASE_REVENUE_MIX_PROOF",
+          "LESSOR_GAIN_ON_SALE_BRIDGE_PROOF",
+          "LESSOR_GAIN_ON_SALE_MARGIN_PROOF",
+          "LESSOR_LEASE_YIELD_PROOF",
+          "LESSOR_COST_OF_DEBT_PROOF",
+          "LESSOR_NET_SPREAD_PROOF",
+          "LESSOR_PROCEEDS_DOMAIN_ERR",
+          "LESSOR_YIELD_DOMAIN_ERR",
+          "LESSOR_COD_DOMAIN_ERR",
+          "LESSOR_WATCH_COMPRESSED_SPREAD",
+        ].includes(c.accountKey),
+    );
+    const levChecks = report.checks.filter(
+      (c) =>
+        (!isFleetCcy(c) && !isRevCcy(c) && c.accountKey === "LESSOR_CURRENCY_MISMATCH") ||
+        isLevErr(c) ||
+        [
+          "LESSOR_PRETAX_INCOME_PROOF",
+          "LESSOR_DEBT_EQUITY_PROOF",
+          "LESSOR_UNENCUMBERED_COV_PROOF",
+          "LESSOR_INTEREST_COV_PROOF",
+          "LESSOR_DEBT_DOMAIN_ERR",
+          "LESSOR_UNSEC_DEBT_DOMAIN_ERR",
+          "LESSOR_UNSEC_EXCEEDS_TOTAL_DEBT_ERR",
+          "LESSOR_UNENC_ASSETS_DOMAIN_ERR",
+          "LESSOR_EQUITY_DOMAIN_ERR",
+          "LESSOR_DE_DOMAIN_ERR",
+          "LESSOR_UNENC_COV_DOMAIN_ERR",
+          "LESSOR_INT_COV_DOMAIN_ERR",
+          "LESSOR_WATCH_HIGH_LEVERAGE",
+          "LESSOR_WATCH_THIN_UNENCUMBERED",
+        ].includes(c.accountKey),
+    );
+
+    const addCard = (title: string, badge: string, lines: string[]) => {
+      const card = el("div", "covenant-card");
+      const head = el("div", "covenant-head");
+      head.appendChild(el("div", "covenant-title", title));
+      const badgeCls =
+        badge === "FAIL" ? "covenant-badge fail" : badge === "WARN" ? "covenant-badge warn" : badge === "PASS" ? "covenant-badge pass" : "covenant-badge";
+      head.appendChild(el("span", badgeCls, badge));
+      card.appendChild(head);
+      for (const ln of lines) card.appendChild(el("div", "covenant-meta mono-sm", ln));
+      gridEl.appendChild(card);
+    };
+
+    if (
+      fleetChecks.length > 0 ||
+      m.latestEndFleetNbv !== undefined ||
+      m.latestEndFleetUnits !== undefined ||
+      m.latestFleetUtilPct !== undefined ||
+      m.latestAvgRemLeaseTermYrs !== undefined
+    ) {
+      addCard(
+        "Fleet NBV, Utilization & Lease Term",
+        cardStatus(fleetChecks),
+        [
+          `Fleet NBV / Units: ${m.latestEndFleetNbv !== undefined ? formatLessorMoney(m.latestEndFleetNbv, nbvCcy) : "—"} / ${m.latestEndFleetUnits !== undefined ? m.latestEndFleetUnits.toLocaleString("en-US") : "—"}`,
+          `Utilization / Rem Term: ${m.latestFleetUtilPct !== undefined ? `${(m.latestFleetUtilPct * 100).toFixed(1)}%` : "—"} / ${m.latestAvgRemLeaseTermYrs !== undefined ? `${m.latestAvgRemLeaseTermYrs.toFixed(1)} yrs` : "—"}`,
+        ],
+      );
+    }
+    if (
+      yieldChecks.length > 0 ||
+      m.latestTotalRevenue !== undefined ||
+      m.latestLeaseYieldPct !== undefined ||
+      m.latestCostOfDebtPct !== undefined ||
+      m.latestNetSpreadPct !== undefined ||
+      m.latestGainOnSale !== undefined ||
+      m.latestGainOnSaleMarginPct !== undefined
+    ) {
+      addCard(
+        "Lease Yield, Net Spread & Gain on Sale",
+        cardStatus(yieldChecks),
+        [
+          `Revenue / Gain on Sale: ${m.latestTotalRevenue !== undefined ? formatLessorMoney(m.latestTotalRevenue, revCcy) : "—"} / ${m.latestGainOnSale !== undefined ? formatLessorMoney(m.latestGainOnSale, gainCcy) : "—"}`,
+          `Yield / CoD / Spread: ${m.latestLeaseYieldPct !== undefined ? `${(m.latestLeaseYieldPct * 100).toFixed(2)}%` : "—"} / ${m.latestCostOfDebtPct !== undefined ? `${(m.latestCostOfDebtPct * 100).toFixed(2)}%` : "—"} / ${m.latestNetSpreadPct !== undefined ? `${(m.latestNetSpreadPct * 100).toFixed(2)}%` : "—"}`,
+        ],
+      );
+    }
+    if (
+      levChecks.length > 0 ||
+      m.latestPretaxIncome !== undefined ||
+      m.latestDebtToEquity !== undefined ||
+      m.latestUnencumberedCov !== undefined ||
+      m.latestInterestCoverage !== undefined
+    ) {
+      addCard(
+        "Pre-Tax EBT, Leverage & Unencumbered Cov",
+        cardStatus(levChecks),
+        [
+          `Pre-Tax EBT / Int Cov: ${m.latestPretaxIncome !== undefined ? formatLessorMoney(m.latestPretaxIncome, ebtCcy) : "—"} / ${m.latestInterestCoverage !== undefined ? `${m.latestInterestCoverage.toFixed(2)}x` : "—"}`,
+          `D/E / Unenc Cov: ${m.latestDebtToEquity !== undefined ? `${m.latestDebtToEquity.toFixed(2)}x` : "—"} / ${m.latestUnencumberedCov !== undefined ? `${m.latestUnencumberedCov.toFixed(2)}x` : "—"}`,
+        ],
+      );
+    }
+  }
+
+  if (tbody) {
+    clearChildren(tbody);
+    for (const c of report.checks) {
+      const tr = document.createElement("tr");
+      tr.appendChild(el("td", "mono-sm", c.id));
+      const checkTd = document.createElement("td");
+      checkTd.appendChild(el("div", "finding-title", c.label));
+      checkTd.appendChild(el("div", "mono-sm", c.detail));
+      tr.appendChild(checkTd);
+      tr.appendChild(el("td", "mono-sm", fmtVal(c.expected, c.unit, c.currency)));
+      tr.appendChild(el("td", "mono-sm", fmtVal(c.actual, c.unit, c.currency)));
+      const refTd = el("td", "mono-sm");
+      if (c.refs.length === 0) {
+        refTd.textContent = "—";
+      } else {
+        for (const r of c.refs) {
+          const btn = el("button", "cell-jump-btn mono-sm", `${r.sheet}!${r.address}`);
+          btn.type = "button";
+          btn.addEventListener("click", () => {
+            jumpToWorkbookCell(r.sheet, r.address);
+          });
+          refTd.appendChild(btn);
+        }
+      }
+      tr.appendChild(refTd);
+      const pillTd = document.createElement("td");
+      const sevCls =
+        c.status === "FAIL" ? "sev-pill sev-pill-RED" : c.status === "WARNING" ? "sev-pill sev-pill-AMBER" : "sev-pill sev-pill-GREEN";
+      pillTd.appendChild(el("span", sevCls, c.status));
+      tr.appendChild(pillTd);
+      tbody.appendChild(tr);
+    }
+  }
+}
+
+let lsrCopyTimer: ReturnType<typeof setTimeout> | null = null;
+let lsrCopyGen = 0;
+
+function wireLessorPanelEvents(): void {
+  const openBtn = document.getElementById("open-lessor-btn");
+  const closeBtn = document.getElementById("close-lessor-btn");
+  const panel = document.getElementById("lessor-panel");
+  const exportXlsxBtn = document.getElementById("lessor-export-xlsx-btn");
+  const copyMdBtn = document.getElementById("lessor-copy-md-btn");
+
+  const closeLsrPanel = () => {
+    lsrCopyGen++;
+    panel?.classList.add("hidden");
+    openBtn?.setAttribute("aria-expanded", "false");
+    if (lsrCopyTimer) {
+      clearTimeout(lsrCopyTimer);
+      lsrCopyTimer = null;
+      if (copyMdBtn) copyMdBtn.textContent = "Copy Lessor Memo";
+    }
+  };
+  openBtn?.addEventListener("click", () => {
+    if (!panel || (!state.pdfModel && !state.xlsxModel)) return;
+    if (!panel.classList.contains("hidden")) {
+      closeLsrPanel();
+      return;
+    }
+    panel.classList.remove("hidden");
+    openBtn.setAttribute("aria-expanded", "true");
+    recomputeAndRenderLessorPanel();
+    panel.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  });
+  closeBtn?.addEventListener("click", closeLsrPanel);
+  exportXlsxBtn?.addEventListener("click", () => {
+    if (!state.equipmentLessorReport) recomputeAndRenderLessorPanel();
+    if (!state.equipmentLessorReport || state.equipmentLessorReport.overallStatus === "INCOMPLETE") return;
+    try {
+      const bytes = exportEquipmentLessorAuditXlsx(state.equipmentLessorReport, state.engagement);
+      const base = state.equipmentLessorReport.sourceName.replace(/[^A-Za-z0-9._-]+/g, "_").slice(0, 48);
+      triggerDownload(
+        bytes,
+        `Crossfoot_Lessor_${base}.xlsx`,
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      );
+    } catch (err) {
+      showErrorBanner(`Lessor .xlsx export failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  });
+  copyMdBtn?.addEventListener("click", async () => {
+    if (!state.equipmentLessorReport) recomputeAndRenderLessorPanel();
+    if (!state.equipmentLessorReport || state.equipmentLessorReport.overallStatus === "INCOMPLETE") return;
+    const gen = ++lsrCopyGen;
+    const md = buildEquipmentLessorAuditMemoMarkdown(state.equipmentLessorReport, state.engagement)
+      .replace(/\r\n?/g, "\n")
+      .replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, "?");
+    try {
+      await navigator.clipboard.writeText(md);
+      if (gen !== lsrCopyGen || panel?.classList.contains("hidden")) return;
+      copyMdBtn.textContent = "Copied Memo ✓";
+      if (lsrCopyTimer) clearTimeout(lsrCopyTimer);
+      lsrCopyTimer = setTimeout(() => {
+        if (gen !== lsrCopyGen) return;
+        copyMdBtn.textContent = "Copy Lessor Memo";
+        lsrCopyTimer = null;
+      }, 2000);
+    } catch {
+      if (gen === lsrCopyGen) {
+        showErrorBanner("Clipboard write blocked by browser — download Lessor .xlsx instead.");
       }
     }
   });

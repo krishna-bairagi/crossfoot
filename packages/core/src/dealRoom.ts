@@ -1,54 +1,11 @@
 /**
- * Crossfoot v9.1.0 — 69-Pillar Institutional M&A / QoE & Investment Committee (IC) Deal-Room Diligence Suite! (1,040 CANONICAL EXCEL FUNCTIONS!)
+ * Crossfoot v9.2.0 — 70-Pillar MILESTONE Institutional M&A / QoE & Investment Committee (IC) Deal-Room Diligence Suite! (1,050 CANONICAL EXCEL FUNCTIONS!)
  *
- * Orchestrates ALL 69 deterministic Crossfoot financial verification engines in a single zero-upload pass (weights sum = 100%: 31×2% + 38×1% = 100% EXACT!).
- *  1. Excel Formula AST & Structural Integrity Audit (2%)
- *  2. 3-Statement Integrated Model Audit (2%)
- *  3. Institutional DCF, Enterprise Value Bridge & Multiples Valuation Audit (2%)
- *  4. LBO / Debt Schedule, PIK Interest, Cash Sweep & Revolver Audit (4%)
- *  5. M&A Purchase Price Allocation (ASC 805 PPA / Goodwill & DTL) & EPS Accretion/Dilution Audit (4%)
- *  6. ASC 842 / IFRS 16 Lease Liability & Right-of-Use (ROU) Asset Amortization Audit (2%)
- *  7. ASC 606 / IFRS 15 Revenue Recognition, Deferred Revenue, RPO & Billings Waterfall Audit (2%)
- *  8. ASC 740 / IAS 12 Income Tax Provision, ETR Rate Reconciliation, DTA/DTL & NOL Audit (2%)
- *  9. ASC 718 / IFRS 2 Stock-Based Compensation, Black-Scholes Fair Value & Vesting Audit (2%)
- * 10. ASC 360 / IAS 16 Fixed Assets (PP&E) & ASC 350 Intangibles Rollforward, Depreciation & Disposals Audit (2%)
- * 11. ASC 330 / IAS 2 Inventory Valuation (FIFO/LIFO/Weighted-Avg), LIFO Reserve, LCNRV & COGS Rollforward Audit (2%)
- * 12. ASC 326 / IFRS 9 CECL Allowance for Credit Losses, AR Aging Loss-Matrix & Net AR Audit (2%)
- * 13. ASC 715 / IAS 19 Defined Benefit Pension & OPEB PBO, Plan Assets, Funded Status, NPBC & 10% Corridor Audit (2%)
- * 14. ASC 350-20 / IAS 36 Goodwill & Indefinite-Lived Intangibles Quantitative Impairment & Rollforward Audit (2%)
- * 15. ASC 815 / IFRS 9 Derivatives, Hedge Accounting Effectiveness (80%-125%), AOCI Rollforward & CVA/Netting Audit (2%)
- * 16. ASC 280 / IFRS 8 & ASU 2023-07 Segment Reporting, Eliminations, CODM Bridge, 75% Limit & Geographic Audit (2%)
- * 17. ASC 410/420/450/460 & IAS 37 ARO, Restructuring Reserves, Warranties & Legal Contingencies Audit (2%)
- * 18. ASC 810 / ASC 323 & IFRS 10 Intercompany Consolidation, Dr/Cr Eliminations, NCI & Equity-Method Audit (2%)
- * 19. ASC 230 / ASU 2016-18 / IAS 7 Statement of Cash Flows, Working Capital Bridge & Free Cash Flow Audit (4%)
- * 20. ASC 505 / IAS 1 Statement of Stockholders' Equity Matrix, Retained Earnings, AOCI, Treasury & Share Rollforward (4%)
- * 21. ASC 820 / IFRS 13 Fair Value Measurement Hierarchy (L1/L2/L3/NAV), Level 3 Rollforward & Unobservable Inputs (4%)
- * 22. ASC 835-30 / IFRS 9 Debt Issuance Costs, Bond Discount/Premium & Effective Interest Rate (EIR) Amortization (4%)
- * 23. ASC 205-20 / ASC 360-10-45 / IFRS 5 Discontinued Operations, Held-for-Sale (HFS) Valuation & Disposal Gain Audit (2%)
- * 24. ASC 470-20 / ASU 2020-06 / IAS 32 Convertible Debt, If-Converted Diluted EPS, Capped Call & Induced Conversion Audit (2%)
- * 25. ASC 835-20 / IAS 23 Capitalized Interest, WAAE, Avoidable Interest Cap & Construction-in-Progress (CIP) Audit (2%)
- * 26. ASC 350-40 / IAS 38 Internal-Use Software Capitalization & ASC 340-40 Deferred Sales Commissions Audit (2%)
- * 27. ASC 860 / IFRS 9 AR Factoring, Securitization & ASU 2022-04 (ASC 405-50) Supplier Finance Programs Audit (2%)
- * 28. ASC 832 / IAS 20 Government Grants, CHIPS Act / IRA §45X & §48E Transferable Tax Credits & Deferred Grants Audit (2%)
- * 29. ASC 320 / ASC 321 / IFRS 9 Marketable Debt & Equity Securities (HTM/AFS/Trading), SVB Underwater HTM & AOCI Audit (2%)
- * 30. ASC 842-40 / IFRS 16.100 Sale-Leaseback Transactions, Failed SLB Financing Obligations & ASC 845 Non-Monetary Exchanges (2%)
- * 31. ASC 944 / IFRS 17 Insurance Loss-Reserve & IBNR Rollforward, Underwriting Combined Ratio, DAC & CSM Audit (2%)
- * 32. ASC 946 / IFRS 10 PE/VC/Hedge Fund NAV Waterfall, Partner Capital Account, Carried Interest & ILPA Multiples Audit (1%)
- * 33. ASC 932 / SEC Reg S-X 4-10 / IFRS 6 Oil, Gas & Mining Extractive Reserves, DD&A, SMOG / PV-10 & Ceiling Test Audit (1%)
- * 34. NAREIT / EPRA Commercial Real Estate & REIT FFO, AFFO, Same-Store NOI, Cap Rate Valuation & CRE Debt Audit (1%)
- * 35. Basel III / FFIEC Call Report Bank Capital Adequacy (CET1/T1/RBC/Leverage), NIM, Efficiency, LDR, LCR & NSFR Audit (2%)
- * 36. DOT Form 41 / IATA Aviation, Shipping & Fleet Economics (RASM, CASM, Fuel, EBITDAR & Utilization) Audit (2%)
- * 37. FCC / IFRS Telecom, Media & Cable Subscriber Economics (ARPU, Churn, Net Adds, SAC, LTV, OIBDA, CapEx & Tower Tenancy) Audit (2%)
- * 38. SEC / NRF Retail, E-Commerce & USALI Hospitality Unit Economics (Store Rollforward, Comp Sales, Sales/SqFt, GMV/Take Rate/AOV, RevPAR/ADR/Occupancy, 4-Wall EBITDA & GMROI) Audit (2%)
- * 39. FERC / ASC 980 Regulated Utilities & Power Generation Rate-Base Economics (Rate Base Rollforward, Allowed ROE/WACC, Revenue Requirement, Capacity Factor, Heat Rate & FFO/Debt) Audit (2%)
- * 40. Multi-Currency ASC 830 / IAS 21 FX Translation & Constant-Currency Attribution Audit (2%)
- * 41. SaaS ARR Waterfall, Cohort Retention (NDR/GRR) & Unit Economics Audit (2%)
- * 42. Cap Table, Option Pool, SAFE/Convertible & ASC 260 Diluted EPS Audit (2%)
- * 43. CFO Working Capital Efficiency (DSO/DIO/DPO/CCC/NWC) & FCF/SaaS KPI Benchmarks (2%)
- * 44. Exact-Interval Bank Debt Covenant Compliance Certificate (2%)
- * 45. Forensic Benford's Law, Round-Number Plug Clustering & Log-MAD Outlier Screening (2%)
- * 46. Multi-Period YoY/QoQ Financial Variance Bridge & Top Drivers (2%)
- * (Total weights = 100%!)
+ * Orchestrates ALL 70 deterministic Crossfoot financial verification engines in a single zero-upload pass (weights sum = 100%: 30×2% + 40×1% = 100% EXACT!).
+ *  1..30. Core GAAP/IFRS Accounting & Valuation Pillars (2% each × 30 = 60%: Excel AST, 3-Statement, DCF/EV, LBO/Debt, M&A PPA, ASC 842 Leases, ASC 606 RevRec, ASC 740 Tax, ASC 718 SBC, ASC 360 PP&E, ASC 330 Inventory, ASC 326 CECL, ASC 715 Pension, ASC 350-20 Goodwill, ASC 815 Hedges, ASC 280 Segments, ASC 410/450 Provisions, ASC 810 Consolidation, ASC 230 Cash Flow, ASC 505 Equity, ASC 820 Fair Value, ASC 835-30 EIR, ASC 205-20 Disc Ops, ASC 470-20 Convertibles, ASC 835-20 Cap Interest, ASC 350-40 Software Cap, ASC 860 Securitization, ASC 832 Gov Grants, ASC 320 Securities, ASC 842-40 Sale-Leaseback)
+ * 31..63. Institutional Vertical & Sector Pillars (1% each × 33 = 33%: 31. Insurance ASC 944, 32. Fund NAV ASC 946, 33. Extractive ASC 932, 34. REIT NAREIT/EPRA, 35. Basel III Bank, 36. DOT Form 41 / IATA Aviation, 37. Telecom/Towers, 38. Retail/Hospitality, 39. Regulated Utilities, 40. Pharma/Biotech, 41. Semiconductor/AI, 42. Auto/EV OEM, 43. Defense/Aero, 44. Shipping/Logistics, 45. Payments/FinTech, 46. Media/AdTech, 47. Healthcare/Hospital, 48. Agri/CPG, 49. Industrial/Equipment Rental, 50. Wealth/Brokerage, 51. Chemicals/Refining, 52. Marketplace/Gig, 53. Sports/Venues, 54. Consulting/Staffing, 55. Waste/Recycling, 56. EdTech/Higher-Ed, 57. Cloud/Cyber/AI, 58. Consumer Lending/BNPL, 59. Data Centers/Digital Infra, 60. Private Credit/BDC, 61. Clean Energy/BESS, 62. Life Sciences/CRO/CDMO, 63. Aviation/Railcar/Container Equipment Lessors)
+ * 64..70. Cross-Cutting Financial & Forensic Pillars (1% each × 7 = 7%: ASC 830 FX, SaaS ARR/NDR, Cap Table/ASC 260, Working Capital KPIs, Debt Covenants, Benford Forensics, Multi-Period Variance Bridge)
+ * (Total weights = 30×2% + 40×1% = 100% EXACT!)
  *
  * Produces:
  *  - Weighted Composite Institutional Diligence Score (`0..100`, Grade `A+..F`) scoring ONLY applicable pillars
@@ -137,6 +94,7 @@ import { runDataCenterInfraAudit, type DcAuditReport } from "./dataCenterInfraAu
 import { runPrivateCreditBdcAudit, type BdcAuditReport } from "./privateCreditBdcAudit.ts";
 import { runCleanEnergyAudit, type CleanEnergyAuditReport } from "./cleanEnergyAudit.ts";
 import { runLifeSciencesCroAudit, type LifeSciAuditReport } from "./lifeSciencesCroAudit.ts";
+import { runEquipmentLessorAudit, type LessorAuditReport } from "./equipmentLessorAudit.ts";
 
 export type DiligencePillarId =
   | "EXCEL_AST"
@@ -201,6 +159,7 @@ export type DiligencePillarId =
   | "PRIVATE_CREDIT_BDC"
   | "CLEAN_ENERGY_RENEWABLES"
   | "LIFE_SCIENCES_CRO_CDMO"
+  | "EQUIPMENT_LESSOR_FLEET"
   | "FX_TRANSLATION"
   | "SAAS_COHORT"
   | "CAP_TABLE"
@@ -316,6 +275,7 @@ export interface DealRoomDiligenceReport {
   privateCreditAudit?: BdcAuditReport;
   cleanEnergyAudit?: CleanEnergyAuditReport;
   lifeSciencesAudit?: LifeSciAuditReport;
+  equipmentLessorAudit?: LessorAuditReport;
   fx?: FxTranslationAuditReport;
   saas?: SaasCohortAuditReport;
   capTable?: CapTableAuditReport;
@@ -3148,7 +3108,7 @@ export function runExecutiveDiligenceSuite(
       name: "ASC 944 / IFRS 17 Insurance & CSM",
       status: insuranceAudit.overallStatus,
       score: insScore,
-      weight: 2,
+      weight: 1,
       passCount: insuranceAudit.passCount,
       warningCount: insuranceAudit.warningCount,
       failCount: insuranceAudit.failCount,
@@ -3177,7 +3137,7 @@ export function runExecutiveDiligenceSuite(
       name: "ASC 944 / IFRS 17 Insurance & CSM",
       status: "NOT_APPLICABLE",
       score: null,
-      weight: 2,
+      weight: 1,
       passCount: 0,
       warningCount: 0,
       failCount: 0,
@@ -6915,7 +6875,148 @@ export function runExecutiveDiligenceSuite(
     });
   }
 
-  // ── Pillar 63: Multi-Currency ASC 830 FX & Constant-Currency Audit (Weight 1 — 31×2% + 38×1% = 100%) ──
+  // ── Pillar 63: Institutional Aviation, Railcar & Container Equipment Lessors (Weight 1 — 30×2% + 40×1% = 100%!) ──
+  const equipmentLessorAudit = runEquipmentLessorAudit(input, { materiality: safeMateriality });
+  for (const w of equipmentLessorAudit.warnings) addWarning(w);
+  if (equipmentLessorAudit.overallStatus !== "INCOMPLETE") {
+    const lsrFails = equipmentLessorAudit.checks.filter((c) => c.status === "FAIL");
+    const lsrFailMap = new Map<string, (typeof lsrFails)[number]>();
+    for (const c of lsrFails) lsrFailMap.set(`${c.sheet}::${c.period}::${c.accountKey}`, c);
+    const lsrSchedMap = new Map<string, (typeof equipmentLessorAudit.schedule)[number]>();
+    for (const s of equipmentLessorAudit.schedule) lsrSchedMap.set(`${s.sheet}::${s.period}`, s);
+
+    const isCascadingLsrDerived = (c: (typeof lsrFails)[number]): boolean => {
+      const k = (ak: string) => `${c.sheet}::${c.period}::${ak}`;
+      const sched = lsrSchedMap.get(`${c.sheet}::${c.period}`);
+      const nbvFail = lsrFailMap.get(k("LESSOR_FLEET_NBV_ROLLFORWARD_PROOF"));
+      const cntFail = lsrFailMap.get(k("LESSOR_FLEET_COUNT_ROLLFORWARD_PROOF"));
+      const revFail = lsrFailMap.get(k("LESSOR_LEASE_REVENUE_MIX_PROOF"));
+      const gainFail = lsrFailMap.get(k("LESSOR_GAIN_ON_SALE_BRIDGE_PROOF"));
+      const yldFail = lsrFailMap.get(k("LESSOR_LEASE_YIELD_PROOF"));
+      const codFail = lsrFailMap.get(k("LESSOR_COST_OF_DEBT_PROOF"));
+      const ebtFail = lsrFailMap.get(k("LESSOR_PRETAX_INCOME_PROOF"));
+      const deFail = lsrFailMap.get(k("LESSOR_DEBT_EQUITY_PROOF"));
+
+      if (c.accountKey === "LESSOR_FLEET_NBV_CARRYFORWARD_PROOF" && typeof c.actual === "number") {
+        const m = c.label.match(/\(([^)]+?)\s*->\s*[^)]+\)$/);
+        if (m) {
+          const priorPeriod = m[1]!.trim();
+          const priorRf = lsrFailMap.get(`${c.sheet}::${priorPeriod}::LESSOR_FLEET_NBV_ROLLFORWARD_PROOF`);
+          const priorSched = lsrSchedMap.get(`${c.sheet}::${priorPeriod}`);
+          if (priorRf && typeof priorRf.expected === "number") {
+            const tol = Math.max(priorSched?.moneyTol ?? sched?.moneyTol ?? 100, 0.005 * Math.abs(priorRf.expected));
+            if (Math.abs(c.actual - priorRf.expected) <= tol) return true;
+          }
+        }
+      }
+      if (c.accountKey === "LESSOR_FLEET_COUNT_CARRYFORWARD_PROOF" && typeof c.actual === "number") {
+        const m = c.label.match(/\(([^)]+?)\s*->\s*[^)]+\)$/);
+        if (m) {
+          const priorPeriod = m[1]!.trim();
+          const priorCnt = lsrFailMap.get(`${c.sheet}::${priorPeriod}::LESSOR_FLEET_COUNT_ROLLFORWARD_PROOF`);
+          if (priorCnt && typeof priorCnt.expected === "number" && Math.abs(c.actual - priorCnt.expected) <= 1) return true;
+        }
+      }
+      if (c.accountKey === "LESSOR_LEASE_YIELD_PROOF" && nbvFail && typeof nbvFail.expected === "number" && sched?.basicLeaseRents !== undefined && typeof c.actual === "number") {
+        const annF = sched.monthsInPeriod > 0 && sched.monthsInPeriod < 12 ? 12 / sched.monthsInPeriod : 1;
+        const impAvg = sched.begFleetNbvValid && sched.begFleetNbv !== undefined ? (sched.begFleetNbv + nbvFail.expected) / 2 : nbvFail.expected;
+        if (impAvg > 0 && Math.abs(c.actual - (sched.basicLeaseRents * annF) / impAvg) <= 0.005) return true;
+      }
+      if (c.accountKey === "LESSOR_FLEET_UTIL_PROOF" && cntFail && typeof cntFail.expected === "number" && cntFail.expected > 0 && sched?.leasedUnits !== undefined && typeof c.actual === "number") {
+        if (Math.abs(c.actual - sched.leasedUnits / cntFail.expected) <= 0.005) return true;
+      }
+      if (gainFail && typeof gainFail.expected === "number" && sched && typeof c.actual === "number") {
+        if (c.accountKey === "LESSOR_GAIN_ON_SALE_MARGIN_PROOF") {
+          const denom =
+            sched.gainOnSaleMarginDenom === "NBV"
+              ? Math.abs(sched.fleetDisposalsNbv ?? 0)
+              : sched.gainOnSaleMarginDenom === "PROCEEDS"
+                ? Math.abs(sched.salesProceeds ?? 0)
+                : sched.salesProceeds && Math.abs(sched.salesProceeds) > 0
+                  ? Math.abs(sched.salesProceeds)
+                  : Math.abs(sched.fleetDisposalsNbv ?? 0);
+          if (denom > 0 && Math.abs(c.actual - gainFail.expected / denom) <= 0.005) return true;
+        }
+        if (c.accountKey === "LESSOR_LEASE_REVENUE_MIX_PROOF") {
+          const impRev = (sched.basicLeaseRents ?? 0) + (sched.maintReserveRev ?? 0) + gainFail.expected + (sched.otherLeaseRev ?? 0);
+          if (Math.abs(c.actual - impRev) <= Math.max(sched.moneyTol, 0.005 * Math.abs(impRev))) return true;
+        }
+      }
+      if (c.accountKey === "LESSOR_NET_SPREAD_PROOF" && (yldFail || codFail) && typeof c.actual === "number") {
+        const effY = yldFail && typeof yldFail.expected === "number" ? yldFail.expected : sched?.leaseYieldPct;
+        const effC = codFail && typeof codFail.expected === "number" ? codFail.expected : sched?.costOfDebtPct;
+        if (effY !== undefined && effC !== undefined && Math.abs(c.actual - (effY - effC)) <= 0.005) return true;
+      }
+      if (c.accountKey === "LESSOR_PRETAX_INCOME_PROOF" && revFail && typeof revFail.expected === "number" && sched && typeof c.actual === "number") {
+        const impEbt =
+          revFail.expected -
+          Math.abs(sched.fleetDepreciation ?? 0) -
+          Math.abs(sched.interestExpense ?? 0) -
+          (sched.sgaOutflow ?? 0) -
+          Math.abs(sched.fleetImpairments ?? 0);
+        if (Math.abs(c.actual - impEbt) <= Math.max(sched.moneyTol, 0.005 * Math.abs(impEbt))) return true;
+      }
+      // RT82-18: Single-driver Total Debt typo (DEBT_EQUITY -> COST_OF_DEBT) & Interest Expense typo (COST_OF_DEBT -> PRETAX_INCOME / INTEREST_COV)
+      if (c.accountKey === "LESSOR_COST_OF_DEBT_PROOF" && deFail && sched?.totalEquity && sched.totalEquity > 0 && sched.interestExpense !== undefined && typeof c.actual === "number" && typeof deFail.actual === "number") {
+        const impDebt = deFail.actual * sched.totalEquity;
+        const annF = sched.monthsInPeriod > 0 && sched.monthsInPeriod < 12 ? 12 / sched.monthsInPeriod : 1;
+        if (impDebt > 0 && Math.abs(c.actual - (Math.abs(sched.interestExpense) * annF) / impDebt) <= 0.005) return true;
+      }
+      if (c.accountKey === "LESSOR_INTEREST_COV_PROOF" && sched?.interestExpense && Math.abs(sched.interestExpense) > 0 && typeof c.actual === "number") {
+        if (ebtFail && sched.usedImpliedEbitda && typeof ebtFail.expected === "number") {
+          const impEb = ebtFail.expected + Math.abs(sched.interestExpense) + Math.abs(sched.fleetDepreciation ?? 0);
+          if (Math.abs(c.actual - impEb / Math.abs(sched.interestExpense)) <= 0.05) return true;
+        }
+        if (codFail && typeof codFail.actual === "number" && codFail.actual > 0 && sched.avgDebtForCod && sched.avgDebtForCod > 0 && sched.adjEbitda !== undefined) {
+          const annF = sched.monthsInPeriod > 0 && sched.monthsInPeriod < 12 ? 12 / sched.monthsInPeriod : 1;
+          const impInt = (codFail.actual * sched.avgDebtForCod) / annF;
+          if (impInt > 0 && Math.abs(c.actual - sched.adjEbitda / impInt) <= 0.05) return true;
+        }
+      }
+      return false;
+    };
+    const lsrIndepFails = lsrFails.filter((c) => !isCascadingLsrDerived(c)).length;
+    const lsrDerivedFails = lsrFails.length - lsrIndepFails;
+    const lsrScore = Math.max(0, Math.round(100 - lsrIndepFails * 25 - lsrDerivedFails * 8 - equipmentLessorAudit.warningCount * 8));
+    const lsrTags: string[] = [];
+    if (equipmentLessorAudit.metrics.latestFleetUtilPct !== undefined) lsrTags.push(`Util ${(equipmentLessorAudit.metrics.latestFleetUtilPct * 100).toFixed(1)}%`);
+    if (equipmentLessorAudit.metrics.latestLeaseYieldPct !== undefined) lsrTags.push(`Yield ${(equipmentLessorAudit.metrics.latestLeaseYieldPct * 100).toFixed(1)}%`);
+    if (equipmentLessorAudit.metrics.latestNetSpreadPct !== undefined) lsrTags.push(`Spread ${(equipmentLessorAudit.metrics.latestNetSpreadPct * 100).toFixed(1)}%`);
+    if (equipmentLessorAudit.metrics.latestDebtToEquity !== undefined) lsrTags.push(`D/E ${equipmentLessorAudit.metrics.latestDebtToEquity.toFixed(2)}x`);
+    pillars.push({
+      id: "EQUIPMENT_LESSOR_FLEET",
+      name: "Aviation, Railcar & Container Lessors",
+      status: equipmentLessorAudit.overallStatus,
+      score: lsrScore,
+      weight: 1,
+      passCount: equipmentLessorAudit.passCount,
+      warningCount: equipmentLessorAudit.warningCount,
+      failCount: equipmentLessorAudit.failCount,
+      headline: `${equipmentLessorAudit.metrics.standardLabel} (${equipmentLessorAudit.metrics.periodCount} periods${lsrTags.length > 0 ? ` · ${lsrTags.join(" · ")}` : ""}): ${equipmentLessorAudit.passCount} Pass · ${equipmentLessorAudit.warningCount} Warn · ${equipmentLessorAudit.failCount} Fail`,
+    });
+    for (const c of equipmentLessorAudit.checks) {
+      if (c.status === "FAIL") {
+        const isDerived = isCascadingLsrDerived(c);
+        pushFlag("EQUIPMENT_LESSOR_FLEET", "Aviation, Railcar & Container Lessors", isDerived ? "HIGH" : "CRITICAL", "RED", c.label, c.detail, c.refs);
+      } else if (c.status === "WARNING") {
+        pushFlag("EQUIPMENT_LESSOR_FLEET", "Aviation, Railcar & Container Lessors", "MEDIUM", "AMBER", c.label, c.detail, c.refs);
+      }
+    }
+  } else {
+    pillars.push({
+      id: "EQUIPMENT_LESSOR_FLEET",
+      name: "Aviation, Railcar & Container Lessors",
+      status: "NOT_APPLICABLE",
+      score: null,
+      weight: 1,
+      passCount: 0,
+      warningCount: 0,
+      failCount: 0,
+      headline: "No Aviation, Railcar or Container Equipment Lessor (Fleet NBV Rollforward, Lease Yield, Net Spread, Gain on Sale or Unencumbered Coverage) schedule detected.",
+    });
+  }
+
+  // ── Pillar 64: Multi-Currency ASC 830 FX & Constant-Currency Audit (Weight 1 — 30×2% + 40×1% = 100%) ──
   const fxMat =
     safeMateriality !== undefined
       ? safeMateriality
@@ -6975,7 +7076,7 @@ export function runExecutiveDiligenceSuite(
     });
   }
 
-  // ── Pillar 64: SaaS ARR Waterfall, NDR/GRR & Unit Economics Audit (Weight 1 — 31×2% + 38×1% = 100%) ──
+  // ── Pillar 65: SaaS ARR Waterfall, NDR/GRR & Unit Economics Audit (Weight 1 — 30×2% + 40×1% = 100%) ──
   const saas = runSaasCohortAudit(input, { period: opts?.period, materiality: safeMateriality });
   const saasAlertMetrics = saas.metrics.filter((m) => m.status === "ALERT");
   const saasWatchMetrics = saas.metrics.filter((m) => m.status === "WATCH");
@@ -7044,7 +7145,7 @@ export function runExecutiveDiligenceSuite(
     });
   }
 
-  // ── Pillar 65: Cap Table, Option Pool, SAFE & ASC 260 Diluted EPS (Weight 1 — 31×2% + 38×1% = 100%) ──
+  // ── Pillar 66: Cap Table, Option Pool, SAFE & ASC 260 Diluted EPS (Weight 1 — 30×2% + 40×1% = 100%) ──
   const capTable = runCapTableAudit(input, { materiality: safeMateriality });
   if (capTable.overallStatus !== "INCOMPLETE") {
     for (const w of capTable.warnings) addWarning(w);
@@ -7095,7 +7196,7 @@ export function runExecutiveDiligenceSuite(
     });
   }
 
-  // ── Pillar 66: CFO Working Capital & KPI Benchmarks (Weight 1 — 31×2% + 38×1% = 100%) ──
+  // ── Pillar 67: CFO Working Capital & KPI Benchmarks (Weight 1 — 30×2% + 40×1% = 100%) ──
   const kpis = computeWorkingCapitalAndKpis(input, { period: opts?.period });
   if (kpis.metrics.length > 0) {
     for (const w of kpis.warnings) addWarning(w);
@@ -7134,7 +7235,7 @@ export function runExecutiveDiligenceSuite(
     });
   }
 
-  // ── Pillar 67: Bank Debt Covenant Compliance (Weight 1 — 31×2% + 38×1% = 100%) ──
+  // ── Pillar 68: Bank Debt Covenant Compliance (Weight 1 — 30×2% + 40×1% = 100%) ──
   const covDefs = opts?.covenants ?? DEFAULT_CREDIT_COVENANTS;
   const covenants = input.pdfModel ? evaluateDebtCovenants(input.pdfModel, { covenants: covDefs }) : undefined;
   const evaluatedCovs = covenants ? covenants.checks.filter((r) => r.status !== "INSUFFICIENT_DATA") : [];
@@ -7175,7 +7276,7 @@ export function runExecutiveDiligenceSuite(
     });
   }
 
-  // ── Pillar 68: Forensic Benford's Law & Plug Screening (Weight 1 — 31×2% + 38×1% = 100%) ──
+  // ── Pillar 69: Forensic Benford's Law & Plug Screening (Weight 1 — 30×2% + 40×1% = 100%) ──
   const forensics = runForensicAudit(input);
   if (forensics.sampleSize >= 10) {
     for (const w of forensics.warnings) addWarning(w);
@@ -7214,7 +7315,7 @@ export function runExecutiveDiligenceSuite(
     });
   }
 
-  // ── Pillar 69: Multi-Period Variance Bridge (Weight 1 — 31×2% + 38×1% = 100%) ──
+  // ── Pillar 70: Multi-Period Variance Bridge (Weight 1 — 30×2% + 40×1% = 100%) ──
   const variance = computePeriodVarianceBridge(input, {
     priorPeriod: opts?.priorPeriod,
     currentPeriod: opts?.currentPeriod,
@@ -7358,6 +7459,7 @@ export function runExecutiveDiligenceSuite(
     privateCreditAudit,
     cleanEnergyAudit,
     lifeSciencesAudit,
+    equipmentLessorAudit,
     fx,
     saas,
     capTable,
@@ -7398,7 +7500,7 @@ export function buildDealRoomMemoMarkdown(
   lines.push(``);
 
   lines.push(
-    `## 69-Pillar Diligence Scorecard`,
+    `## 70-Pillar Diligence Scorecard`,
     ``,
     `| Pillar | Status | Score | Weight | Pass | Warn | Fail | Summary |`,
     `| --- | :---: | ---: | ---: | ---: | ---: | ---: | --- |`,

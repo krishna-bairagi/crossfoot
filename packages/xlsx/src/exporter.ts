@@ -52,6 +52,7 @@ import {
   formatLifeSciMoney,
   formatLifeSciPerUnit,
   formatLifeSciKl,
+  formatLessorMoney,
   type BinderAuditReport,
   type CovenantComplianceReport,
   type CrossfootReport,
@@ -116,6 +117,7 @@ import {
   type BdcAuditReport,
   type CleanEnergyAuditReport,
   type LifeSciAuditReport,
+  type LessorAuditReport,
   type SaasCohortAuditReport,
   type EngagementMetadata,
   type ForensicAuditReport,
@@ -7520,7 +7522,7 @@ export function exportShippingLogisticsAuditXlsx(
   const numCell = (v: number | undefined, ccy: string): SimpleCellInput | string =>
     v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: ccy === "JPY" || ccy === "KRW" ? 8 : 5 } : "—";
   const intCell = (v: number | undefined): SimpleCellInput | string =>
-    v !== undefined && Number.isFinite(v) ? { value: Math.round(v), styleIdx: 8 } : "—";
+    v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: Number.isInteger(v) ? 8 : 5 } : "—";
   const pctCell = (v: number | undefined): SimpleCellInput | string =>
     v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: 4 } : "—";
   const rate4Cell = (v: number | undefined): SimpleCellInput | string =>
@@ -7669,7 +7671,7 @@ export function exportPaymentsFintechAuditXlsx(
   const numCell = (v: number | undefined, ccy: string): SimpleCellInput | string =>
     v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: ccy === "JPY" || ccy === "KRW" ? 8 : 5 } : "—";
   const intCell = (v: number | undefined): SimpleCellInput | string =>
-    v !== undefined && Number.isFinite(v) ? { value: Math.round(v), styleIdx: 8 } : "—";
+    v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: Number.isInteger(v) ? 8 : 5 } : "—";
   const pctCell = (v: number | undefined): SimpleCellInput | string =>
     v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: 4 } : "—";
 
@@ -7813,7 +7815,7 @@ export function exportMediaAdtechAuditXlsx(
   const rate4Cell = (v: number | undefined): SimpleCellInput | string =>
     v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: 6 } : "—";
   const intCell = (v: number | undefined): SimpleCellInput | string =>
-    v !== undefined && Number.isFinite(v) ? { value: Math.round(v), styleIdx: 8 } : "—";
+    v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: Number.isInteger(v) ? 8 : 5 } : "—";
   const pctCell = (v: number | undefined): SimpleCellInput | string =>
     v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: 4 } : "—";
 
@@ -7963,7 +7965,7 @@ export function exportHealthcareHospitalAuditXlsx(
   const rate4Cell = (v: number | undefined): SimpleCellInput | string =>
     v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: 6 } : "—";
   const intCell = (v: number | undefined): SimpleCellInput | string =>
-    v !== undefined && Number.isFinite(v) ? { value: Math.round(v), styleIdx: 8 } : "—";
+    v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: Number.isInteger(v) ? 8 : 5 } : "—";
   const pctCell = (v: number | undefined): SimpleCellInput | string =>
     v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: 4 } : "—";
 
@@ -8113,7 +8115,7 @@ export function exportAgriCpgAuditXlsx(
   const neutralDecCell = (v: number | undefined): SimpleCellInput | string =>
     v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: 5 } : "—";
   const intCell = (v: number | undefined): SimpleCellInput | string =>
-    v !== undefined && Number.isFinite(v) ? { value: Math.round(v), styleIdx: 8 } : "—";
+    v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: Number.isInteger(v) ? 8 : 5 } : "—";
   const pctCell = (v: number | undefined): SimpleCellInput | string =>
     v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: 4 } : "—";
 
@@ -8265,7 +8267,7 @@ export function exportIndustrialEquipAuditXlsx(
   const neutralDecCell = (v: number | undefined): SimpleCellInput | string =>
     v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: 5 } : "—";
   const intCell = (v: number | undefined): SimpleCellInput | string =>
-    v !== undefined && Number.isFinite(v) ? { value: Math.round(v), styleIdx: 8 } : "—";
+    v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: Number.isInteger(v) ? 8 : 5 } : "—";
   const pctCell = (v: number | undefined): SimpleCellInput | string =>
     v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: 4 } : "—";
 
@@ -8427,7 +8429,7 @@ export function exportWealthBrokerageAuditXlsx(
   const neutralDecCell = (v: number | undefined): SimpleCellInput | string =>
     v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: 5 } : "—";
   const intCell = (v: number | undefined): SimpleCellInput | string =>
-    v !== undefined && Number.isFinite(v) ? { value: Math.round(v), styleIdx: 8 } : "—";
+    v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: Number.isInteger(v) ? 8 : 5 } : "—";
   const pctCell = (v: number | undefined): SimpleCellInput | string =>
     v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: 4 } : "—";
 
@@ -8577,7 +8579,7 @@ export function exportChemRefiningAuditXlsx(
   const neutralDecCell = (v: number | undefined): SimpleCellInput | string =>
     v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: 5 } : "—";
   const intCell = (v: number | undefined): SimpleCellInput | string =>
-    v !== undefined && Number.isFinite(v) ? { value: Math.round(v), styleIdx: 8 } : "—";
+    v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: Number.isInteger(v) ? 8 : 5 } : "—";
   const pctCell = (v: number | undefined): SimpleCellInput | string =>
     v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: 4 } : "—";
 
@@ -8722,7 +8724,7 @@ export function exportMarketplaceGigAuditXlsx(
   const neutralDecCell = (v: number | undefined): SimpleCellInput | string =>
     v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: 5 } : "—";
   const intCell = (v: number | undefined): SimpleCellInput | string =>
-    v !== undefined && Number.isFinite(v) ? { value: Math.round(v), styleIdx: 8 } : "—";
+    v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: Number.isInteger(v) ? 8 : 5 } : "—";
   const pctCell = (v: number | undefined): SimpleCellInput | string =>
     v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: 4 } : "—";
 
@@ -8860,7 +8862,7 @@ export function exportSportsEntertainmentAuditXlsx(
   const neutralDecCell = (v: number | undefined): SimpleCellInput | string =>
     v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: 5 } : "—";
   const intCell = (v: number | undefined): SimpleCellInput | string =>
-    v !== undefined && Number.isFinite(v) ? { value: Math.round(v), styleIdx: 8 } : "—";
+    v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: Number.isInteger(v) ? 8 : 5 } : "—";
   const pctCell = (v: number | undefined): SimpleCellInput | string =>
     v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: 4 } : "—";
 
@@ -9008,7 +9010,7 @@ export function exportStaffingConsultingAuditXlsx(
   const neutralDecCell = (v: number | undefined): SimpleCellInput | string =>
     v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: 5 } : "—";
   const intCell = (v: number | undefined): SimpleCellInput | string =>
-    v !== undefined && Number.isFinite(v) ? { value: Math.round(v), styleIdx: 8 } : "—";
+    v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: Number.isInteger(v) ? 8 : 5 } : "—";
   const pctCell = (v: number | undefined): SimpleCellInput | string =>
     v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: 4 } : "—";
 
@@ -9153,7 +9155,7 @@ export function exportWasteEnvAuditXlsx(
   const neutralDecCell = (v: number | undefined): SimpleCellInput | string =>
     v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: 5 } : "—";
   const intCell = (v: number | undefined): SimpleCellInput | string =>
-    v !== undefined && Number.isFinite(v) ? { value: Math.round(v), styleIdx: 8 } : "—";
+    v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: Number.isInteger(v) ? 8 : 5 } : "—";
   const pctCell = (v: number | undefined): SimpleCellInput | string =>
     v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: 4 } : "—";
 
@@ -9323,7 +9325,7 @@ export function exportEdtechEduAuditXlsx(
   const neutralDecCell = (v: number | undefined): SimpleCellInput | string =>
     v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: 5 } : "—";
   const intCell = (v: number | undefined): SimpleCellInput | string =>
-    v !== undefined && Number.isFinite(v) ? { value: Math.round(v), styleIdx: 8 } : "—";
+    v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: Number.isInteger(v) ? 8 : 5 } : "—";
   const pctCell = (v: number | undefined): SimpleCellInput | string =>
     v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: 4 } : "—";
 
@@ -9474,7 +9476,7 @@ export function exportCloudCyberAiAuditXlsx(
   const neutralDecCell = (v: number | undefined): SimpleCellInput | string =>
     v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: 5 } : "—";
   const intCell = (v: number | undefined): SimpleCellInput | string =>
-    v !== undefined && Number.isFinite(v) ? { value: Math.round(v), styleIdx: 8 } : "—";
+    v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: Number.isInteger(v) ? 8 : 5 } : "—";
   const pctCell = (v: number | undefined): SimpleCellInput | string =>
     v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: 4 } : "—";
 
@@ -9623,7 +9625,7 @@ export function exportConsumerLendingAuditXlsx(
   const neutralDecCell = (v: number | undefined): SimpleCellInput | string =>
     v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: 5 } : "—";
   const intCell = (v: number | undefined): SimpleCellInput | string =>
-    v !== undefined && Number.isFinite(v) ? { value: Math.round(v), styleIdx: 8 } : "—";
+    v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: Number.isInteger(v) ? 8 : 5 } : "—";
   const pctCell = (v: number | undefined): SimpleCellInput | string =>
     v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: 4 } : "—";
 
@@ -9768,7 +9770,7 @@ export function exportDataCenterInfraAuditXlsx(
   const neutralDecCell = (v: number | undefined): SimpleCellInput | string =>
     v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: 5 } : "—";
   const intCell = (v: number | undefined): SimpleCellInput | string =>
-    v !== undefined && Number.isFinite(v) ? { value: Math.round(v), styleIdx: 8 } : "—";
+    v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: Number.isInteger(v) ? 8 : 5 } : "—";
   const pctCell = (v: number | undefined): SimpleCellInput | string =>
     v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: 4 } : "—";
 
@@ -9914,7 +9916,7 @@ export function exportPrivateCreditBdcAuditXlsx(
   const neutralDecCell = (v: number | undefined): SimpleCellInput | string =>
     v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: 5 } : "—";
   const intCell = (v: number | undefined): SimpleCellInput | string =>
-    v !== undefined && Number.isFinite(v) ? { value: Math.round(v), styleIdx: 8 } : "—";
+    v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: Number.isInteger(v) ? 8 : 5 } : "—";
   const pctCell = (v: number | undefined): SimpleCellInput | string =>
     v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: 4 } : "—";
 
@@ -10064,7 +10066,7 @@ export function exportCleanEnergyAuditXlsx(
   const neutralDecCell = (v: number | undefined): SimpleCellInput | string =>
     v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: 5 } : "—";
   const intCell = (v: number | undefined): SimpleCellInput | string =>
-    v !== undefined && Number.isFinite(v) ? { value: Math.round(v), styleIdx: 8 } : "—";
+    v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: Number.isInteger(v) ? 8 : 5 } : "—";
   const pctCell = (v: number | undefined): SimpleCellInput | string =>
     v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: 4 } : "—";
 
@@ -10222,7 +10224,7 @@ export function exportLifeSciencesCroAuditXlsx(
   const neutralDecCell = (v: number | undefined): SimpleCellInput | string =>
     v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: 5 } : "—";
   const intCell = (v: number | undefined): SimpleCellInput | string =>
-    v !== undefined && Number.isFinite(v) ? { value: Math.round(v), styleIdx: 8 } : "—";
+    v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: Number.isInteger(v) ? 8 : 5 } : "—";
   const pctCell = (v: number | undefined): SimpleCellInput | string =>
     v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: 4 } : "—";
 
@@ -10309,5 +10311,157 @@ export function exportLifeSciencesCroAuditXlsx(
   return buildCleanXlsxBytes([
     { name: "_Crossfoot_LS_Audit", rows: auditRows },
     { name: "_Crossfoot_LS_Sched", rows: schedRows },
+  ]);
+}
+
+export function exportEquipmentLessorAuditXlsx(
+  report: LessorAuditReport,
+  engagement?: EngagementMetadata,
+): Uint8Array {
+  const safeText = (s: string) => {
+    const cleaned = s.replace(/[\x00-\x08\x0b\x1f\x7f-\x9f]/g, "").slice(0, 32000);
+    return /^[=+\-@\t\r]/.test(cleaned) ? `'${cleaned}` : cleaned;
+  };
+  const fmtVal = (v: number | string, u: string, ccy: string): string => {
+    if (typeof v !== "number") return String(v);
+    if (u === "PERCENT") return `${(v * 100).toFixed(2)}%`;
+    if (u === "MULTIPLE") return `${v.toFixed(2)}x`;
+    if (u === "UNITS") return v.toLocaleString("en-US", { maximumFractionDigits: 0 });
+    if (u === "YEARS") return `${v.toFixed(1)} yrs`;
+    return formatLessorMoney(v, ccy);
+  };
+
+  const checkRows: SimpleSheetInput["rows"] = report.checks.map((c) => [
+    c.id,
+    c.accountKey,
+    safeText(c.period ?? "—"),
+    safeText(c.label),
+    safeText(fmtVal(c.expected, c.unit, c.currency)),
+    safeText(fmtVal(c.actual, c.unit, c.currency)),
+    c.status,
+    safeText(c.refs.map((r) => `${r.sheet}!${r.address}`).join(", ") || "—"),
+    safeText(c.detail),
+  ]);
+
+  const metaRows: SimpleSheetInput["rows"] = [
+    ["Crossfoot Aviation, Railcar & Container Equipment Lessor Audit Report", `v${CROSSFOOT_VERSION}`],
+    ["Issuer / Client", safeText(engagement?.clientName ?? report.sourceName)],
+    ...(engagement?.engagementPeriod ? [["Engagement Period", safeText(engagement.engagementPeriod)]] : []),
+    ...(engagement?.preparedBy ? [["Prepared By", safeText(engagement.preparedBy)]] : []),
+    ...(engagement?.reviewer ? [["Reviewer", safeText(engagement.reviewer)]] : []),
+    ["Standard", report.metrics.standardLabel],
+    ["Overall Status", report.overallStatus],
+    ["Currency", safeText(report.currency)],
+  ];
+  const firstCheckRow = metaRows.length + 6;
+  const lastCheckRow = Math.max(firstCheckRow, firstCheckRow + checkRows.length - 1);
+
+  const auditRows: SimpleSheetInput["rows"] = [
+    ...metaRows,
+    ["Pass Checks", { formula: `=COUNTIF(G${firstCheckRow}:G${lastCheckRow},"PASS")`, value: report.passCount }],
+    ["Warning Checks", { formula: `=COUNTIF(G${firstCheckRow}:G${lastCheckRow},"WARNING")`, value: report.warningCount }],
+    ["Fail Checks", { formula: `=COUNTIF(G${firstCheckRow}:G${lastCheckRow},"FAIL")`, value: report.failCount }],
+    [],
+    ["ID", "AccountKey", "Period", "Check", "Expected", "Actual", "Status", "Cells", "Detail"],
+    ...checkRows,
+    ...(report.warnings.length > 0 ? [[], ["Warnings"], ...report.warnings.map((w) => [safeText(w)])] : []),
+  ];
+
+  const numCell = (v: number | undefined, ccy: string): SimpleCellInput | string =>
+    v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: ccy === "JPY" || ccy === "KRW" ? 8 : 5 } : "—";
+  const neutralDecCell = (v: number | undefined): SimpleCellInput | string =>
+    v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: 5 } : "—";
+  const intCell = (v: number | undefined): SimpleCellInput | string =>
+    v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: Number.isInteger(v) ? 8 : 5 } : "—";
+  const pctCell = (v: number | undefined): SimpleCellInput | string =>
+    v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: 4 } : "—";
+
+  const schedRows: SimpleSheetInput["rows"] = [
+    ["Crossfoot Aviation, Railcar & Container Equipment Lessor Schedule", `v${CROSSFOOT_VERSION}`],
+    ["Source", safeText(report.sourceName)],
+    [],
+    [
+      "Sheet",
+      "Period",
+      "Currency",
+      "Months",
+      "Beg Fleet NBV",
+      "Fleet Additions",
+      "Fleet Dep",
+      "Disposals NBV",
+      "End Fleet NBV",
+      "Beg Units",
+      "Delivered",
+      "Sold",
+      "End Units",
+      "Leased Units",
+      "Fleet Util %",
+      "Rem Term (Yrs)",
+      "Basic Lease Rents",
+      "Maint Reserve Rev",
+      "Sales Proceeds",
+      "Gain on Sale",
+      "Gain Margin %",
+      "Other Rev",
+      "Total Rev",
+      "Lease Yield %",
+      "Interest Exp",
+      "Cost of Debt %",
+      "Net Spread %",
+      "SG&A / Leasing",
+      "Pre-Tax Income",
+      "Adj EBITDA",
+      "Total Debt",
+      "Unsecured Debt",
+      "Unencumbered Assets",
+      "Total Equity",
+      "Debt / Equity",
+      "Unenc Cov (x)",
+      "Int Cov (x)",
+    ],
+    ...report.schedule.map((s) => [
+      safeText(s.sheet),
+      safeText(s.period),
+      safeText(s.currency),
+      intCell(s.monthsInPeriod),
+      numCell(s.begFleetNbv, s.begFleetNbvCcy ?? s.currency),
+      numCell(s.fleetAdditions, s.fleetAdditionsCcy ?? s.currency),
+      numCell(s.fleetDepreciation, s.fleetDepreciationCcy ?? s.currency),
+      numCell(s.fleetDisposalsNbv, s.fleetDisposalsNbvCcy ?? s.currency),
+      numCell(s.endFleetNbv, s.endFleetNbvCcy ?? s.currency),
+      intCell(s.begFleetUnits),
+      intCell(s.unitsDelivered),
+      intCell(s.unitsSold),
+      intCell(s.endFleetUnits),
+      intCell(s.leasedUnits),
+      pctCell(s.fleetUtilPct),
+      neutralDecCell(s.avgRemLeaseTermYrs),
+      numCell(s.basicLeaseRents, s.basicLeaseRentsCcy ?? s.currency),
+      numCell(s.maintReserveRev, s.maintReserveRevCcy ?? s.currency),
+      numCell(s.salesProceeds, s.salesProceedsCcy ?? s.currency),
+      numCell(s.gainOnSale, s.gainOnSaleCcy ?? s.currency),
+      pctCell(s.gainOnSaleMarginPct),
+      numCell(s.otherLeaseRev, s.otherLeaseRevCcy ?? s.currency),
+      numCell(s.totalRevenue, s.totalRevenueCcy ?? s.currency),
+      pctCell(s.leaseYieldPct),
+      numCell(s.interestExpense, s.interestExpenseCcy ?? s.currency),
+      pctCell(s.costOfDebtPct),
+      pctCell(s.netSpreadPct),
+      numCell(s.sgaLeasingExp, s.sgaLeasingExpCcy ?? s.currency),
+      numCell(s.pretaxIncome, s.pretaxIncomeCcy ?? s.currency),
+      numCell(s.adjEbitda, s.adjEbitdaCcy ?? s.currency),
+      numCell(s.totalDebt, s.totalDebtCcy ?? s.currency),
+      numCell(s.unsecuredDebt, s.unsecuredDebtCcy ?? s.currency),
+      numCell(s.unencumberedAssets, s.unencumberedAssetsCcy ?? s.currency),
+      numCell(s.totalEquity, s.totalEquityCcy ?? s.currency),
+      neutralDecCell(s.debtToEquity),
+      neutralDecCell(s.unencumberedCov),
+      neutralDecCell(s.interestCoverage),
+    ]),
+  ];
+
+  return buildCleanXlsxBytes([
+    { name: "_Crossfoot_Lessor_Audit", rows: auditRows },
+    { name: "_Crossfoot_Lessor_Sched", rows: schedRows },
   ]);
 }

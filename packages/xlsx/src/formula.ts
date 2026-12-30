@@ -561,6 +561,17 @@ export function parseFormulaAst(formula: string): { ast?: ExprNode; unsupportedR
     if (tok.kind === "LPAREN") {
       next();
       let inner = parseComparison();
+      // RT82-20: Support parenthesized multi-area reference unions `(A1:B2, C1:D2)` for AREAS()!
+      if (peek().kind === "COMMA") {
+        const members: ExprNode[] = [inner];
+        while (peek().kind === "COMMA") {
+          next();
+          members.push(parseComparison());
+        }
+        if (peek().kind !== "RPAREN") throw new Error("Missing closing ')'");
+        next();
+        return { kind: "call", fn: "__UNION__", args: members };
+      }
       if (peek().kind !== "RPAREN") throw new Error("Missing closing ')'");
       next();
       while (peek().kind === "LPAREN") {
@@ -785,7 +796,7 @@ function collectRangeCells(
 function getRangeMatrix(
   node: ExprNode,
   ctx: EvalContext,
-  opts?: { allowErrors?: boolean },
+  opts?: { allowErrors?: boolean; allowTopLevelError?: boolean },
 ): {
   status: "OK" | "UNSUPPORTED" | "ERROR";
   matrix: EvalScalar[][];
@@ -794,11 +805,12 @@ function getRangeMatrix(
   reason?: string;
 } {
   const allowErrs = Boolean(opts?.allowErrors);
+  const allowTopErr = opts?.allowTopLevelError ?? true;
   const refNode = resolveAstToRefNode(node, ctx);
   if (!refNode) {
     const s = evaluateAst(node, ctx);
     if (s.status !== "OK") {
-      if (allowErrs && s.status === "ERROR" && !s.reason?.startsWith("Circular reference")) {
+      if (allowErrs && allowTopErr && s.status === "ERROR" && !s.reason?.startsWith("Circular reference")) {
         return { status: "OK", matrix: [[null]], matrixErrors: { "0,0": s.errorCode ?? "#VALUE!" } };
       }
       return { status: s.status, matrix: [], errorCode: s.errorCode, reason: s.reason };
@@ -1099,6 +1111,7 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     "CHAR", "T", "N", "TYPE", "ISBLANK", "ISERR", "ISERROR", "ISLOGICAL", "ISNA", "ISNONTEXT",
     "LEGACY.CHAR", "LEGACY.T", "LEGACY.N", "LEGACY.TYPE", "LEGACY.ISBLANK", "LEGACY.ISERR", "LEGACY.ISERROR", "LEGACY.ISLOGICAL", "LEGACY.ISNA", "LEGACY.ISNONTEXT",
     "ISNUMBER", "ISTEXT", "NOT", "LEGACY.ISNUMBER", "LEGACY.ISTEXT", "LEGACY.NOT",
+    "UNICHAR", "LEGACY.UNICHAR", "ISFORMULA", "LEGACY.ISFORMULA",
   ]);
   // RT36-04 + RT37-15 + RT42-14 + v5.4.0: Full multi-arg elementwise broadcast inside ARRAYFORMULA!
   const ELEMENTWISE_MULTIARG_FNS = new Set([
@@ -3803,9 +3816,13 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     case "LEGACY.INDEX": {
       if (args.length < 2 || args.length > 3) return { status: "ERROR", errorCode: "#VALUE!" };
       if (fn === "LEGACY.INDEX" && (args[0]!.kind === "empty_arg" || args[1]!.kind === "empty_arg")) return { status: "ERROR", errorCode: "#VALUE!" };
-      // RT78-06: Pass allowErrors:true so unrelated errors in unselected cells NEVER break INDEX!
-      const mat = getRangeMatrix(args[0]!, ctx, { allowErrors: true });
-      if (mat.status !== "OK") return mat;
+      // RT78-06 + RT82-09: Allow per-cell errors in ranges while propagating top-level non-ref errors (MINVERSE/MMULT/MDETERM #NUM!/#VALUE!) directly!
+      const mat = getRangeMatrix(args[0]!, ctx, { allowErrors: true, allowTopLevelError: false });
+      if (mat.status !== "OK") {
+        return mat.status === "ERROR"
+          ? { status: "ERROR", errorCode: mat.errorCode ?? "#VALUE!", ...(mat.reason ? { reason: mat.reason } : {}) }
+          : { status: "UNSUPPORTED", reason: mat.reason ?? "Unsupported INDEX source." };
+      }
       const rRes = evaluateAst(args[1]!, ctx);
       if (rRes.status !== "OK") return rRes;
       if (fn === "LEGACY.INDEX" && typeof rRes.value === "boolean") return { status: "ERROR", errorCode: "#VALUE!" };
@@ -9262,14 +9279,18 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       const res = k * step;
       return { status: "OK", value: res === 0 ? 0 : res };
     }
-    case "UNICHAR": {
+    case "UNICHAR":
+    case "LEGACY.UNICHAR": {
       if (args.length !== 1) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (fn === "LEGACY.UNICHAR" && args[0]!.kind === "empty_arg") return { status: "ERROR", errorCode: "#VALUE!" };
       const r0 = evaluateAst(args[0]!, ctx);
       if (r0.status !== "OK") return r0;
+      if (fn === "LEGACY.UNICHAR" && typeof r0.value === "boolean") return { status: "ERROR", errorCode: "#VALUE!" };
       const rawN = toArithNum(r0.value);
       if (Number.isNaN(rawN)) return { status: "ERROR", errorCode: "#VALUE!" };
       const cp = Math.trunc(rawN);
-      if (!Number.isFinite(rawN) || cp < 1 || cp > 0x10ffff || (cp >= 0xd800 && cp <= 0xdfff)) {
+      if (cp >= 0xd800 && cp <= 0xdfff) return { status: "ERROR", errorCode: "#N/A" };
+      if (!Number.isFinite(rawN) || cp < 1 || cp > 0x10ffff) {
         return { status: "ERROR", errorCode: "#VALUE!" };
       }
       return { status: "OK", value: String.fromCodePoint(cp) };
@@ -9383,15 +9404,38 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       }
       return { status: "OK", value: isNeg && absRounded !== 0 ? `($${body})` : `$${body}` };
     }
-    case "ISFORMULA": {
+    case "ISFORMULA":
+    case "LEGACY.ISFORMULA": {
       if (args.length !== 1) return { status: "ERROR", errorCode: "#VALUE!" };
-      // RT18-07: Resolve defined names cleanly in `ISFORMULA`!
+      if (fn === "LEGACY.ISFORMULA" && args[0]!.kind === "empty_arg") return { status: "ERROR", errorCode: "#VALUE!" };
+      // RT18-07 + RT82-23: Resolve defined names & return full 2D boolean matrix for ranges + propagate OFFSET/INDIRECT #REF!
       const targetRef = resolveAstToRefNode(args[0]!, ctx);
       if (targetRef) {
-        const sh = (targetRef.kind === "ref" ? targetRef.ref.sheet : targetRef.start.sheet) ?? ctx.currentSheet;
-        const c = targetRef.kind === "ref" ? targetRef.ref.col : targetRef.start.col;
-        const r = targetRef.kind === "ref" ? targetRef.ref.row : targetRef.start.row;
-        return { status: "OK", value: ctx.isCellFormula?.(sh, c, r) ?? false };
+        if (targetRef.kind === "ref") {
+          const sh = targetRef.ref.sheet ?? ctx.currentSheet;
+          return { status: "OK", value: ctx.isCellFormula?.(sh, targetRef.ref.col, targetRef.ref.row) ?? false };
+        }
+        const sh = targetRef.start.sheet ?? ctx.currentSheet;
+        const c1 = Math.min(targetRef.start.col, targetRef.end.col);
+        const c2 = Math.max(targetRef.start.col, targetRef.end.col);
+        const r1 = Math.min(targetRef.start.row, targetRef.end.row);
+        const r2 = Math.max(targetRef.start.row, targetRef.end.row);
+        if ((r2 - r1 + 1) * (c2 - c1 + 1) > 10_000) {
+          return { status: "OK", value: ctx.isCellFormula?.(sh, c1, r1) ?? false };
+        }
+        const mat: EvalScalar[][] = [];
+        for (let r = r1; r <= r2; r++) {
+          const row: EvalScalar[] = [];
+          for (let c = c1; c <= c2; c++) {
+            row.push(ctx.isCellFormula?.(sh, c, r) ?? false);
+          }
+          mat.push(row);
+        }
+        return { status: "OK", value: mat[0]?.[0] ?? false, matrix: mat.length > 1 || (mat[0]?.length ?? 0) > 1 ? mat : undefined };
+      }
+      if (args[0]!.kind === "call" && /^(?:LEGACY\.)?(?:OFFSET|INDIRECT|INDEX)$/i.test(args[0]!.fn)) {
+        const ev = evaluateAst(args[0]!, ctx);
+        if (ev.status !== "OK") return ev;
       }
       return { status: "ERROR", errorCode: "#VALUE!" };
     }
@@ -9448,10 +9492,13 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       if (typeof r0.value === "boolean") return { status: "OK", value: 4 };
       return { status: "OK", value: 1 };
     }
-    case "ERROR.TYPE": {
+    case "ERROR.TYPE":
+    case "LEGACY.ERROR.TYPE": {
       if (args.length !== 1) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (fn === "LEGACY.ERROR.TYPE" && args[0]!.kind === "empty_arg") return { status: "ERROR", errorCode: "#VALUE!" };
       const r0 = evaluateAst(args[0]!, ctx);
       if (r0.status === "UNSUPPORTED") return r0;
+      if (r0.status === "ERROR" && r0.reason?.startsWith("Circular reference")) return r0;
       if (r0.status !== "ERROR") return { status: "ERROR", errorCode: "#N/A" };
       const errMap: Record<string, number> = {
         "#NULL!": 1,
@@ -10307,8 +10354,10 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       if (typeof ev.value === "string") return { status: "ERROR", errorCode: "#VALUE!" };
       return { status: "OK", value: 1 };
     }
-    case "ADDRESS": {
+    case "ADDRESS":
+    case "LEGACY.ADDRESS": {
       if (args.length < 2 || args.length > 5) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (fn === "LEGACY.ADDRESS" && args.some((a) => a.kind === "empty_arg")) return { status: "ERROR", errorCode: "#VALUE!" };
       const r0 = evaluateAst(args[0]!, ctx);
       if (r0.status !== "OK") return r0;
       const r1 = evaluateAst(args[1]!, ctx);
@@ -10325,6 +10374,7 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       if (args[2] && args[2].kind !== "empty_arg") {
         const r2 = evaluateAst(args[2], ctx);
         if (r2.status !== "OK") return r2;
+        if (fn === "LEGACY.ADDRESS" && typeof r2.value === "boolean") return { status: "ERROR", errorCode: "#VALUE!" };
         const aVal = toArithNum(r2.value);
         if (Number.isNaN(aVal)) return { status: "ERROR", errorCode: "#VALUE!" };
         absNum = Math.trunc(aVal);
@@ -10365,11 +10415,29 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       const cPart = absNum === 1 || absNum === 3 ? `C${colNum}` : `C[${colNum}]`;
       return { status: "OK", value: `${sheetPrefix}${rPart}${cPart}` };
     }
-    case "AREAS": {
+    case "AREAS":
+    case "LEGACY.AREAS": {
       if (args.length !== 1) return { status: "ERROR", errorCode: "#VALUE!" };
-      // RT20-16: Support reference-returning expressions like AREAS(INDEX(...)) and AREAS(IF(TRUE,A1,B1))!
-      if (!isAstReferenceExpr(args[0]!, ctx)) return { status: "ERROR", errorCode: "#VALUE!" };
-      return { status: "OK", value: 1 };
+      if (fn === "LEGACY.AREAS" && args[0]!.kind === "empty_arg") return { status: "ERROR", errorCode: "#VALUE!" };
+      // RT20-16 + RT82-20: Support multi-area union `(A1:B2, C1:D2)` AND propagate #REF!/#DIV/0!/UNSUPPORTED!
+      const countAreas = (nd: ExprNode): EvalResult => {
+        if (nd.kind === "call" && nd.fn === "__UNION__") {
+          let total = 0;
+          for (const sub of nd.args) {
+            const sr = countAreas(sub);
+            if (sr.status !== "OK") return sr;
+            total += Number(sr.value);
+          }
+          return { status: "OK", value: total };
+        }
+        if (isAstReferenceExpr(nd, ctx)) return { status: "OK", value: 1 };
+        if (nd.kind === "name" || nd.kind === "call") {
+          const ev = evaluateAst(nd, ctx);
+          if (ev.status !== "OK") return ev;
+        }
+        return { status: "ERROR", errorCode: "#VALUE!" };
+      };
+      return countAreas(args[0]!);
     }
     // --- v3.1.0 + v9.0.0 + v9.1.0: All 12 Classic + LEGACY.* Database D* Functions! ---
     case "DSUM":
@@ -10645,7 +10713,9 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     case "AVERAGEA":
     case "LEGACY.AVERAGEA":
     case "MAXA":
+    case "LEGACY.MAXA":
     case "MINA":
+    case "LEGACY.MINA":
     case "STDEVA":
     case "LEGACY.STDEVA":
     case "STDEVPA":
@@ -10654,7 +10724,10 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     case "LEGACY.VARA":
     case "VARPA":
     case "LEGACY.VARPA": {
-      if (args.length < 1 || (fn === "LEGACY.AVERAGEA" && args.some((a) => a.kind === "empty_arg"))) {
+      if (
+        args.length < 1 ||
+        ((fn === "LEGACY.AVERAGEA" || fn === "LEGACY.MAXA" || fn === "LEGACY.MINA") && args.some((a) => a.kind === "empty_arg"))
+      ) {
         return { status: "ERROR", errorCode: "#VALUE!" };
       }
       const vals: number[] = [];
@@ -10708,13 +10781,13 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
         }
       }
       // RT21-18: Explicit loops (NEVER Math.max(...vals) spread) to prevent RangeError on large ranges!
-      if (fn === "MAXA") {
+      if (fn === "MAXA" || fn === "LEGACY.MAXA") {
         if (vals.length === 0) return { status: "OK", value: 0 };
         let mx = vals[0]!;
         for (let i = 1; i < vals.length; i++) if (vals[i]! > mx) mx = vals[i]!;
         return { status: "OK", value: mx };
       }
-      if (fn === "MINA") {
+      if (fn === "MINA" || fn === "LEGACY.MINA") {
         if (vals.length === 0) return { status: "OK", value: 0 };
         let mn = vals[0]!;
         for (let i = 1; i < vals.length; i++) if (vals[i]! < mn) mn = vals[i]!;
@@ -10917,8 +10990,10 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       if (outCell.status !== "OK") return outCell;
       return { status: "OK", value: outCell.value === undefined || outCell.value === null ? 0 : outCell.value };
     }
-    case "MDETERM": {
+    case "MDETERM":
+    case "LEGACY.MDETERM": {
       if (args.length !== 1) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (fn === "LEGACY.MDETERM" && args[0]!.kind === "empty_arg") return { status: "ERROR", errorCode: "#VALUE!" };
       const gm = getRangeMatrix(args[0]!, ctx);
       if (gm.status !== "OK") return gm;
       const rows = gm.matrix.length;
@@ -10941,7 +11016,9 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
         }
         a.push(row);
       }
-      // RT21-12: Accumulate sign + log(|pivot|) so intermediate pivot products (1e200 * 1e200 * 1e-300 = 1e100) NEVER falsely overflow!
+      // RT21-12 + RT82-25: Track exact direct product for normal magnitudes (zero ULP drift on small integer matrices!) and fall back to sign + log(|pivot|) if |det| exceeds 1e150 or drops below 1e-150!
+      let detDirect = 1;
+      let useLogSpace = false;
       let detSign = 1;
       let logAbsDet = 0;
       for (let col = 0; col < n; col++) {
@@ -10960,10 +11037,19 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
           a[col] = a[pivotRow]!;
           a[pivotRow] = tmp;
           detSign = -detSign;
+          detDirect = -detDirect;
         }
         const pivot = a[col]![col]!;
         if (pivot < 0) detSign = -detSign;
         logAbsDet += Math.log(Math.abs(pivot));
+        if (!useLogSpace) {
+          const nextDirect = detDirect * pivot;
+          if (!Number.isFinite(nextDirect) || Math.abs(nextDirect) > 1e150 || (Math.abs(nextDirect) > 0 && Math.abs(nextDirect) < 1e-150)) {
+            useLogSpace = true;
+          } else {
+            detDirect = nextDirect;
+          }
+        }
         for (let r = col + 1; r < n; r++) {
           const factor = a[r]![col]! / pivot;
           if (factor === 0) continue;
@@ -10972,7 +11058,7 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
           }
         }
       }
-      const det = detSign * Math.exp(logAbsDet);
+      const det = useLogSpace ? detSign * Math.exp(logAbsDet) : detDirect;
       if (!Number.isFinite(det)) return { status: "ERROR", errorCode: "#NUM!" };
       return { status: "OK", value: Object.is(det, -0) ? 0 : det };
     }
@@ -11527,8 +11613,10 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       }
       return { status: "OK", value: mat[0]?.[0] ?? null, matrix: mat, refNode: parsedRef };
     }
-    case "MMULT": {
+    case "MMULT":
+    case "LEGACY.MMULT": {
       if (args.length !== 2) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (fn === "LEGACY.MMULT" && (args[0]!.kind === "empty_arg" || args[1]!.kind === "empty_arg")) return { status: "ERROR", errorCode: "#VALUE!" };
       const m1 = getRangeMatrix(args[0]!, ctx);
       if (m1.status !== "OK") return m1;
       const m2 = getRangeMatrix(args[1]!, ctx);
@@ -11576,8 +11664,10 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       }
       return { status: "OK", value: out[0]![0]!, matrix: out };
     }
-    case "MINVERSE": {
+    case "MINVERSE":
+    case "LEGACY.MINVERSE": {
       if (args.length !== 1) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (fn === "LEGACY.MINVERSE" && args[0]!.kind === "empty_arg") return { status: "ERROR", errorCode: "#VALUE!" };
       const gm = getRangeMatrix(args[0]!, ctx);
       if (gm.status !== "OK") return gm;
       const n = gm.matrix.length;
@@ -11587,21 +11677,23 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
         return { status: "UNSUPPORTED", reason: `MINVERSE matrix size ${n}x${n} exceeds 64x64 evaluator cap.` };
       }
       const aug: number[][] = [];
-      let matNorm = 0;
       for (let i = 0; i < n; i++) {
         const row = new Array<number>(2 * n).fill(0);
+        let rowNorm = 0;
         for (let j = 0; j < n; j++) {
           const v = gm.matrix[i]![j];
           if (typeof v !== "number" || !Number.isFinite(v)) return { status: "ERROR", errorCode: "#VALUE!" };
           row[j] = v;
-          if (Math.abs(v) > matNorm) matNorm = Math.abs(v);
+          if (Math.abs(v) > rowNorm) rowNorm = Math.abs(v);
         }
-        row[n + i] = 1;
+        if (rowNorm === 0) return { status: "ERROR", errorCode: "#NUM!" };
+        // RT82-10: Equilibrate each row by rowNorm so invertible mixed-scale matrices like diag(1, 1e-14) invert cleanly!
+        for (let j = 0; j < n; j++) row[j] = row[j]! / rowNorm;
+        row[n + i] = 1 / rowNorm;
         aug.push(row);
       }
-      if (matNorm === 0) return { status: "ERROR", errorCode: "#NUM!" };
-      // Gauss-Jordan elimination with partial pivoting + RT23-02 relative singularity guard!
-      const pivEps = matNorm * 1e-13;
+      // Gauss-Jordan elimination with partial pivoting + equilibrated singularity guard!
+      const pivEps = 1e-13;
       for (let col = 0; col < n; col++) {
         let pivotRow = col;
         let maxAbs = Math.abs(aug[col]![col]!);
