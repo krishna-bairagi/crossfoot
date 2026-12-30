@@ -1,7 +1,7 @@
 /**
- * Crossfoot v6.4.0 — Unified 42-Pillar Institutional M&A / QoE & Investment Committee (IC) Deal-Room Diligence Suite!
+ * Crossfoot v6.5.0 — Unified 43-Pillar Institutional M&A / QoE & Investment Committee (IC) Deal-Room Diligence Suite!
  *
- * Orchestrates ALL 42 deterministic Crossfoot financial verification engines in a single zero-upload pass (weights sum = 100%: 8×4% + 34×2% = 100%).
+ * Orchestrates ALL 43 deterministic Crossfoot financial verification engines in a single zero-upload pass (weights sum = 100%: 7×4% + 36×2% = 100%).
  *  1. Excel Formula AST & Structural Integrity Audit (4%)
  *  2. 3-Statement Integrated Model Audit (4%)
  *  3. Institutional DCF, Enterprise Value Bridge & Multiples Valuation Audit (2%)
@@ -37,13 +37,14 @@
  * 33. ASC 932 / SEC Reg S-X 4-10 / IFRS 6 Oil, Gas & Mining Extractive Reserves, DD&A, SMOG / PV-10 & Ceiling Test Audit (2%)
  * 34. NAREIT / EPRA Commercial Real Estate & REIT FFO, AFFO, Same-Store NOI, Cap Rate Valuation & CRE Debt Audit (2%)
  * 35. Basel III / FFIEC Call Report Bank Capital Adequacy (CET1/T1/RBC/Leverage), NIM, Efficiency, LDR, LCR & NSFR Audit (2%)
- * 36. Multi-Currency ASC 830 / IAS 21 FX Translation & Constant-Currency Attribution Audit (2%)
- * 37. SaaS ARR Waterfall, Cohort Retention (NDR/GRR) & Unit Economics Audit (2%)
- * 38. Cap Table, Option Pool, SAFE/Convertible & ASC 260 Diluted EPS Audit (2%)
- * 39. CFO Working Capital Efficiency (DSO/DIO/DPO/CCC/NWC) & FCF/SaaS KPI Benchmarks (2%)
- * 40. Exact-Interval Bank Debt Covenant Compliance Certificate (2%)
- * 41. Forensic Benford's Law, Round-Number Plug Clustering & Log-MAD Outlier Screening (2%)
- * 42. Multi-Period YoY/QoQ Financial Variance Bridge & Top Drivers (2%)
+ * 36. DOT Form 41 / IATA Aviation, Shipping & Fleet Economics (RASM, CASM, Fuel, EBITDAR & Utilization) Audit (2%)
+ * 37. Multi-Currency ASC 830 / IAS 21 FX Translation & Constant-Currency Attribution Audit (2%)
+ * 38. SaaS ARR Waterfall, Cohort Retention (NDR/GRR) & Unit Economics Audit (2%)
+ * 39. Cap Table, Option Pool, SAFE/Convertible & ASC 260 Diluted EPS Audit (2%)
+ * 40. CFO Working Capital Efficiency (DSO/DIO/DPO/CCC/NWC) & FCF/SaaS KPI Benchmarks (2%)
+ * 41. Exact-Interval Bank Debt Covenant Compliance Certificate (2%)
+ * 42. Forensic Benford's Law, Round-Number Plug Clustering & Log-MAD Outlier Screening (2%)
+ * 43. Multi-Period YoY/QoQ Financial Variance Bridge & Top Drivers (2%)
  * (Total weights = 100%!)
  *
  * Produces:
@@ -106,6 +107,7 @@ import { runFundNavAudit, type FundNavAuditReport } from "./fundNavAudit.ts";
 import { runExtractiveAudit, volumeUnitToBase, type ExtractiveAuditReport } from "./extractiveAudit.ts";
 import { runReitFfoAudit, type ReitAuditReport } from "./reitFfoAudit.ts";
 import { runBankCapitalAudit, type BankAuditReport } from "./bankCapitalAudit.ts";
+import { runAirlineFleetAudit, type AirlineAuditReport } from "./airlineFleetAudit.ts";
 
 export type DiligencePillarId =
   | "EXCEL_AST"
@@ -143,6 +145,7 @@ export type DiligencePillarId =
   | "EXTRACTIVE_ASC932"
   | "REIT_NAREIT_FFO"
   | "BANK_BASEL3_CAPITAL"
+  | "AIRLINE_FLEET_ECONOMICS"
   | "FX_TRANSLATION"
   | "SAAS_COHORT"
   | "CAP_TABLE"
@@ -231,6 +234,7 @@ export interface DealRoomDiligenceReport {
   extractiveAudit?: ExtractiveAuditReport;
   reitAudit?: ReitAuditReport;
   bankAudit?: BankAuditReport;
+  airlineAudit?: AirlineAuditReport;
   fx?: FxTranslationAuditReport;
   saas?: SaasCohortAuditReport;
   capTable?: CapTableAuditReport;
@@ -270,7 +274,7 @@ function priorityRank(p: RedFlagPriority): number {
 }
 
 /**
- * Execute the full 42-pillar Crossfoot Institutional IC Deal-Room Diligence Suite.
+ * Execute the full 43-pillar Crossfoot Institutional IC Deal-Room Diligence Suite.
  */
 export function runExecutiveDiligenceSuite(
   input: {
@@ -2051,7 +2055,7 @@ export function runExecutiveDiligenceSuite(
       name: "ASC 820 / IFRS 13 Fair Value",
       status: fairValueAudit.overallStatus,
       score: fvScore,
-      weight: 4,
+      weight: 2,
       passCount: fairValueAudit.passCount,
       warningCount: fairValueAudit.warningCount,
       failCount: fairValueAudit.failCount,
@@ -2079,7 +2083,7 @@ export function runExecutiveDiligenceSuite(
       name: "ASC 820 / IFRS 13 Fair Value",
       status: "NOT_APPLICABLE",
       score: null,
-      weight: 4,
+      weight: 2,
       passCount: 0,
       warningCount: 0,
       failCount: 0,
@@ -3634,7 +3638,149 @@ export function runExecutiveDiligenceSuite(
     });
   }
 
-  // ── Pillar 36: Multi-Currency ASC 830 FX & Constant-Currency Audit (Weight 2) ──
+  // ── Pillar 36: DOT Form 41 / IATA Aviation, Shipping & Fleet Economics Audit (Weight 2) ──
+  const airlineAudit = runAirlineFleetAudit(input, { materiality: safeMateriality });
+  for (const w of airlineAudit.warnings) addWarning(w);
+  if (airlineAudit.overallStatus !== "INCOMPLETE") {
+    // Deduplicate single-cell fan-out (RT55-11: Rev Bridge -> RASM/OperInc/EBITDAR Margin; OperInc -> EBITDA -> EBITDAR -> Margin/AdjLev; AdjDebt -> AdjLev; RASM/CASM -> Unit Spread; LF/Yield -> PRASM; Fuel -> CASM-ex Fuel)
+    const failedRevBridge = new Map<string, { expected: number; actual: number }>();
+    const failedOpInc = new Map<string, { expected: number; actual: number }>();
+    const failedEbitda = new Map<string, { expected: number; actual: number }>();
+    const failedEbitdar = new Map<string, { expected: number; actual: number }>();
+    const failedAdjDebt = new Map<string, { expected: number; actual: number }>();
+    const failedRasm = new Map<string, { expected: number; actual: number }>();
+    const failedCasm = new Map<string, { expected: number; actual: number }>();
+    const failedLf = new Map<string, { expected: number; actual: number }>();
+    const failedYield = new Map<string, { expected: number; actual: number }>();
+    const failedFuel = new Map<string, { expected: number; actual: number }>();
+    const airSchedByKey = new Map<string, (typeof airlineAudit.schedule)[number]>();
+    for (const s of airlineAudit.schedule) airSchedByKey.set(`${s.sheet}::${s.period}`, s);
+
+    for (const c of airlineAudit.checks) {
+      if (c.status !== "FAIL" || !c.period || c.expectedValue === undefined || c.actualValue === undefined) continue;
+      const k = `${c.sheet}::${c.period}`;
+      if (c.accountKey === "AIR_REV_BRIDGE_PROOF") failedRevBridge.set(k, { expected: c.expectedValue, actual: c.actualValue });
+      else if (c.accountKey === "AIR_OPER_INC_PROOF") failedOpInc.set(k, { expected: c.expectedValue, actual: c.actualValue });
+      else if (c.accountKey === "AIR_EBITDA_PROOF") failedEbitda.set(k, { expected: c.expectedValue, actual: c.actualValue });
+      else if (c.accountKey === "AIR_EBITDAR_PROOF") failedEbitdar.set(k, { expected: c.expectedValue, actual: c.actualValue });
+      else if (c.accountKey === "AIR_ADJ_DEBT_PROOF") failedAdjDebt.set(k, { expected: c.expectedValue, actual: c.actualValue });
+      else if (c.accountKey === "AIR_RASM_PROOF") failedRasm.set(k, { expected: c.expectedValue, actual: c.actualValue });
+      else if (c.accountKey === "AIR_CASM_PROOF") failedCasm.set(k, { expected: c.expectedValue, actual: c.actualValue });
+      else if (c.accountKey === "AIR_LOAD_FACTOR_PROOF") failedLf.set(k, { expected: c.expectedValue, actual: c.actualValue });
+      else if (c.accountKey === "AIR_YIELD_PROOF") failedYield.set(k, { expected: c.expectedValue, actual: c.actualValue });
+      else if (c.accountKey === "AIR_FUEL_COST_PROOF") failedFuel.set(k, { expected: c.expectedValue, actual: c.actualValue });
+    }
+    const isCascadingAirDerived = (c: (typeof airlineAudit.checks)[number]): boolean => {
+      if (c.status !== "FAIL" || !c.period || c.expectedValue === undefined || c.actualValue === undefined) return false;
+      const key = `${c.sheet}::${c.period}`;
+      const sched = airSchedByKey.get(key);
+      const tightTol = Math.max(
+        safeMateriality ?? 0,
+        sched?.moneyTol ?? 1,
+        1e-9 * Math.max(1, Math.abs(c.expectedValue), Math.abs(c.actualValue)),
+      );
+      const subunit = sched && (sched.currency === "JPY" || sched.currency === "KRW" || sched.currency === "VND" || sched.currency === "IDR") ? 1 : 100;
+      const revErr = failedRevBridge.get(key);
+      if (revErr && c.accountKey === "AIR_RASM_PROOF" && sched?.asm && sched.asm > 0) {
+        if (Math.abs(c.actualValue - (revErr.expected / sched.asm) * subunit) <= 0.025) return true;
+      }
+      if (revErr && c.accountKey === "AIR_OPER_INC_PROOF") {
+        const d = revErr.actual - revErr.expected;
+        if (Math.abs(c.actualValue - (c.expectedValue - d)) <= tightTol) return true;
+      }
+      const opErr = failedOpInc.get(key);
+      if (opErr && c.accountKey === "AIR_EBITDA_PROOF") {
+        const d = opErr.actual - opErr.expected;
+        if (Math.abs(c.actualValue - (c.expectedValue - d)) <= tightTol) return true;
+      }
+      const ebitdaErr = failedEbitda.get(key);
+      if (ebitdaErr && c.accountKey === "AIR_EBITDAR_PROOF") {
+        const d = ebitdaErr.actual - ebitdaErr.expected;
+        if (Math.abs(c.actualValue - (c.expectedValue - d)) <= tightTol) return true;
+      }
+      const ebitdarErr = failedEbitdar.get(key);
+      if ((ebitdarErr || revErr) && c.accountKey === "AIR_EBITDAR_MARGIN_PROOF") {
+        const trueEb = ebitdarErr ? ebitdarErr.expected : sched?.ebitdar;
+        const trueRev = revErr ? revErr.expected : sched?.totalRevenue;
+        if (trueEb !== undefined && trueRev !== undefined && trueRev > 0) {
+          if (Math.abs(c.actualValue - trueEb / trueRev) <= 0.0015) return true;
+        }
+      }
+      const adjDebtErr = failedAdjDebt.get(key);
+      if ((ebitdarErr || adjDebtErr) && c.accountKey === "AIR_ADJ_LEVERAGE_PROOF") {
+        const trueDebt = adjDebtErr ? adjDebtErr.expected : sched?.adjustedDebt;
+        const baseEb = ebitdarErr ? ebitdarErr.expected : sched?.ebitdar;
+        const trueEbitdar = baseEb !== undefined ? (sched?.ebitdarIsAnnualized ? baseEb : baseEb * (sched?.periodsPerYear ?? 1)) : undefined;
+        if (trueDebt !== undefined && trueEbitdar !== undefined && trueEbitdar > 0) {
+          if (Math.abs(c.actualValue - trueDebt / trueEbitdar) <= 0.025) return true;
+        }
+      }
+      // RT55-11: Compare reported Unit Spread against propagated cell difference (rasmActual - casmActual)!
+      const rasmErr = failedRasm.get(key);
+      const casmErr = failedCasm.get(key);
+      if ((rasmErr || casmErr) && c.accountKey === "AIR_UNIT_SPREAD_PROOF") {
+        const cellR = rasmErr ? rasmErr.actual : sched?.rasmCents;
+        const cellC = casmErr ? casmErr.actual : sched?.casmCents;
+        if (cellR !== undefined && cellC !== undefined && Math.abs(c.actualValue - (cellR - cellC)) <= 0.04) return true;
+      }
+      const lfErr = failedLf.get(key);
+      const yldErr = failedYield.get(key);
+      if ((lfErr || yldErr) && c.accountKey === "AIR_PRASM_YIELD_LF_PROOF") {
+        const trueLf = lfErr ? lfErr.expected : sched?.loadFactor;
+        const trueYld = yldErr ? yldErr.expected : sched?.passengerYieldCents;
+        if (trueLf !== undefined && trueYld !== undefined && Math.abs(c.actualValue - trueLf * trueYld) <= 0.03) return true;
+      }
+      const fuelErr = failedFuel.get(key);
+      if (fuelErr && c.accountKey === "AIR_CASM_EX_FUEL_PROOF" && sched?.totalOpEx !== undefined && sched.asm && sched.asm > 0) {
+        const trueCasmEx = ((Math.abs(sched.totalOpEx) - Math.abs(fuelErr.expected)) / sched.asm) * subunit;
+        if (Math.abs(c.actualValue - trueCasmEx) <= 0.03) return true;
+      }
+      return false;
+    };
+    const distinctAirFails = airlineAudit.checks.filter((c) => c.status === "FAIL" && !isCascadingAirDerived(c));
+    const airScore = Math.max(0, Math.round(100 - distinctAirFails.length * 24 - airlineAudit.warningCount * 8));
+    pillars.push({
+      id: "AIRLINE_FLEET_ECONOMICS",
+      name: "DOT / IATA Aviation & Fleet KPIs",
+      status: airlineAudit.overallStatus,
+      score: airScore,
+      weight: 2,
+      passCount: airlineAudit.passCount,
+      warningCount: airlineAudit.warningCount,
+      failCount: airlineAudit.failCount,
+      headline: `${airlineAudit.metrics.standardLabel} (${airlineAudit.metrics.periodCount} periods${airlineAudit.metrics.latestLoadFactor !== undefined ? ` · LF ${(airlineAudit.metrics.latestLoadFactor * 100).toFixed(1)}%` : ""}): ${airlineAudit.passCount} Pass · ${airlineAudit.warningCount} Warn · ${airlineAudit.failCount} Fail`,
+    });
+    for (const c of airlineAudit.checks) {
+      if (c.status === "FAIL") {
+        const isDerived = isCascadingAirDerived(c);
+        pushFlag(
+          "AIRLINE_FLEET_ECONOMICS",
+          "DOT / IATA Aviation & Fleet KPIs",
+          isDerived ? "HIGH" : "CRITICAL",
+          "RED",
+          c.title,
+          c.detail,
+          c.refs,
+        );
+      } else if (c.status === "WARNING") {
+        pushFlag("AIRLINE_FLEET_ECONOMICS", "DOT / IATA Aviation & Fleet KPIs", "MEDIUM", "AMBER", c.title, c.detail, c.refs);
+      }
+    }
+  } else {
+    pillars.push({
+      id: "AIRLINE_FLEET_ECONOMICS",
+      name: "DOT / IATA Aviation & Fleet KPIs",
+      status: "NOT_APPLICABLE",
+      score: null,
+      weight: 2,
+      passCount: 0,
+      warningCount: 0,
+      failCount: 0,
+      headline: "No DOT Form 41 / IATA airline RASM/CASM, fuel, EBITDAR or fleet utilization schedule detected.",
+    });
+  }
+
+  // ── Pillar 37: Multi-Currency ASC 830 FX & Constant-Currency Audit (Weight 2) ──
   const fxMat =
     safeMateriality !== undefined
       ? safeMateriality
@@ -4050,6 +4196,7 @@ export function runExecutiveDiligenceSuite(
     extractiveAudit,
     reitAudit,
     bankAudit,
+    airlineAudit,
     fx,
     saas,
     capTable,
@@ -4083,7 +4230,7 @@ export function buildDealRoomMemoMarkdown(
   lines.push(``);
 
   lines.push(
-    `## 42-Pillar Diligence Scorecard`,
+    `## 43-Pillar Diligence Scorecard`,
     ``,
     `| Pillar | Status | Score | Weight | Pass | Warn | Fail | Summary |`,
     `| --- | :---: | ---: | ---: | ---: | ---: | ---: | --- |`,

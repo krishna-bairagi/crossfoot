@@ -284,7 +284,8 @@
         <button id="open-extractive-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="extractive-panel" title="Audit ASC 932 / SEC Reg S-X 4-10 / IFRS 6 Oil, Gas &amp; Mining Proved Reserves, Unit-of-Production DD&amp;A, Standardized Measure (SMOG / PV-10) &amp; Full-Cost Ceiling Test">ASC 932 Reserves</button>
         <button id="open-reit-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="reit-panel" title="Audit NAREIT / EPRA Commercial Real Estate &amp; REIT FFO, AFFO, Same-Store NOI, Cap Rate Valuation, NAV per Share, Debt Yield, DSCR &amp; Lease Rollover">REIT FFO &amp; NOI</button>
         <button id="open-bank-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="bank-panel" title="Audit Basel III / FFIEC Call Report Capital Adequacy (CET1, Tier 1, Total RBC, Leverage), Net Interest Margin (NIM), Efficiency Ratio, LDR, LCR &amp; NSFR">Basel III Bank</button>
-        <button id="open-dealroom-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="dealroom-panel" title="Run Unified 42-Pillar Institutional IC Deal-Room Diligence Suite &amp; Composite Score">IC Deal-Room Suite</button>
+        <button id="open-airline-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="airline-panel" title="Audit DOT Form 41 / IATA Aviation &amp; Fleet Economics (RASM, PRASM, CASM, CASM-ex Fuel, Load Factor, Yield, Fuel Cost, EBITDAR &amp; Fleet Utilization)">Airline &amp; Fleet</button>
+        <button id="open-dealroom-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="dealroom-panel" title="Run Unified 43-Pillar Institutional IC Deal-Room Diligence Suite &amp; Composite Score">IC Deal-Room Suite</button>
         <button id="open-model-diff-btn" class="mini-btn" type="button" title="Compare Excel Model v1 vs v2 cell-by-cell & formula-by-formula">Excel v1 vs v2 Diff</button>
         <button id="rollover-btn" class="mini-btn hidden" type="button">Compare Prior Q3 (Rollover)</button>
         <select id="saved-recipes-select" class="mini-select hidden" title="Apply saved local Client Mapping Recipe">
@@ -1670,11 +1671,42 @@
       </div>
     </section>
 
-    <!-- v3.0.0 / v6.4.0: Unified 42-Pillar Institutional IC Deal-Room Diligence Suite Drawer -->
+    <!-- v6.5.0: Interactive DOT Form 41 / IATA Aviation, Shipping & Fleet Economics Drawer -->
+    <section id="airline-panel" class="panel airline-panel hidden" role="region" aria-label="DOT Form 41 and IATA Aviation and Fleet Economics Audit">
+      <div class="panel-head">
+        <div class="pane-controls">
+          <h2>DOT Form 41 / IATA Aviation &amp; Fleet Economics Audit</h2>
+          <span id="airline-summary" class="mono-sm" aria-live="polite"></span>
+        </div>
+        <div class="pane-controls">
+          <button id="airline-export-xlsx-btn" class="mini-btn" type="button">Fleet .xlsx</button>
+          <button id="airline-copy-md-btn" class="mini-btn" type="button">Copy Fleet Memo</button>
+          <button id="close-airline-btn" class="mini-btn" type="button">Close</button>
+        </div>
+      </div>
+      <div id="airline-summary-grid" class="covenants-grid"></div>
+      <div class="findings-table-wrap">
+        <table class="findings-table">
+          <thead>
+            <tr>
+              <th>ID</th>
+              <th>Check</th>
+              <th>Expected</th>
+              <th>Actual</th>
+              <th>Cells</th>
+              <th>Status</th>
+            </tr>
+          </thead>
+          <tbody id="airline-checks-tbody"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- v3.0.0 / v6.5.0: Unified 43-Pillar Institutional IC Deal-Room Diligence Suite Drawer -->
     <section id="dealroom-panel" class="panel dealroom-panel hidden">
       <div class="panel-head">
         <div class="pane-controls">
-          <h2>Institutional IC Deal-Room Diligence Suite (42 Pillars)</h2>
+          <h2>Institutional IC Deal-Room Diligence Suite (43 Pillars)</h2>
           <span id="dealroom-summary" class="mono-sm" aria-live="polite"></span>
         </div>
         <div class="pane-controls">
@@ -1945,7 +1977,7 @@
   </div>
 
   <footer class="footer">
-    <div><strong>Crossfoot v6.4.0</strong> &mdash; Automated mathematical tie-out (not a GAAP audit opinion or attestation). 100% client-side verification (<code>CSP connect-src 'none'</code>).</div>
+    <div><strong>Crossfoot v6.5.0</strong> &mdash; Automated mathematical tie-out (not a GAAP audit opinion or attestation). 100% client-side verification (<code>CSP connect-src 'none'</code>).</div>
   </footer>
 
   <script type="module" src="./main.js"></script>

@@ -52,6 +52,7 @@ import {
   type ExtractiveAuditReport,
   type ReitAuditReport,
   type BankAuditReport,
+  type AirlineAuditReport,
   type SaasCohortAuditReport,
   type EngagementMetadata,
   type ForensicAuditReport,
@@ -6209,5 +6210,149 @@ export function exportBankCapitalAuditXlsx(
   return buildCleanXlsxBytes([
     { name: "_Crossfoot_Bank_Audit", rows: auditRows },
     { name: "_Crossfoot_Bank_Sched", rows: schedRows },
+  ]);
+}
+
+/**
+ * v6.5.0: Export DOT Form 41 / IATA Aviation, Shipping & Fleet Economics Audit Workbook!
+ * Generates a 2-tab live-formula Excel workbook (`_Crossfoot_Air_Audit` + `_Crossfoot_Air_Sched`).
+ */
+export function exportAirlineFleetAuditXlsx(
+  report: AirlineAuditReport,
+  engagement?: EngagementMetadata,
+): Uint8Array {
+  const clip = (s: string) => s.replace(/[\x00-\x08\x0b-\x0c\x0e-\x1f\x7f-\x9f]/g, " ").slice(0, 32000);
+  const checkRows: SimpleSheetInput["rows"] = report.checks.map((c) => [
+    c.id,
+    c.kind,
+    c.period ?? "—",
+    clip(c.title),
+    clip(c.formattedExpected ?? "—"),
+    clip(c.formattedActual ?? "—"),
+    c.status,
+    clip(c.refs.map((r) => `${r.sheet}!${r.address}`).join(", ") || "—"),
+    clip(c.detail),
+  ]);
+  const firstCheckRow = 11;
+  const lastCheckRow = Math.max(firstCheckRow, firstCheckRow + checkRows.length - 1);
+
+  const auditRows: SimpleSheetInput["rows"] = [
+    ["Crossfoot Aviation, Shipping & Fleet Economics Audit Report", `v${CROSSFOOT_VERSION}`],
+    ["Carrier / Operator", clip(engagement?.clientName ?? report.sourceName)],
+    ["Standard", `${report.metrics.standardLabel} (${report.metrics.capacityUnit})`],
+    ["Overall Status", report.overallStatus],
+    ["Currency", report.currency],
+    ["Pass Checks", { formula: `=COUNTIF(G${firstCheckRow}:G${lastCheckRow},"PASS")`, value: report.passCount }],
+    ["Warning Checks", { formula: `=COUNTIF(G${firstCheckRow}:G${lastCheckRow},"WARNING")`, value: report.warningCount }],
+    ["Fail Checks", { formula: `=COUNTIF(G${firstCheckRow}:G${lastCheckRow},"FAIL")`, value: report.failCount }],
+    [],
+    ["ID", "Kind", "Period", "Check", "Expected", "Actual", "Status", "Cells", "Detail"],
+    ...checkRows,
+    ...(report.warnings.length > 0 ? [[], ["Warnings"], ...report.warnings.map((w) => [clip(w)])] : []),
+  ];
+
+  const numCell = (v?: number, rowCcy = report.currency) =>
+    v !== undefined
+      ? rowCcy === "USD"
+        ? Math.abs(v - Math.round(v)) < 1e-6
+          ? { value: v, styleIdx: 1 }
+          : { value: v, styleIdx: 7 }
+        : { value: v, styleIdx: 5 }
+      : null;
+  const decCell = (v?: number) => (v !== undefined ? { value: v, styleIdx: 5 } : null);
+  const dec4Cell = (v?: number) => (v !== undefined ? { value: v, styleIdx: 6 } : null);
+  const pctCell = (v?: number) => (v !== undefined ? { value: v, styleIdx: 4 } : null);
+  // RT55-02: Currency-aware unit-metric column suffix (JPY -> ¥, KRW -> ₩, GBP -> p, EUR -> c, USD -> ¢)
+  const unitCcy = report.currency.toUpperCase();
+  const unitHdr = unitCcy === "JPY" ? "¥" : unitCcy === "KRW" ? "₩" : unitCcy === "GBP" ? "p" : unitCcy === "EUR" ? "c" : "¢";
+
+  const schedRows: SimpleSheetInput["rows"] = [
+    [
+      "DOT Form 41 / IATA Aviation & Fleet Economics Schedule (RASM, CASM, Fuel, EBITDAR & Utilization)",
+      clip(engagement?.clientName ?? report.sourceName),
+      report.currency,
+    ],
+    [],
+    [
+      "Sheet",
+      "Period",
+      "Currency",
+      "Capacity Unit",
+      "Fuel Unit",
+      "ASM / ASK",
+      "RPM / RPK",
+      "Load Factor",
+      "Passenger Rev",
+      "Cargo Rev",
+      "Other Rev",
+      "Total Rev",
+      `Yield (${unitHdr})`,
+      `PRASM / PRASK (${unitHdr})`,
+      `RASM / RASK (${unitHdr})`,
+      "Total OpEx",
+      "Aircraft Fuel",
+      "Fuel Volume",
+      "Avg Fuel Price",
+      `CASM / CASK (${unitHdr})`,
+      `CASM-ex Fuel (${unitHdr})`,
+      `Unit Spread (${unitHdr})`,
+      "Operating Income",
+      "D&A",
+      "EBITDA",
+      "Aircraft Rent",
+      "EBITDAR",
+      "EBITDAR Margin",
+      "Total Debt",
+      "Aircraft Lease Liab",
+      "Adjusted Debt",
+      "Adj Debt / EBITDAR",
+      "Avg Aircraft",
+      "Block Hours",
+      "Daily Util (hrs/day)",
+      "Days in Period",
+    ],
+    ...report.schedule.map((s) => [
+      clip(s.sheet),
+      clip(s.period),
+      s.currency,
+      s.capacityUnit,
+      s.fuelUnit,
+      decCell(s.asm),
+      decCell(s.rpm),
+      pctCell(s.loadFactor),
+      numCell(s.passengerRevenue, s.currency),
+      numCell(s.cargoRevenue, s.currency),
+      numCell(s.otherRevenue, s.currency),
+      numCell(s.totalRevenue, s.currency),
+      decCell(s.passengerYieldCents),
+      decCell(s.prasmCents),
+      decCell(s.rasmCents),
+      numCell(s.totalOpEx, s.currency),
+      numCell(s.fuelExpense, s.currency),
+      decCell(s.fuelGallons),
+      dec4Cell(s.avgFuelPrice),
+      decCell(s.casmCents),
+      decCell(s.casmExFuelCents),
+      decCell(s.unitSpreadCents),
+      numCell(s.operatingIncome, s.currency),
+      numCell(s.da, s.currency),
+      numCell(s.ebitda, s.currency),
+      numCell(s.aircraftRent, s.currency),
+      numCell(s.ebitdar, s.currency),
+      pctCell(s.ebitdarMargin),
+      numCell(s.totalDebt, s.currency),
+      numCell(s.aircraftLeaseLiab, s.currency),
+      numCell(s.adjustedDebt, s.currency),
+      decCell(s.adjustedDebtToEbitdar),
+      decCell(s.avgAircraft),
+      decCell(s.blockHours),
+      decCell(s.dailyUtilizationHrs),
+      decCell(s.daysInPeriod),
+    ]),
+  ];
+
+  return buildCleanXlsxBytes([
+    { name: "_Crossfoot_Air_Audit", rows: auditRows },
+    { name: "_Crossfoot_Air_Sched", rows: schedRows },
   ]);
 }

@@ -51,4 +51,5 @@ export * from "./fundNavAudit.ts";
 export * from "./extractiveAudit.ts";
 export * from "./reitFfoAudit.ts";
 export * from "./bankCapitalAudit.ts";
+export * from "./airlineFleetAudit.ts";
 export * from "./dealRoom.ts";

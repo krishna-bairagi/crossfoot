@@ -61,6 +61,7 @@ import {
   buildExtractiveAuditMemoMarkdown,
   buildReitFfoAuditMemoMarkdown,
   buildBankCapitalAuditMemoMarkdown,
+  buildAirlineFleetAuditMemoMarkdown,
   buildSaasAuditMemoMarkdown,
   buildSignOffLedgerCsv,
   buildValuationMemoMarkdown,
@@ -123,6 +124,7 @@ import {
   runExtractiveAudit,
   runReitFfoAudit,
   runBankCapitalAudit,
+  runAirlineFleetAudit,
   runSaasCohortAudit,
   runThreeStatementModelAudit,
   runValuationAudit,
@@ -177,6 +179,7 @@ import {
   type ExtractiveAuditReport,
   type ReitAuditReport,
   type BankAuditReport,
+  type AirlineAuditReport,
   type ReviewerSignOff,
   type RoundingMode,
   type SaasCohortAuditReport,
@@ -233,6 +236,7 @@ import {
   exportExtractiveAuditXlsx,
   exportReitFfoAuditXlsx,
   exportBankCapitalAuditXlsx,
+  exportAirlineFleetAuditXlsx,
   exportSaasCohortAuditXlsx,
   exportSensitivityXlsx,
   exportSurgicalAuditedXlsx,
@@ -378,6 +382,7 @@ interface StudioState {
   extractiveReport: ExtractiveAuditReport | null;
   reitReport: ReitAuditReport | null;
   bankReport: BankAuditReport | null;
+  airlineReport: AirlineAuditReport | null;
   dealRoomReport: DealRoomDiligenceReport | null;
   activeExcelRiskKind: string | null;
   excelRiskCursor: number;
@@ -466,6 +471,7 @@ const state: StudioState = {
   extractiveReport: null,
   reitReport: null,
   bankReport: null,
+  airlineReport: null,
   dealRoomReport: null,
   activeExcelRiskKind: null,
   excelRiskCursor: 0,
@@ -1757,6 +1763,12 @@ function recomputeReportAndRender(): void {
     recomputeAndRenderBankPanel();
   } else {
     state.bankReport = null;
+  }
+  const airlinePanel = document.getElementById("airline-panel");
+  if (airlinePanel && !airlinePanel.classList.contains("hidden")) {
+    recomputeAndRenderAirlinePanel();
+  } else {
+    state.airlineReport = null;
   }
   const drPanel = document.getElementById("dealroom-panel");
   if (drPanel && !drPanel.classList.contains("hidden")) {
@@ -4527,6 +4539,7 @@ function wireEvents(): void {
   wireExtractivePanelEvents();
   wireReitPanelEvents();
   wireBankPanelEvents();
+  wireAirlinePanelEvents();
   wireDealRoomPanelEvents();
   wireManualSnipDrag();
 }
@@ -4577,6 +4590,7 @@ function resetSensitivityAndRiskUi(): void {
   state.extractiveReport = null;
   state.reitReport = null;
   state.bankReport = null;
+  state.airlineReport = null;
   state.dealRoomReport = null;
   lastSensWorkbookFileName = "";
   const sensPanel = document.getElementById("sensitivity-panel");
@@ -4844,6 +4858,21 @@ function resetSensitivityAndRiskUi(): void {
   if (bankGrid) clearChildren(bankGrid);
   const bankTbody = document.getElementById("bank-checks-tbody");
   if (bankTbody) clearChildren(bankTbody);
+  document.getElementById("airline-panel")?.classList.add("hidden");
+  document.getElementById("open-airline-btn")?.setAttribute("aria-expanded", "false");
+  const airSummary = document.getElementById("airline-summary");
+  if (airSummary) airSummary.textContent = "";
+  const airExpBtn = document.getElementById("airline-export-xlsx-btn") as HTMLButtonElement | null;
+  if (airExpBtn) airExpBtn.disabled = true;
+  const airCopyBtn = document.getElementById("airline-copy-md-btn") as HTMLButtonElement | null;
+  if (airCopyBtn) {
+    airCopyBtn.disabled = true;
+    airCopyBtn.textContent = "Copy Fleet Memo";
+  }
+  const airGrid = document.getElementById("airline-summary-grid");
+  if (airGrid) clearChildren(airGrid);
+  const airTbody = document.getElementById("airline-checks-tbody");
+  if (airTbody) clearChildren(airTbody);
   document.getElementById("dealroom-panel")?.classList.add("hidden");
   document.getElementById("open-dealroom-btn")?.setAttribute("aria-expanded", "false");
   clearSensitivityOutputsDom();
@@ -14620,6 +14649,277 @@ function wireBankPanelEvents(): void {
       }, 2000);
     } catch {
       showErrorBanner("Clipboard write blocked by browser — download Bank .xlsx instead.");
+    }
+  });
+}
+
+// ── v6.5.0: Interactive DOT Form 41 / IATA Aviation, Shipping & Fleet Economics Drawer ──
+function recomputeAndRenderAirlinePanel(): void {
+  if (!state.pdfModel && !state.xlsxModel) {
+    state.airlineReport = null;
+    const summaryEl = document.getElementById("airline-summary");
+    if (summaryEl) summaryEl.textContent = "";
+    const gridEl = document.getElementById("airline-summary-grid");
+    if (gridEl) clearChildren(gridEl);
+    const tbody = document.getElementById("airline-checks-tbody");
+    if (tbody) clearChildren(tbody);
+    const expBtn = document.getElementById("airline-export-xlsx-btn") as HTMLButtonElement | null;
+    if (expBtn) expBtn.disabled = true;
+    const copyBtn = document.getElementById("airline-copy-md-btn") as HTMLButtonElement | null;
+    if (copyBtn) copyBtn.disabled = true;
+    return;
+  }
+  const matDollars = Number(state.materialityMicro) / Number(DECIMAL_SCALE);
+  const report = runAirlineFleetAudit(
+    { pdfModel: state.pdfModel ?? undefined, xlsxModel: state.xlsxModel ?? undefined },
+    { materiality: matDollars > 0 ? matDollars : undefined },
+  );
+  state.airlineReport = report;
+  renderAirlinePanel(report);
+}
+
+function renderAirlinePanel(report: AirlineAuditReport): void {
+  const summaryEl = document.getElementById("airline-summary");
+  const gridEl = document.getElementById("airline-summary-grid");
+  const tbody = document.getElementById("airline-checks-tbody");
+  const expBtn = document.getElementById("airline-export-xlsx-btn") as HTMLButtonElement | null;
+  const copyBtn = document.getElementById("airline-copy-md-btn") as HTMLButtonElement | null;
+  const isEmpty = report.overallStatus === "INCOMPLETE";
+  if (expBtn) expBtn.disabled = isEmpty;
+  if (copyBtn) copyBtn.disabled = isEmpty;
+
+  if (summaryEl) {
+    summaryEl.textContent = `${report.currency} · ${report.overallStatus} · ${report.metrics.standardLabel} (${report.metrics.capacityUnit}) · ${report.passCount} Pass · ${report.warningCount} Warn · ${report.failCount} Fail`;
+  }
+
+  if (gridEl) {
+    clearChildren(gridEl);
+    const symFor = (ccy?: string) => {
+      const c = (ccy ?? report.currency).toUpperCase();
+      return c === "USD" ? "$" : c === "EUR" ? "€" : c === "GBP" ? "£" : c === "JPY" || c === "CNY" ? "¥" : c === "INR" ? "₹" : c === "CAD" ? "C$" : c === "AUD" ? "A$" : c === "SGD" ? "S$" : c === "HKD" ? "HK$" : c === "CHF" ? "CHF " : c === "AED" ? "AED " : `${c} `;
+    };
+    const fmtM = (v?: number, ccy?: string) => {
+      if (v === undefined) return "—";
+      const sym = symFor(ccy);
+      const abs = Math.abs(v);
+      if (abs < 0.005) return `${sym}0.00`;
+      const sign = v < 0 ? "-" : "";
+      if (abs >= 1e12) return `${sign}${sym}${(abs / 1e12).toFixed(2)}T`;
+      if (abs >= 1e9) return `${sign}${sym}${(abs / 1e9).toFixed(2)}B`;
+      if (abs >= 1e6) return `${sign}${sym}${(abs / 1e6).toFixed(2)}M`;
+      return `${sign}${sym}${abs.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+    };
+    // RT55-02 & RT55-14: Currency-aware unit formatter (JPY/KRW whole currency, GBP p, EUR c, USD ¢) & same-sheet/period Unit Spread!
+    const fmtC = (v?: number, ccy?: string) => {
+      if (v === undefined) return "—";
+      const c = (ccy ?? report.currency).toUpperCase();
+      if (c === "JPY" || c === "KRW" || c === "VND" || c === "IDR") {
+        return `${v < 0 ? "-" : ""}${symFor(c)}${Math.abs(v).toFixed(2)}`;
+      }
+      const suf = c === "GBP" ? "p" : c === "EUR" ? "c" : c === "INR" ? " paise" : "¢";
+      return `${v.toFixed(2)}${suf}`;
+    };
+    const m = report.metrics;
+    const rasmLbl = (m.latestRasmCapUnit ?? m.capacityUnit) === "ASK" ? "RASK" : "RASM";
+    const casmLbl = (m.latestCasmCapUnit ?? m.capacityUnit) === "ASK" ? "CASK" : "CASM";
+    const rasmCcy = m.latestRasmCurrency ?? report.currency;
+    const casmCcy = m.latestCasmCurrency ?? report.currency;
+    const spreadCcy = m.latestUnitSpreadCurrency ?? report.currency;
+    const cards: Array<{ name: string; status: string; badge: string; lines: string[] }> = [];
+    const evalErrKeys = new Set(
+      report.checks.filter((c) => c.kind === "AIR_EVAL_ERROR" && c.accountKey).map((c) => c.accountKey!),
+    );
+
+    if (evalErrKeys.size > 0) {
+      const cnt = report.checks.filter((c) => c.kind === "AIR_EVAL_ERROR").length;
+      cards.push({
+        name: "Formula Evaluation Errors",
+        status: "BREACH",
+        badge: "BREAK",
+        lines: [`${cnt} cell(s) evaluated to Excel error — sign-off halted.`],
+      });
+    }
+
+    const revChecks = report.checks.filter(
+      (c) => c.kind === "AIR_UNIT_REVENUE_PROOF" || c.accountKey === "AIR_UNIT_MARGIN_WATCH",
+    );
+    const revErr = [
+      "ASM_ERR", "RPM_ERR", "LOAD_FACTOR_ERR", "PASSENGER_REV_ERR", "CARGO_REV_ERR", "OTHER_REV_ERR",
+      "TOTAL_REV_ERR", "YIELD_ERR", "PRASM_ERR", "RASM_ERR",
+    ].some((k) => evalErrKeys.has(k));
+    if (revChecks.length > 0 || revErr || m.latestLoadFactor !== undefined || m.latestRasmCents !== undefined) {
+      const hasFail = revErr || revChecks.some((c) => c.status === "FAIL");
+      const hasWarn = !hasFail && revChecks.some((c) => c.status === "WARNING");
+      cards.push({
+        name: `Traffic & Unit Revenue (${rasmLbl})`,
+        status: hasFail ? "BREACH" : hasWarn ? "AMBIGUOUS_ROUNDING" : "PASS",
+        badge: hasFail ? "BREAK" : hasWarn ? "REVIEW" : "TIED",
+        lines: [
+          `Load Factor / Yield: ${m.latestLoadFactor !== undefined ? `${(m.latestLoadFactor * 100).toFixed(2)}%` : "—"} / ${fmtC(m.latestYieldCents, rasmCcy)}`,
+          `${rasmLbl} / P${rasmLbl}: ${fmtC(m.latestRasmCents, rasmCcy)} / ${fmtC(m.latestPrasmCents, rasmCcy)}`,
+        ],
+      });
+    }
+
+    const costChecks = report.checks.filter(
+      (c) => c.kind === "AIR_UNIT_COST_FUEL_PROOF" || c.accountKey === "AIR_FUEL_SHARE_WATCH",
+    );
+    const costErr = [
+      "TOTAL_OPEX_ERR", "FUEL_EXPENSE_ERR", "FUEL_GALLONS_ERR", "AVG_FUEL_PRICE_ERR",
+      "CASM_ERR", "CASM_EX_FUEL_ERR", "UNIT_SPREAD_ERR",
+    ].some((k) => evalErrKeys.has(k));
+    if (costChecks.length > 0 || costErr || m.latestCasmCents !== undefined || m.latestCasmExFuelCents !== undefined) {
+      const hasFail = costErr || costChecks.some((c) => c.status === "FAIL");
+      const hasWarn = !hasFail && costChecks.some((c) => c.status === "WARNING");
+      cards.push({
+        name: `Unit Cost (${casmLbl}) & Fuel`,
+        status: hasFail ? "BREACH" : hasWarn ? "AMBIGUOUS_ROUNDING" : "PASS",
+        badge: hasFail ? "BREAK" : hasWarn ? "REVIEW" : "TIED",
+        lines: [
+          `${casmLbl} / ${casmLbl}-ex Fuel: ${fmtC(m.latestCasmCents, casmCcy)} / ${fmtC(m.latestCasmExFuelCents, casmCcy)}`,
+          `Unit Spread: ${fmtC(m.latestUnitSpreadCents, spreadCcy)}`,
+        ],
+      });
+    }
+
+    const fleetChecks = report.checks.filter(
+      (c) =>
+        c.kind === "AIR_EBITDAR_FLEET_PROOF" ||
+        c.accountKey === "AIR_EBITDAR_LEVERAGE_WATCH" ||
+        c.accountKey === "AIR_UTILIZATION_WATCH",
+    );
+    const fleetErr = [
+      "OPERATING_INCOME_ERR", "DA_ERR", "EBITDA_ERR", "AIRCRAFT_RENT_ERR", "EBITDAR_ERR", "EBITDAR_MARGIN_ERR",
+      "TOTAL_DEBT_ERR", "AIRCRAFT_LEASE_LIAB_ERR", "ADJUSTED_DEBT_ERR", "ADJ_DEBT_EBITDAR_ERR",
+      "AVG_AIRCRAFT_ERR", "BLOCK_HOURS_ERR", "DAILY_UTILIZATION_ERR",
+    ].some((k) => evalErrKeys.has(k));
+    if (fleetChecks.length > 0 || fleetErr || m.latestEbitdar !== undefined || m.latestUtilizationHrs !== undefined) {
+      const hasFail = fleetErr || fleetChecks.some((c) => c.status === "FAIL");
+      const hasWarn = !hasFail && fleetChecks.some((c) => c.status === "WARNING");
+      cards.push({
+        name: "EBITDAR, Leverage & Fleet Utilization",
+        status: hasFail ? "BREACH" : hasWarn ? "AMBIGUOUS_ROUNDING" : "PASS",
+        badge: hasFail ? "BREAK" : hasWarn ? "REVIEW" : "TIED",
+        lines: [
+          `EBITDAR / Margin: ${fmtM(m.latestEbitdar, m.latestEbitdarCurrency)} / ${m.latestEbitdarMargin !== undefined ? `${(m.latestEbitdarMargin * 100).toFixed(2)}%` : "—"}`,
+          `Adj Debt/EBITDAR / Util: ${m.latestAdjDebtToEbitdar !== undefined ? `${m.latestAdjDebtToEbitdar.toFixed(2)}x` : "—"} / ${m.latestUtilizationHrs !== undefined ? `${m.latestUtilizationHrs.toFixed(2)} hrs/d` : "—"}`,
+        ],
+      });
+    }
+
+    if (cards.length === 0) {
+      const emptyCard = el("div", "covenant-card");
+      emptyCard.appendChild(el("div", "covenant-title", "No DOT Form 41 / IATA Aviation Schedule Detected"));
+      emptyCard.appendChild(
+        el(
+          "div",
+          "covenant-detail",
+          "Upload a workbook with ASM/RPM (or ASK/RPK), Load Factor, RASM/PRASM, CASM/CASM-ex Fuel, Fuel Gallons × Price, EBITDAR, Adjusted Debt, or Block Hours / Aircraft Utilization.",
+        ),
+      );
+      gridEl.appendChild(emptyCard);
+    } else {
+      for (const card of cards) {
+        const div = el("div", `covenant-card covenant-${card.status}`);
+        const head = el("div", "covenant-head");
+        head.appendChild(el("span", "covenant-title", card.name));
+        head.appendChild(el("span", `covenant-badge covenant-badge-${card.status}`, card.badge));
+        div.appendChild(head);
+        for (const ln of card.lines) div.appendChild(el("div", "covenant-detail mono-sm", ln));
+        gridEl.appendChild(div);
+      }
+    }
+  }
+
+  if (tbody) {
+    clearChildren(tbody);
+    for (const c of report.checks) {
+      const tr = document.createElement("tr");
+      tr.appendChild(el("td", "mono-sm", c.id));
+      const titleTd = document.createElement("td");
+      titleTd.appendChild(el("div", "finding-title", c.title));
+      titleTd.appendChild(el("div", "finding-sub", c.detail));
+      tr.appendChild(titleTd);
+      tr.appendChild(el("td", "mono-sm", c.formattedExpected ?? "—"));
+      tr.appendChild(el("td", "mono-sm", c.formattedActual ?? "—"));
+      const refsTd = el("td", "mono-sm");
+      if (c.refs.length === 0) {
+        refsTd.textContent = "—";
+      } else {
+        for (const ref of c.refs) {
+          const btn = el("button", "cell-jump-btn mono-sm", `${ref.sheet}!${ref.address}`);
+          btn.type = "button";
+          btn.addEventListener("click", () => {
+            jumpToWorkbookCell(ref.sheet, ref.address);
+          });
+          refsTd.appendChild(btn);
+        }
+      }
+      tr.appendChild(refsTd);
+      const pillTd = document.createElement("td");
+      const sevCls =
+        c.status === "FAIL" ? "sev-pill sev-pill-RED" : c.status === "WARNING" ? "sev-pill sev-pill-AMBER" : "sev-pill sev-pill-GREEN";
+      pillTd.appendChild(el("span", sevCls, c.status));
+      tr.appendChild(pillTd);
+      tbody.appendChild(tr);
+    }
+  }
+}
+
+function wireAirlinePanelEvents(): void {
+  const openBtn = document.getElementById("open-airline-btn");
+  const closeBtn = document.getElementById("close-airline-btn");
+  const panel = document.getElementById("airline-panel");
+  const exportXlsxBtn = document.getElementById("airline-export-xlsx-btn");
+  const copyMdBtn = document.getElementById("airline-copy-md-btn");
+  let copyTimer: ReturnType<typeof setTimeout> | null = null;
+
+  openBtn?.addEventListener("click", () => {
+    if (!panel || (!state.pdfModel && !state.xlsxModel)) return;
+    if (!panel.classList.contains("hidden")) {
+      panel.classList.add("hidden");
+      openBtn.setAttribute("aria-expanded", "false");
+      return;
+    }
+    panel.classList.remove("hidden");
+    openBtn.setAttribute("aria-expanded", "true");
+    recomputeAndRenderAirlinePanel();
+    panel.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  });
+  closeBtn?.addEventListener("click", () => {
+    panel?.classList.add("hidden");
+    openBtn?.setAttribute("aria-expanded", "false");
+  });
+  exportXlsxBtn?.addEventListener("click", () => {
+    if (!state.airlineReport) recomputeAndRenderAirlinePanel();
+    if (!state.airlineReport || state.airlineReport.overallStatus === "INCOMPLETE") return;
+    try {
+      const bytes = exportAirlineFleetAuditXlsx(state.airlineReport, state.engagement);
+      const base = state.airlineReport.sourceName.replace(/[^A-Za-z0-9._-]+/g, "_").slice(0, 48);
+      triggerDownload(
+        bytes,
+        `Crossfoot_Airline_Fleet_${base}.xlsx`,
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      );
+    } catch (err) {
+      showErrorBanner(`Fleet .xlsx export failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  });
+  copyMdBtn?.addEventListener("click", async () => {
+    if (!state.airlineReport) recomputeAndRenderAirlinePanel();
+    if (!state.airlineReport || state.airlineReport.overallStatus === "INCOMPLETE") return;
+    const md = buildAirlineFleetAuditMemoMarkdown(state.airlineReport, state.engagement)
+      .replace(/\r\n?/g, "\n")
+      .replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, "?");
+    try {
+      await navigator.clipboard.writeText(md);
+      copyMdBtn.textContent = "Copied Memo ✓";
+      if (copyTimer) clearTimeout(copyTimer);
+      copyTimer = setTimeout(() => {
+        copyMdBtn.textContent = "Copy Fleet Memo";
+      }, 2000);
+    } catch {
+      showErrorBanner("Clipboard write blocked by browser — download Fleet .xlsx instead.");
     }
   });
 }
