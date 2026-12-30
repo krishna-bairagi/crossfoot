@@ -1,8 +1,8 @@
-"""Deploy Crossfoot Studio directly to Vercel via REST API (zero token logging, ssoProtection=None)."""
+"""Deploy Crossfoot Studio directly to Vercel via content-addressed /v2/files + /v13/deployments REST API (zero token logging, ssoProtection=None)."""
 
 from __future__ import annotations
 
-import base64
+import hashlib
 import json
 import sys
 import time
@@ -51,6 +51,31 @@ def api_json(method: str, url: str, token: str, payload: dict[str, object] | Non
         raise
 
 
+def upload_file_blob(token: str, raw: bytes) -> tuple[str, int]:
+    """Upload a single file blob via Vercel's SHA1 content-addressed /v2/files API (avoids 10MB JSON body limit)."""
+    sha = hashlib.sha1(raw).hexdigest()
+    size = len(raw)
+    req = urllib.request.Request(
+        "https://api.vercel.com/v2/files",
+        data=raw,
+        headers={
+            "Authorization": f"Bearer {token}",
+            "Content-Type": "application/octet-stream",
+            "Content-Length": str(size),
+            "x-vercel-digest": sha,
+        },
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=120) as resp:
+            resp.read()
+    except urllib.error.HTTPError as exc:
+        err_body = exc.read().decode("utf-8", errors="replace")
+        print(f"Vercel /v2/files HTTP {exc.code}: {err_body}", file=sys.stderr)
+        raise
+    return sha, size
+
+
 def deploy() -> dict[str, object]:
     token = load_vercel_token()
     files_payload = []
@@ -59,11 +84,12 @@ def deploy() -> dict[str, object]:
             continue
         rel = p.relative_to(PUBLIC_DIR).as_posix()
         raw = p.read_bytes()
+        sha, size = upload_file_blob(token, raw)
         files_payload.append(
             {
                 "file": rel,
-                "data": base64.b64encode(raw).decode("ascii"),
-                "encoding": "base64",
+                "sha": sha,
+                "size": size,
             }
         )
 
