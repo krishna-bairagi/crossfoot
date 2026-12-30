@@ -1,7 +1,7 @@
 /**
- * Crossfoot v6.2.0 — Unified 40-Pillar Institutional M&A / QoE & Investment Committee (IC) Deal-Room Diligence Suite!
+ * Crossfoot v6.3.0 — Unified 41-Pillar Institutional M&A / QoE & Investment Committee (IC) Deal-Room Diligence Suite!
  *
- * Orchestrates ALL 40 deterministic Crossfoot financial verification engines in a single zero-upload pass (weights sum = 100%: 10×4% + 30×2% = 100%).
+ * Orchestrates ALL 41 deterministic Crossfoot financial verification engines in a single zero-upload pass (weights sum = 100%: 9×4% + 32×2% = 100%).
  *  1. Excel Formula AST & Structural Integrity Audit (4%)
  *  2. 3-Statement Integrated Model Audit (4%)
  *  3. Institutional DCF, Enterprise Value Bridge & Multiples Valuation Audit (2%)
@@ -35,13 +35,14 @@
  * 31. ASC 944 / IFRS 17 Insurance Loss-Reserve & IBNR Rollforward, Underwriting Combined Ratio, DAC & CSM Audit (2%)
  * 32. ASC 946 / IFRS 10 PE/VC/Hedge Fund NAV Waterfall, Partner Capital Account, Carried Interest & ILPA Multiples Audit (2%)
  * 33. ASC 932 / SEC Reg S-X 4-10 / IFRS 6 Oil, Gas & Mining Extractive Reserves, DD&A, SMOG / PV-10 & Ceiling Test Audit (2%)
- * 34. Multi-Currency ASC 830 / IAS 21 FX Translation & Constant-Currency Attribution Audit (2%)
- * 35. SaaS ARR Waterfall, Cohort Retention (NDR/GRR) & Unit Economics Audit (2%)
- * 36. Cap Table, Option Pool, SAFE/Convertible & ASC 260 Diluted EPS Audit (2%)
- * 37. CFO Working Capital Efficiency (DSO/DIO/DPO/CCC/NWC) & FCF/SaaS KPI Benchmarks (2%)
- * 38. Exact-Interval Bank Debt Covenant Compliance Certificate (2%)
- * 39. Forensic Benford's Law, Round-Number Plug Clustering & Log-MAD Outlier Screening (2%)
- * 40. Multi-Period YoY/QoQ Financial Variance Bridge & Top Drivers (2%)
+ * 34. NAREIT / EPRA Commercial Real Estate & REIT FFO, AFFO, Same-Store NOI, Cap Rate Valuation & CRE Debt Audit (2%)
+ * 35. Multi-Currency ASC 830 / IAS 21 FX Translation & Constant-Currency Attribution Audit (2%)
+ * 36. SaaS ARR Waterfall, Cohort Retention (NDR/GRR) & Unit Economics Audit (2%)
+ * 37. Cap Table, Option Pool, SAFE/Convertible & ASC 260 Diluted EPS Audit (2%)
+ * 38. CFO Working Capital Efficiency (DSO/DIO/DPO/CCC/NWC) & FCF/SaaS KPI Benchmarks (2%)
+ * 39. Exact-Interval Bank Debt Covenant Compliance Certificate (2%)
+ * 40. Forensic Benford's Law, Round-Number Plug Clustering & Log-MAD Outlier Screening (2%)
+ * 41. Multi-Period YoY/QoQ Financial Variance Bridge & Top Drivers (2%)
  * (Total weights = 100%!)
  *
  * Produces:
@@ -102,6 +103,7 @@ import { runSaleLeasebackAudit, type SlbAuditReport } from "./saleLeasebackAudit
 import { runInsuranceAudit, type InsuranceAuditReport } from "./insuranceAudit.ts";
 import { runFundNavAudit, type FundNavAuditReport } from "./fundNavAudit.ts";
 import { runExtractiveAudit, volumeUnitToBase, type ExtractiveAuditReport } from "./extractiveAudit.ts";
+import { runReitFfoAudit, type ReitAuditReport } from "./reitFfoAudit.ts";
 
 export type DiligencePillarId =
   | "EXCEL_AST"
@@ -137,6 +139,7 @@ export type DiligencePillarId =
   | "INSURANCE_ASC944"
   | "FUND_NAV_ASC946"
   | "EXTRACTIVE_ASC932"
+  | "REIT_NAREIT_FFO"
   | "FX_TRANSLATION"
   | "SAAS_COHORT"
   | "CAP_TABLE"
@@ -223,6 +226,7 @@ export interface DealRoomDiligenceReport {
   insuranceAudit?: InsuranceAuditReport;
   fundNavAudit?: FundNavAuditReport;
   extractiveAudit?: ExtractiveAuditReport;
+  reitAudit?: ReitAuditReport;
   fx?: FxTranslationAuditReport;
   saas?: SaasCohortAuditReport;
   capTable?: CapTableAuditReport;
@@ -1762,7 +1766,7 @@ export function runExecutiveDiligenceSuite(
       name: "ASC 230 / IAS 7 Cash Flow & FCF",
       status: cashFlowAudit.overallStatus,
       score: cfScore,
-      weight: 4,
+      weight: 2,
       passCount: cashFlowAudit.passCount,
       warningCount: cashFlowAudit.warningCount,
       failCount: cashFlowAudit.failCount,
@@ -1797,7 +1801,7 @@ export function runExecutiveDiligenceSuite(
       name: "ASC 230 / IAS 7 Cash Flow & FCF",
       status: "NOT_APPLICABLE",
       score: null,
-      weight: 4,
+      weight: 2,
       passCount: 0,
       warningCount: 0,
       failCount: 0,
@@ -3344,7 +3348,154 @@ export function runExecutiveDiligenceSuite(
     });
   }
 
-  // ── Pillar 34: Multi-Currency ASC 830 FX & Constant-Currency Audit (Weight 2) ──
+  // ── Pillar 34: NAREIT / EPRA Commercial Real Estate / REIT FFO, AFFO, Same-Store NOI, Cap Rate & DSCR Audit (Weight 2) ──
+  const reitAudit = runReitFfoAudit(input, { materiality: safeMateriality });
+  for (const w of reitAudit.warnings) addWarning(w);
+  if (reitAudit.overallStatus !== "INCOMPLETE") {
+    // RT53-11: Deduplicate single-cell fan-out across NAREIT FFO -> Core FFO -> AFFO / FFO per Share, AFFO/sh -> Payout, SS-NOI -> SS-NOI Growth, NOI -> Margin/GAV/Debt Yield/DSCR, GAV -> NAV/LTV, NAV -> NAV/sh!
+    const failedNareitFfo = new Map<string, { expected: number; actual: number }>();
+    const failedCoreFfo = new Map<string, { expected: number; actual: number }>();
+    const failedAffo = new Map<string, { expected: number; actual: number }>();
+    const failedAffoPs = new Map<string, { expected: number; actual: number }>();
+    const failedNoi = new Map<string, { expected: number; actual: number }>();
+    const failedSsNoi = new Map<string, { expected: number; actual: number }>();
+    const failedGav = new Map<string, { expected: number; actual: number }>();
+    const failedNav = new Map<string, { expected: number; actual: number }>();
+    const reitSchedByKey = new Map<string, (typeof reitAudit.schedule)[number]>();
+    for (const s of reitAudit.schedule) reitSchedByKey.set(`${s.sheet}::${s.period}`, s);
+
+    for (const c of reitAudit.checks) {
+      if (c.status !== "FAIL" || !c.period || c.expectedValue === undefined || c.actualValue === undefined) continue;
+      const k = `${c.sheet}::${c.period}`;
+      if (c.accountKey === "REIT_NAREIT_FFO_PROOF") failedNareitFfo.set(k, { expected: c.expectedValue, actual: c.actualValue });
+      else if (c.accountKey === "REIT_CORE_FFO_PROOF") failedCoreFfo.set(k, { expected: c.expectedValue, actual: c.actualValue });
+      else if (c.accountKey === "REIT_AFFO_PROOF") failedAffo.set(k, { expected: c.expectedValue, actual: c.actualValue });
+      else if (c.accountKey === "REIT_AFFO_PER_SHARE_PROOF") failedAffoPs.set(k, { expected: c.expectedValue, actual: c.actualValue });
+      else if (c.accountKey === "REIT_NOI_PROOF") failedNoi.set(k, { expected: c.expectedValue, actual: c.actualValue });
+      else if (c.accountKey === "REIT_SS_NOI_PROOF") failedSsNoi.set(k, { expected: c.expectedValue, actual: c.actualValue });
+      else if (c.accountKey === "REIT_CAP_RATE_GAV_PROOF") failedGav.set(k, { expected: c.expectedValue, actual: c.actualValue });
+      else if (c.accountKey === "REIT_NAV_BRIDGE_PROOF") failedNav.set(k, { expected: c.expectedValue, actual: c.actualValue });
+    }
+    const isCascadingReitDerived = (c: (typeof reitAudit.checks)[number]): boolean => {
+      if (c.status !== "FAIL" || !c.period || c.expectedValue === undefined || c.actualValue === undefined) return false;
+      const key = `${c.sheet}::${c.period}`;
+      const tightTol = Math.max(safeMateriality ?? 0, 1, 1e-9 * Math.max(1, Math.abs(c.expectedValue), Math.abs(c.actualValue)));
+      const sched = reitSchedByKey.get(key);
+
+      const nareitErr = failedNareitFfo.get(key);
+      if (nareitErr && c.accountKey === "REIT_CORE_FFO_PROOF") {
+        const d = nareitErr.actual - nareitErr.expected;
+        if (Math.abs(c.actualValue - (c.expectedValue - d)) <= tightTol) return true;
+      }
+      if (nareitErr && c.accountKey === "REIT_NAREIT_FFO_PER_SHARE_PROOF" && sched?.dilutedShares && sched.dilutedShares > 0) {
+        if (Math.abs(c.actualValue - nareitErr.expected / sched.dilutedShares) <= 0.015) return true;
+      }
+      const coreErr = failedCoreFfo.get(key);
+      if (coreErr && c.accountKey === "REIT_CORE_FFO_PER_SHARE_PROOF" && sched?.dilutedShares && sched.dilutedShares > 0) {
+        if (Math.abs(c.actualValue - coreErr.expected / sched.dilutedShares) <= 0.015) return true;
+      }
+      const primaryFfoErr = coreErr ?? nareitErr;
+      if (primaryFfoErr && c.accountKey === "REIT_AFFO_PROOF") {
+        const d = primaryFfoErr.actual - primaryFfoErr.expected;
+        if (Math.abs(c.actualValue - (c.expectedValue - d)) <= tightTol) return true;
+      }
+      if (primaryFfoErr && c.accountKey === "REIT_FFO_PER_SHARE_PROOF" && sched?.dilutedShares && sched.dilutedShares > 0) {
+        if (Math.abs(c.actualValue - primaryFfoErr.expected / sched.dilutedShares) <= 0.015) return true;
+      }
+      const affoErr = failedAffo.get(key);
+      if (affoErr && c.accountKey === "REIT_AFFO_PER_SHARE_PROOF" && sched?.dilutedShares && sched.dilutedShares > 0) {
+        if (Math.abs(c.actualValue - affoErr.expected / sched.dilutedShares) <= 0.015) return true;
+      }
+      if (affoErr && c.accountKey === "REIT_AFFO_PAYOUT_PROOF" && sched?.dividendsPaid !== undefined && Math.abs(affoErr.expected) > 1e-6) {
+        if (Math.abs(c.actualValue - Math.abs(sched.dividendsPaid) / affoErr.expected) <= 0.0015) return true;
+      }
+      const affoPsErr = failedAffoPs.get(key);
+      if (affoPsErr && c.accountKey === "REIT_AFFO_PAYOUT_PROOF" && sched?.dividendsPerShare !== undefined && Math.abs(affoPsErr.expected) > 1e-6) {
+        if (Math.abs(c.actualValue - Math.abs(sched.dividendsPerShare) / affoPsErr.expected) <= 0.0015) return true;
+      }
+      const ssErr = failedSsNoi.get(key);
+      if (ssErr && c.accountKey === "REIT_SS_NOI_GROWTH_PROOF" && c.priorPeriod) {
+        const prevSched = reitSchedByKey.get(`${c.sheet}::${c.priorPeriod}`);
+        if (prevSched?.sameStoreNoi !== undefined && Math.abs(prevSched.sameStoreNoi) > 1e-6) {
+          const trueGrowth = (ssErr.expected - prevSched.sameStoreNoi) / Math.abs(prevSched.sameStoreNoi);
+          if (Math.abs(c.actualValue - trueGrowth) <= 0.0015) return true;
+        }
+      }
+      const noiErr = failedNoi.get(key);
+      if (noiErr && c.accountKey === "REIT_NOI_MARGIN_PROOF" && sched?.rentalRevenue && sched.rentalRevenue > 0) {
+        if (Math.abs(c.actualValue - noiErr.expected / sched.rentalRevenue) <= 0.0015) return true;
+      }
+      if (noiErr && c.accountKey === "REIT_CAP_RATE_GAV_PROOF" && sched?.impliedCapRate && sched.impliedCapRate > 0) {
+        const annTrue = sched.noiIsAnnualized ? noiErr.expected : noiErr.expected * sched.periodsPerYear;
+        if (Math.abs(c.actualValue - annTrue / sched.impliedCapRate) <= tightTol) return true;
+      }
+      if (noiErr && c.accountKey === "REIT_DEBT_YIELD_PROOF" && sched?.totalDebt && sched.totalDebt > 0) {
+        const annTrue = sched.noiIsAnnualized ? noiErr.expected : noiErr.expected * sched.periodsPerYear;
+        if (Math.abs(c.actualValue - annTrue / sched.totalDebt) <= 0.0015) return true;
+      }
+      if (noiErr && c.accountKey === "REIT_DSCR_PROOF") {
+        const svc = sched?.totalDebtService !== undefined ? Math.abs(sched.totalDebtService) : sched?.interestExpense !== undefined ? Math.abs(sched.interestExpense) + Math.abs(sched.principalAmort ?? 0) : 0;
+        const dscrNum = sched?.debtServiceIsAnnualized && !sched.noiIsAnnualized ? noiErr.expected * sched.periodsPerYear : noiErr.expected;
+        if (svc > 0 && Math.abs(c.actualValue - dscrNum / svc) <= 0.015) return true;
+      }
+      const gavErr = failedGav.get(key);
+      if (gavErr && c.accountKey === "REIT_NAV_BRIDGE_PROOF") {
+        const d = gavErr.actual - gavErr.expected;
+        if (Math.abs(c.actualValue - (c.expectedValue - d)) <= tightTol) return true;
+      }
+      if (gavErr && c.accountKey === "REIT_LTV_PROOF" && sched?.totalDebt !== undefined && gavErr.expected > 0) {
+        if (Math.abs(c.actualValue - sched.totalDebt / gavErr.expected) <= 0.0015) return true;
+      }
+      const navErr = failedNav.get(key);
+      if (navErr && c.accountKey === "REIT_NAV_PER_SHARE_PROOF" && sched?.dilutedShares && sched.dilutedShares > 0) {
+        if (Math.abs(c.actualValue - navErr.expected / sched.dilutedShares) <= 0.015) return true;
+      }
+      return false;
+    };
+    const distinctReitFails = reitAudit.checks.filter((c) => c.status === "FAIL" && !isCascadingReitDerived(c));
+    const reitScore = Math.max(0, Math.round(100 - distinctReitFails.length * 24 - reitAudit.warningCount * 8));
+    pillars.push({
+      id: "REIT_NAREIT_FFO",
+      name: "NAREIT / EPRA REIT FFO, NOI & NAV",
+      status: reitAudit.overallStatus,
+      score: reitScore,
+      weight: 2,
+      passCount: reitAudit.passCount,
+      warningCount: reitAudit.warningCount,
+      failCount: reitAudit.failCount,
+      headline: `${reitAudit.metrics.standardLabel} (${reitAudit.metrics.periodCount} periods${reitAudit.metrics.latestCapRatePct !== undefined ? ` · Cap ${(reitAudit.metrics.latestCapRatePct * 100).toFixed(2)}%` : ""}): ${reitAudit.passCount} Pass · ${reitAudit.warningCount} Warn · ${reitAudit.failCount} Fail`,
+    });
+    for (const c of reitAudit.checks) {
+      if (c.status === "FAIL") {
+        const isDerived = isCascadingReitDerived(c);
+        pushFlag(
+          "REIT_NAREIT_FFO",
+          "NAREIT / EPRA REIT FFO, NOI & NAV",
+          isDerived ? "HIGH" : "CRITICAL",
+          "RED",
+          c.title,
+          c.detail,
+          c.refs,
+        );
+      } else if (c.status === "WARNING") {
+        pushFlag("REIT_NAREIT_FFO", "NAREIT / EPRA REIT FFO, NOI & NAV", "MEDIUM", "AMBER", c.title, c.detail, c.refs);
+      }
+    }
+  } else {
+    pillars.push({
+      id: "REIT_NAREIT_FFO",
+      name: "NAREIT / EPRA REIT FFO, NOI & NAV",
+      status: "NOT_APPLICABLE",
+      score: null,
+      weight: 2,
+      passCount: 0,
+      warningCount: 0,
+      failCount: 0,
+      headline: "No NAREIT / EPRA REIT FFO, AFFO, Same-Store NOI, Cap Rate valuation, or CRE debt schedule detected.",
+    });
+  }
+
+  // ── Pillar 35: Multi-Currency ASC 830 FX & Constant-Currency Audit (Weight 2) ──
   const fxMat =
     safeMateriality !== undefined
       ? safeMateriality
@@ -3758,6 +3909,7 @@ export function runExecutiveDiligenceSuite(
     insuranceAudit,
     fundNavAudit,
     extractiveAudit,
+    reitAudit,
     fx,
     saas,
     capTable,
@@ -3791,7 +3943,7 @@ export function buildDealRoomMemoMarkdown(
   lines.push(``);
 
   lines.push(
-    `## 40-Pillar Diligence Scorecard`,
+    `## 41-Pillar Diligence Scorecard`,
     ``,
     `| Pillar | Status | Score | Weight | Pass | Warn | Fail | Summary |`,
     `| --- | :---: | ---: | ---: | ---: | ---: | ---: | --- |`,

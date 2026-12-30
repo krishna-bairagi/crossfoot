@@ -59,6 +59,7 @@ import {
   buildInsuranceAuditMemoMarkdown,
   buildFundNavAuditMemoMarkdown,
   buildExtractiveAuditMemoMarkdown,
+  buildReitFfoAuditMemoMarkdown,
   buildSaasAuditMemoMarkdown,
   buildSignOffLedgerCsv,
   buildValuationMemoMarkdown,
@@ -119,6 +120,7 @@ import {
   runInsuranceAudit,
   runFundNavAudit,
   runExtractiveAudit,
+  runReitFfoAudit,
   runSaasCohortAudit,
   runThreeStatementModelAudit,
   runValuationAudit,
@@ -171,6 +173,7 @@ import {
   type InsuranceAuditReport,
   type FundNavAuditReport,
   type ExtractiveAuditReport,
+  type ReitAuditReport,
   type ReviewerSignOff,
   type RoundingMode,
   type SaasCohortAuditReport,
@@ -225,6 +228,7 @@ import {
   exportInsuranceAuditXlsx,
   exportFundNavAuditXlsx,
   exportExtractiveAuditXlsx,
+  exportReitFfoAuditXlsx,
   exportSaasCohortAuditXlsx,
   exportSensitivityXlsx,
   exportSurgicalAuditedXlsx,
@@ -368,6 +372,7 @@ interface StudioState {
   insuranceReport: InsuranceAuditReport | null;
   fundNavReport: FundNavAuditReport | null;
   extractiveReport: ExtractiveAuditReport | null;
+  reitReport: ReitAuditReport | null;
   dealRoomReport: DealRoomDiligenceReport | null;
   activeExcelRiskKind: string | null;
   excelRiskCursor: number;
@@ -454,6 +459,7 @@ const state: StudioState = {
   insuranceReport: null,
   fundNavReport: null,
   extractiveReport: null,
+  reitReport: null,
   dealRoomReport: null,
   activeExcelRiskKind: null,
   excelRiskCursor: 0,
@@ -1733,6 +1739,12 @@ function recomputeReportAndRender(): void {
     recomputeAndRenderExtractivePanel();
   } else {
     state.extractiveReport = null;
+  }
+  const reitPanel = document.getElementById("reit-panel");
+  if (reitPanel && !reitPanel.classList.contains("hidden")) {
+    recomputeAndRenderReitPanel();
+  } else {
+    state.reitReport = null;
   }
   const drPanel = document.getElementById("dealroom-panel");
   if (drPanel && !drPanel.classList.contains("hidden")) {
@@ -4501,6 +4513,7 @@ function wireEvents(): void {
   wireInsurancePanelEvents();
   wireFundNavPanelEvents();
   wireExtractivePanelEvents();
+  wireReitPanelEvents();
   wireDealRoomPanelEvents();
   wireManualSnipDrag();
 }
@@ -4549,6 +4562,7 @@ function resetSensitivityAndRiskUi(): void {
   state.insuranceReport = null;
   state.fundNavReport = null;
   state.extractiveReport = null;
+  state.reitReport = null;
   state.dealRoomReport = null;
   lastSensWorkbookFileName = "";
   const sensPanel = document.getElementById("sensitivity-panel");
@@ -4786,6 +4800,21 @@ function resetSensitivityAndRiskUi(): void {
   if (extGrid) clearChildren(extGrid);
   const extTbody = document.getElementById("extractive-checks-tbody");
   if (extTbody) clearChildren(extTbody);
+  document.getElementById("reit-panel")?.classList.add("hidden");
+  document.getElementById("open-reit-btn")?.setAttribute("aria-expanded", "false");
+  const reitSummary = document.getElementById("reit-summary");
+  if (reitSummary) reitSummary.textContent = "";
+  const reitExpBtn = document.getElementById("reit-export-xlsx-btn") as HTMLButtonElement | null;
+  if (reitExpBtn) reitExpBtn.disabled = true;
+  const reitCopyBtn = document.getElementById("reit-copy-md-btn") as HTMLButtonElement | null;
+  if (reitCopyBtn) {
+    reitCopyBtn.disabled = true;
+    reitCopyBtn.textContent = "Copy REIT Memo";
+  }
+  const reitGrid = document.getElementById("reit-summary-grid");
+  if (reitGrid) clearChildren(reitGrid);
+  const reitTbody = document.getElementById("reit-checks-tbody");
+  if (reitTbody) clearChildren(reitTbody);
   document.getElementById("dealroom-panel")?.classList.add("hidden");
   document.getElementById("open-dealroom-btn")?.setAttribute("aria-expanded", "false");
   clearSensitivityOutputsDom();
@@ -13823,7 +13852,7 @@ function renderExtractivePanel(report: ExtractiveAuditReport): void {
     clearChildren(gridEl);
     const symFor = (ccy?: string) => {
       const c = (ccy ?? report.currency).toUpperCase();
-      return c === "USD" ? "$" : c === "EUR" ? "€" : c === "GBP" ? "£" : c === "CAD" ? "C$" : c === "AUD" ? "A$" : `${c} `;
+      return c === "USD" ? "$" : c === "EUR" ? "€" : c === "GBP" ? "£" : c === "JPY" || c === "CNY" ? "¥" : c === "INR" ? "₹" : c === "CAD" ? "C$" : c === "AUD" ? "A$" : c === "SGD" ? "S$" : c === "HKD" ? "HK$" : c === "CHF" ? "CHF " : c === "SEK" ? "kr " : `${c} `;
     };
     const fmtM = (v?: number, ccy?: string) => {
       if (v === undefined) return "—";
@@ -14034,6 +14063,268 @@ function wireExtractivePanelEvents(): void {
       }, 2000);
     } catch {
       showErrorBanner("Clipboard write blocked by browser — download Reserves .xlsx instead.");
+    }
+  });
+}
+
+// ── v6.3.0: Interactive NAREIT / EPRA Commercial Real Estate & REIT FFO / AFFO / NOI / Cap Rate Panel ──
+function recomputeAndRenderReitPanel(): void {
+  if (!state.pdfModel && !state.xlsxModel) {
+    state.reitReport = null;
+    const summaryEl = document.getElementById("reit-summary");
+    if (summaryEl) summaryEl.textContent = "";
+    const gridEl = document.getElementById("reit-summary-grid");
+    if (gridEl) clearChildren(gridEl);
+    const tbody = document.getElementById("reit-checks-tbody");
+    if (tbody) clearChildren(tbody);
+    const expBtn = document.getElementById("reit-export-xlsx-btn") as HTMLButtonElement | null;
+    if (expBtn) expBtn.disabled = true;
+    const copyBtn = document.getElementById("reit-copy-md-btn") as HTMLButtonElement | null;
+    if (copyBtn) copyBtn.disabled = true;
+    return;
+  }
+  const matDollars = Number(state.materialityMicro) / Number(DECIMAL_SCALE);
+  const report = runReitFfoAudit(
+    { pdfModel: state.pdfModel ?? undefined, xlsxModel: state.xlsxModel ?? undefined },
+    { materiality: matDollars },
+  );
+  state.reitReport = report;
+  renderReitPanel(report);
+}
+
+function renderReitPanel(report: ReitAuditReport): void {
+  const summaryEl = document.getElementById("reit-summary");
+  const gridEl = document.getElementById("reit-summary-grid");
+  const tbody = document.getElementById("reit-checks-tbody");
+  const expBtn = document.getElementById("reit-export-xlsx-btn") as HTMLButtonElement | null;
+  const copyBtn = document.getElementById("reit-copy-md-btn") as HTMLButtonElement | null;
+  const isEmpty = report.overallStatus === "INCOMPLETE";
+  if (expBtn) expBtn.disabled = isEmpty;
+  if (copyBtn) copyBtn.disabled = isEmpty;
+
+  if (summaryEl) {
+    summaryEl.textContent = `${report.currency} · ${report.overallStatus} · ${report.metrics.standardLabel} · ${report.passCount} Pass · ${report.warningCount} Warn · ${report.failCount} Fail`;
+  }
+
+  if (gridEl) {
+    clearChildren(gridEl);
+    const symFor = (ccy?: string) => {
+      const c = (ccy ?? report.currency).toUpperCase();
+      return c === "USD" ? "$" : c === "EUR" ? "€" : c === "GBP" ? "£" : c === "JPY" || c === "CNY" ? "¥" : c === "INR" ? "₹" : c === "CAD" ? "C$" : c === "AUD" ? "A$" : c === "SGD" ? "S$" : c === "HKD" ? "HK$" : c === "CHF" ? "CHF " : c === "SEK" ? "kr " : `${c} `;
+    };
+    const fmtM = (v?: number, ccy?: string) => {
+      if (v === undefined) return "—";
+      const sym = symFor(ccy);
+      const abs = Math.abs(v);
+      if (abs < 0.005) return `${sym}0.00`;
+      const sign = v < 0 ? "-" : "";
+      if (abs >= 1e9) return `${sign}${sym}${(abs / 1e9).toFixed(2)}B`;
+      if (abs >= 1e6) return `${sign}${sym}${(abs / 1e6).toFixed(2)}M`;
+      return `${sign}${sym}${abs.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+    };
+
+    const m = report.metrics;
+    const cards: Array<{ name: string; status: string; badge: string; lines: string[] }> = [];
+    const evalErrKeys = new Set(
+      report.checks.filter((c) => c.kind === "REIT_EVAL_ERROR" && c.accountKey).map((c) => c.accountKey!),
+    );
+
+    if (evalErrKeys.size > 0) {
+      const cnt = report.checks.filter((c) => c.kind === "REIT_EVAL_ERROR").length;
+      cards.push({
+        name: "Formula Evaluation Errors",
+        status: "BREACH",
+        badge: "BREAK",
+        lines: [`${cnt} cell(s) evaluated to Excel error — sign-off halted.`],
+      });
+    }
+
+    const ffoChecks = report.checks.filter(
+      (c) => c.kind === "REIT_FFO_PROOF" || c.kind === "REIT_AFFO_PROOF" || c.accountKey === "REIT_AFFO_PAYOUT_WATCH",
+    );
+    const ffoErr = [
+      "NET_INCOME_COMMON_ERR", "RE_DA_ERR", "RE_IMPAIRMENT_ERR", "GAIN_ON_SALE_RE_ERR", "LOSS_ON_SALE_RE_ERR",
+      "JV_FFO_ADJ_ERR", "NAREIT_FFO_ERR", "CORE_FFO_ADJ_ERR", "CORE_FFO_ERR", "NAREIT_FFO_PER_SHARE_ERR", "CORE_FFO_PER_SHARE_ERR", "FFO_PER_SHARE_ERR",
+      "SL_RENT_ERR", "STOCK_COMP_ERR", "LEASE_INTANG_AMORT_ERR", "DEF_FIN_AMORT_ERR", "MAINT_CAPEX_ERR",
+      "TENANT_IMP_ERR", "LEASING_COMM_ERR", "TI_LC_COMBINED_ERR", "RECURRING_CAPEX_TI_LC_ERR", "AFFO_ERR", "AFFO_PER_SHARE_ERR", "DIVIDENDS_PAID_ERR",
+      "DIVIDENDS_PER_SHARE_ERR", "AFFO_PAYOUT_RATIO_ERR", "DILUTED_SHARES_ERR",
+    ].some((k) => evalErrKeys.has(k));
+    if (ffoChecks.length > 0 || ffoErr || m.latestFfo !== undefined || m.latestAffo !== undefined) {
+      const hasFail = ffoErr || ffoChecks.some((c) => c.status === "FAIL");
+      const hasWarn = !hasFail && ffoChecks.some((c) => c.status === "WARNING");
+      cards.push({
+        name: "NAREIT FFO & AFFO Bridge",
+        status: hasFail ? "BREACH" : hasWarn ? "AMBIGUOUS_ROUNDING" : "PASS",
+        badge: hasFail ? "BREAK" : hasWarn ? "REVIEW" : "TIED",
+        lines: [
+          `FFO / AFFO: ${fmtM(m.latestFfo, m.latestFfoCurrency ?? m.latestCurrency)} / ${fmtM(m.latestAffo, m.latestAffoCurrency ?? m.latestCurrency)}`,
+          `AFFO Payout: ${m.latestAffoPayoutPct !== undefined ? `${(m.latestAffoPayoutPct * 100).toFixed(1)}%` : "—"}`,
+        ],
+      });
+    }
+
+    const noiChecks = report.checks.filter(
+      (c) => c.kind === "REIT_NOI_PROOF" || c.kind === "REIT_NAV_VALUATION_PROOF" || c.accountKey === "REIT_OCCUPANCY_ROLLOVER_WATCH",
+    );
+    const noiErr = [
+      "RENTAL_REV_ERR", "PROP_OPEX_ERR", "NOI_ERR", "NOI_MARGIN_ERR", "SS_REV_ERR", "SS_OPEX_ERR", "SS_NOI_ERR",
+      "SS_NOI_GROWTH_ERR", "IMPLIED_CAP_RATE_ERR", "IMPLIED_GAV_ERR", "CASH_OTHER_ASSETS_ERR", "CASH_EQ_ERR", "OTHER_ASSETS_ERR", "TOTAL_DEBT_ERR", "NET_DEBT_ERR",
+      "PREF_OTHER_LIAB_ERR", "PREF_EQUITY_ERR", "OTHER_LIAB_ERR", "NAV_ERR", "DILUTED_SHARES_ERR", "NAV_PER_SHARE_ERR", "OCCUPANCY_ERR", "WALT_YEARS_ERR", "LEASE_ROLLOVER_ERR",
+    ].some((k) => evalErrKeys.has(k));
+    if (noiChecks.length > 0 || noiErr || m.latestNoi !== undefined || m.latestNavPerShare !== undefined) {
+      const hasFail = noiErr || noiChecks.some((c) => c.status === "FAIL");
+      const hasWarn = !hasFail && noiChecks.some((c) => c.status === "WARNING");
+      cards.push({
+        name: "Same-Store NOI & Cap Rate NAV",
+        status: hasFail ? "BREACH" : hasWarn ? "AMBIGUOUS_ROUNDING" : "PASS",
+        badge: hasFail ? "BREAK" : hasWarn ? "REVIEW" : "TIED",
+        lines: [
+          `NOI / Cap Rate: ${fmtM(m.latestNoi, m.latestNoiCurrency ?? m.latestCurrency)} / ${m.latestCapRatePct !== undefined ? `${(m.latestCapRatePct * 100).toFixed(2)}%` : "—"}`,
+          `NAV/Sh / Occ: ${m.latestNavPerShare !== undefined ? `${symFor(m.latestNavCurrency ?? m.latestCurrency)}${m.latestNavPerShare.toFixed(2)}` : "—"} / ${m.latestOccupancyPct !== undefined ? `${(m.latestOccupancyPct * 100).toFixed(1)}%` : "—"}`,
+        ],
+      });
+    }
+
+    const debtChecks = report.checks.filter(
+      (c) => c.kind === "REIT_CRE_DEBT_PROOF" || c.accountKey === "REIT_DEBT_YIELD_LTV_WATCH" || c.accountKey === "REIT_DSCR_WATCH",
+    );
+    const debtErr = [
+      "RENTAL_REV_ERR", "PROP_OPEX_ERR", "NOI_ERR", "IMPLIED_CAP_RATE_ERR", "TOTAL_DEBT_ERR", "NET_DEBT_ERR", "IMPLIED_GAV_ERR", "INTEREST_EXP_ERR", "PRINCIPAL_AMORT_ERR", "TOTAL_DEBT_SERVICE_ERR",
+      "DEBT_YIELD_ERR", "LTV_ERR", "DSCR_ERR",
+    ].some((k) => evalErrKeys.has(k));
+    if (debtChecks.length > 0 || debtErr || m.latestDebtYieldPct !== undefined || m.latestDscr !== undefined) {
+      const hasFail = debtErr || debtChecks.some((c) => c.status === "FAIL");
+      const hasWarn = !hasFail && debtChecks.some((c) => c.status === "WARNING");
+      cards.push({
+        name: "CRE Debt Yield, LTV & DSCR",
+        status: hasFail ? "BREACH" : hasWarn ? "AMBIGUOUS_ROUNDING" : "PASS",
+        badge: hasFail ? "BREAK" : hasWarn ? "REVIEW" : "TIED",
+        lines: [
+          `Debt Yield / LTV: ${m.latestDebtYieldPct !== undefined ? `${(m.latestDebtYieldPct * 100).toFixed(2)}%` : "—"} / ${m.latestLtvPct !== undefined ? `${(m.latestLtvPct * 100).toFixed(1)}%` : "—"}`,
+          `DSCR: ${m.latestDscr !== undefined ? `${m.latestDscr.toFixed(2)}x` : "—"}`,
+        ],
+      });
+    }
+
+    for (const card of cards) {
+      const elCard = el("div", `cov-card cov-${card.status}`);
+      const head = el("div", "cov-card-head");
+      head.appendChild(el("span", "cov-name", card.name));
+      const badgeCls =
+        card.status === "BREACH"
+          ? "sev-pill sev-pill-RED"
+          : card.status === "AMBIGUOUS_ROUNDING"
+            ? "sev-pill sev-pill-AMBER"
+            : "sev-pill sev-pill-GREEN";
+      head.appendChild(el("span", badgeCls, card.badge));
+      elCard.appendChild(head);
+      for (const line of card.lines) elCard.appendChild(el("div", "cov-detail mono-sm", line));
+      gridEl.appendChild(elCard);
+    }
+    for (const w of report.warnings) {
+      gridEl.appendChild(el("div", "rollover-item", `⚠ ${w}`));
+    }
+  }
+
+  if (tbody) {
+    clearChildren(tbody);
+    if (report.checks.length === 0) {
+      const tr = el("tr");
+      const td = el(
+        "td",
+        "muted",
+        "No NAREIT / EPRA REIT FFO, AFFO, Same-Store NOI, Cap Rate valuation, or CRE debt schedule detected in the loaded workbook.",
+      );
+      td.colSpan = 6;
+      tr.appendChild(td);
+      tbody.appendChild(tr);
+      return;
+    }
+    for (const c of report.checks) {
+      const tr = el("tr");
+      tr.appendChild(el("td", "mono-sm", c.id));
+      const checkTd = el("td");
+      checkTd.appendChild(el("div", "", c.title));
+      checkTd.appendChild(el("div", "muted mono-sm", c.detail));
+      tr.appendChild(checkTd);
+      tr.appendChild(el("td", "mono-sm", c.formattedExpected ?? "—"));
+      tr.appendChild(el("td", "mono-sm", c.formattedActual ?? "—"));
+      const cellsTd = el("td", "mono-sm");
+      if (c.refs.length > 0) {
+        for (const ref of c.refs) {
+          const btn = el("button", "mini-btn", `${ref.sheet}!${ref.address}`);
+          btn.type = "button";
+          btn.addEventListener("click", () => jumpToWorkbookCell(ref.sheet, ref.address));
+          cellsTd.appendChild(btn);
+        }
+      } else {
+        cellsTd.textContent = "—";
+      }
+      tr.appendChild(cellsTd);
+      const pillTd = el("td");
+      const sevCls =
+        c.status === "FAIL" ? "sev-pill sev-pill-RED" : c.status === "WARNING" ? "sev-pill sev-pill-AMBER" : "sev-pill sev-pill-GREEN";
+      pillTd.appendChild(el("span", sevCls, c.status));
+      tr.appendChild(pillTd);
+      tbody.appendChild(tr);
+    }
+  }
+}
+
+function wireReitPanelEvents(): void {
+  const openBtn = document.getElementById("open-reit-btn");
+  const closeBtn = document.getElementById("close-reit-btn");
+  const panel = document.getElementById("reit-panel");
+  const exportXlsxBtn = document.getElementById("reit-export-xlsx-btn");
+  const copyMdBtn = document.getElementById("reit-copy-md-btn");
+  let copyTimer: ReturnType<typeof setTimeout> | null = null;
+
+  openBtn?.addEventListener("click", () => {
+    if (!panel || (!state.pdfModel && !state.xlsxModel)) return;
+    if (!panel.classList.contains("hidden")) {
+      panel.classList.add("hidden");
+      openBtn.setAttribute("aria-expanded", "false");
+      return;
+    }
+    panel.classList.remove("hidden");
+    openBtn.setAttribute("aria-expanded", "true");
+    recomputeAndRenderReitPanel();
+    panel.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  });
+  closeBtn?.addEventListener("click", () => {
+    panel?.classList.add("hidden");
+    openBtn?.setAttribute("aria-expanded", "false");
+  });
+  exportXlsxBtn?.addEventListener("click", () => {
+    if (!state.reitReport) recomputeAndRenderReitPanel();
+    if (!state.reitReport || state.reitReport.overallStatus === "INCOMPLETE") return;
+    try {
+      const bytes = exportReitFfoAuditXlsx(state.reitReport, state.engagement);
+      const base = state.reitReport.sourceName.replace(/[^A-Za-z0-9._-]+/g, "_").slice(0, 48);
+      triggerDownload(
+        bytes,
+        `Crossfoot_REIT_FFO_${base}.xlsx`,
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      );
+    } catch (err) {
+      showErrorBanner(`REIT .xlsx export failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  });
+  copyMdBtn?.addEventListener("click", async () => {
+    if (!state.reitReport) recomputeAndRenderReitPanel();
+    if (!state.reitReport || state.reitReport.overallStatus === "INCOMPLETE") return;
+    const md = buildReitFfoAuditMemoMarkdown(state.reitReport, state.engagement)
+      .replace(/\r\n?/g, "\n")
+      .replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, "?");
+    try {
+      await navigator.clipboard.writeText(md);
+      copyMdBtn.textContent = "Copied Memo ✓";
+      if (copyTimer) clearTimeout(copyTimer);
+      copyTimer = setTimeout(() => {
+        copyMdBtn.textContent = "Copy REIT Memo";
+      }, 2000);
+    } catch {
+      showErrorBanner("Clipboard write blocked by browser — download REIT .xlsx instead.");
     }
   });
 }

@@ -49,4 +49,5 @@ export * from "./saleLeasebackAudit.ts";
 export * from "./insuranceAudit.ts";
 export * from "./fundNavAudit.ts";
 export * from "./extractiveAudit.ts";
+export * from "./reitFfoAudit.ts";
 export * from "./dealRoom.ts";

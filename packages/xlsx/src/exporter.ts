@@ -50,6 +50,7 @@ import {
   type InsuranceAuditReport,
   type FundNavAuditReport,
   type ExtractiveAuditReport,
+  type ReitAuditReport,
   type SaasCohortAuditReport,
   type EngagementMetadata,
   type ForensicAuditReport,
@@ -5874,5 +5875,175 @@ export function exportExtractiveAuditXlsx(
   return buildCleanXlsxBytes([
     { name: "_Crossfoot_Ext_Audit", rows: auditRows },
     { name: "_Crossfoot_Ext_Sched", rows: schedRows },
+  ]);
+}
+
+/**
+ * v6.3.0: Export NAREIT / EPRA Commercial Real Estate / REIT FFO, AFFO, Same-Store NOI, Cap Rate & CRE Debt Audit Workbook!
+ * Generates a 2-tab live-formula Excel workbook (`_Crossfoot_REIT_Audit` + `_Crossfoot_REIT_Sched`).
+ */
+export function exportReitFfoAuditXlsx(
+  report: ReitAuditReport,
+  engagement?: EngagementMetadata,
+): Uint8Array {
+  const clip = (s: string) => s.replace(/[\x00-\x08\x0b-\x0c\x0e-\x1f\x7f-\x9f]/g, " ").slice(0, 32000);
+  const checkRows: SimpleSheetInput["rows"] = report.checks.map((c) => [
+    c.id,
+    c.kind,
+    c.period ?? "—",
+    clip(c.title),
+    clip(c.formattedExpected ?? "—"),
+    clip(c.formattedActual ?? "—"),
+    c.status,
+    clip(c.refs.map((r) => `${r.sheet}!${r.address}`).join(", ") || "—"),
+    clip(c.detail),
+  ]);
+  const firstCheckRow = 11;
+  const lastCheckRow = Math.max(firstCheckRow, firstCheckRow + checkRows.length - 1);
+
+  const auditRows: SimpleSheetInput["rows"] = [
+    ["Crossfoot NAREIT / EPRA Commercial Real Estate & REIT FFO / AFFO / NOI / NAV Audit Report", `v${CROSSFOOT_VERSION}`],
+    ["Client / REIT", clip(engagement?.clientName ?? report.sourceName)],
+    ["Standard", report.metrics.standardLabel],
+    ["Overall Status", report.overallStatus],
+    ["Currency", report.currency],
+    ["Pass Checks", { formula: `=COUNTIF(G${firstCheckRow}:G${lastCheckRow},"PASS")`, value: report.passCount }],
+    ["Warning Checks", { formula: `=COUNTIF(G${firstCheckRow}:G${lastCheckRow},"WARNING")`, value: report.warningCount }],
+    ["Fail Checks", { formula: `=COUNTIF(G${firstCheckRow}:G${lastCheckRow},"FAIL")`, value: report.failCount }],
+    [],
+    ["ID", "Kind", "Period", "Check", "Expected", "Actual", "Status", "Cells", "Detail"],
+    ...checkRows,
+    ...(report.warnings.length > 0 ? [[], ["Warnings"], ...report.warnings.map((w) => [clip(w)])] : []),
+  ];
+
+  const numCell = (v?: number, rowCcy = report.currency) =>
+    v !== undefined
+      ? rowCcy === "USD"
+        ? Math.abs(v - Math.round(v)) < 1e-6
+          ? { value: v, styleIdx: 1 }
+          : { value: v, styleIdx: 7 }
+        : { value: v, styleIdx: 5 }
+      : null;
+  const psCell = (v?: number, rowCcy = report.currency) =>
+    v !== undefined ? { value: v, styleIdx: rowCcy === "USD" ? 7 : 5 } : null;
+  const pctCell = (v?: number) => (v !== undefined ? { value: v, styleIdx: 4 } : null);
+  const decCell = (v?: number) => (v !== undefined ? { value: v, styleIdx: 5 } : null);
+
+  const schedRows: SimpleSheetInput["rows"] = [
+    [
+      "NAREIT / EPRA REIT FFO, AFFO, Same-Store NOI, Implied Cap Rate GAV / NAV & CRE Credit Schedule",
+      clip(engagement?.clientName ?? report.sourceName),
+      report.currency,
+    ],
+    [],
+    [
+      "Sheet",
+      "Period",
+      "Currency",
+      "Net Income (Common)",
+      "RE D&A",
+      "RE Impairment",
+      "Gain on Sale RE",
+      "Loss on Sale RE",
+      "JV FFO Adj",
+      "NAREIT FFO",
+      "Core FFO Adj",
+      "Core FFO",
+      "FFO / Share",
+      "Straight-Line Rent",
+      "Stock Comp",
+      "Above/Below Lease Amort",
+      "Deferred Fin Amort",
+      "Maint CapEx",
+      "Tenant Improvements",
+      "Leasing Comm",
+      "AFFO",
+      "AFFO / Share",
+      "Dividends Paid",
+      "Dividends / Share",
+      "AFFO Payout %",
+      "Rental Revenue",
+      "Property OpEx",
+      "NOI",
+      "NOI Margin %",
+      "Same-Store Revenue",
+      "Same-Store OpEx",
+      "Same-Store NOI",
+      "SS-NOI Growth %",
+      "Implied Cap Rate",
+      "Implied GAV",
+      "Cash & Other Assets",
+      "Total Debt",
+      "Pref & Other Liab",
+      "NAV",
+      "Diluted Shares",
+      "NAV / Share",
+      "Interest Expense",
+      "Principal Amort",
+      "Total Debt Service",
+      "Debt Yield %",
+      "LTV %",
+      "DSCR (x)",
+      "Occupancy %",
+      "WALT (yrs)",
+      "Lease Rollover %",
+    ],
+    ...report.schedule.map((s) => [
+      clip(s.sheet),
+      clip(s.period),
+      s.currency,
+      numCell(s.netIncomeCommon, s.currency),
+      numCell(s.realEstateDa, s.currency),
+      numCell(s.realEstateImpairment, s.currency),
+      numCell(s.gainOnSaleRe, s.currency),
+      numCell(s.lossOnSaleRe, s.currency),
+      numCell(s.jvFfoAdj, s.currency),
+      numCell(s.nareitFfo, s.currency),
+      numCell(s.coreFfoAdj, s.currency),
+      numCell(s.coreFfo, s.currency),
+      psCell(s.ffoPerShare, s.currency),
+      numCell(s.straightLineRent, s.currency),
+      numCell(s.nonCashStockComp, s.currency),
+      numCell(s.aboveBelowLeaseAmort, s.currency),
+      numCell(s.deferredFinAmort, s.currency),
+      numCell(s.maintCapex, s.currency),
+      numCell(s.tenantImprovements, s.currency),
+      numCell(s.leasingCommissions, s.currency),
+      numCell(s.affo, s.currency),
+      psCell(s.affoPerShare, s.currency),
+      numCell(s.dividendsPaid, s.currency),
+      psCell(s.dividendsPerShare, s.currency),
+      pctCell(s.affoPayoutRatio),
+      numCell(s.rentalRevenue, s.currency),
+      numCell(s.propertyOpex, s.currency),
+      numCell(s.noi, s.currency),
+      pctCell(s.noiMargin),
+      numCell(s.sameStoreRevenue, s.currency),
+      numCell(s.sameStoreOpex, s.currency),
+      numCell(s.sameStoreNoi, s.currency),
+      pctCell(s.sameStoreNoiGrowth),
+      pctCell(s.impliedCapRate),
+      numCell(s.impliedGav, s.currency),
+      numCell(s.cashAndOtherAssets, s.currency),
+      numCell(s.totalDebt, s.currency),
+      numCell(s.preferredAndOtherLiab, s.currency),
+      numCell(s.nav, s.currency),
+      decCell(s.dilutedShares),
+      psCell(s.navPerShare, s.currency),
+      numCell(s.interestExpense, s.currency),
+      numCell(s.principalAmort, s.currency),
+      numCell(s.totalDebtService, s.currency),
+      pctCell(s.debtYield),
+      pctCell(s.ltv),
+      decCell(s.dscr),
+      pctCell(s.occupancy),
+      decCell(s.waltYears),
+      pctCell(s.nearTermRollover),
+    ]),
+  ];
+
+  return buildCleanXlsxBytes([
+    { name: "_Crossfoot_REIT_Audit", rows: auditRows },
+    { name: "_Crossfoot_REIT_Sched", rows: schedRows },
   ]);
 }

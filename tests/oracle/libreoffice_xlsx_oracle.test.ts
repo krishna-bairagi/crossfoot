@@ -874,6 +874,17 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
             ["STANDARDIZE_85", { formula: "=STANDARDIZE(85,100,10)" }],
             ["SKEW_INLINE_4", { formula: "=SKEW(10,20,30,80)" }],
             ["KURT_INLINE_4", { formula: "=KURT(10,20,30,80)" }],
+            // v6.3.0 (760 FNS -> 760/760 LIVE CALC ROWS!!): +10 Non-Duplicate Live LibreOffice Calc parity checks backing v6.3.0 LEGACY.* handlers!
+            ["GEOMEAN_4_9_27", { formula: "=GEOMEAN(4,9,27)" }],
+            ["HARMEAN_2_3_6", { formula: "=HARMEAN(2,3,6)" }],
+            ["TRIMMEAN_A2_A5", { formula: "=TRIMMEAN(B2:B5,0.5)" }],
+            ["MEDIAN_10_40_90", { formula: "=MEDIAN(10,40,90,100)" }],
+            ["AVEDEV_2_4_6_8", { formula: "=AVEDEV(2,4,6,8)" }],
+            ["DEVSQ_2_4_6_8", { formula: "=DEVSQ(2,4,6,8)" }],
+            ["LARGE_B2_B5_2", { formula: "=LARGE(B2:B5,2)" }],
+            ["SMALL_B2_B5_2", { formula: "=SMALL(B2:B5,2)" }],
+            ["PROB_C2_H5", { formula: "=PROB(Data!C2:C5,Data!H2:H5,850,1000)" }],
+            ["PERMUT_7_3", { formula: "=PERMUT(7,3)" }],
           ],
         },
       ]);
@@ -1706,6 +1717,17 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
         749: -1.5, // STANDARDIZE(85, 100, 10)
         750: (4 / 6) * (72000 / Math.pow(2900 / 3, 1.5)), // SKEW(10, 20, 30, 80)
         751: (20 / 6) * (4542500 / Math.pow(2900 / 3, 2)) - 13.5, // KURT(10, 20, 30, 80)
+        // v6.3.0 (760 FNS! 750 -> 760/760 LIVE CALC ROWS!!)
+        752: Math.cbrt(972), // GEOMEAN(4, 9, 27) = 972^(1/3)
+        753: 3, // HARMEAN(2, 3, 6) = 3 / (1/2 + 1/3 + 1/6) = 3 exact
+        754: 427, // TRIMMEAN([3400, 850, 4, 4], 0.5) trims 1 each end -> mean(4, 850) = 427 exact
+        755: 65, // MEDIAN(10, 40, 90, 100) = 65 exact
+        756: 2, // AVEDEV(2, 4, 6, 8) = 2 exact
+        757: 20, // DEVSQ(2, 4, 6, 8) = 9+1+1+9 = 20 exact
+        758: 850, // LARGE([3400, 850, 4, 4], 2) = 850 exact
+        759: 4, // SMALL([3400, 850, 4, 4], 2) = 4 exact
+        760: 0.5, // PROB([1200, 850, 950, 400], [0.1, 0.2, 0.3, 0.4], 850, 1000) = 0.2 + 0.3 = 0.5 exact!
+        761: 210, // PERMUT(7, 3) = 7*6*5 = 210 exact
       };
 
       const parsedLocal = await parseXlsxBytes(rawBytes, "local.xlsx");
