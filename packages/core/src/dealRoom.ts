@@ -1,11 +1,11 @@
 /**
- * Crossfoot v10.6.0 — 84-Pillar Institutional M&A / QoE & Investment Committee (IC) Deal-Room Diligence Suite! (1,190 CANONICAL EXCEL FUNCTIONS!)
+ * Crossfoot v10.7.0 — 85-Pillar Institutional M&A / QoE & Investment Committee (IC) Deal-Room Diligence Suite! (HISTORIC 1,200 CANONICAL EXCEL FUNCTIONS!)
  *
- * Orchestrates ALL 84 deterministic Crossfoot financial verification engines in a single zero-upload pass (weights sum = 100%: 16×2% + 68×1% = 100% EXACT!).
- *  1..16. Core GAAP/IFRS Accounting & Valuation Pillars (2% each × 16 = 32%)
- * 17..77. Institutional Accounting & Vertical Sector Pillars (1% each × 61 = 61%, incl. 36. DOT Form 41 / IATA Aviation through 76. Metals, Mining, Gold/Copper & Royalty/Streaming and 77. Industrial & Specialty Wholesale Distribution!)
- * 78..84. Cross-Cutting Financial & Forensic Pillars (1% each × 7 = 7%: ASC 830 FX, SaaS ARR/NDR, Cap Table/ASC 260, Working Capital KPIs, Debt Covenants, Benford Forensics, Multi-Period Variance Bridge)
- * (Total weights = 16×2% + 68×1% = 100% EXACT!)
+ * Orchestrates ALL 85 deterministic Crossfoot financial verification engines in a single zero-upload pass (weights sum = 100%: 15×2% + 70×1% = 100% EXACT!).
+ *  1..15. Core GAAP/IFRS Accounting & Valuation Pillars (2% each × 15 = 30%)
+ * 16..78. Institutional Accounting & Vertical Sector Pillars (1% each × 63 = 63%, incl. 36. DOT Form 41 / IATA Aviation through 77. Industrial & Specialty Wholesale Distribution and 78. Institutional Life Insurance, Annuities & Reinsurance!)
+ * 79..85. Cross-Cutting Financial & Forensic Pillars (1% each × 7 = 7%: ASC 830 FX, SaaS ARR/NDR, Cap Table/ASC 260, Working Capital KPIs, Debt Covenants, Benford Forensics, Multi-Period Variance Bridge)
+ * (Total weights = 15×2% + 70×1% = 100% EXACT!)
  *
  * Produces:
  *  - Weighted Composite Institutional Diligence Score (`0..100`, Grade `A+..F`) scoring ONLY applicable pillars
@@ -109,6 +109,7 @@ import { runInsuranceBrokersMgaAudit, type BrokerAuditReport } from "./insurance
 import { runTransportInfraConcessionsAudit, type InfraAuditReport } from "./transportInfraConcessionsAudit.ts";
 import { runMiningMetalsRoyaltiesAudit, formatMiningCurrencySymbol, type MiningAuditReport } from "./miningMetalsRoyaltiesAudit.ts";
 import { runSpecialtyDistributionAudit, formatDistributionMoney, type DistributionAuditReport } from "./specialtyDistributionAudit.ts";
+import { runLifeAnnuityReinsuranceAudit, formatLifeAnnuityMoney, type LifeAnnuityAuditReport } from "./lifeAnnuityReinsuranceAudit.ts";
 
 export type DiligencePillarId =
   | "EXCEL_AST"
@@ -188,6 +189,7 @@ export type DiligencePillarId =
   | "AIRPORTS_TOLLROADS_INFRA"
   | "MINING_METALS_ROYALTIES"
   | "SPECIALTY_DISTRIBUTION_WHOLESALE"
+  | "LIFE_ANNUITY_REINSURANCE"
   | "FX_TRANSLATION"
   | "SAAS_COHORT"
   | "CAP_TABLE"
@@ -318,6 +320,7 @@ export interface DealRoomDiligenceReport {
   transportInfraAudit?: InfraAuditReport;
   miningMetalsAudit?: MiningAuditReport;
   distributionAudit?: DistributionAuditReport;
+  lifeAnnuityAudit?: LifeAnnuityAuditReport;
   fx?: FxTranslationAuditReport;
   saas?: SaasCohortAuditReport;
   capTable?: CapTableAuditReport;
@@ -1471,7 +1474,7 @@ export function runExecutiveDiligenceSuite(
       name: "ASC 280 / IFRS 8 Segment Reporting",
       status: segmentAudit.overallStatus,
       score: segScore,
-      weight: 2,
+      weight: 1,
       passCount: segmentAudit.passCount,
       warningCount: segmentAudit.warningCount,
       failCount: segmentAudit.failCount,
@@ -1505,7 +1508,7 @@ export function runExecutiveDiligenceSuite(
       name: "ASC 280 / IFRS 8 Segment Reporting",
       status: "NOT_APPLICABLE",
       score: null,
-      weight: 2,
+      weight: 1,
       passCount: 0,
       warningCount: 0,
       failCount: 0,
@@ -9535,7 +9538,7 @@ export function runExecutiveDiligenceSuite(
     });
   }
 
-  // ── Pillar 77: Institutional Industrial, Building Products, HVAC, Electronics & Foodservice Wholesale Distribution (Weight 1 — 16×2% + 68×1% = 100%) ──
+  // ── Pillar 77: Institutional Industrial, Building Products, HVAC, Electronics & Foodservice Wholesale Distribution (Weight 1 — 15×2% + 70×1% = 100%) ──
   const distributionAudit = runSpecialtyDistributionAudit(
     { xlsxModel: input.xlsxModel, pdfDoc: input.pdfModel, sourceName },
     { materiality: safeMateriality },
@@ -9769,7 +9772,206 @@ export function runExecutiveDiligenceSuite(
     });
   }
 
-  // ── Pillar 78: Multi-Currency ASC 830 FX & Constant-Currency Audit (Weight 1 — 16×2% + 68×1% = 100%) ──
+  // ── Pillar 78: Institutional Life Insurance, Annuities, Retirement & Bermudian Life Reinsurance (Weight 1 — 15×2% + 70×1% = 100%) ──
+  const lifeAnnuityAudit = runLifeAnnuityReinsuranceAudit(
+    { xlsxModel: input.xlsxModel, pdfDoc: input.pdfModel, sourceName },
+    { materiality: safeMateriality },
+  );
+  if (lifeAnnuityAudit.overallStatus !== "NOT_DETECTED") {
+    for (const w of lifeAnnuityAudit.warnings) addWarning(w);
+    const lifeFails = lifeAnnuityAudit.checks.filter((c) => c.status === "FAIL");
+    const lifeSchedByKey = new Map(lifeAnnuityAudit.schedule.map((s) => [`${s.sheet}\0${s.period}`, s]));
+    const isImmediatePriorPeriod = (prevS: (typeof lifeAnnuityAudit.schedule)[number], currS: (typeof lifeAnnuityAudit.schedule)[number]): boolean => {
+      if (prevS.sheet !== currS.sheet || prevS.annualizationFactor !== currS.annualizationFactor) return false;
+      const pY = Math.floor(prevS.seq / 100);
+      const cY = Math.floor(currS.seq / 100);
+      const pQ = Math.floor((prevS.seq % 100) / 10);
+      const cQ = Math.floor((currS.seq % 100) / 10);
+      if (prevS.annualizationFactor === 1) return cY === pY + 1;
+      if (prevS.annualizationFactor === 4) return (cY === pY && cQ === pQ + 1) || (cY === pY + 1 && pQ === 4 && cQ === 1);
+      return false;
+    };
+    const isCascadingLifeDerived = (c: (typeof lifeAnnuityAudit.checks)[number]): boolean => {
+      if (c.status !== "FAIL") return false;
+      const sched = lifeSchedByKey.get(`${c.sheet}\0${c.period}`);
+      if (!sched) return false;
+      const samePeriodFails = lifeFails.filter((f) => f.sheet === c.sheet && f.period === c.period && f.id !== c.id);
+      const revFail = samePeriodFails.find((f) => f.accountKey === "LIFE_REV_MIX_PROOF");
+      const yieldFail = samePeriodFails.find((f) => f.accountKey === "LIFE_INV_YIELD_PROOF");
+      const benRatioFail = samePeriodFails.find((f) => f.accountKey === "LIFE_BENEFIT_RATIO_PROOF");
+      const opFail = samePeriodFails.find((f) => f.accountKey === "LIFE_OP_INCOME_BRIDGE_PROOF");
+      const aumRfFail = samePeriodFails.find((f) => f.accountKey === "LIFE_AUM_ROLLFORWARD_PROOF");
+      const dacRfFail = samePeriodFails.find((f) => f.accountKey === "LIFE_DAC_ROLLFORWARD_PROOF");
+      const roeFail = samePeriodFails.find((f) => f.accountKey === "LIFE_ROE_PROOF");
+      const bvpsFail = samePeriodFails.find((f) => f.accountKey === "LIFE_BVPS_PROOF");
+
+      // RT97-02 & RT97-13: Strict immediate-prior-period Rollforward -> Carryforward cascade for AUM, DAC & IFRS 17 CSM!
+      if (
+        (c.accountKey === "LIFE_AUM_CARRYFORWARD_PROOF" ||
+          c.accountKey === "LIFE_DAC_CARRYFORWARD_PROOF" ||
+          c.accountKey === "LIFE_CSM_CARRYFORWARD_PROOF") &&
+        typeof c.actualValue === "number"
+      ) {
+        const rfKey =
+          c.accountKey === "LIFE_AUM_CARRYFORWARD_PROOF"
+            ? "LIFE_AUM_ROLLFORWARD_PROOF"
+            : c.accountKey === "LIFE_DAC_CARRYFORWARD_PROOF"
+              ? "LIFE_DAC_ROLLFORWARD_PROOF"
+              : "LIFE_CSM_ROLLFORWARD_PROOF";
+        const priorRf = lifeFails.filter((f) => {
+          if (f.sheet !== c.sheet || f.accountKey !== rfKey || f.period === c.period) return false;
+          const pSched = lifeSchedByKey.get(`${f.sheet}\0${f.period}`);
+          return Boolean(pSched && isImmediatePriorPeriod(pSched, sched));
+        });
+        if (priorRf.some((pf) => typeof pf.expectedValue === "number" && Math.abs(c.actualValue! - pf.expectedValue) <= Math.max(1, Math.abs(pf.expectedValue) * 0.01))) return true;
+      }
+
+      // RT97-13 (1): Net Investment Income typo -> Revenue Mix -> Investment Yield
+      if (c.accountKey === "LIFE_INV_YIELD_PROOF" && revFail && sched.totalRevenue !== undefined && typeof c.actualValue === "number") {
+        const impNii = sched.totalRevenue - (sched.netPremiums ?? 0) - (sched.policyFees ?? 0) - (sched.otherRevenue ?? 0);
+        const endA = sched.investedAssets ?? sched.endAum;
+        const avgA =
+          sched.begInvestedAssets !== undefined && sched.investedAssets !== undefined
+            ? (sched.begInvestedAssets + sched.investedAssets) / 2
+            : sched.begAum !== undefined && sched.endAum !== undefined
+              ? (sched.begAum + sched.endAum) / 2
+              : endA;
+        if (impNii > 0 && [endA, avgA].some((a) => a && a > 0 && Math.abs((c.actualValue as number) - ((impNii * sched.annualizationFactor) / a) * 100) <= 0.35)) {
+          return true;
+        }
+      }
+
+      // RT97-13 (2): Policyholder Benefits typo -> Benefit Ratio -> Op Income Bridge
+      if (c.accountKey === "LIFE_OP_INCOME_BRIDGE_PROOF" && benRatioFail && typeof benRatioFail.actualValue === "number" && sched.totalRevenue !== undefined && typeof c.actualValue === "number") {
+        const impBenCands: number[] = [];
+        if (sched.netPremiums && sched.netPremiums > 0) impBenCands.push((benRatioFail.actualValue / 100) * sched.netPremiums);
+        if (sched.totalRevenue > 0) impBenCands.push((benRatioFail.actualValue / 100) * sched.totalRevenue);
+        for (const impB of impBenCands) {
+          const e1 = sched.totalRevenue - impB - (sched.operatingExpenses ?? 0) - (sched.dacAmortization ?? 0);
+          const e2 = sched.totalRevenue - impB - (sched.operatingExpenses ?? 0);
+          const e3 = sched.incomeTaxExpense !== undefined ? e1 - sched.incomeTaxExpense : e1;
+          if ([e1, e2, e3].some((v) => Math.abs((c.actualValue as number) - v) <= Math.max(1, Math.abs(v) * 0.015))) return true;
+        }
+      }
+
+      // RT97-13 (3): Adjusted Equity ex-AOCI typo -> ROE -> BVPS & Financial Leverage
+      if (typeof c.actualValue === "number") {
+        const impEqCands: number[] = [];
+        if (roeFail && sched.adjOperatingIncome !== undefined && typeof roeFail.actualValue === "number" && roeFail.actualValue !== 0) {
+          impEqCands.push((sched.adjOperatingIncome * sched.annualizationFactor) / (roeFail.actualValue / 100));
+        }
+        if (bvpsFail && sched.dilutedShares && sched.dilutedShares > 0 && typeof bvpsFail.actualValue === "number" && c.accountKey !== "LIFE_BVPS_PROOF") {
+          impEqCands.push(bvpsFail.actualValue * sched.dilutedShares);
+        }
+        for (const impEq of impEqCands) {
+          if (impEq <= 0) continue;
+          if (c.accountKey === "LIFE_BVPS_PROOF" && roeFail && sched.dilutedShares && sched.dilutedShares > 0) {
+            if (Math.abs(c.actualValue - impEq / sched.dilutedShares) <= Math.max(0.1, Math.abs(c.actualValue) * 0.01)) return true;
+          }
+          if (c.accountKey === "LIFE_FIN_LEVERAGE_PROOF" && sched.totalDebt !== undefined && sched.totalDebt + impEq > 0) {
+            if (Math.abs(c.actualValue - (sched.totalDebt / (sched.totalDebt + impEq)) * 100) <= 0.35) return true;
+          }
+        }
+      }
+
+      // Total Revenue typo -> Benefit Ratio (when / Total Revenue), Expense Ratio & Op Income Bridge (RT97-13 (4)!)
+      if (revFail && typeof revFail.expectedValue === "number" && revFail.expectedValue > 0 && typeof c.actualValue === "number") {
+        if (c.accountKey === "LIFE_BENEFIT_RATIO_PROOF" && sched.policyholderBenefits !== undefined) {
+          if (Math.abs(c.actualValue - (sched.policyholderBenefits / revFail.expectedValue) * 100) <= 0.35) return true;
+        }
+        if (c.accountKey === "LIFE_EXPENSE_RATIO_PROOF" && (sched.operatingExpenses !== undefined || sched.dacAmortization !== undefined)) {
+          const totE = (sched.operatingExpenses ?? 0) + (sched.dacAmortization ?? 0);
+          if ([totE / revFail.expectedValue, (sched.operatingExpenses ?? 0) / revFail.expectedValue].some((r) => Math.abs((c.actualValue as number) - r * 100) <= 0.35)) return true;
+        }
+        if (c.accountKey === "LIFE_OP_INCOME_BRIDGE_PROOF" && sched.policyholderBenefits !== undefined) {
+          const expOp1 = revFail.expectedValue - sched.policyholderBenefits - (sched.operatingExpenses ?? 0) - (sched.dacAmortization ?? 0);
+          const expOp2 = revFail.expectedValue - sched.policyholderBenefits - (sched.operatingExpenses ?? 0);
+          const expOp3 = sched.incomeTaxExpense !== undefined ? expOp1 - sched.incomeTaxExpense : expOp1;
+          if ([expOp1, expOp2, expOp3].some((v) => Math.abs((c.actualValue as number) - v) <= Math.max(1, Math.abs(v) * 0.015))) return true;
+        }
+      }
+      // Net Investment Yield typo -> Net Investment Spread
+      if (c.accountKey === "LIFE_NET_SPREAD_PROOF" && yieldFail && typeof yieldFail.expectedValue === "number" && sched.costOfFundsPct !== undefined && typeof c.actualValue === "number") {
+        if (Math.abs(c.actualValue - (yieldFail.expectedValue - sched.costOfFundsPct)) <= 0.25) return true;
+      }
+      // Operating Income typo -> ROE & FCF Conversion
+      if (opFail && typeof opFail.expectedValue === "number" && typeof c.actualValue === "number") {
+        if (c.accountKey === "LIFE_ROE_PROOF" && sched.adjEquityExAoci && sched.adjEquityExAoci > 0) {
+          if (Math.abs(c.actualValue - ((opFail.expectedValue * sched.annualizationFactor) / sched.adjEquityExAoci) * 100) <= 0.35) return true;
+        }
+        if (c.accountKey === "LIFE_FCF_CONVERSION_PROOF" && sched.holdcoFcf !== undefined && opFail.expectedValue > 0) {
+          if (Math.abs(c.actualValue - (sched.holdcoFcf / opFail.expectedValue) * 100) <= 0.5) return true;
+        }
+      }
+      // AUM Rollforward typo -> Net Yield & Surrender Rate
+      if (aumRfFail && typeof aumRfFail.expectedValue === "number" && aumRfFail.expectedValue > 0 && typeof c.actualValue === "number") {
+        if (c.accountKey === "LIFE_INV_YIELD_PROOF" && sched.netInvestmentIncome !== undefined) {
+          const avgA = sched.begAum !== undefined ? (sched.begAum + aumRfFail.expectedValue) / 2 : aumRfFail.expectedValue;
+          if ([aumRfFail.expectedValue, avgA].some((a) => Math.abs((c.actualValue as number) - ((sched.netInvestmentIncome! * sched.annualizationFactor) / a) * 100) <= 0.35)) return true;
+        }
+        if (c.accountKey === "LIFE_SURRENDER_RATE_PROOF" && sched.surrendersWithdrawals !== undefined) {
+          const avgA = sched.begAum !== undefined ? (sched.begAum + aumRfFail.expectedValue) / 2 : aumRfFail.expectedValue;
+          if (Math.abs(c.actualValue - ((sched.surrendersWithdrawals * sched.annualizationFactor) / avgA) * 100) <= 0.35) return true;
+        }
+      }
+      // DAC Amortization typo -> Expense Ratio & Op Income Bridge
+      if (dacRfFail && sched.begDac !== undefined && sched.endDac !== undefined && typeof c.actualValue === "number") {
+        const impAmort = sched.begDac + (sched.dacDeferrals ?? 0) - sched.endDac;
+        if (impAmort >= 0) {
+          if (c.accountKey === "LIFE_EXPENSE_RATIO_PROOF" && sched.totalRevenue && sched.totalRevenue > 0) {
+            if (Math.abs(c.actualValue - (((sched.operatingExpenses ?? 0) + impAmort) / sched.totalRevenue) * 100) <= 0.35) return true;
+          }
+          if (c.accountKey === "LIFE_OP_INCOME_BRIDGE_PROOF" && sched.totalRevenue !== undefined && sched.policyholderBenefits !== undefined) {
+            const expOp = sched.totalRevenue - sched.policyholderBenefits - (sched.operatingExpenses ?? 0) - impAmort - (sched.incomeTaxExpense ?? 0);
+            if (Math.abs(c.actualValue - expOp) <= Math.max(1, Math.abs(expOp) * 0.015)) return true;
+          }
+        }
+      }
+      return false;
+    };
+    const distinctLifeFails = lifeFails.filter((c) => !isCascadingLifeDerived(c));
+    const lifeScore = Math.max(0, Math.round(100 - distinctLifeFails.length * 25 - lifeAnnuityAudit.warningCount * 8));
+    const lifeTags: string[] = [];
+    if (lifeAnnuityAudit.metrics.latestEndAum !== undefined) lifeTags.push(`AUM ${formatLifeAnnuityMoney(lifeAnnuityAudit.metrics.latestEndAum, lifeAnnuityAudit.metrics.currency)}`);
+    if (lifeAnnuityAudit.metrics.latestNetInvestmentSpreadPct !== undefined) lifeTags.push(`Spread ${Math.round(lifeAnnuityAudit.metrics.latestNetInvestmentSpreadPct * 100)}bps`);
+    if (lifeAnnuityAudit.metrics.latestAdjOperatingRoePct !== undefined) lifeTags.push(`ROE ${lifeAnnuityAudit.metrics.latestAdjOperatingRoePct.toFixed(1)}%`);
+    // RT97-18: Surface BOTH NAIC RBC and Solvency II tags for dual-regulated US/EU insurers!
+    if (lifeAnnuityAudit.metrics.latestNaicRbcRatioPct !== undefined) lifeTags.push(`RBC ${lifeAnnuityAudit.metrics.latestNaicRbcRatioPct.toFixed(0)}%`);
+    if (lifeAnnuityAudit.metrics.latestSolvencyIiRatioPct !== undefined) lifeTags.push(`Solv II ${lifeAnnuityAudit.metrics.latestSolvencyIiRatioPct.toFixed(0)}%`);
+    pillars.push({
+      id: "LIFE_ANNUITY_REINSURANCE",
+      name: "Life, Annuities & Reinsurance",
+      status: lifeAnnuityAudit.overallStatus,
+      score: lifeScore,
+      weight: 1,
+      passCount: lifeAnnuityAudit.passCount,
+      warningCount: lifeAnnuityAudit.warningCount,
+      failCount: lifeAnnuityAudit.failCount,
+      headline: `${lifeAnnuityAudit.metrics.subsectorLabel} (${lifeAnnuityAudit.metrics.periodCount} periods${lifeTags.length > 0 ? ` · ${lifeTags.join(" · ")}` : ""}): ${lifeAnnuityAudit.passCount} Pass · ${lifeAnnuityAudit.warningCount} Warn · ${lifeAnnuityAudit.failCount} Fail`,
+    });
+    for (const c of lifeAnnuityAudit.checks) {
+      if (c.status === "FAIL") {
+        const isDerived = isCascadingLifeDerived(c);
+        pushFlag("LIFE_ANNUITY_REINSURANCE", "Life, Annuities & Reinsurance", isDerived ? "HIGH" : "CRITICAL", "RED", c.title, c.detail, c.refs);
+      } else if (c.status === "WARNING") {
+        pushFlag("LIFE_ANNUITY_REINSURANCE", "Life, Annuities & Reinsurance", "MEDIUM", "AMBER", c.title, c.detail, c.refs);
+      }
+    }
+  } else {
+    pillars.push({
+      id: "LIFE_ANNUITY_REINSURANCE",
+      name: "Life, Annuities & Reinsurance",
+      status: "NOT_APPLICABLE",
+      score: null,
+      weight: 1,
+      passCount: 0,
+      warningCount: 0,
+      failCount: 0,
+      headline: "No Life Insurance, Annuity, Retirement or Life Reinsurance (Net Investment Spread, SRE, DAC/AUM/CSM Rollforward, NAIC RBC or Solvency II) schedule detected.",
+    });
+  }
+
+  // ── Pillar 79: Multi-Currency ASC 830 FX & Constant-Currency Audit (Weight 1 — 15×2% + 70×1% = 100%) ──
   const fxMat =
     safeMateriality !== undefined
       ? safeMateriality
@@ -10227,6 +10429,7 @@ export function runExecutiveDiligenceSuite(
     transportInfraAudit,
     miningMetalsAudit,
     distributionAudit,
+    lifeAnnuityAudit,
     fx,
     saas,
     capTable,
@@ -10267,7 +10470,7 @@ export function buildDealRoomMemoMarkdown(
   lines.push(``);
 
   lines.push(
-    `## 84-Pillar Diligence Scorecard`,
+    `## 85-Pillar Diligence Scorecard`,
     ``,
     `| Pillar | Status | Score | Weight | Pass | Warn | Fail | Summary |`,
     `| --- | :---: | ---: | ---: | ---: | ---: | ---: | --- |`,

@@ -13580,16 +13580,23 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       }
       return { status: "OK", value: out[0]![0]!, matrix: out };
     }
-    case "VSTACK": {
+    case "VSTACK":
+    case "LEGACY.VSTACK": {
       if (args.length < 1) return { status: "ERROR", errorCode: "#VALUE!" };
       const mats: Array<{ matrix: EvalScalar[][]; matrixErrors?: Record<string, string> }> = [];
       let maxCols = 0;
+      let totalRows = 0;
       for (const a of args) {
         if (a.kind === "empty_arg") return { status: "ERROR", errorCode: "#VALUE!" };
         const gm = getRangeMatrix(a, ctx, { allowErrors: true });
         if (gm.status !== "OK") return gm;
         mats.push({ matrix: gm.matrix, matrixErrors: gm.matrixErrors });
         maxCols = Math.max(maxCols, gm.matrix[0]?.length ?? 0);
+        totalRows += gm.matrix.length;
+      }
+      // RT97-03: Enforce MAX_RANGE_CELLS cap before allocating stacked matrix!
+      if (totalRows * maxCols > MAX_RANGE_CELLS) {
+        return { status: "UNSUPPORTED", reason: `${fn}(${totalRows}x${maxCols}) exceeds safety cell cap.` };
       }
       const out: EvalScalar[][] = [];
       const matrixErrors: Record<string, string> = {};
@@ -13619,16 +13626,23 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
         matrixErrors: Object.keys(matrixErrors).length > 0 ? matrixErrors : undefined,
       };
     }
-    case "HSTACK": {
+    case "HSTACK":
+    case "LEGACY.HSTACK": {
       if (args.length < 1) return { status: "ERROR", errorCode: "#VALUE!" };
       const mats: Array<{ matrix: EvalScalar[][]; matrixErrors?: Record<string, string> }> = [];
       let maxRows = 0;
+      let totalCols = 0;
       for (const a of args) {
         if (a.kind === "empty_arg") return { status: "ERROR", errorCode: "#VALUE!" };
         const gm = getRangeMatrix(a, ctx, { allowErrors: true });
         if (gm.status !== "OK") return gm;
         mats.push({ matrix: gm.matrix, matrixErrors: gm.matrixErrors });
         maxRows = Math.max(maxRows, gm.matrix.length);
+        totalCols += gm.matrix[0]?.length ?? 0;
+      }
+      // RT97-03: Enforce MAX_RANGE_CELLS cap before allocating horizontally stacked matrix!
+      if (maxRows * totalCols > MAX_RANGE_CELLS) {
+        return { status: "UNSUPPORTED", reason: `${fn}(${maxRows}x${totalCols}) exceeds safety cell cap.` };
       }
       const out: EvalScalar[][] = [];
       const matrixErrors: Record<string, string> = {};
@@ -13659,7 +13673,10 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       };
     }
     case "TAKE":
-    case "DROP": {
+    case "LEGACY.TAKE":
+    case "DROP":
+    case "LEGACY.DROP": {
+      const isTake = fn === "TAKE" || fn === "LEGACY.TAKE";
       if (args.length < 2 || args.length > 3) return { status: "ERROR", errorCode: "#VALUE!" };
       const gm = getRangeMatrix(args[0]!, ctx, { allowErrors: true });
       if (gm.status !== "OK") return gm;
@@ -13670,6 +13687,7 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       if (args[1] && args[1].kind !== "empty_arg") {
         const rRes = evaluateAst(args[1]!, ctx);
         if (rRes.status !== "OK") return rRes;
+        if (fn.startsWith("LEGACY.") && typeof rRes.value === "boolean") return { status: "ERROR", errorCode: "#VALUE!" };
         const n = toArithNum(rRes.value);
         if (Number.isNaN(n) || !Number.isFinite(n)) return { status: "ERROR", errorCode: "#VALUE!" };
         rArg = Math.trunc(n);
@@ -13677,6 +13695,7 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       if (args[2] && args[2].kind !== "empty_arg") {
         const cRes = evaluateAst(args[2]!, ctx);
         if (cRes.status !== "OK") return cRes;
+        if (fn.startsWith("LEGACY.") && typeof cRes.value === "boolean") return { status: "ERROR", errorCode: "#VALUE!" };
         const n = toArithNum(cRes.value);
         if (Number.isNaN(n) || !Number.isFinite(n)) return { status: "ERROR", errorCode: "#VALUE!" };
         cArg = Math.trunc(n);
@@ -13686,7 +13705,7 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       let rEnd = nRows;
       let cStart = 0;
       let cEnd = nCols;
-      if (fn === "TAKE") {
+      if (isTake) {
         if (rArg !== null) {
           if (rArg === 0) return { status: "ERROR", errorCode: "#CALC!" };
           if (rArg > 0) rEnd = Math.min(nRows, rArg);
@@ -13727,12 +13746,16 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       };
     }
     case "TOCOL":
-    case "TOROW": {
+    case "LEGACY.TOCOL":
+    case "TOROW":
+    case "LEGACY.TOROW": {
+      const isToCol = fn === "TOCOL" || fn === "LEGACY.TOCOL";
       if (args.length < 1 || args.length > 3) return { status: "ERROR", errorCode: "#VALUE!" };
       let ignore = 0;
       if (args[1] && args[1].kind !== "empty_arg") {
         const ir = evaluateAst(args[1]!, ctx);
         if (ir.status !== "OK") return ir;
+        if (fn.startsWith("LEGACY.") && typeof ir.value === "boolean") return { status: "ERROR", errorCode: "#VALUE!" };
         const n = toArithNum(ir.value);
         if (Number.isNaN(n)) return { status: "ERROR", errorCode: "#VALUE!" };
         ignore = Math.trunc(n);
@@ -13774,10 +13797,10 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
         for (let c = 0; c < nCols; c++) for (let r = 0; r < nRows; r++) pushCell(r, c);
       }
       if (items.length === 0) return { status: "ERROR", errorCode: "#CALC!" };
-      const out: EvalScalar[][] = fn === "TOCOL" ? items.map((x) => [x]) : [items];
+      const out: EvalScalar[][] = isToCol ? items.map((x) => [x]) : [items];
       const matrixErrors: Record<string, string> = {};
       for (const [idx, code] of itemErrors) {
-        matrixErrors[fn === "TOCOL" ? `${idx},0` : `0,${idx}`] = code;
+        matrixErrors[isToCol ? `${idx},0` : `0,${idx}`] = code;
       }
       return {
         status: "OK",
@@ -13787,26 +13810,57 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       };
     }
     case "CHOOSEROWS":
-    case "CHOOSECOLS": {
+    case "LEGACY.CHOOSEROWS":
+    case "CHOOSECOLS":
+    case "LEGACY.CHOOSECOLS": {
+      const isChooseRows = fn === "CHOOSEROWS" || fn === "LEGACY.CHOOSEROWS";
       if (args.length < 2) return { status: "ERROR", errorCode: "#VALUE!" };
       const gm = getRangeMatrix(args[0]!, ctx, { allowErrors: true });
       if (gm.status !== "OK") return gm;
       const nRows = gm.matrix.length;
       const nCols = gm.matrix[0]?.length ?? 0;
       const idxs: number[] = [];
-      for (let i = 1; i < args.length; i++) {
-        const ir = evaluateAst(args[i]!, ctx);
-        if (ir.status !== "OK") return ir;
-        const n = toArithNum(ir.value);
+      const dim = isChooseRows ? nRows : nCols;
+      const pushIdxVal = (val: EvalScalar): EvalResult | null => {
+        if (fn.startsWith("LEGACY.") && typeof val === "boolean") return { status: "ERROR", errorCode: "#VALUE!" };
+        const n = toArithNum(val);
         if (Number.isNaN(n) || !Number.isFinite(n)) return { status: "ERROR", errorCode: "#VALUE!" };
         const k = Math.trunc(n);
-        const dim = fn === "CHOOSEROWS" ? nRows : nCols;
         const zeroIdx = k > 0 ? k - 1 : k < 0 ? dim + k : -1;
         if (zeroIdx < 0 || zeroIdx >= dim) return { status: "ERROR", errorCode: "#VALUE!" };
         idxs.push(zeroIdx);
+        return null;
+      };
+      for (let i = 1; i < args.length; i++) {
+        if (args[i]!.kind === "empty_arg") return { status: "ERROR", errorCode: "#VALUE!" };
+        // RT97-19: Support 1D range/matrix index arguments in CHOOSEROWS / CHOOSECOLS!
+        if (args[i]!.kind === "range") {
+          const im = getRangeMatrix(args[i]!, ctx);
+          if (im.status !== "OK") return im;
+          for (const r of im.matrix) {
+            for (const cellV of r) {
+              const err = pushIdxVal(cellV);
+              if (err) return err;
+            }
+          }
+          continue;
+        }
+        const ir = evaluateAst(args[i]!, ctx);
+        if (ir.status !== "OK") return ir;
+        if (ir.matrix) {
+          for (const r of ir.matrix) {
+            for (const cellV of r) {
+              const err = pushIdxVal(cellV);
+              if (err) return err;
+            }
+          }
+          continue;
+        }
+        const err = pushIdxVal(ir.value ?? null);
+        if (err) return err;
       }
       const matrixErrors: Record<string, string> = {};
-      if (fn === "CHOOSEROWS") {
+      if (isChooseRows) {
         const out = idxs.map((srcR, outR) => {
           if (gm.matrixErrors) {
             for (let c = 0; c < nCols; c++) {
@@ -13841,7 +13895,10 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       };
     }
     case "WRAPROWS":
-    case "WRAPCOLS": {
+    case "LEGACY.WRAPROWS":
+    case "WRAPCOLS":
+    case "LEGACY.WRAPCOLS": {
+      const isWrapRows = fn === "WRAPROWS" || fn === "LEGACY.WRAPROWS";
       if (args.length < 2 || args.length > 3) return { status: "ERROR", errorCode: "#VALUE!" };
       const gm = getRangeMatrix(args[0]!, ctx, { allowErrors: true });
       if (gm.status !== "OK") return gm;
@@ -13859,22 +13916,34 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       }
       const wcRes = evaluateAst(args[1]!, ctx);
       if (wcRes.status !== "OK") return wcRes;
-      const wc = Math.trunc(toArithNum(wcRes.value));
-      if (Number.isNaN(wc) || wc < 1) return { status: "ERROR", errorCode: "#NUM!" };
+      if (typeof wcRes.value === "boolean") return { status: "ERROR", errorCode: "#VALUE!" };
+      const wcNum = toArithNum(wcRes.value);
+      if (Number.isNaN(wcNum) || !Number.isFinite(wcNum)) return { status: "ERROR", errorCode: "#VALUE!" };
+      const wc = Math.trunc(wcNum);
+      if (wc < 1) return { status: "ERROR", errorCode: "#NUM!" };
       const groups = Math.ceil(vec.length / wc);
+      if (groups * wc > MAX_RANGE_CELLS) {
+        return { status: "UNSUPPORTED", reason: `${fn}(${groups}x${wc}) exceeds safety cell cap.` };
+      }
       const needsPad = groups * wc > vec.length;
       let hasCustomPad = false;
       let padVal: EvalScalar = null;
       let padErrCode: string | null = null;
-      if (needsPad && args[2] && args[2].kind !== "empty_arg") {
-        const pw = evaluateAst(args[2]!, ctx);
-        if (pw.status === "UNSUPPORTED") return pw;
-        hasCustomPad = true;
-        if (pw.status === "ERROR") padErrCode = pw.errorCode ?? "#VALUE!";
-        else padVal = pw.value ?? null;
+      if (needsPad && args.length === 3) {
+        // RT97-19: Explicit trailing empty 3rd arg WRAPROWS(v, 2, ) evaluates to 0 in Excel 365!
+        if (args[2]!.kind === "empty_arg") {
+          hasCustomPad = true;
+          padVal = 0;
+        } else {
+          const pw = evaluateAst(args[2]!, ctx);
+          if (pw.status === "UNSUPPORTED") return pw;
+          hasCustomPad = true;
+          if (pw.status === "ERROR") padErrCode = pw.errorCode ?? "#VALUE!";
+          else padVal = pw.value ?? null;
+        }
       }
       const matrixErrors: Record<string, string> = {};
-      if (fn === "WRAPROWS") {
+      if (isWrapRows) {
         const out: EvalScalar[][] = [];
         for (let r = 0; r < groups; r++) {
           const row: EvalScalar[] = [];

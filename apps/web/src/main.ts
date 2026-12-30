@@ -163,6 +163,9 @@ import {
   formatMiningMoney,
   formatMiningCurrencySymbol,
   formatDistributionMoney,
+  formatLifeAnnuityMoney,
+  formatLifeAnnuityCurrencySymbol,
+  formatLifeAnnuitySubsectorLabel,
   formatChemUnitMoney,
   buildSaasAuditMemoMarkdown,
   buildSignOffLedgerCsv,
@@ -268,6 +271,7 @@ import {
   runTransportInfraConcessionsAudit,
   runMiningMetalsRoyaltiesAudit,
   runSpecialtyDistributionAudit,
+  runLifeAnnuityReinsuranceAudit,
   runSaasCohortAudit,
   runThreeStatementModelAudit,
   runValuationAudit,
@@ -364,6 +368,7 @@ import {
   type InfraAuditReport,
   type MiningAuditReport,
   type DistributionAuditReport,
+  type LifeAnnuityAuditReport,
   type ReviewerSignOff,
   type RoundingMode,
   type SaasCohortAuditReport,
@@ -462,6 +467,7 @@ import {
   exportTransportInfraConcessionsAuditXlsx,
   exportMiningMetalsRoyaltiesAuditXlsx,
   exportSpecialtyDistributionAuditXlsx,
+  exportLifeAnnuityReinsuranceAuditXlsx,
   exportSaasCohortAuditXlsx,
   exportSensitivityXlsx,
   exportSurgicalAuditedXlsx,
@@ -649,6 +655,7 @@ interface StudioState {
   infraReport: InfraAuditReport | null;
   miningReport: MiningAuditReport | null;
   distReport: DistributionAuditReport | null;
+  lifeReport: LifeAnnuityAuditReport | null;
   dealRoomReport: DealRoomDiligenceReport | null;
   activeExcelRiskKind: string | null;
   excelRiskCursor: number;
@@ -779,6 +786,7 @@ const state: StudioState = {
   infraReport: null,
   miningReport: null,
   distReport: null,
+  lifeReport: null,
   dealRoomReport: null,
   activeExcelRiskKind: null,
   excelRiskCursor: 0,
@@ -2322,6 +2330,12 @@ function recomputeReportAndRender(): void {
     recomputeAndRenderDistPanel();
   } else {
     state.distReport = null;
+  }
+  const lifePanel = document.getElementById("life-panel");
+  if (lifePanel && !lifePanel.classList.contains("hidden")) {
+    recomputeAndRenderLifePanel();
+  } else {
+    state.lifeReport = null;
   }
   const drPanel = document.getElementById("dealroom-panel");
   if (drPanel && !drPanel.classList.contains("hidden")) {
@@ -5134,6 +5148,7 @@ function wireEvents(): void {
   wireInfraPanelEvents();
   wireMiningPanelEvents();
   wireDistPanelEvents();
+  wireLifePanelEvents();
   wireDealRoomPanelEvents();
   wireManualSnipDrag();
 }
@@ -5226,6 +5241,7 @@ function resetSensitivityAndRiskUi(): void {
   state.infraReport = null;
   state.miningReport = null;
   state.distReport = null;
+  state.lifeReport = null;
   state.dealRoomReport = null;
   lastSensWorkbookFileName = "";
   const sensPanel = document.getElementById("sensitivity-panel");
@@ -6314,6 +6330,26 @@ function resetSensitivityAndRiskUi(): void {
   if (distGrid) clearChildren(distGrid);
   const distTbody = document.getElementById("dist-checks-tbody");
   if (distTbody) clearChildren(distTbody);
+  document.getElementById("life-panel")?.classList.add("hidden");
+  document.getElementById("open-life-btn")?.setAttribute("aria-expanded", "false");
+  const lifeSummary = document.getElementById("life-summary");
+  if (lifeSummary) lifeSummary.textContent = "";
+  const lifeExpBtn = document.getElementById("life-export-xlsx-btn") as HTMLButtonElement | null;
+  if (lifeExpBtn) lifeExpBtn.disabled = true;
+  const lifeCopyBtn = document.getElementById("life-copy-md-btn") as HTMLButtonElement | null;
+  lifeCopyGen++;
+  if (lifeCopyTimer) {
+    clearTimeout(lifeCopyTimer);
+    lifeCopyTimer = null;
+  }
+  if (lifeCopyBtn) {
+    lifeCopyBtn.disabled = true;
+    lifeCopyBtn.textContent = "Copy Life Memo";
+  }
+  const lifeGrid = document.getElementById("life-summary-grid");
+  if (lifeGrid) clearChildren(lifeGrid);
+  const lifeTbody = document.getElementById("life-checks-tbody");
+  if (lifeTbody) clearChildren(lifeTbody);
   const autoGrid = document.getElementById("auto-summary-grid");
   if (autoGrid) clearChildren(autoGrid);
   const autoTbody = document.getElementById("auto-checks-tbody");
@@ -8159,47 +8195,52 @@ function recomputeAndRenderDealRoomPanel(): void {
               ? "sev-pill sev-pill-GREEN"
               : "sev-pill";
       const card = el("div", cardCls);
-      if (p.id === "INFO_SERVICES_RATINGS" || p.id === "EXCHANGES_MARKET_INFRA" || p.id === "MEDTECH_DEVICES_DIAG" || p.id === "EPC_CONSTRUCTION_AGGREGATES" || p.id === "INSURANCE_BROKERS_MGA" || p.id === "AIRPORTS_TOLLROADS_INFRA" || p.id === "MINING_METALS_ROYALTIES" || p.id === "SPECIALTY_DISTRIBUTION_WHOLESALE") {
+      if (p.id === "INFO_SERVICES_RATINGS" || p.id === "EXCHANGES_MARKET_INFRA" || p.id === "MEDTECH_DEVICES_DIAG" || p.id === "EPC_CONSTRUCTION_AGGREGATES" || p.id === "INSURANCE_BROKERS_MGA" || p.id === "AIRPORTS_TOLLROADS_INFRA" || p.id === "MINING_METALS_ROYALTIES" || p.id === "SPECIALTY_DISTRIBUTION_WHOLESALE" || p.id === "LIFE_ANNUITY_REINSURANCE") {
         card.setAttribute("role", "button");
         card.setAttribute("tabindex", "0");
         const openPillarPanel = () => {
           const panelId =
-            p.id === "SPECIALTY_DISTRIBUTION_WHOLESALE"
-              ? "dist-panel"
-              : p.id === "MINING_METALS_ROYALTIES"
-                ? "mining-panel"
-                : p.id === "AIRPORTS_TOLLROADS_INFRA"
-                  ? "infra-panel"
-                  : p.id === "INSURANCE_BROKERS_MGA"
-                    ? "broker-panel"
-                    : p.id === "EPC_CONSTRUCTION_AGGREGATES"
-                      ? "epc-panel"
-                      : p.id === "MEDTECH_DEVICES_DIAG"
-                        ? "medtech-panel"
-                        : p.id === "EXCHANGES_MARKET_INFRA"
-                          ? "exchanges-panel"
-                          : "infoservices-panel";
+            p.id === "LIFE_ANNUITY_REINSURANCE"
+              ? "life-panel"
+              : p.id === "SPECIALTY_DISTRIBUTION_WHOLESALE"
+                ? "dist-panel"
+                : p.id === "MINING_METALS_ROYALTIES"
+                  ? "mining-panel"
+                  : p.id === "AIRPORTS_TOLLROADS_INFRA"
+                    ? "infra-panel"
+                    : p.id === "INSURANCE_BROKERS_MGA"
+                      ? "broker-panel"
+                      : p.id === "EPC_CONSTRUCTION_AGGREGATES"
+                        ? "epc-panel"
+                        : p.id === "MEDTECH_DEVICES_DIAG"
+                          ? "medtech-panel"
+                          : p.id === "EXCHANGES_MARKET_INFRA"
+                            ? "exchanges-panel"
+                            : "infoservices-panel";
           const btnId =
-            p.id === "SPECIALTY_DISTRIBUTION_WHOLESALE"
-              ? "open-dist-btn"
-              : p.id === "MINING_METALS_ROYALTIES"
-                ? "open-mining-btn"
-                : p.id === "AIRPORTS_TOLLROADS_INFRA"
-                  ? "open-infra-btn"
-                  : p.id === "INSURANCE_BROKERS_MGA"
-                    ? "open-broker-btn"
-                    : p.id === "EPC_CONSTRUCTION_AGGREGATES"
-                      ? "open-epc-btn"
-                      : p.id === "MEDTECH_DEVICES_DIAG"
-                        ? "open-medtech-btn"
-                        : p.id === "EXCHANGES_MARKET_INFRA"
-                          ? "open-exchanges-btn"
-                          : "open-infoservices-btn";
+            p.id === "LIFE_ANNUITY_REINSURANCE"
+              ? "open-life-btn"
+              : p.id === "SPECIALTY_DISTRIBUTION_WHOLESALE"
+                ? "open-dist-btn"
+                : p.id === "MINING_METALS_ROYALTIES"
+                  ? "open-mining-btn"
+                  : p.id === "AIRPORTS_TOLLROADS_INFRA"
+                    ? "open-infra-btn"
+                    : p.id === "INSURANCE_BROKERS_MGA"
+                      ? "open-broker-btn"
+                      : p.id === "EPC_CONSTRUCTION_AGGREGATES"
+                        ? "open-epc-btn"
+                        : p.id === "MEDTECH_DEVICES_DIAG"
+                          ? "open-medtech-btn"
+                          : p.id === "EXCHANGES_MARKET_INFRA"
+                            ? "open-exchanges-btn"
+                            : "open-infoservices-btn";
           const panel = document.getElementById(panelId);
           if (panel) {
             panel.classList.remove("hidden");
             document.getElementById(btnId)?.setAttribute("aria-expanded", "true");
-            if (p.id === "SPECIALTY_DISTRIBUTION_WHOLESALE") recomputeAndRenderDistPanel();
+            if (p.id === "LIFE_ANNUITY_REINSURANCE") recomputeAndRenderLifePanel();
+            else if (p.id === "SPECIALTY_DISTRIBUTION_WHOLESALE") recomputeAndRenderDistPanel();
             else if (p.id === "MINING_METALS_ROYALTIES") recomputeAndRenderMiningPanel();
             else if (p.id === "AIRPORTS_TOLLROADS_INFRA") recomputeAndRenderInfraPanel();
             else if (p.id === "INSURANCE_BROKERS_MGA") recomputeAndRenderBrokerPanel();
@@ -27293,6 +27334,213 @@ function wireDistPanelEvents(): void {
     } catch {
       if (gen === distCopyGen) {
         showErrorBanner("Clipboard write blocked by browser — download Distribution .xlsx instead.");
+      }
+    }
+  });
+}
+
+let lifeCopyTimer: ReturnType<typeof setTimeout> | null = null;
+let lifeCopyGen = 0;
+
+function recomputeAndRenderLifePanel(): void {
+  const summaryEl = document.getElementById("life-summary");
+  const gridEl = document.getElementById("life-summary-grid");
+  const tbody = document.getElementById("life-checks-tbody");
+  const exportBtn = document.getElementById("life-export-xlsx-btn") as HTMLButtonElement | null;
+  const copyBtn = document.getElementById("life-copy-md-btn") as HTMLButtonElement | null;
+  if (!gridEl || !tbody) return;
+  clearChildren(gridEl);
+  clearChildren(tbody);
+  if (!state.xlsxModel && !state.pdfModel) {
+    state.lifeReport = null;
+    if (summaryEl) summaryEl.textContent = "Upload an Excel/CSV or PDF Life Insurance, Annuity or Reinsurance model to run audit.";
+    if (exportBtn) exportBtn.disabled = true;
+    if (copyBtn) copyBtn.disabled = true;
+    return;
+  }
+  const report = runLifeAnnuityReinsuranceAudit({
+    pdfDoc: state.pdfModel ?? undefined,
+    xlsxModel: state.xlsxModel ?? undefined,
+  });
+  state.lifeReport = report;
+  const hasChecks = report.overallStatus !== "NOT_DETECTED";
+  if (exportBtn) exportBtn.disabled = !hasChecks;
+  if (copyBtn) copyBtn.disabled = !hasChecks;
+
+  const m = report.metrics;
+  const lCcy = m.currency || "USD";
+  const fmtVal = (
+    v: number | undefined,
+    unit: LifeAnnuityAuditReport["checks"][number]["unit"],
+    ccy: string,
+  ): string => {
+    if (v === undefined || !Number.isFinite(v)) return "—";
+    if (unit === "pct") return `${v.toFixed(2)}%`;
+    if (unit === "bps") return `${Math.round(v)} bps`;
+    if (unit === "per_share") return `${formatLifeAnnuityCurrencySymbol(ccy)}${v.toFixed(2)}/sh`;
+    if (unit === "count") return Math.round(v).toLocaleString("en-US");
+    if (unit === "text") return String(v);
+    return formatLifeAnnuityMoney(v, ccy);
+  };
+
+  if (summaryEl) {
+    summaryEl.textContent = hasChecks
+      ? `${report.overallStatus} · ${report.passCount} Pass · ${report.warningCount} Watch · ${report.failCount} Fail (${m.periodCount} periods)`
+      : "No Life Insurance, Annuity, Retirement or Reinsurance schedule detected.";
+  }
+
+  const cardStatus = (list: LifeAnnuityAuditReport["checks"]): "PASS" | "WARNING" | "FAIL" =>
+    list.some((c) => c.status === "FAIL") ? "FAIL" : list.some((c) => c.status === "WARNING") ? "WARNING" : "PASS";
+
+  const addCard = (title: string, status: "PASS" | "WARNING" | "FAIL", lines: string[]) => {
+    const card = el("div", "covenant-card");
+    const head = el("div", "covenant-card-head");
+    head.appendChild(el("strong", "", title));
+    head.appendChild(
+      el(
+        "span",
+        `sev-badge ${status === "FAIL" ? "sev-red" : status === "WARNING" ? "sev-amber" : "sev-green"}`,
+        status === "FAIL" ? "FAIL" : status === "WARNING" ? "WATCH" : "PASS",
+      ),
+    );
+    card.appendChild(head);
+    for (const ln of lines) card.appendChild(el("div", "covenant-meta mono-sm", ln));
+    gridEl.appendChild(card);
+  };
+
+  // RT97-21 & RT97-18: Route LIFE_EVAL_ERROR & LIFE_CURRENCY_MISMATCH by field/title, human-readable subsector label, and BOTH RBC & Solvency II tags!
+  const isSpreadCard = (c: LifeAnnuityAuditReport["checks"][number]) =>
+    /REV_MIX|INV_YIELD|NET_SPREAD|BENEFIT_RATIO|EXPENSE_RATIO|OP_INCOME|SPREAD_COMPRESSION|NET_PREMIUMS|POLICY_FEES|NET_INV_INCOME|TOTAL_REVENUE|POLICYHOLDER_BENEFITS|OPERATING_EXPENSES|SRE|FRE|COST_OF_FUNDS|INVESTED_ASSETS/.test(c.kind + " " + c.accountKey) ||
+    (c.kind === "LIFE_EVAL_ERROR" && /revenue|premium|fee|investment|yield|spread|benefit|expense|operating\s+income|sre|fre/i.test(c.title));
+  const isRollCard = (c: LifeAnnuityAuditReport["checks"][number]) =>
+    !isSpreadCard(c) &&
+    (/AUM|SURRENDER|DAC|CSM|DEPOSITS|MARKET_INV/.test(c.kind + " " + c.accountKey) ||
+      (c.kind === "LIFE_EVAL_ERROR" && /aum|account\s+value|deposit|surrender|lapse|dac|csm/i.test(c.title)));
+
+  const spreadChecks = report.checks.filter(isSpreadCard);
+  const rollChecks = report.checks.filter(isRollCard);
+  const capChecks = report.checks.filter((c) => !isSpreadCard(c) && !isRollCard(c));
+
+  if (spreadChecks.length > 0 || m.latestTotalRevenue !== undefined || m.latestNetInvestmentSpreadPct !== undefined) {
+    addCard("Spread Earnings, Yield & Operating Income", cardStatus(spreadChecks), [
+      `Revenue / Op Inc: ${m.latestTotalRevenue !== undefined ? formatLifeAnnuityMoney(m.latestTotalRevenue, lCcy) : "—"} / ${m.latestAdjOperatingIncome !== undefined ? formatLifeAnnuityMoney(m.latestAdjOperatingIncome, lCcy) : "—"}`,
+      `Net Yield / Spread: ${m.latestNetInvestmentYieldPct !== undefined ? `${m.latestNetInvestmentYieldPct.toFixed(2)}%` : "—"} / ${m.latestNetInvestmentSpreadPct !== undefined ? `${Math.round(m.latestNetInvestmentSpreadPct * 100)} bps` : "—"}`,
+    ]);
+  }
+  if (rollChecks.length > 0 || m.latestEndAum !== undefined || m.latestSurrenderRatePct !== undefined) {
+    addCard("AUM, DAC & IFRS 17 CSM Rollforwards", cardStatus(rollChecks), [
+      `Ending AUM (${formatLifeAnnuitySubsectorLabel(m.subsector)}): ${m.latestEndAum !== undefined ? formatLifeAnnuityMoney(m.latestEndAum, lCcy) : "—"}`,
+      `Surrender / Lapse Rate: ${m.latestSurrenderRatePct !== undefined ? `${m.latestSurrenderRatePct.toFixed(1)}%` : "—"}`,
+    ]);
+  }
+  if (capChecks.length > 0 || m.latestNaicRbcRatioPct !== undefined || m.latestSolvencyIiRatioPct !== undefined || m.latestAdjOperatingRoePct !== undefined) {
+    const capParts: string[] = [];
+    if (m.latestNaicRbcRatioPct !== undefined) capParts.push(`RBC ${m.latestNaicRbcRatioPct.toFixed(0)}%`);
+    if (m.latestSolvencyIiRatioPct !== undefined) capParts.push(`Solv II ${m.latestSolvencyIiRatioPct.toFixed(0)}%`);
+    const capStr = capParts.length > 0 ? capParts.join(" / ") : "—";
+    addCard("RBC / Solvency II Capital, ROE & Leverage", cardStatus(capChecks), [
+      `Capital / Leverage: ${capStr} · ${m.latestFinancialLeveragePct !== undefined ? `${m.latestFinancialLeveragePct.toFixed(1)}% Lev` : "—"}`,
+      `Op ROE / BVPS: ${m.latestAdjOperatingRoePct !== undefined ? `${m.latestAdjOperatingRoePct.toFixed(1)}%` : "—"} · ${m.latestBvpsExAoci !== undefined ? `${formatLifeAnnuityCurrencySymbol(lCcy)}${m.latestBvpsExAoci.toFixed(2)}/sh` : "—"}`,
+    ]);
+  }
+
+  for (const c of report.checks) {
+    const tr = document.createElement("tr");
+    tr.appendChild(el("td", "mono-sm", c.id));
+    const chkTd = document.createElement("td");
+    chkTd.appendChild(el("div", "", c.title));
+    chkTd.appendChild(el("div", "covenant-meta", c.detail));
+    tr.appendChild(chkTd);
+    tr.appendChild(el("td", "mono-sm", fmtVal(c.expectedValue, c.unit, c.currency || lCcy)));
+    tr.appendChild(el("td", "mono-sm", fmtVal(c.actualValue, c.unit, c.currency || lCcy)));
+    const cellsTd = document.createElement("td");
+    if (c.refs.length === 0) {
+      cellsTd.textContent = "—";
+    } else {
+      for (const r of c.refs) {
+        const btn = el("button", "cell-jump-btn mono-sm", `${r.sheet}!${r.address}`);
+        btn.type = "button";
+        btn.addEventListener("click", () => jumpToWorkbookCell(r.sheet, r.address));
+        cellsTd.appendChild(btn);
+      }
+    }
+    tr.appendChild(cellsTd);
+    const stTd = document.createElement("td");
+    stTd.appendChild(
+      el(
+        "span",
+        `sev-badge ${c.status === "FAIL" ? "sev-red" : c.status === "WARNING" ? "sev-amber" : "sev-green"}`,
+        c.status === "FAIL" ? "FAIL" : c.status === "WARNING" ? "WATCH" : "PASS",
+      ),
+    );
+    tr.appendChild(stTd);
+    tbody.appendChild(tr);
+  }
+}
+
+function wireLifePanelEvents(): void {
+  const openBtn = document.getElementById("open-life-btn");
+  const closeBtn = document.getElementById("close-life-btn");
+  const panel = document.getElementById("life-panel");
+  const exportXlsxBtn = document.getElementById("life-export-xlsx-btn");
+  const copyMdBtn = document.getElementById("life-copy-md-btn");
+  const closeLifePanel = () => {
+    panel?.classList.add("hidden");
+    openBtn?.setAttribute("aria-expanded", "false");
+    lifeCopyGen++;
+    if (lifeCopyTimer) {
+      clearTimeout(lifeCopyTimer);
+      lifeCopyTimer = null;
+    }
+    if (copyMdBtn) copyMdBtn.textContent = "Copy Life Memo";
+  };
+  openBtn?.addEventListener("click", () => {
+    if (!panel) return;
+    if (!panel.classList.contains("hidden")) {
+      closeLifePanel();
+      return;
+    }
+    panel.classList.remove("hidden");
+    openBtn.setAttribute("aria-expanded", "true");
+    recomputeAndRenderLifePanel();
+    panel.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  });
+  closeBtn?.addEventListener("click", closeLifePanel);
+  exportXlsxBtn?.addEventListener("click", () => {
+    if (!state.lifeReport) recomputeAndRenderLifePanel();
+    if (!state.lifeReport || state.lifeReport.overallStatus === "NOT_DETECTED") return;
+    try {
+      const bytes = exportLifeAnnuityReinsuranceAuditXlsx(state.lifeReport, state.engagement);
+      const base = state.lifeReport.sourceName.replace(/[^A-Za-z0-9._-]+/g, "_").slice(0, 48);
+      triggerDownload(
+        bytes,
+        `Crossfoot_LifeAnnuity_${base}.xlsx`,
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      );
+    } catch (err) {
+      showErrorBanner(`Life/Annuity .xlsx export failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  });
+  copyMdBtn?.addEventListener("click", async () => {
+    if (!state.lifeReport) recomputeAndRenderLifePanel();
+    if (!state.lifeReport || state.lifeReport.overallStatus === "NOT_DETECTED") return;
+    const gen = ++lifeCopyGen;
+    const md = state.lifeReport.markdownSummary
+      .replace(/\r\n?/g, "\n")
+      .replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, "?");
+    try {
+      await navigator.clipboard.writeText(md);
+      if (gen !== lifeCopyGen || panel?.classList.contains("hidden")) return;
+      copyMdBtn.textContent = "Copied Memo ✓";
+      if (lifeCopyTimer) clearTimeout(lifeCopyTimer);
+      lifeCopyTimer = setTimeout(() => {
+        if (gen !== lifeCopyGen) return;
+        copyMdBtn.textContent = "Copy Life Memo";
+        lifeCopyTimer = null;
+      }, 2000);
+    } catch {
+      if (gen === lifeCopyGen) {
+        showErrorBanner("Clipboard write blocked by browser — download Life/Annuity .xlsx instead.");
       }
     }
   });

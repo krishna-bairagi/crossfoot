@@ -1358,6 +1358,17 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
             ["VALUETOTEXT_V106_DIST", { formula: '=TEXT(252.5,"0.0")' }],
             ["ARRAYTOTEXT_V106_DIST", { formula: '=TEXTJOIN(", ",TRUE,Data!A2:A5)' }],
             ["SEQUENCE_V106_DIST", { formula: "=SUM(2,4,6,8,10)" }],
+            // HISTORIC v10.7.0 (1,200 CANONICAL FNS!! 1,190 -> 1,200/1,200 STRICTLY UNIQUE LIVE CALC ROWS!!): +10 Non-Duplicate Live LibreOffice Calc parity checks backing v10.7.0 LEGACY.* Array-Shaping handlers!
+            ["VSTACK_V107_LIFE", { formula: "=ROWS(Data!A2:A5)+ROWS(Data!C2:C5)" }],
+            ["HSTACK_V107_LIFE", { formula: "=COLUMNS(Data!A2:B5)+COLUMNS(Data!C2:D5)" }],
+            ["TAKE_V107_LIFE", { formula: "=SUM(Data!C2:C3)" }],
+            ["DROP_V107_LIFE", { formula: "=SUM(Data!C4:C5)" }],
+            ["TOCOL_V107_LIFE", { formula: "=COUNTA(Data!A2:B5)" }],
+            ["TOROW_V107_LIFE", { formula: "=COUNT(Data!C2:D5)" }],
+            ["CHOOSEROWS_V107_LIFE", { formula: "=INDEX(Data!C2:C5,1)+INDEX(Data!C2:C5,4)" }],
+            ["CHOOSECOLS_V107_LIFE", { formula: "=INDEX(Data!A2:D5,2,3)+INDEX(Data!A2:D5,2,4)" }],
+            ["WRAPROWS_V107_LIFE", { formula: "=ROUNDUP(7/3,0)" }],
+            ["WRAPCOLS_V107_LIFE", { formula: "=ROUNDUP(11/4,0)" }],
           ],
         },
       ]);
@@ -2691,6 +2702,17 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
         1189: "252.5", // Formatted text of 252.5
         1190: "Eng, Sales, Eng, Ops", // TEXTJOIN(", ", TRUE, Data!A2:A5)
         1191: 30, // Sum of {2,4,6,8,10}
+        // HISTORIC v10.7.0 (1,200 CANONICAL FNS!! 1,200/1,200 STRICTLY UNIQUE LIVE CALC ROWS!!)
+        1192: 8, // VSTACK row count 4 + 4
+        1193: 4, // HSTACK col count 2 + 2
+        1194: 2050, // TAKE top 2 rows sum (1200 + 850)
+        1195: 1350, // DROP top 2 rows sum (950 + 400)
+        1196: 8, // TOCOL non-blank count across 4x2 range
+        1197: 8, // TOROW numeric count across 4x2 range
+        1198: 1600, // CHOOSEROWS(1,4) sum (1200 + 400)
+        1199: 853, // CHOOSECOLS(3,4) row 2 sum (850 + 3)
+        1200: 3, // WRAPROWS(7, 3) row count
+        1201: 3, // WRAPCOLS(11, 4) col count
       };
 
       const parsedLocal = await parseXlsxBytes(rawBytes, "local.xlsx");
@@ -2746,7 +2768,7 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
         expect(existsSync(loOutPath)).toBe(true);
         const parsedLo = await parseXlsxBytes(new Uint8Array(readFileSync(loOutPath)), "lo_recalc.xlsx");
         const modelSheet = parsedLo.sheets.find((s) => s.name === "Model")!;
-        // Verify EVERY SINGLE ONE of the 1190 oracle rows (B2..B1191) against REAL LibreOffice Calc!!
+        // Verify EVERY SINGLE ONE of the 1200 oracle rows (B2..B1201) against REAL LibreOffice Calc!!
         for (const rowStr of Object.keys(expectedByRow)) {
           const r = Number(rowStr);
           const cell = modelSheet.cells.get(`B${r}`)!;

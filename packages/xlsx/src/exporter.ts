@@ -78,6 +78,9 @@ import {
   formatMiningCurrencySymbol,
   formatDistributionMoney,
   formatDistributionSubsectorLabel,
+  formatLifeAnnuityMoney,
+  formatLifeAnnuityCurrencySymbol,
+  formatLifeAnnuitySubsectorLabel,
   type BinderAuditReport,
   type CovenantComplianceReport,
   type CrossfootReport,
@@ -157,6 +160,7 @@ import {
   type InfraAuditReport,
   type MiningAuditReport,
   type DistributionAuditReport,
+  type LifeAnnuityAuditReport,
   type SaasCohortAuditReport,
   type EngagementMetadata,
   type ForensicAuditReport,
@@ -12913,5 +12917,194 @@ export function exportSpecialtyDistributionAuditXlsx(report: DistributionAuditRe
   return buildCleanXlsxBytes([
     { name: "_Crossfoot_Dist_Audit", rows: auditRows },
     { name: "_Crossfoot_Dist_Sched", rows: schedRows },
+  ]);
+}
+
+/**
+ * v10.7.0 (HISTORIC 1,200 CANONICAL FUNCTIONS · 85-PILLAR DEAL-ROOM!): Export Institutional Life Insurance, Annuities & Reinsurance Audit Workbook
+ * (`_Crossfoot_Life_Audit` with live `=COUNTIF` formulas + 55-col `_Crossfoot_Life_Sched` — RT97-01 & RT97-20 hardened!).
+ */
+export function exportLifeAnnuityReinsuranceAuditXlsx(report: LifeAnnuityAuditReport, meta?: EngagementMetadata): Uint8Array {
+  const safeText = (v: unknown): string => {
+    const s = String(v ?? "")
+      .replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f\u200B-\u200F\u202A-\u202E\u2060-\u2064\uFEFF\uFFFE\uFFFF]/g, "")
+      .slice(0, 32000);
+    return /^(?:[=+\-@\t\r\n]|\s+[=+\-@])/.test(s) ? `'${s}` : s;
+  };
+  const numCell = (v: number | undefined, ccy: string): SimpleCellInput | string =>
+    v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: ccy === "JPY" ? 8 : 5 } : "—";
+  const pctCell = (v: number | undefined): SimpleCellInput | string =>
+    v !== undefined && Number.isFinite(v) ? { value: v / 100, styleIdx: 4 } : "—";
+  const intCell = (v: number | undefined): SimpleCellInput | string =>
+    v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: Number.isInteger(v) ? 8 : 5 } : "—";
+  const decCell = (v: number | undefined): SimpleCellInput | string =>
+    v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: 5 } : "—";
+  const fmtCheckVal = (
+    v: number | undefined,
+    unit: LifeAnnuityAuditReport["checks"][number]["unit"],
+    ccy: string,
+  ): string => {
+    if (v === undefined || !Number.isFinite(v)) return "—";
+    if (unit === "pct") return `${v.toFixed(2)}%`;
+    if (unit === "bps") return `${Math.round(v)} bps`;
+    if (unit === "per_share") return `${formatLifeAnnuityCurrencySymbol(ccy)}${v.toFixed(2)}/sh`;
+    if (unit === "count") return Math.round(v).toLocaleString("en-US");
+    if (unit === "text") return safeText(v);
+    return formatLifeAnnuityMoney(v, ccy);
+  };
+
+  const metaRows: SimpleSheetInput["rows"] = [
+    ["Crossfoot Institutional Life Insurance, Annuities & Reinsurance Audit Workpaper"],
+    ["Client / Target", safeText(meta?.clientName ?? "—")],
+    ["Sub-Sector", safeText(formatLifeAnnuitySubsectorLabel(report.metrics.subsector))],
+    ["Engagement Period", safeText(meta?.engagementPeriod ?? report.metrics.latestPeriod ?? "—")],
+    ["Prepared By", safeText(meta?.preparedBy ?? "—")],
+    ["Reviewer", safeText(meta?.reviewer ?? "—")],
+    ["Source Workbook", safeText(report.sourceName)],
+    ["Engine Version", `Crossfoot v${CROSSFOOT_VERSION}`],
+    ["Overall Status", safeText(report.overallStatus)],
+    ["Total Checks", report.checks.length > 0 ? { formula: `=COUNTA(A16:A${15 + report.checks.length})`, cachedValue: report.checks.length, styleIdx: 8 } : 0],
+    ["PASS Checks", report.checks.length > 0 ? { formula: `=COUNTIF(G16:G${15 + report.checks.length},"PASS")`, cachedValue: report.passCount, styleIdx: 8 } : 0],
+    ["WARNING Watches", report.checks.length > 0 ? { formula: `=COUNTIF(G16:G${15 + report.checks.length},"WARNING")`, cachedValue: report.warningCount, styleIdx: 8 } : 0],
+    ["FAIL Breaks", report.checks.length > 0 ? { formula: `=COUNTIF(G16:G${15 + report.checks.length},"FAIL")`, cachedValue: report.failCount, styleIdx: 8 } : 0],
+    [],
+    ["ID", "Sheet", "Period", "Check", "Expected", "Actual", "Status", "Cells", "Detail"],
+  ];
+
+  const auditRows: SimpleSheetInput["rows"] = [
+    ...metaRows,
+    ...report.checks.map((c) => [
+      safeText(c.id),
+      safeText(c.sheet),
+      safeText(c.period),
+      safeText(c.title),
+      fmtCheckVal(c.expectedValue, c.unit, c.currency || report.metrics.currency || "USD"),
+      fmtCheckVal(c.actualValue, c.unit, c.currency || report.metrics.currency || "USD"),
+      safeText(c.status),
+      safeText(c.refs.map((r) => `${r.sheet}!${r.address}`).join(", ") || "—"),
+      safeText(c.detail),
+    ]),
+  ];
+
+  const schedRows: SimpleSheetInput["rows"] = [
+    [
+      "Sheet",
+      "Period",
+      "Currency",
+      "Sub-Sector",
+      "Ann Factor",
+      "Net Premiums",
+      "Policy Fees",
+      "Net Inv Income",
+      "Other Revenue",
+      "Total Revenue",
+      "Policyholder Benefits",
+      "Benefit Ratio %",
+      "Operating Expenses",
+      "DAC Amortization",
+      "Income Tax Expense",
+      "Expense Ratio %",
+      "SRE",
+      "FRE",
+      "Underwriting Earnings",
+      "Adj. Operating Income",
+      "Invested Assets",
+      "Net Inv Yield %",
+      "Cost of Funds %",
+      "Net Inv Spread %",
+      "Beg AUM",
+      "Deposits / Sales",
+      "Surrenders",
+      "AUM Benefit Outflows",
+      "Market / Inv Return",
+      "End AUM",
+      "Surrender Rate %",
+      "Beg DAC",
+      "DAC Deferrals",
+      "End DAC",
+      "Beg CSM",
+      "New Biz CSM",
+      "CSM Interest Accretion",
+      "CSM Release",
+      "CSM Unlocking",
+      "End CSM",
+      "Adj. Equity ex-AOCI",
+      "Adj. Op ROE %",
+      "Diluted Shares",
+      "BVPS ex-AOCI",
+      "TAC",
+      "CAL",
+      "ACL",
+      "NAIC RBC %",
+      "Eligible Own Funds",
+      "SCR",
+      "Solvency II %",
+      "HoldCo FCF",
+      "FCF Conversion %",
+      "Total Debt",
+      "Fin Leverage %",
+    ],
+    ...report.schedule.map((s) => [
+      safeText(s.sheet),
+      safeText(s.period),
+      safeText(s.currency),
+      safeText(s.subsector),
+      decCell(s.annualizationFactor),
+      numCell(s.netPremiums, s.currency),
+      numCell(s.policyFees, s.currency),
+      numCell(s.netInvestmentIncome, s.currency),
+      numCell(s.otherRevenue, s.currency),
+      numCell(s.totalRevenue, s.currency),
+      numCell(s.policyholderBenefits, s.currency),
+      pctCell(s.benefitRatioPct),
+      numCell(s.operatingExpenses, s.currency),
+      numCell(s.dacAmortization, s.currency),
+      numCell(s.incomeTaxExpense, s.currency),
+      pctCell(s.expenseRatioPct),
+      numCell(s.spreadRelatedEarnings, s.currency),
+      numCell(s.feeRelatedEarnings, s.currency),
+      numCell(s.underwritingEarnings, s.currency),
+      numCell(s.adjOperatingIncome, s.currency),
+      numCell(s.investedAssets, s.currency),
+      pctCell(s.netInvestmentYieldPct),
+      pctCell(s.costOfFundsPct),
+      pctCell(s.netInvestmentSpreadPct),
+      numCell(s.begAum, s.currency),
+      numCell(s.depositsSales, s.currency),
+      numCell(s.surrendersWithdrawals, s.currency),
+      numCell(s.aumBenefitsOutflows, s.currency),
+      numCell(s.marketInvReturn, s.currency),
+      numCell(s.endAum, s.currency),
+      pctCell(s.surrenderRatePct),
+      numCell(s.begDac, s.currency),
+      numCell(s.dacDeferrals, s.currency),
+      numCell(s.endDac, s.currency),
+      numCell(s.begCsm, s.currency),
+      numCell(s.newBusinessCsm, s.currency),
+      numCell(s.csmInterestAccretion, s.currency),
+      numCell(s.csmRelease, s.currency),
+      numCell(s.csmExperienceUnlocking, s.currency),
+      numCell(s.endCsm, s.currency),
+      numCell(s.adjEquityExAoci, s.currency),
+      pctCell(s.adjOperatingRoePct),
+      intCell(s.dilutedShares),
+      decCell(s.bvpsExAoci),
+      numCell(s.totalAdjustedCapital, s.currency),
+      numCell(s.companyActionLevel, s.currency),
+      numCell(s.authorizedControlLevel, s.currency),
+      pctCell(s.naicRbcRatioPct),
+      numCell(s.eligibleOwnFunds, s.currency),
+      numCell(s.solvencyCapitalReq, s.currency),
+      pctCell(s.solvencyIiRatioPct),
+      numCell(s.holdcoFcf, s.currency),
+      pctCell(s.fcfConversionPct),
+      numCell(s.totalDebt, s.currency),
+      pctCell(s.financialLeveragePct),
+    ]),
+  ];
+
+  return buildCleanXlsxBytes([
+    { name: "_Crossfoot_Life_Audit", rows: auditRows },
+    { name: "_Crossfoot_Life_Sched", rows: schedRows },
   ]);
 }
