@@ -1050,6 +1050,17 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
             ["COUPDAYSNC_V78_2026", { formula: "=COUPDAYSNC(DATE(2026,2,15),DATE(2028,11,15),2,1)" }],
             ["COUPPCD_V78_2026", { formula: "=COUPPCD(DATE(2026,2,15),DATE(2028,11,15),2,1)" }],
             ["COUPNCD_V78_2026", { formula: "=COUPNCD(DATE(2026,2,15),DATE(2028,11,15),2,1)" }],
+            // v7.9.0 (920 FNS -> 920/920 STRICTLY UNIQUE LIVE CALC ROWS!!): +10 Non-Duplicate Live LibreOffice Calc parity checks backing v7.9.0 LEGACY.* Bond Valuation, Duration & T-Bill handlers!
+            ["PRICE_V79_2026", { formula: "=PRICE(DATE(2026,2,15),DATE(2031,2,15),0.05,0.06,100,2,0)" }],
+            ["YIELD_V79_2026", { formula: "=YIELD(DATE(2026,2,15),DATE(2031,2,15),0.05,95.7349,100,2,0)" }],
+            ["YIELDDISC_V79_2026", { formula: "=YIELDDISC(DATE(2026,2,15),DATE(2026,8,15),97.5,100,3)" }],
+            ["PRICEMAT_V79_2026", { formula: "=PRICEMAT(DATE(2026,2,15),DATE(2026,8,15),DATE(2025,8,15),0.05,0.045,3)" }],
+            ["YIELDMAT_V79_2026", { formula: "=YIELDMAT(DATE(2026,2,15),DATE(2026,8,15),DATE(2025,8,15),0.05,100.24,3)" }],
+            ["DURATION_V79_2026", { formula: "=DURATION(DATE(2026,2,15),DATE(2031,2,15),0.05,0.06,2,0)" }],
+            ["MDURATION_V79_2026", { formula: "=MDURATION(DATE(2026,2,15),DATE(2031,2,15),0.05,0.06,2,0)" }],
+            ["TBILLPRICE_V79_2026", { formula: "=TBILLPRICE(DATE(2026,2,15),DATE(2026,8,15),0.045)" }],
+            ["TBILLYIELD_V79_2026", { formula: "=TBILLYIELD(DATE(2026,2,15),DATE(2026,8,15),97.7375)" }],
+            ["TBILLEQ_V79_2026", { formula: "=TBILLEQ(DATE(2026,2,15),DATE(2026,8,15),0.045)" }],
           ],
         },
       ]);
@@ -2058,6 +2069,17 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
         909: 89, // COUPDAYSNC
         910: 45976, // COUPPCD = 2025-11-15
         911: 46157, // COUPNCD = 2026-05-15
+        // v7.9.0 (920 FNS! 910 -> 920/920 STRICTLY UNIQUE LIVE CALC ROWS!!)
+        912: 95.73489858161209, // PRICE(2026-02-15, 2031-02-15, 5%, 6%, 100, 2, 0)
+        913: 0.059999996587352854, // YIELD(..., 95.7349, ...)
+        914: ((100 - 97.5) / 97.5) / (181 / 365), // YIELDDISC(2026-02-15, 2026-08-15, 97.5, 100, 3)
+        915: (100 + 100 * 0.05 * 1) / (1 + 0.045 * (181 / 365)) - 100 * 0.05 * (184 / 365), // PRICEMAT
+        916: ((1 + 0.05 * 1) / (100.24 / 100 + 0.05 * (184 / 365)) - 1) / (181 / 365), // YIELDMAT
+        917: 4.4716786075812625, // DURATION(2026-02-15, 2031-02-15, 5%, 6%, 2, 0)
+        918: 4.4716786075812625 / 1.03, // MDURATION(2026-02-15, 2031-02-15, 5%, 6%, 2, 0)
+        919: 100 * (1 - (0.045 * 181) / 360), // TBILLPRICE(2026-02-15, 2026-08-15, 0.045)
+        920: ((100 - 97.7375) / 97.7375) * (360 / 181), // TBILLYIELD
+        921: (365 * 0.045) / (360 - 0.045 * 181), // TBILLEQ(dsm=181 <= 182)
       };
 
       const parsedLocal = await parseXlsxBytes(rawBytes, "local.xlsx");
@@ -2113,7 +2135,7 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
         expect(existsSync(loOutPath)).toBe(true);
         const parsedLo = await parseXlsxBytes(new Uint8Array(readFileSync(loOutPath)), "lo_recalc.xlsx");
         const modelSheet = parsedLo.sheets.find((s) => s.name === "Model")!;
-        // Verify EVERY SINGLE ONE of the 910 oracle rows (B2..B911) against REAL LibreOffice Calc!
+        // Verify EVERY SINGLE ONE of the 920 oracle rows (B2..B921) against REAL LibreOffice Calc!
         for (const rowStr of Object.keys(expectedByRow)) {
           const r = Number(rowStr);
           const cell = modelSheet.cells.get(`B${r}`)!;

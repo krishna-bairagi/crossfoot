@@ -1114,6 +1114,9 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     "LEGACY.CUMIPMT", "LEGACY.CUMPRINC", "LEGACY.DOLLARDE", "LEGACY.DOLLARFR",
     "LEGACY.DISC", "LEGACY.INTRATE", "LEGACY.RECEIVED", "LEGACY.PRICEDISC",
     "LEGACY.COUPNUM", "LEGACY.COUPDAYS", "LEGACY.COUPDAYBS", "LEGACY.COUPDAYSNC", "LEGACY.COUPPCD", "LEGACY.COUPNCD",
+    "LEGACY.PRICE", "LEGACY.YIELD", "LEGACY.YIELDDISC", "LEGACY.PRICEMAT", "LEGACY.YIELDMAT",
+    "LEGACY.DURATION", "LEGACY.MDURATION", "LEGACY.TBILLPRICE", "LEGACY.TBILLYIELD", "LEGACY.TBILLEQ",
+    "PRICE", "PRICE_ADD", "DURATION", "DURATION_ADD", "MDURATION", "MDURATION_ADD",
     "DISC", "DISC_ADD", "INTRATE", "INTRATE_ADD", "RECEIVED", "RECEIVED_ADD", "PRICEDISC", "PRICEDISC_ADD",
     "COUPNUM", "COUPNUM_ADD", "COUPDAYS", "COUPDAYS_ADD", "COUPDAYBS", "COUPDAYBS_ADD", "COUPDAYSNC", "COUPDAYSNC_ADD", "COUPPCD", "COUPPCD_ADD", "COUPNCD", "COUPNCD_ADD",
     "ACCRINT", "ACCRINT_ADD", "ACCRINTM", "ACCRINTM_ADD", "EFFECT", "EFFECT_ADD", "NOMINAL", "NOMINAL_ADD",
@@ -4450,11 +4453,15 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     }
     case "TBILLEQ":
     case "TBILLEQ_ADD":
+    case "LEGACY.TBILLEQ":
     case "TBILLPRICE":
     case "TBILLPRICE_ADD":
+    case "LEGACY.TBILLPRICE":
     case "TBILLYIELD":
-    case "TBILLYIELD_ADD": {
+    case "TBILLYIELD_ADD":
+    case "LEGACY.TBILLYIELD": {
       if (args.length !== 3) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (args.some((a) => a.kind === "empty_arg")) return { status: "ERROR", errorCode: "#VALUE!" };
       const sRes = evaluateAst(args[0]!, ctx);
       if (sRes.status !== "OK") return sRes;
       const mRes = evaluateAst(args[1]!, ctx);
@@ -4493,10 +4500,10 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       const maxMat = ymdToExcelSerial(sYmd.y + 1, sYmd.m, Math.min(sYmd.d === 0 ? 1 : sYmd.d, nextYrLastDay));
       if (dsm <= 0 || maxMat === null || mInt > maxMat) return { status: "ERROR", errorCode: "#NUM!" };
       let out: number;
-      if (fn === "TBILLPRICE" || fn === "TBILLPRICE_ADD") {
+      if (fn === "TBILLPRICE" || fn === "TBILLPRICE_ADD" || fn === "LEGACY.TBILLPRICE") {
         out = 100 * (1 - (v3 * dsm) / 360);
         if (out <= 0) return { status: "ERROR", errorCode: "#NUM!" };
-      } else if (fn === "TBILLYIELD" || fn === "TBILLYIELD_ADD") {
+      } else if (fn === "TBILLYIELD" || fn === "TBILLYIELD_ADD" || fn === "LEGACY.TBILLYIELD") {
         out = ((100 - v3) / v3) * (360 / dsm);
       } else {
         // TBILLEQ(settlement, maturity, discount)
@@ -5171,8 +5178,10 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       return { status: "OK", value: sched.ncd };
     }
     case "YIELD":
-    case "YIELD_ADD": {
+    case "YIELD_ADD":
+    case "LEGACY.YIELD": {
       if (args.length < 6 || args.length > 7) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (args.slice(0, 6).some((a) => a.kind === "empty_arg")) return { status: "ERROR", errorCode: "#VALUE!" };
       const evals = args.map((a) => (a.kind === "empty_arg" ? { status: "OK" as const, value: null } : evaluateAst(a, ctx)));
       for (const r of evals) if (r.status !== "OK") return r;
       const [sV, mV, rV, pV, redV, fV, bV] = evals.map((r) => (r.status === "OK" ? r.value : null));
@@ -5201,8 +5210,10 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       return { status: "OK", value: ySolved };
     }
     case "YIELDDISC":
-    case "YIELDDISC_ADD": {
+    case "YIELDDISC_ADD":
+    case "LEGACY.YIELDDISC": {
       if (args.length < 4 || args.length > 5) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (args.slice(0, 4).some((a) => a.kind === "empty_arg")) return { status: "ERROR", errorCode: "#VALUE!" };
       const evals = args.map((a) => (a.kind === "empty_arg" ? { status: "OK" as const, value: null } : evaluateAst(a, ctx)));
       for (const r of evals) if (r.status !== "OK") return r;
       const [sV, mV, pV, redV, bV] = evals.map((r) => (r.status === "OK" ? r.value : null));
@@ -5236,12 +5247,18 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       return Number.isFinite(out) ? { status: "OK", value: out } : { status: "ERROR", errorCode: "#NUM!" };
     }
     case "PRICE":
-    case "PRICE_ADD": {
+    case "PRICE_ADD":
+    case "LEGACY.PRICE": {
       if (args.length < 6 || args.length > 7) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (args.slice(0, 6).some((a) => a.kind === "empty_arg")) return { status: "ERROR", errorCode: "#VALUE!" };
       const evals = args.map((a) => (a.kind === "empty_arg" ? { status: "OK" as const, value: null } : evaluateAst(a, ctx)));
       for (const r of evals) if (r.status !== "OK") return r;
       const [sV, mV, rV, yV, redV, fV, bV] = evals.map((r) => (r.status === "OK" ? r.value : null));
-      if (typeof sV === "boolean" || typeof mV === "boolean" || sV === "" || mV === "") {
+      if (
+        [sV, mV, rV, yV, redV, fV, bV].some((x) => typeof x === "boolean") ||
+        sV === "" ||
+        mV === ""
+      ) {
         return { status: "ERROR", errorCode: "#VALUE!" };
       }
       const rawSet = parseExcelDateArg(sV ?? undefined);
@@ -5287,13 +5304,20 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     }
     case "DURATION":
     case "DURATION_ADD":
+    case "LEGACY.DURATION":
     case "MDURATION":
-    case "MDURATION_ADD": {
+    case "MDURATION_ADD":
+    case "LEGACY.MDURATION": {
       if (args.length < 5 || args.length > 6) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (args.slice(0, 5).some((a) => a.kind === "empty_arg")) return { status: "ERROR", errorCode: "#VALUE!" };
       const evals = args.map((a) => (a.kind === "empty_arg" ? { status: "OK" as const, value: null } : evaluateAst(a, ctx)));
       for (const r of evals) if (r.status !== "OK") return r;
       const [sV, mV, cV, yV, fV, bV] = evals.map((r) => (r.status === "OK" ? r.value : null));
-      if (typeof sV === "boolean" || typeof mV === "boolean" || sV === "" || mV === "") {
+      if (
+        [sV, mV, cV, yV, fV, bV].some((x) => typeof x === "boolean") ||
+        sV === "" ||
+        mV === ""
+      ) {
         return { status: "ERROR", errorCode: "#VALUE!" };
       }
       const rawSet = parseExcelDateArg(sV ?? undefined);
@@ -5356,7 +5380,7 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
         return { status: "ERROR", errorCode: "#NUM!" };
       }
       const macDur = weighted / pv;
-      const out = fn === "MDURATION" || fn === "MDURATION_ADD" ? macDur / (1 + yld / freq) : macDur;
+      const out = fn === "MDURATION" || fn === "MDURATION_ADD" || fn === "LEGACY.MDURATION" ? macDur / (1 + yld / freq) : macDur;
       return Number.isFinite(out) ? { status: "OK", value: out } : { status: "ERROR", errorCode: "#NUM!" };
     }
     case "WORKDAY":
@@ -6056,9 +6080,12 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     }
     case "PRICEMAT":
     case "PRICEMAT_ADD":
+    case "LEGACY.PRICEMAT":
     case "YIELDMAT":
-    case "YIELDMAT_ADD": {
+    case "YIELDMAT_ADD":
+    case "LEGACY.YIELDMAT": {
       if (args.length < 5 || args.length > 6) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (args.slice(0, 5).some((a) => a.kind === "empty_arg")) return { status: "ERROR", errorCode: "#VALUE!" };
       const evals = args.map((a) => (a.kind === "empty_arg" ? { status: "OK" as const, value: null } : evaluateAst(a, ctx)));
       for (const r of evals) if (r.status !== "OK") return r;
       const [sV, mV, iV, rV, fifthV, bV] = evals.map((r) => (r.status === "OK" ? r.value : null));
@@ -6089,8 +6116,8 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       if (sInt >= mInt || iInt >= mInt || iInt > sInt || rate < 0 || basis < 0 || basis > 4) {
         return { status: "ERROR", errorCode: "#NUM!" };
       }
-      if ((fn === "PRICEMAT" || fn === "PRICEMAT_ADD") && fifth < 0) return { status: "ERROR", errorCode: "#NUM!" };
-      if ((fn === "YIELDMAT" || fn === "YIELDMAT_ADD") && fifth <= 0) return { status: "ERROR", errorCode: "#NUM!" };
+      if ((fn === "PRICEMAT" || fn === "PRICEMAT_ADD" || fn === "LEGACY.PRICEMAT") && fifth < 0) return { status: "ERROR", errorCode: "#NUM!" };
+      if ((fn === "YIELDMAT" || fn === "YIELDMAT_ADD" || fn === "LEGACY.YIELDMAT") && fifth <= 0) return { status: "ERROR", errorCode: "#NUM!" };
 
       // Verified against LIVE LibreOffice Calc CI (#52486630821): both Excel & Calc evaluate
       // PRICEMAT/YIELDMAT Basis 1 via 3 independent YEARFRAC() calls (`100.751865438416` on 2024 leap)!
@@ -6100,7 +6127,7 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       if (dimFrac === null || dsmFrac === null || aFrac === null || dsmFrac <= 0) {
         return { status: "ERROR", errorCode: "#NUM!" };
       }
-      if (fn === "PRICEMAT" || fn === "PRICEMAT_ADD") {
+      if (fn === "PRICEMAT" || fn === "PRICEMAT_ADD" || fn === "LEGACY.PRICEMAT") {
         const yld = fifth;
         const denom = 1 + yld * dsmFrac;
         if (denom <= 0) return { status: "ERROR", errorCode: "#NUM!" };

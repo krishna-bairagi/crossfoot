@@ -85,6 +85,8 @@ import {
   formatAgriCpgMoney,
   buildIndustrialEquipAuditMemoMarkdown,
   formatIndEquipMoney,
+  buildWealthBrokerageAuditMemoMarkdown,
+  formatWealthMoney,
   buildSaasAuditMemoMarkdown,
   buildSignOffLedgerCsv,
   buildValuationMemoMarkdown,
@@ -161,6 +163,7 @@ import {
   runHealthcareHospitalAudit,
   runAgriCpgAudit,
   runIndustrialEquipAudit,
+  runWealthBrokerageAudit,
   runSaasCohortAudit,
   runThreeStatementModelAudit,
   runValuationAudit,
@@ -229,6 +232,7 @@ import {
   type HealthcareAuditReport,
   type AgriCpgAuditReport,
   type IndEquipAuditReport,
+  type WealthAuditReport,
   type ReviewerSignOff,
   type RoundingMode,
   type SaasCohortAuditReport,
@@ -299,6 +303,7 @@ import {
   exportHealthcareHospitalAuditXlsx,
   exportAgriCpgAuditXlsx,
   exportIndustrialEquipAuditXlsx,
+  exportWealthBrokerageAuditXlsx,
   exportSaasCohortAuditXlsx,
   exportSensitivityXlsx,
   exportSurgicalAuditedXlsx,
@@ -458,6 +463,7 @@ interface StudioState {
   healthcareReport: HealthcareAuditReport | null;
   agriCpgReport: AgriCpgAuditReport | null;
   industrialReport: IndEquipAuditReport | null;
+  wealthReport: WealthAuditReport | null;
   dealRoomReport: DealRoomDiligenceReport | null;
   activeExcelRiskKind: string | null;
   excelRiskCursor: number;
@@ -560,6 +566,7 @@ const state: StudioState = {
   healthcareReport: null,
   agriCpgReport: null,
   industrialReport: null,
+  wealthReport: null,
   dealRoomReport: null,
   activeExcelRiskKind: null,
   excelRiskCursor: 0,
@@ -1935,6 +1942,12 @@ function recomputeReportAndRender(): void {
     recomputeAndRenderIndustrialPanel();
   } else {
     state.industrialReport = null;
+  }
+  const wmPanel = document.getElementById("wealth-panel");
+  if (wmPanel && !wmPanel.classList.contains("hidden")) {
+    recomputeAndRenderWealthPanel();
+  } else {
+    state.wealthReport = null;
   }
   const drPanel = document.getElementById("dealroom-panel");
   if (drPanel && !drPanel.classList.contains("hidden")) {
@@ -4719,6 +4732,7 @@ function wireEvents(): void {
   wireHealthcarePanelEvents();
   wireAgriCpgPanelEvents();
   wireIndustrialPanelEvents();
+  wireWealthPanelEvents();
   wireDealRoomPanelEvents();
   wireManualSnipDrag();
 }
@@ -4783,6 +4797,7 @@ function resetSensitivityAndRiskUi(): void {
   state.healthcareReport = null;
   state.agriCpgReport = null;
   state.industrialReport = null;
+  state.wealthReport = null;
   state.dealRoomReport = null;
   lastSensWorkbookFileName = "";
   const sensPanel = document.getElementById("sensitivity-panel");
@@ -5310,6 +5325,26 @@ function resetSensitivityAndRiskUi(): void {
   if (indGrid) clearChildren(indGrid);
   const indTbody = document.getElementById("industrial-checks-tbody");
   if (indTbody) clearChildren(indTbody);
+  document.getElementById("wealth-panel")?.classList.add("hidden");
+  document.getElementById("open-wealth-btn")?.setAttribute("aria-expanded", "false");
+  const wmSummary = document.getElementById("wealth-summary");
+  if (wmSummary) wmSummary.textContent = "";
+  const wmExpBtn = document.getElementById("wealth-export-xlsx-btn") as HTMLButtonElement | null;
+  if (wmExpBtn) wmExpBtn.disabled = true;
+  const wmCopyBtn = document.getElementById("wealth-copy-md-btn") as HTMLButtonElement | null;
+  wealthCopyGen++;
+  if (wealthCopyTimer) {
+    clearTimeout(wealthCopyTimer);
+    wealthCopyTimer = null;
+  }
+  if (wmCopyBtn) {
+    wmCopyBtn.disabled = true;
+    wmCopyBtn.textContent = "Copy Wealth Memo";
+  }
+  const wmGrid = document.getElementById("wealth-summary-grid");
+  if (wmGrid) clearChildren(wmGrid);
+  const wmTbody = document.getElementById("wealth-checks-tbody");
+  if (wmTbody) clearChildren(wmTbody);
   const autoGrid = document.getElementById("auto-summary-grid");
   if (autoGrid) clearChildren(autoGrid);
   const autoTbody = document.getElementById("auto-checks-tbody");
@@ -18841,6 +18876,314 @@ function wireIndustrialPanelEvents(): void {
     } catch {
       if (gen === industrialCopyGen) {
         showErrorBanner("Clipboard write blocked by browser — download Industrial .xlsx instead.");
+      }
+    }
+  });
+}
+
+// ── v7.9.0: Interactive Asset & Wealth Management, Private Banking & Brokerage Economics Drawer ──
+function recomputeAndRenderWealthPanel(): void {
+  if (!state.pdfModel && !state.xlsxModel) {
+    state.wealthReport = null;
+    return;
+  }
+  const matDollars = Number(state.materialityMicro) / Number(DECIMAL_SCALE);
+  const materiality = Number.isFinite(matDollars) && matDollars > 0 ? matDollars : undefined;
+  const report = runWealthBrokerageAudit(
+    { pdfModel: state.pdfModel ?? undefined, xlsxModel: state.xlsxModel ?? undefined },
+    { materiality },
+  );
+  state.wealthReport = report;
+  renderWealthPanel(report);
+}
+
+function renderWealthPanel(report: WealthAuditReport): void {
+  const summaryEl = document.getElementById("wealth-summary");
+  const gridEl = document.getElementById("wealth-summary-grid");
+  const tbody = document.getElementById("wealth-checks-tbody");
+  const expBtn = document.getElementById("wealth-export-xlsx-btn") as HTMLButtonElement | null;
+  const copyBtn = document.getElementById("wealth-copy-md-btn") as HTMLButtonElement | null;
+
+  const isIncomplete = report.overallStatus === "INCOMPLETE";
+  if (expBtn) expBtn.disabled = isIncomplete;
+  if (copyBtn) copyBtn.disabled = isIncomplete;
+
+  if (summaryEl) {
+    const m = report.metrics;
+    const tags: string[] = [`${report.passCount} Pass`, `${report.warningCount} Warn`, `${report.failCount} Fail`];
+    if (m.latestEndAum !== undefined) tags.push(`AUM ${formatWealthMoney(m.latestEndAum, m.latestAumCurrency ?? report.currency)}`);
+    if (m.latestNnaGrowthPct !== undefined) tags.push(`NNA ${(m.latestNnaGrowthPct * 100).toFixed(1)}%`);
+    if (m.latestEffectiveFeeBps !== undefined) tags.push(`Fee ${m.latestEffectiveFeeBps.toFixed(1)}bps`);
+    if (m.latestPreTaxMarginPct !== undefined) tags.push(`PTM ${(m.latestPreTaxMarginPct * 100).toFixed(1)}%`);
+    if (report.warnings.length > 0) tags.push(`${report.warnings.length} Notice${report.warnings.length > 1 ? "s" : ""}`);
+    summaryEl.textContent = `${report.overallStatus} · ${tags.join(" · ")}`;
+  }
+
+  const fmtVal = (v: number | string, u: WealthAuditReport["checks"][number]["unit"], ccy: string): string => {
+    if (typeof v === "string") return v;
+    if (u === "PERCENT") return `${(v * 100).toFixed(2)}%`;
+    if (u === "BPS") return `${v.toFixed(1)} bps`;
+    if (u === "COUNT") return Math.round(v).toLocaleString("en-US");
+    if (u === "DAYS") return `${Math.round(v)} days`;
+    return formatWealthMoney(v, ccy);
+  };
+
+  if (gridEl) {
+    clearChildren(gridEl);
+    const m = report.metrics;
+    const cards: Array<{ name: string; status: "PASS" | "AMBIGUOUS_ROUNDING" | "BREACH"; badge: string; lines: string[] }> = [];
+
+    const aumChecks = report.checks.filter((c) =>
+      [
+        "WM_AUM_ROLLFORWARD_PROOF",
+        "WM_AUM_CARRYFORWARD_PROOF",
+        "WM_NNA_GROWTH_PROOF",
+        "WM_FEE_RATE_BPS_PROOF",
+        "WM_FEE_BASED_MIX_PROOF",
+        "WM_WATCH_NET_OUTFLOWS",
+        "WM_WATCH_FEE_COMPRESSION",
+        "WM_BEG_AUM_DOMAIN_ERR",
+        "WM_END_AUM_DOMAIN_ERR",
+        "WM_FEE_AUM_DOMAIN_ERR",
+        "WM_FEE_MIX_DOMAIN_ERR",
+        "WM_FEE_BPS_DOMAIN_ERR",
+        "WM_ADV_FEES_DOMAIN_ERR",
+        "WM_ERR_BEG_AUM",
+        "WM_ERR_NET_NEW_ASSETS",
+        "WM_ERR_MARKET_APPRECIATION",
+        "WM_ERR_FX_IMPACT_AUM",
+        "WM_ERR_END_AUM",
+        "WM_ERR_FEE_BASED_AUM",
+        "WM_ERR_FEE_BASED_MIX",
+        "WM_ERR_NNA_GROWTH_PCT",
+        "WM_ERR_ADVISORY_FEES",
+        "WM_ERR_EFFECTIVE_FEE_BPS",
+      ].includes(c.accountKey),
+    );
+    if (aumChecks.length > 0 || m.latestEndAum !== undefined || m.latestEffectiveFeeBps !== undefined || m.latestNnaGrowthPct !== undefined || m.latestFeeBasedMixPct !== undefined) {
+      const hasFail = aumChecks.some((c) => c.status === "FAIL");
+      const hasWarn = !hasFail && aumChecks.some((c) => c.status === "WARNING");
+      cards.push({
+        name: "AUM Rollforward, NNA & Advisory Fees",
+        status: hasFail ? "BREACH" : hasWarn ? "AMBIGUOUS_ROUNDING" : "PASS",
+        badge: hasFail ? "BREAK" : hasWarn ? "REVIEW" : "TIED",
+        lines: [
+          `Ending AUM / NNA Growth: ${m.latestEndAum !== undefined ? formatWealthMoney(m.latestEndAum, m.latestAumCurrency ?? report.currency) : "—"} / ${m.latestNnaGrowthPct !== undefined ? `${(m.latestNnaGrowthPct * 100).toFixed(2)}%` : "—"}`,
+          `Advisory Fee Rate / Fee-Based Mix: ${m.latestEffectiveFeeBps !== undefined ? `${m.latestEffectiveFeeBps.toFixed(1)} bps` : "—"} / ${m.latestFeeBasedMixPct !== undefined ? `${(m.latestFeeBasedMixPct * 100).toFixed(1)}%` : "—"}`,
+        ],
+      });
+    }
+
+    const brokChecks = report.checks.filter((c) =>
+      [
+        "WM_SWEEP_YIELD_PROOF",
+        "WM_DARTS_REV_PROOF",
+        "WM_MARGIN_NIM_PROOF",
+        "WM_WATCH_LOW_CASH_SWEEP",
+        "WM_SWEEP_BAL_DOMAIN_ERR",
+        "WM_SWEEP_YIELD_DOMAIN_ERR",
+        "WM_MARGIN_LOAN_DOMAIN_ERR",
+        "WM_MARGIN_YIELD_DOMAIN_ERR",
+        "WM_DARTS_DOMAIN_ERR",
+        "WM_TRADING_DAYS_DOMAIN_ERR",
+        "WM_REV_TRADE_DOMAIN_ERR",
+        "WM_TRADING_REV_DOMAIN_ERR",
+        "WM_ERR_CLIENT_CASH_SWEEP",
+        "WM_ERR_SWEEP_NII",
+        "WM_ERR_SWEEP_YIELD",
+        "WM_ERR_MARGIN_LOANS",
+        "WM_ERR_MARGIN_NII",
+        "WM_ERR_MARGIN_YIELD",
+        "WM_ERR_DARTS",
+        "WM_ERR_TRADING_DAYS",
+        "WM_ERR_REV_PER_TRADE",
+        "WM_ERR_TRADING_REV",
+      ].includes(c.accountKey),
+    );
+    if (brokChecks.length > 0 || m.latestSweepYieldPct !== undefined || m.latestDarts !== undefined) {
+      const hasFail = brokChecks.some((c) => c.status === "FAIL");
+      const hasWarn = !hasFail && brokChecks.some((c) => c.status === "WARNING");
+      cards.push({
+        name: "Cash Sweep NII, Margin & Brokerage DARTs",
+        status: hasFail ? "BREACH" : hasWarn ? "AMBIGUOUS_ROUNDING" : "PASS",
+        badge: hasFail ? "BREAK" : hasWarn ? "REVIEW" : "TIED",
+        lines: [
+          `Client Cash Sweep Yield: ${m.latestSweepYieldPct !== undefined ? `${(m.latestSweepYieldPct * 100).toFixed(2)}%` : "—"}`,
+          `Brokerage DARTs: ${m.latestDarts !== undefined ? Math.round(m.latestDarts).toLocaleString("en-US") : "—"}`,
+        ],
+      });
+    }
+
+    const plChecks = report.checks.filter((c) =>
+      [
+        "WM_TOTAL_REV_BRIDGE_PROOF",
+        "WM_COMP_RATIO_PROOF",
+        "WM_PRETAX_BRIDGE_PROOF",
+        "WM_PRETAX_MARGIN_PROOF",
+        "WM_WATCH_HIGH_COMP_RATIO",
+        "WM_WATCH_LOW_PRETAX_MARGIN",
+        "WM_TOTAL_REV_DOMAIN_ERR",
+        "WM_COMP_RATIO_DOMAIN_ERR",
+        "WM_PRETAX_MGN_DOMAIN_ERR",
+        "WM_ERR_TOTAL_NII",
+        "WM_ERR_OTHER_REV",
+        "WM_ERR_TOTAL_REV",
+        "WM_ERR_COMP_EXPENSE",
+        "WM_ERR_COMP_RATIO",
+        "WM_ERR_TOTAL_OPEX",
+        "WM_ERR_PRETAX_INCOME",
+        "WM_ERR_PRETAX_MARGIN",
+      ].includes(c.accountKey),
+    );
+    if (plChecks.length > 0 || m.latestCompRatioPct !== undefined || m.latestPreTaxMarginPct !== undefined) {
+      const hasFail = plChecks.some((c) => c.status === "FAIL");
+      const hasWarn = !hasFail && plChecks.some((c) => c.status === "WARNING");
+      cards.push({
+        name: "Wealth P&L, Comp Ratio & Pre-Tax Margin",
+        status: hasFail ? "BREACH" : hasWarn ? "AMBIGUOUS_ROUNDING" : "PASS",
+        badge: hasFail ? "BREAK" : hasWarn ? "REVIEW" : "TIED",
+        lines: [
+          `Advisor Compensation Ratio: ${m.latestCompRatioPct !== undefined ? `${(m.latestCompRatioPct * 100).toFixed(2)}%` : "—"}`,
+          `Pre-Tax Operating Margin: ${m.latestPreTaxMarginPct !== undefined ? `${(m.latestPreTaxMarginPct * 100).toFixed(2)}%` : "—"}`,
+        ],
+      });
+    }
+
+    if (report.warnings.length > 0) {
+      cards.push({
+        name: "Audit Notices & Halts",
+        status: "AMBIGUOUS_ROUNDING",
+        badge: `${report.warnings.length} WARN`,
+        lines: report.warnings.slice(0, 3),
+      });
+    }
+
+    if (cards.length === 0) {
+      const emptyCard = el("div", "covenant-card");
+      emptyCard.appendChild(el("div", "covenant-title", "No Asset/Wealth Management or Brokerage Schedule Detected"));
+      emptyCard.appendChild(
+        el(
+          "div",
+          "covenant-detail",
+          "Upload a workbook with AUM Rollforward, Net New Assets, Advisory Fee Rate (bps), Client Cash Sweep NII, Brokerage DARTs or Wealth Comp/Pre-Tax Margin.",
+        ),
+      );
+      gridEl.appendChild(emptyCard);
+    } else {
+      for (const card of cards) {
+        const div = el("div", `covenant-card covenant-${card.status}`);
+        const head = el("div", "covenant-head");
+        head.appendChild(el("span", "covenant-title", card.name));
+        head.appendChild(el("span", `covenant-badge covenant-badge-${card.status}`, card.badge));
+        div.appendChild(head);
+        for (const ln of card.lines) div.appendChild(el("div", "covenant-detail mono-sm", ln));
+        gridEl.appendChild(div);
+      }
+    }
+  }
+
+  if (tbody) {
+    clearChildren(tbody);
+    for (const c of report.checks) {
+      const tr = document.createElement("tr");
+      tr.appendChild(el("td", "mono-sm", c.id));
+      const titleTd = document.createElement("td");
+      titleTd.appendChild(el("div", "finding-title", c.label));
+      titleTd.appendChild(el("div", "finding-sub", c.detail));
+      tr.appendChild(titleTd);
+      tr.appendChild(el("td", "mono-sm", fmtVal(c.expected, c.unit, c.currency)));
+      tr.appendChild(el("td", "mono-sm", fmtVal(c.actual, c.unit, c.currency)));
+      const refsTd = el("td", "mono-sm");
+      if (c.refs.length === 0) {
+        refsTd.textContent = "—";
+      } else {
+        for (const ref of c.refs) {
+          const btn = el("button", "cell-jump-btn mono-sm", `${ref.sheet}!${ref.address}`);
+          btn.type = "button";
+          btn.addEventListener("click", () => {
+            jumpToWorkbookCell(ref.sheet, ref.address);
+          });
+          refsTd.appendChild(btn);
+        }
+      }
+      tr.appendChild(refsTd);
+      const pillTd = document.createElement("td");
+      const sevCls =
+        c.status === "FAIL" ? "sev-pill sev-pill-RED" : c.status === "WARNING" ? "sev-pill sev-pill-AMBER" : "sev-pill sev-pill-GREEN";
+      pillTd.appendChild(el("span", sevCls, c.status));
+      tr.appendChild(pillTd);
+      tbody.appendChild(tr);
+    }
+  }
+}
+
+let wealthCopyTimer: ReturnType<typeof setTimeout> | null = null;
+let wealthCopyGen = 0;
+
+function wireWealthPanelEvents(): void {
+  const openBtn = document.getElementById("open-wealth-btn");
+  const closeBtn = document.getElementById("close-wealth-btn");
+  const panel = document.getElementById("wealth-panel");
+  const exportXlsxBtn = document.getElementById("wealth-export-xlsx-btn");
+  const copyMdBtn = document.getElementById("wealth-copy-md-btn");
+
+  const closeWealthPanel = () => {
+    wealthCopyGen++;
+    panel?.classList.add("hidden");
+    openBtn?.setAttribute("aria-expanded", "false");
+    if (wealthCopyTimer) {
+      clearTimeout(wealthCopyTimer);
+      wealthCopyTimer = null;
+      if (copyMdBtn) copyMdBtn.textContent = "Copy Wealth Memo";
+    }
+  };
+  openBtn?.addEventListener("click", () => {
+    if (!panel || (!state.pdfModel && !state.xlsxModel)) return;
+    if (!panel.classList.contains("hidden")) {
+      closeWealthPanel();
+      return;
+    }
+    panel.classList.remove("hidden");
+    openBtn.setAttribute("aria-expanded", "true");
+    recomputeAndRenderWealthPanel();
+    panel.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  });
+  closeBtn?.addEventListener("click", closeWealthPanel);
+  exportXlsxBtn?.addEventListener("click", () => {
+    if (!state.wealthReport) recomputeAndRenderWealthPanel();
+    if (!state.wealthReport || state.wealthReport.overallStatus === "INCOMPLETE") return;
+    try {
+      const bytes = exportWealthBrokerageAuditXlsx(state.wealthReport, state.engagement);
+      const base = state.wealthReport.sourceName.replace(/[^A-Za-z0-9._-]+/g, "_").slice(0, 48);
+      triggerDownload(
+        bytes,
+        `Crossfoot_Wealth_${base}.xlsx`,
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      );
+    } catch (err) {
+      showErrorBanner(`Wealth .xlsx export failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  });
+  copyMdBtn?.addEventListener("click", async () => {
+    if (!state.wealthReport) recomputeAndRenderWealthPanel();
+    if (!state.wealthReport || state.wealthReport.overallStatus === "INCOMPLETE") return;
+    const gen = ++wealthCopyGen;
+    const md = buildWealthBrokerageAuditMemoMarkdown(state.wealthReport, state.engagement)
+      .replace(/\r\n?/g, "\n")
+      .replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, "?");
+    try {
+      await navigator.clipboard.writeText(md);
+      if (gen !== wealthCopyGen || panel?.classList.contains("hidden")) return;
+      copyMdBtn.textContent = "Copied Memo ✓";
+      if (wealthCopyTimer) clearTimeout(wealthCopyTimer);
+      wealthCopyTimer = setTimeout(() => {
+        if (gen !== wealthCopyGen) return;
+        copyMdBtn.textContent = "Copy Wealth Memo";
+        wealthCopyTimer = null;
+      }, 2000);
+    } catch {
+      if (gen === wealthCopyGen) {
+        showErrorBanner("Clipboard write blocked by browser — download Wealth .xlsx instead.");
       }
     }
   });

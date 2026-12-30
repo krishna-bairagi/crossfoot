@@ -124,6 +124,7 @@ import { runMediaAdtechAudit, formatMediaMoney, type MediaAuditReport } from "./
 import { runHealthcareHospitalAudit, formatHealthcareMoney, type HealthcareAuditReport } from "./healthcareHospitalAudit.ts";
 import { runAgriCpgAudit, formatAgriCpgMoney, type AgriCpgAuditReport } from "./agriCpgAudit.ts";
 import { runIndustrialEquipAudit, type IndEquipAuditReport } from "./industrialEquipAudit.ts";
+import { runWealthBrokerageAudit, type WealthAuditReport } from "./wealthBrokerageAudit.ts";
 
 export type DiligencePillarId =
   | "EXCEL_AST"
@@ -175,6 +176,7 @@ export type DiligencePillarId =
   | "HEALTHCARE_HOSPITAL_PAYER"
   | "AGRI_CPG_ECON"
   | "INDUSTRIAL_EQUIP_MRO"
+  | "WEALTH_BROKERAGE"
   | "FX_TRANSLATION"
   | "SAAS_COHORT"
   | "CAP_TABLE"
@@ -277,6 +279,7 @@ export interface DealRoomDiligenceReport {
   healthcareAudit?: HealthcareAuditReport;
   agriCpgAudit?: AgriCpgAuditReport;
   industrialAudit?: IndEquipAuditReport;
+  wealthAudit?: WealthAuditReport;
   fx?: FxTranslationAuditReport;
   saas?: SaasCohortAuditReport;
   capTable?: CapTableAuditReport;
@@ -5433,7 +5436,84 @@ export function runExecutiveDiligenceSuite(
     });
   }
 
-  // ── Pillar 46: Multi-Currency ASC 830 FX & Constant-Currency Audit (Weight 2) ──
+  // ── Pillar 50: Institutional Asset & Wealth Management, Private Banking & Brokerage Economics (Weight 1 — v7.9.0; 43×2% + 14×1% = 100%) ──
+  const wealthAudit = runWealthBrokerageAudit(input, { materiality: safeMateriality });
+  if (wealthAudit.overallStatus !== "INCOMPLETE") {
+    for (const w of wealthAudit.warnings) addWarning(w);
+    const wmFails = wealthAudit.checks.filter((c) => c.status === "FAIL");
+    const isCascadingWmDerived = (c: (typeof wmFails)[number]): boolean => {
+      if (c.accountKey === "WM_FEE_RATE_BPS_PROOF") {
+        return wmFails.some((o) => o.sheet === c.sheet && o.period === c.period && o.accountKey === "WM_AUM_ROLLFORWARD_PROOF");
+      }
+      if (c.accountKey === "WM_FEE_BASED_MIX_PROOF") {
+        return wmFails.some((o) => o.sheet === c.sheet && o.period === c.period && o.accountKey === "WM_AUM_ROLLFORWARD_PROOF");
+      }
+      if (c.accountKey === "WM_PRETAX_BRIDGE_PROOF") {
+        return wmFails.some((o) => o.sheet === c.sheet && o.period === c.period && o.accountKey === "WM_TOTAL_REV_BRIDGE_PROOF");
+      }
+      if (c.accountKey === "WM_PRETAX_MARGIN_PROOF") {
+        return wmFails.some(
+          (o) =>
+            o.sheet === c.sheet &&
+            o.period === c.period &&
+            (o.accountKey === "WM_PRETAX_BRIDGE_PROOF" || o.accountKey === "WM_TOTAL_REV_BRIDGE_PROOF"),
+        );
+      }
+      if (c.accountKey === "WM_COMP_RATIO_PROOF") {
+        return wmFails.some((o) => o.sheet === c.sheet && o.period === c.period && o.accountKey === "WM_TOTAL_REV_BRIDGE_PROOF");
+      }
+      return false;
+    };
+    const wmIndepFails = wmFails.filter((c) => !isCascadingWmDerived(c)).length;
+    const wmDerivedFails = wmFails.length - wmIndepFails;
+    const wmScore = Math.max(0, Math.round(100 - wmIndepFails * 25 - wmDerivedFails * 8 - wealthAudit.warningCount * 8));
+    const wmTags: string[] = [];
+    if (wealthAudit.metrics.latestNnaGrowthPct !== undefined) {
+      wmTags.push(`NNA ${(wealthAudit.metrics.latestNnaGrowthPct * 100).toFixed(1)}%`);
+    }
+    if (wealthAudit.metrics.latestEffectiveFeeBps !== undefined) {
+      wmTags.push(`Fee ${wealthAudit.metrics.latestEffectiveFeeBps.toFixed(1)}bps`);
+    }
+    if (wealthAudit.metrics.latestCompRatioPct !== undefined) {
+      wmTags.push(`Comp ${(wealthAudit.metrics.latestCompRatioPct * 100).toFixed(1)}%`);
+    }
+    if (wealthAudit.metrics.latestPreTaxMarginPct !== undefined) {
+      wmTags.push(`PTM ${(wealthAudit.metrics.latestPreTaxMarginPct * 100).toFixed(1)}%`);
+    }
+    pillars.push({
+      id: "WEALTH_BROKERAGE",
+      name: "Asset & Wealth Management",
+      status: wealthAudit.overallStatus,
+      score: wmScore,
+      weight: 1,
+      passCount: wealthAudit.passCount,
+      warningCount: wealthAudit.warningCount,
+      failCount: wealthAudit.failCount,
+      headline: `${wealthAudit.metrics.standardLabel} (${wealthAudit.metrics.periodCount} periods${wmTags.length > 0 ? ` · ${wmTags.join(" · ")}` : ""}): ${wealthAudit.passCount} Pass · ${wealthAudit.warningCount} Warn · ${wealthAudit.failCount} Fail`,
+    });
+    for (const c of wealthAudit.checks) {
+      if (c.status === "FAIL") {
+        const isDerived = isCascadingWmDerived(c);
+        pushFlag("WEALTH_BROKERAGE", "Asset & Wealth Management", isDerived ? "HIGH" : "CRITICAL", "RED", c.label, c.detail, c.refs);
+      } else if (c.status === "WARNING") {
+        pushFlag("WEALTH_BROKERAGE", "Asset & Wealth Management", "MEDIUM", "AMBER", c.label, c.detail, c.refs);
+      }
+    }
+  } else {
+    pillars.push({
+      id: "WEALTH_BROKERAGE",
+      name: "Asset & Wealth Management",
+      status: "NOT_APPLICABLE",
+      score: null,
+      weight: 1,
+      passCount: 0,
+      warningCount: 0,
+      failCount: 0,
+      headline: "No AUM Rollforward, Advisory Fee Rate (bps), Client Cash Sweep, Brokerage DARTs or Wealth P&L schedule detected.",
+    });
+  }
+
+  // ── Pillar 51: Multi-Currency ASC 830 FX & Constant-Currency Audit (Weight 1 — rebalanced in v7.9.0 for 43×2% + 14×1% = 100%) ──
   const fxMat =
     safeMateriality !== undefined
       ? safeMateriality
@@ -5458,7 +5538,7 @@ export function runExecutiveDiligenceSuite(
       name: "ASC 830 FX & Constant Currency",
       status: fx.overallStatus,
       score: fxScore,
-      weight: 2,
+      weight: 1,
       passCount: fx.passCount,
       warningCount: fx.warningCount,
       failCount: fx.failCount,
@@ -5485,7 +5565,7 @@ export function runExecutiveDiligenceSuite(
       name: "ASC 830 FX & Constant Currency",
       status: "NOT_APPLICABLE",
       score: null,
-      weight: 2,
+      weight: 1,
       passCount: 0,
       warningCount: 0,
       failCount: 0,
@@ -5562,7 +5642,7 @@ export function runExecutiveDiligenceSuite(
     });
   }
 
-  // ── Pillar 51: Cap Table, Option Pool, SAFE & ASC 260 Diluted EPS (Weight 1 — rebalanced for 44×2% + 12×1% = 100%) ──
+  // ── Pillar 53: Cap Table, Option Pool, SAFE & ASC 260 Diluted EPS (Weight 1 — rebalanced for 43×2% + 14×1% = 100%) ──
   const capTable = runCapTableAudit(input, { materiality: safeMateriality });
   if (capTable.overallStatus !== "INCOMPLETE") {
     for (const w of capTable.warnings) addWarning(w);
@@ -5613,7 +5693,7 @@ export function runExecutiveDiligenceSuite(
     });
   }
 
-  // ── Pillar 52: CFO Working Capital & KPI Benchmarks (Weight 1 — rebalanced for 44×2% + 12×1% = 100%) ──
+  // ── Pillar 54: CFO Working Capital & KPI Benchmarks (Weight 1 — rebalanced for 43×2% + 14×1% = 100%) ──
   const kpis = computeWorkingCapitalAndKpis(input, { period: opts?.period });
   if (kpis.metrics.length > 0) {
     for (const w of kpis.warnings) addWarning(w);
@@ -5863,6 +5943,7 @@ export function runExecutiveDiligenceSuite(
     healthcareAudit,
     agriCpgAudit,
     industrialAudit,
+    wealthAudit,
     fx,
     saas,
     capTable,
@@ -5903,7 +5984,7 @@ export function buildDealRoomMemoMarkdown(
   lines.push(``);
 
   lines.push(
-    `## 56-Pillar Diligence Scorecard`,
+    `## 57-Pillar Diligence Scorecard`,
     ``,
     `| Pillar | Status | Score | Weight | Pass | Warn | Fail | Summary |`,
     `| --- | :---: | ---: | ---: | ---: | ---: | ---: | --- |`,
