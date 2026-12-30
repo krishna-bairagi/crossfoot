@@ -282,8 +282,8 @@ describe("Crossfoot v10.8.0 — Timberland, Forestry, Lumber & Wood Products REI
       expect(parsedXlsx.sheets.map((s) => s.name)).toEqual(["_Crossfoot_Timber_Audit", "_Crossfoot_Timber_Sched"]);
 
       const html = readFileSync(join(process.cwd(), "apps/web/public/index.html"), "utf8");
-      expect(CROSSFOOT_VERSION).toMatch(/^10\.\d+\./);
-      expect(html).toMatch(/Crossfoot v10\.\d+\./);
+      expect(CROSSFOOT_VERSION).toMatch(/^(?:10|11|\d{2,})\.\d+\./);
+      expect(html).toMatch(/Crossfoot v(?:10|11|\d{2,})\.\d+\./);
       expect(html).toContain('id="open-timber-btn"');
       expect(html).toContain('id="timber-panel"');
       expect(html).toMatch(/\((?:86|[89]\d) Pillars\)/);

@@ -96,4 +96,5 @@ export * from "./specialtyDistributionAudit.ts";
 export * from "./lifeAnnuityReinsuranceAudit.ts";
 export * from "./timberForestryLumberAudit.ts";
 export * from "./oilfieldServicesDrillingAudit.ts";
+export * from "./selfStorageColdStorageReitAudit.ts";
 export * from "./dealRoom.ts";

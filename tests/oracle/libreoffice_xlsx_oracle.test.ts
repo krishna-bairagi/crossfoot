@@ -1391,6 +1391,17 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
             ["FLRXCL_V109_OFS", { formula: "=FLOOR.MATH(-14.2,5)" }],
             ["PHONETIC_V109_OFS", { formula: "=CONCAT(Data!A2:A3)" }],
             ["BAHT_V109_OFS", { formula: "=BAHTTEXT(250)" }],
+            // v11.0.0 (MEGA MILESTONE · 1,230 CANONICAL FNS!! 1,220 -> 1,230/1,230 STRICTLY UNIQUE LIVE CALC ROWS!!): +10 Non-Duplicate Calc-24.2-native equivalent rows (the 10 v11.0.0 LEGACY.* handlers themselves are strictly unit-tested in v110 & redteam_round100)!
+            ["FCST6_V110_STOR", { formula: "=FORECAST(6,Data!C2:C4,Data!D2:D4)" }],
+            ["FCST7_V110_STOR", { formula: "=FORECAST(7,Data!C2:C4,Data!D2:D4)" }],
+            ["RSQ_V110_STOR", { formula: "=RSQ(Data!C2:C4,Data!D2:D4)" }],
+            ["PEARSON_V110_STOR", { formula: "=PEARSON(Data!C2:C4,Data!D2:D4)" }],
+            ["COVP_V110_STOR", { formula: "=COVARIANCE.P(Data!C2:C4,Data!D2:D4)" }],
+            ["COVS_V110_STOR", { formula: "=COVARIANCE.S(Data!C3:C5,Data!D3:D5)" }],
+            ["ROMAN_V110_STOR", { formula: "=ROMAN(2026,0)" }],
+            ["BINOMR_V110_STOR", { formula: "=BINOM.DIST(6,12,0.35,TRUE)-BINOM.DIST(3,12,0.35,TRUE)" }],
+            ["MIDUP_V110_STOR", { formula: '=UPPER(MID("PublicStorageREIT",7,7))' }],
+            ["SUBST_V110_STOR", { formula: '=SUBSTITUTE("Cold-Storage 2025 vs 2025","2025","FY26")' }],
           ],
         },
       ]);
@@ -2757,6 +2768,17 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
         1219: -15, // FLOOR.MATH(-14.2, 5) = -15
         1220: "EngSales", // CONCAT(Data!A2:A3)
         1221: "สองร้อยห้าสิบบาทถ้วน", // BAHTTEXT(250)
+        // v11.0.0 (MEGA MILESTONE · 1,230 CANONICAL FNS!! 1,230/1,230 STRICTLY UNIQUE LIVE CALC ROWS!!)
+        1222: 800, // FORECAST(6, [1200,850,950], [2,3,1]) = 1100 - 50*6 = 800
+        1223: 750, // FORECAST(7, [1200,850,950], [2,3,1]) = 1100 - 50*7 = 750
+        1224: 1 / 13, // RSQ([1200,850,950], [2,3,1]) = 10000 / 130000 = 1/13
+        1225: -100 / Math.sqrt(130000), // PEARSON([1200,850,950], [2,3,1])
+        1226: -100 / 3, // COVARIANCE.P([1200,850,950], [2,3,1])
+        1227: -1150 / 3, // COVARIANCE.S([850,950,400], [3,1,4]) = -1150/3
+        1228: "MMXXVI", // ROMAN(2026, 0)
+        1229: 495 * Math.pow(0.35, 4) * Math.pow(0.65, 8) + 792 * Math.pow(0.35, 5) * Math.pow(0.65, 7) + 924 * Math.pow(0.35, 6) * Math.pow(0.65, 6), // BINOM.DIST(6,12,0.35,TRUE)-BINOM.DIST(3,12,0.35,TRUE) = P(4<=X<=6) (Calc-24.2-native equivalent of B!)
+        1230: "STORAGE", // UPPER(MID("PublicStorageREIT", 7, 7))
+        1231: "Cold-Storage FY26 vs FY26", // SUBSTITUTE("Cold-Storage 2025 vs 2025","2025","FY26")
       };
 
       const parsedLocal = await parseXlsxBytes(rawBytes, "local.xlsx");
@@ -2812,7 +2834,7 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
         expect(existsSync(loOutPath)).toBe(true);
         const parsedLo = await parseXlsxBytes(new Uint8Array(readFileSync(loOutPath)), "lo_recalc.xlsx");
         const modelSheet = parsedLo.sheets.find((s) => s.name === "Model")!;
-        // Verify EVERY SINGLE ONE of the 1220 oracle rows (B2..B1221) against REAL LibreOffice Calc!!
+        // Verify EVERY SINGLE ONE of the 1230 oracle rows (B2..B1231) against REAL LibreOffice Calc!!
         for (const rowStr of Object.keys(expectedByRow)) {
           const r = Number(rowStr);
           const cell = modelSheet.cells.get(`B${r}`)!;

@@ -88,6 +88,9 @@ import {
   formatOfsMoney,
   formatOfsCurrencySymbol,
   formatOfsSubsectorLabel,
+  formatStorageMoney,
+  formatStorageCurrencySymbol,
+  formatStorageSubsectorLabel,
   type BinderAuditReport,
   type CovenantComplianceReport,
   type CrossfootReport,
@@ -170,6 +173,7 @@ import {
   type LifeAnnuityAuditReport,
   type TimberForestryAuditReport,
   type OfsDrillingAuditReport,
+  type StorageReitAuditReport,
   type SaasCohortAuditReport,
   type EngagementMetadata,
   type ForensicAuditReport,
@@ -13510,5 +13514,220 @@ export function exportOilfieldServicesDrillingAuditXlsx(report: OfsDrillingAudit
   return buildCleanXlsxBytes([
     { name: "_Crossfoot_OFS_Audit", rows: auditRows },
     { name: "_Crossfoot_OFS_Sched", rows: schedRows },
+  ]);
+}
+
+/**
+ * v11.0.0 (MEGA MILESTONE · 1,230 CANONICAL FUNCTIONS · 88-PILLAR DEAL-ROOM!): Export Institutional Self-Storage, Cold-Storage & Specialty Infra REITs Audit Workbook
+ * (`_Crossfoot_Storage_Audit` with live `=COUNTIF` formulas + 66-col `_Crossfoot_Storage_Sched` w/ dynamic currency/area headers & complete balance-sheet/NAV/coverage tie-out fields!).
+ */
+export function exportSelfStorageColdStorageAuditXlsx(report: StorageReitAuditReport, meta?: EngagementMetadata): Uint8Array {
+  const safeText = (v: unknown): string => {
+    const s = String(v ?? "")
+      .replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f\u200B-\u200F\u202A-\u202E\u2060-\u2064\uFEFF\uFFFE\uFFFF]/g, "")
+      .slice(0, 32000);
+    return /^(?:[=+\-@\t\r\n]|\s+[=+\-@])/.test(s) ? `'${s}` : s;
+  };
+  const numCell = (v: number | undefined, ccy: string): SimpleCellInput | string =>
+    v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: ccy === "JPY" ? 8 : 5 } : "—";
+  const pctCell = (v: number | undefined): SimpleCellInput | string =>
+    v !== undefined && Number.isFinite(v) ? { value: v / 100, styleIdx: 4 } : "—";
+  const intCell = (v: number | undefined): SimpleCellInput | string =>
+    v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: Number.isInteger(v) ? 8 : 5 } : "—";
+  const decCell = (v: number | undefined): SimpleCellInput | string =>
+    v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: 5 } : "—";
+  const areaUnit = report.metrics.areaUnit ?? "sf";
+  const fmtCheckVal = (
+    v: number | undefined,
+    unit: StorageReitAuditReport["checks"][number]["unit"],
+    ccy: string,
+  ): string => {
+    if (v === undefined || !Number.isFinite(v)) return "—";
+    if (unit === "PCT") return `${v.toFixed(2)}%`;
+    if (unit === "RATIO") return `${v.toFixed(2)}×`;
+    if (unit === "SQFT") return Math.abs(v) >= 1e6 ? `${(v / 1e6).toFixed(2)}M ${areaUnit}` : `${Math.round(v).toLocaleString("en-US")} ${areaUnit}`;
+    if (unit === "COUNT") return Number.isInteger(v) ? v.toLocaleString("en-US") : v.toLocaleString("en-US", { maximumFractionDigits: 2 });
+    if (unit === "PER_UNIT") return `${formatStorageCurrencySymbol(ccy)}${v.toFixed(2)}`;
+    return formatStorageMoney(v, ccy);
+  };
+
+  const ccy = report.metrics.currency || "USD";
+  const sym = formatStorageCurrencySymbol(ccy).trim();
+  const metaRows: SimpleSheetInput["rows"] = [
+    ["Crossfoot Institutional Self-Storage, Cold-Storage & Specialty Infrastructure REITs Audit Workpaper"],
+    ["Client / Target", safeText(meta?.clientName ?? "—")],
+    ["Sub-Sector", safeText(formatStorageSubsectorLabel(report.metrics.subsector))],
+    ["Engagement Period", safeText(meta?.engagementPeriod ?? report.schedule[report.schedule.length - 1]?.period ?? "—")],
+    ["Prepared By", safeText(meta?.preparedBy ?? "—")],
+    ["Reviewer", safeText(meta?.reviewer ?? "—")],
+    ["Source Workbook", safeText(report.sourceName)],
+    ["Engine Version", `Crossfoot v${CROSSFOOT_VERSION}`],
+    ["Overall Status", safeText(report.overallStatus)],
+    ["Total Checks", report.checks.length > 0 ? { formula: `=COUNTA(A16:A${15 + report.checks.length})`, cachedValue: report.checks.length, styleIdx: 8 } : 0],
+    ["PASS Checks", report.checks.length > 0 ? { formula: `=COUNTIF(G16:G${15 + report.checks.length},"PASS")`, cachedValue: report.passCount, styleIdx: 8 } : 0],
+    ["WARNING Watches", report.checks.length > 0 ? { formula: `=COUNTIF(G16:G${15 + report.checks.length},"WARNING")`, cachedValue: report.warningCount, styleIdx: 8 } : 0],
+    ["FAIL Breaks", report.checks.length > 0 ? { formula: `=COUNTIF(G16:G${15 + report.checks.length},"FAIL")`, cachedValue: report.failCount, styleIdx: 8 } : 0],
+    [],
+    ["ID", "Sheet", "Period", "Check", "Expected", "Actual", "Status", "Cells", "Detail"],
+  ];
+
+  const auditRows: SimpleSheetInput["rows"] = [
+    ...metaRows,
+    ...report.checks.map((c) => [
+      safeText(c.id),
+      safeText(c.sheetName),
+      safeText(c.period),
+      safeText(c.title),
+      safeText(fmtCheckVal(c.expectedValue, c.unit, c.currency || ccy)),
+      safeText(fmtCheckVal(c.actualValue, c.unit, c.currency || ccy)),
+      safeText(c.status),
+      safeText(c.refs.map((r) => `${r.sheet}!${r.address}`).join(", ") || "—"),
+      safeText(c.detail),
+    ]),
+    ...(report.warnings.length > 0 ? [[], ["Warnings"], ...report.warnings.map((w) => [safeText(w)])] : []),
+  ];
+
+  const schedRows: SimpleSheetInput["rows"] = [
+    [
+      "Sheet",
+      "Period",
+      "Currency",
+      "Sub-Sector",
+      "Ann Factor",
+      "YTD / Partial",
+      "Rental Rev",
+      "Ancillary / Insurance Rev",
+      "Mgmt Fee Rev",
+      "Warehouse Svc Rev",
+      "Total Revenue",
+      "Net Rentable SqFt",
+      "Occupied SqFt",
+      "Physical Occ %",
+      "Economic Occ %",
+      "Discount Spread %",
+      `RevPOF (${sym}/${areaUnit})`,
+      `RevPAF (${sym}/${areaUnit})`,
+      `Street Rate (${sym}/${areaUnit})`,
+      `In-Place Rent (${sym}/${areaUnit})`,
+      "Street Spread %",
+      "Total Pallet Pos",
+      "Occupied Pallets",
+      "Pallet Occ %",
+      "Rev / Pallet",
+      "Throughput Tons",
+      "Handling Rev / Ton",
+      "Same-Store Rev",
+      "Same-Store OpEx",
+      "Same-Store NOI",
+      "SS NOI Margin %",
+      "SS Expense Ratio %",
+      "Property OpEx",
+      "Total NOI",
+      "Total NOI Margin %",
+      "Beg Facilities",
+      "Facilities Added",
+      "Facilities Disposed",
+      "End Facilities",
+      "Beg NRSF",
+      "NRSF Added",
+      "NRSF Disposed",
+      "End NRSF",
+      "Net Income",
+      "Real Estate D&A",
+      "Core FFO",
+      "Core FFO / Share",
+      "Recurring CapEx",
+      "AFFO",
+      "AFFO / Share",
+      "Diluted Shares",
+      "AFFO Payout %",
+      "Market Cap Rate %",
+      "Implied GAV",
+      "Implied NAV",
+      "Implied NAV / Share",
+      "Adj. EBITDAre",
+      "Net Debt / EBITDAre",
+      "Total Debt",
+      "Cash",
+      "Net Debt",
+      "Preferred Equity",
+      "Fixed Charges",
+      "Fixed Charge Coverage",
+      "Gains on RE Sales",
+      "Total Dividends",
+    ],
+    ...report.schedule.map((s) => [
+      safeText(s.sheetName),
+      safeText(s.period),
+      safeText(s.currency),
+      safeText(s.subsector),
+      decCell(s.annualizationFactor),
+      s.isYtdOrPartial ? "Yes" : "No",
+      numCell(s.rentalRevenue, s.currency),
+      numCell(s.ancillaryServicesRevenue, s.currency),
+      numCell(s.mgmtFeeRevenue, s.currency),
+      numCell(s.warehouseServicesRevenue, s.currency),
+      numCell(s.totalRevenue, s.currency),
+      intCell(s.netRentableSqFt),
+      intCell(s.occupiedSqFt),
+      pctCell(s.physicalOccupancyPct),
+      pctCell(s.economicOccupancyPct),
+      pctCell(s.discountSpreadPct),
+      decCell(s.realizedRentPerOccSqFt),
+      decCell(s.revPaf),
+      decCell(s.streetRatePerSqFt),
+      decCell(s.inPlaceRentPerSqFt),
+      pctCell(s.streetRentSpreadPct),
+      intCell(s.totalPalletPositions),
+      intCell(s.occupiedPallets),
+      pctCell(s.palletOccupancyPct),
+      decCell(s.revPerOccupiedPallet),
+      intCell(s.throughputTons),
+      decCell(s.handlingRevPerTon),
+      numCell(s.sameStoreRevenue, s.currency),
+      numCell(s.sameStoreOpEx, s.currency),
+      numCell(s.sameStoreNoi, s.currency),
+      pctCell(s.sameStoreNoiMarginPct),
+      pctCell(s.sameStoreExpenseRatioPct),
+      numCell(s.propertyOpEx, s.currency),
+      numCell(s.totalNoi, s.currency),
+      pctCell(s.totalNoiMarginPct),
+      intCell(s.begFacilities),
+      intCell(s.facilitiesAdded),
+      intCell(s.facilitiesDisposed),
+      intCell(s.endFacilities),
+      intCell(s.begNrsf),
+      intCell(s.nrsfAdded),
+      intCell(s.nrsfDisposed),
+      intCell(s.endNrsf),
+      numCell(s.netIncome, s.currency),
+      numCell(s.realEstateDa, s.currency),
+      numCell(s.coreFfo, s.currency),
+      decCell(s.coreFfoPerShare),
+      numCell(s.recurringCapex, s.currency),
+      numCell(s.affo, s.currency),
+      decCell(s.affoPerShare),
+      intCell(s.dilutedShares),
+      pctCell(s.affoPayoutPct),
+      pctCell(s.marketCapRatePct),
+      numCell(s.impliedGav, s.currency),
+      numCell(s.impliedNav, s.currency),
+      decCell(s.impliedNavPerShare),
+      numCell(s.adjEbitdare, s.currency),
+      decCell(s.netDebtToEbitdare),
+      numCell(s.totalDebt, s.currency),
+      numCell(s.cashAndEquivalents, s.currency),
+      numCell(s.netDebt, s.currency),
+      numCell(s.preferredEquity, s.currency),
+      numCell(s.fixedCharges, s.currency),
+      decCell(s.fixedChargeCoverage),
+      numCell(s.gainsOnReSales, s.currency),
+      numCell(s.totalDividends, s.currency),
+    ]),
+  ];
+
+  return buildCleanXlsxBytes([
+    { name: "_Crossfoot_Storage_Audit", rows: auditRows },
+    { name: "_Crossfoot_Storage_Sched", rows: schedRows },
   ]);
 }

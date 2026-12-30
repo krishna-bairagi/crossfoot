@@ -329,8 +329,8 @@ describe("Crossfoot v10.6.0 — Institutional Specialty & Wholesale Distribution
       expect(parsedXlsx.sheets.map((s) => s.name)).toEqual(["_Crossfoot_Dist_Audit", "_Crossfoot_Dist_Sched"]);
 
       const html = readFileSync(join(process.cwd(), "apps/web/public/index.html"), "utf8");
-      expect(CROSSFOOT_VERSION).toMatch(/^10\.\d+\./);
-      expect(html).toMatch(/Crossfoot v10\.\d+\./);
+      expect(CROSSFOOT_VERSION).toMatch(/^(?:10|11|\d{2,})\.\d+\./);
+      expect(html).toMatch(/Crossfoot v(?:10|11|\d{2,})\.\d+\./);
       expect(html).toContain('id="open-dist-btn"');
       expect(html).toContain('id="dist-panel"');
       expect(html).toMatch(/\((?:84|[89]\d) Pillars\)/);

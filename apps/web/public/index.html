@@ -329,7 +329,8 @@
         <button id="open-life-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="life-panel" title="Audit Institutional Life Insurance, Annuities, Retirement &amp; Bermudian Reinsurance (Net Investment Yield &amp; Spread, Cost of Funds, SRE/FRE, AUM &amp; DAC Rollforwards, Surrender Rate, IFRS 17 CSM, Operating ROE, BVPS ex-AOCI, NAIC RBC, Solvency II &amp; Financial Leverage)">Life &amp; Annuities</button>
         <button id="open-timber-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="timber-panel" title="Audit Institutional Timberland REITs, Forestry, Lumber &amp; Wood Products (Harvest Vol × Stumpage, Sawlog Mix, Lumber/OSB Mill Utilization, Timber Depletion, Acreage &amp; Standing Timber Rollforwards, FAD, FAD Payout, NAV/Acre &amp; Net Leverage)">Timber &amp; Lumber</button>
         <button id="open-ofs-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="ofs-panel" title="Audit Institutional Oilfield Services, Offshore Drilling &amp; Energy Equipment (Dayrates, Rig Utilization, Revenue Efficiency, Frac Fleets, Subsea Backlog &amp; Book-to-Bill, FCF Conversion, ROCE &amp; Net Leverage)">Oilfield &amp; Drilling</button>
-        <button id="open-dealroom-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="dealroom-panel" title="Run Unified 85-Pillar Institutional IC Deal-Room Diligence Suite &amp; Composite Score">IC Deal-Room Suite</button>
+        <button id="open-storage-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="storage-panel" title="Audit Institutional Self-Storage, Cold-Storage &amp; Specialty Infrastructure REITs (RevPAF, RevPOF, Physical/Economic Occupancy, Street vs In-Place ECRI Spread, Cold-Storage Pallets, Same-Store NOI, Facility/NRSF Rollforwards, Core FFO, AFFO Payout, Implied NAV &amp; EBITDAre Leverage)">Storage &amp; Cold REITs</button>
+        <button id="open-dealroom-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="dealroom-panel" title="Run Unified 88-Pillar Institutional IC Deal-Room Diligence Suite &amp; Composite Score">IC Deal-Room Suite</button>
         <button id="open-model-diff-btn" class="mini-btn" type="button" title="Compare Excel Model v1 vs v2 cell-by-cell & formula-by-formula">Excel v1 vs v2 Diff</button>
         <button id="rollover-btn" class="mini-btn hidden" type="button">Compare Prior Q3 (Rollover)</button>
         <select id="saved-recipes-select" class="mini-select hidden" title="Apply saved local Client Mapping Recipe">
@@ -3110,11 +3111,42 @@
       </div>
     </section>
 
-    <!-- v3.0.0 / v10.9.0: Unified 87-Pillar Institutional IC Deal-Room Diligence Suite Drawer -->
+    <!-- v11.0.0 (MEGA MILESTONE · 1,230 CANONICAL FUNCTIONS · 88-PILLAR DEAL-ROOM!): Interactive Self-Storage, Cold-Storage & Specialty Infrastructure REITs Audit Drawer -->
+    <section id="storage-panel" class="panel storage-panel hidden" role="region" aria-label="Institutional Self-Storage, Cold-Storage and Specialty Infrastructure REITs Audit">
+      <div class="panel-head">
+        <div class="pane-controls">
+          <h2>Self-Storage &amp; Cold-Storage REITs Audit</h2>
+          <span id="storage-summary" class="mono-sm" aria-live="polite"></span>
+        </div>
+        <div class="pane-controls">
+          <button id="storage-export-xlsx-btn" class="mini-btn" type="button">Storage REIT .xlsx</button>
+          <button id="storage-copy-md-btn" class="mini-btn" type="button">Copy Storage Memo</button>
+          <button id="close-storage-btn" class="mini-btn" type="button">Close</button>
+        </div>
+      </div>
+      <div id="storage-summary-grid" class="covenants-grid"></div>
+      <div class="table-wrap">
+        <table class="audit-table">
+          <thead>
+            <tr>
+              <th>ID</th>
+              <th>RevPAF / Occupancy / Same-Store NOI / FFO / AFFO &amp; NAV Proof</th>
+              <th>Expected</th>
+              <th>Actual</th>
+              <th>Cells</th>
+              <th>Status</th>
+            </tr>
+          </thead>
+          <tbody id="storage-checks-tbody"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- v3.0.0 / v11.0.0: Unified 88-Pillar Institutional IC Deal-Room Diligence Suite Drawer -->
     <section id="dealroom-panel" class="panel dealroom-panel hidden">
       <div class="panel-head">
         <div class="pane-controls">
-          <h2>Institutional IC Deal-Room Diligence Suite (87 Pillars)</h2>
+          <h2>Institutional IC Deal-Room Diligence Suite (88 Pillars)</h2>
           <span id="dealroom-summary" class="mono-sm" aria-live="polite"></span>
         </div>
         <div class="pane-controls">
@@ -3385,7 +3417,7 @@
   </div>
 
   <footer class="footer">
-    <div><strong>Crossfoot v10.9.0</strong> &mdash; Automated mathematical tie-out (not a GAAP audit opinion or attestation). 100% client-side verification (<code>CSP connect-src 'none'</code>).</div>
+    <div><strong>Crossfoot v11.0.0</strong> &mdash; Automated mathematical tie-out (not a GAAP audit opinion or attestation). 100% client-side verification (<code>CSP connect-src 'none'</code>).</div>
   </footer>
 
   <script type="module" src="./main.js"></script>

@@ -1,11 +1,11 @@
 /**
- * Crossfoot v10.9.0 — 87-Pillar Institutional M&A / QoE & Investment Committee (IC) Deal-Room Diligence Suite! (1,220 CANONICAL EXCEL FUNCTIONS!)
+ * Crossfoot v11.0.0 — 88-Pillar Institutional M&A / QoE & Investment Committee (IC) Deal-Room Diligence Suite! (1,230 CANONICAL EXCEL FUNCTIONS!)
  *
- * Orchestrates ALL 87 deterministic Crossfoot financial verification engines in a single zero-upload pass (weights sum = 100%: 13×2% + 74×1% = 100% EXACT!).
- *  1..13. Core GAAP/IFRS Accounting & Valuation Pillars (2% each × 13 = 26%)
- * 14..80. Institutional Accounting & Vertical Sector Pillars (1% each × 67 = 67%, incl. 36. DOT Form 41 / IATA Aviation through 79. Institutional Timberland, Forestry & Lumber REITs and 80. Institutional Oilfield Services, Offshore Drilling & Energy Equipment!)
- * 81..87. Cross-Cutting Financial & Forensic Pillars (1% each × 7 = 7%: ASC 830 FX, SaaS ARR/NDR, Cap Table/ASC 260, Working Capital KPIs, Debt Covenants, Benford Forensics, Multi-Period Variance Bridge)
- * (Total weights = 13×2% + 74×1% = 100% EXACT!)
+ * Orchestrates ALL 88 deterministic Crossfoot financial verification engines in a single zero-upload pass (weights sum = 100%: 12×2% + 76×1% = 100% EXACT!).
+ *  1..12. Core GAAP/IFRS Accounting & Valuation Pillars (2% each × 12 = 24%)
+ * 13..81. Institutional Accounting & Vertical Sector Pillars (1% each × 69 = 69%, incl. 36. DOT Form 41 / IATA Aviation through 80. Oilfield Services & Drilling and 81. Institutional Self-Storage, Cold-Storage & Specialty Infrastructure REITs!)
+ * 82..88. Cross-Cutting Financial & Forensic Pillars (1% each × 7 = 7%: ASC 830 FX, SaaS ARR/NDR, Cap Table/ASC 260, Working Capital KPIs, Debt Covenants, Benford Forensics, Multi-Period Variance Bridge)
+ * (Total weights = 12×2% + 76×1% = 100% EXACT!)
  *
  * Produces:
  *  - Weighted Composite Institutional Diligence Score (`0..100`, Grade `A+..F`) scoring ONLY applicable pillars
@@ -112,6 +112,7 @@ import { runSpecialtyDistributionAudit, formatDistributionMoney, type Distributi
 import { runLifeAnnuityReinsuranceAudit, formatLifeAnnuityMoney, type LifeAnnuityAuditReport } from "./lifeAnnuityReinsuranceAudit.ts";
 import { runTimberForestryLumberAudit, formatTimberMoney, formatTimberAcres, type TimberForestryAuditReport } from "./timberForestryLumberAudit.ts";
 import { runOilfieldServicesDrillingAudit, formatOfsMoney, formatOfsCurrencySymbol, type OfsDrillingAuditReport } from "./oilfieldServicesDrillingAudit.ts";
+import { runSelfStorageColdStorageReitAudit, formatStorageMoney, formatStorageCurrencySymbol, type StorageReitAuditReport } from "./selfStorageColdStorageReitAudit.ts";
 
 export type DiligencePillarId =
   | "EXCEL_AST"
@@ -194,6 +195,7 @@ export type DiligencePillarId =
   | "LIFE_ANNUITY_REINSURANCE"
   | "TIMBER_FORESTRY_REITS"
   | "OILFIELD_SERVICES_DRILLING"
+  | "SELF_STORAGE_COLD_REITS"
   | "FX_TRANSLATION"
   | "SAAS_COHORT"
   | "CAP_TABLE"
@@ -327,6 +329,7 @@ export interface DealRoomDiligenceReport {
   lifeAnnuityAudit?: LifeAnnuityAuditReport;
   timberForestryAudit?: TimberForestryAuditReport;
   ofsDrillingAudit?: OfsDrillingAuditReport;
+  storageReitAudit?: StorageReitAuditReport;
   fx?: FxTranslationAuditReport;
   saas?: SaasCohortAuditReport;
   capTable?: CapTableAuditReport;
@@ -1185,7 +1188,7 @@ export function runExecutiveDiligenceSuite(
     });
   }
 
-  // ── Pillar 13: ASC 715 / IAS 19 Defined Benefit Pension & OPEB Plan Audit (Weight 5) ──
+  // ── Pillar 13: ASC 715 / IAS 19 Defined Benefit Pension & OPEB Plan Audit (Weight 1 — rebalanced 2->1 for v11.0.0 88-pillar exact 100%) ──
   const pensionAudit = runPensionAudit(input, { materiality: safeMateriality });
   if (pensionAudit.overallStatus !== "INCOMPLETE") {
     for (const w of pensionAudit.warnings) addWarning(w);
@@ -1220,7 +1223,7 @@ export function runExecutiveDiligenceSuite(
       name: "ASC 715 / IAS 19 Pension & OPEB",
       status: pensionAudit.overallStatus,
       score: pScore,
-      weight: 2,
+      weight: 1,
       passCount: pensionAudit.passCount,
       warningCount: pensionAudit.warningCount,
       failCount: pensionAudit.failCount,
@@ -1255,7 +1258,7 @@ export function runExecutiveDiligenceSuite(
       name: "ASC 715 / IAS 19 Pension & OPEB",
       status: "NOT_APPLICABLE",
       score: null,
-      weight: 2,
+      weight: 1,
       passCount: 0,
       warningCount: 0,
       failCount: 0,
@@ -10412,7 +10415,271 @@ export function runExecutiveDiligenceSuite(
     });
   }
 
-  // ── Pillar 81: Multi-Currency ASC 830 FX & Constant-Currency Audit (Weight 1 — 13×2% + 74×1% = 100%) ──
+  // ── Pillar 81: Institutional Self-Storage, Cold-Storage & Specialty Infrastructure REITs Audit (Weight 1 — 12×2% + 76×1% = 100% EXACT!) ──
+  const storageReitAudit = runSelfStorageColdStorageReitAudit(
+    { xlsxModel: input.xlsxModel, pdfDoc: input.pdfModel, sourceName },
+    { materiality: safeMateriality },
+  );
+  if (storageReitAudit.overallStatus !== "INCOMPLETE") {
+    for (const w of storageReitAudit.warnings) addWarning(w);
+    const storFails = storageReitAudit.checks.filter((c) => c.status === "FAIL");
+    const isCascadingStorDerived = (c: (typeof storageReitAudit.checks)[number]): boolean => {
+      if (c.status !== "FAIL") return false;
+      const samePerFails = storFails.filter((o) => o !== c && o.sheetName === c.sheetName && o.period === c.period);
+      const sched = storageReitAudit.schedule.find((s) => s.sheetName === c.sheetName && s.period === c.period);
+      if (!sched) return false;
+      const tightRel = (v: number) => Math.max(safeMateriality ?? 0, Math.abs(v) * 1e-4, 1e-3);
+
+      const revFail = samePerFails.find((o) => o.kind === "STOR_REV_MIX_PROOF");
+      const ssNoiFail = samePerFails.find((o) => o.kind === "STOR_SS_NOI_PROOF" && o.unit === "MONEY");
+      const totNoiFail = samePerFails.find((o) => o.kind === "STOR_TOTAL_NOI_PROOF" && o.unit === "MONEY");
+      const coreFfoFail = samePerFails.find((o) => o.kind === "STOR_CORE_FFO_PROOF" && o.unit === "MONEY");
+      const coreFfoPsFail = samePerFails.find((o) => o.kind === "STOR_CORE_FFO_PROOF" && o.unit === "PER_UNIT");
+      const affoFail = samePerFails.find((o) => o.kind === "STOR_AFFO_PROOF" && o.unit === "MONEY");
+      const gavFail = samePerFails.find((o) => o.kind === "STOR_IMPLIED_NAV_PROOF" && o.title.includes("GAV"));
+      const navFail = samePerFails.find((o) => o.kind === "STOR_IMPLIED_NAV_PROOF" && o.title.includes("NAV) Bridge"));
+      const ndFail = samePerFails.find((o) => o.kind === "STOR_NET_DEBT_PROOF");
+      const levFail = samePerFails.find((o) => o.kind === "STOR_LEVERAGE_PROOF" && o.title.includes("EBITDAre"));
+      const revPafUnitFail = samePerFails.find((o) => o.kind === "STOR_REVPAF_PROOF" && o.unit === "PER_UNIT");
+      const revPafMoneyFail = samePerFails.find((o) => o.kind === "STOR_REVPAF_PROOF" && o.unit === "MONEY");
+      const occFail = samePerFails.find((o) => o.kind === "STOR_OCC_PROOF" && o.title.includes("Physical Square-Foot"));
+      const coldRevFail = samePerFails.find((o) => o.kind === "STOR_COLD_PALLET_PROOF" && o.unit === "MONEY");
+
+      // Consecutive Carryforward cascades match strict seriesKey + seqStep - 1
+      if (c.kind === "STOR_FACILITY_CARRYFORWARD_PROOF") {
+        const prevSched = storageReitAudit.schedule.find(
+          (s) => s.sheetName === c.sheetName && s.seriesKey === sched.seriesKey && s.seqStep === sched.seqStep - 1,
+        );
+        if (prevSched) {
+          const prevRf = storFails.find((o) => o.sheetName === c.sheetName && o.period === prevSched.period && o.kind === "STOR_FACILITY_ROLLFORWARD_PROOF");
+          if (prevRf && typeof prevRf.expectedValue === "number" && typeof c.actualValue === "number") {
+            if (Math.abs(c.actualValue - prevRf.expectedValue) <= tightRel(prevRf.expectedValue)) return true;
+          }
+        }
+      }
+      if (c.kind === "STOR_NRSF_CARRYFORWARD_PROOF") {
+        const prevSched = storageReitAudit.schedule.find(
+          (s) => s.sheetName === c.sheetName && s.seriesKey === sched.seriesKey && s.seqStep === sched.seqStep - 1,
+        );
+        if (prevSched) {
+          const prevRf = storFails.find((o) => o.sheetName === c.sheetName && o.period === prevSched.period && o.kind === "STOR_NRSF_ROLLFORWARD_PROOF");
+          if (prevRf && typeof prevRf.expectedValue === "number" && typeof c.actualValue === "number") {
+            if (Math.abs(c.actualValue - prevRf.expectedValue) <= tightRel(prevRf.expectedValue)) return true;
+          }
+        }
+      }
+
+      // Total Revenue typo -> Total NOI, Total NOI Margin %
+      if (revFail && typeof revFail.expectedValue === "number" && revFail.expectedValue > 0 && typeof c.actualValue === "number") {
+        if (c.kind === "STOR_TOTAL_NOI_PROOF" && c.unit === "MONEY" && sched.propertyOpEx !== undefined) {
+          const expNoi = revFail.expectedValue - Math.abs(sched.propertyOpEx);
+          if (Math.abs(c.actualValue - expNoi) <= tightRel(expNoi)) return true;
+        }
+        if (c.kind === "STOR_TOTAL_NOI_PROOF" && c.unit === "PCT" && sched.totalNoi !== undefined) {
+          if (Math.abs(c.actualValue - (sched.totalNoi / revFail.expectedValue) * 100) <= 0.25) return true;
+        }
+      }
+      // RevPAF unit typo -> Rental Revenue = NRSF * RevPAF
+      if (c.kind === "STOR_REVPAF_PROOF" && c.unit === "MONEY" && revPafUnitFail && typeof revPafUnitFail.expectedValue === "number" && sched.netRentableSqFt && sched.annualizationFactor > 0 && typeof c.actualValue === "number") {
+        const expRent = (sched.netRentableSqFt * revPafUnitFail.expectedValue) / sched.annualizationFactor;
+        if (Math.abs(c.actualValue - expRent) <= tightRel(expRent)) return true;
+      }
+      // RT100-07: NRSF typo -> revPafMoneyFail (primary) dedups Physical Occupancy %
+      if (
+        c.kind === "STOR_OCC_PROOF" &&
+        c.title.includes("Physical Square-Foot") &&
+        revPafMoneyFail &&
+        typeof revPafMoneyFail.actualValue === "number" &&
+        sched.revPaf &&
+        sched.revPaf > 0 &&
+        sched.occupiedSqFt !== undefined &&
+        sched.annualizationFactor > 0 &&
+        typeof c.actualValue === "number"
+      ) {
+        const impNrsf = (revPafMoneyFail.actualValue * sched.annualizationFactor) / sched.revPaf;
+        if (impNrsf > 0 && Math.abs(c.actualValue - (sched.occupiedSqFt / impNrsf) * 100) <= 0.25) return true;
+      }
+      // RT100-07: OCCUPIED_PALLETS typo -> coldRevFail (primary) dedups Pallet Occupancy %
+      if (
+        c.kind === "STOR_COLD_PALLET_PROOF" &&
+        c.unit === "PCT" &&
+        coldRevFail &&
+        typeof coldRevFail.actualValue === "number" &&
+        sched.revPerOccupiedPallet &&
+        sched.revPerOccupiedPallet > 0 &&
+        sched.totalPalletPositions &&
+        sched.totalPalletPositions > 0 &&
+        typeof c.actualValue === "number"
+      ) {
+        const impOcc1 = coldRevFail.actualValue / sched.revPerOccupiedPallet;
+        const impOcc2 = sched.annualizationFactor > 0 ? (coldRevFail.actualValue * sched.annualizationFactor) / sched.revPerOccupiedPallet : impOcc1;
+        if (
+          Math.abs(c.actualValue - (impOcc1 / sched.totalPalletPositions) * 100) <= 0.25 ||
+          Math.abs(c.actualValue - (impOcc2 / sched.totalPalletPositions) * 100) <= 0.25
+        ) {
+          return true;
+        }
+      }
+      // Physical Occ typo -> Discount Spread
+      if (c.kind === "STOR_OCC_PROOF" && c.title.includes("Spread") && occFail && typeof occFail.expectedValue === "number" && sched.economicOccupancyPct !== undefined && typeof c.actualValue === "number") {
+        if (Math.abs(c.actualValue - (occFail.expectedValue - sched.economicOccupancyPct)) <= 0.25) return true;
+      }
+      // RT100-07: Same-Store Revenue / NOI / OpEx typo -> SS NOI Margin % & SS Expense Ratio %
+      if (c.kind === "STOR_SS_NOI_PROOF" && c.unit === "PCT" && ssNoiFail && typeof ssNoiFail.expectedValue === "number" && typeof c.actualValue === "number") {
+        if (sched.sameStoreRevenue && sched.sameStoreRevenue > 0) {
+          if (c.title.includes("Margin") && Math.abs(c.actualValue - (ssNoiFail.expectedValue / sched.sameStoreRevenue) * 100) <= 0.25) return true;
+          if (c.title.includes("Expense") && sched.sameStoreNoi !== undefined) {
+            const impOpEx = sched.sameStoreRevenue - sched.sameStoreNoi;
+            if (impOpEx >= 0 && Math.abs(c.actualValue - (impOpEx / sched.sameStoreRevenue) * 100) <= 0.25) return true;
+          }
+        }
+        // SS_REV typo: implied SS_REV = SS_NOI + |SS_OPEX|
+        if (sched.sameStoreNoi !== undefined && sched.sameStoreOpEx !== undefined) {
+          const impSsRev = sched.sameStoreNoi + Math.abs(sched.sameStoreOpEx);
+          if (impSsRev > 0) {
+            if (c.title.includes("Margin") && Math.abs(c.actualValue - (sched.sameStoreNoi / impSsRev) * 100) <= 0.25) return true;
+            if (c.title.includes("Expense") && Math.abs(c.actualValue - (Math.abs(sched.sameStoreOpEx) / impSsRev) * 100) <= 0.25) return true;
+          }
+        }
+      }
+      // Total NOI typo -> Total NOI Margin % & Implied GAV
+      if (totNoiFail && typeof totNoiFail.expectedValue === "number" && typeof c.actualValue === "number") {
+        if (c.kind === "STOR_TOTAL_NOI_PROOF" && c.unit === "PCT" && sched.totalRevenue && sched.totalRevenue > 0) {
+          if (Math.abs(c.actualValue - (totNoiFail.expectedValue / sched.totalRevenue) * 100) <= 0.25) return true;
+        }
+        if (c.kind === "STOR_IMPLIED_NAV_PROOF" && c.title.includes("GAV") && sched.marketCapRatePct && sched.marketCapRatePct > 0 && sched.annualizationFactor > 0) {
+          const expGav = (totNoiFail.expectedValue * sched.annualizationFactor) / (sched.marketCapRatePct / 100);
+          if (Math.abs(c.actualValue - expGav) <= tightRel(expGav)) return true;
+        }
+      }
+      // RT100-07: DILUTED_SHARES typo -> Core FFO/Share (primary) dedups AFFO/Share & Implied NAV/Share!
+      if (
+        coreFfoPsFail &&
+        !coreFfoFail &&
+        sched.coreFfo !== undefined &&
+        sched.coreFfoPerShare &&
+        sched.coreFfoPerShare !== 0 &&
+        typeof c.actualValue === "number"
+      ) {
+        const impShares = sched.coreFfo / sched.coreFfoPerShare;
+        if (impShares > 0) {
+          if (c.kind === "STOR_AFFO_PROOF" && c.unit === "PER_UNIT" && sched.affo !== undefined) {
+            if (Math.abs(c.actualValue - sched.affo / impShares) <= 0.08) return true;
+          }
+          if (c.kind === "STOR_IMPLIED_NAV_PROOF" && c.unit === "PER_UNIT" && sched.impliedNav !== undefined) {
+            if (Math.abs(c.actualValue - sched.impliedNav / impShares) <= 0.15) return true;
+          }
+        }
+      }
+      // Core FFO typo -> Core FFO/Share & AFFO Bridge
+      if (coreFfoFail && typeof coreFfoFail.expectedValue === "number" && typeof c.actualValue === "number") {
+        if (c.kind === "STOR_CORE_FFO_PROOF" && c.unit === "PER_UNIT" && sched.dilutedShares && sched.dilutedShares > 0) {
+          if (Math.abs(c.actualValue - coreFfoFail.expectedValue / sched.dilutedShares) <= 0.08) return true;
+        }
+        if (c.kind === "STOR_AFFO_PROOF" && c.unit === "MONEY" && sched.recurringCapex !== undefined) {
+          const expAffo = coreFfoFail.expectedValue - Math.abs(sched.recurringCapex) + (sched.affoAdjustments ?? 0);
+          if (Math.abs(c.actualValue - expAffo) <= tightRel(expAffo)) return true;
+        }
+      }
+      // AFFO typo -> AFFO/Share & AFFO Payout %
+      if (affoFail && typeof affoFail.expectedValue === "number" && affoFail.expectedValue > 0 && typeof c.actualValue === "number") {
+        if (c.kind === "STOR_AFFO_PROOF" && c.unit === "PER_UNIT" && sched.dilutedShares && sched.dilutedShares > 0) {
+          if (Math.abs(c.actualValue - affoFail.expectedValue / sched.dilutedShares) <= 0.08) return true;
+        }
+        if (c.kind === "STOR_PAYOUT_PROOF" && sched.totalDividends !== undefined) {
+          if (Math.abs(c.actualValue - (Math.abs(sched.totalDividends) / affoFail.expectedValue) * 100) <= 0.25) return true;
+        }
+      }
+      // RT100-02 & RT100-07: GAV typo / Total Debt typo / Cash typo -> NAV Bridge; NAV typo -> NAV/Share
+      if (c.kind === "STOR_IMPLIED_NAV_PROOF" && c.title.includes("NAV) Bridge") && typeof c.actualValue === "number") {
+        if (gavFail && typeof gavFail.expectedValue === "number" && sched.totalDebt !== undefined) {
+          const cashOrOther =
+            sched.otherAssets !== undefined
+              ? sched.otherAssetsIncludesCash
+                ? sched.otherAssets
+                : sched.otherAssets + (sched.cashAndEquivalents ?? 0)
+              : (sched.cashAndEquivalents ?? 0);
+          const expNav = gavFail.expectedValue + cashOrOther - sched.totalDebt - (sched.preferredEquity ?? 0);
+          if (Math.abs(c.actualValue - expNav) <= tightRel(expNav)) return true;
+        }
+        // Total Debt or Cash typo -> Net Debt proof (primary) dedups Implied NAV Bridge!
+        if (ndFail && sched.impliedGav !== undefined && sched.netDebt !== undefined) {
+          // Since Cash - Total Debt = -Net Debt, when otherAssets does NOT include cash, NAV = GAV + (otherAssets ?? 0) - Net Debt - Preferred!
+          if (!sched.otherAssetsIncludesCash) {
+            const expNavByNd = sched.impliedGav + (sched.otherAssets ?? 0) - sched.netDebt - (sched.preferredEquity ?? 0);
+            if (Math.abs(c.actualValue - expNavByNd) <= tightRel(expNavByNd)) return true;
+          }
+        }
+      }
+      if (c.kind === "STOR_IMPLIED_NAV_PROOF" && c.unit === "PER_UNIT" && navFail && typeof navFail.expectedValue === "number" && sched.dilutedShares && sched.dilutedShares > 0 && typeof c.actualValue === "number") {
+        if (Math.abs(c.actualValue - navFail.expectedValue / sched.dilutedShares) <= 0.08) return true;
+      }
+      // Net Debt typo -> Net Debt / EBITDAre; RT100-07: ADJ_EBITDARE typo -> Net Debt / EBITDAre (primary) dedups Fixed Charge Coverage!
+      if (c.kind === "STOR_LEVERAGE_PROOF" && c.title.includes("EBITDAre") && ndFail && typeof ndFail.expectedValue === "number" && sched.adjEbitdare && sched.adjEbitdare > 0 && sched.annualizationFactor > 0 && typeof c.actualValue === "number") {
+        if (Math.abs(c.actualValue - ndFail.expectedValue / (sched.adjEbitdare * sched.annualizationFactor)) <= 0.08) return true;
+      }
+      if (
+        c.kind === "STOR_LEVERAGE_PROOF" &&
+        c.title.includes("Fixed Charge Coverage") &&
+        levFail &&
+        !ndFail &&
+        sched.netDebt !== undefined &&
+        sched.netDebtToEbitdare &&
+        sched.netDebtToEbitdare > 0 &&
+        sched.fixedCharges &&
+        sched.fixedCharges > 0 &&
+        sched.annualizationFactor > 0 &&
+        typeof c.actualValue === "number"
+      ) {
+        const impEb = sched.netDebt / (sched.netDebtToEbitdare * sched.annualizationFactor);
+        if (Math.abs(c.actualValue - impEb / Math.abs(sched.fixedCharges)) <= 0.08) return true;
+      }
+      return false;
+    };
+    const distinctStorFails = storFails.filter((c) => !isCascadingStorDerived(c));
+    const storScore = Math.max(0, Math.round(100 - distinctStorFails.length * 25 - storageReitAudit.warningCount * 8));
+    const storTags: string[] = [];
+    const sCcy = storageReitAudit.metrics.currency;
+    const sSym = formatStorageCurrencySymbol(sCcy);
+    if (storageReitAudit.metrics.latestTotalRevenue !== undefined) storTags.push(`Rev ${formatStorageMoney(storageReitAudit.metrics.latestTotalRevenue, sCcy)}`);
+    if (storageReitAudit.metrics.latestPhysicalOccupancyPct !== undefined) storTags.push(`Occ ${storageReitAudit.metrics.latestPhysicalOccupancyPct.toFixed(1)}%`);
+    if (storageReitAudit.metrics.latestRevPaf !== undefined) storTags.push(`RevPAF ${sSym}${storageReitAudit.metrics.latestRevPaf.toFixed(2)}/${storageReitAudit.metrics.areaUnit ?? "sf"}`);
+    if (storageReitAudit.metrics.latestSameStoreNoiMarginPct !== undefined) storTags.push(`SS-NOI ${storageReitAudit.metrics.latestSameStoreNoiMarginPct.toFixed(1)}%`);
+    if (storageReitAudit.metrics.latestAffoPerShare !== undefined) storTags.push(`AFFO ${sSym}${storageReitAudit.metrics.latestAffoPerShare.toFixed(2)}/sh`);
+    pillars.push({
+      id: "SELF_STORAGE_COLD_REITS",
+      name: "Self-Storage & Cold-Storage REITs",
+      status: storageReitAudit.overallStatus,
+      score: storScore,
+      weight: 1,
+      passCount: storageReitAudit.passCount,
+      warningCount: storageReitAudit.warningCount,
+      failCount: storageReitAudit.failCount,
+      headline: `${storageReitAudit.metrics.subsectorLabel} (${storageReitAudit.metrics.periodCount} periods${storTags.length > 0 ? ` · ${storTags.join(" · ")}` : ""}): ${storageReitAudit.passCount} Pass · ${storageReitAudit.warningCount} Warn · ${storageReitAudit.failCount} Fail`,
+    });
+    for (const c of storageReitAudit.checks) {
+      if (c.status === "FAIL") {
+        const isDerived = isCascadingStorDerived(c);
+        pushFlag("SELF_STORAGE_COLD_REITS", "Self-Storage & Cold-Storage REITs", isDerived ? "HIGH" : "CRITICAL", "RED", c.title, c.detail, c.refs);
+      } else if (c.status === "WARNING") {
+        pushFlag("SELF_STORAGE_COLD_REITS", "Self-Storage & Cold-Storage REITs", "MEDIUM", "AMBER", c.title, c.detail, c.refs);
+      }
+    }
+  } else {
+    pillars.push({
+      id: "SELF_STORAGE_COLD_REITS",
+      name: "Self-Storage & Cold-Storage REITs",
+      status: "NOT_APPLICABLE",
+      score: null,
+      weight: 1,
+      passCount: 0,
+      warningCount: 0,
+      failCount: 0,
+      headline: "No Self-Storage (RevPAF/ECRI/NRSF), Cold-Storage (Pallet Positions/Throughput) or Specialty Infra REIT FFO/AFFO/NAV schedule detected.",
+    });
+  }
+
+  // ── Pillar 82: Multi-Currency ASC 830 FX & Constant-Currency Audit (Weight 1 — 12×2% + 76×1% = 100%) ──
   const fxMat =
     safeMateriality !== undefined
       ? safeMateriality
@@ -10873,6 +11140,7 @@ export function runExecutiveDiligenceSuite(
     lifeAnnuityAudit,
     timberForestryAudit,
     ofsDrillingAudit,
+    storageReitAudit,
     fx,
     saas,
     capTable,
@@ -10913,7 +11181,7 @@ export function buildDealRoomMemoMarkdown(
   lines.push(``);
 
   lines.push(
-    `## 87-Pillar Diligence Scorecard`,
+    `## 88-Pillar Diligence Scorecard`,
     ``,
     `| Pillar | Status | Score | Weight | Pass | Warn | Fail | Summary |`,
     `| --- | :---: | ---: | ---: | ---: | ---: | ---: | --- |`,

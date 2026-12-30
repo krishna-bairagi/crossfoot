@@ -281,8 +281,8 @@ describe("Crossfoot HISTORIC v10.7.0 — Institutional Life Insurance, Annuities
       expect(parsedXlsx.sheets.map((s) => s.name)).toEqual(["_Crossfoot_Life_Audit", "_Crossfoot_Life_Sched"]);
 
       const html = readFileSync(join(process.cwd(), "apps/web/public/index.html"), "utf8");
-      expect(CROSSFOOT_VERSION).toMatch(/^10\.\d+\./);
-      expect(html).toMatch(/Crossfoot v10\.\d+\./);
+      expect(CROSSFOOT_VERSION).toMatch(/^(?:10|11|\d{2,})\.\d+\./);
+      expect(html).toMatch(/Crossfoot v(?:10|11|\d{2,})\.\d+\./);
       expect(html).toContain('id="open-life-btn"');
       expect(html).toContain('id="life-panel"');
       expect(html).toMatch(/\((?:85|[89]\d) Pillars\)/);

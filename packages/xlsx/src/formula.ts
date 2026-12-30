@@ -12058,8 +12058,8 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       if (!Number.isFinite(rawN) || !Number.isFinite(p) || !Number.isFinite(rawS1) || !Number.isFinite(rawS2)) {
         return { status: "ERROR", errorCode: "#NUM!" };
       }
-      // RT28-10: Reject negative fractional values in (-1, 0) BEFORE Math.trunc!
-      if (rawN < 0 || rawS1 < 0 || rawS2 < 0) return { status: "ERROR", errorCode: "#NUM!" };
+      // RT28-10 + RT100-18: Reject negative fractional values in (-1, 0) & rawS2 < rawS1 BEFORE Math.trunc!
+      if (rawN < 0 || rawS1 < 0 || rawS2 < 0 || (fn.startsWith("LEGACY.") && rawS2 < rawS1)) return { status: "ERROR", errorCode: "#NUM!" };
       const n = Math.trunc(rawN);
       const s1 = Math.trunc(rawS1);
       const s2 = Math.trunc(rawS2);
@@ -14935,13 +14935,19 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     case "FORECAST.ETS.STAT":
     case "LEGACY.FORECAST.ETS.STAT":
     case "FORECAST.ETS.ADD":
+    case "LEGACY.FORECAST.ETS.ADD":
     case "FORECAST.ETS.PI.ADD":
+    case "LEGACY.FORECAST.ETS.PI.ADD":
     case "FORECAST.ETS.STAT.ADD":
+    case "LEGACY.FORECAST.ETS.STAT.ADD":
     case "FORECAST.ETS.MULT":
+    case "LEGACY.FORECAST.ETS.MULT":
     case "FORECAST.ETS.PI.MULT":
-    case "FORECAST.ETS.STAT.MULT": {
+    case "LEGACY.FORECAST.ETS.PI.MULT":
+    case "FORECAST.ETS.STAT.MULT":
+    case "LEGACY.FORECAST.ETS.STAT.MULT": {
       if (fn.startsWith("LEGACY.")) {
-        // RT99-12: FORECAST.ETS.SEASONALITY & FORECAST.ETS.STAT have 2 required args; reject booleans/matrices strictly!
+        // RT99-12 + v11.0.0: FORECAST.ETS.SEASONALITY & FORECAST.ETS.STAT have 2 required args; STAT.ADD/STAT.MULT require 3; reject booleans/matrices strictly!
         const minReq = fn === "LEGACY.FORECAST.ETS.SEASONALITY" || fn === "LEGACY.FORECAST.ETS.STAT" ? 2 : 3;
         for (let i = 0; i < Math.min(args.length, minReq); i++) {
           if (args[i]!.kind === "empty_arg") return { status: "ERROR", errorCode: "#VALUE!" };
@@ -15068,12 +15074,23 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       const out = roundSignificantDigits(v, d);
       return Number.isFinite(out) ? { status: "OK", value: out } : { status: "ERROR", errorCode: "#NUM!" };
     }
-    case "REGEX": {
+    case "REGEX":
+    case "LEGACY.REGEX": {
       if (args.length < 2 || args.length > 4) return { status: "ERROR", errorCode: "#VALUE!" };
+      const isLegRegex = fn === "LEGACY.REGEX";
+      if (isLegRegex) {
+        if (args[0]!.kind === "empty_arg" || args[1]!.kind === "empty_arg") return { status: "ERROR", errorCode: "#VALUE!" };
+        for (const a of args) {
+          if (a.kind === "range" || resolveAstToRefNode(a, ctx)?.kind === "range") return { status: "ERROR", errorCode: "#VALUE!" };
+        }
+      }
       const tR = evaluateAst(args[0]!, ctx);
       if (tR.status !== "OK") return tR;
       const pR = evaluateAst(args[1]!, ctx);
       if (pR.status !== "OK") return pR;
+      if (isLegRegex && (typeof tR.value === "boolean" || typeof pR.value === "boolean" || tR.matrix || pR.matrix)) {
+        return { status: "ERROR", errorCode: "#VALUE!" };
+      }
       const text = toExcelText(tR.value);
       const pat = toExcelText(pR.value);
       if (pat.length > 512 || text.length > 10_000 || isUnsafeRegexPattern(pat)) {
@@ -15084,6 +15101,7 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       if (hasRepl) {
         const rR = evaluateAst(args[2]!, ctx);
         if (rR.status !== "OK") return rR;
+        if (isLegRegex && (typeof rR.value === "boolean" || rR.matrix)) return { status: "ERROR", errorCode: "#VALUE!" };
         repl = toExcelText(rR.value);
         if (repl.length > 2_000) return { status: "ERROR", errorCode: "#VALUE!" };
       }
@@ -15092,17 +15110,20 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       if (args[3] && args[3]!.kind !== "empty_arg") {
         const fR = evaluateAst(args[3]!, ctx);
         if (fR.status !== "OK") return fR;
-        // RT26-15: Calc REGEX strictly accepts exact lowercase `"g"` ONLY when replacement is provided!
+        if (isLegRegex && (typeof fR.value === "boolean" || fR.matrix)) return { status: "ERROR", errorCode: "#VALUE!" };
+        // RT26-15 + RT100-17 + RT100-18: Calc REGEX strictly accepts exact lowercase `"g"` ONLY when replacement is provided; reject negative fractional occurrence BEFORE trunc; treat blank cell 4th arg on LEGACY.REGEX as default 1!
         if (typeof fR.value === "string") {
           if (fR.value === "g" && hasRepl) {
             replaceAll = true;
           } else {
             return { status: "ERROR", errorCode: "#VALUE!" };
           }
+        } else if (isLegRegex && (fR.value === null || fR.value === undefined)) {
+          occurrence = 1;
         } else {
-          const n = Math.trunc(toArithNum(fR.value));
-          if (Number.isNaN(n) || n < 0) return { status: "ERROR", errorCode: "#VALUE!" };
-          occurrence = n;
+          const rawN = toArithNum(fR.value);
+          if (Number.isNaN(rawN) || rawN < 0) return { status: "ERROR", errorCode: "#VALUE!" };
+          occurrence = Math.trunc(rawN);
         }
       }
       try {
@@ -15129,7 +15150,13 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
           repl.replace(/\$(?:\$|0|[1-9]\d?)/g, (tok) => {
             if (tok === "$$") return "$";
             const idx = Number(tok.slice(1));
-            return idx < groups.length ? (groups[idx] ?? "") : "";
+            if (idx < groups.length) return groups[idx] ?? "";
+            // RT100-18: Standard ICU/JS fallback when 2-digit $10 exceeds capture group count -> $1 + literal "0"!
+            if (tok.length === 3) {
+              const first = Number(tok[1]);
+              if (first < groups.length) return (groups[first] ?? "") + tok[2]!;
+            }
+            return "";
           });
         if (replaceAll) {
           let out = "";
@@ -15300,13 +15327,24 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       if (!Number.isFinite(n) || Math.abs(n) >= 1e14) return { status: "ERROR", errorCode: "#NUM!" };
       return { status: "OK", value: formatThaiBahtText(n) };
     }
-    case "NUMBERSTRING": {
-      // v3.7.0: Official Excel / Lotus / Calc CJK financial numeral converter (type 1=lowercase, 2=accounting uppercase, 3=digit-by-digit)
+    case "NUMBERSTRING":
+    case "LEGACY.NUMBERSTRING": {
+      // v3.7.0 + v11.0.0: Official Excel / Lotus / Calc CJK financial numeral converter (type 1=lowercase, 2=accounting uppercase, 3=digit-by-digit)
       if (args.length !== 2) return { status: "ERROR", errorCode: "#VALUE!" };
+      const isLegNs = fn === "LEGACY.NUMBERSTRING";
+      if (isLegNs) {
+        if (args[0]!.kind === "empty_arg" || args[1]!.kind === "empty_arg") return { status: "ERROR", errorCode: "#VALUE!" };
+        if (args[0]!.kind === "range" || args[1]!.kind === "range" || resolveAstToRefNode(args[0]!, ctx)?.kind === "range" || resolveAstToRefNode(args[1]!, ctx)?.kind === "range") {
+          return { status: "ERROR", errorCode: "#VALUE!" };
+        }
+      }
       const vR = evaluateAst(args[0]!, ctx);
       if (vR.status !== "OK") return vR;
       const tR = evaluateAst(args[1]!, ctx);
       if (tR.status !== "OK") return tR;
+      if (isLegNs && (typeof vR.value === "boolean" || typeof tR.value === "boolean" || vR.matrix || tR.matrix)) {
+        return { status: "ERROR", errorCode: "#VALUE!" };
+      }
       const v = toArithNum(vR.value);
       const t = toArithNum(tR.value);
       if (Number.isNaN(v) || Number.isNaN(t)) return { status: "ERROR", errorCode: "#VALUE!" };
@@ -15321,12 +15359,23 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     case "OPT_BARRIER": {
       return evaluateBlackScholesExoticOption(fn, args, ctx);
     }
-    // --- v3.8.0: +15 Canonical Institutional Functions (485 -> SMASHED 500 CANONICAL EXCEL/CALC/SHEETS FUNCTIONS!!) ---
-    case "B": {
+    // --- v3.8.0 + v11.0.0: ODF Binomial range probability B / LEGACY.B ---
+    case "B":
+    case "LEGACY.B": {
       // ODF / Calc binomial range probability B(trials, SP, T [, T2]) === BINOM.DIST.RANGE
       if (args.length < 3 || args.length > 4) return { status: "ERROR", errorCode: "#VALUE!" };
+      const isLegB = fn === "LEGACY.B";
+      if (isLegB) {
+        if (args[0]!.kind === "empty_arg" || args[1]!.kind === "empty_arg" || args[2]!.kind === "empty_arg") return { status: "ERROR", errorCode: "#VALUE!" };
+        for (const a of args) {
+          if (a.kind === "range" || resolveAstToRefNode(a, ctx)?.kind === "range") return { status: "ERROR", errorCode: "#VALUE!" };
+        }
+      }
       const evals = args.map((a) => evaluateAst(a, ctx));
       for (const r of evals) if (r.status !== "OK") return r;
+      if (isLegB && evals.some((r) => typeof r.value === "boolean" || r.matrix)) {
+        return { status: "ERROR", errorCode: "#VALUE!" };
+      }
       const rawN = toArithNum(evals[0]!.value);
       const p = toArithNum(evals[1]!.value);
       const rawS1 = toArithNum(evals[2]!.value);
@@ -15335,8 +15384,8 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       if (!Number.isFinite(rawN) || !Number.isFinite(p) || !Number.isFinite(rawS1) || !Number.isFinite(rawS2)) {
         return { status: "ERROR", errorCode: "#NUM!" };
       }
-      // RT28-10: Reject negative fractional values in (-1, 0) BEFORE Math.trunc!
-      if (rawN < 0 || rawS1 < 0 || rawS2 < 0) return { status: "ERROR", errorCode: "#NUM!" };
+      // RT28-10 + RT100-18: Reject negative fractional values in (-1, 0) & rawS2 < rawS1 BEFORE Math.trunc!
+      if (rawN < 0 || rawS1 < 0 || rawS2 < 0 || (fn.startsWith("LEGACY.") && rawS2 < rawS1)) return { status: "ERROR", errorCode: "#NUM!" };
       const n = Math.trunc(rawN);
       const s1 = Math.trunc(rawS1);
       const s2 = Math.trunc(rawS2);
@@ -15470,10 +15519,18 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       const ser = ymdToExcelSerial(Y, month, day);
       return ser === null ? { status: "ERROR", errorCode: "#NUM!" } : { status: "OK", value: ser };
     }
-    case "ROT13": {
+    case "ROT13":
+    case "LEGACY.ROT13": {
       if (args.length !== 1) return { status: "ERROR", errorCode: "#VALUE!" };
+      const isLegRot = fn === "LEGACY.ROT13";
+      if (isLegRot) {
+        if (args[0]!.kind === "empty_arg" || args[0]!.kind === "range" || resolveAstToRefNode(args[0]!, ctx)?.kind === "range") {
+          return { status: "ERROR", errorCode: "#VALUE!" };
+        }
+      }
       const r0 = evaluateAst(args[0]!, ctx);
       if (r0.status !== "OK") return r0;
+      if (isLegRot && (typeof r0.value === "boolean" || r0.matrix)) return { status: "ERROR", errorCode: "#VALUE!" };
       const txt = toExcelText(r0.value);
       const out = txt.replace(/[A-Za-z]/g, (ch) => {
         const base = ch <= "Z" ? 65 : 97;
@@ -18940,7 +18997,10 @@ function evaluateForecastEtsFamily(fn: string, args: ExprNode[], ctx: EvalContex
   let compArgIdx = 3;
   let aggArgIdx = 4;
 
+  const isRangeLikeArg = (a: ExprNode): boolean => a.kind === "range" || resolveAstToRefNode(a, ctx)?.kind === "range";
+
   if (isPredict) {
+    if (strictLegacy && isRangeLikeArg(args[0]!)) return { status: "ERROR", errorCode: "#VALUE!" };
     const tdRes = evaluateAst(args[0]!, ctx);
     if (tdRes.status !== "OK") return tdRes;
     if (strictLegacy && (typeof tdRes.value === "boolean" || tdRes.matrix)) return { status: "ERROR", errorCode: "#VALUE!" };
@@ -18950,6 +19010,7 @@ function evaluateForecastEtsFamily(fn: string, args: ExprNode[], ctx: EvalContex
     timeArgIdx = 2;
     if (isPi) {
       if (args[3] && args[3].kind !== "empty_arg") {
+        if (strictLegacy && isRangeLikeArg(args[3]!)) return { status: "ERROR", errorCode: "#VALUE!" };
         const cl = evaluateAst(args[3]!, ctx);
         if (cl.status !== "OK") return cl;
         if (strictLegacy && (typeof cl.value === "boolean" || cl.matrix)) return { status: "ERROR", errorCode: "#VALUE!" };
@@ -18969,12 +19030,15 @@ function evaluateForecastEtsFamily(fn: string, args: ExprNode[], ctx: EvalContex
       return { status: "ERROR", errorCode: "#VALUE!" };
     }
     if (args[2] && args[2].kind !== "empty_arg") {
+      if (strictLegacy && isRangeLikeArg(args[2]!)) return { status: "ERROR", errorCode: "#VALUE!" };
       const st = evaluateAst(args[2]!, ctx);
       if (st.status !== "OK") return st;
       if (strictLegacy && (typeof st.value === "boolean" || st.matrix)) return { status: "ERROR", errorCode: "#VALUE!" };
-      statType = Math.trunc(toArithNum(st.value));
+      const rawSt = toArithNum(st.value);
       const maxStat = isOdfStat ? 9 : 8;
-      if (Number.isNaN(statType) || statType < 1 || statType > maxStat) return { status: "ERROR", errorCode: "#NUM!" };
+      if (Number.isNaN(rawSt) || rawSt < 1) return { status: "ERROR", errorCode: "#NUM!" };
+      statType = Math.trunc(rawSt);
+      if (statType < 1 || statType > maxStat) return { status: "ERROR", errorCode: "#NUM!" };
     }
     seasonArgIdx = 3;
     compArgIdx = 4;
@@ -19008,30 +19072,43 @@ function evaluateForecastEtsFamily(fn: string, args: ExprNode[], ctx: EvalContex
     }
     times.push(t);
   }
+  // RT100-19: Strict multiplicative positivity for LEGACY.FORECAST.ETS.*.MULT (non-positive series -> #NUM! even when seasonLen === 1!)
+  if (strictLegacy && isMult && vals.some((v) => v !== null && v <= 0)) {
+    return { status: "ERROR", errorCode: "#NUM!" };
+  }
 
   let seasonality = 1;
   if (seasonArgIdx >= 0 && args[seasonArgIdx] && args[seasonArgIdx]!.kind !== "empty_arg") {
+    if (strictLegacy && isRangeLikeArg(args[seasonArgIdx]!)) return { status: "ERROR", errorCode: "#VALUE!" };
     const sr = evaluateAst(args[seasonArgIdx]!, ctx);
     if (sr.status !== "OK") return sr;
     if (strictLegacy && (typeof sr.value === "boolean" || sr.matrix)) return { status: "ERROR", errorCode: "#VALUE!" };
-    seasonality = Math.trunc(toArithNum(sr.value));
-    if (Number.isNaN(seasonality) || seasonality < 0) return { status: "ERROR", errorCode: "#NUM!" };
+    const rawSeas = toArithNum(sr.value);
+    // RT100-15: Check rawSeas < 0 BEFORE Math.trunc!
+    if (Number.isNaN(rawSeas) || rawSeas < 0) return { status: "ERROR", errorCode: "#NUM!" };
+    seasonality = Math.trunc(rawSeas);
   }
   let completion = 1;
   if (args[compArgIdx] && args[compArgIdx]!.kind !== "empty_arg") {
+    if (strictLegacy && isRangeLikeArg(args[compArgIdx]!)) return { status: "ERROR", errorCode: "#VALUE!" };
     const cr = evaluateAst(args[compArgIdx]!, ctx);
     if (cr.status !== "OK") return cr;
     if (strictLegacy && (typeof cr.value === "boolean" || cr.matrix)) return { status: "ERROR", errorCode: "#VALUE!" };
-    completion = Math.trunc(toArithNum(cr.value));
-    if (Number.isNaN(completion) || (completion !== 0 && completion !== 1)) return { status: "ERROR", errorCode: "#NUM!" };
+    const rawComp = toArithNum(cr.value);
+    if (Number.isNaN(rawComp) || rawComp < 0) return { status: "ERROR", errorCode: "#NUM!" };
+    completion = Math.trunc(rawComp);
+    if (completion !== 0 && completion !== 1) return { status: "ERROR", errorCode: "#NUM!" };
   }
   let aggregation = 1;
   if (args[aggArgIdx] && args[aggArgIdx]!.kind !== "empty_arg") {
+    if (strictLegacy && isRangeLikeArg(args[aggArgIdx]!)) return { status: "ERROR", errorCode: "#VALUE!" };
     const ar = evaluateAst(args[aggArgIdx]!, ctx);
     if (ar.status !== "OK") return ar;
     if (strictLegacy && (typeof ar.value === "boolean" || ar.matrix)) return { status: "ERROR", errorCode: "#VALUE!" };
-    aggregation = Math.trunc(toArithNum(ar.value));
-    if (Number.isNaN(aggregation) || aggregation < 1 || aggregation > 7) return { status: "ERROR", errorCode: "#NUM!" };
+    const rawAgg = toArithNum(ar.value);
+    if (Number.isNaN(rawAgg) || rawAgg < 1) return { status: "ERROR", errorCode: "#NUM!" };
+    aggregation = Math.trunc(rawAgg);
+    if (aggregation < 1 || aggregation > 7) return { status: "ERROR", errorCode: "#NUM!" };
   }
 
   const fit = fitAdditiveHoltWinters(vals, times, seasonality, completion, aggregation, isMult);

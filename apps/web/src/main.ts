@@ -175,6 +175,10 @@ import {
   formatOfsCurrencySymbol,
   formatOfsSubsectorLabel,
   renderOilfieldServicesAuditMarkdown,
+  formatStorageMoney,
+  formatStorageCurrencySymbol,
+  formatStorageSubsectorLabel,
+  renderSelfStorageColdStorageAuditMarkdown,
   formatChemUnitMoney,
   buildSaasAuditMemoMarkdown,
   buildSignOffLedgerCsv,
@@ -283,6 +287,7 @@ import {
   runLifeAnnuityReinsuranceAudit,
   runTimberForestryLumberAudit,
   runOilfieldServicesDrillingAudit,
+  runSelfStorageColdStorageReitAudit,
   runSaasCohortAudit,
   runThreeStatementModelAudit,
   runValuationAudit,
@@ -382,6 +387,7 @@ import {
   type LifeAnnuityAuditReport,
   type TimberForestryAuditReport,
   type OfsDrillingAuditReport,
+  type StorageReitAuditReport,
   type ReviewerSignOff,
   type RoundingMode,
   type SaasCohortAuditReport,
@@ -483,6 +489,7 @@ import {
   exportLifeAnnuityReinsuranceAuditXlsx,
   exportTimberForestryLumberAuditXlsx,
   exportOilfieldServicesDrillingAuditXlsx,
+  exportSelfStorageColdStorageAuditXlsx,
   exportSaasCohortAuditXlsx,
   exportSensitivityXlsx,
   exportSurgicalAuditedXlsx,
@@ -673,6 +680,7 @@ interface StudioState {
   lifeReport: LifeAnnuityAuditReport | null;
   timberReport: TimberForestryAuditReport | null;
   ofsReport: OfsDrillingAuditReport | null;
+  storageReport: StorageReitAuditReport | null;
   dealRoomReport: DealRoomDiligenceReport | null;
   activeExcelRiskKind: string | null;
   excelRiskCursor: number;
@@ -806,6 +814,7 @@ const state: StudioState = {
   lifeReport: null,
   timberReport: null,
   ofsReport: null,
+  storageReport: null,
   dealRoomReport: null,
   activeExcelRiskKind: null,
   excelRiskCursor: 0,
@@ -2367,6 +2376,12 @@ function recomputeReportAndRender(): void {
     recomputeAndRenderOfsPanel();
   } else {
     state.ofsReport = null;
+  }
+  const storagePanel = document.getElementById("storage-panel");
+  if (storagePanel && !storagePanel.classList.contains("hidden")) {
+    recomputeAndRenderStoragePanel();
+  } else {
+    state.storageReport = null;
   }
   const drPanel = document.getElementById("dealroom-panel");
   if (drPanel && !drPanel.classList.contains("hidden")) {
@@ -5182,6 +5197,7 @@ function wireEvents(): void {
   wireLifePanelEvents();
   wireTimberPanelEvents();
   wireOfsPanelEvents();
+  wireStoragePanelEvents();
   wireDealRoomPanelEvents();
   wireManualSnipDrag();
 }
@@ -5277,6 +5293,7 @@ function resetSensitivityAndRiskUi(): void {
   state.lifeReport = null;
   state.timberReport = null;
   state.ofsReport = null;
+  state.storageReport = null;
   state.dealRoomReport = null;
   lastSensWorkbookFileName = "";
   const sensPanel = document.getElementById("sensitivity-panel");
@@ -6425,6 +6442,26 @@ function resetSensitivityAndRiskUi(): void {
   if (ofsGrid) clearChildren(ofsGrid);
   const ofsTbody = document.getElementById("ofs-checks-tbody");
   if (ofsTbody) clearChildren(ofsTbody);
+  document.getElementById("storage-panel")?.classList.add("hidden");
+  document.getElementById("open-storage-btn")?.setAttribute("aria-expanded", "false");
+  const storageSummary = document.getElementById("storage-summary");
+  if (storageSummary) storageSummary.textContent = "";
+  const storageExpBtn = document.getElementById("storage-export-xlsx-btn") as HTMLButtonElement | null;
+  if (storageExpBtn) storageExpBtn.disabled = true;
+  const storageCopyBtn = document.getElementById("storage-copy-md-btn") as HTMLButtonElement | null;
+  storageCopyGen++;
+  if (storageCopyTimer) {
+    clearTimeout(storageCopyTimer);
+    storageCopyTimer = null;
+  }
+  if (storageCopyBtn) {
+    storageCopyBtn.disabled = true;
+    storageCopyBtn.textContent = "Copy Storage Memo";
+  }
+  const storageGrid = document.getElementById("storage-summary-grid");
+  if (storageGrid) clearChildren(storageGrid);
+  const storageTbody = document.getElementById("storage-checks-tbody");
+  if (storageTbody) clearChildren(storageTbody);
   const autoGrid = document.getElementById("auto-summary-grid");
   if (autoGrid) clearChildren(autoGrid);
   const autoTbody = document.getElementById("auto-checks-tbody");
@@ -8270,59 +8307,64 @@ function recomputeAndRenderDealRoomPanel(): void {
               ? "sev-pill sev-pill-GREEN"
               : "sev-pill";
       const card = el("div", cardCls);
-      if (p.id === "INFO_SERVICES_RATINGS" || p.id === "EXCHANGES_MARKET_INFRA" || p.id === "MEDTECH_DEVICES_DIAG" || p.id === "EPC_CONSTRUCTION_AGGREGATES" || p.id === "INSURANCE_BROKERS_MGA" || p.id === "AIRPORTS_TOLLROADS_INFRA" || p.id === "MINING_METALS_ROYALTIES" || p.id === "SPECIALTY_DISTRIBUTION_WHOLESALE" || p.id === "LIFE_ANNUITY_REINSURANCE" || p.id === "TIMBER_FORESTRY_REITS" || p.id === "OILFIELD_SERVICES_DRILLING") {
+      if (p.id === "INFO_SERVICES_RATINGS" || p.id === "EXCHANGES_MARKET_INFRA" || p.id === "MEDTECH_DEVICES_DIAG" || p.id === "EPC_CONSTRUCTION_AGGREGATES" || p.id === "INSURANCE_BROKERS_MGA" || p.id === "AIRPORTS_TOLLROADS_INFRA" || p.id === "MINING_METALS_ROYALTIES" || p.id === "SPECIALTY_DISTRIBUTION_WHOLESALE" || p.id === "LIFE_ANNUITY_REINSURANCE" || p.id === "TIMBER_FORESTRY_REITS" || p.id === "OILFIELD_SERVICES_DRILLING" || p.id === "SELF_STORAGE_COLD_REITS") {
         card.setAttribute("role", "button");
         card.setAttribute("tabindex", "0");
         const openPillarPanel = () => {
           const panelId =
-            p.id === "OILFIELD_SERVICES_DRILLING"
-              ? "ofs-panel"
-              : p.id === "TIMBER_FORESTRY_REITS"
-                ? "timber-panel"
-                : p.id === "LIFE_ANNUITY_REINSURANCE"
-                  ? "life-panel"
-                  : p.id === "SPECIALTY_DISTRIBUTION_WHOLESALE"
-                    ? "dist-panel"
-                    : p.id === "MINING_METALS_ROYALTIES"
-                      ? "mining-panel"
-                      : p.id === "AIRPORTS_TOLLROADS_INFRA"
-                        ? "infra-panel"
-                        : p.id === "INSURANCE_BROKERS_MGA"
-                          ? "broker-panel"
-                          : p.id === "EPC_CONSTRUCTION_AGGREGATES"
-                            ? "epc-panel"
-                            : p.id === "MEDTECH_DEVICES_DIAG"
-                              ? "medtech-panel"
-                              : p.id === "EXCHANGES_MARKET_INFRA"
-                                ? "exchanges-panel"
-                                : "infoservices-panel";
+            p.id === "SELF_STORAGE_COLD_REITS"
+              ? "storage-panel"
+              : p.id === "OILFIELD_SERVICES_DRILLING"
+                ? "ofs-panel"
+                : p.id === "TIMBER_FORESTRY_REITS"
+                  ? "timber-panel"
+                  : p.id === "LIFE_ANNUITY_REINSURANCE"
+                    ? "life-panel"
+                    : p.id === "SPECIALTY_DISTRIBUTION_WHOLESALE"
+                      ? "dist-panel"
+                      : p.id === "MINING_METALS_ROYALTIES"
+                        ? "mining-panel"
+                        : p.id === "AIRPORTS_TOLLROADS_INFRA"
+                          ? "infra-panel"
+                          : p.id === "INSURANCE_BROKERS_MGA"
+                            ? "broker-panel"
+                            : p.id === "EPC_CONSTRUCTION_AGGREGATES"
+                              ? "epc-panel"
+                              : p.id === "MEDTECH_DEVICES_DIAG"
+                                ? "medtech-panel"
+                                : p.id === "EXCHANGES_MARKET_INFRA"
+                                  ? "exchanges-panel"
+                                  : "infoservices-panel";
           const btnId =
-            p.id === "OILFIELD_SERVICES_DRILLING"
-              ? "open-ofs-btn"
-              : p.id === "TIMBER_FORESTRY_REITS"
-                ? "open-timber-btn"
-                : p.id === "LIFE_ANNUITY_REINSURANCE"
-                  ? "open-life-btn"
-                  : p.id === "SPECIALTY_DISTRIBUTION_WHOLESALE"
-                    ? "open-dist-btn"
-                    : p.id === "MINING_METALS_ROYALTIES"
-                      ? "open-mining-btn"
-                      : p.id === "AIRPORTS_TOLLROADS_INFRA"
-                        ? "open-infra-btn"
-                        : p.id === "INSURANCE_BROKERS_MGA"
-                          ? "open-broker-btn"
-                          : p.id === "EPC_CONSTRUCTION_AGGREGATES"
-                            ? "open-epc-btn"
-                            : p.id === "MEDTECH_DEVICES_DIAG"
-                              ? "open-medtech-btn"
-                              : p.id === "EXCHANGES_MARKET_INFRA"
-                                ? "open-exchanges-btn"
-                                : "open-infoservices-btn";
+            p.id === "SELF_STORAGE_COLD_REITS"
+              ? "open-storage-btn"
+              : p.id === "OILFIELD_SERVICES_DRILLING"
+                ? "open-ofs-btn"
+                : p.id === "TIMBER_FORESTRY_REITS"
+                  ? "open-timber-btn"
+                  : p.id === "LIFE_ANNUITY_REINSURANCE"
+                    ? "open-life-btn"
+                    : p.id === "SPECIALTY_DISTRIBUTION_WHOLESALE"
+                      ? "open-dist-btn"
+                      : p.id === "MINING_METALS_ROYALTIES"
+                        ? "open-mining-btn"
+                        : p.id === "AIRPORTS_TOLLROADS_INFRA"
+                          ? "open-infra-btn"
+                          : p.id === "INSURANCE_BROKERS_MGA"
+                            ? "open-broker-btn"
+                            : p.id === "EPC_CONSTRUCTION_AGGREGATES"
+                              ? "open-epc-btn"
+                              : p.id === "MEDTECH_DEVICES_DIAG"
+                                ? "open-medtech-btn"
+                                : p.id === "EXCHANGES_MARKET_INFRA"
+                                  ? "open-exchanges-btn"
+                                  : "open-infoservices-btn";
           const panel = document.getElementById(panelId);
           if (panel) {
             panel.classList.remove("hidden");
             document.getElementById(btnId)?.setAttribute("aria-expanded", "true");
-            if (p.id === "OILFIELD_SERVICES_DRILLING") recomputeAndRenderOfsPanel();
+            if (p.id === "SELF_STORAGE_COLD_REITS") recomputeAndRenderStoragePanel();
+            else if (p.id === "OILFIELD_SERVICES_DRILLING") recomputeAndRenderOfsPanel();
             else if (p.id === "TIMBER_FORESTRY_REITS") recomputeAndRenderTimberPanel();
             else if (p.id === "LIFE_ANNUITY_REINSURANCE") recomputeAndRenderLifePanel();
             else if (p.id === "SPECIALTY_DISTRIBUTION_WHOLESALE") recomputeAndRenderDistPanel();
@@ -28040,6 +28082,214 @@ function wireOfsPanelEvents(): void {
     } catch {
       if (gen === ofsCopyGen) {
         showErrorBanner("Clipboard write blocked by browser — download OFS/Drilling .xlsx instead.");
+      }
+    }
+  });
+}
+
+let storageCopyTimer: ReturnType<typeof setTimeout> | null = null;
+let storageCopyGen = 0;
+
+function recomputeAndRenderStoragePanel(): void {
+  const summaryEl = document.getElementById("storage-summary");
+  const gridEl = document.getElementById("storage-summary-grid");
+  const tbody = document.getElementById("storage-checks-tbody");
+  const exportBtn = document.getElementById("storage-export-xlsx-btn") as HTMLButtonElement | null;
+  const copyBtn = document.getElementById("storage-copy-md-btn") as HTMLButtonElement | null;
+  if (!gridEl || !tbody) return;
+  clearChildren(gridEl);
+  clearChildren(tbody);
+  if (!state.xlsxModel && !state.pdfModel) {
+    state.storageReport = null;
+    if (summaryEl) summaryEl.textContent = "Upload an Excel/CSV or PDF Self-Storage, Cold-Storage or Specialty Infra REIT model to run audit.";
+    if (exportBtn) exportBtn.disabled = true;
+    if (copyBtn) copyBtn.disabled = true;
+    return;
+  }
+  const report = runSelfStorageColdStorageReitAudit({
+    pdfDoc: state.pdfModel ?? undefined,
+    xlsxModel: state.xlsxModel ?? undefined,
+  });
+  state.storageReport = report;
+  const hasChecks = report.overallStatus !== "INCOMPLETE";
+  if (exportBtn) exportBtn.disabled = !hasChecks;
+  if (copyBtn) copyBtn.disabled = !hasChecks;
+
+  const m = report.metrics;
+  const sCcy = m.currency || "USD";
+  const sSym = formatStorageCurrencySymbol(sCcy);
+  const fmtVal = (
+    v: number | undefined,
+    unit: StorageReitAuditReport["checks"][number]["unit"],
+    ccy: string,
+  ): string => {
+    if (v === undefined || !Number.isFinite(v)) return "—";
+    if (unit === "PCT") return `${v.toFixed(2)}%`;
+    if (unit === "RATIO") return `${v.toFixed(2)}×`;
+    if (unit === "SQFT") return Math.abs(v) >= 1e6 ? `${(v / 1e6).toFixed(2)}M sf` : `${Math.round(v).toLocaleString("en-US")} sf`;
+    if (unit === "COUNT") return Number.isInteger(v) ? v.toLocaleString("en-US") : v.toLocaleString("en-US", { maximumFractionDigits: 2 });
+    if (unit === "PER_UNIT") return `${formatStorageCurrencySymbol(ccy)}${v.toFixed(2)}`;
+    return formatStorageMoney(v, ccy);
+  };
+
+  if (summaryEl) {
+    const warnSuffix = report.warnings.length > 0 ? ` · ${report.warnings.length} notice(s): ${report.warnings.join(" | ")}` : "";
+    summaryEl.textContent = hasChecks
+      ? `${report.overallStatus} · ${report.passCount} Pass · ${report.warningCount} Watch · ${report.failCount} Fail (${m.periodCount} periods)${warnSuffix}`
+      : "No Self-Storage (RevPAF/ECRI/NRSF), Cold-Storage (Pallets) or Specialty Infra REIT schedule detected.";
+  }
+
+  const cardStatus = (list: StorageReitAuditReport["checks"]): "PASS" | "WARNING" | "FAIL" =>
+    list.some((c) => c.status === "FAIL") ? "FAIL" : list.some((c) => c.status === "WARNING") ? "WARNING" : "PASS";
+
+  const addCard = (title: string, status: "PASS" | "WARNING" | "FAIL", lines: string[]) => {
+    const card = el("div", "covenant-card");
+    const head = el("div", "covenant-card-head");
+    head.appendChild(el("strong", "", title));
+    head.appendChild(
+      el(
+        "span",
+        `sev-badge ${status === "FAIL" ? "sev-red" : status === "WARNING" ? "sev-amber" : "sev-green"}`,
+        status === "FAIL" ? "FAIL" : status === "WARNING" ? "WATCH" : "PASS",
+      ),
+    );
+    card.appendChild(head);
+    for (const ln of lines) card.appendChild(el("div", "covenant-meta mono-sm", ln));
+    gridEl.appendChild(card);
+  };
+
+  const isPortRoll = (c: StorageReitAuditReport["checks"][number]) =>
+    /FACILITY|NRSF/.test(c.kind) ||
+    ((c.kind === "STOR_EVAL_ERROR" || c.kind === "STOR_DOMAIN_PROOF") &&
+      /(?:beginning|opening|ending|closing|acquired|developed|disposed|sold)\s+(?:facilities|nrsf|net\s+rentable|sq\.?\s*ft|sqm|properties|warehouses?)|(?:facilities|nrsf|storage\s+properties)\s+(?:added|disposed|acquired)|storage\s+properties/i.test(c.title));
+  const isOpsNoi = (c: StorageReitAuditReport["checks"][number]) =>
+    !isPortRoll(c) &&
+    (/REV_MIX|REVPAF|OCC|COLD_PALLET|SS_NOI|TOTAL_NOI|ECRI|STREET_SPREAD/.test(c.kind) ||
+      ((c.kind === "STOR_EVAL_ERROR" || c.kind === "STOR_DOMAIN_PROOF") &&
+        /revenue|rental\s+income|revpaf|revpof|occupancy|pallet|throughput|same-?store|noi|operating\s+expenses?|cost\s+of\s+operations?|street\s+rate|asking\s+rate|move-?in\s+rate|discount\s+spread|in-?place|occupied\s+(?:sq|area)|net\s+rentable/i.test(c.title)));
+
+  const opsChecks = report.checks.filter(isOpsNoi);
+  const portChecks = report.checks.filter(isPortRoll);
+  const capChecks = report.checks.filter((c) => !isOpsNoi(c) && !isPortRoll(c));
+
+  const areaUnit = m.areaUnit ?? "sf";
+  if (opsChecks.length > 0 || m.latestTotalRevenue !== undefined || m.latestRevPaf !== undefined) {
+    addCard("RevPAF, Occupancy & Same-Store NOI", cardStatus(opsChecks), [
+      `Revenue / SS-NOI Margin: ${m.latestTotalRevenue !== undefined ? formatStorageMoney(m.latestTotalRevenue, sCcy) : "—"} / ${m.latestSameStoreNoiMarginPct !== undefined ? `${m.latestSameStoreNoiMarginPct.toFixed(1)}%` : "—"}`,
+      `RevPAF / Phys Occ / ECRI (${formatStorageSubsectorLabel(m.subsector)}): ${m.latestRevPaf !== undefined ? `${sSym}${m.latestRevPaf.toFixed(2)}/${areaUnit}` : "—"} · ${m.latestPhysicalOccupancyPct !== undefined ? `${m.latestPhysicalOccupancyPct.toFixed(1)}%` : "—"} · ${m.latestStreetRentSpreadPct !== undefined ? `${m.latestStreetRentSpreadPct.toFixed(1)}%` : "—"}`,
+    ]);
+  }
+  if (portChecks.length > 0 || m.latestEndFacilities !== undefined) {
+    addCard("Facility Portfolio & NRSF Rollforward", cardStatus(portChecks), [
+      `Ending Facilities: ${m.latestEndFacilities !== undefined ? Math.round(m.latestEndFacilities).toLocaleString("en-US") : "—"}`,
+      `Economic Occupancy: ${m.latestEconomicOccupancyPct !== undefined ? `${m.latestEconomicOccupancyPct.toFixed(1)}%` : "—"}`,
+    ]);
+  }
+  if (capChecks.length > 0 || m.latestCoreFfoPerShare !== undefined || m.latestAffoPerShare !== undefined || m.latestImpliedNavPerShare !== undefined) {
+    addCard("Core FFO, AFFO Payout, NAV & EBITDAre", cardStatus(capChecks), [
+      `Core FFO / AFFO / Payout: ${m.latestCoreFfoPerShare !== undefined ? `${sSym}${m.latestCoreFfoPerShare.toFixed(2)}` : "—"} · ${m.latestAffoPerShare !== undefined ? `${sSym}${m.latestAffoPerShare.toFixed(2)}` : "—"} · ${m.latestAffoPayoutPct !== undefined ? `${m.latestAffoPayoutPct.toFixed(1)}%` : "—"}`,
+      `Implied NAV/Sh / Leverage: ${m.latestImpliedNavPerShare !== undefined ? `${sSym}${m.latestImpliedNavPerShare.toFixed(2)}` : "—"} · ${m.latestNetDebtToEbitdare !== undefined ? `${m.latestNetDebtToEbitdare.toFixed(2)}×` : "—"}`,
+    ]);
+  }
+
+  for (const c of report.checks) {
+    const tr = document.createElement("tr");
+    tr.appendChild(el("td", "mono-sm", c.id));
+    const chkTd = document.createElement("td");
+    chkTd.appendChild(el("div", "", c.title));
+    chkTd.appendChild(el("div", "covenant-meta", c.detail));
+    tr.appendChild(chkTd);
+    const chkCcy = c.currency || sCcy;
+    tr.appendChild(el("td", "mono-sm", fmtVal(c.expectedValue, c.unit, chkCcy)));
+    tr.appendChild(el("td", "mono-sm", fmtVal(c.actualValue, c.unit, chkCcy)));
+    const cellsTd = document.createElement("td");
+    if (c.refs.length === 0) {
+      cellsTd.textContent = "—";
+    } else {
+      for (const r of c.refs) {
+        const btn = el("button", "cell-jump-btn mono-sm", `${r.sheet}!${r.address}`);
+        btn.type = "button";
+        btn.addEventListener("click", () => jumpToWorkbookCell(r.sheet, r.address));
+        cellsTd.appendChild(btn);
+      }
+    }
+    tr.appendChild(cellsTd);
+    const stTd = document.createElement("td");
+    stTd.appendChild(
+      el(
+        "span",
+        `sev-badge ${c.status === "FAIL" ? "sev-red" : c.status === "WARNING" ? "sev-amber" : "sev-green"}`,
+        c.status === "FAIL" ? "FAIL" : c.status === "WARNING" ? "WATCH" : "PASS",
+      ),
+    );
+    tr.appendChild(stTd);
+    tbody.appendChild(tr);
+  }
+}
+
+function wireStoragePanelEvents(): void {
+  const openBtn = document.getElementById("open-storage-btn");
+  const closeBtn = document.getElementById("close-storage-btn");
+  const panel = document.getElementById("storage-panel");
+  const exportXlsxBtn = document.getElementById("storage-export-xlsx-btn");
+  const copyMdBtn = document.getElementById("storage-copy-md-btn");
+  const closeStoragePanel = () => {
+    panel?.classList.add("hidden");
+    openBtn?.setAttribute("aria-expanded", "false");
+    storageCopyGen++;
+    if (storageCopyTimer) {
+      clearTimeout(storageCopyTimer);
+      storageCopyTimer = null;
+    }
+    if (copyMdBtn) copyMdBtn.textContent = "Copy Storage Memo";
+  };
+  openBtn?.addEventListener("click", () => {
+    if (!panel) return;
+    if (!panel.classList.contains("hidden")) {
+      closeStoragePanel();
+      return;
+    }
+    panel.classList.remove("hidden");
+    openBtn.setAttribute("aria-expanded", "true");
+    recomputeAndRenderStoragePanel();
+    panel.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  });
+  closeBtn?.addEventListener("click", closeStoragePanel);
+  exportXlsxBtn?.addEventListener("click", () => {
+    if (!state.storageReport) recomputeAndRenderStoragePanel();
+    if (!state.storageReport || state.storageReport.overallStatus === "INCOMPLETE") return;
+    try {
+      const bytes = exportSelfStorageColdStorageAuditXlsx(state.storageReport, state.engagement);
+      const base = state.storageReport.sourceName.replace(/[^A-Za-z0-9._-]+/g, "_").slice(0, 48);
+      triggerDownload(
+        bytes,
+        `Crossfoot_StorageREIT_${base}.xlsx`,
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      );
+    } catch (err) {
+      showErrorBanner(`Storage REIT .xlsx export failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  });
+  copyMdBtn?.addEventListener("click", async () => {
+    if (!state.storageReport) recomputeAndRenderStoragePanel();
+    if (!state.storageReport || state.storageReport.overallStatus === "INCOMPLETE") return;
+    const gen = ++storageCopyGen;
+    const md = renderSelfStorageColdStorageAuditMarkdown(state.storageReport)
+      .replace(/\r\n?/g, "\n")
+      .replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, "?");
+    try {
+      await navigator.clipboard.writeText(md);
+      if (gen !== storageCopyGen || panel?.classList.contains("hidden")) return;
+      copyMdBtn.textContent = "Copied Memo ✓";
+      if (storageCopyTimer) clearTimeout(storageCopyTimer);
+      storageCopyTimer = setTimeout(() => {
+        if (gen !== storageCopyGen) return;
+        copyMdBtn.textContent = "Copy Storage Memo";
+        storageCopyTimer = null;
+      }, 2000);
+    } catch {
+      if (gen === storageCopyGen) {
+        showErrorBanner("Clipboard write blocked by browser — download Storage REIT .xlsx instead.");
       }
     }
   });

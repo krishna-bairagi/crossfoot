@@ -291,8 +291,8 @@ describe("Crossfoot v10.2.0 — HISTORIC 80-Pillar IC Deal-Room, Engineering/EPC
       expect(memo).toContain("Engineering, EPC Infrastructure");
 
       const html = readFileSync(join(process.cwd(), "apps/web/public/index.html"), "utf8");
-      expect(CROSSFOOT_VERSION).toMatch(/^10\.\d+\./);
-      expect(html).toMatch(/Crossfoot v10\.\d+\./);
+      expect(CROSSFOOT_VERSION).toMatch(/^(?:10|11|\d{2,})\.\d+\./);
+      expect(html).toMatch(/Crossfoot v(?:10|11|\d{2,})\.\d+\./);
       expect(html).toContain('id="open-epc-btn"');
       expect(html).toContain('id="epc-panel"');
       expect(html).toMatch(/\((?:80|[89]\d) Pillars\)/);

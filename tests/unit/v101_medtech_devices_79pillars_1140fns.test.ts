@@ -284,8 +284,8 @@ describe("Crossfoot v10.1.0 — MedTech, Robotic Surgery & Medical Devices (#79)
       expect(memo).toContain("MedTech, Robotic Surgery");
 
       const html = readFileSync(join(process.cwd(), "apps/web/public/index.html"), "utf8");
-      expect(CROSSFOOT_VERSION).toMatch(/^10\.\d+\./);
-      expect(html).toMatch(/Crossfoot v10\.\d+\./);
+      expect(CROSSFOOT_VERSION).toMatch(/^(?:10|11|\d{2,})\.\d+\./);
+      expect(html).toMatch(/Crossfoot v(?:10|11|\d{2,})\.\d+\./);
       expect(html).toContain('id="open-medtech-btn"');
       expect(html).toContain('id="medtech-panel"');
       expect(html).toMatch(/\((?:79|[89]\d) Pillars\)/);

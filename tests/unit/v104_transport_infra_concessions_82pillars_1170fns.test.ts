@@ -306,8 +306,8 @@ describe("Crossfoot v10.4.0 — Regulated Transport Infrastructure, Toll Roads, 
       expect(memo).toContain("Transport Infrastructure");
 
       const html = readFileSync(join(process.cwd(), "apps/web/public/index.html"), "utf8");
-      expect(CROSSFOOT_VERSION).toMatch(/^10\.\d+\./);
-      expect(html).toMatch(/Crossfoot v10\.\d+\./);
+      expect(CROSSFOOT_VERSION).toMatch(/^(?:10|11|\d{2,})\.\d+\./);
+      expect(html).toMatch(/Crossfoot v(?:10|11|\d{2,})\.\d+\./);
       expect(html).toContain('id="open-infra-btn"');
       expect(html).toContain('id="infra-panel"');
       expect(html).toMatch(/\((?:82|[89]\d) Pillars\)/);

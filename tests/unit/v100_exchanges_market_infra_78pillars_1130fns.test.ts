@@ -292,8 +292,8 @@ describe("Crossfoot v10.0.0 — MEGA MILESTONE: Financial Exchanges, Derivatives
       expect(memo).toContain("Financial Exchanges");
 
       const html = readFileSync(join(process.cwd(), "apps/web/public/index.html"), "utf8");
-      expect(CROSSFOOT_VERSION).toMatch(/^10\.\d+\./);
-      expect(html).toMatch(/Crossfoot v10\.\d+\./);
+      expect(CROSSFOOT_VERSION).toMatch(/^(?:10|11|\d{2,})\.\d+\./);
+      expect(html).toMatch(/Crossfoot v(?:10|11|\d{2,})\.\d+\./);
       expect(html).toContain('id="open-exchanges-btn"');
       expect(html).toContain('id="exchanges-panel"');
       expect(html).toMatch(/\((?:78|[7-9]\d) Pillars\)/);
