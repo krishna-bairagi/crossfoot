@@ -92,6 +92,9 @@ import {
   buildMarketplaceGigAuditMemoMarkdown,
   formatMarketplaceMoney,
   formatMarketplaceUnitMoney,
+  buildSportsEntertainmentAuditMemoMarkdown,
+  formatEntMoney,
+  formatEntUnitMoney,
   formatChemUnitMoney,
   buildSaasAuditMemoMarkdown,
   buildSignOffLedgerCsv,
@@ -172,6 +175,7 @@ import {
   runWealthBrokerageAudit,
   runChemRefiningAudit,
   runMarketplaceGigAudit,
+  runSportsEntertainmentAudit,
   runSaasCohortAudit,
   runThreeStatementModelAudit,
   runValuationAudit,
@@ -243,6 +247,7 @@ import {
   type WealthAuditReport,
   type ChemAuditReport,
   type MarketplaceAuditReport,
+  type EntAuditReport,
   type ReviewerSignOff,
   type RoundingMode,
   type SaasCohortAuditReport,
@@ -316,6 +321,7 @@ import {
   exportWealthBrokerageAuditXlsx,
   exportChemRefiningAuditXlsx,
   exportMarketplaceGigAuditXlsx,
+  exportSportsEntertainmentAuditXlsx,
   exportSaasCohortAuditXlsx,
   exportSensitivityXlsx,
   exportSurgicalAuditedXlsx,
@@ -478,6 +484,7 @@ interface StudioState {
   wealthReport: WealthAuditReport | null;
   chemReport: ChemAuditReport | null;
   marketplaceReport: MarketplaceAuditReport | null;
+  entertainmentReport: EntAuditReport | null;
   dealRoomReport: DealRoomDiligenceReport | null;
   activeExcelRiskKind: string | null;
   excelRiskCursor: number;
@@ -583,6 +590,7 @@ const state: StudioState = {
   wealthReport: null,
   chemReport: null,
   marketplaceReport: null,
+  entertainmentReport: null,
   dealRoomReport: null,
   activeExcelRiskKind: null,
   excelRiskCursor: 0,
@@ -1976,6 +1984,12 @@ function recomputeReportAndRender(): void {
     recomputeAndRenderMarketplacePanel();
   } else {
     state.marketplaceReport = null;
+  }
+  const entPanel = document.getElementById("entertainment-panel");
+  if (entPanel && !entPanel.classList.contains("hidden")) {
+    recomputeAndRenderEntertainmentPanel();
+  } else {
+    state.entertainmentReport = null;
   }
   const drPanel = document.getElementById("dealroom-panel");
   if (drPanel && !drPanel.classList.contains("hidden")) {
@@ -4763,6 +4777,7 @@ function wireEvents(): void {
   wireWealthPanelEvents();
   wireChemPanelEvents();
   wireMarketplacePanelEvents();
+  wireEntertainmentPanelEvents();
   wireDealRoomPanelEvents();
   wireManualSnipDrag();
 }
@@ -4830,6 +4845,7 @@ function resetSensitivityAndRiskUi(): void {
   state.wealthReport = null;
   state.chemReport = null;
   state.marketplaceReport = null;
+  state.entertainmentReport = null;
   state.dealRoomReport = null;
   lastSensWorkbookFileName = "";
   const sensPanel = document.getElementById("sensitivity-panel");
@@ -5417,6 +5433,26 @@ function resetSensitivityAndRiskUi(): void {
   if (mktGrid) clearChildren(mktGrid);
   const mktTbody = document.getElementById("marketplace-checks-tbody");
   if (mktTbody) clearChildren(mktTbody);
+  document.getElementById("entertainment-panel")?.classList.add("hidden");
+  document.getElementById("open-entertainment-btn")?.setAttribute("aria-expanded", "false");
+  const entSummary = document.getElementById("entertainment-summary");
+  if (entSummary) entSummary.textContent = "";
+  const entExpBtn = document.getElementById("entertainment-export-xlsx-btn") as HTMLButtonElement | null;
+  if (entExpBtn) entExpBtn.disabled = true;
+  const entCopyBtn = document.getElementById("entertainment-copy-md-btn") as HTMLButtonElement | null;
+  entCopyGen++;
+  if (entCopyTimer) {
+    clearTimeout(entCopyTimer);
+    entCopyTimer = null;
+  }
+  if (entCopyBtn) {
+    entCopyBtn.disabled = true;
+    entCopyBtn.textContent = "Copy Sports/Venues Memo";
+  }
+  const entGrid = document.getElementById("entertainment-summary-grid");
+  if (entGrid) clearChildren(entGrid);
+  const entTbody = document.getElementById("entertainment-checks-tbody");
+  if (entTbody) clearChildren(entTbody);
   const autoGrid = document.getElementById("auto-summary-grid");
   if (autoGrid) clearChildren(autoGrid);
   const autoTbody = document.getElementById("auto-checks-tbody");
@@ -19839,6 +19875,290 @@ function wireMarketplacePanelEvents(): void {
     } catch {
       if (gen === mktCopyGen) {
         showErrorBanner("Clipboard write blocked by browser — download Marketplace .xlsx instead.");
+      }
+    }
+  });
+}
+
+function recomputeAndRenderEntertainmentPanel(): void {
+  if (!state.xlsxModel && !state.pdfModel) {
+    state.entertainmentReport = null;
+    return;
+  }
+  const materiality = state.materialityMicro > 0n ? Number(state.materialityMicro) / 1_000_000 : undefined;
+  const report = runSportsEntertainmentAudit(
+    { pdfModel: state.pdfModel ?? undefined, xlsxModel: state.xlsxModel ?? undefined },
+    { materiality },
+  );
+  state.entertainmentReport = report;
+  renderEntertainmentPanel(report);
+}
+
+function renderEntertainmentPanel(report: EntAuditReport): void {
+  const summaryEl = document.getElementById("entertainment-summary");
+  const gridEl = document.getElementById("entertainment-summary-grid");
+  const tbody = document.getElementById("entertainment-checks-tbody");
+  const exportBtn = document.getElementById("entertainment-export-xlsx-btn") as HTMLButtonElement | null;
+  const copyBtn = document.getElementById("entertainment-copy-md-btn") as HTMLButtonElement | null;
+
+  const isIncomplete = report.overallStatus === "INCOMPLETE";
+  if (exportBtn) exportBtn.disabled = isIncomplete;
+  if (copyBtn) copyBtn.disabled = isIncomplete;
+
+  const m = report.metrics;
+  const mCcy = m.latestCurrency ?? report.currency;
+  const pcCcy = m.latestTotalPerCapCurrency ?? mCcy;
+  const yieldCcy = m.latestCruiseNetYieldCurrency ?? mCcy;
+  const ggrCcy = m.latestGgrCurrency ?? mCcy;
+  if (summaryEl) {
+    const tags: string[] = [`${report.overallStatus} (${report.passCount} Pass · ${report.warningCount} Warn · ${report.failCount} Fail)`];
+    if (m.latestUtilizationPct !== undefined) tags.push(`Util ${(m.latestUtilizationPct * 100).toFixed(1)}%`);
+    if (m.latestCruiseNetYield !== undefined) tags.push(`Yield ${formatEntUnitMoney(m.latestCruiseNetYield, yieldCcy)}/ALBD`);
+    if (m.latestGgr !== undefined) tags.push(`GGR ${formatEntMoney(m.latestGgr, ggrCcy)}`);
+    summaryEl.textContent = tags.join(" · ");
+  }
+
+  const fmtVal = (v: number | string, u: EntAuditReport["checks"][number]["unit"], ccy: string): string => {
+    if (typeof v !== "number") return String(v);
+    if (u === "PERCENT") return `${(v * 100).toFixed(2)}%`;
+    if (u === "UNIT_MONEY") return formatEntUnitMoney(v, ccy);
+    if (u === "COUNT") return Math.round(v).toLocaleString("en-US");
+    return formatEntMoney(v, ccy);
+  };
+
+  if (gridEl) {
+    clearChildren(gridEl);
+    interface Card {
+      name: string;
+      status: "PASS" | "BREACH" | "AMBIGUOUS_ROUNDING";
+      badge: string;
+      lines: string[];
+    }
+    const cards: Card[] = [];
+
+    // RT72-12: Route ENT_ERR_* errors to their exact domain card (Casino vs Sports vs Venue/Cruise)!
+    const isCasinoErr = (k: string) => /^ENT_ERR_(?:TABLE_|SLOT_|OTHER_GAMING_WIN|GGR)/.test(k);
+    const isSportsErr = (k: string) => /^ENT_ERR_(?:MEDIA_|SPONSORSHIP_|PLAYER_|PAYROLL_|ADJ_EBITDA|EBITDA_)/.test(k);
+
+    const venueChecks = report.checks.filter(
+      (c) =>
+        [
+          "ENT_ATTEND_PERCAP_REV_PROOF",
+          "ENT_TICKET_REV_PROOF",
+          "ENT_INPARK_REV_PROOF",
+          "ENT_CAPACITY_UTIL_PROOF",
+          "ENT_CRUISE_NET_YIELD_PROOF",
+          "ENT_CRUISE_NCC_PROOF",
+          "ENT_WATCH_LOW_UTIL",
+          "ENT_WATCH_CRUISE_COST_SQUEEZE",
+          "ENT_ATTEND_DOMAIN_ERR",
+          "ENT_CAP_DOMAIN_ERR",
+          "ENT_ALBD_DOMAIN_ERR",
+          "ENT_UTIL_DOMAIN_ERR",
+          "ENT_ATP_DOMAIN_ERR",
+          "ENT_INPARK_PC_DOMAIN_ERR",
+          "ENT_TOT_PC_DOMAIN_ERR",
+          "ENT_TICKET_REV_DOMAIN_ERR",
+          "ENT_INPARK_REV_DOMAIN_ERR",
+          "ENT_YIELD_DOMAIN_ERR",
+        ].includes(c.accountKey) || (c.accountKey.startsWith("ENT_ERR_") && !isCasinoErr(c.accountKey) && !isSportsErr(c.accountKey)),
+    );
+    if (venueChecks.length > 0 || m.latestAttendance !== undefined || m.latestCruiseNetYield !== undefined) {
+      const hasFail = venueChecks.some((c) => c.status === "FAIL");
+      const hasWarn = !hasFail && venueChecks.some((c) => c.status === "WARNING");
+      cards.push({
+        name: "Parks, Venues & Cruise Yields",
+        status: hasFail ? "BREACH" : hasWarn ? "AMBIGUOUS_ROUNDING" : "PASS",
+        badge: hasFail ? "BREAK" : hasWarn ? "REVIEW" : "TIED",
+        lines: [
+          `Attendance / Util: ${m.latestAttendance !== undefined ? Math.round(m.latestAttendance).toLocaleString("en-US") : "—"} / ${m.latestUtilizationPct !== undefined ? `${(m.latestUtilizationPct * 100).toFixed(1)}%` : "—"}`,
+          `Per-Cap / Net Yield: ${m.latestTotalPerCapSpend !== undefined ? formatEntUnitMoney(m.latestTotalPerCapSpend, pcCcy) : "—"} / ${m.latestCruiseNetYield !== undefined ? `${formatEntUnitMoney(m.latestCruiseNetYield, yieldCcy)}/ALBD` : "—"}`,
+        ],
+      });
+    }
+
+    const casinoChecks = report.checks.filter(
+      (c) =>
+        [
+          "ENT_TABLE_HOLD_PROOF",
+          "ENT_SLOT_HOLD_PROOF",
+          "ENT_GGR_BRIDGE_PROOF",
+          "ENT_WATCH_HOLD_VARIANCE",
+          "ENT_TDROP_DOMAIN_ERR",
+          "ENT_THOLD_DOMAIN_ERR",
+          "ENT_SHANDLE_DOMAIN_ERR",
+          "ENT_SHOLD_DOMAIN_ERR",
+          "ENT_GGR_DOMAIN_ERR",
+        ].includes(c.accountKey) || isCasinoErr(c.accountKey),
+    );
+    if (casinoChecks.length > 0 || m.latestGgr !== undefined || m.latestTableHoldPct !== undefined) {
+      const hasFail = casinoChecks.some((c) => c.status === "FAIL");
+      const hasWarn = !hasFail && casinoChecks.some((c) => c.status === "WARNING");
+      cards.push({
+        name: "Casino Drop, Hold % & GGR",
+        status: hasFail ? "BREACH" : hasWarn ? "AMBIGUOUS_ROUNDING" : "PASS",
+        badge: hasFail ? "BREAK" : hasWarn ? "REVIEW" : "TIED",
+        lines: [
+          `Gross Gaming Revenue: ${m.latestGgr !== undefined ? formatEntMoney(m.latestGgr, ggrCcy) : "—"}`,
+          `Table Hold %: ${m.latestTableHoldPct !== undefined ? `${(m.latestTableHoldPct * 100).toFixed(2)}%` : "—"}`,
+        ],
+      });
+    }
+
+    const sportsChecks = report.checks.filter(
+      (c) =>
+        [
+          "ENT_SPORTS_REV_BRIDGE_PROOF",
+          "ENT_PAYROLL_PCT_PROOF",
+          "ENT_EBITDA_MARGIN_PROOF",
+          "ENT_WATCH_HIGH_PAYROLL",
+          "ENT_WATCH_WEAK_EBITDA",
+          "ENT_REV_DOMAIN_ERR",
+          "ENT_PAYROLL_DOMAIN_ERR",
+          "ENT_PAYROLL_PCT_DOMAIN_ERR",
+          "ENT_EBITDA_MARGIN_DOMAIN_ERR",
+        ].includes(c.accountKey) || isSportsErr(c.accountKey),
+    );
+    if (sportsChecks.length > 0 || m.latestPayrollPct !== undefined || m.latestEbitdaMarginPct !== undefined) {
+      const hasFail = sportsChecks.some((c) => c.status === "FAIL");
+      const hasWarn = !hasFail && sportsChecks.some((c) => c.status === "WARNING");
+      cards.push({
+        name: "Sports Franchises, Payroll & EBITDAR",
+        status: hasFail ? "BREACH" : hasWarn ? "AMBIGUOUS_ROUNDING" : "PASS",
+        badge: hasFail ? "BREAK" : hasWarn ? "REVIEW" : "TIED",
+        lines: [
+          `Player Payroll % of Rev: ${m.latestPayrollPct !== undefined ? `${(m.latestPayrollPct * 100).toFixed(2)}%` : "—"}`,
+          `Adj EBITDA / EBITDAR Margin: ${m.latestEbitdaMarginPct !== undefined ? `${(m.latestEbitdaMarginPct * 100).toFixed(2)}%` : "—"}`,
+        ],
+      });
+    }
+
+    if (cards.length === 0) {
+      const emptyCard = el("div", "covenant-card");
+      emptyCard.appendChild(el("div", "covenant-title", "No Entertainment, Sports, Cruise or Casino Schedule Detected"));
+      emptyCard.appendChild(
+        el(
+          "div",
+          "covenant-detail",
+          "Upload a workbook with Theme Park Attendance/Per-Cap, Cruise ALBD/Net Yield, Casino Table/Slot Hold & GGR, or Sports Franchise Revenue/Payroll.",
+        ),
+      );
+      gridEl.appendChild(emptyCard);
+    } else {
+      for (const card of cards) {
+        const div = el("div", `covenant-card covenant-${card.status}`);
+        const head = el("div", "covenant-head");
+        head.appendChild(el("span", "covenant-title", card.name));
+        head.appendChild(el("span", `covenant-badge covenant-badge-${card.status}`, card.badge));
+        div.appendChild(head);
+        for (const ln of card.lines) div.appendChild(el("div", "covenant-detail mono-sm", ln));
+        gridEl.appendChild(div);
+      }
+    }
+  }
+
+  if (tbody) {
+    clearChildren(tbody);
+    for (const c of report.checks) {
+      const tr = document.createElement("tr");
+      tr.appendChild(el("td", "mono-sm", c.id));
+      const titleTd = document.createElement("td");
+      titleTd.appendChild(el("div", "finding-title", c.label));
+      titleTd.appendChild(el("div", "finding-sub", c.detail));
+      tr.appendChild(titleTd);
+      tr.appendChild(el("td", "mono-sm", fmtVal(c.expected, c.unit, c.currency)));
+      tr.appendChild(el("td", "mono-sm", fmtVal(c.actual, c.unit, c.currency)));
+      const refsTd = el("td", "mono-sm");
+      if (c.refs.length === 0) {
+        refsTd.textContent = "—";
+      } else {
+        for (const ref of c.refs) {
+          const btn = el("button", "cell-jump-btn mono-sm", `${ref.sheet}!${ref.address}`);
+          btn.type = "button";
+          btn.addEventListener("click", () => {
+            jumpToWorkbookCell(ref.sheet, ref.address);
+          });
+          refsTd.appendChild(btn);
+        }
+      }
+      tr.appendChild(refsTd);
+      const pillTd = document.createElement("td");
+      const sevCls =
+        c.status === "FAIL" ? "sev-pill sev-pill-RED" : c.status === "WARNING" ? "sev-pill sev-pill-AMBER" : "sev-pill sev-pill-GREEN";
+      pillTd.appendChild(el("span", sevCls, c.status));
+      tr.appendChild(pillTd);
+      tbody.appendChild(tr);
+    }
+  }
+}
+
+let entCopyTimer: ReturnType<typeof setTimeout> | null = null;
+let entCopyGen = 0;
+
+function wireEntertainmentPanelEvents(): void {
+  const openBtn = document.getElementById("open-entertainment-btn");
+  const closeBtn = document.getElementById("close-entertainment-btn");
+  const panel = document.getElementById("entertainment-panel");
+  const exportXlsxBtn = document.getElementById("entertainment-export-xlsx-btn");
+  const copyMdBtn = document.getElementById("entertainment-copy-md-btn");
+
+  const closeEntPanel = () => {
+    entCopyGen++;
+    panel?.classList.add("hidden");
+    openBtn?.setAttribute("aria-expanded", "false");
+    if (entCopyTimer) {
+      clearTimeout(entCopyTimer);
+      entCopyTimer = null;
+      if (copyMdBtn) copyMdBtn.textContent = "Copy Sports/Venues Memo";
+    }
+  };
+  openBtn?.addEventListener("click", () => {
+    if (!panel || (!state.pdfModel && !state.xlsxModel)) return;
+    if (!panel.classList.contains("hidden")) {
+      closeEntPanel();
+      return;
+    }
+    panel.classList.remove("hidden");
+    openBtn.setAttribute("aria-expanded", "true");
+    recomputeAndRenderEntertainmentPanel();
+    panel.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  });
+  closeBtn?.addEventListener("click", closeEntPanel);
+  exportXlsxBtn?.addEventListener("click", () => {
+    if (!state.entertainmentReport) recomputeAndRenderEntertainmentPanel();
+    if (!state.entertainmentReport || state.entertainmentReport.overallStatus === "INCOMPLETE") return;
+    try {
+      const bytes = exportSportsEntertainmentAuditXlsx(state.entertainmentReport, state.engagement);
+      const base = state.entertainmentReport.sourceName.replace(/[^A-Za-z0-9._-]+/g, "_").slice(0, 48);
+      triggerDownload(
+        bytes,
+        `Crossfoot_Entertainment_${base}.xlsx`,
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      );
+    } catch (err) {
+      showErrorBanner(`Sports/Venues .xlsx export failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  });
+  copyMdBtn?.addEventListener("click", async () => {
+    if (!state.entertainmentReport) recomputeAndRenderEntertainmentPanel();
+    if (!state.entertainmentReport || state.entertainmentReport.overallStatus === "INCOMPLETE") return;
+    const gen = ++entCopyGen;
+    const md = buildSportsEntertainmentAuditMemoMarkdown(state.entertainmentReport, state.engagement)
+      .replace(/\r\n?/g, "\n")
+      .replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, "?");
+    try {
+      await navigator.clipboard.writeText(md);
+      if (gen !== entCopyGen || panel?.classList.contains("hidden")) return;
+      copyMdBtn.textContent = "Copied Memo ✓";
+      if (entCopyTimer) clearTimeout(entCopyTimer);
+      entCopyTimer = setTimeout(() => {
+        if (gen !== entCopyGen) return;
+        copyMdBtn.textContent = "Copy Sports/Venues Memo";
+        entCopyTimer = null;
+      }, 2000);
+    } catch {
+      if (gen === entCopyGen) {
+        showErrorBanner("Clipboard write blocked by browser — download Sports/Venues .xlsx instead.");
       }
     }
   });

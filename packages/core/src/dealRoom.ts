@@ -1,7 +1,7 @@
 /**
- * Crossfoot v7.8.0 — 56-Pillar Institutional M&A / QoE & Investment Committee (IC) Deal-Room Diligence Suite!
+ * Crossfoot v8.2.0 — HISTORIC 60-Pillar Institutional M&A / QoE & Investment Committee (IC) Deal-Room Diligence Suite!
  *
- * Orchestrates ALL 56 deterministic Crossfoot financial verification engines in a single zero-upload pass (weights sum = 100%: 44×2% + 12×1% = 100% EXACT!).
+ * Orchestrates ALL 60 deterministic Crossfoot financial verification engines in a single zero-upload pass (weights sum = 100%: 40×2% + 20×1% = 100% EXACT!).
  *  1. Excel Formula AST & Structural Integrity Audit (2%)
  *  2. 3-Statement Integrated Model Audit (2%)
  *  3. Institutional DCF, Enterprise Value Bridge & Multiples Valuation Audit (2%)
@@ -127,6 +127,7 @@ import { runIndustrialEquipAudit, type IndEquipAuditReport } from "./industrialE
 import { runWealthBrokerageAudit, type WealthAuditReport } from "./wealthBrokerageAudit.ts";
 import { runChemRefiningAudit, type ChemAuditReport } from "./chemRefiningAudit.ts";
 import { runMarketplaceGigAudit, type MarketplaceAuditReport } from "./marketplaceGigAudit.ts";
+import { runSportsEntertainmentAudit, formatEntUnitMoney, type EntAuditReport } from "./sportsEntertainmentAudit.ts";
 
 export type DiligencePillarId =
   | "EXCEL_AST"
@@ -181,6 +182,7 @@ export type DiligencePillarId =
   | "WEALTH_BROKERAGE"
   | "CHEM_REFINING_MATERIALS"
   | "MARKETPLACE_GIG_ECON"
+  | "SPORTS_ENTERTAINMENT_VENUE"
   | "FX_TRANSLATION"
   | "SAAS_COHORT"
   | "CAP_TABLE"
@@ -286,6 +288,7 @@ export interface DealRoomDiligenceReport {
   wealthAudit?: WealthAuditReport;
   chemAudit?: ChemAuditReport;
   marketplaceAudit?: MarketplaceAuditReport;
+  entertainmentAudit?: EntAuditReport;
   fx?: FxTranslationAuditReport;
   saas?: SaasCohortAuditReport;
   capTable?: CapTableAuditReport;
@@ -4344,7 +4347,7 @@ export function runExecutiveDiligenceSuite(
     });
   }
 
-  // ── Pillar 41: Institutional Semiconductor, Foundry & AI Data Center Infrastructure Economics (Weight 2) ──
+  // ── Pillar 41: Institutional Semiconductor, Foundry & AI Data Center Infrastructure Economics (Weight 1 — rebalanced in v8.2.0 for 40×2% + 20×1% = 100%) ──
   const semiAudit = runSemiconductorAiInfraAudit(input, { materiality: safeMateriality });
   for (const w of semiAudit.warnings) addWarning(w);
   if (semiAudit.overallStatus !== "INCOMPLETE") {
@@ -4472,7 +4475,7 @@ export function runExecutiveDiligenceSuite(
       name: "Semiconductor, Foundry & AI Infra",
       status: semiAudit.overallStatus,
       score: semiScore,
-      weight: 2,
+      weight: 1,
       passCount: semiAudit.passCount,
       warningCount: semiAudit.warningCount,
       failCount: semiAudit.failCount,
@@ -4500,7 +4503,7 @@ export function runExecutiveDiligenceSuite(
       name: "Semiconductor, Foundry & AI Infra",
       status: "NOT_APPLICABLE",
       score: null,
-      weight: 2,
+      weight: 1,
       passCount: 0,
       warningCount: 0,
       failCount: 0,
@@ -5665,7 +5668,87 @@ export function runExecutiveDiligenceSuite(
     });
   }
 
-  // ── Pillar 53: Multi-Currency ASC 830 FX & Constant-Currency Audit (Weight 1 — 41×2% + 18×1% = 100%) ──
+  // ── Pillar 53: HISTORIC 60-Pillar Milestone — Institutional Live Entertainment, Sports Franchises, Theme Parks, Cruises & Casinos (Weight 1 — v8.2.0; 40×2% + 20×1% = 100%) ──
+  const entertainmentAudit = runSportsEntertainmentAudit(input, { materiality: safeMateriality });
+  if (entertainmentAudit.overallStatus !== "INCOMPLETE") {
+    for (const w of entertainmentAudit.warnings) addWarning(w);
+    const entFails = entertainmentAudit.checks.filter((c) => c.status === "FAIL");
+    const isCascadingEntDerived = (c: (typeof entFails)[number]): boolean => {
+      if (c.accountKey === "ENT_GGR_BRIDGE_PROOF") {
+        if (entFails.some((o) => o.sheet === c.sheet && o.period === c.period && (o.accountKey === "ENT_TABLE_HOLD_PROOF" || o.accountKey === "ENT_SLOT_HOLD_PROOF"))) return true;
+      }
+      if (c.accountKey === "ENT_SPORTS_REV_BRIDGE_PROOF") {
+        // RT72-11: Gate/Ticket Revenue break cascades into Sports Franchise Revenue Bridge!
+        if (entFails.some((o) => o.sheet === c.sheet && o.period === c.period && o.accountKey === "ENT_TICKET_REV_PROOF")) return true;
+      }
+      if (c.accountKey === "ENT_PAYROLL_PCT_PROOF" || c.accountKey === "ENT_EBITDA_MARGIN_PROOF") {
+        if (
+          entFails.some(
+            (o) =>
+              o.sheet === c.sheet &&
+              o.period === c.period &&
+              (o.accountKey === "ENT_SPORTS_REV_BRIDGE_PROOF" ||
+                o.accountKey === "ENT_ATTEND_PERCAP_REV_PROOF" ||
+                o.accountKey === "ENT_GGR_BRIDGE_PROOF" ||
+                o.accountKey === "ENT_CRUISE_NET_YIELD_PROOF"),
+          )
+        ) {
+          return true;
+        }
+      }
+      return false;
+    };
+    const entIndepFails = entFails.filter((c) => !isCascadingEntDerived(c)).length;
+    const entDerivedFails = entFails.length - entIndepFails;
+    const entScore = Math.max(0, Math.round(100 - entIndepFails * 25 - entDerivedFails * 8 - entertainmentAudit.warningCount * 8));
+    const entTags: string[] = [];
+    if (entertainmentAudit.metrics.latestUtilizationPct !== undefined) {
+      entTags.push(`Util ${(entertainmentAudit.metrics.latestUtilizationPct * 100).toFixed(1)}%`);
+    }
+    if (entertainmentAudit.metrics.latestCruiseNetYield !== undefined) {
+      const yCcy = entertainmentAudit.metrics.latestCruiseNetYieldCurrency ?? entertainmentAudit.currency;
+      entTags.push(`Yield ${formatEntUnitMoney(entertainmentAudit.metrics.latestCruiseNetYield, yCcy)}/ALBD`);
+    }
+    if (entertainmentAudit.metrics.latestTableHoldPct !== undefined) {
+      entTags.push(`Hold ${(entertainmentAudit.metrics.latestTableHoldPct * 100).toFixed(1)}%`);
+    }
+    if (entertainmentAudit.metrics.latestEbitdaMarginPct !== undefined) {
+      entTags.push(`EBITDAR ${(entertainmentAudit.metrics.latestEbitdaMarginPct * 100).toFixed(1)}%`);
+    }
+    pillars.push({
+      id: "SPORTS_ENTERTAINMENT_VENUE",
+      name: "Entertainment, Sports & Casinos",
+      status: entertainmentAudit.overallStatus,
+      score: entScore,
+      weight: 1,
+      passCount: entertainmentAudit.passCount,
+      warningCount: entertainmentAudit.warningCount,
+      failCount: entertainmentAudit.failCount,
+      headline: `${entertainmentAudit.metrics.standardLabel} (${entertainmentAudit.metrics.periodCount} periods${entTags.length > 0 ? ` · ${entTags.join(" · ")}` : ""}): ${entertainmentAudit.passCount} Pass · ${entertainmentAudit.warningCount} Warn · ${entertainmentAudit.failCount} Fail`,
+    });
+    for (const c of entertainmentAudit.checks) {
+      if (c.status === "FAIL") {
+        const isDerived = isCascadingEntDerived(c);
+        pushFlag("SPORTS_ENTERTAINMENT_VENUE", "Entertainment, Sports & Casinos", isDerived ? "HIGH" : "CRITICAL", "RED", c.label, c.detail, c.refs);
+      } else if (c.status === "WARNING") {
+        pushFlag("SPORTS_ENTERTAINMENT_VENUE", "Entertainment, Sports & Casinos", "MEDIUM", "AMBER", c.label, c.detail, c.refs);
+      }
+    }
+  } else {
+    pillars.push({
+      id: "SPORTS_ENTERTAINMENT_VENUE",
+      name: "Entertainment, Sports & Casinos",
+      status: "NOT_APPLICABLE",
+      score: null,
+      weight: 1,
+      passCount: 0,
+      warningCount: 0,
+      failCount: 0,
+      headline: "No Live Entertainment, Sports Franchise, Theme Park, Cruise (ALBD/Net Yield) or Casino (Drop/Hold/GGR) schedule detected.",
+    });
+  }
+
+  // ── Pillar 54: Multi-Currency ASC 830 FX & Constant-Currency Audit (Weight 1 — 40×2% + 20×1% = 100%) ──
   const fxMat =
     safeMateriality !== undefined
       ? safeMateriality
@@ -6098,6 +6181,7 @@ export function runExecutiveDiligenceSuite(
     wealthAudit,
     chemAudit,
     marketplaceAudit,
+    entertainmentAudit,
     fx,
     saas,
     capTable,
@@ -6138,7 +6222,7 @@ export function buildDealRoomMemoMarkdown(
   lines.push(``);
 
   lines.push(
-    `## 59-Pillar Diligence Scorecard`,
+    `## 60-Pillar Diligence Scorecard`,
     ``,
     `| Pillar | Status | Score | Weight | Pass | Warn | Fail | Summary |`,
     `| --- | :---: | ---: | ---: | ---: | ---: | ---: | --- |`,

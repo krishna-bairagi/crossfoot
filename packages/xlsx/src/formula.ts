@@ -1119,7 +1119,10 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     "LEGACY.ODDFPRICE", "LEGACY.ODDFYIELD", "LEGACY.ODDLPRICE", "LEGACY.ODDLYIELD",
     "LEGACY.AMORLINC", "LEGACY.AMORDEGRC", "LEGACY.SLN", "LEGACY.SYD", "LEGACY.DDB",
     "LEGACY.PMT", "LEGACY.PPMT", "LEGACY.IPMT", "LEGACY.PV", "LEGACY.FV", "LEGACY.NPER", "LEGACY.RATE",
+    "LEGACY.DB", "LEGACY.VDB", "LEGACY.ISPMT", "LEGACY.PDURATION", "LEGACY.RRI",
+    "LEGACY.DATE", "LEGACY.TIME", "LEGACY.DAYS", "LEGACY.DAYS360", "LEGACY.DATEDIF",
     "PMT", "PPMT", "IPMT", "PV", "FV", "NPER", "RATE",
+    "DB", "VDB", "ISPMT", "PDURATION", "RRI", "DATE", "TIME", "DAYS", "DAYS360", "DATEDIF",
     "ODDFPRICE", "ODDFPRICE_ADD", "ODDFYIELD", "ODDFYIELD_ADD", "ODDLPRICE", "ODDLPRICE_ADD", "ODDLYIELD", "ODDLYIELD_ADD",
     "AMORLINC", "AMORLINC_ADD", "AMORDEGRC", "AMORDEGRC_ADD", "SLN", "SYD", "DDB",
     "PRICE", "PRICE_ADD", "DURATION", "DURATION_ADD", "MDURATION", "MDURATION_ADD",
@@ -3610,9 +3613,13 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       if (args[3]) return evaluateAst(args[3]!, ctx);
       return { status: "ERROR", errorCode: "#N/A" };
     }
-    case "DB": {
+    case "DB":
+    case "LEGACY.DB": {
       // Fixed-declining balance depreciation (exact Excel 3-decimal rate rounding)
-      if (args.length < 4) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (args.length < 4 || args.length > 5) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (fn === "LEGACY.DB" && (args[0]!.kind === "empty_arg" || args[1]!.kind === "empty_arg" || args[2]!.kind === "empty_arg" || args[3]!.kind === "empty_arg")) {
+        return { status: "ERROR", errorCode: "#VALUE!" };
+      }
       const cRes = evaluateAst(args[0]!, ctx);
       if (cRes.status !== "OK") return cRes;
       const sRes = evaluateAst(args[1]!, ctx);
@@ -3621,10 +3628,14 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       if (lRes.status !== "OK") return lRes;
       const pRes = evaluateAst(args[3]!, ctx);
       if (pRes.status !== "OK") return pRes;
+      if (fn === "LEGACY.DB" && (typeof cRes.value === "boolean" || typeof sRes.value === "boolean" || typeof lRes.value === "boolean" || typeof pRes.value === "boolean")) {
+        return { status: "ERROR", errorCode: "#VALUE!" };
+      }
       let month = 12;
       if (args[4] && args[4].kind !== "empty_arg") {
         const mRes = evaluateAst(args[4], ctx);
         if (mRes.status !== "OK") return mRes;
+        if (fn === "LEGACY.DB" && typeof mRes.value === "boolean") return { status: "ERROR", errorCode: "#VALUE!" };
         month = toArithNum(mRes.value);
       }
       const cost = toArithNum(cRes.value);
@@ -3687,8 +3698,10 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       }
       return Number.isFinite(dep) ? { status: "OK", value: dep } : { status: "ERROR", errorCode: "#NUM!" };
     }
-    case "ISPMT": {
-      if (args.length < 4) return { status: "ERROR", errorCode: "#VALUE!" };
+    case "ISPMT":
+    case "LEGACY.ISPMT": {
+      if (args.length !== 4) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (fn === "LEGACY.ISPMT" && args.some((a) => a.kind === "empty_arg")) return { status: "ERROR", errorCode: "#VALUE!" };
       const rRes = evaluateAst(args[0]!, ctx);
       if (rRes.status !== "OK") return rRes;
       const pRes = evaluateAst(args[1]!, ctx);
@@ -3697,6 +3710,9 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       if (nRes.status !== "OK") return nRes;
       const pvRes = evaluateAst(args[3]!, ctx);
       if (pvRes.status !== "OK") return pvRes;
+      if (fn === "LEGACY.ISPMT" && (typeof rRes.value === "boolean" || typeof pRes.value === "boolean" || typeof nRes.value === "boolean" || typeof pvRes.value === "boolean")) {
+        return { status: "ERROR", errorCode: "#VALUE!" };
+      }
       const rate = toArithNum(rRes.value);
       const per = toArithNum(pRes.value);
       const nper = toArithNum(nRes.value);
@@ -3779,14 +3795,19 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       return Number.isFinite(recovered) ? { status: "OK", value: recovered } : { status: "ERROR", errorCode: "#NUM!" };
     }
     case "PDURATION":
-    case "G_DURATION": {
+    case "G_DURATION":
+    case "LEGACY.PDURATION": {
       if (args.length !== 3) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (fn === "LEGACY.PDURATION" && args.some((a) => a.kind === "empty_arg")) return { status: "ERROR", errorCode: "#VALUE!" };
       const rRes = evaluateAst(args[0]!, ctx);
       if (rRes.status !== "OK") return rRes;
       const pvRes = evaluateAst(args[1]!, ctx);
       if (pvRes.status !== "OK") return pvRes;
       const fvRes = evaluateAst(args[2]!, ctx);
       if (fvRes.status !== "OK") return fvRes;
+      if (fn === "LEGACY.PDURATION" && (typeof rRes.value === "boolean" || typeof pvRes.value === "boolean" || typeof fvRes.value === "boolean")) {
+        return { status: "ERROR", errorCode: "#VALUE!" };
+      }
       const rate = toArithNum(rRes.value);
       const pv = toArithNum(pvRes.value);
       const fv = toArithNum(fvRes.value);
@@ -3804,14 +3825,19 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       const out = lnRatio / Math.log1p(rate);
       return Number.isFinite(out) ? { status: "OK", value: out } : { status: "ERROR", errorCode: "#NUM!" };
     }
-    case "RRI": {
-      if (args.length < 3) return { status: "ERROR", errorCode: "#VALUE!" };
+    case "RRI":
+    case "LEGACY.RRI": {
+      if (args.length !== 3) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (fn === "LEGACY.RRI" && args.some((a) => a.kind === "empty_arg")) return { status: "ERROR", errorCode: "#VALUE!" };
       const nRes = evaluateAst(args[0]!, ctx);
       if (nRes.status !== "OK") return nRes;
       const pvRes = evaluateAst(args[1]!, ctx);
       if (pvRes.status !== "OK") return pvRes;
       const fvRes = evaluateAst(args[2]!, ctx);
       if (fvRes.status !== "OK") return fvRes;
+      if (fn === "LEGACY.RRI" && (typeof nRes.value === "boolean" || typeof pvRes.value === "boolean" || typeof fvRes.value === "boolean")) {
+        return { status: "ERROR", errorCode: "#VALUE!" };
+      }
       const nper = toArithNum(nRes.value);
       const pv = toArithNum(pvRes.value);
       const fv = toArithNum(fvRes.value);
@@ -3831,13 +3857,15 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       return Number.isFinite(out) ? { status: "OK", value: out } : { status: "ERROR", errorCode: "#NUM!" };
     }
     case "DAYS":
-    case "DAYS_ADD": {
-      if (fn === "DAYS_ADD" ? args.length !== 2 : args.length < 2) return { status: "ERROR", errorCode: "#VALUE!" };
+    case "DAYS_ADD":
+    case "LEGACY.DAYS": {
+      if (args.length !== 2) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (fn === "LEGACY.DAYS" && args.some((a) => a.kind === "empty_arg")) return { status: "ERROR", errorCode: "#VALUE!" };
       const endRes = evaluateAst(args[0]!, ctx);
       if (endRes.status !== "OK") return endRes;
       const startRes = evaluateAst(args[1]!, ctx);
       if (startRes.status !== "OK") return startRes;
-      if (fn === "DAYS_ADD" && (typeof endRes.value === "boolean" || typeof startRes.value === "boolean")) {
+      if ((fn === "DAYS_ADD" || fn === "LEGACY.DAYS") && (typeof endRes.value === "boolean" || typeof startRes.value === "boolean")) {
         return { status: "ERROR", errorCode: "#VALUE!" };
       }
       // RT8-18: Support strict ISO YYYY-MM-DD text dates + enforce Excel serial bounds [0, 2958465]!
@@ -4128,14 +4156,19 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       }
       return v;
     }
-    case "DATE": {
-      if (args.length < 3) return { status: "ERROR", errorCode: "#VALUE!" };
+    case "DATE":
+    case "LEGACY.DATE": {
+      if (args.length !== 3) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (fn === "LEGACY.DATE" && args.some((a) => a.kind === "empty_arg")) return { status: "ERROR", errorCode: "#VALUE!" };
       const yRes = evaluateAst(args[0]!, ctx);
       if (yRes.status !== "OK") return yRes;
       const mRes = evaluateAst(args[1]!, ctx);
       if (mRes.status !== "OK") return mRes;
       const dRes = evaluateAst(args[2]!, ctx);
       if (dRes.status !== "OK") return dRes;
+      if (fn === "LEGACY.DATE" && (typeof yRes.value === "boolean" || typeof mRes.value === "boolean" || typeof dRes.value === "boolean")) {
+        return { status: "ERROR", errorCode: "#VALUE!" };
+      }
       const y = toArithNum(yRes.value);
       const m = toArithNum(mRes.value);
       const d = toArithNum(dRes.value);
@@ -4193,27 +4226,28 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       return out === null ? { status: "ERROR", errorCode: "#NUM!" } : { status: "OK", value: out };
     }
     case "DAYS360":
-    case "DAYS360_ADD": {
-      if (fn === "DAYS360_ADD" ? args.length < 2 || args.length > 3 : args.length < 2) {
+    case "DAYS360_ADD":
+    case "LEGACY.DAYS360": {
+      if (args.length < 2 || args.length > 3) {
+        return { status: "ERROR", errorCode: "#VALUE!" };
+      }
+      if (fn === "LEGACY.DAYS360" && (args[0]!.kind === "empty_arg" || args[1]!.kind === "empty_arg")) {
         return { status: "ERROR", errorCode: "#VALUE!" };
       }
       const sRes = evaluateAst(args[0]!, ctx);
       if (sRes.status !== "OK") return sRes;
       const eRes = evaluateAst(args[1]!, ctx);
       if (eRes.status !== "OK") return eRes;
-      if (fn === "DAYS360_ADD" && (typeof sRes.value === "boolean" || typeof eRes.value === "boolean")) {
+      if ((fn === "DAYS360_ADD" || fn === "LEGACY.DAYS360") && (typeof sRes.value === "boolean" || typeof eRes.value === "boolean")) {
         return { status: "ERROR", errorCode: "#VALUE!" };
       }
       let euro = false;
       if (args[2] && args[2].kind !== "empty_arg") {
         const methRes = evaluateAst(args[2], ctx);
         if (methRes.status !== "OK") return methRes;
-        if (typeof methRes.value === "boolean") euro = methRes.value;
-        else {
-          const mn = toArithNum(methRes.value);
-          if (Number.isNaN(mn)) return { status: "ERROR", errorCode: "#VALUE!" };
-          euro = mn !== 0;
-        }
+        const mb = toExcelBoolFlag(methRes.value);
+        if (mb === null) return { status: "ERROR", errorCode: "#VALUE!" };
+        euro = mb;
       }
       const sSerial = parseExcelDateArg(sRes.value);
       const eSerial = parseExcelDateArg(eRes.value);
@@ -5741,15 +5775,17 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       return { status: "OK", value: out };
     }
     // ── v2.3.0: Financial Model Date Interval & Text Parsing Functions (158 total!) ──
-    case "DATEDIF": {
+    case "DATEDIF":
+    case "LEGACY.DATEDIF": {
       if (args.length !== 3) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (fn === "LEGACY.DATEDIF" && args.some((a) => a.kind === "empty_arg")) return { status: "ERROR", errorCode: "#VALUE!" };
       const sRes = evaluateAst(args[0]!, ctx);
       if (sRes.status !== "OK") return sRes;
       const eRes = evaluateAst(args[1]!, ctx);
       if (eRes.status !== "OK") return eRes;
       const uRes = evaluateAst(args[2]!, ctx);
       if (uRes.status !== "OK") return uRes;
-      if (typeof sRes.value === "boolean" || typeof eRes.value === "boolean" || sRes.value === "" || eRes.value === "") {
+      if (typeof sRes.value === "boolean" || typeof eRes.value === "boolean" || (fn === "LEGACY.DATEDIF" && typeof uRes.value === "boolean") || sRes.value === "" || eRes.value === "") {
         return { status: "ERROR", errorCode: "#VALUE!" };
       }
       const rawStart = parseExcelDateArg(sRes.value);
@@ -6166,10 +6202,17 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       const out = (x - mean) / sd;
       return Number.isFinite(out) ? { status: "OK", value: out } : { status: "ERROR", errorCode: "#NUM!" };
     }
-    case "VDB": {
+    case "VDB":
+    case "LEGACY.VDB": {
       if (args.length < 5 || args.length > 7) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (fn === "LEGACY.VDB" && args.slice(0, 5).some((a) => a.kind === "empty_arg")) {
+        return { status: "ERROR", errorCode: "#VALUE!" };
+      }
       const evals = args.map((a) => (a.kind === "empty_arg" ? { status: "OK" as const, value: null } : evaluateAst(a, ctx)));
       for (const r of evals) if (r.status !== "OK") return r;
+      if (fn === "LEGACY.VDB" && evals.slice(0, 6).some((r) => typeof r.value === "boolean")) {
+        return { status: "ERROR", errorCode: "#VALUE!" };
+      }
       const cost = toArithNum(evals[0]!.value ?? undefined);
       const salvage = toArithNum(evals[1]!.value ?? undefined);
       const life = toArithNum(evals[2]!.value ?? undefined);
@@ -10043,14 +10086,19 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       const out = isStd ? Math.sqrt(varScaled) * maxAbs : varScaled * maxAbs * maxAbs;
       return Number.isFinite(out) ? { status: "OK", value: out } : { status: "ERROR", errorCode: "#NUM!" };
     }
-    case "TIME": {
+    case "TIME":
+    case "LEGACY.TIME": {
       if (args.length !== 3) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (fn === "LEGACY.TIME" && args.some((a) => a.kind === "empty_arg")) return { status: "ERROR", errorCode: "#VALUE!" };
       const r0 = evaluateAst(args[0]!, ctx);
       if (r0.status !== "OK") return r0;
       const r1 = evaluateAst(args[1]!, ctx);
       if (r1.status !== "OK") return r1;
       const r2 = evaluateAst(args[2]!, ctx);
       if (r2.status !== "OK") return r2;
+      if (fn === "LEGACY.TIME" && (typeof r0.value === "boolean" || typeof r1.value === "boolean" || typeof r2.value === "boolean")) {
+        return { status: "ERROR", errorCode: "#VALUE!" };
+      }
       const hRaw = toArithNum(r0.value);
       const mRaw = toArithNum(r1.value);
       const sRaw = toArithNum(r2.value);

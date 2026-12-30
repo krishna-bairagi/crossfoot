@@ -275,7 +275,7 @@ describe("Crossfoot v7.7.0 — Commercial Engine #55 Agriculture, Timberland, Fo
     expect(CROSSFOOT_VERSION).toMatch(/^[78]\./);
     expect(html).toContain('id="open-agricpg-btn"');
     expect(html).toContain('id="agricpg-panel"');
-    expect(html).toMatch(/5[5-9] Pillars/);
+    expect(html).toMatch(/(?:5[5-9]|[6-9]\d) Pillars/);
     expect(html).not.toMatch(/\sstyle=/i);
     expect(mainTs).not.toMatch(/\.innerHTML\b|\.outerHTML\b/);
   });

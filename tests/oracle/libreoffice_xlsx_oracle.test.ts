@@ -1083,6 +1083,17 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
             ["FV_V81_ANN", { formula: "=FV(0.07,10,-2500,-10000,0)" }],
             ["NPER_V81_LOAN", { formula: "=NPER(0.06/12,-1500,60000)" }],
             ["RATE_V81_LOAN", { formula: "=RATE(48,-1500,60000)" }],
+            // HISTORIC v8.2.0 (950 FNS -> 950/950 STRICTLY UNIQUE LIVE CALC ROWS!!): +10 Non-Duplicate Live LibreOffice Calc parity checks backing v8.2.0 LEGACY.* Depreciation, Growth & Core Date/Time handlers!
+            ["DB_V82_Y2", { formula: "=DB(100000,10000,8,2,12)" }],
+            ["VDB_V82_S2_E4", { formula: "=VDB(80000,8000,10,2,4,2,FALSE)" }],
+            ["ISPMT_V82_M6", { formula: "=ISPMT(0.06/12,6,36,12000)" }],
+            ["PDURATION_V82_7PCT", { formula: "=PDURATION(0.07,2000,3500)" }],
+            ["RRI_V82_10Y", { formula: "=RRI(10,5000,12000)" }],
+            ["DATE_V82_JUL4", { formula: "=DATE(2026,7,4)" }],
+            ["TIME_V82_154530", { formula: "=TIME(15,45,30)" }],
+            ["DAYS_V82_Q3", { formula: "=DAYS(DATE(2026,9,30),DATE(2026,7,1))" }],
+            ["DAYS360_V82_EU", { formula: "=DAYS360(DATE(2026,1,31),DATE(2026,7,31),TRUE)" }],
+            ["DATEDIF_V82_YM", { formula: '=DATEDIF(DATE(2024,3,15),DATE(2026,11,20),"YM")' }],
           ],
         },
       ]);
@@ -2124,6 +2135,17 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
         939: 10000 * Math.pow(1.07, 10) + 2500 * ((Math.pow(1.07, 10) - 1) / 0.07), // FV(7%, 10, -2500, -10000)
         940: Math.log(1500 / (1500 - 60000 * (0.06 / 12))) / Math.log(1 + 0.06 / 12), // NPER(6%/12, -1500, 60000)
         941: 0.007701472488233204, // RATE(48, -1500, 60000)
+        // HISTORIC v8.2.0 (950 FNS! 940 -> 950/950 STRICTLY UNIQUE LIVE CALC ROWS!!)
+        942: 100000 * (1 - 0.25) * 0.25, // DB(100000, 10000, 8, 2, 12): rate=round(1-0.1^(1/8),3)=0.250 -> Y1=25000, Y2=18750
+        943: 80000 * 0.8 * 0.8 * 0.2 + 80000 * 0.8 * 0.8 * 0.8 * 0.2, // VDB(80000, 8000, 10, 2, 4, 2, FALSE) = 10240 + 8192 = 18432
+        944: -12000 * (0.06 / 12) * (1 - 6 / 36), // ISPMT(0.06/12, 6, 36, 12000) = -50
+        945: Math.log(3500 / 2000) / Math.log(1.07), // PDURATION(7%, 2000, 3500)
+        946: Math.pow(12000 / 5000, 1 / 10) - 1, // RRI(10, 5000, 12000)
+        947: 46207, // DATE(2026, 7, 4)
+        948: (15 * 3600 + 45 * 60 + 30) / 86400, // TIME(15, 45, 30)
+        949: 91, // DAYS(2026-09-30, 2026-07-01)
+        950: 180, // DAYS360(2026-01-31, 2026-07-31, TRUE)
+        951: 8, // DATEDIF(2024-03-15, 2026-11-20, "YM")
       };
 
       const parsedLocal = await parseXlsxBytes(rawBytes, "local.xlsx");
@@ -2179,7 +2201,7 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
         expect(existsSync(loOutPath)).toBe(true);
         const parsedLo = await parseXlsxBytes(new Uint8Array(readFileSync(loOutPath)), "lo_recalc.xlsx");
         const modelSheet = parsedLo.sheets.find((s) => s.name === "Model")!;
-        // Verify EVERY SINGLE ONE of the 930 oracle rows (B2..B931) against REAL LibreOffice Calc!
+        // Verify EVERY SINGLE ONE of the 950 oracle rows (B2..B951) against REAL LibreOffice Calc!
         for (const rowStr of Object.keys(expectedByRow)) {
           const r = Number(rowStr);
           const cell = modelSheet.cells.get(`B${r}`)!;

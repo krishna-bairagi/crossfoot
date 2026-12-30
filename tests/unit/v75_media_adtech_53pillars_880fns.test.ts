@@ -257,7 +257,7 @@ describe("Crossfoot v7.5.0 — Commercial Engine #53 Media, Streaming, Gaming & 
     expect(CROSSFOOT_VERSION).toMatch(/^[78]\./);
     expect(html).toContain('id="open-media-btn"');
     expect(html).toContain('id="media-panel"');
-    expect(html).toMatch(/5[3-9] Pillars/);
+    expect(html).toMatch(/(?:5[3-9]|[6-9]\d) Pillars/);
     expect(html).not.toMatch(/\sstyle=/i);
     expect(mainTs).not.toMatch(/\.innerHTML\b|\.outerHTML\b/);
   });

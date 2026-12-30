@@ -317,7 +317,7 @@ describe("Crossfoot v7.9.0 — Commercial Engine #57 Institutional Asset & Wealt
     expect(CROSSFOOT_VERSION).toMatch(/^[78]\./);
     expect(html).toContain('id="open-wealth-btn"');
     expect(html).toContain('id="wealth-panel"');
-    expect(html).toMatch(/5[7-9] Pillars/);
+    expect(html).toMatch(/(?:5[7-9]|[6-9]\d) Pillars/);
     expect(html).not.toMatch(/\sstyle=/i);
     expect(mainTs).not.toMatch(/\.innerHTML\b|\.outerHTML\b/);
   });
