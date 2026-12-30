@@ -166,6 +166,11 @@ import {
   formatLifeAnnuityMoney,
   formatLifeAnnuityCurrencySymbol,
   formatLifeAnnuitySubsectorLabel,
+  formatTimberMoney,
+  formatTimberCurrencySymbol,
+  formatTimberSubsectorLabel,
+  formatTimberAcres,
+  renderTimberForestryAuditMarkdown,
   formatChemUnitMoney,
   buildSaasAuditMemoMarkdown,
   buildSignOffLedgerCsv,
@@ -272,6 +277,7 @@ import {
   runMiningMetalsRoyaltiesAudit,
   runSpecialtyDistributionAudit,
   runLifeAnnuityReinsuranceAudit,
+  runTimberForestryLumberAudit,
   runSaasCohortAudit,
   runThreeStatementModelAudit,
   runValuationAudit,
@@ -369,6 +375,7 @@ import {
   type MiningAuditReport,
   type DistributionAuditReport,
   type LifeAnnuityAuditReport,
+  type TimberForestryAuditReport,
   type ReviewerSignOff,
   type RoundingMode,
   type SaasCohortAuditReport,
@@ -468,6 +475,7 @@ import {
   exportMiningMetalsRoyaltiesAuditXlsx,
   exportSpecialtyDistributionAuditXlsx,
   exportLifeAnnuityReinsuranceAuditXlsx,
+  exportTimberForestryLumberAuditXlsx,
   exportSaasCohortAuditXlsx,
   exportSensitivityXlsx,
   exportSurgicalAuditedXlsx,
@@ -656,6 +664,7 @@ interface StudioState {
   miningReport: MiningAuditReport | null;
   distReport: DistributionAuditReport | null;
   lifeReport: LifeAnnuityAuditReport | null;
+  timberReport: TimberForestryAuditReport | null;
   dealRoomReport: DealRoomDiligenceReport | null;
   activeExcelRiskKind: string | null;
   excelRiskCursor: number;
@@ -787,6 +796,7 @@ const state: StudioState = {
   miningReport: null,
   distReport: null,
   lifeReport: null,
+  timberReport: null,
   dealRoomReport: null,
   activeExcelRiskKind: null,
   excelRiskCursor: 0,
@@ -2336,6 +2346,12 @@ function recomputeReportAndRender(): void {
     recomputeAndRenderLifePanel();
   } else {
     state.lifeReport = null;
+  }
+  const timberPanel = document.getElementById("timber-panel");
+  if (timberPanel && !timberPanel.classList.contains("hidden")) {
+    recomputeAndRenderTimberPanel();
+  } else {
+    state.timberReport = null;
   }
   const drPanel = document.getElementById("dealroom-panel");
   if (drPanel && !drPanel.classList.contains("hidden")) {
@@ -5149,6 +5165,7 @@ function wireEvents(): void {
   wireMiningPanelEvents();
   wireDistPanelEvents();
   wireLifePanelEvents();
+  wireTimberPanelEvents();
   wireDealRoomPanelEvents();
   wireManualSnipDrag();
 }
@@ -5242,6 +5259,7 @@ function resetSensitivityAndRiskUi(): void {
   state.miningReport = null;
   state.distReport = null;
   state.lifeReport = null;
+  state.timberReport = null;
   state.dealRoomReport = null;
   lastSensWorkbookFileName = "";
   const sensPanel = document.getElementById("sensitivity-panel");
@@ -6350,6 +6368,26 @@ function resetSensitivityAndRiskUi(): void {
   if (lifeGrid) clearChildren(lifeGrid);
   const lifeTbody = document.getElementById("life-checks-tbody");
   if (lifeTbody) clearChildren(lifeTbody);
+  document.getElementById("timber-panel")?.classList.add("hidden");
+  document.getElementById("open-timber-btn")?.setAttribute("aria-expanded", "false");
+  const timberSummary = document.getElementById("timber-summary");
+  if (timberSummary) timberSummary.textContent = "";
+  const timberExpBtn = document.getElementById("timber-export-xlsx-btn") as HTMLButtonElement | null;
+  if (timberExpBtn) timberExpBtn.disabled = true;
+  const timberCopyBtn = document.getElementById("timber-copy-md-btn") as HTMLButtonElement | null;
+  timberCopyGen++;
+  if (timberCopyTimer) {
+    clearTimeout(timberCopyTimer);
+    timberCopyTimer = null;
+  }
+  if (timberCopyBtn) {
+    timberCopyBtn.disabled = true;
+    timberCopyBtn.textContent = "Copy Timber Memo";
+  }
+  const timberGrid = document.getElementById("timber-summary-grid");
+  if (timberGrid) clearChildren(timberGrid);
+  const timberTbody = document.getElementById("timber-checks-tbody");
+  if (timberTbody) clearChildren(timberTbody);
   const autoGrid = document.getElementById("auto-summary-grid");
   if (autoGrid) clearChildren(autoGrid);
   const autoTbody = document.getElementById("auto-checks-tbody");
@@ -8195,51 +8233,56 @@ function recomputeAndRenderDealRoomPanel(): void {
               ? "sev-pill sev-pill-GREEN"
               : "sev-pill";
       const card = el("div", cardCls);
-      if (p.id === "INFO_SERVICES_RATINGS" || p.id === "EXCHANGES_MARKET_INFRA" || p.id === "MEDTECH_DEVICES_DIAG" || p.id === "EPC_CONSTRUCTION_AGGREGATES" || p.id === "INSURANCE_BROKERS_MGA" || p.id === "AIRPORTS_TOLLROADS_INFRA" || p.id === "MINING_METALS_ROYALTIES" || p.id === "SPECIALTY_DISTRIBUTION_WHOLESALE" || p.id === "LIFE_ANNUITY_REINSURANCE") {
+      if (p.id === "INFO_SERVICES_RATINGS" || p.id === "EXCHANGES_MARKET_INFRA" || p.id === "MEDTECH_DEVICES_DIAG" || p.id === "EPC_CONSTRUCTION_AGGREGATES" || p.id === "INSURANCE_BROKERS_MGA" || p.id === "AIRPORTS_TOLLROADS_INFRA" || p.id === "MINING_METALS_ROYALTIES" || p.id === "SPECIALTY_DISTRIBUTION_WHOLESALE" || p.id === "LIFE_ANNUITY_REINSURANCE" || p.id === "TIMBER_FORESTRY_REITS") {
         card.setAttribute("role", "button");
         card.setAttribute("tabindex", "0");
         const openPillarPanel = () => {
           const panelId =
-            p.id === "LIFE_ANNUITY_REINSURANCE"
-              ? "life-panel"
-              : p.id === "SPECIALTY_DISTRIBUTION_WHOLESALE"
-                ? "dist-panel"
-                : p.id === "MINING_METALS_ROYALTIES"
-                  ? "mining-panel"
-                  : p.id === "AIRPORTS_TOLLROADS_INFRA"
-                    ? "infra-panel"
-                    : p.id === "INSURANCE_BROKERS_MGA"
-                      ? "broker-panel"
-                      : p.id === "EPC_CONSTRUCTION_AGGREGATES"
-                        ? "epc-panel"
-                        : p.id === "MEDTECH_DEVICES_DIAG"
-                          ? "medtech-panel"
-                          : p.id === "EXCHANGES_MARKET_INFRA"
-                            ? "exchanges-panel"
-                            : "infoservices-panel";
+            p.id === "TIMBER_FORESTRY_REITS"
+              ? "timber-panel"
+              : p.id === "LIFE_ANNUITY_REINSURANCE"
+                ? "life-panel"
+                : p.id === "SPECIALTY_DISTRIBUTION_WHOLESALE"
+                  ? "dist-panel"
+                  : p.id === "MINING_METALS_ROYALTIES"
+                    ? "mining-panel"
+                    : p.id === "AIRPORTS_TOLLROADS_INFRA"
+                      ? "infra-panel"
+                      : p.id === "INSURANCE_BROKERS_MGA"
+                        ? "broker-panel"
+                        : p.id === "EPC_CONSTRUCTION_AGGREGATES"
+                          ? "epc-panel"
+                          : p.id === "MEDTECH_DEVICES_DIAG"
+                            ? "medtech-panel"
+                            : p.id === "EXCHANGES_MARKET_INFRA"
+                              ? "exchanges-panel"
+                              : "infoservices-panel";
           const btnId =
-            p.id === "LIFE_ANNUITY_REINSURANCE"
-              ? "open-life-btn"
-              : p.id === "SPECIALTY_DISTRIBUTION_WHOLESALE"
-                ? "open-dist-btn"
-                : p.id === "MINING_METALS_ROYALTIES"
-                  ? "open-mining-btn"
-                  : p.id === "AIRPORTS_TOLLROADS_INFRA"
-                    ? "open-infra-btn"
-                    : p.id === "INSURANCE_BROKERS_MGA"
-                      ? "open-broker-btn"
-                      : p.id === "EPC_CONSTRUCTION_AGGREGATES"
-                        ? "open-epc-btn"
-                        : p.id === "MEDTECH_DEVICES_DIAG"
-                          ? "open-medtech-btn"
-                          : p.id === "EXCHANGES_MARKET_INFRA"
-                            ? "open-exchanges-btn"
-                            : "open-infoservices-btn";
+            p.id === "TIMBER_FORESTRY_REITS"
+              ? "open-timber-btn"
+              : p.id === "LIFE_ANNUITY_REINSURANCE"
+                ? "open-life-btn"
+                : p.id === "SPECIALTY_DISTRIBUTION_WHOLESALE"
+                  ? "open-dist-btn"
+                  : p.id === "MINING_METALS_ROYALTIES"
+                    ? "open-mining-btn"
+                    : p.id === "AIRPORTS_TOLLROADS_INFRA"
+                      ? "open-infra-btn"
+                      : p.id === "INSURANCE_BROKERS_MGA"
+                        ? "open-broker-btn"
+                        : p.id === "EPC_CONSTRUCTION_AGGREGATES"
+                          ? "open-epc-btn"
+                          : p.id === "MEDTECH_DEVICES_DIAG"
+                            ? "open-medtech-btn"
+                            : p.id === "EXCHANGES_MARKET_INFRA"
+                              ? "open-exchanges-btn"
+                              : "open-infoservices-btn";
           const panel = document.getElementById(panelId);
           if (panel) {
             panel.classList.remove("hidden");
             document.getElementById(btnId)?.setAttribute("aria-expanded", "true");
-            if (p.id === "LIFE_ANNUITY_REINSURANCE") recomputeAndRenderLifePanel();
+            if (p.id === "TIMBER_FORESTRY_REITS") recomputeAndRenderTimberPanel();
+            else if (p.id === "LIFE_ANNUITY_REINSURANCE") recomputeAndRenderLifePanel();
             else if (p.id === "SPECIALTY_DISTRIBUTION_WHOLESALE") recomputeAndRenderDistPanel();
             else if (p.id === "MINING_METALS_ROYALTIES") recomputeAndRenderMiningPanel();
             else if (p.id === "AIRPORTS_TOLLROADS_INFRA") recomputeAndRenderInfraPanel();
@@ -27541,6 +27584,214 @@ function wireLifePanelEvents(): void {
     } catch {
       if (gen === lifeCopyGen) {
         showErrorBanner("Clipboard write blocked by browser — download Life/Annuity .xlsx instead.");
+      }
+    }
+  });
+}
+
+let timberCopyTimer: ReturnType<typeof setTimeout> | null = null;
+let timberCopyGen = 0;
+
+function recomputeAndRenderTimberPanel(): void {
+  const summaryEl = document.getElementById("timber-summary");
+  const gridEl = document.getElementById("timber-summary-grid");
+  const tbody = document.getElementById("timber-checks-tbody");
+  const exportBtn = document.getElementById("timber-export-xlsx-btn") as HTMLButtonElement | null;
+  const copyBtn = document.getElementById("timber-copy-md-btn") as HTMLButtonElement | null;
+  if (!gridEl || !tbody) return;
+  clearChildren(gridEl);
+  clearChildren(tbody);
+  if (!state.xlsxModel && !state.pdfModel) {
+    state.timberReport = null;
+    if (summaryEl) summaryEl.textContent = "Upload an Excel/CSV or PDF Timberland REIT, Forestry or Lumber model to run audit.";
+    if (exportBtn) exportBtn.disabled = true;
+    if (copyBtn) copyBtn.disabled = true;
+    return;
+  }
+  const report = runTimberForestryLumberAudit({
+    pdfDoc: state.pdfModel ?? undefined,
+    xlsxModel: state.xlsxModel ?? undefined,
+  });
+  state.timberReport = report;
+  const hasChecks = report.overallStatus !== "INCOMPLETE";
+  if (exportBtn) exportBtn.disabled = !hasChecks;
+  if (copyBtn) copyBtn.disabled = !hasChecks;
+
+  const m = report.metrics;
+  const tCcy = m.currency || "USD";
+  const fmtVal = (
+    v: number | undefined,
+    unit: TimberForestryAuditReport["checks"][number]["unit"],
+    ccy: string,
+  ): string => {
+    if (v === undefined || !Number.isFinite(v)) return "—";
+    if (unit === "PCT") return `${v.toFixed(2)}%`;
+    if (unit === "RATIO") return `${v.toFixed(2)}×`;
+    if (unit === "YIELD") return `${v.toFixed(2)}/ac`;
+    if (unit === "ACRES") return formatTimberAcres(v);
+    if (unit === "TONS" || unit === "MBF" || unit === "SHARES") return Math.round(v).toLocaleString("en-US");
+    if (unit === "PER_UNIT") return `${formatTimberCurrencySymbol(ccy)}${v.toFixed(2)}`;
+    return formatTimberMoney(v, ccy);
+  };
+
+  if (summaryEl) {
+    const warnSuffix = report.warnings.length > 0 ? ` · ${report.warnings.length} notice(s): ${report.warnings[0]}` : "";
+    summaryEl.textContent = hasChecks
+      ? `${report.overallStatus} · ${report.passCount} Pass · ${report.warningCount} Watch · ${report.failCount} Fail (${m.periodCount} periods)${warnSuffix}`
+      : "No Timberland REIT, Forestry, Harvest or Wood Products schedule detected.";
+  }
+
+  const cardStatus = (list: TimberForestryAuditReport["checks"]): "PASS" | "WARNING" | "FAIL" =>
+    list.some((c) => c.status === "FAIL") ? "FAIL" : list.some((c) => c.status === "WARNING") ? "WARNING" : "PASS";
+
+  const addCard = (title: string, status: "PASS" | "WARNING" | "FAIL", lines: string[]) => {
+    const card = el("div", "covenant-card");
+    const head = el("div", "covenant-card-head");
+    head.appendChild(el("strong", "", title));
+    head.appendChild(
+      el(
+        "span",
+        `sev-badge ${status === "FAIL" ? "sev-red" : status === "WARNING" ? "sev-amber" : "sev-green"}`,
+        status === "FAIL" ? "FAIL" : status === "WARNING" ? "WATCH" : "PASS",
+      ),
+    );
+    card.appendChild(head);
+    for (const ln of lines) card.appendChild(el("div", "covenant-meta mono-sm", ln));
+    gridEl.appendChild(card);
+  };
+
+  // RT98-14: Check Land/Bio (incl. NAV_PER_ACRE & yield/acre domain/eval errors) BEFORE Harvest/Mill, and route TIMBER_DOMAIN_PROOF & expanded TIMBER_EVAL_ERROR accurately!
+  const isLandBio = (c: TimberForestryAuditReport["checks"][number]) =>
+    /ACRES|YIELD|STANDING|OVERHARVEST|NAV_PER_ACRE/.test(c.kind) ||
+    ((c.kind === "TIMBER_EVAL_ERROR" || c.kind === "TIMBER_DOMAIN_PROOF") &&
+      /acre|hectare|standing|biological|yield|nav\s*\/\s*acre|value\s+per\s+acre|timberland\s+(?:asset|appraised|fair)/i.test(c.title));
+  const isHarvestMill = (c: TimberForestryAuditReport["checks"][number]) =>
+    !isLandBio(c) &&
+    (/REV_MIX|HARVEST_REV|SAWLOG|WOOD_SHIP|MILL_UTIL|GROSS_PROFIT|FIBER_COST|EBITDA/.test(c.kind) ||
+      ((c.kind === "TIMBER_EVAL_ERROR" || c.kind === "TIMBER_DOMAIN_PROOF") &&
+        /revenue|timberlands?|wood|lumber|osb|panel|harvest|sawlog|pulpwood|chip-?n-?saw|stumpage|ship|mill|capacity|realization|fiber|cogs|cost\s+of|depletion|d&a|basis|ebitda|gross/i.test(c.title)));
+
+  const opsChecks = report.checks.filter(isHarvestMill);
+  const landChecks = report.checks.filter(isLandBio);
+  const capChecks = report.checks.filter((c) => !isHarvestMill(c) && !isLandBio(c));
+
+  if (opsChecks.length > 0 || m.latestTotalRevenue !== undefined || m.latestAdjEbitdaMarginPct !== undefined) {
+    addCard("Harvest, Mill Utilization & EBITDA", cardStatus(opsChecks), [
+      `Revenue / EBITDA Margin: ${m.latestTotalRevenue !== undefined ? formatTimberMoney(m.latestTotalRevenue, tCcy) : "—"} / ${m.latestAdjEbitdaMarginPct !== undefined ? `${m.latestAdjEbitdaMarginPct.toFixed(1)}%` : "—"}`,
+      `Mill Utilization (${formatTimberSubsectorLabel(m.subsector)}): ${m.latestMillUtilizationPct !== undefined ? `${m.latestMillUtilizationPct.toFixed(1)}%` : "—"}`,
+    ]);
+  }
+  if (landChecks.length > 0 || m.latestEndAcres !== undefined || m.latestNavPerAcre !== undefined || m.latestHarvestYieldPerAcre !== undefined) {
+    addCard("Timberland Acreage & Biological Inventory", cardStatus(landChecks), [
+      `Ending Timberlands / Yield: ${m.latestEndAcres !== undefined ? formatTimberAcres(m.latestEndAcres) : "—"} · ${m.latestHarvestYieldPerAcre !== undefined ? `${m.latestHarvestYieldPerAcre.toFixed(2)}/ac` : "—"}`,
+      `Implied Value / Acre: ${m.latestNavPerAcre !== undefined ? `${formatTimberCurrencySymbol(tCcy)}${m.latestNavPerAcre.toFixed(0)}/ac` : "—"}`,
+    ]);
+  }
+  if (capChecks.length > 0 || m.latestFad !== undefined || m.latestNetDebtToEbitda !== undefined) {
+    addCard("FAD Dividend Coverage & Leverage", cardStatus(capChecks), [
+      `FAD / Payout: ${m.latestFad !== undefined ? formatTimberMoney(m.latestFad, tCcy) : "—"} · ${m.latestFadPayoutPct !== undefined ? `${m.latestFadPayoutPct.toFixed(1)}% Payout` : "—"}`,
+      `Net Debt / Adj. EBITDA: ${m.latestNetDebtToEbitda !== undefined ? `${m.latestNetDebtToEbitda.toFixed(2)}×` : "—"}`,
+    ]);
+  }
+
+  for (const c of report.checks) {
+    const tr = document.createElement("tr");
+    tr.appendChild(el("td", "mono-sm", c.id));
+    const chkTd = document.createElement("td");
+    chkTd.appendChild(el("div", "", c.title));
+    chkTd.appendChild(el("div", "covenant-meta", c.detail));
+    tr.appendChild(chkTd);
+    const chkCcy = c.currency || tCcy;
+    tr.appendChild(el("td", "mono-sm", fmtVal(c.expectedValue, c.unit, chkCcy)));
+    tr.appendChild(el("td", "mono-sm", fmtVal(c.actualValue, c.unit, chkCcy)));
+    const cellsTd = document.createElement("td");
+    if (c.refs.length === 0) {
+      cellsTd.textContent = "—";
+    } else {
+      for (const r of c.refs) {
+        const btn = el("button", "cell-jump-btn mono-sm", `${r.sheet}!${r.address}`);
+        btn.type = "button";
+        btn.addEventListener("click", () => jumpToWorkbookCell(r.sheet, r.address));
+        cellsTd.appendChild(btn);
+      }
+    }
+    tr.appendChild(cellsTd);
+    const stTd = document.createElement("td");
+    stTd.appendChild(
+      el(
+        "span",
+        `sev-badge ${c.status === "FAIL" ? "sev-red" : c.status === "WARNING" ? "sev-amber" : "sev-green"}`,
+        c.status === "FAIL" ? "FAIL" : c.status === "WARNING" ? "WATCH" : "PASS",
+      ),
+    );
+    tr.appendChild(stTd);
+    tbody.appendChild(tr);
+  }
+}
+
+function wireTimberPanelEvents(): void {
+  const openBtn = document.getElementById("open-timber-btn");
+  const closeBtn = document.getElementById("close-timber-btn");
+  const panel = document.getElementById("timber-panel");
+  const exportXlsxBtn = document.getElementById("timber-export-xlsx-btn");
+  const copyMdBtn = document.getElementById("timber-copy-md-btn");
+  const closeTimberPanel = () => {
+    panel?.classList.add("hidden");
+    openBtn?.setAttribute("aria-expanded", "false");
+    timberCopyGen++;
+    if (timberCopyTimer) {
+      clearTimeout(timberCopyTimer);
+      timberCopyTimer = null;
+    }
+    if (copyMdBtn) copyMdBtn.textContent = "Copy Timber Memo";
+  };
+  openBtn?.addEventListener("click", () => {
+    if (!panel) return;
+    if (!panel.classList.contains("hidden")) {
+      closeTimberPanel();
+      return;
+    }
+    panel.classList.remove("hidden");
+    openBtn.setAttribute("aria-expanded", "true");
+    recomputeAndRenderTimberPanel();
+    panel.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  });
+  closeBtn?.addEventListener("click", closeTimberPanel);
+  exportXlsxBtn?.addEventListener("click", () => {
+    if (!state.timberReport) recomputeAndRenderTimberPanel();
+    if (!state.timberReport || state.timberReport.overallStatus === "INCOMPLETE") return;
+    try {
+      const bytes = exportTimberForestryLumberAuditXlsx(state.timberReport, state.engagement);
+      const base = state.timberReport.sourceName.replace(/[^A-Za-z0-9._-]+/g, "_").slice(0, 48);
+      triggerDownload(
+        bytes,
+        `Crossfoot_TimberForestry_${base}.xlsx`,
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      );
+    } catch (err) {
+      showErrorBanner(`Timber/Lumber .xlsx export failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  });
+  copyMdBtn?.addEventListener("click", async () => {
+    if (!state.timberReport) recomputeAndRenderTimberPanel();
+    if (!state.timberReport || state.timberReport.overallStatus === "INCOMPLETE") return;
+    const gen = ++timberCopyGen;
+    const md = renderTimberForestryAuditMarkdown(state.timberReport)
+      .replace(/\r\n?/g, "\n")
+      .replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, "?");
+    try {
+      await navigator.clipboard.writeText(md);
+      if (gen !== timberCopyGen || panel?.classList.contains("hidden")) return;
+      copyMdBtn.textContent = "Copied Memo ✓";
+      if (timberCopyTimer) clearTimeout(timberCopyTimer);
+      timberCopyTimer = setTimeout(() => {
+        if (gen !== timberCopyGen) return;
+        copyMdBtn.textContent = "Copy Timber Memo";
+        timberCopyTimer = null;
+      }, 2000);
+    } catch {
+      if (gen === timberCopyGen) {
+        showErrorBanner("Clipboard write blocked by browser — download Timber/Lumber .xlsx instead.");
       }
     }
   });

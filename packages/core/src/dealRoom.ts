@@ -1,11 +1,11 @@
 /**
- * Crossfoot v10.7.0 — 85-Pillar Institutional M&A / QoE & Investment Committee (IC) Deal-Room Diligence Suite! (HISTORIC 1,200 CANONICAL EXCEL FUNCTIONS!)
+ * Crossfoot v10.8.0 — 86-Pillar Institutional M&A / QoE & Investment Committee (IC) Deal-Room Diligence Suite! (1,210 CANONICAL EXCEL FUNCTIONS!)
  *
- * Orchestrates ALL 85 deterministic Crossfoot financial verification engines in a single zero-upload pass (weights sum = 100%: 15×2% + 70×1% = 100% EXACT!).
- *  1..15. Core GAAP/IFRS Accounting & Valuation Pillars (2% each × 15 = 30%)
- * 16..78. Institutional Accounting & Vertical Sector Pillars (1% each × 63 = 63%, incl. 36. DOT Form 41 / IATA Aviation through 77. Industrial & Specialty Wholesale Distribution and 78. Institutional Life Insurance, Annuities & Reinsurance!)
- * 79..85. Cross-Cutting Financial & Forensic Pillars (1% each × 7 = 7%: ASC 830 FX, SaaS ARR/NDR, Cap Table/ASC 260, Working Capital KPIs, Debt Covenants, Benford Forensics, Multi-Period Variance Bridge)
- * (Total weights = 15×2% + 70×1% = 100% EXACT!)
+ * Orchestrates ALL 86 deterministic Crossfoot financial verification engines in a single zero-upload pass (weights sum = 100%: 14×2% + 72×1% = 100% EXACT!).
+ *  1..14. Core GAAP/IFRS Accounting & Valuation Pillars (2% each × 14 = 28%)
+ * 15..79. Institutional Accounting & Vertical Sector Pillars (1% each × 65 = 65%, incl. 36. DOT Form 41 / IATA Aviation through 78. Institutional Life Insurance, Annuities & Reinsurance and 79. Institutional Timberland, Forestry, Lumber & Wood Products REITs!)
+ * 80..86. Cross-Cutting Financial & Forensic Pillars (1% each × 7 = 7%: ASC 830 FX, SaaS ARR/NDR, Cap Table/ASC 260, Working Capital KPIs, Debt Covenants, Benford Forensics, Multi-Period Variance Bridge)
+ * (Total weights = 14×2% + 72×1% = 100% EXACT!)
  *
  * Produces:
  *  - Weighted Composite Institutional Diligence Score (`0..100`, Grade `A+..F`) scoring ONLY applicable pillars
@@ -110,6 +110,7 @@ import { runTransportInfraConcessionsAudit, type InfraAuditReport } from "./tran
 import { runMiningMetalsRoyaltiesAudit, formatMiningCurrencySymbol, type MiningAuditReport } from "./miningMetalsRoyaltiesAudit.ts";
 import { runSpecialtyDistributionAudit, formatDistributionMoney, type DistributionAuditReport } from "./specialtyDistributionAudit.ts";
 import { runLifeAnnuityReinsuranceAudit, formatLifeAnnuityMoney, type LifeAnnuityAuditReport } from "./lifeAnnuityReinsuranceAudit.ts";
+import { runTimberForestryLumberAudit, formatTimberMoney, formatTimberAcres, type TimberForestryAuditReport } from "./timberForestryLumberAudit.ts";
 
 export type DiligencePillarId =
   | "EXCEL_AST"
@@ -190,6 +191,7 @@ export type DiligencePillarId =
   | "MINING_METALS_ROYALTIES"
   | "SPECIALTY_DISTRIBUTION_WHOLESALE"
   | "LIFE_ANNUITY_REINSURANCE"
+  | "TIMBER_FORESTRY_REITS"
   | "FX_TRANSLATION"
   | "SAAS_COHORT"
   | "CAP_TABLE"
@@ -321,6 +323,7 @@ export interface DealRoomDiligenceReport {
   miningMetalsAudit?: MiningAuditReport;
   distributionAudit?: DistributionAuditReport;
   lifeAnnuityAudit?: LifeAnnuityAuditReport;
+  timberForestryAudit?: TimberForestryAuditReport;
   fx?: FxTranslationAuditReport;
   saas?: SaasCohortAuditReport;
   capTable?: CapTableAuditReport;
@@ -1347,7 +1350,7 @@ export function runExecutiveDiligenceSuite(
     });
   }
 
-  // ── Pillar 15: ASC 815 / IFRS 9 Derivatives, Hedge Effectiveness, AOCI & Fair Value Basis Audit (Weight 5) ──
+  // ── Pillar 15: ASC 815 / IFRS 9 Derivatives, Hedge Effectiveness, AOCI & Fair Value Basis Audit (Weight 1) ──
   const hedgeAudit = runHedgeAudit(input, { materiality: safeMateriality });
   if (hedgeAudit.overallStatus !== "INCOMPLETE") {
     for (const w of hedgeAudit.warnings) addWarning(w);
@@ -1404,7 +1407,7 @@ export function runExecutiveDiligenceSuite(
       name: "ASC 815 / IFRS 9 Derivatives & Hedges",
       status: hedgeAudit.overallStatus,
       score: hScore,
-      weight: 2,
+      weight: 1,
       passCount: hedgeAudit.passCount,
       warningCount: hedgeAudit.warningCount,
       failCount: hedgeAudit.failCount,
@@ -1439,7 +1442,7 @@ export function runExecutiveDiligenceSuite(
       name: "ASC 815 / IFRS 9 Derivatives & Hedges",
       status: "NOT_APPLICABLE",
       score: null,
-      weight: 2,
+      weight: 1,
       passCount: 0,
       warningCount: 0,
       failCount: 0,
@@ -9971,7 +9974,184 @@ export function runExecutiveDiligenceSuite(
     });
   }
 
-  // ── Pillar 79: Multi-Currency ASC 830 FX & Constant-Currency Audit (Weight 1 — 15×2% + 70×1% = 100%) ──
+  // ── Pillar 79: Institutional Timberland, Forestry, Lumber & Wood Products REITs Audit (Weight 1 — 14×2% + 72×1% = 100% EXACT!) ──
+  const timberForestryAudit = runTimberForestryLumberAudit(
+    { xlsxModel: input.xlsxModel, pdfDoc: input.pdfModel, sourceName },
+    { materiality: safeMateriality },
+  );
+  if (timberForestryAudit.overallStatus !== "INCOMPLETE") {
+    for (const w of timberForestryAudit.warnings) addWarning(w);
+    const timberFails = timberForestryAudit.checks.filter((c) => c.status === "FAIL");
+    const isCascadingTimberDerived = (c: (typeof timberForestryAudit.checks)[number]): boolean => {
+      if (c.status !== "FAIL") return false;
+      const samePerFails = timberFails.filter((o) => o !== c && o.sheetName === c.sheetName && o.period === c.period);
+      const sched = timberForestryAudit.schedule.find((s) => s.sheetName === c.sheetName && s.period === c.period);
+      if (!sched) return false;
+
+      const revFail = samePerFails.find((o) => o.kind === "TIMBER_REV_MIX_PROOF");
+      const gpFail = samePerFails.find((o) => o.kind === "TIMBER_GROSS_PROFIT_PROOF" && o.unit === "MONEY");
+      const ebitdaFail = samePerFails.find((o) => o.kind === "TIMBER_EBITDA_BRIDGE_PROOF" && o.unit === "MONEY");
+      const acresFail = samePerFails.find((o) => o.kind === "TIMBER_ACRES_ROLLFORWARD_PROOF");
+      const fadFail = samePerFails.find((o) => o.kind === "TIMBER_FAD_BRIDGE_PROOF");
+      const ndFail = samePerFails.find((o) => o.kind === "TIMBER_NET_DEBT_PROOF");
+      const sawFail = samePerFails.find((o) => o.kind === "TIMBER_SAWLOG_MIX_PROOF" && o.unit === "TONS");
+
+      const tightRel = (v: number) => Math.max(safeMateriality ?? 0, Math.abs(v) * 1e-4, 1e-3);
+
+      // Multi-period Carryforward cascades from immediate prior period Rollforward break (RT98-12: tight tolerance!)
+      if (c.kind === "TIMBER_ACRES_CARRYFORWARD_PROOF") {
+        const sheetScheds = timberForestryAudit.schedule.filter((s) => s.sheetName === c.sheetName && s.annualizationFactor === sched.annualizationFactor);
+        const idx = sheetScheds.findIndex((s) => s.period === c.period);
+        if (idx > 0) {
+          const prevPer = sheetScheds[idx - 1]!.period;
+          const prevRf = timberFails.find((o) => o.sheetName === c.sheetName && o.period === prevPer && o.kind === "TIMBER_ACRES_ROLLFORWARD_PROOF");
+          if (prevRf && typeof prevRf.expectedValue === "number" && typeof c.actualValue === "number") {
+            if (Math.abs(c.actualValue - prevRf.expectedValue) <= tightRel(prevRf.expectedValue)) return true;
+          }
+        }
+      }
+      if (c.kind === "TIMBER_STANDING_CARRYFORWARD_PROOF") {
+        const sheetScheds = timberForestryAudit.schedule.filter((s) => s.sheetName === c.sheetName && s.annualizationFactor === sched.annualizationFactor);
+        const idx = sheetScheds.findIndex((s) => s.period === c.period);
+        if (idx > 0) {
+          const prevPer = sheetScheds[idx - 1]!.period;
+          const prevRf = timberFails.find((o) => o.sheetName === c.sheetName && o.period === prevPer && o.kind === "TIMBER_STANDING_ROLLFORWARD_PROOF");
+          if (prevRf && typeof prevRf.expectedValue === "number" && typeof c.actualValue === "number") {
+            if (Math.abs(c.actualValue - prevRf.expectedValue) <= tightRel(prevRf.expectedValue)) return true;
+          }
+        }
+      }
+
+      // RT98-12: Segment Revenue typos (TIMBERLANDS_REV -> TIMBER_HARVEST_REV_PROOF, WOOD_PRODUCTS_REV -> TIMBER_WOOD_SHIP_REV_PROOF) cascade with TIMBER_REV_MIX_PROOF!
+      if (revFail && typeof revFail.expectedValue === "number" && typeof revFail.actualValue === "number" && typeof c.actualValue === "number" && typeof c.expectedValue === "number") {
+        const revVar = revFail.actualValue - revFail.expectedValue; // Total - sum(segments)
+        if (c.kind === "TIMBER_HARVEST_REV_PROOF" && sched.timberlandsRevenue !== undefined) {
+          const impTimberRev = sched.timberlandsRevenue + revVar;
+          if (Math.abs(c.expectedValue - impTimberRev) <= tightRel(impTimberRev)) return true;
+        }
+        if (c.kind === "TIMBER_WOOD_SHIP_REV_PROOF" && sched.woodProductsRevenue !== undefined) {
+          const impWoodRev = sched.woodProductsRevenue + revVar;
+          if (Math.abs(c.expectedValue - impWoodRev) <= tightRel(impWoodRev)) return true;
+        }
+      }
+
+      // Total Revenue typo -> Gross Profit, Gross Margin %, Fiber Cost %, Adj EBITDA Margin %
+      if (revFail && typeof revFail.expectedValue === "number" && revFail.expectedValue > 0 && typeof c.actualValue === "number") {
+        if (c.kind === "TIMBER_GROSS_PROFIT_PROOF" && c.unit === "MONEY" && sched.costOfProductsSold !== undefined) {
+          const e1 = revFail.expectedValue - Math.abs(sched.costOfProductsSold);
+          const e2 = sched.timberDepletion !== undefined ? e1 - Math.abs(sched.timberDepletion) : e1;
+          if ([e1, e2].some((v) => Math.abs((c.actualValue as number) - v) <= tightRel(v))) return true;
+        }
+        if (c.kind === "TIMBER_GROSS_PROFIT_PROOF" && c.unit === "PCT" && sched.grossProfit !== undefined) {
+          if (Math.abs(c.actualValue - (sched.grossProfit / revFail.expectedValue) * 100) <= 0.25) return true;
+        }
+        if (c.kind === "TIMBER_FIBER_COST_PCT_PROOF" && sched.logFiberCost !== undefined) {
+          if (Math.abs(c.actualValue - (Math.abs(sched.logFiberCost) / revFail.expectedValue) * 100) <= 0.25) return true;
+        }
+        if (c.kind === "TIMBER_EBITDA_BRIDGE_PROOF" && c.unit === "PCT" && sched.adjEbitda !== undefined) {
+          if (Math.abs(c.actualValue - (sched.adjEbitda / revFail.expectedValue) * 100) <= 0.25) return true;
+        }
+      }
+      // Gross Profit typo -> Gross Margin %
+      if (c.kind === "TIMBER_GROSS_PROFIT_PROOF" && c.unit === "PCT" && gpFail && typeof gpFail.expectedValue === "number" && sched.totalRevenue && sched.totalRevenue > 0 && typeof c.actualValue === "number") {
+        if (Math.abs(c.actualValue - (gpFail.expectedValue / sched.totalRevenue) * 100) <= 0.25) return true;
+      }
+      // Adj EBITDA typo -> Adj EBITDA Margin % & Net Leverage
+      if (ebitdaFail && typeof ebitdaFail.expectedValue === "number" && ebitdaFail.expectedValue > 0 && typeof c.actualValue === "number") {
+        if (c.kind === "TIMBER_EBITDA_BRIDGE_PROOF" && c.unit === "PCT" && sched.totalRevenue && sched.totalRevenue > 0) {
+          if (Math.abs(c.actualValue - (ebitdaFail.expectedValue / sched.totalRevenue) * 100) <= 0.25) return true;
+        }
+        if (c.kind === "TIMBER_LEVERAGE_PROOF" && sched.netDebt !== undefined) {
+          if (Math.abs(c.actualValue - sched.netDebt / (ebitdaFail.expectedValue * sched.annualizationFactor)) <= 0.08) return true;
+        }
+      }
+      // Ending Acres typo -> Harvest Yield & NAV/Acre
+      if (acresFail && typeof acresFail.expectedValue === "number" && acresFail.expectedValue > 0 && typeof c.actualValue === "number") {
+        if (c.kind === "TIMBER_HARVEST_YIELD_PROOF" && sched.totalHarvestVolume !== undefined) {
+          const avgA = sched.begAcres !== undefined ? (sched.begAcres + acresFail.expectedValue) / 2 : acresFail.expectedValue;
+          if ([acresFail.expectedValue, avgA].some((a) => Math.abs((c.actualValue as number) - (sched.totalHarvestVolume! * sched.annualizationFactor) / a) <= 0.08)) return true;
+        }
+        if (c.kind === "TIMBER_NAV_PER_ACRE_PROOF" && sched.timberlandAssetValue !== undefined) {
+          const impNav = sched.timberlandAssetValue / acresFail.expectedValue;
+          if (Math.abs(c.actualValue - impNav) <= Math.max(2, Math.abs(impNav) * 1e-3)) return true;
+        }
+      }
+      // Total Harvest OR Sawlog typo -> Sawlog Mix %, Harvest Revenue & Harvest Yield (RT98-12!)
+      if (sawFail && typeof sawFail.expectedValue === "number" && sawFail.expectedValue > 0 && typeof c.actualValue === "number") {
+        if (c.kind === "TIMBER_SAWLOG_MIX_PROOF" && c.unit === "PCT") {
+          if (sched.sawlogVolume !== undefined && Math.abs(c.actualValue - (sched.sawlogVolume / sawFail.expectedValue) * 100) <= 0.25) return true;
+          if (sched.totalHarvestVolume && sched.totalHarvestVolume > 0 && (sched.pulpwoodVolume !== undefined || sched.chipNSawVolume !== undefined)) {
+            const impSaw = sched.totalHarvestVolume - (sched.pulpwoodVolume ?? 0) - (sched.chipNSawVolume ?? 0);
+            if (impSaw >= 0 && Math.abs(c.actualValue - (impSaw / sched.totalHarvestVolume) * 100) <= 0.25) return true;
+          }
+        }
+        if (c.kind === "TIMBER_HARVEST_REV_PROOF" && sched.stumpageRealization !== undefined) {
+          const expR = sawFail.expectedValue * sched.stumpageRealization;
+          if (Math.abs(c.actualValue - expR) <= tightRel(expR)) return true;
+        }
+        if (c.kind === "TIMBER_HARVEST_YIELD_PROOF" && sched.endAcres && sched.endAcres > 0) {
+          const avgA = sched.begAcres !== undefined ? (sched.begAcres + sched.endAcres) / 2 : sched.endAcres;
+          if ([sched.endAcres, avgA].some((a) => Math.abs((c.actualValue as number) - (sawFail.expectedValue! * sched.annualizationFactor) / a) <= 0.08)) return true;
+        }
+      }
+      // FAD typo -> FAD Payout & FAD per Share
+      if (fadFail && typeof fadFail.expectedValue === "number" && fadFail.expectedValue > 0 && typeof c.actualValue === "number") {
+        if (c.kind === "TIMBER_FAD_PAYOUT_PROOF" && c.unit === "PCT" && sched.cashDividends !== undefined) {
+          if (Math.abs(c.actualValue - (Math.abs(sched.cashDividends) / fadFail.expectedValue) * 100) <= 0.25) return true;
+        }
+        if (c.kind === "TIMBER_FAD_PAYOUT_PROOF" && c.unit === "PER_UNIT" && sched.dilutedShares && sched.dilutedShares > 0) {
+          const impFps = fadFail.expectedValue / sched.dilutedShares;
+          if (Math.abs(c.actualValue - impFps) <= Math.max(0.02, Math.abs(impFps) * 1e-3)) return true;
+        }
+      }
+      // Net Debt typo -> Net Leverage
+      if (c.kind === "TIMBER_LEVERAGE_PROOF" && ndFail && typeof ndFail.expectedValue === "number" && sched.adjEbitda && sched.adjEbitda > 0 && typeof c.actualValue === "number") {
+        if (Math.abs(c.actualValue - ndFail.expectedValue / (sched.adjEbitda * sched.annualizationFactor)) <= 0.08) return true;
+      }
+      return false;
+    };
+    const distinctTimberFails = timberFails.filter((c) => !isCascadingTimberDerived(c));
+    const timberScore = Math.max(0, Math.round(100 - distinctTimberFails.length * 25 - timberForestryAudit.warningCount * 8));
+    const timberTags: string[] = [];
+    if (timberForestryAudit.metrics.latestTotalRevenue !== undefined) timberTags.push(`Rev ${formatTimberMoney(timberForestryAudit.metrics.latestTotalRevenue, timberForestryAudit.metrics.currency)}`);
+    if (timberForestryAudit.metrics.latestEndAcres !== undefined) timberTags.push(formatTimberAcres(timberForestryAudit.metrics.latestEndAcres));
+    if (timberForestryAudit.metrics.latestAdjEbitdaMarginPct !== undefined) timberTags.push(`EBITDA ${timberForestryAudit.metrics.latestAdjEbitdaMarginPct.toFixed(1)}%`);
+    if (timberForestryAudit.metrics.latestFad !== undefined) timberTags.push(`FAD ${formatTimberMoney(timberForestryAudit.metrics.latestFad, timberForestryAudit.metrics.currency)}`);
+    if (timberForestryAudit.metrics.latestNetDebtToEbitda !== undefined) timberTags.push(`${timberForestryAudit.metrics.latestNetDebtToEbitda.toFixed(2)}× Lev`);
+    pillars.push({
+      id: "TIMBER_FORESTRY_REITS",
+      name: "Timberland, Forestry & Lumber",
+      status: timberForestryAudit.overallStatus,
+      score: timberScore,
+      weight: 1,
+      passCount: timberForestryAudit.passCount,
+      warningCount: timberForestryAudit.warningCount,
+      failCount: timberForestryAudit.failCount,
+      headline: `${timberForestryAudit.metrics.subsectorLabel} (${timberForestryAudit.metrics.periodCount} periods${timberTags.length > 0 ? ` · ${timberTags.join(" · ")}` : ""}): ${timberForestryAudit.passCount} Pass · ${timberForestryAudit.warningCount} Warn · ${timberForestryAudit.failCount} Fail`,
+    });
+    for (const c of timberForestryAudit.checks) {
+      if (c.status === "FAIL") {
+        const isDerived = isCascadingTimberDerived(c);
+        pushFlag("TIMBER_FORESTRY_REITS", "Timberland, Forestry & Lumber", isDerived ? "HIGH" : "CRITICAL", "RED", c.title, c.detail, c.refs);
+      } else if (c.status === "WARNING") {
+        pushFlag("TIMBER_FORESTRY_REITS", "Timberland, Forestry & Lumber", "MEDIUM", "AMBER", c.title, c.detail, c.refs);
+      }
+    }
+  } else {
+    pillars.push({
+      id: "TIMBER_FORESTRY_REITS",
+      name: "Timberland, Forestry & Lumber",
+      status: "NOT_APPLICABLE",
+      score: null,
+      weight: 1,
+      passCount: 0,
+      warningCount: 0,
+      failCount: 0,
+      headline: "No Timberland REIT, Forestry, Sawlog/Pulpwood Harvest, Lumber/OSB Mill or Funds Available for Distribution (FAD) schedule detected.",
+    });
+  }
+
+  // ── Pillar 80: Multi-Currency ASC 830 FX & Constant-Currency Audit (Weight 1 — 14×2% + 72×1% = 100%) ──
   const fxMat =
     safeMateriality !== undefined
       ? safeMateriality
@@ -10430,6 +10610,7 @@ export function runExecutiveDiligenceSuite(
     miningMetalsAudit,
     distributionAudit,
     lifeAnnuityAudit,
+    timberForestryAudit,
     fx,
     saas,
     capTable,
@@ -10470,7 +10651,7 @@ export function buildDealRoomMemoMarkdown(
   lines.push(``);
 
   lines.push(
-    `## 85-Pillar Diligence Scorecard`,
+    `## 86-Pillar Diligence Scorecard`,
     ``,
     `| Pillar | Status | Score | Weight | Pass | Warn | Fail | Summary |`,
     `| --- | :---: | ---: | ---: | ---: | ---: | ---: | --- |`,

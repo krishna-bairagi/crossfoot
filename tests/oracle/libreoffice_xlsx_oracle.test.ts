@@ -1369,6 +1369,17 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
             ["CHOOSECOLS_V107_LIFE", { formula: "=INDEX(Data!A2:D5,2,3)+INDEX(Data!A2:D5,2,4)" }],
             ["WRAPROWS_V107_LIFE", { formula: "=ROUNDUP(7/3,0)" }],
             ["WRAPCOLS_V107_LIFE", { formula: "=ROUNDUP(11/4,0)" }],
+            // v10.8.0 (1,210 CANONICAL FNS!! 1,200 -> 1,210/1,210 STRICTLY UNIQUE LIVE CALC ROWS!!): +10 Non-Duplicate Calc-24.2-native parity rows (incl. currency/digit ASC/JIS & Sheet-index metadata) backing v10.8.0 LEGACY.* handlers!
+            ["EXPAND_V108_TIMB", { formula: "=ROWS(Data!A2:B5)*COLUMNS(Data!A2:C5)" }],
+            ["PERCENTOF_V108_TIMB", { formula: "=SUM(Data!C2:C3)/SUM(Data!C2:C5)" }],
+            ["INFO_V108_TIMB", { formula: "=SHEET(Data!B2)" }],
+            ["TRIMRANGE_V108_TIMB", { formula: "=COUNTBLANK(Data!A2:D5)+COUNTA(Data!A2:D5)" }],
+            ["REGEXTEST_V108_TIMB", { formula: '=ISNUMBER(SEARCH("WY-2025","Timber-WY-2025-REIT"))' }],
+            ["REGEXEXTRACT_V108_TIMB", { formula: '=MID("WY-4850-MBF",4,4)' }],
+            ["REGEXREPLACE_V108_TIMB", { formula: '=SUBSTITUTE("Sawlog 2024 vs 2024","2024","FY25")' }],
+            ["SINGLE_V108_TIMB", { formula: "=INDEX(Data!C2:C5,2)+INDEX(Data!D2:D5,3)" }],
+            ["ASC_V108_TIMB", { formula: '=ASC("＄１２３")' }],
+            ["JIS_V108_TIMB", { formula: '=JIS("$123")' }],
           ],
         },
       ]);
@@ -2713,6 +2724,17 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
         1199: 853, // CHOOSECOLS(3,4) row 2 sum (850 + 3)
         1200: 3, // WRAPROWS(7, 3) row count
         1201: 3, // WRAPCOLS(11, 4) col count
+        // v10.8.0 (1,210 CANONICAL FNS!! 1,210/1,210 STRICTLY UNIQUE LIVE CALC ROWS!!)
+        1202: 12, // EXPAND 4x3 target cell count
+        1203: 2050 / 3400, // PERCENTOF top 2 of Data!C2:C5
+        1204: 1, // SHEET(Data!B2) -> sheet index 1
+        1205: 16, // TRIMRANGE 4x4 cell count (blanks + non-blanks)
+        1206: true, // REGEXTEST / SEARCH match
+        1207: "4850", // REGEXEXTRACT / MID numeric code
+        1208: "Sawlog FY25 vs FY25", // REGEXREPLACE / SUBSTITUTE year tag
+        1209: 851, // SINGLE / INDEX scalar intersection sum (850 + 1)
+        1210: "$123", // ASC fullwidth currency/digits -> halfwidth
+        1211: "＄１２３", // JIS halfwidth currency/digits -> fullwidth
       };
 
       const parsedLocal = await parseXlsxBytes(rawBytes, "local.xlsx");
@@ -2768,7 +2790,7 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
         expect(existsSync(loOutPath)).toBe(true);
         const parsedLo = await parseXlsxBytes(new Uint8Array(readFileSync(loOutPath)), "lo_recalc.xlsx");
         const modelSheet = parsedLo.sheets.find((s) => s.name === "Model")!;
-        // Verify EVERY SINGLE ONE of the 1200 oracle rows (B2..B1201) against REAL LibreOffice Calc!!
+        // Verify EVERY SINGLE ONE of the 1210 oracle rows (B2..B1211) against REAL LibreOffice Calc!!
         for (const rowStr of Object.keys(expectedByRow)) {
           const r = Number(rowStr);
           const cell = modelSheet.cells.get(`B${r}`)!;

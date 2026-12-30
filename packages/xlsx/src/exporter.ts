@@ -81,6 +81,10 @@ import {
   formatLifeAnnuityMoney,
   formatLifeAnnuityCurrencySymbol,
   formatLifeAnnuitySubsectorLabel,
+  formatTimberMoney,
+  formatTimberCurrencySymbol,
+  formatTimberSubsectorLabel,
+  formatTimberAcres,
   type BinderAuditReport,
   type CovenantComplianceReport,
   type CrossfootReport,
@@ -161,6 +165,7 @@ import {
   type MiningAuditReport,
   type DistributionAuditReport,
   type LifeAnnuityAuditReport,
+  type TimberForestryAuditReport,
   type SaasCohortAuditReport,
   type EngagementMetadata,
   type ForensicAuditReport,
@@ -13106,5 +13111,203 @@ export function exportLifeAnnuityReinsuranceAuditXlsx(report: LifeAnnuityAuditRe
   return buildCleanXlsxBytes([
     { name: "_Crossfoot_Life_Audit", rows: auditRows },
     { name: "_Crossfoot_Life_Sched", rows: schedRows },
+  ]);
+}
+
+/**
+ * v10.8.0 (1,210 CANONICAL FUNCTIONS · 86-PILLAR DEAL-ROOM!): Export Institutional Timberland, Forestry, Lumber & Wood Products REITs Audit Workbook
+ * (`_Crossfoot_Timber_Audit` with live `=COUNTIF` formulas + 58-col `_Crossfoot_Timber_Sched` — RT98-16 & RT98-17 hardened!).
+ */
+export function exportTimberForestryLumberAuditXlsx(report: TimberForestryAuditReport, meta?: EngagementMetadata): Uint8Array {
+  const safeText = (v: unknown): string => {
+    const s = String(v ?? "")
+      .replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f\u200B-\u200F\u202A-\u202E\u2060-\u2064\uFEFF\uFFFE\uFFFF]/g, "")
+      .slice(0, 32000);
+    return /^(?:[=+\-@\t\r\n]|\s+[=+\-@])/.test(s) ? `'${s}` : s;
+  };
+  const numCell = (v: number | undefined, ccy: string): SimpleCellInput | string =>
+    v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: ccy === "JPY" ? 8 : 5 } : "—";
+  const pctCell = (v: number | undefined): SimpleCellInput | string =>
+    v !== undefined && Number.isFinite(v) ? { value: v / 100, styleIdx: 4 } : "—";
+  const intCell = (v: number | undefined): SimpleCellInput | string =>
+    v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: Number.isInteger(v) ? 8 : 5 } : "—";
+  const decCell = (v: number | undefined): SimpleCellInput | string =>
+    v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: 5 } : "—";
+  const fmtCheckVal = (
+    v: number | undefined,
+    unit: TimberForestryAuditReport["checks"][number]["unit"],
+    ccy: string,
+  ): string => {
+    if (v === undefined || !Number.isFinite(v)) return "—";
+    if (unit === "PCT") return `${v.toFixed(2)}%`;
+    if (unit === "RATIO") return `${v.toFixed(2)}×`;
+    if (unit === "YIELD") return `${v.toFixed(2)}/ac`;
+    if (unit === "ACRES") return formatTimberAcres(v);
+    if (unit === "TONS" || unit === "MBF" || unit === "SHARES") return Math.round(v).toLocaleString("en-US");
+    if (unit === "PER_UNIT") return `${formatTimberCurrencySymbol(ccy)}${v.toFixed(2)}`;
+    return formatTimberMoney(v, ccy);
+  };
+
+  const ccy = report.metrics.currency || "USD";
+  const metaRows: SimpleSheetInput["rows"] = [
+    ["Crossfoot Institutional Timberland, Forestry & Wood Products Audit Workpaper"],
+    ["Client / Target", safeText(meta?.clientName ?? "—")],
+    ["Sub-Sector", safeText(formatTimberSubsectorLabel(report.metrics.subsector))],
+    ["Engagement Period", safeText(meta?.engagementPeriod ?? report.schedule[report.schedule.length - 1]?.period ?? "—")],
+    ["Prepared By", safeText(meta?.preparedBy ?? "—")],
+    ["Reviewer", safeText(meta?.reviewer ?? "—")],
+    ["Source Workbook", safeText(report.sourceName)],
+    ["Engine Version", `Crossfoot v${CROSSFOOT_VERSION}`],
+    ["Overall Status", safeText(report.overallStatus)],
+    ["Total Checks", report.checks.length > 0 ? { formula: `=COUNTA(A16:A${15 + report.checks.length})`, cachedValue: report.checks.length, styleIdx: 8 } : 0],
+    ["PASS Checks", report.checks.length > 0 ? { formula: `=COUNTIF(G16:G${15 + report.checks.length},"PASS")`, cachedValue: report.passCount, styleIdx: 8 } : 0],
+    ["WARNING Watches", report.checks.length > 0 ? { formula: `=COUNTIF(G16:G${15 + report.checks.length},"WARNING")`, cachedValue: report.warningCount, styleIdx: 8 } : 0],
+    ["FAIL Breaks", report.checks.length > 0 ? { formula: `=COUNTIF(G16:G${15 + report.checks.length},"FAIL")`, cachedValue: report.failCount, styleIdx: 8 } : 0],
+    [],
+    ["ID", "Sheet", "Period", "Check", "Expected", "Actual", "Status", "Cells", "Detail"],
+  ];
+
+  const auditRows: SimpleSheetInput["rows"] = [
+    ...metaRows,
+    ...report.checks.map((c) => [
+      safeText(c.id),
+      safeText(c.sheetName),
+      safeText(c.period),
+      safeText(c.title),
+      fmtCheckVal(c.expectedValue, c.unit, c.currency || ccy),
+      fmtCheckVal(c.actualValue, c.unit, c.currency || ccy),
+      safeText(c.status),
+      safeText(c.refs.map((r) => `${r.sheet}!${r.address}`).join(", ") || "—"),
+      safeText(c.detail),
+    ]),
+    ...(report.warnings.length > 0 ? [[], ["Warnings"], ...report.warnings.map((w) => [safeText(w)])] : []),
+  ];
+
+  const schedRows: SimpleSheetInput["rows"] = [
+    [
+      "Sheet",
+      "Period",
+      "Currency",
+      "Sub-Sector",
+      "Ann Factor",
+      "YTD / Partial",
+      "Timberlands Rev",
+      "Wood Products Rev",
+      "Real Estate / ENE Rev",
+      "Other Rev",
+      "Total Revenue",
+      "Sawlog Vol",
+      "Chip-n-Saw Vol",
+      "Pulpwood Vol",
+      "Total Harvest Vol",
+      "Sawlog Mix %",
+      "Stumpage Realization",
+      "Wood Shipments",
+      "Wood Production",
+      "Mill Capacity",
+      "Mill Realization",
+      "Mill Util %",
+      "Log & Fiber Cost",
+      "Log & Fiber Cost %",
+      "COGS",
+      "Timber Depletion",
+      "Gross Profit",
+      "Gross Margin %",
+      "Operating Income",
+      "D&A",
+      "RE Non-Cash Basis",
+      "EBITDA Adjustments",
+      "Adj. EBITDA",
+      "Adj. EBITDA Margin %",
+      "Beg Acres",
+      "Acres Acquired",
+      "Acres Sold",
+      "End Acres",
+      "Harvest Yield / Acre",
+      "Beg Standing Timber",
+      "Bio Growth",
+      "Standing Depletion",
+      "Standing Land Sales",
+      "End Standing Timber",
+      "CFO",
+      "CapEx",
+      "RE Proceeds Adj",
+      "FAD",
+      "Cash Dividends",
+      "FAD Payout %",
+      "Diluted Shares",
+      "FAD / Share",
+      "Timberland Value",
+      "NAV / Acre",
+      "Total Debt",
+      "Cash",
+      "Net Debt",
+      "Net Debt / EBITDA",
+    ],
+    ...report.schedule.map((s) => [
+      safeText(s.sheetName),
+      safeText(s.period),
+      safeText(s.currency),
+      safeText(s.subsector),
+      decCell(s.annualizationFactor),
+      s.isYtdOrPartial ? "Yes" : "No",
+      numCell(s.timberlandsRevenue, s.currency),
+      numCell(s.woodProductsRevenue, s.currency),
+      numCell(s.realEstateEneRevenue, s.currency),
+      numCell(s.otherRevenue, s.currency),
+      numCell(s.totalRevenue, s.currency),
+      intCell(s.sawlogVolume),
+      intCell(s.chipNSawVolume),
+      intCell(s.pulpwoodVolume),
+      intCell(s.totalHarvestVolume),
+      pctCell(s.sawlogMixPct),
+      decCell(s.stumpageRealization),
+      intCell(s.woodShipments),
+      intCell(s.woodProduction),
+      intCell(s.millCapacity),
+      decCell(s.millRealization),
+      pctCell(s.millUtilizationPct),
+      numCell(s.logFiberCost, s.currency),
+      pctCell(s.logFiberCostPct),
+      numCell(s.costOfProductsSold, s.currency),
+      numCell(s.timberDepletion, s.currency),
+      numCell(s.grossProfit, s.currency),
+      pctCell(s.grossMarginPct),
+      numCell(s.operatingIncome, s.currency),
+      numCell(s.depreciationAmort, s.currency),
+      numCell(s.realEstateNonCashBasis, s.currency),
+      numCell(s.ebitdaAdjustments, s.currency),
+      numCell(s.adjEbitda, s.currency),
+      pctCell(s.adjEbitdaMarginPct),
+      intCell(s.begAcres),
+      intCell(s.acresAcquired),
+      intCell(s.acresSold),
+      intCell(s.endAcres),
+      decCell(s.harvestYieldPerAcre),
+      intCell(s.begStandingTimber),
+      intCell(s.biologicalGrowth),
+      intCell(s.standingHarvestDepletion),
+      intCell(s.standingLandSales),
+      intCell(s.endStandingTimber),
+      numCell(s.operatingCashFlow, s.currency),
+      numCell(s.capex, s.currency),
+      numCell(s.realEstateProceedsAdj, s.currency),
+      numCell(s.fad, s.currency),
+      numCell(s.cashDividends, s.currency),
+      pctCell(s.fadPayoutPct),
+      intCell(s.dilutedShares),
+      decCell(s.fadPerShare),
+      numCell(s.timberlandAssetValue, s.currency),
+      decCell(s.navPerAcre),
+      numCell(s.totalDebt, s.currency),
+      numCell(s.cashAndEquivalents, s.currency),
+      numCell(s.netDebt, s.currency),
+      decCell(s.netDebtToEbitda),
+    ]),
+  ];
+
+  return buildCleanXlsxBytes([
+    { name: "_Crossfoot_Timber_Audit", rows: auditRows },
+    { name: "_Crossfoot_Timber_Sched", rows: schedRows },
   ]);
 }
