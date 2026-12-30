@@ -1,7 +1,7 @@
 /**
- * Crossfoot v5.9.0 — Unified 37-Pillar Institutional M&A / QoE & Investment Committee (IC) Deal-Room Diligence Suite!
+ * Crossfoot v6.0.0 — Unified 38-Pillar Institutional M&A / QoE & Investment Committee (IC) Deal-Room Diligence Suite!
  *
- * Orchestrates ALL 37 deterministic Crossfoot financial verification engines in a single zero-upload pass (weights sum = 100%: 13×4% + 24×2% = 100%).
+ * Orchestrates ALL 38 deterministic Crossfoot financial verification engines in a single zero-upload pass (weights sum = 100%: 12×4% + 26×2% = 100%).
  *  1. Excel Formula AST & Structural Integrity Audit (4%)
  *  2. 3-Statement Integrated Model Audit (4%)
  *  3. Institutional DCF, Enterprise Value Bridge & Multiples Valuation Audit (2%)
@@ -17,7 +17,7 @@
  * 13. ASC 715 / IAS 19 Defined Benefit Pension & OPEB PBO, Plan Assets, Funded Status, NPBC & 10% Corridor Audit (2%)
  * 14. ASC 350-20 / IAS 36 Goodwill & Indefinite-Lived Intangibles Quantitative Impairment & Rollforward Audit (2%)
  * 15. ASC 815 / IFRS 9 Derivatives, Hedge Accounting Effectiveness (80%-125%), AOCI Rollforward & CVA/Netting Audit (2%)
- * 16. ASC 280 / IFRS 8 & ASU 2023-07 Segment Reporting, Eliminations, CODM Bridge, 75% Limit & Geographic Audit (4%)
+ * 16. ASC 280 / IFRS 8 & ASU 2023-07 Segment Reporting, Eliminations, CODM Bridge, 75% Limit & Geographic Audit (2%)
  * 17. ASC 410/420/450/460 & IAS 37 ARO, Restructuring Reserves, Warranties & Legal Contingencies Audit (4%)
  * 18. ASC 810 / ASC 323 & IFRS 10 Intercompany Consolidation, Dr/Cr Eliminations, NCI & Equity-Method Audit (4%)
  * 19. ASC 230 / ASU 2016-18 / IAS 7 Statement of Cash Flows, Working Capital Bridge & Free Cash Flow Audit (4%)
@@ -32,13 +32,14 @@
  * 28. ASC 832 / IAS 20 Government Grants, CHIPS Act / IRA §45X & §48E Transferable Tax Credits & Deferred Grants Audit (2%)
  * 29. ASC 320 / ASC 321 / IFRS 9 Marketable Debt & Equity Securities (HTM/AFS/Trading), SVB Underwater HTM & AOCI Audit (2%)
  * 30. ASC 842-40 / IFRS 16.100 Sale-Leaseback Transactions, Failed SLB Financing Obligations & ASC 845 Non-Monetary Exchanges (2%)
- * 31. Multi-Currency ASC 830 / IAS 21 FX Translation & Constant-Currency Attribution Audit (2%)
- * 32. SaaS ARR Waterfall, Cohort Retention (NDR/GRR) & Unit Economics Audit (2%)
- * 33. Cap Table, Option Pool, SAFE/Convertible & ASC 260 Diluted EPS Audit (2%)
- * 34. CFO Working Capital Efficiency (DSO/DIO/DPO/CCC/NWC) & FCF/SaaS KPI Benchmarks (2%)
- * 35. Exact-Interval Bank Debt Covenant Compliance Certificate (2%)
- * 36. Forensic Benford's Law, Round-Number Plug Clustering & Log-MAD Outlier Screening (2%)
- * 37. Multi-Period YoY/QoQ Financial Variance Bridge & Top Drivers (2%)
+ * 31. ASC 944 / IFRS 17 Insurance Loss-Reserve & IBNR Rollforward, Underwriting Combined Ratio, DAC & CSM Audit (2%)
+ * 32. Multi-Currency ASC 830 / IAS 21 FX Translation & Constant-Currency Attribution Audit (2%)
+ * 33. SaaS ARR Waterfall, Cohort Retention (NDR/GRR) & Unit Economics Audit (2%)
+ * 34. Cap Table, Option Pool, SAFE/Convertible & ASC 260 Diluted EPS Audit (2%)
+ * 35. CFO Working Capital Efficiency (DSO/DIO/DPO/CCC/NWC) & FCF/SaaS KPI Benchmarks (2%)
+ * 36. Exact-Interval Bank Debt Covenant Compliance Certificate (2%)
+ * 37. Forensic Benford's Law, Round-Number Plug Clustering & Log-MAD Outlier Screening (2%)
+ * 38. Multi-Period YoY/QoQ Financial Variance Bridge & Top Drivers (2%)
  * (Total weights = 100%!)
  *
  * Produces:
@@ -96,6 +97,7 @@ import { runSecuritizationAudit, type SecuritizationAuditReport } from "./securi
 import { runGovGrantsAudit, type GovGrantAuditReport } from "./govGrantsAudit.ts";
 import { runSecuritiesAudit, type SecuritiesAuditReport } from "./securitiesAudit.ts";
 import { runSaleLeasebackAudit, type SlbAuditReport } from "./saleLeasebackAudit.ts";
+import { runInsuranceAudit, type InsuranceAuditReport } from "./insuranceAudit.ts";
 
 export type DiligencePillarId =
   | "EXCEL_AST"
@@ -128,6 +130,7 @@ export type DiligencePillarId =
   | "GOV_GRANTS_ASC832"
   | "SECURITIES_ASC320"
   | "SALE_LEASEBACK_ASC842"
+  | "INSURANCE_ASC944"
   | "FX_TRANSLATION"
   | "SAAS_COHORT"
   | "CAP_TABLE"
@@ -211,6 +214,7 @@ export interface DealRoomDiligenceReport {
   govGrantsAudit?: GovGrantAuditReport;
   securitiesAudit?: SecuritiesAuditReport;
   saleLeasebackAudit?: SlbAuditReport;
+  insuranceAudit?: InsuranceAuditReport;
   fx?: FxTranslationAuditReport;
   saas?: SaasCohortAuditReport;
   capTable?: CapTableAuditReport;
@@ -250,7 +254,7 @@ function priorityRank(p: RedFlagPriority): number {
 }
 
 /**
- * Execute the full 37-pillar Crossfoot Institutional IC Deal-Room Diligence Suite.
+ * Execute the full 38-pillar Crossfoot Institutional IC Deal-Room Diligence Suite.
  */
 export function runExecutiveDiligenceSuite(
   input: {
@@ -1364,7 +1368,7 @@ export function runExecutiveDiligenceSuite(
       name: "ASC 280 / IFRS 8 Segment Reporting",
       status: segmentAudit.overallStatus,
       score: segScore,
-      weight: 4,
+      weight: 2,
       passCount: segmentAudit.passCount,
       warningCount: segmentAudit.warningCount,
       failCount: segmentAudit.failCount,
@@ -1398,7 +1402,7 @@ export function runExecutiveDiligenceSuite(
       name: "ASC 280 / IFRS 8 Segment Reporting",
       status: "NOT_APPLICABLE",
       score: null,
-      weight: 4,
+      weight: 2,
       passCount: 0,
       warningCount: 0,
       failCount: 0,
@@ -2912,7 +2916,175 @@ export function runExecutiveDiligenceSuite(
     });
   }
 
-  // ── Pillar 31: Multi-Currency ASC 830 FX & Constant-Currency Audit (Weight 2) ──
+  // ── Pillar 31: ASC 944 / IFRS 17 Insurance Loss-Reserve & IBNR Rollforward, Combined Ratio, DAC & CSM Audit (Weight 2) ──
+  const insuranceAudit = runInsuranceAudit(input, { materiality: safeMateriality });
+  for (const w of insuranceAudit.warnings) addWarning(w);
+  if (insuranceAudit.overallStatus !== "INCOMPLETE") {
+    const failedInsResRf = new Map<string, { expected?: number; actual?: number }>();
+    const failedInsCsmRf = new Map<string, { expected?: number; actual?: number }>();
+    const failedInsDacRf = new Map<string, { expected?: number; actual?: number }>();
+    const failedInsGwpNwp = new Map<string, { expected: number; actual: number }>();
+    const failedInsNwpNep = new Map<string, { expected: number; actual: number }>();
+    const failedInsIncurred = new Map<string, { expected: number; actual: number }>();
+    const failedInsEndGrossNet = new Map<string, { expected: number; actual: number }>();
+    const failedInsLossRatio = new Map<string, { expected: number; actual: number }>();
+    const failedInsExpRatio = new Map<string, { expected: number; actual: number }>();
+    const schedByKey = new Map<string, (typeof insuranceAudit.schedule)[number]>();
+    for (const s of insuranceAudit.schedule) schedByKey.set(`${s.sheet}::${s.period}`, s);
+
+    for (const c of insuranceAudit.checks) {
+      if (c.status !== "FAIL" || !c.period) continue;
+      const k = `${c.sheet}::${c.period}`;
+      if (c.accountKey === "INS_NET_RES_ROLLFORWARD") {
+        failedInsResRf.set(k, { expected: c.expectedValue, actual: c.actualValue });
+      } else if (c.accountKey === "INS_CSM_ROLLFORWARD") {
+        failedInsCsmRf.set(k, { expected: c.expectedValue, actual: c.actualValue });
+      } else if (c.accountKey === "INS_DAC_ROLLFORWARD") {
+        failedInsDacRf.set(k, { expected: c.expectedValue, actual: c.actualValue });
+      } else if (c.accountKey === "INS_GWP_TO_NWP_PROOF" && c.expectedValue !== undefined && c.actualValue !== undefined) {
+        failedInsGwpNwp.set(k, { expected: c.expectedValue, actual: c.actualValue });
+      } else if (c.accountKey === "INS_NWP_TO_NEP_PROOF" && c.expectedValue !== undefined && c.actualValue !== undefined) {
+        failedInsNwpNep.set(k, { expected: c.expectedValue, actual: c.actualValue });
+      } else if (c.accountKey === "INS_INCURRED_SUM_PROOF" && c.expectedValue !== undefined && c.actualValue !== undefined) {
+        failedInsIncurred.set(k, { expected: c.expectedValue, actual: c.actualValue });
+      } else if (c.accountKey === "INS_END_GROSS_TO_NET_RES" && c.expectedValue !== undefined && c.actualValue !== undefined) {
+        failedInsEndGrossNet.set(k, { expected: c.expectedValue, actual: c.actualValue });
+      } else if (c.accountKey === "INS_LOSS_RATIO_PROOF" && c.expectedValue !== undefined && c.actualValue !== undefined) {
+        failedInsLossRatio.set(k, { expected: c.expectedValue, actual: c.actualValue });
+      } else if (c.accountKey === "INS_EXPENSE_RATIO_PROOF" && c.expectedValue !== undefined && c.actualValue !== undefined) {
+        failedInsExpRatio.set(k, { expected: c.expectedValue, actual: c.actualValue });
+      }
+    }
+    const isCascadingInsDerived = (c: (typeof insuranceAudit.checks)[number]): boolean => {
+      if (c.status !== "FAIL" || !c.period) return false;
+      const key = `${c.sheet}::${c.period}`;
+      const sched = schedByKey.get(key);
+      const tolOf = (base: number) => Math.max(safeMateriality ?? 0, 1, Math.abs(base) * 1e-4);
+
+      // RT50-06: Only suppress INS_COMBINED_RATIO_PROOF if explained by upstream Loss/Expense ratio error (never suppress independent combined-ratio breaks!)
+      if (c.accountKey === "INS_COMBINED_RATIO_PROOF" && c.expectedValue !== undefined && c.actualValue !== undefined) {
+        const lrErr = failedInsLossRatio.get(key);
+        const erErr = failedInsExpRatio.get(key);
+        if (lrErr || erErr) {
+          const upstreamDelta = (lrErr ? lrErr.actual - lrErr.expected : 0) + (erErr ? erErr.actual - erErr.expected : 0);
+          if (Math.abs(c.actualValue - (c.expectedValue - upstreamDelta)) <= 0.002) return true;
+        }
+      }
+      // RT50-06: Deduplicate NWP typo -> NWP_TO_NEP break
+      if (c.accountKey === "INS_NWP_TO_NEP_PROOF" && c.expectedValue !== undefined && c.actualValue !== undefined) {
+        const gwpErr = failedInsGwpNwp.get(key);
+        if (gwpErr) {
+          const nwpDelta = gwpErr.actual - gwpErr.expected;
+          if (Math.abs(c.actualValue - (c.expectedValue - nwpDelta)) <= tolOf(c.expectedValue)) return true;
+        }
+      }
+      // RT50-06: Deduplicate NET_INCURRED typo -> Reserve Rollforward / Loss Ratio / UW Income breaks
+      const incErr = failedInsIncurred.get(key);
+      if (incErr && c.expectedValue !== undefined && c.actualValue !== undefined) {
+        const incDelta = incErr.actual - incErr.expected;
+        if (c.accountKey === "INS_NET_RES_ROLLFORWARD" && Math.abs(c.actualValue - (c.expectedValue - incDelta)) <= tolOf(c.expectedValue)) {
+          return true;
+        }
+        if (c.accountKey === "INS_UW_INCOME_PROOF" && Math.abs(c.actualValue - (c.expectedValue + incDelta)) <= tolOf(c.expectedValue)) {
+          return true;
+        }
+        if (c.accountKey === "INS_LOSS_RATIO_PROOF" && sched?.netEarnedPremiums && sched.netEarnedPremiums > 0) {
+          const expTrueLr = incErr.expected / sched.netEarnedPremiums;
+          if (Math.abs(c.actualValue - expTrueLr) <= 0.002) return true;
+        }
+      }
+      // RT50-06: Deduplicate NEP typo -> Loss Ratio / Expense Ratio / UW Income breaks
+      const nepErr = failedInsNwpNep.get(key);
+      if (nepErr && c.expectedValue !== undefined && c.actualValue !== undefined) {
+        const nepDelta = nepErr.actual - nepErr.expected;
+        if (c.accountKey === "INS_UW_INCOME_PROOF" && Math.abs(c.actualValue - (c.expectedValue - nepDelta)) <= tolOf(c.expectedValue)) {
+          return true;
+        }
+        if (c.accountKey === "INS_LOSS_RATIO_PROOF" && sched?.netIncurredLosses !== undefined && nepErr.expected > 0) {
+          if (Math.abs(c.actualValue - sched.netIncurredLosses / nepErr.expected) <= 0.002) return true;
+        }
+        if (c.accountKey === "INS_EXPENSE_RATIO_PROOF" && sched?.underwritingExpenses !== undefined && nepErr.expected > 0) {
+          if (Math.abs(c.actualValue - Math.abs(sched.underwritingExpenses) / nepErr.expected) <= 0.002) return true;
+        }
+      }
+      // RT50-06: Deduplicate END_NET_RES typo -> END_GROSS_TO_NET_RES vs NET_RES_ROLLFORWARD / CASE_IBNR_SUM
+      const endNetErr = failedInsEndGrossNet.get(key);
+      if (endNetErr && c.expectedValue !== undefined && c.actualValue !== undefined) {
+        if (c.accountKey === "INS_NET_RES_ROLLFORWARD" && Math.abs(c.expectedValue - endNetErr.expected) <= tolOf(endNetErr.expected)) {
+          return true;
+        }
+        if (c.accountKey === "INS_CASE_IBNR_SUM" && Math.abs(c.expectedValue - endNetErr.expected) <= tolOf(endNetErr.expected)) {
+          return true;
+        }
+      }
+      // RT50-05: Support multi-word period labels like "FY 2024 -> FY 2025" in carryforward cascade dedup!
+      if (
+        (c.accountKey === "INS_NET_RES_CARRYFORWARD" ||
+          c.accountKey === "INS_CSM_CARRYFORWARD" ||
+          c.accountKey === "INS_DAC_CARRYFORWARD") &&
+        c.actualValue !== undefined
+      ) {
+        const rfMap =
+          c.accountKey === "INS_NET_RES_CARRYFORWARD"
+            ? failedInsResRf
+            : c.accountKey === "INS_CSM_CARRYFORWARD"
+              ? failedInsCsmRf
+              : failedInsDacRf;
+        const m = c.title.match(/\(([^)]+?)\s*->\s*[^)]+\)$/);
+        if (m) {
+          const pRf = rfMap.get(`${c.sheet}::${m[1]!.trim()}`);
+          if (pRf?.expected !== undefined && Math.abs(c.actualValue - pRf.expected) <= tolOf(pRf.expected)) {
+            return true;
+          }
+        }
+      }
+      return false;
+    };
+    const distinctInsFails = insuranceAudit.checks.filter((c) => c.status === "FAIL" && !isCascadingInsDerived(c));
+    const insScore = Math.max(0, Math.round(100 - distinctInsFails.length * 24 - insuranceAudit.warningCount * 8));
+    pillars.push({
+      id: "INSURANCE_ASC944",
+      name: "ASC 944 / IFRS 17 Insurance & CSM",
+      status: insuranceAudit.overallStatus,
+      score: insScore,
+      weight: 2,
+      passCount: insuranceAudit.passCount,
+      warningCount: insuranceAudit.warningCount,
+      failCount: insuranceAudit.failCount,
+      // RT50-03: Multiply decimal latestCombinedRatioPct by 100 for human-readable percentage display!
+      headline: `${insuranceAudit.metrics.standardLabel} (${insuranceAudit.metrics.periodCount} periods${insuranceAudit.metrics.latestCombinedRatioPct !== undefined ? ` · CR ${(insuranceAudit.metrics.latestCombinedRatioPct * 100).toFixed(1)}%` : ""}): ${insuranceAudit.passCount} Pass · ${insuranceAudit.warningCount} Warn · ${insuranceAudit.failCount} Fail`,
+    });
+    for (const c of insuranceAudit.checks) {
+      if (c.status === "FAIL") {
+        const isDerived = isCascadingInsDerived(c);
+        pushFlag(
+          "INSURANCE_ASC944",
+          "ASC 944 / IFRS 17 Insurance & CSM",
+          isDerived ? "HIGH" : "CRITICAL",
+          "RED",
+          c.title,
+          c.detail,
+          c.refs,
+        );
+      } else if (c.status === "WARNING") {
+        pushFlag("INSURANCE_ASC944", "ASC 944 / IFRS 17 Insurance & CSM", "MEDIUM", "AMBER", c.title, c.detail, c.refs);
+      }
+    }
+  } else {
+    pillars.push({
+      id: "INSURANCE_ASC944",
+      name: "ASC 944 / IFRS 17 Insurance & CSM",
+      status: "NOT_APPLICABLE",
+      score: null,
+      weight: 2,
+      passCount: 0,
+      warningCount: 0,
+      failCount: 0,
+      headline: "No ASC 944 / IFRS 17 insurance loss-reserve, underwriting combined ratio, DAC, or CSM schedule detected.",
+    });
+  }
+
+  // ── Pillar 32: Multi-Currency ASC 830 FX & Constant-Currency Audit (Weight 2) ──
   const fxMat =
     safeMateriality !== undefined
       ? safeMateriality
@@ -3323,6 +3495,7 @@ export function runExecutiveDiligenceSuite(
     govGrantsAudit,
     securitiesAudit,
     saleLeasebackAudit,
+    insuranceAudit,
     fx,
     saas,
     capTable,
@@ -3356,7 +3529,7 @@ export function buildDealRoomMemoMarkdown(
   lines.push(``);
 
   lines.push(
-    `## 37-Pillar Diligence Scorecard`,
+    `## 38-Pillar Diligence Scorecard`,
     ``,
     `| Pillar | Status | Score | Weight | Pass | Warn | Fail | Summary |`,
     `| --- | :---: | ---: | ---: | ---: | ---: | ---: | --- |`,

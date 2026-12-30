@@ -18,7 +18,7 @@ import { runCli } from "../../packages/cli/src/index.ts";
 
 describe("Crossfoot v5.4.0 — ASC 835-20 / IAS 23 Capitalized Interest & CIP Borrowing Costs Engine, 32-Pillar Deal-Room & 670 Canonical Functions (+10 New)", () => {
   test("Institutional ASC 835-20 / IAS 23 Capitalized Interest, WAAE, Avoidable Interest Ceiling, P&L Interest Bridge, CIP Rollforward, 32-Pillar Deal-Room & CLI", async () => {
-    expect(CROSSFOOT_VERSION).toMatch(/^5\.\d+\.\d+$/);
+    expect(CROSSFOOT_VERSION).toMatch(/^[5-9]\.\d+\.\d+$/);
 
     // Clean 2-year Hyperscaler AI Data Center Construction-in-Progress & Capitalized Interest Model (USD in millions)
     // FY 2024: Total WAAE = $300M (Specific WAAE = $200M at 6% -> $12M; General WAAE = $100M at 8% -> $8M; Total Avoidable = $20M)
@@ -182,7 +182,7 @@ describe("Crossfoot v5.4.0 — ASC 835-20 / IAS 23 Capitalized Interest & CIP Bo
     expect(html).toContain('id="capint-summary-grid"');
     expect(html).toContain('id="capint-checks-tbody"');
     expect(html).toMatch(/\b[3-9]\d\s+Pillars\b/);
-    expect(html).toMatch(/Crossfoot v5\.\d+\.\d+/);
+    expect(html).toMatch(/Crossfoot v[5-9]\.\d+\.\d+/);
     expect(html).not.toMatch(/\sstyle\s*=/i);
     expect(mainTs).not.toMatch(/\.innerHTML\s*=/);
   });

@@ -56,6 +56,7 @@ import {
   buildGovGrantsAuditMemoMarkdown,
   buildSecuritiesAuditMemoMarkdown,
   buildSaleLeasebackAuditMemoMarkdown,
+  buildInsuranceAuditMemoMarkdown,
   buildSaasAuditMemoMarkdown,
   buildSignOffLedgerCsv,
   buildValuationMemoMarkdown,
@@ -113,6 +114,7 @@ import {
   runGovGrantsAudit,
   runSecuritiesAudit,
   runSaleLeasebackAudit,
+  runInsuranceAudit,
   runSaasCohortAudit,
   runThreeStatementModelAudit,
   runValuationAudit,
@@ -162,6 +164,7 @@ import {
   type GovGrantAuditReport,
   type SecuritiesAuditReport,
   type SlbAuditReport,
+  type InsuranceAuditReport,
   type ReviewerSignOff,
   type RoundingMode,
   type SaasCohortAuditReport,
@@ -213,6 +216,7 @@ import {
   exportGovGrantsAuditXlsx,
   exportSecuritiesAuditXlsx,
   exportSaleLeasebackAuditXlsx,
+  exportInsuranceAuditXlsx,
   exportSaasCohortAuditXlsx,
   exportSensitivityXlsx,
   exportSurgicalAuditedXlsx,
@@ -353,6 +357,7 @@ interface StudioState {
   govGrantsReport: GovGrantAuditReport | null;
   securitiesReport: SecuritiesAuditReport | null;
   slbReport: SlbAuditReport | null;
+  insuranceReport: InsuranceAuditReport | null;
   dealRoomReport: DealRoomDiligenceReport | null;
   activeExcelRiskKind: string | null;
   excelRiskCursor: number;
@@ -436,6 +441,7 @@ const state: StudioState = {
   govGrantsReport: null,
   securitiesReport: null,
   slbReport: null,
+  insuranceReport: null,
   dealRoomReport: null,
   activeExcelRiskKind: null,
   excelRiskCursor: 0,
@@ -1697,6 +1703,12 @@ function recomputeReportAndRender(): void {
     recomputeAndRenderSlbPanel();
   } else {
     state.slbReport = null;
+  }
+  const insPanel = document.getElementById("insurance-panel");
+  if (insPanel && !insPanel.classList.contains("hidden")) {
+    recomputeAndRenderInsurancePanel();
+  } else {
+    state.insuranceReport = null;
   }
   const drPanel = document.getElementById("dealroom-panel");
   if (drPanel && !drPanel.classList.contains("hidden")) {
@@ -4462,6 +4474,7 @@ function wireEvents(): void {
   wireGovGrantsPanelEvents();
   wireSecuritiesPanelEvents();
   wireSlbPanelEvents();
+  wireInsurancePanelEvents();
   wireDealRoomPanelEvents();
   wireManualSnipDrag();
 }
@@ -4507,6 +4520,7 @@ function resetSensitivityAndRiskUi(): void {
   state.govGrantsReport = null;
   state.securitiesReport = null;
   state.slbReport = null;
+  state.insuranceReport = null;
   state.dealRoomReport = null;
   lastSensWorkbookFileName = "";
   const sensPanel = document.getElementById("sensitivity-panel");
@@ -4702,6 +4716,18 @@ function resetSensitivityAndRiskUi(): void {
   if (slbGrid) clearChildren(slbGrid);
   const slbTbody = document.getElementById("slb-checks-tbody");
   if (slbTbody) clearChildren(slbTbody);
+  document.getElementById("insurance-panel")?.classList.add("hidden");
+  document.getElementById("open-insurance-btn")?.setAttribute("aria-expanded", "false");
+  const insSummary = document.getElementById("insurance-summary");
+  if (insSummary) insSummary.textContent = "";
+  const insExpBtn = document.getElementById("insurance-export-xlsx-btn") as HTMLButtonElement | null;
+  if (insExpBtn) insExpBtn.disabled = true;
+  const insCopyBtn = document.getElementById("insurance-copy-md-btn") as HTMLButtonElement | null;
+  if (insCopyBtn) insCopyBtn.disabled = true;
+  const insGrid = document.getElementById("insurance-summary-grid");
+  if (insGrid) clearChildren(insGrid);
+  const insTbody = document.getElementById("insurance-checks-tbody");
+  if (insTbody) clearChildren(insTbody);
   document.getElementById("dealroom-panel")?.classList.add("hidden");
   document.getElementById("open-dealroom-btn")?.setAttribute("aria-expanded", "false");
   clearSensitivityOutputsDom();
@@ -13136,6 +13162,283 @@ function wireSlbPanelEvents(): void {
       }, 2000);
     } catch {
       showErrorBanner("Clipboard write blocked by browser — download Sale-Leaseback .xlsx instead.");
+    }
+  });
+}
+
+// ── v6.0.0: Interactive ASC 944 / IFRS 17 Insurance Reserves, Combined Ratio, DAC & CSM Panel ──
+function recomputeAndRenderInsurancePanel(): void {
+  if (!state.xlsxModel && !state.pdfModel) {
+    state.insuranceReport = null;
+    const summaryEl = document.getElementById("insurance-summary");
+    if (summaryEl) summaryEl.textContent = "";
+    const gridEl = document.getElementById("insurance-summary-grid");
+    if (gridEl) clearChildren(gridEl);
+    const tbody = document.getElementById("insurance-checks-tbody");
+    if (tbody) clearChildren(tbody);
+    const expBtn = document.getElementById("insurance-export-xlsx-btn") as HTMLButtonElement | null;
+    if (expBtn) expBtn.disabled = true;
+    const copyBtn = document.getElementById("insurance-copy-md-btn") as HTMLButtonElement | null;
+    if (copyBtn) copyBtn.disabled = true;
+    return;
+  }
+  const matDollars = Number(state.materialityMicro) / Number(DECIMAL_SCALE);
+  const report = runInsuranceAudit(
+    { pdfModel: state.pdfModel ?? undefined, xlsxModel: state.xlsxModel ?? undefined },
+    { materiality: state.materialityMicro > 0n ? matDollars : undefined },
+  );
+  state.insuranceReport = report;
+  renderInsurancePanel(report);
+}
+
+function renderInsurancePanel(report: InsuranceAuditReport): void {
+  const summaryEl = document.getElementById("insurance-summary");
+  const gridEl = document.getElementById("insurance-summary-grid");
+  const tbody = document.getElementById("insurance-checks-tbody");
+  const expBtn = document.getElementById("insurance-export-xlsx-btn") as HTMLButtonElement | null;
+  const copyBtn = document.getElementById("insurance-copy-md-btn") as HTMLButtonElement | null;
+  const isEmpty = report.overallStatus === "INCOMPLETE";
+  if (expBtn) expBtn.disabled = isEmpty;
+  if (copyBtn) copyBtn.disabled = isEmpty;
+
+  if (summaryEl) {
+    summaryEl.textContent = `${report.currency} · ${report.overallStatus} · ${report.metrics.standardLabel} · ${report.passCount} Pass · ${report.warningCount} Warn · ${report.failCount} Fail`;
+  }
+
+  if (gridEl) {
+    clearChildren(gridEl);
+    // RT50-15: Full ISO currency symbol map aligned with insuranceAudit.ts
+    const symFor = (ccy?: string) => {
+      const c = (ccy ?? report.currency).toUpperCase();
+      switch (c) {
+        case "USD": return "$";
+        case "EUR": return "€";
+        case "GBP": return "£";
+        case "JPY":
+        case "CNY": return "¥";
+        case "KRW": return "₩";
+        case "CHF": return "CHF ";
+        case "HKD": return "HK$";
+        case "SGD": return "S$";
+        case "NZD": return "NZ$";
+        case "MXN": return "MX$";
+        case "BRL": return "R$";
+        case "CAD": return "C$";
+        case "AUD": return "A$";
+        case "INR": return "₹";
+        default: return `${c} `;
+      }
+    };
+    const fmtM = (v?: number, ccy?: string) => {
+      if (v === undefined) return "—";
+      const sym = symFor(ccy);
+      const abs = Math.abs(v);
+      if (abs < 0.005) return `${sym}0.00`;
+      const sign = v < 0 ? "-" : "";
+      if (abs >= 1e9) return `${sign}${sym}${(abs / 1e9).toFixed(2)}B`;
+      if (abs >= 1e6) return `${sign}${sym}${(abs / 1e6).toFixed(2)}M`;
+      return `${sign}${sym}${abs.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+    };
+
+    const m = report.metrics;
+    const cards: Array<{ name: string; status: string; badge: string; lines: string[] }> = [];
+    const evalErrKeys = new Set(
+      report.checks.filter((c) => c.kind === "INS_EVAL_ERROR" && c.accountKey).map((c) => c.accountKey!),
+    );
+
+    if (evalErrKeys.size > 0) {
+      const cnt = report.checks.filter((c) => c.kind === "INS_EVAL_ERROR").length;
+      cards.push({
+        name: "Formula Evaluation Errors",
+        status: "BREACH",
+        badge: "BREAK",
+        lines: [`${cnt} cell(s) evaluated to Excel error — sign-off halted.`],
+      });
+    }
+
+    const uwErr = ["GWP_ERR", "CEDED_WP_ERR", "NWP_ERR", "CHG_UPR_ERR", "NEP_ERR", "UW_EXPENSES_ERR", "UW_INCOME_ERR", "LOSS_RATIO_ERR", "EXPENSE_RATIO_ERR", "COMBINED_RATIO_ERR"].some((k) =>
+      evalErrKeys.has(k),
+    );
+    const uwChecks = report.checks.filter(
+      (c) => c.kind === "INS_PREMIUM_PROOF" || c.kind === "INS_COMBINED_RATIO_PROOF" || c.accountKey === "INS_COMBINED_RATIO_OVER_100_WATCH",
+    );
+    if (uwChecks.length > 0 || uwErr || m.latestNetEarnedPremiums !== undefined || m.latestCombinedRatioPct !== undefined) {
+      const hasFail = uwErr || uwChecks.some((c) => c.status === "FAIL");
+      const hasWarn = !hasFail && uwChecks.some((c) => c.status === "WARNING");
+      cards.push({
+        name: "Underwriting & Combined Ratio",
+        status: hasFail ? "BREACH" : hasWarn ? "AMBIGUOUS_ROUNDING" : "PASS",
+        badge: hasFail ? "BREAK" : hasWarn ? "REVIEW" : "TIED",
+        lines: [
+          `Net Earned Premiums: ${fmtM(m.latestNetEarnedPremiums, m.latestPremiumCurrency)}`,
+          // RT50-03: Multiply decimal ratio by 100 for percentage display!
+          `Combined Ratio: ${m.latestCombinedRatioPct !== undefined ? `${(m.latestCombinedRatioPct * 100).toFixed(2)}%` : "—"}`,
+        ],
+      });
+    }
+
+    const resErr = ["BEG_GROSS_RES_ERR", "BEG_REINS_REC_ERR", "BEG_NET_RES_ERR", "NET_INCURRED_ERR", "CUR_YR_INCURRED_ERR", "PRIOR_YR_DEV_ERR", "NET_PAID_LOSSES_ERR", "RES_FX_OTHER_ERR", "END_GROSS_RES_ERR", "END_REINS_REC_ERR", "END_NET_RES_ERR", "CASE_RES_ERR", "IBNR_RES_ERR"].some((k) =>
+      evalErrKeys.has(k),
+    );
+    const resChecks = report.checks.filter(
+      (c) =>
+        c.kind === "INS_RESERVE_ROLLFORWARD_PROOF" ||
+        c.accountKey === "INS_ADVERSE_PYD_WATCH" ||
+        c.accountKey === "INS_REINSURANCE_CONCENTRATION_WATCH" ||
+        c.accountKey === "INS_HIGH_IBNR_SHARE_WATCH",
+    );
+    if (resChecks.length > 0 || resErr || m.latestEndNetReserves !== undefined) {
+      const hasFail = resErr || resChecks.some((c) => c.status === "FAIL");
+      const hasWarn = !hasFail && resChecks.some((c) => c.status === "WARNING");
+      cards.push({
+        name: "Loss & IBNR Reserves (ASC 944-40)",
+        status: hasFail ? "BREACH" : hasWarn ? "AMBIGUOUS_ROUNDING" : "PASS",
+        badge: hasFail ? "BREAK" : hasWarn ? "REVIEW" : "TIED",
+        lines: [
+          `Ending Net Reserves: ${fmtM(m.latestEndNetReserves, m.latestReservesCurrency)}`,
+          `Reserve Proofs & Watches: ${resChecks.length}`,
+        ],
+      });
+    }
+
+    const csmDacErr = ["BEG_CSM_ERR", "NEW_BIZ_CSM_ERR", "CSM_INTEREST_ERR", "CSM_UNLOCKING_ERR", "CSM_RELEASE_ERR", "CSM_FX_OTHER_ERR", "END_CSM_ERR", "BEG_DAC_ERR", "DAC_DEFERRED_ERR", "DAC_AMORT_ERR", "DAC_WRITEOFF_ERR", "DAC_FX_OTHER_ERR", "END_DAC_ERR"].some((k) =>
+      evalErrKeys.has(k),
+    );
+    const csmDacChecks = report.checks.filter(
+      (c) => c.kind === "INS_IFRS17_CSM_PROOF" || c.kind === "INS_DAC_ROLLFORWARD_PROOF",
+    );
+    if (csmDacChecks.length > 0 || csmDacErr || m.latestEndCsm !== undefined) {
+      const hasFail = csmDacErr || csmDacChecks.some((c) => c.status === "FAIL");
+      cards.push({
+        name: "IFRS 17 CSM & ASC 944-30 DAC",
+        status: hasFail ? "BREACH" : "PASS",
+        badge: hasFail ? "BREAK" : "TIED",
+        lines: [
+          `Ending IFRS 17 CSM: ${fmtM(m.latestEndCsm, m.latestCsmCurrency)}`,
+          `CSM / DAC Checks: ${csmDacChecks.length}`,
+        ],
+      });
+    }
+
+    for (const card of cards) {
+      const elCard = el("div", `cov-card cov-${card.status}`);
+      const head = el("div", "cov-card-head");
+      head.appendChild(el("span", "cov-name", card.name));
+      const badgeCls =
+        card.status === "BREACH"
+          ? "sev-pill sev-pill-RED"
+          : card.status === "AMBIGUOUS_ROUNDING"
+            ? "sev-pill sev-pill-AMBER"
+            : "sev-pill sev-pill-GREEN";
+      head.appendChild(el("span", badgeCls, card.badge));
+      elCard.appendChild(head);
+      for (const line of card.lines) elCard.appendChild(el("div", "cov-detail mono-sm", line));
+      gridEl.appendChild(elCard);
+    }
+    for (const w of report.warnings) {
+      gridEl.appendChild(el("div", "rollover-item", `⚠ ${w}`));
+    }
+  }
+
+  if (tbody) {
+    clearChildren(tbody);
+    if (report.checks.length === 0) {
+      const tr = el("tr");
+      const td = el("td", "mono-sm", "No ASC 944 / IFRS 17 insurance reserve, combined ratio, DAC, or CSM checks triggered.");
+      td.colSpan = 6;
+      tr.appendChild(td);
+      tbody.appendChild(tr);
+      return;
+    }
+    for (const c of report.checks) {
+      const tr = el("tr");
+      tr.appendChild(el("td", "mono-sm", c.id));
+      const tdTitle = el("td");
+      tdTitle.appendChild(el("div", "strong", c.title));
+      tdTitle.appendChild(el("div", "mono-sm muted", c.detail));
+      tr.appendChild(tdTitle);
+      tr.appendChild(el("td", "mono-sm", c.formattedExpected ?? "—"));
+      tr.appendChild(el("td", "mono-sm", c.formattedActual ?? "—"));
+      const tdRefs = el("td", "mono-sm");
+      if (c.refs.length === 0) {
+        tdRefs.textContent = "—";
+      } else {
+        for (const r of c.refs) {
+          const btn = el("button", "mini-btn", `${r.sheet}!${r.address}`);
+          btn.type = "button";
+          btn.addEventListener("click", () => jumpToWorkbookCell(r.sheet, r.address));
+          tdRefs.appendChild(btn);
+        }
+      }
+      tr.appendChild(tdRefs);
+      const tdStatus = el("td");
+      const pillCls =
+        c.status === "FAIL"
+          ? "sev-pill sev-pill-RED"
+          : c.status === "WARNING"
+            ? "sev-pill sev-pill-AMBER"
+            : "sev-pill sev-pill-GREEN";
+      tdStatus.appendChild(el("span", pillCls, c.status));
+      tr.appendChild(tdStatus);
+      tbody.appendChild(tr);
+    }
+  }
+}
+
+function wireInsurancePanelEvents(): void {
+  const openBtn = document.getElementById("open-insurance-btn");
+  const closeBtn = document.getElementById("close-insurance-btn");
+  const panel = document.getElementById("insurance-panel");
+  const exportXlsxBtn = document.getElementById("insurance-export-xlsx-btn");
+  const copyMdBtn = document.getElementById("insurance-copy-md-btn");
+  let copyTimer: ReturnType<typeof setTimeout> | null = null;
+
+  openBtn?.addEventListener("click", () => {
+    if (!panel || (!state.pdfModel && !state.xlsxModel)) return;
+    if (!panel.classList.contains("hidden")) {
+      panel.classList.add("hidden");
+      openBtn.setAttribute("aria-expanded", "false");
+      return;
+    }
+    panel.classList.remove("hidden");
+    openBtn.setAttribute("aria-expanded", "true");
+    recomputeAndRenderInsurancePanel();
+    panel.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  });
+  closeBtn?.addEventListener("click", () => {
+    panel?.classList.add("hidden");
+    openBtn?.setAttribute("aria-expanded", "false");
+  });
+  exportXlsxBtn?.addEventListener("click", () => {
+    if (!state.insuranceReport) recomputeAndRenderInsurancePanel();
+    if (!state.insuranceReport || state.insuranceReport.overallStatus === "INCOMPLETE") return;
+    try {
+      const bytes = exportInsuranceAuditXlsx(state.insuranceReport, state.engagement);
+      const base = state.insuranceReport.sourceName.replace(/[^A-Za-z0-9._-]+/g, "_").slice(0, 48);
+      triggerDownload(
+        bytes,
+        `Crossfoot_Insurance_ASC944_${base}.xlsx`,
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      );
+    } catch (err) {
+      showErrorBanner(`Insurance .xlsx export failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  });
+  copyMdBtn?.addEventListener("click", async () => {
+    if (!state.insuranceReport) recomputeAndRenderInsurancePanel();
+    if (!state.insuranceReport || state.insuranceReport.overallStatus === "INCOMPLETE") return;
+    const md = buildInsuranceAuditMemoMarkdown(state.insuranceReport, state.engagement)
+      .replace(/\r\n?/g, "\n")
+      .replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, "?");
+    try {
+      await navigator.clipboard.writeText(md);
+      copyMdBtn.textContent = "Copied Memo ✓";
+      if (copyTimer) clearTimeout(copyTimer);
+      copyTimer = setTimeout(() => {
+        copyMdBtn.textContent = "Copy Insurance Memo";
+      }, 2000);
+    } catch {
+      showErrorBanner("Clipboard write blocked by browser — download Insurance .xlsx instead.");
     }
   });
 }

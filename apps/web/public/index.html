@@ -279,7 +279,8 @@
         <button id="open-govgrants-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="govgrants-panel" title="Audit ASC 832 / IAS 20 Government Grants, CHIPS Act / IRA §45X &amp; §48E Transferable Tax Credits (IRC §6418) &amp; Deferred Grant Rollforwards">ASC 832 Gov Grants</button>
         <button id="open-securities-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="securities-panel" title="Audit ASC 320 / ASC 321 / IFRS 9 Marketable Debt &amp; Equity Securities (AFS / HTM / Trading), SVB Underwater HTM Risk &amp; AOCI Rollforward">ASC 320 Securities</button>
         <button id="open-slb-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="slb-panel" title="Audit ASC 842-40 / IFRS 16.100 Sale-Leaseback Transactions, Failed SLB Financing Obligations &amp; ASC 845 Non-Monetary Exchanges">ASC 842-40 SLB</button>
-        <button id="open-dealroom-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="dealroom-panel" title="Run Unified 37-Pillar Institutional IC Deal-Room Diligence Suite &amp; Composite Score">IC Deal-Room Suite</button>
+        <button id="open-insurance-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="insurance-panel" title="Audit ASC 944 / IFRS 17 Insurance Loss-Reserve &amp; IBNR Rollforward, Underwriting Combined Ratio, Reinsurance Recoverables, DAC &amp; Contractual Service Margin (CSM)">ASC 944 Insurance</button>
+        <button id="open-dealroom-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="dealroom-panel" title="Run Unified 38-Pillar Institutional IC Deal-Room Diligence Suite &amp; Composite Score">IC Deal-Room Suite</button>
         <button id="open-model-diff-btn" class="mini-btn" type="button" title="Compare Excel Model v1 vs v2 cell-by-cell & formula-by-formula">Excel v1 vs v2 Diff</button>
         <button id="rollover-btn" class="mini-btn hidden" type="button">Compare Prior Q3 (Rollover)</button>
         <select id="saved-recipes-select" class="mini-select hidden" title="Apply saved local Client Mapping Recipe">
@@ -1510,11 +1511,42 @@
       </div>
     </section>
 
-    <!-- v3.0.0 / v5.9.0: Unified 37-Pillar Institutional IC Deal-Room Diligence Suite Drawer -->
+    <!-- v6.0.0: Interactive ASC 944 / IFRS 17 Insurance Reserves, Combined Ratio, DAC & CSM Drawer -->
+    <section id="insurance-panel" class="panel insurance-panel hidden" role="region" aria-label="Insurance Reserves and CSM Audit">
+      <div class="panel-head">
+        <div class="pane-controls">
+          <h2>ASC 944 / IFRS 17 Insurance Reserves, Combined Ratio, DAC &amp; CSM Audit</h2>
+          <span id="insurance-summary" class="mono-sm" aria-live="polite"></span>
+        </div>
+        <div class="pane-controls">
+          <button id="insurance-export-xlsx-btn" class="mini-btn" type="button" disabled>Insurance .xlsx</button>
+          <button id="insurance-copy-md-btn" class="mini-btn" type="button" disabled>Copy Insurance Memo</button>
+          <button id="close-insurance-btn" class="mini-btn" type="button">Close</button>
+        </div>
+      </div>
+      <div id="insurance-summary-grid" class="covenants-grid"></div>
+      <div class="findings-table-wrap">
+        <table class="findings-table">
+          <thead>
+            <tr>
+              <th>ID</th>
+              <th>Check</th>
+              <th>Expected</th>
+              <th>Actual</th>
+              <th>Cells</th>
+              <th>Status</th>
+            </tr>
+          </thead>
+          <tbody id="insurance-checks-tbody"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- v3.0.0 / v6.0.0: Unified 38-Pillar Institutional IC Deal-Room Diligence Suite Drawer -->
     <section id="dealroom-panel" class="panel dealroom-panel hidden">
       <div class="panel-head">
         <div class="pane-controls">
-          <h2>Institutional IC Deal-Room Diligence Suite (37 Pillars)</h2>
+          <h2>Institutional IC Deal-Room Diligence Suite (38 Pillars)</h2>
           <span id="dealroom-summary" class="mono-sm" aria-live="polite"></span>
         </div>
         <div class="pane-controls">
@@ -1785,7 +1817,7 @@
   </div>
 
   <footer class="footer">
-    <div><strong>Crossfoot v5.9.0</strong> &mdash; Automated mathematical tie-out (not a GAAP audit opinion or attestation). 100% client-side verification (<code>CSP connect-src 'none'</code>).</div>
+    <div><strong>Crossfoot v6.0.0</strong> &mdash; Automated mathematical tie-out (not a GAAP audit opinion or attestation). 100% client-side verification (<code>CSP connect-src 'none'</code>).</div>
   </footer>
 
   <script type="module" src="./main.js"></script>

@@ -1053,6 +1053,7 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     "IMASIN", "IMASIN_ADD", "IMACOS", "IMACOS_ADD", "IMATAN", "IMATAN_ADD", "IMASINH", "IMASINH_ADD", "IMACOSH", "IMACOSH_ADD", "IMATANH", "IMATANH_ADD",
     "LOGINV", "LEGACY.LOGINV", "GAMMA.LN", "ROUNDBANK",
     "ARABIC_ADD", "CSC_ADD", "CSCH_ADD", "SEC_ADD", "SECH_ADD", "COT_ADD",
+    "COTH_ADD", "ACOT_ADD", "ACOTH_ADD", "ROMAN_ADD", "GAMMA_ADD",
   ]);
   // RT36-04 + RT37-15 + RT42-14 + v5.4.0: Full multi-arg elementwise broadcast inside ARRAYFORMULA!
   const ELEMENTWISE_MULTIARG_FNS = new Set([
@@ -1074,6 +1075,7 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     "CONFIDENCE", "CONFIDENCE.NORM", "LEGACY.CONFIDENCE", "CRITBINOM", "BINOM.INV", "LEGACY.CRITBINOM",
     "ROUNDBANK", "EFFECTIVE", "EFFECTIVE_ADD", "DAYS_ADD", "EUROCONVERT_ADD", "CHISQ.DIST.LT",
     "DAYS360_ADD", "BASE_ADD", "DECIMAL_ADD",
+    "T.INV.LT", "CHISQ.INV.LT", "F.INV.LT", "ROMAN_ADD", "COMBINA_ADD", "PERMUTATIONA_ADD",
   ]);
   if (
     ctx._arrayContext &&
@@ -6468,17 +6470,26 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       return { status: "OK", value: fn === "ISODD" ? isOdd : !isOdd };
     }
     // ── v2.6.0: 25 NEW INSTITUTIONAL EXCEL FUNCTIONS (206 -> 231 Functions!) ──
-    case "GAMMA": {
+    case "GAMMA":
+    case "GAMMA_ADD": {
       if (args.length !== 1) return { status: "ERROR", errorCode: "#VALUE!" };
       const r = evaluateAst(args[0]!, ctx);
       if (r.status !== "OK") return r;
+      if (fn === "GAMMA_ADD" && typeof r.value === "boolean") return { status: "ERROR", errorCode: "#VALUE!" };
       const x = toArithNum(r.value);
       if (Number.isNaN(x)) return { status: "ERROR", errorCode: "#VALUE!" };
       if (!Number.isFinite(x) || x === 0 || (x < 0 && Number.isInteger(x))) return { status: "ERROR", errorCode: "#NUM!" };
       let out: number;
       if (x > 0) {
         if (x > 171.624) return { status: "ERROR", errorCode: "#NUM!" };
-        out = Math.exp(gammaLnLanczos(x));
+        // RT50-16: Exact IEEE-754 integer factorial fast-path up to 18! (x <= 19, <= 2^53)
+        if (Number.isInteger(x) && x <= 19) {
+          let fact = 1;
+          for (let k = 2; k < x; k++) fact *= k;
+          out = fact;
+        } else {
+          out = Math.exp(gammaLnLanczos(x));
+        }
       } else {
         // Euler reflection formula: Gamma(x) = pi / (sin(pi * x) * Gamma(1 - x))
         const sinPiX = Math.sin(Math.PI * x);
@@ -6539,12 +6550,16 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
                   : Math.atanh(x);
       return Number.isFinite(out) ? { status: "OK", value: out } : { status: "ERROR", errorCode: "#NUM!" };
     }
-    case "COMBINA": {
+    case "COMBINA":
+    case "COMBINA_ADD": {
       if (args.length !== 2) return { status: "ERROR", errorCode: "#VALUE!" };
       const r0 = evaluateAst(args[0]!, ctx);
       if (r0.status !== "OK") return r0;
       const r1 = evaluateAst(args[1]!, ctx);
       if (r1.status !== "OK") return r1;
+      if (fn === "COMBINA_ADD" && (typeof r0.value === "boolean" || typeof r1.value === "boolean")) {
+        return { status: "ERROR", errorCode: "#VALUE!" };
+      }
       const rn = toArithNum(r0.value);
       const rk = toArithNum(r1.value);
       if (Number.isNaN(rn) || Number.isNaN(rk)) return { status: "ERROR", errorCode: "#VALUE!" };
@@ -6566,12 +6581,16 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       const asNum = Number(acc);
       return Number.isFinite(asNum) ? { status: "OK", value: asNum } : { status: "ERROR", errorCode: "#NUM!" };
     }
-    case "PERMUTATIONA": {
+    case "PERMUTATIONA":
+    case "PERMUTATIONA_ADD": {
       if (args.length !== 2) return { status: "ERROR", errorCode: "#VALUE!" };
       const r0 = evaluateAst(args[0]!, ctx);
       if (r0.status !== "OK") return r0;
       const r1 = evaluateAst(args[1]!, ctx);
       if (r1.status !== "OK") return r1;
+      if (fn === "PERMUTATIONA_ADD" && (typeof r0.value === "boolean" || typeof r1.value === "boolean")) {
+        return { status: "ERROR", errorCode: "#VALUE!" };
+      }
       const rn = toArithNum(r0.value);
       const rk = toArithNum(r1.value);
       if (Number.isNaN(rn) || Number.isNaN(rk)) return { status: "ERROR", errorCode: "#VALUE!" };
@@ -6720,6 +6739,7 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       return { status: "OK", value: tails === 1 ? rt : Math.min(1, 2 * rt) };
     }
     case "T.INV":
+    case "T.INV.LT":
     case "T.INV.2T":
     case "TINV":
     case "LEGACY.TINV": {
@@ -6728,7 +6748,7 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       if (r0.status !== "OK") return r0;
       const r1 = evaluateAst(args[1]!, ctx);
       if (r1.status !== "OK") return r1;
-      // RT43-05: Reject boolean arguments on T.INV / T.INV.2T / TINV / LEGACY.TINV with #VALUE!
+      // RT43-05: Reject boolean arguments on T.INV / T.INV.LT / T.INV.2T / TINV / LEGACY.TINV with #VALUE!
       if (typeof r0.value === "boolean" || typeof r1.value === "boolean") {
         return { status: "ERROR", errorCode: "#VALUE!" };
       }
@@ -6739,7 +6759,7 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
         return { status: "ERROR", errorCode: "#NUM!" };
       }
       const df = Math.trunc(rawDf);
-      if (fn === "T.INV") {
+      if (fn === "T.INV" || fn === "T.INV.LT") {
         if (p <= 0 || p >= 1) return { status: "ERROR", errorCode: "#NUM!" };
         if (p === 0.5) return { status: "OK", value: 0 };
         const q = p < 0.5 ? p : 1 - p;
@@ -6902,6 +6922,7 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     }
     // ── v2.7.0: 29 NEW INSTITUTIONAL EXCEL FUNCTIONS (231 -> 260 FUNCTIONS — PAST 250!!) ──
     case "CHISQ.INV":
+    case "CHISQ.INV.LT":
     case "CHISQINV":
     case "CHISQ.INV.RT":
     case "LEGACY.CHIINV":
@@ -6981,12 +7002,17 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       return Number.isFinite(out) ? { status: "OK", value: out } : { status: "ERROR", errorCode: "#NUM!" };
     }
     case "F.INV":
+    case "F.INV.LT":
     case "F.INV.RT":
     case "FINV":
     case "LEGACY.FINV": {
       if (args.length !== 3) return { status: "ERROR", errorCode: "#VALUE!" };
       const evals = args.map((a) => evaluateAst(a, ctx));
       for (const r of evals) if (r.status !== "OK") return r;
+      // RT50-16: Consistent strict boolean rejection across all F.INV* / FINV variants (matches T.INV & CHISQ.INV)
+      if (evals.some((r) => typeof r.value === "boolean")) {
+        return { status: "ERROR", errorCode: "#VALUE!" };
+      }
       const p = toArithNum(evals[0]!.value);
       const rawD1 = toArithNum(evals[1]!.value);
       const rawD2 = toArithNum(evals[2]!.value);
@@ -7667,10 +7693,12 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       if (places !== null && places < out.length) return { status: "ERROR", errorCode: "#NUM!" };
       return { status: "OK", value: places !== null ? out.padStart(places, "0") : out };
     }
-    case "ROMAN": {
+    case "ROMAN":
+    case "ROMAN_ADD": {
       if (args.length < 1 || args.length > 2) return { status: "ERROR", errorCode: "#VALUE!" };
       const r0 = evaluateAst(args[0]!, ctx);
       if (r0.status !== "OK") return r0;
+      if (fn === "ROMAN_ADD" && typeof r0.value === "boolean") return { status: "ERROR", errorCode: "#VALUE!" };
       const rawN = toArithNum(r0.value);
       if (Number.isNaN(rawN)) return { status: "ERROR", errorCode: "#VALUE!" };
       const n = Math.trunc(rawN);
@@ -7968,12 +7996,15 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     case "COT":
     case "COT_ADD":
     case "ACOT":
+    case "ACOT_ADD":
     case "CSCH":
     case "CSCH_ADD":
     case "SECH":
     case "SECH_ADD":
     case "COTH":
-    case "ACOTH": {
+    case "COTH_ADD":
+    case "ACOTH":
+    case "ACOTH_ADD": {
       if (args.length !== 1) return { status: "ERROR", errorCode: "#VALUE!" };
       const r0 = evaluateAst(args[0]!, ctx);
       if (r0.status !== "OK") return r0;
@@ -8020,7 +8051,7 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
         if (Math.abs(x) > 710) return { status: "OK", value: 0 };
         return { status: "OK", value: 1 / Math.cosh(x) };
       }
-      if (fn === "COTH") {
+      if (baseFn === "COTH") {
         if (x === 0) return { status: "ERROR", errorCode: "#DIV/0!" };
         const th = Math.tanh(x);
         if (th === 0) return { status: "ERROR", errorCode: "#DIV/0!" };

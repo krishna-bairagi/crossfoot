@@ -841,6 +841,17 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
             ["SEC_PI_4", { formula: "=SEC(PI()/4)" }],
             ["SECH_0", { formula: "=SECH(0)" }],
             ["COT_PI_6", { formula: "=COT(PI()/6)" }],
+            // v6.0.0 (730 CANONICAL FNS -> 730/730 LIVE CALC ROWS!!): +10 Non-Duplicate Live LibreOffice Calc rows backing *_ADD & *.LT handlers!
+            ["COTH_2", { formula: "=COTH(2)" }],
+            ["ACOT_2", { formula: "=ACOT(2)" }],
+            ["ACOTH_3", { formula: "=ACOTH(3)" }],
+            ["T_INV_975_10", { formula: "=T.INV(0.975,10)" }],
+            ["CHISQ_INV_95_4", { formula: "=CHISQ.INV(0.95,4)" }],
+            ["F_INV_95_5_10", { formula: "=F.INV(0.95,5,10)" }],
+            ["ROMAN_2025", { formula: "=ROMAN(2025)" }],
+            ["COMBINA_5_3", { formula: "=COMBINA(5,3)" }],
+            ["PERMUTATIONA_4_3", { formula: "=PERMUTATIONA(4,3)" }],
+            ["GAMMA_7", { formula: "=GAMMA(7)" }],
           ],
         },
       ]);
@@ -1640,6 +1651,17 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
         719: Math.SQRT2, // SEC(PI()/4) = sqrt(2)
         720: 1, // SECH(0) = 1
         721: Math.sqrt(3), // COT(PI()/6) = sqrt(3)
+        // v6.0.0 (730 CANONICAL FNS! 720 -> 730/730 LIVE CALC ROWS!!)
+        722: 1 / Math.tanh(2), // COTH(2)
+        723: Math.atan(0.5), // ACOT(2)
+        724: 0.5 * Math.log(2), // ACOTH(3) = 0.5 * ln((3+1)/(3-1)) = 0.5 * ln(2)
+        725: 2.2281388519649385, // T.INV(0.975, 10)
+        726: 9.487729036781154, // CHISQ.INV(0.95, 4)
+        727: 3.3258345304130112, // F.INV(0.95, 5, 10)
+        728: "MMXXV", // ROMAN(2025) = "MMXXV"
+        729: 35, // COMBINA(5, 3) = C(7, 3) = 35
+        730: 64, // PERMUTATIONA(4, 3) = 4^3 = 64
+        731: 720, // GAMMA(7) = 6! = 720
       };
 
       const parsedLocal = await parseXlsxBytes(rawBytes, "local.xlsx");

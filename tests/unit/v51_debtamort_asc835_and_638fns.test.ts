@@ -18,7 +18,7 @@ import { runCli } from "../../packages/cli/src/index.ts";
 
 describe("Crossfoot v5.1.0 — ASC 835-30 / IFRS 9 Debt Issuance Costs, Bond Discount/Premium & EIR Amortization Engine, 29-Pillar Deal-Room & 638 Canonical Functions (+12 New)", () => {
   test("Institutional ASC 835-30 EIR Amortization Audit verifies Carrying Value Bridge, Effective Interest, Cash Coupon, Amortization Bridge, Unamortized Rollforwards, Maturity Par, 29-Pillar Deal-Room & CLI", async () => {
-    expect(CROSSFOOT_VERSION).toMatch(/^5\.\d+\.\d+$/);
+    expect(CROSSFOOT_VERSION).toMatch(/^[5-9]\.\d+\.\d+$/);
 
     // Construct an exact 3-period annual bond: Principal = $100M, Stated Coupon = 6.0%, Effective Interest Rate = 8.0%!
     // Present Value at 8% for 3 annual periods of $6M coupon + $100M par:
@@ -199,7 +199,7 @@ describe("Crossfoot v5.1.0 — ASC 835-30 / IFRS 9 Debt Issuance Costs, Bond Dis
     expect(html).toContain('id="eir-summary-grid"');
     expect(html).toContain('id="eir-checks-tbody"');
     expect(html).toMatch(/\b(29|3\d)\s+Pillars\b/);
-    expect(html).toMatch(/Crossfoot v5\.\d+\.\d+/);
+    expect(html).toMatch(/Crossfoot v[5-9]\.\d+\.\d+/);
     expect(html).not.toMatch(/\sstyle\s*=/i);
     expect(mainTs).not.toMatch(/\.innerHTML\s*=/);
   });

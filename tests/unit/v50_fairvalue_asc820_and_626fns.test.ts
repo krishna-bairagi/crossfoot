@@ -18,7 +18,7 @@ import { runCli } from "../../packages/cli/src/index.ts";
 
 describe("Crossfoot v5.0.0 — ASC 820 / IFRS 13 Fair Value Hierarchy, Level 3 Rollforward & Unobservable Inputs Engine, 28-Pillar Deal-Room & 626 Canonical Functions (+11 New)", () => {
   test("Institutional ASC 820 Fair Value Audit verifies Hierarchy (Assets/Liabilities/NAV/Netting), Level 3 Rollforward & Carryforward, Unobservable Input Bounds, 28-Pillar Deal-Room & CLI", async () => {
-    expect(CROSSFOOT_VERSION).toMatch(/^5\.\d+\.\d+$/);
+    expect(CROSSFOOT_VERSION).toMatch(/^[5-9]\.\d+\.\d+$/);
 
     // 1. Clean 3-tab ASC 820 Fair Value Workbook
     const cleanBytes = buildCleanXlsxBytes([
@@ -217,7 +217,7 @@ describe("Crossfoot v5.0.0 — ASC 820 / IFRS 13 Fair Value Hierarchy, Level 3 R
     expect(html).toContain('id="fairvalue-summary-grid"');
     expect(html).toContain('id="fairvalue-checks-tbody"');
     expect(html).toMatch(/\b(?:2[89]|[3-9]\d)\s+Pillars\b/);
-    expect(html).toMatch(/Crossfoot v5\.\d+\.\d+/);
+    expect(html).toMatch(/Crossfoot v[5-9]\.\d+\.\d+/);
     expect(html).not.toMatch(/\sstyle\s*=/i);
     expect(mainTs).not.toMatch(/\.innerHTML\s*=/);
   });

@@ -63,6 +63,7 @@ import {
   buildGovGrantsAuditMemoMarkdown,
   buildSecuritiesAuditMemoMarkdown,
   buildSaleLeasebackAuditMemoMarkdown,
+  buildInsuranceAuditMemoMarkdown,
   buildSaasAuditMemoMarkdown,
   buildSignOffLedgerCsv,
   buildValuationMemoMarkdown,
@@ -112,6 +113,7 @@ import {
   runGovGrantsAudit,
   runSecuritiesAudit,
   runSaleLeasebackAudit,
+  runInsuranceAudit,
   runSaasCohortAudit,
   runThreeStatementModelAudit,
   runValuationAudit,
@@ -161,6 +163,7 @@ import {
   exportGovGrantsAuditXlsx,
   exportSecuritiesAuditXlsx,
   exportSaleLeasebackAuditXlsx,
+  exportInsuranceAuditXlsx,
   exportSaasCohortAuditXlsx,
   exportSensitivityXlsx,
   exportSurgicalAuditedXlsx,
@@ -531,6 +534,10 @@ Usage:
   crossfoot saleleaseback <model.xlsx|csv|tsv>
     [--materiality <$>] [--currency <ISO>] [--client <name>] [--period <label>] [--prepared-by <init>] [--reviewer <init>]
     [--out-xlsx <slb.xlsx>] [--out-memo <slb.md>] [--json] [--fail-on-red]
+
+  crossfoot insurance <model.xlsx|csv|tsv>
+    [--materiality <$>] [--currency <ISO>] [--client <name>] [--period <label>] [--prepared-by <init>] [--reviewer <init>]
+    [--out-xlsx <insurance.xlsx>] [--out-memo <insurance.md>] [--json] [--fail-on-red]
 
   crossfoot diligence <filing.pdf|ixbrl.htm|model.xlsx|csv> [companion.xlsx|pdf]
     [--period <label>] [--prior-period <label>] [--current-period <label>] [--materiality <$>]
@@ -975,7 +982,7 @@ export async function runCli(argv: string[]): Promise<number> {
 
   const matStr = String(flags.get("materiality") ?? "0");
   // RT23-19: Commands with decimal dollar materiality (`debt`, `captable`, `saas`, `fx`, `valuation`, `diligence`) validate materiality directly!
-  const DECIMAL_MAT_CMDS = new Set(["saleleaseback", "securities", "govgrants", "securitize", "swcap", "capint", "convertible", "discops", "bondamort", "fairvalue", "equity", "cashflow", "consolidate", "provisions", "segment", "hedge", "goodwill", "pension", "cecl", "inventory", "ppe", "sbc", "tax", "revrec", "lease", "merger", "debt", "captable", "saas", "fx", "valuation", "diligence"]);
+  const DECIMAL_MAT_CMDS = new Set(["insurance", "saleleaseback", "securities", "govgrants", "securitize", "swcap", "capint", "convertible", "discops", "bondamort", "fairvalue", "equity", "cashflow", "consolidate", "provisions", "segment", "hedge", "goodwill", "pension", "cecl", "inventory", "ppe", "sbc", "tax", "revrec", "lease", "merger", "debt", "captable", "saas", "fx", "valuation", "diligence"]);
   let materialityMicro = 0n;
   if (!DECIMAL_MAT_CMDS.has(cmd ?? "")) {
     if (!/^\d+$/.test(matStr)) {
@@ -2492,7 +2499,14 @@ export async function runCli(argv: string[]): Promise<number> {
       xlsxModel = await parseXlsxBytes(b, basename(targetPath));
     } else if (lower.endsWith(".csv") || lower.endsWith(".tsv")) {
       const b = readBoundedFile(targetPath, MAX_XLSX_BYTES, "CSV");
-      xlsxModel = await parseCsvWorkbook(new TextDecoder("utf-8", { fatal: true }).decode(b), basename(targetPath));
+      let csvText: string;
+      try {
+        csvText = new TextDecoder("utf-8", { fatal: true }).decode(b);
+      } catch {
+        console.error("Error: CSV/TSV input is not valid UTF-8.");
+        return 1;
+      }
+      xlsxModel = await parseCsvWorkbook(csvText, basename(targetPath));
     } else {
       console.error("Error: 'crossfoot lease' requires an .xlsx, .csv, or .tsv lease schedule workbook.");
       return 1;
@@ -2593,7 +2607,14 @@ export async function runCli(argv: string[]): Promise<number> {
       xlsxModel = await parseXlsxBytes(b, basename(targetPath));
     } else if (lower.endsWith(".csv") || lower.endsWith(".tsv")) {
       const b = readBoundedFile(targetPath, MAX_XLSX_BYTES, "CSV");
-      xlsxModel = await parseCsvWorkbook(new TextDecoder("utf-8", { fatal: true }).decode(b), basename(targetPath));
+      let csvText: string;
+      try {
+        csvText = new TextDecoder("utf-8", { fatal: true }).decode(b);
+      } catch {
+        console.error("Error: CSV/TSV input is not valid UTF-8.");
+        return 1;
+      }
+      xlsxModel = await parseCsvWorkbook(csvText, basename(targetPath));
     } else {
       console.error("Error: 'crossfoot revrec' requires an .xlsx, .csv, or .tsv revenue recognition workbook.");
       return 1;
@@ -2692,7 +2713,14 @@ export async function runCli(argv: string[]): Promise<number> {
       xlsxModel = await parseXlsxBytes(b, basename(targetPath));
     } else if (lower.endsWith(".csv") || lower.endsWith(".tsv")) {
       const b = readBoundedFile(targetPath, MAX_XLSX_BYTES, "CSV");
-      xlsxModel = await parseCsvWorkbook(new TextDecoder("utf-8", { fatal: true }).decode(b), basename(targetPath));
+      let csvText: string;
+      try {
+        csvText = new TextDecoder("utf-8", { fatal: true }).decode(b);
+      } catch {
+        console.error("Error: CSV/TSV input is not valid UTF-8.");
+        return 1;
+      }
+      xlsxModel = await parseCsvWorkbook(csvText, basename(targetPath));
     } else {
       console.error("Error: 'crossfoot tax' requires an .xlsx, .csv, or .tsv income tax provision workbook.");
       return 1;
@@ -2791,7 +2819,14 @@ export async function runCli(argv: string[]): Promise<number> {
       xlsxModel = await parseXlsxBytes(b, basename(targetPath));
     } else if (lower.endsWith(".csv") || lower.endsWith(".tsv")) {
       const b = readBoundedFile(targetPath, MAX_XLSX_BYTES, "CSV");
-      xlsxModel = await parseCsvWorkbook(new TextDecoder("utf-8", { fatal: true }).decode(b), basename(targetPath));
+      let csvText: string;
+      try {
+        csvText = new TextDecoder("utf-8", { fatal: true }).decode(b);
+      } catch {
+        console.error("Error: CSV/TSV input is not valid UTF-8.");
+        return 1;
+      }
+      xlsxModel = await parseCsvWorkbook(csvText, basename(targetPath));
     } else {
       console.error("Error: 'crossfoot sbc' requires an .xlsx, .csv, or .tsv stock-based compensation workbook.");
       return 1;
@@ -2890,7 +2925,14 @@ export async function runCli(argv: string[]): Promise<number> {
       xlsxModel = await parseXlsxBytes(b, basename(targetPath));
     } else if (lower.endsWith(".csv") || lower.endsWith(".tsv")) {
       const b = readBoundedFile(targetPath, MAX_XLSX_BYTES, "CSV");
-      xlsxModel = await parseCsvWorkbook(new TextDecoder("utf-8", { fatal: true }).decode(b), basename(targetPath));
+      let csvText: string;
+      try {
+        csvText = new TextDecoder("utf-8", { fatal: true }).decode(b);
+      } catch {
+        console.error("Error: CSV/TSV input is not valid UTF-8.");
+        return 1;
+      }
+      xlsxModel = await parseCsvWorkbook(csvText, basename(targetPath));
     } else {
       console.error("Error: 'crossfoot ppe' requires an .xlsx, .csv, or .tsv fixed assets / intangibles workbook.");
       return 1;
@@ -2989,7 +3031,14 @@ export async function runCli(argv: string[]): Promise<number> {
       xlsxModel = await parseXlsxBytes(b, basename(targetPath));
     } else if (lower.endsWith(".csv") || lower.endsWith(".tsv")) {
       const b = readBoundedFile(targetPath, MAX_XLSX_BYTES, "CSV");
-      xlsxModel = await parseCsvWorkbook(new TextDecoder("utf-8", { fatal: true }).decode(b), basename(targetPath));
+      let csvText: string;
+      try {
+        csvText = new TextDecoder("utf-8", { fatal: true }).decode(b);
+      } catch {
+        console.error("Error: CSV/TSV input is not valid UTF-8.");
+        return 1;
+      }
+      xlsxModel = await parseCsvWorkbook(csvText, basename(targetPath));
     } else {
       console.error("Error: 'crossfoot inventory' requires an .xlsx, .csv, or .tsv inventory valuation workbook.");
       return 1;
@@ -3088,7 +3137,14 @@ export async function runCli(argv: string[]): Promise<number> {
       xlsxModel = await parseXlsxBytes(b, basename(targetPath));
     } else if (lower.endsWith(".csv") || lower.endsWith(".tsv")) {
       const b = readBoundedFile(targetPath, MAX_XLSX_BYTES, "CSV");
-      xlsxModel = await parseCsvWorkbook(new TextDecoder("utf-8", { fatal: true }).decode(b), basename(targetPath));
+      let csvText: string;
+      try {
+        csvText = new TextDecoder("utf-8", { fatal: true }).decode(b);
+      } catch {
+        console.error("Error: CSV/TSV input is not valid UTF-8.");
+        return 1;
+      }
+      xlsxModel = await parseCsvWorkbook(csvText, basename(targetPath));
     } else {
       console.error("Error: 'crossfoot cecl' requires an .xlsx, .csv, or .tsv CECL / AR Aging workbook.");
       return 1;
@@ -3186,7 +3242,14 @@ export async function runCli(argv: string[]): Promise<number> {
       xlsxModel = await parseXlsxBytes(b, basename(targetPath));
     } else if (lower.endsWith(".csv") || lower.endsWith(".tsv")) {
       const b = readBoundedFile(targetPath, MAX_XLSX_BYTES, "CSV");
-      xlsxModel = await parseCsvWorkbook(new TextDecoder("utf-8", { fatal: true }).decode(b), basename(targetPath));
+      let csvText: string;
+      try {
+        csvText = new TextDecoder("utf-8", { fatal: true }).decode(b);
+      } catch {
+        console.error("Error: CSV/TSV input is not valid UTF-8.");
+        return 1;
+      }
+      xlsxModel = await parseCsvWorkbook(csvText, basename(targetPath));
     } else {
       console.error("Error: 'crossfoot pension' requires an .xlsx, .csv, or .tsv ASC 715 Pension/OPEB workbook.");
       return 1;
@@ -3284,7 +3347,14 @@ export async function runCli(argv: string[]): Promise<number> {
       xlsxModel = await parseXlsxBytes(b, basename(targetPath));
     } else if (lower.endsWith(".csv") || lower.endsWith(".tsv")) {
       const b = readBoundedFile(targetPath, MAX_XLSX_BYTES, "CSV");
-      xlsxModel = await parseCsvWorkbook(new TextDecoder("utf-8", { fatal: true }).decode(b), basename(targetPath));
+      let csvText: string;
+      try {
+        csvText = new TextDecoder("utf-8", { fatal: true }).decode(b);
+      } catch {
+        console.error("Error: CSV/TSV input is not valid UTF-8.");
+        return 1;
+      }
+      xlsxModel = await parseCsvWorkbook(csvText, basename(targetPath));
     } else {
       console.error("Error: 'crossfoot goodwill' requires an .xlsx, .csv, or .tsv ASC 350 / IAS 36 Goodwill workbook.");
       return 1;
@@ -3382,7 +3452,14 @@ export async function runCli(argv: string[]): Promise<number> {
       xlsxModel = await parseXlsxBytes(b, basename(targetPath));
     } else if (lower.endsWith(".csv") || lower.endsWith(".tsv")) {
       const b = readBoundedFile(targetPath, MAX_XLSX_BYTES, "CSV");
-      xlsxModel = await parseCsvWorkbook(new TextDecoder("utf-8", { fatal: true }).decode(b), basename(targetPath));
+      let csvText: string;
+      try {
+        csvText = new TextDecoder("utf-8", { fatal: true }).decode(b);
+      } catch {
+        console.error("Error: CSV/TSV input is not valid UTF-8.");
+        return 1;
+      }
+      xlsxModel = await parseCsvWorkbook(csvText, basename(targetPath));
     } else {
       console.error("Error: 'crossfoot hedge' requires an .xlsx, .csv, or .tsv ASC 815 / IFRS 9 Derivatives & Hedge workbook.");
       return 1;
@@ -3480,7 +3557,14 @@ export async function runCli(argv: string[]): Promise<number> {
       xlsxModel = await parseXlsxBytes(b, basename(targetPath));
     } else if (lower.endsWith(".csv") || lower.endsWith(".tsv")) {
       const b = readBoundedFile(targetPath, MAX_XLSX_BYTES, "CSV");
-      xlsxModel = await parseCsvWorkbook(new TextDecoder("utf-8", { fatal: true }).decode(b), basename(targetPath));
+      let csvText: string;
+      try {
+        csvText = new TextDecoder("utf-8", { fatal: true }).decode(b);
+      } catch {
+        console.error("Error: CSV/TSV input is not valid UTF-8.");
+        return 1;
+      }
+      xlsxModel = await parseCsvWorkbook(csvText, basename(targetPath));
     } else {
       console.error("Error: 'crossfoot segment' requires an .xlsx, .csv, or .tsv ASC 280 / IFRS 8 Segment Reporting workbook.");
       return 1;
@@ -3578,7 +3662,14 @@ export async function runCli(argv: string[]): Promise<number> {
       xlsxModel = await parseXlsxBytes(b, basename(targetPath));
     } else if (lower.endsWith(".csv") || lower.endsWith(".tsv")) {
       const b = readBoundedFile(targetPath, MAX_XLSX_BYTES, "CSV");
-      xlsxModel = await parseCsvWorkbook(new TextDecoder("utf-8", { fatal: true }).decode(b), basename(targetPath));
+      let csvText: string;
+      try {
+        csvText = new TextDecoder("utf-8", { fatal: true }).decode(b);
+      } catch {
+        console.error("Error: CSV/TSV input is not valid UTF-8.");
+        return 1;
+      }
+      xlsxModel = await parseCsvWorkbook(csvText, basename(targetPath));
     } else {
       console.error("Error: 'crossfoot provisions' requires an .xlsx, .csv, or .tsv ASC 410/420/450/460 or IAS 37 workbook.");
       return 1;
@@ -3676,7 +3767,14 @@ export async function runCli(argv: string[]): Promise<number> {
       xlsxModel = await parseXlsxBytes(b, basename(targetPath));
     } else if (lower.endsWith(".csv") || lower.endsWith(".tsv")) {
       const b = readBoundedFile(targetPath, MAX_XLSX_BYTES, "CSV");
-      xlsxModel = await parseCsvWorkbook(new TextDecoder("utf-8", { fatal: true }).decode(b), basename(targetPath));
+      let csvText: string;
+      try {
+        csvText = new TextDecoder("utf-8", { fatal: true }).decode(b);
+      } catch {
+        console.error("Error: CSV/TSV input is not valid UTF-8.");
+        return 1;
+      }
+      xlsxModel = await parseCsvWorkbook(csvText, basename(targetPath));
     } else {
       console.error("Error: 'crossfoot consolidate' requires an .xlsx, .csv, or .tsv ASC 810 / ASC 323 or IFRS 10 workbook.");
       return 1;
@@ -3774,7 +3872,14 @@ export async function runCli(argv: string[]): Promise<number> {
       xlsxModel = await parseXlsxBytes(b, basename(targetPath));
     } else if (lower.endsWith(".csv") || lower.endsWith(".tsv")) {
       const b = readBoundedFile(targetPath, MAX_XLSX_BYTES, "CSV");
-      xlsxModel = await parseCsvWorkbook(new TextDecoder("utf-8", { fatal: true }).decode(b), basename(targetPath));
+      let csvText: string;
+      try {
+        csvText = new TextDecoder("utf-8", { fatal: true }).decode(b);
+      } catch {
+        console.error("Error: CSV/TSV input is not valid UTF-8.");
+        return 1;
+      }
+      xlsxModel = await parseCsvWorkbook(csvText, basename(targetPath));
     } else {
       console.error("Error: 'crossfoot cashflow' requires an .xlsx, .csv, or .tsv ASC 230 / IAS 7 workbook.");
       return 1;
@@ -3872,7 +3977,14 @@ export async function runCli(argv: string[]): Promise<number> {
       xlsxModel = await parseXlsxBytes(b, basename(targetPath));
     } else if (lower.endsWith(".csv") || lower.endsWith(".tsv")) {
       const b = readBoundedFile(targetPath, MAX_XLSX_BYTES, "CSV");
-      xlsxModel = await parseCsvWorkbook(new TextDecoder("utf-8", { fatal: true }).decode(b), basename(targetPath));
+      let csvText: string;
+      try {
+        csvText = new TextDecoder("utf-8", { fatal: true }).decode(b);
+      } catch {
+        console.error("Error: CSV/TSV input is not valid UTF-8.");
+        return 1;
+      }
+      xlsxModel = await parseCsvWorkbook(csvText, basename(targetPath));
     } else {
       console.error("Error: 'crossfoot equity' requires an .xlsx, .csv, or .tsv ASC 505 / IAS 1 workbook.");
       return 1;
@@ -3970,7 +4082,14 @@ export async function runCli(argv: string[]): Promise<number> {
       xlsxModel = await parseXlsxBytes(b, basename(targetPath));
     } else if (lower.endsWith(".csv") || lower.endsWith(".tsv")) {
       const b = readBoundedFile(targetPath, MAX_XLSX_BYTES, "CSV");
-      xlsxModel = await parseCsvWorkbook(new TextDecoder("utf-8", { fatal: true }).decode(b), basename(targetPath));
+      let csvText: string;
+      try {
+        csvText = new TextDecoder("utf-8", { fatal: true }).decode(b);
+      } catch {
+        console.error("Error: CSV/TSV input is not valid UTF-8.");
+        return 1;
+      }
+      xlsxModel = await parseCsvWorkbook(csvText, basename(targetPath));
     } else {
       console.error("Error: 'crossfoot fairvalue' requires an .xlsx, .csv, or .tsv ASC 820 / IFRS 13 workbook.");
       return 1;
@@ -4068,7 +4187,14 @@ export async function runCli(argv: string[]): Promise<number> {
       xlsxModel = await parseXlsxBytes(b, basename(targetPath));
     } else if (lower.endsWith(".csv") || lower.endsWith(".tsv")) {
       const b = readBoundedFile(targetPath, MAX_XLSX_BYTES, "CSV");
-      xlsxModel = await parseCsvWorkbook(new TextDecoder("utf-8", { fatal: true }).decode(b), basename(targetPath));
+      let csvText: string;
+      try {
+        csvText = new TextDecoder("utf-8", { fatal: true }).decode(b);
+      } catch {
+        console.error("Error: CSV/TSV input is not valid UTF-8.");
+        return 1;
+      }
+      xlsxModel = await parseCsvWorkbook(csvText, basename(targetPath));
     } else {
       console.error("Error: 'crossfoot bondamort' requires an .xlsx, .csv, or .tsv ASC 835-30 / IFRS 9 workbook.");
       return 1;
@@ -4166,7 +4292,14 @@ export async function runCli(argv: string[]): Promise<number> {
       xlsxModel = await parseXlsxBytes(b, basename(targetPath));
     } else if (lower.endsWith(".csv") || lower.endsWith(".tsv")) {
       const b = readBoundedFile(targetPath, MAX_XLSX_BYTES, "CSV");
-      xlsxModel = await parseCsvWorkbook(new TextDecoder("utf-8", { fatal: true }).decode(b), basename(targetPath));
+      let csvText: string;
+      try {
+        csvText = new TextDecoder("utf-8", { fatal: true }).decode(b);
+      } catch {
+        console.error("Error: CSV/TSV input is not valid UTF-8.");
+        return 1;
+      }
+      xlsxModel = await parseCsvWorkbook(csvText, basename(targetPath));
     } else {
       console.error("Error: 'crossfoot discops' requires an .xlsx, .csv, or .tsv ASC 205-20 / IFRS 5 workbook.");
       return 1;
@@ -4264,7 +4397,14 @@ export async function runCli(argv: string[]): Promise<number> {
       xlsxModel = await parseXlsxBytes(b, basename(targetPath));
     } else if (lower.endsWith(".csv") || lower.endsWith(".tsv")) {
       const b = readBoundedFile(targetPath, MAX_XLSX_BYTES, "CSV");
-      xlsxModel = await parseCsvWorkbook(new TextDecoder("utf-8", { fatal: true }).decode(b), basename(targetPath));
+      let csvText: string;
+      try {
+        csvText = new TextDecoder("utf-8", { fatal: true }).decode(b);
+      } catch {
+        console.error("Error: CSV/TSV input is not valid UTF-8.");
+        return 1;
+      }
+      xlsxModel = await parseCsvWorkbook(csvText, basename(targetPath));
     } else {
       console.error("Error: 'crossfoot convertible' requires an .xlsx, .csv, or .tsv ASC 470-20 / ASU 2020-06 workbook.");
       return 1;
@@ -4362,7 +4502,14 @@ export async function runCli(argv: string[]): Promise<number> {
       xlsxModel = await parseXlsxBytes(b, basename(targetPath));
     } else if (lower.endsWith(".csv") || lower.endsWith(".tsv")) {
       const b = readBoundedFile(targetPath, MAX_XLSX_BYTES, "CSV");
-      xlsxModel = await parseCsvWorkbook(new TextDecoder("utf-8", { fatal: true }).decode(b), basename(targetPath));
+      let csvText: string;
+      try {
+        csvText = new TextDecoder("utf-8", { fatal: true }).decode(b);
+      } catch {
+        console.error("Error: CSV/TSV input is not valid UTF-8.");
+        return 1;
+      }
+      xlsxModel = await parseCsvWorkbook(csvText, basename(targetPath));
     } else {
       console.error("Error: 'crossfoot capint' requires an .xlsx, .csv, or .tsv ASC 835-20 / IAS 23 workbook.");
       return 1;
@@ -4461,7 +4608,14 @@ export async function runCli(argv: string[]): Promise<number> {
       xlsxModel = await parseXlsxBytes(b, basename(targetPath));
     } else if (lower.endsWith(".csv") || lower.endsWith(".tsv")) {
       const b = readBoundedFile(targetPath, MAX_XLSX_BYTES, "CSV");
-      xlsxModel = await parseCsvWorkbook(new TextDecoder("utf-8", { fatal: true }).decode(b), basename(targetPath));
+      let csvText: string;
+      try {
+        csvText = new TextDecoder("utf-8", { fatal: true }).decode(b);
+      } catch {
+        console.error("Error: CSV/TSV input is not valid UTF-8.");
+        return 1;
+      }
+      xlsxModel = await parseCsvWorkbook(csvText, basename(targetPath));
     } else {
       console.error("Error: 'crossfoot swcap' requires an .xlsx, .csv, or .tsv ASC 350-40 / ASC 340-40 workbook.");
       return 1;
@@ -4579,7 +4733,14 @@ export async function runCli(argv: string[]): Promise<number> {
       xlsxModel = await parseXlsxBytes(b, basename(targetPath));
     } else if (lower.endsWith(".csv") || lower.endsWith(".tsv")) {
       const b = readBoundedFile(targetPath, MAX_XLSX_BYTES, "CSV");
-      xlsxModel = await parseCsvWorkbook(new TextDecoder("utf-8", { fatal: true }).decode(b), basename(targetPath));
+      let csvText: string;
+      try {
+        csvText = new TextDecoder("utf-8", { fatal: true }).decode(b);
+      } catch {
+        console.error("Error: CSV/TSV input is not valid UTF-8.");
+        return 1;
+      }
+      xlsxModel = await parseCsvWorkbook(csvText, basename(targetPath));
     } else {
       console.error("Error: 'crossfoot securitize' requires an .xlsx, .csv, or .tsv ASC 860 / ASU 2022-04 workbook.");
       return 1;
@@ -4687,7 +4848,14 @@ export async function runCli(argv: string[]): Promise<number> {
       xlsxModel = await parseXlsxBytes(b, basename(targetPath));
     } else if (lower.endsWith(".csv") || lower.endsWith(".tsv")) {
       const b = readBoundedFile(targetPath, MAX_XLSX_BYTES, "CSV");
-      xlsxModel = await parseCsvWorkbook(new TextDecoder("utf-8", { fatal: true }).decode(b), basename(targetPath));
+      let csvText: string;
+      try {
+        csvText = new TextDecoder("utf-8", { fatal: true }).decode(b);
+      } catch {
+        console.error("Error: CSV/TSV input is not valid UTF-8.");
+        return 1;
+      }
+      xlsxModel = await parseCsvWorkbook(csvText, basename(targetPath));
     } else {
       console.error("Error: 'crossfoot govgrants' requires an .xlsx, .csv, or .tsv ASC 832 / IAS 20 workbook.");
       return 1;
@@ -4795,7 +4963,14 @@ export async function runCli(argv: string[]): Promise<number> {
       xlsxModel = await parseXlsxBytes(b, basename(targetPath));
     } else if (lower.endsWith(".csv") || lower.endsWith(".tsv")) {
       const b = readBoundedFile(targetPath, MAX_XLSX_BYTES, "CSV");
-      xlsxModel = await parseCsvWorkbook(new TextDecoder("utf-8", { fatal: true }).decode(b), basename(targetPath));
+      let csvText: string;
+      try {
+        csvText = new TextDecoder("utf-8", { fatal: true }).decode(b);
+      } catch {
+        console.error("Error: CSV/TSV input is not valid UTF-8.");
+        return 1;
+      }
+      xlsxModel = await parseCsvWorkbook(csvText, basename(targetPath));
     } else {
       console.error("Error: 'crossfoot securities' requires an .xlsx, .csv, or .tsv ASC 320 / IFRS 9 workbook.");
       return 1;
@@ -4903,7 +5078,14 @@ export async function runCli(argv: string[]): Promise<number> {
       xlsxModel = await parseXlsxBytes(b, basename(targetPath));
     } else if (lower.endsWith(".csv") || lower.endsWith(".tsv")) {
       const b = readBoundedFile(targetPath, MAX_XLSX_BYTES, "CSV");
-      xlsxModel = await parseCsvWorkbook(new TextDecoder("utf-8", { fatal: true }).decode(b), basename(targetPath));
+      let csvText: string;
+      try {
+        csvText = new TextDecoder("utf-8", { fatal: true }).decode(b);
+      } catch {
+        console.error("Error: CSV/TSV input is not valid UTF-8.");
+        return 1;
+      }
+      xlsxModel = await parseCsvWorkbook(csvText, basename(targetPath));
     } else {
       console.error("Error: 'crossfoot saleleaseback' requires an .xlsx, .csv, or .tsv ASC 842-40 / IFRS 16 workbook.");
       return 1;
@@ -4936,6 +5118,121 @@ export async function runCli(argv: string[]): Promise<number> {
       console.log(safeMd);
     }
     return flags.get("fail-on-red") && (slbReport.failCount > 0 || slbReport.overallStatus === "INCOMPLETE") ? 2 : 0;
+  }
+
+  if (cmd === "insurance") {
+    const ALLOWED_INS_FLAGS = new Set([
+      "materiality",
+      "currency",
+      "client",
+      "period",
+      "prepared-by",
+      "reviewer",
+      "out-xlsx",
+      "out-memo",
+      "json",
+      "fail-on-red",
+    ]);
+    for (const fk of flags.keys()) {
+      if (!ALLOWED_INS_FLAGS.has(fk)) {
+        console.error(`Unsupported flag '--${fk}' for 'crossfoot insurance'.`);
+        return 1;
+      }
+    }
+    const targetPath = positionals[0];
+    if (!targetPath || positionals.length > 1) {
+      console.error(
+        "Usage: crossfoot insurance <model.xlsx|csv|tsv> [--materiality <$>] [--currency <ISO>] [--client <name>] [--period <label>] [--prepared-by <init>] [--reviewer <init>] [--out-xlsx <path>] [--out-memo <path>] [--json] [--fail-on-red]",
+      );
+      return 1;
+    }
+    let insMat: number | undefined;
+    if (flags.has("materiality")) {
+      const mRaw = String(flags.get("materiality") ?? "").trim();
+      const mNum = Number(mRaw);
+      if (!/^\d+(?:\.\d+)?$/.test(mRaw) || !Number.isFinite(mNum) || mNum < 0 || !Number.isSafeInteger(Math.round(mNum * 1_000_000))) {
+        console.error("Error: --materiality must be a non-negative finite decimal number within safe precision bounds.");
+        return 1;
+      }
+      insMat = mNum;
+    }
+    let insCurrency: string | undefined;
+    if (flags.has("currency")) {
+      const cRaw = String(flags.get("currency") ?? "").trim().toUpperCase();
+      if (!/^[A-Z]{3}$/.test(cRaw)) {
+        console.error(`Error: --currency must be a 3-letter ISO currency code (got "${cRaw}").`);
+        return 1;
+      }
+      insCurrency = cRaw;
+    }
+    const outXlsx = flags.get("out-xlsx");
+    const outMemo = flags.get("out-memo");
+    if (flags.has("out-xlsx") && (typeof outXlsx !== "string" || !outXlsx.trim())) {
+      console.error("Error: --out-xlsx requires a file path.");
+      return 1;
+    }
+    if (flags.has("out-memo") && (typeof outMemo !== "string" || !outMemo.trim())) {
+      console.error("Error: --out-memo requires a file path.");
+      return 1;
+    }
+    if (typeof outXlsx === "string") assertNotOverwritingInputs(outXlsx, [targetPath]);
+    if (typeof outMemo === "string") assertNotOverwritingInputs(outMemo, [targetPath]);
+    const insCol = findOutputPathCollision([
+      ["out-xlsx", outXlsx],
+      ["out-memo", outMemo],
+    ]);
+    if (insCol) {
+      console.error(`Error: ${insCol}`);
+      return 1;
+    }
+
+    const lower = targetPath.toLowerCase();
+    let xlsxModel: Awaited<ReturnType<typeof parseXlsxBytes>> | undefined;
+    if (lower.endsWith(".xlsx")) {
+      const b = readBoundedFile(targetPath, MAX_XLSX_BYTES, "Spreadsheet");
+      xlsxModel = await parseXlsxBytes(b, basename(targetPath));
+    } else if (lower.endsWith(".csv") || lower.endsWith(".tsv")) {
+      const b = readBoundedFile(targetPath, MAX_XLSX_BYTES, "CSV");
+      let csvText: string;
+      try {
+        csvText = new TextDecoder("utf-8", { fatal: true }).decode(b);
+      } catch {
+        console.error("Error: CSV/TSV input is not valid UTF-8.");
+        return 1;
+      }
+      xlsxModel = await parseCsvWorkbook(csvText, basename(targetPath));
+    } else {
+      console.error("Error: 'crossfoot insurance' requires an .xlsx, .csv, or .tsv ASC 944 / IFRS 17 workbook.");
+      return 1;
+    }
+
+    const engagement = {
+      clientName: typeof flags.get("client") === "string" ? String(flags.get("client")) : undefined,
+      engagementPeriod: typeof flags.get("period") === "string" ? String(flags.get("period")) : undefined,
+      preparedBy: typeof flags.get("prepared-by") === "string" ? String(flags.get("prepared-by")) : undefined,
+      reviewer: typeof flags.get("reviewer") === "string" ? String(flags.get("reviewer")) : undefined,
+    };
+
+    const insReport = runInsuranceAudit({ xlsxModel }, { materiality: insMat, currency: insCurrency });
+    const safeMd = buildInsuranceAuditMemoMarkdown(insReport, engagement)
+      .replace(/\r\n?/g, "\n")
+      .replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, "?");
+    if (typeof outXlsx === "string") {
+      if (insReport.overallStatus === "INCOMPLETE") {
+        console.error("WARNING: Insurance audit is INCOMPLETE (0 checks); skipping empty --out-xlsx workbook write.");
+      } else {
+        writeFileSync(outXlsx, exportInsuranceAuditXlsx(insReport, engagement));
+      }
+    }
+    if (typeof outMemo === "string") writeFileSync(outMemo, safeMd, "utf-8");
+
+    if (flags.get("json")) {
+      console.log(JSON.stringify(insReport, null, 2).replace(/[\x7f-\x9f]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`));
+    } else {
+      for (const w of insReport.warnings) console.error(`WARNING: ${w.replace(/[\x00-\x1f\x7f-\x9f]/g, "?")}`);
+      console.log(safeMd);
+    }
+    return flags.get("fail-on-red") && (insReport.failCount > 0 || insReport.overallStatus === "INCOMPLETE") ? 2 : 0;
   }
 
   if (cmd === "covenants") {

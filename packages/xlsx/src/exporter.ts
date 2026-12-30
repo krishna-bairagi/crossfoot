@@ -47,6 +47,7 @@ import {
   type GovGrantAuditReport,
   type SecuritiesAuditReport,
   type SlbAuditReport,
+  type InsuranceAuditReport,
   type SaasCohortAuditReport,
   type EngagementMetadata,
   type ForensicAuditReport,
@@ -5386,5 +5387,179 @@ export function exportSaleLeasebackAuditXlsx(
   return buildCleanXlsxBytes([
     { name: "_Crossfoot_SLB_Audit", rows: auditRows },
     { name: "_Crossfoot_SLB_Sched", rows: schedRows },
+  ]);
+}
+
+/** v6.0.0: Export ASC 944 / IFRS 17 Insurance Loss-Reserve, Combined Ratio, DAC & CSM Audit `.xlsx` with live `=COUNTIF`! */
+export function exportInsuranceAuditXlsx(
+  report: InsuranceAuditReport,
+  engagement?: EngagementMetadata,
+): Uint8Array {
+  const clip = (s: string) => {
+    const clean = s.replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]/g, " ");
+    return clean.length > 32000 ? `${clean.slice(0, 31997)}...` : clean;
+  };
+  const checkRows: SimpleSheetInput["rows"] = report.checks.map((c) => [
+    clip(c.id),
+    clip(c.kind),
+    clip(c.period ?? "—"),
+    clip(c.title),
+    clip(c.formattedExpected ?? "—"),
+    clip(c.formattedActual ?? "—"),
+    c.status,
+    clip(c.refs.map((r) => `${r.sheet}!${r.address}`).join(", ")),
+    clip(c.detail),
+  ]);
+  const lastCheckRow = 4 + checkRows.length;
+  const auditRows: SimpleSheetInput["rows"] = [
+    [
+      "Crossfoot ASC 944 / IFRS 17 Insurance Reserves, Underwriting Combined Ratio, DAC & CSM Audit",
+      clip(engagement?.clientName ?? report.sourceName),
+      `Engine v${CROSSFOOT_VERSION}`,
+      report.metrics.standardLabel,
+      report.overallStatus,
+      report.currency,
+      clip(engagement?.engagementPeriod ?? ""),
+      clip(engagement?.preparedBy ?? ""),
+      clip(engagement?.reviewer ?? ""),
+    ],
+    [
+      "Passed Checks",
+      lastCheckRow >= 5 ? { formula: `=COUNTIF(G5:G${lastCheckRow},"PASS")`, cachedValue: report.passCount } : 0,
+      "Warnings",
+      lastCheckRow >= 5 ? { formula: `=COUNTIF(G5:G${lastCheckRow},"WARNING")`, cachedValue: report.warningCount } : 0,
+      "Failed Checks",
+      lastCheckRow >= 5 ? { formula: `=COUNTIF(G5:G${lastCheckRow},"FAIL")`, cachedValue: report.failCount } : 0,
+    ],
+    [],
+    ["ID", "Kind", "Period", "Check", "Expected", "Actual", "Status", "Cells", "Detail"],
+    ...checkRows,
+    ...(report.warnings.length > 0 ? [[], ["Warnings"], ...report.warnings.map((w) => [clip(w)])] : []),
+  ];
+
+  const numCell = (v?: number, rowCcy = report.currency) =>
+    v !== undefined
+      ? rowCcy === "USD"
+        ? Math.abs(v - Math.round(v)) < 1e-6
+          ? { value: v, styleIdx: 1 }
+          : { value: v, styleIdx: 7 }
+        : { value: v, styleIdx: 5 }
+      : null;
+  const pctCell = (v?: number) => (v !== undefined ? { value: v, styleIdx: 4 } : null);
+
+  const schedRows: SimpleSheetInput["rows"] = [
+    [
+      "ASC 944 / IFRS 17 Insurance Loss-Reserve & IBNR Rollforward, Underwriting Combined Ratio, DAC & CSM Schedule",
+      clip(engagement?.clientName ?? report.sourceName),
+      report.currency,
+    ],
+    [],
+    [
+      "Sheet",
+      "Period",
+      "Currency",
+      "Gross Written Premiums",
+      "Ceded Written Premiums",
+      "Net Written Premiums",
+      "Change in Net UPR",
+      "Net Earned Premiums",
+      "Net Incurred Losses",
+      "Current-Year Losses",
+      "Prior-Year Development",
+      "Underwriting Expenses",
+      "Underwriting Income",
+      "Loss Ratio",
+      "Expense Ratio",
+      "Combined Ratio",
+      "Beg Gross Reserves",
+      "Beg Reins Recoverables",
+      "Beg Net Reserves",
+      "Net Paid Losses",
+      "Reserves FX/Other",
+      "End Gross Reserves",
+      "End Reins Recoverables",
+      "End Net Reserves",
+      "Case Reserves",
+      "IBNR Reserves",
+      "Beg CSM",
+      "New Business CSM",
+      "CSM Interest",
+      "CSM Estimate Changes",
+      "CSM Release P&L",
+      "CSM FX/Other",
+      "End CSM",
+      "Beg DAC",
+      "DAC Deferred",
+      "DAC Amortization",
+      "DAC Write-Offs",
+      "DAC FX/Other",
+      "End DAC",
+    ],
+    ...report.schedule.map((s) => {
+      const lossRatio =
+        s.reportedLossRatio !== undefined
+          ? s.reportedLossRatio
+          : s.netIncurredLosses !== undefined && s.netEarnedPremiums !== undefined && s.netEarnedPremiums > 0
+            ? s.netIncurredLosses / s.netEarnedPremiums
+            : undefined;
+      const expRatio =
+        s.reportedExpenseRatio !== undefined
+          ? s.reportedExpenseRatio
+          : s.underwritingExpenses !== undefined && s.netEarnedPremiums !== undefined && s.netEarnedPremiums > 0
+            ? Math.abs(s.underwritingExpenses) / s.netEarnedPremiums
+            : undefined;
+      const combRatio =
+        s.reportedCombinedRatio !== undefined
+          ? s.reportedCombinedRatio
+          : lossRatio !== undefined && expRatio !== undefined
+            ? lossRatio + expRatio
+            : undefined;
+      return [
+        clip(s.sheet),
+        clip(s.period),
+        s.currency,
+        numCell(s.grossWrittenPremiums, s.currency),
+        numCell(s.cededWrittenPremiums, s.currency),
+        numCell(s.netWrittenPremiums, s.currency),
+        numCell(s.changeInNetUpr, s.currency),
+        numCell(s.netEarnedPremiums, s.currency),
+        numCell(s.netIncurredLosses, s.currency),
+        numCell(s.currentYearLosses, s.currency),
+        numCell(s.priorYearDevelopment, s.currency),
+        numCell(s.underwritingExpenses, s.currency),
+        numCell(s.underwritingIncome, s.currency),
+        pctCell(lossRatio),
+        pctCell(expRatio),
+        pctCell(combRatio),
+        numCell(s.begGrossReserves, s.currency),
+        numCell(s.begReinsRecoverables, s.currency),
+        numCell(s.begNetReserves, s.currency),
+        numCell(s.netPaidLosses, s.currency),
+        numCell(s.reservesFxOther, s.currency),
+        numCell(s.endGrossReserves, s.currency),
+        numCell(s.endReinsRecoverables, s.currency),
+        numCell(s.endNetReserves, s.currency),
+        numCell(s.caseReserves, s.currency),
+        numCell(s.ibnrReserves, s.currency),
+        numCell(s.begCsm, s.currency),
+        numCell(s.newBusinessCsm, s.currency),
+        numCell(s.csmInterestAccretion, s.currency),
+        numCell(s.csmEstimateChanges, s.currency),
+        numCell(s.csmReleasePnl, s.currency),
+        numCell(s.csmFxOther, s.currency),
+        numCell(s.endCsm, s.currency),
+        numCell(s.begDac, s.currency),
+        numCell(s.dacDeferred, s.currency),
+        numCell(s.dacAmortization, s.currency),
+        numCell(s.dacWriteOffs, s.currency),
+        numCell(s.dacFxOther, s.currency),
+        numCell(s.endDac, s.currency),
+      ];
+    }),
+  ];
+
+  return buildCleanXlsxBytes([
+    { name: "_Crossfoot_Ins_Audit", rows: auditRows },
+    { name: "_Crossfoot_Ins_Sched", rows: schedRows },
   ]);
 }
