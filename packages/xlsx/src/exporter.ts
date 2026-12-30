@@ -46,6 +46,7 @@ import {
   type SecuritizationAuditReport,
   type GovGrantAuditReport,
   type SecuritiesAuditReport,
+  type SlbAuditReport,
   type SaasCohortAuditReport,
   type EngagementMetadata,
   type ForensicAuditReport,
@@ -5247,5 +5248,143 @@ export function exportSecuritiesAuditXlsx(
   return buildCleanXlsxBytes([
     { name: "_Crossfoot_Sec320_Audit", rows: auditRows },
     { name: "_Crossfoot_Sec320_Sched", rows: schedRows },
+  ]);
+}
+
+/** v5.9.0: Export ASC 842-40 / IFRS 16 Sale-Leaseback & ASC 845 Non-Monetary Exchange Audit `.xlsx` with live `=COUNTIF`! */
+export function exportSaleLeasebackAuditXlsx(
+  report: SlbAuditReport,
+  engagement?: EngagementMetadata,
+): Uint8Array {
+  const clip = (s: string) => {
+    const clean = s.replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]/g, " ");
+    return clean.length > 32000 ? `${clean.slice(0, 31997)}...` : clean;
+  };
+  const checkRows: SimpleSheetInput["rows"] = report.checks.map((c) => [
+    clip(c.id),
+    clip(c.kind),
+    clip(c.period ?? "—"),
+    clip(c.title),
+    clip(c.formattedExpected ?? "—"),
+    clip(c.formattedActual ?? "—"),
+    c.status,
+    clip(c.refs.map((r) => `${r.sheet}!${r.address}`).join(", ")),
+    clip(c.detail),
+  ]);
+  const lastCheckRow = 4 + checkRows.length;
+  const auditRows: SimpleSheetInput["rows"] = [
+    [
+      "Crossfoot ASC 842-40 / IFRS 16 Sale-Leaseback & ASC 845 Non-Monetary Exchange Audit",
+      clip(engagement?.clientName ?? report.sourceName),
+      `Engine v${CROSSFOOT_VERSION}`,
+      report.metrics.standardLabel,
+      report.overallStatus,
+      report.currency,
+      clip(engagement?.engagementPeriod ?? ""),
+      clip(engagement?.preparedBy ?? ""),
+      clip(engagement?.reviewer ?? ""),
+    ],
+    [
+      "Passed Checks",
+      lastCheckRow >= 5 ? { formula: `=COUNTIF(G5:G${lastCheckRow},"PASS")`, cachedValue: report.passCount } : 0,
+      "Warnings",
+      lastCheckRow >= 5 ? { formula: `=COUNTIF(G5:G${lastCheckRow},"WARNING")`, cachedValue: report.warningCount } : 0,
+      "Failed Checks",
+      lastCheckRow >= 5 ? { formula: `=COUNTIF(G5:G${lastCheckRow},"FAIL")`, cachedValue: report.failCount } : 0,
+    ],
+    [],
+    ["ID", "Kind", "Period", "Check", "Expected", "Actual", "Status", "Cells", "Detail"],
+    ...checkRows,
+    ...(report.warnings.length > 0 ? [[], ["Warnings"], ...report.warnings.map((w) => [clip(w)])] : []),
+  ];
+
+  const numCell = (v?: number, rowCcy = report.currency) =>
+    v !== undefined
+      ? rowCcy === "USD"
+        ? Math.abs(v - Math.round(v)) < 1e-6
+          ? { value: v, styleIdx: 1 }
+          : { value: v, styleIdx: 7 }
+        : { value: v, styleIdx: 5 }
+      : null;
+  const pctCell = (v?: number) => (v !== undefined ? { value: v, styleIdx: 4 } : null);
+
+  const schedRows: SimpleSheetInput["rows"] = [
+    [
+      "ASC 842-40 / IFRS 16 Sale-Leaseback, Failed SLB Financing Obligations & ASC 845 Non-Monetary Exchange Schedule",
+      clip(engagement?.clientName ?? report.sourceName),
+      report.currency,
+    ],
+    [],
+    [
+      "Sheet",
+      "Period",
+      "Currency",
+      "Sale Price",
+      "Asset Fair Value",
+      "Off-Market Spread %",
+      "Carrying Amount Sold",
+      "Direct Selling Costs",
+      "PV Leaseback Payments",
+      "Additional Financing Liab",
+      "Prepaid Lease Payment",
+      "Initial ROU Asset",
+      "Recognized Gain/(Loss)",
+      "Beg Failed SLB Oblig",
+      "New Failed SLB Proceeds",
+      "Failed SLB Interest",
+      "Failed SLB Payments",
+      "Failed SLB FX/Other",
+      "End Failed SLB Oblig",
+      "NME FV Received",
+      "NME Boot Received",
+      "NME Boot Paid",
+      "NME Carrying Surrendered",
+      "NME Gain/(Loss)",
+      "Operating Income",
+      "SLB Gain % OpInc",
+    ],
+    ...report.schedule.map((s) => {
+      const spreadPct =
+        s.salePrice !== undefined && s.assetFairValue !== undefined && s.assetFairValue > 0
+          ? Math.abs(s.salePrice - s.assetFairValue) / s.assetFairValue
+          : undefined;
+      const gainOpPct =
+        s.recognizedGainLoss !== undefined && s.recognizedGainLoss > 0 && s.operatingIncome !== undefined && s.operatingIncome > 0
+          ? s.recognizedGainLoss / s.operatingIncome
+          : undefined;
+      return [
+        clip(s.sheet),
+        clip(s.period),
+        s.currency,
+        numCell(s.salePrice, s.currency),
+        numCell(s.assetFairValue, s.currency),
+        pctCell(spreadPct),
+        numCell(s.assetCarryingAmount, s.currency),
+        numCell(s.directSellingCosts, s.currency),
+        numCell(s.pvLeasebackPayments, s.currency),
+        numCell(s.offMarketFinancingLiab, s.currency),
+        numCell(s.offMarketPrepaidRent, s.currency),
+        numCell(s.initialRouAsset, s.currency),
+        numCell(s.recognizedGainLoss, s.currency),
+        numCell(s.begFailedSlbOblig, s.currency),
+        numCell(s.newFailedSlbProceeds, s.currency),
+        numCell(s.failedSlbInterest, s.currency),
+        numCell(s.failedSlbPayments, s.currency),
+        numCell(s.failedSlbFxOther, s.currency),
+        numCell(s.endFailedSlbOblig, s.currency),
+        numCell(s.nmeFvReceived, s.currency),
+        numCell(s.nmeBootReceived, s.currency),
+        numCell(s.nmeBootPaid, s.currency),
+        numCell(s.nmeCarryingSurrendered, s.currency),
+        numCell(s.nmeGainLoss, s.currency),
+        numCell(s.operatingIncome, s.currency),
+        pctCell(gainOpPct),
+      ];
+    }),
+  ];
+
+  return buildCleanXlsxBytes([
+    { name: "_Crossfoot_SLB_Audit", rows: auditRows },
+    { name: "_Crossfoot_SLB_Sched", rows: schedRows },
   ]);
 }

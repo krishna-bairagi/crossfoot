@@ -830,6 +830,17 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
             ["STDEVA_INLINE_4", { formula: "=STDEVA(10,20,30,TRUE)" }],
             ["VARA_INLINE_4", { formula: "=VARA(10,20,30,TRUE)" }],
             ["STDEVPA_INLINE_4", { formula: "=STDEVPA(10,20,30,TRUE)" }],
+            // v5.9.0 (720 CANONICAL FNS -> 720/720 LIVE CALC ROWS!!): +10 Non-Duplicate Live LibreOffice Calc rows backing LEGACY.VARPA & *_ADD handlers!
+            ["VARPA_INLINE_4", { formula: "=VARPA(10,20,30,TRUE)" }],
+            ["DAYS360_EU_HALF", { formula: "=DAYS360(DATE(2025,1,31),DATE(2025,7,31),TRUE)" }],
+            ["ARABIC_MMXXV", { formula: '=ARABIC("MMXXV")' }],
+            ["BASE_1023_36_4", { formula: "=BASE(1023,36,4)" }],
+            ["DECIMAL_1F4_16", { formula: '=DECIMAL("1F4",16)' }],
+            ["CSC_PI_4", { formula: "=CSC(PI()/4)" }],
+            ["CSCH_2", { formula: "=CSCH(2)" }],
+            ["SEC_PI_4", { formula: "=SEC(PI()/4)" }],
+            ["SECH_0", { formula: "=SECH(0)" }],
+            ["COT_PI_6", { formula: "=COT(PI()/6)" }],
           ],
         },
       ]);
@@ -1618,6 +1629,17 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
         709: Math.sqrt(470.75 / 3), // STDEVA(10, 20, 30, TRUE)
         710: 470.75 / 3, // VARA(10, 20, 30, TRUE)
         711: Math.sqrt(470.75 / 4), // STDEVPA(10, 20, 30, TRUE)
+        // v5.9.0 (720 CANONICAL FNS! 710 -> 720/720 LIVE CALC ROWS!!)
+        712: 470.75 / 4, // VARPA(10, 20, 30, TRUE)
+        713: 180, // DAYS360(2025-01-31, 2025-07-31, TRUE) = 180
+        714: 2025, // ARABIC("MMXXV") = 2025
+        715: "00SF", // BASE(1023, 36, 4) = 28*36 + 15 = 1023 -> "00SF"
+        716: 500, // DECIMAL("1F4", 16) = 500
+        717: Math.SQRT2, // CSC(PI()/4) = sqrt(2)
+        718: 1 / Math.sinh(2), // CSCH(2)
+        719: Math.SQRT2, // SEC(PI()/4) = sqrt(2)
+        720: 1, // SECH(0) = 1
+        721: Math.sqrt(3), // COT(PI()/6) = sqrt(3)
       };
 
       const parsedLocal = await parseXlsxBytes(rawBytes, "local.xlsx");

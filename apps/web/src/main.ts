@@ -55,6 +55,7 @@ import {
   buildSecuritizationAuditMemoMarkdown,
   buildGovGrantsAuditMemoMarkdown,
   buildSecuritiesAuditMemoMarkdown,
+  buildSaleLeasebackAuditMemoMarkdown,
   buildSaasAuditMemoMarkdown,
   buildSignOffLedgerCsv,
   buildValuationMemoMarkdown,
@@ -111,6 +112,7 @@ import {
   runSecuritizationAudit,
   runGovGrantsAudit,
   runSecuritiesAudit,
+  runSaleLeasebackAudit,
   runSaasCohortAudit,
   runThreeStatementModelAudit,
   runValuationAudit,
@@ -159,6 +161,7 @@ import {
   type SecuritizationAuditReport,
   type GovGrantAuditReport,
   type SecuritiesAuditReport,
+  type SlbAuditReport,
   type ReviewerSignOff,
   type RoundingMode,
   type SaasCohortAuditReport,
@@ -209,6 +212,7 @@ import {
   exportSecuritizationAuditXlsx,
   exportGovGrantsAuditXlsx,
   exportSecuritiesAuditXlsx,
+  exportSaleLeasebackAuditXlsx,
   exportSaasCohortAuditXlsx,
   exportSensitivityXlsx,
   exportSurgicalAuditedXlsx,
@@ -348,6 +352,7 @@ interface StudioState {
   securitizationReport: SecuritizationAuditReport | null;
   govGrantsReport: GovGrantAuditReport | null;
   securitiesReport: SecuritiesAuditReport | null;
+  slbReport: SlbAuditReport | null;
   dealRoomReport: DealRoomDiligenceReport | null;
   activeExcelRiskKind: string | null;
   excelRiskCursor: number;
@@ -430,6 +435,7 @@ const state: StudioState = {
   securitizationReport: null,
   govGrantsReport: null,
   securitiesReport: null,
+  slbReport: null,
   dealRoomReport: null,
   activeExcelRiskKind: null,
   excelRiskCursor: 0,
@@ -1685,6 +1691,12 @@ function recomputeReportAndRender(): void {
     recomputeAndRenderSecuritiesPanel();
   } else {
     state.securitiesReport = null;
+  }
+  const slbPanel = document.getElementById("slb-panel");
+  if (slbPanel && !slbPanel.classList.contains("hidden")) {
+    recomputeAndRenderSlbPanel();
+  } else {
+    state.slbReport = null;
   }
   const drPanel = document.getElementById("dealroom-panel");
   if (drPanel && !drPanel.classList.contains("hidden")) {
@@ -4449,6 +4461,7 @@ function wireEvents(): void {
   wireSecPanelEvents();
   wireGovGrantsPanelEvents();
   wireSecuritiesPanelEvents();
+  wireSlbPanelEvents();
   wireDealRoomPanelEvents();
   wireManualSnipDrag();
 }
@@ -4493,6 +4506,7 @@ function resetSensitivityAndRiskUi(): void {
   state.securitizationReport = null;
   state.govGrantsReport = null;
   state.securitiesReport = null;
+  state.slbReport = null;
   state.dealRoomReport = null;
   lastSensWorkbookFileName = "";
   const sensPanel = document.getElementById("sensitivity-panel");
@@ -4676,6 +4690,18 @@ function resetSensitivityAndRiskUi(): void {
   if (s320Grid) clearChildren(s320Grid);
   const s320Tbody = document.getElementById("securities-checks-tbody");
   if (s320Tbody) clearChildren(s320Tbody);
+  document.getElementById("slb-panel")?.classList.add("hidden");
+  document.getElementById("open-slb-btn")?.setAttribute("aria-expanded", "false");
+  const slbSummary = document.getElementById("slb-summary");
+  if (slbSummary) slbSummary.textContent = "";
+  const slbExpBtn = document.getElementById("slb-export-xlsx-btn") as HTMLButtonElement | null;
+  if (slbExpBtn) slbExpBtn.disabled = true;
+  const slbCopyBtn = document.getElementById("slb-copy-md-btn") as HTMLButtonElement | null;
+  if (slbCopyBtn) slbCopyBtn.disabled = true;
+  const slbGrid = document.getElementById("slb-summary-grid");
+  if (slbGrid) clearChildren(slbGrid);
+  const slbTbody = document.getElementById("slb-checks-tbody");
+  if (slbTbody) clearChildren(slbTbody);
   document.getElementById("dealroom-panel")?.classList.add("hidden");
   document.getElementById("open-dealroom-btn")?.setAttribute("aria-expanded", "false");
   clearSensitivityOutputsDom();
@@ -12868,6 +12894,248 @@ function wireSecuritiesPanelEvents(): void {
       }, 2000);
     } catch {
       showErrorBanner("Clipboard write blocked by browser — download Securities .xlsx instead.");
+    }
+  });
+}
+
+// ── v5.9.0: Interactive ASC 842-40 / IFRS 16 Sale-Leaseback & ASC 845 Non-Monetary Exchange Drawer (ZERO innerHTML!) ──
+function recomputeAndRenderSlbPanel(): void {
+  if (!state.pdfModel && !state.xlsxModel) {
+    state.slbReport = null;
+    const summaryEl = document.getElementById("slb-summary");
+    if (summaryEl) summaryEl.textContent = "";
+    const gridEl = document.getElementById("slb-summary-grid");
+    if (gridEl) clearChildren(gridEl);
+    const tbody = document.getElementById("slb-checks-tbody");
+    if (tbody) clearChildren(tbody);
+    const expBtn = document.getElementById("slb-export-xlsx-btn") as HTMLButtonElement | null;
+    if (expBtn) expBtn.disabled = true;
+    const copyBtn = document.getElementById("slb-copy-md-btn") as HTMLButtonElement | null;
+    if (copyBtn) copyBtn.disabled = true;
+    return;
+  }
+  const matDollars = Number(state.materialityMicro) / Number(DECIMAL_SCALE);
+  const report = runSaleLeasebackAudit(
+    { xlsxModel: state.xlsxModel ?? undefined, pdfModel: state.pdfModel ?? undefined },
+    { materiality: state.materialityMicro > 0n ? matDollars : undefined },
+  );
+  state.slbReport = report;
+  renderSlbPanel(report);
+}
+
+function renderSlbPanel(report: SlbAuditReport): void {
+  const summaryEl = document.getElementById("slb-summary");
+  const gridEl = document.getElementById("slb-summary-grid");
+  const tbody = document.getElementById("slb-checks-tbody");
+  const expBtn = document.getElementById("slb-export-xlsx-btn") as HTMLButtonElement | null;
+  const copyBtn = document.getElementById("slb-copy-md-btn") as HTMLButtonElement | null;
+  if (expBtn) expBtn.disabled = report.overallStatus === "INCOMPLETE";
+  if (copyBtn) copyBtn.disabled = report.overallStatus === "INCOMPLETE";
+
+  if (summaryEl) {
+    summaryEl.textContent =
+      report.overallStatus === "INCOMPLETE"
+        ? "No ASC 842-40 / IFRS 16 sale-leaseback or ASC 845 non-monetary exchange schedule detected."
+        : `${report.currency} · ${report.overallStatus} · ${report.metrics.standardLabel} · ${report.passCount} Pass · ${report.warningCount} Warn · ${report.failCount} Fail`;
+  }
+
+  if (gridEl) {
+    clearChildren(gridEl);
+    const fmtM = (v?: number, ccy?: string) => {
+      if (v === undefined || !Number.isFinite(v)) return "—";
+      const c = (ccy ?? report.currency).toUpperCase();
+      const sym =
+        c === "USD" ? "$" : c === "EUR" ? "€" : c === "GBP" ? "£" : c === "JPY" || c === "CNY" ? "¥" : c === "KRW" ? "₩" : c === "CHF" ? "CHF " : c === "HKD" ? "HK$" : c === "SGD" ? "S$" : c === "NZD" ? "NZ$" : c === "MXN" ? "MX$" : c === "BRL" ? "R$" : c === "CAD" ? "C$" : c === "AUD" ? "A$" : c === "INR" ? "₹" : `${c} `;
+      const abs = Math.abs(v);
+      if (abs < 0.005) return `${sym}0.00`;
+      const sign = v < 0 ? "-" : "";
+      if (abs >= 1e9) return `${sign}${sym}${(abs / 1e9).toFixed(2)}B`;
+      if (abs >= 1e6) return `${sign}${sym}${(abs / 1e6).toFixed(2)}M`;
+      return `${sign}${sym}${abs.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+    };
+
+    const m = report.metrics;
+    const cards: Array<{ name: string; status: string; badge: string; lines: string[] }> = [];
+
+    if (report.checks.some((c) => c.kind === "SLB_EVAL_ERROR")) {
+      const cnt = report.checks.filter((c) => c.kind === "SLB_EVAL_ERROR").length;
+      cards.push({
+        name: "Formula Evaluation Errors",
+        status: "BREACH",
+        badge: "BREAK",
+        lines: [`${cnt} cell(s) evaluated to Excel error — sign-off halted.`],
+      });
+    }
+
+    const trueSlbChecks = report.checks.filter(
+      (c) =>
+        c.kind === "SLB_GAIN_LOSS_PROOF" ||
+        c.kind === "SLB_OFF_MARKET_PROOF" ||
+        c.kind === "SLB_IFRS_ROU_PROOF" ||
+        c.accountKey === "SLB_OFF_MARKET_DISTORTION_WATCH" ||
+        c.accountKey === "SLB_GAIN_OPINC_QUALITY_WATCH",
+    );
+    if (trueSlbChecks.length > 0 || m.latestSalePrice !== undefined) {
+      const hasFail = trueSlbChecks.some((c) => c.status === "FAIL");
+      const hasWarn = !hasFail && trueSlbChecks.some((c) => c.status === "WARNING");
+      cards.push({
+        name: "True Sale-Leaseback & Off-Market",
+        status: hasFail ? "BREACH" : hasWarn ? "AMBIGUOUS_ROUNDING" : "PASS",
+        badge: hasFail ? "BREAK" : hasWarn ? "REVIEW" : "TIED",
+        lines: [
+          `Sale Price: ${fmtM(m.latestSalePrice, m.latestSaleCurrency)}`,
+          `Recognized Gain/(Loss): ${fmtM(m.latestRecognizedGainLoss, m.latestSaleCurrency)}`,
+        ],
+      });
+    }
+
+    const failedChecks = report.checks.filter(
+      (c) => c.kind === "SLB_FAILED_FINANCING_PROOF" || c.accountKey === "SLB_FAILED_DEBT_WATCH",
+    );
+    if (failedChecks.length > 0 || m.latestEndFailedSlbOblig !== undefined) {
+      const hasFail = failedChecks.some((c) => c.status === "FAIL");
+      const hasWarn = !hasFail && failedChecks.some((c) => c.status === "WARNING");
+      cards.push({
+        name: "Failed SLB Financing Obligation",
+        status: hasFail ? "BREACH" : hasWarn ? "AMBIGUOUS_ROUNDING" : "PASS",
+        badge: hasFail ? "BREAK" : hasWarn ? "REVIEW" : "TIED",
+        lines: [
+          `Ending Obligation: ${fmtM(m.latestEndFailedSlbOblig, m.latestEndFailedSlbCurrency)}`,
+          `Financing Checks: ${failedChecks.length}`,
+        ],
+      });
+    }
+
+    const nmeChecks = report.checks.filter((c) => c.kind === "SLB_NONMONETARY_EXCHANGE_PROOF");
+    if (nmeChecks.length > 0) {
+      const hasFail = nmeChecks.some((c) => c.status === "FAIL");
+      cards.push({
+        name: "ASC 845 Non-Monetary Exchanges",
+        status: hasFail ? "BREACH" : "PASS",
+        badge: hasFail ? "BREAK" : "TIED",
+        lines: [`Boot & Fair-Value Proofs: ${nmeChecks.length}`, `Periods Audited: ${m.periodCount}`],
+      });
+    }
+
+    for (const card of cards) {
+      const elCard = el("div", `cov-card cov-${card.status}`);
+      const head = el("div", "cov-card-head");
+      head.appendChild(el("span", "cov-name", card.name));
+      const badgeCls =
+        card.status === "BREACH"
+          ? "sev-pill sev-pill-RED"
+          : card.status === "AMBIGUOUS_ROUNDING"
+            ? "sev-pill sev-pill-AMBER"
+            : "sev-pill sev-pill-GREEN";
+      head.appendChild(el("span", badgeCls, card.badge));
+      elCard.appendChild(head);
+      for (const line of card.lines) elCard.appendChild(el("div", "cov-detail mono-sm", line));
+      gridEl.appendChild(elCard);
+    }
+    for (const w of report.warnings) {
+      gridEl.appendChild(el("div", "rollover-item", `⚠ ${w}`));
+    }
+  }
+
+  if (tbody) {
+    clearChildren(tbody);
+    if (report.checks.length === 0) {
+      const tr = el("tr");
+      const td = el("td", "mono-sm", "No ASC 842-40 / IFRS 16 sale-leaseback or ASC 845 non-monetary exchange checks triggered.");
+      td.colSpan = 6;
+      tr.appendChild(td);
+      tbody.appendChild(tr);
+      return;
+    }
+    for (const c of report.checks) {
+      const tr = el("tr");
+      tr.appendChild(el("td", "mono-sm", c.id));
+      const tdTitle = el("td");
+      tdTitle.appendChild(el("div", "strong", c.title));
+      tdTitle.appendChild(el("div", "mono-sm muted", c.detail));
+      tr.appendChild(tdTitle);
+      tr.appendChild(el("td", "mono-sm", c.formattedExpected ?? "—"));
+      tr.appendChild(el("td", "mono-sm", c.formattedActual ?? "—"));
+      const tdRefs = el("td", "mono-sm");
+      if (c.refs.length === 0) {
+        tdRefs.textContent = "—";
+      } else {
+        for (const r of c.refs) {
+          const btn = el("button", "mini-btn", `${r.sheet}!${r.address}`);
+          btn.type = "button";
+          btn.addEventListener("click", () => jumpToWorkbookCell(r.sheet, r.address));
+          tdRefs.appendChild(btn);
+        }
+      }
+      tr.appendChild(tdRefs);
+      const tdStatus = el("td");
+      const pillCls =
+        c.status === "FAIL"
+          ? "sev-pill sev-pill-RED"
+          : c.status === "WARNING"
+            ? "sev-pill sev-pill-AMBER"
+            : "sev-pill sev-pill-GREEN";
+      tdStatus.appendChild(el("span", pillCls, c.status));
+      tr.appendChild(tdStatus);
+      tbody.appendChild(tr);
+    }
+  }
+}
+
+function wireSlbPanelEvents(): void {
+  const openBtn = document.getElementById("open-slb-btn");
+  const closeBtn = document.getElementById("close-slb-btn");
+  const panel = document.getElementById("slb-panel");
+  const exportXlsxBtn = document.getElementById("slb-export-xlsx-btn");
+  const copyMdBtn = document.getElementById("slb-copy-md-btn");
+  let copyTimer: ReturnType<typeof setTimeout> | null = null;
+
+  openBtn?.addEventListener("click", () => {
+    if (!panel || (!state.pdfModel && !state.xlsxModel)) return;
+    if (!panel.classList.contains("hidden")) {
+      panel.classList.add("hidden");
+      openBtn.setAttribute("aria-expanded", "false");
+      return;
+    }
+    panel.classList.remove("hidden");
+    openBtn.setAttribute("aria-expanded", "true");
+    recomputeAndRenderSlbPanel();
+    panel.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  });
+  closeBtn?.addEventListener("click", () => {
+    panel?.classList.add("hidden");
+    openBtn?.setAttribute("aria-expanded", "false");
+  });
+  exportXlsxBtn?.addEventListener("click", () => {
+    if (!state.slbReport) recomputeAndRenderSlbPanel();
+    if (!state.slbReport || state.slbReport.overallStatus === "INCOMPLETE") return;
+    try {
+      const bytes = exportSaleLeasebackAuditXlsx(state.slbReport, state.engagement);
+      const base = state.slbReport.sourceName.replace(/[^A-Za-z0-9._-]+/g, "_").slice(0, 48);
+      triggerDownload(
+        bytes,
+        `Crossfoot_SLB_ASC842_${base}.xlsx`,
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      );
+    } catch (err) {
+      showErrorBanner(`Sale-Leaseback .xlsx export failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  });
+  copyMdBtn?.addEventListener("click", async () => {
+    if (!state.slbReport) recomputeAndRenderSlbPanel();
+    if (!state.slbReport || state.slbReport.overallStatus === "INCOMPLETE") return;
+    const md = buildSaleLeasebackAuditMemoMarkdown(state.slbReport, state.engagement)
+      .replace(/\r\n?/g, "\n")
+      .replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, "?");
+    try {
+      await navigator.clipboard.writeText(md);
+      copyMdBtn.textContent = "Copied Memo ✓";
+      if (copyTimer) clearTimeout(copyTimer);
+      copyTimer = setTimeout(() => {
+        copyMdBtn.textContent = "Copy SLB Memo";
+      }, 2000);
+    } catch {
+      showErrorBanner("Clipboard write blocked by browser — download Sale-Leaseback .xlsx instead.");
     }
   });
 }

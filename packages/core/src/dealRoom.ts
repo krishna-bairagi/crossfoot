@@ -1,7 +1,7 @@
 /**
- * Crossfoot v5.8.0 — Unified 36-Pillar Institutional M&A / QoE & Investment Committee (IC) Deal-Room Diligence Suite!
+ * Crossfoot v5.9.0 — Unified 37-Pillar Institutional M&A / QoE & Investment Committee (IC) Deal-Room Diligence Suite!
  *
- * Orchestrates ALL 36 deterministic Crossfoot financial verification engines in a single zero-upload pass (weights sum = 100%: 14×4% + 22×2% = 100%).
+ * Orchestrates ALL 37 deterministic Crossfoot financial verification engines in a single zero-upload pass (weights sum = 100%: 13×4% + 24×2% = 100%).
  *  1. Excel Formula AST & Structural Integrity Audit (4%)
  *  2. 3-Statement Integrated Model Audit (4%)
  *  3. Institutional DCF, Enterprise Value Bridge & Multiples Valuation Audit (2%)
@@ -16,7 +16,7 @@
  * 12. ASC 326 / IFRS 9 CECL Allowance for Credit Losses, AR Aging Loss-Matrix & Net AR Audit (2%)
  * 13. ASC 715 / IAS 19 Defined Benefit Pension & OPEB PBO, Plan Assets, Funded Status, NPBC & 10% Corridor Audit (2%)
  * 14. ASC 350-20 / IAS 36 Goodwill & Indefinite-Lived Intangibles Quantitative Impairment & Rollforward Audit (2%)
- * 15. ASC 815 / IFRS 9 Derivatives, Hedge Accounting Effectiveness (80%-125%), AOCI Rollforward & CVA/Netting Audit (4%)
+ * 15. ASC 815 / IFRS 9 Derivatives, Hedge Accounting Effectiveness (80%-125%), AOCI Rollforward & CVA/Netting Audit (2%)
  * 16. ASC 280 / IFRS 8 & ASU 2023-07 Segment Reporting, Eliminations, CODM Bridge, 75% Limit & Geographic Audit (4%)
  * 17. ASC 410/420/450/460 & IAS 37 ARO, Restructuring Reserves, Warranties & Legal Contingencies Audit (4%)
  * 18. ASC 810 / ASC 323 & IFRS 10 Intercompany Consolidation, Dr/Cr Eliminations, NCI & Equity-Method Audit (4%)
@@ -31,13 +31,14 @@
  * 27. ASC 860 / IFRS 9 AR Factoring, Securitization & ASU 2022-04 (ASC 405-50) Supplier Finance Programs Audit (2%)
  * 28. ASC 832 / IAS 20 Government Grants, CHIPS Act / IRA §45X & §48E Transferable Tax Credits & Deferred Grants Audit (2%)
  * 29. ASC 320 / ASC 321 / IFRS 9 Marketable Debt & Equity Securities (HTM/AFS/Trading), SVB Underwater HTM & AOCI Audit (2%)
- * 30. Multi-Currency ASC 830 / IAS 21 FX Translation & Constant-Currency Attribution Audit (2%)
- * 31. SaaS ARR Waterfall, Cohort Retention (NDR/GRR) & Unit Economics Audit (2%)
- * 32. Cap Table, Option Pool, SAFE/Convertible & ASC 260 Diluted EPS Audit (2%)
- * 33. CFO Working Capital Efficiency (DSO/DIO/DPO/CCC/NWC) & FCF/SaaS KPI Benchmarks (2%)
- * 34. Exact-Interval Bank Debt Covenant Compliance Certificate (2%)
- * 35. Forensic Benford's Law, Round-Number Plug Clustering & Log-MAD Outlier Screening (2%)
- * 36. Multi-Period YoY/QoQ Financial Variance Bridge & Top Drivers (2%)
+ * 30. ASC 842-40 / IFRS 16.100 Sale-Leaseback Transactions, Failed SLB Financing Obligations & ASC 845 Non-Monetary Exchanges (2%)
+ * 31. Multi-Currency ASC 830 / IAS 21 FX Translation & Constant-Currency Attribution Audit (2%)
+ * 32. SaaS ARR Waterfall, Cohort Retention (NDR/GRR) & Unit Economics Audit (2%)
+ * 33. Cap Table, Option Pool, SAFE/Convertible & ASC 260 Diluted EPS Audit (2%)
+ * 34. CFO Working Capital Efficiency (DSO/DIO/DPO/CCC/NWC) & FCF/SaaS KPI Benchmarks (2%)
+ * 35. Exact-Interval Bank Debt Covenant Compliance Certificate (2%)
+ * 36. Forensic Benford's Law, Round-Number Plug Clustering & Log-MAD Outlier Screening (2%)
+ * 37. Multi-Period YoY/QoQ Financial Variance Bridge & Top Drivers (2%)
  * (Total weights = 100%!)
  *
  * Produces:
@@ -94,6 +95,7 @@ import { runSoftwareCapAudit, type SoftwareCapAuditReport } from "./softwareCapA
 import { runSecuritizationAudit, type SecuritizationAuditReport } from "./securitizationAudit.ts";
 import { runGovGrantsAudit, type GovGrantAuditReport } from "./govGrantsAudit.ts";
 import { runSecuritiesAudit, type SecuritiesAuditReport } from "./securitiesAudit.ts";
+import { runSaleLeasebackAudit, type SlbAuditReport } from "./saleLeasebackAudit.ts";
 
 export type DiligencePillarId =
   | "EXCEL_AST"
@@ -125,6 +127,7 @@ export type DiligencePillarId =
   | "SECURITIZATION_ASC860"
   | "GOV_GRANTS_ASC832"
   | "SECURITIES_ASC320"
+  | "SALE_LEASEBACK_ASC842"
   | "FX_TRANSLATION"
   | "SAAS_COHORT"
   | "CAP_TABLE"
@@ -207,6 +210,7 @@ export interface DealRoomDiligenceReport {
   securitizationAudit?: SecuritizationAuditReport;
   govGrantsAudit?: GovGrantAuditReport;
   securitiesAudit?: SecuritiesAuditReport;
+  saleLeasebackAudit?: SlbAuditReport;
   fx?: FxTranslationAuditReport;
   saas?: SaasCohortAuditReport;
   capTable?: CapTableAuditReport;
@@ -246,7 +250,7 @@ function priorityRank(p: RedFlagPriority): number {
 }
 
 /**
- * Execute the full 36-pillar Crossfoot Institutional IC Deal-Room Diligence Suite.
+ * Execute the full 37-pillar Crossfoot Institutional IC Deal-Room Diligence Suite.
  */
 export function runExecutiveDiligenceSuite(
   input: {
@@ -1290,7 +1294,7 @@ export function runExecutiveDiligenceSuite(
       name: "ASC 815 / IFRS 9 Derivatives & Hedges",
       status: hedgeAudit.overallStatus,
       score: hScore,
-      weight: 4,
+      weight: 2,
       passCount: hedgeAudit.passCount,
       warningCount: hedgeAudit.warningCount,
       failCount: hedgeAudit.failCount,
@@ -1325,7 +1329,7 @@ export function runExecutiveDiligenceSuite(
       name: "ASC 815 / IFRS 9 Derivatives & Hedges",
       status: "NOT_APPLICABLE",
       score: null,
-      weight: 4,
+      weight: 2,
       passCount: 0,
       warningCount: 0,
       failCount: 0,
@@ -2829,7 +2833,86 @@ export function runExecutiveDiligenceSuite(
     });
   }
 
-  // ── Pillar 30: Multi-Currency ASC 830 FX & Constant-Currency Audit (Weight 2) ──
+  // ── Pillar 30: ASC 842-40 / IFRS 16.100 Sale-Leaseback & ASC 845 Non-Monetary Exchanges Audit (Weight 2) ──
+  const saleLeasebackAudit = runSaleLeasebackAudit(input, { materiality: safeMateriality });
+  if (saleLeasebackAudit.overallStatus !== "INCOMPLETE") {
+    for (const w of saleLeasebackAudit.warnings) addWarning(w);
+    const failedSlbByKey = new Map<string, { expected?: number; actual?: number }>();
+    for (const c of saleLeasebackAudit.checks) {
+      if (c.status === "FAIL" && c.period && c.accountKey) {
+        failedSlbByKey.set(`${c.sheet}\0${c.period}\0${c.accountKey}`, { expected: c.expectedValue, actual: c.actualValue });
+      }
+    }
+    const isCascadingSlbDerived = (c: (typeof saleLeasebackAudit.checks)[number]) => {
+      if (c.status !== "FAIL" || !c.period || !c.accountKey) return false;
+      const pfx = `${c.sheet}\0${c.period}\0`;
+      // RT49-08: Single FV/PV typo cascades:
+      // 1) When SLB_OFFMKT_FINANCING_PROOF or SLB_OFFMKT_PREPAID_PROOF fails (FV typo), downstream SLB_RECOGNIZED_GAIN_LOSS & SLB_IFRS_INITIAL_ROU in same period are derived!
+      // 2) When SLB_RECOGNIZED_GAIN_LOSS fails in an IFRS 16 schedule (PV typo), paired SLB_IFRS_INITIAL_ROU in same period is derived!
+      if (
+        (c.accountKey === "SLB_RECOGNIZED_GAIN_LOSS" || c.accountKey === "SLB_IFRS_INITIAL_ROU") &&
+        (failedSlbByKey.has(`${pfx}SLB_OFFMKT_FINANCING_PROOF`) || failedSlbByKey.has(`${pfx}SLB_OFFMKT_PREPAID_PROOF`))
+      ) {
+        return true;
+      }
+      if (c.accountKey === "SLB_IFRS_INITIAL_ROU" && failedSlbByKey.has(`${pfx}SLB_RECOGNIZED_GAIN_LOSS`)) {
+        return true;
+      }
+      if (c.accountKey === "FAILED_SLB_CARRYFORWARD" && c.actualValue !== undefined) {
+        const mPrev = c.title.match(/\((.+?)\s*->\s*(.+?)\)$/);
+        if (mPrev) {
+          const pRf = failedSlbByKey.get(`${c.sheet}\0${mPrev[1]!.trim()}\0FAILED_SLB_ROLLFORWARD`);
+          if (pRf?.expected !== undefined && Math.abs(c.actualValue - pRf.expected) <= Math.max(safeMateriality ?? 0, 1, Math.abs(pRf.expected) * 1e-4)) {
+            return true;
+          }
+        }
+      }
+      return false;
+    };
+    const distinctSlbFails = saleLeasebackAudit.checks.filter((c) => c.status === "FAIL" && !isCascadingSlbDerived(c));
+    const slbScore = Math.max(0, Math.round(100 - distinctSlbFails.length * 24 - saleLeasebackAudit.warningCount * 8));
+    pillars.push({
+      id: "SALE_LEASEBACK_ASC842",
+      name: "ASC 842-40 Sale-Leaseback & ASC 845",
+      status: saleLeasebackAudit.overallStatus,
+      score: slbScore,
+      weight: 2,
+      passCount: saleLeasebackAudit.passCount,
+      warningCount: saleLeasebackAudit.warningCount,
+      failCount: saleLeasebackAudit.failCount,
+      headline: `${saleLeasebackAudit.metrics.standardLabel} (${saleLeasebackAudit.metrics.periodCount} periods): ${saleLeasebackAudit.passCount} Pass · ${saleLeasebackAudit.warningCount} Warn · ${saleLeasebackAudit.failCount} Fail`,
+    });
+    for (const c of saleLeasebackAudit.checks) {
+      if (c.status === "FAIL") {
+        const isDerived = isCascadingSlbDerived(c);
+        pushFlag(
+          "SALE_LEASEBACK_ASC842",
+          "ASC 842-40 Sale-Leaseback & ASC 845",
+          isDerived ? "HIGH" : "CRITICAL",
+          "RED",
+          c.title,
+          c.detail,
+          c.refs,
+        );
+      } else if (c.status === "WARNING") {
+        pushFlag("SALE_LEASEBACK_ASC842", "ASC 842-40 Sale-Leaseback & ASC 845", "MEDIUM", "AMBER", c.title, c.detail, c.refs);
+      }
+    }
+  } else {
+    pillars.push({
+      id: "SALE_LEASEBACK_ASC842",
+      name: "ASC 842-40 Sale-Leaseback & ASC 845",
+      status: "NOT_APPLICABLE",
+      score: null,
+      weight: 2,
+      passCount: 0,
+      warningCount: 0,
+      failCount: 0,
+      headline: "No ASC 842-40 / IFRS 16 sale-leaseback or ASC 845 non-monetary exchange schedule detected.",
+    });
+  }
+
+  // ── Pillar 31: Multi-Currency ASC 830 FX & Constant-Currency Audit (Weight 2) ──
   const fxMat =
     safeMateriality !== undefined
       ? safeMateriality
@@ -3239,6 +3322,7 @@ export function runExecutiveDiligenceSuite(
     securitizationAudit,
     govGrantsAudit,
     securitiesAudit,
+    saleLeasebackAudit,
     fx,
     saas,
     capTable,
@@ -3272,7 +3356,7 @@ export function buildDealRoomMemoMarkdown(
   lines.push(``);
 
   lines.push(
-    `## 36-Pillar Diligence Scorecard`,
+    `## 37-Pillar Diligence Scorecard`,
     ``,
     `| Pillar | Status | Score | Weight | Pass | Warn | Fail | Summary |`,
     `| --- | :---: | ---: | ---: | ---: | ---: | ---: | --- |`,
