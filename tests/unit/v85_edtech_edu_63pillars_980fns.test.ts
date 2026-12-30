@@ -253,7 +253,7 @@ describe("Crossfoot v8.5.0 — EdTech & Higher Education Engine (#63), 63-Pillar
 
     const html = readFileSync(join(process.cwd(), "apps/web/public/index.html"), "utf8");
     const mainTs = readFileSync(join(process.cwd(), "apps/web/src/main.ts"), "utf8");
-    expect(CROSSFOOT_VERSION).toMatch(/^8\.[5-9]\./);
+    expect(CROSSFOOT_VERSION).toMatch(/^(?:8\.[2-9]|9|\d{2,})\./);
     expect(html).toContain('id="open-edtech-btn"');
     expect(html).toContain('id="edtech-panel"');
     expect(html).toMatch(/(?:6\d|[7-9]\d) Pillars/);

@@ -113,8 +113,13 @@ import {
   formatDcMoney,
   formatDcUnitPrice,
   buildPrivateCreditBdcAuditMemoMarkdown,
+  buildCleanEnergyAuditMemoMarkdown,
   formatBdcMoney,
   formatBdcPerShare,
+  formatCleanEnergyMoney,
+  formatCleanEnergyPrice,
+  formatCleanEnergyMw,
+  formatCleanEnergyMwh,
   formatChemUnitMoney,
   buildSaasAuditMemoMarkdown,
   buildSignOffLedgerCsv,
@@ -203,6 +208,7 @@ import {
   runConsumerLendingAudit,
   runDataCenterInfraAudit,
   runPrivateCreditBdcAudit,
+  runCleanEnergyAudit,
   runSaasCohortAudit,
   runThreeStatementModelAudit,
   runValuationAudit,
@@ -282,6 +288,7 @@ import {
   type LendAuditReport,
   type DcAuditReport,
   type BdcAuditReport,
+  type CleanEnergyAuditReport,
   type ReviewerSignOff,
   type RoundingMode,
   type SaasCohortAuditReport,
@@ -363,6 +370,7 @@ import {
   exportConsumerLendingAuditXlsx,
   exportDataCenterInfraAuditXlsx,
   exportPrivateCreditBdcAuditXlsx,
+  exportCleanEnergyAuditXlsx,
   exportSaasCohortAuditXlsx,
   exportSensitivityXlsx,
   exportSurgicalAuditedXlsx,
@@ -533,6 +541,7 @@ interface StudioState {
   lendingReport: LendAuditReport | null;
   dcReport: DcAuditReport | null;
   bdcReport: BdcAuditReport | null;
+  cleanEnergyReport: CleanEnergyAuditReport | null;
   dealRoomReport: DealRoomDiligenceReport | null;
   activeExcelRiskKind: string | null;
   excelRiskCursor: number;
@@ -646,6 +655,7 @@ const state: StudioState = {
   lendingReport: null,
   dcReport: null,
   bdcReport: null,
+  cleanEnergyReport: null,
   dealRoomReport: null,
   activeExcelRiskKind: null,
   excelRiskCursor: 0,
@@ -2087,6 +2097,12 @@ function recomputeReportAndRender(): void {
     recomputeAndRenderBdcPanel();
   } else {
     state.bdcReport = null;
+  }
+  const cePanel = document.getElementById("cleanenergy-panel");
+  if (cePanel && !cePanel.classList.contains("hidden")) {
+    recomputeAndRenderCleanEnergyPanel();
+  } else {
+    state.cleanEnergyReport = null;
   }
   const drPanel = document.getElementById("dealroom-panel");
   if (drPanel && !drPanel.classList.contains("hidden")) {
@@ -4882,6 +4898,7 @@ function wireEvents(): void {
   wireLendingPanelEvents();
   wireDcPanelEvents();
   wireBdcPanelEvents();
+  wireCleanEnergyPanelEvents();
   wireDealRoomPanelEvents();
   wireManualSnipDrag();
 }
@@ -4957,6 +4974,7 @@ function resetSensitivityAndRiskUi(): void {
   state.lendingReport = null;
   state.dcReport = null;
   state.bdcReport = null;
+  state.cleanEnergyReport = null;
   state.dealRoomReport = null;
   lastSensWorkbookFileName = "";
   const sensPanel = document.getElementById("sensitivity-panel");
@@ -5704,6 +5722,26 @@ function resetSensitivityAndRiskUi(): void {
   if (bdcGrid) clearChildren(bdcGrid);
   const bdcTbody = document.getElementById("bdc-checks-tbody");
   if (bdcTbody) clearChildren(bdcTbody);
+  document.getElementById("cleanenergy-panel")?.classList.add("hidden");
+  document.getElementById("open-cleanenergy-btn")?.setAttribute("aria-expanded", "false");
+  const ceSummary = document.getElementById("cleanenergy-summary");
+  if (ceSummary) ceSummary.textContent = "";
+  const ceExpBtn = document.getElementById("cleanenergy-export-xlsx-btn") as HTMLButtonElement | null;
+  if (ceExpBtn) ceExpBtn.disabled = true;
+  const ceCopyBtn = document.getElementById("cleanenergy-copy-md-btn") as HTMLButtonElement | null;
+  ceCopyGen++;
+  if (ceCopyTimer) {
+    clearTimeout(ceCopyTimer);
+    ceCopyTimer = null;
+  }
+  if (ceCopyBtn) {
+    ceCopyBtn.disabled = true;
+    ceCopyBtn.textContent = "Copy Clean Energy Memo";
+  }
+  const ceGrid = document.getElementById("cleanenergy-summary-grid");
+  if (ceGrid) clearChildren(ceGrid);
+  const ceTbody = document.getElementById("cleanenergy-checks-tbody");
+  if (ceTbody) clearChildren(ceTbody);
   const autoGrid = document.getElementById("auto-summary-grid");
   if (autoGrid) clearChildren(autoGrid);
   const autoTbody = document.getElementById("auto-checks-tbody");
@@ -22481,6 +22519,297 @@ function wireBdcPanelEvents(): void {
     } catch {
       if (gen === bdcCopyGen) {
         showErrorBanner("Clipboard write blocked by browser — download BDC .xlsx instead.");
+      }
+    }
+  });
+}
+
+function recomputeAndRenderCleanEnergyPanel(): void {
+  if (!state.pdfModel && !state.xlsxModel) {
+    state.cleanEnergyReport = null;
+    return;
+  }
+  const matStr = (document.getElementById("materiality-value") as HTMLInputElement | null)?.value?.trim();
+  const matNum = matStr && matStr.length > 0 ? Number(matStr) : undefined;
+  const materiality = matNum !== undefined && Number.isFinite(matNum) && matNum >= 0 ? matNum : undefined;
+  const report = runCleanEnergyAudit(
+    { pdfModel: state.pdfModel ?? undefined, xlsxModel: state.xlsxModel ?? undefined },
+    { materiality },
+  );
+  state.cleanEnergyReport = report;
+  renderCleanEnergyPanel(report);
+}
+
+function renderCleanEnergyPanel(report: CleanEnergyAuditReport): void {
+  const summaryEl = document.getElementById("cleanenergy-summary");
+  const gridEl = document.getElementById("cleanenergy-summary-grid");
+  const tbody = document.getElementById("cleanenergy-checks-tbody");
+  const exportBtn = document.getElementById("cleanenergy-export-xlsx-btn") as HTMLButtonElement | null;
+  const copyBtn = document.getElementById("cleanenergy-copy-md-btn") as HTMLButtonElement | null;
+
+  const isIncomplete = report.overallStatus === "INCOMPLETE";
+  if (exportBtn) exportBtn.disabled = isIncomplete;
+  if (copyBtn) copyBtn.disabled = isIncomplete;
+
+  const m = report.metrics;
+  const mCcy = m.latestCurrency ?? report.currency;
+  const revCcy = m.latestTotalRevenueCurrency ?? mCcy;
+  const ptcCcy = m.latestPtcCreditsCurrency ?? mCcy;
+  const cafdCcy = m.latestCafdCurrency ?? mCcy;
+  if (summaryEl) {
+    const tags: string[] = [`${report.overallStatus} (${report.passCount} Pass · ${report.warningCount} Warn · ${report.failCount} Fail)`];
+    if (m.latestCapacityMw !== undefined) tags.push(formatCleanEnergyMw(m.latestCapacityMw));
+    if (m.latestCapacityFactorPct !== undefined) tags.push(`CF ${(m.latestCapacityFactorPct * 100).toFixed(1)}%`);
+    if (m.latestCafdPayoutPct !== undefined) tags.push(`Payout ${(m.latestCafdPayoutPct * 100).toFixed(0)}%`);
+    if (m.latestProjectDscr !== undefined) tags.push(`DSCR ${m.latestProjectDscr.toFixed(2)}x`);
+    summaryEl.textContent = tags.join(" · ");
+  }
+
+  const fmtVal = (v: number | string, u: CleanEnergyAuditReport["checks"][number]["unit"], ccy: string): string => {
+    if (typeof v !== "number") return String(v);
+    if (u === "PERCENT") return `${(v * 100).toFixed(2)}%`;
+    if (u === "MULTIPLE") return `${v.toFixed(2)}x`;
+    if (u === "MW") return formatCleanEnergyMw(v);
+    if (u === "MWH") return formatCleanEnergyMwh(v);
+    if (u === "HOURS") return `${v.toFixed(2)}h`;
+    if (u === "YEARS") return `${v.toFixed(1)} yrs`;
+    if (u === "PER_MWH") return formatCleanEnergyPrice(v, ccy);
+    return formatCleanEnergyMoney(v, ccy);
+  };
+
+  if (gridEl) {
+    clearChildren(gridEl);
+    interface Card {
+      name: string;
+      status: "PASS" | "BREACH" | "AMBIGUOUS_ROUNDING";
+      badge: string;
+      lines: string[];
+    }
+    const cards: Card[] = [];
+
+    const isGenErr = (k: string) => /^CE_ERR_(?:BEG_CAPACITY_MW|COD_ADDITIONS_MW|RETIREMENTS_MW|END_CAPACITY_MW|CAPACITY_FACTOR_PCT|GENERATION_MWH|BESS_POWER_MW|BESS_ENERGY_MWH|BESS_DURATION_HRS)$/.test(k);
+    const isRevErr = (k: string) => /^CE_ERR_(?:AVG_PPA_PRICE|PPA_ENERGY_REV|STORAGE_CAP_REV|REC_CARBON_REV|PTC_RATE|PTC_CREDITS|ITC_CREDITS|PTC_ELIGIBLE_MWH|TOTAL_REVENUE|OM_EXPENSE|SGA_OTHER_OPEX|ADJ_EBITDA|ADJ_EBITDA_MARGIN_PCT|REMAINING_PPA_YEARS)$/.test(k);
+    const isRevCcy = (c: CleanEnergyAuditReport["checks"][number]) =>
+      c.accountKey === "CE_CURRENCY_MISMATCH" && !/Net\s+Debt/i.test(c.label) && /\b(?:PPA|Revenue|PTC|EBITDA)\b/i.test(c.label);
+
+    const genChecks = report.checks.filter(
+      (c) =>
+        [
+          "CE_CAPACITY_ROLLFORWARD_PROOF",
+          "CE_CAPACITY_CARRYFORWARD_PROOF",
+          "CE_GENERATION_PHYSICS_PROOF",
+          "CE_BESS_DURATION_PROOF",
+          "CE_WATCH_LOW_CAPACITY_FACTOR",
+          "CE_BEG_MW_DOMAIN_ERR",
+          "CE_ADD_MW_DOMAIN_ERR",
+          "CE_END_MW_DOMAIN_ERR",
+          "CE_CF_DOMAIN_ERR",
+          "CE_GEN_DOMAIN_ERR",
+          "CE_BESS_MW_DOMAIN_ERR",
+          "CE_BESS_MWH_DOMAIN_ERR",
+          "CE_BESS_DUR_DOMAIN_ERR",
+        ].includes(c.accountKey) || isGenErr(c.accountKey),
+    );
+    if (genChecks.length > 0 || m.latestCapacityMw !== undefined || m.latestGenerationMwh !== undefined) {
+      const hasFail = genChecks.some((c) => c.status === "FAIL");
+      const hasWarn = !hasFail && genChecks.some((c) => c.status === "WARNING");
+      cards.push({
+        name: "Fleet MW, Generation & BESS",
+        status: hasFail ? "BREACH" : hasWarn ? "AMBIGUOUS_ROUNDING" : "PASS",
+        badge: hasFail ? "BREAK" : hasWarn ? "REVIEW" : "TIED",
+        lines: [
+          `Capacity / CF: ${m.latestCapacityMw !== undefined ? formatCleanEnergyMw(m.latestCapacityMw) : "—"} / ${m.latestCapacityFactorPct !== undefined ? `${(m.latestCapacityFactorPct * 100).toFixed(1)}%` : "—"}`,
+          `Gen / BESS: ${m.latestGenerationMwh !== undefined ? formatCleanEnergyMwh(m.latestGenerationMwh) : "—"} / ${m.latestBessDurationHours !== undefined ? `${m.latestBessDurationHours.toFixed(1)}h` : "—"}`,
+        ],
+      });
+    }
+
+    const revChecks = report.checks.filter(
+      (c) =>
+        [
+          "CE_PPA_REV_PROOF",
+          "CE_REVENUE_MIX_PROOF",
+          "CE_PTC_PROOF",
+          "CE_EBITDA_BRIDGE_PROOF",
+          "CE_EBITDA_MARGIN_PROOF",
+          "CE_WATCH_SHORT_PPA_TERM",
+          "CE_PPA_PRICE_DOMAIN_ERR",
+          "CE_REV_DOMAIN_ERR",
+          "CE_PPA_YRS_DOMAIN_ERR",
+        ].includes(c.accountKey) ||
+        isRevErr(c.accountKey) ||
+        isRevCcy(c),
+    );
+    if (revChecks.length > 0 || m.latestTotalRevenue !== undefined || m.latestPtcCredits !== undefined) {
+      const hasFail = revChecks.some((c) => c.status === "FAIL");
+      const hasWarn = !hasFail && revChecks.some((c) => c.status === "WARNING");
+      cards.push({
+        name: "PPA Revenue, IRA PTC & EBITDA",
+        status: hasFail ? "BREACH" : hasWarn ? "AMBIGUOUS_ROUNDING" : "PASS",
+        badge: hasFail ? "BREAK" : hasWarn ? "REVIEW" : "TIED",
+        lines: [
+          `Rev / PTC: ${m.latestTotalRevenue !== undefined ? formatCleanEnergyMoney(m.latestTotalRevenue, revCcy) : "—"} / ${m.latestPtcCredits !== undefined ? formatCleanEnergyMoney(m.latestPtcCredits, ptcCcy) : "—"}`,
+          `EBITDA Margin / PPA Term: ${m.latestAdjEbitdaMarginPct !== undefined ? `${(m.latestAdjEbitdaMarginPct * 100).toFixed(1)}%` : "—"} / ${m.latestRemainingPpaYears !== undefined ? `${m.latestRemainingPpaYears.toFixed(1)}y` : "—"}`,
+        ],
+      });
+    }
+
+    const cafdChecks = report.checks.filter(
+      (c) =>
+        [
+          "CE_CAFD_BRIDGE_PROOF",
+          "CE_CAFD_PAYOUT_PROOF",
+          "CE_DSCR_PROOF",
+          "CE_LEVERAGE_PROOF",
+          "CE_WATCH_HIGH_CAFD_PAYOUT",
+          "CE_WATCH_THIN_DSCR",
+          "CE_WATCH_HIGH_LEVERAGE",
+          "CE_DS_DOMAIN_ERR",
+          "CE_DSCR_DOMAIN_ERR",
+        ].includes(c.accountKey) ||
+        (c.accountKey === "CE_CURRENCY_MISMATCH" && !isRevCcy(c)) ||
+        (c.accountKey.startsWith("CE_ERR_") && !isGenErr(c.accountKey) && !isRevErr(c.accountKey)),
+    );
+    if (cafdChecks.length > 0 || m.latestCafd !== undefined || m.latestProjectDscr !== undefined) {
+      const hasFail = cafdChecks.some((c) => c.status === "FAIL");
+      const hasWarn = !hasFail && cafdChecks.some((c) => c.status === "WARNING");
+      cards.push({
+        name: "CAFD Payout & Project DSCR",
+        status: hasFail ? "BREACH" : hasWarn ? "AMBIGUOUS_ROUNDING" : "PASS",
+        badge: hasFail ? "BREAK" : hasWarn ? "REVIEW" : "TIED",
+        lines: [
+          `CAFD / Payout: ${m.latestCafd !== undefined ? formatCleanEnergyMoney(m.latestCafd, cafdCcy) : "—"} / ${m.latestCafdPayoutPct !== undefined ? `${(m.latestCafdPayoutPct * 100).toFixed(1)}%` : "—"}`,
+          `DSCR / Net Debt/EBITDA: ${m.latestProjectDscr !== undefined ? `${m.latestProjectDscr.toFixed(2)}x` : "—"} / ${m.latestNetDebtToEbitda !== undefined ? `${m.latestNetDebtToEbitda.toFixed(2)}x` : "—"}`,
+        ],
+      });
+    }
+
+    if (cards.length === 0) {
+      const emptyCard = el("div", "covenant-card");
+      emptyCard.appendChild(el("div", "covenant-title", "No Clean Energy / Renewables / BESS Schedule Detected"));
+      emptyCard.appendChild(
+        el(
+          "div",
+          "covenant-detail",
+          "Upload a Clean Energy, Renewables, YieldCo or BESS workbook with Capacity MW, Capacity Factor %, Generation MWh, PPA $/MWh, IRA PTC/ITC, CAFD & Project DSCR rows.",
+        ),
+      );
+      gridEl.appendChild(emptyCard);
+    } else {
+      for (const card of cards) {
+        const div = el("div", `covenant-card covenant-${card.status}`);
+        const head = el("div", "covenant-head");
+        head.appendChild(el("span", "covenant-title", card.name));
+        head.appendChild(el("span", `covenant-badge covenant-badge-${card.status}`, card.badge));
+        div.appendChild(head);
+        for (const line of card.lines) div.appendChild(el("div", "covenant-detail mono-sm", line));
+        gridEl.appendChild(div);
+      }
+    }
+  }
+
+  if (tbody) {
+    clearChildren(tbody);
+    for (const c of report.checks) {
+      const tr = document.createElement("tr");
+      tr.appendChild(el("td", "mono-sm", c.id));
+      const chkTd = document.createElement("td");
+      chkTd.appendChild(el("div", "finding-title", c.label));
+      chkTd.appendChild(el("div", "finding-sub", c.detail));
+      tr.appendChild(chkTd);
+      tr.appendChild(el("td", "mono-sm", fmtVal(c.expected, c.unit, c.currency)));
+      tr.appendChild(el("td", "mono-sm", fmtVal(c.actual, c.unit, c.currency)));
+      const refTd = el("td", "mono-sm");
+      if (c.refs.length === 0) {
+        refTd.textContent = "—";
+      } else {
+        for (const r of c.refs) {
+          const btn = el("button", "cell-jump-btn mono-sm", `${r.sheet}!${r.address}`);
+          btn.type = "button";
+          btn.addEventListener("click", () => {
+            jumpToWorkbookCell(r.sheet, r.address);
+          });
+          refTd.appendChild(btn);
+        }
+      }
+      tr.appendChild(refTd);
+      const pillTd = document.createElement("td");
+      const sevCls =
+        c.status === "FAIL" ? "sev-pill sev-pill-RED" : c.status === "WARNING" ? "sev-pill sev-pill-AMBER" : "sev-pill sev-pill-GREEN";
+      pillTd.appendChild(el("span", sevCls, c.status));
+      tr.appendChild(pillTd);
+      tbody.appendChild(tr);
+    }
+  }
+}
+
+let ceCopyTimer: ReturnType<typeof setTimeout> | null = null;
+let ceCopyGen = 0;
+
+function wireCleanEnergyPanelEvents(): void {
+  const openBtn = document.getElementById("open-cleanenergy-btn");
+  const closeBtn = document.getElementById("close-cleanenergy-btn");
+  const panel = document.getElementById("cleanenergy-panel");
+  const exportXlsxBtn = document.getElementById("cleanenergy-export-xlsx-btn");
+  const copyMdBtn = document.getElementById("cleanenergy-copy-md-btn");
+
+  const closeCePanel = () => {
+    ceCopyGen++;
+    panel?.classList.add("hidden");
+    openBtn?.setAttribute("aria-expanded", "false");
+    if (ceCopyTimer) {
+      clearTimeout(ceCopyTimer);
+      ceCopyTimer = null;
+      if (copyMdBtn) copyMdBtn.textContent = "Copy Clean Energy Memo";
+    }
+  };
+  openBtn?.addEventListener("click", () => {
+    if (!panel || (!state.pdfModel && !state.xlsxModel)) return;
+    if (!panel.classList.contains("hidden")) {
+      closeCePanel();
+      return;
+    }
+    panel.classList.remove("hidden");
+    openBtn.setAttribute("aria-expanded", "true");
+    recomputeAndRenderCleanEnergyPanel();
+    panel.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  });
+  closeBtn?.addEventListener("click", closeCePanel);
+  exportXlsxBtn?.addEventListener("click", () => {
+    if (!state.cleanEnergyReport) recomputeAndRenderCleanEnergyPanel();
+    if (!state.cleanEnergyReport || state.cleanEnergyReport.overallStatus === "INCOMPLETE") return;
+    try {
+      const bytes = exportCleanEnergyAuditXlsx(state.cleanEnergyReport, state.engagement);
+      const base = state.cleanEnergyReport.sourceName.replace(/[^A-Za-z0-9._-]+/g, "_").slice(0, 48);
+      triggerDownload(
+        bytes,
+        `Crossfoot_CleanEnergy_${base}.xlsx`,
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      );
+    } catch (err) {
+      showErrorBanner(`Clean Energy .xlsx export failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  });
+  copyMdBtn?.addEventListener("click", async () => {
+    if (!state.cleanEnergyReport) recomputeAndRenderCleanEnergyPanel();
+    if (!state.cleanEnergyReport || state.cleanEnergyReport.overallStatus === "INCOMPLETE") return;
+    const gen = ++ceCopyGen;
+    const md = buildCleanEnergyAuditMemoMarkdown(state.cleanEnergyReport, state.engagement)
+      .replace(/\r\n?/g, "\n")
+      .replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, "?");
+    try {
+      await navigator.clipboard.writeText(md);
+      if (gen !== ceCopyGen || panel?.classList.contains("hidden")) return;
+      copyMdBtn.textContent = "Copied Memo ✓";
+      if (ceCopyTimer) clearTimeout(ceCopyTimer);
+      ceCopyTimer = setTimeout(() => {
+        if (gen !== ceCopyGen) return;
+        copyMdBtn.textContent = "Copy Clean Energy Memo";
+        ceCopyTimer = null;
+      }, 2000);
+    } catch {
+      if (gen === ceCopyGen) {
+        showErrorBanner("Clipboard write blocked by browser — download Clean Energy .xlsx instead.");
       }
     }
   });

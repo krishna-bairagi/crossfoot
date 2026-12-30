@@ -245,7 +245,7 @@ describe("HISTORIC Crossfoot v8.7.0 — Consumer Lending/BNPL Engine (#65), 65-P
 
     const html = readFileSync(join(process.cwd(), "apps/web/public/index.html"), "utf8");
     const mainTs = readFileSync(join(process.cwd(), "apps/web/src/main.ts"), "utf8");
-    expect(CROSSFOOT_VERSION).toMatch(/^8\.[7-9]\./);
+    expect(CROSSFOOT_VERSION).toMatch(/^(?:8\.[2-9]|9|\d{2,})\./);
     expect(html).toContain('id="open-lending-btn"');
     expect(html).toContain('id="lending-panel"');
     expect(html).toMatch(/(?:6[5-9]|[7-9]\d) Pillars/);

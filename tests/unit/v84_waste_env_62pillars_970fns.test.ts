@@ -271,7 +271,7 @@ describe("Crossfoot v8.4.0 — Commercial Engine #62 Waste Management, Landfills
 
     const html = readFileSync(join(process.cwd(), "apps/web/public/index.html"), "utf8");
     const mainTs = readFileSync(join(process.cwd(), "apps/web/src/main.ts"), "utf8");
-    expect(CROSSFOOT_VERSION).toMatch(/^8\.[4-9]\./);
+    expect(CROSSFOOT_VERSION).toMatch(/^(?:8\.[2-9]|9|\d{2,})\./);
     expect(html).toContain('id="open-waste-btn"');
     expect(html).toContain('id="waste-panel"');
     expect(html).toMatch(/(?:6\d|[7-9]\d) Pillars/);

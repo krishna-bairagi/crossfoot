@@ -593,7 +593,7 @@ export function extractSumRanges(
 
   function walk(node: ExprNode): void {
     if (node.kind === "call") {
-      if (node.fn === "SUM" || node.fn === "SUBTOTAL") {
+      if (node.fn === "SUM" || node.fn === "SUBTOTAL" || node.fn === "LEGACY.SUM" || node.fn === "LEGACY.SUBTOTAL") {
         for (const a of node.args) {
           if (a.kind === "range") {
             out.push({
@@ -1381,11 +1381,17 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       }
       return { status: "OK", value: count };
     }
-    case "COUNTIF": {
-      // RT-11: Native COUNTIF support!
-      if (args.length < 2) return { status: "ERROR", errorCode: "#VALUE!" };
+    case "COUNTIF":
+    case "LEGACY.COUNTIF": {
+      // RT-11: Native COUNTIF support! (+ v9.0.0 LEGACY.COUNTIF + RT80-16 range-ref validation)
+      if (fn === "LEGACY.COUNTIF" ? args.length !== 2 || args.some((a) => a.kind === "empty_arg") : args.length < 2) {
+        return { status: "ERROR", errorCode: "#VALUE!" };
+      }
+      if (fn === "LEGACY.COUNTIF" && !resolveAstToRefNode(args[0]!, ctx)) {
+        return { status: "ERROR", errorCode: "#VALUE!" };
+      }
       const range = collectRangeCells(args[0]!, ctx);
-      if (range.status !== "OK") return range;
+      if (range.status !== "OK") return { status: range.status, errorCode: range.errorCode, reason: range.reason };
       const crit = evaluateAst(args[1]!, ctx);
       if (crit.status !== "OK") return crit;
       let count = 0;
@@ -1394,21 +1400,38 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       }
       return { status: "OK", value: count };
     }
-    case "COUNTIFS": {
-      if (args.length < 2 || args.length % 2 !== 0) return { status: "ERROR", errorCode: "#VALUE!" };
-      const pairs: Array<{ vals: EvalScalar[]; crit: EvalScalar }> = [];
+    case "COUNTIFS":
+    case "LEGACY.COUNTIFS": {
+      if (args.length < 2 || args.length % 2 !== 0 || (fn === "LEGACY.COUNTIFS" && args.some((a) => a.kind === "empty_arg"))) {
+        return { status: "ERROR", errorCode: "#VALUE!" };
+      }
+      // RT80-11 & RT80-16: Exact 2D shape validation via getRangeMatrix + range-ref check for LEGACY.COUNTIFS!
+      const pairs: Array<{ mat: EvalScalar[][]; crit: EvalScalar }> = [];
+      let rows = -1;
+      let cols = -1;
       for (let i = 0; i + 1 < args.length; i += 2) {
-        const cr = collectRangeCells(args[i]!, ctx);
-        if (cr.status !== "OK") return cr;
+        if (fn === "LEGACY.COUNTIFS" && !resolveAstToRefNode(args[i]!, ctx)) {
+          return { status: "ERROR", errorCode: "#VALUE!" };
+        }
+        const cm = getRangeMatrix(args[i]!, ctx);
+        if (cm.status !== "OK") return cm;
+        const r = cm.matrix.length;
+        const c = cm.matrix[0]?.length ?? 0;
+        if (rows < 0) {
+          rows = r;
+          cols = c;
+        } else if (r !== rows || c !== cols) {
+          return { status: "ERROR", errorCode: "#VALUE!" };
+        }
         const cv = evaluateAst(args[i + 1]!, ctx);
         if (cv.status !== "OK") return cv;
-        pairs.push({ vals: cr.values, crit: cv.value ?? null });
+        pairs.push({ mat: cm.matrix, crit: cv.value ?? null });
       }
-      const len = pairs[0]!.vals.length;
-      if (pairs.some((p) => p.vals.length !== len)) return { status: "ERROR", errorCode: "#VALUE!" };
       let count = 0;
-      for (let idx = 0; idx < len; idx++) {
-        if (pairs.every((p) => matchesCriteria(p.vals[idx] ?? null, p.crit))) count++;
+      for (let r = 0; r < rows; r++) {
+        for (let c = 0; c < cols; c++) {
+          if (pairs.every((p) => matchesCriteria(p.mat[r]?.[c] ?? null, p.crit))) count++;
+        }
       }
       return { status: "OK", value: count };
     }
@@ -1744,13 +1767,65 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       if (bools.length === 0) return { status: "ERROR", errorCode: "#VALUE!" };
       return { status: "OK", value: fn === "AND" || fn === "LEGACY.AND" ? bools.every(Boolean) : bools.some(Boolean) };
     }
-    case "SUBTOTAL": {
-      if (args.length < 2) return { status: "ERROR", errorCode: "#VALUE!" };
+    case "SUBTOTAL":
+    case "LEGACY.SUBTOTAL": {
+      if (args.length < 2 || (fn === "LEGACY.SUBTOTAL" && args.some((a) => a.kind === "empty_arg"))) {
+        return { status: "ERROR", errorCode: "#VALUE!" };
+      }
       const codeRes = evaluateAst(args[0]!, ctx);
       if (codeRes.status !== "OK") return codeRes;
-      const code = Math.trunc(toArithNum(codeRes.value));
-      const skipHiddenRows = code >= 100;
-      const baseCode = code >= 100 ? code - 100 : code;
+      if (fn === "LEGACY.SUBTOTAL" && typeof codeRes.value === "boolean") return { status: "ERROR", errorCode: "#VALUE!" };
+      const rawCode = toArithNum(codeRes.value);
+      if (!Number.isFinite(rawCode)) return { status: "ERROR", errorCode: "#VALUE!" };
+      const code = Math.trunc(rawCode);
+      // RT80-12: Valid Excel/Calc SUBTOTAL codes are strictly 1..11 and 101..111 (anything else -> #VALUE!)
+      if (!((code >= 1 && code <= 11) || (code >= 101 && code <= 111))) {
+        return { status: "ERROR", errorCode: "#VALUE!" };
+      }
+      const skipHiddenRows = code >= 101;
+      const baseCode = code >= 101 ? code - 100 : code;
+      if (baseCode === 3) {
+        let cnt = 0;
+        for (const a of args.slice(1)) {
+          if (a.kind === "empty_arg") continue;
+          const refN = resolveAstToRefNode(a, ctx);
+          if (!refN) {
+            const ev = evaluateAst(a, ctx);
+            if (ev.status !== "OK") return { status: ev.status, errorCode: ev.errorCode, reason: ev.reason };
+            if (ev.matrix) {
+              for (const row of ev.matrix) for (const v of row) if (v !== null && v !== "") cnt++;
+            } else if (ev.value !== null && ev.value !== undefined) {
+              cnt++;
+            }
+            continue;
+          }
+          if (refN.kind === "ref") {
+            const sh = refN.ref.sheet ?? ctx.currentSheet;
+            if (skipHiddenRows && ctx.isRowHidden?.(sh, refN.ref.row)) continue;
+            if (ctx.isCellFormulaSubtotal?.(sh, refN.ref.col, refN.ref.row)) continue;
+            const cr = ctx.getCellValue(sh, refN.ref.col, refN.ref.row);
+            if (cr.status === "UNSUPPORTED" || (cr.status === "ERROR" && cr.reason?.startsWith("Circular reference"))) return cr;
+            if (cr.status === "ERROR" || (cr.value !== null && cr.value !== undefined && cr.value !== "")) cnt++;
+          } else {
+            const sh = refN.start.sheet ?? ctx.currentSheet;
+            const c1 = Math.min(refN.start.col, refN.end.col);
+            const c2 = Math.max(refN.start.col, refN.end.col);
+            const r1 = Math.min(refN.start.row, refN.end.row);
+            const r2 = Math.max(refN.start.row, refN.end.row);
+            if ((c2 - c1 + 1) * (r2 - r1 + 1) > MAX_RANGE_CELLS) return { status: "UNSUPPORTED", reason: "Range exceeded safety cell cap." };
+            for (let r = r1; r <= r2; r++) {
+              if (skipHiddenRows && ctx.isRowHidden?.(sh, r)) continue;
+              for (let c = c1; c <= c2; c++) {
+                if (ctx.isCellFormulaSubtotal?.(sh, c, r)) continue;
+                const cr = ctx.getCellValue(sh, c, r);
+                if (cr.status === "UNSUPPORTED" || (cr.status === "ERROR" && cr.reason?.startsWith("Circular reference"))) return cr;
+                if (cr.status === "ERROR" || (cr.value !== null && cr.value !== undefined && cr.value !== "")) cnt++;
+              }
+            }
+          }
+        }
+        return { status: "OK", value: cnt };
+      }
       const r = collectNums(args.slice(1), { skipHiddenRows, skipNestedSubtotals: true });
       if (r.status !== "OK") return r;
       if (baseCode === 9) return { status: "OK", value: r.nums.reduce((a, b) => a + b, 0) };
@@ -1758,44 +1833,85 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       if (baseCode === 2) return { status: "OK", value: r.nums.length };
       if (baseCode === 4) return { status: "OK", value: r.nums.length ? Math.max(...r.nums) : 0 };
       if (baseCode === 5) return { status: "OK", value: r.nums.length ? Math.min(...r.nums) : 0 };
-      return { status: "UNSUPPORTED", reason: `SUBTOTAL code ${code} not implemented.` };
+      if (baseCode === 6) return { status: "OK", value: r.nums.length ? r.nums.reduce((a, b) => a * b, 1) : 0 };
+      // RT80-12: Full support for codes 7 (STDEV), 8 (STDEVP), 10 (VAR), 11 (VARP) & 107/108/110/111!
+      const isSample = baseCode === 7 || baseCode === 10;
+      if (r.nums.length < (isSample ? 2 : 1)) return { status: "ERROR", errorCode: "#DIV/0!" };
+      const mean = r.nums.reduce((a, b) => a + b, 0) / r.nums.length;
+      const ss = r.nums.reduce((a, b) => a + (b - mean) * (b - mean), 0);
+      const variance = ss / (isSample ? r.nums.length - 1 : r.nums.length);
+      const out = baseCode === 7 || baseCode === 8 ? Math.sqrt(variance) : variance;
+      return Number.isFinite(out) ? { status: "OK", value: out } : { status: "ERROR", errorCode: "#NUM!" };
     }
-    case "SUMIF": {
-      if (args.length < 2) return { status: "ERROR", errorCode: "#VALUE!" };
-      const range = collectRangeCells(args[0]!, ctx);
-      if (range.status !== "OK") return range;
+    case "SUMIF":
+    case "LEGACY.SUMIF": {
+      if (args.length < 2 || args.length > 3 || (fn === "LEGACY.SUMIF" && args.some((a) => a.kind === "empty_arg"))) {
+        return { status: "ERROR", errorCode: "#VALUE!" };
+      }
+      if (fn === "LEGACY.SUMIF") {
+        if (!resolveAstToRefNode(args[0]!, ctx)) return { status: "ERROR", errorCode: "#VALUE!" };
+        if (args[2] && !resolveAstToRefNode(args[2], ctx)) return { status: "ERROR", errorCode: "#VALUE!" };
+      }
+      // RT80-11: Exact 2D shape validation via getRangeMatrix!
+      const critMat = getRangeMatrix(args[0]!, ctx);
+      if (critMat.status !== "OK") return critMat;
       const crit = evaluateAst(args[1]!, ctx);
       if (crit.status !== "OK") return crit;
-      const sumRange = args[2] ? collectRangeCells(args[2]!, ctx) : range;
-      if (sumRange.status !== "OK") return sumRange;
-      if (sumRange.values.length !== range.values.length) return { status: "ERROR", errorCode: "#VALUE!" };
+      const sumMat = args[2] && args[2].kind !== "empty_arg" ? getRangeMatrix(args[2], ctx) : critMat;
+      if (sumMat.status !== "OK") return sumMat;
+      if (
+        sumMat.matrix.length !== critMat.matrix.length ||
+        (sumMat.matrix[0]?.length ?? 0) !== (critMat.matrix[0]?.length ?? 0)
+      ) {
+        return { status: "ERROR", errorCode: "#VALUE!" };
+      }
       let total = 0;
-      for (let i = 0; i < range.values.length; i++) {
-        if (matchesCriteria(range.values[i] ?? null, crit.value ?? null)) {
-          const sv = sumRange.values[i];
-          if (typeof sv === "number") total += sv;
+      for (let r = 0; r < critMat.matrix.length; r++) {
+        const cRow = critMat.matrix[r]!;
+        const sRow = sumMat.matrix[r]!;
+        for (let c = 0; c < cRow.length; c++) {
+          if (matchesCriteria(cRow[c] ?? null, crit.value ?? null)) {
+            const sv = sRow[c];
+            if (typeof sv === "number" && Number.isFinite(sv)) total += sv;
+          }
         }
       }
       return { status: "OK", value: total };
     }
-    case "SUMIFS": {
-      if (args.length < 3 || args.length % 2 === 0) return { status: "ERROR", errorCode: "#VALUE!" };
-      const sumRange = collectRangeCells(args[0]!, ctx);
-      if (sumRange.status !== "OK") return sumRange;
-      const pairs: Array<{ vals: EvalScalar[]; crit: EvalScalar }> = [];
+    case "SUMIFS":
+    case "LEGACY.SUMIFS": {
+      if (args.length < 3 || args.length % 2 === 0 || (fn === "LEGACY.SUMIFS" && args.some((a) => a.kind === "empty_arg"))) {
+        return { status: "ERROR", errorCode: "#VALUE!" };
+      }
+      if (fn === "LEGACY.SUMIFS" && !resolveAstToRefNode(args[0]!, ctx)) {
+        return { status: "ERROR", errorCode: "#VALUE!" };
+      }
+      // RT80-11: Exact 2D shape validation via getRangeMatrix!
+      const sumMat = getRangeMatrix(args[0]!, ctx);
+      if (sumMat.status !== "OK") return sumMat;
+      const rows = sumMat.matrix.length;
+      const cols = sumMat.matrix[0]?.length ?? 0;
+      const pairs: Array<{ mat: EvalScalar[][]; crit: EvalScalar }> = [];
       for (let i = 1; i + 1 < args.length; i += 2) {
-        const cr = collectRangeCells(args[i]!, ctx);
-        if (cr.status !== "OK") return cr;
-        if (cr.values.length !== sumRange.values.length) return { status: "ERROR", errorCode: "#VALUE!" };
+        if (fn === "LEGACY.SUMIFS" && !resolveAstToRefNode(args[i]!, ctx)) {
+          return { status: "ERROR", errorCode: "#VALUE!" };
+        }
+        const cm = getRangeMatrix(args[i]!, ctx);
+        if (cm.status !== "OK") return cm;
+        if (cm.matrix.length !== rows || (cm.matrix[0]?.length ?? 0) !== cols) {
+          return { status: "ERROR", errorCode: "#VALUE!" };
+        }
         const cv = evaluateAst(args[i + 1]!, ctx);
         if (cv.status !== "OK") return cv;
-        pairs.push({ vals: cr.values, crit: cv.value ?? null });
+        pairs.push({ mat: cm.matrix, crit: cv.value ?? null });
       }
       let total = 0;
-      for (let idx = 0; idx < sumRange.values.length; idx++) {
-        if (pairs.every((p) => matchesCriteria(p.vals[idx] ?? null, p.crit))) {
-          const sv = sumRange.values[idx];
-          if (typeof sv === "number") total += sv;
+      for (let r = 0; r < rows; r++) {
+        for (let c = 0; c < cols; c++) {
+          if (pairs.every((p) => matchesCriteria(p.mat[r]?.[c] ?? null, p.crit))) {
+            const sv = sumMat.matrix[r]?.[c];
+            if (typeof sv === "number" && Number.isFinite(sv)) total += sv;
+          }
         }
       }
       return { status: "OK", value: total };
@@ -3339,8 +3455,15 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       const cov = (sxy / denom) * (maxDx * sxScale) * (maxDy * syScale);
       return Number.isFinite(cov) ? { status: "OK", value: cov } : { status: "ERROR", errorCode: "#NUM!" };
     }
-    case "AVERAGEIF": {
-      if (args.length < 2) return { status: "ERROR", errorCode: "#VALUE!" };
+    case "AVERAGEIF":
+    case "LEGACY.AVERAGEIF": {
+      if (args.length < 2 || args.length > 3 || (fn === "LEGACY.AVERAGEIF" && args.some((a) => a.kind === "empty_arg"))) {
+        return { status: "ERROR", errorCode: "#VALUE!" };
+      }
+      if (fn === "LEGACY.AVERAGEIF") {
+        if (!resolveAstToRefNode(args[0]!, ctx)) return { status: "ERROR", errorCode: "#VALUE!" };
+        if (args[2] && !resolveAstToRefNode(args[2], ctx)) return { status: "ERROR", errorCode: "#VALUE!" };
+      }
       // RT7-06 & RT7-09: Exact 2D shape validation & overflow-safe scaled average!
       const critMat = getRangeMatrix(args[0]!, ctx);
       if (critMat.status !== "OK") return critMat;
@@ -3375,9 +3498,15 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       return Number.isFinite(avg) ? { status: "OK", value: avg } : { status: "ERROR", errorCode: "#NUM!" };
     }
     case "AVERAGEIFS":
+    case "LEGACY.AVERAGEIFS":
     case "MAXIFS":
     case "MINIFS": {
-      if (args.length < 3 || (args.length - 1) % 2 !== 0) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (args.length < 3 || (args.length - 1) % 2 !== 0 || (fn === "LEGACY.AVERAGEIFS" && args.some((a) => a.kind === "empty_arg"))) {
+        return { status: "ERROR", errorCode: "#VALUE!" };
+      }
+      if (fn === "LEGACY.AVERAGEIFS" && !resolveAstToRefNode(args[0]!, ctx)) {
+        return { status: "ERROR", errorCode: "#VALUE!" };
+      }
       // RT7-06 & RT7-09: Exact 2D shape validation, scaled overflow-safe average & stack-safe loop min/max!
       const targetMat = getRangeMatrix(args[0]!, ctx);
       if (targetMat.status !== "OK") return targetMat;
@@ -3385,6 +3514,9 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       const cols = targetMat.matrix[0]?.length ?? 0;
       const pairs: Array<{ mat: EvalScalar[][]; crit: EvalScalar }> = [];
       for (let i = 1; i + 1 < args.length; i += 2) {
+        if (fn === "LEGACY.AVERAGEIFS" && !resolveAstToRefNode(args[i]!, ctx)) {
+          return { status: "ERROR", errorCode: "#VALUE!" };
+        }
         const cm = getRangeMatrix(args[i]!, ctx);
         if (cm.status !== "OK") return cm;
         if (cm.matrix.length !== rows || (cm.matrix[0]?.length ?? 0) !== cols) {
@@ -3403,7 +3535,7 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
           }
         }
       }
-      if (fn === "AVERAGEIFS") {
+      if (fn === "AVERAGEIFS" || fn === "LEGACY.AVERAGEIFS") {
         if (matched.length === 0) return { status: "ERROR", errorCode: "#DIV/0!" };
         let maxAbs = 0;
         for (const v of matched) if (Math.abs(v) > maxAbs) maxAbs = Math.abs(v);
@@ -10239,10 +10371,13 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       if (!isAstReferenceExpr(args[0]!, ctx)) return { status: "ERROR", errorCode: "#VALUE!" };
       return { status: "OK", value: 1 };
     }
-    // --- v3.1.0: +28 Classic Native Excel Functions (331 -> 359: 12 Database D*, 8 Stat *A/COUNTBLANK, 6 Time/Date, LOOKUP, MDETERM!) ---
+    // --- v3.1.0: +28 Classic Native Excel Functions (+ v9.0.0 LEGACY.DSUM/DAVERAGE/DCOUNT) ---
     case "DSUM":
+    case "LEGACY.DSUM":
     case "DAVERAGE":
+    case "LEGACY.DAVERAGE":
     case "DCOUNT":
+    case "LEGACY.DCOUNT":
     case "DCOUNTA":
     case "DMAX":
     case "DMIN":
@@ -10252,7 +10387,11 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     case "DSTDEVP":
     case "DVAR":
     case "DVARP": {
-      if (args.length !== 3) return { status: "ERROR", errorCode: "#VALUE!" };
+      const isLegacyDb = fn.startsWith("LEGACY.");
+      const baseDbFn = isLegacyDb ? fn.slice(7) : fn;
+      if (args.length !== 3 || (isLegacyDb && args.some((a) => a.kind === "empty_arg"))) {
+        return { status: "ERROR", errorCode: "#VALUE!" };
+      }
       const dbNode = resolveAstToRefNode(args[0]!, ctx);
       const critNode = resolveAstToRefNode(args[2]!, ctx);
       if (!dbNode || dbNode.kind !== "range" || !critNode || critNode.kind !== "range") {
@@ -10273,13 +10412,15 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
 
       let fieldColIdx: number | null = null;
       if (args[1]!.kind === "empty_arg") {
-        if (fn !== "DCOUNT" && fn !== "DCOUNTA") return { status: "ERROR", errorCode: "#VALUE!" };
+        if (baseDbFn !== "DCOUNT" && baseDbFn !== "DCOUNTA") return { status: "ERROR", errorCode: "#VALUE!" };
       } else {
         const fRes = evaluateAst(args[1]!, ctx);
         if (fRes.status !== "OK") return fRes;
+        // RT80-14: Blank cell reference for `field` returns #VALUE! in Excel/Calc (omitted empty_arg handled above!)
         if (fRes.value === null || fRes.value === undefined) {
-          if (fn !== "DCOUNT" && fn !== "DCOUNTA") return { status: "ERROR", errorCode: "#VALUE!" };
+          return { status: "ERROR", errorCode: "#VALUE!" };
         } else if (typeof fRes.value === "number") {
+          if (!Number.isFinite(fRes.value)) return { status: "ERROR", errorCode: "#VALUE!" };
           const idx = Math.trunc(fRes.value);
           if (idx < 1 || idx > dbMat.cols) return { status: "ERROR", errorCode: "#VALUE!" };
           fieldColIdx = idx - 1;
@@ -10312,8 +10453,8 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
           for (let cc = 0; cc < critMat.cols; cc++) {
             const cCell = critRow[cc]!;
             if (cCell.status !== "OK") {
-              branchOk = false;
-              break;
+              // RT80-14: Propagate error cells in criteria range instead of silently returning 0!
+              return cCell;
             }
             const cVal = cCell.value;
             // RT21-06: Only truly blank cells (null/undefined) mean "no filter"; explicit "" matches empty strings!
@@ -10351,8 +10492,8 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
         if (fieldColIdx !== null) {
           const fc = dbRow[fieldColIdx]!;
           if (fc.status !== "OK") {
-            if (fn === "DCOUNT") continue;
-            if (fn === "DCOUNTA") {
+            if (baseDbFn === "DCOUNT") continue;
+            if (baseDbFn === "DCOUNTA") {
               matchedCells.push("__ERR__");
               continue;
             }
@@ -10362,19 +10503,19 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
         }
       }
 
-      if (fn === "DGET") {
+      if (baseDbFn === "DGET") {
         if (matchedRowCount === 0) return { status: "ERROR", errorCode: "#VALUE!" };
         if (matchedRowCount > 1) return { status: "ERROR", errorCode: "#NUM!" };
         const v = matchedCells[0];
         return { status: "OK", value: v === undefined || v === null ? 0 : v };
       }
-      if (fn === "DCOUNT") {
+      if (baseDbFn === "DCOUNT") {
         if (fieldColIdx === null) return { status: "OK", value: matchedRowCount };
         let cnt = 0;
         for (const v of matchedCells) if (typeof v === "number") cnt++;
         return { status: "OK", value: cnt };
       }
-      if (fn === "DCOUNTA") {
+      if (baseDbFn === "DCOUNTA") {
         if (fieldColIdx === null) return { status: "OK", value: matchedRowCount };
         // RT21-11: In Excel/Calc, DCOUNTA counts any non-null cell (including explicit "" strings and error cells)!
         let cnt = 0;
@@ -10383,35 +10524,35 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       }
 
       const nums = matchedCells.filter((v): v is number => typeof v === "number");
-      if (fn === "DSUM") return { status: "OK", value: nums.reduce((a, b) => a + b, 0) };
-      if (fn === "DMAX") {
+      if (baseDbFn === "DSUM") return { status: "OK", value: nums.reduce((a, b) => a + b, 0) };
+      if (baseDbFn === "DMAX") {
         if (nums.length === 0) return { status: "OK", value: 0 };
         let mx = nums[0]!;
         for (let i = 1; i < nums.length; i++) if (nums[i]! > mx) mx = nums[i]!;
         return { status: "OK", value: mx };
       }
-      if (fn === "DMIN") {
+      if (baseDbFn === "DMIN") {
         if (nums.length === 0) return { status: "OK", value: 0 };
         let mn = nums[0]!;
         for (let i = 1; i < nums.length; i++) if (nums[i]! < mn) mn = nums[i]!;
         return { status: "OK", value: mn };
       }
-      if (fn === "DPRODUCT") {
+      if (baseDbFn === "DPRODUCT") {
         if (nums.length === 0) return { status: "OK", value: 0 };
         let p = 1;
         for (const x of nums) p *= x;
         return Number.isFinite(p) ? { status: "OK", value: p } : { status: "ERROR", errorCode: "#NUM!" };
       }
-      if (fn === "DAVERAGE") {
+      if (baseDbFn === "DAVERAGE") {
         if (nums.length === 0) return { status: "ERROR", errorCode: "#DIV/0!" };
         return { status: "OK", value: nums.reduce((a, b) => a + b, 0) / nums.length };
       }
-      const isSample = fn === "DSTDEV" || fn === "DVAR";
+      const isSample = baseDbFn === "DSTDEV" || baseDbFn === "DVAR";
       if (nums.length < (isSample ? 2 : 1)) return { status: "ERROR", errorCode: "#DIV/0!" };
       const mean = nums.reduce((a, b) => a + b, 0) / nums.length;
       const ss = nums.reduce((a, b) => a + (b - mean) * (b - mean), 0);
       const variance = ss / (isSample ? nums.length - 1 : nums.length);
-      const out = fn === "DSTDEV" || fn === "DSTDEVP" ? Math.sqrt(variance) : variance;
+      const out = baseDbFn === "DSTDEV" || baseDbFn === "DSTDEVP" ? Math.sqrt(variance) : variance;
       return Number.isFinite(out) ? { status: "OK", value: out } : { status: "ERROR", errorCode: "#NUM!" };
     }
     case "COUNTBLANK":

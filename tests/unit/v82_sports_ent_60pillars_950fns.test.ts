@@ -281,7 +281,7 @@ describe("Crossfoot v8.2.0 HISTORIC — Commercial Engine #60 Live Entertainment
 
     const html = readFileSync(join(process.cwd(), "apps/web/public/index.html"), "utf8");
     const mainTs = readFileSync(join(process.cwd(), "apps/web/src/main.ts"), "utf8");
-    expect(CROSSFOOT_VERSION).toMatch(/^8\.[2-9]\./);
+    expect(CROSSFOOT_VERSION).toMatch(/^(?:8\.[2-9]|9|\d{2,})\./);
     expect(html).toContain('id="open-entertainment-btn"');
     expect(html).toContain('id="entertainment-panel"');
     expect(html).toMatch(/(?:6\d|[7-9]\d) Pillars/);

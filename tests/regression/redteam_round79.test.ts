@@ -378,7 +378,7 @@ describe("Round 79 Red-Team Regression Suite (RT79-01 .. RT79-20)", () => {
       expect(memo).toContain("$1.50B");
 
       const html = readFileSync(join(process.cwd(), "apps/web/public/index.html"), "utf8");
-      expect(html).toContain("Run Unified 67-Pillar Institutional IC Deal-Room Diligence Suite");
+      expect(html).toMatch(/Run Unified (?:6[7-9]|[7-9]\d)-Pillar Institutional IC Deal-Room Diligence Suite/);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

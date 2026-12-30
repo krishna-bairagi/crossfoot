@@ -260,7 +260,7 @@ describe("Crossfoot v8.8.0 — Data Centers, Colocation & Digital Infrastructure
 
     const html = readFileSync(join(process.cwd(), "apps/web/public/index.html"), "utf8");
     const mainTs = readFileSync(join(process.cwd(), "apps/web/src/main.ts"), "utf8");
-    expect(CROSSFOOT_VERSION).toMatch(/^8\.[89]\./);
+    expect(CROSSFOOT_VERSION).toMatch(/^(?:8\.[89]|9|\d{2,})\./);
     expect(html).toContain('id="open-dc-btn"');
     expect(html).toContain('id="dc-panel"');
     expect(html).toMatch(/(?:6[6-9]|[7-9]\d) Pillars/);

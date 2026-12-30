@@ -1171,6 +1171,17 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
             ["COUNTBLANK_V89_BDC", { formula: "=COUNTBLANK(Data!J2:J4)" }],
             ["MIN_V89_BDC", { formula: "=MIN(Data!D2:D5,0.5)" }],
             ["MAX_V89_BDC", { formula: "=MAX(Data!D2:D5,15)" }],
+            // v9.0.0 (LANDMARK 1,030 CANONICAL FNS!! 1,020 -> 1,030/1,030 STRICTLY UNIQUE LIVE CALC ROWS!!): +10 Non-Duplicate Live LibreOffice Calc parity checks backing v9.0.0 LEGACY.* Conditional Aggregation & Database handlers!
+            ["SUMIF_V90_CE", { formula: '=SUMIF(Data!B2:B5,"EU",Data!C2:C5)' }],
+            ["SUMIFS_V90_CE", { formula: '=SUMIFS(Data!C2:C5,Data!A2:A5,"Eng",Data!B2:B5,"EU")' }],
+            ["COUNTIF_V90_CE", { formula: '=COUNTIF(Data!B2:B5,"EU")' }],
+            ["COUNTIFS_V90_CE", { formula: '=COUNTIFS(Data!A2:A5,"Eng",Data!B2:B5,"EU")' }],
+            ["AVERAGEIF_V90_CE", { formula: '=AVERAGEIF(Data!B2:B5,"EU",Data!C2:C5)' }],
+            ["AVERAGEIFS_V90_CE", { formula: '=AVERAGEIFS(Data!C2:C5,Data!B2:B5,"US",Data!D2:D5,">=2")' }],
+            ["SUBTOTAL_V90_CE", { formula: "=SUBTOTAL(9,Data!D2:D5)" }],
+            ["DSUM_V90_CE", { formula: '=DSUM(Data!A1:D5,"Weight",Data!I1:J2)' }],
+            ["DAVERAGE_V90_CE", { formula: '=DAVERAGE(Data!A1:D5,"Weight",Data!I1:J2)' }],
+            ["DCOUNT_V90_CE", { formula: '=DCOUNT(Data!A1:D5,"Weight",Data!K1:L2)' }],
           ],
         },
       ]);
@@ -2300,6 +2311,17 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
         1019: 3, // COUNTBLANK(Data!J2:J4)
         1020: 0.5, // MIN(Data!D2:D5,0.5)
         1021: 15, // MAX(Data!D2:D5,15)
+        // v9.0.0 (LANDMARK 1,030 CANONICAL FNS!! 1,020 -> 1,030/1,030 STRICTLY UNIQUE LIVE CALC ROWS!!)
+        1022: 1350, // SUMIF(Data!B2:B5,"EU",Data!C2:C5) -> 950 + 400
+        1023: 950, // SUMIFS(Data!C2:C5,Data!A2:A5,"Eng",Data!B2:B5,"EU")
+        1024: 2, // COUNTIF(Data!B2:B5,"EU")
+        1025: 1, // COUNTIFS(Data!A2:A5,"Eng",Data!B2:B5,"EU")
+        1026: 675, // AVERAGEIF(Data!B2:B5,"EU",Data!C2:C5) -> (950+400)/2
+        1027: 1025, // AVERAGEIFS(Data!C2:C5,Data!B2:B5,"US",Data!D2:D5,">=2") -> (1200+850)/2
+        1028: 10, // SUBTOTAL(9,Data!D2:D5) -> 2+3+1+4
+        1029: 3, // DSUM(Data!A1:D5,"Weight",Data!I1:J2) -> 2+1
+        1030: 1.5, // DAVERAGE(Data!A1:D5,"Weight",Data!I1:J2) -> 1.5
+        1031: 1, // DCOUNT(Data!A1:D5,"Weight",Data!K1:L2) -> 1
       };
 
       const parsedLocal = await parseXlsxBytes(rawBytes, "local.xlsx");
@@ -2355,7 +2377,7 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
         expect(existsSync(loOutPath)).toBe(true);
         const parsedLo = await parseXlsxBytes(new Uint8Array(readFileSync(loOutPath)), "lo_recalc.xlsx");
         const modelSheet = parsedLo.sheets.find((s) => s.name === "Model")!;
-        // Verify EVERY SINGLE ONE of the 1020 oracle rows (B2..B1021) against REAL LibreOffice Calc!!
+        // Verify EVERY SINGLE ONE of the 1030 oracle rows (B2..B1031) against REAL LibreOffice Calc!!
         for (const rowStr of Object.keys(expectedByRow)) {
           const r = Number(rowStr);
           const cell = modelSheet.cells.get(`B${r}`)!;

@@ -251,7 +251,7 @@ describe("Crossfoot v8.6.0 — Cloud, Cyber & Consumption-AI Engine (#64), 64-Pi
 
     const html = readFileSync(join(process.cwd(), "apps/web/public/index.html"), "utf8");
     const mainTs = readFileSync(join(process.cwd(), "apps/web/src/main.ts"), "utf8");
-    expect(CROSSFOOT_VERSION).toMatch(/^8\.[6-9]\./);
+    expect(CROSSFOOT_VERSION).toMatch(/^(?:8\.[2-9]|9|\d{2,})\./);
     expect(html).toContain('id="open-cloud-btn"');
     expect(html).toContain('id="cloud-panel"');
     expect(html).toMatch(/(?:6\d|[7-9]\d) Pillars/);

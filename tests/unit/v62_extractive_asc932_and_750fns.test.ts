@@ -60,7 +60,7 @@ describe("Crossfoot v6.2.0 — DOUBLE MILESTONE: 40-Pillar IC Deal-Room, ASC 932
     const extPillar = dr.pillars.find((p) => p.id === "EXTRACTIVE_ASC932")!;
     expect(extPillar.status).toBe("PASS");
     expect(extPillar.score).toBe(100);
-    expect(extPillar.weight).toBe(2);
+    expect(extPillar.weight).toBe(1);
     expect(extPillar.headline).toContain("R/P 10.7y");
     expect(dr.extractiveAudit?.overallStatus).toBe("PASS");
     expect(dr.extractiveAudit?.failCount).toBe(0);

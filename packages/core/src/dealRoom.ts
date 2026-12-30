@@ -1,7 +1,7 @@
 /**
- * Crossfoot v8.9.0 — 67-Pillar Institutional M&A / QoE & Investment Committee (IC) Deal-Room Diligence Suite! (1,020 CANONICAL EXCEL FUNCTIONS!)
+ * Crossfoot v9.0.0 — 68-Pillar Institutional M&A / QoE & Investment Committee (IC) Deal-Room Diligence Suite! (1,030 CANONICAL EXCEL FUNCTIONS!)
  *
- * Orchestrates ALL 67 deterministic Crossfoot financial verification engines in a single zero-upload pass (weights sum = 100%: 33×2% + 34×1% = 100% EXACT!).
+ * Orchestrates ALL 68 deterministic Crossfoot financial verification engines in a single zero-upload pass (weights sum = 100%: 32×2% + 36×1% = 100% EXACT!).
  *  1. Excel Formula AST & Structural Integrity Audit (2%)
  *  2. 3-Statement Integrated Model Audit (2%)
  *  3. Institutional DCF, Enterprise Value Bridge & Multiples Valuation Audit (2%)
@@ -34,7 +34,7 @@
  * 30. ASC 842-40 / IFRS 16.100 Sale-Leaseback Transactions, Failed SLB Financing Obligations & ASC 845 Non-Monetary Exchanges (2%)
  * 31. ASC 944 / IFRS 17 Insurance Loss-Reserve & IBNR Rollforward, Underwriting Combined Ratio, DAC & CSM Audit (2%)
  * 32. ASC 946 / IFRS 10 PE/VC/Hedge Fund NAV Waterfall, Partner Capital Account, Carried Interest & ILPA Multiples Audit (2%)
- * 33. ASC 932 / SEC Reg S-X 4-10 / IFRS 6 Oil, Gas & Mining Extractive Reserves, DD&A, SMOG / PV-10 & Ceiling Test Audit (2%)
+ * 33. ASC 932 / SEC Reg S-X 4-10 / IFRS 6 Oil, Gas & Mining Extractive Reserves, DD&A, SMOG / PV-10 & Ceiling Test Audit (1%)
  * 34. NAREIT / EPRA Commercial Real Estate & REIT FFO, AFFO, Same-Store NOI, Cap Rate Valuation & CRE Debt Audit (1%)
  * 35. Basel III / FFIEC Call Report Bank Capital Adequacy (CET1/T1/RBC/Leverage), NIM, Efficiency, LDR, LCR & NSFR Audit (2%)
  * 36. DOT Form 41 / IATA Aviation, Shipping & Fleet Economics (RASM, CASM, Fuel, EBITDAR & Utilization) Audit (2%)
@@ -135,6 +135,7 @@ import { runCloudCyberAiAudit, type CloudAuditReport } from "./cloudCyberAiAudit
 import { runConsumerLendingAudit, type LendAuditReport } from "./consumerLendingAudit.ts";
 import { runDataCenterInfraAudit, type DcAuditReport } from "./dataCenterInfraAudit.ts";
 import { runPrivateCreditBdcAudit, type BdcAuditReport } from "./privateCreditBdcAudit.ts";
+import { runCleanEnergyAudit, type CleanEnergyAuditReport } from "./cleanEnergyAudit.ts";
 
 export type DiligencePillarId =
   | "EXCEL_AST"
@@ -197,6 +198,7 @@ export type DiligencePillarId =
   | "CONSUMER_LENDING_BNPL"
   | "DATA_CENTER_DIGITAL_INFRA"
   | "PRIVATE_CREDIT_BDC"
+  | "CLEAN_ENERGY_RENEWABLES"
   | "FX_TRANSLATION"
   | "SAAS_COHORT"
   | "CAP_TABLE"
@@ -310,6 +312,7 @@ export interface DealRoomDiligenceReport {
   lendingAudit?: LendAuditReport;
   dataCenterAudit?: DcAuditReport;
   privateCreditAudit?: BdcAuditReport;
+  cleanEnergyAudit?: CleanEnergyAuditReport;
   fx?: FxTranslationAuditReport;
   saas?: SaasCohortAuditReport;
   capTable?: CapTableAuditReport;
@@ -3395,7 +3398,7 @@ export function runExecutiveDiligenceSuite(
       name: "ASC 932 / SEC 4-10 Oil, Gas & Mining",
       status: extractiveAudit.overallStatus,
       score: extScore,
-      weight: 2,
+      weight: 1,
       passCount: extractiveAudit.passCount,
       warningCount: extractiveAudit.warningCount,
       failCount: extractiveAudit.failCount,
@@ -3423,7 +3426,7 @@ export function runExecutiveDiligenceSuite(
       name: "ASC 932 / SEC 4-10 Oil, Gas & Mining",
       status: "NOT_APPLICABLE",
       score: null,
-      weight: 2,
+      weight: 1,
       passCount: 0,
       warningCount: 0,
       failCount: 0,
@@ -6496,7 +6499,7 @@ export function runExecutiveDiligenceSuite(
     });
   }
 
-  // ── Pillar 60: Institutional Private Credit, 1940 Act BDCs & Direct Lending (Weight 1 — v8.9.0; 33×2% + 34×1% = 100%) ──
+  // ── Pillar 60: Institutional Private Credit, 1940 Act BDCs & Direct Lending (Weight 1 — v9.0.0; 32×2% + 36×1% = 100%) ──
   const privateCreditAudit = runPrivateCreditBdcAudit(input, { materiality: safeMateriality });
   if (privateCreditAudit.overallStatus !== "INCOMPLETE") {
     for (const w of privateCreditAudit.warnings) addWarning(w);
@@ -6627,7 +6630,139 @@ export function runExecutiveDiligenceSuite(
     });
   }
 
-  // ── Pillar 61: Multi-Currency ASC 830 FX & Constant-Currency Audit (Weight 1 — 33×2% + 34×1% = 100%) ──
+  // ── Pillar 61: Institutional Clean Energy, Renewables, BESS Battery Storage & IRA Tax Credits Audit (Weight 1 — 32×2% + 36×1% = 100%) ──
+  const cleanEnergyAudit = runCleanEnergyAudit(input, { materiality: safeMateriality });
+  if (cleanEnergyAudit.overallStatus !== "INCOMPLETE") {
+    for (const w of cleanEnergyAudit.warnings) addWarning(w);
+    const ceFails = cleanEnergyAudit.checks.filter((c) => c.status === "FAIL");
+    const ceSchedByKey = new Map(cleanEnergyAudit.schedule.map((s) => [`${s.sheet}|${s.periodColIdx}`, s]));
+    const isCascadingCeDerived = (c: (typeof ceFails)[number]): boolean => {
+      const sched = ceSchedByKey.get(`${c.sheet}|${c.periodColIdx}`);
+      if (c.accountKey === "CE_CAPACITY_CARRYFORWARD_PROOF" && typeof c.actual === "number") {
+        const rfFail = ceFails.find(
+          (o) => o.sheet === c.sheet && o.accountKey === "CE_CAPACITY_ROLLFORWARD_PROOF" && c.label.includes(`(${o.period} ->`),
+        );
+        if (rfFail && typeof rfFail.expected === "number") {
+          if (Math.abs(c.actual - rfFail.expected) <= Math.max(1, 0.005 * Math.abs(rfFail.expected))) return true;
+        }
+      }
+      const rfFail = ceFails.find((o) => o.sheet === c.sheet && o.periodColIdx === c.periodColIdx && o.accountKey === "CE_CAPACITY_ROLLFORWARD_PROOF");
+      const genFail = ceFails.find((o) => o.sheet === c.sheet && o.periodColIdx === c.periodColIdx && o.accountKey === "CE_GENERATION_PHYSICS_PROOF");
+      const ppaFail = ceFails.find((o) => o.sheet === c.sheet && o.periodColIdx === c.periodColIdx && o.accountKey === "CE_PPA_REV_PROOF");
+      const revFail = ceFails.find((o) => o.sheet === c.sheet && o.periodColIdx === c.periodColIdx && o.accountKey === "CE_REVENUE_MIX_PROOF");
+      const ebFail = ceFails.find((o) => o.sheet === c.sheet && o.periodColIdx === c.periodColIdx && o.accountKey === "CE_EBITDA_BRIDGE_PROOF");
+      const cafdFail = ceFails.find((o) => o.sheet === c.sheet && o.periodColIdx === c.periodColIdx && o.accountKey === "CE_CAFD_BRIDGE_PROOF");
+      // RT80-10: Capacity Rollforward -> Generation Physics cascade
+      if (c.accountKey === "CE_GENERATION_PHYSICS_PROOF" && rfFail && typeof rfFail.expected === "number" && sched?.capacityFactorPct && sched.periodHours > 0 && typeof c.actual === "number") {
+        const expEnd = rfFail.expected * sched.capacityFactorPct * sched.periodHours;
+        const expAvg = sched.begCapacityMw !== undefined ? ((sched.begCapacityMw + rfFail.expected) / 2) * sched.capacityFactorPct * sched.periodHours : expEnd;
+        const tol = Math.max(500, 0.015 * Math.max(expEnd, expAvg, c.actual));
+        if (Math.abs(c.actual - expEnd) <= tol || Math.abs(c.actual - expAvg) <= tol) return true;
+      }
+      if (c.accountKey === "CE_PPA_REV_PROOF" && genFail && typeof genFail.expected === "number" && sched?.avgPpaPricePerMwh && typeof c.actual === "number") {
+        const impRev = genFail.expected * sched.avgPpaPricePerMwh;
+        if (Math.abs(c.actual - impRev) <= Math.max(sched.moneyTol, 0.01 * Math.abs(impRev))) return true;
+      }
+      // RT80-10: Generation Physics -> IRA PTC Proof cascade (when PTC uses Total Generation)
+      if (c.accountKey === "CE_PTC_PROOF" && genFail && typeof genFail.expected === "number" && sched && sched.ptcEligibleMwh === undefined && sched.ptcRatePerMwh && typeof c.actual === "number") {
+        const impPtc = genFail.expected * sched.ptcRatePerMwh;
+        if (Math.abs(c.actual - impPtc) <= Math.max(sched.moneyTol, 0.01 * Math.abs(impPtc))) return true;
+      }
+      if (c.accountKey === "CE_REVENUE_MIX_PROOF" && ppaFail && typeof ppaFail.expected === "number" && sched && typeof c.actual === "number") {
+        const impTot = ppaFail.expected + (sched.storageCapacityRev ?? 0) + (sched.recCarbonRev ?? 0);
+        if (Math.abs(c.actual - impTot) <= Math.max(sched.moneyTol, 0.005 * Math.abs(impTot))) return true;
+      }
+      // RT80-10: Revenue Mix -> EBITDA Bridge cascade (both ex-TC and inc-PTC/ITC)
+      if (c.accountKey === "CE_EBITDA_BRIDGE_PROOF" && revFail && typeof revFail.expected === "number" && sched?.effectiveTotalOpex !== undefined && typeof c.actual === "number") {
+        const impEb = revFail.expected - sched.effectiveTotalOpex;
+        const impEbTc = impEb + (sched.ptcCredits ?? 0) + (sched.itcCredits ?? 0);
+        if (
+          Math.abs(c.actual - impEb) <= Math.max(sched.moneyTol, 0.005 * Math.abs(impEb)) ||
+          Math.abs(c.actual - impEbTc) <= Math.max(sched.moneyTol, 0.005 * Math.abs(impEbTc))
+        ) {
+          return true;
+        }
+      }
+      if (c.accountKey === "CE_EBITDA_MARGIN_PROOF" && sched && typeof c.actual === "number") {
+        if (ebFail && typeof ebFail.expected === "number" && sched.totalRevenue && sched.totalRevenue > 0) {
+          if (Math.abs(c.actual - ebFail.expected / sched.totalRevenue) <= 0.005) return true;
+        }
+        if (revFail && typeof revFail.expected === "number" && revFail.expected > 0 && sched.adjEbitda !== undefined) {
+          if (Math.abs(c.actual - sched.adjEbitda / revFail.expected) <= 0.005) return true;
+        }
+      }
+      const effDs = sched?.effectiveDebtService ?? (sched?.debtService !== undefined ? Math.abs(sched.debtService) : undefined);
+      const effMc = sched?.effectiveMaintCapex ?? 0;
+      const effTe = sched?.effectiveTaxEqDist ?? 0;
+      if (c.accountKey === "CE_CAFD_BRIDGE_PROOF" && ebFail && typeof ebFail.expected === "number" && sched && effDs !== undefined && typeof c.actual === "number") {
+        const impCafd = ebFail.expected - effDs - effMc - effTe;
+        if (Math.abs(c.actual - impCafd) <= Math.max(sched.moneyTol, 0.005 * Math.abs(impCafd))) return true;
+      }
+      if (c.accountKey === "CE_CAFD_PAYOUT_PROOF" && cafdFail && typeof cafdFail.expected === "number" && cafdFail.expected > 0 && sched?.distributionsPaid !== undefined && typeof c.actual === "number") {
+        if (Math.abs(c.actual - Math.abs(sched.distributionsPaid) / cafdFail.expected) <= 0.01) return true;
+      }
+      if (c.accountKey === "CE_LEVERAGE_PROOF" && ebFail && typeof ebFail.expected === "number" && ebFail.expected > 0 && sched?.netDebt !== undefined && typeof c.actual === "number") {
+        if (Math.abs(c.actual - sched.netDebt / ebFail.expected) <= 0.06) return true;
+      }
+      if (c.accountKey === "CE_DSCR_PROOF" && sched && typeof c.actual === "number") {
+        if (ebFail && typeof ebFail.expected === "number" && effDs && effDs > 0) {
+          const impCfads = ebFail.expected - effMc - effTe;
+          if (Math.abs(c.actual - impCfads / effDs) <= 0.03) return true;
+        }
+        // RT80-10: Shared Debt Service or MaintCapEx/TaxEquity root cause between CAFD Bridge and Project DSCR!
+        if (cafdFail && sched.adjEbitda !== undefined && sched.cafd !== undefined) {
+          // Case A: Bad Debt Service -> implied DS = adjEbitda - effMc - effTe - cafd
+          const impDs = sched.adjEbitda - effMc - effTe - sched.cafd;
+          const cfadsBase = sched.cfads ?? sched.adjEbitda - effMc - effTe;
+          if (impDs > 0 && Math.abs(c.actual - cfadsBase / impDs) <= 0.03) return true;
+          // Case B: Bad MaintCapEx / TaxEqDist (when CFADS derived) -> implied CFADS = effDs + cafd
+          if (effDs && effDs > 0 && Math.abs(c.actual - (effDs + sched.cafd) / effDs) <= 0.03) return true;
+        }
+      }
+      return false;
+    };
+    const ceIndepFails = ceFails.filter((c) => !isCascadingCeDerived(c)).length;
+    const ceDerivedFails = ceFails.length - ceIndepFails;
+    const ceScore = Math.max(0, Math.round(100 - ceIndepFails * 25 - ceDerivedFails * 8 - cleanEnergyAudit.warningCount * 8));
+    const ceTags: string[] = [];
+    if (cleanEnergyAudit.metrics.latestCapacityMw !== undefined) ceTags.push(`${Math.round(cleanEnergyAudit.metrics.latestCapacityMw)} MW`);
+    if (cleanEnergyAudit.metrics.latestCapacityFactorPct !== undefined) ceTags.push(`CF ${(cleanEnergyAudit.metrics.latestCapacityFactorPct * 100).toFixed(1)}%`);
+    if (cleanEnergyAudit.metrics.latestCafdPayoutPct !== undefined) ceTags.push(`Payout ${(cleanEnergyAudit.metrics.latestCafdPayoutPct * 100).toFixed(0)}%`);
+    if (cleanEnergyAudit.metrics.latestProjectDscr !== undefined) ceTags.push(`DSCR ${cleanEnergyAudit.metrics.latestProjectDscr.toFixed(2)}x`);
+    pillars.push({
+      id: "CLEAN_ENERGY_RENEWABLES",
+      name: "Clean Energy, Renewables, BESS & IRA Credits",
+      status: cleanEnergyAudit.overallStatus,
+      score: ceScore,
+      weight: 1,
+      passCount: cleanEnergyAudit.passCount,
+      warningCount: cleanEnergyAudit.warningCount,
+      failCount: cleanEnergyAudit.failCount,
+      headline: `${cleanEnergyAudit.metrics.standardLabel} (${cleanEnergyAudit.metrics.periodCount} periods${ceTags.length > 0 ? ` · ${ceTags.join(" · ")}` : ""}): ${cleanEnergyAudit.passCount} Pass · ${cleanEnergyAudit.warningCount} Warn · ${cleanEnergyAudit.failCount} Fail`,
+    });
+    for (const c of cleanEnergyAudit.checks) {
+      if (c.status === "FAIL") {
+        const isDerived = isCascadingCeDerived(c);
+        pushFlag("CLEAN_ENERGY_RENEWABLES", "Clean Energy, Renewables, BESS & IRA Credits", isDerived ? "HIGH" : "CRITICAL", "RED", c.label, c.detail, c.refs);
+      } else if (c.status === "WARNING") {
+        pushFlag("CLEAN_ENERGY_RENEWABLES", "Clean Energy, Renewables, BESS & IRA Credits", "MEDIUM", "AMBER", c.label, c.detail, c.refs);
+      }
+    }
+  } else {
+    pillars.push({
+      id: "CLEAN_ENERGY_RENEWABLES",
+      name: "Clean Energy, Renewables, BESS & IRA Credits",
+      status: "NOT_APPLICABLE",
+      score: null,
+      weight: 1,
+      passCount: 0,
+      warningCount: 0,
+      failCount: 0,
+      headline: "No Clean Energy, Renewables, BESS Battery Storage (Capacity MW, Generation MWh, PPA $/MWh, IRA PTC/ITC, CAFD or Project DSCR) schedule detected.",
+    });
+  }
+
+  // ── Pillar 62: Multi-Currency ASC 830 FX & Constant-Currency Audit (Weight 1 — 32×2% + 36×1% = 100%) ──
   const fxMat =
     safeMateriality !== undefined
       ? safeMateriality
@@ -6687,7 +6822,7 @@ export function runExecutiveDiligenceSuite(
     });
   }
 
-  // ── Pillar 58: SaaS ARR Waterfall, NDR/GRR & Unit Economics Audit (Weight 1 — 37×2% + 26×1% = 100%) ──
+  // ── Pillar 63: SaaS ARR Waterfall, NDR/GRR & Unit Economics Audit (Weight 1 — 32×2% + 36×1% = 100%) ──
   const saas = runSaasCohortAudit(input, { period: opts?.period, materiality: safeMateriality });
   const saasAlertMetrics = saas.metrics.filter((m) => m.status === "ALERT");
   const saasWatchMetrics = saas.metrics.filter((m) => m.status === "WATCH");
@@ -6756,7 +6891,7 @@ export function runExecutiveDiligenceSuite(
     });
   }
 
-  // ── Pillar 59: Cap Table, Option Pool, SAFE & ASC 260 Diluted EPS (Weight 1 — 37×2% + 26×1% = 100%) ──
+  // ── Pillar 64: Cap Table, Option Pool, SAFE & ASC 260 Diluted EPS (Weight 1 — 32×2% + 36×1% = 100%) ──
   const capTable = runCapTableAudit(input, { materiality: safeMateriality });
   if (capTable.overallStatus !== "INCOMPLETE") {
     for (const w of capTable.warnings) addWarning(w);
@@ -6807,7 +6942,7 @@ export function runExecutiveDiligenceSuite(
     });
   }
 
-  // ── Pillar 60: CFO Working Capital & KPI Benchmarks (Weight 1 — 37×2% + 26×1% = 100%) ──
+  // ── Pillar 65: CFO Working Capital & KPI Benchmarks (Weight 1 — 32×2% + 36×1% = 100%) ──
   const kpis = computeWorkingCapitalAndKpis(input, { period: opts?.period });
   if (kpis.metrics.length > 0) {
     for (const w of kpis.warnings) addWarning(w);
@@ -6846,7 +6981,7 @@ export function runExecutiveDiligenceSuite(
     });
   }
 
-  // ── Pillar 61: Bank Debt Covenant Compliance (Weight 1 — 37×2% + 26×1% = 100%) ──
+  // ── Pillar 66: Bank Debt Covenant Compliance (Weight 1 — 32×2% + 36×1% = 100%) ──
   const covDefs = opts?.covenants ?? DEFAULT_CREDIT_COVENANTS;
   const covenants = input.pdfModel ? evaluateDebtCovenants(input.pdfModel, { covenants: covDefs }) : undefined;
   const evaluatedCovs = covenants ? covenants.checks.filter((r) => r.status !== "INSUFFICIENT_DATA") : [];
@@ -6887,7 +7022,7 @@ export function runExecutiveDiligenceSuite(
     });
   }
 
-  // ── Pillar 62: Forensic Benford's Law & Plug Screening (Weight 1 — 37×2% + 26×1% = 100%) ──
+  // ── Pillar 67: Forensic Benford's Law & Plug Screening (Weight 1 — 32×2% + 36×1% = 100%) ──
   const forensics = runForensicAudit(input);
   if (forensics.sampleSize >= 10) {
     for (const w of forensics.warnings) addWarning(w);
@@ -6926,7 +7061,7 @@ export function runExecutiveDiligenceSuite(
     });
   }
 
-  // ── Pillar 63: Multi-Period Variance Bridge (Weight 1 — 37×2% + 26×1% = 100%) ──
+  // ── Pillar 68: Multi-Period Variance Bridge (Weight 1 — 32×2% + 36×1% = 100%) ──
   const variance = computePeriodVarianceBridge(input, {
     priorPeriod: opts?.priorPeriod,
     currentPeriod: opts?.currentPeriod,
@@ -7068,6 +7203,7 @@ export function runExecutiveDiligenceSuite(
     lendingAudit,
     dataCenterAudit,
     privateCreditAudit,
+    cleanEnergyAudit,
     fx,
     saas,
     capTable,
@@ -7108,7 +7244,7 @@ export function buildDealRoomMemoMarkdown(
   lines.push(``);
 
   lines.push(
-    `## 67-Pillar Diligence Scorecard`,
+    `## 68-Pillar Diligence Scorecard`,
     ``,
     `| Pillar | Status | Score | Weight | Pass | Warn | Fail | Summary |`,
     `| --- | :---: | ---: | ---: | ---: | ---: | ---: | --- |`,

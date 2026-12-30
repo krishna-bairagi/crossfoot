@@ -45,6 +45,10 @@ import {
   formatDcUnitPrice,
   formatBdcMoney,
   formatBdcPerShare,
+  formatCleanEnergyMoney,
+  formatCleanEnergyPrice,
+  formatCleanEnergyMw,
+  formatCleanEnergyMwh,
   type BinderAuditReport,
   type CovenantComplianceReport,
   type CrossfootReport,
@@ -107,6 +111,7 @@ import {
   type LendAuditReport,
   type DcAuditReport,
   type BdcAuditReport,
+  type CleanEnergyAuditReport,
   type SaasCohortAuditReport,
   type EngagementMetadata,
   type ForensicAuditReport,
@@ -9986,5 +9991,165 @@ export function exportPrivateCreditBdcAuditXlsx(
   return buildCleanXlsxBytes([
     { name: "_Crossfoot_BDC_Audit", rows: auditRows },
     { name: "_Crossfoot_BDC_Sched", rows: schedRows },
+  ]);
+}
+
+/**
+ * v9.0.0 (LANDMARK 1,030 CANONICAL FUNCTIONS!): Export Institutional Clean Energy, Renewables, BESS Storage & IRA Tax Credits Audit Workbook!
+ * Two-tab binary .xlsx with live `=COUNTIF` audit summary + 34-column institutional schedule + formula-injection neutralization.
+ */
+export function exportCleanEnergyAuditXlsx(
+  report: CleanEnergyAuditReport,
+  engagement?: EngagementMetadata,
+): Uint8Array {
+  const clip = (s: string) => s.replace(/[\x00-\x08\x0b-\x0c\x0e-\x1f\x7f-\x9f]/g, " ").slice(0, 32000);
+  const safeText = (s: string) => {
+    const c = clip(s);
+    return /^[=+\-@\t\r\n]/.test(c) || /^[=+\-@]/.test(c.trimStart()) ? `'${c}` : c;
+  };
+  const fmtVal = (v: number | string, u: CleanEnergyAuditReport["checks"][number]["unit"], ccy: string): string => {
+    if (typeof v === "string") return safeText(v);
+    if (u === "PERCENT") return `${(v * 100).toFixed(2)}%`;
+    if (u === "MULTIPLE") return `${v.toFixed(2)}x`;
+    if (u === "MW") return formatCleanEnergyMw(v);
+    if (u === "MWH") return formatCleanEnergyMwh(v);
+    if (u === "HOURS") return `${v.toFixed(2)}h`;
+    if (u === "YEARS") return `${v.toFixed(1)} yrs`;
+    if (u === "PER_MWH") return formatCleanEnergyPrice(v, ccy);
+    return formatCleanEnergyMoney(v, ccy);
+  };
+
+  const checkRows: SimpleSheetInput["rows"] = report.checks.map((c) => [
+    c.id,
+    c.accountKey,
+    safeText(c.period ?? "—"),
+    safeText(c.label),
+    safeText(fmtVal(c.expected, c.unit, c.currency)),
+    safeText(fmtVal(c.actual, c.unit, c.currency)),
+    c.status,
+    safeText(c.refs.map((r) => `${r.sheet}!${r.address}`).join(", ") || "—"),
+    safeText(c.detail),
+  ]);
+
+  const metaRows: SimpleSheetInput["rows"] = [
+    ["Crossfoot Clean Energy, Renewables, BESS Storage & IRA Tax Credits Audit Report", `v${CROSSFOOT_VERSION}`],
+    ["Issuer / Client", safeText(engagement?.clientName ?? report.sourceName)],
+    ...(engagement?.engagementPeriod ? [["Engagement Period", safeText(engagement.engagementPeriod)]] : []),
+    ...(engagement?.preparedBy ? [["Prepared By", safeText(engagement.preparedBy)]] : []),
+    ...(engagement?.reviewer ? [["Reviewer", safeText(engagement.reviewer)]] : []),
+    ["Standard", report.metrics.standardLabel],
+    ["Overall Status", report.overallStatus],
+    ["Currency", safeText(report.currency)],
+  ];
+  const firstCheckRow = metaRows.length + 6;
+  const lastCheckRow = Math.max(firstCheckRow, firstCheckRow + checkRows.length - 1);
+
+  const auditRows: SimpleSheetInput["rows"] = [
+    ...metaRows,
+    ["Pass Checks", { formula: `=COUNTIF(G${firstCheckRow}:G${lastCheckRow},"PASS")`, value: report.passCount }],
+    ["Warning Checks", { formula: `=COUNTIF(G${firstCheckRow}:G${lastCheckRow},"WARNING")`, value: report.warningCount }],
+    ["Fail Checks", { formula: `=COUNTIF(G${firstCheckRow}:G${lastCheckRow},"FAIL")`, value: report.failCount }],
+    [],
+    ["ID", "AccountKey", "Period", "Check", "Expected", "Actual", "Status", "Cells", "Detail"],
+    ...checkRows,
+    ...(report.warnings.length > 0 ? [[], ["Warnings"], ...report.warnings.map((w) => [safeText(w)])] : []),
+  ];
+
+  const numCell = (v: number | undefined, ccy: string): SimpleCellInput | string =>
+    v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: ccy === "JPY" || ccy === "KRW" ? 8 : 5 } : "—";
+  const neutralDecCell = (v: number | undefined): SimpleCellInput | string =>
+    v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: 5 } : "—";
+  const intCell = (v: number | undefined): SimpleCellInput | string =>
+    v !== undefined && Number.isFinite(v) ? { value: Math.round(v), styleIdx: 8 } : "—";
+  const pctCell = (v: number | undefined): SimpleCellInput | string =>
+    v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: 4 } : "—";
+
+  const schedRows: SimpleSheetInput["rows"] = [
+    ["Crossfoot Clean Energy, Renewables, BESS & IRA Tax Credits Schedule", `v${CROSSFOOT_VERSION}`],
+    ["Source", safeText(report.sourceName)],
+    [],
+    [
+      "Sheet",
+      "Period",
+      "Currency",
+      "Hours",
+      "Beg Cap (MW)",
+      "COD Add (MW)",
+      "Retire (MW)",
+      "End Cap (MW)",
+      "Cap Factor %",
+      "Gen (MWh)",
+      "BESS (MW)",
+      "BESS (MWh)",
+      "BESS Dur (h)",
+      "PPA $/MWh",
+      "PPA Energy Rev",
+      "BESS/Cap Rev",
+      "REC/Carbon Rev",
+      "Total Rev",
+      "PTC $/MWh",
+      "PTC Credits",
+      "ITC Credits",
+      "O&M Exp",
+      "SG&A/OpEx",
+      "Adj EBITDA",
+      "EBITDA Mgn %",
+      "Debt Service",
+      "Maint CapEx",
+      "Tax Eq Dist",
+      "CFADS",
+      "CAFD",
+      "Dist Paid",
+      "CAFD Payout %",
+      "Project DSCR",
+      "Net Debt",
+      "Net Debt/EBITDA",
+      "Rem PPA (yrs)",
+      "PTC-Elig (MWh)",
+    ],
+    ...report.schedule.map((s) => [
+      safeText(s.sheet),
+      safeText(s.period),
+      safeText(s.currency),
+      intCell(s.periodHours),
+      neutralDecCell(s.begCapacityMw),
+      neutralDecCell(s.codAdditionsMw),
+      neutralDecCell(s.retirementsMw),
+      neutralDecCell(s.endCapacityMw),
+      pctCell(s.capacityFactorPct),
+      neutralDecCell(s.generationMwh),
+      neutralDecCell(s.bessPowerMw),
+      neutralDecCell(s.bessEnergyMwh),
+      neutralDecCell(s.bessDurationHours),
+      numCell(s.avgPpaPricePerMwh, s.avgPpaPriceCcy ?? s.currency),
+      numCell(s.ppaEnergyRev, s.ppaEnergyRevCcy ?? s.currency),
+      numCell(s.storageCapacityRev, s.storageCapacityRevCcy ?? s.currency),
+      numCell(s.recCarbonRev, s.recCarbonRevCcy ?? s.currency),
+      numCell(s.totalRevenue, s.totalRevenueCcy ?? s.currency),
+      numCell(s.ptcRatePerMwh, s.ptcRateCcy ?? s.currency),
+      numCell(s.ptcCredits, s.ptcCreditsCcy ?? s.currency),
+      numCell(s.itcCredits, s.itcCreditsCcy ?? s.currency),
+      numCell(s.omExpense, s.omExpenseCcy ?? s.currency),
+      numCell(s.sgaOtherOpex, s.sgaOtherOpexCcy ?? s.currency),
+      numCell(s.adjEbitda, s.adjEbitdaCcy ?? s.currency),
+      pctCell(s.adjEbitdaMarginPct),
+      numCell(s.debtService, s.debtServiceCcy ?? s.currency),
+      numCell(s.maintCapex, s.maintCapexCcy ?? s.currency),
+      numCell(s.taxEquityDist, s.taxEquityDistCcy ?? s.currency),
+      numCell(s.cfads, s.cfadsCcy ?? s.currency),
+      numCell(s.cafd, s.cafdCcy ?? s.currency),
+      numCell(s.distributionsPaid, s.distributionsPaidCcy ?? s.currency),
+      pctCell(s.cafdPayoutPct),
+      neutralDecCell(s.projectDscr),
+      numCell(s.netDebt, s.netDebtCcy ?? s.currency),
+      neutralDecCell(s.netDebtToEbitda),
+      neutralDecCell(s.remainingPpaYears),
+      neutralDecCell(s.ptcEligibleMwh),
+    ]),
+  ];
+
+  return buildCleanXlsxBytes([
+    { name: "_Crossfoot_CE_Audit", rows: auditRows },
+    { name: "_Crossfoot_CE_Sched", rows: schedRows },
   ]);
 }
