@@ -365,7 +365,7 @@ describe("Round 82 Red-Team Regression Suite (RT82-01..RT82-27 — Equipment Les
     expect(mainTs).toContain("m.latestCostOfDebtPct !== undefined");
 
     const drTs = readFileSync(join(process.cwd(), "packages/core/src/dealRoom.ts"), "utf8");
-    expect(drTs).toContain("30×2% + 40×1% = 100% EXACT!");
+    expect(drTs).toMatch(/\d+×2% \+ \d+×1% = 100% EXACT!/);
 
     const fracWb = buildCleanXlsxBytes([
       {

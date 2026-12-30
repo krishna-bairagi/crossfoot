@@ -53,6 +53,9 @@ import {
   formatLifeSciPerUnit,
   formatLifeSciKl,
   formatLessorMoney,
+  formatPkgMoney,
+  formatPkgPerTon,
+  formatPkgTons,
   type BinderAuditReport,
   type CovenantComplianceReport,
   type CrossfootReport,
@@ -118,6 +121,7 @@ import {
   type CleanEnergyAuditReport,
   type LifeSciAuditReport,
   type LessorAuditReport,
+  type PkgAuditReport,
   type SaasCohortAuditReport,
   type EngagementMetadata,
   type ForensicAuditReport,
@@ -10463,5 +10467,162 @@ export function exportEquipmentLessorAuditXlsx(
   return buildCleanXlsxBytes([
     { name: "_Crossfoot_Lessor_Audit", rows: auditRows },
     { name: "_Crossfoot_Lessor_Sched", rows: schedRows },
+  ]);
+}
+
+export function exportPackagingContainersAuditXlsx(
+  report: PkgAuditReport,
+  engagement?: EngagementMetadata,
+): Uint8Array {
+  const safeText = (s: string) => {
+    const cleaned = s.replace(/[\x00-\x08\x0b\x1f\x7f-\x9f]/g, "").slice(0, 32000);
+    // RT83-14: Neutralize leading \n, \r, \t, or whitespace before formula triggers (=, +, -, @)!
+    return /^(?:[=+\-@\t\r\n]|\s+[=+\-@])/.test(cleaned) ? `'${cleaned}` : cleaned;
+  };
+  const fmtVal = (v: number | string, u: string, ccy: string): string => {
+    if (typeof v !== "number") return String(v);
+    if (u === "PERCENT") return `${(v * 100).toFixed(2)}%`;
+    if (u === "MULTIPLE") return `${v.toFixed(2)}x`;
+    if (u === "TONS") return formatPkgTons(v);
+    if (u === "PER_TON") return formatPkgPerTon(v, ccy);
+    return formatPkgMoney(v, ccy);
+  };
+
+  const checkRows: SimpleSheetInput["rows"] = report.checks.map((c) => [
+    c.id,
+    c.accountKey,
+    safeText(c.period ?? "—"),
+    safeText(c.label),
+    safeText(fmtVal(c.expected, c.unit, c.currency)),
+    safeText(fmtVal(c.actual, c.unit, c.currency)),
+    c.status,
+    safeText(c.refs.map((r) => `${r.sheet}!${r.address}`).join(", ") || "—"),
+    safeText(c.detail),
+  ]);
+
+  const metaRows: SimpleSheetInput["rows"] = [
+    ["Crossfoot Packaging, Paperboard, Corrugated & Beverage Containers Audit Report", `v${CROSSFOOT_VERSION}`],
+    ["Issuer / Client", safeText(engagement?.clientName ?? report.sourceName)],
+    ...(engagement?.engagementPeriod ? [["Engagement Period", safeText(engagement.engagementPeriod)]] : []),
+    ...(engagement?.preparedBy ? [["Prepared By", safeText(engagement.preparedBy)]] : []),
+    ...(engagement?.reviewer ? [["Reviewer", safeText(engagement.reviewer)]] : []),
+    ["Standard", report.metrics.standardLabel],
+    ["Overall Status", report.overallStatus],
+    ["Currency", safeText(report.currency)],
+  ];
+  const firstCheckRow = metaRows.length + 6;
+  const lastCheckRow = Math.max(firstCheckRow, firstCheckRow + checkRows.length - 1);
+
+  const auditRows: SimpleSheetInput["rows"] = [
+    ...metaRows,
+    ["Pass Checks", { formula: `=COUNTIF(G${firstCheckRow}:G${lastCheckRow},"PASS")`, value: report.passCount }],
+    ["Warning Checks", { formula: `=COUNTIF(G${firstCheckRow}:G${lastCheckRow},"WARNING")`, value: report.warningCount }],
+    ["Fail Checks", { formula: `=COUNTIF(G${firstCheckRow}:G${lastCheckRow},"FAIL")`, value: report.failCount }],
+    [],
+    ["ID", "AccountKey", "Period", "Check", "Expected", "Actual", "Status", "Cells", "Detail"],
+    ...checkRows,
+    ...(report.warnings.length > 0 ? [[], ["Warnings"], ...report.warnings.map((w) => [safeText(w)])] : []),
+  ];
+
+  const numCell = (v: number | undefined, ccy: string): SimpleCellInput | string =>
+    v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: ccy === "JPY" || ccy === "KRW" ? 8 : 5 } : "—";
+  const neutralDecCell = (v: number | undefined): SimpleCellInput | string =>
+    v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: 5 } : "—";
+  const intCell = (v: number | undefined): SimpleCellInput | string =>
+    v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: Number.isInteger(v) ? 8 : 5 } : "—";
+  const pctCell = (v: number | undefined): SimpleCellInput | string =>
+    v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: 4 } : "—";
+
+  const schedRows: SimpleSheetInput["rows"] = [
+    ["Crossfoot Packaging, Paperboard, Corrugated & Beverage Containers Schedule", `v${CROSSFOOT_VERSION}`],
+    ["Source", safeText(report.sourceName)],
+    [],
+    [
+      "Sheet",
+      "Period",
+      "Currency",
+      "Months",
+      "Shipments (Tons)",
+      "Mill Prod (Tons)",
+      "Mill Cap (Tons)",
+      "Mill Oper %",
+      "Internal Box (Tons)",
+      "Integration %",
+      "Price/Ton",
+      "RawMat/Ton",
+      "Spread/Ton",
+      "EBITDA/Ton",
+      "Price/Mix %",
+      "Volume %",
+      "Organic %",
+      "Corrugated Rev",
+      "Bev Can Rev",
+      "Plastics Rev",
+      "Other Rev",
+      "Total Rev",
+      "RawMat Cost",
+      "RawMat %",
+      "COGS",
+      "Gross Profit",
+      "Gross Margin %",
+      "SG&A Exp",
+      "D&A Exp",
+      "Adj EBITDA",
+      "EBITDA Mgn %",
+      "OCF",
+      "CapEx",
+      "FCF",
+      "FCF Conv %",
+      "Total Debt",
+      "Cash",
+      "Net Debt",
+      "Net Lev (x)",
+    ],
+    ...report.schedule.map((s) => [
+      safeText(s.sheet),
+      safeText(s.period),
+      safeText(s.currency),
+      intCell(s.monthsInPeriod),
+      intCell(s.shipmentsTons),
+      intCell(s.millProdTons),
+      intCell(s.millCapTons),
+      pctCell(s.millOperRatePct),
+      intCell(s.internalBoxTons),
+      pctCell(s.integrationRatePct),
+      numCell(s.realizedPricePerTon, s.realizedPriceCcy ?? s.currency),
+      numCell(s.rawMatCostPerTon, s.rawMatCostPerTonCcy ?? s.currency),
+      numCell(s.unitSpreadPerTon, s.unitSpreadCcy ?? s.currency),
+      numCell(s.unitEbitdaPerTon, s.unitEbitdaCcy ?? s.currency),
+      pctCell(s.priceMixGrowthPct),
+      pctCell(s.volumeGrowthPct),
+      pctCell(s.organicGrowthPct),
+      numCell(s.corrugatedRev, s.corrugatedRevCcy ?? s.currency),
+      numCell(s.beverageCanRev, s.beverageCanRevCcy ?? s.currency),
+      numCell(s.plasticsRev, s.plasticsRevCcy ?? s.currency),
+      numCell(s.otherPkgRev, s.otherPkgRevCcy ?? s.currency),
+      numCell(s.totalRevenue, s.totalRevenueCcy ?? s.currency),
+      numCell(s.rawMatCost, s.rawMatCostCcy ?? s.currency),
+      pctCell(s.rawMatCostPct),
+      numCell(s.cogs, s.cogsCcy ?? s.currency),
+      numCell(s.grossProfit, s.grossProfitCcy ?? s.currency),
+      pctCell(s.grossMarginPct),
+      numCell(s.sgaExpense, s.sgaExpenseCcy ?? s.currency),
+      numCell(s.daExpense, s.daExpenseCcy ?? s.currency),
+      numCell(s.adjEbitda, s.adjEbitdaCcy ?? s.currency),
+      pctCell(s.adjEbitdaMarginPct),
+      numCell(s.ocf, s.ocfCcy ?? s.currency),
+      numCell(s.capex, s.capexCcy ?? s.currency),
+      numCell(s.fcf, s.fcfCcy ?? s.currency),
+      pctCell(s.fcfConversionPct),
+      numCell(s.totalDebt, s.totalDebtCcy ?? s.currency),
+      numCell(s.cashEquiv, s.cashEquivCcy ?? s.currency),
+      numCell(s.netDebt, s.netDebtCcy ?? s.currency),
+      neutralDecCell(s.netLeverage),
+    ]),
+  ];
+
+  return buildCleanXlsxBytes([
+    { name: "_Crossfoot_Pkg_Audit", rows: auditRows },
+    { name: "_Crossfoot_Pkg_Sched", rows: schedRows },
   ]);
 }

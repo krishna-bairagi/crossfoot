@@ -312,7 +312,8 @@
         <button id="open-cleanenergy-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="cleanenergy-panel" title="Audit Clean Energy, Renewables, BESS Battery Storage &amp; IRA Tax Credits (Nameplate MW Rollforward, Capacity Factor &amp; Generation MWh Physics, PPA $/MWh Revenue, BESS MWh/MW Duration, IRA §45/§45Y PTC/ITC, Adjusted EBITDA, CAFD Bridge &amp; Payout %, Project DSCR &amp; Net Debt/EBITDA)">Clean Energy / BESS</button>
         <button id="open-lifesci-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="lifesci-panel" title="Audit Life Sciences Tools, CROs, CDMOs &amp; Molecular Diagnostics (Backlog Rollforward &amp; Book-to-Bill, Backlog Conversion, Installed Base × Consumables Pull-Through, Recurring Mix %, Bioreactor kL Utilization, Gross Margin, R&amp;D Intensity, Adjusted EBITDA &amp; FCF Conversion)">Life Sciences / CRO</button>
         <button id="open-lessor-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="lessor-panel" title="Audit Aviation, Railcar &amp; Container Equipment Lessors (Fleet NBV Rollforward &amp; Carryforward, Fleet Unit Utilization, Remaining Lease Term, Basic Lease Rents &amp; Maint Reserves, Gain-on-Sale Bridge, Lease Yield, Cost of Debt, Net Spread, Pre-Tax Income, Debt/Equity &amp; Unencumbered Asset Coverage)">Equipment Lessors</button>
-        <button id="open-dealroom-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="dealroom-panel" title="Run Unified 70-Pillar Institutional IC Deal-Room Diligence Suite &amp; Composite Score">IC Deal-Room Suite</button>
+        <button id="open-packaging-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="packaging-panel" title="Audit Packaging, Paperboard, Corrugated &amp; Beverage Containers (Shipments × $/Ton, Mill Operating Rate, Vertical Integration Rate, Unit Fiber/Metal Spread, Unit EBITDA/Ton, Organic Price/Mix + Volume Growth, Raw Material Cost %, Gross Margin, Adjusted EBITDA, FCF Conversion &amp; Net Leverage)">Packaging / Paper</button>
+        <button id="open-dealroom-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="dealroom-panel" title="Run Unified 71-Pillar Institutional IC Deal-Room Diligence Suite &amp; Composite Score">IC Deal-Room Suite</button>
         <button id="open-model-diff-btn" class="mini-btn" type="button" title="Compare Excel Model v1 vs v2 cell-by-cell & formula-by-formula">Excel v1 vs v2 Diff</button>
         <button id="rollover-btn" class="mini-btn hidden" type="button">Compare Prior Q3 (Rollover)</button>
         <select id="saved-recipes-select" class="mini-select hidden" title="Apply saved local Client Mapping Recipe">
@@ -2566,11 +2567,42 @@
       </div>
     </section>
 
-    <!-- v3.0.0 / v9.2.0: Unified 70-Pillar MILESTONE Institutional IC Deal-Room Diligence Suite Drawer -->
+    <!-- v9.3.0 (71-PILLAR DEAL-ROOM · 1,060 CANONICAL FUNCTIONS!): Interactive Packaging, Paperboard, Corrugated & Beverage Containers Audit Drawer -->
+    <section id="packaging-panel" class="panel packaging-panel hidden" role="region" aria-label="Packaging, Paperboard, Corrugated and Beverage Containers Audit">
+      <div class="panel-head">
+        <div class="pane-controls">
+          <h2>Packaging, Paperboard &amp; Beverage Containers Audit</h2>
+          <span id="packaging-summary" class="mono-sm" aria-live="polite"></span>
+        </div>
+        <div class="pane-controls">
+          <button id="packaging-export-xlsx-btn" class="mini-btn" type="button">Packaging .xlsx</button>
+          <button id="packaging-copy-md-btn" class="mini-btn" type="button">Copy Packaging Memo</button>
+          <button id="close-packaging-btn" class="mini-btn" type="button">Close</button>
+        </div>
+      </div>
+      <div id="packaging-summary-grid" class="covenants-grid"></div>
+      <div class="findings-table-wrap">
+        <table class="findings-table">
+          <thead>
+            <tr>
+              <th>ID</th>
+              <th>Check</th>
+              <th>Expected</th>
+              <th>Actual</th>
+              <th>Cells</th>
+              <th>Status</th>
+            </tr>
+          </thead>
+          <tbody id="packaging-checks-tbody"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- v3.0.0 / v9.3.0: Unified 71-Pillar Institutional IC Deal-Room Diligence Suite Drawer -->
     <section id="dealroom-panel" class="panel dealroom-panel hidden">
       <div class="panel-head">
         <div class="pane-controls">
-          <h2>Institutional IC Deal-Room Diligence Suite (70 Pillars)</h2>
+          <h2>Institutional IC Deal-Room Diligence Suite (71 Pillars)</h2>
           <span id="dealroom-summary" class="mono-sm" aria-live="polite"></span>
         </div>
         <div class="pane-controls">
@@ -2841,7 +2873,7 @@
   </div>
 
   <footer class="footer">
-    <div><strong>Crossfoot v9.2.0</strong> &mdash; Automated mathematical tie-out (not a GAAP audit opinion or attestation). 100% client-side verification (<code>CSP connect-src 'none'</code>).</div>
+    <div><strong>Crossfoot v9.3.0</strong> &mdash; Automated mathematical tie-out (not a GAAP audit opinion or attestation). 100% client-side verification (<code>CSP connect-src 'none'</code>).</div>
   </footer>
 
   <script type="module" src="./main.js"></script>

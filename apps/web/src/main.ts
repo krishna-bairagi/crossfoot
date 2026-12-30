@@ -116,6 +116,7 @@ import {
   buildCleanEnergyAuditMemoMarkdown,
   buildLifeSciencesCroAuditMemoMarkdown,
   buildEquipmentLessorAuditMemoMarkdown,
+  buildPackagingContainersAuditMemoMarkdown,
   formatBdcMoney,
   formatBdcPerShare,
   formatCleanEnergyMoney,
@@ -126,6 +127,9 @@ import {
   formatLifeSciPerUnit,
   formatLifeSciKl,
   formatLessorMoney,
+  formatPkgMoney,
+  formatPkgPerTon,
+  formatPkgTons,
   formatChemUnitMoney,
   buildSaasAuditMemoMarkdown,
   buildSignOffLedgerCsv,
@@ -217,6 +221,7 @@ import {
   runCleanEnergyAudit,
   runLifeSciencesCroAudit,
   runEquipmentLessorAudit,
+  runPackagingContainersAudit,
   runSaasCohortAudit,
   runThreeStatementModelAudit,
   runValuationAudit,
@@ -299,6 +304,7 @@ import {
   type CleanEnergyAuditReport,
   type LifeSciAuditReport,
   type LessorAuditReport,
+  type PkgAuditReport,
   type ReviewerSignOff,
   type RoundingMode,
   type SaasCohortAuditReport,
@@ -383,6 +389,7 @@ import {
   exportCleanEnergyAuditXlsx,
   exportLifeSciencesCroAuditXlsx,
   exportEquipmentLessorAuditXlsx,
+  exportPackagingContainersAuditXlsx,
   exportSaasCohortAuditXlsx,
   exportSensitivityXlsx,
   exportSurgicalAuditedXlsx,
@@ -556,6 +563,7 @@ interface StudioState {
   cleanEnergyReport: CleanEnergyAuditReport | null;
   lifeSciencesReport: LifeSciAuditReport | null;
   equipmentLessorReport: LessorAuditReport | null;
+  packagingReport: PkgAuditReport | null;
   dealRoomReport: DealRoomDiligenceReport | null;
   activeExcelRiskKind: string | null;
   excelRiskCursor: number;
@@ -672,6 +680,7 @@ const state: StudioState = {
   cleanEnergyReport: null,
   lifeSciencesReport: null,
   equipmentLessorReport: null,
+  packagingReport: null,
   dealRoomReport: null,
   activeExcelRiskKind: null,
   excelRiskCursor: 0,
@@ -2131,6 +2140,12 @@ function recomputeReportAndRender(): void {
     recomputeAndRenderLessorPanel();
   } else {
     state.equipmentLessorReport = null;
+  }
+  const pkgPanel = document.getElementById("packaging-panel");
+  if (pkgPanel && !pkgPanel.classList.contains("hidden")) {
+    recomputeAndRenderPackagingPanel();
+  } else {
+    state.packagingReport = null;
   }
   const drPanel = document.getElementById("dealroom-panel");
   if (drPanel && !drPanel.classList.contains("hidden")) {
@@ -4929,6 +4944,7 @@ function wireEvents(): void {
   wireCleanEnergyPanelEvents();
   wireLifeSciPanelEvents();
   wireLessorPanelEvents();
+  wirePackagingPanelEvents();
   wireDealRoomPanelEvents();
   wireManualSnipDrag();
 }
@@ -5007,6 +5023,7 @@ function resetSensitivityAndRiskUi(): void {
   state.cleanEnergyReport = null;
   state.lifeSciencesReport = null;
   state.equipmentLessorReport = null;
+  state.packagingReport = null;
   state.dealRoomReport = null;
   lastSensWorkbookFileName = "";
   const sensPanel = document.getElementById("sensitivity-panel");
@@ -5814,6 +5831,26 @@ function resetSensitivityAndRiskUi(): void {
   if (lsrGrid) clearChildren(lsrGrid);
   const lsrTbody = document.getElementById("lessor-checks-tbody");
   if (lsrTbody) clearChildren(lsrTbody);
+  document.getElementById("packaging-panel")?.classList.add("hidden");
+  document.getElementById("open-packaging-btn")?.setAttribute("aria-expanded", "false");
+  const pkgSummary = document.getElementById("packaging-summary");
+  if (pkgSummary) pkgSummary.textContent = "";
+  const pkgExpBtn = document.getElementById("packaging-export-xlsx-btn") as HTMLButtonElement | null;
+  if (pkgExpBtn) pkgExpBtn.disabled = true;
+  const pkgCopyBtn = document.getElementById("packaging-copy-md-btn") as HTMLButtonElement | null;
+  pkgCopyGen++;
+  if (pkgCopyTimer) {
+    clearTimeout(pkgCopyTimer);
+    pkgCopyTimer = null;
+  }
+  if (pkgCopyBtn) {
+    pkgCopyBtn.disabled = true;
+    pkgCopyBtn.textContent = "Copy Packaging Memo";
+  }
+  const pkgGrid = document.getElementById("packaging-summary-grid");
+  if (pkgGrid) clearChildren(pkgGrid);
+  const pkgTbody = document.getElementById("packaging-checks-tbody");
+  if (pkgTbody) clearChildren(pkgTbody);
   const autoGrid = document.getElementById("auto-summary-grid");
   if (autoGrid) clearChildren(autoGrid);
   const autoTbody = document.getElementById("auto-checks-tbody");
@@ -23483,6 +23520,293 @@ function wireLessorPanelEvents(): void {
     } catch {
       if (gen === lsrCopyGen) {
         showErrorBanner("Clipboard write blocked by browser — download Lessor .xlsx instead.");
+      }
+    }
+  });
+}
+
+// ── v9.3.0 (71-PILLAR DEAL-ROOM · 1,060 CANONICAL FUNCTIONS!): Packaging, Paperboard, Corrugated & Beverage Containers Drawer ──
+function recomputeAndRenderPackagingPanel(): void {
+  if (!state.pdfModel && !state.xlsxModel) {
+    state.packagingReport = null;
+    return;
+  }
+  const matVal = state.materialityMicro > 0n ? Number(state.materialityMicro) / 1e6 : undefined;
+  const report = runPackagingContainersAudit(
+    { pdfModel: state.pdfModel ?? undefined, xlsxModel: state.xlsxModel ?? undefined },
+    { materiality: matVal },
+  );
+  state.packagingReport = report;
+  renderPackagingPanel(report);
+}
+
+function renderPackagingPanel(report: PkgAuditReport): void {
+  const summaryEl = document.getElementById("packaging-summary");
+  const gridEl = document.getElementById("packaging-summary-grid");
+  const tbody = document.getElementById("packaging-checks-tbody");
+  const exportBtn = document.getElementById("packaging-export-xlsx-btn") as HTMLButtonElement | null;
+  const copyBtn = document.getElementById("packaging-copy-md-btn") as HTMLButtonElement | null;
+  const canExport = report.overallStatus !== "INCOMPLETE";
+  if (exportBtn) exportBtn.disabled = !canExport;
+  if (copyBtn) copyBtn.disabled = !canExport;
+
+  const m = report.metrics;
+  const ccy = m.latestCurrency ?? report.currency;
+  const pxCcy = m.latestRealizedPriceCurrency ?? ccy;
+  const spCcy = m.latestUnitSpreadCurrency ?? ccy;
+  const revCcy = m.latestTotalRevenueCurrency ?? ccy;
+  const ebCcy = m.latestAdjEbitdaCurrency ?? ccy;
+  const fcfCcy = m.latestFcfCurrency ?? ccy;
+
+  if (summaryEl) {
+    if (report.overallStatus === "INCOMPLETE") {
+      summaryEl.textContent = "No Packaging, Paperboard, Corrugated or Beverage Container schedule detected in this workbook.";
+    } else {
+      const tags: string[] = [];
+      if (m.latestShipmentsTons !== undefined) tags.push(formatPkgTons(m.latestShipmentsTons));
+      if (m.latestMillOperRatePct !== undefined) tags.push(`Mill ${(m.latestMillOperRatePct * 100).toFixed(1)}%`);
+      if (m.latestIntegrationRatePct !== undefined) tags.push(`Integ ${(m.latestIntegrationRatePct * 100).toFixed(1)}%`);
+      if (m.latestAdjEbitdaMarginPct !== undefined) tags.push(`EBITDA ${(m.latestAdjEbitdaMarginPct * 100).toFixed(1)}%`);
+      if (m.latestNetLeverage !== undefined) tags.push(`Lev ${m.latestNetLeverage.toFixed(2)}x`);
+      summaryEl.textContent = `${m.standardLabel} · ${m.periodCount} periods · ${report.overallStatus} (${report.passCount} Pass · ${report.warningCount} Warn · ${report.failCount} Fail)${tags.length ? ` · ${tags.join(" · ")}` : ""}`;
+    }
+  }
+
+  const fmtVal = (v: number | string, u: PkgAuditReport["checks"][number]["unit"], rCcy: string): string => {
+    if (typeof v !== "number") return String(v);
+    if (u === "PERCENT") return `${(v * 100).toFixed(2)}%`;
+    if (u === "MULTIPLE") return `${v.toFixed(2)}x`;
+    if (u === "TONS") return formatPkgTons(v);
+    if (u === "PER_TON") return formatPkgPerTon(v, rCcy);
+    return formatPkgMoney(v, rCcy);
+  };
+
+  if (gridEl) {
+    clearChildren(gridEl);
+    const cardStatus = (subset: PkgAuditReport["checks"]): string => {
+      if (subset.length === 0) return "N/A";
+      if (subset.some((c) => c.status === "FAIL")) return "FAIL";
+      if (subset.some((c) => c.status === "WARNING")) return "WARN";
+      return "PASS";
+    };
+    const isMillCcy = (c: PkgAuditReport["checks"][number]) =>
+      c.accountKey === "PKG_CURRENCY_MISMATCH" && /Shipments|Spread|EBITDA per Ton/i.test(c.label);
+    const isRevCcy = (c: PkgAuditReport["checks"][number]) =>
+      c.accountKey === "PKG_CURRENCY_MISMATCH" && /Revenue Mix|Raw Material|Gross/i.test(c.label);
+    const isMillErr = (c: PkgAuditReport["checks"][number]) =>
+      /^PKG_ERR_(?:SHIPMENTS|MILL_|INTERNAL_|INTEGRATION|REALIZED_PRICE|RAWMAT_COST_PER|UNIT_)/.test(c.accountKey);
+    const isRevErr = (c: PkgAuditReport["checks"][number]) =>
+      /^PKG_ERR_(?:PRICE_MIX|VOLUME_GROWTH|ORGANIC|CORRUGATED|BEVERAGE|PLASTICS|OTHER_PKG|TOTAL_REVENUE|RAWMAT_COST$|RAWMAT_COST_PCT|COGS|GROSS_)/.test(c.accountKey);
+    const isLevErr = (c: PkgAuditReport["checks"][number]) =>
+      c.accountKey.startsWith("PKG_ERR_") && !isMillErr(c) && !isRevErr(c);
+
+    const millChecks = report.checks.filter(
+      (c) =>
+        isMillCcy(c) ||
+        isMillErr(c) ||
+        [
+          "PKG_SHIPMENTS_REV_PROOF",
+          "PKG_MILL_UTIL_PROOF",
+          "PKG_INTEGRATION_RATE_PROOF",
+          "PKG_UNIT_SPREAD_PROOF",
+          "PKG_EBITDA_PER_TON_PROOF",
+          "PKG_SHIP_DOMAIN_ERR",
+          "PKG_CAP_DOMAIN_ERR",
+          "PKG_PROD_DOMAIN_ERR",
+          "PKG_PROD_EXCEEDS_CAP_ERR",
+          "PKG_OPER_RATE_DOMAIN_ERR",
+          "PKG_INT_BOX_DOMAIN_ERR",
+          "PKG_INT_EXCEEDS_PROD_ERR",
+          "PKG_INTEG_RATE_DOMAIN_ERR",
+          "PKG_WATCH_LOW_MILL_RATE",
+          "PKG_WATCH_LOW_INTEGRATION",
+        ].includes(c.accountKey),
+    );
+    const revChecks = report.checks.filter(
+      (c) =>
+        isRevCcy(c) ||
+        isRevErr(c) ||
+        [
+          "PKG_REV_MIX_PROOF",
+          "PKG_ORGANIC_GROWTH_PROOF",
+          "PKG_RAWMAT_COST_PCT_PROOF",
+          "PKG_GROSS_PROFIT_PROOF",
+          "PKG_GROSS_MARGIN_PROOF",
+          "PKG_REV_DOMAIN_ERR",
+          "PKG_GM_DOMAIN_ERR",
+          "PKG_RAWMAT_PCT_DOMAIN_ERR",
+          "PKG_WATCH_HIGH_RAWMAT_COST",
+        ].includes(c.accountKey),
+    );
+    const levChecks = report.checks.filter(
+      (c) =>
+        (!isMillCcy(c) && !isRevCcy(c) && c.accountKey === "PKG_CURRENCY_MISMATCH") ||
+        isLevErr(c) ||
+        [
+          "PKG_EBITDA_BRIDGE_PROOF",
+          "PKG_EBITDA_MARGIN_PROOF",
+          "PKG_FCF_BRIDGE_PROOF",
+          "PKG_FCF_CONVERSION_PROOF",
+          "PKG_NET_DEBT_PROOF",
+          "PKG_NET_LEVERAGE_PROOF",
+          "PKG_DEBT_DOMAIN_ERR",
+          "PKG_WATCH_WEAK_EBITDA_MARGIN",
+          "PKG_WATCH_HIGH_NET_LEVERAGE",
+        ].includes(c.accountKey),
+    );
+
+    const addCard = (title: string, badge: string, lines: string[]) => {
+      const card = el("div", "covenant-card");
+      const head = el("div", "covenant-head");
+      head.appendChild(el("div", "covenant-title", title));
+      const badgeCls =
+        badge === "FAIL" ? "covenant-badge fail" : badge === "WARN" ? "covenant-badge warn" : badge === "PASS" ? "covenant-badge pass" : "covenant-badge";
+      head.appendChild(el("span", badgeCls, badge));
+      card.appendChild(head);
+      for (const ln of lines) card.appendChild(el("div", "covenant-meta mono-sm", ln));
+      gridEl.appendChild(card);
+    };
+
+    if (
+      millChecks.length > 0 ||
+      m.latestShipmentsTons !== undefined ||
+      m.latestMillOperRatePct !== undefined ||
+      m.latestIntegrationRatePct !== undefined ||
+      m.latestRealizedPricePerTon !== undefined ||
+      m.latestUnitSpreadPerTon !== undefined ||
+      m.latestUnitEbitdaPerTon !== undefined
+    ) {
+      addCard("Mill Rate, Integration & $/Ton Economics", cardStatus(millChecks), [
+        `Shipments / Mill / Integ: ${m.latestShipmentsTons !== undefined ? formatPkgTons(m.latestShipmentsTons) : "—"} / ${m.latestMillOperRatePct !== undefined ? `${(m.latestMillOperRatePct * 100).toFixed(1)}%` : "—"} / ${m.latestIntegrationRatePct !== undefined ? `${(m.latestIntegrationRatePct * 100).toFixed(1)}%` : "—"}`,
+        `Price / Spread: ${m.latestRealizedPricePerTon !== undefined ? formatPkgPerTon(m.latestRealizedPricePerTon, pxCcy) : "—"} / ${m.latestUnitSpreadPerTon !== undefined ? formatPkgPerTon(m.latestUnitSpreadPerTon, spCcy) : "—"}`,
+      ]);
+    }
+    if (
+      revChecks.length > 0 ||
+      m.latestTotalRevenue !== undefined ||
+      m.latestRawMatCostPct !== undefined ||
+      m.latestGrossMarginPct !== undefined
+    ) {
+      addCard("Revenue Mix, Fiber/Resin Cost & Gross Margin", cardStatus(revChecks), [
+        `Revenue / RawMat %: ${m.latestTotalRevenue !== undefined ? formatPkgMoney(m.latestTotalRevenue, revCcy) : "—"} / ${m.latestRawMatCostPct !== undefined ? `${(m.latestRawMatCostPct * 100).toFixed(1)}%` : "—"}`,
+        `Gross Margin: ${m.latestGrossMarginPct !== undefined ? `${(m.latestGrossMarginPct * 100).toFixed(1)}%` : "—"}`,
+      ]);
+    }
+    if (
+      levChecks.length > 0 ||
+      m.latestAdjEbitda !== undefined ||
+      m.latestFcf !== undefined ||
+      m.latestNetLeverage !== undefined
+    ) {
+      addCard("Adj EBITDA, FCF Conversion & Net Leverage", cardStatus(levChecks), [
+        `Adj EBITDA / Margin: ${m.latestAdjEbitda !== undefined ? formatPkgMoney(m.latestAdjEbitda, ebCcy) : "—"} / ${m.latestAdjEbitdaMarginPct !== undefined ? `${(m.latestAdjEbitdaMarginPct * 100).toFixed(1)}%` : "—"}`,
+        `FCF / Net Lev: ${m.latestFcf !== undefined ? formatPkgMoney(m.latestFcf, fcfCcy) : "—"} / ${m.latestNetLeverage !== undefined ? `${m.latestNetLeverage.toFixed(2)}x` : "—"}`,
+      ]);
+    }
+  }
+
+  if (tbody) {
+    clearChildren(tbody);
+    for (const c of report.checks) {
+      const tr = document.createElement("tr");
+      tr.appendChild(el("td", "mono-sm", c.id));
+      const checkTd = document.createElement("td");
+      checkTd.appendChild(el("div", "finding-title", c.label));
+      checkTd.appendChild(el("div", "mono-sm", c.detail));
+      tr.appendChild(checkTd);
+      tr.appendChild(el("td", "mono-sm", fmtVal(c.expected, c.unit, c.currency)));
+      tr.appendChild(el("td", "mono-sm", fmtVal(c.actual, c.unit, c.currency)));
+      const refTd = el("td", "mono-sm");
+      if (c.refs.length === 0) {
+        refTd.textContent = "—";
+      } else {
+        for (const r of c.refs) {
+          const btn = el("button", "cell-jump-btn mono-sm", `${r.sheet}!${r.address}`);
+          btn.type = "button";
+          btn.addEventListener("click", () => {
+            jumpToWorkbookCell(r.sheet, r.address);
+          });
+          refTd.appendChild(btn);
+        }
+      }
+      tr.appendChild(refTd);
+      const pillTd = document.createElement("td");
+      const sevCls =
+        c.status === "FAIL" ? "sev-pill sev-pill-RED" : c.status === "WARNING" ? "sev-pill sev-pill-AMBER" : "sev-pill sev-pill-GREEN";
+      pillTd.appendChild(el("span", sevCls, c.status));
+      tr.appendChild(pillTd);
+      tbody.appendChild(tr);
+    }
+  }
+}
+
+let pkgCopyTimer: ReturnType<typeof setTimeout> | null = null;
+let pkgCopyGen = 0;
+
+function wirePackagingPanelEvents(): void {
+  const openBtn = document.getElementById("open-packaging-btn");
+  const closeBtn = document.getElementById("close-packaging-btn");
+  const panel = document.getElementById("packaging-panel");
+  const exportXlsxBtn = document.getElementById("packaging-export-xlsx-btn");
+  const copyMdBtn = document.getElementById("packaging-copy-md-btn");
+
+  const closePkgPanel = () => {
+    pkgCopyGen++;
+    panel?.classList.add("hidden");
+    openBtn?.setAttribute("aria-expanded", "false");
+    if (pkgCopyTimer) {
+      clearTimeout(pkgCopyTimer);
+      pkgCopyTimer = null;
+      if (copyMdBtn) copyMdBtn.textContent = "Copy Packaging Memo";
+    }
+  };
+  openBtn?.addEventListener("click", () => {
+    if (!panel || (!state.pdfModel && !state.xlsxModel)) return;
+    if (!panel.classList.contains("hidden")) {
+      closePkgPanel();
+      return;
+    }
+    panel.classList.remove("hidden");
+    openBtn.setAttribute("aria-expanded", "true");
+    recomputeAndRenderPackagingPanel();
+    panel.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  });
+  closeBtn?.addEventListener("click", closePkgPanel);
+  exportXlsxBtn?.addEventListener("click", () => {
+    if (!state.packagingReport) recomputeAndRenderPackagingPanel();
+    if (!state.packagingReport || state.packagingReport.overallStatus === "INCOMPLETE") return;
+    try {
+      const bytes = exportPackagingContainersAuditXlsx(state.packagingReport, state.engagement);
+      const base = state.packagingReport.sourceName.replace(/[^A-Za-z0-9._-]+/g, "_").slice(0, 48);
+      triggerDownload(
+        bytes,
+        `Crossfoot_Packaging_${base}.xlsx`,
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      );
+    } catch (err) {
+      showErrorBanner(`Packaging .xlsx export failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  });
+  copyMdBtn?.addEventListener("click", async () => {
+    if (!state.packagingReport) recomputeAndRenderPackagingPanel();
+    if (!state.packagingReport || state.packagingReport.overallStatus === "INCOMPLETE") return;
+    const gen = ++pkgCopyGen;
+    const md = buildPackagingContainersAuditMemoMarkdown(state.packagingReport, state.engagement)
+      .replace(/\r\n?/g, "\n")
+      .replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, "?");
+    try {
+      await navigator.clipboard.writeText(md);
+      if (gen !== pkgCopyGen || panel?.classList.contains("hidden")) return;
+      copyMdBtn.textContent = "Copied Memo ✓";
+      if (pkgCopyTimer) clearTimeout(pkgCopyTimer);
+      pkgCopyTimer = setTimeout(() => {
+        if (gen !== pkgCopyGen) return;
+        copyMdBtn.textContent = "Copy Packaging Memo";
+        pkgCopyTimer = null;
+      }, 2000);
+    } catch {
+      if (gen === pkgCopyGen) {
+        showErrorBanner("Clipboard write blocked by browser — download Packaging .xlsx instead.");
       }
     }
   });

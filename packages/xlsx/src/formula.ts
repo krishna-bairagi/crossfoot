@@ -15,6 +15,8 @@ import type { XlsxStructuralFindingKind, XlsxWorkbookModel } from "@crossfoot/co
 
 export interface CellCoord {
   sheet?: string;
+  /** RT83-13: Optional end sheet for 3D sheet-span references (`Sheet1:Sheet3!A1`). */
+  sheetEnd?: string;
   col: number; // 1-indexed
   row: number; // 1-indexed
   colAbs: boolean;
@@ -41,18 +43,29 @@ export function indexToColLetter(col: number): string {
   return out;
 }
 
-// RT12-02: Allow Excel-escaped doubled apostrophes (`''`) inside quoted sheet names (`'O''Brien'!A1`)!
-const A1_RE = /^(?:(?:'((?:[^']|'')+)'|([A-Za-z0-9_.\u00A0&\- ]+))!)?(\$?)([A-Za-z]{1,3})(\$?)(\d+)$/;
+// RT12-02 + RT83-13: Allow Excel-escaped doubled apostrophes (`''`) inside quoted sheet names (`'O''Brien'!A1`) and 3D sheet spans (`Sheet1:Sheet3!A1`)!
+const A1_RE = /^(?:(?:'((?:[^']|'')+)'|([A-Za-z0-9_.\u00A0&\- :]+))!)?(\$?)([A-Za-z]{1,3})(\$?)(\d+)$/;
 
 export function parseCellRef(raw: string): CellCoord | null {
   const m = A1_RE.exec(raw.trim());
   if (!m) return null;
-  const sheet = m[1] ? m[1].replace(/''/g, "'") : m[2];
+  const rawSheet = m[1] ? m[1].replace(/''/g, "'") : m[2];
+  let sheet = rawSheet;
+  let sheetEnd: string | undefined;
+  if (rawSheet && rawSheet.includes(":")) {
+    const colonIdx = rawSheet.indexOf(":");
+    const left = rawSheet.slice(0, colonIdx).trim();
+    const right = rawSheet.slice(colonIdx + 1).trim();
+    if (!left || !right || right.includes(":")) return null;
+    sheet = left;
+    sheetEnd = right;
+  }
   const col = colLetterToIndex(m[4]!);
   const row = Number.parseInt(m[6]!, 10);
   if (col < 1 || col > 16384 || row < 1 || row > 1048576) return null;
   return {
     sheet,
+    ...(sheetEnd ? { sheetEnd } : {}),
     col,
     row,
     colAbs: m[3] === "$",
@@ -363,8 +376,8 @@ function tokenizeFormula(src: string): { tokens: Token[]; unsupportedReason?: st
       i++;
       continue;
     }
-    // RT-16: Support unquoted sheet names with `&` or `-` (e.g. `P&L!B2`, `FY-25!C4`)!
-    const refSheetMatch = /^([A-Za-z0-9_.&-]+!\$?[A-Za-z]{1,3}\$?\d+)/.exec(s.slice(i));
+    // RT-16 + RT83-13: Support unquoted sheet names with `&`/`-` AND 3D sheet spans (`Data:S3!A1`)!
+    const refSheetMatch = /^([A-Za-z0-9_.&-]+(?::[A-Za-z0-9_.&-]+)?!\$?[A-Za-z]{1,3}\$?\d+)/.exec(s.slice(i));
     if (refSheetMatch) {
       tokens.push({ kind: "REF", value: refSheetMatch[1]! });
       i += refSheetMatch[1]!.length;
@@ -746,6 +759,9 @@ function collectRangeCells(
 ): { status: "OK" | "UNSUPPORTED" | "ERROR"; values: EvalScalar[]; errorCode?: string; reason?: string } {
   const refNode = resolveAstToRefNode(node, ctx);
   if (refNode?.kind === "range") {
+    if (refNode.start.sheetEnd || refNode.end.sheetEnd) {
+      return { status: "UNSUPPORTED", values: [], reason: "3D sheet range reference is not modeled." };
+    }
     const sheet = refNode.start.sheet ?? ctx.currentSheet;
     const c1 = Math.min(refNode.start.col, refNode.end.col);
     const c2 = Math.max(refNode.start.col, refNode.end.col);
@@ -767,6 +783,9 @@ function collectRangeCells(
     return { status: "OK", values };
   }
   if (refNode?.kind === "ref") {
+    if (refNode.ref.sheetEnd) {
+      return { status: "UNSUPPORTED", values: [], reason: "3D sheet range reference is not modeled." };
+    }
     const sheet = refNode.ref.sheet ?? ctx.currentSheet;
     if (opts?.skipHiddenRows && ctx.isRowHidden?.(sheet, refNode.ref.row)) return { status: "OK", values: [] };
     if (opts?.skipNestedSubtotals && ctx.isCellFormulaSubtotal?.(sheet, refNode.ref.col, refNode.ref.row)) {
@@ -817,6 +836,9 @@ function getRangeMatrix(
     }
     if (s.matrix) return { status: "OK", matrix: s.matrix, matrixErrors: s.matrixErrors };
     return { status: "OK", matrix: [[s.value ?? null]] };
+  }
+  if ((refNode.kind === "ref" && refNode.ref.sheetEnd) || (refNode.kind === "range" && (refNode.start.sheetEnd || refNode.end.sheetEnd))) {
+    return { status: "UNSUPPORTED", matrix: [], reason: "3D sheet range reference is not modeled." };
   }
   if (refNode.kind === "ref") {
     const res = ctx.getCellValue(refNode.ref.sheet ?? ctx.currentSheet, refNode.ref.col, refNode.ref.row);
@@ -881,6 +903,9 @@ export function evaluateAst(node: ExprNode, ctx: EvalContext): EvalResult {
     case "blank_cell":
       return { status: "OK", value: null };
     case "ref":
+      if (node.ref.sheetEnd) {
+        return { status: "UNSUPPORTED", reason: "3D sheet range reference is not modeled." };
+      }
       return ctx.getCellValue(node.ref.sheet ?? ctx.currentSheet, node.ref.col, node.ref.row);
     case "name": {
       const rawName = node.name.replace(/^_xlpm\./i, "");
@@ -1112,6 +1137,7 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     "LEGACY.CHAR", "LEGACY.T", "LEGACY.N", "LEGACY.TYPE", "LEGACY.ISBLANK", "LEGACY.ISERR", "LEGACY.ISERROR", "LEGACY.ISLOGICAL", "LEGACY.ISNA", "LEGACY.ISNONTEXT",
     "ISNUMBER", "ISTEXT", "NOT", "LEGACY.ISNUMBER", "LEGACY.ISTEXT", "LEGACY.NOT",
     "UNICHAR", "LEGACY.UNICHAR", "ISFORMULA", "LEGACY.ISFORMULA",
+    "UNICODE", "LEGACY.UNICODE",
   ]);
   // RT36-04 + RT37-15 + RT42-14 + v5.4.0: Full multi-arg elementwise broadcast inside ARRAYFORMULA!
   const ELEMENTWISE_MULTIARG_FNS = new Set([
@@ -9295,8 +9321,10 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       }
       return { status: "OK", value: String.fromCodePoint(cp) };
     }
-    case "UNICODE": {
+    case "UNICODE":
+    case "LEGACY.UNICODE": {
       if (args.length !== 1) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (fn === "LEGACY.UNICODE" && args[0]!.kind === "empty_arg") return { status: "ERROR", errorCode: "#VALUE!" };
       const r0 = evaluateAst(args[0]!, ctx);
       if (r0.status !== "OK") return r0;
       const s = toExcelText(r0.value);
@@ -9304,8 +9332,10 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       const cp = s.codePointAt(0);
       return cp !== undefined ? { status: "OK", value: cp } : { status: "ERROR", errorCode: "#VALUE!" };
     }
-    case "NUMBERVALUE": {
+    case "NUMBERVALUE":
+    case "LEGACY.NUMBERVALUE": {
       if (args.length < 1 || args.length > 3) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (fn === "LEGACY.NUMBERVALUE" && args.some((a) => a.kind === "empty_arg")) return { status: "ERROR", errorCode: "#VALUE!" };
       const r0 = evaluateAst(args[0]!, ctx);
       if (r0.status !== "OK") return r0;
       if (typeof r0.value === "boolean") return { status: "ERROR", errorCode: "#VALUE!" };
@@ -9350,6 +9380,17 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       const intPartRaw = firstDec === -1 ? txt : txt.slice(0, firstDec);
       const fracPartRaw = firstDec === -1 ? "" : txt.slice(firstDec + 1);
       if (grpSep && fracPartRaw.includes(grpSep)) return { status: "ERROR", errorCode: "#VALUE!" };
+      // RT83-13: Reject invalid repeated, leading, or trailing group separators (e.g. "1,,000", ",100", "100,")!
+      if (grpSep && intPartRaw.includes(grpSep)) {
+        const unsignedInt = intPartRaw.replace(/^[+-]/, "");
+        if (
+          unsignedInt.startsWith(grpSep) ||
+          unsignedInt.endsWith(grpSep) ||
+          unsignedInt.includes(grpSep + grpSep)
+        ) {
+          return { status: "ERROR", errorCode: "#VALUE!" };
+        }
+      }
       const cleanInt = grpSep ? intPartRaw.split(grpSep).join("") : intPartRaw;
       const canonical = firstDec === -1 ? cleanInt : `${cleanInt}.${fracPartRaw}`;
       if (!/^[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?$/.test(canonical)) {
@@ -9361,10 +9402,13 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       return Number.isFinite(parsed) ? { status: "OK", value: parsed } : { status: "ERROR", errorCode: "#VALUE!" };
     }
     case "FIXED":
+    case "LEGACY.FIXED":
     case "DOLLAR":
     case "USDOLLAR": {
-      const maxArgs = fn === "FIXED" ? 3 : 2;
+      const isFixedFn = fn === "FIXED" || fn === "LEGACY.FIXED";
+      const maxArgs = isFixedFn ? 3 : 2;
       if (args.length < 1 || args.length > maxArgs) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (fn === "LEGACY.FIXED" && args.some((a) => a.kind === "empty_arg")) return { status: "ERROR", errorCode: "#VALUE!" };
       const r0 = evaluateAst(args[0]!, ctx);
       if (r0.status !== "OK") return r0;
       const num = toArithNum(r0.value);
@@ -9381,7 +9425,7 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
         return { status: "ERROR", errorCode: "#VALUE!" };
       }
       let noCommas = false;
-      if (fn === "FIXED" && args[2] && args[2].kind !== "empty_arg") {
+      if (isFixedFn && args[2] && args[2].kind !== "empty_arg") {
         const r2 = evaluateAst(args[2], ctx);
         if (r2.status !== "OK") return r2;
         if (typeof r2.value === "boolean") noCommas = r2.value;
@@ -9399,7 +9443,7 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       const [intPart, fracPart] = formatDecimalFixedNoSci(absRounded, fracDigits);
       const intFmt = noCommas ? intPart : intPart.replace(/\B(?=(\d{3})+(?!\d))/g, ",");
       const body = fracDigits > 0 ? `${intFmt}.${fracPart}` : intFmt;
-      if (fn === "FIXED") {
+      if (isFixedFn) {
         return { status: "OK", value: isNeg && absRounded !== 0 ? `-${body}` : body };
       }
       return { status: "OK", value: isNeg && absRounded !== 0 ? `($${body})` : `$${body}` };
@@ -9515,18 +9559,27 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       const code = errMap[(r0.errorCode ?? "").toUpperCase()];
       return code !== undefined ? { status: "OK", value: code } : { status: "ERROR", errorCode: "#N/A" };
     }
-    case "SHEET": {
+    case "SHEET":
+    case "LEGACY.SHEET": {
       if (args.length > 1) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (fn === "LEGACY.SHEET" && args.length === 1 && args[0]!.kind === "empty_arg") return { status: "ERROR", errorCode: "#VALUE!" };
       if (args.length === 0 || args[0]!.kind === "empty_arg") {
         const idx = ctx.getSheetIndex?.(ctx.currentSheet);
         return { status: "OK", value: idx ?? 1 };
       }
-      // RT18-07: Resolve defined names cleanly in `SHEET` before evaluating as sheet-name string!
+      // RT18-07 + RT83-13: Resolve defined names & 3D sheet spans cleanly in `SHEET`!
       const refNode = resolveAstToRefNode(args[0]!, ctx);
       if (refNode) {
         const sh = (refNode.kind === "ref" ? refNode.ref.sheet : refNode.start.sheet) ?? ctx.currentSheet;
+        const shEnd = refNode.kind === "ref" ? refNode.ref.sheetEnd : (refNode.start.sheetEnd ?? refNode.end.sheetEnd);
         const idx = ctx.getSheetIndex?.(sh);
-        return idx !== undefined ? { status: "OK", value: idx } : { status: "ERROR", errorCode: "#REF!" };
+        if (idx === undefined) return { status: "ERROR", errorCode: "#REF!" };
+        if (shEnd) {
+          const idxEnd = ctx.getSheetIndex?.(shEnd);
+          if (idxEnd === undefined) return { status: "ERROR", errorCode: "#REF!" };
+          return { status: "OK", value: Math.min(idx, idxEnd) };
+        }
+        return { status: "OK", value: idx };
       }
       const r0 = evaluateAst(args[0]!, ctx);
       if (r0.status !== "OK") return r0;
@@ -9535,17 +9588,26 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       const idx = ctx.getSheetIndex?.(shName);
       return idx !== undefined ? { status: "OK", value: idx } : { status: "ERROR", errorCode: "#N/A" };
     }
-    case "SHEETS": {
+    case "SHEETS":
+    case "LEGACY.SHEETS": {
       if (args.length > 1) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (fn === "LEGACY.SHEETS" && args.length === 1 && args[0]!.kind === "empty_arg") return { status: "ERROR", errorCode: "#VALUE!" };
       if (args.length === 0 || args[0]!.kind === "empty_arg") {
         return { status: "OK", value: ctx.getSheetCount?.() ?? 1 };
       }
-      // RT18-07: Resolve defined names cleanly in `SHEETS`!
+      // RT18-07 + RT83-13: Resolve defined names & 3D sheet spans cleanly in `SHEETS`!
       const refNode = resolveAstToRefNode(args[0]!, ctx);
       if (refNode) {
         const sh = (refNode.kind === "ref" ? refNode.ref.sheet : refNode.start.sheet) ?? ctx.currentSheet;
-        if (ctx.getSheetIndex && ctx.getSheetIndex(sh) === undefined) {
+        const shEnd = refNode.kind === "ref" ? refNode.ref.sheetEnd : (refNode.start.sheetEnd ?? refNode.end.sheetEnd);
+        const idx = ctx.getSheetIndex?.(sh);
+        if (ctx.getSheetIndex && idx === undefined) {
           return { status: "ERROR", errorCode: "#REF!" };
+        }
+        if (shEnd) {
+          const idxEnd = ctx.getSheetIndex?.(shEnd);
+          if (idx === undefined || idxEnd === undefined) return { status: "ERROR", errorCode: "#REF!" };
+          return { status: "OK", value: Math.abs(idxEnd - idx) + 1 };
         }
         return { status: "OK", value: 1 };
       }
@@ -11098,8 +11160,10 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       }
       return { status: "OK", value: out };
     }
-    case "HYPERLINK": {
+    case "HYPERLINK":
+    case "LEGACY.HYPERLINK": {
       if (args.length < 1 || args.length > 2) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (fn === "LEGACY.HYPERLINK" && args.some((a) => a.kind === "empty_arg")) return { status: "ERROR", errorCode: "#VALUE!" };
       const linkR = evaluateAst(args[0]!, ctx);
       if (linkR.status !== "OK") return linkR;
       if (args.length === 2) {
@@ -11779,8 +11843,10 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       return { status: "OK", value: 1, matrix: out };
     }
     case "LINEST":
+    case "LEGACY.LINEST":
     case "LOGEST": {
       if (args.length < 1 || args.length > 4) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (fn === "LEGACY.LINEST" && args.some((a) => a.kind === "empty_arg")) return { status: "ERROR", errorCode: "#VALUE!" };
       const yMat = getRangeMatrix(args[0]!, ctx);
       if (yMat.status !== "OK") return yMat;
       const ys: number[] = [];
@@ -11869,8 +11935,12 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       return { status: "OK", value: outSlope, matrix: grid, matrixErrors };
     }
     case "TREND":
-    case "GROWTH": {
+    case "LEGACY.TREND":
+    case "GROWTH":
+    case "LEGACY.GROWTH": {
+      const isGrowthFn = fn === "GROWTH" || fn === "LEGACY.GROWTH";
       if (args.length < 1 || args.length > 4) return { status: "ERROR", errorCode: "#VALUE!" };
+      if ((fn === "LEGACY.TREND" || fn === "LEGACY.GROWTH") && args.some((a) => a.kind === "empty_arg")) return { status: "ERROR", errorCode: "#VALUE!" };
       const yMat = getRangeMatrix(args[0]!, ctx);
       if (yMat.status !== "OK") return yMat;
       const yRows = yMat.matrix.length;
@@ -11879,8 +11949,8 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       for (const row of yMat.matrix) {
         for (const v of row) {
           if (typeof v !== "number" || !Number.isFinite(v)) return { status: "ERROR", errorCode: "#VALUE!" };
-          if (fn === "GROWTH" && v <= 0) return { status: "ERROR", errorCode: "#NUM!" };
-          ys.push(fn === "GROWTH" ? Math.log(v) : v);
+          if (isGrowthFn && v <= 0) return { status: "ERROR", errorCode: "#NUM!" };
+          ys.push(isGrowthFn ? Math.log(v) : v);
         }
       }
       if (ys.length < 1) return { status: "ERROR", errorCode: "#VALUE!" };
@@ -11946,7 +12016,7 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
         const rOut: EvalScalar[] = [];
         for (const x of row) {
           const lin = reg.slope * x + reg.intercept;
-          const pred = fn === "GROWTH" ? Math.exp(lin) : lin;
+          const pred = isGrowthFn ? Math.exp(lin) : lin;
           if (!Number.isFinite(pred)) return { status: "ERROR", errorCode: "#NUM!" };
           rOut.push(pred);
         }
@@ -11954,8 +12024,10 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       }
       return { status: "OK", value: out[0]![0]!, matrix: out };
     }
-    case "FREQUENCY": {
+    case "FREQUENCY":
+    case "LEGACY.FREQUENCY": {
       if (args.length !== 2) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (fn === "LEGACY.FREQUENCY" && args.some((a) => a.kind === "empty_arg")) return { status: "ERROR", errorCode: "#VALUE!" };
       const dataCells = collectRangeCells(args[0]!, ctx);
       if (dataCells.status !== "OK") return dataCells;
       const binCells = collectRangeCells(args[1]!, ctx);
@@ -16598,20 +16670,37 @@ interface OlsRegressionResult {
 function computeSimpleOlsRegression(xs: number[], ys: number[], useConst: boolean): OlsRegressionResult | null {
   const n = xs.length;
   if (n < 1 || ys.length !== n) return null;
-  let slope: number;
-  let intercept: number;
-  let ssReg: number;
-  let ssResid: number;
-  let seSlope: number;
-  let seIntercept: number;
+  // RT83-13: Scale extreme magnitudes (>1e100 or <1e-100) to prevent sxx/syy overflow to Infinity while keeping exact direct math for normal magnitudes!
+  let maxAbsX = 0;
+  let maxAbsY = 0;
+  for (let i = 0; i < n; i++) {
+    const ax = Math.abs(xs[i]!);
+    const ay = Math.abs(ys[i]!);
+    if (ax > maxAbsX) maxAbsX = ax;
+    if (ay > maxAbsY) maxAbsY = ay;
+  }
+  const sxScale = maxAbsX > 1e100 || (maxAbsX > 0 && maxAbsX < 1e-100) ? maxAbsX : 1;
+  const syScale = maxAbsY > 1e100 || (maxAbsY > 0 && maxAbsY < 1e-100) ? maxAbsY : 1;
+  const scaledXs = sxScale === 1 ? xs : xs.map((x) => x / sxScale);
+  const scaledYs = syScale === 1 ? ys : ys.map((y) => y / syScale);
+  const slopeFactor = syScale / sxScale;
+
+  let slopeScaled: number;
+  let interceptScaled: number;
+  let ssRegScaled: number;
+  let ssResidScaled: number;
+  let seSlopeScaled: number;
+  let seInterceptScaled: number;
+  let seYScaled: number;
   let df: number;
+  let syyScaled: number;
 
   if (useConst) {
     let sx = 0;
     let sy = 0;
     for (let i = 0; i < n; i++) {
-      sx += xs[i]!;
-      sy += ys[i]!;
+      sx += scaledXs[i]!;
+      sy += scaledYs[i]!;
     }
     const mx = sx / n;
     const my = sy / n;
@@ -16619,53 +16708,65 @@ function computeSimpleOlsRegression(xs: number[], ys: number[], useConst: boolea
     let sxy = 0;
     let syy = 0;
     for (let i = 0; i < n; i++) {
-      const dx = xs[i]! - mx;
-      const dy = ys[i]! - my;
+      const dx = scaledXs[i]! - mx;
+      const dy = scaledYs[i]! - my;
       sxx += dx * dx;
       sxy += dx * dy;
       syy += dy * dy;
     }
-    if (sxx === 0) return null;
-    slope = sxy / sxx;
-    intercept = my - slope * mx;
-    ssResid = 0;
+    if (sxx === 0 || !Number.isFinite(sxx)) return null;
+    slopeScaled = sxy / sxx;
+    interceptScaled = my - slopeScaled * mx;
+    let ssResid = 0;
     for (let i = 0; i < n; i++) {
-      const err = ys[i]! - (slope * xs[i]! + intercept);
+      const err = scaledYs[i]! - (slopeScaled * scaledXs[i]! + interceptScaled);
       ssResid += err * err;
     }
-    ssReg = Math.max(0, syy - ssResid);
+    // RT83-13: Clamp tiny IEEE-754 floating-point noise on exact collinear lines to 0 so F-stat cleanly emits #NUM!
+    if (ssResid <= 1e-24 * Math.max(1, syy)) ssResid = 0;
+    ssResidScaled = ssResid;
+    syyScaled = syy;
+    ssRegScaled = Math.max(0, syy - ssResid);
     df = Math.max(0, n - 2);
-    const seY = df > 0 ? Math.sqrt(ssResid / df) : 0;
-    seSlope = df > 0 ? seY / Math.sqrt(sxx) : 0;
-    seIntercept = df > 0 ? seY * Math.sqrt(1 / n + (mx * mx) / sxx) : 0;
-    const r2 = syy === 0 ? 1 : ssReg / syy;
-    const fStat = df > 0 && ssResid > 0 ? ssReg / (ssResid / df) : 0;
-    return { slope, intercept, seSlope, seIntercept, r2, seY, fStat, df, ssReg, ssResid };
+    seYScaled = df > 0 ? Math.sqrt(ssResid / df) : 0;
+    seSlopeScaled = df > 0 ? seYScaled / Math.sqrt(sxx) : 0;
+    seInterceptScaled = df > 0 ? seYScaled * Math.sqrt(1 / n + (mx * mx) / sxx) : 0;
+  } else {
+    let sxx = 0;
+    let sxy = 0;
+    let syy = 0;
+    for (let i = 0; i < n; i++) {
+      sxx += scaledXs[i]! * scaledXs[i]!;
+      sxy += scaledXs[i]! * scaledYs[i]!;
+      syy += scaledYs[i]! * scaledYs[i]!;
+    }
+    if (sxx === 0 || !Number.isFinite(sxx)) return null;
+    slopeScaled = sxy / sxx;
+    interceptScaled = 0;
+    let ssResid = 0;
+    for (let i = 0; i < n; i++) {
+      const err = scaledYs[i]! - slopeScaled * scaledXs[i]!;
+      ssResid += err * err;
+    }
+    if (ssResid <= 1e-24 * Math.max(1, syy)) ssResid = 0;
+    ssResidScaled = ssResid;
+    syyScaled = syy;
+    ssRegScaled = Math.max(0, syy - ssResid);
+    df = Math.max(0, n - 1);
+    seYScaled = df > 0 ? Math.sqrt(ssResid / df) : 0;
+    seSlopeScaled = df > 0 ? seYScaled / Math.sqrt(sxx) : 0;
+    seInterceptScaled = 0;
   }
 
-  let sxx = 0;
-  let sxy = 0;
-  let syy = 0;
-  for (let i = 0; i < n; i++) {
-    sxx += xs[i]! * xs[i]!;
-    sxy += xs[i]! * ys[i]!;
-    syy += ys[i]! * ys[i]!;
-  }
-  if (sxx === 0) return null;
-  slope = sxy / sxx;
-  intercept = 0;
-  ssResid = 0;
-  for (let i = 0; i < n; i++) {
-    const err = ys[i]! - slope * xs[i]!;
-    ssResid += err * err;
-  }
-  ssReg = Math.max(0, syy - ssResid);
-  df = Math.max(0, n - 1);
-  const seY = df > 0 ? Math.sqrt(ssResid / df) : 0;
-  seSlope = df > 0 ? seY / Math.sqrt(sxx) : 0;
-  seIntercept = 0;
-  const r2 = syy === 0 ? 1 : ssReg / syy;
-  const fStat = df > 0 && ssResid > 0 ? ssReg / (ssResid / df) : 0;
+  const slope = slopeScaled * slopeFactor;
+  const intercept = interceptScaled * syScale;
+  const seSlope = seSlopeScaled * slopeFactor;
+  const seIntercept = seInterceptScaled * syScale;
+  const seY = seYScaled * syScale;
+  const ssReg = ssRegScaled * syScale * syScale;
+  const ssResid = ssResidScaled * syScale * syScale;
+  const r2 = syyScaled === 0 ? 1 : ssRegScaled / syyScaled;
+  const fStat = df > 0 && ssResidScaled > 0 ? ssRegScaled / (ssResidScaled / df) : 0;
   return { slope, intercept, seSlope, seIntercept, r2, seY, fStat, df, ssReg, ssResid };
 }
 

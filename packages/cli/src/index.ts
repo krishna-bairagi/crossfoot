@@ -96,6 +96,7 @@ import {
   buildCleanEnergyAuditMemoMarkdown,
   buildLifeSciencesCroAuditMemoMarkdown,
   buildEquipmentLessorAuditMemoMarkdown,
+  buildPackagingContainersAuditMemoMarkdown,
   buildSaasAuditMemoMarkdown,
   buildSignOffLedgerCsv,
   buildValuationMemoMarkdown,
@@ -178,6 +179,7 @@ import {
   runCleanEnergyAudit,
   runLifeSciencesCroAudit,
   runEquipmentLessorAudit,
+  runPackagingContainersAudit,
   runSaasCohortAudit,
   runThreeStatementModelAudit,
   runValuationAudit,
@@ -260,6 +262,7 @@ import {
   exportCleanEnergyAuditXlsx,
   exportLifeSciencesCroAuditXlsx,
   exportEquipmentLessorAuditXlsx,
+  exportPackagingContainersAuditXlsx,
   exportSaasCohortAuditXlsx,
   exportSensitivityXlsx,
   exportSurgicalAuditedXlsx,
@@ -762,6 +765,10 @@ Usage:
   crossfoot lessor <model.xlsx|csv|tsv>
     [--materiality <$>] [--currency <ISO>] [--client <name>] [--period <label>] [--prepared-by <init>] [--reviewer <init>]
     [--out-xlsx <lessor.xlsx>] [--out-memo <lessor.md>] [--json] [--fail-on-red]
+
+  crossfoot packaging <model.xlsx|csv|tsv>
+    [--materiality <$>] [--currency <ISO>] [--client <name>] [--period <label>] [--prepared-by <init>] [--reviewer <init>]
+    [--out-xlsx <packaging.xlsx>] [--out-memo <packaging.md>] [--json] [--fail-on-red]
 
   crossfoot diligence <filing.pdf|ixbrl.htm|model.xlsx|csv> [companion.xlsx|pdf]
     [--period <label>] [--prior-period <label>] [--current-period <label>] [--materiality <$>]
@@ -9387,6 +9394,135 @@ export async function runCli(argv: string[]): Promise<number> {
       console.log(safeMd);
     }
     return flags.get("fail-on-red") && (lsrReport.failCount > 0 || lsrReport.overallStatus === "INCOMPLETE") ? 2 : 0;
+  }
+
+  if (cmd === "packaging") {
+    const ALLOWED_PKG_FLAGS = new Set([
+      "materiality",
+      "currency",
+      "client",
+      "period",
+      "prepared-by",
+      "reviewer",
+      "out-xlsx",
+      "out-memo",
+      "json",
+      "fail-on-red",
+    ]);
+    for (const fk of flags.keys()) {
+      if (!ALLOWED_PKG_FLAGS.has(fk)) {
+        const safeFk = fk.replace(/[\x00-\x1f\x7f-\x9f]/g, "?");
+        console.error(`Unsupported flag '--${safeFk}' for 'crossfoot packaging'.`);
+        return 1;
+      }
+    }
+    const targetPath = positionals[0];
+    if (!targetPath || positionals.length > 1) {
+      console.error(
+        "Usage: crossfoot packaging <model.xlsx|csv|tsv> [--materiality <$>] [--currency <ISO>] [--client <name>] [--period <label>] [--prepared-by <init>] [--reviewer <init>] [--out-xlsx <path>] [--out-memo <path>] [--json] [--fail-on-red]",
+      );
+      return 1;
+    }
+    let pkgMat: number | undefined;
+    if (flags.has("materiality")) {
+      const mRaw = String(flags.get("materiality") ?? "").trim();
+      const parsedM = Number(mRaw);
+      if (
+        !mRaw ||
+        !/^(?:\d+(?:\.\d+)?|\.\d+)(?:e[+-]?\d+)?$/i.test(mRaw) ||
+        !Number.isFinite(parsedM) ||
+        parsedM < 0 ||
+        parsedM > 1e12
+      ) {
+        console.error(`Error: --materiality must be a finite number in [0, 1e12] (got "${mRaw.replace(/[\x00-\x1f\x7f-\x9f]/g, "?")}").`);
+        return 1;
+      }
+      pkgMat = parsedM;
+    }
+    let pkgCurrency: string | undefined;
+    if (flags.has("currency")) {
+      const cRaw = String(flags.get("currency") ?? "").trim().toUpperCase();
+      if (!/^[A-Z]{3}$/.test(cRaw)) {
+        const safeC = cRaw.replace(/[\x00-\x1f\x7f-\x9f]/g, "?");
+        console.error(`Error: --currency must be a 3-letter ISO currency code (got "${safeC}").`);
+        return 1;
+      }
+      pkgCurrency = cRaw;
+    }
+    for (const sf of ["client", "period", "prepared-by", "reviewer"] as const) {
+      if (flags.has(sf) && (typeof flags.get(sf) !== "string" || !String(flags.get(sf)).trim())) {
+        console.error(`Error: --${sf} requires a non-empty value.`);
+        return 1;
+      }
+    }
+    const outXlsx = flags.get("out-xlsx");
+    const outMemo = flags.get("out-memo");
+    if (flags.has("out-xlsx") && (typeof outXlsx !== "string" || !outXlsx.trim())) {
+      console.error("Error: --out-xlsx requires a file path.");
+      return 1;
+    }
+    if (flags.has("out-memo") && (typeof outMemo !== "string" || !outMemo.trim())) {
+      console.error("Error: --out-memo requires a file path.");
+      return 1;
+    }
+    if (typeof outXlsx === "string") assertNotOverwritingInputs(outXlsx, [targetPath]);
+    if (typeof outMemo === "string") assertNotOverwritingInputs(outMemo, [targetPath]);
+    const pkgCol = findOutputPathCollision([
+      ["out-xlsx", outXlsx],
+      ["out-memo", outMemo],
+    ]);
+    if (pkgCol) {
+      console.error(`Error: ${pkgCol}`);
+      return 1;
+    }
+
+    const lower = targetPath.toLowerCase();
+    let xlsxModel: Awaited<ReturnType<typeof parseXlsxBytes>> | undefined;
+    if (lower.endsWith(".xlsx")) {
+      const b = readBoundedFile(targetPath, MAX_XLSX_BYTES, "Spreadsheet");
+      xlsxModel = await parseXlsxBytes(b, basename(targetPath));
+    } else if (lower.endsWith(".csv") || lower.endsWith(".tsv")) {
+      const b = readBoundedFile(targetPath, MAX_XLSX_BYTES, "CSV");
+      let csvText: string;
+      try {
+        csvText = new TextDecoder("utf-8", { fatal: true }).decode(b);
+      } catch {
+        console.error("Error: CSV/TSV input is not valid UTF-8.");
+        return 1;
+      }
+      xlsxModel = await parseCsvWorkbook(csvText, basename(targetPath));
+    } else {
+      console.error("Error: 'crossfoot packaging' requires an .xlsx, .csv, or .tsv Packaging / Containers workbook.");
+      return 1;
+    }
+
+    const engagement = {
+      clientName: typeof flags.get("client") === "string" ? String(flags.get("client")) : undefined,
+      engagementPeriod: typeof flags.get("period") === "string" ? String(flags.get("period")) : undefined,
+      preparedBy: typeof flags.get("prepared-by") === "string" ? String(flags.get("prepared-by")) : undefined,
+      reviewer: typeof flags.get("reviewer") === "string" ? String(flags.get("reviewer")) : undefined,
+    };
+
+    const pkgReport = runPackagingContainersAudit({ xlsxModel }, { materiality: pkgMat, currency: pkgCurrency });
+    const safeMd = buildPackagingContainersAuditMemoMarkdown(pkgReport, engagement)
+      .replace(/\r\n?/g, "\n")
+      .replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, "?");
+    if (typeof outXlsx === "string") {
+      if (pkgReport.overallStatus === "INCOMPLETE") {
+        console.error("WARNING: Packaging / Containers audit is INCOMPLETE (0 checks); skipping empty --out-xlsx workbook write.");
+      } else {
+        writeFileSync(outXlsx, exportPackagingContainersAuditXlsx(pkgReport, engagement));
+      }
+    }
+    if (typeof outMemo === "string") writeFileSync(outMemo, safeMd, "utf-8");
+
+    if (flags.get("json")) {
+      console.log(JSON.stringify(pkgReport, null, 2).replace(/[\x7f-\x9f]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`));
+    } else {
+      for (const w of pkgReport.warnings) console.error(`WARNING: ${w.replace(/[\x00-\x1f\x7f-\x9f]/g, "?")}`);
+      console.log(safeMd);
+    }
+    return flags.get("fail-on-red") && (pkgReport.failCount > 0 || pkgReport.overallStatus === "INCOMPLETE") ? 2 : 0;
   }
 
   if (cmd === "covenants") {

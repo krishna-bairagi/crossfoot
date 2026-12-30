@@ -1204,6 +1204,17 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
             ["ERRORTYPE_V92_LSR", { formula: "=ERROR.TYPE(NA())" }],
             ["ISFORMULA_V92_LSR", { formula: "=ISFORMULA(B1042)" }],
             ["UNICHAR_V92_LSR", { formula: "=UNICHAR(76)" }],
+            // v9.3.0 (1,060 CANONICAL FNS!! 1,050 -> 1,060/1,060 STRICTLY UNIQUE LIVE CALC ROWS!!): +10 Non-Duplicate Live LibreOffice Calc parity checks backing v9.3.0 LEGACY.* Text, Reference & Regression handlers!
+            ["UNICODE_V93_PKG", { formula: '=UNICODE("Packaging")' }],
+            ["NUMBERVALUE_V93_PKG", { formula: '=NUMBERVALUE("2.500,75",",",".")' }],
+            ["FIXED_V93_PKG", { formula: "=FIXED(1845.678,1,TRUE)" }],
+            ["SHEET_V93_PKG", { formula: '=SHEET("Model")' }],
+            ["SHEETS_V93_PKG", { formula: "=SHEETS(Data!A1:D5)" }],
+            ["HYPERLINK_V93_PKG", { formula: '=HYPERLINK("https://crossfoot.dev","PkgAudit")' }],
+            ["LINEST_V93_PKG", { formula: "=INDEX(LINEST(Data!T1:T4,Data!S1:S4,TRUE,FALSE),1,2)" }],
+            ["TREND_V93_PKG", { formula: "=INDEX(TREND(Data!T1:T4,Data!S1:S4,5,TRUE),1,1)" }],
+            ["GROWTH_V93_PKG", { formula: "=INDEX(GROWTH(Data!T1:T4,Data!S1:S4,4,TRUE),1,1)" }],
+            ["FREQUENCY_V93_PKG", { formula: "=INDEX(FREQUENCY(Data!C2:C5,Data!O2:O4),2,1)" }],
           ],
         },
       ]);
@@ -2366,6 +2377,26 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
         1049: 7, // ERROR.TYPE(NA())
         1050: true, // ISFORMULA(B1042)
         1051: "L", // UNICHAR(76)
+        // v9.3.0 (1,060 CANONICAL FNS — 1,060/1,060 STRICTLY UNIQUE LIVE CALC ROWS!!)
+        1052: 80, // UNICODE("Packaging")
+        1053: 2500.75, // NUMBERVALUE("2.500,75",",",".")
+        1054: "1845.7", // FIXED(1845.678,1,TRUE)
+        1055: 2, // SHEET("Model")
+        1056: 1, // SHEETS(Data!A1:D5)
+        1057: "PkgAudit", // HYPERLINK("https://crossfoot.dev","PkgAudit")
+        1058: 80, // INDEX(LINEST([100,120,140,160],[1,2,3,4],TRUE,FALSE),1,2) -> intercept = 80
+        1059: 180, // INDEX(TREND([100,120,140,160],[1,2,3,4],5,TRUE),1,1) -> 20*5+80 = 180
+        1060: Math.exp(
+          (() => {
+            const xs = [1, 2, 3, 4];
+            const ys = [100, 120, 140, 160].map(Math.log);
+            const mx = 2.5;
+            const my = ys.reduce((a, b) => a + b, 0) / 4;
+            const slope = xs.reduce((s, x, i) => s + (x - mx) * (ys[i]! - my), 0) / xs.reduce((s, x) => s + (x - mx) ** 2, 0);
+            return my - slope * mx + slope * 4;
+          })(),
+        ), // GROWTH([100,120,140,160],[1,2,3,4],4,TRUE)
+        1061: 2, // INDEX(FREQUENCY([1200,850,950,400],[500,1000,2000]),2,1) -> bin (500..1000] has 2 items
       };
 
       const parsedLocal = await parseXlsxBytes(rawBytes, "local.xlsx");
@@ -2421,7 +2452,7 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
         expect(existsSync(loOutPath)).toBe(true);
         const parsedLo = await parseXlsxBytes(new Uint8Array(readFileSync(loOutPath)), "lo_recalc.xlsx");
         const modelSheet = parsedLo.sheets.find((s) => s.name === "Model")!;
-        // Verify EVERY SINGLE ONE of the 1050 oracle rows (B2..B1051) against REAL LibreOffice Calc!!
+        // Verify EVERY SINGLE ONE of the 1060 oracle rows (B2..B1061) against REAL LibreOffice Calc!!
         for (const rowStr of Object.keys(expectedByRow)) {
           const r = Number(rowStr);
           const cell = modelSheet.cells.get(`B${r}`)!;

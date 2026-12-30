@@ -1,11 +1,11 @@
 /**
- * Crossfoot v9.2.0 — 70-Pillar MILESTONE Institutional M&A / QoE & Investment Committee (IC) Deal-Room Diligence Suite! (1,050 CANONICAL EXCEL FUNCTIONS!)
+ * Crossfoot v9.3.0 — 71-Pillar Institutional M&A / QoE & Investment Committee (IC) Deal-Room Diligence Suite! (1,060 CANONICAL EXCEL FUNCTIONS!)
  *
- * Orchestrates ALL 70 deterministic Crossfoot financial verification engines in a single zero-upload pass (weights sum = 100%: 30×2% + 40×1% = 100% EXACT!).
- *  1..30. Core GAAP/IFRS Accounting & Valuation Pillars (2% each × 30 = 60%: Excel AST, 3-Statement, DCF/EV, LBO/Debt, M&A PPA, ASC 842 Leases, ASC 606 RevRec, ASC 740 Tax, ASC 718 SBC, ASC 360 PP&E, ASC 330 Inventory, ASC 326 CECL, ASC 715 Pension, ASC 350-20 Goodwill, ASC 815 Hedges, ASC 280 Segments, ASC 410/450 Provisions, ASC 810 Consolidation, ASC 230 Cash Flow, ASC 505 Equity, ASC 820 Fair Value, ASC 835-30 EIR, ASC 205-20 Disc Ops, ASC 470-20 Convertibles, ASC 835-20 Cap Interest, ASC 350-40 Software Cap, ASC 860 Securitization, ASC 832 Gov Grants, ASC 320 Securities, ASC 842-40 Sale-Leaseback)
- * 31..63. Institutional Vertical & Sector Pillars (1% each × 33 = 33%: 31. Insurance ASC 944, 32. Fund NAV ASC 946, 33. Extractive ASC 932, 34. REIT NAREIT/EPRA, 35. Basel III Bank, 36. DOT Form 41 / IATA Aviation, 37. Telecom/Towers, 38. Retail/Hospitality, 39. Regulated Utilities, 40. Pharma/Biotech, 41. Semiconductor/AI, 42. Auto/EV OEM, 43. Defense/Aero, 44. Shipping/Logistics, 45. Payments/FinTech, 46. Media/AdTech, 47. Healthcare/Hospital, 48. Agri/CPG, 49. Industrial/Equipment Rental, 50. Wealth/Brokerage, 51. Chemicals/Refining, 52. Marketplace/Gig, 53. Sports/Venues, 54. Consulting/Staffing, 55. Waste/Recycling, 56. EdTech/Higher-Ed, 57. Cloud/Cyber/AI, 58. Consumer Lending/BNPL, 59. Data Centers/Digital Infra, 60. Private Credit/BDC, 61. Clean Energy/BESS, 62. Life Sciences/CRO/CDMO, 63. Aviation/Railcar/Container Equipment Lessors)
- * 64..70. Cross-Cutting Financial & Forensic Pillars (1% each × 7 = 7%: ASC 830 FX, SaaS ARR/NDR, Cap Table/ASC 260, Working Capital KPIs, Debt Covenants, Benford Forensics, Multi-Period Variance Bridge)
- * (Total weights = 30×2% + 40×1% = 100% EXACT!)
+ * Orchestrates ALL 71 deterministic Crossfoot financial verification engines in a single zero-upload pass (weights sum = 100%: 29×2% + 42×1% = 100% EXACT!).
+ *  1..29. Core GAAP/IFRS Accounting & Valuation Pillars (2% each × 29 = 58%: Excel AST, 3-Statement, DCF/EV, LBO/Debt, M&A PPA, ASC 842 Leases, ASC 606 RevRec, ASC 740 Tax, ASC 718 SBC, ASC 360 PP&E, ASC 330 Inventory, ASC 326 CECL, ASC 715 Pension, ASC 350-20 Goodwill, ASC 815 Hedges, ASC 280 Segments, ASC 410/450 Provisions, ASC 810 Consolidation, ASC 230 Cash Flow, ASC 505 Equity, ASC 820 Fair Value, ASC 835-30 EIR, ASC 205-20 Disc Ops, ASC 470-20 Convertibles, ASC 835-20 Cap Interest, ASC 350-40 Software Cap, ASC 860 Securitization, ASC 832 Gov Grants, ASC 320 Securities)
+ * 30..64. Institutional Vertical & Sector Pillars (1% each × 35 = 35%: 30. Sale-Leaseback ASC 842-40, 31. Insurance ASC 944, 32. Fund NAV ASC 946, 33. Extractive ASC 932, 34. REIT NAREIT/EPRA, 35. Basel III Bank, 36. DOT Form 41 / IATA Aviation, 37. Telecom/Towers, 38. Retail/Hospitality, 39. Regulated Utilities, 40. Pharma/Biotech, 41. Semiconductor/AI, 42. Auto/EV OEM, 43. Defense/Aero, 44. Shipping/Logistics, 45. Payments/FinTech, 46. Media/AdTech, 47. Healthcare/Hospital, 48. Agri/CPG, 49. Industrial/Equipment Rental, 50. Wealth/Brokerage, 51. Chemicals/Refining, 52. Marketplace/Gig, 53. Sports/Venues, 54. Consulting/Staffing, 55. Waste/Recycling, 56. EdTech/Higher-Ed, 57. Cloud/Cyber/AI, 58. Consumer Lending/BNPL, 59. Data Centers/Digital Infra, 60. Private Credit/BDC, 61. Clean Energy/BESS, 62. Life Sciences/CRO/CDMO, 63. Aviation/Railcar/Container Equipment Lessors, 64. Packaging, Paperboard, Corrugated & Beverage Containers)
+ * 65..71. Cross-Cutting Financial & Forensic Pillars (1% each × 7 = 7%: ASC 830 FX, SaaS ARR/NDR, Cap Table/ASC 260, Working Capital KPIs, Debt Covenants, Benford Forensics, Multi-Period Variance Bridge)
+ * (Total weights = 29×2% + 42×1% = 100% EXACT!)
  *
  * Produces:
  *  - Weighted Composite Institutional Diligence Score (`0..100`, Grade `A+..F`) scoring ONLY applicable pillars
@@ -95,6 +95,7 @@ import { runPrivateCreditBdcAudit, type BdcAuditReport } from "./privateCreditBd
 import { runCleanEnergyAudit, type CleanEnergyAuditReport } from "./cleanEnergyAudit.ts";
 import { runLifeSciencesCroAudit, type LifeSciAuditReport } from "./lifeSciencesCroAudit.ts";
 import { runEquipmentLessorAudit, type LessorAuditReport } from "./equipmentLessorAudit.ts";
+import { runPackagingContainersAudit, type PkgAuditReport } from "./packagingContainersAudit.ts";
 
 export type DiligencePillarId =
   | "EXCEL_AST"
@@ -160,6 +161,7 @@ export type DiligencePillarId =
   | "CLEAN_ENERGY_RENEWABLES"
   | "LIFE_SCIENCES_CRO_CDMO"
   | "EQUIPMENT_LESSOR_FLEET"
+  | "PACKAGING_PAPER_CONTAINERS"
   | "FX_TRANSLATION"
   | "SAAS_COHORT"
   | "CAP_TABLE"
@@ -276,6 +278,7 @@ export interface DealRoomDiligenceReport {
   cleanEnergyAudit?: CleanEnergyAuditReport;
   lifeSciencesAudit?: LifeSciAuditReport;
   equipmentLessorAudit?: LessorAuditReport;
+  packagingAudit?: PkgAuditReport;
   fx?: FxTranslationAuditReport;
   saas?: SaasCohortAuditReport;
   capTable?: CapTableAuditReport;
@@ -2941,7 +2944,7 @@ export function runExecutiveDiligenceSuite(
       name: "ASC 842-40 Sale-Leaseback & ASC 845",
       status: saleLeasebackAudit.overallStatus,
       score: slbScore,
-      weight: 2,
+      weight: 1,
       passCount: saleLeasebackAudit.passCount,
       warningCount: saleLeasebackAudit.warningCount,
       failCount: saleLeasebackAudit.failCount,
@@ -2969,7 +2972,7 @@ export function runExecutiveDiligenceSuite(
       name: "ASC 842-40 Sale-Leaseback & ASC 845",
       status: "NOT_APPLICABLE",
       score: null,
-      weight: 2,
+      weight: 1,
       passCount: 0,
       warningCount: 0,
       failCount: 0,
@@ -7016,7 +7019,115 @@ export function runExecutiveDiligenceSuite(
     });
   }
 
-  // ── Pillar 64: Multi-Currency ASC 830 FX & Constant-Currency Audit (Weight 1 — 30×2% + 40×1% = 100%) ──
+  // ── Pillar 64: Institutional Packaging, Paperboard, Corrugated & Beverage Containers (Weight 1 — 29×2% + 42×1% = 100%!) ──
+  const packagingAudit = runPackagingContainersAudit(input, { materiality: safeMateriality });
+  for (const w of packagingAudit.warnings) addWarning(w);
+  if (packagingAudit.overallStatus !== "INCOMPLETE") {
+    const pkgFails = packagingAudit.checks.filter((c) => c.status === "FAIL");
+    const pkgFailMap = new Map<string, (typeof pkgFails)[number]>();
+    for (const c of pkgFails) pkgFailMap.set(`${c.sheet}::${c.period}::${c.accountKey}`, c);
+    const pkgSchedMap = new Map<string, (typeof packagingAudit.schedule)[number]>();
+    for (const s of packagingAudit.schedule) pkgSchedMap.set(`${s.sheet}::${s.period}`, s);
+
+    const isCascadingPkgDerived = (c: (typeof pkgFails)[number]): boolean => {
+      const k = (ak: string) => `${c.sheet}::${c.period}::${ak}`;
+      const sched = pkgSchedMap.get(`${c.sheet}::${c.period}`);
+      const revFail = pkgFailMap.get(k("PKG_REV_MIX_PROOF"));
+      const gpFail = pkgFailMap.get(k("PKG_GROSS_PROFIT_PROOF"));
+      const ebFail = pkgFailMap.get(k("PKG_EBITDA_BRIDGE_PROOF"));
+      const fcfFail = pkgFailMap.get(k("PKG_FCF_BRIDGE_PROOF"));
+      const ndFail = pkgFailMap.get(k("PKG_NET_DEBT_PROOF"));
+
+      if (revFail && typeof revFail.expected === "number" && revFail.expected > 0 && sched && typeof c.actual === "number") {
+        if (c.accountKey === "PKG_SHIPMENTS_REV_PROOF" && typeof c.expected === "number") {
+          const tol = Math.max(sched.moneyTol, 0.005 * Math.abs(revFail.expected));
+          if (Math.abs(c.expected - revFail.expected) <= tol) return true;
+        } else if (c.accountKey === "PKG_RAWMAT_COST_PCT_PROOF" && sched.rawMatCost !== undefined) {
+          if (Math.abs(c.actual - Math.abs(sched.rawMatCost) / revFail.expected) <= 0.005) return true;
+        } else if (c.accountKey === "PKG_GROSS_PROFIT_PROOF" && sched.cogs !== undefined) {
+          const impGp = revFail.expected - Math.abs(sched.cogs);
+          if (Math.abs(c.actual - impGp) <= Math.max(sched.moneyTol, 0.005 * Math.abs(impGp))) return true;
+        } else if (c.accountKey === "PKG_GROSS_MARGIN_PROOF" && sched.grossProfit !== undefined) {
+          if (Math.abs(c.actual - sched.grossProfit / revFail.expected) <= 0.005) return true;
+        } else if (c.accountKey === "PKG_EBITDA_BRIDGE_PROOF" && sched.cogs !== undefined && sched.sgaOutflow !== undefined && sched.daExpense !== undefined) {
+          const impEb = revFail.expected - Math.abs(sched.cogs) - sched.sgaOutflow + Math.abs(sched.daExpense);
+          if (Math.abs(c.actual - impEb) <= Math.max(sched.moneyTol, 0.005 * Math.abs(impEb))) return true;
+        } else if (c.accountKey === "PKG_EBITDA_MARGIN_PROOF" && sched.adjEbitda !== undefined) {
+          if (Math.abs(c.actual - sched.adjEbitda / revFail.expected) <= 0.005) return true;
+        }
+      }
+      if (gpFail && typeof gpFail.expected === "number" && sched && typeof c.actual === "number") {
+        if (c.accountKey === "PKG_GROSS_MARGIN_PROOF" && sched.totalRevenue && sched.totalRevenue > 0) {
+          if (Math.abs(c.actual - gpFail.expected / sched.totalRevenue) <= 0.005) return true;
+        }
+        if (c.accountKey === "PKG_EBITDA_BRIDGE_PROOF" && sched.sgaOutflow !== undefined && sched.daExpense !== undefined) {
+          const impEb = gpFail.expected - sched.sgaOutflow + Math.abs(sched.daExpense);
+          if (Math.abs(c.actual - impEb) <= Math.max(sched.moneyTol, 0.005 * Math.abs(impEb))) return true;
+        }
+      }
+      if (ebFail && typeof ebFail.expected === "number" && ebFail.expected !== 0 && sched && typeof c.actual === "number") {
+        if (c.accountKey === "PKG_EBITDA_MARGIN_PROOF" && sched.totalRevenue && sched.totalRevenue > 0) {
+          if (Math.abs(c.actual - ebFail.expected / sched.totalRevenue) <= 0.005) return true;
+        } else if (c.accountKey === "PKG_EBITDA_PER_TON_PROOF" && sched.shipmentsTons && sched.shipmentsTons > 0) {
+          if (Math.abs(c.actual - ebFail.expected / sched.shipmentsTons) <= Math.max(1.0, 0.005 * Math.abs(c.actual))) return true;
+        } else if (ebFail.expected > 0 && c.accountKey === "PKG_FCF_CONVERSION_PROOF" && sched.fcf !== undefined) {
+          if (Math.abs(c.actual - sched.fcf / ebFail.expected) <= 0.01) return true;
+        } else if (ebFail.expected > 0 && c.accountKey === "PKG_NET_LEVERAGE_PROOF" && sched.netDebt !== undefined) {
+          const annF = sched.monthsInPeriod > 0 && sched.monthsInPeriod < 12 ? 12 / sched.monthsInPeriod : 1;
+          if (Math.abs(c.actual - sched.netDebt / (ebFail.expected * annF)) <= 0.06) return true;
+        }
+      }
+      if (c.accountKey === "PKG_FCF_CONVERSION_PROOF" && fcfFail && typeof fcfFail.expected === "number" && sched?.adjEbitda && sched.adjEbitda > 0 && typeof c.actual === "number") {
+        if (Math.abs(c.actual - fcfFail.expected / sched.adjEbitda) <= 0.01) return true;
+      }
+      if (c.accountKey === "PKG_NET_LEVERAGE_PROOF" && ndFail && typeof ndFail.expected === "number" && sched?.adjEbitda && sched.adjEbitda > 0 && typeof c.actual === "number") {
+        const annF = sched.monthsInPeriod > 0 && sched.monthsInPeriod < 12 ? 12 / sched.monthsInPeriod : 1;
+        if (Math.abs(c.actual - ndFail.expected / (sched.adjEbitda * annF)) <= 0.06) return true;
+      }
+      return false;
+    };
+    const pkgIndepFails = pkgFails.filter((c) => !isCascadingPkgDerived(c)).length;
+    const pkgDerivedFails = pkgFails.length - pkgIndepFails;
+    const pkgScore = Math.max(0, Math.round(100 - pkgIndepFails * 25 - pkgDerivedFails * 8 - packagingAudit.warningCount * 8));
+    const pkgTags: string[] = [];
+    if (packagingAudit.metrics.latestMillOperRatePct !== undefined) pkgTags.push(`Mill ${(packagingAudit.metrics.latestMillOperRatePct * 100).toFixed(1)}%`);
+    if (packagingAudit.metrics.latestIntegrationRatePct !== undefined) pkgTags.push(`Integ ${(packagingAudit.metrics.latestIntegrationRatePct * 100).toFixed(1)}%`);
+    if (packagingAudit.metrics.latestAdjEbitdaMarginPct !== undefined) pkgTags.push(`EBITDA ${(packagingAudit.metrics.latestAdjEbitdaMarginPct * 100).toFixed(1)}%`);
+    if (packagingAudit.metrics.latestNetLeverage !== undefined) pkgTags.push(`Lev ${packagingAudit.metrics.latestNetLeverage.toFixed(2)}x`);
+    pillars.push({
+      id: "PACKAGING_PAPER_CONTAINERS",
+      name: "Packaging, Paperboard & Containers",
+      status: packagingAudit.overallStatus,
+      score: pkgScore,
+      weight: 1,
+      passCount: packagingAudit.passCount,
+      warningCount: packagingAudit.warningCount,
+      failCount: packagingAudit.failCount,
+      headline: `${packagingAudit.metrics.standardLabel} (${packagingAudit.metrics.periodCount} periods${pkgTags.length > 0 ? ` · ${pkgTags.join(" · ")}` : ""}): ${packagingAudit.passCount} Pass · ${packagingAudit.warningCount} Warn · ${packagingAudit.failCount} Fail`,
+    });
+    for (const c of packagingAudit.checks) {
+      if (c.status === "FAIL") {
+        const isDerived = isCascadingPkgDerived(c);
+        pushFlag("PACKAGING_PAPER_CONTAINERS", "Packaging, Paperboard & Containers", isDerived ? "HIGH" : "CRITICAL", "RED", c.label, c.detail, c.refs);
+      } else if (c.status === "WARNING") {
+        pushFlag("PACKAGING_PAPER_CONTAINERS", "Packaging, Paperboard & Containers", "MEDIUM", "AMBER", c.label, c.detail, c.refs);
+      }
+    }
+  } else {
+    pillars.push({
+      id: "PACKAGING_PAPER_CONTAINERS",
+      name: "Packaging, Paperboard & Containers",
+      status: "NOT_APPLICABLE",
+      score: null,
+      weight: 1,
+      passCount: 0,
+      warningCount: 0,
+      failCount: 0,
+      headline: "No Packaging, Paperboard, Corrugated or Beverage Container (Shipments × $/Ton, Mill Operating Rate, Integration Rate, Fiber Spread or Net Leverage) schedule detected.",
+    });
+  }
+
+  // ── Pillar 65: Multi-Currency ASC 830 FX & Constant-Currency Audit (Weight 1 — 29×2% + 42×1% = 100%) ──
   const fxMat =
     safeMateriality !== undefined
       ? safeMateriality
@@ -7076,7 +7187,7 @@ export function runExecutiveDiligenceSuite(
     });
   }
 
-  // ── Pillar 65: SaaS ARR Waterfall, NDR/GRR & Unit Economics Audit (Weight 1 — 30×2% + 40×1% = 100%) ──
+  // ── Pillar 66: SaaS ARR Waterfall, NDR/GRR & Unit Economics Audit (Weight 1 — 29×2% + 42×1% = 100%) ──
   const saas = runSaasCohortAudit(input, { period: opts?.period, materiality: safeMateriality });
   const saasAlertMetrics = saas.metrics.filter((m) => m.status === "ALERT");
   const saasWatchMetrics = saas.metrics.filter((m) => m.status === "WATCH");
@@ -7145,7 +7256,7 @@ export function runExecutiveDiligenceSuite(
     });
   }
 
-  // ── Pillar 66: Cap Table, Option Pool, SAFE & ASC 260 Diluted EPS (Weight 1 — 30×2% + 40×1% = 100%) ──
+  // ── Pillar 67: Cap Table, Option Pool, SAFE & ASC 260 Diluted EPS (Weight 1 — 29×2% + 42×1% = 100%) ──
   const capTable = runCapTableAudit(input, { materiality: safeMateriality });
   if (capTable.overallStatus !== "INCOMPLETE") {
     for (const w of capTable.warnings) addWarning(w);
@@ -7196,7 +7307,7 @@ export function runExecutiveDiligenceSuite(
     });
   }
 
-  // ── Pillar 67: CFO Working Capital & KPI Benchmarks (Weight 1 — 30×2% + 40×1% = 100%) ──
+  // ── Pillar 68: CFO Working Capital & KPI Benchmarks (Weight 1 — 29×2% + 42×1% = 100%) ──
   const kpis = computeWorkingCapitalAndKpis(input, { period: opts?.period });
   if (kpis.metrics.length > 0) {
     for (const w of kpis.warnings) addWarning(w);
@@ -7235,7 +7346,7 @@ export function runExecutiveDiligenceSuite(
     });
   }
 
-  // ── Pillar 68: Bank Debt Covenant Compliance (Weight 1 — 30×2% + 40×1% = 100%) ──
+  // ── Pillar 69: Bank Debt Covenant Compliance (Weight 1 — 29×2% + 42×1% = 100%) ──
   const covDefs = opts?.covenants ?? DEFAULT_CREDIT_COVENANTS;
   const covenants = input.pdfModel ? evaluateDebtCovenants(input.pdfModel, { covenants: covDefs }) : undefined;
   const evaluatedCovs = covenants ? covenants.checks.filter((r) => r.status !== "INSUFFICIENT_DATA") : [];
@@ -7276,7 +7387,7 @@ export function runExecutiveDiligenceSuite(
     });
   }
 
-  // ── Pillar 69: Forensic Benford's Law & Plug Screening (Weight 1 — 30×2% + 40×1% = 100%) ──
+  // ── Pillar 70: Forensic Benford's Law & Plug Screening (Weight 1 — 29×2% + 42×1% = 100%) ──
   const forensics = runForensicAudit(input);
   if (forensics.sampleSize >= 10) {
     for (const w of forensics.warnings) addWarning(w);
@@ -7315,7 +7426,7 @@ export function runExecutiveDiligenceSuite(
     });
   }
 
-  // ── Pillar 70: Multi-Period Variance Bridge (Weight 1 — 30×2% + 40×1% = 100%) ──
+  // ── Pillar 71: Multi-Period Variance Bridge (Weight 1 — 29×2% + 42×1% = 100%) ──
   const variance = computePeriodVarianceBridge(input, {
     priorPeriod: opts?.priorPeriod,
     currentPeriod: opts?.currentPeriod,
@@ -7460,6 +7571,7 @@ export function runExecutiveDiligenceSuite(
     cleanEnergyAudit,
     lifeSciencesAudit,
     equipmentLessorAudit,
+    packagingAudit,
     fx,
     saas,
     capTable,
@@ -7500,7 +7612,7 @@ export function buildDealRoomMemoMarkdown(
   lines.push(``);
 
   lines.push(
-    `## 70-Pillar Diligence Scorecard`,
+    `## 71-Pillar Diligence Scorecard`,
     ``,
     `| Pillar | Status | Score | Weight | Pass | Warn | Fail | Summary |`,
     `| --- | :---: | ---: | ---: | ---: | ---: | ---: | --- |`,
