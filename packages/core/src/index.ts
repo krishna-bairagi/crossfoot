@@ -71,4 +71,5 @@ export * from "./marketplaceGigAudit.ts";
 export * from "./sportsEntertainmentAudit.ts";
 export * from "./staffingConsultingAudit.ts";
 export * from "./wasteEnvAudit.ts";
+export * from "./edtechEduAudit.ts";
 export * from "./dealRoom.ts";

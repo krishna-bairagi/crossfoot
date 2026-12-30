@@ -101,6 +101,9 @@ import {
   buildWasteEnvAuditMemoMarkdown,
   formatWasteMoney,
   formatWasteUnitMoney,
+  buildEdtechEduAuditMemoMarkdown,
+  formatEduMoney,
+  formatEduUnitMoney,
   formatChemUnitMoney,
   buildSaasAuditMemoMarkdown,
   buildSignOffLedgerCsv,
@@ -184,6 +187,7 @@ import {
   runSportsEntertainmentAudit,
   runStaffingConsultingAudit,
   runWasteEnvAudit,
+  runEdtechEduAudit,
   runSaasCohortAudit,
   runThreeStatementModelAudit,
   runValuationAudit,
@@ -258,6 +262,7 @@ import {
   type EntAuditReport,
   type ProAuditReport,
   type WasteAuditReport,
+  type EduAuditReport,
   type ReviewerSignOff,
   type RoundingMode,
   type SaasCohortAuditReport,
@@ -334,6 +339,7 @@ import {
   exportSportsEntertainmentAuditXlsx,
   exportStaffingConsultingAuditXlsx,
   exportWasteEnvAuditXlsx,
+  exportEdtechEduAuditXlsx,
   exportSaasCohortAuditXlsx,
   exportSensitivityXlsx,
   exportSurgicalAuditedXlsx,
@@ -499,6 +505,7 @@ interface StudioState {
   entertainmentReport: EntAuditReport | null;
   consultingReport: ProAuditReport | null;
   wasteReport: WasteAuditReport | null;
+  edtechReport: EduAuditReport | null;
   dealRoomReport: DealRoomDiligenceReport | null;
   activeExcelRiskKind: string | null;
   excelRiskCursor: number;
@@ -607,6 +614,7 @@ const state: StudioState = {
   entertainmentReport: null,
   consultingReport: null,
   wasteReport: null,
+  edtechReport: null,
   dealRoomReport: null,
   activeExcelRiskKind: null,
   excelRiskCursor: 0,
@@ -2018,6 +2026,12 @@ function recomputeReportAndRender(): void {
     recomputeAndRenderWastePanel();
   } else {
     state.wasteReport = null;
+  }
+  const edtechPanel = document.getElementById("edtech-panel");
+  if (edtechPanel && !edtechPanel.classList.contains("hidden")) {
+    recomputeAndRenderEdtechPanel();
+  } else {
+    state.edtechReport = null;
   }
   const drPanel = document.getElementById("dealroom-panel");
   if (drPanel && !drPanel.classList.contains("hidden")) {
@@ -4808,6 +4822,7 @@ function wireEvents(): void {
   wireEntertainmentPanelEvents();
   wireConsultingPanelEvents();
   wireWastePanelEvents();
+  wireEdtechPanelEvents();
   wireDealRoomPanelEvents();
   wireManualSnipDrag();
 }
@@ -4878,6 +4893,7 @@ function resetSensitivityAndRiskUi(): void {
   state.entertainmentReport = null;
   state.consultingReport = null;
   state.wasteReport = null;
+  state.edtechReport = null;
   state.dealRoomReport = null;
   lastSensWorkbookFileName = "";
   const sensPanel = document.getElementById("sensitivity-panel");
@@ -5525,6 +5541,26 @@ function resetSensitivityAndRiskUi(): void {
   if (wasteGrid) clearChildren(wasteGrid);
   const wasteTbody = document.getElementById("waste-checks-tbody");
   if (wasteTbody) clearChildren(wasteTbody);
+  document.getElementById("edtech-panel")?.classList.add("hidden");
+  document.getElementById("open-edtech-btn")?.setAttribute("aria-expanded", "false");
+  const edtechSummary = document.getElementById("edtech-summary");
+  if (edtechSummary) edtechSummary.textContent = "";
+  const edtechExpBtn = document.getElementById("edtech-export-xlsx-btn") as HTMLButtonElement | null;
+  if (edtechExpBtn) edtechExpBtn.disabled = true;
+  const edtechCopyBtn = document.getElementById("edtech-copy-md-btn") as HTMLButtonElement | null;
+  edtechCopyGen++;
+  if (edtechCopyTimer) {
+    clearTimeout(edtechCopyTimer);
+    edtechCopyTimer = null;
+  }
+  if (edtechCopyBtn) {
+    edtechCopyBtn.disabled = true;
+    edtechCopyBtn.textContent = "Copy EdTech Memo";
+  }
+  const edtechGrid = document.getElementById("edtech-summary-grid");
+  if (edtechGrid) clearChildren(edtechGrid);
+  const edtechTbody = document.getElementById("edtech-checks-tbody");
+  if (edtechTbody) clearChildren(edtechTbody);
   const autoGrid = document.getElementById("auto-summary-grid");
   if (autoGrid) clearChildren(autoGrid);
   const autoTbody = document.getElementById("auto-checks-tbody");
@@ -20814,6 +20850,305 @@ function wireWastePanelEvents(): void {
     } catch {
       if (gen === wasteCopyGen) {
         showErrorBanner("Clipboard write blocked by browser — download Waste .xlsx instead.");
+      }
+    }
+  });
+}
+
+function recomputeAndRenderEdtechPanel(): void {
+  if (!state.xlsxModel && !state.pdfModel) {
+    state.edtechReport = null;
+    return;
+  }
+  const materiality = state.materialityMicro > 0n ? Number(state.materialityMicro) / 1_000_000 : undefined;
+  const report = runEdtechEduAudit(
+    { pdfModel: state.pdfModel ?? undefined, xlsxModel: state.xlsxModel ?? undefined },
+    { materiality },
+  );
+  state.edtechReport = report;
+  renderEdtechPanel(report);
+}
+
+function renderEdtechPanel(report: EduAuditReport): void {
+  const summaryEl = document.getElementById("edtech-summary");
+  const gridEl = document.getElementById("edtech-summary-grid");
+  const tbody = document.getElementById("edtech-checks-tbody");
+  const exportBtn = document.getElementById("edtech-export-xlsx-btn") as HTMLButtonElement | null;
+  const copyBtn = document.getElementById("edtech-copy-md-btn") as HTMLButtonElement | null;
+
+  const isIncomplete = report.overallStatus === "INCOMPLETE";
+  if (exportBtn) exportBtn.disabled = isIncomplete;
+  if (copyBtn) copyBtn.disabled = isIncomplete;
+
+  const m = report.metrics;
+  const mCcy = m.latestCurrency ?? report.currency;
+  const rpsCcy = m.latestRevPerStudentCurrency ?? mCcy;
+  if (summaryEl) {
+    const tags: string[] = [`${report.overallStatus} (${report.passCount} Pass · ${report.warningCount} Warn · ${report.failCount} Fail)`];
+    if (m.latestDauMauPct !== undefined) tags.push(`DAU/MAU ${(m.latestDauMauPct * 100).toFixed(1)}%`);
+    if (m.latestRetentionPct !== undefined) tags.push(`Ret ${(m.latestRetentionPct * 100).toFixed(1)}%`);
+    if (m.latestRevPerStudent !== undefined) tags.push(`Rev/Stu ${formatEduUnitMoney(m.latestRevPerStudent, rpsCcy)}`);
+    if (m.latestTitleIvPct !== undefined) tags.push(`TitleIV ${(m.latestTitleIvPct * 100).toFixed(1)}%`);
+    summaryEl.textContent = tags.join(" · ");
+  }
+
+  const fmtVal = (v: number | string, u: EduAuditReport["checks"][number]["unit"], ccy: string): string => {
+    if (typeof v !== "number") return String(v);
+    if (u === "PERCENT") return `${(v * 100).toFixed(2)}%`;
+    if (u === "UNIT_MONEY") return formatEduUnitMoney(v, ccy);
+    if (u === "COUNT") return Math.round(v).toLocaleString("en-US");
+    return formatEduMoney(v, ccy);
+  };
+
+  if (gridEl) {
+    clearChildren(gridEl);
+    interface Card {
+      name: string;
+      status: "PASS" | "BREACH" | "AMBIGUOUS_ROUNDING";
+      badge: string;
+      lines: string[];
+    }
+    const cards: Card[] = [];
+
+    const isEngageErr = (k: string) => /^EDU_ERR_(?:DAU|MAU|DAU_MAU_PCT|PAID_SUBS|PAID_CONV_PCT|ARPU|SUB_REV)$/.test(k);
+    const isPnlErr = (k: string) => /^EDU_ERR_(?:ENTERPRISE_REV|DEGREES_REV|OTHER_EDU_REV|TOTAL_REV|TITLE_IV_REV|TITLE_IV_PCT|INSTRUCTOR_PAYOUTS|REV_SHARE_PCT|COST_OF_REV|GROSS_PROFIT|GROSS_MARGIN|SALES_MARKETING|SM_INTENSITY_PCT|ADJ_EBITDA|EBITDA_MARGIN)$/.test(k);
+    const isEngageCcyMismatch = (c: EduAuditReport["checks"][number]) =>
+      c.accountKey === "EDU_CURRENCY_MISMATCH" && /\bSubscription Revenue\b/i.test(c.label);
+    const isEnrollCcyMismatch = (c: EduAuditReport["checks"][number]) =>
+      c.accountKey === "EDU_CURRENCY_MISMATCH" && /\bRevenue per Student\b/i.test(c.label);
+
+    const engageChecks = report.checks.filter(
+      (c) =>
+        [
+          "EDU_DAU_MAU_PROOF",
+          "EDU_PAID_CONV_PROOF",
+          "EDU_SUB_REV_PROOF",
+          "EDU_USER_SCALE_AMBIGUITY",
+          "EDU_WATCH_LOW_STICKINESS",
+          "EDU_DAU_DOMAIN_ERR",
+          "EDU_MAU_DOMAIN_ERR",
+          "EDU_DAU_EXCEEDS_MAU_ERR",
+          "EDU_DAU_MAU_DOMAIN_ERR",
+          "EDU_PAID_SUBS_DOMAIN_ERR",
+          "EDU_PAID_SUBS_EXCEEDS_MAU_ERR",
+          "EDU_PAID_CONV_DOMAIN_ERR",
+          "EDU_ARPU_DOMAIN_ERR",
+          "EDU_SUB_REV_DOMAIN_ERR",
+        ].includes(c.accountKey) ||
+        isEngageErr(c.accountKey) ||
+        isEngageCcyMismatch(c),
+    );
+    if (engageChecks.length > 0 || m.latestDauMauPct !== undefined || m.latestPaidConversionPct !== undefined) {
+      const hasFail = engageChecks.some((c) => c.status === "FAIL");
+      const hasWarn = !hasFail && engageChecks.some((c) => c.status === "WARNING");
+      cards.push({
+        name: "Learner Engagement & Subscriptions",
+        status: hasFail ? "BREACH" : hasWarn ? "AMBIGUOUS_ROUNDING" : "PASS",
+        badge: hasFail ? "BREAK" : hasWarn ? "REVIEW" : "TIED",
+        lines: [
+          `DAU / MAU Stickiness: ${m.latestDauMauPct !== undefined ? `${(m.latestDauMauPct * 100).toFixed(1)}%` : "—"}`,
+          `Paid Subscriber Conversion: ${m.latestPaidConversionPct !== undefined ? `${(m.latestPaidConversionPct * 100).toFixed(2)}%` : "—"}`,
+        ],
+      });
+    }
+
+    const enrollChecks = report.checks.filter(
+      (c) =>
+        [
+          "EDU_ENROLL_ROLLFORWARD_PROOF",
+          "EDU_ENROLL_CARRYFORWARD_PROOF",
+          "EDU_RETENTION_PROOF",
+          "EDU_REV_PER_STUDENT_PROOF",
+          "EDU_WATCH_LOW_RETENTION",
+          "EDU_BEG_ENR_DOMAIN_ERR",
+          "EDU_STARTS_DOMAIN_ERR",
+          "EDU_GRADS_DOMAIN_ERR",
+          "EDU_DROPS_DOMAIN_ERR",
+          "EDU_END_ENR_DOMAIN_ERR",
+          "EDU_OUTFLOW_EXCEEDS_POOL_ERR",
+          "EDU_RETENTION_DOMAIN_ERR",
+        ].includes(c.accountKey) ||
+        (c.accountKey.startsWith("EDU_ERR_") && !isEngageErr(c.accountKey) && !isPnlErr(c.accountKey)) ||
+        isEnrollCcyMismatch(c),
+    );
+    if (enrollChecks.length > 0 || m.latestEnrollments !== undefined || m.latestRetentionPct !== undefined || m.latestRevPerStudent !== undefined) {
+      const hasFail = enrollChecks.some((c) => c.status === "FAIL");
+      const hasWarn = !hasFail && enrollChecks.some((c) => c.status === "WARNING");
+      cards.push({
+        name: "Enrollments, Persistence & Tuition",
+        status: hasFail ? "BREACH" : hasWarn ? "AMBIGUOUS_ROUNDING" : "PASS",
+        badge: hasFail ? "BREAK" : hasWarn ? "REVIEW" : "TIED",
+        lines: [
+          `Enrollments / Retention: ${m.latestEnrollments !== undefined ? Math.round(m.latestEnrollments).toLocaleString("en-US") : "—"} / ${m.latestRetentionPct !== undefined ? `${(m.latestRetentionPct * 100).toFixed(1)}%` : "—"}`,
+          `Revenue per Student: ${m.latestRevPerStudent !== undefined ? formatEduUnitMoney(m.latestRevPerStudent, rpsCcy) : "—"}`,
+        ],
+      });
+    }
+
+    const pnlChecks = report.checks.filter(
+      (c) =>
+        [
+          "EDU_REV_MIX_PROOF",
+          "EDU_REV_SHARE_PROOF",
+          "EDU_TITLE_IV_PCT_PROOF",
+          "EDU_SM_INTENSITY_PROOF",
+          "EDU_GROSS_PROFIT_PROOF",
+          "EDU_GROSS_MARGIN_PROOF",
+          "EDU_EBITDA_MARGIN_PROOF",
+          "EDU_WATCH_HIGH_TITLE_IV",
+          "EDU_WATCH_HIGH_SM_INTENSITY",
+          "EDU_WATCH_THIN_MARGIN",
+          "EDU_REV_DOMAIN_ERR",
+          "EDU_TITLE_IV_REV_DOMAIN_ERR",
+          "EDU_TITLE_IV_EXCEEDS_REV_ERR",
+          "EDU_TITLE_IV_DOMAIN_ERR",
+          "EDU_REV_SHARE_DOMAIN_ERR",
+          "EDU_GM_DOMAIN_ERR",
+          "EDU_EBITDA_MGN_DOMAIN_ERR",
+        ].includes(c.accountKey) ||
+        (c.accountKey === "EDU_CURRENCY_MISMATCH" && !isEngageCcyMismatch(c) && !isEnrollCcyMismatch(c)) ||
+        isPnlErr(c.accountKey),
+    );
+    if (pnlChecks.length > 0 || m.latestTitleIvPct !== undefined || m.latestGrossMarginPct !== undefined || m.latestEbitdaMarginPct !== undefined) {
+      const hasFail = pnlChecks.some((c) => c.status === "FAIL");
+      const hasWarn = !hasFail && pnlChecks.some((c) => c.status === "WARNING");
+      cards.push({
+        name: "Title IV (90/10), Rev Share & Margins",
+        status: hasFail ? "BREACH" : hasWarn ? "AMBIGUOUS_ROUNDING" : "PASS",
+        badge: hasFail ? "BREAK" : hasWarn ? "REVIEW" : "TIED",
+        lines: [
+          `Title IV Aid Share (90/10): ${m.latestTitleIvPct !== undefined ? `${(m.latestTitleIvPct * 100).toFixed(1)}%` : "—"}`,
+          `Gross / Adj EBITDA Margin: ${m.latestGrossMarginPct !== undefined ? `${(m.latestGrossMarginPct * 100).toFixed(1)}%` : "—"} / ${m.latestEbitdaMarginPct !== undefined ? `${(m.latestEbitdaMarginPct * 100).toFixed(1)}%` : "—"}`,
+        ],
+      });
+    }
+
+    if (cards.length === 0) {
+      const emptyCard = el("div", "covenant-card");
+      emptyCard.appendChild(el("div", "covenant-title", "No EdTech, Higher Education or Online Learning Schedule Detected"));
+      emptyCard.appendChild(
+        el(
+          "div",
+          "covenant-detail",
+          "Upload a workbook with DAU/MAU Stickiness, Paid Conversion/ARPU, Student Enrollment Rollforward, Persistence/Retention %, Instructor Rev Share, or Title IV 90/10 Aid.",
+        ),
+      );
+      gridEl.appendChild(emptyCard);
+    } else {
+      for (const card of cards) {
+        const div = el("div", `covenant-card covenant-${card.status}`);
+        const head = el("div", "covenant-head");
+        head.appendChild(el("span", "covenant-title", card.name));
+        head.appendChild(el("span", `covenant-badge covenant-badge-${card.status}`, card.badge));
+        div.appendChild(head);
+        for (const ln of card.lines) div.appendChild(el("div", "covenant-detail mono-sm", ln));
+        gridEl.appendChild(div);
+      }
+    }
+  }
+
+  if (tbody) {
+    clearChildren(tbody);
+    for (const c of report.checks) {
+      const tr = document.createElement("tr");
+      tr.appendChild(el("td", "mono-sm", c.id));
+      const titleTd = document.createElement("td");
+      titleTd.appendChild(el("div", "finding-title", c.label));
+      titleTd.appendChild(el("div", "finding-sub", c.detail));
+      tr.appendChild(titleTd);
+      tr.appendChild(el("td", "mono-sm", fmtVal(c.expected, c.unit, c.currency)));
+      tr.appendChild(el("td", "mono-sm", fmtVal(c.actual, c.unit, c.currency)));
+      const refsTd = el("td", "mono-sm");
+      if (c.refs.length === 0) {
+        refsTd.textContent = "—";
+      } else {
+        for (const ref of c.refs) {
+          const btn = el("button", "cell-jump-btn mono-sm", `${ref.sheet}!${ref.address}`);
+          btn.type = "button";
+          btn.addEventListener("click", () => {
+            jumpToWorkbookCell(ref.sheet, ref.address);
+          });
+          refsTd.appendChild(btn);
+        }
+      }
+      tr.appendChild(refsTd);
+      const pillTd = document.createElement("td");
+      const sevCls =
+        c.status === "FAIL" ? "sev-pill sev-pill-RED" : c.status === "WARNING" ? "sev-pill sev-pill-AMBER" : "sev-pill sev-pill-GREEN";
+      pillTd.appendChild(el("span", sevCls, c.status));
+      tr.appendChild(pillTd);
+      tbody.appendChild(tr);
+    }
+  }
+}
+
+let edtechCopyTimer: ReturnType<typeof setTimeout> | null = null;
+let edtechCopyGen = 0;
+
+function wireEdtechPanelEvents(): void {
+  const openBtn = document.getElementById("open-edtech-btn");
+  const closeBtn = document.getElementById("close-edtech-btn");
+  const panel = document.getElementById("edtech-panel");
+  const exportXlsxBtn = document.getElementById("edtech-export-xlsx-btn");
+  const copyMdBtn = document.getElementById("edtech-copy-md-btn");
+
+  const closeEdtechPanel = () => {
+    edtechCopyGen++;
+    panel?.classList.add("hidden");
+    openBtn?.setAttribute("aria-expanded", "false");
+    if (edtechCopyTimer) {
+      clearTimeout(edtechCopyTimer);
+      edtechCopyTimer = null;
+      if (copyMdBtn) copyMdBtn.textContent = "Copy EdTech Memo";
+    }
+  };
+  openBtn?.addEventListener("click", () => {
+    if (!panel || (!state.pdfModel && !state.xlsxModel)) return;
+    if (!panel.classList.contains("hidden")) {
+      closeEdtechPanel();
+      return;
+    }
+    panel.classList.remove("hidden");
+    openBtn.setAttribute("aria-expanded", "true");
+    recomputeAndRenderEdtechPanel();
+    panel.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  });
+  closeBtn?.addEventListener("click", closeEdtechPanel);
+  exportXlsxBtn?.addEventListener("click", () => {
+    if (!state.edtechReport) recomputeAndRenderEdtechPanel();
+    if (!state.edtechReport || state.edtechReport.overallStatus === "INCOMPLETE") return;
+    try {
+      const bytes = exportEdtechEduAuditXlsx(state.edtechReport, state.engagement);
+      const base = state.edtechReport.sourceName.replace(/[^A-Za-z0-9._-]+/g, "_").slice(0, 48);
+      triggerDownload(
+        bytes,
+        `Crossfoot_EdTech_${base}.xlsx`,
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      );
+    } catch (err) {
+      showErrorBanner(`EdTech .xlsx export failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  });
+  copyMdBtn?.addEventListener("click", async () => {
+    if (!state.edtechReport) recomputeAndRenderEdtechPanel();
+    if (!state.edtechReport || state.edtechReport.overallStatus === "INCOMPLETE") return;
+    const gen = ++edtechCopyGen;
+    const md = buildEdtechEduAuditMemoMarkdown(state.edtechReport, state.engagement)
+      .replace(/\r\n?/g, "\n")
+      .replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, "?");
+    try {
+      await navigator.clipboard.writeText(md);
+      if (gen !== edtechCopyGen || panel?.classList.contains("hidden")) return;
+      copyMdBtn.textContent = "Copied Memo ✓";
+      if (edtechCopyTimer) clearTimeout(edtechCopyTimer);
+      edtechCopyTimer = setTimeout(() => {
+        if (gen !== edtechCopyGen) return;
+        copyMdBtn.textContent = "Copy EdTech Memo";
+        edtechCopyTimer = null;
+      }, 2000);
+    } catch {
+      if (gen === edtechCopyGen) {
+        showErrorBanner("Clipboard write blocked by browser — download EdTech .xlsx instead.");
       }
     }
   });

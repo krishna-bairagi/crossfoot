@@ -36,6 +36,8 @@ import {
   formatProUnitMoney,
   formatWasteMoney,
   formatWasteUnitMoney,
+  formatEduMoney,
+  formatEduUnitMoney,
   type BinderAuditReport,
   type CovenantComplianceReport,
   type CrossfootReport,
@@ -93,6 +95,7 @@ import {
   type EntAuditReport,
   type ProAuditReport,
   type WasteAuditReport,
+  type EduAuditReport,
   type SaasCohortAuditReport,
   type EngagementMetadata,
   type ForensicAuditReport,
@@ -9233,5 +9236,155 @@ export function exportWasteEnvAuditXlsx(
   return buildCleanXlsxBytes([
     { name: "_Crossfoot_Waste_Audit", rows: auditRows },
     { name: "_Crossfoot_Waste_Sched", rows: schedRows },
+  ]);
+}
+
+/**
+ * v8.5.0: Export Institutional EdTech, Higher Education, For-Profit Schools & Online Learning Audit Workbook!
+ * Two-tab binary .xlsx with live `=COUNTIF` audit summary + 34-column institutional schedule + formula-injection neutralization.
+ */
+export function exportEdtechEduAuditXlsx(
+  report: EduAuditReport,
+  engagement?: EngagementMetadata,
+): Uint8Array {
+  const clip = (s: string) => s.replace(/[\x00-\x08\x0b-\x0c\x0e-\x1f\x7f-\x9f]/g, " ").slice(0, 32000);
+  const safeText = (s: string) => {
+    const c = clip(s);
+    return /^[=+\-@\t\r\n]/.test(c) || /^[=+\-@]/.test(c.trimStart()) ? `'${c}` : c;
+  };
+  const fmtVal = (v: number | string, u: EduAuditReport["checks"][number]["unit"], ccy: string): string => {
+    if (typeof v === "string") return safeText(v);
+    if (u === "PERCENT") return `${(v * 100).toFixed(2)}%`;
+    if (u === "COUNT") return Math.round(v).toLocaleString("en-US");
+    if (u === "UNIT_MONEY") return formatEduUnitMoney(v, ccy);
+    return formatEduMoney(v, ccy);
+  };
+
+  const checkRows: SimpleSheetInput["rows"] = report.checks.map((c) => [
+    c.id,
+    c.accountKey,
+    safeText(c.period ?? "—"),
+    safeText(c.label),
+    safeText(fmtVal(c.expected, c.unit, c.currency)),
+    safeText(fmtVal(c.actual, c.unit, c.currency)),
+    c.status,
+    safeText(c.refs.map((r) => `${r.sheet}!${r.address}`).join(", ") || "—"),
+    safeText(c.detail),
+  ]);
+
+  const metaRows: SimpleSheetInput["rows"] = [
+    ["Crossfoot EdTech, Higher Education & Online Learning Audit Report", `v${CROSSFOOT_VERSION}`],
+    ["Institution / Client", safeText(engagement?.clientName ?? report.sourceName)],
+    ...(engagement?.engagementPeriod ? [["Engagement Period", safeText(engagement.engagementPeriod)]] : []),
+    ...(engagement?.preparedBy ? [["Prepared By", safeText(engagement.preparedBy)]] : []),
+    ...(engagement?.reviewer ? [["Reviewer", safeText(engagement.reviewer)]] : []),
+    ["Standard", report.metrics.standardLabel],
+    ["Overall Status", report.overallStatus],
+    ["Currency", safeText(report.currency)],
+  ];
+  const firstCheckRow = metaRows.length + 6;
+  const lastCheckRow = Math.max(firstCheckRow, firstCheckRow + checkRows.length - 1);
+
+  const auditRows: SimpleSheetInput["rows"] = [
+    ...metaRows,
+    ["Pass Checks", { formula: `=COUNTIF(G${firstCheckRow}:G${lastCheckRow},"PASS")`, value: report.passCount }],
+    ["Warning Checks", { formula: `=COUNTIF(G${firstCheckRow}:G${lastCheckRow},"WARNING")`, value: report.warningCount }],
+    ["Fail Checks", { formula: `=COUNTIF(G${firstCheckRow}:G${lastCheckRow},"FAIL")`, value: report.failCount }],
+    [],
+    ["ID", "AccountKey", "Period", "Check", "Expected", "Actual", "Status", "Cells", "Detail"],
+    ...checkRows,
+    ...(report.warnings.length > 0 ? [[], ["Warnings"], ...report.warnings.map((w) => [safeText(w)])] : []),
+  ];
+
+  const numCell = (v: number | undefined, ccy: string): SimpleCellInput | string =>
+    v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: ccy === "JPY" || ccy === "KRW" ? 8 : 5 } : "—";
+  const neutralDecCell = (v: number | undefined): SimpleCellInput | string =>
+    v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: 5 } : "—";
+  const intCell = (v: number | undefined): SimpleCellInput | string =>
+    v !== undefined && Number.isFinite(v) ? { value: Math.round(v), styleIdx: 8 } : "—";
+  const pctCell = (v: number | undefined): SimpleCellInput | string =>
+    v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: 4 } : "—";
+
+  const schedRows: SimpleSheetInput["rows"] = [
+    ["Crossfoot EdTech, Higher Education & Online Learning Schedule", `v${CROSSFOOT_VERSION}`],
+    ["Source", safeText(report.sourceName)],
+    [],
+    [
+      "Sheet",
+      "Period",
+      "Currency",
+      "Months",
+      "DAU",
+      "MAU",
+      "DAU/MAU %",
+      "Paid Subscribers",
+      "Paid Conversion %",
+      "ARPU",
+      "Subscription / Tuition Rev",
+      "Beg Enrollments",
+      "New Starts",
+      "Graduates",
+      "Drops",
+      "End Enrollments",
+      "Retention %",
+      "Rev / Student",
+      "Enterprise Rev",
+      "Degrees Rev",
+      "Other Edu Rev",
+      "Total Revenue",
+      "Title IV Revenue",
+      "Title IV % (90/10)",
+      "Instructor Payouts",
+      "Content Rev Share %",
+      "Cost of Revenue",
+      "Gross Profit",
+      "Gross Margin %",
+      "Sales & Marketing",
+      "S&M Intensity %",
+      "Adj EBITDA",
+      "EBITDA Margin %",
+      "Money Tol",
+    ],
+    ...report.schedule.map((s) => [
+      safeText(s.sheet),
+      safeText(s.period),
+      safeText(s.currency),
+      intCell(s.monthsInPeriod),
+      intCell(s.dau),
+      intCell(s.mau),
+      pctCell(s.dauMauPct),
+      intCell(s.paidSubscribers),
+      pctCell(s.paidConversionPct),
+      neutralDecCell(s.arpu),
+      numCell(s.subscriptionRevenue, s.currency),
+      intCell(s.begEnrollments),
+      intCell(s.newStarts),
+      intCell(s.graduates),
+      intCell(s.drops),
+      intCell(s.endEnrollments),
+      pctCell(s.retentionRatePct),
+      neutralDecCell(s.revPerStudent),
+      numCell(s.enterpriseRevenue, s.currency),
+      numCell(s.degreesRevenue, s.currency),
+      numCell(s.otherEduRevenue, s.currency),
+      numCell(s.totalRevenue, s.currency),
+      numCell(s.titleIvRevenue, s.currency),
+      pctCell(s.titleIvPct),
+      numCell(s.instructorPayouts, s.currency),
+      pctCell(s.revSharePct),
+      numCell(s.costOfRevenue, s.currency),
+      numCell(s.grossProfit, s.currency),
+      pctCell(s.grossMarginPct),
+      numCell(s.salesMarketing, s.currency),
+      pctCell(s.smIntensityPct),
+      numCell(s.adjEbitda, s.currency),
+      pctCell(s.ebitdaMarginPct),
+      neutralDecCell(s.moneyTol),
+    ]),
+  ];
+
+  return buildCleanXlsxBytes([
+    { name: "_Crossfoot_Edu_Audit", rows: auditRows },
+    { name: "_Crossfoot_Edu_Sched", rows: schedRows },
   ]);
 }

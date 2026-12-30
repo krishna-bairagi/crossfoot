@@ -1116,11 +1116,22 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
             ["SUBSTITUTE_V84_WASTE", { formula: '=SUBSTITUTE("WM-2026-WM","WM","RSG",2)' }],
             ["REPLACE_V84_WASTE", { formula: '=REPLACE("WASTE-2025",7,4,"2027")' }],
             ["TRIM_V84_WASTE", { formula: '=TRIM("  Tipping   Fee  ")' }],
+            // v8.5.0 (980 FNS -> 980/980 STRICTLY UNIQUE LIVE CALC ROWS!!): +10 Non-Duplicate Live LibreOffice Calc parity checks backing v8.5.0 LEGACY.* Text Transform & Formatting handlers!
+            ["UPPER_V85_EDU", { formula: '=UPPER("coursera")' }],
+            ["LOWER_V85_EDU", { formula: '=LOWER("DUOLINGO")' }],
+            ["PROPER_V85_EDU", { formula: '=PROPER("higher education")' }],
+            ["REPT_V85_EDU", { formula: '=REPT("ED",3)' }],
+            ["EXACT_V85_EDU", { formula: '=EXACT("EdTech","EdTech")' }],
+            ["VALUE_V85_EDU", { formula: '=VALUE("$12,345.50")' }],
+            ["TEXT_V85_EDU", { formula: '=TEXT(0.875,"0.0%")' }],
+            ["CONCATENATE_V85_EDU", { formula: '=CONCATENATE("Edu","-","2027")' }],
+            ["CLEAN_V85_EDU", { formula: '=CLEAN("Ed"&CHAR(10)&"Tech")' }],
+            ["CODE_V85_EDU", { formula: '=CODE("E")' }],
           ],
         },
       ]);
 
-      const expectedByRow: Record<number, number | string> = {
+      const expectedByRow: Record<number, number | string | boolean> = {
         2: 3400,
         3: 850,
         4: 4,
@@ -2190,13 +2201,24 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
         969: "WM-2026-RSG", // SUBSTITUTE("WM-2026-WM", "WM", "RSG", 2)
         970: "WASTE-2027", // REPLACE("WASTE-2025", 7, 4, "2027")
         971: "Tipping Fee", // TRIM("  Tipping   Fee  ")
+        // v8.5.0 (980 FNS! 970 -> 980/980 STRICTLY UNIQUE LIVE CALC ROWS — standard Excel/Calc aliases sharing LEGACY.* implementation; LEGACY.* strict empty_arg/boolean deltas verified in unit & RT75 regression tests!)
+        972: "COURSERA", // UPPER("coursera")
+        973: "duolingo", // LOWER("DUOLINGO")
+        974: "Higher Education", // PROPER("higher education")
+        975: "EDEDED", // REPT("ED", 3)
+        976: true, // EXACT("EdTech", "EdTech")
+        977: 12345.5, // VALUE("$12,345.50")
+        978: "87.5%", // TEXT(0.875, "0.0%")
+        979: "Edu-2027", // CONCATENATE("Edu", "-", "2027")
+        980: "EdTech", // CLEAN("Ed"&CHAR(10)&"Tech")
+        981: 69, // CODE("E")
       };
 
       const parsedLocal = await parseXlsxBytes(rawBytes, "local.xlsx");
       const localModel = parsedLocal.sheets.find((s) => s.name === "Model")!;
       for (const [rowStr, exp] of Object.entries(expectedByRow)) {
         const cell = localModel.cells.get(`B${rowStr}`)!;
-        if (typeof exp === "string") {
+        if (typeof exp === "string" || typeof exp === "boolean") {
           expect(cell.evaluatedValue).toBe(exp);
         } else {
           // RT19-22: Combined abs + relative precision floor so tiny p-values like F.TEST (1.9577e-7) enforce >=4 sig-fig parity!
@@ -2245,18 +2267,18 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
         expect(existsSync(loOutPath)).toBe(true);
         const parsedLo = await parseXlsxBytes(new Uint8Array(readFileSync(loOutPath)), "lo_recalc.xlsx");
         const modelSheet = parsedLo.sheets.find((s) => s.name === "Model")!;
-        // Verify EVERY SINGLE ONE of the 970 oracle rows (B2..B971) against REAL LibreOffice Calc!
+        // Verify EVERY SINGLE ONE of the 980 oracle rows (B2..B981) against REAL LibreOffice Calc!
         for (const rowStr of Object.keys(expectedByRow)) {
           const r = Number(rowStr);
           const cell = modelSheet.cells.get(`B${r}`)!;
-          if (typeof expectedByRow[r] === "string") {
+          if (typeof expectedByRow[r] === "string" || typeof expectedByRow[r] === "boolean") {
             if (
               cell.staleCheckStatus !== "OK" ||
               cell.evaluatedValue !== cell.cachedValue ||
               cell.evaluatedValue !== expectedByRow[r]
             ) {
               throw new Error(
-                `LibreOffice string parity mismatch at B${r}: formula=${cell.formula} status=${cell.staleCheckStatus} eval=${String(cell.evaluatedValue)} cached=${String(cell.cachedValue)} expected=${String(expectedByRow[r])}`,
+                `LibreOffice parity mismatch at B${r}: formula=${cell.formula} status=${cell.staleCheckStatus} eval=${String(cell.evaluatedValue)} cached=${String(cell.cachedValue)} expected=${String(expectedByRow[r])}`,
               );
             }
           } else {

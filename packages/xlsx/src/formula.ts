@@ -1074,6 +1074,7 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     "LEGACY.IMASINH", "LEGACY.IMACOSH", "LEGACY.IMATANH", "LEGACY.IMLOG", "LEGACY.HEX2BIN",
     "LEGACY.BIN2HEX", "LEGACY.BIN2OCT", "LEGACY.OCT2BIN", "LEGACY.OCT2HEX", "LEGACY.HEX2OCT",
     "DATEVALUE", "LEGACY.DATEVALUE", "LEGACY.LEFT", "LEGACY.RIGHT", "LEGACY.LEN", "LEGACY.TRIM",
+    "VALUE", "CODE", "LEGACY.UPPER", "LEGACY.LOWER", "LEGACY.PROPER", "LEGACY.VALUE", "LEGACY.CLEAN", "LEGACY.CODE",
   ]);
   // RT36-04 + RT37-15 + RT42-14 + v5.4.0: Full multi-arg elementwise broadcast inside ARRAYFORMULA!
   const ELEMENTWISE_MULTIARG_FNS = new Set([
@@ -1129,6 +1130,7 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     "LEGACY.WEEKDAY", "LEGACY.WEEKNUM", "LEGACY.ISOWEEKNUM", "LEGACY.TIMEVALUE",
     "LEGACY.LEFT", "LEGACY.RIGHT", "LEGACY.MID", "LEGACY.FIND", "LEGACY.SEARCH", "LEGACY.SUBSTITUTE", "LEGACY.REPLACE",
     "LEFT", "RIGHT", "MID", "FIND", "SEARCH", "SUBSTITUTE", "REPLACE",
+    "LEGACY.REPT", "LEGACY.EXACT", "LEGACY.TEXT", "LEGACY.CONCATENATE", "REPT", "EXACT", "TEXT", "CONCATENATE",
     "PMT", "PPMT", "IPMT", "PV", "FV", "NPER", "RATE",
     "DB", "VDB", "ISPMT", "PDURATION", "RRI", "DATE", "TIME", "DAYS", "DAYS360", "DATEDIF",
     "YEAR", "MONTH", "DAY", "HOUR", "MINUTE", "SECOND", "WEEKDAY", "WEEKNUM", "ISOWEEKNUM", "TIMEVALUE",
@@ -1143,7 +1145,9 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
   const isWorkdayHolidayFn =
     fn.startsWith("NETWORKDAYS") || fn.startsWith("WORKDAY") || fn === "LEGACY.NETWORKDAYS" || fn === "LEGACY.WORKDAY";
   const maxBroadcastArgs =
-    fn === "ODDFPRICE" || fn === "ODDFPRICE_ADD" || fn === "LEGACY.ODDFPRICE" || fn === "ODDFYIELD" || fn === "ODDFYIELD_ADD" || fn === "LEGACY.ODDFYIELD"
+    fn === "CONCATENATE" || fn === "LEGACY.CONCATENATE"
+      ? 255
+      : fn === "ODDFPRICE" || fn === "ODDFPRICE_ADD" || fn === "LEGACY.ODDFPRICE" || fn === "ODDFYIELD" || fn === "ODDFYIELD_ADD" || fn === "LEGACY.ODDFYIELD"
       ? 9
       : fn === "ACCRINT" ||
           fn === "ACCRINT_ADD" ||
@@ -5785,12 +5789,15 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       return { status: "OK", value: str };
     }
     case "UPPER":
-    case "LOWER": {
+    case "LEGACY.UPPER":
+    case "LOWER":
+    case "LEGACY.LOWER": {
       if (args.length !== 1) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (fn.startsWith("LEGACY.") && args[0]!.kind === "empty_arg") return { status: "ERROR", errorCode: "#VALUE!" };
       const tRes = evaluateAst(args[0]!, ctx);
       if (tRes.status !== "OK") return tRes;
       const str = toExcelText(tRes.value);
-      return { status: "OK", value: fn === "UPPER" ? str.toUpperCase() : str.toLowerCase() };
+      return { status: "OK", value: fn === "UPPER" || fn === "LEGACY.UPPER" ? str.toUpperCase() : str.toLowerCase() };
     }
     case "CONCAT": {
       if (args.length < 1) return { status: "ERROR", errorCode: "#VALUE!" };
@@ -6037,8 +6044,10 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       }
       return { status: "OK", value: parts.join(delim) };
     }
-    case "VALUE": {
+    case "VALUE":
+    case "LEGACY.VALUE": {
       if (args.length !== 1) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (fn === "LEGACY.VALUE" && args[0]!.kind === "empty_arg") return { status: "ERROR", errorCode: "#VALUE!" };
       const r = evaluateAst(args[0]!, ctx);
       if (r.status !== "OK") return r;
       if (typeof r.value === "number") return { status: "OK", value: r.value };
@@ -6084,12 +6093,15 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       if (isPct) num = num / 100;
       return { status: "OK", value: num === 0 ? 0 : num };
     }
-    case "REPT": {
+    case "REPT":
+    case "LEGACY.REPT": {
       if (args.length !== 2) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (fn === "LEGACY.REPT" && (args[0]!.kind === "empty_arg" || args[1]!.kind === "empty_arg")) return { status: "ERROR", errorCode: "#VALUE!" };
       const tRes = evaluateAst(args[0]!, ctx);
       if (tRes.status !== "OK") return tRes;
       const nRes = evaluateAst(args[1]!, ctx);
       if (nRes.status !== "OK") return nRes;
+      if (fn === "LEGACY.REPT" && typeof nRes.value === "boolean") return { status: "ERROR", errorCode: "#VALUE!" };
       const rawN = toArithNum(nRes.value);
       // RT13-14: Reject non-finite Infinity so `REPT("", Infinity)` never throws RangeError!
       if (!Number.isFinite(rawN) || rawN < 0) return { status: "ERROR", errorCode: "#VALUE!" };
@@ -6098,16 +6110,20 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       if (txt.length * n > 32767) return { status: "ERROR", errorCode: "#VALUE!" };
       return { status: "OK", value: txt.repeat(n) };
     }
-    case "EXACT": {
+    case "EXACT":
+    case "LEGACY.EXACT": {
       if (args.length !== 2) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (fn === "LEGACY.EXACT" && (args[0]!.kind === "empty_arg" || args[1]!.kind === "empty_arg")) return { status: "ERROR", errorCode: "#VALUE!" };
       const aRes = evaluateAst(args[0]!, ctx);
       if (aRes.status !== "OK") return aRes;
       const bRes = evaluateAst(args[1]!, ctx);
       if (bRes.status !== "OK") return bRes;
       return { status: "OK", value: toExcelText(aRes.value) === toExcelText(bRes.value) };
     }
-    case "PROPER": {
+    case "PROPER":
+    case "LEGACY.PROPER": {
       if (args.length !== 1) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (fn === "LEGACY.PROPER" && args[0]!.kind === "empty_arg") return { status: "ERROR", errorCode: "#VALUE!" };
       const tRes = evaluateAst(args[0]!, ctx);
       if (tRes.status !== "OK") return tRes;
       // RT13-17: Use Unicode `\p{L}` letter classes so `"société générale"` -> `"Société Générale"`!
@@ -8503,8 +8519,10 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       }
       return { status: "OK", value: String.fromCharCode(code) };
     }
-    case "CODE": {
+    case "CODE":
+    case "LEGACY.CODE": {
       if (args.length !== 1) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (fn === "LEGACY.CODE" && args[0]!.kind === "empty_arg") return { status: "ERROR", errorCode: "#VALUE!" };
       const r0 = evaluateAst(args[0]!, ctx);
       if (r0.status !== "OK") return r0;
       const s = toExcelText(r0.value);
@@ -8514,8 +8532,10 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       if (cpIdx >= 0) return { status: "OK", value: 128 + cpIdx };
       return { status: "OK", value: s.charCodeAt(0) };
     }
-    case "CLEAN": {
+    case "CLEAN":
+    case "LEGACY.CLEAN": {
       if (args.length !== 1) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (fn === "LEGACY.CLEAN" && args[0]!.kind === "empty_arg") return { status: "ERROR", errorCode: "#VALUE!" };
       const r0 = evaluateAst(args[0]!, ctx);
       if (r0.status !== "OK") return r0;
       return { status: "OK", value: toExcelText(r0.value).replace(/[\x00-\x1f]/g, "") };
@@ -10371,11 +10391,23 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       if (r.status === "UNSUPPORTED") return r;
       return { status: "OK", value: r.status === "ERROR" && r.errorCode !== "#N/A" };
     }
-    case "CONCATENATE": {
+    case "CONCATENATE":
+    case "LEGACY.CONCATENATE": {
       if (args.length < 1) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (fn === "LEGACY.CONCATENATE" && args.some((a) => a.kind === "empty_arg")) return { status: "ERROR", errorCode: "#VALUE!" };
       let out = "";
       for (const a of args) {
         if (a.kind === "empty_arg") continue;
+        if (a.kind === "range") {
+          const vals = collectRangeCells(a, ctx);
+          if (vals.status === "ERROR") return { status: "ERROR", errorCode: vals.errorCode ?? "#VALUE!" };
+          if (vals.status !== "OK") return { status: "UNSUPPORTED", reason: vals.reason ?? "Unsupported range in CONCATENATE." };
+          for (const rv of vals.values) {
+            out += toExcelText(rv);
+            if (out.length > 32767) return { status: "ERROR", errorCode: "#VALUE!" };
+          }
+          continue;
+        }
         const r = evaluateAst(a, ctx);
         if (r.status !== "OK") return r;
         out += toExcelText(r.value);
@@ -10587,8 +10619,10 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       const frac = pos - lo;
       return { status: "OK", value: sorted[lo]! + frac * (sorted[hi]! - sorted[lo]!) };
     }
-    case "TEXT": {
+    case "TEXT":
+    case "LEGACY.TEXT": {
       if (args.length !== 2) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (fn === "LEGACY.TEXT" && (args[0]!.kind === "empty_arg" || args[1]!.kind === "empty_arg")) return { status: "ERROR", errorCode: "#VALUE!" };
       const vRes = evaluateAst(args[0]!, ctx);
       if (vRes.status !== "OK") return vRes;
       const fRes = evaluateAst(args[1]!, ctx);
@@ -14754,6 +14788,9 @@ function formatExcelTextValue(val: EvalScalar | undefined, fmtRaw: string): stri
   }
   const formattedNum = fracPart !== undefined && fracPart.length > 0 ? `${intPart}.${fracPart}` : intPart;
   const signPrefix = num < 0 && !isExplicitNegSec ? "-" : "";
+  if (signPrefix && lead.startsWith("(")) {
+    return restoreLits(`(${signPrefix}${lead.slice(1)}${formattedNum}${trail}`);
+  }
   return restoreLits(`${signPrefix}${lead}${formattedNum}${trail}`);
 }
 

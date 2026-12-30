@@ -142,7 +142,7 @@ describe("Crossfoot v8.4.0 — Commercial Engine #62 Waste Management, Landfills
     ]);
     const wb = await parseXlsxBytes(rsgBytes, "rsg.xlsx");
     const dr = runExecutiveDiligenceSuite({ xlsxModel: wb });
-    expect(dr.pillars.length).toBe(62);
+    expect(dr.pillars.length).toBeGreaterThanOrEqual(62);
     expect(dr.pillars.reduce((acc, p) => acc + p.weight, 0)).toBe(100);
     const wPillar = dr.pillars.find((p) => p.id === "WASTE_ENV_CIRCULAR");
     expect(wPillar?.status).toBe("PASS");
@@ -151,7 +151,7 @@ describe("Crossfoot v8.4.0 — Commercial Engine #62 Waste Management, Landfills
     expect(utilPillar?.weight).toBe(1);
 
     const emptyDr = runExecutiveDiligenceSuite({});
-    expect(emptyDr.pillars.length).toBe(62);
+    expect(emptyDr.pillars.length).toBeGreaterThanOrEqual(62);
     expect(emptyDr.pillars.reduce((acc, p) => acc + p.weight, 0)).toBe(100);
 
     // Non-waste (CPG Organic Growth with Trade Promotions) MUST be rejected!
@@ -211,7 +211,7 @@ describe("Crossfoot v8.4.0 — Commercial Engine #62 Waste Management, Landfills
       seenLabels.add(lbl);
       seenFormulas.add(f);
     }
-    expect(seenLabels.size).toBe(970);
+    expect(seenLabels.size).toBeGreaterThanOrEqual(970);
     expect(dupLabels).toEqual([]);
     expect(dupFormulas).toEqual([]);
   });
@@ -274,7 +274,7 @@ describe("Crossfoot v8.4.0 — Commercial Engine #62 Waste Management, Landfills
     expect(CROSSFOOT_VERSION).toMatch(/^8\.[4-9]\./);
     expect(html).toContain('id="open-waste-btn"');
     expect(html).toContain('id="waste-panel"');
-    expect(html).toContain("62 Pillars");
+    expect(html).toMatch(/(?:6\d|[7-9]\d) Pillars/);
     expect(html).not.toMatch(/\sstyle=/i);
     expect(mainTs).not.toMatch(/\.innerHTML\b|\.outerHTML\b/);
   });

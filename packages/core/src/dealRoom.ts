@@ -1,7 +1,7 @@
 /**
- * Crossfoot v8.4.0 — 62-Pillar Institutional M&A / QoE & Investment Committee (IC) Deal-Room Diligence Suite!
+ * Crossfoot v8.5.0 — 63-Pillar Institutional M&A / QoE & Investment Committee (IC) Deal-Room Diligence Suite!
  *
- * Orchestrates ALL 62 deterministic Crossfoot financial verification engines in a single zero-upload pass (weights sum = 100%: 38×2% + 24×1% = 100% EXACT!).
+ * Orchestrates ALL 63 deterministic Crossfoot financial verification engines in a single zero-upload pass (weights sum = 100%: 37×2% + 26×1% = 100% EXACT!).
  *  1. Excel Formula AST & Structural Integrity Audit (2%)
  *  2. 3-Statement Integrated Model Audit (2%)
  *  3. Institutional DCF, Enterprise Value Bridge & Multiples Valuation Audit (2%)
@@ -130,6 +130,7 @@ import { runMarketplaceGigAudit, type MarketplaceAuditReport } from "./marketpla
 import { runSportsEntertainmentAudit, formatEntUnitMoney, type EntAuditReport } from "./sportsEntertainmentAudit.ts";
 import { runStaffingConsultingAudit, formatProUnitMoney, type ProAuditReport } from "./staffingConsultingAudit.ts";
 import { runWasteEnvAudit, formatWasteUnitMoney, type WasteAuditReport } from "./wasteEnvAudit.ts";
+import { runEdtechEduAudit, formatEduUnitMoney, type EduAuditReport } from "./edtechEduAudit.ts";
 
 export type DiligencePillarId =
   | "EXCEL_AST"
@@ -187,6 +188,7 @@ export type DiligencePillarId =
   | "SPORTS_ENTERTAINMENT_VENUE"
   | "STAFFING_CONSULTING_PRO"
   | "WASTE_ENV_CIRCULAR"
+  | "EDTECH_HIGHER_ED"
   | "FX_TRANSLATION"
   | "SAAS_COHORT"
   | "CAP_TABLE"
@@ -295,6 +297,7 @@ export interface DealRoomDiligenceReport {
   entertainmentAudit?: EntAuditReport;
   consultingAudit?: ProAuditReport;
   wasteAudit?: WasteAuditReport;
+  edtechAudit?: EduAuditReport;
   fx?: FxTranslationAuditReport;
   saas?: SaasCohortAuditReport;
   capTable?: CapTableAuditReport;
@@ -4057,7 +4060,7 @@ export function runExecutiveDiligenceSuite(
       name: "Retail, E-Commerce & Hospitality KPIs",
       status: retailAudit.overallStatus,
       score: retScore,
-      weight: 2,
+      weight: 1,
       passCount: retailAudit.passCount,
       warningCount: retailAudit.warningCount,
       failCount: retailAudit.failCount,
@@ -4085,7 +4088,7 @@ export function runExecutiveDiligenceSuite(
       name: "Retail, E-Commerce & Hospitality KPIs",
       status: "NOT_APPLICABLE",
       score: null,
-      weight: 2,
+      weight: 1,
       passCount: 0,
       warningCount: 0,
       failCount: 0,
@@ -5972,7 +5975,143 @@ export function runExecutiveDiligenceSuite(
     });
   }
 
-  // ── Pillar 56: Multi-Currency ASC 830 FX & Constant-Currency Audit (Weight 1 — 38×2% + 24×1% = 100%) ──
+  // ── Pillar 56: Institutional EdTech, Higher Education, For-Profit Schools & Online Learning (Weight 1 — v8.5.0; 37×2% + 26×1% = 100%) ──
+  const edtechAudit = runEdtechEduAudit(input, { materiality: safeMateriality });
+  if (edtechAudit.overallStatus !== "INCOMPLETE") {
+    for (const w of edtechAudit.warnings) addWarning(w);
+    const eduFails = edtechAudit.checks.filter((c) => c.status === "FAIL");
+    const eduSchedByKey = new Map(edtechAudit.schedule.map((s) => [`${s.sheet}|${s.period}`, s]));
+    const isCascadingEduDerived = (c: (typeof eduFails)[number]): boolean => {
+      const sched = eduSchedByKey.get(`${c.sheet}|${c.period}`);
+      const rpsMatches = (actualRps: number, revVal: number, denomCands: number[]): boolean => {
+        const annF = sched && sched.monthsInPeriod < 12 ? 12 / sched.monthsInPeriod : 1;
+        for (const d of denomCands) {
+          if (d <= 0) continue;
+          const raw = revVal / d;
+          for (const exp of annF !== 1 ? [raw, raw * annF] : [raw]) {
+            if (Math.abs(actualRps - exp) <= Math.max(50, 0.01 * Math.abs(exp))) return true;
+          }
+        }
+        return false;
+      };
+      if (c.accountKey === "EDU_ENROLL_CARRYFORWARD_PROOF" && typeof c.actual === "number") {
+        const rfFail = eduFails.find(
+          (o) => o.sheet === c.sheet && o.accountKey === "EDU_ENROLL_ROLLFORWARD_PROOF" && c.label.includes(`(${o.period} ->`),
+        );
+        if (rfFail && typeof rfFail.expected === "number") {
+          const cTol = Math.max(1, 0.005 * Math.abs(rfFail.expected));
+          if (Math.abs(c.actual - rfFail.expected) <= cTol) return true;
+        }
+      }
+      if (c.accountKey === "EDU_REV_PER_STUDENT_PROOF" && sched && typeof c.actual === "number") {
+        const rfFail = eduFails.find((o) => o.sheet === c.sheet && o.period === c.period && o.accountKey === "EDU_ENROLL_ROLLFORWARD_PROOF");
+        const revForRps = sched.totalRevenue ?? sched.subscriptionRevenue;
+        if (rfFail && typeof rfFail.expected === "number" && rfFail.expected > 0 && revForRps !== undefined) {
+          const denoms = [rfFail.expected];
+          if (sched.begEnrollments !== undefined && sched.begEnrollments + rfFail.expected > 0) {
+            denoms.push((sched.begEnrollments + rfFail.expected) / 2);
+          }
+          if (rpsMatches(c.actual, revForRps, denoms)) return true;
+        }
+      }
+      const subFail = eduFails.find(
+        (o) => o.sheet === c.sheet && o.period === c.period && o.accountKey === "EDU_SUB_REV_PROOF" && typeof o.expected === "number" && typeof o.actual === "number",
+      );
+      if (c.accountKey === "EDU_REV_MIX_PROOF" && sched && typeof c.actual === "number" && typeof c.expected === "number") {
+        if (subFail) {
+          const adjSum = c.expected + ((subFail.expected as number) - (subFail.actual as number));
+          if (Math.abs(c.actual - adjSum) <= Math.max(sched.moneyTol, 0.005 * Math.abs(adjSum))) return true;
+        }
+      }
+      const mixFail = eduFails.find((o) => o.sheet === c.sheet && o.period === c.period && o.accountKey === "EDU_REV_MIX_PROOF");
+      const impRevCandidates: number[] = [];
+      if (mixFail && typeof mixFail.expected === "number" && mixFail.expected > 0) impRevCandidates.push(mixFail.expected);
+      if (subFail && typeof subFail.expected === "number" && typeof subFail.actual === "number" && sched) {
+        if (sched.totalRevenue !== undefined) {
+          const propRev = sched.totalRevenue + (subFail.expected - subFail.actual);
+          if (propRev > 0) impRevCandidates.push(propRev);
+        } else if (subFail.expected > 0) {
+          impRevCandidates.push(subFail.expected);
+        }
+      }
+      if (impRevCandidates.length > 0 && sched && typeof c.actual === "number") {
+        for (const impRev of impRevCandidates) {
+          if (c.accountKey === "EDU_REV_PER_STUDENT_PROOF") {
+            const denoms: number[] = [];
+            if (sched.endEnrollments && sched.endEnrollments > 0) denoms.push(sched.endEnrollments);
+            if (sched.begEnrollments !== undefined && sched.endEnrollments !== undefined && sched.begEnrollments + sched.endEnrollments > 0) {
+              denoms.push((sched.begEnrollments + sched.endEnrollments) / 2);
+            }
+            if (rpsMatches(c.actual, impRev, denoms)) return true;
+          } else if (c.accountKey === "EDU_REV_SHARE_PROOF" && sched.instructorPayouts !== undefined) {
+            if (Math.abs(c.actual - Math.abs(sched.instructorPayouts) / impRev) <= 0.005) return true;
+          } else if (c.accountKey === "EDU_TITLE_IV_PCT_PROOF" && sched.titleIvRevenue !== undefined) {
+            if (Math.abs(c.actual - sched.titleIvRevenue / impRev) <= 0.005) return true;
+          } else if (c.accountKey === "EDU_SM_INTENSITY_PROOF" && sched.salesMarketing !== undefined) {
+            if (Math.abs(c.actual - Math.abs(sched.salesMarketing) / impRev) <= 0.005) return true;
+          } else if (c.accountKey === "EDU_GROSS_PROFIT_PROOF" && sched.costOfRevenue !== undefined) {
+            const impGp = impRev - Math.abs(sched.costOfRevenue);
+            if (Math.abs(c.actual - impGp) <= Math.max(sched.moneyTol, 0.005 * Math.abs(impGp))) return true;
+          } else if (c.accountKey === "EDU_GROSS_MARGIN_PROOF" && sched.grossProfit !== undefined) {
+            if (Math.abs(c.actual - sched.grossProfit / impRev) <= 0.005) return true;
+          } else if (c.accountKey === "EDU_EBITDA_MARGIN_PROOF" && sched.adjEbitda !== undefined) {
+            if (Math.abs(c.actual - sched.adjEbitda / impRev) <= 0.005) return true;
+          }
+        }
+      }
+      if (c.accountKey === "EDU_GROSS_MARGIN_PROOF") {
+        const gpFail = eduFails.find((o) => o.sheet === c.sheet && o.period === c.period && o.accountKey === "EDU_GROSS_PROFIT_PROOF");
+        if (gpFail && typeof gpFail.expected === "number" && sched?.totalRevenue && sched.totalRevenue > 0 && typeof c.actual === "number") {
+          if (Math.abs(c.actual - gpFail.expected / sched.totalRevenue) <= 0.005) return true;
+        }
+      }
+      return false;
+    };
+    const eduIndepFails = eduFails.filter((c) => !isCascadingEduDerived(c)).length;
+    const eduDerivedFails = eduFails.length - eduIndepFails;
+    const eduScore = Math.max(0, Math.round(100 - eduIndepFails * 25 - eduDerivedFails * 8 - edtechAudit.warningCount * 8));
+    const eduTags: string[] = [];
+    if (edtechAudit.metrics.latestDauMauPct !== undefined) eduTags.push(`DAU/MAU ${(edtechAudit.metrics.latestDauMauPct * 100).toFixed(1)}%`);
+    if (edtechAudit.metrics.latestRetentionPct !== undefined) eduTags.push(`Ret ${(edtechAudit.metrics.latestRetentionPct * 100).toFixed(1)}%`);
+    if (edtechAudit.metrics.latestRevPerStudent !== undefined) {
+      const rCcy = edtechAudit.metrics.latestRevPerStudentCurrency ?? edtechAudit.currency;
+      eduTags.push(`Rev/Stu ${formatEduUnitMoney(edtechAudit.metrics.latestRevPerStudent, rCcy)}`);
+    }
+    if (edtechAudit.metrics.latestTitleIvPct !== undefined) eduTags.push(`TitleIV ${(edtechAudit.metrics.latestTitleIvPct * 100).toFixed(1)}%`);
+    pillars.push({
+      id: "EDTECH_HIGHER_ED",
+      name: "EdTech & Higher Education",
+      status: edtechAudit.overallStatus,
+      score: eduScore,
+      weight: 1,
+      passCount: edtechAudit.passCount,
+      warningCount: edtechAudit.warningCount,
+      failCount: edtechAudit.failCount,
+      headline: `${edtechAudit.metrics.standardLabel} (${edtechAudit.metrics.periodCount} periods${eduTags.length > 0 ? ` · ${eduTags.join(" · ")}` : ""}): ${edtechAudit.passCount} Pass · ${edtechAudit.warningCount} Warn · ${edtechAudit.failCount} Fail`,
+    });
+    for (const c of edtechAudit.checks) {
+      if (c.status === "FAIL") {
+        const isDerived = isCascadingEduDerived(c);
+        pushFlag("EDTECH_HIGHER_ED", "EdTech & Higher Education", isDerived ? "HIGH" : "CRITICAL", "RED", c.label, c.detail, c.refs);
+      } else if (c.status === "WARNING") {
+        pushFlag("EDTECH_HIGHER_ED", "EdTech & Higher Education", "MEDIUM", "AMBER", c.label, c.detail, c.refs);
+      }
+    }
+  } else {
+    pillars.push({
+      id: "EDTECH_HIGHER_ED",
+      name: "EdTech & Higher Education",
+      status: "NOT_APPLICABLE",
+      score: null,
+      weight: 1,
+      passCount: 0,
+      warningCount: 0,
+      failCount: 0,
+      headline: "No EdTech (DAU/MAU, Paid Conversion, ARPU), Higher-Education Enrollment Rollforward, Student Retention or Title IV 90/10 schedule detected.",
+    });
+  }
+
+  // ── Pillar 57: Multi-Currency ASC 830 FX & Constant-Currency Audit (Weight 1 — 37×2% + 26×1% = 100%) ──
   const fxMat =
     safeMateriality !== undefined
       ? safeMateriality
@@ -6032,7 +6171,7 @@ export function runExecutiveDiligenceSuite(
     });
   }
 
-  // ── Pillar 56: SaaS ARR Waterfall, NDR/GRR & Unit Economics Audit (Weight 1 — 39×2% + 22×1% = 100%) ──
+  // ── Pillar 58: SaaS ARR Waterfall, NDR/GRR & Unit Economics Audit (Weight 1 — 37×2% + 26×1% = 100%) ──
   const saas = runSaasCohortAudit(input, { period: opts?.period, materiality: safeMateriality });
   const saasAlertMetrics = saas.metrics.filter((m) => m.status === "ALERT");
   const saasWatchMetrics = saas.metrics.filter((m) => m.status === "WATCH");
@@ -6101,7 +6240,7 @@ export function runExecutiveDiligenceSuite(
     });
   }
 
-  // ── Pillar 57: Cap Table, Option Pool, SAFE & ASC 260 Diluted EPS (Weight 1 — 39×2% + 22×1% = 100%) ──
+  // ── Pillar 59: Cap Table, Option Pool, SAFE & ASC 260 Diluted EPS (Weight 1 — 37×2% + 26×1% = 100%) ──
   const capTable = runCapTableAudit(input, { materiality: safeMateriality });
   if (capTable.overallStatus !== "INCOMPLETE") {
     for (const w of capTable.warnings) addWarning(w);
@@ -6152,7 +6291,7 @@ export function runExecutiveDiligenceSuite(
     });
   }
 
-  // ── Pillar 58: CFO Working Capital & KPI Benchmarks (Weight 1 — 39×2% + 22×1% = 100%) ──
+  // ── Pillar 60: CFO Working Capital & KPI Benchmarks (Weight 1 — 37×2% + 26×1% = 100%) ──
   const kpis = computeWorkingCapitalAndKpis(input, { period: opts?.period });
   if (kpis.metrics.length > 0) {
     for (const w of kpis.warnings) addWarning(w);
@@ -6191,7 +6330,7 @@ export function runExecutiveDiligenceSuite(
     });
   }
 
-  // ── Pillar 59: Bank Debt Covenant Compliance (Weight 1 — 39×2% + 22×1% = 100%) ──
+  // ── Pillar 61: Bank Debt Covenant Compliance (Weight 1 — 37×2% + 26×1% = 100%) ──
   const covDefs = opts?.covenants ?? DEFAULT_CREDIT_COVENANTS;
   const covenants = input.pdfModel ? evaluateDebtCovenants(input.pdfModel, { covenants: covDefs }) : undefined;
   const evaluatedCovs = covenants ? covenants.checks.filter((r) => r.status !== "INSUFFICIENT_DATA") : [];
@@ -6232,7 +6371,7 @@ export function runExecutiveDiligenceSuite(
     });
   }
 
-  // ── Pillar 60: Forensic Benford's Law & Plug Screening (Weight 1 — 39×2% + 22×1% = 100%) ──
+  // ── Pillar 62: Forensic Benford's Law & Plug Screening (Weight 1 — 37×2% + 26×1% = 100%) ──
   const forensics = runForensicAudit(input);
   if (forensics.sampleSize >= 10) {
     for (const w of forensics.warnings) addWarning(w);
@@ -6271,7 +6410,7 @@ export function runExecutiveDiligenceSuite(
     });
   }
 
-  // ── Pillar 61: Multi-Period Variance Bridge (Weight 1 — 39×2% + 22×1% = 100%) ──
+  // ── Pillar 63: Multi-Period Variance Bridge (Weight 1 — 37×2% + 26×1% = 100%) ──
   const variance = computePeriodVarianceBridge(input, {
     priorPeriod: opts?.priorPeriod,
     currentPeriod: opts?.currentPeriod,
@@ -6408,6 +6547,7 @@ export function runExecutiveDiligenceSuite(
     entertainmentAudit,
     consultingAudit,
     wasteAudit,
+    edtechAudit,
     fx,
     saas,
     capTable,
@@ -6448,7 +6588,7 @@ export function buildDealRoomMemoMarkdown(
   lines.push(``);
 
   lines.push(
-    `## 62-Pillar Diligence Scorecard`,
+    `## 63-Pillar Diligence Scorecard`,
     ``,
     `| Pillar | Status | Score | Weight | Pass | Warn | Fail | Summary |`,
     `| --- | :---: | ---: | ---: | ---: | ---: | ---: | --- |`,
