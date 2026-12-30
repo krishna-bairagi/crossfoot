@@ -202,6 +202,10 @@ import {
   formatWaterSubsectorLabel,
   renderWaterUtilitiesAuditMarkdown,
   runWaterUtilitiesAudit,
+  formatSpaceMoney,
+  formatSpaceSubsectorLabel,
+  renderSpaceSatellitesAuditMarkdown,
+  runSpaceSatellitesAudit,
   formatChemUnitMoney,
   buildSaasAuditMemoMarkdown,
   buildSignOffLedgerCsv,
@@ -420,6 +424,7 @@ import {
   type TicAuditReport,
   type BldgSysAuditReport,
   type WaterAuditReport,
+  type SpaceAuditReport,
   type ReviewerSignOff,
   type RoundingMode,
   type SaasCohortAuditReport,
@@ -528,6 +533,7 @@ import {
   exportTicInspectionLabsAuditXlsx,
   exportBuildingSystemsAuditXlsx,
   exportWaterUtilitiesAuditXlsx,
+  exportSpaceSatellitesAuditXlsx,
   exportSaasCohortAuditXlsx,
   exportSensitivityXlsx,
   exportSurgicalAuditedXlsx,
@@ -725,6 +731,7 @@ interface StudioState {
   ticReport: TicAuditReport | null;
   bldgSysReport: BldgSysAuditReport | null;
   waterReport: WaterAuditReport | null;
+  spaceReport: SpaceAuditReport | null;
   dealRoomReport: DealRoomDiligenceReport | null;
   activeExcelRiskKind: string | null;
   excelRiskCursor: number;
@@ -865,6 +872,7 @@ const state: StudioState = {
   ticReport: null,
   bldgSysReport: null,
   waterReport: null,
+  spaceReport: null,
   dealRoomReport: null,
   activeExcelRiskKind: null,
   excelRiskCursor: 0,
@@ -2468,6 +2476,12 @@ function recomputeReportAndRender(): void {
     recomputeAndRenderWaterPanel();
   } else {
     state.waterReport = null;
+  }
+  const spacePanel = document.getElementById("space-panel");
+  if (spacePanel && !spacePanel.classList.contains("hidden")) {
+    recomputeAndRenderSpacePanel();
+  } else {
+    state.spaceReport = null;
   }
   const drPanel = document.getElementById("dealroom-panel");
   if (drPanel && !drPanel.classList.contains("hidden")) {
@@ -5290,6 +5304,7 @@ function wireEvents(): void {
   wireTicPanelEvents();
   wireBldgPanelEvents();
   wireWaterPanelEvents();
+  wireSpacePanelEvents();
   wireDealRoomPanelEvents();
   wireManualSnipDrag();
 }
@@ -5392,6 +5407,7 @@ function resetSensitivityAndRiskUi(): void {
   state.ticReport = null;
   state.bldgSysReport = null;
   state.waterReport = null;
+  state.spaceReport = null;
   state.dealRoomReport = null;
   lastSensWorkbookFileName = "";
   const sensPanel = document.getElementById("sensitivity-panel");
@@ -6680,6 +6696,26 @@ function resetSensitivityAndRiskUi(): void {
   if (waterGrid) clearChildren(waterGrid);
   const waterTbody = document.getElementById("water-checks-tbody");
   if (waterTbody) clearChildren(waterTbody);
+  document.getElementById("space-panel")?.classList.add("hidden");
+  document.getElementById("open-space-btn")?.setAttribute("aria-expanded", "false");
+  const spaceSummary = document.getElementById("space-summary");
+  if (spaceSummary) spaceSummary.textContent = "";
+  const spaceExpBtn = document.getElementById("space-export-xlsx-btn") as HTMLButtonElement | null;
+  if (spaceExpBtn) spaceExpBtn.disabled = true;
+  const spaceCopyBtn = document.getElementById("space-copy-md-btn") as HTMLButtonElement | null;
+  spaceCopyGen++;
+  if (spaceCopyTimer) {
+    clearTimeout(spaceCopyTimer);
+    spaceCopyTimer = null;
+  }
+  if (spaceCopyBtn) {
+    spaceCopyBtn.disabled = true;
+    spaceCopyBtn.textContent = "Copy Space Memo";
+  }
+  const spaceGrid = document.getElementById("space-summary-grid");
+  if (spaceGrid) clearChildren(spaceGrid);
+  const spaceTbody = document.getElementById("space-checks-tbody");
+  if (spaceTbody) clearChildren(spaceTbody);
   const autoGrid = document.getElementById("auto-summary-grid");
   if (autoGrid) clearChildren(autoGrid);
   const autoTbody = document.getElementById("auto-checks-tbody");
@@ -8525,12 +8561,14 @@ function recomputeAndRenderDealRoomPanel(): void {
               ? "sev-pill sev-pill-GREEN"
               : "sev-pill";
       const card = el("div", cardCls);
-      if (p.id === "INFO_SERVICES_RATINGS" || p.id === "EXCHANGES_MARKET_INFRA" || p.id === "MEDTECH_DEVICES_DIAG" || p.id === "EPC_CONSTRUCTION_AGGREGATES" || p.id === "INSURANCE_BROKERS_MGA" || p.id === "AIRPORTS_TOLLROADS_INFRA" || p.id === "MINING_METALS_ROYALTIES" || p.id === "SPECIALTY_DISTRIBUTION_WHOLESALE" || p.id === "LIFE_ANNUITY_REINSURANCE" || p.id === "TIMBER_FORESTRY_REITS" || p.id === "OILFIELD_SERVICES_DRILLING" || p.id === "SELF_STORAGE_COLD_REITS" || p.id === "HOME_IMPROVEMENT_HARDLINES" || p.id === "AEROSPACE_MRO_ENGINES" || p.id === "SPECIALTY_CHEMICALS_GASES" || p.id === "TIC_INSPECTION_LABS" || p.id === "BUILDING_SYSTEMS_HVAC" || p.id === "WATER_UTILITIES_TREATMENT") {
+      if (p.id === "INFO_SERVICES_RATINGS" || p.id === "EXCHANGES_MARKET_INFRA" || p.id === "MEDTECH_DEVICES_DIAG" || p.id === "EPC_CONSTRUCTION_AGGREGATES" || p.id === "INSURANCE_BROKERS_MGA" || p.id === "AIRPORTS_TOLLROADS_INFRA" || p.id === "MINING_METALS_ROYALTIES" || p.id === "SPECIALTY_DISTRIBUTION_WHOLESALE" || p.id === "LIFE_ANNUITY_REINSURANCE" || p.id === "TIMBER_FORESTRY_REITS" || p.id === "OILFIELD_SERVICES_DRILLING" || p.id === "SELF_STORAGE_COLD_REITS" || p.id === "HOME_IMPROVEMENT_HARDLINES" || p.id === "AEROSPACE_MRO_ENGINES" || p.id === "SPECIALTY_CHEMICALS_GASES" || p.id === "TIC_INSPECTION_LABS" || p.id === "BUILDING_SYSTEMS_HVAC" || p.id === "WATER_UTILITIES_TREATMENT" || p.id === "SPACE_SATELLITES_GEOSPATIAL") {
         card.setAttribute("role", "button");
         card.setAttribute("tabindex", "0");
         const openPillarPanel = () => {
           const panelId =
-            p.id === "WATER_UTILITIES_TREATMENT"
+            p.id === "SPACE_SATELLITES_GEOSPATIAL"
+              ? "space-panel"
+              : p.id === "WATER_UTILITIES_TREATMENT"
               ? "water-panel"
               : p.id === "BUILDING_SYSTEMS_HVAC"
               ? "bldg-panel"
@@ -8566,7 +8604,9 @@ function recomputeAndRenderDealRoomPanel(): void {
                                             ? "exchanges-panel"
                                             : "infoservices-panel";
           const btnId =
-            p.id === "WATER_UTILITIES_TREATMENT"
+            p.id === "SPACE_SATELLITES_GEOSPATIAL"
+              ? "open-space-btn"
+              : p.id === "WATER_UTILITIES_TREATMENT"
               ? "open-water-btn"
               : p.id === "BUILDING_SYSTEMS_HVAC"
               ? "open-bldg-btn"
@@ -8605,7 +8645,8 @@ function recomputeAndRenderDealRoomPanel(): void {
           if (panel) {
             panel.classList.remove("hidden");
             document.getElementById(btnId)?.setAttribute("aria-expanded", "true");
-            if (p.id === "WATER_UTILITIES_TREATMENT") recomputeAndRenderWaterPanel();
+            if (p.id === "SPACE_SATELLITES_GEOSPATIAL") recomputeAndRenderSpacePanel();
+            else if (p.id === "WATER_UTILITIES_TREATMENT") recomputeAndRenderWaterPanel();
             else if (p.id === "BUILDING_SYSTEMS_HVAC") recomputeAndRenderBldgPanel();
             else if (p.id === "TIC_INSPECTION_LABS") recomputeAndRenderTicPanel();
             else if (p.id === "SPECIALTY_CHEMICALS_GASES") recomputeAndRenderIndGasPanel();
@@ -29791,6 +29832,213 @@ function wireWaterPanelEvents(): void {
     } catch {
       if (gen === waterCopyGen) {
         showErrorBanner("Clipboard write blocked by browser — download Water Utility .xlsx instead.");
+      }
+    }
+  });
+}
+
+// ── v11.7.0: Institutional Space, Satellites, Launch Services & Geospatial Infrastructure Audit Drawer (#95) ──
+let spaceCopyTimer: ReturnType<typeof setTimeout> | null = null;
+let spaceCopyGen = 0;
+
+function recomputeAndRenderSpacePanel(): void {
+  const summaryEl = document.getElementById("space-summary");
+  const gridEl = document.getElementById("space-summary-grid");
+  const tbody = document.getElementById("space-checks-tbody");
+  const exportBtn = document.getElementById("space-export-xlsx-btn") as HTMLButtonElement | null;
+  const copyBtn = document.getElementById("space-copy-md-btn") as HTMLButtonElement | null;
+  if (!summaryEl || !gridEl || !tbody) return;
+
+  if (!state.xlsxModel && !state.pdfModel) {
+    state.spaceReport = null;
+    spaceCopyGen++;
+    if (spaceCopyTimer) {
+      clearTimeout(spaceCopyTimer);
+      spaceCopyTimer = null;
+    }
+    summaryEl.textContent = "Load an Excel or PDF Space / Satellite / Launch filing first.";
+    clearChildren(gridEl);
+    clearChildren(tbody);
+    if (exportBtn) exportBtn.disabled = true;
+    if (copyBtn) copyBtn.disabled = true;
+    return;
+  }
+
+  const report = runSpaceSatellitesAudit({
+    xlsxModel: state.xlsxModel ?? undefined,
+    pdfDoc: state.pdfModel ?? undefined,
+    sourceName: state.xlsxModel?.fileName ?? state.pdfModel?.fileName ?? "space_satellites_schedule.xlsx",
+  });
+  state.spaceReport = report;
+  const hasData = report.overallStatus !== "INCOMPLETE";
+  if (exportBtn) exportBtn.disabled = !hasData;
+  if (copyBtn) copyBtn.disabled = !hasData;
+
+  clearChildren(gridEl);
+  clearChildren(tbody);
+
+  if (!hasData) {
+    summaryEl.textContent = "No Satellite Constellation, Orbital Launch, Funded/Unfunded Space Backlog or Geospatial Analytics schedule detected.";
+    return;
+  }
+
+  const m = report.metrics;
+  const sCcy = m.currency || "USD";
+  summaryEl.textContent = `${report.overallStatus} · ${m.subsectorLabel} · ${m.periodCount} periods · ${report.passCount} Pass · ${report.warningCount} Watch · ${report.failCount} Fail`;
+
+  const cardStatus = (list: SpaceAuditReport["checks"]): "PASS" | "WARNING" | "FAIL" =>
+    list.some((c) => c.status === "FAIL") ? "FAIL" : list.some((c) => c.status === "WARNING") ? "WARNING" : "PASS";
+
+  const addCard = (title: string, status: "PASS" | "WARNING" | "FAIL", lines: string[]) => {
+    const card = el("div", "covenant-card");
+    const head = el("div", "covenant-card-head");
+    head.appendChild(el("strong", "", title));
+    head.appendChild(
+      el(
+        "span",
+        `sev-badge ${status === "FAIL" ? "sev-red" : status === "WARNING" ? "sev-amber" : "sev-green"}`,
+        status === "FAIL" ? "FAIL" : status === "WARNING" ? "WATCH" : "PASS",
+      ),
+    );
+    card.appendChild(head);
+    for (const ln of lines) card.appendChild(el("div", "covenant-meta mono-sm", ln));
+    gridEl.appendChild(card);
+  };
+
+  const isConstLaunchBl = (c: SpaceAuditReport["checks"][number]) =>
+    /SUBS_ARPU|CONSTELLATION_ROLL|CONSTELLATION_CARRY|LAUNCH_CADENCE|BACKLOG_SPLIT|ORDERS_BTB|BACKLOG_ROLL|BACKLOG_CARRY|WATCH_LAUNCH|WATCH_BOOK_TO_BILL/.test(c.kind) ||
+    ((c.kind === "SPACE_EVAL_ERROR" || c.kind === "SPACE_DOMAIN_PROOF") &&
+      /\b(?:satellite|constellation|subscriber|arpu|launch|mission|backlog|orders?|book-?to-?bill|fill\s+factor)\b/i.test(c.title) &&
+      !/\b(?:revenue|sales)\b/i.test(c.title));
+  const isRevMargins = (c: SpaceAuditReport["checks"][number]) =>
+    !isConstLaunchBl(c) &&
+    (/REV_MIX|GROSS_MARGIN|RD_INTENSITY|EBITDA_BRIDGE|WATCH_EBITDA/.test(c.kind) ||
+      ((c.kind === "SPACE_EVAL_ERROR" || c.kind === "SPACE_DOMAIN_PROOF") &&
+        /\b(?:revenue|mix|gross|r\s*&\s*d|cogs|operating\s+income|d\s*&\s*a|depreciation|ebit|ebitda)\b/i.test(c.title)));
+
+  const revChecks = report.checks.filter(isRevMargins);
+  const opsChecks = report.checks.filter(isConstLaunchBl);
+  const capChecks = report.checks.filter((c) => !isRevMargins(c) && !isConstLaunchBl(c));
+
+  if (revChecks.length > 0 || m.latestTotalRevenue !== undefined || m.latestAdjEbitdaMarginPct !== undefined) {
+    addCard("SatCom Mix, R&D & EBITDA", cardStatus(revChecks), [
+      `Revenue / Service Mix: ${m.latestTotalRevenue !== undefined ? formatSpaceMoney(m.latestTotalRevenue, sCcy) : "—"} · ${m.latestServiceMixPct !== undefined ? `${m.latestServiceMixPct.toFixed(1)}%` : "—"}`,
+      `R&D / EBITDA (${formatSpaceSubsectorLabel(m.subsector)}): ${m.latestRdIntensityPct !== undefined ? `${m.latestRdIntensityPct.toFixed(1)}%` : "—"} · ${m.latestAdjEbitdaMarginPct !== undefined ? `${m.latestAdjEbitdaMarginPct.toFixed(1)}%` : "—"}`,
+    ]);
+  }
+  if (opsChecks.length > 0 || m.latestEndSatellites !== undefined || m.latestEndBacklog !== undefined || m.latestLaunchSuccessRatePct !== undefined) {
+    const launchStr =
+      m.latestTotalLaunches !== undefined
+        ? `${Math.round(m.latestTotalLaunches)}${m.latestLaunchSuccessRatePct !== undefined ? ` (${m.latestLaunchSuccessRatePct.toFixed(1)}%)` : ""}`
+        : m.latestLaunchSuccessRatePct !== undefined
+          ? `${m.latestLaunchSuccessRatePct.toFixed(1)}% success`
+          : "—";
+    addCard("Constellation, Launch & Backlog", cardStatus(opsChecks), [
+      `Sats in Orbit / Launches: ${m.latestEndSatellites !== undefined ? Math.round(m.latestEndSatellites).toLocaleString("en-US") : "—"} · ${launchStr}`,
+      `Book-to-Bill / Backlog: ${m.latestBookToBill !== undefined ? `${m.latestBookToBill.toFixed(2)}×` : "—"} · ${m.latestEndBacklog !== undefined ? formatSpaceMoney(m.latestEndBacklog, sCcy) : "—"}`,
+    ]);
+  }
+  if (capChecks.length > 0 || m.latestCapexIntensityPct !== undefined || m.latestFreeCashFlow !== undefined || m.latestNetDebtToEbitda !== undefined) {
+    addCard("CapEx, FCF & Net Leverage", cardStatus(capChecks), [
+      `CapEx Intensity / FCF: ${m.latestCapexIntensityPct !== undefined ? `${m.latestCapexIntensityPct.toFixed(1)}%` : "—"} · ${m.latestFreeCashFlow !== undefined ? formatSpaceMoney(m.latestFreeCashFlow, sCcy) : "—"}`,
+      `Net Debt / Adj. EBITDA: ${m.latestNetDebtToEbitda !== undefined ? `${m.latestNetDebtToEbitda.toFixed(2)}×` : "—"}`,
+    ]);
+  }
+
+  const fmtVal = (v: number | undefined, unit: SpaceAuditReport["checks"][number]["unit"], ccy: string) => {
+    if (v === undefined || !Number.isFinite(v)) return "—";
+    if (unit === "PCT") return `${v.toFixed(2)}%`;
+    if (unit === "RATIO") return `${v.toFixed(2)}×`;
+    if (unit === "COUNT") return v.toLocaleString("en-US", { maximumFractionDigits: 0 });
+    return formatSpaceMoney(v, ccy);
+  };
+
+  for (const c of report.checks) {
+    const tr = el("tr");
+    tr.appendChild(el("td", "mono-sm", c.id));
+    const descTd = el("td");
+    descTd.appendChild(el("strong", "", c.title));
+    descTd.appendChild(el("div", "muted-sm", c.detail));
+    tr.appendChild(descTd);
+    tr.appendChild(el("td", "mono-sm", fmtVal(c.expectedValue, c.unit, c.currency)));
+    tr.appendChild(el("td", "mono-sm", fmtVal(c.actualValue, c.unit, c.currency)));
+    tr.appendChild(el("td", "mono-sm", c.refs.slice(0, 3).map((r) => `${r.sheet}!${r.address}`).join(", ") || "—"));
+    const stTd = el("td");
+    stTd.appendChild(
+      el(
+        "span",
+        `sev-badge ${c.status === "FAIL" ? "sev-red" : c.status === "WARNING" ? "sev-amber" : "sev-green"}`,
+        c.status === "FAIL" ? "FAIL" : c.status === "WARNING" ? "WATCH" : "PASS",
+      ),
+    );
+    tr.appendChild(stTd);
+    tbody.appendChild(tr);
+  }
+}
+
+function wireSpacePanelEvents(): void {
+  const openBtn = document.getElementById("open-space-btn");
+  const closeBtn = document.getElementById("close-space-btn");
+  const panel = document.getElementById("space-panel");
+  const exportXlsxBtn = document.getElementById("space-export-xlsx-btn");
+  const copyMdBtn = document.getElementById("space-copy-md-btn");
+  const closeSpacePanel = () => {
+    panel?.classList.add("hidden");
+    openBtn?.setAttribute("aria-expanded", "false");
+    spaceCopyGen++;
+    if (spaceCopyTimer) {
+      clearTimeout(spaceCopyTimer);
+      spaceCopyTimer = null;
+    }
+    if (copyMdBtn) copyMdBtn.textContent = "Copy Space Memo";
+  };
+  openBtn?.addEventListener("click", () => {
+    if (!panel) return;
+    if (!panel.classList.contains("hidden")) {
+      closeSpacePanel();
+      return;
+    }
+    panel.classList.remove("hidden");
+    openBtn.setAttribute("aria-expanded", "true");
+    recomputeAndRenderSpacePanel();
+    panel.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  });
+  closeBtn?.addEventListener("click", closeSpacePanel);
+  exportXlsxBtn?.addEventListener("click", () => {
+    if (!state.spaceReport) recomputeAndRenderSpacePanel();
+    if (!state.spaceReport || state.spaceReport.overallStatus === "INCOMPLETE") return;
+    try {
+      const bytes = exportSpaceSatellitesAuditXlsx(state.spaceReport, state.engagement);
+      const base = state.spaceReport.sourceName.replace(/[^A-Za-z0-9._-]+/g, "_").slice(0, 48);
+      triggerDownload(
+        bytes,
+        `Crossfoot_Space_${base}.xlsx`,
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      );
+    } catch (err) {
+      showErrorBanner(`Space Infrastructure .xlsx export failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  });
+  copyMdBtn?.addEventListener("click", async () => {
+    if (!state.spaceReport) recomputeAndRenderSpacePanel();
+    if (!state.spaceReport || state.spaceReport.overallStatus === "INCOMPLETE") return;
+    const gen = ++spaceCopyGen;
+    const md = renderSpaceSatellitesAuditMarkdown(state.spaceReport, state.engagement)
+      .replace(/\r\n?/g, "\n")
+      .replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, "?");
+    try {
+      await navigator.clipboard.writeText(md);
+      if (gen !== spaceCopyGen || panel?.classList.contains("hidden")) return;
+      copyMdBtn.textContent = "Copied Memo ✓";
+      if (spaceCopyTimer) clearTimeout(spaceCopyTimer);
+      spaceCopyTimer = setTimeout(() => {
+        if (gen !== spaceCopyGen) return;
+        copyMdBtn.textContent = "Copy Space Memo";
+        spaceCopyTimer = null;
+      }, 2000);
+    } catch {
+      if (gen === spaceCopyGen) {
+        showErrorBanner("Clipboard write blocked by browser — download Space Infra .xlsx instead.");
       }
     }
   });

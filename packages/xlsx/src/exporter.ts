@@ -105,6 +105,8 @@ import {
   formatBldgSysSubsectorLabel,
   formatWaterMoney,
   formatWaterSubsectorLabel,
+  formatSpaceMoney,
+  formatSpaceSubsectorLabel,
   type BinderAuditReport,
   type CovenantComplianceReport,
   type CrossfootReport,
@@ -194,6 +196,7 @@ import {
   type TicAuditReport,
   type BldgSysAuditReport,
   type WaterAuditReport,
+  type SpaceAuditReport,
   type SaasCohortAuditReport,
   type EngagementMetadata,
   type ForensicAuditReport,
@@ -14967,5 +14970,211 @@ export function exportWaterUtilitiesAuditXlsx(
   return buildCleanXlsxBytes([
     { name: "_Crossfoot_Water_Audit", rows: auditRows },
     { name: "_Crossfoot_Water_Sched", rows: schedRows },
+  ]);
+}
+
+/**
+ * Crossfoot v11.7.0:
+ * Export Institutional Space, Satellites, Launch Services & Geospatial Infrastructure Audit Workpaper
+ * (`_Crossfoot_Space_Audit` with live `=COUNTA`/`=COUNTIF` + 53-col `_Crossfoot_Space_Sched`).
+ */
+export function exportSpaceSatellitesAuditXlsx(
+  report: SpaceAuditReport,
+  meta?: EngagementMetadata,
+): Uint8Array {
+  const safeText = (s: string): string => {
+    const clean = String(s ?? "")
+      .replace(/[\r\n]+/g, " ")
+      .replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]/g, "?");
+    return /^[\s\x00-\x20]*[=+\-@]/.test(clean) ? `'${clean}` : clean;
+  };
+  const numCell = (v: number | undefined, ccy: string): SimpleCellInput | string =>
+    v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: ccy === "JPY" ? 8 : 5 } : "—";
+  const pctCell = (v: number | undefined): SimpleCellInput | string =>
+    v !== undefined && Number.isFinite(v) ? { value: v / 100, styleIdx: 4 } : "—";
+  const intCell = (v: number | undefined): SimpleCellInput | string =>
+    v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: Number.isInteger(v) ? 8 : 5 } : "—";
+  const decCell = (v: number | undefined): SimpleCellInput | string =>
+    v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: 5 } : "—";
+
+  const fmtCheckVal = (
+    v: number | undefined,
+    unit: SpaceAuditReport["checks"][number]["unit"],
+    ccy: string,
+  ): string => {
+    if (v === undefined || !Number.isFinite(v)) return "—";
+    if (unit === "PCT") return `${v.toFixed(2)}%`;
+    if (unit === "RATIO") return `${v.toFixed(2)}×`;
+    if (unit === "COUNT") return Number.isInteger(v) ? v.toLocaleString("en-US") : v.toLocaleString("en-US", { maximumFractionDigits: 2 });
+    return formatSpaceMoney(v, ccy);
+  };
+
+  const ccy = report.metrics.currency || "USD";
+  const latestSchedPeriod =
+    report.metrics.primaryLatestPeriod ??
+    (report.schedule.length > 0 ? [...report.schedule].sort((a, b) => a.seq - b.seq)[report.schedule.length - 1]?.period : undefined);
+  const metaRows: SimpleSheetInput["rows"] = [
+    ["Crossfoot Institutional Space, Satellites, Launch Services & Geospatial Infrastructure Audit Workpaper"],
+    ["Source", safeText(report.sourceName)],
+    ["Subsector", safeText(formatSpaceSubsectorLabel(report.metrics.subsector))],
+    ["Currency", safeText(ccy)],
+    ["Overall Status", safeText(report.overallStatus)],
+    ["Latest Period", safeText(latestSchedPeriod ?? "—")],
+  ];
+  if (meta?.clientName) metaRows.push(["Client / Entity", safeText(meta.clientName)]);
+  if (meta?.engagementPeriod) metaRows.push(["Engagement Period", safeText(meta.engagementPeriod)]);
+  if (meta?.preparedBy) metaRows.push(["Prepared By", safeText(meta.preparedBy)]);
+  if (meta?.reviewer) metaRows.push(["Reviewer", safeText(meta.reviewer)]);
+
+  const headerRowNum = metaRows.length + 7;
+  const firstDataRow = headerRowNum + 1;
+  const lastDataRow = Math.max(firstDataRow, firstDataRow + report.checks.length - 1);
+  const kpiRows: SimpleSheetInput["rows"] = [
+    [],
+    ["Audit Summary (Live Excel Formulas)", "Count"],
+    ["Total Checks", { formula: `=COUNTA(A${firstDataRow}:A${lastDataRow})`, value: report.checks.length, styleIdx: 8 }],
+    ["PASS Checks", { formula: `=COUNTIF(E${firstDataRow}:E${lastDataRow},"PASS")`, value: report.passCount, styleIdx: 8 }],
+    ["WARNING Watches", { formula: `=COUNTIF(E${firstDataRow}:E${lastDataRow},"WARNING")`, value: report.warningCount, styleIdx: 8 }],
+    ["FAIL Breaks", { formula: `=COUNTIF(E${firstDataRow}:E${lastDataRow},"FAIL")`, value: report.failCount, styleIdx: 8 }],
+    ["ID", "Kind", "Sheet", "Period", "Status", "Proof / Check", "Expected", "Actual", "Variance", "Detail", "Cell Refs"],
+  ];
+
+  const checkRows: SimpleSheetInput["rows"] = report.checks.map((c) => [
+    safeText(c.id),
+    safeText(c.kind),
+    safeText(c.sheetName),
+    safeText(c.period),
+    safeText(c.status),
+    safeText(c.title),
+    fmtCheckVal(c.expectedValue, c.unit, c.currency),
+    fmtCheckVal(c.actualValue, c.unit, c.currency),
+    fmtCheckVal(c.variance, c.unit, c.currency),
+    safeText(c.detail),
+    safeText(c.refs.map((r) => `${r.sheet}!${r.address}`).join(", ")),
+  ]);
+
+  const auditRows: SimpleSheetInput["rows"] = [...metaRows, ...kpiRows, ...checkRows];
+  if (report.warnings.length > 0) {
+    auditRows.push([]);
+    auditRows.push(["Warnings"]);
+    for (const w of report.warnings) auditRows.push([safeText(w)]);
+  }
+
+  const schedRows: SimpleSheetInput["rows"] = [
+    [
+      "Sheet",
+      "Period",
+      "Currency",
+      "Subsector",
+      "Ann Factor",
+      "YTD/Partial",
+      "Satellite Services Rev",
+      "Launch & Systems Rev",
+      "Geospatial Data Rev",
+      "Total Revenue",
+      "Service Mix %",
+      "Active Subscribers",
+      "ARPU",
+      "Beg Satellites",
+      "Satellites Deployed",
+      "Satellites Deorbited",
+      "End Satellites",
+      "Fill Factor %",
+      "Total Launches",
+      "Successful Launches",
+      "Launch Success %",
+      "Avg Launch Price",
+      "Funded Backlog",
+      "Unfunded Backlog",
+      "Beg Backlog",
+      "New Orders",
+      "Backlog Rev Rec",
+      "Backlog FX/Adj",
+      "End Backlog",
+      "Book-to-Bill",
+      "COGS",
+      "Gross Profit",
+      "Gross Margin %",
+      "R&D Expense",
+      "R&D Intensity %",
+      "Operating Income",
+      "Operating Margin %",
+      "D&A",
+      "EBITDA Adj",
+      "Adj. EBITDA",
+      "Adj. EBITDA Margin %",
+      "Constellation CapEx",
+      "Maintenance CapEx",
+      "Total CapEx",
+      "CapEx Intensity %",
+      "CFO",
+      "Free Cash Flow",
+      "Adj. Net Income",
+      "FCF Conversion %",
+      "Total Debt",
+      "Cash",
+      "Net Debt",
+      "Net Debt / EBITDA",
+    ],
+    ...report.schedule.map((s) => [
+      safeText(s.sheetName),
+      safeText(s.period),
+      safeText(s.currency),
+      safeText(s.subsector),
+      decCell(s.annualizationFactor),
+      s.isYtdOrPartial ? "Yes" : "No",
+      numCell(s.satServiceRevenue, s.currency),
+      numCell(s.launchSystemsRevenue, s.currency),
+      numCell(s.geospatialDataRevenue, s.currency),
+      numCell(s.totalRevenue, s.currency),
+      pctCell(s.serviceMixPct),
+      intCell(s.activeSubscribers),
+      decCell(s.arpu),
+      intCell(s.begSatellites),
+      intCell(s.satellitesDeployed),
+      intCell(s.satellitesDeorbited),
+      intCell(s.endSatellites),
+      pctCell(s.transponderFillPct),
+      intCell(s.totalLaunches),
+      intCell(s.successfulLaunches),
+      pctCell(s.launchSuccessRatePct),
+      numCell(s.avgLaunchPrice, s.currency),
+      numCell(s.fundedBacklog, s.currency),
+      numCell(s.unfundedBacklog, s.currency),
+      numCell(s.begBacklog, s.currency),
+      numCell(s.newOrders, s.currency),
+      numCell(s.backlogRevRecognized, s.currency),
+      numCell(s.backlogFxAdj, s.currency),
+      numCell(s.endBacklog, s.currency),
+      decCell(s.bookToBill),
+      numCell(s.cogs, s.currency),
+      numCell(s.grossProfit, s.currency),
+      pctCell(s.grossMarginPct),
+      numCell(s.rdExpense, s.currency),
+      pctCell(s.rdIntensityPct),
+      numCell(s.operatingIncome, s.currency),
+      pctCell(s.operatingMarginPct),
+      numCell(s.depreciationAmort, s.currency),
+      numCell(s.ebitdaAdjustments, s.currency),
+      numCell(s.adjEbitda, s.currency),
+      pctCell(s.adjEbitdaMarginPct),
+      numCell(s.constellationCapex, s.currency),
+      numCell(s.maintenanceCapex, s.currency),
+      numCell(s.totalCapex, s.currency),
+      pctCell(s.capexIntensityPct),
+      numCell(s.operatingCashFlow, s.currency),
+      numCell(s.freeCashFlow, s.currency),
+      numCell(s.adjNetIncome, s.currency),
+      pctCell(s.fcfConversionPct),
+      numCell(s.totalDebt, s.currency),
+      numCell(s.cashAndEquivalents, s.currency),
+      numCell(s.netDebt, s.currency),
+      decCell(s.netDebtToEbitda),
+    ]),
+  ];
+
+  return buildCleanXlsxBytes([
+    { name: "_Crossfoot_Space_Audit", rows: auditRows },
+    { name: "_Crossfoot_Space_Sched", rows: schedRows },
   ]);
 }

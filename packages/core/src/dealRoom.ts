@@ -119,6 +119,7 @@ import { runIndustrialGasesSpecialtyMaterialsAudit, formatIndGasMoney, type IndG
 import { runTicInspectionLabsAudit, formatTicMoney, type TicAuditReport } from "./ticInspectionLabsAudit.ts";
 import { runBuildingSystemsAudit, formatBldgSysMoney, type BldgSysAuditReport } from "./buildingSystemsElevatorsHvacAudit.ts";
 import { runWaterUtilitiesAudit, formatWaterMoney, type WaterAuditReport } from "./waterUtilitiesTreatmentAudit.ts";
+import { runSpaceSatellitesAudit, formatSpaceMoney, type SpaceAuditReport } from "./spaceSatellitesGeospatialAudit.ts";
 
 export type DiligencePillarId =
   | "EXCEL_AST"
@@ -208,6 +209,7 @@ export type DiligencePillarId =
   | "TIC_INSPECTION_LABS"
   | "BUILDING_SYSTEMS_HVAC"
   | "WATER_UTILITIES_TREATMENT"
+  | "SPACE_SATELLITES_GEOSPATIAL"
   | "FX_TRANSLATION"
   | "SAAS_COHORT"
   | "CAP_TABLE"
@@ -348,6 +350,7 @@ export interface DealRoomDiligenceReport {
   ticAudit?: TicAuditReport;
   bldgSysAudit?: BldgSysAuditReport;
   waterAudit?: WaterAuditReport;
+  spaceAudit?: SpaceAuditReport;
   fx?: FxTranslationAuditReport;
   saas?: SaasCohortAuditReport;
   capTable?: CapTableAuditReport;
@@ -789,7 +792,7 @@ export function runExecutiveDiligenceSuite(
     });
   }
 
-  // ── Pillar 6: ASC 842 / IFRS 16 Lease Liability & ROU Asset Amortization Audit (Weight 5) ──
+  // ── Pillar 6: ASC 842 / IFRS 16 Lease Liability & ROU Asset Amortization Audit (Weight 1 — rebalanced 2->1 for v11.7.0 95-pillar exact 100%) ──
   const leaseAudit = runLeaseAudit(input, { materiality: safeMateriality });
   if (leaseAudit.overallStatus !== "INCOMPLETE") {
     for (const w of leaseAudit.warnings) addWarning(w);
@@ -799,7 +802,7 @@ export function runExecutiveDiligenceSuite(
       name: "ASC 842 / IFRS 16 Leases",
       status: leaseAudit.overallStatus,
       score: lScore,
-      weight: 2,
+      weight: 1,
       passCount: leaseAudit.passCount,
       warningCount: leaseAudit.warningCount,
       failCount: leaseAudit.failCount,
@@ -831,7 +834,7 @@ export function runExecutiveDiligenceSuite(
       name: "ASC 842 / IFRS 16 Leases",
       status: "NOT_APPLICABLE",
       score: null,
-      weight: 2,
+      weight: 1,
       passCount: 0,
       warningCount: 0,
       failCount: 0,
@@ -12025,7 +12028,250 @@ export function runExecutiveDiligenceSuite(
     });
   }
 
-  // ── Pillar 88: Multi-Currency ASC 830 FX & Constant-Currency Audit (Weight 1 — 6×2% + 88×1% = 100%) ──
+  // ── Pillar 88: Institutional Space, Satellites, Launch Services & Geospatial Infrastructure Audit (Weight 1 — 95-PILLAR 5×2% + 90×1% = 100% EXACT!) ──
+  const spaceAudit = runSpaceSatellitesAudit(
+    { xlsxModel: input.xlsxModel, pdfDoc: input.pdfModel, sourceName },
+    { materiality: safeMateriality },
+  );
+  if (spaceAudit.overallStatus !== "INCOMPLETE") {
+    for (const w of spaceAudit.warnings) addWarning(w);
+    const spFails = spaceAudit.checks.filter((c) => c.status === "FAIL");
+    const isCascadingSpaceDerived = (c: (typeof spaceAudit.checks)[number]): boolean => {
+      if (c.status !== "FAIL") return false;
+      const samePerFails = spFails.filter((o) => o !== c && o.sheetName === c.sheetName && o.period === c.period);
+      const sched = spaceAudit.schedule.find((s) => s.sheetName === c.sheetName && s.period === c.period);
+      if (!sched) return false;
+      const tightMoneyRel = (v: number) =>
+        safeMateriality === 0 ? Math.max(1e-6, Math.abs(v) * 1e-9) : Math.max(safeMateriality ?? 0, Math.abs(v) * 0.002, 1.0);
+      const pctCascTol = safeMateriality === 0 ? 1e-4 : 0.15;
+      const ratioCascTol = safeMateriality === 0 ? 1e-4 : 0.05;
+      const cntCascTol = (v: number) => (safeMateriality === 0 ? 1e-6 : Math.max(0.5, Math.abs(v) * 0.0005));
+
+      const revFail = samePerFails.find((o) => o.kind === "SPACE_REV_MIX_PROOF" && o.unit === "MONEY");
+      const blSplitFail = samePerFails.find((o) => o.kind === "SPACE_BACKLOG_SPLIT_PROOF");
+      const btbFail = samePerFails.find((o) => o.kind === "SPACE_ORDERS_BTB_PROOF");
+      const gpFail = samePerFails.find((o) => o.kind === "SPACE_GROSS_MARGIN_PROOF" && o.unit === "MONEY");
+      const ebFail = samePerFails.find((o) => o.kind === "SPACE_EBITDA_BRIDGE_PROOF" && o.unit === "MONEY");
+      const capexFail = samePerFails.find((o) => o.kind === "SPACE_CAPEX_SPLIT_PROOF" && o.unit === "MONEY");
+      const fcfFail = samePerFails.find((o) => o.kind === "SPACE_FCF_CONV_PROOF" && o.unit === "MONEY");
+      const ndFail = samePerFails.find((o) => o.kind === "SPACE_NET_DEBT_PROOF");
+
+      // Strict seriesKey + seqStep - 1 carryforward cascades (+ RT107-12 same-period Beg typo + RT107-13 .some()!)
+      if (c.kind === "SPACE_CONSTELLATION_CARRYFORWARD_PROOF") {
+        const prevSched = spaceAudit.schedule.find(
+          (s) => s.sheetName === c.sheetName && s.seriesKey === sched.seriesKey && s.seqStep === sched.seqStep - 1,
+        );
+        if (prevSched) {
+          const prevMatches = spFails.some(
+            (o) =>
+              o.sheetName === c.sheetName &&
+              o.period === prevSched.period &&
+              o.kind === "SPACE_CONSTELLATION_ROLLFORWARD_PROOF" &&
+              typeof o.expectedValue === "number" &&
+              typeof c.actualValue === "number" &&
+              Math.abs(c.actualValue - o.expectedValue) <= cntCascTol(o.expectedValue),
+          );
+          if (prevMatches) return true;
+        }
+        // RT107-12: Single typo in current Beginning Satellites breaks both same-period Rollforward and Carryforward
+        const currRf = samePerFails.find((o) => o.kind === "SPACE_CONSTELLATION_ROLLFORWARD_PROOF");
+        if (currRf && sched.endSatellites !== undefined && typeof c.expectedValue === "number") {
+          const inferredBeg = sched.endSatellites - (sched.satellitesDeployed ?? 0) + Math.abs(sched.satellitesDeorbited ?? 0);
+          if (Math.abs(c.expectedValue - inferredBeg) <= cntCascTol(inferredBeg)) return true;
+        }
+      }
+      if (c.kind === "SPACE_BACKLOG_CARRYFORWARD_PROOF") {
+        const prevSched = spaceAudit.schedule.find(
+          (s) => s.sheetName === c.sheetName && s.seriesKey === sched.seriesKey && s.seqStep === sched.seqStep - 1,
+        );
+        if (prevSched) {
+          // RT107-13: Use .some() so BOTH SPLIT and ROLLFORWARD prior failures are checked!
+          const prevMatches = spFails.some(
+            (o) =>
+              o.sheetName === c.sheetName &&
+              o.period === prevSched.period &&
+              (o.kind === "SPACE_BACKLOG_ROLLFORWARD_PROOF" || o.kind === "SPACE_BACKLOG_SPLIT_PROOF") &&
+              typeof o.expectedValue === "number" &&
+              typeof c.actualValue === "number" &&
+              Math.abs(c.actualValue - o.expectedValue) <= tightMoneyRel(o.expectedValue),
+          );
+          if (prevMatches) return true;
+        }
+        // RT107-12: Single typo in current Beginning Backlog breaks both same-period Rollforward and Carryforward
+        const currRf = samePerFails.find((o) => o.kind === "SPACE_BACKLOG_ROLLFORWARD_PROOF");
+        const revRecCurr = sched.backlogRevRecognized ?? sched.totalRevenue ?? sched.launchSystemsRevenue;
+        if (currRf && sched.endBacklog !== undefined && sched.newOrders !== undefined && revRecCurr !== undefined && typeof c.expectedValue === "number") {
+          const inferredBegBl = sched.endBacklog - sched.newOrders + Math.abs(revRecCurr) - (sched.backlogFxAdj ?? 0);
+          if (Math.abs(c.expectedValue - inferredBegBl) <= tightMoneyRel(inferredBegBl)) return true;
+        }
+      }
+      if (c.kind === "SPACE_BACKLOG_ROLLFORWARD_PROOF" && blSplitFail && typeof blSplitFail.expectedValue === "number" && typeof c.expectedValue === "number") {
+        if (Math.abs(blSplitFail.expectedValue - c.expectedValue) <= tightMoneyRel(c.expectedValue)) return true;
+      }
+      if (c.kind === "SPACE_BACKLOG_ROLLFORWARD_PROOF" && btbFail && sched.bookToBill !== undefined && sched.begBacklog !== undefined && typeof c.actualValue === "number") {
+        const btbUsesSys = /Launch\/Systems Rev/i.test(btbFail.title);
+        const denoms = btbUsesSys ? [sched.launchSystemsRevenue, sched.totalRevenue] : [sched.totalRevenue, sched.launchSystemsRevenue];
+        const revRec = sched.backlogRevRecognized ?? (btbUsesSys && sched.launchSystemsRevenue !== undefined ? sched.launchSystemsRevenue : (sched.totalRevenue ?? sched.launchSystemsRevenue));
+        if (revRec !== undefined) {
+          for (const denom of denoms) {
+            if (!denom || denom <= 0) continue;
+            const expEndBl = sched.begBacklog + sched.bookToBill * denom - Math.abs(revRec) + (sched.backlogFxAdj ?? 0);
+            // RT107-15: Account for 2-decimal rounding of reported Book-to-Bill (up to 0.005 * denom)!
+            const btbRoundTol = safeMateriality === 0 ? tightMoneyRel(expEndBl) : Math.max(tightMoneyRel(expEndBl), 0.0051 * denom);
+            if (Math.abs(c.actualValue - expEndBl) <= btbRoundTol) return true;
+          }
+        }
+      }
+
+      if (revFail && typeof revFail.expectedValue === "number" && revFail.expectedValue > 0 && typeof c.actualValue === "number") {
+        if (c.kind === "SPACE_REV_MIX_PROOF" && c.unit === "PCT" && sched.satServiceRevenue !== undefined) {
+          if (Math.abs(c.actualValue - (sched.satServiceRevenue / revFail.expectedValue) * 100) <= pctCascTol) return true;
+        }
+        const inferredSatSvc =
+          sched.totalRevenue !== undefined
+            ? sched.totalRevenue - (sched.launchSystemsRevenue ?? 0) - (sched.geospatialDataRevenue ?? 0)
+            : undefined;
+        if (inferredSatSvc !== undefined && inferredSatSvc > 0) {
+          if (c.kind === "SPACE_REV_MIX_PROOF" && c.unit === "PCT" && sched.totalRevenue && sched.totalRevenue > 0) {
+            if (Math.abs(c.actualValue - (inferredSatSvc / sched.totalRevenue) * 100) <= pctCascTol) return true;
+          }
+          if (c.kind === "SPACE_SUBS_ARPU_PROOF" && sched.activeSubscribers !== undefined && sched.arpu !== undefined && sched.annualizationFactor > 0) {
+            const mult = sched.arpuIsMonthly === false ? 1 / sched.annualizationFactor : 12 / sched.annualizationFactor;
+            const expSvc = sched.activeSubscribers * sched.arpu * mult;
+            if (Math.abs(inferredSatSvc - expSvc) <= tightMoneyRel(inferredSatSvc)) return true;
+          }
+        }
+        const inferredLaunch =
+          sched.totalRevenue !== undefined
+            ? sched.totalRevenue - (sched.satServiceRevenue ?? 0) - (sched.geospatialDataRevenue ?? 0)
+            : undefined;
+        if (inferredLaunch !== undefined && inferredLaunch > 0) {
+          if (c.kind === "SPACE_LAUNCH_CADENCE_PROOF" && c.unit === "MONEY" && sched.totalLaunches !== undefined && sched.avgLaunchPrice !== undefined) {
+            if (Math.abs(inferredLaunch - sched.totalLaunches * sched.avgLaunchPrice) <= tightMoneyRel(inferredLaunch)) return true;
+          }
+          if (c.kind === "SPACE_ORDERS_BTB_PROOF" && sched.newOrders !== undefined) {
+            if (Math.abs(c.actualValue - sched.newOrders / inferredLaunch) <= ratioCascTol) return true;
+          }
+        }
+        if (c.kind === "SPACE_ORDERS_BTB_PROOF" && sched.newOrders !== undefined) {
+          if (Math.abs(c.actualValue - sched.newOrders / revFail.expectedValue) <= ratioCascTol) return true;
+        }
+        if (c.kind === "SPACE_GROSS_MARGIN_PROOF" && c.unit === "MONEY" && sched.cogs !== undefined) {
+          const expGp = revFail.expectedValue - Math.abs(sched.cogs);
+          if (Math.abs(c.actualValue - expGp) <= tightMoneyRel(expGp)) return true;
+        }
+        if (c.kind === "SPACE_GROSS_MARGIN_PROOF" && c.unit === "PCT" && sched.grossProfit !== undefined) {
+          if (Math.abs(c.actualValue - (sched.grossProfit / revFail.expectedValue) * 100) <= pctCascTol) return true;
+        }
+        if (c.kind === "SPACE_RD_INTENSITY_PROOF" && sched.rdExpense !== undefined) {
+          if (Math.abs(c.actualValue - (Math.abs(sched.rdExpense) / revFail.expectedValue) * 100) <= pctCascTol) return true;
+        }
+        if (c.kind === "SPACE_EBITDA_BRIDGE_PROOF" && c.unit === "PCT") {
+          if (sched.operatingIncome !== undefined && Math.abs(c.actualValue - (sched.operatingIncome / revFail.expectedValue) * 100) <= pctCascTol) return true;
+          if (sched.adjEbitda !== undefined && Math.abs(c.actualValue - (sched.adjEbitda / revFail.expectedValue) * 100) <= pctCascTol) return true;
+        }
+        if (c.kind === "SPACE_CAPEX_SPLIT_PROOF" && c.unit === "PCT" && sched.totalCapex !== undefined) {
+          if (Math.abs(c.actualValue - (Math.abs(sched.totalCapex) / revFail.expectedValue) * 100) <= pctCascTol) return true;
+        }
+        // RT107-14: When Backlog Revenue Recognized is omitted, Total Revenue typo cascades into Backlog Rollforward!
+        if (c.kind === "SPACE_BACKLOG_ROLLFORWARD_PROOF" && sched.backlogRevRecognized === undefined && sched.begBacklog !== undefined && sched.newOrders !== undefined) {
+          const expEndBlTot = sched.begBacklog + sched.newOrders - revFail.expectedValue + (sched.backlogFxAdj ?? 0);
+          if (Math.abs(c.actualValue - expEndBlTot) <= tightMoneyRel(expEndBlTot)) return true;
+          if (inferredLaunch !== undefined && inferredLaunch > 0) {
+            const expEndBlLaunch = sched.begBacklog + sched.newOrders - inferredLaunch + (sched.backlogFxAdj ?? 0);
+            if (Math.abs(c.actualValue - expEndBlLaunch) <= tightMoneyRel(expEndBlLaunch)) return true;
+          }
+        }
+      }
+      if (gpFail && typeof gpFail.expectedValue === "number" && typeof c.actualValue === "number") {
+        if (c.kind === "SPACE_GROSS_MARGIN_PROOF" && c.unit === "PCT" && sched.totalRevenue && sched.totalRevenue > 0) {
+          if (Math.abs(c.actualValue - (gpFail.expectedValue / sched.totalRevenue) * 100) <= pctCascTol) return true;
+        }
+      }
+      if (ebFail && typeof ebFail.expectedValue === "number" && ebFail.expectedValue > 0 && typeof c.actualValue === "number") {
+        if (c.kind === "SPACE_EBITDA_BRIDGE_PROOF" && c.unit === "PCT" && sched.totalRevenue && sched.totalRevenue > 0) {
+          if (Math.abs(c.actualValue - (ebFail.expectedValue / sched.totalRevenue) * 100) <= pctCascTol) return true;
+          // RT107-11: Single typo in Operating Income breaks both OP_MARGIN_PCT and EBITDA Bridge!
+          if (/Operating\s*\(EBIT\)\s*Margin/i.test(c.title) && sched.adjEbitda !== undefined) {
+            const inferredOpInc = sched.adjEbitda - Math.abs(sched.depreciationAmort ?? 0) - (sched.ebitdaAdjustments ?? 0);
+            if (Math.abs(c.actualValue - (inferredOpInc / sched.totalRevenue) * 100) <= pctCascTol) return true;
+          }
+        }
+        // RT107-20: Guard against Net-Income-basis FCF conversion check when EBITDA bridge fails!
+        if (c.kind === "SPACE_FCF_CONV_PROOF" && c.unit === "PCT" && sched.freeCashFlow !== undefined && !/net\s+income|\bni\b/i.test(c.title)) {
+          if (Math.abs(c.actualValue - (sched.freeCashFlow / ebFail.expectedValue) * 100) <= pctCascTol) return true;
+        }
+        if (c.kind === "SPACE_LEVERAGE_PROOF" && sched.netDebt !== undefined && sched.annualizationFactor > 0) {
+          if (Math.abs(c.actualValue - sched.netDebt / (ebFail.expectedValue * sched.annualizationFactor)) <= ratioCascTol) return true;
+        }
+      }
+      if (capexFail && typeof capexFail.expectedValue === "number" && typeof c.actualValue === "number") {
+        if (c.kind === "SPACE_CAPEX_SPLIT_PROOF" && c.unit === "PCT" && sched.totalRevenue && sched.totalRevenue > 0) {
+          if (Math.abs(c.actualValue - (capexFail.expectedValue / sched.totalRevenue) * 100) <= pctCascTol) return true;
+        }
+        if (c.kind === "SPACE_FCF_CONV_PROOF" && c.unit === "MONEY" && sched.operatingCashFlow !== undefined) {
+          const expFcf = sched.operatingCashFlow - capexFail.expectedValue;
+          if (Math.abs(c.actualValue - expFcf) <= tightMoneyRel(expFcf)) return true;
+        }
+        if (c.kind === "SPACE_FCF_CONV_PROOF" && c.unit === "PCT" && sched.operatingCashFlow !== undefined) {
+          const expFcf = sched.operatingCashFlow - capexFail.expectedValue;
+          if (sched.adjEbitda && sched.adjEbitda > 0 && Math.abs(c.actualValue - (expFcf / sched.adjEbitda) * 100) <= pctCascTol) return true;
+          if (sched.adjNetIncome && sched.adjNetIncome > 0 && Math.abs(c.actualValue - (expFcf / sched.adjNetIncome) * 100) <= pctCascTol) return true;
+        }
+      }
+      if (fcfFail && typeof fcfFail.expectedValue === "number" && typeof c.actualValue === "number") {
+        if (c.kind === "SPACE_FCF_CONV_PROOF" && c.unit === "PCT") {
+          if (sched.adjEbitda && sched.adjEbitda > 0 && Math.abs(c.actualValue - (fcfFail.expectedValue / sched.adjEbitda) * 100) <= pctCascTol) return true;
+          if (sched.adjNetIncome && sched.adjNetIncome > 0 && Math.abs(c.actualValue - (fcfFail.expectedValue / sched.adjNetIncome) * 100) <= pctCascTol) return true;
+        }
+      }
+      if (c.kind === "SPACE_LEVERAGE_PROOF" && ndFail && typeof ndFail.expectedValue === "number" && sched.adjEbitda && sched.adjEbitda > 0 && sched.annualizationFactor > 0 && typeof c.actualValue === "number") {
+        if (Math.abs(c.actualValue - ndFail.expectedValue / (sched.adjEbitda * sched.annualizationFactor)) <= ratioCascTol) return true;
+      }
+      return false;
+    };
+    const distinctSpaceFails = spFails.filter((c) => !isCascadingSpaceDerived(c));
+    const spaceScore = Math.max(0, Math.round(100 - distinctSpaceFails.length * 25 - spaceAudit.warningCount * 8));
+    const sTags: string[] = [];
+    const sCcy = spaceAudit.metrics.currency;
+    if (spaceAudit.metrics.latestTotalRevenue !== undefined) sTags.push(`Rev ${formatSpaceMoney(spaceAudit.metrics.latestTotalRevenue, sCcy)}`);
+    if (spaceAudit.metrics.latestEndSatellites !== undefined) sTags.push(`Sats ${Math.round(spaceAudit.metrics.latestEndSatellites).toLocaleString("en-US")}`);
+    if (spaceAudit.metrics.latestEndBacklog !== undefined) sTags.push(`Backlog ${formatSpaceMoney(spaceAudit.metrics.latestEndBacklog, sCcy)}`);
+    if (spaceAudit.metrics.latestAdjEbitdaMarginPct !== undefined) sTags.push(`EBITDA ${spaceAudit.metrics.latestAdjEbitdaMarginPct.toFixed(1)}%`);
+    pillars.push({
+      id: "SPACE_SATELLITES_GEOSPATIAL",
+      name: "Space, Satellites & Geospatial Infra",
+      status: spaceAudit.overallStatus,
+      score: spaceScore,
+      weight: 1,
+      passCount: spaceAudit.passCount,
+      warningCount: spaceAudit.warningCount,
+      failCount: spaceAudit.failCount,
+      headline: `${spaceAudit.metrics.subsectorLabel} (${spaceAudit.metrics.periodCount} periods${sTags.length > 0 ? ` · ${sTags.join(" · ")}` : ""}): ${spaceAudit.passCount} Pass · ${spaceAudit.warningCount} Warn · ${spaceAudit.failCount} Fail`,
+    });
+    for (const c of spaceAudit.checks) {
+      if (c.status === "FAIL") {
+        const isDerived = isCascadingSpaceDerived(c);
+        pushFlag("SPACE_SATELLITES_GEOSPATIAL", "Space, Satellites & Geospatial Infra", isDerived ? "HIGH" : "CRITICAL", "RED", c.title, c.detail, c.refs);
+      } else if (c.status === "WARNING") {
+        pushFlag("SPACE_SATELLITES_GEOSPATIAL", "Space, Satellites & Geospatial Infra", "MEDIUM", "AMBER", c.title, c.detail, c.refs);
+      }
+    }
+  } else {
+    pillars.push({
+      id: "SPACE_SATELLITES_GEOSPATIAL",
+      name: "Space, Satellites & Geospatial Infra",
+      status: "NOT_APPLICABLE",
+      score: null,
+      weight: 1,
+      passCount: 0,
+      warningCount: 0,
+      failCount: 0,
+      headline: "No Satellite Constellation, Orbital Launch, Funded/Unfunded Space Backlog or Geospatial Analytics schedule detected.",
+    });
+  }
+
+  // ── Pillar 89: Multi-Currency ASC 830 FX & Constant-Currency Audit (Weight 1 — 5×2% + 90×1% = 100%) ──
   const fxMat =
     safeMateriality !== undefined
       ? safeMateriality
@@ -12493,6 +12739,7 @@ export function runExecutiveDiligenceSuite(
     ticAudit,
     bldgSysAudit,
     waterAudit,
+    spaceAudit,
     fx,
     saas,
     capTable,

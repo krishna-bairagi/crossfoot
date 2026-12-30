@@ -103,4 +103,5 @@ export * from "./industrialGasesSpecialtyMaterialsAudit.ts";
 export * from "./ticInspectionLabsAudit.ts";
 export * from "./buildingSystemsElevatorsHvacAudit.ts";
 export * from "./waterUtilitiesTreatmentAudit.ts";
+export * from "./spaceSatellitesGeospatialAudit.ts";
 export * from "./dealRoom.ts";

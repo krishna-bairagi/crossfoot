@@ -1473,6 +1473,17 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
             ["BXOR_V116_WATR", { formula: "=BITXOR(315,182)" }],
             ["BLSH_V116_WATR", { formula: "=BITLSHIFT(37,5)" }],
             ["BRSH_V116_WATR", { formula: "=BITRSHIFT(9472,4)" }],
+            // HISTORIC v11.7.0 (1,300 CANONICAL FNS!! 1,290 -> 1,300/1,300 STRICTLY UNIQUE LIVE CALC ROWS!!): +10 Non-Duplicate Calc-24.2-native rows cross-asserted directly against v11.7.0 {ROUNDUP,ROUNDDOWN,SUMSQ,COMBIN,PERMUT,ISOWEEKNUM,NUMBERVALUE,PDURATION,RRI,GAUSS}_ADD!
+            ["RNDU_V117_SPCE", { formula: "=ROUNDUP(14.231,2)" }],
+            ["RNDD_V117_SPCE", { formula: "=ROUNDDOWN(14.239,2)" }],
+            ["SMSQ_V117_SPCE", { formula: "=SUMSQ(7,24,10)" }],
+            ["COMB_V117_SPCE", { formula: "=COMBIN(14,5)" }],
+            ["PERM_V117_SPCE", { formula: "=PERMUT(9,4)" }],
+            ["ISOW_V117_SPCE", { formula: "=ISOWEEKNUM(DATE(2026,7,15))" }],
+            ["NUMV_V117_SPCE", { formula: '=NUMBERVALUE("4.850,75",",",".")' }],
+            ["PDUR_V117_SPCE", { formula: "=PDURATION(0.06,5000,8500)" }],
+            ["RRI_V117_SPCE", { formula: "=RRI(6,4000,7200)" }],
+            ["GAUS_V117_SPCE", { formula: "=GAUSS(1.25)" }],
           ],
         },
       ]);
@@ -2916,6 +2927,17 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
         1289: 397, // BITXOR_ADD(315, 182) = 397
         1290: 1184, // BITLSHIFT_ADD(37, 5) = 1,184
         1291: 592, // BITRSHIFT_ADD(9472, 4) = 592
+        // HISTORIC v11.7.0 (1,300 CANONICAL FNS!! 1,300/1,300 STRICTLY UNIQUE LIVE CALC ROWS!!)
+        1292: 14.24, // ROUNDUP_ADD(14.231, 2) = 14.24
+        1293: 14.23, // ROUNDDOWN_ADD(14.239, 2) = 14.23
+        1294: 725, // SUMSQ_ADD(7, 24, 10) = 49 + 576 + 100 = 725
+        1295: 2002, // COMBIN_ADD(14, 5) = 2,002
+        1296: 3024, // PERMUT_ADD(9, 4) = 9*8*7*6 = 3,024
+        1297: 29, // ISOWEEKNUM_ADD(DATE(2026, 7, 15)) = 29
+        1298: 4850.75, // NUMBERVALUE_ADD("4.850,75", ",", ".") = 4,850.75
+        1299: Math.log(8500 / 5000) / Math.log(1.06), // PDURATION_ADD(0.06, 5000, 8500)
+        1300: Math.pow(7200 / 4000, 1 / 6) - 1, // RRI_ADD(6, 4000, 7200)
+        1301: 0.39435022633314465, // GAUSS_ADD(1.25) = Phi(1.25) - 0.5
       };
 
       const parsedLocal = await parseXlsxBytes(rawBytes, "local.xlsx");
@@ -3032,6 +3054,33 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
         if (typeof oracleVal === "string" || typeof oracleVal === "boolean") expect(legRes.value).toBe(oracleVal);
         else expect(Math.abs(Number(legRes.value) - Number(oracleVal))).toBeLessThanOrEqual(1e-10);
       }
+
+      // HISTORIC v11.7.0 (1,300 CANONICAL FNS!!): Cross-assert ALL 10 v11.7.0 *_ADD handlers directly against exact Calc-24.2-native oracle rows B1292..B1301!
+      const v117CrossPairs: Array<[number, string]> = [
+        [1292, "=ROUNDUP_ADD(14.231,2)"],
+        [1293, "=ROUNDDOWN_ADD(14.239,2)"],
+        [1294, "=SUMSQ_ADD(7,24,10)"],
+        [1295, "=COMBIN_ADD(14,5)"],
+        [1296, "=PERMUT_ADD(9,4)"],
+        [1297, "=ISOWEEKNUM_ADD(DATE(2026,7,15))"],
+        [1298, '=NUMBERVALUE_ADD("4.850,75",",",".")'],
+        [1299, "=PDURATION_ADD(0.06,5000,8500)"],
+        [1300, "=RRI_ADD(6,4000,7200)"],
+        [1301, "=GAUSS_ADD(1.25)"],
+      ];
+      for (const [rowNum, addFormula] of v117CrossPairs) {
+        const addRes = evaluateFormula(addFormula, legacyCrossCtx);
+        expect(addRes.status).toBe("OK");
+        const oracleVal = Number(localModel.cells.get(`B${rowNum}`)!.evaluatedValue);
+        expect(Math.abs(Number(addRes.value) - oracleVal)).toBeLessThanOrEqual(1e-10);
+      }
+      // RT107-01, RT107-02, RT107-03, RT107-19: Broadcast, boolean separator, numeric passthrough, empty grpSep & lambda guards!
+      expect(evaluateFormula("=SUMSQ_ADD(LAMBDA(x,x))", legacyCrossCtx).errorCode).toBe("#VALUE!");
+      expect(evaluateFormula('=NUMBERVALUE_ADD("1234.5",TRUE,".")', legacyCrossCtx).errorCode).toBe("#VALUE!");
+      expect(evaluateFormula('=NUMBERVALUE_ADD("1234.5",".",TRUE)', legacyCrossCtx).errorCode).toBe("#VALUE!");
+      expect(evaluateFormula('=NUMBERVALUE_ADD(1234.5,",",".")', legacyCrossCtx).value).toBe(1234.5);
+      expect(evaluateFormula('=NUMBERVALUE_ADD("1234,56",",","")', legacyCrossCtx).value).toBe(1234.56);
+      expect(evaluateFormula('=SUM(ARRAYFORMULA(NUMBERVALUE_ADD(Data!C2:C3,",",".")))', legacyCrossCtx).value).toBe(2050);
 
       // Surgical OOXML Export: original `xl/styles.xml` and `xl/worksheets/sheet1.xml` MUST be 100% BYTE-FOR-BYTE UNTOUCHED!
       const pack = await generateSamplePackBinary("meridian-board-pack");

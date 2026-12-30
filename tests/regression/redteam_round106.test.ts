@@ -298,7 +298,7 @@ describe("Red-Team Round 106 Regressions (RT106-01 .. RT106-22)", () => {
     expect(p87.status).toBe("FAIL");
     expect(p87.score).toBe(75);
     const memo = buildDealRoomMemoMarkdown(dr);
-    expect(memo).toContain("## 94-Pillar Diligence Scorecard");
+    expect(memo).toContain(`## ${dr.pillars.length}-Pillar Diligence Scorecard`);
 
     // Verify exporter generates 51 columns in _Crossfoot_Water_Sched
     const outBytes = exportWaterUtilitiesAuditXlsx(dr.waterAudit!);

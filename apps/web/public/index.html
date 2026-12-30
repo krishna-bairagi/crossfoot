@@ -336,7 +336,8 @@
         <button id="open-tic-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="tic-panel" title="Audit Institutional Testing, Inspection, Certification &amp; Environmental Labs (Testing/Inspection/Certification Mix, Organic+M&amp;A+FX Growth Bridge, Samples × Rev/Sample, Accredited Labs &amp; Backlog Rollforwards, Staff Cost Ratio, Adj. EBITA/EBITDA, FCF Conversion, ROIC &amp; Net Leverage)">TIC &amp; Env. Labs</button>
         <button id="open-bldg-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="bldg-panel" title="Audit Institutional Elevators, Commercial HVAC, Building Automation &amp; Fire/Life Safety Systems (Service/Modernization/New Equipment Mix, Units Under Maintenance Rollforward, Rev/Unit, Book-to-Bill &amp; Backlog Rollforward, Service Margin, EBIT/EBITDA, FCF Conversion, ROIC &amp; Leverage)">Elevators &amp; HVAC</button>
         <button id="open-water-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="water-panel" title="Audit Institutional Water, Wastewater, Desalination &amp; Environmental Utilities/Treatment (Water/Wastewater/Treatment Mix, Billed Volume × Tariff, Non-Revenue Water Leakage, Regulated Rate Base RCV/RAB Rollforward &amp; Carryforward, Earned vs Allowed ROE, O&amp;M Efficiency Ratio, CapEx Intensity, FFO/Debt &amp; Leverage)">Water Utilities</button>
-        <button id="open-dealroom-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="dealroom-panel" title="Run Unified 94-Pillar Institutional IC Deal-Room Diligence Suite &amp; Composite Score">IC Deal-Room Suite</button>
+        <button id="open-space-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="space-panel" title="Audit Institutional Space, Satellites, Launch Services &amp; Geospatial Communications Infrastructure (SatCom/Launch/Geospatial Mix, Subscribers × ARPU, Constellation Satellites Rollforward, Launch Cadence &amp; Success Rate, Funded+Unfunded Backlog, Book-to-Bill, R&amp;D Intensity, Adj. EBITDA, Constellation CapEx &amp; Net Leverage)">Space &amp; Satellites</button>
+        <button id="open-dealroom-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="dealroom-panel" title="Run Unified 95-Pillar Institutional IC Deal-Room Diligence Suite &amp; Composite Score">IC Deal-Room Suite</button>
         <button id="open-model-diff-btn" class="mini-btn" type="button" title="Compare Excel Model v1 vs v2 cell-by-cell & formula-by-formula">Excel v1 vs v2 Diff</button>
         <button id="rollover-btn" class="mini-btn hidden" type="button">Compare Prior Q3 (Rollover)</button>
         <select id="saved-recipes-select" class="mini-select hidden" title="Apply saved local Client Mapping Recipe">
@@ -3303,7 +3304,7 @@
       </div>
     </section>
 
-    <!-- v11.6.0 (1,290 CANONICAL FUNCTIONS · 94-PILLAR DEAL-ROOM!): Interactive Water, Wastewater, Desalination & Environmental Utilities Audit Drawer -->
+    <!-- Commercial Engine #94: Interactive Water, Wastewater, Desalination & Environmental Utilities Audit Drawer -->
     <section id="water-panel" class="panel water-panel hidden" role="region" aria-label="Institutional Water, Wastewater, Desalination and Environmental Utilities Audit">
       <div class="panel-head">
         <div class="pane-controls">
@@ -3334,11 +3335,42 @@
       </div>
     </section>
 
-    <!-- v3.0.0 / v11.6.0: Unified 94-Pillar Institutional IC Deal-Room Diligence Suite Drawer -->
+    <!-- HISTORIC v11.7.0 (1,300 CANONICAL FUNCTIONS · 95-PILLAR DEAL-ROOM!): Interactive Space, Satellites, Launch Services & Geospatial Infrastructure Audit Drawer -->
+    <section id="space-panel" class="panel space-panel hidden" role="region" aria-label="Institutional Space, Satellites, Launch Services and Geospatial Infrastructure Audit">
+      <div class="panel-head">
+        <div class="pane-controls">
+          <h2>Space, Satellites &amp; Geospatial Infra Audit</h2>
+          <span id="space-summary" class="mono-sm" aria-live="polite"></span>
+        </div>
+        <div class="pane-controls">
+          <button id="space-export-xlsx-btn" class="mini-btn" type="button">Space Infra .xlsx</button>
+          <button id="space-copy-md-btn" class="mini-btn" type="button">Copy Space Memo</button>
+          <button id="close-space-btn" class="mini-btn" type="button">Close</button>
+        </div>
+      </div>
+      <div id="space-summary-grid" class="covenants-grid"></div>
+      <div class="table-wrap">
+        <table class="audit-table">
+          <thead>
+            <tr>
+              <th>ID</th>
+              <th>SatCom Mix / Constellation / Launch Cadence / Funded Backlog / EBITDA &amp; CapEx Proof</th>
+              <th>Expected</th>
+              <th>Actual</th>
+              <th>Cells</th>
+              <th>Status</th>
+            </tr>
+          </thead>
+          <tbody id="space-checks-tbody"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- v3.0.0 / v11.7.0: Unified 95-Pillar Institutional IC Deal-Room Diligence Suite Drawer -->
     <section id="dealroom-panel" class="panel dealroom-panel hidden">
       <div class="panel-head">
         <div class="pane-controls">
-          <h2>Institutional IC Deal-Room Diligence Suite (94 Pillars)</h2>
+          <h2>Institutional IC Deal-Room Diligence Suite (95 Pillars)</h2>
           <span id="dealroom-summary" class="mono-sm" aria-live="polite"></span>
         </div>
         <div class="pane-controls">
@@ -3609,7 +3641,7 @@
   </div>
 
   <footer class="footer">
-    <div><strong>Crossfoot v11.6.0</strong> &mdash; Automated mathematical tie-out (not a GAAP audit opinion or attestation). 100% client-side verification (<code>CSP connect-src 'none'</code>).</div>
+    <div><strong>Crossfoot v11.7.0</strong> &mdash; Automated mathematical tie-out (not a GAAP audit opinion or attestation). 100% client-side verification (<code>CSP connect-src 'none'</code>).</div>
   </footer>
 
   <script type="module" src="./main.js"></script>
