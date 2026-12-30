@@ -1192,6 +1192,9 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     "EXPON.DIST", "LEGACY.EXPON.DIST",
     "F.DIST", "LEGACY.F.DIST", "F.DIST.RT", "LEGACY.F.DIST.RT",
     "F.INV", "LEGACY.F.INV", "F.INV.RT", "LEGACY.F.INV.RT",
+    "GAMMA.DIST", "LEGACY.GAMMA.DIST", "GAMMA.INV", "LEGACY.GAMMA.INV",
+    "HYPGEOM.DIST", "LEGACY.HYPGEOM.DIST", "LOGNORM.DIST", "LEGACY.LOGNORM.DIST", "LOGNORM.INV", "LEGACY.LOGNORM.INV",
+    "NEGBINOM.DIST", "LEGACY.NEGBINOM.DIST", "NORM.DIST", "LEGACY.NORM.DIST", "NORM.INV", "LEGACY.NORM.INV", "NORM.S.DIST", "LEGACY.NORM.S.DIST",
     "ROMAN", "LEGACY.ROMAN",
     "BITAND", "LEGACY.BITAND", "BITOR", "LEGACY.BITOR", "BITXOR", "LEGACY.BITXOR",
     "BITLSHIFT", "LEGACY.BITLSHIFT", "BITRSHIFT", "LEGACY.BITRSHIFT",
@@ -6913,18 +6916,19 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     case "NORMSDIST":
     case "LEGACY.NORMSDIST":
     case "NORM.S.DIST":
+    case "LEGACY.NORM.S.DIST":
     case "NORM.S.DIST.LT": {
       if ((fn === "NORMSDIST" || fn === "LEGACY.NORMSDIST" || fn === "NORM.S.DIST.LT") && args.length !== 1) return { status: "ERROR", errorCode: "#VALUE!" };
-      if (fn === "NORM.S.DIST" && args.length !== 2) return { status: "ERROR", errorCode: "#VALUE!" };
-      if (fn === "NORM.S.DIST.LT" && args[0]!.kind === "empty_arg") return { status: "ERROR", errorCode: "#VALUE!" };
+      if ((fn === "NORM.S.DIST" || fn === "LEGACY.NORM.S.DIST") && args.length !== 2) return { status: "ERROR", errorCode: "#VALUE!" };
+      if ((fn === "NORM.S.DIST.LT" || fn === "LEGACY.NORM.S.DIST") && args.some((a) => a.kind === "empty_arg")) return { status: "ERROR", errorCode: "#VALUE!" };
       const zRes = evaluateAst(args[0]!, ctx);
       if (zRes.status !== "OK") return zRes;
-      if (fn === "NORM.S.DIST.LT" && typeof zRes.value === "boolean") return { status: "ERROR", errorCode: "#VALUE!" };
+      if ((fn === "NORM.S.DIST.LT" || fn === "LEGACY.NORM.S.DIST") && typeof zRes.value === "boolean") return { status: "ERROR", errorCode: "#VALUE!" };
       const z = toArithNum(zRes.value);
       if (Number.isNaN(z)) return { status: "ERROR", errorCode: "#VALUE!" };
-      if (fn === "NORM.S.DIST.LT" && !Number.isFinite(z)) return { status: "ERROR", errorCode: "#NUM!" };
+      if ((fn === "NORM.S.DIST.LT" || fn === "LEGACY.NORM.S.DIST") && !Number.isFinite(z)) return { status: "ERROR", errorCode: "#NUM!" };
       let cumulative = true;
-      if (fn === "NORM.S.DIST") {
+      if (fn === "NORM.S.DIST" || fn === "LEGACY.NORM.S.DIST") {
         const cRes = evaluateAst(args[1]!, ctx);
         if (cRes.status !== "OK") return cRes;
         const cb = toExcelBoolFlag(cRes.value);
@@ -6937,10 +6941,11 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     case "NORMDIST":
     case "LEGACY.NORMDIST":
     case "NORM.DIST":
+    case "LEGACY.NORM.DIST":
     case "NORM.DIST.LT": {
       const isLt = fn === "NORM.DIST.LT";
       if (args.length !== (isLt ? 3 : 4)) return { status: "ERROR", errorCode: "#VALUE!" };
-      if (isLt && args.some((a) => a.kind === "empty_arg")) return { status: "ERROR", errorCode: "#VALUE!" };
+      if ((isLt || fn === "LEGACY.NORM.DIST") && args.some((a) => a.kind === "empty_arg")) return { status: "ERROR", errorCode: "#VALUE!" };
       const evals = args.map((a) => evaluateAst(a, ctx));
       for (const r of evals) if (r.status !== "OK") return r;
       if (typeof evals[0]!.value === "boolean" || typeof evals[1]!.value === "boolean" || typeof evals[2]!.value === "boolean") {
@@ -6973,8 +6978,10 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     }
     case "NORMINV":
     case "LEGACY.NORMINV":
-    case "NORM.INV": {
+    case "NORM.INV":
+    case "LEGACY.NORM.INV": {
       if (args.length !== 3) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (fn === "LEGACY.NORM.INV" && args.some((a) => a.kind === "empty_arg")) return { status: "ERROR", errorCode: "#VALUE!" };
       const evals = args.map((a) => evaluateAst(a, ctx));
       for (const r of evals) if (r.status !== "OK") return r;
       if (evals.some((r) => typeof r.value === "boolean")) return { status: "ERROR", errorCode: "#VALUE!" };
@@ -6991,11 +6998,12 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     case "LOGNORMDIST":
     case "LEGACY.LOGNORMDIST":
     case "LOGNORM.DIST":
+    case "LEGACY.LOGNORM.DIST":
     case "LOGNORM.DIST.LT": {
       const isLegacyLogNorm = fn === "LOGNORMDIST" || fn === "LEGACY.LOGNORMDIST" || fn === "LOGNORM.DIST.LT";
       if (isLegacyLogNorm && args.length !== 3) return { status: "ERROR", errorCode: "#VALUE!" };
       if (!isLegacyLogNorm && args.length !== 4) return { status: "ERROR", errorCode: "#VALUE!" };
-      if (fn === "LOGNORM.DIST.LT" && args.some((a) => a.kind === "empty_arg")) return { status: "ERROR", errorCode: "#VALUE!" };
+      if ((fn === "LOGNORM.DIST.LT" || fn === "LEGACY.LOGNORM.DIST") && args.some((a) => a.kind === "empty_arg")) return { status: "ERROR", errorCode: "#VALUE!" };
       const evals = args.map((a) => evaluateAst(a, ctx));
       for (const r of evals) if (r.status !== "OK") return r;
       if (typeof evals[0]!.value === "boolean" || typeof evals[1]!.value === "boolean" || typeof evals[2]!.value === "boolean") {
@@ -7018,12 +7026,14 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     case "LOGINV":
     case "LEGACY.LOGINV":
     case "LOGNORMINV":
-    case "LOGNORM.INV": {
+    case "LOGNORM.INV":
+    case "LEGACY.LOGNORM.INV": {
       // RT34-17 + RT44-12: ODF 1.3 OpenFormula §6.18.43 allows optional/empty mean=0 & sd=1 on LOGINV/LEGACY.LOGINV/LOGNORMINV (1..3 args); LOGNORM.INV requires 3!
-      if (fn === "LOGNORM.INV" ? args.length !== 3 : args.length < 1 || args.length > 3) {
+      if (fn === "LOGNORM.INV" || fn === "LEGACY.LOGNORM.INV" ? args.length !== 3 : args.length < 1 || args.length > 3) {
         return { status: "ERROR", errorCode: "#VALUE!" };
       }
-      const isLogInvOpt = fn !== "LOGNORM.INV";
+      if (fn === "LEGACY.LOGNORM.INV" && args.some((a) => a.kind === "empty_arg")) return { status: "ERROR", errorCode: "#VALUE!" };
+      const isLogInvOpt = fn !== "LOGNORM.INV" && fn !== "LEGACY.LOGNORM.INV";
       const evals = args.map((a) => (a.kind === "empty_arg" ? { status: "OK" as const, value: null } : evaluateAst(a, ctx)));
       for (const r of evals) if (r.status !== "OK") return r;
       if (evals.some((r) => typeof r.value === "boolean")) return { status: "ERROR", errorCode: "#VALUE!" };
@@ -7400,6 +7410,7 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     case "GAMMADIST":
     case "LEGACY.GAMMADIST":
     case "GAMMA.DIST":
+    case "LEGACY.GAMMA.DIST":
     case "GAMMA.DIST.LT": {
       // RT45-09: ODF OpenFormula LEGACY.GAMMADIST allows optional 4th arg defaulting to TRUE; GAMMA.DIST.LT takes 3 args (left-tail CDF)!
       const isLegacyGamma = fn === "LEGACY.GAMMADIST";
@@ -7407,10 +7418,10 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       if (isGammaLt ? args.length !== 3 : isLegacyGamma ? args.length < 3 || args.length > 4 : args.length !== 4) {
         return { status: "ERROR", errorCode: "#VALUE!" };
       }
-      if (isGammaLt && args.some((a) => a.kind === "empty_arg")) return { status: "ERROR", errorCode: "#VALUE!" };
+      if ((isGammaLt || fn === "LEGACY.GAMMA.DIST") && args.some((a) => a.kind === "empty_arg")) return { status: "ERROR", errorCode: "#VALUE!" };
       const evals = args.map((a) => (a.kind === "empty_arg" ? { status: "OK" as const, value: null } : evaluateAst(a, ctx)));
       for (const r of evals) if (r.status !== "OK") return r;
-      if ((isLegacyGamma || isGammaLt) && (typeof evals[0]!.value === "boolean" || typeof evals[1]!.value === "boolean" || typeof evals[2]!.value === "boolean")) {
+      if ((isLegacyGamma || isGammaLt || fn === "LEGACY.GAMMA.DIST") && (typeof evals[0]!.value === "boolean" || typeof evals[1]!.value === "boolean" || typeof evals[2]!.value === "boolean")) {
         return { status: "ERROR", errorCode: "#VALUE!" };
       }
       const x = toArithNum(evals[0]!.value);
@@ -7432,7 +7443,18 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
         if (alpha > 1) return { status: "OK", value: 0 };
         return { status: "ERROR", errorCode: "#NUM!" };
       }
-      const logPdf = (alpha - 1) * Math.log(x) - x / beta - alpha * Math.log(beta) - gammaLnLanczos(alpha);
+      // RT91-01: Cancellation-free Stirling/Taylor log-PDF for large alpha (prevents alpha*log(x) - x/beta - lgamma(alpha) catastrophic cancellation at alpha=1e100)
+      let logPdf: number;
+      if (alpha >= 1e6) {
+        const delta = x / (alpha * beta) - 1;
+        const core =
+          Math.abs(delta) < 1e-3
+            ? -alpha * delta * delta * (0.5 - delta * (1 / 3 - delta * (0.25 - delta * (0.2 - delta / 6))))
+            : alpha * (Math.log1p(delta) - delta);
+        logPdf = -0.5 * Math.log(2 * Math.PI * alpha) - Math.log(beta) - 1 / (12 * alpha) - Math.log1p(delta) + core;
+      } else {
+        logPdf = (alpha - 1) * Math.log(x) - x / beta - alpha * Math.log(beta) - gammaLnLanczos(alpha);
+      }
       const out = Math.exp(logPdf);
       return Number.isFinite(out) ? { status: "OK", value: out } : { status: "ERROR", errorCode: "#NUM!" };
     }
@@ -8606,20 +8628,21 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       return Number.isFinite(out) ? { status: "OK", value: out } : { status: "ERROR", errorCode: "#NUM!" };
     }
     case "HYPGEOM.DIST":
+    case "LEGACY.HYPGEOM.DIST":
     case "HYPGEOM.DIST.LT":
     case "HYPGEOMDIST":
     case "LEGACY.HYPGEOMDIST": {
-      const isNew = fn === "HYPGEOM.DIST";
+      const isNew = fn === "HYPGEOM.DIST" || fn === "LEGACY.HYPGEOM.DIST";
       const isHypLt = fn === "HYPGEOM.DIST.LT";
       const isLegacyHyp = fn === "LEGACY.HYPGEOMDIST";
       // RT45-09: ODF OpenFormula LEGACY.HYPGEOMDIST allows optional 5th Cumulative arg defaulting to FALSE; HYPGEOM.DIST.LT takes 4 args (left-tail CDF)!
       if (isNew ? args.length !== 5 : isLegacyHyp ? args.length < 4 || args.length > 5 : args.length !== 4) {
         return { status: "ERROR", errorCode: "#VALUE!" };
       }
-      if (isHypLt && args.some((a) => a.kind === "empty_arg")) return { status: "ERROR", errorCode: "#VALUE!" };
+      if ((isHypLt || fn === "LEGACY.HYPGEOM.DIST") && args.some((a) => a.kind === "empty_arg")) return { status: "ERROR", errorCode: "#VALUE!" };
       const evals = args.map((a) => (a.kind === "empty_arg" ? { status: "OK" as const, value: null } : evaluateAst(a, ctx)));
       for (const r of evals) if (r.status !== "OK") return r;
-      if ((isLegacyHyp || isHypLt) && [0, 1, 2, 3].some((idx) => typeof evals[idx]!.value === "boolean")) {
+      if ((isLegacyHyp || isHypLt || fn === "LEGACY.HYPGEOM.DIST") && [0, 1, 2, 3].some((idx) => typeof evals[idx]!.value === "boolean")) {
         return { status: "ERROR", errorCode: "#VALUE!" };
       }
       const rk = toArithNum(evals[0]!.value);
@@ -8637,6 +8660,10 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
         return { status: "ERROR", errorCode: "#VALUE!" };
       }
       if (![rk, rn, rM, rN].every(Number.isFinite)) return { status: "ERROR", errorCode: "#NUM!" };
+      // RT91-13: Reject negative rk (e.g. -0.5) and <1 sample/pop sizes BEFORE Math.trunc!
+      if (rk < 0 || rn < 1 || rM < 1 || rN < 1) {
+        return { status: "ERROR", errorCode: "#NUM!" };
+      }
       const k = Math.trunc(rk);
       const n = Math.trunc(rn);
       const M = Math.trunc(rM);
@@ -8664,16 +8691,17 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       return { status: "OK", value: Math.min(1, Math.max(0, 1 - tail)) };
     }
     case "NEGBINOM.DIST":
+    case "LEGACY.NEGBINOM.DIST":
     case "NEGBINOM.DIST.LT":
     case "NEGBINOMDIST":
     case "LEGACY.NEGBINOMDIST": {
-      const isNew = fn === "NEGBINOM.DIST";
+      const isNew = fn === "NEGBINOM.DIST" || fn === "LEGACY.NEGBINOM.DIST";
       const isNbLt = fn === "NEGBINOM.DIST.LT";
       if (args.length !== (isNew ? 4 : 3)) return { status: "ERROR", errorCode: "#VALUE!" };
-      if (isNbLt && args.some((a) => a.kind === "empty_arg")) return { status: "ERROR", errorCode: "#VALUE!" };
+      if ((isNbLt || fn === "LEGACY.NEGBINOM.DIST") && args.some((a) => a.kind === "empty_arg")) return { status: "ERROR", errorCode: "#VALUE!" };
       const evals = args.map((a) => evaluateAst(a, ctx));
       for (const r of evals) if (r.status !== "OK") return r;
-      if ((fn === "LEGACY.NEGBINOMDIST" || isNbLt) && [0, 1, 2].some((idx) => typeof evals[idx]!.value === "boolean")) {
+      if ((fn === "LEGACY.NEGBINOMDIST" || fn === "LEGACY.NEGBINOM.DIST" || isNbLt) && [0, 1, 2].some((idx) => typeof evals[idx]!.value === "boolean")) {
         return { status: "ERROR", errorCode: "#VALUE!" };
       }
       const rf = toArithNum(evals[0]!.value);
@@ -8737,9 +8765,11 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       return Number.isFinite(x) ? { status: "OK", value: x } : { status: "ERROR", errorCode: "#NUM!" };
     }
     case "GAMMA.INV":
+    case "LEGACY.GAMMA.INV":
     case "GAMMAINV":
     case "LEGACY.GAMMAINV": {
       if (args.length !== 3) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (fn === "LEGACY.GAMMA.INV" && args.some((a) => a.kind === "empty_arg")) return { status: "ERROR", errorCode: "#VALUE!" };
       const evals = args.map((a) => evaluateAst(a, ctx));
       for (const r of evals) if (r.status !== "OK") return r;
       if (evals.some((r) => typeof r.value === "boolean")) return { status: "ERROR", errorCode: "#VALUE!" };
@@ -10204,8 +10234,20 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     }
     case "FTEST":
     case "LEGACY.FTEST":
-    case "F.TEST": {
+    case "F.TEST":
+    case "LEGACY.F.TEST": {
       if (args.length !== 2) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (fn === "LEGACY.F.TEST" && (args[0]!.kind === "empty_arg" || args[1]!.kind === "empty_arg")) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (fn === "LEGACY.F.TEST") {
+        for (const a of args) {
+          // RT91-03: Check resolveAstToRefNode before evaluating so defined names & LET-bound ranges work cleanly
+          if (a.kind !== "range" && a.kind !== "ref" && !resolveAstToRefNode(a, ctx)) {
+            const ev = evaluateAst(a, ctx);
+            if (ev.status !== "OK") return ev;
+            if (typeof ev.value === "boolean") return { status: "ERROR", errorCode: "#VALUE!" };
+          }
+        }
+      }
       const rawA1 = collectRawCellsForStats(args[0]!, ctx);
       if (rawA1.error) return rawA1.error;
       const rawA2 = collectRawCellsForStats(args[1]!, ctx);
@@ -10213,15 +10255,15 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       const xs = rawA1.values.filter((v): v is number => typeof v === "number");
       const ys = rawA2.values.filter((v): v is number => typeof v === "number");
       if (xs.length < 2 || ys.length < 2) return { status: "ERROR", errorCode: "#DIV/0!" };
-      // RT19-06: Scale-invariant log-ratio F-test (handles 1e160, 1e-165, and 1e100 vs 1e-100 without overflow/underflow!)
+      // RT19-06 + RT91-14: Scale-invariant log-ratio F-test using logScale (handles [1e308, -1e308, 0], 1e160, 1e-165 without overflow/underflow!)
       const s1 = scaledMeanAndSd(xs);
       const s2 = scaledMeanAndSd(ys);
-      if (s1.scale === 0 || s2.scale === 0 || s1.varNorm === 0 || s2.varNorm === 0) {
+      if (!Number.isFinite(s1.logScale) || !Number.isFinite(s2.logScale) || s1.varNorm === 0 || s2.varNorm === 0) {
         return { status: "ERROR", errorCode: "#DIV/0!" };
       }
       const df1 = xs.length - 1;
       const df2 = ys.length - 1;
-      const logF = Math.log(s1.varNorm) - Math.log(s2.varNorm) + 2 * (Math.log(s1.scale) - Math.log(s2.scale));
+      const logF = Math.log(s1.varNorm) - Math.log(s2.varNorm) + 2 * (s1.logScale - s2.logScale);
       // u = (df1*F)/(df1*F + df2) = 1 / (1 + exp(log(df2/df1) - logF)); 1-u = 1 / (1 + exp(logF - log(df2/df1)))
       const logRatio = logF + Math.log(df1) - Math.log(df2);
       const u = logRatio > 700 ? 1 : logRatio < -700 ? 0 : 1 / (1 + Math.exp(-logRatio));
@@ -16754,26 +16796,35 @@ function complexDivSafe(aIn: number, bIn: number, cIn: number, dIn: number): [nu
   return Number.isFinite(re) && Number.isFinite(im) ? [re, im] : null;
 }
 
-/** RT19-06: Overflow/underflow-proof shifted & scaled 2-pass mean/variance for `T.TEST` & `F.TEST`! */
-function scaledMeanAndSd(nums: number[]): { mean: number; scale: number; ssNorm: number; varNorm: number; sdNorm: number } {
+/** RT19-06 + RT91-14: Overflow/underflow-proof pre-scaled 2-pass mean/variance for `T.TEST` & `F.TEST`! */
+function scaledMeanAndSd(nums: number[]): { mean: number; scale: number; ssNorm: number; varNorm: number; sdNorm: number; logScale: number } {
   const n = nums.length;
-  const x0 = nums[0]!;
-  let deltaSum = 0;
-  for (let i = 0; i < n; i++) deltaSum += (nums[i]! - x0) / n;
-  const mean = x0 + deltaSum;
-  let scale = 0;
+  let maxAbs = 0;
   for (let i = 0; i < n; i++) {
-    const ad = Math.abs(nums[i]! - mean);
-    if (ad > scale) scale = ad;
+    const av = Math.abs(nums[i]!);
+    if (av > maxAbs) maxAbs = av;
   }
-  if (scale === 0) return { mean, scale: 0, ssNorm: 0, varNorm: 0, sdNorm: 0 };
+  if (maxAbs === 0) return { mean: 0, scale: 0, ssNorm: 0, varNorm: 0, sdNorm: 0, logScale: -Infinity };
+  const preScale = maxAbs >= 1e150 || maxAbs <= 1e-150 ? maxAbs : 1;
+  const x0 = nums[0]! / preScale;
+  let deltaSum = 0;
+  for (let i = 0; i < n; i++) deltaSum += (nums[i]! / preScale - x0) / n;
+  const meanP = x0 + deltaSum;
+  let localScale = 0;
+  for (let i = 0; i < n; i++) {
+    const ad = Math.abs(nums[i]! / preScale - meanP);
+    if (ad > localScale) localScale = ad;
+  }
+  if (localScale === 0) return { mean: meanP * preScale, scale: 0, ssNorm: 0, varNorm: 0, sdNorm: 0, logScale: -Infinity };
   let ssNorm = 0;
   for (let i = 0; i < n; i++) {
-    const u = (nums[i]! - mean) / scale;
+    const u = (nums[i]! / preScale - meanP) / localScale;
     ssNorm += u * u;
   }
   const varNorm = n > 1 ? ssNorm / (n - 1) : 0;
-  return { mean, scale, ssNorm, varNorm, sdNorm: Math.sqrt(varNorm) };
+  const scale = localScale * preScale;
+  const logScale = Math.log(localScale) + Math.log(preScale);
+  return { mean: meanP * preScale, scale, ssNorm, varNorm, sdNorm: Math.sqrt(varNorm), logScale };
 }
 
 /** RT19-15: Collect raw cell scalars with `{ rows, cols }` dimensions AND defined-name range resolution! */
@@ -20085,15 +20136,25 @@ function gammaInvTail(p: number, a: number, rightTail: boolean): number {
     return rightTail ? (a - 1) * u - x - gln : a * u - Math.log(a) - gln;
   };
 
+  // RT91-02: For huge shapes (a >= 1e10), Wilson-Hilferty closed form is accurate to >10 digits and avoids exp(40) clamp
+  if (a >= 1e10) {
+    const z = rightTail ? -normalInvCdf(p) : normalInvCdf(p);
+    const wh = 1 - 1 / (9 * a) + z / Math.sqrt(9 * a);
+    if (wh > 0) {
+      const xWh = a * wh * wh * wh;
+      if (Number.isFinite(xWh)) return xWh;
+    }
+  }
+
   let lo = Math.max(-745, logGuess - 2);
-  let hi = Math.min(40, logGuess + 2);
+  let hi = Math.min(709, logGuess + 2);
   if (!rightTail) {
     while (evalLogTail(lo) > lnP && lo > -745) lo = Math.max(-745, lo - 4);
-    while (evalLogTail(hi) < lnP && hi < 40) hi = Math.min(40, hi + 4);
+    while (evalLogTail(hi) < lnP && hi < 709) hi = Math.min(709, hi + 4);
     if (lo <= -745 && evalLogTail(-745) > lnP) return 0;
   } else {
     while (evalLogTail(lo) < lnP && lo > -745) lo = Math.max(-745, lo - 4);
-    while (evalLogTail(hi) > lnP && hi < 40) hi = Math.min(40, hi + 4);
+    while (evalLogTail(hi) > lnP && hi < 709) hi = Math.min(709, hi + 4);
   }
 
   let u = logGuess > lo && logGuess < hi ? logGuess : 0.5 * (lo + hi);
@@ -20461,6 +20522,16 @@ const GL20_HALF_W = [
 ];
 
 function gammaApproxLargeA(a: number, x: number, wantP: boolean): number {
+  // RT91-01: For ultra-large a >= 1e10, Wilson-Hilferty cube-root normal transform avoids float64 hi<=lo collapse (e.g. a=1e100)
+  if (a >= 1e10) {
+    const u = (x - a) / a;
+    const cbrtM1 =
+      Math.abs(u) < 1e-3
+        ? u / 3 - (u * u) / 9 + (5 * u * u * u) / 81 - (10 * u * u * u * u) / 243
+        : Math.cbrt(x / a) - 1;
+    const z = 3 * Math.sqrt(a) * cbrtM1 + 1 / (3 * Math.sqrt(a));
+    return wantP ? normalCdf(z) : normalCdf(-z);
+  }
   const a1 = a - 1;
   const lna1 = Math.log(a1);
   const sqrta1 = Math.sqrt(a1);

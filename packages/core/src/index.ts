@@ -87,4 +87,5 @@ export * from "./groceryPharmacyAudit.ts";
 export * from "./autoDealershipAudit.ts";
 export * from "./infoServicesRatingsAudit.ts";
 export * from "./exchangesMarketInfraAudit.ts";
+export * from "./medtechDevicesAudit.ts";
 export * from "./dealRoom.ts";

@@ -124,6 +124,7 @@ import {
   buildAutoDealershipAuditMemoMarkdown,
   buildInfoServicesRatingsAuditMemoMarkdown,
   buildExchangesMarketInfraAuditMemoMarkdown,
+  buildMedtechDevicesAuditMemoMarkdown,
   formatBdcMoney,
   formatBdcPerShare,
   formatCleanEnergyMoney,
@@ -149,6 +150,8 @@ import {
   formatInfoSvcMoney,
   formatExchMoney,
   formatExchCount,
+  formatMedtechMoney,
+  formatMedtechCount,
   formatChemUnitMoney,
   buildSaasAuditMemoMarkdown,
   buildSignOffLedgerCsv,
@@ -248,6 +251,7 @@ import {
   runAutoDealershipAudit,
   runInfoServicesRatingsAudit,
   runExchangesMarketInfraAudit,
+  runMedtechDevicesAudit,
   runSaasCohortAudit,
   runThreeStatementModelAudit,
   runValuationAudit,
@@ -338,6 +342,7 @@ import {
   type AutoDlrAuditReport,
   type InfoSvcAuditReport,
   type ExchAuditReport,
+  type MedtechAuditReport,
   type ReviewerSignOff,
   type RoundingMode,
   type SaasCohortAuditReport,
@@ -430,6 +435,7 @@ import {
   exportAutoDealershipAuditXlsx,
   exportInfoServicesRatingsAuditXlsx,
   exportExchangesMarketInfraAuditXlsx,
+  exportMedtechDevicesAuditXlsx,
   exportSaasCohortAuditXlsx,
   exportSensitivityXlsx,
   exportSurgicalAuditedXlsx,
@@ -611,6 +617,7 @@ interface StudioState {
   autoDealershipReport: AutoDlrAuditReport | null;
   infoServicesReport: InfoSvcAuditReport | null;
   exchangesReport: ExchAuditReport | null;
+  medtechReport: MedtechAuditReport | null;
   dealRoomReport: DealRoomDiligenceReport | null;
   activeExcelRiskKind: string | null;
   excelRiskCursor: number;
@@ -735,6 +742,7 @@ const state: StudioState = {
   autoDealershipReport: null,
   infoServicesReport: null,
   exchangesReport: null,
+  medtechReport: null,
   dealRoomReport: null,
   activeExcelRiskKind: null,
   excelRiskCursor: 0,
@@ -2242,6 +2250,12 @@ function recomputeReportAndRender(): void {
     recomputeAndRenderExchangesPanel();
   } else {
     state.exchangesReport = null;
+  }
+  const medtPanel = document.getElementById("medtech-panel");
+  if (medtPanel && !medtPanel.classList.contains("hidden")) {
+    recomputeAndRenderMedtechPanel();
+  } else {
+    state.medtechReport = null;
   }
   const drPanel = document.getElementById("dealroom-panel");
   if (drPanel && !drPanel.classList.contains("hidden")) {
@@ -5048,6 +5062,7 @@ function wireEvents(): void {
   wireAutoDealerPanelEvents();
   wireInfoServicesPanelEvents();
   wireExchangesPanelEvents();
+  wireMedtechPanelEvents();
   wireDealRoomPanelEvents();
   wireManualSnipDrag();
 }
@@ -5134,6 +5149,7 @@ function resetSensitivityAndRiskUi(): void {
   state.autoDealershipReport = null;
   state.infoServicesReport = null;
   state.exchangesReport = null;
+  state.medtechReport = null;
   state.dealRoomReport = null;
   lastSensWorkbookFileName = "";
   const sensPanel = document.getElementById("sensitivity-panel");
@@ -6101,6 +6117,26 @@ function resetSensitivityAndRiskUi(): void {
   if (exchGrid) clearChildren(exchGrid);
   const exchTbody = document.getElementById("exchanges-checks-tbody");
   if (exchTbody) clearChildren(exchTbody);
+  document.getElementById("medtech-panel")?.classList.add("hidden");
+  document.getElementById("open-medtech-btn")?.setAttribute("aria-expanded", "false");
+  const medtSummary = document.getElementById("medtech-summary");
+  if (medtSummary) medtSummary.textContent = "";
+  const medtExpBtn = document.getElementById("medtech-export-xlsx-btn") as HTMLButtonElement | null;
+  if (medtExpBtn) medtExpBtn.disabled = true;
+  const medtCopyBtn = document.getElementById("medtech-copy-md-btn") as HTMLButtonElement | null;
+  medtCopyGen++;
+  if (medtCopyTimer) {
+    clearTimeout(medtCopyTimer);
+    medtCopyTimer = null;
+  }
+  if (medtCopyBtn) {
+    medtCopyBtn.disabled = true;
+    medtCopyBtn.textContent = "Copy MedTech Memo";
+  }
+  const medtGrid = document.getElementById("medtech-summary-grid");
+  if (medtGrid) clearChildren(medtGrid);
+  const medtTbody = document.getElementById("medtech-checks-tbody");
+  if (medtTbody) clearChildren(medtTbody);
   const autoGrid = document.getElementById("auto-summary-grid");
   if (autoGrid) clearChildren(autoGrid);
   const autoTbody = document.getElementById("auto-checks-tbody");
@@ -7946,15 +7982,28 @@ function recomputeAndRenderDealRoomPanel(): void {
               ? "sev-pill sev-pill-GREEN"
               : "sev-pill";
       const card = el("div", cardCls);
-      if (p.id === "INFO_SERVICES_RATINGS" || p.id === "EXCHANGES_MARKET_INFRA") {
+      if (p.id === "INFO_SERVICES_RATINGS" || p.id === "EXCHANGES_MARKET_INFRA" || p.id === "MEDTECH_DEVICES_DIAG") {
         card.setAttribute("role", "button");
         card.setAttribute("tabindex", "0");
         const openPillarPanel = () => {
-          const isExch = p.id === "EXCHANGES_MARKET_INFRA";
-          const panel = document.getElementById(isExch ? "exchanges-panel" : "infoservices-panel");
+          const panelId =
+            p.id === "MEDTECH_DEVICES_DIAG"
+              ? "medtech-panel"
+              : p.id === "EXCHANGES_MARKET_INFRA"
+                ? "exchanges-panel"
+                : "infoservices-panel";
+          const btnId =
+            p.id === "MEDTECH_DEVICES_DIAG"
+              ? "open-medtech-btn"
+              : p.id === "EXCHANGES_MARKET_INFRA"
+                ? "open-exchanges-btn"
+                : "open-infoservices-btn";
+          const panel = document.getElementById(panelId);
           if (panel) {
             panel.classList.remove("hidden");
-            if (isExch) recomputeAndRenderExchangesPanel();
+            document.getElementById(btnId)?.setAttribute("aria-expanded", "true");
+            if (p.id === "MEDTECH_DEVICES_DIAG") recomputeAndRenderMedtechPanel();
+            else if (p.id === "EXCHANGES_MARKET_INFRA") recomputeAndRenderExchangesPanel();
             else recomputeAndRenderInfoServicesPanel();
             panel.scrollIntoView({ behavior: "smooth", block: "start" });
           }
@@ -25774,6 +25823,209 @@ function wireExchangesPanelEvents(): void {
     } catch {
       if (gen === exchCopyGen) {
         showErrorBanner("Clipboard write blocked by browser — download Exchanges .xlsx instead.");
+      }
+    }
+  });
+}
+
+let medtCopyTimer: ReturnType<typeof setTimeout> | null = null;
+let medtCopyGen = 0;
+
+function recomputeAndRenderMedtechPanel(): void {
+  const summaryEl = document.getElementById("medtech-summary");
+  const gridEl = document.getElementById("medtech-summary-grid");
+  const tbody = document.getElementById("medtech-checks-tbody");
+  const exportBtn = document.getElementById("medtech-export-xlsx-btn") as HTMLButtonElement | null;
+  const copyBtn = document.getElementById("medtech-copy-md-btn") as HTMLButtonElement | null;
+  if (!gridEl || !tbody) return;
+  clearChildren(gridEl);
+  clearChildren(tbody);
+  if (!state.xlsxModel) {
+    state.medtechReport = null;
+    if (summaryEl) summaryEl.textContent = "Upload an Excel/CSV MedTech or medical devices model to run audit.";
+    if (exportBtn) exportBtn.disabled = true;
+    if (copyBtn) copyBtn.disabled = true;
+    return;
+  }
+  const report = runMedtechDevicesAudit({
+    pdfModel: state.pdfModel ?? undefined,
+    xlsxModel: state.xlsxModel,
+  });
+  state.medtechReport = report;
+  const hasChecks = report.overallStatus !== "INCOMPLETE";
+  if (exportBtn) exportBtn.disabled = !hasChecks;
+  if (copyBtn) copyBtn.disabled = !hasChecks;
+
+  const m = report.metrics;
+  const mCcy = m.primaryCurrency || "USD";
+  if (summaryEl) {
+    summaryEl.textContent = hasChecks
+      ? `${report.overallStatus} · ${report.passCount} Pass · ${report.warningCount} Watch · ${report.failCount} Fail (${m.periodCount} periods)`
+      : "No MedTech, robotic surgery or clinical diagnostics schedule detected.";
+  }
+
+  const fmtVal = (v: number | string, unit: MedtechAuditReport["checks"][number]["unit"], ccy: string): string => {
+    if (typeof v === "string") return v;
+    if (!Number.isFinite(v)) return "—";
+    if (unit === "PERCENT") return `${(v * 100).toFixed(2)}%`;
+    if (unit === "SYSTEMS") return `${Math.round(v).toLocaleString("en-US")} systems`;
+    if (unit === "PROCEDURES") return formatMedtechCount(v);
+    if (unit === "DAYS") return `${v.toFixed(1)} days`;
+    if (unit === "TURNS" || unit === "MULTIPLE") return `${v.toFixed(2)}x`;
+    return formatMedtechMoney(v, ccy);
+  };
+
+  const cardStatus = (list: MedtechAuditReport["checks"]): "PASS" | "WARNING" | "FAIL" =>
+    list.some((c) => c.status === "FAIL") ? "FAIL" : list.some((c) => c.status === "WARNING") ? "WARNING" : "PASS";
+
+  const addCard = (title: string, status: "PASS" | "WARNING" | "FAIL", lines: string[]) => {
+    const card = el("div", "covenant-card");
+    const head = el("div", "covenant-card-head");
+    head.appendChild(el("strong", "", title));
+    head.appendChild(
+      el(
+        "span",
+        `sev-badge ${status === "FAIL" ? "sev-red" : status === "WARNING" ? "sev-amber" : "sev-green"}`,
+        status === "FAIL" ? "FAIL" : status === "WARNING" ? "WATCH" : "PASS",
+      ),
+    );
+    card.appendChild(head);
+    for (const ln of lines) card.appendChild(el("div", "covenant-meta mono-sm", ln));
+    gridEl.appendChild(card);
+  };
+
+  const isMarginCcy = (c: MedtechAuditReport["checks"][number]) =>
+    c.accountKey === "MEDT_CURRENCY_MISMATCH" && /Gross|R&D|SG&A|Operating|EBITDA/i.test(c.label);
+  const isIbRevCcy = (c: MedtechAuditReport["checks"][number]) =>
+    c.accountKey === "MEDT_CURRENCY_MISMATCH" && !isMarginCcy(c) && /Capital Systems|Consumables|Revenue Mix|Recurring|SERVICE REV|OTHER REV/i.test(c.label);
+
+  const isIbRevCheck = (c: MedtechAuditReport["checks"][number]) =>
+    isIbRevCcy(c) ||
+    /INSTALLED_BASE|IB_DOMAIN|SYSTEMS|ASP|PROCEDURES|UTILIZATION|CONSUMABLES|CAPITAL_REV|SERVICE_REV|OTHER_REV|TOTAL_REVENUE|PROCS_PER_SYSTEM|REV_PER_PROCEDURE|REV_MIX|RECURRING_MIX/.test(c.accountKey);
+  const isMarginCheck = (c: MedtechAuditReport["checks"][number]) =>
+    !isIbRevCheck(c) &&
+    (isMarginCcy(c) || /REV_DOMAIN|COST_OF_SALES|GROSS|GM_|RD_|SGA_|DA_|SBC_|OPEX|EBIT|EBITDA|ADJ_NET_INCOME/.test(c.accountKey));
+
+  const ibRevChecks = report.checks.filter(isIbRevCheck);
+  const marginChecks = report.checks.filter(isMarginCheck);
+  const cfInvChecks = report.checks.filter((c) => !isIbRevCheck(c) && !isMarginCheck(c));
+
+  if (ibRevChecks.length > 0 || m.latestEndInstalledBase !== undefined || m.latestTotalRevenue !== undefined) {
+    addCard("Installed Base, Procedures & Recurring Mix", cardStatus(ibRevChecks), [
+      `Installed Base / Procs: ${m.latestEndInstalledBase !== undefined ? Math.round(m.latestEndInstalledBase).toLocaleString("en-US") : "—"} / ${m.latestProcedures !== undefined ? formatMedtechCount(m.latestProcedures) : "—"}`,
+      `Revenue / Recurring Mix: ${m.latestTotalRevenue !== undefined ? formatMedtechMoney(m.latestTotalRevenue, m.latestTotalRevenueCurrency ?? mCcy) : "—"} / ${m.latestRecurringMixPct !== undefined ? `${(m.latestRecurringMixPct * 100).toFixed(1)}%` : "—"}`,
+    ]);
+  }
+  if (marginChecks.length > 0 || m.latestGrossMarginPct !== undefined || m.latestRdPctRev !== undefined) {
+    addCard("Gross Margin, R&D Intensity & EBIT", cardStatus(marginChecks), [
+      `Gross Mgn / R&D %: ${m.latestGrossMarginPct !== undefined ? `${(m.latestGrossMarginPct * 100).toFixed(1)}%` : "—"} / ${m.latestRdPctRev !== undefined ? `${(m.latestRdPctRev * 100).toFixed(1)}%` : "—"}`,
+      `EBIT / Adj. EBITDA Mgn: ${m.latestEbitMarginPct !== undefined ? `${(m.latestEbitMarginPct * 100).toFixed(1)}%` : "—"} / ${m.latestAdjEbitdaMarginPct !== undefined ? `${(m.latestAdjEbitdaMarginPct * 100).toFixed(1)}%` : "—"}`,
+    ]);
+  }
+  if (cfInvChecks.length > 0 || m.latestFcf !== undefined || m.latestDioDays !== undefined || m.latestNetLeverageX !== undefined) {
+    addCard("Consignment DIO, FCF & Net Leverage", cardStatus(cfInvChecks), [
+      `FCF / DIO: ${m.latestFcf !== undefined ? formatMedtechMoney(m.latestFcf, m.latestFcfCurrency ?? mCcy) : "—"} / ${m.latestDioDays !== undefined ? `${m.latestDioDays.toFixed(1)}d` : "—"}`,
+      `Net Debt / Lev: ${m.latestNetDebt !== undefined ? formatMedtechMoney(m.latestNetDebt, m.latestNetDebtCurrency ?? mCcy) : "—"} (${m.latestNetLeverageX !== undefined ? `${m.latestNetLeverageX.toFixed(2)}x` : "—"})`,
+    ]);
+  }
+
+  for (const c of report.checks) {
+    const tr = document.createElement("tr");
+    tr.appendChild(el("td", "mono-sm", c.id));
+    const chkTd = document.createElement("td");
+    chkTd.appendChild(el("div", "", c.label));
+    chkTd.appendChild(el("div", "covenant-meta", c.detail));
+    tr.appendChild(chkTd);
+    tr.appendChild(el("td", "mono-sm", fmtVal(c.expected, c.unit, c.currency)));
+    tr.appendChild(el("td", "mono-sm", fmtVal(c.actual, c.unit, c.currency)));
+    const cellsTd = document.createElement("td");
+    if (c.refs.length === 0) {
+      cellsTd.textContent = "—";
+    } else {
+      for (const r of c.refs) {
+        const btn = el("button", "cell-jump-btn mono-sm", `${r.sheet}!${r.address}`);
+        btn.type = "button";
+        btn.addEventListener("click", () => jumpToWorkbookCell(r.sheet, r.address));
+        cellsTd.appendChild(btn);
+      }
+    }
+    tr.appendChild(cellsTd);
+    const stTd = document.createElement("td");
+    stTd.appendChild(
+      el(
+        "span",
+        `sev-badge ${c.status === "FAIL" ? "sev-red" : c.status === "WARNING" ? "sev-amber" : "sev-green"}`,
+        c.status === "FAIL" ? "FAIL" : c.status === "WARNING" ? "WATCH" : "PASS",
+      ),
+    );
+    tr.appendChild(stTd);
+    tbody.appendChild(tr);
+  }
+}
+
+function wireMedtechPanelEvents(): void {
+  const openBtn = document.getElementById("open-medtech-btn");
+  const closeBtn = document.getElementById("close-medtech-btn");
+  const panel = document.getElementById("medtech-panel");
+  const exportXlsxBtn = document.getElementById("medtech-export-xlsx-btn");
+  const copyMdBtn = document.getElementById("medtech-copy-md-btn");
+  const closeMedtPanel = () => {
+    panel?.classList.add("hidden");
+    openBtn?.setAttribute("aria-expanded", "false");
+    medtCopyGen++;
+    if (medtCopyTimer) {
+      clearTimeout(medtCopyTimer);
+      medtCopyTimer = null;
+    }
+    if (copyMdBtn) copyMdBtn.textContent = "Copy MedTech Memo";
+  };
+  openBtn?.addEventListener("click", () => {
+    if (!panel) return;
+    if (!panel.classList.contains("hidden")) {
+      closeMedtPanel();
+      return;
+    }
+    panel.classList.remove("hidden");
+    openBtn.setAttribute("aria-expanded", "true");
+    recomputeAndRenderMedtechPanel();
+    panel.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  });
+  closeBtn?.addEventListener("click", closeMedtPanel);
+  exportXlsxBtn?.addEventListener("click", () => {
+    if (!state.medtechReport) recomputeAndRenderMedtechPanel();
+    if (!state.medtechReport || state.medtechReport.overallStatus === "INCOMPLETE") return;
+    try {
+      const bytes = exportMedtechDevicesAuditXlsx(state.medtechReport, state.engagement);
+      const base = state.medtechReport.sourceName.replace(/[^A-Za-z0-9._-]+/g, "_").slice(0, 48);
+      triggerDownload(
+        bytes,
+        `Crossfoot_MedTech_${base}.xlsx`,
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      );
+    } catch (err) {
+      showErrorBanner(`MedTech .xlsx export failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  });
+  copyMdBtn?.addEventListener("click", async () => {
+    if (!state.medtechReport) recomputeAndRenderMedtechPanel();
+    if (!state.medtechReport || state.medtechReport.overallStatus === "INCOMPLETE") return;
+    const gen = ++medtCopyGen;
+    const md = buildMedtechDevicesAuditMemoMarkdown(state.medtechReport, state.engagement)
+      .replace(/\r\n?/g, "\n")
+      .replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, "?");
+    try {
+      await navigator.clipboard.writeText(md);
+      if (gen !== medtCopyGen || panel?.classList.contains("hidden")) return;
+      copyMdBtn.textContent = "Copied Memo ✓";
+      if (medtCopyTimer) clearTimeout(medtCopyTimer);
+      medtCopyTimer = setTimeout(() => {
+        if (gen !== medtCopyGen) return;
+        copyMdBtn.textContent = "Copy MedTech Memo";
+        medtCopyTimer = null;
+      }, 2000);
+    } catch {
+      if (gen === medtCopyGen) {
+        showErrorBanner("Clipboard write blocked by browser — download MedTech .xlsx instead.");
       }
     }
   });

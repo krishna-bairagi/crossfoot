@@ -103,6 +103,7 @@ import { runGroceryPharmacyAudit, type GrocAuditReport } from "./groceryPharmacy
 import { runAutoDealershipAudit, type AutoDlrAuditReport } from "./autoDealershipAudit.ts";
 import { runInfoServicesRatingsAudit, type InfoSvcAuditReport } from "./infoServicesRatingsAudit.ts";
 import { runExchangesMarketInfraAudit, type ExchAuditReport } from "./exchangesMarketInfraAudit.ts";
+import { runMedtechDevicesAudit, type MedtechAuditReport } from "./medtechDevicesAudit.ts";
 
 export type DiligencePillarId =
   | "EXCEL_AST"
@@ -176,6 +177,7 @@ export type DiligencePillarId =
   | "AUTO_DEALERSHIPS_AFTERMARKET"
   | "INFO_SERVICES_RATINGS"
   | "EXCHANGES_MARKET_INFRA"
+  | "MEDTECH_DEVICES_DIAG"
   | "FX_TRANSLATION"
   | "SAAS_COHORT"
   | "CAP_TABLE"
@@ -300,6 +302,7 @@ export interface DealRoomDiligenceReport {
   autoDealershipAudit?: AutoDlrAuditReport;
   infoServicesRatingsAudit?: InfoSvcAuditReport;
   exchangesMarketInfraAudit?: ExchAuditReport;
+  medtechDevicesAudit?: MedtechAuditReport;
   fx?: FxTranslationAuditReport;
   saas?: SaasCohortAuditReport;
   capTable?: CapTableAuditReport;
@@ -2222,7 +2225,7 @@ export function runExecutiveDiligenceSuite(
       name: "ASC 835-30 / IFRS 9 EIR & DIC",
       status: debtAmortAudit.overallStatus,
       score: eirScore,
-      weight: 2,
+      weight: 1,
       passCount: debtAmortAudit.passCount,
       warningCount: debtAmortAudit.warningCount,
       failCount: debtAmortAudit.failCount,
@@ -2250,7 +2253,7 @@ export function runExecutiveDiligenceSuite(
       name: "ASC 835-30 / IFRS 9 EIR & DIC",
       status: "NOT_APPLICABLE",
       score: null,
-      weight: 2,
+      weight: 1,
       passCount: 0,
       warningCount: 0,
       failCount: 0,
@@ -8397,7 +8400,285 @@ export function runExecutiveDiligenceSuite(
     });
   }
 
-  // ── Pillar 72: Multi-Currency ASC 830 FX & Constant-Currency Audit (Weight 1 — 22×2% + 56×1% = 100%) ──
+  // ── Pillar 72: Institutional MedTech, Robotic Surgery, Medical Devices & Clinical Diagnostics Audit (Weight 1 — 21×2% + 58×1% = 100% EXACT!) ──
+  const medtechDevicesAudit = runMedtechDevicesAudit(input, { materiality: safeMateriality });
+  if (medtechDevicesAudit.overallStatus !== "INCOMPLETE") {
+    for (const w of medtechDevicesAudit.warnings) addWarning(w);
+    const medtFails = medtechDevicesAudit.checks.filter((c) => c.status === "FAIL");
+    const medtSchedByKey = new Map(medtechDevicesAudit.schedule.map((s) => [`${s.sheet}||${s.period}`, s]));
+    const isCascadingMedtDerived = (c: (typeof medtFails)[number]): boolean => {
+      const samePeriodFails = medtFails.filter((f) => f.sheet === c.sheet && f.period === c.period && f.id !== c.id);
+      const sched = medtSchedByKey.get(`${c.sheet}||${c.period}`);
+      const ibRfFail = samePeriodFails.find((f) => f.accountKey === "MEDT_INSTALLED_BASE_ROLLFORWARD");
+      const utilFail = samePeriodFails.find((f) => f.accountKey === "MEDT_UTILIZATION_PROOF");
+      const capRevFail = samePeriodFails.find((f) => f.accountKey === "MEDT_CAPITAL_REV_PROOF");
+      const consRevFail = samePeriodFails.find((f) => f.accountKey === "MEDT_CONSUMABLES_REV_PROOF");
+      const revFail = samePeriodFails.find((f) => f.accountKey === "MEDT_REV_MIX_PROOF");
+      const gpFail = samePeriodFails.find((f) => f.accountKey === "MEDT_GROSS_PROFIT_PROOF");
+      const rdPctFail = samePeriodFails.find((f) => f.accountKey === "MEDT_RD_INTENSITY_PROOF");
+      const sgaPctFail = samePeriodFails.find((f) => f.accountKey === "MEDT_SGA_INTENSITY_PROOF");
+      const ebitFail = samePeriodFails.find((f) => f.accountKey === "MEDT_EBIT_BRIDGE_PROOF");
+      const ebitdaFail = samePeriodFails.find((f) => f.accountKey === "MEDT_EBITDA_BRIDGE_PROOF");
+      const fcfFail = samePeriodFails.find((f) => f.accountKey === "MEDT_FCF_BRIDGE_PROOF");
+      const turnsFail = samePeriodFails.find((f) => f.accountKey === "MEDT_INV_TURNS_PROOF");
+      const ndFail = samePeriodFails.find((f) => f.accountKey === "MEDT_NET_DEBT_PROOF");
+      const annCandidates = (sc: NonNullable<typeof sched>) =>
+        sc.monthsInPeriod > 0 && sc.monthsInPeriod < 12 ? [12 / sc.monthsInPeriod] : [1, 52 / 53];
+
+      if (c.accountKey === "MEDT_INSTALLED_BASE_CARRYFORWARD" && typeof c.actual === "number" && typeof c.expected === "number") {
+        const priorRf = medtFails.find((f) => f.sheet === c.sheet && f.accountKey === "MEDT_INSTALLED_BASE_ROLLFORWARD" && typeof f.expected === "number" && f.actual === c.expected);
+        if (priorRf && typeof priorRf.expected === "number" && Math.abs(c.actual - priorRf.expected) <= 0.01) return true;
+        if (ibRfFail && typeof ibRfFail.expected === "number" && typeof ibRfFail.actual === "number") {
+          const adjCurExp = ibRfFail.expected - c.actual + c.expected;
+          if (Math.abs(ibRfFail.actual - adjCurExp) <= 0.01) return true;
+        }
+      }
+      // RT91-07 (1): MEDT_UTILIZATION_PROOF cascades from MEDT_INSTALLED_BASE_ROLLFORWARD (typo on BEG_INSTALLED_BASE or END_INSTALLED_BASE)
+      if (c.accountKey === "MEDT_UTILIZATION_PROOF" && ibRfFail && typeof ibRfFail.expected === "number" && typeof ibRfFail.actual === "number" && sched && sched.procsPerSystem && sched.procsPerSystem > 0 && typeof c.actual === "number") {
+        const impEnd = ibRfFail.expected;
+        const impBeg = sched.begInstalledBase !== undefined ? sched.begInstalledBase + (ibRfFail.actual - ibRfFail.expected) : undefined;
+        const baseCands: number[] = [];
+        if (impEnd > 0) {
+          baseCands.push(impEnd);
+          if (sched.begInstalledBase !== undefined && sched.begInstalledBase > 0) baseCands.push((sched.begInstalledBase + impEnd) / 2);
+        }
+        if (impBeg !== undefined && impBeg > 0 && sched.endInstalledBase !== undefined && sched.endInstalledBase > 0) {
+          baseCands.push((impBeg + sched.endInstalledBase) / 2);
+        }
+        const utilTol = Math.max(100, 0.025 * Math.abs(c.actual));
+        for (const af of annCandidates(sched)) {
+          for (const b of baseCands) {
+            if (Math.abs(c.actual - (b * sched.procsPerSystem) / af) <= utilTol) return true;
+          }
+        }
+      }
+      // RT91-07 (2): MEDT_CAPITAL_REV_PROOF cascades from MEDT_INSTALLED_BASE_ROLLFORWARD (typo on SYSTEMS_PLACED)
+      if (c.accountKey === "MEDT_CAPITAL_REV_PROOF" && ibRfFail && typeof ibRfFail.expected === "number" && typeof ibRfFail.actual === "number" && sched && sched.systemsPlaced !== undefined && sched.systemAsp !== undefined && typeof c.actual === "number") {
+        const impPlaced = sched.systemsPlaced + (ibRfFail.actual - ibRfFail.expected);
+        const expCap = impPlaced * sched.systemAsp;
+        if (Math.abs(c.actual - expCap) <= Math.max(sched.moneyTol, 0.02 * Math.abs(expCap))) return true;
+      }
+      // RT91-07 (3): MEDT_CONSUMABLES_REV_PROOF cascades from MEDT_UTILIZATION_PROOF testing BOTH End IB and Avg IB × Procs/System
+      if (c.accountKey === "MEDT_CONSUMABLES_REV_PROOF" && utilFail && sched?.revPerProcedure !== undefined && typeof c.actual === "number") {
+        const procCands: number[] = [];
+        if (typeof utilFail.expected === "number") procCands.push(utilFail.expected);
+        if (sched.procsPerSystem && sched.procsPerSystem > 0) {
+          for (const af of annCandidates(sched)) {
+            if (sched.endInstalledBase && sched.endInstalledBase > 0) procCands.push((sched.endInstalledBase * sched.procsPerSystem) / af);
+            if (sched.begInstalledBase && sched.begInstalledBase > 0 && sched.endInstalledBase && sched.endInstalledBase > 0) {
+              procCands.push((((sched.begInstalledBase + sched.endInstalledBase) / 2) * sched.procsPerSystem) / af);
+            }
+          }
+        }
+        for (const pc of procCands) {
+          const expCons = pc * sched.revPerProcedure;
+          if (Math.abs(c.actual - expCons) <= Math.max(sched.moneyTol, 0.02 * Math.abs(expCons))) return true;
+        }
+      }
+      if (c.accountKey === "MEDT_REV_MIX_PROOF" && sched && typeof c.expected === "number" && typeof c.actual === "number") {
+        if (capRevFail && typeof capRevFail.expected === "number" && typeof capRevFail.actual === "number") {
+          const adjExp = c.expected - capRevFail.actual + capRevFail.expected;
+          if (Math.abs(c.actual - adjExp) <= Math.max(sched.moneyTol, 0.01 * Math.abs(c.actual))) return true;
+        }
+        if (consRevFail && typeof consRevFail.expected === "number" && typeof consRevFail.actual === "number") {
+          const adjExp = c.expected - consRevFail.actual + consRevFail.expected;
+          if (Math.abs(c.actual - adjExp) <= Math.max(sched.moneyTol, 0.01 * Math.abs(c.actual))) return true;
+        }
+      }
+      if (revFail && typeof revFail.expected === "number" && typeof revFail.actual === "number" && revFail.expected > 0 && sched && typeof c.actual === "number") {
+        const trueRev = revFail.expected;
+        if (c.accountKey === "MEDT_RECURRING_MIX_PROOF") {
+          const recSum = (sched.consumablesRev ?? 0) + (sched.serviceRev ?? 0);
+          if (Math.abs(c.actual - recSum / trueRev) <= 0.005) return true;
+          if (revFail.actual > 0) {
+            const consTrue = consRevFail && typeof consRevFail.expected === "number" ? consRevFail.expected : (sched.consumablesRev ?? 0);
+            const impRec = consTrue + (sched.serviceRev ?? 0);
+            if (Math.abs(c.actual - impRec / revFail.actual) <= 0.005) return true;
+            // RT91-07 (4): Typo on SERVICE_REV (or CONSUMABLES_REV without consRevFail) solved via revFail.actual - capital - other
+            const impRecFromTot = revFail.actual - (sched.capitalSystemsRev ?? 0) - (sched.otherRev ?? 0);
+            if (Math.abs(c.actual - impRecFromTot / revFail.actual) <= 0.005) return true;
+          }
+        } else if (c.accountKey === "MEDT_GROSS_PROFIT_PROOF" && sched.costOfSales !== undefined) {
+          const impGp = trueRev - Math.abs(sched.costOfSales);
+          if (Math.abs(c.actual - impGp) <= Math.max(sched.moneyTol, 0.005 * Math.abs(impGp))) return true;
+        } else if (c.accountKey === "MEDT_GROSS_MARGIN_PROOF" && sched.grossProfit !== undefined) {
+          if (Math.abs(c.actual - sched.grossProfit / trueRev) <= 0.005) return true;
+        } else if (c.accountKey === "MEDT_RD_INTENSITY_PROOF" && sched.rdExpense !== undefined) {
+          if (Math.abs(c.actual - Math.abs(sched.rdExpense) / trueRev) <= 0.005) return true;
+        } else if (c.accountKey === "MEDT_SGA_INTENSITY_PROOF" && sched.sgaExpense !== undefined) {
+          if (Math.abs(c.actual - Math.abs(sched.sgaExpense) / trueRev) <= 0.005) return true;
+        } else if (c.accountKey === "MEDT_EBIT_MARGIN_PROOF" && sched.ebit !== undefined) {
+          if (Math.abs(c.actual - sched.ebit / trueRev) <= 0.005) return true;
+        } else if (c.accountKey === "MEDT_EBITDA_MARGIN_PROOF" && sched.adjEbitda !== undefined) {
+          if (Math.abs(c.actual - sched.adjEbitda / trueRev) <= 0.005) return true;
+        } else if (c.accountKey === "MEDT_FCF_MARGIN_PROOF" && sched.fcf !== undefined) {
+          if (Math.abs(c.actual - sched.fcf / trueRev) <= 0.005) return true;
+        }
+      }
+      // RT91-07 (6): MEDT_EBIT_BRIDGE_PROOF cascades from MEDT_RD_INTENSITY_PROOF or MEDT_SGA_INTENSITY_PROOF (typo on RD_EXPENSE or SGA_EXPENSE)
+      if (c.accountKey === "MEDT_EBIT_BRIDGE_PROOF" && sched && sched.totalRevenue && sched.totalRevenue > 0 && typeof c.actual === "number") {
+        const gpBase =
+          sched.grossProfit !== undefined
+            ? sched.grossProfit
+            : sched.costOfSales !== undefined
+              ? sched.totalRevenue - Math.abs(sched.costOfSales)
+              : undefined;
+        if (gpBase !== undefined) {
+          const othD = sched.otherOpex ?? 0;
+          const daD = sched.daExpense !== undefined ? Math.abs(sched.daExpense) : 0;
+          const testEbit = (rdVal: number, sgaVal: number): boolean => {
+            const e1 = gpBase - rdVal - sgaVal - othD;
+            const e2 = e1 - daD;
+            return (
+              Math.abs((c.actual as number) - e1) <= Math.max(sched.moneyTol, 0.01 * Math.abs(c.actual as number)) ||
+              Math.abs((c.actual as number) - e2) <= Math.max(sched.moneyTol, 0.01 * Math.abs(c.actual as number))
+            );
+          };
+          if (rdPctFail && typeof rdPctFail.actual === "number") {
+            const impRd = rdPctFail.actual * sched.totalRevenue;
+            if (testEbit(impRd, Math.abs(sched.sgaExpense ?? 0))) return true;
+          }
+          if (sgaPctFail && typeof sgaPctFail.actual === "number") {
+            const impSga = sgaPctFail.actual * sched.totalRevenue;
+            if (testEbit(Math.abs(sched.rdExpense ?? 0), impSga)) return true;
+          }
+        }
+      }
+      if (gpFail && typeof gpFail.expected === "number" && sched && typeof c.actual === "number") {
+        if (c.accountKey === "MEDT_GROSS_MARGIN_PROOF" && sched.totalRevenue && sched.totalRevenue > 0 && Math.abs(c.actual - gpFail.expected / sched.totalRevenue) <= 0.005) return true;
+        if (c.accountKey === "MEDT_EBIT_BRIDGE_PROOF") {
+          const rdD = sched.rdExpense ?? 0;
+          const sgaD = sched.sgaExpense ?? 0;
+          const othD = sched.otherOpex ?? 0;
+          const daD = sched.daExpense ?? 0;
+          const e1 = gpFail.expected - rdD - sgaD - othD;
+          const e2 = e1 - daD;
+          if (
+            Math.abs(c.actual - e1) <= Math.max(sched.moneyTol, 0.01 * Math.abs(c.actual)) ||
+            Math.abs(c.actual - e2) <= Math.max(sched.moneyTol, 0.01 * Math.abs(c.actual))
+          ) return true;
+        }
+        // RT91-07 (5a): MEDT_INV_TURNS_PROOF cascades from MEDT_GROSS_PROFIT_PROOF (typo on COST_OF_SALES)
+        if (c.accountKey === "MEDT_INV_TURNS_PROOF" && sched.totalRevenue !== undefined && sched.inventory && sched.inventory > 0 && typeof gpFail.actual === "number") {
+          const impCos = sched.totalRevenue - gpFail.actual;
+          if (impCos > 0) {
+            const sheetScheds = medtechDevicesAudit.schedule.filter((s) => s.sheet === c.sheet);
+            const curIdx = sheetScheds.findIndex((s) => s.period === c.period);
+            const prevInv = curIdx > 0 ? sheetScheds[curIdx - 1]?.inventory : undefined;
+            const invBases = [sched.inventory, ...(prevInv && prevInv > 0 ? [(prevInv + sched.inventory) / 2] : [])];
+            for (const af of annCandidates(sched)) {
+              for (const ib of invBases) {
+                const expT = (impCos * af) / ib;
+                if (Math.abs(c.actual - expT) <= Math.max(0.06, 0.02 * Math.abs(expT))) return true;
+              }
+            }
+          }
+        }
+      }
+      // RT91-07 (5b): Cross-period MEDT_INV_TURNS_PROOF cascade (typo on prior-period INVENTORY affecting FY25 avgInvVal!)
+      if (c.accountKey === "MEDT_INV_TURNS_PROOF" && sched && sched.costOfSales !== undefined && sched.inventory && sched.inventory > 0 && typeof c.actual === "number") {
+        const sheetScheds = medtechDevicesAudit.schedule.filter((s) => s.sheet === c.sheet);
+        const curIdx = sheetScheds.findIndex((s) => s.period === c.period);
+        const prevSched = curIdx > 0 ? sheetScheds[curIdx - 1] : undefined;
+        if (prevSched && prevSched.costOfSales !== undefined) {
+          const priorTurnsFail = medtFails.find((f) => f.sheet === c.sheet && f.period === prevSched.period && f.accountKey === "MEDT_INV_TURNS_PROOF" && typeof f.actual === "number" && f.actual > 0);
+          if (priorTurnsFail && typeof priorTurnsFail.actual === "number") {
+            const effCurCos = Math.abs(sched.costOfSales);
+            const effPrevCos = Math.abs(prevSched.costOfSales);
+            for (const pAf of annCandidates(prevSched)) {
+              const impPrevInv = (effPrevCos * pAf) / priorTurnsFail.actual;
+              if (impPrevInv > 0) {
+                const impAvgInv = (impPrevInv + sched.inventory) / 2;
+                for (const af of annCandidates(sched)) {
+                  const expT = (effCurCos * af) / impAvgInv;
+                  if (Math.abs(c.actual - expT) <= Math.max(0.06, 0.02 * Math.abs(expT))) return true;
+                }
+              }
+            }
+          }
+        }
+      }
+      if (ebitFail && typeof ebitFail.expected === "number" && sched && typeof c.actual === "number") {
+        const ebitCands = [ebitFail.expected];
+        if (sched.daExpense !== undefined) {
+          const daAbs = Math.abs(sched.daExpense);
+          ebitCands.push(ebitFail.expected - daAbs, ebitFail.expected + daAbs);
+        }
+        if (c.accountKey === "MEDT_EBIT_MARGIN_PROOF" && sched.totalRevenue && sched.totalRevenue > 0) {
+          if (ebitCands.some((ec) => Math.abs((c.actual as number) - ec / sched.totalRevenue!) <= 0.005)) return true;
+        }
+        if (c.accountKey === "MEDT_EBITDA_BRIDGE_PROOF" && sched.daExpense !== undefined) {
+          const da = Math.abs(sched.daExpense);
+          const sbc = sched.sbcExpense !== undefined ? Math.abs(sched.sbcExpense) : 0;
+          if (
+            ebitCands.some(
+              (ec) =>
+                Math.abs((c.actual as number) - (ec + da)) <= Math.max(sched.moneyTol, 0.005 * Math.abs(c.actual as number)) ||
+                (sbc > 0 && Math.abs((c.actual as number) - (ec + da + sbc)) <= Math.max(sched.moneyTol, 0.005 * Math.abs(c.actual as number))),
+            )
+          ) return true;
+        }
+      }
+      if (ebitdaFail && typeof ebitdaFail.expected === "number" && ebitdaFail.expected > 0 && sched && typeof c.actual === "number") {
+        if (c.accountKey === "MEDT_EBITDA_MARGIN_PROOF" && sched.totalRevenue && sched.totalRevenue > 0 && Math.abs(c.actual - ebitdaFail.expected / sched.totalRevenue) <= 0.005) return true;
+        if (c.accountKey === "MEDT_FCF_CONVERSION_PROOF" && sched.fcf !== undefined && Math.abs(c.actual - sched.fcf / ebitdaFail.expected) <= 0.005) return true;
+        if (c.accountKey === "MEDT_NET_LEVERAGE_PROOF" && sched.netDebt !== undefined && annCandidates(sched).some((af) => Math.abs((c.actual as number) - sched.netDebt! / ((ebitdaFail.expected as number) * af)) <= 0.08)) return true;
+      }
+      if (fcfFail && typeof fcfFail.expected === "number" && sched && typeof c.actual === "number") {
+        if (c.accountKey === "MEDT_FCF_MARGIN_PROOF" && sched.totalRevenue && sched.totalRevenue > 0 && Math.abs(c.actual - fcfFail.expected / sched.totalRevenue) <= 0.005) return true;
+        if (c.accountKey === "MEDT_FCF_CONVERSION_PROOF") {
+          if (sched.adjEbitda && sched.adjEbitda > 0 && Math.abs(c.actual - fcfFail.expected / sched.adjEbitda) <= 0.005) return true;
+          if (sched.adjNetIncome && sched.adjNetIncome > 0 && Math.abs(c.actual - fcfFail.expected / sched.adjNetIncome) <= 0.005) return true;
+        }
+      }
+      if (turnsFail && typeof turnsFail.expected === "number" && turnsFail.expected > 0 && typeof c.actual === "number") {
+        if (c.accountKey === "MEDT_DIO_PROOF" && (Math.abs(c.actual - 365 / turnsFail.expected) <= 2.5 || Math.abs(c.actual - 360 / turnsFail.expected) <= 2.5)) return true;
+      }
+      if (ndFail && typeof ndFail.expected === "number" && sched?.adjEbitda && sched.adjEbitda > 0 && typeof c.actual === "number") {
+        if (c.accountKey === "MEDT_NET_LEVERAGE_PROOF" && annCandidates(sched).some((af) => Math.abs((c.actual as number) - (ndFail.expected as number) / (sched.adjEbitda! * af)) <= 0.08)) return true;
+      }
+      return false;
+    };
+    const medtIndepFails = medtFails.filter((c) => !isCascadingMedtDerived(c)).length;
+    const medtScore = Math.max(0, Math.round(100 - medtIndepFails * 25 - medtechDevicesAudit.warningCount * 8));
+    const medtTags: string[] = [];
+    if (medtechDevicesAudit.metrics.latestRecurringMixPct !== undefined) medtTags.push(`Rec ${(medtechDevicesAudit.metrics.latestRecurringMixPct * 100).toFixed(1)}%`);
+    if (medtechDevicesAudit.metrics.latestGrossMarginPct !== undefined) medtTags.push(`GM ${(medtechDevicesAudit.metrics.latestGrossMarginPct * 100).toFixed(1)}%`);
+    if (medtechDevicesAudit.metrics.latestRdPctRev !== undefined) medtTags.push(`R&D ${(medtechDevicesAudit.metrics.latestRdPctRev * 100).toFixed(1)}%`);
+    pillars.push({
+      id: "MEDTECH_DEVICES_DIAG",
+      name: "MedTech & Medical Devices",
+      status: medtechDevicesAudit.overallStatus,
+      score: medtScore,
+      weight: 1,
+      passCount: medtechDevicesAudit.passCount,
+      warningCount: medtechDevicesAudit.warningCount,
+      failCount: medtechDevicesAudit.failCount,
+      headline: `MedTech, Robotic Surgery & Diagnostics (${medtechDevicesAudit.metrics.periodCount} periods${medtTags.length > 0 ? ` · ${medtTags.join(" · ")}` : ""}): ${medtechDevicesAudit.passCount} Pass · ${medtechDevicesAudit.warningCount} Warn · ${medtechDevicesAudit.failCount} Fail`,
+    });
+    for (const c of medtechDevicesAudit.checks) {
+      if (c.status === "FAIL") {
+        const isDerived = isCascadingMedtDerived(c);
+        pushFlag("MEDTECH_DEVICES_DIAG", "MedTech & Medical Devices", isDerived ? "HIGH" : "CRITICAL", "RED", c.label, c.detail, c.refs);
+      } else if (c.status === "WARNING") {
+        pushFlag("MEDTECH_DEVICES_DIAG", "MedTech & Medical Devices", "MEDIUM", "AMBER", c.label, c.detail, c.refs);
+      }
+    }
+  } else {
+    pillars.push({
+      id: "MEDTECH_DEVICES_DIAG",
+      name: "MedTech & Medical Devices",
+      status: "NOT_APPLICABLE",
+      score: null,
+      weight: 1,
+      passCount: 0,
+      warningCount: 0,
+      failCount: 0,
+      headline: "No MedTech, Robotic Surgery, Medical Devices or Clinical Diagnostics (Installed Base Rollforward, Procedures × Rev/Procedure, Capital vs Consumables Mix, R&D Intensity or Consignment DIO) schedule detected.",
+    });
+  }
+
+  // ── Pillar 73: Multi-Currency ASC 830 FX & Constant-Currency Audit (Weight 1 — 21×2% + 58×1% = 100%) ──
   const fxMat =
     safeMateriality !== undefined
       ? safeMateriality
@@ -8849,6 +9130,7 @@ export function runExecutiveDiligenceSuite(
     autoDealershipAudit,
     infoServicesRatingsAudit,
     exchangesMarketInfraAudit,
+    medtechDevicesAudit,
     fx,
     saas,
     capTable,
@@ -8889,7 +9171,7 @@ export function buildDealRoomMemoMarkdown(
   lines.push(``);
 
   lines.push(
-    `## 78-Pillar Diligence Scorecard`,
+    `## 79-Pillar Diligence Scorecard`,
     ``,
     `| Pillar | Status | Score | Weight | Pass | Warn | Fail | Summary |`,
     `| --- | :---: | ---: | ---: | ---: | ---: | ---: | --- |`,

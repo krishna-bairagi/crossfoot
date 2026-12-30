@@ -1292,6 +1292,17 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
             ["FDISTRT_V100_EXCH", { formula: "=F.DIST.RT(2.5,4,8)" }],
             ["FINV_V100_EXCH", { formula: "=F.INV(0.85,4,8)" }],
             ["FINVRT_V100_EXCH", { formula: "=F.INV.RT(0.15,4,8)" }],
+            // v10.1.0 (1,140 CANONICAL FNS!! 1,130 -> 1,140/1,140 STRICTLY UNIQUE LIVE CALC ROWS!!): +10 Non-Duplicate Live LibreOffice Calc parity checks backing v10.1.0 LEGACY.* F.TEST, Gamma, Hypergeometric, Lognormal, NegBinom & Normal handlers!
+            ["FTEST_V101_MEDT", { formula: "=F.TEST(Data!S1:S4,Data!D2:D5)" }],
+            ["GAMMADIST_V101_MEDT", { formula: "=GAMMA.DIST(6,3,2,TRUE)" }],
+            ["GAMMAINV_V101_MEDT", { formula: "=GAMMA.INV(0.75,3,2)" }],
+            ["HYPGEOMDIST_V101_MEDT", { formula: "=HYPGEOM.DIST(2,5,8,20,FALSE)" }],
+            ["LOGNORMDIST_V101_MEDT", { formula: "=LOGNORM.DIST(5,1.2,0.5,TRUE)" }],
+            ["LOGNORMINV_V101_MEDT", { formula: "=LOGNORM.INV(0.8,1.2,0.5)" }],
+            ["NEGBINOMDIST_V101_MEDT", { formula: "=NEGBINOM.DIST(4,3,0.4,FALSE)" }],
+            ["NORMDIST_V101_MEDT", { formula: "=NORM.DIST(82,75,10,TRUE)" }],
+            ["NORMINV_V101_MEDT", { formula: "=NORM.INV(0.9,75,10)" }],
+            ["NORMSDIST_V101_MEDT", { formula: "=NORM.S.DIST(1.645,TRUE)" }],
           ],
         },
       ]);
@@ -2559,6 +2570,17 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
         1129: 0.12572609188978678, // F.DIST.RT(2.5, 4, 8)
         1130: 2.2739639572549417, // F.INV(0.85, 4, 8)
         1131: 2.273963957254942, // F.INV.RT(0.15, 4, 8)
+        // v10.1.0 (1,140 CANONICAL FNS — 1,140/1,140 STRICTLY UNIQUE LIVE CALC ROWS!!)
+        1132: 1, // F.TEST([1,2,3,4], [2,3,1,4]) -> equal variances -> p = 1.0
+        1133: 0.5768099188731556, // GAMMA.DIST(6, 3, 2, TRUE)
+        1134: 7.840804120585138, // GAMMA.INV(0.75, 3, 2)
+        1135: 0.3973168214654273, // HYPGEOM.DIST(2, 5, 8, 20, FALSE)
+        1136: 0.79357136796013, // LOGNORM.DIST(5, 1.2, 0.5, TRUE)
+        1137: 5.05718809703839, // LOGNORM.INV(0.8, 1.2, 0.5)
+        1138: 0.124416, // NEGBINOM.DIST(4, 3, 0.4, FALSE) = C(6,2)*0.4^3*0.6^4 = 15*0.064*0.1296
+        1139: 0.7580363477769269, // NORM.DIST(82, 75, 10, TRUE)
+        1140: 87.815515655446, // NORM.INV(0.9, 75, 10)
+        1141: 0.9500150944608786, // NORM.S.DIST(1.645, TRUE)
       };
 
       const parsedLocal = await parseXlsxBytes(rawBytes, "local.xlsx");
@@ -2614,7 +2636,7 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
         expect(existsSync(loOutPath)).toBe(true);
         const parsedLo = await parseXlsxBytes(new Uint8Array(readFileSync(loOutPath)), "lo_recalc.xlsx");
         const modelSheet = parsedLo.sheets.find((s) => s.name === "Model")!;
-        // Verify EVERY SINGLE ONE of the 1130 oracle rows (B2..B1131) against REAL LibreOffice Calc!!
+        // Verify EVERY SINGLE ONE of the 1140 oracle rows (B2..B1141) against REAL LibreOffice Calc!!
         for (const rowStr of Object.keys(expectedByRow)) {
           const r = Number(rowStr);
           const cell = modelSheet.cells.get(`B${r}`)!;

@@ -68,6 +68,8 @@ import {
   formatInfoSvcMoney,
   formatExchMoney,
   formatExchCount,
+  formatMedtechMoney,
+  formatMedtechCount,
   type BinderAuditReport,
   type CovenantComplianceReport,
   type CrossfootReport,
@@ -141,6 +143,7 @@ import {
   type AutoDlrAuditReport,
   type InfoSvcAuditReport,
   type ExchAuditReport,
+  type MedtechAuditReport,
   type SaasCohortAuditReport,
   type EngagementMetadata,
   type ForensicAuditReport,
@@ -11855,5 +11858,171 @@ export function exportExchangesMarketInfraAuditXlsx(report: ExchAuditReport, met
   return buildCleanXlsxBytes([
     { name: "_Crossfoot_Exch_Audit", rows: auditRows },
     { name: "_Crossfoot_Exch_Sched", rows: schedRows },
+  ]);
+}
+
+/**
+ * v10.1.0: Export Institutional MedTech, Robotic Surgery & Medical Devices Audit Workbook
+ * (`_Crossfoot_MedTech_Audit` with live `=COUNTIF` formulas + 45-col `_Crossfoot_MedTech_Sched`).
+ */
+export function exportMedtechDevicesAuditXlsx(report: MedtechAuditReport, meta?: EngagementMetadata): Uint8Array {
+  const safeText = (v: unknown): string => {
+    const s = String(v ?? "")
+      .replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f\u200B-\u200F\u202A-\u202E\u2060-\u2064\uFEFF\uFFFE\uFFFF]/g, "")
+      .slice(0, 32000);
+    return /^(?:[=+\-@\t\r\n]|\s+[=+\-@])/.test(s) ? `'${s}` : s;
+  };
+  const numCell = (v: number | undefined, ccy: string): SimpleCellInput | string =>
+    v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: ccy === "JPY" || ccy === "KRW" ? 8 : 5 } : "—";
+  const pctCell = (v: number | undefined): SimpleCellInput | string =>
+    v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: 4 } : "—";
+  const intCell = (v: number | undefined): SimpleCellInput | string =>
+    v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: Number.isInteger(v) ? 8 : 5 } : "—";
+  const decCell = (v: number | undefined): SimpleCellInput | string =>
+    v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: 5 } : "—";
+
+  const fmtVal = (v: number | string, unit: MedtechAuditReport["checks"][number]["unit"], ccy: string): string => {
+    if (typeof v === "string") return safeText(v);
+    if (!Number.isFinite(v)) return "—";
+    if (unit === "PERCENT") return safeText(`${(v * 100).toFixed(2)}%`);
+    if (unit === "SYSTEMS") return safeText(`${Math.round(v).toLocaleString("en-US")} systems`);
+    if (unit === "PROCEDURES") return safeText(formatMedtechCount(v));
+    if (unit === "DAYS") return safeText(`${v.toFixed(1)} days`);
+    if (unit === "TURNS" || unit === "MULTIPLE") return safeText(`${v.toFixed(2)}x`);
+    return safeText(formatMedtechMoney(v, ccy));
+  };
+
+  const metaRows: SimpleSheetInput["rows"] = [
+    ["Crossfoot Institutional MedTech, Robotic Surgery & Medical Devices Audit Workpaper"],
+    ["Client / Target", safeText(meta?.clientName ?? "—")],
+    ["Engagement Period", safeText(meta?.engagementPeriod ?? report.schedule[report.schedule.length - 1]?.period ?? "—")],
+    ["Prepared By", safeText(meta?.preparedBy ?? "—")],
+    ["Reviewer", safeText(meta?.reviewer ?? "—")],
+    ["Source Workbook", safeText(report.sourceName)],
+    ["Engine Version", `Crossfoot v${CROSSFOOT_VERSION}`],
+    ["Overall Status", safeText(report.overallStatus)],
+    ["Total Checks", report.checks.length > 0 ? { formula: `=COUNTA(A15:A${14 + report.checks.length})`, cachedValue: report.checks.length, styleIdx: 8 } : 0],
+    ["PASS Checks", report.checks.length > 0 ? { formula: `=COUNTIF(G15:G${14 + report.checks.length},"PASS")`, cachedValue: report.passCount, styleIdx: 8 } : 0],
+    ["WARNING Watches", report.checks.length > 0 ? { formula: `=COUNTIF(G15:G${14 + report.checks.length},"WARNING")`, cachedValue: report.warningCount, styleIdx: 8 } : 0],
+    ["FAIL Breaks", report.checks.length > 0 ? { formula: `=COUNTIF(G15:G${14 + report.checks.length},"FAIL")`, cachedValue: report.failCount, styleIdx: 8 } : 0],
+    [],
+    ["ID", "Sheet", "Period", "Check", "Expected", "Actual", "Status", "Cells", "Detail"],
+  ];
+
+  const auditRows: SimpleSheetInput["rows"] = [
+    ...metaRows,
+    ...report.checks.map((c) => [
+      safeText(c.id),
+      safeText(c.sheet),
+      safeText(c.period),
+      safeText(c.label),
+      fmtVal(c.expected, c.unit, c.currency),
+      fmtVal(c.actual, c.unit, c.currency),
+      safeText(c.status),
+      safeText(c.refs.map((r) => `${r.sheet}!${r.address}`).join(", ") || "—"),
+      safeText(c.detail),
+    ]),
+  ];
+
+  const schedRows: SimpleSheetInput["rows"] = [
+    [
+      "Sheet",
+      "Period",
+      "Currency",
+      "Months",
+      "Beg Installed Base",
+      "Systems Placed",
+      "Systems Retired",
+      "End Installed Base",
+      "System ASP",
+      "Procedures",
+      "Procs / System",
+      "Rev / Procedure",
+      "Capital Systems Rev",
+      "Consumables Rev",
+      "Service Rev",
+      "Other Rev",
+      "Total Revenue",
+      "Recurring Mix %",
+      "Cost of Sales",
+      "Gross Profit",
+      "Gross Margin %",
+      "R&D Expense",
+      "R&D % Rev",
+      "SG&A Expense",
+      "SG&A % Rev",
+      "D&A Expense",
+      "SBC Expense",
+      "Other OpEx",
+      "Operating Income",
+      "EBIT Margin %",
+      "Adj. EBITDA",
+      "EBITDA Margin %",
+      "Adj. Net Income",
+      "OCF",
+      "CapEx",
+      "FCF",
+      "FCF Margin %",
+      "FCF Conversion %",
+      "Inventory",
+      "Inventory Turns",
+      "DIO (days)",
+      "Total Debt",
+      "Cash & Cash Equivalents",
+      "Net Debt",
+      "Net Leverage (x)",
+    ],
+    ...report.schedule.map((s) => [
+      safeText(s.sheet),
+      safeText(s.period),
+      safeText(s.currency),
+      s.monthsInPeriod > 0 ? intCell(s.monthsInPeriod) : "—",
+      intCell(s.begInstalledBase),
+      intCell(s.systemsPlaced),
+      intCell(s.systemsRetired),
+      intCell(s.endInstalledBase),
+      numCell(s.systemAsp, s.systemAspCcy ?? s.currency),
+      intCell(s.procedures),
+      decCell(s.procsPerSystem),
+      numCell(s.revPerProcedure, s.revPerProcedureCcy ?? s.currency),
+      numCell(s.capitalSystemsRev, s.capitalSystemsRevCcy ?? s.currency),
+      numCell(s.consumablesRev, s.consumablesRevCcy ?? s.currency),
+      numCell(s.serviceRev, s.serviceRevCcy ?? s.currency),
+      numCell(s.otherRev, s.otherRevCcy ?? s.currency),
+      numCell(s.totalRevenue, s.totalRevenueCcy ?? s.currency),
+      pctCell(s.recurringMixPct),
+      numCell(s.costOfSales, s.costOfSalesCcy ?? s.currency),
+      numCell(s.grossProfit, s.grossProfitCcy ?? s.currency),
+      pctCell(s.grossMarginPct),
+      numCell(s.rdExpense, s.rdExpenseCcy ?? s.currency),
+      pctCell(s.rdPctRev),
+      numCell(s.sgaExpense, s.sgaExpenseCcy ?? s.currency),
+      pctCell(s.sgaPctRev),
+      numCell(s.daExpense, s.daExpenseCcy ?? s.currency),
+      numCell(s.sbcExpense, s.sbcExpenseCcy ?? s.currency),
+      numCell(s.otherOpex, s.otherOpexCcy ?? s.currency),
+      numCell(s.ebit, s.ebitCcy ?? s.currency),
+      pctCell(s.ebitMarginPct),
+      numCell(s.adjEbitda, s.adjEbitdaCcy ?? s.currency),
+      pctCell(s.adjEbitdaMarginPct),
+      numCell(s.adjNetIncome, s.adjNetIncomeCcy ?? s.currency),
+      numCell(s.ocf, s.ocfCcy ?? s.currency),
+      numCell(s.capex, s.capexCcy ?? s.currency),
+      numCell(s.fcf, s.fcfCcy ?? s.currency),
+      pctCell(s.fcfMarginPct),
+      pctCell(s.fcfConversionPct),
+      numCell(s.inventory, s.inventoryCcy ?? s.currency),
+      decCell(s.inventoryTurns),
+      decCell(s.dioDays),
+      numCell(s.totalDebt, s.totalDebtCcy ?? s.currency),
+      numCell(s.cashEquiv, s.cashEquivCcy ?? s.currency),
+      numCell(s.netDebt, s.netDebtCcy ?? s.currency),
+      decCell(s.netLeverageX),
+    ]),
+  ];
+
+  return buildCleanXlsxBytes([
+    { name: "_Crossfoot_MedTech_Audit", rows: auditRows },
+    { name: "_Crossfoot_MedTech_Sched", rows: schedRows },
   ]);
 }
