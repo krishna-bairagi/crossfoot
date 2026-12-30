@@ -316,7 +316,8 @@
         <button id="open-homebuilder-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="homebuilder-panel" title="Audit Homebuilders, Residential Developers &amp; Building Products (Backlog Units &amp; Value Rollforward/Carryforward, Net New Orders, Cancellation Rate, Absorption Pace, Closing &amp; Backlog ASP, Homebuilding Gross Margin, SG&amp;A %, Pre-Tax Margin, Owned/Optioned Lots &amp; Years of Land Supply, Debt-to-Cap)">Homebuilders</button>
         <button id="open-luxury-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="luxury-panel" title="Audit Luxury Goods, Apparel, Footwear &amp; Global Brand Houses (Boutique Rollforward &amp; Carryforward, Sales/Sq Ft &amp; Sales/Store, DTC vs Wholesale Channel Mix, Regional Mix, Gross Margin, Marketing/SG&amp;A Intensity, EBIT Margin, Inventory Turnover &amp; DIO, FCF &amp; Net Debt)">Luxury &amp; Apparel</button>
         <button id="open-restaurant-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="restaurant-panel" title="Audit Restaurants, QSR, Franchise Systems &amp; Foodservice Chains (Unit Rollforward &amp; Carryforward, Franchised Mix, Systemwide Sales, AUV, Same-Store Sales Traffic/Ticket, Royalty Rate, Four-Wall Restaurant Margin, Prime Cost, G&amp;A % Systemwide, Adj. EBITDA, FCF &amp; Net Leverage)">QSR &amp; Restaurants</button>
-        <button id="open-dealroom-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="dealroom-panel" title="Run Unified 74-Pillar Institutional IC Deal-Room Diligence Suite &amp; Composite Score">IC Deal-Room Suite</button>
+        <button id="open-grocery-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="grocery-panel" title="Audit Grocery, Warehouse Clubs, Pharmacy Chains &amp; Convenience Retail (Store Rollforward/Carryforward, Retail Mix, Identical Sales Traffic/Basket, Membership ARPU &amp; Renewal, Fuel Gallons × CPG, Pharmacy Rev/Script, Gross Margin, SG&amp;A %, EBIT, Inventory Turns/DIO, FCF &amp; Net Leverage)">Grocery &amp; Pharmacy</button>
+        <button id="open-dealroom-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="dealroom-panel" title="Run Unified 75-Pillar Institutional IC Deal-Room Diligence Suite &amp; Composite Score">IC Deal-Room Suite</button>
         <button id="open-model-diff-btn" class="mini-btn" type="button" title="Compare Excel Model v1 vs v2 cell-by-cell & formula-by-formula">Excel v1 vs v2 Diff</button>
         <button id="rollover-btn" class="mini-btn hidden" type="button">Compare Prior Q3 (Rollover)</button>
         <select id="saved-recipes-select" class="mini-select hidden" title="Apply saved local Client Mapping Recipe">
@@ -2694,11 +2695,42 @@
       </div>
     </section>
 
-    <!-- v3.0.0 / v9.6.0: Unified 74-Pillar Institutional IC Deal-Room Diligence Suite Drawer -->
+    <!-- v9.7.0 (HISTORIC 1,100 CANONICAL FUNCTIONS!! · 75-PILLAR DEAL-ROOM!): Interactive Grocery, Warehouse Clubs, Pharmacy Chains & Convenience Retail Audit Drawer -->
+    <section id="grocery-panel" class="panel grocery-panel hidden" role="region" aria-label="Grocery, Warehouse Clubs, Pharmacy Chains and Convenience Retail Audit">
+      <div class="panel-head">
+        <div class="pane-controls">
+          <h2>Grocery, Warehouse Clubs, Pharmacy &amp; C-Store Audit</h2>
+          <span id="grocery-summary" class="mono-sm" aria-live="polite"></span>
+        </div>
+        <div class="pane-controls">
+          <button id="grocery-export-xlsx-btn" class="mini-btn" type="button">Grocery .xlsx</button>
+          <button id="grocery-copy-md-btn" class="mini-btn" type="button">Copy Grocery Memo</button>
+          <button id="close-grocery-btn" class="mini-btn" type="button">Close</button>
+        </div>
+      </div>
+      <div id="grocery-summary-grid" class="covenants-grid"></div>
+      <div class="findings-table-wrap">
+        <table class="findings-table">
+          <thead>
+            <tr>
+              <th>ID</th>
+              <th>Check</th>
+              <th>Expected</th>
+              <th>Actual</th>
+              <th>Cells</th>
+              <th>Status</th>
+            </tr>
+          </thead>
+          <tbody id="grocery-checks-tbody"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- v3.0.0 / v9.7.0: Unified 75-Pillar Institutional IC Deal-Room Diligence Suite Drawer -->
     <section id="dealroom-panel" class="panel dealroom-panel hidden">
       <div class="panel-head">
         <div class="pane-controls">
-          <h2>Institutional IC Deal-Room Diligence Suite (74 Pillars)</h2>
+          <h2>Institutional IC Deal-Room Diligence Suite (75 Pillars)</h2>
           <span id="dealroom-summary" class="mono-sm" aria-live="polite"></span>
         </div>
         <div class="pane-controls">
@@ -2969,7 +3001,7 @@
   </div>
 
   <footer class="footer">
-    <div><strong>Crossfoot v9.6.0</strong> &mdash; Automated mathematical tie-out (not a GAAP audit opinion or attestation). 100% client-side verification (<code>CSP connect-src 'none'</code>).</div>
+    <div><strong>Crossfoot v9.7.0</strong> &mdash; Automated mathematical tie-out (not a GAAP audit opinion or attestation). 100% client-side verification (<code>CSP connect-src 'none'</code>).</div>
   </footer>
 
   <script type="module" src="./main.js"></script>

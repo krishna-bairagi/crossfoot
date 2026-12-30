@@ -83,4 +83,5 @@ export * from "./packagingContainersAudit.ts";
 export * from "./homebuilderAudit.ts";
 export * from "./luxuryApparelAudit.ts";
 export * from "./restaurantQsrAudit.ts";
+export * from "./groceryPharmacyAudit.ts";
 export * from "./dealRoom.ts";

@@ -99,6 +99,7 @@ import { runPackagingContainersAudit, type PkgAuditReport } from "./packagingCon
 import { runHomebuilderAudit, type HbAuditReport } from "./homebuilderAudit.ts";
 import { runLuxuryApparelAudit, type LuxAuditReport } from "./luxuryApparelAudit.ts";
 import { runRestaurantQsrAudit, type QsrAuditReport } from "./restaurantQsrAudit.ts";
+import { runGroceryPharmacyAudit, type GrocAuditReport } from "./groceryPharmacyAudit.ts";
 
 export type DiligencePillarId =
   | "EXCEL_AST"
@@ -168,6 +169,7 @@ export type DiligencePillarId =
   | "HOMEBUILDER_RESIDENTIAL"
   | "LUXURY_APPAREL_BRANDS"
   | "RESTAURANT_QSR_FRANCHISE"
+  | "GROCERY_PHARMACY_CLUBS"
   | "FX_TRANSLATION"
   | "SAAS_COHORT"
   | "CAP_TABLE"
@@ -288,6 +290,7 @@ export interface DealRoomDiligenceReport {
   homebuilderAudit?: HbAuditReport;
   luxuryApparelAudit?: LuxAuditReport;
   restaurantQsrAudit?: QsrAuditReport;
+  groceryPharmacyAudit?: GrocAuditReport;
   fx?: FxTranslationAuditReport;
   saas?: SaasCohortAuditReport;
   capTable?: CapTableAuditReport;
@@ -2590,7 +2593,7 @@ export function runExecutiveDiligenceSuite(
       name: "ASC 350-40 Software Cap & ASC 340-40",
       status: softwareCapAudit.overallStatus,
       score: swScore,
-      weight: 2,
+      weight: 1,
       passCount: softwareCapAudit.passCount,
       warningCount: softwareCapAudit.warningCount,
       failCount: softwareCapAudit.failCount,
@@ -2618,7 +2621,7 @@ export function runExecutiveDiligenceSuite(
       name: "ASC 350-40 Software Cap & ASC 340-40",
       status: "NOT_APPLICABLE",
       score: null,
-      weight: 2,
+      weight: 1,
       passCount: 0,
       warningCount: 0,
       failCount: 0,
@@ -7609,7 +7612,171 @@ export function runExecutiveDiligenceSuite(
     });
   }
 
-  // ── Pillar 68: Multi-Currency ASC 830 FX & Constant-Currency Audit (Weight 1 — 26×2% + 48×1% = 100%) ──
+  // ── Pillar 68: Institutional Grocery, Warehouse Clubs, Pharmacy Chains & Convenience Retail Audit (Weight 1 — 25×2% + 50×1% = 100%) ──
+  const groceryPharmacyAudit = runGroceryPharmacyAudit(input, { materiality: safeMateriality });
+  if (groceryPharmacyAudit.overallStatus !== "INCOMPLETE") {
+    for (const w of groceryPharmacyAudit.warnings) addWarning(w);
+    const grocFails = groceryPharmacyAudit.checks.filter((c) => c.status === "FAIL");
+    const grocFailMap = new Map<string, (typeof grocFails)[number]>();
+    for (const f of grocFails) grocFailMap.set(`${f.sheet}::${f.period}::${f.accountKey}`, f);
+    const grocSchedMap = new Map<string, (typeof groceryPharmacyAudit.schedule)[number]>();
+    for (const s of groceryPharmacyAudit.schedule) grocSchedMap.set(`${s.sheet}::${s.period}`, s);
+
+    const isCascadingGrocDerived = (c: (typeof grocFails)[number]): boolean => {
+      const k = (ak: string) => `${c.sheet}::${c.period}::${ak}`;
+      const sched = grocSchedMap.get(`${c.sheet}::${c.period}`);
+      const storeRfFail = grocFailMap.get(k("GROC_STORE_ROLLFORWARD"));
+      const revFail = grocFailMap.get(k("GROC_REV_MIX_PROOF"));
+      const gpFail = grocFailMap.get(k("GROC_GROSS_PROFIT_PROOF"));
+      const ebitFail = grocFailMap.get(k("GROC_EBIT_BRIDGE_PROOF"));
+      const invTurnFail = grocFailMap.get(k("GROC_INV_TURNOVER_PROOF"));
+      const fcfFail = grocFailMap.get(k("GROC_FCF_BRIDGE_PROOF"));
+      const ndFail = grocFailMap.get(k("GROC_NET_DEBT_PROOF"));
+      const annCandidates = (s: (typeof grocSchedMap extends Map<string, infer V> ? V : never)): number[] => {
+        if (s.monthsInPeriod > 0 && s.monthsInPeriod < 12) return [12 / s.monthsInPeriod];
+        if (s.weeksInPeriod === 53) return [52 / 53, 1];
+        return [1];
+      };
+      const ebitMatchesGp = (gpVal: number, ebitActual: number, s: NonNullable<typeof sched>): boolean => {
+        if (s.sgaOutflow === undefined) return false;
+        const oth = s.otherOpex !== undefined ? Math.abs(s.otherOpex) : 0;
+        const da = s.daExpense !== undefined ? Math.abs(s.daExpense) : 0;
+        const cands = [gpVal - s.sgaOutflow - oth];
+        if (da > 0) cands.push(gpVal - s.sgaOutflow - oth - da);
+        return cands.some((imp) => Math.abs(ebitActual - imp) <= Math.max(s.moneyTol, 0.005 * Math.abs(imp)));
+      };
+
+      if (c.accountKey === "GROC_STORE_CARRYFORWARD" && typeof c.actual === "number" && typeof c.expected === "number") {
+        // Prior FY End Stores typo -> Carryforward derived from prior FY Rollforward
+        const priorRf = grocFails.find((f) => f.sheet === c.sheet && f.accountKey === "GROC_STORE_ROLLFORWARD" && typeof f.expected === "number" && f.actual === c.expected);
+        if (priorRf && typeof priorRf.expected === "number" && Math.abs(c.actual - priorRf.expected) <= 0.01) return true;
+        // Current FY Beg Stores typo -> Carryforward derived from current FY Rollforward (fixing current Beg Stores to c.expected ties current Rollforward!)
+        if (storeRfFail && typeof storeRfFail.expected === "number" && typeof storeRfFail.actual === "number") {
+          const adjCurExp = storeRfFail.expected - c.actual + c.expected;
+          if (Math.abs(storeRfFail.actual - adjCurExp) <= 0.01) return true;
+        }
+      }
+      if (c.accountKey === "GROC_SALES_PER_STORE_PROOF" && storeRfFail && typeof storeRfFail.expected === "number" && storeRfFail.expected > 0 && sched && typeof c.actual === "number") {
+        const revBase = sched.totalRevenue ?? sched.groceryMerchSales;
+        if (revBase !== undefined && annCandidates(sched).some((af) => Math.abs(c.actual as number - (revBase * af) / (storeRfFail.expected as number)) <= Math.max(5000, 0.02 * Math.abs(c.actual as number)))) return true;
+      }
+      if (revFail && typeof revFail.expected === "number" && revFail.expected > 0 && sched && typeof c.actual === "number") {
+        const trueRev = revFail.expected;
+        const trueGp = !sched.grossProfitWasDerived && sched.grossProfit !== undefined
+          ? sched.grossProfit
+          : sched.cogs !== undefined
+            ? trueRev - Math.abs(sched.cogs)
+            : undefined;
+        if (c.accountKey === "GROC_GROSS_PROFIT_PROOF" && sched.cogs !== undefined) {
+          const impGp = trueRev - Math.abs(sched.cogs);
+          if (Math.abs(c.actual - impGp) <= Math.max(sched.moneyTol, 0.005 * Math.abs(impGp))) return true;
+        } else if (c.accountKey === "GROC_GROSS_MARGIN_PROOF" && trueGp !== undefined) {
+          if (Math.abs(c.actual - trueGp / trueRev) <= 0.005) return true;
+        } else if (c.accountKey === "GROC_EBIT_BRIDGE_PROOF" && sched.grossProfitWasDerived && trueGp !== undefined) {
+          if (ebitMatchesGp(trueGp, c.actual, sched)) return true;
+        } else if (c.accountKey === "GROC_SGA_PCT_PROOF" && sched.sgaOutflow !== undefined) {
+          if (Math.abs(c.actual - sched.sgaOutflow / trueRev) <= 0.005) return true;
+        } else if (c.accountKey === "GROC_EBIT_MARGIN_PROOF" && sched.ebit !== undefined) {
+          if (Math.abs(c.actual - sched.ebit / trueRev) <= 0.005) return true;
+        } else if (c.accountKey === "GROC_FCF_MARGIN_PROOF" && sched.fcf !== undefined) {
+          if (Math.abs(c.actual - sched.fcf / trueRev) <= 0.005) return true;
+        } else if (c.accountKey === "GROC_SALES_PER_STORE_PROOF" && sched.endStores && sched.endStores > 0) {
+          if (annCandidates(sched).some((af) => Math.abs(c.actual as number - (trueRev * af) / sched.endStores!) <= Math.max(5000, 0.02 * Math.abs(c.actual as number)))) return true;
+        }
+      }
+      if (gpFail && typeof gpFail.expected === "number" && sched && typeof c.actual === "number") {
+        if (c.accountKey === "GROC_GROSS_MARGIN_PROOF" && sched.totalRevenue && sched.totalRevenue > 0) {
+          if (Math.abs(c.actual - gpFail.expected / sched.totalRevenue) <= 0.005) return true;
+        }
+        if (c.accountKey === "GROC_EBIT_BRIDGE_PROOF" && ebitMatchesGp(gpFail.expected, c.actual, sched)) {
+          return true;
+        }
+        // COGS typo (when GP row is explicitly reported): implied true COGS = Total Revenue - reported GP
+        if (!revFail && typeof gpFail.actual === "number" && sched.totalRevenue && sched.totalRevenue > 0 && sched.inventory && sched.inventory > 0) {
+          const impTrueCogs = sched.totalRevenue - gpFail.actual;
+          if (impTrueCogs > 0) {
+            if (c.accountKey === "GROC_INV_TURNOVER_PROOF") {
+              if (annCandidates(sched).some((af) => Math.abs(c.actual as number - (impTrueCogs * af) / sched.inventory!) <= Math.max(0.1, 0.02 * Math.abs(c.actual as number)))) return true;
+            }
+            if (c.accountKey === "GROC_DIO_PROOF") {
+              if (annCandidates(sched).some((af) => {
+                const d365 = (sched.inventory! / (impTrueCogs * af)) * 365;
+                const d360 = (sched.inventory! / (impTrueCogs * af)) * 360;
+                return Math.abs(c.actual as number - d365) <= Math.max(2.0, 0.02 * Math.abs(c.actual as number)) || Math.abs(c.actual as number - d360) <= Math.max(2.0, 0.02 * Math.abs(c.actual as number));
+              })) return true;
+            }
+          }
+        }
+      }
+      // COGS typo when no explicit GP row exists: Inv Turnover implies true COGS -> Gross Margin & EBIT Bridge & DIO are derived!
+      if (!gpFail && !revFail && invTurnFail && typeof invTurnFail.actual === "number" && invTurnFail.actual > 0 && sched && typeof c.actual === "number") {
+        if (c.accountKey === "GROC_DIO_PROOF") {
+          if (Math.abs(c.actual - 365 / invTurnFail.actual) <= Math.max(2.0, 0.02 * Math.abs(c.actual)) || Math.abs(c.actual - 360 / invTurnFail.actual) <= Math.max(2.0, 0.02 * Math.abs(c.actual))) return true;
+        }
+        if (sched.grossProfitWasDerived && sched.inventory && sched.inventory > 0 && sched.totalRevenue && sched.totalRevenue > 0) {
+          for (const af of annCandidates(sched)) {
+            const impTrueCogs = (invTurnFail.actual * sched.inventory) / af;
+            const impTrueGp = sched.totalRevenue - impTrueCogs;
+            if (c.accountKey === "GROC_GROSS_MARGIN_PROOF" && Math.abs(c.actual - impTrueGp / sched.totalRevenue) <= 0.005) return true;
+            if (c.accountKey === "GROC_EBIT_BRIDGE_PROOF" && ebitMatchesGp(impTrueGp, c.actual, sched)) return true;
+          }
+        }
+      }
+      if (ebitFail && typeof ebitFail.expected === "number" && sched?.totalRevenue && sched.totalRevenue > 0 && typeof c.actual === "number") {
+        if (c.accountKey === "GROC_EBIT_MARGIN_PROOF" && Math.abs(c.actual - ebitFail.expected / sched.totalRevenue) <= 0.005) return true;
+      }
+      if (c.accountKey === "GROC_DIO_PROOF" && invTurnFail && typeof invTurnFail.actual === "number" && invTurnFail.actual > 0 && typeof c.actual === "number") {
+        if (Math.abs(c.actual - 365 / invTurnFail.actual) <= Math.max(2.0, 0.02 * Math.abs(c.actual)) || Math.abs(c.actual - 360 / invTurnFail.actual) <= Math.max(2.0, 0.02 * Math.abs(c.actual))) return true;
+      }
+      if (fcfFail && typeof fcfFail.expected === "number" && sched?.totalRevenue && sched.totalRevenue > 0 && typeof c.actual === "number") {
+        if (c.accountKey === "GROC_FCF_MARGIN_PROOF" && Math.abs(c.actual - fcfFail.expected / sched.totalRevenue) <= 0.005) return true;
+      }
+      if (ndFail && typeof ndFail.expected === "number" && sched?.adjEbitda && sched.adjEbitda > 0 && typeof c.actual === "number") {
+        if (c.accountKey === "GROC_NET_LEVERAGE_PROOF" && annCandidates(sched).some((af) => Math.abs(c.actual as number - (ndFail.expected as number) / (sched.adjEbitda! * af)) <= 0.08)) return true;
+      }
+      return false;
+    };
+    const grocIndepFails = grocFails.filter((c) => !isCascadingGrocDerived(c)).length;
+    const grocScore = Math.max(0, Math.round(100 - grocIndepFails * 25 - groceryPharmacyAudit.warningCount * 8));
+    const grocTags: string[] = [];
+    if (groceryPharmacyAudit.metrics.latestEndStores !== undefined) grocTags.push(`${Math.round(groceryPharmacyAudit.metrics.latestEndStores).toLocaleString("en-US")} Stores`);
+    if (groceryPharmacyAudit.metrics.latestGrossMarginPct !== undefined) grocTags.push(`GM ${(groceryPharmacyAudit.metrics.latestGrossMarginPct * 100).toFixed(1)}%`);
+    if (groceryPharmacyAudit.metrics.latestEbitMarginPct !== undefined) grocTags.push(`EBIT ${(groceryPharmacyAudit.metrics.latestEbitMarginPct * 100).toFixed(2)}%`);
+    if (groceryPharmacyAudit.metrics.latestInvTurnover !== undefined) grocTags.push(`Inv ${groceryPharmacyAudit.metrics.latestInvTurnover.toFixed(1)}x`);
+    pillars.push({
+      id: "GROCERY_PHARMACY_CLUBS",
+      name: "Grocery, Clubs, Pharmacy & C-Store",
+      status: groceryPharmacyAudit.overallStatus,
+      score: grocScore,
+      weight: 1,
+      passCount: groceryPharmacyAudit.passCount,
+      warningCount: groceryPharmacyAudit.warningCount,
+      failCount: groceryPharmacyAudit.failCount,
+      headline: `${groceryPharmacyAudit.metrics.standardLabel} (${groceryPharmacyAudit.metrics.periodCount} periods${grocTags.length > 0 ? ` · ${grocTags.join(" · ")}` : ""}): ${groceryPharmacyAudit.passCount} Pass · ${groceryPharmacyAudit.warningCount} Warn · ${groceryPharmacyAudit.failCount} Fail`,
+    });
+    for (const c of groceryPharmacyAudit.checks) {
+      if (c.status === "FAIL") {
+        const isDerived = isCascadingGrocDerived(c);
+        pushFlag("GROCERY_PHARMACY_CLUBS", "Grocery, Clubs, Pharmacy & C-Store", isDerived ? "HIGH" : "CRITICAL", "RED", c.label, c.detail, c.refs);
+      } else if (c.status === "WARNING") {
+        pushFlag("GROCERY_PHARMACY_CLUBS", "Grocery, Clubs, Pharmacy & C-Store", "MEDIUM", "AMBER", c.label, c.detail, c.refs);
+      }
+    }
+  } else {
+    pillars.push({
+      id: "GROCERY_PHARMACY_CLUBS",
+      name: "Grocery, Clubs, Pharmacy & C-Store",
+      status: "NOT_APPLICABLE",
+      score: null,
+      weight: 1,
+      passCount: 0,
+      warningCount: 0,
+      failCount: 0,
+      headline: "No Grocery, Warehouse Club, Pharmacy Chain or Convenience Store (Membership Fees/ARPU, Fuel Gallons/CPG, Pharmacy Scripts, Inventory Turns or Retail Mix) schedule detected.",
+    });
+  }
+
+  // ── Pillar 69: Multi-Currency ASC 830 FX & Constant-Currency Audit (Weight 1 — 25×2% + 50×1% = 100%) ──
   const fxMat =
     safeMateriality !== undefined
       ? safeMateriality
@@ -8057,6 +8224,7 @@ export function runExecutiveDiligenceSuite(
     homebuilderAudit,
     luxuryApparelAudit,
     restaurantQsrAudit,
+    groceryPharmacyAudit,
     fx,
     saas,
     capTable,
@@ -8097,7 +8265,7 @@ export function buildDealRoomMemoMarkdown(
   lines.push(``);
 
   lines.push(
-    `## 74-Pillar Diligence Scorecard`,
+    `## 75-Pillar Diligence Scorecard`,
     ``,
     `| Pillar | Status | Score | Weight | Pass | Warn | Fail | Summary |`,
     `| --- | :---: | ---: | ---: | ---: | ---: | ---: | --- |`,

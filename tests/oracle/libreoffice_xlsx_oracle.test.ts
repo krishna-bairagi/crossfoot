@@ -1248,6 +1248,17 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
             ["NETWDINTL_V96_QSR", { formula: "=NETWORKDAYS.INTL(DATE(2025,1,6),DATE(2025,1,12),7)" }],
             ["WDINTL_V96_QSR", { formula: "=WORKDAY.INTL(DATE(2025,1,6),5,7)" }],
             ["ERFPREC_V96_QSR", { formula: "=ERF.PRECISE(0.75)" }],
+            // v9.7.0 (HISTORIC 1,100 CANONICAL FNS!! 1,090 -> 1,100/1,100 STRICTLY UNIQUE LIVE CALC ROWS!!): +10 Non-Duplicate Live LibreOffice Calc parity checks backing v9.7.0 LEGACY.* Special-Function, Combinatorial & Distribution handlers!
+            ["ERFCPREC_V97_GROC", { formula: "=ERFC.PRECISE(0.75)" }],
+            ["GAMMA_V97_GROC", { formula: "=GAMMA(8)" }],
+            ["GAMMALNPREC_V97_GROC", { formula: "=GAMMALN.PRECISE(8)" }],
+            ["GAUSS_V97_GROC", { formula: "=GAUSS(0.5)" }],
+            ["PHI_V97_GROC", { formula: "=PHI(2)" }],
+            ["COMBINA_V97_GROC", { formula: "=COMBINA(7,3)" }],
+            ["PERMUTA_V97_GROC", { formula: "=PERMUTATIONA(6,3)" }],
+            ["SKEWP_V97_GROC", { formula: "=SKEW.P(2,4,6,8,20)" }],
+            ["BINOMRANGE_V97_GROC", { formula: "=BINOM.DIST(5,10,0.4,TRUE)-BINOM.DIST(2,10,0.4,TRUE)" }],
+            ["MODESNGL_V97_GROC", { formula: "=MODE.SNGL(5,15,25,15,35)" }],
           ],
         },
       ]);
@@ -2471,6 +2482,17 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
         1089: 5, // NETWORKDAYS.INTL(2025-01-06, 2025-01-12, 7)
         1090: 45670, // WORKDAY.INTL(2025-01-06, 5, 7) = 2025-01-13
         1091: 0.7111556336535151, // ERF.PRECISE(0.75)
+        // v9.7.0 (HISTORIC 1,100 CANONICAL FNS — 1,100/1,100 STRICTLY UNIQUE LIVE CALC ROWS!!)
+        1092: 0.2888443663464849, // ERFC.PRECISE(0.75)
+        1093: 5040, // GAMMA(8) = 7!
+        1094: Math.log(5040), // GAMMALN.PRECISE(8)
+        1095: 0.19146246127401312, // GAUSS(0.5)
+        1096: Math.exp(-2) / Math.sqrt(2 * Math.PI), // PHI(2)
+        1097: 84, // COMBINA(7,3) = C(9,3) = 84
+        1098: 216, // PERMUTATIONA(6,3) = 6^3 = 216
+        1099: 36 / Math.sqrt(1000), // SKEW.P(2,4,6,8,20)
+        1100: 120 * 0.4 ** 3 * 0.6 ** 7 + 210 * 0.4 ** 4 * 0.6 ** 6 + 252 * 0.4 ** 5 * 0.6 ** 5, // BINOM.DIST.RANGE(10,0.4,3,5)
+        1101: 15, // MODE.SNGL(5,15,25,15,35)
       };
 
       const parsedLocal = await parseXlsxBytes(rawBytes, "local.xlsx");
@@ -2526,7 +2548,7 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
         expect(existsSync(loOutPath)).toBe(true);
         const parsedLo = await parseXlsxBytes(new Uint8Array(readFileSync(loOutPath)), "lo_recalc.xlsx");
         const modelSheet = parsedLo.sheets.find((s) => s.name === "Model")!;
-        // Verify EVERY SINGLE ONE of the 1090 oracle rows (B2..B1091) against REAL LibreOffice Calc!!
+        // Verify EVERY SINGLE ONE of the 1100 oracle rows (B2..B1101) against REAL LibreOffice Calc!!
         for (const rowStr of Object.keys(expectedByRow)) {
           const r = Number(rowStr);
           const cell = modelSheet.cells.get(`B${r}`)!;

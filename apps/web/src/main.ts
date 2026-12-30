@@ -120,6 +120,7 @@ import {
   buildHomebuilderAuditMemoMarkdown,
   buildLuxuryApparelAuditMemoMarkdown,
   buildRestaurantQsrAuditMemoMarkdown,
+  buildGroceryPharmacyAuditMemoMarkdown,
   formatBdcMoney,
   formatBdcPerShare,
   formatCleanEnergyMoney,
@@ -140,6 +141,7 @@ import {
   formatLuxPerSqFt,
   formatLuxSqFt,
   formatQsrMoney,
+  formatGrocMoney,
   formatChemUnitMoney,
   buildSaasAuditMemoMarkdown,
   buildSignOffLedgerCsv,
@@ -235,6 +237,7 @@ import {
   runHomebuilderAudit,
   runLuxuryApparelAudit,
   runRestaurantQsrAudit,
+  runGroceryPharmacyAudit,
   runSaasCohortAudit,
   runThreeStatementModelAudit,
   runValuationAudit,
@@ -321,6 +324,7 @@ import {
   type HbAuditReport,
   type LuxAuditReport,
   type QsrAuditReport,
+  type GrocAuditReport,
   type ReviewerSignOff,
   type RoundingMode,
   type SaasCohortAuditReport,
@@ -409,6 +413,7 @@ import {
   exportHomebuilderAuditXlsx,
   exportLuxuryApparelAuditXlsx,
   exportRestaurantQsrAuditXlsx,
+  exportGroceryPharmacyAuditXlsx,
   exportSaasCohortAuditXlsx,
   exportSensitivityXlsx,
   exportSurgicalAuditedXlsx,
@@ -586,6 +591,7 @@ interface StudioState {
   homebuilderReport: HbAuditReport | null;
   luxuryReport: LuxAuditReport | null;
   restaurantReport: QsrAuditReport | null;
+  groceryReport: GrocAuditReport | null;
   dealRoomReport: DealRoomDiligenceReport | null;
   activeExcelRiskKind: string | null;
   excelRiskCursor: number;
@@ -706,6 +712,7 @@ const state: StudioState = {
   homebuilderReport: null,
   luxuryReport: null,
   restaurantReport: null,
+  groceryReport: null,
   dealRoomReport: null,
   activeExcelRiskKind: null,
   excelRiskCursor: 0,
@@ -2189,6 +2196,12 @@ function recomputeReportAndRender(): void {
     recomputeAndRenderRestaurantPanel();
   } else {
     state.restaurantReport = null;
+  }
+  const grocPanel = document.getElementById("grocery-panel");
+  if (grocPanel && !grocPanel.classList.contains("hidden")) {
+    recomputeAndRenderGroceryPanel();
+  } else {
+    state.groceryReport = null;
   }
   const drPanel = document.getElementById("dealroom-panel");
   if (drPanel && !drPanel.classList.contains("hidden")) {
@@ -4991,6 +5004,7 @@ function wireEvents(): void {
   wireHomebuilderPanelEvents();
   wireLuxuryPanelEvents();
   wireRestaurantPanelEvents();
+  wireGroceryPanelEvents();
   wireDealRoomPanelEvents();
   wireManualSnipDrag();
 }
@@ -5073,6 +5087,7 @@ function resetSensitivityAndRiskUi(): void {
   state.homebuilderReport = null;
   state.luxuryReport = null;
   state.restaurantReport = null;
+  state.groceryReport = null;
   state.dealRoomReport = null;
   lastSensWorkbookFileName = "";
   const sensPanel = document.getElementById("sensitivity-panel");
@@ -5960,6 +5975,26 @@ function resetSensitivityAndRiskUi(): void {
   if (qsrGrid) clearChildren(qsrGrid);
   const qsrTbody = document.getElementById("restaurant-checks-tbody");
   if (qsrTbody) clearChildren(qsrTbody);
+  document.getElementById("grocery-panel")?.classList.add("hidden");
+  document.getElementById("open-grocery-btn")?.setAttribute("aria-expanded", "false");
+  const grocSummary = document.getElementById("grocery-summary");
+  if (grocSummary) grocSummary.textContent = "";
+  const grocExpBtn = document.getElementById("grocery-export-xlsx-btn") as HTMLButtonElement | null;
+  if (grocExpBtn) grocExpBtn.disabled = true;
+  const grocCopyBtn = document.getElementById("grocery-copy-md-btn") as HTMLButtonElement | null;
+  grocCopyGen++;
+  if (grocCopyTimer) {
+    clearTimeout(grocCopyTimer);
+    grocCopyTimer = null;
+  }
+  if (grocCopyBtn) {
+    grocCopyBtn.disabled = true;
+    grocCopyBtn.textContent = "Copy Grocery Memo";
+  }
+  const grocGrid = document.getElementById("grocery-summary-grid");
+  if (grocGrid) clearChildren(grocGrid);
+  const grocTbody = document.getElementById("grocery-checks-tbody");
+  if (grocTbody) clearChildren(grocTbody);
   const autoGrid = document.getElementById("auto-summary-grid");
   if (autoGrid) clearChildren(autoGrid);
   const autoTbody = document.getElementById("auto-checks-tbody");
@@ -24706,6 +24741,251 @@ function wireRestaurantPanelEvents(): void {
     } catch {
       if (gen === qsrCopyGen) {
         showErrorBanner("Clipboard write blocked by browser — download QSR .xlsx instead.");
+      }
+    }
+  });
+}
+
+let grocCopyGen = 0;
+let grocCopyTimer: ReturnType<typeof setTimeout> | null = null;
+
+function recomputeAndRenderGroceryPanel(): void {
+  if (!state.xlsxModel) {
+    state.groceryReport = null;
+    renderGroceryPanel(null);
+    return;
+  }
+  const matVal = state.materialityMicro > 0n ? Number(state.materialityMicro) / 1e6 : undefined;
+  const report = runGroceryPharmacyAudit(
+    { pdfModel: state.pdfModel ?? undefined, xlsxModel: state.xlsxModel ?? undefined },
+    { materiality: matVal },
+  );
+  state.groceryReport = report;
+  renderGroceryPanel(report);
+}
+
+function renderGroceryPanel(report: GrocAuditReport | null): void {
+  const summaryEl = document.getElementById("grocery-summary");
+  const gridEl = document.getElementById("grocery-summary-grid");
+  const tbody = document.getElementById("grocery-checks-tbody");
+  const exportBtn = document.getElementById("grocery-export-xlsx-btn") as HTMLButtonElement | null;
+  const copyBtn = document.getElementById("grocery-copy-md-btn") as HTMLButtonElement | null;
+  if (!summaryEl || !gridEl || !tbody) return;
+
+  clearChildren(gridEl);
+  clearChildren(tbody);
+  grocCopyGen++;
+  if (grocCopyTimer) {
+    clearTimeout(grocCopyTimer);
+    grocCopyTimer = null;
+  }
+  if (copyBtn) copyBtn.textContent = "Copy Grocery Memo";
+
+  if (!report || report.overallStatus === "INCOMPLETE") {
+    summaryEl.textContent =
+      "No Grocery, Warehouse Club, Pharmacy Chain or Convenience Store (Membership Fees/ARPU, Fuel Gallons/CPG, Pharmacy Scripts, Inventory Turns or Retail Mix) schedule detected.";
+    if (exportBtn) exportBtn.disabled = true;
+    if (copyBtn) copyBtn.disabled = true;
+    const empty = el("div", "cov-card");
+    empty.appendChild(
+      el(
+        "div",
+        "covenant-meta",
+        "Upload a Walmart, Costco, Kroger, Albertsons, Target, CVS Health, Walgreens, Couche-Tard, Casey's, Dollar General or Tesco workbook (.xlsx / .csv) with Store Rollforward, Retail Mix, Comp Traffic/Basket, Membership ARPU, Fuel CPG, Pharmacy Scripts, Gross Margin, EBIT, Inventory Turns/DIO and Net Leverage.",
+      ),
+    );
+    gridEl.appendChild(empty);
+    return;
+  }
+
+  if (exportBtn) exportBtn.disabled = false;
+  if (copyBtn) copyBtn.disabled = false;
+
+  const fmtVal = (v: number | string, u: string, ccy: string): string => {
+    if (typeof v !== "number") return String(v);
+    if (u === "PERCENT") return `${(v * 100).toFixed(2)}%`;
+    if (u === "STORES") return `${Math.round(v).toLocaleString("en-US")} stores`;
+    if (u === "DAYS") return `${v.toFixed(1)} days`;
+    if (u === "TURNS" || u === "MULTIPLE") return `${v.toFixed(2)}x`;
+    return formatGrocMoney(v, ccy);
+  };
+
+  const m = report.metrics;
+  const mCcy = m.latestCurrency ?? report.currency;
+  const revCcy = m.latestTotalRevenueCurrency ?? mCcy;
+  const fcfCcy = m.latestFcfCurrency ?? mCcy;
+
+  const kpiBits: string[] = [
+    `${report.overallStatus}`,
+    `${report.passCount} Pass`,
+    `${report.warningCount} Warn`,
+    `${report.failCount} Fail`,
+  ];
+  if (m.latestEndStores !== undefined) kpiBits.push(`${Math.round(m.latestEndStores).toLocaleString("en-US")} Stores`);
+  if (m.latestGrossMarginPct !== undefined) kpiBits.push(`GM ${(m.latestGrossMarginPct * 100).toFixed(1)}%`);
+  if (m.latestEbitMarginPct !== undefined) kpiBits.push(`EBIT ${(m.latestEbitMarginPct * 100).toFixed(2)}%`);
+  if (m.latestInvTurnover !== undefined) kpiBits.push(`Inv ${m.latestInvTurnover.toFixed(1)}x`);
+  if (m.latestRenewalRatePct !== undefined) kpiBits.push(`Renew ${(m.latestRenewalRatePct * 100).toFixed(1)}%`);
+  summaryEl.textContent = kpiBits.join(" · ");
+
+  const cardStatus = (list: GrocAuditReport["checks"]): "PASS" | "WARNING" | "FAIL" =>
+    list.some((c) => c.status === "FAIL")
+      ? "FAIL"
+      : list.some((c) => c.status === "WARNING")
+        ? "WARNING"
+        : "PASS";
+  const addCard = (title: string, status: "PASS" | "WARNING" | "FAIL", lines: string[]) => {
+    const card = el("div", `covenant-card ${status === "FAIL" ? "breach" : status === "WARNING" ? "watch" : "pass"}`);
+    const head = el("div", "covenant-head");
+    head.appendChild(el("span", "covenant-name", title));
+    head.appendChild(
+      el(
+        "span",
+        `sev-badge ${status === "FAIL" ? "sev-red" : status === "WARNING" ? "sev-amber" : "sev-green"}`,
+        status,
+      ),
+    );
+    card.appendChild(head);
+    for (const ln of lines) card.appendChild(el("div", "covenant-meta mono-sm", ln));
+    gridEl.appendChild(card);
+  };
+
+  const isStoreCcy = (c: GrocAuditReport["checks"][number]) =>
+    c.accountKey === "GROC_CURRENCY_MISMATCH" && /Retail Revenue|Sales per Store|Membership|Fuel|Pharmacy/i.test(c.label);
+  const isMarginCcy = (c: GrocAuditReport["checks"][number]) =>
+    c.accountKey === "GROC_CURRENCY_MISMATCH" && /Gross|SG&A|Operating/i.test(c.label);
+
+  const storeChecks = report.checks.filter((c) =>
+    isStoreCcy(c) || /STORE|REV_MIX|COMP_|MEMBERSHIP|PAID_MEMBERS|RENEWAL|FUEL|PHARMACY|SCRIPT|GROCERY|OTHER_RETAIL|NET_SALES/.test(c.accountKey),
+  );
+  const marginChecks = report.checks.filter((c) =>
+    isMarginCcy(c) || /REV_DOMAIN|TOTAL_REVENUE|COGS|GROSS|GM_|SGA|EBIT|DA_EXPENSE|OTHER_OPEX/.test(c.accountKey),
+  );
+  const cfChecks = report.checks.filter((c) =>
+    (c.accountKey === "GROC_CURRENCY_MISMATCH" && !isStoreCcy(c) && !isMarginCcy(c)) ||
+    /INV|DIO|FCF|OCF|CAPEX|DEBT|CASH|LEVERAGE/.test(c.accountKey),
+  );
+
+  if (storeChecks.length > 0 || m.latestEndStores !== undefined || m.latestCompSalesPct !== undefined) {
+    addCard("Stores, Retail Mix, Comps, Club & Fuel/Rx", cardStatus(storeChecks), [
+      `Stores / Comps: ${m.latestEndStores !== undefined ? Math.round(m.latestEndStores).toLocaleString("en-US") : "—"} / ${m.latestCompSalesPct !== undefined ? `${(m.latestCompSalesPct * 100).toFixed(1)}%` : "—"}`,
+      `Total Revenue / Renewal: ${m.latestTotalRevenue !== undefined ? formatGrocMoney(m.latestTotalRevenue, revCcy) : "—"} / ${m.latestRenewalRatePct !== undefined ? `${(m.latestRenewalRatePct * 100).toFixed(1)}%` : "—"}`,
+    ]);
+  }
+  if (marginChecks.length > 0 || m.latestGrossMarginPct !== undefined || m.latestEbitMarginPct !== undefined) {
+    addCard("Gross Margin, SG&A & Operating Income", cardStatus(marginChecks), [
+      `Gross Margin / EBIT: ${m.latestGrossMarginPct !== undefined ? `${(m.latestGrossMarginPct * 100).toFixed(1)}%` : "—"} / ${m.latestEbitMarginPct !== undefined ? `${(m.latestEbitMarginPct * 100).toFixed(2)}%` : "—"}`,
+      `Operating / Margin Checks: ${marginChecks.filter((c) => c.status === "PASS").length} Pass · ${marginChecks.filter((c) => c.status === "FAIL").length} Fail`,
+    ]);
+  }
+  if (cfChecks.length > 0 || m.latestInvTurnover !== undefined || m.latestFcf !== undefined || m.latestNetDebt !== undefined) {
+    addCard("Inventory Turns, Free Cash Flow & Leverage", cardStatus(cfChecks), [
+      `Inv Turns / DIO: ${m.latestInvTurnover !== undefined ? `${m.latestInvTurnover.toFixed(2)}x` : "—"} / ${m.latestDioDays !== undefined ? `${m.latestDioDays.toFixed(1)} days` : "—"}`,
+      `FCF / Net Debt / Lev: ${m.latestFcf !== undefined ? formatGrocMoney(m.latestFcf, fcfCcy) : "—"} / ${m.latestNetDebt !== undefined ? formatGrocMoney(m.latestNetDebt, m.latestNetDebtCurrency ?? mCcy) : "—"} (${m.latestNetLeverageX !== undefined ? `${m.latestNetLeverageX.toFixed(2)}x` : "—"})`,
+    ]);
+  }
+
+  for (const c of report.checks) {
+    const tr = document.createElement("tr");
+    tr.appendChild(el("td", "mono-sm", c.id));
+    const chkTd = document.createElement("td");
+    chkTd.appendChild(el("div", "", c.label));
+    chkTd.appendChild(el("div", "covenant-meta", c.detail));
+    tr.appendChild(chkTd);
+    tr.appendChild(el("td", "mono-sm", fmtVal(c.expected, c.unit, c.currency)));
+    tr.appendChild(el("td", "mono-sm", fmtVal(c.actual, c.unit, c.currency)));
+    const cellsTd = document.createElement("td");
+    if (c.refs.length === 0) {
+      cellsTd.textContent = "—";
+    } else {
+      for (const r of c.refs) {
+        const btn = el("button", "cell-jump-btn mono-sm", `${r.sheet}!${r.address}`);
+        btn.type = "button";
+        btn.addEventListener("click", () => {
+          jumpToWorkbookCell(r.sheet, r.address);
+        });
+        cellsTd.appendChild(btn);
+      }
+    }
+    tr.appendChild(cellsTd);
+    const stTd = document.createElement("td");
+    stTd.appendChild(
+      el(
+        "span",
+        `sev-badge ${c.status === "FAIL" ? "sev-red" : c.status === "WARNING" ? "sev-amber" : "sev-green"}`,
+        c.status,
+      ),
+    );
+    tr.appendChild(stTd);
+    tbody.appendChild(tr);
+  }
+}
+
+function wireGroceryPanelEvents(): void {
+  const openBtn = document.getElementById("open-grocery-btn");
+  const closeBtn = document.getElementById("close-grocery-btn");
+  const panel = document.getElementById("grocery-panel");
+  const exportXlsxBtn = document.getElementById("grocery-export-xlsx-btn");
+  const copyMdBtn = document.getElementById("grocery-copy-md-btn");
+
+  const closeGrocPanel = () => {
+    panel?.classList.add("hidden");
+    openBtn?.setAttribute("aria-expanded", "false");
+    grocCopyGen++;
+    if (grocCopyTimer) {
+      clearTimeout(grocCopyTimer);
+      grocCopyTimer = null;
+    }
+    if (copyMdBtn) copyMdBtn.textContent = "Copy Grocery Memo";
+  };
+
+  openBtn?.addEventListener("click", () => {
+    if (!panel) return;
+    if (!panel.classList.contains("hidden")) {
+      closeGrocPanel();
+      return;
+    }
+    panel.classList.remove("hidden");
+    openBtn.setAttribute("aria-expanded", "true");
+    recomputeAndRenderGroceryPanel();
+    panel.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  });
+  closeBtn?.addEventListener("click", closeGrocPanel);
+  exportXlsxBtn?.addEventListener("click", () => {
+    if (!state.groceryReport) recomputeAndRenderGroceryPanel();
+    if (!state.groceryReport || state.groceryReport.overallStatus === "INCOMPLETE") return;
+    try {
+      const bytes = exportGroceryPharmacyAuditXlsx(state.groceryReport, state.engagement);
+      const base = state.groceryReport.sourceName.replace(/[^A-Za-z0-9._-]+/g, "_").slice(0, 48);
+      triggerDownload(
+        bytes,
+        `Crossfoot_Grocery_${base}.xlsx`,
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      );
+    } catch (err) {
+      showErrorBanner(`Grocery .xlsx export failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  });
+  copyMdBtn?.addEventListener("click", async () => {
+    if (!state.groceryReport) recomputeAndRenderGroceryPanel();
+    if (!state.groceryReport || state.groceryReport.overallStatus === "INCOMPLETE") return;
+    const gen = ++grocCopyGen;
+    const md = buildGroceryPharmacyAuditMemoMarkdown(state.groceryReport, state.engagement)
+      .replace(/\r\n?/g, "\n")
+      .replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, "?");
+    try {
+      await navigator.clipboard.writeText(md);
+      if (gen !== grocCopyGen || panel?.classList.contains("hidden")) return;
+      copyMdBtn.textContent = "Copied Memo ✓";
+      if (grocCopyTimer) clearTimeout(grocCopyTimer);
+      grocCopyTimer = setTimeout(() => {
+        if (gen !== grocCopyGen) return;
+        copyMdBtn.textContent = "Copy Grocery Memo";
+        grocCopyTimer = null;
+      }, 2000);
+    } catch {
+      if (gen === grocCopyGen) {
+        showErrorBanner("Clipboard write blocked by browser — download Grocery .xlsx instead.");
       }
     }
   });

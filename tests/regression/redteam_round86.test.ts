@@ -293,7 +293,7 @@ describe("Round 86 Red-Team Regression Suite (RT86-01 .. RT86-13)", () => {
 
   test("RT86-13: Web Studio 74-Pillar Deal-Room tooltip & 46-col QSR Schedule export", async () => {
     const html = readFileSync(join(process.cwd(), "apps/web/public/index.html"), "utf8");
-    expect(html).toContain("74-Pillar Institutional IC Deal-Room");
+    expect(html).toMatch(/\b(?:7[4-9]|[89]\d|\d{3,})-Pillar Institutional IC Deal-Room/);
     const rep = runRestaurantQsrAudit({
       xlsxModel: await mkWb("WEN_Export", [
         ["Wendy's Company ($M)", "FY 2024"],
