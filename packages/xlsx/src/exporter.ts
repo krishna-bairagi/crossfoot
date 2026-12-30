@@ -15,6 +15,7 @@ import { zipSync } from "fflate";
 import {
   CROSSFOOT_VERSION,
   formatMicroMoney,
+  formatPharmaMoney,
   type BinderAuditReport,
   type CovenantComplianceReport,
   type CrossfootReport,
@@ -56,6 +57,7 @@ import {
   type TelecomAuditReport,
   type RetailAuditReport,
   type UtilityAuditReport,
+  type PharmaAuditReport,
   type SaasCohortAuditReport,
   type EngagementMetadata,
   type ForensicAuditReport,
@@ -6781,5 +6783,163 @@ export function exportUtilityRateBaseAuditXlsx(
   return buildCleanXlsxBytes([
     { name: "_Crossfoot_Util_Audit", rows: auditRows },
     { name: "_Crossfoot_Util_Sched", rows: schedRows },
+  ]);
+}
+
+/**
+ * v6.9.0: Export Pharma, Biotech & MedTech R&D Pipeline, rNPV, GTN & Patent Cliff Audit Workbook!
+ * Two-tab binary .xlsx with live `=COUNTIF` audit summary + 37-column institutional schedule.
+ */
+export function exportPharmaPipelineAuditXlsx(
+  report: PharmaAuditReport,
+  engagement?: EngagementMetadata,
+): Uint8Array {
+  const clip = (s: string) => s.replace(/[\x00-\x08\x0b-\x0c\x0e-\x1f\x7f-\x9f]/g, " ").slice(0, 32000);
+  const fmtVal = (v: number | string, u: PharmaAuditReport["checks"][number]["unit"], ccy: string): string => {
+    if (typeof v === "string") return v;
+    if (u === "PERCENT") return `${(v * 100).toFixed(2)}%`;
+    if (u === "YEARS") return `${v.toFixed(2)} yrs`;
+    if (u === "MONTHS") return `${v.toFixed(1)} mos`;
+    if (u === "QUARTERS") return `${v.toFixed(2)} qtrs`;
+    if (u === "CURRENCY") return formatPharmaMoney(v, ccy);
+    return String(v);
+  };
+
+  const checkRows: SimpleSheetInput["rows"] = report.checks.map((c) => [
+    c.id,
+    c.accountKey,
+    c.period ?? "—",
+    clip(c.label),
+    clip(fmtVal(c.expected, c.unit, c.currency)),
+    clip(fmtVal(c.actual, c.unit, c.currency)),
+    c.status,
+    clip(c.refs.map((r) => `${r.sheet}!${r.address}`).join(", ") || "—"),
+    clip(c.detail),
+  ]);
+
+  const metaRows: SimpleSheetInput["rows"] = [
+    ["Crossfoot Pharma, Biotech & MedTech R&D Pipeline, GTN & rNPV Audit Report", `v${CROSSFOOT_VERSION}`],
+    ["Company / Program", clip(engagement?.clientName ?? report.sourceName)],
+    ...(engagement?.engagementPeriod ? [["Engagement Period", clip(engagement.engagementPeriod)]] : []),
+    ...(engagement?.preparedBy ? [["Prepared By", clip(engagement.preparedBy)]] : []),
+    ...(engagement?.reviewer ? [["Reviewer", clip(engagement.reviewer)]] : []),
+    ["Standard", report.metrics.standardLabel],
+    ["Overall Status", report.overallStatus],
+    ["Currency", report.currency],
+  ];
+  const firstCheckRow = metaRows.length + 6;
+  const lastCheckRow = Math.max(firstCheckRow, firstCheckRow + checkRows.length - 1);
+
+  const auditRows: SimpleSheetInput["rows"] = [
+    ...metaRows,
+    ["Pass Checks", { formula: `=COUNTIF(G${firstCheckRow}:G${lastCheckRow},"PASS")`, value: report.passCount }],
+    ["Warning Checks", { formula: `=COUNTIF(G${firstCheckRow}:G${lastCheckRow},"WARNING")`, value: report.warningCount }],
+    ["Fail Checks", { formula: `=COUNTIF(G${firstCheckRow}:G${lastCheckRow},"FAIL")`, value: report.failCount }],
+    [],
+    ["ID", "AccountKey", "Period", "Check", "Expected", "Actual", "Status", "Cells", "Detail"],
+    ...checkRows,
+    ...(report.warnings.length > 0 ? [[], ["Warnings"], ...report.warnings.map((w) => [clip(w)])] : []),
+  ];
+
+  const numCell = (v?: number, rowCcy = report.currency) => {
+    if (v === undefined) return null;
+    const c = rowCcy.toUpperCase();
+    if (c === "USD") return Math.abs(v - Math.round(v)) < 1e-6 ? { value: v, styleIdx: 1 } : { value: v, styleIdx: 7 };
+    if ((c === "JPY" || c === "KRW") && Math.abs(v - Math.round(v)) < 1e-6) return { value: v, styleIdx: 8 };
+    return { value: v, styleIdx: 5 };
+  };
+  const decCell = (v?: number) => (v !== undefined ? { value: v, styleIdx: 5 } : null);
+  const pctCell = (v?: number) => (v !== undefined ? { value: v, styleIdx: 4 } : null);
+
+  const schedRows: SimpleSheetInput["rows"] = [
+    [
+      "Pharma, Biotech & MedTech Pipeline, GTN & rNPV Schedule",
+      clip(engagement?.clientName ?? report.sourceName),
+      report.currency,
+    ],
+    [],
+    [
+      "Sheet",
+      "Period",
+      "Currency",
+      "Ann Factor",
+      "Gross Product Sales",
+      "GTN Rebates",
+      "GTN Chargebacks",
+      "GTN Other",
+      "Total GTN Deductions",
+      "Net Product Sales",
+      "GTN Discount %",
+      "Collaboration Rev",
+      "Royalty Rev",
+      "Total Revenue",
+      "Partner Net Sales",
+      "Royalty Rate %",
+      "COGS",
+      "Gross Margin %",
+      "R&D Expense",
+      "R&D Intensity %",
+      "Phase I PoS",
+      "Phase II PoS",
+      "Phase III PoS",
+      "Approval PoS",
+      "Cumulative PoS (LOA)",
+      "Unadj Peak Sales",
+      "Risk-Adj Peak Sales",
+      "Unrisked NPV",
+      "Risk-Adj R&D Cost",
+      "Pipeline rNPV",
+      "LOE Revenue",
+      "Patent Cliff %",
+      "Cash & Equiv",
+      "Marketable Sec",
+      "Total Liquidity",
+      "Op Cash Burn",
+      "Runway (Yrs)",
+    ],
+    ...report.schedule.map((s) => [
+      clip(s.sheet),
+      clip(s.period),
+      s.currency,
+      decCell(s.annualizationFactor),
+      numCell(s.grossProductSales, s.currency),
+      numCell(s.gtnRebates, s.currency),
+      numCell(s.gtnChargebacks, s.currency),
+      numCell(s.gtnDiscountsOther, s.currency),
+      numCell(s.totalGtnDeductions, s.currency),
+      numCell(s.netProductSales, s.currency),
+      pctCell(s.gtnDiscountRatePct),
+      numCell(s.collaborationRevenue, s.currency),
+      numCell(s.royaltyRevenue, s.currency),
+      numCell(s.totalRevenue, s.currency),
+      numCell(s.partnerNetSales, s.currency),
+      pctCell(s.royaltyRatePct),
+      numCell(s.cogs, s.currency),
+      pctCell(s.grossMarginPct),
+      numCell(s.rdExpense, s.currency),
+      pctCell(s.rdIntensityPct),
+      pctCell(s.phase1PosPct),
+      pctCell(s.phase2PosPct),
+      pctCell(s.phase3PosPct),
+      pctCell(s.approvalPosPct),
+      pctCell(s.cumulativePosPct),
+      numCell(s.unadjustedPeakSales, s.currency),
+      numCell(s.riskAdjustedPeakSales, s.currency),
+      numCell(s.unriskedNpv, s.currency),
+      numCell(s.riskAdjustedRdCost, s.currency),
+      numCell(s.pipelineRnpv, s.currency),
+      numCell(s.loeRevenue, s.currency),
+      pctCell(s.patentCliffExposurePct),
+      numCell(s.cashAndEquivalents, s.currency),
+      numCell(s.marketableSecurities, s.currency),
+      numCell(s.totalCashLiquidity, s.currency),
+      numCell(s.operatingCashBurn, s.currency),
+      decCell(s.cashRunwayYears),
+    ]),
+  ];
+
+  return buildCleanXlsxBytes([
+    { name: "_Crossfoot_Pharma_Audit", rows: auditRows },
+    { name: "_Crossfoot_Pharma_Sched", rows: schedRows },
   ]);
 }

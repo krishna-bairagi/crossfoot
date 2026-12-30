@@ -940,6 +940,17 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
             ["EVEN_7_2", { formula: "=EVEN(7.2)" }],
             ["ODD_8_2", { formula: "=ODD(8.2)" }],
             ["PI_TIMES_4", { formula: "=PI()*4" }],
+            // v6.9.0 (820 FNS -> 820/820 STRICTLY UNIQUE LIVE CALC ROWS!!): +10 Non-Duplicate Live LibreOffice Calc parity checks backing v6.9.0 LEGACY.* reciprocal-trig/hyperbolic/roman/arabic handlers!
+            ["SEC_0_5", { formula: "=SEC(0.5)" }],
+            ["CSC_0_8", { formula: "=CSC(0.8)" }],
+            ["COT_0_7", { formula: "=COT(0.7)" }],
+            ["SECH_0_5", { formula: "=SECH(0.5)" }],
+            ["CSCH_0_5", { formula: "=CSCH(0.5)" }],
+            ["COTH_1_5", { formula: "=COTH(1.5)" }],
+            ["ACOT_1_5", { formula: "=ACOT(1.5)" }],
+            ["ACOTH_2_5", { formula: "=ACOTH(2.5)" }],
+            ["ARABIC_MCMLXXXIV", { formula: '=ARABIC("MCMLXXXIV")' }],
+            ["ROMAN_1984_0", { formula: "=ROMAN(1984,0)" }],
           ],
         },
       ]);
@@ -1838,6 +1849,17 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
         809: 8, // EVEN(7.2) = 8
         810: 9, // ODD(8.2) = 9
         811: 4 * Math.PI, // PI()*4
+        // v6.9.0 (820 FNS! 810 -> 820/820 STRICTLY UNIQUE LIVE CALC ROWS!!)
+        812: 1 / Math.cos(0.5), // SEC(0.5)
+        813: 1 / Math.sin(0.8), // CSC(0.8)
+        814: Math.cos(0.7) / Math.sin(0.7), // COT(0.7)
+        815: 1 / Math.cosh(0.5), // SECH(0.5)
+        816: 1 / Math.sinh(0.5), // CSCH(0.5)
+        817: Math.cosh(1.5) / Math.sinh(1.5), // COTH(1.5)
+        818: Math.atan(1 / 1.5), // ACOT(1.5)
+        819: 0.5 * Math.log((2.5 + 1) / (2.5 - 1)), // ACOTH(2.5)
+        820: 1984, // ARABIC("MCMLXXXIV")
+        821: "MCMLXXXIV", // ROMAN(1984, 0)
       };
 
       const parsedLocal = await parseXlsxBytes(rawBytes, "local.xlsx");
@@ -1893,7 +1915,7 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
         expect(existsSync(loOutPath)).toBe(true);
         const parsedLo = await parseXlsxBytes(new Uint8Array(readFileSync(loOutPath)), "lo_recalc.xlsx");
         const modelSheet = parsedLo.sheets.find((s) => s.name === "Model")!;
-        // Verify EVERY SINGLE ONE of the 810 oracle rows (B2..B811) against REAL LibreOffice Calc!
+        // Verify EVERY SINGLE ONE of the 820 oracle rows (B2..B821) against REAL LibreOffice Calc!
         for (const rowStr of Object.keys(expectedByRow)) {
           const r = Number(rowStr);
           const cell = modelSheet.cells.get(`B${r}`)!;

@@ -1,7 +1,7 @@
 /**
- * Crossfoot v6.8.0 — Unified 46-Pillar Institutional M&A / QoE & Investment Committee (IC) Deal-Room Diligence Suite!
+ * Crossfoot v6.9.0 — Unified 47-Pillar Institutional M&A / QoE & Investment Committee (IC) Deal-Room Diligence Suite!
  *
- * Orchestrates ALL 46 deterministic Crossfoot financial verification engines in a single zero-upload pass (weights sum = 100%: 4×4% + 42×2% = 100%).
+ * Orchestrates ALL 47 deterministic Crossfoot financial verification engines in a single zero-upload pass (weights sum = 100%: 3×4% + 44×2% = 100%).
  *  1. Excel Formula AST & Structural Integrity Audit (4%)
  *  2. 3-Statement Integrated Model Audit (4%)
  *  3. Institutional DCF, Enterprise Value Bridge & Multiples Valuation Audit (2%)
@@ -114,6 +114,7 @@ import { runAirlineFleetAudit, type AirlineAuditReport } from "./airlineFleetAud
 import { runTelecomSubAudit, type TelecomAuditReport } from "./telecomSubAudit.ts";
 import { runRetailHospitalityAudit, type RetailAuditReport } from "./retailHospitalityAudit.ts";
 import { runUtilityRateBaseAudit, type UtilityAuditReport } from "./utilityRateBaseAudit.ts";
+import { runPharmaPipelineAudit, type PharmaAuditReport } from "./pharmaPipelineAudit.ts";
 
 export type DiligencePillarId =
   | "EXCEL_AST"
@@ -155,6 +156,7 @@ export type DiligencePillarId =
   | "TELECOM_SUBSCRIBER_ECONOMICS"
   | "RETAIL_HOSPITALITY_UNIT_ECON"
   | "UTILITY_RATE_BASE"
+  | "PHARMA_PIPELINE_ECON"
   | "FX_TRANSLATION"
   | "SAAS_COHORT"
   | "CAP_TABLE"
@@ -247,6 +249,7 @@ export interface DealRoomDiligenceReport {
   telecomAudit?: TelecomAuditReport;
   retailAudit?: RetailAuditReport;
   utilityAudit?: UtilityAuditReport;
+  pharmaAudit?: PharmaAuditReport;
   fx?: FxTranslationAuditReport;
   saas?: SaasCohortAuditReport;
   capTable?: CapTableAuditReport;
@@ -648,7 +651,7 @@ export function runExecutiveDiligenceSuite(
       name: "M&A PPA (ASC 805) & Accretion",
       status: mergerPpa.overallStatus,
       score: mScore,
-      weight: 4,
+      weight: 2,
       passCount: mergerPpa.passCount,
       warningCount: mergerPpa.warningCount,
       failCount: mergerPpa.failCount,
@@ -680,7 +683,7 @@ export function runExecutiveDiligenceSuite(
       name: "M&A PPA (ASC 805) & Accretion",
       status: "NOT_APPLICABLE",
       score: null,
-      weight: 4,
+      weight: 2,
       passCount: 0,
       warningCount: 0,
       failCount: 0,
@@ -4162,7 +4165,150 @@ export function runExecutiveDiligenceSuite(
     });
   }
 
-  // ── Pillar 40: Multi-Currency ASC 830 FX & Constant-Currency Audit (Weight 2) ──
+  // ── Pillar 40: Institutional Pharma, Biotech & MedTech R&D Pipeline, rNPV & GTN Economics (Weight 2) ──
+  const pharmaAudit = runPharmaPipelineAudit(input, { materiality: safeMateriality });
+  for (const w of pharmaAudit.warnings) addWarning(w);
+  if (pharmaAudit.overallStatus !== "INCOMPLETE") {
+    // RT59-12: Key schedules by sheet::period::colIdx to handle duplicate period headers + add all 1-hop & 2-hop cascades!
+    const failedGtnTotal = new Map<string, { expected: number; actual: number }>();
+    const failedGtnBridge = new Map<string, { expected: number; actual: number }>();
+    const failedRoyalty = new Map<string, { expected: number; actual: number }>();
+    const failedCumPos = new Map<string, { expected: number; actual: number }>();
+    const failedLiqSum = new Map<string, { expected: number; actual: number }>();
+    const pharmaSchedByKey = new Map<string, (typeof pharmaAudit.schedule)[number]>();
+    for (const s of pharmaAudit.schedule) {
+      pharmaSchedByKey.set(`${s.sheet}::${s.period}::${s.periodColIdx}`, s);
+    }
+    for (const c of pharmaAudit.checks) {
+      if (c.status !== "FAIL" || typeof c.expected !== "number" || typeof c.actual !== "number") continue;
+      const k = `${c.sheet}::${c.period}::${c.periodColIdx ?? 0}`;
+      if (c.accountKey === "PHARMA_GTN_TOTAL_PROOF") failedGtnTotal.set(k, { expected: c.expected, actual: c.actual });
+      if (c.accountKey === "PHARMA_GTN_BRIDGE_PROOF") failedGtnBridge.set(k, { expected: c.expected, actual: c.actual });
+      if (c.accountKey === "PHARMA_ROYALTY_PROOF") failedRoyalty.set(k, { expected: c.expected, actual: c.actual });
+      if (c.accountKey === "PHARMA_CUMULATIVE_POS_PROOF") failedCumPos.set(k, { expected: c.expected, actual: c.actual });
+      if (c.accountKey === "PHARMA_LIQUIDITY_SUM_PROOF") failedLiqSum.set(k, { expected: c.expected, actual: c.actual });
+    }
+    const isCascadingPharmaDerived = (c: (typeof pharmaAudit.checks)[number]): boolean => {
+      if (c.status !== "FAIL" || typeof c.actual !== "number") return false;
+      const k = `${c.sheet}::${c.period}::${c.periodColIdx ?? 0}`;
+      const sched = pharmaSchedByKey.get(k);
+      const moneyTightTol = Math.max(
+        sched?.moneyTol ?? 0,
+        safeMateriality ?? 0,
+        1e-3,
+        0.005 * Math.max(1, Math.abs(c.actual)),
+      );
+      const pctTightTol = 0.0025;
+
+      const gtnErr = failedGtnTotal.get(k);
+      const bridgeErr = failedGtnBridge.get(k);
+      const royErr = failedRoyalty.get(k);
+
+      if (gtnErr && sched?.grossProductSales !== undefined) {
+        if (c.accountKey === "PHARMA_GTN_BRIDGE_PROOF") {
+          if (Math.abs(c.actual - (sched.grossProductSales - gtnErr.expected)) <= moneyTightTol) return true;
+        }
+        if (c.accountKey === "PHARMA_GTN_RATE_PROOF" && sched.grossProductSales > 0) {
+          if (Math.abs(c.actual - gtnErr.expected / sched.grossProductSales) <= pctTightTol) return true;
+        }
+      }
+      // RT59-12: GTN_BRIDGE (Net Product Sales typo) -> TOTAL_REV / GROSS_MARGIN / RD_INTENSITY / PATENT_CLIFF
+      const trueNetSales =
+        bridgeErr?.expected ??
+        (gtnErr && sched?.grossProductSales !== undefined ? sched.grossProductSales - gtnErr.expected : undefined);
+      if (trueNetSales !== undefined) {
+        if (c.accountKey === "PHARMA_TOTAL_REV_PROOF") {
+          const expTot = trueNetSales + (sched?.collaborationRevenue ?? 0) + (sched?.royaltyRevenue ?? 0);
+          if (Math.abs(c.actual - expTot) <= moneyTightTol) return true;
+        }
+        if (c.accountKey === "PHARMA_GROSS_MARGIN_PROOF" && sched?.cogs !== undefined && trueNetSales > 0) {
+          const expGm = (trueNetSales - sched.cogs) / trueNetSales;
+          if (Math.abs(c.actual - expGm) <= pctTightTol) return true;
+        }
+        if (c.accountKey === "PHARMA_RD_INTENSITY_PROOF" && sched?.totalRevenue === undefined && sched?.rdExpense !== undefined && trueNetSales > 0) {
+          const expRd = sched.rdExpense / trueNetSales;
+          if (Math.abs(c.actual - expRd) <= pctTightTol) return true;
+        }
+        if (c.accountKey === "PHARMA_PATENT_CLIFF_PROOF" && sched?.loeRevenue !== undefined && trueNetSales > 0) {
+          const expCliff = sched.loeRevenue / trueNetSales;
+          if (Math.abs(c.actual - expCliff) <= pctTightTol) return true;
+        }
+      }
+      // RT59-12: ROYALTY_PROOF (Royalty Revenue typo) -> TOTAL_REV_PROOF
+      if (royErr && c.accountKey === "PHARMA_TOTAL_REV_PROOF" && sched?.netProductSales !== undefined) {
+        const expTot = sched.netProductSales + (sched.collaborationRevenue ?? 0) + royErr.expected;
+        if (Math.abs(c.actual - expTot) <= moneyTightTol) return true;
+      }
+      const posErr = failedCumPos.get(k);
+      if (posErr) {
+        if (c.accountKey === "PHARMA_RISK_ADJ_PEAK_PROOF" && sched?.unadjustedPeakSales !== undefined) {
+          if (Math.abs(c.actual - sched.unadjustedPeakSales * posErr.expected) <= moneyTightTol) return true;
+        }
+        if (c.accountKey === "PHARMA_RNPV_PROOF" && sched?.unriskedNpv !== undefined) {
+          const rdC = sched.riskAdjustedRdCost ?? 0;
+          if (Math.abs(c.actual - (sched.unriskedNpv * posErr.expected - rdC)) <= moneyTightTol) return true;
+        }
+      }
+      const liqErr = failedLiqSum.get(k);
+      if (liqErr && c.accountKey === "PHARMA_CASH_RUNWAY_PROOF" && sched?.operatingCashBurn && sched.operatingCashBurn > 0) {
+        const annBurn = sched.operatingCashBurn * sched.burnAnnualizationFactor;
+        const expYrs = liqErr.expected / annBurn;
+        const expInUnit = c.unit === "MONTHS" ? expYrs * 12 : c.unit === "QUARTERS" ? expYrs * 4 : expYrs;
+        const runTol =
+          c.unit === "MONTHS"
+            ? Math.max(0.25, 0.01 * expInUnit)
+            : c.unit === "QUARTERS"
+              ? Math.max(0.1, 0.01 * expInUnit)
+              : Math.max(0.05, 0.01 * expInUnit);
+        if (Math.abs(c.actual - expInUnit) <= runTol) return true;
+      }
+      return false;
+    };
+
+    const distinctPharmaFails = pharmaAudit.checks.filter((c) => c.status === "FAIL" && !isCascadingPharmaDerived(c));
+    const pharmaScore = Math.max(0, Math.round(100 - distinctPharmaFails.length * 24 - pharmaAudit.warningCount * 8));
+    pillars.push({
+      id: "PHARMA_PIPELINE_ECON",
+      name: "Pharma / Biotech Pipeline & GTN",
+      status: pharmaAudit.overallStatus,
+      score: pharmaScore,
+      weight: 2,
+      passCount: pharmaAudit.passCount,
+      warningCount: pharmaAudit.warningCount,
+      failCount: pharmaAudit.failCount,
+      headline: `${pharmaAudit.metrics.standardLabel} (${pharmaAudit.metrics.periodCount} periods${pharmaAudit.metrics.latestGtnDiscountRatePct !== undefined ? ` · GTN ${(pharmaAudit.metrics.latestGtnDiscountRatePct * 100).toFixed(1)}%` : pharmaAudit.metrics.latestCumulativePosPct !== undefined ? ` · PoS ${(pharmaAudit.metrics.latestCumulativePosPct * 100).toFixed(1)}%` : ""}): ${pharmaAudit.passCount} Pass · ${pharmaAudit.warningCount} Warn · ${pharmaAudit.failCount} Fail`,
+    });
+    for (const c of pharmaAudit.checks) {
+      if (c.status === "FAIL") {
+        const isDerived = isCascadingPharmaDerived(c);
+        pushFlag(
+          "PHARMA_PIPELINE_ECON",
+          "Pharma / Biotech Pipeline & GTN",
+          isDerived ? "HIGH" : "CRITICAL",
+          "RED",
+          c.label,
+          c.detail,
+          c.refs,
+        );
+      } else if (c.status === "WARNING") {
+        pushFlag("PHARMA_PIPELINE_ECON", "Pharma / Biotech Pipeline & GTN", "MEDIUM", "AMBER", c.label, c.detail, c.refs);
+      }
+    }
+  } else {
+    pillars.push({
+      id: "PHARMA_PIPELINE_ECON",
+      name: "Pharma / Biotech Pipeline & GTN",
+      status: "NOT_APPLICABLE",
+      score: null,
+      weight: 2,
+      passCount: 0,
+      warningCount: 0,
+      failCount: 0,
+      headline: "No Pharma / Biotech Gross-to-Net (GTN) revenue bridge, clinical PoS/rNPV, royalty, patent cliff or cash runway schedule detected.",
+    });
+  }
+
+  // ── Pillar 41: Multi-Currency ASC 830 FX & Constant-Currency Audit (Weight 2) ──
   const fxMat =
     safeMateriality !== undefined
       ? safeMateriality
@@ -4582,6 +4728,7 @@ export function runExecutiveDiligenceSuite(
     telecomAudit,
     retailAudit,
     utilityAudit,
+    pharmaAudit,
     fx,
     saas,
     capTable,
@@ -4615,7 +4762,7 @@ export function buildDealRoomMemoMarkdown(
   lines.push(``);
 
   lines.push(
-    `## 46-Pillar Diligence Scorecard`,
+    `## 47-Pillar Diligence Scorecard`,
     ``,
     `| Pillar | Status | Score | Weight | Pass | Warn | Fail | Summary |`,
     `| --- | :---: | ---: | ---: | ---: | ---: | ---: | --- |`,

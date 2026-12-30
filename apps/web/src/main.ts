@@ -65,6 +65,8 @@ import {
   buildTelecomSubAuditMemoMarkdown,
   buildRetailHospitalityAuditMemoMarkdown,
   buildUtilityRateBaseAuditMemoMarkdown,
+  buildPharmaPipelineAuditMemoMarkdown,
+  formatPharmaMoney,
   buildSaasAuditMemoMarkdown,
   buildSignOffLedgerCsv,
   buildValuationMemoMarkdown,
@@ -131,6 +133,7 @@ import {
   runTelecomSubAudit,
   runRetailHospitalityAudit,
   runUtilityRateBaseAudit,
+  runPharmaPipelineAudit,
   runSaasCohortAudit,
   runThreeStatementModelAudit,
   runValuationAudit,
@@ -189,6 +192,7 @@ import {
   type TelecomAuditReport,
   type RetailAuditReport,
   type UtilityAuditReport,
+  type PharmaAuditReport,
   type ReviewerSignOff,
   type RoundingMode,
   type SaasCohortAuditReport,
@@ -249,6 +253,7 @@ import {
   exportTelecomSubAuditXlsx,
   exportRetailHospitalityAuditXlsx,
   exportUtilityRateBaseAuditXlsx,
+  exportPharmaPipelineAuditXlsx,
   exportSaasCohortAuditXlsx,
   exportSensitivityXlsx,
   exportSurgicalAuditedXlsx,
@@ -398,6 +403,7 @@ interface StudioState {
   telecomReport: TelecomAuditReport | null;
   retailReport: RetailAuditReport | null;
   utilityReport: UtilityAuditReport | null;
+  pharmaReport: PharmaAuditReport | null;
   dealRoomReport: DealRoomDiligenceReport | null;
   activeExcelRiskKind: string | null;
   excelRiskCursor: number;
@@ -490,6 +496,7 @@ const state: StudioState = {
   telecomReport: null,
   retailReport: null,
   utilityReport: null,
+  pharmaReport: null,
   dealRoomReport: null,
   activeExcelRiskKind: null,
   excelRiskCursor: 0,
@@ -1805,6 +1812,12 @@ function recomputeReportAndRender(): void {
     recomputeAndRenderUtilityPanel();
   } else {
     state.utilityReport = null;
+  }
+  const pharmaPanel = document.getElementById("pharma-panel");
+  if (pharmaPanel && !pharmaPanel.classList.contains("hidden")) {
+    recomputeAndRenderPharmaPanel();
+  } else {
+    state.pharmaReport = null;
   }
   const drPanel = document.getElementById("dealroom-panel");
   if (drPanel && !drPanel.classList.contains("hidden")) {
@@ -4579,6 +4592,7 @@ function wireEvents(): void {
   wireTelecomPanelEvents();
   wireRetailPanelEvents();
   wireUtilityPanelEvents();
+  wirePharmaPanelEvents();
   wireDealRoomPanelEvents();
   wireManualSnipDrag();
 }
@@ -4633,6 +4647,7 @@ function resetSensitivityAndRiskUi(): void {
   state.telecomReport = null;
   state.retailReport = null;
   state.utilityReport = null;
+  state.pharmaReport = null;
   state.dealRoomReport = null;
   lastSensWorkbookFileName = "";
   const sensPanel = document.getElementById("sensitivity-panel");
@@ -4972,6 +4987,25 @@ function resetSensitivityAndRiskUi(): void {
   if (utilGrid) clearChildren(utilGrid);
   const utilTbody = document.getElementById("utility-checks-tbody");
   if (utilTbody) clearChildren(utilTbody);
+  document.getElementById("pharma-panel")?.classList.add("hidden");
+  document.getElementById("open-pharma-btn")?.setAttribute("aria-expanded", "false");
+  const pharmaSummary = document.getElementById("pharma-summary");
+  if (pharmaSummary) pharmaSummary.textContent = "";
+  const pharmaExpBtn = document.getElementById("pharma-export-xlsx-btn") as HTMLButtonElement | null;
+  if (pharmaExpBtn) pharmaExpBtn.disabled = true;
+  const pharmaCopyBtn = document.getElementById("pharma-copy-md-btn") as HTMLButtonElement | null;
+  if (pharmaCopyTimer) {
+    clearTimeout(pharmaCopyTimer);
+    pharmaCopyTimer = null;
+  }
+  if (pharmaCopyBtn) {
+    pharmaCopyBtn.disabled = true;
+    pharmaCopyBtn.textContent = "Copy Pharma Memo";
+  }
+  const pharmaGrid = document.getElementById("pharma-summary-grid");
+  if (pharmaGrid) clearChildren(pharmaGrid);
+  const pharmaTbody = document.getElementById("pharma-checks-tbody");
+  if (pharmaTbody) clearChildren(pharmaTbody);
   document.getElementById("dealroom-panel")?.classList.add("hidden");
   document.getElementById("open-dealroom-btn")?.setAttribute("aria-expanded", "false");
   clearSensitivityOutputsDom();
@@ -15817,6 +15851,257 @@ function wireUtilityPanelEvents(): void {
       }, 2000);
     } catch {
       showErrorBanner("Clipboard write blocked by browser — download Utility .xlsx instead.");
+    }
+  });
+}
+
+// ── v6.9.0: Interactive Pharma, Biotech & MedTech R&D Pipeline, rNPV & GTN Drawer ──
+function recomputeAndRenderPharmaPanel(): void {
+  if (!state.pdfModel && !state.xlsxModel) {
+    state.pharmaReport = null;
+    const grid = document.getElementById("pharma-summary-grid");
+    const tbody = document.getElementById("pharma-checks-tbody");
+    const sum = document.getElementById("pharma-summary");
+    const expBtn = document.getElementById("pharma-export-xlsx-btn") as HTMLButtonElement | null;
+    const copyBtn = document.getElementById("pharma-copy-md-btn") as HTMLButtonElement | null;
+    if (grid) clearChildren(grid);
+    if (tbody) clearChildren(tbody);
+    if (expBtn) expBtn.disabled = true;
+    if (copyBtn) copyBtn.disabled = true;
+    if (sum) sum.textContent = "Upload a Pharma / Biotech GTN, Clinical Pipeline rNPV or Royalty workbook to run audit.";
+    return;
+  }
+  const matDollars = Number(state.materialityMicro) / Number(DECIMAL_SCALE);
+  const report = runPharmaPipelineAudit(
+    { pdfModel: state.pdfModel ?? undefined, xlsxModel: state.xlsxModel ?? undefined },
+    { materiality: matDollars > 0 ? matDollars : undefined },
+  );
+  state.pharmaReport = report;
+  renderPharmaPanel(report);
+}
+
+function renderPharmaPanel(report: PharmaAuditReport): void {
+  const summaryEl = document.getElementById("pharma-summary");
+  const gridEl = document.getElementById("pharma-summary-grid");
+  const tbody = document.getElementById("pharma-checks-tbody");
+  const expBtn = document.getElementById("pharma-export-xlsx-btn") as HTMLButtonElement | null;
+  const copyBtn = document.getElementById("pharma-copy-md-btn") as HTMLButtonElement | null;
+  const isEmpty = report.overallStatus === "INCOMPLETE";
+  if (expBtn) expBtn.disabled = isEmpty;
+  if (copyBtn) copyBtn.disabled = isEmpty;
+
+  if (summaryEl) {
+    summaryEl.textContent = `${report.currency} · ${report.overallStatus} · ${report.metrics.standardLabel} · ${report.passCount} Pass · ${report.warningCount} Warn · ${report.failCount} Fail`;
+  }
+
+  const fmtM = (v?: number, ccy?: string) => (v === undefined ? "—" : formatPharmaMoney(v, ccy ?? report.currency));
+  const fmtVal = (v: number | string, u: PharmaAuditReport["checks"][number]["unit"], ccy: string): string => {
+    if (typeof v === "string") return v;
+    if (u === "CURRENCY") return formatPharmaMoney(v, ccy);
+    if (u === "PERCENT") return `${(v * 100).toFixed(2)}%`;
+    if (u === "YEARS") return `${v.toFixed(2)} yrs`;
+    if (u === "MONTHS") return `${v.toFixed(1)} mos`;
+    if (u === "QUARTERS") return `${v.toFixed(2)} qtrs`;
+    return String(v);
+  };
+
+  if (gridEl) {
+    clearChildren(gridEl);
+    const m = report.metrics;
+    const cards: Array<{ name: string; status: string; badge: string; lines: string[] }> = [];
+    const evalErrs = report.checks.filter((c) => c.accountKey.endsWith("_ERR"));
+    const evalErrKeys = new Set(evalErrs.map((c) => c.accountKey));
+    if (evalErrs.length > 0) {
+      cards.push({
+        name: "Formula / Domain Errors",
+        status: "BREACH",
+        badge: "BREAK",
+        lines: [`${evalErrs.length} cell(s) failed evaluation or domain checks — dependent proofs halted.`],
+      });
+    }
+
+    // RT59-13: Domain cards MUST reflect *_ERR keys so errored GTN/Pipeline/Risk cells never show GREEN TIED!
+    const gtnErr = [
+      "GROSS_PRODUCT_SALES_ERR", "GTN_REBATES_ERR", "GTN_CHARGEBACKS_ERR", "GTN_DISCOUNTS_OTHER_ERR",
+      "TOTAL_GTN_DEDUCTIONS_ERR", "NET_PRODUCT_SALES_ERR", "GTN_DISCOUNT_RATE_ERR", "COLLAB_REVENUE_ERR",
+      "ROYALTY_REVENUE_ERR", "TOTAL_REVENUE_ERR", "PARTNER_NET_SALES_ERR", "ROYALTY_RATE_ERR",
+      "COGS_ERR", "GROSS_MARGIN_ERR",
+    ].some((k) => evalErrKeys.has(k));
+    const gtnChecks = report.checks.filter((c) =>
+      ["PHARMA_GTN_TOTAL_PROOF", "PHARMA_GTN_BRIDGE_PROOF", "PHARMA_GTN_RATE_PROOF", "PHARMA_TOTAL_REV_PROOF", "PHARMA_ROYALTY_PROOF", "PHARMA_GROSS_MARGIN_PROOF", "PHARMA_GTN_EROSION_WATCH"].includes(c.accountKey),
+    );
+    if (gtnChecks.length > 0 || gtnErr || m.latestNetProductSales !== undefined || m.latestGtnDiscountRatePct !== undefined) {
+      const hasFail = gtnErr || gtnChecks.some((c) => c.status === "FAIL");
+      const hasWarn = !hasFail && gtnChecks.some((c) => c.status === "WARNING");
+      cards.push({
+        name: "Gross-to-Net (GTN) & Commercial Sales",
+        status: hasFail ? "BREACH" : hasWarn ? "AMBIGUOUS_ROUNDING" : "PASS",
+        badge: hasFail ? "BREAK" : hasWarn ? "REVIEW" : "TIED",
+        lines: [
+          `Net Product Sales: ${fmtM(m.latestNetProductSales, m.latestNetProductSalesCurrency)} · Total Rev: ${fmtM(m.latestTotalRevenue, m.latestTotalRevenueCurrency)}`,
+          `GTN Discount Rate: ${m.latestGtnDiscountRatePct !== undefined ? `${(m.latestGtnDiscountRatePct * 100).toFixed(2)}%` : "—"}`,
+        ],
+      });
+    }
+
+    const pipeErr = [
+      "PHASE1_POS_ERR", "PHASE1_2_POS_ERR", "PHASE2_POS_ERR", "PHASE2_3_POS_ERR", "PHASE3_POS_ERR",
+      "APPROVAL_POS_ERR", "CUMULATIVE_POS_ERR", "UNADJ_PEAK_SALES_ERR", "RISK_ADJ_PEAK_SALES_ERR",
+      "UNRISKED_NPV_ERR", "RISK_ADJ_RD_COST_ERR", "PIPELINE_RNPV_ERR", "RD_EXPENSE_ERR", "RD_INTENSITY_ERR",
+    ].some((k) => evalErrKeys.has(k));
+    const pipeChecks = report.checks.filter((c) =>
+      ["PHARMA_CUMULATIVE_POS_PROOF", "PHARMA_RISK_ADJ_PEAK_PROOF", "PHARMA_RNPV_PROOF", "PHARMA_RD_INTENSITY_PROOF", "PHARMA_RD_INTENSITY_WATCH"].includes(c.accountKey),
+    );
+    if (pipeChecks.length > 0 || pipeErr || m.latestCumulativePosPct !== undefined || m.latestPipelineRnpv !== undefined) {
+      const hasFail = pipeErr || pipeChecks.some((c) => c.status === "FAIL");
+      const hasWarn = !hasFail && pipeChecks.some((c) => c.status === "WARNING");
+      cards.push({
+        name: "Clinical PoS (LOA), rNPV & R&D",
+        status: hasFail ? "BREACH" : hasWarn ? "AMBIGUOUS_ROUNDING" : "PASS",
+        badge: hasFail ? "BREAK" : hasWarn ? "REVIEW" : "TIED",
+        lines: [
+          `Cumulative PoS / rNPV: ${m.latestCumulativePosPct !== undefined ? `${(m.latestCumulativePosPct * 100).toFixed(2)}%` : "—"} / ${fmtM(m.latestPipelineRnpv, m.latestPipelineRnpvCurrency)}`,
+          `R&D Intensity: ${m.latestRdIntensityPct !== undefined ? `${(m.latestRdIntensityPct * 100).toFixed(2)}%` : "—"}`,
+        ],
+      });
+    }
+
+    const riskErr = [
+      "LOE_REVENUE_ERR", "PATENT_CLIFF_EXPOSURE_ERR", "CASH_EQUIV_ERR", "MARKETABLE_SEC_ERR",
+      "TOTAL_CASH_LIQUIDITY_ERR", "OPERATING_CASH_BURN_ERR", "CASH_RUNWAY_ERR",
+    ].some((k) => evalErrKeys.has(k));
+    const riskChecks = report.checks.filter((c) =>
+      ["PHARMA_PATENT_CLIFF_PROOF", "PHARMA_LIQUIDITY_SUM_PROOF", "PHARMA_CASH_RUNWAY_PROOF", "PHARMA_PATENT_CLIFF_WATCH", "PHARMA_RUNWAY_WATCH"].includes(c.accountKey),
+    );
+    if (riskChecks.length > 0 || riskErr || m.latestPatentCliffExposurePct !== undefined || m.latestCashRunwayYears !== undefined) {
+      const hasFail = riskErr || riskChecks.some((c) => c.status === "FAIL");
+      const hasWarn = !hasFail && riskChecks.some((c) => c.status === "WARNING");
+      cards.push({
+        name: "Patent Cliff (LOE) & Cash Runway",
+        status: hasFail ? "BREACH" : hasWarn ? "AMBIGUOUS_ROUNDING" : "PASS",
+        badge: hasFail ? "BREAK" : hasWarn ? "REVIEW" : "TIED",
+        lines: [
+          `Patent Cliff / LOE: ${m.latestPatentCliffExposurePct !== undefined ? `${(m.latestPatentCliffExposurePct * 100).toFixed(2)}%` : "—"}`,
+          `Cash Runway: ${m.latestCashRunwayYears !== undefined ? `${m.latestCashRunwayYears.toFixed(2)} yrs (${(m.latestCashRunwayYears * 12).toFixed(1)} mos)` : "—"}`,
+        ],
+      });
+    }
+
+    if (cards.length === 0) {
+      const emptyCard = el("div", "covenant-card");
+      emptyCard.appendChild(el("div", "covenant-title", "No Pharma / Biotech Pipeline or GTN Schedule Detected"));
+      emptyCard.appendChild(
+        el(
+          "div",
+          "covenant-detail",
+          "Upload a workbook with Gross-to-Net (GTN) Revenue Bridge, Clinical Phase PoS / rNPV, Royalty Revenue, Patent Cliff (LOE), or Clinical Cash Runway.",
+        ),
+      );
+      gridEl.appendChild(emptyCard);
+    } else {
+      for (const card of cards) {
+        const div = el("div", `covenant-card covenant-${card.status}`);
+        const head = el("div", "covenant-head");
+        head.appendChild(el("span", "covenant-title", card.name));
+        head.appendChild(el("span", `covenant-badge covenant-badge-${card.status}`, card.badge));
+        div.appendChild(head);
+        for (const ln of card.lines) div.appendChild(el("div", "covenant-detail mono-sm", ln));
+        gridEl.appendChild(div);
+      }
+    }
+  }
+
+  if (tbody) {
+    clearChildren(tbody);
+    for (const c of report.checks) {
+      const tr = document.createElement("tr");
+      tr.appendChild(el("td", "mono-sm", c.id));
+      const titleTd = document.createElement("td");
+      titleTd.appendChild(el("div", "finding-title", c.label));
+      titleTd.appendChild(el("div", "finding-sub", c.detail));
+      tr.appendChild(titleTd);
+      tr.appendChild(el("td", "mono-sm", fmtVal(c.expected, c.unit, c.currency)));
+      tr.appendChild(el("td", "mono-sm", fmtVal(c.actual, c.unit, c.currency)));
+      const refsTd = el("td", "mono-sm");
+      if (c.refs.length === 0) {
+        refsTd.textContent = "—";
+      } else {
+        for (const ref of c.refs) {
+          const btn = el("button", "cell-jump-btn mono-sm", `${ref.sheet}!${ref.address}`);
+          btn.type = "button";
+          btn.addEventListener("click", () => {
+            jumpToWorkbookCell(ref.sheet, ref.address);
+          });
+          refsTd.appendChild(btn);
+        }
+      }
+      tr.appendChild(refsTd);
+      const pillTd = document.createElement("td");
+      const sevCls =
+        c.status === "FAIL" ? "sev-pill sev-pill-RED" : c.status === "WARNING" ? "sev-pill sev-pill-AMBER" : "sev-pill sev-pill-GREEN";
+      pillTd.appendChild(el("span", sevCls, c.status));
+      tr.appendChild(pillTd);
+      tbody.appendChild(tr);
+    }
+  }
+}
+
+let pharmaCopyTimer: ReturnType<typeof setTimeout> | null = null;
+
+function wirePharmaPanelEvents(): void {
+  const openBtn = document.getElementById("open-pharma-btn");
+  const closeBtn = document.getElementById("close-pharma-btn");
+  const panel = document.getElementById("pharma-panel");
+  const exportXlsxBtn = document.getElementById("pharma-export-xlsx-btn");
+  const copyMdBtn = document.getElementById("pharma-copy-md-btn");
+
+  openBtn?.addEventListener("click", () => {
+    if (!panel || (!state.pdfModel && !state.xlsxModel)) return;
+    if (!panel.classList.contains("hidden")) {
+      panel.classList.add("hidden");
+      openBtn.setAttribute("aria-expanded", "false");
+      return;
+    }
+    panel.classList.remove("hidden");
+    openBtn.setAttribute("aria-expanded", "true");
+    recomputeAndRenderPharmaPanel();
+    panel.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  });
+  closeBtn?.addEventListener("click", () => {
+    panel?.classList.add("hidden");
+    openBtn?.setAttribute("aria-expanded", "false");
+  });
+  exportXlsxBtn?.addEventListener("click", () => {
+    if (!state.pharmaReport) recomputeAndRenderPharmaPanel();
+    if (!state.pharmaReport || state.pharmaReport.overallStatus === "INCOMPLETE") return;
+    try {
+      const bytes = exportPharmaPipelineAuditXlsx(state.pharmaReport, state.engagement);
+      const base = state.pharmaReport.sourceName.replace(/[^A-Za-z0-9._-]+/g, "_").slice(0, 48);
+      triggerDownload(
+        bytes,
+        `Crossfoot_Pharma_Pipeline_${base}.xlsx`,
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      );
+    } catch (err) {
+      showErrorBanner(`Pharma .xlsx export failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  });
+  copyMdBtn?.addEventListener("click", async () => {
+    if (!state.pharmaReport) recomputeAndRenderPharmaPanel();
+    if (!state.pharmaReport || state.pharmaReport.overallStatus === "INCOMPLETE") return;
+    const md = buildPharmaPipelineAuditMemoMarkdown(state.pharmaReport, state.engagement)
+      .replace(/\r\n?/g, "\n")
+      .replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, "?");
+    try {
+      await navigator.clipboard.writeText(md);
+      copyMdBtn.textContent = "Copied Memo ✓";
+      if (pharmaCopyTimer) clearTimeout(pharmaCopyTimer);
+      pharmaCopyTimer = setTimeout(() => {
+        copyMdBtn.textContent = "Copy Pharma Memo";
+        pharmaCopyTimer = null;
+      }, 2000);
+    } catch {
+      showErrorBanner("Clipboard write blocked by browser — download Pharma .xlsx instead.");
     }
   });
 }

@@ -1062,6 +1062,7 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     "LEGACY.EXP", "LEGACY.SQRT", "LEGACY.ABS", "LEGACY.SIGN", "LEGACY.INT", "LEGACY.TRUNC", "LEGACY.FACT",
     "LEGACY.SIN", "LEGACY.COS", "LEGACY.TAN", "LEGACY.ASIN", "LEGACY.ACOS", "LEGACY.ATAN", "LEGACY.SINH", "LEGACY.COSH", "LEGACY.TANH",
     "LEGACY.ASINH", "LEGACY.ACOSH", "LEGACY.ATANH", "LEGACY.DEGREES", "LEGACY.RADIANS", "LEGACY.EVEN", "LEGACY.ODD",
+    "LEGACY.SEC", "LEGACY.CSC", "LEGACY.COT", "LEGACY.SECH", "LEGACY.CSCH", "LEGACY.COTH", "LEGACY.ACOT", "LEGACY.ACOTH", "LEGACY.ARABIC", "LEGACY.ROMAN",
   ]);
   // RT36-04 + RT37-15 + RT42-14 + v5.4.0: Full multi-arg elementwise broadcast inside ARRAYFORMULA!
   const ELEMENTWISE_MULTIARG_FNS = new Set([
@@ -1093,6 +1094,7 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     "LEGACY.TRUNC", "LEGACY.ROUND", "LEGACY.ROUNDUP", "LEGACY.ROUNDDOWN",
     "ATAN2", "LEGACY.ATAN2",
     "CEILING", "LEGACY.CEILING", "FLOOR", "LEGACY.FLOOR",
+    "ROMAN", "LEGACY.ROMAN",
   ]);
   if (
     ctx._arrayContext &&
@@ -7995,11 +7997,13 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       return { status: "OK", value: 0 };
     }
     case "ARABIC":
-    case "ARABIC_ADD": {
+    case "ARABIC_ADD":
+    case "LEGACY.ARABIC": {
       if (args.length !== 1) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (fn === "LEGACY.ARABIC" && args[0]!.kind === "empty_arg") return { status: "ERROR", errorCode: "#VALUE!" };
       const r0 = evaluateAst(args[0]!, ctx);
       if (r0.status !== "OK") return r0;
-      if (fn === "ARABIC_ADD" && typeof r0.value === "boolean") return { status: "ERROR", errorCode: "#VALUE!" };
+      if ((fn === "ARABIC_ADD" || fn === "LEGACY.ARABIC") && typeof r0.value === "boolean") return { status: "ERROR", errorCode: "#VALUE!" };
       if (typeof r0.value === "boolean") return { status: "ERROR", errorCode: "#VALUE!" };
       const rawStr = toExcelText(r0.value);
       if (rawStr.length > 255) return { status: "ERROR", errorCode: "#VALUE!" };
@@ -8137,11 +8141,15 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       return { status: "OK", value: places !== null ? out.padStart(places, "0") : out };
     }
     case "ROMAN":
-    case "ROMAN_ADD": {
+    case "ROMAN_ADD":
+    case "LEGACY.ROMAN": {
       if (args.length < 1 || args.length > 2) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (fn === "LEGACY.ROMAN" && (args[0]!.kind === "empty_arg" || (args[1] && args[1].kind === "empty_arg"))) {
+        return { status: "ERROR", errorCode: "#VALUE!" };
+      }
       const r0 = evaluateAst(args[0]!, ctx);
       if (r0.status !== "OK") return r0;
-      if (fn === "ROMAN_ADD" && typeof r0.value === "boolean") return { status: "ERROR", errorCode: "#VALUE!" };
+      if ((fn === "ROMAN_ADD" || fn === "LEGACY.ROMAN") && typeof r0.value === "boolean") return { status: "ERROR", errorCode: "#VALUE!" };
       const rawN = toArithNum(r0.value);
       if (Number.isNaN(rawN)) return { status: "ERROR", errorCode: "#VALUE!" };
       const n = Math.trunc(rawN);
@@ -8436,28 +8444,37 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     // --- v2.9.0: LANDMARK +22 Institutional Excel Functions (286 -> 308 — SMASHED 300+!!), hardened through RT19 ---
     case "CSC":
     case "CSC_ADD":
+    case "LEGACY.CSC":
     case "SEC":
     case "SEC_ADD":
+    case "LEGACY.SEC":
     case "COT":
     case "COT_ADD":
+    case "LEGACY.COT":
     case "ACOT":
     case "ACOT_ADD":
+    case "LEGACY.ACOT":
     case "CSCH":
     case "CSCH_ADD":
+    case "LEGACY.CSCH":
     case "SECH":
     case "SECH_ADD":
+    case "LEGACY.SECH":
     case "COTH":
     case "COTH_ADD":
+    case "LEGACY.COTH":
     case "ACOTH":
-    case "ACOTH_ADD": {
+    case "ACOTH_ADD":
+    case "LEGACY.ACOTH": {
       if (args.length !== 1) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (fn.startsWith("LEGACY.") && args[0]!.kind === "empty_arg") return { status: "ERROR", errorCode: "#VALUE!" };
       const r0 = evaluateAst(args[0]!, ctx);
       if (r0.status !== "OK") return r0;
-      if (fn.endsWith("_ADD") && typeof r0.value === "boolean") return { status: "ERROR", errorCode: "#VALUE!" };
+      if ((fn.endsWith("_ADD") || fn.startsWith("LEGACY.")) && typeof r0.value === "boolean") return { status: "ERROR", errorCode: "#VALUE!" };
       const x = toArithNum(r0.value);
       if (Number.isNaN(x)) return { status: "ERROR", errorCode: "#VALUE!" };
       if (!Number.isFinite(x)) return { status: "ERROR", errorCode: "#NUM!" };
-      const baseFn = fn.endsWith("_ADD") ? fn.slice(0, -4) : fn;
+      const baseFn = fn.endsWith("_ADD") ? fn.slice(0, -4) : fn.startsWith("LEGACY.") ? fn.slice(7) : fn;
       if (baseFn === "CSC" || baseFn === "SEC" || baseFn === "COT") {
         if (Math.abs(x) >= 134_217_728) return { status: "ERROR", errorCode: "#NUM!" }; // 2^27 Excel limit
         // RT19-16: Only exact zero denominator (`x===0` / `s===0` / `c===0`) is `#DIV/0!`, preserving `CSC(1e-16) = 1e16`!
@@ -8506,7 +8523,8 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       }
       // ACOTH: domain |x| > 1; cancellation-free `0.5 * log1p(2/(x-1))`
       if (Math.abs(x) <= 1) return { status: "ERROR", errorCode: "#NUM!" };
-      const val = x > 0 ? 0.5 * Math.log1p(2 / (x - 1)) : -0.5 * Math.log1p(2 / (-x - 1));
+      const rawVal = x > 0 ? 0.5 * Math.log1p(2 / (x - 1)) : -0.5 * Math.log1p(2 / (-x - 1));
+      const val = rawVal === 0 ? 0 : rawVal;
       return Number.isFinite(val) ? { status: "OK", value: val } : { status: "ERROR", errorCode: "#NUM!" };
     }
     case "TTEST":
