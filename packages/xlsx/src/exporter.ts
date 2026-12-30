@@ -40,6 +40,7 @@ import {
   formatEduUnitMoney,
   formatCloudMoney,
   formatCloudUnitMoney,
+  formatLendMoney,
   type BinderAuditReport,
   type CovenantComplianceReport,
   type CrossfootReport,
@@ -99,6 +100,7 @@ import {
   type WasteAuditReport,
   type EduAuditReport,
   type CloudAuditReport,
+  type LendAuditReport,
   type SaasCohortAuditReport,
   type EngagementMetadata,
   type ForensicAuditReport,
@@ -9542,5 +9544,146 @@ export function exportCloudCyberAiAuditXlsx(
   return buildCleanXlsxBytes([
     { name: "_Crossfoot_Cloud_Audit", rows: auditRows },
     { name: "_Crossfoot_Cloud_Sched", rows: schedRows },
+  ]);
+}
+
+/**
+ * HISTORIC v8.7.0 (1,000 CANONICAL FUNCTIONS!): Export Institutional Consumer Lending, BNPL & Credit Card Issuer Audit Workbook!
+ * Two-tab binary .xlsx with live `=COUNTIF` audit summary + 30-column institutional schedule + formula-injection neutralization.
+ */
+export function exportConsumerLendingAuditXlsx(
+  report: LendAuditReport,
+  engagement?: EngagementMetadata,
+): Uint8Array {
+  const clip = (s: string) => s.replace(/[\x00-\x08\x0b-\x0c\x0e-\x1f\x7f-\x9f]/g, " ").slice(0, 32000);
+  const safeText = (s: string) => {
+    const c = clip(s);
+    return /^[=+\-@\t\r\n]/.test(c) || /^[=+\-@]/.test(c.trimStart()) ? `'${c}` : c;
+  };
+  const fmtVal = (v: number | string, u: LendAuditReport["checks"][number]["unit"], ccy: string): string => {
+    if (typeof v === "string") return safeText(v);
+    if (u === "PERCENT") return `${(v * 100).toFixed(2)}%`;
+    if (u === "MULTIPLE") return `${v.toFixed(2)}x`;
+    return formatLendMoney(v, ccy);
+  };
+
+  const checkRows: SimpleSheetInput["rows"] = report.checks.map((c) => [
+    c.id,
+    c.accountKey,
+    safeText(c.period ?? "—"),
+    safeText(c.label),
+    safeText(fmtVal(c.expected, c.unit, c.currency)),
+    safeText(fmtVal(c.actual, c.unit, c.currency)),
+    c.status,
+    safeText(c.refs.map((r) => `${r.sheet}!${r.address}`).join(", ") || "—"),
+    safeText(c.detail),
+  ]);
+
+  const metaRows: SimpleSheetInput["rows"] = [
+    ["Crossfoot Consumer Lending, BNPL & Credit Card Issuer Audit Report", `v${CROSSFOOT_VERSION}`],
+    ["Issuer / Client", safeText(engagement?.clientName ?? report.sourceName)],
+    ...(engagement?.engagementPeriod ? [["Engagement Period", safeText(engagement.engagementPeriod)]] : []),
+    ...(engagement?.preparedBy ? [["Prepared By", safeText(engagement.preparedBy)]] : []),
+    ...(engagement?.reviewer ? [["Reviewer", safeText(engagement.reviewer)]] : []),
+    ["Standard", report.metrics.standardLabel],
+    ["Overall Status", report.overallStatus],
+    ["Currency", safeText(report.currency)],
+  ];
+  const firstCheckRow = metaRows.length + 6;
+  const lastCheckRow = Math.max(firstCheckRow, firstCheckRow + checkRows.length - 1);
+
+  const auditRows: SimpleSheetInput["rows"] = [
+    ...metaRows,
+    ["Pass Checks", { formula: `=COUNTIF(G${firstCheckRow}:G${lastCheckRow},"PASS")`, value: report.passCount }],
+    ["Warning Checks", { formula: `=COUNTIF(G${firstCheckRow}:G${lastCheckRow},"WARNING")`, value: report.warningCount }],
+    ["Fail Checks", { formula: `=COUNTIF(G${firstCheckRow}:G${lastCheckRow},"FAIL")`, value: report.failCount }],
+    [],
+    ["ID", "AccountKey", "Period", "Check", "Expected", "Actual", "Status", "Cells", "Detail"],
+    ...checkRows,
+    ...(report.warnings.length > 0 ? [[], ["Warnings"], ...report.warnings.map((w) => [safeText(w)])] : []),
+  ];
+
+  const numCell = (v: number | undefined, ccy: string): SimpleCellInput | string =>
+    v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: ccy === "JPY" || ccy === "KRW" ? 8 : 5 } : "—";
+  const neutralDecCell = (v: number | undefined): SimpleCellInput | string =>
+    v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: 5 } : "—";
+  const intCell = (v: number | undefined): SimpleCellInput | string =>
+    v !== undefined && Number.isFinite(v) ? { value: Math.round(v), styleIdx: 8 } : "—";
+  const pctCell = (v: number | undefined): SimpleCellInput | string =>
+    v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: 4 } : "—";
+
+  const schedRows: SimpleSheetInput["rows"] = [
+    ["Crossfoot Consumer Lending, BNPL & Credit Card Issuer Schedule", `v${CROSSFOOT_VERSION}`],
+    ["Source", safeText(report.sourceName)],
+    [],
+    [
+      "Sheet",
+      "Period",
+      "Currency",
+      "Months",
+      "Loan Originations",
+      "MDR / Fee %",
+      "Origination Rev",
+      "Beg Loans",
+      "Repayments",
+      "End Loans",
+      "Avg Loans",
+      "Interest & Fee Inc",
+      "Portfolio Yield %",
+      "Interest Expense",
+      "Funding Base",
+      "Cost of Funds %",
+      "Gross Charge-Offs",
+      "Recoveries",
+      "Net Charge-Offs",
+      "NCO Rate %",
+      "30+ DPD Loans",
+      "30+ DPD %",
+      "CECL Allowance",
+      "CECL Coverage %",
+      "Reserve / NCO (x)",
+      "Risk-Adj Margin %",
+      "Total Net Revenue",
+      "Non-Interest OpEx",
+      "Efficiency Ratio %",
+      "Money Tol",
+    ],
+    ...report.schedule.map((s) => [
+      safeText(s.sheet),
+      safeText(s.period),
+      safeText(s.currency),
+      intCell(s.monthsInPeriod),
+      numCell(s.originations, s.originationsCcy ?? s.currency),
+      pctCell(s.mdrFeePct),
+      numCell(s.originationRev, s.originationRevCcy ?? s.currency),
+      numCell(s.begLoans, s.begLoansCcy ?? s.currency),
+      numCell(s.repayments, s.repaymentsCcy ?? s.currency),
+      numCell(s.endLoans, s.endLoansCcy ?? s.currency),
+      numCell(s.avgLoans, s.avgLoansCcy ?? s.currency),
+      numCell(s.interestFeeIncome, s.interestFeeIncomeCcy ?? s.currency),
+      pctCell(s.portfolioYieldPct),
+      numCell(s.interestExpense, s.interestExpenseCcy ?? s.currency),
+      numCell(s.fundingBase, s.fundingBaseCcy ?? s.currency),
+      pctCell(s.costOfFundsPct),
+      numCell(s.grossChargeOffs, s.grossChargeOffsCcy ?? s.currency),
+      numCell(s.recoveries, s.recoveriesCcy ?? s.currency),
+      numCell(s.netChargeOffs, s.netChargeOffsCcy ?? s.currency),
+      pctCell(s.ncoRatePct),
+      numCell(s.delinq30Loans, s.delinq30LoansCcy ?? s.currency),
+      pctCell(s.delinq30Pct),
+      numCell(s.ceclAllowance, s.ceclAllowanceCcy ?? s.currency),
+      pctCell(s.ceclCoveragePct),
+      neutralDecCell(s.reserveToNco),
+      pctCell(s.riskAdjMarginPct),
+      numCell(s.totalNetRev, s.totalNetRevCcy ?? s.currency),
+      numCell(s.nonIntOpex, s.nonIntOpexCcy ?? s.currency),
+      pctCell(s.efficiencyRatioPct),
+      neutralDecCell(s.moneyTol),
+    ]),
+  ];
+
+  return buildCleanXlsxBytes([
+    { name: "_Crossfoot_Lend_Audit", rows: auditRows },
+    { name: "_Crossfoot_Lend_Sched", rows: schedRows },
   ]);
 }

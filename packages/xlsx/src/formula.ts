@@ -1077,6 +1077,7 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     "VALUE", "CODE", "LEGACY.UPPER", "LEGACY.LOWER", "LEGACY.PROPER", "LEGACY.VALUE", "LEGACY.CLEAN", "LEGACY.CODE",
     "CHAR", "T", "N", "TYPE", "ISBLANK", "ISERR", "ISERROR", "ISLOGICAL", "ISNA", "ISNONTEXT",
     "LEGACY.CHAR", "LEGACY.T", "LEGACY.N", "LEGACY.TYPE", "LEGACY.ISBLANK", "LEGACY.ISERR", "LEGACY.ISERROR", "LEGACY.ISLOGICAL", "LEGACY.ISNA", "LEGACY.ISNONTEXT",
+    "ISNUMBER", "ISTEXT", "NOT", "LEGACY.ISNUMBER", "LEGACY.ISTEXT", "LEGACY.NOT",
   ]);
   // RT36-04 + RT37-15 + RT42-14 + v5.4.0: Full multi-arg elementwise broadcast inside ARRAYFORMULA!
   const ELEMENTWISE_MULTIARG_FNS = new Set([
@@ -1466,15 +1467,26 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       const out = sign * Number(`${roundedInt.toString()}e${-digits}`);
       return Number.isFinite(out) ? { status: "OK", value: out === 0 ? 0 : out } : { status: "ERROR", errorCode: "#NUM!" };
     }
-    case "IF": {
-      if (args.length < 2) return { status: "ERROR", errorCode: "#VALUE!" };
+    case "IF":
+    case "LEGACY.IF": {
+      if (args.length < 2 || args.length > 3) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (fn === "LEGACY.IF" && args[0]!.kind === "empty_arg") return { status: "ERROR", errorCode: "#VALUE!" };
+      // RT77-06: Strict Excel boolean/numeric condition check (reject non-numeric text like "FALSE"/"hello" with #VALUE! instead of `NaN !== 0` truthy!)
+      const parseIfCond = (cv: EvalScalar): boolean | null => {
+        if (typeof cv === "boolean") return cv;
+        if (cv === null || cv === undefined) return false;
+        if (typeof cv === "number") return Number.isFinite(cv) ? cv !== 0 : null;
+        return null;
+      };
+      // RT77-19: Excel empty_arg in IF value branches evaluates to 0 (`=IF(FALSE,1,) -> 0`, `=IF(TRUE,,5) -> 0`)!
+      const evalIfBranch = (arg: ExprNode): EvalResult => (arg.kind === "empty_arg" ? { status: "OK", value: 0 } : evaluateAst(arg, ctx));
       const cond = evaluateAst(args[0]!, ctx);
       if (cond.status !== "OK") return cond;
       // RT32-01: Support array-broadcasting `IF(condMatrix, trueVal, falseVal)` inside ARRAYFORMULA / dynamic arrays!
       if (cond.matrix) {
-        const tRes = evaluateAst(args[1]!, ctx);
+        const tRes = evalIfBranch(args[1]!);
         if (tRes.status === "UNSUPPORTED") return tRes;
-        const fRes: EvalResult = args[2] ? evaluateAst(args[2]!, ctx) : { status: "OK", value: false };
+        const fRes: EvalResult = args[2] ? evalIfBranch(args[2]!) : { status: "OK", value: false };
         if (fRes.status === "UNSUPPORTED") return fRes;
         const mC = cond.matrix;
         const mT = tRes.status === "OK" ? (tRes.matrix ?? [[tRes.value ?? null]]) : [[null]];
@@ -1502,7 +1514,12 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
               continue;
             }
             const cv = mC[cr]![cc] ?? null;
-            const truthy = typeof cv === "boolean" ? cv : toArithNum(cv) !== 0;
+            const truthy = parseIfCond(cv);
+            if (truthy === null) {
+              matrixErrors[`${r},${c}`] = "#VALUE!";
+              row.push(null);
+              continue;
+            }
             if (truthy) {
               if (tRes.status === "ERROR") {
                 matrixErrors[`${r},${c}`] = tRes.errorCode ?? "#VALUE!";
@@ -1538,16 +1555,59 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
         if (nR === 1 && nC === 1 && matrixErrors["0,0"]) return { status: "ERROR", errorCode: matrixErrors["0,0"]! };
         return { status: "OK", value: out[0]![0]!, matrix: out, matrixErrors: Object.keys(matrixErrors).length ? matrixErrors : undefined };
       }
-      const truthy = typeof cond.value === "boolean" ? cond.value : toArithNum(cond.value) !== 0;
-      if (truthy) return evaluateAst(args[1]!, ctx);
-      return args[2] ? evaluateAst(args[2]!, ctx) : { status: "OK", value: false };
+      const truthy = parseIfCond(cond.value ?? null);
+      if (truthy === null) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (truthy) return evalIfBranch(args[1]!);
+      return args[2] ? evalIfBranch(args[2]!) : { status: "OK", value: false };
     }
-    case "IFERROR": {
-      if (args.length < 2) return { status: "ERROR", errorCode: "#VALUE!" };
+    case "IFERROR":
+    case "LEGACY.IFERROR": {
+      if (args.length !== 2) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (fn === "LEGACY.IFERROR" && (args[0]!.kind === "empty_arg" || args[1]!.kind === "empty_arg")) return { status: "ERROR", errorCode: "#VALUE!" };
       const res = evaluateAst(args[0]!, ctx);
       // RT7-02: Never swallow circular reference errors inside IFERROR (Excel cannot catch circular refs!)
       if (res.status === "ERROR" && !res.reason?.startsWith("Circular reference")) {
-        return evaluateAst(args[1]!, ctx);
+        return args[1]!.kind === "empty_arg" ? { status: "OK", value: 0 } : evaluateAst(args[1]!, ctx);
+      }
+      // RT77-07: Elementwise matrix/array broadcast for IFERROR / LEGACY.IFERROR!
+      if (res.status === "OK" && res.matrix && res.matrixErrors && Object.keys(res.matrixErrors).length > 0) {
+        const fb = args[1]!.kind === "empty_arg" ? ({ status: "OK", value: 0 } as EvalResult) : evaluateAst(args[1]!, ctx);
+        if (fb.status === "UNSUPPORTED") return fb;
+        const mA = res.matrix;
+        const mB = fb.status === "OK" ? (fb.matrix ?? [[fb.value ?? null]]) : [[null]];
+        const rA = mA.length, cA = mA[0]?.length ?? 1;
+        const rB = mB.length, cB = mB[0]?.length ?? 1;
+        const nR = Math.max(rA, rB), nC = Math.max(cA, cB);
+        if (nR * nC > MAX_RANGE_CELLS) return { status: "UNSUPPORTED", reason: "IFERROR array exceeds safety cell cap." };
+        const out: EvalScalar[][] = [];
+        const matrixErrors: Record<string, string> = {};
+        for (let r = 0; r < nR; r++) {
+          const row: EvalScalar[] = [];
+          for (let c = 0; c < nC; c++) {
+            const ar = rA === 1 ? 0 : r, ac = cA === 1 ? 0 : c;
+            const errA = ar < rA && ac < cA ? res.matrixErrors[`${ar},${ac}`] : "#N/A";
+            if (errA) {
+              if (fb.status === "ERROR") {
+                matrixErrors[`${r},${c}`] = fb.errorCode ?? "#VALUE!";
+                row.push(null);
+              } else {
+                const br = rB === 1 ? 0 : r, bc = cB === 1 ? 0 : c;
+                if (br >= rB || bc >= cB) {
+                  matrixErrors[`${r},${c}`] = "#N/A";
+                  row.push(null);
+                } else if (fb.matrixErrors?.[`${br},${bc}`]) {
+                  matrixErrors[`${r},${c}`] = fb.matrixErrors[`${br},${bc}`]!;
+                  row.push(null);
+                } else row.push(mB[br]![bc] ?? null);
+              }
+            } else {
+              row.push(mA[ar]![ac] ?? null);
+            }
+          }
+          out.push(row);
+        }
+        if (nR === 1 && nC === 1 && matrixErrors["0,0"]) return { status: "ERROR", errorCode: matrixErrors["0,0"]! };
+        return { status: "OK", value: out[0]![0]!, matrix: out, matrixErrors: Object.keys(matrixErrors).length ? matrixErrors : undefined };
       }
       return res;
     }
@@ -1560,9 +1620,29 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       return { status: "ERROR", errorCode: "#N/A" };
     }
     case "AND":
-    case "OR": {
+    case "LEGACY.AND":
+    case "OR":
+    case "LEGACY.OR": {
+      if (args.length < 1) return { status: "ERROR", errorCode: "#VALUE!" };
+      if ((fn === "LEGACY.AND" || fn === "LEGACY.OR") && args.some((a) => a.kind === "empty_arg")) return { status: "ERROR", errorCode: "#VALUE!" };
+      const isLegacy = fn === "LEGACY.AND" || fn === "LEGACY.OR";
       const bools: boolean[] = [];
       for (const a of args) {
+        if (isLegacy && a.kind !== "range" && a.kind !== "ref") {
+          // RT77-15: Direct scalar string literals in LEGACY.AND/OR coerce "TRUE"/"FALSE" and reject arbitrary text/"" with #VALUE! (matching Excel/LEGACY.XOR)!
+          const r = evaluateAst(a, ctx);
+          if (r.status !== "OK") return r;
+          if (typeof r.value === "boolean") bools.push(r.value);
+          else if (r.value === null) bools.push(false);
+          else if (typeof r.value === "string" && /^(?:true|false)$/i.test(r.value.trim())) {
+            bools.push(r.value.trim().toLowerCase() === "true");
+          } else {
+            const n = toArithNum(r.value);
+            if (Number.isNaN(n)) return { status: "ERROR", errorCode: "#VALUE!" };
+            bools.push(n !== 0);
+          }
+          continue;
+        }
         const r = collectRangeCells(a, ctx);
         if (r.status !== "OK") return r;
         for (const v of r.values) {
@@ -1571,7 +1651,7 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
         }
       }
       if (bools.length === 0) return { status: "ERROR", errorCode: "#VALUE!" };
-      return { status: "OK", value: fn === "AND" ? bools.every(Boolean) : bools.some(Boolean) };
+      return { status: "OK", value: fn === "AND" || fn === "LEGACY.AND" ? bools.every(Boolean) : bools.some(Boolean) };
     }
     case "SUBTOTAL": {
       if (args.length < 2) return { status: "ERROR", errorCode: "#VALUE!" };
@@ -4163,11 +4243,56 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       const trunc = Math.trunc(scaled + 4 * Number.EPSILON * Math.max(1, scaled)) / factor;
       return Number.isFinite(trunc) ? { status: "OK", value: trunc } : { status: "ERROR", errorCode: "#NUM!" };
     }
-    case "IFNA": {
-      if (args.length < 2) return { status: "ERROR", errorCode: "#VALUE!" };
+    case "IFNA":
+    case "LEGACY.IFNA": {
+      if (args.length !== 2) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (fn === "LEGACY.IFNA" && (args[0]!.kind === "empty_arg" || args[1]!.kind === "empty_arg")) return { status: "ERROR", errorCode: "#VALUE!" };
       const v = evaluateAst(args[0]!, ctx);
-      if (v.status === "ERROR" && v.errorCode === "#N/A") {
-        return evaluateAst(args[1]!, ctx);
+      if (v.status === "ERROR" && v.errorCode === "#N/A" && !v.reason?.startsWith("Circular reference")) {
+        return args[1]!.kind === "empty_arg" ? { status: "OK", value: 0 } : evaluateAst(args[1]!, ctx);
+      }
+      // RT77-07: Elementwise matrix/array broadcast for IFNA / LEGACY.IFNA!
+      if (v.status === "OK" && v.matrix && v.matrixErrors && Object.values(v.matrixErrors).some((e) => e === "#N/A")) {
+        const fb = args[1]!.kind === "empty_arg" ? ({ status: "OK", value: 0 } as EvalResult) : evaluateAst(args[1]!, ctx);
+        if (fb.status === "UNSUPPORTED") return fb;
+        const mA = v.matrix;
+        const mB = fb.status === "OK" ? (fb.matrix ?? [[fb.value ?? null]]) : [[null]];
+        const rA = mA.length, cA = mA[0]?.length ?? 1;
+        const rB = mB.length, cB = mB[0]?.length ?? 1;
+        const nR = Math.max(rA, rB), nC = Math.max(cA, cB);
+        if (nR * nC > MAX_RANGE_CELLS) return { status: "UNSUPPORTED", reason: "IFNA array exceeds safety cell cap." };
+        const out: EvalScalar[][] = [];
+        const matrixErrors: Record<string, string> = {};
+        for (let r = 0; r < nR; r++) {
+          const row: EvalScalar[] = [];
+          for (let c = 0; c < nC; c++) {
+            const ar = rA === 1 ? 0 : r, ac = cA === 1 ? 0 : c;
+            const errA = ar < rA && ac < cA ? v.matrixErrors[`${ar},${ac}`] : "#N/A";
+            if (errA === "#N/A") {
+              if (fb.status === "ERROR") {
+                matrixErrors[`${r},${c}`] = fb.errorCode ?? "#VALUE!";
+                row.push(null);
+              } else {
+                const br = rB === 1 ? 0 : r, bc = cB === 1 ? 0 : c;
+                if (br >= rB || bc >= cB) {
+                  matrixErrors[`${r},${c}`] = "#N/A";
+                  row.push(null);
+                } else if (fb.matrixErrors?.[`${br},${bc}`]) {
+                  matrixErrors[`${r},${c}`] = fb.matrixErrors[`${br},${bc}`]!;
+                  row.push(null);
+                } else row.push(mB[br]![bc] ?? null);
+              }
+            } else if (errA) {
+              matrixErrors[`${r},${c}`] = errA;
+              row.push(null);
+            } else {
+              row.push(mA[ar]![ac] ?? null);
+            }
+          }
+          out.push(row);
+        }
+        if (nR === 1 && nC === 1 && matrixErrors["0,0"]) return { status: "ERROR", errorCode: matrixErrors["0,0"]! };
+        return { status: "OK", value: out[0]![0]!, matrix: out, matrixErrors: Object.keys(matrixErrors).length ? matrixErrors : undefined };
       }
       return v;
     }
@@ -5013,9 +5138,11 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     case "NA": {
       return { status: "ERROR", errorCode: "#N/A" };
     }
-    case "NOT": {
+    case "NOT":
+    case "LEGACY.NOT": {
       // RT11-01: Single canonical NOT() with Excel `"TRUE"`/`"FALSE"` text coercion & `#VALUE!` on arbitrary text!
-      if (args.length < 1) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (args.length !== 1) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (fn === "LEGACY.NOT" && args[0]!.kind === "empty_arg") return { status: "ERROR", errorCode: "#VALUE!" };
       const r = evaluateAst(args[0]!, ctx);
       if (r.status !== "OK") return r;
       if (typeof r.value === "boolean") return { status: "OK", value: !r.value };
@@ -5029,8 +5156,10 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       if (Number.isNaN(n)) return { status: "ERROR", errorCode: "#VALUE!" };
       return { status: "OK", value: n === 0 };
     }
-    case "XOR": {
+    case "XOR":
+    case "LEGACY.XOR": {
       if (args.length < 1) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (fn === "LEGACY.XOR" && args.some((a) => a.kind === "empty_arg")) return { status: "ERROR", errorCode: "#VALUE!" };
       let trueCount = 0;
       let anyLogical = false;
       for (const a of args) {
@@ -5098,13 +5227,37 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     case "ISBLANK":
     case "LEGACY.ISBLANK":
     case "ISNUMBER":
+    case "LEGACY.ISNUMBER":
     case "ISTEXT":
+    case "LEGACY.ISTEXT":
     case "ISERROR":
     case "LEGACY.ISERROR":
     case "ISNA":
     case "LEGACY.ISNA": {
       if (args.length !== 1) return { status: "ERROR", errorCode: "#VALUE!" };
       if (fn.startsWith("LEGACY.") && args[0]!.kind === "empty_arg") return { status: "ERROR", errorCode: "#VALUE!" };
+      // RT77-19: Support 1×1 deref AND multi-cell dynamic spill for bare ranges outside ARRAYFORMULA (`=LEGACY.ISNUMBER(A1:A2)`, `=LEGACY.ISNUMBER(A1:A1)`)!
+      if (args[0]!.kind === "range") {
+        const mat = getRangeMatrix(args[0]!, ctx, { allowErrors: true });
+        if (mat.status !== "OK") return mat;
+        const rows = mat.matrix;
+        const nR = rows.length, nC = rows[0]?.length ?? 1;
+        const evalCell = (v: EvalScalar, err?: string): boolean => {
+          if (fn === "ISERROR" || fn === "LEGACY.ISERROR") return Boolean(err);
+          if (fn === "ISNA" || fn === "LEGACY.ISNA") return err === "#N/A";
+          if (err) return false;
+          if (fn === "ISBLANK" || fn === "LEGACY.ISBLANK") return v === null || v === undefined;
+          if (fn === "ISNUMBER" || fn === "LEGACY.ISNUMBER") return typeof v === "number" && Number.isFinite(v);
+          return typeof v === "string";
+        };
+        if (nR === 1 && nC === 1) {
+          return { status: "OK", value: evalCell(rows[0]![0] ?? null, mat.matrixErrors?.["0,0"]) };
+        }
+        const out: EvalScalar[][] = rows.map((row, ri) =>
+          row.map((v, ci) => evalCell(v ?? null, mat.matrixErrors?.[`${ri},${ci}`])),
+        );
+        return { status: "OK", value: out[0]![0]!, matrix: out };
+      }
       const r = evaluateAst(args[0]!, ctx);
       // RT11-02: Propagate UNSUPPORTED BEFORE ISERROR/ISNA so unknown functions are never masked as `false`!
       if (r.status === "UNSUPPORTED") return r;
@@ -5119,7 +5272,7 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       if (r.status === "ERROR" && r.reason?.startsWith("Circular reference")) return r;
       if (r.status === "ERROR") return { status: "OK", value: false };
       if (fn === "ISBLANK" || fn === "LEGACY.ISBLANK") return { status: "OK", value: r.value === null || r.value === undefined };
-      if (fn === "ISNUMBER") return { status: "OK", value: typeof r.value === "number" && Number.isFinite(r.value) };
+      if (fn === "ISNUMBER" || fn === "LEGACY.ISNUMBER") return { status: "OK", value: typeof r.value === "number" && Number.isFinite(r.value) };
       return { status: "OK", value: typeof r.value === "string" };
     }
     case "MROUND":
@@ -8962,8 +9115,10 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       if (r0.status === "ERROR") return { status: "OK", value: true };
       return { status: "OK", value: typeof r0.value !== "string" };
     }
-    case "ISREF": {
+    case "ISREF":
+    case "LEGACY.ISREF": {
       if (args.length !== 1) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (fn === "LEGACY.ISREF" && args[0]!.kind === "empty_arg") return { status: "ERROR", errorCode: "#VALUE!" };
       // RT18-07: Support direct ref/range, defined names, AND reference-returning `INDEX(...)` / `IF(cond, refA, refB)`!
       return { status: "OK", value: isAstReferenceExpr(args[0]!, ctx) };
     }
@@ -18515,17 +18670,17 @@ function evaluateGroupOrPivotBy(fn: "GROUPBY" | "PIVOTBY", args: ExprNode[], ctx
   return { status: "OK", value: out[0]![0] ?? null, matrix: out };
 }
 
-/** RT18-07: Check whether an AST node evaluates to a cell/range reference (direct, defined name, `INDEX`, or `IF` branch)! */
+/** RT18-07 & RT77-16: Check whether an AST node evaluates to a cell/range reference (direct, defined name, `INDEX`, `IF`/`LEGACY.IF`, or `CHOOSE` branch)! */
 function isAstReferenceExpr(node: ExprNode, ctx: EvalContext, depth = 0): boolean {
   if (depth > 8) return false;
   if (resolveAstToRefNode(node, ctx, depth)) return true;
   if (node.kind === "call") {
-    if (node.fn === "INDEX" && node.args.length >= 2) {
+    if ((node.fn === "INDEX" || node.fn === "LEGACY.INDEX") && node.args.length >= 2) {
       if (!resolveAstToRefNode(node.args[0]!, ctx, depth + 1)) return false;
       const ev = evaluateAst(node, ctx);
       return ev.status === "OK";
     }
-    if (node.fn === "IF" && node.args.length >= 2) {
+    if ((node.fn === "IF" || node.fn === "LEGACY.IF") && node.args.length >= 2) {
       const condRes = evaluateAst(node.args[0]!, ctx);
       if (condRes.status !== "OK") return false;
       const v = condRes.value;
@@ -18533,6 +18688,13 @@ function isAstReferenceExpr(node: ExprNode, ctx: EvalContext, depth = 0): boolea
       if (truthy === null) return false;
       const branch = truthy ? node.args[1]! : node.args[2];
       return branch ? isAstReferenceExpr(branch, ctx, depth + 1) : false;
+    }
+    if ((node.fn === "CHOOSE" || node.fn === "LEGACY.CHOOSE") && node.args.length >= 2) {
+      const idxRes = evaluateAst(node.args[0]!, ctx);
+      if (idxRes.status !== "OK") return false;
+      const n = Math.trunc(toArithNum(idxRes.value));
+      if (!Number.isFinite(n) || n < 1 || n >= node.args.length) return false;
+      return isAstReferenceExpr(node.args[n]!, ctx, depth + 1);
     }
   }
   return false;

@@ -1138,6 +1138,17 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
             ["ISLOGICAL_V86_CLD", { formula: '=ISLOGICAL(FALSE)' }],
             ["ISNA_V86_CLD", { formula: '=ISNA(NA())' }],
             ["ISNONTEXT_V86_CLD", { formula: '=ISNONTEXT(40)' }],
+            // HISTORIC v8.7.0 (1,000 CANONICAL FNS!! 990 -> 1,000/1,000 STRICTLY UNIQUE LIVE CALC ROWS!!): +10 Non-Duplicate Live LibreOffice Calc parity checks backing v8.7.0 LEGACY.* Info & Logical handlers!
+            ["ISNUMBER_V87_1K", { formula: '=ISNUMBER(1000)' }],
+            ["ISREF_V87_1K", { formula: '=ISREF(B2)' }],
+            ["ISTEXT_V87_1K", { formula: '=ISTEXT("Crossfoot1000")' }],
+            ["AND_V87_1K", { formula: '=AND(1000>999,TRUE)' }],
+            ["OR_V87_1K", { formula: '=OR(FALSE,1000=1000)' }],
+            ["NOT_V87_1K", { formula: '=NOT(1000<500)' }],
+            ["XOR_V87_1K", { formula: '=XOR(1000>500,FALSE)' }],
+            ["IF_V87_1K", { formula: '=IF(1000=1000,"ONE_THOUSAND","NO")' }],
+            ["IFERROR_V87_1K", { formula: '=IFERROR(1/0,1000)' }],
+            ["IFNA_V87_1K", { formula: '=IFNA(NA(),1000)' }],
           ],
         },
       ]);
@@ -2234,6 +2245,17 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
         989: true, // ISLOGICAL(FALSE)
         990: true, // ISNA(NA())
         991: true, // ISNONTEXT(40)
+        // HISTORIC v8.7.0 (1,000 CANONICAL FNS!! 990 -> 1,000/1,000 STRICTLY UNIQUE LIVE CALC ROWS!!)
+        992: true, // ISNUMBER(1000)
+        993: true, // ISREF(B2)
+        994: true, // ISTEXT("Crossfoot1000")
+        995: true, // AND(1000>999,TRUE)
+        996: true, // OR(FALSE,1000=1000)
+        997: true, // NOT(1000<500)
+        998: true, // XOR(1000>500,FALSE)
+        999: "ONE_THOUSAND", // IF(1000=1000,"ONE_THOUSAND","NO")
+        1000: 1000, // IFERROR(1/0,1000)
+        1001: 1000, // IFNA(NA(),1000)
       };
 
       const parsedLocal = await parseXlsxBytes(rawBytes, "local.xlsx");
@@ -2289,7 +2311,7 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
         expect(existsSync(loOutPath)).toBe(true);
         const parsedLo = await parseXlsxBytes(new Uint8Array(readFileSync(loOutPath)), "lo_recalc.xlsx");
         const modelSheet = parsedLo.sheets.find((s) => s.name === "Model")!;
-        // Verify EVERY SINGLE ONE of the 990 oracle rows (B2..B991) against REAL LibreOffice Calc!
+        // Verify EVERY SINGLE ONE of the 1000 oracle rows (B2..B1001) against REAL LibreOffice Calc!!
         for (const rowStr of Object.keys(expectedByRow)) {
           const r = Number(rowStr);
           const cell = modelSheet.cells.get(`B${r}`)!;

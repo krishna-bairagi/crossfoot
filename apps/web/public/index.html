@@ -306,7 +306,8 @@
         <button id="open-waste-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="waste-panel" title="Audit Waste Management, Environmental Services, Landfills &amp; Circular Recycling Economics (Core Price + Volume Organic Bridge, Landfill Tipping Fees &amp; Remaining Airspace Life, Collection Route Productivity, Recycling Commodity Revenue, Waste Internalization %, Closure/Post-Closure ARO Rollforward &amp; FCF Conversion)">Waste &amp; Recycling</button>
         <button id="open-edtech-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="edtech-panel" title="Audit EdTech, Higher Education, For-Profit Schools &amp; Online Learning Platforms Economics (DAU/MAU Stickiness, Paid Conversion, ARPU &times; Paid Subscribers, Student Enrollment Rollforward &amp; Persistence %, Revenue/Student, Instructor Rev Share %, US DoE 90/10 Title IV Aid Share &amp; S&amp;M Intensity)">EdTech &amp; Higher-Ed</button>
         <button id="open-cloud-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="cloud-panel" title="Audit Cybersecurity, Cloud Infrastructure (IaaS/PaaS) &amp; Consumption-Metered AI Platforms Economics (Compute Credits &times; $/Credit, RPO Rollforward &amp; cRPO Coverage, Multi-Module Adoption %, Cloud Hosting/GPU Inference COGS %, Gross Margin, FCF Margin &amp; Rule of 40)">Cloud, Cyber &amp; AI</button>
-        <button id="open-dealroom-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="dealroom-panel" title="Run Unified 64-Pillar Institutional IC Deal-Room Diligence Suite &amp; Composite Score">IC Deal-Room Suite</button>
+        <button id="open-lending-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="lending-panel" title="Audit Consumer Lending, BNPL, Specialty Finance &amp; Credit Card Issuers Economics (Originations &times; MDR, Loan Receivables Rollforward, Portfolio Yield/APR, Cost of Funds, Gross/Net Charge-Offs &amp; NCO Rate, 30+ DPD Delinquency, CECL Reserve Coverage, Risk-Adjusted Margin &amp; Efficiency Ratio)">Lending &amp; BNPL</button>
+        <button id="open-dealroom-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="dealroom-panel" title="Run Unified 65-Pillar Institutional IC Deal-Room Diligence Suite &amp; Composite Score">IC Deal-Room Suite</button>
         <button id="open-model-diff-btn" class="mini-btn" type="button" title="Compare Excel Model v1 vs v2 cell-by-cell & formula-by-formula">Excel v1 vs v2 Diff</button>
         <button id="rollover-btn" class="mini-btn hidden" type="button">Compare Prior Q3 (Rollover)</button>
         <select id="saved-recipes-select" class="mini-select hidden" title="Apply saved local Client Mapping Recipe">
@@ -2374,11 +2375,42 @@
       </div>
     </section>
 
-    <!-- v3.0.0 / v8.6.0: Unified 64-Pillar Institutional IC Deal-Room Diligence Suite Drawer -->
+    <!-- HISTORIC v8.7.0 (1,000 CANONICAL FUNCTIONS!): Interactive Consumer Lending, BNPL & Credit Card Issuer Audit Drawer -->
+    <section id="lending-panel" class="panel lending-panel hidden" role="region" aria-label="Consumer Lending, BNPL and Credit Card Issuer Audit">
+      <div class="panel-head">
+        <div class="pane-controls">
+          <h2>Consumer Lending, BNPL &amp; Credit Card Audit</h2>
+          <span id="lending-summary" class="mono-sm" aria-live="polite"></span>
+        </div>
+        <div class="pane-controls">
+          <button id="lending-export-xlsx-btn" class="mini-btn" type="button">Lending .xlsx</button>
+          <button id="lending-copy-md-btn" class="mini-btn" type="button">Copy Lending Memo</button>
+          <button id="close-lending-btn" class="mini-btn" type="button">Close</button>
+        </div>
+      </div>
+      <div id="lending-summary-grid" class="covenants-grid"></div>
+      <div class="findings-table-wrap">
+        <table class="findings-table">
+          <thead>
+            <tr>
+              <th>ID</th>
+              <th>Check</th>
+              <th>Expected</th>
+              <th>Actual</th>
+              <th>Cells</th>
+              <th>Status</th>
+            </tr>
+          </thead>
+          <tbody id="lending-checks-tbody"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- v3.0.0 / HISTORIC v8.7.0: Unified 65-Pillar Institutional IC Deal-Room Diligence Suite Drawer -->
     <section id="dealroom-panel" class="panel dealroom-panel hidden">
       <div class="panel-head">
         <div class="pane-controls">
-          <h2>Institutional IC Deal-Room Diligence Suite (64 Pillars)</h2>
+          <h2>Institutional IC Deal-Room Diligence Suite (65 Pillars)</h2>
           <span id="dealroom-summary" class="mono-sm" aria-live="polite"></span>
         </div>
         <div class="pane-controls">
@@ -2649,7 +2681,7 @@
   </div>
 
   <footer class="footer">
-    <div><strong>Crossfoot v8.6.0</strong> &mdash; Automated mathematical tie-out (not a GAAP audit opinion or attestation). 100% client-side verification (<code>CSP connect-src 'none'</code>).</div>
+    <div><strong>Crossfoot v8.7.0</strong> &mdash; Automated mathematical tie-out (not a GAAP audit opinion or attestation). 100% client-side verification (<code>CSP connect-src 'none'</code>).</div>
   </footer>
 
   <script type="module" src="./main.js"></script>

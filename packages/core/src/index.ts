@@ -73,4 +73,5 @@ export * from "./staffingConsultingAudit.ts";
 export * from "./wasteEnvAudit.ts";
 export * from "./edtechEduAudit.ts";
 export * from "./cloudCyberAiAudit.ts";
+export * from "./consumerLendingAudit.ts";
 export * from "./dealRoom.ts";

@@ -107,6 +107,8 @@ import {
   buildCloudCyberAiAuditMemoMarkdown,
   formatCloudMoney,
   formatCloudUnitMoney,
+  buildConsumerLendingAuditMemoMarkdown,
+  formatLendMoney,
   formatChemUnitMoney,
   buildSaasAuditMemoMarkdown,
   buildSignOffLedgerCsv,
@@ -192,6 +194,7 @@ import {
   runWasteEnvAudit,
   runEdtechEduAudit,
   runCloudCyberAiAudit,
+  runConsumerLendingAudit,
   runSaasCohortAudit,
   runThreeStatementModelAudit,
   runValuationAudit,
@@ -268,6 +271,7 @@ import {
   type WasteAuditReport,
   type EduAuditReport,
   type CloudAuditReport,
+  type LendAuditReport,
   type ReviewerSignOff,
   type RoundingMode,
   type SaasCohortAuditReport,
@@ -346,6 +350,7 @@ import {
   exportWasteEnvAuditXlsx,
   exportEdtechEduAuditXlsx,
   exportCloudCyberAiAuditXlsx,
+  exportConsumerLendingAuditXlsx,
   exportSaasCohortAuditXlsx,
   exportSensitivityXlsx,
   exportSurgicalAuditedXlsx,
@@ -513,6 +518,7 @@ interface StudioState {
   wasteReport: WasteAuditReport | null;
   edtechReport: EduAuditReport | null;
   cloudReport: CloudAuditReport | null;
+  lendingReport: LendAuditReport | null;
   dealRoomReport: DealRoomDiligenceReport | null;
   activeExcelRiskKind: string | null;
   excelRiskCursor: number;
@@ -623,6 +629,7 @@ const state: StudioState = {
   wasteReport: null,
   edtechReport: null,
   cloudReport: null,
+  lendingReport: null,
   dealRoomReport: null,
   activeExcelRiskKind: null,
   excelRiskCursor: 0,
@@ -2046,6 +2053,12 @@ function recomputeReportAndRender(): void {
     recomputeAndRenderCloudPanel();
   } else {
     state.cloudReport = null;
+  }
+  const lendingPanel = document.getElementById("lending-panel");
+  if (lendingPanel && !lendingPanel.classList.contains("hidden")) {
+    recomputeAndRenderLendingPanel();
+  } else {
+    state.lendingReport = null;
   }
   const drPanel = document.getElementById("dealroom-panel");
   if (drPanel && !drPanel.classList.contains("hidden")) {
@@ -4838,6 +4851,7 @@ function wireEvents(): void {
   wireWastePanelEvents();
   wireEdtechPanelEvents();
   wireCloudPanelEvents();
+  wireLendingPanelEvents();
   wireDealRoomPanelEvents();
   wireManualSnipDrag();
 }
@@ -4910,6 +4924,7 @@ function resetSensitivityAndRiskUi(): void {
   state.wasteReport = null;
   state.edtechReport = null;
   state.cloudReport = null;
+  state.lendingReport = null;
   state.dealRoomReport = null;
   lastSensWorkbookFileName = "";
   const sensPanel = document.getElementById("sensitivity-panel");
@@ -5597,6 +5612,26 @@ function resetSensitivityAndRiskUi(): void {
   if (cloudGrid) clearChildren(cloudGrid);
   const cloudTbody = document.getElementById("cloud-checks-tbody");
   if (cloudTbody) clearChildren(cloudTbody);
+  document.getElementById("lending-panel")?.classList.add("hidden");
+  document.getElementById("open-lending-btn")?.setAttribute("aria-expanded", "false");
+  const lendingSummary = document.getElementById("lending-summary");
+  if (lendingSummary) lendingSummary.textContent = "";
+  const lendingExpBtn = document.getElementById("lending-export-xlsx-btn") as HTMLButtonElement | null;
+  if (lendingExpBtn) lendingExpBtn.disabled = true;
+  const lendingCopyBtn = document.getElementById("lending-copy-md-btn") as HTMLButtonElement | null;
+  lendingCopyGen++;
+  if (lendingCopyTimer) {
+    clearTimeout(lendingCopyTimer);
+    lendingCopyTimer = null;
+  }
+  if (lendingCopyBtn) {
+    lendingCopyBtn.disabled = true;
+    lendingCopyBtn.textContent = "Copy Lending Memo";
+  }
+  const lendingGrid = document.getElementById("lending-summary-grid");
+  if (lendingGrid) clearChildren(lendingGrid);
+  const lendingTbody = document.getElementById("lending-checks-tbody");
+  if (lendingTbody) clearChildren(lendingTbody);
   const autoGrid = document.getElementById("auto-summary-grid");
   if (autoGrid) clearChildren(autoGrid);
   const autoTbody = document.getElementById("auto-checks-tbody");
@@ -21479,6 +21514,303 @@ function wireCloudPanelEvents(): void {
     } catch {
       if (gen === cloudCopyGen) {
         showErrorBanner("Clipboard write blocked by browser — download Cloud .xlsx instead.");
+      }
+    }
+  });
+}
+
+function recomputeAndRenderLendingPanel(): void {
+  if (!state.xlsxModel && !state.pdfModel) {
+    state.lendingReport = null;
+    return;
+  }
+  const materiality = state.materialityMicro > 0n ? Number(state.materialityMicro) / 1_000_000 : undefined;
+  const report = runConsumerLendingAudit(
+    { pdfModel: state.pdfModel ?? undefined, xlsxModel: state.xlsxModel ?? undefined },
+    { materiality },
+  );
+  state.lendingReport = report;
+  renderLendingPanel(report);
+}
+
+function renderLendingPanel(report: LendAuditReport): void {
+  const summaryEl = document.getElementById("lending-summary");
+  const gridEl = document.getElementById("lending-summary-grid");
+  const tbody = document.getElementById("lending-checks-tbody");
+  const exportBtn = document.getElementById("lending-export-xlsx-btn") as HTMLButtonElement | null;
+  const copyBtn = document.getElementById("lending-copy-md-btn") as HTMLButtonElement | null;
+
+  const isIncomplete = report.overallStatus === "INCOMPLETE";
+  if (exportBtn) exportBtn.disabled = isIncomplete;
+  if (copyBtn) copyBtn.disabled = isIncomplete;
+
+  const m = report.metrics;
+  const mCcy = m.latestCurrency ?? report.currency;
+  const origCcy = m.latestOriginationsCurrency ?? mCcy;
+  const loansCcy = m.latestEndLoansCurrency ?? mCcy;
+  if (summaryEl) {
+    const tags: string[] = [`${report.overallStatus} (${report.passCount} Pass · ${report.warningCount} Warn · ${report.failCount} Fail)`];
+    if (m.latestPortfolioYieldPct !== undefined) tags.push(`Yield ${(m.latestPortfolioYieldPct * 100).toFixed(1)}%`);
+    if (m.latestNcoRatePct !== undefined) tags.push(`NCO ${(m.latestNcoRatePct * 100).toFixed(2)}%`);
+    if (m.latestDelinq30Pct !== undefined) tags.push(`30+DPD ${(m.latestDelinq30Pct * 100).toFixed(2)}%`);
+    if (m.latestRiskAdjMarginPct !== undefined) tags.push(`RAM ${(m.latestRiskAdjMarginPct * 100).toFixed(1)}%`);
+    summaryEl.textContent = tags.join(" · ");
+  }
+
+  const fmtVal = (v: number | string, u: LendAuditReport["checks"][number]["unit"], ccy: string): string => {
+    if (typeof v !== "number") return String(v);
+    if (u === "PERCENT") return `${(v * 100).toFixed(2)}%`;
+    if (u === "MULTIPLE") return `${v.toFixed(2)}x`;
+    return formatLendMoney(v, ccy);
+  };
+
+  if (gridEl) {
+    clearChildren(gridEl);
+    interface Card {
+      name: string;
+      status: "PASS" | "BREACH" | "AMBIGUOUS_ROUNDING";
+      badge: string;
+      lines: string[];
+    }
+    const cards: Card[] = [];
+
+    const isBookErr = (k: string) => /^LEND_ERR_(?:ORIGINATIONS|MDR_FEE_PCT|ORIGINATION_REV|BEG_LOANS|REPAYMENTS|END_LOANS|AVG_LOANS)$/.test(k);
+    const isYieldErr = (k: string) => /^LEND_ERR_(?:INTEREST_FEE_INC|PORTFOLIO_YIELD_PCT|INTEREST_EXP|FUNDING_BASE|COF_PCT|RISK_ADJ_MARGIN_PCT|TOTAL_NET_REV|NON_INT_OPEX|EFFICIENCY_PCT)$/.test(k);
+    const isBookCcy = (c: LendAuditReport["checks"][number]) =>
+      c.accountKey === "LEND_CURRENCY_MISMATCH" && /\b(?:Origination|Loan Receivables|Loan Carryforward)\b/i.test(c.label);
+    const isYieldCcy = (c: LendAuditReport["checks"][number]) =>
+      c.accountKey === "LEND_CURRENCY_MISMATCH" && /\b(?:Portfolio Yield|Cost of Funds|Efficiency Ratio)\b/i.test(c.label);
+
+    const bookChecks = report.checks.filter(
+      (c) =>
+        [
+          "LEND_BNPL_MDR_PROOF",
+          "LEND_LOAN_ROLLFORWARD_PROOF",
+          "LEND_LOAN_CARRYFORWARD_PROOF",
+          "LEND_ORIG_DOMAIN_ERR",
+          "LEND_MDR_DOMAIN_ERR",
+          "LEND_ORIG_REV_DOMAIN_ERR",
+          "LEND_BEG_LOANS_DOMAIN_ERR",
+          "LEND_END_LOANS_DOMAIN_ERR",
+          "LEND_AVG_LOANS_DOMAIN_ERR",
+        ].includes(c.accountKey) ||
+        isBookErr(c.accountKey) ||
+        isBookCcy(c),
+    );
+    if (bookChecks.length > 0 || m.latestOriginations !== undefined || m.latestEndLoans !== undefined) {
+      const hasFail = bookChecks.some((c) => c.status === "FAIL");
+      const hasWarn = !hasFail && bookChecks.some((c) => c.status === "WARNING");
+      cards.push({
+        name: "Originations & Loan Receivables",
+        status: hasFail ? "BREACH" : hasWarn ? "AMBIGUOUS_ROUNDING" : "PASS",
+        badge: hasFail ? "BREAK" : hasWarn ? "REVIEW" : "TIED",
+        lines: [
+          `Loan Originations: ${m.latestOriginations !== undefined ? formatLendMoney(m.latestOriginations, origCcy) : "—"}`,
+          `Ending Loan Book: ${m.latestEndLoans !== undefined ? formatLendMoney(m.latestEndLoans, loansCcy) : "—"}`,
+        ],
+      });
+    }
+
+    const creditChecks = report.checks.filter(
+      (c) =>
+        [
+          "LEND_NCO_BRIDGE_PROOF",
+          "LEND_NCO_RATE_PROOF",
+          "LEND_DELINQ_30_PROOF",
+          "LEND_CECL_COVERAGE_PROOF",
+          "LEND_RESERVE_TO_NCO_PROOF",
+          "LEND_WATCH_HIGH_NCO",
+          "LEND_WATCH_HIGH_DELINQ_30",
+          "LEND_WATCH_THIN_CECL_COVERAGE",
+          "LEND_GROSS_CO_DOMAIN_ERR",
+          "LEND_RECOV_DOMAIN_ERR",
+          "LEND_RECOV_EXCEEDS_GCO_ERR",
+          "LEND_NCO_DOMAIN_ERR",
+          "LEND_NCO_RATE_DOMAIN_ERR",
+          "LEND_DELINQ_DOMAIN_ERR",
+          "LEND_DELINQ_EXCEEDS_LOANS_ERR",
+          "LEND_DELINQ_PCT_DOMAIN_ERR",
+          "LEND_ACL_DOMAIN_ERR",
+          "LEND_ACL_EXCEEDS_LOANS_ERR",
+          "LEND_ACL_COV_DOMAIN_ERR",
+          "LEND_RES_NCO_DOMAIN_ERR",
+        ].includes(c.accountKey) ||
+        (c.accountKey === "LEND_CURRENCY_MISMATCH" && !isBookCcy(c) && !isYieldCcy(c)) ||
+        (c.accountKey.startsWith("LEND_ERR_") && !isBookErr(c.accountKey) && !isYieldErr(c.accountKey)),
+    );
+    if (creditChecks.length > 0 || m.latestNcoRatePct !== undefined || m.latestDelinq30Pct !== undefined || m.latestCeclCoveragePct !== undefined) {
+      const hasFail = creditChecks.some((c) => c.status === "FAIL");
+      const hasWarn = !hasFail && creditChecks.some((c) => c.status === "WARNING");
+      cards.push({
+        name: "NCOs, 30+ DPD & CECL Reserves",
+        status: hasFail ? "BREACH" : hasWarn ? "AMBIGUOUS_ROUNDING" : "PASS",
+        badge: hasFail ? "BREAK" : hasWarn ? "REVIEW" : "TIED",
+        lines: [
+          `NCO Rate / 30+ DPD: ${m.latestNcoRatePct !== undefined ? `${(m.latestNcoRatePct * 100).toFixed(2)}%` : "—"} / ${m.latestDelinq30Pct !== undefined ? `${(m.latestDelinq30Pct * 100).toFixed(2)}%` : "—"}`,
+          `CECL Coverage / Reserve-to-NCO: ${m.latestCeclCoveragePct !== undefined ? `${(m.latestCeclCoveragePct * 100).toFixed(2)}%` : "—"} / ${m.latestReserveToNco !== undefined ? `${m.latestReserveToNco.toFixed(2)}x` : "—"}`,
+        ],
+      });
+    }
+
+    const yieldChecks = report.checks.filter(
+      (c) =>
+        [
+          "LEND_PORTFOLIO_YIELD_PROOF",
+          "LEND_COF_PROOF",
+          "LEND_RISK_ADJ_MARGIN_PROOF",
+          "LEND_EFFICIENCY_PROOF",
+          "LEND_WATCH_THIN_RISK_ADJ_MARGIN",
+          "LEND_WATCH_HIGH_EFFICIENCY",
+          "LEND_INT_INC_DOMAIN_ERR",
+          "LEND_YIELD_DOMAIN_ERR",
+          "LEND_FUNDING_BASE_DOMAIN_ERR",
+          "LEND_COF_DOMAIN_ERR",
+          "LEND_NET_REV_DOMAIN_ERR",
+          "LEND_EFF_DOMAIN_ERR",
+        ].includes(c.accountKey) ||
+        isYieldErr(c.accountKey) ||
+        isYieldCcy(c),
+    );
+    if (yieldChecks.length > 0 || m.latestPortfolioYieldPct !== undefined || m.latestRiskAdjMarginPct !== undefined || m.latestEfficiencyRatioPct !== undefined) {
+      const hasFail = yieldChecks.some((c) => c.status === "FAIL");
+      const hasWarn = !hasFail && yieldChecks.some((c) => c.status === "WARNING");
+      cards.push({
+        name: "Yield, Funding & Risk-Adj Margin",
+        status: hasFail ? "BREACH" : hasWarn ? "AMBIGUOUS_ROUNDING" : "PASS",
+        badge: hasFail ? "BREAK" : hasWarn ? "REVIEW" : "TIED",
+        lines: [
+          `Portfolio Yield / CoF: ${m.latestPortfolioYieldPct !== undefined ? `${(m.latestPortfolioYieldPct * 100).toFixed(2)}%` : "—"} / ${m.latestCostOfFundsPct !== undefined ? `${(m.latestCostOfFundsPct * 100).toFixed(2)}%` : "—"}`,
+          `Risk-Adj Margin / Efficiency: ${m.latestRiskAdjMarginPct !== undefined ? `${(m.latestRiskAdjMarginPct * 100).toFixed(2)}%` : "—"} / ${m.latestEfficiencyRatioPct !== undefined ? `${(m.latestEfficiencyRatioPct * 100).toFixed(1)}%` : "—"}`,
+        ],
+      });
+    }
+
+    if (cards.length === 0) {
+      const emptyCard = el("div", "covenant-card");
+      emptyCard.appendChild(el("div", "covenant-title", "No Consumer Lending, BNPL or Credit Card Schedule Detected"));
+      emptyCard.appendChild(
+        el(
+          "div",
+          "covenant-detail",
+          "Upload a workbook with Loan Originations × MDR, Loan Receivables Rollforward, Portfolio Yield, Cost of Funds, Net Charge-Offs, 30+ DPD Delinquency, or CECL Reserves.",
+        ),
+      );
+      gridEl.appendChild(emptyCard);
+    } else {
+      for (const card of cards) {
+        const div = el("div", `covenant-card covenant-${card.status}`);
+        const head = el("div", "covenant-head");
+        head.appendChild(el("span", "covenant-title", card.name));
+        head.appendChild(el("span", `covenant-badge covenant-badge-${card.status}`, card.badge));
+        div.appendChild(head);
+        for (const ln of card.lines) div.appendChild(el("div", "covenant-detail mono-sm", ln));
+        gridEl.appendChild(div);
+      }
+    }
+  }
+
+  if (tbody) {
+    clearChildren(tbody);
+    for (const c of report.checks) {
+      const tr = document.createElement("tr");
+      tr.appendChild(el("td", "mono-sm", c.id));
+      const titleTd = document.createElement("td");
+      titleTd.appendChild(el("div", "finding-title", c.label));
+      titleTd.appendChild(el("div", "finding-sub", c.detail));
+      tr.appendChild(titleTd);
+      tr.appendChild(el("td", "mono-sm", fmtVal(c.expected, c.unit, c.currency)));
+      tr.appendChild(el("td", "mono-sm", fmtVal(c.actual, c.unit, c.currency)));
+      const refsTd = el("td", "mono-sm");
+      if (c.refs.length === 0) {
+        refsTd.textContent = "—";
+      } else {
+        for (const ref of c.refs) {
+          const btn = el("button", "cell-jump-btn mono-sm", `${ref.sheet}!${ref.address}`);
+          btn.type = "button";
+          btn.addEventListener("click", () => {
+            jumpToWorkbookCell(ref.sheet, ref.address);
+          });
+          refsTd.appendChild(btn);
+        }
+      }
+      tr.appendChild(refsTd);
+      const pillTd = document.createElement("td");
+      const sevCls =
+        c.status === "FAIL" ? "sev-pill sev-pill-RED" : c.status === "WARNING" ? "sev-pill sev-pill-AMBER" : "sev-pill sev-pill-GREEN";
+      pillTd.appendChild(el("span", sevCls, c.status));
+      tr.appendChild(pillTd);
+      tbody.appendChild(tr);
+    }
+  }
+}
+
+let lendingCopyTimer: ReturnType<typeof setTimeout> | null = null;
+let lendingCopyGen = 0;
+
+function wireLendingPanelEvents(): void {
+  const openBtn = document.getElementById("open-lending-btn");
+  const closeBtn = document.getElementById("close-lending-btn");
+  const panel = document.getElementById("lending-panel");
+  const exportXlsxBtn = document.getElementById("lending-export-xlsx-btn");
+  const copyMdBtn = document.getElementById("lending-copy-md-btn");
+
+  const closeLendingPanel = () => {
+    lendingCopyGen++;
+    panel?.classList.add("hidden");
+    openBtn?.setAttribute("aria-expanded", "false");
+    if (lendingCopyTimer) {
+      clearTimeout(lendingCopyTimer);
+      lendingCopyTimer = null;
+      if (copyMdBtn) copyMdBtn.textContent = "Copy Lending Memo";
+    }
+  };
+  openBtn?.addEventListener("click", () => {
+    if (!panel || (!state.pdfModel && !state.xlsxModel)) return;
+    if (!panel.classList.contains("hidden")) {
+      closeLendingPanel();
+      return;
+    }
+    panel.classList.remove("hidden");
+    openBtn.setAttribute("aria-expanded", "true");
+    recomputeAndRenderLendingPanel();
+    panel.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  });
+  closeBtn?.addEventListener("click", closeLendingPanel);
+  exportXlsxBtn?.addEventListener("click", () => {
+    if (!state.lendingReport) recomputeAndRenderLendingPanel();
+    if (!state.lendingReport || state.lendingReport.overallStatus === "INCOMPLETE") return;
+    try {
+      const bytes = exportConsumerLendingAuditXlsx(state.lendingReport, state.engagement);
+      const base = state.lendingReport.sourceName.replace(/[^A-Za-z0-9._-]+/g, "_").slice(0, 48);
+      triggerDownload(
+        bytes,
+        `Crossfoot_Lending_${base}.xlsx`,
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      );
+    } catch (err) {
+      showErrorBanner(`Lending .xlsx export failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  });
+  copyMdBtn?.addEventListener("click", async () => {
+    if (!state.lendingReport) recomputeAndRenderLendingPanel();
+    if (!state.lendingReport || state.lendingReport.overallStatus === "INCOMPLETE") return;
+    const gen = ++lendingCopyGen;
+    const md = buildConsumerLendingAuditMemoMarkdown(state.lendingReport, state.engagement)
+      .replace(/\r\n?/g, "\n")
+      .replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, "?");
+    try {
+      await navigator.clipboard.writeText(md);
+      if (gen !== lendingCopyGen || panel?.classList.contains("hidden")) return;
+      copyMdBtn.textContent = "Copied Memo ✓";
+      if (lendingCopyTimer) clearTimeout(lendingCopyTimer);
+      lendingCopyTimer = setTimeout(() => {
+        if (gen !== lendingCopyGen) return;
+        copyMdBtn.textContent = "Copy Lending Memo";
+        lendingCopyTimer = null;
+      }, 2000);
+    } catch {
+      if (gen === lendingCopyGen) {
+        showErrorBanner("Clipboard write blocked by browser — download Lending .xlsx instead.");
       }
     }
   });

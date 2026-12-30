@@ -1,7 +1,7 @@
 /**
- * Crossfoot v8.6.0 — 64-Pillar Institutional M&A / QoE & Investment Committee (IC) Deal-Room Diligence Suite!
+ * Crossfoot v8.7.0 — HISTORIC 65-Pillar Institutional M&A / QoE & Investment Committee (IC) Deal-Room Diligence Suite! (1,000 CANONICAL EXCEL FUNCTIONS!)
  *
- * Orchestrates ALL 64 deterministic Crossfoot financial verification engines in a single zero-upload pass (weights sum = 100%: 36×2% + 28×1% = 100% EXACT!).
+ * Orchestrates ALL 65 deterministic Crossfoot financial verification engines in a single zero-upload pass (weights sum = 100%: 35×2% + 30×1% = 100% EXACT!).
  *  1. Excel Formula AST & Structural Integrity Audit (2%)
  *  2. 3-Statement Integrated Model Audit (2%)
  *  3. Institutional DCF, Enterprise Value Bridge & Multiples Valuation Audit (2%)
@@ -132,6 +132,7 @@ import { runStaffingConsultingAudit, formatProUnitMoney, type ProAuditReport } f
 import { runWasteEnvAudit, formatWasteUnitMoney, type WasteAuditReport } from "./wasteEnvAudit.ts";
 import { runEdtechEduAudit, formatEduUnitMoney, type EduAuditReport } from "./edtechEduAudit.ts";
 import { runCloudCyberAiAudit, type CloudAuditReport } from "./cloudCyberAiAudit.ts";
+import { runConsumerLendingAudit, type LendAuditReport } from "./consumerLendingAudit.ts";
 
 export type DiligencePillarId =
   | "EXCEL_AST"
@@ -191,6 +192,7 @@ export type DiligencePillarId =
   | "WASTE_ENV_CIRCULAR"
   | "EDTECH_HIGHER_ED"
   | "CLOUD_CYBER_AI"
+  | "CONSUMER_LENDING_BNPL"
   | "FX_TRANSLATION"
   | "SAAS_COHORT"
   | "CAP_TABLE"
@@ -301,6 +303,7 @@ export interface DealRoomDiligenceReport {
   wasteAudit?: WasteAuditReport;
   edtechAudit?: EduAuditReport;
   cloudAudit?: CloudAuditReport;
+  lendingAudit?: LendAuditReport;
   fx?: FxTranslationAuditReport;
   saas?: SaasCohortAuditReport;
   capTable?: CapTableAuditReport;
@@ -3810,7 +3813,7 @@ export function runExecutiveDiligenceSuite(
       name: "DOT / IATA Aviation & Fleet KPIs",
       status: airlineAudit.overallStatus,
       score: airScore,
-      weight: 2,
+      weight: 1,
       passCount: airlineAudit.passCount,
       warningCount: airlineAudit.warningCount,
       failCount: airlineAudit.failCount,
@@ -3838,7 +3841,7 @@ export function runExecutiveDiligenceSuite(
       name: "DOT / IATA Aviation & Fleet KPIs",
       status: "NOT_APPLICABLE",
       score: null,
-      weight: 2,
+      weight: 1,
       passCount: 0,
       warningCount: 0,
       failCount: 0,
@@ -6240,7 +6243,143 @@ export function runExecutiveDiligenceSuite(
     });
   }
 
-  // ── Pillar 58: Multi-Currency ASC 830 FX & Constant-Currency Audit (Weight 1 — 36×2% + 28×1% = 100%) ──
+  // ── Pillar 58: Institutional Consumer Lending, BNPL, Specialty Finance & Credit Card Issuers (Weight 1 — HISTORIC v8.7.0; 35×2% + 30×1% = 100%) ──
+  const lendingAudit = runConsumerLendingAudit(input, { materiality: safeMateriality });
+  if (lendingAudit.overallStatus !== "INCOMPLETE") {
+    for (const w of lendingAudit.warnings) addWarning(w);
+    const lFails = lendingAudit.checks.filter((c) => c.status === "FAIL");
+    const lSchedByKey = new Map(lendingAudit.schedule.map((s) => [`${s.sheet}|${s.period}`, s]));
+    const isCascadingLendDerived = (c: (typeof lFails)[number]): boolean => {
+      const sched = lSchedByKey.get(`${c.sheet}|${c.period}`);
+      const annF = sched ? 12 / Math.max(1, sched.monthsInPeriod) : 1;
+      if (c.accountKey === "LEND_LOAN_CARRYFORWARD_PROOF" && sched && typeof c.actual === "number") {
+        const rfFail = lFails.find(
+          (o) => o.sheet === c.sheet && o.accountKey === "LEND_LOAN_ROLLFORWARD_PROOF" && c.label.includes(`(${o.period} ->`),
+        );
+        if (rfFail && typeof rfFail.expected === "number") {
+          if (Math.abs(c.actual - rfFail.expected) <= Math.max(sched.moneyTol, 0.005 * Math.abs(rfFail.expected))) return true;
+        }
+      }
+      const rfFail = lFails.find((o) => o.sheet === c.sheet && o.period === c.period && o.accountKey === "LEND_LOAN_ROLLFORWARD_PROOF");
+      if (rfFail && typeof rfFail.expected === "number" && rfFail.expected > 0 && sched && typeof c.actual === "number") {
+        const impEnd = rfFail.expected;
+        const impDenoms = [impEnd];
+        if (sched.begLoans !== undefined && sched.begLoans + impEnd > 0) impDenoms.push((sched.begLoans + impEnd) / 2);
+        if (c.accountKey === "LEND_DELINQ_30_PROOF" && sched.delinq30Loans !== undefined) {
+          if (Math.abs(c.actual - sched.delinq30Loans / impEnd) <= 0.005) return true;
+        } else if (c.accountKey === "LEND_CECL_COVERAGE_PROOF" && sched.ceclAllowance !== undefined) {
+          if (Math.abs(c.actual - sched.ceclAllowance / impEnd) <= 0.005) return true;
+        } else if (c.accountKey === "LEND_PORTFOLIO_YIELD_PROOF" && sched.interestFeeIncome !== undefined) {
+          if (impDenoms.some((d) => Math.abs((c.actual as number) - (sched.interestFeeIncome! * annF) / d) <= 0.005)) return true;
+        } else if (c.accountKey === "LEND_NCO_RATE_PROOF" && sched.netChargeOffs !== undefined) {
+          if (impDenoms.some((d) => Math.abs((c.actual as number) - (sched.netChargeOffs! * annF) / d) <= 0.005)) return true;
+        }
+      }
+      const ncoBridgeFail = lFails.find((o) => o.sheet === c.sheet && o.period === c.period && o.accountKey === "LEND_NCO_BRIDGE_PROOF");
+      if (ncoBridgeFail && typeof ncoBridgeFail.expected === "number" && ncoBridgeFail.expected > 0 && sched && typeof c.actual === "number") {
+        const impNco = ncoBridgeFail.expected;
+        if (c.accountKey === "LEND_RESERVE_TO_NCO_PROOF" && sched.ceclAllowance !== undefined) {
+          if (Math.abs(c.actual - sched.ceclAllowance / (impNco * annF)) <= 0.05) return true;
+        } else if (c.accountKey === "LEND_NCO_RATE_PROOF") {
+          const denoms: number[] = [];
+          if (sched.avgLoans && sched.avgLoans > 0) denoms.push(sched.avgLoans);
+          if (sched.begLoans !== undefined && sched.endLoans !== undefined && sched.begLoans + sched.endLoans > 0) denoms.push((sched.begLoans + sched.endLoans) / 2);
+          if (sched.endLoans && sched.endLoans > 0) denoms.push(sched.endLoans);
+          if (denoms.some((d) => Math.abs((c.actual as number) - (impNco * annF) / d) <= 0.005)) return true;
+        }
+      }
+      if (c.accountKey === "LEND_RISK_ADJ_MARGIN_PROOF" && sched && typeof c.actual === "number") {
+        const yFail = lFails.find((o) => o.sheet === c.sheet && o.period === c.period && o.accountKey === "LEND_PORTFOLIO_YIELD_PROOF");
+        const cFail = lFails.find((o) => o.sheet === c.sheet && o.period === c.period && o.accountKey === "LEND_COF_PROOF");
+        const nFail = lFails.find((o) => o.sheet === c.sheet && o.period === c.period && o.accountKey === "LEND_NCO_RATE_PROOF");
+        // RT77-11: Propagate implied Yield/NCO from LEND_NCO_BRIDGE_PROOF and LEND_LOAN_ROLLFORWARD_PROOF even when intermediate % rows are absent!
+        if (yFail || cFail || nFail || ncoBridgeFail || rfFail) {
+          const impDenoms: number[] = [];
+          if (rfFail && typeof rfFail.expected === "number" && rfFail.expected > 0) {
+            impDenoms.push(rfFail.expected);
+            if (sched.begLoans !== undefined && sched.begLoans + rfFail.expected > 0) impDenoms.push((sched.begLoans + rfFail.expected) / 2);
+          }
+          const baseDenoms: number[] = [...impDenoms];
+          if (sched.avgLoans && sched.avgLoans > 0) baseDenoms.push(sched.avgLoans);
+          if (sched.begLoans !== undefined && sched.endLoans !== undefined && sched.begLoans + sched.endLoans > 0) {
+            baseDenoms.push((sched.begLoans + sched.endLoans) / 2);
+          }
+          if (sched.endLoans && sched.endLoans > 0) baseDenoms.push(sched.endLoans);
+
+          const impYCands: number[] = [];
+          if (typeof yFail?.expected === "number") impYCands.push(yFail.expected);
+          if (sched.interestFeeIncome !== undefined) {
+            for (const d of impDenoms) impYCands.push((sched.interestFeeIncome * annF) / d);
+          }
+          if (sched.portfolioYieldPct !== undefined) impYCands.push(sched.portfolioYieldPct);
+
+          const impCCands: number[] = [];
+          if (typeof cFail?.expected === "number") impCCands.push(cFail.expected);
+          if (sched.costOfFundsPct !== undefined) impCCands.push(sched.costOfFundsPct);
+
+          const impNCands: number[] = [];
+          if (typeof nFail?.expected === "number") impNCands.push(nFail.expected);
+          if (ncoBridgeFail && typeof ncoBridgeFail.expected === "number" && ncoBridgeFail.expected >= 0) {
+            for (const d of baseDenoms) impNCands.push((ncoBridgeFail.expected * annF) / d);
+          }
+          if (sched.netChargeOffs !== undefined) {
+            for (const d of impDenoms) impNCands.push((sched.netChargeOffs * annF) / d);
+          }
+          if (sched.ncoRatePct !== undefined) impNCands.push(sched.ncoRatePct);
+
+          for (const iy of impYCands) {
+            for (const ic of impCCands) {
+              for (const inc of impNCands) {
+                if (Math.abs(c.actual - (iy - ic - inc)) <= 0.005) return true;
+              }
+            }
+          }
+        }
+      }
+      return false;
+    };
+    const lIndepFails = lFails.filter((c) => !isCascadingLendDerived(c)).length;
+    const lDerivedFails = lFails.length - lIndepFails;
+    const lScore = Math.max(0, Math.round(100 - lIndepFails * 25 - lDerivedFails * 8 - lendingAudit.warningCount * 8));
+    const lTags: string[] = [];
+    if (lendingAudit.metrics.latestPortfolioYieldPct !== undefined) lTags.push(`Yield ${(lendingAudit.metrics.latestPortfolioYieldPct * 100).toFixed(1)}%`);
+    if (lendingAudit.metrics.latestNcoRatePct !== undefined) lTags.push(`NCO ${(lendingAudit.metrics.latestNcoRatePct * 100).toFixed(2)}%`);
+    if (lendingAudit.metrics.latestDelinq30Pct !== undefined) lTags.push(`30+DPD ${(lendingAudit.metrics.latestDelinq30Pct * 100).toFixed(2)}%`);
+    if (lendingAudit.metrics.latestRiskAdjMarginPct !== undefined) lTags.push(`RAM ${(lendingAudit.metrics.latestRiskAdjMarginPct * 100).toFixed(1)}%`);
+    pillars.push({
+      id: "CONSUMER_LENDING_BNPL",
+      name: "Consumer Lending, BNPL & Cards",
+      status: lendingAudit.overallStatus,
+      score: lScore,
+      weight: 1,
+      passCount: lendingAudit.passCount,
+      warningCount: lendingAudit.warningCount,
+      failCount: lendingAudit.failCount,
+      headline: `${lendingAudit.metrics.standardLabel} (${lendingAudit.metrics.periodCount} periods${lTags.length > 0 ? ` · ${lTags.join(" · ")}` : ""}): ${lendingAudit.passCount} Pass · ${lendingAudit.warningCount} Warn · ${lendingAudit.failCount} Fail`,
+    });
+    for (const c of lendingAudit.checks) {
+      if (c.status === "FAIL") {
+        const isDerived = isCascadingLendDerived(c);
+        pushFlag("CONSUMER_LENDING_BNPL", "Consumer Lending, BNPL & Cards", isDerived ? "HIGH" : "CRITICAL", "RED", c.label, c.detail, c.refs);
+      } else if (c.status === "WARNING") {
+        pushFlag("CONSUMER_LENDING_BNPL", "Consumer Lending, BNPL & Cards", "MEDIUM", "AMBER", c.label, c.detail, c.refs);
+      }
+    }
+  } else {
+    pillars.push({
+      id: "CONSUMER_LENDING_BNPL",
+      name: "Consumer Lending, BNPL & Cards",
+      status: "NOT_APPLICABLE",
+      score: null,
+      weight: 1,
+      passCount: 0,
+      warningCount: 0,
+      failCount: 0,
+      headline: "No Consumer Lending, BNPL (Originations/MDR), Credit Card Receivables Rollforward, NCO Rate, 30+ DPD Delinquency or Risk-Adjusted Margin schedule detected.",
+    });
+  }
+
+  // ── Pillar 59: Multi-Currency ASC 830 FX & Constant-Currency Audit (Weight 1 — 35×2% + 30×1% = 100%) ──
   const fxMat =
     safeMateriality !== undefined
       ? safeMateriality
@@ -6678,6 +6817,7 @@ export function runExecutiveDiligenceSuite(
     wasteAudit,
     edtechAudit,
     cloudAudit,
+    lendingAudit,
     fx,
     saas,
     capTable,
@@ -6718,7 +6858,7 @@ export function buildDealRoomMemoMarkdown(
   lines.push(``);
 
   lines.push(
-    `## 64-Pillar Diligence Scorecard`,
+    `## 65-Pillar Diligence Scorecard`,
     ``,
     `| Pillar | Status | Score | Weight | Pass | Warn | Fail | Summary |`,
     `| --- | :---: | ---: | ---: | ---: | ---: | ---: | --- |`,

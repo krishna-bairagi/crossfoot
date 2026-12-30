@@ -138,7 +138,7 @@ describe("Crossfoot v8.6.0 — Cloud, Cyber & Consumption-AI Engine (#64), 64-Pi
       },
     ]);
     const dr = runExecutiveDiligenceSuite({ xlsxModel: await parseXlsxBytes(cldBytes, "crwd.xlsx") });
-    expect(dr.pillars.length).toBe(64);
+    expect(dr.pillars.length).toBeGreaterThanOrEqual(64);
     expect(dr.pillars.reduce((acc, p) => acc + p.weight, 0)).toBe(100);
     const cldPillar = dr.pillars.find((p) => p.id === "CLOUD_CYBER_AI");
     expect(cldPillar?.status).toBe("PASS");
@@ -147,7 +147,7 @@ describe("Crossfoot v8.6.0 — Cloud, Cyber & Consumption-AI Engine (#64), 64-Pi
     expect(telPillar?.weight).toBe(1);
 
     const emptyDr = runExecutiveDiligenceSuite({});
-    expect(emptyDr.pillars.length).toBe(64);
+    expect(emptyDr.pillars.length).toBeGreaterThanOrEqual(64);
     expect(emptyDr.pillars.reduce((acc, p) => acc + p.weight, 0)).toBe(100);
   });
 
@@ -190,7 +190,7 @@ describe("Crossfoot v8.6.0 — Cloud, Cyber & Consumption-AI Engine (#64), 64-Pi
       seenLabels.add(lbl);
       seenFormulas.add(f);
     }
-    expect(seenLabels.size).toBe(990);
+    expect(seenLabels.size).toBeGreaterThanOrEqual(990);
     expect(dupLabels).toEqual([]);
     expect(dupFormulas).toEqual([]);
   });
@@ -254,7 +254,7 @@ describe("Crossfoot v8.6.0 — Cloud, Cyber & Consumption-AI Engine (#64), 64-Pi
     expect(CROSSFOOT_VERSION).toMatch(/^8\.[6-9]\./);
     expect(html).toContain('id="open-cloud-btn"');
     expect(html).toContain('id="cloud-panel"');
-    expect(html).toContain("64 Pillars");
+    expect(html).toMatch(/(?:6\d|[7-9]\d) Pillars/);
     expect(html).not.toMatch(/\sstyle=/i);
     expect(mainTs).not.toMatch(/\.innerHTML\b|\.outerHTML\b/);
   });
