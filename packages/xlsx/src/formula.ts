@@ -1066,6 +1066,9 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     "LEGACY.ISODD", "LEGACY.ISEVEN", "LEGACY.DELTA",
     "LEGACY.GESTEP", "LEGACY.ERF", "LEGACY.ERFC", "LEGACY.BIN2DEC", "LEGACY.HEX2DEC", "LEGACY.OCT2DEC", "LEGACY.DEC2BIN", "LEGACY.DEC2HEX", "LEGACY.DEC2OCT",
     "LEGACY.IMREAL", "LEGACY.IMAGINARY", "LEGACY.IMABS", "LEGACY.IMARGUMENT", "LEGACY.IMCONJUGATE",
+    "YEAR", "MONTH", "DAY", "HOUR", "MINUTE", "SECOND", "WEEKDAY", "WEEKNUM", "ISOWEEKNUM", "TIMEVALUE",
+    "LEGACY.YEAR", "LEGACY.MONTH", "LEGACY.DAY", "LEGACY.HOUR", "LEGACY.MINUTE", "LEGACY.SECOND",
+    "LEGACY.WEEKDAY", "LEGACY.WEEKNUM", "LEGACY.ISOWEEKNUM", "LEGACY.TIMEVALUE",
     "LEGACY.IMEXP", "LEGACY.IMLN", "LEGACY.IMLOG10", "LEGACY.IMLOG2", "LEGACY.IMSQRT", "LEGACY.IMSIN", "LEGACY.IMCOS", "LEGACY.IMTAN", "LEGACY.IMSINH", "LEGACY.IMCOSH",
     "LEGACY.IMCSC", "LEGACY.IMSEC", "LEGACY.IMCOT", "LEGACY.IMCSCH", "LEGACY.IMSECH", "LEGACY.IMTANH", "LEGACY.IMCOTH", "LEGACY.IMASIN", "LEGACY.IMACOS", "LEGACY.IMATAN",
     "LEGACY.IMASINH", "LEGACY.IMACOSH", "LEGACY.IMATANH", "LEGACY.IMLOG", "LEGACY.HEX2BIN",
@@ -1121,8 +1124,11 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     "LEGACY.PMT", "LEGACY.PPMT", "LEGACY.IPMT", "LEGACY.PV", "LEGACY.FV", "LEGACY.NPER", "LEGACY.RATE",
     "LEGACY.DB", "LEGACY.VDB", "LEGACY.ISPMT", "LEGACY.PDURATION", "LEGACY.RRI",
     "LEGACY.DATE", "LEGACY.TIME", "LEGACY.DAYS", "LEGACY.DAYS360", "LEGACY.DATEDIF",
+    "LEGACY.YEAR", "LEGACY.MONTH", "LEGACY.DAY", "LEGACY.HOUR", "LEGACY.MINUTE", "LEGACY.SECOND",
+    "LEGACY.WEEKDAY", "LEGACY.WEEKNUM", "LEGACY.ISOWEEKNUM", "LEGACY.TIMEVALUE",
     "PMT", "PPMT", "IPMT", "PV", "FV", "NPER", "RATE",
     "DB", "VDB", "ISPMT", "PDURATION", "RRI", "DATE", "TIME", "DAYS", "DAYS360", "DATEDIF",
+    "YEAR", "MONTH", "DAY", "HOUR", "MINUTE", "SECOND", "WEEKDAY", "WEEKNUM", "ISOWEEKNUM", "TIMEVALUE",
     "ODDFPRICE", "ODDFPRICE_ADD", "ODDFYIELD", "ODDFYIELD_ADD", "ODDLPRICE", "ODDLPRICE_ADD", "ODDLYIELD", "ODDLYIELD_ADD",
     "AMORLINC", "AMORLINC_ADD", "AMORDEGRC", "AMORDEGRC_ADD", "SLN", "SYD", "DDB",
     "PRICE", "PRICE_ADD", "DURATION", "DURATION_ADD", "MDURATION", "MDURATION_ADD",
@@ -4177,17 +4183,23 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       return serial === null ? { status: "ERROR", errorCode: "#NUM!" } : { status: "OK", value: serial };
     }
     case "YEAR":
+    case "LEGACY.YEAR":
     case "MONTH":
-    case "DAY": {
-      if (args.length < 1) return { status: "ERROR", errorCode: "#VALUE!" };
+    case "LEGACY.MONTH":
+    case "DAY":
+    case "LEGACY.DAY": {
+      if (args.length !== 1) return { status: "ERROR", errorCode: "#VALUE!" };
+      const isLegYmd = fn.startsWith("LEGACY.");
+      if (isLegYmd && args[0]!.kind === "empty_arg") return { status: "ERROR", errorCode: "#VALUE!" };
       const dRes = evaluateAst(args[0]!, ctx);
       if (dRes.status !== "OK") return dRes;
+      if (isLegYmd && typeof dRes.value === "boolean") return { status: "ERROR", errorCode: "#VALUE!" };
       const serial = parseExcelDateArg(dRes.value);
       if (Number.isNaN(serial)) return { status: "ERROR", errorCode: "#VALUE!" };
       const ymd = excelSerialToYmd(serial);
       if (!ymd) return { status: "ERROR", errorCode: "#NUM!" };
-      if (fn === "YEAR") return { status: "OK", value: ymd.y };
-      if (fn === "MONTH") return { status: "OK", value: ymd.m };
+      if (fn === "YEAR" || fn === "LEGACY.YEAR") return { status: "OK", value: ymd.y };
+      if (fn === "MONTH" || fn === "LEGACY.MONTH") return { status: "OK", value: ymd.m };
       return { status: "OK", value: ymd.d };
     }
     case "EOMONTH":
@@ -4709,15 +4721,23 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       }
       return Number.isFinite(out) ? { status: "OK", value: out } : { status: "ERROR", errorCode: "#NUM!" };
     }
-    case "WEEKDAY": {
-      if (args.length < 1) return { status: "ERROR", errorCode: "#VALUE!" };
+    case "WEEKDAY":
+    case "LEGACY.WEEKDAY": {
+      if (args.length < 1 || args.length > 2) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (fn === "LEGACY.WEEKDAY" && args[0]!.kind === "empty_arg") return { status: "ERROR", errorCode: "#VALUE!" };
       const sRes = evaluateAst(args[0]!, ctx);
       if (sRes.status !== "OK") return sRes;
+      if (fn === "LEGACY.WEEKDAY" && typeof sRes.value === "boolean") return { status: "ERROR", errorCode: "#VALUE!" };
       let retType = 1;
-      if (args[1] && args[1].kind !== "empty_arg") {
-        const tRes = evaluateAst(args[1], ctx);
-        if (tRes.status !== "OK") return tRes;
-        retType = toArithNum(tRes.value);
+      if (args[1]) {
+        if (args[1].kind === "empty_arg") {
+          if (fn === "LEGACY.WEEKDAY") return { status: "ERROR", errorCode: "#NUM!" };
+        } else {
+          const tRes = evaluateAst(args[1], ctx);
+          if (tRes.status !== "OK") return tRes;
+          if (fn === "LEGACY.WEEKDAY" && typeof tRes.value === "boolean") return { status: "ERROR", errorCode: "#VALUE!" };
+          retType = toArithNum(tRes.value);
+        }
       }
       const rawSerial = parseExcelDateArg(sRes.value);
       if (Number.isNaN(rawSerial) || Number.isNaN(retType)) return { status: "ERROR", errorCode: "#VALUE!" };
@@ -7034,8 +7054,10 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       return Number.isFinite(acc) ? { status: "OK", value: acc } : { status: "ERROR", errorCode: "#NUM!" };
     }
     case "ISOWEEKNUM":
-    case "ISO.WEEKNUM": {
+    case "ISO.WEEKNUM":
+    case "LEGACY.ISOWEEKNUM": {
       if (args.length !== 1) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (fn === "LEGACY.ISOWEEKNUM" && args[0]!.kind === "empty_arg") return { status: "ERROR", errorCode: "#VALUE!" };
       const r = evaluateAst(args[0]!, ctx);
       if (r.status !== "OK") return r;
       if (typeof r.value === "boolean" || r.value === "") return { status: "ERROR", errorCode: "#VALUE!" };
@@ -7046,8 +7068,10 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       return out !== null ? { status: "OK", value: out } : { status: "ERROR", errorCode: "#NUM!" };
     }
     case "WEEKNUM":
-    case "WEEKNUM_ADD": {
+    case "WEEKNUM_ADD":
+    case "LEGACY.WEEKNUM": {
       if (args.length < 1 || args.length > 2) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (fn === "LEGACY.WEEKNUM" && args[0]!.kind === "empty_arg") return { status: "ERROR", errorCode: "#VALUE!" };
       const dRes = evaluateAst(args[0]!, ctx);
       if (dRes.status !== "OK") return dRes;
       if (typeof dRes.value === "boolean" || dRes.value === "") return { status: "ERROR", errorCode: "#VALUE!" };
@@ -7055,12 +7079,17 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       if (Number.isNaN(rawDate)) return { status: "ERROR", errorCode: "#VALUE!" };
       if (!Number.isFinite(rawDate) || rawDate < 0 || rawDate >= 2958466) return { status: "ERROR", errorCode: "#NUM!" };
       let retType = 1;
-      if (args[1] && args[1].kind !== "empty_arg") {
-        const tRes = evaluateAst(args[1], ctx);
-        if (tRes.status !== "OK") return tRes;
-        const rt = toArithNum(tRes.value);
-        if (Number.isNaN(rt)) return { status: "ERROR", errorCode: "#VALUE!" };
-        retType = Math.trunc(rt);
+      if (args[1]) {
+        if (args[1].kind === "empty_arg") {
+          if (fn === "LEGACY.WEEKNUM") return { status: "ERROR", errorCode: "#NUM!" };
+        } else {
+          const tRes = evaluateAst(args[1], ctx);
+          if (tRes.status !== "OK") return tRes;
+          if (fn === "LEGACY.WEEKNUM" && typeof tRes.value === "boolean") return { status: "ERROR", errorCode: "#VALUE!" };
+          const rt = toArithNum(tRes.value);
+          if (Number.isNaN(rt)) return { status: "ERROR", errorCode: "#VALUE!" };
+          retType = Math.trunc(rt);
+        }
       }
       const serial = Math.trunc(rawDate);
       // RT33-14: LibreOffice Calc legacy `WEEKNUM_ADD` (WEEKNUM_EXCEL2003) strictly permits only return_type 1 or 2!
@@ -10119,11 +10148,17 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       return { status: "OK", value: (totalSec % 86400) / 86400 };
     }
     case "HOUR":
+    case "LEGACY.HOUR":
     case "MINUTE":
-    case "SECOND": {
+    case "LEGACY.MINUTE":
+    case "SECOND":
+    case "LEGACY.SECOND": {
       if (args.length !== 1) return { status: "ERROR", errorCode: "#VALUE!" };
+      const isLegHms = fn.startsWith("LEGACY.");
+      if (isLegHms && args[0]!.kind === "empty_arg") return { status: "ERROR", errorCode: "#VALUE!" };
       const r0 = evaluateAst(args[0]!, ctx);
       if (r0.status !== "OK") return r0;
+      if (isLegHms && typeof r0.value === "boolean") return { status: "ERROR", errorCode: "#VALUE!" };
       let serial: number;
       if (typeof r0.value === "string") {
         const t = parseExcelTimeString(r0.value);
@@ -10147,12 +10182,14 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       if (!Number.isFinite(serial) || serial < 0) return { status: "ERROR", errorCode: "#NUM!" };
       const frac = serial - Math.floor(serial);
       const totalSec = Math.round(frac * 86400) % 86400;
-      if (fn === "HOUR") return { status: "OK", value: Math.floor(totalSec / 3600) };
-      if (fn === "MINUTE") return { status: "OK", value: Math.floor((totalSec % 3600) / 60) };
+      if (fn === "HOUR" || fn === "LEGACY.HOUR") return { status: "OK", value: Math.floor(totalSec / 3600) };
+      if (fn === "MINUTE" || fn === "LEGACY.MINUTE") return { status: "OK", value: Math.floor((totalSec % 3600) / 60) };
       return { status: "OK", value: totalSec % 60 };
     }
-    case "TIMEVALUE": {
+    case "TIMEVALUE":
+    case "LEGACY.TIMEVALUE": {
       if (args.length !== 1) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (fn === "LEGACY.TIMEVALUE" && args[0]!.kind === "empty_arg") return { status: "ERROR", errorCode: "#VALUE!" };
       const r0 = evaluateAst(args[0]!, ctx);
       if (r0.status !== "OK") return r0;
       if (typeof r0.value !== "string") return { status: "ERROR", errorCode: "#VALUE!" };
@@ -15140,17 +15177,20 @@ function matchesDatabaseCriterion(cellVal: EvalScalar, criteria: EvalScalar): bo
   return matchesCriteria(cellVal, criteria);
 }
 
-/** v3.1.0 (RT21-13): Parse Excel time text (`"14:30"`, `"2:30:15 PM"`, `"01-Jul-2025 14:30"`, ISO with optional Z) into `[0, 1)`. */
+/** v3.1.0 (RT21-13 / RT73-10): Parse Excel time text (`"14:30"`, `"2:30:15 PM"`, `"01-Jul-2025 14:30"`, ISO with optional Z) into `[0, 1)`, strictly validating any leading date prefix! */
 function parseExcelTimeString(raw: string): number | null {
   const s = raw.trim();
   if (!s) return null;
-  const timePart = s
-    .replace(
-      /^(?:\d{4}[-/]\d{1,2}[-/]\d{1,2}|\d{1,2}\/\d{1,2}\/\d{2,4}|\d{1,2}[-\s][A-Za-z]+[-\s]\d{2,4}|[A-Za-z]+\s+\d{1,2},?\s+\d{4})[T\s]+/,
-      "",
-    )
-    .replace(/Z$/i, "")
-    .trim();
+  const datePrefixRe =
+    /^(\d{4}[-/]\d{1,2}[-/]\d{1,2}|\d{1,2}\/\d{1,2}\/\d{2,4}|\d{1,2}[-\s][A-Za-z]+[-\s]\d{2,4}|[A-Za-z]+\s+\d{1,2},?\s+\d{4})[T\s]+(.+)$/;
+  const dpMatch = datePrefixRe.exec(s);
+  let timePart = s;
+  if (dpMatch) {
+    // RT73-10: Reject impossible leading calendar dates like "2027-99-99 12:00" or "2027-02-30 12:00"!
+    if (parseExcelDateValueString(dpMatch[1]!) === null) return null;
+    timePart = dpMatch[2]!;
+  }
+  timePart = timePart.replace(/Z$/i, "").trim();
   const m = /^(\d{1,2}):(\d{2})(?::(\d{2}(?:\.\d+)?))?\s*(AM|PM)?$/i.exec(timePart);
   if (!m) return null;
   let hh = Number(m[1]!);
@@ -19628,7 +19668,11 @@ function parseExcelDateArg(v: EvalScalar | undefined): number {
         const rawDays = Math.round((dt.getTime() - Date.UTC(1899, 11, 30)) / 86_400_000);
         return rawDays <= 60 ? rawDays - 1 : rawDays;
       }
+      return Number.NaN;
     }
+    // RT73-10: Support Excel/Calc date & date-time strings ("2027-08-19 14:30", "19-Aug-2027", etc.)!
+    const dtSerial = parseExcelDateTimeValueString(v);
+    if (dtSerial !== null) return dtSerial;
   }
   return toArithNum(v);
 }

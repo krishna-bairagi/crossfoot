@@ -32,6 +32,8 @@ import {
   formatMarketplaceUnitMoney,
   formatEntMoney,
   formatEntUnitMoney,
+  formatProMoney,
+  formatProUnitMoney,
   type BinderAuditReport,
   type CovenantComplianceReport,
   type CrossfootReport,
@@ -87,6 +89,7 @@ import {
   type ChemAuditReport,
   type MarketplaceAuditReport,
   type EntAuditReport,
+  type ProAuditReport,
   type SaasCohortAuditReport,
   type EngagementMetadata,
   type ForensicAuditReport,
@@ -8910,5 +8913,151 @@ export function exportSportsEntertainmentAuditXlsx(
   return buildCleanXlsxBytes([
     { name: "_Crossfoot_Ent_Audit", rows: auditRows },
     { name: "_Crossfoot_Ent_Sched", rows: schedRows },
+  ]);
+}
+
+/**
+ * v8.3.0: Export Institutional Professional Services, IT Consulting, Management Advisory & Staffing Audit Workbook!
+ * Two-tab binary .xlsx with live `=COUNTIF` audit summary + 31-column institutional schedule + formula-injection neutralization.
+ */
+export function exportStaffingConsultingAuditXlsx(
+  report: ProAuditReport,
+  engagement?: EngagementMetadata,
+): Uint8Array {
+  const clip = (s: string) => s.replace(/[\x00-\x08\x0b-\x0c\x0e-\x1f\x7f-\x9f]/g, " ").slice(0, 32000);
+  const safeText = (s: string) => {
+    const c = clip(s);
+    return /^[=+\-@\t\r\n]/.test(c) || /^[=+\-@]/.test(c.trimStart()) ? `'${c}` : c;
+  };
+  const fmtVal = (v: number | string, u: ProAuditReport["checks"][number]["unit"], ccy: string): string => {
+    if (typeof v === "string") return safeText(v);
+    if (u === "PERCENT") return `${(v * 100).toFixed(2)}%`;
+    if (u === "RATIO") return `${v.toFixed(2)}x`;
+    if (u === "MONTHS") return `${v.toFixed(1)} mos`;
+    if (u === "COUNT") return Math.round(v).toLocaleString("en-US");
+    if (u === "UNIT_MONEY") return formatProUnitMoney(v, ccy);
+    return formatProMoney(v, ccy);
+  };
+
+  const checkRows: SimpleSheetInput["rows"] = report.checks.map((c) => [
+    c.id,
+    c.accountKey,
+    safeText(c.period ?? "—"),
+    safeText(c.label),
+    safeText(fmtVal(c.expected, c.unit, c.currency)),
+    safeText(fmtVal(c.actual, c.unit, c.currency)),
+    c.status,
+    safeText(c.refs.map((r) => `${r.sheet}!${r.address}`).join(", ") || "—"),
+    safeText(c.detail),
+  ]);
+
+  const metaRows: SimpleSheetInput["rows"] = [
+    ["Crossfoot Professional Services, IT Consulting & Staffing Audit Report", `v${CROSSFOOT_VERSION}`],
+    ["Firm / Practice / Client", safeText(engagement?.clientName ?? report.sourceName)],
+    ...(engagement?.engagementPeriod ? [["Engagement Period", safeText(engagement.engagementPeriod)]] : []),
+    ...(engagement?.preparedBy ? [["Prepared By", safeText(engagement.preparedBy)]] : []),
+    ...(engagement?.reviewer ? [["Reviewer", safeText(engagement.reviewer)]] : []),
+    ["Standard", report.metrics.standardLabel],
+    ["Overall Status", report.overallStatus],
+    ["Currency", safeText(report.currency)],
+  ];
+  const firstCheckRow = metaRows.length + 6;
+  const lastCheckRow = Math.max(firstCheckRow, firstCheckRow + checkRows.length - 1);
+
+  const auditRows: SimpleSheetInput["rows"] = [
+    ...metaRows,
+    ["Pass Checks", { formula: `=COUNTIF(G${firstCheckRow}:G${lastCheckRow},"PASS")`, value: report.passCount }],
+    ["Warning Checks", { formula: `=COUNTIF(G${firstCheckRow}:G${lastCheckRow},"WARNING")`, value: report.warningCount }],
+    ["Fail Checks", { formula: `=COUNTIF(G${firstCheckRow}:G${lastCheckRow},"FAIL")`, value: report.failCount }],
+    [],
+    ["ID", "AccountKey", "Period", "Check", "Expected", "Actual", "Status", "Cells", "Detail"],
+    ...checkRows,
+    ...(report.warnings.length > 0 ? [[], ["Warnings"], ...report.warnings.map((w) => [safeText(w)])] : []),
+  ];
+
+  const numCell = (v: number | undefined, ccy: string): SimpleCellInput | string =>
+    v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: ccy === "JPY" || ccy === "KRW" ? 8 : 5 } : "—";
+  const neutralDecCell = (v: number | undefined): SimpleCellInput | string =>
+    v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: 5 } : "—";
+  const intCell = (v: number | undefined): SimpleCellInput | string =>
+    v !== undefined && Number.isFinite(v) ? { value: Math.round(v), styleIdx: 8 } : "—";
+  const pctCell = (v: number | undefined): SimpleCellInput | string =>
+    v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: 4 } : "—";
+
+  const schedRows: SimpleSheetInput["rows"] = [
+    ["Crossfoot Professional Services, IT Consulting & Staffing Schedule", `v${CROSSFOOT_VERSION}`],
+    ["Source", safeText(report.sourceName)],
+    [],
+    [
+      "Sheet",
+      "Period",
+      "Currency",
+      "Months",
+      "Beg Headcount",
+      "Gross Hires",
+      "Attrition Count",
+      "End Headcount",
+      "Billable Headcount",
+      "Attrition Rate %",
+      "Avail Hrs / FTE",
+      "Utilization %",
+      "Billable Hours",
+      "Standard Bill Rate",
+      "Realized Bill Rate",
+      "Realization %",
+      "Hourly Pay Rate",
+      "Hourly Spread",
+      "Bill-to-Pay GM %",
+      "New Bookings",
+      "Book-to-Bill (x)",
+      "Ending Backlog",
+      "Backlog Coverage (mos)",
+      "Total Revenue",
+      "Rev / FTE",
+      "Cost of Services",
+      "Gross Profit",
+      "Gross Margin %",
+      "Adj EBITDA",
+      "EBITDA Margin %",
+      "Money Tol",
+    ],
+    ...report.schedule.map((s) => [
+      safeText(s.sheet),
+      safeText(s.period),
+      safeText(s.currency),
+      intCell(s.monthsInPeriod),
+      intCell(s.begHeadcount),
+      intCell(s.hires),
+      intCell(s.attritionCount),
+      intCell(s.endHeadcount),
+      intCell(s.billableHeadcount),
+      pctCell(s.attritionRatePct),
+      neutralDecCell(s.availHoursPerFte),
+      pctCell(s.utilizationPct),
+      intCell(s.billableHours),
+      neutralDecCell(s.standardBillRate),
+      neutralDecCell(s.realizedBillRate),
+      pctCell(s.realizationRatePct),
+      neutralDecCell(s.payRate),
+      neutralDecCell(s.hourlySpread),
+      pctCell(s.billPayMarginPct),
+      numCell(s.newBookings, s.currency),
+      neutralDecCell(s.bookToBill),
+      numCell(s.backlog, s.currency),
+      neutralDecCell(s.backlogMonths),
+      numCell(s.totalRevenue, s.currency),
+      numCell(s.revPerFte, s.currency),
+      numCell(s.costOfServices, s.currency),
+      numCell(s.grossProfit, s.currency),
+      pctCell(s.grossMarginPct),
+      numCell(s.adjEbitda, s.currency),
+      pctCell(s.ebitdaMarginPct),
+      neutralDecCell(s.moneyTol),
+    ]),
+  ];
+
+  return buildCleanXlsxBytes([
+    { name: "_Crossfoot_Pro_Audit", rows: auditRows },
+    { name: "_Crossfoot_Pro_Sched", rows: schedRows },
   ]);
 }

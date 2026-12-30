@@ -1,7 +1,7 @@
 /**
- * Crossfoot v8.2.0 — HISTORIC 60-Pillar Institutional M&A / QoE & Investment Committee (IC) Deal-Room Diligence Suite!
+ * Crossfoot v8.3.0 — 61-Pillar Institutional M&A / QoE & Investment Committee (IC) Deal-Room Diligence Suite!
  *
- * Orchestrates ALL 60 deterministic Crossfoot financial verification engines in a single zero-upload pass (weights sum = 100%: 40×2% + 20×1% = 100% EXACT!).
+ * Orchestrates ALL 61 deterministic Crossfoot financial verification engines in a single zero-upload pass (weights sum = 100%: 39×2% + 22×1% = 100% EXACT!).
  *  1. Excel Formula AST & Structural Integrity Audit (2%)
  *  2. 3-Statement Integrated Model Audit (2%)
  *  3. Institutional DCF, Enterprise Value Bridge & Multiples Valuation Audit (2%)
@@ -128,6 +128,7 @@ import { runWealthBrokerageAudit, type WealthAuditReport } from "./wealthBrokera
 import { runChemRefiningAudit, type ChemAuditReport } from "./chemRefiningAudit.ts";
 import { runMarketplaceGigAudit, type MarketplaceAuditReport } from "./marketplaceGigAudit.ts";
 import { runSportsEntertainmentAudit, formatEntUnitMoney, type EntAuditReport } from "./sportsEntertainmentAudit.ts";
+import { runStaffingConsultingAudit, formatProUnitMoney, type ProAuditReport } from "./staffingConsultingAudit.ts";
 
 export type DiligencePillarId =
   | "EXCEL_AST"
@@ -183,6 +184,7 @@ export type DiligencePillarId =
   | "CHEM_REFINING_MATERIALS"
   | "MARKETPLACE_GIG_ECON"
   | "SPORTS_ENTERTAINMENT_VENUE"
+  | "STAFFING_CONSULTING_PRO"
   | "FX_TRANSLATION"
   | "SAAS_COHORT"
   | "CAP_TABLE"
@@ -289,6 +291,7 @@ export interface DealRoomDiligenceReport {
   chemAudit?: ChemAuditReport;
   marketplaceAudit?: MarketplaceAuditReport;
   entertainmentAudit?: EntAuditReport;
+  consultingAudit?: ProAuditReport;
   fx?: FxTranslationAuditReport;
   saas?: SaasCohortAuditReport;
   capTable?: CapTableAuditReport;
@@ -4311,7 +4314,7 @@ export function runExecutiveDiligenceSuite(
       name: "Pharma / Biotech Pipeline & GTN",
       status: pharmaAudit.overallStatus,
       score: pharmaScore,
-      weight: 2,
+      weight: 1,
       passCount: pharmaAudit.passCount,
       warningCount: pharmaAudit.warningCount,
       failCount: pharmaAudit.failCount,
@@ -4339,7 +4342,7 @@ export function runExecutiveDiligenceSuite(
       name: "Pharma / Biotech Pipeline & GTN",
       status: "NOT_APPLICABLE",
       score: null,
-      weight: 2,
+      weight: 1,
       passCount: 0,
       warningCount: 0,
       failCount: 0,
@@ -5748,7 +5751,117 @@ export function runExecutiveDiligenceSuite(
     });
   }
 
-  // ── Pillar 54: Multi-Currency ASC 830 FX & Constant-Currency Audit (Weight 1 — 40×2% + 20×1% = 100%) ──
+  // ── Pillar 54: Institutional Professional Services, IT Consulting, Management Advisory & Staffing (Weight 1 — v8.3.0; 39×2% + 22×1% = 100%) ──
+  const consultingAudit = runStaffingConsultingAudit(input, { materiality: safeMateriality });
+  if (consultingAudit.overallStatus !== "INCOMPLETE") {
+    for (const w of consultingAudit.warnings) addWarning(w);
+    const proFails = consultingAudit.checks.filter((c) => c.status === "FAIL");
+    const proSchedByKey = new Map(consultingAudit.schedule.map((s) => [`${s.sheet}|${s.period}`, s]));
+    // RT73-07: Fine-grained upstream cascade dedup — catches HC rollforward -> Attrition/Rev-per-FTE/fallback Hours,
+    // and avoids falsely suppressing independent P&L/margin breaks when an unrelated upstream operand failed!
+    const isCascadingProDerived = (c: (typeof proFails)[number]): boolean => {
+      const sched = proSchedByKey.get(`${c.sheet}|${c.period}`);
+      const hcFail = proFails.find((o) => o.sheet === c.sheet && o.period === c.period && o.accountKey === "PRO_HEADCOUNT_ROLLFORWARD_PROOF");
+      if (c.accountKey === "PRO_ATTRITION_RATE_PROOF" || c.accountKey === "PRO_REV_PER_FTE_PROOF") {
+        if (hcFail) return true;
+      }
+      if (c.accountKey === "PRO_BILLABLE_HOURS_PROOF" && hcFail && sched && sched.billableHeadcount === undefined) {
+        return true;
+      }
+      if (c.accountKey === "PRO_HEADCOUNT_CARRYFORWARD_PROOF") {
+        if (proFails.some((o) => o.sheet === c.sheet && o.accountKey === "PRO_HEADCOUNT_ROLLFORWARD_PROOF" && c.label.includes(`(${o.period} ->`))) {
+          return true;
+        }
+      }
+      if (c.accountKey === "PRO_BILLING_REV_PROOF") {
+        const hrsFail = proFails.find((o) => o.sheet === c.sheet && o.period === c.period && o.accountKey === "PRO_BILLABLE_HOURS_PROOF");
+        if (hrsFail && typeof hrsFail.expected === "number" && sched?.realizedBillRate !== undefined && typeof c.actual === "number") {
+          const impliedRev = hrsFail.expected * sched.realizedBillRate;
+          if (Math.abs(c.actual - impliedRev) <= Math.max(sched.moneyTol, 0.005 * Math.abs(impliedRev))) return true;
+        }
+      }
+      const revFail = proFails.find((o) => o.sheet === c.sheet && o.period === c.period && o.accountKey === "PRO_BILLING_REV_PROOF");
+      if (revFail && typeof revFail.expected === "number" && revFail.expected > 0 && sched && typeof c.actual === "number") {
+        const impRev = revFail.expected;
+        if (c.accountKey === "PRO_REV_PER_FTE_PROOF") {
+          const hc = sched.endHeadcount ?? sched.billableHeadcount;
+          if (hc && hc > 0) {
+            const impRpf = impRev / hc;
+            if (Math.abs(c.actual - impRpf) <= Math.max(500, 0.01 * Math.abs(impRpf))) return true;
+          }
+        } else if (c.accountKey === "PRO_BOOK_TO_BILL_PROOF" && sched.newBookings !== undefined) {
+          if (Math.abs(c.actual - sched.newBookings / impRev) <= 0.02) return true;
+        } else if (c.accountKey === "PRO_BACKLOG_COVERAGE_PROOF" && sched.backlog !== undefined) {
+          const impMos = sched.backlog / (impRev / Math.max(1, sched.monthsInPeriod));
+          if (Math.abs(c.actual - impMos) <= 0.15) return true;
+        } else if (c.accountKey === "PRO_GROSS_PROFIT_PROOF" && sched.costOfServices !== undefined) {
+          const impGp = impRev - Math.abs(sched.costOfServices);
+          if (Math.abs(c.actual - impGp) <= Math.max(sched.moneyTol, 0.005 * Math.abs(impGp))) return true;
+        } else if (c.accountKey === "PRO_GROSS_MARGIN_PROOF" && sched.grossProfit !== undefined) {
+          if (Math.abs(c.actual - sched.grossProfit / impRev) <= 0.005) return true;
+        } else if (c.accountKey === "PRO_EBITDA_MARGIN_PROOF" && sched.adjEbitda !== undefined) {
+          if (Math.abs(c.actual - sched.adjEbitda / impRev) <= 0.005) return true;
+        }
+      }
+      if (c.accountKey === "PRO_GROSS_MARGIN_PROOF") {
+        const gpFail = proFails.find((o) => o.sheet === c.sheet && o.period === c.period && o.accountKey === "PRO_GROSS_PROFIT_PROOF");
+        if (gpFail && typeof gpFail.expected === "number" && sched?.totalRevenue && sched.totalRevenue > 0 && typeof c.actual === "number") {
+          if (Math.abs(c.actual - gpFail.expected / sched.totalRevenue) <= 0.005) return true;
+        }
+      }
+      return false;
+    };
+    const proIndepFails = proFails.filter((c) => !isCascadingProDerived(c)).length;
+    const proDerivedFails = proFails.length - proIndepFails;
+    const proScore = Math.max(0, Math.round(100 - proIndepFails * 25 - proDerivedFails * 8 - consultingAudit.warningCount * 8));
+    const proTags: string[] = [];
+    if (consultingAudit.metrics.latestUtilizationPct !== undefined) {
+      proTags.push(`Util ${(consultingAudit.metrics.latestUtilizationPct * 100).toFixed(1)}%`);
+    }
+    if (consultingAudit.metrics.latestRealizedBillRate !== undefined) {
+      const brCcy = consultingAudit.metrics.latestRealizedBillRateCurrency ?? consultingAudit.currency;
+      proTags.push(`Bill ${formatProUnitMoney(consultingAudit.metrics.latestRealizedBillRate, brCcy)}/hr`);
+    }
+    if (consultingAudit.metrics.latestBookToBill !== undefined) {
+      proTags.push(`B2B ${consultingAudit.metrics.latestBookToBill.toFixed(2)}x`);
+    }
+    if (consultingAudit.metrics.latestAttritionRatePct !== undefined) {
+      proTags.push(`Attr ${(consultingAudit.metrics.latestAttritionRatePct * 100).toFixed(1)}%`);
+    }
+    pillars.push({
+      id: "STAFFING_CONSULTING_PRO",
+      name: "Consulting, IT Services & Staffing",
+      status: consultingAudit.overallStatus,
+      score: proScore,
+      weight: 1,
+      passCount: consultingAudit.passCount,
+      warningCount: consultingAudit.warningCount,
+      failCount: consultingAudit.failCount,
+      headline: `${consultingAudit.metrics.standardLabel} (${consultingAudit.metrics.periodCount} periods${proTags.length > 0 ? ` · ${proTags.join(" · ")}` : ""}): ${consultingAudit.passCount} Pass · ${consultingAudit.warningCount} Warn · ${consultingAudit.failCount} Fail`,
+    });
+    for (const c of consultingAudit.checks) {
+      if (c.status === "FAIL") {
+        const isDerived = isCascadingProDerived(c);
+        pushFlag("STAFFING_CONSULTING_PRO", "Consulting, IT Services & Staffing", isDerived ? "HIGH" : "CRITICAL", "RED", c.label, c.detail, c.refs);
+      } else if (c.status === "WARNING") {
+        pushFlag("STAFFING_CONSULTING_PRO", "Consulting, IT Services & Staffing", "MEDIUM", "AMBER", c.label, c.detail, c.refs);
+      }
+    }
+  } else {
+    pillars.push({
+      id: "STAFFING_CONSULTING_PRO",
+      name: "Consulting, IT Services & Staffing",
+      status: "NOT_APPLICABLE",
+      score: null,
+      weight: 1,
+      passCount: 0,
+      warningCount: 0,
+      failCount: 0,
+      headline: "No Professional Services, IT Consulting or Staffing (Utilization, Bill/Pay Rate, Headcount Rollforward, Attrition or Book-to-Bill) schedule detected.",
+    });
+  }
+
+  // ── Pillar 55: Multi-Currency ASC 830 FX & Constant-Currency Audit (Weight 1 — 39×2% + 22×1% = 100%) ──
   const fxMat =
     safeMateriality !== undefined
       ? safeMateriality
@@ -5808,7 +5921,7 @@ export function runExecutiveDiligenceSuite(
     });
   }
 
-  // ── Pillar 27: SaaS ARR Waterfall, NDR/GRR & Unit Economics Audit (Weight 2) ──
+  // ── Pillar 56: SaaS ARR Waterfall, NDR/GRR & Unit Economics Audit (Weight 1 — 39×2% + 22×1% = 100%) ──
   const saas = runSaasCohortAudit(input, { period: opts?.period, materiality: safeMateriality });
   const saasAlertMetrics = saas.metrics.filter((m) => m.status === "ALERT");
   const saasWatchMetrics = saas.metrics.filter((m) => m.status === "WATCH");
@@ -5877,7 +5990,7 @@ export function runExecutiveDiligenceSuite(
     });
   }
 
-  // ── Pillar 55: Cap Table, Option Pool, SAFE & ASC 260 Diluted EPS (Weight 1 — 41×2% + 18×1% = 100%) ──
+  // ── Pillar 57: Cap Table, Option Pool, SAFE & ASC 260 Diluted EPS (Weight 1 — 39×2% + 22×1% = 100%) ──
   const capTable = runCapTableAudit(input, { materiality: safeMateriality });
   if (capTable.overallStatus !== "INCOMPLETE") {
     for (const w of capTable.warnings) addWarning(w);
@@ -5928,7 +6041,7 @@ export function runExecutiveDiligenceSuite(
     });
   }
 
-  // ── Pillar 56: CFO Working Capital & KPI Benchmarks (Weight 1 — 41×2% + 18×1% = 100%) ──
+  // ── Pillar 58: CFO Working Capital & KPI Benchmarks (Weight 1 — 39×2% + 22×1% = 100%) ──
   const kpis = computeWorkingCapitalAndKpis(input, { period: opts?.period });
   if (kpis.metrics.length > 0) {
     for (const w of kpis.warnings) addWarning(w);
@@ -5967,7 +6080,7 @@ export function runExecutiveDiligenceSuite(
     });
   }
 
-  // ── Pillar 30: Bank Debt Covenant Compliance (Weight 2) ──
+  // ── Pillar 59: Bank Debt Covenant Compliance (Weight 1 — 39×2% + 22×1% = 100%) ──
   const covDefs = opts?.covenants ?? DEFAULT_CREDIT_COVENANTS;
   const covenants = input.pdfModel ? evaluateDebtCovenants(input.pdfModel, { covenants: covDefs }) : undefined;
   const evaluatedCovs = covenants ? covenants.checks.filter((r) => r.status !== "INSUFFICIENT_DATA") : [];
@@ -6008,7 +6121,7 @@ export function runExecutiveDiligenceSuite(
     });
   }
 
-  // ── Pillar 31: Forensic Benford's Law & Plug Screening (Weight 2) ──
+  // ── Pillar 60: Forensic Benford's Law & Plug Screening (Weight 1 — 39×2% + 22×1% = 100%) ──
   const forensics = runForensicAudit(input);
   if (forensics.sampleSize >= 10) {
     for (const w of forensics.warnings) addWarning(w);
@@ -6047,7 +6160,7 @@ export function runExecutiveDiligenceSuite(
     });
   }
 
-  // ── Pillar 32: Multi-Period Variance Bridge (Weight 2) ──
+  // ── Pillar 61: Multi-Period Variance Bridge (Weight 1 — 39×2% + 22×1% = 100%) ──
   const variance = computePeriodVarianceBridge(input, {
     priorPeriod: opts?.priorPeriod,
     currentPeriod: opts?.currentPeriod,
@@ -6182,6 +6295,7 @@ export function runExecutiveDiligenceSuite(
     chemAudit,
     marketplaceAudit,
     entertainmentAudit,
+    consultingAudit,
     fx,
     saas,
     capTable,
@@ -6222,7 +6336,7 @@ export function buildDealRoomMemoMarkdown(
   lines.push(``);
 
   lines.push(
-    `## 60-Pillar Diligence Scorecard`,
+    `## 61-Pillar Diligence Scorecard`,
     ``,
     `| Pillar | Status | Score | Weight | Pass | Warn | Fail | Summary |`,
     `| --- | :---: | ---: | ---: | ---: | ---: | ---: | --- |`,

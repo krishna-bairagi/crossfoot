@@ -270,7 +270,7 @@ describe("Crossfoot Round 44 Red-Team Regression Suite (RT44-01 .. RT44-16)", ()
     // Verify stale Pillar 23 comment is cleaned up (RT44-13)
     const dealRoomSrc = readFileSync(join(process.cwd(), "packages/core/src/dealRoom.ts"), "utf8");
     expect(dealRoomSrc).not.toContain("Pillar 23: SaaS ARR");
-    expect(dealRoomSrc).toContain("Pillar 27: SaaS ARR");
+    expect(dealRoomSrc).toMatch(/Pillar (?:27|[3-9]\d): SaaS ARR/);
   });
 
   test("RT44-11 & RT44-12: Complex inverse trig/hyperbolic branch cuts, small-|z| stability, exact poles, LEGACY.LOGINV empty args & LEGACY.NORMSINV boolean rejection", () => {

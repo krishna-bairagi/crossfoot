@@ -95,6 +95,9 @@ import {
   buildSportsEntertainmentAuditMemoMarkdown,
   formatEntMoney,
   formatEntUnitMoney,
+  buildStaffingConsultingAuditMemoMarkdown,
+  formatProMoney,
+  formatProUnitMoney,
   formatChemUnitMoney,
   buildSaasAuditMemoMarkdown,
   buildSignOffLedgerCsv,
@@ -176,6 +179,7 @@ import {
   runChemRefiningAudit,
   runMarketplaceGigAudit,
   runSportsEntertainmentAudit,
+  runStaffingConsultingAudit,
   runSaasCohortAudit,
   runThreeStatementModelAudit,
   runValuationAudit,
@@ -248,6 +252,7 @@ import {
   type ChemAuditReport,
   type MarketplaceAuditReport,
   type EntAuditReport,
+  type ProAuditReport,
   type ReviewerSignOff,
   type RoundingMode,
   type SaasCohortAuditReport,
@@ -322,6 +327,7 @@ import {
   exportChemRefiningAuditXlsx,
   exportMarketplaceGigAuditXlsx,
   exportSportsEntertainmentAuditXlsx,
+  exportStaffingConsultingAuditXlsx,
   exportSaasCohortAuditXlsx,
   exportSensitivityXlsx,
   exportSurgicalAuditedXlsx,
@@ -485,6 +491,7 @@ interface StudioState {
   chemReport: ChemAuditReport | null;
   marketplaceReport: MarketplaceAuditReport | null;
   entertainmentReport: EntAuditReport | null;
+  consultingReport: ProAuditReport | null;
   dealRoomReport: DealRoomDiligenceReport | null;
   activeExcelRiskKind: string | null;
   excelRiskCursor: number;
@@ -591,6 +598,7 @@ const state: StudioState = {
   chemReport: null,
   marketplaceReport: null,
   entertainmentReport: null,
+  consultingReport: null,
   dealRoomReport: null,
   activeExcelRiskKind: null,
   excelRiskCursor: 0,
@@ -1990,6 +1998,12 @@ function recomputeReportAndRender(): void {
     recomputeAndRenderEntertainmentPanel();
   } else {
     state.entertainmentReport = null;
+  }
+  const proPanel = document.getElementById("consulting-panel");
+  if (proPanel && !proPanel.classList.contains("hidden")) {
+    recomputeAndRenderConsultingPanel();
+  } else {
+    state.consultingReport = null;
   }
   const drPanel = document.getElementById("dealroom-panel");
   if (drPanel && !drPanel.classList.contains("hidden")) {
@@ -4778,6 +4792,7 @@ function wireEvents(): void {
   wireChemPanelEvents();
   wireMarketplacePanelEvents();
   wireEntertainmentPanelEvents();
+  wireConsultingPanelEvents();
   wireDealRoomPanelEvents();
   wireManualSnipDrag();
 }
@@ -4846,6 +4861,7 @@ function resetSensitivityAndRiskUi(): void {
   state.chemReport = null;
   state.marketplaceReport = null;
   state.entertainmentReport = null;
+  state.consultingReport = null;
   state.dealRoomReport = null;
   lastSensWorkbookFileName = "";
   const sensPanel = document.getElementById("sensitivity-panel");
@@ -5453,6 +5469,26 @@ function resetSensitivityAndRiskUi(): void {
   if (entGrid) clearChildren(entGrid);
   const entTbody = document.getElementById("entertainment-checks-tbody");
   if (entTbody) clearChildren(entTbody);
+  document.getElementById("consulting-panel")?.classList.add("hidden");
+  document.getElementById("open-consulting-btn")?.setAttribute("aria-expanded", "false");
+  const proSummary = document.getElementById("consulting-summary");
+  if (proSummary) proSummary.textContent = "";
+  const proExpBtn = document.getElementById("consulting-export-xlsx-btn") as HTMLButtonElement | null;
+  if (proExpBtn) proExpBtn.disabled = true;
+  const proCopyBtn = document.getElementById("consulting-copy-md-btn") as HTMLButtonElement | null;
+  proCopyGen++;
+  if (proCopyTimer) {
+    clearTimeout(proCopyTimer);
+    proCopyTimer = null;
+  }
+  if (proCopyBtn) {
+    proCopyBtn.disabled = true;
+    proCopyBtn.textContent = "Copy Consulting Memo";
+  }
+  const proGrid = document.getElementById("consulting-summary-grid");
+  if (proGrid) clearChildren(proGrid);
+  const proTbody = document.getElementById("consulting-checks-tbody");
+  if (proTbody) clearChildren(proTbody);
   const autoGrid = document.getElementById("auto-summary-grid");
   if (autoGrid) clearChildren(autoGrid);
   const autoTbody = document.getElementById("auto-checks-tbody");
@@ -20159,6 +20195,302 @@ function wireEntertainmentPanelEvents(): void {
     } catch {
       if (gen === entCopyGen) {
         showErrorBanner("Clipboard write blocked by browser — download Sports/Venues .xlsx instead.");
+      }
+    }
+  });
+}
+
+function recomputeAndRenderConsultingPanel(): void {
+  if (!state.xlsxModel && !state.pdfModel) {
+    state.consultingReport = null;
+    return;
+  }
+  const materiality = state.materialityMicro > 0n ? Number(state.materialityMicro) / 1_000_000 : undefined;
+  const report = runStaffingConsultingAudit(
+    { pdfModel: state.pdfModel ?? undefined, xlsxModel: state.xlsxModel ?? undefined },
+    { materiality },
+  );
+  state.consultingReport = report;
+  renderConsultingPanel(report);
+}
+
+function renderConsultingPanel(report: ProAuditReport): void {
+  const summaryEl = document.getElementById("consulting-summary");
+  const gridEl = document.getElementById("consulting-summary-grid");
+  const tbody = document.getElementById("consulting-checks-tbody");
+  const exportBtn = document.getElementById("consulting-export-xlsx-btn") as HTMLButtonElement | null;
+  const copyBtn = document.getElementById("consulting-copy-md-btn") as HTMLButtonElement | null;
+
+  const isIncomplete = report.overallStatus === "INCOMPLETE";
+  if (exportBtn) exportBtn.disabled = isIncomplete;
+  if (copyBtn) copyBtn.disabled = isIncomplete;
+
+  const m = report.metrics;
+  const mCcy = m.latestCurrency ?? report.currency;
+  const brCcy = m.latestRealizedBillRateCurrency ?? mCcy;
+  const rpfCcy = m.latestRevPerFteCurrency ?? mCcy;
+  if (summaryEl) {
+    const tags: string[] = [`${report.overallStatus} (${report.passCount} Pass · ${report.warningCount} Warn · ${report.failCount} Fail)`];
+    if (m.latestUtilizationPct !== undefined) tags.push(`Util ${(m.latestUtilizationPct * 100).toFixed(1)}%`);
+    if (m.latestRealizedBillRate !== undefined) tags.push(`Bill ${formatProUnitMoney(m.latestRealizedBillRate, brCcy)}/hr`);
+    if (m.latestBookToBill !== undefined) tags.push(`B2B ${m.latestBookToBill.toFixed(2)}x`);
+    summaryEl.textContent = tags.join(" · ");
+  }
+
+  const fmtVal = (v: number | string, u: ProAuditReport["checks"][number]["unit"], ccy: string): string => {
+    if (typeof v !== "number") return String(v);
+    if (u === "PERCENT") return `${(v * 100).toFixed(2)}%`;
+    if (u === "RATIO") return `${v.toFixed(2)}x`;
+    if (u === "MONTHS") return `${v.toFixed(1)} mos`;
+    if (u === "UNIT_MONEY") return formatProUnitMoney(v, ccy);
+    if (u === "COUNT") return Math.round(v).toLocaleString("en-US");
+    return formatProMoney(v, ccy);
+  };
+
+  if (gridEl) {
+    clearChildren(gridEl);
+    interface Card {
+      name: string;
+      status: "PASS" | "BREACH" | "AMBIGUOUS_ROUNDING";
+      badge: string;
+      lines: string[];
+    }
+    const cards: Card[] = [];
+
+    // RT73-01: Match exact ProKey tokens (`PRO_ERR_BEG_HC`, `PRO_ERR_END_HC`, `PRO_ERR_TOTAL_REV`, etc.)!
+    const isTalentErr = (k: string) => /^PRO_ERR_(?:BEG_HC|HIRES|ATTRITION_|END_HC)/.test(k);
+    const isPnlErr = (k: string) => /^PRO_ERR_(?:NEW_BOOKINGS|BOOK_TO_BILL|BACKLOG|TOTAL_REV|REV_PER_FTE|COST_OF_SERVICES|GROSS_|ADJ_EBITDA|EBITDA_)/.test(k);
+
+    const utilChecks = report.checks.filter(
+      (c) =>
+        [
+          "PRO_BILLABLE_HOURS_PROOF",
+          "PRO_BILLING_REV_PROOF",
+          "PRO_HOURLY_SPREAD_PROOF",
+          "PRO_BILL_PAY_MARGIN_PROOF",
+          "PRO_REALIZATION_RATE_PROOF",
+          "PRO_WATCH_LOW_UTIL",
+          "PRO_WATCH_LOW_REALIZATION",
+          "PRO_BILL_HC_DOMAIN_ERR",
+          "PRO_AVAIL_HRS_DOMAIN_ERR",
+          "PRO_UTIL_DOMAIN_ERR",
+          "PRO_HOURS_DOMAIN_ERR",
+          "PRO_STD_RATE_DOMAIN_ERR",
+          "PRO_BILL_RATE_DOMAIN_ERR",
+          "PRO_PAY_RATE_DOMAIN_ERR",
+          "PRO_BP_MARGIN_DOMAIN_ERR",
+          "PRO_REALIZATION_DOMAIN_ERR",
+          "PRO_CURRENCY_MISMATCH",
+        ].includes(c.accountKey) || (c.accountKey.startsWith("PRO_ERR_") && !isTalentErr(c.accountKey) && !isPnlErr(c.accountKey)),
+    );
+    if (utilChecks.length > 0 || m.latestUtilizationPct !== undefined || m.latestRealizedBillRate !== undefined) {
+      const hasFail = utilChecks.some((c) => c.status === "FAIL");
+      const hasWarn = !hasFail && utilChecks.some((c) => c.status === "WARNING");
+      cards.push({
+        name: "Utilization, Bill Rate & Spread",
+        status: hasFail ? "BREACH" : hasWarn ? "AMBIGUOUS_ROUNDING" : "PASS",
+        badge: hasFail ? "BREAK" : hasWarn ? "REVIEW" : "TIED",
+        lines: [
+          `Utilization / Bill Rate: ${m.latestUtilizationPct !== undefined ? `${(m.latestUtilizationPct * 100).toFixed(1)}%` : "—"} / ${m.latestRealizedBillRate !== undefined ? `${formatProUnitMoney(m.latestRealizedBillRate, brCcy)}/hr` : "—"}`,
+          `Staffing Bill-to-Pay GM: ${m.latestBillPayMarginPct !== undefined ? `${(m.latestBillPayMarginPct * 100).toFixed(1)}%` : "—"}`,
+        ],
+      });
+    }
+
+    const talentChecks = report.checks.filter(
+      (c) =>
+        [
+          "PRO_HEADCOUNT_ROLLFORWARD_PROOF",
+          "PRO_HEADCOUNT_CARRYFORWARD_PROOF",
+          "PRO_ATTRITION_RATE_PROOF",
+          "PRO_WATCH_HIGH_ATTRITION",
+          "PRO_BEG_HC_DOMAIN_ERR",
+          "PRO_HIRES_DOMAIN_ERR",
+          "PRO_END_HC_DOMAIN_ERR",
+          "PRO_ATTRITION_DOMAIN_ERR",
+        ].includes(c.accountKey) || isTalentErr(c.accountKey),
+    );
+    if (talentChecks.length > 0 || m.latestHeadcount !== undefined || m.latestAttritionRatePct !== undefined) {
+      const hasFail = talentChecks.some((c) => c.status === "FAIL");
+      const hasWarn = !hasFail && talentChecks.some((c) => c.status === "WARNING");
+      cards.push({
+        name: "Headcount Rollforward & Attrition",
+        status: hasFail ? "BREACH" : hasWarn ? "AMBIGUOUS_ROUNDING" : "PASS",
+        badge: hasFail ? "BREAK" : hasWarn ? "REVIEW" : "TIED",
+        lines: [
+          `Ending Headcount: ${m.latestHeadcount !== undefined ? Math.round(m.latestHeadcount).toLocaleString("en-US") : "—"}`,
+          `Annualized Attrition: ${m.latestAttritionRatePct !== undefined ? `${(m.latestAttritionRatePct * 100).toFixed(1)}%` : "—"}`,
+        ],
+      });
+    }
+
+    const pnlChecks = report.checks.filter(
+      (c) =>
+        [
+          "PRO_REV_PER_FTE_PROOF",
+          "PRO_BOOK_TO_BILL_PROOF",
+          "PRO_BACKLOG_COVERAGE_PROOF",
+          "PRO_GROSS_PROFIT_PROOF",
+          "PRO_GROSS_MARGIN_PROOF",
+          "PRO_EBITDA_MARGIN_PROOF",
+          "PRO_WATCH_WEAK_BTB",
+          "PRO_WATCH_THIN_MARGIN",
+          "PRO_BOOKINGS_DOMAIN_ERR",
+          "PRO_BACKLOG_DOMAIN_ERR",
+          "PRO_BTB_DOMAIN_ERR",
+          "PRO_BACKLOG_MOS_DOMAIN_ERR",
+          "PRO_REV_DOMAIN_ERR",
+          "PRO_REV_PER_FTE_DOMAIN_ERR",
+          "PRO_GM_DOMAIN_ERR",
+          "PRO_EBITDA_MGN_DOMAIN_ERR",
+        ].includes(c.accountKey) || isPnlErr(c.accountKey),
+    );
+    if (
+      pnlChecks.length > 0 ||
+      m.latestBookToBill !== undefined ||
+      m.latestGrossMarginPct !== undefined ||
+      m.latestEbitdaMarginPct !== undefined ||
+      m.latestRevPerFte !== undefined
+    ) {
+      const hasFail = pnlChecks.some((c) => c.status === "FAIL");
+      const hasWarn = !hasFail && pnlChecks.some((c) => c.status === "WARNING");
+      cards.push({
+        name: "Bookings, Rev/FTE & Margins",
+        status: hasFail ? "BREACH" : hasWarn ? "AMBIGUOUS_ROUNDING" : "PASS",
+        badge: hasFail ? "BREAK" : hasWarn ? "REVIEW" : "TIED",
+        lines: [
+          `Book-to-Bill / Rev/FTE: ${m.latestBookToBill !== undefined ? `${m.latestBookToBill.toFixed(2)}x` : "—"} / ${m.latestRevPerFte !== undefined ? formatProMoney(m.latestRevPerFte, rpfCcy) : "—"}`,
+          `Gross / Adj EBITDA Margin: ${m.latestGrossMarginPct !== undefined ? `${(m.latestGrossMarginPct * 100).toFixed(1)}%` : "—"} / ${m.latestEbitdaMarginPct !== undefined ? `${(m.latestEbitdaMarginPct * 100).toFixed(1)}%` : "—"}`,
+        ],
+      });
+    }
+
+    if (cards.length === 0) {
+      const emptyCard = el("div", "covenant-card");
+      emptyCard.appendChild(el("div", "covenant-title", "No Consulting, IT Services or Staffing Schedule Detected"));
+      emptyCard.appendChild(
+        el(
+          "div",
+          "covenant-detail",
+          "Upload a workbook with Consultant Utilization/Billable Hours, Bill/Pay Rate Spread, Headcount Rollforward & Attrition, or Consulting Book-to-Bill/Backlog.",
+        ),
+      );
+      gridEl.appendChild(emptyCard);
+    } else {
+      for (const card of cards) {
+        const div = el("div", `covenant-card covenant-${card.status}`);
+        const head = el("div", "covenant-head");
+        head.appendChild(el("span", "covenant-title", card.name));
+        head.appendChild(el("span", `covenant-badge covenant-badge-${card.status}`, card.badge));
+        div.appendChild(head);
+        for (const ln of card.lines) div.appendChild(el("div", "covenant-detail mono-sm", ln));
+        gridEl.appendChild(div);
+      }
+    }
+  }
+
+  if (tbody) {
+    clearChildren(tbody);
+    for (const c of report.checks) {
+      const tr = document.createElement("tr");
+      tr.appendChild(el("td", "mono-sm", c.id));
+      const titleTd = document.createElement("td");
+      titleTd.appendChild(el("div", "finding-title", c.label));
+      titleTd.appendChild(el("div", "finding-sub", c.detail));
+      tr.appendChild(titleTd);
+      tr.appendChild(el("td", "mono-sm", fmtVal(c.expected, c.unit, c.currency)));
+      tr.appendChild(el("td", "mono-sm", fmtVal(c.actual, c.unit, c.currency)));
+      const refsTd = el("td", "mono-sm");
+      if (c.refs.length === 0) {
+        refsTd.textContent = "—";
+      } else {
+        for (const ref of c.refs) {
+          const btn = el("button", "cell-jump-btn mono-sm", `${ref.sheet}!${ref.address}`);
+          btn.type = "button";
+          btn.addEventListener("click", () => {
+            jumpToWorkbookCell(ref.sheet, ref.address);
+          });
+          refsTd.appendChild(btn);
+        }
+      }
+      tr.appendChild(refsTd);
+      const pillTd = document.createElement("td");
+      const sevCls =
+        c.status === "FAIL" ? "sev-pill sev-pill-RED" : c.status === "WARNING" ? "sev-pill sev-pill-AMBER" : "sev-pill sev-pill-GREEN";
+      pillTd.appendChild(el("span", sevCls, c.status));
+      tr.appendChild(pillTd);
+      tbody.appendChild(tr);
+    }
+  }
+}
+
+let proCopyTimer: ReturnType<typeof setTimeout> | null = null;
+let proCopyGen = 0;
+
+function wireConsultingPanelEvents(): void {
+  const openBtn = document.getElementById("open-consulting-btn");
+  const closeBtn = document.getElementById("close-consulting-btn");
+  const panel = document.getElementById("consulting-panel");
+  const exportXlsxBtn = document.getElementById("consulting-export-xlsx-btn");
+  const copyMdBtn = document.getElementById("consulting-copy-md-btn");
+
+  const closeProPanel = () => {
+    proCopyGen++;
+    panel?.classList.add("hidden");
+    openBtn?.setAttribute("aria-expanded", "false");
+    if (proCopyTimer) {
+      clearTimeout(proCopyTimer);
+      proCopyTimer = null;
+      if (copyMdBtn) copyMdBtn.textContent = "Copy Consulting Memo";
+    }
+  };
+  openBtn?.addEventListener("click", () => {
+    if (!panel || (!state.pdfModel && !state.xlsxModel)) return;
+    if (!panel.classList.contains("hidden")) {
+      closeProPanel();
+      return;
+    }
+    panel.classList.remove("hidden");
+    openBtn.setAttribute("aria-expanded", "true");
+    recomputeAndRenderConsultingPanel();
+    panel.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  });
+  closeBtn?.addEventListener("click", closeProPanel);
+  exportXlsxBtn?.addEventListener("click", () => {
+    if (!state.consultingReport) recomputeAndRenderConsultingPanel();
+    if (!state.consultingReport || state.consultingReport.overallStatus === "INCOMPLETE") return;
+    try {
+      const bytes = exportStaffingConsultingAuditXlsx(state.consultingReport, state.engagement);
+      const base = state.consultingReport.sourceName.replace(/[^A-Za-z0-9._-]+/g, "_").slice(0, 48);
+      triggerDownload(
+        bytes,
+        `Crossfoot_Consulting_${base}.xlsx`,
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      );
+    } catch (err) {
+      showErrorBanner(`Consulting .xlsx export failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  });
+  copyMdBtn?.addEventListener("click", async () => {
+    if (!state.consultingReport) recomputeAndRenderConsultingPanel();
+    if (!state.consultingReport || state.consultingReport.overallStatus === "INCOMPLETE") return;
+    const gen = ++proCopyGen;
+    const md = buildStaffingConsultingAuditMemoMarkdown(state.consultingReport, state.engagement)
+      .replace(/\r\n?/g, "\n")
+      .replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, "?");
+    try {
+      await navigator.clipboard.writeText(md);
+      if (gen !== proCopyGen || panel?.classList.contains("hidden")) return;
+      copyMdBtn.textContent = "Copied Memo ✓";
+      if (proCopyTimer) clearTimeout(proCopyTimer);
+      proCopyTimer = setTimeout(() => {
+        if (gen !== proCopyGen) return;
+        copyMdBtn.textContent = "Copy Consulting Memo";
+        proCopyTimer = null;
+      }, 2000);
+    } catch {
+      if (gen === proCopyGen) {
+        showErrorBanner("Clipboard write blocked by browser — download Consulting .xlsx instead.");
       }
     }
   });

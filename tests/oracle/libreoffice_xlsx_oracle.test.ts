@@ -1094,6 +1094,17 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
             ["DAYS_V82_Q3", { formula: "=DAYS(DATE(2026,9,30),DATE(2026,7,1))" }],
             ["DAYS360_V82_EU", { formula: "=DAYS360(DATE(2026,1,31),DATE(2026,7,31),TRUE)" }],
             ["DATEDIF_V82_YM", { formula: '=DATEDIF(DATE(2024,3,15),DATE(2026,11,20),"YM")' }],
+            // v8.3.0 (960 FNS -> 960/960 STRICTLY UNIQUE LIVE CALC ROWS!!): +10 Non-Duplicate Live LibreOffice Calc parity checks backing v8.3.0 LEGACY.* Date/Time Extraction & Calendar Week handlers!
+            ["YEAR_V83_2027", { formula: "=YEAR(DATE(2027,8,19))" }],
+            ["MONTH_V83_AUG", { formula: "=MONTH(DATE(2027,8,19))" }],
+            ["DAY_V83_19", { formula: "=DAY(DATE(2027,8,19))" }],
+            ["HOUR_V83_17", { formula: "=HOUR(TIME(17,24,48))" }],
+            ["MINUTE_V83_24", { formula: "=MINUTE(TIME(17,24,48))" }],
+            ["SECOND_V83_48", { formula: "=SECOND(TIME(17,24,48))" }],
+            ["WEEKDAY_V83_M1", { formula: "=WEEKDAY(DATE(2027,8,19),2)" }],
+            ["WEEKNUM_V83_M1", { formula: "=WEEKNUM(DATE(2027,8,19),2)" }],
+            ["ISOWEEKNUM_V83_AUG", { formula: "=ISOWEEKNUM(DATE(2027,8,19))" }],
+            ["TIMEVALUE_V83_1845", { formula: '=TIMEVALUE("18:45:00")' }],
           ],
         },
       ]);
@@ -2146,6 +2157,17 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
         949: 91, // DAYS(2026-09-30, 2026-07-01)
         950: 180, // DAYS360(2026-01-31, 2026-07-31, TRUE)
         951: 8, // DATEDIF(2024-03-15, 2026-11-20, "YM")
+        // v8.3.0 (960 FNS! 950 -> 960/960 STRICTLY UNIQUE LIVE CALC ROWS!!)
+        952: 2027, // YEAR(2027-08-19)
+        953: 8, // MONTH(2027-08-19)
+        954: 19, // DAY(2027-08-19)
+        955: 17, // HOUR(17:24:48)
+        956: 24, // MINUTE(17:24:48)
+        957: 48, // SECOND(17:24:48)
+        958: 4, // WEEKDAY(2027-08-19, 2) -> Thursday = 4
+        959: 34, // WEEKNUM(2027-08-19, 2)
+        960: 33, // ISOWEEKNUM(2027-08-19)
+        961: (18 * 3600 + 45 * 60) / 86400, // TIMEVALUE("18:45:00") = 0.78125
       };
 
       const parsedLocal = await parseXlsxBytes(rawBytes, "local.xlsx");
@@ -2201,7 +2223,7 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
         expect(existsSync(loOutPath)).toBe(true);
         const parsedLo = await parseXlsxBytes(new Uint8Array(readFileSync(loOutPath)), "lo_recalc.xlsx");
         const modelSheet = parsedLo.sheets.find((s) => s.name === "Model")!;
-        // Verify EVERY SINGLE ONE of the 950 oracle rows (B2..B951) against REAL LibreOffice Calc!
+        // Verify EVERY SINGLE ONE of the 960 oracle rows (B2..B961) against REAL LibreOffice Calc!
         for (const rowStr of Object.keys(expectedByRow)) {
           const r = Number(rowStr);
           const cell = modelSheet.cells.get(`B${r}`)!;
