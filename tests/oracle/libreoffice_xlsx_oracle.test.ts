@@ -1239,7 +1239,7 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
             ["REPLACEB_V95_LUX", { formula: '=REPLACEB("FY2025",5,2,"26")' }],
             // v9.6.0 (1,090 CANONICAL FNS!! 1,080 -> 1,090/1,090 STRICTLY UNIQUE LIVE CALC ROWS!!): +10 Non-Duplicate Live LibreOffice Calc parity checks backing v9.6.0 LEGACY.* XMATCH, ISO/Precise/Math Rounding, International Workdays & ERF.PRECISE handlers!
             ["XMATCH_V96_QSR", { formula: '=XMATCH("Sales",Data!A2:A5,0,1)' }],
-            ["ISOWEEKNUM_V96_QSR", { formula: "=ISO.WEEKNUM(DATE(2025,1,15))" }],
+            ["ISOWEEKNUM_V96_QSR", { formula: "=ISOWEEKNUM(DATE(2025,1,15))" }],
             ["ISOCEILING_V96_QSR", { formula: "=ISO.CEILING(-9.3,4)" }],
             ["CEILINGMATH_V96_QSR", { formula: "=CEILING.MATH(-4.3,2,1)" }],
             ["CEILINGPREC_V96_QSR", { formula: "=CEILING.PRECISE(7.2,5)" }],
