@@ -1,7 +1,7 @@
 /**
- * Crossfoot v6.0.0 — Unified 38-Pillar Institutional M&A / QoE & Investment Committee (IC) Deal-Room Diligence Suite!
+ * Crossfoot v6.1.0 — Unified 39-Pillar Institutional M&A / QoE & Investment Committee (IC) Deal-Room Diligence Suite!
  *
- * Orchestrates ALL 38 deterministic Crossfoot financial verification engines in a single zero-upload pass (weights sum = 100%: 12×4% + 26×2% = 100%).
+ * Orchestrates ALL 39 deterministic Crossfoot financial verification engines in a single zero-upload pass (weights sum = 100%: 11×4% + 28×2% = 100%).
  *  1. Excel Formula AST & Structural Integrity Audit (4%)
  *  2. 3-Statement Integrated Model Audit (4%)
  *  3. Institutional DCF, Enterprise Value Bridge & Multiples Valuation Audit (2%)
@@ -18,7 +18,7 @@
  * 14. ASC 350-20 / IAS 36 Goodwill & Indefinite-Lived Intangibles Quantitative Impairment & Rollforward Audit (2%)
  * 15. ASC 815 / IFRS 9 Derivatives, Hedge Accounting Effectiveness (80%-125%), AOCI Rollforward & CVA/Netting Audit (2%)
  * 16. ASC 280 / IFRS 8 & ASU 2023-07 Segment Reporting, Eliminations, CODM Bridge, 75% Limit & Geographic Audit (2%)
- * 17. ASC 410/420/450/460 & IAS 37 ARO, Restructuring Reserves, Warranties & Legal Contingencies Audit (4%)
+ * 17. ASC 410/420/450/460 & IAS 37 ARO, Restructuring Reserves, Warranties & Legal Contingencies Audit (2%)
  * 18. ASC 810 / ASC 323 & IFRS 10 Intercompany Consolidation, Dr/Cr Eliminations, NCI & Equity-Method Audit (4%)
  * 19. ASC 230 / ASU 2016-18 / IAS 7 Statement of Cash Flows, Working Capital Bridge & Free Cash Flow Audit (4%)
  * 20. ASC 505 / IAS 1 Statement of Stockholders' Equity Matrix, Retained Earnings, AOCI, Treasury & Share Rollforward (4%)
@@ -33,13 +33,14 @@
  * 29. ASC 320 / ASC 321 / IFRS 9 Marketable Debt & Equity Securities (HTM/AFS/Trading), SVB Underwater HTM & AOCI Audit (2%)
  * 30. ASC 842-40 / IFRS 16.100 Sale-Leaseback Transactions, Failed SLB Financing Obligations & ASC 845 Non-Monetary Exchanges (2%)
  * 31. ASC 944 / IFRS 17 Insurance Loss-Reserve & IBNR Rollforward, Underwriting Combined Ratio, DAC & CSM Audit (2%)
- * 32. Multi-Currency ASC 830 / IAS 21 FX Translation & Constant-Currency Attribution Audit (2%)
- * 33. SaaS ARR Waterfall, Cohort Retention (NDR/GRR) & Unit Economics Audit (2%)
- * 34. Cap Table, Option Pool, SAFE/Convertible & ASC 260 Diluted EPS Audit (2%)
- * 35. CFO Working Capital Efficiency (DSO/DIO/DPO/CCC/NWC) & FCF/SaaS KPI Benchmarks (2%)
- * 36. Exact-Interval Bank Debt Covenant Compliance Certificate (2%)
- * 37. Forensic Benford's Law, Round-Number Plug Clustering & Log-MAD Outlier Screening (2%)
- * 38. Multi-Period YoY/QoQ Financial Variance Bridge & Top Drivers (2%)
+ * 32. ASC 946 / IFRS 10 PE/VC/Hedge Fund NAV Waterfall, Partner Capital Account, Carried Interest & ILPA Multiples Audit (2%)
+ * 33. Multi-Currency ASC 830 / IAS 21 FX Translation & Constant-Currency Attribution Audit (2%)
+ * 34. SaaS ARR Waterfall, Cohort Retention (NDR/GRR) & Unit Economics Audit (2%)
+ * 35. Cap Table, Option Pool, SAFE/Convertible & ASC 260 Diluted EPS Audit (2%)
+ * 36. CFO Working Capital Efficiency (DSO/DIO/DPO/CCC/NWC) & FCF/SaaS KPI Benchmarks (2%)
+ * 37. Exact-Interval Bank Debt Covenant Compliance Certificate (2%)
+ * 38. Forensic Benford's Law, Round-Number Plug Clustering & Log-MAD Outlier Screening (2%)
+ * 39. Multi-Period YoY/QoQ Financial Variance Bridge & Top Drivers (2%)
  * (Total weights = 100%!)
  *
  * Produces:
@@ -98,6 +99,7 @@ import { runGovGrantsAudit, type GovGrantAuditReport } from "./govGrantsAudit.ts
 import { runSecuritiesAudit, type SecuritiesAuditReport } from "./securitiesAudit.ts";
 import { runSaleLeasebackAudit, type SlbAuditReport } from "./saleLeasebackAudit.ts";
 import { runInsuranceAudit, type InsuranceAuditReport } from "./insuranceAudit.ts";
+import { runFundNavAudit, type FundNavAuditReport } from "./fundNavAudit.ts";
 
 export type DiligencePillarId =
   | "EXCEL_AST"
@@ -131,6 +133,7 @@ export type DiligencePillarId =
   | "SECURITIES_ASC320"
   | "SALE_LEASEBACK_ASC842"
   | "INSURANCE_ASC944"
+  | "FUND_NAV_ASC946"
   | "FX_TRANSLATION"
   | "SAAS_COHORT"
   | "CAP_TABLE"
@@ -215,6 +218,7 @@ export interface DealRoomDiligenceReport {
   securitiesAudit?: SecuritiesAuditReport;
   saleLeasebackAudit?: SlbAuditReport;
   insuranceAudit?: InsuranceAuditReport;
+  fundNavAudit?: FundNavAuditReport;
   fx?: FxTranslationAuditReport;
   saas?: SaasCohortAuditReport;
   capTable?: CapTableAuditReport;
@@ -254,7 +258,7 @@ function priorityRank(p: RedFlagPriority): number {
 }
 
 /**
- * Execute the full 38-pillar Crossfoot Institutional IC Deal-Room Diligence Suite.
+ * Execute the full 39-pillar Crossfoot Institutional IC Deal-Room Diligence Suite.
  */
 export function runExecutiveDiligenceSuite(
   input: {
@@ -1484,7 +1488,7 @@ export function runExecutiveDiligenceSuite(
       name: "ASC 410/450 ARO & Provisions",
       status: provisionAudit.overallStatus,
       score: provScore,
-      weight: 4,
+      weight: 2,
       passCount: provisionAudit.passCount,
       warningCount: provisionAudit.warningCount,
       failCount: provisionAudit.failCount,
@@ -1519,7 +1523,7 @@ export function runExecutiveDiligenceSuite(
       name: "ASC 410/450 ARO & Provisions",
       status: "NOT_APPLICABLE",
       score: null,
-      weight: 4,
+      weight: 2,
       passCount: 0,
       warningCount: 0,
       failCount: 0,
@@ -3084,7 +3088,136 @@ export function runExecutiveDiligenceSuite(
     });
   }
 
-  // ── Pillar 32: Multi-Currency ASC 830 FX & Constant-Currency Audit (Weight 2) ──
+  // ── Pillar 32: ASC 946 / IFRS 10 PE/VC/Hedge Fund NAV Waterfall, Carried Interest & ILPA Multiples Audit (Weight 2) ──
+  const fundNavAudit = runFundNavAudit(input, { materiality: safeMateriality });
+  for (const w of fundNavAudit.warnings) addWarning(w);
+  if (fundNavAudit.overallStatus !== "INCOMPLETE") {
+    const failedNavRf = new Map<string, { expected: number; actual: number }>();
+    const failedUnfTie = new Map<string, { expected: number; actual: number }>();
+    const failedUnfRf = new Map<string, Array<{ expected: number; actual: number }>>();
+    const failedDpi = new Map<string, { expected: number; actual: number }>();
+    const failedRvpi = new Map<string, { expected: number; actual: number }>();
+    const fundSchedByKey = new Map<string, (typeof fundNavAudit.schedule)[number]>();
+    for (const s of fundNavAudit.schedule) fundSchedByKey.set(`${s.sheet}::${s.period}`, s);
+
+    for (const c of fundNavAudit.checks) {
+      if (c.status !== "FAIL" || !c.period || c.expectedValue === undefined || c.actualValue === undefined) continue;
+      const k = `${c.sheet}::${c.period}`;
+      if (c.accountKey === "FUND_PCAP_NAV_ROLLFORWARD") {
+        failedNavRf.set(k, { expected: c.expectedValue, actual: c.actualValue });
+      } else if (c.accountKey === "FUND_UNFUNDED_COMMITMENT_TIE") {
+        failedUnfTie.set(k, { expected: c.expectedValue, actual: c.actualValue });
+        const arr = failedUnfRf.get(k) ?? [];
+        arr.push({ expected: c.expectedValue, actual: c.actualValue });
+        failedUnfRf.set(k, arr);
+      } else if (c.accountKey === "FUND_UNFUNDED_ROLLFORWARD") {
+        const arr = failedUnfRf.get(k) ?? [];
+        arr.push({ expected: c.expectedValue, actual: c.actualValue });
+        failedUnfRf.set(k, arr);
+      } else if (c.accountKey === "FUND_DPI_PROOF") {
+        failedDpi.set(k, { expected: c.expectedValue, actual: c.actualValue });
+      } else if (c.accountKey === "FUND_RVPI_PROOF") {
+        failedRvpi.set(k, { expected: c.expectedValue, actual: c.actualValue });
+      }
+    }
+    const isCascadingFundDerived = (c: (typeof fundNavAudit.checks)[number]): boolean => {
+      if (c.status !== "FAIL" || !c.period || c.expectedValue === undefined || c.actualValue === undefined) return false;
+      const key = `${c.sheet}::${c.period}`;
+      const sched = fundSchedByKey.get(key);
+      // RT51-10: Tight residual tolerance (never $50k slack on $500M funds!)
+      const tightTol = Math.max(safeMateriality ?? 0, 1);
+
+      // RT51-10: TVPI cascade tolerance 0.006 matches multTol=0.0055 (never masks independent 0.019x breaks!)
+      if (c.accountKey === "FUND_TVPI_PROOF") {
+        const dErr = failedDpi.get(key);
+        const rErr = failedRvpi.get(key);
+        if (dErr || rErr) {
+          const upstreamDelta = (dErr ? dErr.actual - dErr.expected : 0) + (rErr ? rErr.actual - rErr.expected : 0);
+          if (Math.abs(c.actualValue - (c.expectedValue - upstreamDelta)) <= 0.006) return true;
+        }
+      }
+      // RT51-10: END_NAV typo -> LP_GP_NAV_SPLIT and RVPI_PROOF dedup!
+      const navErr = failedNavRf.get(key);
+      if (navErr) {
+        if (c.accountKey === "FUND_LP_GP_NAV_SPLIT" && Math.abs(c.expectedValue - navErr.expected) <= tightTol) return true;
+        if (c.accountKey === "FUND_RVPI_PROOF" && sched?.cumulativePaidIn && sched.cumulativePaidIn > 0) {
+          if (Math.abs(c.actualValue - navErr.expected / sched.cumulativePaidIn) <= 0.006) return true;
+        }
+      }
+      // RT51-10: CUM_PAID_IN typo (or END_UNFUNDED typo) -> DPI / RVPI / UNFUNDED_ROLLFORWARD cross-dedup!
+      const unfTieErr = failedUnfTie.get(key);
+      if (unfTieErr) {
+        if (c.accountKey === "FUND_UNFUNDED_ROLLFORWARD" && Math.abs(c.expectedValue - unfTieErr.expected) <= tightTol) {
+          return true;
+        }
+        if (sched?.totalCommitments !== undefined && sched.endUnfundedCommitment !== undefined) {
+          const impliedPaidIn = sched.totalCommitments - sched.endUnfundedCommitment + Math.abs(sched.recallableDistributions ?? 0);
+          if (impliedPaidIn > 0) {
+            if (c.accountKey === "FUND_DPI_PROOF" && sched.cumulativeDistributions !== undefined) {
+              if (Math.abs(c.actualValue - Math.abs(sched.cumulativeDistributions) / impliedPaidIn) <= 0.006) return true;
+            }
+            if (c.accountKey === "FUND_RVPI_PROOF" && sched.endNav !== undefined) {
+              if (Math.abs(c.actualValue - sched.endNav / impliedPaidIn) <= 0.006) return true;
+            }
+          }
+        }
+      }
+      // RT51-10: Use structured c.priorPeriod (never fragile title regex!) and check all failedUnfRf entries!
+      if (c.accountKey === "FUND_NAV_CARRYFORWARD" && c.priorPeriod) {
+        const pRf = failedNavRf.get(`${c.sheet}::${c.priorPeriod}`);
+        if (pRf && Math.abs(c.actualValue - pRf.expected) <= tightTol) return true;
+      }
+      if (c.accountKey === "FUND_UNFUNDED_CARRYFORWARD" && c.priorPeriod) {
+        const pArr = failedUnfRf.get(`${c.sheet}::${c.priorPeriod}`);
+        const actVal = c.actualValue;
+        if (pArr && pArr.some((pRf) => Math.abs(actVal - pRf.expected) <= tightTol)) return true;
+      }
+      return false;
+    };
+    const distinctFundFails = fundNavAudit.checks.filter((c) => c.status === "FAIL" && !isCascadingFundDerived(c));
+    const fundScore = Math.max(0, Math.round(100 - distinctFundFails.length * 24 - fundNavAudit.warningCount * 8));
+    pillars.push({
+      id: "FUND_NAV_ASC946",
+      name: "ASC 946 / ILPA PE & VC Fund NAV",
+      status: fundNavAudit.overallStatus,
+      score: fundScore,
+      weight: 2,
+      passCount: fundNavAudit.passCount,
+      warningCount: fundNavAudit.warningCount,
+      failCount: fundNavAudit.failCount,
+      headline: `${fundNavAudit.metrics.standardLabel} (${fundNavAudit.metrics.periodCount} periods${fundNavAudit.metrics.latestTvpi !== undefined ? ` · TVPI ${fundNavAudit.metrics.latestTvpi.toFixed(2)}x` : ""}): ${fundNavAudit.passCount} Pass · ${fundNavAudit.warningCount} Warn · ${fundNavAudit.failCount} Fail`,
+    });
+    for (const c of fundNavAudit.checks) {
+      if (c.status === "FAIL") {
+        const isDerived = isCascadingFundDerived(c);
+        pushFlag(
+          "FUND_NAV_ASC946",
+          "ASC 946 / ILPA PE & VC Fund NAV",
+          isDerived ? "HIGH" : "CRITICAL",
+          "RED",
+          c.title,
+          c.detail,
+          c.refs,
+        );
+      } else if (c.status === "WARNING") {
+        pushFlag("FUND_NAV_ASC946", "ASC 946 / ILPA PE & VC Fund NAV", "MEDIUM", "AMBER", c.title, c.detail, c.refs);
+      }
+    }
+  } else {
+    pillars.push({
+      id: "FUND_NAV_ASC946",
+      name: "ASC 946 / ILPA PE & VC Fund NAV",
+      status: "NOT_APPLICABLE",
+      score: null,
+      weight: 2,
+      passCount: 0,
+      warningCount: 0,
+      failCount: 0,
+      headline: "No ASC 946 / ILPA partner capital account, fund NAV waterfall, commitment, or TVPI/DPI/RVPI schedule detected.",
+    });
+  }
+
+  // ── Pillar 33: Multi-Currency ASC 830 FX & Constant-Currency Audit (Weight 2) ──
   const fxMat =
     safeMateriality !== undefined
       ? safeMateriality
@@ -3496,6 +3629,7 @@ export function runExecutiveDiligenceSuite(
     securitiesAudit,
     saleLeasebackAudit,
     insuranceAudit,
+    fundNavAudit,
     fx,
     saas,
     capTable,
@@ -3529,7 +3663,7 @@ export function buildDealRoomMemoMarkdown(
   lines.push(``);
 
   lines.push(
-    `## 38-Pillar Diligence Scorecard`,
+    `## 39-Pillar Diligence Scorecard`,
     ``,
     `| Pillar | Status | Score | Weight | Pass | Warn | Fail | Summary |`,
     `| --- | :---: | ---: | ---: | ---: | ---: | ---: | --- |`,

@@ -852,6 +852,17 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
             ["COMBINA_5_3", { formula: "=COMBINA(5,3)" }],
             ["PERMUTATIONA_4_3", { formula: "=PERMUTATIONA(4,3)" }],
             ["GAMMA_7", { formula: "=GAMMA(7)" }],
+            // v6.1.0 (740 FNS -> 740/740 LIVE CALC ROWS): +10 Non-Duplicate Live LibreOffice Calc *.DIST(..., TRUE) CDF parity checks backing *.DIST.LT wrappers!
+            ["NORM_DIST_130", { formula: "=NORM.DIST(130,100,15,TRUE)" }],
+            ["LOGNORM_DIST_10", { formula: "=LOGNORM.DIST(10,2,0.5,TRUE)" }],
+            ["GAMMA_DIST_5_2_2", { formula: "=GAMMA.DIST(5,2,2,TRUE)" }],
+            ["BINOM_DIST_4_10", { formula: "=BINOM.DIST(4,10,0.4,TRUE)" }],
+            ["POISSON_DIST_3_4", { formula: "=POISSON.DIST(3,4,TRUE)" }],
+            ["EXPON_DIST_3_05", { formula: "=EXPON.DIST(3,0.5,TRUE)" }],
+            ["WEIBULL_DIST_4_2_2", { formula: "=WEIBULL.DIST(4,2,2,TRUE)" }],
+            ["BETA_DIST_025_2_3", { formula: "=BETA.DIST(0.25,2,3,TRUE)" }],
+            ["T_DIST_15_8", { formula: "=T.DIST(1.5,8,TRUE)" }],
+            ["NEGBINOM_DIST_2_4", { formula: "=NEGBINOM.DIST(2,4,0.5,TRUE)" }],
           ],
         },
       ]);
@@ -1662,6 +1673,17 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
         729: 35, // COMBINA(5, 3) = C(7, 3) = 35
         730: 64, // PERMUTATIONA(4, 3) = 4^3 = 64
         731: 720, // GAMMA(7) = 6! = 720
+        // v6.1.0 (740 CANONICAL FNS! 730 -> 740/740 LIVE CALC ROWS!!)
+        732: 0.9772498680518208, // NORM.DIST(130, 100, 15, TRUE) = Phi(2)
+        733: 0.7274670383157374, // LOGNORM.DIST(10, 2, 0.5, TRUE) = Phi((ln(10)-2)/0.5)
+        734: 1 - 3.5 * Math.exp(-2.5), // GAMMA.DIST(5, 2, 2, TRUE) = 1 - (1 + 2.5)*exp(-2.5)
+        735: 0.6331032576, // BINOM.DIST(4, 10, 0.4, TRUE)
+        736: Math.exp(-4) * (71 / 3), // POISSON.DIST(3, 4, TRUE)
+        737: 1 - Math.exp(-1.5), // EXPON.DIST(3, 0.5, TRUE)
+        738: 1 - Math.exp(-4), // WEIBULL.DIST(4, 2, 2, TRUE)
+        739: 0.26171875, // BETA.DIST(0.25, 2, 3, TRUE) exact
+        740: 0.9139983540240443, // T.DIST(1.5, 8, TRUE)
+        741: 0.34375, // NEGBINOM.DIST(2, 4, 0.5, TRUE) = 22/64 exact
       };
 
       const parsedLocal = await parseXlsxBytes(rawBytes, "local.xlsx");

@@ -405,7 +405,8 @@ export type ExprNode =
   | { kind: "binary"; op: string; left: ExprNode; right: ExprNode }
   | { kind: "call"; fn: string; args: ExprNode[] }
   | { kind: "invoke"; callee: ExprNode; args: ExprNode[] }
-  | { kind: "empty_arg" };
+  | { kind: "empty_arg" }
+  | { kind: "blank_cell" };
 
 export function parseFormulaAst(formula: string): { ast?: ExprNode; unsupportedReason?: string } {
   const { tokens, unsupportedReason } = tokenizeFormula(formula);
@@ -844,6 +845,7 @@ export function evaluateAst(node: ExprNode, ctx: EvalContext): EvalResult {
     case "err":
       return { status: "ERROR", errorCode: node.code };
     case "empty_arg":
+    case "blank_cell":
       return { status: "OK", value: null };
     case "ref":
       return ctx.getCellValue(node.ref.sheet ?? ctx.currentSheet, node.ref.col, node.ref.row);
@@ -1076,6 +1078,8 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     "ROUNDBANK", "EFFECTIVE", "EFFECTIVE_ADD", "DAYS_ADD", "EUROCONVERT_ADD", "CHISQ.DIST.LT",
     "DAYS360_ADD", "BASE_ADD", "DECIMAL_ADD",
     "T.INV.LT", "CHISQ.INV.LT", "F.INV.LT", "ROMAN_ADD", "COMBINA_ADD", "PERMUTATIONA_ADD",
+    "NORM.DIST.LT", "LOGNORM.DIST.LT", "GAMMA.DIST.LT", "BINOM.DIST.LT", "POISSON.DIST.LT",
+    "EXPON.DIST.LT", "WEIBULL.DIST.LT", "BETA.DIST.LT", "T.DIST.LT", "NEGBINOM.DIST.LT",
   ]);
   if (
     ctx._arrayContext &&
@@ -1105,7 +1109,7 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
             ? { kind: "bool", value: v }
             : typeof v === "string"
               ? { kind: "str", value: v }
-              : { kind: "empty_arg" };
+              : { kind: "blank_cell" };
       const out: EvalScalar[][] = [];
       const matrixErrors: Record<string, string> = {};
       for (let r = 0; r < rows; r++) {
@@ -5411,8 +5415,11 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     }
     case "NORMDIST":
     case "LEGACY.NORMDIST":
-    case "NORM.DIST": {
-      if (args.length !== 4) return { status: "ERROR", errorCode: "#VALUE!" };
+    case "NORM.DIST":
+    case "NORM.DIST.LT": {
+      const isLt = fn === "NORM.DIST.LT";
+      if (args.length !== (isLt ? 3 : 4)) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (isLt && args.some((a) => a.kind === "empty_arg")) return { status: "ERROR", errorCode: "#VALUE!" };
       const evals = args.map((a) => evaluateAst(a, ctx));
       for (const r of evals) if (r.status !== "OK") return r;
       if (typeof evals[0]!.value === "boolean" || typeof evals[1]!.value === "boolean" || typeof evals[2]!.value === "boolean") {
@@ -5421,7 +5428,7 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       const x = toArithNum(evals[0]!.value);
       const mean = toArithNum(evals[1]!.value);
       const sd = toArithNum(evals[2]!.value);
-      const cum = toExcelBoolFlag(evals[3]!.value);
+      const cum = isLt ? true : toExcelBoolFlag(evals[3]!.value);
       if (Number.isNaN(x) || Number.isNaN(mean) || Number.isNaN(sd) || cum === null) {
         return { status: "ERROR", errorCode: "#VALUE!" };
       }
@@ -5462,10 +5469,12 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     }
     case "LOGNORMDIST":
     case "LEGACY.LOGNORMDIST":
-    case "LOGNORM.DIST": {
-      const isLegacyLogNorm = fn === "LOGNORMDIST" || fn === "LEGACY.LOGNORMDIST";
+    case "LOGNORM.DIST":
+    case "LOGNORM.DIST.LT": {
+      const isLegacyLogNorm = fn === "LOGNORMDIST" || fn === "LEGACY.LOGNORMDIST" || fn === "LOGNORM.DIST.LT";
       if (isLegacyLogNorm && args.length !== 3) return { status: "ERROR", errorCode: "#VALUE!" };
       if (!isLegacyLogNorm && args.length !== 4) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (fn === "LOGNORM.DIST.LT" && args.some((a) => a.kind === "empty_arg")) return { status: "ERROR", errorCode: "#VALUE!" };
       const evals = args.map((a) => evaluateAst(a, ctx));
       for (const r of evals) if (r.status !== "OK") return r;
       if (typeof evals[0]!.value === "boolean" || typeof evals[1]!.value === "boolean" || typeof evals[2]!.value === "boolean") {
@@ -5803,21 +5812,24 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     }
     case "GAMMADIST":
     case "LEGACY.GAMMADIST":
-    case "GAMMA.DIST": {
-      // RT45-09: ODF OpenFormula LEGACY.GAMMADIST allows optional 4th arg defaulting to TRUE!
+    case "GAMMA.DIST":
+    case "GAMMA.DIST.LT": {
+      // RT45-09: ODF OpenFormula LEGACY.GAMMADIST allows optional 4th arg defaulting to TRUE; GAMMA.DIST.LT takes 3 args (left-tail CDF)!
       const isLegacyGamma = fn === "LEGACY.GAMMADIST";
-      if (isLegacyGamma ? args.length < 3 || args.length > 4 : args.length !== 4) {
+      const isGammaLt = fn === "GAMMA.DIST.LT";
+      if (isGammaLt ? args.length !== 3 : isLegacyGamma ? args.length < 3 || args.length > 4 : args.length !== 4) {
         return { status: "ERROR", errorCode: "#VALUE!" };
       }
+      if (isGammaLt && args.some((a) => a.kind === "empty_arg")) return { status: "ERROR", errorCode: "#VALUE!" };
       const evals = args.map((a) => (a.kind === "empty_arg" ? { status: "OK" as const, value: null } : evaluateAst(a, ctx)));
       for (const r of evals) if (r.status !== "OK") return r;
-      if (isLegacyGamma && (typeof evals[0]!.value === "boolean" || typeof evals[1]!.value === "boolean" || typeof evals[2]!.value === "boolean")) {
+      if ((isLegacyGamma || isGammaLt) && (typeof evals[0]!.value === "boolean" || typeof evals[1]!.value === "boolean" || typeof evals[2]!.value === "boolean")) {
         return { status: "ERROR", errorCode: "#VALUE!" };
       }
       const x = toArithNum(evals[0]!.value);
       const alpha = toArithNum(evals[1]!.value);
       const beta = toArithNum(evals[2]!.value);
-      const cum = args[3] && args[3]!.kind !== "empty_arg" ? toExcelBoolFlag(evals[3]!.value) : true;
+      const cum = isGammaLt ? true : args[3] && args[3]!.kind !== "empty_arg" ? toExcelBoolFlag(evals[3]!.value) : true;
       if ([x, alpha, beta].some((v) => Number.isNaN(v)) || cum === null) {
         return { status: "ERROR", errorCode: "#VALUE!" };
       }
@@ -5882,17 +5894,20 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     }
     case "BINOMDIST":
     case "LEGACY.BINOMDIST":
-    case "BINOM.DIST": {
-      if (args.length !== 4) return { status: "ERROR", errorCode: "#VALUE!" };
+    case "BINOM.DIST":
+    case "BINOM.DIST.LT": {
+      const isBinomLt = fn === "BINOM.DIST.LT";
+      if (args.length !== (isBinomLt ? 3 : 4)) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (isBinomLt && args.some((a) => a.kind === "empty_arg")) return { status: "ERROR", errorCode: "#VALUE!" };
       const evals = args.map((a) => evaluateAst(a, ctx));
       for (const r of evals) if (r.status !== "OK") return r;
-      if (fn === "LEGACY.BINOMDIST" && (typeof evals[0]!.value === "boolean" || typeof evals[1]!.value === "boolean" || typeof evals[2]!.value === "boolean")) {
+      if ((fn === "LEGACY.BINOMDIST" || isBinomLt) && (typeof evals[0]!.value === "boolean" || typeof evals[1]!.value === "boolean" || typeof evals[2]!.value === "boolean")) {
         return { status: "ERROR", errorCode: "#VALUE!" };
       }
       const rawK = toArithNum(evals[0]!.value);
       const rawN = toArithNum(evals[1]!.value);
       const p = toArithNum(evals[2]!.value);
-      const cum = toExcelBoolFlag(evals[3]!.value);
+      const cum = isBinomLt ? true : toExcelBoolFlag(evals[3]!.value);
       if ([rawK, rawN, p].some((v) => Number.isNaN(v)) || cum === null) {
         return { status: "ERROR", errorCode: "#VALUE!" };
       }
@@ -5929,20 +5944,23 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     }
     case "POISSON":
     case "LEGACY.POISSON":
-    case "POISSON.DIST": {
-      // RT45-09: ODF OpenFormula LEGACY.POISSON allows optional 3rd arg defaulting to TRUE!
+    case "POISSON.DIST":
+    case "POISSON.DIST.LT": {
+      // RT45-09: ODF OpenFormula LEGACY.POISSON allows optional 3rd arg defaulting to TRUE; POISSON.DIST.LT takes 2 args (left-tail CDF)!
       const isLegacyPois = fn === "LEGACY.POISSON";
-      if (isLegacyPois ? args.length < 2 || args.length > 3 : args.length !== 3) {
+      const isPoisLt = fn === "POISSON.DIST.LT";
+      if (isPoisLt ? args.length !== 2 : isLegacyPois ? args.length < 2 || args.length > 3 : args.length !== 3) {
         return { status: "ERROR", errorCode: "#VALUE!" };
       }
+      if (isPoisLt && args.some((a) => a.kind === "empty_arg")) return { status: "ERROR", errorCode: "#VALUE!" };
       const evals = args.map((a) => (a.kind === "empty_arg" ? { status: "OK" as const, value: null } : evaluateAst(a, ctx)));
       for (const r of evals) if (r.status !== "OK") return r;
-      if (isLegacyPois && (typeof evals[0]!.value === "boolean" || typeof evals[1]!.value === "boolean")) {
+      if ((isLegacyPois || isPoisLt) && (typeof evals[0]!.value === "boolean" || typeof evals[1]!.value === "boolean")) {
         return { status: "ERROR", errorCode: "#VALUE!" };
       }
       const rawK = toArithNum(evals[0]!.value);
       const mean = toArithNum(evals[1]!.value);
-      const cum = args[2] && args[2]!.kind !== "empty_arg" ? toExcelBoolFlag(evals[2]!.value) : true;
+      const cum = isPoisLt ? true : args[2] && args[2]!.kind !== "empty_arg" ? toExcelBoolFlag(evals[2]!.value) : true;
       if (Number.isNaN(rawK) || Number.isNaN(mean) || cum === null) return { status: "ERROR", errorCode: "#VALUE!" };
       if (!Number.isFinite(rawK) || !Number.isFinite(mean) || rawK < 0 || mean < 0) {
         return { status: "ERROR", errorCode: "#NUM!" };
@@ -5958,16 +5976,19 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     }
     case "EXPONDIST":
     case "LEGACY.EXPONDIST":
-    case "EXPON.DIST": {
-      if (args.length !== 3) return { status: "ERROR", errorCode: "#VALUE!" };
+    case "EXPON.DIST":
+    case "EXPON.DIST.LT": {
+      const isExponLt = fn === "EXPON.DIST.LT";
+      if (args.length !== (isExponLt ? 2 : 3)) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (isExponLt && args.some((a) => a.kind === "empty_arg")) return { status: "ERROR", errorCode: "#VALUE!" };
       const evals = args.map((a) => evaluateAst(a, ctx));
       for (const r of evals) if (r.status !== "OK") return r;
-      if (fn === "LEGACY.EXPONDIST" && (typeof evals[0]!.value === "boolean" || typeof evals[1]!.value === "boolean")) {
+      if ((fn === "LEGACY.EXPONDIST" || isExponLt) && (typeof evals[0]!.value === "boolean" || typeof evals[1]!.value === "boolean")) {
         return { status: "ERROR", errorCode: "#VALUE!" };
       }
       const x = toArithNum(evals[0]!.value);
       const lam = toArithNum(evals[1]!.value);
-      const cum = toExcelBoolFlag(evals[2]!.value);
+      const cum = isExponLt ? true : toExcelBoolFlag(evals[2]!.value);
       if (Number.isNaN(x) || Number.isNaN(lam) || cum === null) return { status: "ERROR", errorCode: "#VALUE!" };
       if (!Number.isFinite(x) || !Number.isFinite(lam) || x < 0 || lam <= 0) {
         return { status: "ERROR", errorCode: "#NUM!" };
@@ -5977,17 +5998,20 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     }
     case "WEIBULL":
     case "LEGACY.WEIBULL":
-    case "WEIBULL.DIST": {
-      if (args.length !== 4) return { status: "ERROR", errorCode: "#VALUE!" };
+    case "WEIBULL.DIST":
+    case "WEIBULL.DIST.LT": {
+      const isWeibullLt = fn === "WEIBULL.DIST.LT";
+      if (args.length !== (isWeibullLt ? 3 : 4)) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (isWeibullLt && args.some((a) => a.kind === "empty_arg")) return { status: "ERROR", errorCode: "#VALUE!" };
       const evals = args.map((a) => evaluateAst(a, ctx));
       for (const r of evals) if (r.status !== "OK") return r;
-      if (fn === "LEGACY.WEIBULL" && (typeof evals[0]!.value === "boolean" || typeof evals[1]!.value === "boolean" || typeof evals[2]!.value === "boolean")) {
+      if ((fn === "LEGACY.WEIBULL" || isWeibullLt) && (typeof evals[0]!.value === "boolean" || typeof evals[1]!.value === "boolean" || typeof evals[2]!.value === "boolean")) {
         return { status: "ERROR", errorCode: "#VALUE!" };
       }
       const x = toArithNum(evals[0]!.value);
       const alpha = toArithNum(evals[1]!.value);
       const beta = toArithNum(evals[2]!.value);
-      const cum = toExcelBoolFlag(evals[3]!.value);
+      const cum = isWeibullLt ? true : toExcelBoolFlag(evals[3]!.value);
       if ([x, alpha, beta].some((v) => Number.isNaN(v)) || cum === null) {
         return { status: "ERROR", errorCode: "#VALUE!" };
       }
@@ -6632,18 +6656,23 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       return { status: "OK", value: Number(res) };
     }
     case "BETA.DIST":
+    case "BETA.DIST.LT":
     case "BETADIST":
     case "LEGACY.BETADIST": {
       const isNew = fn === "BETA.DIST";
       const isLegacyBeta = fn === "LEGACY.BETADIST";
-      // RT45-09: ODF OpenFormula LEGACY.BETADIST accepts 3..6 args with optional 6th Cumulative = TRUE!
+      const isBetaLt = fn === "BETA.DIST.LT";
+      // RT45-09: ODF OpenFormula LEGACY.BETADIST accepts 3..6 args with optional 6th Cumulative = TRUE; BETA.DIST.LT accepts 3..5 args (left-tail CDF)!
       if (isNew ? args.length < 4 || args.length > 6 : isLegacyBeta ? args.length < 3 || args.length > 6 : args.length < 3 || args.length > 5) {
+        return { status: "ERROR", errorCode: "#VALUE!" };
+      }
+      if (isBetaLt && (args[0]!.kind === "empty_arg" || args[1]!.kind === "empty_arg" || args[2]!.kind === "empty_arg")) {
         return { status: "ERROR", errorCode: "#VALUE!" };
       }
       const evals = args.map((a) => (a.kind === "empty_arg" ? { status: "OK" as const, value: null } : evaluateAst(a, ctx)));
       for (const r of evals) if (r.status !== "OK") return r;
       if (
-        isLegacyBeta &&
+        (isLegacyBeta || isBetaLt) &&
         [0, 1, 2, 3, 4].some((idx) => args[idx] && args[idx]!.kind !== "empty_arg" && typeof evals[idx]!.value === "boolean")
       ) {
         return { status: "ERROR", errorCode: "#VALUE!" };
@@ -6695,6 +6724,7 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       return Number.isFinite(out) ? { status: "OK", value: out } : { status: "ERROR", errorCode: "#NUM!" };
     }
     case "T.DIST":
+    case "T.DIST.LT":
     case "T.DIST.2T":
     case "T.DIST.RT":
     case "TDIST":
@@ -6704,8 +6734,12 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       } else {
         if (args.length !== 2) return { status: "ERROR", errorCode: "#VALUE!" };
       }
+      if (fn === "T.DIST.LT" && args.some((a) => a.kind === "empty_arg")) return { status: "ERROR", errorCode: "#VALUE!" };
       const evals = args.map((a) => evaluateAst(a, ctx));
       for (const r of evals) if (r.status !== "OK") return r;
+      if (fn === "T.DIST.LT" && (typeof evals[0]!.value === "boolean" || typeof evals[1]!.value === "boolean")) {
+        return { status: "ERROR", errorCode: "#VALUE!" };
+      }
       const x = toArithNum(evals[0]!.value);
       const rawDf = toArithNum(evals[1]!.value);
       if (Number.isNaN(x) || Number.isNaN(rawDf)) return { status: "ERROR", errorCode: "#VALUE!" };
@@ -6714,8 +6748,8 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
         return { status: "ERROR", errorCode: "#NUM!" };
       }
       const df = Math.trunc(rawDf);
-      if (fn === "T.DIST") {
-        const cum = toExcelBoolFlag(evals[2]!.value);
+      if (fn === "T.DIST" || fn === "T.DIST.LT") {
+        const cum = fn === "T.DIST.LT" ? true : toExcelBoolFlag(evals[2]!.value);
         if (cum === null) return { status: "ERROR", errorCode: "#VALUE!" };
         if (!cum) return { status: "OK", value: studentTPdf(x, df) };
         const rt = studentTRt(Math.abs(x), df);
@@ -6889,19 +6923,22 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       return { status: "OK", value: Math.min(1, Math.max(0, 1 - tail)) };
     }
     case "NEGBINOM.DIST":
+    case "NEGBINOM.DIST.LT":
     case "NEGBINOMDIST":
     case "LEGACY.NEGBINOMDIST": {
       const isNew = fn === "NEGBINOM.DIST";
+      const isNbLt = fn === "NEGBINOM.DIST.LT";
       if (args.length !== (isNew ? 4 : 3)) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (isNbLt && args.some((a) => a.kind === "empty_arg")) return { status: "ERROR", errorCode: "#VALUE!" };
       const evals = args.map((a) => evaluateAst(a, ctx));
       for (const r of evals) if (r.status !== "OK") return r;
-      if (fn === "LEGACY.NEGBINOMDIST" && [0, 1, 2].some((idx) => typeof evals[idx]!.value === "boolean")) {
+      if ((fn === "LEGACY.NEGBINOMDIST" || isNbLt) && [0, 1, 2].some((idx) => typeof evals[idx]!.value === "boolean")) {
         return { status: "ERROR", errorCode: "#VALUE!" };
       }
       const rf = toArithNum(evals[0]!.value);
       const rs = toArithNum(evals[1]!.value);
       const p = toArithNum(evals[2]!.value);
-      const cum = isNew ? toExcelBoolFlag(evals[3]!.value) : false;
+      const cum = isNbLt ? true : isNew ? toExcelBoolFlag(evals[3]!.value) : false;
       if ([rf, rs, p].some((v) => Number.isNaN(v)) || cum === null) return { status: "ERROR", errorCode: "#VALUE!" };
       if (!Number.isFinite(rf) || !Number.isFinite(rs) || !Number.isFinite(p) || rf < 0 || rs < 1 || p <= 0 || p > 1) {
         return { status: "ERROR", errorCode: "#NUM!" };

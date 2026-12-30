@@ -48,6 +48,7 @@ import {
   type SecuritiesAuditReport,
   type SlbAuditReport,
   type InsuranceAuditReport,
+  type FundNavAuditReport,
   type SaasCohortAuditReport,
   type EngagementMetadata,
   type ForensicAuditReport,
@@ -5561,5 +5562,165 @@ export function exportInsuranceAuditXlsx(
   return buildCleanXlsxBytes([
     { name: "_Crossfoot_Ins_Audit", rows: auditRows },
     { name: "_Crossfoot_Ins_Sched", rows: schedRows },
+  ]);
+}
+
+/** v6.1.0: Export ASC 946 / IFRS 10 PE/VC Fund NAV Waterfall, Commitments & ILPA Multiples Audit `.xlsx` with live `=COUNTIF`! */
+export function exportFundNavAuditXlsx(
+  report: FundNavAuditReport,
+  engagement?: EngagementMetadata,
+): Uint8Array {
+  const clip = (s: string) => {
+    const clean = s.replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]/g, " ");
+    return clean.length > 32000 ? `${clean.slice(0, 31997)}...` : clean;
+  };
+  const checkRows: SimpleSheetInput["rows"] = report.checks.map((c) => [
+    clip(c.id),
+    clip(c.kind),
+    clip(c.period ?? "—"),
+    clip(c.title),
+    clip(c.formattedExpected ?? "—"),
+    clip(c.formattedActual ?? "—"),
+    c.status,
+    clip(c.refs.map((r) => `${r.sheet}!${r.address}`).join(", ")),
+    clip(c.detail),
+  ]);
+  const lastCheckRow = 4 + checkRows.length;
+  const auditRows: SimpleSheetInput["rows"] = [
+    [
+      "Crossfoot ASC 946 / IFRS 10 PE & VC Fund NAV Waterfall, Carried Interest & ILPA Multiples Audit",
+      clip(engagement?.clientName ?? report.sourceName),
+      `Engine v${CROSSFOOT_VERSION}`,
+      report.metrics.standardLabel,
+      report.overallStatus,
+      report.currency,
+      clip(engagement?.engagementPeriod ?? ""),
+      clip(engagement?.preparedBy ?? ""),
+      clip(engagement?.reviewer ?? ""),
+    ],
+    [
+      "Passed Checks",
+      lastCheckRow >= 5 ? { formula: `=COUNTIF(G5:G${lastCheckRow},"PASS")`, cachedValue: report.passCount } : 0,
+      "Warnings",
+      lastCheckRow >= 5 ? { formula: `=COUNTIF(G5:G${lastCheckRow},"WARNING")`, cachedValue: report.warningCount } : 0,
+      "Failed Checks",
+      lastCheckRow >= 5 ? { formula: `=COUNTIF(G5:G${lastCheckRow},"FAIL")`, cachedValue: report.failCount } : 0,
+    ],
+    [],
+    ["ID", "Kind", "Period", "Check", "Expected", "Actual", "Status", "Cells", "Detail"],
+    ...checkRows,
+    ...(report.warnings.length > 0 ? [[], ["Warnings"], ...report.warnings.map((w) => [clip(w)])] : []),
+  ];
+
+  const numCell = (v?: number, rowCcy = report.currency) =>
+    v !== undefined
+      ? rowCcy === "USD"
+        ? Math.abs(v - Math.round(v)) < 1e-6
+          ? { value: v, styleIdx: 1 }
+          : { value: v, styleIdx: 7 }
+        : { value: v, styleIdx: 5 }
+      : null;
+  const decCell = (v?: number) => (v !== undefined ? { value: v, styleIdx: 5 } : null);
+  const pctCell = (v?: number) => (v !== undefined ? { value: v, styleIdx: 4 } : null);
+
+  const schedRows: SimpleSheetInput["rows"] = [
+    [
+      "ASC 946 / IFRS 10 Partner Capital Account (PCAP), Commitments, Waterfall & ILPA Multiples Schedule",
+      clip(engagement?.clientName ?? report.sourceName),
+      report.currency,
+    ],
+    [],
+    [
+      "Sheet",
+      "Period",
+      "Currency",
+      "Beg NAV",
+      "Capital Calls",
+      "Distributions",
+      "Net Investment Income",
+      "Realized Gain/(Loss)",
+      "Unrealized Gain/(Loss)",
+      "Management Fees",
+      "Carried Interest",
+      "FX/Other",
+      "End NAV",
+      "LP End NAV",
+      "GP End NAV",
+      "Total Commitments",
+      "Cumulative Paid-In",
+      "Cumulative Distributions",
+      "Recallable Distributions",
+      "Beg Unfunded",
+      "End Unfunded",
+      "DPI (x)",
+      "RVPI (x)",
+      "TVPI (x)",
+      "Net IRR",
+      "Gross IRR",
+      "Waterfall ROC",
+      "Waterfall Pref Return",
+      "Waterfall GP Catch-Up",
+      "Waterfall Carry",
+      "Waterfall LP Residual",
+      "Waterfall Total Dist",
+      "Mgmt Fee Rate",
+      "Fee Basis Capital",
+    ],
+    ...report.schedule.map((s) => {
+      const dpi =
+        s.reportedDpi !== undefined
+          ? s.reportedDpi
+          : s.cumulativeDistributions !== undefined && s.cumulativePaidIn !== undefined && s.cumulativePaidIn > 0
+            ? Math.abs(s.cumulativeDistributions) / s.cumulativePaidIn
+            : undefined;
+      const rvpi =
+        s.reportedRvpi !== undefined
+          ? s.reportedRvpi
+          : s.endNav !== undefined && s.cumulativePaidIn !== undefined && s.cumulativePaidIn > 0
+            ? s.endNav / s.cumulativePaidIn
+            : undefined;
+      const tvpi = s.reportedTvpi !== undefined ? s.reportedTvpi : dpi !== undefined && rvpi !== undefined ? dpi + rvpi : undefined;
+      return [
+        clip(s.sheet),
+        clip(s.period),
+        s.currency,
+        numCell(s.begNav, s.currency),
+        numCell(s.capitalCalls, s.currency),
+        numCell(s.distributions, s.currency),
+        numCell(s.netInvestmentIncome, s.currency),
+        numCell(s.netRealizedGainLoss, s.currency),
+        numCell(s.netUnrealizedGainLoss, s.currency),
+        numCell(s.managementFees, s.currency),
+        numCell(s.carriedInterest, s.currency),
+        numCell(s.navFxOther, s.currency),
+        numCell(s.endNav, s.currency),
+        numCell(s.lpEndNav, s.currency),
+        numCell(s.gpEndNav, s.currency),
+        numCell(s.totalCommitments, s.currency),
+        numCell(s.cumulativePaidIn, s.currency),
+        numCell(s.cumulativeDistributions, s.currency),
+        numCell(s.recallableDistributions, s.currency),
+        numCell(s.begUnfundedCommitment, s.currency),
+        numCell(s.endUnfundedCommitment, s.currency),
+        decCell(dpi),
+        decCell(rvpi),
+        decCell(tvpi),
+        pctCell(s.reportedNetIrr),
+        pctCell(s.reportedGrossIrr),
+        numCell(s.waterfallRoc, s.currency),
+        numCell(s.waterfallPrefReturn, s.currency),
+        numCell(s.waterfallGpCatchup, s.currency),
+        numCell(s.waterfallCarrySplit, s.currency),
+        numCell(s.waterfallLpResidual, s.currency),
+        numCell(s.waterfallTotalDist, s.currency),
+        pctCell(s.managementFeeRate),
+        numCell(s.feeBasisCapital, s.currency),
+      ];
+    }),
+  ];
+
+  return buildCleanXlsxBytes([
+    { name: "_Crossfoot_Fund_Audit", rows: auditRows },
+    { name: "_Crossfoot_Fund_Sched", rows: schedRows },
   ]);
 }

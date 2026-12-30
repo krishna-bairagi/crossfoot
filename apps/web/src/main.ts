@@ -57,6 +57,7 @@ import {
   buildSecuritiesAuditMemoMarkdown,
   buildSaleLeasebackAuditMemoMarkdown,
   buildInsuranceAuditMemoMarkdown,
+  buildFundNavAuditMemoMarkdown,
   buildSaasAuditMemoMarkdown,
   buildSignOffLedgerCsv,
   buildValuationMemoMarkdown,
@@ -115,6 +116,7 @@ import {
   runSecuritiesAudit,
   runSaleLeasebackAudit,
   runInsuranceAudit,
+  runFundNavAudit,
   runSaasCohortAudit,
   runThreeStatementModelAudit,
   runValuationAudit,
@@ -165,6 +167,7 @@ import {
   type SecuritiesAuditReport,
   type SlbAuditReport,
   type InsuranceAuditReport,
+  type FundNavAuditReport,
   type ReviewerSignOff,
   type RoundingMode,
   type SaasCohortAuditReport,
@@ -217,6 +220,7 @@ import {
   exportSecuritiesAuditXlsx,
   exportSaleLeasebackAuditXlsx,
   exportInsuranceAuditXlsx,
+  exportFundNavAuditXlsx,
   exportSaasCohortAuditXlsx,
   exportSensitivityXlsx,
   exportSurgicalAuditedXlsx,
@@ -358,6 +362,7 @@ interface StudioState {
   securitiesReport: SecuritiesAuditReport | null;
   slbReport: SlbAuditReport | null;
   insuranceReport: InsuranceAuditReport | null;
+  fundNavReport: FundNavAuditReport | null;
   dealRoomReport: DealRoomDiligenceReport | null;
   activeExcelRiskKind: string | null;
   excelRiskCursor: number;
@@ -442,6 +447,7 @@ const state: StudioState = {
   securitiesReport: null,
   slbReport: null,
   insuranceReport: null,
+  fundNavReport: null,
   dealRoomReport: null,
   activeExcelRiskKind: null,
   excelRiskCursor: 0,
@@ -1709,6 +1715,12 @@ function recomputeReportAndRender(): void {
     recomputeAndRenderInsurancePanel();
   } else {
     state.insuranceReport = null;
+  }
+  const fundPanel = document.getElementById("fundnav-panel");
+  if (fundPanel && !fundPanel.classList.contains("hidden")) {
+    recomputeAndRenderFundNavPanel();
+  } else {
+    state.fundNavReport = null;
   }
   const drPanel = document.getElementById("dealroom-panel");
   if (drPanel && !drPanel.classList.contains("hidden")) {
@@ -4475,6 +4487,7 @@ function wireEvents(): void {
   wireSecuritiesPanelEvents();
   wireSlbPanelEvents();
   wireInsurancePanelEvents();
+  wireFundNavPanelEvents();
   wireDealRoomPanelEvents();
   wireManualSnipDrag();
 }
@@ -4521,6 +4534,7 @@ function resetSensitivityAndRiskUi(): void {
   state.securitiesReport = null;
   state.slbReport = null;
   state.insuranceReport = null;
+  state.fundNavReport = null;
   state.dealRoomReport = null;
   lastSensWorkbookFileName = "";
   const sensPanel = document.getElementById("sensitivity-panel");
@@ -4728,6 +4742,21 @@ function resetSensitivityAndRiskUi(): void {
   if (insGrid) clearChildren(insGrid);
   const insTbody = document.getElementById("insurance-checks-tbody");
   if (insTbody) clearChildren(insTbody);
+  document.getElementById("fundnav-panel")?.classList.add("hidden");
+  document.getElementById("open-fundnav-btn")?.setAttribute("aria-expanded", "false");
+  const fundSummary = document.getElementById("fundnav-summary");
+  if (fundSummary) fundSummary.textContent = "";
+  const fundExpBtn = document.getElementById("fundnav-export-xlsx-btn") as HTMLButtonElement | null;
+  if (fundExpBtn) fundExpBtn.disabled = true;
+  const fundCopyBtn = document.getElementById("fundnav-copy-md-btn") as HTMLButtonElement | null;
+  if (fundCopyBtn) {
+    fundCopyBtn.disabled = true;
+    fundCopyBtn.textContent = "Copy Fund Memo";
+  }
+  const fundGrid = document.getElementById("fundnav-summary-grid");
+  if (fundGrid) clearChildren(fundGrid);
+  const fundTbody = document.getElementById("fundnav-checks-tbody");
+  if (fundTbody) clearChildren(fundTbody);
   document.getElementById("dealroom-panel")?.classList.add("hidden");
   document.getElementById("open-dealroom-btn")?.setAttribute("aria-expanded", "false");
   clearSensitivityOutputsDom();
@@ -13439,6 +13468,285 @@ function wireInsurancePanelEvents(): void {
       }, 2000);
     } catch {
       showErrorBanner("Clipboard write blocked by browser — download Insurance .xlsx instead.");
+    }
+  });
+}
+
+// ── v6.1.0: Interactive ASC 946 / IFRS 10 PE & VC Fund NAV Waterfall, Carried Interest & ILPA Multiples Panel ──
+function recomputeAndRenderFundNavPanel(): void {
+  if (!state.xlsxModel && !state.pdfModel) {
+    state.fundNavReport = null;
+    const summaryEl = document.getElementById("fundnav-summary");
+    if (summaryEl) summaryEl.textContent = "";
+    const gridEl = document.getElementById("fundnav-summary-grid");
+    if (gridEl) clearChildren(gridEl);
+    const tbody = document.getElementById("fundnav-checks-tbody");
+    if (tbody) clearChildren(tbody);
+    const expBtn = document.getElementById("fundnav-export-xlsx-btn") as HTMLButtonElement | null;
+    if (expBtn) expBtn.disabled = true;
+    const copyBtn = document.getElementById("fundnav-copy-md-btn") as HTMLButtonElement | null;
+    if (copyBtn) copyBtn.disabled = true;
+    return;
+  }
+  const matDollars = Number(state.materialityMicro) / Number(DECIMAL_SCALE);
+  const report = runFundNavAudit(
+    { pdfModel: state.pdfModel ?? undefined, xlsxModel: state.xlsxModel ?? undefined },
+    { materiality: state.materialityMicro > 0n ? matDollars : undefined },
+  );
+  state.fundNavReport = report;
+  renderFundNavPanel(report);
+}
+
+function renderFundNavPanel(report: FundNavAuditReport): void {
+  const summaryEl = document.getElementById("fundnav-summary");
+  const gridEl = document.getElementById("fundnav-summary-grid");
+  const tbody = document.getElementById("fundnav-checks-tbody");
+  const expBtn = document.getElementById("fundnav-export-xlsx-btn") as HTMLButtonElement | null;
+  const copyBtn = document.getElementById("fundnav-copy-md-btn") as HTMLButtonElement | null;
+  const isEmpty = report.overallStatus === "INCOMPLETE";
+  if (expBtn) expBtn.disabled = isEmpty;
+  if (copyBtn) copyBtn.disabled = isEmpty;
+
+  if (summaryEl) {
+    summaryEl.textContent = `${report.currency} · ${report.overallStatus} · ${report.metrics.standardLabel} · ${report.passCount} Pass · ${report.warningCount} Warn · ${report.failCount} Fail`;
+  }
+
+  if (gridEl) {
+    clearChildren(gridEl);
+    const symFor = (ccy?: string) => {
+      const c = (ccy ?? report.currency).toUpperCase();
+      switch (c) {
+        case "USD": return "$";
+        case "EUR": return "€";
+        case "GBP": return "£";
+        case "JPY":
+        case "CNY": return "¥";
+        case "KRW": return "₩";
+        case "CHF": return "CHF ";
+        case "HKD": return "HK$";
+        case "SGD": return "S$";
+        case "NZD": return "NZ$";
+        case "MXN": return "MX$";
+        case "BRL": return "R$";
+        case "CAD": return "C$";
+        case "AUD": return "A$";
+        case "INR": return "₹";
+        default: return `${c} `;
+      }
+    };
+    const fmtM = (v?: number, ccy?: string) => {
+      if (v === undefined) return "—";
+      const sym = symFor(ccy);
+      const abs = Math.abs(v);
+      if (abs < 0.005) return `${sym}0.00`;
+      const sign = v < 0 ? "-" : "";
+      if (abs >= 1e9) return `${sign}${sym}${(abs / 1e9).toFixed(2)}B`;
+      if (abs >= 1e6) return `${sign}${sym}${(abs / 1e6).toFixed(2)}M`;
+      return `${sign}${sym}${abs.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+    };
+
+    const m = report.metrics;
+    const cards: Array<{ name: string; status: string; badge: string; lines: string[] }> = [];
+    const evalErrKeys = new Set(
+      report.checks.filter((c) => c.kind === "FUND_EVAL_ERROR" && c.accountKey).map((c) => c.accountKey!),
+    );
+
+    if (evalErrKeys.size > 0) {
+      const cnt = report.checks.filter((c) => c.kind === "FUND_EVAL_ERROR").length;
+      cards.push({
+        name: "Formula Evaluation Errors",
+        status: "BREACH",
+        badge: "BREAK",
+        lines: [`${cnt} cell(s) evaluated to Excel error — sign-off halted.`],
+      });
+    }
+
+    const navChecks = report.checks.filter(
+      (c) => c.kind === "FUND_NAV_ROLLFORWARD_PROOF" || c.kind === "FUND_LP_GP_SPLIT_PROOF",
+    );
+    // RT51-12: Include NAV_FX_OTHER_ERR so FX/Other formula errors mark the NAV card BREAK!
+    const navErr = ["BEG_NAV_ERR", "CAP_CALLS_ERR", "DISTRIBUTIONS_ERR", "NII_ERR", "REALIZED_GL_ERR", "UNREALIZED_GL_ERR", "MGMT_FEES_ERR", "CARRIED_INT_ERR", "NAV_FX_OTHER_ERR", "END_NAV_ERR", "LP_END_NAV_ERR", "GP_END_NAV_ERR"].some((k) =>
+      evalErrKeys.has(k),
+    );
+    if (navChecks.length > 0 || navErr || m.latestEndNav !== undefined) {
+      const hasFail = navErr || navChecks.some((c) => c.status === "FAIL");
+      cards.push({
+        name: "Partner Capital & Fund NAV (ASC 946)",
+        status: hasFail ? "BREACH" : "PASS",
+        badge: hasFail ? "BREAK" : "TIED",
+        lines: [
+          `Ending Fund NAV: ${fmtM(m.latestEndNav, m.latestNavCurrency)}`,
+          `Periods Audited: ${m.periodCount}`,
+        ],
+      });
+    }
+
+    const multChecks = report.checks.filter(
+      (c) =>
+        c.kind === "FUND_MULTIPLES_PROOF" ||
+        c.accountKey === "FUND_PAPER_GAIN_WATCH" ||
+        c.accountKey === "FUND_UNDERWATER_TVPI_WATCH",
+    );
+    // RT51-12: Include END_NAV_ERR in multErr (RVPI = END_NAV / PAID_IN)!
+    const multErr = ["DPI_ERR", "RVPI_ERR", "TVPI_ERR", "CUM_PAID_IN_ERR", "CUM_DIST_ERR", "END_NAV_ERR"].some((k) => evalErrKeys.has(k));
+    if (multChecks.length > 0 || multErr || m.latestTvpi !== undefined) {
+      const hasFail = multErr || multChecks.some((c) => c.status === "FAIL");
+      const hasWarn = !hasFail && multChecks.some((c) => c.status === "WARNING");
+      cards.push({
+        name: "ILPA Multiples (TVPI / DPI / RVPI)",
+        status: hasFail ? "BREACH" : hasWarn ? "AMBIGUOUS_ROUNDING" : "PASS",
+        badge: hasFail ? "BREAK" : hasWarn ? "REVIEW" : "TIED",
+        lines: [
+          `TVPI: ${m.latestTvpi !== undefined ? `${m.latestTvpi.toFixed(2)}x` : "—"}`,
+          `DPI / RVPI: ${m.latestDpi !== undefined ? `${m.latestDpi.toFixed(2)}x` : "—"} / ${m.latestRvpi !== undefined ? `${m.latestRvpi.toFixed(2)}x` : "—"}`,
+        ],
+      });
+    }
+
+    const wfChecks = report.checks.filter(
+      (c) =>
+        c.kind === "FUND_WATERFALL_FEE_PROOF" ||
+        c.kind === "FUND_COMMITMENT_PROOF" ||
+        c.accountKey === "FUND_FEE_DRAG_WATCH" ||
+        c.accountKey === "FUND_GP_CLAWBACK_WATCH",
+    );
+    // RT51-12: Include ALL participating waterfall/fee/commitment *_ERR keys & display Unfunded Commitments on this card!
+    const wfErr = ["WF_ROC_ERR", "WF_PREF_ERR", "WF_CATCHUP_ERR", "WF_CARRY_ERR", "WF_LP_RESIDUAL_ERR", "WF_TOTAL_DIST_ERR", "MGMT_FEE_RATE_ERR", "FEE_BASIS_ERR", "MGMT_FEES_ERR", "CARRIED_INT_ERR", "CAP_CALLS_ERR", "DISTRIBUTIONS_ERR", "TOTAL_COMMITMENTS_ERR", "BEG_UNFUNDED_ERR", "END_UNFUNDED_ERR", "RECALLABLE_DIST_ERR"].some((k) =>
+      evalErrKeys.has(k),
+    );
+    if (wfChecks.length > 0 || wfErr || m.latestUnfundedCommitment !== undefined) {
+      const hasFail = wfErr || wfChecks.some((c) => c.status === "FAIL");
+      const hasWarn = !hasFail && wfChecks.some((c) => c.status === "WARNING");
+      cards.push({
+        name: "Waterfall, Carry & Commitments",
+        status: hasFail ? "BREACH" : hasWarn ? "AMBIGUOUS_ROUNDING" : "PASS",
+        badge: hasFail ? "BREAK" : hasWarn ? "REVIEW" : "TIED",
+        lines: [
+          `Unfunded Commitments: ${fmtM(m.latestUnfundedCommitment, m.latestUnfundedCurrency)}`,
+          `Waterfall & Commitment Proofs: ${wfChecks.length}`,
+        ],
+      });
+    }
+
+    for (const card of cards) {
+      const elCard = el("div", `cov-card cov-${card.status}`);
+      const head = el("div", "cov-card-head");
+      head.appendChild(el("span", "cov-name", card.name));
+      const badgeCls =
+        card.status === "BREACH"
+          ? "sev-pill sev-pill-RED"
+          : card.status === "AMBIGUOUS_ROUNDING"
+            ? "sev-pill sev-pill-AMBER"
+            : "sev-pill sev-pill-GREEN";
+      head.appendChild(el("span", badgeCls, card.badge));
+      elCard.appendChild(head);
+      for (const line of card.lines) elCard.appendChild(el("div", "cov-detail mono-sm", line));
+      gridEl.appendChild(elCard);
+    }
+    for (const w of report.warnings) {
+      gridEl.appendChild(el("div", "rollover-item", `⚠ ${w}`));
+    }
+  }
+
+  if (tbody) {
+    clearChildren(tbody);
+    if (report.checks.length === 0) {
+      const tr = el("tr");
+      const td = el("td", "mono-sm", "No ASC 946 / ILPA fund NAV, commitment, waterfall, or TVPI/DPI/RVPI checks triggered.");
+      td.colSpan = 6;
+      tr.appendChild(td);
+      tbody.appendChild(tr);
+      return;
+    }
+    for (const c of report.checks) {
+      const tr = el("tr");
+      tr.appendChild(el("td", "mono-sm", c.id));
+      const tdTitle = el("td");
+      tdTitle.appendChild(el("div", "strong", c.title));
+      tdTitle.appendChild(el("div", "mono-sm muted", c.detail));
+      tr.appendChild(tdTitle);
+      tr.appendChild(el("td", "mono-sm", c.formattedExpected ?? "—"));
+      tr.appendChild(el("td", "mono-sm", c.formattedActual ?? "—"));
+      const tdRefs = el("td", "mono-sm");
+      if (c.refs.length === 0) {
+        tdRefs.textContent = "—";
+      } else {
+        for (const r of c.refs) {
+          const btn = el("button", "mini-btn", `${r.sheet}!${r.address}`);
+          btn.type = "button";
+          btn.addEventListener("click", () => jumpToWorkbookCell(r.sheet, r.address));
+          tdRefs.appendChild(btn);
+        }
+      }
+      tr.appendChild(tdRefs);
+      const tdStatus = el("td");
+      const pillCls =
+        c.status === "FAIL"
+          ? "sev-pill sev-pill-RED"
+          : c.status === "WARNING"
+            ? "sev-pill sev-pill-AMBER"
+            : "sev-pill sev-pill-GREEN";
+      tdStatus.appendChild(el("span", pillCls, c.status));
+      tr.appendChild(tdStatus);
+      tbody.appendChild(tr);
+    }
+  }
+}
+
+function wireFundNavPanelEvents(): void {
+  const openBtn = document.getElementById("open-fundnav-btn");
+  const closeBtn = document.getElementById("close-fundnav-btn");
+  const panel = document.getElementById("fundnav-panel");
+  const exportXlsxBtn = document.getElementById("fundnav-export-xlsx-btn");
+  const copyMdBtn = document.getElementById("fundnav-copy-md-btn");
+  let copyTimer: ReturnType<typeof setTimeout> | null = null;
+
+  openBtn?.addEventListener("click", () => {
+    if (!panel || (!state.pdfModel && !state.xlsxModel)) return;
+    if (!panel.classList.contains("hidden")) {
+      panel.classList.add("hidden");
+      openBtn.setAttribute("aria-expanded", "false");
+      return;
+    }
+    panel.classList.remove("hidden");
+    openBtn.setAttribute("aria-expanded", "true");
+    recomputeAndRenderFundNavPanel();
+    panel.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  });
+  closeBtn?.addEventListener("click", () => {
+    panel?.classList.add("hidden");
+    openBtn?.setAttribute("aria-expanded", "false");
+  });
+  exportXlsxBtn?.addEventListener("click", () => {
+    if (!state.fundNavReport) recomputeAndRenderFundNavPanel();
+    if (!state.fundNavReport || state.fundNavReport.overallStatus === "INCOMPLETE") return;
+    try {
+      const bytes = exportFundNavAuditXlsx(state.fundNavReport, state.engagement);
+      const base = state.fundNavReport.sourceName.replace(/[^A-Za-z0-9._-]+/g, "_").slice(0, 48);
+      triggerDownload(
+        bytes,
+        `Crossfoot_FundNAV_ASC946_${base}.xlsx`,
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      );
+    } catch (err) {
+      showErrorBanner(`Fund NAV .xlsx export failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  });
+  copyMdBtn?.addEventListener("click", async () => {
+    if (!state.fundNavReport) recomputeAndRenderFundNavPanel();
+    if (!state.fundNavReport || state.fundNavReport.overallStatus === "INCOMPLETE") return;
+    const md = buildFundNavAuditMemoMarkdown(state.fundNavReport, state.engagement)
+      .replace(/\r\n?/g, "\n")
+      .replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, "?");
+    try {
+      await navigator.clipboard.writeText(md);
+      copyMdBtn.textContent = "Copied Memo ✓";
+      if (copyTimer) clearTimeout(copyTimer);
+      copyTimer = setTimeout(() => {
+        copyMdBtn.textContent = "Copy Fund Memo";
+      }, 2000);
+    } catch {
+      showErrorBanner("Clipboard write blocked by browser — download Fund NAV .xlsx instead.");
     }
   });
 }
