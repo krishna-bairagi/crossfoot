@@ -18,7 +18,7 @@ import { runCli } from "../../packages/cli/src/index.ts";
 
 describe("Crossfoot v5.3.0 — ASC 470-20 / ASU 2020-06 / IAS 32 Convertible Debt & If-Converted Diluted EPS Engine, 31-Pillar Deal-Room & 660 Canonical Functions (+10 New)", () => {
   test("Institutional ASC 470-20 / ASU 2020-06 Convertible Debt, If-Converted EPS, Anti-Dilution Guard, IAS 32 Bifurcation, Capped Call, Induced Conversion, 31-Pillar Deal-Room & CLI", async () => {
-    expect(CROSSFOOT_VERSION).toMatch(/^[5-9]\.\d+\.\d+$/);
+    expect(CROSSFOOT_VERSION).toMatch(/^(?:[5-9]|[1-9]\d+)\.\d+\.\d+$/);
 
     // 1. Clean ASU 2020-06 + IAS 32 + Capped Call + Induced Conversion workbook (USD in millions except per share)
     // Principal = $500M, Conv Price = $100 -> Conv Ratio = 10.0000 shs/$1K, Conv Shares = 5M shs!
@@ -206,7 +206,7 @@ describe("Crossfoot v5.3.0 — ASC 470-20 / ASU 2020-06 / IAS 32 Convertible Deb
     expect(html).toContain('id="convertible-summary-grid"');
     expect(html).toContain('id="convertible-checks-tbody"');
     expect(html).toMatch(/\b[3-9]\d\s+Pillars\b/);
-    expect(html).toMatch(/Crossfoot v[5-9]\.\d+\.\d+/);
+    expect(html).toMatch(/Crossfoot v(?:[5-9]|[1-9]\d+)\.\d+\.\d+/);
     expect(html).not.toMatch(/\sstyle\s*=/i);
     expect(mainTs).not.toMatch(/\.innerHTML\s*=/);
   });

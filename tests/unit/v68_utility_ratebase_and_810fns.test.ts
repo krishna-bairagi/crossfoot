@@ -217,7 +217,7 @@ describe("Crossfoot v6.8.0 — Commercial Engine #46 FERC/ASC 980 Utilities & Po
     expect(html).toContain('id="open-utility-btn"');
     expect(html).toContain('id="utility-panel"');
     expect(html).toMatch(/\d{2}\s+Pillars/);
-    expect(html).toMatch(/Crossfoot v[7-9]\./);
+    expect(html).toMatch(/Crossfoot v(?:[7-9]|[1-9]\d+)\./);
     expect(html).not.toMatch(/\sstyle=/i);
     const mainSrc = readFileSync(join(process.cwd(), "apps/web/src/main.ts"), "utf8");
     expect(mainSrc).not.toMatch(/\.innerHTML\b|\.outerHTML\b/);

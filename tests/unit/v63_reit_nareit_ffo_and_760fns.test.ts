@@ -18,7 +18,7 @@ import { runCli } from "../../packages/cli/src/index.ts";
 
 describe("Crossfoot v6.3.0 — 41-Pillar IC Deal-Room, NAREIT / EPRA REIT FFO, AFFO, Same-Store NOI & Cap Rate Engine & 760 Canonical Functions (+10 New)", () => {
   test("CROSSFOOT_VERSION is 6.3.0 and 41-Pillar Deal-Room weights sum to 100% EXACT", async () => {
-    expect(CROSSFOOT_VERSION).toMatch(/^[6-9]\.\d+\.\d+$/);
+    expect(CROSSFOOT_VERSION).toMatch(/^(?:[6-9]|[1-9]\d+)\.\d+\.\d+$/);
     const bytes = buildCleanXlsxBytes([
       {
         name: "NAREIT_REIT_Model",
@@ -213,7 +213,7 @@ describe("Crossfoot v6.3.0 — 41-Pillar IC Deal-Room, NAREIT / EPRA REIT FFO, A
     expect(html).toContain('id="open-reit-btn"');
     expect(html).toContain('id="reit-panel"');
     expect(html).toMatch(/[4-9]\d Pillars/);
-    expect(html).toMatch(/Crossfoot v[6-9]\.\d+\.\d+/);
+    expect(html).toMatch(/Crossfoot v(?:[6-9]|[1-9]\d+)\.\d+\.\d+/);
     expect(html).not.toMatch(/\sstyle\s*=/i);
     expect(mainTs).not.toContain(".innerHTML");
     expect(mainTs).toContain("wireReitPanelEvents");

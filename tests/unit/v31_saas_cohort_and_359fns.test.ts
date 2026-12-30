@@ -99,7 +99,7 @@ describe("Crossfoot v3.1.0 — SaaS ARR Waterfall / NDR / GRR / CAC Payback Coho
   });
 
   test("runSaasCohortAudit ties clean SaaS ARR waterfall & catches NDR New-Logo Contamination, GRR > 100%, CAC Payback GM Omission + Pillar 9 Deal-Room + CLI", async () => {
-    expect(CROSSFOOT_VERSION).toMatch(/^[3-9]\./);
+    expect(CROSSFOOT_VERSION).toMatch(/^(?:[3-9]|[1-9]\d+)\./);
 
     // 1. Clean multi-period institutional SaaS model ($M)
     const cleanBytes = buildCleanXlsxBytes([

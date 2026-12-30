@@ -66,6 +66,8 @@ import {
   formatGrocMoney,
   formatAutoDlrMoney,
   formatInfoSvcMoney,
+  formatExchMoney,
+  formatExchCount,
   type BinderAuditReport,
   type CovenantComplianceReport,
   type CrossfootReport,
@@ -138,6 +140,7 @@ import {
   type GrocAuditReport,
   type AutoDlrAuditReport,
   type InfoSvcAuditReport,
+  type ExchAuditReport,
   type SaasCohortAuditReport,
   type EngagementMetadata,
   type ForensicAuditReport,
@@ -11679,5 +11682,178 @@ export function exportInfoServicesRatingsAuditXlsx(report: InfoSvcAuditReport, m
   return buildCleanXlsxBytes([
     { name: "_Crossfoot_InfoSvc_Audit", rows: auditRows },
     { name: "_Crossfoot_InfoSvc_Sched", rows: schedRows },
+  ]);
+}
+
+/**
+ * v10.0.0: Export Institutional Financial Exchanges, Derivatives Clearinghouses & Market Infrastructure Audit Workbook
+ * (`_Crossfoot_Exch_Audit` with live `=COUNTIF` formulas + 48-col `_Crossfoot_Exch_Sched` incl. Cash & Clearing Safeguard Pool).
+ */
+export function exportExchangesMarketInfraAuditXlsx(report: ExchAuditReport, meta?: EngagementMetadata): Uint8Array {
+  const safeText = (v: unknown): string => {
+    const s = String(v ?? "")
+      .replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f\u200B-\u200F\u202A-\u202E\u2060-\u2064\uFEFF\uFFFE\uFFFF]/g, "")
+      .slice(0, 32000);
+    return /^(?:[=+\-@\t\r\n]|\s+[=+\-@])/.test(s) ? `'${s}` : s;
+  };
+  const numCell = (v: number | undefined, ccy: string): SimpleCellInput | string =>
+    v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: ccy === "JPY" || ccy === "KRW" ? 8 : 5 } : "—";
+  const pctCell = (v: number | undefined): SimpleCellInput | string =>
+    v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: 4 } : "—";
+  const intCell = (v: number | undefined): SimpleCellInput | string =>
+    v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: Number.isInteger(v) ? 8 : 5 } : "—";
+  const decCell = (v: number | undefined): SimpleCellInput | string =>
+    v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: 5 } : "—";
+
+  const fmtVal = (v: number | string, unit: ExchAuditReport["checks"][number]["unit"], ccy: string): string => {
+    if (typeof v === "string") return safeText(v);
+    if (!Number.isFinite(v)) return "—";
+    if (unit === "PERCENT") return `${(v * 100).toFixed(2)}%`;
+    if (unit === "CONTRACTS") return formatExchCount(v);
+    if (unit === "DAYS") return `${Math.round(v)} days`;
+    if (unit === "ISSUERS") return `${Math.round(v).toLocaleString("en-US")} issuers`;
+    if (unit === "BPS") return `${v.toFixed(2)} bps`;
+    if (unit === "MULTIPLE") return `${v.toFixed(2)}x`;
+    return safeText(formatExchMoney(v, ccy));
+  };
+
+  const metaRows: SimpleSheetInput["rows"] = [
+    ["Crossfoot Institutional Financial Exchanges, Clearinghouses & Market Infrastructure Audit Workpaper"],
+    ["Client / Target", safeText(meta?.clientName ?? "—")],
+    ["Engagement Period", safeText(meta?.engagementPeriod ?? report.schedule[report.schedule.length - 1]?.period ?? "—")],
+    ["Prepared By", safeText(meta?.preparedBy ?? "—")],
+    ["Reviewer", safeText(meta?.reviewer ?? "—")],
+    ["Source Workbook", safeText(report.sourceName)],
+    ["Engine Version", `Crossfoot v${CROSSFOOT_VERSION}`],
+    ["Overall Status", safeText(report.overallStatus)],
+    ["Total Checks", report.checks.length > 0 ? { formula: `=COUNTA(A15:A${14 + report.checks.length})`, cachedValue: report.checks.length, styleIdx: 8 } : 0],
+    ["PASS Checks", report.checks.length > 0 ? { formula: `=COUNTIF(G15:G${14 + report.checks.length},"PASS")`, cachedValue: report.passCount, styleIdx: 8 } : 0],
+    ["WARNING Watches", report.checks.length > 0 ? { formula: `=COUNTIF(G15:G${14 + report.checks.length},"WARNING")`, cachedValue: report.warningCount, styleIdx: 8 } : 0],
+    ["FAIL Breaks", report.checks.length > 0 ? { formula: `=COUNTIF(G15:G${14 + report.checks.length},"FAIL")`, cachedValue: report.failCount, styleIdx: 8 } : 0],
+    [],
+    ["ID", "Sheet", "Period", "Check", "Expected", "Actual", "Status", "Cells", "Detail"],
+  ];
+
+  const auditRows: SimpleSheetInput["rows"] = [
+    ...metaRows,
+    ...report.checks.map((c) => [
+      safeText(c.id),
+      safeText(c.sheet),
+      safeText(c.period),
+      safeText(c.label),
+      fmtVal(c.expected, c.unit, c.currency),
+      fmtVal(c.actual, c.unit, c.currency),
+      safeText(c.status),
+      safeText(c.refs.map((r) => `${r.sheet}!${r.address}`).join(", ") || "—"),
+      safeText(c.detail),
+    ]),
+  ];
+
+  const schedRows: SimpleSheetInput["rows"] = [
+    [
+      "Sheet",
+      "Period",
+      "Currency",
+      "Months",
+      "ADV (Contracts)",
+      "Trading Days",
+      "Total Contracts",
+      "Rate per Contract (RPC)",
+      "Notional Volume",
+      "Capture Yield (bps)",
+      "Clearing & Txn Fees",
+      "Market Data Rev",
+      "Listings Rev",
+      "Market Tech Rev",
+      "Other Rev",
+      "Gross Revenue",
+      "Transaction-Based Exp",
+      "Net Revenue",
+      "Non-Txn Mix %",
+      "Beg Listed Cos",
+      "New Listings",
+      "Delistings",
+      "End Listed Cos",
+      "Beg Open Interest",
+      "End Open Interest",
+      "Comp & Benefits",
+      "Tech & Comms",
+      "D&A Expense",
+      "SBC Expense",
+      "Other OpEx",
+      "Total OpEx",
+      "Operating Income",
+      "EBIT Margin %",
+      "Adj. EBITDA",
+      "EBITDA Margin %",
+      "Adj. Net Income",
+      "OCF",
+      "CapEx",
+      "FCF",
+      "FCF Margin %",
+      "FCF Conversion %",
+      "Total Debt",
+      "Cash & Cash Equivalents",
+      "Net Debt",
+      "Net Leverage (x)",
+      "Clearing Margin Deposits",
+      "Guaranty Fund",
+      "Total Safeguard Pool",
+    ],
+    ...report.schedule.map((s) => [
+      safeText(s.sheet),
+      safeText(s.period),
+      safeText(s.currency),
+      s.monthsInPeriod > 0 ? intCell(s.monthsInPeriod) : "—",
+      intCell(s.advContracts),
+      intCell(s.tradingDays),
+      intCell(s.totalContracts),
+      decCell(s.rpc),
+      numCell(s.notionalVolume, s.notionalVolumeCcy ?? s.currency),
+      decCell(s.captureYieldBps),
+      numCell(s.clearingTxnRev, s.clearingTxnRevCcy ?? s.currency),
+      numCell(s.marketDataRev, s.marketDataRevCcy ?? s.currency),
+      numCell(s.listingsRev, s.listingsRevCcy ?? s.currency),
+      numCell(s.marketTechRev, s.marketTechRevCcy ?? s.currency),
+      numCell(s.otherRev, s.otherRevCcy ?? s.currency),
+      numCell(s.grossRevenue, s.grossRevenueCcy ?? s.currency),
+      numCell(s.txnBasedExp, s.txnBasedExpCcy ?? s.currency),
+      numCell(s.netRevenue, s.netRevenueCcy ?? s.currency),
+      pctCell(s.nonTxnMixPct),
+      intCell(s.begListedCos),
+      intCell(s.newListings),
+      intCell(s.delistings),
+      intCell(s.endListedCos),
+      intCell(s.begOpenInterest),
+      intCell(s.endOpenInterest),
+      numCell(s.compExpense, s.compExpenseCcy ?? s.currency),
+      numCell(s.techCommExpense, s.techCommExpenseCcy ?? s.currency),
+      numCell(s.daExpense, s.daExpenseCcy ?? s.currency),
+      numCell(s.sbcExpense, s.sbcExpenseCcy ?? s.currency),
+      numCell(s.otherOpex, s.otherOpexCcy ?? s.currency),
+      numCell(s.totalOpex, s.totalOpexCcy ?? s.currency),
+      numCell(s.ebit, s.ebitCcy ?? s.currency),
+      pctCell(s.ebitMarginPct),
+      numCell(s.adjEbitda, s.adjEbitdaCcy ?? s.currency),
+      pctCell(s.adjEbitdaMarginPct),
+      numCell(s.adjNetIncome, s.adjNetIncomeCcy ?? s.currency),
+      numCell(s.ocf, s.ocfCcy ?? s.currency),
+      numCell(s.capex, s.capexCcy ?? s.currency),
+      numCell(s.fcf, s.fcfCcy ?? s.currency),
+      pctCell(s.fcfMarginPct),
+      pctCell(s.fcfConversionPct),
+      numCell(s.totalDebt, s.totalDebtCcy ?? s.currency),
+      numCell(s.cashEquiv, s.cashEquivCcy ?? s.currency),
+      numCell(s.netDebt, s.netDebtCcy ?? s.currency),
+      decCell(s.netLeverageX),
+      numCell(s.clearingMarginDeposits, s.clearingMarginDepositsCcy ?? s.currency),
+      numCell(s.guarantyFund, s.guarantyFundCcy ?? s.currency),
+      numCell(s.totalSafeguardPool, s.totalSafeguardPoolCcy ?? s.currency),
+    ]),
+  ];
+
+  return buildCleanXlsxBytes([
+    { name: "_Crossfoot_Exch_Audit", rows: auditRows },
+    { name: "_Crossfoot_Exch_Sched", rows: schedRows },
   ]);
 }

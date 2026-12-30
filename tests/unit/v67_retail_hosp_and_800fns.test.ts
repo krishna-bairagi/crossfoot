@@ -257,7 +257,7 @@ describe("Crossfoot v6.7.0 — Commercial Engine #45 Retail, E-Commerce & Hospit
     expect(html).toContain('id="open-retail-btn"');
     expect(html).toContain('id="retail-panel"');
     expect(html).toMatch(/\b(?:4[5-9]|[5-9]\d)\s+Pillars\b/);
-    expect(html).toMatch(/Crossfoot v(?:6\.[7-9]|[7-9]\.\d+)\.\d+/);
+    expect(html).toMatch(/Crossfoot v(?:6\.[7-9]|(?:[7-9]|[1-9]\d+)\.\d+)\.\d+/);
     expect(html).not.toMatch(/\sstyle=/i);
     const mainSrc = readFileSync(join(process.cwd(), "apps/web/src/main.ts"), "utf8");
     expect(mainSrc).not.toMatch(/\.innerHTML\b|\.outerHTML\b/);

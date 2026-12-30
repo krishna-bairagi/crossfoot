@@ -18,7 +18,7 @@ import { runCli } from "../../packages/cli/src/index.ts";
 
 describe("Crossfoot v5.9.0 — ASC 842-40 / IFRS 16.100 Sale-Leaseback, Failed SLB Financing Obligations & ASC 845 Non-Monetary Exchanges Engine, 37-Pillar Deal-Room & 720 Canonical Functions (+10 New)", () => {
   test("Institutional ASC 842-40 Full Gain + Off-Market Financing/Prepaid, IFRS 16.100(a) Rights-Transferred Partial Gain & Initial ROU, Failed SLB Rollforward, ASC 845 Non-Monetary Exchange, 37-Pillar Deal-Room & CLI", async () => {
-    expect(CROSSFOOT_VERSION).toMatch(/^[5-9]\.\d+\.\d+$/);
+    expect(CROSSFOOT_VERSION).toMatch(/^(?:[5-9]|[1-9]\d+)\.\d+\.\d+$/);
 
     // 1. Clean 2-Year US GAAP ASC 842-40 Sale-Leaseback + ASC 845 Non-Monetary Exchange (USD in millions)
     // FY 2024: Sale Price = 105, Asset FV = 100 (5% <= 10% no distortion watch!), Additional Financing Liab = 5,
@@ -206,7 +206,7 @@ describe("Crossfoot v5.9.0 — ASC 842-40 / IFRS 16.100 Sale-Leaseback, Failed S
     expect(html).toContain('id="slb-summary-grid"');
     expect(html).toContain('id="slb-checks-tbody"');
     expect(html).toMatch(/\b(?:3[7-9]|[4-9]\d)\s+Pillars\b/);
-    expect(html).toMatch(/Crossfoot v[5-9]\.\d+\.\d+/);
+    expect(html).toMatch(/Crossfoot v(?:[5-9]|[1-9]\d+)\.\d+\.\d+/);
     expect(html).not.toMatch(/\sstyle\s*=/i);
     expect(mainTs).not.toMatch(/\.innerHTML\s*=/);
   });

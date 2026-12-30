@@ -18,7 +18,7 @@ import { runCli } from "../../packages/cli/src/index.ts";
 
 describe("Crossfoot v5.8.0 — ASC 320 / ASC 321 / IFRS 9 Marketable Securities (HTM/AFS/Trading), SVB Underwater HTM Watch, 36-Pillar Deal-Room & 710 Canonical Functions (+10 New)", () => {
   test("Institutional ASC 320 AFS/HTM Fair Value Bridges, Portfolio Classification Sum, AOCI & CECL ACL Rollforwards, SVB Underwater HTM Watch, 36-Pillar Deal-Room & CLI", async () => {
-    expect(CROSSFOOT_VERSION).toMatch(/^[5-9]\.\d+\.\d+$/);
+    expect(CROSSFOOT_VERSION).toMatch(/^(?:[5-9]|[1-9]\d+)\.\d+\.\d+$/);
 
     // Clean 2-year Corporate Treasury / Bank Marketable Securities Portfolio (USD in millions)
     // FY 2024:
@@ -222,7 +222,7 @@ describe("Crossfoot v5.8.0 — ASC 320 / ASC 321 / IFRS 9 Marketable Securities 
     expect(html).toContain('id="securities-summary-grid"');
     expect(html).toContain('id="securities-checks-tbody"');
     expect(html).toMatch(/\b(?:3[6-9]|[4-9]\d)\s+Pillars\b/);
-    expect(html).toMatch(/Crossfoot v[5-9]\.\d+\.\d+/);
+    expect(html).toMatch(/Crossfoot v(?:[5-9]|[1-9]\d+)\.\d+\.\d+/);
     expect(html).not.toMatch(/\sstyle\s*=/i);
     expect(mainTs).not.toMatch(/\.innerHTML\s*=/);
   });

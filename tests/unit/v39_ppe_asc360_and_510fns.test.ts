@@ -17,7 +17,7 @@ import { runCli } from "../../packages/cli/src/index.ts";
 
 describe("Crossfoot v3.9.0 — 510 Canonical Excel Functions (+10 New) & Commercial Engine #17 (ASC 360 PP&E & ASC 350 Intangibles)", () => {
   test("Version & +10 New Canonical Functions (TO_PERCENT, TO_DOLLARS, TO_DATE, ISBETWEEN, JOIN, SPLIT, FLATTEN, ARRAY_CONSTRAIN, REGEXMATCH, ISURL)", async () => {
-    expect(CROSSFOOT_VERSION).toMatch(/^(?:3\.9|[4-9]\.\d)\./);
+    expect(CROSSFOOT_VERSION).toMatch(/^(?:3\.9|(?:[4-9]|[1-9]\d+)\.\d)\./);
     const wbBytes = buildCleanXlsxBytes([
       {
         name: "Grid",
@@ -226,7 +226,7 @@ describe("Crossfoot v3.9.0 — 510 Canonical Excel Functions (+10 New) & Commerc
   test("Web Studio v3.9.0 DOM & Strict CSP Invariants (#ppe-panel, 17-pillar Deal-Room, ZERO inline style=, ZERO innerHTML)", () => {
     const html = readFileSync(join(import.meta.dir, "../../apps/web/public/index.html"), "utf-8");
     const mainTs = readFileSync(join(import.meta.dir, "../../apps/web/src/main.ts"), "utf-8");
-    expect(html).toMatch(/Crossfoot v(?:3\.9|[4-9]\.\d)\./);
+    expect(html).toMatch(/Crossfoot v(?:3\.9|(?:[4-9]|[1-9]\d+)\.\d)\./);
     expect(html).toContain('id="open-ppe-btn"');
     expect(html).toContain('id="ppe-panel"');
     expect(html).toContain('id="ppe-summary-grid"');

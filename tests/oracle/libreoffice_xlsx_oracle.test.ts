@@ -1281,6 +1281,17 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
             ["BETAINV_V99_INFO", { formula: "=BETA.INV(0.95904,2,5)" }],
             ["BINOMDIST_V99_INFO", { formula: "=BINOM.DIST(4,10,0.4,FALSE)" }],
             ["BINOMINV_V99_INFO", { formula: "=BINOM.INV(10,0.4,0.6)" }],
+            // MEGA MILESTONE v10.0.0 (1,130 CANONICAL FNS!! 1,120 -> 1,130/1,130 STRICTLY UNIQUE LIVE CALC ROWS!!): +10 Non-Duplicate Live LibreOffice Calc parity checks backing v10.0.0 LEGACY.* Chi-Square, Exponential & F-Distribution handlers!
+            ["CHISQDIST_V100_EXCH", { formula: "=CHISQ.DIST(7.5,5,TRUE)" }],
+            ["CHISQDISTRT_V100_EXCH", { formula: "=CHISQ.DIST.RT(7.5,5)" }],
+            ["CHISQINV_V100_EXCH", { formula: "=CHISQ.INV(0.85,5)" }],
+            ["CHISQINVRT_V100_EXCH", { formula: "=CHISQ.INV.RT(0.15,5)" }],
+            ["CHISQTEST_V100_EXCH", { formula: "=CHISQ.TEST(Data!S1:S4,Data!D2:D5)" }],
+            ["EXPONDIST_V100_EXCH", { formula: "=EXPON.DIST(2.5,0.4,TRUE)" }],
+            ["FDIST_V100_EXCH", { formula: "=F.DIST(2.5,4,8,TRUE)" }],
+            ["FDISTRT_V100_EXCH", { formula: "=F.DIST.RT(2.5,4,8)" }],
+            ["FINV_V100_EXCH", { formula: "=F.INV(0.85,4,8)" }],
+            ["FINVRT_V100_EXCH", { formula: "=F.INV.RT(0.15,4,8)" }],
           ],
         },
       ]);
@@ -2537,6 +2548,17 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
         1119: 0.6, // BETA.INV(0.95904, 2, 5)
         1120: 0.250822656, // BINOM.DIST(4, 10, 0.4, FALSE)
         1121: 4, // BINOM.INV(10, 0.4, 0.6)
+        // MEGA MILESTONE v10.0.0 (1,130 CANONICAL FNS — 1,130/1,130 STRICTLY UNIQUE LIVE CALC ROWS!!)
+        1122: 0.8139701663971342, // CHISQ.DIST(7.5, 5, TRUE)
+        1123: 0.1860298336028658, // CHISQ.DIST.RT(7.5, 5)
+        1124: 8.115199413052906, // CHISQ.INV(0.85, 5)
+        1125: 8.115199413052908, // CHISQ.INV.RT(0.15, 5)
+        1126: 0.18441608609534588, // CHISQ.TEST([1,2,3,4], [2,3,1,4]) -> chi2 = 29/6, df = 3
+        1127: 1 - Math.exp(-1), // EXPON.DIST(2.5, 0.4, TRUE)
+        1128: 0.8742739081102132, // F.DIST(2.5, 4, 8, TRUE)
+        1129: 0.12572609188978678, // F.DIST.RT(2.5, 4, 8)
+        1130: 2.2739639572549417, // F.INV(0.85, 4, 8)
+        1131: 2.273963957254942, // F.INV.RT(0.15, 4, 8)
       };
 
       const parsedLocal = await parseXlsxBytes(rawBytes, "local.xlsx");
@@ -2592,7 +2614,7 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
         expect(existsSync(loOutPath)).toBe(true);
         const parsedLo = await parseXlsxBytes(new Uint8Array(readFileSync(loOutPath)), "lo_recalc.xlsx");
         const modelSheet = parsedLo.sheets.find((s) => s.name === "Model")!;
-        // Verify EVERY SINGLE ONE of the 1120 oracle rows (B2..B1121) against REAL LibreOffice Calc!!
+        // Verify EVERY SINGLE ONE of the 1130 oracle rows (B2..B1131) against REAL LibreOffice Calc!!
         for (const rowStr of Object.keys(expectedByRow)) {
           const r = Number(rowStr);
           const cell = modelSheet.cells.get(`B${r}`)!;

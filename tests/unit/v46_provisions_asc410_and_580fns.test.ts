@@ -18,7 +18,7 @@ import { runCli } from "../../packages/cli/src/index.ts";
 
 describe("Crossfoot v4.6.0 — ASC 410/420/450/460 & IAS 37 ARO, Restructuring, Warranty & Contingencies Engine, 24-Pillar Deal-Room & 580 Canonical Functions (+10 New)", () => {
   test("Institutional ASC 410/420/450/460 Provisions Audit verifies ARO Rollforward/Accretion/Split, Restructuring Rollforward/Cookie-Jar, Warranty Rollforward/Rate, Legal Range Bounds/Exposure, 24-Pillar Deal-Room & CLI", async () => {
-    expect(CROSSFOOT_VERSION).toMatch(/^[4-9]\.\d+\.\d+/);
+    expect(CROSSFOOT_VERSION).toMatch(/^(?:[4-9]|[1-9]\d+)\.\d+\.\d+/);
 
     // 1. Clean 2-period Comprehensive Provisions & Contingencies Schedule
     const cleanBytes = buildCleanXlsxBytes([
@@ -211,7 +211,7 @@ describe("Crossfoot v4.6.0 — ASC 410/420/450/460 & IAS 37 ARO, Restructuring, 
     expect(html).toContain('id="provisions-summary-grid"');
     expect(html).toContain('id="provisions-checks-tbody"');
     expect(html).toMatch(/\b(?:2[4-9]|[3-9]\d)\s+Pillars\b/);
-    expect(html).toMatch(/Crossfoot v[4-9]\.\d+\.\d+/);
+    expect(html).toMatch(/Crossfoot v(?:[4-9]|[1-9]\d+)\.\d+\.\d+/);
     expect(html).not.toMatch(/\sstyle\s*=/i);
     expect(mainTs).not.toMatch(/\.innerHTML\s*=/);
   });

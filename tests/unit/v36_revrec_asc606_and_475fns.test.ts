@@ -98,7 +98,7 @@ describe("Crossfoot v3.6.0 — Institutional ASC 606 / IFRS 15 RevRec, Deferred 
   });
 
   test("runRevRecAudit proves clean ASC 606 Deferred Revenue, Billings, RPO/cRPO, Unbilled Backlog, Contract Asset & Multi-Element SSP Allocation, catches material breaks + 14-pillar Deal-Room + CLI", async () => {
-    expect(CROSSFOOT_VERSION).toMatch(/^[3-9]\./);
+    expect(CROSSFOOT_VERSION).toMatch(/^(?:[3-9]|[1-9]\d+)\./);
 
     const cleanBytes = buildCleanXlsxBytes([
       {

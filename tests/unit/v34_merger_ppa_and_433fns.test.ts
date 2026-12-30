@@ -88,7 +88,7 @@ describe("Crossfoot v3.4.0 — Institutional M&A PPA (ASC 805 Goodwill/DTL) & EP
   });
 
   test("runMergerModelAudit proves clean M&A ASC 805 PPA / Goodwill / DTL & Accretion-Dilution model & catches Missing DTL in Goodwill, Unbalanced S&U, Untaxed Synergies & EPS Breaks + Pillar 12 + CLI", async () => {
-    expect(CROSSFOOT_VERSION).toMatch(/^[3-9]\./);
+    expect(CROSSFOOT_VERSION).toMatch(/^(?:[3-9]|[1-9]\d+)\./);
 
     // 1. Clean Institutional M&A Deal Model ($ in millions, except per-share)
     // Offer Price = $50/sh, Target Diluted Shares = 20M -> Purchase Equity = $1,000M (50% Cash $500M / 50% Stock $500M)

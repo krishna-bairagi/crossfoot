@@ -18,7 +18,7 @@ import { runCli } from "../../packages/cli/src/index.ts";
 
 describe("Crossfoot v5.6.0 — ASC 860 / IFRS 9 AR Factoring, Securitization & ASU 2022-04 Supplier Finance Engine, 34-Pillar Deal-Room & 690 Canonical Functions (+10 New)", () => {
   test("Institutional ASC 860 Factoring Proceeds/Loss-on-Sale, Borrowing Base Compliance, ASU 2022-04 Supplier Finance Rollforward, 34-Pillar Deal-Room & CLI", async () => {
-    expect(CROSSFOOT_VERSION).toMatch(/^[5-9]\.\d+\.\d+$/);
+    expect(CROSSFOOT_VERSION).toMatch(/^(?:[5-9]|[1-9]\d+)\.\d+\.\d+$/);
 
     // Clean 2-year Fortune 500 Corporate Treasury Model (USD in millions)
     // FY 2024:
@@ -218,7 +218,7 @@ describe("Crossfoot v5.6.0 — ASC 860 / IFRS 9 AR Factoring, Securitization & A
     expect(html).toContain('id="sec-summary-grid"');
     expect(html).toContain('id="sec-checks-tbody"');
     expect(html).toMatch(/\b(?:3[4-9]|[4-9]\d)\s+Pillars\b/);
-    expect(html).toMatch(/Crossfoot v[5-9]\.\d+\.\d+/);
+    expect(html).toMatch(/Crossfoot v(?:[5-9]|[1-9]\d+)\.\d+\.\d+/);
     expect(html).not.toMatch(/\sstyle\s*=/i);
     expect(mainTs).not.toMatch(/\.innerHTML\s*=/);
   });

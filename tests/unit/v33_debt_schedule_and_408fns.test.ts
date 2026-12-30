@@ -95,7 +95,7 @@ describe("Crossfoot v3.3.0 — Institutional LBO / Debt Schedule, PIK & Cash Swe
   });
 
   test("runDebtScheduleAudit ties clean multi-tranche LBO debt schedule (Revolver + Term Loan B + Mezzanine PIK) & catches uncapitalized PIK, negative debt, revolver breach & phantom cash sweep + Pillar 11 + CLI", async () => {
-    expect(CROSSFOOT_VERSION).toMatch(/^[3-9]\./);
+    expect(CROSSFOOT_VERSION).toMatch(/^(?:[3-9]|[1-9]\d+)\./);
 
     // 1. Clean 2-Year Multi-Tranche LBO Debt Schedule (Revolver + Term Loan B + Mezzanine PIK Notes)
     const cleanBytes = buildCleanXlsxBytes([

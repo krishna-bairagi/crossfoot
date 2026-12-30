@@ -258,7 +258,7 @@ describe("Crossfoot v8.9.0 — Private Credit, 1940 Act BDC & Direct Lending Eng
 
     const html = readFileSync(join(process.cwd(), "apps/web/public/index.html"), "utf8");
     const mainTs = readFileSync(join(process.cwd(), "apps/web/src/main.ts"), "utf8");
-    expect(CROSSFOOT_VERSION).toMatch(/^8\.9\.|^9\./);
+    expect(CROSSFOOT_VERSION).toMatch(/^(?:8\.9|9\.|[1-9]\d+\.)/);
     expect(html).toContain('id="open-bdc-btn"');
     expect(html).toContain('id="bdc-panel"');
     expect(html).toMatch(/(?:6[7-9]|[7-9]\d) Pillars/);

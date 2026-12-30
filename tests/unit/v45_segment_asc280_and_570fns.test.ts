@@ -18,7 +18,7 @@ import { runCli } from "../../packages/cli/src/index.ts";
 
 describe("Crossfoot v4.5.0 — ASC 280 / IFRS 8 & ASU 2023-07 Segment Reporting Engine, 23-Pillar Deal-Room & 570 Canonical Functions (+10 New)", () => {
   test("Institutional ASC 280 / IFRS 8 Segment Audit verifies Columnar & Stacked layouts, Intersegment Eliminations, ASU 2023-07 Expenses, CODM Bridge, 75% Limit, 10% Thresholds, Geographic Disaggregation, 23-Pillar Deal-Room & CLI", async () => {
-    expect(CROSSFOOT_VERSION).toMatch(/^[4-9]\.\d+\.\d+/);
+    expect(CROSSFOOT_VERSION).toMatch(/^(?:[4-9]|[1-9]\d+)\.\d+\.\d+/);
 
     // 1. Clean Fortune 500 Columnar ASC 280 / ASU 2023-07 Segment Table + Embedded Geographic Disaggregation
     const cleanBytes = buildCleanXlsxBytes([
@@ -208,7 +208,7 @@ describe("Crossfoot v4.5.0 — ASC 280 / IFRS 8 & ASU 2023-07 Segment Reporting 
     expect(html).toContain('id="segment-summary-grid"');
     expect(html).toContain('id="segment-checks-tbody"');
     expect(html).toMatch(/(?:2[3-9]|[3-9]\d) Pillars/);
-    expect(html).toMatch(/Crossfoot v(?:4\.[5-9]|[5-9]\.\d+)\.\d+/);
+    expect(html).toMatch(/Crossfoot v(?:4\.[5-9]|(?:[5-9]|[1-9]\d+)\.\d+)\.\d+/);
     expect(html).not.toMatch(/\sstyle\s*=/i);
     expect(mainTs).not.toMatch(/\.innerHTML\s*=/);
   });

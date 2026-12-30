@@ -18,7 +18,7 @@ import { runCli } from "../../packages/cli/src/index.ts";
 
 describe("Crossfoot v4.8.0 — ASC 230 / IAS 7 Cash Flow Statement, Working Capital Sign-Flip & FCF Engine, 26-Pillar Deal-Room & 603 Canonical Functions (+10 New)", () => {
   test("Institutional ASC 230 Cash Flow Audit verifies Indirect OCF, BS Working Capital Sign-Flip Cross-Check, CFI/CFF Subtotals, ASU 2016-18 Restricted Cash, FCF, 26-Pillar Deal-Room & CLI", async () => {
-    expect(CROSSFOOT_VERSION).toMatch(/^[4-9]\.\d+\.\d+/);
+    expect(CROSSFOOT_VERSION).toMatch(/^(?:[4-9]|[1-9]\d+)\.\d+\.\d+/);
 
     // 1. Clean 2-tab Workbook: Tab 1 Balance Sheet + Tab 2 Multi-Period ASC 230 / ASU 2016-18 Statement of Cash Flows
     const cleanBytes = buildCleanXlsxBytes([
@@ -222,7 +222,7 @@ describe("Crossfoot v4.8.0 — ASC 230 / IAS 7 Cash Flow Statement, Working Capi
     expect(html).toContain('id="cashflow-summary-grid"');
     expect(html).toContain('id="cashflow-checks-tbody"');
     expect(html).toMatch(/\b(?:2[6-9]|[3-9]\d)\s+Pillars\b/);
-    expect(html).toMatch(/Crossfoot v[4-9]\.\d+\.\d+/);
+    expect(html).toMatch(/Crossfoot v(?:[4-9]|[1-9]\d+)\.\d+\.\d+/);
     expect(html).not.toMatch(/\sstyle\s*=/i);
     expect(mainTs).not.toMatch(/\.innerHTML\s*=/);
   });

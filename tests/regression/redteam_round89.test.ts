@@ -363,7 +363,7 @@ describe("Crossfoot Round 89 Red-Team Regression Suite (RT89-01 .. RT89-11)", ()
     // 4. Web Studio CSS & Pillar 70 click routing + ASSET BASED card routing
     const mainSrc = readFileSync(join(process.cwd(), "apps/web/src/main.ts"), "utf8");
     const cssSrc = readFileSync(join(process.cwd(), "apps/web/public/styles.css"), "utf8");
-    expect(mainSrc).toContain('if (p.id === "INFO_SERVICES_RATINGS")');
+    expect(mainSrc).toContain('p.id === "INFO_SERVICES_RATINGS"');
     expect(mainSrc).toContain("Asset[- ]Based");
     expect(cssSrc).toContain(".infoservices-panel");
     expect(cssSrc).toContain(".covenant-card");

@@ -17,7 +17,7 @@ import { runCli } from "../../packages/cli/src/index.ts";
 
 describe("Crossfoot v4.0.0 — 520 Canonical Excel Functions (+10 New) & Commercial Engine #18 (ASC 330 / IAS 2 Inventory Valuation)", () => {
   test("Version & +10 New Canonical Functional Operators (ADD, MINUS, MULTIPLY, DIVIDE, GT, GTE, LT, LTE, EQ, NE)", async () => {
-    expect(CROSSFOOT_VERSION).toMatch(/^[4-9]\./);
+    expect(CROSSFOOT_VERSION).toMatch(/^(?:[4-9]|[1-9]\d+)\./);
     const wbBytes = buildCleanXlsxBytes([
       {
         name: "Ops",

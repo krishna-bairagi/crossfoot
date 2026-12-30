@@ -1187,6 +1187,11 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     "COMBINA", "LEGACY.COMBINA", "PERMUTATIONA", "LEGACY.PERMUTATIONA", "BINOM.DIST.RANGE", "LEGACY.BINOM.DIST.RANGE",
     "LEGACY.CONFIDENCE.NORM", "CONFIDENCE.T", "LEGACY.CONFIDENCE.T",
     "BETA.DIST", "LEGACY.BETA.DIST", "BETA.INV", "LEGACY.BETA.INV", "BINOM.DIST", "LEGACY.BINOM.DIST", "LEGACY.BINOM.INV",
+    "CHISQ.DIST", "LEGACY.CHISQ.DIST", "CHISQ.DIST.RT", "LEGACY.CHISQ.DIST.RT",
+    "CHISQ.INV", "LEGACY.CHISQ.INV", "CHISQ.INV.RT", "LEGACY.CHISQ.INV.RT",
+    "EXPON.DIST", "LEGACY.EXPON.DIST",
+    "F.DIST", "LEGACY.F.DIST", "F.DIST.RT", "LEGACY.F.DIST.RT",
+    "F.INV", "LEGACY.F.INV", "F.INV.RT", "LEGACY.F.INV.RT",
     "ROMAN", "LEGACY.ROMAN",
     "BITAND", "LEGACY.BITAND", "BITOR", "LEGACY.BITOR", "BITXOR", "LEGACY.BITXOR",
     "BITLSHIFT", "LEGACY.BITLSHIFT", "BITRSHIFT", "LEGACY.BITRSHIFT",
@@ -7432,23 +7437,26 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       return Number.isFinite(out) ? { status: "OK", value: out } : { status: "ERROR", errorCode: "#NUM!" };
     }
     case "CHISQ.DIST":
+    case "LEGACY.CHISQ.DIST":
     case "CHISQ.DIST.LT":
     case "CHISQDIST":
     case "CHIDIST":
     case "CHISQ.DIST.RT":
+    case "LEGACY.CHISQ.DIST.RT":
     case "LEGACY.CHIDIST": {
-      if (fn === "CHISQ.DIST" && args.length !== 3) return { status: "ERROR", errorCode: "#VALUE!" };
+      if ((fn === "CHISQ.DIST" || fn === "LEGACY.CHISQ.DIST") && args.length !== 3) return { status: "ERROR", errorCode: "#VALUE!" };
       if (fn === "CHISQDIST" && (args.length < 2 || args.length > 3)) return { status: "ERROR", errorCode: "#VALUE!" };
-      if ((fn === "CHISQ.DIST.RT" || fn === "CHISQ.DIST.LT" || fn === "CHIDIST" || fn === "LEGACY.CHIDIST") && args.length !== 2) return { status: "ERROR", errorCode: "#VALUE!" };
+      if ((fn === "CHISQ.DIST.RT" || fn === "LEGACY.CHISQ.DIST.RT" || fn === "CHISQ.DIST.LT" || fn === "CHIDIST" || fn === "LEGACY.CHIDIST") && args.length !== 2) return { status: "ERROR", errorCode: "#VALUE!" };
+      if ((fn === "LEGACY.CHISQ.DIST" || fn === "LEGACY.CHISQ.DIST.RT") && args.some((a) => a.kind === "empty_arg")) return { status: "ERROR", errorCode: "#VALUE!" };
       const evals = args.map((a) => evaluateAst(a, ctx));
       for (const r of evals) if (r.status !== "OK") return r;
-      if (fn === "CHISQ.DIST.LT" && (typeof evals[0]!.value === "boolean" || typeof evals[1]!.value === "boolean")) {
+      if ((fn === "CHISQ.DIST.LT" || fn === "LEGACY.CHISQ.DIST" || fn === "LEGACY.CHISQ.DIST.RT") && (typeof evals[0]!.value === "boolean" || typeof evals[1]!.value === "boolean")) {
         return { status: "ERROR", errorCode: "#VALUE!" };
       }
       const x = toArithNum(evals[0]!.value);
       const rawDf = toArithNum(evals[1]!.value);
       const cum =
-        fn === "CHISQ.DIST"
+        fn === "CHISQ.DIST" || fn === "LEGACY.CHISQ.DIST"
           ? toExcelBoolFlag(evals[2]!.value)
           : fn === "CHISQDIST" && args.length === 3
             ? toExcelBoolFlag(evals[2]!.value)
@@ -7458,7 +7466,7 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
         return { status: "ERROR", errorCode: "#NUM!" };
       }
       const a = Math.trunc(rawDf) / 2;
-      if (fn === "CHISQ.DIST.RT" || fn === "CHIDIST" || fn === "LEGACY.CHIDIST") {
+      if (fn === "CHISQ.DIST.RT" || fn === "LEGACY.CHISQ.DIST.RT" || fn === "CHIDIST" || fn === "LEGACY.CHIDIST") {
         const out = x === 0 ? 1 : gammaQ(a, x / 2);
         return Number.isFinite(out) ? { status: "OK", value: out } : { status: "ERROR", errorCode: "#NUM!" };
       }
@@ -7471,7 +7479,9 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
         if (a > 1) return { status: "OK", value: 0 };
         return { status: "ERROR", errorCode: "#NUM!" };
       }
-      const out = Math.exp((a - 1) * Math.log(x) - x / 2 - a * Math.log(2) - gammaLnLanczos(a));
+      const logPdf = (a - 1) * Math.log(x) - x / 2 - a * Math.log(2) - gammaLnLanczos(a);
+      if (logPdf < -745) return { status: "OK", value: 0 };
+      const out = Math.exp(logPdf);
       return Number.isFinite(out) ? { status: "OK", value: out } : { status: "ERROR", errorCode: "#NUM!" };
     }
     case "BINOMDIST":
@@ -7560,13 +7570,14 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     case "EXPONDIST":
     case "LEGACY.EXPONDIST":
     case "EXPON.DIST":
+    case "LEGACY.EXPON.DIST":
     case "EXPON.DIST.LT": {
       const isExponLt = fn === "EXPON.DIST.LT";
       if (args.length !== (isExponLt ? 2 : 3)) return { status: "ERROR", errorCode: "#VALUE!" };
-      if (isExponLt && args.some((a) => a.kind === "empty_arg")) return { status: "ERROR", errorCode: "#VALUE!" };
+      if ((isExponLt || fn === "LEGACY.EXPON.DIST") && args.some((a) => a.kind === "empty_arg")) return { status: "ERROR", errorCode: "#VALUE!" };
       const evals = args.map((a) => evaluateAst(a, ctx));
       for (const r of evals) if (r.status !== "OK") return r;
-      if ((fn === "LEGACY.EXPONDIST" || isExponLt) && (typeof evals[0]!.value === "boolean" || typeof evals[1]!.value === "boolean")) {
+      if ((fn === "LEGACY.EXPONDIST" || fn === "LEGACY.EXPON.DIST" || isExponLt) && (typeof evals[0]!.value === "boolean" || typeof evals[1]!.value === "boolean")) {
         return { status: "ERROR", errorCode: "#VALUE!" };
       }
       const x = toArithNum(evals[0]!.value);
@@ -8541,16 +8552,20 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       return Number.isFinite(out) ? { status: "OK", value: out } : { status: "ERROR", errorCode: "#NUM!" };
     }
     case "F.DIST":
+    case "LEGACY.F.DIST":
     case "F.DIST.LT":
     case "F.DIST.RT":
+    case "LEGACY.F.DIST.RT":
     case "FDIST":
     case "LEGACY.FDIST": {
-      const hasCum = fn === "F.DIST";
+      const hasCum = fn === "F.DIST" || fn === "LEGACY.F.DIST";
       if (args.length !== (hasCum ? 4 : 3)) return { status: "ERROR", errorCode: "#VALUE!" };
-      if (fn === "F.DIST.LT" && args.some((a) => a.kind === "empty_arg")) return { status: "ERROR", errorCode: "#VALUE!" };
+      if ((fn === "F.DIST.LT" || fn === "LEGACY.F.DIST" || fn === "LEGACY.F.DIST.RT") && args.some((a) => a.kind === "empty_arg")) return { status: "ERROR", errorCode: "#VALUE!" };
       const evals = args.map((a) => evaluateAst(a, ctx));
       for (const r of evals) if (r.status !== "OK") return r;
-      if (fn === "F.DIST.LT" && evals.some((r) => typeof r.value === "boolean")) return { status: "ERROR", errorCode: "#VALUE!" };
+      if ((fn === "F.DIST.LT" || fn === "LEGACY.F.DIST" || fn === "LEGACY.F.DIST.RT") && [0, 1, 2].some((idx) => typeof evals[idx]!.value === "boolean")) {
+        return { status: "ERROR", errorCode: "#VALUE!" };
+      }
       const x = toArithNum(evals[0]!.value);
       const rawD1 = toArithNum(evals[1]!.value);
       const rawD2 = toArithNum(evals[2]!.value);
@@ -8564,14 +8579,15 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       }
       const d1 = Math.trunc(rawD1);
       const d2 = Math.trunc(rawD2);
-      if (fn === "F.DIST.RT" || fn === "FDIST" || fn === "LEGACY.FDIST") {
+      if (fn === "F.DIST.RT" || fn === "LEGACY.F.DIST.RT" || fn === "FDIST" || fn === "LEGACY.FDIST") {
         if (x === 0) return { status: "OK", value: 1 };
         const z = d2 / (d2 + d1 * x);
         return { status: "OK", value: betaInc(d2 / 2, d1 / 2, z) };
       }
       if (cum) {
         if (x === 0) return { status: "OK", value: 0 };
-        const u = (d1 * x) / (d1 * x + d2);
+        const d1x = d1 * x;
+        const u = Number.isFinite(d1x) ? d1x / (d1x + d2) : 1;
         return { status: "OK", value: betaInc(d1 / 2, d2 / 2, u) };
       }
       // F.DIST PDF
@@ -8583,7 +8599,8 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       const h1 = d1 / 2;
       const h2 = d2 / 2;
       const logB = gammaLnLanczos(h1) + gammaLnLanczos(h2) - gammaLnLanczos(h1 + h2);
-      const logPdf = h1 * Math.log(d1) + h2 * Math.log(d2) + (h1 - 1) * Math.log(x) - (h1 + h2) * Math.log(d1 * x + d2) - logB;
+      const logDenom = d1 * x > 1e150 ? Math.log(d1) + Math.log(x) : Math.log(d1 * x + d2);
+      const logPdf = h1 * Math.log(d1) + h2 * Math.log(d2) + (h1 - 1) * Math.log(x) - (h1 + h2) * logDenom - logB;
       if (logPdf < -745) return { status: "OK", value: 0 };
       const out = Math.exp(logPdf);
       return Number.isFinite(out) ? { status: "OK", value: out } : { status: "ERROR", errorCode: "#NUM!" };
@@ -8683,12 +8700,15 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     }
     // ── v2.7.0: 29 NEW INSTITUTIONAL EXCEL FUNCTIONS (231 -> 260 FUNCTIONS — PAST 250!!) ──
     case "CHISQ.INV":
+    case "LEGACY.CHISQ.INV":
     case "CHISQ.INV.LT":
     case "CHISQINV":
     case "CHISQ.INV.RT":
+    case "LEGACY.CHISQ.INV.RT":
     case "LEGACY.CHIINV":
     case "CHIINV": {
       if (args.length !== 2) return { status: "ERROR", errorCode: "#VALUE!" };
+      if ((fn === "LEGACY.CHISQ.INV" || fn === "LEGACY.CHISQ.INV.RT") && args.some((a) => a.kind === "empty_arg")) return { status: "ERROR", errorCode: "#VALUE!" };
       const r0 = evaluateAst(args[0]!, ctx);
       if (r0.status !== "OK") return r0;
       const r1 = evaluateAst(args[1]!, ctx);
@@ -8704,7 +8724,7 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
         return { status: "ERROR", errorCode: "#NUM!" };
       }
       const df = Math.trunc(rawDf);
-      const isRt = fn === "CHISQ.INV.RT" || fn === "CHIINV" || fn === "LEGACY.CHIINV";
+      const isRt = fn === "CHISQ.INV.RT" || fn === "LEGACY.CHISQ.INV.RT" || fn === "CHIINV" || fn === "LEGACY.CHIINV";
       if (isRt) {
         if (p <= 0 || p > 1) return { status: "ERROR", errorCode: "#NUM!" };
         if (p === 1) return { status: "OK", value: 0 };
@@ -8769,11 +8789,14 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       return Number.isFinite(out) ? { status: "OK", value: out } : { status: "ERROR", errorCode: "#NUM!" };
     }
     case "F.INV":
+    case "LEGACY.F.INV":
     case "F.INV.LT":
     case "F.INV.RT":
+    case "LEGACY.F.INV.RT":
     case "FINV":
     case "LEGACY.FINV": {
       if (args.length !== 3) return { status: "ERROR", errorCode: "#VALUE!" };
+      if ((fn === "LEGACY.F.INV" || fn === "LEGACY.F.INV.RT") && args.some((a) => a.kind === "empty_arg")) return { status: "ERROR", errorCode: "#VALUE!" };
       const evals = args.map((a) => evaluateAst(a, ctx));
       for (const r of evals) if (r.status !== "OK") return r;
       // RT50-16: Consistent strict boolean rejection across all F.INV* / FINV variants (matches T.INV & CHISQ.INV)
@@ -8794,7 +8817,7 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       const d1 = Math.trunc(rawD1);
       const d2 = Math.trunc(rawD2);
       // RT17-03: Flip F.INV(p > 0.5) -> F.INV.RT(1 - p) to eliminate 1 - u cancellation!
-      const isRt = fn === "F.INV.RT" || fn === "FINV" || fn === "LEGACY.FINV";
+      const isRt = fn === "F.INV.RT" || fn === "LEGACY.F.INV.RT" || fn === "FINV" || fn === "LEGACY.FINV";
       const solveRt = isRt ? p <= 0.5 : p > 0.5;
       const tailP = isRt ? (p <= 0.5 ? p : 1 - p) : p > 0.5 ? 1 - p : p;
       let out: number;
@@ -8867,9 +8890,11 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       return { status: "OK", value: lo };
     }
     case "CHISQ.TEST":
+    case "LEGACY.CHISQ.TEST":
     case "CHITEST":
     case "LEGACY.CHITEST": {
       if (args.length !== 2) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (fn === "LEGACY.CHISQ.TEST" && (args[0]!.kind === "empty_arg" || args[1]!.kind === "empty_arg")) return { status: "ERROR", errorCode: "#VALUE!" };
       const aShape = collectPairedArrayShape(args[0]!, ctx);
       if (aShape.status !== "OK") return aShape;
       const eShape = collectPairedArrayShape(args[1]!, ctx);
@@ -8888,6 +8913,7 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
         const d = av - ev;
         chi2 += (d * d) / ev;
       }
+      if (!Number.isFinite(chi2)) return { status: "OK", value: 0 };
       return { status: "OK", value: gammaQ(df / 2, chi2 / 2) };
     }
     case "ACCRINT":
@@ -20101,6 +20127,8 @@ function gammaInvTail(p: number, a: number, rightTail: boolean): number {
  */
 function betaInv(p: number, a: number, b: number): number {
   if (p > 0.5) return 1 - betaInv(1 - p, b, a);
+  // RT90-04: Exact symmetry closed form for a === b at median p === 0.5!
+  if (p === 0.5 && a === b) return 0.5;
   // Exact closed forms for b === 1 (`I_x(a, 1) = x^a`) and a === 1 (`I_x(1, b) = 1 - (1-x)^b`)!
   if (b === 1) return Math.exp(Math.log(p) / a);
   if (a === 1) return -Math.expm1(Math.log1p(-p) / b);
@@ -20113,12 +20141,17 @@ function betaInv(p: number, a: number, b: number): number {
   const logB = gammaLnLanczos(a) + gammaLnLanczos(b) - gammaLnLanczos(a + b);
   // Initial estimate in u = ln(x)
   let logGuess: number;
+  let tightDelta = 2;
   if (a >= 1 && b >= 1) {
     const mu = a / (a + b);
     const sig = Math.sqrt((a * b) / ((a + b) * (a + b) * (a + b + 1)));
     const z = normalInvCdf(p);
     const lin = mu + z * sig;
     logGuess = lin > 0 && lin < 1 ? Math.log(lin) : (lnP + Math.log(a) + logB) / a;
+    if (a >= 200 && b >= 200) {
+      // RT90-04: Tighten bracket around exact mu/sig scale so huge (a, b = 5e9) stay inside non-underflowing support!
+      tightDelta = Math.min(2, Math.max(1e-7, (12 * sig) / Math.max(mu, 1e-12)));
+    }
   } else {
     logGuess = (lnP + Math.log(a) + logB) / a;
   }
@@ -20131,13 +20164,26 @@ function betaInv(p: number, a: number, b: number): number {
     if (x >= 1) return 0;
     const v = betaInc(a, b, x);
     if (v > 0) return Math.log(v);
-    return a * u - Math.log(a) - logB;
+    // RT90-04: Never use small-x fallback `a*u - log(a) - logB` when `x * b >= 0.1` (omits `(1-x)^b`, causing false roots near x=0.25 for huge a,b)!
+    if (x * b < 0.1) return a * u - Math.log(a) - logB;
+    const lp = logBetaPdf(a, b, x);
+    const slope = (a - 1) / x - (b - 1) / (1 - x);
+    return slope > 0 ? lp - Math.log(slope) : lp;
   };
 
-  let lo = Math.max(-745, logGuess - 2);
-  let hi = Math.min(-1e-15, logGuess + 2);
-  while (evalLogI(lo) > lnP && lo > -745) lo = Math.max(-745, lo - 4);
-  while (evalLogI(hi) < lnP && hi < -1e-15) hi = Math.min(-1e-15, hi * 0.5);
+  let lo = Math.max(-745, logGuess - tightDelta);
+  let hi = Math.min(-1e-15, logGuess + tightDelta);
+  let stepLo = tightDelta;
+  while (evalLogI(lo) > lnP && lo > -745) {
+    lo = Math.max(-745, lo - stepLo);
+    stepLo = Math.min(4, stepLo * 2);
+  }
+  let stepHi = tightDelta;
+  while (evalLogI(hi) < lnP && hi < -1e-15) {
+    const cand = hi + stepHi;
+    hi = cand >= -1e-15 ? Math.min(-1e-15, hi * 0.5) : cand;
+    stepHi = Math.min(4, stepHi * 2);
+  }
   if (lo <= -745 && evalLogI(-745) > lnP) return 0;
 
   let u = logGuess > lo && logGuess < hi ? logGuess : 0.5 * (lo + hi);

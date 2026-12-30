@@ -102,6 +102,7 @@ import { runRestaurantQsrAudit, type QsrAuditReport } from "./restaurantQsrAudit
 import { runGroceryPharmacyAudit, type GrocAuditReport } from "./groceryPharmacyAudit.ts";
 import { runAutoDealershipAudit, type AutoDlrAuditReport } from "./autoDealershipAudit.ts";
 import { runInfoServicesRatingsAudit, type InfoSvcAuditReport } from "./infoServicesRatingsAudit.ts";
+import { runExchangesMarketInfraAudit, type ExchAuditReport } from "./exchangesMarketInfraAudit.ts";
 
 export type DiligencePillarId =
   | "EXCEL_AST"
@@ -174,6 +175,7 @@ export type DiligencePillarId =
   | "GROCERY_PHARMACY_CLUBS"
   | "AUTO_DEALERSHIPS_AFTERMARKET"
   | "INFO_SERVICES_RATINGS"
+  | "EXCHANGES_MARKET_INFRA"
   | "FX_TRANSLATION"
   | "SAAS_COHORT"
   | "CAP_TABLE"
@@ -297,6 +299,7 @@ export interface DealRoomDiligenceReport {
   groceryPharmacyAudit?: GrocAuditReport;
   autoDealershipAudit?: AutoDlrAuditReport;
   infoServicesRatingsAudit?: InfoSvcAuditReport;
+  exchangesMarketInfraAudit?: ExchAuditReport;
   fx?: FxTranslationAuditReport;
   saas?: SaasCohortAuditReport;
   capTable?: CapTableAuditReport;
@@ -2321,7 +2324,7 @@ export function runExecutiveDiligenceSuite(
       name: "ASC 205-20 / IFRS 5 Disc Ops & HFS",
       status: discOpsAudit.overallStatus,
       score: discScore,
-      weight: 2,
+      weight: 1,
       passCount: discOpsAudit.passCount,
       warningCount: discOpsAudit.warningCount,
       failCount: discOpsAudit.failCount,
@@ -2349,7 +2352,7 @@ export function runExecutiveDiligenceSuite(
       name: "ASC 205-20 / IFRS 5 Disc Ops & HFS",
       status: "NOT_APPLICABLE",
       score: null,
-      weight: 2,
+      weight: 1,
       passCount: 0,
       warningCount: 0,
       failCount: 0,
@@ -8221,7 +8224,180 @@ export function runExecutiveDiligenceSuite(
     });
   }
 
-  // ── Pillar 71: Multi-Currency ASC 830 FX & Constant-Currency Audit (Weight 1 — 23×2% + 54×1% = 100%) ──
+  // ── Pillar 71: Institutional Financial Exchanges, Derivatives Clearinghouses & Market Infrastructure Audit (Weight 1 — 22×2% + 56×1% = 100% EXACT!) ──
+  const exchangesMarketInfraAudit = runExchangesMarketInfraAudit(input, { materiality: safeMateriality });
+  if (exchangesMarketInfraAudit.overallStatus !== "INCOMPLETE") {
+    for (const w of exchangesMarketInfraAudit.warnings) addWarning(w);
+    const exchFails = exchangesMarketInfraAudit.checks.filter((c) => c.status === "FAIL");
+    const exchSchedByKey = new Map(exchangesMarketInfraAudit.schedule.map((s) => [`${s.sheet}||${s.period}`, s]));
+    const isCascadingExchDerived = (c: (typeof exchFails)[number]): boolean => {
+      const samePeriodFails = exchFails.filter((f) => f.sheet === c.sheet && f.period === c.period && f.id !== c.id);
+      const sched = exchSchedByKey.get(`${c.sheet}||${c.period}`);
+      const volFail = samePeriodFails.find((f) => f.accountKey === "EXCH_TOTAL_VOL_PROOF");
+      const clrFail = samePeriodFails.find((f) => f.accountKey === "EXCH_CLEARING_TXN_REV_PROOF");
+      const capFail = samePeriodFails.find((f) => f.accountKey === "EXCH_CAPTURE_YIELD_PROOF");
+      const mixFail = samePeriodFails.find((f) => f.accountKey === "EXCH_REV_MIX_PROOF");
+      const netRevFail = samePeriodFails.find((f) => f.accountKey === "EXCH_NET_REV_PROOF");
+      const opexFail = samePeriodFails.find((f) => f.accountKey === "EXCH_OPEX_SUM_PROOF");
+      const ebitFail = samePeriodFails.find((f) => f.accountKey === "EXCH_EBIT_BRIDGE_PROOF");
+      const ebitdaFail = samePeriodFails.find((f) => f.accountKey === "EXCH_EBITDA_BRIDGE_PROOF");
+      const fcfFail = samePeriodFails.find((f) => f.accountKey === "EXCH_OCF_FCF_BRIDGE_PROOF");
+      const ndFail = samePeriodFails.find((f) => f.accountKey === "EXCH_NET_DEBT_PROOF");
+      const listRfFail = samePeriodFails.find((f) => f.accountKey === "EXCH_LISTED_COS_ROLLFORWARD");
+      const annCandidates = (sc: NonNullable<typeof sched>) =>
+        sc.monthsInPeriod > 0 && sc.monthsInPeriod < 12 ? [12 / sc.monthsInPeriod] : [1, 52 / 53];
+
+      if (c.accountKey === "EXCH_LISTED_COS_CARRYFORWARD" && typeof c.actual === "number" && typeof c.expected === "number") {
+        const priorRf = exchFails.find((f) => f.sheet === c.sheet && f.accountKey === "EXCH_LISTED_COS_ROLLFORWARD" && typeof f.expected === "number" && f.actual === c.expected);
+        if (priorRf && typeof priorRf.expected === "number" && Math.abs(c.actual - priorRf.expected) <= 0.01) return true;
+        if (listRfFail && typeof listRfFail.expected === "number" && typeof listRfFail.actual === "number") {
+          const adjCurExp = listRfFail.expected - c.actual + c.expected;
+          if (Math.abs(listRfFail.actual - adjCurExp) <= 0.01) return true;
+        }
+      }
+      if (c.accountKey === "EXCH_CLEARING_TXN_REV_PROOF" && volFail && typeof volFail.expected === "number" && sched?.rpc !== undefined && typeof c.actual === "number") {
+        const expClr = volFail.expected * sched.rpc;
+        if (Math.abs(c.actual - expClr) <= Math.max(sched.moneyTol, 0.015 * Math.abs(expClr))) return true;
+      }
+      // RT90-03: Suppress EXCH_REV_MIX_PROOF when EXCH_CLEARING_TXN_REV_PROOF or EXCH_CAPTURE_YIELD_PROOF explains the exact delta!
+      if (c.accountKey === "EXCH_REV_MIX_PROOF" && sched && typeof c.expected === "number" && typeof c.actual === "number") {
+        if (clrFail && typeof clrFail.expected === "number" && typeof clrFail.actual === "number") {
+          const adjMixExp = c.expected - clrFail.actual + clrFail.expected;
+          if (Math.abs(c.actual - adjMixExp) <= Math.max(sched.moneyTol, 0.01 * Math.abs(c.actual))) return true;
+        }
+        if (capFail && typeof capFail.expected === "number" && typeof capFail.actual === "number") {
+          const adjMixExp = c.expected - capFail.actual + capFail.expected;
+          if (Math.abs(c.actual - adjMixExp) <= Math.max(sched.moneyTol, 0.01 * Math.abs(c.actual))) return true;
+        }
+      }
+      if (mixFail && typeof mixFail.expected === "number" && typeof mixFail.actual === "number" && sched && typeof c.actual === "number") {
+        if (c.accountKey === "EXCH_NET_REV_PROOF" && sched.txnBasedExp !== undefined) {
+          const expNet = mixFail.expected - Math.abs(sched.txnBasedExp);
+          if (Math.abs(c.actual - expNet) <= Math.max(sched.moneyTol, 0.01 * Math.abs(c.actual))) return true;
+        }
+        if (c.accountKey === "EXCH_RECURRING_MIX_PROOF") {
+          const nonTxn = (sched.marketDataRev ?? 0) + (sched.listingsRev ?? 0) + (sched.marketTechRev ?? 0);
+          const baseCandidates = [mixFail.expected, mixFail.actual, sched.netRevenue].filter((v): v is number => v !== undefined && v > 0);
+          if (baseCandidates.some((b) => Math.abs((c.actual as number) - nonTxn / b) <= 0.005)) return true;
+          if (mixFail.actual > 0) {
+            const clrVal = clrFail && typeof clrFail.expected === "number" ? clrFail.expected : (sched.clearingTxnRev ?? 0);
+            const impNonTxn = mixFail.actual - clrVal - (sched.otherRev ?? 0);
+            const netBase = sched.netRevenue ?? mixFail.actual;
+            if (impNonTxn >= 0 && netBase > 0 && Math.abs((c.actual as number) - impNonTxn / netBase) <= 0.005) return true;
+          }
+        }
+      }
+      const trueRev =
+        netRevFail && typeof netRevFail.expected === "number" && netRevFail.expected > 0
+          ? netRevFail.expected
+          : mixFail && typeof mixFail.expected === "number" && mixFail.expected > 0 && !sched?.netRevenue
+            ? mixFail.expected
+            : undefined;
+      if (trueRev !== undefined && sched && typeof c.actual === "number") {
+        if (c.accountKey === "EXCH_RECURRING_MIX_PROOF") {
+          const nonTxn = (sched.marketDataRev ?? 0) + (sched.listingsRev ?? 0) + (sched.marketTechRev ?? 0);
+          if (Math.abs(c.actual - nonTxn / trueRev) <= 0.005) return true;
+        } else if (c.accountKey === "EXCH_EBIT_BRIDGE_PROOF") {
+          const opex = sched.totalOpex ?? ((sched.compExpense ?? 0) + (sched.techCommExpense ?? 0) + (sched.daExpense ?? 0) + (sched.otherOpex ?? 0));
+          if (Math.abs(c.actual - (trueRev - opex)) <= Math.max(sched.moneyTol, 0.01 * Math.abs(c.actual))) return true;
+        } else if (c.accountKey === "EXCH_EBIT_MARGIN_PROOF" && sched.ebit !== undefined) {
+          if (Math.abs(c.actual - sched.ebit / trueRev) <= 0.005) return true;
+        } else if (c.accountKey === "EXCH_EBITDA_MARGIN_PROOF" && sched.adjEbitda !== undefined) {
+          if (Math.abs(c.actual - sched.adjEbitda / trueRev) <= 0.005) return true;
+        } else if (c.accountKey === "EXCH_FCF_MARGIN_PROOF" && sched.fcf !== undefined) {
+          if (Math.abs(c.actual - sched.fcf / trueRev) <= 0.005) return true;
+        }
+      }
+      if (opexFail && typeof opexFail.expected === "number" && typeof opexFail.actual === "number" && sched && typeof c.actual === "number") {
+        const revB = sched.netRevenue ?? sched.grossRevenue;
+        if (c.accountKey === "EXCH_EBIT_BRIDGE_PROOF" && revB !== undefined) {
+          if (Math.abs(c.actual - (revB - opexFail.expected)) <= Math.max(sched.moneyTol, 0.01 * Math.abs(c.actual))) return true;
+        }
+        // RT90-05: Suppress EXCH_EBITDA_BRIDGE_PROOF when a single typo in D&A explains both EXCH_OPEX_SUM_PROOF and EXCH_EBITDA_BRIDGE_PROOF!
+        if (c.accountKey === "EXCH_EBITDA_BRIDGE_PROOF" && sched.ebit !== undefined && sched.daExpense !== undefined) {
+          const daDelta = opexFail.expected - opexFail.actual;
+          const trueDa = Math.abs(sched.daExpense) - daDelta;
+          const sbc = sched.sbcExpense !== undefined ? Math.abs(sched.sbcExpense) : 0;
+          if (
+            trueDa >= 0 &&
+            (Math.abs(c.actual - (sched.ebit + trueDa)) <= Math.max(sched.moneyTol, 0.005 * Math.abs(c.actual)) ||
+              (sbc > 0 && Math.abs(c.actual - (sched.ebit + trueDa + sbc)) <= Math.max(sched.moneyTol, 0.005 * Math.abs(c.actual))))
+          ) {
+            return true;
+          }
+        }
+      }
+      if (ebitFail && typeof ebitFail.expected === "number" && sched && typeof c.actual === "number") {
+        const revB = sched.netRevenue ?? sched.grossRevenue;
+        if (c.accountKey === "EXCH_EBIT_MARGIN_PROOF" && revB && revB > 0 && Math.abs(c.actual - ebitFail.expected / revB) <= 0.005) return true;
+        if (c.accountKey === "EXCH_EBITDA_BRIDGE_PROOF" && sched.daExpense !== undefined) {
+          const da = Math.abs(sched.daExpense);
+          const sbc = sched.sbcExpense !== undefined ? Math.abs(sched.sbcExpense) : 0;
+          if (
+            Math.abs(c.actual - (ebitFail.expected + da)) <= Math.max(sched.moneyTol, 0.005 * Math.abs(c.actual)) ||
+            (sbc > 0 && Math.abs(c.actual - (ebitFail.expected + da + sbc)) <= Math.max(sched.moneyTol, 0.005 * Math.abs(c.actual)))
+          ) return true;
+        }
+      }
+      if (ebitdaFail && typeof ebitdaFail.expected === "number" && ebitdaFail.expected > 0 && sched && typeof c.actual === "number") {
+        const revB = sched.netRevenue ?? sched.grossRevenue;
+        if (c.accountKey === "EXCH_EBITDA_MARGIN_PROOF" && revB && revB > 0 && Math.abs(c.actual - ebitdaFail.expected / revB) <= 0.005) return true;
+        if (c.accountKey === "EXCH_FCF_CONVERSION_PROOF" && sched.fcf !== undefined && Math.abs(c.actual - sched.fcf / ebitdaFail.expected) <= 0.005) return true;
+        if (c.accountKey === "EXCH_NET_LEVERAGE_PROOF" && sched.netDebt !== undefined && annCandidates(sched).some((af) => Math.abs((c.actual as number) - sched.netDebt! / ((ebitdaFail.expected as number) * af)) <= 0.08)) return true;
+      }
+      if (fcfFail && typeof fcfFail.expected === "number" && sched && typeof c.actual === "number") {
+        const revB = sched.netRevenue ?? sched.grossRevenue;
+        if (c.accountKey === "EXCH_FCF_MARGIN_PROOF" && revB && revB > 0 && Math.abs(c.actual - fcfFail.expected / revB) <= 0.005) return true;
+        if (c.accountKey === "EXCH_FCF_CONVERSION_PROOF") {
+          if (sched.adjEbitda && sched.adjEbitda > 0 && Math.abs(c.actual - fcfFail.expected / sched.adjEbitda) <= 0.005) return true;
+          if (sched.adjNetIncome && sched.adjNetIncome > 0 && Math.abs(c.actual - fcfFail.expected / sched.adjNetIncome) <= 0.005) return true;
+        }
+      }
+      if (ndFail && typeof ndFail.expected === "number" && sched?.adjEbitda && sched.adjEbitda > 0 && typeof c.actual === "number") {
+        if (c.accountKey === "EXCH_NET_LEVERAGE_PROOF" && annCandidates(sched).some((af) => Math.abs((c.actual as number) - (ndFail.expected as number) / (sched.adjEbitda! * af)) <= 0.08)) return true;
+      }
+      return false;
+    };
+    const exchIndepFails = exchFails.filter((c) => !isCascadingExchDerived(c)).length;
+    const exchScore = Math.max(0, Math.round(100 - exchIndepFails * 25 - exchangesMarketInfraAudit.warningCount * 8));
+    const exchTags: string[] = [];
+    if (exchangesMarketInfraAudit.metrics.latestNonTxnMixPct !== undefined) exchTags.push(`Non-Txn ${(exchangesMarketInfraAudit.metrics.latestNonTxnMixPct * 100).toFixed(1)}%`);
+    if (exchangesMarketInfraAudit.metrics.latestEbitMarginPct !== undefined) exchTags.push(`EBIT ${(exchangesMarketInfraAudit.metrics.latestEbitMarginPct * 100).toFixed(1)}%`);
+    if (exchangesMarketInfraAudit.metrics.latestFcfConversionPct !== undefined) exchTags.push(`FCF Conv ${(exchangesMarketInfraAudit.metrics.latestFcfConversionPct * 100).toFixed(0)}%`);
+    pillars.push({
+      id: "EXCHANGES_MARKET_INFRA",
+      name: "Exchanges & Clearinghouses",
+      status: exchangesMarketInfraAudit.overallStatus,
+      score: exchScore,
+      weight: 1,
+      passCount: exchangesMarketInfraAudit.passCount,
+      warningCount: exchangesMarketInfraAudit.warningCount,
+      failCount: exchangesMarketInfraAudit.failCount,
+      headline: `Financial Exchanges & Market Infrastructure (${exchangesMarketInfraAudit.metrics.periodCount} periods${exchTags.length > 0 ? ` · ${exchTags.join(" · ")}` : ""}): ${exchangesMarketInfraAudit.passCount} Pass · ${exchangesMarketInfraAudit.warningCount} Warn · ${exchangesMarketInfraAudit.failCount} Fail`,
+    });
+    for (const c of exchangesMarketInfraAudit.checks) {
+      if (c.status === "FAIL") {
+        const isDerived = isCascadingExchDerived(c);
+        pushFlag("EXCHANGES_MARKET_INFRA", "Exchanges & Clearinghouses", isDerived ? "HIGH" : "CRITICAL", "RED", c.label, c.detail, c.refs);
+      } else if (c.status === "WARNING") {
+        pushFlag("EXCHANGES_MARKET_INFRA", "Exchanges & Clearinghouses", "MEDIUM", "AMBER", c.label, c.detail, c.refs);
+      }
+    }
+  } else {
+    pillars.push({
+      id: "EXCHANGES_MARKET_INFRA",
+      name: "Exchanges & Clearinghouses",
+      status: "NOT_APPLICABLE",
+      score: null,
+      weight: 1,
+      passCount: 0,
+      warningCount: 0,
+      failCount: 0,
+      headline: "No Financial Exchange, Derivatives Clearinghouse (CCP) or Market Infrastructure (ADV × Trading Days, RPC, Net Revenue Less Transaction-Based Expenses, Capture Yield or Clearing Safeguard Pool) schedule detected.",
+    });
+  }
+
+  // ── Pillar 72: Multi-Currency ASC 830 FX & Constant-Currency Audit (Weight 1 — 22×2% + 56×1% = 100%) ──
   const fxMat =
     safeMateriality !== undefined
       ? safeMateriality
@@ -8672,6 +8848,7 @@ export function runExecutiveDiligenceSuite(
     groceryPharmacyAudit,
     autoDealershipAudit,
     infoServicesRatingsAudit,
+    exchangesMarketInfraAudit,
     fx,
     saas,
     capTable,
@@ -8712,7 +8889,7 @@ export function buildDealRoomMemoMarkdown(
   lines.push(``);
 
   lines.push(
-    `## 77-Pillar Diligence Scorecard`,
+    `## 78-Pillar Diligence Scorecard`,
     ``,
     `| Pillar | Status | Score | Weight | Pass | Warn | Fail | Summary |`,
     `| --- | :---: | ---: | ---: | ---: | ---: | ---: | --- |`,

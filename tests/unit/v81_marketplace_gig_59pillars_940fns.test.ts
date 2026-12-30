@@ -253,7 +253,7 @@ describe("Crossfoot v8.1.0 — Commercial Engine #59 E-Commerce Marketplaces, Ri
 
     const html = readFileSync(join(process.cwd(), "apps/web/public/index.html"), "utf8");
     const mainTs = readFileSync(join(process.cwd(), "apps/web/src/main.ts"), "utf8");
-    expect(CROSSFOOT_VERSION).toMatch(/^[89]\.\d+\./);
+    expect(CROSSFOOT_VERSION).toMatch(/^(?:[89]|[1-9]\d+)\.\d+\./);
     expect(html).toContain('id="open-marketplace-btn"');
     expect(html).toContain('id="marketplace-panel"');
     expect(html).toMatch(/(?:59|[6-9]\d) Pillars/);

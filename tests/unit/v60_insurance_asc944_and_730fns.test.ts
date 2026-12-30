@@ -18,7 +18,7 @@ import { runCli } from "../../packages/cli/src/index.ts";
 
 describe("Crossfoot v6.0.0 — ASC 944 / IFRS 17 Insurance Reserves, Combined Ratio, DAC & CSM Engine, 38-Pillar Deal-Room & 730 Canonical Functions (+10 New)", () => {
   test("CROSSFOOT_VERSION is 6.x and 38-Pillar Deal-Room weights sum to 100% EXACT", async () => {
-    expect(CROSSFOOT_VERSION).toMatch(/^[6-9]\.\d+\.\d+$/);
+    expect(CROSSFOOT_VERSION).toMatch(/^(?:[6-9]|[1-9]\d+)\.\d+\.\d+$/);
     const bytes = buildCleanXlsxBytes([
       {
         name: "Insurance",
@@ -251,7 +251,7 @@ describe("Crossfoot v6.0.0 — ASC 944 / IFRS 17 Insurance Reserves, Combined Ra
     expect(html).toContain('id="insurance-export-xlsx-btn"');
     expect(html).toContain('id="insurance-copy-md-btn"');
     expect(html).toMatch(/\b(?:3[89]|[4-9]\d)\s+Pillars\b/);
-    expect(html).toMatch(/Crossfoot v[6-9]\.\d+\.\d+/);
+    expect(html).toMatch(/Crossfoot v(?:[6-9]|[1-9]\d+)\.\d+\.\d+/);
     expect(html).not.toMatch(/\sstyle\s*=/i);
     expect(mainTs).not.toContain(".innerHTML");
   });
