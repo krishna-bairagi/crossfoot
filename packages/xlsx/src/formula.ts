@@ -12837,9 +12837,11 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       const idx = executeXMatchSearch(lookup.value ?? null, maskedVec, matchMode, searchMode);
       return idx >= 0 && !errIdx.has(idx) ? { status: "OK", value: idx + 1 } : { status: "ERROR", errorCode: "#N/A" };
     }
-    case "FILTER": {
+    case "FILTER":
+    case "LEGACY.FILTER": {
       if (args.length < 2 || args.length > 3) return { status: "ERROR", errorCode: "#VALUE!" };
-      const dataMat = getRangeMatrix(args[0]!, ctx);
+      // RT96-11: allowErrors so an error in a filtered-out row does NOT abort FILTER, and preserve kept matrixErrors!
+      const dataMat = getRangeMatrix(args[0]!, ctx, { allowErrors: true });
       if (dataMat.status !== "OK") return dataMat;
       const incMat = evalElementwiseMatrix(args[1]!, ctx);
       if (incMat.status !== "OK") return incMat;
@@ -12854,11 +12856,21 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
         return null; // RT23-11: Strings in FILTER include array -> #VALUE!
       };
       const out: EvalScalar[][] = [];
+      const outErrs: Record<string, string> = {};
       if (incR === rows && incC === 1) {
         for (let r = 0; r < rows; r++) {
           const keep = parseInc(incMat.matrix[r]![0]);
           if (keep === null) return { status: "ERROR", errorCode: "#VALUE!" };
-          if (keep) out.push([...dataMat.matrix[r]!]);
+          if (keep) {
+            const dstR = out.length;
+            out.push([...dataMat.matrix[r]!]);
+            if (dataMat.matrixErrors) {
+              for (let c = 0; c < cols; c++) {
+                const err = dataMat.matrixErrors[`${r},${c}`];
+                if (err) outErrs[`${dstR},${c}`] = err;
+              }
+            }
+          }
         }
       } else if (incR === 1 && incC === cols) {
         const keepCols: number[] = [];
@@ -12868,14 +12880,24 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
           if (keep) keepCols.push(c);
         }
         if (keepCols.length > 0) {
-          for (let r = 0; r < rows; r++) out.push(keepCols.map((c) => dataMat.matrix[r]![c] ?? null));
+          for (let r = 0; r < rows; r++) {
+            out.push(keepCols.map((c) => dataMat.matrix[r]![c] ?? null));
+            if (dataMat.matrixErrors) {
+              for (let ci = 0; ci < keepCols.length; ci++) {
+                const err = dataMat.matrixErrors[`${r},${keepCols[ci]!}`];
+                if (err) outErrs[`${r},${ci}`] = err;
+              }
+            }
+          }
         }
       } else {
         return { status: "ERROR", errorCode: "#VALUE!" };
       }
       if (out.length === 0) {
-        if (args[2] && args[2].kind !== "empty_arg") {
-          const fallback = getRangeMatrix(args[2]!, ctx);
+        if (args.length === 3) {
+          // RT96-11: Excel evaluates trailing empty 3rd arg FILTER(a, b, ) as 0!
+          if (args[2]!.kind === "empty_arg") return { status: "OK", value: 0, matrix: [[0]] };
+          const fallback = getRangeMatrix(args[2]!, ctx, { allowErrors: true });
           if (fallback.status !== "OK") return fallback;
           return {
             status: "OK",
@@ -12886,9 +12908,10 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
         }
         return { status: "ERROR", errorCode: "#CALC!" };
       }
-      return { status: "OK", value: out[0]![0]!, matrix: out };
+      return { status: "OK", value: out[0]![0]!, matrix: out, matrixErrors: Object.keys(outErrs).length > 0 ? outErrs : undefined };
     }
-    case "UNIQUE": {
+    case "UNIQUE":
+    case "LEGACY.UNIQUE": {
       if (args.length < 1 || args.length > 3) return { status: "ERROR", errorCode: "#VALUE!" };
       const gm = getRangeMatrix(args[0]!, ctx);
       if (gm.status !== "OK") return gm;
@@ -12962,9 +12985,11 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       for (let r = 0; r < nRows; r++) out.push(keptCols.map((col) => col[r] ?? null));
       return { status: "OK", value: out[0]![0]!, matrix: out };
     }
-    case "SORT": {
+    case "SORT":
+    case "LEGACY.SORT": {
       if (args.length < 1 || args.length > 4) return { status: "ERROR", errorCode: "#VALUE!" };
-      const gm = getRangeMatrix(args[0]!, ctx);
+      // RT96-11: Allow errors in non-key cells of SORT and preserve matrixErrors!
+      const gm = getRangeMatrix(args[0]!, ctx, { allowErrors: true });
       if (gm.status !== "OK") return gm;
       let sortIndex = 1;
       if (args[1] && args[1].kind !== "empty_arg") {
@@ -12996,20 +13021,40 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       if (sortOrder !== 1 && sortOrder !== -1) return { status: "ERROR", errorCode: "#VALUE!" };
       const nRows = gm.matrix.length;
       const nCols = gm.matrix[0]?.length ?? 0;
+      const outErrs: Record<string, string> = {};
       if (!byCol) {
         if (sortIndex < 1 || sortIndex > nCols) return { status: "ERROR", errorCode: "#VALUE!" };
-        const out = gm.matrix.map((r) => [...r]).sort((a, b) => {
-          const va = a[sortIndex - 1] ?? null;
-          const vb = b[sortIndex - 1] ?? null;
+        const rowIdxs = Array.from({ length: nRows }, (_, i) => i).sort((ra, rb) => {
+          const ea = gm.matrixErrors?.[`${ra},${sortIndex - 1}`];
+          const eb = gm.matrixErrors?.[`${rb},${sortIndex - 1}`];
+          if (ea && eb) return 0;
+          if (ea) return 1;
+          if (eb) return -1;
+          const va = gm.matrix[ra]![sortIndex - 1] ?? null;
+          const vb = gm.matrix[rb]![sortIndex - 1] ?? null;
           if (va === null && vb === null) return 0;
-          if (va === null) return 1; // Blanks always sort last in Excel SORT!
+          if (va === null) return 1;
           if (vb === null) return -1;
           return sortOrder * excelCompareScalars(va, vb);
         });
-        return { status: "OK", value: out[0]![0]!, matrix: out };
+        const out: EvalScalar[][] = rowIdxs.map((srcR, dstR) => {
+          if (gm.matrixErrors) {
+            for (let c = 0; c < nCols; c++) {
+              const err = gm.matrixErrors[`${srcR},${c}`];
+              if (err) outErrs[`${dstR},${c}`] = err;
+            }
+          }
+          return [...gm.matrix[srcR]!];
+        });
+        return { status: "OK", value: out[0]![0]!, matrix: out, matrixErrors: Object.keys(outErrs).length > 0 ? outErrs : undefined };
       }
       if (sortIndex < 1 || sortIndex > nRows) return { status: "ERROR", errorCode: "#VALUE!" };
       const colIdxs = Array.from({ length: nCols }, (_, i) => i).sort((ca, cb) => {
+        const ea = gm.matrixErrors?.[`${sortIndex - 1},${ca}`];
+        const eb = gm.matrixErrors?.[`${sortIndex - 1},${cb}`];
+        if (ea && eb) return 0;
+        if (ea) return 1;
+        if (eb) return -1;
         const va = gm.matrix[sortIndex - 1]![ca] ?? null;
         const vb = gm.matrix[sortIndex - 1]![cb] ?? null;
         if (va === null && vb === null) return 0;
@@ -13018,8 +13063,16 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
         return sortOrder * excelCompareScalars(va, vb);
       });
       const out: EvalScalar[][] = [];
-      for (let r = 0; r < nRows; r++) out.push(colIdxs.map((c) => gm.matrix[r]![c] ?? null));
-      return { status: "OK", value: out[0]![0]!, matrix: out };
+      for (let r = 0; r < nRows; r++) {
+        out.push(colIdxs.map((c) => gm.matrix[r]![c] ?? null));
+        if (gm.matrixErrors) {
+          for (let dstC = 0; dstC < colIdxs.length; dstC++) {
+            const err = gm.matrixErrors[`${r},${colIdxs[dstC]!}`];
+            if (err) outErrs[`${r},${dstC}`] = err;
+          }
+        }
+      }
+      return { status: "OK", value: out[0]![0]!, matrix: out, matrixErrors: Object.keys(outErrs).length > 0 ? outErrs : undefined };
     }
     case "CELL":
     case "LEGACY.CELL": {
@@ -13235,7 +13288,10 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       return evaluateAst(args[args.length - 1]!, letCtx);
     }
     case "TEXTBEFORE":
-    case "TEXTAFTER": {
+    case "LEGACY.TEXTBEFORE":
+    case "TEXTAFTER":
+    case "LEGACY.TEXTAFTER": {
+      const isTextBefore = fn === "TEXTBEFORE" || fn === "LEGACY.TEXTBEFORE";
       if (args.length < 2 || args.length > 6) return { status: "ERROR", errorCode: "#VALUE!" };
       const tRes = evaluateAst(args[0]!, ctx);
       if (tRes.status !== "OK") return tRes;
@@ -13275,7 +13331,7 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
         return { status: "ERROR", errorCode: "#N/A" };
       };
       if (delim === "") {
-        return { status: "OK", value: fn === "TEXTBEFORE" ? (inst > 0 ? "" : text) : (inst > 0 ? text : "") };
+        return { status: "OK", value: isTextBefore ? (inst > 0 ? "" : text) : (inst > 0 ? text : "") };
       }
       const hay = matchMode === 1 ? text.toLowerCase() : text;
       const ndl = matchMode === 1 ? delim.toLowerCase() : delim;
@@ -13290,17 +13346,18 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       const absInst = Math.abs(inst);
       if (absInst > positions.length) {
         if (matchEnd === 1 && absInst === positions.length + 1) {
-          return { status: "OK", value: fn === "TEXTBEFORE" ? (inst > 0 ? text : "") : (inst > 0 ? "" : text) };
+          return { status: "OK", value: isTextBefore ? (inst > 0 ? text : "") : (inst > 0 ? "" : text) };
         }
         return notFound();
       }
       const hitIdx = inst > 0 ? positions[absInst - 1]! : positions[positions.length - absInst]!;
       return {
         status: "OK",
-        value: fn === "TEXTBEFORE" ? text.slice(0, hitIdx) : text.slice(hitIdx + delim.length),
+        value: isTextBefore ? text.slice(0, hitIdx) : text.slice(hitIdx + delim.length),
       };
     }
-    case "TEXTSPLIT": {
+    case "TEXTSPLIT":
+    case "LEGACY.TEXTSPLIT": {
       if (args.length < 2 || args.length > 6) return { status: "ERROR", errorCode: "#VALUE!" };
       const tRes = evaluateAst(args[0]!, ctx);
       if (tRes.status !== "OK") return tRes;
@@ -13399,7 +13456,8 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
         matrixErrors: Object.keys(matrixErrors).length > 0 ? matrixErrors : undefined,
       };
     }
-    case "VALUETOTEXT": {
+    case "VALUETOTEXT":
+    case "LEGACY.VALUETOTEXT": {
       if (args.length < 1 || args.length > 2) return { status: "ERROR", errorCode: "#VALUE!" };
       let fmt = 0;
       if (args[1] && args[1].kind !== "empty_arg") {
@@ -13410,15 +13468,41 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
         fmt = Math.trunc(n);
       }
       if (fmt !== 0 && fmt !== 1) return { status: "ERROR", errorCode: "#VALUE!" };
+      // RT96-11: Support spilling 2D range / array inputs in VALUETOTEXT & LEGACY.VALUETOTEXT!
+      if (args[0]!.kind === "range") {
+        const gm = getRangeMatrix(args[0]!, ctx, { allowErrors: true });
+        if (gm.status !== "OK") return gm;
+        const out: EvalScalar[][] = gm.matrix.map((row, r) =>
+          row.map((v, c) => {
+            const err = gm.matrixErrors?.[`${r},${c}`];
+            if (err) return err;
+            if (fmt === 1 && typeof v === "string") return `"${v.replace(/"/g, '""')}"`;
+            return toExcelText(v);
+          }),
+        );
+        return { status: "OK", value: out[0]?.[0] ?? "", matrix: out };
+      }
       const vRes = evaluateAst(args[0]!, ctx);
       if (vRes.status === "UNSUPPORTED") return vRes;
       // RT24-19: Excel VALUETOTEXT(1/0) returns "#DIV/0!" text instead of propagating error!
       if (vRes.status === "ERROR") return { status: "OK", value: vRes.errorCode ?? "#VALUE!" };
+      if (vRes.matrix) {
+        const out: EvalScalar[][] = vRes.matrix.map((row, r) =>
+          row.map((v, c) => {
+            const err = vRes.matrixErrors?.[`${r},${c}`];
+            if (err) return err;
+            if (fmt === 1 && typeof v === "string") return `"${v.replace(/"/g, '""')}"`;
+            return toExcelText(v);
+          }),
+        );
+        return { status: "OK", value: out[0]?.[0] ?? "", matrix: out };
+      }
       const v = vRes.value;
       if (fmt === 1 && typeof v === "string") return { status: "OK", value: `"${v.replace(/"/g, '""')}"` };
       return { status: "OK", value: toExcelText(v) };
     }
-    case "ARRAYTOTEXT": {
+    case "ARRAYTOTEXT":
+    case "LEGACY.ARRAYTOTEXT": {
       if (args.length < 1 || args.length > 2) return { status: "ERROR", errorCode: "#VALUE!" };
       let fmt = 0;
       if (args[1] && args[1].kind !== "empty_arg") {
@@ -13448,7 +13532,8 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       const rowStrs = gm.matrix.map((row, r) => row.map((v, c) => cellStr(r, c, v, true)).join(","));
       return { status: "OK", value: `{${rowStrs.join(";")}}` };
     }
-    case "SEQUENCE": {
+    case "SEQUENCE":
+    case "LEGACY.SEQUENCE": {
       if (args.length < 1 || args.length > 4) return { status: "ERROR", errorCode: "#VALUE!" };
       const rRes = evaluateAst(args[0]!, ctx);
       if (rRes.status !== "OK") return rRes;
@@ -13485,7 +13570,10 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       for (let r = 0; r < rows; r++) {
         const row: EvalScalar[] = [];
         for (let c = 0; c < cols; c++) {
-          row.push(start + idx * step);
+          const val = start + idx * step;
+          // RT96-11: Return #NUM! on IEEE-754 Infinity overflow in SEQUENCE / LEGACY.SEQUENCE!
+          if (!Number.isFinite(val)) return { status: "ERROR", errorCode: "#NUM!" };
+          row.push(val);
           idx++;
         }
         out.push(row);
@@ -13884,7 +13972,8 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       }
       return { status: "OK", value: out[0]![0]!, matrix: out, matrixErrors: Object.keys(matrixErrors).length ? matrixErrors : undefined };
     }
-    case "SORTBY": {
+    case "SORTBY":
+    case "LEGACY.SORTBY": {
       if (args.length < 2) return { status: "ERROR", errorCode: "#VALUE!" };
       const gm = getRangeMatrix(args[0]!, ctx, { allowErrors: true });
       if (gm.status !== "OK") return gm;

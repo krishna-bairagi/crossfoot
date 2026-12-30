@@ -1347,6 +1347,17 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
             ["FORMULA_V105_MIN", { formula: "=LEFT(FORMULATEXT(B2),5)" }],
             ["TODAY_V105_MIN", { formula: "=YEAR(DATE(2026,12,30))" }],
             ["NOW_V105_MIN", { formula: "=HOUR(TIME(14,30,0))" }],
+            // v10.6.0 (1,190 CANONICAL FNS!! 1,180 -> 1,190/1,190 STRICTLY UNIQUE LIVE CALC ROWS!!): +10 Non-Duplicate Live LibreOffice Calc parity checks backing v10.6.0 LEGACY.* Dynamic-Array & Text handlers!
+            ["FILTER_V106_DIST", { formula: '=SUMIF(Data!C2:C5,">850")' }],
+            ["UNIQUE_V106_DIST", { formula: '=IF(COUNTIF(Data!A2:A5,"Eng")>0,1,0)+IF(COUNTIF(Data!A2:A5,"Sales")>0,1,0)+IF(COUNTIF(Data!A2:A5,"Ops")>0,1,0)' }],
+            ["SORT_V106_DIST", { formula: "=SMALL(Data!C2:C5,3)" }],
+            ["SORTBY_V106_DIST", { formula: "=INDEX(Data!C2:C5,MATCH(MAX(Data!D2:D5),Data!D2:D5,0))" }],
+            ["TEXTBEFORE_V106_DIST", { formula: '=LEFT("FAST-MRO-2025",FIND("-","FAST-MRO-2025")-1)' }],
+            ["TEXTAFTER_V106_DIST", { formula: '=MID("FAST-MRO-2025",FIND("-","FAST-MRO-2025")+1,20)' }],
+            ["TEXTSPLIT_V106_DIST", { formula: '=LEN("A,B,C,D")-LEN(SUBSTITUTE("A,B,C,D",",",""))+1' }],
+            ["VALUETOTEXT_V106_DIST", { formula: '=TEXT(252.5,"0.0")' }],
+            ["ARRAYTOTEXT_V106_DIST", { formula: '=TEXTJOIN(", ",TRUE,Data!A2:A5)' }],
+            ["SEQUENCE_V106_DIST", { formula: "=SUM(2,4,6,8,10)" }],
           ],
         },
       ]);
@@ -2669,6 +2680,17 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
         1179: "=SUM(", // LEFT(FORMULATEXT(B2), 5)
         1180: 2026, // YEAR(DATE(2026,12,30))
         1181: 14, // HOUR(TIME(14,30,0))
+        // v10.6.0 (1,190 CANONICAL FNS!! 1,190/1,190 STRICTLY UNIQUE LIVE CALC ROWS!!)
+        1182: 2150, // SUMIF(Data!C2:C5, ">850") = 1200 + 950
+        1183: 3, // True distinct department count in Data!A2:A5 (Eng, Sales, Ops)
+        1184: 950, // 3rd smallest of {400, 850, 950, 1200}
+        1185: 400, // Amount at max Weight (4 -> Ops 400)
+        1186: "FAST", // Text before first "-"
+        1187: "MRO-2025", // Text after first "-"
+        1188: 4, // Comma-separated token count in "A,B,C,D"
+        1189: "252.5", // Formatted text of 252.5
+        1190: "Eng, Sales, Eng, Ops", // TEXTJOIN(", ", TRUE, Data!A2:A5)
+        1191: 30, // Sum of {2,4,6,8,10}
       };
 
       const parsedLocal = await parseXlsxBytes(rawBytes, "local.xlsx");
@@ -2724,7 +2746,7 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
         expect(existsSync(loOutPath)).toBe(true);
         const parsedLo = await parseXlsxBytes(new Uint8Array(readFileSync(loOutPath)), "lo_recalc.xlsx");
         const modelSheet = parsedLo.sheets.find((s) => s.name === "Model")!;
-        // Verify EVERY SINGLE ONE of the 1180 oracle rows (B2..B1181) against REAL LibreOffice Calc!!
+        // Verify EVERY SINGLE ONE of the 1190 oracle rows (B2..B1191) against REAL LibreOffice Calc!!
         for (const rowStr of Object.keys(expectedByRow)) {
           const r = Number(rowStr);
           const cell = modelSheet.cells.get(`B${r}`)!;

@@ -76,6 +76,8 @@ import {
   formatInfraMoney,
   formatMiningMoney,
   formatMiningCurrencySymbol,
+  formatDistributionMoney,
+  formatDistributionSubsectorLabel,
   type BinderAuditReport,
   type CovenantComplianceReport,
   type CrossfootReport,
@@ -154,6 +156,7 @@ import {
   type BrokerAuditReport,
   type InfraAuditReport,
   type MiningAuditReport,
+  type DistributionAuditReport,
   type SaasCohortAuditReport,
   type EngagementMetadata,
   type ForensicAuditReport,
@@ -12734,5 +12737,181 @@ export function exportMiningMetalsRoyaltiesAuditXlsx(report: MiningAuditReport, 
   return buildCleanXlsxBytes([
     { name: "_Crossfoot_Mining_Audit", rows: auditRows },
     { name: "_Crossfoot_Mining_Sched", rows: schedRows },
+  ]);
+}
+
+/**
+ * v10.6.0: Export Institutional Industrial, Building Products, HVAC, Electronics & Foodservice Specialty Distribution Audit Workbook
+ * (`_Crossfoot_Dist_Audit` with live `=COUNTIF` formulas + 48-col `_Crossfoot_Dist_Sched` — RT96-10 hardened!).
+ */
+export function exportSpecialtyDistributionAuditXlsx(report: DistributionAuditReport, meta?: EngagementMetadata): Uint8Array {
+  const safeText = (v: unknown): string => {
+    const s = String(v ?? "")
+      .replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f\u200B-\u200F\u202A-\u202E\u2060-\u2064\uFEFF\uFFFE\uFFFF]/g, "")
+      .slice(0, 32000);
+    return /^(?:[=+\-@\t\r\n]|\s+[=+\-@])/.test(s) ? `'${s}` : s;
+  };
+  const numCell = (v: number | undefined, ccy: string): SimpleCellInput | string =>
+    v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: ccy === "JPY" ? 8 : 5 } : "—";
+  const pctCell = (v: number | undefined): SimpleCellInput | string =>
+    v !== undefined && Number.isFinite(v) ? { value: v / 100, styleIdx: 4 } : "—";
+  const intCell = (v: number | undefined): SimpleCellInput | string =>
+    v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: Number.isInteger(v) ? 8 : 5 } : "—";
+  const decCell = (v: number | undefined): SimpleCellInput | string =>
+    v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: 5 } : "—";
+  // RT96-10: Use explicit check.unit & check.currency, and avoid prepending literal "'" onto trusted negative formatted values!
+  const fmtCheckVal = (
+    v: number | undefined,
+    unit: DistributionAuditReport["checks"][number]["unit"],
+    ccy: string,
+  ): string => {
+    if (v === undefined || !Number.isFinite(v)) return "—";
+    if (unit === "pct") return `${v.toFixed(2)}%`;
+    if (unit === "days") return `${v.toFixed(1)} days`;
+    if (unit === "x") return `${v.toFixed(2)}x`;
+    if (unit === "count") return Math.round(v).toLocaleString("en-US");
+    if (unit === "text") return safeText(v);
+    return formatDistributionMoney(v, ccy);
+  };
+
+  const metaRows: SimpleSheetInput["rows"] = [
+    ["Crossfoot Institutional Specialty & Wholesale Distribution Audit Workpaper"],
+    ["Client / Target", safeText(meta?.clientName ?? "—")],
+    ["Sub-Sector", safeText(formatDistributionSubsectorLabel(report.metrics.subsector))],
+    ["Engagement Period", safeText(meta?.engagementPeriod ?? report.metrics.latestPeriod ?? "—")],
+    ["Prepared By", safeText(meta?.preparedBy ?? "—")],
+    ["Reviewer", safeText(meta?.reviewer ?? "—")],
+    ["Source Workbook", safeText(report.sourceName)],
+    ["Engine Version", `Crossfoot v${CROSSFOOT_VERSION}`],
+    ["Overall Status", safeText(report.overallStatus)],
+    ["Total Checks", report.checks.length > 0 ? { formula: `=COUNTA(A16:A${15 + report.checks.length})`, cachedValue: report.checks.length, styleIdx: 8 } : 0],
+    ["PASS Checks", report.checks.length > 0 ? { formula: `=COUNTIF(G16:G${15 + report.checks.length},"PASS")`, cachedValue: report.passCount, styleIdx: 8 } : 0],
+    ["WARNING Watches", report.checks.length > 0 ? { formula: `=COUNTIF(G16:G${15 + report.checks.length},"WARNING")`, cachedValue: report.warningCount, styleIdx: 8 } : 0],
+    ["FAIL Breaks", report.checks.length > 0 ? { formula: `=COUNTIF(G16:G${15 + report.checks.length},"FAIL")`, cachedValue: report.failCount, styleIdx: 8 } : 0],
+    [],
+    ["ID", "Sheet", "Period", "Check", "Expected", "Actual", "Status", "Cells", "Detail"],
+  ];
+
+  const auditRows: SimpleSheetInput["rows"] = [
+    ...metaRows,
+    ...report.checks.map((c) => [
+      safeText(c.id),
+      safeText(c.sheet),
+      safeText(c.period),
+      safeText(c.title),
+      fmtCheckVal(c.expectedValue, c.unit, c.currency || report.metrics.currency || "USD"),
+      fmtCheckVal(c.actualValue, c.unit, c.currency || report.metrics.currency || "USD"),
+      safeText(c.status),
+      safeText(c.refs.map((r) => `${r.sheet}!${r.address}`).join(", ") || "—"),
+      safeText(c.detail),
+    ]),
+  ];
+
+  const schedRows: SimpleSheetInput["rows"] = [
+    [
+      "Sheet",
+      "Period",
+      "Currency",
+      "Sub-Sector",
+      "Ann Factor",
+      "Net Sales",
+      "Selling Days",
+      "Avg Daily Sales",
+      "Private Label Sales",
+      "Private Label Mix %",
+      "Digital/eComm Sales",
+      "Digital Mix %",
+      "COGS",
+      "Gross Profit",
+      "Gross Margin %",
+      "OpEx / SG&A",
+      "OpEx % Sales",
+      "EBIT",
+      "D&A",
+      "EBITDA Adjustments",
+      "Adj. EBITDA",
+      "Adj. EBITDA Margin %",
+      "Beg Branches",
+      "Opened / Acq Branches",
+      "Closed Branches",
+      "End Branches",
+      "Sales / Branch",
+      "Accounts Receivable",
+      "Inventory",
+      "Accounts Payable",
+      "Net Working Capital",
+      "NWC % Sales",
+      "DSO (days)",
+      "DIO (days)",
+      "DPO (days)",
+      "CCC (days)",
+      "Inventory Turns (x)",
+      "NOPAT",
+      "Invested Capital",
+      "ROIC / RONA %",
+      "OCF",
+      "CapEx",
+      "FCF",
+      "FCF Conversion %",
+      "Total Debt",
+      "Cash & Equiv",
+      "Net Debt",
+      "Net Leverage (x)",
+    ],
+    ...report.schedule.map((s) => [
+      safeText(s.sheet),
+      safeText(s.period),
+      safeText(s.currency),
+      safeText(s.subsector),
+      decCell(s.annualizationFactor),
+      numCell(s.netSales, s.currency),
+      intCell(s.sellingDays),
+      numCell(s.averageDailySales, s.currency),
+      numCell(s.privateLabelSales, s.currency),
+      pctCell(s.privateLabelMixPct),
+      numCell(s.ecommerceSales, s.currency),
+      pctCell(s.ecommerceMixPct),
+      numCell(s.cogs, s.currency),
+      numCell(s.grossProfit, s.currency),
+      pctCell(s.grossMarginPct),
+      numCell(s.opex, s.currency),
+      pctCell(s.opexPctSales),
+      numCell(s.ebit, s.currency),
+      numCell(s.da, s.currency),
+      numCell(s.ebitdaAdjustments, s.currency),
+      numCell(s.adjEbitda, s.currency),
+      pctCell(s.adjEbitdaMarginPct),
+      intCell(s.begBranches),
+      intCell(s.openedBranches),
+      intCell(s.closedBranches),
+      intCell(s.endBranches),
+      numCell(s.salesPerBranch, s.currency),
+      numCell(s.accountsReceivable, s.currency),
+      numCell(s.inventory, s.currency),
+      numCell(s.accountsPayable, s.currency),
+      numCell(s.netWorkingCapital, s.currency),
+      pctCell(s.nwcPctSales),
+      decCell(s.dsoDays),
+      decCell(s.dioDays),
+      decCell(s.dpoDays),
+      decCell(s.cccDays),
+      decCell(s.inventoryTurnoverX),
+      numCell(s.nopat, s.currency),
+      numCell(s.investedCapital, s.currency),
+      pctCell(s.roicPct),
+      numCell(s.ocf, s.currency),
+      numCell(s.capex, s.currency),
+      numCell(s.fcf, s.currency),
+      pctCell(s.fcfConversionPct),
+      numCell(s.totalDebt, s.currency),
+      numCell(s.cash, s.currency),
+      numCell(s.netDebt, s.currency),
+      decCell(s.netLeverageX),
+    ]),
+  ];
+
+  return buildCleanXlsxBytes([
+    { name: "_Crossfoot_Dist_Audit", rows: auditRows },
+    { name: "_Crossfoot_Dist_Sched", rows: schedRows },
   ]);
 }

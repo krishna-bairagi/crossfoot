@@ -1,11 +1,11 @@
 /**
- * Crossfoot v10.5.0 — 83-Pillar Institutional M&A / QoE & Investment Committee (IC) Deal-Room Diligence Suite! (1,180 CANONICAL EXCEL FUNCTIONS!)
+ * Crossfoot v10.6.0 — 84-Pillar Institutional M&A / QoE & Investment Committee (IC) Deal-Room Diligence Suite! (1,190 CANONICAL EXCEL FUNCTIONS!)
  *
- * Orchestrates ALL 83 deterministic Crossfoot financial verification engines in a single zero-upload pass (weights sum = 100%: 17×2% + 66×1% = 100% EXACT!).
- *  1..17. Core GAAP/IFRS Accounting & Valuation Pillars (2% each × 17 = 34%)
- * 18..76. Institutional Accounting & Vertical Sector Pillars (1% each × 59 = 59%, incl. 36. DOT Form 41 / IATA Aviation through 75. Regulated Transport Infrastructure and 76. Metals, Mining, Gold/Copper & Royalty/Streaming!)
- * 77..83. Cross-Cutting Financial & Forensic Pillars (1% each × 7 = 7%: ASC 830 FX, SaaS ARR/NDR, Cap Table/ASC 260, Working Capital KPIs, Debt Covenants, Benford Forensics, Multi-Period Variance Bridge)
- * (Total weights = 17×2% + 66×1% = 100% EXACT!)
+ * Orchestrates ALL 84 deterministic Crossfoot financial verification engines in a single zero-upload pass (weights sum = 100%: 16×2% + 68×1% = 100% EXACT!).
+ *  1..16. Core GAAP/IFRS Accounting & Valuation Pillars (2% each × 16 = 32%)
+ * 17..77. Institutional Accounting & Vertical Sector Pillars (1% each × 61 = 61%, incl. 36. DOT Form 41 / IATA Aviation through 76. Metals, Mining, Gold/Copper & Royalty/Streaming and 77. Industrial & Specialty Wholesale Distribution!)
+ * 78..84. Cross-Cutting Financial & Forensic Pillars (1% each × 7 = 7%: ASC 830 FX, SaaS ARR/NDR, Cap Table/ASC 260, Working Capital KPIs, Debt Covenants, Benford Forensics, Multi-Period Variance Bridge)
+ * (Total weights = 16×2% + 68×1% = 100% EXACT!)
  *
  * Produces:
  *  - Weighted Composite Institutional Diligence Score (`0..100`, Grade `A+..F`) scoring ONLY applicable pillars
@@ -108,6 +108,7 @@ import { runEpcConstructionAggregatesAudit, type EpcAuditReport } from "./epcCon
 import { runInsuranceBrokersMgaAudit, type BrokerAuditReport } from "./insuranceBrokersMgaAudit.ts";
 import { runTransportInfraConcessionsAudit, type InfraAuditReport } from "./transportInfraConcessionsAudit.ts";
 import { runMiningMetalsRoyaltiesAudit, formatMiningCurrencySymbol, type MiningAuditReport } from "./miningMetalsRoyaltiesAudit.ts";
+import { runSpecialtyDistributionAudit, formatDistributionMoney, type DistributionAuditReport } from "./specialtyDistributionAudit.ts";
 
 export type DiligencePillarId =
   | "EXCEL_AST"
@@ -186,6 +187,7 @@ export type DiligencePillarId =
   | "INSURANCE_BROKERS_MGA"
   | "AIRPORTS_TOLLROADS_INFRA"
   | "MINING_METALS_ROYALTIES"
+  | "SPECIALTY_DISTRIBUTION_WHOLESALE"
   | "FX_TRANSLATION"
   | "SAAS_COHORT"
   | "CAP_TABLE"
@@ -315,6 +317,7 @@ export interface DealRoomDiligenceReport {
   insuranceBrokerAudit?: BrokerAuditReport;
   transportInfraAudit?: InfraAuditReport;
   miningMetalsAudit?: MiningAuditReport;
+  distributionAudit?: DistributionAuditReport;
   fx?: FxTranslationAuditReport;
   saas?: SaasCohortAuditReport;
   capTable?: CapTableAuditReport;
@@ -1584,7 +1587,7 @@ export function runExecutiveDiligenceSuite(
       name: "ASC 410/450 ARO & Provisions",
       status: provisionAudit.overallStatus,
       score: provScore,
-      weight: 2,
+      weight: 1,
       passCount: provisionAudit.passCount,
       warningCount: provisionAudit.warningCount,
       failCount: provisionAudit.failCount,
@@ -1619,7 +1622,7 @@ export function runExecutiveDiligenceSuite(
       name: "ASC 410/450 ARO & Provisions",
       status: "NOT_APPLICABLE",
       score: null,
-      weight: 2,
+      weight: 1,
       passCount: 0,
       warningCount: 0,
       failCount: 0,
@@ -9532,7 +9535,241 @@ export function runExecutiveDiligenceSuite(
     });
   }
 
-  // ── Pillar 77: Multi-Currency ASC 830 FX & Constant-Currency Audit (Weight 1 — 17×2% + 66×1% = 100%) ──
+  // ── Pillar 77: Institutional Industrial, Building Products, HVAC, Electronics & Foodservice Wholesale Distribution (Weight 1 — 16×2% + 68×1% = 100%) ──
+  const distributionAudit = runSpecialtyDistributionAudit(
+    { xlsxModel: input.xlsxModel, pdfDoc: input.pdfModel, sourceName },
+    { materiality: safeMateriality },
+  );
+  if (distributionAudit.overallStatus !== "NOT_DETECTED") {
+    for (const w of distributionAudit.warnings) addWarning(w);
+    const distFails = distributionAudit.checks.filter((c) => c.status === "FAIL");
+    const distSchedByKey = new Map(distributionAudit.schedule.map((s) => [`${s.sheet}\0${s.period}`, s]));
+    const isCascadingDistDerived = (c: (typeof distributionAudit.checks)[number]): boolean => {
+      if (c.status !== "FAIL") return false;
+      const sched = distSchedByKey.get(`${c.sheet}\0${c.period}`);
+      if (!sched) return false;
+      const samePeriodFails = distFails.filter((f) => f.sheet === c.sheet && f.period === c.period && f.id !== c.id);
+      const adsFail = samePeriodFails.find((f) => f.accountKey === "DIST_DAILY_SALES_PROOF");
+      const gpFail = samePeriodFails.find((f) => f.accountKey === "DIST_GROSS_PROFIT_PROOF");
+      const ebitFail = samePeriodFails.find((f) => f.accountKey === "DIST_EBIT_BRIDGE_PROOF");
+      const ebitdaFail = samePeriodFails.find((f) => f.accountKey === "DIST_EBITDA_BRIDGE_PROOF");
+      const nwcFail = samePeriodFails.find((f) => f.accountKey === "DIST_NWC_BRIDGE_PROOF");
+      const fcfFail = samePeriodFails.find((f) => f.accountKey === "DIST_FCF_BRIDGE_PROOF");
+      const ndFail = samePeriodFails.find((f) => f.accountKey === "DIST_NET_DEBT_PROOF");
+      const brRfFail = samePeriodFails.find((f) => f.accountKey === "DIST_BRANCH_ROLLFORWARD_PROOF");
+      const dsoFail = samePeriodFails.find((f) => f.accountKey === "DIST_DSO_PROOF");
+      const dioFail = samePeriodFails.find((f) => f.accountKey === "DIST_DIO_PROOF");
+      const dpoFail = samePeriodFails.find((f) => f.accountKey === "DIST_DPO_PROOF");
+      const invTurnFail = samePeriodFails.find((f) => f.accountKey === "DIST_INVENTORY_TURNOVER_PROOF");
+
+      const effGp = sched.grossProfit ?? (sched.netSales !== undefined && sched.cogs !== undefined ? sched.netSales - sched.cogs : undefined);
+      const effNwc = sched.netWorkingCapital ?? (sched.accountsReceivable !== undefined && sched.inventory !== undefined && sched.accountsPayable !== undefined ? sched.accountsReceivable + sched.inventory - sched.accountsPayable : undefined);
+      const effFcf = sched.fcf ?? (sched.ocf !== undefined && sched.capex !== undefined ? sched.ocf - sched.capex : undefined);
+      const effNd = sched.netDebt ?? (sched.totalDebt !== undefined && sched.cash !== undefined ? sched.totalDebt - sched.cash : undefined);
+
+      // RT96-08 (1): Cross-period Branch Rollforward -> Next-period Branch Carryforward cascade!
+      if (c.accountKey === "DIST_BRANCH_CARRYFORWARD_PROOF" && typeof c.actualValue === "number") {
+        const priorRfFails = distFails.filter(
+          (f) => f.sheet === c.sheet && f.accountKey === "DIST_BRANCH_ROLLFORWARD_PROOF" && f.period !== c.period,
+        );
+        if (priorRfFails.some((pf) => typeof pf.expectedValue === "number" && Math.abs(c.actualValue! - pf.expectedValue) <= 0.5)) {
+          return true;
+        }
+      }
+
+      // RT96-08 (2): Single Net Sales typo -> infer implied true Net Sales from ADS or Gross Profit + COGS!
+      const impliedNetSalesCands: number[] = [];
+      if (adsFail && sched.averageDailySales && sched.sellingDays) impliedNetSalesCands.push(sched.averageDailySales * sched.sellingDays);
+      if (gpFail && sched.grossProfit !== undefined && sched.cogs !== undefined) impliedNetSalesCands.push(sched.grossProfit + sched.cogs);
+      if (impliedNetSalesCands.length > 0 && typeof c.actualValue === "number") {
+        for (const impSales of impliedNetSalesCands) {
+          if (impSales <= 0) continue;
+          if (c.accountKey === "DIST_GROSS_PROFIT_PROOF" && adsFail && sched.cogs !== undefined) {
+            if (Math.abs(c.actualValue - (impSales - sched.cogs)) <= Math.max(1, Math.abs(c.actualValue) * 0.015)) return true;
+          }
+          if (c.accountKey === "DIST_PRIVATE_LABEL_MIX_PROOF" && sched.privateLabelSales !== undefined) {
+            if (Math.abs(c.actualValue - (sched.privateLabelSales / impSales) * 100) <= 0.35) return true;
+          }
+          if (c.accountKey === "DIST_ECOMMERCE_MIX_PROOF" && sched.ecommerceSales !== undefined) {
+            if (Math.abs(c.actualValue - (sched.ecommerceSales / impSales) * 100) <= 0.35) return true;
+          }
+          if (c.accountKey === "DIST_GROSS_MARGIN_PROOF" && effGp !== undefined) {
+            if (Math.abs(c.actualValue - (effGp / impSales) * 100) <= 0.35) return true;
+          }
+          if (c.accountKey === "DIST_OPEX_RATIO_PROOF" && sched.opex !== undefined) {
+            if (Math.abs(c.actualValue - (sched.opex / impSales) * 100) <= 0.35) return true;
+          }
+          if (c.accountKey === "DIST_EBITDA_MARGIN_PROOF" && sched.adjEbitda !== undefined) {
+            if (Math.abs(c.actualValue - (sched.adjEbitda / impSales) * 100) <= 0.35) return true;
+          }
+          if (c.accountKey === "DIST_SALES_PER_BRANCH_PROOF" && (sched.endBranches || sched.begBranches)) {
+            const annS = impSales * sched.annualizationFactor;
+            const endBr = sched.endBranches ?? sched.begBranches!;
+            const avgBr = sched.begBranches !== undefined && sched.endBranches !== undefined ? (sched.begBranches + sched.endBranches) / 2 : endBr;
+            if ([annS / endBr, annS / avgBr].some((cand) => Math.abs((c.actualValue as number) - cand) <= Math.max(1, Math.abs(cand) * 0.02))) return true;
+          }
+          if (c.accountKey === "DIST_NWC_PCT_SALES_PROOF" && effNwc !== undefined) {
+            if (Math.abs(c.actualValue - (effNwc / (impSales * sched.annualizationFactor)) * 100) <= 0.35) return true;
+          }
+          if (c.accountKey === "DIST_DSO_PROOF" && sched.accountsReceivable !== undefined) {
+            const annS = impSales * sched.annualizationFactor;
+            if ([365, 360].some((d) => Math.abs((c.actualValue as number) - (sched.accountsReceivable! / annS) * d) <= 1.5)) return true;
+          }
+        }
+      }
+
+      // RT96-08 (3): Single COGS typo -> Gross Profit Bridge -> DIO, DPO & Inventory Turnover!
+      if (gpFail && sched.netSales !== undefined && sched.grossProfit !== undefined && typeof c.actualValue === "number") {
+        const impCogs = sched.netSales - sched.grossProfit;
+        if (impCogs > 0) {
+          const annImpCogs = impCogs * sched.annualizationFactor;
+          if (c.accountKey === "DIST_DIO_PROOF" && sched.inventory !== undefined) {
+            if ([365, 360].some((d) => Math.abs((c.actualValue as number) - (sched.inventory! / annImpCogs) * d) <= 1.5)) return true;
+          }
+          if (c.accountKey === "DIST_DPO_PROOF" && sched.accountsPayable !== undefined) {
+            if ([365, 360].some((d) => Math.abs((c.actualValue as number) - (sched.accountsPayable! / annImpCogs) * d) <= 1.5)) return true;
+          }
+          if (c.accountKey === "DIST_INVENTORY_TURNOVER_PROOF" && sched.inventory && sched.inventory > 0) {
+            if (Math.abs(c.actualValue - annImpCogs / sched.inventory) <= Math.max(0.1, Math.abs(c.actualValue) * 0.03)) return true;
+          }
+        }
+      }
+
+      // RT96-08 (4): Single Inventory / AR / AP typo -> NWC Bridge -> DIO / Inventory Turnover / DSO / DPO!
+      if (nwcFail && typeof c.actualValue === "number") {
+        if (sched.netWorkingCapital !== undefined && sched.accountsReceivable !== undefined && sched.accountsPayable !== undefined) {
+          const impInv = sched.netWorkingCapital - sched.accountsReceivable + sched.accountsPayable;
+          if (impInv > 0 && sched.cogs && sched.cogs > 0) {
+            const annCogs = sched.cogs * sched.annualizationFactor;
+            if (c.accountKey === "DIST_DIO_PROOF" && [365, 360].some((d) => Math.abs((c.actualValue as number) - (impInv / annCogs) * d) <= 1.5)) return true;
+            if (c.accountKey === "DIST_INVENTORY_TURNOVER_PROOF" && Math.abs(c.actualValue - annCogs / impInv) <= Math.max(0.1, Math.abs(c.actualValue) * 0.03)) return true;
+          }
+        }
+        if (sched.netWorkingCapital !== undefined && sched.inventory !== undefined && sched.accountsPayable !== undefined) {
+          const impAr = sched.netWorkingCapital - sched.inventory + sched.accountsPayable;
+          if (impAr > 0 && sched.netSales && sched.netSales > 0 && c.accountKey === "DIST_DSO_PROOF") {
+            const annS = sched.netSales * sched.annualizationFactor;
+            if ([365, 360].some((d) => Math.abs((c.actualValue as number) - (impAr / annS) * d) <= 1.5)) return true;
+          }
+        }
+        if (sched.netWorkingCapital !== undefined && sched.accountsReceivable !== undefined && sched.inventory !== undefined) {
+          const impAp = sched.accountsReceivable + sched.inventory - sched.netWorkingCapital;
+          if (impAp > 0 && sched.cogs && sched.cogs > 0 && c.accountKey === "DIST_DPO_PROOF") {
+            const annCogs = sched.cogs * sched.annualizationFactor;
+            if ([365, 360].some((d) => Math.abs((c.actualValue as number) - (impAp / annCogs) * d) <= 1.5)) return true;
+          }
+        }
+      }
+      // DIO <-> Inventory Turnover shared Inventory/COGS cascade when NWC isn't present
+      if (c.accountKey === "DIST_INVENTORY_TURNOVER_PROOF" && dioFail && typeof dioFail.actualValue === "number" && dioFail.actualValue > 0 && typeof c.actualValue === "number") {
+        if ([365, 360].some((d) => Math.abs((c.actualValue as number) - d / dioFail.actualValue!) <= Math.max(0.12, Math.abs(c.actualValue as number) * 0.03))) return true;
+      }
+      if (c.accountKey === "DIST_DIO_PROOF" && invTurnFail && typeof invTurnFail.actualValue === "number" && invTurnFail.actualValue > 0 && typeof c.actualValue === "number") {
+        if (!nwcFail && !gpFail && [365, 360].some((d) => Math.abs((c.actualValue as number) - d / invTurnFail.actualValue!) <= 1.5)) {
+          // Only demote DIO if InvTurn is already the primary (avoid symmetric mutual demotion by picking DIO as primary when both fail!)
+          return false;
+        }
+      }
+
+      // Gross Profit typo -> Gross Margin & EBIT Bridge
+      if (gpFail && typeof gpFail.expectedValue === "number" && typeof c.actualValue === "number") {
+        if (c.accountKey === "DIST_GROSS_MARGIN_PROOF" && sched.netSales && sched.netSales > 0) {
+          if (Math.abs(c.actualValue - (gpFail.expectedValue / sched.netSales) * 100) <= 0.35) return true;
+        }
+        if (c.accountKey === "DIST_EBIT_BRIDGE_PROOF" && sched.opex !== undefined) {
+          if (Math.abs(c.actualValue - (gpFail.expectedValue - sched.opex)) <= Math.max(1, Math.abs(c.actualValue) * 0.015)) return true;
+        }
+      }
+      // EBIT typo -> EBITDA Bridge & ROIC
+      if (ebitFail && typeof ebitFail.expectedValue === "number" && typeof c.actualValue === "number") {
+        if (c.accountKey === "DIST_EBITDA_BRIDGE_PROOF" && sched.da !== undefined) {
+          if (Math.abs(c.actualValue - (ebitFail.expectedValue + sched.da + (sched.ebitdaAdjustments ?? 0))) <= Math.max(1, Math.abs(c.actualValue) * 0.015)) return true;
+        }
+        if (c.accountKey === "DIST_ROIC_PROOF" && sched.nopat === undefined && sched.investedCapital && sched.investedCapital > 0) {
+          if (Math.abs(c.actualValue - ((ebitFail.expectedValue * sched.annualizationFactor) / sched.investedCapital) * 100) <= 0.35) return true;
+        }
+      }
+      // EBITDA typo -> EBITDA Margin, FCF Conversion (with OCF-CapEx fallback) & Net Leverage (with TotalDebt-Cash fallback)
+      if (ebitdaFail && typeof ebitdaFail.expectedValue === "number" && ebitdaFail.expectedValue > 0 && typeof c.actualValue === "number") {
+        if (c.accountKey === "DIST_EBITDA_MARGIN_PROOF" && sched.netSales && sched.netSales > 0) {
+          if (Math.abs(c.actualValue - (ebitdaFail.expectedValue / sched.netSales) * 100) <= 0.35) return true;
+        }
+        if (c.accountKey === "DIST_FCF_CONVERSION_PROOF" && effFcf !== undefined) {
+          if (Math.abs(c.actualValue - (effFcf / ebitdaFail.expectedValue) * 100) <= 0.5) return true;
+        }
+        if (c.accountKey === "DIST_NET_LEVERAGE_PROOF" && effNd !== undefined) {
+          if (Math.abs(c.actualValue - effNd / (ebitdaFail.expectedValue * sched.annualizationFactor)) <= Math.max(0.1, Math.abs(c.actualValue) * 0.03)) return true;
+        }
+      }
+      // NWC typo -> NWC % of Sales; FCF typo -> FCF Conversion; Net Debt typo -> Net Leverage
+      if (c.accountKey === "DIST_NWC_PCT_SALES_PROOF" && nwcFail && typeof nwcFail.expectedValue === "number" && sched.netSales && sched.netSales > 0 && typeof c.actualValue === "number") {
+        if (Math.abs(c.actualValue - (nwcFail.expectedValue / (sched.netSales * sched.annualizationFactor)) * 100) <= 0.35) return true;
+      }
+      if (c.accountKey === "DIST_FCF_CONVERSION_PROOF" && fcfFail && typeof fcfFail.expectedValue === "number" && sched.adjEbitda && sched.adjEbitda > 0 && typeof c.actualValue === "number") {
+        if (Math.abs(c.actualValue - (fcfFail.expectedValue / sched.adjEbitda) * 100) <= 0.5) return true;
+      }
+      if (c.accountKey === "DIST_NET_LEVERAGE_PROOF" && ndFail && typeof ndFail.expectedValue === "number" && sched.adjEbitda && sched.adjEbitda > 0 && typeof c.actualValue === "number") {
+        if (Math.abs(c.actualValue - ndFail.expectedValue / (sched.adjEbitda * sched.annualizationFactor)) <= Math.max(0.1, Math.abs(c.actualValue) * 0.03)) return true;
+      }
+      // Branch Rollforward typo -> Sales per Branch
+      if (c.accountKey === "DIST_SALES_PER_BRANCH_PROOF" && brRfFail && typeof brRfFail.expectedValue === "number" && brRfFail.expectedValue > 0 && sched.netSales && typeof c.actualValue === "number") {
+        const annS = sched.netSales * sched.annualizationFactor;
+        const avgBr = sched.begBranches !== undefined ? (sched.begBranches + brRfFail.expectedValue) / 2 : brRfFail.expectedValue;
+        if ([annS / brRfFail.expectedValue, annS / avgBr].some((cand) => Math.abs((c.actualValue as number) - cand) <= Math.max(1, Math.abs(cand) * 0.02))) return true;
+      }
+      // DSO / DIO / DPO typo -> CCC
+      if (c.accountKey === "DIST_CCC_PROOF" && (dsoFail || dioFail || dpoFail) && typeof c.actualValue === "number") {
+        const dsoE = typeof dsoFail?.expectedValue === "number" ? dsoFail.expectedValue : sched.dsoDays;
+        const dioE = typeof dioFail?.expectedValue === "number" ? dioFail.expectedValue : sched.dioDays;
+        const dpoE = typeof dpoFail?.expectedValue === "number" ? dpoFail.expectedValue : sched.dpoDays;
+        if (dsoE !== undefined && dioE !== undefined && dpoE !== undefined && Math.abs(c.actualValue - (dsoE + dioE - dpoE)) <= 1.5) return true;
+      }
+      return false;
+    };
+    const distinctDistFails = distFails.filter((c) => !isCascadingDistDerived(c));
+    const distScore = Math.max(0, Math.round(100 - distinctDistFails.length * 25 - distributionAudit.warningCount * 8));
+    const distTags: string[] = [];
+    if (distributionAudit.metrics.latestGrossMarginPct !== undefined) distTags.push(`GM ${distributionAudit.metrics.latestGrossMarginPct.toFixed(1)}%`);
+    if (distributionAudit.metrics.latestAdjEbitdaMarginPct !== undefined) distTags.push(`EBITDA ${distributionAudit.metrics.latestAdjEbitdaMarginPct.toFixed(1)}%`);
+    if (distributionAudit.metrics.latestCccDays !== undefined) distTags.push(`CCC ${distributionAudit.metrics.latestCccDays.toFixed(0)}d`);
+    if (distributionAudit.metrics.latestAverageDailySales !== undefined) {
+      // RT96-13: Full B/M/K scaling for ADS headline tag!
+      distTags.push(`ADS ${formatDistributionMoney(distributionAudit.metrics.latestAverageDailySales, distributionAudit.metrics.currency)}/d`);
+    }
+    pillars.push({
+      id: "SPECIALTY_DISTRIBUTION_WHOLESALE",
+      name: "Specialty & Wholesale Distribution",
+      status: distributionAudit.overallStatus,
+      score: distScore,
+      weight: 1,
+      passCount: distributionAudit.passCount,
+      warningCount: distributionAudit.warningCount,
+      failCount: distributionAudit.failCount,
+      headline: `${distributionAudit.metrics.subsectorLabel} (${distributionAudit.metrics.periodCount} periods${distTags.length > 0 ? ` · ${distTags.join(" · ")}` : ""}): ${distributionAudit.passCount} Pass · ${distributionAudit.warningCount} Warn · ${distributionAudit.failCount} Fail`,
+    });
+    for (const c of distributionAudit.checks) {
+      if (c.status === "FAIL") {
+        const isDerived = isCascadingDistDerived(c);
+        pushFlag("SPECIALTY_DISTRIBUTION_WHOLESALE", "Specialty & Wholesale Distribution", isDerived ? "HIGH" : "CRITICAL", "RED", c.title, c.detail, c.refs);
+      } else if (c.status === "WARNING") {
+        pushFlag("SPECIALTY_DISTRIBUTION_WHOLESALE", "Specialty & Wholesale Distribution", "MEDIUM", "AMBER", c.title, c.detail, c.refs);
+      }
+    }
+  } else {
+    pillars.push({
+      id: "SPECIALTY_DISTRIBUTION_WHOLESALE",
+      name: "Specialty & Wholesale Distribution",
+      status: "NOT_APPLICABLE",
+      score: null,
+      weight: 1,
+      passCount: 0,
+      warningCount: 0,
+      failCount: 0,
+      headline: "No Industrial, Building Products, HVAC, Electronics or Foodservice Wholesale Distribution (Average Daily Sales, Selling Days, Branch Rollforward, CCC/DSO/DIO/DPO or Private Label Mix) schedule detected.",
+    });
+  }
+
+  // ── Pillar 78: Multi-Currency ASC 830 FX & Constant-Currency Audit (Weight 1 — 16×2% + 68×1% = 100%) ──
   const fxMat =
     safeMateriality !== undefined
       ? safeMateriality
@@ -9989,6 +10226,7 @@ export function runExecutiveDiligenceSuite(
     insuranceBrokerAudit,
     transportInfraAudit,
     miningMetalsAudit,
+    distributionAudit,
     fx,
     saas,
     capTable,
@@ -10029,7 +10267,7 @@ export function buildDealRoomMemoMarkdown(
   lines.push(``);
 
   lines.push(
-    `## 83-Pillar Diligence Scorecard`,
+    `## 84-Pillar Diligence Scorecard`,
     ``,
     `| Pillar | Status | Score | Weight | Pass | Warn | Fail | Summary |`,
     `| --- | :---: | ---: | ---: | ---: | ---: | ---: | --- |`,
