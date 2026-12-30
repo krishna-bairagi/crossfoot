@@ -190,6 +190,10 @@ import {
   formatIndGasMoney,
   formatIndGasSubsectorLabel,
   renderIndustrialGasesAuditMarkdown,
+  formatTicMoney,
+  formatTicSubsectorLabel,
+  renderTicInspectionLabsAuditMarkdown,
+  runTicInspectionLabsAudit,
   formatChemUnitMoney,
   buildSaasAuditMemoMarkdown,
   buildSignOffLedgerCsv,
@@ -405,6 +409,7 @@ import {
   type HomeImpAuditReport,
   type AeroMroAuditReport,
   type IndGasAuditReport,
+  type TicAuditReport,
   type ReviewerSignOff,
   type RoundingMode,
   type SaasCohortAuditReport,
@@ -510,6 +515,7 @@ import {
   exportHomeImprovementHardlinesAuditXlsx,
   exportAerospaceMroAuditXlsx,
   exportIndustrialGasesAuditXlsx,
+  exportTicInspectionLabsAuditXlsx,
   exportSaasCohortAuditXlsx,
   exportSensitivityXlsx,
   exportSurgicalAuditedXlsx,
@@ -704,6 +710,7 @@ interface StudioState {
   homeImpReport: HomeImpAuditReport | null;
   aeroMroReport: AeroMroAuditReport | null;
   indGasReport: IndGasAuditReport | null;
+  ticReport: TicAuditReport | null;
   dealRoomReport: DealRoomDiligenceReport | null;
   activeExcelRiskKind: string | null;
   excelRiskCursor: number;
@@ -841,6 +848,7 @@ const state: StudioState = {
   homeImpReport: null,
   aeroMroReport: null,
   indGasReport: null,
+  ticReport: null,
   dealRoomReport: null,
   activeExcelRiskKind: null,
   excelRiskCursor: 0,
@@ -2426,6 +2434,12 @@ function recomputeReportAndRender(): void {
     recomputeAndRenderIndGasPanel();
   } else {
     state.indGasReport = null;
+  }
+  const ticPanel = document.getElementById("tic-panel");
+  if (ticPanel && !ticPanel.classList.contains("hidden")) {
+    recomputeAndRenderTicPanel();
+  } else {
+    state.ticReport = null;
   }
   const drPanel = document.getElementById("dealroom-panel");
   if (drPanel && !drPanel.classList.contains("hidden")) {
@@ -5245,6 +5259,7 @@ function wireEvents(): void {
   wireHomeImpPanelEvents();
   wireAeroMroPanelEvents();
   wireIndGasPanelEvents();
+  wireTicPanelEvents();
   wireDealRoomPanelEvents();
   wireManualSnipDrag();
 }
@@ -5344,6 +5359,7 @@ function resetSensitivityAndRiskUi(): void {
   state.homeImpReport = null;
   state.aeroMroReport = null;
   state.indGasReport = null;
+  state.ticReport = null;
   state.dealRoomReport = null;
   lastSensWorkbookFileName = "";
   const sensPanel = document.getElementById("sensitivity-panel");
@@ -6572,6 +6588,26 @@ function resetSensitivityAndRiskUi(): void {
   if (indGasGrid) clearChildren(indGasGrid);
   const indGasTbody = document.getElementById("indgas-checks-tbody");
   if (indGasTbody) clearChildren(indGasTbody);
+  document.getElementById("tic-panel")?.classList.add("hidden");
+  document.getElementById("open-tic-btn")?.setAttribute("aria-expanded", "false");
+  const ticSummary = document.getElementById("tic-summary");
+  if (ticSummary) ticSummary.textContent = "";
+  const ticExpBtn = document.getElementById("tic-export-xlsx-btn") as HTMLButtonElement | null;
+  if (ticExpBtn) ticExpBtn.disabled = true;
+  const ticCopyBtn = document.getElementById("tic-copy-md-btn") as HTMLButtonElement | null;
+  ticCopyGen++;
+  if (ticCopyTimer) {
+    clearTimeout(ticCopyTimer);
+    ticCopyTimer = null;
+  }
+  if (ticCopyBtn) {
+    ticCopyBtn.disabled = true;
+    ticCopyBtn.textContent = "Copy TIC Memo";
+  }
+  const ticGrid = document.getElementById("tic-summary-grid");
+  if (ticGrid) clearChildren(ticGrid);
+  const ticTbody = document.getElementById("tic-checks-tbody");
+  if (ticTbody) clearChildren(ticTbody);
   const autoGrid = document.getElementById("auto-summary-grid");
   if (autoGrid) clearChildren(autoGrid);
   const autoTbody = document.getElementById("auto-checks-tbody");
@@ -8417,75 +8453,80 @@ function recomputeAndRenderDealRoomPanel(): void {
               ? "sev-pill sev-pill-GREEN"
               : "sev-pill";
       const card = el("div", cardCls);
-      if (p.id === "INFO_SERVICES_RATINGS" || p.id === "EXCHANGES_MARKET_INFRA" || p.id === "MEDTECH_DEVICES_DIAG" || p.id === "EPC_CONSTRUCTION_AGGREGATES" || p.id === "INSURANCE_BROKERS_MGA" || p.id === "AIRPORTS_TOLLROADS_INFRA" || p.id === "MINING_METALS_ROYALTIES" || p.id === "SPECIALTY_DISTRIBUTION_WHOLESALE" || p.id === "LIFE_ANNUITY_REINSURANCE" || p.id === "TIMBER_FORESTRY_REITS" || p.id === "OILFIELD_SERVICES_DRILLING" || p.id === "SELF_STORAGE_COLD_REITS" || p.id === "HOME_IMPROVEMENT_HARDLINES" || p.id === "AEROSPACE_MRO_ENGINES" || p.id === "SPECIALTY_CHEMICALS_GASES") {
+      if (p.id === "INFO_SERVICES_RATINGS" || p.id === "EXCHANGES_MARKET_INFRA" || p.id === "MEDTECH_DEVICES_DIAG" || p.id === "EPC_CONSTRUCTION_AGGREGATES" || p.id === "INSURANCE_BROKERS_MGA" || p.id === "AIRPORTS_TOLLROADS_INFRA" || p.id === "MINING_METALS_ROYALTIES" || p.id === "SPECIALTY_DISTRIBUTION_WHOLESALE" || p.id === "LIFE_ANNUITY_REINSURANCE" || p.id === "TIMBER_FORESTRY_REITS" || p.id === "OILFIELD_SERVICES_DRILLING" || p.id === "SELF_STORAGE_COLD_REITS" || p.id === "HOME_IMPROVEMENT_HARDLINES" || p.id === "AEROSPACE_MRO_ENGINES" || p.id === "SPECIALTY_CHEMICALS_GASES" || p.id === "TIC_INSPECTION_LABS") {
         card.setAttribute("role", "button");
         card.setAttribute("tabindex", "0");
         const openPillarPanel = () => {
           const panelId =
-            p.id === "SPECIALTY_CHEMICALS_GASES"
-              ? "indgas-panel"
-              : p.id === "AEROSPACE_MRO_ENGINES"
-                ? "aeromro-panel"
-                : p.id === "HOME_IMPROVEMENT_HARDLINES"
-                  ? "homeimp-panel"
-                  : p.id === "SELF_STORAGE_COLD_REITS"
-                    ? "storage-panel"
-                    : p.id === "OILFIELD_SERVICES_DRILLING"
-                      ? "ofs-panel"
-                      : p.id === "TIMBER_FORESTRY_REITS"
-                        ? "timber-panel"
-                        : p.id === "LIFE_ANNUITY_REINSURANCE"
-                          ? "life-panel"
-                          : p.id === "SPECIALTY_DISTRIBUTION_WHOLESALE"
-                            ? "dist-panel"
-                            : p.id === "MINING_METALS_ROYALTIES"
-                              ? "mining-panel"
-                              : p.id === "AIRPORTS_TOLLROADS_INFRA"
-                                ? "infra-panel"
-                                : p.id === "INSURANCE_BROKERS_MGA"
-                                  ? "broker-panel"
-                                  : p.id === "EPC_CONSTRUCTION_AGGREGATES"
-                                    ? "epc-panel"
-                                    : p.id === "MEDTECH_DEVICES_DIAG"
-                                      ? "medtech-panel"
-                                      : p.id === "EXCHANGES_MARKET_INFRA"
-                                        ? "exchanges-panel"
-                                        : "infoservices-panel";
+            p.id === "TIC_INSPECTION_LABS"
+              ? "tic-panel"
+              : p.id === "SPECIALTY_CHEMICALS_GASES"
+                ? "indgas-panel"
+                : p.id === "AEROSPACE_MRO_ENGINES"
+                  ? "aeromro-panel"
+                  : p.id === "HOME_IMPROVEMENT_HARDLINES"
+                    ? "homeimp-panel"
+                    : p.id === "SELF_STORAGE_COLD_REITS"
+                      ? "storage-panel"
+                      : p.id === "OILFIELD_SERVICES_DRILLING"
+                        ? "ofs-panel"
+                        : p.id === "TIMBER_FORESTRY_REITS"
+                          ? "timber-panel"
+                          : p.id === "LIFE_ANNUITY_REINSURANCE"
+                            ? "life-panel"
+                            : p.id === "SPECIALTY_DISTRIBUTION_WHOLESALE"
+                              ? "dist-panel"
+                              : p.id === "MINING_METALS_ROYALTIES"
+                                ? "mining-panel"
+                                : p.id === "AIRPORTS_TOLLROADS_INFRA"
+                                  ? "infra-panel"
+                                  : p.id === "INSURANCE_BROKERS_MGA"
+                                    ? "broker-panel"
+                                    : p.id === "EPC_CONSTRUCTION_AGGREGATES"
+                                      ? "epc-panel"
+                                      : p.id === "MEDTECH_DEVICES_DIAG"
+                                        ? "medtech-panel"
+                                        : p.id === "EXCHANGES_MARKET_INFRA"
+                                          ? "exchanges-panel"
+                                          : "infoservices-panel";
           const btnId =
-            p.id === "SPECIALTY_CHEMICALS_GASES"
-              ? "open-indgas-btn"
-              : p.id === "AEROSPACE_MRO_ENGINES"
-                ? "open-aeromro-btn"
-                : p.id === "HOME_IMPROVEMENT_HARDLINES"
-                  ? "open-homeimp-btn"
-                  : p.id === "SELF_STORAGE_COLD_REITS"
-                    ? "open-storage-btn"
-                    : p.id === "OILFIELD_SERVICES_DRILLING"
-                      ? "open-ofs-btn"
-                      : p.id === "TIMBER_FORESTRY_REITS"
-                        ? "open-timber-btn"
-                        : p.id === "LIFE_ANNUITY_REINSURANCE"
-                          ? "open-life-btn"
-                          : p.id === "SPECIALTY_DISTRIBUTION_WHOLESALE"
-                            ? "open-dist-btn"
-                            : p.id === "MINING_METALS_ROYALTIES"
-                              ? "open-mining-btn"
-                              : p.id === "AIRPORTS_TOLLROADS_INFRA"
-                                ? "open-infra-btn"
-                                : p.id === "INSURANCE_BROKERS_MGA"
-                                  ? "open-broker-btn"
-                                  : p.id === "EPC_CONSTRUCTION_AGGREGATES"
-                                    ? "open-epc-btn"
-                                    : p.id === "MEDTECH_DEVICES_DIAG"
-                                      ? "open-medtech-btn"
-                                      : p.id === "EXCHANGES_MARKET_INFRA"
-                                        ? "open-exchanges-btn"
-                                        : "open-infoservices-btn";
+            p.id === "TIC_INSPECTION_LABS"
+              ? "open-tic-btn"
+              : p.id === "SPECIALTY_CHEMICALS_GASES"
+                ? "open-indgas-btn"
+                : p.id === "AEROSPACE_MRO_ENGINES"
+                  ? "open-aeromro-btn"
+                  : p.id === "HOME_IMPROVEMENT_HARDLINES"
+                    ? "open-homeimp-btn"
+                    : p.id === "SELF_STORAGE_COLD_REITS"
+                      ? "open-storage-btn"
+                      : p.id === "OILFIELD_SERVICES_DRILLING"
+                        ? "open-ofs-btn"
+                        : p.id === "TIMBER_FORESTRY_REITS"
+                          ? "open-timber-btn"
+                          : p.id === "LIFE_ANNUITY_REINSURANCE"
+                            ? "open-life-btn"
+                            : p.id === "SPECIALTY_DISTRIBUTION_WHOLESALE"
+                              ? "open-dist-btn"
+                              : p.id === "MINING_METALS_ROYALTIES"
+                                ? "open-mining-btn"
+                                : p.id === "AIRPORTS_TOLLROADS_INFRA"
+                                  ? "open-infra-btn"
+                                  : p.id === "INSURANCE_BROKERS_MGA"
+                                    ? "open-broker-btn"
+                                    : p.id === "EPC_CONSTRUCTION_AGGREGATES"
+                                      ? "open-epc-btn"
+                                      : p.id === "MEDTECH_DEVICES_DIAG"
+                                        ? "open-medtech-btn"
+                                        : p.id === "EXCHANGES_MARKET_INFRA"
+                                          ? "open-exchanges-btn"
+                                          : "open-infoservices-btn";
           const panel = document.getElementById(panelId);
           if (panel) {
             panel.classList.remove("hidden");
             document.getElementById(btnId)?.setAttribute("aria-expanded", "true");
-            if (p.id === "SPECIALTY_CHEMICALS_GASES") recomputeAndRenderIndGasPanel();
+            if (p.id === "TIC_INSPECTION_LABS") recomputeAndRenderTicPanel();
+            else if (p.id === "SPECIALTY_CHEMICALS_GASES") recomputeAndRenderIndGasPanel();
             else if (p.id === "AEROSPACE_MRO_ENGINES") recomputeAndRenderAeroMroPanel();
             else if (p.id === "HOME_IMPROVEMENT_HARDLINES") recomputeAndRenderHomeImpPanel();
             else if (p.id === "SELF_STORAGE_COLD_REITS") recomputeAndRenderStoragePanel();
@@ -29044,6 +29085,217 @@ function wireIndGasPanelEvents(): void {
     } catch {
       if (gen === indGasCopyGen) {
         showErrorBanner("Clipboard write blocked by browser — download Ind. Gases .xlsx instead.");
+      }
+    }
+  });
+}
+
+// ── v11.4.0: Institutional Testing, Inspection, Certification & Environmental Labs (TIC) Audit Drawer (#92) ──
+let ticCopyTimer: ReturnType<typeof setTimeout> | null = null;
+let ticCopyGen = 0;
+
+function recomputeAndRenderTicPanel(): void {
+  const summaryEl = document.getElementById("tic-summary");
+  const gridEl = document.getElementById("tic-summary-grid");
+  const tbody = document.getElementById("tic-checks-tbody");
+  const exportBtn = document.getElementById("tic-export-xlsx-btn") as HTMLButtonElement | null;
+  const copyBtn = document.getElementById("tic-copy-md-btn") as HTMLButtonElement | null;
+  if (!summaryEl || !gridEl || !tbody) return;
+  clearChildren(gridEl);
+  clearChildren(tbody);
+  if (!state.xlsxModel && !state.pdfModel) {
+    state.ticReport = null;
+    summaryEl.textContent = "Load an .xlsx, .csv, or .pdf TIC / Environmental Labs filing to audit.";
+    if (exportBtn) exportBtn.disabled = true;
+    if (copyBtn) copyBtn.disabled = true;
+    return;
+  }
+  const report = runTicInspectionLabsAudit({
+    xlsxModel: state.xlsxModel ?? undefined,
+    pdfDoc: state.pdfModel ?? undefined,
+    sourceName: state.xlsxModel?.fileName || state.pdfModel?.fileName || "tic_schedule.xlsx",
+  });
+  state.ticReport = report;
+  const hasChecks = report.overallStatus !== "INCOMPLETE";
+  if (exportBtn) exportBtn.disabled = !hasChecks;
+  if (copyBtn) copyBtn.disabled = !hasChecks;
+  if (!hasChecks) {
+    summaryEl.textContent = "No TIC, Accredited Labs, Sample Throughput, Backlog or Adj. EBITA schedule detected in this workbook.";
+    return;
+  }
+
+  const m = report.metrics;
+  const tCcy = m.currency || "USD";
+  summaryEl.textContent = `${report.overallStatus} · ${formatTicSubsectorLabel(m.subsector)} (${m.periodCount}p · ${report.passCount} Pass · ${report.warningCount} Warn · ${report.failCount} Fail)`;
+
+  const fmtVal = (
+    v: number | undefined,
+    unit: TicAuditReport["checks"][number]["unit"],
+    ccy: string,
+  ): string => {
+    if (v === undefined || !Number.isFinite(v)) return "—";
+    if (unit === "PCT") return `${v.toFixed(2)}%`;
+    if (unit === "RATIO") return `${v.toFixed(2)}×`;
+    if (unit === "DAYS") return `${v.toFixed(1)}d`;
+    if (unit === "RATE") return formatTicMoney(v, ccy);
+    if (unit === "COUNT") return Number.isInteger(v) ? v.toLocaleString("en-US") : v.toLocaleString("en-US", { maximumFractionDigits: 2 });
+    return formatTicMoney(v, ccy);
+  };
+
+  const cardStatus = (list: TicAuditReport["checks"]): "PASS" | "WARNING" | "FAIL" =>
+    list.some((c) => c.status === "FAIL") ? "FAIL" : list.some((c) => c.status === "WARNING") ? "WARNING" : "PASS";
+
+  const addCard = (title: string, status: "PASS" | "WARNING" | "FAIL", lines: string[]) => {
+    const card = el("div", "covenant-card");
+    const head = el("div", "covenant-card-head");
+    head.appendChild(el("strong", "", title));
+    head.appendChild(
+      el(
+        "span",
+        `sev-badge ${status === "FAIL" ? "sev-red" : status === "WARNING" ? "sev-amber" : "sev-green"}`,
+        status === "FAIL" ? "FAIL" : status === "WARNING" ? "WATCH" : "PASS",
+      ),
+    );
+    card.appendChild(head);
+    for (const ln of lines) card.appendChild(el("div", "covenant-meta mono-sm", ln));
+    gridEl.appendChild(card);
+  };
+
+  // RT104-12: Route Revenue/Mix/Margin checks to Card 1 FIRST so "Testing & Lab Revenue/Mix" never leak into Card 2,
+  // while routing STAFF_COST, laboratory utilization, samples, labs, backlog & CapEx cleanly to Card 2!
+  const isRevMargins = (c: TicAuditReport["checks"][number]) =>
+    /REV_MIX|ORGANIC_BRIDGE|GROSS_MARGIN|EBITA_BRIDGE|EBITDA_BRIDGE|WATCH_ORGANIC|WATCH_EBITA/.test(c.kind) ||
+    ((c.kind === "TIC_EVAL_ERROR" || c.kind === "TIC_DOMAIN_PROOF") &&
+      /\b(?:revenue|mix|organic|gross|cost\s+of|ebit|ebita|ebitda)\b/i.test(c.title));
+  const isLabsBacklog = (c: TicAuditReport["checks"][number]) =>
+    !isRevMargins(c) &&
+    (/LAB_THROUGHPUT|STAFF_UTILIZATION|LAB_NETWORK|BACKLOG_ROLL|BACKLOG_CARRY|STAFF_COST|WATCH_LAB_UTIL|CAPEX_INTENSITY/.test(c.kind) ||
+      ((c.kind === "TIC_EVAL_ERROR" || c.kind === "TIC_DOMAIN_PROOF") &&
+        /\b(?:lab|labs|laborator(?:y|ies)|utilization|staff|personnel|samples?|hours|rate|backlog|bookings|intake|capex|capital\s+expenditures?)\b/i.test(
+          c.title,
+        )));
+
+  const revChecks = report.checks.filter(isRevMargins);
+  const labChecks = report.checks.filter(isLabsBacklog);
+  const capChecks = report.checks.filter((c) => !isRevMargins(c) && !isLabsBacklog(c));
+
+  if (revChecks.length > 0 || m.latestTotalRevenue !== undefined || m.latestAdjEbitaMarginPct !== undefined) {
+    addCard("TIC Mix, Organic Growth & EBITA", cardStatus(revChecks), [
+      `Revenue / Testing Mix / Organic: ${m.latestTotalRevenue !== undefined ? formatTicMoney(m.latestTotalRevenue, tCcy) : "—"} · ${m.latestTestingMixPct !== undefined ? `${m.latestTestingMixPct.toFixed(1)}%` : "—"} · ${m.latestOrganicGrowthPct !== undefined ? `${m.latestOrganicGrowthPct.toFixed(1)}%` : "—"}`,
+      `GM / EBITA / EBITDA (${formatTicSubsectorLabel(m.subsector)}): ${m.latestGrossMarginPct !== undefined ? `${m.latestGrossMarginPct.toFixed(1)}%` : "—"} · ${m.latestAdjEbitaMarginPct !== undefined ? `${m.latestAdjEbitaMarginPct.toFixed(1)}%` : "—"} · ${m.latestAdjEbitdaMarginPct !== undefined ? `${m.latestAdjEbitdaMarginPct.toFixed(1)}%` : "—"}`,
+    ]);
+  }
+  if (labChecks.length > 0 || m.latestEndLabs !== undefined || m.latestEndBacklog !== undefined) {
+    addCard("Accredited Labs, Throughput & Backlog", cardStatus(labChecks), [
+      `Labs / Backlog / Util: ${m.latestEndLabs !== undefined ? Math.round(m.latestEndLabs).toLocaleString("en-US") : "—"} · ${m.latestEndBacklog !== undefined ? formatTicMoney(m.latestEndBacklog, tCcy) : "—"} · ${m.latestLabUtilizationPct !== undefined ? `${m.latestLabUtilizationPct.toFixed(1)}%` : "—"}`,
+      `Staff Cost / CapEx Intensity: ${m.latestStaffCostRatioPct !== undefined ? `${m.latestStaffCostRatioPct.toFixed(1)}%` : "—"} · ${m.latestCapexIntensityPct !== undefined ? `${m.latestCapexIntensityPct.toFixed(1)}%` : "—"}`,
+    ]);
+  }
+  if (capChecks.length > 0 || m.latestFreeCashFlow !== undefined || m.latestRoicPct !== undefined || m.latestNetDebtToEbitda !== undefined) {
+    addCard("Cash Conversion, ROIC & Leverage", cardStatus(capChecks), [
+      `FCF / FCF Conv: ${m.latestFreeCashFlow !== undefined ? formatTicMoney(m.latestFreeCashFlow, tCcy) : "—"} · ${m.latestFcfConversionPct !== undefined ? `${m.latestFcfConversionPct.toFixed(1)}%` : "—"}`,
+      `ROIC / Net Leverage: ${m.latestRoicPct !== undefined ? `${m.latestRoicPct.toFixed(1)}%` : "—"} · ${m.latestNetDebtToEbitda !== undefined ? `${m.latestNetDebtToEbitda.toFixed(2)}×` : "—"}`,
+    ]);
+  }
+
+  for (const c of report.checks) {
+    const tr = document.createElement("tr");
+    tr.appendChild(el("td", "mono-sm", c.id));
+    const chkTd = document.createElement("td");
+    chkTd.appendChild(el("div", "", c.title));
+    chkTd.appendChild(el("div", "covenant-meta", c.detail));
+    tr.appendChild(chkTd);
+    const chkCcy = c.currency || tCcy;
+    tr.appendChild(el("td", "mono-sm", fmtVal(c.expectedValue, c.unit, chkCcy)));
+    tr.appendChild(el("td", "mono-sm", fmtVal(c.actualValue, c.unit, chkCcy)));
+    const cellsTd = document.createElement("td");
+    if (c.refs.length === 0) {
+      cellsTd.textContent = "—";
+    } else {
+      for (const r of c.refs) {
+        const btn = el("button", "cell-jump-btn mono-sm", `${r.sheet}!${r.address}`);
+        btn.type = "button";
+        btn.addEventListener("click", () => jumpToWorkbookCell(r.sheet, r.address));
+        cellsTd.appendChild(btn);
+      }
+    }
+    tr.appendChild(cellsTd);
+    const stTd = document.createElement("td");
+    stTd.appendChild(
+      el(
+        "span",
+        `sev-badge ${c.status === "FAIL" ? "sev-red" : c.status === "WARNING" ? "sev-amber" : "sev-green"}`,
+        c.status === "FAIL" ? "FAIL" : c.status === "WARNING" ? "WATCH" : "PASS",
+      ),
+    );
+    tr.appendChild(stTd);
+    tbody.appendChild(tr);
+  }
+}
+
+function wireTicPanelEvents(): void {
+  const openBtn = document.getElementById("open-tic-btn");
+  const closeBtn = document.getElementById("close-tic-btn");
+  const panel = document.getElementById("tic-panel");
+  const exportXlsxBtn = document.getElementById("tic-export-xlsx-btn");
+  const copyMdBtn = document.getElementById("tic-copy-md-btn");
+  const closeTicPanel = () => {
+    panel?.classList.add("hidden");
+    openBtn?.setAttribute("aria-expanded", "false");
+    ticCopyGen++;
+    if (ticCopyTimer) {
+      clearTimeout(ticCopyTimer);
+      ticCopyTimer = null;
+    }
+    if (copyMdBtn) copyMdBtn.textContent = "Copy TIC Memo";
+  };
+  openBtn?.addEventListener("click", () => {
+    if (!panel) return;
+    if (!panel.classList.contains("hidden")) {
+      closeTicPanel();
+      return;
+    }
+    panel.classList.remove("hidden");
+    openBtn.setAttribute("aria-expanded", "true");
+    recomputeAndRenderTicPanel();
+    panel.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  });
+  closeBtn?.addEventListener("click", closeTicPanel);
+  exportXlsxBtn?.addEventListener("click", () => {
+    if (!state.ticReport) recomputeAndRenderTicPanel();
+    if (!state.ticReport || state.ticReport.overallStatus === "INCOMPLETE") return;
+    try {
+      const bytes = exportTicInspectionLabsAuditXlsx(state.ticReport, state.engagement);
+      const base = state.ticReport.sourceName.replace(/[^A-Za-z0-9._-]+/g, "_").slice(0, 48);
+      triggerDownload(
+        bytes,
+        `Crossfoot_TIC_${base}.xlsx`,
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      );
+    } catch (err) {
+      showErrorBanner(`TIC Audit .xlsx export failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  });
+  copyMdBtn?.addEventListener("click", async () => {
+    if (!state.ticReport) recomputeAndRenderTicPanel();
+    if (!state.ticReport || state.ticReport.overallStatus === "INCOMPLETE") return;
+    const gen = ++ticCopyGen;
+    const md = renderTicInspectionLabsAuditMarkdown(state.ticReport, state.engagement)
+      .replace(/\r\n?/g, "\n")
+      .replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, "?");
+    try {
+      await navigator.clipboard.writeText(md);
+      if (gen !== ticCopyGen || panel?.classList.contains("hidden")) return;
+      copyMdBtn.textContent = "Copied Memo ✓";
+      if (ticCopyTimer) clearTimeout(ticCopyTimer);
+      ticCopyTimer = setTimeout(() => {
+        if (gen !== ticCopyGen) return;
+        copyMdBtn.textContent = "Copy TIC Memo";
+        ticCopyTimer = null;
+      }, 2000);
+    } catch {
+      if (gen === ticCopyGen) {
+        showErrorBanner("Clipboard write blocked by browser — download TIC Audit .xlsx instead.");
       }
     }
   });

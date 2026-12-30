@@ -1,11 +1,11 @@
 /**
- * Crossfoot v11.3.0 — 91-Pillar Institutional M&A / QoE & Investment Committee (IC) Deal-Room Diligence Suite! (1,260 CANONICAL EXCEL FUNCTIONS!)
+ * Crossfoot v11.4.0 — 92-Pillar Institutional M&A / QoE & Investment Committee (IC) Deal-Room Diligence Suite! (1,270 CANONICAL EXCEL FUNCTIONS!)
  *
- * Orchestrates ALL 91 deterministic Crossfoot financial verification engines in a single zero-upload pass (weights sum = 100%: 9×2% + 82×1% = 100% EXACT!).
- *  1..9. Core GAAP/IFRS Accounting & Valuation Pillars (2% each × 9 = 18%)
- * 10..84. Institutional Accounting & Vertical Sector Pillars (1% each × 75 = 75%, incl. 36. DOT Form 41 / IATA Aviation through 83. Aerospace MRO & Jet Engines and 84. Industrial Gases, Specialty Coatings & Electronic Materials!)
- * 85..91. Cross-Cutting Financial & Forensic Pillars (1% each × 7 = 7%: ASC 830 FX, SaaS ARR/NDR, Cap Table/ASC 260, Working Capital KPIs, Debt Covenants, Benford Forensics, Multi-Period Variance Bridge)
- * (Total weights = 9×2% + 82×1% = 100% EXACT!)
+ * Orchestrates ALL 92 deterministic Crossfoot financial verification engines in a single zero-upload pass (weights sum = 100%: 8×2% + 84×1% = 100% EXACT!).
+ *  1..8. Core GAAP/IFRS Accounting & Valuation Pillars (2% each × 8 = 16%)
+ *  9..85. Institutional Accounting & Vertical Sector Pillars (1% each × 77 = 77%, incl. 36. DOT Form 41 / IATA Aviation through 84. Industrial Gases & Specialty Materials and 85. Testing, Inspection, Certification & Environmental Labs!)
+ * 86..92. Cross-Cutting Financial & Forensic Pillars (1% each × 7 = 7%: ASC 830 FX, SaaS ARR/NDR, Cap Table/ASC 260, Working Capital KPIs, Debt Covenants, Benford Forensics, Multi-Period Variance Bridge)
+ * (Total weights = 8×2% + 84×1% = 100% EXACT!)
  *
  * Produces:
  *  - Weighted Composite Institutional Diligence Score (`0..100`, Grade `A+..F`) scoring ONLY applicable pillars
@@ -116,6 +116,7 @@ import { runSelfStorageColdStorageReitAudit, formatStorageMoney, formatStorageCu
 import { runHomeImprovementHardlinesAudit, formatHomeImpMoney, formatHomeImpCurrencySymbol, type HomeImpAuditReport } from "./homeImprovementHardwareRetailAudit.ts";
 import { runAerospaceMroEnginesAudit, formatAeroMroMoney, type AeroMroAuditReport } from "./aerospaceMroEnginesAudit.ts";
 import { runIndustrialGasesSpecialtyMaterialsAudit, formatIndGasMoney, type IndGasAuditReport } from "./industrialGasesSpecialtyMaterialsAudit.ts";
+import { runTicInspectionLabsAudit, formatTicMoney, type TicAuditReport } from "./ticInspectionLabsAudit.ts";
 
 export type DiligencePillarId =
   | "EXCEL_AST"
@@ -202,6 +203,7 @@ export type DiligencePillarId =
   | "HOME_IMPROVEMENT_HARDLINES"
   | "AEROSPACE_MRO_ENGINES"
   | "SPECIALTY_CHEMICALS_GASES"
+  | "TIC_INSPECTION_LABS"
   | "FX_TRANSLATION"
   | "SAAS_COHORT"
   | "CAP_TABLE"
@@ -339,6 +341,7 @@ export interface DealRoomDiligenceReport {
   homeImpAudit?: HomeImpAuditReport;
   aeroMroAudit?: AeroMroAuditReport;
   indGasAudit?: IndGasAuditReport;
+  ticAudit?: TicAuditReport;
   fx?: FxTranslationAuditReport;
   saas?: SaasCohortAuditReport;
   capTable?: CapTableAuditReport;
@@ -957,7 +960,7 @@ export function runExecutiveDiligenceSuite(
     });
   }
 
-  // ── Pillar 9: ASC 718 / IFRS 2 Stock-Based Compensation, Black-Scholes & Vesting Audit (Weight 2) ──
+  // ── Pillar 9: ASC 718 / IFRS 2 Stock-Based Compensation, Black-Scholes & Vesting Audit (Weight 1 — rebalanced 2->1 for v11.4.0 92-pillar exact 100%) ──
   const sbcAudit = runSbcAudit(input, { materiality: safeMateriality });
   if (sbcAudit.overallStatus !== "INCOMPLETE") {
     for (const w of sbcAudit.warnings) addWarning(w);
@@ -967,7 +970,7 @@ export function runExecutiveDiligenceSuite(
       name: "ASC 718 / IFRS 2 SBC & Options",
       status: sbcAudit.overallStatus,
       score: sScore,
-      weight: 2,
+      weight: 1,
       passCount: sbcAudit.passCount,
       warningCount: sbcAudit.warningCount,
       failCount: sbcAudit.failCount,
@@ -999,7 +1002,7 @@ export function runExecutiveDiligenceSuite(
       name: "ASC 718 / IFRS 2 SBC & Options",
       status: "NOT_APPLICABLE",
       score: null,
-      weight: 2,
+      weight: 1,
       passCount: 0,
       warningCount: 0,
       failCount: 0,
@@ -11338,7 +11341,220 @@ export function runExecutiveDiligenceSuite(
     });
   }
 
-  // ── Pillar 85: Multi-Currency ASC 830 FX & Constant-Currency Audit (Weight 1 — 9×2% + 82×1% = 100%) ──
+  // ── Pillar 85: Institutional Testing, Inspection, Certification & Environmental Labs (TIC) Audit (Weight 1 — 92-PILLAR 8×2% + 84×1% = 100% EXACT!) ──
+  const ticAudit = runTicInspectionLabsAudit(
+    { xlsxModel: input.xlsxModel, pdfDoc: input.pdfModel, sourceName },
+    { materiality: safeMateriality },
+  );
+  if (ticAudit.overallStatus !== "INCOMPLETE") {
+    for (const w of ticAudit.warnings) addWarning(w);
+    const ticFails = ticAudit.checks.filter((c) => c.status === "FAIL");
+    const isCascadingTicDerived = (c: (typeof ticAudit.checks)[number]): boolean => {
+      if (c.status !== "FAIL") return false;
+      const samePerFails = ticFails.filter((o) => o !== c && o.sheetName === c.sheetName && o.period === c.period);
+      const sched = ticAudit.schedule.find((s) => s.sheetName === c.sheetName && s.period === c.period);
+      if (!sched) return false;
+      const tightMoneyRel = (v: number) => Math.max(safeMateriality ?? 0, Math.abs(v) * 0.002, 1.0);
+      const pctCascTol = 0.15;
+
+      const revFail = samePerFails.find((o) => o.kind === "TIC_REV_MIX_PROOF" && o.unit === "MONEY");
+      const gpFail = samePerFails.find((o) => o.kind === "TIC_GROSS_MARGIN_PROOF" && o.unit === "MONEY");
+      const ebitaFail = samePerFails.find((o) => o.kind === "TIC_EBITA_BRIDGE_PROOF" && o.unit === "MONEY");
+      const ebitdaFail = samePerFails.find((o) => o.kind === "TIC_EBITDA_BRIDGE_PROOF" && o.unit === "MONEY");
+      const capexFail = samePerFails.find((o) => o.kind === "TIC_CAPEX_INTENSITY_PROOF" && o.unit === "PCT");
+      const fcfFail = samePerFails.find((o) => o.kind === "TIC_FCF_CONV_PROOF" && o.unit === "MONEY");
+      const ndFail = samePerFails.find((o) => o.kind === "TIC_NET_DEBT_PROOF");
+
+      // Strict seriesKey + seqStep - 1 carryforward cascades
+      if (c.kind === "TIC_LAB_NETWORK_CARRYFORWARD_PROOF") {
+        const prevSched = ticAudit.schedule.find(
+          (s) => s.sheetName === c.sheetName && s.seriesKey === sched.seriesKey && s.seqStep === sched.seqStep - 1,
+        );
+        if (prevSched) {
+          const prevRf = ticFails.find(
+            (o) => o.sheetName === c.sheetName && o.period === prevSched.period && o.kind === "TIC_LAB_NETWORK_ROLLFORWARD_PROOF",
+          );
+          if (prevRf && typeof prevRf.expectedValue === "number" && typeof c.actualValue === "number") {
+            if (Math.abs(c.actualValue - prevRf.expectedValue) <= 0.5) return true;
+          }
+        }
+      }
+      if (c.kind === "TIC_BACKLOG_CARRYFORWARD_PROOF") {
+        const prevSched = ticAudit.schedule.find(
+          (s) => s.sheetName === c.sheetName && s.seriesKey === sched.seriesKey && s.seqStep === sched.seqStep - 1,
+        );
+        if (prevSched) {
+          const prevRf = ticFails.find(
+            (o) => o.sheetName === c.sheetName && o.period === prevSched.period && o.kind === "TIC_BACKLOG_ROLLFORWARD_PROOF",
+          );
+          if (prevRf && typeof prevRf.expectedValue === "number" && typeof c.actualValue === "number") {
+            if (Math.abs(c.actualValue - prevRf.expectedValue) <= tightMoneyRel(prevRf.expectedValue)) return true;
+          }
+        }
+      }
+
+      // Total Revenue typo -> Testing Mix %, Staff Cost %, GP, GM %, EBITA %, EBITDA %, CapEx Intensity %
+      if (revFail && typeof revFail.expectedValue === "number" && revFail.expectedValue > 0 && typeof c.actualValue === "number") {
+        if (c.kind === "TIC_REV_MIX_PROOF" && c.unit === "PCT" && sched.testingRevenue !== undefined) {
+          if (Math.abs(c.actualValue - (sched.testingRevenue / revFail.expectedValue) * 100) <= pctCascTol) return true;
+        }
+        const inferredTesting =
+          sched.totalRevenue !== undefined
+            ? sched.totalRevenue - (sched.inspectionRevenue ?? 0) - (sched.certificationRevenue ?? 0)
+            : undefined;
+        if (c.kind === "TIC_REV_MIX_PROOF" && c.unit === "PCT" && inferredTesting !== undefined && inferredTesting > 0 && sched.totalRevenue && sched.totalRevenue > 0) {
+          if (Math.abs(c.actualValue - (inferredTesting / sched.totalRevenue) * 100) <= pctCascTol) return true;
+        }
+        if (c.kind === "TIC_LAB_THROUGHPUT_PROOF" && inferredTesting !== undefined && inferredTesting > 0 && sched.samplesTested !== undefined && sched.revPerSample !== undefined) {
+          if (Math.abs(inferredTesting - sched.samplesTested * sched.revPerSample) <= tightMoneyRel(inferredTesting)) return true;
+        }
+        const inferredInspection =
+          sched.totalRevenue !== undefined
+            ? sched.totalRevenue - (sched.testingRevenue ?? 0) - (sched.certificationRevenue ?? 0)
+            : undefined;
+        if (c.kind === "TIC_STAFF_UTILIZATION_PROOF" && inferredInspection !== undefined && inferredInspection > 0 && sched.billableHours !== undefined && sched.avgBillingRate !== undefined) {
+          if (Math.abs(inferredInspection - sched.billableHours * sched.avgBillingRate) <= tightMoneyRel(inferredInspection)) return true;
+        }
+        if (c.kind === "TIC_BACKLOG_ROLLFORWARD_PROOF" && sched.backlogRevRecognized === undefined && sched.begBacklog !== undefined && sched.orderIntake !== undefined) {
+          const expEndBl = sched.begBacklog + sched.orderIntake - revFail.expectedValue + (sched.backlogFxAdj ?? 0);
+          if (Math.abs(c.actualValue - expEndBl) <= tightMoneyRel(expEndBl)) return true;
+        }
+        if (c.kind === "TIC_STAFF_COST_PROOF" && sched.staffCost !== undefined) {
+          if (Math.abs(c.actualValue - (Math.abs(sched.staffCost) / revFail.expectedValue) * 100) <= pctCascTol) return true;
+        }
+        if (c.kind === "TIC_GROSS_MARGIN_PROOF" && c.unit === "MONEY" && sched.costOfServices !== undefined) {
+          const expGp = revFail.expectedValue - Math.abs(sched.costOfServices);
+          if (Math.abs(c.actualValue - expGp) <= tightMoneyRel(expGp)) return true;
+        }
+        if (c.kind === "TIC_GROSS_MARGIN_PROOF" && c.unit === "PCT" && sched.grossProfit !== undefined) {
+          if (Math.abs(c.actualValue - (sched.grossProfit / revFail.expectedValue) * 100) <= pctCascTol) return true;
+        }
+        if (c.kind === "TIC_EBITA_BRIDGE_PROOF" && c.unit === "PCT" && sched.adjEbita !== undefined) {
+          if (Math.abs(c.actualValue - (sched.adjEbita / revFail.expectedValue) * 100) <= pctCascTol) return true;
+        }
+        if (c.kind === "TIC_EBITDA_BRIDGE_PROOF" && c.unit === "PCT" && sched.adjEbitda !== undefined) {
+          if (Math.abs(c.actualValue - (sched.adjEbitda / revFail.expectedValue) * 100) <= pctCascTol) return true;
+        }
+        if (c.kind === "TIC_CAPEX_INTENSITY_PROOF" && sched.capex !== undefined) {
+          if (Math.abs(c.actualValue - (Math.abs(sched.capex) / revFail.expectedValue) * 100) <= pctCascTol) return true;
+        }
+      }
+      // Gross Profit typo -> Gross Margin %
+      if (gpFail && typeof gpFail.expectedValue === "number" && typeof c.actualValue === "number") {
+        if (c.kind === "TIC_GROSS_MARGIN_PROOF" && c.unit === "PCT" && sched.totalRevenue && sched.totalRevenue > 0) {
+          if (Math.abs(c.actualValue - (gpFail.expectedValue / sched.totalRevenue) * 100) <= pctCascTol) return true;
+        }
+      }
+      // Adj EBITA typo -> EBITA Margin %, EBITDA Bridge, plus RT104-08 2-hop EBITDA Margin %, FCF Conv %, Net Leverage
+      if (ebitaFail && typeof ebitaFail.expectedValue === "number" && typeof c.actualValue === "number") {
+        if (c.kind === "TIC_EBITA_BRIDGE_PROOF" && c.unit === "PCT" && sched.totalRevenue && sched.totalRevenue > 0) {
+          if (Math.abs(c.actualValue - (ebitaFail.expectedValue / sched.totalRevenue) * 100) <= pctCascTol) return true;
+        }
+        const impliedDepr =
+          sched.depreciationRou !== undefined
+            ? Math.abs(sched.depreciationRou)
+            : sched.totalDa !== undefined
+              ? Math.max(0, Math.abs(sched.totalDa) - Math.abs(sched.acqIntangAmort ?? 0))
+              : undefined;
+        if (impliedDepr !== undefined) {
+          const impliedEbitda = ebitaFail.expectedValue + impliedDepr;
+          if (c.kind === "TIC_EBITDA_BRIDGE_PROOF" && c.unit === "MONEY") {
+            if (Math.abs(c.actualValue - impliedEbitda) <= tightMoneyRel(impliedEbitda)) return true;
+          }
+          if (c.kind === "TIC_EBITDA_BRIDGE_PROOF" && c.unit === "PCT" && sched.totalRevenue && sched.totalRevenue > 0) {
+            if (Math.abs(c.actualValue - (impliedEbitda / sched.totalRevenue) * 100) <= pctCascTol) return true;
+          }
+          if (c.kind === "TIC_FCF_CONV_PROOF" && c.unit === "PCT" && impliedEbitda > 0 && sched.freeCashFlow !== undefined) {
+            if (Math.abs(c.actualValue - (sched.freeCashFlow / impliedEbitda) * 100) <= pctCascTol) return true;
+          }
+          if (c.kind === "TIC_LEVERAGE_PROOF" && impliedEbitda > 0 && sched.netDebt !== undefined && sched.annualizationFactor > 0) {
+            if (Math.abs(c.actualValue - sched.netDebt / (impliedEbitda * sched.annualizationFactor)) <= 0.05) return true;
+          }
+        }
+        if (c.kind === "TIC_FCF_CONV_PROOF" && c.unit === "PCT" && ebitaFail.expectedValue > 0 && sched.freeCashFlow !== undefined) {
+          if (Math.abs(c.actualValue - (sched.freeCashFlow / ebitaFail.expectedValue) * 100) <= pctCascTol) return true;
+        }
+      }
+      // RT104-08: Single CapEx typo (caught by CapEx Intensity %) -> 1-hop FCF Cross-Foot & 2-hop FCF Conv %
+      if (capexFail && typeof capexFail.actualValue === "number" && sched.totalRevenue && sched.totalRevenue > 0 && sched.operatingCashFlow !== undefined && typeof c.actualValue === "number") {
+        const impliedCapex = (capexFail.actualValue / 100) * sched.totalRevenue;
+        const impliedFcf = sched.operatingCashFlow - Math.abs(impliedCapex) - Math.abs(sched.leasePrincipal ?? 0);
+        if (c.kind === "TIC_FCF_CONV_PROOF" && c.unit === "MONEY") {
+          if (Math.abs(c.actualValue - impliedFcf) <= tightMoneyRel(impliedFcf)) return true;
+        }
+        if (c.kind === "TIC_FCF_CONV_PROOF" && c.unit === "PCT") {
+          if (sched.adjEbita && sched.adjEbita > 0 && Math.abs(c.actualValue - (impliedFcf / sched.adjEbita) * 100) <= pctCascTol) return true;
+          if (sched.adjEbitda && sched.adjEbitda > 0 && Math.abs(c.actualValue - (impliedFcf / sched.adjEbitda) * 100) <= pctCascTol) return true;
+        }
+      }
+      // Adj EBITDA typo -> EBITDA Margin %, FCF Conversion %, Net Leverage
+      if (ebitdaFail && typeof ebitdaFail.expectedValue === "number" && ebitdaFail.expectedValue > 0 && typeof c.actualValue === "number") {
+        if (c.kind === "TIC_EBITDA_BRIDGE_PROOF" && c.unit === "PCT" && sched.totalRevenue && sched.totalRevenue > 0) {
+          if (Math.abs(c.actualValue - (ebitdaFail.expectedValue / sched.totalRevenue) * 100) <= pctCascTol) return true;
+        }
+        if (c.kind === "TIC_FCF_CONV_PROOF" && c.unit === "PCT" && sched.freeCashFlow !== undefined) {
+          if (Math.abs(c.actualValue - (sched.freeCashFlow / ebitdaFail.expectedValue) * 100) <= pctCascTol) return true;
+        }
+        if (c.kind === "TIC_LEVERAGE_PROOF" && sched.netDebt !== undefined && sched.annualizationFactor > 0) {
+          if (Math.abs(c.actualValue - sched.netDebt / (ebitdaFail.expectedValue * sched.annualizationFactor)) <= 0.05) return true;
+        }
+      }
+      // FCF typo -> FCF Conversion %
+      if (fcfFail && typeof fcfFail.expectedValue === "number" && typeof c.actualValue === "number") {
+        if (c.kind === "TIC_FCF_CONV_PROOF" && c.unit === "PCT") {
+          if (sched.adjEbita && sched.adjEbita > 0 && Math.abs(c.actualValue - (fcfFail.expectedValue / sched.adjEbita) * 100) <= pctCascTol) return true;
+          if (sched.adjEbitda && sched.adjEbitda > 0 && Math.abs(c.actualValue - (fcfFail.expectedValue / sched.adjEbitda) * 100) <= pctCascTol) return true;
+        }
+      }
+      // Net Debt typo -> Net Leverage
+      if (c.kind === "TIC_LEVERAGE_PROOF" && ndFail && typeof ndFail.expectedValue === "number" && sched.adjEbitda && sched.adjEbitda > 0 && sched.annualizationFactor > 0 && typeof c.actualValue === "number") {
+        if (Math.abs(c.actualValue - ndFail.expectedValue / (sched.adjEbitda * sched.annualizationFactor)) <= 0.05) return true;
+      }
+      return false;
+    };
+    const distinctTicFails = ticFails.filter((c) => !isCascadingTicDerived(c));
+    const ticScore = Math.max(0, Math.round(100 - distinctTicFails.length * 25 - ticAudit.warningCount * 8));
+    const ticTags: string[] = [];
+    const tCcy = ticAudit.metrics.currency;
+    if (ticAudit.metrics.latestTotalRevenue !== undefined) ticTags.push(`Rev ${formatTicMoney(ticAudit.metrics.latestTotalRevenue, tCcy)}`);
+    if (ticAudit.metrics.latestOrganicGrowthPct !== undefined) ticTags.push(`Org ${ticAudit.metrics.latestOrganicGrowthPct.toFixed(1)}%`);
+    if (ticAudit.metrics.latestEndLabs !== undefined) ticTags.push(`Labs ${Math.round(ticAudit.metrics.latestEndLabs).toLocaleString("en-US")}`);
+    if (ticAudit.metrics.latestAdjEbitaMarginPct !== undefined) ticTags.push(`EBITA ${ticAudit.metrics.latestAdjEbitaMarginPct.toFixed(1)}%`);
+    if (ticAudit.metrics.latestRoicPct !== undefined) ticTags.push(`ROIC ${ticAudit.metrics.latestRoicPct.toFixed(1)}%`);
+    pillars.push({
+      id: "TIC_INSPECTION_LABS",
+      name: "TIC & Environmental Labs",
+      status: ticAudit.overallStatus,
+      score: ticScore,
+      weight: 1,
+      passCount: ticAudit.passCount,
+      warningCount: ticAudit.warningCount,
+      failCount: ticAudit.failCount,
+      headline: `${ticAudit.metrics.subsectorLabel} (${ticAudit.metrics.periodCount} periods${ticTags.length > 0 ? ` · ${ticTags.join(" · ")}` : ""}): ${ticAudit.passCount} Pass · ${ticAudit.warningCount} Warn · ${ticAudit.failCount} Fail`,
+    });
+    for (const c of ticAudit.checks) {
+      if (c.status === "FAIL") {
+        const isDerived = isCascadingTicDerived(c);
+        pushFlag("TIC_INSPECTION_LABS", "TIC & Environmental Labs", isDerived ? "HIGH" : "CRITICAL", "RED", c.title, c.detail, c.refs);
+      } else if (c.status === "WARNING") {
+        pushFlag("TIC_INSPECTION_LABS", "TIC & Environmental Labs", "MEDIUM", "AMBER", c.title, c.detail, c.refs);
+      }
+    }
+  } else {
+    pillars.push({
+      id: "TIC_INSPECTION_LABS",
+      name: "TIC & Environmental Labs",
+      status: "NOT_APPLICABLE",
+      score: null,
+      weight: 1,
+      passCount: 0,
+      warningCount: 0,
+      failCount: 0,
+      headline: "No Testing, Inspection, Certification (TIC), Accredited Laboratory Network, Sample Throughput or Adj. EBITA schedule detected.",
+    });
+  }
+
+  // ── Pillar 86: Multi-Currency ASC 830 FX & Constant-Currency Audit (Weight 1 — 8×2% + 84×1% = 100%) ──
   const fxMat =
     safeMateriality !== undefined
       ? safeMateriality
@@ -11803,6 +12019,7 @@ export function runExecutiveDiligenceSuite(
     homeImpAudit,
     aeroMroAudit,
     indGasAudit,
+    ticAudit,
     fx,
     saas,
     capTable,
@@ -11843,7 +12060,7 @@ export function buildDealRoomMemoMarkdown(
   lines.push(``);
 
   lines.push(
-    `## 91-Pillar Diligence Scorecard`,
+    `## 92-Pillar Diligence Scorecard`,
     ``,
     `| Pillar | Status | Score | Weight | Pass | Warn | Fail | Summary |`,
     `| --- | :---: | ---: | ---: | ---: | ---: | ---: | --- |`,

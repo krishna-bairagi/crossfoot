@@ -99,6 +99,8 @@ import {
   formatAeroMroSubsectorLabel,
   formatIndGasMoney,
   formatIndGasSubsectorLabel,
+  formatTicMoney,
+  formatTicSubsectorLabel,
   type BinderAuditReport,
   type CovenantComplianceReport,
   type CrossfootReport,
@@ -185,6 +187,7 @@ import {
   type HomeImpAuditReport,
   type AeroMroAuditReport,
   type IndGasAuditReport,
+  type TicAuditReport,
   type SaasCohortAuditReport,
   type EngagementMetadata,
   type ForensicAuditReport,
@@ -14353,5 +14356,209 @@ export function exportIndustrialGasesAuditXlsx(
   return buildCleanXlsxBytes([
     { name: "_Crossfoot_IndGas_Audit", rows: auditRows },
     { name: "_Crossfoot_IndGas_Sched", rows: schedRows },
+  ]);
+}
+
+/**
+ * Crossfoot v11.4.0:
+ * Export Institutional Testing, Inspection, Certification & Environmental Labs (TIC) Audit Workpaper
+ * (`_Crossfoot_TIC_Audit` with live `=COUNTA`/`=COUNTIF` + 58-col `_Crossfoot_TIC_Sched`).
+ */
+export function exportTicInspectionLabsAuditXlsx(
+  report: TicAuditReport,
+  meta?: EngagementMetadata,
+): Uint8Array {
+  const safeText = (s: string): string => {
+    const clean = String(s ?? "")
+      .replace(/[\r\n]+/g, " ")
+      .replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]/g, "?");
+    return /^[\s\x00-\x20]*[=+\-@]/.test(clean) ? `'${clean}` : clean;
+  };
+  const numCell = (v: number | undefined, ccy: string): SimpleCellInput | string =>
+    v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: ccy === "JPY" ? 8 : 5 } : "—";
+  const pctCell = (v: number | undefined): SimpleCellInput | string =>
+    v !== undefined && Number.isFinite(v) ? { value: v / 100, styleIdx: 4 } : "—";
+  const intCell = (v: number | undefined): SimpleCellInput | string =>
+    v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: Number.isInteger(v) ? 8 : 5 } : "—";
+  const decCell = (v: number | undefined): SimpleCellInput | string =>
+    v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: 5 } : "—";
+
+  const fmtCheckVal = (
+    v: number | undefined,
+    unit: TicAuditReport["checks"][number]["unit"],
+    ccy: string,
+  ): string => {
+    if (v === undefined || !Number.isFinite(v)) return "—";
+    if (unit === "PCT") return `${v.toFixed(2)}%`;
+    if (unit === "RATIO") return `${v.toFixed(2)}×`;
+    if (unit === "DAYS") return `${v.toFixed(1)}d`;
+    if (unit === "RATE") return formatTicMoney(v, ccy);
+    if (unit === "COUNT") return Number.isInteger(v) ? v.toLocaleString("en-US") : v.toLocaleString("en-US", { maximumFractionDigits: 2 });
+    return formatTicMoney(v, ccy);
+  };
+
+  const ccy = report.metrics.currency || "USD";
+  const latestSchedPeriod =
+    report.schedule.length > 0 ? [...report.schedule].sort((a, b) => a.seq - b.seq)[report.schedule.length - 1]?.period : undefined;
+  const metaRows: SimpleSheetInput["rows"] = [
+    ["Crossfoot Institutional Testing, Inspection, Certification & Environmental Labs (TIC) Audit Workpaper"],
+    ["Client / Target", safeText(meta?.clientName ?? "—")],
+    ["Sub-Sector", safeText(formatTicSubsectorLabel(report.metrics.subsector))],
+    ["Engagement Period", safeText(meta?.engagementPeriod ?? latestSchedPeriod ?? "—")],
+    ["Prepared By", safeText(meta?.preparedBy ?? "—")],
+    ["Reviewer", safeText(meta?.reviewer ?? "—")],
+    ["Source Workbook", safeText(report.sourceName)],
+    ["Engine Version", `Crossfoot v${CROSSFOOT_VERSION}`],
+    ["Overall Status", safeText(report.overallStatus)],
+    ["Total Checks", report.checks.length > 0 ? { formula: `=COUNTA(A16:A${15 + report.checks.length})`, cachedValue: report.checks.length, styleIdx: 8 } : 0],
+    ["PASS Checks", report.checks.length > 0 ? { formula: `=COUNTIF(G16:G${15 + report.checks.length},"PASS")`, cachedValue: report.passCount, styleIdx: 8 } : 0],
+    ["WARNING Watches", report.checks.length > 0 ? { formula: `=COUNTIF(G16:G${15 + report.checks.length},"WARNING")`, cachedValue: report.warningCount, styleIdx: 8 } : 0],
+    ["FAIL Breaks", report.checks.length > 0 ? { formula: `=COUNTIF(G16:G${15 + report.checks.length},"FAIL")`, cachedValue: report.failCount, styleIdx: 8 } : 0],
+    [],
+    ["ID", "Sheet", "Period", "Check", "Expected", "Actual", "Status", "Cells", "Detail"],
+  ];
+
+  const auditRows: SimpleSheetInput["rows"] = [
+    ...metaRows,
+    ...report.checks.map((c) => [
+      safeText(c.id),
+      safeText(c.sheetName),
+      safeText(c.period),
+      safeText(c.title),
+      safeText(fmtCheckVal(c.expectedValue, c.unit, c.currency || ccy)),
+      safeText(fmtCheckVal(c.actualValue, c.unit, c.currency || ccy)),
+      safeText(c.status),
+      safeText(c.refs.map((r) => `${r.sheet}!${r.address}`).join(", ") || "—"),
+      safeText(c.detail),
+    ]),
+    ...(report.warnings.length > 0 ? [[], ["Warnings"], ...report.warnings.map((w) => [safeText(w)])] : []),
+  ];
+
+  const schedRows: SimpleSheetInput["rows"] = [
+    [
+      "Sheet",
+      "Period",
+      "Currency",
+      "Sub-Sector",
+      "Ann Factor",
+      "YTD / Partial",
+      "Testing & Lab Revenue",
+      "Inspection Revenue",
+      "Certification Revenue",
+      "Total Revenue",
+      "Testing Mix %",
+      "Organic Growth %",
+      "M&A / Scope Growth %",
+      "FX Impact %",
+      "Reported Growth %",
+      "Samples Tested",
+      "Rev per Sample",
+      "Billable Hours",
+      "Avg Billing Rate",
+      "Lab Utilization %",
+      "Beg Labs",
+      "Labs Opened",
+      "Labs Closed",
+      "End Labs",
+      "Beg Backlog",
+      "Order Intake",
+      "Backlog Rev Rec",
+      "Backlog FX / Adj",
+      "End Backlog",
+      "Staff Cost",
+      "Staff Cost Ratio %",
+      "Cost of Services",
+      "Gross Profit",
+      "Gross Margin %",
+      "Operating Income",
+      "Acq. Intangibles Amort",
+      "EBITA Adjustments",
+      "Adj. EBITA",
+      "Adj. EBITA Margin %",
+      "Depr & RoU",
+      "Total D&A",
+      "Adj. EBITDA",
+      "Adj. EBITDA Margin %",
+      "CapEx",
+      "CapEx Intensity %",
+      "Lease Principal",
+      "CFO",
+      "Free Cash Flow",
+      "FCF Conversion %",
+      "DSO (Days)",
+      "NOPAT",
+      "Invested Capital",
+      "ROIC / ROCE %",
+      "Total Debt",
+      "Cash & Equivalents",
+      "Net Debt",
+      "Net Debt / EBITDA",
+      "Period Seq",
+    ],
+    ...report.schedule.map((s) => [
+      safeText(s.sheetName),
+      safeText(s.period),
+      safeText(s.currency),
+      safeText(s.subsector),
+      decCell(s.annualizationFactor),
+      s.isYtdOrPartial ? "Yes" : "No",
+      numCell(s.testingRevenue, s.currency),
+      numCell(s.inspectionRevenue, s.currency),
+      numCell(s.certificationRevenue, s.currency),
+      numCell(s.totalRevenue, s.currency),
+      pctCell(s.testingMixPct),
+      pctCell(s.organicGrowthPct),
+      pctCell(s.maScopeGrowthPct),
+      pctCell(s.fxImpactPct),
+      pctCell(s.reportedGrowthPct),
+      intCell(s.samplesTested),
+      decCell(s.revPerSample),
+      intCell(s.billableHours),
+      decCell(s.avgBillingRate),
+      pctCell(s.labUtilizationPct),
+      intCell(s.begLabs),
+      intCell(s.labsOpened),
+      intCell(s.labsClosed),
+      intCell(s.endLabs),
+      numCell(s.begBacklog, s.currency),
+      numCell(s.orderIntake, s.currency),
+      numCell(s.backlogRevRecognized, s.currency),
+      numCell(s.backlogFxAdj, s.currency),
+      numCell(s.endBacklog, s.currency),
+      numCell(s.staffCost, s.currency),
+      pctCell(s.staffCostRatioPct),
+      numCell(s.costOfServices, s.currency),
+      numCell(s.grossProfit, s.currency),
+      pctCell(s.grossMarginPct),
+      numCell(s.operatingIncome, s.currency),
+      numCell(s.acqIntangAmort, s.currency),
+      numCell(s.ebitaAdjustments, s.currency),
+      numCell(s.adjEbita, s.currency),
+      pctCell(s.adjEbitaMarginPct),
+      numCell(s.depreciationRou, s.currency),
+      numCell(s.totalDa, s.currency),
+      numCell(s.adjEbitda, s.currency),
+      pctCell(s.adjEbitdaMarginPct),
+      numCell(s.capex, s.currency),
+      pctCell(s.capexIntensityPct),
+      numCell(s.leasePrincipal, s.currency),
+      numCell(s.operatingCashFlow, s.currency),
+      numCell(s.freeCashFlow, s.currency),
+      pctCell(s.fcfConversionPct),
+      decCell(s.dsoDays),
+      numCell(s.nopat, s.currency),
+      numCell(s.investedCapital, s.currency),
+      pctCell(s.roicPct),
+      numCell(s.totalDebt, s.currency),
+      numCell(s.cashAndEquivalents, s.currency),
+      numCell(s.netDebt, s.currency),
+      decCell(s.netDebtToEbitda),
+      intCell(s.seq),
+    ]),
+  ];
+
+  return buildCleanXlsxBytes([
+    { name: "_Crossfoot_TIC_Audit", rows: auditRows },
+    { name: "_Crossfoot_TIC_Sched", rows: schedRows },
   ]);
 }

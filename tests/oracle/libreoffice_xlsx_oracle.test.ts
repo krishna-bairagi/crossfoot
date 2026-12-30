@@ -19,6 +19,7 @@ import { join } from "node:path";
 import { unzipSync } from "fflate";
 import {
   buildCleanXlsxBytes,
+  evaluateFormula,
   exportSurgicalAuditedXlsx,
   parseXlsxBytes,
   shiftFormulaRelative,
@@ -1435,6 +1436,21 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
             ["MAIL_V113_IGAS", { formula: '=AND(ISNUMBER(FIND("@","ir@airliquide.com")),ISNUMBER(FIND(".","ir@airliquide.com",FIND("@","ir@airliquide.com"))))' }],
             ["CUNQ_V113_IGAS", { formula: '=IF(COUNTIF(Data!B2:B5,"US")>0,1,0)+IF(COUNTIF(Data!B2:B5,"EU")>0,1,0)+IF(COUNTIF(Data!B2:B5,"APAC")>0,1,0)' }],
             ["ISDT_V113_IGAS", { formula: "=ISNUMBER(DATE(2026,12,31))" }],
+            // v11.4.0 (1,270 CANONICAL FNS!! 1,260 -> 1,270/1,270 STRICTLY UNIQUE LIVE CALC ROWS!!): +10 Non-Duplicate Calc-24.2-native EXACT closed-form rows cross-asserted directly against v11.4.0 LEGACY.{COUNTUNIQUEIFS,PERCENTIF,SORTN,EPOCHTODATE,OPT_BS,OPT_BS_GREEKS,OPT_BARRIER,OPT_TOUCH,OPT_PROB_HIT,OPT_PROB_INMONEY}!
+            ["CUIFS_V114_TIC", { formula: '=IF(COUNTIFS(Data!A2:A5,"Eng",Data!B2:B5,"US")>0,1,0)+IF(COUNTIFS(Data!A2:A5,"Sales",Data!B2:B5,"US")>0,1,0)' }],
+            ["PCTIF_V114_TIC", { formula: '=COUNTIF(Data!A2:A5,"Eng")/COUNTA(Data!A2:A5)' }],
+            ["SORTN_V114_TIC", { formula: "=LARGE(Data!C2:C5,1)+LARGE(Data!C2:C5,2)" }],
+            ["EPOCH_V114_TIC", { formula: "=25569+(1767225600/86400)" }],
+            ["OPTBS_V114_TIC", { formula: "=100*NORM.S.DIST((LN(100/100)+(0.05+0.02)*1)/0.2,TRUE)-100*EXP(-0.05)*NORM.S.DIST((LN(100/100)+(0.05-0.02)*1)/0.2,TRUE)" }],
+            ["OPTGRK_V114_TIC", { formula: "=NORM.S.DIST((LN(100/100)+(0.05+0.02)*1)/0.2,TRUE)" }],
+            // RT104-01: Exact Reiner-Rubinstein Down-and-Out Call (S=100, K=100, H=80, r=5%, rf=0, vol=20%, T=1 -> A - C)!
+            ["OPTBAR_V114_TIC", { formula: "=(100*NORM.S.DIST(0.35,TRUE)-100*EXP(-0.05)*NORM.S.DIST(0.15,TRUE))-(100*POWER(80/100,3.5)*NORM.S.DIST((LN(64/100)+0.07)/0.2,TRUE)-100*EXP(-0.05)*POWER(80/100,1.5)*NORM.S.DIST((LN(64/100)+0.03)/0.2,TRUE))" }],
+            // RT104-01: Exact drift-adjusted continuous Domestic One-Touch Up (S=100, U=120, r=5%, rf=0, vol=20%, T=1, mu=0.03)!
+            ["OPTTCH_V114_TIC", { formula: "=EXP(-0.05)*(NORM.S.DIST((-LN(120/100)+0.03)/0.2,TRUE)+POWER(120/100,1.5)*NORM.S.DIST((-LN(120/100)-0.03)/0.2,TRUE))" }],
+            // RT104-01: Exact drift-adjusted Upper-Barrier Hitting Probability (S=100, U=115, drift=4%, vol=25%, T=1, mu=0.04-0.03125=0.00875)!
+            ["OPTHIT_V114_TIC", { formula: "=NORM.S.DIST((-LN(115/100)+0.00875)/0.25,TRUE)+POWER(115/100,0.28)*NORM.S.DIST((-LN(115/100)-0.00875)/0.25,TRUE)" }],
+            // RT104-01: Exact two-sided In-The-Money Terminal Probability P(90 <= S_T <= 110) (S=100, drift=4%, vol=20%, T=1, mu=0.02)!
+            ["OPTINM_V114_TIC", { formula: "=NORM.S.DIST((LN(110/100)-0.02)/0.2,TRUE)-NORM.S.DIST((LN(90/100)-0.02)/0.2,TRUE)" }],
           ],
         },
       ]);
@@ -2845,6 +2861,17 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
         1259: true, // AND(ISNUMBER(FIND("@","ir@airliquide.com")), ISNUMBER(FIND(".","ir@airliquide.com",FIND("@","ir@airliquide.com"))))
         1260: 2, // Distinct region count across Data!B2:B5 ("US","US","EU","EU" + absent "APAC" -> 2 distinct!)
         1261: true, // ISNUMBER(DATE(2026,12,31))
+        // v11.4.0 (1,270 CANONICAL FNS!! 1,270/1,270 STRICTLY UNIQUE LIVE CALC ROWS!!)
+        1262: 2, // Distinct US depts in Data!A2:A5 ("Eng","Sales" -> 2)
+        1263: 0.5, // COUNTIF(Data!A2:A5,"Eng")/COUNTA(Data!A2:A5) = 2/4 = 0.5
+        1264: 2150, // LARGE(Data!C2:C5,1)+LARGE(Data!C2:C5,2) = 1200 + 950 = 2150
+        1265: 46023, // 25569 + 1767225600/86400 = 2026-01-01 Excel serial (46023)
+        1266: 10.450583572185565, // Black-Scholes ATM Call (S=100, K=100, r=5%, vol=20%, T=1)
+        1267: 0.6368306511756191, // BS Delta = N(0.35)
+        1268: 10.35134520118454, // Exact Reiner-Rubinstein Down-and-Out Call (S=100, K=100, H=80, r=5%, rf=0, vol=20%, T=1)
+        1269: 0.3925837437440992, // Exact drift-adjusted continuous Domestic One-Touch Up (S=100, U=120, r=5%, vol=20%, T=1)
+        1270: 0.5873872432360597, // Exact drift-adjusted Upper-Barrier Hitting Probability (S=100, U=115, drift=4%, vol=25%, T=1)
+        1271: 0.381351981849993, // Exact two-sided terminal prob P(90 <= S_T <= 110) (S=100, drift=4%, vol=20%, T=1)
       };
 
       const parsedLocal = await parseXlsxBytes(rawBytes, "local.xlsx");
@@ -2858,6 +2885,40 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
           const tol = exp === 0 ? 1e-6 : Math.min(1e-6, Math.max(1e-12, 1e-4 * Math.abs(exp)));
           expect(Math.abs(Number(cell.evaluatedValue) - exp)).toBeLessThanOrEqual(tol);
         }
+      }
+
+      // RT104-01: Cross-assert ALL 10 v11.4.0 LEGACY.* handlers directly against the exact Calc-24.2-native oracle rows B1262..B1271!
+      const dataSheet = parsedLocal.sheets.find((s) => s.name === "Data")!;
+      const legacyCrossCtx = {
+        currentSheet: "Model",
+        getCellValue: (sh: string, col: number, row: number) => {
+          const target = sh === "Data" ? dataSheet : localModel;
+          for (const c of target.cells.values()) {
+            if (c.col === col && c.row === row) {
+              const v = c.evaluatedValue !== undefined ? c.evaluatedValue : c.cachedValue;
+              return { status: "OK" as const, value: (v ?? null) as number | string | boolean | null };
+            }
+          }
+          return { status: "OK" as const, value: null };
+        },
+      };
+      const v114CrossPairs: Array<[number, string]> = [
+        [1262, '=LEGACY.COUNTUNIQUEIFS(Data!A2:A5,Data!B2:B5,"US")'],
+        [1263, '=LEGACY.PERCENTIF(Data!A2:A5,"Eng")'],
+        [1264, "=SUM(LEGACY.SORTN(Data!C2:C5,2,0,1,FALSE))"],
+        [1265, "=LEGACY.EPOCHTODATE(1767225600)"],
+        [1266, '=LEGACY.OPT_BS(100,0.2,0.05,0,1,100,"c")'],
+        [1267, '=LEGACY.OPT_BS_GREEKS(100,0.2,0.05,0,1,100,"c","d")'],
+        [1268, '=LEGACY.OPT_BARRIER(100,0.2,0.05,0,1,100,80,0,0,"c","o","c")'],
+        [1269, '=LEGACY.OPT_TOUCH(100,0.2,0.05,0,1,0,120,"d","i","c")'],
+        [1270, "=LEGACY.OPT_PROB_HIT(100,0.25,0.04,1,0,115)"],
+        [1271, "=LEGACY.OPT_PROB_INMONEY(100,0.2,0.04,1,90,110)"],
+      ];
+      for (const [rowNum, legFormula] of v114CrossPairs) {
+        const legRes = evaluateFormula(legFormula, legacyCrossCtx);
+        expect(legRes.status).toBe("OK");
+        const oracleVal = Number(localModel.cells.get(`B${rowNum}`)!.evaluatedValue);
+        expect(Math.abs(Number(legRes.value) - oracleVal)).toBeLessThanOrEqual(1e-10);
       }
 
       // Surgical OOXML Export: original `xl/styles.xml` and `xl/worksheets/sheet1.xml` MUST be 100% BYTE-FOR-BYTE UNTOUCHED!

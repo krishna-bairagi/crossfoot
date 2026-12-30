@@ -333,7 +333,8 @@
         <button id="open-homeimp-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="homeimp-panel" title="Audit Institutional Home Improvement, Building Materials Retail &amp; Omnichannel Hardlines (Pro/DIY Mix, Comp Txn×Ticket, Online Penetration, Sales/SqFt, Store/SqFt Rollforwards, Gross Margin, SG&amp;A, Inventory Turns/DIO/CCC, FCF, ROIC &amp; Net Leverage)">Home Imp &amp; Hardlines</button>
         <button id="open-aeromro-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="aeromro-panel" title="Audit Institutional Aerospace Tier-1 Aftermarket, Jet Engines, Avionics &amp; MRO (Aftermarket/OE Mix, Engine Flying Hours × Rate, Shop Visits × Rev/Visit, Book-to-Bill, Backlog &amp; Fleet Rollforwards, LTSA Contract Asset, R&amp;D Intensity, Aftermarket Margin, FCF Conversion, ROIC &amp; Net Leverage)">Aerospace &amp; MRO</button>
         <button id="open-indgas-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="indgas-panel" title="Audit Institutional Industrial Gases, Specialty Coatings, Adhesives &amp; Electronic Materials (On-Site/Merchant/Packaged Mix, Volume+Price+Pass-Through+FX Growth Bridge, Sale-of-Gas Backlog &amp; Plant Rollforwards, Energy Pass-Through, Gross Margin, EBIT/EBITDA, Growth vs Maint CapEx, FCF, ROC, Dividend Coverage &amp; Leverage)">Ind. Gases &amp; Materials</button>
-        <button id="open-dealroom-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="dealroom-panel" title="Run Unified 91-Pillar Institutional IC Deal-Room Diligence Suite &amp; Composite Score">IC Deal-Room Suite</button>
+        <button id="open-tic-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="tic-panel" title="Audit Institutional Testing, Inspection, Certification &amp; Environmental Labs (Testing/Inspection/Certification Mix, Organic+M&amp;A+FX Growth Bridge, Samples × Rev/Sample, Accredited Labs &amp; Backlog Rollforwards, Staff Cost Ratio, Adj. EBITA/EBITDA, FCF Conversion, ROIC &amp; Net Leverage)">TIC &amp; Env. Labs</button>
+        <button id="open-dealroom-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="dealroom-panel" title="Run Unified 92-Pillar Institutional IC Deal-Room Diligence Suite &amp; Composite Score">IC Deal-Room Suite</button>
         <button id="open-model-diff-btn" class="mini-btn" type="button" title="Compare Excel Model v1 vs v2 cell-by-cell & formula-by-formula">Excel v1 vs v2 Diff</button>
         <button id="rollover-btn" class="mini-btn hidden" type="button">Compare Prior Q3 (Rollover)</button>
         <select id="saved-recipes-select" class="mini-select hidden" title="Apply saved local Client Mapping Recipe">
@@ -3238,11 +3239,42 @@
       </div>
     </section>
 
-    <!-- v3.0.0 / v11.3.0: Unified 91-Pillar Institutional IC Deal-Room Diligence Suite Drawer -->
+    <!-- v11.4.0 (1,270 CANONICAL FUNCTIONS · 92-PILLAR DEAL-ROOM!): Interactive Testing, Inspection, Certification & Environmental Labs (TIC) Audit Drawer -->
+    <section id="tic-panel" class="panel tic-panel hidden" role="region" aria-label="Institutional Testing, Inspection, Certification and Environmental Labs Audit">
+      <div class="panel-head">
+        <div class="pane-controls">
+          <h2>TIC &amp; Environmental Labs Audit</h2>
+          <span id="tic-summary" class="mono-sm" aria-live="polite"></span>
+        </div>
+        <div class="pane-controls">
+          <button id="tic-export-xlsx-btn" class="mini-btn" type="button">TIC Audit .xlsx</button>
+          <button id="tic-copy-md-btn" class="mini-btn" type="button">Copy TIC Memo</button>
+          <button id="close-tic-btn" class="mini-btn" type="button">Close</button>
+        </div>
+      </div>
+      <div id="tic-summary-grid" class="covenants-grid"></div>
+      <div class="table-wrap">
+        <table class="audit-table">
+          <thead>
+            <tr>
+              <th>ID</th>
+              <th>TIC Mix / Organic Bridge / Lab Throughput / Backlog / Adj. EBITA &amp; ROIC Proof</th>
+              <th>Expected</th>
+              <th>Actual</th>
+              <th>Cells</th>
+              <th>Status</th>
+            </tr>
+          </thead>
+          <tbody id="tic-checks-tbody"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- v3.0.0 / v11.4.0: Unified 92-Pillar Institutional IC Deal-Room Diligence Suite Drawer -->
     <section id="dealroom-panel" class="panel dealroom-panel hidden">
       <div class="panel-head">
         <div class="pane-controls">
-          <h2>Institutional IC Deal-Room Diligence Suite (91 Pillars)</h2>
+          <h2>Institutional IC Deal-Room Diligence Suite (92 Pillars)</h2>
           <span id="dealroom-summary" class="mono-sm" aria-live="polite"></span>
         </div>
         <div class="pane-controls">
@@ -3513,7 +3545,7 @@
   </div>
 
   <footer class="footer">
-    <div><strong>Crossfoot v11.3.0</strong> &mdash; Automated mathematical tie-out (not a GAAP audit opinion or attestation). 100% client-side verification (<code>CSP connect-src 'none'</code>).</div>
+    <div><strong>Crossfoot v11.4.0</strong> &mdash; Automated mathematical tie-out (not a GAAP audit opinion or attestation). 100% client-side verification (<code>CSP connect-src 'none'</code>).</div>
   </footer>
 
   <script type="module" src="./main.js"></script>
