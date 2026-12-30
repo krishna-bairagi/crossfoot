@@ -318,7 +318,8 @@
         <button id="open-restaurant-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="restaurant-panel" title="Audit Restaurants, QSR, Franchise Systems &amp; Foodservice Chains (Unit Rollforward &amp; Carryforward, Franchised Mix, Systemwide Sales, AUV, Same-Store Sales Traffic/Ticket, Royalty Rate, Four-Wall Restaurant Margin, Prime Cost, G&amp;A % Systemwide, Adj. EBITDA, FCF &amp; Net Leverage)">QSR &amp; Restaurants</button>
         <button id="open-grocery-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="grocery-panel" title="Audit Grocery, Warehouse Clubs, Pharmacy Chains &amp; Convenience Retail (Store Rollforward/Carryforward, Retail Mix, Identical Sales Traffic/Basket, Membership ARPU &amp; Renewal, Fuel Gallons × CPG, Pharmacy Rev/Script, Gross Margin, SG&amp;A %, EBIT, Inventory Turns/DIO, FCF &amp; Net Leverage)">Grocery &amp; Pharmacy</button>
         <button id="open-autodealer-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="autodealer-panel" title="Audit Automotive Dealerships, Mobility Retailers &amp; Aftermarket Auto Parts Chains (Store Rollforward, New/Used Units × ASP, New/Used/Total GPU, F&amp;I PRU, Fixed Ops GM &amp; Absorption Rate, SG&amp;A % of Gross Profit, Floorplan Coverage, DIY/DIFM Mix, Inventory Turns/DIO, FCF &amp; Net Leverage)">Auto Dealers &amp; Parts</button>
-        <button id="open-dealroom-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="dealroom-panel" title="Run Unified 76-Pillar Institutional IC Deal-Room Diligence Suite &amp; Composite Score">IC Deal-Room Suite</button>
+        <button id="open-infoservices-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="infoservices-panel" title="Audit B2B Information Services, Credit Rating Agencies, Credit Bureaus &amp; Financial Index Providers (ASV/ACV Run-Rate Rollforward, Client Rollforward, Recurring vs Transactional Mix, Ratings Debt Issuance Volume × Yield bps, Index-Linked AUM × Fee bps, Retention, ARPC, Gross Margin, EBIT, Adj. EBITDA, FCF Conversion &amp; Net Leverage)">Info Services &amp; Ratings</button>
+        <button id="open-dealroom-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="dealroom-panel" title="Run Unified 77-Pillar Institutional IC Deal-Room Diligence Suite &amp; Composite Score">IC Deal-Room Suite</button>
         <button id="open-model-diff-btn" class="mini-btn" type="button" title="Compare Excel Model v1 vs v2 cell-by-cell & formula-by-formula">Excel v1 vs v2 Diff</button>
         <button id="rollover-btn" class="mini-btn hidden" type="button">Compare Prior Q3 (Rollover)</button>
         <select id="saved-recipes-select" class="mini-select hidden" title="Apply saved local Client Mapping Recipe">
@@ -2758,11 +2759,42 @@
       </div>
     </section>
 
-    <!-- v3.0.0 / v9.8.0: Unified 76-Pillar Institutional IC Deal-Room Diligence Suite Drawer -->
+    <!-- v9.9.0 (1,120 CANONICAL FUNCTIONS · 77-PILLAR DEAL-ROOM!): Interactive B2B Information Services, Credit Rating Agencies & Index Providers Audit Drawer -->
+    <section id="infoservices-panel" class="panel infoservices-panel hidden" role="region" aria-label="B2B Information Services, Credit Rating Agencies and Index Providers Audit">
+      <div class="panel-head">
+        <div class="pane-controls">
+          <h2>B2B Information Services, Credit Ratings &amp; Index Providers Audit</h2>
+          <span id="infoservices-summary" class="mono-sm" aria-live="polite"></span>
+        </div>
+        <div class="pane-controls">
+          <button id="infoservices-export-xlsx-btn" class="mini-btn" type="button">Info Services .xlsx</button>
+          <button id="infoservices-copy-md-btn" class="mini-btn" type="button">Copy Info Services Memo</button>
+          <button id="close-infoservices-btn" class="mini-btn" type="button">Close</button>
+        </div>
+      </div>
+      <div id="infoservices-summary-grid" class="covenants-grid"></div>
+      <div class="findings-table-wrap">
+        <table class="findings-table">
+          <thead>
+            <tr>
+              <th>ID</th>
+              <th>Check</th>
+              <th>Expected</th>
+              <th>Actual</th>
+              <th>Cells</th>
+              <th>Status</th>
+            </tr>
+          </thead>
+          <tbody id="infoservices-checks-tbody"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- v3.0.0 / v9.9.0: Unified 77-Pillar Institutional IC Deal-Room Diligence Suite Drawer -->
     <section id="dealroom-panel" class="panel dealroom-panel hidden">
       <div class="panel-head">
         <div class="pane-controls">
-          <h2>Institutional IC Deal-Room Diligence Suite (76 Pillars)</h2>
+          <h2>Institutional IC Deal-Room Diligence Suite (77 Pillars)</h2>
           <span id="dealroom-summary" class="mono-sm" aria-live="polite"></span>
         </div>
         <div class="pane-controls">
@@ -3033,7 +3065,7 @@
   </div>
 
   <footer class="footer">
-    <div><strong>Crossfoot v9.8.0</strong> &mdash; Automated mathematical tie-out (not a GAAP audit opinion or attestation). 100% client-side verification (<code>CSP connect-src 'none'</code>).</div>
+    <div><strong>Crossfoot v9.9.0</strong> &mdash; Automated mathematical tie-out (not a GAAP audit opinion or attestation). 100% client-side verification (<code>CSP connect-src 'none'</code>).</div>
   </footer>
 
   <script type="module" src="./main.js"></script>

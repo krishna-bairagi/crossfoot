@@ -65,6 +65,7 @@ import {
   formatQsrMoney,
   formatGrocMoney,
   formatAutoDlrMoney,
+  formatInfoSvcMoney,
   type BinderAuditReport,
   type CovenantComplianceReport,
   type CrossfootReport,
@@ -136,6 +137,7 @@ import {
   type QsrAuditReport,
   type GrocAuditReport,
   type AutoDlrAuditReport,
+  type InfoSvcAuditReport,
   type SaasCohortAuditReport,
   type EngagementMetadata,
   type ForensicAuditReport,
@@ -11501,5 +11503,181 @@ export function exportAutoDealershipAuditXlsx(report: AutoDlrAuditReport, meta?:
   return buildCleanXlsxBytes([
     { name: "_Crossfoot_AutoDlr_Audit", rows: auditRows },
     { name: "_Crossfoot_AutoDlr_Sched", rows: schedRows },
+  ]);
+}
+
+/**
+ * v9.9.0: Export Institutional B2B Information Services, Credit Rating Agencies & Index Providers Audit Workbook
+ * (`_Crossfoot_InfoSvc_Audit` with live `=COUNTIF` formulas + 46-col `_Crossfoot_InfoSvc_Sched`).
+ */
+export function exportInfoServicesRatingsAuditXlsx(report: InfoSvcAuditReport, meta?: EngagementMetadata): Uint8Array {
+  const safeText = (v: unknown): string => {
+    const s = String(v ?? "")
+      .replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f\u200B-\u200F\u202A-\u202E\u2060-\u2064\uFEFF\uFFFE\uFFFF]/g, "")
+      .slice(0, 32000);
+    return /^(?:[=+\-@\t\r\n]|\s+[=+\-@])/.test(s) ? `'${s}` : s;
+  };
+  const numCell = (v: number | undefined, ccy: string): SimpleCellInput | string =>
+    v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: ccy === "JPY" || ccy === "KRW" ? 8 : 5 } : "—";
+  const pctCell = (v: number | undefined): SimpleCellInput | string =>
+    v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: 4 } : "—";
+  const intCell = (v: number | undefined): SimpleCellInput | string =>
+    v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: Number.isInteger(v) ? 8 : 5 } : "—";
+  const decCell = (v: number | undefined): SimpleCellInput | string =>
+    v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: 5 } : "—";
+
+  const fmtVal = (v: number | string, unit: InfoSvcAuditReport["checks"][number]["unit"], ccy: string): string => {
+    if (typeof v === "string") return safeText(v);
+    if (!Number.isFinite(v)) return "—";
+    if (unit === "PERCENT") return `${(v * 100).toFixed(2)}%`;
+    if (unit === "CLIENTS") return `${Math.round(v).toLocaleString("en-US")} clients`;
+    if (unit === "BPS") return `${v.toFixed(2)} bps`;
+    if (unit === "MULTIPLE") return `${v.toFixed(2)}x`;
+    return safeText(formatInfoSvcMoney(v, ccy));
+  };
+
+  const metaRows: SimpleSheetInput["rows"] = [
+    ["Crossfoot Institutional B2B Information Services, Credit Ratings & Index Providers Audit Workpaper"],
+    ["Client / Target", safeText(meta?.clientName ?? "—")],
+    ["Engagement Period", safeText(meta?.engagementPeriod ?? report.metrics.latestPeriod ?? "—")],
+    ["Prepared By", safeText(meta?.preparedBy ?? "—")],
+    ["Reviewer", safeText(meta?.reviewer ?? "—")],
+    ["Source Workbook", safeText(report.sourceName)],
+    ["Reporting Currency", safeText(report.currency)],
+    ["Overall Status", safeText(report.overallStatus)],
+  ];
+  const headerRowNum = metaRows.length + 6;
+  const firstDataRow = headerRowNum + 1;
+  const lastDataRow = Math.max(firstDataRow, firstDataRow + report.checks.length - 1);
+
+  const summaryRows: SimpleSheetInput["rows"] = [
+    ["PASS Checks (Live =COUNTIF)", { formula: `=COUNTIF(G${firstDataRow}:G${lastDataRow},"PASS")`, value: report.passCount }],
+    ["WARNING Watches (Live =COUNTIF)", { formula: `=COUNTIF(G${firstDataRow}:G${lastDataRow},"WARNING")`, value: report.warningCount }],
+    ["FAIL Checks (Live =COUNTIF)", { formula: `=COUNTIF(G${firstDataRow}:G${lastDataRow},"FAIL")`, value: report.failCount }],
+    ["Total Audited Checks (Live =COUNTA)", { formula: `=COUNTA(A${firstDataRow}:A${lastDataRow})`, value: report.checks.length }],
+    [],
+  ];
+
+  const auditRows: SimpleSheetInput["rows"] = [
+    ...metaRows,
+    ...summaryRows,
+    ["ID", "Sheet", "Period", "Check", "Expected", "Actual", "Status", "Cells", "Detail"],
+    ...report.checks.map((c) => [
+      safeText(c.id),
+      safeText(c.sheet),
+      safeText(c.period),
+      safeText(c.label),
+      fmtVal(c.expected, c.unit, c.currency),
+      fmtVal(c.actual, c.unit, c.currency),
+      safeText(c.status),
+      safeText(c.refs.map((r) => `${r.sheet}!${r.address}`).join(", ") || "—"),
+      safeText(c.detail),
+    ]),
+  ];
+
+  const schedRows: SimpleSheetInput["rows"] = [
+    [
+      "Sheet",
+      "Period",
+      "Currency",
+      "Months",
+      "Beg ASV",
+      "New ASV",
+      "Churn ASV",
+      "FX/M&A ASV",
+      "End ASV",
+      "Beg Clients",
+      "Client Adds",
+      "Client Churn",
+      "End Clients",
+      "Recurring Rev",
+      "Transactional Rev",
+      "Asset-Based Rev",
+      "Other Rev",
+      "Total Revenue",
+      "Recurring Mix %",
+      "Retention Rate %",
+      "Rated Issuance Vol",
+      "Issuance Yield (bps)",
+      "Index-Linked AUM",
+      "Index Fee (bps)",
+      "ARPC",
+      "Cost of Services",
+      "Gross Profit",
+      "Gross Margin %",
+      "SG&A Expense",
+      "Tech/R&D Expense",
+      "D&A Expense",
+      "SBC Expense",
+      "Other OpEx",
+      "Operating Income",
+      "EBIT Margin %",
+      "Adj. EBITDA",
+      "EBITDA Margin %",
+      "Adj. Net Income",
+      "OCF",
+      "CapEx",
+      "FCF",
+      "FCF Margin %",
+      "FCF Conversion %",
+      "Total Debt",
+      "Cash & Cash Equivalents",
+      "Net Debt",
+      "Net Leverage (x)",
+    ],
+    ...report.schedule.map((s) => [
+      safeText(s.sheet),
+      safeText(s.period),
+      safeText(s.currency),
+      s.monthsInPeriod > 0 ? intCell(s.monthsInPeriod) : "—",
+      numCell(s.begAsv, s.begAsvCcy ?? s.currency),
+      numCell(s.newAsv, s.currency),
+      numCell(s.churnAsv, s.currency),
+      numCell(s.otherAsv, s.currency),
+      numCell(s.endAsv, s.endAsvCcy ?? s.currency),
+      intCell(s.begClients),
+      intCell(s.clientAdds),
+      intCell(s.clientChurn),
+      intCell(s.endClients),
+      numCell(s.recurringRev, s.recurringRevCcy ?? s.currency),
+      numCell(s.transactionalRev, s.transactionalRevCcy ?? s.currency),
+      numCell(s.assetBasedRev, s.assetBasedRevCcy ?? s.currency),
+      numCell(s.otherRev, s.otherRevCcy ?? s.currency),
+      numCell(s.totalRevenue, s.totalRevenueCcy ?? s.currency),
+      pctCell(s.recurringMixPct),
+      pctCell(s.retentionRatePct),
+      numCell(s.issuanceVolume, s.issuanceVolumeCcy ?? s.currency),
+      decCell(s.issuanceYieldBps),
+      numCell(s.indexLinkedAum, s.indexLinkedAumCcy ?? s.currency),
+      decCell(s.indexFeeBps),
+      numCell(s.arpc, s.arpcCcy ?? s.currency),
+      numCell(s.costOfServices, s.costOfServicesCcy ?? s.currency),
+      numCell(s.grossProfit, s.grossProfitCcy ?? s.currency),
+      pctCell(s.grossMarginPct),
+      numCell(s.sgaExpense, s.sgaExpenseCcy ?? s.currency),
+      numCell(s.techRdExpense, s.currency),
+      numCell(s.daExpense, s.currency),
+      numCell(s.sbcExpense, s.currency),
+      numCell(s.otherOpex, s.currency),
+      numCell(s.ebit, s.ebitCcy ?? s.currency),
+      pctCell(s.ebitMarginPct),
+      numCell(s.adjEbitda, s.adjEbitdaCcy ?? s.currency),
+      pctCell(s.adjEbitdaMarginPct),
+      numCell(s.adjNetIncome, s.currency),
+      numCell(s.ocf, s.ocfCcy ?? s.currency),
+      numCell(s.capex, s.capexCcy ?? s.currency),
+      numCell(s.fcf, s.fcfCcy ?? s.currency),
+      pctCell(s.fcfMarginPct),
+      pctCell(s.fcfConversionPct),
+      numCell(s.totalDebt, s.totalDebtCcy ?? s.currency),
+      numCell(s.cashEquiv, s.cashEquivCcy ?? s.currency),
+      numCell(s.netDebt, s.netDebtCcy ?? s.currency),
+      decCell(s.netLeverageX),
+    ]),
+  ];
+
+  return buildCleanXlsxBytes([
+    { name: "_Crossfoot_InfoSvc_Audit", rows: auditRows },
+    { name: "_Crossfoot_InfoSvc_Sched", rows: schedRows },
   ]);
 }

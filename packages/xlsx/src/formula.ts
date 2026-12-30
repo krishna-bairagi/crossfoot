@@ -1185,6 +1185,8 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     "FLOOR.PRECISE", "LEGACY.FLOOR.PRECISE",
     "NETWORKDAYS.INTL", "LEGACY.NETWORKDAYS.INTL", "WORKDAY.INTL", "LEGACY.WORKDAY.INTL",
     "COMBINA", "LEGACY.COMBINA", "PERMUTATIONA", "LEGACY.PERMUTATIONA", "BINOM.DIST.RANGE", "LEGACY.BINOM.DIST.RANGE",
+    "LEGACY.CONFIDENCE.NORM", "CONFIDENCE.T", "LEGACY.CONFIDENCE.T",
+    "BETA.DIST", "LEGACY.BETA.DIST", "BETA.INV", "LEGACY.BETA.INV", "BINOM.DIST", "LEGACY.BINOM.DIST", "LEGACY.BINOM.INV",
     "ROMAN", "LEGACY.ROMAN",
     "BITAND", "LEGACY.BITAND", "BITOR", "LEGACY.BITOR", "BITXOR", "LEGACY.BITXOR",
     "BITLSHIFT", "LEGACY.BITLSHIFT", "BITRSHIFT", "LEGACY.BITRSHIFT",
@@ -2594,15 +2596,16 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     case "LEGACY.STDEV.S":
     case "VAR":
     case "LEGACY.VAR":
-    case "VAR.S": {
-      if ((fn === "LEGACY.MEDIAN" || fn === "LEGACY.STDEV" || fn === "LEGACY.STDEV.S" || fn === "LEGACY.VAR") && args.length < 1) {
+    case "VAR.S":
+    case "LEGACY.VAR.S": {
+      if ((fn === "LEGACY.MEDIAN" || fn === "LEGACY.STDEV" || fn === "LEGACY.STDEV.S" || fn === "LEGACY.VAR" || fn === "LEGACY.VAR.S") && args.length < 1) {
         return { status: "ERROR", errorCode: "#VALUE!" };
       }
-      if (fn === "LEGACY.STDEV.S" && args.some((a) => a.kind === "empty_arg")) {
+      if ((fn === "LEGACY.STDEV.S" || fn === "LEGACY.VAR.S") && args.some((a) => a.kind === "empty_arg")) {
         return { status: "ERROR", errorCode: "#VALUE!" };
       }
       // RT4-14 + RT46-08 + RT46-09 + RT53-17: Unwrap dynamic-array matrices (e.g. VSTACK), reject direct booleans & guard non-finite on LEGACY.*!
-      const isLegacySv = fn === "LEGACY.MEDIAN" || fn === "LEGACY.STDEV" || fn === "LEGACY.STDEV.S" || fn === "LEGACY.VAR";
+      const isLegacySv = fn === "LEGACY.MEDIAN" || fn === "LEGACY.STDEV" || fn === "LEGACY.STDEV.S" || fn === "LEGACY.VAR" || fn === "LEGACY.VAR.S";
       const nums: number[] = [];
       for (const a of args) {
         if (a.kind === "empty_arg") {
@@ -3486,13 +3489,25 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     case "COVAR":
     case "LEGACY.COVAR":
     case "COVARIANCE.P":
+    case "LEGACY.COVARIANCE.P":
     case "COVARIANCE.S":
+    case "LEGACY.COVARIANCE.S":
     case "CORREL":
     case "LEGACY.CORREL":
     case "PEARSON":
     case "LEGACY.PEARSON": {
       if (args.length !== 2) return { status: "ERROR", errorCode: "#VALUE!" };
       if (args[0]!.kind === "empty_arg" || args[1]!.kind === "empty_arg") return { status: "ERROR", errorCode: "#VALUE!" };
+      // RT89-06: Reject direct scalar boolean arguments on LEGACY.COVARIANCE.P / LEGACY.COVARIANCE.S with #VALUE! (matches LEGACY.VAR.S/P parity)!
+      if (fn === "LEGACY.COVARIANCE.P" || fn === "LEGACY.COVARIANCE.S") {
+        for (const a of args) {
+          if (a.kind !== "range" && a.kind !== "ref") {
+            const ev = evaluateAst(a, ctx);
+            if (ev.status !== "OK") return ev;
+            if (typeof ev.value === "boolean") return { status: "ERROR", errorCode: "#VALUE!" };
+          }
+        }
+      }
       // RT6-07 + RT48-01: Validate exact 2D matrix dimensions & propagate VSTACK/dynamic-array matrixErrors!
       const m1 = getRangeMatrix(args[0]!, ctx);
       if (m1.status !== "OK") return m1;
@@ -3527,15 +3542,16 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
         }
       }
       const n = xs.length;
-      if (fn === "COVAR" || fn === "LEGACY.COVAR" || fn === "COVARIANCE.P") {
+      if (fn === "COVAR" || fn === "LEGACY.COVAR" || fn === "COVARIANCE.P" || fn === "LEGACY.COVARIANCE.P") {
         if (n < 1) return { status: "ERROR", errorCode: "#DIV/0!" };
       } else {
         if (n < 2) return { status: "ERROR", errorCode: "#DIV/0!" };
       }
       const maxX = Math.max(0, ...xs.map(Math.abs));
       const maxY = Math.max(0, ...ys.map(Math.abs));
-      const sxScale = maxX > 0 ? maxX : 1;
-      const syScale = maxY > 0 ? maxY : 1;
+      // RT89-06: Only scale-normalize when magnitude >= 1e150 to avoid float64 rounding loss on huge-mean / tiny-variance inputs (e.g. 1e9+[1,2,3])!
+      const sxScale = maxX >= 1e150 ? maxX : 1;
+      const syScale = maxY >= 1e150 ? maxY : 1;
       let sumX = 0;
       let sumY = 0;
       for (let i = 0; i < n; i++) {
@@ -3573,14 +3589,26 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
         if (!Number.isFinite(corr)) return { status: "ERROR", errorCode: "#NUM!" };
         return { status: "OK", value: Math.max(-1, Math.min(1, corr)) };
       }
-      const denom = fn === "COVARIANCE.S" ? n - 1 : n;
+      const denom = fn === "COVARIANCE.S" || fn === "LEGACY.COVARIANCE.S" ? n - 1 : n;
       if (maxDx === 0 || maxDy === 0) return { status: "OK", value: 0 };
       let sxy = 0;
       for (let i = 0; i < n; i++) {
         sxy += (dxs[i]! / maxDx) * (dys[i]! / maxDy);
       }
-      // Multiply carefully to avoid intermediate overflow when true covariance is finite (e.g. 1e308)!
-      const cov = (sxy / denom) * (maxDx * sxScale) * (maxDy * syScale);
+      // RT89-06: Overflow-safe product even when one side is ~1e308 and the other is ~1e-100!
+      let cov = (sxy / denom) * (maxDx * sxScale) * (maxDy * syScale);
+      if (!Number.isFinite(cov) && sxy !== 0) {
+        const logMag =
+          Math.log(Math.abs(sxy)) -
+          Math.log(denom) +
+          Math.log(maxDx) +
+          Math.log(sxScale) +
+          Math.log(maxDy) +
+          Math.log(syScale);
+        if (logMag < 709.782712893384) {
+          cov = Math.sign(sxy) * Math.exp(logMag);
+        }
+      }
       return Number.isFinite(cov) ? { status: "OK", value: cov } : { status: "ERROR", errorCode: "#NUM!" };
     }
     case "AVERAGEIF":
@@ -3693,11 +3721,12 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     case "STDEVP":
     case "LEGACY.STDEVP":
     case "VAR.P":
+    case "LEGACY.VAR.P":
     case "VARP":
     case "LEGACY.VARP": {
-      const isLegacyP = fn === "LEGACY.STDEV.P" || fn === "LEGACY.STDEVP" || fn === "LEGACY.VARP";
+      const isLegacyP = fn === "LEGACY.STDEV.P" || fn === "LEGACY.STDEVP" || fn === "LEGACY.VAR.P" || fn === "LEGACY.VARP";
       if (isLegacyP && args.length < 1) return { status: "ERROR", errorCode: "#VALUE!" };
-      if (fn === "LEGACY.STDEV.P" && args.some((a) => a.kind === "empty_arg")) return { status: "ERROR", errorCode: "#VALUE!" };
+      if ((fn === "LEGACY.STDEV.P" || fn === "LEGACY.VAR.P") && args.some((a) => a.kind === "empty_arg")) return { status: "ERROR", errorCode: "#VALUE!" };
       const nums: number[] = [];
       for (const a of args) {
         if (a.kind === "empty_arg") continue;
@@ -7448,13 +7477,14 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     case "BINOMDIST":
     case "LEGACY.BINOMDIST":
     case "BINOM.DIST":
+    case "LEGACY.BINOM.DIST":
     case "BINOM.DIST.LT": {
       const isBinomLt = fn === "BINOM.DIST.LT";
       if (args.length !== (isBinomLt ? 3 : 4)) return { status: "ERROR", errorCode: "#VALUE!" };
-      if (isBinomLt && args.some((a) => a.kind === "empty_arg")) return { status: "ERROR", errorCode: "#VALUE!" };
+      if ((isBinomLt || fn === "LEGACY.BINOM.DIST") && args.some((a) => a.kind === "empty_arg")) return { status: "ERROR", errorCode: "#VALUE!" };
       const evals = args.map((a) => evaluateAst(a, ctx));
       for (const r of evals) if (r.status !== "OK") return r;
-      if ((fn === "LEGACY.BINOMDIST" || isBinomLt) && (typeof evals[0]!.value === "boolean" || typeof evals[1]!.value === "boolean" || typeof evals[2]!.value === "boolean")) {
+      if ((fn === "LEGACY.BINOMDIST" || fn === "LEGACY.BINOM.DIST" || isBinomLt) && (typeof evals[0]!.value === "boolean" || typeof evals[1]!.value === "boolean" || typeof evals[2]!.value === "boolean")) {
         return { status: "ERROR", errorCode: "#VALUE!" };
       }
       const rawK = toArithNum(evals[0]!.value);
@@ -7594,11 +7624,13 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     }
     case "CONFIDENCE":
     case "LEGACY.CONFIDENCE":
-    case "CONFIDENCE.NORM": {
+    case "CONFIDENCE.NORM":
+    case "LEGACY.CONFIDENCE.NORM": {
       if (args.length !== 3) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (fn === "LEGACY.CONFIDENCE.NORM" && args.some((a) => a.kind === "empty_arg")) return { status: "ERROR", errorCode: "#VALUE!" };
       const evals = args.map((a) => evaluateAst(a, ctx));
       for (const r of evals) if (r.status !== "OK") return r;
-      if (fn === "LEGACY.CONFIDENCE" && evals.some((r) => typeof r.value === "boolean")) {
+      if ((fn === "LEGACY.CONFIDENCE" || fn === "LEGACY.CONFIDENCE.NORM") && evals.some((r) => typeof r.value === "boolean")) {
         return { status: "ERROR", errorCode: "#VALUE!" };
       }
       const alpha = toArithNum(evals[0]!.value);
@@ -8326,17 +8358,18 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       return { status: "OK", value: Number(res) };
     }
     case "BETA.DIST":
+    case "LEGACY.BETA.DIST":
     case "BETA.DIST.LT":
     case "BETADIST":
     case "LEGACY.BETADIST": {
-      const isNew = fn === "BETA.DIST";
+      const isNew = fn === "BETA.DIST" || fn === "LEGACY.BETA.DIST";
       const isLegacyBeta = fn === "LEGACY.BETADIST";
       const isBetaLt = fn === "BETA.DIST.LT";
       // RT45-09: ODF OpenFormula LEGACY.BETADIST accepts 3..6 args with optional 6th Cumulative = TRUE; BETA.DIST.LT accepts 3..5 args (left-tail CDF)!
       if (isNew ? args.length < 4 || args.length > 6 : isLegacyBeta ? args.length < 3 || args.length > 6 : args.length < 3 || args.length > 5) {
         return { status: "ERROR", errorCode: "#VALUE!" };
       }
-      if (isBetaLt && (args[0]!.kind === "empty_arg" || args[1]!.kind === "empty_arg" || args[2]!.kind === "empty_arg")) {
+      if ((isBetaLt || fn === "LEGACY.BETA.DIST") && (args[0]!.kind === "empty_arg" || args[1]!.kind === "empty_arg" || args[2]!.kind === "empty_arg" || (fn === "LEGACY.BETA.DIST" && args[3]!.kind === "empty_arg"))) {
         return { status: "ERROR", errorCode: "#VALUE!" };
       }
       const evals = args.map((a) => (a.kind === "empty_arg" ? { status: "OK" as const, value: null } : evaluateAst(a, ctx)));
@@ -8344,6 +8377,12 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       if (
         (isLegacyBeta || isBetaLt) &&
         [0, 1, 2, 3, 4].some((idx) => args[idx] && args[idx]!.kind !== "empty_arg" && typeof evals[idx]!.value === "boolean")
+      ) {
+        return { status: "ERROR", errorCode: "#VALUE!" };
+      }
+      if (
+        fn === "LEGACY.BETA.DIST" &&
+        [0, 1, 2, 4, 5].some((idx) => args[idx] && args[idx]!.kind !== "empty_arg" && typeof evals[idx]!.value === "boolean")
       ) {
         return { status: "ERROR", errorCode: "#VALUE!" };
       }
@@ -8373,22 +8412,26 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       ) {
         return { status: "ERROR", errorCode: "#NUM!" };
       }
-      const u = (x - A) / (B - A);
+      // RT89-06: Overflow-safe span scaling when B - A overflows float64 (e.g. A=-1e308, B=1e308)!
+      const rawSpan = B - A;
+      const halfSpan = B / 2 - A / 2;
+      const u = Number.isFinite(rawSpan) ? (x - A) / rawSpan : (x / 2 - A / 2) / halfSpan;
+      const logSpan = Number.isFinite(rawSpan) ? Math.log(rawSpan) : Math.log(halfSpan) + Math.LN2;
       if (cum) {
         return { status: "OK", value: betaInc(alpha, beta, u) };
       }
       if (u === 0) {
-        if (alpha === 1) return { status: "OK", value: beta / (B - A) };
+        if (alpha === 1) return { status: "OK", value: Number.isFinite(rawSpan) ? beta / rawSpan : (beta / 2) / halfSpan };
         if (alpha > 1) return { status: "OK", value: 0 };
         return { status: "ERROR", errorCode: "#NUM!" };
       }
       if (u === 1) {
-        if (beta === 1) return { status: "OK", value: alpha / (B - A) };
+        if (beta === 1) return { status: "OK", value: Number.isFinite(rawSpan) ? alpha / rawSpan : (alpha / 2) / halfSpan };
         if (beta > 1) return { status: "OK", value: 0 };
         return { status: "ERROR", errorCode: "#NUM!" };
       }
       // RT16-02: Cancellation-free large-(alpha, beta) log Beta PDF via exact Stirling/mode formula!
-      const logPdf = logBetaPdf(alpha, beta, u) - Math.log(B - A);
+      const logPdf = logBetaPdf(alpha, beta, u) - logSpan;
       if (logPdf < -745) return { status: "OK", value: 0 };
       const out = Math.exp(logPdf);
       return Number.isFinite(out) ? { status: "OK", value: out } : { status: "ERROR", errorCode: "#NUM!" };
@@ -8477,10 +8520,13 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       const t = studentTInvRt(p / 2, df);
       return Number.isFinite(t) ? { status: "OK", value: t } : { status: "ERROR", errorCode: "#NUM!" };
     }
-    case "CONFIDENCE.T": {
+    case "CONFIDENCE.T":
+    case "LEGACY.CONFIDENCE.T": {
       if (args.length !== 3) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (fn === "LEGACY.CONFIDENCE.T" && args.some((a) => a.kind === "empty_arg")) return { status: "ERROR", errorCode: "#VALUE!" };
       const evals = args.map((a) => evaluateAst(a, ctx));
       for (const r of evals) if (r.status !== "OK") return r;
+      if (fn === "LEGACY.CONFIDENCE.T" && evals.some((r) => typeof r.value === "boolean")) return { status: "ERROR", errorCode: "#VALUE!" };
       const alpha = toArithNum(evals[0]!.value);
       const sd = toArithNum(evals[1]!.value);
       const rawSize = toArithNum(evals[2]!.value);
@@ -8689,9 +8735,13 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       return Number.isFinite(out) ? { status: "OK", value: out } : { status: "ERROR", errorCode: "#NUM!" };
     }
     case "BETA.INV":
+    case "LEGACY.BETA.INV":
     case "BETAINV":
     case "LEGACY.BETAINV": {
       if (args.length < 3 || args.length > 5) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (fn === "LEGACY.BETA.INV" && (args[0]!.kind === "empty_arg" || args[1]!.kind === "empty_arg" || args[2]!.kind === "empty_arg")) {
+        return { status: "ERROR", errorCode: "#VALUE!" };
+      }
       const evals = args.map((a) => (a.kind === "empty_arg" ? { status: "OK" as const, value: null } : evaluateAst(a, ctx)));
       for (const r of evals) if (r.status !== "OK") return r;
       if (evals.some((r) => typeof r.value === "boolean")) return { status: "ERROR", errorCode: "#VALUE!" };
@@ -8713,7 +8763,9 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
         return { status: "ERROR", errorCode: "#NUM!" };
       }
       const u = betaInv(p, alpha, beta);
-      const out = A + u * (B - A);
+      // RT89-06: Overflow-safe interpolation A*(1-u) + B*u when B - A overflows float64 (e.g. A=-1e308, B=1e308)!
+      const span = B - A;
+      const out = Number.isFinite(span) ? A + u * span : A * (1 - u) + B * u;
       return Number.isFinite(out) ? { status: "OK", value: out } : { status: "ERROR", errorCode: "#NUM!" };
     }
     case "F.INV":
@@ -8759,12 +8811,14 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       return Number.isFinite(out) ? { status: "OK", value: out } : { status: "ERROR", errorCode: "#NUM!" };
     }
     case "BINOM.INV":
+    case "LEGACY.BINOM.INV":
     case "CRITBINOM":
     case "LEGACY.CRITBINOM": {
       if (args.length !== 3) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (fn === "LEGACY.BINOM.INV" && args.some((a) => a.kind === "empty_arg")) return { status: "ERROR", errorCode: "#VALUE!" };
       const evals = args.map((a) => evaluateAst(a, ctx));
       for (const r of evals) if (r.status !== "OK") return r;
-      if (fn === "LEGACY.CRITBINOM" && evals.some((r) => typeof r.value === "boolean")) {
+      if ((fn === "LEGACY.CRITBINOM" || fn === "LEGACY.BINOM.INV") && evals.some((r) => typeof r.value === "boolean")) {
         return { status: "ERROR", errorCode: "#VALUE!" };
       }
       const rawN = toArithNum(evals[0]!.value);

@@ -122,6 +122,7 @@ import {
   buildRestaurantQsrAuditMemoMarkdown,
   buildGroceryPharmacyAuditMemoMarkdown,
   buildAutoDealershipAuditMemoMarkdown,
+  buildInfoServicesRatingsAuditMemoMarkdown,
   formatBdcMoney,
   formatBdcPerShare,
   formatCleanEnergyMoney,
@@ -144,6 +145,7 @@ import {
   formatQsrMoney,
   formatGrocMoney,
   formatAutoDlrMoney,
+  formatInfoSvcMoney,
   formatChemUnitMoney,
   buildSaasAuditMemoMarkdown,
   buildSignOffLedgerCsv,
@@ -241,6 +243,7 @@ import {
   runRestaurantQsrAudit,
   runGroceryPharmacyAudit,
   runAutoDealershipAudit,
+  runInfoServicesRatingsAudit,
   runSaasCohortAudit,
   runThreeStatementModelAudit,
   runValuationAudit,
@@ -329,6 +332,7 @@ import {
   type QsrAuditReport,
   type GrocAuditReport,
   type AutoDlrAuditReport,
+  type InfoSvcAuditReport,
   type ReviewerSignOff,
   type RoundingMode,
   type SaasCohortAuditReport,
@@ -419,6 +423,7 @@ import {
   exportRestaurantQsrAuditXlsx,
   exportGroceryPharmacyAuditXlsx,
   exportAutoDealershipAuditXlsx,
+  exportInfoServicesRatingsAuditXlsx,
   exportSaasCohortAuditXlsx,
   exportSensitivityXlsx,
   exportSurgicalAuditedXlsx,
@@ -598,6 +603,7 @@ interface StudioState {
   restaurantReport: QsrAuditReport | null;
   groceryReport: GrocAuditReport | null;
   autoDealershipReport: AutoDlrAuditReport | null;
+  infoServicesReport: InfoSvcAuditReport | null;
   dealRoomReport: DealRoomDiligenceReport | null;
   activeExcelRiskKind: string | null;
   excelRiskCursor: number;
@@ -720,6 +726,7 @@ const state: StudioState = {
   restaurantReport: null,
   groceryReport: null,
   autoDealershipReport: null,
+  infoServicesReport: null,
   dealRoomReport: null,
   activeExcelRiskKind: null,
   excelRiskCursor: 0,
@@ -2215,6 +2222,12 @@ function recomputeReportAndRender(): void {
     recomputeAndRenderAutoDealerPanel();
   } else {
     state.autoDealershipReport = null;
+  }
+  const infoSvcPanel = document.getElementById("infoservices-panel");
+  if (infoSvcPanel && !infoSvcPanel.classList.contains("hidden")) {
+    recomputeAndRenderInfoServicesPanel();
+  } else {
+    state.infoServicesReport = null;
   }
   const drPanel = document.getElementById("dealroom-panel");
   if (drPanel && !drPanel.classList.contains("hidden")) {
@@ -5019,6 +5032,7 @@ function wireEvents(): void {
   wireRestaurantPanelEvents();
   wireGroceryPanelEvents();
   wireAutoDealerPanelEvents();
+  wireInfoServicesPanelEvents();
   wireDealRoomPanelEvents();
   wireManualSnipDrag();
 }
@@ -5103,6 +5117,7 @@ function resetSensitivityAndRiskUi(): void {
   state.restaurantReport = null;
   state.groceryReport = null;
   state.autoDealershipReport = null;
+  state.infoServicesReport = null;
   state.dealRoomReport = null;
   lastSensWorkbookFileName = "";
   const sensPanel = document.getElementById("sensitivity-panel");
@@ -6030,6 +6045,26 @@ function resetSensitivityAndRiskUi(): void {
   if (autoDlrGrid) clearChildren(autoDlrGrid);
   const autoDlrTbody = document.getElementById("autodealer-checks-tbody");
   if (autoDlrTbody) clearChildren(autoDlrTbody);
+  document.getElementById("infoservices-panel")?.classList.add("hidden");
+  document.getElementById("open-infoservices-btn")?.setAttribute("aria-expanded", "false");
+  const infoSvcSummary = document.getElementById("infoservices-summary");
+  if (infoSvcSummary) infoSvcSummary.textContent = "";
+  const infoSvcExpBtn = document.getElementById("infoservices-export-xlsx-btn") as HTMLButtonElement | null;
+  if (infoSvcExpBtn) infoSvcExpBtn.disabled = true;
+  const infoSvcCopyBtn = document.getElementById("infoservices-copy-md-btn") as HTMLButtonElement | null;
+  infoSvcCopyGen++;
+  if (infoSvcCopyTimer) {
+    clearTimeout(infoSvcCopyTimer);
+    infoSvcCopyTimer = null;
+  }
+  if (infoSvcCopyBtn) {
+    infoSvcCopyBtn.disabled = true;
+    infoSvcCopyBtn.textContent = "Copy Info Services Memo";
+  }
+  const infoSvcGrid = document.getElementById("infoservices-summary-grid");
+  if (infoSvcGrid) clearChildren(infoSvcGrid);
+  const infoSvcTbody = document.getElementById("infoservices-checks-tbody");
+  if (infoSvcTbody) clearChildren(infoSvcTbody);
   const autoGrid = document.getElementById("auto-summary-grid");
   if (autoGrid) clearChildren(autoGrid);
   const autoTbody = document.getElementById("auto-checks-tbody");
@@ -7875,6 +7910,25 @@ function recomputeAndRenderDealRoomPanel(): void {
               ? "sev-pill sev-pill-GREEN"
               : "sev-pill";
       const card = el("div", cardCls);
+      if (p.id === "INFO_SERVICES_RATINGS") {
+        card.setAttribute("role", "button");
+        card.setAttribute("tabindex", "0");
+        const openInfoPanel = () => {
+          const panel = document.getElementById("infoservices-panel");
+          if (panel) {
+            panel.classList.remove("hidden");
+            recomputeAndRenderInfoServicesPanel();
+            panel.scrollIntoView({ behavior: "smooth", block: "start" });
+          }
+        };
+        card.addEventListener("click", openInfoPanel);
+        card.addEventListener("keydown", (ev) => {
+          if ((ev as KeyboardEvent).key === "Enter" || (ev as KeyboardEvent).key === " ") {
+            ev.preventDefault();
+            openInfoPanel();
+          }
+        });
+      }
       const head = el("div", "cov-card-head");
       head.appendChild(el("span", "cov-name", p.name));
       head.appendChild(el("span", pillCls, p.score !== null ? `${p.status} · ${p.score}` : "N/A"));
@@ -25248,6 +25302,231 @@ function wireAutoDealerPanelEvents(): void {
     } catch {
       if (gen === autoDlrCopyGen) {
         showErrorBanner("Clipboard write blocked by browser — download Auto Dealer .xlsx instead.");
+      }
+    }
+  });
+}
+
+// ── v9.9.0: Interactive B2B Information Services, Credit Rating Agencies & Index Providers Audit Drawer ──
+let infoSvcCopyGen = 0;
+let infoSvcCopyTimer: ReturnType<typeof setTimeout> | null = null;
+
+function recomputeAndRenderInfoServicesPanel(): void {
+  if (!state.xlsxModel) {
+    state.infoServicesReport = null;
+    renderInfoServicesPanel(null);
+    return;
+  }
+  const matDollars = state.materialityMicro > 0n ? Number(state.materialityMicro) / 1_000_000 : undefined;
+  const report = runInfoServicesRatingsAudit(
+    { pdfModel: state.pdfModel ?? undefined, xlsxModel: state.xlsxModel },
+    { materiality: matDollars },
+  );
+  state.infoServicesReport = report;
+  renderInfoServicesPanel(report);
+}
+
+function renderInfoServicesPanel(report: InfoSvcAuditReport | null): void {
+  const summaryEl = document.getElementById("infoservices-summary");
+  const gridEl = document.getElementById("infoservices-summary-grid");
+  const tbody = document.getElementById("infoservices-checks-tbody");
+  const exportBtn = document.getElementById("infoservices-export-xlsx-btn") as HTMLButtonElement | null;
+  const copyBtn = document.getElementById("infoservices-copy-md-btn") as HTMLButtonElement | null;
+  if (!summaryEl || !gridEl || !tbody) return;
+  clearChildren(gridEl);
+  clearChildren(tbody);
+  infoSvcCopyGen++;
+  if (infoSvcCopyTimer) {
+    clearTimeout(infoSvcCopyTimer);
+    infoSvcCopyTimer = null;
+  }
+  if (copyBtn) copyBtn.textContent = "Copy Info Services Memo";
+
+  if (!report || report.overallStatus === "INCOMPLETE") {
+    summaryEl.textContent =
+      "No B2B Information Services, Credit Rating Agency, Credit Bureau or Financial Index Provider (ASV/ACV Run-Rate, Recurring Mix, Ratings Issuance Yield, Index-Linked AUM Fees or Retention) schedule detected.";
+    if (exportBtn) exportBtn.disabled = true;
+    if (copyBtn) copyBtn.disabled = true;
+    return;
+  }
+  if (exportBtn) exportBtn.disabled = false;
+  if (copyBtn) copyBtn.disabled = false;
+
+  const m = report.metrics;
+  const mCcy = m.latestCurrency;
+  const revCcy = m.latestTotalRevenueCurrency ?? mCcy;
+  const asvCcy = m.latestEndAsvCurrency ?? mCcy;
+  const fcfCcy = m.latestFcfCurrency ?? mCcy;
+
+  summaryEl.textContent = `${report.overallStatus} · ${report.passCount} Pass · ${report.warningCount} Watch · ${report.failCount} Fail${
+    m.latestEndAsv !== undefined ? ` · ASV ${formatInfoSvcMoney(m.latestEndAsv, asvCcy)}` : ""
+  }${m.latestRecurringMixPct !== undefined ? ` · Rec ${(m.latestRecurringMixPct * 100).toFixed(1)}%` : ""}${
+    m.latestRetentionRatePct !== undefined ? ` · Ret ${(m.latestRetentionRatePct * 100).toFixed(1)}%` : ""
+  }`;
+
+  const fmtVal = (v: number | string, unit: InfoSvcAuditReport["checks"][number]["unit"], ccy: string): string => {
+    if (typeof v === "string") return v;
+    if (!Number.isFinite(v)) return "—";
+    if (unit === "PERCENT") return `${(v * 100).toFixed(2)}%`;
+    if (unit === "CLIENTS") return `${Math.round(v).toLocaleString("en-US")} clients`;
+    if (unit === "BPS") return `${v.toFixed(2)} bps`;
+    if (unit === "MULTIPLE") return `${v.toFixed(2)}x`;
+    return formatInfoSvcMoney(v, ccy);
+  };
+
+  const cardStatus = (list: InfoSvcAuditReport["checks"]): "PASS" | "WARNING" | "FAIL" =>
+    list.some((c) => c.status === "FAIL") ? "FAIL" : list.some((c) => c.status === "WARNING") ? "WARNING" : "PASS";
+
+  const addCard = (title: string, status: "PASS" | "WARNING" | "FAIL", lines: string[]) => {
+    const card = el("div", "covenant-card");
+    const head = el("div", "covenant-card-head");
+    head.appendChild(el("strong", "", title));
+    head.appendChild(
+      el(
+        "span",
+        `sev-badge ${status === "FAIL" ? "sev-red" : status === "WARNING" ? "sev-amber" : "sev-green"}`,
+        status === "FAIL" ? "FAIL" : status === "WARNING" ? "WATCH" : "PASS",
+      ),
+    );
+    card.appendChild(head);
+    for (const ln of lines) card.appendChild(el("div", "covenant-meta mono-sm", ln));
+    gridEl.appendChild(card);
+  };
+
+  const isMarginCcy = (c: InfoSvcAuditReport["checks"][number]) =>
+    c.accountKey === "INFO_CURRENCY_MISMATCH" && /Gross|Operating|EBITDA|SG&A|Cost/i.test(c.label);
+  const isRunRateCcy = (c: InfoSvcAuditReport["checks"][number]) =>
+    c.accountKey === "INFO_CURRENCY_MISMATCH" && !isMarginCcy(c) && /ASV|Revenue Mix|Recurring|Transactional|Asset[- ]Based|Other Rev|Issuance|Index|ARPC/i.test(c.label);
+
+  const runRateChecks = report.checks.filter((c) =>
+    isRunRateCcy(c) || /ASV|CLIENT|REV_MIX|RECURRING|TRANSACTIONAL|ASSET_BASED|OTHER_REV|ISSUANCE|INDEX|ARPC|RETENTION/.test(c.accountKey),
+  );
+  const marginChecks = report.checks.filter((c) =>
+    isMarginCcy(c) || /REV_DOMAIN|TOTAL_REVENUE|COST_OF_SERVICES|GROSS|GM_|SGA|TECH_RD|DA_EXPENSE|SBC|OTHER_OPEX|EBIT|EBITDA/.test(c.accountKey),
+  );
+  const cfChecks = report.checks.filter((c) =>
+    (c.accountKey === "INFO_CURRENCY_MISMATCH" && !isRunRateCcy(c) && !isMarginCcy(c)) ||
+    /FCF|OCF|CAPEX|ADJ_NET_INCOME|DEBT|CASH|LEVERAGE/.test(c.accountKey),
+  );
+
+  if (runRateChecks.length > 0 || m.latestEndAsv !== undefined || m.latestRecurringMixPct !== undefined) {
+    addCard("ASV Run-Rate, Retention, Issuance & Index AUM", cardStatus(runRateChecks), [
+      `End ASV / Clients: ${m.latestEndAsv !== undefined ? formatInfoSvcMoney(m.latestEndAsv, asvCcy) : "—"} / ${m.latestEndClients !== undefined ? Math.round(m.latestEndClients).toLocaleString("en-US") : "—"}`,
+      `Recurring Mix / Retention: ${m.latestRecurringMixPct !== undefined ? `${(m.latestRecurringMixPct * 100).toFixed(1)}%` : "—"} / ${m.latestRetentionRatePct !== undefined ? `${(m.latestRetentionRatePct * 100).toFixed(1)}%` : "—"}`,
+    ]);
+  }
+  if (marginChecks.length > 0 || m.latestGrossMarginPct !== undefined || m.latestEbitMarginPct !== undefined) {
+    addCard("Gross Margin, EBIT & Adjusted EBITDA", cardStatus(marginChecks), [
+      `Revenue / GM: ${m.latestTotalRevenue !== undefined ? formatInfoSvcMoney(m.latestTotalRevenue, revCcy) : "—"} / ${m.latestGrossMarginPct !== undefined ? `${(m.latestGrossMarginPct * 100).toFixed(1)}%` : "—"}`,
+      `EBIT / Adj. EBITDA Mgn: ${m.latestEbitMarginPct !== undefined ? `${(m.latestEbitMarginPct * 100).toFixed(1)}%` : "—"} / ${m.latestAdjEbitdaMarginPct !== undefined ? `${(m.latestAdjEbitdaMarginPct * 100).toFixed(1)}%` : "—"}`,
+    ]);
+  }
+  if (cfChecks.length > 0 || m.latestFcf !== undefined || m.latestNetDebt !== undefined) {
+    addCard("Free Cash Flow Conversion & Net Leverage", cardStatus(cfChecks), [
+      `FCF / FCF Conv: ${m.latestFcf !== undefined ? formatInfoSvcMoney(m.latestFcf, fcfCcy) : "—"} / ${m.latestFcfConversionPct !== undefined ? `${(m.latestFcfConversionPct * 100).toFixed(1)}%` : "—"}`,
+      `Net Debt / Leverage: ${m.latestNetDebt !== undefined ? formatInfoSvcMoney(m.latestNetDebt, m.latestNetDebtCurrency ?? mCcy) : "—"} (${m.latestNetLeverageX !== undefined ? `${m.latestNetLeverageX.toFixed(2)}x` : "—"})`,
+    ]);
+  }
+
+  for (const c of report.checks) {
+    const tr = document.createElement("tr");
+    tr.appendChild(el("td", "mono-sm", c.id));
+    const chkTd = document.createElement("td");
+    chkTd.appendChild(el("div", "", c.label));
+    chkTd.appendChild(el("div", "covenant-meta", c.detail));
+    tr.appendChild(chkTd);
+    tr.appendChild(el("td", "mono-sm", fmtVal(c.expected, c.unit, c.currency)));
+    tr.appendChild(el("td", "mono-sm", fmtVal(c.actual, c.unit, c.currency)));
+    const cellsTd = document.createElement("td");
+    if (c.refs.length === 0) {
+      cellsTd.textContent = "—";
+    } else {
+      for (const r of c.refs) {
+        const btn = el("button", "cell-jump-btn mono-sm", `${r.sheet}!${r.address}`);
+        btn.type = "button";
+        btn.addEventListener("click", () => {
+          jumpToWorkbookCell(r.sheet, r.address);
+        });
+        cellsTd.appendChild(btn);
+      }
+    }
+    tr.appendChild(cellsTd);
+    const stTd = document.createElement("td");
+    stTd.appendChild(
+      el(
+        "span",
+        `sev-badge ${c.status === "FAIL" ? "sev-red" : c.status === "WARNING" ? "sev-amber" : "sev-green"}`,
+        c.status === "FAIL" ? "FAIL" : c.status === "WARNING" ? "WATCH" : "PASS",
+      ),
+    );
+    tr.appendChild(stTd);
+    tbody.appendChild(tr);
+  }
+}
+
+function wireInfoServicesPanelEvents(): void {
+  const openBtn = document.getElementById("open-infoservices-btn");
+  const closeBtn = document.getElementById("close-infoservices-btn");
+  const panel = document.getElementById("infoservices-panel");
+  const exportXlsxBtn = document.getElementById("infoservices-export-xlsx-btn");
+  const copyMdBtn = document.getElementById("infoservices-copy-md-btn");
+  const closeInfoSvcPanel = () => {
+    panel?.classList.add("hidden");
+    openBtn?.setAttribute("aria-expanded", "false");
+    infoSvcCopyGen++;
+    if (infoSvcCopyTimer) {
+      clearTimeout(infoSvcCopyTimer);
+      infoSvcCopyTimer = null;
+    }
+    if (copyMdBtn) copyMdBtn.textContent = "Copy Info Services Memo";
+  };
+  openBtn?.addEventListener("click", () => {
+    if (!panel) return;
+    if (!panel.classList.contains("hidden")) {
+      closeInfoSvcPanel();
+      return;
+    }
+    panel.classList.remove("hidden");
+    openBtn.setAttribute("aria-expanded", "true");
+    recomputeAndRenderInfoServicesPanel();
+    panel.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  });
+  closeBtn?.addEventListener("click", closeInfoSvcPanel);
+  exportXlsxBtn?.addEventListener("click", () => {
+    if (!state.infoServicesReport) recomputeAndRenderInfoServicesPanel();
+    if (!state.infoServicesReport || state.infoServicesReport.overallStatus === "INCOMPLETE") return;
+    try {
+      const bytes = exportInfoServicesRatingsAuditXlsx(state.infoServicesReport, state.engagement);
+      const base = state.infoServicesReport.sourceName.replace(/[^A-Za-z0-9._-]+/g, "_").slice(0, 48);
+      triggerDownload(
+        bytes,
+        `Crossfoot_InfoServices_${base}.xlsx`,
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      );
+    } catch (err) {
+      showErrorBanner(`Info Services .xlsx export failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  });
+  copyMdBtn?.addEventListener("click", async () => {
+    if (!state.infoServicesReport) recomputeAndRenderInfoServicesPanel();
+    if (!state.infoServicesReport || state.infoServicesReport.overallStatus === "INCOMPLETE") return;
+    const gen = ++infoSvcCopyGen;
+    const md = buildInfoServicesRatingsAuditMemoMarkdown(state.infoServicesReport, state.engagement)
+      .replace(/\r\n?/g, "\n")
+      .replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, "?");
+    try {
+      await navigator.clipboard.writeText(md);
+      if (gen !== infoSvcCopyGen || panel?.classList.contains("hidden")) return;
+      copyMdBtn.textContent = "Copied Memo ✓";
+      if (infoSvcCopyTimer) clearTimeout(infoSvcCopyTimer);
+      infoSvcCopyTimer = setTimeout(() => {
+        if (gen !== infoSvcCopyGen) return;
+        copyMdBtn.textContent = "Copy Info Services Memo";
+        infoSvcCopyTimer = null;
+      }, 2000);
+    } catch {
+      if (gen === infoSvcCopyGen) {
+        showErrorBanner("Clipboard write blocked by browser — download Info Services .xlsx instead.");
       }
     }
   });

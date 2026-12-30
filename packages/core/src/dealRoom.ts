@@ -101,6 +101,7 @@ import { runLuxuryApparelAudit, type LuxAuditReport } from "./luxuryApparelAudit
 import { runRestaurantQsrAudit, type QsrAuditReport } from "./restaurantQsrAudit.ts";
 import { runGroceryPharmacyAudit, type GrocAuditReport } from "./groceryPharmacyAudit.ts";
 import { runAutoDealershipAudit, type AutoDlrAuditReport } from "./autoDealershipAudit.ts";
+import { runInfoServicesRatingsAudit, type InfoSvcAuditReport } from "./infoServicesRatingsAudit.ts";
 
 export type DiligencePillarId =
   | "EXCEL_AST"
@@ -172,6 +173,7 @@ export type DiligencePillarId =
   | "RESTAURANT_QSR_FRANCHISE"
   | "GROCERY_PHARMACY_CLUBS"
   | "AUTO_DEALERSHIPS_AFTERMARKET"
+  | "INFO_SERVICES_RATINGS"
   | "FX_TRANSLATION"
   | "SAAS_COHORT"
   | "CAP_TABLE"
@@ -294,6 +296,7 @@ export interface DealRoomDiligenceReport {
   restaurantQsrAudit?: QsrAuditReport;
   groceryPharmacyAudit?: GrocAuditReport;
   autoDealershipAudit?: AutoDlrAuditReport;
+  infoServicesRatingsAudit?: InfoSvcAuditReport;
   fx?: FxTranslationAuditReport;
   saas?: SaasCohortAuditReport;
   capTable?: CapTableAuditReport;
@@ -2396,7 +2399,7 @@ export function runExecutiveDiligenceSuite(
       name: "ASC 470-20 / ASU 2020-06 Convertibles",
       status: convertibleDebtAudit.overallStatus,
       score: convScore,
-      weight: 2,
+      weight: 1,
       passCount: convertibleDebtAudit.passCount,
       warningCount: convertibleDebtAudit.warningCount,
       failCount: convertibleDebtAudit.failCount,
@@ -2424,7 +2427,7 @@ export function runExecutiveDiligenceSuite(
       name: "ASC 470-20 / ASU 2020-06 Convertibles",
       status: "NOT_APPLICABLE",
       score: null,
-      weight: 2,
+      weight: 1,
       passCount: 0,
       warningCount: 0,
       failCount: 0,
@@ -8023,7 +8026,202 @@ export function runExecutiveDiligenceSuite(
     });
   }
 
-  // ── Pillar 70: Multi-Currency ASC 830 FX & Constant-Currency Audit (Weight 1 — 24×2% + 52×1% = 100%) ──
+  // ── Pillar 70: Institutional B2B Information Services, Credit Rating Agencies, Credit Bureaus & Index Providers (Weight 1 — 23×2% + 54×1% = 100%) ──
+  const infoServicesRatingsAudit = runInfoServicesRatingsAudit(input, { materiality: safeMateriality });
+  if (infoServicesRatingsAudit.overallStatus !== "INCOMPLETE") {
+    for (const w of infoServicesRatingsAudit.warnings) addWarning(w);
+    const infoFails = infoServicesRatingsAudit.checks.filter((c) => c.status === "FAIL");
+    const infoFailMap = new Map<string, (typeof infoFails)[number]>();
+    for (const f of infoFails) infoFailMap.set(`${f.sheet}::${f.period}::${f.accountKey}`, f);
+    const infoSchedMap = new Map<string, (typeof infoServicesRatingsAudit.schedule)[number]>();
+    for (const s of infoServicesRatingsAudit.schedule) infoSchedMap.set(`${s.sheet}::${s.period}`, s);
+
+    const isCascadingInfoDerived = (c: (typeof infoFails)[number]): boolean => {
+      const k = (ak: string) => `${c.sheet}::${c.period}::${ak}`;
+      const sched = infoSchedMap.get(`${c.sheet}::${c.period}`);
+      const asvRfFail = infoFailMap.get(k("INFO_ASV_ROLLFORWARD"));
+      const cliRfFail = infoFailMap.get(k("INFO_CLIENT_ROLLFORWARD"));
+      const revFail = infoFailMap.get(k("INFO_REV_MIX_PROOF"));
+      const issFail = infoFailMap.get(k("INFO_ISSUANCE_YIELD_PROOF"));
+      const idxFail = infoFailMap.get(k("INFO_INDEX_FEE_PROOF"));
+      const gpFail = infoFailMap.get(k("INFO_GROSS_PROFIT_PROOF"));
+      const ebitFail = infoFailMap.get(k("INFO_EBIT_BRIDGE_PROOF"));
+      const ebitdaFail = infoFailMap.get(k("INFO_EBITDA_BRIDGE_PROOF"));
+      const fcfFail = infoFailMap.get(k("INFO_FCF_BRIDGE_PROOF"));
+      const ndFail = infoFailMap.get(k("INFO_NET_DEBT_PROOF"));
+      const annCandidates = (s: NonNullable<typeof sched>): number[] => {
+        if (s.monthsInPeriod > 0 && s.monthsInPeriod < 12) return [12 / s.monthsInPeriod];
+        if (s.weeksInPeriod === 53) return [52 / 53, 1];
+        return [1];
+      };
+      const ebitMatchesGp = (gpVal: number, ebitActual: number, s: NonNullable<typeof sched>): boolean => {
+        if (s.sgaOutflow === undefined) return false;
+        const tech = s.techRdExpense !== undefined ? Math.abs(s.techRdExpense) : 0;
+        const oth = s.otherOpex !== undefined ? s.otherOpex : 0;
+        const da = s.daExpense !== undefined ? Math.abs(s.daExpense) : 0;
+        const cands = [gpVal - s.sgaOutflow - tech - oth];
+        if (da > 0) cands.push(gpVal - s.sgaOutflow - tech - oth - da);
+        return cands.some((imp) => Math.abs(ebitActual - imp) <= Math.max(s.moneyTol, 0.005 * Math.abs(imp)));
+      };
+
+      if (c.accountKey === "INFO_ASV_CARRYFORWARD" && typeof c.actual === "number" && typeof c.expected === "number" && sched) {
+        const priorRf = infoFails.find((f) => f.sheet === c.sheet && f.accountKey === "INFO_ASV_ROLLFORWARD" && typeof f.expected === "number" && f.actual === c.expected);
+        if (priorRf && typeof priorRf.expected === "number" && Math.abs(c.actual - priorRf.expected) <= Math.max(sched.moneyTol, 0.005 * Math.abs(priorRf.expected))) return true;
+        if (asvRfFail && typeof asvRfFail.expected === "number" && typeof asvRfFail.actual === "number") {
+          const adjCurExp = asvRfFail.expected - c.actual + c.expected;
+          if (Math.abs(asvRfFail.actual - adjCurExp) <= Math.max(sched.moneyTol, 0.005 * Math.abs(asvRfFail.actual))) return true;
+        }
+      }
+      if (c.accountKey === "INFO_CLIENT_CARRYFORWARD" && typeof c.actual === "number" && typeof c.expected === "number") {
+        const priorRf = infoFails.find((f) => f.sheet === c.sheet && f.accountKey === "INFO_CLIENT_ROLLFORWARD" && typeof f.expected === "number" && f.actual === c.expected);
+        if (priorRf && typeof priorRf.expected === "number" && Math.abs(c.actual - priorRf.expected) <= 0.01) return true;
+        if (cliRfFail && typeof cliRfFail.expected === "number" && typeof cliRfFail.actual === "number") {
+          const adjCurExp = cliRfFail.expected - c.actual + c.expected;
+          if (Math.abs(cliRfFail.actual - adjCurExp) <= 0.01) return true;
+        }
+      }
+      if (c.accountKey === "INFO_ARPC_PROOF" && typeof c.actual === "number" && sched) {
+        if (asvRfFail && typeof asvRfFail.expected === "number" && sched.endClients && sched.endClients > 0) {
+          if (Math.abs(c.actual - asvRfFail.expected / sched.endClients) <= Math.max(100, 0.02 * Math.abs(c.actual))) return true;
+        }
+        if (cliRfFail && typeof cliRfFail.expected === "number" && cliRfFail.expected > 0 && sched.endAsv !== undefined) {
+          if (Math.abs(c.actual - sched.endAsv / cliRfFail.expected) <= Math.max(100, 0.02 * Math.abs(c.actual))) return true;
+        }
+      }
+      if (revFail && typeof revFail.expected === "number" && typeof revFail.actual === "number" && revFail.expected > 0 && sched && typeof c.actual === "number") {
+        if (c.accountKey === "INFO_ISSUANCE_YIELD_PROOF" && issFail && typeof issFail.expected === "number" && typeof issFail.actual === "number") {
+          const adjRevExp = revFail.expected - issFail.actual + issFail.expected;
+          if (Math.abs(revFail.actual - adjRevExp) <= Math.max(sched.moneyTol, 0.01 * Math.abs(revFail.actual))) return true;
+        }
+        if (c.accountKey === "INFO_INDEX_FEE_PROOF" && idxFail && typeof idxFail.expected === "number" && typeof idxFail.actual === "number") {
+          const adjRevExp = revFail.expected - idxFail.actual + idxFail.expected;
+          if (Math.abs(revFail.actual - adjRevExp) <= Math.max(sched.moneyTol, 0.01 * Math.abs(revFail.actual))) return true;
+        }
+        const trueRev = revFail.expected;
+        const trueGp = !sched.grossProfitWasDerived && sched.grossProfit !== undefined
+          ? sched.grossProfit
+          : sched.costOfServices !== undefined
+            ? trueRev - Math.abs(sched.costOfServices)
+            : undefined;
+        if (c.accountKey === "INFO_RECURRING_MIX_PROOF" && sched.recurringRev !== undefined) {
+          // RT89-05: Support single-typo in Total Revenue (trueRev = revFail.expected) OR in Recurring Rev / Asset-Based Rev (trueRev = revFail.actual, inferring true stream from revFail.actual minus other clean streams)!
+          const recOnly = sched.recurringRev / trueRev;
+          const recWithAb = sched.assetBasedRev !== undefined ? (sched.recurringRev + sched.assetBasedRev) / trueRev : recOnly;
+          if (Math.abs(c.actual - recOnly) <= 0.005 || Math.abs(c.actual - recWithAb) <= 0.005) return true;
+          if (revFail.actual > 0) {
+            const txnVal = sched.transactionalRev ?? 0;
+            const abVal = idxFail && typeof idxFail.expected === "number" ? idxFail.expected : (sched.assetBasedRev ?? 0);
+            const othVal = sched.otherRev ?? 0;
+            const impRec = revFail.actual - txnVal - abVal - othVal;
+            if (impRec >= 0) {
+              const impRecOnly = impRec / revFail.actual;
+              const impRecWithAb = (impRec + abVal) / revFail.actual;
+              if (Math.abs(c.actual - impRecOnly) <= 0.005 || Math.abs(c.actual - impRecWithAb) <= 0.005) return true;
+            }
+            const impRecPlusAb = (sched.recurringRev + abVal) / revFail.actual;
+            if (Math.abs(c.actual - impRecPlusAb) <= 0.005) return true;
+          }
+        } else if (c.accountKey === "INFO_GROSS_PROFIT_PROOF" && sched.costOfServices !== undefined) {
+          const impGp = trueRev - Math.abs(sched.costOfServices);
+          if (Math.abs(c.actual - impGp) <= Math.max(sched.moneyTol, 0.005 * Math.abs(impGp))) return true;
+        } else if (c.accountKey === "INFO_GROSS_MARGIN_PROOF" && trueGp !== undefined) {
+          if (Math.abs(c.actual - trueGp / trueRev) <= 0.005) return true;
+        } else if (c.accountKey === "INFO_EBIT_BRIDGE_PROOF" && sched.grossProfitWasDerived && trueGp !== undefined) {
+          if (ebitMatchesGp(trueGp, c.actual, sched)) return true;
+        } else if (c.accountKey === "INFO_EBIT_MARGIN_PROOF" && sched.ebit !== undefined) {
+          if (Math.abs(c.actual - sched.ebit / trueRev) <= 0.005) return true;
+        } else if (c.accountKey === "INFO_EBITDA_MARGIN_PROOF" && sched.adjEbitda !== undefined) {
+          if (Math.abs(c.actual - sched.adjEbitda / trueRev) <= 0.005) return true;
+        } else if (c.accountKey === "INFO_FCF_MARGIN_PROOF" && sched.fcf !== undefined) {
+          if (Math.abs(c.actual - sched.fcf / trueRev) <= 0.005) return true;
+        }
+      }
+      if (gpFail && typeof gpFail.expected === "number" && sched && typeof c.actual === "number") {
+        if (c.accountKey === "INFO_GROSS_MARGIN_PROOF" && sched.totalRevenue && sched.totalRevenue > 0) {
+          if (Math.abs(c.actual - gpFail.expected / sched.totalRevenue) <= 0.005) return true;
+        }
+        if (c.accountKey === "INFO_EBIT_BRIDGE_PROOF" && ebitMatchesGp(gpFail.expected, c.actual, sched)) return true;
+      }
+      if (ebitFail && typeof ebitFail.expected === "number" && sched && typeof c.actual === "number") {
+        // RT89-05: Test both ebitFail.expected AND the D&A-included/excluded EBIT candidate (when +20%/+50% EBIT typo made INFO_EBIT_BRIDGE_PROOF pick the no-D&A candidate)!
+        const ebitCands = [ebitFail.expected];
+        if (sched.daExpense !== undefined) {
+          const daAbs = Math.abs(sched.daExpense);
+          ebitCands.push(ebitFail.expected - daAbs, ebitFail.expected + daAbs);
+        }
+        if (c.accountKey === "INFO_EBIT_MARGIN_PROOF" && sched.totalRevenue && sched.totalRevenue > 0) {
+          if (ebitCands.some((ec) => Math.abs((c.actual as number) - ec / sched.totalRevenue!) <= 0.005)) return true;
+        }
+        if (c.accountKey === "INFO_EBITDA_BRIDGE_PROOF" && sched.daExpense !== undefined) {
+          const da = Math.abs(sched.daExpense);
+          const sbc = sched.sbcExpense !== undefined ? Math.abs(sched.sbcExpense) : 0;
+          if (
+            ebitCands.some(
+              (ec) =>
+                Math.abs((c.actual as number) - (ec + da)) <= Math.max(sched.moneyTol, 0.005 * Math.abs(c.actual as number)) ||
+                (sbc > 0 && Math.abs((c.actual as number) - (ec + da + sbc)) <= Math.max(sched.moneyTol, 0.005 * Math.abs(c.actual as number))),
+            )
+          ) return true;
+        }
+      }
+      if (ebitdaFail && typeof ebitdaFail.expected === "number" && ebitdaFail.expected > 0 && sched && typeof c.actual === "number") {
+        if (c.accountKey === "INFO_EBITDA_MARGIN_PROOF" && sched.totalRevenue && sched.totalRevenue > 0 && Math.abs(c.actual - ebitdaFail.expected / sched.totalRevenue) <= 0.005) return true;
+        if (c.accountKey === "INFO_FCF_CONVERSION_PROOF" && sched.fcf !== undefined && Math.abs(c.actual - sched.fcf / ebitdaFail.expected) <= 0.005) return true;
+        if (c.accountKey === "INFO_NET_LEVERAGE_PROOF" && sched.netDebt !== undefined && annCandidates(sched).some((af) => Math.abs(c.actual as number - sched.netDebt! / ((ebitdaFail.expected as number) * af)) <= 0.08)) return true;
+      }
+      if (fcfFail && typeof fcfFail.expected === "number" && sched && typeof c.actual === "number") {
+        if (c.accountKey === "INFO_FCF_MARGIN_PROOF" && sched.totalRevenue && sched.totalRevenue > 0 && Math.abs(c.actual - fcfFail.expected / sched.totalRevenue) <= 0.005) return true;
+        if (c.accountKey === "INFO_FCF_CONVERSION_PROOF") {
+          if (sched.adjEbitda && sched.adjEbitda > 0 && Math.abs(c.actual - fcfFail.expected / sched.adjEbitda) <= 0.005) return true;
+          if (sched.adjNetIncome && sched.adjNetIncome > 0 && Math.abs(c.actual - fcfFail.expected / sched.adjNetIncome) <= 0.005) return true;
+        }
+      }
+      if (ndFail && typeof ndFail.expected === "number" && sched?.adjEbitda && sched.adjEbitda > 0 && typeof c.actual === "number") {
+        if (c.accountKey === "INFO_NET_LEVERAGE_PROOF" && annCandidates(sched).some((af) => Math.abs(c.actual as number - (ndFail.expected as number) / (sched.adjEbitda! * af)) <= 0.08)) return true;
+      }
+      return false;
+    };
+    const infoIndepFails = infoFails.filter((c) => !isCascadingInfoDerived(c)).length;
+    const infoScore = Math.max(0, Math.round(100 - infoIndepFails * 25 - infoServicesRatingsAudit.warningCount * 8));
+    const infoTags: string[] = [];
+    if (infoServicesRatingsAudit.metrics.latestRecurringMixPct !== undefined) infoTags.push(`Rec ${(infoServicesRatingsAudit.metrics.latestRecurringMixPct * 100).toFixed(1)}%`);
+    if (infoServicesRatingsAudit.metrics.latestRetentionRatePct !== undefined) infoTags.push(`Ret ${(infoServicesRatingsAudit.metrics.latestRetentionRatePct * 100).toFixed(1)}%`);
+    if (infoServicesRatingsAudit.metrics.latestEbitMarginPct !== undefined) infoTags.push(`EBIT ${(infoServicesRatingsAudit.metrics.latestEbitMarginPct * 100).toFixed(1)}%`);
+    if (infoServicesRatingsAudit.metrics.latestFcfConversionPct !== undefined) infoTags.push(`FCF Conv ${(infoServicesRatingsAudit.metrics.latestFcfConversionPct * 100).toFixed(0)}%`);
+    pillars.push({
+      id: "INFO_SERVICES_RATINGS",
+      name: "Info Services, Ratings & Indices",
+      status: infoServicesRatingsAudit.overallStatus,
+      score: infoScore,
+      weight: 1,
+      passCount: infoServicesRatingsAudit.passCount,
+      warningCount: infoServicesRatingsAudit.warningCount,
+      failCount: infoServicesRatingsAudit.failCount,
+      headline: `${infoServicesRatingsAudit.metrics.standardLabel} (${infoServicesRatingsAudit.metrics.periodCount} periods${infoTags.length > 0 ? ` · ${infoTags.join(" · ")}` : ""}): ${infoServicesRatingsAudit.passCount} Pass · ${infoServicesRatingsAudit.warningCount} Warn · ${infoServicesRatingsAudit.failCount} Fail`,
+    });
+    for (const c of infoServicesRatingsAudit.checks) {
+      if (c.status === "FAIL") {
+        const isDerived = isCascadingInfoDerived(c);
+        pushFlag("INFO_SERVICES_RATINGS", "Info Services, Ratings & Indices", isDerived ? "HIGH" : "CRITICAL", "RED", c.label, c.detail, c.refs);
+      } else if (c.status === "WARNING") {
+        pushFlag("INFO_SERVICES_RATINGS", "Info Services, Ratings & Indices", "MEDIUM", "AMBER", c.label, c.detail, c.refs);
+      }
+    }
+  } else {
+    pillars.push({
+      id: "INFO_SERVICES_RATINGS",
+      name: "Info Services, Ratings & Indices",
+      status: "NOT_APPLICABLE",
+      score: null,
+      weight: 1,
+      passCount: 0,
+      warningCount: 0,
+      failCount: 0,
+      headline: "No B2B Information Services, Credit Rating Agency, Credit Bureau or Financial Index Provider (ASV/ACV Run-Rate, Recurring Mix, Ratings Issuance Yield, Index-Linked AUM Fees or Retention) schedule detected.",
+    });
+  }
+
+  // ── Pillar 71: Multi-Currency ASC 830 FX & Constant-Currency Audit (Weight 1 — 23×2% + 54×1% = 100%) ──
   const fxMat =
     safeMateriality !== undefined
       ? safeMateriality
@@ -8473,6 +8671,7 @@ export function runExecutiveDiligenceSuite(
     restaurantQsrAudit,
     groceryPharmacyAudit,
     autoDealershipAudit,
+    infoServicesRatingsAudit,
     fx,
     saas,
     capTable,
@@ -8513,7 +8712,7 @@ export function buildDealRoomMemoMarkdown(
   lines.push(``);
 
   lines.push(
-    `## 76-Pillar Diligence Scorecard`,
+    `## 77-Pillar Diligence Scorecard`,
     ``,
     `| Pillar | Status | Score | Weight | Pass | Warn | Fail | Summary |`,
     `| --- | :---: | ---: | ---: | ---: | ---: | ---: | --- |`,

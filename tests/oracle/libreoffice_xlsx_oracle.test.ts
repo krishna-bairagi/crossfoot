@@ -1270,6 +1270,17 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
             ["QRTEXC_V98_AUTO", { formula: "=QUARTILE.EXC(Data!C2:C5,2)" }],
             ["STDEVS_V98_AUTO", { formula: "=STDEV.S(12,18,24,30,46)" }],
             ["STDEVP_V98_AUTO", { formula: "=STDEV.P(12,18,24,30,46)" }],
+            // v9.9.0 (1,120 CANONICAL FNS!! 1,110 -> 1,120/1,120 STRICTLY UNIQUE LIVE CALC ROWS!!): +10 Non-Duplicate Live LibreOffice Calc parity checks backing v9.9.0 LEGACY.* Variance, Covariance, Confidence & Beta/Binom handlers!
+            ["VARS_V99_INFO", { formula: "=VAR.S(12,18,24,30,46)" }],
+            ["VARP_V99_INFO", { formula: "=VAR.P(12,18,24,30,46)" }],
+            ["COVP_V99_INFO", { formula: "=COVARIANCE.P(Data!C2:C5,Data!D2:D5)" }],
+            ["COVS_V99_INFO", { formula: "=COVARIANCE.S(Data!C2:C4,Data!D2:D4)" }],
+            ["CONFNORM_V99_INFO", { formula: "=CONFIDENCE.NORM(0.05,12,64)" }],
+            ["CONFT_V99_INFO", { formula: "=CONFIDENCE.T(0.05,12,25)" }],
+            ["BETADIST_V99_INFO", { formula: "=BETA.DIST(0.6,2,5,TRUE)" }],
+            ["BETAINV_V99_INFO", { formula: "=BETA.INV(0.95904,2,5)" }],
+            ["BINOMDIST_V99_INFO", { formula: "=BINOM.DIST(4,10,0.4,FALSE)" }],
+            ["BINOMINV_V99_INFO", { formula: "=BINOM.INV(10,0.4,0.6)" }],
           ],
         },
       ]);
@@ -2515,6 +2526,17 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
         1109: 900, // QUARTILE.EXC([400,850,950,1200], 2)
         1110: Math.sqrt(170), // STDEV.S(12,18,24,30,46)
         1111: Math.sqrt(136), // STDEV.P(12,18,24,30,46)
+        // v9.9.0 (1,120 CANONICAL FNS — 1,120/1,120 STRICTLY UNIQUE LIVE CALC ROWS!!)
+        1112: 170, // VAR.S(12,18,24,30,46)
+        1113: 136, // VAR.P(12,18,24,30,46)
+        1114: -250, // COVARIANCE.P([1200,850,950,400], [2,3,1,4])
+        1115: -50, // COVARIANCE.S([1200,850,950], [2,3,1]) = (-150 + 50) / 2 = -50
+        1116: 2.939945976810081, // CONFIDENCE.NORM(0.05, 12, 64)
+        1117: 4.953356547907356, // CONFIDENCE.T(0.05, 12, 25) = t_{0.025,24} * 12 / 5
+        1118: 0.95904, // BETA.DIST(0.6, 2, 5, TRUE) = 1 - 0.4^5 * (1 + 3)
+        1119: 0.6, // BETA.INV(0.95904, 2, 5)
+        1120: 0.250822656, // BINOM.DIST(4, 10, 0.4, FALSE)
+        1121: 4, // BINOM.INV(10, 0.4, 0.6)
       };
 
       const parsedLocal = await parseXlsxBytes(rawBytes, "local.xlsx");
@@ -2570,7 +2592,7 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
         expect(existsSync(loOutPath)).toBe(true);
         const parsedLo = await parseXlsxBytes(new Uint8Array(readFileSync(loOutPath)), "lo_recalc.xlsx");
         const modelSheet = parsedLo.sheets.find((s) => s.name === "Model")!;
-        // Verify EVERY SINGLE ONE of the 1110 oracle rows (B2..B1111) against REAL LibreOffice Calc!!
+        // Verify EVERY SINGLE ONE of the 1120 oracle rows (B2..B1121) against REAL LibreOffice Calc!!
         for (const rowStr of Object.keys(expectedByRow)) {
           const r = Number(rowStr);
           const cell = modelSheet.cells.get(`B${r}`)!;
