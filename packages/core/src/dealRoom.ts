@@ -1,11 +1,11 @@
 /**
- * Crossfoot v9.5.0 — 73-Pillar Institutional M&A / QoE & Investment Committee (IC) Deal-Room Diligence Suite! (1,080 CANONICAL EXCEL FUNCTIONS!)
+ * Crossfoot v10.4.0 — 82-Pillar Institutional M&A / QoE & Investment Committee (IC) Deal-Room Diligence Suite! (1,170 CANONICAL EXCEL FUNCTIONS!)
  *
- * Orchestrates ALL 73 deterministic Crossfoot financial verification engines in a single zero-upload pass (weights sum = 100%: 27×2% + 46×1% = 100% EXACT!).
- *  1..27. Core GAAP/IFRS Accounting & Valuation Pillars (2% each × 27 = 54%: Excel AST, 3-Statement, DCF/EV, LBO/Debt, M&A PPA, ASC 842 Leases, ASC 606 RevRec, ASC 740 Tax, ASC 718 SBC, ASC 360 PP&E, ASC 330 Inventory, ASC 326 CECL, ASC 715 Pension, ASC 350-20 Goodwill, ASC 815 Hedges, ASC 280 Segments, ASC 410/450 Provisions, ASC 810 Consolidation, ASC 230 Cash Flow, ASC 505 Equity, ASC 820 Fair Value, ASC 835-30 EIR, ASC 205-20 Disc Ops, ASC 470-20 Convertibles, ASC 835-20 Cap Interest, ASC 350-40 Software Cap, ASC 860 Securitization)
- * 28..66. Institutional Vertical & Sector Pillars (1% each × 39 = 39%: 28. Gov Grants ASC 832, 29. Marketable Securities ASC 320, 30. Sale-Leaseback ASC 842-40, 31. Insurance ASC 944, 32. Fund NAV ASC 946, 33. Extractive ASC 932, 34. REIT NAREIT/EPRA, 35. Basel III Bank, 36. DOT Form 41 / IATA Aviation, 37. Telecom/Towers, 38. Retail/Hospitality, 39. Regulated Utilities, 40. Pharma/Biotech, 41. Semiconductor/AI, 42. Auto/EV OEM, 43. Defense/Aero, 44. Shipping/Logistics, 45. Payments/FinTech, 46. Media/AdTech, 47. Healthcare/Hospital, 48. Agri/CPG, 49. Industrial/Equipment Rental, 50. Wealth/Brokerage, 51. Chemicals/Refining, 52. Marketplace/Gig, 53. Sports/Venues, 54. Consulting/Staffing, 55. Waste/Recycling, 56. EdTech/Higher-Ed, 57. Cloud/Cyber/AI, 58. Consumer Lending/BNPL, 59. Data Centers/Digital Infra, 60. Private Credit/BDC, 61. Clean Energy/BESS, 62. Life Sciences/CRO/CDMO, 63. Aviation/Railcar/Container Equipment Lessors, 64. Packaging, Paperboard, Corrugated & Beverage Containers, 65. Homebuilders, Residential Developers & Building Products, 66. Luxury Goods, Apparel, Footwear & Global Brand Houses)
- * 67..73. Cross-Cutting Financial & Forensic Pillars (1% each × 7 = 7%: ASC 830 FX, SaaS ARR/NDR, Cap Table/ASC 260, Working Capital KPIs, Debt Covenants, Benford Forensics, Multi-Period Variance Bridge)
- * (Total weights = 27×2% + 46×1% = 100% EXACT!)
+ * Orchestrates ALL 82 deterministic Crossfoot financial verification engines in a single zero-upload pass (weights sum = 100%: 18×2% + 64×1% = 100% EXACT!).
+ *  1..18. Core GAAP/IFRS Accounting & Valuation Pillars (2% each × 18 = 36%)
+ * 19..75. Institutional Accounting & Vertical Sector Pillars (1% each × 57 = 57%, incl. 36. DOT Form 41 / IATA Aviation through 74. Insurance Brokers & MGAs and 75. Regulated Transport Infrastructure, Toll Roads, Airports & Container Ports!)
+ * 76..82. Cross-Cutting Financial & Forensic Pillars (1% each × 7 = 7%: ASC 830 FX, SaaS ARR/NDR, Cap Table/ASC 260, Working Capital KPIs, Debt Covenants, Benford Forensics, Multi-Period Variance Bridge)
+ * (Total weights = 18×2% + 64×1% = 100% EXACT!)
  *
  * Produces:
  *  - Weighted Composite Institutional Diligence Score (`0..100`, Grade `A+..F`) scoring ONLY applicable pillars
@@ -106,6 +106,7 @@ import { runExchangesMarketInfraAudit, type ExchAuditReport } from "./exchangesM
 import { runMedtechDevicesAudit, type MedtechAuditReport } from "./medtechDevicesAudit.ts";
 import { runEpcConstructionAggregatesAudit, type EpcAuditReport } from "./epcConstructionAggregatesAudit.ts";
 import { runInsuranceBrokersMgaAudit, type BrokerAuditReport } from "./insuranceBrokersMgaAudit.ts";
+import { runTransportInfraConcessionsAudit, type InfraAuditReport } from "./transportInfraConcessionsAudit.ts";
 
 export type DiligencePillarId =
   | "EXCEL_AST"
@@ -182,6 +183,7 @@ export type DiligencePillarId =
   | "MEDTECH_DEVICES_DIAG"
   | "EPC_CONSTRUCTION_AGGREGATES"
   | "INSURANCE_BROKERS_MGA"
+  | "AIRPORTS_TOLLROADS_INFRA"
   | "FX_TRANSLATION"
   | "SAAS_COHORT"
   | "CAP_TABLE"
@@ -309,6 +311,7 @@ export interface DealRoomDiligenceReport {
   medtechDevicesAudit?: MedtechAuditReport;
   epcConstructionAudit?: EpcAuditReport;
   insuranceBrokerAudit?: BrokerAuditReport;
+  transportInfraAudit?: InfraAuditReport;
   fx?: FxTranslationAuditReport;
   saas?: SaasCohortAuditReport;
   capTable?: CapTableAuditReport;
@@ -1848,7 +1851,7 @@ export function runExecutiveDiligenceSuite(
       name: "ASC 230 / IAS 7 Cash Flow & FCF",
       status: cashFlowAudit.overallStatus,
       score: cfScore,
-      weight: 2,
+      weight: 1,
       passCount: cashFlowAudit.passCount,
       warningCount: cashFlowAudit.warningCount,
       failCount: cashFlowAudit.failCount,
@@ -1883,7 +1886,7 @@ export function runExecutiveDiligenceSuite(
       name: "ASC 230 / IAS 7 Cash Flow & FCF",
       status: "NOT_APPLICABLE",
       score: null,
-      weight: 2,
+      weight: 1,
       passCount: 0,
       warningCount: 0,
       failCount: 0,
@@ -1891,7 +1894,7 @@ export function runExecutiveDiligenceSuite(
     });
   }
 
-  // ── Pillar 20: ASC 505 / IAS 1 Statement of Stockholders' Equity, Retained Earnings, Treasury & Shares Audit (Weight 4) ──
+  // ── Pillar 20: ASC 505 / IAS 1 Statement of Stockholders' Equity, Retained Earnings, Treasury & Shares Audit (Weight 1) ──
   const equityAudit = runEquityAudit(input, { materiality: safeMateriality });
   if (equityAudit.overallStatus !== "INCOMPLETE") {
     for (const w of equityAudit.warnings) addWarning(w);
@@ -9152,7 +9155,179 @@ export function runExecutiveDiligenceSuite(
     });
   }
 
-  // ── Pillar 75: Multi-Currency ASC 830 FX & Constant-Currency Audit (Weight 1 — 19×2% + 62×1% = 100%) ──
+  // ── Pillar 75: Regulated Transport Infrastructure, Toll Roads, Airports & Container Ports (Weight 1 — 18×2% + 64×1% = 100%!) ──
+  const transportInfraAudit = runTransportInfraConcessionsAudit({ xlsxModel: input.xlsxModel, pdfModel: input.pdfModel, sourceName });
+  if (transportInfraAudit.overallStatus !== "NOT_DETECTED") {
+    for (const w of transportInfraAudit.warnings) addWarning(w);
+    const infraFails = transportInfraAudit.checks.filter((c) => c.status === "FAIL");
+    const infraSchedByKey = new Map(transportInfraAudit.schedule.map((s) => [`${s.sheet}||${s.period}`, s]));
+    const isCascadingInfraDerived = (c: (typeof infraFails)[number]): boolean => {
+      const samePeriodFails = infraFails.filter((f) => f.sheet === c.sheet && f.period === c.period && f.id !== c.id);
+      if (samePeriodFails.length === 0) return false;
+      const sched = infraSchedByKey.get(`${c.sheet}||${c.period}`);
+      const aeroFail = samePeriodFails.find((f) => f.accountKey === "INFRA_AERO_REV_PROOF");
+      const commFail = samePeriodFails.find((f) => f.accountKey === "INFRA_COMMERCIAL_REV_PROOF");
+      const tollFail = samePeriodFails.find((f) => f.accountKey === "INFRA_TOLL_REV_PROOF");
+      const portFail = samePeriodFails.find((f) => f.accountKey === "INFRA_PORT_REV_PROOF");
+      const revFail = samePeriodFails.find((f) => f.accountKey === "INFRA_REV_MIX_PROOF");
+      const opexFail = samePeriodFails.find((f) => f.accountKey === "INFRA_OPEX_RATIO_PROOF");
+      const concFeeFail = samePeriodFails.find((f) => f.accountKey === "INFRA_CONCESSION_FEE_PROOF");
+      const ebitdaFail = samePeriodFails.find((f) => f.accountKey === "INFRA_EBITDA_BRIDGE_PROOF");
+      const capexFail = samePeriodFails.find((f) => f.accountKey === "INFRA_CAPEX_MIX_PROOF");
+      const cfadsFail = samePeriodFails.find((f) => f.accountKey === "INFRA_CFADS_BRIDGE_PROOF");
+      const fcfFail = samePeriodFails.find((f) => f.accountKey === "INFRA_FCF_BRIDGE_PROOF");
+      const ndFail = samePeriodFails.find((f) => f.accountKey === "INFRA_NET_DEBT_PROOF");
+      const annFactor = sched && sched.monthsInPeriod > 0 && sched.monthsInPeriod < 12 ? 12 / sched.monthsInPeriod : 1;
+      const ifricCostOut = sched?.ifric12ConstructionCost !== undefined ? Math.abs(sched.ifric12ConstructionCost) : 0;
+
+      // RT94-11 (1): Single-typo PAX cascade between INFRA_AERO_REV_PROOF and INFRA_COMMERCIAL_REV_PROOF (dedup COMMERCIAL onto AERO when implied PAX matches!)
+      if (
+        c.accountKey === "INFRA_COMMERCIAL_REV_PROOF" &&
+        aeroFail &&
+        typeof aeroFail.actual === "number" &&
+        typeof c.actual === "number" &&
+        sched?.aeroRevPerPax &&
+        sched.aeroRevPerPax > 0 &&
+        sched?.commercialRevPerPax &&
+        sched.commercialRevPerPax > 0
+      ) {
+        const impliedPaxFromAero = aeroFail.actual / sched.aeroRevPerPax;
+        const impliedComm = impliedPaxFromAero * sched.commercialRevPerPax;
+        if (Math.abs(c.actual - impliedComm) <= Math.max(sched.moneyTol, 0.015 * Math.abs(c.actual))) return true;
+      }
+
+      // Single-typo cascade from Aero / Commercial / Toll / Port rev proof into Rev Mix
+      if (c.accountKey === "INFRA_REV_MIX_PROOF" && typeof c.expected === "number" && typeof c.actual === "number" && sched) {
+        for (const subF of [aeroFail, commFail, tollFail, portFail]) {
+          if (subF && typeof subF.expected === "number" && typeof subF.actual === "number") {
+            const adjExp = c.expected - subF.actual + subF.expected;
+            if (Math.abs(c.actual - adjExp) <= Math.max(sched.moneyTol, 0.01 * Math.abs(c.actual))) return true;
+          }
+        }
+      }
+      // Single-typo cascade from Total Revenue (INFRA_REV_MIX_PROOF) into downstream ratios & EBITDA bridge (RT94-11: includes IFRIC 12 cost!)
+      if (revFail && typeof revFail.expected === "number" && typeof revFail.actual === "number" && revFail.expected > 0 && sched && typeof c.actual === "number") {
+        const trueRev = revFail.expected;
+        const trueRevExIfric = sched.ifric12ConstructionRev && trueRev > sched.ifric12ConstructionRev ? trueRev - sched.ifric12ConstructionRev : trueRev;
+        if (c.accountKey === "INFRA_NON_AERO_SHARE_PROOF" && sched.commercialRevenue !== undefined) {
+          if ([trueRev, trueRevExIfric].some((rb) => rb > 0 && Math.abs((c.actual as number) - sched.commercialRevenue! / rb) <= 0.006)) return true;
+        } else if (c.accountKey === "INFRA_OPEX_RATIO_PROOF" && sched.opexExclDa !== undefined) {
+          if (Math.abs(c.actual - Math.abs(sched.opexExclDa) / trueRev) <= 0.006) return true;
+        } else if (c.accountKey === "INFRA_CONCESSION_FEE_PROOF" && sched.concessionFees !== undefined) {
+          if (Math.abs(c.actual - Math.abs(sched.concessionFees) / trueRev) <= 0.006) return true;
+        } else if (c.accountKey === "INFRA_EBITDA_BRIDGE_PROOF" && sched.opexExclDa !== undefined) {
+          const opOut = Math.abs(sched.opexExclDa);
+          const cfOut = sched.concessionFees !== undefined ? Math.abs(sched.concessionFees) : 0;
+          const ebCands = [trueRev - opOut - cfOut, trueRev - opOut];
+          if (ifricCostOut > 0) ebCands.push(trueRev - opOut - cfOut - ifricCostOut, trueRev - opOut - ifricCostOut);
+          if (ebCands.some((cand) => Math.abs((c.actual as number) - cand) <= Math.max(sched.moneyTol, 0.01 * Math.abs(c.actual as number)))) return true;
+        } else if (c.accountKey === "INFRA_EBITDA_MARGIN_PROOF" && sched.ebitda !== undefined) {
+          if ([trueRev, trueRevExIfric].some((rb) => rb > 0 && Math.abs((c.actual as number) - sched.ebitda! / rb) <= 0.004)) return true;
+        }
+      }
+      // Single-typo cascade from OpEx or Concession Fee into EBITDA bridge
+      if (c.accountKey === "INFRA_EBITDA_BRIDGE_PROOF" && sched && sched.totalRevenue && typeof c.actual === "number") {
+        if (opexFail && typeof opexFail.actual === "number") {
+          const impOpex = Math.abs(opexFail.actual) * sched.totalRevenue;
+          const cfOut = sched.concessionFees !== undefined ? Math.abs(sched.concessionFees) : 0;
+          if ([sched.totalRevenue - impOpex - cfOut, sched.totalRevenue - impOpex - cfOut - ifricCostOut].some((cand) => Math.abs((c.actual as number) - cand) <= Math.max(sched.moneyTol, 0.015 * Math.abs(c.actual as number)))) return true;
+        }
+        if (concFeeFail && typeof concFeeFail.actual === "number" && sched.opexExclDa !== undefined) {
+          const impCf = Math.abs(concFeeFail.actual) * sched.totalRevenue;
+          if ([sched.totalRevenue - Math.abs(sched.opexExclDa) - impCf, sched.totalRevenue - Math.abs(sched.opexExclDa) - impCf - ifricCostOut].some((cand) => Math.abs((c.actual as number) - cand) <= Math.max(sched.moneyTol, 0.015 * Math.abs(c.actual as number)))) return true;
+        }
+      }
+      // Single-typo cascade from EBITDA (INFRA_EBITDA_BRIDGE_PROOF) into EBITDA Margin, EBIT, CFADS, DSCR & Net Leverage
+      if (ebitdaFail && typeof ebitdaFail.expected === "number" && sched && typeof c.actual === "number") {
+        const trueEb = ebitdaFail.expected;
+        if (c.accountKey === "INFRA_EBITDA_MARGIN_PROOF" && sched.totalRevenue && sched.totalRevenue > 0) {
+          const revExIfric = sched.ifric12ConstructionRev && sched.totalRevenue > sched.ifric12ConstructionRev ? sched.totalRevenue - sched.ifric12ConstructionRev : sched.totalRevenue;
+          if ([sched.totalRevenue, revExIfric].some((rb) => rb > 0 && Math.abs((c.actual as number) - trueEb / rb) <= 0.004)) return true;
+        } else if (c.accountKey === "INFRA_EBIT_BRIDGE_PROOF" && sched.daAmortization !== undefined) {
+          if (Math.abs(c.actual - (trueEb - Math.abs(sched.daAmortization))) <= Math.max(sched.moneyTol, 0.01 * Math.abs(c.actual))) return true;
+        } else if (c.accountKey === "INFRA_CFADS_BRIDGE_PROOF") {
+          const taxOut = sched.cashTaxes !== undefined ? Math.abs(sched.cashTaxes) : 0;
+          const mCapOut = sched.maintenanceCapex !== undefined ? Math.abs(sched.maintenanceCapex) : 0;
+          if ([trueEb - taxOut - mCapOut, trueEb - taxOut].some((n) => Math.abs((c.actual as number) - n) <= Math.max(sched.moneyTol, 0.01 * Math.abs(c.actual as number)))) return true;
+        } else if (c.accountKey === "INFRA_DSCR_PROOF" && sched.debtService && Math.abs(sched.debtService) > 0) {
+          const ds = Math.abs(sched.debtService);
+          const taxOut = sched.cashTaxes !== undefined ? Math.abs(sched.cashTaxes) : 0;
+          const mCapOut = sched.maintenanceCapex !== undefined ? Math.abs(sched.maintenanceCapex) : 0;
+          if ([trueEb - taxOut - mCapOut, trueEb - taxOut].some((n) => Math.abs((c.actual as number) - n / ds) <= Math.max(0.05, 0.02 * Math.abs(c.actual as number)))) return true;
+        } else if (c.accountKey === "INFRA_NET_LEVERAGE_PROOF" && sched.netDebt !== undefined && trueEb > 0) {
+          if (Math.abs(c.actual - sched.netDebt / (trueEb * annFactor)) <= Math.max(0.08, 0.02 * Math.abs(c.actual))) return true;
+        }
+      }
+      // RT94-11 (2): Single-typo cascade from CapEx Mix -> FCF Bridge, CFADS Bridge & DSCR (supports implied MaintCapEx = TotalCapEx - ExpansionCapEx!)
+      if (capexFail && typeof capexFail.expected === "number" && typeof capexFail.actual === "number" && sched && typeof c.actual === "number") {
+        const impliedMaint = sched.expansionCapex !== undefined ? Math.max(0, capexFail.actual - Math.abs(sched.expansionCapex)) : undefined;
+        if (c.accountKey === "INFRA_FCF_BRIDGE_PROOF" && sched.ocf !== undefined) {
+          const fcfCands = [sched.ocf - capexFail.expected];
+          if (impliedMaint !== undefined) fcfCands.push(sched.ocf - impliedMaint);
+          if (fcfCands.some((cand) => Math.abs((c.actual as number) - cand) <= Math.max(sched.moneyTol, 0.01 * Math.abs(c.actual as number)))) return true;
+        }
+        if (c.accountKey === "INFRA_CFADS_BRIDGE_PROOF" && sched.ebitda !== undefined && impliedMaint !== undefined) {
+          const taxOut = sched.cashTaxes !== undefined ? Math.abs(sched.cashTaxes) : 0;
+          if (Math.abs(c.actual - (sched.ebitda - taxOut - impliedMaint)) <= Math.max(sched.moneyTol, 0.01 * Math.abs(c.actual))) return true;
+        }
+        if (c.accountKey === "INFRA_DSCR_PROOF" && sched.ebitda !== undefined && impliedMaint !== undefined && sched.debtService && Math.abs(sched.debtService) > 0) {
+          const taxOut = sched.cashTaxes !== undefined ? Math.abs(sched.cashTaxes) : 0;
+          if (Math.abs(c.actual - (sched.ebitda - taxOut - impliedMaint) / Math.abs(sched.debtService)) <= Math.max(0.05, 0.02 * Math.abs(c.actual))) return true;
+        }
+      }
+      // Single-typo cascade from CFADS Bridge -> DSCR; FCF Bridge -> Distribution Coverage; Net Debt -> Net Leverage
+      if (c.accountKey === "INFRA_DSCR_PROOF" && cfadsFail && typeof cfadsFail.expected === "number" && sched?.debtService && Math.abs(sched.debtService) > 0 && typeof c.actual === "number") {
+        if (Math.abs(c.actual - cfadsFail.expected / Math.abs(sched.debtService)) <= Math.max(0.05, 0.02 * Math.abs(c.actual))) return true;
+      }
+      if (c.accountKey === "INFRA_DIST_COVERAGE_PROOF" && fcfFail && typeof fcfFail.expected === "number" && sched?.distributionsPaid && Math.abs(sched.distributionsPaid) > 0 && typeof c.actual === "number") {
+        if (Math.abs(c.actual - fcfFail.expected / Math.abs(sched.distributionsPaid)) <= Math.max(0.04, 0.02 * Math.abs(c.actual))) return true;
+      }
+      if (c.accountKey === "INFRA_NET_LEVERAGE_PROOF" && ndFail && typeof ndFail.expected === "number" && sched?.ebitda && sched.ebitda > 0 && typeof c.actual === "number") {
+        if (Math.abs(c.actual - ndFail.expected / (sched.ebitda * annFactor)) <= Math.max(0.08, 0.02 * Math.abs(c.actual))) return true;
+      }
+      return false;
+    };
+    const distinctInfraFails = infraFails.filter((c) => !isCascadingInfraDerived(c));
+    const infraScore = Math.max(0, Math.round(100 - distinctInfraFails.length * 25 - transportInfraAudit.warningCount * 8));
+    const infraTags: string[] = [];
+    if (transportInfraAudit.metrics.latestSubSector) infraTags.push(transportInfraAudit.metrics.latestSubSector);
+    if (transportInfraAudit.metrics.latestEbitdaMarginPct !== undefined) infraTags.push(`EBITDA ${(transportInfraAudit.metrics.latestEbitdaMarginPct * 100).toFixed(1)}%`);
+    if (transportInfraAudit.metrics.latestDscrX !== undefined) infraTags.push(`DSCR ${transportInfraAudit.metrics.latestDscrX.toFixed(2)}x`);
+    if (transportInfraAudit.metrics.latestConcessionLifeYrs !== undefined) infraTags.push(`Life ${transportInfraAudit.metrics.latestConcessionLifeYrs.toFixed(1)}y`);
+    pillars.push({
+      id: "AIRPORTS_TOLLROADS_INFRA",
+      name: "Airports, Toll Roads & Ports",
+      status: transportInfraAudit.overallStatus,
+      score: infraScore,
+      weight: 1,
+      passCount: transportInfraAudit.passCount,
+      warningCount: transportInfraAudit.warningCount,
+      failCount: transportInfraAudit.failCount,
+      headline: `Transport Infra Concessions (${transportInfraAudit.metrics.periodsAnalyzed} periods${infraTags.length > 0 ? ` · ${infraTags.join(" · ")}` : ""}): ${transportInfraAudit.passCount} Pass · ${transportInfraAudit.warningCount} Warn · ${transportInfraAudit.failCount} Fail`,
+    });
+    for (const c of transportInfraAudit.checks) {
+      if (c.status === "FAIL") {
+        const isDerived = isCascadingInfraDerived(c);
+        pushFlag("AIRPORTS_TOLLROADS_INFRA", "Airports, Toll Roads & Ports", isDerived ? "HIGH" : "CRITICAL", "RED", c.label, c.detail, c.refs);
+      } else if (c.status === "WARNING") {
+        pushFlag("AIRPORTS_TOLLROADS_INFRA", "Airports, Toll Roads & Ports", "MEDIUM", "AMBER", c.label, c.detail, c.refs);
+      }
+    }
+  } else {
+    pillars.push({
+      id: "AIRPORTS_TOLLROADS_INFRA",
+      name: "Airports, Toll Roads & Ports",
+      status: "NOT_APPLICABLE",
+      score: null,
+      weight: 1,
+      passCount: 0,
+      warningCount: 0,
+      failCount: 0,
+      headline: "No Regulated Transport Infrastructure (Airports PAX/Yield, Toll Roads Traffic/Tariff, Container Ports TEUs, IFRIC 12, Concession EBITDA, Project DSCR or Remaining Concession Life) schedule detected.",
+    });
+  }
+
+  // ── Pillar 76: Multi-Currency ASC 830 FX & Constant-Currency Audit (Weight 1 — 18×2% + 64×1% = 100%) ──
   const fxMat =
     safeMateriality !== undefined
       ? safeMateriality
@@ -9607,6 +9782,7 @@ export function runExecutiveDiligenceSuite(
     medtechDevicesAudit,
     epcConstructionAudit,
     insuranceBrokerAudit,
+    transportInfraAudit,
     fx,
     saas,
     capTable,
@@ -9647,7 +9823,7 @@ export function buildDealRoomMemoMarkdown(
   lines.push(``);
 
   lines.push(
-    `## 81-Pillar Diligence Scorecard`,
+    `## 82-Pillar Diligence Scorecard`,
     ``,
     `| Pillar | Status | Score | Weight | Pass | Warn | Fail | Summary |`,
     `| --- | :---: | ---: | ---: | ---: | ---: | ---: | --- |`,

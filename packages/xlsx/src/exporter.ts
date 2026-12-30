@@ -73,6 +73,7 @@ import {
   formatEpcMoney,
   formatEpcTons,
   formatBrokerMoney,
+  formatInfraMoney,
   type BinderAuditReport,
   type CovenantComplianceReport,
   type CrossfootReport,
@@ -149,6 +150,7 @@ import {
   type MedtechAuditReport,
   type EpcAuditReport,
   type BrokerAuditReport,
+  type InfraAuditReport,
   type SaasCohortAuditReport,
   type EngagementMetadata,
   type ForensicAuditReport,
@@ -12365,5 +12367,196 @@ export function exportInsuranceBrokersMgaAuditXlsx(report: BrokerAuditReport, me
   return buildCleanXlsxBytes([
     { name: "_Crossfoot_Broker_Audit", rows: auditRows },
     { name: "_Crossfoot_Broker_Sched", rows: schedRows },
+  ]);
+}
+
+/**
+ * v10.4.0: Export Institutional Regulated Transport Infrastructure, Toll Roads, Airports & Container Ports Audit Workbook
+ * (`_Crossfoot_Infra_Audit` with live `=COUNTIF` formulas + 46-col `_Crossfoot_Infra_Sched`).
+ */
+export function exportTransportInfraConcessionsAuditXlsx(report: InfraAuditReport, meta?: EngagementMetadata): Uint8Array {
+  const safeText = (v: unknown): string => {
+    const s = String(v ?? "")
+      .replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f\u200B-\u200F\u202A-\u202E\u2060-\u2064\uFEFF\uFFFE\uFFFF]/g, "")
+      .slice(0, 32000);
+    return /^(?:[=+\-@\t\r\n]|\s+[=+\-@])/.test(s) ? `'${s}` : s;
+  };
+  const numCell = (v: number | undefined, ccy: string): SimpleCellInput | string =>
+    v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: ccy === "JPY" || ccy === "KRW" ? 8 : 5 } : "—";
+  const pctCell = (v: number | undefined): SimpleCellInput | string =>
+    v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: 4 } : "—";
+  const intCell = (v: number | undefined): SimpleCellInput | string =>
+    v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: Number.isInteger(v) ? 8 : 5 } : "—";
+  const decCell = (v: number | undefined): SimpleCellInput | string =>
+    v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: 5 } : "—";
+
+  const rateSym = (ccy: string): string => {
+    switch (ccy.toUpperCase()) {
+      case "EUR": return "€";
+      case "GBP": return "£";
+      case "JPY": return "¥";
+      case "CHF": return "CHF ";
+      case "AUD": return "A$";
+      case "NZD": return "NZ$";
+      case "CAD": return "C$";
+      case "MXN": return "MX$";
+      case "BRL": return "R$";
+      case "INR": return "₹";
+      case "SGD": return "S$";
+      case "HKD": return "HK$";
+      case "CNY": return "CN¥";
+      default: return "$";
+    }
+  };
+  const fmtVal = (v: number | string, unit: InfraAuditReport["checks"][number]["unit"], ccy: string): string => {
+    if (typeof v === "string") return safeText(v);
+    if (!Number.isFinite(v)) return "—";
+    if (unit === "PERCENT") return safeText(`${(v * 100).toFixed(2)}%`);
+    if (unit === "VOLUME") {
+      const abs = Math.abs(v);
+      if (abs >= 1e6) return safeText(`${(v / 1e6).toFixed(2)}M`);
+      if (abs >= 1e3) return safeText(`${(v / 1e3).toFixed(1)}K`);
+      return safeText(`${Math.round(v).toLocaleString("en-US")}`);
+    }
+    if (unit === "MULTIPLE") return safeText(`${v.toFixed(2)}x`);
+    if (unit === "YEARS") return safeText(`${v.toFixed(1)} yrs`);
+    if (unit === "RATE") return safeText(`${rateSym(ccy)}${v.toFixed(2)}`);
+    return safeText(formatInfraMoney(v, ccy));
+  };
+
+  const metaRows: SimpleSheetInput["rows"] = [
+    ["Crossfoot Institutional Transport Infrastructure, Toll Roads, Airports & Ports Audit Workpaper"],
+    ["Client / Target", safeText(meta?.clientName ?? "—")],
+    ["Engagement Period", safeText(meta?.engagementPeriod ?? report.schedule[report.schedule.length - 1]?.period ?? "—")],
+    ["Prepared By", safeText(meta?.preparedBy ?? "—")],
+    ["Reviewer", safeText(meta?.reviewer ?? "—")],
+    ["Source Workbook", safeText(report.sourceName)],
+    ["Engine Version", `Crossfoot v${CROSSFOOT_VERSION}`],
+    ["Overall Status", safeText(report.overallStatus)],
+    ["Total Checks", report.checks.length > 0 ? { formula: `=COUNTA(A15:A${14 + report.checks.length})`, cachedValue: report.checks.length, styleIdx: 8 } : 0],
+    ["PASS Checks", report.checks.length > 0 ? { formula: `=COUNTIF(G15:G${14 + report.checks.length},"PASS")`, cachedValue: report.passCount, styleIdx: 8 } : 0],
+    ["WARNING Watches", report.checks.length > 0 ? { formula: `=COUNTIF(G15:G${14 + report.checks.length},"WARNING")`, cachedValue: report.warningCount, styleIdx: 8 } : 0],
+    ["FAIL Breaks", report.checks.length > 0 ? { formula: `=COUNTIF(G15:G${14 + report.checks.length},"FAIL")`, cachedValue: report.failCount, styleIdx: 8 } : 0],
+    [],
+    ["ID", "Sheet", "Period", "Check", "Expected", "Actual", "Status", "Cells", "Detail"],
+  ];
+
+  const auditRows: SimpleSheetInput["rows"] = [
+    ...metaRows,
+    ...report.checks.map((c) => [
+      safeText(c.id),
+      safeText(c.sheet),
+      safeText(c.period),
+      safeText(c.label),
+      fmtVal(c.expected, c.unit, c.currency),
+      fmtVal(c.actual, c.unit, c.currency),
+      safeText(c.status),
+      safeText(c.refs.map((r) => `${r.sheet}!${r.address}`).join(", ") || "—"),
+      safeText(c.detail),
+    ]),
+  ];
+
+  const schedRows: SimpleSheetInput["rows"] = [
+    [
+      "Sheet",
+      "Period",
+      "Currency",
+      "Months",
+      "Sub-Sector",
+      "Passengers (PAX)",
+      "Aero Rev / PAX",
+      "Aero Revenue",
+      "Commercial / PAX",
+      "Commercial Revenue",
+      "Non-Aero Share %",
+      "Toll Traffic",
+      "Avg Toll Rate",
+      "Toll Revenue",
+      "Port TEUs",
+      "Port Rev / TEU",
+      "Port Revenue",
+      "Other Concession Rev",
+      "IFRIC 12 Const Rev",
+      "IFRIC 12 Const Cost",
+      "IFRIC 12 Const Margin",
+      "Total Revenue",
+      "OpEx (excl. D&A)",
+      "OpEx Ratio %",
+      "Concession Fees",
+      "Concession Fee %",
+      "Concession EBITDA",
+      "EBITDA Margin %",
+      "Concession D&A",
+      "Operating Income (EBIT)",
+      "Maintenance CapEx",
+      "Expansion CapEx",
+      "Total CapEx",
+      "OCF",
+      "FCF / FCAD",
+      "Distributions Paid",
+      "Dist Coverage (x)",
+      "CFADS",
+      "Cash Taxes",
+      "Debt Service",
+      "Project DSCR (x)",
+      "Total Debt",
+      "Unrestricted Cash",
+      "Net Debt",
+      "Net Leverage (x)",
+      "Rem. Concession Life (yrs)",
+    ],
+    ...report.schedule.map((s) => [
+      safeText(s.sheet),
+      safeText(s.period),
+      safeText(s.currency),
+      s.monthsInPeriod > 0 ? intCell(s.monthsInPeriod) : "—",
+      safeText(s.subSector),
+      intCell(s.passengersPax),
+      decCell(s.aeroRevPerPax),
+      numCell(s.aeroRevenue, s.currency),
+      decCell(s.commercialRevPerPax),
+      numCell(s.commercialRevenue, s.currency),
+      pctCell(s.nonAeroSharePct),
+      intCell(s.tollTraffic),
+      decCell(s.avgTollRate),
+      numCell(s.tollRevenue, s.currency),
+      intCell(s.portTeus),
+      decCell(s.portRevPerTeu),
+      numCell(s.portRevenue, s.currency),
+      numCell(s.otherConcessionRev, s.currency),
+      numCell(s.ifric12ConstructionRev, s.currency),
+      numCell(s.ifric12ConstructionCost, s.currency),
+      numCell(s.ifric12ConstructionMargin, s.currency),
+      numCell(s.totalRevenue, s.currency),
+      numCell(s.opexExclDa, s.currency),
+      pctCell(s.opexRatioPct),
+      numCell(s.concessionFees, s.currency),
+      pctCell(s.concessionFeeRatePct),
+      numCell(s.ebitda, s.currency),
+      pctCell(s.ebitdaMarginPct),
+      numCell(s.daAmortization, s.currency),
+      numCell(s.ebit, s.currency),
+      numCell(s.maintenanceCapex, s.currency),
+      numCell(s.expansionCapex, s.currency),
+      numCell(s.totalCapex, s.currency),
+      numCell(s.ocf, s.currency),
+      numCell(s.fcfFcad, s.currency),
+      numCell(s.distributionsPaid, s.currency),
+      decCell(s.distCoverageX),
+      numCell(s.cfads, s.currency),
+      numCell(s.cashTaxes, s.currency),
+      numCell(s.debtService, s.currency),
+      decCell(s.dscrX),
+      numCell(s.totalDebt, s.currency),
+      numCell(s.unrestrictedCash, s.currency),
+      numCell(s.netDebt, s.currency),
+      decCell(s.netLeverageX),
+      decCell(s.concessionLifeYrs),
+    ]),
+  ];
+
+  return buildCleanXlsxBytes([
+    { name: "_Crossfoot_Infra_Audit", rows: auditRows },
+    { name: "_Crossfoot_Infra_Sched", rows: schedRows },
   ]);
 }

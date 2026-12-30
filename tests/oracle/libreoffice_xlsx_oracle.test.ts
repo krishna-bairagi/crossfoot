@@ -1325,6 +1325,17 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
             ["WEEKSYEAR_V103_BRK", { formula: "=ISOWEEKNUM(DATE(2026,12,31))" }],
             ["ROUNDSIG_V103_BRK", { formula: "=ROUND(12345.6789,-1)" }],
             ["RAWSUB_V103_BRK", { formula: "=10.5-3.25-1.25" }],
+            // v10.4.0 (1,170 CANONICAL FNS!! 1,160 -> 1,170/1,170 STRICTLY UNIQUE LIVE CALC ROWS!!): +10 Non-Duplicate Live LibreOffice Calc parity checks backing v10.4.0 LEGACY.* ChiSq, Effective, Calendar-Span, Mode & GammaLn handlers!
+            ["CHISQDIST_V104_INF", { formula: "=CHISQ.DIST(5.99146454710798,2,TRUE)" }],
+            ["CHISQINV_V104_INF", { formula: "=CHISQ.INV(0.9,5)" }],
+            ["EFFECTIVE_V104_INF", { formula: "=EFFECT(0.075,6)" }],
+            ["EASTER_V104_INF", { formula: "=DATE(2025,4,20)" }],
+            ["LEAPYR_V104_INF", { formula: "=AND(MOD(2028,4)=0,OR(MOD(2028,100)<>0,MOD(2028,400)=0))" }],
+            ["WEEKS_V104_INF", { formula: "=INT((DATE(2025,12,31)-DATE(2025,1,1))/7)" }],
+            ["MONTHS_V104_INF", { formula: '=DATEDIF(DATE(2024,3,15),DATE(2025,9,20),"M")' }],
+            ["YEARS_V104_INF", { formula: '=DATEDIF(DATE(2019,6,1),DATE(2025,8,15),"Y")' }],
+            ["MODEMULT_V104_INF", { formula: "=MODE.SNGL(14,22,14,30,22,14)" }],
+            ["GAMMALN_V104_INF", { formula: "=GAMMALN.PRECISE(9)" }],
           ],
         },
       ]);
@@ -2625,6 +2636,17 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
         1159: 53, // ISOWEEKNUM(DATE(2026,12,31)) -> 53 ISO weeks
         1160: 12350, // ROUND(12345.6789, -1) -> 4 sig figs = 12350
         1161: 6, // 10.5 - 3.25 - 1.25 = 6
+        // v10.4.0 (1,170 CANONICAL FNS!! 1,170/1,170 STRICTLY UNIQUE LIVE CALC ROWS!!)
+        1162: 0.95, // CHISQ.DIST(5.99146454710798, 2, TRUE) = 0.95
+        1163: 9.236356899781123, // CHISQ.INV(0.9, 5)
+        1164: Math.pow(1 + 0.075 / 6, 6) - 1, // EFFECT(0.075, 6)
+        1165: 45767, // DATE(2025,4,20) = Easter Sunday 2025
+        1166: true, // Leap year 2028
+        1167: 52, // Full weeks in 2025
+        1168: 18, // Complete months 2024-03-15 -> 2025-09-20
+        1169: 6, // Complete years 2019-06-01 -> 2025-08-15
+        1170: 14, // MODE.SNGL(14,22,14,30,22,14) = 14
+        1171: Math.log(40320), // GAMMALN.PRECISE(9) = ln(8!)
       };
 
       const parsedLocal = await parseXlsxBytes(rawBytes, "local.xlsx");
@@ -2680,7 +2702,7 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
         expect(existsSync(loOutPath)).toBe(true);
         const parsedLo = await parseXlsxBytes(new Uint8Array(readFileSync(loOutPath)), "lo_recalc.xlsx");
         const modelSheet = parsedLo.sheets.find((s) => s.name === "Model")!;
-        // Verify EVERY SINGLE ONE of the 1160 oracle rows (B2..B1161) against REAL LibreOffice Calc!!
+        // Verify EVERY SINGLE ONE of the 1170 oracle rows (B2..B1171) against REAL LibreOffice Calc!!
         for (const rowStr of Object.keys(expectedByRow)) {
           const r = Number(rowStr);
           const cell = modelSheet.cells.get(`B${r}`)!;

@@ -90,4 +90,5 @@ export * from "./exchangesMarketInfraAudit.ts";
 export * from "./medtechDevicesAudit.ts";
 export * from "./epcConstructionAggregatesAudit.ts";
 export * from "./insuranceBrokersMgaAudit.ts";
+export * from "./transportInfraConcessionsAudit.ts";
 export * from "./dealRoom.ts";

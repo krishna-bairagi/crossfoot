@@ -323,7 +323,8 @@
         <button id="open-medtech-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="medtech-panel" title="Audit MedTech, Robotic Surgery, Medical Devices &amp; Clinical Diagnostics (Installed Base Rollforward, Systems × ASP, Procedures/System Utilization, Procedures × Rev/Procedure, Capital vs Consumables &amp; Service Mix, Gross Margin, R&amp;D Intensity, SG&amp;A, EBIT, Adj. EBITDA, Consignment Inventory Turns/DIO, FCF &amp; Net Leverage)">MedTech &amp; Devices</button>
         <button id="open-epc-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="epc-panel" title="Audit Engineering, EPC Infrastructure, Specialty Construction &amp; Materials Aggregates (Backlog Rollforward/Carryforward, Book-to-Bill, Backlog Coverage, Aggregates Tons × $/Ton ASP, Cash GP/Ton, Fixed-Price vs Cost-Plus Mix, Gross Margin, SG&amp;A %, EBIT, Adj. EBITDA, ASC 606 CIE/BIE Working Capital, FCF &amp; Net Leverage)">EPC &amp; Aggregates</button>
         <button id="open-broker-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="broker-panel" title="Audit P&amp;C Insurance Brokers, Reinsurance Brokers &amp; MGAs (Placed Premium × Commission Rate, Organic Growth Bridge, Contingent Commissions, Producer Rollforward &amp; Productivity, Comp Ratio, Adjusted EBITDAC, Fiduciary Trust Parity &amp; Yield, FCF &amp; Corporate Net Leverage)">Insurance Brokers</button>
-        <button id="open-dealroom-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="dealroom-panel" title="Run Unified 81-Pillar Institutional IC Deal-Room Diligence Suite &amp; Composite Score">IC Deal-Room Suite</button>
+        <button id="open-infra-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="infra-panel" title="Audit Regulated Transport Infrastructure, Toll Roads, Airports &amp; Container Ports (PAX × Aero/Commercial Yield, Toll Traffic × Tariff, Port TEUs × Yield, IFRIC 12 Pass-Through, Concession EBITDA, Maintenance vs Expansion CapEx, Distribution Coverage, Project DSCR, Net Leverage &amp; Remaining Concession Life)">Airports &amp; Toll Roads</button>
+        <button id="open-dealroom-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="dealroom-panel" title="Run Unified 82-Pillar Institutional IC Deal-Room Diligence Suite &amp; Composite Score">IC Deal-Room Suite</button>
         <button id="open-model-diff-btn" class="mini-btn" type="button" title="Compare Excel Model v1 vs v2 cell-by-cell & formula-by-formula">Excel v1 vs v2 Diff</button>
         <button id="rollover-btn" class="mini-btn hidden" type="button">Compare Prior Q3 (Rollover)</button>
         <select id="saved-recipes-select" class="mini-select hidden" title="Apply saved local Client Mapping Recipe">
@@ -2918,11 +2919,42 @@
       </div>
     </section>
 
-    <!-- v3.0.0 / v10.3.0: Unified 81-Pillar Institutional IC Deal-Room Diligence Suite Drawer -->
+    <!-- v10.4.0 (1,170 CANONICAL FUNCTIONS · 82-PILLAR DEAL-ROOM!): Interactive Regulated Transport Infrastructure, Toll Roads, Airports & Container Ports Audit Drawer -->
+    <section id="infra-panel" class="panel infra-panel hidden" role="region" aria-label="Transport Infrastructure, Toll Roads, Airports and Container Ports Audit">
+      <div class="panel-head">
+        <div class="pane-controls">
+          <h2>Transport Infrastructure, Toll Roads, Airports &amp; Ports Audit</h2>
+          <span id="infra-summary" class="mono-sm" aria-live="polite"></span>
+        </div>
+        <div class="pane-controls">
+          <button id="infra-export-xlsx-btn" class="mini-btn" type="button">Infra .xlsx</button>
+          <button id="infra-copy-md-btn" class="mini-btn" type="button">Copy Infra Memo</button>
+          <button id="close-infra-btn" class="mini-btn" type="button">Close</button>
+        </div>
+      </div>
+      <div id="infra-summary-grid" class="covenants-grid"></div>
+      <div class="table-wrap">
+        <table class="audit-table">
+          <thead>
+            <tr>
+              <th>ID</th>
+              <th>Concession Proof / Credit Watch</th>
+              <th>Expected</th>
+              <th>Actual</th>
+              <th>Cells</th>
+              <th>Status</th>
+            </tr>
+          </thead>
+          <tbody id="infra-checks-tbody"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- v3.0.0 / v10.4.0: Unified 82-Pillar Institutional IC Deal-Room Diligence Suite Drawer -->
     <section id="dealroom-panel" class="panel dealroom-panel hidden">
       <div class="panel-head">
         <div class="pane-controls">
-          <h2>Institutional IC Deal-Room Diligence Suite (81 Pillars)</h2>
+          <h2>Institutional IC Deal-Room Diligence Suite (82 Pillars)</h2>
           <span id="dealroom-summary" class="mono-sm" aria-live="polite"></span>
         </div>
         <div class="pane-controls">
@@ -3193,7 +3225,7 @@
   </div>
 
   <footer class="footer">
-    <div><strong>Crossfoot v10.3.0</strong> &mdash; Automated mathematical tie-out (not a GAAP audit opinion or attestation). 100% client-side verification (<code>CSP connect-src 'none'</code>).</div>
+    <div><strong>Crossfoot v10.4.0</strong> &mdash; Automated mathematical tie-out (not a GAAP audit opinion or attestation). 100% client-side verification (<code>CSP connect-src 'none'</code>).</div>
   </footer>
 
   <script type="module" src="./main.js"></script>

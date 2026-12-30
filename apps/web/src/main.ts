@@ -127,6 +127,7 @@ import {
   buildMedtechDevicesAuditMemoMarkdown,
   buildEpcConstructionAggregatesAuditMemoMarkdown,
   buildInsuranceBrokersMgaAuditMemoMarkdown,
+  buildTransportInfraConcessionsAuditMemoMarkdown,
   formatBdcMoney,
   formatBdcPerShare,
   formatCleanEnergyMoney,
@@ -157,6 +158,7 @@ import {
   formatEpcMoney,
   formatEpcTons,
   formatBrokerMoney,
+  formatInfraMoney,
   formatChemUnitMoney,
   buildSaasAuditMemoMarkdown,
   buildSignOffLedgerCsv,
@@ -259,6 +261,7 @@ import {
   runMedtechDevicesAudit,
   runEpcConstructionAggregatesAudit,
   runInsuranceBrokersMgaAudit,
+  runTransportInfraConcessionsAudit,
   runSaasCohortAudit,
   runThreeStatementModelAudit,
   runValuationAudit,
@@ -352,6 +355,7 @@ import {
   type MedtechAuditReport,
   type EpcAuditReport,
   type BrokerAuditReport,
+  type InfraAuditReport,
   type ReviewerSignOff,
   type RoundingMode,
   type SaasCohortAuditReport,
@@ -447,6 +451,7 @@ import {
   exportMedtechDevicesAuditXlsx,
   exportEpcConstructionAggregatesAuditXlsx,
   exportInsuranceBrokersMgaAuditXlsx,
+  exportTransportInfraConcessionsAuditXlsx,
   exportSaasCohortAuditXlsx,
   exportSensitivityXlsx,
   exportSurgicalAuditedXlsx,
@@ -631,6 +636,7 @@ interface StudioState {
   medtechReport: MedtechAuditReport | null;
   epcReport: EpcAuditReport | null;
   brokerReport: BrokerAuditReport | null;
+  infraReport: InfraAuditReport | null;
   dealRoomReport: DealRoomDiligenceReport | null;
   activeExcelRiskKind: string | null;
   excelRiskCursor: number;
@@ -758,6 +764,7 @@ const state: StudioState = {
   medtechReport: null,
   epcReport: null,
   brokerReport: null,
+  infraReport: null,
   dealRoomReport: null,
   activeExcelRiskKind: null,
   excelRiskCursor: 0,
@@ -2283,6 +2290,12 @@ function recomputeReportAndRender(): void {
     recomputeAndRenderBrokerPanel();
   } else {
     state.brokerReport = null;
+  }
+  const infraPanel = document.getElementById("infra-panel");
+  if (infraPanel && !infraPanel.classList.contains("hidden")) {
+    recomputeAndRenderInfraPanel();
+  } else {
+    state.infraReport = null;
   }
   const drPanel = document.getElementById("dealroom-panel");
   if (drPanel && !drPanel.classList.contains("hidden")) {
@@ -5092,6 +5105,7 @@ function wireEvents(): void {
   wireMedtechPanelEvents();
   wireEpcPanelEvents();
   wireBrokerPanelEvents();
+  wireInfraPanelEvents();
   wireDealRoomPanelEvents();
   wireManualSnipDrag();
 }
@@ -5181,6 +5195,7 @@ function resetSensitivityAndRiskUi(): void {
   state.medtechReport = null;
   state.epcReport = null;
   state.brokerReport = null;
+  state.infraReport = null;
   state.dealRoomReport = null;
   lastSensWorkbookFileName = "";
   const sensPanel = document.getElementById("sensitivity-panel");
@@ -6208,6 +6223,27 @@ function resetSensitivityAndRiskUi(): void {
   if (brkGrid) clearChildren(brkGrid);
   const brkTbody = document.getElementById("broker-checks-tbody");
   if (brkTbody) clearChildren(brkTbody);
+  // RT94-16: Full reset of #infra-panel UI state on workbook clear/reload
+  document.getElementById("infra-panel")?.classList.add("hidden");
+  document.getElementById("open-infra-btn")?.setAttribute("aria-expanded", "false");
+  const infraSummary = document.getElementById("infra-summary");
+  if (infraSummary) infraSummary.textContent = "";
+  const infraExpBtn = document.getElementById("infra-export-xlsx-btn") as HTMLButtonElement | null;
+  if (infraExpBtn) infraExpBtn.disabled = true;
+  const infraCopyBtn = document.getElementById("infra-copy-md-btn") as HTMLButtonElement | null;
+  infraCopyGen++;
+  if (infraCopyTimer) {
+    clearTimeout(infraCopyTimer);
+    infraCopyTimer = null;
+  }
+  if (infraCopyBtn) {
+    infraCopyBtn.disabled = true;
+    infraCopyBtn.textContent = "Copy Infra Memo";
+  }
+  const infraGrid = document.getElementById("infra-summary-grid");
+  if (infraGrid) clearChildren(infraGrid);
+  const infraTbody = document.getElementById("infra-checks-tbody");
+  if (infraTbody) clearChildren(infraTbody);
   const autoGrid = document.getElementById("auto-summary-grid");
   if (autoGrid) clearChildren(autoGrid);
   const autoTbody = document.getElementById("auto-checks-tbody");
@@ -8053,35 +8089,40 @@ function recomputeAndRenderDealRoomPanel(): void {
               ? "sev-pill sev-pill-GREEN"
               : "sev-pill";
       const card = el("div", cardCls);
-      if (p.id === "INFO_SERVICES_RATINGS" || p.id === "EXCHANGES_MARKET_INFRA" || p.id === "MEDTECH_DEVICES_DIAG" || p.id === "EPC_CONSTRUCTION_AGGREGATES" || p.id === "INSURANCE_BROKERS_MGA") {
+      if (p.id === "INFO_SERVICES_RATINGS" || p.id === "EXCHANGES_MARKET_INFRA" || p.id === "MEDTECH_DEVICES_DIAG" || p.id === "EPC_CONSTRUCTION_AGGREGATES" || p.id === "INSURANCE_BROKERS_MGA" || p.id === "AIRPORTS_TOLLROADS_INFRA") {
         card.setAttribute("role", "button");
         card.setAttribute("tabindex", "0");
         const openPillarPanel = () => {
           const panelId =
-            p.id === "INSURANCE_BROKERS_MGA"
-              ? "broker-panel"
-              : p.id === "EPC_CONSTRUCTION_AGGREGATES"
-                ? "epc-panel"
-                : p.id === "MEDTECH_DEVICES_DIAG"
-                  ? "medtech-panel"
-                  : p.id === "EXCHANGES_MARKET_INFRA"
-                    ? "exchanges-panel"
-                    : "infoservices-panel";
+            p.id === "AIRPORTS_TOLLROADS_INFRA"
+              ? "infra-panel"
+              : p.id === "INSURANCE_BROKERS_MGA"
+                ? "broker-panel"
+                : p.id === "EPC_CONSTRUCTION_AGGREGATES"
+                  ? "epc-panel"
+                  : p.id === "MEDTECH_DEVICES_DIAG"
+                    ? "medtech-panel"
+                    : p.id === "EXCHANGES_MARKET_INFRA"
+                      ? "exchanges-panel"
+                      : "infoservices-panel";
           const btnId =
-            p.id === "INSURANCE_BROKERS_MGA"
-              ? "open-broker-btn"
-              : p.id === "EPC_CONSTRUCTION_AGGREGATES"
-                ? "open-epc-btn"
-                : p.id === "MEDTECH_DEVICES_DIAG"
-                  ? "open-medtech-btn"
-                  : p.id === "EXCHANGES_MARKET_INFRA"
-                    ? "open-exchanges-btn"
-                    : "open-infoservices-btn";
+            p.id === "AIRPORTS_TOLLROADS_INFRA"
+              ? "open-infra-btn"
+              : p.id === "INSURANCE_BROKERS_MGA"
+                ? "open-broker-btn"
+                : p.id === "EPC_CONSTRUCTION_AGGREGATES"
+                  ? "open-epc-btn"
+                  : p.id === "MEDTECH_DEVICES_DIAG"
+                    ? "open-medtech-btn"
+                    : p.id === "EXCHANGES_MARKET_INFRA"
+                      ? "open-exchanges-btn"
+                      : "open-infoservices-btn";
           const panel = document.getElementById(panelId);
           if (panel) {
             panel.classList.remove("hidden");
             document.getElementById(btnId)?.setAttribute("aria-expanded", "true");
-            if (p.id === "INSURANCE_BROKERS_MGA") recomputeAndRenderBrokerPanel();
+            if (p.id === "AIRPORTS_TOLLROADS_INFRA") recomputeAndRenderInfraPanel();
+            else if (p.id === "INSURANCE_BROKERS_MGA") recomputeAndRenderBrokerPanel();
             else if (p.id === "EPC_CONSTRUCTION_AGGREGATES") recomputeAndRenderEpcPanel();
             else if (p.id === "MEDTECH_DEVICES_DIAG") recomputeAndRenderMedtechPanel();
             else if (p.id === "EXCHANGES_MARKET_INFRA") recomputeAndRenderExchangesPanel();
@@ -26523,6 +26564,241 @@ function wireBrokerPanelEvents(): void {
     } catch {
       if (gen === brkCopyGen) {
         showErrorBanner("Clipboard write blocked by browser — download Broker .xlsx instead.");
+      }
+    }
+  });
+}
+
+let infraCopyTimer: ReturnType<typeof setTimeout> | null = null;
+let infraCopyGen = 0;
+
+function recomputeAndRenderInfraPanel(): void {
+  const summaryEl = document.getElementById("infra-summary");
+  const gridEl = document.getElementById("infra-summary-grid");
+  const tbody = document.getElementById("infra-checks-tbody");
+  const exportBtn = document.getElementById("infra-export-xlsx-btn") as HTMLButtonElement | null;
+  const copyBtn = document.getElementById("infra-copy-md-btn") as HTMLButtonElement | null;
+  if (!gridEl || !tbody) return;
+  clearChildren(gridEl);
+  clearChildren(tbody);
+  if (!state.xlsxModel) {
+    state.infraReport = null;
+    if (summaryEl) summaryEl.textContent = "Upload an Excel/CSV Transport Infrastructure (Airport / Toll Road / Port) model to run audit.";
+    if (exportBtn) exportBtn.disabled = true;
+    if (copyBtn) copyBtn.disabled = true;
+    return;
+  }
+  const report = runTransportInfraConcessionsAudit({
+    pdfModel: state.pdfModel ?? undefined,
+    xlsxModel: state.xlsxModel,
+  });
+  state.infraReport = report;
+  const hasChecks = report.overallStatus !== "NOT_DETECTED";
+  if (exportBtn) exportBtn.disabled = !hasChecks;
+  if (copyBtn) copyBtn.disabled = !hasChecks;
+
+  const m = report.metrics;
+  const mCcy = m.latestCurrency || "USD";
+  if (summaryEl) {
+    summaryEl.textContent = hasChecks
+      ? `${report.overallStatus} · ${report.passCount} Pass · ${report.warningCount} Watch · ${report.failCount} Fail (${m.periodsAnalyzed} periods)`
+      : "No Regulated Transport Infrastructure (Airports, Toll Roads or Container Ports) schedule detected.";
+  }
+
+  const rateSym = (ccy: string): string => {
+    switch (ccy.toUpperCase()) {
+      case "EUR": return "€";
+      case "GBP": return "£";
+      case "JPY": return "¥";
+      case "CHF": return "CHF ";
+      case "AUD": return "A$";
+      case "NZD": return "NZ$";
+      case "CAD": return "C$";
+      case "MXN": return "MX$";
+      case "BRL": return "R$";
+      case "INR": return "₹";
+      case "SGD": return "S$";
+      case "HKD": return "HK$";
+      case "CNY": return "CN¥";
+      default: return "$";
+    }
+  };
+  const fmtVal = (v: number | string, unit: InfraAuditReport["checks"][number]["unit"], ccy: string): string => {
+    if (typeof v === "string") return v;
+    if (!Number.isFinite(v)) return "—";
+    if (unit === "PERCENT") return `${(v * 100).toFixed(2)}%`;
+    if (unit === "VOLUME") {
+      const abs = Math.abs(v);
+      if (abs >= 1e6) return `${(v / 1e6).toFixed(2)}M`;
+      if (abs >= 1e3) return `${(v / 1e3).toFixed(1)}K`;
+      return `${Math.round(v).toLocaleString("en-US")}`;
+    }
+    if (unit === "MULTIPLE") return `${v.toFixed(2)}x`;
+    if (unit === "YEARS") return `${v.toFixed(1)} yrs`;
+    if (unit === "RATE") return `${rateSym(ccy)}${v.toFixed(2)}`;
+    return formatInfraMoney(v, ccy);
+  };
+
+  const cardStatus = (list: InfraAuditReport["checks"]): "PASS" | "WARNING" | "FAIL" =>
+    list.some((c) => c.status === "FAIL") ? "FAIL" : list.some((c) => c.status === "WARNING") ? "WARNING" : "PASS";
+
+  const addCard = (title: string, status: "PASS" | "WARNING" | "FAIL", lines: string[]) => {
+    const card = el("div", "covenant-card");
+    const head = el("div", "covenant-card-head");
+    head.appendChild(el("strong", "", title));
+    head.appendChild(
+      el(
+        "span",
+        `sev-badge ${status === "FAIL" ? "sev-red" : status === "WARNING" ? "sev-amber" : "sev-green"}`,
+        status === "FAIL" ? "FAIL" : status === "WARNING" ? "WATCH" : "PASS",
+      ),
+    );
+    card.appendChild(head);
+    for (const ln of lines) card.appendChild(el("div", "covenant-meta mono-sm", ln));
+    gridEl.appendChild(card);
+  };
+
+  // RT94-16: Route INFRA_CURRENCY_MISMATCH by proof label so Revenue/EBITDA currency breaks never render under Debt/DSCR!
+  const isTrafficCcy = (c: InfraAuditReport["checks"][number]) =>
+    c.accountKey === "INFRA_CURRENCY_MISMATCH" &&
+    /Aeronautical|Commercial|Non-Aero|Toll|Port|Concession Revenue Mix|IFRIC 12/i.test(c.label);
+  const isMarginCcy = (c: InfraAuditReport["checks"][number]) =>
+    c.accountKey === "INFRA_CURRENCY_MISMATCH" &&
+    !isTrafficCcy(c) &&
+    /Operating Expense|Concession Fee|EBITDA|EBIT|Operating Income/i.test(c.label);
+  const isTrafficRevCheck = (c: InfraAuditReport["checks"][number]) =>
+    isTrafficCcy(c) || /PAX|AERO|COMMERCIAL|TOLL|PORT|TEU|REV_MIX|REV_DOMAIN|NON_AERO|IFRIC12/.test(c.accountKey);
+  const isMarginCheck = (c: InfraAuditReport["checks"][number]) =>
+    !isTrafficRevCheck(c) && (isMarginCcy(c) || /OPEX|CONCESSION_FEE|EBITDA|EBIT|DA_|EXPENSE_SIGN/.test(c.accountKey));
+
+  const trafficChecks = report.checks.filter(isTrafficRevCheck);
+  const marginChecks = report.checks.filter(isMarginCheck);
+  const creditChecks = report.checks.filter((c) => !isTrafficRevCheck(c) && !isMarginCheck(c));
+
+  if (trafficChecks.length > 0 || m.latestTotalRevenue !== undefined) {
+    const volStr =
+      m.latestPassengersPax !== undefined
+        ? `${(m.latestPassengersPax / 1e6).toFixed(1)}M PAX`
+        : m.latestTollTraffic !== undefined
+          ? `${(m.latestTollTraffic / 1e6).toFixed(1)}M Trips/VKT`
+          : m.latestPortTeus !== undefined
+            ? `${(m.latestPortTeus / 1e6).toFixed(1)}M TEUs`
+            : "—";
+    addCard("Traffic, Throughput & Concession Revenue", cardStatus(trafficChecks), [
+      `Revenue (${m.latestSubSector ?? "INFRA"}): ${m.latestTotalRevenue !== undefined ? formatInfraMoney(m.latestTotalRevenue, mCcy) : "—"}`,
+      `Latest Traffic / Vol: ${volStr}`,
+    ]);
+  }
+  if (marginChecks.length > 0 || m.latestEbitda !== undefined) {
+    addCard("Concession EBITDA & Operating Margin", cardStatus(marginChecks), [
+      `Concession EBITDA: ${m.latestEbitda !== undefined ? formatInfraMoney(m.latestEbitda, mCcy) : "—"}`,
+      `EBITDA Margin: ${m.latestEbitdaMarginPct !== undefined ? `${(m.latestEbitdaMarginPct * 100).toFixed(1)}%` : "—"}`,
+    ]);
+  }
+  if (creditChecks.length > 0 || m.latestDscrX !== undefined || m.latestNetLeverageX !== undefined || m.latestConcessionLifeYrs !== undefined) {
+    addCard("Project DSCR, Debt & Concession Life", cardStatus(creditChecks), [
+      `DSCR / Dist Cov: ${m.latestDscrX !== undefined ? `${m.latestDscrX.toFixed(2)}x` : "—"} / ${m.latestDistCoverageX !== undefined ? `${m.latestDistCoverageX.toFixed(2)}x` : "—"}`,
+      `Net Lev / Rem. Life: ${m.latestNetLeverageX !== undefined ? `${m.latestNetLeverageX.toFixed(2)}x` : "—"} / ${m.latestConcessionLifeYrs !== undefined ? `${m.latestConcessionLifeYrs.toFixed(1)} yrs` : "—"}`,
+    ]);
+  }
+
+  for (const c of report.checks) {
+    const tr = document.createElement("tr");
+    tr.appendChild(el("td", "mono-sm", c.id));
+    const chkTd = document.createElement("td");
+    chkTd.appendChild(el("div", "", c.label));
+    chkTd.appendChild(el("div", "covenant-meta", c.detail));
+    tr.appendChild(chkTd);
+    tr.appendChild(el("td", "mono-sm", fmtVal(c.expected, c.unit, c.currency)));
+    tr.appendChild(el("td", "mono-sm", fmtVal(c.actual, c.unit, c.currency)));
+    const cellsTd = document.createElement("td");
+    if (c.refs.length === 0) {
+      cellsTd.textContent = "—";
+    } else {
+      for (const r of c.refs) {
+        const btn = el("button", "cell-jump-btn mono-sm", `${r.sheet}!${r.address}`);
+        btn.type = "button";
+        btn.addEventListener("click", () => jumpToWorkbookCell(r.sheet, r.address));
+        cellsTd.appendChild(btn);
+      }
+    }
+    tr.appendChild(cellsTd);
+    const stTd = document.createElement("td");
+    stTd.appendChild(
+      el(
+        "span",
+        `sev-badge ${c.status === "FAIL" ? "sev-red" : c.status === "WARNING" ? "sev-amber" : "sev-green"}`,
+        c.status === "FAIL" ? "FAIL" : c.status === "WARNING" ? "WATCH" : "PASS",
+      ),
+    );
+    tr.appendChild(stTd);
+    tbody.appendChild(tr);
+  }
+}
+
+function wireInfraPanelEvents(): void {
+  const openBtn = document.getElementById("open-infra-btn");
+  const closeBtn = document.getElementById("close-infra-btn");
+  const panel = document.getElementById("infra-panel");
+  const exportXlsxBtn = document.getElementById("infra-export-xlsx-btn");
+  const copyMdBtn = document.getElementById("infra-copy-md-btn");
+  const closeInfraPanel = () => {
+    panel?.classList.add("hidden");
+    openBtn?.setAttribute("aria-expanded", "false");
+    infraCopyGen++;
+    if (infraCopyTimer) {
+      clearTimeout(infraCopyTimer);
+      infraCopyTimer = null;
+    }
+    if (copyMdBtn) copyMdBtn.textContent = "Copy Infra Memo";
+  };
+  openBtn?.addEventListener("click", () => {
+    if (!panel) return;
+    if (!panel.classList.contains("hidden")) {
+      closeInfraPanel();
+      return;
+    }
+    panel.classList.remove("hidden");
+    openBtn.setAttribute("aria-expanded", "true");
+    recomputeAndRenderInfraPanel();
+    panel.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  });
+  closeBtn?.addEventListener("click", closeInfraPanel);
+  exportXlsxBtn?.addEventListener("click", () => {
+    if (!state.infraReport) recomputeAndRenderInfraPanel();
+    if (!state.infraReport || state.infraReport.overallStatus === "NOT_DETECTED") return;
+    try {
+      const bytes = exportTransportInfraConcessionsAuditXlsx(state.infraReport, state.engagement);
+      const base = state.infraReport.sourceName.replace(/[^A-Za-z0-9._-]+/g, "_").slice(0, 48);
+      triggerDownload(
+        bytes,
+        `Crossfoot_Infra_${base}.xlsx`,
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      );
+    } catch (err) {
+      showErrorBanner(`Infra .xlsx export failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  });
+  copyMdBtn?.addEventListener("click", async () => {
+    if (!state.infraReport) recomputeAndRenderInfraPanel();
+    if (!state.infraReport || state.infraReport.overallStatus === "NOT_DETECTED") return;
+    const gen = ++infraCopyGen;
+    const md = buildTransportInfraConcessionsAuditMemoMarkdown(state.infraReport)
+      .replace(/\r\n?/g, "\n")
+      .replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, "?");
+    try {
+      await navigator.clipboard.writeText(md);
+      if (gen !== infraCopyGen || panel?.classList.contains("hidden")) return;
+      copyMdBtn.textContent = "Copied Memo ✓";
+      if (infraCopyTimer) clearTimeout(infraCopyTimer);
+      infraCopyTimer = setTimeout(() => {
+        if (gen !== infraCopyGen) return;
+        copyMdBtn.textContent = "Copy Infra Memo";
+        infraCopyTimer = null;
+      }, 2000);
+    } catch {
+      if (gen === infraCopyGen) {
+        showErrorBanner("Clipboard write blocked by browser — download Infra .xlsx instead.");
       }
     }
   });

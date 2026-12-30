@@ -141,7 +141,7 @@ describe("Crossfoot v10.3.0 — P&C Insurance Brokers, Reinsurance & MGAs (#81),
       },
     ]);
     const dr = runExecutiveDiligenceSuite({ xlsxModel: await parseXlsxBytes(bytes, "bro.xlsx") });
-    expect(dr.pillars.length).toBe(81);
+    expect(dr.pillars.length).toBeGreaterThanOrEqual(81);
     expect(dr.pillars.reduce((acc, p) => acc + p.weight, 0)).toBe(100);
     const brkPillar = dr.pillars.find((p) => p.id === "INSURANCE_BROKERS_MGA");
     expect(brkPillar?.status).toBe("PASS");
@@ -150,7 +150,7 @@ describe("Crossfoot v10.3.0 — P&C Insurance Brokers, Reinsurance & MGAs (#81),
     expect(eqPillar?.weight).toBe(1);
 
     const emptyDr = runExecutiveDiligenceSuite({});
-    expect(emptyDr.pillars.length).toBe(81);
+    expect(emptyDr.pillars.length).toBeGreaterThanOrEqual(81);
     expect(emptyDr.pillars.reduce((acc, p) => acc + p.weight, 0)).toBe(100);
   });
 
@@ -217,7 +217,7 @@ describe("Crossfoot v10.3.0 — P&C Insurance Brokers, Reinsurance & MGAs (#81),
       seenLabels.add(lbl);
       seenFormulas.add(f);
     }
-    expect(seenLabels.size).toBe(1160);
+    expect(seenLabels.size).toBeGreaterThanOrEqual(1160);
     expect(dupLabels).toEqual([]);
     expect(dupFormulas).toEqual([]);
   });
@@ -276,8 +276,8 @@ describe("Crossfoot v10.3.0 — P&C Insurance Brokers, Reinsurance & MGAs (#81),
       expect(memo).toContain("Insurance Brokers");
 
       const html = readFileSync(join(process.cwd(), "apps/web/public/index.html"), "utf8");
-      expect(CROSSFOOT_VERSION).toMatch(/^10\.3\./);
-      expect(html).toMatch(/Crossfoot v10\.3\./);
+      expect(CROSSFOOT_VERSION).toMatch(/^10\.\d+\./);
+      expect(html).toMatch(/Crossfoot v10\.\d+\./);
       expect(html).toContain('id="open-broker-btn"');
       expect(html).toContain('id="broker-panel"');
       expect(html).toMatch(/\((?:81|[89]\d) Pillars\)/);
