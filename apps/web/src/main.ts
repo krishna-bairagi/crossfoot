@@ -119,6 +119,7 @@ import {
   buildPackagingContainersAuditMemoMarkdown,
   buildHomebuilderAuditMemoMarkdown,
   buildLuxuryApparelAuditMemoMarkdown,
+  buildRestaurantQsrAuditMemoMarkdown,
   formatBdcMoney,
   formatBdcPerShare,
   formatCleanEnergyMoney,
@@ -138,6 +139,7 @@ import {
   formatLuxMoney,
   formatLuxPerSqFt,
   formatLuxSqFt,
+  formatQsrMoney,
   formatChemUnitMoney,
   buildSaasAuditMemoMarkdown,
   buildSignOffLedgerCsv,
@@ -232,6 +234,7 @@ import {
   runPackagingContainersAudit,
   runHomebuilderAudit,
   runLuxuryApparelAudit,
+  runRestaurantQsrAudit,
   runSaasCohortAudit,
   runThreeStatementModelAudit,
   runValuationAudit,
@@ -317,6 +320,7 @@ import {
   type PkgAuditReport,
   type HbAuditReport,
   type LuxAuditReport,
+  type QsrAuditReport,
   type ReviewerSignOff,
   type RoundingMode,
   type SaasCohortAuditReport,
@@ -404,6 +408,7 @@ import {
   exportPackagingContainersAuditXlsx,
   exportHomebuilderAuditXlsx,
   exportLuxuryApparelAuditXlsx,
+  exportRestaurantQsrAuditXlsx,
   exportSaasCohortAuditXlsx,
   exportSensitivityXlsx,
   exportSurgicalAuditedXlsx,
@@ -580,6 +585,7 @@ interface StudioState {
   packagingReport: PkgAuditReport | null;
   homebuilderReport: HbAuditReport | null;
   luxuryReport: LuxAuditReport | null;
+  restaurantReport: QsrAuditReport | null;
   dealRoomReport: DealRoomDiligenceReport | null;
   activeExcelRiskKind: string | null;
   excelRiskCursor: number;
@@ -699,6 +705,7 @@ const state: StudioState = {
   packagingReport: null,
   homebuilderReport: null,
   luxuryReport: null,
+  restaurantReport: null,
   dealRoomReport: null,
   activeExcelRiskKind: null,
   excelRiskCursor: 0,
@@ -2176,6 +2183,12 @@ function recomputeReportAndRender(): void {
     recomputeAndRenderLuxuryPanel();
   } else {
     state.luxuryReport = null;
+  }
+  const qsrPanel = document.getElementById("restaurant-panel");
+  if (qsrPanel && !qsrPanel.classList.contains("hidden")) {
+    recomputeAndRenderRestaurantPanel();
+  } else {
+    state.restaurantReport = null;
   }
   const drPanel = document.getElementById("dealroom-panel");
   if (drPanel && !drPanel.classList.contains("hidden")) {
@@ -4977,6 +4990,7 @@ function wireEvents(): void {
   wirePackagingPanelEvents();
   wireHomebuilderPanelEvents();
   wireLuxuryPanelEvents();
+  wireRestaurantPanelEvents();
   wireDealRoomPanelEvents();
   wireManualSnipDrag();
 }
@@ -5058,6 +5072,7 @@ function resetSensitivityAndRiskUi(): void {
   state.packagingReport = null;
   state.homebuilderReport = null;
   state.luxuryReport = null;
+  state.restaurantReport = null;
   state.dealRoomReport = null;
   lastSensWorkbookFileName = "";
   const sensPanel = document.getElementById("sensitivity-panel");
@@ -5925,6 +5940,26 @@ function resetSensitivityAndRiskUi(): void {
   if (luxGrid) clearChildren(luxGrid);
   const luxTbody = document.getElementById("luxury-checks-tbody");
   if (luxTbody) clearChildren(luxTbody);
+  document.getElementById("restaurant-panel")?.classList.add("hidden");
+  document.getElementById("open-restaurant-btn")?.setAttribute("aria-expanded", "false");
+  const qsrSummary = document.getElementById("restaurant-summary");
+  if (qsrSummary) qsrSummary.textContent = "";
+  const qsrExpBtn = document.getElementById("restaurant-export-xlsx-btn") as HTMLButtonElement | null;
+  if (qsrExpBtn) qsrExpBtn.disabled = true;
+  const qsrCopyBtn = document.getElementById("restaurant-copy-md-btn") as HTMLButtonElement | null;
+  qsrCopyGen++;
+  if (qsrCopyTimer) {
+    clearTimeout(qsrCopyTimer);
+    qsrCopyTimer = null;
+  }
+  if (qsrCopyBtn) {
+    qsrCopyBtn.disabled = true;
+    qsrCopyBtn.textContent = "Copy QSR Memo";
+  }
+  const qsrGrid = document.getElementById("restaurant-summary-grid");
+  if (qsrGrid) clearChildren(qsrGrid);
+  const qsrTbody = document.getElementById("restaurant-checks-tbody");
+  if (qsrTbody) clearChildren(qsrTbody);
   const autoGrid = document.getElementById("auto-summary-grid");
   if (autoGrid) clearChildren(autoGrid);
   const autoTbody = document.getElementById("auto-checks-tbody");
@@ -24410,6 +24445,267 @@ function wireLuxuryPanelEvents(): void {
     } catch {
       if (gen === luxCopyGen) {
         showErrorBanner("Clipboard write blocked by browser — download Luxury .xlsx instead.");
+      }
+    }
+  });
+}
+
+let qsrCopyGen = 0;
+let qsrCopyTimer: ReturnType<typeof setTimeout> | null = null;
+
+function recomputeAndRenderRestaurantPanel(): void {
+  if (!state.xlsxModel) {
+    state.restaurantReport = null;
+    renderRestaurantPanel(null);
+    return;
+  }
+  const matVal = state.materialityMicro > 0n ? Number(state.materialityMicro) / 1e6 : undefined;
+  const report = runRestaurantQsrAudit(
+    { pdfModel: state.pdfModel ?? undefined, xlsxModel: state.xlsxModel ?? undefined },
+    { materiality: matVal },
+  );
+  state.restaurantReport = report;
+  renderRestaurantPanel(report);
+}
+
+function renderRestaurantPanel(report: QsrAuditReport | null): void {
+  const summaryEl = document.getElementById("restaurant-summary");
+  const gridEl = document.getElementById("restaurant-summary-grid");
+  const tbody = document.getElementById("restaurant-checks-tbody");
+  const exportBtn = document.getElementById("restaurant-export-xlsx-btn") as HTMLButtonElement | null;
+  const copyBtn = document.getElementById("restaurant-copy-md-btn") as HTMLButtonElement | null;
+  if (!summaryEl || !gridEl || !tbody) return;
+
+  clearChildren(gridEl);
+  clearChildren(tbody);
+  qsrCopyGen++;
+  if (qsrCopyTimer) {
+    clearTimeout(qsrCopyTimer);
+    qsrCopyTimer = null;
+  }
+  if (copyBtn) copyBtn.textContent = "Copy QSR Memo";
+
+  if (!report || report.overallStatus === "INCOMPLETE") {
+    summaryEl.textContent =
+      "No Restaurant, QSR, Franchise System or Foodservice Chain (Systemwide Sales, AUV, Comp Traffic/Ticket, Royalty Rate or Restaurant-Level Margin) schedule detected.";
+    if (exportBtn) exportBtn.disabled = true;
+    if (copyBtn) copyBtn.disabled = true;
+    const empty = el("div", "cov-card");
+    empty.appendChild(
+      el(
+        "div",
+        "covenant-meta",
+        "Upload a McDonald's, Starbucks, Chipotle, Domino's, Restaurant Brands, Yum! Brands, Wendy's, Darden, Wingstop or CAVA workbook (.xlsx / .csv) with Systemwide Sales, Unit Rollforward, AUV, Comp Traffic/Ticket, Royalty Rate, Four-Wall Restaurant Margin, Adj. EBITDA and Net Leverage.",
+      ),
+    );
+    gridEl.appendChild(empty);
+    return;
+  }
+
+  if (exportBtn) exportBtn.disabled = false;
+  if (copyBtn) copyBtn.disabled = false;
+
+  const fmtVal = (v: number | string, u: string, ccy: string): string => {
+    if (typeof v !== "number") return String(v);
+    if (u === "PERCENT") return `${(v * 100).toFixed(2)}%`;
+    if (u === "UNITS") return `${Math.round(v).toLocaleString("en-US")} units`;
+    if (u === "MULTIPLE") return `${v.toFixed(2)}x`;
+    return formatQsrMoney(v, ccy);
+  };
+
+  const m = report.metrics;
+  const mCcy = m.latestCurrency ?? report.currency;
+  const sysCcy = m.latestSystemwideSalesCurrency ?? mCcy;
+  const auvCcy = m.latestAuvCurrency ?? mCcy;
+  const revCcy = m.latestTotalRevenueCurrency ?? mCcy;
+  const fcfCcy = m.latestFcfCurrency ?? mCcy;
+
+  const kpiBits: string[] = [
+    `${report.overallStatus}`,
+    `${report.passCount} Pass`,
+    `${report.warningCount} Warn`,
+    `${report.failCount} Fail`,
+  ];
+  if (m.latestEndUnits !== undefined) kpiBits.push(`${Math.round(m.latestEndUnits).toLocaleString("en-US")} Units`);
+  if (m.latestFranchisedMixPct !== undefined) kpiBits.push(`Franch ${(m.latestFranchisedMixPct * 100).toFixed(1)}%`);
+  if (m.latestAuv !== undefined) kpiBits.push(`AUV ${formatQsrMoney(m.latestAuv, auvCcy)}`);
+  if (m.latestRestaurantMarginPct !== undefined) kpiBits.push(`Rest Mgn ${(m.latestRestaurantMarginPct * 100).toFixed(1)}%`);
+  if (m.latestNetLeverageX !== undefined) kpiBits.push(`Lev ${m.latestNetLeverageX.toFixed(2)}x`);
+  summaryEl.textContent = kpiBits.join(" · ");
+
+  const cardStatus = (list: QsrAuditReport["checks"]): "PASS" | "WARNING" | "FAIL" =>
+    list.some((c) => c.status === "FAIL")
+      ? "FAIL"
+      : list.some((c) => c.status === "WARNING")
+        ? "WARNING"
+        : "PASS";
+  const addCard = (title: string, status: "PASS" | "WARNING" | "FAIL", lines: string[]) => {
+    const card = el("div", `covenant-card ${status === "FAIL" ? "breach" : status === "WARNING" ? "watch" : "pass"}`);
+    const head = el("div", "covenant-head");
+    head.appendChild(el("span", "covenant-name", title));
+    head.appendChild(
+      el(
+        "span",
+        `sev-badge ${status === "FAIL" ? "sev-red" : status === "WARNING" ? "sev-amber" : "sev-green"}`,
+        status,
+      ),
+    );
+    card.appendChild(head);
+    for (const ln of lines) card.appendChild(el("div", "covenant-meta mono-sm", ln));
+    gridEl.appendChild(card);
+  };
+
+  const isSysCcy = (c: QsrAuditReport["checks"][number]) =>
+    c.accountKey === "QSR_CURRENCY_MISMATCH" && /Systemwide|AUV|Royalty|Consolidated Revenue/i.test(c.label);
+  const isWallCcy = (c: QsrAuditReport["checks"][number]) =>
+    c.accountKey === "QSR_CURRENCY_MISMATCH" && /Food|Labor|Occupancy|Restaurant-Level|G&A|EBITDA/i.test(c.label);
+
+  const unitChecks = report.checks.filter((c) =>
+    isSysCcy(c) || /UNIT|OWNERSHIP|FRANCHISED|SYSTEMWIDE|AUV|COMP_|ROYALTY|CONSOL_REV|AD_FUND|SUPPLY_CHAIN/.test(c.accountKey),
+  );
+  const wallChecks = report.checks.filter((c) =>
+    isWallCcy(c) || /FOOD|LABOR|OCCUPANCY|OTHER_OP|PRE_OPENING|RESTAURANT_|PRIME|GA_|EBITDA|REV_DOMAIN|TOTAL_REVENUE|CO_SALES/.test(c.accountKey),
+  );
+  const cfChecks = report.checks.filter((c) =>
+    (c.accountKey === "QSR_CURRENCY_MISMATCH" && !isSysCcy(c) && !isWallCcy(c)) ||
+    /FCF|OCF|CAPEX|DEBT|CASH|LEVERAGE/.test(c.accountKey),
+  );
+
+  if (
+    unitChecks.length > 0 ||
+    m.latestEndUnits !== undefined ||
+    m.latestSystemwideSales !== undefined ||
+    m.latestAuv !== undefined
+  ) {
+    addCard("Systemwide Units, Sales, AUV & Comps", cardStatus(unitChecks), [
+      `Units / Franchised: ${m.latestEndUnits !== undefined ? Math.round(m.latestEndUnits).toLocaleString("en-US") : "—"} / ${m.latestFranchisedMixPct !== undefined ? `${(m.latestFranchisedMixPct * 100).toFixed(1)}%` : "—"}`,
+      `Sys Sales / AUV / Comps: ${m.latestSystemwideSales !== undefined ? formatQsrMoney(m.latestSystemwideSales, sysCcy) : "—"} / ${m.latestAuv !== undefined ? formatQsrMoney(m.latestAuv, auvCcy) : "—"} / ${m.latestCompSalesPct !== undefined ? `${(m.latestCompSalesPct * 100).toFixed(1)}%` : "—"}`,
+    ]);
+  }
+  if (
+    wallChecks.length > 0 ||
+    m.latestTotalRevenue !== undefined ||
+    m.latestRestaurantMarginPct !== undefined ||
+    m.latestAdjEbitdaMarginPct !== undefined
+  ) {
+    addCard("Four-Wall Restaurant Margin, Prime Cost & EBITDA", cardStatus(wallChecks), [
+      `Consol Rev / Royalty: ${m.latestTotalRevenue !== undefined ? formatQsrMoney(m.latestTotalRevenue, revCcy) : "—"} / ${m.latestRoyaltyRatePct !== undefined ? `${(m.latestRoyaltyRatePct * 100).toFixed(2)}%` : "—"}`,
+      `Rest Mgn / Prime / EBITDA: ${m.latestRestaurantMarginPct !== undefined ? `${(m.latestRestaurantMarginPct * 100).toFixed(1)}%` : "—"} / ${m.latestPrimeCostPct !== undefined ? `${(m.latestPrimeCostPct * 100).toFixed(1)}%` : "—"} / ${m.latestAdjEbitdaMarginPct !== undefined ? `${(m.latestAdjEbitdaMarginPct * 100).toFixed(1)}%` : "—"}`,
+    ]);
+  }
+  if (
+    cfChecks.length > 0 ||
+    m.latestFcf !== undefined ||
+    m.latestNetDebt !== undefined ||
+    m.latestNetLeverageX !== undefined
+  ) {
+    addCard("Free Cash Flow, Net Debt & Leverage", cardStatus(cfChecks), [
+      `FCF / Net Debt: ${m.latestFcf !== undefined ? formatQsrMoney(m.latestFcf, fcfCcy) : "—"} / ${m.latestNetDebt !== undefined ? formatQsrMoney(m.latestNetDebt, m.latestNetDebtCurrency ?? mCcy) : "—"}`,
+      `Net Leverage: ${m.latestNetLeverageX !== undefined ? `${m.latestNetLeverageX.toFixed(2)}x` : "—"}`,
+    ]);
+  }
+
+  for (const c of report.checks) {
+    const tr = document.createElement("tr");
+    tr.appendChild(el("td", "mono-sm", c.id));
+    const chkTd = document.createElement("td");
+    chkTd.appendChild(el("div", "", c.label));
+    chkTd.appendChild(el("div", "covenant-meta", c.detail));
+    tr.appendChild(chkTd);
+    tr.appendChild(el("td", "mono-sm", fmtVal(c.expected, c.unit, c.currency)));
+    tr.appendChild(el("td", "mono-sm", fmtVal(c.actual, c.unit, c.currency)));
+    const cellsTd = document.createElement("td");
+    if (c.refs.length === 0) {
+      cellsTd.textContent = "—";
+    } else {
+      for (const r of c.refs) {
+        const btn = el("button", "cell-jump-btn mono-sm", `${r.sheet}!${r.address}`);
+        btn.type = "button";
+        btn.addEventListener("click", () => {
+          jumpToWorkbookCell(r.sheet, r.address);
+        });
+        cellsTd.appendChild(btn);
+      }
+    }
+    tr.appendChild(cellsTd);
+    const stTd = document.createElement("td");
+    stTd.appendChild(
+      el(
+        "span",
+        `sev-badge ${c.status === "FAIL" ? "sev-red" : c.status === "WARNING" ? "sev-amber" : "sev-green"}`,
+        c.status,
+      ),
+    );
+    tr.appendChild(stTd);
+    tbody.appendChild(tr);
+  }
+}
+
+function wireRestaurantPanelEvents(): void {
+  const openBtn = document.getElementById("open-restaurant-btn");
+  const closeBtn = document.getElementById("close-restaurant-btn");
+  const panel = document.getElementById("restaurant-panel");
+  const exportXlsxBtn = document.getElementById("restaurant-export-xlsx-btn");
+  const copyMdBtn = document.getElementById("restaurant-copy-md-btn");
+
+  const closeQsrPanel = () => {
+    panel?.classList.add("hidden");
+    openBtn?.setAttribute("aria-expanded", "false");
+    qsrCopyGen++;
+    if (qsrCopyTimer) {
+      clearTimeout(qsrCopyTimer);
+      qsrCopyTimer = null;
+    }
+    if (copyMdBtn) copyMdBtn.textContent = "Copy QSR Memo";
+  };
+
+  openBtn?.addEventListener("click", () => {
+    if (!panel) return;
+    if (!panel.classList.contains("hidden")) {
+      closeQsrPanel();
+      return;
+    }
+    panel.classList.remove("hidden");
+    openBtn.setAttribute("aria-expanded", "true");
+    recomputeAndRenderRestaurantPanel();
+    panel.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  });
+  closeBtn?.addEventListener("click", closeQsrPanel);
+  exportXlsxBtn?.addEventListener("click", () => {
+    if (!state.restaurantReport) recomputeAndRenderRestaurantPanel();
+    if (!state.restaurantReport || state.restaurantReport.overallStatus === "INCOMPLETE") return;
+    try {
+      const bytes = exportRestaurantQsrAuditXlsx(state.restaurantReport, state.engagement);
+      const base = state.restaurantReport.sourceName.replace(/[^A-Za-z0-9._-]+/g, "_").slice(0, 48);
+      triggerDownload(
+        bytes,
+        `Crossfoot_QSR_${base}.xlsx`,
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      );
+    } catch (err) {
+      showErrorBanner(`QSR .xlsx export failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  });
+  copyMdBtn?.addEventListener("click", async () => {
+    if (!state.restaurantReport) recomputeAndRenderRestaurantPanel();
+    if (!state.restaurantReport || state.restaurantReport.overallStatus === "INCOMPLETE") return;
+    const gen = ++qsrCopyGen;
+    const md = buildRestaurantQsrAuditMemoMarkdown(state.restaurantReport, state.engagement)
+      .replace(/\r\n?/g, "\n")
+      .replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, "?");
+    try {
+      await navigator.clipboard.writeText(md);
+      if (gen !== qsrCopyGen || panel?.classList.contains("hidden")) return;
+      copyMdBtn.textContent = "Copied Memo ✓";
+      if (qsrCopyTimer) clearTimeout(qsrCopyTimer);
+      qsrCopyTimer = setTimeout(() => {
+        if (gen !== qsrCopyGen) return;
+        copyMdBtn.textContent = "Copy QSR Memo";
+        qsrCopyTimer = null;
+      }, 2000);
+    } catch {
+      if (gen === qsrCopyGen) {
+        showErrorBanner("Clipboard write blocked by browser — download QSR .xlsx instead.");
       }
     }
   });

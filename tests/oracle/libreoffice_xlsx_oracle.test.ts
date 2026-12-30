@@ -1237,6 +1237,17 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
             ["FINDB_V95_LUX", { formula: '=FINDB("VM","LVMH")' }],
             ["SEARCHB_V95_LUX", { formula: '=SEARCHB("ker","KERING")' }],
             ["REPLACEB_V95_LUX", { formula: '=REPLACEB("FY2025",5,2,"26")' }],
+            // v9.6.0 (1,090 CANONICAL FNS!! 1,080 -> 1,090/1,090 STRICTLY UNIQUE LIVE CALC ROWS!!): +10 Non-Duplicate Live LibreOffice Calc parity checks backing v9.6.0 LEGACY.* XMATCH, ISO/Precise/Math Rounding, International Workdays & ERF.PRECISE handlers!
+            ["XMATCH_V96_QSR", { formula: '=XMATCH("Sales",Data!A2:A5,0,1)' }],
+            ["ISOWEEKNUM_V96_QSR", { formula: "=ISO.WEEKNUM(DATE(2025,1,15))" }],
+            ["ISOCEILING_V96_QSR", { formula: "=ISO.CEILING(-9.3,4)" }],
+            ["CEILINGMATH_V96_QSR", { formula: "=CEILING.MATH(-4.3,2,1)" }],
+            ["CEILINGPREC_V96_QSR", { formula: "=CEILING.PRECISE(7.2,5)" }],
+            ["FLOORMATH_V96_QSR", { formula: "=FLOOR.MATH(-4.3,2,1)" }],
+            ["FLOORPREC_V96_QSR", { formula: "=FLOOR.PRECISE(-7.2,5)" }],
+            ["NETWDINTL_V96_QSR", { formula: "=NETWORKDAYS.INTL(DATE(2025,1,6),DATE(2025,1,12),7)" }],
+            ["WDINTL_V96_QSR", { formula: "=WORKDAY.INTL(DATE(2025,1,6),5,7)" }],
+            ["ERFPREC_V96_QSR", { formula: "=ERF.PRECISE(0.75)" }],
           ],
         },
       ]);
@@ -2449,6 +2460,17 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
         1079: 2, // FINDB("VM","LVMH")
         1080: 1, // SEARCHB("ker","KERING")
         1081: "FY2026", // REPLACEB("FY2025",5,2,"26")
+        // v9.6.0 (1,090 CANONICAL FNS — 1,090/1,090 STRICTLY UNIQUE LIVE CALC ROWS!!)
+        1082: 2, // XMATCH("Sales",Data!A2:A5,0,1)
+        1083: 3, // ISO.WEEKNUM(DATE(2025,1,15))
+        1084: -8, // ISO.CEILING(-9.3,4)
+        1085: -6, // CEILING.MATH(-4.3,2,1) -> away from zero
+        1086: 10, // CEILING.PRECISE(7.2,5)
+        1087: -4, // FLOOR.MATH(-4.3,2,1) -> toward zero
+        1088: -10, // FLOOR.PRECISE(-7.2,5) -> toward -inf
+        1089: 5, // NETWORKDAYS.INTL(2025-01-06, 2025-01-12, 7)
+        1090: 45670, // WORKDAY.INTL(2025-01-06, 5, 7) = 2025-01-13
+        1091: 0.7111556336535151, // ERF.PRECISE(0.75)
       };
 
       const parsedLocal = await parseXlsxBytes(rawBytes, "local.xlsx");
@@ -2504,7 +2526,7 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
         expect(existsSync(loOutPath)).toBe(true);
         const parsedLo = await parseXlsxBytes(new Uint8Array(readFileSync(loOutPath)), "lo_recalc.xlsx");
         const modelSheet = parsedLo.sheets.find((s) => s.name === "Model")!;
-        // Verify EVERY SINGLE ONE of the 1080 oracle rows (B2..B1081) against REAL LibreOffice Calc!!
+        // Verify EVERY SINGLE ONE of the 1090 oracle rows (B2..B1091) against REAL LibreOffice Calc!!
         for (const rowStr of Object.keys(expectedByRow)) {
           const r = Number(rowStr);
           const cell = modelSheet.cells.get(`B${r}`)!;

@@ -98,6 +98,7 @@ import { runEquipmentLessorAudit, type LessorAuditReport } from "./equipmentLess
 import { runPackagingContainersAudit, type PkgAuditReport } from "./packagingContainersAudit.ts";
 import { runHomebuilderAudit, type HbAuditReport } from "./homebuilderAudit.ts";
 import { runLuxuryApparelAudit, type LuxAuditReport } from "./luxuryApparelAudit.ts";
+import { runRestaurantQsrAudit, type QsrAuditReport } from "./restaurantQsrAudit.ts";
 
 export type DiligencePillarId =
   | "EXCEL_AST"
@@ -166,6 +167,7 @@ export type DiligencePillarId =
   | "PACKAGING_PAPER_CONTAINERS"
   | "HOMEBUILDER_RESIDENTIAL"
   | "LUXURY_APPAREL_BRANDS"
+  | "RESTAURANT_QSR_FRANCHISE"
   | "FX_TRANSLATION"
   | "SAAS_COHORT"
   | "CAP_TABLE"
@@ -285,6 +287,7 @@ export interface DealRoomDiligenceReport {
   packagingAudit?: PkgAuditReport;
   homebuilderAudit?: HbAuditReport;
   luxuryApparelAudit?: LuxAuditReport;
+  restaurantQsrAudit?: QsrAuditReport;
   fx?: FxTranslationAuditReport;
   saas?: SaasCohortAuditReport;
   capTable?: CapTableAuditReport;
@@ -2699,7 +2702,7 @@ export function runExecutiveDiligenceSuite(
       name: "ASC 860 Factoring & ASU 2022-04",
       status: securitizationAudit.overallStatus,
       score: secScore,
-      weight: 2,
+      weight: 1,
       passCount: securitizationAudit.passCount,
       warningCount: securitizationAudit.warningCount,
       failCount: securitizationAudit.failCount,
@@ -2727,7 +2730,7 @@ export function runExecutiveDiligenceSuite(
       name: "ASC 860 Factoring & ASU 2022-04",
       status: "NOT_APPLICABLE",
       score: null,
-      weight: 2,
+      weight: 1,
       passCount: 0,
       warningCount: 0,
       failCount: 0,
@@ -7431,7 +7434,182 @@ export function runExecutiveDiligenceSuite(
     });
   }
 
-  // ── Pillar 67: Multi-Currency ASC 830 FX & Constant-Currency Audit (Weight 1 — 27×2% + 46×1% = 100%) ──
+  // ── Pillar 67: Institutional Restaurants, QSR, Franchise Systems & Foodservice Chains Audit (Weight 1 — 26×2% + 48×1% = 100%) ──
+  const restaurantQsrAudit = runRestaurantQsrAudit(input, { materiality: safeMateriality });
+  if (restaurantQsrAudit.overallStatus !== "INCOMPLETE") {
+    for (const w of restaurantQsrAudit.warnings) addWarning(w);
+    const qsrFails = restaurantQsrAudit.checks.filter((c) => c.status === "FAIL");
+    const qsrFailMap = new Map<string, (typeof qsrFails)[number]>();
+    for (const f of qsrFails) qsrFailMap.set(`${f.sheet}::${f.period}::${f.accountKey}`, f);
+    const qsrSchedMap = new Map<string, (typeof restaurantQsrAudit.schedule)[number]>();
+    for (const s of restaurantQsrAudit.schedule) qsrSchedMap.set(`${s.sheet}::${s.period}`, s);
+
+    const isCascadingQsrDerived = (c: (typeof qsrFails)[number]): boolean => {
+      const k = (ak: string) => `${c.sheet}::${c.period}::${ak}`;
+      const sched = qsrSchedMap.get(`${c.sheet}::${c.period}`);
+      const unitRfFail = qsrFailMap.get(k("QSR_UNIT_ROLLFORWARD"));
+      const ownMixFail = qsrFailMap.get(k("QSR_OWNERSHIP_MIX_PROOF"));
+      const sysFail = qsrFailMap.get(k("QSR_SYSTEMWIDE_SALES_PROOF"));
+      const revFail = qsrFailMap.get(k("QSR_CONSOL_REV_MIX_PROOF"));
+      const rpFail = qsrFailMap.get(k("QSR_RESTAURANT_PROFIT_PROOF"));
+      const fcfFail = qsrFailMap.get(k("QSR_FCF_BRIDGE_PROOF"));
+      const ndFail = qsrFailMap.get(k("QSR_NET_DEBT_PROOF"));
+
+      if (c.accountKey === "QSR_UNIT_CARRYFORWARD" && typeof c.actual === "number") {
+        const priorRf = qsrFails.find((f) => f.sheet === c.sheet && f.accountKey === "QSR_UNIT_ROLLFORWARD" && typeof f.expected === "number" && f.actual === c.expected);
+        if (priorRf && typeof priorRf.expected === "number" && Math.abs(c.actual - priorRf.expected) <= 1) return true;
+      }
+      if (c.accountKey === "QSR_OWNERSHIP_MIX_PROOF" && unitRfFail && typeof unitRfFail.expected === "number" && typeof c.expected === "number") {
+        if (Math.abs(c.expected - unitRfFail.expected) <= 1) return true;
+      }
+      // RT86-08: Detect implied true Company-Operated Sales or Franchisee Sales when Systemwide/Consol Rev breaks on a single-row typo!
+      const impliedTrueCoSales =
+        sysFail && sched?.systemwideSales !== undefined && sched.franchiseeSales !== undefined
+          ? sched.systemwideSales - sched.franchiseeSales
+          : revFail && sched?.totalRevenue !== undefined && (sched.franchiseRoyaltyRev !== undefined || sched.adFundOtherRev !== undefined)
+            ? sched.totalRevenue - (sched.franchiseRoyaltyRev ?? 0) - (sched.adFundOtherRev ?? 0)
+            : undefined;
+      const impliedTrueFrSales =
+        sysFail && sched?.systemwideSales !== undefined && sched.companySales !== undefined
+          ? sched.systemwideSales - sched.companySales
+          : undefined;
+      const isCoSalesTypo =
+        impliedTrueCoSales !== undefined &&
+        impliedTrueCoSales > 0 &&
+        sched?.companySales !== undefined &&
+        Math.abs(impliedTrueCoSales - sched.companySales) > (sched.moneyTol ?? 100);
+      if (isCoSalesTypo && sched && typeof c.actual === "number") {
+        if (c.accountKey === "QSR_CONSOL_REV_MIX_PROOF" && sysFail && sched.totalRevenue !== undefined) {
+          const expConsol = impliedTrueCoSales! + (sched.franchiseRoyaltyRev ?? 0) + (sched.adFundOtherRev ?? 0);
+          if (Math.abs(sched.totalRevenue - expConsol) <= Math.max(sched.moneyTol, 0.005 * Math.abs(expConsol))) return true;
+        }
+        if (c.accountKey === "QSR_FOOD_PAPER_PCT_PROOF" && sched.foodPaperCost !== undefined) {
+          if (Math.abs(c.actual - Math.abs(sched.foodPaperCost) / impliedTrueCoSales!) <= 0.005) return true;
+        }
+        if (c.accountKey === "QSR_LABOR_PCT_PROOF" && sched.laborCost !== undefined) {
+          if (Math.abs(c.actual - Math.abs(sched.laborCost) / impliedTrueCoSales!) <= 0.005) return true;
+        }
+        if (c.accountKey === "QSR_OCCUPANCY_PCT_PROOF" && sched.occupancyOtherCost !== undefined) {
+          if (Math.abs(c.actual - Math.abs(sched.occupancyOtherCost) / impliedTrueCoSales!) <= 0.005) return true;
+        }
+        if (c.accountKey === "QSR_RESTAURANT_PROFIT_PROOF" && sched.foodPaperCost !== undefined && sched.laborCost !== undefined && sched.occupancyOtherCost !== undefined) {
+          const expRp = impliedTrueCoSales! - Math.abs(sched.foodPaperCost) - Math.abs(sched.laborCost) - Math.abs(sched.occupancyOtherCost) - (sched.preOpeningCost !== undefined ? Math.abs(sched.preOpeningCost) : 0);
+          const expRpNoPre = impliedTrueCoSales! - Math.abs(sched.foodPaperCost) - Math.abs(sched.laborCost) - Math.abs(sched.occupancyOtherCost);
+          if (
+            Math.abs(c.actual - expRp) <= Math.max(sched.moneyTol, 0.005 * Math.abs(expRp)) ||
+            Math.abs(c.actual - expRpNoPre) <= Math.max(sched.moneyTol, 0.005 * Math.abs(expRpNoPre))
+          ) {
+            return true;
+          }
+        }
+        if (c.accountKey === "QSR_RESTAURANT_MARGIN_PROOF" && sched.restaurantProfit !== undefined) {
+          if (Math.abs(c.actual - sched.restaurantProfit / impliedTrueCoSales!) <= 0.005) return true;
+        }
+      }
+      if (impliedTrueFrSales !== undefined && impliedTrueFrSales > 0 && sched && typeof c.actual === "number") {
+        if (c.accountKey === "QSR_ROYALTY_RATE_PROOF" && sched.franchiseRoyaltyRev !== undefined) {
+          if (Math.abs(c.actual - sched.franchiseRoyaltyRev / impliedTrueFrSales) <= 0.005) return true;
+        }
+      }
+      const effUnitFail = unitRfFail ?? ownMixFail;
+      const auvSales = sched?.systemwideSales ?? (!sched?.franchisedUnits ? sched?.companySales : undefined);
+      if (effUnitFail && typeof effUnitFail.expected === "number" && effUnitFail.expected > 0 && sched && typeof c.actual === "number") {
+        if (c.accountKey === "QSR_FRANCHISED_MIX_PROOF" && sched.franchisedUnits !== undefined) {
+          if (Math.abs(c.actual - sched.franchisedUnits / effUnitFail.expected) <= 0.005) return true;
+        }
+        if (c.accountKey === "QSR_AUV_PROOF" && auvSales !== undefined) {
+          const annF = sched.monthsInPeriod > 0 && sched.monthsInPeriod < 12 ? 12 / sched.monthsInPeriod : 1;
+          const avgU = sched.begUnits && sched.begUnits > 0 ? (sched.begUnits + effUnitFail.expected) / 2 : undefined;
+          const expEnd = (auvSales * annF) / effUnitFail.expected;
+          const expAvg = avgU ? (auvSales * annF) / avgU : undefined;
+          if (
+            Math.abs(c.actual - expEnd) <= Math.max(5000, 0.02 * Math.abs(c.actual)) ||
+            (expAvg !== undefined && Math.abs(c.actual - expAvg) <= Math.max(5000, 0.02 * Math.abs(c.actual)))
+          ) {
+            return true;
+          }
+        }
+      }
+      if (sysFail && typeof sysFail.expected === "number" && sysFail.expected > 0 && sched && typeof c.actual === "number") {
+        if (c.accountKey === "QSR_AUV_PROOF" && sched.endUnits && sched.endUnits > 0) {
+          const annF = sched.monthsInPeriod > 0 && sched.monthsInPeriod < 12 ? 12 / sched.monthsInPeriod : 1;
+          const avgU = sched.begUnits && sched.begUnits > 0 ? (sched.begUnits + sched.endUnits) / 2 : undefined;
+          const expEnd = (sysFail.expected * annF) / sched.endUnits;
+          const expAvg = avgU ? (sysFail.expected * annF) / avgU : undefined;
+          if (
+            Math.abs(c.actual - expEnd) <= Math.max(5000, 0.02 * Math.abs(c.actual)) ||
+            (expAvg !== undefined && Math.abs(c.actual - expAvg) <= Math.max(5000, 0.02 * Math.abs(c.actual)))
+          ) {
+            return true;
+          }
+        }
+        if (c.accountKey === "QSR_GA_PCT_SYS_PROOF" && sched.gaOutflow !== undefined) {
+          if (Math.abs(c.actual - sched.gaOutflow / sysFail.expected) <= 0.005) return true;
+        }
+      }
+      if (revFail && typeof revFail.expected === "number" && revFail.expected > 0 && sched && typeof c.actual === "number") {
+        if (c.accountKey === "QSR_EBITDA_MARGIN_PROOF" && sched.adjEbitda !== undefined) {
+          if (Math.abs(c.actual - sched.adjEbitda / revFail.expected) <= 0.005) return true;
+        }
+        if (c.accountKey === "QSR_GA_PCT_REV_PROOF" && sched.gaOutflow !== undefined) {
+          if (Math.abs(c.actual - sched.gaOutflow / revFail.expected) <= 0.005) return true;
+        }
+      }
+      const restBaseSales = sched?.companySales && sched.companySales > 0 ? sched.companySales : !sched?.franchisedUnits && sched?.totalRevenue && sched.totalRevenue > 0 ? sched.totalRevenue : undefined;
+      if (rpFail && typeof rpFail.expected === "number" && restBaseSales && typeof c.actual === "number") {
+        if (c.accountKey === "QSR_RESTAURANT_MARGIN_PROOF" && Math.abs(c.actual - rpFail.expected / restBaseSales) <= 0.005) return true;
+      }
+      if (fcfFail && typeof fcfFail.expected === "number" && sched?.adjEbitda && sched.adjEbitda > 0 && typeof c.actual === "number") {
+        if (c.accountKey === "QSR_FCF_CONVERSION_PROOF" && Math.abs(c.actual - fcfFail.expected / sched.adjEbitda) <= 0.005) return true;
+      }
+      if (ndFail && typeof ndFail.expected === "number" && sched?.adjEbitda && sched.adjEbitda > 0 && typeof c.actual === "number") {
+        const annF = sched.monthsInPeriod > 0 && sched.monthsInPeriod < 12 ? 12 / sched.monthsInPeriod : 1;
+        if (c.accountKey === "QSR_NET_LEVERAGE_PROOF" && Math.abs(c.actual - ndFail.expected / (sched.adjEbitda * annF)) <= 0.08) return true;
+      }
+      return false;
+    };
+    const qsrIndepFails = qsrFails.filter((c) => !isCascadingQsrDerived(c)).length;
+    const qsrDerivedFails = qsrFails.length - qsrIndepFails;
+    const qsrScore = Math.max(0, Math.round(100 - qsrIndepFails * 25 - qsrDerivedFails * 8 - restaurantQsrAudit.warningCount * 8));
+    const qsrTags: string[] = [];
+    if (restaurantQsrAudit.metrics.latestEndUnits !== undefined) qsrTags.push(`${Math.round(restaurantQsrAudit.metrics.latestEndUnits).toLocaleString("en-US")} Units`);
+    if (restaurantQsrAudit.metrics.latestFranchisedMixPct !== undefined) qsrTags.push(`Franch ${(restaurantQsrAudit.metrics.latestFranchisedMixPct * 100).toFixed(1)}%`);
+    if (restaurantQsrAudit.metrics.latestRestaurantMarginPct !== undefined) qsrTags.push(`Rest Mgn ${(restaurantQsrAudit.metrics.latestRestaurantMarginPct * 100).toFixed(1)}%`);
+    if (restaurantQsrAudit.metrics.latestNetLeverageX !== undefined) qsrTags.push(`Lev ${restaurantQsrAudit.metrics.latestNetLeverageX.toFixed(2)}x`);
+    pillars.push({
+      id: "RESTAURANT_QSR_FRANCHISE",
+      name: "Restaurants, QSR & Franchises",
+      status: restaurantQsrAudit.overallStatus,
+      score: qsrScore,
+      weight: 1,
+      passCount: restaurantQsrAudit.passCount,
+      warningCount: restaurantQsrAudit.warningCount,
+      failCount: restaurantQsrAudit.failCount,
+      headline: `${restaurantQsrAudit.metrics.standardLabel} (${restaurantQsrAudit.metrics.periodCount} periods${qsrTags.length > 0 ? ` · ${qsrTags.join(" · ")}` : ""}): ${restaurantQsrAudit.passCount} Pass · ${restaurantQsrAudit.warningCount} Warn · ${restaurantQsrAudit.failCount} Fail`,
+    });
+    for (const c of restaurantQsrAudit.checks) {
+      if (c.status === "FAIL") {
+        const isDerived = isCascadingQsrDerived(c);
+        pushFlag("RESTAURANT_QSR_FRANCHISE", "Restaurants, QSR & Franchises", isDerived ? "HIGH" : "CRITICAL", "RED", c.label, c.detail, c.refs);
+      } else if (c.status === "WARNING") {
+        pushFlag("RESTAURANT_QSR_FRANCHISE", "Restaurants, QSR & Franchises", "MEDIUM", "AMBER", c.label, c.detail, c.refs);
+      }
+    }
+  } else {
+    pillars.push({
+      id: "RESTAURANT_QSR_FRANCHISE",
+      name: "Restaurants, QSR & Franchises",
+      status: "NOT_APPLICABLE",
+      score: null,
+      weight: 1,
+      passCount: 0,
+      warningCount: 0,
+      failCount: 0,
+      headline: "No Restaurant, QSR, Franchise System or Foodservice Chain (Systemwide Sales, AUV, Comp Traffic/Ticket, Royalty Rate or Restaurant-Level Margin) schedule detected.",
+    });
+  }
+
+  // ── Pillar 68: Multi-Currency ASC 830 FX & Constant-Currency Audit (Weight 1 — 26×2% + 48×1% = 100%) ──
   const fxMat =
     safeMateriality !== undefined
       ? safeMateriality
@@ -7878,6 +8056,7 @@ export function runExecutiveDiligenceSuite(
     packagingAudit,
     homebuilderAudit,
     luxuryApparelAudit,
+    restaurantQsrAudit,
     fx,
     saas,
     capTable,
@@ -7918,7 +8097,7 @@ export function buildDealRoomMemoMarkdown(
   lines.push(``);
 
   lines.push(
-    `## 73-Pillar Diligence Scorecard`,
+    `## 74-Pillar Diligence Scorecard`,
     ``,
     `| Pillar | Status | Score | Weight | Pass | Warn | Fail | Summary |`,
     `| --- | :---: | ---: | ---: | ---: | ---: | ---: | --- |`,

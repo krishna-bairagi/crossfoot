@@ -1146,6 +1146,7 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     "ISNUMBER", "ISTEXT", "NOT", "LEGACY.ISNUMBER", "LEGACY.ISTEXT", "LEGACY.NOT",
     "UNICHAR", "LEGACY.UNICHAR", "ISFORMULA", "LEGACY.ISFORMULA",
     "UNICODE", "LEGACY.UNICODE",
+    "ISO.WEEKNUM", "LEGACY.ISO.WEEKNUM", "ERF.PRECISE", "LEGACY.ERF.PRECISE",
   ]);
   // RT36-04 + RT37-15 + RT42-14 + v5.4.0: Full multi-arg elementwise broadcast inside ARRAYFORMULA!
   const ELEMENTWISE_MULTIARG_FNS = new Set([
@@ -1177,6 +1178,10 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     "LEGACY.TRUNC", "LEGACY.ROUND", "LEGACY.ROUNDUP", "LEGACY.ROUNDDOWN",
     "ATAN2", "LEGACY.ATAN2",
     "CEILING", "LEGACY.CEILING", "FLOOR", "LEGACY.FLOOR",
+    "CEILING.MATH", "LEGACY.CEILING.MATH", "FLOOR.MATH", "LEGACY.FLOOR.MATH",
+    "CEILING.PRECISE", "LEGACY.CEILING.PRECISE", "ISO.CEILING", "LEGACY.ISO.CEILING",
+    "FLOOR.PRECISE", "LEGACY.FLOOR.PRECISE",
+    "NETWORKDAYS.INTL", "LEGACY.NETWORKDAYS.INTL", "WORKDAY.INTL", "LEGACY.WORKDAY.INTL",
     "ROMAN", "LEGACY.ROMAN",
     "BITAND", "LEGACY.BITAND", "BITOR", "LEGACY.BITOR", "BITXOR", "LEGACY.BITXOR",
     "BITLSHIFT", "LEGACY.BITLSHIFT", "BITRSHIFT", "LEGACY.BITRSHIFT",
@@ -1213,8 +1218,10 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     "ACCRINT", "ACCRINT_ADD", "ACCRINTM", "ACCRINTM_ADD", "EFFECT", "EFFECT_ADD", "NOMINAL", "NOMINAL_ADD",
     "CUMIPMT", "CUMIPMT_ADD", "CUMPRINC", "CUMPRINC_ADD",
   ]);
+  const isWorkdayIntlFn =
+    fn === "NETWORKDAYS.INTL" || fn === "LEGACY.NETWORKDAYS.INTL" || fn === "WORKDAY.INTL" || fn === "LEGACY.WORKDAY.INTL";
   const isWorkdayHolidayFn =
-    fn.startsWith("NETWORKDAYS") || fn.startsWith("WORKDAY") || fn === "LEGACY.NETWORKDAYS" || fn === "LEGACY.WORKDAY";
+    fn.startsWith("NETWORKDAYS") || fn.startsWith("WORKDAY") || fn === "LEGACY.NETWORKDAYS" || fn === "LEGACY.WORKDAY" || isWorkdayIntlFn;
   const maxBroadcastArgs =
     fn === "CONCATENATE" || fn === "LEGACY.CONCATENATE"
       ? 255
@@ -1230,16 +1237,18 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
           fn === "ODDLYIELD_ADD" ||
           fn === "LEGACY.ODDLYIELD"
         ? 8
-        : isWorkdayHolidayFn
-          ? 3
-          : 7;
+        : isWorkdayIntlFn
+          ? 4
+          : isWorkdayHolidayFn
+            ? 3
+            : 7;
   if (
     ctx._arrayContext &&
     ((ELEMENTWISE_UNARY_FNS.has(fn) && args.length === 1) ||
       (ELEMENTWISE_MULTIARG_FNS.has(fn) && args.length >= 2 && args.length <= maxBroadcastArgs))
   ) {
-    // RT66-14: For 3-arg NETWORKDAYS/WORKDAY, broadcast args[0..1] while keeping args[2] as the shared holiday set!
-    const broadcastLimit = isWorkdayHolidayFn ? Math.min(args.length, 2) : args.length;
+    // RT66-14 + RT86-11: For NETWORKDAYS/WORKDAY, keep holiday arg (idx 2, or idx 3 for *.INTL) un-broadcast as the shared holiday set!
+    const broadcastLimit = isWorkdayIntlFn ? Math.min(args.length, 3) : isWorkdayHolidayFn ? Math.min(args.length, 2) : args.length;
     const evaluatedArgs = args.map((a, idx) =>
       idx >= broadcastLimit
         ? ({ status: "OK" as const, value: null } as EvalResult)
@@ -5558,21 +5567,27 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       return Number.isFinite(trunc) ? { status: "OK", value: trunc } : { status: "ERROR", errorCode: "#NUM!" };
     }
     case "CEILING.MATH":
-    case "FLOOR.MATH": {
-      if (args.length < 1) return { status: "ERROR", errorCode: "#VALUE!" };
+    case "LEGACY.CEILING.MATH":
+    case "FLOOR.MATH":
+    case "LEGACY.FLOOR.MATH": {
+      if (args.length < 1 || args.length > 3) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (fn.startsWith("LEGACY.") && args.some((a) => a.kind === "empty_arg")) return { status: "ERROR", errorCode: "#VALUE!" };
       const nRes = evaluateAst(args[0]!, ctx);
       if (nRes.status !== "OK") return nRes;
+      if (fn.startsWith("LEGACY.") && typeof nRes.value === "boolean") return { status: "ERROR", errorCode: "#VALUE!" };
       const num = toArithNum(nRes.value);
       let sig = 1;
       if (args[1] && args[1].kind !== "empty_arg") {
         const sRes = evaluateAst(args[1], ctx);
         if (sRes.status !== "OK") return sRes;
+        if (fn.startsWith("LEGACY.") && typeof sRes.value === "boolean") return { status: "ERROR", errorCode: "#VALUE!" };
         sig = toArithNum(sRes.value);
       }
       let mode = 0;
       if (args[2] && args[2].kind !== "empty_arg") {
         const mRes = evaluateAst(args[2], ctx);
         if (mRes.status !== "OK") return mRes;
+        if (fn.startsWith("LEGACY.") && typeof mRes.value === "boolean") return { status: "ERROR", errorCode: "#VALUE!" };
         mode = toArithNum(mRes.value);
       }
       if (Number.isNaN(num) || Number.isNaN(sig) || Number.isNaN(mode)) {
@@ -5585,7 +5600,7 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       const nearestQ = Math.round(rawQ);
       const q = Math.abs(rawQ - nearestQ) <= 16 * Number.EPSILON * Math.max(1, Math.abs(rawQ)) ? nearestQ : rawQ;
       let out: number;
-      if (fn === "CEILING.MATH") {
+      if (fn === "CEILING.MATH" || fn === "LEGACY.CEILING.MATH") {
         if (num > 0) out = Math.ceil(q) * absSig;
         else out = (mode !== 0 ? Math.floor(q) : Math.ceil(q)) * absSig;
       } else {
@@ -7734,9 +7749,10 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     }
     case "ISOWEEKNUM":
     case "ISO.WEEKNUM":
-    case "LEGACY.ISOWEEKNUM": {
+    case "LEGACY.ISOWEEKNUM":
+    case "LEGACY.ISO.WEEKNUM": {
       if (args.length !== 1) return { status: "ERROR", errorCode: "#VALUE!" };
-      if (fn === "LEGACY.ISOWEEKNUM" && args[0]!.kind === "empty_arg") return { status: "ERROR", errorCode: "#VALUE!" };
+      if ((fn === "LEGACY.ISOWEEKNUM" || fn === "LEGACY.ISO.WEEKNUM") && args[0]!.kind === "empty_arg") return { status: "ERROR", errorCode: "#VALUE!" };
       const r = evaluateAst(args[0]!, ctx);
       if (r.status !== "OK") return r;
       if (typeof r.value === "boolean" || r.value === "") return { status: "ERROR", errorCode: "#VALUE!" };
@@ -7840,27 +7856,34 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       return iso !== null ? { status: "OK", value: iso } : { status: "ERROR", errorCode: "#NUM!" };
     }
     case "WORKDAY.INTL":
-    case "NETWORKDAYS.INTL": {
+    case "LEGACY.WORKDAY.INTL":
+    case "NETWORKDAYS.INTL":
+    case "LEGACY.NETWORKDAYS.INTL": {
+      const isNetIntl = fn === "NETWORKDAYS.INTL" || fn === "LEGACY.NETWORKDAYS.INTL";
+      const isLegacyIntl = fn.startsWith("LEGACY.");
       if (args.length < 2 || args.length > 4) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (isLegacyIntl && args.some((a) => a.kind === "empty_arg")) return { status: "ERROR", errorCode: "#VALUE!" };
       const a0 = evaluateAst(args[0]!, ctx);
       if (a0.status !== "OK") return a0;
       const a1 = evaluateAst(args[1]!, ctx);
       if (a1.status !== "OK") return a1;
       if (typeof a0.value === "boolean" || a0.value === "") return { status: "ERROR", errorCode: "#VALUE!" };
+      if (isLegacyIntl && typeof a1.value === "boolean") return { status: "ERROR", errorCode: "#VALUE!" };
       const raw0 = parseExcelDateArg(a0.value);
-      const raw1 = fn === "NETWORKDAYS.INTL" ? parseExcelDateArg(a1.value) : toArithNum(a1.value);
+      const raw1 = isNetIntl ? parseExcelDateArg(a1.value) : toArithNum(a1.value);
       if (Number.isNaN(raw0) || Number.isNaN(raw1)) return { status: "ERROR", errorCode: "#VALUE!" };
-      if (fn === "NETWORKDAYS.INTL" && (typeof a1.value === "boolean" || a1.value === "")) {
+      if (isNetIntl && (typeof a1.value === "boolean" || a1.value === "")) {
         return { status: "ERROR", errorCode: "#VALUE!" };
       }
       if (raw0 < 0 || raw0 >= 2958466) return { status: "ERROR", errorCode: "#NUM!" };
-      if (fn === "NETWORKDAYS.INTL" && (raw1 < 0 || raw1 >= 2958466)) return { status: "ERROR", errorCode: "#NUM!" };
+      if (isNetIntl && (raw1 < 0 || raw1 >= 2958466)) return { status: "ERROR", errorCode: "#NUM!" };
 
       // Parse weekend parameter (Mon=0..Sun=6 mask of 7 booleans) — RT15-13: #NUM! for invalid numeric code, #VALUE! for invalid string!
       let weekendMask: boolean[] = [false, false, false, false, false, true, true]; // default 1 = Sat/Sun
       if (args[2] && args[2].kind !== "empty_arg") {
         const wRes = evaluateAst(args[2], ctx);
         if (wRes.status !== "OK") return wRes;
+        if (isLegacyIntl && typeof wRes.value === "boolean") return { status: "ERROR", errorCode: "#VALUE!" };
         const parsedMask = parseExcelWeekendMask(wRes.value);
         if (typeof parsedMask === "string") return { status: "ERROR", errorCode: parsedMask };
         weekendMask = parsedMask;
@@ -7881,7 +7904,7 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
         };
         if (hArg.kind === "range" || hArg.kind === "ref") {
           const hCells = collectRangeCells(hArg, ctx);
-          if (hCells.status !== "OK") return hCells;
+          if (hCells.status !== "OK") return { status: hCells.status, errorCode: hCells.errorCode, reason: hCells.reason };
           for (const hv of hCells.values) {
             const p = parseH(hv);
             if (p === null) continue;
@@ -7889,17 +7912,32 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
             holidays.add(p);
           }
         } else {
-          const hvRes = evaluateAst(hArg, ctx);
+          const hvRes = evaluateAst(hArg, { ...ctx, _arrayContext: true });
           if (hvRes.status !== "OK") return hvRes;
-          const p = parseH(hvRes.value);
-          if (typeof p === "string") return { status: "ERROR", errorCode: p };
-          if (p !== null) holidays.add(p);
+          if (hvRes.matrixErrors) {
+            const firstErrKey = Object.keys(hvRes.matrixErrors)[0];
+            if (firstErrKey) return { status: "ERROR", errorCode: hvRes.matrixErrors[firstErrKey]! };
+          }
+          if (hvRes.matrix) {
+            for (const mRow of hvRes.matrix) {
+              for (const mv of mRow) {
+                const p = parseH(mv);
+                if (p === null) continue;
+                if (typeof p === "string") return { status: "ERROR", errorCode: p };
+                holidays.add(p);
+              }
+            }
+          } else {
+            const p = parseH(hvRes.value);
+            if (typeof p === "string") return { status: "ERROR", errorCode: p };
+            if (p !== null) holidays.add(p);
+          }
         }
       }
       // Convert Excel serial -> Mon=0..Sun=6 index: serial 1 (1900-01-01) is Sun (idx 6), serial 2 is Mon (idx 0)
       const isOff = (s: number) => weekendMask[((s - 2) % 7 + 7) % 7]!;
 
-      if (fn === "NETWORKDAYS.INTL") {
+      if (isNetIntl) {
         let sInt = Math.trunc(raw0);
         let eInt = Math.trunc(raw1);
         const sign = sInt <= eInt ? 1 : -1;
@@ -7924,7 +7962,7 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       // WORKDAY.INTL O(1) / O(holidays) exact jump!
       const startInt = Math.trunc(raw0);
       const daysInt = Math.trunc(raw1);
-      if (!Number.isFinite(daysInt) || Math.abs(daysInt) > 2_500_000) return { status: "ERROR", errorCode: "#NUM!" };
+      if (!Number.isFinite(daysInt) || Math.abs(daysInt) > 2_958_465) return { status: "ERROR", errorCode: "#NUM!" };
       if (daysInt === 0) return { status: "OK", value: startInt };
       const step = daysInt > 0 ? 1 : -1;
       const advanceIntl = (from: number, count: number): number => {
@@ -8886,11 +8924,12 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     case "ERF":
     case "ERF_ADD":
     case "LEGACY.ERF":
-    case "ERF.PRECISE": {
-      if (fn === "ERF.PRECISE" ? args.length !== 1 : args.length < 1 || args.length > 2) {
+    case "ERF.PRECISE":
+    case "LEGACY.ERF.PRECISE": {
+      if ((fn === "ERF.PRECISE" || fn === "LEGACY.ERF.PRECISE") ? args.length !== 1 : args.length < 1 || args.length > 2) {
         return { status: "ERROR", errorCode: "#VALUE!" };
       }
-      if (fn === "LEGACY.ERF" && (args[0]!.kind === "empty_arg" || (args[1] && args[1].kind === "empty_arg"))) {
+      if ((fn === "LEGACY.ERF" || fn === "LEGACY.ERF.PRECISE") && (args[0]!.kind === "empty_arg" || (args[1] && args[1].kind === "empty_arg"))) {
         return { status: "ERROR", errorCode: "#VALUE!" };
       }
       const r0 = evaluateAst(args[0]!, ctx);
@@ -9395,12 +9434,17 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       return { status: "OK", value: prod };
     }
     case "CEILING.PRECISE":
+    case "LEGACY.CEILING.PRECISE":
     case "ECMA.CEILING":
     case "ISO.CEILING":
-    case "FLOOR.PRECISE": {
+    case "LEGACY.ISO.CEILING":
+    case "FLOOR.PRECISE":
+    case "LEGACY.FLOOR.PRECISE": {
       if (args.length < 1 || args.length > 2) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (fn.startsWith("LEGACY.") && args.some((a) => a.kind === "empty_arg")) return { status: "ERROR", errorCode: "#VALUE!" };
       const r0 = evaluateAst(args[0]!, ctx);
       if (r0.status !== "OK") return r0;
+      if (fn.startsWith("LEGACY.") && typeof r0.value === "boolean") return { status: "ERROR", errorCode: "#VALUE!" };
       const num = toArithNum(r0.value);
       if (Number.isNaN(num)) return { status: "ERROR", errorCode: "#VALUE!" };
       let sig = 1;
@@ -9411,6 +9455,7 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
         } else {
           const r1 = evaluateAst(args[1]!, ctx);
           if (r1.status !== "OK") return r1;
+          if (fn.startsWith("LEGACY.") && typeof r1.value === "boolean") return { status: "ERROR", errorCode: "#VALUE!" };
           sig = toArithNum(r1.value);
           if (Number.isNaN(sig)) return { status: "ERROR", errorCode: "#VALUE!" };
         }
@@ -9419,12 +9464,17 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       if (num === 0 || sig === 0) return { status: "OK", value: 0 };
       const step = Math.abs(sig);
       const q = num / step;
+      // RT86-09: Guard huge/tiny-step ratio where num is already an exact multiple of step at IEEE-754 precision, and reject ±Infinity overflow with #NUM!
+      if (!Number.isFinite(q) || Math.abs(q) >= Number.MAX_SAFE_INTEGER) {
+        return Number.isFinite(num) ? { status: "OK", value: num === 0 ? 0 : num } : { status: "ERROR", errorCode: "#NUM!" };
+      }
       const roundedQ = Math.round(q);
       // RT18-13: Tight 1e-14 snap tolerance (handles 0.3/0.1 without swallowing 1.0000000000005!)
       const exactInt = Math.abs(q - roundedQ) <= 1e-14 * Math.max(1, Math.abs(q));
-      const k = exactInt ? roundedQ : fn === "FLOOR.PRECISE" ? Math.floor(q) : Math.ceil(q);
+      const isFloorP = fn === "FLOOR.PRECISE" || fn === "LEGACY.FLOOR.PRECISE";
+      const k = exactInt ? roundedQ : isFloorP ? Math.floor(q) : Math.ceil(q);
       const res = k * step;
-      return { status: "OK", value: res === 0 ? 0 : res };
+      return Number.isFinite(res) ? { status: "OK", value: res === 0 ? 0 : res } : { status: "ERROR", errorCode: "#NUM!" };
     }
     case "UNICHAR":
     case "LEGACY.UNICHAR": {
@@ -12293,16 +12343,35 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       const outY = computeOddFirstBondYield(sInt, mInt, iInt, fcInt, rate, sixth, redemption, freq, basis);
       return outY !== null && Number.isFinite(outY) ? { status: "OK", value: outY } : { status: "ERROR", errorCode: "#NUM!" };
     }
-    case "XMATCH": {
+    case "XMATCH":
+    case "LEGACY.XMATCH": {
       if (args.length < 2 || args.length > 4) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (fn === "LEGACY.XMATCH" && args.some((a) => a.kind === "empty_arg")) return { status: "ERROR", errorCode: "#VALUE!" };
       const lookup = evaluateAst(args[0]!, ctx);
       if (lookup.status !== "OK") return lookup;
-      const arr = collectRangeCells(args[1]!, ctx);
-      if (arr.status !== "OK") return arr;
+      const arrMat = getRangeMatrix(args[1]!, ctx, { allowErrors: true });
+      if (arrMat.status !== "OK") return { status: arrMat.status, errorCode: arrMat.errorCode, reason: arrMat.reason };
+      const aRows = arrMat.matrix.length;
+      const aCols = arrMat.matrix[0]?.length ?? 0;
+      if (aRows > 1 && aCols > 1) return { status: "ERROR", errorCode: "#VALUE!" };
+      const vec: EvalScalar[] = [];
+      const errIdx = new Set<number>();
+      if (aRows === 1) {
+        for (let c = 0; c < aCols; c++) {
+          if (arrMat.matrixErrors?.[`0,${c}`]) errIdx.add(c);
+          vec.push(arrMat.matrix[0]![c] ?? null);
+        }
+      } else {
+        for (let r = 0; r < aRows; r++) {
+          if (arrMat.matrixErrors?.[`${r},0`]) errIdx.add(r);
+          vec.push(arrMat.matrix[r]![0] ?? null);
+        }
+      }
       let matchMode = 0;
       if (args[2] && args[2].kind !== "empty_arg") {
         const mm = evaluateAst(args[2]!, ctx);
         if (mm.status !== "OK") return mm;
+        if (fn === "LEGACY.XMATCH" && typeof mm.value === "boolean") return { status: "ERROR", errorCode: "#VALUE!" };
         const mn = toArithNum(mm.value);
         if (Number.isNaN(mn)) return { status: "ERROR", errorCode: "#VALUE!" };
         matchMode = Math.trunc(mn);
@@ -12311,6 +12380,7 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       if (args[3] && args[3].kind !== "empty_arg") {
         const sm = evaluateAst(args[3]!, ctx);
         if (sm.status !== "OK") return sm;
+        if (fn === "LEGACY.XMATCH" && typeof sm.value === "boolean") return { status: "ERROR", errorCode: "#VALUE!" };
         const sn = toArithNum(sm.value);
         if (Number.isNaN(sn)) return { status: "ERROR", errorCode: "#VALUE!" };
         searchMode = Math.trunc(sn);
@@ -12322,8 +12392,18 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       if (matchMode === 2 && (searchMode === 2 || searchMode === -2)) {
         return { status: "ERROR", errorCode: "#VALUE!" };
       }
-      const idx = executeXMatchSearch(lookup.value ?? null, arr.values, matchMode, searchMode);
-      return idx >= 0 ? { status: "OK", value: idx + 1 } : { status: "ERROR", errorCode: "#N/A" };
+      // Mask error cells with a unique unmatchable sentinel if lookup is not null, so non-matching error cells never match or abort
+      const maskedVec: EvalScalar[] = errIdx.size === 0 ? vec : vec.map((v, i) => (errIdx.has(i) ? (null as EvalScalar) : v));
+      // If lookup is null and errIdx contains a cell, skip error indices in linear scan respecting descending searchMode (-1 or -2)
+      if (errIdx.size > 0 && (lookup.value ?? null) === null && (matchMode === 0 || matchMode === 2)) {
+        const order = searchMode === -1 || searchMode === -2 ? [...Array(vec.length).keys()].reverse() : [...Array(vec.length).keys()];
+        for (const i of order) {
+          if (!errIdx.has(i) && (vec[i] ?? null) === null) return { status: "OK", value: i + 1 };
+        }
+        return { status: "ERROR", errorCode: "#N/A" };
+      }
+      const idx = executeXMatchSearch(lookup.value ?? null, maskedVec, matchMode, searchMode);
+      return idx >= 0 && !errIdx.has(idx) ? { status: "OK", value: idx + 1 } : { status: "ERROR", errorCode: "#N/A" };
     }
     case "FILTER": {
       if (args.length < 2 || args.length > 3) return { status: "ERROR", errorCode: "#VALUE!" };
@@ -15349,7 +15429,7 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       }
       if (typeof r0.value === "number") {
         // RT31-08: Inspect Excel date-formatted cells, date-producing AST calls, IF branches & DATE+/-n arithmetic!
-        const DATE_PRODUCING_FNS = new Set(["DATE", "DATEVALUE", "EDATE", "EDATE_ADD", "LEGACY.EDATE", "EOMONTH", "EOMONTH_ADD", "LEGACY.EOMONTH", "WORKDAY", "WORKDAY_ADD", "LEGACY.WORKDAY", "WORKDAY.INTL", "COUPNCD", "COUPNCD_ADD", "LEGACY.COUPNCD", "COUPPCD", "COUPPCD_ADD", "LEGACY.COUPPCD", "TODAY", "NOW", "TO_DATE"]);
+        const DATE_PRODUCING_FNS = new Set(["DATE", "DATEVALUE", "EDATE", "EDATE_ADD", "LEGACY.EDATE", "EOMONTH", "EOMONTH_ADD", "LEGACY.EOMONTH", "WORKDAY", "WORKDAY_ADD", "LEGACY.WORKDAY", "WORKDAY.INTL", "LEGACY.WORKDAY.INTL", "COUPNCD", "COUPNCD_ADD", "LEGACY.COUPNCD", "COUPPCD", "COUPPCD_ADD", "LEGACY.COUPPCD", "TODAY", "NOW", "TO_DATE"]);
         const isDateExpr = (n: ExprNode, depth = 0): boolean => {
           if (depth > 8) return false;
           if (n.kind === "call") {
