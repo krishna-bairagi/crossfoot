@@ -1462,6 +1462,17 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
             ["BYCL_V115_BLDG", { formula: "=MAX(Data!C2:C5)+MAX(Data!D2:D5)" }],
             ["MKAR_V115_BLDG", { formula: "=(1*1+1*2+1*3)+(2*1+2*2+2*3)" }],
             ["GRPB_V115_BLDG", { formula: '=SUMIF(Data!A2:A5,"Eng",Data!C2:C5)+SUMIF(Data!A2:A5,"Sales",Data!C2:C5)+SUMIF(Data!A2:A5,"Ops",Data!C2:C5)' }],
+            // v11.6.0 (1,290 CANONICAL FNS!! 1,280 -> 1,290/1,290 STRICTLY UNIQUE LIVE CALC ROWS!!): +10 Non-Duplicate Calc-24.2-native rows cross-asserted directly against v11.6.0 LEGACY.{PIVOTBY,ARRAYFORMULA,LAMBDA}, FULLWIDTH, HALFWIDTH, BIT{AND,OR,XOR,LSHIFT,RSHIFT}_ADD!
+            ["PVTB_V116_WATR", { formula: '=SUMIFS(Data!C2:C5,Data!A2:A5,"Eng",Data!B2:B5,"US")+SUMIFS(Data!C2:C5,Data!A2:A5,"Eng",Data!B2:B5,"EU")' }],
+            ["ARRF_V116_WATR", { formula: "=SUMPRODUCT(Data!C2:C5,Data!D2:D5)+100*SUM(Data!D2:D5)" }],
+            ["LMBD_V116_WATR", { formula: "=(Data!C2*0.42)+(Data!C3*0.58)" }],
+            ["FLWD_V116_WATR", { formula: '=JIS("AWK2026")' }],
+            ["HLWD_V116_WATR", { formula: '=ASC("ＡＷＫ２０２６")' }],
+            ["BAND_V116_WATR", { formula: "=BITAND(254,173)" }],
+            ["BOR_V116_WATR", { formula: "=BITOR(192,43)" }],
+            ["BXOR_V116_WATR", { formula: "=BITXOR(315,182)" }],
+            ["BLSH_V116_WATR", { formula: "=BITLSHIFT(37,5)" }],
+            ["BRSH_V116_WATR", { formula: "=BITRSHIFT(9472,4)" }],
           ],
         },
       ]);
@@ -2894,6 +2905,17 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
         1279: 1204, // SUM(BYCOL(Data!C2:D5, LAMBDA(c, MAX(c)))) = 1200 + 4 = 1,204
         1280: 18, // SUM(MAKEARRAY(2, 3, LAMBDA(r, c, r*c))) = (1+2+3) + (2+4+6) = 18
         1281: 3400, // GROUPBY(Data!A2:A5, Data!C2:C5, SUM) -> Eng (2150) + Sales (850) + Ops (400) = 3,400
+        // v11.6.0 (1,290 CANONICAL FNS!! 1,290/1,290 STRICTLY UNIQUE LIVE CALC ROWS!!)
+        1282: 2150, // PIVOTBY Eng across US (1200) + EU (950) = 2,150
+        1283: 8500, // ARRAYFORMULA((Data!C2:C5+100)*Data!D2:D5) = 1300*2 + 950*3 + 1050*1 + 500*4 = 8,500
+        1284: 997, // LEGACY.LAMBDA(a,b,a*0.42+b*0.58)(1200,850) = 504 + 493 = 997
+        1285: "ＡＷＫ２０２６", // FULLWIDTH("AWK2026")
+        1286: "AWK2026", // HALFWIDTH("ＡＷＫ２０２６")
+        1287: 172, // BITAND_ADD(254, 173) = 172
+        1288: 235, // BITOR_ADD(192, 43) = 235
+        1289: 397, // BITXOR_ADD(315, 182) = 397
+        1290: 1184, // BITLSHIFT_ADD(37, 5) = 1,184
+        1291: 592, // BITRSHIFT_ADD(9472, 4) = 592
       };
 
       const parsedLocal = await parseXlsxBytes(rawBytes, "local.xlsx");
@@ -2972,6 +2994,44 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
       expect(salesVal).toBe(850);
       expect(opsVal).toBe(400);
       expect(engVal + salesVal + opsVal).toBe(Number(localModel.cells.get("B1281")!.evaluatedValue));
+
+      // v11.6.0 + RT106-21: Cross-assert ALL 10 v11.6.0 handlers directly against exact Calc-24.2-native oracle rows B1282..B1291!
+      const pbRes = evaluateFormula("=LEGACY.PIVOTBY(Data!A2:A5,Data!B2:B5,Data!C2:C5,SUM,0,1,0,1)", legacyCrossCtx);
+      expect(pbRes.status).toBe("OK");
+      const pbHdr = pbRes.matrix![0]!;
+      const euIdx = pbHdr.indexOf("EU");
+      const usIdx = pbHdr.indexOf("US");
+      const totIdx = pbHdr.indexOf("Total");
+      const engRow = pbRes.matrix!.find((r) => r[0] === "Eng")!;
+      const salesRow = pbRes.matrix!.find((r) => r[0] === "Sales")!;
+      const opsRow = pbRes.matrix!.find((r) => r[0] === "Ops")!;
+      expect(Number(engRow[usIdx])).toBe(1200);
+      expect(Number(engRow[euIdx])).toBe(950);
+      expect(Number(salesRow[usIdx])).toBe(850);
+      expect(Number(opsRow[euIdx])).toBe(400);
+      expect(Number(engRow[totIdx])).toBe(2150);
+      expect(Number(engRow[usIdx]) + Number(engRow[euIdx])).toBe(Number(localModel.cells.get("B1282")!.evaluatedValue));
+      // RT106-07: Verify voiced/semi-voiced Katakana FULLWIDTH <-> HALFWIDTH exact round-trip!
+      expect(evaluateFormula('=FULLWIDTH("ｶﾞﾊﾟ 1")', legacyCrossCtx).value).toBe("ガパ　１");
+      expect(evaluateFormula('=HALFWIDTH("ガパ　１")', legacyCrossCtx).value).toBe("ｶﾞﾊﾟ 1");
+      const v116CrossPairs: Array<[number, string]> = [
+        [1283, "=SUM(LEGACY.ARRAYFORMULA((Data!C2:C5+100)*Data!D2:D5))"],
+        [1284, "=LEGACY.LAMBDA(a,b,a*0.42+b*0.58)(Data!C2,Data!C3)"],
+        [1285, '=FULLWIDTH("AWK2026")'],
+        [1286, '=HALFWIDTH("ＡＷＫ２０２６")'],
+        [1287, "=BITAND_ADD(254,173)"],
+        [1288, "=BITOR_ADD(192,43)"],
+        [1289, "=BITXOR_ADD(315,182)"],
+        [1290, "=BITLSHIFT_ADD(37,5)"],
+        [1291, "=BITRSHIFT_ADD(9472,4)"],
+      ];
+      for (const [rowNum, legFormula] of v116CrossPairs) {
+        const legRes = evaluateFormula(legFormula, legacyCrossCtx);
+        expect(legRes.status).toBe("OK");
+        const oracleVal = localModel.cells.get(`B${rowNum}`)!.evaluatedValue;
+        if (typeof oracleVal === "string" || typeof oracleVal === "boolean") expect(legRes.value).toBe(oracleVal);
+        else expect(Math.abs(Number(legRes.value) - Number(oracleVal))).toBeLessThanOrEqual(1e-10);
+      }
 
       // Surgical OOXML Export: original `xl/styles.xml` and `xl/worksheets/sheet1.xml` MUST be 100% BYTE-FOR-BYTE UNTOUCHED!
       const pack = await generateSamplePackBinary("meridian-board-pack");

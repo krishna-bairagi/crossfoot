@@ -103,6 +103,8 @@ import {
   formatTicSubsectorLabel,
   formatBldgSysMoney,
   formatBldgSysSubsectorLabel,
+  formatWaterMoney,
+  formatWaterSubsectorLabel,
   type BinderAuditReport,
   type CovenantComplianceReport,
   type CrossfootReport,
@@ -191,6 +193,7 @@ import {
   type IndGasAuditReport,
   type TicAuditReport,
   type BldgSysAuditReport,
+  type WaterAuditReport,
   type SaasCohortAuditReport,
   type EngagementMetadata,
   type ForensicAuditReport,
@@ -14758,5 +14761,211 @@ export function exportBuildingSystemsAuditXlsx(
   return buildCleanXlsxBytes([
     { name: "_Crossfoot_BldgSys_Audit", rows: auditRows },
     { name: "_Crossfoot_BldgSys_Sched", rows: schedRows },
+  ]);
+}
+
+/**
+ * Crossfoot v11.6.0:
+ * Export Institutional Water, Wastewater, Desalination & Environmental Utilities/Treatment Audit Workpaper
+ * (`_Crossfoot_Water_Audit` with live `=COUNTA`/`=COUNTIF` + 51-col `_Crossfoot_Water_Sched`).
+ */
+export function exportWaterUtilitiesAuditXlsx(
+  report: WaterAuditReport,
+  meta?: EngagementMetadata,
+): Uint8Array {
+  const safeText = (s: string): string => {
+    const clean = String(s ?? "")
+      .replace(/[\r\n]+/g, " ")
+      .replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]/g, "?");
+    return /^[\s\x00-\x20]*[=+\-@]/.test(clean) ? `'${clean}` : clean;
+  };
+  const numCell = (v: number | undefined, ccy: string): SimpleCellInput | string =>
+    v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: ccy === "JPY" ? 8 : 5 } : "—";
+  const pctCell = (v: number | undefined): SimpleCellInput | string =>
+    v !== undefined && Number.isFinite(v) ? { value: v / 100, styleIdx: 4 } : "—";
+  const intCell = (v: number | undefined): SimpleCellInput | string =>
+    v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: Number.isInteger(v) ? 8 : 5 } : "—";
+  const decCell = (v: number | undefined): SimpleCellInput | string =>
+    v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: 5 } : "—";
+
+  const fmtCheckVal = (
+    v: number | undefined,
+    unit: WaterAuditReport["checks"][number]["unit"],
+    ccy: string,
+  ): string => {
+    if (v === undefined || !Number.isFinite(v)) return "—";
+    if (unit === "PCT") return `${v.toFixed(2)}%`;
+    if (unit === "RATIO") return `${v.toFixed(2)}×`;
+    if (unit === "RATE") {
+      if (Math.abs(v) > 0 && Math.abs(v) < 0.01) return `${v < 0 ? "-" : ""}${ccy === "EUR" ? "€" : ccy === "GBP" ? "£" : "$"}${Math.abs(v).toFixed(6)}`;
+      if (Math.abs(v) < 1) return `${v < 0 ? "-" : ""}${ccy === "EUR" ? "€" : ccy === "GBP" ? "£" : "$"}${Math.abs(v).toFixed(4)}`;
+      return formatWaterMoney(v, ccy);
+    }
+    if (unit === "VOLUME") return Number.isInteger(v) ? v.toLocaleString("en-US") : v.toLocaleString("en-US", { maximumFractionDigits: 2 });
+    return formatWaterMoney(v, ccy);
+  };
+
+  const ccy = report.metrics.currency || "USD";
+  const latestSchedPeriod =
+    report.schedule.length > 0 ? [...report.schedule].sort((a, b) => a.seq - b.seq)[report.schedule.length - 1]?.period : undefined;
+  const metaRows: SimpleSheetInput["rows"] = [
+    ["Crossfoot Institutional Water, Wastewater, Desalination & Environmental Utilities Audit Workpaper"],
+    ["Source", safeText(report.sourceName)],
+    ["Subsector", safeText(formatWaterSubsectorLabel(report.metrics.subsector))],
+    ["Currency", safeText(ccy)],
+    ["Overall Status", safeText(report.overallStatus)],
+    ["Latest Period", safeText(latestSchedPeriod ?? "—")],
+  ];
+  if (meta?.clientName) metaRows.push(["Client / Entity", safeText(meta.clientName)]);
+  if (meta?.engagementPeriod) metaRows.push(["Engagement Period", safeText(meta.engagementPeriod)]);
+  if (meta?.preparedBy) metaRows.push(["Prepared By", safeText(meta.preparedBy)]);
+  if (meta?.reviewer) metaRows.push(["Reviewer", safeText(meta.reviewer)]);
+
+  const headerRowNum = metaRows.length + 7;
+  const firstDataRow = headerRowNum + 1;
+  const lastDataRow = Math.max(firstDataRow, firstDataRow + report.checks.length - 1);
+  const kpiRows: SimpleSheetInput["rows"] = [
+    [],
+    ["Audit Summary (Live Excel Formulas)", "Count"],
+    ["Total Checks", { formula: `=COUNTA(A${firstDataRow}:A${lastDataRow})`, value: report.checks.length, styleIdx: 8 }],
+    ["PASS Checks", { formula: `=COUNTIF(E${firstDataRow}:E${lastDataRow},"PASS")`, value: report.passCount, styleIdx: 8 }],
+    ["WARNING Watches", { formula: `=COUNTIF(E${firstDataRow}:E${lastDataRow},"WARNING")`, value: report.warningCount, styleIdx: 8 }],
+    ["FAIL Breaks", { formula: `=COUNTIF(E${firstDataRow}:E${lastDataRow},"FAIL")`, value: report.failCount, styleIdx: 8 }],
+    ["ID", "Kind", "Sheet", "Period", "Status", "Proof / Check", "Expected", "Actual", "Variance", "Detail", "Cell Refs"],
+  ];
+
+  const checkRows: SimpleSheetInput["rows"] = report.checks.map((c) => [
+    safeText(c.id),
+    safeText(c.kind),
+    safeText(c.sheetName),
+    safeText(c.period),
+    safeText(c.status),
+    safeText(c.title),
+    fmtCheckVal(c.expectedValue, c.unit, c.currency),
+    fmtCheckVal(c.actualValue, c.unit, c.currency),
+    fmtCheckVal(c.variance, c.unit, c.currency),
+    safeText(c.detail),
+    safeText(c.refs.map((r) => `${r.sheet}!${r.address}`).join(", ")),
+  ]);
+
+  const auditRows: SimpleSheetInput["rows"] = [...metaRows, ...kpiRows, ...checkRows];
+  if (report.warnings.length > 0) {
+    auditRows.push([]);
+    auditRows.push(["Warnings"]);
+    for (const w of report.warnings) auditRows.push([safeText(w)]);
+  }
+
+  const schedRows: SimpleSheetInput["rows"] = [
+    [
+      "Sheet",
+      "Period",
+      "Currency",
+      "Subsector",
+      "Ann Factor",
+      "YTD/Partial",
+      "Water Supply Rev",
+      "Wastewater Rev",
+      "Treatment/Metering Rev",
+      "Total Revenue",
+      "Regulated/Water Mix %",
+      "System Input Vol",
+      "Billed Vol",
+      "NRW Vol",
+      "NRW %",
+      "Effective Tariff",
+      "Beg Rate Base",
+      "Rate Base CapEx",
+      "Rate Base Acq",
+      "Rate Base Depr",
+      "Rate Base Other Adj",
+      "End Rate Base",
+      "Net Income",
+      "Common Equity",
+      "Earned ROE %",
+      "Allowed ROE %",
+      "O&M Expense",
+      "O&M Efficiency %",
+      "Cost of Water/Sales",
+      "Gross Profit",
+      "Gross Margin %",
+      "Operating Income",
+      "Operating Margin %",
+      "D&A",
+      "EBITDA Adj",
+      "Adj. EBITDA",
+      "Adj. EBITDA Margin %",
+      "Growth CapEx",
+      "Maintenance CapEx",
+      "Total CapEx",
+      "CapEx Intensity %",
+      "CFO",
+      "Free Cash Flow",
+      "FCF Conversion %",
+      "FFO",
+      "FFO / Debt %",
+      "Total Debt",
+      "Cash",
+      "Net Debt",
+      "Net Debt / EBITDA",
+      "Seq",
+    ],
+    ...report.schedule.map((s) => [
+      safeText(s.sheetName),
+      safeText(s.period),
+      safeText(s.currency),
+      safeText(s.subsector),
+      decCell(s.annualizationFactor),
+      s.isYtdOrPartial ? "Yes" : "No",
+      numCell(s.waterSupplyRevenue, s.currency),
+      numCell(s.wastewaterRevenue, s.currency),
+      numCell(s.treatmentServicesRevenue, s.currency),
+      numCell(s.totalRevenue, s.currency),
+      pctCell(s.regulatedWaterMixPct),
+      intCell(s.systemInputVolume),
+      intCell(s.billedVolume),
+      intCell(s.nrwVolume),
+      pctCell(s.nrwPct),
+      decCell(s.effectiveTariff),
+      numCell(s.begRateBase, s.currency),
+      numCell(s.rateBaseCapex, s.currency),
+      numCell(s.rateBaseAcquisitions, s.currency),
+      numCell(s.rateBaseDepr, s.currency),
+      numCell(s.rateBaseOtherAdj, s.currency),
+      numCell(s.endRateBase, s.currency),
+      numCell(s.netIncome, s.currency),
+      numCell(s.commonEquity, s.currency),
+      pctCell(s.earnedRoePct),
+      pctCell(s.allowedRoePct),
+      numCell(s.omExpense, s.currency),
+      pctCell(s.omEfficiencyPct),
+      numCell(s.cogs, s.currency),
+      numCell(s.grossProfit, s.currency),
+      pctCell(s.grossMarginPct),
+      numCell(s.operatingIncome, s.currency),
+      pctCell(s.operatingMarginPct),
+      numCell(s.depreciationAmort, s.currency),
+      numCell(s.ebitdaAdjustments, s.currency),
+      numCell(s.adjEbitda, s.currency),
+      pctCell(s.adjEbitdaMarginPct),
+      numCell(s.growthCapex, s.currency),
+      numCell(s.maintenanceCapex, s.currency),
+      numCell(s.totalCapex, s.currency),
+      pctCell(s.capexIntensityPct),
+      numCell(s.operatingCashFlow, s.currency),
+      numCell(s.freeCashFlow, s.currency),
+      pctCell(s.fcfConversionPct),
+      numCell(s.ffo, s.currency),
+      pctCell(s.ffoToDebtPct),
+      numCell(s.totalDebt, s.currency),
+      numCell(s.cashAndEquivalents, s.currency),
+      numCell(s.netDebt, s.currency),
+      decCell(s.netDebtToEbitda),
+      intCell(s.seq),
+    ]),
+  ];
+
+  return buildCleanXlsxBytes([
+    { name: "_Crossfoot_Water_Audit", rows: auditRows },
+    { name: "_Crossfoot_Water_Sched", rows: schedRows },
   ]);
 }

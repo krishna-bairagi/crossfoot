@@ -1157,6 +1157,7 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     "DAYSINMONTH", "LEGACY.DAYSINMONTH", "DAYSINYEAR", "LEGACY.DAYSINYEAR", "WEEKSINYEAR", "LEGACY.WEEKSINYEAR",
     "LEGACY.UMINUS", "LEGACY.UPLUS", "LEGACY.UNARY_PERCENT", "ISDATE", "LEGACY.ISDATE",
     "EPOCHTODATE", "LEGACY.EPOCHTODATE",
+    "FULLWIDTH", "HALFWIDTH",
   ]);
   // RT36-04 + RT37-15 + RT42-14 + v5.4.0: Full multi-arg elementwise broadcast inside ARRAYFORMULA!
   const ELEMENTWISE_MULTIARG_FNS = new Set([
@@ -1211,8 +1212,8 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     "ROUNDBANK", "LEGACY.ROUNDBANK", "G_DURATION", "LEGACY.G_DURATION", "WEEKNUM_OOO", "LEGACY.WEEKNUM_OOO",
     "ECMA.CEILING", "LEGACY.ECMA.CEILING", "USDOLLAR", "LEGACY.USDOLLAR",
     "ROMAN", "LEGACY.ROMAN",
-    "BITAND", "LEGACY.BITAND", "BITOR", "LEGACY.BITOR", "BITXOR", "LEGACY.BITXOR",
-    "BITLSHIFT", "LEGACY.BITLSHIFT", "BITRSHIFT", "LEGACY.BITRSHIFT",
+    "BITAND", "BITAND_ADD", "LEGACY.BITAND", "BITOR", "BITOR_ADD", "LEGACY.BITOR", "BITXOR", "BITXOR_ADD", "LEGACY.BITXOR",
+    "BITLSHIFT", "BITLSHIFT_ADD", "LEGACY.BITLSHIFT", "BITRSHIFT", "BITRSHIFT_ADD", "LEGACY.BITRSHIFT",
     "BASE", "LEGACY.BASE", "DECIMAL", "LEGACY.DECIMAL", "LEGACY.DELTA",
     "LEGACY.GESTEP", "LEGACY.ERF", "LEGACY.DEC2BIN", "LEGACY.DEC2HEX", "LEGACY.DEC2OCT", "LEGACY.COMPLEX",
     "LEGACY.IMSUB", "LEGACY.IMDIV", "LEGACY.IMPOWER",
@@ -8435,20 +8436,24 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       return Number.isFinite(out) ? { status: "OK", value: out } : { status: "ERROR", errorCode: "#NUM!" };
     }
     case "BITAND":
+    case "BITAND_ADD":
     case "LEGACY.BITAND":
     case "BITOR":
+    case "BITOR_ADD":
     case "LEGACY.BITOR":
     case "BITXOR":
+    case "BITXOR_ADD":
     case "LEGACY.BITXOR": {
       if (args.length !== 2) return { status: "ERROR", errorCode: "#VALUE!" };
-      if (fn.startsWith("LEGACY.") && (args[0]!.kind === "empty_arg" || args[1]!.kind === "empty_arg")) {
+      if ((fn.startsWith("LEGACY.") || fn.endsWith("_ADD")) && (args[0]!.kind === "empty_arg" || args[1]!.kind === "empty_arg")) {
         return { status: "ERROR", errorCode: "#VALUE!" };
       }
       const r0 = evaluateAst(args[0]!, ctx);
       if (r0.status !== "OK") return r0;
       const r1 = evaluateAst(args[1]!, ctx);
       if (r1.status !== "OK") return r1;
-      if (fn.startsWith("LEGACY.") && (typeof r0.value === "boolean" || typeof r1.value === "boolean")) {
+      if (r0.lambda || r1.lambda) return { status: "ERROR", errorCode: "#VALUE!" };
+      if ((fn.startsWith("LEGACY.") || fn.endsWith("_ADD")) && (typeof r0.value === "boolean" || typeof r1.value === "boolean")) {
         return { status: "ERROR", errorCode: "#VALUE!" };
       }
       const n0 = toArithNum(r0.value);
@@ -8470,7 +8475,7 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       }
       const b0 = BigInt(n0);
       const b1 = BigInt(n1);
-      const baseFn = fn.startsWith("LEGACY.") ? fn.slice(7) : fn;
+      const baseFn = fn.replace(/^LEGACY\.|_ADD$/g, "");
       const res = baseFn === "BITAND" ? b0 & b1 : baseFn === "BITOR" ? b0 | b1 : b0 ^ b1;
       return { status: "OK", value: Number(res) };
     }
@@ -9339,18 +9344,21 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       return { status: "OK", value: x >= 0 ? erfcCody(x) : 2 - erfcCody(-x) };
     }
     case "BITLSHIFT":
+    case "BITLSHIFT_ADD":
     case "LEGACY.BITLSHIFT":
     case "BITRSHIFT":
+    case "BITRSHIFT_ADD":
     case "LEGACY.BITRSHIFT": {
       if (args.length !== 2) return { status: "ERROR", errorCode: "#VALUE!" };
-      if (fn.startsWith("LEGACY.") && (args[0]!.kind === "empty_arg" || args[1]!.kind === "empty_arg")) {
+      if ((fn.startsWith("LEGACY.") || fn.endsWith("_ADD")) && (args[0]!.kind === "empty_arg" || args[1]!.kind === "empty_arg")) {
         return { status: "ERROR", errorCode: "#VALUE!" };
       }
       const r0 = evaluateAst(args[0]!, ctx);
       if (r0.status !== "OK") return r0;
       const r1 = evaluateAst(args[1]!, ctx);
       if (r1.status !== "OK") return r1;
-      if (fn.startsWith("LEGACY.") && (typeof r0.value === "boolean" || typeof r1.value === "boolean")) {
+      if (r0.lambda || r1.lambda) return { status: "ERROR", errorCode: "#VALUE!" };
+      if ((fn.startsWith("LEGACY.") || fn.endsWith("_ADD")) && (typeof r0.value === "boolean" || typeof r1.value === "boolean")) {
         return { status: "ERROR", errorCode: "#VALUE!" };
       }
       const n = toArithNum(r0.value);
@@ -9368,7 +9376,7 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       ) {
         return { status: "ERROR", errorCode: "#NUM!" };
       }
-      const baseFn = fn.startsWith("LEGACY.") ? fn.slice(7) : fn;
+      const baseFn = fn.replace(/^LEGACY\.|_ADD$/g, "");
       const effLeft = baseFn === "BITLSHIFT" ? sh : -sh;
       if (effLeft >= 0) {
         const res = BigInt(n) << BigInt(effLeft);
@@ -14305,8 +14313,12 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     // LAMBDA, ISOMITTED, MAP, REDUCE, SCAN, BYROW, BYCOL, MAKEARRAY, TRIMRANGE,
     // REGEXTEST, REGEXEXTRACT, REGEXREPLACE, SINGLE, ASC, JIS, RAND, RANDBETWEEN, RANDARRAY,
     // FORECAST.ETS, FORECAST.ETS.CONFINT, FORECAST.ETS.SEASONALITY, FORECAST.ETS.STAT!
-    case "LAMBDA": {
+    case "LAMBDA":
+    case "LEGACY.LAMBDA": {
       if (args.length < 1 || args.length > 254) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (fn === "LEGACY.LAMBDA" && args[args.length - 1]!.kind === "empty_arg") {
+        return { status: "ERROR", errorCode: "#VALUE!" };
+      }
       const params: string[] = [];
       const seen = new Set<string>();
       for (let i = 0; i < args.length - 1; i++) {
@@ -14901,21 +14913,31 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       return { status: "OK", value: gm.matrix[0]?.[0] ?? null };
     }
     case "ASC":
+    case "HALFWIDTH":
     case "LEGACY.ASC": {
       if (args.length !== 1) return { status: "ERROR", errorCode: "#VALUE!" };
-      if (fn === "LEGACY.ASC" && (args[0]!.kind === "empty_arg" || args[0]!.kind === "range")) return { status: "ERROR", errorCode: "#VALUE!" };
+      const strictHw = fn === "LEGACY.ASC" || fn === "HALFWIDTH";
+      if (strictHw && (args[0]!.kind === "empty_arg" || args[0]!.kind === "range" || resolveAstToRefNode(args[0]!, ctx)?.kind === "range")) {
+        return { status: "ERROR", errorCode: "#VALUE!" };
+      }
       const r = evaluateAst(args[0]!, ctx);
       if (r.status !== "OK") return r;
-      if (fn === "LEGACY.ASC" && (typeof r.value === "boolean" || r.matrix)) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (r.lambda) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (strictHw && (typeof r.value === "boolean" || r.matrix)) return { status: "ERROR", errorCode: "#VALUE!" };
       return { status: "OK", value: convertFullwidthToHalfwidth(toExcelText(r.value)) };
     }
     case "JIS":
+    case "FULLWIDTH":
     case "LEGACY.JIS": {
       if (args.length !== 1) return { status: "ERROR", errorCode: "#VALUE!" };
-      if (fn === "LEGACY.JIS" && (args[0]!.kind === "empty_arg" || args[0]!.kind === "range")) return { status: "ERROR", errorCode: "#VALUE!" };
+      const strictFw = fn === "LEGACY.JIS" || fn === "FULLWIDTH";
+      if (strictFw && (args[0]!.kind === "empty_arg" || args[0]!.kind === "range" || resolveAstToRefNode(args[0]!, ctx)?.kind === "range")) {
+        return { status: "ERROR", errorCode: "#VALUE!" };
+      }
       const r = evaluateAst(args[0]!, ctx);
       if (r.status !== "OK") return r;
-      if (fn === "LEGACY.JIS" && (typeof r.value === "boolean" || r.matrix)) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (r.lambda) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (strictFw && (typeof r.value === "boolean" || r.matrix)) return { status: "ERROR", errorCode: "#VALUE!" };
       return { status: "OK", value: convertHalfwidthToFullwidth(toExcelText(r.value)) };
     }
     case "RAND": {
@@ -16909,16 +16931,19 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       if (!Number.isFinite(serial) || serial >= 2958466) return { status: "ERROR", errorCode: "#NUM!" };
       return { status: "OK", value: serial };
     }
-    case "ARRAYFORMULA": {
-      // RT32-01: Propagate `_arrayContext: true` so bare ranges, binary/unary operators, IF, SUM & scalar functions broadcast!
+    case "ARRAYFORMULA":
+    case "LEGACY.ARRAYFORMULA": {
+      // RT32-01 + v11.6.0: Propagate `_arrayContext: true` so bare ranges, binary/unary operators, IF, SUM & scalar functions broadcast!
       if (args.length !== 1) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (fn === "LEGACY.ARRAYFORMULA" && args[0]!.kind === "empty_arg") return { status: "ERROR", errorCode: "#VALUE!" };
       return evaluateAst(args[0]!, { ...ctx, _arrayContext: true });
     }
     case "GROUPBY":
     case "LEGACY.GROUPBY":
-    case "PIVOTBY": {
-      const strictLegacy = fn === "LEGACY.GROUPBY";
-      const baseGb = strictLegacy ? "GROUPBY" : fn;
+    case "PIVOTBY":
+    case "LEGACY.PIVOTBY": {
+      const strictLegacy = fn.startsWith("LEGACY.");
+      const baseGb = fn.endsWith("PIVOTBY") ? "PIVOTBY" : "GROUPBY";
       return evaluateGroupOrPivotBy(baseGb, args, ctx, strictLegacy);
     }
     default:
@@ -18951,7 +18976,15 @@ const FW_KATA_PAIRS: Array<[string, string]> = [
   ["ラ", "ﾗ"], ["リ", "ﾘ"], ["ル", "ﾙ"], ["レ", "ﾚ"], ["ロ", "ﾛ"],
   ["ワ", "ﾜ"], ["ン", "ﾝ"], ["゛", "ﾞ"], ["゜", "ﾟ"],
 ];
-const FW_TO_HW_KATA = new Map<string, string>(FW_KATA_PAIRS);
+const FW_TO_HW_KATA = new Map<string, string>([
+  ...FW_KATA_PAIRS,
+  // RT106-07: Decompose all 26 precomposed voiced (ﾞ) & semi-voiced (ﾟ) Katakana for exact FULLWIDTH <-> HALFWIDTH / JIS <-> ASC round-trip!
+  ["ヴ", "ｳﾞ"], ["ガ", "ｶﾞ"], ["ギ", "ｷﾞ"], ["グ", "ｸﾞ"], ["ゲ", "ｹﾞ"], ["ゴ", "ｺﾞ"],
+  ["ザ", "ｻﾞ"], ["ジ", "ｼﾞ"], ["ズ", "ｽﾞ"], ["ゼ", "ｾﾞ"], ["ゾ", "ｿﾞ"],
+  ["ダ", "ﾀﾞ"], ["ヂ", "ﾁﾞ"], ["ヅ", "ﾂﾞ"], ["デ", "ﾃﾞ"], ["ド", "ﾄﾞ"],
+  ["バ", "ﾊﾞ"], ["ビ", "ﾋﾞ"], ["ブ", "ﾌﾞ"], ["ベ", "ﾍﾞ"], ["ボ", "ﾎﾞ"],
+  ["パ", "ﾊﾟ"], ["ピ", "ﾋﾟ"], ["プ", "ﾌﾟ"], ["ペ", "ﾍﾟ"], ["ポ", "ﾎﾟ"],
+]);
 const HW_TO_FW_KATA = new Map<string, string>(FW_KATA_PAIRS.map(([fw, hw]) => [hw, fw]));
 
 function convertFullwidthToHalfwidth(s: string): string {
@@ -20936,6 +20969,14 @@ function evaluateGroupOrPivotBy(fn: "GROUPBY" | "PIVOTBY", args: ExprNode[], ctx
 
   const colLabels = sortedCols.map(([, ck]) => (ck.length === 1 ? ck[0] ?? "" : ck.map((x) => String(x ?? "")).join(" / ")));
   const out: EvalScalar[][] = [];
+  const pivotHeaderErrors: Record<string, string> = {};
+  if (showHeader && fieldHeaders === 3 && nRows > 0) {
+    // RT106-15: Propagate PIVOTBY row header cell errors instead of dropping to null!
+    for (let c = 0; c < nRowKeyCols; c++) {
+      const err = rowGm.matrixErrors?.[`0,${c}`];
+      if (err) pivotHeaderErrors[`0,${c}`] = err;
+    }
+  }
   const headerRow: EvalScalar[] = [
     ...(showHeader && fieldHeaders === 3 && nRows > 0
       ? rowGm.matrix[0]!
@@ -21002,7 +21043,13 @@ function evaluateGroupOrPivotBy(fn: "GROUPBY" | "PIVOTBY", args: ExprNode[], ctx
     if (!Array.isArray(gt)) return gt;
     out.push(gt);
   }
-  return { status: "OK", value: out[0]![0] ?? null, matrix: out };
+  const hasPivotHdrErrs = Object.keys(pivotHeaderErrors).length > 0;
+  return {
+    status: "OK",
+    value: pivotHeaderErrors["0,0"] ? null : (out[0]![0] ?? null),
+    matrix: out,
+    matrixErrors: hasPivotHdrErrs ? pivotHeaderErrors : undefined,
+  };
 }
 
 /** RT18-07 & RT77-16: Check whether an AST node evaluates to a cell/range reference (direct, defined name, `INDEX`, `IF`/`LEGACY.IF`, or `CHOOSE` branch)! */

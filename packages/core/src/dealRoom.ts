@@ -118,6 +118,7 @@ import { runAerospaceMroEnginesAudit, formatAeroMroMoney, type AeroMroAuditRepor
 import { runIndustrialGasesSpecialtyMaterialsAudit, formatIndGasMoney, type IndGasAuditReport } from "./industrialGasesSpecialtyMaterialsAudit.ts";
 import { runTicInspectionLabsAudit, formatTicMoney, type TicAuditReport } from "./ticInspectionLabsAudit.ts";
 import { runBuildingSystemsAudit, formatBldgSysMoney, type BldgSysAuditReport } from "./buildingSystemsElevatorsHvacAudit.ts";
+import { runWaterUtilitiesAudit, formatWaterMoney, type WaterAuditReport } from "./waterUtilitiesTreatmentAudit.ts";
 
 export type DiligencePillarId =
   | "EXCEL_AST"
@@ -206,6 +207,7 @@ export type DiligencePillarId =
   | "SPECIALTY_CHEMICALS_GASES"
   | "TIC_INSPECTION_LABS"
   | "BUILDING_SYSTEMS_HVAC"
+  | "WATER_UTILITIES_TREATMENT"
   | "FX_TRANSLATION"
   | "SAAS_COHORT"
   | "CAP_TABLE"
@@ -345,6 +347,7 @@ export interface DealRoomDiligenceReport {
   indGasAudit?: IndGasAuditReport;
   ticAudit?: TicAuditReport;
   bldgSysAudit?: BldgSysAuditReport;
+  waterAudit?: WaterAuditReport;
   fx?: FxTranslationAuditReport;
   saas?: SaasCohortAuditReport;
   capTable?: CapTableAuditReport;
@@ -836,7 +839,7 @@ export function runExecutiveDiligenceSuite(
     });
   }
 
-  // ── Pillar 7: ASC 606 / IFRS 15 Revenue Recognition, Deferred Revenue & RPO Audit (Weight 2) ──
+  // ── Pillar 7: ASC 606 / IFRS 15 Revenue Recognition, Deferred Revenue & RPO Audit (Weight 1 — rebalanced 2->1 for v11.6.0 94-pillar exact 100%) ──
   const revRecAudit = runRevRecAudit(input, { materiality: safeMateriality });
   if (revRecAudit.overallStatus !== "INCOMPLETE") {
     for (const w of revRecAudit.warnings) addWarning(w);
@@ -857,7 +860,7 @@ export function runExecutiveDiligenceSuite(
       name: "ASC 606 / IFRS 15 RevRec & RPO",
       status: revRecAudit.overallStatus,
       score: rrScore,
-      weight: 2,
+      weight: 1,
       passCount: revRecAudit.passCount,
       warningCount: revRecAudit.warningCount,
       failCount: revRecAudit.failCount,
@@ -891,7 +894,7 @@ export function runExecutiveDiligenceSuite(
       name: "ASC 606 / IFRS 15 RevRec & RPO",
       status: "NOT_APPLICABLE",
       score: null,
-      weight: 2,
+      weight: 1,
       passCount: 0,
       warningCount: 0,
       failCount: 0,
@@ -11820,7 +11823,209 @@ export function runExecutiveDiligenceSuite(
     });
   }
 
-  // ── Pillar 87: Multi-Currency ASC 830 FX & Constant-Currency Audit (Weight 1 — 7×2% + 86×1% = 100%) ──
+  // ── Pillar 87: Institutional Water, Wastewater, Desalination & Environmental Utilities/Treatment Audit (Weight 1 — 94-PILLAR 6×2% + 88×1% = 100% EXACT!) ──
+  const waterAudit = runWaterUtilitiesAudit(
+    { xlsxModel: input.xlsxModel, pdfDoc: input.pdfModel, sourceName },
+    { materiality: safeMateriality },
+  );
+  if (waterAudit.overallStatus !== "INCOMPLETE") {
+    for (const w of waterAudit.warnings) addWarning(w);
+    const wFails = waterAudit.checks.filter((c) => c.status === "FAIL");
+    const isCascadingWaterDerived = (c: (typeof waterAudit.checks)[number]): boolean => {
+      if (c.status !== "FAIL") return false;
+      const samePerFails = wFails.filter((o) => o !== c && o.sheetName === c.sheetName && o.period === c.period);
+      const sched = waterAudit.schedule.find((s) => s.sheetName === c.sheetName && s.period === c.period);
+      if (!sched) return false;
+      const tightMoneyRel = (v: number) =>
+        safeMateriality === 0 ? Math.max(1e-6, Math.abs(v) * 1e-9) : Math.max(safeMateriality ?? 0, Math.abs(v) * 0.002, 1.0);
+      const pctCascTol = safeMateriality === 0 ? 1e-4 : 0.15;
+      const ratioCascTol = safeMateriality === 0 ? 1e-4 : 0.05;
+
+      const revFail = samePerFails.find((o) => o.kind === "WATER_REV_MIX_PROOF" && o.unit === "MONEY");
+      const nrwVolFail = samePerFails.find((o) => o.kind === "WATER_NRW_LOSS_PROOF" && o.unit === "VOLUME");
+      const gpFail = samePerFails.find((o) => o.kind === "WATER_GROSS_MARGIN_PROOF" && o.unit === "MONEY");
+      const ebFail = samePerFails.find((o) => o.kind === "WATER_EBITDA_BRIDGE_PROOF" && o.unit === "MONEY");
+      const capexFail = samePerFails.find((o) => o.kind === "WATER_CAPEX_INTENSITY_PROOF" && o.unit === "MONEY");
+      const fcfFail = samePerFails.find((o) => o.kind === "WATER_FCF_CONV_PROOF" && o.unit === "MONEY");
+      const ndFail = samePerFails.find((o) => o.kind === "WATER_NET_DEBT_PROOF");
+
+      // Strict seriesKey + seqStep - 1 Rate Base carryforward cascade
+      if (c.kind === "WATER_RATE_BASE_CARRYFORWARD_PROOF") {
+        const prevSched = waterAudit.schedule.find(
+          (s) => s.sheetName === c.sheetName && s.seriesKey === sched.seriesKey && s.seqStep === sched.seqStep - 1,
+        );
+        if (prevSched) {
+          const prevRf = wFails.find(
+            (o) => o.sheetName === c.sheetName && o.period === prevSched.period && o.kind === "WATER_RATE_BASE_ROLLFORWARD_PROOF",
+          );
+          if (prevRf && typeof prevRf.expectedValue === "number" && typeof c.actualValue === "number") {
+            if (Math.abs(c.actualValue - prevRf.expectedValue) <= tightMoneyRel(prevRf.expectedValue)) return true;
+          }
+        }
+      }
+
+      // NRW Volume typo -> NRW % & Billed Volume typo -> Volume × Tariff (RT106-14)
+      if (nrwVolFail && typeof nrwVolFail.expectedValue === "number" && typeof c.actualValue === "number") {
+        if (c.kind === "WATER_NRW_LOSS_PROOF" && c.unit === "PCT" && sched.systemInputVolume && sched.systemInputVolume > 0) {
+          if (Math.abs(c.actualValue - (nrwVolFail.expectedValue / sched.systemInputVolume) * 100) <= pctCascTol) return true;
+        }
+        if (
+          c.kind === "WATER_VOLUME_TARIFF_PROOF" &&
+          sched.systemInputVolume !== undefined &&
+          sched.nrwVolume !== undefined &&
+          sched.effectiveTariff !== undefined
+        ) {
+          const inferredBilled = sched.systemInputVolume - sched.nrwVolume;
+          if (inferredBilled >= 0) {
+            const expRev = inferredBilled * sched.effectiveTariff;
+            if (Math.abs(c.actualValue - expRev) <= tightMoneyRel(expRev)) return true;
+          }
+        }
+      }
+
+      // Total Revenue or Water Supply Revenue typo cascades
+      if (revFail && typeof revFail.expectedValue === "number" && revFail.expectedValue > 0 && typeof c.actualValue === "number") {
+        if (c.kind === "WATER_REV_MIX_PROOF" && c.unit === "PCT" && sched.waterSupplyRevenue !== undefined) {
+          if (Math.abs(c.actualValue - (sched.waterSupplyRevenue / revFail.expectedValue) * 100) <= pctCascTol) return true;
+          if (sched.wastewaterRevenue !== undefined && Math.abs(c.actualValue - ((sched.waterSupplyRevenue + sched.wastewaterRevenue) / revFail.expectedValue) * 100) <= pctCascTol) return true;
+        }
+        const inferredWater =
+          sched.totalRevenue !== undefined
+            ? sched.totalRevenue - (sched.wastewaterRevenue ?? 0) - (sched.treatmentServicesRevenue ?? 0)
+            : undefined;
+        if (inferredWater !== undefined && inferredWater > 0) {
+          if (c.kind === "WATER_VOLUME_TARIFF_PROOF" && sched.billedVolume !== undefined && sched.effectiveTariff !== undefined) {
+            const expRev = sched.billedVolume * sched.effectiveTariff;
+            if (Math.abs(inferredWater - expRev) <= tightMoneyRel(inferredWater)) return true;
+          }
+          if (c.kind === "WATER_REV_MIX_PROOF" && c.unit === "PCT" && sched.totalRevenue && sched.totalRevenue > 0) {
+            if (Math.abs(c.actualValue - (inferredWater / sched.totalRevenue) * 100) <= pctCascTol) return true;
+            if (sched.wastewaterRevenue !== undefined && Math.abs(c.actualValue - ((inferredWater + sched.wastewaterRevenue) / sched.totalRevenue) * 100) <= pctCascTol) return true;
+          }
+        }
+        if (c.kind === "WATER_OM_EFFICIENCY_PROOF" && sched.omExpense !== undefined) {
+          if (Math.abs(c.actualValue - (Math.abs(sched.omExpense) / revFail.expectedValue) * 100) <= pctCascTol) return true;
+        }
+        if (c.kind === "WATER_GROSS_MARGIN_PROOF" && c.unit === "MONEY" && sched.cogs !== undefined) {
+          const expGp = revFail.expectedValue - Math.abs(sched.cogs);
+          if (Math.abs(c.actualValue - expGp) <= tightMoneyRel(expGp)) return true;
+        }
+        if (c.kind === "WATER_GROSS_MARGIN_PROOF" && c.unit === "PCT" && sched.grossProfit !== undefined) {
+          if (Math.abs(c.actualValue - (sched.grossProfit / revFail.expectedValue) * 100) <= pctCascTol) return true;
+        }
+        if (c.kind === "WATER_EBITDA_BRIDGE_PROOF" && c.unit === "PCT") {
+          if (sched.operatingIncome !== undefined && Math.abs(c.actualValue - (sched.operatingIncome / revFail.expectedValue) * 100) <= pctCascTol) return true;
+          if (sched.adjEbitda !== undefined && Math.abs(c.actualValue - (sched.adjEbitda / revFail.expectedValue) * 100) <= pctCascTol) return true;
+        }
+        if (c.kind === "WATER_CAPEX_INTENSITY_PROOF" && c.unit === "PCT" && sched.totalCapex !== undefined) {
+          if (Math.abs(c.actualValue - (Math.abs(sched.totalCapex) / revFail.expectedValue) * 100) <= pctCascTol) return true;
+        }
+      }
+      // Gross Profit typo -> Gross Margin %
+      if (gpFail && typeof gpFail.expectedValue === "number" && typeof c.actualValue === "number") {
+        if (c.kind === "WATER_GROSS_MARGIN_PROOF" && c.unit === "PCT" && sched.totalRevenue && sched.totalRevenue > 0) {
+          if (Math.abs(c.actualValue - (gpFail.expectedValue / sched.totalRevenue) * 100) <= pctCascTol) return true;
+        }
+      }
+      // Adj EBITDA typo -> EBITDA Margin %, FCF Conversion %, Net Leverage
+      if (ebFail && typeof ebFail.expectedValue === "number" && ebFail.expectedValue > 0 && typeof c.actualValue === "number") {
+        if (c.kind === "WATER_EBITDA_BRIDGE_PROOF" && c.unit === "PCT" && sched.totalRevenue && sched.totalRevenue > 0) {
+          if (Math.abs(c.actualValue - (ebFail.expectedValue / sched.totalRevenue) * 100) <= pctCascTol) return true;
+        }
+        if (c.kind === "WATER_FCF_CONV_PROOF" && c.unit === "PCT" && sched.freeCashFlow !== undefined) {
+          if (Math.abs(c.actualValue - (sched.freeCashFlow / ebFail.expectedValue) * 100) <= pctCascTol) return true;
+        }
+        if (c.kind === "WATER_LEVERAGE_PROOF" && sched.netDebt !== undefined && sched.annualizationFactor > 0) {
+          if (Math.abs(c.actualValue - sched.netDebt / (ebFail.expectedValue * sched.annualizationFactor)) <= ratioCascTol) return true;
+        }
+      }
+      // Total CapEx typo -> CapEx Intensity %, FCF, 2-hop FCF Conversion %, Rate Base Rollforward (RT106-14)
+      if (capexFail && typeof capexFail.expectedValue === "number" && typeof c.actualValue === "number") {
+        if (c.kind === "WATER_CAPEX_INTENSITY_PROOF" && c.unit === "PCT" && sched.totalRevenue && sched.totalRevenue > 0) {
+          if (Math.abs(c.actualValue - (capexFail.expectedValue / sched.totalRevenue) * 100) <= pctCascTol) return true;
+        }
+        if (c.kind === "WATER_FCF_CONV_PROOF" && c.unit === "MONEY" && sched.operatingCashFlow !== undefined) {
+          const expFcf = sched.operatingCashFlow - capexFail.expectedValue;
+          if (Math.abs(c.actualValue - expFcf) <= tightMoneyRel(expFcf)) return true;
+        }
+        if (c.kind === "WATER_FCF_CONV_PROOF" && c.unit === "PCT" && sched.operatingCashFlow !== undefined) {
+          const expFcf = sched.operatingCashFlow - capexFail.expectedValue;
+          if (sched.netIncome && sched.netIncome > 0 && Math.abs(c.actualValue - (expFcf / sched.netIncome) * 100) <= pctCascTol) return true;
+          if (sched.adjEbitda && sched.adjEbitda > 0 && Math.abs(c.actualValue - (expFcf / sched.adjEbitda) * 100) <= pctCascTol) return true;
+        }
+        if (c.kind === "WATER_RATE_BASE_ROLLFORWARD_PROOF" && sched.rateBaseCapex === undefined && sched.begRateBase !== undefined) {
+          const effDepr = sched.rateBaseDepr ?? sched.depreciationAmort;
+          const expEndRb =
+            sched.begRateBase +
+            Math.abs(capexFail.expectedValue) +
+            (sched.rateBaseAcquisitions ?? 0) -
+            Math.abs(effDepr ?? 0) +
+            (sched.rateBaseOtherAdj ?? 0);
+          if (Math.abs(c.actualValue - expEndRb) <= tightMoneyRel(expEndRb)) return true;
+        }
+      }
+      // FCF typo -> FCF Conversion %
+      if (fcfFail && typeof fcfFail.expectedValue === "number" && typeof c.actualValue === "number") {
+        if (c.kind === "WATER_FCF_CONV_PROOF" && c.unit === "PCT") {
+          if (sched.netIncome && sched.netIncome > 0 && Math.abs(c.actualValue - (fcfFail.expectedValue / sched.netIncome) * 100) <= pctCascTol) return true;
+          if (sched.adjEbitda && sched.adjEbitda > 0 && Math.abs(c.actualValue - (fcfFail.expectedValue / sched.adjEbitda) * 100) <= pctCascTol) return true;
+        }
+      }
+      // Net Debt / Total Debt typo -> Net Leverage & FFO/Debt (RT106-14)
+      if (ndFail && typeof ndFail.expectedValue === "number" && typeof c.actualValue === "number") {
+        if (c.kind === "WATER_LEVERAGE_PROOF" && sched.adjEbitda && sched.adjEbitda > 0 && sched.annualizationFactor > 0) {
+          if (Math.abs(c.actualValue - ndFail.expectedValue / (sched.adjEbitda * sched.annualizationFactor)) <= ratioCascTol) return true;
+        }
+        if (c.kind === "WATER_FFO_DEBT_PROOF" && sched.netDebt !== undefined && sched.cashAndEquivalents !== undefined && sched.ffo !== undefined && sched.annualizationFactor > 0) {
+          const impliedTotalDebt = sched.netDebt + sched.cashAndEquivalents;
+          if (impliedTotalDebt > 0 && Math.abs(c.actualValue - ((sched.ffo * sched.annualizationFactor) / impliedTotalDebt) * 100) <= pctCascTol) return true;
+        }
+      }
+      return false;
+    };
+    const distinctWaterFails = wFails.filter((c) => !isCascadingWaterDerived(c));
+    const waterScore = Math.max(0, Math.round(100 - distinctWaterFails.length * 25 - waterAudit.warningCount * 8));
+    const wTags: string[] = [];
+    const wCcy = waterAudit.metrics.currency;
+    if (waterAudit.metrics.latestTotalRevenue !== undefined) wTags.push(`Rev ${formatWaterMoney(waterAudit.metrics.latestTotalRevenue, wCcy)}`);
+    if (waterAudit.metrics.latestEndRateBase !== undefined) wTags.push(`Rate Base ${formatWaterMoney(waterAudit.metrics.latestEndRateBase, wCcy)}`);
+    if (waterAudit.metrics.latestNrwPct !== undefined) wTags.push(`NRW ${waterAudit.metrics.latestNrwPct.toFixed(1)}%`);
+    if (waterAudit.metrics.latestEarnedRoePct !== undefined) wTags.push(`ROE ${waterAudit.metrics.latestEarnedRoePct.toFixed(1)}%`);
+    if (waterAudit.metrics.latestFfoToDebtPct !== undefined) wTags.push(`FFO/Debt ${waterAudit.metrics.latestFfoToDebtPct.toFixed(1)}%`);
+    pillars.push({
+      id: "WATER_UTILITIES_TREATMENT",
+      name: "Water, Wastewater & Treatment Utilities",
+      status: waterAudit.overallStatus,
+      score: waterScore,
+      weight: 1,
+      passCount: waterAudit.passCount,
+      warningCount: waterAudit.warningCount,
+      failCount: waterAudit.failCount,
+      headline: `${waterAudit.metrics.subsectorLabel} (${waterAudit.metrics.periodCount} periods${wTags.length > 0 ? ` · ${wTags.join(" · ")}` : ""}): ${waterAudit.passCount} Pass · ${waterAudit.warningCount} Warn · ${waterAudit.failCount} Fail`,
+    });
+    for (const c of waterAudit.checks) {
+      if (c.status === "FAIL") {
+        const isDerived = isCascadingWaterDerived(c);
+        pushFlag("WATER_UTILITIES_TREATMENT", "Water, Wastewater & Treatment Utilities", isDerived ? "HIGH" : "CRITICAL", "RED", c.title, c.detail, c.refs);
+      } else if (c.status === "WARNING") {
+        pushFlag("WATER_UTILITIES_TREATMENT", "Water, Wastewater & Treatment Utilities", "MEDIUM", "AMBER", c.title, c.detail, c.refs);
+      }
+    }
+  } else {
+    pillars.push({
+      id: "WATER_UTILITIES_TREATMENT",
+      name: "Water, Wastewater & Treatment Utilities",
+      status: "NOT_APPLICABLE",
+      score: null,
+      weight: 1,
+      passCount: 0,
+      warningCount: 0,
+      failCount: 0,
+      headline: "No Regulated Water Utility, Rate Base (RCV/RAB), Non-Revenue Water (NRW), Desalination or Water Treatment schedule detected.",
+    });
+  }
+
+  // ── Pillar 88: Multi-Currency ASC 830 FX & Constant-Currency Audit (Weight 1 — 6×2% + 88×1% = 100%) ──
   const fxMat =
     safeMateriality !== undefined
       ? safeMateriality
@@ -12287,6 +12492,7 @@ export function runExecutiveDiligenceSuite(
     indGasAudit,
     ticAudit,
     bldgSysAudit,
+    waterAudit,
     fx,
     saas,
     capTable,
@@ -12327,7 +12533,7 @@ export function buildDealRoomMemoMarkdown(
   lines.push(``);
 
   lines.push(
-    `## 93-Pillar Diligence Scorecard`,
+    `## ${report.pillars.length}-Pillar Diligence Scorecard`,
     ``,
     `| Pillar | Status | Score | Weight | Pass | Warn | Fail | Summary |`,
     `| --- | :---: | ---: | ---: | ---: | ---: | ---: | --- |`,

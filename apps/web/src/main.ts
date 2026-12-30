@@ -198,6 +198,10 @@ import {
   formatBldgSysSubsectorLabel,
   renderBuildingSystemsAuditMarkdown,
   runBuildingSystemsAudit,
+  formatWaterMoney,
+  formatWaterSubsectorLabel,
+  renderWaterUtilitiesAuditMarkdown,
+  runWaterUtilitiesAudit,
   formatChemUnitMoney,
   buildSaasAuditMemoMarkdown,
   buildSignOffLedgerCsv,
@@ -415,6 +419,7 @@ import {
   type IndGasAuditReport,
   type TicAuditReport,
   type BldgSysAuditReport,
+  type WaterAuditReport,
   type ReviewerSignOff,
   type RoundingMode,
   type SaasCohortAuditReport,
@@ -522,6 +527,7 @@ import {
   exportIndustrialGasesAuditXlsx,
   exportTicInspectionLabsAuditXlsx,
   exportBuildingSystemsAuditXlsx,
+  exportWaterUtilitiesAuditXlsx,
   exportSaasCohortAuditXlsx,
   exportSensitivityXlsx,
   exportSurgicalAuditedXlsx,
@@ -718,6 +724,7 @@ interface StudioState {
   indGasReport: IndGasAuditReport | null;
   ticReport: TicAuditReport | null;
   bldgSysReport: BldgSysAuditReport | null;
+  waterReport: WaterAuditReport | null;
   dealRoomReport: DealRoomDiligenceReport | null;
   activeExcelRiskKind: string | null;
   excelRiskCursor: number;
@@ -857,6 +864,7 @@ const state: StudioState = {
   indGasReport: null,
   ticReport: null,
   bldgSysReport: null,
+  waterReport: null,
   dealRoomReport: null,
   activeExcelRiskKind: null,
   excelRiskCursor: 0,
@@ -2454,6 +2462,12 @@ function recomputeReportAndRender(): void {
     recomputeAndRenderBldgPanel();
   } else {
     state.bldgSysReport = null;
+  }
+  const waterPanel = document.getElementById("water-panel");
+  if (waterPanel && !waterPanel.classList.contains("hidden")) {
+    recomputeAndRenderWaterPanel();
+  } else {
+    state.waterReport = null;
   }
   const drPanel = document.getElementById("dealroom-panel");
   if (drPanel && !drPanel.classList.contains("hidden")) {
@@ -5275,6 +5289,7 @@ function wireEvents(): void {
   wireIndGasPanelEvents();
   wireTicPanelEvents();
   wireBldgPanelEvents();
+  wireWaterPanelEvents();
   wireDealRoomPanelEvents();
   wireManualSnipDrag();
 }
@@ -5376,6 +5391,7 @@ function resetSensitivityAndRiskUi(): void {
   state.indGasReport = null;
   state.ticReport = null;
   state.bldgSysReport = null;
+  state.waterReport = null;
   state.dealRoomReport = null;
   lastSensWorkbookFileName = "";
   const sensPanel = document.getElementById("sensitivity-panel");
@@ -6644,6 +6660,26 @@ function resetSensitivityAndRiskUi(): void {
   if (bldgGrid) clearChildren(bldgGrid);
   const bldgTbody = document.getElementById("bldg-checks-tbody");
   if (bldgTbody) clearChildren(bldgTbody);
+  document.getElementById("water-panel")?.classList.add("hidden");
+  document.getElementById("open-water-btn")?.setAttribute("aria-expanded", "false");
+  const waterSummary = document.getElementById("water-summary");
+  if (waterSummary) waterSummary.textContent = "";
+  const waterExpBtn = document.getElementById("water-export-xlsx-btn") as HTMLButtonElement | null;
+  if (waterExpBtn) waterExpBtn.disabled = true;
+  const waterCopyBtn = document.getElementById("water-copy-md-btn") as HTMLButtonElement | null;
+  waterCopyGen++;
+  if (waterCopyTimer) {
+    clearTimeout(waterCopyTimer);
+    waterCopyTimer = null;
+  }
+  if (waterCopyBtn) {
+    waterCopyBtn.disabled = true;
+    waterCopyBtn.textContent = "Copy Water Memo";
+  }
+  const waterGrid = document.getElementById("water-summary-grid");
+  if (waterGrid) clearChildren(waterGrid);
+  const waterTbody = document.getElementById("water-checks-tbody");
+  if (waterTbody) clearChildren(waterTbody);
   const autoGrid = document.getElementById("auto-summary-grid");
   if (autoGrid) clearChildren(autoGrid);
   const autoTbody = document.getElementById("auto-checks-tbody");
@@ -8489,12 +8525,14 @@ function recomputeAndRenderDealRoomPanel(): void {
               ? "sev-pill sev-pill-GREEN"
               : "sev-pill";
       const card = el("div", cardCls);
-      if (p.id === "INFO_SERVICES_RATINGS" || p.id === "EXCHANGES_MARKET_INFRA" || p.id === "MEDTECH_DEVICES_DIAG" || p.id === "EPC_CONSTRUCTION_AGGREGATES" || p.id === "INSURANCE_BROKERS_MGA" || p.id === "AIRPORTS_TOLLROADS_INFRA" || p.id === "MINING_METALS_ROYALTIES" || p.id === "SPECIALTY_DISTRIBUTION_WHOLESALE" || p.id === "LIFE_ANNUITY_REINSURANCE" || p.id === "TIMBER_FORESTRY_REITS" || p.id === "OILFIELD_SERVICES_DRILLING" || p.id === "SELF_STORAGE_COLD_REITS" || p.id === "HOME_IMPROVEMENT_HARDLINES" || p.id === "AEROSPACE_MRO_ENGINES" || p.id === "SPECIALTY_CHEMICALS_GASES" || p.id === "TIC_INSPECTION_LABS" || p.id === "BUILDING_SYSTEMS_HVAC") {
+      if (p.id === "INFO_SERVICES_RATINGS" || p.id === "EXCHANGES_MARKET_INFRA" || p.id === "MEDTECH_DEVICES_DIAG" || p.id === "EPC_CONSTRUCTION_AGGREGATES" || p.id === "INSURANCE_BROKERS_MGA" || p.id === "AIRPORTS_TOLLROADS_INFRA" || p.id === "MINING_METALS_ROYALTIES" || p.id === "SPECIALTY_DISTRIBUTION_WHOLESALE" || p.id === "LIFE_ANNUITY_REINSURANCE" || p.id === "TIMBER_FORESTRY_REITS" || p.id === "OILFIELD_SERVICES_DRILLING" || p.id === "SELF_STORAGE_COLD_REITS" || p.id === "HOME_IMPROVEMENT_HARDLINES" || p.id === "AEROSPACE_MRO_ENGINES" || p.id === "SPECIALTY_CHEMICALS_GASES" || p.id === "TIC_INSPECTION_LABS" || p.id === "BUILDING_SYSTEMS_HVAC" || p.id === "WATER_UTILITIES_TREATMENT") {
         card.setAttribute("role", "button");
         card.setAttribute("tabindex", "0");
         const openPillarPanel = () => {
           const panelId =
-            p.id === "BUILDING_SYSTEMS_HVAC"
+            p.id === "WATER_UTILITIES_TREATMENT"
+              ? "water-panel"
+              : p.id === "BUILDING_SYSTEMS_HVAC"
               ? "bldg-panel"
               : p.id === "TIC_INSPECTION_LABS"
                 ? "tic-panel"
@@ -8528,7 +8566,9 @@ function recomputeAndRenderDealRoomPanel(): void {
                                             ? "exchanges-panel"
                                             : "infoservices-panel";
           const btnId =
-            p.id === "BUILDING_SYSTEMS_HVAC"
+            p.id === "WATER_UTILITIES_TREATMENT"
+              ? "open-water-btn"
+              : p.id === "BUILDING_SYSTEMS_HVAC"
               ? "open-bldg-btn"
               : p.id === "TIC_INSPECTION_LABS"
                 ? "open-tic-btn"
@@ -8565,7 +8605,8 @@ function recomputeAndRenderDealRoomPanel(): void {
           if (panel) {
             panel.classList.remove("hidden");
             document.getElementById(btnId)?.setAttribute("aria-expanded", "true");
-            if (p.id === "BUILDING_SYSTEMS_HVAC") recomputeAndRenderBldgPanel();
+            if (p.id === "WATER_UTILITIES_TREATMENT") recomputeAndRenderWaterPanel();
+            else if (p.id === "BUILDING_SYSTEMS_HVAC") recomputeAndRenderBldgPanel();
             else if (p.id === "TIC_INSPECTION_LABS") recomputeAndRenderTicPanel();
             else if (p.id === "SPECIALTY_CHEMICALS_GASES") recomputeAndRenderIndGasPanel();
             else if (p.id === "AEROSPACE_MRO_ENGINES") recomputeAndRenderAeroMroPanel();
@@ -29551,6 +29592,205 @@ function wireBldgPanelEvents(): void {
     } catch {
       if (gen === bldgCopyGen) {
         showErrorBanner("Clipboard write blocked by browser — download Building Sys .xlsx instead.");
+      }
+    }
+  });
+}
+
+// ── v11.6.0: Institutional Water, Wastewater, Desalination & Environmental Utilities/Treatment Audit Drawer (#94) ──
+let waterCopyTimer: ReturnType<typeof setTimeout> | null = null;
+let waterCopyGen = 0;
+
+function recomputeAndRenderWaterPanel(): void {
+  const summaryEl = document.getElementById("water-summary");
+  const gridEl = document.getElementById("water-summary-grid");
+  const tbody = document.getElementById("water-checks-tbody");
+  const exportBtn = document.getElementById("water-export-xlsx-btn") as HTMLButtonElement | null;
+  const copyBtn = document.getElementById("water-copy-md-btn") as HTMLButtonElement | null;
+  if (!summaryEl || !gridEl || !tbody) return;
+
+  if (!state.xlsxModel && !state.pdfModel) {
+    state.waterReport = null;
+    summaryEl.textContent = "Load an Excel or PDF Water Utility / Treatment filing first.";
+    clearChildren(gridEl);
+    clearChildren(tbody);
+    if (exportBtn) exportBtn.disabled = true;
+    if (copyBtn) copyBtn.disabled = true;
+    return;
+  }
+
+  const report = runWaterUtilitiesAudit({
+    xlsxModel: state.xlsxModel ?? undefined,
+    pdfDoc: state.pdfModel ?? undefined,
+    sourceName: state.xlsxModel?.fileName ?? state.pdfModel?.fileName ?? "water_utility_schedule.xlsx",
+  });
+  state.waterReport = report;
+  const hasData = report.overallStatus !== "INCOMPLETE";
+  if (exportBtn) exportBtn.disabled = !hasData;
+  if (copyBtn) copyBtn.disabled = !hasData;
+
+  clearChildren(gridEl);
+  clearChildren(tbody);
+
+  if (!hasData) {
+    summaryEl.textContent = "No Regulated Water Utility, Rate Base (RCV/RAB), Non-Revenue Water (NRW), Desalination or Water Treatment schedule detected.";
+    return;
+  }
+
+  const m = report.metrics;
+  const wCcy = m.currency || "USD";
+  summaryEl.textContent = `${report.overallStatus} · ${m.subsectorLabel} · ${m.periodCount} periods · ${report.passCount} Pass · ${report.warningCount} Watch · ${report.failCount} Fail`;
+
+  const cardStatus = (list: WaterAuditReport["checks"]): "PASS" | "WARNING" | "FAIL" =>
+    list.some((c) => c.status === "FAIL") ? "FAIL" : list.some((c) => c.status === "WARNING") ? "WARNING" : "PASS";
+
+  const addCard = (title: string, status: "PASS" | "WARNING" | "FAIL", lines: string[]) => {
+    const card = el("div", "covenant-card");
+    const head = el("div", "covenant-card-head");
+    head.appendChild(el("strong", "", title));
+    head.appendChild(
+      el(
+        "span",
+        `sev-badge ${status === "FAIL" ? "sev-red" : status === "WARNING" ? "sev-amber" : "sev-green"}`,
+        status === "FAIL" ? "FAIL" : status === "WARNING" ? "WATCH" : "PASS",
+      ),
+    );
+    card.appendChild(head);
+    for (const ln of lines) card.appendChild(el("div", "covenant-meta mono-sm", ln));
+    gridEl.appendChild(card);
+  };
+
+  const isRateBaseVol = (c: WaterAuditReport["checks"][number]) =>
+    /VOLUME_TARIFF|NRW_LOSS|RATE_BASE_ROLL|RATE_BASE_CARRY|ALLOWED_ROE|WATCH_NRW|WATCH_ROE/.test(c.kind) ||
+    ((c.kind === "WATER_EVAL_ERROR" || c.kind === "WATER_DOMAIN_PROOF") &&
+      /\b(?:volume|tariff|nrw|non-?revenue|system\s+input|water\s+produced|billed\s+water|leakage|rate\s+base|rcv|rab|roe|equity)\b/i.test(c.title));
+  const isRevOps = (c: WaterAuditReport["checks"][number]) =>
+    !isRateBaseVol(c) &&
+    (/REV_MIX|OM_EFFICIENCY|GROSS_MARGIN|EBITDA_BRIDGE|WATCH_OM/.test(c.kind) ||
+      ((c.kind === "WATER_EVAL_ERROR" || c.kind === "WATER_DOMAIN_PROOF") &&
+        /\b(?:revenue|mix|o\s*&\s*m|operations?\s*(?:&|and)\s*maintenance|gross|cost\s+of|operating\s+income|d\s*&\s*a|depreciation|wastewater|sewer(?:age)?|ebit|ebitda)\b/i.test(c.title)));
+
+  const revChecks = report.checks.filter(isRevOps);
+  const rbChecks = report.checks.filter(isRateBaseVol);
+  const capChecks = report.checks.filter((c) => !isRevOps(c) && !isRateBaseVol(c));
+
+  if (revChecks.length > 0 || m.latestTotalRevenue !== undefined || m.latestOmEfficiencyPct !== undefined) {
+    addCard("Water Mix, O&M & EBITDA", cardStatus(revChecks), [
+      `Revenue / Reg. Mix: ${m.latestTotalRevenue !== undefined ? formatWaterMoney(m.latestTotalRevenue, wCcy) : "—"} · ${m.latestRegulatedWaterMixPct !== undefined ? `${m.latestRegulatedWaterMixPct.toFixed(1)}%` : "—"}`,
+      `O&M Efficiency / EBITDA (${formatWaterSubsectorLabel(m.subsector)}): ${m.latestOmEfficiencyPct !== undefined ? `${m.latestOmEfficiencyPct.toFixed(1)}%` : "—"} · ${m.latestAdjEbitdaMarginPct !== undefined ? `${m.latestAdjEbitdaMarginPct.toFixed(1)}%` : "—"}`,
+    ]);
+  }
+  if (rbChecks.length > 0 || m.latestEndRateBase !== undefined || m.latestNrwPct !== undefined) {
+    addCard("Rate Base, NRW & ROE", cardStatus(rbChecks), [
+      `Rate Base / NRW Loss: ${m.latestEndRateBase !== undefined ? formatWaterMoney(m.latestEndRateBase, wCcy) : "—"} · ${m.latestNrwPct !== undefined ? `${m.latestNrwPct.toFixed(1)}%` : "—"}`,
+      `Earned / Allowed ROE: ${m.latestEarnedRoePct !== undefined ? `${m.latestEarnedRoePct.toFixed(2)}%` : "—"} / ${m.latestAllowedRoePct !== undefined ? `${m.latestAllowedRoePct.toFixed(2)}%` : "—"}`,
+    ]);
+  }
+  if (capChecks.length > 0 || m.latestCapexIntensityPct !== undefined || m.latestFfoToDebtPct !== undefined || m.latestNetDebtToEbitda !== undefined) {
+    addCard("CapEx, FFO/Debt & Leverage", cardStatus(capChecks), [
+      `CapEx Intensity / FCF: ${m.latestCapexIntensityPct !== undefined ? `${m.latestCapexIntensityPct.toFixed(1)}%` : "—"} · ${m.latestFreeCashFlow !== undefined ? formatWaterMoney(m.latestFreeCashFlow, wCcy) : "—"}`,
+      `FFO / Debt · Net Lev: ${m.latestFfoToDebtPct !== undefined ? `${m.latestFfoToDebtPct.toFixed(1)}%` : "—"} · ${m.latestNetDebtToEbitda !== undefined ? `${m.latestNetDebtToEbitda.toFixed(2)}×` : "—"}`,
+    ]);
+  }
+
+  const fmtVal = (v: number | undefined, unit: WaterAuditReport["checks"][number]["unit"], ccy: string) => {
+    if (v === undefined || !Number.isFinite(v)) return "—";
+    if (unit === "PCT") return `${v.toFixed(2)}%`;
+    if (unit === "RATIO") return `${v.toFixed(2)}×`;
+    if (unit === "VOLUME") return v.toLocaleString("en-US", { maximumFractionDigits: 0 });
+    if (unit === "RATE" && Math.abs(v) < 1) {
+      const sym = ccy === "EUR" ? "€" : ccy === "GBP" ? "£" : "$";
+      return `${v < 0 ? "-" : ""}${sym}${Math.abs(v).toFixed(Math.abs(v) > 0 && Math.abs(v) < 0.01 ? 6 : 4)}`;
+    }
+    return formatWaterMoney(v, ccy);
+  };
+
+  for (const c of report.checks) {
+    const tr = el("tr");
+    tr.appendChild(el("td", "mono-sm", c.id));
+    const descTd = el("td");
+    descTd.appendChild(el("strong", "", c.title));
+    descTd.appendChild(el("div", "muted-sm", c.detail));
+    tr.appendChild(descTd);
+    tr.appendChild(el("td", "mono-sm", fmtVal(c.expectedValue, c.unit, c.currency)));
+    tr.appendChild(el("td", "mono-sm", fmtVal(c.actualValue, c.unit, c.currency)));
+    tr.appendChild(el("td", "mono-sm", c.refs.slice(0, 3).map((r) => `${r.sheet}!${r.address}`).join(", ") || "—"));
+    const stTd = el("td");
+    stTd.appendChild(
+      el(
+        "span",
+        `sev-badge ${c.status === "FAIL" ? "sev-red" : c.status === "WARNING" ? "sev-amber" : "sev-green"}`,
+        c.status === "FAIL" ? "FAIL" : c.status === "WARNING" ? "WATCH" : "PASS",
+      ),
+    );
+    tr.appendChild(stTd);
+    tbody.appendChild(tr);
+  }
+}
+
+function wireWaterPanelEvents(): void {
+  const openBtn = document.getElementById("open-water-btn");
+  const closeBtn = document.getElementById("close-water-btn");
+  const panel = document.getElementById("water-panel");
+  const exportXlsxBtn = document.getElementById("water-export-xlsx-btn");
+  const copyMdBtn = document.getElementById("water-copy-md-btn");
+  const closeWaterPanel = () => {
+    panel?.classList.add("hidden");
+    openBtn?.setAttribute("aria-expanded", "false");
+    waterCopyGen++;
+    if (waterCopyTimer) {
+      clearTimeout(waterCopyTimer);
+      waterCopyTimer = null;
+    }
+    if (copyMdBtn) copyMdBtn.textContent = "Copy Water Memo";
+  };
+  openBtn?.addEventListener("click", () => {
+    if (!panel) return;
+    if (!panel.classList.contains("hidden")) {
+      closeWaterPanel();
+      return;
+    }
+    panel.classList.remove("hidden");
+    openBtn.setAttribute("aria-expanded", "true");
+    recomputeAndRenderWaterPanel();
+    panel.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  });
+  closeBtn?.addEventListener("click", closeWaterPanel);
+  exportXlsxBtn?.addEventListener("click", () => {
+    if (!state.waterReport) recomputeAndRenderWaterPanel();
+    if (!state.waterReport || state.waterReport.overallStatus === "INCOMPLETE") return;
+    try {
+      const bytes = exportWaterUtilitiesAuditXlsx(state.waterReport, state.engagement);
+      const base = state.waterReport.sourceName.replace(/[^A-Za-z0-9._-]+/g, "_").slice(0, 48);
+      triggerDownload(
+        bytes,
+        `Crossfoot_Water_${base}.xlsx`,
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      );
+    } catch (err) {
+      showErrorBanner(`Water Utilities .xlsx export failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  });
+  copyMdBtn?.addEventListener("click", async () => {
+    if (!state.waterReport) recomputeAndRenderWaterPanel();
+    if (!state.waterReport || state.waterReport.overallStatus === "INCOMPLETE") return;
+    const gen = ++waterCopyGen;
+    const md = renderWaterUtilitiesAuditMarkdown(state.waterReport, state.engagement)
+      .replace(/\r\n?/g, "\n")
+      .replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, "?");
+    try {
+      await navigator.clipboard.writeText(md);
+      if (gen !== waterCopyGen || panel?.classList.contains("hidden")) return;
+      copyMdBtn.textContent = "Copied Memo ✓";
+      if (waterCopyTimer) clearTimeout(waterCopyTimer);
+      waterCopyTimer = setTimeout(() => {
+        if (gen !== waterCopyGen) return;
+        copyMdBtn.textContent = "Copy Water Memo";
+        waterCopyTimer = null;
+      }, 2000);
+    } catch {
+      if (gen === waterCopyGen) {
+        showErrorBanner("Clipboard write blocked by browser — download Water Utility .xlsx instead.");
       }
     }
   });
