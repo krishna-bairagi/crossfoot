@@ -77,4 +77,5 @@ export * from "./consumerLendingAudit.ts";
 export * from "./dataCenterInfraAudit.ts";
 export * from "./privateCreditBdcAudit.ts";
 export * from "./cleanEnergyAudit.ts";
+export * from "./lifeSciencesCroAudit.ts";
 export * from "./dealRoom.ts";

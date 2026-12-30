@@ -1,7 +1,7 @@
 /**
- * Crossfoot v9.0.0 — 68-Pillar Institutional M&A / QoE & Investment Committee (IC) Deal-Room Diligence Suite! (1,030 CANONICAL EXCEL FUNCTIONS!)
+ * Crossfoot v9.1.0 — 69-Pillar Institutional M&A / QoE & Investment Committee (IC) Deal-Room Diligence Suite! (1,040 CANONICAL EXCEL FUNCTIONS!)
  *
- * Orchestrates ALL 68 deterministic Crossfoot financial verification engines in a single zero-upload pass (weights sum = 100%: 32×2% + 36×1% = 100% EXACT!).
+ * Orchestrates ALL 69 deterministic Crossfoot financial verification engines in a single zero-upload pass (weights sum = 100%: 31×2% + 38×1% = 100% EXACT!).
  *  1. Excel Formula AST & Structural Integrity Audit (2%)
  *  2. 3-Statement Integrated Model Audit (2%)
  *  3. Institutional DCF, Enterprise Value Bridge & Multiples Valuation Audit (2%)
@@ -33,7 +33,7 @@
  * 29. ASC 320 / ASC 321 / IFRS 9 Marketable Debt & Equity Securities (HTM/AFS/Trading), SVB Underwater HTM & AOCI Audit (2%)
  * 30. ASC 842-40 / IFRS 16.100 Sale-Leaseback Transactions, Failed SLB Financing Obligations & ASC 845 Non-Monetary Exchanges (2%)
  * 31. ASC 944 / IFRS 17 Insurance Loss-Reserve & IBNR Rollforward, Underwriting Combined Ratio, DAC & CSM Audit (2%)
- * 32. ASC 946 / IFRS 10 PE/VC/Hedge Fund NAV Waterfall, Partner Capital Account, Carried Interest & ILPA Multiples Audit (2%)
+ * 32. ASC 946 / IFRS 10 PE/VC/Hedge Fund NAV Waterfall, Partner Capital Account, Carried Interest & ILPA Multiples Audit (1%)
  * 33. ASC 932 / SEC Reg S-X 4-10 / IFRS 6 Oil, Gas & Mining Extractive Reserves, DD&A, SMOG / PV-10 & Ceiling Test Audit (1%)
  * 34. NAREIT / EPRA Commercial Real Estate & REIT FFO, AFFO, Same-Store NOI, Cap Rate Valuation & CRE Debt Audit (1%)
  * 35. Basel III / FFIEC Call Report Bank Capital Adequacy (CET1/T1/RBC/Leverage), NIM, Efficiency, LDR, LCR & NSFR Audit (2%)
@@ -136,6 +136,7 @@ import { runConsumerLendingAudit, type LendAuditReport } from "./consumerLending
 import { runDataCenterInfraAudit, type DcAuditReport } from "./dataCenterInfraAudit.ts";
 import { runPrivateCreditBdcAudit, type BdcAuditReport } from "./privateCreditBdcAudit.ts";
 import { runCleanEnergyAudit, type CleanEnergyAuditReport } from "./cleanEnergyAudit.ts";
+import { runLifeSciencesCroAudit, type LifeSciAuditReport } from "./lifeSciencesCroAudit.ts";
 
 export type DiligencePillarId =
   | "EXCEL_AST"
@@ -199,6 +200,7 @@ export type DiligencePillarId =
   | "DATA_CENTER_DIGITAL_INFRA"
   | "PRIVATE_CREDIT_BDC"
   | "CLEAN_ENERGY_RENEWABLES"
+  | "LIFE_SCIENCES_CRO_CDMO"
   | "FX_TRANSLATION"
   | "SAAS_COHORT"
   | "CAP_TABLE"
@@ -313,6 +315,7 @@ export interface DealRoomDiligenceReport {
   dataCenterAudit?: DcAuditReport;
   privateCreditAudit?: BdcAuditReport;
   cleanEnergyAudit?: CleanEnergyAuditReport;
+  lifeSciencesAudit?: LifeSciAuditReport;
   fx?: FxTranslationAuditReport;
   saas?: SaasCohortAuditReport;
   capTable?: CapTableAuditReport;
@@ -3275,7 +3278,7 @@ export function runExecutiveDiligenceSuite(
       name: "ASC 946 / ILPA PE & VC Fund NAV",
       status: fundNavAudit.overallStatus,
       score: fundScore,
-      weight: 2,
+      weight: 1,
       passCount: fundNavAudit.passCount,
       warningCount: fundNavAudit.warningCount,
       failCount: fundNavAudit.failCount,
@@ -3303,7 +3306,7 @@ export function runExecutiveDiligenceSuite(
       name: "ASC 946 / ILPA PE & VC Fund NAV",
       status: "NOT_APPLICABLE",
       score: null,
-      weight: 2,
+      weight: 1,
       passCount: 0,
       warningCount: 0,
       failCount: 0,
@@ -6762,7 +6765,157 @@ export function runExecutiveDiligenceSuite(
     });
   }
 
-  // ── Pillar 62: Multi-Currency ASC 830 FX & Constant-Currency Audit (Weight 1 — 32×2% + 36×1% = 100%) ──
+  // ── Pillar 62: Institutional Life Sciences Tools, CROs, CDMOs & Molecular Diagnostics Audit (Weight 1 — 31×2% + 38×1% = 100%) ──
+  const lifeSciencesAudit = runLifeSciencesCroAudit(input, { materiality: safeMateriality });
+  if (lifeSciencesAudit.overallStatus !== "INCOMPLETE") {
+    for (const w of lifeSciencesAudit.warnings) addWarning(w);
+    const lsFails = lifeSciencesAudit.checks.filter((c) => c.status === "FAIL");
+    const lsSchedByKey = new Map(lifeSciencesAudit.schedule.map((s) => [`${s.sheet}|${s.periodColIdx}`, s]));
+    const isCascadingLsDerived = (c: (typeof lsFails)[number]): boolean => {
+      const sched = lsSchedByKey.get(`${c.sheet}|${c.periodColIdx}`);
+      if (c.accountKey === "LS_BACKLOG_CARRYFORWARD_PROOF" && sched && typeof c.actual === "number") {
+        const rfFail = lsFails.find(
+          (o) => o.sheet === c.sheet && o.accountKey === "LS_BACKLOG_ROLLFORWARD_PROOF" && c.label.includes(`(${o.period} ->`),
+        );
+        if (rfFail && typeof rfFail.expected === "number") {
+          const priorSched = lsSchedByKey.get(`${rfFail.sheet}|${rfFail.periodColIdx}`);
+          const tol = Math.max(sched.moneyTol, priorSched?.moneyTol ?? 0, 0.005 * Math.abs(rfFail.expected));
+          if (Math.abs(c.actual - rfFail.expected) <= tol) return true;
+        }
+      }
+      const rfFail = lsFails.find((o) => o.sheet === c.sheet && o.periodColIdx === c.periodColIdx && o.accountKey === "LS_BACKLOG_ROLLFORWARD_PROOF");
+      const ptFail = lsFails.find((o) => o.sheet === c.sheet && o.periodColIdx === c.periodColIdx && o.accountKey === "LS_PULL_THROUGH_PROOF");
+      const revFail = lsFails.find((o) => o.sheet === c.sheet && o.periodColIdx === c.periodColIdx && o.accountKey === "LS_REVENUE_MIX_PROOF");
+      const gpFail = lsFails.find((o) => o.sheet === c.sheet && o.periodColIdx === c.periodColIdx && o.accountKey === "LS_GROSS_PROFIT_PROOF");
+      const gmFail = lsFails.find((o) => o.sheet === c.sheet && o.periodColIdx === c.periodColIdx && o.accountKey === "LS_GROSS_MARGIN_PROOF");
+      const ebFail = lsFails.find((o) => o.sheet === c.sheet && o.periodColIdx === c.periodColIdx && o.accountKey === "LS_EBITDA_BRIDGE_PROOF");
+      const ebMgnFail = lsFails.find((o) => o.sheet === c.sheet && o.periodColIdx === c.periodColIdx && o.accountKey === "LS_EBITDA_MARGIN_PROOF");
+      const fcfFail = lsFails.find((o) => o.sheet === c.sheet && o.periodColIdx === c.periodColIdx && o.accountKey === "LS_FCF_BRIDGE_PROOF");
+
+      // RT81-11: Shared Net New Awards / Backlog Burn root cause between Backlog Rollforward, Book-to-Bill & Backlog Conversion
+      if (rfFail && sched && typeof c.actual === "number" && sched.begBacklog !== undefined && sched.endBacklog !== undefined) {
+        const fx = sched.backlogFxAdj ?? 0;
+        const burn = sched.backlogRevRecog !== undefined ? Math.abs(sched.backlogRevRecog) : undefined;
+        if (c.accountKey === "LS_BOOK_TO_BILL_PROOF") {
+          // Case A: Bad Net New Awards -> implied Awards = End - Beg + Burn - FX
+          if (burn !== undefined && burn > 0) {
+            const impAwards = sched.endBacklog - sched.begBacklog + burn - fx;
+            if (Math.abs(c.actual - impAwards / burn) <= 0.03) return true;
+          }
+          // Case B: Bad Backlog Burn -> implied Burn = Beg + Awards - End + FX
+          if (sched.netNewAwards !== undefined) {
+            const impBurn = sched.begBacklog + sched.netNewAwards - sched.endBacklog + fx;
+            if (impBurn > 0 && Math.abs(c.actual - sched.netNewAwards / impBurn) <= 0.03) return true;
+          }
+        }
+        if (c.accountKey === "LS_BACKLOG_CONV_PROOF" && sched.begBacklog > 0 && sched.netNewAwards !== undefined) {
+          const impBurn = sched.begBacklog + sched.netNewAwards - sched.endBacklog + fx;
+          if (Math.abs(c.actual - impBurn / sched.begBacklog) <= 0.005) return true;
+        }
+      }
+
+      if (c.accountKey === "LS_REVENUE_MIX_PROOF" && ptFail && typeof ptFail.expected === "number" && sched && typeof c.actual === "number") {
+        const impRev = (sched.instrumentsRev ?? 0) + ptFail.expected + (sched.servicesRev ?? 0);
+        if (Math.abs(c.actual - impRev) <= Math.max(sched.moneyTol, 0.005 * Math.abs(impRev))) return true;
+      }
+      // RT81-11: Consumables typo -> Pull-Through -> Recurring Mix cascade!
+      if (c.accountKey === "LS_RECURRING_MIX_PROOF" && ptFail && typeof ptFail.expected === "number" && sched && typeof c.actual === "number") {
+        const impRec = ptFail.expected + (sched.servicesRev ?? 0);
+        const totBase = revFail && typeof revFail.expected === "number" ? (sched.instrumentsRev ?? 0) + impRec : sched.totalRevenue;
+        if (totBase && totBase > 0 && Math.abs(c.actual - impRec / totBase) <= 0.005) return true;
+      }
+      if (revFail && typeof revFail.expected === "number" && revFail.expected > 0 && sched && typeof c.actual === "number") {
+        if (c.accountKey === "LS_RECURRING_MIX_PROOF") {
+          const rec = (sched.consumablesRev ?? 0) + (sched.servicesRev ?? 0);
+          if (Math.abs(c.actual - rec / revFail.expected) <= 0.005) return true;
+        } else if (c.accountKey === "LS_GROSS_PROFIT_PROOF" && sched.cogs !== undefined) {
+          const impGp = revFail.expected - sched.cogs;
+          if (Math.abs(c.actual - impGp) <= Math.max(sched.moneyTol, 0.005 * Math.abs(impGp))) return true;
+        } else if (c.accountKey === "LS_GROSS_MARGIN_PROOF" && sched.grossProfit !== undefined) {
+          if (Math.abs(c.actual - sched.grossProfit / revFail.expected) <= 0.005) return true;
+        } else if (c.accountKey === "LS_RD_INTENSITY_PROOF" && sched.rdExpense !== undefined) {
+          if (Math.abs(c.actual - sched.rdExpense / revFail.expected) <= 0.005) return true;
+        } else if (c.accountKey === "LS_EBITDA_MARGIN_PROOF" && sched.adjEbitda !== undefined) {
+          if (Math.abs(c.actual - sched.adjEbitda / revFail.expected) <= 0.005) return true;
+        } else if (c.accountKey === "LS_EBITDA_BRIDGE_PROOF" && sched.cogs !== undefined && sched.daExpense !== undefined) {
+          const impEb = revFail.expected - sched.cogs - (sched.rdExpense ?? 0) - (sched.sgaExpense ?? 0) + sched.daExpense;
+          if (Math.abs(c.actual - impEb) <= Math.max(sched.moneyTol, 0.005 * Math.abs(impEb))) return true;
+        }
+      }
+      // RT81-11: Gross Profit -> Gross Margin & EBITDA Bridge cascade!
+      if (c.accountKey === "LS_GROSS_MARGIN_PROOF" && gpFail && typeof gpFail.expected === "number" && sched?.totalRevenue && sched.totalRevenue > 0 && typeof c.actual === "number") {
+        if (Math.abs(c.actual - gpFail.expected / sched.totalRevenue) <= 0.005) return true;
+      }
+      if (c.accountKey === "LS_EBITDA_BRIDGE_PROOF" && sched && typeof c.actual === "number" && sched.daExpense !== undefined) {
+        const gpCands: number[] = [];
+        if (gpFail && typeof gpFail.expected === "number") gpCands.push(gpFail.expected);
+        if (gmFail && sched.totalRevenue && sched.grossMarginPct !== undefined) gpCands.push(sched.totalRevenue * sched.grossMarginPct);
+        if (gpCands.some((gp) => {
+          const impEb = gp - (sched.rdExpense ?? 0) - (sched.sgaExpense ?? 0) + sched.daExpense!;
+          return Math.abs((c.actual as number) - impEb) <= Math.max(sched.moneyTol, 0.005 * Math.abs(impEb));
+        })) return true;
+      }
+      if (ebFail && typeof ebFail.expected === "number" && ebFail.expected > 0 && sched && typeof c.actual === "number") {
+        if (c.accountKey === "LS_EBITDA_MARGIN_PROOF" && sched.totalRevenue && sched.totalRevenue > 0) {
+          if (Math.abs(c.actual - ebFail.expected / sched.totalRevenue) <= 0.005) return true;
+        } else if (c.accountKey === "LS_FCF_CONVERSION_PROOF" && sched.fcf !== undefined) {
+          if (Math.abs(c.actual - sched.fcf / ebFail.expected) <= 0.01) return true;
+        }
+      }
+      // RT81-11: Shared Adj EBITDA (via EBITDA Margin when bridge absent) & FCF Bridge -> FCF Conversion cascades!
+      if (c.accountKey === "LS_FCF_CONVERSION_PROOF" && sched && typeof c.actual === "number") {
+        if (ebMgnFail && sched.totalRevenue && sched.adjEbitdaMarginPct && sched.adjEbitdaMarginPct > 0 && sched.fcf !== undefined) {
+          const impEb = sched.totalRevenue * sched.adjEbitdaMarginPct;
+          if (Math.abs(c.actual - sched.fcf / impEb) <= 0.01) return true;
+        }
+        if (fcfFail && typeof fcfFail.expected === "number" && sched.adjEbitda && sched.adjEbitda > 0) {
+          if (Math.abs(c.actual - fcfFail.expected / sched.adjEbitda) <= 0.01) return true;
+        }
+      }
+      return false;
+    };
+    const lsIndepFails = lsFails.filter((c) => !isCascadingLsDerived(c)).length;
+    const lsDerivedFails = lsFails.length - lsIndepFails;
+    const lsScore = Math.max(0, Math.round(100 - lsIndepFails * 25 - lsDerivedFails * 8 - lifeSciencesAudit.warningCount * 8));
+    const lsTags: string[] = [];
+    if (lifeSciencesAudit.metrics.latestBookToBill !== undefined) lsTags.push(`B2B ${lifeSciencesAudit.metrics.latestBookToBill.toFixed(2)}x`);
+    if (lifeSciencesAudit.metrics.latestRecurringMixPct !== undefined) lsTags.push(`Rec ${(lifeSciencesAudit.metrics.latestRecurringMixPct * 100).toFixed(0)}%`);
+    if (lifeSciencesAudit.metrics.latestBioreactorUtilPct !== undefined) lsTags.push(`BioUtil ${(lifeSciencesAudit.metrics.latestBioreactorUtilPct * 100).toFixed(0)}%`);
+    if (lifeSciencesAudit.metrics.latestFcfConversionPct !== undefined) lsTags.push(`FCF ${(lifeSciencesAudit.metrics.latestFcfConversionPct * 100).toFixed(0)}%`);
+    pillars.push({
+      id: "LIFE_SCIENCES_CRO_CDMO",
+      name: "Life Sciences Tools, CROs & CDMOs",
+      status: lifeSciencesAudit.overallStatus,
+      score: lsScore,
+      weight: 1,
+      passCount: lifeSciencesAudit.passCount,
+      warningCount: lifeSciencesAudit.warningCount,
+      failCount: lifeSciencesAudit.failCount,
+      headline: `${lifeSciencesAudit.metrics.standardLabel} (${lifeSciencesAudit.metrics.periodCount} periods${lsTags.length > 0 ? ` · ${lsTags.join(" · ")}` : ""}): ${lifeSciencesAudit.passCount} Pass · ${lifeSciencesAudit.warningCount} Warn · ${lifeSciencesAudit.failCount} Fail`,
+    });
+    for (const c of lifeSciencesAudit.checks) {
+      if (c.status === "FAIL") {
+        const isDerived = isCascadingLsDerived(c);
+        pushFlag("LIFE_SCIENCES_CRO_CDMO", "Life Sciences Tools, CROs & CDMOs", isDerived ? "HIGH" : "CRITICAL", "RED", c.label, c.detail, c.refs);
+      } else if (c.status === "WARNING") {
+        pushFlag("LIFE_SCIENCES_CRO_CDMO", "Life Sciences Tools, CROs & CDMOs", "MEDIUM", "AMBER", c.label, c.detail, c.refs);
+      }
+    }
+  } else {
+    pillars.push({
+      id: "LIFE_SCIENCES_CRO_CDMO",
+      name: "Life Sciences Tools, CROs & CDMOs",
+      status: "NOT_APPLICABLE",
+      score: null,
+      weight: 1,
+      passCount: 0,
+      warningCount: 0,
+      failCount: 0,
+      headline: "No Life Sciences Tools, CRO or CDMO (Backlog Rollforward, Book-to-Bill, Consumables Pull-Through, Bioreactor kL Utilization or FCF Conversion) schedule detected.",
+    });
+  }
+
+  // ── Pillar 63: Multi-Currency ASC 830 FX & Constant-Currency Audit (Weight 1 — 31×2% + 38×1% = 100%) ──
   const fxMat =
     safeMateriality !== undefined
       ? safeMateriality
@@ -6822,7 +6975,7 @@ export function runExecutiveDiligenceSuite(
     });
   }
 
-  // ── Pillar 63: SaaS ARR Waterfall, NDR/GRR & Unit Economics Audit (Weight 1 — 32×2% + 36×1% = 100%) ──
+  // ── Pillar 64: SaaS ARR Waterfall, NDR/GRR & Unit Economics Audit (Weight 1 — 31×2% + 38×1% = 100%) ──
   const saas = runSaasCohortAudit(input, { period: opts?.period, materiality: safeMateriality });
   const saasAlertMetrics = saas.metrics.filter((m) => m.status === "ALERT");
   const saasWatchMetrics = saas.metrics.filter((m) => m.status === "WATCH");
@@ -6891,7 +7044,7 @@ export function runExecutiveDiligenceSuite(
     });
   }
 
-  // ── Pillar 64: Cap Table, Option Pool, SAFE & ASC 260 Diluted EPS (Weight 1 — 32×2% + 36×1% = 100%) ──
+  // ── Pillar 65: Cap Table, Option Pool, SAFE & ASC 260 Diluted EPS (Weight 1 — 31×2% + 38×1% = 100%) ──
   const capTable = runCapTableAudit(input, { materiality: safeMateriality });
   if (capTable.overallStatus !== "INCOMPLETE") {
     for (const w of capTable.warnings) addWarning(w);
@@ -6942,7 +7095,7 @@ export function runExecutiveDiligenceSuite(
     });
   }
 
-  // ── Pillar 65: CFO Working Capital & KPI Benchmarks (Weight 1 — 32×2% + 36×1% = 100%) ──
+  // ── Pillar 66: CFO Working Capital & KPI Benchmarks (Weight 1 — 31×2% + 38×1% = 100%) ──
   const kpis = computeWorkingCapitalAndKpis(input, { period: opts?.period });
   if (kpis.metrics.length > 0) {
     for (const w of kpis.warnings) addWarning(w);
@@ -6981,7 +7134,7 @@ export function runExecutiveDiligenceSuite(
     });
   }
 
-  // ── Pillar 66: Bank Debt Covenant Compliance (Weight 1 — 32×2% + 36×1% = 100%) ──
+  // ── Pillar 67: Bank Debt Covenant Compliance (Weight 1 — 31×2% + 38×1% = 100%) ──
   const covDefs = opts?.covenants ?? DEFAULT_CREDIT_COVENANTS;
   const covenants = input.pdfModel ? evaluateDebtCovenants(input.pdfModel, { covenants: covDefs }) : undefined;
   const evaluatedCovs = covenants ? covenants.checks.filter((r) => r.status !== "INSUFFICIENT_DATA") : [];
@@ -7022,7 +7175,7 @@ export function runExecutiveDiligenceSuite(
     });
   }
 
-  // ── Pillar 67: Forensic Benford's Law & Plug Screening (Weight 1 — 32×2% + 36×1% = 100%) ──
+  // ── Pillar 68: Forensic Benford's Law & Plug Screening (Weight 1 — 31×2% + 38×1% = 100%) ──
   const forensics = runForensicAudit(input);
   if (forensics.sampleSize >= 10) {
     for (const w of forensics.warnings) addWarning(w);
@@ -7061,7 +7214,7 @@ export function runExecutiveDiligenceSuite(
     });
   }
 
-  // ── Pillar 68: Multi-Period Variance Bridge (Weight 1 — 32×2% + 36×1% = 100%) ──
+  // ── Pillar 69: Multi-Period Variance Bridge (Weight 1 — 31×2% + 38×1% = 100%) ──
   const variance = computePeriodVarianceBridge(input, {
     priorPeriod: opts?.priorPeriod,
     currentPeriod: opts?.currentPeriod,
@@ -7204,6 +7357,7 @@ export function runExecutiveDiligenceSuite(
     dataCenterAudit,
     privateCreditAudit,
     cleanEnergyAudit,
+    lifeSciencesAudit,
     fx,
     saas,
     capTable,
@@ -7244,7 +7398,7 @@ export function buildDealRoomMemoMarkdown(
   lines.push(``);
 
   lines.push(
-    `## 68-Pillar Diligence Scorecard`,
+    `## 69-Pillar Diligence Scorecard`,
     ``,
     `| Pillar | Status | Score | Weight | Pass | Warn | Fail | Summary |`,
     `| --- | :---: | ---: | ---: | ---: | ---: | ---: | --- |`,

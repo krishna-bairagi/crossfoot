@@ -10371,7 +10371,7 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       if (!isAstReferenceExpr(args[0]!, ctx)) return { status: "ERROR", errorCode: "#VALUE!" };
       return { status: "OK", value: 1 };
     }
-    // --- v3.1.0: +28 Classic Native Excel Functions (+ v9.0.0 LEGACY.DSUM/DAVERAGE/DCOUNT) ---
+    // --- v3.1.0 + v9.0.0 + v9.1.0: All 12 Classic + LEGACY.* Database D* Functions! ---
     case "DSUM":
     case "LEGACY.DSUM":
     case "DAVERAGE":
@@ -10379,14 +10379,23 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     case "DCOUNT":
     case "LEGACY.DCOUNT":
     case "DCOUNTA":
+    case "LEGACY.DCOUNTA":
     case "DMAX":
+    case "LEGACY.DMAX":
     case "DMIN":
+    case "LEGACY.DMIN":
     case "DGET":
+    case "LEGACY.DGET":
     case "DPRODUCT":
+    case "LEGACY.DPRODUCT":
     case "DSTDEV":
+    case "LEGACY.DSTDEV":
     case "DSTDEVP":
+    case "LEGACY.DSTDEVP":
     case "DVAR":
-    case "DVARP": {
+    case "LEGACY.DVAR":
+    case "DVARP":
+    case "LEGACY.DVARP": {
       const isLegacyDb = fn.startsWith("LEGACY.");
       const baseDbFn = isLegacyDb ? fn.slice(7) : fn;
       if (args.length !== 3 || (isLegacyDb && args.some((a) => a.kind === "empty_arg"))) {
@@ -10426,6 +10435,8 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
           fieldColIdx = idx - 1;
         } else if (typeof fRes.value === "string") {
           const key = fRes.value.trim().toLowerCase();
+          // RT81-16: Reject empty string field names so "" never matches blank DB headers!
+          if (!key) return { status: "ERROR", errorCode: "#VALUE!" };
           const idx = dbHeaders.indexOf(key);
           if (idx < 0) return { status: "ERROR", errorCode: "#VALUE!" };
           fieldColIdx = idx;
@@ -10492,6 +10503,10 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
         if (fieldColIdx !== null) {
           const fc = dbRow[fieldColIdx]!;
           if (fc.status !== "OK") {
+            // RT81-15: Never swallow UNSUPPORTED or Circular reference errors in DCOUNT/DCOUNTA!
+            if (fc.status === "UNSUPPORTED" || (fc.status === "ERROR" && fc.errorCode === "#CYCLE!")) {
+              return fc;
+            }
             if (baseDbFn === "DCOUNT") continue;
             if (baseDbFn === "DCOUNTA") {
               matchedCells.push("__ERR__");
@@ -10524,7 +10539,10 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       }
 
       const nums = matchedCells.filter((v): v is number => typeof v === "number");
-      if (baseDbFn === "DSUM") return { status: "OK", value: nums.reduce((a, b) => a + b, 0) };
+      if (baseDbFn === "DSUM") {
+        const s = nums.reduce((a, b) => a + b, 0);
+        return Number.isFinite(s) ? { status: "OK", value: s } : { status: "ERROR", errorCode: "#NUM!" };
+      }
       if (baseDbFn === "DMAX") {
         if (nums.length === 0) return { status: "OK", value: 0 };
         let mx = nums[0]!;
@@ -10539,20 +10557,52 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       }
       if (baseDbFn === "DPRODUCT") {
         if (nums.length === 0) return { status: "OK", value: 0 };
+        // RT81-14: Short-circuit exact 0 factor when all values are finite so [1e200, 1e200, 0] -> 0 (NOT NaN/#NUM!)
+        if (nums.every((x) => Number.isFinite(x)) && nums.some((x) => x === 0)) return { status: "OK", value: 0 };
         let p = 1;
         for (const x of nums) p *= x;
         return Number.isFinite(p) ? { status: "OK", value: p } : { status: "ERROR", errorCode: "#NUM!" };
       }
       if (baseDbFn === "DAVERAGE") {
         if (nums.length === 0) return { status: "ERROR", errorCode: "#DIV/0!" };
-        return { status: "OK", value: nums.reduce((a, b) => a + b, 0) / nums.length };
+        const directSum = nums.reduce((a, b) => a + b, 0);
+        if (Number.isFinite(directSum)) return { status: "OK", value: directSum / nums.length };
+        // RT81-14: Overflow-safe scaled average so [1e308, 1e308] -> 1e308 instead of Infinity!
+        let maxAbs = 0;
+        for (let i = 0; i < nums.length; i++) if (Math.abs(nums[i]!) > maxAbs) maxAbs = Math.abs(nums[i]!);
+        if (maxAbs === 0) return { status: "OK", value: 0 };
+        let sumScaled = 0;
+        for (let i = 0; i < nums.length; i++) sumScaled += nums[i]! / maxAbs;
+        const avg = (sumScaled / nums.length) * maxAbs;
+        return Number.isFinite(avg) ? { status: "OK", value: avg } : { status: "ERROR", errorCode: "#NUM!" };
       }
+      // RT81-12: Scale-invariant two-pass variance/stddev prevents 1e200 overflow & 1e-200 underflow while keeping exact unscaled precision for normal magnitudes!
       const isSample = baseDbFn === "DSTDEV" || baseDbFn === "DVAR";
       if (nums.length < (isSample ? 2 : 1)) return { status: "ERROR", errorCode: "#DIV/0!" };
-      const mean = nums.reduce((a, b) => a + b, 0) / nums.length;
-      const ss = nums.reduce((a, b) => a + (b - mean) * (b - mean), 0);
-      const variance = ss / (isSample ? nums.length - 1 : nums.length);
-      const out = baseDbFn === "DSTDEV" || baseDbFn === "DSTDEVP" ? Math.sqrt(variance) : variance;
+      let maxAbs = 0;
+      for (let i = 0; i < nums.length; i++) {
+        const a = Math.abs(nums[i]!);
+        if (a > maxAbs) maxAbs = a;
+      }
+      if (maxAbs === 0) return { status: "OK", value: 0 };
+      const isStd = baseDbFn === "DSTDEV" || baseDbFn === "DSTDEVP";
+      const denom = isSample ? nums.length - 1 : nums.length;
+      if (maxAbs >= 1e-100 && maxAbs <= 1e100) {
+        const mean = nums.reduce((a, b) => a + b, 0) / nums.length;
+        const ss = nums.reduce((a, b) => a + (b - mean) ** 2, 0);
+        const variance = ss / denom;
+        return { status: "OK", value: isStd ? Math.sqrt(variance) : variance };
+      }
+      let sumScaled = 0;
+      for (let i = 0; i < nums.length; i++) sumScaled += nums[i]! / maxAbs;
+      const meanScaled = sumScaled / nums.length;
+      let ssScaled = 0;
+      for (let i = 0; i < nums.length; i++) {
+        const d = nums[i]! / maxAbs - meanScaled;
+        ssScaled += d * d;
+      }
+      const varScaled = ssScaled / denom;
+      const out = isStd ? Math.sqrt(varScaled) * maxAbs : varScaled * maxAbs * maxAbs;
       return Number.isFinite(out) ? { status: "OK", value: out } : { status: "ERROR", errorCode: "#NUM!" };
     }
     case "COUNTBLANK":
@@ -10593,6 +10643,7 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       return { status: "OK", value: blanks };
     }
     case "AVERAGEA":
+    case "LEGACY.AVERAGEA":
     case "MAXA":
     case "MINA":
     case "STDEVA":
@@ -10603,7 +10654,9 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     case "LEGACY.VARA":
     case "VARPA":
     case "LEGACY.VARPA": {
-      if (args.length < 1) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (args.length < 1 || (fn === "LEGACY.AVERAGEA" && args.some((a) => a.kind === "empty_arg"))) {
+        return { status: "ERROR", errorCode: "#VALUE!" };
+      }
       const vals: number[] = [];
       for (const arg of args) {
         if (arg.kind === "empty_arg") {
@@ -10667,9 +10720,18 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
         for (let i = 1; i < vals.length; i++) if (vals[i]! < mn) mn = vals[i]!;
         return { status: "OK", value: mn };
       }
-      if (fn === "AVERAGEA") {
+      if (fn === "AVERAGEA" || fn === "LEGACY.AVERAGEA") {
         if (vals.length === 0) return { status: "ERROR", errorCode: "#DIV/0!" };
-        return { status: "OK", value: vals.reduce((a, b) => a + b, 0) / vals.length };
+        const directSum = vals.reduce((a, b) => a + b, 0);
+        if (Number.isFinite(directSum)) return { status: "OK", value: directSum / vals.length };
+        // RT81-14: Overflow-safe scaled average so AVERAGEA(1e308, 1e308) -> 1e308 instead of Infinity!
+        let maxAbs = 0;
+        for (let i = 0; i < vals.length; i++) if (Math.abs(vals[i]!) > maxAbs) maxAbs = Math.abs(vals[i]!);
+        if (maxAbs === 0) return { status: "OK", value: 0 };
+        let sumScaled = 0;
+        for (let i = 0; i < vals.length; i++) sumScaled += vals[i]! / maxAbs;
+        const avg = (sumScaled / vals.length) * maxAbs;
+        return Number.isFinite(avg) ? { status: "OK", value: avg } : { status: "ERROR", errorCode: "#NUM!" };
       }
       const isSample = fn === "STDEVA" || fn === "LEGACY.STDEVA" || fn === "VARA" || fn === "LEGACY.VARA";
       if (vals.length < (isSample ? 2 : 1)) return { status: "ERROR", errorCode: "#DIV/0!" };

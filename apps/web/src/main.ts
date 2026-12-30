@@ -114,12 +114,16 @@ import {
   formatDcUnitPrice,
   buildPrivateCreditBdcAuditMemoMarkdown,
   buildCleanEnergyAuditMemoMarkdown,
+  buildLifeSciencesCroAuditMemoMarkdown,
   formatBdcMoney,
   formatBdcPerShare,
   formatCleanEnergyMoney,
   formatCleanEnergyPrice,
   formatCleanEnergyMw,
   formatCleanEnergyMwh,
+  formatLifeSciMoney,
+  formatLifeSciPerUnit,
+  formatLifeSciKl,
   formatChemUnitMoney,
   buildSaasAuditMemoMarkdown,
   buildSignOffLedgerCsv,
@@ -209,6 +213,7 @@ import {
   runDataCenterInfraAudit,
   runPrivateCreditBdcAudit,
   runCleanEnergyAudit,
+  runLifeSciencesCroAudit,
   runSaasCohortAudit,
   runThreeStatementModelAudit,
   runValuationAudit,
@@ -289,6 +294,7 @@ import {
   type DcAuditReport,
   type BdcAuditReport,
   type CleanEnergyAuditReport,
+  type LifeSciAuditReport,
   type ReviewerSignOff,
   type RoundingMode,
   type SaasCohortAuditReport,
@@ -371,6 +377,7 @@ import {
   exportDataCenterInfraAuditXlsx,
   exportPrivateCreditBdcAuditXlsx,
   exportCleanEnergyAuditXlsx,
+  exportLifeSciencesCroAuditXlsx,
   exportSaasCohortAuditXlsx,
   exportSensitivityXlsx,
   exportSurgicalAuditedXlsx,
@@ -542,6 +549,7 @@ interface StudioState {
   dcReport: DcAuditReport | null;
   bdcReport: BdcAuditReport | null;
   cleanEnergyReport: CleanEnergyAuditReport | null;
+  lifeSciencesReport: LifeSciAuditReport | null;
   dealRoomReport: DealRoomDiligenceReport | null;
   activeExcelRiskKind: string | null;
   excelRiskCursor: number;
@@ -656,6 +664,7 @@ const state: StudioState = {
   dcReport: null,
   bdcReport: null,
   cleanEnergyReport: null,
+  lifeSciencesReport: null,
   dealRoomReport: null,
   activeExcelRiskKind: null,
   excelRiskCursor: 0,
@@ -2103,6 +2112,12 @@ function recomputeReportAndRender(): void {
     recomputeAndRenderCleanEnergyPanel();
   } else {
     state.cleanEnergyReport = null;
+  }
+  const lsPanel = document.getElementById("lifesci-panel");
+  if (lsPanel && !lsPanel.classList.contains("hidden")) {
+    recomputeAndRenderLifeSciPanel();
+  } else {
+    state.lifeSciencesReport = null;
   }
   const drPanel = document.getElementById("dealroom-panel");
   if (drPanel && !drPanel.classList.contains("hidden")) {
@@ -4899,6 +4914,7 @@ function wireEvents(): void {
   wireDcPanelEvents();
   wireBdcPanelEvents();
   wireCleanEnergyPanelEvents();
+  wireLifeSciPanelEvents();
   wireDealRoomPanelEvents();
   wireManualSnipDrag();
 }
@@ -4975,6 +4991,7 @@ function resetSensitivityAndRiskUi(): void {
   state.dcReport = null;
   state.bdcReport = null;
   state.cleanEnergyReport = null;
+  state.lifeSciencesReport = null;
   state.dealRoomReport = null;
   lastSensWorkbookFileName = "";
   const sensPanel = document.getElementById("sensitivity-panel");
@@ -5742,6 +5759,26 @@ function resetSensitivityAndRiskUi(): void {
   if (ceGrid) clearChildren(ceGrid);
   const ceTbody = document.getElementById("cleanenergy-checks-tbody");
   if (ceTbody) clearChildren(ceTbody);
+  document.getElementById("lifesci-panel")?.classList.add("hidden");
+  document.getElementById("open-lifesci-btn")?.setAttribute("aria-expanded", "false");
+  const lsSummary = document.getElementById("lifesci-summary");
+  if (lsSummary) lsSummary.textContent = "";
+  const lsExpBtn = document.getElementById("lifesci-export-xlsx-btn") as HTMLButtonElement | null;
+  if (lsExpBtn) lsExpBtn.disabled = true;
+  const lsCopyBtn = document.getElementById("lifesci-copy-md-btn") as HTMLButtonElement | null;
+  lsCopyGen++;
+  if (lsCopyTimer) {
+    clearTimeout(lsCopyTimer);
+    lsCopyTimer = null;
+  }
+  if (lsCopyBtn) {
+    lsCopyBtn.disabled = true;
+    lsCopyBtn.textContent = "Copy Life Sci Memo";
+  }
+  const lsGrid = document.getElementById("lifesci-summary-grid");
+  if (lsGrid) clearChildren(lsGrid);
+  const lsTbody = document.getElementById("lifesci-checks-tbody");
+  if (lsTbody) clearChildren(lsTbody);
   const autoGrid = document.getElementById("auto-summary-grid");
   if (autoGrid) clearChildren(autoGrid);
   const autoTbody = document.getElementById("auto-checks-tbody");
@@ -22810,6 +22847,302 @@ function wireCleanEnergyPanelEvents(): void {
     } catch {
       if (gen === ceCopyGen) {
         showErrorBanner("Clipboard write blocked by browser — download Clean Energy .xlsx instead.");
+      }
+    }
+  });
+}
+
+function recomputeAndRenderLifeSciPanel(): void {
+  if (!state.pdfModel && !state.xlsxModel) {
+    state.lifeSciencesReport = null;
+    return;
+  }
+  const matStr = (document.getElementById("materiality-value") as HTMLInputElement | null)?.value?.trim();
+  const matNum = matStr && matStr.length > 0 ? Number(matStr) : undefined;
+  const materiality = matNum !== undefined && Number.isFinite(matNum) && matNum >= 0 ? matNum : undefined;
+  const report = runLifeSciencesCroAudit(
+    { pdfModel: state.pdfModel ?? undefined, xlsxModel: state.xlsxModel ?? undefined },
+    { materiality },
+  );
+  state.lifeSciencesReport = report;
+  renderLifeSciPanel(report);
+}
+
+function renderLifeSciPanel(report: LifeSciAuditReport): void {
+  const summaryEl = document.getElementById("lifesci-summary");
+  const gridEl = document.getElementById("lifesci-summary-grid");
+  const tbody = document.getElementById("lifesci-checks-tbody");
+  const exportBtn = document.getElementById("lifesci-export-xlsx-btn") as HTMLButtonElement | null;
+  const copyBtn = document.getElementById("lifesci-copy-md-btn") as HTMLButtonElement | null;
+
+  const isIncomplete = report.overallStatus === "INCOMPLETE";
+  if (exportBtn) exportBtn.disabled = isIncomplete;
+  if (copyBtn) copyBtn.disabled = isIncomplete;
+
+  const m = report.metrics;
+  const mCcy = m.latestCurrency ?? report.currency;
+  const blCcy = m.latestEndBacklogCurrency ?? mCcy;
+  const ptCcy = m.latestPullThroughCurrency ?? mCcy;
+  const revCcy = m.latestTotalRevenueCurrency ?? mCcy;
+  const fcfCcy = m.latestFcfCurrency ?? mCcy;
+  if (summaryEl) {
+    const tags: string[] = [`${report.overallStatus} (${report.passCount} Pass · ${report.warningCount} Warn · ${report.failCount} Fail)`];
+    if (m.latestBookToBill !== undefined) tags.push(`B2B ${m.latestBookToBill.toFixed(2)}x`);
+    if (m.latestRecurringMixPct !== undefined) tags.push(`Rec ${(m.latestRecurringMixPct * 100).toFixed(0)}%`);
+    if (m.latestBioreactorUtilPct !== undefined) tags.push(`BioUtil ${(m.latestBioreactorUtilPct * 100).toFixed(0)}%`);
+    if (m.latestFcfConversionPct !== undefined) tags.push(`FCF ${(m.latestFcfConversionPct * 100).toFixed(0)}%`);
+    summaryEl.textContent = tags.join(" · ");
+  }
+
+  const fmtVal = (v: number | string, u: LifeSciAuditReport["checks"][number]["unit"], ccy: string): string => {
+    if (typeof v !== "number") return String(v);
+    if (u === "PERCENT") return `${(v * 100).toFixed(2)}%`;
+    if (u === "MULTIPLE") return `${v.toFixed(2)}x`;
+    if (u === "UNITS") return v.toLocaleString("en-US", { maximumFractionDigits: 0 });
+    if (u === "KL") return formatLifeSciKl(v);
+    if (u === "PER_UNIT") return formatLifeSciPerUnit(v, ccy);
+    return formatLifeSciMoney(v, ccy);
+  };
+
+  if (gridEl) {
+    clearChildren(gridEl);
+    interface Card {
+      name: string;
+      status: "PASS" | "BREACH" | "AMBIGUOUS_ROUNDING";
+      badge: string;
+      lines: string[];
+    }
+    const cards: Card[] = [];
+
+    const isBlErr = (k: string) => /^LS_ERR_(?:BEG_BACKLOG|NET_NEW_AWARDS|BACKLOG_REV_RECOG|BACKLOG_FX_ADJ|END_BACKLOG|BOOK_TO_BILL|BACKLOG_CONV_PCT|CANCELLATION_RATE_PCT)$/.test(k);
+    const isToolErr = (k: string) => /^LS_ERR_(?:INSTALL_BASE_UNITS|PULL_THROUGH_PER_INST|INSTRUMENTS_REV|CONSUMABLES_REV|SERVICES_REV|TOTAL_REVENUE|RECURRING_MIX_PCT|BIOREACTOR_UTIL_KL|BIOREACTOR_CAP_KL|BIOREACTOR_UTIL_PCT)$/.test(k);
+    const isBlCcy = (c: LifeSciAuditReport["checks"][number]) =>
+      c.accountKey === "LS_CURRENCY_MISMATCH" && /\b(?:Backlog|Book-to-Bill)\b/i.test(c.label);
+    const isToolCcy = (c: LifeSciAuditReport["checks"][number]) =>
+      c.accountKey === "LS_CURRENCY_MISMATCH" && /\b(?:Pull-Through|Revenue Mix|Recurring)\b/i.test(c.label);
+
+    const blChecks = report.checks.filter(
+      (c) =>
+        [
+          "LS_BACKLOG_ROLLFORWARD_PROOF",
+          "LS_BACKLOG_CARRYFORWARD_PROOF",
+          "LS_BOOK_TO_BILL_PROOF",
+          "LS_BACKLOG_CONV_PROOF",
+          "LS_WATCH_WEAK_BOOK_TO_BILL",
+          "LS_WATCH_ELEVATED_CANCELLATION",
+          "LS_BEG_BL_DOMAIN_ERR",
+          "LS_END_BL_DOMAIN_ERR",
+          "LS_BTB_DOMAIN_ERR",
+          "LS_CANCEL_DOMAIN_ERR",
+        ].includes(c.accountKey) ||
+        isBlErr(c.accountKey) ||
+        isBlCcy(c),
+    );
+    if (blChecks.length > 0 || m.latestEndBacklog !== undefined || m.latestBookToBill !== undefined || m.latestCancellationRatePct !== undefined) {
+      const hasFail = blChecks.some((c) => c.status === "FAIL");
+      const hasWarn = !hasFail && blChecks.some((c) => c.status === "WARNING");
+      cards.push({
+        name: "CRO / CDMO Backlog & Book-to-Bill",
+        status: hasFail ? "BREACH" : hasWarn ? "AMBIGUOUS_ROUNDING" : "PASS",
+        badge: hasFail ? "BREAK" : hasWarn ? "REVIEW" : "TIED",
+        lines: [
+          `Backlog / B2B: ${m.latestEndBacklog !== undefined ? formatLifeSciMoney(m.latestEndBacklog, blCcy) : "—"} / ${m.latestBookToBill !== undefined ? `${m.latestBookToBill.toFixed(2)}x` : "—"}`,
+          `Conv / Cancel: ${m.latestBacklogConvPct !== undefined ? `${(m.latestBacklogConvPct * 100).toFixed(1)}%` : "—"} / ${m.latestCancellationRatePct !== undefined ? `${(m.latestCancellationRatePct * 100).toFixed(1)}%` : "—"}`,
+        ],
+      });
+    }
+
+    const toolChecks = report.checks.filter(
+      (c) =>
+        [
+          "LS_PULL_THROUGH_PROOF",
+          "LS_REVENUE_MIX_PROOF",
+          "LS_RECURRING_MIX_PROOF",
+          "LS_BIOREACTOR_UTIL_PROOF",
+          "LS_WATCH_LOW_RECURRING_MIX",
+          "LS_WATCH_LOW_BIOREACTOR_UTIL",
+          "LS_INST_BASE_DOMAIN_ERR",
+          "LS_PULL_THRU_DOMAIN_ERR",
+          "LS_REV_DOMAIN_ERR",
+          "LS_BIO_CAP_DOMAIN_ERR",
+          "LS_BIO_UTIL_KL_DOMAIN_ERR",
+          "LS_BIO_UTIL_EXCEEDS_CAP_ERR",
+          "LS_BIO_UTIL_PCT_DOMAIN_ERR",
+        ].includes(c.accountKey) ||
+        isToolErr(c.accountKey) ||
+        isToolCcy(c),
+    );
+    if (toolChecks.length > 0 || m.latestTotalRevenue !== undefined || m.latestBioreactorUtilPct !== undefined || m.latestInstalledBaseUnits !== undefined || m.latestPullThroughPerInst !== undefined) {
+      const hasFail = toolChecks.some((c) => c.status === "FAIL");
+      const hasWarn = !hasFail && toolChecks.some((c) => c.status === "WARNING");
+      cards.push({
+        name: "Pull-Through, Recurring Mix & Bioreactors",
+        status: hasFail ? "BREACH" : hasWarn ? "AMBIGUOUS_ROUNDING" : "PASS",
+        badge: hasFail ? "BREAK" : hasWarn ? "REVIEW" : "TIED",
+        lines: [
+          `Revenue / Rec Mix: ${m.latestTotalRevenue !== undefined ? formatLifeSciMoney(m.latestTotalRevenue, revCcy) : "—"} / ${m.latestRecurringMixPct !== undefined ? `${(m.latestRecurringMixPct * 100).toFixed(1)}%` : "—"}`,
+          `Inst / Pull-Thru / BioUtil: ${m.latestInstalledBaseUnits !== undefined ? m.latestInstalledBaseUnits.toLocaleString("en-US") : "—"} / ${m.latestPullThroughPerInst !== undefined ? formatLifeSciPerUnit(m.latestPullThroughPerInst, ptCcy) : "—"} / ${m.latestBioreactorUtilPct !== undefined ? `${(m.latestBioreactorUtilPct * 100).toFixed(1)}%` : "—"}`,
+        ],
+      });
+    }
+
+    const profChecks = report.checks.filter(
+      (c) =>
+        [
+          "LS_GROSS_PROFIT_PROOF",
+          "LS_GROSS_MARGIN_PROOF",
+          "LS_RD_INTENSITY_PROOF",
+          "LS_EBITDA_BRIDGE_PROOF",
+          "LS_EBITDA_MARGIN_PROOF",
+          "LS_FCF_BRIDGE_PROOF",
+          "LS_FCF_CONVERSION_PROOF",
+          "LS_WATCH_WEAK_FCF_CONVERSION",
+          "LS_GM_DOMAIN_ERR",
+          "LS_RD_INT_DOMAIN_ERR",
+        ].includes(c.accountKey) ||
+        (c.accountKey === "LS_CURRENCY_MISMATCH" && !isBlCcy(c) && !isToolCcy(c)) ||
+        (c.accountKey.startsWith("LS_ERR_") && !isBlErr(c.accountKey) && !isToolErr(c.accountKey)),
+    );
+    if (profChecks.length > 0 || m.latestAdjEbitdaMarginPct !== undefined || m.latestFcf !== undefined || m.latestGrossMarginPct !== undefined || m.latestRdIntensityPct !== undefined) {
+      const hasFail = profChecks.some((c) => c.status === "FAIL");
+      const hasWarn = !hasFail && profChecks.some((c) => c.status === "WARNING");
+      cards.push({
+        name: "Margins, R&D Intensity & FCF Conversion",
+        status: hasFail ? "BREACH" : hasWarn ? "AMBIGUOUS_ROUNDING" : "PASS",
+        badge: hasFail ? "BREAK" : hasWarn ? "REVIEW" : "TIED",
+        lines: [
+          `GM / R&D / EBITDA: ${m.latestGrossMarginPct !== undefined ? `${(m.latestGrossMarginPct * 100).toFixed(1)}%` : "—"} / ${m.latestRdIntensityPct !== undefined ? `${(m.latestRdIntensityPct * 100).toFixed(1)}%` : "—"} / ${m.latestAdjEbitdaMarginPct !== undefined ? `${(m.latestAdjEbitdaMarginPct * 100).toFixed(1)}%` : "—"}`,
+          `FCF / Conversion: ${m.latestFcf !== undefined ? formatLifeSciMoney(m.latestFcf, fcfCcy) : "—"} / ${m.latestFcfConversionPct !== undefined ? `${(m.latestFcfConversionPct * 100).toFixed(1)}%` : "—"}`,
+        ],
+      });
+    }
+
+    if (cards.length === 0) {
+      const emptyCard = el("div", "covenant-card");
+      emptyCard.appendChild(el("div", "covenant-title", "No Life Sciences Tools / CRO / CDMO Schedule Detected"));
+      emptyCard.appendChild(
+        el(
+          "div",
+          "covenant-detail",
+          "Upload a Life Sciences, CRO, CDMO or Diagnostics workbook with Contract Backlog, Net New Awards, Book-to-Bill, Installed Instrument Base, Consumables Pull-Through, Bioreactor kL or FCF Conversion rows.",
+        ),
+      );
+      gridEl.appendChild(emptyCard);
+    } else {
+      for (const card of cards) {
+        const div = el("div", `covenant-card covenant-${card.status}`);
+        const head = el("div", "covenant-head");
+        head.appendChild(el("span", "covenant-title", card.name));
+        head.appendChild(el("span", `covenant-badge covenant-badge-${card.status}`, card.badge));
+        div.appendChild(head);
+        for (const line of card.lines) div.appendChild(el("div", "covenant-detail mono-sm", line));
+        gridEl.appendChild(div);
+      }
+    }
+  }
+
+  if (tbody) {
+    clearChildren(tbody);
+    for (const c of report.checks) {
+      const tr = document.createElement("tr");
+      tr.appendChild(el("td", "mono-sm", c.id));
+      const chkTd = document.createElement("td");
+      chkTd.appendChild(el("div", "finding-title", c.label));
+      chkTd.appendChild(el("div", "finding-sub", c.detail));
+      tr.appendChild(chkTd);
+      tr.appendChild(el("td", "mono-sm", fmtVal(c.expected, c.unit, c.currency)));
+      tr.appendChild(el("td", "mono-sm", fmtVal(c.actual, c.unit, c.currency)));
+      const refTd = el("td", "mono-sm");
+      if (c.refs.length === 0) {
+        refTd.textContent = "—";
+      } else {
+        for (const r of c.refs) {
+          const btn = el("button", "cell-jump-btn mono-sm", `${r.sheet}!${r.address}`);
+          btn.type = "button";
+          btn.addEventListener("click", () => {
+            jumpToWorkbookCell(r.sheet, r.address);
+          });
+          refTd.appendChild(btn);
+        }
+      }
+      tr.appendChild(refTd);
+      const pillTd = document.createElement("td");
+      const sevCls =
+        c.status === "FAIL" ? "sev-pill sev-pill-RED" : c.status === "WARNING" ? "sev-pill sev-pill-AMBER" : "sev-pill sev-pill-GREEN";
+      pillTd.appendChild(el("span", sevCls, c.status));
+      tr.appendChild(pillTd);
+      tbody.appendChild(tr);
+    }
+  }
+}
+
+let lsCopyTimer: ReturnType<typeof setTimeout> | null = null;
+let lsCopyGen = 0;
+
+function wireLifeSciPanelEvents(): void {
+  const openBtn = document.getElementById("open-lifesci-btn");
+  const closeBtn = document.getElementById("close-lifesci-btn");
+  const panel = document.getElementById("lifesci-panel");
+  const exportXlsxBtn = document.getElementById("lifesci-export-xlsx-btn");
+  const copyMdBtn = document.getElementById("lifesci-copy-md-btn");
+
+  const closeLsPanel = () => {
+    lsCopyGen++;
+    panel?.classList.add("hidden");
+    openBtn?.setAttribute("aria-expanded", "false");
+    if (lsCopyTimer) {
+      clearTimeout(lsCopyTimer);
+      lsCopyTimer = null;
+      if (copyMdBtn) copyMdBtn.textContent = "Copy Life Sci Memo";
+    }
+  };
+  openBtn?.addEventListener("click", () => {
+    if (!panel || (!state.pdfModel && !state.xlsxModel)) return;
+    if (!panel.classList.contains("hidden")) {
+      closeLsPanel();
+      return;
+    }
+    panel.classList.remove("hidden");
+    openBtn.setAttribute("aria-expanded", "true");
+    recomputeAndRenderLifeSciPanel();
+    panel.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  });
+  closeBtn?.addEventListener("click", closeLsPanel);
+  exportXlsxBtn?.addEventListener("click", () => {
+    if (!state.lifeSciencesReport) recomputeAndRenderLifeSciPanel();
+    if (!state.lifeSciencesReport || state.lifeSciencesReport.overallStatus === "INCOMPLETE") return;
+    try {
+      const bytes = exportLifeSciencesCroAuditXlsx(state.lifeSciencesReport, state.engagement);
+      const base = state.lifeSciencesReport.sourceName.replace(/[^A-Za-z0-9._-]+/g, "_").slice(0, 48);
+      triggerDownload(
+        bytes,
+        `Crossfoot_LifeSci_${base}.xlsx`,
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      );
+    } catch (err) {
+      showErrorBanner(`Life Sci .xlsx export failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  });
+  copyMdBtn?.addEventListener("click", async () => {
+    if (!state.lifeSciencesReport) recomputeAndRenderLifeSciPanel();
+    if (!state.lifeSciencesReport || state.lifeSciencesReport.overallStatus === "INCOMPLETE") return;
+    const gen = ++lsCopyGen;
+    const md = buildLifeSciencesCroAuditMemoMarkdown(state.lifeSciencesReport, state.engagement)
+      .replace(/\r\n?/g, "\n")
+      .replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, "?");
+    try {
+      await navigator.clipboard.writeText(md);
+      if (gen !== lsCopyGen || panel?.classList.contains("hidden")) return;
+      copyMdBtn.textContent = "Copied Memo ✓";
+      if (lsCopyTimer) clearTimeout(lsCopyTimer);
+      lsCopyTimer = setTimeout(() => {
+        if (gen !== lsCopyGen) return;
+        copyMdBtn.textContent = "Copy Life Sci Memo";
+        lsCopyTimer = null;
+      }, 2000);
+    } catch {
+      if (gen === lsCopyGen) {
+        showErrorBanner("Clipboard write blocked by browser — download Life Sci .xlsx instead.");
       }
     }
   });

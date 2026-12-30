@@ -62,7 +62,7 @@ describe("Crossfoot v6.1.0 — ASC 946 / IFRS 10 PE & VC Fund NAV Waterfall, Car
     const fundPillar = dr.pillars.find((p) => p.id === "FUND_NAV_ASC946")!;
     expect(fundPillar.status).toBe("PASS");
     expect(fundPillar.score).toBe(100);
-    expect(fundPillar.weight).toBe(2);
+    expect(fundPillar.weight).toBe(1);
     expect(fundPillar.headline).toContain("TVPI 1.91x");
     expect(dr.fundNavAudit?.overallStatus).toBe("PASS");
     expect(dr.fundNavAudit?.failCount).toBe(0);

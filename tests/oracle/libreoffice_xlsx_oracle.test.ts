@@ -1182,6 +1182,17 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
             ["DSUM_V90_CE", { formula: '=DSUM(Data!A1:D5,"Weight",Data!I1:J2)' }],
             ["DAVERAGE_V90_CE", { formula: '=DAVERAGE(Data!A1:D5,"Weight",Data!I1:J2)' }],
             ["DCOUNT_V90_CE", { formula: '=DCOUNT(Data!A1:D5,"Weight",Data!K1:L2)' }],
+            // v9.1.0 (1,040 CANONICAL FNS!! 1,030 -> 1,040/1,040 STRICTLY UNIQUE LIVE CALC ROWS!!): +10 Non-Duplicate Live LibreOffice Calc parity checks backing v9.1.0 LEGACY.* Database D* & AVERAGEA handlers!
+            ["DCOUNTA_V91_LS", { formula: '=DCOUNTA(Data!A1:D5,"Region",Data!I1:J2)' }],
+            ["DMAX_V91_LS", { formula: '=DMAX(Data!A1:D5,"Weight",Data!I1:J2)' }],
+            ["DMIN_V91_LS", { formula: '=DMIN(Data!A1:D5,"Weight",Data!I1:J2)' }],
+            ["DGET_V91_LS", { formula: '=DGET(Data!A1:D5,"Weight",Data!K1:L2)' }],
+            ["DPRODUCT_V91_LS", { formula: '=DPRODUCT(Data!A1:D5,"Amount",Data!I1:J2)' }],
+            ["DSTDEV_V91_LS", { formula: '=DSTDEV(Data!A1:D5,"Weight",Data!I1:J2)' }],
+            ["DSTDEVP_V91_LS", { formula: '=DSTDEVP(Data!A1:D5,"Weight",Data!I1:J2)' }],
+            ["DVAR_V91_LS", { formula: '=DVAR(Data!A1:D5,"Weight",Data!I1:J2)' }],
+            ["DVARP_V91_LS", { formula: '=DVARP(Data!A1:D5,"Weight",Data!I1:J2)' }],
+            ["AVERAGEA_V91_LS", { formula: "=AVERAGEA(Data!A2:A3,Data!D2:D3)" }],
           ],
         },
       ]);
@@ -2322,6 +2333,17 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
         1029: 3, // DSUM(Data!A1:D5,"Weight",Data!I1:J2) -> 2+1
         1030: 1.5, // DAVERAGE(Data!A1:D5,"Weight",Data!I1:J2) -> 1.5
         1031: 1, // DCOUNT(Data!A1:D5,"Weight",Data!K1:L2) -> 1
+        // v9.1.0 (1,040 CANONICAL FNS!! 1,030 -> 1,040/1,040 STRICTLY UNIQUE LIVE CALC ROWS!!)
+        1032: 2, // DCOUNTA(Data!A1:D5,"Region",Data!I1:J2)
+        1033: 2, // DMAX(Data!A1:D5,"Weight",Data!I1:J2)
+        1034: 1, // DMIN(Data!A1:D5,"Weight",Data!I1:J2)
+        1035: 2, // DGET(Data!A1:D5,"Weight",Data!K1:L2)
+        1036: 1140000, // DPRODUCT(Data!A1:D5,"Amount",Data!I1:J2) -> 1200 * 950
+        1037: Math.SQRT1_2, // DSTDEV(Data!A1:D5,"Weight",Data!I1:J2)
+        1038: 0.5, // DSTDEVP(Data!A1:D5,"Weight",Data!I1:J2)
+        1039: 0.5, // DVAR(Data!A1:D5,"Weight",Data!I1:J2)
+        1040: 0.25, // DVARP(Data!A1:D5,"Weight",Data!I1:J2)
+        1041: 1.25, // AVERAGEA(Data!A2:A3,Data!D2:D3) -> (0+0+2+3)/4
       };
 
       const parsedLocal = await parseXlsxBytes(rawBytes, "local.xlsx");
@@ -2377,7 +2399,7 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
         expect(existsSync(loOutPath)).toBe(true);
         const parsedLo = await parseXlsxBytes(new Uint8Array(readFileSync(loOutPath)), "lo_recalc.xlsx");
         const modelSheet = parsedLo.sheets.find((s) => s.name === "Model")!;
-        // Verify EVERY SINGLE ONE of the 1030 oracle rows (B2..B1031) against REAL LibreOffice Calc!!
+        // Verify EVERY SINGLE ONE of the 1040 oracle rows (B2..B1041) against REAL LibreOffice Calc!!
         for (const rowStr of Object.keys(expectedByRow)) {
           const r = Number(rowStr);
           const cell = modelSheet.cells.get(`B${r}`)!;

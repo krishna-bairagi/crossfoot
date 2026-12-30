@@ -49,6 +49,9 @@ import {
   formatCleanEnergyPrice,
   formatCleanEnergyMw,
   formatCleanEnergyMwh,
+  formatLifeSciMoney,
+  formatLifeSciPerUnit,
+  formatLifeSciKl,
   type BinderAuditReport,
   type CovenantComplianceReport,
   type CrossfootReport,
@@ -112,6 +115,7 @@ import {
   type DcAuditReport,
   type BdcAuditReport,
   type CleanEnergyAuditReport,
+  type LifeSciAuditReport,
   type SaasCohortAuditReport,
   type EngagementMetadata,
   type ForensicAuditReport,
@@ -10151,5 +10155,159 @@ export function exportCleanEnergyAuditXlsx(
   return buildCleanXlsxBytes([
     { name: "_Crossfoot_CE_Audit", rows: auditRows },
     { name: "_Crossfoot_CE_Sched", rows: schedRows },
+  ]);
+}
+
+/**
+ * v9.1.0 (1,040 CANONICAL FUNCTIONS!): Export Institutional Life Sciences Tools, CROs, CDMOs & Molecular Diagnostics Audit Workbook!
+ * Two-tab binary .xlsx with live `=COUNTIF` audit summary + 35-column institutional schedule + formula-injection neutralization.
+ */
+export function exportLifeSciencesCroAuditXlsx(
+  report: LifeSciAuditReport,
+  engagement?: EngagementMetadata,
+): Uint8Array {
+  const clip = (s: string) => s.replace(/[\x00-\x08\x0b-\x0c\x0e-\x1f\x7f-\x9f]/g, " ").slice(0, 32000);
+  const safeText = (s: string) => {
+    const c = clip(s);
+    return /^[=+\-@\t\r\n]/.test(c) || /^[=+\-@]/.test(c.trimStart()) ? `'${c}` : c;
+  };
+  const fmtVal = (v: number | string, u: LifeSciAuditReport["checks"][number]["unit"], ccy: string): string => {
+    if (typeof v === "string") return safeText(v);
+    if (u === "PERCENT") return `${(v * 100).toFixed(2)}%`;
+    if (u === "MULTIPLE") return `${v.toFixed(2)}x`;
+    if (u === "UNITS") return v.toLocaleString("en-US", { maximumFractionDigits: 0 });
+    if (u === "KL") return formatLifeSciKl(v);
+    if (u === "PER_UNIT") return formatLifeSciPerUnit(v, ccy);
+    return formatLifeSciMoney(v, ccy);
+  };
+
+  const checkRows: SimpleSheetInput["rows"] = report.checks.map((c) => [
+    c.id,
+    c.accountKey,
+    safeText(c.period ?? "—"),
+    safeText(c.label),
+    safeText(fmtVal(c.expected, c.unit, c.currency)),
+    safeText(fmtVal(c.actual, c.unit, c.currency)),
+    c.status,
+    safeText(c.refs.map((r) => `${r.sheet}!${r.address}`).join(", ") || "—"),
+    safeText(c.detail),
+  ]);
+
+  const metaRows: SimpleSheetInput["rows"] = [
+    ["Crossfoot Life Sciences Tools, CRO, CDMO & Diagnostics Audit Report", `v${CROSSFOOT_VERSION}`],
+    ["Issuer / Client", safeText(engagement?.clientName ?? report.sourceName)],
+    ...(engagement?.engagementPeriod ? [["Engagement Period", safeText(engagement.engagementPeriod)]] : []),
+    ...(engagement?.preparedBy ? [["Prepared By", safeText(engagement.preparedBy)]] : []),
+    ...(engagement?.reviewer ? [["Reviewer", safeText(engagement.reviewer)]] : []),
+    ["Standard", report.metrics.standardLabel],
+    ["Overall Status", report.overallStatus],
+    ["Currency", safeText(report.currency)],
+  ];
+  const firstCheckRow = metaRows.length + 6;
+  const lastCheckRow = Math.max(firstCheckRow, firstCheckRow + checkRows.length - 1);
+
+  const auditRows: SimpleSheetInput["rows"] = [
+    ...metaRows,
+    ["Pass Checks", { formula: `=COUNTIF(G${firstCheckRow}:G${lastCheckRow},"PASS")`, value: report.passCount }],
+    ["Warning Checks", { formula: `=COUNTIF(G${firstCheckRow}:G${lastCheckRow},"WARNING")`, value: report.warningCount }],
+    ["Fail Checks", { formula: `=COUNTIF(G${firstCheckRow}:G${lastCheckRow},"FAIL")`, value: report.failCount }],
+    [],
+    ["ID", "AccountKey", "Period", "Check", "Expected", "Actual", "Status", "Cells", "Detail"],
+    ...checkRows,
+    ...(report.warnings.length > 0 ? [[], ["Warnings"], ...report.warnings.map((w) => [safeText(w)])] : []),
+  ];
+
+  const numCell = (v: number | undefined, ccy: string): SimpleCellInput | string =>
+    v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: ccy === "JPY" || ccy === "KRW" ? 8 : 5 } : "—";
+  const neutralDecCell = (v: number | undefined): SimpleCellInput | string =>
+    v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: 5 } : "—";
+  const intCell = (v: number | undefined): SimpleCellInput | string =>
+    v !== undefined && Number.isFinite(v) ? { value: Math.round(v), styleIdx: 8 } : "—";
+  const pctCell = (v: number | undefined): SimpleCellInput | string =>
+    v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: 4 } : "—";
+
+  const schedRows: SimpleSheetInput["rows"] = [
+    ["Crossfoot Life Sciences Tools, CRO, CDMO & Diagnostics Schedule", `v${CROSSFOOT_VERSION}`],
+    ["Source", safeText(report.sourceName)],
+    [],
+    [
+      "Sheet",
+      "Period",
+      "Currency",
+      "Months",
+      "Beg Backlog",
+      "Net Awards",
+      "Backlog Burn",
+      "Backlog FX/Adj",
+      "End Backlog",
+      "Book-to-Bill",
+      "Backlog Conv %",
+      "Cancel Rate %",
+      "Inst Base",
+      "Pull-Thru/Inst",
+      "Instruments Rev",
+      "Consumables Rev",
+      "Services Rev",
+      "Total Rev",
+      "Recurring Mix %",
+      "Bio Util (kL)",
+      "Bio Cap (kL)",
+      "Bio Util %",
+      "COGS",
+      "Gross Profit",
+      "Gross Margin %",
+      "R&D Exp",
+      "R&D Int %",
+      "SG&A Exp",
+      "D&A Exp",
+      "Adj EBITDA",
+      "EBITDA Mgn %",
+      "OCF",
+      "CapEx",
+      "FCF",
+      "FCF Conv %",
+    ],
+    ...report.schedule.map((s) => [
+      safeText(s.sheet),
+      safeText(s.period),
+      safeText(s.currency),
+      intCell(s.monthsInPeriod),
+      numCell(s.begBacklog, s.begBacklogCcy ?? s.currency),
+      numCell(s.netNewAwards, s.netNewAwardsCcy ?? s.currency),
+      numCell(s.backlogRevRecog, s.backlogRevRecogCcy ?? s.currency),
+      numCell(s.backlogFxAdj, s.backlogFxAdjCcy ?? s.currency),
+      numCell(s.endBacklog, s.endBacklogCcy ?? s.currency),
+      neutralDecCell(s.bookToBill),
+      pctCell(s.backlogConvPct),
+      pctCell(s.cancellationRatePct),
+      intCell(s.installedBaseUnits),
+      numCell(s.pullThroughPerInst, s.pullThroughCcy ?? s.currency),
+      numCell(s.instrumentsRev, s.instrumentsRevCcy ?? s.currency),
+      numCell(s.consumablesRev, s.consumablesRevCcy ?? s.currency),
+      numCell(s.servicesRev, s.servicesRevCcy ?? s.currency),
+      numCell(s.totalRevenue, s.totalRevenueCcy ?? s.currency),
+      pctCell(s.recurringMixPct),
+      neutralDecCell(s.bioreactorUtilKl),
+      neutralDecCell(s.bioreactorCapKl),
+      pctCell(s.bioreactorUtilPct),
+      numCell(s.cogs, s.cogsCcy ?? s.currency),
+      numCell(s.grossProfit, s.grossProfitCcy ?? s.currency),
+      pctCell(s.grossMarginPct),
+      numCell(s.rdExpense, s.rdExpenseCcy ?? s.currency),
+      pctCell(s.rdIntensityPct),
+      numCell(s.sgaExpense, s.sgaExpenseCcy ?? s.currency),
+      numCell(s.daExpense, s.daExpenseCcy ?? s.currency),
+      numCell(s.adjEbitda, s.adjEbitdaCcy ?? s.currency),
+      pctCell(s.adjEbitdaMarginPct),
+      numCell(s.ocf, s.ocfCcy ?? s.currency),
+      numCell(s.capex, s.capexCcy ?? s.currency),
+      numCell(s.fcf, s.fcfCcy ?? s.currency),
+      pctCell(s.fcfConversionPct),
+    ]),
+  ];
+
+  return buildCleanXlsxBytes([
+    { name: "_Crossfoot_LS_Audit", rows: auditRows },
+    { name: "_Crossfoot_LS_Sched", rows: schedRows },
   ]);
 }
