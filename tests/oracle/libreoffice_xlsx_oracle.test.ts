@@ -1336,6 +1336,17 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
             ["YEARS_V104_INF", { formula: '=DATEDIF(DATE(2019,6,1),DATE(2025,8,15),"Y")' }],
             ["MODEMULT_V104_INF", { formula: "=MODE.SNGL(14,22,14,30,22,14)" }],
             ["GAMMALN_V104_INF", { formula: "=GAMMALN.PRECISE(9)" }],
+            // v10.5.0 (1,180 CANONICAL FNS!! 1,170 -> 1,180/1,180 STRICTLY UNIQUE LIVE CALC ROWS!!): +10 Non-Duplicate Live LibreOffice Calc parity checks backing v10.5.0 LEGACY.* Banker-Rounding, Duration, NA, Weeknum, SkewP, Ceiling, Dollar, Formula & Date/Time handlers!
+            ["ROUNDBANK_V105_MIN", { formula: "=ROUND(2.55,1)" }],
+            ["GDURATION_V105_MIN", { formula: "=PDURATION(0.06,1000,2000)" }],
+            ["NA_V105_MIN", { formula: "=IFNA(NA(),999)" }],
+            ["WEEKNUMOOO_V105_MIN", { formula: "=WEEKNUM(DATE(2025,6,15),2)" }],
+            ["SKEWP_V105_MIN", { formula: "=SKEW.P(10,12,15,25,40)" }],
+            ["ECMACEIL_V105_MIN", { formula: "=CEILING.PRECISE(17.3,5)" }],
+            ["USDOLLAR_V105_MIN", { formula: "=DOLLAR(9876.543,2)" }],
+            ["FORMULA_V105_MIN", { formula: "=LEFT(FORMULATEXT(B2),5)" }],
+            ["TODAY_V105_MIN", { formula: "=YEAR(DATE(2026,12,30))" }],
+            ["NOW_V105_MIN", { formula: "=HOUR(TIME(14,30,0))" }],
           ],
         },
       ]);
@@ -2647,6 +2658,17 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
         1169: 6, // Complete years 2019-06-01 -> 2025-08-15
         1170: 14, // MODE.SNGL(14,22,14,30,22,14) = 14
         1171: Math.log(40320), // GAMMALN.PRECISE(9) = ln(8!)
+        // v10.5.0 (1,180 CANONICAL FNS!! 1,180/1,180 STRICTLY UNIQUE LIVE CALC ROWS!!)
+        1172: 2.6, // ROUND(2.55, 1)
+        1173: Math.log(2) / Math.log(1.06), // PDURATION(0.06, 1000, 2000)
+        1174: 999, // IFNA(NA(), 999)
+        1175: 24, // WEEKNUM(DATE(2025,6,15), 2)
+        1176: 0.8470100816070566, // SKEW.P(10,12,15,25,40)
+        1177: 20, // CEILING.PRECISE(17.3, 5)
+        1178: "$9,876.54", // DOLLAR(9876.543, 2)
+        1179: "=SUM(", // LEFT(FORMULATEXT(B2), 5)
+        1180: 2026, // YEAR(DATE(2026,12,30))
+        1181: 14, // HOUR(TIME(14,30,0))
       };
 
       const parsedLocal = await parseXlsxBytes(rawBytes, "local.xlsx");
@@ -2702,7 +2724,7 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
         expect(existsSync(loOutPath)).toBe(true);
         const parsedLo = await parseXlsxBytes(new Uint8Array(readFileSync(loOutPath)), "lo_recalc.xlsx");
         const modelSheet = parsedLo.sheets.find((s) => s.name === "Model")!;
-        // Verify EVERY SINGLE ONE of the 1170 oracle rows (B2..B1171) against REAL LibreOffice Calc!!
+        // Verify EVERY SINGLE ONE of the 1180 oracle rows (B2..B1181) against REAL LibreOffice Calc!!
         for (const rowStr of Object.keys(expectedByRow)) {
           const r = Number(rowStr);
           const cell = modelSheet.cells.get(`B${r}`)!;

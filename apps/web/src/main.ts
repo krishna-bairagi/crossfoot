@@ -128,6 +128,7 @@ import {
   buildEpcConstructionAggregatesAuditMemoMarkdown,
   buildInsuranceBrokersMgaAuditMemoMarkdown,
   buildTransportInfraConcessionsAuditMemoMarkdown,
+  buildMiningMetalsRoyaltiesAuditMemoMarkdown,
   formatBdcMoney,
   formatBdcPerShare,
   formatCleanEnergyMoney,
@@ -159,6 +160,8 @@ import {
   formatEpcTons,
   formatBrokerMoney,
   formatInfraMoney,
+  formatMiningMoney,
+  formatMiningCurrencySymbol,
   formatChemUnitMoney,
   buildSaasAuditMemoMarkdown,
   buildSignOffLedgerCsv,
@@ -262,6 +265,7 @@ import {
   runEpcConstructionAggregatesAudit,
   runInsuranceBrokersMgaAudit,
   runTransportInfraConcessionsAudit,
+  runMiningMetalsRoyaltiesAudit,
   runSaasCohortAudit,
   runThreeStatementModelAudit,
   runValuationAudit,
@@ -356,6 +360,7 @@ import {
   type EpcAuditReport,
   type BrokerAuditReport,
   type InfraAuditReport,
+  type MiningAuditReport,
   type ReviewerSignOff,
   type RoundingMode,
   type SaasCohortAuditReport,
@@ -452,6 +457,7 @@ import {
   exportEpcConstructionAggregatesAuditXlsx,
   exportInsuranceBrokersMgaAuditXlsx,
   exportTransportInfraConcessionsAuditXlsx,
+  exportMiningMetalsRoyaltiesAuditXlsx,
   exportSaasCohortAuditXlsx,
   exportSensitivityXlsx,
   exportSurgicalAuditedXlsx,
@@ -637,6 +643,7 @@ interface StudioState {
   epcReport: EpcAuditReport | null;
   brokerReport: BrokerAuditReport | null;
   infraReport: InfraAuditReport | null;
+  miningReport: MiningAuditReport | null;
   dealRoomReport: DealRoomDiligenceReport | null;
   activeExcelRiskKind: string | null;
   excelRiskCursor: number;
@@ -765,6 +772,7 @@ const state: StudioState = {
   epcReport: null,
   brokerReport: null,
   infraReport: null,
+  miningReport: null,
   dealRoomReport: null,
   activeExcelRiskKind: null,
   excelRiskCursor: 0,
@@ -2296,6 +2304,12 @@ function recomputeReportAndRender(): void {
     recomputeAndRenderInfraPanel();
   } else {
     state.infraReport = null;
+  }
+  const miningPanel = document.getElementById("mining-panel");
+  if (miningPanel && !miningPanel.classList.contains("hidden")) {
+    recomputeAndRenderMiningPanel();
+  } else {
+    state.miningReport = null;
   }
   const drPanel = document.getElementById("dealroom-panel");
   if (drPanel && !drPanel.classList.contains("hidden")) {
@@ -5106,6 +5120,7 @@ function wireEvents(): void {
   wireEpcPanelEvents();
   wireBrokerPanelEvents();
   wireInfraPanelEvents();
+  wireMiningPanelEvents();
   wireDealRoomPanelEvents();
   wireManualSnipDrag();
 }
@@ -5196,6 +5211,7 @@ function resetSensitivityAndRiskUi(): void {
   state.epcReport = null;
   state.brokerReport = null;
   state.infraReport = null;
+  state.miningReport = null;
   state.dealRoomReport = null;
   lastSensWorkbookFileName = "";
   const sensPanel = document.getElementById("sensitivity-panel");
@@ -6244,6 +6260,26 @@ function resetSensitivityAndRiskUi(): void {
   if (infraGrid) clearChildren(infraGrid);
   const infraTbody = document.getElementById("infra-checks-tbody");
   if (infraTbody) clearChildren(infraTbody);
+  document.getElementById("mining-panel")?.classList.add("hidden");
+  document.getElementById("open-mining-btn")?.setAttribute("aria-expanded", "false");
+  const minSummary = document.getElementById("mining-summary");
+  if (minSummary) minSummary.textContent = "";
+  const minExpBtn = document.getElementById("mining-export-xlsx-btn") as HTMLButtonElement | null;
+  if (minExpBtn) minExpBtn.disabled = true;
+  const minCopyBtn = document.getElementById("mining-copy-md-btn") as HTMLButtonElement | null;
+  miningCopyGen++;
+  if (miningCopyTimer) {
+    clearTimeout(miningCopyTimer);
+    miningCopyTimer = null;
+  }
+  if (minCopyBtn) {
+    minCopyBtn.disabled = true;
+    minCopyBtn.textContent = "Copy Mining Memo";
+  }
+  const minGrid = document.getElementById("mining-summary-grid");
+  if (minGrid) clearChildren(minGrid);
+  const minTbody = document.getElementById("mining-checks-tbody");
+  if (minTbody) clearChildren(minTbody);
   const autoGrid = document.getElementById("auto-summary-grid");
   if (autoGrid) clearChildren(autoGrid);
   const autoTbody = document.getElementById("auto-checks-tbody");
@@ -8089,39 +8125,44 @@ function recomputeAndRenderDealRoomPanel(): void {
               ? "sev-pill sev-pill-GREEN"
               : "sev-pill";
       const card = el("div", cardCls);
-      if (p.id === "INFO_SERVICES_RATINGS" || p.id === "EXCHANGES_MARKET_INFRA" || p.id === "MEDTECH_DEVICES_DIAG" || p.id === "EPC_CONSTRUCTION_AGGREGATES" || p.id === "INSURANCE_BROKERS_MGA" || p.id === "AIRPORTS_TOLLROADS_INFRA") {
+      if (p.id === "INFO_SERVICES_RATINGS" || p.id === "EXCHANGES_MARKET_INFRA" || p.id === "MEDTECH_DEVICES_DIAG" || p.id === "EPC_CONSTRUCTION_AGGREGATES" || p.id === "INSURANCE_BROKERS_MGA" || p.id === "AIRPORTS_TOLLROADS_INFRA" || p.id === "MINING_METALS_ROYALTIES") {
         card.setAttribute("role", "button");
         card.setAttribute("tabindex", "0");
         const openPillarPanel = () => {
           const panelId =
-            p.id === "AIRPORTS_TOLLROADS_INFRA"
-              ? "infra-panel"
-              : p.id === "INSURANCE_BROKERS_MGA"
-                ? "broker-panel"
-                : p.id === "EPC_CONSTRUCTION_AGGREGATES"
-                  ? "epc-panel"
-                  : p.id === "MEDTECH_DEVICES_DIAG"
-                    ? "medtech-panel"
-                    : p.id === "EXCHANGES_MARKET_INFRA"
-                      ? "exchanges-panel"
-                      : "infoservices-panel";
+            p.id === "MINING_METALS_ROYALTIES"
+              ? "mining-panel"
+              : p.id === "AIRPORTS_TOLLROADS_INFRA"
+                ? "infra-panel"
+                : p.id === "INSURANCE_BROKERS_MGA"
+                  ? "broker-panel"
+                  : p.id === "EPC_CONSTRUCTION_AGGREGATES"
+                    ? "epc-panel"
+                    : p.id === "MEDTECH_DEVICES_DIAG"
+                      ? "medtech-panel"
+                      : p.id === "EXCHANGES_MARKET_INFRA"
+                        ? "exchanges-panel"
+                        : "infoservices-panel";
           const btnId =
-            p.id === "AIRPORTS_TOLLROADS_INFRA"
-              ? "open-infra-btn"
-              : p.id === "INSURANCE_BROKERS_MGA"
-                ? "open-broker-btn"
-                : p.id === "EPC_CONSTRUCTION_AGGREGATES"
-                  ? "open-epc-btn"
-                  : p.id === "MEDTECH_DEVICES_DIAG"
-                    ? "open-medtech-btn"
-                    : p.id === "EXCHANGES_MARKET_INFRA"
-                      ? "open-exchanges-btn"
-                      : "open-infoservices-btn";
+            p.id === "MINING_METALS_ROYALTIES"
+              ? "open-mining-btn"
+              : p.id === "AIRPORTS_TOLLROADS_INFRA"
+                ? "open-infra-btn"
+                : p.id === "INSURANCE_BROKERS_MGA"
+                  ? "open-broker-btn"
+                  : p.id === "EPC_CONSTRUCTION_AGGREGATES"
+                    ? "open-epc-btn"
+                    : p.id === "MEDTECH_DEVICES_DIAG"
+                      ? "open-medtech-btn"
+                      : p.id === "EXCHANGES_MARKET_INFRA"
+                        ? "open-exchanges-btn"
+                        : "open-infoservices-btn";
           const panel = document.getElementById(panelId);
           if (panel) {
             panel.classList.remove("hidden");
             document.getElementById(btnId)?.setAttribute("aria-expanded", "true");
-            if (p.id === "AIRPORTS_TOLLROADS_INFRA") recomputeAndRenderInfraPanel();
+            if (p.id === "MINING_METALS_ROYALTIES") recomputeAndRenderMiningPanel();
+            else if (p.id === "AIRPORTS_TOLLROADS_INFRA") recomputeAndRenderInfraPanel();
             else if (p.id === "INSURANCE_BROKERS_MGA") recomputeAndRenderBrokerPanel();
             else if (p.id === "EPC_CONSTRUCTION_AGGREGATES") recomputeAndRenderEpcPanel();
             else if (p.id === "MEDTECH_DEVICES_DIAG") recomputeAndRenderMedtechPanel();
@@ -26799,6 +26840,217 @@ function wireInfraPanelEvents(): void {
     } catch {
       if (gen === infraCopyGen) {
         showErrorBanner("Clipboard write blocked by browser — download Infra .xlsx instead.");
+      }
+    }
+  });
+}
+
+let miningCopyTimer: ReturnType<typeof setTimeout> | null = null;
+let miningCopyGen = 0;
+
+function recomputeAndRenderMiningPanel(): void {
+  const summaryEl = document.getElementById("mining-summary");
+  const gridEl = document.getElementById("mining-summary-grid");
+  const tbody = document.getElementById("mining-checks-tbody");
+  const exportBtn = document.getElementById("mining-export-xlsx-btn") as HTMLButtonElement | null;
+  const copyBtn = document.getElementById("mining-copy-md-btn") as HTMLButtonElement | null;
+  if (!gridEl || !tbody) return;
+  clearChildren(gridEl);
+  clearChildren(tbody);
+  if (!state.xlsxModel) {
+    state.miningReport = null;
+    if (summaryEl) summaryEl.textContent = "Upload an Excel/CSV Metals, Mining or Royalty/Streaming model to run audit.";
+    if (exportBtn) exportBtn.disabled = true;
+    if (copyBtn) copyBtn.disabled = true;
+    return;
+  }
+  const report = runMiningMetalsRoyaltiesAudit({
+    pdfModel: state.pdfModel ?? undefined,
+    xlsxModel: state.xlsxModel,
+  });
+  state.miningReport = report;
+  const hasChecks = report.overallStatus !== "NOT_DETECTED";
+  if (exportBtn) exportBtn.disabled = !hasChecks;
+  if (copyBtn) copyBtn.disabled = !hasChecks;
+
+  const m = report.metrics;
+  const mCcy = m.latestCurrency || "USD";
+  if (summaryEl) {
+    summaryEl.textContent = hasChecks
+      ? `${report.overallStatus} · ${report.passCount} Pass · ${report.warningCount} Watch · ${report.failCount} Fail (${m.periodsAnalyzed} periods)`
+      : "No Metals, Mining, Gold/Copper or Royalty/Streaming schedule detected.";
+  }
+
+  const uSym = (ccy: string) => formatMiningCurrencySymbol(ccy);
+  const fmtVal = (v: number | string, unit: MiningAuditReport["checks"][number]["unit"], ccy: string): string => {
+    if (typeof v === "string") return v;
+    if (!Number.isFinite(v)) return "—";
+    if (unit === "PERCENT") return `${(v * 100).toFixed(2)}%`;
+    if (unit === "VOLUME") {
+      const abs = Math.abs(v);
+      if (abs >= 1e6) return `${(v / 1e6).toFixed(2)}M`;
+      if (abs >= 1e3) return `${(v / 1e3).toFixed(1)}K`;
+      return `${Math.round(v).toLocaleString("en-US")}`;
+    }
+    if (unit === "MULTIPLE") return `${v.toFixed(2)}x`;
+    if (unit === "YEARS") return `${v.toFixed(1)} yrs`;
+    if (unit === "UNIT_COST") return `${uSym(ccy)}${v.toFixed(2)}`;
+    return formatMiningMoney(v, ccy);
+  };
+
+  const cardStatus = (list: MiningAuditReport["checks"]): "PASS" | "WARNING" | "FAIL" =>
+    list.some((c) => c.status === "FAIL") ? "FAIL" : list.some((c) => c.status === "WARNING") ? "WARNING" : "PASS";
+
+  const addCard = (title: string, status: "PASS" | "WARNING" | "FAIL", lines: string[]) => {
+    const card = el("div", "covenant-card");
+    const head = el("div", "covenant-card-head");
+    head.appendChild(el("strong", "", title));
+    head.appendChild(
+      el(
+        "span",
+        `sev-badge ${status === "FAIL" ? "sev-red" : status === "WARNING" ? "sev-amber" : "sev-green"}`,
+        status === "FAIL" ? "FAIL" : status === "WARNING" ? "WATCH" : "PASS",
+      ),
+    );
+    card.appendChild(head);
+    for (const ln of lines) card.appendChild(el("div", "covenant-meta mono-sm", ln));
+    gridEl.appendChild(card);
+  };
+
+  const isProdCcy = (c: MiningAuditReport["checks"][number]) =>
+    c.accountKey === "MIN_CURRENCY_MISMATCH" && /Metal Revenue|Net Metal Revenue|Stream Delivery/i.test(c.label);
+  const isCostCcy = (c: MiningAuditReport["checks"][number]) =>
+    c.accountKey === "MIN_CURRENCY_MISMATCH" && !isProdCcy(c) && /AISC|Sustaining CapEx\/oz|EBITDA|EBIT/i.test(c.label);
+  // RT95-19: Include REV_DOMAIN in Production/Sales card & display BOTH Gold and Copper on porphyry/diversified miners!
+  const isProdCheck = (c: MiningAuditReport["checks"][number]) =>
+    isProdCcy(c) || /STRIP|METALLURGY|GRADE|RECOVERY|GOLD_VOL|COPPER_VOL|METAL_REV|NET_REV|REV_DOMAIN|STREAM_DELIVERY/.test(c.accountKey);
+  const isCostCheck = (c: MiningAuditReport["checks"][number]) =>
+    !isProdCheck(c) && (isCostCcy(c) || /AISC|SUST_CAPEX_PER_OZ|EBITDA|EBIT|OPERATING_COSTS/.test(c.accountKey));
+
+  const prodChecks = report.checks.filter(isProdCheck);
+  const costChecks = report.checks.filter(isCostCheck);
+  const resChecks = report.checks.filter((c) => !isProdCheck(c) && !isCostCheck(c));
+
+  if (prodChecks.length > 0 || m.latestNetRevenue !== undefined || m.latestPayableGoldOz !== undefined || m.latestPayableCopperLbs !== undefined) {
+    const prodParts: string[] = [];
+    if (m.latestPayableGoldOz !== undefined) prodParts.push(`${(m.latestPayableGoldOz / 1e3).toFixed(0)} koz Au`);
+    if (m.latestPayableCopperLbs !== undefined) prodParts.push(`${(m.latestPayableCopperLbs / 1e6).toFixed(1)}M lbs Cu`);
+    const prodStr = prodParts.length > 0 ? prodParts.join(" + ") : "—";
+    addCard("Metallurgy, Production & Metal Sales", cardStatus(prodChecks), [
+      `Net Revenue (${m.latestSubSector ?? "MINING"}): ${m.latestNetRevenue !== undefined ? formatMiningMoney(m.latestNetRevenue, mCcy) : "—"}`,
+      `Output / Realized: ${prodStr}${m.latestRealizedGoldPrice !== undefined ? ` @ ${uSym(mCcy)}${m.latestRealizedGoldPrice.toFixed(0)}/oz` : ""}`,
+    ]);
+  }
+  if (costChecks.length > 0 || m.latestAiscPerOz !== undefined || m.latestEbitdaMarginPct !== undefined) {
+    addCard("WGC AISC/oz & EBITDA Margin", cardStatus(costChecks), [
+      `AISC / Margin: ${m.latestAiscPerOz !== undefined ? `${uSym(mCcy)}${m.latestAiscPerOz.toFixed(0)}/oz` : "—"} / ${m.latestAiscMarginPerOz !== undefined ? `${uSym(mCcy)}${m.latestAiscMarginPerOz.toFixed(0)}/oz` : "—"}`,
+      `EBITDA / Mgn: ${m.latestEbitda !== undefined ? formatMiningMoney(m.latestEbitda, mCcy) : "—"} (${m.latestEbitdaMarginPct !== undefined ? `${(m.latestEbitdaMarginPct * 100).toFixed(1)}%` : "—"})`,
+    ]);
+  }
+  if (resChecks.length > 0 || m.latestReserveLifeYears !== undefined || m.latestFcf !== undefined || m.latestNetLeverageX !== undefined) {
+    addCard("P&P Reserves, FCF & Net Leverage", cardStatus(resChecks), [
+      `FCF / Net Lev: ${m.latestFcf !== undefined ? formatMiningMoney(m.latestFcf, mCcy) : "—"} / ${m.latestNetLeverageX !== undefined ? `${m.latestNetLeverageX.toFixed(2)}x` : "—"}`,
+      `Reserve Life (RLI): ${m.latestReserveLifeYears !== undefined ? `${m.latestReserveLifeYears.toFixed(1)} yrs` : "—"}`,
+    ]);
+  }
+
+  for (const c of report.checks) {
+    const tr = document.createElement("tr");
+    tr.appendChild(el("td", "mono-sm", c.id));
+    const chkTd = document.createElement("td");
+    chkTd.appendChild(el("div", "", c.label));
+    chkTd.appendChild(el("div", "covenant-meta", c.detail));
+    tr.appendChild(chkTd);
+    tr.appendChild(el("td", "mono-sm", fmtVal(c.expected, c.unit, c.currency)));
+    tr.appendChild(el("td", "mono-sm", fmtVal(c.actual, c.unit, c.currency)));
+    const cellsTd = document.createElement("td");
+    if (c.refs.length === 0) {
+      cellsTd.textContent = "—";
+    } else {
+      for (const r of c.refs) {
+        const btn = el("button", "cell-jump-btn mono-sm", `${r.sheet}!${r.address}`);
+        btn.type = "button";
+        btn.addEventListener("click", () => jumpToWorkbookCell(r.sheet, r.address));
+        cellsTd.appendChild(btn);
+      }
+    }
+    tr.appendChild(cellsTd);
+    const stTd = document.createElement("td");
+    stTd.appendChild(
+      el(
+        "span",
+        `sev-badge ${c.status === "FAIL" ? "sev-red" : c.status === "WARNING" ? "sev-amber" : "sev-green"}`,
+        c.status === "FAIL" ? "FAIL" : c.status === "WARNING" ? "WATCH" : "PASS",
+      ),
+    );
+    tr.appendChild(stTd);
+    tbody.appendChild(tr);
+  }
+}
+
+function wireMiningPanelEvents(): void {
+  const openBtn = document.getElementById("open-mining-btn");
+  const closeBtn = document.getElementById("close-mining-btn");
+  const panel = document.getElementById("mining-panel");
+  const exportXlsxBtn = document.getElementById("mining-export-xlsx-btn");
+  const copyMdBtn = document.getElementById("mining-copy-md-btn");
+  const closeMiningPanel = () => {
+    panel?.classList.add("hidden");
+    openBtn?.setAttribute("aria-expanded", "false");
+    miningCopyGen++;
+    if (miningCopyTimer) {
+      clearTimeout(miningCopyTimer);
+      miningCopyTimer = null;
+    }
+    if (copyMdBtn) copyMdBtn.textContent = "Copy Mining Memo";
+  };
+  openBtn?.addEventListener("click", () => {
+    if (!panel) return;
+    if (!panel.classList.contains("hidden")) {
+      closeMiningPanel();
+      return;
+    }
+    panel.classList.remove("hidden");
+    openBtn.setAttribute("aria-expanded", "true");
+    recomputeAndRenderMiningPanel();
+    panel.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  });
+  closeBtn?.addEventListener("click", closeMiningPanel);
+  exportXlsxBtn?.addEventListener("click", () => {
+    if (!state.miningReport) recomputeAndRenderMiningPanel();
+    if (!state.miningReport || state.miningReport.overallStatus === "NOT_DETECTED") return;
+    try {
+      const bytes = exportMiningMetalsRoyaltiesAuditXlsx(state.miningReport, state.engagement);
+      const base = state.miningReport.sourceName.replace(/[^A-Za-z0-9._-]+/g, "_").slice(0, 48);
+      triggerDownload(
+        bytes,
+        `Crossfoot_Mining_${base}.xlsx`,
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      );
+    } catch (err) {
+      showErrorBanner(`Mining .xlsx export failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  });
+  copyMdBtn?.addEventListener("click", async () => {
+    if (!state.miningReport) recomputeAndRenderMiningPanel();
+    if (!state.miningReport || state.miningReport.overallStatus === "NOT_DETECTED") return;
+    const gen = ++miningCopyGen;
+    const md = buildMiningMetalsRoyaltiesAuditMemoMarkdown(state.miningReport)
+      .replace(/\r\n?/g, "\n")
+      .replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, "?");
+    try {
+      await navigator.clipboard.writeText(md);
+      if (gen !== miningCopyGen || panel?.classList.contains("hidden")) return;
+      copyMdBtn.textContent = "Copied Memo ✓";
+      if (miningCopyTimer) clearTimeout(miningCopyTimer);
+      miningCopyTimer = setTimeout(() => {
+        if (gen !== miningCopyGen) return;
+        copyMdBtn.textContent = "Copy Mining Memo";
+        miningCopyTimer = null;
+      }, 2000);
+    } catch {
+      if (gen === miningCopyGen) {
+        showErrorBanner("Clipboard write blocked by browser — download Mining .xlsx instead.");
       }
     }
   });

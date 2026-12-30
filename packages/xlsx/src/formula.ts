@@ -1119,7 +1119,7 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     "IMTAN", "IMTAN_ADD", "IMSINH", "IMSINH_ADD", "IMCOSH", "IMCOSH_ADD",
     "IMCOT", "IMCOT_ADD", "IMCOTH", "IMCOTH_ADD", "IMCSC", "IMCSC_ADD", "IMCSCH", "IMCSCH_ADD", "IMSEC", "IMSEC_ADD", "IMSECH", "IMSECH_ADD", "IMTANH", "IMTANH_ADD",
     "IMASIN", "IMASIN_ADD", "IMACOS", "IMACOS_ADD", "IMATAN", "IMATAN_ADD", "IMASINH", "IMASINH_ADD", "IMACOSH", "IMACOSH_ADD", "IMATANH", "IMATANH_ADD",
-    "LOGINV", "LEGACY.LOGINV", "GAMMA.LN", "ROUNDBANK",
+    "LOGINV", "LEGACY.LOGINV", "GAMMA.LN", "ROUNDBANK", "LEGACY.ROUNDBANK",
     "ARABIC_ADD", "CSC_ADD", "CSCH_ADD", "SEC_ADD", "SECH_ADD", "COT_ADD",
     "COTH_ADD", "ACOT_ADD", "ACOTH_ADD", "ROMAN_ADD", "GAMMA_ADD",
     "NORM.S.DIST.LT", "GAMMALN_ADD", "FACT_ADD", "LEGACY.FISHER", "LEGACY.FISHERINV",
@@ -1204,6 +1204,8 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     "LEGACY.LOGNORMINV", "EUROCONVERT", "LEGACY.EUROCONVERT", "ROUNDSIG", "LEGACY.ROUNDSIG", "RAWSUBTRACT", "LEGACY.RAWSUBTRACT",
     "CHISQDIST", "LEGACY.CHISQDIST", "CHISQINV", "LEGACY.CHISQINV", "EFFECTIVE", "LEGACY.EFFECTIVE",
     "WEEKS", "LEGACY.WEEKS", "MONTHS", "LEGACY.MONTHS", "YEARS", "LEGACY.YEARS",
+    "ROUNDBANK", "LEGACY.ROUNDBANK", "G_DURATION", "LEGACY.G_DURATION", "WEEKNUM_OOO", "LEGACY.WEEKNUM_OOO",
+    "ECMA.CEILING", "LEGACY.ECMA.CEILING", "USDOLLAR", "LEGACY.USDOLLAR",
     "ROMAN", "LEGACY.ROMAN",
     "BITAND", "LEGACY.BITAND", "BITOR", "LEGACY.BITOR", "BITXOR", "LEGACY.BITXOR",
     "BITLSHIFT", "LEGACY.BITLSHIFT", "BITRSHIFT", "LEGACY.BITRSHIFT",
@@ -1557,6 +1559,7 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       return { status: "OK", value: res === 0 ? 0 : res };
     }
     case "ROUNDBANK":
+    case "LEGACY.ROUNDBANK":
     case "ROUND":
     case "LEGACY.ROUND":
     case "ROUNDUP":
@@ -1565,11 +1568,13 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     case "LEGACY.ROUNDDOWN": {
       // v5.7.0 / RT47-01 & v6.6.0 / RT56-03: Exact decimal-string / BigInt rounding for ALL 4 Excel/ODF rounding modes
       // (fixes IEEE-754 binary float bugs on ROUND(1.005,2)=1.01, ROUNDDOWN(19.99,2)=19.99, ROUNDUP(1e-12,0)=1, ROUNDUP(1.23,-308)=1e308)!
-      const isBank = fn === "ROUNDBANK";
+      const isBank = fn === "ROUNDBANK" || fn === "LEGACY.ROUNDBANK";
       const isLegacyRnd = fn.startsWith("LEGACY.");
       if (isBank) {
         if (args.length < 1 || args.length > 2) return { status: "ERROR", errorCode: "#VALUE!" };
-        if (args[0]!.kind === "empty_arg") return { status: "ERROR", errorCode: "#VALUE!" };
+        if (args[0]!.kind === "empty_arg" || (fn === "LEGACY.ROUNDBANK" && args.length === 2 && args[1]!.kind === "empty_arg")) {
+          return { status: "ERROR", errorCode: "#VALUE!" };
+        }
       } else {
         if (isLegacyRnd ? args.length !== 2 : args.length < 2) return { status: "ERROR", errorCode: "#VALUE!" };
         if (isLegacyRnd && (args[0]!.kind === "empty_arg" || args[1]!.kind === "empty_arg")) {
@@ -4469,16 +4474,18 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     }
     case "PDURATION":
     case "G_DURATION":
+    case "LEGACY.G_DURATION":
     case "LEGACY.PDURATION": {
       if (args.length !== 3) return { status: "ERROR", errorCode: "#VALUE!" };
-      if (fn === "LEGACY.PDURATION" && args.some((a) => a.kind === "empty_arg")) return { status: "ERROR", errorCode: "#VALUE!" };
+      const isLegacyPdur = fn === "LEGACY.PDURATION" || fn === "LEGACY.G_DURATION";
+      if (isLegacyPdur && args.some((a) => a.kind === "empty_arg")) return { status: "ERROR", errorCode: "#VALUE!" };
       const rRes = evaluateAst(args[0]!, ctx);
       if (rRes.status !== "OK") return rRes;
       const pvRes = evaluateAst(args[1]!, ctx);
       if (pvRes.status !== "OK") return pvRes;
       const fvRes = evaluateAst(args[2]!, ctx);
       if (fvRes.status !== "OK") return fvRes;
-      if (fn === "LEGACY.PDURATION" && (typeof rRes.value === "boolean" || typeof pvRes.value === "boolean" || typeof fvRes.value === "boolean")) {
+      if (isLegacyPdur && (typeof rRes.value === "boolean" || typeof pvRes.value === "boolean" || typeof fvRes.value === "boolean")) {
         return { status: "ERROR", errorCode: "#VALUE!" };
       }
       const rate = toArithNum(rRes.value);
@@ -5761,7 +5768,9 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       }
       return Number.isFinite(out) ? { status: "OK", value: out === 0 ? 0 : out } : { status: "ERROR", errorCode: "#NUM!" };
     }
-    case "NA": {
+    case "NA":
+    case "LEGACY.NA": {
+      if (fn === "LEGACY.NA" && args.length !== 0) return { status: "ERROR", errorCode: "#VALUE!" };
       return { status: "ERROR", errorCode: "#N/A" };
     }
     case "NOT":
@@ -8039,16 +8048,20 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     }
     // v4.3.0 (RT33-03 hardened): LibreOffice Calc / ODF `WEEKNUM_OOO(serial, mode)`
     // Both mode=1 (Sunday start) and mode!=1 (ISO-8601 Monday start) anchor Week 1 to the week containing January 4th!
-    case "WEEKNUM_OOO": {
+    case "WEEKNUM_OOO":
+    case "LEGACY.WEEKNUM_OOO": {
       if (args.length !== 2) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (fn === "LEGACY.WEEKNUM_OOO" && args.some((a) => a.kind === "empty_arg")) return { status: "ERROR", errorCode: "#VALUE!" };
       const dRes = evaluateAst(args[0]!, ctx);
       if (dRes.status !== "OK") return dRes;
       if (typeof dRes.value === "boolean" || dRes.value === "") return { status: "ERROR", errorCode: "#VALUE!" };
       const rawDate = parseExcelDateArg(dRes.value);
       if (Number.isNaN(rawDate)) return { status: "ERROR", errorCode: "#VALUE!" };
-      if (!Number.isFinite(rawDate) || rawDate < 0 || rawDate >= 2958466) return { status: "ERROR", errorCode: "#NUM!" };
+      // RT95-18: Align WEEKNUM_OOO and LEGACY.WEEKNUM_OOO pre-1900 boundary (reject rawDate < 1 -> #NUM!)
+      if (!Number.isFinite(rawDate) || rawDate < 1 || rawDate >= 2958466) return { status: "ERROR", errorCode: "#NUM!" };
       const mRes = evaluateAst(args[1]!, ctx);
       if (mRes.status !== "OK") return mRes;
+      if (fn === "LEGACY.WEEKNUM_OOO" && typeof mRes.value === "boolean") return { status: "ERROR", errorCode: "#VALUE!" };
       const mode = Math.trunc(toArithNum(mRes.value));
       if (Number.isNaN(mode) || !Number.isFinite(mode)) return { status: "ERROR", errorCode: "#VALUE!" };
       const serial = Math.trunc(rawDate);
@@ -9205,9 +9218,11 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     }
     case "SKEW.P":
     case "LEGACY.SKEW.P":
-    case "SKEWP": {
+    case "SKEWP":
+    case "LEGACY.SKEWP": {
       if (args.length < 1) return { status: "ERROR", errorCode: "#VALUE!" };
-      if (fn === "LEGACY.SKEW.P" && args.some((a) => a.kind === "empty_arg")) return { status: "ERROR", errorCode: "#VALUE!" };
+      const isLegacySkewP = fn === "LEGACY.SKEW.P" || fn === "LEGACY.SKEWP";
+      if (isLegacySkewP && args.some((a) => a.kind === "empty_arg")) return { status: "ERROR", errorCode: "#VALUE!" };
       const nums: number[] = [];
       for (const arg of args) {
         if (arg.kind === "empty_arg") continue;
@@ -9227,7 +9242,7 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
               for (const v of row) if (typeof v === "number" && Number.isFinite(v)) nums.push(v);
             }
           } else {
-            if (fn === "LEGACY.SKEW.P" && typeof r.value === "boolean") return { status: "ERROR", errorCode: "#VALUE!" };
+            if (isLegacySkewP && typeof r.value === "boolean") return { status: "ERROR", errorCode: "#VALUE!" };
             const n = toArithNum(r.value);
             if (Number.isNaN(n)) return { status: "ERROR", errorCode: "#VALUE!" };
             if (Number.isFinite(n)) nums.push(n);
@@ -9768,6 +9783,7 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     case "CEILING.PRECISE":
     case "LEGACY.CEILING.PRECISE":
     case "ECMA.CEILING":
+    case "LEGACY.ECMA.CEILING":
     case "ISO.CEILING":
     case "LEGACY.ISO.CEILING":
     case "FLOOR.PRECISE":
@@ -9908,21 +9924,26 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     case "LEGACY.FIXED":
     case "DOLLAR":
     case "LEGACY.DOLLAR":
-    case "USDOLLAR": {
+    case "USDOLLAR":
+    case "LEGACY.USDOLLAR": {
       const isFixedFn = fn === "FIXED" || fn === "LEGACY.FIXED";
       const maxArgs = isFixedFn ? 3 : 2;
       if (args.length < 1 || args.length > maxArgs) return { status: "ERROR", errorCode: "#VALUE!" };
-      if ((fn === "LEGACY.FIXED" || fn === "LEGACY.DOLLAR") && args.some((a) => a.kind === "empty_arg")) return { status: "ERROR", errorCode: "#VALUE!" };
+      if ((fn === "LEGACY.FIXED" || fn === "LEGACY.DOLLAR" || fn === "LEGACY.USDOLLAR") && args.some((a) => a.kind === "empty_arg")) return { status: "ERROR", errorCode: "#VALUE!" };
       const r0 = evaluateAst(args[0]!, ctx);
       if (r0.status !== "OK") return r0;
+      if (fn === "LEGACY.USDOLLAR" && typeof r0.value === "boolean") return { status: "ERROR", errorCode: "#VALUE!" };
       const num = toArithNum(r0.value);
       if (Number.isNaN(num)) return { status: "ERROR", errorCode: "#VALUE!" };
       let decimals = 2;
       if (args[1] && args[1].kind !== "empty_arg") {
         const r1 = evaluateAst(args[1], ctx);
         if (r1.status !== "OK") return r1;
+        if (fn === "LEGACY.USDOLLAR" && typeof r1.value === "boolean") return { status: "ERROR", errorCode: "#VALUE!" };
         const dNum = toArithNum(r1.value);
         if (Number.isNaN(dNum)) return { status: "ERROR", errorCode: "#VALUE!" };
+        // RT95-13: Reject non-finite decimals (-Infinity / +Infinity) with #NUM!
+        if (!Number.isFinite(dNum)) return { status: "ERROR", errorCode: "#NUM!" };
         decimals = Math.trunc(dNum);
       }
       if (!Number.isFinite(num) || decimals > 127) {
@@ -9939,8 +9960,9 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
           noCommas = nc !== 0;
         }
       }
-      // RT18-08: Exact decimal expansion without `1e+22` exponential output & full negative decimals support!
+      // RT18-08 + RT95-13: Exact decimal expansion without `1e+22` exponential output & reject overflow rounded -> Infinity with #NUM!
       const rounded = roundHalfAwayExcel(num, decimals);
+      if (!Number.isFinite(rounded)) return { status: "ERROR", errorCode: "#NUM!" };
       const isNeg = rounded < 0;
       const absRounded = Math.abs(rounded);
       const fracDigits = Math.max(0, decimals);
@@ -10898,9 +10920,10 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     }
     case "FORMULATEXT":
     case "LEGACY.FORMULATEXT":
-    case "FORMULA": {
+    case "FORMULA":
+    case "LEGACY.FORMULA": {
       if (args.length !== 1) return { status: "ERROR", errorCode: "#VALUE!" };
-      if (fn === "LEGACY.FORMULATEXT" && args[0]!.kind === "empty_arg") return { status: "ERROR", errorCode: "#VALUE!" };
+      if ((fn === "LEGACY.FORMULATEXT" || fn === "LEGACY.FORMULA") && args[0]!.kind === "empty_arg") return { status: "ERROR", errorCode: "#VALUE!" };
       const refNode = resolveAstToRefNode(args[0]!, ctx);
       if (!refNode) {
         // RT84-10: Propagate underlying errors (e.g. FORMULATEXT(1/0), FORMULATEXT(INDIRECT("BAD"))) before returning #N/A!
@@ -10912,6 +10935,35 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
         return { status: "UNSUPPORTED", reason: "3D sheet range reference is not modeled." };
       }
       const sh = (refNode.kind === "ref" ? refNode.ref.sheet : refNode.start.sheet) ?? ctx.currentSheet;
+      // RT95-12 + RT95-21: Spill 2D formula matrix over ranges inside ARRAYFORMULA context (per-cell #N/A for constant cells!)
+      if (refNode.kind === "range" && ctx._arrayContext) {
+        const rMin = Math.min(refNode.start.row, refNode.end.row);
+        const rMax = Math.max(refNode.start.row, refNode.end.row);
+        const cMin = Math.min(refNode.start.col, refNode.end.col);
+        const cMax = Math.max(refNode.start.col, refNode.end.col);
+        const outMat: EvalScalar[][] = [];
+        const outErrs: Record<string, string> = {};
+        let hasErr = false;
+        for (let r = rMin; r <= rMax; r++) {
+          const rowOut: EvalScalar[] = [];
+          for (let c = cMin; c <= cMax; c++) {
+            const fCell = ctx.getCellFormula?.(sh, c, r);
+            if (!fCell) {
+              outErrs[`${r - rMin},${c - cMin}`] = "#N/A";
+              hasErr = true;
+              rowOut.push(null);
+            } else {
+              rowOut.push(stripXlfnPrefixesOutsideQuotes(fCell.startsWith("=") ? fCell : `=${fCell}`));
+            }
+          }
+          outMat.push(rowOut);
+        }
+        const topLeftErr = outErrs["0,0"];
+        if (topLeftErr) {
+          return { status: "ERROR", errorCode: topLeftErr, matrix: outMat, matrixErrors: outErrs };
+        }
+        return { status: "OK", value: outMat[0]?.[0] ?? null, matrix: outMat, ...(hasErr ? { matrixErrors: outErrs } : {}) };
+      }
       const c = refNode.kind === "ref" ? refNode.ref.col : Math.min(refNode.start.col, refNode.end.col);
       const r = refNode.kind === "ref" ? refNode.ref.row : Math.min(refNode.start.row, refNode.end.row);
       const f = ctx.getCellFormula?.(sh, c, r);
@@ -14008,13 +14060,15 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       return { status: "ERROR", errorCode: "#VALUE!" };
     }
     // RT24-21: Deterministic UTC date/time serials for zero-upload cross-timezone reproducibility
-    case "TODAY": {
+    case "TODAY":
+    case "LEGACY.TODAY": {
       if (args.length !== 0) return { status: "ERROR", errorCode: "#VALUE!" };
       const now = new Date();
       const serial = ymdToExcelSerial(now.getUTCFullYear(), now.getUTCMonth() + 1, now.getUTCDate());
       return serial !== null ? { status: "OK", value: serial } : { status: "ERROR", errorCode: "#VALUE!" };
     }
-    case "NOW": {
+    case "NOW":
+    case "LEGACY.NOW": {
       if (args.length !== 0) return { status: "ERROR", errorCode: "#VALUE!" };
       const now = new Date();
       const daySerial = ymdToExcelSerial(now.getUTCFullYear(), now.getUTCMonth() + 1, now.getUTCDate());
@@ -21716,8 +21770,8 @@ export function buildFormulaPrecedentTree(
   return buildNode(rootSheet.name, normRootAddr, 0, new Set());
 }
 
-// RT7-11 + RT42-05: Full official Excel + ODF volatile function list (including RANDBETWEEN_ADD, CELL, INFO, RANDARRAY)!
-const VOLATILE_EXCEL_FNS = new Set(["NOW", "TODAY", "RAND", "RANDBETWEEN", "RANDBETWEEN_ADD", "RANDARRAY", "OFFSET", "INDIRECT", "CELL", "INFO"]);
+// RT7-11 + RT42-05 + RT95-14: Full official Excel + ODF volatile function list (including LEGACY.NOW, LEGACY.TODAY, RANDBETWEEN_ADD, CELL, INFO, RANDARRAY)!
+const VOLATILE_EXCEL_FNS = new Set(["NOW", "LEGACY.NOW", "TODAY", "LEGACY.TODAY", "RAND", "RANDBETWEEN", "RANDBETWEEN_ADD", "RANDARRAY", "OFFSET", "INDIRECT", "CELL", "INFO"]);
 // RT7-12: Only genuine additive calendar constants are benign on `+`/`-` (NEVER drop +1000/+10000/+1000000 manual plugs!)
 const BENIGN_ADDITIVE_CONSTANTS = new Set([0, 1, 2, 3, 4, 5, 6, 7, 10, 12, 24, 30, 31, 52, 60, 90, 120, 180, 360, 365, 366]);
 

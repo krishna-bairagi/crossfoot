@@ -74,6 +74,8 @@ import {
   formatEpcTons,
   formatBrokerMoney,
   formatInfraMoney,
+  formatMiningMoney,
+  formatMiningCurrencySymbol,
   type BinderAuditReport,
   type CovenantComplianceReport,
   type CrossfootReport,
@@ -151,6 +153,7 @@ import {
   type EpcAuditReport,
   type BrokerAuditReport,
   type InfraAuditReport,
+  type MiningAuditReport,
   type SaasCohortAuditReport,
   type EngagementMetadata,
   type ForensicAuditReport,
@@ -12558,5 +12561,178 @@ export function exportTransportInfraConcessionsAuditXlsx(report: InfraAuditRepor
   return buildCleanXlsxBytes([
     { name: "_Crossfoot_Infra_Audit", rows: auditRows },
     { name: "_Crossfoot_Infra_Sched", rows: schedRows },
+  ]);
+}
+
+/**
+ * v10.5.0: Export Institutional Metals, Mining, Gold/Copper & Precious-Metal Royalty/Streaming Audit Workbook
+ * (`_Crossfoot_Mining_Audit` with live `=COUNTIF` formulas + 46-col `_Crossfoot_Mining_Sched`).
+ */
+export function exportMiningMetalsRoyaltiesAuditXlsx(report: MiningAuditReport, meta?: EngagementMetadata): Uint8Array {
+  const safeText = (v: unknown): string => {
+    const s = String(v ?? "")
+      .replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f\u200B-\u200F\u202A-\u202E\u2060-\u2064\uFEFF\uFFFE\uFFFF]/g, "")
+      .slice(0, 32000);
+    return /^(?:[=+\-@\t\r\n]|\s+[=+\-@])/.test(s) ? `'${s}` : s;
+  };
+  const numCell = (v: number | undefined, ccy: string): SimpleCellInput | string =>
+    v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: ccy === "JPY" ? 8 : 5 } : "—";
+  const pctCell = (v: number | undefined): SimpleCellInput | string =>
+    v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: 4 } : "—";
+  const intCell = (v: number | undefined): SimpleCellInput | string =>
+    v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: Number.isInteger(v) ? 8 : 5 } : "—";
+  const decCell = (v: number | undefined): SimpleCellInput | string =>
+    v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: 5 } : "—";
+
+  const fmtVal = (v: number | string, unit: MiningAuditReport["checks"][number]["unit"], ccy: string): string => {
+    if (typeof v === "string") return safeText(v);
+    if (!Number.isFinite(v)) return "—";
+    if (unit === "PERCENT") return safeText(`${(v * 100).toFixed(2)}%`);
+    if (unit === "VOLUME") {
+      const abs = Math.abs(v);
+      if (abs >= 1e6) return safeText(`${(v / 1e6).toFixed(2)}M`);
+      if (abs >= 1e3) return safeText(`${(v / 1e3).toFixed(1)}K`);
+      return safeText(`${Math.round(v).toLocaleString("en-US")}`);
+    }
+    if (unit === "MULTIPLE") return safeText(`${v.toFixed(2)}x`);
+    if (unit === "YEARS") return safeText(`${v.toFixed(1)} yrs`);
+    if (unit === "UNIT_COST") return safeText(`${formatMiningCurrencySymbol(ccy)}${v.toFixed(2)}`);
+    return safeText(formatMiningMoney(v, ccy));
+  };
+
+  const metaRows: SimpleSheetInput["rows"] = [
+    ["Crossfoot Institutional Metals, Mining, Gold/Copper & Royalty/Streaming Audit Workpaper"],
+    ["Client / Target", safeText(meta?.clientName ?? "—")],
+    ["Engagement Period", safeText(meta?.engagementPeriod ?? report.schedule[report.schedule.length - 1]?.period ?? "—")],
+    ["Prepared By", safeText(meta?.preparedBy ?? "—")],
+    ["Reviewer", safeText(meta?.reviewer ?? "—")],
+    ["Source Workbook", safeText(report.sourceName)],
+    ["Engine Version", `Crossfoot v${CROSSFOOT_VERSION}`],
+    ["Overall Status", safeText(report.overallStatus)],
+    ["Total Checks", report.checks.length > 0 ? { formula: `=COUNTA(A15:A${14 + report.checks.length})`, cachedValue: report.checks.length, styleIdx: 8 } : 0],
+    ["PASS Checks", report.checks.length > 0 ? { formula: `=COUNTIF(G15:G${14 + report.checks.length},"PASS")`, cachedValue: report.passCount, styleIdx: 8 } : 0],
+    ["WARNING Watches", report.checks.length > 0 ? { formula: `=COUNTIF(G15:G${14 + report.checks.length},"WARNING")`, cachedValue: report.warningCount, styleIdx: 8 } : 0],
+    ["FAIL Breaks", report.checks.length > 0 ? { formula: `=COUNTIF(G15:G${14 + report.checks.length},"FAIL")`, cachedValue: report.failCount, styleIdx: 8 } : 0],
+    [],
+    ["ID", "Sheet", "Period", "Check", "Expected", "Actual", "Status", "Cells", "Detail"],
+  ];
+
+  const auditRows: SimpleSheetInput["rows"] = [
+    ...metaRows,
+    ...report.checks.map((c) => [
+      safeText(c.id),
+      safeText(c.sheet),
+      safeText(c.period),
+      safeText(c.label),
+      fmtVal(c.expected, c.unit, c.currency),
+      fmtVal(c.actual, c.unit, c.currency),
+      safeText(c.status),
+      safeText(c.refs.map((r) => `${r.sheet}!${r.address}`).join(", ") || "—"),
+      safeText(c.detail),
+    ]),
+  ];
+
+  const schedRows: SimpleSheetInput["rows"] = [
+    [
+      "Sheet",
+      "Period",
+      "Currency",
+      "Months",
+      "Sub-Sector",
+      "Ore Milled (t)",
+      "Waste Mined (t)",
+      "Strip Ratio (x)",
+      "Head Grade (g/t)",
+      "Head Grade (%)",
+      "Recovery %",
+      "Payable Gold (oz)",
+      "Realized Gold (/oz)",
+      "Payable Copper (lbs)",
+      "Realized Copper (/lb)",
+      "Gross Metal Rev",
+      "TC/RC Deductions",
+      "Net Revenue",
+      "GEOs Sold",
+      "Stream Cost (/oz)",
+      "Stream % Spot",
+      "Cash Cost (/oz)",
+      "Sust. CapEx (/oz)",
+      "G&A & Expl (/oz)",
+      "WGC AISC (/oz)",
+      "AISC Margin (/oz)",
+      "Cu Cash Cost (/lb)",
+      "Operating Costs",
+      "EBITDA",
+      "EBITDA Margin %",
+      "DD&A Expense",
+      "Operating Income (EBIT)",
+      "Sustaining CapEx",
+      "Growth CapEx",
+      "Total CapEx",
+      "OCF",
+      "FCF",
+      "Total Debt",
+      "Cash & Equiv",
+      "Net Debt",
+      "Net Leverage (x)",
+      "Beg P&P Reserves (oz)",
+      "Reserve Additions (oz)",
+      "Reserve Depletion (oz)",
+      "End P&P Reserves (oz)",
+      "Reserve Life (yrs)",
+    ],
+    ...report.schedule.map((s) => [
+      safeText(s.sheet),
+      safeText(s.period),
+      safeText(s.currency),
+      s.monthsInPeriod > 0 ? intCell(s.monthsInPeriod) : "—",
+      safeText(s.subSector),
+      intCell(s.oreMilledTonnes),
+      intCell(s.wasteMinedTonnes),
+      decCell(s.stripRatioX),
+      decCell(s.headGradeGpt),
+      pctCell(s.headGradePct),
+      pctCell(s.recoveryRatePct),
+      intCell(s.payableGoldOz),
+      decCell(s.realizedGoldPricePerOz),
+      intCell(s.payableCopperLbs),
+      decCell(s.realizedCopperPricePerLb),
+      numCell(s.grossMetalRevenue, s.currency),
+      numCell(s.tcRcDeductions, s.currency),
+      numCell(s.netRevenue, s.currency),
+      intCell(s.geosSold),
+      decCell(s.streamDeliveryCostPerOz),
+      pctCell(s.streamDeliveryPctSpot),
+      decCell(s.cashCostPerOz),
+      decCell(s.sustainingCapexPerOz),
+      decCell(s.gaExplPerOz),
+      decCell(s.aiscPerOz),
+      decCell(s.aiscMarginPerOz),
+      decCell(s.cashCostPerLbCu),
+      numCell(s.operatingCosts, s.currency),
+      numCell(s.ebitda, s.currency),
+      pctCell(s.ebitdaMarginPct),
+      numCell(s.ddaExpense, s.currency),
+      numCell(s.ebit, s.currency),
+      numCell(s.sustainingCapex, s.currency),
+      numCell(s.growthCapex, s.currency),
+      numCell(s.totalCapex, s.currency),
+      numCell(s.ocf, s.currency),
+      numCell(s.fcf, s.currency),
+      numCell(s.totalDebt, s.currency),
+      numCell(s.cashEquiv, s.currency),
+      numCell(s.netDebt, s.currency),
+      decCell(s.netLeverageX),
+      intCell(s.begReservesOz),
+      intCell(s.reserveAdditionsOz),
+      intCell(s.reserveDepletionOz),
+      intCell(s.endReservesOz),
+      decCell(s.reserveLifeYears),
+    ]),
+  ];
+
+  return buildCleanXlsxBytes([
+    { name: "_Crossfoot_Mining_Audit", rows: auditRows },
+    { name: "_Crossfoot_Mining_Sched", rows: schedRows },
   ]);
 }

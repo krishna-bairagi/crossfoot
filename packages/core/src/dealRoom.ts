@@ -1,11 +1,11 @@
 /**
- * Crossfoot v10.4.0 — 82-Pillar Institutional M&A / QoE & Investment Committee (IC) Deal-Room Diligence Suite! (1,170 CANONICAL EXCEL FUNCTIONS!)
+ * Crossfoot v10.5.0 — 83-Pillar Institutional M&A / QoE & Investment Committee (IC) Deal-Room Diligence Suite! (1,180 CANONICAL EXCEL FUNCTIONS!)
  *
- * Orchestrates ALL 82 deterministic Crossfoot financial verification engines in a single zero-upload pass (weights sum = 100%: 18×2% + 64×1% = 100% EXACT!).
- *  1..18. Core GAAP/IFRS Accounting & Valuation Pillars (2% each × 18 = 36%)
- * 19..75. Institutional Accounting & Vertical Sector Pillars (1% each × 57 = 57%, incl. 36. DOT Form 41 / IATA Aviation through 74. Insurance Brokers & MGAs and 75. Regulated Transport Infrastructure, Toll Roads, Airports & Container Ports!)
- * 76..82. Cross-Cutting Financial & Forensic Pillars (1% each × 7 = 7%: ASC 830 FX, SaaS ARR/NDR, Cap Table/ASC 260, Working Capital KPIs, Debt Covenants, Benford Forensics, Multi-Period Variance Bridge)
- * (Total weights = 18×2% + 64×1% = 100% EXACT!)
+ * Orchestrates ALL 83 deterministic Crossfoot financial verification engines in a single zero-upload pass (weights sum = 100%: 17×2% + 66×1% = 100% EXACT!).
+ *  1..17. Core GAAP/IFRS Accounting & Valuation Pillars (2% each × 17 = 34%)
+ * 18..76. Institutional Accounting & Vertical Sector Pillars (1% each × 59 = 59%, incl. 36. DOT Form 41 / IATA Aviation through 75. Regulated Transport Infrastructure and 76. Metals, Mining, Gold/Copper & Royalty/Streaming!)
+ * 77..83. Cross-Cutting Financial & Forensic Pillars (1% each × 7 = 7%: ASC 830 FX, SaaS ARR/NDR, Cap Table/ASC 260, Working Capital KPIs, Debt Covenants, Benford Forensics, Multi-Period Variance Bridge)
+ * (Total weights = 17×2% + 66×1% = 100% EXACT!)
  *
  * Produces:
  *  - Weighted Composite Institutional Diligence Score (`0..100`, Grade `A+..F`) scoring ONLY applicable pillars
@@ -107,6 +107,7 @@ import { runMedtechDevicesAudit, type MedtechAuditReport } from "./medtechDevice
 import { runEpcConstructionAggregatesAudit, type EpcAuditReport } from "./epcConstructionAggregatesAudit.ts";
 import { runInsuranceBrokersMgaAudit, type BrokerAuditReport } from "./insuranceBrokersMgaAudit.ts";
 import { runTransportInfraConcessionsAudit, type InfraAuditReport } from "./transportInfraConcessionsAudit.ts";
+import { runMiningMetalsRoyaltiesAudit, formatMiningCurrencySymbol, type MiningAuditReport } from "./miningMetalsRoyaltiesAudit.ts";
 
 export type DiligencePillarId =
   | "EXCEL_AST"
@@ -184,6 +185,7 @@ export type DiligencePillarId =
   | "EPC_CONSTRUCTION_AGGREGATES"
   | "INSURANCE_BROKERS_MGA"
   | "AIRPORTS_TOLLROADS_INFRA"
+  | "MINING_METALS_ROYALTIES"
   | "FX_TRANSLATION"
   | "SAAS_COHORT"
   | "CAP_TABLE"
@@ -312,6 +314,7 @@ export interface DealRoomDiligenceReport {
   epcConstructionAudit?: EpcAuditReport;
   insuranceBrokerAudit?: BrokerAuditReport;
   transportInfraAudit?: InfraAuditReport;
+  miningMetalsAudit?: MiningAuditReport;
   fx?: FxTranslationAuditReport;
   saas?: SaasCohortAuditReport;
   capTable?: CapTableAuditReport;
@@ -1712,7 +1715,7 @@ export function runExecutiveDiligenceSuite(
       name: "ASC 810 Consolidation, NCI & Equity-Method",
       status: consolidationAudit.overallStatus,
       score: conScore,
-      weight: 2,
+      weight: 1,
       passCount: consolidationAudit.passCount,
       warningCount: consolidationAudit.warningCount,
       failCount: consolidationAudit.failCount,
@@ -1747,7 +1750,7 @@ export function runExecutiveDiligenceSuite(
       name: "ASC 810 Consolidation, NCI & Equity-Method",
       status: "NOT_APPLICABLE",
       score: null,
-      weight: 2,
+      weight: 1,
       passCount: 0,
       warningCount: 0,
       failCount: 0,
@@ -9327,7 +9330,209 @@ export function runExecutiveDiligenceSuite(
     });
   }
 
-  // ── Pillar 76: Multi-Currency ASC 830 FX & Constant-Currency Audit (Weight 1 — 18×2% + 64×1% = 100%) ──
+  // ── Pillar 76: Institutional Metals, Mining, Gold/Copper & Precious-Metal Royalties/Streaming (Weight 1 — 17×2% + 66×1% = 100%!) ──
+  const miningMetalsAudit = runMiningMetalsRoyaltiesAudit({ xlsxModel: input.xlsxModel, pdfModel: input.pdfModel, sourceName, materiality: safeMateriality });
+  if (miningMetalsAudit.overallStatus !== "NOT_DETECTED") {
+    for (const w of miningMetalsAudit.warnings) addWarning(w);
+    const minFails = miningMetalsAudit.checks.filter((c) => c.status === "FAIL");
+    const minSchedByKey = new Map(miningMetalsAudit.schedule.map((s) => [`${s.sheet}||${s.period}`, s]));
+    const minSchedIdxByKey = new Map<string, number>();
+    const minSchedBySheet = new Map<string, typeof miningMetalsAudit.schedule>();
+    for (const s of miningMetalsAudit.schedule) {
+      const arr = minSchedBySheet.get(s.sheet) ?? [];
+      minSchedIdxByKey.set(`${s.sheet}||${s.period}`, arr.length);
+      arr.push(s);
+      minSchedBySheet.set(s.sheet, arr);
+    }
+    const isCascadingMinDerived = (c: (typeof minFails)[number]): boolean => {
+      const samePeriodFails = minFails.filter((f) => f.sheet === c.sheet && f.period === c.period && f.id !== c.id);
+      const sched = minSchedByKey.get(`${c.sheet}||${c.period}`);
+      const annFactor = sched && sched.monthsInPeriod > 0 && sched.monthsInPeriod < 12 ? 12 / sched.monthsInPeriod : 1;
+
+      // RT95-11 (6): Adjacent-period Reserves Carryforward cascading from immediately preceding period Rollforward OR same-period Beginning Reserves typo!
+      if (c.accountKey === "MIN_RESERVES_CARRYFORWARD" && typeof c.actual === "number" && typeof c.expected === "number") {
+        const sheetArr = minSchedBySheet.get(c.sheet) ?? [];
+        const curIdx = minSchedIdxByKey.get(`${c.sheet}||${c.period}`) ?? -1;
+        const prevPeriod = curIdx > 0 ? sheetArr[curIdx - 1]?.period : undefined;
+        if (prevPeriod) {
+          const priorRf = minFails.find((f) => f.sheet === c.sheet && f.period === prevPeriod && f.accountKey === "MIN_RESERVES_ROLLFORWARD" && typeof f.expected === "number" && typeof f.actual === "number" && Math.abs(f.actual - (c.expected as number)) <= Math.max(10_000, 0.01 * Math.abs(c.expected as number)));
+          if (priorRf && typeof priorRf.expected === "number" && Math.abs(c.actual - priorRf.expected) <= Math.max(10_000, 0.01 * Math.abs(c.actual))) return true;
+        }
+        const curRf = samePeriodFails.find((f) => f.accountKey === "MIN_RESERVES_ROLLFORWARD" && typeof f.expected === "number" && typeof f.actual === "number");
+        if (curRf && typeof curRf.expected === "number" && typeof curRf.actual === "number") {
+          // If replacing cur.begReserves (c.actual) with prior.endReserves (c.expected) fixes current Rollforward:
+          const adjCurExp = curRf.expected - c.actual + c.expected;
+          if (Math.abs(curRf.actual - adjCurExp) <= Math.max(10_000, 0.01 * Math.abs(curRf.actual))) return true;
+        }
+      }
+      if (samePeriodFails.length === 0 || !sched) return false;
+      const stripFail = samePeriodFails.find((f) => f.accountKey === "MIN_STRIP_RATIO_PROOF");
+      const auMetFail = samePeriodFails.find((f) => f.accountKey === "MIN_GOLD_METALLURGY_PROOF");
+      const cuMetFail = samePeriodFails.find((f) => f.accountKey === "MIN_COPPER_METALLURGY_PROOF");
+      const metalRevFail = samePeriodFails.find((f) => f.accountKey === "MIN_METAL_REV_PROOF");
+      const netRevFail = samePeriodFails.find((f) => f.accountKey === "MIN_NET_REV_BRIDGE_PROOF");
+      const aiscFail = samePeriodFails.find((f) => f.accountKey === "MIN_AISC_BRIDGE_PROOF");
+      const aiscMgnFail = samePeriodFails.find((f) => f.accountKey === "MIN_AISC_MARGIN_PROOF");
+      const sustPerOzFail = samePeriodFails.find((f) => f.accountKey === "MIN_SUST_CAPEX_PER_OZ_PROOF");
+      const ebitdaFail = samePeriodFails.find((f) => f.accountKey === "MIN_EBITDA_BRIDGE_PROOF");
+      const capexFail = samePeriodFails.find((f) => f.accountKey === "MIN_CAPEX_MIX_PROOF");
+      const ndFail = samePeriodFails.find((f) => f.accountKey === "MIN_NET_DEBT_PROOF");
+      const resRfFail = samePeriodFails.find((f) => f.accountKey === "MIN_RESERVES_ROLLFORWARD");
+
+      // RT95-11 (1): Ore Milled typo -> Strip Ratio <-> Gold Metallurgy <-> Copper Metallurgy
+      if ((c.accountKey === "MIN_GOLD_METALLURGY_PROOF" || c.accountKey === "MIN_COPPER_METALLURGY_PROOF") && stripFail && typeof stripFail.actual === "number" && stripFail.actual > 0 && sched.wasteMinedTonnes && typeof c.actual === "number") {
+        const impOre = sched.wasteMinedTonnes / stripFail.actual;
+        if (c.accountKey === "MIN_GOLD_METALLURGY_PROOF" && sched.headGradeGpt && sched.recoveryRatePct) {
+          const expAu = ((impOre * sched.headGradeGpt) / 31.1034768) * sched.recoveryRatePct;
+          if (Math.abs(c.actual - expAu) <= Math.max(500, 0.03 * Math.abs(c.actual))) return true;
+        }
+        if (c.accountKey === "MIN_COPPER_METALLURGY_PROOF" && sched.headGradePct && sched.recoveryRatePct) {
+          const expCu = impOre * sched.headGradePct * 2204.62262185 * sched.recoveryRatePct;
+          if (Math.abs(c.actual - expCu) <= Math.max(1e6, 0.045 * Math.abs(c.actual))) return true;
+        }
+      }
+      // RT95-11 (2): Shared Recovery % or Ore Milled typo between Au Metallurgy and Cu Metallurgy
+      if (c.accountKey === "MIN_COPPER_METALLURGY_PROOF" && auMetFail && typeof auMetFail.expected === "number" && typeof auMetFail.actual === "number" && auMetFail.expected > 0 && typeof c.expected === "number" && typeof c.actual === "number" && c.expected > 0) {
+        const ratioAu = auMetFail.actual / auMetFail.expected;
+        const ratioCu = c.actual / c.expected;
+        if (Math.abs(ratioAu - ratioCu) <= 0.04 * Math.max(1, Math.abs(ratioAu))) return true;
+      }
+
+      // Payable Gold Oz typo -> cascades from Gold Metallurgy into Metal Revenue (incl. TC/RC when Gross absent!), Sustaining CapEx/oz & RLI
+      if (auMetFail && typeof auMetFail.expected === "number" && auMetFail.expected > 0 && typeof c.actual === "number") {
+        if (c.accountKey === "MIN_METAL_REV_PROOF" && sched.realizedGoldPricePerOz) {
+          const expG = auMetFail.expected * sched.realizedGoldPricePerOz + (sched.payableCopperLbs && sched.realizedCopperPricePerLb ? sched.payableCopperLbs * sched.realizedCopperPricePerLb : 0);
+          const tcDed = !sched.grossMetalRevenue && sched.tcRcDeductions ? Math.abs(sched.tcRcDeductions) : 0;
+          if ([expG, expG - tcDed].some((cand) => Math.abs((c.actual as number) - cand) <= Math.max(sched.moneyTol, 0.02 * Math.abs(c.actual as number)))) return true;
+        }
+        if (c.accountKey === "MIN_SUST_CAPEX_PER_OZ_PROOF" && sched.sustainingCapex !== undefined) {
+          if (Math.abs(c.actual - sched.sustainingCapex / auMetFail.expected) <= Math.max(5, 0.02 * Math.abs(c.actual))) return true;
+        }
+        if (c.accountKey === "MIN_RESERVE_LIFE_PROOF" && sched.endReservesOz) {
+          if (Math.abs(c.actual - sched.endReservesOz / (auMetFail.expected * annFactor)) <= Math.max(0.4, 0.03 * Math.abs(c.actual))) return true;
+        }
+      }
+      // RT95-11 (3): Payable Copper lbs typo -> Copper Metallurgy -> Metal Revenue
+      if (c.accountKey === "MIN_METAL_REV_PROOF" && cuMetFail && typeof cuMetFail.expected === "number" && cuMetFail.expected > 0 && sched.realizedCopperPricePerLb && typeof c.actual === "number") {
+        const expG = cuMetFail.expected * sched.realizedCopperPricePerLb + (sched.payableGoldOz && sched.realizedGoldPricePerOz ? sched.payableGoldOz * sched.realizedGoldPricePerOz : 0);
+        const tcDed = !sched.grossMetalRevenue && sched.tcRcDeductions ? Math.abs(sched.tcRcDeductions) : 0;
+        if ([expG, expG - tcDed].some((cand) => Math.abs((c.actual as number) - cand) <= Math.max(sched.moneyTol, 0.025 * Math.abs(c.actual as number)))) return true;
+      }
+      // RT95-11 (4): Realized Gold Price typo -> Metal Revenue <-> AISC Margin <-> Stream Delivery %
+      if (metalRevFail && typeof metalRevFail.actual === "number" && typeof c.actual === "number") {
+        const ozDenom = sched.payableGoldOz ?? sched.geosSold;
+        if (ozDenom && ozDenom > 0) {
+          const cuPart = sched.payableCopperLbs && sched.realizedCopperPricePerLb ? sched.payableCopperLbs * sched.realizedCopperPricePerLb : 0;
+          const tcAdd = !sched.grossMetalRevenue && sched.tcRcDeductions ? Math.abs(sched.tcRcDeductions) : 0;
+          const impAuPrices = [(metalRevFail.actual - cuPart) / ozDenom, (metalRevFail.actual + tcAdd - cuPart) / ozDenom];
+          if (c.accountKey === "MIN_AISC_MARGIN_PROOF" && sched.aiscPerOz !== undefined) {
+            if (impAuPrices.some((p) => p > 0 && Math.abs((c.actual as number) - (p - sched.aiscPerOz!)) <= Math.max(5, 0.02 * p))) return true;
+          }
+          if (c.accountKey === "MIN_STREAM_DELIVERY_PCT_PROOF" && sched.streamDeliveryCostPerOz !== undefined) {
+            if (impAuPrices.some((p) => p > 0 && Math.abs((c.actual as number) - Math.abs(sched.streamDeliveryCostPerOz!) / p) <= 0.008)) return true;
+          }
+        }
+      }
+      if (c.accountKey === "MIN_STREAM_DELIVERY_PCT_PROOF" && aiscMgnFail && typeof aiscMgnFail.actual === "number" && sched.aiscPerOz !== undefined && sched.streamDeliveryCostPerOz !== undefined && typeof c.actual === "number") {
+        const impAuP = aiscMgnFail.actual + sched.aiscPerOz;
+        if (impAuP > 0 && Math.abs(c.actual - Math.abs(sched.streamDeliveryCostPerOz) / impAuP) <= 0.008) return true;
+      }
+
+      // Sustaining CapEx/oz typo -> AISC Bridge -> AISC Margin
+      if (c.accountKey === "MIN_AISC_BRIDGE_PROOF" && sustPerOzFail && typeof sustPerOzFail.expected === "number" && sched.cashCostPerOz !== undefined && typeof c.actual === "number") {
+        const expA = sched.cashCostPerOz + sustPerOzFail.expected + (sched.gaExplPerOz ?? 0);
+        if (Math.abs(c.actual - expA) <= Math.max(5, 0.015 * Math.abs(c.actual))) return true;
+      }
+      if (c.accountKey === "MIN_AISC_MARGIN_PROOF" && aiscFail && typeof aiscFail.expected === "number" && sched.realizedGoldPricePerOz !== undefined && typeof c.actual === "number") {
+        if (Math.abs(c.actual - (sched.realizedGoldPricePerOz - aiscFail.expected)) <= Math.max(5, 0.015 * Math.abs(sched.realizedGoldPricePerOz))) return true;
+      }
+      // Metal Rev / Net Rev typo -> Net Rev Bridge, EBITDA Bridge, EBITDA Margin
+      const revSrc = netRevFail ?? metalRevFail;
+      if (revSrc && typeof revSrc.expected === "number" && revSrc.expected > 0 && typeof c.actual === "number") {
+        if (c.accountKey === "MIN_NET_REV_BRIDGE_PROOF" && metalRevFail && typeof metalRevFail.expected === "number" && sched.tcRcDeductions !== undefined) {
+          if (Math.abs(c.actual - (metalRevFail.expected - Math.abs(sched.tcRcDeductions))) <= Math.max(sched.moneyTol, 0.015 * Math.abs(c.actual))) return true;
+        }
+        if (c.accountKey === "MIN_EBITDA_BRIDGE_PROOF" && sched.operatingCosts !== undefined) {
+          if (Math.abs(c.actual - (revSrc.expected - Math.abs(sched.operatingCosts))) <= Math.max(sched.moneyTol, 0.015 * Math.abs(c.actual))) return true;
+        }
+        if (c.accountKey === "MIN_EBITDA_MARGIN_PROOF" && sched.ebitda !== undefined) {
+          if (Math.abs(c.actual - sched.ebitda / revSrc.expected) <= 0.005) return true;
+        }
+      }
+      // EBITDA typo -> EBITDA Margin, EBIT Bridge, Net Leverage
+      if (ebitdaFail && typeof ebitdaFail.expected === "number" && typeof c.actual === "number") {
+        const trueEb = ebitdaFail.expected;
+        const effRev = sched.netRevenue ?? sched.grossMetalRevenue;
+        if (c.accountKey === "MIN_EBITDA_MARGIN_PROOF" && effRev && effRev > 0) {
+          if (Math.abs(c.actual - trueEb / effRev) <= 0.005) return true;
+        } else if (c.accountKey === "MIN_EBIT_BRIDGE_PROOF" && sched.ddaExpense !== undefined) {
+          if (Math.abs(c.actual - (trueEb - Math.abs(sched.ddaExpense))) <= Math.max(sched.moneyTol, 0.015 * Math.abs(c.actual))) return true;
+        } else if (c.accountKey === "MIN_NET_LEVERAGE_PROOF" && sched.netDebt !== undefined && trueEb > 0) {
+          if (Math.abs(c.actual - sched.netDebt / (trueEb * annFactor)) <= Math.max(0.08, 0.02 * Math.abs(c.actual))) return true;
+        }
+      }
+      // CapEx Mix -> FCF Bridge & Sustaining CapEx/oz; Net Debt -> Net Leverage; Reserves Rollforward -> RLI
+      if (capexFail && typeof capexFail.expected === "number" && typeof capexFail.actual === "number" && typeof c.actual === "number") {
+        if (c.accountKey === "MIN_FCF_BRIDGE_PROOF" && sched.ocf !== undefined) {
+          if (Math.abs(c.actual - (sched.ocf - capexFail.expected)) <= Math.max(sched.moneyTol, 0.015 * Math.abs(c.actual))) return true;
+        }
+        if (c.accountKey === "MIN_SUST_CAPEX_PER_OZ_PROOF" && sched.growthCapex !== undefined && sched.payableGoldOz && sched.payableGoldOz > 0) {
+          const impSust = capexFail.actual - sched.growthCapex;
+          if (Math.abs(c.actual - impSust / sched.payableGoldOz) <= Math.max(5, 0.02 * Math.abs(c.actual))) return true;
+        }
+      }
+      if (c.accountKey === "MIN_NET_LEVERAGE_PROOF" && ndFail && typeof ndFail.expected === "number" && sched.ebitda && sched.ebitda > 0 && typeof c.actual === "number") {
+        if (Math.abs(c.actual - ndFail.expected / (sched.ebitda * annFactor)) <= Math.max(0.08, 0.02 * Math.abs(c.actual))) return true;
+      }
+      if (c.accountKey === "MIN_RESERVE_LIFE_PROOF" && resRfFail && typeof resRfFail.expected === "number" && typeof c.actual === "number") {
+        const annProd = (sched.payableGoldOz ?? sched.geosSold ?? 0) * annFactor;
+        if (annProd > 0 && Math.abs(c.actual - resRfFail.expected / annProd) <= Math.max(0.4, 0.03 * Math.abs(c.actual))) return true;
+      }
+      return false;
+    };
+    const distinctMinFails = minFails.filter((c) => !isCascadingMinDerived(c));
+    const minScore = Math.max(0, Math.round(100 - distinctMinFails.length * 25 - miningMetalsAudit.warningCount * 8));
+    const minTags: string[] = [];
+    if (miningMetalsAudit.metrics.latestSubSector) minTags.push(miningMetalsAudit.metrics.latestSubSector);
+    if (miningMetalsAudit.metrics.latestAiscPerOz !== undefined) {
+      minTags.push(`AISC ${formatMiningCurrencySymbol(miningMetalsAudit.metrics.latestCurrency)}${miningMetalsAudit.metrics.latestAiscPerOz.toFixed(0)}/oz`);
+    }
+    if (miningMetalsAudit.metrics.latestEbitdaMarginPct !== undefined) minTags.push(`EBITDA ${(miningMetalsAudit.metrics.latestEbitdaMarginPct * 100).toFixed(1)}%`);
+    if (miningMetalsAudit.metrics.latestReserveLifeYears !== undefined) minTags.push(`RLI ${miningMetalsAudit.metrics.latestReserveLifeYears.toFixed(1)}y`);
+    pillars.push({
+      id: "MINING_METALS_ROYALTIES",
+      name: "Metals, Mining & Royalties",
+      status: miningMetalsAudit.overallStatus,
+      score: minScore,
+      weight: 1,
+      passCount: miningMetalsAudit.passCount,
+      warningCount: miningMetalsAudit.warningCount,
+      failCount: miningMetalsAudit.failCount,
+      headline: `Metals, Mining & Royalties (${miningMetalsAudit.metrics.periodsAnalyzed} periods${minTags.length > 0 ? ` · ${minTags.join(" · ")}` : ""}): ${miningMetalsAudit.passCount} Pass · ${miningMetalsAudit.warningCount} Warn · ${miningMetalsAudit.failCount} Fail`,
+    });
+    for (const c of miningMetalsAudit.checks) {
+      if (c.status === "FAIL") {
+        const isDerived = isCascadingMinDerived(c);
+        pushFlag("MINING_METALS_ROYALTIES", "Metals, Mining & Royalties", isDerived ? "HIGH" : "CRITICAL", "RED", c.label, c.detail, c.refs);
+      } else if (c.status === "WARNING") {
+        pushFlag("MINING_METALS_ROYALTIES", "Metals, Mining & Royalties", "MEDIUM", "AMBER", c.label, c.detail, c.refs);
+      }
+    }
+  } else {
+    pillars.push({
+      id: "MINING_METALS_ROYALTIES",
+      name: "Metals, Mining & Royalties",
+      status: "NOT_APPLICABLE",
+      score: null,
+      weight: 1,
+      passCount: 0,
+      warningCount: 0,
+      failCount: 0,
+      headline: "No Metals, Mining, Gold/Copper Operations or Precious-Metal Royalty/Streaming (Metallurgy, WGC AISC/oz, TC/RC, GEOs, P&P Reserves Rollforward or RLI) schedule detected.",
+    });
+  }
+
+  // ── Pillar 77: Multi-Currency ASC 830 FX & Constant-Currency Audit (Weight 1 — 17×2% + 66×1% = 100%) ──
   const fxMat =
     safeMateriality !== undefined
       ? safeMateriality
@@ -9783,6 +9988,7 @@ export function runExecutiveDiligenceSuite(
     epcConstructionAudit,
     insuranceBrokerAudit,
     transportInfraAudit,
+    miningMetalsAudit,
     fx,
     saas,
     capTable,
@@ -9823,7 +10029,7 @@ export function buildDealRoomMemoMarkdown(
   lines.push(``);
 
   lines.push(
-    `## 82-Pillar Diligence Scorecard`,
+    `## 83-Pillar Diligence Scorecard`,
     ``,
     `| Pillar | Status | Score | Weight | Pass | Warn | Fail | Summary |`,
     `| --- | :---: | ---: | ---: | ---: | ---: | ---: | --- |`,
