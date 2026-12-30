@@ -1,7 +1,7 @@
 /**
- * Crossfoot v6.3.0 — Unified 41-Pillar Institutional M&A / QoE & Investment Committee (IC) Deal-Room Diligence Suite!
+ * Crossfoot v6.4.0 — Unified 42-Pillar Institutional M&A / QoE & Investment Committee (IC) Deal-Room Diligence Suite!
  *
- * Orchestrates ALL 41 deterministic Crossfoot financial verification engines in a single zero-upload pass (weights sum = 100%: 9×4% + 32×2% = 100%).
+ * Orchestrates ALL 42 deterministic Crossfoot financial verification engines in a single zero-upload pass (weights sum = 100%: 8×4% + 34×2% = 100%).
  *  1. Excel Formula AST & Structural Integrity Audit (4%)
  *  2. 3-Statement Integrated Model Audit (4%)
  *  3. Institutional DCF, Enterprise Value Bridge & Multiples Valuation Audit (2%)
@@ -36,13 +36,14 @@
  * 32. ASC 946 / IFRS 10 PE/VC/Hedge Fund NAV Waterfall, Partner Capital Account, Carried Interest & ILPA Multiples Audit (2%)
  * 33. ASC 932 / SEC Reg S-X 4-10 / IFRS 6 Oil, Gas & Mining Extractive Reserves, DD&A, SMOG / PV-10 & Ceiling Test Audit (2%)
  * 34. NAREIT / EPRA Commercial Real Estate & REIT FFO, AFFO, Same-Store NOI, Cap Rate Valuation & CRE Debt Audit (2%)
- * 35. Multi-Currency ASC 830 / IAS 21 FX Translation & Constant-Currency Attribution Audit (2%)
- * 36. SaaS ARR Waterfall, Cohort Retention (NDR/GRR) & Unit Economics Audit (2%)
- * 37. Cap Table, Option Pool, SAFE/Convertible & ASC 260 Diluted EPS Audit (2%)
- * 38. CFO Working Capital Efficiency (DSO/DIO/DPO/CCC/NWC) & FCF/SaaS KPI Benchmarks (2%)
- * 39. Exact-Interval Bank Debt Covenant Compliance Certificate (2%)
- * 40. Forensic Benford's Law, Round-Number Plug Clustering & Log-MAD Outlier Screening (2%)
- * 41. Multi-Period YoY/QoQ Financial Variance Bridge & Top Drivers (2%)
+ * 35. Basel III / FFIEC Call Report Bank Capital Adequacy (CET1/T1/RBC/Leverage), NIM, Efficiency, LDR, LCR & NSFR Audit (2%)
+ * 36. Multi-Currency ASC 830 / IAS 21 FX Translation & Constant-Currency Attribution Audit (2%)
+ * 37. SaaS ARR Waterfall, Cohort Retention (NDR/GRR) & Unit Economics Audit (2%)
+ * 38. Cap Table, Option Pool, SAFE/Convertible & ASC 260 Diluted EPS Audit (2%)
+ * 39. CFO Working Capital Efficiency (DSO/DIO/DPO/CCC/NWC) & FCF/SaaS KPI Benchmarks (2%)
+ * 40. Exact-Interval Bank Debt Covenant Compliance Certificate (2%)
+ * 41. Forensic Benford's Law, Round-Number Plug Clustering & Log-MAD Outlier Screening (2%)
+ * 42. Multi-Period YoY/QoQ Financial Variance Bridge & Top Drivers (2%)
  * (Total weights = 100%!)
  *
  * Produces:
@@ -104,6 +105,7 @@ import { runInsuranceAudit, type InsuranceAuditReport } from "./insuranceAudit.t
 import { runFundNavAudit, type FundNavAuditReport } from "./fundNavAudit.ts";
 import { runExtractiveAudit, volumeUnitToBase, type ExtractiveAuditReport } from "./extractiveAudit.ts";
 import { runReitFfoAudit, type ReitAuditReport } from "./reitFfoAudit.ts";
+import { runBankCapitalAudit, type BankAuditReport } from "./bankCapitalAudit.ts";
 
 export type DiligencePillarId =
   | "EXCEL_AST"
@@ -140,6 +142,7 @@ export type DiligencePillarId =
   | "FUND_NAV_ASC946"
   | "EXTRACTIVE_ASC932"
   | "REIT_NAREIT_FFO"
+  | "BANK_BASEL3_CAPITAL"
   | "FX_TRANSLATION"
   | "SAAS_COHORT"
   | "CAP_TABLE"
@@ -227,6 +230,7 @@ export interface DealRoomDiligenceReport {
   fundNavAudit?: FundNavAuditReport;
   extractiveAudit?: ExtractiveAuditReport;
   reitAudit?: ReitAuditReport;
+  bankAudit?: BankAuditReport;
   fx?: FxTranslationAuditReport;
   saas?: SaasCohortAuditReport;
   capTable?: CapTableAuditReport;
@@ -266,7 +270,7 @@ function priorityRank(p: RedFlagPriority): number {
 }
 
 /**
- * Execute the full 40-pillar Crossfoot Institutional IC Deal-Room Diligence Suite.
+ * Execute the full 42-pillar Crossfoot Institutional IC Deal-Room Diligence Suite.
  */
 export function runExecutiveDiligenceSuite(
   input: {
@@ -1901,7 +1905,7 @@ export function runExecutiveDiligenceSuite(
       name: "ASC 505 / IAS 1 Stockholders' Equity",
       status: equityAudit.overallStatus,
       score: eqScore,
-      weight: 4,
+      weight: 2,
       passCount: equityAudit.passCount,
       warningCount: equityAudit.warningCount,
       failCount: equityAudit.failCount,
@@ -1936,7 +1940,7 @@ export function runExecutiveDiligenceSuite(
       name: "ASC 505 / IAS 1 Stockholders' Equity",
       status: "NOT_APPLICABLE",
       score: null,
-      weight: 4,
+      weight: 2,
       passCount: 0,
       warningCount: 0,
       failCount: 0,
@@ -3495,7 +3499,142 @@ export function runExecutiveDiligenceSuite(
     });
   }
 
-  // ── Pillar 35: Multi-Currency ASC 830 FX & Constant-Currency Audit (Weight 2) ──
+  // ── Pillar 35: Basel III / FFIEC Call Report Bank Capital Adequacy, NIM, Efficiency & Liquidity Audit (Weight 2) ──
+  const bankAudit = runBankCapitalAudit(input, { materiality: safeMateriality });
+  for (const w of bankAudit.warnings) addWarning(w);
+  if (bankAudit.overallStatus !== "INCOMPLETE") {
+    // Deduplicate single-cell fan-out (Tier 1 Stack -> Total Cap / Tier 1 Ratio / Leverage; Total Cap -> Total RBC; TCE -> TCE/TA; NII -> NIM / Total Rev / PPNR / Efficiency; Total Rev -> PPNR / Efficiency)
+    const failedTier1 = new Map<string, { expected: number; actual: number }>();
+    const failedTotCap = new Map<string, { expected: number; actual: number }>();
+    const failedTce = new Map<string, { expected: number; actual: number }>();
+    const failedTangAssets = new Map<string, { expected: number; actual: number }>();
+    const failedNii = new Map<string, { expected: number; actual: number }>();
+    const failedTotRev = new Map<string, { expected: number; actual: number }>();
+    const bankSchedByKey = new Map<string, (typeof bankAudit.schedule)[number]>();
+    for (const s of bankAudit.schedule) bankSchedByKey.set(`${s.sheet}::${s.period}`, s);
+
+    for (const c of bankAudit.checks) {
+      if (c.status !== "FAIL" || !c.period || c.expectedValue === undefined || c.actualValue === undefined) continue;
+      const k = `${c.sheet}::${c.period}`;
+      if (c.accountKey === "BANK_TIER1_STACK_PROOF") failedTier1.set(k, { expected: c.expectedValue, actual: c.actualValue });
+      else if (c.accountKey === "BANK_TOTAL_CAP_STACK_PROOF") failedTotCap.set(k, { expected: c.expectedValue, actual: c.actualValue });
+      else if (c.accountKey === "BANK_TCE_PROOF") failedTce.set(k, { expected: c.expectedValue, actual: c.actualValue });
+      else if (c.accountKey === "BANK_TANGIBLE_ASSETS_PROOF") failedTangAssets.set(k, { expected: c.expectedValue, actual: c.actualValue });
+      else if (c.accountKey === "BANK_NII_PROOF") failedNii.set(k, { expected: c.expectedValue, actual: c.actualValue });
+      else if (c.accountKey === "BANK_TOTAL_REV_PROOF") failedTotRev.set(k, { expected: c.expectedValue, actual: c.actualValue });
+    }
+    const isCascadingBankDerived = (c: (typeof bankAudit.checks)[number]): boolean => {
+      if (c.status !== "FAIL" || !c.period || c.expectedValue === undefined || c.actualValue === undefined) return false;
+      const key = `${c.sheet}::${c.period}`;
+      const sched = bankSchedByKey.get(key);
+      // RT54-12: Use sheet-scale moneyTol from bankAudit schedule instead of hardcoded $1!
+      const tightTol = Math.max(
+        safeMateriality ?? 0,
+        sched?.moneyTol ?? 1,
+        1e-9 * Math.max(1, Math.abs(c.expectedValue), Math.abs(c.actualValue)),
+      );
+
+      const t1Err = failedTier1.get(key);
+      if (t1Err && c.accountKey === "BANK_TOTAL_CAP_STACK_PROOF") {
+        const d = t1Err.actual - t1Err.expected;
+        if (Math.abs(c.actualValue - (c.expectedValue - d)) <= tightTol) return true;
+      }
+      if (t1Err && c.accountKey === "BANK_TIER1_RATIO_PROOF" && sched?.rwa && sched.rwa > 0) {
+        if (Math.abs(c.actualValue - t1Err.expected / sched.rwa) <= 0.0015) return true;
+      }
+      if (t1Err && c.accountKey === "BANK_TIER1_LEVERAGE_PROOF" && sched?.leverageExposure && sched.leverageExposure > 0) {
+        if (Math.abs(c.actualValue - t1Err.expected / sched.leverageExposure) <= 0.0015) return true;
+      }
+      if (t1Err && c.accountKey === "BANK_SLR_PROOF" && sched?.slrExposure && sched.slrExposure > 0) {
+        if (Math.abs(c.actualValue - t1Err.expected / sched.slrExposure) <= 0.0015) return true;
+      }
+      const tcErr = failedTotCap.get(key);
+      if (tcErr && c.accountKey === "BANK_TOTAL_RBC_RATIO_PROOF" && sched?.rwa && sched.rwa > 0) {
+        if (Math.abs(c.actualValue - tcErr.expected / sched.rwa) <= 0.0015) return true;
+      }
+      const tceErr = failedTce.get(key);
+      const taErr = failedTangAssets.get(key);
+      if ((tceErr || taErr) && c.accountKey === "BANK_TCE_RATIO_PROOF") {
+        const trueTce = tceErr ? tceErr.expected : sched?.tangibleCommonEquity;
+        const trueTa = taErr ? taErr.expected : sched?.tangibleAssets;
+        if (trueTce !== undefined && trueTa !== undefined && trueTa > 0) {
+          if (Math.abs(c.actualValue - trueTce / trueTa) <= 0.0015) return true;
+        }
+      }
+      const niiErr = failedNii.get(key);
+      if (niiErr && c.accountKey === "BANK_NIM_PROOF" && sched?.avgEarningAssets && sched.avgEarningAssets > 0) {
+        const annTrue = sched.niiIsAnnualized ? niiErr.expected : niiErr.expected * sched.periodsPerYear;
+        if (Math.abs(c.actualValue - annTrue / sched.avgEarningAssets) <= 0.0015) return true;
+      }
+      if (niiErr && c.accountKey === "BANK_TOTAL_REV_PROOF") {
+        const d = niiErr.actual - niiErr.expected;
+        if (Math.abs(c.actualValue - (c.expectedValue - d)) <= tightTol) return true;
+      }
+      // RT54-12: Also deduplicate NII -> PPNR / Efficiency directly when Total Revenue row is omitted!
+      if (niiErr && sched?.totalRevenue === undefined && sched?.nonInterestIncome !== undefined) {
+        const trueRev = niiErr.expected + sched.nonInterestIncome;
+        if (c.accountKey === "BANK_PPNR_PROOF" && sched.nonInterestExpense !== undefined) {
+          const truePpnr = trueRev - Math.abs(sched.nonInterestExpense);
+          if (Math.abs(c.actualValue - truePpnr) <= tightTol) return true;
+        }
+        if (c.accountKey === "BANK_EFFICIENCY_RATIO_PROOF" && sched.nonInterestExpense !== undefined && trueRev > 0) {
+          if (Math.abs(c.actualValue - Math.abs(sched.nonInterestExpense) / trueRev) <= 0.0015) return true;
+        }
+      }
+      const revErr = failedTotRev.get(key);
+      if (revErr && c.accountKey === "BANK_PPNR_PROOF") {
+        const d = revErr.actual - revErr.expected;
+        if (Math.abs(c.actualValue - (c.expectedValue - d)) <= tightTol) return true;
+      }
+      if (revErr && c.accountKey === "BANK_EFFICIENCY_RATIO_PROOF" && sched?.nonInterestExpense !== undefined && revErr.expected > 0) {
+        if (Math.abs(c.actualValue - Math.abs(sched.nonInterestExpense) / revErr.expected) <= 0.0015) return true;
+      }
+      return false;
+    };
+    const distinctBankFails = bankAudit.checks.filter((c) => c.status === "FAIL" && !isCascadingBankDerived(c));
+    const bankScore = Math.max(0, Math.round(100 - distinctBankFails.length * 24 - bankAudit.warningCount * 8));
+    pillars.push({
+      id: "BANK_BASEL3_CAPITAL",
+      name: "Basel III / FFIEC Bank Capital & NIM",
+      status: bankAudit.overallStatus,
+      score: bankScore,
+      weight: 2,
+      passCount: bankAudit.passCount,
+      warningCount: bankAudit.warningCount,
+      failCount: bankAudit.failCount,
+      headline: `${bankAudit.metrics.standardLabel} (${bankAudit.metrics.periodCount} periods${bankAudit.metrics.latestCet1Ratio !== undefined ? ` · CET1 ${(bankAudit.metrics.latestCet1Ratio * 100).toFixed(2)}%` : ""}): ${bankAudit.passCount} Pass · ${bankAudit.warningCount} Warn · ${bankAudit.failCount} Fail`,
+    });
+    for (const c of bankAudit.checks) {
+      if (c.status === "FAIL") {
+        const isDerived = isCascadingBankDerived(c);
+        pushFlag(
+          "BANK_BASEL3_CAPITAL",
+          "Basel III / FFIEC Bank Capital & NIM",
+          isDerived ? "HIGH" : "CRITICAL",
+          "RED",
+          c.title,
+          c.detail,
+          c.refs,
+        );
+      } else if (c.status === "WARNING") {
+        pushFlag("BANK_BASEL3_CAPITAL", "Basel III / FFIEC Bank Capital & NIM", "MEDIUM", "AMBER", c.title, c.detail, c.refs);
+      }
+    }
+  } else {
+    pillars.push({
+      id: "BANK_BASEL3_CAPITAL",
+      name: "Basel III / FFIEC Bank Capital & NIM",
+      status: "NOT_APPLICABLE",
+      score: null,
+      weight: 2,
+      passCount: 0,
+      warningCount: 0,
+      failCount: 0,
+      headline: "No Basel III / FFIEC Call Report capital adequacy, NIM, efficiency ratio, LCR, or NSFR schedule detected.",
+    });
+  }
+
+  // ── Pillar 36: Multi-Currency ASC 830 FX & Constant-Currency Audit (Weight 2) ──
   const fxMat =
     safeMateriality !== undefined
       ? safeMateriality
@@ -3910,6 +4049,7 @@ export function runExecutiveDiligenceSuite(
     fundNavAudit,
     extractiveAudit,
     reitAudit,
+    bankAudit,
     fx,
     saas,
     capTable,
@@ -3943,7 +4083,7 @@ export function buildDealRoomMemoMarkdown(
   lines.push(``);
 
   lines.push(
-    `## 41-Pillar Diligence Scorecard`,
+    `## 42-Pillar Diligence Scorecard`,
     ``,
     `| Pillar | Status | Score | Weight | Pass | Warn | Fail | Summary |`,
     `| --- | :---: | ---: | ---: | ---: | ---: | ---: | --- |`,

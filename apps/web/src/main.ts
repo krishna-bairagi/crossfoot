@@ -60,6 +60,7 @@ import {
   buildFundNavAuditMemoMarkdown,
   buildExtractiveAuditMemoMarkdown,
   buildReitFfoAuditMemoMarkdown,
+  buildBankCapitalAuditMemoMarkdown,
   buildSaasAuditMemoMarkdown,
   buildSignOffLedgerCsv,
   buildValuationMemoMarkdown,
@@ -121,6 +122,7 @@ import {
   runFundNavAudit,
   runExtractiveAudit,
   runReitFfoAudit,
+  runBankCapitalAudit,
   runSaasCohortAudit,
   runThreeStatementModelAudit,
   runValuationAudit,
@@ -174,6 +176,7 @@ import {
   type FundNavAuditReport,
   type ExtractiveAuditReport,
   type ReitAuditReport,
+  type BankAuditReport,
   type ReviewerSignOff,
   type RoundingMode,
   type SaasCohortAuditReport,
@@ -229,6 +232,7 @@ import {
   exportFundNavAuditXlsx,
   exportExtractiveAuditXlsx,
   exportReitFfoAuditXlsx,
+  exportBankCapitalAuditXlsx,
   exportSaasCohortAuditXlsx,
   exportSensitivityXlsx,
   exportSurgicalAuditedXlsx,
@@ -373,6 +377,7 @@ interface StudioState {
   fundNavReport: FundNavAuditReport | null;
   extractiveReport: ExtractiveAuditReport | null;
   reitReport: ReitAuditReport | null;
+  bankReport: BankAuditReport | null;
   dealRoomReport: DealRoomDiligenceReport | null;
   activeExcelRiskKind: string | null;
   excelRiskCursor: number;
@@ -460,6 +465,7 @@ const state: StudioState = {
   fundNavReport: null,
   extractiveReport: null,
   reitReport: null,
+  bankReport: null,
   dealRoomReport: null,
   activeExcelRiskKind: null,
   excelRiskCursor: 0,
@@ -1745,6 +1751,12 @@ function recomputeReportAndRender(): void {
     recomputeAndRenderReitPanel();
   } else {
     state.reitReport = null;
+  }
+  const bankPanel = document.getElementById("bank-panel");
+  if (bankPanel && !bankPanel.classList.contains("hidden")) {
+    recomputeAndRenderBankPanel();
+  } else {
+    state.bankReport = null;
   }
   const drPanel = document.getElementById("dealroom-panel");
   if (drPanel && !drPanel.classList.contains("hidden")) {
@@ -4514,6 +4526,7 @@ function wireEvents(): void {
   wireFundNavPanelEvents();
   wireExtractivePanelEvents();
   wireReitPanelEvents();
+  wireBankPanelEvents();
   wireDealRoomPanelEvents();
   wireManualSnipDrag();
 }
@@ -4563,6 +4576,7 @@ function resetSensitivityAndRiskUi(): void {
   state.fundNavReport = null;
   state.extractiveReport = null;
   state.reitReport = null;
+  state.bankReport = null;
   state.dealRoomReport = null;
   lastSensWorkbookFileName = "";
   const sensPanel = document.getElementById("sensitivity-panel");
@@ -4815,6 +4829,21 @@ function resetSensitivityAndRiskUi(): void {
   if (reitGrid) clearChildren(reitGrid);
   const reitTbody = document.getElementById("reit-checks-tbody");
   if (reitTbody) clearChildren(reitTbody);
+  document.getElementById("bank-panel")?.classList.add("hidden");
+  document.getElementById("open-bank-btn")?.setAttribute("aria-expanded", "false");
+  const bankSummary = document.getElementById("bank-summary");
+  if (bankSummary) bankSummary.textContent = "";
+  const bankExpBtn = document.getElementById("bank-export-xlsx-btn") as HTMLButtonElement | null;
+  if (bankExpBtn) bankExpBtn.disabled = true;
+  const bankCopyBtn = document.getElementById("bank-copy-md-btn") as HTMLButtonElement | null;
+  if (bankCopyBtn) {
+    bankCopyBtn.disabled = true;
+    bankCopyBtn.textContent = "Copy Bank Memo";
+  }
+  const bankGrid = document.getElementById("bank-summary-grid");
+  if (bankGrid) clearChildren(bankGrid);
+  const bankTbody = document.getElementById("bank-checks-tbody");
+  if (bankTbody) clearChildren(bankTbody);
   document.getElementById("dealroom-panel")?.classList.add("hidden");
   document.getElementById("open-dealroom-btn")?.setAttribute("aria-expanded", "false");
   clearSensitivityOutputsDom();
@@ -14325,6 +14354,272 @@ function wireReitPanelEvents(): void {
       }, 2000);
     } catch {
       showErrorBanner("Clipboard write blocked by browser — download REIT .xlsx instead.");
+    }
+  });
+}
+
+// ── v6.4.0: Interactive Basel III / FFIEC Bank Capital Adequacy, NIM & Liquidity Panel ──
+function recomputeAndRenderBankPanel(): void {
+  if (!state.pdfModel && !state.xlsxModel) {
+    state.bankReport = null;
+    const summaryEl = document.getElementById("bank-summary");
+    if (summaryEl) summaryEl.textContent = "";
+    const gridEl = document.getElementById("bank-summary-grid");
+    if (gridEl) clearChildren(gridEl);
+    const tbody = document.getElementById("bank-checks-tbody");
+    if (tbody) clearChildren(tbody);
+    const expBtn = document.getElementById("bank-export-xlsx-btn") as HTMLButtonElement | null;
+    if (expBtn) expBtn.disabled = true;
+    const copyBtn = document.getElementById("bank-copy-md-btn") as HTMLButtonElement | null;
+    if (copyBtn) copyBtn.disabled = true;
+    return;
+  }
+  const matDollars = Number(state.materialityMicro) / Number(DECIMAL_SCALE);
+  // RT54-17: Match CLI default sheet-scale rounding tolerance when Web Studio materiality is untouched ($0)!
+  const report = runBankCapitalAudit(
+    { pdfModel: state.pdfModel ?? undefined, xlsxModel: state.xlsxModel ?? undefined },
+    { materiality: matDollars > 0 ? matDollars : undefined },
+  );
+  state.bankReport = report;
+  renderBankPanel(report);
+}
+
+function renderBankPanel(report: BankAuditReport): void {
+  const summaryEl = document.getElementById("bank-summary");
+  const gridEl = document.getElementById("bank-summary-grid");
+  const tbody = document.getElementById("bank-checks-tbody");
+  const expBtn = document.getElementById("bank-export-xlsx-btn") as HTMLButtonElement | null;
+  const copyBtn = document.getElementById("bank-copy-md-btn") as HTMLButtonElement | null;
+  const isEmpty = report.overallStatus === "INCOMPLETE";
+  if (expBtn) expBtn.disabled = isEmpty;
+  if (copyBtn) copyBtn.disabled = isEmpty;
+
+  if (summaryEl) {
+    summaryEl.textContent = `${report.currency} · ${report.overallStatus} · ${report.metrics.standardLabel} · ${report.passCount} Pass · ${report.warningCount} Warn · ${report.failCount} Fail`;
+  }
+
+  if (gridEl) {
+    clearChildren(gridEl);
+    const symFor = (ccy?: string) => {
+      const c = (ccy ?? report.currency).toUpperCase();
+      return c === "USD" ? "$" : c === "EUR" ? "€" : c === "GBP" ? "£" : c === "JPY" || c === "CNY" ? "¥" : c === "INR" ? "₹" : c === "CAD" ? "C$" : c === "AUD" ? "A$" : c === "SGD" ? "S$" : c === "HKD" ? "HK$" : c === "CHF" ? "CHF " : c === "SEK" ? "kr " : `${c} `;
+    };
+    const fmtM = (v?: number, ccy?: string) => {
+      if (v === undefined) return "—";
+      const sym = symFor(ccy);
+      const abs = Math.abs(v);
+      if (abs < 0.005) return `${sym}0.00`;
+      const sign = v < 0 ? "-" : "";
+      if (abs >= 1e12) return `${sign}${sym}${(abs / 1e12).toFixed(2)}T`;
+      if (abs >= 1e9) return `${sign}${sym}${(abs / 1e9).toFixed(2)}B`;
+      if (abs >= 1e6) return `${sign}${sym}${(abs / 1e6).toFixed(2)}M`;
+      return `${sign}${sym}${abs.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+    };
+
+    const m = report.metrics;
+    const cards: Array<{ name: string; status: string; badge: string; lines: string[] }> = [];
+    const evalErrKeys = new Set(
+      report.checks.filter((c) => c.kind === "BANK_EVAL_ERROR" && c.accountKey).map((c) => c.accountKey!),
+    );
+
+    if (evalErrKeys.size > 0) {
+      const cnt = report.checks.filter((c) => c.kind === "BANK_EVAL_ERROR").length;
+      cards.push({
+        name: "Formula Evaluation Errors",
+        status: "BREACH",
+        badge: "BREAK",
+        lines: [`${cnt} cell(s) evaluated to Excel error — sign-off halted.`],
+      });
+    }
+
+    const capChecks = report.checks.filter(
+      (c) => c.kind === "BANK_CAPITAL_PROOF" || c.accountKey === "BANK_BASEL3_CAPITAL_WATCH",
+    );
+    const capErr = [
+      "CET1_CAPITAL_ERR", "AT1_CAPITAL_ERR", "TIER1_CAPITAL_ERR", "TIER2_CAPITAL_ERR", "TOTAL_REG_CAPITAL_ERR",
+      "RWA_ERR", "LEVERAGE_EXPOSURE_ERR", "SLR_EXPOSURE_ERR", "CET1_RATIO_ERR", "TIER1_RATIO_ERR", "TOTAL_RBC_RATIO_ERR",
+      "TIER1_LEVERAGE_RATIO_ERR", "SLR_ERR", "COMMON_EQUITY_ERR", "GOODWILL_ERR", "OTHER_INTANGIBLES_ERR",
+      "GOODWILL_INTANG_ERR", "TCE_ERR", "TOTAL_ASSETS_ERR", "TANGIBLE_ASSETS_ERR", "TCE_RATIO_ERR",
+    ].some((k) => evalErrKeys.has(k));
+    if (capChecks.length > 0 || capErr || m.latestCet1Ratio !== undefined) {
+      const hasFail = capErr || capChecks.some((c) => c.status === "FAIL");
+      const hasWarn = !hasFail && capChecks.some((c) => c.status === "WARNING");
+      cards.push({
+        name: "Basel III Capital Adequacy",
+        status: hasFail ? "BREACH" : hasWarn ? "AMBIGUOUS_ROUNDING" : "PASS",
+        badge: hasFail ? "BREAK" : hasWarn ? "REVIEW" : "TIED",
+        lines: [
+          `CET1 / Total RBC: ${m.latestCet1Ratio !== undefined ? `${(m.latestCet1Ratio * 100).toFixed(2)}%` : "—"} / ${m.latestTotalRbcRatio !== undefined ? `${(m.latestTotalRbcRatio * 100).toFixed(2)}%` : "—"}`,
+          `CET1 Cap / Lev: ${fmtM(m.latestCet1Capital, m.latestCet1Currency)} / ${m.latestTier1Leverage !== undefined ? `${(m.latestTier1Leverage * 100).toFixed(2)}%` : "—"}`,
+        ],
+      });
+    }
+
+    const earnChecks = report.checks.filter(
+      (c) => c.kind === "BANK_EARNINGS_PROOF" || c.accountKey === "BANK_EFFICIENCY_WATCH",
+    );
+    const earnErr = [
+      "INTEREST_INCOME_ERR", "INTEREST_EXPENSE_ERR", "NET_INTEREST_INCOME_ERR", "NET_INTEREST_INCOME_FTE_ERR", "AVG_EARNING_ASSETS_ERR",
+      "NIM_ERR", "NON_INTEREST_INCOME_ERR", "TOTAL_REVENUE_ERR", "NON_INTEREST_EXPENSE_ERR", "PPNR_ERR", "EFFICIENCY_RATIO_ERR",
+    ].some((k) => evalErrKeys.has(k));
+    if (earnChecks.length > 0 || earnErr || m.latestNim !== undefined || m.latestEfficiencyRatio !== undefined) {
+      const hasFail = earnErr || earnChecks.some((c) => c.status === "FAIL");
+      const hasWarn = !hasFail && earnChecks.some((c) => c.status === "WARNING");
+      cards.push({
+        name: "Net Interest Margin & Efficiency",
+        status: hasFail ? "BREACH" : hasWarn ? "AMBIGUOUS_ROUNDING" : "PASS",
+        badge: hasFail ? "BREAK" : hasWarn ? "REVIEW" : "TIED",
+        lines: [
+          `NII / NIM: ${fmtM(m.latestNii, m.latestNiiCurrency)} / ${m.latestNim !== undefined ? `${(m.latestNim * 100).toFixed(2)}%` : "—"}`,
+          `Efficiency Ratio: ${m.latestEfficiencyRatio !== undefined ? `${(m.latestEfficiencyRatio * 100).toFixed(2)}%` : "—"}`,
+        ],
+      });
+    }
+
+    const liqChecks = report.checks.filter(
+      (c) =>
+        c.kind === "BANK_LIQUIDITY_PROOF" ||
+        c.kind === "BANK_ASSET_QUALITY_PROOF" ||
+        c.accountKey === "BANK_LIQUIDITY_WATCH" ||
+        c.accountKey === "BANK_ASSET_QUALITY_WATCH",
+    );
+    const liqErr = [
+      "TOTAL_LOANS_ERR", "TOTAL_DEPOSITS_ERR", "LDR_ERR", "HQLA_ERR", "NET_CASH_OUTFLOWS_ERR", "LCR_ERR",
+      "ASF_ERR", "RSF_ERR", "NSFR_ERR", "NPL_ERR", "ACL_ERR", "NPL_RATIO_ERR", "NPL_COVERAGE_ERR",
+    ].some((k) => evalErrKeys.has(k));
+    if (liqChecks.length > 0 || liqErr || m.latestLcr !== undefined || m.latestLdr !== undefined || m.latestNplRatio !== undefined) {
+      const hasFail = liqErr || liqChecks.some((c) => c.status === "FAIL");
+      const hasWarn = !hasFail && liqChecks.some((c) => c.status === "WARNING");
+      cards.push({
+        name: "Liquidity (LCR/NSFR) & Asset Quality",
+        status: hasFail ? "BREACH" : hasWarn ? "AMBIGUOUS_ROUNDING" : "PASS",
+        badge: hasFail ? "BREAK" : hasWarn ? "REVIEW" : "TIED",
+        lines: [
+          `LCR / NSFR: ${m.latestLcr !== undefined ? `${(m.latestLcr * 100).toFixed(1)}%` : "—"} / ${m.latestNsfr !== undefined ? `${(m.latestNsfr * 100).toFixed(1)}%` : "—"}`,
+          `LDR / NPL: ${m.latestLdr !== undefined ? `${(m.latestLdr * 100).toFixed(1)}%` : "—"} / ${m.latestNplRatio !== undefined ? `${(m.latestNplRatio * 100).toFixed(2)}%` : "—"}`,
+        ],
+      });
+    }
+
+    for (const card of cards) {
+      const elCard = el("div", `cov-card cov-${card.status}`);
+      const head = el("div", "cov-card-head");
+      head.appendChild(el("span", "cov-name", card.name));
+      const badgeCls =
+        card.status === "BREACH"
+          ? "sev-pill sev-pill-RED"
+          : card.status === "AMBIGUOUS_ROUNDING"
+            ? "sev-pill sev-pill-AMBER"
+            : "sev-pill sev-pill-GREEN";
+      head.appendChild(el("span", badgeCls, card.badge));
+      elCard.appendChild(head);
+      for (const line of card.lines) elCard.appendChild(el("div", "cov-detail mono-sm", line));
+      gridEl.appendChild(elCard);
+    }
+    for (const w of report.warnings) {
+      gridEl.appendChild(el("div", "rollover-item", `⚠ ${w}`));
+    }
+  }
+
+  if (tbody) {
+    clearChildren(tbody);
+    if (report.checks.length === 0) {
+      const tr = el("tr");
+      const td = el(
+        "td",
+        "muted",
+        "No Basel III / FFIEC Call Report capital adequacy, NIM, efficiency ratio, LCR, or NSFR schedule detected in the loaded workbook.",
+      );
+      td.colSpan = 6;
+      tr.appendChild(td);
+      tbody.appendChild(tr);
+      return;
+    }
+    for (const c of report.checks) {
+      const tr = el("tr");
+      tr.appendChild(el("td", "mono-sm", c.id));
+      const checkTd = el("td");
+      checkTd.appendChild(el("div", "", c.title));
+      checkTd.appendChild(el("div", "muted mono-sm", c.detail));
+      tr.appendChild(checkTd);
+      tr.appendChild(el("td", "mono-sm", c.formattedExpected ?? "—"));
+      tr.appendChild(el("td", "mono-sm", c.formattedActual ?? "—"));
+      const cellsTd = el("td", "mono-sm");
+      if (c.refs.length > 0) {
+        for (const ref of c.refs) {
+          const btn = el("button", "mini-btn", `${ref.sheet}!${ref.address}`);
+          btn.type = "button";
+          btn.addEventListener("click", () => jumpToWorkbookCell(ref.sheet, ref.address));
+          cellsTd.appendChild(btn);
+        }
+      } else {
+        cellsTd.textContent = "—";
+      }
+      tr.appendChild(cellsTd);
+      const pillTd = el("td");
+      const sevCls =
+        c.status === "FAIL" ? "sev-pill sev-pill-RED" : c.status === "WARNING" ? "sev-pill sev-pill-AMBER" : "sev-pill sev-pill-GREEN";
+      pillTd.appendChild(el("span", sevCls, c.status));
+      tr.appendChild(pillTd);
+      tbody.appendChild(tr);
+    }
+  }
+}
+
+function wireBankPanelEvents(): void {
+  const openBtn = document.getElementById("open-bank-btn");
+  const closeBtn = document.getElementById("close-bank-btn");
+  const panel = document.getElementById("bank-panel");
+  const exportXlsxBtn = document.getElementById("bank-export-xlsx-btn");
+  const copyMdBtn = document.getElementById("bank-copy-md-btn");
+  let copyTimer: ReturnType<typeof setTimeout> | null = null;
+
+  openBtn?.addEventListener("click", () => {
+    if (!panel || (!state.pdfModel && !state.xlsxModel)) return;
+    if (!panel.classList.contains("hidden")) {
+      panel.classList.add("hidden");
+      openBtn.setAttribute("aria-expanded", "false");
+      return;
+    }
+    panel.classList.remove("hidden");
+    openBtn.setAttribute("aria-expanded", "true");
+    recomputeAndRenderBankPanel();
+    panel.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  });
+  closeBtn?.addEventListener("click", () => {
+    panel?.classList.add("hidden");
+    openBtn?.setAttribute("aria-expanded", "false");
+  });
+  exportXlsxBtn?.addEventListener("click", () => {
+    if (!state.bankReport) recomputeAndRenderBankPanel();
+    if (!state.bankReport || state.bankReport.overallStatus === "INCOMPLETE") return;
+    try {
+      const bytes = exportBankCapitalAuditXlsx(state.bankReport, state.engagement);
+      const base = state.bankReport.sourceName.replace(/[^A-Za-z0-9._-]+/g, "_").slice(0, 48);
+      triggerDownload(
+        bytes,
+        `Crossfoot_Bank_Basel3_${base}.xlsx`,
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      );
+    } catch (err) {
+      showErrorBanner(`Bank .xlsx export failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  });
+  copyMdBtn?.addEventListener("click", async () => {
+    if (!state.bankReport) recomputeAndRenderBankPanel();
+    if (!state.bankReport || state.bankReport.overallStatus === "INCOMPLETE") return;
+    const md = buildBankCapitalAuditMemoMarkdown(state.bankReport, state.engagement)
+      .replace(/\r\n?/g, "\n")
+      .replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, "?");
+    try {
+      await navigator.clipboard.writeText(md);
+      copyMdBtn.textContent = "Copied Memo ✓";
+      if (copyTimer) clearTimeout(copyTimer);
+      copyTimer = setTimeout(() => {
+        copyMdBtn.textContent = "Copy Bank Memo";
+      }, 2000);
+    } catch {
+      showErrorBanner("Clipboard write blocked by browser — download Bank .xlsx instead.");
     }
   });
 }

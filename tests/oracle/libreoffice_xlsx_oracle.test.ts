@@ -885,6 +885,17 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
             ["SMALL_B2_B5_2", { formula: "=SMALL(B2:B5,2)" }],
             ["PROB_C2_H5", { formula: "=PROB(Data!C2:C5,Data!H2:H5,850,1000)" }],
             ["PERMUT_7_3", { formula: "=PERMUT(7,3)" }],
+            // v6.4.0 (770 FNS -> 770/770 LIVE CALC ROWS!!): +10 Non-Duplicate Live LibreOffice Calc parity checks backing v6.4.0 LEGACY.* math/combinatorial handlers!
+            ["SUMSQ_3_4_12", { formula: "=SUMSQ(3,4,12)" }],
+            ["MROUND_23_5", { formula: "=MROUND(23,5)" }],
+            ["COMBIN_9_4", { formula: "=COMBIN(9,4)" }],
+            ["QUOTIENT_37_6", { formula: "=QUOTIENT(37,6)" }],
+            ["GCD_48_180", { formula: "=GCD(48,180)" }],
+            ["LCM_12_18_20", { formula: "=LCM(12,18,20)" }],
+            ["SQRTPI_9", { formula: "=SQRTPI(9)" }],
+            ["MULTINOMIAL_3_2_1", { formula: "=MULTINOMIAL(3,2,1)" }],
+            ["SERIESSUM_2_1_1_D2_D5", { formula: "=SERIESSUM(2,1,1,Data!D2:D5)" }],
+            ["FACTDOUBLE_11", { formula: "=FACTDOUBLE(11)" }],
           ],
         },
       ]);
@@ -1728,6 +1739,17 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
         759: 4, // SMALL([3400, 850, 4, 4], 2) = 4 exact
         760: 0.5, // PROB([1200, 850, 950, 400], [0.1, 0.2, 0.3, 0.4], 850, 1000) = 0.2 + 0.3 = 0.5 exact!
         761: 210, // PERMUT(7, 3) = 7*6*5 = 210 exact
+        // v6.4.0 (770 FNS! 760 -> 770/770 LIVE CALC ROWS!!)
+        762: 169, // SUMSQ(3, 4, 12) = 9+16+144 = 169 exact
+        763: 25, // MROUND(23, 5) = 25 exact
+        764: 126, // COMBIN(9, 4) = 126 exact
+        765: 6, // QUOTIENT(37, 6) = 6 exact
+        766: 12, // GCD(48, 180) = 12 exact
+        767: 180, // LCM(12, 18, 20) = 180 exact
+        768: Math.sqrt(9 * Math.PI), // SQRTPI(9) = 3*sqrt(pi)
+        769: 60, // MULTINOMIAL(3, 2, 1) = 6! / (3!*2!*1!) = 60 exact (RT54-13 non-duplicate!)
+        770: 88, // SERIESSUM(2, 1, 1, [2, 3, 1, 4]) = 2*2 + 3*4 + 1*8 + 4*16 = 4+12+8+64 = 88 exact!
+        771: 10395, // FACTDOUBLE(11) = 11*9*7*5*3*1 = 10395 exact (RT54-13 non-duplicate!)
       };
 
       const parsedLocal = await parseXlsxBytes(rawBytes, "local.xlsx");
@@ -1783,7 +1805,7 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
         expect(existsSync(loOutPath)).toBe(true);
         const parsedLo = await parseXlsxBytes(new Uint8Array(readFileSync(loOutPath)), "lo_recalc.xlsx");
         const modelSheet = parsedLo.sheets.find((s) => s.name === "Model")!;
-        // Verify EVERY SINGLE ONE of the 700 oracle rows (B2..B701) against REAL LibreOffice Calc!
+        // Verify EVERY SINGLE ONE of the 770 oracle rows (B2..B771) against REAL LibreOffice Calc!
         for (const rowStr of Object.keys(expectedByRow)) {
           const r = Number(rowStr);
           const cell = modelSheet.cells.get(`B${r}`)!;

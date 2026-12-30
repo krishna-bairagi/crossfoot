@@ -51,6 +51,7 @@ import {
   type FundNavAuditReport,
   type ExtractiveAuditReport,
   type ReitAuditReport,
+  type BankAuditReport,
   type SaasCohortAuditReport,
   type EngagementMetadata,
   type ForensicAuditReport,
@@ -6045,5 +6046,168 @@ export function exportReitFfoAuditXlsx(
   return buildCleanXlsxBytes([
     { name: "_Crossfoot_REIT_Audit", rows: auditRows },
     { name: "_Crossfoot_REIT_Sched", rows: schedRows },
+  ]);
+}
+
+/**
+ * v6.4.0: Export Basel III / FFIEC Call Report Bank Capital Adequacy, NIM, Efficiency & Liquidity Audit Workbook!
+ * Generates a 2-tab live-formula Excel workbook (`_Crossfoot_Bank_Audit` + `_Crossfoot_Bank_Sched`).
+ */
+export function exportBankCapitalAuditXlsx(
+  report: BankAuditReport,
+  engagement?: EngagementMetadata,
+): Uint8Array {
+  const clip = (s: string) => s.replace(/[\x00-\x08\x0b-\x0c\x0e-\x1f\x7f-\x9f]/g, " ").slice(0, 32000);
+  const checkRows: SimpleSheetInput["rows"] = report.checks.map((c) => [
+    c.id,
+    c.kind,
+    c.period ?? "—",
+    clip(c.title),
+    clip(c.formattedExpected ?? "—"),
+    clip(c.formattedActual ?? "—"),
+    c.status,
+    clip(c.refs.map((r) => `${r.sheet}!${r.address}`).join(", ") || "—"),
+    clip(c.detail),
+  ]);
+  const firstCheckRow = 11;
+  const lastCheckRow = Math.max(firstCheckRow, firstCheckRow + checkRows.length - 1);
+
+  const auditRows: SimpleSheetInput["rows"] = [
+    ["Crossfoot Basel III / FFIEC Call Report Capital Adequacy, NIM & Liquidity Audit Report", `v${CROSSFOOT_VERSION}`],
+    ["Bank / Institution", clip(engagement?.clientName ?? report.sourceName)],
+    ["Standard", report.metrics.standardLabel],
+    ["Overall Status", report.overallStatus],
+    ["Currency", report.currency],
+    ["Pass Checks", { formula: `=COUNTIF(G${firstCheckRow}:G${lastCheckRow},"PASS")`, value: report.passCount }],
+    ["Warning Checks", { formula: `=COUNTIF(G${firstCheckRow}:G${lastCheckRow},"WARNING")`, value: report.warningCount }],
+    ["Fail Checks", { formula: `=COUNTIF(G${firstCheckRow}:G${lastCheckRow},"FAIL")`, value: report.failCount }],
+    [],
+    ["ID", "Kind", "Period", "Check", "Expected", "Actual", "Status", "Cells", "Detail"],
+    ...checkRows,
+    ...(report.warnings.length > 0 ? [[], ["Warnings"], ...report.warnings.map((w) => [clip(w)])] : []),
+  ];
+
+  const numCell = (v?: number, rowCcy = report.currency) =>
+    v !== undefined
+      ? rowCcy === "USD"
+        ? Math.abs(v - Math.round(v)) < 1e-6
+          ? { value: v, styleIdx: 1 }
+          : { value: v, styleIdx: 7 }
+        : { value: v, styleIdx: 5 }
+      : null;
+  const pctCell = (v?: number) => (v !== undefined ? { value: v, styleIdx: 4 } : null);
+
+  const schedRows: SimpleSheetInput["rows"] = [
+    [
+      "Basel III / FFIEC Call Report Capital Adequacy, NIM, Efficiency, Liquidity (LCR/NSFR/LDR) & Asset Quality Schedule",
+      clip(engagement?.clientName ?? report.sourceName),
+      report.currency,
+    ],
+    [],
+    [
+      "Sheet",
+      "Period",
+      "Currency",
+      "CET1 Capital",
+      "AT1 Capital",
+      "Tier 1 Capital",
+      "Tier 2 Capital",
+      "Total Reg Capital",
+      "RWA",
+      "Leverage Exposure",
+      "SLR Exposure",
+      "CET1 Ratio",
+      "Tier 1 Ratio",
+      "Total RBC Ratio",
+      "Tier 1 Leverage",
+      "SLR",
+      "Common Equity",
+      "Goodwill",
+      "Other Intangibles",
+      "Goodwill & Intang",
+      "TCE",
+      "Total Assets",
+      "Tangible Assets",
+      "TCE / TA",
+      "Interest Income",
+      "Interest Expense",
+      "Net Interest Income",
+      "NII (FTE)",
+      "Avg Earning Assets",
+      "NIM",
+      "Non-Interest Income",
+      "Total Revenue",
+      "Non-Interest Expense",
+      "PPNR",
+      "Efficiency Ratio",
+      "Total Loans",
+      "Total Deposits",
+      "LDR",
+      "HQLA",
+      "Net Cash Outflows (30d)",
+      "LCR",
+      "ASF",
+      "RSF",
+      "NSFR",
+      "NPLs",
+      "ACL",
+      "NPL Ratio",
+      "NPL Coverage",
+    ],
+    ...report.schedule.map((s) => [
+      clip(s.sheet),
+      clip(s.period),
+      s.currency,
+      numCell(s.cet1Capital, s.currency),
+      numCell(s.at1Capital, s.currency),
+      numCell(s.tier1Capital, s.currency),
+      numCell(s.tier2Capital, s.currency),
+      numCell(s.totalRegCapital, s.currency),
+      numCell(s.rwa, s.currency),
+      numCell(s.leverageExposure, s.currency),
+      numCell(s.slrExposure, s.currency),
+      pctCell(s.cet1Ratio),
+      pctCell(s.tier1Ratio),
+      pctCell(s.totalRbcRatio),
+      pctCell(s.tier1LeverageRatio),
+      pctCell(s.slrRatio),
+      numCell(s.commonEquity, s.currency),
+      numCell(s.goodwill, s.currency),
+      numCell(s.otherIntangibles, s.currency),
+      numCell(s.goodwillIntangibles, s.currency),
+      numCell(s.tangibleCommonEquity, s.currency),
+      numCell(s.totalAssets, s.currency),
+      numCell(s.tangibleAssets, s.currency),
+      pctCell(s.tceRatio),
+      numCell(s.interestIncome, s.currency),
+      numCell(s.interestExpense, s.currency),
+      numCell(s.netInterestIncome, s.currency),
+      numCell(s.netInterestIncomeFte, s.currency),
+      numCell(s.avgEarningAssets, s.currency),
+      pctCell(s.nim),
+      numCell(s.nonInterestIncome, s.currency),
+      numCell(s.totalRevenue, s.currency),
+      numCell(s.nonInterestExpense, s.currency),
+      numCell(s.ppnr, s.currency),
+      pctCell(s.efficiencyRatio),
+      numCell(s.totalLoans, s.currency),
+      numCell(s.totalDeposits, s.currency),
+      pctCell(s.ldr),
+      numCell(s.hqla, s.currency),
+      numCell(s.netCashOutflows30d, s.currency),
+      pctCell(s.lcr),
+      numCell(s.availableStableFunding, s.currency),
+      numCell(s.requiredStableFunding, s.currency),
+      pctCell(s.nsfr),
+      numCell(s.nonPerformingLoans, s.currency),
+      numCell(s.allowanceCreditLosses, s.currency),
+      pctCell(s.nplRatio),
+      pctCell(s.nplCoverageRatio),
+    ]),
+  ];
+
+  return buildCleanXlsxBytes([
+    { name: "_Crossfoot_Bank_Audit", rows: auditRows },
+    { name: "_Crossfoot_Bank_Sched", rows: schedRows },
   ]);
 }
