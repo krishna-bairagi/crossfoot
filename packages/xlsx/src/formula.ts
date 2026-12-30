@@ -1060,6 +1060,7 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     "LEGACY.SQRTPI", "LEGACY.FACTDOUBLE",
     "LEGACY.LOG10", "LEGACY.LN", "LEGACY.LOG", "LOG",
     "LEGACY.EXP", "LEGACY.SQRT", "LEGACY.ABS", "LEGACY.SIGN", "LEGACY.INT", "LEGACY.TRUNC", "LEGACY.FACT",
+    "LEGACY.SIN", "LEGACY.COS", "LEGACY.TAN", "LEGACY.ASIN", "LEGACY.ACOS", "LEGACY.ATAN", "LEGACY.SINH", "LEGACY.COSH", "LEGACY.TANH",
   ]);
   // RT36-04 + RT37-15 + RT42-14 + v5.4.0: Full multi-arg elementwise broadcast inside ARRAYFORMULA!
   const ELEMENTWISE_MULTIARG_FNS = new Set([
@@ -1089,6 +1090,7 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     "LEGACY.MROUND", "LEGACY.COMBIN", "LEGACY.QUOTIENT",
     "LEGACY.MOD", "LEGACY.POWER", "LEGACY.LOG",
     "LEGACY.TRUNC", "LEGACY.ROUND", "LEGACY.ROUNDUP", "LEGACY.ROUNDDOWN",
+    "ATAN2", "LEGACY.ATAN2",
   ]);
   if (
     ctx._arrayContext &&
@@ -6451,50 +6453,68 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     case "DEGREES":
     case "RADIANS":
     case "SIN":
+    case "LEGACY.SIN":
     case "COS":
+    case "LEGACY.COS":
     case "TAN":
+    case "LEGACY.TAN":
     case "ASIN":
+    case "LEGACY.ASIN":
     case "ACOS":
+    case "LEGACY.ACOS":
     case "ATAN":
+    case "LEGACY.ATAN":
     case "SQRTPI":
     case "SQRTPI_ADD":
     case "LEGACY.SQRTPI": {
       if (args.length !== 1) return { status: "ERROR", errorCode: "#VALUE!" };
-      if (fn === "LEGACY.SQRTPI" && args[0]!.kind === "empty_arg") return { status: "ERROR", errorCode: "#VALUE!" };
+      const isLegacyTrig = fn.startsWith("LEGACY.");
+      if (isLegacyTrig && args[0]!.kind === "empty_arg") return { status: "ERROR", errorCode: "#VALUE!" };
       const r = evaluateAst(args[0]!, ctx);
       if (r.status !== "OK") return r;
-      if (fn === "LEGACY.SQRTPI" && typeof r.value === "boolean") return { status: "ERROR", errorCode: "#VALUE!" };
+      if (isLegacyTrig && typeof r.value === "boolean") return { status: "ERROR", errorCode: "#VALUE!" };
       const x = toArithNum(r.value);
       if (Number.isNaN(x)) return { status: "ERROR", errorCode: "#VALUE!" };
       if (!Number.isFinite(x)) return { status: "ERROR", errorCode: "#NUM!" };
-      if ((fn === "ASIN" || fn === "ACOS") && (x < -1 || x > 1)) return { status: "ERROR", errorCode: "#NUM!" };
-      if ((fn === "SQRTPI" || fn === "SQRTPI_ADD" || fn === "LEGACY.SQRTPI") && x < 0) return { status: "ERROR", errorCode: "#NUM!" };
+      const baseFn = isLegacyTrig ? fn.slice(7) : fn;
+      if ((baseFn === "ASIN" || baseFn === "ACOS") && (x < -1 || x > 1)) return { status: "ERROR", errorCode: "#NUM!" };
+      if ((baseFn === "SQRTPI" || fn === "SQRTPI_ADD") && x < 0) return { status: "ERROR", errorCode: "#NUM!" };
       let out: number;
-      if (fn === "DEGREES") out = (x * 180) / Math.PI;
-      else if (fn === "RADIANS") out = (x * Math.PI) / 180;
-      else if (fn === "SIN") out = Math.sin(x);
-      else if (fn === "COS") out = Math.cos(x);
-      else if (fn === "TAN") out = Math.tan(x);
-      else if (fn === "ASIN") out = Math.asin(x);
-      else if (fn === "ACOS") out = Math.acos(x);
-      else if (fn === "ATAN") out = Math.atan(x);
+      if (baseFn === "DEGREES") out = (x * 180) / Math.PI;
+      else if (baseFn === "RADIANS") out = (x * Math.PI) / 180;
+      else if (baseFn === "SIN") out = Math.sin(x);
+      else if (baseFn === "COS") out = Math.cos(x);
+      else if (baseFn === "TAN") out = Math.tan(x);
+      else if (baseFn === "ASIN") out = Math.asin(x);
+      else if (baseFn === "ACOS") out = Math.acos(x);
+      else if (baseFn === "ATAN") out = Math.atan(x);
       else out = Math.sqrt(x * Math.PI);
       if (out === 0) out = 0; // Normalize -0 -> +0 (RT35-13)
       return Number.isFinite(out) ? { status: "OK", value: out } : { status: "ERROR", errorCode: "#NUM!" };
     }
-    case "ATAN2": {
+    case "ATAN2":
+    case "LEGACY.ATAN2": {
       if (args.length !== 2) return { status: "ERROR", errorCode: "#VALUE!" };
+      const isLegacyAt2 = fn === "LEGACY.ATAN2";
+      if (isLegacyAt2 && (args[0]!.kind === "empty_arg" || args[1]!.kind === "empty_arg")) {
+        return { status: "ERROR", errorCode: "#VALUE!" };
+      }
       const xRes = evaluateAst(args[0]!, ctx);
       if (xRes.status !== "OK") return xRes;
       const yRes = evaluateAst(args[1]!, ctx);
       if (yRes.status !== "OK") return yRes;
+      if (isLegacyAt2 && (typeof xRes.value === "boolean" || typeof yRes.value === "boolean")) {
+        return { status: "ERROR", errorCode: "#VALUE!" };
+      }
       const x = toArithNum(xRes.value);
       const y = toArithNum(yRes.value);
       if (Number.isNaN(x) || Number.isNaN(y)) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (!Number.isFinite(x) || !Number.isFinite(y)) return { status: "ERROR", errorCode: "#NUM!" };
       if (x === 0 && y === 0) return { status: "ERROR", errorCode: "#DIV/0!" };
       // RT15-15: Normalize -0 to +0 so ATAN2(-1, -0) returns +PI (Excel parity), not -PI!
       // Excel ATAN2(x_num, y_num) reverses JS Math.atan2(y, x)!
-      return { status: "OK", value: Math.atan2(y === 0 ? 0 : y, x === 0 ? 0 : x) };
+      const out = Math.atan2(y === 0 ? 0 : y, x === 0 ? 0 : x);
+      return { status: "OK", value: out === 0 ? 0 : out };
     }
     case "MULTINOMIAL":
     case "MULTINOMIAL_ADD":
@@ -6890,32 +6910,39 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       return { status: "OK", value: normalCdf(z) - 0.5 };
     }
     case "SINH":
+    case "LEGACY.SINH":
     case "COSH":
+    case "LEGACY.COSH":
     case "TANH":
+    case "LEGACY.TANH":
     case "ASINH":
     case "ACOSH":
     case "ATANH": {
       if (args.length !== 1) return { status: "ERROR", errorCode: "#VALUE!" };
+      const isLegacyHyp = fn.startsWith("LEGACY.");
+      if (isLegacyHyp && args[0]!.kind === "empty_arg") return { status: "ERROR", errorCode: "#VALUE!" };
       const r = evaluateAst(args[0]!, ctx);
       if (r.status !== "OK") return r;
+      if (isLegacyHyp && typeof r.value === "boolean") return { status: "ERROR", errorCode: "#VALUE!" };
       const x = toArithNum(r.value);
       if (Number.isNaN(x)) return { status: "ERROR", errorCode: "#VALUE!" };
       if (!Number.isFinite(x)) return { status: "ERROR", errorCode: "#NUM!" };
-      if (fn === "ACOSH" && x < 1) return { status: "ERROR", errorCode: "#NUM!" };
-      if (fn === "ATANH" && (x <= -1 || x >= 1)) return { status: "ERROR", errorCode: "#NUM!" };
+      const baseFn = isLegacyHyp ? fn.slice(7) : fn;
+      if (baseFn === "ACOSH" && x < 1) return { status: "ERROR", errorCode: "#NUM!" };
+      if (baseFn === "ATANH" && (x <= -1 || x >= 1)) return { status: "ERROR", errorCode: "#NUM!" };
       const out =
-        fn === "SINH"
+        baseFn === "SINH"
           ? Math.sinh(x)
-          : fn === "COSH"
+          : baseFn === "COSH"
             ? Math.cosh(x)
-            : fn === "TANH"
+            : baseFn === "TANH"
               ? Math.tanh(x)
-              : fn === "ASINH"
+              : baseFn === "ASINH"
                 ? Math.asinh(x)
-                : fn === "ACOSH"
+                : baseFn === "ACOSH"
                   ? Math.acosh(x)
                   : Math.atanh(x);
-      return Number.isFinite(out) ? { status: "OK", value: out } : { status: "ERROR", errorCode: "#NUM!" };
+      return Number.isFinite(out) ? { status: "OK", value: out === 0 ? 0 : out } : { status: "ERROR", errorCode: "#NUM!" };
     }
     case "COMBINA":
     case "COMBINA_ADD": {
@@ -18928,9 +18955,14 @@ export function evaluateFormula(formula: string, ctx: EvalContext): EvalResult {
   if (res.status === "OK" && res.lambda) {
     return { status: "ERROR", errorCode: "#CALC!", reason: "LAMBDA must be invoked with arguments." };
   }
-  // RT29-02: Propagate top-left matrixErrors["0,0"] so direct scalar cell evaluation NEVER swallows #DIV/0! / #REF! from FLATTEN / ARRAY_CONSTRAIN!
+  // RT29-02 + RT57-09: Propagate top-left matrixErrors["0,0"] so direct scalar cell evaluation NEVER swallows #DIV/0! / #REF!,
+  // while preserving `matrix` and `matrixErrors` on multi-cell spilled results so sibling elements are never lost!
   if (res.status === "OK" && res.matrixErrors?.["0,0"]) {
-    return { status: "ERROR", errorCode: res.matrixErrors["0,0"]! };
+    return {
+      status: "ERROR",
+      errorCode: res.matrixErrors["0,0"]!,
+      ...(res.matrix ? { matrix: res.matrix, matrixErrors: res.matrixErrors } : {}),
+    };
   }
   return res;
 }

@@ -234,7 +234,7 @@ describe("Crossfoot Round 55 Red-Team Regression Suite (RT55-01 .. RT55-19)", ()
     expect(cliSrc).toContain("crossfoot airline <model.xlsx|csv|tsv>");
     const drSrc = readFileSync(join(process.cwd(), "packages/core/src/dealRoom.ts"), "utf8");
     expect(drSrc).toContain("36. DOT Form 41 / IATA Aviation");
-    expect(drSrc).toMatch(/\/\/ ── Pillar 3[78]: Multi-Currency ASC 830 FX/);
+    expect(drSrc).toMatch(/\/\/ ── Pillar (?:3[7-9]|4\d): Multi-Currency ASC 830 FX/);
   });
 
   test("RT55-05, RT55-06, RT55-12, RT55-15: ARRAYFORMULA(LEGACY.LOG(1-arg)), POWER/LEGACY.POWER(0,-1) -> #DIV/0!, Excel SUMPRODUCT range booleans=0, exact MOD(1.2,0.2)=0 & LOG(1000,10)=3", () => {

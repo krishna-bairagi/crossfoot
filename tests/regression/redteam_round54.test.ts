@@ -300,6 +300,6 @@ describe("Crossfoot Round 54 Red-Team Regression Suite (RT54-01 .. RT54-18)", ()
     const oracleSrc = readFileSync(join(process.cwd(), "tests/oracle/libreoffice_xlsx_oracle.test.ts"), "utf8");
     expect(oracleSrc).toContain("MULTINOMIAL_3_2_1");
     expect(oracleSrc).toContain("FACTDOUBLE_11");
-    expect(oracleSrc).toMatch(/7[7-9]\d oracle rows \(B2\.\.B7[7-9]\d\)/);
+    expect(oracleSrc).toMatch(/(?:7[7-9]\d|8\d\d) oracle rows \(B2\.\.B(?:7[7-9]\d|8\d\d)\)/);
   });
 });

@@ -54,6 +54,7 @@ import {
   type BankAuditReport,
   type AirlineAuditReport,
   type TelecomAuditReport,
+  type RetailAuditReport,
   type SaasCohortAuditReport,
   type EngagementMetadata,
   type ForensicAuditReport,
@@ -6487,5 +6488,150 @@ export function exportTelecomSubAuditXlsx(
   return buildCleanXlsxBytes([
     { name: "_Crossfoot_Tel_Audit", rows: auditRows },
     { name: "_Crossfoot_Tel_Sched", rows: schedRows },
+  ]);
+}
+
+/**
+ * v6.7.0: Export SEC / NRF Retail, E-Commerce & USALI Hospitality Unit Economics Audit Workbook!
+ * Two-tab binary .xlsx with live `=COUNTIF` audit summary + 33-column institutional schedule.
+ */
+export function exportRetailHospitalityAuditXlsx(
+  report: RetailAuditReport,
+  engagement?: EngagementMetadata,
+): Uint8Array {
+  const clip = (s: string) => s.replace(/[\x00-\x08\x0b-\x0c\x0e-\x1f\x7f-\x9f]/g, " ").slice(0, 32000);
+  const checkRows: SimpleSheetInput["rows"] = report.checks.map((c) => [
+    c.id,
+    c.kind,
+    c.period ?? "—",
+    clip(c.title),
+    clip(c.formattedExpected ?? "—"),
+    clip(c.formattedActual ?? "—"),
+    c.status,
+    clip(c.refs.map((r) => `${r.sheet}!${r.address}`).join(", ") || "—"),
+    clip(c.detail),
+  ]);
+  const metaRows: SimpleSheetInput["rows"] = [
+    ["Crossfoot Retail, E-Commerce & Hospitality Unit Economics Audit Report", `v${CROSSFOOT_VERSION}`],
+    ["Company / Operator", clip(engagement?.clientName ?? report.sourceName)],
+    ...(engagement?.engagementPeriod ? [["Engagement Period", clip(engagement.engagementPeriod)]] : []),
+    ...(engagement?.preparedBy ? [["Prepared By", clip(engagement.preparedBy)]] : []),
+    ...(engagement?.reviewer ? [["Reviewer", clip(engagement.reviewer)]] : []),
+    ["Standard", report.metrics.standardLabel],
+    ["Overall Status", report.overallStatus],
+    ["Currency", report.currency],
+  ];
+  const firstCheckRow = metaRows.length + 6; // +3 COUNTIF rows + 1 blank + 1 header + 1-based offset
+  const lastCheckRow = Math.max(firstCheckRow, firstCheckRow + checkRows.length - 1);
+
+  const auditRows: SimpleSheetInput["rows"] = [
+    ...metaRows,
+    ["Pass Checks", { formula: `=COUNTIF(G${firstCheckRow}:G${lastCheckRow},"PASS")`, value: report.passCount }],
+    ["Warning Checks", { formula: `=COUNTIF(G${firstCheckRow}:G${lastCheckRow},"WARNING")`, value: report.warningCount }],
+    ["Fail Checks", { formula: `=COUNTIF(G${firstCheckRow}:G${lastCheckRow},"FAIL")`, value: report.failCount }],
+    [],
+    ["ID", "Kind", "Period", "Check", "Expected", "Actual", "Status", "Cells", "Detail"],
+    ...checkRows,
+    ...(report.warnings.length > 0 ? [[], ["Warnings"], ...report.warnings.map((w) => [clip(w)])] : []),
+  ];
+
+  const numCell = (v?: number, rowCcy = report.currency) => {
+    if (v === undefined) return null;
+    const c = rowCcy.toUpperCase();
+    if (c === "USD") {
+      return Math.abs(v - Math.round(v)) < 1e-6 ? { value: v, styleIdx: 1 } : { value: v, styleIdx: 7 };
+    }
+    if ((c === "JPY" || c === "KRW") && Math.abs(v - Math.round(v)) < 1e-6) {
+      return { value: v, styleIdx: 8 };
+    }
+    return { value: v, styleIdx: 5 };
+  };
+  const decCell = (v?: number) => (v !== undefined ? { value: v, styleIdx: 5 } : null);
+  const intCell = (v?: number) =>
+    v !== undefined ? { value: v, styleIdx: Math.abs(v - Math.round(v)) < 1e-6 ? 8 : 5 } : null;
+  const pctCell = (v?: number) => (v !== undefined ? { value: v, styleIdx: 4 } : null);
+
+  const schedRows: SimpleSheetInput["rows"] = [
+    [
+      "SEC / NRF Retail, E-Commerce & USALI Hospitality Unit Economics Schedule",
+      clip(engagement?.clientName ?? report.sourceName),
+      report.currency,
+    ],
+    [],
+    [
+      "Sheet",
+      "Period",
+      "Currency",
+      "Months",
+      "Beg Stores",
+      "Openings",
+      "Closings",
+      "Net Adds",
+      "End Stores",
+      "Avg Stores",
+      "Selling Area",
+      "Sales/Area",
+      "Comp Sales %",
+      "GMV",
+      "Take Rate",
+      "Total Orders",
+      "AOV",
+      "Avail Nights",
+      "Occ Nights",
+      "Occupancy %",
+      "Room Rev",
+      "ADR",
+      "RevPAR",
+      "Net Sales",
+      "COGS",
+      "Gross Profit",
+      "Gross Margin",
+      "Store OpEx",
+      "4-Wall EBITDA",
+      "4-Wall Margin",
+      "Avg Inventory",
+      "Inv Turns",
+      "GMROI",
+    ],
+    ...report.schedule.map((s) => [
+      clip(s.sheet),
+      clip(s.period),
+      s.currency,
+      intCell(s.monthsInPeriod),
+      intCell(s.begStores),
+      intCell(s.storeOpenings),
+      intCell(s.storeClosings),
+      intCell(s.netStoreAdds),
+      intCell(s.endStores),
+      intCell(s.avgStores),
+      intCell(s.sellingArea),
+      numCell(s.salesPerArea, s.currency),
+      pctCell(s.compSalesGrowth),
+      numCell(s.gmv, s.currency),
+      pctCell(s.takeRate),
+      intCell(s.totalOrders),
+      numCell(s.aov, s.currency),
+      intCell(s.availRoomNights),
+      intCell(s.occRoomNights),
+      pctCell(s.occupancyRate),
+      numCell(s.roomRevenue, s.currency),
+      numCell(s.adr, s.currency),
+      numCell(s.revpar, s.currency),
+      numCell(s.netSales, s.currency),
+      numCell(s.cogs, s.currency),
+      numCell(s.grossProfit, s.currency),
+      pctCell(s.grossMargin),
+      numCell(s.storeOpex, s.currency),
+      numCell(s.fourWallEbitda, s.currency),
+      pctCell(s.fourWallEbitdaMargin),
+      numCell(s.avgInventory, s.currency),
+      decCell(s.invTurnover),
+      decCell(s.gmroi),
+    ]),
+  ];
+
+  return buildCleanXlsxBytes([
+    { name: "_Crossfoot_Ret_Audit", rows: auditRows },
+    { name: "_Crossfoot_Ret_Sched", rows: schedRows },
   ]);
 }

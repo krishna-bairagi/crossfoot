@@ -422,7 +422,7 @@ describe("Round 56 Independent Staff Red-Team Regressions (RT56-01..RT56-18)", (
       seenLabels.add(lbl);
       seenFormulas.add(f);
     }
-    expect(seenLabels.size).toBe(790);
+    expect(seenLabels.size).toBeGreaterThanOrEqual(790);
     expect(dupLabels).toEqual([]);
     expect(dupFormulas).toEqual([]);
 

@@ -63,6 +63,7 @@ import {
   buildBankCapitalAuditMemoMarkdown,
   buildAirlineFleetAuditMemoMarkdown,
   buildTelecomSubAuditMemoMarkdown,
+  buildRetailHospitalityAuditMemoMarkdown,
   buildSaasAuditMemoMarkdown,
   buildSignOffLedgerCsv,
   buildValuationMemoMarkdown,
@@ -127,6 +128,7 @@ import {
   runBankCapitalAudit,
   runAirlineFleetAudit,
   runTelecomSubAudit,
+  runRetailHospitalityAudit,
   runSaasCohortAudit,
   runThreeStatementModelAudit,
   runValuationAudit,
@@ -183,6 +185,7 @@ import {
   type BankAuditReport,
   type AirlineAuditReport,
   type TelecomAuditReport,
+  type RetailAuditReport,
   type ReviewerSignOff,
   type RoundingMode,
   type SaasCohortAuditReport,
@@ -241,6 +244,7 @@ import {
   exportBankCapitalAuditXlsx,
   exportAirlineFleetAuditXlsx,
   exportTelecomSubAuditXlsx,
+  exportRetailHospitalityAuditXlsx,
   exportSaasCohortAuditXlsx,
   exportSensitivityXlsx,
   exportSurgicalAuditedXlsx,
@@ -388,6 +392,7 @@ interface StudioState {
   bankReport: BankAuditReport | null;
   airlineReport: AirlineAuditReport | null;
   telecomReport: TelecomAuditReport | null;
+  retailReport: RetailAuditReport | null;
   dealRoomReport: DealRoomDiligenceReport | null;
   activeExcelRiskKind: string | null;
   excelRiskCursor: number;
@@ -478,6 +483,7 @@ const state: StudioState = {
   bankReport: null,
   airlineReport: null,
   telecomReport: null,
+  retailReport: null,
   dealRoomReport: null,
   activeExcelRiskKind: null,
   excelRiskCursor: 0,
@@ -1781,6 +1787,12 @@ function recomputeReportAndRender(): void {
     recomputeAndRenderTelecomPanel();
   } else {
     state.telecomReport = null;
+  }
+  const retailPanel = document.getElementById("retail-panel");
+  if (retailPanel && !retailPanel.classList.contains("hidden")) {
+    recomputeAndRenderRetailPanel();
+  } else {
+    state.retailReport = null;
   }
   const drPanel = document.getElementById("dealroom-panel");
   if (drPanel && !drPanel.classList.contains("hidden")) {
@@ -4553,6 +4565,7 @@ function wireEvents(): void {
   wireBankPanelEvents();
   wireAirlinePanelEvents();
   wireTelecomPanelEvents();
+  wireRetailPanelEvents();
   wireDealRoomPanelEvents();
   wireManualSnipDrag();
 }
@@ -4605,6 +4618,7 @@ function resetSensitivityAndRiskUi(): void {
   state.bankReport = null;
   state.airlineReport = null;
   state.telecomReport = null;
+  state.retailReport = null;
   state.dealRoomReport = null;
   lastSensWorkbookFileName = "";
   const sensPanel = document.getElementById("sensitivity-panel");
@@ -4906,6 +4920,25 @@ function resetSensitivityAndRiskUi(): void {
   if (telGrid) clearChildren(telGrid);
   const telTbody = document.getElementById("telecom-checks-tbody");
   if (telTbody) clearChildren(telTbody);
+  document.getElementById("retail-panel")?.classList.add("hidden");
+  document.getElementById("open-retail-btn")?.setAttribute("aria-expanded", "false");
+  const retSummary = document.getElementById("retail-summary");
+  if (retSummary) retSummary.textContent = "";
+  const retExpBtn = document.getElementById("retail-export-xlsx-btn") as HTMLButtonElement | null;
+  if (retExpBtn) retExpBtn.disabled = true;
+  const retCopyBtn = document.getElementById("retail-copy-md-btn") as HTMLButtonElement | null;
+  if (retCopyTimer) {
+    clearTimeout(retCopyTimer);
+    retCopyTimer = null;
+  }
+  if (retCopyBtn) {
+    retCopyBtn.disabled = true;
+    retCopyBtn.textContent = "Copy Retail Memo";
+  }
+  const retGrid = document.getElementById("retail-summary-grid");
+  if (retGrid) clearChildren(retGrid);
+  const retTbody = document.getElementById("retail-checks-tbody");
+  if (retTbody) clearChildren(retTbody);
   document.getElementById("dealroom-panel")?.classList.add("hidden");
   document.getElementById("open-dealroom-btn")?.setAttribute("aria-expanded", "false");
   clearSensitivityOutputsDom();
@@ -15228,6 +15261,277 @@ function wireTelecomPanelEvents(): void {
       }, 2000);
     } catch {
       showErrorBanner("Clipboard write blocked by browser — download Telecom .xlsx instead.");
+    }
+  });
+}
+
+// ── v6.7.0: Interactive SEC / NRF Retail, E-Commerce & USALI Hospitality Unit Economics Drawer ──
+function recomputeAndRenderRetailPanel(): void {
+  if (!state.pdfModel && !state.xlsxModel) {
+    state.retailReport = null;
+    const grid = document.getElementById("retail-summary-grid");
+    const tbody = document.getElementById("retail-checks-tbody");
+    const sum = document.getElementById("retail-summary");
+    if (grid) clearChildren(grid);
+    if (tbody) clearChildren(tbody);
+    if (sum) sum.textContent = "Upload a Retail, E-Commerce or Hospitality workbook to run unit economics audit.";
+    return;
+  }
+  const matDollars = Number(state.materialityMicro) / Number(DECIMAL_SCALE);
+  const report = runRetailHospitalityAudit(
+    { pdfModel: state.pdfModel ?? undefined, xlsxModel: state.xlsxModel ?? undefined },
+    { materiality: matDollars > 0 ? matDollars : undefined },
+  );
+  state.retailReport = report;
+  renderRetailPanel(report);
+}
+
+function renderRetailPanel(report: RetailAuditReport): void {
+  const summaryEl = document.getElementById("retail-summary");
+  const gridEl = document.getElementById("retail-summary-grid");
+  const tbody = document.getElementById("retail-checks-tbody");
+  const expBtn = document.getElementById("retail-export-xlsx-btn") as HTMLButtonElement | null;
+  const copyBtn = document.getElementById("retail-copy-md-btn") as HTMLButtonElement | null;
+  const isEmpty = report.overallStatus === "INCOMPLETE";
+  if (expBtn) expBtn.disabled = isEmpty;
+  if (copyBtn) copyBtn.disabled = isEmpty;
+
+  if (summaryEl) {
+    summaryEl.textContent = `${report.currency} · ${report.overallStatus} · ${report.metrics.standardLabel} · ${report.passCount} Pass · ${report.warningCount} Warn · ${report.failCount} Fail`;
+  }
+
+  if (gridEl) {
+    clearChildren(gridEl);
+    const symFor = (ccy?: string) => {
+      const c = (ccy ?? report.currency).toUpperCase();
+      return c === "USD" ? "$" : c === "EUR" ? "€" : c === "GBP" ? "£" : c === "JPY" || c === "CNY" ? "¥" : c === "KRW" ? "₩" : c === "INR" ? "₹" : c === "CAD" ? "C$" : c === "AUD" ? "A$" : c === "SGD" ? "S$" : c === "HKD" ? "HK$" : c === "BRL" ? "R$" : c === "CHF" ? "CHF " : `${c} `;
+    };
+    const fmtM = (v?: number, ccy?: string) => {
+      if (v === undefined) return "—";
+      const code = (ccy ?? report.currency).toUpperCase();
+      const sym = symFor(code);
+      const isZeroDec = code === "JPY" || code === "KRW";
+      const abs = Math.abs(v);
+      if (abs < (isZeroDec ? 0.5 : 0.005)) return isZeroDec ? `${sym}0` : `${sym}0.00`;
+      const sign = v < 0 ? "-" : "";
+      if (abs >= 1e12) return `${sign}${sym}${(abs / 1e12).toFixed(2)}T`;
+      if (abs >= 1e9) return `${sign}${sym}${(abs / 1e9).toFixed(2)}B`;
+      if (abs >= 1e6) return `${sign}${sym}${(abs / 1e6).toFixed(2)}M`;
+      const fd = isZeroDec ? 0 : 2;
+      return `${sign}${sym}${abs.toLocaleString("en-US", { minimumFractionDigits: fd, maximumFractionDigits: fd })}`;
+    };
+    const fmtCnt = (v?: number) => {
+      if (v === undefined) return "—";
+      const abs = Math.abs(v);
+      const sign = v < 0 ? "-" : "";
+      if (abs >= 1e6) return `${sign}${(abs / 1e6).toFixed(2)}M`;
+      if (abs >= 1e4) return `${sign}${(abs / 1e3).toFixed(1)}K`;
+      return `${sign}${abs.toLocaleString("en-US", { maximumFractionDigits: 0 })}`;
+    };
+
+    const m = report.metrics;
+    const cards: Array<{ name: string; status: string; badge: string; lines: string[] }> = [];
+    const evalErrKeys = new Set(
+      report.checks.filter((c) => c.kind === "RET_EVAL_ERROR" && c.accountKey).map((c) => c.accountKey!),
+    );
+
+    if (evalErrKeys.size > 0) {
+      const cnt = report.checks.filter((c) => c.kind === "RET_EVAL_ERROR").length;
+      cards.push({
+        name: "Formula Evaluation Errors",
+        status: "BREACH",
+        badge: "BREAK",
+        lines: [`${cnt} cell(s) evaluated to Excel error — sign-off halted.`],
+      });
+    }
+
+    const fpChecks = report.checks.filter(
+      (c) => c.kind === "RET_FOOTPRINT_PROOF" || c.accountKey === "RET_COMP_WATCH",
+    );
+    const fpErr = [
+      "BEG_STORES_ERR", "STORE_OPENINGS_ERR", "STORE_CLOSINGS_ERR", "NET_STORE_ADDS_ERR", "END_STORES_ERR",
+      "AVG_STORES_ERR", "SELLING_AREA_ERR", "SALES_PER_AREA_ERR", "COMP_SALES_CURR_ERR", "COMP_SALES_PRIOR_ERR",
+      "COMP_SALES_GROWTH_ERR", "COMP_TRAFFIC_GROWTH_ERR", "COMP_TICKET_GROWTH_ERR",
+    ].some((k) => evalErrKeys.has(k));
+    if (fpChecks.length > 0 || fpErr || m.latestEndStores !== undefined || m.latestCompSalesGrowth !== undefined) {
+      const hasFail = fpErr || fpChecks.some((c) => c.status === "FAIL");
+      const hasWarn = !hasFail && fpChecks.some((c) => c.status === "WARNING");
+      cards.push({
+        name: "Store Footprint & Comp Sales",
+        status: hasFail ? "BREACH" : hasWarn ? "AMBIGUOUS_ROUNDING" : "PASS",
+        badge: hasFail ? "BREAK" : hasWarn ? "REVIEW" : "TIED",
+        lines: [
+          `Ending Stores / Net Adds: ${fmtCnt(m.latestEndStores)} / ${fmtCnt(m.latestNetStoreAdds)}`,
+          `Comp Sales / Sales per ${m.latestAreaUnit === "SQM" ? "SqM" : "SqFt"}: ${m.latestCompSalesGrowth !== undefined ? `${(m.latestCompSalesGrowth * 100).toFixed(2)}%` : "—"} / ${fmtM(m.latestSalesPerArea, m.latestSalesPerAreaCurrency)}`,
+        ],
+      });
+    }
+
+    const ehChecks = report.checks.filter(
+      (c) => c.kind === "RET_ECOM_HOSP_PROOF" || c.accountKey === "HOSP_REVPAR_WATCH",
+    );
+    const ehErr = [
+      "GMV_ERR", "TAKE_RATE_ERR", "TOTAL_ORDERS_ERR", "AOV_ERR", "AVAIL_ROOM_NIGHTS_ERR",
+      "OCC_ROOM_NIGHTS_ERR", "OCCUPANCY_RATE_ERR", "ROOM_REVENUE_ERR", "ADR_ERR", "REVPAR_ERR",
+    ].some((k) => evalErrKeys.has(k));
+    if (ehChecks.length > 0 || ehErr || m.latestGmv !== undefined || m.latestRevpar !== undefined) {
+      const hasFail = ehErr || ehChecks.some((c) => c.status === "FAIL");
+      const hasWarn = !hasFail && ehChecks.some((c) => c.status === "WARNING");
+      const line1 =
+        m.latestGmv !== undefined || m.latestTakeRate !== undefined || m.latestAov !== undefined
+          ? `GMV / Take / AOV: ${fmtM(m.latestGmv, m.latestGmvCurrency)} / ${m.latestTakeRate !== undefined ? `${(m.latestTakeRate * 100).toFixed(2)}%` : "—"} / ${fmtM(m.latestAov, m.latestAovCurrency)}`
+          : `Occupancy: ${m.latestOccupancyRate !== undefined ? `${(m.latestOccupancyRate * 100).toFixed(2)}%` : "—"}`;
+      const line2 =
+        m.latestRevpar !== undefined || m.latestAdr !== undefined
+          ? `ADR / RevPAR / Occ: ${fmtM(m.latestAdr, m.latestAdrCurrency)} / ${fmtM(m.latestRevpar, m.latestRevparCurrency)} / ${m.latestOccupancyRate !== undefined ? `${(m.latestOccupancyRate * 100).toFixed(2)}%` : "—"}`
+          : `AOV / Take Rate: ${fmtM(m.latestAov, m.latestAovCurrency)} / ${m.latestTakeRate !== undefined ? `${(m.latestTakeRate * 100).toFixed(2)}%` : "—"}`;
+      cards.push({
+        name: "E-Commerce & Hospitality KPIs",
+        status: hasFail ? "BREACH" : hasWarn ? "AMBIGUOUS_ROUNDING" : "PASS",
+        badge: hasFail ? "BREAK" : hasWarn ? "REVIEW" : "TIED",
+        lines: [line1, line2],
+      });
+    }
+
+    const piChecks = report.checks.filter(
+      (c) =>
+        c.kind === "RET_PROFIT_INV_PROOF" ||
+        c.accountKey === "RET_UNIT_ECON_WATCH" ||
+        c.accountKey === "RET_INV_WATCH",
+    );
+    const piErr = [
+      "NET_SALES_ERR", "COGS_ERR", "GROSS_PROFIT_ERR", "GROSS_MARGIN_ERR", "STORE_OPEX_ERR",
+      "FOUR_WALL_EBITDA_ERR", "FOUR_WALL_EBITDA_MARGIN_ERR", "AVG_INVENTORY_ERR", "INV_TURNOVER_ERR", "GMROI_ERR",
+    ].some((k) => evalErrKeys.has(k));
+    if (piChecks.length > 0 || piErr || m.latestFourWallEbitdaMargin !== undefined || m.latestGmroi !== undefined) {
+      const hasFail = piErr || piChecks.some((c) => c.status === "FAIL");
+      const hasWarn = !hasFail && piChecks.some((c) => c.status === "WARNING");
+      cards.push({
+        name: "4-Wall EBITDA & Inventory GMROI",
+        status: hasFail ? "BREACH" : hasWarn ? "AMBIGUOUS_ROUNDING" : "PASS",
+        badge: hasFail ? "BREAK" : hasWarn ? "REVIEW" : "TIED",
+        lines: [
+          `Gross / 4-Wall Margin: ${m.latestGrossMargin !== undefined ? `${(m.latestGrossMargin * 100).toFixed(2)}%` : "—"} / ${m.latestFourWallEbitdaMargin !== undefined ? `${(m.latestFourWallEbitdaMargin * 100).toFixed(2)}%` : "—"}`,
+          `Inv Turns / GMROI: ${m.latestInvTurnover !== undefined ? `${m.latestInvTurnover.toFixed(2)}x` : "—"} / ${m.latestGmroi !== undefined ? `${m.latestGmroi.toFixed(2)}x` : "—"}`,
+        ],
+      });
+    }
+
+    if (cards.length === 0) {
+      const emptyCard = el("div", "covenant-card");
+      emptyCard.appendChild(el("div", "covenant-title", "No Retail / E-Commerce / Hospitality Schedule Detected"));
+      emptyCard.appendChild(
+        el(
+          "div",
+          "covenant-detail",
+          "Upload a workbook with Store Count Rollforward, Same-Store Sales, Sales/SqFt, GMV/Take Rate/AOV, RevPAR/ADR/Occupancy, 4-Wall Store EBITDA, or Inventory Turnover / GMROI.",
+        ),
+      );
+      gridEl.appendChild(emptyCard);
+    } else {
+      for (const card of cards) {
+        const div = el("div", `covenant-card covenant-${card.status}`);
+        const head = el("div", "covenant-head");
+        head.appendChild(el("span", "covenant-title", card.name));
+        head.appendChild(el("span", `covenant-badge covenant-badge-${card.status}`, card.badge));
+        div.appendChild(head);
+        for (const ln of card.lines) div.appendChild(el("div", "covenant-detail mono-sm", ln));
+        gridEl.appendChild(div);
+      }
+    }
+  }
+
+  if (tbody) {
+    clearChildren(tbody);
+    for (const c of report.checks) {
+      const tr = document.createElement("tr");
+      tr.appendChild(el("td", "mono-sm", c.id));
+      const titleTd = document.createElement("td");
+      titleTd.appendChild(el("div", "finding-title", c.title));
+      titleTd.appendChild(el("div", "finding-sub", c.detail));
+      tr.appendChild(titleTd);
+      tr.appendChild(el("td", "mono-sm", c.formattedExpected ?? "—"));
+      tr.appendChild(el("td", "mono-sm", c.formattedActual ?? "—"));
+      const refsTd = el("td", "mono-sm");
+      if (c.refs.length === 0) {
+        refsTd.textContent = "—";
+      } else {
+        for (const ref of c.refs) {
+          const btn = el("button", "cell-jump-btn mono-sm", `${ref.sheet}!${ref.address}`);
+          btn.type = "button";
+          btn.addEventListener("click", () => {
+            jumpToWorkbookCell(ref.sheet, ref.address);
+          });
+          refsTd.appendChild(btn);
+        }
+      }
+      tr.appendChild(refsTd);
+      const pillTd = document.createElement("td");
+      const sevCls =
+        c.status === "FAIL" ? "sev-pill sev-pill-RED" : c.status === "WARNING" ? "sev-pill sev-pill-AMBER" : "sev-pill sev-pill-GREEN";
+      pillTd.appendChild(el("span", sevCls, c.status));
+      tr.appendChild(pillTd);
+      tbody.appendChild(tr);
+    }
+  }
+}
+
+let retCopyTimer: ReturnType<typeof setTimeout> | null = null;
+
+function wireRetailPanelEvents(): void {
+  const openBtn = document.getElementById("open-retail-btn");
+  const closeBtn = document.getElementById("close-retail-btn");
+  const panel = document.getElementById("retail-panel");
+  const exportXlsxBtn = document.getElementById("retail-export-xlsx-btn");
+  const copyMdBtn = document.getElementById("retail-copy-md-btn");
+
+  openBtn?.addEventListener("click", () => {
+    if (!panel || (!state.pdfModel && !state.xlsxModel)) return;
+    if (!panel.classList.contains("hidden")) {
+      panel.classList.add("hidden");
+      openBtn.setAttribute("aria-expanded", "false");
+      return;
+    }
+    panel.classList.remove("hidden");
+    openBtn.setAttribute("aria-expanded", "true");
+    recomputeAndRenderRetailPanel();
+    panel.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  });
+  closeBtn?.addEventListener("click", () => {
+    panel?.classList.add("hidden");
+    openBtn?.setAttribute("aria-expanded", "false");
+  });
+  exportXlsxBtn?.addEventListener("click", () => {
+    if (!state.retailReport) recomputeAndRenderRetailPanel();
+    if (!state.retailReport || state.retailReport.overallStatus === "INCOMPLETE") return;
+    try {
+      const bytes = exportRetailHospitalityAuditXlsx(state.retailReport, state.engagement);
+      const base = state.retailReport.sourceName.replace(/[^A-Za-z0-9._-]+/g, "_").slice(0, 48);
+      triggerDownload(
+        bytes,
+        `Crossfoot_Retail_Hosp_${base}.xlsx`,
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      );
+    } catch (err) {
+      showErrorBanner(`Retail .xlsx export failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  });
+  copyMdBtn?.addEventListener("click", async () => {
+    if (!state.retailReport) recomputeAndRenderRetailPanel();
+    if (!state.retailReport || state.retailReport.overallStatus === "INCOMPLETE") return;
+    const md = buildRetailHospitalityAuditMemoMarkdown(state.retailReport, state.engagement)
+      .replace(/\r\n?/g, "\n")
+      .replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, "?");
+    try {
+      await navigator.clipboard.writeText(md);
+      copyMdBtn.textContent = "Copied Memo ✓";
+      if (retCopyTimer) clearTimeout(retCopyTimer);
+      retCopyTimer = setTimeout(() => {
+        copyMdBtn.textContent = "Copy Retail Memo";
+        retCopyTimer = null;
+      }, 2000);
+    } catch {
+      showErrorBanner("Clipboard write blocked by browser — download Retail .xlsx instead.");
     }
   });
 }

@@ -1,14 +1,14 @@
 /**
- * Crossfoot v6.6.0 — Unified 44-Pillar Institutional M&A / QoE & Investment Committee (IC) Deal-Room Diligence Suite!
+ * Crossfoot v6.7.0 — Unified 45-Pillar Institutional M&A / QoE & Investment Committee (IC) Deal-Room Diligence Suite!
  *
- * Orchestrates ALL 44 deterministic Crossfoot financial verification engines in a single zero-upload pass (weights sum = 100%: 6×4% + 38×2% = 100%).
+ * Orchestrates ALL 45 deterministic Crossfoot financial verification engines in a single zero-upload pass (weights sum = 100%: 5×4% + 40×2% = 100%).
  *  1. Excel Formula AST & Structural Integrity Audit (4%)
  *  2. 3-Statement Integrated Model Audit (4%)
  *  3. Institutional DCF, Enterprise Value Bridge & Multiples Valuation Audit (2%)
  *  4. LBO / Debt Schedule, PIK Interest, Cash Sweep & Revolver Audit (4%)
  *  5. M&A Purchase Price Allocation (ASC 805 PPA / Goodwill & DTL) & EPS Accretion/Dilution Audit (4%)
  *  6. ASC 842 / IFRS 16 Lease Liability & Right-of-Use (ROU) Asset Amortization Audit (4%)
- *  7. ASC 606 / IFRS 15 Revenue Recognition, Deferred Revenue, RPO & Billings Waterfall Audit (4%)
+ *  7. ASC 606 / IFRS 15 Revenue Recognition, Deferred Revenue, RPO & Billings Waterfall Audit (2%)
  *  8. ASC 740 / IAS 12 Income Tax Provision, ETR Rate Reconciliation, DTA/DTL & NOL Audit (2%)
  *  9. ASC 718 / IFRS 2 Stock-Based Compensation, Black-Scholes Fair Value & Vesting Audit (2%)
  * 10. ASC 360 / IAS 16 Fixed Assets (PP&E) & ASC 350 Intangibles Rollforward, Depreciation & Disposals Audit (2%)
@@ -39,13 +39,14 @@
  * 35. Basel III / FFIEC Call Report Bank Capital Adequacy (CET1/T1/RBC/Leverage), NIM, Efficiency, LDR, LCR & NSFR Audit (2%)
  * 36. DOT Form 41 / IATA Aviation, Shipping & Fleet Economics (RASM, CASM, Fuel, EBITDAR & Utilization) Audit (2%)
  * 37. FCC / IFRS Telecom, Media & Cable Subscriber Economics (ARPU, Churn, Net Adds, SAC, LTV, OIBDA, CapEx & Tower Tenancy) Audit (2%)
- * 38. Multi-Currency ASC 830 / IAS 21 FX Translation & Constant-Currency Attribution Audit (2%)
- * 39. SaaS ARR Waterfall, Cohort Retention (NDR/GRR) & Unit Economics Audit (2%)
- * 40. Cap Table, Option Pool, SAFE/Convertible & ASC 260 Diluted EPS Audit (2%)
- * 41. CFO Working Capital Efficiency (DSO/DIO/DPO/CCC/NWC) & FCF/SaaS KPI Benchmarks (2%)
- * 42. Exact-Interval Bank Debt Covenant Compliance Certificate (2%)
- * 43. Forensic Benford's Law, Round-Number Plug Clustering & Log-MAD Outlier Screening (2%)
- * 44. Multi-Period YoY/QoQ Financial Variance Bridge & Top Drivers (2%)
+ * 38. SEC / NRF Retail, E-Commerce & USALI Hospitality Unit Economics (Store Rollforward, Comp Sales, Sales/SqFt, GMV/Take Rate/AOV, RevPAR/ADR/Occupancy, 4-Wall EBITDA & GMROI) Audit (2%)
+ * 39. Multi-Currency ASC 830 / IAS 21 FX Translation & Constant-Currency Attribution Audit (2%)
+ * 40. SaaS ARR Waterfall, Cohort Retention (NDR/GRR) & Unit Economics Audit (2%)
+ * 41. Cap Table, Option Pool, SAFE/Convertible & ASC 260 Diluted EPS Audit (2%)
+ * 42. CFO Working Capital Efficiency (DSO/DIO/DPO/CCC/NWC) & FCF/SaaS KPI Benchmarks (2%)
+ * 43. Exact-Interval Bank Debt Covenant Compliance Certificate (2%)
+ * 44. Forensic Benford's Law, Round-Number Plug Clustering & Log-MAD Outlier Screening (2%)
+ * 45. Multi-Period YoY/QoQ Financial Variance Bridge & Top Drivers (2%)
  * (Total weights = 100%!)
  *
  * Produces:
@@ -110,6 +111,7 @@ import { runReitFfoAudit, type ReitAuditReport } from "./reitFfoAudit.ts";
 import { runBankCapitalAudit, type BankAuditReport } from "./bankCapitalAudit.ts";
 import { runAirlineFleetAudit, type AirlineAuditReport } from "./airlineFleetAudit.ts";
 import { runTelecomSubAudit, type TelecomAuditReport } from "./telecomSubAudit.ts";
+import { runRetailHospitalityAudit, type RetailAuditReport } from "./retailHospitalityAudit.ts";
 
 export type DiligencePillarId =
   | "EXCEL_AST"
@@ -149,6 +151,7 @@ export type DiligencePillarId =
   | "BANK_BASEL3_CAPITAL"
   | "AIRLINE_FLEET_ECONOMICS"
   | "TELECOM_SUBSCRIBER_ECONOMICS"
+  | "RETAIL_HOSPITALITY_UNIT_ECON"
   | "FX_TRANSLATION"
   | "SAAS_COHORT"
   | "CAP_TABLE"
@@ -239,6 +242,7 @@ export interface DealRoomDiligenceReport {
   bankAudit?: BankAuditReport;
   airlineAudit?: AirlineAuditReport;
   telecomAudit?: TelecomAuditReport;
+  retailAudit?: RetailAuditReport;
   fx?: FxTranslationAuditReport;
   saas?: SaasCohortAuditReport;
   capTable?: CapTableAuditReport;
@@ -730,7 +734,7 @@ export function runExecutiveDiligenceSuite(
     });
   }
 
-  // ── Pillar 7: ASC 606 / IFRS 15 Revenue Recognition, Deferred Revenue & RPO Audit (Weight 5) ──
+  // ── Pillar 7: ASC 606 / IFRS 15 Revenue Recognition, Deferred Revenue & RPO Audit (Weight 2) ──
   const revRecAudit = runRevRecAudit(input, { materiality: safeMateriality });
   if (revRecAudit.overallStatus !== "INCOMPLETE") {
     for (const w of revRecAudit.warnings) addWarning(w);
@@ -751,7 +755,7 @@ export function runExecutiveDiligenceSuite(
       name: "ASC 606 / IFRS 15 RevRec & RPO",
       status: revRecAudit.overallStatus,
       score: rrScore,
-      weight: 4,
+      weight: 2,
       passCount: revRecAudit.passCount,
       warningCount: revRecAudit.warningCount,
       failCount: revRecAudit.failCount,
@@ -785,7 +789,7 @@ export function runExecutiveDiligenceSuite(
       name: "ASC 606 / IFRS 15 RevRec & RPO",
       status: "NOT_APPLICABLE",
       score: null,
-      weight: 4,
+      weight: 2,
       passCount: 0,
       warningCount: 0,
       failCount: 0,
@@ -3912,7 +3916,132 @@ export function runExecutiveDiligenceSuite(
     });
   }
 
-  // ── Pillar 38: Multi-Currency ASC 830 FX & Constant-Currency Audit (Weight 2) ──
+  // ── Pillar 38: SEC / NRF Retail, E-Commerce & USALI Hospitality Unit Economics Audit (Weight 2) ──
+  const retailAudit = runRetailHospitalityAudit(input, { materiality: safeMateriality });
+  for (const w of retailAudit.warnings) addWarning(w);
+  if (retailAudit.overallStatus !== "INCOMPLETE") {
+    const failedRetNet = new Map<string, { expected: number; actual: number }>();
+    const failedRetRoll = new Map<string, { expected: number; actual: number }>();
+    const failedRetOcc = new Map<string, { expected: number; actual: number }>();
+    const failedRetAdr = new Map<string, { expected: number; actual: number }>();
+    const failedRetGp = new Map<string, { expected: number; actual: number }>();
+    const failedRetFw = new Map<string, { expected: number; actual: number }>();
+    const retSchedByKey = new Map<string, (typeof retailAudit.schedule)[number]>();
+    for (const s of retailAudit.schedule) retSchedByKey.set(`${s.sheet}::${s.period}`, s);
+
+    for (const c of retailAudit.checks) {
+      if (c.status !== "FAIL" || !c.period || c.expectedValue === undefined || c.actualValue === undefined) continue;
+      const k = `${c.sheet}::${c.period}`;
+      if (c.accountKey === "RET_NET_STORES_PROOF") failedRetNet.set(k, { expected: c.expectedValue, actual: c.actualValue });
+      else if (c.accountKey === "RET_STORE_ROLLFORWARD_PROOF") failedRetRoll.set(k, { expected: c.expectedValue, actual: c.actualValue });
+      else if (c.accountKey === "HOSP_OCCUPANCY_PROOF") failedRetOcc.set(k, { expected: c.expectedValue, actual: c.actualValue });
+      else if (c.accountKey === "HOSP_ADR_PROOF") failedRetAdr.set(k, { expected: c.expectedValue, actual: c.actualValue });
+      else if (c.accountKey === "RET_GROSS_PROFIT_PROOF") failedRetGp.set(k, { expected: c.expectedValue, actual: c.actualValue });
+      else if (c.accountKey === "RET_FOUR_WALL_EBITDA_PROOF") failedRetFw.set(k, { expected: c.expectedValue, actual: c.actualValue });
+    }
+
+    const isCascadingRetDerived = (c: (typeof retailAudit.checks)[number]): boolean => {
+      if (c.status !== "FAIL" || !c.period || c.expectedValue === undefined || c.actualValue === undefined) return false;
+      const key = `${c.sheet}::${c.period}`;
+      const sched = retSchedByKey.get(key);
+      const tightStoreTol = Math.max(sched?.storeTol ?? 0.5, 1e-9 * Math.max(1, Math.abs(c.expectedValue), Math.abs(c.actualValue)));
+      const tightMoneyTol = Math.max(sched?.moneyTol ?? 1, 1e-9 * Math.max(1, Math.abs(c.expectedValue), Math.abs(c.actualValue)));
+      const naErr = failedRetNet.get(key);
+      if (naErr && c.accountKey === "RET_STORE_ROLLFORWARD_PROOF") {
+        const d = naErr.actual - naErr.expected;
+        if (Math.abs(c.actualValue - (c.expectedValue + d)) <= tightStoreTol) return true;
+      }
+      const rollErr = failedRetRoll.get(key);
+      if (rollErr && c.accountKey === "RET_AVG_STORES_PROOF" && sched?.begStores !== undefined) {
+        if (Math.abs(c.actualValue - (sched.begStores + rollErr.expected) / 2) <= tightStoreTol) return true;
+      }
+      if (c.accountKey === "RET_STORE_CARRYFORWARD_PROOF" && c.priorPeriod) {
+        const prevRoll = failedRetRoll.get(`${c.sheet}::${c.priorPeriod}`);
+        if (prevRoll && Math.abs(c.actualValue - prevRoll.expected) <= tightStoreTol) return true;
+      }
+      const occErr = failedRetOcc.get(key);
+      const adrErr = failedRetAdr.get(key);
+      if ((occErr || adrErr) && c.accountKey === "HOSP_REVPAR_PROOF") {
+        const cellOcc = occErr ? occErr.expected : sched?.occupancyRate;
+        const cellAdr = adrErr ? adrErr.expected : sched?.adr;
+        if (cellOcc !== undefined && cellAdr !== undefined) {
+          const expFromTrue = cellAdr * cellOcc;
+          if (Math.abs(c.actualValue - expFromTrue) <= Math.max(0.05, 0.005 * Math.abs(expFromTrue))) return true;
+        }
+      }
+      const gpErr = failedRetGp.get(key);
+      if (gpErr && c.accountKey === "RET_GROSS_MARGIN_PROOF" && sched?.netSales && sched.netSales > 0) {
+        if (Math.abs(c.actualValue - gpErr.expected / sched.netSales) <= 0.0015) return true;
+      }
+      if (gpErr && c.accountKey === "RET_FOUR_WALL_EBITDA_PROOF" && sched?.storeOpex !== undefined) {
+        if (Math.abs(c.actualValue - (gpErr.expected - Math.abs(sched.storeOpex))) <= tightMoneyTol) return true;
+      }
+      if (gpErr && c.accountKey === "RET_GMROI_PROOF" && sched?.avgInventory && sched.avgInventory > 0) {
+        const annF = 12 / sched.monthsInPeriod;
+        const expTrue = (gpErr.expected * annF) / sched.avgInventory;
+        if (Math.abs(c.actualValue - expTrue) <= Math.max(0.025, 0.005 * Math.abs(expTrue))) return true;
+      }
+      // RT57-10: 2-hop cascade GP -> 4-Wall EBITDA (passed via cell GP) -> 4-Wall EBITDA Margin (retains true margin)!
+      if (
+        gpErr &&
+        c.accountKey === "RET_FOUR_WALL_MARGIN_PROOF" &&
+        sched?.storeOpex !== undefined &&
+        sched?.netSales &&
+        sched.netSales > 0
+      ) {
+        if (Math.abs(c.actualValue - (gpErr.expected - Math.abs(sched.storeOpex)) / sched.netSales) <= 0.0015) return true;
+      }
+      const fwErr = failedRetFw.get(key);
+      if (fwErr && c.accountKey === "RET_FOUR_WALL_MARGIN_PROOF" && sched?.netSales && sched.netSales > 0) {
+        if (Math.abs(c.actualValue - fwErr.expected / sched.netSales) <= 0.0015) return true;
+      }
+      return false;
+    };
+
+    const distinctRetFails = retailAudit.checks.filter((c) => c.status === "FAIL" && !isCascadingRetDerived(c));
+    const retScore = Math.max(0, Math.round(100 - distinctRetFails.length * 24 - retailAudit.warningCount * 8));
+    pillars.push({
+      id: "RETAIL_HOSPITALITY_UNIT_ECON",
+      name: "Retail, E-Commerce & Hospitality KPIs",
+      status: retailAudit.overallStatus,
+      score: retScore,
+      weight: 2,
+      passCount: retailAudit.passCount,
+      warningCount: retailAudit.warningCount,
+      failCount: retailAudit.failCount,
+      headline: `${retailAudit.metrics.standardLabel} (${retailAudit.metrics.periodCount} periods${retailAudit.metrics.latestCompSalesGrowth !== undefined ? ` · Comp ${(retailAudit.metrics.latestCompSalesGrowth * 100).toFixed(2)}%` : retailAudit.metrics.latestRevpar !== undefined ? ` · RevPAR ${retailAudit.metrics.latestRevpar.toFixed(2)}` : ""}): ${retailAudit.passCount} Pass · ${retailAudit.warningCount} Warn · ${retailAudit.failCount} Fail`,
+    });
+    for (const c of retailAudit.checks) {
+      if (c.status === "FAIL") {
+        const isDerived = isCascadingRetDerived(c);
+        pushFlag(
+          "RETAIL_HOSPITALITY_UNIT_ECON",
+          "Retail, E-Commerce & Hospitality KPIs",
+          isDerived ? "HIGH" : "CRITICAL",
+          "RED",
+          c.title,
+          c.detail,
+          c.refs,
+        );
+      } else if (c.status === "WARNING") {
+        pushFlag("RETAIL_HOSPITALITY_UNIT_ECON", "Retail, E-Commerce & Hospitality KPIs", "MEDIUM", "AMBER", c.title, c.detail, c.refs);
+      }
+    }
+  } else {
+    pillars.push({
+      id: "RETAIL_HOSPITALITY_UNIT_ECON",
+      name: "Retail, E-Commerce & Hospitality KPIs",
+      status: "NOT_APPLICABLE",
+      score: null,
+      weight: 2,
+      passCount: 0,
+      warningCount: 0,
+      failCount: 0,
+      headline: "No SEC/NRF retail store rollforward, comp sales, GMV/take-rate/AOV, USALI RevPAR/ADR, 4-wall EBITDA or GMROI schedule detected.",
+    });
+  }
+
+  // ── Pillar 39: Multi-Currency ASC 830 FX & Constant-Currency Audit (Weight 2) ──
   const fxMat =
     safeMateriality !== undefined
       ? safeMateriality
@@ -4330,6 +4459,7 @@ export function runExecutiveDiligenceSuite(
     bankAudit,
     airlineAudit,
     telecomAudit,
+    retailAudit,
     fx,
     saas,
     capTable,
@@ -4363,7 +4493,7 @@ export function buildDealRoomMemoMarkdown(
   lines.push(``);
 
   lines.push(
-    `## 44-Pillar Diligence Scorecard`,
+    `## 45-Pillar Diligence Scorecard`,
     ``,
     `| Pillar | Status | Score | Weight | Pass | Warn | Fail | Summary |`,
     `| --- | :---: | ---: | ---: | ---: | ---: | ---: | --- |`,
