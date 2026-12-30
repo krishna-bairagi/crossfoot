@@ -4050,32 +4050,121 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       }
       return { status: "ERROR", errorCode: "#N/A" };
     }
-    case "XLOOKUP": {
-      if (args.length < 3) return { status: "ERROR", errorCode: "#VALUE!" };
-      // RT-11: Honest UNSUPPORTED on non-zero match_mode (arg 5) or search_mode (arg 6)!
-      if (args[4]) {
+    case "XLOOKUP":
+    case "LEGACY.XLOOKUP": {
+      if (args.length < 3 || args.length > 6) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (fn === "LEGACY.XLOOKUP" && args.some((a) => a.kind === "empty_arg")) return { status: "ERROR", errorCode: "#VALUE!" };
+      // RT-11 + RT85-18: Validate enum domain first (#VALUE! on invalid/non-numeric/out-of-enum), UNSUPPORTED only for valid unmodeled modes!
+      if (args[4] && args[4].kind !== "empty_arg") {
         const mm = evaluateAst(args[4]!, ctx);
         if (mm.status !== "OK") return mm;
-        if (toArithNum(mm.value) !== 0) return { status: "UNSUPPORTED", reason: "XLOOKUP non-exact match_mode not modeled." };
+        if (typeof mm.value === "boolean") return { status: "ERROR", errorCode: "#VALUE!" };
+        const mmNum = toArithNum(mm.value);
+        if (!Number.isFinite(mmNum) || !Number.isInteger(mmNum) || ![0, -1, 1, 2].includes(mmNum)) {
+          return { status: "ERROR", errorCode: "#VALUE!" };
+        }
+        if (mmNum !== 0) return { status: "UNSUPPORTED", reason: "XLOOKUP non-exact match_mode not modeled." };
       }
-      if (args[5]) {
+      if (args[5] && args[5].kind !== "empty_arg") {
         const sm = evaluateAst(args[5]!, ctx);
         if (sm.status !== "OK") return sm;
-        if (toArithNum(sm.value) !== 1) return { status: "UNSUPPORTED", reason: "XLOOKUP custom search_mode not modeled." };
+        if (typeof sm.value === "boolean") return { status: "ERROR", errorCode: "#VALUE!" };
+        const smNum = toArithNum(sm.value);
+        if (!Number.isFinite(smNum) || !Number.isInteger(smNum) || ![1, -1, 2, -2].includes(smNum)) {
+          return { status: "ERROR", errorCode: "#VALUE!" };
+        }
+        if (smNum !== 1) return { status: "UNSUPPORTED", reason: "XLOOKUP custom search_mode not modeled." };
       }
       const key = evaluateAst(args[0]!, ctx);
       if (key.status !== "OK") return key;
-      const lookupArr = collectRangeCells(args[1]!, ctx);
-      if (lookupArr.status !== "OK") return lookupArr;
-      const retArr = collectRangeCells(args[2]!, ctx);
-      if (retArr.status !== "OK") return retArr;
-      if (retArr.values.length !== lookupArr.values.length) return { status: "ERROR", errorCode: "#VALUE!" };
-      for (let i = 0; i < lookupArr.values.length; i++) {
-        if (matchesCriteria(lookupArr.values[i] ?? null, key.value ?? null)) {
-          return { status: "OK", value: retArr.values[i] ?? null };
+      // RT85-03 + RT85-04: Read lookup & return arrays with allowErrors:true and strict 1D/2D axis validation!
+      const lMat = getRangeMatrix(args[1]!, ctx, { allowErrors: true, allowTopLevelError: false });
+      if (lMat.status !== "OK") {
+        return {
+          status: lMat.status,
+          ...(lMat.errorCode ? { errorCode: lMat.errorCode } : {}),
+          ...(lMat.reason ? { reason: lMat.reason } : {}),
+        };
+      }
+      const rMat = getRangeMatrix(args[2]!, ctx, { allowErrors: true, allowTopLevelError: false });
+      if (rMat.status !== "OK") {
+        return {
+          status: rMat.status,
+          ...(rMat.errorCode ? { errorCode: rMat.errorCode } : {}),
+          ...(rMat.reason ? { reason: rMat.reason } : {}),
+        };
+      }
+      const lRows = lMat.matrix.length;
+      const lCols = lMat.matrix[0]?.length ?? 0;
+      const rRows = rMat.matrix.length;
+      const rCols = rMat.matrix[0]?.length ?? 0;
+      const isColLookup = lCols === 1 && lRows >= 1;
+      const isRowLookup = lRows === 1 && lCols >= 1;
+      if (!isColLookup && !isRowLookup) return { status: "ERROR", errorCode: "#VALUE!" };
+      const lookupByRow = isColLookup && !(lRows === 1 && rRows !== 1 && rCols === 1);
+      if (lookupByRow && rRows !== lRows) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (!lookupByRow && rCols !== lCols) return { status: "ERROR", errorCode: "#VALUE!" };
+
+      // RT85-02: Strict exact match (NO wildcards "*", NO ">10" SUMIF operators, NO string-to-number coercion!)
+      const matchesXlookupExact = (cellVal: EvalScalar, target: EvalScalar): boolean => {
+        if (cellVal === null || cellVal === undefined) return target === null || target === undefined || target === "" || target === 0;
+        if (target === null || target === undefined) return cellVal === "" || cellVal === 0;
+        if (typeof cellVal === "string" && typeof target === "string") {
+          return cellVal.toLowerCase() === target.toLowerCase();
+        }
+        if (typeof cellVal === "number" && typeof target === "number") return cellVal === target;
+        if (typeof cellVal === "boolean" && typeof target === "boolean") return cellVal === target;
+        return false;
+      };
+
+      const targetVal = key.value ?? null;
+      const n = lookupByRow ? lRows : lCols;
+      for (let i = 0; i < n; i++) {
+        const lErrKey = lookupByRow ? `${i},0` : `0,${i}`;
+        if (lMat.matrixErrors?.[lErrKey]) continue;
+        const cand = lookupByRow ? (lMat.matrix[i]?.[0] ?? null) : (lMat.matrix[0]?.[i] ?? null);
+        if (matchesXlookupExact(cand, targetVal)) {
+          if (lookupByRow) {
+            if (rCols === 1) {
+              const rErr = rMat.matrixErrors?.[`${i},0`];
+              if (rErr) return { status: "ERROR", errorCode: rErr };
+              return { status: "OK", value: rMat.matrix[i]?.[0] ?? null };
+            }
+            const outRow: EvalScalar[] = [];
+            const outErrs: Record<string, string> = {};
+            for (let c = 0; c < rCols; c++) {
+              const rErr = rMat.matrixErrors?.[`${i},${c}`];
+              if (rErr) outErrs[`0,${c}`] = rErr;
+              outRow.push(rMat.matrix[i]?.[c] ?? null);
+            }
+            return {
+              status: "OK",
+              value: outRow[0] ?? null,
+              matrix: [outRow],
+              ...(Object.keys(outErrs).length > 0 ? { matrixErrors: outErrs } : {}),
+            };
+          }
+          if (rRows === 1) {
+            const rErr = rMat.matrixErrors?.[`0,${i}`];
+            if (rErr) return { status: "ERROR", errorCode: rErr };
+            return { status: "OK", value: rMat.matrix[0]?.[i] ?? null };
+          }
+          const outMat: EvalScalar[][] = [];
+          const outErrs: Record<string, string> = {};
+          for (let r = 0; r < rRows; r++) {
+            const rErr = rMat.matrixErrors?.[`${r},${i}`];
+            if (rErr) outErrs[`${r},0`] = rErr;
+            outMat.push([rMat.matrix[r]?.[i] ?? null]);
+          }
+          return {
+            status: "OK",
+            value: outMat[0]?.[0] ?? null,
+            matrix: outMat,
+            ...(Object.keys(outErrs).length > 0 ? { matrixErrors: outErrs } : {}),
+          };
         }
       }
-      if (args[3]) return evaluateAst(args[3]!, ctx);
+      if (args[3] && args[3].kind !== "empty_arg") return evaluateAst(args[3]!, ctx);
       return { status: "ERROR", errorCode: "#N/A" };
     }
     case "DB":
@@ -11922,8 +12011,10 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
         matrixErrors: Object.keys(outErrs).length ? outErrs : undefined,
       };
     }
-    case "MUNIT": {
+    case "MUNIT":
+    case "LEGACY.MUNIT": {
       if (args.length !== 1) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (fn === "LEGACY.MUNIT" && args[0]!.kind === "empty_arg") return { status: "ERROR", errorCode: "#VALUE!" };
       const dRes = evaluateAst(args[0]!, ctx);
       if (dRes.status !== "OK") return dRes;
       if (typeof dRes.value === "boolean") return { status: "ERROR", errorCode: "#VALUE!" };
@@ -12418,8 +12509,10 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       for (let r = 0; r < nRows; r++) out.push(colIdxs.map((c) => gm.matrix[r]![c] ?? null));
       return { status: "OK", value: out[0]![0]!, matrix: out };
     }
-    case "CELL": {
+    case "CELL":
+    case "LEGACY.CELL": {
       if (args.length < 1 || args.length > 2) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (fn === "LEGACY.CELL" && args.some((a) => a.kind === "empty_arg")) return { status: "ERROR", errorCode: "#VALUE!" };
       const tRes = evaluateAst(args[0]!, ctx);
       if (tRes.status !== "OK") return tRes;
       const infoType = toExcelText(tRes.value).trim().toLowerCase();
@@ -12428,7 +12521,15 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       let targetRow = ctx.currentRow ?? 1;
       if (args[1] && args[1].kind !== "empty_arg") {
         const refNode = resolveAstToRefNode(args[1]!, ctx);
-        if (!refNode) return { status: "ERROR", errorCode: "#VALUE!" };
+        if (!refNode) {
+          // RT85-19: Propagate #REF! from invalid OFFSET/INDIRECT reference expressions instead of masking as #VALUE!
+          const ev = evaluateAst(args[1]!, ctx);
+          if (ev.status !== "OK") return ev;
+          return { status: "ERROR", errorCode: "#VALUE!" };
+        }
+        if ((refNode.kind === "ref" && refNode.ref.sheetEnd) || (refNode.kind === "range" && (refNode.start.sheetEnd || refNode.end.sheetEnd))) {
+          return { status: "UNSUPPORTED", reason: "3D sheet range reference is not modeled." };
+        }
         targetSheet = (refNode.kind === "ref" ? refNode.ref.sheet : refNode.start.sheet) ?? ctx.currentSheet;
         targetCol = refNode.kind === "ref" ? refNode.ref.col : Math.min(refNode.start.col, refNode.end.col);
         targetRow = refNode.kind === "ref" ? refNode.ref.row : Math.min(refNode.start.row, refNode.end.row);
@@ -12451,7 +12552,9 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       }
       if (infoType === "type") {
         const cv = ctx.getCellValue(targetSheet, targetCol, targetRow);
-        if (cv.status !== "OK") return cv;
+        if (cv.status === "UNSUPPORTED") return cv;
+        // RT85-19: Excel & Calc CELL("type", errCell) returns "v" for error cells!
+        if (cv.status === "ERROR") return { status: "OK", value: "v" };
         if (cv.value === null || cv.value === undefined) return { status: "OK", value: "b" };
         if (typeof cv.value === "string") return { status: "OK", value: "l" };
         return { status: "OK", value: "v" };
@@ -12466,15 +12569,20 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       }
       return { status: "ERROR", errorCode: "#VALUE!" };
     }
-    case "LENB": {
+    case "LENB":
+    case "LEGACY.LENB": {
       if (args.length !== 1) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (fn === "LEGACY.LENB" && args[0]!.kind === "empty_arg") return { status: "ERROR", errorCode: "#VALUE!" };
       const r = evaluateAst(args[0]!, ctx);
       if (r.status !== "OK") return r;
       return { status: "OK", value: new TextEncoder().encode(toExcelText(r.value)).length };
     }
     case "LEFTB":
-    case "RIGHTB": {
+    case "LEGACY.LEFTB":
+    case "RIGHTB":
+    case "LEGACY.RIGHTB": {
       if (args.length < 1 || args.length > 2) return { status: "ERROR", errorCode: "#VALUE!" };
+      if ((fn === "LEGACY.LEFTB" || fn === "LEGACY.RIGHTB") && args.some((a) => a.kind === "empty_arg")) return { status: "ERROR", errorCode: "#VALUE!" };
       const sRes = evaluateAst(args[0]!, ctx);
       if (sRes.status !== "OK") return sRes;
       let nBytes = 1;
@@ -12484,6 +12592,9 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
         } else {
           const nRes = evaluateAst(args[1]!, ctx);
           if (nRes.status !== "OK") return nRes;
+          if ((fn === "LEGACY.LEFTB" || fn === "LEGACY.RIGHTB") && typeof nRes.value === "boolean") {
+            return { status: "ERROR", errorCode: "#VALUE!" };
+          }
           const nn = toArithNum(nRes.value);
           if (Number.isNaN(nn)) return { status: "ERROR", errorCode: "#VALUE!" };
           nBytes = Math.trunc(nn);
@@ -12491,16 +12602,22 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       }
       if (nBytes < 0) return { status: "ERROR", errorCode: "#VALUE!" };
       const txt = toExcelText(sRes.value);
-      return { status: "OK", value: fn === "LEFTB" ? sliceUtf8BytesLeft(txt, nBytes) : sliceUtf8BytesRight(txt, nBytes) };
+      const isLeftB = fn === "LEFTB" || fn === "LEGACY.LEFTB";
+      return { status: "OK", value: isLeftB ? sliceUtf8BytesLeft(txt, nBytes) : sliceUtf8BytesRight(txt, nBytes) };
     }
-    case "MIDB": {
+    case "MIDB":
+    case "LEGACY.MIDB": {
       if (args.length !== 3) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (fn === "LEGACY.MIDB" && args.some((a) => a.kind === "empty_arg")) return { status: "ERROR", errorCode: "#VALUE!" };
       const sRes = evaluateAst(args[0]!, ctx);
       if (sRes.status !== "OK") return sRes;
       const stRes = evaluateAst(args[1]!, ctx);
       if (stRes.status !== "OK") return stRes;
       const nbRes = evaluateAst(args[2]!, ctx);
       if (nbRes.status !== "OK") return nbRes;
+      if (fn === "LEGACY.MIDB" && (typeof stRes.value === "boolean" || typeof nbRes.value === "boolean")) {
+        return { status: "ERROR", errorCode: "#VALUE!" };
+      }
       const startB = Math.trunc(toArithNum(stRes.value));
       const countB = Math.trunc(toArithNum(nbRes.value));
       if (Number.isNaN(startB) || Number.isNaN(countB) || startB < 1 || countB < 0) {
@@ -12509,8 +12626,11 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       return { status: "OK", value: sliceUtf8BytesMid(toExcelText(sRes.value), startB, countB) };
     }
     case "FINDB":
-    case "SEARCHB": {
+    case "LEGACY.FINDB":
+    case "SEARCHB":
+    case "LEGACY.SEARCHB": {
       if (args.length < 2 || args.length > 3) return { status: "ERROR", errorCode: "#VALUE!" };
+      if ((fn === "LEGACY.FINDB" || fn === "LEGACY.SEARCHB") && args.some((a) => a.kind === "empty_arg")) return { status: "ERROR", errorCode: "#VALUE!" };
       const fRes = evaluateAst(args[0]!, ctx);
       if (fRes.status !== "OK") return fRes;
       const wRes = evaluateAst(args[1]!, ctx);
@@ -12519,6 +12639,9 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       if (args[2] && args[2].kind !== "empty_arg") {
         const stRes = evaluateAst(args[2]!, ctx);
         if (stRes.status !== "OK") return stRes;
+        if ((fn === "LEGACY.FINDB" || fn === "LEGACY.SEARCHB") && typeof stRes.value === "boolean") {
+          return { status: "ERROR", errorCode: "#VALUE!" };
+        }
         const sn = toArithNum(stRes.value);
         if (Number.isNaN(sn)) return { status: "ERROR", errorCode: "#VALUE!" };
         startByte = Math.trunc(sn);
@@ -12527,11 +12650,13 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       const hay = toExcelText(wRes.value);
       const totalBytes = new TextEncoder().encode(hay).length;
       if (startByte < 1 || startByte > totalBytes + 1) return { status: "ERROR", errorCode: "#VALUE!" };
-      const pos = findUtf8BytePos(needle, hay, startByte, fn === "SEARCHB");
+      const pos = findUtf8BytePos(needle, hay, startByte, fn === "SEARCHB" || fn === "LEGACY.SEARCHB");
       return pos > 0 ? { status: "OK", value: pos } : { status: "ERROR", errorCode: "#VALUE!" };
     }
-    case "REPLACEB": {
+    case "REPLACEB":
+    case "LEGACY.REPLACEB": {
       if (args.length !== 4) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (fn === "LEGACY.REPLACEB" && args.some((a) => a.kind === "empty_arg")) return { status: "ERROR", errorCode: "#VALUE!" };
       const oRes = evaluateAst(args[0]!, ctx);
       if (oRes.status !== "OK") return oRes;
       const stRes = evaluateAst(args[1]!, ctx);
@@ -12540,6 +12665,9 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       if (nbRes.status !== "OK") return nbRes;
       const nRes = evaluateAst(args[3]!, ctx);
       if (nRes.status !== "OK") return nRes;
+      if (fn === "LEGACY.REPLACEB" && (typeof stRes.value === "boolean" || typeof nbRes.value === "boolean")) {
+        return { status: "ERROR", errorCode: "#VALUE!" };
+      }
       const startB = Math.trunc(toArithNum(stRes.value));
       const countB = Math.trunc(toArithNum(nbRes.value));
       if (Number.isNaN(startB) || Number.isNaN(countB) || startB < 1 || countB < 0) {

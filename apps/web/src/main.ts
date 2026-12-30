@@ -118,6 +118,7 @@ import {
   buildEquipmentLessorAuditMemoMarkdown,
   buildPackagingContainersAuditMemoMarkdown,
   buildHomebuilderAuditMemoMarkdown,
+  buildLuxuryApparelAuditMemoMarkdown,
   formatBdcMoney,
   formatBdcPerShare,
   formatCleanEnergyMoney,
@@ -134,6 +135,9 @@ import {
   formatHbMoney,
   formatHbAsp,
   formatHbCount,
+  formatLuxMoney,
+  formatLuxPerSqFt,
+  formatLuxSqFt,
   formatChemUnitMoney,
   buildSaasAuditMemoMarkdown,
   buildSignOffLedgerCsv,
@@ -227,6 +231,7 @@ import {
   runEquipmentLessorAudit,
   runPackagingContainersAudit,
   runHomebuilderAudit,
+  runLuxuryApparelAudit,
   runSaasCohortAudit,
   runThreeStatementModelAudit,
   runValuationAudit,
@@ -311,6 +316,7 @@ import {
   type LessorAuditReport,
   type PkgAuditReport,
   type HbAuditReport,
+  type LuxAuditReport,
   type ReviewerSignOff,
   type RoundingMode,
   type SaasCohortAuditReport,
@@ -397,6 +403,7 @@ import {
   exportEquipmentLessorAuditXlsx,
   exportPackagingContainersAuditXlsx,
   exportHomebuilderAuditXlsx,
+  exportLuxuryApparelAuditXlsx,
   exportSaasCohortAuditXlsx,
   exportSensitivityXlsx,
   exportSurgicalAuditedXlsx,
@@ -572,6 +579,7 @@ interface StudioState {
   equipmentLessorReport: LessorAuditReport | null;
   packagingReport: PkgAuditReport | null;
   homebuilderReport: HbAuditReport | null;
+  luxuryReport: LuxAuditReport | null;
   dealRoomReport: DealRoomDiligenceReport | null;
   activeExcelRiskKind: string | null;
   excelRiskCursor: number;
@@ -690,6 +698,7 @@ const state: StudioState = {
   equipmentLessorReport: null,
   packagingReport: null,
   homebuilderReport: null,
+  luxuryReport: null,
   dealRoomReport: null,
   activeExcelRiskKind: null,
   excelRiskCursor: 0,
@@ -2161,6 +2170,12 @@ function recomputeReportAndRender(): void {
     recomputeAndRenderHomebuilderPanel();
   } else {
     state.homebuilderReport = null;
+  }
+  const luxPanel = document.getElementById("luxury-panel");
+  if (luxPanel && !luxPanel.classList.contains("hidden")) {
+    recomputeAndRenderLuxuryPanel();
+  } else {
+    state.luxuryReport = null;
   }
   const drPanel = document.getElementById("dealroom-panel");
   if (drPanel && !drPanel.classList.contains("hidden")) {
@@ -4961,6 +4976,7 @@ function wireEvents(): void {
   wireLessorPanelEvents();
   wirePackagingPanelEvents();
   wireHomebuilderPanelEvents();
+  wireLuxuryPanelEvents();
   wireDealRoomPanelEvents();
   wireManualSnipDrag();
 }
@@ -5041,6 +5057,7 @@ function resetSensitivityAndRiskUi(): void {
   state.equipmentLessorReport = null;
   state.packagingReport = null;
   state.homebuilderReport = null;
+  state.luxuryReport = null;
   state.dealRoomReport = null;
   lastSensWorkbookFileName = "";
   const sensPanel = document.getElementById("sensitivity-panel");
@@ -5888,6 +5905,26 @@ function resetSensitivityAndRiskUi(): void {
   if (hbGrid) clearChildren(hbGrid);
   const hbTbody = document.getElementById("homebuilder-checks-tbody");
   if (hbTbody) clearChildren(hbTbody);
+  document.getElementById("luxury-panel")?.classList.add("hidden");
+  document.getElementById("open-luxury-btn")?.setAttribute("aria-expanded", "false");
+  const luxSummary = document.getElementById("luxury-summary");
+  if (luxSummary) luxSummary.textContent = "";
+  const luxExpBtn = document.getElementById("luxury-export-xlsx-btn") as HTMLButtonElement | null;
+  if (luxExpBtn) luxExpBtn.disabled = true;
+  const luxCopyBtn = document.getElementById("luxury-copy-md-btn") as HTMLButtonElement | null;
+  luxCopyGen++;
+  if (luxCopyTimer) {
+    clearTimeout(luxCopyTimer);
+    luxCopyTimer = null;
+  }
+  if (luxCopyBtn) {
+    luxCopyBtn.disabled = true;
+    luxCopyBtn.textContent = "Copy Luxury Memo";
+  }
+  const luxGrid = document.getElementById("luxury-summary-grid");
+  if (luxGrid) clearChildren(luxGrid);
+  const luxTbody = document.getElementById("luxury-checks-tbody");
+  if (luxTbody) clearChildren(luxTbody);
   const autoGrid = document.getElementById("auto-summary-grid");
   if (autoGrid) clearChildren(autoGrid);
   const autoTbody = document.getElementById("auto-checks-tbody");
@@ -24109,6 +24146,270 @@ function wireHomebuilderPanelEvents(): void {
     } catch {
       if (gen === hbCopyGen) {
         showErrorBanner("Clipboard write blocked by browser — download Homebuilder .xlsx instead.");
+      }
+    }
+  });
+}
+
+let luxCopyGen = 0;
+let luxCopyTimer: ReturnType<typeof setTimeout> | null = null;
+
+function recomputeAndRenderLuxuryPanel(): void {
+  if (!state.xlsxModel) {
+    state.luxuryReport = null;
+    renderLuxuryPanel(null);
+    return;
+  }
+  const matVal = state.materialityMicro > 0n ? Number(state.materialityMicro) / 1e6 : undefined;
+  const report = runLuxuryApparelAudit(
+    { pdfModel: state.pdfModel ?? undefined, xlsxModel: state.xlsxModel ?? undefined },
+    { materiality: matVal },
+  );
+  state.luxuryReport = report;
+  renderLuxuryPanel(report);
+}
+
+function renderLuxuryPanel(report: LuxAuditReport | null): void {
+  const summaryEl = document.getElementById("luxury-summary");
+  const gridEl = document.getElementById("luxury-summary-grid");
+  const tbody = document.getElementById("luxury-checks-tbody");
+  const exportBtn = document.getElementById("luxury-export-xlsx-btn") as HTMLButtonElement | null;
+  const copyBtn = document.getElementById("luxury-copy-md-btn") as HTMLButtonElement | null;
+  if (!summaryEl || !gridEl || !tbody) return;
+
+  clearChildren(gridEl);
+  clearChildren(tbody);
+  luxCopyGen++;
+  if (luxCopyTimer) {
+    clearTimeout(luxCopyTimer);
+    luxCopyTimer = null;
+  }
+  if (copyBtn) copyBtn.textContent = "Copy Luxury Memo";
+
+  if (!report || report.overallStatus === "INCOMPLETE") {
+    summaryEl.textContent =
+      "No Luxury Goods, Apparel, Footwear or Global Brand House (Boutique Rollforward, Sales/Sq Ft, DTC/Wholesale Mix, Regional Mix or DIO) schedule detected.";
+    if (exportBtn) exportBtn.disabled = true;
+    if (copyBtn) copyBtn.disabled = true;
+    const empty = el("div", "cov-card");
+    empty.appendChild(
+      el(
+        "div",
+        "covenant-meta",
+        "Upload an LVMH, Hermès, Richemont, Kering, Nike, Lululemon, Tapestry, Ralph Lauren or Deckers workbook (.xlsx / .csv) with Store Rollforward, Sales/Sq Ft, DTC & Wholesale Channel Mix, Regional Mix, Gross Margin, EBIT Margin and Inventory DIO.",
+      ),
+    );
+    gridEl.appendChild(empty);
+    return;
+  }
+
+  if (exportBtn) exportBtn.disabled = false;
+  if (copyBtn) copyBtn.disabled = false;
+
+  const fmtVal = (v: number | string, u: string, ccy: string): string => {
+    if (typeof v !== "number") return String(v);
+    if (u === "PERCENT") return `${(v * 100).toFixed(2)}%`;
+    if (u === "STORES") return `${Math.round(v).toLocaleString("en-US")} stores`;
+    if (u === "SQFT") return formatLuxSqFt(v);
+    if (u === "PER_SQFT") return formatLuxPerSqFt(v, ccy);
+    if (u === "DAYS") return `${v.toFixed(1)} days`;
+    if (u === "TURNS") return `${v.toFixed(2)}x`;
+    return formatLuxMoney(v, ccy);
+  };
+
+  const m = report.metrics;
+  const mCcy = m.latestCurrency ?? report.currency;
+  const revCcy = m.latestTotalRevenueCurrency ?? mCcy;
+  const sqCcy = m.latestSalesPerSqFtCurrency ?? mCcy;
+  const fcfCcy = m.latestFcfCurrency ?? mCcy;
+
+  const kpiBits: string[] = [
+    `${report.overallStatus}`,
+    `${report.passCount} Pass`,
+    `${report.warningCount} Warn`,
+    `${report.failCount} Fail`,
+  ];
+  if (m.latestEndStores !== undefined) kpiBits.push(`${Math.round(m.latestEndStores).toLocaleString("en-US")} Stores`);
+  if (m.latestDtcSharePct !== undefined) kpiBits.push(`DTC ${(m.latestDtcSharePct * 100).toFixed(1)}%`);
+  if (m.latestGrossMarginPct !== undefined) kpiBits.push(`GM ${(m.latestGrossMarginPct * 100).toFixed(1)}%`);
+  if (m.latestEbitMarginPct !== undefined) kpiBits.push(`EBIT ${(m.latestEbitMarginPct * 100).toFixed(1)}%`);
+  if (m.latestDioDays !== undefined) kpiBits.push(`DIO ${m.latestDioDays.toFixed(0)}d`);
+  summaryEl.textContent = kpiBits.join(" · ");
+
+  const cardStatus = (list: LuxAuditReport["checks"]): "PASS" | "WARNING" | "FAIL" =>
+    list.some((c) => c.status === "FAIL")
+      ? "FAIL"
+      : list.some((c) => c.status === "WARNING")
+        ? "WARNING"
+        : "PASS";
+  const addCard = (title: string, status: "PASS" | "WARNING" | "FAIL", lines: string[]) => {
+    const card = el("div", `covenant-card ${status === "FAIL" ? "breach" : status === "WARNING" ? "watch" : "pass"}`);
+    const head = el("div", "covenant-head");
+    head.appendChild(el("span", "covenant-name", title));
+    head.appendChild(
+      el(
+        "span",
+        `sev-badge ${status === "FAIL" ? "sev-red" : status === "WARNING" ? "sev-amber" : "sev-green"}`,
+        status,
+      ),
+    );
+    card.appendChild(head);
+    for (const ln of lines) card.appendChild(el("div", "covenant-meta mono-sm", ln));
+    gridEl.appendChild(card);
+  };
+
+  const isStoreCcy = (c: LuxAuditReport["checks"][number]) =>
+    c.accountKey === "LUX_CURRENCY_MISMATCH" && /Sq Ft|Boutique|Channel|Geographic|DTC|E-Commerce/i.test(c.label);
+  const isMarginCcy = (c: LuxAuditReport["checks"][number]) =>
+    c.accountKey === "LUX_CURRENCY_MISMATCH" && /Gross|Marketing|SG&A|Operating/i.test(c.label);
+
+  const storeChecks = report.checks.filter((c) =>
+    isStoreCcy(c) || /STORE|SQFT|COMP_SALES|DTC|ECOM|CHANNEL|GEO|RETAIL|WHOLESALE|LICENSING|AMERICAS|EMEA|APAC|JAPAN/.test(c.accountKey),
+  );
+  const marginChecks = report.checks.filter((c) =>
+    isMarginCcy(c) || /REV_DOMAIN|TOTAL_REVENUE|COGS|GROSS|GM_|MARKETING|SGA|EBIT/.test(c.accountKey),
+  );
+  const invChecks = report.checks.filter((c) =>
+    (c.accountKey === "LUX_CURRENCY_MISMATCH" && !isStoreCcy(c) && !isMarginCcy(c)) ||
+    /INV|DIO|FCF|OCF|CAPEX|DEBT|CASH/.test(c.accountKey),
+  );
+
+  if (
+    storeChecks.length > 0 ||
+    m.latestEndStores !== undefined ||
+    m.latestSalesPerSqFt !== undefined ||
+    m.latestDtcSharePct !== undefined ||
+    m.latestEcomSharePct !== undefined
+  ) {
+    addCard("Boutiques, Productivity & DTC Channel Mix", cardStatus(storeChecks), [
+      `Stores / Sales/SqFt: ${m.latestEndStores !== undefined ? Math.round(m.latestEndStores).toLocaleString("en-US") : "—"} / ${m.latestSalesPerSqFt !== undefined ? formatLuxPerSqFt(m.latestSalesPerSqFt, sqCcy) : "—"}`,
+      `DTC / E-Com / Comps: ${m.latestDtcSharePct !== undefined ? `${(m.latestDtcSharePct * 100).toFixed(1)}%` : "—"} / ${m.latestEcomSharePct !== undefined ? `${(m.latestEcomSharePct * 100).toFixed(1)}%` : "—"} / ${m.latestCompSalesGrowthPct !== undefined ? `${(m.latestCompSalesGrowthPct * 100).toFixed(1)}%` : "—"}`,
+    ]);
+  }
+  if (
+    marginChecks.length > 0 ||
+    m.latestTotalRevenue !== undefined ||
+    m.latestGrossMarginPct !== undefined ||
+    m.latestEbitMarginPct !== undefined
+  ) {
+    addCard("Brand Revenue, Gross Margin & EBIT", cardStatus(marginChecks), [
+      `Total Revenue: ${m.latestTotalRevenue !== undefined ? formatLuxMoney(m.latestTotalRevenue, revCcy) : "—"}`,
+      `Gross Margin / EBIT: ${m.latestGrossMarginPct !== undefined ? `${(m.latestGrossMarginPct * 100).toFixed(1)}%` : "—"} / ${m.latestEbitMarginPct !== undefined ? `${(m.latestEbitMarginPct * 100).toFixed(1)}%` : "—"}`,
+    ]);
+  }
+  if (
+    invChecks.length > 0 ||
+    m.latestDioDays !== undefined ||
+    m.latestFcf !== undefined ||
+    m.latestNetDebt !== undefined
+  ) {
+    addCard("Inventory DIO, Free Cash Flow & Net Debt", cardStatus(invChecks), [
+      `DIO / FCF: ${m.latestDioDays !== undefined ? `${m.latestDioDays.toFixed(1)} days` : "—"} / ${m.latestFcf !== undefined ? formatLuxMoney(m.latestFcf, fcfCcy) : "—"}`,
+      `Net Debt: ${m.latestNetDebt !== undefined ? formatLuxMoney(m.latestNetDebt, m.latestNetDebtCurrency ?? mCcy) : "—"}`,
+    ]);
+  }
+
+  for (const c of report.checks) {
+    const tr = document.createElement("tr");
+    tr.appendChild(el("td", "mono-sm", c.id));
+    const chkTd = document.createElement("td");
+    chkTd.appendChild(el("div", "", c.label));
+    chkTd.appendChild(el("div", "covenant-meta", c.detail));
+    tr.appendChild(chkTd);
+    tr.appendChild(el("td", "mono-sm", fmtVal(c.expected, c.unit, c.currency)));
+    tr.appendChild(el("td", "mono-sm", fmtVal(c.actual, c.unit, c.currency)));
+    const cellsTd = document.createElement("td");
+    if (c.refs.length === 0) {
+      cellsTd.textContent = "—";
+    } else {
+      for (const r of c.refs) {
+        const btn = el("button", "cell-jump-btn mono-sm", `${r.sheet}!${r.address}`);
+        btn.type = "button";
+        btn.addEventListener("click", () => {
+          jumpToWorkbookCell(r.sheet, r.address);
+        });
+        cellsTd.appendChild(btn);
+      }
+    }
+    tr.appendChild(cellsTd);
+    const stTd = document.createElement("td");
+    stTd.appendChild(
+      el(
+        "span",
+        `sev-badge ${c.status === "FAIL" ? "sev-red" : c.status === "WARNING" ? "sev-amber" : "sev-green"}`,
+        c.status,
+      ),
+    );
+    tr.appendChild(stTd);
+    tbody.appendChild(tr);
+  }
+}
+
+function wireLuxuryPanelEvents(): void {
+  const openBtn = document.getElementById("open-luxury-btn");
+  const closeBtn = document.getElementById("close-luxury-btn");
+  const panel = document.getElementById("luxury-panel");
+  const exportXlsxBtn = document.getElementById("luxury-export-xlsx-btn");
+  const copyMdBtn = document.getElementById("luxury-copy-md-btn");
+
+  const closeLuxPanel = () => {
+    panel?.classList.add("hidden");
+    openBtn?.setAttribute("aria-expanded", "false");
+    luxCopyGen++;
+    if (luxCopyTimer) {
+      clearTimeout(luxCopyTimer);
+      luxCopyTimer = null;
+    }
+    if (copyMdBtn) copyMdBtn.textContent = "Copy Luxury Memo";
+  };
+
+  openBtn?.addEventListener("click", () => {
+    if (!panel) return;
+    if (!panel.classList.contains("hidden")) {
+      closeLuxPanel();
+      return;
+    }
+    panel.classList.remove("hidden");
+    openBtn.setAttribute("aria-expanded", "true");
+    recomputeAndRenderLuxuryPanel();
+    panel.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  });
+  closeBtn?.addEventListener("click", closeLuxPanel);
+  exportXlsxBtn?.addEventListener("click", () => {
+    if (!state.luxuryReport) recomputeAndRenderLuxuryPanel();
+    if (!state.luxuryReport || state.luxuryReport.overallStatus === "INCOMPLETE") return;
+    try {
+      const bytes = exportLuxuryApparelAuditXlsx(state.luxuryReport, state.engagement);
+      const base = state.luxuryReport.sourceName.replace(/[^A-Za-z0-9._-]+/g, "_").slice(0, 48);
+      triggerDownload(
+        bytes,
+        `Crossfoot_Luxury_${base}.xlsx`,
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      );
+    } catch (err) {
+      showErrorBanner(`Luxury .xlsx export failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  });
+  copyMdBtn?.addEventListener("click", async () => {
+    if (!state.luxuryReport) recomputeAndRenderLuxuryPanel();
+    if (!state.luxuryReport || state.luxuryReport.overallStatus === "INCOMPLETE") return;
+    const gen = ++luxCopyGen;
+    const md = buildLuxuryApparelAuditMemoMarkdown(state.luxuryReport, state.engagement)
+      .replace(/\r\n?/g, "\n")
+      .replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, "?");
+    try {
+      await navigator.clipboard.writeText(md);
+      if (gen !== luxCopyGen || panel?.classList.contains("hidden")) return;
+      copyMdBtn.textContent = "Copied Memo ✓";
+      if (luxCopyTimer) clearTimeout(luxCopyTimer);
+      luxCopyTimer = setTimeout(() => {
+        if (gen !== luxCopyGen) return;
+        copyMdBtn.textContent = "Copy Luxury Memo";
+        luxCopyTimer = null;
+      }, 2000);
+    } catch {
+      if (gen === luxCopyGen) {
+        showErrorBanner("Clipboard write blocked by browser — download Luxury .xlsx instead.");
       }
     }
   });

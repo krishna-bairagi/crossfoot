@@ -314,7 +314,8 @@
         <button id="open-lessor-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="lessor-panel" title="Audit Aviation, Railcar &amp; Container Equipment Lessors (Fleet NBV Rollforward &amp; Carryforward, Fleet Unit Utilization, Remaining Lease Term, Basic Lease Rents &amp; Maint Reserves, Gain-on-Sale Bridge, Lease Yield, Cost of Debt, Net Spread, Pre-Tax Income, Debt/Equity &amp; Unencumbered Asset Coverage)">Equipment Lessors</button>
         <button id="open-packaging-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="packaging-panel" title="Audit Packaging, Paperboard, Corrugated &amp; Beverage Containers (Shipments × $/Ton, Mill Operating Rate, Vertical Integration Rate, Unit Fiber/Metal Spread, Unit EBITDA/Ton, Organic Price/Mix + Volume Growth, Raw Material Cost %, Gross Margin, Adjusted EBITDA, FCF Conversion &amp; Net Leverage)">Packaging / Paper</button>
         <button id="open-homebuilder-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="homebuilder-panel" title="Audit Homebuilders, Residential Developers &amp; Building Products (Backlog Units &amp; Value Rollforward/Carryforward, Net New Orders, Cancellation Rate, Absorption Pace, Closing &amp; Backlog ASP, Homebuilding Gross Margin, SG&amp;A %, Pre-Tax Margin, Owned/Optioned Lots &amp; Years of Land Supply, Debt-to-Cap)">Homebuilders</button>
-        <button id="open-dealroom-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="dealroom-panel" title="Run Unified 72-Pillar Institutional IC Deal-Room Diligence Suite &amp; Composite Score">IC Deal-Room Suite</button>
+        <button id="open-luxury-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="luxury-panel" title="Audit Luxury Goods, Apparel, Footwear &amp; Global Brand Houses (Boutique Rollforward &amp; Carryforward, Sales/Sq Ft &amp; Sales/Store, DTC vs Wholesale Channel Mix, Regional Mix, Gross Margin, Marketing/SG&amp;A Intensity, EBIT Margin, Inventory Turnover &amp; DIO, FCF &amp; Net Debt)">Luxury &amp; Apparel</button>
+        <button id="open-dealroom-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="dealroom-panel" title="Run Unified 73-Pillar Institutional IC Deal-Room Diligence Suite &amp; Composite Score">IC Deal-Room Suite</button>
         <button id="open-model-diff-btn" class="mini-btn" type="button" title="Compare Excel Model v1 vs v2 cell-by-cell & formula-by-formula">Excel v1 vs v2 Diff</button>
         <button id="rollover-btn" class="mini-btn hidden" type="button">Compare Prior Q3 (Rollover)</button>
         <select id="saved-recipes-select" class="mini-select hidden" title="Apply saved local Client Mapping Recipe">
@@ -2630,11 +2631,42 @@
       </div>
     </section>
 
-    <!-- v3.0.0 / v9.4.0: Unified 72-Pillar Institutional IC Deal-Room Diligence Suite Drawer -->
+    <!-- v9.5.0 (73-PILLAR DEAL-ROOM · 1,080 CANONICAL FUNCTIONS!): Interactive Luxury Goods, Apparel, Footwear & Global Brand Houses Audit Drawer -->
+    <section id="luxury-panel" class="panel luxury-panel hidden" role="region" aria-label="Luxury Goods, Apparel, Footwear and Global Brand Houses Audit">
+      <div class="panel-head">
+        <div class="pane-controls">
+          <h2>Luxury Goods, Apparel &amp; Global Brand Houses Audit</h2>
+          <span id="luxury-summary" class="mono-sm" aria-live="polite"></span>
+        </div>
+        <div class="pane-controls">
+          <button id="luxury-export-xlsx-btn" class="mini-btn" type="button">Luxury .xlsx</button>
+          <button id="luxury-copy-md-btn" class="mini-btn" type="button">Copy Luxury Memo</button>
+          <button id="close-luxury-btn" class="mini-btn" type="button">Close</button>
+        </div>
+      </div>
+      <div id="luxury-summary-grid" class="covenants-grid"></div>
+      <div class="findings-table-wrap">
+        <table class="findings-table">
+          <thead>
+            <tr>
+              <th>ID</th>
+              <th>Check</th>
+              <th>Expected</th>
+              <th>Actual</th>
+              <th>Cells</th>
+              <th>Status</th>
+            </tr>
+          </thead>
+          <tbody id="luxury-checks-tbody"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- v3.0.0 / v9.5.0: Unified 73-Pillar Institutional IC Deal-Room Diligence Suite Drawer -->
     <section id="dealroom-panel" class="panel dealroom-panel hidden">
       <div class="panel-head">
         <div class="pane-controls">
-          <h2>Institutional IC Deal-Room Diligence Suite (72 Pillars)</h2>
+          <h2>Institutional IC Deal-Room Diligence Suite (73 Pillars)</h2>
           <span id="dealroom-summary" class="mono-sm" aria-live="polite"></span>
         </div>
         <div class="pane-controls">
@@ -2905,7 +2937,7 @@
   </div>
 
   <footer class="footer">
-    <div><strong>Crossfoot v9.4.0</strong> &mdash; Automated mathematical tie-out (not a GAAP audit opinion or attestation). 100% client-side verification (<code>CSP connect-src 'none'</code>).</div>
+    <div><strong>Crossfoot v9.5.0</strong> &mdash; Automated mathematical tie-out (not a GAAP audit opinion or attestation). 100% client-side verification (<code>CSP connect-src 'none'</code>).</div>
   </footer>
 
   <script type="module" src="./main.js"></script>

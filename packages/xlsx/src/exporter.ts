@@ -59,6 +59,9 @@ import {
   formatHbMoney,
   formatHbAsp,
   formatHbCount,
+  formatLuxMoney,
+  formatLuxPerSqFt,
+  formatLuxSqFt,
   type BinderAuditReport,
   type CovenantComplianceReport,
   type CrossfootReport,
@@ -126,6 +129,7 @@ import {
   type LessorAuditReport,
   type PkgAuditReport,
   type HbAuditReport,
+  type LuxAuditReport,
   type SaasCohortAuditReport,
   type EngagementMetadata,
   type ForensicAuditReport,
@@ -10797,5 +10801,172 @@ export function exportHomebuilderAuditXlsx(
   return buildCleanXlsxBytes([
     { name: "_Crossfoot_HB_Audit", rows: auditRows },
     { name: "_Crossfoot_HB_Sched", rows: schedRows },
+  ]);
+}
+
+export function exportLuxuryApparelAuditXlsx(
+  report: LuxAuditReport,
+  engagement?: EngagementMetadata,
+): Uint8Array {
+  const safeText = (s: string) => {
+    // RT85-24: Strip control chars AND zero-width/bidi characters before leading-formula neutralization!
+    const cleaned = s.replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f\u200B-\u200F\u202A-\u202E\u2060-\u2064\uFEFF\uFFFE\uFFFF]/g, "").slice(0, 32000);
+    return /^(?:[=+\-@\t\r\n]|\s+[=+\-@])/.test(cleaned) ? `'${cleaned}` : cleaned;
+  };
+  const fmtVal = (v: number | string, u: string, ccy: string): string => {
+    if (typeof v !== "number") return String(v);
+    if (u === "PERCENT") return `${(v * 100).toFixed(2)}%`;
+    if (u === "STORES") return `${Math.round(v).toLocaleString("en-US")} stores`;
+    if (u === "SQFT") return formatLuxSqFt(v);
+    if (u === "PER_SQFT") return formatLuxPerSqFt(v, ccy);
+    if (u === "DAYS") return `${v.toFixed(1)} days`;
+    if (u === "TURNS") return `${v.toFixed(2)}x`;
+    return formatLuxMoney(v, ccy);
+  };
+
+  const checkRows: SimpleSheetInput["rows"] = report.checks.map((c) => [
+    c.id,
+    c.accountKey,
+    safeText(c.period ?? "—"),
+    safeText(c.label),
+    safeText(fmtVal(c.expected, c.unit, c.currency)),
+    safeText(fmtVal(c.actual, c.unit, c.currency)),
+    c.status,
+    safeText(c.refs.map((r) => `${r.sheet}!${r.address}`).join(", ") || "—"),
+    safeText(c.detail),
+  ]);
+
+  const metaRows: SimpleSheetInput["rows"] = [
+    ["Crossfoot Luxury Goods, Apparel, Footwear & Global Brand Houses Audit Workpaper", "", "", "", "", "", "", "", ""],
+    ["Engine", `Crossfoot v${CROSSFOOT_VERSION}`],
+    ["Source Workbook", safeText(report.sourceName)],
+    ["Standard", safeText(report.metrics.standardLabel)],
+    ["Overall Status", report.overallStatus],
+  ];
+  if (engagement?.clientName) metaRows.push(["Client / Target", safeText(engagement.clientName)]);
+  if (engagement?.preparedBy) metaRows.push(["Prepared By", safeText(engagement.preparedBy)]);
+  if (engagement?.reviewer) metaRows.push(["Reviewer", safeText(engagement.reviewer)]);
+  if (engagement?.engagementPeriod) metaRows.push(["Engagement Period", safeText(engagement.engagementPeriod)]);
+
+  const firstCheckRow = metaRows.length + 6;
+  const lastCheckRow = Math.max(firstCheckRow, firstCheckRow + checkRows.length - 1);
+  const summaryRows: SimpleSheetInput["rows"] = [
+    ["Summary Metric", "Live Formula"],
+    ["Pass Checks", { formula: `=COUNTIF(G${firstCheckRow}:G${lastCheckRow},"PASS")`, value: report.passCount }],
+    ["AMBER Warnings", { formula: `=COUNTIF(G${firstCheckRow}:G${lastCheckRow},"WARNING")`, value: report.warningCount }],
+    ["RED Fails", { formula: `=COUNTIF(G${firstCheckRow}:G${lastCheckRow},"FAIL")`, value: report.failCount }],
+  ];
+
+  const auditRows: SimpleSheetInput["rows"] = [
+    ...metaRows,
+    ...summaryRows,
+    ["ID", "Rule Key", "Period", "Check", "Expected", "Actual", "Status", "Cells", "Detail"],
+    ...checkRows,
+  ];
+  if (report.warnings.length > 0) {
+    auditRows.push([]);
+    auditRows.push(["Warnings"]);
+    for (const w of report.warnings) auditRows.push([safeText(w)]);
+  }
+
+  const numCell = (v: number | undefined, ccy: string): SimpleCellInput | string =>
+    v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: ccy === "JPY" || ccy === "KRW" ? 8 : 5 } : "—";
+  const pctCell = (v: number | undefined): SimpleCellInput | string =>
+    v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: 4 } : "—";
+  const intCell = (v: number | undefined): SimpleCellInput | string =>
+    v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: Number.isInteger(v) ? 8 : 5 } : "—";
+  const decCell = (v: number | undefined): SimpleCellInput | string =>
+    v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: 5 } : "—";
+
+  const schedRows: SimpleSheetInput["rows"] = [
+    [
+      "Sheet",
+      "Period",
+      "Currency",
+      "Months",
+      "Beg Stores",
+      "Openings",
+      "Closures",
+      "End Stores",
+      "Total Sq Ft",
+      "Sales / Sq Ft",
+      "Sales / Store",
+      "Comp Sales %",
+      "Retail Rev",
+      "E-Com Rev",
+      "DTC Rev",
+      "Wholesale Rev",
+      "Licensing Rev",
+      "Total Revenue",
+      "DTC Share %",
+      "E-Com Share %",
+      "Americas Rev",
+      "EMEA Rev",
+      "APAC Rev",
+      "Japan/RoW Rev",
+      "COGS",
+      "Gross Profit",
+      "Gross Margin %",
+      "Marketing Exp",
+      "Marketing %",
+      "SG&A Expense",
+      "SG&A %",
+      "EBIT",
+      "EBIT Margin %",
+      "Inventory",
+      "Inv Turnover",
+      "DIO (Days)",
+      "OCF",
+      "CapEx",
+      "FCF",
+      "Net Debt",
+    ],
+    ...report.schedule.map((s) => [
+      safeText(s.sheet),
+      safeText(s.period),
+      safeText(s.currency),
+      s.monthsInPeriod > 0 ? intCell(s.monthsInPeriod) : "—",
+      intCell(s.begStores),
+      intCell(s.storeOpenings),
+      intCell(s.storeClosures),
+      intCell(s.endStores),
+      intCell(s.totalSqFt),
+      numCell(s.salesPerSqFt, s.salesPerSqFtCcy ?? s.currency),
+      numCell(s.salesPerStore, s.salesPerStoreCcy ?? s.currency),
+      pctCell(s.compSalesGrowthPct),
+      numCell(s.retailRev, s.retailRevCcy ?? s.currency),
+      numCell(s.ecomRev, s.ecomRevCcy ?? s.currency),
+      numCell(s.dtcRev, s.dtcRevCcy ?? s.currency),
+      numCell(s.wholesaleRev, s.wholesaleRevCcy ?? s.currency),
+      numCell(s.licensingRev, s.licensingRevCcy ?? s.currency),
+      numCell(s.totalRevenue, s.totalRevenueCcy ?? s.currency),
+      pctCell(s.dtcSharePct),
+      pctCell(s.ecomSharePct),
+      numCell(s.americasRev, s.totalRevenueCcy ?? s.currency),
+      numCell(s.emeaRev, s.totalRevenueCcy ?? s.currency),
+      numCell(s.apacRev, s.totalRevenueCcy ?? s.currency),
+      numCell(s.japanRowRev, s.totalRevenueCcy ?? s.currency),
+      numCell(s.cogs, s.cogsCcy ?? s.currency),
+      numCell(s.grossProfit, s.grossProfitCcy ?? s.currency),
+      pctCell(s.grossMarginPct),
+      numCell(s.marketingExp, s.marketingExpCcy ?? s.currency),
+      pctCell(s.marketingPct),
+      numCell(s.sgaExpense, s.sgaExpenseCcy ?? s.currency),
+      pctCell(s.sgaPct),
+      numCell(s.ebit, s.ebitCcy ?? s.currency),
+      pctCell(s.ebitMarginPct),
+      numCell(s.inventory, s.inventoryCcy ?? s.currency),
+      decCell(s.invTurnover),
+      decCell(s.dioDays),
+      numCell(s.ocf, s.ocfCcy ?? s.currency),
+      numCell(s.capex, s.capexCcy ?? s.currency),
+      numCell(s.fcf, s.fcfCcy ?? s.currency),
+      numCell(s.netDebt, s.netDebtCcy ?? s.currency),
+    ]),
+  ];
+
+  return buildCleanXlsxBytes([
+    { name: "_Crossfoot_Lux_Audit", rows: auditRows },
+    { name: "_Crossfoot_Lux_Sched", rows: schedRows },
   ]);
 }

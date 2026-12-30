@@ -1,11 +1,11 @@
 /**
- * Crossfoot v9.4.0 — 72-Pillar Institutional M&A / QoE & Investment Committee (IC) Deal-Room Diligence Suite! (1,070 CANONICAL EXCEL FUNCTIONS!)
+ * Crossfoot v9.5.0 — 73-Pillar Institutional M&A / QoE & Investment Committee (IC) Deal-Room Diligence Suite! (1,080 CANONICAL EXCEL FUNCTIONS!)
  *
- * Orchestrates ALL 72 deterministic Crossfoot financial verification engines in a single zero-upload pass (weights sum = 100%: 28×2% + 44×1% = 100% EXACT!).
- *  1..28. Core GAAP/IFRS Accounting & Valuation Pillars (2% each × 28 = 56%: Excel AST, 3-Statement, DCF/EV, LBO/Debt, M&A PPA, ASC 842 Leases, ASC 606 RevRec, ASC 740 Tax, ASC 718 SBC, ASC 360 PP&E, ASC 330 Inventory, ASC 326 CECL, ASC 715 Pension, ASC 350-20 Goodwill, ASC 815 Hedges, ASC 280 Segments, ASC 410/450 Provisions, ASC 810 Consolidation, ASC 230 Cash Flow, ASC 505 Equity, ASC 820 Fair Value, ASC 835-30 EIR, ASC 205-20 Disc Ops, ASC 470-20 Convertibles, ASC 835-20 Cap Interest, ASC 350-40 Software Cap, ASC 860 Securitization, ASC 832 Gov Grants)
- * 29..65. Institutional Vertical & Sector Pillars (1% each × 37 = 37%: 29. Marketable Securities ASC 320, 30. Sale-Leaseback ASC 842-40, 31. Insurance ASC 944, 32. Fund NAV ASC 946, 33. Extractive ASC 932, 34. REIT NAREIT/EPRA, 35. Basel III Bank, 36. DOT Form 41 / IATA Aviation, 37. Telecom/Towers, 38. Retail/Hospitality, 39. Regulated Utilities, 40. Pharma/Biotech, 41. Semiconductor/AI, 42. Auto/EV OEM, 43. Defense/Aero, 44. Shipping/Logistics, 45. Payments/FinTech, 46. Media/AdTech, 47. Healthcare/Hospital, 48. Agri/CPG, 49. Industrial/Equipment Rental, 50. Wealth/Brokerage, 51. Chemicals/Refining, 52. Marketplace/Gig, 53. Sports/Venues, 54. Consulting/Staffing, 55. Waste/Recycling, 56. EdTech/Higher-Ed, 57. Cloud/Cyber/AI, 58. Consumer Lending/BNPL, 59. Data Centers/Digital Infra, 60. Private Credit/BDC, 61. Clean Energy/BESS, 62. Life Sciences/CRO/CDMO, 63. Aviation/Railcar/Container Equipment Lessors, 64. Packaging, Paperboard, Corrugated & Beverage Containers, 65. Homebuilders, Residential Developers & Building Products)
- * 66..72. Cross-Cutting Financial & Forensic Pillars (1% each × 7 = 7%: ASC 830 FX, SaaS ARR/NDR, Cap Table/ASC 260, Working Capital KPIs, Debt Covenants, Benford Forensics, Multi-Period Variance Bridge)
- * (Total weights = 28×2% + 44×1% = 100% EXACT!)
+ * Orchestrates ALL 73 deterministic Crossfoot financial verification engines in a single zero-upload pass (weights sum = 100%: 27×2% + 46×1% = 100% EXACT!).
+ *  1..27. Core GAAP/IFRS Accounting & Valuation Pillars (2% each × 27 = 54%: Excel AST, 3-Statement, DCF/EV, LBO/Debt, M&A PPA, ASC 842 Leases, ASC 606 RevRec, ASC 740 Tax, ASC 718 SBC, ASC 360 PP&E, ASC 330 Inventory, ASC 326 CECL, ASC 715 Pension, ASC 350-20 Goodwill, ASC 815 Hedges, ASC 280 Segments, ASC 410/450 Provisions, ASC 810 Consolidation, ASC 230 Cash Flow, ASC 505 Equity, ASC 820 Fair Value, ASC 835-30 EIR, ASC 205-20 Disc Ops, ASC 470-20 Convertibles, ASC 835-20 Cap Interest, ASC 350-40 Software Cap, ASC 860 Securitization)
+ * 28..66. Institutional Vertical & Sector Pillars (1% each × 39 = 39%: 28. Gov Grants ASC 832, 29. Marketable Securities ASC 320, 30. Sale-Leaseback ASC 842-40, 31. Insurance ASC 944, 32. Fund NAV ASC 946, 33. Extractive ASC 932, 34. REIT NAREIT/EPRA, 35. Basel III Bank, 36. DOT Form 41 / IATA Aviation, 37. Telecom/Towers, 38. Retail/Hospitality, 39. Regulated Utilities, 40. Pharma/Biotech, 41. Semiconductor/AI, 42. Auto/EV OEM, 43. Defense/Aero, 44. Shipping/Logistics, 45. Payments/FinTech, 46. Media/AdTech, 47. Healthcare/Hospital, 48. Agri/CPG, 49. Industrial/Equipment Rental, 50. Wealth/Brokerage, 51. Chemicals/Refining, 52. Marketplace/Gig, 53. Sports/Venues, 54. Consulting/Staffing, 55. Waste/Recycling, 56. EdTech/Higher-Ed, 57. Cloud/Cyber/AI, 58. Consumer Lending/BNPL, 59. Data Centers/Digital Infra, 60. Private Credit/BDC, 61. Clean Energy/BESS, 62. Life Sciences/CRO/CDMO, 63. Aviation/Railcar/Container Equipment Lessors, 64. Packaging, Paperboard, Corrugated & Beverage Containers, 65. Homebuilders, Residential Developers & Building Products, 66. Luxury Goods, Apparel, Footwear & Global Brand Houses)
+ * 67..73. Cross-Cutting Financial & Forensic Pillars (1% each × 7 = 7%: ASC 830 FX, SaaS ARR/NDR, Cap Table/ASC 260, Working Capital KPIs, Debt Covenants, Benford Forensics, Multi-Period Variance Bridge)
+ * (Total weights = 27×2% + 46×1% = 100% EXACT!)
  *
  * Produces:
  *  - Weighted Composite Institutional Diligence Score (`0..100`, Grade `A+..F`) scoring ONLY applicable pillars
@@ -97,6 +97,7 @@ import { runLifeSciencesCroAudit, type LifeSciAuditReport } from "./lifeSciences
 import { runEquipmentLessorAudit, type LessorAuditReport } from "./equipmentLessorAudit.ts";
 import { runPackagingContainersAudit, type PkgAuditReport } from "./packagingContainersAudit.ts";
 import { runHomebuilderAudit, type HbAuditReport } from "./homebuilderAudit.ts";
+import { runLuxuryApparelAudit, type LuxAuditReport } from "./luxuryApparelAudit.ts";
 
 export type DiligencePillarId =
   | "EXCEL_AST"
@@ -164,6 +165,7 @@ export type DiligencePillarId =
   | "EQUIPMENT_LESSOR_FLEET"
   | "PACKAGING_PAPER_CONTAINERS"
   | "HOMEBUILDER_RESIDENTIAL"
+  | "LUXURY_APPAREL_BRANDS"
   | "FX_TRANSLATION"
   | "SAAS_COHORT"
   | "CAP_TABLE"
@@ -282,6 +284,7 @@ export interface DealRoomDiligenceReport {
   equipmentLessorAudit?: LessorAuditReport;
   packagingAudit?: PkgAuditReport;
   homebuilderAudit?: HbAuditReport;
+  luxuryApparelAudit?: LuxAuditReport;
   fx?: FxTranslationAuditReport;
   saas?: SaasCohortAuditReport;
   capTable?: CapTableAuditReport;
@@ -2777,7 +2780,7 @@ export function runExecutiveDiligenceSuite(
       name: "ASC 832 / IAS 20 Gov Grants & IRA Credits",
       status: govGrantsAudit.overallStatus,
       score: ggScore,
-      weight: 2,
+      weight: 1,
       passCount: govGrantsAudit.passCount,
       warningCount: govGrantsAudit.warningCount,
       failCount: govGrantsAudit.failCount,
@@ -2805,7 +2808,7 @@ export function runExecutiveDiligenceSuite(
       name: "ASC 832 / IAS 20 Gov Grants & IRA Credits",
       status: "NOT_APPLICABLE",
       score: null,
-      weight: 2,
+      weight: 1,
       passCount: 0,
       warningCount: 0,
       failCount: 0,
@@ -7287,7 +7290,148 @@ export function runExecutiveDiligenceSuite(
     });
   }
 
-  // ── Pillar 66: Multi-Currency ASC 830 FX & Constant-Currency Audit (Weight 1 — 28×2% + 44×1% = 100%) ──
+  // ── Pillar 66: Institutional Luxury Goods, Apparel, Footwear & Global Brand Houses (Weight 1 — 27×2% + 46×1% = 100%!) ──
+  const luxuryApparelAudit = runLuxuryApparelAudit(input, { materiality: safeMateriality });
+  for (const w of luxuryApparelAudit.warnings) addWarning(w);
+  if (luxuryApparelAudit.overallStatus !== "INCOMPLETE") {
+    const luxFails = luxuryApparelAudit.checks.filter((c) => c.status === "FAIL");
+    const luxFailMap = new Map<string, (typeof luxFails)[number]>();
+    for (const c of luxFails) luxFailMap.set(`${c.sheet}::${c.period}::${c.accountKey}`, c);
+    const luxSchedMap = new Map<string, (typeof luxuryApparelAudit.schedule)[number]>();
+    for (const s of luxuryApparelAudit.schedule) luxSchedMap.set(`${s.sheet}::${s.period}`, s);
+
+    const isCascadingLuxDerived = (c: (typeof luxFails)[number]): boolean => {
+      const k = (ak: string) => `${c.sheet}::${c.period}::${ak}`;
+      const sched = luxSchedMap.get(`${c.sheet}::${c.period}`);
+      const chanFail = luxFailMap.get(k("LUX_CHANNEL_MIX_PROOF"));
+      const geoFail = luxFailMap.get(k("LUX_GEO_MIX_PROOF"));
+      const revFail = chanFail ?? geoFail;
+      const dtcFail = luxFailMap.get(k("LUX_DTC_BRIDGE_PROOF"));
+      const gpFail = luxFailMap.get(k("LUX_GROSS_PROFIT_PROOF"));
+      const ebitFail = luxFailMap.get(k("LUX_EBIT_BRIDGE_PROOF"));
+      const fcfFail = luxFailMap.get(k("LUX_FCF_BRIDGE_PROOF"));
+      const storeRfFail = luxFailMap.get(k("LUX_STORE_ROLLFORWARD"));
+      const invTurnFail = luxFailMap.get(k("LUX_INV_TURNOVER_PROOF"));
+
+      if (c.accountKey === "LUX_STORE_CARRYFORWARD" && typeof c.actual === "number") {
+        const priorRf = luxFails.find((f) => f.sheet === c.sheet && f.accountKey === "LUX_STORE_ROLLFORWARD" && typeof f.expected === "number" && f.actual === c.expected);
+        if (priorRf && typeof priorRf.expected === "number" && Math.abs(c.actual - priorRf.expected) <= 1) return true;
+      }
+      // RT85-05: Dedup LUX_GEO_MIX_PROOF when LUX_CHANNEL_MIX_PROOF already failed on the same bad Total Revenue!
+      if (c.accountKey === "LUX_GEO_MIX_PROOF" && chanFail && typeof chanFail.expected === "number" && typeof c.expected === "number" && sched) {
+        if (Math.abs(c.expected - chanFail.expected) <= Math.max(sched.moneyTol, 0.005 * Math.abs(chanFail.expected))) return true;
+      }
+      // RT85-05: Dedup LUX_DIO_PROOF when LUX_INV_TURNOVER_PROOF already failed on the same Inventory/COGS!
+      if (c.accountKey === "LUX_DIO_PROOF" && invTurnFail && typeof invTurnFail.actual === "number" && invTurnFail.actual > 0 && typeof c.actual === "number") {
+        if (Math.abs(c.actual - 365 / invTurnFail.actual) <= Math.max(2.0, 0.02 * Math.abs(c.actual)) || Math.abs(c.actual - 360 / invTurnFail.actual) <= Math.max(2.0, 0.02 * Math.abs(c.actual))) {
+          return true;
+        }
+      }
+      // RT85-05: Dedup LUX_SALES_PER_STORE_PROOF when LUX_STORE_ROLLFORWARD failed!
+      if (c.accountKey === "LUX_SALES_PER_STORE_PROOF" && storeRfFail && typeof storeRfFail.expected === "number" && storeRfFail.expected > 0 && sched && typeof c.actual === "number") {
+        const prodRev = sched.retailRev ?? sched.dtcRev ?? sched.totalRevenue;
+        const annF = sched.monthsInPeriod > 0 && sched.monthsInPeriod < 12 ? 12 / sched.monthsInPeriod : 1;
+        if (prodRev !== undefined && Math.abs(c.actual - (prodRev * annF) / storeRfFail.expected) <= Math.max(5000, 0.015 * Math.abs(c.actual))) {
+          return true;
+        }
+      }
+      if (dtcFail && typeof dtcFail.expected === "number" && sched && typeof c.actual === "number") {
+        if (c.accountKey === "LUX_DTC_SHARE_PROOF" && sched.totalRevenue && sched.totalRevenue > 0) {
+          if (Math.abs(c.actual - dtcFail.expected / sched.totalRevenue) <= 0.005) return true;
+        }
+      }
+      if (revFail && typeof revFail.expected === "number" && revFail.expected > 0 && sched && typeof c.actual === "number") {
+        if (c.accountKey === "LUX_DTC_SHARE_PROOF" && sched.dtcRev !== undefined) {
+          if (Math.abs(c.actual - sched.dtcRev / revFail.expected) <= 0.005) return true;
+        } else if (c.accountKey === "LUX_ECOM_SHARE_PROOF" && sched.ecomRev !== undefined) {
+          if (Math.abs(c.actual - sched.ecomRev / revFail.expected) <= 0.005) return true;
+        } else if (c.accountKey === "LUX_MARKETING_PCT_PROOF" && sched.marketingExp !== undefined) {
+          if (Math.abs(c.actual - Math.abs(sched.marketingExp) / revFail.expected) <= 0.005) return true;
+        } else if (c.accountKey === "LUX_SGA_PCT_PROOF" && sched.sgaOutflow !== undefined) {
+          if (Math.abs(c.actual - sched.sgaOutflow / revFail.expected) <= 0.005) return true;
+        } else if (c.accountKey === "LUX_SALES_PER_SQFT_PROOF" && sched.retailRev === undefined && sched.dtcRev === undefined && sched.totalSqFt && sched.totalSqFt > 0) {
+          const annF = sched.monthsInPeriod > 0 && sched.monthsInPeriod < 12 ? 12 / sched.monthsInPeriod : 1;
+          if (Math.abs(c.actual - (revFail.expected * annF) / sched.totalSqFt) <= Math.max(5, 0.015 * Math.abs(c.actual))) return true;
+        } else if (c.accountKey === "LUX_SALES_PER_STORE_PROOF" && sched.retailRev === undefined && sched.dtcRev === undefined && sched.endStores && sched.endStores > 0) {
+          const annF = sched.monthsInPeriod > 0 && sched.monthsInPeriod < 12 ? 12 / sched.monthsInPeriod : 1;
+          if (Math.abs(c.actual - (revFail.expected * annF) / sched.endStores) <= Math.max(5000, 0.015 * Math.abs(c.actual))) return true;
+        } else if (c.accountKey === "LUX_GROSS_PROFIT_PROOF" && sched.cogs !== undefined) {
+          const impGp = revFail.expected - Math.abs(sched.cogs);
+          if (Math.abs(c.actual - impGp) <= Math.max(sched.moneyTol, 0.005 * Math.abs(impGp))) return true;
+        } else if (c.accountKey === "LUX_GROSS_MARGIN_PROOF" && sched.grossProfit !== undefined) {
+          if (Math.abs(c.actual - sched.grossProfit / revFail.expected) <= 0.005) return true;
+        } else if (c.accountKey === "LUX_EBIT_MARGIN_PROOF" && sched.ebit !== undefined) {
+          if (Math.abs(c.actual - sched.ebit / revFail.expected) <= 0.005) return true;
+        } else if (c.accountKey === "LUX_FCF_MARGIN_PROOF" && sched.fcf !== undefined) {
+          if (Math.abs(c.actual - sched.fcf / revFail.expected) <= 0.005) return true;
+        }
+      }
+      if (gpFail && typeof gpFail.expected === "number" && sched && typeof c.actual === "number") {
+        if (c.accountKey === "LUX_GROSS_MARGIN_PROOF" && sched.totalRevenue && sched.totalRevenue > 0) {
+          if (Math.abs(c.actual - gpFail.expected / sched.totalRevenue) <= 0.005) return true;
+        }
+        if (c.accountKey === "LUX_EBIT_BRIDGE_PROOF" && sched.sgaOutflow !== undefined) {
+          // RT85-05: Check BOTH GP - SG&A and GP - SG&A - Marketing!
+          const impNoMkt = gpFail.expected - sched.sgaOutflow;
+          const impWithMkt = sched.marketingExp !== undefined ? gpFail.expected - sched.sgaOutflow - Math.abs(sched.marketingExp) : undefined;
+          if (
+            Math.abs(c.actual - impNoMkt) <= Math.max(sched.moneyTol, 0.005 * Math.abs(impNoMkt)) ||
+            (impWithMkt !== undefined && Math.abs(c.actual - impWithMkt) <= Math.max(sched.moneyTol, 0.005 * Math.abs(impWithMkt)))
+          ) {
+            return true;
+          }
+        }
+      }
+      if (ebitFail && typeof ebitFail.expected === "number" && sched?.totalRevenue && sched.totalRevenue > 0 && typeof c.actual === "number") {
+        if (c.accountKey === "LUX_EBIT_MARGIN_PROOF" && Math.abs(c.actual - ebitFail.expected / sched.totalRevenue) <= 0.005) return true;
+      }
+      if (fcfFail && typeof fcfFail.expected === "number" && sched?.totalRevenue && sched.totalRevenue > 0 && typeof c.actual === "number") {
+        if (c.accountKey === "LUX_FCF_MARGIN_PROOF" && Math.abs(c.actual - fcfFail.expected / sched.totalRevenue) <= 0.005) return true;
+      }
+      return false;
+    };
+    const luxIndepFails = luxFails.filter((c) => !isCascadingLuxDerived(c)).length;
+    const luxDerivedFails = luxFails.length - luxIndepFails;
+    const luxScore = Math.max(0, Math.round(100 - luxIndepFails * 25 - luxDerivedFails * 8 - luxuryApparelAudit.warningCount * 8));
+    const luxTags: string[] = [];
+    if (luxuryApparelAudit.metrics.latestEndStores !== undefined) luxTags.push(`${Math.round(luxuryApparelAudit.metrics.latestEndStores).toLocaleString("en-US")} Stores`);
+    if (luxuryApparelAudit.metrics.latestDtcSharePct !== undefined) luxTags.push(`DTC ${(luxuryApparelAudit.metrics.latestDtcSharePct * 100).toFixed(1)}%`);
+    if (luxuryApparelAudit.metrics.latestGrossMarginPct !== undefined) luxTags.push(`GM ${(luxuryApparelAudit.metrics.latestGrossMarginPct * 100).toFixed(1)}%`);
+    if (luxuryApparelAudit.metrics.latestDioDays !== undefined) luxTags.push(`DIO ${luxuryApparelAudit.metrics.latestDioDays.toFixed(0)}d`);
+    pillars.push({
+      id: "LUXURY_APPAREL_BRANDS",
+      name: "Luxury Goods, Apparel & Brands",
+      status: luxuryApparelAudit.overallStatus,
+      score: luxScore,
+      weight: 1,
+      passCount: luxuryApparelAudit.passCount,
+      warningCount: luxuryApparelAudit.warningCount,
+      failCount: luxuryApparelAudit.failCount,
+      headline: `${luxuryApparelAudit.metrics.standardLabel} (${luxuryApparelAudit.metrics.periodCount} periods${luxTags.length > 0 ? ` · ${luxTags.join(" · ")}` : ""}): ${luxuryApparelAudit.passCount} Pass · ${luxuryApparelAudit.warningCount} Warn · ${luxuryApparelAudit.failCount} Fail`,
+    });
+    for (const c of luxuryApparelAudit.checks) {
+      if (c.status === "FAIL") {
+        const isDerived = isCascadingLuxDerived(c);
+        pushFlag("LUXURY_APPAREL_BRANDS", "Luxury Goods, Apparel & Brands", isDerived ? "HIGH" : "CRITICAL", "RED", c.label, c.detail, c.refs);
+      } else if (c.status === "WARNING") {
+        pushFlag("LUXURY_APPAREL_BRANDS", "Luxury Goods, Apparel & Brands", "MEDIUM", "AMBER", c.label, c.detail, c.refs);
+      }
+    }
+  } else {
+    pillars.push({
+      id: "LUXURY_APPAREL_BRANDS",
+      name: "Luxury Goods, Apparel & Brands",
+      status: "NOT_APPLICABLE",
+      score: null,
+      weight: 1,
+      passCount: 0,
+      warningCount: 0,
+      failCount: 0,
+      headline: "No Luxury Goods, Apparel, Footwear or Global Brand House (Boutique Rollforward, Sales/Sq Ft, DTC/Wholesale Mix, Regional Mix or DIO) schedule detected.",
+    });
+  }
+
+  // ── Pillar 67: Multi-Currency ASC 830 FX & Constant-Currency Audit (Weight 1 — 27×2% + 46×1% = 100%) ──
   const fxMat =
     safeMateriality !== undefined
       ? safeMateriality
@@ -7733,6 +7877,7 @@ export function runExecutiveDiligenceSuite(
     equipmentLessorAudit,
     packagingAudit,
     homebuilderAudit,
+    luxuryApparelAudit,
     fx,
     saas,
     capTable,
@@ -7773,7 +7918,7 @@ export function buildDealRoomMemoMarkdown(
   lines.push(``);
 
   lines.push(
-    `## 72-Pillar Diligence Scorecard`,
+    `## 73-Pillar Diligence Scorecard`,
     ``,
     `| Pillar | Status | Score | Weight | Pass | Warn | Fail | Summary |`,
     `| --- | :---: | ---: | ---: | ---: | ---: | ---: | --- |`,

@@ -1226,6 +1226,17 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
             ["MAXIFS_V94_HB", { formula: '=MAXIFS(Data!C2:C5,Data!B2:B5,"EU")' }],
             ["MINIFS_V94_HB", { formula: '=MINIFS(Data!C2:C5,Data!B2:B5,"US")' }],
             ["AGGREGATE_V94_HB", { formula: "=AGGREGATE(15,6,Data!C2:C5,2)" }],
+            // v9.5.0 (1,080 CANONICAL FNS!! 1,070 -> 1,080/1,080 STRICTLY UNIQUE LIVE CALC ROWS!!): +10 Non-Duplicate Live LibreOffice Calc parity checks backing v9.5.0 LEGACY.* XLOOKUP, MUNIT, CELL & DBCS Byte-String handlers!
+            ["XLOOKUP_V95_LUX", { formula: '=XLOOKUP("Ops",Data!A2:A5,Data!C2:C5)' }],
+            ["MUNIT_V95_LUX", { formula: "=SUM(MUNIT(5))" }],
+            ["CELL_V95_LUX", { formula: '=CELL("col",Data!D2)' }],
+            ["LENB_V95_LUX", { formula: '=LENB("LVMH_LUX")' }],
+            ["LEFTB_V95_LUX", { formula: '=LEFTB("HERMES",4)' }],
+            ["RIGHTB_V95_LUX", { formula: '=RIGHTB("LULULEMON",5)' }],
+            ["MIDB_V95_LUX", { formula: '=MIDB("RICHEMONT",2,4)' }],
+            ["FINDB_V95_LUX", { formula: '=FINDB("VM","LVMH")' }],
+            ["SEARCHB_V95_LUX", { formula: '=SEARCHB("ker","KERING")' }],
+            ["REPLACEB_V95_LUX", { formula: '=REPLACEB("FY2025",5,2,"26")' }],
           ],
         },
       ]);
@@ -2427,6 +2438,17 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
         1069: 950, // MAXIFS(Data!C2:C5,Data!B2:B5,"EU") -> max(950, 400) = 950
         1070: 850, // MINIFS(Data!C2:C5,Data!B2:B5,"US") -> min(1200, 850) = 850
         1071: 850, // AGGREGATE(15,6,Data!C2:C5,2) -> 2nd smallest of [1200,850,950,400] = 850
+        // v9.5.0 (1,080 CANONICAL FNS — 1,080/1,080 STRICTLY UNIQUE LIVE CALC ROWS!!)
+        1072: 400, // XLOOKUP("Ops",Data!A2:A5,Data!C2:C5)
+        1073: 5, // SUM(MUNIT(5))
+        1074: 4, // CELL("col",Data!D2)
+        1075: 8, // LENB("LVMH_LUX")
+        1076: "HERM", // LEFTB("HERMES",4)
+        1077: "LEMON", // RIGHTB("LULULEMON",5)
+        1078: "ICHE", // MIDB("RICHEMONT",2,4)
+        1079: 2, // FINDB("VM","LVMH")
+        1080: 1, // SEARCHB("ker","KERING")
+        1081: "FY2026", // REPLACEB("FY2025",5,2,"26")
       };
 
       const parsedLocal = await parseXlsxBytes(rawBytes, "local.xlsx");
@@ -2482,7 +2504,7 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
         expect(existsSync(loOutPath)).toBe(true);
         const parsedLo = await parseXlsxBytes(new Uint8Array(readFileSync(loOutPath)), "lo_recalc.xlsx");
         const modelSheet = parsedLo.sheets.find((s) => s.name === "Model")!;
-        // Verify EVERY SINGLE ONE of the 1070 oracle rows (B2..B1071) against REAL LibreOffice Calc!!
+        // Verify EVERY SINGLE ONE of the 1080 oracle rows (B2..B1081) against REAL LibreOffice Calc!!
         for (const rowStr of Object.keys(expectedByRow)) {
           const r = Number(rowStr);
           const cell = modelSheet.cells.get(`B${r}`)!;
