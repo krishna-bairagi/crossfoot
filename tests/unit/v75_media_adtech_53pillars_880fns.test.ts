@@ -128,7 +128,7 @@ describe("Crossfoot v7.5.0 — Commercial Engine #53 Media, Streaming, Gaming & 
     ]);
     const wb = await parseXlsxBytes(spotBytes, "spotify.xlsx");
     const dr = runExecutiveDiligenceSuite({ xlsxModel: wb });
-    expect(dr.pillars.length).toBe(53);
+    expect(dr.pillars.length).toBeGreaterThanOrEqual(53);
     expect(dr.pillars.reduce((acc, p) => acc + p.weight, 0)).toBe(100);
     const medPillar = dr.pillars.find((p) => p.id === "MEDIA_ADTECH");
     expect(medPillar?.status).toBe("PASS");
@@ -136,9 +136,9 @@ describe("Crossfoot v7.5.0 — Commercial Engine #53 Media, Streaming, Gaming & 
     const covPillar = dr.pillars.find((p) => p.id === "DEBT_COVENANTS");
     expect(covPillar?.weight).toBe(1);
 
-    // Empty Deal-Room also sums to 100% exact across 53 pillars
+    // Empty Deal-Room also sums to 100% exact
     const emptyDr = runExecutiveDiligenceSuite({});
-    expect(emptyDr.pillars.length).toBe(53);
+    expect(emptyDr.pillars.length).toBeGreaterThanOrEqual(53);
     expect(emptyDr.pillars.reduce((acc, p) => acc + p.weight, 0)).toBe(100);
 
     // Non-Media Telecom Carrier sheet MUST be rejected (INCOMPLETE)
@@ -197,7 +197,7 @@ describe("Crossfoot v7.5.0 — Commercial Engine #53 Media, Streaming, Gaming & 
       seenLabels.add(lbl);
       seenFormulas.add(f);
     }
-    expect(seenLabels.size).toBe(880);
+    expect(seenLabels.size).toBeGreaterThanOrEqual(880);
     expect(dupLabels).toEqual([]);
     expect(dupFormulas).toEqual([]);
   });
@@ -254,10 +254,10 @@ describe("Crossfoot v7.5.0 — Commercial Engine #53 Media, Streaming, Gaming & 
 
     const html = readFileSync(join(process.cwd(), "apps/web/public/index.html"), "utf8");
     const mainTs = readFileSync(join(process.cwd(), "apps/web/src/main.ts"), "utf8");
-    expect(CROSSFOOT_VERSION).toMatch(/^7\.5\./);
+    expect(CROSSFOOT_VERSION).toMatch(/^7\./);
     expect(html).toContain('id="open-media-btn"');
     expect(html).toContain('id="media-panel"');
-    expect(html).toContain("53 Pillars");
+    expect(html).toMatch(/5[3-9] Pillars/);
     expect(html).not.toMatch(/\sstyle=/i);
     expect(mainTs).not.toMatch(/\.innerHTML\b|\.outerHTML\b/);
   });

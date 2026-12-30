@@ -1,7 +1,7 @@
 /**
- * Crossfoot v7.5.0 — 53-Pillar Institutional M&A / QoE & Investment Committee (IC) Deal-Room Diligence Suite!
+ * Crossfoot v7.6.0 — 54-Pillar Institutional M&A / QoE & Investment Committee (IC) Deal-Room Diligence Suite!
  *
- * Orchestrates ALL 53 deterministic Crossfoot financial verification engines in a single zero-upload pass (weights sum = 100%: 47×2% + 6×1% = 100% EXACT!).
+ * Orchestrates ALL 54 deterministic Crossfoot financial verification engines in a single zero-upload pass (weights sum = 100%: 46×2% + 8×1% = 100% EXACT!).
  *  1. Excel Formula AST & Structural Integrity Audit (2%)
  *  2. 3-Statement Integrated Model Audit (2%)
  *  3. Institutional DCF, Enterprise Value Bridge & Multiples Valuation Audit (2%)
@@ -121,6 +121,7 @@ import { runDefenseAeroAudit, type DefenseAuditReport } from "./defenseAeroAudit
 import { runShippingLogisticsAudit, formatLogisticsMoney, type LogisticsAuditReport } from "./shippingLogisticsAudit.ts";
 import { runPaymentsFintechAudit, formatPaymentsMoney, type PaymentsAuditReport } from "./paymentsFintechAudit.ts";
 import { runMediaAdtechAudit, formatMediaMoney, type MediaAuditReport } from "./mediaAdtechAudit.ts";
+import { runHealthcareHospitalAudit, formatHealthcareMoney, type HealthcareAuditReport } from "./healthcareHospitalAudit.ts";
 
 export type DiligencePillarId =
   | "EXCEL_AST"
@@ -169,6 +170,7 @@ export type DiligencePillarId =
   | "SHIPPING_LOGISTICS"
   | "PAYMENTS_FINTECH"
   | "MEDIA_ADTECH"
+  | "HEALTHCARE_HOSPITAL_PAYER"
   | "FX_TRANSLATION"
   | "SAAS_COHORT"
   | "CAP_TABLE"
@@ -268,6 +270,7 @@ export interface DealRoomDiligenceReport {
   logisticsAudit?: LogisticsAuditReport;
   paymentsAudit?: PaymentsAuditReport;
   mediaAudit?: MediaAuditReport;
+  healthcareAudit?: HealthcareAuditReport;
   fx?: FxTranslationAuditReport;
   saas?: SaasCohortAuditReport;
   capTable?: CapTableAuditReport;
@@ -307,7 +310,7 @@ function priorityRank(p: RedFlagPriority): number {
 }
 
 /**
- * Execute the full 53-pillar Crossfoot Institutional IC Deal-Room Diligence Suite.
+ * Execute the full 54-pillar Crossfoot Institutional IC Deal-Room Diligence Suite.
  */
 export function runExecutiveDiligenceSuite(
   input: {
@@ -5158,6 +5161,98 @@ export function runExecutiveDiligenceSuite(
     });
   }
 
+  // ── Pillar 47: Healthcare Systems, Hospitals, Managed Care & Payer Economics (Weight 1) ──
+  const healthcareAudit = runHealthcareHospitalAudit(input, { materiality: safeMateriality });
+  if (healthcareAudit.overallStatus !== "INCOMPLETE") {
+    for (const w of healthcareAudit.warnings) addWarning(w);
+    const hcSchedByKey = new Map(healthcareAudit.schedule.map((s) => [`${s.sheet}|${s.periodColIdx}`, s]));
+    // RT66-01 & RT66-02: Track upstream PMPM/member breaks separately from MLR/OCR breaks so HC_MLR_PROOF NEVER self-suppresses!
+    const hcPmpmBrokenPeriods = new Set<string>();
+    const hcPmpmBrokenRefs = new Set<string>();
+    const hcRatioBrokenPeriods = new Set<string>();
+    const hcRatioBrokenRefs = new Set<string>();
+    for (const c of healthcareAudit.checks) {
+      if (c.status !== "FAIL") continue;
+      const pk = `${c.sheet}|${c.periodColIdx}`;
+      if (
+        c.accountKey === "HC_PMPM_REV_PROOF" ||
+        c.accountKey === "HC_PMPM_COST_PROOF" ||
+        c.accountKey === "HC_MEMBER_ROLLFORWARD_PROOF"
+      ) {
+        hcPmpmBrokenPeriods.add(pk);
+        for (const r of c.refs) hcPmpmBrokenRefs.add(`${r.sheet}!${r.address}`);
+      } else if (c.accountKey === "HC_MLR_PROOF" || c.accountKey === "HC_OCR_PROOF") {
+        hcRatioBrokenPeriods.add(pk);
+        for (const r of c.refs) hcRatioBrokenRefs.add(`${r.sheet}!${r.address}`);
+      }
+    }
+    const isCascadingHcDerived = (c: HealthcareAuditReport["checks"][number]): boolean => {
+      const pk = `${c.sheet}|${c.periodColIdx}`;
+      const sched = hcSchedByKey.get(pk);
+      if (c.accountKey === "HC_MLR_PROOF" || c.accountKey === "HC_DCP_PROOF") {
+        if (!hcPmpmBrokenPeriods.has(pk)) return false;
+        const sharesPmpmRef = c.refs.some((r) => hcPmpmBrokenRefs.has(`${r.sheet}!${r.address}`));
+        if (!sharesPmpmRef) return false;
+        return sched?.premiumRevenue !== undefined || sched?.medicalClaims !== undefined;
+      }
+      if (c.accountKey === "HC_COMBINED_RATIO_PROOF") {
+        if (!hcRatioBrokenPeriods.has(pk) && !hcPmpmBrokenPeriods.has(pk)) return false;
+        return c.refs.some(
+          (r) => hcRatioBrokenRefs.has(`${r.sheet}!${r.address}`) || hcPmpmBrokenRefs.has(`${r.sheet}!${r.address}`),
+        );
+      }
+      return false;
+    };
+    const distinctHcFails = healthcareAudit.checks.filter((c) => c.status === "FAIL" && !isCascadingHcDerived(c));
+    const hcScore = Math.max(0, Math.round(100 - distinctHcFails.length * 24 - healthcareAudit.warningCount * 8));
+    const hcTags: string[] = [];
+    if (healthcareAudit.metrics.latestMlrPct !== undefined) {
+      hcTags.push(`MLR ${(healthcareAudit.metrics.latestMlrPct * 100).toFixed(1)}%`);
+    }
+    if (healthcareAudit.metrics.latestDcpDays !== undefined) {
+      hcTags.push(`DCP ${healthcareAudit.metrics.latestDcpDays.toFixed(1)}d`);
+    }
+    if (healthcareAudit.metrics.latestOccupancyPct !== undefined) {
+      hcTags.push(`Occ ${(healthcareAudit.metrics.latestOccupancyPct * 100).toFixed(1)}%`);
+    }
+    if (healthcareAudit.metrics.latestRevPerAdjAdm !== undefined) {
+      hcTags.push(
+        `Rev/AdjAdm ${formatHealthcareMoney(healthcareAudit.metrics.latestRevPerAdjAdm, healthcareAudit.metrics.latestRevAdmCurrency ?? healthcareAudit.currency)}`,
+      );
+    }
+    pillars.push({
+      id: "HEALTHCARE_HOSPITAL_PAYER",
+      name: "Healthcare, Hospitals & Managed Care",
+      status: healthcareAudit.overallStatus,
+      score: hcScore,
+      weight: 1,
+      passCount: healthcareAudit.passCount,
+      warningCount: healthcareAudit.warningCount,
+      failCount: healthcareAudit.failCount,
+      headline: `${healthcareAudit.metrics.standardLabel} (${healthcareAudit.metrics.periodCount} periods${hcTags.length > 0 ? ` · ${hcTags.join(" · ")}` : ""}): ${healthcareAudit.passCount} Pass · ${healthcareAudit.warningCount} Warn · ${healthcareAudit.failCount} Fail`,
+    });
+    for (const c of healthcareAudit.checks) {
+      if (c.status === "FAIL") {
+        const isDerived = isCascadingHcDerived(c);
+        pushFlag("HEALTHCARE_HOSPITAL_PAYER", "Healthcare, Hospitals & Managed Care", isDerived ? "HIGH" : "CRITICAL", "RED", c.label, c.detail, c.refs);
+      } else if (c.status === "WARNING") {
+        pushFlag("HEALTHCARE_HOSPITAL_PAYER", "Healthcare, Hospitals & Managed Care", "MEDIUM", "AMBER", c.label, c.detail, c.refs);
+      }
+    }
+  } else {
+    pillars.push({
+      id: "HEALTHCARE_HOSPITAL_PAYER",
+      name: "Healthcare, Hospitals & Managed Care",
+      status: "NOT_APPLICABLE",
+      score: null,
+      weight: 1,
+      passCount: 0,
+      warningCount: 0,
+      failCount: 0,
+      headline: "No Managed Care MLR/PMPM/IBNR DCP or Hospital Bed Occupancy/ALOS/Adjusted Admissions/Days in AR schedule detected.",
+    });
+  }
+
   // ── Pillar 46: Multi-Currency ASC 830 FX & Constant-Currency Audit (Weight 2) ──
   const fxMat =
     safeMateriality !== undefined
@@ -5338,7 +5433,7 @@ export function runExecutiveDiligenceSuite(
     });
   }
 
-  // ── Pillar 29: CFO Working Capital & KPI Benchmarks (Weight 2) ──
+  // ── Pillar 51: CFO Working Capital & KPI Benchmarks (Weight 1 — rebalanced in v7.6.0 for 46×2% + 8×1% = 100%) ──
   const kpis = computeWorkingCapitalAndKpis(input, { period: opts?.period });
   if (kpis.metrics.length > 0) {
     for (const w of kpis.warnings) addWarning(w);
@@ -5349,7 +5444,7 @@ export function runExecutiveDiligenceSuite(
       name: "Working Capital & CFO KPIs",
       status: kpiStatus,
       score: kpiScore,
-      weight: 2,
+      weight: 1,
       passCount: kpis.healthyCount,
       warningCount: kpis.watchCount,
       failCount: kpis.alertCount,
@@ -5369,7 +5464,7 @@ export function runExecutiveDiligenceSuite(
       name: "Working Capital & CFO KPIs",
       status: "NOT_APPLICABLE",
       score: null,
-      weight: 2,
+      weight: 1,
       passCount: 0,
       warningCount: 0,
       failCount: 0,
@@ -5585,6 +5680,7 @@ export function runExecutiveDiligenceSuite(
     logisticsAudit,
     paymentsAudit,
     mediaAudit,
+    healthcareAudit,
     fx,
     saas,
     capTable,
@@ -5625,7 +5721,7 @@ export function buildDealRoomMemoMarkdown(
   lines.push(``);
 
   lines.push(
-    `## 53-Pillar Diligence Scorecard`,
+    `## 54-Pillar Diligence Scorecard`,
     ``,
     `| Pillar | Status | Score | Weight | Pass | Warn | Fail | Summary |`,
     `| --- | :---: | ---: | ---: | ---: | ---: | ---: | --- |`,

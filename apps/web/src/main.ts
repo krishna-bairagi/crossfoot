@@ -79,6 +79,8 @@ import {
   formatPaymentsMoney,
   buildMediaAdtechAuditMemoMarkdown,
   formatMediaMoney,
+  buildHealthcareHospitalAuditMemoMarkdown,
+  formatHealthcareMoney,
   buildSaasAuditMemoMarkdown,
   buildSignOffLedgerCsv,
   buildValuationMemoMarkdown,
@@ -152,6 +154,7 @@ import {
   runShippingLogisticsAudit,
   runPaymentsFintechAudit,
   runMediaAdtechAudit,
+  runHealthcareHospitalAudit,
   runSaasCohortAudit,
   runThreeStatementModelAudit,
   runValuationAudit,
@@ -217,6 +220,7 @@ import {
   type LogisticsAuditReport,
   type PaymentsAuditReport,
   type MediaAuditReport,
+  type HealthcareAuditReport,
   type ReviewerSignOff,
   type RoundingMode,
   type SaasCohortAuditReport,
@@ -284,6 +288,7 @@ import {
   exportShippingLogisticsAuditXlsx,
   exportPaymentsFintechAuditXlsx,
   exportMediaAdtechAuditXlsx,
+  exportHealthcareHospitalAuditXlsx,
   exportSaasCohortAuditXlsx,
   exportSensitivityXlsx,
   exportSurgicalAuditedXlsx,
@@ -440,6 +445,7 @@ interface StudioState {
   logisticsReport: LogisticsAuditReport | null;
   paymentsReport: PaymentsAuditReport | null;
   mediaReport: MediaAuditReport | null;
+  healthcareReport: HealthcareAuditReport | null;
   dealRoomReport: DealRoomDiligenceReport | null;
   activeExcelRiskKind: string | null;
   excelRiskCursor: number;
@@ -539,6 +545,7 @@ const state: StudioState = {
   logisticsReport: null,
   paymentsReport: null,
   mediaReport: null,
+  healthcareReport: null,
   dealRoomReport: null,
   activeExcelRiskKind: null,
   excelRiskCursor: 0,
@@ -1896,6 +1903,12 @@ function recomputeReportAndRender(): void {
     recomputeAndRenderMediaPanel();
   } else {
     state.mediaReport = null;
+  }
+  const hcPanel = document.getElementById("healthcare-panel");
+  if (hcPanel && !hcPanel.classList.contains("hidden")) {
+    recomputeAndRenderHealthcarePanel();
+  } else {
+    state.healthcareReport = null;
   }
   const drPanel = document.getElementById("dealroom-panel");
   if (drPanel && !drPanel.classList.contains("hidden")) {
@@ -4677,6 +4690,7 @@ function wireEvents(): void {
   wireLogisticsPanelEvents();
   wirePaymentsPanelEvents();
   wireMediaPanelEvents();
+  wireHealthcarePanelEvents();
   wireDealRoomPanelEvents();
   wireManualSnipDrag();
 }
@@ -4738,6 +4752,7 @@ function resetSensitivityAndRiskUi(): void {
   state.logisticsReport = null;
   state.paymentsReport = null;
   state.mediaReport = null;
+  state.healthcareReport = null;
   state.dealRoomReport = null;
   lastSensWorkbookFileName = "";
   const sensPanel = document.getElementById("sensitivity-panel");
@@ -5206,6 +5221,25 @@ function resetSensitivityAndRiskUi(): void {
   if (medGrid) clearChildren(medGrid);
   const medTbody = document.getElementById("media-checks-tbody");
   if (medTbody) clearChildren(medTbody);
+  document.getElementById("healthcare-panel")?.classList.add("hidden");
+  document.getElementById("open-healthcare-btn")?.setAttribute("aria-expanded", "false");
+  const hcSummary = document.getElementById("healthcare-summary");
+  if (hcSummary) hcSummary.textContent = "";
+  const hcExpBtn = document.getElementById("healthcare-export-xlsx-btn") as HTMLButtonElement | null;
+  if (hcExpBtn) hcExpBtn.disabled = true;
+  const hcCopyBtn = document.getElementById("healthcare-copy-md-btn") as HTMLButtonElement | null;
+  if (healthcareCopyTimer) {
+    clearTimeout(healthcareCopyTimer);
+    healthcareCopyTimer = null;
+  }
+  if (hcCopyBtn) {
+    hcCopyBtn.disabled = true;
+    hcCopyBtn.textContent = "Copy Healthcare Memo";
+  }
+  const hcGrid = document.getElementById("healthcare-summary-grid");
+  if (hcGrid) clearChildren(hcGrid);
+  const hcTbody = document.getElementById("healthcare-checks-tbody");
+  if (hcTbody) clearChildren(hcTbody);
   const autoGrid = document.getElementById("auto-summary-grid");
   if (autoGrid) clearChildren(autoGrid);
   const autoTbody = document.getElementById("auto-checks-tbody");
@@ -17789,6 +17823,312 @@ function wireMediaPanelEvents(): void {
       }, 2000);
     } catch {
       showErrorBanner("Clipboard write blocked by browser — download Media .xlsx instead.");
+    }
+  });
+}
+
+// ── v7.6.0: Interactive Healthcare Systems, Hospitals & Managed Care Drawer ──
+function recomputeAndRenderHealthcarePanel(): void {
+  if (!state.pdfModel && !state.xlsxModel) {
+    state.healthcareReport = null;
+    return;
+  }
+  const matInput = document.getElementById("materiality-input") as HTMLInputElement | null;
+  const matVal = matInput ? Number(matInput.value) : 0;
+  const materiality = Number.isFinite(matVal) && matVal > 0 ? matVal : undefined;
+  const report = runHealthcareHospitalAudit(
+    { pdfModel: state.pdfModel ?? undefined, xlsxModel: state.xlsxModel ?? undefined },
+    { materiality },
+  );
+  state.healthcareReport = report;
+  renderHealthcarePanel(report);
+}
+
+function renderHealthcarePanel(report: HealthcareAuditReport): void {
+  const summaryEl = document.getElementById("healthcare-summary");
+  const gridEl = document.getElementById("healthcare-summary-grid");
+  const tbody = document.getElementById("healthcare-checks-tbody");
+  const expBtn = document.getElementById("healthcare-export-xlsx-btn") as HTMLButtonElement | null;
+  const copyBtn = document.getElementById("healthcare-copy-md-btn") as HTMLButtonElement | null;
+
+  const isIncomplete = report.overallStatus === "INCOMPLETE";
+  if (expBtn) expBtn.disabled = isIncomplete;
+  if (copyBtn) copyBtn.disabled = isIncomplete;
+
+  if (summaryEl) {
+    const m = report.metrics;
+    const tags: string[] = [`${report.passCount} Pass`, `${report.warningCount} Warn`, `${report.failCount} Fail`];
+    if (m.latestMlrPct !== undefined) tags.push(`MLR ${(m.latestMlrPct * 100).toFixed(1)}%`);
+    if (m.latestDcpDays !== undefined) tags.push(`DCP ${m.latestDcpDays.toFixed(1)}d`);
+    if (m.latestOccupancyPct !== undefined) tags.push(`Occ ${(m.latestOccupancyPct * 100).toFixed(1)}%`);
+    if (m.latestDaysInAr !== undefined) tags.push(`AR ${m.latestDaysInAr.toFixed(1)}d`);
+    summaryEl.textContent = `${report.overallStatus} · ${tags.join(" · ")}`;
+  }
+
+  const fmtVal = (v: number | string, u: HealthcareAuditReport["checks"][number]["unit"], ccy: string, accountKey?: string): string => {
+    if (typeof v === "string") return v;
+    if (u === "PERCENT") return `${(v * 100).toFixed(2)}%`;
+    if (u === "COUNT") return Math.round(v).toLocaleString("en-US");
+    if (u === "DAYS") return accountKey === "HC_ALOS_PROOF" ? `${v.toFixed(2)}d` : `${v.toFixed(1)}d`;
+    return formatHealthcareMoney(v, ccy);
+  };
+
+  if (gridEl) {
+    clearChildren(gridEl);
+    const m = report.metrics;
+    const cards: Array<{ name: string; status: "PASS" | "AMBIGUOUS_ROUNDING" | "BREACH"; badge: string; lines: string[] }> = [];
+
+    const payerChecks = report.checks.filter((c) =>
+      [
+        "HC_MLR_PROOF",
+        "HC_PMPM_REV_PROOF",
+        "HC_PMPM_COST_PROOF",
+        "HC_PMPM_MARGIN_PROOF",
+        "HC_OCR_PROOF",
+        "HC_COMBINED_RATIO_PROOF",
+        "HC_DCP_PROOF",
+        "HC_MEMBER_ROLLFORWARD_PROOF",
+        "HC_MEMBER_CARRYFORWARD_PROOF",
+        "HC_WATCH_MLR_BAND",
+        "HC_WATCH_DCP_THIN",
+        "HC_BEG_MEMBERS_DOMAIN_ERR",
+        "HC_ENROLLED_DOMAIN_ERR",
+        "HC_END_MEMBERS_DOMAIN_ERR",
+        "HC_PREMIUM_REV_DOMAIN_ERR",
+        "HC_MLR_DOMAIN_ERR",
+        "HC_OCR_DOMAIN_ERR",
+        "HC_COMBINED_RATIO_DOMAIN_ERR",
+        "HC_IBNR_DOMAIN_ERR",
+        "HC_DCP_DOMAIN_ERR",
+        "HC_ERR_MLR",
+        "HC_ERR_PMPM_PREMIUM",
+        "HC_ERR_PMPM_MEDICAL_COST",
+        "HC_ERR_PMPM_MARGIN",
+        "HC_ERR_PREMIUM_REV",
+        "HC_ERR_MEDICAL_CLAIMS",
+        "HC_ERR_OPERATING_COST",
+        "HC_ERR_OPERATING_COST_RATIO",
+        "HC_ERR_COMBINED_RATIO",
+        "HC_ERR_IBNR_PAYABLE",
+        "HC_ERR_DCP_DAYS",
+        "HC_ERR_BEG_MEMBERS",
+        "HC_ERR_ENROLLED_MEMBERS",
+        "HC_ERR_DISENROLLED_MEMBERS",
+        "HC_ERR_END_MEMBERS",
+      ].includes(c.accountKey),
+    );
+    if (payerChecks.length > 0 || m.latestMlrPct !== undefined || m.latestDcpDays !== undefined || m.latestEndMembers !== undefined) {
+      const hasFail = payerChecks.some((c) => c.status === "FAIL");
+      const hasWarn = !hasFail && payerChecks.some((c) => c.status === "WARNING");
+      cards.push({
+        name: "Managed Care MLR, PMPM & IBNR",
+        status: hasFail ? "BREACH" : hasWarn ? "AMBIGUOUS_ROUNDING" : "PASS",
+        badge: hasFail ? "BREAK" : hasWarn ? "REVIEW" : "TIED",
+        lines: [
+          `MLR / DCP: ${m.latestMlrPct !== undefined ? `${(m.latestMlrPct * 100).toFixed(2)}%` : "—"} / ${m.latestDcpDays !== undefined ? `${m.latestDcpDays.toFixed(1)}d` : "—"}`,
+          `PMPM / Members: ${m.latestPmpmPremium !== undefined ? `${formatHealthcareMoney(m.latestPmpmPremium, m.latestPmpmCurrency ?? report.currency)}/mo` : "—"} · ${m.latestEndMembers !== undefined ? Math.round(m.latestEndMembers).toLocaleString("en-US") : "—"}`,
+        ],
+      });
+    }
+
+    const hospChecks = report.checks.filter((c) =>
+      [
+        "HC_OCCUPANCY_PROOF",
+        "HC_ALOS_PROOF",
+        "HC_REV_PER_ADJ_ADM_PROOF",
+        "HC_WATCH_LOW_OCCUPANCY",
+        "HC_STAFFED_BEDS_DOMAIN_ERR",
+        "HC_PATIENT_DAYS_DOMAIN_ERR",
+        "HC_ADMISSIONS_DOMAIN_ERR",
+        "HC_ADJ_ADMISSIONS_DOMAIN_ERR",
+        "HC_OCCUPANCY_DOMAIN_ERR",
+        "HC_ALOS_DOMAIN_ERR",
+        "HC_ERR_STAFFED_BEDS",
+        "HC_ERR_PATIENT_DAYS",
+        "HC_ERR_OCCUPANCY",
+        "HC_ERR_ADMISSIONS",
+        "HC_ERR_ALOS",
+        "HC_ERR_ADJ_ADMISSIONS",
+        "HC_ERR_REV_PER_ADJ_ADM",
+      ].includes(c.accountKey),
+    );
+    if (hospChecks.length > 0 || m.latestOccupancyPct !== undefined || m.latestAlosDays !== undefined || m.latestRevPerAdjAdm !== undefined) {
+      const hasFail = hospChecks.some((c) => c.status === "FAIL");
+      const hasWarn = !hasFail && hospChecks.some((c) => c.status === "WARNING");
+      cards.push({
+        name: "Hospital Occupancy, ALOS & Acuity",
+        status: hasFail ? "BREACH" : hasWarn ? "AMBIGUOUS_ROUNDING" : "PASS",
+        badge: hasFail ? "BREAK" : hasWarn ? "REVIEW" : "TIED",
+        lines: [
+          `Occupancy / ALOS: ${m.latestOccupancyPct !== undefined ? `${(m.latestOccupancyPct * 100).toFixed(2)}%` : "—"} / ${m.latestAlosDays !== undefined ? `${m.latestAlosDays.toFixed(2)}d` : "—"}`,
+          `Rev / Adj Adm: ${m.latestRevPerAdjAdm !== undefined ? formatHealthcareMoney(m.latestRevPerAdjAdm, m.latestRevAdmCurrency ?? report.currency) : "—"}`,
+        ],
+      });
+    }
+
+    const rcChecks = report.checks.filter((c) =>
+      [
+        "HC_DAYS_IN_AR_PROOF",
+        "HC_LABOR_PCT_PROOF",
+        "HC_UNCOMP_CARE_PROOF",
+        "HC_WATCH_LABOR_PRESSURE",
+        "HC_WATCH_HIGH_DAR",
+        "HC_NET_PATIENT_REV_DOMAIN_ERR",
+        "HC_NET_PATIENT_AR_DOMAIN_ERR",
+        "HC_DAR_DOMAIN_ERR",
+        "HC_LABOR_PCT_DOMAIN_ERR",
+        "HC_UNCOMP_CARE_PCT_DOMAIN_ERR",
+        "HC_ERR_NET_PATIENT_REV",
+        "HC_ERR_NET_PATIENT_AR",
+        "HC_ERR_DAYS_IN_AR",
+        "HC_ERR_SALARIES_BENEFITS",
+        "HC_ERR_LABOR_PCT",
+        "HC_ERR_UNCOMP_CARE",
+        "HC_ERR_UNCOMP_CARE_PCT",
+        "HC_ERR_TOTAL_REV",
+      ].includes(c.accountKey),
+    );
+    if (rcChecks.length > 0 || m.latestDaysInAr !== undefined || m.latestLaborPct !== undefined) {
+      const hasFail = rcChecks.some((c) => c.status === "FAIL");
+      const hasWarn = !hasFail && rcChecks.some((c) => c.status === "WARNING");
+      cards.push({
+        name: "Revenue Cycle, Labor & Uncomp Care",
+        status: hasFail ? "BREACH" : hasWarn ? "AMBIGUOUS_ROUNDING" : "PASS",
+        badge: hasFail ? "BREAK" : hasWarn ? "REVIEW" : "TIED",
+        lines: [
+          `Days in AR: ${m.latestDaysInAr !== undefined ? `${m.latestDaysInAr.toFixed(1)}d` : "—"}`,
+          `Labor % of Rev: ${m.latestLaborPct !== undefined ? `${(m.latestLaborPct * 100).toFixed(2)}%` : "—"}`,
+        ],
+      });
+    }
+
+    if (cards.length === 0) {
+      const emptyCard = el("div", "covenant-card");
+      emptyCard.appendChild(el("div", "covenant-title", "No Healthcare / Hospital / Managed Care Schedule Detected"));
+      emptyCard.appendChild(
+        el(
+          "div",
+          "covenant-detail",
+          "Upload a workbook with Managed Care MLR/PMPM/IBNR DCP or Hospital Bed Occupancy, ALOS, Adjusted Admissions, Days in AR & Labor %.",
+        ),
+      );
+      gridEl.appendChild(emptyCard);
+    } else {
+      for (const card of cards) {
+        const div = el("div", `covenant-card covenant-${card.status}`);
+        const head = el("div", "covenant-head");
+        head.appendChild(el("span", "covenant-title", card.name));
+        head.appendChild(el("span", `covenant-badge covenant-badge-${card.status}`, card.badge));
+        div.appendChild(head);
+        for (const ln of card.lines) div.appendChild(el("div", "covenant-detail mono-sm", ln));
+        gridEl.appendChild(div);
+      }
+    }
+  }
+
+  if (tbody) {
+    clearChildren(tbody);
+    for (const c of report.checks) {
+      const tr = document.createElement("tr");
+      tr.appendChild(el("td", "mono-sm", c.id));
+      const titleTd = document.createElement("td");
+      titleTd.appendChild(el("div", "finding-title", c.label));
+      titleTd.appendChild(el("div", "finding-sub", c.detail));
+      tr.appendChild(titleTd);
+      tr.appendChild(el("td", "mono-sm", fmtVal(c.expected, c.unit, c.currency, c.accountKey)));
+      tr.appendChild(el("td", "mono-sm", fmtVal(c.actual, c.unit, c.currency, c.accountKey)));
+      const refsTd = el("td", "mono-sm");
+      if (c.refs.length === 0) {
+        refsTd.textContent = "—";
+      } else {
+        for (const ref of c.refs) {
+          const btn = el("button", "cell-jump-btn mono-sm", `${ref.sheet}!${ref.address}`);
+          btn.type = "button";
+          btn.addEventListener("click", () => {
+            jumpToWorkbookCell(ref.sheet, ref.address);
+          });
+          refsTd.appendChild(btn);
+        }
+      }
+      tr.appendChild(refsTd);
+      const pillTd = document.createElement("td");
+      const sevCls =
+        c.status === "FAIL" ? "sev-pill sev-pill-RED" : c.status === "WARNING" ? "sev-pill sev-pill-AMBER" : "sev-pill sev-pill-GREEN";
+      pillTd.appendChild(el("span", sevCls, c.status));
+      tr.appendChild(pillTd);
+      tbody.appendChild(tr);
+    }
+  }
+}
+
+let healthcareCopyTimer: ReturnType<typeof setTimeout> | null = null;
+let healthcareCopyGen = 0;
+
+function wireHealthcarePanelEvents(): void {
+  const openBtn = document.getElementById("open-healthcare-btn");
+  const closeBtn = document.getElementById("close-healthcare-btn");
+  const panel = document.getElementById("healthcare-panel");
+  const exportXlsxBtn = document.getElementById("healthcare-export-xlsx-btn");
+  const copyMdBtn = document.getElementById("healthcare-copy-md-btn");
+
+  const closeHealthcarePanel = () => {
+    healthcareCopyGen++;
+    panel?.classList.add("hidden");
+    openBtn?.setAttribute("aria-expanded", "false");
+    if (healthcareCopyTimer) {
+      clearTimeout(healthcareCopyTimer);
+      healthcareCopyTimer = null;
+      if (copyMdBtn) copyMdBtn.textContent = "Copy Healthcare Memo";
+    }
+  };
+  openBtn?.addEventListener("click", () => {
+    if (!panel || (!state.pdfModel && !state.xlsxModel)) return;
+    if (!panel.classList.contains("hidden")) {
+      closeHealthcarePanel();
+      return;
+    }
+    panel.classList.remove("hidden");
+    openBtn.setAttribute("aria-expanded", "true");
+    recomputeAndRenderHealthcarePanel();
+    panel.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  });
+  closeBtn?.addEventListener("click", closeHealthcarePanel);
+  exportXlsxBtn?.addEventListener("click", () => {
+    if (!state.healthcareReport) recomputeAndRenderHealthcarePanel();
+    if (!state.healthcareReport || state.healthcareReport.overallStatus === "INCOMPLETE") return;
+    try {
+      const bytes = exportHealthcareHospitalAuditXlsx(state.healthcareReport, state.engagement);
+      const base = state.healthcareReport.sourceName.replace(/[^A-Za-z0-9._-]+/g, "_").slice(0, 48);
+      triggerDownload(
+        bytes,
+        `Crossfoot_Healthcare_${base}.xlsx`,
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      );
+    } catch (err) {
+      showErrorBanner(`Healthcare .xlsx export failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  });
+  copyMdBtn?.addEventListener("click", async () => {
+    if (!state.healthcareReport) recomputeAndRenderHealthcarePanel();
+    if (!state.healthcareReport || state.healthcareReport.overallStatus === "INCOMPLETE") return;
+    const gen = ++healthcareCopyGen;
+    const md = buildHealthcareHospitalAuditMemoMarkdown(state.healthcareReport, state.engagement)
+      .replace(/\r\n?/g, "\n")
+      .replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, "?");
+    try {
+      await navigator.clipboard.writeText(md);
+      if (gen !== healthcareCopyGen || panel?.classList.contains("hidden")) return;
+      copyMdBtn.textContent = "Copied Memo ✓";
+      if (healthcareCopyTimer) clearTimeout(healthcareCopyTimer);
+      healthcareCopyTimer = setTimeout(() => {
+        if (gen !== healthcareCopyGen) return;
+        copyMdBtn.textContent = "Copy Healthcare Memo";
+        healthcareCopyTimer = null;
+      }, 2000);
+    } catch {
+      if (gen === healthcareCopyGen) {
+        showErrorBanner("Clipboard write blocked by browser — download Healthcare .xlsx instead.");
+      }
     }
   });
 }

@@ -1017,6 +1017,17 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
             ["HEX2OCT_V75_5A_4", { formula: '=HEX2OCT("5A",4)' }],
             ["OCT2HEX_V75_177_4", { formula: '=OCT2HEX("177",4)' }],
             ["OCT2BIN_V75_53_8", { formula: '=OCT2BIN("53",8)' }],
+            // v7.6.0 (890 FNS -> 890/890 STRICTLY UNIQUE LIVE CALC ROWS!!): +10 Non-Duplicate Live LibreOffice Calc parity checks backing v7.6.0 LEGACY.* Radix & Calendar handlers!
+            ["BIN2OCT_V76_101101_4", { formula: '=BIN2OCT("101101",4)' }],
+            ["BIN2HEX_V76_11001010_4", { formula: '=BIN2HEX("11001010",4)' }],
+            ["OCT2BIN_V76_75_8", { formula: '=OCT2BIN("75",8)' }],
+            ["OCT2HEX_V76_345_4", { formula: '=OCT2HEX("345",4)' }],
+            ["HEX2OCT_V76_7B_4", { formula: '=HEX2OCT("7B",4)' }],
+            ["NETWORKDAYS_V76_Q1", { formula: "=NETWORKDAYS(DATE(2026,1,5),DATE(2026,1,23),DATE(2026,1,19))" }],
+            ["WORKDAY_V76_JAN", { formula: "=WORKDAY(DATE(2026,1,5),12,DATE(2026,1,19))" }],
+            ["EDATE_V76_M7", { formula: "=EDATE(DATE(2026,1,31),7)" }],
+            ["EOMONTH_V76_FEB28", { formula: "=EOMONTH(DATE(2026,1,15),1)" }],
+            ["YEARFRAC_V76_B3", { formula: "=YEARFRAC(DATE(2026,3,1),DATE(2026,9,1),3)" }],
           ],
         },
       ]);
@@ -1992,6 +2003,17 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
         879: "0132", // HEX2OCT("5A", 4)
         880: "007F", // OCT2HEX("177", 4)
         881: "00101011", // OCT2BIN("53", 8)
+        // v7.6.0 (890 FNS! 880 -> 890/890 STRICTLY UNIQUE LIVE CALC ROWS!!)
+        882: "0055", // BIN2OCT("101101", 4)
+        883: "00CA", // BIN2HEX("11001010", 4)
+        884: "00111101", // OCT2BIN("75", 8)
+        885: "00E5", // OCT2HEX("345", 4)
+        886: "0173", // HEX2OCT("7B", 4)
+        887: 14, // NETWORKDAYS(2026-01-05, 2026-01-23, 2026-01-19)
+        888: 46044, // WORKDAY(2026-01-05, 12, 2026-01-19) = 2026-01-22
+        889: 46265, // EDATE(2026-01-31, 7) = 2026-08-31
+        890: 46081, // EOMONTH(2026-01-15, 1) = 2026-02-28
+        891: 184 / 365, // YEARFRAC(2026-03-01, 2026-09-01, 3)
       };
 
       const parsedLocal = await parseXlsxBytes(rawBytes, "local.xlsx");
@@ -2047,7 +2069,7 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
         expect(existsSync(loOutPath)).toBe(true);
         const parsedLo = await parseXlsxBytes(new Uint8Array(readFileSync(loOutPath)), "lo_recalc.xlsx");
         const modelSheet = parsedLo.sheets.find((s) => s.name === "Model")!;
-        // Verify EVERY SINGLE ONE of the 880 oracle rows (B2..B881) against REAL LibreOffice Calc!
+        // Verify EVERY SINGLE ONE of the 890 oracle rows (B2..B891) against REAL LibreOffice Calc!
         for (const rowStr of Object.keys(expectedByRow)) {
           const r = Number(rowStr);
           const cell = modelSheet.cells.get(`B${r}`)!;
