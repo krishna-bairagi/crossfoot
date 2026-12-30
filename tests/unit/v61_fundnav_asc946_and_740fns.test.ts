@@ -18,7 +18,7 @@ import { runCli } from "../../packages/cli/src/index.ts";
 
 describe("Crossfoot v6.1.0 — ASC 946 / IFRS 10 PE & VC Fund NAV Waterfall, Carried Interest & ILPA Multiples Engine, 39-Pillar Deal-Room & 740 Canonical Functions (+10 New)", () => {
   test("CROSSFOOT_VERSION is 6.1.0 and 39-Pillar Deal-Room weights sum to 100% EXACT", async () => {
-    expect(CROSSFOOT_VERSION).toMatch(/^6\.\d+\.\d+$/);
+    expect(CROSSFOOT_VERSION).toMatch(/^[67]\.\d+\.\d+$/);
     const bytes = buildCleanXlsxBytes([
       {
         name: "FundIV_PCAP",

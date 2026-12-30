@@ -1,7 +1,7 @@
 /**
- * Crossfoot v6.9.0 — Unified 47-Pillar Institutional M&A / QoE & Investment Committee (IC) Deal-Room Diligence Suite!
+ * Crossfoot v7.0.0 — Unified 48-Pillar Institutional M&A / QoE & Investment Committee (IC) Deal-Room Diligence Suite!
  *
- * Orchestrates ALL 47 deterministic Crossfoot financial verification engines in a single zero-upload pass (weights sum = 100%: 3×4% + 44×2% = 100%).
+ * Orchestrates ALL 48 deterministic Crossfoot financial verification engines in a single zero-upload pass (weights sum = 100%: 2×4% + 46×2% = 100%).
  *  1. Excel Formula AST & Structural Integrity Audit (4%)
  *  2. 3-Statement Integrated Model Audit (4%)
  *  3. Institutional DCF, Enterprise Value Bridge & Multiples Valuation Audit (2%)
@@ -115,6 +115,7 @@ import { runTelecomSubAudit, type TelecomAuditReport } from "./telecomSubAudit.t
 import { runRetailHospitalityAudit, type RetailAuditReport } from "./retailHospitalityAudit.ts";
 import { runUtilityRateBaseAudit, type UtilityAuditReport } from "./utilityRateBaseAudit.ts";
 import { runPharmaPipelineAudit, type PharmaAuditReport } from "./pharmaPipelineAudit.ts";
+import { runSemiconductorAiInfraAudit, type SemiAuditReport } from "./semiconductorAiInfraAudit.ts";
 
 export type DiligencePillarId =
   | "EXCEL_AST"
@@ -157,6 +158,7 @@ export type DiligencePillarId =
   | "RETAIL_HOSPITALITY_UNIT_ECON"
   | "UTILITY_RATE_BASE"
   | "PHARMA_PIPELINE_ECON"
+  | "SEMICONDUCTOR_AI_INFRA"
   | "FX_TRANSLATION"
   | "SAAS_COHORT"
   | "CAP_TABLE"
@@ -250,6 +252,7 @@ export interface DealRoomDiligenceReport {
   retailAudit?: RetailAuditReport;
   utilityAudit?: UtilityAuditReport;
   pharmaAudit?: PharmaAuditReport;
+  semiAudit?: SemiAuditReport;
   fx?: FxTranslationAuditReport;
   saas?: SaasCohortAuditReport;
   capTable?: CapTableAuditReport;
@@ -289,7 +292,7 @@ function priorityRank(p: RedFlagPriority): number {
 }
 
 /**
- * Execute the full 44-pillar Crossfoot Institutional IC Deal-Room Diligence Suite.
+ * Execute the full 48-pillar Crossfoot Institutional IC Deal-Room Diligence Suite.
  */
 export function runExecutiveDiligenceSuite(
   input: {
@@ -600,7 +603,7 @@ export function runExecutiveDiligenceSuite(
       name: "LBO / Debt Schedule & Sweep",
       status: debtSchedule.overallStatus,
       score: debtScore,
-      weight: 4,
+      weight: 2,
       passCount: debtSchedule.passCount,
       warningCount: debtSchedule.warningCount,
       failCount: debtSchedule.failCount,
@@ -633,7 +636,7 @@ export function runExecutiveDiligenceSuite(
       name: "LBO / Debt Schedule & Sweep",
       status: "NOT_APPLICABLE",
       score: null,
-      weight: 4,
+      weight: 2,
       passCount: 0,
       warningCount: 0,
       failCount: 0,
@@ -4308,7 +4311,168 @@ export function runExecutiveDiligenceSuite(
     });
   }
 
-  // ── Pillar 41: Multi-Currency ASC 830 FX & Constant-Currency Audit (Weight 2) ──
+  // ── Pillar 41: Institutional Semiconductor, Foundry & AI Data Center Infrastructure Economics (Weight 2) ──
+  const semiAudit = runSemiconductorAiInfraAudit(input, { materiality: safeMateriality });
+  for (const w of semiAudit.warnings) addWarning(w);
+  if (semiAudit.overallStatus !== "INCOMPLETE") {
+    // RT60-08: Complete 4-family cascade dedup (WaferRev, NetCapEx, Book-to-Bill, GPU IT Power -> PUE/RackDensity/RevPerMW/RevPerKwMo)!
+    const failedWaferRev = new Map<string, { expected: number; actual: number }>();
+    const failedNetCapex = new Map<string, { expected: number; actual: number }>();
+    const failedBtb = new Map<string, { expected: number; actual: number }>();
+    const failedGpuPower = new Map<string, { expected: number; actual: number }>();
+    const semiSchedByKey = new Map<string, (typeof semiAudit.schedule)[number]>();
+    for (const s of semiAudit.schedule) semiSchedByKey.set(`${s.sheet}::${s.period}::${s.periodColIdx}`, s);
+    for (const c of semiAudit.checks) {
+      if (c.status !== "FAIL" || typeof c.expected !== "number" || typeof c.actual !== "number") continue;
+      const k = `${c.sheet}::${c.period}::${c.periodColIdx ?? 0}`;
+      if (c.accountKey === "SEMI_WAFER_REV_PROOF") failedWaferRev.set(k, { expected: c.expected, actual: c.actual });
+      if (c.accountKey === "SEMI_NET_CAPEX_PROOF") failedNetCapex.set(k, { expected: c.expected, actual: c.actual });
+      if (c.accountKey === "SEMI_BOOK_TO_BILL_PROOF") failedBtb.set(k, { expected: c.expected, actual: c.actual });
+      if (c.accountKey === "AI_GPU_CLUSTER_POWER_PROOF") failedGpuPower.set(k, { expected: c.expected, actual: c.actual });
+    }
+    const isCascadingSemiDerived = (c: (typeof semiAudit.checks)[number]): boolean => {
+      if (c.status !== "FAIL" || typeof c.actual !== "number") return false;
+      const k = `${c.sheet}::${c.period}::${c.periodColIdx ?? 0}`;
+      const sched = semiSchedByKey.get(k);
+      const moneyTightTol = Math.max(sched?.moneyTol ?? 0, safeMateriality ?? 0, 1e-3, 0.005 * Math.max(1, Math.abs(c.actual)));
+      const pctTightTol = Math.max(0.0025, 0.005 * Math.abs(c.actual));
+
+      // 1. Wafer Revenue typo -> Gross Margin, CapEx Intensity, Book-to-Bill, Backlog Coverage (when Total Rev absent or equals Wafer Rev)
+      const wErr = failedWaferRev.get(k);
+      if (wErr && wErr.expected > 0) {
+        const revMatchesWafer =
+          sched?.totalRevenue === undefined || Math.abs(sched.totalRevenue - wErr.actual) <= moneyTightTol;
+        if (revMatchesWafer) {
+          if (c.accountKey === "SEMI_GROSS_MARGIN_PROOF" && sched?.cogs !== undefined) {
+            if (Math.abs(c.actual - (wErr.expected - sched.cogs) / wErr.expected) <= pctTightTol) return true;
+          }
+          if (c.accountKey === "SEMI_CAPEX_INTENSITY_PROOF") {
+            const capUsed = sched?.grossCapex ?? (sched?.netCapex !== undefined ? Math.abs(sched.netCapex) : undefined);
+            if (capUsed !== undefined && Math.abs(c.actual - capUsed / wErr.expected) <= pctTightTol) return true;
+          }
+          if (c.accountKey === "SEMI_BOOK_TO_BILL_PROOF" && sched?.netBookings !== undefined && sched.billings === undefined) {
+            const expB = sched.netBookings / wErr.expected;
+            if (Math.abs(c.actual - expB) <= Math.max(0.015, 0.005 * expB)) return true;
+          }
+          if (c.accountKey === "SEMI_BACKLOG_COV_PROOF" && sched?.orderBacklog !== undefined) {
+            const expYrs = sched.orderBacklog / (wErr.expected * sched.annualizationFactor);
+            const expInU = c.unit === "QUARTERS" ? expYrs * 4 : expYrs;
+            const bTol = c.unit === "QUARTERS" ? Math.max(0.1, 0.01 * expInU) : Math.max(0.05, 0.01 * expInU);
+            if (Math.abs(c.actual - expInU) <= bTol) return true;
+          }
+        }
+      }
+
+      // 2. Net CapEx typo -> CapEx Intensity
+      const ncErr = failedNetCapex.get(k);
+      if (ncErr && c.accountKey === "SEMI_CAPEX_INTENSITY_PROOF" && sched?.totalRevenue && sched.totalRevenue > 0) {
+        if (Math.abs(c.actual - Math.abs(ncErr.expected) / sched.totalRevenue) <= pctTightTol) return true;
+      }
+
+      // 3. Book-to-Bill (wrong Billings) -> Backlog Coverage when Total Revenue omitted or equals Billings
+      const btbErr = failedBtb.get(k);
+      if (
+        btbErr &&
+        c.accountKey === "SEMI_BACKLOG_COV_PROOF" &&
+        sched?.orderBacklog !== undefined &&
+        sched?.netBookings !== undefined &&
+        btbErr.actual > 0
+      ) {
+        const impliedTrueBillings = sched.netBookings / btbErr.actual;
+        const revIsBillings =
+          sched.totalRevenue === undefined ||
+          (sched.billings !== undefined && Math.abs(sched.totalRevenue - sched.billings) <= moneyTightTol);
+        if (revIsBillings && impliedTrueBillings > 0) {
+          const expYrs = sched.orderBacklog / (impliedTrueBillings * sched.annualizationFactor);
+          const expInU = c.unit === "QUARTERS" ? expYrs * 4 : expYrs;
+          const bTol = c.unit === "QUARTERS" ? Math.max(0.1, 0.01 * expInU) : Math.max(0.05, 0.01 * expInU);
+          if (Math.abs(c.actual - expInU) <= bTol) return true;
+        }
+      }
+
+      // 4. GPU Cluster IT Power typo (linked to Critical IT Load MW) -> PUE, Rack Density, Rev/MW-yr, Rev/kW-mo
+      const gpuErr = failedGpuPower.get(k);
+      if (
+        gpuErr &&
+        gpuErr.expected > 0 &&
+        sched?.criticalItLoadMw !== undefined &&
+        Math.abs(sched.criticalItLoadMw - gpuErr.actual) <= Math.max(0.05, 0.01 * gpuErr.actual)
+      ) {
+        if (c.accountKey === "AI_DC_PUE_PROOF" && sched.totalFacilityPowerMw !== undefined) {
+          const expP = sched.totalFacilityPowerMw / gpuErr.expected;
+          if (Math.abs(c.actual - expP) <= Math.max(0.015, 0.005 * expP)) return true;
+        }
+        if (c.accountKey === "AI_DC_RACK_DENSITY_PROOF" && sched.deployedRacks && sched.deployedRacks > 0) {
+          const expD = (gpuErr.expected * 1000) / sched.deployedRacks;
+          if (Math.abs(c.actual - expD) <= Math.max(0.25, 0.01 * expD)) return true;
+        }
+        const effRev = sched.dcRevenue ?? sched.totalRevenue;
+        if (effRev !== undefined && sched.leasedPowerMw === undefined) {
+          const annRev = effRev * sched.annualizationFactor;
+          if (c.accountKey === "AI_DC_REV_PER_MW_PROOF") {
+            const expRm = annRev / gpuErr.expected;
+            if (Math.abs(c.actual - expRm) <= Math.max(0.015, 0.01 * expRm)) return true;
+          }
+          if (c.accountKey === "AI_DC_REV_PER_KW_MO_PROOF") {
+            const expKw = annRev / (gpuErr.expected * 1000 * 12);
+            if (Math.abs(c.actual - expKw) <= Math.max(0.5, 0.01 * expKw)) return true;
+          }
+        }
+      }
+      return false;
+    };
+
+    const distinctSemiFails = semiAudit.checks.filter((c) => c.status === "FAIL" && !isCascadingSemiDerived(c));
+    const semiScore = Math.max(0, Math.round(100 - distinctSemiFails.length * 24 - semiAudit.warningCount * 8));
+    const semiTagParts: string[] = [];
+    if (semiAudit.metrics.latestFabUtilizationPct !== undefined) {
+      semiTagParts.push(`Fab Util ${(semiAudit.metrics.latestFabUtilizationPct * 100).toFixed(1)}%`);
+    }
+    if (semiAudit.metrics.latestPue !== undefined) {
+      semiTagParts.push(`PUE ${semiAudit.metrics.latestPue.toFixed(2)}`);
+    }
+    pillars.push({
+      id: "SEMICONDUCTOR_AI_INFRA",
+      name: "Semiconductor, Foundry & AI Infra",
+      status: semiAudit.overallStatus,
+      score: semiScore,
+      weight: 2,
+      passCount: semiAudit.passCount,
+      warningCount: semiAudit.warningCount,
+      failCount: semiAudit.failCount,
+      headline: `${semiAudit.metrics.standardLabel} (${semiAudit.metrics.periodCount} periods${semiTagParts.length > 0 ? ` · ${semiTagParts.join(" · ")}` : ""}): ${semiAudit.passCount} Pass · ${semiAudit.warningCount} Warn · ${semiAudit.failCount} Fail`,
+    });
+    for (const c of semiAudit.checks) {
+      if (c.status === "FAIL") {
+        const isDerived = isCascadingSemiDerived(c);
+        pushFlag(
+          "SEMICONDUCTOR_AI_INFRA",
+          "Semiconductor, Foundry & AI Infra",
+          isDerived ? "HIGH" : "CRITICAL",
+          "RED",
+          c.label,
+          c.detail,
+          c.refs,
+        );
+      } else if (c.status === "WARNING") {
+        pushFlag("SEMICONDUCTOR_AI_INFRA", "Semiconductor, Foundry & AI Infra", "MEDIUM", "AMBER", c.label, c.detail, c.refs);
+      }
+    }
+  } else {
+    pillars.push({
+      id: "SEMICONDUCTOR_AI_INFRA",
+      name: "Semiconductor, Foundry & AI Infra",
+      status: "NOT_APPLICABLE",
+      score: null,
+      weight: 2,
+      passCount: 0,
+      warningCount: 0,
+      failCount: 0,
+      headline: "No Semiconductor / Foundry wafer, Book-to-Bill, CHIPS CapEx, DIO, or AI Data Center PUE/MW/GPU cluster schedule detected.",
+    });
+  }
+
+  // ── Pillar 42: Multi-Currency ASC 830 FX & Constant-Currency Audit (Weight 2) ──
   const fxMat =
     safeMateriality !== undefined
       ? safeMateriality
@@ -4729,6 +4893,7 @@ export function runExecutiveDiligenceSuite(
     retailAudit,
     utilityAudit,
     pharmaAudit,
+    semiAudit,
     fx,
     saas,
     capTable,
@@ -4762,7 +4927,7 @@ export function buildDealRoomMemoMarkdown(
   lines.push(``);
 
   lines.push(
-    `## 47-Pillar Diligence Scorecard`,
+    `## 48-Pillar Diligence Scorecard`,
     ``,
     `| Pillar | Status | Score | Weight | Pass | Warn | Fail | Summary |`,
     `| --- | :---: | ---: | ---: | ---: | ---: | ---: | --- |`,

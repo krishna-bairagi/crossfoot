@@ -1063,6 +1063,7 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     "LEGACY.SIN", "LEGACY.COS", "LEGACY.TAN", "LEGACY.ASIN", "LEGACY.ACOS", "LEGACY.ATAN", "LEGACY.SINH", "LEGACY.COSH", "LEGACY.TANH",
     "LEGACY.ASINH", "LEGACY.ACOSH", "LEGACY.ATANH", "LEGACY.DEGREES", "LEGACY.RADIANS", "LEGACY.EVEN", "LEGACY.ODD",
     "LEGACY.SEC", "LEGACY.CSC", "LEGACY.COT", "LEGACY.SECH", "LEGACY.CSCH", "LEGACY.COTH", "LEGACY.ACOT", "LEGACY.ACOTH", "LEGACY.ARABIC", "LEGACY.ROMAN",
+    "LEGACY.ISODD", "LEGACY.ISEVEN", "LEGACY.DELTA",
   ]);
   // RT36-04 + RT37-15 + RT42-14 + v5.4.0: Full multi-arg elementwise broadcast inside ARRAYFORMULA!
   const ELEMENTWISE_MULTIARG_FNS = new Set([
@@ -1095,6 +1096,9 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     "ATAN2", "LEGACY.ATAN2",
     "CEILING", "LEGACY.CEILING", "FLOOR", "LEGACY.FLOOR",
     "ROMAN", "LEGACY.ROMAN",
+    "BITAND", "LEGACY.BITAND", "BITOR", "LEGACY.BITOR", "BITXOR", "LEGACY.BITXOR",
+    "BITLSHIFT", "LEGACY.BITLSHIFT", "BITRSHIFT", "LEGACY.BITRSHIFT",
+    "BASE", "LEGACY.BASE", "DECIMAL", "LEGACY.DECIMAL", "LEGACY.DELTA",
   ]);
   if (
     ctx._arrayContext &&
@@ -6854,21 +6858,25 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     }
     case "ISODD":
     case "ISODD_ADD":
+    case "LEGACY.ISODD":
     case "ISEVEN":
-    case "ISEVEN_ADD": {
+    case "ISEVEN_ADD":
+    case "LEGACY.ISEVEN": {
       if (args.length !== 1) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (fn.startsWith("LEGACY.") && args[0]!.kind === "empty_arg") return { status: "ERROR", errorCode: "#VALUE!" };
       const r = evaluateAst(args[0]!, ctx);
       if (r.status !== "OK") return r;
       if (typeof r.value === "boolean") return { status: "ERROR", errorCode: "#VALUE!" };
+      if (fn.startsWith("LEGACY.") && typeof r.value === "string") return { status: "ERROR", errorCode: "#VALUE!" };
       const n = toArithNum(r.value);
       if (Number.isNaN(n)) return { status: "ERROR", errorCode: "#VALUE!" };
       if (!Number.isFinite(n)) return { status: "ERROR", errorCode: "#NUM!" };
       // RT15-15: Every IEEE-754 float with |n| >= 2^53 is an exact even integer (ISODD(2^53) === FALSE)!
       const isOdd = Math.abs(n) >= 9007199254740992 ? false : Math.abs(Math.trunc(n)) % 2 === 1;
-      // RT35-05: LibreOffice Calc Analysis Add-In `ISODD_ADD`/`ISEVEN_ADD` return numeric 1/0 (TYPE=1), while ODF `ISODD`/`ISEVEN` return boolean (TYPE=4)!
+      // RT35-05: LibreOffice Calc Analysis Add-In `ISODD_ADD`/`ISEVEN_ADD` return numeric 1/0 (TYPE=1), while ODF `ISODD`/`ISEVEN`/`LEGACY.*` return boolean (TYPE=4)!
       if (fn === "ISODD_ADD") return { status: "OK", value: isOdd ? 1 : 0 };
       if (fn === "ISEVEN_ADD") return { status: "OK", value: !isOdd ? 1 : 0 };
-      return { status: "OK", value: fn === "ISODD" ? isOdd : !isOdd };
+      return { status: "OK", value: fn === "ISODD" || fn === "LEGACY.ISODD" ? isOdd : !isOdd };
     }
     // ── v2.6.0: 25 NEW INSTITUTIONAL EXCEL FUNCTIONS (206 -> 231 Functions!) ──
     case "GAMMA":
@@ -7013,13 +7021,22 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       return Number.isFinite(out) ? { status: "OK", value: out } : { status: "ERROR", errorCode: "#NUM!" };
     }
     case "BITAND":
+    case "LEGACY.BITAND":
     case "BITOR":
-    case "BITXOR": {
+    case "LEGACY.BITOR":
+    case "BITXOR":
+    case "LEGACY.BITXOR": {
       if (args.length !== 2) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (fn.startsWith("LEGACY.") && (args[0]!.kind === "empty_arg" || args[1]!.kind === "empty_arg")) {
+        return { status: "ERROR", errorCode: "#VALUE!" };
+      }
       const r0 = evaluateAst(args[0]!, ctx);
       if (r0.status !== "OK") return r0;
       const r1 = evaluateAst(args[1]!, ctx);
       if (r1.status !== "OK") return r1;
+      if (fn.startsWith("LEGACY.") && (typeof r0.value === "boolean" || typeof r1.value === "boolean")) {
+        return { status: "ERROR", errorCode: "#VALUE!" };
+      }
       const n0 = toArithNum(r0.value);
       const n1 = toArithNum(r1.value);
       if (Number.isNaN(n0) || Number.isNaN(n1)) return { status: "ERROR", errorCode: "#VALUE!" };
@@ -7039,7 +7056,8 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       }
       const b0 = BigInt(n0);
       const b1 = BigInt(n1);
-      const res = fn === "BITAND" ? b0 & b1 : fn === "BITOR" ? b0 | b1 : b0 ^ b1;
+      const baseFn = fn.startsWith("LEGACY.") ? fn.slice(7) : fn;
+      const res = baseFn === "BITAND" ? b0 & b1 : baseFn === "BITOR" ? b0 | b1 : b0 ^ b1;
       return { status: "OK", value: Number(res) };
     }
     case "BETA.DIST":
@@ -7788,12 +7806,20 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       return { status: "OK", value: x >= 0 ? erfcCody(x) : 2 - erfcCody(-x) };
     }
     case "BITLSHIFT":
-    case "BITRSHIFT": {
+    case "LEGACY.BITLSHIFT":
+    case "BITRSHIFT":
+    case "LEGACY.BITRSHIFT": {
       if (args.length !== 2) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (fn.startsWith("LEGACY.") && (args[0]!.kind === "empty_arg" || args[1]!.kind === "empty_arg")) {
+        return { status: "ERROR", errorCode: "#VALUE!" };
+      }
       const r0 = evaluateAst(args[0]!, ctx);
       if (r0.status !== "OK") return r0;
       const r1 = evaluateAst(args[1]!, ctx);
       if (r1.status !== "OK") return r1;
+      if (fn.startsWith("LEGACY.") && (typeof r0.value === "boolean" || typeof r1.value === "boolean")) {
+        return { status: "ERROR", errorCode: "#VALUE!" };
+      }
       const n = toArithNum(r0.value);
       const sh = toArithNum(r1.value);
       if (Number.isNaN(n) || Number.isNaN(sh)) return { status: "ERROR", errorCode: "#VALUE!" };
@@ -7809,7 +7835,8 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       ) {
         return { status: "ERROR", errorCode: "#NUM!" };
       }
-      const effLeft = fn === "BITLSHIFT" ? sh : -sh;
+      const baseFn = fn.startsWith("LEGACY.") ? fn.slice(7) : fn;
+      const effLeft = baseFn === "BITLSHIFT" ? sh : -sh;
       if (effLeft >= 0) {
         const res = BigInt(n) << BigInt(effLeft);
         if (res > BigInt(MAX_BIT48)) return { status: "ERROR", errorCode: "#NUM!" };
@@ -7818,13 +7845,17 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       return { status: "OK", value: Number(BigInt(n) >> BigInt(-effLeft)) };
     }
     case "BASE":
-    case "BASE_ADD": {
+    case "BASE_ADD":
+    case "LEGACY.BASE": {
       if (args.length < 2 || args.length > 3) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (fn === "LEGACY.BASE" && (args[0]!.kind === "empty_arg" || args[1]!.kind === "empty_arg" || (args[2] && args[2].kind === "empty_arg"))) {
+        return { status: "ERROR", errorCode: "#VALUE!" };
+      }
       const r0 = evaluateAst(args[0]!, ctx);
       if (r0.status !== "OK") return r0;
       const r1 = evaluateAst(args[1]!, ctx);
       if (r1.status !== "OK") return r1;
-      if (fn === "BASE_ADD" && (typeof r0.value === "boolean" || typeof r1.value === "boolean")) {
+      if ((fn === "BASE_ADD" || fn === "LEGACY.BASE") && (typeof r0.value === "boolean" || typeof r1.value === "boolean")) {
         return { status: "ERROR", errorCode: "#VALUE!" };
       }
       const rawN = toArithNum(r0.value);
@@ -7834,7 +7865,9 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
           ? (() => {
               const r2 = evaluateAst(args[2]!, ctx);
               if (r2.status !== "OK") return r2;
-              if (fn === "BASE_ADD" && typeof r2.value === "boolean") return { status: "ERROR" as const, errorCode: "#VALUE!" };
+              if ((fn === "BASE_ADD" || fn === "LEGACY.BASE") && typeof r2.value === "boolean") {
+                return { status: "ERROR" as const, errorCode: "#VALUE!" };
+              }
               return toArithNum(r2.value);
             })()
           : 0;
@@ -7845,8 +7878,11 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       const n = Math.trunc(rawN);
       const radix = Math.trunc(rawRadix);
       const minLen = Math.trunc(rawMinLen);
+      // RT60-14: Check rawN < 0 and rawMinLen < 0 BEFORE Math.trunc so -0.5 never truncates to -0!
       if (
         !Number.isFinite(rawN) ||
+        rawN < 0 ||
+        rawMinLen < 0 ||
         n < 0 ||
         n >= 9007199254740992 ||
         radix < 2 ||
@@ -7860,13 +7896,17 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       return { status: "OK", value: minLen > out.length ? out.padStart(minLen, "0") : out };
     }
     case "DECIMAL":
-    case "DECIMAL_ADD": {
+    case "DECIMAL_ADD":
+    case "LEGACY.DECIMAL": {
       if (args.length !== 2) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (fn === "LEGACY.DECIMAL" && (args[0]!.kind === "empty_arg" || args[1]!.kind === "empty_arg")) {
+        return { status: "ERROR", errorCode: "#VALUE!" };
+      }
       const r0 = evaluateAst(args[0]!, ctx);
       if (r0.status !== "OK") return r0;
       const r1 = evaluateAst(args[1]!, ctx);
       if (r1.status !== "OK") return r1;
-      if (fn === "DECIMAL_ADD" && (typeof r0.value === "boolean" || typeof r1.value === "boolean")) {
+      if ((fn === "DECIMAL_ADD" || fn === "LEGACY.DECIMAL") && (typeof r0.value === "boolean" || typeof r1.value === "boolean")) {
         return { status: "ERROR", errorCode: "#VALUE!" };
       }
       const rawRadix = toArithNum(r1.value);
@@ -7874,7 +7914,7 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       const radix = Math.trunc(rawRadix);
       if (!Number.isFinite(rawRadix) || radix < 2 || radix > 36) return { status: "ERROR", errorCode: "#NUM!" };
       const rawText = toExcelText(r0.value);
-      // RT49-10: Check raw string length <= 255 BEFORE trimming, and enforce Excel < 2^53 precision ceiling on DECIMAL_ADD!
+      // RT49-10: Check raw string length <= 255 BEFORE trimming, and enforce Excel < 2^53 precision ceiling on DECIMAL_ADD & LEGACY.DECIMAL!
       if (rawText.length > 255) return { status: "ERROR", errorCode: "#VALUE!" };
       const s = rawText.trim().toUpperCase();
       if (s.length === 0) return { status: "OK", value: 0 };
@@ -7885,7 +7925,9 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
         const d = alphabet.indexOf(s[i]!);
         if (d < 0) return { status: "ERROR", errorCode: "#NUM!" };
         acc = acc * rBig + BigInt(d);
-        if (fn === "DECIMAL_ADD" && acc >= 9007199254740992n) return { status: "ERROR", errorCode: "#NUM!" };
+        if ((fn === "DECIMAL_ADD" || fn === "LEGACY.DECIMAL") && acc >= 9007199254740992n) {
+          return { status: "ERROR", errorCode: "#NUM!" };
+        }
       }
       const asNum = Number(acc);
       return Number.isFinite(asNum) ? { status: "OK", value: asNum } : { status: "ERROR", errorCode: "#NUM!" };
@@ -8646,9 +8688,13 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     }
     case "DELTA":
     case "DELTA_ADD":
+    case "LEGACY.DELTA":
     case "GESTEP":
     case "GESTEP_ADD": {
       if (args.length < 1 || args.length > 2) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (fn === "LEGACY.DELTA" && (args[0]!.kind === "empty_arg" || (args[1] && args[1].kind === "empty_arg"))) {
+        return { status: "ERROR", errorCode: "#VALUE!" };
+      }
       const r0 = evaluateAst(args[0]!, ctx);
       if (r0.status !== "OK") return r0;
       // RT19-17: Excel Analysis ToolPak `DELTA` & `GESTEP` reject text strings AND booleans (`#VALUE!`)!
@@ -8665,7 +8711,10 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
         }
         n2 = r1.value === null || r1.value === undefined ? 0 : r1.value;
       }
-      return { status: "OK", value: fn === "DELTA" || fn === "DELTA_ADD" ? (n1 === n2 ? 1 : 0) : (n1 >= n2 ? 1 : 0) };
+      return {
+        status: "OK",
+        value: fn === "DELTA" || fn === "DELTA_ADD" || fn === "LEGACY.DELTA" ? (n1 === n2 ? 1 : 0) : n1 >= n2 ? 1 : 0,
+      };
     }
     case "COMPLEX":
     case "COMPLEX_ADD": {

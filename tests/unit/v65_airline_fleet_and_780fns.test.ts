@@ -18,7 +18,7 @@ import { runCli } from "../../packages/cli/src/index.ts";
 
 describe("Crossfoot v6.5.0 — 43-Pillar IC Deal-Room, DOT Form 41 / IATA Aviation & Fleet Economics Engine #43 & 780 Canonical Functions (+10 New)", () => {
   test("CROSSFOOT_VERSION is 6.5.0 and 43-Pillar Deal-Room weights sum to 100% EXACT", async () => {
-    expect(CROSSFOOT_VERSION).toMatch(/^6\.\d+\.\d+$/);
+    expect(CROSSFOOT_VERSION).toMatch(/^[67]\.\d+\.\d+$/);
     const bytes = buildCleanXlsxBytes([
       {
         name: "Delta_Form41",
@@ -200,7 +200,7 @@ describe("Crossfoot v6.5.0 — 43-Pillar IC Deal-Room, DOT Form 41 / IATA Aviati
     expect(html).toContain('id="open-airline-btn"');
     expect(html).toContain('id="airline-panel"');
     expect(html).toMatch(/\b4[3-9]\s+Pillars\b/);
-    expect(html).toMatch(/Crossfoot v6\.\d+\.\d+/);
+    expect(html).toMatch(/Crossfoot v[67]\.\d+\.\d+/);
     expect(html).not.toMatch(/\sstyle\s*=/i);
     expect(mainTs).not.toContain(".innerHTML");
     expect(mainTs).toContain("wireAirlinePanelEvents");

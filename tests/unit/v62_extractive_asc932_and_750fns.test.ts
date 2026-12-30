@@ -18,7 +18,7 @@ import { runCli } from "../../packages/cli/src/index.ts";
 
 describe("Crossfoot v6.2.0 — DOUBLE MILESTONE: 40-Pillar IC Deal-Room, ASC 932 / SEC 4-10 Oil, Gas & Mining Engine & 750 Canonical Functions (+10 New)", () => {
   test("CROSSFOOT_VERSION is 6.2.0 and 40-Pillar Deal-Room weights sum to 100% EXACT", async () => {
-    expect(CROSSFOOT_VERSION).toMatch(/^6\.\d+\.\d+$/);
+    expect(CROSSFOOT_VERSION).toMatch(/^[67]\.\d+\.\d+$/);
     const bytes = buildCleanXlsxBytes([
       {
         name: "ASC932_Reserves",
@@ -229,7 +229,7 @@ describe("Crossfoot v6.2.0 — DOUBLE MILESTONE: 40-Pillar IC Deal-Room, ASC 932
     expect(html).toContain('id="extractive-export-xlsx-btn"');
     expect(html).toContain('id="extractive-copy-md-btn"');
     expect(html).toMatch(/[4-9]\d Pillars/);
-    expect(html).toMatch(/Crossfoot v6\.\d+\.\d+/);
+    expect(html).toMatch(/Crossfoot v[67]\.\d+\.\d+/);
     expect(html).not.toMatch(/\sstyle\s*=/i);
     expect(mainTs).not.toContain(".innerHTML");
   });

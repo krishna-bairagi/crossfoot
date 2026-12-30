@@ -18,7 +18,7 @@ import { runCli } from "../../packages/cli/src/index.ts";
 
 describe("Crossfoot v6.0.0 — ASC 944 / IFRS 17 Insurance Reserves, Combined Ratio, DAC & CSM Engine, 38-Pillar Deal-Room & 730 Canonical Functions (+10 New)", () => {
   test("CROSSFOOT_VERSION is 6.x and 38-Pillar Deal-Room weights sum to 100% EXACT", async () => {
-    expect(CROSSFOOT_VERSION).toMatch(/^6\.\d+\.\d+$/);
+    expect(CROSSFOOT_VERSION).toMatch(/^[67]\.\d+\.\d+$/);
     const bytes = buildCleanXlsxBytes([
       {
         name: "Insurance",

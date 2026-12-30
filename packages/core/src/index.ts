@@ -56,4 +56,5 @@ export * from "./telecomSubAudit.ts";
 export * from "./retailHospitalityAudit.ts";
 export * from "./utilityRateBaseAudit.ts";
 export * from "./pharmaPipelineAudit.ts";
+export * from "./semiconductorAiInfraAudit.ts";
 export * from "./dealRoom.ts";

@@ -16,6 +16,7 @@ import {
   CROSSFOOT_VERSION,
   formatMicroMoney,
   formatPharmaMoney,
+  formatSemiMoney,
   type BinderAuditReport,
   type CovenantComplianceReport,
   type CrossfootReport,
@@ -58,6 +59,7 @@ import {
   type RetailAuditReport,
   type UtilityAuditReport,
   type PharmaAuditReport,
+  type SemiAuditReport,
   type SaasCohortAuditReport,
   type EngagementMetadata,
   type ForensicAuditReport,
@@ -6941,5 +6943,170 @@ export function exportPharmaPipelineAuditXlsx(
   return buildCleanXlsxBytes([
     { name: "_Crossfoot_Pharma_Audit", rows: auditRows },
     { name: "_Crossfoot_Pharma_Sched", rows: schedRows },
+  ]);
+}
+
+/**
+ * v7.0.0: Export Semiconductor, Foundry & AI Data Center Infrastructure Audit Workbook!
+ * Two-tab binary .xlsx with live `=COUNTIF` audit summary + 37-column institutional schedule.
+ */
+export function exportSemiconductorAiInfraAuditXlsx(
+  report: SemiAuditReport,
+  engagement?: EngagementMetadata,
+): Uint8Array {
+  const clip = (s: string) => s.replace(/[\x00-\x08\x0b-\x0c\x0e-\x1f\x7f-\x9f]/g, " ").slice(0, 32000);
+  const fmtVal = (v: number | string, u: SemiAuditReport["checks"][number]["unit"], ccy: string): string => {
+    if (typeof v === "string") return v;
+    if (u === "PERCENT") return `${(v * 100).toFixed(2)}%`;
+    if (u === "RATIO") return `${v.toFixed(2)}x`;
+    if (u === "DAYS") return `${v.toFixed(1)}d`;
+    if (u === "YEARS") return `${v.toFixed(2)} yrs`;
+    if (u === "QUARTERS") return `${v.toFixed(2)} qtrs`;
+    if (u === "KW_RACK") return `${v.toFixed(1)} kW/Rack`;
+    if (u === "MW") return `${v.toFixed(2)} MW`;
+    if (u === "PRICE_MW") return `${formatSemiMoney(v, ccy)}/MW-yr`;
+    if (u === "PRICE_KW_MO") return `${formatSemiMoney(v, ccy)}/kW-mo`;
+    if (u === "CURRENCY") return formatSemiMoney(v, ccy);
+    return String(v);
+  };
+
+  const checkRows: SimpleSheetInput["rows"] = report.checks.map((c) => [
+    c.id,
+    c.accountKey,
+    c.period ?? "—",
+    clip(c.label),
+    clip(fmtVal(c.expected, c.unit, c.currency)),
+    clip(fmtVal(c.actual, c.unit, c.currency)),
+    c.status,
+    clip(c.refs.map((r) => `${r.sheet}!${r.address}`).join(", ") || "—"),
+    clip(c.detail),
+  ]);
+
+  const metaRows: SimpleSheetInput["rows"] = [
+    ["Crossfoot Semiconductor, Foundry & AI Data Center Infrastructure Audit Report", `v${CROSSFOOT_VERSION}`],
+    ["Company / Facility", clip(engagement?.clientName ?? report.sourceName)],
+    ...(engagement?.engagementPeriod ? [["Engagement Period", clip(engagement.engagementPeriod)]] : []),
+    ...(engagement?.preparedBy ? [["Prepared By", clip(engagement.preparedBy)]] : []),
+    ...(engagement?.reviewer ? [["Reviewer", clip(engagement.reviewer)]] : []),
+    ["Standard", report.metrics.standardLabel],
+    ["Overall Status", report.overallStatus],
+    ["Currency", report.currency],
+  ];
+  const firstCheckRow = metaRows.length + 6;
+  const lastCheckRow = Math.max(firstCheckRow, firstCheckRow + checkRows.length - 1);
+
+  const auditRows: SimpleSheetInput["rows"] = [
+    ...metaRows,
+    ["Pass Checks", { formula: `=COUNTIF(G${firstCheckRow}:G${lastCheckRow},"PASS")`, value: report.passCount }],
+    ["Warning Checks", { formula: `=COUNTIF(G${firstCheckRow}:G${lastCheckRow},"WARNING")`, value: report.warningCount }],
+    ["Fail Checks", { formula: `=COUNTIF(G${firstCheckRow}:G${lastCheckRow},"FAIL")`, value: report.failCount }],
+    [],
+    ["ID", "AccountKey", "Period", "Check", "Expected", "Actual", "Status", "Cells", "Detail"],
+    ...checkRows,
+    ...(report.warnings.length > 0 ? [[], ["Warnings"], ...report.warnings.map((w) => [clip(w)])] : []),
+  ];
+
+  const numCell = (v?: number, rowCcy = report.currency) => {
+    if (v === undefined) return null;
+    const c = rowCcy.toUpperCase();
+    if (c === "USD") return Math.abs(v - Math.round(v)) < 1e-6 ? { value: v, styleIdx: 1 } : { value: v, styleIdx: 7 };
+    if ((c === "JPY" || c === "KRW" || c === "TWD") && Math.abs(v - Math.round(v)) < 1e-6) return { value: v, styleIdx: 8 };
+    return { value: v, styleIdx: 5 };
+  };
+  const decCell = (v?: number) => (v !== undefined ? { value: v, styleIdx: 5 } : null);
+  const intCell = (v?: number) =>
+    v !== undefined ? { value: v, styleIdx: Math.abs(v - Math.round(v)) < 1e-6 ? 8 : 5 } : null;
+  const pctCell = (v?: number) => (v !== undefined ? { value: v, styleIdx: 4 } : null);
+
+  const schedRows: SimpleSheetInput["rows"] = [
+    [
+      "Semiconductor, Foundry & AI Data Center Infrastructure Schedule",
+      clip(engagement?.clientName ?? report.sourceName),
+      report.currency,
+    ],
+    [],
+    [
+      "Sheet",
+      "Period",
+      "Currency",
+      "Wafer Shipments",
+      "Wafer Capacity",
+      "Fab Util %",
+      "Wafer ASP",
+      "Wafer Revenue",
+      "Gross Dies",
+      "Good Dies",
+      "Wafer Yield %",
+      "Net Bookings",
+      "Billings",
+      "Book-to-Bill",
+      "Order Backlog",
+      "Backlog Cov (Yrs)",
+      "Total Revenue",
+      "COGS",
+      "Gross Margin %",
+      "Gross CapEx",
+      "CHIPS Grants",
+      "Net CapEx",
+      "CapEx Intensity %",
+      "Inventory",
+      "DIO (Days)",
+      "Facility Power MW",
+      "Critical IT MW",
+      "Leased Power MW",
+      "PUE",
+      "Deployed Racks",
+      "Rack Density kW",
+      "DC Revenue",
+      "Rev / MW-yr",
+      "Rev / kW-mo",
+      "GPUs",
+      "Power / GPU kW",
+      "GPU IT Load MW",
+    ],
+    ...report.schedule.map((s) => [
+      clip(s.sheet),
+      clip(s.period),
+      s.currency,
+      intCell(s.waferShipments),
+      intCell(s.waferCapacity),
+      pctCell(s.fabUtilizationPct),
+      numCell(s.waferAsp, s.currency),
+      numCell(s.waferRevenue, s.currency),
+      intCell(s.grossDies),
+      intCell(s.goodDies),
+      pctCell(s.waferYieldPct),
+      numCell(s.netBookings, s.currency),
+      numCell(s.billings, s.currency),
+      decCell(s.bookToBill),
+      numCell(s.orderBacklog, s.currency),
+      decCell(s.backlogCoverageYears),
+      numCell(s.totalRevenue, s.currency),
+      numCell(s.cogs, s.currency),
+      pctCell(s.grossMarginPct),
+      numCell(s.grossCapex, s.currency),
+      numCell(s.chipsGrants, s.currency),
+      numCell(s.netCapex, s.currency),
+      pctCell(s.capexIntensityPct),
+      numCell(s.inventory, s.currency),
+      decCell(s.dioDays),
+      decCell(s.totalFacilityPowerMw),
+      decCell(s.criticalItLoadMw),
+      decCell(s.leasedPowerMw),
+      decCell(s.pue),
+      intCell(s.deployedRacks),
+      decCell(s.rackDensityKw),
+      numCell(s.dcRevenue, s.currency),
+      numCell(s.revPerMwYr, s.currency),
+      numCell(s.revPerKwMo, s.currency),
+      intCell(s.gpuCount),
+      decCell(s.powerPerGpuKw),
+      decCell(s.gpuItLoadMw),
+    ]),
+  ];
+
+  return buildCleanXlsxBytes([
+    { name: "_Crossfoot_Semi_Audit", rows: auditRows },
+    { name: "_Crossfoot_Semi_Sched", rows: schedRows },
   ]);
 }

@@ -67,6 +67,8 @@ import {
   buildUtilityRateBaseAuditMemoMarkdown,
   buildPharmaPipelineAuditMemoMarkdown,
   formatPharmaMoney,
+  buildSemiconductorAiInfraAuditMemoMarkdown,
+  formatSemiMoney,
   buildSaasAuditMemoMarkdown,
   buildSignOffLedgerCsv,
   buildValuationMemoMarkdown,
@@ -134,6 +136,7 @@ import {
   runRetailHospitalityAudit,
   runUtilityRateBaseAudit,
   runPharmaPipelineAudit,
+  runSemiconductorAiInfraAudit,
   runSaasCohortAudit,
   runThreeStatementModelAudit,
   runValuationAudit,
@@ -193,6 +196,7 @@ import {
   type RetailAuditReport,
   type UtilityAuditReport,
   type PharmaAuditReport,
+  type SemiAuditReport,
   type ReviewerSignOff,
   type RoundingMode,
   type SaasCohortAuditReport,
@@ -254,6 +258,7 @@ import {
   exportRetailHospitalityAuditXlsx,
   exportUtilityRateBaseAuditXlsx,
   exportPharmaPipelineAuditXlsx,
+  exportSemiconductorAiInfraAuditXlsx,
   exportSaasCohortAuditXlsx,
   exportSensitivityXlsx,
   exportSurgicalAuditedXlsx,
@@ -404,6 +409,7 @@ interface StudioState {
   retailReport: RetailAuditReport | null;
   utilityReport: UtilityAuditReport | null;
   pharmaReport: PharmaAuditReport | null;
+  semiReport: SemiAuditReport | null;
   dealRoomReport: DealRoomDiligenceReport | null;
   activeExcelRiskKind: string | null;
   excelRiskCursor: number;
@@ -497,6 +503,7 @@ const state: StudioState = {
   retailReport: null,
   utilityReport: null,
   pharmaReport: null,
+  semiReport: null,
   dealRoomReport: null,
   activeExcelRiskKind: null,
   excelRiskCursor: 0,
@@ -1818,6 +1825,12 @@ function recomputeReportAndRender(): void {
     recomputeAndRenderPharmaPanel();
   } else {
     state.pharmaReport = null;
+  }
+  const semiPanel = document.getElementById("semi-panel");
+  if (semiPanel && !semiPanel.classList.contains("hidden")) {
+    recomputeAndRenderSemiPanel();
+  } else {
+    state.semiReport = null;
   }
   const drPanel = document.getElementById("dealroom-panel");
   if (drPanel && !drPanel.classList.contains("hidden")) {
@@ -4593,6 +4606,7 @@ function wireEvents(): void {
   wireRetailPanelEvents();
   wireUtilityPanelEvents();
   wirePharmaPanelEvents();
+  wireSemiPanelEvents();
   wireDealRoomPanelEvents();
   wireManualSnipDrag();
 }
@@ -4648,6 +4662,7 @@ function resetSensitivityAndRiskUi(): void {
   state.retailReport = null;
   state.utilityReport = null;
   state.pharmaReport = null;
+  state.semiReport = null;
   state.dealRoomReport = null;
   lastSensWorkbookFileName = "";
   const sensPanel = document.getElementById("sensitivity-panel");
@@ -5006,6 +5021,25 @@ function resetSensitivityAndRiskUi(): void {
   if (pharmaGrid) clearChildren(pharmaGrid);
   const pharmaTbody = document.getElementById("pharma-checks-tbody");
   if (pharmaTbody) clearChildren(pharmaTbody);
+  document.getElementById("semi-panel")?.classList.add("hidden");
+  document.getElementById("open-semi-btn")?.setAttribute("aria-expanded", "false");
+  const semiSummary = document.getElementById("semi-summary");
+  if (semiSummary) semiSummary.textContent = "";
+  const semiExpBtn = document.getElementById("semi-export-xlsx-btn") as HTMLButtonElement | null;
+  if (semiExpBtn) semiExpBtn.disabled = true;
+  const semiCopyBtn = document.getElementById("semi-copy-md-btn") as HTMLButtonElement | null;
+  if (semiCopyTimer) {
+    clearTimeout(semiCopyTimer);
+    semiCopyTimer = null;
+  }
+  if (semiCopyBtn) {
+    semiCopyBtn.disabled = true;
+    semiCopyBtn.textContent = "Copy Semi Memo";
+  }
+  const semiGrid = document.getElementById("semi-summary-grid");
+  if (semiGrid) clearChildren(semiGrid);
+  const semiTbody = document.getElementById("semi-checks-tbody");
+  if (semiTbody) clearChildren(semiTbody);
   document.getElementById("dealroom-panel")?.classList.add("hidden");
   document.getElementById("open-dealroom-btn")?.setAttribute("aria-expanded", "false");
   clearSensitivityOutputsDom();
@@ -16102,6 +16136,260 @@ function wirePharmaPanelEvents(): void {
       }, 2000);
     } catch {
       showErrorBanner("Clipboard write blocked by browser — download Pharma .xlsx instead.");
+    }
+  });
+}
+
+// ── v7.0.0: Interactive Semiconductor, Foundry & AI Data Center Infrastructure Drawer ──
+function recomputeAndRenderSemiPanel(): void {
+  if (!state.pdfModel && !state.xlsxModel) {
+    state.semiReport = null;
+    const grid = document.getElementById("semi-summary-grid");
+    const tbody = document.getElementById("semi-checks-tbody");
+    const sum = document.getElementById("semi-summary");
+    const expBtn = document.getElementById("semi-export-xlsx-btn") as HTMLButtonElement | null;
+    const copyBtn = document.getElementById("semi-copy-md-btn") as HTMLButtonElement | null;
+    if (grid) clearChildren(grid);
+    if (tbody) clearChildren(tbody);
+    if (expBtn) expBtn.disabled = true;
+    if (copyBtn) copyBtn.disabled = true;
+    if (sum) sum.textContent = "Upload a Semiconductor, Foundry or AI Data Center Infrastructure workbook to run audit.";
+    return;
+  }
+  const matDollars = Number(state.materialityMicro) / Number(DECIMAL_SCALE);
+  const report = runSemiconductorAiInfraAudit(
+    { pdfModel: state.pdfModel ?? undefined, xlsxModel: state.xlsxModel ?? undefined },
+    { materiality: matDollars > 0 ? matDollars : undefined },
+  );
+  state.semiReport = report;
+  renderSemiPanel(report);
+}
+
+function renderSemiPanel(report: SemiAuditReport): void {
+  const summaryEl = document.getElementById("semi-summary");
+  const gridEl = document.getElementById("semi-summary-grid");
+  const tbody = document.getElementById("semi-checks-tbody");
+  const expBtn = document.getElementById("semi-export-xlsx-btn") as HTMLButtonElement | null;
+  const copyBtn = document.getElementById("semi-copy-md-btn") as HTMLButtonElement | null;
+  const isEmpty = report.overallStatus === "INCOMPLETE";
+  if (expBtn) expBtn.disabled = isEmpty;
+  if (copyBtn) copyBtn.disabled = isEmpty;
+
+  if (summaryEl) {
+    summaryEl.textContent = `${report.currency} · ${report.overallStatus} · ${report.metrics.standardLabel} · ${report.passCount} Pass · ${report.warningCount} Warn · ${report.failCount} Fail`;
+  }
+
+  const fmtM = (v?: number, ccy?: string) => (v === undefined ? "—" : formatSemiMoney(v, ccy ?? report.currency));
+  const fmtVal = (v: number | string, u: SemiAuditReport["checks"][number]["unit"], ccy: string): string => {
+    if (typeof v === "string") return v;
+    if (u === "CURRENCY") return formatSemiMoney(v, ccy);
+    if (u === "PERCENT") return `${(v * 100).toFixed(2)}%`;
+    if (u === "RATIO") return `${v.toFixed(2)}x`;
+    if (u === "DAYS") return `${v.toFixed(1)}d`;
+    if (u === "YEARS") return `${v.toFixed(2)} yrs`;
+    if (u === "QUARTERS") return `${v.toFixed(2)} qtrs`;
+    if (u === "KW_RACK") return `${v.toFixed(1)} kW/Rack`;
+    if (u === "MW") return `${v.toFixed(2)} MW`;
+    if (u === "PRICE_MW") return `${formatSemiMoney(v, ccy)}/MW-yr`;
+    if (u === "PRICE_KW_MO") return `${formatSemiMoney(v, ccy)}/kW-mo`;
+    return String(v);
+  };
+
+  if (gridEl) {
+    clearChildren(gridEl);
+    const m = report.metrics;
+    const cards: Array<{ name: string; status: string; badge: string; lines: string[] }> = [];
+    const evalErrs = report.checks.filter((c) => c.accountKey.endsWith("_ERR"));
+    const evalErrKeys = new Set(evalErrs.map((c) => c.accountKey));
+    if (evalErrs.length > 0) {
+      cards.push({
+        name: "Formula / Domain Errors",
+        status: "BREACH",
+        badge: "BREAK",
+        lines: [`${evalErrs.length} cell(s) failed evaluation or domain checks — dependent proofs halted.`],
+      });
+    }
+
+    const fabErr = [
+      "WAFER_SHIPMENTS_ERR", "WAFER_CAPACITY_ERR", "FAB_UTILIZATION_ERR", "WAFER_ASP_ERR", "WAFER_REVENUE_ERR",
+      "GROSS_DIES_ERR", "GOOD_DIES_ERR", "WAFER_YIELD_ERR",
+    ].some((k) => evalErrKeys.has(k));
+    const fabChecks = report.checks.filter((c) =>
+      ["SEMI_WAFER_REV_PROOF", "SEMI_FAB_UTIL_PROOF", "SEMI_DIE_YIELD_PROOF", "SEMI_FAB_UTIL_WATCH", "SEMI_WAFER_YIELD_WATCH"].includes(c.accountKey),
+    );
+    if (fabChecks.length > 0 || fabErr || m.latestFabUtilizationPct !== undefined || m.latestWaferAsp !== undefined) {
+      const hasFail = fabErr || fabChecks.some((c) => c.status === "FAIL");
+      const hasWarn = !hasFail && fabChecks.some((c) => c.status === "WARNING");
+      cards.push({
+        name: "Foundry Wafer ASP, Yield & Fab Util",
+        status: hasFail ? "BREACH" : hasWarn ? "AMBIGUOUS_ROUNDING" : "PASS",
+        badge: hasFail ? "BREAK" : hasWarn ? "REVIEW" : "TIED",
+        lines: [
+          `Fab Util / Yield: ${m.latestFabUtilizationPct !== undefined ? `${(m.latestFabUtilizationPct * 100).toFixed(1)}%` : "—"} / ${m.latestWaferYieldPct !== undefined ? `${(m.latestWaferYieldPct * 100).toFixed(1)}%` : "—"}`,
+          `Wafer ASP: ${fmtM(m.latestWaferAsp, m.latestWaferAspCurrency)}`,
+        ],
+      });
+    }
+
+    const cycErr = [
+      "NET_BOOKINGS_ERR", "BILLINGS_ERR", "BOOK_TO_BILL_ERR", "ORDER_BACKLOG_ERR", "BACKLOG_COVERAGE_ERR",
+      "TOTAL_REVENUE_ERR", "COGS_ERR", "GROSS_MARGIN_ERR", "GROSS_CAPEX_ERR", "CHIPS_GRANTS_ERR",
+      "NET_CAPEX_ERR", "CAPEX_INTENSITY_ERR", "INVENTORY_ERR", "DIO_DAYS_ERR",
+    ].some((k) => evalErrKeys.has(k));
+    const cycChecks = report.checks.filter((c) =>
+      ["SEMI_BOOK_TO_BILL_PROOF", "SEMI_BACKLOG_COV_PROOF", "SEMI_GROSS_MARGIN_PROOF", "SEMI_NET_CAPEX_PROOF", "SEMI_CAPEX_INTENSITY_PROOF", "SEMI_DIO_PROOF", "SEMI_BOOK_TO_BILL_WATCH", "SEMI_DIO_WATCH"].includes(c.accountKey),
+    );
+    if (cycChecks.length > 0 || cycErr || m.latestBookToBill !== undefined || m.latestDioDays !== undefined) {
+      const hasFail = cycErr || cycChecks.some((c) => c.status === "FAIL");
+      const hasWarn = !hasFail && cycChecks.some((c) => c.status === "WARNING");
+      cards.push({
+        name: "Book-to-Bill, CHIPS CapEx & DIO",
+        status: hasFail ? "BREACH" : hasWarn ? "AMBIGUOUS_ROUNDING" : "PASS",
+        badge: hasFail ? "BREAK" : hasWarn ? "REVIEW" : "TIED",
+        lines: [
+          `Book-to-Bill / DIO: ${m.latestBookToBill !== undefined ? `${m.latestBookToBill.toFixed(2)}x` : "—"} / ${m.latestDioDays !== undefined ? `${m.latestDioDays.toFixed(1)}d` : "—"}`,
+          `GM / CapEx Int: ${m.latestGrossMarginPct !== undefined ? `${(m.latestGrossMarginPct * 100).toFixed(1)}%` : "—"} / ${m.latestCapexIntensityPct !== undefined ? `${(m.latestCapexIntensityPct * 100).toFixed(1)}%` : "—"}`,
+        ],
+      });
+    }
+
+    const dcErr = [
+      "TOTAL_FACILITY_POWER_MW_ERR", "CRITICAL_IT_LOAD_MW_ERR", "LEASED_POWER_MW_ERR", "PUE_ERR",
+      "DEPLOYED_RACKS_ERR", "RACK_DENSITY_KW_ERR", "DC_REVENUE_ERR", "REV_PER_MW_YR_ERR",
+      "REV_PER_KW_MO_ERR", "GPU_COUNT_ERR", "POWER_PER_GPU_KW_ERR", "GPU_IT_LOAD_MW_ERR",
+    ].some((k) => evalErrKeys.has(k));
+    const dcChecks = report.checks.filter((c) =>
+      ["AI_DC_PUE_PROOF", "AI_DC_RACK_DENSITY_PROOF", "AI_DC_REV_PER_MW_PROOF", "AI_DC_REV_PER_KW_MO_PROOF", "AI_GPU_CLUSTER_POWER_PROOF", "AI_DC_PUE_WATCH"].includes(c.accountKey),
+    );
+    if (dcChecks.length > 0 || dcErr || m.latestPue !== undefined || m.latestRackDensityKw !== undefined) {
+      const hasFail = dcErr || dcChecks.some((c) => c.status === "FAIL");
+      const hasWarn = !hasFail && dcChecks.some((c) => c.status === "WARNING");
+      cards.push({
+        name: "AI Data Center PUE, MW & GPU Cluster",
+        status: hasFail ? "BREACH" : hasWarn ? "AMBIGUOUS_ROUNDING" : "PASS",
+        badge: hasFail ? "BREAK" : hasWarn ? "REVIEW" : "TIED",
+        lines: [
+          `PUE / Critical IT: ${m.latestPue !== undefined ? m.latestPue.toFixed(2) : "—"} / ${m.latestCriticalItLoadMw !== undefined ? `${m.latestCriticalItLoadMw.toFixed(1)} MW` : "—"}`,
+          `Rack Density: ${m.latestRackDensityKw !== undefined ? `${m.latestRackDensityKw.toFixed(1)} kW/Rack` : "—"}`,
+        ],
+      });
+    }
+
+    if (cards.length === 0) {
+      const emptyCard = el("div", "covenant-card");
+      emptyCard.appendChild(el("div", "covenant-title", "No Semiconductor / AI Data Center Schedule Detected"));
+      emptyCard.appendChild(
+        el(
+          "div",
+          "covenant-detail",
+          "Upload a workbook with Wafer Shipments/ASP/Fab Utilization, Book-to-Bill, CHIPS CapEx, DIO, AI Data Center PUE, Rack Density, or GPU Cluster Power.",
+        ),
+      );
+      gridEl.appendChild(emptyCard);
+    } else {
+      for (const card of cards) {
+        const div = el("div", `covenant-card covenant-${card.status}`);
+        const head = el("div", "covenant-head");
+        head.appendChild(el("span", "covenant-title", card.name));
+        head.appendChild(el("span", `covenant-badge covenant-badge-${card.status}`, card.badge));
+        div.appendChild(head);
+        for (const ln of card.lines) div.appendChild(el("div", "covenant-detail mono-sm", ln));
+        gridEl.appendChild(div);
+      }
+    }
+  }
+
+  if (tbody) {
+    clearChildren(tbody);
+    for (const c of report.checks) {
+      const tr = document.createElement("tr");
+      tr.appendChild(el("td", "mono-sm", c.id));
+      const titleTd = document.createElement("td");
+      titleTd.appendChild(el("div", "finding-title", c.label));
+      titleTd.appendChild(el("div", "finding-sub", c.detail));
+      tr.appendChild(titleTd);
+      tr.appendChild(el("td", "mono-sm", fmtVal(c.expected, c.unit, c.currency)));
+      tr.appendChild(el("td", "mono-sm", fmtVal(c.actual, c.unit, c.currency)));
+      const refsTd = el("td", "mono-sm");
+      if (c.refs.length === 0) {
+        refsTd.textContent = "—";
+      } else {
+        for (const ref of c.refs) {
+          const btn = el("button", "cell-jump-btn mono-sm", `${ref.sheet}!${ref.address}`);
+          btn.type = "button";
+          btn.addEventListener("click", () => {
+            jumpToWorkbookCell(ref.sheet, ref.address);
+          });
+          refsTd.appendChild(btn);
+        }
+      }
+      tr.appendChild(refsTd);
+      const pillTd = document.createElement("td");
+      const sevCls =
+        c.status === "FAIL" ? "sev-pill sev-pill-RED" : c.status === "WARNING" ? "sev-pill sev-pill-AMBER" : "sev-pill sev-pill-GREEN";
+      pillTd.appendChild(el("span", sevCls, c.status));
+      tr.appendChild(pillTd);
+      tbody.appendChild(tr);
+    }
+  }
+}
+
+let semiCopyTimer: ReturnType<typeof setTimeout> | null = null;
+
+function wireSemiPanelEvents(): void {
+  const openBtn = document.getElementById("open-semi-btn");
+  const closeBtn = document.getElementById("close-semi-btn");
+  const panel = document.getElementById("semi-panel");
+  const exportXlsxBtn = document.getElementById("semi-export-xlsx-btn");
+  const copyMdBtn = document.getElementById("semi-copy-md-btn");
+
+  openBtn?.addEventListener("click", () => {
+    if (!panel || (!state.pdfModel && !state.xlsxModel)) return;
+    if (!panel.classList.contains("hidden")) {
+      panel.classList.add("hidden");
+      openBtn.setAttribute("aria-expanded", "false");
+      return;
+    }
+    panel.classList.remove("hidden");
+    openBtn.setAttribute("aria-expanded", "true");
+    recomputeAndRenderSemiPanel();
+    panel.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  });
+  closeBtn?.addEventListener("click", () => {
+    panel?.classList.add("hidden");
+    openBtn?.setAttribute("aria-expanded", "false");
+  });
+  exportXlsxBtn?.addEventListener("click", () => {
+    if (!state.semiReport) recomputeAndRenderSemiPanel();
+    if (!state.semiReport || state.semiReport.overallStatus === "INCOMPLETE") return;
+    try {
+      const bytes = exportSemiconductorAiInfraAuditXlsx(state.semiReport, state.engagement);
+      const base = state.semiReport.sourceName.replace(/[^A-Za-z0-9._-]+/g, "_").slice(0, 48);
+      triggerDownload(
+        bytes,
+        `Crossfoot_Semi_AI_Infra_${base}.xlsx`,
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      );
+    } catch (err) {
+      showErrorBanner(`Semi/AI .xlsx export failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  });
+  copyMdBtn?.addEventListener("click", async () => {
+    if (!state.semiReport) recomputeAndRenderSemiPanel();
+    if (!state.semiReport || state.semiReport.overallStatus === "INCOMPLETE") return;
+    const md = buildSemiconductorAiInfraAuditMemoMarkdown(state.semiReport, state.engagement)
+      .replace(/\r\n?/g, "\n")
+      .replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, "?");
+    try {
+      await navigator.clipboard.writeText(md);
+      copyMdBtn.textContent = "Copied Memo ✓";
+      if (semiCopyTimer) clearTimeout(semiCopyTimer);
+      semiCopyTimer = setTimeout(() => {
+        copyMdBtn.textContent = "Copy Semi Memo";
+        semiCopyTimer = null;
+      }, 2000);
+    } catch {
+      showErrorBanner("Clipboard write blocked by browser — download Semi/AI .xlsx instead.");
     }
   });
 }

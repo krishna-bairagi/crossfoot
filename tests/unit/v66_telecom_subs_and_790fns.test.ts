@@ -18,7 +18,7 @@ import { runCli } from "../../packages/cli/src/index.ts";
 
 describe("Crossfoot v6.6.0 — 44-Pillar IC Deal-Room, FCC / IFRS Telecom & Subscriber Economics Engine #44 & 790 Canonical Functions (+10 New)", () => {
   test("CROSSFOOT_VERSION is 6.6.0 and 44-Pillar Deal-Room weights sum to 100% EXACT", async () => {
-    expect(CROSSFOOT_VERSION).toMatch(/^6\.\d+\.\d+$/);
+    expect(CROSSFOOT_VERSION).toMatch(/^[67]\.\d+\.\d+$/);
     const bytes = buildCleanXlsxBytes([
       {
         name: "TMobile_Wireless",
@@ -201,7 +201,7 @@ describe("Crossfoot v6.6.0 — 44-Pillar IC Deal-Room, FCC / IFRS Telecom & Subs
     expect(html).toContain('id="open-telecom-btn"');
     expect(html).toContain('id="telecom-panel"');
     expect(html).toMatch(/\b4[4-9]\s+Pillars\b/);
-    expect(html).toMatch(/Crossfoot v6\.[6-9]\.\d+/);
+    expect(html).toMatch(/Crossfoot v(?:6\.[6-9]|7\.\d+)\.\d+/);
     expect(html).not.toMatch(/\sstyle\s*=/i);
     expect(mainTs).not.toContain(".innerHTML");
     expect(mainTs).toContain("wireTelecomPanelEvents");
