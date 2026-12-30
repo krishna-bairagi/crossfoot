@@ -331,7 +331,8 @@
         <button id="open-ofs-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="ofs-panel" title="Audit Institutional Oilfield Services, Offshore Drilling &amp; Energy Equipment (Dayrates, Rig Utilization, Revenue Efficiency, Frac Fleets, Subsea Backlog &amp; Book-to-Bill, FCF Conversion, ROCE &amp; Net Leverage)">Oilfield &amp; Drilling</button>
         <button id="open-storage-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="storage-panel" title="Audit Institutional Self-Storage, Cold-Storage &amp; Specialty Infrastructure REITs (RevPAF, RevPOF, Physical/Economic Occupancy, Street vs In-Place ECRI Spread, Cold-Storage Pallets, Same-Store NOI, Facility/NRSF Rollforwards, Core FFO, AFFO Payout, Implied NAV &amp; EBITDAre Leverage)">Storage &amp; Cold REITs</button>
         <button id="open-homeimp-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="homeimp-panel" title="Audit Institutional Home Improvement, Building Materials Retail &amp; Omnichannel Hardlines (Pro/DIY Mix, Comp Txn×Ticket, Online Penetration, Sales/SqFt, Store/SqFt Rollforwards, Gross Margin, SG&amp;A, Inventory Turns/DIO/CCC, FCF, ROIC &amp; Net Leverage)">Home Imp &amp; Hardlines</button>
-        <button id="open-dealroom-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="dealroom-panel" title="Run Unified 89-Pillar Institutional IC Deal-Room Diligence Suite &amp; Composite Score">IC Deal-Room Suite</button>
+        <button id="open-aeromro-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="aeromro-panel" title="Audit Institutional Aerospace Tier-1 Aftermarket, Jet Engines, Avionics &amp; MRO (Aftermarket/OE Mix, Engine Flying Hours × Rate, Shop Visits × Rev/Visit, Book-to-Bill, Backlog &amp; Fleet Rollforwards, LTSA Contract Asset, R&amp;D Intensity, Aftermarket Margin, FCF Conversion, ROIC &amp; Net Leverage)">Aerospace &amp; MRO</button>
+        <button id="open-dealroom-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="dealroom-panel" title="Run Unified 90-Pillar Institutional IC Deal-Room Diligence Suite &amp; Composite Score">IC Deal-Room Suite</button>
         <button id="open-model-diff-btn" class="mini-btn" type="button" title="Compare Excel Model v1 vs v2 cell-by-cell & formula-by-formula">Excel v1 vs v2 Diff</button>
         <button id="rollover-btn" class="mini-btn hidden" type="button">Compare Prior Q3 (Rollover)</button>
         <select id="saved-recipes-select" class="mini-select hidden" title="Apply saved local Client Mapping Recipe">
@@ -3174,11 +3175,42 @@
       </div>
     </section>
 
-    <!-- v3.0.0 / v11.1.0: Unified 89-Pillar Institutional IC Deal-Room Diligence Suite Drawer -->
+    <!-- v11.2.0 (HISTORIC 90-PILLAR DEAL-ROOM & 1,250 CANONICAL FUNCTIONS MILESTONE!): Interactive Aerospace Tier-1 Aftermarket, Jet Engines, Avionics & MRO Audit Drawer -->
+    <section id="aeromro-panel" class="panel aeromro-panel hidden" role="region" aria-label="Institutional Aerospace Tier-1 Aftermarket, Jet Engines, Avionics and MRO Audit">
+      <div class="panel-head">
+        <div class="pane-controls">
+          <h2>Aerospace MRO &amp; Jet Engines Audit</h2>
+          <span id="aeromro-summary" class="mono-sm" aria-live="polite"></span>
+        </div>
+        <div class="pane-controls">
+          <button id="aeromro-export-xlsx-btn" class="mini-btn" type="button">Aero MRO .xlsx</button>
+          <button id="aeromro-copy-md-btn" class="mini-btn" type="button">Copy Aero Memo</button>
+          <button id="close-aeromro-btn" class="mini-btn" type="button">Close</button>
+        </div>
+      </div>
+      <div id="aeromro-summary-grid" class="covenants-grid"></div>
+      <div class="table-wrap">
+        <table class="audit-table">
+          <thead>
+            <tr>
+              <th>ID</th>
+              <th>Aftermarket / EFH / Shop Visits / Backlog / LTSA / FCF Proof</th>
+              <th>Expected</th>
+              <th>Actual</th>
+              <th>Cells</th>
+              <th>Status</th>
+            </tr>
+          </thead>
+          <tbody id="aeromro-checks-tbody"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- v3.0.0 / v11.2.0: Unified 90-Pillar Institutional IC Deal-Room Diligence Suite Drawer -->
     <section id="dealroom-panel" class="panel dealroom-panel hidden">
       <div class="panel-head">
         <div class="pane-controls">
-          <h2>Institutional IC Deal-Room Diligence Suite (89 Pillars)</h2>
+          <h2>Institutional IC Deal-Room Diligence Suite (90 Pillars)</h2>
           <span id="dealroom-summary" class="mono-sm" aria-live="polite"></span>
         </div>
         <div class="pane-controls">
@@ -3449,7 +3481,7 @@
   </div>
 
   <footer class="footer">
-    <div><strong>Crossfoot v11.1.0</strong> &mdash; Automated mathematical tie-out (not a GAAP audit opinion or attestation). 100% client-side verification (<code>CSP connect-src 'none'</code>).</div>
+    <div><strong>Crossfoot v11.2.0</strong> &mdash; Automated mathematical tie-out (not a GAAP audit opinion or attestation). 100% client-side verification (<code>CSP connect-src 'none'</code>).</div>
   </footer>
 
   <script type="module" src="./main.js"></script>

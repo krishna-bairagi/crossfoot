@@ -1413,6 +1413,17 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
             ["SPLT_V111_HIMP", { formula: '=MID("HomeDepot-Pro",FIND("-","HomeDepot-Pro")+1,99)' }],
             ["FLAT_V111_HIMP", { formula: "=COUNT(Data!C3:D5)" }],
             ["WAVG_V111_HIMP", { formula: "=SUMPRODUCT(Data!C2:C4,Data!D2:D4)/SUM(Data!D2:D4)" }],
+            // v11.2.0 (HISTORIC 1,250 CANONICAL FNS!! 1,240 -> 1,250/1,250 STRICTLY UNIQUE LIVE CALC ROWS!!): +10 Non-Duplicate Calc-24.2-native rows backing v11.2.0 LEGACY.{ADD,MINUS,MULTIPLY,DIVIDE,GT,GTE,LT,LTE,EQ,NE}!
+            ["ADD_V112_AERO", { formula: "=32500+14250" }],
+            ["SUB_V112_AERO", { formula: "=46750-18900" }],
+            ["MUL_V112_AERO", { formula: "=420*135" }],
+            ["DIV_V112_AERO", { formula: "=63000/150" }],
+            ["GT_V112_AERO", { formula: "=46750>40000" }],
+            ["GTE_V112_AERO", { formula: "=1.25>=1.25" }],
+            ["LT_V112_AERO", { formula: "=18.5<22.0" }],
+            ["LTE_V112_AERO", { formula: "=2.45<=3.5" }],
+            ["EQ_V112_AERO", { formula: '="GE"="GE"' }],
+            ["NE_V112_AERO", { formula: '="TDG"<>"HEI"' }],
           ],
         },
       ]);
@@ -2801,6 +2812,17 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
         1239: "Pro", // MID("HomeDepot-Pro", FIND("-", "HomeDepot-Pro")+1, 99)
         1240: 6, // COUNT(Data!C3:D5)
         1241: 5900 / 6, // SUMPRODUCT([1200,850,950], [2,3,1]) / SUM([2,3,1]) = 5900/6
+        // v11.2.0 (HISTORIC 1,250 CANONICAL FNS!! 1,250/1,250 STRICTLY UNIQUE LIVE CALC ROWS!!)
+        1242: 46750, // 32500 + 14250
+        1243: 27850, // 46750 - 18900
+        1244: 56700, // 420 * 135
+        1245: 420, // 63000 / 150
+        1246: true, // 46750 > 40000
+        1247: true, // 1.25 >= 1.25
+        1248: true, // 18.5 < 22.0
+        1249: true, // 2.45 <= 3.5
+        1250: true, // "GE" = "GE"
+        1251: true, // "TDG" <> "HEI"
       };
 
       const parsedLocal = await parseXlsxBytes(rawBytes, "local.xlsx");

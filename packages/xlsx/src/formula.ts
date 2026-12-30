@@ -16028,20 +16028,45 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       }
       return { status: "OK", value: false };
     }
-    // --- v4.0.0 (RT30-17 hardened): +10 Canonical Functional Arithmetic & Comparison Operator Functions (510 -> 520!) ---
-    // ADD, MINUS, MULTIPLY, DIVIDE, GT, GTE, LT, LTE, EQ, NE (with LAMBDA rejection + 2D dynamic-array broadcasting!)
+    // --- v4.0.0 (RT30-17 hardened) + v11.2.0 (HISTORIC 1,250 CANONICAL FNS!!): +10 Canonical Functional Arithmetic & Comparison Operator Functions & LEGACY.* Twins ---
+    // ADD, MINUS, MULTIPLY, DIVIDE, GT, GTE, LT, LTE, EQ, NE + LEGACY.{ADD,MINUS,MULTIPLY,DIVIDE,GT,GTE,LT,LTE,EQ,NE}
     case "ADD":
+    case "LEGACY.ADD":
     case "MINUS":
+    case "LEGACY.MINUS":
     case "MULTIPLY":
+    case "LEGACY.MULTIPLY":
     case "DIVIDE":
+    case "LEGACY.DIVIDE":
     case "GT":
+    case "LEGACY.GT":
     case "GTE":
+    case "LEGACY.GTE":
     case "LT":
+    case "LEGACY.LT":
     case "LTE":
+    case "LEGACY.LTE":
     case "EQ":
-    case "NE": {
+    case "LEGACY.EQ":
+    case "NE":
+    case "LEGACY.NE": {
       if (args.length !== 2) return { status: "ERROR", errorCode: "#VALUE!" };
+      const isLegOp = fn.startsWith("LEGACY.");
+      const baseOp = isLegOp ? fn.slice(7) : fn;
+      if (isLegOp && (args[0]!.kind === "empty_arg" || args[1]!.kind === "empty_arg")) {
+        return { status: "ERROR", errorCode: "#VALUE!" };
+      }
       const evalBinArg = (node: ExprNode): EvalResult => {
+        if (isLegOp) {
+          if (node.kind === "range") return { status: "ERROR", errorCode: "#VALUE!" };
+          if (node.kind === "name" && resolveAstToRefNode(node, ctx)?.kind === "range") {
+            return { status: "ERROR", errorCode: "#VALUE!" };
+          }
+          const r = evaluateAst(node, ctx);
+          if (r.status !== "OK") return r;
+          if (r.lambda || r.matrix) return { status: "ERROR", errorCode: "#VALUE!" };
+          return r;
+        }
         if (node.kind !== "range") return evaluateAst(node, ctx);
         const gm = getRangeMatrix(node, ctx, { allowErrors: true });
         if (gm.status !== "OK") return gm;
@@ -16052,21 +16077,31 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       const bR = evalBinArg(args[1]!);
       if (bR.status !== "OK") return bR;
       if (aR.lambda || bR.lambda) return { status: "ERROR", errorCode: "#VALUE!" };
-      const isArith = fn === "ADD" || fn === "MINUS" || fn === "MULTIPLY" || fn === "DIVIDE";
+      const isArith = baseOp === "ADD" || baseOp === "MINUS" || baseOp === "MULTIPLY" || baseOp === "DIVIDE";
       const evalPair = (av: EvalScalar, bv: EvalScalar): EvalResult => {
         if (isArith) {
           const a = toArithNum(av);
           const b = toArithNum(bv);
           if (Number.isNaN(a) || Number.isNaN(b)) return { status: "ERROR", errorCode: "#VALUE!" };
-          if (fn === "DIVIDE" && b === 0) return { status: "ERROR", errorCode: "#DIV/0!" };
-          const out = fn === "ADD" ? a + b : fn === "MINUS" ? a - b : fn === "MULTIPLY" ? a * b : a / b;
+          if (baseOp === "DIVIDE" && b === 0) return { status: "ERROR", errorCode: "#DIV/0!" };
+          const out = baseOp === "ADD" ? a + b : baseOp === "MINUS" ? a - b : baseOp === "MULTIPLY" ? a * b : a / b;
           return Number.isFinite(out) ? { status: "OK", value: out === 0 ? 0 : out } : { status: "ERROR", errorCode: "#NUM!" };
         }
         const lhs: EvalScalar = av === null ? (typeof bv === "string" ? "" : typeof bv === "boolean" ? false : 0) : av;
         const rhs: EvalScalar = bv === null ? (typeof av === "string" ? "" : typeof av === "boolean" ? false : 0) : bv;
         const cmp = excelCompareScalars(lhs, rhs);
         const res =
-          fn === "GT" ? cmp > 0 : fn === "GTE" ? cmp >= 0 : fn === "LT" ? cmp < 0 : fn === "LTE" ? cmp <= 0 : fn === "EQ" ? cmp === 0 : cmp !== 0;
+          baseOp === "GT"
+            ? cmp > 0
+            : baseOp === "GTE"
+              ? cmp >= 0
+              : baseOp === "LT"
+                ? cmp < 0
+                : baseOp === "LTE"
+                  ? cmp <= 0
+                  : baseOp === "EQ"
+                    ? cmp === 0
+                    : cmp !== 0;
         return { status: "OK", value: res };
       };
       if (!aR.matrix && !bR.matrix) {

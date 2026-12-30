@@ -1,11 +1,11 @@
 /**
- * Crossfoot v11.1.0 — 89-Pillar Institutional M&A / QoE & Investment Committee (IC) Deal-Room Diligence Suite! (1,240 CANONICAL EXCEL FUNCTIONS!)
+ * Crossfoot v11.2.0 (HISTORIC 90-PILLAR DEAL-ROOM & 1,250 CANONICAL FUNCTIONS MILESTONE!) — 90-Pillar Institutional M&A / QoE & Investment Committee (IC) Deal-Room Diligence Suite!
  *
- * Orchestrates ALL 89 deterministic Crossfoot financial verification engines in a single zero-upload pass (weights sum = 100%: 11×2% + 78×1% = 100% EXACT!).
- *  1..11. Core GAAP/IFRS Accounting & Valuation Pillars (2% each × 11 = 22%)
- * 12..82. Institutional Accounting & Vertical Sector Pillars (1% each × 71 = 71%, incl. 36. DOT Form 41 / IATA Aviation through 81. Institutional Self-Storage & Cold-Storage REITs and 82. Institutional Home Improvement, Building Materials Retail & Omnichannel Hardlines!)
- * 83..89. Cross-Cutting Financial & Forensic Pillars (1% each × 7 = 7%: ASC 830 FX, SaaS ARR/NDR, Cap Table/ASC 260, Working Capital KPIs, Debt Covenants, Benford Forensics, Multi-Period Variance Bridge)
- * (Total weights = 11×2% + 78×1% = 100% EXACT!)
+ * Orchestrates ALL 90 deterministic Crossfoot financial verification engines in a single zero-upload pass (weights sum = 100%: 10×2% + 80×1% = 100% EXACT!).
+ *  1..10. Core GAAP/IFRS Accounting & Valuation Pillars (2% each × 10 = 20%)
+ * 11..83. Institutional Accounting & Vertical Sector Pillars (1% each × 73 = 73%, incl. 36. DOT Form 41 / IATA Aviation through 82. Institutional Home Improvement & Hardlines and 83. Institutional Aerospace Tier-1 Aftermarket, Jet Engines, Avionics & MRO!)
+ * 84..90. Cross-Cutting Financial & Forensic Pillars (1% each × 7 = 7%: ASC 830 FX, SaaS ARR/NDR, Cap Table/ASC 260, Working Capital KPIs, Debt Covenants, Benford Forensics, Multi-Period Variance Bridge)
+ * (Total weights = 10×2% + 80×1% = 100% EXACT!)
  *
  * Produces:
  *  - Weighted Composite Institutional Diligence Score (`0..100`, Grade `A+..F`) scoring ONLY applicable pillars
@@ -114,6 +114,7 @@ import { runTimberForestryLumberAudit, formatTimberMoney, formatTimberAcres, typ
 import { runOilfieldServicesDrillingAudit, formatOfsMoney, formatOfsCurrencySymbol, type OfsDrillingAuditReport } from "./oilfieldServicesDrillingAudit.ts";
 import { runSelfStorageColdStorageReitAudit, formatStorageMoney, formatStorageCurrencySymbol, type StorageReitAuditReport } from "./selfStorageColdStorageReitAudit.ts";
 import { runHomeImprovementHardlinesAudit, formatHomeImpMoney, formatHomeImpCurrencySymbol, type HomeImpAuditReport } from "./homeImprovementHardwareRetailAudit.ts";
+import { runAerospaceMroEnginesAudit, formatAeroMroMoney, type AeroMroAuditReport } from "./aerospaceMroEnginesAudit.ts";
 
 export type DiligencePillarId =
   | "EXCEL_AST"
@@ -198,6 +199,7 @@ export type DiligencePillarId =
   | "OILFIELD_SERVICES_DRILLING"
   | "SELF_STORAGE_COLD_REITS"
   | "HOME_IMPROVEMENT_HARDLINES"
+  | "AEROSPACE_MRO_ENGINES"
   | "FX_TRANSLATION"
   | "SAAS_COHORT"
   | "CAP_TABLE"
@@ -333,6 +335,7 @@ export interface DealRoomDiligenceReport {
   ofsDrillingAudit?: OfsDrillingAuditReport;
   storageReitAudit?: StorageReitAuditReport;
   homeImpAudit?: HomeImpAuditReport;
+  aeroMroAudit?: AeroMroAuditReport;
   fx?: FxTranslationAuditReport;
   saas?: SaasCohortAuditReport;
   capTable?: CapTableAuditReport;
@@ -1074,7 +1077,7 @@ export function runExecutiveDiligenceSuite(
       name: "ASC 330 / IAS 2 Inventory",
       status: inventoryAudit.overallStatus,
       score: invScore,
-      weight: 2,
+      weight: 1,
       passCount: inventoryAudit.passCount,
       warningCount: inventoryAudit.warningCount,
       failCount: inventoryAudit.failCount,
@@ -1107,7 +1110,7 @@ export function runExecutiveDiligenceSuite(
       name: "ASC 330 / IAS 2 Inventory",
       status: "NOT_APPLICABLE",
       score: null,
-      weight: 2,
+      weight: 1,
       passCount: 0,
       warningCount: 0,
       failCount: 0,
@@ -1115,7 +1118,7 @@ export function runExecutiveDiligenceSuite(
     });
   }
 
-  // ── Pillar 12: ASC 326 / IFRS 9 CECL Allowance for Credit Losses & AR Aging Audit (Weight 1 — rebalanced 2->1 for v11.1.0 89-pillar exact 100%) ──
+  // ── Pillar 12: ASC 326 / IFRS 9 CECL Allowance for Credit Losses & AR Aging Audit (Weight 1 — rebalanced 2->1 in v11.1.0; 90-pillar exact 100% in v11.2.0) ──
   const ceclAudit = runCeclAudit(input, { materiality: safeMateriality });
   if (ceclAudit.overallStatus !== "INCOMPLETE") {
     for (const w of ceclAudit.warnings) addWarning(w);
@@ -1191,7 +1194,7 @@ export function runExecutiveDiligenceSuite(
     });
   }
 
-  // ── Pillar 13: ASC 715 / IAS 19 Defined Benefit Pension & OPEB Plan Audit (Weight 1 — rebalanced 2->1 in v11.0.0; 89-pillar exact 100% in v11.1.0) ──
+  // ── Pillar 13: ASC 715 / IAS 19 Defined Benefit Pension & OPEB Plan Audit (Weight 1 — rebalanced 2->1 in v11.0.0; 90-pillar exact 100% in v11.2.0) ──
   const pensionAudit = runPensionAudit(input, { materiality: safeMateriality });
   if (pensionAudit.overallStatus !== "INCOMPLETE") {
     for (const w of pensionAudit.warnings) addWarning(w);
@@ -10894,7 +10897,233 @@ export function runExecutiveDiligenceSuite(
     });
   }
 
-  // ── Pillar 83: Multi-Currency ASC 830 FX & Constant-Currency Audit (Weight 1 — 11×2% + 78×1% = 100%) ──
+  // ── Pillar 83: Institutional Aerospace Tier-1 Aftermarket, Jet Engines, Avionics & MRO Audit (Weight 1 — HISTORIC 90-PILLAR 10×2% + 80×1% = 100% EXACT!) ──
+  const aeroMroAudit = runAerospaceMroEnginesAudit(
+    { xlsxModel: input.xlsxModel, pdfDoc: input.pdfModel, sourceName },
+    { materiality: safeMateriality },
+  );
+  if (aeroMroAudit.overallStatus !== "INCOMPLETE") {
+    for (const w of aeroMroAudit.warnings) addWarning(w);
+    const aeroFails = aeroMroAudit.checks.filter((c) => c.status === "FAIL");
+    const isCascadingAeroDerived = (c: (typeof aeroMroAudit.checks)[number]): boolean => {
+      if (c.status !== "FAIL") return false;
+      const samePerFails = aeroFails.filter((o) => o !== c && o.sheetName === c.sheetName && o.period === c.period);
+      const sched = aeroMroAudit.schedule.find((s) => s.sheetName === c.sheetName && s.period === c.period);
+      if (!sched) return false;
+      const tightMoneyRel = (v: number) => Math.max(safeMateriality ?? 0, Math.abs(v) * 0.002, 1.0);
+      const pctCascTol = 0.15;
+
+      const revFail = samePerFails.find((o) => o.kind === "AERO_REV_MIX_PROOF" && o.unit === "MONEY");
+      const btbFail = samePerFails.find((o) => o.kind === "AERO_ORDERS_BTB_PROOF" && o.unit === "RATIO");
+      const blFail = samePerFails.find((o) => o.kind === "AERO_ORDERS_BTB_PROOF" && o.unit === "MONEY");
+      const rdMoneyFail = samePerFails.find((o) => o.kind === "AERO_RD_INTENSITY_PROOF" && o.unit === "MONEY");
+      const gpFail = samePerFails.find((o) => o.kind === "AERO_GROSS_MARGIN_PROOF" && o.unit === "MONEY");
+      const ebitFail = samePerFails.find((o) => o.kind === "AERO_OP_PROFIT_PROOF" && o.unit === "MONEY");
+      const ebitdaFail = samePerFails.find((o) => o.kind === "AERO_EBITDA_BRIDGE_PROOF" && o.unit === "MONEY");
+      const fcfFail = samePerFails.find((o) => o.kind === "AERO_FCF_CONV_PROOF" && o.unit === "MONEY");
+      const ndFail = samePerFails.find((o) => o.kind === "AERO_NET_DEBT_PROOF");
+      const ltsaFail = samePerFails.find((o) => o.kind === "AERO_LTSA_CONTRACT_PROOF" && o.unit === "MONEY");
+
+      // Strict seriesKey + seqStep - 1 carryforward cascades (unit-safe!)
+      if (c.kind === "AERO_BACKLOG_CARRYFORWARD_PROOF") {
+        const prevSched = aeroMroAudit.schedule.find(
+          (s) => s.sheetName === c.sheetName && s.seriesKey === sched.seriesKey && s.seqStep === sched.seqStep - 1,
+        );
+        if (prevSched) {
+          const prevRf = aeroFails.find(
+            (o) => o.sheetName === c.sheetName && o.period === prevSched.period && o.kind === "AERO_ORDERS_BTB_PROOF" && o.unit === "MONEY",
+          );
+          if (prevRf && typeof prevRf.expectedValue === "number" && typeof c.actualValue === "number") {
+            if (Math.abs(c.actualValue - prevRf.expectedValue) <= tightMoneyRel(prevRf.expectedValue)) return true;
+          }
+        }
+      }
+      if (c.kind === "AERO_INSTALLED_BASE_CARRYFORWARD_PROOF") {
+        const prevSched = aeroMroAudit.schedule.find(
+          (s) => s.sheetName === c.sheetName && s.seriesKey === sched.seriesKey && s.seqStep === sched.seqStep - 1,
+        );
+        if (prevSched) {
+          const prevRf = aeroFails.find(
+            (o) => o.sheetName === c.sheetName && o.period === prevSched.period && o.kind === "AERO_INSTALLED_BASE_ROLLFORWARD_PROOF",
+          );
+          if (prevRf && typeof prevRf.expectedValue === "number" && typeof c.actualValue === "number") {
+            if (Math.abs(c.actualValue - prevRf.expectedValue) <= 0.5) return true;
+          }
+        }
+      }
+
+      // RT102-12: Orders single-typo cascade (BtB <-> Backlog Rollforward)
+      if (c.kind === "AERO_ORDERS_BTB_PROOF" && c.unit === "MONEY" && btbFail && sched.totalRevenue && sched.totalRevenue > 0 && sched.bookToBill !== undefined && sched.begBacklog !== undefined && typeof c.actualValue === "number") {
+        const impliedOrders = sched.bookToBill * sched.totalRevenue;
+        const expBl = sched.begBacklog + impliedOrders - sched.totalRevenue + (sched.backlogFxAdj ?? 0);
+        if (Math.abs(c.actualValue - expBl) <= tightMoneyRel(expBl)) return true;
+      }
+
+      // Total Revenue OR Aftermarket Revenue typo -> Aftermarket Mix, Aftermarket Margin, BtB, Backlog, LTSA %, GP, R&D %, Margins
+      if (revFail && typeof revFail.expectedValue === "number" && revFail.expectedValue > 0 && typeof c.actualValue === "number") {
+        // Branch A: Total Revenue was mistyped (trueRev = revFail.expectedValue)
+        if (c.kind === "AERO_REV_MIX_PROOF" && c.unit === "PCT" && sched.aftermarketRevenue !== undefined) {
+          if (Math.abs(c.actualValue - (sched.aftermarketRevenue / revFail.expectedValue) * 100) <= pctCascTol) return true;
+        }
+        // Branch B (RT102-12): Aftermarket Revenue was mistyped (trueAm = totalRevenue - oeRevenue - defensePropulsionRevenue)
+        const inferredTrueAm =
+          sched.totalRevenue !== undefined
+            ? sched.totalRevenue - (sched.oeRevenue ?? 0) - (sched.defensePropulsionRevenue ?? 0)
+            : undefined;
+        if (inferredTrueAm !== undefined && inferredTrueAm > 0 && sched.totalRevenue && sched.totalRevenue > 0) {
+          if (c.kind === "AERO_REV_MIX_PROOF" && c.unit === "PCT") {
+            if (Math.abs(c.actualValue - (inferredTrueAm / sched.totalRevenue) * 100) <= pctCascTol) return true;
+          }
+          if (c.kind === "AERO_AFTERMARKET_MARGIN_PROOF" && sched.aftermarketOpProfit !== undefined) {
+            if (Math.abs(c.actualValue - (sched.aftermarketOpProfit / inferredTrueAm) * 100) <= pctCascTol) return true;
+          }
+        }
+        if (c.kind === "AERO_ORDERS_BTB_PROOF" && c.unit === "RATIO" && sched.orders !== undefined) {
+          if (Math.abs(c.actualValue - sched.orders / revFail.expectedValue) <= 0.05) return true;
+        }
+        if (c.kind === "AERO_ORDERS_BTB_PROOF" && c.unit === "MONEY" && sched.begBacklog !== undefined && sched.orders !== undefined) {
+          const expBl = sched.begBacklog + sched.orders - revFail.expectedValue + (sched.backlogFxAdj ?? 0);
+          if (Math.abs(c.actualValue - expBl) <= tightMoneyRel(expBl)) return true;
+        }
+        if (c.kind === "AERO_LTSA_CONTRACT_PROOF" && c.unit === "PCT" && sched.endLtsaAsset !== undefined) {
+          const annRev = sched.annualizationFactor > 0 ? revFail.expectedValue * sched.annualizationFactor : revFail.expectedValue;
+          if (
+            Math.abs(c.actualValue - (sched.endLtsaAsset / revFail.expectedValue) * 100) <= pctCascTol ||
+            Math.abs(c.actualValue - (sched.endLtsaAsset / annRev) * 100) <= pctCascTol
+          ) {
+            return true;
+          }
+        }
+        if (c.kind === "AERO_GROSS_MARGIN_PROOF" && c.unit === "MONEY" && sched.cogs !== undefined) {
+          const expGp = revFail.expectedValue - Math.abs(sched.cogs);
+          if (Math.abs(c.actualValue - expGp) <= tightMoneyRel(expGp)) return true;
+        }
+        if (c.kind === "AERO_GROSS_MARGIN_PROOF" && c.unit === "PCT" && sched.grossProfit !== undefined) {
+          if (Math.abs(c.actualValue - (sched.grossProfit / revFail.expectedValue) * 100) <= pctCascTol) return true;
+        }
+        if (c.kind === "AERO_RD_INTENSITY_PROOF" && c.unit === "PCT") {
+          const rdB = sched.companyRd ?? sched.totalRd;
+          if (rdB !== undefined && Math.abs(c.actualValue - (Math.abs(rdB) / revFail.expectedValue) * 100) <= pctCascTol) return true;
+        }
+        if (c.kind === "AERO_OP_PROFIT_PROOF" && c.unit === "PCT" && sched.operatingIncome !== undefined) {
+          if (Math.abs(c.actualValue - (sched.operatingIncome / revFail.expectedValue) * 100) <= pctCascTol) return true;
+        }
+        if (c.kind === "AERO_EBITDA_BRIDGE_PROOF" && c.unit === "PCT" && sched.adjEbitda !== undefined) {
+          if (Math.abs(c.actualValue - (sched.adjEbitda / revFail.expectedValue) * 100) <= pctCascTol) return true;
+        }
+      }
+      // RT102-12: Company-Funded R&D typo -> R&D Intensity % & Operating Income Bridge
+      if (rdMoneyFail && sched.totalRd !== undefined && sched.customerRd !== undefined && typeof c.actualValue === "number") {
+        const inferredCompanyRd = Math.abs(sched.totalRd) - Math.abs(sched.customerRd);
+        if (inferredCompanyRd >= 0) {
+          if (c.kind === "AERO_RD_INTENSITY_PROOF" && c.unit === "PCT" && sched.totalRevenue && sched.totalRevenue > 0) {
+            if (Math.abs(c.actualValue - (inferredCompanyRd / sched.totalRevenue) * 100) <= pctCascTol) return true;
+          }
+          if (c.kind === "AERO_OP_PROFIT_PROOF" && c.unit === "MONEY" && sched.grossProfit !== undefined && sched.sgaExpense !== undefined) {
+            const expEbit = sched.grossProfit - inferredCompanyRd - Math.abs(sched.sgaExpense);
+            if (Math.abs(c.actualValue - expEbit) <= tightMoneyRel(expEbit)) return true;
+          }
+        }
+      }
+      // LTSA Asset rollforward typo -> LTSA % of Rev
+      if (ltsaFail && typeof ltsaFail.expectedValue === "number" && c.kind === "AERO_LTSA_CONTRACT_PROOF" && c.unit === "PCT" && sched.totalRevenue && sched.totalRevenue > 0 && typeof c.actualValue === "number") {
+        const annRev = sched.annualizationFactor > 0 ? sched.totalRevenue * sched.annualizationFactor : sched.totalRevenue;
+        if (
+          Math.abs(c.actualValue - (ltsaFail.expectedValue / sched.totalRevenue) * 100) <= pctCascTol ||
+          Math.abs(c.actualValue - (ltsaFail.expectedValue / annRev) * 100) <= pctCascTol
+        ) {
+          return true;
+        }
+      }
+      // Gross Profit typo -> Gross Margin % & Operating Income Bridge
+      if (gpFail && typeof gpFail.expectedValue === "number" && typeof c.actualValue === "number") {
+        if (c.kind === "AERO_GROSS_MARGIN_PROOF" && c.unit === "PCT" && sched.totalRevenue && sched.totalRevenue > 0) {
+          if (Math.abs(c.actualValue - (gpFail.expectedValue / sched.totalRevenue) * 100) <= pctCascTol) return true;
+        }
+        if (c.kind === "AERO_OP_PROFIT_PROOF" && c.unit === "MONEY" && sched.sgaExpense !== undefined) {
+          const rdD = Math.abs(sched.companyRd ?? sched.totalRd ?? 0);
+          const e1 = gpFail.expectedValue - rdD - Math.abs(sched.sgaExpense);
+          if (Math.abs(c.actualValue - e1) <= tightMoneyRel(e1)) return true;
+        }
+      }
+      // EBIT typo -> Operating Margin % & EBITDA Bridge
+      if (ebitFail && typeof ebitFail.expectedValue === "number" && typeof c.actualValue === "number") {
+        if (c.kind === "AERO_OP_PROFIT_PROOF" && c.unit === "PCT" && sched.totalRevenue && sched.totalRevenue > 0) {
+          if (Math.abs(c.actualValue - (ebitFail.expectedValue / sched.totalRevenue) * 100) <= pctCascTol) return true;
+        }
+        if (c.kind === "AERO_EBITDA_BRIDGE_PROOF" && c.unit === "MONEY") {
+          const expEb = ebitFail.expectedValue + Math.abs(sched.depreciationAmort ?? 0) + (sched.ebitdaAdjustments ?? 0);
+          if (Math.abs(c.actualValue - expEb) <= tightMoneyRel(expEb)) return true;
+        }
+      }
+      // Adj EBITDA typo -> EBITDA Margin %, FCF Conversion %, Net Leverage (strict 0.05x ratioTol!)
+      if (ebitdaFail && typeof ebitdaFail.expectedValue === "number" && ebitdaFail.expectedValue > 0 && typeof c.actualValue === "number") {
+        if (c.kind === "AERO_EBITDA_BRIDGE_PROOF" && c.unit === "PCT" && sched.totalRevenue && sched.totalRevenue > 0) {
+          if (Math.abs(c.actualValue - (ebitdaFail.expectedValue / sched.totalRevenue) * 100) <= pctCascTol) return true;
+        }
+        if (c.kind === "AERO_FCF_CONV_PROOF" && c.unit === "PCT" && sched.freeCashFlow !== undefined) {
+          if (Math.abs(c.actualValue - (sched.freeCashFlow / ebitdaFail.expectedValue) * 100) <= pctCascTol) return true;
+        }
+        if (c.kind === "AERO_LEVERAGE_PROOF" && sched.netDebt !== undefined && sched.annualizationFactor > 0) {
+          if (Math.abs(c.actualValue - sched.netDebt / (ebitdaFail.expectedValue * sched.annualizationFactor)) <= 0.05) return true;
+        }
+      }
+      // FCF typo -> FCF Conversion %
+      if (c.kind === "AERO_FCF_CONV_PROOF" && c.unit === "PCT" && fcfFail && typeof fcfFail.expectedValue === "number" && typeof c.actualValue === "number") {
+        if (sched.adjNetIncome && sched.adjNetIncome > 0 && Math.abs(c.actualValue - (fcfFail.expectedValue / sched.adjNetIncome) * 100) <= pctCascTol) return true;
+        if (sched.adjEbitda && sched.adjEbitda > 0 && Math.abs(c.actualValue - (fcfFail.expectedValue / sched.adjEbitda) * 100) <= pctCascTol) return true;
+      }
+      // Net Debt typo -> Net Leverage (strict 0.05x ratioTol!)
+      if (c.kind === "AERO_LEVERAGE_PROOF" && ndFail && typeof ndFail.expectedValue === "number" && sched.adjEbitda && sched.adjEbitda > 0 && sched.annualizationFactor > 0 && typeof c.actualValue === "number") {
+        if (Math.abs(c.actualValue - ndFail.expectedValue / (sched.adjEbitda * sched.annualizationFactor)) <= 0.05) return true;
+      }
+      // Backlog rollforward typo (when Orders wasn't broken) -> suppress only via carryforward above; keep independent breaks CRITICAL
+      void blFail;
+      return false;
+    };
+    const distinctAeroFails = aeroFails.filter((c) => !isCascadingAeroDerived(c));
+    const aeroScore = Math.max(0, Math.round(100 - distinctAeroFails.length * 25 - aeroMroAudit.warningCount * 8));
+    const aeroTags: string[] = [];
+    const aCcy = aeroMroAudit.metrics.currency;
+    if (aeroMroAudit.metrics.latestTotalRevenue !== undefined) aeroTags.push(`Rev ${formatAeroMroMoney(aeroMroAudit.metrics.latestTotalRevenue, aCcy)}`);
+    if (aeroMroAudit.metrics.latestAftermarketMixPct !== undefined) aeroTags.push(`AM ${aeroMroAudit.metrics.latestAftermarketMixPct.toFixed(1)}%`);
+    if (aeroMroAudit.metrics.latestBookToBill !== undefined) aeroTags.push(`B2B ${aeroMroAudit.metrics.latestBookToBill.toFixed(2)}×`);
+    if (aeroMroAudit.metrics.latestEndBacklog !== undefined) aeroTags.push(`Backlog ${formatAeroMroMoney(aeroMroAudit.metrics.latestEndBacklog, aCcy)}`);
+    if (aeroMroAudit.metrics.latestAdjEbitdaMarginPct !== undefined) aeroTags.push(`EBITDA ${aeroMroAudit.metrics.latestAdjEbitdaMarginPct.toFixed(1)}%`);
+    pillars.push({
+      id: "AEROSPACE_MRO_ENGINES",
+      name: "Aerospace MRO & Jet Engines",
+      status: aeroMroAudit.overallStatus,
+      score: aeroScore,
+      weight: 1,
+      passCount: aeroMroAudit.passCount,
+      warningCount: aeroMroAudit.warningCount,
+      failCount: aeroMroAudit.failCount,
+      headline: `${aeroMroAudit.metrics.subsectorLabel} (${aeroMroAudit.metrics.periodCount} periods${aeroTags.length > 0 ? ` · ${aeroTags.join(" · ")}` : ""}): ${aeroMroAudit.passCount} Pass · ${aeroMroAudit.warningCount} Warn · ${aeroMroAudit.failCount} Fail`,
+    });
+    for (const c of aeroMroAudit.checks) {
+      if (c.status === "FAIL") {
+        const isDerived = isCascadingAeroDerived(c);
+        pushFlag("AEROSPACE_MRO_ENGINES", "Aerospace MRO & Jet Engines", isDerived ? "HIGH" : "CRITICAL", "RED", c.title, c.detail, c.refs);
+      } else if (c.status === "WARNING") {
+        pushFlag("AEROSPACE_MRO_ENGINES", "Aerospace MRO & Jet Engines", "MEDIUM", "AMBER", c.title, c.detail, c.refs);
+      }
+    }
+  } else {
+    pillars.push({
+      id: "AEROSPACE_MRO_ENGINES",
+      name: "Aerospace MRO & Jet Engines",
+      status: "NOT_APPLICABLE",
+      score: null,
+      weight: 1,
+      passCount: 0,
+      warningCount: 0,
+      failCount: 0,
+      headline: "No Aerospace Tier-1 Aftermarket, Engine Flying Hours (EFH), Shop Visits, LTSA Contract Asset, Installed Fleet or MRO Backlog schedule detected.",
+    });
+  }
+
+  // ── Pillar 84: Multi-Currency ASC 830 FX & Constant-Currency Audit (Weight 1 — 10×2% + 80×1% = 100%) ──
   const fxMat =
     safeMateriality !== undefined
       ? safeMateriality
@@ -11357,6 +11586,7 @@ export function runExecutiveDiligenceSuite(
     ofsDrillingAudit,
     storageReitAudit,
     homeImpAudit,
+    aeroMroAudit,
     fx,
     saas,
     capTable,
@@ -11397,7 +11627,7 @@ export function buildDealRoomMemoMarkdown(
   lines.push(``);
 
   lines.push(
-    `## 89-Pillar Diligence Scorecard`,
+    `## 90-Pillar Diligence Scorecard`,
     ``,
     `| Pillar | Status | Score | Weight | Pass | Warn | Fail | Summary |`,
     `| --- | :---: | ---: | ---: | ---: | ---: | ---: | --- |`,

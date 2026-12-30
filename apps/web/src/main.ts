@@ -183,6 +183,10 @@ import {
   formatHomeImpCurrencySymbol,
   formatHomeImpSubsectorLabel,
   renderHomeImprovementAuditMarkdown,
+  formatAeroMroMoney,
+  formatAeroMroCurrencySymbol,
+  formatAeroMroSubsectorLabel,
+  renderAerospaceMroAuditMarkdown,
   formatChemUnitMoney,
   buildSaasAuditMemoMarkdown,
   buildSignOffLedgerCsv,
@@ -293,6 +297,7 @@ import {
   runOilfieldServicesDrillingAudit,
   runSelfStorageColdStorageReitAudit,
   runHomeImprovementHardlinesAudit,
+  runAerospaceMroEnginesAudit,
   runSaasCohortAudit,
   runThreeStatementModelAudit,
   runValuationAudit,
@@ -394,6 +399,7 @@ import {
   type OfsDrillingAuditReport,
   type StorageReitAuditReport,
   type HomeImpAuditReport,
+  type AeroMroAuditReport,
   type ReviewerSignOff,
   type RoundingMode,
   type SaasCohortAuditReport,
@@ -497,6 +503,7 @@ import {
   exportOilfieldServicesDrillingAuditXlsx,
   exportSelfStorageColdStorageAuditXlsx,
   exportHomeImprovementHardlinesAuditXlsx,
+  exportAerospaceMroAuditXlsx,
   exportSaasCohortAuditXlsx,
   exportSensitivityXlsx,
   exportSurgicalAuditedXlsx,
@@ -689,6 +696,7 @@ interface StudioState {
   ofsReport: OfsDrillingAuditReport | null;
   storageReport: StorageReitAuditReport | null;
   homeImpReport: HomeImpAuditReport | null;
+  aeroMroReport: AeroMroAuditReport | null;
   dealRoomReport: DealRoomDiligenceReport | null;
   activeExcelRiskKind: string | null;
   excelRiskCursor: number;
@@ -824,6 +832,7 @@ const state: StudioState = {
   ofsReport: null,
   storageReport: null,
   homeImpReport: null,
+  aeroMroReport: null,
   dealRoomReport: null,
   activeExcelRiskKind: null,
   excelRiskCursor: 0,
@@ -2397,6 +2406,12 @@ function recomputeReportAndRender(): void {
     recomputeAndRenderHomeImpPanel();
   } else {
     state.homeImpReport = null;
+  }
+  const aeroMroPanel = document.getElementById("aeromro-panel");
+  if (aeroMroPanel && !aeroMroPanel.classList.contains("hidden")) {
+    recomputeAndRenderAeroMroPanel();
+  } else {
+    state.aeroMroReport = null;
   }
   const drPanel = document.getElementById("dealroom-panel");
   if (drPanel && !drPanel.classList.contains("hidden")) {
@@ -5214,6 +5229,7 @@ function wireEvents(): void {
   wireOfsPanelEvents();
   wireStoragePanelEvents();
   wireHomeImpPanelEvents();
+  wireAeroMroPanelEvents();
   wireDealRoomPanelEvents();
   wireManualSnipDrag();
 }
@@ -5311,6 +5327,7 @@ function resetSensitivityAndRiskUi(): void {
   state.ofsReport = null;
   state.storageReport = null;
   state.homeImpReport = null;
+  state.aeroMroReport = null;
   state.dealRoomReport = null;
   lastSensWorkbookFileName = "";
   const sensPanel = document.getElementById("sensitivity-panel");
@@ -6499,6 +6516,26 @@ function resetSensitivityAndRiskUi(): void {
   if (homeImpGrid) clearChildren(homeImpGrid);
   const homeImpTbody = document.getElementById("homeimp-checks-tbody");
   if (homeImpTbody) clearChildren(homeImpTbody);
+  document.getElementById("aeromro-panel")?.classList.add("hidden");
+  document.getElementById("open-aeromro-btn")?.setAttribute("aria-expanded", "false");
+  const aeroMroSummary = document.getElementById("aeromro-summary");
+  if (aeroMroSummary) aeroMroSummary.textContent = "";
+  const aeroMroExpBtn = document.getElementById("aeromro-export-xlsx-btn") as HTMLButtonElement | null;
+  if (aeroMroExpBtn) aeroMroExpBtn.disabled = true;
+  const aeroMroCopyBtn = document.getElementById("aeromro-copy-md-btn") as HTMLButtonElement | null;
+  aeroMroCopyGen++;
+  if (aeroMroCopyTimer) {
+    clearTimeout(aeroMroCopyTimer);
+    aeroMroCopyTimer = null;
+  }
+  if (aeroMroCopyBtn) {
+    aeroMroCopyBtn.disabled = true;
+    aeroMroCopyBtn.textContent = "Copy Aero Memo";
+  }
+  const aeroMroGrid = document.getElementById("aeromro-summary-grid");
+  if (aeroMroGrid) clearChildren(aeroMroGrid);
+  const aeroMroTbody = document.getElementById("aeromro-checks-tbody");
+  if (aeroMroTbody) clearChildren(aeroMroTbody);
   const autoGrid = document.getElementById("auto-summary-grid");
   if (autoGrid) clearChildren(autoGrid);
   const autoTbody = document.getElementById("auto-checks-tbody");
@@ -8344,67 +8381,72 @@ function recomputeAndRenderDealRoomPanel(): void {
               ? "sev-pill sev-pill-GREEN"
               : "sev-pill";
       const card = el("div", cardCls);
-      if (p.id === "INFO_SERVICES_RATINGS" || p.id === "EXCHANGES_MARKET_INFRA" || p.id === "MEDTECH_DEVICES_DIAG" || p.id === "EPC_CONSTRUCTION_AGGREGATES" || p.id === "INSURANCE_BROKERS_MGA" || p.id === "AIRPORTS_TOLLROADS_INFRA" || p.id === "MINING_METALS_ROYALTIES" || p.id === "SPECIALTY_DISTRIBUTION_WHOLESALE" || p.id === "LIFE_ANNUITY_REINSURANCE" || p.id === "TIMBER_FORESTRY_REITS" || p.id === "OILFIELD_SERVICES_DRILLING" || p.id === "SELF_STORAGE_COLD_REITS" || p.id === "HOME_IMPROVEMENT_HARDLINES") {
+      if (p.id === "INFO_SERVICES_RATINGS" || p.id === "EXCHANGES_MARKET_INFRA" || p.id === "MEDTECH_DEVICES_DIAG" || p.id === "EPC_CONSTRUCTION_AGGREGATES" || p.id === "INSURANCE_BROKERS_MGA" || p.id === "AIRPORTS_TOLLROADS_INFRA" || p.id === "MINING_METALS_ROYALTIES" || p.id === "SPECIALTY_DISTRIBUTION_WHOLESALE" || p.id === "LIFE_ANNUITY_REINSURANCE" || p.id === "TIMBER_FORESTRY_REITS" || p.id === "OILFIELD_SERVICES_DRILLING" || p.id === "SELF_STORAGE_COLD_REITS" || p.id === "HOME_IMPROVEMENT_HARDLINES" || p.id === "AEROSPACE_MRO_ENGINES") {
         card.setAttribute("role", "button");
         card.setAttribute("tabindex", "0");
         const openPillarPanel = () => {
           const panelId =
-            p.id === "HOME_IMPROVEMENT_HARDLINES"
-              ? "homeimp-panel"
-              : p.id === "SELF_STORAGE_COLD_REITS"
-                ? "storage-panel"
-                : p.id === "OILFIELD_SERVICES_DRILLING"
-                  ? "ofs-panel"
-                  : p.id === "TIMBER_FORESTRY_REITS"
-                    ? "timber-panel"
-                    : p.id === "LIFE_ANNUITY_REINSURANCE"
-                      ? "life-panel"
-                      : p.id === "SPECIALTY_DISTRIBUTION_WHOLESALE"
-                        ? "dist-panel"
-                        : p.id === "MINING_METALS_ROYALTIES"
-                          ? "mining-panel"
-                          : p.id === "AIRPORTS_TOLLROADS_INFRA"
-                            ? "infra-panel"
-                            : p.id === "INSURANCE_BROKERS_MGA"
-                              ? "broker-panel"
-                              : p.id === "EPC_CONSTRUCTION_AGGREGATES"
-                                ? "epc-panel"
-                                : p.id === "MEDTECH_DEVICES_DIAG"
-                                  ? "medtech-panel"
-                                  : p.id === "EXCHANGES_MARKET_INFRA"
-                                    ? "exchanges-panel"
-                                    : "infoservices-panel";
+            p.id === "AEROSPACE_MRO_ENGINES"
+              ? "aeromro-panel"
+              : p.id === "HOME_IMPROVEMENT_HARDLINES"
+                ? "homeimp-panel"
+                : p.id === "SELF_STORAGE_COLD_REITS"
+                  ? "storage-panel"
+                  : p.id === "OILFIELD_SERVICES_DRILLING"
+                    ? "ofs-panel"
+                    : p.id === "TIMBER_FORESTRY_REITS"
+                      ? "timber-panel"
+                      : p.id === "LIFE_ANNUITY_REINSURANCE"
+                        ? "life-panel"
+                        : p.id === "SPECIALTY_DISTRIBUTION_WHOLESALE"
+                          ? "dist-panel"
+                          : p.id === "MINING_METALS_ROYALTIES"
+                            ? "mining-panel"
+                            : p.id === "AIRPORTS_TOLLROADS_INFRA"
+                              ? "infra-panel"
+                              : p.id === "INSURANCE_BROKERS_MGA"
+                                ? "broker-panel"
+                                : p.id === "EPC_CONSTRUCTION_AGGREGATES"
+                                  ? "epc-panel"
+                                  : p.id === "MEDTECH_DEVICES_DIAG"
+                                    ? "medtech-panel"
+                                    : p.id === "EXCHANGES_MARKET_INFRA"
+                                      ? "exchanges-panel"
+                                      : "infoservices-panel";
           const btnId =
-            p.id === "HOME_IMPROVEMENT_HARDLINES"
-              ? "open-homeimp-btn"
-              : p.id === "SELF_STORAGE_COLD_REITS"
-                ? "open-storage-btn"
-                : p.id === "OILFIELD_SERVICES_DRILLING"
-                  ? "open-ofs-btn"
-                  : p.id === "TIMBER_FORESTRY_REITS"
-                    ? "open-timber-btn"
-                    : p.id === "LIFE_ANNUITY_REINSURANCE"
-                      ? "open-life-btn"
-                      : p.id === "SPECIALTY_DISTRIBUTION_WHOLESALE"
-                        ? "open-dist-btn"
-                        : p.id === "MINING_METALS_ROYALTIES"
-                          ? "open-mining-btn"
-                          : p.id === "AIRPORTS_TOLLROADS_INFRA"
-                            ? "open-infra-btn"
-                            : p.id === "INSURANCE_BROKERS_MGA"
-                              ? "open-broker-btn"
-                              : p.id === "EPC_CONSTRUCTION_AGGREGATES"
-                                ? "open-epc-btn"
-                                : p.id === "MEDTECH_DEVICES_DIAG"
-                                  ? "open-medtech-btn"
-                                  : p.id === "EXCHANGES_MARKET_INFRA"
-                                    ? "open-exchanges-btn"
-                                    : "open-infoservices-btn";
+            p.id === "AEROSPACE_MRO_ENGINES"
+              ? "open-aeromro-btn"
+              : p.id === "HOME_IMPROVEMENT_HARDLINES"
+                ? "open-homeimp-btn"
+                : p.id === "SELF_STORAGE_COLD_REITS"
+                  ? "open-storage-btn"
+                  : p.id === "OILFIELD_SERVICES_DRILLING"
+                    ? "open-ofs-btn"
+                    : p.id === "TIMBER_FORESTRY_REITS"
+                      ? "open-timber-btn"
+                      : p.id === "LIFE_ANNUITY_REINSURANCE"
+                        ? "open-life-btn"
+                        : p.id === "SPECIALTY_DISTRIBUTION_WHOLESALE"
+                          ? "open-dist-btn"
+                          : p.id === "MINING_METALS_ROYALTIES"
+                            ? "open-mining-btn"
+                            : p.id === "AIRPORTS_TOLLROADS_INFRA"
+                              ? "open-infra-btn"
+                              : p.id === "INSURANCE_BROKERS_MGA"
+                                ? "open-broker-btn"
+                                : p.id === "EPC_CONSTRUCTION_AGGREGATES"
+                                  ? "open-epc-btn"
+                                  : p.id === "MEDTECH_DEVICES_DIAG"
+                                    ? "open-medtech-btn"
+                                    : p.id === "EXCHANGES_MARKET_INFRA"
+                                      ? "open-exchanges-btn"
+                                      : "open-infoservices-btn";
           const panel = document.getElementById(panelId);
           if (panel) {
             panel.classList.remove("hidden");
             document.getElementById(btnId)?.setAttribute("aria-expanded", "true");
-            if (p.id === "HOME_IMPROVEMENT_HARDLINES") recomputeAndRenderHomeImpPanel();
+            if (p.id === "AEROSPACE_MRO_ENGINES") recomputeAndRenderAeroMroPanel();
+            else if (p.id === "HOME_IMPROVEMENT_HARDLINES") recomputeAndRenderHomeImpPanel();
             else if (p.id === "SELF_STORAGE_COLD_REITS") recomputeAndRenderStoragePanel();
             else if (p.id === "OILFIELD_SERVICES_DRILLING") recomputeAndRenderOfsPanel();
             else if (p.id === "TIMBER_FORESTRY_REITS") recomputeAndRenderTimberPanel();
@@ -28543,6 +28585,218 @@ function wireHomeImpPanelEvents(): void {
     } catch {
       if (gen === homeImpCopyGen) {
         showErrorBanner("Clipboard write blocked by browser — download Home Imp .xlsx instead.");
+      }
+    }
+  });
+}
+
+// ── v11.2.0 (HISTORIC 90-PILLAR DEAL-ROOM & 1,250 CANONICAL FUNCTIONS MILESTONE!): Aerospace Tier-1 Aftermarket, Jet Engines, Avionics & MRO Audit Panel ──
+let aeroMroCopyTimer: ReturnType<typeof setTimeout> | null = null;
+let aeroMroCopyGen = 0;
+
+function recomputeAndRenderAeroMroPanel(): void {
+  const summaryEl = document.getElementById("aeromro-summary");
+  const gridEl = document.getElementById("aeromro-summary-grid");
+  const tbody = document.getElementById("aeromro-checks-tbody");
+  const exportBtn = document.getElementById("aeromro-export-xlsx-btn") as HTMLButtonElement | null;
+  const copyBtn = document.getElementById("aeromro-copy-md-btn") as HTMLButtonElement | null;
+  if (!gridEl || !tbody) return;
+  clearChildren(gridEl);
+  clearChildren(tbody);
+  if (!state.xlsxModel && !state.pdfModel) {
+    state.aeroMroReport = null;
+    if (summaryEl) summaryEl.textContent = "Load an Aerospace MRO / Jet Engine .xlsx, .csv, or .pdf schedule to audit.";
+    if (exportBtn) exportBtn.disabled = true;
+    if (copyBtn) copyBtn.disabled = true;
+    return;
+  }
+  const report = runAerospaceMroEnginesAudit({
+    xlsxModel: state.xlsxModel ?? undefined,
+    pdfDoc: state.pdfModel ?? undefined,
+    sourceName: state.xlsxModel?.fileName || state.pdfModel?.fileName || "aerospace_mro_schedule.xlsx",
+  });
+  state.aeroMroReport = report;
+  const hasChecks = report.overallStatus !== "INCOMPLETE";
+  if (exportBtn) exportBtn.disabled = !hasChecks;
+  if (copyBtn) copyBtn.disabled = !hasChecks;
+
+  const m = report.metrics;
+  const aCcy = m.currency || "USD";
+  const aSym = formatAeroMroCurrencySymbol(aCcy);
+  const fmtVal = (
+    v: number | undefined,
+    unit: AeroMroAuditReport["checks"][number]["unit"],
+    ccy: string,
+  ): string => {
+    if (v === undefined || !Number.isFinite(v)) return "—";
+    if (unit === "PCT") return `${v.toFixed(2)}%`;
+    if (unit === "RATIO") return `${v.toFixed(2)}×`;
+    if (unit === "HOURS") return Math.abs(v) >= 1e6 ? `${(v / 1e6).toFixed(2)}M EFH` : `${Math.round(v).toLocaleString("en-US")} EFH`;
+    if (unit === "COUNT") return Number.isInteger(v) ? v.toLocaleString("en-US") : v.toLocaleString("en-US", { maximumFractionDigits: 2 });
+    if (unit === "PER_UNIT") return `${formatAeroMroCurrencySymbol(ccy)}${v.toFixed(2)}`;
+    return formatAeroMroMoney(v, ccy);
+  };
+
+  if (summaryEl) {
+    const warnSuffix = report.warnings.length > 0 ? ` · ${report.warnings.length} notice(s): ${report.warnings.join(" | ")}` : "";
+    summaryEl.textContent = hasChecks
+      ? `${report.overallStatus} · ${report.passCount} Pass · ${report.warningCount} Watch · ${report.failCount} Fail (${m.periodCount} periods)${warnSuffix}`
+      : "No Aerospace Tier-1 Aftermarket, EFH, Shop Visits, Backlog or LTSA schedule detected.";
+  }
+
+  const cardStatus = (list: AeroMroAuditReport["checks"]): "PASS" | "WARNING" | "FAIL" =>
+    list.some((c) => c.status === "FAIL") ? "FAIL" : list.some((c) => c.status === "WARNING") ? "WARNING" : "PASS";
+
+  const addCard = (title: string, status: "PASS" | "WARNING" | "FAIL", lines: string[]) => {
+    const card = el("div", "covenant-card");
+    const head = el("div", "covenant-card-head");
+    head.appendChild(el("strong", "", title));
+    head.appendChild(
+      el(
+        "span",
+        `sev-badge ${status === "FAIL" ? "sev-red" : status === "WARNING" ? "sev-amber" : "sev-green"}`,
+        status === "FAIL" ? "FAIL" : status === "WARNING" ? "WATCH" : "PASS",
+      ),
+    );
+    card.appendChild(head);
+    for (const ln of lines) card.appendChild(el("div", "covenant-meta mono-sm", ln));
+    gridEl.appendChild(card);
+  };
+
+  const isBacklogFleet = (c: AeroMroAuditReport["checks"][number]) =>
+    /ORDERS_BTB|BACKLOG_CARRY|INSTALLED_BASE|LTSA_CONTRACT|WATCH_BOOK_TO_BILL/.test(c.kind) ||
+    ((c.kind === "AERO_EVAL_ERROR" || c.kind === "AERO_DOMAIN_PROOF") &&
+      /\b(?:orders?|book-?to-?bill|backlog|fleet|deliveries|retirements)\b/i.test(c.title)) ||
+    ((c.kind === "AERO_EVAL_ERROR" || c.kind === "AERO_DOMAIN_PROOF") &&
+      /\bltsa\b/i.test(c.title) &&
+      !/\b(?:revenues?|sales|services?)\b/i.test(c.title));
+  const isRevOps = (c: AeroMroAuditReport["checks"][number]) =>
+    !isBacklogFleet(c) &&
+    (/REV_MIX|EFH_SHOP|GROSS_MARGIN|OP_PROFIT|EBITDA|AFTERMARKET_MARGIN|WATCH_AFTERMARKET|WATCH_EBITDA/.test(c.kind) ||
+      ((c.kind === "AERO_EVAL_ERROR" || c.kind === "AERO_DOMAIN_PROOF") &&
+        /\b(?:revenue|aftermarket|oe|efh|flying\s+hours|shop\s+visits?|gross|cogs|operating|ebit|ebitda|pbh|ltsa)\b/i.test(c.title)));
+
+  const opsChecks = report.checks.filter(isRevOps);
+  const blChecks = report.checks.filter(isBacklogFleet);
+  const capChecks = report.checks.filter((c) => !isRevOps(c) && !isBacklogFleet(c));
+
+  if (opsChecks.length > 0 || m.latestTotalRevenue !== undefined || m.latestAftermarketMixPct !== undefined) {
+    addCard("Aftermarket Mix, EFH & Profitability", cardStatus(opsChecks), [
+      `Revenue / AM Mix / GM: ${m.latestTotalRevenue !== undefined ? formatAeroMroMoney(m.latestTotalRevenue, aCcy) : "—"} · ${m.latestAftermarketMixPct !== undefined ? `${m.latestAftermarketMixPct.toFixed(1)}%` : "—"} · ${m.latestGrossMarginPct !== undefined ? `${m.latestGrossMarginPct.toFixed(1)}%` : "—"}`,
+      `Adj. EBITDA / AM Margin (${formatAeroMroSubsectorLabel(m.subsector)}): ${m.latestAdjEbitdaMarginPct !== undefined ? `${m.latestAdjEbitdaMarginPct.toFixed(1)}%` : "—"} · ${m.latestAftermarketMarginPct !== undefined ? `${m.latestAftermarketMarginPct.toFixed(1)}%` : "—"}`,
+    ]);
+  }
+  if (blChecks.length > 0 || m.latestEndBacklog !== undefined || m.latestEndInstalledFleet !== undefined) {
+    addCard("Orders, Backlog, Fleet & Shop Visits", cardStatus(blChecks), [
+      `Book-to-Bill / Backlog: ${m.latestBookToBill !== undefined ? `${m.latestBookToBill.toFixed(2)}×` : "—"} · ${m.latestEndBacklog !== undefined ? formatAeroMroMoney(m.latestEndBacklog, aCcy) : "—"}`,
+      `Installed Fleet / Shop Visits: ${m.latestEndInstalledFleet !== undefined ? Math.round(m.latestEndInstalledFleet).toLocaleString("en-US") : "—"} · ${m.latestShopVisits !== undefined ? Math.round(m.latestShopVisits).toLocaleString("en-US") : "—"}`,
+    ]);
+  }
+  if (capChecks.length > 0 || m.latestFcfConversionPct !== undefined || m.latestRoicPct !== undefined || m.latestNetDebtToEbitda !== undefined) {
+    addCard("R&D, FCF Conversion, ROIC & Leverage", cardStatus(capChecks), [
+      `FCF / FCF Conv / R&D: ${m.latestFreeCashFlow !== undefined ? formatAeroMroMoney(m.latestFreeCashFlow, aCcy) : "—"} · ${m.latestFcfConversionPct !== undefined ? `${m.latestFcfConversionPct.toFixed(1)}%` : "—"} · ${m.latestRdIntensityPct !== undefined ? `${m.latestRdIntensityPct.toFixed(1)}%` : "—"}`,
+      `ROIC / Net Leverage (${aSym}): ${m.latestRoicPct !== undefined ? `${m.latestRoicPct.toFixed(1)}%` : "—"} · ${m.latestNetDebtToEbitda !== undefined ? `${m.latestNetDebtToEbitda.toFixed(2)}×` : "—"}`,
+    ]);
+  }
+
+  for (const c of report.checks) {
+    const tr = document.createElement("tr");
+    tr.appendChild(el("td", "mono-sm", c.id));
+    const chkTd = document.createElement("td");
+    chkTd.appendChild(el("div", "", c.title));
+    chkTd.appendChild(el("div", "covenant-meta", c.detail));
+    tr.appendChild(chkTd);
+    const chkCcy = c.currency || aCcy;
+    tr.appendChild(el("td", "mono-sm", fmtVal(c.expectedValue, c.unit, chkCcy)));
+    tr.appendChild(el("td", "mono-sm", fmtVal(c.actualValue, c.unit, chkCcy)));
+    const cellsTd = document.createElement("td");
+    if (c.refs.length === 0) {
+      cellsTd.textContent = "—";
+    } else {
+      for (const r of c.refs) {
+        const btn = el("button", "cell-jump-btn mono-sm", `${r.sheet}!${r.address}`);
+        btn.type = "button";
+        btn.addEventListener("click", () => jumpToWorkbookCell(r.sheet, r.address));
+        cellsTd.appendChild(btn);
+      }
+    }
+    tr.appendChild(cellsTd);
+    const stTd = document.createElement("td");
+    stTd.appendChild(
+      el(
+        "span",
+        `sev-badge ${c.status === "FAIL" ? "sev-red" : c.status === "WARNING" ? "sev-amber" : "sev-green"}`,
+        c.status === "FAIL" ? "FAIL" : c.status === "WARNING" ? "WATCH" : "PASS",
+      ),
+    );
+    tr.appendChild(stTd);
+    tbody.appendChild(tr);
+  }
+}
+
+function wireAeroMroPanelEvents(): void {
+  const openBtn = document.getElementById("open-aeromro-btn");
+  const closeBtn = document.getElementById("close-aeromro-btn");
+  const panel = document.getElementById("aeromro-panel");
+  const exportXlsxBtn = document.getElementById("aeromro-export-xlsx-btn");
+  const copyMdBtn = document.getElementById("aeromro-copy-md-btn");
+  const closeAeroMroPanel = () => {
+    panel?.classList.add("hidden");
+    openBtn?.setAttribute("aria-expanded", "false");
+    aeroMroCopyGen++;
+    if (aeroMroCopyTimer) {
+      clearTimeout(aeroMroCopyTimer);
+      aeroMroCopyTimer = null;
+    }
+    if (copyMdBtn) copyMdBtn.textContent = "Copy Aero Memo";
+  };
+  openBtn?.addEventListener("click", () => {
+    if (!panel) return;
+    if (!panel.classList.contains("hidden")) {
+      closeAeroMroPanel();
+      return;
+    }
+    panel.classList.remove("hidden");
+    openBtn.setAttribute("aria-expanded", "true");
+    recomputeAndRenderAeroMroPanel();
+    panel.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  });
+  closeBtn?.addEventListener("click", closeAeroMroPanel);
+  exportXlsxBtn?.addEventListener("click", () => {
+    if (!state.aeroMroReport) recomputeAndRenderAeroMroPanel();
+    if (!state.aeroMroReport || state.aeroMroReport.overallStatus === "INCOMPLETE") return;
+    try {
+      const bytes = exportAerospaceMroAuditXlsx(state.aeroMroReport, state.engagement);
+      const base = state.aeroMroReport.sourceName.replace(/[^A-Za-z0-9._-]+/g, "_").slice(0, 48);
+      triggerDownload(
+        bytes,
+        `Crossfoot_AeroMRO_${base}.xlsx`,
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      );
+    } catch (err) {
+      showErrorBanner(`Aerospace MRO .xlsx export failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  });
+  copyMdBtn?.addEventListener("click", async () => {
+    if (!state.aeroMroReport) recomputeAndRenderAeroMroPanel();
+    if (!state.aeroMroReport || state.aeroMroReport.overallStatus === "INCOMPLETE") return;
+    const gen = ++aeroMroCopyGen;
+    const md = renderAerospaceMroAuditMarkdown(state.aeroMroReport, state.engagement)
+      .replace(/\r\n?/g, "\n")
+      .replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, "?");
+    try {
+      await navigator.clipboard.writeText(md);
+      if (gen !== aeroMroCopyGen || panel?.classList.contains("hidden")) return;
+      copyMdBtn.textContent = "Copied Memo ✓";
+      if (aeroMroCopyTimer) clearTimeout(aeroMroCopyTimer);
+      aeroMroCopyTimer = setTimeout(() => {
+        if (gen !== aeroMroCopyGen) return;
+        copyMdBtn.textContent = "Copy Aero Memo";
+        aeroMroCopyTimer = null;
+      }, 2000);
+    } catch {
+      if (gen === aeroMroCopyGen) {
+        showErrorBanner("Clipboard write blocked by browser — download Aero MRO .xlsx instead.");
       }
     }
   });

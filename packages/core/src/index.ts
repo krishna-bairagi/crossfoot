@@ -98,4 +98,5 @@ export * from "./timberForestryLumberAudit.ts";
 export * from "./oilfieldServicesDrillingAudit.ts";
 export * from "./selfStorageColdStorageReitAudit.ts";
 export * from "./homeImprovementHardwareRetailAudit.ts";
+export * from "./aerospaceMroEnginesAudit.ts";
 export * from "./dealRoom.ts";
