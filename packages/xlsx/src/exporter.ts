@@ -43,6 +43,8 @@ import {
   formatLendMoney,
   formatDcMoney,
   formatDcUnitPrice,
+  formatBdcMoney,
+  formatBdcPerShare,
   type BinderAuditReport,
   type CovenantComplianceReport,
   type CrossfootReport,
@@ -104,6 +106,7 @@ import {
   type CloudAuditReport,
   type LendAuditReport,
   type DcAuditReport,
+  type BdcAuditReport,
   type SaasCohortAuditReport,
   type EngagementMetadata,
   type ForensicAuditReport,
@@ -9837,5 +9840,151 @@ export function exportDataCenterInfraAuditXlsx(
   return buildCleanXlsxBytes([
     { name: "_Crossfoot_DC_Audit", rows: auditRows },
     { name: "_Crossfoot_DC_Sched", rows: schedRows },
+  ]);
+}
+
+/**
+ * v8.9.0 (1,020 CANONICAL FUNCTIONS!): Export Institutional Private Credit, 1940 Act BDC & Direct Lending Audit Workbook!
+ * Two-tab binary .xlsx with live `=COUNTIF` audit summary + 32-column institutional schedule + formula-injection neutralization.
+ */
+export function exportPrivateCreditBdcAuditXlsx(
+  report: BdcAuditReport,
+  engagement?: EngagementMetadata,
+): Uint8Array {
+  const clip = (s: string) => s.replace(/[\x00-\x08\x0b-\x0c\x0e-\x1f\x7f-\x9f]/g, " ").slice(0, 32000);
+  const safeText = (s: string) => {
+    const c = clip(s);
+    return /^[=+\-@\t\r\n]/.test(c) || /^[=+\-@]/.test(c.trimStart()) ? `'${c}` : c;
+  };
+  const fmtVal = (v: number | string, u: BdcAuditReport["checks"][number]["unit"], ccy: string): string => {
+    if (typeof v === "string") return safeText(v);
+    if (u === "PERCENT") return `${(v * 100).toFixed(2)}%`;
+    if (u === "MULTIPLE") return `${v.toFixed(2)}x`;
+    if (u === "PER_SHARE") return formatBdcPerShare(v, ccy);
+    return formatBdcMoney(v, ccy);
+  };
+
+  const checkRows: SimpleSheetInput["rows"] = report.checks.map((c) => [
+    c.id,
+    c.accountKey,
+    safeText(c.period ?? "—"),
+    safeText(c.label),
+    safeText(fmtVal(c.expected, c.unit, c.currency)),
+    safeText(fmtVal(c.actual, c.unit, c.currency)),
+    c.status,
+    safeText(c.refs.map((r) => `${r.sheet}!${r.address}`).join(", ") || "—"),
+    safeText(c.detail),
+  ]);
+
+  const metaRows: SimpleSheetInput["rows"] = [
+    ["Crossfoot Private Credit, 1940 Act BDC & Direct Lending Audit Report", `v${CROSSFOOT_VERSION}`],
+    ["Issuer / Client", safeText(engagement?.clientName ?? report.sourceName)],
+    ...(engagement?.engagementPeriod ? [["Engagement Period", safeText(engagement.engagementPeriod)]] : []),
+    ...(engagement?.preparedBy ? [["Prepared By", safeText(engagement.preparedBy)]] : []),
+    ...(engagement?.reviewer ? [["Reviewer", safeText(engagement.reviewer)]] : []),
+    ["Standard", report.metrics.standardLabel],
+    ["Overall Status", report.overallStatus],
+    ["Currency", safeText(report.currency)],
+  ];
+  const firstCheckRow = metaRows.length + 6;
+  const lastCheckRow = Math.max(firstCheckRow, firstCheckRow + checkRows.length - 1);
+
+  const auditRows: SimpleSheetInput["rows"] = [
+    ...metaRows,
+    ["Pass Checks", { formula: `=COUNTIF(G${firstCheckRow}:G${lastCheckRow},"PASS")`, value: report.passCount }],
+    ["Warning Checks", { formula: `=COUNTIF(G${firstCheckRow}:G${lastCheckRow},"WARNING")`, value: report.warningCount }],
+    ["Fail Checks", { formula: `=COUNTIF(G${firstCheckRow}:G${lastCheckRow},"FAIL")`, value: report.failCount }],
+    [],
+    ["ID", "AccountKey", "Period", "Check", "Expected", "Actual", "Status", "Cells", "Detail"],
+    ...checkRows,
+    ...(report.warnings.length > 0 ? [[], ["Warnings"], ...report.warnings.map((w) => [safeText(w)])] : []),
+  ];
+
+  const numCell = (v: number | undefined, ccy: string): SimpleCellInput | string =>
+    v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: ccy === "JPY" || ccy === "KRW" ? 8 : 5 } : "—";
+  const neutralDecCell = (v: number | undefined): SimpleCellInput | string =>
+    v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: 5 } : "—";
+  const intCell = (v: number | undefined): SimpleCellInput | string =>
+    v !== undefined && Number.isFinite(v) ? { value: Math.round(v), styleIdx: 8 } : "—";
+  const pctCell = (v: number | undefined): SimpleCellInput | string =>
+    v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: 4 } : "—";
+
+  const schedRows: SimpleSheetInput["rows"] = [
+    ["Crossfoot Private Credit, 1940 Act BDC & Direct Lending Schedule", `v${CROSSFOOT_VERSION}`],
+    ["Source", safeText(report.sourceName)],
+    [],
+    [
+      "Sheet",
+      "Period",
+      "Currency",
+      "Months",
+      "Beg Port FV",
+      "Gross Fundings",
+      "Exits/Repay",
+      "Net Gain/Loss",
+      "End Port FV",
+      "End Port Cost",
+      "FV / Cost %",
+      "Cash Interest",
+      "PIK Interest",
+      "Div & Fee Inc",
+      "Total Inv Inc",
+      "PIK Share %",
+      "Interest Exp",
+      "Mgmt/Inc Fees",
+      "Other OpEx",
+      "NII",
+      "NII / Share",
+      "Div / Share",
+      "Div Cov %",
+      "Total NAV",
+      "NAV / Share",
+      "Non-Accr Cost",
+      "Non-Accr Cost %",
+      "Non-Accr FV",
+      "Non-Accr FV %",
+      "Total Debt",
+      "Debt / Equity",
+      "1940 Act Cov %",
+    ],
+    ...report.schedule.map((s) => [
+      safeText(s.sheet),
+      safeText(s.period),
+      safeText(s.currency),
+      intCell(s.monthsInPeriod),
+      numCell(s.begPortfolioFv, s.begPortfolioFvCcy ?? s.currency),
+      numCell(s.grossFundings, s.grossFundingsCcy ?? s.currency),
+      numCell(s.exitsRepayments, s.exitsRepaymentsCcy ?? s.currency),
+      numCell(s.netGainLoss, s.netGainLossCcy ?? s.currency),
+      numCell(s.endPortfolioFv, s.endPortfolioFvCcy ?? s.currency),
+      numCell(s.endPortfolioCost, s.endPortfolioCostCcy ?? s.currency),
+      pctCell(s.fvToCostPct),
+      numCell(s.cashInterestInc, s.cashInterestIncCcy ?? s.currency),
+      numCell(s.pikInterestInc, s.pikInterestIncCcy ?? s.currency),
+      numCell(s.divFeeInc, s.divFeeIncCcy ?? s.currency),
+      numCell(s.totalInvInc, s.totalInvIncCcy ?? s.currency),
+      pctCell(s.pikSharePct),
+      numCell(s.interestFinancingExp, s.interestFinancingExpCcy ?? s.currency),
+      numCell(s.mgmtIncentiveFees, s.mgmtIncentiveFeesCcy ?? s.currency),
+      numCell(s.otherOpex, s.otherOpexCcy ?? s.currency),
+      numCell(s.nii, s.niiCcy ?? s.currency),
+      numCell(s.niiPerShare, s.niiPerShareCcy ?? s.currency),
+      numCell(s.divPerShare, s.divPerShareCcy ?? s.currency),
+      pctCell(s.divCoveragePct),
+      numCell(s.totalNav, s.totalNavCcy ?? s.currency),
+      numCell(s.navPerShare, s.navPerShareCcy ?? s.currency),
+      numCell(s.nonAccrualCost, s.nonAccrualCostCcy ?? s.currency),
+      pctCell(s.nonAccrualCostPct),
+      numCell(s.nonAccrualFv, s.nonAccrualFvCcy ?? s.currency),
+      pctCell(s.nonAccrualFvPct),
+      numCell(s.totalDebt, s.totalDebtCcy ?? s.currency),
+      neutralDecCell(s.debtToEquity),
+      pctCell(s.assetCoveragePct),
+    ]),
+  ];
+
+  return buildCleanXlsxBytes([
+    { name: "_Crossfoot_BDC_Audit", rows: auditRows },
+    { name: "_Crossfoot_BDC_Sched", rows: schedRows },
   ]);
 }

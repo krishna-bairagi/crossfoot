@@ -1,7 +1,7 @@
 /**
- * Crossfoot v8.8.0 — 66-Pillar Institutional M&A / QoE & Investment Committee (IC) Deal-Room Diligence Suite! (1,010 CANONICAL EXCEL FUNCTIONS!)
+ * Crossfoot v8.9.0 — 67-Pillar Institutional M&A / QoE & Investment Committee (IC) Deal-Room Diligence Suite! (1,020 CANONICAL EXCEL FUNCTIONS!)
  *
- * Orchestrates ALL 65 deterministic Crossfoot financial verification engines in a single zero-upload pass (weights sum = 100%: 35×2% + 30×1% = 100% EXACT!).
+ * Orchestrates ALL 67 deterministic Crossfoot financial verification engines in a single zero-upload pass (weights sum = 100%: 33×2% + 34×1% = 100% EXACT!).
  *  1. Excel Formula AST & Structural Integrity Audit (2%)
  *  2. 3-Statement Integrated Model Audit (2%)
  *  3. Institutional DCF, Enterprise Value Bridge & Multiples Valuation Audit (2%)
@@ -35,7 +35,7 @@
  * 31. ASC 944 / IFRS 17 Insurance Loss-Reserve & IBNR Rollforward, Underwriting Combined Ratio, DAC & CSM Audit (2%)
  * 32. ASC 946 / IFRS 10 PE/VC/Hedge Fund NAV Waterfall, Partner Capital Account, Carried Interest & ILPA Multiples Audit (2%)
  * 33. ASC 932 / SEC Reg S-X 4-10 / IFRS 6 Oil, Gas & Mining Extractive Reserves, DD&A, SMOG / PV-10 & Ceiling Test Audit (2%)
- * 34. NAREIT / EPRA Commercial Real Estate & REIT FFO, AFFO, Same-Store NOI, Cap Rate Valuation & CRE Debt Audit (2%)
+ * 34. NAREIT / EPRA Commercial Real Estate & REIT FFO, AFFO, Same-Store NOI, Cap Rate Valuation & CRE Debt Audit (1%)
  * 35. Basel III / FFIEC Call Report Bank Capital Adequacy (CET1/T1/RBC/Leverage), NIM, Efficiency, LDR, LCR & NSFR Audit (2%)
  * 36. DOT Form 41 / IATA Aviation, Shipping & Fleet Economics (RASM, CASM, Fuel, EBITDAR & Utilization) Audit (2%)
  * 37. FCC / IFRS Telecom, Media & Cable Subscriber Economics (ARPU, Churn, Net Adds, SAC, LTV, OIBDA, CapEx & Tower Tenancy) Audit (2%)
@@ -134,6 +134,7 @@ import { runEdtechEduAudit, formatEduUnitMoney, type EduAuditReport } from "./ed
 import { runCloudCyberAiAudit, type CloudAuditReport } from "./cloudCyberAiAudit.ts";
 import { runConsumerLendingAudit, type LendAuditReport } from "./consumerLendingAudit.ts";
 import { runDataCenterInfraAudit, type DcAuditReport } from "./dataCenterInfraAudit.ts";
+import { runPrivateCreditBdcAudit, type BdcAuditReport } from "./privateCreditBdcAudit.ts";
 
 export type DiligencePillarId =
   | "EXCEL_AST"
@@ -195,6 +196,7 @@ export type DiligencePillarId =
   | "CLOUD_CYBER_AI"
   | "CONSUMER_LENDING_BNPL"
   | "DATA_CENTER_DIGITAL_INFRA"
+  | "PRIVATE_CREDIT_BDC"
   | "FX_TRANSLATION"
   | "SAAS_COHORT"
   | "CAP_TABLE"
@@ -307,6 +309,7 @@ export interface DealRoomDiligenceReport {
   cloudAudit?: CloudAuditReport;
   lendingAudit?: LendAuditReport;
   dataCenterAudit?: DcAuditReport;
+  privateCreditAudit?: BdcAuditReport;
   fx?: FxTranslationAuditReport;
   saas?: SaasCohortAuditReport;
   capTable?: CapTableAuditReport;
@@ -3539,7 +3542,7 @@ export function runExecutiveDiligenceSuite(
       name: "NAREIT / EPRA REIT FFO, NOI & NAV",
       status: reitAudit.overallStatus,
       score: reitScore,
-      weight: 2,
+      weight: 1,
       passCount: reitAudit.passCount,
       warningCount: reitAudit.warningCount,
       failCount: reitAudit.failCount,
@@ -3567,7 +3570,7 @@ export function runExecutiveDiligenceSuite(
       name: "NAREIT / EPRA REIT FFO, NOI & NAV",
       status: "NOT_APPLICABLE",
       score: null,
-      weight: 2,
+      weight: 1,
       passCount: 0,
       warningCount: 0,
       failCount: 0,
@@ -6493,7 +6496,138 @@ export function runExecutiveDiligenceSuite(
     });
   }
 
-  // ── Pillar 60: Multi-Currency ASC 830 FX & Constant-Currency Audit (Weight 1 — 34×2% + 32×1% = 100%) ──
+  // ── Pillar 60: Institutional Private Credit, 1940 Act BDCs & Direct Lending (Weight 1 — v8.9.0; 33×2% + 34×1% = 100%) ──
+  const privateCreditAudit = runPrivateCreditBdcAudit(input, { materiality: safeMateriality });
+  if (privateCreditAudit.overallStatus !== "INCOMPLETE") {
+    for (const w of privateCreditAudit.warnings) addWarning(w);
+    const bFails = privateCreditAudit.checks.filter((c) => c.status === "FAIL");
+    const bSchedByKey = new Map(privateCreditAudit.schedule.map((s) => [`${s.sheet}|${s.periodColIdx}`, s]));
+    const isCascadingBdcDerived = (c: (typeof bFails)[number]): boolean => {
+      const sched = bSchedByKey.get(`${c.sheet}|${c.periodColIdx}`);
+      if (c.accountKey === "BDC_PORTFOLIO_CARRYFORWARD_PROOF" && sched && typeof c.actual === "number") {
+        const rfFail = bFails.find(
+          (o) => o.sheet === c.sheet && o.accountKey === "BDC_PORTFOLIO_ROLLFORWARD_PROOF" && c.label.includes(`(${o.period} ->`),
+        );
+        if (rfFail && typeof rfFail.expected === "number") {
+          if (Math.abs(c.actual - rfFail.expected) <= Math.max(sched.moneyTol, 0.005 * Math.abs(rfFail.expected))) return true;
+        }
+      }
+      const rfFail = bFails.find((o) => o.sheet === c.sheet && o.periodColIdx === c.periodColIdx && o.accountKey === "BDC_PORTFOLIO_ROLLFORWARD_PROOF");
+      if (rfFail && typeof rfFail.expected === "number" && rfFail.expected > 0 && sched && typeof c.actual === "number") {
+        if (c.accountKey === "BDC_FV_TO_COST_PROOF" && sched.endPortfolioCost && sched.endPortfolioCost > 0) {
+          if (Math.abs(c.actual - rfFail.expected / sched.endPortfolioCost) <= 0.005) return true;
+        } else if (c.accountKey === "BDC_NON_ACCRUAL_FV_PROOF" && sched.nonAccrualFv !== undefined && typeof c.expected === "number") {
+          const impNaFv = sched.nonAccrualFv / rfFail.expected;
+          const tightTol = Math.min(0.0025, Math.max(0.0005, 0.05 * Math.abs(impNaFv)));
+          if (Math.abs(c.actual - impNaFv) <= tightTol && Math.abs(c.actual - impNaFv) < Math.abs(c.actual - c.expected)) return true;
+        }
+      }
+      const incFail = bFails.find((o) => o.sheet === c.sheet && o.periodColIdx === c.periodColIdx && o.accountKey === "BDC_INCOME_MIX_PROOF");
+      const niiFail = bFails.find((o) => o.sheet === c.sheet && o.periodColIdx === c.periodColIdx && o.accountKey === "BDC_NII_BRIDGE_PROOF");
+      const niiPsFail = bFails.find((o) => o.sheet === c.sheet && o.periodColIdx === c.periodColIdx && o.accountKey === "BDC_NII_PS_PROOF");
+      const navPsFail = bFails.find((o) => o.sheet === c.sheet && o.periodColIdx === c.periodColIdx && o.accountKey === "BDC_NAV_PS_PROOF");
+      const dteFail = bFails.find((o) => o.sheet === c.sheet && o.periodColIdx === c.periodColIdx && o.accountKey === "BDC_DEBT_TO_EQUITY_PROOF");
+      const fvCostFail = bFails.find((o) => o.sheet === c.sheet && o.periodColIdx === c.periodColIdx && o.accountKey === "BDC_FV_TO_COST_PROOF");
+      // RT79-07: use signed effectiveTotalExpenses instead of Math.abs(...)
+      const schedExp =
+        sched?.effectiveTotalExpenses ??
+        ((sched?.interestFinancingExp ?? 0) + (sched?.mgmtIncentiveFees ?? 0) + (sched?.otherOpex ?? 0));
+      if (incFail && typeof incFail.expected === "number" && incFail.expected > 0 && sched && typeof c.actual === "number") {
+        if (c.accountKey === "BDC_PIK_PCT_PROOF" && sched.pikInterestInc !== undefined) {
+          if (Math.abs(c.actual - sched.pikInterestInc / incFail.expected) <= 0.005) return true;
+        } else if (c.accountKey === "BDC_NII_BRIDGE_PROOF") {
+          const impNii = incFail.expected - schedExp;
+          if (Math.abs(c.actual - impNii) <= Math.max(sched.moneyTol, 0.005 * Math.abs(impNii))) return true;
+        }
+      }
+      if (c.accountKey === "BDC_NII_PS_PROOF" && sched && typeof c.actual === "number") {
+        const sh = sched.weightedAvgShares ?? sched.endingShares;
+        const niiCands: number[] = [];
+        if (niiFail && typeof niiFail.expected === "number") niiCands.push(niiFail.expected);
+        if (incFail && typeof incFail.expected === "number") niiCands.push(incFail.expected - schedExp);
+        if (sh && sh > 0 && niiCands.some((n) => Math.abs((c.actual as number) - n / sh) <= Math.max(0.02, 0.005 * Math.abs(n / sh)))) {
+          return true;
+        }
+        // RT79-12: shared Ending Shares root cause (when NII/sh fell back to endingShares and NAV/sh also failed on endingShares)
+        if (!sched.weightedAvgShares && navPsFail && sched.totalNav && sched.navPerShare && sched.navPerShare > 0 && sched.nii !== undefined) {
+          const impEndSh = sched.totalNav / sched.navPerShare;
+          if (impEndSh > 0 && Math.abs(c.actual - sched.nii / impEndSh) <= Math.max(0.02, 0.005 * Math.abs(sched.nii / impEndSh))) return true;
+        }
+      }
+      if (c.accountKey === "BDC_DIV_COVERAGE_PROOF" && sched && sched.divPerShare && sched.divPerShare > 0 && typeof c.actual === "number") {
+        const sh = sched.weightedAvgShares ?? sched.endingShares;
+        const psCands: number[] = [];
+        if (niiPsFail && typeof niiPsFail.expected === "number") psCands.push(niiPsFail.expected);
+        if (sh && sh > 0 && niiFail && typeof niiFail.expected === "number") psCands.push(niiFail.expected / sh);
+        if (psCands.some((p) => Math.abs((c.actual as number) - p / sched.divPerShare!) <= 0.01)) return true;
+      }
+      // RT79-12: shared Total Debt root cause (Debt-to-Equity -> 1940 Act Asset Coverage: AssetCov = 1 + 1/DTE)
+      if (c.accountKey === "BDC_ASSET_COVERAGE_PROOF" && dteFail && sched && typeof c.actual === "number") {
+        if (sched.debtToEquity && sched.debtToEquity > 0) {
+          const impAcFromDte = 1 + 1 / sched.debtToEquity;
+          if (Math.abs(c.actual - impAcFromDte) <= 0.015) return true;
+        }
+      }
+      // RT79-12: shared Total NAV root cause (NAV/Share -> Debt-to-Equity & 1940 Act Asset Coverage)
+      if (navPsFail && sched && sched.navPerShare && sched.navPerShare > 0 && typeof c.actual === "number") {
+        const navSh = sched.endingShares ?? sched.weightedAvgShares;
+        if (navSh && navSh > 0 && sched.totalDebt && sched.totalDebt > 0) {
+          const impNav = sched.navPerShare * navSh;
+          if (c.accountKey === "BDC_DEBT_TO_EQUITY_PROOF" && Math.abs(c.actual - sched.totalDebt / impNav) <= 0.025) return true;
+          if (c.accountKey === "BDC_ASSET_COVERAGE_PROOF" && Math.abs(c.actual - (impNav + sched.totalDebt) / sched.totalDebt) <= 0.015) return true;
+        }
+      }
+      // RT79-12: shared Ending Portfolio Cost root cause (FV/Cost -> Non-Accrual Cost %)
+      if (c.accountKey === "BDC_NON_ACCRUAL_COST_PROOF" && fvCostFail && sched && sched.endPortfolioFv && sched.fvToCostPct && sched.fvToCostPct > 0 && sched.nonAccrualCost !== undefined && typeof c.actual === "number" && typeof c.expected === "number") {
+        const impCost = sched.endPortfolioFv / sched.fvToCostPct;
+        const impNaCost = sched.nonAccrualCost / impCost;
+        const tightTol = Math.min(0.0025, Math.max(0.0005, 0.05 * Math.abs(impNaCost)));
+        if (Math.abs(c.actual - impNaCost) <= tightTol && Math.abs(c.actual - impNaCost) < Math.abs(c.actual - c.expected)) return true;
+      }
+      return false;
+    };
+    const bIndepFails = bFails.filter((c) => !isCascadingBdcDerived(c)).length;
+    const bDerivedFails = bFails.length - bIndepFails;
+    const bScore = Math.max(0, Math.round(100 - bIndepFails * 25 - bDerivedFails * 8 - privateCreditAudit.warningCount * 8));
+    const bTags: string[] = [];
+    if (privateCreditAudit.metrics.latestPikSharePct !== undefined) bTags.push(`PIK ${(privateCreditAudit.metrics.latestPikSharePct * 100).toFixed(1)}%`);
+    if (privateCreditAudit.metrics.latestDivCoveragePct !== undefined) bTags.push(`DivCov ${(privateCreditAudit.metrics.latestDivCoveragePct * 100).toFixed(0)}%`);
+    if (privateCreditAudit.metrics.latestDebtToEquity !== undefined) bTags.push(`D/E ${privateCreditAudit.metrics.latestDebtToEquity.toFixed(2)}x`);
+    if (privateCreditAudit.metrics.latestAssetCoveragePct !== undefined) bTags.push(`1940Act ${(privateCreditAudit.metrics.latestAssetCoveragePct * 100).toFixed(0)}%`);
+    pillars.push({
+      id: "PRIVATE_CREDIT_BDC",
+      name: "Private Credit & 1940 Act BDCs",
+      status: privateCreditAudit.overallStatus,
+      score: bScore,
+      weight: 1,
+      passCount: privateCreditAudit.passCount,
+      warningCount: privateCreditAudit.warningCount,
+      failCount: privateCreditAudit.failCount,
+      headline: `${privateCreditAudit.metrics.standardLabel} (${privateCreditAudit.metrics.periodCount} periods${bTags.length > 0 ? ` · ${bTags.join(" · ")}` : ""}): ${privateCreditAudit.passCount} Pass · ${privateCreditAudit.warningCount} Warn · ${privateCreditAudit.failCount} Fail`,
+    });
+    for (const c of privateCreditAudit.checks) {
+      if (c.status === "FAIL") {
+        const isDerived = isCascadingBdcDerived(c);
+        pushFlag("PRIVATE_CREDIT_BDC", "Private Credit & 1940 Act BDCs", isDerived ? "HIGH" : "CRITICAL", "RED", c.label, c.detail, c.refs);
+      } else if (c.status === "WARNING") {
+        pushFlag("PRIVATE_CREDIT_BDC", "Private Credit & 1940 Act BDCs", "MEDIUM", "AMBER", c.label, c.detail, c.refs);
+      }
+    }
+  } else {
+    pillars.push({
+      id: "PRIVATE_CREDIT_BDC",
+      name: "Private Credit & 1940 Act BDCs",
+      status: "NOT_APPLICABLE",
+      score: null,
+      weight: 1,
+      passCount: 0,
+      warningCount: 0,
+      failCount: 0,
+      headline: "No Private Credit, 1940 Act BDC (PIK Income %, NII Dividend Coverage, Non-Accrual Cost/FV, NAV/Share or Asset Coverage) schedule detected.",
+    });
+  }
+
+  // ── Pillar 61: Multi-Currency ASC 830 FX & Constant-Currency Audit (Weight 1 — 33×2% + 34×1% = 100%) ──
   const fxMat =
     safeMateriality !== undefined
       ? safeMateriality
@@ -6933,6 +7067,7 @@ export function runExecutiveDiligenceSuite(
     cloudAudit,
     lendingAudit,
     dataCenterAudit,
+    privateCreditAudit,
     fx,
     saas,
     capTable,
@@ -6973,7 +7108,7 @@ export function buildDealRoomMemoMarkdown(
   lines.push(``);
 
   lines.push(
-    `## 66-Pillar Diligence Scorecard`,
+    `## 67-Pillar Diligence Scorecard`,
     ``,
     `| Pillar | Status | Score | Weight | Pass | Warn | Fail | Summary |`,
     `| --- | :---: | ---: | ---: | ---: | ---: | ---: | --- |`,

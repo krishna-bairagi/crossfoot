@@ -75,4 +75,5 @@ export * from "./edtechEduAudit.ts";
 export * from "./cloudCyberAiAudit.ts";
 export * from "./consumerLendingAudit.ts";
 export * from "./dataCenterInfraAudit.ts";
+export * from "./privateCreditBdcAudit.ts";
 export * from "./dealRoom.ts";

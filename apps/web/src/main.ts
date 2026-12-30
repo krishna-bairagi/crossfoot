@@ -112,6 +112,9 @@ import {
   buildDataCenterInfraAuditMemoMarkdown,
   formatDcMoney,
   formatDcUnitPrice,
+  buildPrivateCreditBdcAuditMemoMarkdown,
+  formatBdcMoney,
+  formatBdcPerShare,
   formatChemUnitMoney,
   buildSaasAuditMemoMarkdown,
   buildSignOffLedgerCsv,
@@ -199,6 +202,7 @@ import {
   runCloudCyberAiAudit,
   runConsumerLendingAudit,
   runDataCenterInfraAudit,
+  runPrivateCreditBdcAudit,
   runSaasCohortAudit,
   runThreeStatementModelAudit,
   runValuationAudit,
@@ -277,6 +281,7 @@ import {
   type CloudAuditReport,
   type LendAuditReport,
   type DcAuditReport,
+  type BdcAuditReport,
   type ReviewerSignOff,
   type RoundingMode,
   type SaasCohortAuditReport,
@@ -357,6 +362,7 @@ import {
   exportCloudCyberAiAuditXlsx,
   exportConsumerLendingAuditXlsx,
   exportDataCenterInfraAuditXlsx,
+  exportPrivateCreditBdcAuditXlsx,
   exportSaasCohortAuditXlsx,
   exportSensitivityXlsx,
   exportSurgicalAuditedXlsx,
@@ -526,6 +532,7 @@ interface StudioState {
   cloudReport: CloudAuditReport | null;
   lendingReport: LendAuditReport | null;
   dcReport: DcAuditReport | null;
+  bdcReport: BdcAuditReport | null;
   dealRoomReport: DealRoomDiligenceReport | null;
   activeExcelRiskKind: string | null;
   excelRiskCursor: number;
@@ -638,6 +645,7 @@ const state: StudioState = {
   cloudReport: null,
   lendingReport: null,
   dcReport: null,
+  bdcReport: null,
   dealRoomReport: null,
   activeExcelRiskKind: null,
   excelRiskCursor: 0,
@@ -2073,6 +2081,12 @@ function recomputeReportAndRender(): void {
     recomputeAndRenderDcPanel();
   } else {
     state.dcReport = null;
+  }
+  const bdcPanel = document.getElementById("bdc-panel");
+  if (bdcPanel && !bdcPanel.classList.contains("hidden")) {
+    recomputeAndRenderBdcPanel();
+  } else {
+    state.bdcReport = null;
   }
   const drPanel = document.getElementById("dealroom-panel");
   if (drPanel && !drPanel.classList.contains("hidden")) {
@@ -4867,6 +4881,7 @@ function wireEvents(): void {
   wireCloudPanelEvents();
   wireLendingPanelEvents();
   wireDcPanelEvents();
+  wireBdcPanelEvents();
   wireDealRoomPanelEvents();
   wireManualSnipDrag();
 }
@@ -4941,6 +4956,7 @@ function resetSensitivityAndRiskUi(): void {
   state.cloudReport = null;
   state.lendingReport = null;
   state.dcReport = null;
+  state.bdcReport = null;
   state.dealRoomReport = null;
   lastSensWorkbookFileName = "";
   const sensPanel = document.getElementById("sensitivity-panel");
@@ -5668,6 +5684,26 @@ function resetSensitivityAndRiskUi(): void {
   if (dcGrid) clearChildren(dcGrid);
   const dcTbody = document.getElementById("dc-checks-tbody");
   if (dcTbody) clearChildren(dcTbody);
+  document.getElementById("bdc-panel")?.classList.add("hidden");
+  document.getElementById("open-bdc-btn")?.setAttribute("aria-expanded", "false");
+  const bdcSummary = document.getElementById("bdc-summary");
+  if (bdcSummary) bdcSummary.textContent = "";
+  const bdcExpBtn = document.getElementById("bdc-export-xlsx-btn") as HTMLButtonElement | null;
+  if (bdcExpBtn) bdcExpBtn.disabled = true;
+  const bdcCopyBtn = document.getElementById("bdc-copy-md-btn") as HTMLButtonElement | null;
+  bdcCopyGen++;
+  if (bdcCopyTimer) {
+    clearTimeout(bdcCopyTimer);
+    bdcCopyTimer = null;
+  }
+  if (bdcCopyBtn) {
+    bdcCopyBtn.disabled = true;
+    bdcCopyBtn.textContent = "Copy BDC Memo";
+  }
+  const bdcGrid = document.getElementById("bdc-summary-grid");
+  if (bdcGrid) clearChildren(bdcGrid);
+  const bdcTbody = document.getElementById("bdc-checks-tbody");
+  if (bdcTbody) clearChildren(bdcTbody);
   const autoGrid = document.getElementById("auto-summary-grid");
   if (autoGrid) clearChildren(autoGrid);
   const autoTbody = document.getElementById("auto-checks-tbody");
@@ -22148,6 +22184,303 @@ function wireDcPanelEvents(): void {
     } catch {
       if (gen === dcCopyGen) {
         showErrorBanner("Clipboard write blocked by browser — download Data Center .xlsx instead.");
+      }
+    }
+  });
+}
+
+function recomputeAndRenderBdcPanel(): void {
+  if (!state.xlsxModel && !state.pdfModel) {
+    state.bdcReport = null;
+    return;
+  }
+  const materiality = state.materialityMicro > 0n ? Number(state.materialityMicro) / 1_000_000 : undefined;
+  const report = runPrivateCreditBdcAudit(
+    { pdfModel: state.pdfModel ?? undefined, xlsxModel: state.xlsxModel ?? undefined },
+    { materiality },
+  );
+  state.bdcReport = report;
+  renderBdcPanel(report);
+}
+
+function renderBdcPanel(report: BdcAuditReport): void {
+  const summaryEl = document.getElementById("bdc-summary");
+  const gridEl = document.getElementById("bdc-summary-grid");
+  const tbody = document.getElementById("bdc-checks-tbody");
+  const exportBtn = document.getElementById("bdc-export-xlsx-btn") as HTMLButtonElement | null;
+  const copyBtn = document.getElementById("bdc-copy-md-btn") as HTMLButtonElement | null;
+
+  const isIncomplete = report.overallStatus === "INCOMPLETE";
+  if (exportBtn) exportBtn.disabled = isIncomplete;
+  if (copyBtn) copyBtn.disabled = isIncomplete;
+
+  const m = report.metrics;
+  const mCcy = m.latestCurrency ?? report.currency;
+  const fvCcy = m.latestPortfolioFvCurrency ?? mCcy;
+  const incCcy = m.latestTotalInvIncCurrency ?? mCcy;
+  const niiCcy = m.latestNiiPerShareCurrency ?? mCcy;
+  const navCcy = m.latestNavPerShareCurrency ?? mCcy;
+  if (summaryEl) {
+    const tags: string[] = [`${report.overallStatus} (${report.passCount} Pass · ${report.warningCount} Warn · ${report.failCount} Fail)`];
+    if (m.latestPikSharePct !== undefined) tags.push(`PIK ${(m.latestPikSharePct * 100).toFixed(1)}%`);
+    if (m.latestDivCoveragePct !== undefined) tags.push(`DivCov ${(m.latestDivCoveragePct * 100).toFixed(0)}%`);
+    if (m.latestDebtToEquity !== undefined) tags.push(`D/E ${m.latestDebtToEquity.toFixed(2)}x`);
+    if (m.latestAssetCoveragePct !== undefined) tags.push(`1940Act ${(m.latestAssetCoveragePct * 100).toFixed(0)}%`);
+    summaryEl.textContent = tags.join(" · ");
+  }
+
+  const fmtVal = (v: number | string, u: BdcAuditReport["checks"][number]["unit"], ccy: string): string => {
+    if (typeof v !== "number") return String(v);
+    if (u === "PERCENT") return `${(v * 100).toFixed(2)}%`;
+    if (u === "MULTIPLE") return `${v.toFixed(2)}x`;
+    if (u === "PER_SHARE") return formatBdcPerShare(v, ccy);
+    return formatBdcMoney(v, ccy);
+  };
+
+  if (gridEl) {
+    clearChildren(gridEl);
+    interface Card {
+      name: string;
+      status: "PASS" | "BREACH" | "AMBIGUOUS_ROUNDING";
+      badge: string;
+      lines: string[];
+    }
+    const cards: Card[] = [];
+
+    const isPortErr = (k: string) => /^BDC_ERR_(?:BEG_PORTFOLIO_FV|GROSS_FUNDINGS|EXITS_REPAYMENTS|NET_GAIN_LOSS|REALIZED_GAIN_LOSS|UNREALIZED_GAIN_LOSS|END_PORTFOLIO_FV|END_PORTFOLIO_COST|FV_TO_COST_PCT|NON_ACCRUAL_COST|NON_ACCRUAL_COST_PCT|NON_ACCRUAL_FV|NON_ACCRUAL_FV_PCT)$/.test(k);
+    const isIncErr = (k: string) => /^BDC_ERR_(?:CASH_INT_INC|PIK_INT_INC|TOTAL_INT_INC|DIV_FEE_INC|DIVIDEND_INC|FEE_OTHER_INC|TOTAL_INV_INC|PIK_SHARE_PCT|INT_FINANCING_EXP|MGMT_INCENTIVE_FEES|BASE_MGMT_FEES|INCOME_INCENTIVE_FEES|CAP_GAINS_INCENTIVE_FEES|ADMIN_FEES|EXCISE_TAX_EXP|OTHER_OPEX|TOTAL_OPEX|NII|WEIGHTED_AVG_SHARES|NII_PER_SHARE|DIV_PER_SHARE|DIV_COVERAGE_PCT)$/.test(k);
+    const isPortCcy = (c: BdcAuditReport["checks"][number]) =>
+      c.accountKey === "BDC_CURRENCY_MISMATCH" && /\b(?:Portfolio|Non-Accrual)\b/i.test(c.label);
+    const isIncCcy = (c: BdcAuditReport["checks"][number]) =>
+      c.accountKey === "BDC_CURRENCY_MISMATCH" && /\b(?:Investment Income|PIK|NII)\b/i.test(c.label);
+
+    const portChecks = report.checks.filter(
+      (c) =>
+        [
+          "BDC_PORTFOLIO_ROLLFORWARD_PROOF",
+          "BDC_PORTFOLIO_CARRYFORWARD_PROOF",
+          "BDC_FV_TO_COST_PROOF",
+          "BDC_NON_ACCRUAL_COST_PROOF",
+          "BDC_NON_ACCRUAL_FV_PROOF",
+          "BDC_WATCH_HIGH_NON_ACCRUAL",
+          "BDC_BEG_FV_DOMAIN_ERR",
+          "BDC_FUNDINGS_DOMAIN_ERR",
+          "BDC_END_FV_DOMAIN_ERR",
+          "BDC_END_COST_DOMAIN_ERR",
+          "BDC_NA_COST_DOMAIN_ERR",
+          "BDC_NA_EXCEEDS_COST_ERR",
+          "BDC_NA_COST_PCT_DOMAIN_ERR",
+          "BDC_NA_FV_DOMAIN_ERR",
+          "BDC_NA_EXCEEDS_FV_ERR",
+          "BDC_NA_FV_PCT_DOMAIN_ERR",
+        ].includes(c.accountKey) ||
+        isPortErr(c.accountKey) ||
+        isPortCcy(c),
+    );
+    if (portChecks.length > 0 || m.latestPortfolioFv !== undefined || m.latestNonAccrualCostPct !== undefined) {
+      const hasFail = portChecks.some((c) => c.status === "FAIL");
+      const hasWarn = !hasFail && portChecks.some((c) => c.status === "WARNING");
+      cards.push({
+        name: "Portfolio FV & Non-Accruals",
+        status: hasFail ? "BREACH" : hasWarn ? "AMBIGUOUS_ROUNDING" : "PASS",
+        badge: hasFail ? "BREAK" : hasWarn ? "REVIEW" : "TIED",
+        lines: [
+          `Portfolio FV / Mark: ${m.latestPortfolioFv !== undefined ? formatBdcMoney(m.latestPortfolioFv, fvCcy) : "—"} / ${m.latestFvToCostPct !== undefined ? `${(m.latestFvToCostPct * 100).toFixed(1)}%` : "—"}`,
+          `Non-Accrual (Cost / FV): ${m.latestNonAccrualCostPct !== undefined ? `${(m.latestNonAccrualCostPct * 100).toFixed(2)}%` : "—"} / ${m.latestNonAccrualFvPct !== undefined ? `${(m.latestNonAccrualFvPct * 100).toFixed(2)}%` : "—"}`,
+        ],
+      });
+    }
+
+    const incChecks = report.checks.filter(
+      (c) =>
+        [
+          "BDC_INCOME_MIX_PROOF",
+          "BDC_PIK_PCT_PROOF",
+          "BDC_NII_BRIDGE_PROOF",
+          "BDC_NII_PS_PROOF",
+          "BDC_DIV_COVERAGE_PROOF",
+          "BDC_WATCH_HIGH_PIK",
+          "BDC_WATCH_WEAK_DIV_COVERAGE",
+          "BDC_TOTAL_INC_DOMAIN_ERR",
+          "BDC_PIK_DOMAIN_ERR",
+          "BDC_PIK_PCT_DOMAIN_ERR",
+          "BDC_WA_SHARES_DOMAIN_ERR",
+          "BDC_DIV_PS_DOMAIN_ERR",
+        ].includes(c.accountKey) ||
+        isIncErr(c.accountKey) ||
+        isIncCcy(c),
+    );
+    if (incChecks.length > 0 || m.latestPikSharePct !== undefined || m.latestNiiPerShare !== undefined) {
+      const hasFail = incChecks.some((c) => c.status === "FAIL");
+      const hasWarn = !hasFail && incChecks.some((c) => c.status === "WARNING");
+      cards.push({
+        name: "PIK Income, NII & Dividend Coverage",
+        status: hasFail ? "BREACH" : hasWarn ? "AMBIGUOUS_ROUNDING" : "PASS",
+        badge: hasFail ? "BREAK" : hasWarn ? "REVIEW" : "TIED",
+        lines: [
+          `Inv Inc / PIK Share: ${m.latestTotalInvInc !== undefined ? formatBdcMoney(m.latestTotalInvInc, incCcy) : "—"} / ${m.latestPikSharePct !== undefined ? `${(m.latestPikSharePct * 100).toFixed(2)}%` : "—"}`,
+          `NII/sh / Div Cov: ${m.latestNiiPerShare !== undefined ? formatBdcPerShare(m.latestNiiPerShare, niiCcy) : "—"} / ${m.latestDivCoveragePct !== undefined ? `${(m.latestDivCoveragePct * 100).toFixed(1)}%` : "—"}`,
+        ],
+      });
+    }
+
+    const capChecks = report.checks.filter(
+      (c) =>
+        [
+          "BDC_NAV_PS_PROOF",
+          "BDC_DEBT_TO_EQUITY_PROOF",
+          "BDC_ASSET_COVERAGE_PROOF",
+          "BDC_WATCH_HIGH_LEVERAGE",
+          "BDC_WATCH_LOW_ASSET_COVERAGE",
+          "BDC_END_SHARES_DOMAIN_ERR",
+          "BDC_NAV_DOMAIN_ERR",
+          "BDC_DEBT_DOMAIN_ERR",
+          "BDC_DTE_DOMAIN_ERR",
+          "BDC_ASSET_COV_DOMAIN_ERR",
+        ].includes(c.accountKey) ||
+        (c.accountKey === "BDC_CURRENCY_MISMATCH" && !isPortCcy(c) && !isIncCcy(c)) ||
+        (c.accountKey.startsWith("BDC_ERR_") && !isPortErr(c.accountKey) && !isIncErr(c.accountKey)),
+    );
+    if (capChecks.length > 0 || m.latestNavPerShare !== undefined || m.latestAssetCoveragePct !== undefined) {
+      const hasFail = capChecks.some((c) => c.status === "FAIL");
+      const hasWarn = !hasFail && capChecks.some((c) => c.status === "WARNING");
+      cards.push({
+        name: "NAV/Share & 1940 Act Leverage",
+        status: hasFail ? "BREACH" : hasWarn ? "AMBIGUOUS_ROUNDING" : "PASS",
+        badge: hasFail ? "BREAK" : hasWarn ? "REVIEW" : "TIED",
+        lines: [
+          `NAV / Share: ${m.latestNavPerShare !== undefined ? formatBdcPerShare(m.latestNavPerShare, navCcy) : "—"}`,
+          `Debt/Equity / 1940 Act Cov: ${m.latestDebtToEquity !== undefined ? `${m.latestDebtToEquity.toFixed(2)}x` : "—"} / ${m.latestAssetCoveragePct !== undefined ? `${(m.latestAssetCoveragePct * 100).toFixed(1)}%` : "—"}`,
+        ],
+      });
+    }
+
+    if (cards.length === 0) {
+      const emptyCard = el("div", "covenant-card");
+      emptyCard.appendChild(el("div", "covenant-title", "No Private Credit / 1940 Act BDC Schedule Detected"));
+      emptyCard.appendChild(
+        el(
+          "div",
+          "covenant-detail",
+          "Upload a workbook with Portfolio FV/Cost, PIK Interest %, NII Bridge, NII Dividend Coverage, Non-Accruals, NAV/Share, Debt-to-Equity or 1940 Act Asset Coverage.",
+        ),
+      );
+      gridEl.appendChild(emptyCard);
+    } else {
+      for (const card of cards) {
+        const div = el("div", `covenant-card covenant-${card.status}`);
+        const head = el("div", "covenant-head");
+        head.appendChild(el("span", "covenant-title", card.name));
+        head.appendChild(el("span", `covenant-badge covenant-badge-${card.status}`, card.badge));
+        div.appendChild(head);
+        for (const ln of card.lines) div.appendChild(el("div", "covenant-detail mono-sm", ln));
+        gridEl.appendChild(div);
+      }
+    }
+  }
+
+  if (tbody) {
+    clearChildren(tbody);
+    for (const c of report.checks) {
+      const tr = document.createElement("tr");
+      tr.appendChild(el("td", "mono-sm", c.id));
+      const titleTd = document.createElement("td");
+      titleTd.appendChild(el("div", "finding-title", c.label));
+      titleTd.appendChild(el("div", "finding-sub", c.detail));
+      tr.appendChild(titleTd);
+      tr.appendChild(el("td", "mono-sm", fmtVal(c.expected, c.unit, c.currency)));
+      tr.appendChild(el("td", "mono-sm", fmtVal(c.actual, c.unit, c.currency)));
+      const refsTd = el("td", "mono-sm");
+      if (c.refs.length === 0) {
+        refsTd.textContent = "—";
+      } else {
+        for (const ref of c.refs) {
+          const btn = el("button", "cell-jump-btn mono-sm", `${ref.sheet}!${ref.address}`);
+          btn.type = "button";
+          btn.addEventListener("click", () => {
+            jumpToWorkbookCell(ref.sheet, ref.address);
+          });
+          refsTd.appendChild(btn);
+        }
+      }
+      tr.appendChild(refsTd);
+      const pillTd = document.createElement("td");
+      const sevCls =
+        c.status === "FAIL" ? "sev-pill sev-pill-RED" : c.status === "WARNING" ? "sev-pill sev-pill-AMBER" : "sev-pill sev-pill-GREEN";
+      pillTd.appendChild(el("span", sevCls, c.status));
+      tr.appendChild(pillTd);
+      tbody.appendChild(tr);
+    }
+  }
+}
+
+let bdcCopyTimer: ReturnType<typeof setTimeout> | null = null;
+let bdcCopyGen = 0;
+
+function wireBdcPanelEvents(): void {
+  const openBtn = document.getElementById("open-bdc-btn");
+  const closeBtn = document.getElementById("close-bdc-btn");
+  const panel = document.getElementById("bdc-panel");
+  const exportXlsxBtn = document.getElementById("bdc-export-xlsx-btn");
+  const copyMdBtn = document.getElementById("bdc-copy-md-btn");
+
+  const closeBdcPanel = () => {
+    bdcCopyGen++;
+    panel?.classList.add("hidden");
+    openBtn?.setAttribute("aria-expanded", "false");
+    if (bdcCopyTimer) {
+      clearTimeout(bdcCopyTimer);
+      bdcCopyTimer = null;
+      if (copyMdBtn) copyMdBtn.textContent = "Copy BDC Memo";
+    }
+  };
+  openBtn?.addEventListener("click", () => {
+    if (!panel || (!state.pdfModel && !state.xlsxModel)) return;
+    if (!panel.classList.contains("hidden")) {
+      closeBdcPanel();
+      return;
+    }
+    panel.classList.remove("hidden");
+    openBtn.setAttribute("aria-expanded", "true");
+    recomputeAndRenderBdcPanel();
+    panel.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  });
+  closeBtn?.addEventListener("click", closeBdcPanel);
+  exportXlsxBtn?.addEventListener("click", () => {
+    if (!state.bdcReport) recomputeAndRenderBdcPanel();
+    if (!state.bdcReport || state.bdcReport.overallStatus === "INCOMPLETE") return;
+    try {
+      const bytes = exportPrivateCreditBdcAuditXlsx(state.bdcReport, state.engagement);
+      const base = state.bdcReport.sourceName.replace(/[^A-Za-z0-9._-]+/g, "_").slice(0, 48);
+      triggerDownload(
+        bytes,
+        `Crossfoot_BDC_${base}.xlsx`,
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      );
+    } catch (err) {
+      showErrorBanner(`BDC .xlsx export failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  });
+  copyMdBtn?.addEventListener("click", async () => {
+    if (!state.bdcReport) recomputeAndRenderBdcPanel();
+    if (!state.bdcReport || state.bdcReport.overallStatus === "INCOMPLETE") return;
+    const gen = ++bdcCopyGen;
+    const md = buildPrivateCreditBdcAuditMemoMarkdown(state.bdcReport, state.engagement)
+      .replace(/\r\n?/g, "\n")
+      .replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, "?");
+    try {
+      await navigator.clipboard.writeText(md);
+      if (gen !== bdcCopyGen || panel?.classList.contains("hidden")) return;
+      copyMdBtn.textContent = "Copied Memo ✓";
+      if (bdcCopyTimer) clearTimeout(bdcCopyTimer);
+      bdcCopyTimer = setTimeout(() => {
+        if (gen !== bdcCopyGen) return;
+        copyMdBtn.textContent = "Copy BDC Memo";
+        bdcCopyTimer = null;
+      }, 2000);
+    } catch {
+      if (gen === bdcCopyGen) {
+        showErrorBanner("Clipboard write blocked by browser — download BDC .xlsx instead.");
       }
     }
   });
