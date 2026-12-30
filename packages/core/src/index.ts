@@ -67,4 +67,5 @@ export * from "./agriCpgAudit.ts";
 export * from "./industrialEquipAudit.ts";
 export * from "./wealthBrokerageAudit.ts";
 export * from "./chemRefiningAudit.ts";
+export * from "./marketplaceGigAudit.ts";
 export * from "./dealRoom.ts";

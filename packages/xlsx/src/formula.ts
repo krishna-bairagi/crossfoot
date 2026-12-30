@@ -1118,6 +1118,8 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     "LEGACY.DURATION", "LEGACY.MDURATION", "LEGACY.TBILLPRICE", "LEGACY.TBILLYIELD", "LEGACY.TBILLEQ",
     "LEGACY.ODDFPRICE", "LEGACY.ODDFYIELD", "LEGACY.ODDLPRICE", "LEGACY.ODDLYIELD",
     "LEGACY.AMORLINC", "LEGACY.AMORDEGRC", "LEGACY.SLN", "LEGACY.SYD", "LEGACY.DDB",
+    "LEGACY.PMT", "LEGACY.PPMT", "LEGACY.IPMT", "LEGACY.PV", "LEGACY.FV", "LEGACY.NPER", "LEGACY.RATE",
+    "PMT", "PPMT", "IPMT", "PV", "FV", "NPER", "RATE",
     "ODDFPRICE", "ODDFPRICE_ADD", "ODDFYIELD", "ODDFYIELD_ADD", "ODDLPRICE", "ODDLPRICE_ADD", "ODDLYIELD", "ODDLYIELD_ADD",
     "AMORLINC", "AMORLINC_ADD", "AMORDEGRC", "AMORDEGRC_ADD", "SLN", "SYD", "DDB",
     "PRICE", "PRICE_ADD", "DURATION", "DURATION_ADD", "MDURATION", "MDURATION_ADD",
@@ -1763,14 +1765,20 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       if (!Number.isFinite(n)) return { status: "ERROR", errorCode: "#NUM!" };
       return { status: "OK", value: n > 0 ? 1 : n < 0 ? -1 : 0 };
     }
-    case "NPV": {
+    case "NPV":
+    case "LEGACY.NPV": {
       if (args.length < 2) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (fn === "LEGACY.NPV" && args.some((a) => a.kind === "empty_arg")) return { status: "ERROR", errorCode: "#VALUE!" };
       const rRes = evaluateAst(args[0]!, ctx);
       if (rRes.status !== "OK") return rRes;
+      if (rRes.matrix && (rRes.matrix.length > 1 || (rRes.matrix[0]?.length ?? 0) > 1)) {
+        return { status: "ERROR", errorCode: "#VALUE!" };
+      }
+      if (fn === "LEGACY.NPV" && typeof rRes.value === "boolean") return { status: "ERROR", errorCode: "#VALUE!" };
       const rate = toArithNum(rRes.value);
       if (Number.isNaN(rate)) return { status: "ERROR", errorCode: "#VALUE!" };
       if (rate === -1) return { status: "ERROR", errorCode: "#DIV/0!" };
-      // RT3-08: Direct scalar args coerce/error on non-numeric text; ranges skip text/blanks!
+      // RT3-08 + RT71-13: Direct scalar args coerce/error on non-numeric text; single-cell refs, ranges & dynamic matrices skip text/blanks like Excel!
       const cfNums: number[] = [];
       for (const a of args.slice(1)) {
         if (a.kind === "range") {
@@ -1782,9 +1790,25 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
         } else {
           const r = evaluateAst(a, ctx);
           if (r.status !== "OK") return r;
-          const n = toArithNum(r.value);
-          if (Number.isNaN(n)) return { status: "ERROR", errorCode: "#VALUE!" };
-          cfNums.push(n);
+          if (r.matrix) {
+            if (r.matrixErrors) {
+              for (const ec of Object.values(r.matrixErrors)) {
+                if (ec) return { status: "ERROR", errorCode: ec };
+              }
+            }
+            for (const row of r.matrix) {
+              for (const v of row) {
+                if (typeof v === "number" && Number.isFinite(v)) cfNums.push(v);
+              }
+            }
+          } else if (a.kind === "ref") {
+            if (typeof r.value === "number" && Number.isFinite(r.value)) cfNums.push(r.value);
+          } else {
+            if (fn === "LEGACY.NPV" && typeof r.value === "boolean") return { status: "ERROR", errorCode: "#VALUE!" };
+            const n = toArithNum(r.value);
+            if (Number.isNaN(n)) return { status: "ERROR", errorCode: "#VALUE!" };
+            cfNums.push(n);
+          }
         }
       }
       let npv = 0;
@@ -1794,24 +1818,33 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       if (!Number.isFinite(npv)) return { status: "ERROR", errorCode: "#NUM!" };
       return { status: "OK", value: npv };
     }
-    case "PMT": {
-      if (args.length < 3) return { status: "ERROR", errorCode: "#VALUE!" };
+    case "PMT":
+    case "LEGACY.PMT": {
+      if (args.length < 3 || args.length > 5) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (fn === "LEGACY.PMT" && (args[0]!.kind === "empty_arg" || args[1]!.kind === "empty_arg" || args[2]!.kind === "empty_arg")) {
+        return { status: "ERROR", errorCode: "#VALUE!" };
+      }
       const rRes = evaluateAst(args[0]!, ctx);
       if (rRes.status !== "OK") return rRes;
       const nRes = evaluateAst(args[1]!, ctx);
       if (nRes.status !== "OK") return nRes;
       const pvRes = evaluateAst(args[2]!, ctx);
       if (pvRes.status !== "OK") return pvRes;
+      if (fn === "LEGACY.PMT" && (typeof rRes.value === "boolean" || typeof nRes.value === "boolean" || typeof pvRes.value === "boolean")) {
+        return { status: "ERROR", errorCode: "#VALUE!" };
+      }
       let fv = 0;
       if (args[3] && args[3].kind !== "empty_arg") {
         const fvRes = evaluateAst(args[3], ctx);
         if (fvRes.status !== "OK") return fvRes;
+        if (fn === "LEGACY.PMT" && typeof fvRes.value === "boolean") return { status: "ERROR", errorCode: "#VALUE!" };
         fv = toArithNum(fvRes.value);
       }
       let pmtType = 0;
       if (args[4] && args[4].kind !== "empty_arg") {
         const tRes = evaluateAst(args[4], ctx);
         if (tRes.status !== "OK") return tRes;
+        if (fn === "LEGACY.PMT" && typeof tRes.value === "boolean") return { status: "ERROR", errorCode: "#VALUE!" };
         const tNum = toArithNum(tRes.value);
         if (Number.isNaN(tNum)) return { status: "ERROR", errorCode: "#VALUE!" };
         pmtType = tNum !== 0 ? 1 : 0;
@@ -1823,7 +1856,7 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
         return { status: "ERROR", errorCode: "#VALUE!" };
       }
       if (nper === 0) return { status: "ERROR", errorCode: "#DIV/0!" };
-      if (rate === 0) {
+      if (Math.abs(rate) < 1e-15) {
         const res = -(pv + fv) / nper;
         return Number.isFinite(res) ? { status: "OK", value: res } : { status: "ERROR", errorCode: "#NUM!" };
       }
@@ -1836,24 +1869,33 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       if (!Number.isFinite(finalPmt)) return { status: "ERROR", errorCode: "#NUM!" };
       return { status: "OK", value: finalPmt };
     }
-    case "FV": {
-      if (args.length < 3) return { status: "ERROR", errorCode: "#VALUE!" };
+    case "FV":
+    case "LEGACY.FV": {
+      if (args.length < 3 || args.length > 5) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (fn === "LEGACY.FV" && (args[0]!.kind === "empty_arg" || args[1]!.kind === "empty_arg" || args[2]!.kind === "empty_arg")) {
+        return { status: "ERROR", errorCode: "#VALUE!" };
+      }
       const rRes = evaluateAst(args[0]!, ctx);
       if (rRes.status !== "OK") return rRes;
       const nRes = evaluateAst(args[1]!, ctx);
       if (nRes.status !== "OK") return nRes;
       const pRes = evaluateAst(args[2]!, ctx);
       if (pRes.status !== "OK") return pRes;
+      if (fn === "LEGACY.FV" && (typeof rRes.value === "boolean" || typeof nRes.value === "boolean" || typeof pRes.value === "boolean")) {
+        return { status: "ERROR", errorCode: "#VALUE!" };
+      }
       let pv = 0;
       if (args[3] && args[3].kind !== "empty_arg") {
         const pvRes = evaluateAst(args[3], ctx);
         if (pvRes.status !== "OK") return pvRes;
+        if (fn === "LEGACY.FV" && typeof pvRes.value === "boolean") return { status: "ERROR", errorCode: "#VALUE!" };
         pv = toArithNum(pvRes.value);
       }
       let pType = 0;
       if (args[4] && args[4].kind !== "empty_arg") {
         const tRes = evaluateAst(args[4], ctx);
         if (tRes.status !== "OK") return tRes;
+        if (fn === "LEGACY.FV" && typeof tRes.value === "boolean") return { status: "ERROR", errorCode: "#VALUE!" };
         const tn = toArithNum(tRes.value);
         if (Number.isNaN(tn)) return { status: "ERROR", errorCode: "#VALUE!" };
         pType = tn !== 0 ? 1 : 0;
@@ -1876,24 +1918,33 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       const fv = -(pv * term + pmt * (1 + rate * pType) * annuity);
       return Number.isFinite(fv) ? { status: "OK", value: fv } : { status: "ERROR", errorCode: "#NUM!" };
     }
-    case "PV": {
-      if (args.length < 3) return { status: "ERROR", errorCode: "#VALUE!" };
+    case "PV":
+    case "LEGACY.PV": {
+      if (args.length < 3 || args.length > 5) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (fn === "LEGACY.PV" && (args[0]!.kind === "empty_arg" || args[1]!.kind === "empty_arg" || args[2]!.kind === "empty_arg")) {
+        return { status: "ERROR", errorCode: "#VALUE!" };
+      }
       const rRes = evaluateAst(args[0]!, ctx);
       if (rRes.status !== "OK") return rRes;
       const nRes = evaluateAst(args[1]!, ctx);
       if (nRes.status !== "OK") return nRes;
       const pRes = evaluateAst(args[2]!, ctx);
       if (pRes.status !== "OK") return pRes;
+      if (fn === "LEGACY.PV" && (typeof rRes.value === "boolean" || typeof nRes.value === "boolean" || typeof pRes.value === "boolean")) {
+        return { status: "ERROR", errorCode: "#VALUE!" };
+      }
       let fv = 0;
       if (args[3] && args[3].kind !== "empty_arg") {
         const fvRes = evaluateAst(args[3], ctx);
         if (fvRes.status !== "OK") return fvRes;
+        if (fn === "LEGACY.PV" && typeof fvRes.value === "boolean") return { status: "ERROR", errorCode: "#VALUE!" };
         fv = toArithNum(fvRes.value);
       }
       let pType = 0;
       if (args[4] && args[4].kind !== "empty_arg") {
         const tRes = evaluateAst(args[4], ctx);
         if (tRes.status !== "OK") return tRes;
+        if (fn === "LEGACY.PV" && typeof tRes.value === "boolean") return { status: "ERROR", errorCode: "#VALUE!" };
         const tn = toArithNum(tRes.value);
         if (Number.isNaN(tn)) return { status: "ERROR", errorCode: "#VALUE!" };
         pType = tn !== 0 ? 1 : 0;
@@ -1917,8 +1968,10 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       const pv = -(fv + pmt * (1 + rate * pType) * annuity) / term;
       return Number.isFinite(pv) ? { status: "OK", value: pv } : { status: "ERROR", errorCode: "#NUM!" };
     }
-    case "IRR": {
-      if (args.length < 1) return { status: "ERROR", errorCode: "#VALUE!" };
+    case "IRR":
+    case "LEGACY.IRR": {
+      if (args.length < 1 || args.length > 2) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (fn === "LEGACY.IRR" && args[0]!.kind === "empty_arg") return { status: "ERROR", errorCode: "#VALUE!" };
       const cfs = collectNums([args[0]!]);
       if (cfs.status !== "OK") return cfs;
       const hasPos = cfs.nums.some((v) => v > 0);
@@ -1928,6 +1981,7 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       if (args[1] && args[1].kind !== "empty_arg") {
         const gRes = evaluateAst(args[1], ctx);
         if (gRes.status !== "OK") return gRes;
+        if (fn === "LEGACY.IRR" && typeof gRes.value === "boolean") return { status: "ERROR", errorCode: "#VALUE!" };
         guess = toArithNum(gRes.value);
         // RT4-04: Non-numeric guess -> #VALUE!, invalid domain guess <= -1 -> #NUM!
         if (Number.isNaN(guess)) return { status: "ERROR", errorCode: "#VALUE!" };
@@ -2005,24 +2059,33 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       }
       return { status: "ERROR", errorCode: "#NUM!" };
     }
-    case "RATE": {
-      if (args.length < 3) return { status: "ERROR", errorCode: "#VALUE!" };
+    case "RATE":
+    case "LEGACY.RATE": {
+      if (args.length < 3 || args.length > 6) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (fn === "LEGACY.RATE" && (args[0]!.kind === "empty_arg" || args[1]!.kind === "empty_arg" || args[2]!.kind === "empty_arg")) {
+        return { status: "ERROR", errorCode: "#VALUE!" };
+      }
       const nRes = evaluateAst(args[0]!, ctx);
       if (nRes.status !== "OK") return nRes;
       const pRes = evaluateAst(args[1]!, ctx);
       if (pRes.status !== "OK") return pRes;
       const pvRes = evaluateAst(args[2]!, ctx);
       if (pvRes.status !== "OK") return pvRes;
+      if (fn === "LEGACY.RATE" && (typeof nRes.value === "boolean" || typeof pRes.value === "boolean" || typeof pvRes.value === "boolean")) {
+        return { status: "ERROR", errorCode: "#VALUE!" };
+      }
       let fv = 0;
       if (args[3] && args[3].kind !== "empty_arg") {
         const fvRes = evaluateAst(args[3], ctx);
         if (fvRes.status !== "OK") return fvRes;
+        if (fn === "LEGACY.RATE" && typeof fvRes.value === "boolean") return { status: "ERROR", errorCode: "#VALUE!" };
         fv = toArithNum(fvRes.value);
       }
       let pType = 0;
       if (args[4] && args[4].kind !== "empty_arg") {
         const tRes = evaluateAst(args[4], ctx);
         if (tRes.status !== "OK") return tRes;
+        if (fn === "LEGACY.RATE" && typeof tRes.value === "boolean") return { status: "ERROR", errorCode: "#VALUE!" };
         const tn = toArithNum(tRes.value);
         if (Number.isNaN(tn)) return { status: "ERROR", errorCode: "#VALUE!" };
         pType = tn !== 0 ? 1 : 0;
@@ -2031,6 +2094,7 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       if (args[5] && args[5].kind !== "empty_arg") {
         const gRes = evaluateAst(args[5], ctx);
         if (gRes.status !== "OK") return gRes;
+        if (fn === "LEGACY.RATE" && typeof gRes.value === "boolean") return { status: "ERROR", errorCode: "#VALUE!" };
         r = toArithNum(gRes.value);
       }
       const nper = toArithNum(nRes.value);
@@ -2224,24 +2288,33 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       const variance = varScaled * maxAbs * maxAbs;
       return Number.isFinite(variance) ? { status: "OK", value: variance } : { status: "ERROR", errorCode: "#NUM!" };
     }
-    case "NPER": {
-      if (args.length < 3) return { status: "ERROR", errorCode: "#VALUE!" };
+    case "NPER":
+    case "LEGACY.NPER": {
+      if (args.length < 3 || args.length > 5) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (fn === "LEGACY.NPER" && (args[0]!.kind === "empty_arg" || args[1]!.kind === "empty_arg" || args[2]!.kind === "empty_arg")) {
+        return { status: "ERROR", errorCode: "#VALUE!" };
+      }
       const rRes = evaluateAst(args[0]!, ctx);
       if (rRes.status !== "OK") return rRes;
       const pRes = evaluateAst(args[1]!, ctx);
       if (pRes.status !== "OK") return pRes;
       const pvRes = evaluateAst(args[2]!, ctx);
       if (pvRes.status !== "OK") return pvRes;
+      if (fn === "LEGACY.NPER" && (typeof rRes.value === "boolean" || typeof pRes.value === "boolean" || typeof pvRes.value === "boolean")) {
+        return { status: "ERROR", errorCode: "#VALUE!" };
+      }
       let fv = 0;
       if (args[3] && args[3].kind !== "empty_arg") {
         const fvRes = evaluateAst(args[3], ctx);
         if (fvRes.status !== "OK") return fvRes;
+        if (fn === "LEGACY.NPER" && typeof fvRes.value === "boolean") return { status: "ERROR", errorCode: "#VALUE!" };
         fv = toArithNum(fvRes.value);
       }
       let pType = 0;
       if (args[4] && args[4].kind !== "empty_arg") {
         const tRes = evaluateAst(args[4], ctx);
         if (tRes.status !== "OK") return tRes;
+        if (fn === "LEGACY.NPER" && typeof tRes.value === "boolean") return { status: "ERROR", errorCode: "#VALUE!" };
         const tn = toArithNum(tRes.value);
         if (Number.isNaN(tn)) return { status: "ERROR", errorCode: "#VALUE!" };
         pType = tn !== 0 ? 1 : 0;
@@ -2271,8 +2344,14 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       return Number.isFinite(res) ? { status: "OK", value: res } : { status: "ERROR", errorCode: "#NUM!" };
     }
     case "IPMT":
-    case "PPMT": {
-      if (args.length < 4) return { status: "ERROR", errorCode: "#VALUE!" };
+    case "LEGACY.IPMT":
+    case "PPMT":
+    case "LEGACY.PPMT": {
+      if (args.length < 4 || args.length > 6) return { status: "ERROR", errorCode: "#VALUE!" };
+      const isLegIp = fn === "LEGACY.IPMT" || fn === "LEGACY.PPMT";
+      if (isLegIp && (args[0]!.kind === "empty_arg" || args[1]!.kind === "empty_arg" || args[2]!.kind === "empty_arg" || args[3]!.kind === "empty_arg")) {
+        return { status: "ERROR", errorCode: "#VALUE!" };
+      }
       const rRes = evaluateAst(args[0]!, ctx);
       if (rRes.status !== "OK") return rRes;
       const perRes = evaluateAst(args[1]!, ctx);
@@ -2281,16 +2360,21 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       if (nRes.status !== "OK") return nRes;
       const pvRes = evaluateAst(args[3]!, ctx);
       if (pvRes.status !== "OK") return pvRes;
+      if (isLegIp && (typeof rRes.value === "boolean" || typeof perRes.value === "boolean" || typeof nRes.value === "boolean" || typeof pvRes.value === "boolean")) {
+        return { status: "ERROR", errorCode: "#VALUE!" };
+      }
       let fv = 0;
       if (args[4] && args[4].kind !== "empty_arg") {
         const fvRes = evaluateAst(args[4], ctx);
         if (fvRes.status !== "OK") return fvRes;
+        if (isLegIp && typeof fvRes.value === "boolean") return { status: "ERROR", errorCode: "#VALUE!" };
         fv = toArithNum(fvRes.value);
       }
       let pType = 0;
       if (args[5] && args[5].kind !== "empty_arg") {
         const tRes = evaluateAst(args[5], ctx);
         if (tRes.status !== "OK") return tRes;
+        if (isLegIp && typeof tRes.value === "boolean") return { status: "ERROR", errorCode: "#VALUE!" };
         const tn = toArithNum(tRes.value);
         if (Number.isNaN(tn)) return { status: "ERROR", errorCode: "#VALUE!" };
         pType = tn !== 0 ? 1 : 0;
@@ -2325,7 +2409,7 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
         const fvBefore = -(pv * termK + pmt * (1 + rate * pType) * annK);
         ipmt = pType === 1 ? (fvBefore / (1 + rate)) * rate : fvBefore * rate;
       }
-      const out = fn === "IPMT" ? ipmt : pmt - ipmt;
+      const out = fn === "IPMT" || fn === "LEGACY.IPMT" ? ipmt : pmt - ipmt;
       return Number.isFinite(out) ? { status: "OK", value: out } : { status: "ERROR", errorCode: "#NUM!" };
     }
     case "SLN":
@@ -2797,14 +2881,19 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       const res = n * Math.expm1(Math.log1p(eff) / n);
       return Number.isFinite(res) ? { status: "OK", value: res } : { status: "ERROR", errorCode: "#NUM!" };
     }
-    case "MIRR": {
-      if (args.length < 3) return { status: "ERROR", errorCode: "#VALUE!" };
+    case "MIRR":
+    case "LEGACY.MIRR": {
+      if (args.length !== 3) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (fn === "LEGACY.MIRR" && args.some((a) => a.kind === "empty_arg")) return { status: "ERROR", errorCode: "#VALUE!" };
       const cfs = collectNums([args[0]!]);
       if (cfs.status !== "OK") return cfs;
       const finRes = evaluateAst(args[1]!, ctx);
       if (finRes.status !== "OK") return finRes;
       const reinvRes = evaluateAst(args[2]!, ctx);
       if (reinvRes.status !== "OK") return reinvRes;
+      if (fn === "LEGACY.MIRR" && (typeof finRes.value === "boolean" || typeof reinvRes.value === "boolean")) {
+        return { status: "ERROR", errorCode: "#VALUE!" };
+      }
       const finRate = toArithNum(finRes.value);
       const reinvRate = toArithNum(reinvRes.value);
       if (Number.isNaN(finRate) || Number.isNaN(reinvRate)) return { status: "ERROR", errorCode: "#VALUE!" };

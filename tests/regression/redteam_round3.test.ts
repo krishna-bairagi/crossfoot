@@ -155,7 +155,9 @@ describe("Crossfoot Round 3 Red-Team Hardening Regressions (RT3-01..RT3-18)", ()
     const sh = wb.sheets[0]!;
     expect(sh.cells.get("B2")!.staleCheckStatus).toBe("EVAL_ERROR");
     expect(sh.cells.get("B3")!.staleCheckStatus).toBe("EVAL_ERROR");
-    expect(sh.cells.get("B4")!.staleCheckStatus).toBe("EVAL_ERROR");
+    // RT71-12: Cancellation-free tiny-rate limit (matches FV/PV/NPER/IPMT/PPMT — finite -1000/12, never NaN/Infinity!)
+    expect(sh.cells.get("B4")!.staleCheckStatus).toBe("OK");
+    expect(Number(sh.cells.get("B4")!.evaluatedValue)).toBeCloseTo(-1000 / 12, 8);
     expect(sh.cells.get("B5")!.staleCheckStatus).toBe("EVAL_ERROR");
     expect(sh.cells.get("B6")!.staleCheckStatus).toBe("EVAL_ERROR");
     expect(sh.cells.get("B7")!.staleCheckStatus).toBe("EVAL_ERROR");

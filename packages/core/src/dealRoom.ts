@@ -126,6 +126,7 @@ import { runAgriCpgAudit, formatAgriCpgMoney, type AgriCpgAuditReport } from "./
 import { runIndustrialEquipAudit, type IndEquipAuditReport } from "./industrialEquipAudit.ts";
 import { runWealthBrokerageAudit, type WealthAuditReport } from "./wealthBrokerageAudit.ts";
 import { runChemRefiningAudit, type ChemAuditReport } from "./chemRefiningAudit.ts";
+import { runMarketplaceGigAudit, type MarketplaceAuditReport } from "./marketplaceGigAudit.ts";
 
 export type DiligencePillarId =
   | "EXCEL_AST"
@@ -179,6 +180,7 @@ export type DiligencePillarId =
   | "INDUSTRIAL_EQUIP_MRO"
   | "WEALTH_BROKERAGE"
   | "CHEM_REFINING_MATERIALS"
+  | "MARKETPLACE_GIG_ECON"
   | "FX_TRANSLATION"
   | "SAAS_COHORT"
   | "CAP_TABLE"
@@ -283,6 +285,7 @@ export interface DealRoomDiligenceReport {
   industrialAudit?: IndEquipAuditReport;
   wealthAudit?: WealthAuditReport;
   chemAudit?: ChemAuditReport;
+  marketplaceAudit?: MarketplaceAuditReport;
   fx?: FxTranslationAuditReport;
   saas?: SaasCohortAuditReport;
   capTable?: CapTableAuditReport;
@@ -4505,7 +4508,7 @@ export function runExecutiveDiligenceSuite(
     });
   }
 
-  // ── Pillar 42: Institutional Automotive, EV & Mobility OEM Economics (Weight 2) ──
+  // ── Pillar 42: Institutional Automotive, EV & Mobility OEM Economics (Weight 1 — rebalanced in v8.1.0 for 41×2% + 18×1% = 100%) ──
   const autoAudit = runAutoEvOemAudit(input, { materiality: safeMateriality });
   for (const w of autoAudit.warnings) addWarning(w);
   if (autoAudit.overallStatus !== "INCOMPLETE") {
@@ -4586,7 +4589,7 @@ export function runExecutiveDiligenceSuite(
       name: "Automotive, EV & Mobility OEM",
       status: autoAudit.overallStatus,
       score: autoScore,
-      weight: 2,
+      weight: 1,
       passCount: autoAudit.passCount,
       warningCount: autoAudit.warningCount,
       failCount: autoAudit.failCount,
@@ -4614,7 +4617,7 @@ export function runExecutiveDiligenceSuite(
       name: "Automotive, EV & Mobility OEM",
       status: "NOT_APPLICABLE",
       score: null,
-      weight: 2,
+      weight: 1,
       passCount: 0,
       warningCount: 0,
       failCount: 0,
@@ -4622,7 +4625,7 @@ export function runExecutiveDiligenceSuite(
     });
   }
 
-  // ── Pillar 43: Institutional Defense, Aerospace & Government Contracting Economics (Weight 1 — rebalanced in v8.0.0 for 42×2% + 16×1% = 100%) ──
+  // ── Pillar 43: Institutional Defense, Aerospace & Government Contracting Economics (Weight 1 — rebalanced in v8.0.0; 41×2% + 18×1% = 100%) ──
   const defenseAudit = runDefenseAeroAudit(input, { materiality: safeMateriality });
   for (const w of defenseAudit.warnings) addWarning(w);
   if (defenseAudit.overallStatus !== "INCOMPLETE") {
@@ -5439,7 +5442,7 @@ export function runExecutiveDiligenceSuite(
     });
   }
 
-  // ── Pillar 50: Institutional Asset & Wealth Management, Private Banking & Brokerage Economics (Weight 1 — v7.9.0; 42×2% + 16×1% = 100%) ──
+  // ── Pillar 50: Institutional Asset & Wealth Management, Private Banking & Brokerage Economics (Weight 1 — v7.9.0; 41×2% + 18×1% = 100%) ──
   const wealthAudit = runWealthBrokerageAudit(input, { materiality: safeMateriality });
   if (wealthAudit.overallStatus !== "INCOMPLETE") {
     for (const w of wealthAudit.warnings) addWarning(w);
@@ -5516,7 +5519,7 @@ export function runExecutiveDiligenceSuite(
     });
   }
 
-  // ── Pillar 51: Institutional Chemicals, Petrochemicals, Oil Refining & Basic Materials Economics (Weight 1 — v8.0.0; 42×2% + 16×1% = 100%) ──
+  // ── Pillar 51: Institutional Chemicals, Petrochemicals, Oil Refining & Basic Materials Economics (Weight 1 — v8.0.0; 41×2% + 18×1% = 100%) ──
   const chemAudit = runChemRefiningAudit(input, { materiality: safeMateriality });
   if (chemAudit.overallStatus !== "INCOMPLETE") {
     for (const w of chemAudit.warnings) addWarning(w);
@@ -5585,7 +5588,84 @@ export function runExecutiveDiligenceSuite(
     });
   }
 
-  // ── Pillar 52: Multi-Currency ASC 830 FX & Constant-Currency Audit (Weight 1 — 42×2% + 16×1% = 100%) ──
+  // ── Pillar 52: Institutional Marketplace, Ride-Sharing, Food Delivery & Two-Sided Gig Platforms Economics (Weight 1 — v8.1.0; 41×2% + 18×1% = 100%) ──
+  const marketplaceAudit = runMarketplaceGigAudit(input, { materiality: safeMateriality });
+  if (marketplaceAudit.overallStatus !== "INCOMPLETE") {
+    for (const w of marketplaceAudit.warnings) addWarning(w);
+    const mktFails = marketplaceAudit.checks.filter((c) => c.status === "FAIL");
+    const isCascadingMktDerived = (c: (typeof mktFails)[number]): boolean => {
+      if (
+        c.accountKey === "MKT_GROSS_TAKE_RATE_PROOF" ||
+        c.accountKey === "MKT_NET_TAKE_RATE_PROOF" ||
+        c.accountKey === "MKT_CONTRIB_GMV_PCT_PROOF" ||
+        c.accountKey === "MKT_MKT_GMV_PCT_PROOF" ||
+        c.accountKey === "MKT_EBITDA_GMV_PCT_PROOF"
+      ) {
+        if (mktFails.some((o) => o.sheet === c.sheet && o.period === c.period && o.accountKey === "MKT_GMV_ORDERS_AOV_PROOF")) return true;
+      }
+      if (
+        c.accountKey === "MKT_NET_TAKE_RATE_PROOF" ||
+        c.accountKey === "MKT_CONTRIBUTION_BRIDGE_PROOF" ||
+        c.accountKey === "MKT_EBITDA_REV_PCT_PROOF"
+      ) {
+        if (mktFails.some((o) => o.sheet === c.sheet && o.period === c.period && o.accountKey === "MKT_NET_REV_WATERFALL_PROOF")) return true;
+      }
+      if (c.accountKey === "MKT_CONTRIB_PER_ORDER_PROOF" || c.accountKey === "MKT_CONTRIB_GMV_PCT_PROOF" || c.accountKey === "MKT_CONTRIB_REV_PCT_PROOF") {
+        if (mktFails.some((o) => o.sheet === c.sheet && o.period === c.period && o.accountKey === "MKT_CONTRIBUTION_BRIDGE_PROOF")) return true;
+      }
+      if (c.accountKey === "MKT_MAPC_CARRYFORWARD_PROOF") {
+        // RT71-11: Scope carryforward dedup strictly to the exact prior period in the same series (never cross-series Q1->FY!)
+        if (mktFails.some((o) => o.sheet === c.sheet && o.accountKey === "MKT_MAPC_ROLLFORWARD_PROOF" && c.label.includes(`(${o.period} ->`))) return true;
+      }
+      return false;
+    };
+    const mktIndepFails = mktFails.filter((c) => !isCascadingMktDerived(c)).length;
+    const mktDerivedFails = mktFails.length - mktIndepFails;
+    const mktScore = Math.max(0, Math.round(100 - mktIndepFails * 25 - mktDerivedFails * 8 - marketplaceAudit.warningCount * 8));
+    const mktTags: string[] = [];
+    if (marketplaceAudit.metrics.latestNetTakeRatePct !== undefined) {
+      mktTags.push(`Take ${(marketplaceAudit.metrics.latestNetTakeRatePct * 100).toFixed(1)}%`);
+    }
+    if (marketplaceAudit.metrics.latestContribMarginGmvPct !== undefined) {
+      mktTags.push(`Contrib/GMV ${(marketplaceAudit.metrics.latestContribMarginGmvPct * 100).toFixed(1)}%`);
+    }
+    if (marketplaceAudit.metrics.latestOrderFrequency !== undefined) {
+      mktTags.push(`Freq ${marketplaceAudit.metrics.latestOrderFrequency.toFixed(1)}x`);
+    }
+    pillars.push({
+      id: "MARKETPLACE_GIG_ECON",
+      name: "Marketplace, Ride-Share & Gig",
+      status: marketplaceAudit.overallStatus,
+      score: mktScore,
+      weight: 1,
+      passCount: marketplaceAudit.passCount,
+      warningCount: marketplaceAudit.warningCount,
+      failCount: marketplaceAudit.failCount,
+      headline: `${marketplaceAudit.metrics.standardLabel} (${marketplaceAudit.metrics.periodCount} periods${mktTags.length > 0 ? ` · ${mktTags.join(" · ")}` : ""}): ${marketplaceAudit.passCount} Pass · ${marketplaceAudit.warningCount} Warn · ${marketplaceAudit.failCount} Fail`,
+    });
+    for (const c of marketplaceAudit.checks) {
+      if (c.status === "FAIL") {
+        const isDerived = isCascadingMktDerived(c);
+        pushFlag("MARKETPLACE_GIG_ECON", "Marketplace, Ride-Share & Gig", isDerived ? "HIGH" : "CRITICAL", "RED", c.label, c.detail, c.refs);
+      } else if (c.status === "WARNING") {
+        pushFlag("MARKETPLACE_GIG_ECON", "Marketplace, Ride-Share & Gig", "MEDIUM", "AMBER", c.label, c.detail, c.refs);
+      }
+    }
+  } else {
+    pillars.push({
+      id: "MARKETPLACE_GIG_ECON",
+      name: "Marketplace, Ride-Share & Gig",
+      status: "NOT_APPLICABLE",
+      score: null,
+      weight: 1,
+      passCount: 0,
+      warningCount: 0,
+      failCount: 0,
+      headline: "No Marketplace GMV/Gross Bookings, Take Rate, MAPCs Rollforward, Order Frequency or Unit Contribution schedule detected.",
+    });
+  }
+
+  // ── Pillar 53: Multi-Currency ASC 830 FX & Constant-Currency Audit (Weight 1 — 41×2% + 18×1% = 100%) ──
   const fxMat =
     safeMateriality !== undefined
       ? safeMateriality
@@ -5714,7 +5794,7 @@ export function runExecutiveDiligenceSuite(
     });
   }
 
-  // ── Pillar 54: Cap Table, Option Pool, SAFE & ASC 260 Diluted EPS (Weight 1 — 42×2% + 16×1% = 100%) ──
+  // ── Pillar 55: Cap Table, Option Pool, SAFE & ASC 260 Diluted EPS (Weight 1 — 41×2% + 18×1% = 100%) ──
   const capTable = runCapTableAudit(input, { materiality: safeMateriality });
   if (capTable.overallStatus !== "INCOMPLETE") {
     for (const w of capTable.warnings) addWarning(w);
@@ -5765,7 +5845,7 @@ export function runExecutiveDiligenceSuite(
     });
   }
 
-  // ── Pillar 55: CFO Working Capital & KPI Benchmarks (Weight 1 — 42×2% + 16×1% = 100%) ──
+  // ── Pillar 56: CFO Working Capital & KPI Benchmarks (Weight 1 — 41×2% + 18×1% = 100%) ──
   const kpis = computeWorkingCapitalAndKpis(input, { period: opts?.period });
   if (kpis.metrics.length > 0) {
     for (const w of kpis.warnings) addWarning(w);
@@ -6017,6 +6097,7 @@ export function runExecutiveDiligenceSuite(
     industrialAudit,
     wealthAudit,
     chemAudit,
+    marketplaceAudit,
     fx,
     saas,
     capTable,
@@ -6057,7 +6138,7 @@ export function buildDealRoomMemoMarkdown(
   lines.push(``);
 
   lines.push(
-    `## 58-Pillar Diligence Scorecard`,
+    `## 59-Pillar Diligence Scorecard`,
     ``,
     `| Pillar | Status | Score | Weight | Pass | Warn | Fail | Summary |`,
     `| --- | :---: | ---: | ---: | ---: | ---: | ---: | --- |`,

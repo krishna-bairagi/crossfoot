@@ -1072,6 +1072,17 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
             ["SLN_V80_2026", { formula: "=SLN(50000,5000,9)" }],
             ["SYD_V80_2026", { formula: "=SYD(50000,5000,9,2)" }],
             ["DDB_V80_2026", { formula: "=DDB(50000,5000,9,2,2)" }],
+            // v8.1.0 (940 FNS -> 940/940 STRICTLY UNIQUE LIVE CALC ROWS!!): +10 Non-Duplicate Live LibreOffice Calc parity checks backing v8.1.0 LEGACY.* Core TVM & Cash-Flow handlers!
+            ["NPV_V81_9PCT", { formula: "=NPV(0.09,400,500,600,700)" }],
+            ["IRR_V81_SERIES", { formula: "=IRR(Data!E2:E5,0.15)" }],
+            ["MIRR_V81_SERIES", { formula: "=MIRR(Data!E2:E5,0.08,0.12)" }],
+            ["PMT_V81_MORT", { formula: "=PMT(0.065/12,360,300000)" }],
+            ["PPMT_V81_M12", { formula: "=PPMT(0.065/12,12,360,300000)" }],
+            ["IPMT_V81_M12", { formula: "=IPMT(0.065/12,12,360,300000)" }],
+            ["PV_V81_ANN", { formula: "=PV(0.07,10,-2500,0,0)" }],
+            ["FV_V81_ANN", { formula: "=FV(0.07,10,-2500,-10000,0)" }],
+            ["NPER_V81_LOAN", { formula: "=NPER(0.06/12,-1500,60000)" }],
+            ["RATE_V81_LOAN", { formula: "=RATE(48,-1500,60000)" }],
           ],
         },
       ]);
@@ -2102,6 +2113,17 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
         929: 5000, // SLN(50000, 5000, 9)
         930: 8000, // SYD(50000, 5000, 9, 2)
         931: 50000 * (2 / 9) * (1 - 2 / 9), // DDB(50000, 5000, 9, 2, 2)
+        // v8.1.0 (940 FNS! 930 -> 940/940 STRICTLY UNIQUE LIVE CALC ROWS!!)
+        932: 400 / 1.09 + 500 / 1.09 ** 2 + 600 / 1.09 ** 3 + 700 / 1.09 ** 4, // NPV(9%, 400, 500, 600, 700)
+        933: 0.21647785418429014, // IRR([-1000, 400, 500, 600], 0.15)
+        934: Math.pow((400 * 1.12 ** 2 + 500 * 1.12 + 600) / 1000, 1 / 3) - 1, // MIRR([-1000, 400, 500, 600], 8%, 12%)
+        935: -((0.065 / 12) / (Math.pow(1 + 0.065 / 12, 360) - 1)) * (300000 * Math.pow(1 + 0.065 / 12, 360)), // PMT
+        936: -287.80814854487335, // PPMT(6.5%/12, 12, 360, 300000)
+        937: -1608.3959219340181, // IPMT(6.5%/12, 12, 360, 300000)
+        938: 2500 * ((1 - Math.pow(1.07, -10)) / 0.07), // PV(7%, 10, -2500)
+        939: 10000 * Math.pow(1.07, 10) + 2500 * ((Math.pow(1.07, 10) - 1) / 0.07), // FV(7%, 10, -2500, -10000)
+        940: Math.log(1500 / (1500 - 60000 * (0.06 / 12))) / Math.log(1 + 0.06 / 12), // NPER(6%/12, -1500, 60000)
+        941: 0.007701472488233204, // RATE(48, -1500, 60000)
       };
 
       const parsedLocal = await parseXlsxBytes(rawBytes, "local.xlsx");
