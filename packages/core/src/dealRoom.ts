@@ -1,9 +1,9 @@
 /**
- * Crossfoot v7.0.0 — Unified 48-Pillar Institutional M&A / QoE & Investment Committee (IC) Deal-Room Diligence Suite!
+ * Crossfoot v7.1.0 — Unified 49-Pillar Institutional M&A / QoE & Investment Committee (IC) Deal-Room Diligence Suite!
  *
- * Orchestrates ALL 48 deterministic Crossfoot financial verification engines in a single zero-upload pass (weights sum = 100%: 2×4% + 46×2% = 100%).
+ * Orchestrates ALL 49 deterministic Crossfoot financial verification engines in a single zero-upload pass (weights sum = 100%: 1×4% + 48×2% = 100%).
  *  1. Excel Formula AST & Structural Integrity Audit (4%)
- *  2. 3-Statement Integrated Model Audit (4%)
+ *  2. 3-Statement Integrated Model Audit (2%)
  *  3. Institutional DCF, Enterprise Value Bridge & Multiples Valuation Audit (2%)
  *  4. LBO / Debt Schedule, PIK Interest, Cash Sweep & Revolver Audit (4%)
  *  5. M&A Purchase Price Allocation (ASC 805 PPA / Goodwill & DTL) & EPS Accretion/Dilution Audit (4%)
@@ -116,6 +116,7 @@ import { runRetailHospitalityAudit, type RetailAuditReport } from "./retailHospi
 import { runUtilityRateBaseAudit, type UtilityAuditReport } from "./utilityRateBaseAudit.ts";
 import { runPharmaPipelineAudit, type PharmaAuditReport } from "./pharmaPipelineAudit.ts";
 import { runSemiconductorAiInfraAudit, type SemiAuditReport } from "./semiconductorAiInfraAudit.ts";
+import { runAutoEvOemAudit, type AutoAuditReport } from "./autoEvOemAudit.ts";
 
 export type DiligencePillarId =
   | "EXCEL_AST"
@@ -159,6 +160,7 @@ export type DiligencePillarId =
   | "UTILITY_RATE_BASE"
   | "PHARMA_PIPELINE_ECON"
   | "SEMICONDUCTOR_AI_INFRA"
+  | "AUTO_EV_OEM_ECON"
   | "FX_TRANSLATION"
   | "SAAS_COHORT"
   | "CAP_TABLE"
@@ -253,6 +255,7 @@ export interface DealRoomDiligenceReport {
   utilityAudit?: UtilityAuditReport;
   pharmaAudit?: PharmaAuditReport;
   semiAudit?: SemiAuditReport;
+  autoAudit?: AutoAuditReport;
   fx?: FxTranslationAuditReport;
   saas?: SaasCohortAuditReport;
   capTable?: CapTableAuditReport;
@@ -292,7 +295,7 @@ function priorityRank(p: RedFlagPriority): number {
 }
 
 /**
- * Execute the full 48-pillar Crossfoot Institutional IC Deal-Room Diligence Suite.
+ * Execute the full 49-pillar Crossfoot Institutional IC Deal-Room Diligence Suite.
  */
 export function runExecutiveDiligenceSuite(
   input: {
@@ -492,7 +495,7 @@ export function runExecutiveDiligenceSuite(
         name: "3-Statement Model Audit",
         status: maStatus,
         score: maScore,
-        weight: 4,
+        weight: 2,
         passCount: modelAudit.passCount,
         warningCount: modelAudit.warningCount,
         failCount: modelAudit.failCount,
@@ -527,7 +530,7 @@ export function runExecutiveDiligenceSuite(
         name: "3-Statement Model Audit",
         status: "NOT_APPLICABLE",
         score: null,
-        weight: 4,
+        weight: 2,
         passCount: 0,
         warningCount: 0,
         failCount: 0,
@@ -540,7 +543,7 @@ export function runExecutiveDiligenceSuite(
       name: "3-Statement Model Audit",
       status: "NOT_APPLICABLE",
       score: null,
-      weight: 4,
+      weight: 2,
       passCount: 0,
       warningCount: 0,
       failCount: 0,
@@ -4334,7 +4337,10 @@ export function runExecutiveDiligenceSuite(
       if (c.status !== "FAIL" || typeof c.actual !== "number") return false;
       const k = `${c.sheet}::${c.period}::${c.periodColIdx ?? 0}`;
       const sched = semiSchedByKey.get(k);
-      const moneyTightTol = Math.max(sched?.moneyTol ?? 0, safeMateriality ?? 0, 1e-3, 0.005 * Math.max(1, Math.abs(c.actual)));
+      const moneyTightTol =
+        safeMateriality !== undefined
+          ? Math.max(safeMateriality, 1e-3, 1e-6 * Math.max(1, Math.abs(c.actual)))
+          : Math.max(sched?.moneyTol ?? 0, 1e-3, 0.005 * Math.max(1, Math.abs(c.actual)));
       const pctTightTol = Math.max(0.0025, 0.005 * Math.abs(c.actual));
 
       // 1. Wafer Revenue typo -> Gross Margin, CapEx Intensity, Book-to-Bill, Backlog Coverage (when Total Rev absent or equals Wafer Rev)
@@ -4472,7 +4478,124 @@ export function runExecutiveDiligenceSuite(
     });
   }
 
-  // ── Pillar 42: Multi-Currency ASC 830 FX & Constant-Currency Audit (Weight 2) ──
+  // ── Pillar 42: Institutional Automotive, EV & Mobility OEM Economics (Weight 2) ──
+  const autoAudit = runAutoEvOemAudit(input, { materiality: safeMateriality });
+  for (const w of autoAudit.warnings) addWarning(w);
+  if (autoAudit.overallStatus !== "INCOMPLETE") {
+    const failedInvRoll = new Map<string, { expected: number; actual: number }>();
+    const failedVehRev = new Map<string, { expected: number; actual: number }>();
+    const failedTotRev = new Map<string, { expected: number; actual: number }>();
+    const autoSchedByKey = new Map<string, (typeof autoAudit.schedule)[number]>();
+    for (const s of autoAudit.schedule) autoSchedByKey.set(`${s.sheet}::${s.period}::${s.periodColIdx}`, s);
+    for (const c of autoAudit.checks) {
+      if (c.status !== "FAIL" || typeof c.expected !== "number" || typeof c.actual !== "number") continue;
+      const k = `${c.sheet}::${c.period}::${c.periodColIdx ?? 0}`;
+      if (c.accountKey === "AUTO_INV_ROLL_PROOF") failedInvRoll.set(k, { expected: c.expected, actual: c.actual });
+      if (c.accountKey === "AUTO_VEHICLE_REV_PROOF") failedVehRev.set(k, { expected: c.expected, actual: c.actual });
+      if (c.accountKey === "AUTO_TOTAL_REV_PROOF") failedTotRev.set(k, { expected: c.expected, actual: c.actual });
+    }
+    const isCascadingAutoDerived = (c: (typeof autoAudit.checks)[number]): boolean => {
+      if (c.status !== "FAIL" || typeof c.actual !== "number") return false;
+      const k = `${c.sheet}::${c.period}::${c.periodColIdx ?? 0}`;
+      const sched = autoSchedByKey.get(k);
+      const moneyTightTol =
+        safeMateriality !== undefined
+          ? Math.max(safeMateriality, 1e-3, 1e-6 * Math.max(1, Math.abs(c.actual)))
+          : Math.max(sched?.moneyTol ?? 0, 1e-3, 0.005 * Math.max(1, Math.abs(c.actual)));
+      const pctTightTol = Math.max(0.0025, 0.005 * Math.abs(c.actual));
+
+      const invErr = failedInvRoll.get(k);
+      if (invErr && c.accountKey === "AUTO_DAYS_SUPPLY_PROOF" && sched?.vehiclesDelivered && sched.vehiclesDelivered > 0) {
+        const expDays = (invErr.expected / (sched.vehiclesDelivered * sched.annualizationFactor)) * sched.calendarDays;
+        if (Math.abs(c.actual - expDays) <= Math.max(1.0, 0.015 * expDays)) return true;
+      }
+      if (c.accountKey === "AUTO_INV_CARRY_PROOF" && c.priorPeriod) {
+        for (const [fk, fv] of failedInvRoll.entries()) {
+          if (fk.startsWith(`${c.sheet}::${c.priorPeriod}::`)) {
+            if (Math.abs(c.actual - fv.expected) <= Math.max(1, 0.005 * Math.abs(fv.expected))) return true;
+          }
+        }
+      }
+      const vrErr = failedVehRev.get(k);
+      if (vrErr && c.accountKey === "AUTO_TOTAL_REV_PROOF") {
+        const expTot = vrErr.expected + (sched?.zevCreditsRev ?? 0) + (sched?.autoLeasingRev ?? 0);
+        if (Math.abs(c.actual - expTot) <= moneyTightTol) return true;
+      }
+      const trErr = failedTotRev.get(k);
+      const revCandidates: number[] = [];
+      if (trErr) revCandidates.push(trErr.expected);
+      if (vrErr) revCandidates.push(vrErr.expected + (sched?.zevCreditsRev ?? 0) + (sched?.autoLeasingRev ?? 0));
+      if (revCandidates.length > 0 && sched?.autoCogs !== undefined) {
+        if (c.accountKey === "AUTO_GM_TOTAL_PROOF") {
+          for (const trueTotRev of revCandidates) {
+            if (trueTotRev > 0 && Math.abs(c.actual - (trueTotRev - sched.autoCogs) / trueTotRev) <= pctTightTol) {
+              return true;
+            }
+          }
+        }
+        if (c.accountKey === "AUTO_GM_EX_CREDITS_PROOF" && sched.zevCreditsRev !== undefined) {
+          for (const trueTotRev of revCandidates) {
+            const trueEx = trueTotRev - sched.zevCreditsRev;
+            if (trueEx > 0 && Math.abs(c.actual - (trueEx - sched.autoCogs) / trueEx) <= pctTightTol) {
+              return true;
+            }
+          }
+        }
+      }
+      return false;
+    };
+
+    const distinctAutoFails = autoAudit.checks.filter((c) => c.status === "FAIL" && !isCascadingAutoDerived(c));
+    const autoScore = Math.max(0, Math.round(100 - distinctAutoFails.length * 24 - autoAudit.warningCount * 8));
+    const autoTags: string[] = [];
+    if (autoAudit.metrics.latestAutoGrossMarginExCreditsPct !== undefined) {
+      autoTags.push(`GM ex-ZEV ${(autoAudit.metrics.latestAutoGrossMarginExCreditsPct * 100).toFixed(1)}%`);
+    }
+    if (autoAudit.metrics.latestDaysSupply !== undefined) {
+      autoTags.push(`Days Supply ${autoAudit.metrics.latestDaysSupply.toFixed(1)}d`);
+    }
+    pillars.push({
+      id: "AUTO_EV_OEM_ECON",
+      name: "Automotive, EV & Mobility OEM",
+      status: autoAudit.overallStatus,
+      score: autoScore,
+      weight: 2,
+      passCount: autoAudit.passCount,
+      warningCount: autoAudit.warningCount,
+      failCount: autoAudit.failCount,
+      headline: `${autoAudit.metrics.standardLabel} (${autoAudit.metrics.periodCount} periods${autoTags.length > 0 ? ` · ${autoTags.join(" · ")}` : ""}): ${autoAudit.passCount} Pass · ${autoAudit.warningCount} Warn · ${autoAudit.failCount} Fail`,
+    });
+    for (const c of autoAudit.checks) {
+      if (c.status === "FAIL") {
+        const isDerived = isCascadingAutoDerived(c);
+        pushFlag(
+          "AUTO_EV_OEM_ECON",
+          "Automotive, EV & Mobility OEM",
+          isDerived ? "HIGH" : "CRITICAL",
+          "RED",
+          c.label,
+          c.detail,
+          c.refs,
+        );
+      } else if (c.status === "WARNING") {
+        pushFlag("AUTO_EV_OEM_ECON", "Automotive, EV & Mobility OEM", "MEDIUM", "AMBER", c.label, c.detail, c.refs);
+      }
+    }
+  } else {
+    pillars.push({
+      id: "AUTO_EV_OEM_ECON",
+      name: "Automotive, EV & Mobility OEM",
+      status: "NOT_APPLICABLE",
+      score: null,
+      weight: 2,
+      passCount: 0,
+      warningCount: 0,
+      failCount: 0,
+      headline: "No Automotive / EV OEM vehicle deliveries, ASP, ZEV credit gross margin, battery pack $/kWh, days supply or warranty schedule detected.",
+    });
+  }
+
+  // ── Pillar 43: Multi-Currency ASC 830 FX & Constant-Currency Audit (Weight 2) ──
   const fxMat =
     safeMateriality !== undefined
       ? safeMateriality
@@ -4894,6 +5017,7 @@ export function runExecutiveDiligenceSuite(
     utilityAudit,
     pharmaAudit,
     semiAudit,
+    autoAudit,
     fx,
     saas,
     capTable,
@@ -4927,7 +5051,7 @@ export function buildDealRoomMemoMarkdown(
   lines.push(``);
 
   lines.push(
-    `## 48-Pillar Diligence Scorecard`,
+    `## 49-Pillar Diligence Scorecard`,
     ``,
     `| Pillar | Status | Score | Weight | Pass | Warn | Fail | Summary |`,
     `| --- | :---: | ---: | ---: | ---: | ---: | ---: | --- |`,

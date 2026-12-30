@@ -17,6 +17,7 @@ import {
   formatMicroMoney,
   formatPharmaMoney,
   formatSemiMoney,
+  formatAutoMoney,
   type BinderAuditReport,
   type CovenantComplianceReport,
   type CrossfootReport,
@@ -60,6 +61,7 @@ import {
   type UtilityAuditReport,
   type PharmaAuditReport,
   type SemiAuditReport,
+  type AutoAuditReport,
   type SaasCohortAuditReport,
   type EngagementMetadata,
   type ForensicAuditReport,
@@ -7108,5 +7110,153 @@ export function exportSemiconductorAiInfraAuditXlsx(
   return buildCleanXlsxBytes([
     { name: "_Crossfoot_Semi_Audit", rows: auditRows },
     { name: "_Crossfoot_Semi_Sched", rows: schedRows },
+  ]);
+}
+
+/**
+ * v7.1.0: Export Automotive, EV & Mobility OEM Economics Audit Workbook!
+ * Two-tab binary .xlsx with live `=COUNTIF` audit summary + 28-column institutional schedule.
+ */
+export function exportAutoEvOemAuditXlsx(
+  report: AutoAuditReport,
+  engagement?: EngagementMetadata,
+): Uint8Array {
+  const clip = (s: string) => s.replace(/[\x00-\x08\x0b-\x0c\x0e-\x1f\x7f-\x9f]/g, " ").slice(0, 32000);
+  const safeText = (s: string) => {
+    const c = clip(s);
+    return /^[=+\-@\t\r]/.test(c) ? `'${c}` : c;
+  };
+  const fmtVal = (v: number | string, u: AutoAuditReport["checks"][number]["unit"], ccy: string): string => {
+    if (typeof v === "string") return safeText(v);
+    if (u === "PERCENT") return `${(v * 100).toFixed(2)}%`;
+    if (u === "UNITS") return v.toLocaleString("en-US", { maximumFractionDigits: 0 });
+    if (u === "DAYS") return `${v.toFixed(1)}d`;
+    if (u === "GWH") return `${v.toFixed(2)} GWh`;
+    if (u === "PRICE_VEH") return `${formatAutoMoney(v, ccy)}/veh`;
+    if (u === "PRICE_KWH") return `${formatAutoMoney(v, ccy)}/kWh`;
+    if (u === "CURRENCY") return formatAutoMoney(v, ccy);
+    return String(v);
+  };
+
+  const checkRows: SimpleSheetInput["rows"] = report.checks.map((c) => [
+    c.id,
+    c.accountKey,
+    safeText(c.period ?? "—"),
+    safeText(c.label),
+    clip(fmtVal(c.expected, c.unit, c.currency)),
+    clip(fmtVal(c.actual, c.unit, c.currency)),
+    c.status,
+    safeText(c.refs.map((r) => `${r.sheet}!${r.address}`).join(", ") || "—"),
+    safeText(c.detail),
+  ]);
+
+  const metaRows: SimpleSheetInput["rows"] = [
+    ["Crossfoot Automotive, EV & Mobility OEM Economics Audit Report", `v${CROSSFOOT_VERSION}`],
+    ["OEM / Manufacturer", safeText(engagement?.clientName ?? report.sourceName)],
+    ...(engagement?.engagementPeriod ? [["Engagement Period", safeText(engagement.engagementPeriod)]] : []),
+    ...(engagement?.preparedBy ? [["Prepared By", safeText(engagement.preparedBy)]] : []),
+    ...(engagement?.reviewer ? [["Reviewer", safeText(engagement.reviewer)]] : []),
+    ["Standard", report.metrics.standardLabel],
+    ["Overall Status", report.overallStatus],
+    ["Currency", report.currency],
+  ];
+  const firstCheckRow = metaRows.length + 6;
+  const lastCheckRow = Math.max(firstCheckRow, firstCheckRow + checkRows.length - 1);
+
+  const auditRows: SimpleSheetInput["rows"] = [
+    ...metaRows,
+    ["Pass Checks", { formula: `=COUNTIF(G${firstCheckRow}:G${lastCheckRow},"PASS")`, value: report.passCount }],
+    ["Warning Checks", { formula: `=COUNTIF(G${firstCheckRow}:G${lastCheckRow},"WARNING")`, value: report.warningCount }],
+    ["Fail Checks", { formula: `=COUNTIF(G${firstCheckRow}:G${lastCheckRow},"FAIL")`, value: report.failCount }],
+    [],
+    ["ID", "AccountKey", "Period", "Check", "Expected", "Actual", "Status", "Cells", "Detail"],
+    ...checkRows,
+    ...(report.warnings.length > 0 ? [[], ["Warnings"], ...report.warnings.map((w) => [safeText(w)])] : []),
+  ];
+
+  const numCell = (v?: number, rowCcy = report.currency) => {
+    if (v === undefined) return null;
+    const c = rowCcy.toUpperCase();
+    if (c === "USD") return Math.abs(v - Math.round(v)) < 1e-6 ? { value: v, styleIdx: 1 } : { value: v, styleIdx: 7 };
+    if ((c === "JPY" || c === "KRW") && Math.abs(v - Math.round(v)) < 1e-6) return { value: v, styleIdx: 8 };
+    return { value: v, styleIdx: 5 };
+  };
+  const decCell = (v?: number) => (v !== undefined ? { value: v, styleIdx: 5 } : null);
+  const intCell = (v?: number) =>
+    v !== undefined ? { value: v, styleIdx: Math.abs(v - Math.round(v)) < 1e-6 ? 8 : 5 } : null;
+  const pctCell = (v?: number) => (v !== undefined ? { value: v, styleIdx: 4 } : null);
+
+  const schedRows: SimpleSheetInput["rows"] = [
+    [
+      "Automotive, EV & Mobility OEM Schedule",
+      clip(engagement?.clientName ?? report.sourceName),
+      report.currency,
+    ],
+    [],
+    [
+      "Sheet",
+      "Period",
+      "Currency",
+      "Beg Veh Inv",
+      "Produced",
+      "Delivered",
+      "End Veh Inv",
+      "Plant Cap",
+      "Plant Util %",
+      "Vehicle ASP",
+      "Auto Sales",
+      "ZEV Credits",
+      "Auto Leasing",
+      "Total Auto Rev",
+      "Auto COGS",
+      "Auto GM %",
+      "Auto GM ex-ZEV %",
+      "Pack kWh",
+      "Cost / kWh",
+      "Pack Cost / Veh",
+      "Deployed GWh",
+      "Days Supply",
+      "Warranty Prov",
+      "Warranty / Veh",
+      "BEV Deliv",
+      "BEV Mix %",
+      "Financed Veh",
+      "Finance Pen %",
+    ],
+    ...report.schedule.map((s) => [
+      clip(s.sheet),
+      clip(s.period),
+      s.currency,
+      intCell(s.begVehicleInv),
+      intCell(s.vehiclesProduced),
+      intCell(s.vehiclesDelivered),
+      intCell(s.endVehicleInv),
+      intCell(s.plantCapacity),
+      pctCell(s.plantUtilizationPct),
+      numCell(s.vehicleAsp, s.currency),
+      numCell(s.autoSalesRev, s.currency),
+      numCell(s.zevCreditsRev, s.currency),
+      numCell(s.autoLeasingRev, s.currency),
+      numCell(s.totalAutoRev, s.currency),
+      numCell(s.autoCogs, s.currency),
+      pctCell(s.autoGrossMarginPct),
+      pctCell(s.autoGrossMarginExCreditsPct),
+      decCell(s.batteryPackKwh),
+      numCell(s.batteryCostPerKwh, s.currency),
+      numCell(s.batteryPackCostPerVeh, s.currency),
+      decCell(s.batteryDeployedGwh),
+      decCell(s.daysSupply),
+      numCell(s.warrantyProvision, s.currency),
+      numCell(s.warrantyPerVehicle, s.currency),
+      intCell(s.bevDeliveries),
+      pctCell(s.bevMixPct),
+      intCell(s.financedVehicles),
+      pctCell(s.financePenetrationPct),
+    ]),
+  ];
+
+  return buildCleanXlsxBytes([
+    { name: "_Crossfoot_Auto_Audit", rows: auditRows },
+    { name: "_Crossfoot_Auto_Sched", rows: schedRows },
   ]);
 }

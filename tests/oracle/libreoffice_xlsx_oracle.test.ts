@@ -962,6 +962,17 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
             ["ISODD_NUM_99", { formula: "=IF(ISODD(99),1,0)" }],
             ["ISEVEN_NUM_100", { formula: "=IF(ISEVEN(100),1,0)" }],
             ["DELTA_77_77", { formula: "=DELTA(77,77)" }],
+            // v7.1.0 (840 FNS -> 840/840 STRICTLY UNIQUE LIVE CALC ROWS!!): +10 Non-Duplicate Live LibreOffice Calc parity checks backing v7.1.0 LEGACY.* engineering/radix/complex handlers!
+            ["GESTEP_9_5", { formula: "=GESTEP(9,5)" }],
+            ["ERF_V71_025_125", { formula: "=ERF(0.25,1.25)" }],
+            ["ERFC_V71_025", { formula: "=ERFC(0.25)" }],
+            ["BIN2DEC_101010", { formula: '=BIN2DEC("101010")' }],
+            ["HEX2DEC_2A", { formula: '=HEX2DEC("2A")' }],
+            ["OCT2DEC_52", { formula: '=OCT2DEC("52")' }],
+            ["DEC2BIN_42_8", { formula: "=DEC2BIN(42,8)" }],
+            ["DEC2HEX_42_4", { formula: "=DEC2HEX(42,4)" }],
+            ["DEC2OCT_42_4", { formula: "=DEC2OCT(42,4)" }],
+            ["COMPLEX_5_M12_J", { formula: '=COMPLEX(5,-12,"j")' }],
           ],
         },
       ]);
@@ -1882,6 +1893,17 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
         829: 1, // IF(ISODD(99), 1, 0)
         830: 1, // IF(ISEVEN(100), 1, 0)
         831: 1, // DELTA(77, 77)
+        // v7.1.0 (840 FNS! 830 -> 840/840 STRICTLY UNIQUE LIVE CALC ROWS!!)
+        832: 1, // GESTEP(9, 5)
+        833: 0.6465737380882213, // ERF(0.25, 1.25) = erf(1.25) - erf(0.25)
+        834: 0.7236736098317631, // ERFC(0.25)
+        835: 42, // BIN2DEC("101010")
+        836: 42, // HEX2DEC("2A")
+        837: 42, // OCT2DEC("52")
+        838: "00101010", // DEC2BIN(42, 8)
+        839: "002A", // DEC2HEX(42, 4)
+        840: "0052", // DEC2OCT(42, 4)
+        841: "5-12j", // COMPLEX(5, -12, "j")
       };
 
       const parsedLocal = await parseXlsxBytes(rawBytes, "local.xlsx");
@@ -1937,7 +1959,7 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
         expect(existsSync(loOutPath)).toBe(true);
         const parsedLo = await parseXlsxBytes(new Uint8Array(readFileSync(loOutPath)), "lo_recalc.xlsx");
         const modelSheet = parsedLo.sheets.find((s) => s.name === "Model")!;
-        // Verify EVERY SINGLE ONE of the 830 oracle rows (B2..B831) against REAL LibreOffice Calc!
+        // Verify EVERY SINGLE ONE of the 840 oracle rows (B2..B841) against REAL LibreOffice Calc!
         for (const rowStr of Object.keys(expectedByRow)) {
           const r = Number(rowStr);
           const cell = modelSheet.cells.get(`B${r}`)!;

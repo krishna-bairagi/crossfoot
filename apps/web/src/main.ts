@@ -69,6 +69,8 @@ import {
   formatPharmaMoney,
   buildSemiconductorAiInfraAuditMemoMarkdown,
   formatSemiMoney,
+  buildAutoEvOemAuditMemoMarkdown,
+  formatAutoMoney,
   buildSaasAuditMemoMarkdown,
   buildSignOffLedgerCsv,
   buildValuationMemoMarkdown,
@@ -137,6 +139,7 @@ import {
   runUtilityRateBaseAudit,
   runPharmaPipelineAudit,
   runSemiconductorAiInfraAudit,
+  runAutoEvOemAudit,
   runSaasCohortAudit,
   runThreeStatementModelAudit,
   runValuationAudit,
@@ -197,6 +200,7 @@ import {
   type UtilityAuditReport,
   type PharmaAuditReport,
   type SemiAuditReport,
+  type AutoAuditReport,
   type ReviewerSignOff,
   type RoundingMode,
   type SaasCohortAuditReport,
@@ -259,6 +263,7 @@ import {
   exportUtilityRateBaseAuditXlsx,
   exportPharmaPipelineAuditXlsx,
   exportSemiconductorAiInfraAuditXlsx,
+  exportAutoEvOemAuditXlsx,
   exportSaasCohortAuditXlsx,
   exportSensitivityXlsx,
   exportSurgicalAuditedXlsx,
@@ -410,6 +415,7 @@ interface StudioState {
   utilityReport: UtilityAuditReport | null;
   pharmaReport: PharmaAuditReport | null;
   semiReport: SemiAuditReport | null;
+  autoReport: AutoAuditReport | null;
   dealRoomReport: DealRoomDiligenceReport | null;
   activeExcelRiskKind: string | null;
   excelRiskCursor: number;
@@ -504,6 +510,7 @@ const state: StudioState = {
   utilityReport: null,
   pharmaReport: null,
   semiReport: null,
+  autoReport: null,
   dealRoomReport: null,
   activeExcelRiskKind: null,
   excelRiskCursor: 0,
@@ -1831,6 +1838,12 @@ function recomputeReportAndRender(): void {
     recomputeAndRenderSemiPanel();
   } else {
     state.semiReport = null;
+  }
+  const autoPanel = document.getElementById("auto-panel");
+  if (autoPanel && !autoPanel.classList.contains("hidden")) {
+    recomputeAndRenderAutoPanel();
+  } else {
+    state.autoReport = null;
   }
   const drPanel = document.getElementById("dealroom-panel");
   if (drPanel && !drPanel.classList.contains("hidden")) {
@@ -4607,6 +4620,7 @@ function wireEvents(): void {
   wireUtilityPanelEvents();
   wirePharmaPanelEvents();
   wireSemiPanelEvents();
+  wireAutoPanelEvents();
   wireDealRoomPanelEvents();
   wireManualSnipDrag();
 }
@@ -4663,6 +4677,7 @@ function resetSensitivityAndRiskUi(): void {
   state.utilityReport = null;
   state.pharmaReport = null;
   state.semiReport = null;
+  state.autoReport = null;
   state.dealRoomReport = null;
   lastSensWorkbookFileName = "";
   const sensPanel = document.getElementById("sensitivity-panel");
@@ -5040,6 +5055,25 @@ function resetSensitivityAndRiskUi(): void {
   if (semiGrid) clearChildren(semiGrid);
   const semiTbody = document.getElementById("semi-checks-tbody");
   if (semiTbody) clearChildren(semiTbody);
+  document.getElementById("auto-panel")?.classList.add("hidden");
+  document.getElementById("open-auto-btn")?.setAttribute("aria-expanded", "false");
+  const autoSummary = document.getElementById("auto-summary");
+  if (autoSummary) autoSummary.textContent = "";
+  const autoExpBtn = document.getElementById("auto-export-xlsx-btn") as HTMLButtonElement | null;
+  if (autoExpBtn) autoExpBtn.disabled = true;
+  const autoCopyBtn = document.getElementById("auto-copy-md-btn") as HTMLButtonElement | null;
+  if (autoCopyTimer) {
+    clearTimeout(autoCopyTimer);
+    autoCopyTimer = null;
+  }
+  if (autoCopyBtn) {
+    autoCopyBtn.disabled = true;
+    autoCopyBtn.textContent = "Copy Auto Memo";
+  }
+  const autoGrid = document.getElementById("auto-summary-grid");
+  if (autoGrid) clearChildren(autoGrid);
+  const autoTbody = document.getElementById("auto-checks-tbody");
+  if (autoTbody) clearChildren(autoTbody);
   document.getElementById("dealroom-panel")?.classList.add("hidden");
   document.getElementById("open-dealroom-btn")?.setAttribute("aria-expanded", "false");
   clearSensitivityOutputsDom();
@@ -16390,6 +16424,256 @@ function wireSemiPanelEvents(): void {
       }, 2000);
     } catch {
       showErrorBanner("Clipboard write blocked by browser — download Semi/AI .xlsx instead.");
+    }
+  });
+}
+
+// ── v7.1.0: Interactive Automotive, EV & Mobility OEM Economics Drawer ──
+function recomputeAndRenderAutoPanel(): void {
+  if (!state.pdfModel && !state.xlsxModel) {
+    state.autoReport = null;
+    const grid = document.getElementById("auto-summary-grid");
+    const tbody = document.getElementById("auto-checks-tbody");
+    const sum = document.getElementById("auto-summary");
+    const expBtn = document.getElementById("auto-export-xlsx-btn") as HTMLButtonElement | null;
+    const copyBtn = document.getElementById("auto-copy-md-btn") as HTMLButtonElement | null;
+    if (grid) clearChildren(grid);
+    if (tbody) clearChildren(tbody);
+    if (expBtn) expBtn.disabled = true;
+    if (copyBtn) copyBtn.disabled = true;
+    if (sum) sum.textContent = "Upload an Automotive or EV OEM workbook to run deliveries, gross margin ex-ZEV & battery audit.";
+    return;
+  }
+  const matDollars = Number(state.materialityMicro) / Number(DECIMAL_SCALE);
+  const report = runAutoEvOemAudit(
+    { pdfModel: state.pdfModel ?? undefined, xlsxModel: state.xlsxModel ?? undefined },
+    { materiality: matDollars > 0 ? matDollars : undefined },
+  );
+  state.autoReport = report;
+  renderAutoPanel(report);
+}
+
+function renderAutoPanel(report: AutoAuditReport): void {
+  const summaryEl = document.getElementById("auto-summary");
+  const gridEl = document.getElementById("auto-summary-grid");
+  const tbody = document.getElementById("auto-checks-tbody");
+  const expBtn = document.getElementById("auto-export-xlsx-btn") as HTMLButtonElement | null;
+  const copyBtn = document.getElementById("auto-copy-md-btn") as HTMLButtonElement | null;
+  const isEmpty = report.overallStatus === "INCOMPLETE";
+  if (expBtn) expBtn.disabled = isEmpty;
+  if (copyBtn) copyBtn.disabled = isEmpty;
+
+  if (summaryEl) {
+    summaryEl.textContent = `${report.currency} · ${report.overallStatus} · ${report.metrics.standardLabel} · ${report.passCount} Pass · ${report.warningCount} Warn · ${report.failCount} Fail`;
+  }
+
+  const fmtM = (v?: number, ccy?: string) => (v === undefined ? "—" : formatAutoMoney(v, ccy ?? report.currency));
+  const fmtVal = (v: number | string, u: AutoAuditReport["checks"][number]["unit"], ccy: string): string => {
+    if (typeof v === "string") return v;
+    if (u === "CURRENCY") return formatAutoMoney(v, ccy);
+    if (u === "PERCENT") return `${(v * 100).toFixed(2)}%`;
+    if (u === "UNITS") return v.toLocaleString("en-US", { maximumFractionDigits: 0 });
+    if (u === "DAYS") return `${v.toFixed(1)}d`;
+    if (u === "GWH") return `${v.toFixed(2)} GWh`;
+    if (u === "PRICE_VEH") return `${formatAutoMoney(v, ccy)}/veh`;
+    if (u === "PRICE_KWH") return `${formatAutoMoney(v, ccy)}/kWh`;
+    return String(v);
+  };
+
+  if (gridEl) {
+    clearChildren(gridEl);
+    const m = report.metrics;
+    const cards: Array<{ name: string; status: string; badge: string; lines: string[] }> = [];
+    const evalErrs = report.checks.filter((c) => c.accountKey.endsWith("_ERR"));
+    const evalErrKeys = new Set(evalErrs.map((c) => c.accountKey));
+    if (evalErrs.length > 0) {
+      cards.push({
+        name: "Formula / Domain Errors",
+        status: "BREACH",
+        badge: "BREAK",
+        lines: [`${evalErrs.length} cell(s) failed evaluation or domain checks — dependent proofs halted.`],
+      });
+    }
+
+    const volErr = [
+      "BEG_VEH_INV_ERR", "VEHICLES_PRODUCED_ERR", "VEHICLES_DELIVERED_ERR", "END_VEH_INV_ERR",
+      "PLANT_CAPACITY_ERR", "PLANT_UTILIZATION_ERR", "DAYS_SUPPLY_ERR", "BEV_DELIVERIES_ERR",
+      "BEV_MIX_ERR", "FINANCED_VEHICLES_ERR", "FINANCE_PENETRATION_ERR",
+    ].some((k) => evalErrKeys.has(k));
+    const volChecks = report.checks.filter((c) =>
+      ["AUTO_INV_ROLL_PROOF", "AUTO_INV_CARRY_PROOF", "AUTO_PLANT_UTIL_PROOF", "AUTO_DAYS_SUPPLY_PROOF", "AUTO_BEV_MIX_PROOF", "AUTO_FIN_PEN_PROOF", "AUTO_DAYS_SUPPLY_WATCH", "AUTO_PLANT_UTIL_WATCH"].includes(c.accountKey),
+    );
+    if (volChecks.length > 0 || volErr || m.latestVehiclesDelivered !== undefined || m.latestDaysSupply !== undefined) {
+      const hasFail = volErr || volChecks.some((c) => c.status === "FAIL");
+      const hasWarn = !hasFail && volChecks.some((c) => c.status === "WARNING");
+      cards.push({
+        name: "Deliveries, Plant Util & Days Supply",
+        status: hasFail ? "BREACH" : hasWarn ? "AMBIGUOUS_ROUNDING" : "PASS",
+        badge: hasFail ? "BREAK" : hasWarn ? "REVIEW" : "TIED",
+        lines: [
+          `Delivered / Days Supply: ${m.latestVehiclesDelivered !== undefined ? m.latestVehiclesDelivered.toLocaleString("en-US") : "—"} / ${m.latestDaysSupply !== undefined ? `${m.latestDaysSupply.toFixed(1)}d` : "—"}`,
+          `Plant Util / BEV Mix: ${m.latestPlantUtilizationPct !== undefined ? `${(m.latestPlantUtilizationPct * 100).toFixed(1)}%` : "—"} / ${m.latestBevMixPct !== undefined ? `${(m.latestBevMixPct * 100).toFixed(1)}%` : "—"}`,
+        ],
+      });
+    }
+
+    const marErr = [
+      "VEHICLE_ASP_ERR", "AUTO_SALES_REV_ERR", "ZEV_CREDITS_REV_ERR", "AUTO_LEASING_REV_ERR",
+      "TOTAL_AUTO_REV_ERR", "AUTO_COGS_ERR", "AUTO_GM_TOTAL_ERR", "AUTO_GM_EX_CREDITS_ERR",
+    ].some((k) => evalErrKeys.has(k));
+    const marChecks = report.checks.filter((c) =>
+      ["AUTO_VEHICLE_REV_PROOF", "AUTO_TOTAL_REV_PROOF", "AUTO_GM_TOTAL_PROOF", "AUTO_GM_EX_CREDITS_PROOF", "AUTO_CREDIT_DEPENDENCY_WATCH", "AUTO_GM_EX_CREDITS_WATCH"].includes(c.accountKey),
+    );
+    if (marChecks.length > 0 || marErr || m.latestVehicleAsp !== undefined || m.latestAutoGrossMarginExCreditsPct !== undefined) {
+      const hasFail = marErr || marChecks.some((c) => c.status === "FAIL");
+      const hasWarn = !hasFail && marChecks.some((c) => c.status === "WARNING");
+      cards.push({
+        name: "Vehicle ASP & Auto GM ex-ZEV",
+        status: hasFail ? "BREACH" : hasWarn ? "AMBIGUOUS_ROUNDING" : "PASS",
+        badge: hasFail ? "BREAK" : hasWarn ? "REVIEW" : "TIED",
+        lines: [
+          `ASP / Auto Rev: ${fmtM(m.latestVehicleAsp, m.latestVehicleAspCurrency)} / ${fmtM(m.latestTotalAutoRev, m.latestTotalAutoRevCurrency)}`,
+          `Auto GM (Total / ex-ZEV): ${m.latestAutoGrossMarginPct !== undefined ? `${(m.latestAutoGrossMarginPct * 100).toFixed(1)}%` : "—"} / ${m.latestAutoGrossMarginExCreditsPct !== undefined ? `${(m.latestAutoGrossMarginExCreditsPct * 100).toFixed(1)}%` : "—"}`,
+        ],
+      });
+    }
+
+    const batErr = [
+      "BATTERY_PACK_KWH_ERR", "BATTERY_COST_KWH_ERR", "BATTERY_PACK_COST_VEH_ERR", "BATTERY_DEPLOYED_GWH_ERR",
+      "WARRANTY_PROVISION_ERR", "WARRANTY_PER_VEH_ERR",
+    ].some((k) => evalErrKeys.has(k));
+    const batChecks = report.checks.filter((c) =>
+      ["AUTO_BATTERY_PACK_PROOF", "AUTO_GWH_DEPLOYED_PROOF", "AUTO_WARRANTY_PER_VEH_PROOF", "AUTO_WARRANTY_SPIKE_WATCH"].includes(c.accountKey),
+    );
+    if (batChecks.length > 0 || batErr || m.latestBatteryCostPerKwh !== undefined) {
+      const hasFail = batErr || batChecks.some((c) => c.status === "FAIL");
+      const hasWarn = !hasFail && batChecks.some((c) => c.status === "WARNING");
+      cards.push({
+        name: "EV Battery $/kWh & ASC 460 Warranty",
+        status: hasFail ? "BREACH" : hasWarn ? "AMBIGUOUS_ROUNDING" : "PASS",
+        badge: hasFail ? "BREAK" : hasWarn ? "REVIEW" : "TIED",
+        lines: [
+          `Battery Cost: ${m.latestBatteryCostPerKwh !== undefined ? `${fmtM(m.latestBatteryCostPerKwh, m.latestBatteryCostCurrency)}/kWh` : "—"}`,
+          `Checks: ${batChecks.filter((c) => c.status === "PASS").length} Pass · ${batChecks.filter((c) => c.status === "WARNING").length} Warn · ${batChecks.filter((c) => c.status === "FAIL").length} Fail`,
+        ],
+      });
+    }
+
+    if (cards.length === 0) {
+      const emptyCard = el("div", "covenant-card");
+      emptyCard.appendChild(el("div", "covenant-title", "No Automotive / EV OEM Schedule Detected"));
+      emptyCard.appendChild(
+        el(
+          "div",
+          "covenant-detail",
+          "Upload a workbook with Vehicle Deliveries/Inventory, Vehicle ASP, Auto Gross Margin ex-ZEV Credits, EV Battery $/kWh, Days Supply, or Warranty.",
+        ),
+      );
+      gridEl.appendChild(emptyCard);
+    } else {
+      for (const card of cards) {
+        const div = el("div", `covenant-card covenant-${card.status}`);
+        const head = el("div", "covenant-head");
+        head.appendChild(el("span", "covenant-title", card.name));
+        head.appendChild(el("span", `covenant-badge covenant-badge-${card.status}`, card.badge));
+        div.appendChild(head);
+        for (const ln of card.lines) div.appendChild(el("div", "covenant-detail mono-sm", ln));
+        gridEl.appendChild(div);
+      }
+    }
+  }
+
+  if (tbody) {
+    clearChildren(tbody);
+    for (const c of report.checks) {
+      const tr = document.createElement("tr");
+      tr.appendChild(el("td", "mono-sm", c.id));
+      const titleTd = document.createElement("td");
+      titleTd.appendChild(el("div", "finding-title", c.label));
+      titleTd.appendChild(el("div", "finding-sub", c.detail));
+      tr.appendChild(titleTd);
+      tr.appendChild(el("td", "mono-sm", fmtVal(c.expected, c.unit, c.currency)));
+      tr.appendChild(el("td", "mono-sm", fmtVal(c.actual, c.unit, c.currency)));
+      const refsTd = el("td", "mono-sm");
+      if (c.refs.length === 0) {
+        refsTd.textContent = "—";
+      } else {
+        for (const ref of c.refs) {
+          const btn = el("button", "cell-jump-btn mono-sm", `${ref.sheet}!${ref.address}`);
+          btn.type = "button";
+          btn.addEventListener("click", () => {
+            jumpToWorkbookCell(ref.sheet, ref.address);
+          });
+          refsTd.appendChild(btn);
+        }
+      }
+      tr.appendChild(refsTd);
+      const pillTd = document.createElement("td");
+      const sevCls =
+        c.status === "FAIL" ? "sev-pill sev-pill-RED" : c.status === "WARNING" ? "sev-pill sev-pill-AMBER" : "sev-pill sev-pill-GREEN";
+      pillTd.appendChild(el("span", sevCls, c.status));
+      tr.appendChild(pillTd);
+      tbody.appendChild(tr);
+    }
+  }
+}
+
+let autoCopyTimer: ReturnType<typeof setTimeout> | null = null;
+
+function wireAutoPanelEvents(): void {
+  const openBtn = document.getElementById("open-auto-btn");
+  const closeBtn = document.getElementById("close-auto-btn");
+  const panel = document.getElementById("auto-panel");
+  const exportXlsxBtn = document.getElementById("auto-export-xlsx-btn");
+  const copyMdBtn = document.getElementById("auto-copy-md-btn");
+
+  openBtn?.addEventListener("click", () => {
+    if (!panel || (!state.pdfModel && !state.xlsxModel)) return;
+    if (!panel.classList.contains("hidden")) {
+      panel.classList.add("hidden");
+      openBtn.setAttribute("aria-expanded", "false");
+      return;
+    }
+    panel.classList.remove("hidden");
+    openBtn.setAttribute("aria-expanded", "true");
+    recomputeAndRenderAutoPanel();
+    panel.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  });
+  closeBtn?.addEventListener("click", () => {
+    panel?.classList.add("hidden");
+    openBtn?.setAttribute("aria-expanded", "false");
+  });
+  exportXlsxBtn?.addEventListener("click", () => {
+    if (!state.autoReport) recomputeAndRenderAutoPanel();
+    if (!state.autoReport || state.autoReport.overallStatus === "INCOMPLETE") return;
+    try {
+      const bytes = exportAutoEvOemAuditXlsx(state.autoReport, state.engagement);
+      const base = state.autoReport.sourceName.replace(/[^A-Za-z0-9._-]+/g, "_").slice(0, 48);
+      triggerDownload(
+        bytes,
+        `Crossfoot_Auto_EV_OEM_${base}.xlsx`,
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      );
+    } catch (err) {
+      showErrorBanner(`Auto/EV .xlsx export failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  });
+  copyMdBtn?.addEventListener("click", async () => {
+    if (!state.autoReport) recomputeAndRenderAutoPanel();
+    if (!state.autoReport || state.autoReport.overallStatus === "INCOMPLETE") return;
+    const md = buildAutoEvOemAuditMemoMarkdown(state.autoReport, state.engagement)
+      .replace(/\r\n?/g, "\n")
+      .replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, "?");
+    try {
+      await navigator.clipboard.writeText(md);
+      copyMdBtn.textContent = "Copied Memo ✓";
+      if (autoCopyTimer) clearTimeout(autoCopyTimer);
+      autoCopyTimer = setTimeout(() => {
+        copyMdBtn.textContent = "Copy Auto Memo";
+        autoCopyTimer = null;
+      }, 2000);
+    } catch {
+      showErrorBanner("Clipboard write blocked by browser — download Auto/EV .xlsx instead.");
     }
   });
 }
