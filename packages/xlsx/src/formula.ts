@@ -1105,7 +1105,7 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
   // RT32-01 & RT34-11: Inside ARRAYFORMULA(), map unary elementwise functions over 2D matrices cleanly!
   const ELEMENTWISE_UNARY_FNS = new Set([
     "UPPER", "LOWER", "PROPER", "TRIM", "CLEAN", "LEN", "ABS", "SIGN", "SQRT", "EXP", "LN", "LOG10",
-    "INT", "EVEN", "ODD", "SIN", "COS", "TAN", "ISEMAIL", "ISURL", "ISNUMBER", "ISTEXT", "ISBLANK",
+    "INT", "EVEN", "ODD", "SIN", "COS", "TAN", "ISEMAIL", "LEGACY.ISEMAIL", "ISURL", "LEGACY.ISURL", "ISNUMBER", "ISTEXT", "ISBLANK",
     "ISERROR", "ISERR", "ISNA", "ISLOGICAL", "ISNONTEXT", "ISEVEN", "ISODD", "TO_TEXT", "TO_PERCENT",
     "TO_DOLLARS", "TO_PURE_NUMBER", "TO_DATE", "LEGACY.TO_TEXT", "LEGACY.TO_PERCENT", "LEGACY.TO_DOLLARS",
     "LEGACY.TO_PURE_NUMBER", "LEGACY.TO_DATE", "NORMSDIST", "NORMSINV", "LEGACY.NORMSDIST", "LEGACY.NORMSINV",
@@ -1154,6 +1154,7 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     "GAMMALN", "LEGACY.GAMMALN", "GAMMA.LN", "LEGACY.GAMMA.LN", "ENCODEURL", "LEGACY.ENCODEURL",
     "ISLEAPYEAR", "LEGACY.ISLEAPYEAR", "EASTERSUNDAY", "LEGACY.EASTERSUNDAY",
     "DAYSINMONTH", "LEGACY.DAYSINMONTH", "DAYSINYEAR", "LEGACY.DAYSINYEAR", "WEEKSINYEAR", "LEGACY.WEEKSINYEAR",
+    "LEGACY.UMINUS", "LEGACY.UPLUS", "LEGACY.UNARY_PERCENT", "ISDATE", "LEGACY.ISDATE",
   ]);
   // RT36-04 + RT37-15 + RT42-14 + v5.4.0: Full multi-arg elementwise broadcast inside ARRAYFORMULA!
   const ELEMENTWISE_MULTIARG_FNS = new Set([
@@ -15908,14 +15909,36 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
         matrixErrors: Object.keys(matrixErrors).length > 0 ? matrixErrors : undefined,
       };
     }
-    case "ARRAY_CONSTRAIN": {
+    case "ARRAY_CONSTRAIN":
+    case "LEGACY.ARRAY_CONSTRAIN": {
       if (args.length !== 3) return { status: "ERROR", errorCode: "#VALUE!" };
+      const isLegAc = fn === "LEGACY.ARRAY_CONSTRAIN";
+      if (isLegAc && (args[0]!.kind === "empty_arg" || args[1]!.kind === "empty_arg" || args[2]!.kind === "empty_arg")) {
+        return { status: "ERROR", errorCode: "#VALUE!" };
+      }
+      // RT103-16: Evaluate args[0] left-to-right BEFORE rejecting range types in args[1]/args[2] so scalar errors in args[0] propagate!
+      if (args[0]!.kind !== "range" && !(args[0]!.kind === "name" && resolveAstToRefNode(args[0]!, ctx)?.kind === "range")) {
+        const probe0 = evaluateAst(args[0]!, ctx);
+        if (probe0.status !== "OK") return probe0;
+      }
       const gm = getRangeMatrix(args[0]!, ctx, { allowErrors: true });
       if (gm.status !== "OK") return gm;
+      if (isLegAc) {
+        if (args[1]!.kind === "range" || args[2]!.kind === "range") return { status: "ERROR", errorCode: "#VALUE!" };
+        if (
+          (args[1]!.kind === "name" && resolveAstToRefNode(args[1]!, ctx)?.kind === "range") ||
+          (args[2]!.kind === "name" && resolveAstToRefNode(args[2]!, ctx)?.kind === "range")
+        ) {
+          return { status: "ERROR", errorCode: "#VALUE!" };
+        }
+      }
       const rR = evaluateAst(args[1]!, ctx);
       if (rR.status !== "OK") return rR;
       const cR = evaluateAst(args[2]!, ctx);
       if (cR.status !== "OK") return cR;
+      if (isLegAc && (rR.matrix || cR.matrix || rR.lambda || cR.lambda || typeof rR.value === "boolean" || typeof cR.value === "boolean")) {
+        return { status: "ERROR", errorCode: "#VALUE!" };
+      }
       const rawR = toArithNum(rR.value);
       const rawC = toArithNum(cR.value);
       if (Number.isNaN(rawR) || Number.isNaN(rawC)) return { status: "ERROR", errorCode: "#VALUE!" };
@@ -15950,11 +15973,24 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
         matrixErrors: Object.keys(matrixErrors).length > 0 ? matrixErrors : undefined,
       };
     }
-    case "REGEXMATCH": {
+    case "REGEXMATCH":
+    case "LEGACY.REGEXMATCH": {
       if (args.length !== 2) return { status: "ERROR", errorCode: "#VALUE!" };
-      const tRes = evaluateAst(args[0]!, ctx);
+      const isLegRm = fn === "LEGACY.REGEXMATCH";
+      if (isLegRm && (args[0]!.kind === "empty_arg" || args[1]!.kind === "empty_arg")) return { status: "ERROR", errorCode: "#VALUE!" };
+      const evalRmArg = (node: ExprNode): EvalResult => {
+        if (isLegRm) {
+          if (node.kind === "range") return { status: "ERROR", errorCode: "#VALUE!" };
+          if (node.kind === "name" && resolveAstToRefNode(node, ctx)?.kind === "range") return { status: "ERROR", errorCode: "#VALUE!" };
+        }
+        const r = evaluateAst(node, ctx);
+        if (r.status !== "OK") return r;
+        if (isLegRm && (r.matrix || r.lambda || typeof r.value === "boolean")) return { status: "ERROR", errorCode: "#VALUE!" };
+        return r;
+      };
+      const tRes = evalRmArg(args[0]!);
       if (tRes.status !== "OK") return tRes;
-      const pRes = evaluateAst(args[1]!, ctx);
+      const pRes = evalRmArg(args[1]!);
       if (pRes.status !== "OK") return pRes;
       const text = toExcelText(tRes.value);
       const pat = toExcelText(pRes.value);
@@ -15970,10 +16006,16 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
         return { status: "ERROR", errorCode: "#VALUE!" };
       }
     }
-    case "ISURL": {
+    case "ISURL":
+    case "LEGACY.ISURL": {
       if (args.length !== 1) return { status: "ERROR", errorCode: "#VALUE!" };
+      const isLegUrl = fn === "LEGACY.ISURL";
+      if (isLegUrl && (args[0]!.kind === "empty_arg" || args[0]!.kind === "range" || (args[0]!.kind === "name" && resolveAstToRefNode(args[0]!, ctx)?.kind === "range"))) {
+        return { status: "ERROR", errorCode: "#VALUE!" };
+      }
       const r0 = evaluateAst(args[0]!, ctx);
       if (r0.status === "UNSUPPORTED") return r0;
+      if (isLegUrl && (r0.matrix || r0.lambda)) return { status: "ERROR", errorCode: "#VALUE!" };
       if (r0.status === "ERROR") return { status: "OK", value: false };
       if (typeof r0.value !== "string") return { status: "OK", value: false };
       const s = r0.value.trim();
@@ -16159,10 +16201,21 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     }
     // --- v4.1.0 (RT31-08..RT31-12, RT31-17 hardened): +10 Canonical Financial, Analytics & Sheets Operator Functions (520 -> 530!) ---
     // POW, UMINUS, UPLUS, UNARY_PERCENT, AVERAGE.WEIGHTED, COUNTUNIQUE, COUNTUNIQUEIFS, ISDATE, PERCENTIF, SORTN
-    case "POW": {
+    case "POW":
+    case "LEGACY.POW": {
       if (args.length !== 2) return { status: "ERROR", errorCode: "#VALUE!" };
+      const isLegPow = fn === "LEGACY.POW";
+      if (isLegPow && (args[0]!.kind === "empty_arg" || args[1]!.kind === "empty_arg")) return { status: "ERROR", errorCode: "#VALUE!" };
       // RT31-09: Use getRangeMatrix when argument is a direct range so `=POW(A2:A3, 2)` works!
       const evalArgOrRange = (node: ExprNode): EvalResult => {
+        if (isLegPow) {
+          if (node.kind === "range") return { status: "ERROR", errorCode: "#VALUE!" };
+          if (node.kind === "name" && resolveAstToRefNode(node, ctx)?.kind === "range") return { status: "ERROR", errorCode: "#VALUE!" };
+          const r = evaluateAst(node, ctx);
+          if (r.status !== "OK") return r;
+          if (r.lambda || r.matrix) return { status: "ERROR", errorCode: "#VALUE!" };
+          return r;
+        }
         if (node.kind !== "range") return evaluateAst(node, ctx);
         const gm = getRangeMatrix(node, ctx, { allowErrors: true });
         if (gm.status !== "OK") return gm;
@@ -16174,10 +16227,14 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       if (bR.status !== "OK") return bR;
       if (aR.lambda || bR.lambda) return { status: "ERROR", errorCode: "#VALUE!" };
       const evalPow = (av: EvalScalar, bv: EvalScalar): EvalResult => {
+        if (isLegPow && (typeof av === "boolean" || typeof bv === "boolean")) {
+          return { status: "ERROR", errorCode: "#VALUE!" };
+        }
         const a = toArithNum(av);
         const b = toArithNum(bv);
         if (Number.isNaN(a) || Number.isNaN(b)) return { status: "ERROR", errorCode: "#VALUE!" };
         if (a === 0 && b === 0) return { status: "ERROR", errorCode: "#NUM!" };
+        if (a === 0 && b < 0) return { status: "ERROR", errorCode: "#DIV/0!" };
         const res = Math.pow(a, b);
         return Number.isFinite(res) ? { status: "OK", value: res === 0 ? 0 : res } : { status: "ERROR", errorCode: "#NUM!" };
       };
@@ -16219,12 +16276,20 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       return { status: "OK", value: out[0]![0]!, matrix: out, matrixErrors: Object.keys(matrixErrors).length ? matrixErrors : undefined };
     }
     case "UMINUS":
+    case "LEGACY.UMINUS":
     case "UPLUS":
-    case "UNARY_PERCENT": {
+    case "LEGACY.UPLUS":
+    case "UNARY_PERCENT":
+    case "LEGACY.UNARY_PERCENT": {
       if (args.length !== 1) return { status: "ERROR", errorCode: "#VALUE!" };
+      const isLegUn = fn.startsWith("LEGACY.");
+      const baseUn = isLegUn ? fn.slice(7) : fn;
+      if (isLegUn && (args[0]!.kind === "empty_arg" || args[0]!.kind === "range" || (args[0]!.kind === "name" && resolveAstToRefNode(args[0]!, ctx)?.kind === "range"))) {
+        return { status: "ERROR", errorCode: "#VALUE!" };
+      }
       // RT31-09: Support direct cell ranges (`=UMINUS(A2:A3)`, `=UNARY_PERCENT(A2:A3)`)!
       let aR: EvalResult;
-      if (args[0]!.kind === "range") {
+      if (!isLegUn && args[0]!.kind === "range") {
         const gm = getRangeMatrix(args[0]!, ctx, { allowErrors: true });
         if (gm.status !== "OK") return gm;
         aR = { status: "OK", value: gm.matrix[0]?.[0] ?? null, matrix: gm.matrix, matrixErrors: gm.matrixErrors };
@@ -16232,13 +16297,14 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
         aR = evaluateAst(args[0]!, ctx);
       }
       if (aR.status !== "OK") return aR;
-      if (aR.lambda) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (aR.lambda || (isLegUn && aR.matrix)) return { status: "ERROR", errorCode: "#VALUE!" };
       const evalUn = (av: EvalScalar): EvalResult => {
+        if (isLegUn && typeof av === "boolean") return { status: "ERROR", errorCode: "#VALUE!" };
         // RT31-17: UPLUS passes text through unchanged per Google Sheets & Excel unary `+`!
-        if (fn === "UPLUS" && typeof av === "string") return { status: "OK", value: av };
+        if (baseUn === "UPLUS" && typeof av === "string") return { status: "OK", value: av };
         const n = toArithNum(av);
         if (Number.isNaN(n)) return { status: "ERROR", errorCode: "#VALUE!" };
-        const out = fn === "UMINUS" ? -n : fn === "UNARY_PERCENT" ? n / 100 : n;
+        const out = baseUn === "UMINUS" ? -n : baseUn === "UNARY_PERCENT" ? n / 100 : n;
         return Number.isFinite(out) ? { status: "OK", value: out === 0 ? 0 : out } : { status: "ERROR", errorCode: "#NUM!" };
       };
       if (!aR.matrix) return evalUn(aR.value ?? null);
@@ -16306,11 +16372,17 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       const out = weightedSum / totalWeight;
       return Number.isFinite(out) ? { status: "OK", value: out } : { status: "ERROR", errorCode: "#NUM!" };
     }
-    case "COUNTUNIQUE": {
-      // RT31-11: Case-sensitive per Google Sheets & counts formula-generated "" (only skips truly empty null)!
+    case "COUNTUNIQUE":
+    case "LEGACY.COUNTUNIQUE": {
+      // RT31-11 + v11.3.0: Case-sensitive per Google Sheets & counts formula-generated "" (only skips truly empty null)!
       if (args.length < 1) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (fn === "LEGACY.COUNTUNIQUE" && args.some((a) => a.kind === "empty_arg")) return { status: "ERROR", errorCode: "#VALUE!" };
       const seen = new Set<string>();
       for (const a of args) {
+        if (a.kind !== "range" && !(a.kind === "name" && resolveAstToRefNode(a, ctx)?.kind === "range")) {
+          const probe = evaluateAst(a, ctx);
+          if (probe.status === "OK" && probe.lambda) return { status: "ERROR", errorCode: "#VALUE!" };
+        }
         const gm = getRangeMatrix(a, ctx, { allowErrors: true });
         if (gm.status !== "OK") return gm;
         for (let r = 0; r < gm.matrix.length; r++) {
@@ -16377,11 +16449,17 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       }
       return { status: "OK", value: seen.size };
     }
-    case "ISDATE": {
+    case "ISDATE":
+    case "LEGACY.ISDATE": {
       if (args.length !== 1) return { status: "ERROR", errorCode: "#VALUE!" };
+      const isLegDt = fn === "LEGACY.ISDATE";
       const argNode = args[0]!;
+      if (isLegDt && (argNode.kind === "empty_arg" || argNode.kind === "range" || (argNode.kind === "name" && resolveAstToRefNode(argNode, ctx)?.kind === "range"))) {
+        return { status: "ERROR", errorCode: "#VALUE!" };
+      }
       const r0 = evaluateAst(argNode, ctx);
       if (r0.status === "UNSUPPORTED") return r0;
+      if (isLegDt && (r0.matrix || r0.lambda)) return { status: "ERROR", errorCode: "#VALUE!" };
       if (r0.status === "ERROR") return { status: "OK", value: false };
       if (typeof r0.value === "string") {
         return { status: "OK", value: parseExcelDateTimeValueString(r0.value.trim()) !== null };
@@ -16591,10 +16669,16 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     // --- v4.2.0 (RT32-01, RT32-12, RT32-13 hardened): +10 Canonical Institutional Google Sheets & ODF / LibreOffice Calc Functions (530 -> 540!) ---
     // ISEMAIL, EPOCHTODATE, ARRAYFORMULA, SKEWP, FORECAST.ETS.ADD, FORECAST.ETS.PI.ADD,
     // FORECAST.ETS.STAT.ADD, FORECAST.ETS.MULT, FORECAST.ETS.PI.MULT, FORECAST.ETS.STAT.MULT
-    case "ISEMAIL": {
+    case "ISEMAIL":
+    case "LEGACY.ISEMAIL": {
       if (args.length !== 1) return { status: "ERROR", errorCode: "#VALUE!" };
+      const isLegEm = fn === "LEGACY.ISEMAIL";
+      if (isLegEm && (args[0]!.kind === "empty_arg" || args[0]!.kind === "range" || (args[0]!.kind === "name" && resolveAstToRefNode(args[0]!, ctx)?.kind === "range"))) {
+        return { status: "ERROR", errorCode: "#VALUE!" };
+      }
       const r = evaluateAst(args[0]!, ctx);
       if (r.status === "UNSUPPORTED") return r;
+      if (isLegEm && (r.matrix || r.lambda)) return { status: "ERROR", errorCode: "#VALUE!" };
       if (r.status === "ERROR" || typeof r.value !== "string") return { status: "OK", value: false };
       const raw = r.value;
       if (raw.length === 0 || raw.length > 254) return { status: "OK", value: false };

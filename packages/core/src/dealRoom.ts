@@ -1,11 +1,11 @@
 /**
- * Crossfoot v11.2.0 (HISTORIC 90-PILLAR DEAL-ROOM & 1,250 CANONICAL FUNCTIONS MILESTONE!) — 90-Pillar Institutional M&A / QoE & Investment Committee (IC) Deal-Room Diligence Suite!
+ * Crossfoot v11.3.0 — 91-Pillar Institutional M&A / QoE & Investment Committee (IC) Deal-Room Diligence Suite! (1,260 CANONICAL EXCEL FUNCTIONS!)
  *
- * Orchestrates ALL 90 deterministic Crossfoot financial verification engines in a single zero-upload pass (weights sum = 100%: 10×2% + 80×1% = 100% EXACT!).
- *  1..10. Core GAAP/IFRS Accounting & Valuation Pillars (2% each × 10 = 20%)
- * 11..83. Institutional Accounting & Vertical Sector Pillars (1% each × 73 = 73%, incl. 36. DOT Form 41 / IATA Aviation through 82. Institutional Home Improvement & Hardlines and 83. Institutional Aerospace Tier-1 Aftermarket, Jet Engines, Avionics & MRO!)
- * 84..90. Cross-Cutting Financial & Forensic Pillars (1% each × 7 = 7%: ASC 830 FX, SaaS ARR/NDR, Cap Table/ASC 260, Working Capital KPIs, Debt Covenants, Benford Forensics, Multi-Period Variance Bridge)
- * (Total weights = 10×2% + 80×1% = 100% EXACT!)
+ * Orchestrates ALL 91 deterministic Crossfoot financial verification engines in a single zero-upload pass (weights sum = 100%: 9×2% + 82×1% = 100% EXACT!).
+ *  1..9. Core GAAP/IFRS Accounting & Valuation Pillars (2% each × 9 = 18%)
+ * 10..84. Institutional Accounting & Vertical Sector Pillars (1% each × 75 = 75%, incl. 36. DOT Form 41 / IATA Aviation through 83. Aerospace MRO & Jet Engines and 84. Industrial Gases, Specialty Coatings & Electronic Materials!)
+ * 85..91. Cross-Cutting Financial & Forensic Pillars (1% each × 7 = 7%: ASC 830 FX, SaaS ARR/NDR, Cap Table/ASC 260, Working Capital KPIs, Debt Covenants, Benford Forensics, Multi-Period Variance Bridge)
+ * (Total weights = 9×2% + 82×1% = 100% EXACT!)
  *
  * Produces:
  *  - Weighted Composite Institutional Diligence Score (`0..100`, Grade `A+..F`) scoring ONLY applicable pillars
@@ -115,6 +115,7 @@ import { runOilfieldServicesDrillingAudit, formatOfsMoney, formatOfsCurrencySymb
 import { runSelfStorageColdStorageReitAudit, formatStorageMoney, formatStorageCurrencySymbol, type StorageReitAuditReport } from "./selfStorageColdStorageReitAudit.ts";
 import { runHomeImprovementHardlinesAudit, formatHomeImpMoney, formatHomeImpCurrencySymbol, type HomeImpAuditReport } from "./homeImprovementHardwareRetailAudit.ts";
 import { runAerospaceMroEnginesAudit, formatAeroMroMoney, type AeroMroAuditReport } from "./aerospaceMroEnginesAudit.ts";
+import { runIndustrialGasesSpecialtyMaterialsAudit, formatIndGasMoney, type IndGasAuditReport } from "./industrialGasesSpecialtyMaterialsAudit.ts";
 
 export type DiligencePillarId =
   | "EXCEL_AST"
@@ -200,6 +201,7 @@ export type DiligencePillarId =
   | "SELF_STORAGE_COLD_REITS"
   | "HOME_IMPROVEMENT_HARDLINES"
   | "AEROSPACE_MRO_ENGINES"
+  | "SPECIALTY_CHEMICALS_GASES"
   | "FX_TRANSLATION"
   | "SAAS_COHORT"
   | "CAP_TABLE"
@@ -336,6 +338,7 @@ export interface DealRoomDiligenceReport {
   storageReitAudit?: StorageReitAuditReport;
   homeImpAudit?: HomeImpAuditReport;
   aeroMroAudit?: AeroMroAuditReport;
+  indGasAudit?: IndGasAuditReport;
   fx?: FxTranslationAuditReport;
   saas?: SaasCohortAuditReport;
   capTable?: CapTableAuditReport;
@@ -1004,7 +1007,7 @@ export function runExecutiveDiligenceSuite(
     });
   }
 
-  // ── Pillar 10: ASC 360 / IAS 16 Fixed Assets (PP&E) & ASC 350 Intangibles Audit (Weight 2) ──
+  // ── Pillar 10: ASC 360 / IAS 16 Fixed Assets (PP&E) & ASC 350 Intangibles Audit (Weight 1 — rebalanced 2->1 for v11.3.0 91-pillar exact 100%) ──
   const fixedAssetsAudit = runFixedAssetsAudit(input, { materiality: safeMateriality });
   if (fixedAssetsAudit.overallStatus !== "INCOMPLETE") {
     for (const w of fixedAssetsAudit.warnings) addWarning(w);
@@ -1014,7 +1017,7 @@ export function runExecutiveDiligenceSuite(
       name: "ASC 360 PP&E & Intangibles",
       status: fixedAssetsAudit.overallStatus,
       score: faScore,
-      weight: 2,
+      weight: 1,
       passCount: fixedAssetsAudit.passCount,
       warningCount: fixedAssetsAudit.warningCount,
       failCount: fixedAssetsAudit.failCount,
@@ -1047,7 +1050,7 @@ export function runExecutiveDiligenceSuite(
       name: "ASC 360 PP&E & Intangibles",
       status: "NOT_APPLICABLE",
       score: null,
-      weight: 2,
+      weight: 1,
       passCount: 0,
       warningCount: 0,
       failCount: 0,
@@ -1118,7 +1121,7 @@ export function runExecutiveDiligenceSuite(
     });
   }
 
-  // ── Pillar 12: ASC 326 / IFRS 9 CECL Allowance for Credit Losses & AR Aging Audit (Weight 1 — rebalanced 2->1 in v11.1.0; 90-pillar exact 100% in v11.2.0) ──
+  // ── Pillar 12: ASC 326 / IFRS 9 CECL Allowance for Credit Losses & AR Aging Audit (Weight 1 — rebalanced 2->1 in v11.1.0; 91-pillar exact 100% in v11.3.0) ──
   const ceclAudit = runCeclAudit(input, { materiality: safeMateriality });
   if (ceclAudit.overallStatus !== "INCOMPLETE") {
     for (const w of ceclAudit.warnings) addWarning(w);
@@ -1194,7 +1197,7 @@ export function runExecutiveDiligenceSuite(
     });
   }
 
-  // ── Pillar 13: ASC 715 / IAS 19 Defined Benefit Pension & OPEB Plan Audit (Weight 1 — rebalanced 2->1 in v11.0.0; 90-pillar exact 100% in v11.2.0) ──
+  // ── Pillar 13: ASC 715 / IAS 19 Defined Benefit Pension & OPEB Plan Audit (Weight 1 — rebalanced 2->1 in v11.0.0; 91-pillar exact 100% in v11.3.0) ──
   const pensionAudit = runPensionAudit(input, { materiality: safeMateriality });
   if (pensionAudit.overallStatus !== "INCOMPLETE") {
     for (const w of pensionAudit.warnings) addWarning(w);
@@ -10897,7 +10900,7 @@ export function runExecutiveDiligenceSuite(
     });
   }
 
-  // ── Pillar 83: Institutional Aerospace Tier-1 Aftermarket, Jet Engines, Avionics & MRO Audit (Weight 1 — HISTORIC 90-PILLAR 10×2% + 80×1% = 100% EXACT!) ──
+  // ── Pillar 83: Institutional Aerospace Tier-1 Aftermarket, Jet Engines, Avionics & MRO Audit (Weight 1 — 91-pillar 9×2% + 82×1% = 100% EXACT in v11.3.0) ──
   const aeroMroAudit = runAerospaceMroEnginesAudit(
     { xlsxModel: input.xlsxModel, pdfDoc: input.pdfModel, sourceName },
     { materiality: safeMateriality },
@@ -11123,7 +11126,219 @@ export function runExecutiveDiligenceSuite(
     });
   }
 
-  // ── Pillar 84: Multi-Currency ASC 830 FX & Constant-Currency Audit (Weight 1 — 10×2% + 80×1% = 100%) ──
+  // ── Pillar 84: Institutional Industrial Gases, Specialty Coatings, Adhesives & Electronic Materials Audit (Weight 1 — 91-PILLAR 9×2% + 82×1% = 100% EXACT!) ──
+  const indGasAudit = runIndustrialGasesSpecialtyMaterialsAudit(
+    { xlsxModel: input.xlsxModel, pdfDoc: input.pdfModel, sourceName },
+    { materiality: safeMateriality },
+  );
+  if (indGasAudit.overallStatus !== "INCOMPLETE") {
+    for (const w of indGasAudit.warnings) addWarning(w);
+    const igasFails = indGasAudit.checks.filter((c) => c.status === "FAIL");
+    const isCascadingIgasDerived = (c: (typeof indGasAudit.checks)[number]): boolean => {
+      if (c.status !== "FAIL") return false;
+      const samePerFails = igasFails.filter((o) => o !== c && o.sheetName === c.sheetName && o.period === c.period);
+      const sched = indGasAudit.schedule.find((s) => s.sheetName === c.sheetName && s.period === c.period);
+      if (!sched) return false;
+      const tightMoneyRel = (v: number) => Math.max(safeMateriality ?? 0, Math.abs(v) * 0.002, 1.0);
+      const pctCascTol = 0.15;
+
+      const revFail = samePerFails.find((o) => o.kind === "IGAS_REV_MIX_PROOF" && o.unit === "MONEY");
+      const gpFail = samePerFails.find((o) => o.kind === "IGAS_GROSS_MARGIN_PROOF" && o.unit === "MONEY");
+      const ebitFail = samePerFails.find((o) => o.kind === "IGAS_OP_PROFIT_PROOF" && o.unit === "MONEY");
+      const ebitdaFail = samePerFails.find((o) => o.kind === "IGAS_EBITDA_BRIDGE_PROOF" && o.unit === "MONEY");
+      const capexFail = samePerFails.find((o) => o.kind === "IGAS_CAPEX_SPLIT_PROOF" && o.unit === "MONEY");
+      const fcfFail = samePerFails.find((o) => o.kind === "IGAS_FCF_CONV_PROOF" && o.unit === "MONEY");
+      const ndFail = samePerFails.find((o) => o.kind === "IGAS_NET_DEBT_PROOF");
+
+      // Strict seriesKey + seqStep - 1 carryforward cascades (unit-safe!)
+      if (c.kind === "IGAS_BACKLOG_CARRYFORWARD_PROOF") {
+        const prevSched = indGasAudit.schedule.find(
+          (s) => s.sheetName === c.sheetName && s.seriesKey === sched.seriesKey && s.seqStep === sched.seqStep - 1,
+        );
+        if (prevSched) {
+          const prevRf = igasFails.find(
+            (o) => o.sheetName === c.sheetName && o.period === prevSched.period && o.kind === "IGAS_BACKLOG_ROLLFORWARD_PROOF",
+          );
+          if (prevRf && typeof prevRf.expectedValue === "number" && typeof c.actualValue === "number") {
+            if (Math.abs(c.actualValue - prevRf.expectedValue) <= tightMoneyRel(prevRf.expectedValue)) return true;
+          }
+        }
+      }
+      if (c.kind === "IGAS_PLANT_CARRYFORWARD_PROOF") {
+        const prevSched = indGasAudit.schedule.find(
+          (s) => s.sheetName === c.sheetName && s.seriesKey === sched.seriesKey && s.seqStep === sched.seqStep - 1,
+        );
+        if (prevSched) {
+          const prevRf = igasFails.find(
+            (o) => o.sheetName === c.sheetName && o.period === prevSched.period && o.kind === "IGAS_PLANT_ROLLFORWARD_PROOF",
+          );
+          if (prevRf && typeof prevRf.expectedValue === "number" && typeof c.actualValue === "number") {
+            if (Math.abs(c.actualValue - prevRf.expectedValue) <= 0.5) return true;
+          }
+        }
+      }
+
+      // Total Revenue typo -> On-Site Mix, Energy Pass-Through, GP, R&D %, EBIT %, EBITDA %, CapEx Intensity %
+      if (revFail && typeof revFail.expectedValue === "number" && revFail.expectedValue > 0 && typeof c.actualValue === "number") {
+        if (c.kind === "IGAS_REV_MIX_PROOF" && c.unit === "PCT" && sched.onsiteRevenue !== undefined) {
+          if (Math.abs(c.actualValue - (sched.onsiteRevenue / revFail.expectedValue) * 100) <= pctCascTol) return true;
+        }
+        const inferredOnsite =
+          sched.totalRevenue !== undefined
+            ? sched.totalRevenue - (sched.merchantRevenue ?? 0) - (sched.packagedRevenue ?? 0)
+            : undefined;
+        if (c.kind === "IGAS_REV_MIX_PROOF" && c.unit === "PCT" && inferredOnsite !== undefined && inferredOnsite > 0 && sched.totalRevenue && sched.totalRevenue > 0) {
+          if (Math.abs(c.actualValue - (inferredOnsite / sched.totalRevenue) * 100) <= pctCascTol) return true;
+        }
+        if (c.kind === "IGAS_ENERGY_PASSTHROUGH_PROOF" && c.unit === "MONEY" && sched.energyPassThroughRev !== undefined) {
+          const expBase = revFail.expectedValue - sched.energyPassThroughRev;
+          if (Math.abs(c.actualValue - expBase) <= tightMoneyRel(expBase)) return true;
+        }
+        if (c.kind === "IGAS_ENERGY_PASSTHROUGH_PROOF" && c.unit === "PCT" && sched.energyRawMatCost !== undefined) {
+          if (Math.abs(c.actualValue - (Math.abs(sched.energyRawMatCost) / revFail.expectedValue) * 100) <= pctCascTol) return true;
+        }
+        if (c.kind === "IGAS_GROSS_MARGIN_PROOF" && c.unit === "MONEY" && sched.cogs !== undefined) {
+          const expGp = revFail.expectedValue - Math.abs(sched.cogs);
+          if (Math.abs(c.actualValue - expGp) <= tightMoneyRel(expGp)) return true;
+        }
+        if (c.kind === "IGAS_GROSS_MARGIN_PROOF" && c.unit === "PCT" && sched.grossProfit !== undefined) {
+          if (Math.abs(c.actualValue - (sched.grossProfit / revFail.expectedValue) * 100) <= pctCascTol) return true;
+        }
+        if (c.kind === "IGAS_OP_PROFIT_PROOF" && c.unit === "PCT") {
+          if (c.title.includes("R&D") && sched.rdExpense !== undefined && Math.abs(c.actualValue - (Math.abs(sched.rdExpense) / revFail.expectedValue) * 100) <= pctCascTol) return true;
+          if (c.title.includes("Operating") && sched.operatingIncome !== undefined && Math.abs(c.actualValue - (sched.operatingIncome / revFail.expectedValue) * 100) <= pctCascTol) return true;
+        }
+        if (c.kind === "IGAS_EBITDA_BRIDGE_PROOF" && c.unit === "PCT" && sched.adjEbitda !== undefined) {
+          if (Math.abs(c.actualValue - (sched.adjEbitda / revFail.expectedValue) * 100) <= pctCascTol) return true;
+        }
+        if (c.kind === "IGAS_CAPEX_SPLIT_PROOF" && c.unit === "PCT" && sched.totalCapex !== undefined) {
+          if (Math.abs(c.actualValue - (Math.abs(sched.totalCapex) / revFail.expectedValue) * 100) <= pctCascTol) return true;
+        }
+      }
+      // Gross Profit typo -> Gross Margin % & EBIT Bridge
+      if (gpFail && typeof gpFail.expectedValue === "number" && typeof c.actualValue === "number") {
+        if (c.kind === "IGAS_GROSS_MARGIN_PROOF" && c.unit === "PCT" && sched.totalRevenue && sched.totalRevenue > 0) {
+          if (Math.abs(c.actualValue - (gpFail.expectedValue / sched.totalRevenue) * 100) <= pctCascTol) return true;
+        }
+        if (c.kind === "IGAS_OP_PROFIT_PROOF" && c.unit === "MONEY" && sched.sgaExpense !== undefined) {
+          const expEb = gpFail.expectedValue - Math.abs(sched.rdExpense ?? 0) - Math.abs(sched.sgaExpense);
+          if (Math.abs(c.actualValue - expEb) <= tightMoneyRel(expEb)) return true;
+        }
+      }
+      // EBIT typo -> Operating Margin % & EBITDA Bridge; RT103-11: R&D single-typo -> R&D Intensity %
+      if (ebitFail && typeof ebitFail.expectedValue === "number" && typeof c.actualValue === "number") {
+        if (c.kind === "IGAS_OP_PROFIT_PROOF" && c.unit === "PCT" && c.title.includes("Operating") && sched.totalRevenue && sched.totalRevenue > 0) {
+          if (Math.abs(c.actualValue - (ebitFail.expectedValue / sched.totalRevenue) * 100) <= pctCascTol) return true;
+        }
+        if (
+          c.kind === "IGAS_OP_PROFIT_PROOF" &&
+          c.unit === "PCT" &&
+          c.title.includes("R&D") &&
+          !gpFail &&
+          sched.grossProfit !== undefined &&
+          sched.sgaExpense !== undefined &&
+          sched.operatingIncome !== undefined &&
+          sched.totalRevenue &&
+          sched.totalRevenue > 0
+        ) {
+          const impliedRd = sched.grossProfit - Math.abs(sched.sgaExpense) - sched.operatingIncome;
+          if (impliedRd >= 0 && Math.abs(c.actualValue - (impliedRd / sched.totalRevenue) * 100) <= pctCascTol) return true;
+        }
+        if (c.kind === "IGAS_EBITDA_BRIDGE_PROOF" && c.unit === "MONEY") {
+          const expEb = ebitFail.expectedValue + Math.abs(sched.depreciationAmort ?? 0) + (sched.ebitdaAdjustments ?? 0);
+          if (Math.abs(c.actualValue - expEb) <= tightMoneyRel(expEb)) return true;
+        }
+      }
+      // Adj EBITDA typo -> EBITDA Margin %, FCF Conversion %, Net Leverage
+      if (ebitdaFail && typeof ebitdaFail.expectedValue === "number" && ebitdaFail.expectedValue > 0 && typeof c.actualValue === "number") {
+        if (c.kind === "IGAS_EBITDA_BRIDGE_PROOF" && c.unit === "PCT" && sched.totalRevenue && sched.totalRevenue > 0) {
+          if (Math.abs(c.actualValue - (ebitdaFail.expectedValue / sched.totalRevenue) * 100) <= pctCascTol) return true;
+        }
+        if (c.kind === "IGAS_FCF_CONV_PROOF" && c.unit === "PCT" && sched.freeCashFlow !== undefined) {
+          if (Math.abs(c.actualValue - (sched.freeCashFlow / ebitdaFail.expectedValue) * 100) <= pctCascTol) return true;
+        }
+        if (c.kind === "IGAS_LEVERAGE_PROOF" && sched.netDebt !== undefined && sched.annualizationFactor > 0) {
+          if (Math.abs(c.actualValue - sched.netDebt / (ebitdaFail.expectedValue * sched.annualizationFactor)) <= 0.05) return true;
+        }
+      }
+      // Total CapEx typo -> CapEx Intensity %, FCF Cross-Foot, and RT103-12 2-hop FCF Conv % & Div Coverage
+      if (capexFail && typeof capexFail.expectedValue === "number" && typeof c.actualValue === "number") {
+        if (c.kind === "IGAS_CAPEX_SPLIT_PROOF" && c.unit === "PCT" && sched.totalRevenue && sched.totalRevenue > 0) {
+          if (Math.abs(c.actualValue - (Math.abs(capexFail.expectedValue) / sched.totalRevenue) * 100) <= pctCascTol) return true;
+        }
+        if (sched.operatingCashFlow !== undefined) {
+          const impliedFcf = sched.operatingCashFlow - Math.abs(capexFail.expectedValue);
+          if (c.kind === "IGAS_FCF_CONV_PROOF" && c.unit === "MONEY") {
+            if (Math.abs(c.actualValue - impliedFcf) <= tightMoneyRel(impliedFcf)) return true;
+          }
+          if (c.kind === "IGAS_FCF_CONV_PROOF" && c.unit === "PCT") {
+            if (sched.adjEbitda && sched.adjEbitda > 0 && Math.abs(c.actualValue - (impliedFcf / sched.adjEbitda) * 100) <= pctCascTol) return true;
+            if (sched.operatingCashFlow > 0 && Math.abs(c.actualValue - (impliedFcf / sched.operatingCashFlow) * 100) <= pctCascTol) return true;
+          }
+          if (c.kind === "IGAS_DIVIDEND_COVERAGE_PROOF" && sched.cashDividends && Math.abs(sched.cashDividends) > 0) {
+            if (Math.abs(c.actualValue - impliedFcf / Math.abs(sched.cashDividends)) <= 0.05) return true;
+          }
+        }
+      }
+      // FCF typo -> FCF Conversion % & Dividend Coverage
+      if (fcfFail && typeof fcfFail.expectedValue === "number" && typeof c.actualValue === "number") {
+        if (c.kind === "IGAS_FCF_CONV_PROOF" && c.unit === "PCT") {
+          if (sched.adjEbitda && sched.adjEbitda > 0 && Math.abs(c.actualValue - (fcfFail.expectedValue / sched.adjEbitda) * 100) <= pctCascTol) return true;
+          if (sched.operatingCashFlow && sched.operatingCashFlow > 0 && Math.abs(c.actualValue - (fcfFail.expectedValue / sched.operatingCashFlow) * 100) <= pctCascTol) return true;
+        }
+        if (c.kind === "IGAS_DIVIDEND_COVERAGE_PROOF" && sched.cashDividends && Math.abs(sched.cashDividends) > 0) {
+          if (Math.abs(c.actualValue - fcfFail.expectedValue / Math.abs(sched.cashDividends)) <= 0.05) return true;
+        }
+      }
+      // Net Debt typo -> Net Leverage
+      if (c.kind === "IGAS_LEVERAGE_PROOF" && ndFail && typeof ndFail.expectedValue === "number" && sched.adjEbitda && sched.adjEbitda > 0 && sched.annualizationFactor > 0 && typeof c.actualValue === "number") {
+        if (Math.abs(c.actualValue - ndFail.expectedValue / (sched.adjEbitda * sched.annualizationFactor)) <= 0.05) return true;
+      }
+      return false;
+    };
+    const distinctIgasFails = igasFails.filter((c) => !isCascadingIgasDerived(c));
+    const igasScore = Math.max(0, Math.round(100 - distinctIgasFails.length * 25 - indGasAudit.warningCount * 8));
+    const igasTags: string[] = [];
+    const gCcy = indGasAudit.metrics.currency;
+    if (indGasAudit.metrics.latestTotalRevenue !== undefined) igasTags.push(`Rev ${formatIndGasMoney(indGasAudit.metrics.latestTotalRevenue, gCcy)}`);
+    if (indGasAudit.metrics.latestOnsiteMixPct !== undefined) igasTags.push(`On-Site ${indGasAudit.metrics.latestOnsiteMixPct.toFixed(1)}%`);
+    if (indGasAudit.metrics.latestEndBacklog !== undefined) igasTags.push(`Backlog ${formatIndGasMoney(indGasAudit.metrics.latestEndBacklog, gCcy)}`);
+    if (indGasAudit.metrics.latestAdjEbitdaMarginPct !== undefined) igasTags.push(`EBITDA ${indGasAudit.metrics.latestAdjEbitdaMarginPct.toFixed(1)}%`);
+    if (indGasAudit.metrics.latestRocPct !== undefined) igasTags.push(`ROC ${indGasAudit.metrics.latestRocPct.toFixed(1)}%`);
+    pillars.push({
+      id: "SPECIALTY_CHEMICALS_GASES",
+      name: "Industrial Gases & Specialty Materials",
+      status: indGasAudit.overallStatus,
+      score: igasScore,
+      weight: 1,
+      passCount: indGasAudit.passCount,
+      warningCount: indGasAudit.warningCount,
+      failCount: indGasAudit.failCount,
+      headline: `${indGasAudit.metrics.subsectorLabel} (${indGasAudit.metrics.periodCount} periods${igasTags.length > 0 ? ` · ${igasTags.join(" · ")}` : ""}): ${indGasAudit.passCount} Pass · ${indGasAudit.warningCount} Warn · ${indGasAudit.failCount} Fail`,
+    });
+    for (const c of indGasAudit.checks) {
+      if (c.status === "FAIL") {
+        const isDerived = isCascadingIgasDerived(c);
+        pushFlag("SPECIALTY_CHEMICALS_GASES", "Industrial Gases & Specialty Materials", isDerived ? "HIGH" : "CRITICAL", "RED", c.title, c.detail, c.refs);
+      } else if (c.status === "WARNING") {
+        pushFlag("SPECIALTY_CHEMICALS_GASES", "Industrial Gases & Specialty Materials", "MEDIUM", "AMBER", c.title, c.detail, c.refs);
+      }
+    }
+  } else {
+    pillars.push({
+      id: "SPECIALTY_CHEMICALS_GASES",
+      name: "Industrial Gases & Specialty Materials",
+      status: "NOT_APPLICABLE",
+      score: null,
+      weight: 1,
+      passCount: 0,
+      warningCount: 0,
+      failCount: 0,
+      headline: "No Industrial Gases, On-Site Tonnage, Sale-of-Gas Backlog, Energy Pass-Through, Specialty Coatings or Electronic Materials schedule detected.",
+    });
+  }
+
+  // ── Pillar 85: Multi-Currency ASC 830 FX & Constant-Currency Audit (Weight 1 — 9×2% + 82×1% = 100%) ──
   const fxMat =
     safeMateriality !== undefined
       ? safeMateriality
@@ -11587,6 +11802,7 @@ export function runExecutiveDiligenceSuite(
     storageReitAudit,
     homeImpAudit,
     aeroMroAudit,
+    indGasAudit,
     fx,
     saas,
     capTable,
@@ -11627,7 +11843,7 @@ export function buildDealRoomMemoMarkdown(
   lines.push(``);
 
   lines.push(
-    `## 90-Pillar Diligence Scorecard`,
+    `## 91-Pillar Diligence Scorecard`,
     ``,
     `| Pillar | Status | Score | Weight | Pass | Warn | Fail | Summary |`,
     `| --- | :---: | ---: | ---: | ---: | ---: | ---: | --- |`,

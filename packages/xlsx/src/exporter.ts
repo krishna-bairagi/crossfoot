@@ -97,6 +97,8 @@ import {
   formatAeroMroMoney,
   formatAeroMroCurrencySymbol,
   formatAeroMroSubsectorLabel,
+  formatIndGasMoney,
+  formatIndGasSubsectorLabel,
   type BinderAuditReport,
   type CovenantComplianceReport,
   type CrossfootReport,
@@ -182,6 +184,7 @@ import {
   type StorageReitAuditReport,
   type HomeImpAuditReport,
   type AeroMroAuditReport,
+  type IndGasAuditReport,
   type SaasCohortAuditReport,
   type EngagementMetadata,
   type ForensicAuditReport,
@@ -14148,5 +14151,207 @@ export function exportAerospaceMroAuditXlsx(
   return buildCleanXlsxBytes([
     { name: "_Crossfoot_AeroMRO_Audit", rows: auditRows },
     { name: "_Crossfoot_AeroMRO_Sched", rows: schedRows },
+  ]);
+}
+
+/**
+ * Crossfoot v11.3.0:
+ * Export Institutional Industrial Gases, Specialty Coatings, Adhesives & Electronic Materials Audit Workpaper
+ * (`_Crossfoot_IndGas_Audit` with live `=COUNTA`/`=COUNTIF` + 58-col `_Crossfoot_IndGas_Sched`).
+ */
+export function exportIndustrialGasesAuditXlsx(
+  report: IndGasAuditReport,
+  meta?: EngagementMetadata,
+): Uint8Array {
+  const safeText = (s: string): string => {
+    const clean = String(s ?? "")
+      .replace(/[\r\n]+/g, " ")
+      .replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]/g, "?");
+    return /^[\s\x00-\x20]*[=+\-@]/.test(clean) ? `'${clean}` : clean;
+  };
+  const numCell = (v: number | undefined, ccy: string): SimpleCellInput | string =>
+    v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: ccy === "JPY" ? 8 : 5 } : "—";
+  const pctCell = (v: number | undefined): SimpleCellInput | string =>
+    v !== undefined && Number.isFinite(v) ? { value: v / 100, styleIdx: 4 } : "—";
+  const intCell = (v: number | undefined): SimpleCellInput | string =>
+    v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: Number.isInteger(v) ? 8 : 5 } : "—";
+  const decCell = (v: number | undefined): SimpleCellInput | string =>
+    v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: 5 } : "—";
+
+  const fmtCheckVal = (
+    v: number | undefined,
+    unit: IndGasAuditReport["checks"][number]["unit"],
+    ccy: string,
+  ): string => {
+    if (v === undefined || !Number.isFinite(v)) return "—";
+    if (unit === "PCT") return `${v.toFixed(2)}%`;
+    if (unit === "RATIO") return `${v.toFixed(2)}×`;
+    if (unit === "COUNT") return Number.isInteger(v) ? v.toLocaleString("en-US") : v.toLocaleString("en-US", { maximumFractionDigits: 2 });
+    return formatIndGasMoney(v, ccy);
+  };
+
+  const ccy = report.metrics.currency || "USD";
+  const latestSchedPeriod =
+    report.schedule.length > 0 ? [...report.schedule].sort((a, b) => a.seq - b.seq)[report.schedule.length - 1]?.period : undefined;
+  const metaRows: SimpleSheetInput["rows"] = [
+    ["Crossfoot Institutional Industrial Gases, Specialty Coatings, Adhesives & Electronic Materials Audit Workpaper"],
+    ["Client / Target", safeText(meta?.clientName ?? "—")],
+    ["Sub-Sector", safeText(formatIndGasSubsectorLabel(report.metrics.subsector))],
+    ["Engagement Period", safeText(meta?.engagementPeriod ?? latestSchedPeriod ?? "—")],
+    ["Prepared By", safeText(meta?.preparedBy ?? "—")],
+    ["Reviewer", safeText(meta?.reviewer ?? "—")],
+    ["Source Workbook", safeText(report.sourceName)],
+    ["Engine Version", `Crossfoot v${CROSSFOOT_VERSION}`],
+    ["Overall Status", safeText(report.overallStatus)],
+    ["Total Checks", report.checks.length > 0 ? { formula: `=COUNTA(A16:A${15 + report.checks.length})`, cachedValue: report.checks.length, styleIdx: 8 } : 0],
+    ["PASS Checks", report.checks.length > 0 ? { formula: `=COUNTIF(G16:G${15 + report.checks.length},"PASS")`, cachedValue: report.passCount, styleIdx: 8 } : 0],
+    ["WARNING Watches", report.checks.length > 0 ? { formula: `=COUNTIF(G16:G${15 + report.checks.length},"WARNING")`, cachedValue: report.warningCount, styleIdx: 8 } : 0],
+    ["FAIL Breaks", report.checks.length > 0 ? { formula: `=COUNTIF(G16:G${15 + report.checks.length},"FAIL")`, cachedValue: report.failCount, styleIdx: 8 } : 0],
+    [],
+    ["ID", "Sheet", "Period", "Check", "Expected", "Actual", "Status", "Cells", "Detail"],
+  ];
+
+  const auditRows: SimpleSheetInput["rows"] = [
+    ...metaRows,
+    ...report.checks.map((c) => [
+      safeText(c.id),
+      safeText(c.sheetName),
+      safeText(c.period),
+      safeText(c.title),
+      safeText(fmtCheckVal(c.expectedValue, c.unit, c.currency || ccy)),
+      safeText(fmtCheckVal(c.actualValue, c.unit, c.currency || ccy)),
+      safeText(c.status),
+      safeText(c.refs.map((r) => `${r.sheet}!${r.address}`).join(", ") || "—"),
+      safeText(c.detail),
+    ]),
+    ...(report.warnings.length > 0 ? [[], ["Warnings"], ...report.warnings.map((w) => [safeText(w)])] : []),
+  ];
+
+  const schedRows: SimpleSheetInput["rows"] = [
+    [
+      "Sheet",
+      "Period",
+      "Currency",
+      "Sub-Sector",
+      "Ann Factor",
+      "YTD / Partial",
+      "On-Site Revenue",
+      "Merchant Revenue",
+      "Packaged Revenue",
+      "Total Revenue",
+      "On-Site Mix %",
+      "Volume Growth %",
+      "Price/Mix Growth %",
+      "Energy Pass-Through %",
+      "FX/M&A Growth %",
+      "Reported Growth %",
+      "Beg Backlog",
+      "Project Signings",
+      "Project Start-Ups",
+      "Backlog FX / Adj",
+      "End Backlog",
+      "Beg Plants",
+      "Plants Started",
+      "Plants Retired",
+      "End Plants",
+      "Energy Pass-Through Rev",
+      "Base Rev ex-Pass-Through",
+      "Energy & RawMat Cost",
+      "Energy & RawMat %",
+      "COGS",
+      "Gross Profit",
+      "Gross Margin %",
+      "R&D Expense",
+      "R&D Intensity %",
+      "SG&A Expense",
+      "Operating Income",
+      "Operating Margin %",
+      "D&A",
+      "EBITDA Adjustments",
+      "Adj. EBITDA",
+      "Adj. EBITDA Margin %",
+      "Growth / Backlog CapEx",
+      "Maintenance CapEx",
+      "Total CapEx",
+      "CapEx Intensity %",
+      "CFO",
+      "Free Cash Flow",
+      "FCF Conversion %",
+      "NOPAT",
+      "Invested Capital",
+      "ROC / ROIC %",
+      "Cash Dividends",
+      "Dividend Coverage",
+      "Total Debt",
+      "Cash & Equivalents",
+      "Net Debt",
+      "Net Debt / EBITDA",
+      "Period Seq",
+    ],
+    ...report.schedule.map((s) => [
+      safeText(s.sheetName),
+      safeText(s.period),
+      safeText(s.currency),
+      safeText(s.subsector),
+      decCell(s.annualizationFactor),
+      s.isYtdOrPartial ? "Yes" : "No",
+      numCell(s.onsiteRevenue, s.currency),
+      numCell(s.merchantRevenue, s.currency),
+      numCell(s.packagedRevenue, s.currency),
+      numCell(s.totalRevenue, s.currency),
+      pctCell(s.onsiteMixPct),
+      pctCell(s.volumeGrowthPct),
+      pctCell(s.priceMixGrowthPct),
+      pctCell(s.energyPassThroughPct),
+      pctCell(s.fxMaGrowthPct),
+      pctCell(s.reportedGrowthPct),
+      numCell(s.begBacklog, s.currency),
+      numCell(s.projectSignings, s.currency),
+      numCell(s.projectStartups, s.currency),
+      numCell(s.backlogFxAdj, s.currency),
+      numCell(s.endBacklog, s.currency),
+      intCell(s.begPlants),
+      intCell(s.plantsStarted),
+      intCell(s.plantsRetired),
+      intCell(s.endPlants),
+      numCell(s.energyPassThroughRev, s.currency),
+      numCell(s.baseRevenueExPassThrough, s.currency),
+      numCell(s.energyRawMatCost, s.currency),
+      pctCell(s.energyRawMatPct),
+      numCell(s.cogs, s.currency),
+      numCell(s.grossProfit, s.currency),
+      pctCell(s.grossMarginPct),
+      numCell(s.rdExpense, s.currency),
+      pctCell(s.rdIntensityPct),
+      numCell(s.sgaExpense, s.currency),
+      numCell(s.operatingIncome, s.currency),
+      pctCell(s.operatingMarginPct),
+      numCell(s.depreciationAmort, s.currency),
+      numCell(s.ebitdaAdjustments, s.currency),
+      numCell(s.adjEbitda, s.currency),
+      pctCell(s.adjEbitdaMarginPct),
+      numCell(s.growthCapex, s.currency),
+      numCell(s.maintenanceCapex, s.currency),
+      numCell(s.totalCapex, s.currency),
+      pctCell(s.capexIntensityPct),
+      numCell(s.operatingCashFlow, s.currency),
+      numCell(s.freeCashFlow, s.currency),
+      pctCell(s.fcfConversionPct),
+      numCell(s.nopat, s.currency),
+      numCell(s.investedCapital, s.currency),
+      pctCell(s.rocPct),
+      numCell(s.cashDividends, s.currency),
+      decCell(s.dividendCoverage),
+      numCell(s.totalDebt, s.currency),
+      numCell(s.cashAndEquivalents, s.currency),
+      numCell(s.netDebt, s.currency),
+      decCell(s.netDebtToEbitda),
+      intCell(s.seq),
+    ]),
+  ];
+
+  return buildCleanXlsxBytes([
+    { name: "_Crossfoot_IndGas_Audit", rows: auditRows },
+    { name: "_Crossfoot_IndGas_Sched", rows: schedRows },
   ]);
 }

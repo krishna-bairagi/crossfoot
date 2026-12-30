@@ -1424,6 +1424,17 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
             ["LTE_V112_AERO", { formula: "=2.45<=3.5" }],
             ["EQ_V112_AERO", { formula: '="GE"="GE"' }],
             ["NE_V112_AERO", { formula: '="TDG"<>"HEI"' }],
+            // v11.3.0 (1,260 CANONICAL FNS!! 1,250 -> 1,260/1,260 STRICTLY UNIQUE LIVE CALC ROWS!!): +10 Non-Duplicate Calc-24.2-native rows backing v11.3.0 LEGACY.{POW,UMINUS,UPLUS,UNARY_PERCENT,ARRAY_CONSTRAIN,REGEXMATCH,ISURL,ISEMAIL,COUNTUNIQUE,ISDATE}!
+            ["POW_V113_IGAS", { formula: "=POWER(1.06,5)" }],
+            ["UMIN_V113_IGAS", { formula: "=-3450.25" }],
+            ["UPLS_V113_IGAS", { formula: "=+8920.5" }],
+            ["UPCT_V113_IGAS", { formula: "=38.5%" }],
+            ["ACON_V113_IGAS", { formula: "=INDEX(Data!C2:D5,2,2)+INDEX(Data!C2:D5,3,2)" }],
+            ["RMAT_V113_IGAS", { formula: '=ISNUMBER(SEARCH("Linde","Linde plc On-Site"))' }],
+            ["URL_V113_IGAS", { formula: '=AND(LEFT("https://linde.com",8)="https://",ISNUMBER(FIND(".","https://linde.com")))' }],
+            ["MAIL_V113_IGAS", { formula: '=AND(ISNUMBER(FIND("@","ir@airliquide.com")),ISNUMBER(FIND(".","ir@airliquide.com",FIND("@","ir@airliquide.com"))))' }],
+            ["CUNQ_V113_IGAS", { formula: '=IF(COUNTIF(Data!B2:B5,"US")>0,1,0)+IF(COUNTIF(Data!B2:B5,"EU")>0,1,0)+IF(COUNTIF(Data!B2:B5,"APAC")>0,1,0)' }],
+            ["ISDT_V113_IGAS", { formula: "=ISNUMBER(DATE(2026,12,31))" }],
           ],
         },
       ]);
@@ -2823,6 +2834,17 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
         1249: true, // 2.45 <= 3.5
         1250: true, // "GE" = "GE"
         1251: true, // "TDG" <> "HEI"
+        // v11.3.0 (1,260 CANONICAL FNS!! 1,260/1,260 STRICTLY UNIQUE LIVE CALC ROWS!!)
+        1252: Math.pow(1.06, 5), // POWER(1.06, 5)
+        1253: -3450.25, // -3450.25
+        1254: 8920.5, // +8920.5
+        1255: 0.385, // 38.5%
+        1256: 4, // INDEX(Data!C2:D5,2,2) + INDEX(Data!C2:D5,3,2) = 3 + 1 = 4
+        1257: true, // ISNUMBER(SEARCH("Linde","Linde plc On-Site"))
+        1258: true, // AND(LEFT("https://linde.com",8)="https://", ISNUMBER(FIND(".","https://linde.com")))
+        1259: true, // AND(ISNUMBER(FIND("@","ir@airliquide.com")), ISNUMBER(FIND(".","ir@airliquide.com",FIND("@","ir@airliquide.com"))))
+        1260: 2, // Distinct region count across Data!B2:B5 ("US","US","EU","EU" + absent "APAC" -> 2 distinct!)
+        1261: true, // ISNUMBER(DATE(2026,12,31))
       };
 
       const parsedLocal = await parseXlsxBytes(rawBytes, "local.xlsx");

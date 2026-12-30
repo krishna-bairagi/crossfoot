@@ -187,6 +187,9 @@ import {
   formatAeroMroCurrencySymbol,
   formatAeroMroSubsectorLabel,
   renderAerospaceMroAuditMarkdown,
+  formatIndGasMoney,
+  formatIndGasSubsectorLabel,
+  renderIndustrialGasesAuditMarkdown,
   formatChemUnitMoney,
   buildSaasAuditMemoMarkdown,
   buildSignOffLedgerCsv,
@@ -298,6 +301,7 @@ import {
   runSelfStorageColdStorageReitAudit,
   runHomeImprovementHardlinesAudit,
   runAerospaceMroEnginesAudit,
+  runIndustrialGasesSpecialtyMaterialsAudit,
   runSaasCohortAudit,
   runThreeStatementModelAudit,
   runValuationAudit,
@@ -400,6 +404,7 @@ import {
   type StorageReitAuditReport,
   type HomeImpAuditReport,
   type AeroMroAuditReport,
+  type IndGasAuditReport,
   type ReviewerSignOff,
   type RoundingMode,
   type SaasCohortAuditReport,
@@ -504,6 +509,7 @@ import {
   exportSelfStorageColdStorageAuditXlsx,
   exportHomeImprovementHardlinesAuditXlsx,
   exportAerospaceMroAuditXlsx,
+  exportIndustrialGasesAuditXlsx,
   exportSaasCohortAuditXlsx,
   exportSensitivityXlsx,
   exportSurgicalAuditedXlsx,
@@ -697,6 +703,7 @@ interface StudioState {
   storageReport: StorageReitAuditReport | null;
   homeImpReport: HomeImpAuditReport | null;
   aeroMroReport: AeroMroAuditReport | null;
+  indGasReport: IndGasAuditReport | null;
   dealRoomReport: DealRoomDiligenceReport | null;
   activeExcelRiskKind: string | null;
   excelRiskCursor: number;
@@ -833,6 +840,7 @@ const state: StudioState = {
   storageReport: null,
   homeImpReport: null,
   aeroMroReport: null,
+  indGasReport: null,
   dealRoomReport: null,
   activeExcelRiskKind: null,
   excelRiskCursor: 0,
@@ -2412,6 +2420,12 @@ function recomputeReportAndRender(): void {
     recomputeAndRenderAeroMroPanel();
   } else {
     state.aeroMroReport = null;
+  }
+  const indGasPanel = document.getElementById("indgas-panel");
+  if (indGasPanel && !indGasPanel.classList.contains("hidden")) {
+    recomputeAndRenderIndGasPanel();
+  } else {
+    state.indGasReport = null;
   }
   const drPanel = document.getElementById("dealroom-panel");
   if (drPanel && !drPanel.classList.contains("hidden")) {
@@ -5230,6 +5244,7 @@ function wireEvents(): void {
   wireStoragePanelEvents();
   wireHomeImpPanelEvents();
   wireAeroMroPanelEvents();
+  wireIndGasPanelEvents();
   wireDealRoomPanelEvents();
   wireManualSnipDrag();
 }
@@ -5328,6 +5343,7 @@ function resetSensitivityAndRiskUi(): void {
   state.storageReport = null;
   state.homeImpReport = null;
   state.aeroMroReport = null;
+  state.indGasReport = null;
   state.dealRoomReport = null;
   lastSensWorkbookFileName = "";
   const sensPanel = document.getElementById("sensitivity-panel");
@@ -6536,6 +6552,26 @@ function resetSensitivityAndRiskUi(): void {
   if (aeroMroGrid) clearChildren(aeroMroGrid);
   const aeroMroTbody = document.getElementById("aeromro-checks-tbody");
   if (aeroMroTbody) clearChildren(aeroMroTbody);
+  document.getElementById("indgas-panel")?.classList.add("hidden");
+  document.getElementById("open-indgas-btn")?.setAttribute("aria-expanded", "false");
+  const indGasSummary = document.getElementById("indgas-summary");
+  if (indGasSummary) indGasSummary.textContent = "";
+  const indGasExpBtn = document.getElementById("indgas-export-xlsx-btn") as HTMLButtonElement | null;
+  if (indGasExpBtn) indGasExpBtn.disabled = true;
+  const indGasCopyBtn = document.getElementById("indgas-copy-md-btn") as HTMLButtonElement | null;
+  indGasCopyGen++;
+  if (indGasCopyTimer) {
+    clearTimeout(indGasCopyTimer);
+    indGasCopyTimer = null;
+  }
+  if (indGasCopyBtn) {
+    indGasCopyBtn.disabled = true;
+    indGasCopyBtn.textContent = "Copy Gases Memo";
+  }
+  const indGasGrid = document.getElementById("indgas-summary-grid");
+  if (indGasGrid) clearChildren(indGasGrid);
+  const indGasTbody = document.getElementById("indgas-checks-tbody");
+  if (indGasTbody) clearChildren(indGasTbody);
   const autoGrid = document.getElementById("auto-summary-grid");
   if (autoGrid) clearChildren(autoGrid);
   const autoTbody = document.getElementById("auto-checks-tbody");
@@ -8381,71 +8417,76 @@ function recomputeAndRenderDealRoomPanel(): void {
               ? "sev-pill sev-pill-GREEN"
               : "sev-pill";
       const card = el("div", cardCls);
-      if (p.id === "INFO_SERVICES_RATINGS" || p.id === "EXCHANGES_MARKET_INFRA" || p.id === "MEDTECH_DEVICES_DIAG" || p.id === "EPC_CONSTRUCTION_AGGREGATES" || p.id === "INSURANCE_BROKERS_MGA" || p.id === "AIRPORTS_TOLLROADS_INFRA" || p.id === "MINING_METALS_ROYALTIES" || p.id === "SPECIALTY_DISTRIBUTION_WHOLESALE" || p.id === "LIFE_ANNUITY_REINSURANCE" || p.id === "TIMBER_FORESTRY_REITS" || p.id === "OILFIELD_SERVICES_DRILLING" || p.id === "SELF_STORAGE_COLD_REITS" || p.id === "HOME_IMPROVEMENT_HARDLINES" || p.id === "AEROSPACE_MRO_ENGINES") {
+      if (p.id === "INFO_SERVICES_RATINGS" || p.id === "EXCHANGES_MARKET_INFRA" || p.id === "MEDTECH_DEVICES_DIAG" || p.id === "EPC_CONSTRUCTION_AGGREGATES" || p.id === "INSURANCE_BROKERS_MGA" || p.id === "AIRPORTS_TOLLROADS_INFRA" || p.id === "MINING_METALS_ROYALTIES" || p.id === "SPECIALTY_DISTRIBUTION_WHOLESALE" || p.id === "LIFE_ANNUITY_REINSURANCE" || p.id === "TIMBER_FORESTRY_REITS" || p.id === "OILFIELD_SERVICES_DRILLING" || p.id === "SELF_STORAGE_COLD_REITS" || p.id === "HOME_IMPROVEMENT_HARDLINES" || p.id === "AEROSPACE_MRO_ENGINES" || p.id === "SPECIALTY_CHEMICALS_GASES") {
         card.setAttribute("role", "button");
         card.setAttribute("tabindex", "0");
         const openPillarPanel = () => {
           const panelId =
-            p.id === "AEROSPACE_MRO_ENGINES"
-              ? "aeromro-panel"
-              : p.id === "HOME_IMPROVEMENT_HARDLINES"
-                ? "homeimp-panel"
-                : p.id === "SELF_STORAGE_COLD_REITS"
-                  ? "storage-panel"
-                  : p.id === "OILFIELD_SERVICES_DRILLING"
-                    ? "ofs-panel"
-                    : p.id === "TIMBER_FORESTRY_REITS"
-                      ? "timber-panel"
-                      : p.id === "LIFE_ANNUITY_REINSURANCE"
-                        ? "life-panel"
-                        : p.id === "SPECIALTY_DISTRIBUTION_WHOLESALE"
-                          ? "dist-panel"
-                          : p.id === "MINING_METALS_ROYALTIES"
-                            ? "mining-panel"
-                            : p.id === "AIRPORTS_TOLLROADS_INFRA"
-                              ? "infra-panel"
-                              : p.id === "INSURANCE_BROKERS_MGA"
-                                ? "broker-panel"
-                                : p.id === "EPC_CONSTRUCTION_AGGREGATES"
-                                  ? "epc-panel"
-                                  : p.id === "MEDTECH_DEVICES_DIAG"
-                                    ? "medtech-panel"
-                                    : p.id === "EXCHANGES_MARKET_INFRA"
-                                      ? "exchanges-panel"
-                                      : "infoservices-panel";
+            p.id === "SPECIALTY_CHEMICALS_GASES"
+              ? "indgas-panel"
+              : p.id === "AEROSPACE_MRO_ENGINES"
+                ? "aeromro-panel"
+                : p.id === "HOME_IMPROVEMENT_HARDLINES"
+                  ? "homeimp-panel"
+                  : p.id === "SELF_STORAGE_COLD_REITS"
+                    ? "storage-panel"
+                    : p.id === "OILFIELD_SERVICES_DRILLING"
+                      ? "ofs-panel"
+                      : p.id === "TIMBER_FORESTRY_REITS"
+                        ? "timber-panel"
+                        : p.id === "LIFE_ANNUITY_REINSURANCE"
+                          ? "life-panel"
+                          : p.id === "SPECIALTY_DISTRIBUTION_WHOLESALE"
+                            ? "dist-panel"
+                            : p.id === "MINING_METALS_ROYALTIES"
+                              ? "mining-panel"
+                              : p.id === "AIRPORTS_TOLLROADS_INFRA"
+                                ? "infra-panel"
+                                : p.id === "INSURANCE_BROKERS_MGA"
+                                  ? "broker-panel"
+                                  : p.id === "EPC_CONSTRUCTION_AGGREGATES"
+                                    ? "epc-panel"
+                                    : p.id === "MEDTECH_DEVICES_DIAG"
+                                      ? "medtech-panel"
+                                      : p.id === "EXCHANGES_MARKET_INFRA"
+                                        ? "exchanges-panel"
+                                        : "infoservices-panel";
           const btnId =
-            p.id === "AEROSPACE_MRO_ENGINES"
-              ? "open-aeromro-btn"
-              : p.id === "HOME_IMPROVEMENT_HARDLINES"
-                ? "open-homeimp-btn"
-                : p.id === "SELF_STORAGE_COLD_REITS"
-                  ? "open-storage-btn"
-                  : p.id === "OILFIELD_SERVICES_DRILLING"
-                    ? "open-ofs-btn"
-                    : p.id === "TIMBER_FORESTRY_REITS"
-                      ? "open-timber-btn"
-                      : p.id === "LIFE_ANNUITY_REINSURANCE"
-                        ? "open-life-btn"
-                        : p.id === "SPECIALTY_DISTRIBUTION_WHOLESALE"
-                          ? "open-dist-btn"
-                          : p.id === "MINING_METALS_ROYALTIES"
-                            ? "open-mining-btn"
-                            : p.id === "AIRPORTS_TOLLROADS_INFRA"
-                              ? "open-infra-btn"
-                              : p.id === "INSURANCE_BROKERS_MGA"
-                                ? "open-broker-btn"
-                                : p.id === "EPC_CONSTRUCTION_AGGREGATES"
-                                  ? "open-epc-btn"
-                                  : p.id === "MEDTECH_DEVICES_DIAG"
-                                    ? "open-medtech-btn"
-                                    : p.id === "EXCHANGES_MARKET_INFRA"
-                                      ? "open-exchanges-btn"
-                                      : "open-infoservices-btn";
+            p.id === "SPECIALTY_CHEMICALS_GASES"
+              ? "open-indgas-btn"
+              : p.id === "AEROSPACE_MRO_ENGINES"
+                ? "open-aeromro-btn"
+                : p.id === "HOME_IMPROVEMENT_HARDLINES"
+                  ? "open-homeimp-btn"
+                  : p.id === "SELF_STORAGE_COLD_REITS"
+                    ? "open-storage-btn"
+                    : p.id === "OILFIELD_SERVICES_DRILLING"
+                      ? "open-ofs-btn"
+                      : p.id === "TIMBER_FORESTRY_REITS"
+                        ? "open-timber-btn"
+                        : p.id === "LIFE_ANNUITY_REINSURANCE"
+                          ? "open-life-btn"
+                          : p.id === "SPECIALTY_DISTRIBUTION_WHOLESALE"
+                            ? "open-dist-btn"
+                            : p.id === "MINING_METALS_ROYALTIES"
+                              ? "open-mining-btn"
+                              : p.id === "AIRPORTS_TOLLROADS_INFRA"
+                                ? "open-infra-btn"
+                                : p.id === "INSURANCE_BROKERS_MGA"
+                                  ? "open-broker-btn"
+                                  : p.id === "EPC_CONSTRUCTION_AGGREGATES"
+                                    ? "open-epc-btn"
+                                    : p.id === "MEDTECH_DEVICES_DIAG"
+                                      ? "open-medtech-btn"
+                                      : p.id === "EXCHANGES_MARKET_INFRA"
+                                        ? "open-exchanges-btn"
+                                        : "open-infoservices-btn";
           const panel = document.getElementById(panelId);
           if (panel) {
             panel.classList.remove("hidden");
             document.getElementById(btnId)?.setAttribute("aria-expanded", "true");
-            if (p.id === "AEROSPACE_MRO_ENGINES") recomputeAndRenderAeroMroPanel();
+            if (p.id === "SPECIALTY_CHEMICALS_GASES") recomputeAndRenderIndGasPanel();
+            else if (p.id === "AEROSPACE_MRO_ENGINES") recomputeAndRenderAeroMroPanel();
             else if (p.id === "HOME_IMPROVEMENT_HARDLINES") recomputeAndRenderHomeImpPanel();
             else if (p.id === "SELF_STORAGE_COLD_REITS") recomputeAndRenderStoragePanel();
             else if (p.id === "OILFIELD_SERVICES_DRILLING") recomputeAndRenderOfsPanel();
@@ -28797,6 +28838,212 @@ function wireAeroMroPanelEvents(): void {
     } catch {
       if (gen === aeroMroCopyGen) {
         showErrorBanner("Clipboard write blocked by browser — download Aero MRO .xlsx instead.");
+      }
+    }
+  });
+}
+
+// ── v11.3.0 (1,260 CANONICAL FUNCTIONS · 91-PILLAR DEAL-ROOM!): Industrial Gases, Specialty Coatings, Adhesives & Electronic Materials Audit Panel ──
+let indGasCopyTimer: ReturnType<typeof setTimeout> | null = null;
+let indGasCopyGen = 0;
+
+function recomputeAndRenderIndGasPanel(): void {
+  const summaryEl = document.getElementById("indgas-summary");
+  const gridEl = document.getElementById("indgas-summary-grid");
+  const tbody = document.getElementById("indgas-checks-tbody");
+  const exportBtn = document.getElementById("indgas-export-xlsx-btn") as HTMLButtonElement | null;
+  const copyBtn = document.getElementById("indgas-copy-md-btn") as HTMLButtonElement | null;
+  if (!gridEl || !tbody) return;
+  clearChildren(gridEl);
+  clearChildren(tbody);
+  if (!state.xlsxModel && !state.pdfModel) {
+    state.indGasReport = null;
+    if (summaryEl) summaryEl.textContent = "Load an Industrial Gases or Specialty Materials .xlsx, .csv, or .pdf schedule to audit.";
+    if (exportBtn) exportBtn.disabled = true;
+    if (copyBtn) copyBtn.disabled = true;
+    return;
+  }
+  const report = runIndustrialGasesSpecialtyMaterialsAudit({
+    xlsxModel: state.xlsxModel ?? undefined,
+    pdfDoc: state.pdfModel ?? undefined,
+    sourceName: state.xlsxModel?.fileName || state.pdfModel?.fileName || "industrial_gases_schedule.xlsx",
+  });
+  state.indGasReport = report;
+  const hasChecks = report.overallStatus !== "INCOMPLETE";
+  if (exportBtn) exportBtn.disabled = !hasChecks;
+  if (copyBtn) copyBtn.disabled = !hasChecks;
+
+  const m = report.metrics;
+  const gCcy = m.currency || "USD";
+  const fmtVal = (
+    v: number | undefined,
+    unit: IndGasAuditReport["checks"][number]["unit"],
+    ccy: string,
+  ): string => {
+    if (v === undefined || !Number.isFinite(v)) return "—";
+    if (unit === "PCT") return `${v.toFixed(2)}%`;
+    if (unit === "RATIO") return `${v.toFixed(2)}×`;
+    if (unit === "COUNT") return Number.isInteger(v) ? v.toLocaleString("en-US") : v.toLocaleString("en-US", { maximumFractionDigits: 2 });
+    return formatIndGasMoney(v, ccy);
+  };
+
+  if (summaryEl) {
+    const warnSuffix = report.warnings.length > 0 ? ` · ${report.warnings.length} notice(s): ${report.warnings.join(" | ")}` : "";
+    summaryEl.textContent = hasChecks
+      ? `${report.overallStatus} · ${report.passCount} Pass · ${report.warningCount} Watch · ${report.failCount} Fail (${m.periodCount} periods)${warnSuffix}`
+      : "No Industrial Gases, Sale-of-Gas Backlog, Energy Pass-Through or Specialty Materials schedule detected.";
+  }
+
+  const cardStatus = (list: IndGasAuditReport["checks"]): "PASS" | "WARNING" | "FAIL" =>
+    list.some((c) => c.status === "FAIL") ? "FAIL" : list.some((c) => c.status === "WARNING") ? "WARNING" : "PASS";
+
+  const addCard = (title: string, status: "PASS" | "WARNING" | "FAIL", lines: string[]) => {
+    const card = el("div", "covenant-card");
+    const head = el("div", "covenant-card-head");
+    head.appendChild(el("strong", "", title));
+    head.appendChild(
+      el(
+        "span",
+        `sev-badge ${status === "FAIL" ? "sev-red" : status === "WARNING" ? "sev-amber" : "sev-green"}`,
+        status === "FAIL" ? "FAIL" : status === "WARNING" ? "WATCH" : "PASS",
+      ),
+    );
+    card.appendChild(head);
+    for (const ln of lines) card.appendChild(el("div", "covenant-meta mono-sm", ln));
+    gridEl.appendChild(card);
+  };
+
+  const isBacklogPlants = (c: IndGasAuditReport["checks"][number]) =>
+    /BACKLOG_ROLL|BACKLOG_CARRY|PLANT_ROLL|PLANT_CARRY|CAPEX_SPLIT|WATCH_CAPEX/.test(c.kind) ||
+    ((c.kind === "IGAS_EVAL_ERROR" || c.kind === "IGAS_DOMAIN_PROOF") &&
+      /\b(?:backlog|signings|start-?ups|plants?|capex)\b/i.test(c.title));
+  const isRevOps = (c: IndGasAuditReport["checks"][number]) =>
+    !isBacklogPlants(c) &&
+    (/REV_MIX|GROWTH_BRIDGE|ENERGY_PASSTHROUGH|GROSS_MARGIN|OP_PROFIT|EBITDA|WATCH_PRICING|WATCH_EBITDA/.test(c.kind) ||
+      ((c.kind === "IGAS_EVAL_ERROR" || c.kind === "IGAS_DOMAIN_PROOF") &&
+        /\b(?:revenue|on-?site|merchant|packaged|price|volume|pass-?through|energy|raw|r\s*&\s*d|rd|gross|cogs|ebit|ebitda)\b/i.test(c.title)));
+
+  const opsChecks = report.checks.filter(isRevOps);
+  const blChecks = report.checks.filter(isBacklogPlants);
+  const capChecks = report.checks.filter((c) => !isRevOps(c) && !isBacklogPlants(c));
+
+  if (opsChecks.length > 0 || m.latestTotalRevenue !== undefined || m.latestAdjEbitdaMarginPct !== undefined) {
+    addCard("On-Site Mix, Pricing & Margins", cardStatus(opsChecks), [
+      `Revenue / On-Site / Price: ${m.latestTotalRevenue !== undefined ? formatIndGasMoney(m.latestTotalRevenue, gCcy) : "—"} · ${m.latestOnsiteMixPct !== undefined ? `${m.latestOnsiteMixPct.toFixed(1)}%` : "—"} · ${m.latestPriceMixGrowthPct !== undefined ? `${m.latestPriceMixGrowthPct.toFixed(1)}%` : "—"}`,
+      `GM / EBIT / EBITDA (${formatIndGasSubsectorLabel(m.subsector)}): ${m.latestGrossMarginPct !== undefined ? `${m.latestGrossMarginPct.toFixed(1)}%` : "—"} · ${m.latestOperatingMarginPct !== undefined ? `${m.latestOperatingMarginPct.toFixed(1)}%` : "—"} · ${m.latestAdjEbitdaMarginPct !== undefined ? `${m.latestAdjEbitdaMarginPct.toFixed(1)}%` : "—"}`,
+    ]);
+  }
+  if (blChecks.length > 0 || m.latestEndBacklog !== undefined || m.latestEndPlants !== undefined) {
+    addCard("Project Backlog, ASU Plants & CapEx", cardStatus(blChecks), [
+      `Sale-of-Gas Backlog / Plants: ${m.latestEndBacklog !== undefined ? formatIndGasMoney(m.latestEndBacklog, gCcy) : "—"} · ${m.latestEndPlants !== undefined ? Math.round(m.latestEndPlants).toLocaleString("en-US") : "—"}`,
+      `CapEx Intensity: ${m.latestCapexIntensityPct !== undefined ? `${m.latestCapexIntensityPct.toFixed(1)}%` : "—"}`,
+    ]);
+  }
+  if (capChecks.length > 0 || m.latestRocPct !== undefined || m.latestDividendCoverage !== undefined || m.latestNetDebtToEbitda !== undefined) {
+    addCard("FCF, Return on Capital, Div & Leverage", cardStatus(capChecks), [
+      `FCF / FCF Conv / Div Cov: ${m.latestFreeCashFlow !== undefined ? formatIndGasMoney(m.latestFreeCashFlow, gCcy) : "—"} · ${m.latestFcfConversionPct !== undefined ? `${m.latestFcfConversionPct.toFixed(1)}%` : "—"} · ${m.latestDividendCoverage !== undefined ? `${m.latestDividendCoverage.toFixed(2)}×` : "—"}`,
+      `ROC / Net Leverage: ${m.latestRocPct !== undefined ? `${m.latestRocPct.toFixed(1)}%` : "—"} · ${m.latestNetDebtToEbitda !== undefined ? `${m.latestNetDebtToEbitda.toFixed(2)}×` : "—"}`,
+    ]);
+  }
+
+  for (const c of report.checks) {
+    const tr = document.createElement("tr");
+    tr.appendChild(el("td", "mono-sm", c.id));
+    const chkTd = document.createElement("td");
+    chkTd.appendChild(el("div", "", c.title));
+    chkTd.appendChild(el("div", "covenant-meta", c.detail));
+    tr.appendChild(chkTd);
+    const chkCcy = c.currency || gCcy;
+    tr.appendChild(el("td", "mono-sm", fmtVal(c.expectedValue, c.unit, chkCcy)));
+    tr.appendChild(el("td", "mono-sm", fmtVal(c.actualValue, c.unit, chkCcy)));
+    const cellsTd = document.createElement("td");
+    if (c.refs.length === 0) {
+      cellsTd.textContent = "—";
+    } else {
+      for (const r of c.refs) {
+        const btn = el("button", "cell-jump-btn mono-sm", `${r.sheet}!${r.address}`);
+        btn.type = "button";
+        btn.addEventListener("click", () => jumpToWorkbookCell(r.sheet, r.address));
+        cellsTd.appendChild(btn);
+      }
+    }
+    tr.appendChild(cellsTd);
+    const stTd = document.createElement("td");
+    stTd.appendChild(
+      el(
+        "span",
+        `sev-badge ${c.status === "FAIL" ? "sev-red" : c.status === "WARNING" ? "sev-amber" : "sev-green"}`,
+        c.status === "FAIL" ? "FAIL" : c.status === "WARNING" ? "WATCH" : "PASS",
+      ),
+    );
+    tr.appendChild(stTd);
+    tbody.appendChild(tr);
+  }
+}
+
+function wireIndGasPanelEvents(): void {
+  const openBtn = document.getElementById("open-indgas-btn");
+  const closeBtn = document.getElementById("close-indgas-btn");
+  const panel = document.getElementById("indgas-panel");
+  const exportXlsxBtn = document.getElementById("indgas-export-xlsx-btn");
+  const copyMdBtn = document.getElementById("indgas-copy-md-btn");
+  const closeIndGasPanel = () => {
+    panel?.classList.add("hidden");
+    openBtn?.setAttribute("aria-expanded", "false");
+    indGasCopyGen++;
+    if (indGasCopyTimer) {
+      clearTimeout(indGasCopyTimer);
+      indGasCopyTimer = null;
+    }
+    if (copyMdBtn) copyMdBtn.textContent = "Copy Gases Memo";
+  };
+  openBtn?.addEventListener("click", () => {
+    if (!panel) return;
+    if (!panel.classList.contains("hidden")) {
+      closeIndGasPanel();
+      return;
+    }
+    panel.classList.remove("hidden");
+    openBtn.setAttribute("aria-expanded", "true");
+    recomputeAndRenderIndGasPanel();
+    panel.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  });
+  closeBtn?.addEventListener("click", closeIndGasPanel);
+  exportXlsxBtn?.addEventListener("click", () => {
+    if (!state.indGasReport) recomputeAndRenderIndGasPanel();
+    if (!state.indGasReport || state.indGasReport.overallStatus === "INCOMPLETE") return;
+    try {
+      const bytes = exportIndustrialGasesAuditXlsx(state.indGasReport, state.engagement);
+      const base = state.indGasReport.sourceName.replace(/[^A-Za-z0-9._-]+/g, "_").slice(0, 48);
+      triggerDownload(
+        bytes,
+        `Crossfoot_IndGas_${base}.xlsx`,
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      );
+    } catch (err) {
+      showErrorBanner(`Industrial Gases .xlsx export failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  });
+  copyMdBtn?.addEventListener("click", async () => {
+    if (!state.indGasReport) recomputeAndRenderIndGasPanel();
+    if (!state.indGasReport || state.indGasReport.overallStatus === "INCOMPLETE") return;
+    const gen = ++indGasCopyGen;
+    const md = renderIndustrialGasesAuditMarkdown(state.indGasReport, state.engagement)
+      .replace(/\r\n?/g, "\n")
+      .replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, "?");
+    try {
+      await navigator.clipboard.writeText(md);
+      if (gen !== indGasCopyGen || panel?.classList.contains("hidden")) return;
+      copyMdBtn.textContent = "Copied Memo ✓";
+      if (indGasCopyTimer) clearTimeout(indGasCopyTimer);
+      indGasCopyTimer = setTimeout(() => {
+        if (gen !== indGasCopyGen) return;
+        copyMdBtn.textContent = "Copy Gases Memo";
+        indGasCopyTimer = null;
+      }, 2000);
+    } catch {
+      if (gen === indGasCopyGen) {
+        showErrorBanner("Clipboard write blocked by browser — download Ind. Gases .xlsx instead.");
       }
     }
   });
