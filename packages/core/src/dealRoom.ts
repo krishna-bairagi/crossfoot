@@ -1,8 +1,8 @@
 /**
- * Crossfoot v7.1.0 — Unified 49-Pillar Institutional M&A / QoE & Investment Committee (IC) Deal-Room Diligence Suite!
+ * Crossfoot v7.2.0 — HISTORIC 50-Pillar Institutional M&A / QoE & Investment Committee (IC) Deal-Room Diligence Suite!
  *
- * Orchestrates ALL 49 deterministic Crossfoot financial verification engines in a single zero-upload pass (weights sum = 100%: 1×4% + 48×2% = 100%).
- *  1. Excel Formula AST & Structural Integrity Audit (4%)
+ * Orchestrates ALL 50 deterministic Crossfoot financial verification engines in a single zero-upload pass (weights sum = 100%: 50 × 2% = 100% EXACT!).
+ *  1. Excel Formula AST & Structural Integrity Audit (2%)
  *  2. 3-Statement Integrated Model Audit (2%)
  *  3. Institutional DCF, Enterprise Value Bridge & Multiples Valuation Audit (2%)
  *  4. LBO / Debt Schedule, PIK Interest, Cash Sweep & Revolver Audit (4%)
@@ -117,6 +117,7 @@ import { runUtilityRateBaseAudit, type UtilityAuditReport } from "./utilityRateB
 import { runPharmaPipelineAudit, type PharmaAuditReport } from "./pharmaPipelineAudit.ts";
 import { runSemiconductorAiInfraAudit, type SemiAuditReport } from "./semiconductorAiInfraAudit.ts";
 import { runAutoEvOemAudit, type AutoAuditReport } from "./autoEvOemAudit.ts";
+import { runDefenseAeroAudit, type DefenseAuditReport } from "./defenseAeroAudit.ts";
 
 export type DiligencePillarId =
   | "EXCEL_AST"
@@ -161,6 +162,7 @@ export type DiligencePillarId =
   | "PHARMA_PIPELINE_ECON"
   | "SEMICONDUCTOR_AI_INFRA"
   | "AUTO_EV_OEM_ECON"
+  | "DEFENSE_AERO_CONTRACTS"
   | "FX_TRANSLATION"
   | "SAAS_COHORT"
   | "CAP_TABLE"
@@ -256,6 +258,7 @@ export interface DealRoomDiligenceReport {
   pharmaAudit?: PharmaAuditReport;
   semiAudit?: SemiAuditReport;
   autoAudit?: AutoAuditReport;
+  defenseAudit?: DefenseAuditReport;
   fx?: FxTranslationAuditReport;
   saas?: SaasCohortAuditReport;
   capTable?: CapTableAuditReport;
@@ -295,7 +298,7 @@ function priorityRank(p: RedFlagPriority): number {
 }
 
 /**
- * Execute the full 49-pillar Crossfoot Institutional IC Deal-Room Diligence Suite.
+ * Execute the full 50-pillar Crossfoot Institutional IC Deal-Room Diligence Suite.
  */
 export function runExecutiveDiligenceSuite(
   input: {
@@ -393,7 +396,7 @@ export function runExecutiveDiligenceSuite(
         name: "Excel Formula AST Integrity",
         status: "NOT_APPLICABLE",
         score: null,
-        weight: 4,
+        weight: 2,
         passCount: 0,
         warningCount: 0,
         failCount: 0,
@@ -416,7 +419,7 @@ export function runExecutiveDiligenceSuite(
         name: "Excel Formula AST Integrity",
         status: astStatus,
         score: astScore,
-        weight: 4,
+        weight: 2,
         passCount: verifiedFormulaCount,
         warningCount: amberAst.length + (unsupportedFormulaCount > 0 ? 1 : 0),
         failCount: redAst.length,
@@ -471,7 +474,7 @@ export function runExecutiveDiligenceSuite(
       name: "Excel Formula AST Integrity",
       status: "NOT_APPLICABLE",
       score: null,
-      weight: 4,
+      weight: 2,
       passCount: 0,
       warningCount: 0,
       failCount: 0,
@@ -4595,7 +4598,129 @@ export function runExecutiveDiligenceSuite(
     });
   }
 
-  // ── Pillar 43: Multi-Currency ASC 830 FX & Constant-Currency Audit (Weight 2) ──
+  // ── Pillar 43: Institutional Defense, Aerospace & Government Contracting Economics (Weight 2) ──
+  const defenseAudit = runDefenseAeroAudit(input, { materiality: safeMateriality });
+  for (const w of defenseAudit.warnings) addWarning(w);
+  if (defenseAudit.overallStatus !== "INCOMPLETE") {
+    const failedBkBridge = new Map<string, { expected: number; actual: number }>();
+    const failedBkRoll = new Map<string, { expected: number; actual: number }>();
+    const passedBkRoll = new Set<string>();
+    const failedPctComp = new Map<string, { expected: number; actual: number }>();
+    const failedFcfBridge = new Map<string, { expected: number; actual: number }>();
+    const defSchedByKey = new Map<string, (typeof defenseAudit.schedule)[number]>();
+    for (const s of defenseAudit.schedule) defSchedByKey.set(`${s.sheet}::${s.period}::${s.periodColIdx}`, s);
+    for (const c of defenseAudit.checks) {
+      const k = `${c.sheet}::${c.period}::${c.periodColIdx ?? 0}`;
+      if (c.status === "PASS" && c.accountKey === "DEF_BACKLOG_ROLL_PROOF") {
+        passedBkRoll.add(k);
+        continue;
+      }
+      if (c.status !== "FAIL" || typeof c.expected !== "number" || typeof c.actual !== "number") continue;
+      if (c.accountKey === "DEF_BACKLOG_BRIDGE_PROOF") failedBkBridge.set(k, { expected: c.expected, actual: c.actual });
+      if (c.accountKey === "DEF_BACKLOG_ROLL_PROOF") failedBkRoll.set(k, { expected: c.expected, actual: c.actual });
+      if (c.accountKey === "DEF_EAC_PCT_COMPLETE_PROOF") failedPctComp.set(k, { expected: c.expected, actual: c.actual });
+      if (c.accountKey === "DEF_FCF_BRIDGE_PROOF") failedFcfBridge.set(k, { expected: c.expected, actual: c.actual });
+    }
+    const isCascadingDefDerived = (c: (typeof defenseAudit.checks)[number]): boolean => {
+      if (c.status !== "FAIL" || typeof c.actual !== "number") return false;
+      const k = `${c.sheet}::${c.period}::${c.periodColIdx ?? 0}`;
+      const sched = defSchedByKey.get(k);
+      const moneyTightTol =
+        safeMateriality !== undefined
+          ? Math.max(safeMateriality, 1e-3, 1e-6 * Math.max(1, Math.abs(c.actual)))
+          : Math.max(sched?.moneyTol ?? 0, 1e-3, 0.005 * Math.max(1, Math.abs(c.actual)));
+      const pctTightTol = safeMateriality === 0 ? 1e-6 : Math.max(0.0025, 0.005 * Math.abs(c.actual));
+
+      const bkBridgeErr = failedBkBridge.get(k);
+      const bkRollErr = failedBkRoll.get(k);
+      const trueBkCandidates: number[] = [];
+      if (bkBridgeErr && !passedBkRoll.has(k)) trueBkCandidates.push(bkBridgeErr.expected);
+      if (bkRollErr) trueBkCandidates.push(bkRollErr.expected);
+
+      if (bkBridgeErr && c.accountKey === "DEF_BACKLOG_ROLL_PROOF" && typeof c.expected === "number") {
+        if (Math.abs(bkBridgeErr.expected - c.expected) <= moneyTightTol) return true;
+      }
+      if (trueBkCandidates.length > 0 && c.accountKey === "DEF_BACKLOG_COV_PROOF" && sched?.revenue && sched.revenue > 0) {
+        for (const tb of trueBkCandidates) {
+          const expCov = tb / (sched.revenue * sched.annualizationFactor);
+          const covTol = safeMateriality === 0 ? 1e-6 : Math.max(0.05, 0.015 * Math.abs(expCov));
+          if (Math.abs(c.actual - expCov) <= covTol) return true;
+        }
+      }
+      if (trueBkCandidates.length > 0 && c.accountKey === "DEF_FUNDED_RATIO_PROOF" && sched?.fundedBacklog !== undefined) {
+        for (const tb of trueBkCandidates) {
+          if (tb > 0 && Math.abs(c.actual - sched.fundedBacklog / tb) <= pctTightTol) return true;
+        }
+      }
+      if (c.accountKey === "DEF_BACKLOG_CARRY_PROOF" && c.priorPeriod) {
+        for (const [fk, fv] of [...failedBkBridge.entries(), ...failedBkRoll.entries()]) {
+          if (fk.startsWith(`${c.sheet}::${c.priorPeriod}::`)) {
+            if (Math.abs(c.actual - fv.expected) <= moneyTightTol) return true;
+          }
+        }
+      }
+      const pcErr = failedPctComp.get(k);
+      if (pcErr && c.accountKey === "DEF_EAC_CUM_REV_PROOF" && sched?.contractValue !== undefined) {
+        if (Math.abs(c.actual - sched.contractValue * pcErr.expected) <= moneyTightTol) return true;
+      }
+      const fcfErr = failedFcfBridge.get(k);
+      if (fcfErr && c.accountKey === "DEF_FCF_CONV_PROOF" && sched?.netIncome && sched.netIncome > 0) {
+        if (Math.abs(c.actual - fcfErr.expected / sched.netIncome) <= pctTightTol) return true;
+      }
+      return false;
+    };
+
+    const distinctDefFails = defenseAudit.checks.filter((c) => c.status === "FAIL" && !isCascadingDefDerived(c));
+    const defScore = Math.max(0, Math.round(100 - distinctDefFails.length * 24 - defenseAudit.warningCount * 8));
+    const defTags: string[] = [];
+    if (defenseAudit.metrics.latestBookToBill !== undefined) {
+      defTags.push(`BtB ${defenseAudit.metrics.latestBookToBill.toFixed(2)}x`);
+    }
+    if (defenseAudit.metrics.latestFundedSharePct !== undefined) {
+      defTags.push(`Funded ${(defenseAudit.metrics.latestFundedSharePct * 100).toFixed(1)}%`);
+    }
+    pillars.push({
+      id: "DEFENSE_AERO_CONTRACTS",
+      name: "Defense, Aerospace & Gov Contracting",
+      status: defenseAudit.overallStatus,
+      score: defScore,
+      weight: 2,
+      passCount: defenseAudit.passCount,
+      warningCount: defenseAudit.warningCount,
+      failCount: defenseAudit.failCount,
+      headline: `${defenseAudit.metrics.standardLabel} (${defenseAudit.metrics.periodCount} periods${defTags.length > 0 ? ` · ${defTags.join(" · ")}` : ""}): ${defenseAudit.passCount} Pass · ${defenseAudit.warningCount} Warn · ${defenseAudit.failCount} Fail`,
+    });
+    for (const c of defenseAudit.checks) {
+      if (c.status === "FAIL") {
+        const isDerived = isCascadingDefDerived(c);
+        pushFlag(
+          "DEFENSE_AERO_CONTRACTS",
+          "Defense, Aerospace & Gov Contracting",
+          isDerived ? "HIGH" : "CRITICAL",
+          "RED",
+          c.label,
+          c.detail,
+          c.refs,
+        );
+      } else if (c.status === "WARNING") {
+        pushFlag("DEFENSE_AERO_CONTRACTS", "Defense, Aerospace & Gov Contracting", "MEDIUM", "AMBER", c.label, c.detail, c.refs);
+      }
+    }
+  } else {
+    pillars.push({
+      id: "DEFENSE_AERO_CONTRACTS",
+      name: "Defense, Aerospace & Gov Contracting",
+      status: "NOT_APPLICABLE",
+      score: null,
+      weight: 2,
+      passCount: 0,
+      warningCount: 0,
+      failCount: 0,
+      headline: "No Defense / Aerospace funded backlog, book-to-bill, FFP/Cost-Plus mix, or ASC 606 Cost-to-Cost EAC schedule detected.",
+    });
+  }
+
+  // ── Pillar 44: Multi-Currency ASC 830 FX & Constant-Currency Audit (Weight 2) ──
   const fxMat =
     safeMateriality !== undefined
       ? safeMateriality
@@ -5018,6 +5143,7 @@ export function runExecutiveDiligenceSuite(
     pharmaAudit,
     semiAudit,
     autoAudit,
+    defenseAudit,
     fx,
     saas,
     capTable,
@@ -5030,7 +5156,14 @@ export function runExecutiveDiligenceSuite(
 }
 
 function mdCell(s: string): string {
-  return s.replace(/[\r\n]+/g, " ").replace(/\|/g, "\\|").trim();
+  return s
+    .replace(/[\r\n]+/g, " ")
+    .replace(/\\/g, "\\\\")
+    .replace(/\|/g, "\\|")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/`/g, "\\`")
+    .trim();
 }
 
 export function buildDealRoomMemoMarkdown(
@@ -5051,7 +5184,7 @@ export function buildDealRoomMemoMarkdown(
   lines.push(``);
 
   lines.push(
-    `## 49-Pillar Diligence Scorecard`,
+    `## 50-Pillar Diligence Scorecard`,
     ``,
     `| Pillar | Status | Score | Weight | Pass | Warn | Fail | Summary |`,
     `| --- | :---: | ---: | ---: | ---: | ---: | ---: | --- |`,

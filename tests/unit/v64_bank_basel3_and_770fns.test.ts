@@ -210,7 +210,7 @@ describe("Crossfoot v6.4.0 — 42-Pillar IC Deal-Room, Basel III / FFIEC Bank Ca
     const mainTs = readFileSync(join(process.cwd(), "apps/web/src/main.ts"), "utf8");
     expect(html).toContain('id="open-bank-btn"');
     expect(html).toContain('id="bank-panel"');
-    expect(html).toMatch(/\b4[2-9]\s+Pillars\b/);
+    expect(html).toMatch(/\b(?:4[2-9]|[5-9]\d)\s+Pillars\b/);
     expect(html).toMatch(/Crossfoot v[67]\.\d+\.\d+/);
     expect(html).not.toMatch(/\sstyle\s*=/i);
     expect(mainTs).not.toContain(".innerHTML");

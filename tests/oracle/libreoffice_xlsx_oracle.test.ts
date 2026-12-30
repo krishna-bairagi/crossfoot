@@ -973,6 +973,17 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
             ["DEC2HEX_42_4", { formula: "=DEC2HEX(42,4)" }],
             ["DEC2OCT_42_4", { formula: "=DEC2OCT(42,4)" }],
             ["COMPLEX_5_M12_J", { formula: '=COMPLEX(5,-12,"j")' }],
+            // HISTORIC v7.2.0 (850 FNS -> 850/850 STRICTLY UNIQUE LIVE CALC ROWS!!): +10 Non-Duplicate Live LibreOffice Calc parity checks backing v7.2.0 LEGACY.IM* complex handlers!
+            ["IMREAL_V72_8_15", { formula: '=IMREAL("8-15i")' }],
+            ["IMAG_V72_8_15", { formula: '=IMAGINARY("8-15i")' }],
+            ["IMABS_V72_8_15", { formula: '=IMABS("8-15i")' }],
+            ["IMARG_V72_0_M1", { formula: '=IMARGUMENT("0-1i")' }],
+            ["IMCONJ_V72_8_15", { formula: '=IMCONJUGATE("8-15i")' }],
+            ["IMSUM_V72_PAIR", { formula: '=IMSUM("7+2i","5-9i")' }],
+            ["IMSUB_V72_PAIR", { formula: '=IMSUB("9+4i","2+7i")' }],
+            ["IMPROD_V72_PAIR", { formula: '=IMPRODUCT("4+3i","2+5i")' }],
+            ["IMDIV_V72_PAIR", { formula: '=IMDIV("-7+26i","2+5i")' }],
+            ["IMPOW_V72_2_1_3", { formula: '=IMPOWER("2+i",3)' }],
           ],
         },
       ]);
@@ -1904,6 +1915,17 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
         839: "002A", // DEC2HEX(42, 4)
         840: "0052", // DEC2OCT(42, 4)
         841: "5-12j", // COMPLEX(5, -12, "j")
+        // HISTORIC v7.2.0 (850 FNS! 840 -> 850/850 STRICTLY UNIQUE LIVE CALC ROWS!!)
+        842: 8, // IMREAL("8-15i")
+        843: -15, // IMAGINARY("8-15i")
+        844: 17, // IMABS("8-15i")
+        845: -Math.PI / 2, // IMARGUMENT("0-1i")
+        846: "8+15i", // IMCONJUGATE("8-15i")
+        847: "12-7i", // IMSUM("7+2i", "5-9i")
+        848: "7-3i", // IMSUB("9+4i", "2+7i")
+        849: "-7+26i", // IMPRODUCT("4+3i", "2+5i")
+        850: "4+3i", // IMDIV("-7+26i", "2+5i")
+        851: "2+11i", // IMPOWER("2+i", 3)
       };
 
       const parsedLocal = await parseXlsxBytes(rawBytes, "local.xlsx");

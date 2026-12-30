@@ -200,7 +200,7 @@ describe("Crossfoot v6.6.0 — 44-Pillar IC Deal-Room, FCC / IFRS Telecom & Subs
     const mainTs = readFileSync(join(process.cwd(), "apps/web/src/main.ts"), "utf8");
     expect(html).toContain('id="open-telecom-btn"');
     expect(html).toContain('id="telecom-panel"');
-    expect(html).toMatch(/\b4[4-9]\s+Pillars\b/);
+    expect(html).toMatch(/\b(?:4[4-9]|[5-9]\d)\s+Pillars\b/);
     expect(html).toMatch(/Crossfoot v(?:6\.[6-9]|7\.\d+)\.\d+/);
     expect(html).not.toMatch(/\sstyle\s*=/i);
     expect(mainTs).not.toContain(".innerHTML");

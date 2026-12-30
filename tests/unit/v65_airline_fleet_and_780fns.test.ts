@@ -199,7 +199,7 @@ describe("Crossfoot v6.5.0 — 43-Pillar IC Deal-Room, DOT Form 41 / IATA Aviati
     const mainTs = readFileSync(join(process.cwd(), "apps/web/src/main.ts"), "utf8");
     expect(html).toContain('id="open-airline-btn"');
     expect(html).toContain('id="airline-panel"');
-    expect(html).toMatch(/\b4[3-9]\s+Pillars\b/);
+    expect(html).toMatch(/\b(?:4[3-9]|[5-9]\d)\s+Pillars\b/);
     expect(html).toMatch(/Crossfoot v[67]\.\d+\.\d+/);
     expect(html).not.toMatch(/\sstyle\s*=/i);
     expect(mainTs).not.toContain(".innerHTML");

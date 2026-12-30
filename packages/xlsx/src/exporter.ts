@@ -18,6 +18,7 @@ import {
   formatPharmaMoney,
   formatSemiMoney,
   formatAutoMoney,
+  formatDefenseMoney,
   type BinderAuditReport,
   type CovenantComplianceReport,
   type CrossfootReport,
@@ -62,6 +63,7 @@ import {
   type PharmaAuditReport,
   type SemiAuditReport,
   type AutoAuditReport,
+  type DefenseAuditReport,
   type SaasCohortAuditReport,
   type EngagementMetadata,
   type ForensicAuditReport,
@@ -7143,8 +7145,8 @@ export function exportAutoEvOemAuditXlsx(
     c.accountKey,
     safeText(c.period ?? "—"),
     safeText(c.label),
-    clip(fmtVal(c.expected, c.unit, c.currency)),
-    clip(fmtVal(c.actual, c.unit, c.currency)),
+    safeText(fmtVal(c.expected, c.unit, c.currency)),
+    safeText(fmtVal(c.actual, c.unit, c.currency)),
     c.status,
     safeText(c.refs.map((r) => `${r.sheet}!${r.address}`).join(", ") || "—"),
     safeText(c.detail),
@@ -7258,5 +7260,146 @@ export function exportAutoEvOemAuditXlsx(
   return buildCleanXlsxBytes([
     { name: "_Crossfoot_Auto_Audit", rows: auditRows },
     { name: "_Crossfoot_Auto_Sched", rows: schedRows },
+  ]);
+}
+
+/**
+ * v7.2.0 (HISTORIC 50-PILLAR MILESTONE!): Export Defense, Aerospace & Government Contracting Audit Workbook!
+ * Two-tab binary .xlsx with live `=COUNTIF` audit summary + 30-column institutional schedule + formula-injection neutralization.
+ */
+export function exportDefenseAeroAuditXlsx(
+  report: DefenseAuditReport,
+  engagement?: EngagementMetadata,
+): Uint8Array {
+  const clip = (s: string) => s.replace(/[\x00-\x08\x0b-\x0c\x0e-\x1f\x7f-\x9f]/g, " ").slice(0, 32000);
+  const safeText = (s: string) => {
+    const c = clip(s);
+    return /^[=+\-@\t\r]/.test(c) ? `'${c}` : c;
+  };
+  const fmtVal = (v: number | string, u: DefenseAuditReport["checks"][number]["unit"], ccy: string): string => {
+    if (typeof v === "string") return safeText(v);
+    if (u === "PERCENT") return `${(v * 100).toFixed(2)}%`;
+    if (u === "RATIO_X") return `${v.toFixed(2)}x`;
+    if (u === "YEARS") return `${v.toFixed(2)} yrs`;
+    if (u === "CURRENCY") return formatDefenseMoney(v, ccy);
+    return String(v);
+  };
+
+  const checkRows: SimpleSheetInput["rows"] = report.checks.map((c) => [
+    c.id,
+    c.accountKey,
+    safeText(c.period ?? "—"),
+    safeText(c.label),
+    safeText(fmtVal(c.expected, c.unit, c.currency)),
+    safeText(fmtVal(c.actual, c.unit, c.currency)),
+    c.status,
+    safeText(c.refs.map((r) => `${r.sheet}!${r.address}`).join(", ") || "—"),
+    safeText(c.detail),
+  ]);
+
+  const metaRows: SimpleSheetInput["rows"] = [
+    ["Crossfoot Defense, Aerospace & Government Contracting Audit Report", `v${CROSSFOOT_VERSION}`],
+    ["Prime Contractor / OEM", safeText(engagement?.clientName ?? report.sourceName)],
+    ...(engagement?.engagementPeriod ? [["Engagement Period", safeText(engagement.engagementPeriod)]] : []),
+    ...(engagement?.preparedBy ? [["Prepared By", safeText(engagement.preparedBy)]] : []),
+    ...(engagement?.reviewer ? [["Reviewer", safeText(engagement.reviewer)]] : []),
+    ["Standard", report.metrics.standardLabel],
+    ["Overall Status", report.overallStatus],
+    ["Currency", report.currency],
+  ];
+  const firstCheckRow = metaRows.length + 6;
+  const lastCheckRow = Math.max(firstCheckRow, firstCheckRow + checkRows.length - 1);
+
+  const auditRows: SimpleSheetInput["rows"] = [
+    ...metaRows,
+    ["Pass Checks", { formula: `=COUNTIF(G${firstCheckRow}:G${lastCheckRow},"PASS")`, value: report.passCount }],
+    ["Warning Checks", { formula: `=COUNTIF(G${firstCheckRow}:G${lastCheckRow},"WARNING")`, value: report.warningCount }],
+    ["Fail Checks", { formula: `=COUNTIF(G${firstCheckRow}:G${lastCheckRow},"FAIL")`, value: report.failCount }],
+    [],
+    ["ID", "AccountKey", "Period", "Check", "Expected", "Actual", "Status", "Cells", "Detail"],
+    ...checkRows,
+    ...(report.warnings.length > 0 ? [[], ["Warnings"], ...report.warnings.map((w) => [safeText(w)])] : []),
+  ];
+
+  const numCell = (v: number | undefined, ccy: string): SimpleCellInput | string =>
+    v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: ccy === "JPY" || ccy === "KRW" ? 8 : 5 } : "—";
+  const pctCell = (v: number | undefined): SimpleCellInput | string =>
+    v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: 4 } : "—";
+  const decCell = (v: number | undefined): SimpleCellInput | string =>
+    v !== undefined && Number.isFinite(v) ? { value: Number(v.toFixed(2)) } : "—";
+
+  const schedRows: SimpleSheetInput["rows"] = [
+    ["Crossfoot Defense, Aerospace & Gov Contracting Schedule (FAR / CAS / ASC 606-10-25-27)", `v${CROSSFOOT_VERSION}`],
+    ["Source", safeText(report.sourceName)],
+    [],
+    [
+      "Sheet",
+      "Period",
+      "Currency",
+      "Beg Backlog",
+      "New Orders",
+      "Backlog Adj",
+      "Funded Backlog",
+      "Unfunded Backlog",
+      "Total Backlog",
+      "Revenue",
+      "Book-to-Bill (x)",
+      "Backlog Cov (Yrs)",
+      "Funded Share %",
+      "FFP Mix %",
+      "Cost-Plus Mix %",
+      "T&M Mix %",
+      "Contract Value",
+      "Cum Costs",
+      "Total EAC Cost",
+      "% Complete",
+      "Cum Rev Rec",
+      "EAC Margin %",
+      "Fwd Loss Res",
+      "Op Income",
+      "Op Margin %",
+      "OCF",
+      "CapEx",
+      "FCF",
+      "Net Income",
+      "FCF Conv %",
+    ],
+    ...report.schedule.map((s) => [
+      safeText(s.sheet),
+      safeText(s.period),
+      s.currency,
+      numCell(s.begBacklog, s.currency),
+      numCell(s.newOrders, s.currency),
+      numCell(s.backlogAdj, s.currency),
+      numCell(s.fundedBacklog, s.currency),
+      numCell(s.unfundedBacklog, s.currency),
+      numCell(s.totalBacklog, s.currency),
+      numCell(s.revenue, s.currency),
+      decCell(s.bookToBill),
+      decCell(s.backlogCoverageYrs),
+      pctCell(s.fundedSharePct),
+      pctCell(s.ffpMixPct),
+      pctCell(s.costPlusMixPct),
+      pctCell(s.tmMixPct),
+      numCell(s.contractValue, s.currency),
+      numCell(s.cumCostsIncurred, s.currency),
+      numCell(s.totalEacCost, s.currency),
+      pctCell(s.pctComplete),
+      numCell(s.cumRevRecognized, s.currency),
+      pctCell(s.eacMarginPct),
+      numCell(s.fwdLossReserve, s.currency),
+      numCell(s.opIncome, s.currency),
+      pctCell(s.opMarginPct),
+      numCell(s.ocf, s.currency),
+      numCell(s.capex, s.currency),
+      numCell(s.fcf, s.currency),
+      numCell(s.netIncome, s.currency),
+      pctCell(s.fcfConversionPct),
+    ]),
+  ];
+
+  return buildCleanXlsxBytes([
+    { name: "_Crossfoot_Defense_Audit", rows: auditRows },
+    { name: "_Crossfoot_Defense_Sched", rows: schedRows },
   ]);
 }

@@ -1065,6 +1065,7 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     "LEGACY.SEC", "LEGACY.CSC", "LEGACY.COT", "LEGACY.SECH", "LEGACY.CSCH", "LEGACY.COTH", "LEGACY.ACOT", "LEGACY.ACOTH", "LEGACY.ARABIC", "LEGACY.ROMAN",
     "LEGACY.ISODD", "LEGACY.ISEVEN", "LEGACY.DELTA",
     "LEGACY.GESTEP", "LEGACY.ERF", "LEGACY.ERFC", "LEGACY.BIN2DEC", "LEGACY.HEX2DEC", "LEGACY.OCT2DEC", "LEGACY.DEC2BIN", "LEGACY.DEC2HEX", "LEGACY.DEC2OCT",
+    "LEGACY.IMREAL", "LEGACY.IMAGINARY", "LEGACY.IMABS", "LEGACY.IMARGUMENT", "LEGACY.IMCONJUGATE",
   ]);
   // RT36-04 + RT37-15 + RT42-14 + v5.4.0: Full multi-arg elementwise broadcast inside ARRAYFORMULA!
   const ELEMENTWISE_MULTIARG_FNS = new Set([
@@ -1101,6 +1102,7 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     "BITLSHIFT", "LEGACY.BITLSHIFT", "BITRSHIFT", "LEGACY.BITRSHIFT",
     "BASE", "LEGACY.BASE", "DECIMAL", "LEGACY.DECIMAL", "LEGACY.DELTA",
     "LEGACY.GESTEP", "LEGACY.ERF", "LEGACY.DEC2BIN", "LEGACY.DEC2HEX", "LEGACY.DEC2OCT", "LEGACY.COMPLEX",
+    "LEGACY.IMSUB", "LEGACY.IMDIV", "LEGACY.IMPOWER",
   ]);
   if (
     ctx._arrayContext &&
@@ -8772,27 +8774,33 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     }
     case "IMREAL":
     case "IMREAL_ADD":
+    case "LEGACY.IMREAL":
     case "IMAGINARY":
     case "IMAGINARY_ADD":
+    case "LEGACY.IMAGINARY":
     case "IMABS":
     case "IMABS_ADD":
+    case "LEGACY.IMABS":
     case "IMARGUMENT":
     case "IMARGUMENT_ADD":
+    case "LEGACY.IMARGUMENT":
     case "IMCONJUGATE":
-    case "IMCONJUGATE_ADD": {
+    case "IMCONJUGATE_ADD":
+    case "LEGACY.IMCONJUGATE": {
       if (args.length !== 1) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (fn.startsWith("LEGACY.") && args[0]!.kind === "empty_arg") return { status: "ERROR", errorCode: "#VALUE!" };
       const r0 = evaluateAst(args[0]!, ctx);
       if (r0.status !== "OK") return r0;
       const z = parseExcelComplex(r0.value);
       if (!z.ok) return { status: "ERROR", errorCode: z.errorCode };
-      if (fn === "IMREAL" || fn === "IMREAL_ADD") return { status: "OK", value: z.re === 0 ? 0 : z.re };
-      if (fn === "IMAGINARY" || fn === "IMAGINARY_ADD") return { status: "OK", value: z.im === 0 ? 0 : z.im };
-      if (fn === "IMABS" || fn === "IMABS_ADD") {
+      if (fn === "IMREAL" || fn === "IMREAL_ADD" || fn === "LEGACY.IMREAL") return { status: "OK", value: z.re === 0 ? 0 : z.re };
+      if (fn === "IMAGINARY" || fn === "IMAGINARY_ADD" || fn === "LEGACY.IMAGINARY") return { status: "OK", value: z.im === 0 ? 0 : z.im };
+      if (fn === "IMABS" || fn === "IMABS_ADD" || fn === "LEGACY.IMABS") {
         const h = Math.hypot(z.re, z.im);
         // RT19-05: Never leak `Infinity` (`IMABS("1.5E308+1.5E308i")` -> `#NUM!`)!
         return Number.isFinite(h) ? { status: "OK", value: h } : { status: "ERROR", errorCode: "#NUM!" };
       }
-      if (fn === "IMARGUMENT" || fn === "IMARGUMENT_ADD") {
+      if (fn === "IMARGUMENT" || fn === "IMARGUMENT_ADD" || fn === "LEGACY.IMARGUMENT") {
         if (z.re === 0 && z.im === 0) return { status: "ERROR", errorCode: "#DIV/0!" };
         return { status: "OK", value: Math.atan2(z.im, z.re) };
       }
@@ -8800,9 +8808,14 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     }
     case "IMSUB":
     case "IMSUB_ADD":
+    case "LEGACY.IMSUB":
     case "IMDIV":
-    case "IMDIV_ADD": {
+    case "IMDIV_ADD":
+    case "LEGACY.IMDIV": {
       if (args.length !== 2) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (fn.startsWith("LEGACY.") && (args[0]!.kind === "empty_arg" || args[1]!.kind === "empty_arg")) {
+        return { status: "ERROR", errorCode: "#VALUE!" };
+      }
       const r0 = evaluateAst(args[0]!, ctx);
       if (r0.status !== "OK") return r0;
       const r1 = evaluateAst(args[1]!, ctx);
@@ -8813,7 +8826,7 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       if (!z2.ok) return { status: "ERROR", errorCode: z2.errorCode };
       if (z1.suffix && z2.suffix && z1.suffix !== z2.suffix) return { status: "ERROR", errorCode: "#VALUE!" };
       const suf = z1.suffix ?? z2.suffix ?? "i";
-      if (fn === "IMSUB" || fn === "IMSUB_ADD") {
+      if (fn === "IMSUB" || fn === "IMSUB_ADD" || fn === "LEGACY.IMSUB") {
         const re = z1.re - z2.re;
         const im = z1.im - z2.im;
         // RT19-05: Never leak `"Infinity"` (`IMSUB("1E308","-1E308")` -> `#NUM!`)!
@@ -8851,14 +8864,20 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     }
     case "IMSUM":
     case "IMSUM_ADD":
+    case "LEGACY.IMSUM":
     case "IMPRODUCT":
-    case "IMPRODUCT_ADD": {
+    case "IMPRODUCT_ADD":
+    case "LEGACY.IMPRODUCT": {
       if (args.length < 1) return { status: "ERROR", errorCode: "#VALUE!" };
-      const isSum = fn === "IMSUM" || fn === "IMSUM_ADD";
+      if (fn.startsWith("LEGACY.") && args.some((a) => a.kind === "empty_arg")) {
+        return { status: "ERROR", errorCode: "#VALUE!" };
+      }
+      const isSum = fn === "IMSUM" || fn === "IMSUM_ADD" || fn === "LEGACY.IMSUM";
       let accRe = isSum ? 0 : 1;
       let accIm = 0;
       let suf: "i" | "j" | undefined;
       for (const a of args) {
+        if (a.kind === "empty_arg") continue;
         const vals: EvalScalar[] = [];
         const refNode = resolveAstToRefNode(a, ctx);
         if (refNode && refNode.kind === "range") {
@@ -8871,7 +8890,20 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
         } else {
           const ev = evaluateAst(a, ctx);
           if (ev.status !== "OK") return ev;
-          vals.push(ev.value ?? null);
+          if (ev.matrix) {
+            for (let ri = 0; ri < ev.matrix.length; ri++) {
+              const row = ev.matrix[ri]!;
+              for (let ci = 0; ci < row.length; ci++) {
+                const cellErr = ev.matrixErrors?.[ri]?.[ci];
+                if (cellErr) return { status: "ERROR", errorCode: cellErr };
+                const cv = row[ci];
+                if (cv === null || cv === undefined || cv === "") continue;
+                vals.push(cv);
+              }
+            }
+          } else {
+            vals.push(ev.value ?? null);
+          }
         }
         for (const v of vals) {
           const z = parseExcelComplex(v);
@@ -9084,8 +9116,12 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       return { status: "OK", value: formatExcelComplex(re, im, suf) };
     }
     case "IMPOWER":
-    case "IMPOWER_ADD": {
+    case "IMPOWER_ADD":
+    case "LEGACY.IMPOWER": {
       if (args.length !== 2) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (fn === "LEGACY.IMPOWER" && (args[0]!.kind === "empty_arg" || args[1]!.kind === "empty_arg")) {
+        return { status: "ERROR", errorCode: "#VALUE!" };
+      }
       const r0 = evaluateAst(args[0]!, ctx);
       if (r0.status !== "OK") return r0;
       const r1 = evaluateAst(args[1]!, ctx);
@@ -9093,6 +9129,12 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       if (typeof r1.value === "boolean") return { status: "ERROR", errorCode: "#VALUE!" };
       const z = parseExcelComplex(r0.value);
       if (!z.ok) return { status: "ERROR", errorCode: z.errorCode };
+      if (typeof r1.value === "string") {
+        const rawP = Number(r1.value.trim());
+        if (r1.value.trim() !== "" && !Number.isNaN(rawP) && !Number.isFinite(rawP)) {
+          return { status: "ERROR", errorCode: "#NUM!" };
+        }
+      }
       const p = toArithNum(r1.value);
       if (Number.isNaN(p)) return { status: "ERROR", errorCode: "#VALUE!" };
       if (!Number.isFinite(p)) return { status: "ERROR", errorCode: "#NUM!" };

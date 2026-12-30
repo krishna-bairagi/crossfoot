@@ -282,7 +282,7 @@ describe("Crossfoot Round 54 Red-Team Regression Suite (RT54-01 .. RT54-18)", ()
 
     // RT54-17: stale 40-pillar comment updated to 42-pillar
     const dealRoomSrc = readFileSync(join(process.cwd(), "packages/core/src/dealRoom.ts"), "utf8");
-    expect(dealRoomSrc).toMatch(/full 4[2-9]-pillar/);
+    expect(dealRoomSrc).toMatch(/full (?:4[2-9]|[5-9]\d)-pillar/);
   });
 
   test("RT54-13 & RT54-18: Uniform empty_arg -> #VALUE! across all LEGACY.* variadic math handlers while keeping Excel SUMSQ/GCD/LCM/MULTINOMIAL parity", () => {

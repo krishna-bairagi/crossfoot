@@ -58,4 +58,5 @@ export * from "./utilityRateBaseAudit.ts";
 export * from "./pharmaPipelineAudit.ts";
 export * from "./semiconductorAiInfraAudit.ts";
 export * from "./autoEvOemAudit.ts";
+export * from "./defenseAeroAudit.ts";
 export * from "./dealRoom.ts";

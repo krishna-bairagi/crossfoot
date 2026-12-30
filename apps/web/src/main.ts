@@ -71,6 +71,8 @@ import {
   formatSemiMoney,
   buildAutoEvOemAuditMemoMarkdown,
   formatAutoMoney,
+  buildDefenseAeroAuditMemoMarkdown,
+  formatDefenseMoney,
   buildSaasAuditMemoMarkdown,
   buildSignOffLedgerCsv,
   buildValuationMemoMarkdown,
@@ -140,6 +142,7 @@ import {
   runPharmaPipelineAudit,
   runSemiconductorAiInfraAudit,
   runAutoEvOemAudit,
+  runDefenseAeroAudit,
   runSaasCohortAudit,
   runThreeStatementModelAudit,
   runValuationAudit,
@@ -201,6 +204,7 @@ import {
   type PharmaAuditReport,
   type SemiAuditReport,
   type AutoAuditReport,
+  type DefenseAuditReport,
   type ReviewerSignOff,
   type RoundingMode,
   type SaasCohortAuditReport,
@@ -264,6 +268,7 @@ import {
   exportPharmaPipelineAuditXlsx,
   exportSemiconductorAiInfraAuditXlsx,
   exportAutoEvOemAuditXlsx,
+  exportDefenseAeroAuditXlsx,
   exportSaasCohortAuditXlsx,
   exportSensitivityXlsx,
   exportSurgicalAuditedXlsx,
@@ -416,6 +421,7 @@ interface StudioState {
   pharmaReport: PharmaAuditReport | null;
   semiReport: SemiAuditReport | null;
   autoReport: AutoAuditReport | null;
+  defenseReport: DefenseAuditReport | null;
   dealRoomReport: DealRoomDiligenceReport | null;
   activeExcelRiskKind: string | null;
   excelRiskCursor: number;
@@ -511,6 +517,7 @@ const state: StudioState = {
   pharmaReport: null,
   semiReport: null,
   autoReport: null,
+  defenseReport: null,
   dealRoomReport: null,
   activeExcelRiskKind: null,
   excelRiskCursor: 0,
@@ -1844,6 +1851,12 @@ function recomputeReportAndRender(): void {
     recomputeAndRenderAutoPanel();
   } else {
     state.autoReport = null;
+  }
+  const defensePanel = document.getElementById("defense-panel");
+  if (defensePanel && !defensePanel.classList.contains("hidden")) {
+    recomputeAndRenderDefensePanel();
+  } else {
+    state.defenseReport = null;
   }
   const drPanel = document.getElementById("dealroom-panel");
   if (drPanel && !drPanel.classList.contains("hidden")) {
@@ -4621,6 +4634,7 @@ function wireEvents(): void {
   wirePharmaPanelEvents();
   wireSemiPanelEvents();
   wireAutoPanelEvents();
+  wireDefensePanelEvents();
   wireDealRoomPanelEvents();
   wireManualSnipDrag();
 }
@@ -4678,6 +4692,7 @@ function resetSensitivityAndRiskUi(): void {
   state.pharmaReport = null;
   state.semiReport = null;
   state.autoReport = null;
+  state.defenseReport = null;
   state.dealRoomReport = null;
   lastSensWorkbookFileName = "";
   const sensPanel = document.getElementById("sensitivity-panel");
@@ -5070,6 +5085,25 @@ function resetSensitivityAndRiskUi(): void {
     autoCopyBtn.disabled = true;
     autoCopyBtn.textContent = "Copy Auto Memo";
   }
+  document.getElementById("defense-panel")?.classList.add("hidden");
+  document.getElementById("open-defense-btn")?.setAttribute("aria-expanded", "false");
+  const defSummary = document.getElementById("defense-summary");
+  if (defSummary) defSummary.textContent = "";
+  const defExpBtn = document.getElementById("defense-export-xlsx-btn") as HTMLButtonElement | null;
+  if (defExpBtn) defExpBtn.disabled = true;
+  const defCopyBtn = document.getElementById("defense-copy-md-btn") as HTMLButtonElement | null;
+  if (defenseCopyTimer) {
+    clearTimeout(defenseCopyTimer);
+    defenseCopyTimer = null;
+  }
+  if (defCopyBtn) {
+    defCopyBtn.disabled = true;
+    defCopyBtn.textContent = "Copy Defense Memo";
+  }
+  const defGrid = document.getElementById("defense-summary-grid");
+  if (defGrid) clearChildren(defGrid);
+  const defTbody = document.getElementById("defense-checks-tbody");
+  if (defTbody) clearChildren(defTbody);
   const autoGrid = document.getElementById("auto-summary-grid");
   if (autoGrid) clearChildren(autoGrid);
   const autoTbody = document.getElementById("auto-checks-tbody");
@@ -15978,7 +16012,7 @@ function renderPharmaPanel(report: PharmaAuditReport): void {
     const m = report.metrics;
     const cards: Array<{ name: string; status: string; badge: string; lines: string[] }> = [];
     const evalErrs = report.checks.filter((c) => c.accountKey.endsWith("_ERR"));
-    const evalErrKeys = new Set(evalErrs.map((c) => c.accountKey));
+    const evalErrKeys = new Set<string>(evalErrs.map((c) => c.accountKey));
     if (evalErrs.length > 0) {
       cards.push({
         name: "Formula / Domain Errors",
@@ -16234,7 +16268,7 @@ function renderSemiPanel(report: SemiAuditReport): void {
     const m = report.metrics;
     const cards: Array<{ name: string; status: string; badge: string; lines: string[] }> = [];
     const evalErrs = report.checks.filter((c) => c.accountKey.endsWith("_ERR"));
-    const evalErrKeys = new Set(evalErrs.map((c) => c.accountKey));
+    const evalErrKeys = new Set<string>(evalErrs.map((c) => c.accountKey));
     if (evalErrs.length > 0) {
       cards.push({
         name: "Formula / Domain Errors",
@@ -16485,7 +16519,7 @@ function renderAutoPanel(report: AutoAuditReport): void {
     const m = report.metrics;
     const cards: Array<{ name: string; status: string; badge: string; lines: string[] }> = [];
     const evalErrs = report.checks.filter((c) => c.accountKey.endsWith("_ERR"));
-    const evalErrKeys = new Set(evalErrs.map((c) => c.accountKey));
+    const evalErrKeys = new Set<string>(evalErrs.map((c) => c.accountKey));
     if (evalErrs.length > 0) {
       cards.push({
         name: "Formula / Domain Errors",
@@ -16674,6 +16708,260 @@ function wireAutoPanelEvents(): void {
       }, 2000);
     } catch {
       showErrorBanner("Clipboard write blocked by browser — download Auto/EV .xlsx instead.");
+    }
+  });
+}
+
+// ── v7.2.0 (HISTORIC 50-PILLAR MILESTONE!): Interactive Defense, Aerospace & Government Contracting Drawer ──
+function recomputeAndRenderDefensePanel(): void {
+  if (!state.pdfModel && !state.xlsxModel) {
+    state.defenseReport = null;
+    const grid = document.getElementById("defense-summary-grid");
+    const tbody = document.getElementById("defense-checks-tbody");
+    const sum = document.getElementById("defense-summary");
+    const expBtn = document.getElementById("defense-export-xlsx-btn") as HTMLButtonElement | null;
+    const copyBtn = document.getElementById("defense-copy-md-btn") as HTMLButtonElement | null;
+    if (grid) clearChildren(grid);
+    if (tbody) clearChildren(tbody);
+    if (expBtn) expBtn.disabled = true;
+    if (copyBtn) copyBtn.disabled = true;
+    if (sum) sum.textContent = "Upload a Defense or Aerospace workbook to run funded backlog, FFP mix & ASC 606 EAC audit.";
+    return;
+  }
+  const matDollars = Number(state.materialityMicro) / Number(DECIMAL_SCALE);
+  const report = runDefenseAeroAudit(
+    { pdfModel: state.pdfModel ?? undefined, xlsxModel: state.xlsxModel ?? undefined },
+    { materiality: matDollars > 0 ? matDollars : undefined },
+  );
+  state.defenseReport = report;
+  renderDefensePanel(report);
+}
+
+function renderDefensePanel(report: DefenseAuditReport): void {
+  const summaryEl = document.getElementById("defense-summary");
+  const gridEl = document.getElementById("defense-summary-grid");
+  const tbody = document.getElementById("defense-checks-tbody");
+  const expBtn = document.getElementById("defense-export-xlsx-btn") as HTMLButtonElement | null;
+  const copyBtn = document.getElementById("defense-copy-md-btn") as HTMLButtonElement | null;
+  const isEmpty = report.overallStatus === "INCOMPLETE";
+  if (expBtn) expBtn.disabled = isEmpty;
+  if (copyBtn) copyBtn.disabled = isEmpty;
+
+  if (summaryEl) {
+    summaryEl.textContent = `${report.currency} · ${report.overallStatus} · ${report.metrics.standardLabel} · ${report.passCount} Pass · ${report.warningCount} Warn · ${report.failCount} Fail`;
+  }
+
+  const fmtM = (v?: number, ccy?: string) => (v === undefined ? "—" : formatDefenseMoney(v, ccy ?? report.currency));
+  const fmtVal = (v: number | string, u: DefenseAuditReport["checks"][number]["unit"], ccy: string): string => {
+    if (typeof v === "string") return v;
+    if (u === "CURRENCY") return formatDefenseMoney(v, ccy);
+    if (u === "PERCENT") return `${(v * 100).toFixed(2)}%`;
+    if (u === "RATIO_X") return `${v.toFixed(2)}x`;
+    if (u === "YEARS") return `${v.toFixed(2)} yrs`;
+    return String(v);
+  };
+
+  if (gridEl) {
+    clearChildren(gridEl);
+    const m = report.metrics;
+    const cards: Array<{ name: string; status: string; badge: string; lines: string[] }> = [];
+    const evalErrs = report.checks.filter((c) => c.accountKey.endsWith("_ERR"));
+    const evalErrKeys = new Set<string>(evalErrs.map((c) => c.accountKey));
+    if (evalErrs.length > 0) {
+      cards.push({
+        name: "Formula / Domain Errors",
+        status: "BREACH",
+        badge: "BREAK",
+        lines: [`${evalErrs.length} cell(s) failed evaluation or domain checks — dependent proofs halted.`],
+      });
+    }
+
+    const bkErr = [
+      "BEG_BACKLOG_ERR", "NEW_ORDERS_ERR", "BACKLOG_ADJ_ERR", "FUNDED_BACKLOG_ERR",
+      "UNFUNDED_BACKLOG_ERR", "TOTAL_BACKLOG_ERR", "REVENUE_ERR", "BOOK_TO_BILL_ERR",
+      "BACKLOG_COV_ERR", "FUNDED_SHARE_ERR",
+    ].some((k) => evalErrKeys.has(k));
+    const bkChecks = report.checks.filter((c) =>
+      [
+        "DEF_BACKLOG_BRIDGE_PROOF", "DEF_BACKLOG_ROLL_PROOF", "DEF_BACKLOG_CARRY_PROOF",
+        "DEF_BOOK_TO_BILL_PROOF", "DEF_BACKLOG_COV_PROOF", "DEF_FUNDED_RATIO_PROOF",
+        "DEF_BTB_CONTRACTION_WATCH", "DEF_UNFUNDED_HEAVY_WATCH",
+      ].includes(c.accountKey),
+    );
+    if (bkChecks.length > 0 || bkErr || m.latestTotalBacklog !== undefined || m.latestBookToBill !== undefined) {
+      const hasFail = bkErr || bkChecks.some((c) => c.status === "FAIL");
+      const hasWarn = !hasFail && bkChecks.some((c) => c.status === "WARNING");
+      cards.push({
+        name: "Funded Backlog & Book-to-Bill",
+        status: hasFail ? "BREACH" : hasWarn ? "AMBIGUOUS_ROUNDING" : "PASS",
+        badge: hasFail ? "BREAK" : hasWarn ? "REVIEW" : "TIED",
+        lines: [
+          `Total Backlog / Funded: ${fmtM(m.latestTotalBacklog, m.latestTotalBacklogCurrency)} / ${m.latestFundedSharePct !== undefined ? `${(m.latestFundedSharePct * 100).toFixed(1)}%` : "—"}`,
+          `Book-to-Bill / Coverage: ${m.latestBookToBill !== undefined ? `${m.latestBookToBill.toFixed(2)}x` : "—"} / ${m.latestBacklogCoverageYrs !== undefined ? `${m.latestBacklogCoverageYrs.toFixed(2)} yrs` : "—"}`,
+        ],
+      });
+    }
+
+    const eacErr = [
+      "FFP_MIX_ERR", "COST_PLUS_MIX_ERR", "TM_MIX_ERR", "CONTRACT_VALUE_ERR",
+      "CUM_COSTS_ERR", "TOTAL_EAC_COST_ERR", "PCT_COMPLETE_ERR", "CUM_REV_REC_ERR",
+      "EAC_MARGIN_ERR", "FWD_LOSS_RES_ERR",
+    ].some((k) => evalErrKeys.has(k));
+    const eacChecks = report.checks.filter((c) =>
+      [
+        "DEF_CONTRACT_MIX_PROOF", "DEF_EAC_PCT_COMPLETE_PROOF", "DEF_EAC_CUM_REV_PROOF",
+        "DEF_EAC_MARGIN_PROOF", "DEF_FWD_LOSS_PROOF", "DEF_FFP_RISK_WATCH", "DEF_EAC_LOSS_WATCH",
+      ].includes(c.accountKey),
+    );
+    if (eacChecks.length > 0 || eacErr || m.latestFfpMixPct !== undefined || m.latestEacMarginPct !== undefined) {
+      const hasFail = eacErr || eacChecks.some((c) => c.status === "FAIL");
+      const hasWarn = !hasFail && eacChecks.some((c) => c.status === "WARNING");
+      cards.push({
+        name: "Contract Mix & ASC 606 EAC",
+        status: hasFail ? "BREACH" : hasWarn ? "AMBIGUOUS_ROUNDING" : "PASS",
+        badge: hasFail ? "BREAK" : hasWarn ? "REVIEW" : "TIED",
+        lines: [
+          `FFP Mix / Program EAC Margin: ${m.latestFfpMixPct !== undefined ? `${(m.latestFfpMixPct * 100).toFixed(1)}%` : "—"} / ${m.latestEacMarginPct !== undefined ? `${(m.latestEacMarginPct * 100).toFixed(1)}%` : "—"}`,
+          `Checks: ${eacChecks.filter((c) => c.status === "PASS").length} Pass · ${eacChecks.filter((c) => c.status === "WARNING").length} Warn · ${eacChecks.filter((c) => c.status === "FAIL").length} Fail`,
+        ],
+      });
+    }
+
+    const fcfErr = ["OP_INCOME_ERR", "OP_MARGIN_ERR", "OCF_ERR", "CAPEX_ERR", "FCF_ERR", "NET_INCOME_ERR", "FCF_CONV_ERR"].some((k) =>
+      evalErrKeys.has(k),
+    );
+    const fcfChecks = report.checks.filter((c) =>
+      ["DEF_SEG_OP_MARGIN_PROOF", "DEF_FCF_BRIDGE_PROOF", "DEF_FCF_CONV_PROOF", "DEF_LOW_FCF_CONV_WATCH"].includes(c.accountKey),
+    );
+    if (fcfChecks.length > 0 || fcfErr || m.latestOpMarginPct !== undefined || m.latestFcfConversionPct !== undefined) {
+      const hasFail = fcfErr || fcfChecks.some((c) => c.status === "FAIL");
+      const hasWarn = !hasFail && fcfChecks.some((c) => c.status === "WARNING");
+      cards.push({
+        name: "Defense Margin & FCF Conversion",
+        status: hasFail ? "BREACH" : hasWarn ? "AMBIGUOUS_ROUNDING" : "PASS",
+        badge: hasFail ? "BREAK" : hasWarn ? "REVIEW" : "TIED",
+        lines: [
+          `Op Margin / FCF Conversion: ${m.latestOpMarginPct !== undefined ? `${(m.latestOpMarginPct * 100).toFixed(1)}%` : "—"} / ${m.latestFcfConversionPct !== undefined ? `${(m.latestFcfConversionPct * 100).toFixed(1)}%` : "—"}`,
+          `Checks: ${fcfChecks.filter((c) => c.status === "PASS").length} Pass · ${fcfChecks.filter((c) => c.status === "WARNING").length} Warn · ${fcfChecks.filter((c) => c.status === "FAIL").length} Fail`,
+        ],
+      });
+    }
+
+    if (cards.length === 0) {
+      const emptyCard = el("div", "covenant-card");
+      emptyCard.appendChild(el("div", "covenant-title", "No Defense / Aerospace Schedule Detected"));
+      emptyCard.appendChild(
+        el(
+          "div",
+          "covenant-detail",
+          "Upload a workbook with Funded/Unfunded Backlog, Book-to-Bill, FFP/Cost-Plus Mix, or ASC 606 Cost-to-Cost EAC.",
+        ),
+      );
+      gridEl.appendChild(emptyCard);
+    } else {
+      for (const card of cards) {
+        const div = el("div", `covenant-card covenant-${card.status}`);
+        const head = el("div", "covenant-head");
+        head.appendChild(el("span", "covenant-title", card.name));
+        head.appendChild(el("span", `covenant-badge covenant-badge-${card.status}`, card.badge));
+        div.appendChild(head);
+        for (const ln of card.lines) div.appendChild(el("div", "covenant-detail mono-sm", ln));
+        gridEl.appendChild(div);
+      }
+    }
+  }
+
+  if (tbody) {
+    clearChildren(tbody);
+    for (const c of report.checks) {
+      const tr = document.createElement("tr");
+      tr.appendChild(el("td", "mono-sm", c.id));
+      const titleTd = document.createElement("td");
+      titleTd.appendChild(el("div", "finding-title", c.label));
+      titleTd.appendChild(el("div", "finding-sub", c.detail));
+      tr.appendChild(titleTd);
+      tr.appendChild(el("td", "mono-sm", fmtVal(c.expected, c.unit, c.currency)));
+      tr.appendChild(el("td", "mono-sm", fmtVal(c.actual, c.unit, c.currency)));
+      const refsTd = el("td", "mono-sm");
+      if (c.refs.length === 0) {
+        refsTd.textContent = "—";
+      } else {
+        for (const ref of c.refs) {
+          const btn = el("button", "cell-jump-btn mono-sm", `${ref.sheet}!${ref.address}`);
+          btn.type = "button";
+          btn.addEventListener("click", () => {
+            jumpToWorkbookCell(ref.sheet, ref.address);
+          });
+          refsTd.appendChild(btn);
+        }
+      }
+      tr.appendChild(refsTd);
+      const pillTd = document.createElement("td");
+      const sevCls =
+        c.status === "FAIL" ? "sev-pill sev-pill-RED" : c.status === "WARNING" ? "sev-pill sev-pill-AMBER" : "sev-pill sev-pill-GREEN";
+      pillTd.appendChild(el("span", sevCls, c.status));
+      tr.appendChild(pillTd);
+      tbody.appendChild(tr);
+    }
+  }
+}
+
+let defenseCopyTimer: ReturnType<typeof setTimeout> | null = null;
+
+function wireDefensePanelEvents(): void {
+  const openBtn = document.getElementById("open-defense-btn");
+  const closeBtn = document.getElementById("close-defense-btn");
+  const panel = document.getElementById("defense-panel");
+  const exportXlsxBtn = document.getElementById("defense-export-xlsx-btn");
+  const copyMdBtn = document.getElementById("defense-copy-md-btn");
+
+  openBtn?.addEventListener("click", () => {
+    if (!panel || (!state.pdfModel && !state.xlsxModel)) return;
+    if (!panel.classList.contains("hidden")) {
+      panel.classList.add("hidden");
+      openBtn.setAttribute("aria-expanded", "false");
+      return;
+    }
+    panel.classList.remove("hidden");
+    openBtn.setAttribute("aria-expanded", "true");
+    recomputeAndRenderDefensePanel();
+    panel.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  });
+  closeBtn?.addEventListener("click", () => {
+    panel?.classList.add("hidden");
+    openBtn?.setAttribute("aria-expanded", "false");
+  });
+  exportXlsxBtn?.addEventListener("click", () => {
+    if (!state.defenseReport) recomputeAndRenderDefensePanel();
+    if (!state.defenseReport || state.defenseReport.overallStatus === "INCOMPLETE") return;
+    try {
+      const bytes = exportDefenseAeroAuditXlsx(state.defenseReport, state.engagement);
+      const base = state.defenseReport.sourceName.replace(/[^A-Za-z0-9._-]+/g, "_").slice(0, 48);
+      triggerDownload(
+        bytes,
+        `Crossfoot_Defense_Aero_${base}.xlsx`,
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      );
+    } catch (err) {
+      showErrorBanner(`Defense .xlsx export failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  });
+  copyMdBtn?.addEventListener("click", async () => {
+    if (!state.defenseReport) recomputeAndRenderDefensePanel();
+    if (!state.defenseReport || state.defenseReport.overallStatus === "INCOMPLETE") return;
+    const md = buildDefenseAeroAuditMemoMarkdown(state.defenseReport, state.engagement)
+      .replace(/\r\n?/g, "\n")
+      .replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, "?");
+    try {
+      await navigator.clipboard.writeText(md);
+      copyMdBtn.textContent = "Copied Memo ✓";
+      if (defenseCopyTimer) clearTimeout(defenseCopyTimer);
+      defenseCopyTimer = setTimeout(() => {
+        copyMdBtn.textContent = "Copy Defense Memo";
+        defenseCopyTimer = null;
+      }, 2000);
+    } catch {
+      showErrorBanner("Clipboard write blocked by browser — download Defense .xlsx instead.");
     }
   });
 }
