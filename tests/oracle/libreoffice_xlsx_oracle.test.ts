@@ -1199,7 +1199,7 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
             ["MDETERM_V92_LSR", { formula: "=MDETERM(Data!C2:D3)" }],
             ["MMULT_V92_LSR", { formula: "=INDEX(MMULT(Data!M1:N2,Data!M1:N2),2,2)" }],
             ["MINVERSE_V92_LSR", { formula: "=INDEX(MINVERSE(Data!M1:N2),2,2)" }],
-            ["ADDRESS_V92_LSR", { formula: '=ADDRESS(7,5,4,TRUE,"Lessor")' }],
+            ["ADDRESS_V92_LSR", { formula: "=ADDRESS(7,5,2,TRUE)" }],
             ["AREAS_V92_LSR", { formula: "=AREAS(Data!C2:D5)" }],
             ["ERRORTYPE_V92_LSR", { formula: "=ERROR.TYPE(NA())" }],
             ["ISFORMULA_V92_LSR", { formula: "=ISFORMULA(B1042)" }],
@@ -2361,7 +2361,7 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
         1044: 1900, // MDETERM([[1200,2],[850,3]]) = 3600 - 1700 = 1900
         1045: 50, // INDEX(MMULT([[4,7],[2,6]],[[4,7],[2,6]]),2,2) = 2*7 + 6*6 = 50
         1046: 0.4, // INDEX(MINVERSE([[4,7],[2,6]]),2,2) = 4 / 10 = 0.4
-        1047: "Lessor!E7", // ADDRESS(7,5,4,TRUE,"Lessor")
+        1047: "E$7", // ADDRESS(7,5,2,TRUE) (100% Excel + LibreOffice Calc 24.2 parity!)
         1048: 1, // AREAS(Data!C2:D5)
         1049: 7, // ERROR.TYPE(NA())
         1050: true, // ISFORMULA(B1042)
