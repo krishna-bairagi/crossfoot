@@ -1149,6 +1149,7 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     "ISO.WEEKNUM", "LEGACY.ISO.WEEKNUM", "ERF.PRECISE", "LEGACY.ERF.PRECISE",
     "ERFC.PRECISE", "LEGACY.ERFC.PRECISE", "GAMMA", "LEGACY.GAMMA",
     "GAMMALN.PRECISE", "LEGACY.GAMMALN.PRECISE", "GAUSS", "LEGACY.GAUSS", "PHI", "LEGACY.PHI",
+    "NORM.S.INV", "LEGACY.NORM.S.INV",
   ]);
   // RT36-04 + RT37-15 + RT42-14 + v5.4.0: Full multi-arg elementwise broadcast inside ARRAYFORMULA!
   const ELEMENTWISE_MULTIARG_FNS = new Set([
@@ -1195,6 +1196,8 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     "GAMMA.DIST", "LEGACY.GAMMA.DIST", "GAMMA.INV", "LEGACY.GAMMA.INV",
     "HYPGEOM.DIST", "LEGACY.HYPGEOM.DIST", "LOGNORM.DIST", "LEGACY.LOGNORM.DIST", "LOGNORM.INV", "LEGACY.LOGNORM.INV",
     "NEGBINOM.DIST", "LEGACY.NEGBINOM.DIST", "NORM.DIST", "LEGACY.NORM.DIST", "NORM.INV", "LEGACY.NORM.INV", "NORM.S.DIST", "LEGACY.NORM.S.DIST",
+    "POISSON.DIST", "LEGACY.POISSON.DIST", "T.DIST", "LEGACY.T.DIST", "T.DIST.2T", "LEGACY.T.DIST.2T", "T.DIST.RT", "LEGACY.T.DIST.RT",
+    "T.INV", "LEGACY.T.INV", "LEGACY.T.INV.2T", "WEIBULL.DIST", "LEGACY.WEIBULL.DIST",
     "ROMAN", "LEGACY.ROMAN",
     "BITAND", "LEGACY.BITAND", "BITOR", "LEGACY.BITOR", "BITXOR", "LEGACY.BITXOR",
     "BITLSHIFT", "LEGACY.BITLSHIFT", "BITRSHIFT", "LEGACY.BITRSHIFT",
@@ -6965,8 +6968,10 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     }
     case "NORMSINV":
     case "LEGACY.NORMSINV":
-    case "NORM.S.INV": {
+    case "NORM.S.INV":
+    case "LEGACY.NORM.S.INV": {
       if (args.length !== 1) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (fn === "LEGACY.NORM.S.INV" && args[0]!.kind === "empty_arg") return { status: "ERROR", errorCode: "#VALUE!" };
       const pRes = evaluateAst(args[0]!, ctx);
       if (pRes.status !== "OK") return pRes;
       if (typeof pRes.value === "boolean") return { status: "ERROR", errorCode: "#VALUE!" };
@@ -7560,17 +7565,19 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     case "POISSON":
     case "LEGACY.POISSON":
     case "POISSON.DIST":
+    case "LEGACY.POISSON.DIST":
     case "POISSON.DIST.LT": {
       // RT45-09: ODF OpenFormula LEGACY.POISSON allows optional 3rd arg defaulting to TRUE; POISSON.DIST.LT takes 2 args (left-tail CDF)!
       const isLegacyPois = fn === "LEGACY.POISSON";
+      const isLegacyPoisDist = fn === "LEGACY.POISSON.DIST";
       const isPoisLt = fn === "POISSON.DIST.LT";
       if (isPoisLt ? args.length !== 2 : isLegacyPois ? args.length < 2 || args.length > 3 : args.length !== 3) {
         return { status: "ERROR", errorCode: "#VALUE!" };
       }
-      if (isPoisLt && args.some((a) => a.kind === "empty_arg")) return { status: "ERROR", errorCode: "#VALUE!" };
+      if ((isPoisLt || isLegacyPoisDist) && args.some((a) => a.kind === "empty_arg")) return { status: "ERROR", errorCode: "#VALUE!" };
       const evals = args.map((a) => (a.kind === "empty_arg" ? { status: "OK" as const, value: null } : evaluateAst(a, ctx)));
       for (const r of evals) if (r.status !== "OK") return r;
-      if ((isLegacyPois || isPoisLt) && (typeof evals[0]!.value === "boolean" || typeof evals[1]!.value === "boolean")) {
+      if ((isLegacyPois || isLegacyPoisDist || isPoisLt) && (typeof evals[0]!.value === "boolean" || typeof evals[1]!.value === "boolean")) {
         return { status: "ERROR", errorCode: "#VALUE!" };
       }
       const rawK = toArithNum(evals[0]!.value);
@@ -7586,7 +7593,19 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
         const out = gammaQ(k + 1, mean);
         return Number.isFinite(out) ? { status: "OK", value: out } : { status: "ERROR", errorCode: "#NUM!" };
       }
-      const out = Math.exp(k * Math.log(mean) - mean - gammaLnLanczos(k + 1));
+      // RT92-03: Cancellation-free Stirling/deviance log-PMF for large k (avoids k*log(mean)-mean-lgamma(k+1) -> 0 -> exp(0)=1 at k=1e16..1e100!)
+      let logPmf: number;
+      if (k >= 1e6) {
+        const delta = mean / k - 1;
+        const core =
+          Math.abs(delta) < 1e-3
+            ? -k * delta * delta * (0.5 - delta * (1 / 3 - delta * (0.25 - delta * (0.2 - delta / 6))))
+            : k * (Math.log1p(delta) - delta);
+        logPmf = -0.5 * Math.log(2 * Math.PI * k) - (k < 1e12 ? 1 / (12 * k) : 0) + core;
+      } else {
+        logPmf = k * Math.log(mean) - mean - gammaLnLanczos(k + 1);
+      }
+      const out = logPmf < -745 ? 0 : Math.exp(logPmf);
       return Number.isFinite(out) ? { status: "OK", value: out } : { status: "ERROR", errorCode: "#NUM!" };
     }
     case "EXPONDIST":
@@ -7615,13 +7634,14 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     case "WEIBULL":
     case "LEGACY.WEIBULL":
     case "WEIBULL.DIST":
+    case "LEGACY.WEIBULL.DIST":
     case "WEIBULL.DIST.LT": {
       const isWeibullLt = fn === "WEIBULL.DIST.LT";
       if (args.length !== (isWeibullLt ? 3 : 4)) return { status: "ERROR", errorCode: "#VALUE!" };
-      if (isWeibullLt && args.some((a) => a.kind === "empty_arg")) return { status: "ERROR", errorCode: "#VALUE!" };
+      if ((isWeibullLt || fn === "LEGACY.WEIBULL.DIST") && args.some((a) => a.kind === "empty_arg")) return { status: "ERROR", errorCode: "#VALUE!" };
       const evals = args.map((a) => evaluateAst(a, ctx));
       for (const r of evals) if (r.status !== "OK") return r;
-      if ((fn === "LEGACY.WEIBULL" || isWeibullLt) && (typeof evals[0]!.value === "boolean" || typeof evals[1]!.value === "boolean" || typeof evals[2]!.value === "boolean")) {
+      if ((fn === "LEGACY.WEIBULL" || fn === "LEGACY.WEIBULL.DIST" || isWeibullLt) && (typeof evals[0]!.value === "boolean" || typeof evals[1]!.value === "boolean" || typeof evals[2]!.value === "boolean")) {
         return { status: "ERROR", errorCode: "#VALUE!" };
       }
       const x = toArithNum(evals[0]!.value);
@@ -7640,10 +7660,10 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
         if (alpha > 1) return { status: "OK", value: 0 };
         return { status: "ERROR", errorCode: "#NUM!" };
       }
-      const r = x / beta;
-      const logR = Math.log(r);
+      // RT92-14: Compute logR = log(x) - log(beta) directly in log space so x/beta underflow (e.g. 1e-200 / 1e200) never produces -Infinity -> #NUM!
+      const logR = Math.log(x) - Math.log(beta);
       const logRa = alpha * logR;
-      const ra = logRa > 709 ? Infinity : Math.exp(logRa);
+      const ra = logRa > 709 ? Infinity : logRa < -745 ? 0 : Math.exp(logRa);
       if (cum) {
         const out = ra === Infinity ? 1 : -Math.expm1(-ra);
         return Number.isFinite(out) ? { status: "OK", value: out } : { status: "ERROR", errorCode: "#NUM!" };
@@ -7680,17 +7700,22 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     }
     case "ZTEST":
     case "LEGACY.ZTEST":
-    case "Z.TEST": {
+    case "Z.TEST":
+    case "LEGACY.Z.TEST": {
       if (args.length < 2 || args.length > 3) return { status: "ERROR", errorCode: "#VALUE!" };
-      // RT15-08: Reject direct non-numeric scalar arg 0 with #VALUE! (ranges ignore text/booleans).
+      // RT92-17: Reject ANY empty_arg (including trailing 3rd arg) on LEGACY.Z.TEST
+      if (fn === "LEGACY.Z.TEST" && args.some((a) => a.kind === "empty_arg")) return { status: "ERROR", errorCode: "#VALUE!" };
+      // RT15-08 + v10.2.0: Resolve defined names / LET ranges before scalar fallback; reject direct non-numeric/boolean scalar arg 0 with #VALUE!
       let nums: number[];
-      if (args[0]!.kind === "range" || args[0]!.kind === "ref") {
-        const arr = collectPairedArrayShape(args[0]!, ctx);
+      const resolvedZ = resolveAstToRefNode(args[0]!, ctx);
+      if (args[0]!.kind === "range" || args[0]!.kind === "ref" || resolvedZ) {
+        const arr = collectPairedArrayShape(resolvedZ ?? args[0]!, ctx);
         if (arr.status !== "OK") return arr;
         nums = arr.values.filter((v): v is number => typeof v === "number" && Number.isFinite(v));
       } else {
         const sc = evaluateAst(args[0]!, ctx);
         if (sc.status !== "OK") return sc;
+        if (fn === "LEGACY.Z.TEST" && typeof sc.value === "boolean") return { status: "ERROR", errorCode: "#VALUE!" };
         const sv = toArithNum(sc.value);
         if (Number.isNaN(sv)) return { status: "ERROR", errorCode: "#VALUE!" };
         if (!Number.isFinite(sv)) return { status: "ERROR", errorCode: "#NUM!" };
@@ -7699,6 +7724,7 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       if (nums.length === 0) return { status: "ERROR", errorCode: "#N/A" };
       const xRes = evaluateAst(args[1]!, ctx);
       if (xRes.status !== "OK") return xRes;
+      if (fn === "LEGACY.Z.TEST" && typeof xRes.value === "boolean") return { status: "ERROR", errorCode: "#VALUE!" };
       const x = toArithNum(xRes.value);
       if (Number.isNaN(x)) return { status: "ERROR", errorCode: "#VALUE!" };
       if (!Number.isFinite(x)) return { status: "ERROR", errorCode: "#NUM!" };
@@ -7720,6 +7746,7 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       if (args[2] && args[2].kind !== "empty_arg") {
         const sRes = evaluateAst(args[2], ctx);
         if (sRes.status !== "OK") return sRes;
+        if (fn === "LEGACY.Z.TEST" && typeof sRes.value === "boolean") return { status: "ERROR", errorCode: "#VALUE!" };
         const sigma = toArithNum(sRes.value);
         if (Number.isNaN(sigma)) return { status: "ERROR", errorCode: "#VALUE!" };
         if (!Number.isFinite(sigma) || sigma <= 0) return { status: "ERROR", errorCode: "#NUM!" };
@@ -8470,20 +8497,24 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       return Number.isFinite(out) ? { status: "OK", value: out } : { status: "ERROR", errorCode: "#NUM!" };
     }
     case "T.DIST":
+    case "LEGACY.T.DIST":
     case "T.DIST.LT":
     case "T.DIST.2T":
+    case "LEGACY.T.DIST.2T":
     case "T.DIST.RT":
+    case "LEGACY.T.DIST.RT":
     case "TDIST":
     case "LEGACY.TDIST": {
-      if (fn === "T.DIST" || fn === "TDIST" || fn === "LEGACY.TDIST") {
+      const isLegacyTDist = fn === "LEGACY.T.DIST" || fn === "LEGACY.T.DIST.2T" || fn === "LEGACY.T.DIST.RT";
+      if (fn === "T.DIST" || fn === "LEGACY.T.DIST" || fn === "TDIST" || fn === "LEGACY.TDIST") {
         if (args.length !== 3) return { status: "ERROR", errorCode: "#VALUE!" };
       } else {
         if (args.length !== 2) return { status: "ERROR", errorCode: "#VALUE!" };
       }
-      if (fn === "T.DIST.LT" && args.some((a) => a.kind === "empty_arg")) return { status: "ERROR", errorCode: "#VALUE!" };
+      if ((fn === "T.DIST.LT" || isLegacyTDist) && args.some((a) => a.kind === "empty_arg")) return { status: "ERROR", errorCode: "#VALUE!" };
       const evals = args.map((a) => evaluateAst(a, ctx));
       for (const r of evals) if (r.status !== "OK") return r;
-      if (fn === "T.DIST.LT" && (typeof evals[0]!.value === "boolean" || typeof evals[1]!.value === "boolean")) {
+      if ((fn === "T.DIST.LT" || isLegacyTDist) && (typeof evals[0]!.value === "boolean" || typeof evals[1]!.value === "boolean")) {
         return { status: "ERROR", errorCode: "#VALUE!" };
       }
       const x = toArithNum(evals[0]!.value);
@@ -8494,18 +8525,21 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
         return { status: "ERROR", errorCode: "#NUM!" };
       }
       const df = Math.trunc(rawDf);
-      if (fn === "T.DIST" || fn === "T.DIST.LT") {
+      if (fn === "T.DIST" || fn === "LEGACY.T.DIST" || fn === "T.DIST.LT") {
         const cum = fn === "T.DIST.LT" ? true : toExcelBoolFlag(evals[2]!.value);
         if (cum === null) return { status: "ERROR", errorCode: "#VALUE!" };
-        if (!cum) return { status: "OK", value: studentTPdf(x, df) };
+        if (!cum) {
+          const out = studentTPdf(x, df);
+          return Number.isFinite(out) ? { status: "OK", value: out } : { status: "ERROR", errorCode: "#NUM!" };
+        }
         const rt = studentTRt(Math.abs(x), df);
         return { status: "OK", value: x >= 0 ? 1 - rt : rt };
       }
-      if (fn === "T.DIST.RT") {
+      if (fn === "T.DIST.RT" || fn === "LEGACY.T.DIST.RT") {
         const rt = studentTRt(Math.abs(x), df);
         return { status: "OK", value: x >= 0 ? rt : 1 - rt };
       }
-      if (fn === "T.DIST.2T") {
+      if (fn === "T.DIST.2T" || fn === "LEGACY.T.DIST.2T") {
         if (x < 0) return { status: "ERROR", errorCode: "#NUM!" };
         return { status: "OK", value: Math.min(1, 2 * studentTRt(x, df)) };
       }
@@ -8519,16 +8553,19 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       return { status: "OK", value: tails === 1 ? rt : Math.min(1, 2 * rt) };
     }
     case "T.INV":
+    case "LEGACY.T.INV":
     case "T.INV.LT":
     case "T.INV.2T":
+    case "LEGACY.T.INV.2T":
     case "TINV":
     case "LEGACY.TINV": {
       if (args.length !== 2) return { status: "ERROR", errorCode: "#VALUE!" };
+      if ((fn === "LEGACY.T.INV" || fn === "LEGACY.T.INV.2T") && args.some((a) => a.kind === "empty_arg")) return { status: "ERROR", errorCode: "#VALUE!" };
       const r0 = evaluateAst(args[0]!, ctx);
       if (r0.status !== "OK") return r0;
       const r1 = evaluateAst(args[1]!, ctx);
       if (r1.status !== "OK") return r1;
-      // RT43-05: Reject boolean arguments on T.INV / T.INV.LT / T.INV.2T / TINV / LEGACY.TINV with #VALUE!
+      // RT43-05: Reject boolean arguments on T.INV / T.INV.LT / T.INV.2T / TINV / LEGACY.TINV / LEGACY.T.INV* with #VALUE!
       if (typeof r0.value === "boolean" || typeof r1.value === "boolean") {
         return { status: "ERROR", errorCode: "#VALUE!" };
       }
@@ -8539,7 +8576,7 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
         return { status: "ERROR", errorCode: "#NUM!" };
       }
       const df = Math.trunc(rawDf);
-      if (fn === "T.INV" || fn === "T.INV.LT") {
+      if (fn === "T.INV" || fn === "LEGACY.T.INV" || fn === "T.INV.LT") {
         if (p <= 0 || p >= 1) return { status: "ERROR", errorCode: "#NUM!" };
         if (p === 0.5) return { status: "OK", value: 0 };
         const q = p < 0.5 ? p : 1 - p;
@@ -10146,12 +10183,26 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     }
     case "TTEST":
     case "LEGACY.TTEST":
-    case "T.TEST": {
+    case "T.TEST":
+    case "LEGACY.T.TEST": {
       if (args.length !== 4) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (fn === "LEGACY.T.TEST" && args.some((a) => a.kind === "empty_arg")) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (fn === "LEGACY.T.TEST") {
+        for (const a of [args[0]!, args[1]!]) {
+          if (a.kind !== "range" && a.kind !== "ref" && !resolveAstToRefNode(a, ctx)) {
+            const ev = evaluateAst(a, ctx);
+            if (ev.status !== "OK") return ev;
+            if (typeof ev.value === "boolean") return { status: "ERROR", errorCode: "#VALUE!" };
+          }
+        }
+      }
       const rTails = evaluateAst(args[2]!, ctx);
       if (rTails.status !== "OK") return rTails;
       const rType = evaluateAst(args[3]!, ctx);
       if (rType.status !== "OK") return rType;
+      if (fn === "LEGACY.T.TEST" && (typeof rTails.value === "boolean" || typeof rType.value === "boolean")) {
+        return { status: "ERROR", errorCode: "#VALUE!" };
+      }
       const rawTails = toArithNum(rTails.value);
       const rawType = toArithNum(rType.value);
       if (Number.isNaN(rawTails) || Number.isNaN(rawType)) return { status: "ERROR", errorCode: "#VALUE!" };
@@ -10168,50 +10219,65 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       let tAbs = 0;
       let df = 0;
       if (tType === 1) {
-        // RT19-15: Paired T.TEST checks 2D range dimensions (`rows` & `cols`), not flattened length!
+        // RT19-15 + RT92-06: Paired T.TEST checks 2D dims & pre-scales pairs so opposite-sign 1e308 pairs never overflow a - b!
         if (rawA1.rows !== rawA2.rows || rawA1.cols !== rawA2.cols) return { status: "ERROR", errorCode: "#N/A" };
-        const diffs: number[] = [];
+        const pairs: Array<[number, number]> = [];
+        let maxPairAbs = 0;
         for (let i = 0; i < rawA1.values.length; i++) {
           const a = rawA1.values[i];
           const b = rawA2.values[i];
-          if (typeof a === "number" && typeof b === "number") diffs.push(a - b);
+          if (typeof a === "number" && typeof b === "number") {
+            pairs.push([a, b]);
+            const ma = Math.max(Math.abs(a), Math.abs(b));
+            if (ma > maxPairAbs) maxPairAbs = ma;
+          }
         }
-        const n = diffs.length;
-        if (n < 2) return { status: "ERROR", errorCode: "#DIV/0!" };
-        // RT19-06: Overflow/underflow-proof scaled mean & std dev!
+        const n = pairs.length;
+        if (n < 2 || maxPairAbs === 0) return { status: "ERROR", errorCode: "#DIV/0!" };
+        const pScale = maxPairAbs >= 1e150 || maxPairAbs <= 1e-150 ? maxPairAbs : 1;
+        const diffs = pairs.map(([a, b]) => a / pScale - b / pScale);
         const st = scaledMeanAndSd(diffs);
-        if (st.scale === 0 || st.sdNorm === 0) return { status: "ERROR", errorCode: "#DIV/0!" };
+        if (!Number.isFinite(st.logScale) || st.sdNorm === 0) return { status: "ERROR", errorCode: "#DIV/0!" };
         const meanOverScale = st.mean / st.scale;
         tAbs = (Math.abs(meanOverScale) * Math.sqrt(n)) / st.sdNorm;
         df = n - 1;
       } else {
-        const xs = rawA1.values.filter((v): v is number => typeof v === "number");
-        const ys = rawA2.values.filter((v): v is number => typeof v === "number");
+        let xs = rawA1.values.filter((v): v is number => typeof v === "number");
+        let ys = rawA2.values.filter((v): v is number => typeof v === "number");
         const n1 = xs.length;
         const n2 = ys.length;
+        // RT92-06: Pre-scale both samples together when max(|x|,|y|) is extreme (>=1e150 or <=1e-150) so s1.scale and s1.mean-s2.mean NEVER overflow!
+        let globalMax = 0;
+        for (const v of xs) { const av = Math.abs(v); if (av > globalMax) globalMax = av; }
+        for (const v of ys) { const av = Math.abs(v); if (av > globalMax) globalMax = av; }
+        if (globalMax >= 1e150 || (globalMax > 0 && globalMax <= 1e-150)) {
+          xs = xs.map((v) => v / globalMax);
+          ys = ys.map((v) => v / globalMax);
+        }
         if (tType === 2) {
           if (n1 < 1 || n2 < 1 || n1 + n2 < 3) return { status: "ERROR", errorCode: "#DIV/0!" };
           const s1 = scaledMeanAndSd(xs);
           const s2 = scaledMeanAndSd(ys);
           df = n1 + n2 - 2;
-          const maxSc = Math.max(s1.scale, s2.scale);
-          if (maxSc === 0) return { status: "ERROR", errorCode: "#DIV/0!" };
-          const r1 = s1.scale / maxSc;
-          const r2 = s2.scale / maxSc;
+          const maxLogSc = Math.max(s1.logScale, s2.logScale);
+          if (!Number.isFinite(maxLogSc)) return { status: "ERROR", errorCode: "#DIV/0!" };
+          const r1 = Number.isFinite(s1.logScale) ? Math.exp(s1.logScale - maxLogSc) : 0;
+          const r2 = Number.isFinite(s2.logScale) ? Math.exp(s2.logScale - maxLogSc) : 0;
           const ssPoolNorm = s1.ssNorm * r1 * r1 + s2.ssNorm * r2 * r2;
           const spNorm = Math.sqrt(ssPoolNorm / df);
           if (spNorm === 0) return { status: "ERROR", errorCode: "#DIV/0!" };
-          const diffScaled = (s1.mean - s2.mean) / maxSc;
+          const maxSc = Math.exp(maxLogSc);
+          const diffScaled = s1.mean / maxSc - s2.mean / maxSc;
           tAbs = Math.abs(diffScaled) / (spNorm * Math.sqrt(1 / n1 + 1 / n2));
         } else {
-          // RT19-06: Scale-invariant Welch's two-sample unequal variance t-test (handles 1e160 & 1e-165 & 1e100 vs 1e-100!)
+          // RT19-06 + RT92-06: Scale-invariant Welch's two-sample unequal variance t-test via logScale!
           if (n1 < 2 || n2 < 2) return { status: "ERROR", errorCode: "#DIV/0!" };
           const s1 = scaledMeanAndSd(xs);
           const s2 = scaledMeanAndSd(ys);
-          const maxSc = Math.max(s1.scale, s2.scale);
-          if (maxSc === 0) return { status: "ERROR", errorCode: "#DIV/0!" };
-          const r1 = s1.scale / maxSc;
-          const r2 = s2.scale / maxSc;
+          const maxLogSc = Math.max(s1.logScale, s2.logScale);
+          if (!Number.isFinite(maxLogSc)) return { status: "ERROR", errorCode: "#DIV/0!" };
+          const r1 = Number.isFinite(s1.logScale) ? Math.exp(s1.logScale - maxLogSc) : 0;
+          const r2 = Number.isFinite(s2.logScale) ? Math.exp(s2.logScale - maxLogSc) : 0;
           const v1Scaled = (s1.varNorm * r1 * r1) / n1;
           const v2Scaled = (s2.varNorm * r2 * r2) / n2;
           const vSum = v1Scaled + v2Scaled;
@@ -10220,10 +10286,14 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
           const p2 = v2Scaled / vSum;
           const denomDf = (p1 * p1) / (n1 - 1) + (p2 * p2) / (n2 - 1);
           if (denomDf === 0) return { status: "ERROR", errorCode: "#DIV/0!" };
-          const diffScaled = (s1.mean - s2.mean) / maxSc;
+          const maxSc = Math.exp(maxLogSc);
+          const diffScaled = s1.mean / maxSc - s2.mean / maxSc;
           tAbs = Math.abs(diffScaled) / Math.sqrt(vSum);
           df = 1 / denomDf;
         }
+      }
+      if (Number.isNaN(tAbs)) {
+        return { status: "ERROR", errorCode: "#NUM!" };
       }
       if (!Number.isFinite(tAbs)) {
         return { status: "OK", value: 0 };
@@ -20411,31 +20481,45 @@ function betaInc(a: number, b: number, x: number): number {
 }
 
 function studentTPdf(x: number, df: number): number {
+  if (!Number.isFinite(x)) return 0;
   if (df >= 1e7) {
-    // Exact normal + 1/df asymptotic correction (zero cancellation for huge df!)
+    // RT92-04: Guard |x| > 40 before x^4 so 0 * Infinity never produces NaN!
+    if (Math.abs(x) > 40) return 0;
     const x2 = x * x;
     const normPdf = Math.exp(-0.5 * x2) / Math.sqrt(2 * Math.PI);
     return normPdf * (1 + (x2 * x2 - 2 * x2 - 1) / (4 * df));
   }
+  const absX = Math.abs(x);
+  const logTerm = absX > 1e100 ? 2 * Math.log(absX) - Math.log(df) : Math.log1p((x * x) / df);
   const logP =
     gammaLnLanczos((df + 1) / 2) -
     gammaLnLanczos(df / 2) -
     0.5 * Math.log(df * Math.PI) -
-    ((df + 1) / 2) * Math.log1p((x * x) / df);
+    ((df + 1) / 2) * logTerm;
   return logP < -745 ? 0 : Math.exp(logP);
 }
 
 /**
- * RT16-03: Cancellation-free right-tail Student's t probability `P(T_df >= x)` for `x >= 0`!
- * Uses `u = x^2 / (df + x^2)` + `0.5 * (1 - I_u(0.5, df/2))` when `x^2 < df`, and exact normal + 1/df expansion for `df >= 1e7`!
+ * RT16-03 + RT92-05: Cancellation-free right-tail Student's t probability `P(T_df >= x)` for `x >= 0`!
+ * Uses `u = x^2 / (df + x^2)` + `0.5 * (1 - I_u(0.5, df/2))` when `x^2 < df`, log-space asymptotic when `x > 1e150`, and exact normal + 1/df expansion for `df >= 1e7`!
  */
 function studentTRt(xAbs: number, df: number): number {
   if (xAbs === 0) return 0.5;
   if (df >= 1e7) {
-    // Exact normal + 1/df correction: P(T_df >= x) ≈ Phi(-x) + x*(x^2+1)*phi(x)/(4*df)
+    if (xAbs > 40) return normalCdf(-xAbs);
     const x2 = xAbs * xAbs;
     const phi = Math.exp(-0.5 * x2) / Math.sqrt(2 * Math.PI);
     return Math.min(0.5, Math.max(0, normalCdf(-xAbs) + (xAbs * (x2 + 1) * phi) / (4 * df)));
+  }
+  if (xAbs > 1e150) {
+    const logTail =
+      gammaLnLanczos((df + 1) / 2) -
+      gammaLnLanczos(df / 2) -
+      0.5 * Math.log(Math.PI) -
+      Math.log(df) +
+      0.5 * (df - 1) * Math.log(df) -
+      df * Math.log(xAbs);
+    return logTail < -745 ? 0 : Math.min(0.5, Math.max(0, Math.exp(logTail)));
   }
   const x2 = xAbs * xAbs;
   if (x2 < df) {
@@ -20451,7 +20535,7 @@ function studentTRt(xAbs: number, df: number): number {
   return Math.min(0.5, Math.max(0, 0.5 * betaInc(df / 2, 0.5, z)));
 }
 
-/** Safeguarded Newton-Bisection solver for `P(T_df >= t) = q` (`0 < q < 0.5`), exact to `< 1e-13` (RT16-03)! */
+/** Safeguarded Newton-Bisection solver for `P(T_df >= t) = q` (`0 < q < 0.5`), exact across ALL tails down to q = 1e-300 (RT16-03 + RT92-05)! */
 function studentTInvRt(q: number, df: number): number {
   if (q === 0.5) return 0;
   if (df === 1) return 1 / Math.tan(Math.PI * q); // exact Cauchy inverse!
@@ -20465,24 +20549,49 @@ function studentTInvRt(q: number, df: number): number {
   const cfGuess = z + (z * (z2 + 1)) / (4 * df) + (z * (5 * z2 * z2 + 16 * z2 + 3)) / (96 * df * df);
   if (df >= 1e7) return cfGuess;
 
-  // Small deviation from 0.5: linear inversion via pdf(0) avoids 0.5 - q rounding loss!
+  // RT92-05: Analytic log-space tail asymptotic t_asym = (C_df / (df * q))^(1/df) for extreme tails (q < 1e-12)
   const delta = 0.5 - q;
   let guess = delta < 1e-6 ? delta / studentTPdf(0, df) : cfGuess;
+  if (q < 1e-12) {
+    const logAsym =
+      (gammaLnLanczos((df + 1) / 2) -
+        gammaLnLanczos(df / 2) -
+        0.5 * Math.log(Math.PI) -
+        Math.log(df) +
+        0.5 * (df - 1) * Math.log(df) -
+        Math.log(q)) /
+      df;
+    if (logAsym > 709) return Infinity;
+    const tAsym = Math.exp(logAsym);
+    if (tAsym > 1e12) {
+      // Exact 2-term asymptotic series for extreme tail (e.g. q=1e-300, df=5 -> t ≈ 1.335e60, exact to 15 digits!)
+      const corr = 1 - (df * (df + 1)) / (2 * (df + 2) * tAsym * tAsym);
+      const tInit = tAsym * corr;
+      // Refine via 1-step log-tail secant if studentTRt(tInit, df) > 0
+      const pInit = studentTRt(tInit, df);
+      if (pInit > 0 && Math.abs(pInit - q) <= 1e-12 * q) return tInit;
+      guess = tInit;
+    } else if (tAsym > guess) {
+      guess = tAsym;
+    }
+  }
   if (!Number.isFinite(guess) || guess <= 0) guess = Math.max(1e-15, delta / studentTPdf(0, df));
 
   let lo = 0;
   let hi = Math.max(guess * 2, 1e-12);
-  while (studentTRt(hi, df) > q && hi < 1e15) hi *= 2;
+  while (studentTRt(hi, df) > q && hi < 1e305) hi *= 2;
   let t = guess > lo && guess < hi ? guess : 0.5 * (lo + hi);
 
-  for (let iter = 0; iter < 80; iter++) {
+  const tolF = 1e-14 * Math.max(Math.min(delta, q), 1e-300);
+  for (let iter = 0; iter < 120; iter++) {
     const f = studentTRt(t, df) - q;
-    if (Math.abs(f) <= 1e-15 * Math.max(delta, q, 1e-300)) break;
+    if (Math.abs(f) <= tolF) break;
     if (f > 0) lo = t;
     else hi = t;
     const pdf = studentTPdf(t, df);
-    const newton = pdf > 1e-300 ? t + f / pdf : NaN;
-    const next = newton > lo && newton < hi ? newton : 0.5 * (lo + hi);
+    const newton = pdf > 0 && Number.isFinite(f / pdf) ? t + f / pdf : NaN;
+    const bisect = lo > 0 && hi / lo > 100 ? Math.sqrt(lo * hi) : 0.5 * (lo + hi);
+    const next = newton > lo && newton < hi ? newton : bisect;
     if (Math.abs(next - t) <= 1e-13 * Math.max(Math.abs(t), 1e-300)) {
       t = next;
       break;

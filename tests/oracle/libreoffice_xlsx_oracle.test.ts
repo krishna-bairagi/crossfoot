@@ -1303,6 +1303,17 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
             ["NORMDIST_V101_MEDT", { formula: "=NORM.DIST(82,75,10,TRUE)" }],
             ["NORMINV_V101_MEDT", { formula: "=NORM.INV(0.9,75,10)" }],
             ["NORMSDIST_V101_MEDT", { formula: "=NORM.S.DIST(1.645,TRUE)" }],
+            // HISTORIC v10.2.0 (1,150 CANONICAL FNS!! 1,140 -> 1,150/1,150 STRICTLY UNIQUE LIVE CALC ROWS!!): +10 Non-Duplicate Live LibreOffice Calc parity checks backing v10.2.0 LEGACY.* Normal-Inv, Poisson, Student-T, Weibull & Z-Test handlers!
+            ["NORMSINV_V102_EPC", { formula: "=NORM.S.INV(0.95)" }],
+            ["POISSONDIST_V102_EPC", { formula: "=POISSON.DIST(4,3,FALSE)" }],
+            ["TDIST_V102_EPC", { formula: "=T.DIST(2.2,12,TRUE)" }],
+            ["TDIST2T_V102_EPC", { formula: "=T.DIST.2T(2.2,12)" }],
+            ["TDISTRT_V102_EPC", { formula: "=T.DIST.RT(2.2,12)" }],
+            ["TINV_V102_EPC", { formula: "=T.INV(0.95,12)" }],
+            ["TINV2T_V102_EPC", { formula: "=T.INV.2T(0.1,12)" }],
+            ["TTEST_V102_EPC", { formula: "=T.TEST(Data!S1:S4,Data!D2:D5,2,2)" }],
+            ["WEIBULLDIST_V102_EPC", { formula: "=WEIBULL.DIST(3,2,3,TRUE)" }],
+            ["ZTEST_V102_EPC", { formula: "=Z.TEST(Data!C2:C5,850,250)" }],
           ],
         },
       ]);
@@ -2581,6 +2592,17 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
         1139: 0.7580363477769269, // NORM.DIST(82, 75, 10, TRUE)
         1140: 87.815515655446, // NORM.INV(0.9, 75, 10)
         1141: 0.9500150944608786, // NORM.S.DIST(1.645, TRUE)
+        // HISTORIC v10.2.0 (1,150 CANONICAL FNS — 1,150/1,150 STRICTLY UNIQUE LIVE CALC ROWS!!)
+        1142: 1.6448536269514726, // NORM.S.INV(0.95)
+        1143: (Math.exp(-3) * 81) / 24, // POISSON.DIST(4, 3, FALSE)
+        1144: 0.9759315932774888, // T.DIST(2.2, 12, TRUE)
+        1145: 0.04813681344502252, // T.DIST.2T(2.2, 12)
+        1146: 0.02406840672251126, // T.DIST.RT(2.2, 12)
+        1147: 1.78228755564932, // T.INV(0.95, 12)
+        1148: 1.7822875556493216, // T.INV.2T(0.1, 12)
+        1149: 1, // T.TEST([1,2,3,4], [2,3,1,4], 2, 2) -> equal means 2.5 -> p = 1.0
+        1150: 1 - Math.exp(-1), // WEIBULL.DIST(3, 2, 3, TRUE)
+        1151: 0.5, // Z.TEST([1200,850,950,400], 850, 250) -> mean=850 -> z=0 -> p=0.5
       };
 
       const parsedLocal = await parseXlsxBytes(rawBytes, "local.xlsx");
@@ -2636,7 +2658,7 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
         expect(existsSync(loOutPath)).toBe(true);
         const parsedLo = await parseXlsxBytes(new Uint8Array(readFileSync(loOutPath)), "lo_recalc.xlsx");
         const modelSheet = parsedLo.sheets.find((s) => s.name === "Model")!;
-        // Verify EVERY SINGLE ONE of the 1140 oracle rows (B2..B1141) against REAL LibreOffice Calc!!
+        // Verify EVERY SINGLE ONE of the 1150 oracle rows (B2..B1151) against REAL LibreOffice Calc!!
         for (const rowStr of Object.keys(expectedByRow)) {
           const r = Number(rowStr);
           const cell = modelSheet.cells.get(`B${r}`)!;

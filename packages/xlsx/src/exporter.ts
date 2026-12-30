@@ -70,6 +70,8 @@ import {
   formatExchCount,
   formatMedtechMoney,
   formatMedtechCount,
+  formatEpcMoney,
+  formatEpcTons,
   type BinderAuditReport,
   type CovenantComplianceReport,
   type CrossfootReport,
@@ -144,6 +146,7 @@ import {
   type InfoSvcAuditReport,
   type ExchAuditReport,
   type MedtechAuditReport,
+  type EpcAuditReport,
   type SaasCohortAuditReport,
   type EngagementMetadata,
   type ForensicAuditReport,
@@ -12024,5 +12027,173 @@ export function exportMedtechDevicesAuditXlsx(report: MedtechAuditReport, meta?:
   return buildCleanXlsxBytes([
     { name: "_Crossfoot_MedTech_Audit", rows: auditRows },
     { name: "_Crossfoot_MedTech_Sched", rows: schedRows },
+  ]);
+}
+
+/**
+ * v10.2.0: Export Institutional Engineering, EPC Infrastructure & Materials Aggregates Audit Workbook
+ * (`_Crossfoot_EPC_Audit` with live `=COUNTIF` formulas + 46-col `_Crossfoot_EPC_Sched`).
+ */
+export function exportEpcConstructionAggregatesAuditXlsx(report: EpcAuditReport, meta?: EngagementMetadata): Uint8Array {
+  const safeText = (v: unknown): string => {
+    const s = String(v ?? "")
+      .replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f\u200B-\u200F\u202A-\u202E\u2060-\u2064\uFEFF\uFFFE\uFFFF]/g, "")
+      .slice(0, 32000);
+    return /^(?:[=+\-@\t\r\n]|\s+[=+\-@])/.test(s) ? `'${s}` : s;
+  };
+  const numCell = (v: number | undefined, ccy: string): SimpleCellInput | string =>
+    v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: ccy === "JPY" || ccy === "KRW" ? 8 : 5 } : "—";
+  const pctCell = (v: number | undefined): SimpleCellInput | string =>
+    v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: 4 } : "—";
+  const intCell = (v: number | undefined): SimpleCellInput | string =>
+    v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: Number.isInteger(v) ? 8 : 5 } : "—";
+  const decCell = (v: number | undefined): SimpleCellInput | string =>
+    v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: 5 } : "—";
+
+  const fmtVal = (v: number | string, unit: EpcAuditReport["checks"][number]["unit"], ccy: string): string => {
+    if (typeof v === "string") return safeText(v);
+    if (!Number.isFinite(v)) return "—";
+    if (unit === "PERCENT") return safeText(`${(v * 100).toFixed(2)}%`);
+    if (unit === "TONS") return safeText(formatEpcTons(v));
+    if (unit === "YEARS") return safeText(`${v.toFixed(2)} yrs`);
+    if (unit === "MONTHS") return safeText(`${v.toFixed(1)} mos`);
+    if (unit === "MULTIPLE") return safeText(`${v.toFixed(2)}x`);
+    return safeText(formatEpcMoney(v, ccy));
+  };
+
+  const metaRows: SimpleSheetInput["rows"] = [
+    ["Crossfoot Institutional Engineering, EPC Infrastructure & Materials Aggregates Audit Workpaper"],
+    ["Client / Target", safeText(meta?.clientName ?? "—")],
+    ["Engagement Period", safeText(meta?.engagementPeriod ?? report.schedule[report.schedule.length - 1]?.period ?? "—")],
+    ["Prepared By", safeText(meta?.preparedBy ?? "—")],
+    ["Reviewer", safeText(meta?.reviewer ?? "—")],
+    ["Source Workbook", safeText(report.sourceName)],
+    ["Engine Version", `Crossfoot v${CROSSFOOT_VERSION}`],
+    ["Overall Status", safeText(report.overallStatus)],
+    ["Total Checks", report.checks.length > 0 ? { formula: `=COUNTA(A15:A${14 + report.checks.length})`, cachedValue: report.checks.length, styleIdx: 8 } : 0],
+    ["PASS Checks", report.checks.length > 0 ? { formula: `=COUNTIF(G15:G${14 + report.checks.length},"PASS")`, cachedValue: report.passCount, styleIdx: 8 } : 0],
+    ["WARNING Watches", report.checks.length > 0 ? { formula: `=COUNTIF(G15:G${14 + report.checks.length},"WARNING")`, cachedValue: report.warningCount, styleIdx: 8 } : 0],
+    ["FAIL Breaks", report.checks.length > 0 ? { formula: `=COUNTIF(G15:G${14 + report.checks.length},"FAIL")`, cachedValue: report.failCount, styleIdx: 8 } : 0],
+    [],
+    ["ID", "Sheet", "Period", "Check", "Expected", "Actual", "Status", "Cells", "Detail"],
+  ];
+
+  const auditRows: SimpleSheetInput["rows"] = [
+    ...metaRows,
+    ...report.checks.map((c) => [
+      safeText(c.id),
+      safeText(c.sheet),
+      safeText(c.period),
+      safeText(c.label),
+      fmtVal(c.expected, c.unit, c.currency),
+      fmtVal(c.actual, c.unit, c.currency),
+      safeText(c.status),
+      safeText(c.refs.map((r) => `${r.sheet}!${r.address}`).join(", ") || "—"),
+      safeText(c.detail),
+    ]),
+  ];
+
+  const schedRows: SimpleSheetInput["rows"] = [
+    [
+      "Sheet",
+      "Period",
+      "Currency",
+      "Months",
+      "Beg Backlog",
+      "New Awards",
+      "Backlog Adj/FX",
+      "End Backlog",
+      "Book-to-Bill",
+      "Backlog Cov (Yrs)",
+      "Aggregates Tons",
+      "Aggregates ASP",
+      "Materials Rev",
+      "Asphalt/ReadyMix Rev",
+      "Cash Gross Profit",
+      "Cash GP / Ton",
+      "Fixed-Price Rev",
+      "Cost-Plus Rev",
+      "Other Rev",
+      "Total Revenue",
+      "Fixed-Price Mix %",
+      "Cost of Sales",
+      "Gross Profit",
+      "Gross Margin %",
+      "SG&A Expense",
+      "SG&A % Rev",
+      "DD&A Expense",
+      "SBC Expense",
+      "Other OpEx",
+      "Operating Income (EBIT)",
+      "EBIT Margin %",
+      "Adjusted EBITDA",
+      "Adj. EBITDA Margin %",
+      "Adj. Net Income",
+      "OCF",
+      "CapEx",
+      "FCF",
+      "FCF Margin %",
+      "FCF Conversion %",
+      "Unbilled CIE",
+      "Overbilled BIE",
+      "Net CIE - BIE",
+      "Total Debt",
+      "Cash & Equiv",
+      "Net Debt",
+      "Net Leverage (x)",
+    ],
+    ...report.schedule.map((s) => [
+      safeText(s.sheet),
+      safeText(s.period),
+      safeText(s.currency),
+      s.monthsInPeriod > 0 ? intCell(s.monthsInPeriod) : "—",
+      numCell(s.begBacklog, s.currency),
+      numCell(s.newAwards, s.currency),
+      numCell(s.backlogAdjustments, s.currency),
+      numCell(s.endBacklog, s.currency),
+      decCell(s.bookToBillX),
+      decCell(s.backlogCoverageYears),
+      intCell(s.aggregatesShipmentsTons),
+      numCell(s.aggregatesAspPerTon, s.currency),
+      numCell(s.aggregatesMaterialsRev, s.currency),
+      numCell(s.asphaltReadyMixRev, s.currency),
+      numCell(s.cashGrossProfit, s.currency),
+      numCell(s.cashGpPerTon, s.currency),
+      numCell(s.fixedPriceRev, s.currency),
+      numCell(s.costPlusRev, s.currency),
+      numCell(s.otherRev, s.currency),
+      numCell(s.totalRevenue, s.currency),
+      pctCell(s.fixedPriceMixPct),
+      numCell(s.costOfSales, s.currency),
+      numCell(s.grossProfit, s.currency),
+      pctCell(s.grossMarginPct),
+      numCell(s.sgaExpense, s.currency),
+      pctCell(s.sgaPctRev),
+      numCell(s.daExpense, s.currency),
+      numCell(s.sbcExpense, s.currency),
+      numCell(s.otherOpex, s.currency),
+      numCell(s.ebit, s.currency),
+      pctCell(s.ebitMarginPct),
+      numCell(s.adjEbitda, s.currency),
+      pctCell(s.adjEbitdaMarginPct),
+      numCell(s.adjNetIncome, s.currency),
+      numCell(s.ocf, s.currency),
+      numCell(s.capex, s.currency),
+      numCell(s.fcf, s.currency),
+      pctCell(s.fcfMarginPct),
+      pctCell(s.fcfConversionPct),
+      numCell(s.unbilledCie, s.currency),
+      numCell(s.overbilledBie, s.currency),
+      numCell(s.netCieBie, s.currency),
+      numCell(s.totalDebt, s.currency),
+      numCell(s.cashEquiv, s.currency),
+      numCell(s.netDebt, s.currency),
+      decCell(s.netLeverageX),
+    ]),
+  ];
+
+  return buildCleanXlsxBytes([
+    { name: "_Crossfoot_EPC_Audit", rows: auditRows },
+    { name: "_Crossfoot_EPC_Sched", rows: schedRows },
   ]);
 }

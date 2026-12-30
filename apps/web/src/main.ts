@@ -125,6 +125,7 @@ import {
   buildInfoServicesRatingsAuditMemoMarkdown,
   buildExchangesMarketInfraAuditMemoMarkdown,
   buildMedtechDevicesAuditMemoMarkdown,
+  buildEpcConstructionAggregatesAuditMemoMarkdown,
   formatBdcMoney,
   formatBdcPerShare,
   formatCleanEnergyMoney,
@@ -152,6 +153,8 @@ import {
   formatExchCount,
   formatMedtechMoney,
   formatMedtechCount,
+  formatEpcMoney,
+  formatEpcTons,
   formatChemUnitMoney,
   buildSaasAuditMemoMarkdown,
   buildSignOffLedgerCsv,
@@ -252,6 +255,7 @@ import {
   runInfoServicesRatingsAudit,
   runExchangesMarketInfraAudit,
   runMedtechDevicesAudit,
+  runEpcConstructionAggregatesAudit,
   runSaasCohortAudit,
   runThreeStatementModelAudit,
   runValuationAudit,
@@ -343,6 +347,7 @@ import {
   type InfoSvcAuditReport,
   type ExchAuditReport,
   type MedtechAuditReport,
+  type EpcAuditReport,
   type ReviewerSignOff,
   type RoundingMode,
   type SaasCohortAuditReport,
@@ -436,6 +441,7 @@ import {
   exportInfoServicesRatingsAuditXlsx,
   exportExchangesMarketInfraAuditXlsx,
   exportMedtechDevicesAuditXlsx,
+  exportEpcConstructionAggregatesAuditXlsx,
   exportSaasCohortAuditXlsx,
   exportSensitivityXlsx,
   exportSurgicalAuditedXlsx,
@@ -618,6 +624,7 @@ interface StudioState {
   infoServicesReport: InfoSvcAuditReport | null;
   exchangesReport: ExchAuditReport | null;
   medtechReport: MedtechAuditReport | null;
+  epcReport: EpcAuditReport | null;
   dealRoomReport: DealRoomDiligenceReport | null;
   activeExcelRiskKind: string | null;
   excelRiskCursor: number;
@@ -743,6 +750,7 @@ const state: StudioState = {
   infoServicesReport: null,
   exchangesReport: null,
   medtechReport: null,
+  epcReport: null,
   dealRoomReport: null,
   activeExcelRiskKind: null,
   excelRiskCursor: 0,
@@ -2256,6 +2264,12 @@ function recomputeReportAndRender(): void {
     recomputeAndRenderMedtechPanel();
   } else {
     state.medtechReport = null;
+  }
+  const epcPanel = document.getElementById("epc-panel");
+  if (epcPanel && !epcPanel.classList.contains("hidden")) {
+    recomputeAndRenderEpcPanel();
+  } else {
+    state.epcReport = null;
   }
   const drPanel = document.getElementById("dealroom-panel");
   if (drPanel && !drPanel.classList.contains("hidden")) {
@@ -5063,6 +5077,7 @@ function wireEvents(): void {
   wireInfoServicesPanelEvents();
   wireExchangesPanelEvents();
   wireMedtechPanelEvents();
+  wireEpcPanelEvents();
   wireDealRoomPanelEvents();
   wireManualSnipDrag();
 }
@@ -5150,6 +5165,7 @@ function resetSensitivityAndRiskUi(): void {
   state.infoServicesReport = null;
   state.exchangesReport = null;
   state.medtechReport = null;
+  state.epcReport = null;
   state.dealRoomReport = null;
   lastSensWorkbookFileName = "";
   const sensPanel = document.getElementById("sensitivity-panel");
@@ -6137,6 +6153,26 @@ function resetSensitivityAndRiskUi(): void {
   if (medtGrid) clearChildren(medtGrid);
   const medtTbody = document.getElementById("medtech-checks-tbody");
   if (medtTbody) clearChildren(medtTbody);
+  document.getElementById("epc-panel")?.classList.add("hidden");
+  document.getElementById("open-epc-btn")?.setAttribute("aria-expanded", "false");
+  const epcSummary = document.getElementById("epc-summary");
+  if (epcSummary) epcSummary.textContent = "";
+  const epcExpBtn = document.getElementById("epc-export-xlsx-btn") as HTMLButtonElement | null;
+  if (epcExpBtn) epcExpBtn.disabled = true;
+  const epcCopyBtn = document.getElementById("epc-copy-md-btn") as HTMLButtonElement | null;
+  epcCopyGen++;
+  if (epcCopyTimer) {
+    clearTimeout(epcCopyTimer);
+    epcCopyTimer = null;
+  }
+  if (epcCopyBtn) {
+    epcCopyBtn.disabled = true;
+    epcCopyBtn.textContent = "Copy EPC Memo";
+  }
+  const epcGrid = document.getElementById("epc-summary-grid");
+  if (epcGrid) clearChildren(epcGrid);
+  const epcTbody = document.getElementById("epc-checks-tbody");
+  if (epcTbody) clearChildren(epcTbody);
   const autoGrid = document.getElementById("auto-summary-grid");
   if (autoGrid) clearChildren(autoGrid);
   const autoTbody = document.getElementById("auto-checks-tbody");
@@ -7982,27 +8018,32 @@ function recomputeAndRenderDealRoomPanel(): void {
               ? "sev-pill sev-pill-GREEN"
               : "sev-pill";
       const card = el("div", cardCls);
-      if (p.id === "INFO_SERVICES_RATINGS" || p.id === "EXCHANGES_MARKET_INFRA" || p.id === "MEDTECH_DEVICES_DIAG") {
+      if (p.id === "INFO_SERVICES_RATINGS" || p.id === "EXCHANGES_MARKET_INFRA" || p.id === "MEDTECH_DEVICES_DIAG" || p.id === "EPC_CONSTRUCTION_AGGREGATES") {
         card.setAttribute("role", "button");
         card.setAttribute("tabindex", "0");
         const openPillarPanel = () => {
           const panelId =
-            p.id === "MEDTECH_DEVICES_DIAG"
-              ? "medtech-panel"
-              : p.id === "EXCHANGES_MARKET_INFRA"
-                ? "exchanges-panel"
-                : "infoservices-panel";
+            p.id === "EPC_CONSTRUCTION_AGGREGATES"
+              ? "epc-panel"
+              : p.id === "MEDTECH_DEVICES_DIAG"
+                ? "medtech-panel"
+                : p.id === "EXCHANGES_MARKET_INFRA"
+                  ? "exchanges-panel"
+                  : "infoservices-panel";
           const btnId =
-            p.id === "MEDTECH_DEVICES_DIAG"
-              ? "open-medtech-btn"
-              : p.id === "EXCHANGES_MARKET_INFRA"
-                ? "open-exchanges-btn"
-                : "open-infoservices-btn";
+            p.id === "EPC_CONSTRUCTION_AGGREGATES"
+              ? "open-epc-btn"
+              : p.id === "MEDTECH_DEVICES_DIAG"
+                ? "open-medtech-btn"
+                : p.id === "EXCHANGES_MARKET_INFRA"
+                  ? "open-exchanges-btn"
+                  : "open-infoservices-btn";
           const panel = document.getElementById(panelId);
           if (panel) {
             panel.classList.remove("hidden");
             document.getElementById(btnId)?.setAttribute("aria-expanded", "true");
-            if (p.id === "MEDTECH_DEVICES_DIAG") recomputeAndRenderMedtechPanel();
+            if (p.id === "EPC_CONSTRUCTION_AGGREGATES") recomputeAndRenderEpcPanel();
+            else if (p.id === "MEDTECH_DEVICES_DIAG") recomputeAndRenderMedtechPanel();
             else if (p.id === "EXCHANGES_MARKET_INFRA") recomputeAndRenderExchangesPanel();
             else recomputeAndRenderInfoServicesPanel();
             panel.scrollIntoView({ behavior: "smooth", block: "start" });
@@ -26026,6 +26067,218 @@ function wireMedtechPanelEvents(): void {
     } catch {
       if (gen === medtCopyGen) {
         showErrorBanner("Clipboard write blocked by browser — download MedTech .xlsx instead.");
+      }
+    }
+  });
+}
+
+let epcCopyTimer: ReturnType<typeof setTimeout> | null = null;
+let epcCopyGen = 0;
+
+function recomputeAndRenderEpcPanel(): void {
+  const summaryEl = document.getElementById("epc-summary");
+  const gridEl = document.getElementById("epc-summary-grid");
+  const tbody = document.getElementById("epc-checks-tbody");
+  const exportBtn = document.getElementById("epc-export-xlsx-btn") as HTMLButtonElement | null;
+  const copyBtn = document.getElementById("epc-copy-md-btn") as HTMLButtonElement | null;
+  if (!gridEl || !tbody) return;
+  clearChildren(gridEl);
+  clearChildren(tbody);
+  if (!state.xlsxModel) {
+    state.epcReport = null;
+    if (summaryEl) summaryEl.textContent = "Upload an Excel/CSV Engineering, EPC or Aggregates model to run audit.";
+    if (exportBtn) exportBtn.disabled = true;
+    if (copyBtn) copyBtn.disabled = true;
+    return;
+  }
+  const report = runEpcConstructionAggregatesAudit({
+    pdfModel: state.pdfModel ?? undefined,
+    xlsxModel: state.xlsxModel,
+  });
+  state.epcReport = report;
+  const hasChecks = report.overallStatus !== "INCOMPLETE";
+  if (exportBtn) exportBtn.disabled = !hasChecks;
+  if (copyBtn) copyBtn.disabled = !hasChecks;
+
+  const m = report.metrics;
+  const mCcy = m.latestCurrency || "USD";
+  if (summaryEl) {
+    summaryEl.textContent = hasChecks
+      ? `${report.overallStatus} · ${report.passCount} Pass · ${report.warningCount} Watch · ${report.failCount} Fail (${m.periodCount} periods)`
+      : "No Engineering, EPC Infrastructure or Materials Aggregates schedule detected.";
+  }
+
+  const fmtVal = (v: number | string, unit: EpcAuditReport["checks"][number]["unit"], ccy: string): string => {
+    if (typeof v === "string") return v;
+    if (!Number.isFinite(v)) return "—";
+    if (unit === "PERCENT") return `${(v * 100).toFixed(2)}%`;
+    if (unit === "TONS") return formatEpcTons(v);
+    if (unit === "YEARS") return `${v.toFixed(2)} yrs`;
+    if (unit === "MONTHS") return `${v.toFixed(1)} mos`;
+    if (unit === "MULTIPLE") return `${v.toFixed(2)}x`;
+    return formatEpcMoney(v, ccy);
+  };
+
+  const cardStatus = (list: EpcAuditReport["checks"]): "PASS" | "WARNING" | "FAIL" =>
+    list.some((c) => c.status === "FAIL") ? "FAIL" : list.some((c) => c.status === "WARNING") ? "WARNING" : "PASS";
+
+  const addCard = (title: string, status: "PASS" | "WARNING" | "FAIL", lines: string[]) => {
+    const card = el("div", "covenant-card");
+    const head = el("div", "covenant-card-head");
+    head.appendChild(el("strong", "", title));
+    head.appendChild(
+      el(
+        "span",
+        `sev-badge ${status === "FAIL" ? "sev-red" : status === "WARNING" ? "sev-amber" : "sev-green"}`,
+        status === "FAIL" ? "FAIL" : status === "WARNING" ? "WATCH" : "PASS",
+      ),
+    );
+    card.appendChild(head);
+    for (const ln of lines) card.appendChild(el("div", "covenant-meta mono-sm", ln));
+    gridEl.appendChild(card);
+  };
+
+  // RT92-15: Match Cash Gross Profit before Gross, include NEW_AWARDS/ASPHALT/REV_DOMAIN and space-separated additive currency mismatch labels
+  const isBlRevCcy = (c: EpcAuditReport["checks"][number]) =>
+    c.accountKey === "EPC_CURRENCY_MISMATCH" &&
+    /Backlog|Book-to-Bill|Aggregates|Revenue Mix|Fixed[- ]Price|Cost[- ]Plus|Asphalt|Other Rev|Cash Gross Profit/i.test(c.label);
+  const isMarginCcy = (c: EpcAuditReport["checks"][number]) =>
+    c.accountKey === "EPC_CURRENCY_MISMATCH" &&
+    !isBlRevCcy(c) &&
+    /Gross|Cost of Sales|SG&A|SGA EXPENSE|DA EXPENSE|OTHER OPEX|Operating|EBITDA/i.test(c.label);
+
+  const isBlRevCheck = (c: EpcAuditReport["checks"][number]) =>
+    isBlRevCcy(c) ||
+    /BACKLOG|NEW_AWARDS|BOOK_TO_BILL|BTB_|MATERIALS_REV|ASPHALT|TONS|ASP|CASH_GP|FIXED_PRICE|COST_PLUS|OTHER_REV|TOTAL_REVENUE|REV_MIX|REV_DOMAIN/.test(c.accountKey);
+  const isMarginCheck = (c: EpcAuditReport["checks"][number]) =>
+    !isBlRevCheck(c) &&
+    (isMarginCcy(c) || /COST_OF_SALES|COGS_SIGN|GROSS|GM_|SGA_|DA_|SBC_|OPEX|EBIT|EBITDA|ADJ_NET_INCOME/.test(c.accountKey));
+
+  const blRevChecks = report.checks.filter(isBlRevCheck);
+  const marginChecks = report.checks.filter(isMarginCheck);
+  const cfWcChecks = report.checks.filter((c) => !isBlRevCheck(c) && !isMarginCheck(c));
+
+  if (blRevChecks.length > 0 || m.latestEndBacklog !== undefined || m.latestAggregatesTons !== undefined || m.latestTotalRevenue !== undefined) {
+    const line1 =
+      m.latestEndBacklog !== undefined
+        ? `Backlog / BtB: ${formatEpcMoney(m.latestEndBacklog, m.latestEndBacklogCurrency ?? mCcy)} / ${m.latestBookToBillX !== undefined ? `${m.latestBookToBillX.toFixed(2)}x` : "—"}`
+        : `Shipments / ASP: ${m.latestAggregatesTons !== undefined ? formatEpcTons(m.latestAggregatesTons) : "—"} / ${m.latestAggregatesAsp !== undefined ? `${formatEpcMoney(m.latestAggregatesAsp, m.latestAggregatesAspCurrency ?? mCcy)}/t` : "—"}`;
+    const line2 =
+      m.latestCashGpPerTon !== undefined
+        ? `Rev / Cash GP/Ton: ${m.latestTotalRevenue !== undefined ? formatEpcMoney(m.latestTotalRevenue, m.latestTotalRevenueCurrency ?? mCcy) : "—"} / ${formatEpcMoney(m.latestCashGpPerTon, m.latestCashGpPerTonCurrency ?? mCcy)}/t`
+        : `Revenue / Fixed-Price: ${m.latestTotalRevenue !== undefined ? formatEpcMoney(m.latestTotalRevenue, m.latestTotalRevenueCurrency ?? mCcy) : "—"} / ${m.latestFixedPriceMixPct !== undefined ? `${(m.latestFixedPriceMixPct * 100).toFixed(1)}%` : "—"}`;
+    addCard("Backlog, Book-to-Bill & Aggregates", cardStatus(blRevChecks), [line1, line2]);
+  }
+  if (marginChecks.length > 0 || m.latestGrossMarginPct !== undefined || m.latestAdjEbitdaMarginPct !== undefined) {
+    addCard("Gross Margin, EBIT & Adj. EBITDA", cardStatus(marginChecks), [
+      `Gross / EBIT Mgn: ${m.latestGrossMarginPct !== undefined ? `${(m.latestGrossMarginPct * 100).toFixed(1)}%` : "—"} / ${m.latestEbitMarginPct !== undefined ? `${(m.latestEbitMarginPct * 100).toFixed(1)}%` : "—"}`,
+      `Adj. EBITDA / Mgn: ${m.latestAdjEbitda !== undefined ? formatEpcMoney(m.latestAdjEbitda, m.latestAdjEbitdaCurrency ?? mCcy) : "—"} / ${m.latestAdjEbitdaMarginPct !== undefined ? `${(m.latestAdjEbitdaMarginPct * 100).toFixed(1)}%` : "—"}`,
+    ]);
+  }
+  if (cfWcChecks.length > 0 || m.latestFcf !== undefined || m.latestNetCieBie !== undefined || m.latestNetLeverageX !== undefined) {
+    addCard("ASC 606 CIE/BIE, FCF & Net Leverage", cardStatus(cfWcChecks), [
+      `FCF / Net CIE-BIE: ${m.latestFcf !== undefined ? formatEpcMoney(m.latestFcf, m.latestFcfCurrency ?? mCcy) : "—"} / ${m.latestNetCieBie !== undefined ? formatEpcMoney(m.latestNetCieBie, m.latestNetCieBieCurrency ?? mCcy) : "—"}`,
+      `Net Debt / Lev: ${m.latestNetDebt !== undefined ? formatEpcMoney(m.latestNetDebt, m.latestNetDebtCurrency ?? mCcy) : "—"} (${m.latestNetLeverageX !== undefined ? `${m.latestNetLeverageX.toFixed(2)}x` : "—"})`,
+    ]);
+  }
+
+  for (const c of report.checks) {
+    const tr = document.createElement("tr");
+    tr.appendChild(el("td", "mono-sm", c.id));
+    const chkTd = document.createElement("td");
+    chkTd.appendChild(el("div", "", c.label));
+    chkTd.appendChild(el("div", "covenant-meta", c.detail));
+    tr.appendChild(chkTd);
+    tr.appendChild(el("td", "mono-sm", fmtVal(c.expected, c.unit, c.currency)));
+    tr.appendChild(el("td", "mono-sm", fmtVal(c.actual, c.unit, c.currency)));
+    const cellsTd = document.createElement("td");
+    if (c.refs.length === 0) {
+      cellsTd.textContent = "—";
+    } else {
+      for (const r of c.refs) {
+        const btn = el("button", "cell-jump-btn mono-sm", `${r.sheet}!${r.address}`);
+        btn.type = "button";
+        btn.addEventListener("click", () => jumpToWorkbookCell(r.sheet, r.address));
+        cellsTd.appendChild(btn);
+      }
+    }
+    tr.appendChild(cellsTd);
+    const stTd = document.createElement("td");
+    stTd.appendChild(
+      el(
+        "span",
+        `sev-badge ${c.status === "FAIL" ? "sev-red" : c.status === "WARNING" ? "sev-amber" : "sev-green"}`,
+        c.status === "FAIL" ? "FAIL" : c.status === "WARNING" ? "WATCH" : "PASS",
+      ),
+    );
+    tr.appendChild(stTd);
+    tbody.appendChild(tr);
+  }
+}
+
+function wireEpcPanelEvents(): void {
+  const openBtn = document.getElementById("open-epc-btn");
+  const closeBtn = document.getElementById("close-epc-btn");
+  const panel = document.getElementById("epc-panel");
+  const exportXlsxBtn = document.getElementById("epc-export-xlsx-btn");
+  const copyMdBtn = document.getElementById("epc-copy-md-btn");
+  const closeEpcPanel = () => {
+    panel?.classList.add("hidden");
+    openBtn?.setAttribute("aria-expanded", "false");
+    epcCopyGen++;
+    if (epcCopyTimer) {
+      clearTimeout(epcCopyTimer);
+      epcCopyTimer = null;
+    }
+    if (copyMdBtn) copyMdBtn.textContent = "Copy EPC Memo";
+  };
+  openBtn?.addEventListener("click", () => {
+    if (!panel) return;
+    if (!panel.classList.contains("hidden")) {
+      closeEpcPanel();
+      return;
+    }
+    panel.classList.remove("hidden");
+    openBtn.setAttribute("aria-expanded", "true");
+    recomputeAndRenderEpcPanel();
+    panel.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  });
+  closeBtn?.addEventListener("click", closeEpcPanel);
+  exportXlsxBtn?.addEventListener("click", () => {
+    if (!state.epcReport) recomputeAndRenderEpcPanel();
+    if (!state.epcReport || state.epcReport.overallStatus === "INCOMPLETE") return;
+    try {
+      const bytes = exportEpcConstructionAggregatesAuditXlsx(state.epcReport, state.engagement);
+      const base = state.epcReport.sourceName.replace(/[^A-Za-z0-9._-]+/g, "_").slice(0, 48);
+      triggerDownload(
+        bytes,
+        `Crossfoot_EPC_${base}.xlsx`,
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      );
+    } catch (err) {
+      showErrorBanner(`EPC .xlsx export failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  });
+  copyMdBtn?.addEventListener("click", async () => {
+    if (!state.epcReport) recomputeAndRenderEpcPanel();
+    if (!state.epcReport || state.epcReport.overallStatus === "INCOMPLETE") return;
+    const gen = ++epcCopyGen;
+    const md = buildEpcConstructionAggregatesAuditMemoMarkdown(state.epcReport, state.engagement)
+      .replace(/\r\n?/g, "\n")
+      .replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, "?");
+    try {
+      await navigator.clipboard.writeText(md);
+      if (gen !== epcCopyGen || panel?.classList.contains("hidden")) return;
+      copyMdBtn.textContent = "Copied Memo ✓";
+      if (epcCopyTimer) clearTimeout(epcCopyTimer);
+      epcCopyTimer = setTimeout(() => {
+        if (gen !== epcCopyGen) return;
+        copyMdBtn.textContent = "Copy EPC Memo";
+        epcCopyTimer = null;
+      }, 2000);
+    } catch {
+      if (gen === epcCopyGen) {
+        showErrorBanner("Clipboard write blocked by browser — download EPC .xlsx instead.");
       }
     }
   });

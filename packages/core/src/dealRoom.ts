@@ -104,6 +104,7 @@ import { runAutoDealershipAudit, type AutoDlrAuditReport } from "./autoDealershi
 import { runInfoServicesRatingsAudit, type InfoSvcAuditReport } from "./infoServicesRatingsAudit.ts";
 import { runExchangesMarketInfraAudit, type ExchAuditReport } from "./exchangesMarketInfraAudit.ts";
 import { runMedtechDevicesAudit, type MedtechAuditReport } from "./medtechDevicesAudit.ts";
+import { runEpcConstructionAggregatesAudit, type EpcAuditReport } from "./epcConstructionAggregatesAudit.ts";
 
 export type DiligencePillarId =
   | "EXCEL_AST"
@@ -178,6 +179,7 @@ export type DiligencePillarId =
   | "INFO_SERVICES_RATINGS"
   | "EXCHANGES_MARKET_INFRA"
   | "MEDTECH_DEVICES_DIAG"
+  | "EPC_CONSTRUCTION_AGGREGATES"
   | "FX_TRANSLATION"
   | "SAAS_COHORT"
   | "CAP_TABLE"
@@ -303,6 +305,7 @@ export interface DealRoomDiligenceReport {
   infoServicesRatingsAudit?: InfoSvcAuditReport;
   exchangesMarketInfraAudit?: ExchAuditReport;
   medtechDevicesAudit?: MedtechAuditReport;
+  epcConstructionAudit?: EpcAuditReport;
   fx?: FxTranslationAuditReport;
   saas?: SaasCohortAuditReport;
   capTable?: CapTableAuditReport;
@@ -2123,7 +2126,7 @@ export function runExecutiveDiligenceSuite(
       name: "ASC 820 / IFRS 13 Fair Value",
       status: fairValueAudit.overallStatus,
       score: fvScore,
-      weight: 2,
+      weight: 1,
       passCount: fairValueAudit.passCount,
       warningCount: fairValueAudit.warningCount,
       failCount: fairValueAudit.failCount,
@@ -2151,7 +2154,7 @@ export function runExecutiveDiligenceSuite(
       name: "ASC 820 / IFRS 13 Fair Value",
       status: "NOT_APPLICABLE",
       score: null,
-      weight: 2,
+      weight: 1,
       passCount: 0,
       warningCount: 0,
       failCount: 0,
@@ -8678,7 +8681,229 @@ export function runExecutiveDiligenceSuite(
     });
   }
 
-  // ── Pillar 73: Multi-Currency ASC 830 FX & Constant-Currency Audit (Weight 1 — 21×2% + 58×1% = 100%) ──
+  // ── Pillar 73: Institutional Engineering, EPC Infrastructure, Specialty Construction & Materials Aggregates Audit (Weight 1 — 20×2% + 60×1% = 100% EXACT!) ──
+  const epcConstructionAudit = runEpcConstructionAggregatesAudit(input, { materiality: safeMateriality });
+  if (epcConstructionAudit.overallStatus !== "INCOMPLETE") {
+    for (const w of epcConstructionAudit.warnings) addWarning(w);
+    const epcFails = epcConstructionAudit.checks.filter((c) => c.status === "FAIL");
+    const epcSchedByKey = new Map(epcConstructionAudit.schedule.map((s) => [`${s.sheet}||${s.period}`, s]));
+    const isCascadingEpcDerived = (c: (typeof epcFails)[number]): boolean => {
+      const samePeriodFails = epcFails.filter((f) => f.sheet === c.sheet && f.period === c.period && f.id !== c.id);
+      const sched = epcSchedByKey.get(`${c.sheet}||${c.period}`);
+      const blRfFail = samePeriodFails.find((f) => f.accountKey === "EPC_BACKLOG_ROLLFORWARD");
+      const btbFail = samePeriodFails.find((f) => f.accountKey === "EPC_BOOK_TO_BILL_PROOF");
+      const matRevFail = samePeriodFails.find((f) => f.accountKey === "EPC_MATERIALS_REV_PROOF");
+      const revFail = samePeriodFails.find((f) => f.accountKey === "EPC_REV_MIX_PROOF");
+      const gpFail = samePeriodFails.find((f) => f.accountKey === "EPC_GROSS_PROFIT_PROOF");
+      const sgaPctFail = samePeriodFails.find((f) => f.accountKey === "EPC_SGA_INTENSITY_PROOF");
+      const ebitFail = samePeriodFails.find((f) => f.accountKey === "EPC_EBIT_BRIDGE_PROOF");
+      const ebitdaFail = samePeriodFails.find((f) => f.accountKey === "EPC_EBITDA_BRIDGE_PROOF");
+      const fcfFail = samePeriodFails.find((f) => f.accountKey === "EPC_FCF_BRIDGE_PROOF");
+      const fcfMgnFail = samePeriodFails.find((f) => f.accountKey === "EPC_FCF_MARGIN_PROOF");
+      const ndFail = samePeriodFails.find((f) => f.accountKey === "EPC_NET_DEBT_PROOF");
+      const annCandidates = (sc: NonNullable<typeof sched>) =>
+        sc.monthsInPeriod > 0 && sc.monthsInPeriod < 12 ? [12 / sc.monthsInPeriod] : [1, 52 / 53];
+
+      if (c.accountKey === "EPC_BACKLOG_CARRYFORWARD" && typeof c.actual === "number" && typeof c.expected === "number") {
+        const expNum = c.expected;
+        const priorRf = epcFails.find((f) => f.sheet === c.sheet && f.accountKey === "EPC_BACKLOG_ROLLFORWARD" && typeof f.expected === "number" && typeof f.actual === "number" && Math.abs(f.actual - expNum) <= Math.max(100, 0.005 * Math.abs(expNum)));
+        if (priorRf && typeof priorRf.expected === "number" && Math.abs(c.actual - priorRf.expected) <= Math.max(sched?.moneyTol ?? 100, 0.005 * Math.abs(c.actual))) return true;
+        if (blRfFail && typeof blRfFail.expected === "number" && typeof blRfFail.actual === "number") {
+          const adjCurExp = blRfFail.expected - c.actual + expNum;
+          if (Math.abs(blRfFail.actual - adjCurExp) <= Math.max(sched?.moneyTol ?? 100, 0.005 * Math.abs(blRfFail.actual))) return true;
+        }
+      }
+      if (c.accountKey === "EPC_BOOK_TO_BILL_PROOF" && blRfFail && typeof blRfFail.expected === "number" && typeof blRfFail.actual === "number" && sched && sched.newAwards !== undefined && sched.totalRevenue && sched.totalRevenue > 0 && typeof c.actual === "number") {
+        const impAwards = sched.newAwards + (blRfFail.actual - blRfFail.expected);
+        if (Math.abs(c.actual - impAwards / sched.totalRevenue) <= Math.max(0.02, 0.015 * Math.abs(c.actual))) return true;
+      }
+      if (c.accountKey === "EPC_BACKLOG_COVERAGE_PROOF" && blRfFail && typeof blRfFail.expected === "number" && sched?.totalRevenue && sched.totalRevenue > 0 && typeof c.actual === "number") {
+        const isMonths = c.unit === "MONTHS";
+        for (const af of annCandidates(sched)) {
+          const expCov = (blRfFail.expected / (sched.totalRevenue * af)) * (isMonths ? 12 : 1);
+          if (Math.abs(c.actual - expCov) <= (isMonths ? 0.35 : 0.04)) return true;
+        }
+      }
+      if (c.accountKey === "EPC_CASH_GP_PER_TON_PROOF" && sched?.aggregatesShipmentsTons && sched.aggregatesShipmentsTons > 0 && typeof c.actual === "number") {
+        if (matRevFail && typeof matRevFail.actual === "number" && sched.aggregatesAspPerTon && sched.aggregatesAspPerTon > 0) {
+          const impTons = matRevFail.actual / sched.aggregatesAspPerTon;
+          const cashGpVal = sched.cashGrossProfit ?? (sched.grossProfit !== undefined && sched.daExpense !== undefined ? sched.grossProfit + Math.abs(sched.daExpense) : undefined);
+          if (impTons > 0 && cashGpVal !== undefined && Math.abs(c.actual - cashGpVal / impTons) <= Math.max(0.15, 0.015 * Math.abs(c.actual))) return true;
+        }
+        // RT92-13: Dedupe EPC_CASH_GP_PER_TON_PROOF when DA_EXPENSE typo also breaks EBIT / Adj. EBITDA bridge!
+        if (sched.cashGrossProfit === undefined && sched.grossProfit !== undefined) {
+          const daCands: number[] = [];
+          if (ebitdaFail && typeof ebitdaFail.actual === "number" && sched.ebit !== undefined) {
+            const sbc = sched.sbcExpense !== undefined ? Math.abs(sched.sbcExpense) : 0;
+            daCands.push(ebitdaFail.actual - sched.ebit, ebitdaFail.actual - sched.ebit - sbc);
+          }
+          if (ebitFail && typeof ebitFail.actual === "number" && sched.sgaExpense !== undefined) {
+            daCands.push(sched.grossProfit - Math.abs(sched.sgaExpense) - (sched.otherOpex ?? 0) - ebitFail.actual);
+          }
+          for (const impDa of daCands) {
+            if (impDa > 0) {
+              const impCashGpTon = (sched.grossProfit + impDa) / sched.aggregatesShipmentsTons;
+              if (Math.abs(c.actual - impCashGpTon) <= Math.max(0.15, 0.015 * Math.abs(c.actual))) return true;
+            }
+          }
+        }
+      }
+      if (c.accountKey === "EPC_REV_MIX_PROOF" && matRevFail && typeof matRevFail.expected === "number" && typeof matRevFail.actual === "number" && sched && typeof c.expected === "number" && typeof c.actual === "number") {
+        const adjExp = c.expected - matRevFail.actual + matRevFail.expected;
+        if (Math.abs(c.actual - adjExp) <= Math.max(sched.moneyTol, 0.01 * Math.abs(c.actual))) return true;
+      }
+      if (revFail && typeof revFail.expected === "number" && typeof revFail.actual === "number" && revFail.expected > 0 && sched && typeof c.actual === "number") {
+        const trueRev = revFail.expected;
+        if (c.accountKey === "EPC_BACKLOG_ROLLFORWARD" && typeof c.expected === "number") {
+          const adjEnd = c.expected + revFail.actual - trueRev;
+          if (Math.abs(c.actual - adjEnd) <= Math.max(sched.moneyTol, 0.005 * Math.abs(c.actual))) return true;
+        } else if (c.accountKey === "EPC_BOOK_TO_BILL_PROOF" && sched.newAwards !== undefined) {
+          if (Math.abs(c.actual - sched.newAwards / trueRev) <= 0.02) return true;
+        } else if (c.accountKey === "EPC_BACKLOG_COVERAGE_PROOF" && sched.endBacklog !== undefined) {
+          const isMonths = c.unit === "MONTHS";
+          if (annCandidates(sched).some((af) => Math.abs((c.actual as number) - (sched.endBacklog! / (trueRev * af)) * (isMonths ? 12 : 1)) <= (isMonths ? 0.35 : 0.04))) return true;
+        } else if (c.accountKey === "EPC_FIXED_PRICE_MIX_PROOF") {
+          if (sched.fixedPriceRev !== undefined && Math.abs(c.actual - sched.fixedPriceRev / trueRev) <= 0.005) return true;
+          if (revFail.actual > 0) {
+            const impFp = revFail.actual - (sched.costPlusRev ?? 0) - (sched.aggregatesMaterialsRev ?? 0) - (sched.asphaltReadyMixRev ?? 0) - (sched.otherRev ?? 0);
+            if (Math.abs(c.actual - impFp / revFail.actual) <= 0.005) return true;
+          }
+        } else if (c.accountKey === "EPC_GROSS_PROFIT_PROOF" && sched.costOfSales !== undefined) {
+          const impGp = trueRev - Math.abs(sched.costOfSales);
+          if (Math.abs(c.actual - impGp) <= Math.max(sched.moneyTol, 0.005 * Math.abs(impGp))) return true;
+        } else if (c.accountKey === "EPC_GROSS_MARGIN_PROOF" && sched.grossProfit !== undefined) {
+          if (Math.abs(c.actual - sched.grossProfit / trueRev) <= 0.005) return true;
+        } else if (c.accountKey === "EPC_SGA_INTENSITY_PROOF" && sched.sgaExpense !== undefined) {
+          if (Math.abs(c.actual - Math.abs(sched.sgaExpense) / trueRev) <= 0.005) return true;
+        } else if (c.accountKey === "EPC_EBIT_MARGIN_PROOF" && sched.ebit !== undefined) {
+          if (Math.abs(c.actual - sched.ebit / trueRev) <= 0.005) return true;
+        } else if (c.accountKey === "EPC_EBITDA_MARGIN_PROOF" && sched.adjEbitda !== undefined) {
+          if (Math.abs(c.actual - sched.adjEbitda / trueRev) <= 0.005) return true;
+        } else if (c.accountKey === "EPC_FCF_MARGIN_PROOF" && sched.fcf !== undefined) {
+          if (Math.abs(c.actual - sched.fcf / trueRev) <= 0.005) return true;
+        }
+      }
+      if (c.accountKey === "EPC_EBIT_BRIDGE_PROOF" && sgaPctFail && typeof sgaPctFail.actual === "number" && sched && sched.totalRevenue && sched.totalRevenue > 0 && typeof c.actual === "number") {
+        const gpBase = sched.grossProfit ?? (sched.costOfSales !== undefined ? sched.totalRevenue - Math.abs(sched.costOfSales) : undefined);
+        if (gpBase !== undefined) {
+          const impSga = sgaPctFail.actual * sched.totalRevenue;
+          const othD = sched.otherOpex ?? 0;
+          const daD = sched.daExpense !== undefined ? Math.abs(sched.daExpense) : 0;
+          const e1 = gpBase - impSga - othD;
+          const e2 = e1 - daD;
+          if (
+            Math.abs(c.actual - e1) <= Math.max(sched.moneyTol, 0.01 * Math.abs(c.actual)) ||
+            Math.abs(c.actual - e2) <= Math.max(sched.moneyTol, 0.01 * Math.abs(c.actual))
+          ) return true;
+        }
+      }
+      if (gpFail && typeof gpFail.expected === "number" && sched && typeof c.actual === "number") {
+        if (c.accountKey === "EPC_GROSS_MARGIN_PROOF" && sched.totalRevenue && sched.totalRevenue > 0 && Math.abs(c.actual - gpFail.expected / sched.totalRevenue) <= 0.005) return true;
+        if (c.accountKey === "EPC_EBIT_BRIDGE_PROOF") {
+          const sgaD = sched.sgaExpense !== undefined ? Math.abs(sched.sgaExpense) : 0;
+          const othD = sched.otherOpex ?? 0;
+          const daD = sched.daExpense !== undefined ? Math.abs(sched.daExpense) : 0;
+          const e1 = gpFail.expected - sgaD - othD;
+          const e2 = e1 - daD;
+          if (
+            Math.abs(c.actual - e1) <= Math.max(sched.moneyTol, 0.01 * Math.abs(c.actual)) ||
+            Math.abs(c.actual - e2) <= Math.max(sched.moneyTol, 0.01 * Math.abs(c.actual))
+          ) return true;
+        }
+        if (c.accountKey === "EPC_CASH_GP_PER_TON_PROOF" && sched.aggregatesShipmentsTons && sched.aggregatesShipmentsTons > 0 && sched.daExpense !== undefined) {
+          const impCashGpTon = (gpFail.expected + Math.abs(sched.daExpense)) / sched.aggregatesShipmentsTons;
+          if (Math.abs(c.actual - impCashGpTon) <= Math.max(0.15, 0.015 * Math.abs(c.actual))) return true;
+        }
+      }
+      if (ebitFail && typeof ebitFail.expected === "number" && sched && typeof c.actual === "number") {
+        const ebitCands = [ebitFail.expected];
+        if (sched.daExpense !== undefined) {
+          const daAbs = Math.abs(sched.daExpense);
+          ebitCands.push(ebitFail.expected - daAbs, ebitFail.expected + daAbs);
+        }
+        if (c.accountKey === "EPC_EBIT_MARGIN_PROOF" && sched.totalRevenue && sched.totalRevenue > 0) {
+          if (ebitCands.some((ec) => Math.abs((c.actual as number) - ec / sched.totalRevenue!) <= 0.005)) return true;
+        }
+        if (c.accountKey === "EPC_EBITDA_BRIDGE_PROOF" && sched.daExpense !== undefined) {
+          const da = Math.abs(sched.daExpense);
+          const sbc = sched.sbcExpense !== undefined ? Math.abs(sched.sbcExpense) : 0;
+          if (
+            ebitCands.some(
+              (ec) =>
+                Math.abs((c.actual as number) - (ec + da)) <= Math.max(sched.moneyTol, 0.005 * Math.abs(c.actual as number)) ||
+                (sbc > 0 && Math.abs((c.actual as number) - (ec + da + sbc)) <= Math.max(sched.moneyTol, 0.005 * Math.abs(c.actual as number))),
+            )
+          ) return true;
+        }
+      }
+      if (ebitdaFail && typeof ebitdaFail.expected === "number" && ebitdaFail.expected > 0 && sched && typeof c.actual === "number") {
+        if (c.accountKey === "EPC_EBITDA_MARGIN_PROOF" && sched.totalRevenue && sched.totalRevenue > 0 && Math.abs(c.actual - ebitdaFail.expected / sched.totalRevenue) <= 0.005) return true;
+        if (c.accountKey === "EPC_FCF_CONVERSION_PROOF" && sched.fcf !== undefined && Math.abs(c.actual - sched.fcf / ebitdaFail.expected) <= 0.005) return true;
+        if (c.accountKey === "EPC_NET_LEVERAGE_PROOF" && sched.netDebt !== undefined && annCandidates(sched).some((af) => Math.abs((c.actual as number) - sched.netDebt! / ((ebitdaFail.expected as number) * af)) <= 0.08)) return true;
+      }
+      if (fcfFail && typeof fcfFail.expected === "number" && sched && typeof c.actual === "number") {
+        if (c.accountKey === "EPC_FCF_MARGIN_PROOF" && sched.totalRevenue && sched.totalRevenue > 0 && Math.abs(c.actual - fcfFail.expected / sched.totalRevenue) <= 0.005) return true;
+        if (c.accountKey === "EPC_FCF_CONVERSION_PROOF") {
+          if (sched.adjEbitda && sched.adjEbitda > 0 && Math.abs(c.actual - fcfFail.expected / sched.adjEbitda) <= 0.005) return true;
+          if (sched.adjNetIncome && sched.adjNetIncome > 0 && Math.abs(c.actual - fcfFail.expected / sched.adjNetIncome) <= 0.005) return true;
+        }
+      }
+      // RT92-13: Cross-dedupe EPC_FCF_CONVERSION_PROOF against EPC_FCF_MARGIN_PROOF when standalone FCF row is omitted (OCF/CapEx typo)
+      if (c.accountKey === "EPC_FCF_CONVERSION_PROOF" && !fcfFail && fcfMgnFail && typeof fcfMgnFail.actual === "number" && sched?.totalRevenue && sched.totalRevenue > 0 && typeof c.actual === "number") {
+        const impFcf = fcfMgnFail.actual * sched.totalRevenue;
+        if (sched.adjEbitda && sched.adjEbitda > 0 && Math.abs(c.actual - impFcf / sched.adjEbitda) <= 0.005) return true;
+        if (sched.adjNetIncome && sched.adjNetIncome > 0 && Math.abs(c.actual - impFcf / sched.adjNetIncome) <= 0.005) return true;
+      }
+      if (ndFail && typeof ndFail.expected === "number" && sched?.adjEbitda && sched.adjEbitda > 0 && typeof c.actual === "number") {
+        if (c.accountKey === "EPC_NET_LEVERAGE_PROOF" && annCandidates(sched).some((af) => Math.abs((c.actual as number) - (ndFail.expected as number) / (sched.adjEbitda! * af)) <= 0.08)) return true;
+      }
+      if (btbFail && c.accountKey === "EPC_BACKLOG_ROLLFORWARD" && typeof btbFail.actual === "number" && sched?.totalRevenue && sched.totalRevenue > 0 && sched.newAwards !== undefined && typeof c.expected === "number" && typeof c.actual === "number") {
+        const impAwards = btbFail.actual * sched.totalRevenue;
+        const adjEnd = c.expected - sched.newAwards + impAwards;
+        if (Math.abs(c.actual - adjEnd) <= Math.max(sched.moneyTol, 0.005 * Math.abs(c.actual))) return true;
+      }
+      return false;
+    };
+    const epcIndepFails = epcFails.filter((c) => !isCascadingEpcDerived(c)).length;
+    const epcScore = Math.max(0, Math.round(100 - epcIndepFails * 25 - epcConstructionAudit.warningCount * 8));
+    const epcTags: string[] = [];
+    if (epcConstructionAudit.metrics.latestBookToBillX !== undefined) epcTags.push(`BtB ${epcConstructionAudit.metrics.latestBookToBillX.toFixed(2)}x`);
+    if (epcConstructionAudit.metrics.latestGrossMarginPct !== undefined) epcTags.push(`GM ${(epcConstructionAudit.metrics.latestGrossMarginPct * 100).toFixed(1)}%`);
+    if (epcConstructionAudit.metrics.latestAdjEbitdaMarginPct !== undefined) epcTags.push(`EBITDA ${(epcConstructionAudit.metrics.latestAdjEbitdaMarginPct * 100).toFixed(1)}%`);
+    pillars.push({
+      id: "EPC_CONSTRUCTION_AGGREGATES",
+      name: "Engineering, EPC & Aggregates",
+      status: epcConstructionAudit.overallStatus,
+      score: epcScore,
+      weight: 1,
+      passCount: epcConstructionAudit.passCount,
+      warningCount: epcConstructionAudit.warningCount,
+      failCount: epcConstructionAudit.failCount,
+      headline: `Engineering, EPC & Materials Aggregates (${epcConstructionAudit.metrics.periodCount} periods${epcTags.length > 0 ? ` · ${epcTags.join(" · ")}` : ""}): ${epcConstructionAudit.passCount} Pass · ${epcConstructionAudit.warningCount} Warn · ${epcConstructionAudit.failCount} Fail`,
+    });
+    for (const c of epcConstructionAudit.checks) {
+      if (c.status === "FAIL") {
+        const isDerived = isCascadingEpcDerived(c);
+        pushFlag("EPC_CONSTRUCTION_AGGREGATES", "Engineering, EPC & Aggregates", isDerived ? "HIGH" : "CRITICAL", "RED", c.label, c.detail, c.refs);
+      } else if (c.status === "WARNING") {
+        pushFlag("EPC_CONSTRUCTION_AGGREGATES", "Engineering, EPC & Aggregates", "MEDIUM", "AMBER", c.label, c.detail, c.refs);
+      }
+    }
+  } else {
+    pillars.push({
+      id: "EPC_CONSTRUCTION_AGGREGATES",
+      name: "Engineering, EPC & Aggregates",
+      status: "NOT_APPLICABLE",
+      score: null,
+      weight: 1,
+      passCount: 0,
+      warningCount: 0,
+      failCount: 0,
+      headline: "No Engineering, EPC Infrastructure, Specialty Construction or Materials Aggregates (Backlog Rollforward, Book-to-Bill, Aggregates Tons × $/Ton ASP, Cash GP/Ton, Fixed-Price Mix or ASC 606 CIE/BIE) schedule detected.",
+    });
+  }
+
+  // ── Pillar 74: Multi-Currency ASC 830 FX & Constant-Currency Audit (Weight 1 — 20×2% + 60×1% = 100%) ──
   const fxMat =
     safeMateriality !== undefined
       ? safeMateriality
@@ -9131,6 +9356,7 @@ export function runExecutiveDiligenceSuite(
     infoServicesRatingsAudit,
     exchangesMarketInfraAudit,
     medtechDevicesAudit,
+    epcConstructionAudit,
     fx,
     saas,
     capTable,
@@ -9171,7 +9397,7 @@ export function buildDealRoomMemoMarkdown(
   lines.push(``);
 
   lines.push(
-    `## 79-Pillar Diligence Scorecard`,
+    `## 80-Pillar Diligence Scorecard`,
     ``,
     `| Pillar | Status | Score | Weight | Pass | Warn | Fail | Summary |`,
     `| --- | :---: | ---: | ---: | ---: | ---: | ---: | --- |`,

@@ -321,7 +321,8 @@
         <button id="open-infoservices-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="infoservices-panel" title="Audit B2B Information Services, Credit Rating Agencies, Credit Bureaus &amp; Financial Index Providers (ASV/ACV Run-Rate Rollforward, Client Rollforward, Recurring vs Transactional Mix, Ratings Debt Issuance Volume × Yield bps, Index-Linked AUM × Fee bps, Retention, ARPC, Gross Margin, EBIT, Adj. EBITDA, FCF Conversion &amp; Net Leverage)">Info Services &amp; Ratings</button>
         <button id="open-exchanges-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="exchanges-panel" title="Audit Institutional Financial Exchanges, Derivatives Clearinghouses (CCPs) &amp; Market Infrastructure (ADV × Trading Days, Total Contracts × RPC, Notional Capture bps, Net Revenue Less Transaction-Based Expenses, Non-Transaction Mix, Listed Cos Rollforward, Clearing Safeguard Pool, EBIT, Adj. EBITDA, FCF Conversion &amp; Corporate Net Leverage)">Exchanges &amp; CCPs</button>
         <button id="open-medtech-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="medtech-panel" title="Audit MedTech, Robotic Surgery, Medical Devices &amp; Clinical Diagnostics (Installed Base Rollforward, Systems × ASP, Procedures/System Utilization, Procedures × Rev/Procedure, Capital vs Consumables &amp; Service Mix, Gross Margin, R&amp;D Intensity, SG&amp;A, EBIT, Adj. EBITDA, Consignment Inventory Turns/DIO, FCF &amp; Net Leverage)">MedTech &amp; Devices</button>
-        <button id="open-dealroom-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="dealroom-panel" title="Run Unified 79-Pillar Institutional IC Deal-Room Diligence Suite &amp; Composite Score">IC Deal-Room Suite</button>
+        <button id="open-epc-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="epc-panel" title="Audit Engineering, EPC Infrastructure, Specialty Construction &amp; Materials Aggregates (Backlog Rollforward/Carryforward, Book-to-Bill, Backlog Coverage, Aggregates Tons × $/Ton ASP, Cash GP/Ton, Fixed-Price vs Cost-Plus Mix, Gross Margin, SG&amp;A %, EBIT, Adj. EBITDA, ASC 606 CIE/BIE Working Capital, FCF &amp; Net Leverage)">EPC &amp; Aggregates</button>
+        <button id="open-dealroom-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="dealroom-panel" title="Run Unified 80-Pillar Institutional IC Deal-Room Diligence Suite &amp; Composite Score">IC Deal-Room Suite</button>
         <button id="open-model-diff-btn" class="mini-btn" type="button" title="Compare Excel Model v1 vs v2 cell-by-cell & formula-by-formula">Excel v1 vs v2 Diff</button>
         <button id="rollover-btn" class="mini-btn hidden" type="button">Compare Prior Q3 (Rollover)</button>
         <select id="saved-recipes-select" class="mini-select hidden" title="Apply saved local Client Mapping Recipe">
@@ -2854,11 +2855,42 @@
       </div>
     </section>
 
-    <!-- v3.0.0 / v10.1.0: Unified 79-Pillar Institutional IC Deal-Room Diligence Suite Drawer -->
+    <!-- HISTORIC v10.2.0 (1,150 CANONICAL FUNCTIONS · 80-PILLAR DEAL-ROOM!): Interactive Engineering, EPC Infrastructure & Materials Aggregates Audit Drawer -->
+    <section id="epc-panel" class="panel epc-panel hidden" role="region" aria-label="Engineering, EPC Infrastructure and Materials Aggregates Audit">
+      <div class="panel-head">
+        <div class="pane-controls">
+          <h2>Engineering, EPC Infrastructure &amp; Aggregates Audit</h2>
+          <span id="epc-summary" class="mono-sm" aria-live="polite"></span>
+        </div>
+        <div class="pane-controls">
+          <button id="epc-export-xlsx-btn" class="mini-btn" type="button">EPC .xlsx</button>
+          <button id="epc-copy-md-btn" class="mini-btn" type="button">Copy EPC Memo</button>
+          <button id="close-epc-btn" class="mini-btn" type="button">Close</button>
+        </div>
+      </div>
+      <div id="epc-summary-grid" class="covenants-grid"></div>
+      <div class="findings-table-wrap">
+        <table class="findings-table">
+          <thead>
+            <tr>
+              <th>ID</th>
+              <th>Check</th>
+              <th>Expected</th>
+              <th>Actual</th>
+              <th>Cells</th>
+              <th>Status</th>
+            </tr>
+          </thead>
+          <tbody id="epc-checks-tbody"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- v3.0.0 / v10.2.0: Unified 80-Pillar Institutional IC Deal-Room Diligence Suite Drawer -->
     <section id="dealroom-panel" class="panel dealroom-panel hidden">
       <div class="panel-head">
         <div class="pane-controls">
-          <h2>Institutional IC Deal-Room Diligence Suite (79 Pillars)</h2>
+          <h2>Institutional IC Deal-Room Diligence Suite (80 Pillars)</h2>
           <span id="dealroom-summary" class="mono-sm" aria-live="polite"></span>
         </div>
         <div class="pane-controls">
@@ -3129,7 +3161,7 @@
   </div>
 
   <footer class="footer">
-    <div><strong>Crossfoot v10.1.0</strong> &mdash; Automated mathematical tie-out (not a GAAP audit opinion or attestation). 100% client-side verification (<code>CSP connect-src 'none'</code>).</div>
+    <div><strong>Crossfoot v10.2.0</strong> &mdash; Automated mathematical tie-out (not a GAAP audit opinion or attestation). 100% client-side verification (<code>CSP connect-src 'none'</code>).</div>
   </footer>
 
   <script type="module" src="./main.js"></script>
