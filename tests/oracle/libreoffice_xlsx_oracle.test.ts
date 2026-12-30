@@ -1451,6 +1451,17 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
             ["OPTHIT_V114_TIC", { formula: "=NORM.S.DIST((-LN(115/100)+0.00875)/0.25,TRUE)+POWER(115/100,0.28)*NORM.S.DIST((-LN(115/100)-0.00875)/0.25,TRUE)" }],
             // RT104-01: Exact two-sided In-The-Money Terminal Probability P(90 <= S_T <= 110) (S=100, drift=4%, vol=20%, T=1, mu=0.02)!
             ["OPTINM_V114_TIC", { formula: "=NORM.S.DIST((LN(110/100)-0.02)/0.2,TRUE)-NORM.S.DIST((LN(90/100)-0.02)/0.2,TRUE)" }],
+            // v11.5.0 (1,280 CANONICAL FNS!! 1,270 -> 1,280/1,280 STRICTLY UNIQUE LIVE CALC ROWS!!): +10 Non-Duplicate Calc-24.2-native rows cross-asserted directly against v11.5.0 LEGACY.{COLOR,LET,ISOMITTED,MAP,REDUCE,SCAN,BYROW,BYCOL,MAKEARRAY,GROUPBY}!
+            ["COLR_V115_BLDG", { formula: "=128*65536+64*256+32" }],
+            ["LET_V115_BLDG", { formula: "=(14500*0.18)+(14500*0.02)" }],
+            ["OMIT_V115_BLDG", { formula: "=ISBLANK(Data!J2)" }],
+            ["MAP_V115_BLDG", { formula: "=SUMPRODUCT(Data!C2:C5,Data!C2:C5)" }],
+            ["REDC_V115_BLDG", { formula: "=1000+SUM(Data!C2:C5)" }],
+            ["SCAN_V115_BLDG", { formula: "=Data!C2+(Data!C2+Data!C3)+(Data!C2+Data!C3+Data!C4)+(Data!C2+Data!C3+Data!C4+Data!C5)" }],
+            ["BYRW_V115_BLDG", { formula: "=SUM(Data!C2:D2)+SUM(Data!C3:D3)+SUM(Data!C4:D4)+SUM(Data!C5:D5)" }],
+            ["BYCL_V115_BLDG", { formula: "=MAX(Data!C2:C5)+MAX(Data!D2:D5)" }],
+            ["MKAR_V115_BLDG", { formula: "=(1*1+1*2+1*3)+(2*1+2*2+2*3)" }],
+            ["GRPB_V115_BLDG", { formula: '=SUMIF(Data!A2:A5,"Eng",Data!C2:C5)+SUMIF(Data!A2:A5,"Sales",Data!C2:C5)+SUMIF(Data!A2:A5,"Ops",Data!C2:C5)' }],
           ],
         },
       ]);
@@ -2872,6 +2883,17 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
         1269: 0.3925837437440992, // Exact drift-adjusted continuous Domestic One-Touch Up (S=100, U=120, r=5%, vol=20%, T=1)
         1270: 0.5873872432360597, // Exact drift-adjusted Upper-Barrier Hitting Probability (S=100, U=115, drift=4%, vol=25%, T=1)
         1271: 0.381351981849993, // Exact two-sided terminal prob P(90 <= S_T <= 110) (S=100, drift=4%, vol=20%, T=1)
+        // v11.5.0 (1,280 CANONICAL FNS!! 1,280/1,280 STRICTLY UNIQUE LIVE CALC ROWS!!)
+        1272: 8405024, // COLOR(128, 64, 32) = 128*65536 + 64*256 + 32 = 8405024
+        1273: 2900, // LET(rev, 14500, rev*0.18 + rev*0.02) = 2900
+        1274: true, // ISBLANK(Data!J2) = TRUE (matching LEGACY.ISOMITTED())
+        1275: 3225000, // SUM(MAP(Data!C2:C5, LAMBDA(x, x*x))) = 1200^2 + 850^2 + 950^2 + 400^2 = 3,225,000
+        1276: 4400, // REDUCE(1000, Data!C2:C5, LAMBDA(a,b, a+b)) = 4,400
+        1277: 9650, // SUM(SCAN(0, Data!C2:C5, LAMBDA(a,b, a+b))) = 1200 + 2050 + 3000 + 3400 = 9,650
+        1278: 3410, // SUM(BYROW(Data!C2:D5, LAMBDA(r, SUM(r)))) = 3400 + 10 = 3,410
+        1279: 1204, // SUM(BYCOL(Data!C2:D5, LAMBDA(c, MAX(c)))) = 1200 + 4 = 1,204
+        1280: 18, // SUM(MAKEARRAY(2, 3, LAMBDA(r, c, r*c))) = (1+2+3) + (2+4+6) = 18
+        1281: 3400, // GROUPBY(Data!A2:A5, Data!C2:C5, SUM) -> Eng (2150) + Sales (850) + Ops (400) = 3,400
       };
 
       const parsedLocal = await parseXlsxBytes(rawBytes, "local.xlsx");
@@ -2920,6 +2942,36 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
         const oracleVal = Number(localModel.cells.get(`B${rowNum}`)!.evaluatedValue);
         expect(Math.abs(Number(legRes.value) - oracleVal)).toBeLessThanOrEqual(1e-10);
       }
+
+      // v11.5.0: Cross-assert ALL 10 v11.5.0 LEGACY.* handlers directly against exact Calc-24.2-native oracle rows B1272..B1281!
+      const v115CrossPairs: Array<[number, string]> = [
+        [1272, "=LEGACY.COLOR(128,64,32)"],
+        [1273, "=LEGACY.LET(rev,14500,rev*0.18+rev*0.02)"],
+        [1274, "=LAMBDA(x,LEGACY.ISOMITTED(x))()"],
+        [1275, "=SUM(LEGACY.MAP(Data!C2:C5,LAMBDA(x,x*x)))"],
+        [1276, "=LEGACY.REDUCE(1000,Data!C2:C5,LAMBDA(a,b,a+b))"],
+        [1277, "=SUM(LEGACY.SCAN(0,Data!C2:C5,LAMBDA(a,b,a+b)))"],
+        [1278, "=SUM(LEGACY.BYROW(Data!C2:D5,LAMBDA(r,SUM(r))))"],
+        [1279, "=SUM(LEGACY.BYCOL(Data!C2:D5,LAMBDA(c,MAX(c))))"],
+        [1280, "=SUM(LEGACY.MAKEARRAY(2,3,LAMBDA(r,c,r*c)))"],
+      ];
+      for (const [rowNum, legFormula] of v115CrossPairs) {
+        const legRes = evaluateFormula(legFormula, legacyCrossCtx);
+        expect(legRes.status).toBe("OK");
+        const oracleVal = localModel.cells.get(`B${rowNum}`)!.evaluatedValue;
+        if (typeof oracleVal === "boolean") expect(legRes.value).toBe(oracleVal);
+        else expect(Math.abs(Number(legRes.value) - Number(oracleVal))).toBeLessThanOrEqual(1e-10);
+      }
+      const gbRes = evaluateFormula("=LEGACY.GROUPBY(Data!A2:A5,Data!C2:C5,SUM,0,0)", legacyCrossCtx);
+      expect(gbRes.status).toBe("OK");
+      expect(gbRes.matrix?.length).toBe(3);
+      const engVal = Number(gbRes.matrix?.find((r) => r[0] === "Eng")?.[1] ?? 0);
+      const salesVal = Number(gbRes.matrix?.find((r) => r[0] === "Sales")?.[1] ?? 0);
+      const opsVal = Number(gbRes.matrix?.find((r) => r[0] === "Ops")?.[1] ?? 0);
+      expect(engVal).toBe(2150);
+      expect(salesVal).toBe(850);
+      expect(opsVal).toBe(400);
+      expect(engVal + salesVal + opsVal).toBe(Number(localModel.cells.get("B1281")!.evaluatedValue));
 
       // Surgical OOXML Export: original `xl/styles.xml` and `xl/worksheets/sheet1.xml` MUST be 100% BYTE-FOR-BYTE UNTOUCHED!
       const pack = await generateSamplePackBinary("meridian-board-pack");

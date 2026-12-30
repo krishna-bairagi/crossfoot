@@ -101,6 +101,8 @@ import {
   formatIndGasSubsectorLabel,
   formatTicMoney,
   formatTicSubsectorLabel,
+  formatBldgSysMoney,
+  formatBldgSysSubsectorLabel,
   type BinderAuditReport,
   type CovenantComplianceReport,
   type CrossfootReport,
@@ -188,6 +190,7 @@ import {
   type AeroMroAuditReport,
   type IndGasAuditReport,
   type TicAuditReport,
+  type BldgSysAuditReport,
   type SaasCohortAuditReport,
   type EngagementMetadata,
   type ForensicAuditReport,
@@ -14560,5 +14563,200 @@ export function exportTicInspectionLabsAuditXlsx(
   return buildCleanXlsxBytes([
     { name: "_Crossfoot_TIC_Audit", rows: auditRows },
     { name: "_Crossfoot_TIC_Sched", rows: schedRows },
+  ]);
+}
+
+/**
+ * Crossfoot v11.5.0:
+ * Export Institutional Elevators, Commercial HVAC, Building Automation & Fire/Life Safety Systems Audit Workpaper
+ * (`_Crossfoot_BldgSys_Audit` with live `=COUNTA`/`=COUNTIF` + 54-col `_Crossfoot_BldgSys_Sched`).
+ */
+export function exportBuildingSystemsAuditXlsx(
+  report: BldgSysAuditReport,
+  meta?: EngagementMetadata,
+): Uint8Array {
+  const safeText = (s: string): string => {
+    const clean = String(s ?? "")
+      .replace(/[\r\n]+/g, " ")
+      .replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]/g, "?");
+    return /^[\s\x00-\x20]*[=+\-@]/.test(clean) ? `'${clean}` : clean;
+  };
+  const numCell = (v: number | undefined, ccy: string): SimpleCellInput | string =>
+    v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: ccy === "JPY" ? 8 : 5 } : "—";
+  const pctCell = (v: number | undefined): SimpleCellInput | string =>
+    v !== undefined && Number.isFinite(v) ? { value: v / 100, styleIdx: 4 } : "—";
+  const intCell = (v: number | undefined): SimpleCellInput | string =>
+    v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: Number.isInteger(v) ? 8 : 5 } : "—";
+  const decCell = (v: number | undefined): SimpleCellInput | string =>
+    v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: 5 } : "—";
+
+  const fmtCheckVal = (
+    v: number | undefined,
+    unit: BldgSysAuditReport["checks"][number]["unit"],
+    ccy: string,
+  ): string => {
+    if (v === undefined || !Number.isFinite(v)) return "—";
+    if (unit === "PCT") return `${v.toFixed(2)}%`;
+    if (unit === "RATIO") return `${v.toFixed(2)}×`;
+    if (unit === "RATE") return formatBldgSysMoney(v, ccy);
+    if (unit === "COUNT") return Number.isInteger(v) ? v.toLocaleString("en-US") : v.toLocaleString("en-US", { maximumFractionDigits: 2 });
+    return formatBldgSysMoney(v, ccy);
+  };
+
+  const ccy = report.metrics.currency || "USD";
+  const latestSchedPeriod =
+    report.schedule.length > 0 ? [...report.schedule].sort((a, b) => a.seq - b.seq)[report.schedule.length - 1]?.period : undefined;
+  const metaRows: SimpleSheetInput["rows"] = [
+    ["Crossfoot Institutional Elevators, Commercial HVAC, Building Automation & Fire/Life Safety Audit Workpaper"],
+    ["Client / Target", safeText(meta?.clientName ?? "—")],
+    ["Sub-Sector", safeText(formatBldgSysSubsectorLabel(report.metrics.subsector))],
+    ["Engagement Period", safeText(meta?.engagementPeriod ?? latestSchedPeriod ?? "—")],
+    ["Prepared By", safeText(meta?.preparedBy ?? "—")],
+    ["Reviewer", safeText(meta?.reviewer ?? "—")],
+    ["Source Workbook", safeText(report.sourceName)],
+    ["Engine Version", `Crossfoot v${CROSSFOOT_VERSION}`],
+    ["Overall Status", safeText(report.overallStatus)],
+    ["Total Checks", report.checks.length > 0 ? { formula: `=COUNTA(A16:A${15 + report.checks.length})`, cachedValue: report.checks.length, styleIdx: 8 } : 0],
+    ["PASS Checks", report.checks.length > 0 ? { formula: `=COUNTIF(G16:G${15 + report.checks.length},"PASS")`, cachedValue: report.passCount, styleIdx: 8 } : 0],
+    ["WARNING Watches", report.checks.length > 0 ? { formula: `=COUNTIF(G16:G${15 + report.checks.length},"WARNING")`, cachedValue: report.warningCount, styleIdx: 8 } : 0],
+    ["FAIL Breaks", report.checks.length > 0 ? { formula: `=COUNTIF(G16:G${15 + report.checks.length},"FAIL")`, cachedValue: report.failCount, styleIdx: 8 } : 0],
+    [],
+    ["ID", "Sheet", "Period", "Check", "Expected", "Actual", "Status", "Cells", "Detail"],
+  ];
+
+  const auditRows: SimpleSheetInput["rows"] = [
+    ...metaRows,
+    ...report.checks.map((c) => [
+      safeText(c.id),
+      safeText(c.sheetName),
+      safeText(c.period),
+      safeText(c.title),
+      safeText(fmtCheckVal(c.expectedValue, c.unit, c.currency || ccy)),
+      safeText(fmtCheckVal(c.actualValue, c.unit, c.currency || ccy)),
+      safeText(c.status),
+      safeText(c.refs.map((r) => `${r.sheet}!${r.address}`).join(", ") || "—"),
+      safeText(c.detail),
+    ]),
+    ...(report.warnings.length > 0 ? [[], ["Warnings"], ...report.warnings.map((w) => [safeText(w)])] : []),
+  ];
+
+  const schedRows: SimpleSheetInput["rows"] = [
+    [
+      "Sheet",
+      "Period",
+      "Currency",
+      "Sub-Sector",
+      "Ann Factor",
+      "YTD / Partial",
+      "Service Revenue",
+      "Modernization Revenue",
+      "New Equipment Revenue",
+      "Total Revenue",
+      "Service Mix %",
+      "Organic Growth %",
+      "M&A Growth %",
+      "FX Impact %",
+      "Reported Growth %",
+      "Beg Maint Units",
+      "Units Added",
+      "Units Lost",
+      "End Maint Units",
+      "Rev per Unit",
+      "Portfolio Retention %",
+      "New Orders",
+      "Book-to-Bill",
+      "Beg Backlog",
+      "Backlog Rev Rec",
+      "Backlog FX / Adj",
+      "End Backlog",
+      "COGS",
+      "Gross Profit",
+      "Gross Margin %",
+      "R&D Expense",
+      "R&D Intensity %",
+      "SG&A Expense",
+      "Operating Income",
+      "Operating Margin %",
+      "Service Op Profit",
+      "Service Margin %",
+      "D&A",
+      "EBITDA Adjustments",
+      "Adj. EBITDA",
+      "Adj. EBITDA Margin %",
+      "CFO",
+      "CapEx",
+      "Free Cash Flow",
+      "Adj. Net Income",
+      "FCF Conversion %",
+      "NOPAT",
+      "Invested Capital",
+      "ROIC %",
+      "Total Debt",
+      "Cash & Equivalents",
+      "Net Debt",
+      "Net Debt / EBITDA",
+      "Period Seq",
+    ],
+    ...report.schedule.map((s) => [
+      safeText(s.sheetName),
+      safeText(s.period),
+      safeText(s.currency),
+      safeText(s.subsector),
+      decCell(s.annualizationFactor),
+      s.isYtdOrPartial ? "Yes" : "No",
+      numCell(s.serviceRevenue, s.currency),
+      numCell(s.modernizationRevenue, s.currency),
+      numCell(s.newEquipmentRevenue, s.currency),
+      numCell(s.totalRevenue, s.currency),
+      pctCell(s.serviceMixPct),
+      pctCell(s.organicGrowthPct),
+      pctCell(s.maGrowthPct),
+      pctCell(s.fxImpactPct),
+      pctCell(s.reportedGrowthPct),
+      intCell(s.begMaintUnits),
+      intCell(s.unitsAdded),
+      intCell(s.unitsLost),
+      intCell(s.endMaintUnits),
+      decCell(s.revPerMaintUnit),
+      pctCell(s.portfolioRetentionPct),
+      numCell(s.newOrders, s.currency),
+      decCell(s.bookToBill),
+      numCell(s.begBacklog, s.currency),
+      numCell(s.backlogRevRecognized, s.currency),
+      numCell(s.backlogFxAdj, s.currency),
+      numCell(s.endBacklog, s.currency),
+      numCell(s.cogs, s.currency),
+      numCell(s.grossProfit, s.currency),
+      pctCell(s.grossMarginPct),
+      numCell(s.rdExpense, s.currency),
+      pctCell(s.rdIntensityPct),
+      numCell(s.sgaExpense, s.currency),
+      numCell(s.operatingIncome, s.currency),
+      pctCell(s.operatingMarginPct),
+      numCell(s.serviceOpProfit, s.currency),
+      pctCell(s.serviceMarginPct),
+      numCell(s.depreciationAmort, s.currency),
+      numCell(s.ebitdaAdjustments, s.currency),
+      numCell(s.adjEbitda, s.currency),
+      pctCell(s.adjEbitdaMarginPct),
+      numCell(s.operatingCashFlow, s.currency),
+      numCell(s.capex, s.currency),
+      numCell(s.freeCashFlow, s.currency),
+      numCell(s.adjNetIncome, s.currency),
+      pctCell(s.fcfConversionPct),
+      numCell(s.nopat, s.currency),
+      numCell(s.investedCapital, s.currency),
+      pctCell(s.roicPct),
+      numCell(s.totalDebt, s.currency),
+      numCell(s.cashAndEquivalents, s.currency),
+      numCell(s.netDebt, s.currency),
+      decCell(s.netDebtToEbitda),
+      intCell(s.seq),
+    ]),
+  ];
+
+  return buildCleanXlsxBytes([
+    { name: "_Crossfoot_BldgSys_Audit", rows: auditRows },
+    { name: "_Crossfoot_BldgSys_Sched", rows: schedRows },
   ]);
 }

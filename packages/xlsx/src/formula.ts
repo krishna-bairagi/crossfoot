@@ -1249,15 +1249,19 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     "OPT_BS", "LEGACY.OPT_BS", "OPT_BS_GREEKS", "LEGACY.OPT_BS_GREEKS",
     "OPT_BARRIER", "LEGACY.OPT_BARRIER", "OPT_TOUCH", "LEGACY.OPT_TOUCH",
     "OPT_PROB_HIT", "LEGACY.OPT_PROB_HIT", "OPT_PROB_INMONEY", "LEGACY.OPT_PROB_INMONEY",
+    "COLOR", "LEGACY.COLOR",
   ]);
   const isWorkdayIntlFn =
     fn === "NETWORKDAYS.INTL" || fn === "LEGACY.NETWORKDAYS.INTL" || fn === "WORKDAY.INTL" || fn === "LEGACY.WORKDAY.INTL";
   const isWorkdayHolidayFn =
     fn.startsWith("NETWORKDAYS") || fn.startsWith("WORKDAY") || fn === "LEGACY.NETWORKDAYS" || fn === "LEGACY.WORKDAY" || isWorkdayIntlFn;
+  const minBroadcastArgs = fn === "COLOR" || fn === "LEGACY.COLOR" ? 3 : 2;
   const maxBroadcastArgs =
     fn === "CONCATENATE" || fn === "LEGACY.CONCATENATE" || fn === "RAWSUBTRACT" || fn === "LEGACY.RAWSUBTRACT"
       ? 255
-      : fn === "OPT_BARRIER" || fn === "LEGACY.OPT_BARRIER"
+      : fn === "COLOR" || fn === "LEGACY.COLOR"
+        ? 4
+        : fn === "OPT_BARRIER" || fn === "LEGACY.OPT_BARRIER"
         ? 13
         : fn === "OPT_TOUCH" || fn === "LEGACY.OPT_TOUCH"
           ? 11
@@ -1285,7 +1289,7 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
   if (
     ctx._arrayContext &&
     ((ELEMENTWISE_UNARY_FNS.has(fn) && args.length === 1) ||
-      (ELEMENTWISE_MULTIARG_FNS.has(fn) && args.length >= 2 && args.length <= maxBroadcastArgs))
+      (ELEMENTWISE_MULTIARG_FNS.has(fn) && args.length >= minBroadcastArgs && args.length <= maxBroadcastArgs))
   ) {
     // RT66-14 + RT86-11: For NETWORKDAYS/WORKDAY, keep holiday arg (idx 2, or idx 3 for *.INTL) un-broadcast as the shared holiday set!
     const broadcastLimit = isWorkdayIntlFn ? Math.min(args.length, 3) : isWorkdayHolidayFn ? Math.min(args.length, 2) : args.length;
@@ -1302,6 +1306,7 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     for (let ai = 0; ai < broadcastLimit; ai++) {
       const r = evaluatedArgs[ai]!;
       if (r.status === "UNSUPPORTED") return r;
+      if (r.status === "OK" && r.lambda) return { status: "ERROR", errorCode: "#VALUE!" };
       if (r.status === "OK" && r.matrix) {
         hasMatrixArg = true;
         rows = Math.max(rows, r.matrix.length);
@@ -13262,7 +13267,8 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     // LET, TEXTBEFORE, TEXTAFTER, TEXTSPLIT, VALUETOTEXT, ARRAYTOTEXT, SEQUENCE, VSTACK, HSTACK,
     // TAKE, DROP, TOCOL, TOROW, CHOOSEROWS, CHOOSECOLS, WRAPROWS, WRAPCOLS, EXPAND, SORTBY,
     // PERCENTOF, ENCODEURL, MODE.MULT, INFO, TODAY, NOW!
-    case "LET": {
+    case "LET":
+    case "LEGACY.LET": {
       if (args.length < 3 || args.length % 2 === 0) return { status: "ERROR", errorCode: "#VALUE!" };
       if ((ctx._refDepth ?? 0) >= 16) return { status: "ERROR", errorCode: "#REF!", reason: "LET nesting depth exceeded." };
       const bindings = new Map<string, EvalResult>(ctx._letBindings ?? []);
@@ -13301,7 +13307,9 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
           bindings.set(cleanName, ev);
         }
       }
-      return evaluateAst(args[args.length - 1]!, letCtx);
+      const bodyNode = args[args.length - 1]!;
+      if (bodyNode.kind === "empty_arg") return { status: "ERROR", errorCode: "#VALUE!" };
+      return evaluateAst(bodyNode, letCtx);
     }
     case "TEXTBEFORE":
     case "LEGACY.TEXTBEFORE":
@@ -14325,7 +14333,8 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
         lambda: { params, body: args[args.length - 1]!, closureBindings },
       };
     }
-    case "ISOMITTED": {
+    case "ISOMITTED":
+    case "LEGACY.ISOMITTED": {
       if (args.length !== 1) return { status: "ERROR", errorCode: "#VALUE!" };
       const a = args[0]!;
       if (a.kind === "empty_arg") return { status: "OK", value: true };
@@ -14338,23 +14347,27 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       if (ev.status === "UNSUPPORTED") return ev;
       return { status: "OK", value: ev.isOmitted === true };
     }
-    case "MAP": {
+    case "MAP":
+    case "LEGACY.MAP": {
       if (args.length < 2) return { status: "ERROR", errorCode: "#VALUE!" };
-      const lamRes = evaluateAst(args[args.length - 1]!, ctx);
-      if (lamRes.status !== "OK") return lamRes;
-      if (!lamRes.lambda) return { status: "ERROR", errorCode: "#VALUE!" };
+      const isLegMap = fn === "LEGACY.MAP";
       const arrCount = args.length - 1;
-      if (lamRes.lambda.params.length !== arrCount) return { status: "ERROR", errorCode: "#VALUE!" };
       const mats: Array<{ matrix: EvalScalar[][]; matrixErrors?: Record<string, string> }> = [];
       let nRows = 1;
       let nCols = 1;
       for (let i = 0; i < arrCount; i++) {
+        if (isLegMap && args[i]!.kind === "empty_arg") return { status: "ERROR", errorCode: "#VALUE!" };
         const gm = getRangeMatrix(args[i]!, ctx, { allowErrors: true });
         if (gm.status !== "OK") return gm;
         mats.push({ matrix: gm.matrix, matrixErrors: gm.matrixErrors });
         nRows = Math.max(nRows, gm.matrix.length);
         nCols = Math.max(nCols, gm.matrix[0]?.length ?? 1);
       }
+      if (isLegMap && args[args.length - 1]!.kind === "empty_arg") return { status: "ERROR", errorCode: "#VALUE!" };
+      const lamRes = evaluateAst(args[args.length - 1]!, ctx);
+      if (lamRes.status !== "OK") return lamRes;
+      if (!lamRes.lambda) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (lamRes.lambda.params.length !== arrCount) return { status: "ERROR", errorCode: "#VALUE!" };
       if (nRows * nCols > MAX_RANGE_CELLS) return { status: "UNSUPPORTED", reason: "MAP exceeds safety cell cap." };
       const out: EvalScalar[][] = [];
       const matrixErrors: Record<string, string> = {};
@@ -14392,14 +14405,21 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
         matrixErrors: Object.keys(matrixErrors).length > 0 ? matrixErrors : undefined,
       };
     }
-    case "REDUCE": {
+    case "REDUCE":
+    case "LEGACY.REDUCE": {
       if (args.length !== 3) return { status: "ERROR", errorCode: "#VALUE!" };
+      const isLegRed = fn === "LEGACY.REDUCE";
+      if (isLegRed && args[0]!.kind === "empty_arg") return { status: "ERROR", errorCode: "#VALUE!" };
+      const omittedInit = args[0]!.kind === "empty_arg";
+      const initRes = omittedInit ? undefined : evaluateAst(args[0]!, ctx);
+      if (initRes && initRes.status === "UNSUPPORTED") return initRes;
+      if (isLegRed && args[1]!.kind === "empty_arg") return { status: "ERROR", errorCode: "#VALUE!" };
+      const gm = getRangeMatrix(args[1]!, ctx, { allowErrors: true });
+      if (gm.status !== "OK") return gm;
+      if (isLegRed && args[2]!.kind === "empty_arg") return { status: "ERROR", errorCode: "#VALUE!" };
       const lamRes = evaluateAst(args[2]!, ctx);
       if (lamRes.status !== "OK") return lamRes;
       if (!lamRes.lambda || lamRes.lambda.params.length !== 2) return { status: "ERROR", errorCode: "#VALUE!" };
-      const gm = getRangeMatrix(args[1]!, ctx, { allowErrors: true });
-      if (gm.status !== "OK") return gm;
-      const omittedInit = args[0]!.kind === "empty_arg";
       if (omittedInit && (gm.matrix.length === 0 || (gm.matrix[0]?.length ?? 0) === 0)) {
         return { status: "ERROR", errorCode: "#CALC!" };
       }
@@ -14408,8 +14428,7 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
         ? gm.matrixErrors?.["0,0"]
           ? { status: "ERROR", errorCode: gm.matrixErrors["0,0"]! }
           : { status: "OK", value: gm.matrix[0]![0] ?? null }
-        : evaluateAst(args[0]!, ctx);
-      if (acc.status === "UNSUPPORTED") return acc;
+        : initRes!;
       for (let r = 0; r < gm.matrix.length; r++) {
         for (let c = 0; c < gm.matrix[r]!.length; c++) {
           if (omittedInit && r === 0 && c === 0) continue;
@@ -14421,14 +14440,21 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       }
       return acc;
     }
-    case "SCAN": {
+    case "SCAN":
+    case "LEGACY.SCAN": {
       if (args.length !== 3) return { status: "ERROR", errorCode: "#VALUE!" };
+      const isLegScan = fn === "LEGACY.SCAN";
+      if (isLegScan && args[0]!.kind === "empty_arg") return { status: "ERROR", errorCode: "#VALUE!" };
+      const omittedInit = args[0]!.kind === "empty_arg";
+      const initRes = omittedInit ? undefined : evaluateAst(args[0]!, ctx);
+      if (initRes && initRes.status === "UNSUPPORTED") return initRes;
+      if (isLegScan && args[1]!.kind === "empty_arg") return { status: "ERROR", errorCode: "#VALUE!" };
+      const gm = getRangeMatrix(args[1]!, ctx, { allowErrors: true });
+      if (gm.status !== "OK") return gm;
+      if (isLegScan && args[2]!.kind === "empty_arg") return { status: "ERROR", errorCode: "#VALUE!" };
       const lamRes = evaluateAst(args[2]!, ctx);
       if (lamRes.status !== "OK") return lamRes;
       if (!lamRes.lambda || lamRes.lambda.params.length !== 2) return { status: "ERROR", errorCode: "#VALUE!" };
-      const gm = getRangeMatrix(args[1]!, ctx, { allowErrors: true });
-      if (gm.status !== "OK") return gm;
-      const omittedInit = args[0]!.kind === "empty_arg";
       if (omittedInit && (gm.matrix.length === 0 || (gm.matrix[0]?.length ?? 0) === 0)) {
         return { status: "ERROR", errorCode: "#CALC!" };
       }
@@ -14437,8 +14463,7 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
         ? gm.matrixErrors?.["0,0"]
           ? { status: "ERROR", errorCode: gm.matrixErrors["0,0"]! }
           : { status: "OK", value: gm.matrix[0]![0] ?? null }
-        : evaluateAst(args[0]!, ctx);
-      if (acc.status === "UNSUPPORTED") return acc;
+        : initRes!;
       const out: EvalScalar[][] = [];
       const matrixErrors: Record<string, string> = {};
       for (let r = 0; r < gm.matrix.length; r++) {
@@ -14477,17 +14502,23 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       };
     }
     case "BYROW":
-    case "BYCOL": {
+    case "LEGACY.BYROW":
+    case "BYCOL":
+    case "LEGACY.BYCOL": {
       if (args.length !== 2) return { status: "ERROR", errorCode: "#VALUE!" };
+      const isLegBy = fn.startsWith("LEGACY.");
+      const isByRow = fn === "BYROW" || fn === "LEGACY.BYROW";
+      if (isLegBy && args[0]!.kind === "empty_arg") return { status: "ERROR", errorCode: "#VALUE!" };
+      const gm = getRangeMatrix(args[0]!, ctx, { allowErrors: true });
+      if (gm.status !== "OK") return gm;
+      if (isLegBy && args[1]!.kind === "empty_arg") return { status: "ERROR", errorCode: "#VALUE!" };
       const lamRes = evaluateAst(args[1]!, ctx);
       if (lamRes.status !== "OK") return lamRes;
       if (!lamRes.lambda || lamRes.lambda.params.length !== 1) return { status: "ERROR", errorCode: "#VALUE!" };
-      const gm = getRangeMatrix(args[0]!, ctx, { allowErrors: true });
-      if (gm.status !== "OK") return gm;
       const nRows = gm.matrix.length;
       const nCols = gm.matrix[0]?.length ?? 0;
       const matrixErrors: Record<string, string> = {};
-      if (fn === "BYROW") {
+      if (isByRow) {
         const out: EvalScalar[][] = [];
         for (let r = 0; r < nRows; r++) {
           const rowErrs: Record<string, string> = {};
@@ -14544,18 +14575,33 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       }
       return { status: "OK", value: outRow[0] ?? null, matrix: [outRow], matrixErrors: Object.keys(matrixErrors).length ? matrixErrors : undefined };
     }
-    case "MAKEARRAY": {
+    case "MAKEARRAY":
+    case "LEGACY.MAKEARRAY": {
       if (args.length !== 3) return { status: "ERROR", errorCode: "#VALUE!" };
+      const isLegMa = fn === "LEGACY.MAKEARRAY";
+      if (isLegMa && (args[0]!.kind === "empty_arg" || args[0]!.kind === "range" || (args[0]!.kind === "name" && resolveAstToRefNode(args[0]!, ctx)?.kind === "range"))) {
+        return { status: "ERROR", errorCode: "#VALUE!" };
+      }
       const rRes = evaluateAst(args[0]!, ctx);
       if (rRes.status !== "OK") return rRes;
+      if (rRes.lambda || (isLegMa && (rRes.matrix || typeof rRes.value === "boolean"))) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (isLegMa && (args[1]!.kind === "empty_arg" || args[1]!.kind === "range" || (args[1]!.kind === "name" && resolveAstToRefNode(args[1]!, ctx)?.kind === "range"))) {
+        return { status: "ERROR", errorCode: "#VALUE!" };
+      }
       const cRes = evaluateAst(args[1]!, ctx);
       if (cRes.status !== "OK") return cRes;
+      if (cRes.lambda || (isLegMa && (cRes.matrix || typeof cRes.value === "boolean"))) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (isLegMa && args[2]!.kind === "empty_arg") return { status: "ERROR", errorCode: "#VALUE!" };
       const lamRes = evaluateAst(args[2]!, ctx);
       if (lamRes.status !== "OK") return lamRes;
       if (!lamRes.lambda || lamRes.lambda.params.length !== 2) return { status: "ERROR", errorCode: "#VALUE!" };
-      const rows = Math.trunc(toArithNum(rRes.value));
-      const cols = Math.trunc(toArithNum(cRes.value));
-      if (Number.isNaN(rows) || Number.isNaN(cols) || rows < 1 || cols < 1) return { status: "ERROR", errorCode: "#VALUE!" };
+      const rRaw = toArithNum(rRes.value);
+      const cRaw = toArithNum(cRes.value);
+      if (Number.isNaN(rRaw) || Number.isNaN(cRaw) || !Number.isFinite(rRaw) || !Number.isFinite(cRaw) || rRaw < 1 || cRaw < 1) {
+        return { status: "ERROR", errorCode: "#VALUE!" };
+      }
+      const rows = Math.trunc(rRaw);
+      const cols = Math.trunc(cRaw);
       if (rows * cols > MAX_RANGE_CELLS) return { status: "UNSUPPORTED", reason: `MAKEARRAY(${rows}x${cols}) exceeds cap.` };
       const out: EvalScalar[][] = [];
       const matrixErrors: Record<string, string> = {};
@@ -15568,16 +15614,23 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       const baseBs = (isLegBs ? fn.slice(7) : fn) as "OPT_BS" | "OPT_BS_GREEKS";
       return evaluateBlackScholesVanillaAndGreeks(baseBs, args, ctx, isLegBs);
     }
-    case "COLOR": {
+    case "COLOR":
+    case "LEGACY.COLOR": {
       if (args.length < 3 || args.length > 4) return { status: "ERROR", errorCode: "#VALUE!" };
+      const isLegCol = fn === "LEGACY.COLOR";
       const vals: number[] = [];
       for (let i = 0; i < args.length; i++) {
         if (args[i]!.kind === "empty_arg") {
+          if (isLegCol) return { status: "ERROR", errorCode: "#VALUE!" };
           vals.push(0);
           continue;
         }
+        if (isLegCol && (args[i]!.kind === "range" || (args[i]!.kind === "name" && resolveAstToRefNode(args[i]!, ctx)?.kind === "range"))) {
+          return { status: "ERROR", errorCode: "#VALUE!" };
+        }
         const r = evaluateAst(args[i]!, ctx);
         if (r.status !== "OK") return r;
+        if (r.lambda || (isLegCol && (r.matrix || typeof r.value === "boolean"))) return { status: "ERROR", errorCode: "#VALUE!" };
         const n = toArithNum(r.value);
         if (Number.isNaN(n)) return { status: "ERROR", errorCode: "#VALUE!" };
         // RT28-10: Reject negative fractional values in (-1, 0) BEFORE Math.trunc!
@@ -16862,8 +16915,11 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       return evaluateAst(args[0]!, { ...ctx, _arrayContext: true });
     }
     case "GROUPBY":
+    case "LEGACY.GROUPBY":
     case "PIVOTBY": {
-      return evaluateGroupOrPivotBy(fn, args, ctx);
+      const strictLegacy = fn === "LEGACY.GROUPBY";
+      const baseGb = strictLegacy ? "GROUPBY" : fn;
+      return evaluateGroupOrPivotBy(baseGb, args, ctx, strictLegacy);
     }
     default:
       return { status: "UNSUPPORTED", reason: `Function '${fn}' is not modeled in MIT-safe evaluator.` };
@@ -18845,25 +18901,36 @@ function isNonScalarLambdaResult(res: EvalResult): boolean {
   return false;
 }
 
-/** RT25-12: Collect parameter names referenced via `ISOMITTED(param)` in a LAMBDA body. */
-function collectIsOmittedParamNames(node: ExprNode, out = new Set<string>()): Set<string> {
+/** RT25-12 + RT105-21: Collect parameter names referenced via `ISOMITTED(param)` in a LAMBDA body (respecting nested LAMBDA shadowing!). */
+function collectIsOmittedParamNames(node: ExprNode, out = new Set<string>(), shadowed = new Set<string>()): Set<string> {
   switch (node.kind) {
-    case "call":
-      if (node.fn === "ISOMITTED" && node.args.length === 1 && node.args[0]!.kind === "name") {
-        out.add(node.args[0]!.name.replace(/^_xlpm\./i, "").toLowerCase());
+    case "call": {
+      if ((node.fn === "ISOMITTED" || node.fn === "LEGACY.ISOMITTED") && node.args.length === 1 && node.args[0]!.kind === "name") {
+        const pname = node.args[0]!.name.replace(/^_xlpm\./i, "").toLowerCase();
+        if (!shadowed.has(pname)) out.add(pname);
       }
-      for (const a of node.args) collectIsOmittedParamNames(a, out);
+      if ((node.fn === "LAMBDA" || node.fn === "LEGACY.LAMBDA") && node.args.length >= 1) {
+        const nextShadowed = new Set(shadowed);
+        for (let i = 0; i < node.args.length - 1; i++) {
+          const p = node.args[i]!;
+          if (p.kind === "name") nextShadowed.add(p.name.replace(/^_xlpm\./i, "").toLowerCase());
+        }
+        collectIsOmittedParamNames(node.args[node.args.length - 1]!, out, nextShadowed);
+        break;
+      }
+      for (const a of node.args) collectIsOmittedParamNames(a, out, shadowed);
       break;
+    }
     case "unary":
-      collectIsOmittedParamNames(node.arg, out);
+      collectIsOmittedParamNames(node.arg, out, shadowed);
       break;
     case "binary":
-      collectIsOmittedParamNames(node.left, out);
-      collectIsOmittedParamNames(node.right, out);
+      collectIsOmittedParamNames(node.left, out, shadowed);
+      collectIsOmittedParamNames(node.right, out, shadowed);
       break;
     case "invoke":
-      collectIsOmittedParamNames(node.callee, out);
-      for (const a of node.args) collectIsOmittedParamNames(a, out);
+      collectIsOmittedParamNames(node.callee, out, shadowed);
+      for (const a of node.args) collectIsOmittedParamNames(a, out, shadowed);
       break;
   }
   return out;
@@ -20613,7 +20680,7 @@ function parseGroupByFuncArg(
   ctx: EvalContext,
 ): { kind: "eta"; fn: string } | { kind: "lambda"; lambda: ExcelLambdaClosure } | EvalResult {
   if (node.kind === "name") {
-    const up = node.name.replace(/^_xlfn\.|_xlpm\./i, "").toUpperCase();
+    const up = node.name.replace(/^_xlfn\.|_xlpm\./i, "").toUpperCase().replace(/^LEGACY\./, "");
     if (["SUM", "AVERAGE", "COUNT", "COUNTA", "MIN", "MAX", "PRODUCT", "MEDIAN", "PERCENTOF"].includes(up)) {
       return { kind: "eta", fn: up };
     }
@@ -20624,21 +20691,27 @@ function parseGroupByFuncArg(
   return { status: "ERROR", errorCode: "#VALUE!" };
 }
 
-function evaluateGroupOrPivotBy(fn: "GROUPBY" | "PIVOTBY", args: ExprNode[], ctx: EvalContext): EvalResult {
+function evaluateGroupOrPivotBy(fn: "GROUPBY" | "PIVOTBY", args: ExprNode[], ctx: EvalContext, strictLegacy = false): EvalResult {
   const isPivot = fn === "PIVOTBY";
   const minArgs = isPivot ? 4 : 3;
   const maxArgs = isPivot ? 11 : 8;
   if (args.length < minArgs || args.length > maxArgs) return { status: "ERROR", errorCode: "#VALUE!" };
 
-  // RT26-10: Allow errors during initial fetch so rows excluded by `filter_array` do NOT poison the result!
-  const rowGm = getRangeMatrix(args[0]!, ctx, { allowErrors: true });
+  // RT26-10 + RT105-20: Evaluate left-to-right; reject empty required args inline for strictLegacy so earlier arg errors surface first!
+  if (strictLegacy && args[0]!.kind === "empty_arg") return { status: "ERROR", errorCode: "#VALUE!" };
+  const rowGm = getRangeMatrix(args[0]!, ctx, { allowErrors: true, allowTopLevelError: false });
   if (rowGm.status !== "OK") return rowGm;
-  const colGm = isPivot ? getRangeMatrix(args[1]!, ctx, { allowErrors: true }) : null;
+  if (isPivot && strictLegacy && args[1]!.kind === "empty_arg") return { status: "ERROR", errorCode: "#VALUE!" };
+  const colGm = isPivot ? getRangeMatrix(args[1]!, ctx, { allowErrors: true, allowTopLevelError: false }) : null;
   if (colGm && colGm.status !== "OK") return colGm;
-  const valGm = getRangeMatrix(args[isPivot ? 2 : 1]!, ctx, { allowErrors: true });
+  const valIdx = isPivot ? 2 : 1;
+  if (strictLegacy && args[valIdx]!.kind === "empty_arg") return { status: "ERROR", errorCode: "#VALUE!" };
+  const valGm = getRangeMatrix(args[valIdx]!, ctx, { allowErrors: true, allowTopLevelError: false });
   if (valGm.status !== "OK") return valGm;
 
-  const funcArg = parseGroupByFuncArg(args[isPivot ? 3 : 2]!, ctx);
+  const funcIdx = isPivot ? 3 : 2;
+  if (strictLegacy && args[funcIdx]!.kind === "empty_arg") return { status: "ERROR", errorCode: "#VALUE!" };
+  const funcArg = parseGroupByFuncArg(args[funcIdx]!, ctx);
   if ("status" in funcArg) return funcArg;
 
   const nRows = rowGm.matrix.length;
@@ -20650,12 +20723,15 @@ function evaluateGroupOrPivotBy(fn: "GROUPBY" | "PIVOTBY", args: ExprNode[], ctx
     if (!args[idx] || args[idx]!.kind === "empty_arg") return { status: "OK", val: def };
     const r = evaluateAst(args[idx]!, ctx);
     if (r.status !== "OK") return r;
-    const n = Math.trunc(toArithNum(r.value));
-    if (Number.isNaN(n)) return { status: "ERROR", errorCode: "#VALUE!" };
-    return { status: "OK", val: n };
+    if (strictLegacy && (typeof r.value === "boolean" || r.matrix || r.lambda)) {
+      return { status: "ERROR", errorCode: "#VALUE!" };
+    }
+    const rawN = toArithNum(r.value);
+    if (Number.isNaN(rawN) || !Number.isFinite(rawN)) return { status: "ERROR", errorCode: "#VALUE!" };
+    return { status: "OK", val: Math.trunc(rawN) };
   };
 
-  // RT26-09: Evaluate & validate ALL optional arguments!
+  // RT26-09 + RT105-12: Evaluate & validate ALL optional arguments!
   const fhRes = evalOptInt(isPivot ? 4 : 3, 0);
   if (!("val" in fhRes)) return fhRes;
   const fieldHeaders = fhRes.val;
@@ -20664,6 +20740,7 @@ function evaluateGroupOrPivotBy(fn: "GROUPBY" | "PIVOTBY", args: ExprNode[], ctx
   const rowTdRes = evalOptInt(isPivot ? 5 : 4, 1);
   if (!("val" in rowTdRes)) return rowTdRes;
   const rowTotalDepth = rowTdRes.val;
+  if (strictLegacy && ![-2, -1, 0, 1, 2].includes(rowTotalDepth)) return { status: "ERROR", errorCode: "#VALUE!" };
 
   const rowSortRes = evalOptInt(isPivot ? 6 : 5, 0);
   if (!("val" in rowSortRes)) return rowSortRes;
@@ -20675,16 +20752,19 @@ function evaluateGroupOrPivotBy(fn: "GROUPBY" | "PIVOTBY", args: ExprNode[], ctx
     const colTdRes = evalOptInt(7, 1);
     if (!("val" in colTdRes)) return colTdRes;
     colTotalDepth = colTdRes.val;
+    if (strictLegacy && ![-2, -1, 0, 1, 2].includes(colTotalDepth)) return { status: "ERROR", errorCode: "#VALUE!" };
     const colSortRes = evalOptInt(8, 0);
     if (!("val" in colSortRes)) return colSortRes;
     colSortOrder = colSortRes.val;
     if (args[10] && args[10]!.kind !== "empty_arg") {
       const relRes = evalOptInt(10, 0);
       if (!("val" in relRes)) return relRes;
+      if (strictLegacy && relRes.val !== 0 && relRes.val !== 1) return { status: "ERROR", errorCode: "#VALUE!" };
     }
   } else if (args[7] && args[7]!.kind !== "empty_arg") {
     const relRes = evalOptInt(7, 0);
     if (!("val" in relRes)) return relRes;
+    if (strictLegacy && relRes.val !== 0 && relRes.val !== 1) return { status: "ERROR", errorCode: "#VALUE!" };
   }
 
   // Optional filter_array (RT26-10: strictly validate boolean/number/empty, reject text strings with #VALUE!)
@@ -20773,8 +20853,18 @@ function evaluateGroupOrPivotBy(fn: "GROUPBY" | "PIVOTBY", args: ExprNode[], ctx
     }
 
     const out: EvalScalar[][] = [];
+    const headerMatrixErrors: Record<string, string> = {};
     if (showHeader) {
       if (fieldHeaders === 3 && nRows > 0) {
+        // RT105-22: Propagate header cell errors instead of dropping them to null!
+        for (let c = 0; c < nRowKeyCols; c++) {
+          const err = rowGm.matrixErrors?.[`0,${c}`];
+          if (err) headerMatrixErrors[`0,${c}`] = err;
+        }
+        for (let c = 0; c < nValCols; c++) {
+          const err = valGm.matrixErrors?.[`0,${c}`];
+          if (err) headerMatrixErrors[`0,${nRowKeyCols + c}`] = err;
+        }
         out.push([...rowGm.matrix[0]!, ...valGm.matrix[0]!]);
       } else {
         out.push([
@@ -20803,7 +20893,13 @@ function evaluateGroupOrPivotBy(fn: "GROUPBY" | "PIVOTBY", args: ExprNode[], ctx
       if (!Array.isArray(gt)) return gt;
       out.push(gt);
     }
-    return { status: "OK", value: out[0]![0] ?? null, matrix: out };
+    const hasHeaderErrs = Object.keys(headerMatrixErrors).length > 0;
+    return {
+      status: "OK",
+      value: headerMatrixErrors["0,0"] ? null : (out[0]![0] ?? null),
+      matrix: out,
+      matrixErrors: hasHeaderErrs ? headerMatrixErrors : undefined,
+    };
   }
 
   // PIVOTBY 2D cross-tabulation (RT26-02 OOM cap + RT26-09 separate rowTotalDepth/colTotalDepth + sort orders + multi-col keys!)
