@@ -1222,6 +1222,7 @@ body {
 .exchanges-panel { border-left: 4px solid #0ea5e9; }
 .medtech-panel { border-left: 4px solid #14b8a6; }
 .epc-panel { border-left: 4px solid #f59e0b; }
+.broker-panel { border-left: 4px solid #0ea5e9; }
 .covenants-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; margin-bottom: 16px; }
 .covenant-card { background: var(--panel, #111827); border: 1px solid var(--border, #1f2937); border-radius: 10px; padding: 12px 14px; display: flex; flex-direction: column; gap: 6px; }
 .covenant-card-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }

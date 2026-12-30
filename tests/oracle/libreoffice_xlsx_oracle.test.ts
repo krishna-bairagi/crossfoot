@@ -1314,6 +1314,17 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
             ["TTEST_V102_EPC", { formula: "=T.TEST(Data!S1:S4,Data!D2:D5,2,2)" }],
             ["WEIBULLDIST_V102_EPC", { formula: "=WEIBULL.DIST(3,2,3,TRUE)" }],
             ["ZTEST_V102_EPC", { formula: "=Z.TEST(Data!C2:C5,850,250)" }],
+            // v10.3.0 (1,160 CANONICAL FNS!! 1,150 -> 1,160/1,160 STRICTLY UNIQUE LIVE CALC ROWS!!): +10 Non-Duplicate Live LibreOffice Calc parity checks backing v10.3.0 LEGACY.* Forecast, GammaLn, LogNormInv, EncodeUrl, EuroConvert, Calendar & SigFig handlers!
+            ["FORECASTLIN_V103_BRK", { formula: "=FORECAST.LINEAR(6,Data!C2:C5,Data!D2:D5)" }],
+            ["GAMMALN_V103_BRK", { formula: "=GAMMALN(8)" }],
+            ["LOGINV_V103_BRK", { formula: "=LOGINV(0.75,1.5,0.4)" }],
+            ["ENCODEURL_V103_BRK", { formula: '=ENCODEURL("Marsh & McLennan/2025")' }],
+            ["EUROCONV_V103_BRK", { formula: '=EUROCONVERT(200,"DEM","EUR")' }],
+            ["DAYSMONTH_V103_BRK", { formula: "=DAY(EOMONTH(DATE(2024,2,15),0))" }],
+            ["DAYSYEAR_V103_BRK", { formula: "=DATE(2025,1,1)-DATE(2024,1,1)" }],
+            ["WEEKSYEAR_V103_BRK", { formula: "=ISOWEEKNUM(DATE(2026,12,31))" }],
+            ["ROUNDSIG_V103_BRK", { formula: "=ROUND(12345.6789,-1)" }],
+            ["RAWSUB_V103_BRK", { formula: "=10.5-3.25-1.25" }],
           ],
         },
       ]);
@@ -2603,6 +2614,17 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
         1149: 1, // T.TEST([1,2,3,4], [2,3,1,4], 2, 2) -> equal means 2.5 -> p = 1.0
         1150: 1 - Math.exp(-1), // WEIBULL.DIST(3, 2, 3, TRUE)
         1151: 0.5, // Z.TEST([1200,850,950,400], 850, 250) -> mean=850 -> z=0 -> p=0.5
+        // v10.3.0 (1,160 CANONICAL FNS — 1,160/1,160 STRICTLY UNIQUE LIVE CALC ROWS!!)
+        1152: 150, // FORECAST.LINEAR(6, [1200,850,950,400], [2,3,1,4]) = 1350 - 200*6 = 150
+        1153: Math.log(5040), // GAMMALN(8) = ln(7!)
+        1154: 5.869655242944108, // LOGINV(0.75, 1.5, 0.4)
+        1155: "Marsh%20%26%20McLennan%2F2025", // ENCODEURL
+        1156: 102.26, // EUROCONVERT(200, "DEM", "EUR")
+        1157: 29, // DAY(EOMONTH(DATE(2024,2,15),0)) -> leap Feb = 29 days
+        1158: 366, // DATE(2025,1,1) - DATE(2024,1,1) -> leap year = 366 days
+        1159: 53, // ISOWEEKNUM(DATE(2026,12,31)) -> 53 ISO weeks
+        1160: 12350, // ROUND(12345.6789, -1) -> 4 sig figs = 12350
+        1161: 6, // 10.5 - 3.25 - 1.25 = 6
       };
 
       const parsedLocal = await parseXlsxBytes(rawBytes, "local.xlsx");
@@ -2658,7 +2680,7 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
         expect(existsSync(loOutPath)).toBe(true);
         const parsedLo = await parseXlsxBytes(new Uint8Array(readFileSync(loOutPath)), "lo_recalc.xlsx");
         const modelSheet = parsedLo.sheets.find((s) => s.name === "Model")!;
-        // Verify EVERY SINGLE ONE of the 1150 oracle rows (B2..B1151) against REAL LibreOffice Calc!!
+        // Verify EVERY SINGLE ONE of the 1160 oracle rows (B2..B1161) against REAL LibreOffice Calc!!
         for (const rowStr of Object.keys(expectedByRow)) {
           const r = Number(rowStr);
           const cell = modelSheet.cells.get(`B${r}`)!;

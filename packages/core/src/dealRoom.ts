@@ -105,6 +105,7 @@ import { runInfoServicesRatingsAudit, type InfoSvcAuditReport } from "./infoServ
 import { runExchangesMarketInfraAudit, type ExchAuditReport } from "./exchangesMarketInfraAudit.ts";
 import { runMedtechDevicesAudit, type MedtechAuditReport } from "./medtechDevicesAudit.ts";
 import { runEpcConstructionAggregatesAudit, type EpcAuditReport } from "./epcConstructionAggregatesAudit.ts";
+import { runInsuranceBrokersMgaAudit, type BrokerAuditReport } from "./insuranceBrokersMgaAudit.ts";
 
 export type DiligencePillarId =
   | "EXCEL_AST"
@@ -180,6 +181,7 @@ export type DiligencePillarId =
   | "EXCHANGES_MARKET_INFRA"
   | "MEDTECH_DEVICES_DIAG"
   | "EPC_CONSTRUCTION_AGGREGATES"
+  | "INSURANCE_BROKERS_MGA"
   | "FX_TRANSLATION"
   | "SAAS_COHORT"
   | "CAP_TABLE"
@@ -306,6 +308,7 @@ export interface DealRoomDiligenceReport {
   exchangesMarketInfraAudit?: ExchAuditReport;
   medtechDevicesAudit?: MedtechAuditReport;
   epcConstructionAudit?: EpcAuditReport;
+  insuranceBrokerAudit?: BrokerAuditReport;
   fx?: FxTranslationAuditReport;
   saas?: SaasCohortAuditReport;
   capTable?: CapTableAuditReport;
@@ -1980,7 +1983,7 @@ export function runExecutiveDiligenceSuite(
       name: "ASC 505 / IAS 1 Stockholders' Equity",
       status: equityAudit.overallStatus,
       score: eqScore,
-      weight: 2,
+      weight: 1,
       passCount: equityAudit.passCount,
       warningCount: equityAudit.warningCount,
       failCount: equityAudit.failCount,
@@ -2015,7 +2018,7 @@ export function runExecutiveDiligenceSuite(
       name: "ASC 505 / IAS 1 Stockholders' Equity",
       status: "NOT_APPLICABLE",
       score: null,
-      weight: 2,
+      weight: 1,
       passCount: 0,
       warningCount: 0,
       failCount: 0,
@@ -8903,7 +8906,253 @@ export function runExecutiveDiligenceSuite(
     });
   }
 
-  // ── Pillar 74: Multi-Currency ASC 830 FX & Constant-Currency Audit (Weight 1 — 20×2% + 60×1% = 100%) ──
+  // ── Pillar 74: Institutional P&C Insurance Brokers, Reinsurance Brokers & MGAs Audit (Weight 1 — 19×2% + 62×1% = 100% EXACT!) ──
+  const insuranceBrokerAudit = runInsuranceBrokersMgaAudit(input, { materiality: safeMateriality });
+  if (insuranceBrokerAudit.overallStatus !== "INCOMPLETE") {
+    for (const w of insuranceBrokerAudit.warnings) addWarning(w);
+    const brkFails = insuranceBrokerAudit.checks.filter((c) => c.status === "FAIL");
+    const brkSchedByKey = new Map(insuranceBrokerAudit.schedule.map((s) => [`${s.sheet}||${s.period}`, s]));
+    const isCascadingBrkDerived = (c: (typeof brkFails)[number]): boolean => {
+      const samePeriodFails = brkFails.filter((f) => f.sheet === c.sheet && f.period === c.period && f.id !== c.id);
+      const sched = brkSchedByKey.get(`${c.sheet}||${c.period}`);
+      const premFail = samePeriodFails.find((f) => f.accountKey === "BRK_PREMIUM_COMMISSION_PROOF");
+      const revFail = samePeriodFails.find((f) => f.accountKey === "BRK_REV_MIX_PROOF");
+      const prodRfFail = samePeriodFails.find((f) => f.accountKey === "BRK_PRODUCER_ROLLFORWARD");
+      const compRatioFail = samePeriodFails.find((f) => f.accountKey === "BRK_COMP_RATIO_PROOF");
+      const opexRatioFail = samePeriodFails.find((f) => f.accountKey === "BRK_OPEX_RATIO_PROOF");
+      const ebitFail = samePeriodFails.find((f) => f.accountKey === "BRK_EBIT_BRIDGE_PROOF");
+      const ebitdacFail = samePeriodFails.find((f) => f.accountKey === "BRK_EBITDAC_BRIDGE_PROOF");
+      const fidParFail = samePeriodFails.find((f) => f.accountKey === "BRK_FIDUCIARY_PARITY_PROOF");
+      const fcfFail = samePeriodFails.find((f) => f.accountKey === "BRK_FCF_BRIDGE_PROOF");
+      const fcfMgnFail = samePeriodFails.find((f) => f.accountKey === "BRK_FCF_MARGIN_PROOF");
+      const ndFail = samePeriodFails.find((f) => f.accountKey === "BRK_CORPORATE_NET_DEBT_PROOF");
+      const annCandidates = (sc: NonNullable<typeof sched>) =>
+        sc.monthsInPeriod > 0 && sc.monthsInPeriod < 12 ? [12 / sc.monthsInPeriod] : [1, 52 / 53];
+      // RT93-03: Use exact isNegComp sign convention matching insuranceBrokersMgaAudit.ts & full bridge candidates (no candidate-switching false multi-penalties!)
+      const isNegComp = Boolean(sched?.compBenefits !== undefined && sched.compBenefits < 0);
+      const signedOtherOpex = (sc: NonNullable<typeof sched>) =>
+        sc.otherOpex !== undefined ? (isNegComp ? -sc.otherOpex : sc.otherOpex) : 0;
+      const signedEarnout = (sc: NonNullable<typeof sched>) =>
+        sc.earnoutChange !== undefined ? (isNegComp ? -sc.earnoutChange : sc.earnoutChange) : 0;
+      const allEbitCands = (sc: NonNullable<typeof sched>, rev: number): number[] => {
+        if (sc.compBenefits === undefined) return [];
+        const base = rev - Math.abs(sc.compBenefits) - signedOtherOpex(sc);
+        const daD = sc.daExpense !== undefined ? Math.abs(sc.daExpense) : 0;
+        const earnD = signedEarnout(sc);
+        return [base - daD - earnD, base - daD, base];
+      };
+      const allEbitdacCands = (sc: NonNullable<typeof sched>, ebitV: number): number[] => {
+        if (sc.daExpense === undefined) return [];
+        const da = Math.abs(sc.daExpense);
+        const earn = signedEarnout(sc);
+        const sbc = sc.sbcExpense !== undefined ? Math.abs(sc.sbcExpense) : 0;
+        const out = [ebitV + da];
+        if (sc.earnoutChange !== undefined) out.push(ebitV + da + earn);
+        if (sc.sbcExpense !== undefined) {
+          out.push(ebitV + da + sbc);
+          if (sc.earnoutChange !== undefined) out.push(ebitV + da + earn + sbc);
+        }
+        return out;
+      };
+
+      if (c.accountKey === "BRK_PRODUCER_CARRYFORWARD" && typeof c.actual === "number" && typeof c.expected === "number") {
+        const expNum = c.expected;
+        const priorRf = brkFails.find((f) => f.sheet === c.sheet && f.accountKey === "BRK_PRODUCER_ROLLFORWARD" && typeof f.expected === "number" && typeof f.actual === "number" && Math.abs(f.actual - expNum) <= 0.5);
+        if (priorRf && typeof priorRf.expected === "number" && Math.abs(c.actual - priorRf.expected) <= 0.5) return true;
+        if (prodRfFail && typeof prodRfFail.expected === "number" && typeof prodRfFail.actual === "number") {
+          const adjCurExp = prodRfFail.expected - c.actual + expNum;
+          if (Math.abs(prodRfFail.actual - adjCurExp) <= 0.5) return true;
+        }
+      }
+      if (c.accountKey === "BRK_REV_PER_PRODUCER_PROOF" && prodRfFail && typeof prodRfFail.expected === "number" && sched?.totalRevenue && sched.totalRevenue > 0 && typeof c.actual === "number") {
+        const baseCands: number[] = [prodRfFail.expected];
+        if (sched.begProducers && sched.begProducers > 0) baseCands.push((sched.begProducers + prodRfFail.expected) / 2);
+        if (sched.endProducers && sched.endProducers > 0 && sched.begProducers !== undefined && typeof prodRfFail.actual === "number") {
+          const impBeg = sched.begProducers + (prodRfFail.actual - prodRfFail.expected);
+          if (impBeg > 0) baseCands.push((impBeg + sched.endProducers) / 2);
+        }
+        const revBases = [sched.totalRevenue, ...(sched.coreCommissionsFees ? [sched.coreCommissionsFees] : [])];
+        for (const rb of revBases) {
+          for (const b of baseCands) {
+            if (b <= 0) continue;
+            for (const af of annCandidates(sched)) {
+              if (Math.abs(c.actual - (rb * af) / b) <= Math.max(750, 0.02 * Math.abs(c.actual))) return true;
+            }
+          }
+        }
+      }
+      if (c.accountKey === "BRK_REV_MIX_PROOF" && premFail && typeof premFail.expected === "number" && typeof premFail.actual === "number" && sched && typeof c.expected === "number" && typeof c.actual === "number") {
+        const adjExp = c.expected - premFail.actual + premFail.expected;
+        if (Math.abs(c.actual - adjExp) <= Math.max(sched.moneyTol, 0.01 * Math.abs(c.actual))) return true;
+      }
+      if (revFail && typeof revFail.expected === "number" && typeof revFail.actual === "number" && revFail.expected > 0 && sched && typeof c.actual === "number") {
+        const trueRev = revFail.expected;
+        if (c.accountKey === "BRK_CONTINGENT_SHARE_PROOF") {
+          if (sched.contingentCommissions !== undefined && Math.abs(c.actual - sched.contingentCommissions / trueRev) <= 0.005) return true;
+          if (revFail.actual > 0) {
+            const impCont = revFail.actual - (sched.coreCommissionsFees ?? 0) - (sched.fiduciaryInvIncome ?? 0) - (sched.consultingAdvisoryRev ?? 0) - (sched.otherRev ?? 0);
+            if (Math.abs(c.actual - impCont / revFail.actual) <= 0.005) return true;
+          }
+        } else if (c.accountKey === "BRK_FIDUCIARY_YIELD_PROOF" && sched.fiduciaryAssets && sched.fiduciaryAssets > 0) {
+          const impFidInc = revFail.actual - (sched.coreCommissionsFees ?? 0) - (sched.contingentCommissions ?? 0) - (sched.consultingAdvisoryRev ?? 0) - (sched.otherRev ?? 0);
+          const sheetScheds = insuranceBrokerAudit.schedule.filter((s) => s.sheet === c.sheet);
+          const curIdx = sheetScheds.findIndex((s) => s.period === c.period);
+          const prevFid = curIdx > 0 ? sheetScheds[curIdx - 1]?.fiduciaryAssets : undefined;
+          const fidBases = [sched.fiduciaryAssets, ...(prevFid && prevFid > 0 ? [(prevFid + sched.fiduciaryAssets) / 2] : [])];
+          if (fidBases.some((fb) => annCandidates(sched).some((af) => Math.abs((c.actual as number) - (impFidInc * af) / fb) <= 0.004))) return true;
+        } else if (c.accountKey === "BRK_REV_PER_PRODUCER_PROOF" && sched.endProducers && sched.endProducers > 0) {
+          const bases = [sched.endProducers, ...(sched.begProducers && sched.begProducers > 0 ? [(sched.begProducers + sched.endProducers) / 2] : [])];
+          if (bases.some((b) => annCandidates(sched).some((af) => Math.abs((c.actual as number) - (trueRev * af) / b) <= Math.max(750, 0.02 * Math.abs(c.actual as number))))) return true;
+        } else if (c.accountKey === "BRK_COMP_RATIO_PROOF" && sched.compBenefits !== undefined) {
+          if (Math.abs(c.actual - Math.abs(sched.compBenefits) / trueRev) <= 0.005) return true;
+        } else if (c.accountKey === "BRK_OPEX_RATIO_PROOF" && sched.otherOpex !== undefined) {
+          if (Math.abs(c.actual - signedOtherOpex(sched) / trueRev) <= 0.005) return true;
+        } else if (c.accountKey === "BRK_EBIT_BRIDGE_PROOF" && sched.compBenefits !== undefined) {
+          if (allEbitCands(sched, trueRev).some((e) => Math.abs((c.actual as number) - e) <= Math.max(sched.moneyTol, 0.01 * Math.abs(c.actual as number)))) return true;
+        } else if (c.accountKey === "BRK_EBIT_MARGIN_PROOF" && sched.ebit !== undefined) {
+          if (Math.abs(c.actual - sched.ebit / trueRev) <= 0.005) return true;
+        } else if (c.accountKey === "BRK_EBITDAC_MARGIN_PROOF" && sched.adjEbitdac !== undefined) {
+          if (Math.abs(c.actual - sched.adjEbitdac / trueRev) <= 0.005) return true;
+        } else if (c.accountKey === "BRK_FCF_MARGIN_PROOF" && sched.fcf !== undefined) {
+          if (Math.abs(c.actual - sched.fcf / trueRev) <= 0.005) return true;
+        }
+      }
+      if (c.accountKey === "BRK_EBIT_BRIDGE_PROOF" && sched?.totalRevenue && sched.totalRevenue > 0 && typeof c.actual === "number") {
+        const testEbit = (compV: number, othV: number): boolean => {
+          const daDed = sched.daExpense !== undefined ? Math.abs(sched.daExpense) : 0;
+          const earnDed = signedEarnout(sched);
+          const cands = [sched.totalRevenue! - compV - othV - daDed - earnDed, sched.totalRevenue! - compV - othV - daDed, sched.totalRevenue! - compV - othV];
+          return cands.some((e) => Math.abs((c.actual as number) - e) <= Math.max(sched.moneyTol, 0.01 * Math.abs(c.actual as number)));
+        };
+        if (compRatioFail && typeof compRatioFail.actual === "number") {
+          if (testEbit(compRatioFail.actual * sched.totalRevenue, signedOtherOpex(sched))) return true;
+        }
+        if (opexRatioFail && typeof opexRatioFail.actual === "number") {
+          if (testEbit(Math.abs(sched.compBenefits ?? 0), opexRatioFail.actual * sched.totalRevenue)) return true;
+        }
+      }
+      if (ebitFail && sched && typeof c.actual === "number") {
+        // RT93-03: Check ALL canonical EBIT candidates from sched.totalRevenue (prevents candidate-switching when EBIT typo shifts best!)
+        const ebitCands =
+          sched.totalRevenue !== undefined && sched.compBenefits !== undefined
+            ? allEbitCands(sched, sched.totalRevenue)
+            : typeof ebitFail.expected === "number"
+              ? [ebitFail.expected]
+              : [];
+        if (c.accountKey === "BRK_EBIT_MARGIN_PROOF" && sched.totalRevenue && sched.totalRevenue > 0) {
+          if (ebitCands.some((e) => Math.abs((c.actual as number) - e / sched.totalRevenue!) <= 0.005)) return true;
+        }
+        if (c.accountKey === "BRK_EBITDAC_BRIDGE_PROOF" && sched.daExpense !== undefined) {
+          // Only cascade when a SINGLE consistent convention maps EBIT -> EBITDAC (avoid masking double-fault D&A + Earnout!)
+          const ebitPrimary = ebitCands[0];
+          const da = Math.abs(sched.daExpense);
+          const earn = signedEarnout(sched);
+          const sbc = sched.sbcExpense !== undefined ? Math.abs(sched.sbcExpense) : 0;
+          const consistentCands: number[] = [];
+          if (ebitPrimary !== undefined) {
+            consistentCands.push(ebitPrimary + da, ebitPrimary + da + earn);
+            if (sbc > 0) consistentCands.push(ebitPrimary + da + sbc, ebitPrimary + da + earn + sbc);
+          }
+          if (consistentCands.some((ec) => Math.abs((c.actual as number) - ec) <= Math.max(sched.moneyTol, 0.01 * Math.abs(c.actual as number)))) return true;
+        }
+      }
+      if (ebitdacFail && sched && typeof c.actual === "number") {
+        // RT93-03: Check ALL canonical EBITDAC bridge candidates from sched.ebit (prevents candidate-switching when EBITDAC typo shifts best!)
+        const ecCands =
+          sched.ebit !== undefined && sched.daExpense !== undefined
+            ? allEbitdacCands(sched, sched.ebit).filter((v) => v > 0)
+            : typeof ebitdacFail.expected === "number" && ebitdacFail.expected > 0
+              ? [ebitdacFail.expected]
+              : [];
+        if (c.accountKey === "BRK_EBITDAC_MARGIN_PROOF" && sched.totalRevenue && sched.totalRevenue > 0) {
+          if (ecCands.some((ec) => Math.abs((c.actual as number) - ec / sched.totalRevenue!) <= 0.005)) return true;
+        }
+        if (c.accountKey === "BRK_FCF_CONVERSION_PROOF" && sched.fcf !== undefined) {
+          if (ecCands.some((ec) => Math.abs((c.actual as number) - sched.fcf! / ec) <= 0.005)) return true;
+        }
+        if (c.accountKey === "BRK_NET_LEVERAGE_PROOF" && sched.netDebt !== undefined) {
+          if (ecCands.some((ec) => annCandidates(sched).some((af) => Math.abs((c.actual as number) - sched.netDebt! / (ec * af)) <= 0.08))) return true;
+        }
+      }
+      if (c.accountKey === "BRK_FIDUCIARY_YIELD_PROOF" && sched?.fiduciaryInvIncome !== undefined && typeof c.actual === "number") {
+        if (fidParFail && typeof fidParFail.expected === "number" && fidParFail.expected > 0) {
+          const sheetScheds = insuranceBrokerAudit.schedule.filter((s) => s.sheet === c.sheet);
+          const curIdx = sheetScheds.findIndex((s) => s.period === c.period);
+          const prevFid = curIdx > 0 ? sheetScheds[curIdx - 1]?.fiduciaryAssets : undefined;
+          const bases = [fidParFail.expected, ...(prevFid && prevFid > 0 ? [(prevFid + fidParFail.expected) / 2] : [])];
+          if (bases.some((fb) => annCandidates(sched).some((af) => Math.abs((c.actual as number) - (sched.fiduciaryInvIncome! * af) / fb) <= 0.004))) return true;
+        }
+        // RT93-03: Cross-period avgFidVal cascade when prior period had a BRK_FIDUCIARY_PARITY_PROOF failure!
+        if (sched.fiduciaryAssets && sched.fiduciaryAssets > 0) {
+          const sheetScheds = insuranceBrokerAudit.schedule.filter((s) => s.sheet === c.sheet);
+          const curIdx = sheetScheds.findIndex((s) => s.period === c.period);
+          const prevSched = curIdx > 0 ? sheetScheds[curIdx - 1] : undefined;
+          if (prevSched) {
+            const priorFidPar = brkFails.find((f) => f.sheet === c.sheet && f.period === prevSched.period && f.accountKey === "BRK_FIDUCIARY_PARITY_PROOF" && typeof f.expected === "number" && f.expected > 0);
+            if (priorFidPar && typeof priorFidPar.expected === "number") {
+              const impAvgFid = (priorFidPar.expected + sched.fiduciaryAssets) / 2;
+              if (annCandidates(sched).some((af) => Math.abs((c.actual as number) - (sched.fiduciaryInvIncome! * af) / impAvgFid) <= 0.004)) return true;
+            }
+          }
+        }
+      }
+      if (fcfFail && typeof fcfFail.expected === "number" && sched && typeof c.actual === "number") {
+        if (c.accountKey === "BRK_FCF_MARGIN_PROOF" && sched.totalRevenue && sched.totalRevenue > 0 && Math.abs(c.actual - fcfFail.expected / sched.totalRevenue) <= 0.005) return true;
+        if (c.accountKey === "BRK_FCF_CONVERSION_PROOF") {
+          if (sched.adjEbitdac && sched.adjEbitdac > 0 && Math.abs(c.actual - fcfFail.expected / sched.adjEbitdac) <= 0.005) return true;
+          if (sched.adjNetIncome && sched.adjNetIncome > 0 && Math.abs(c.actual - fcfFail.expected / sched.adjNetIncome) <= 0.005) return true;
+        }
+      }
+      if (c.accountKey === "BRK_FCF_CONVERSION_PROOF" && !fcfFail && fcfMgnFail && typeof fcfMgnFail.actual === "number" && sched?.totalRevenue && sched.totalRevenue > 0 && typeof c.actual === "number") {
+        const impFcf = fcfMgnFail.actual * sched.totalRevenue;
+        if (sched.adjEbitdac && sched.adjEbitdac > 0 && Math.abs(c.actual - impFcf / sched.adjEbitdac) <= 0.005) return true;
+        if (sched.adjNetIncome && sched.adjNetIncome > 0 && Math.abs(c.actual - impFcf / sched.adjNetIncome) <= 0.005) return true;
+      }
+      if (ndFail && typeof ndFail.expected === "number" && sched?.adjEbitdac && sched.adjEbitdac > 0 && typeof c.actual === "number") {
+        if (c.accountKey === "BRK_NET_LEVERAGE_PROOF" && annCandidates(sched).some((af) => Math.abs((c.actual as number) - (ndFail.expected as number) / (sched.adjEbitdac! * af)) <= 0.08)) return true;
+      }
+      return false;
+    };
+    const brkIndepFails = brkFails.filter((c) => !isCascadingBrkDerived(c)).length;
+    const brkScore = Math.max(0, Math.round(100 - brkIndepFails * 25 - insuranceBrokerAudit.warningCount * 8));
+    const brkTags: string[] = [];
+    if (insuranceBrokerAudit.metrics.latestOrganicGrowthPct !== undefined) brkTags.push(`Org ${(insuranceBrokerAudit.metrics.latestOrganicGrowthPct * 100).toFixed(1)}%`);
+    if (insuranceBrokerAudit.metrics.latestAdjEbitdacMarginPct !== undefined) brkTags.push(`EBITDAC ${(insuranceBrokerAudit.metrics.latestAdjEbitdacMarginPct * 100).toFixed(1)}%`);
+    if (insuranceBrokerAudit.metrics.latestCompRatioPct !== undefined) brkTags.push(`Comp ${(insuranceBrokerAudit.metrics.latestCompRatioPct * 100).toFixed(1)}%`);
+    pillars.push({
+      id: "INSURANCE_BROKERS_MGA",
+      name: "Insurance Brokers & MGAs",
+      status: insuranceBrokerAudit.overallStatus,
+      score: brkScore,
+      weight: 1,
+      passCount: insuranceBrokerAudit.passCount,
+      warningCount: insuranceBrokerAudit.warningCount,
+      failCount: insuranceBrokerAudit.failCount,
+      headline: `P&C Insurance Brokers, Reinsurance & MGAs (${insuranceBrokerAudit.metrics.periodCount} periods${brkTags.length > 0 ? ` · ${brkTags.join(" · ")}` : ""}): ${insuranceBrokerAudit.passCount} Pass · ${insuranceBrokerAudit.warningCount} Warn · ${insuranceBrokerAudit.failCount} Fail`,
+    });
+    for (const c of insuranceBrokerAudit.checks) {
+      if (c.status === "FAIL") {
+        const isDerived = isCascadingBrkDerived(c);
+        pushFlag("INSURANCE_BROKERS_MGA", "Insurance Brokers & MGAs", isDerived ? "HIGH" : "CRITICAL", "RED", c.label, c.detail, c.refs);
+      } else if (c.status === "WARNING") {
+        pushFlag("INSURANCE_BROKERS_MGA", "Insurance Brokers & MGAs", "MEDIUM", "AMBER", c.label, c.detail, c.refs);
+      }
+    }
+  } else {
+    pillars.push({
+      id: "INSURANCE_BROKERS_MGA",
+      name: "Insurance Brokers & MGAs",
+      status: "NOT_APPLICABLE",
+      score: null,
+      weight: 1,
+      passCount: 0,
+      warningCount: 0,
+      failCount: 0,
+      headline: "No P&C Insurance Broker, Reinsurance Broker or MGA (Placed Premium × Commission Rate, Organic Growth Bridge, Contingent Commissions, Adjusted EBITDAC, Fiduciary Trust Parity or Producer Productivity) schedule detected.",
+    });
+  }
+
+  // ── Pillar 75: Multi-Currency ASC 830 FX & Constant-Currency Audit (Weight 1 — 19×2% + 62×1% = 100%) ──
   const fxMat =
     safeMateriality !== undefined
       ? safeMateriality
@@ -9357,6 +9606,7 @@ export function runExecutiveDiligenceSuite(
     exchangesMarketInfraAudit,
     medtechDevicesAudit,
     epcConstructionAudit,
+    insuranceBrokerAudit,
     fx,
     saas,
     capTable,
@@ -9397,7 +9647,7 @@ export function buildDealRoomMemoMarkdown(
   lines.push(``);
 
   lines.push(
-    `## 80-Pillar Diligence Scorecard`,
+    `## 81-Pillar Diligence Scorecard`,
     ``,
     `| Pillar | Status | Score | Weight | Pass | Warn | Fail | Summary |`,
     `| --- | :---: | ---: | ---: | ---: | ---: | ---: | --- |`,

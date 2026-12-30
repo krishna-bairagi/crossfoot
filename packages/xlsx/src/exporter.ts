@@ -72,6 +72,7 @@ import {
   formatMedtechCount,
   formatEpcMoney,
   formatEpcTons,
+  formatBrokerMoney,
   type BinderAuditReport,
   type CovenantComplianceReport,
   type CrossfootReport,
@@ -147,6 +148,7 @@ import {
   type ExchAuditReport,
   type MedtechAuditReport,
   type EpcAuditReport,
+  type BrokerAuditReport,
   type SaasCohortAuditReport,
   type EngagementMetadata,
   type ForensicAuditReport,
@@ -12195,5 +12197,173 @@ export function exportEpcConstructionAggregatesAuditXlsx(report: EpcAuditReport,
   return buildCleanXlsxBytes([
     { name: "_Crossfoot_EPC_Audit", rows: auditRows },
     { name: "_Crossfoot_EPC_Sched", rows: schedRows },
+  ]);
+}
+
+/**
+ * v10.3.0: Export Institutional P&C Insurance Brokers, Reinsurance Brokers & MGAs Audit Workbook
+ * (`_Crossfoot_Broker_Audit` with live `=COUNTIF` formulas + 47-col `_Crossfoot_Broker_Sched`).
+ */
+export function exportInsuranceBrokersMgaAuditXlsx(report: BrokerAuditReport, meta?: EngagementMetadata): Uint8Array {
+  const safeText = (v: unknown): string => {
+    const s = String(v ?? "")
+      .replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f\u200B-\u200F\u202A-\u202E\u2060-\u2064\uFEFF\uFFFE\uFFFF]/g, "")
+      .slice(0, 32000);
+    return /^(?:[=+\-@\t\r\n]|\s+[=+\-@])/.test(s) ? `'${s}` : s;
+  };
+  const numCell = (v: number | undefined, ccy: string): SimpleCellInput | string =>
+    v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: ccy === "JPY" || ccy === "KRW" ? 8 : 5 } : "—";
+  const pctCell = (v: number | undefined): SimpleCellInput | string =>
+    v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: 4 } : "—";
+  const intCell = (v: number | undefined): SimpleCellInput | string =>
+    v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: Number.isInteger(v) ? 8 : 5 } : "—";
+  const decCell = (v: number | undefined): SimpleCellInput | string =>
+    v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: 5 } : "—";
+
+  const fmtVal = (v: number | string, unit: BrokerAuditReport["checks"][number]["unit"], ccy: string): string => {
+    if (typeof v === "string") return safeText(v);
+    if (!Number.isFinite(v)) return "—";
+    if (unit === "PERCENT") return safeText(`${(v * 100).toFixed(2)}%`);
+    if (unit === "PRODUCERS") return safeText(`${Math.round(v).toLocaleString("en-US")} producers`);
+    if (unit === "MULTIPLE") return safeText(`${v.toFixed(2)}x`);
+    return safeText(formatBrokerMoney(v, ccy));
+  };
+
+  const metaRows: SimpleSheetInput["rows"] = [
+    ["Crossfoot Institutional P&C Insurance Brokers, Reinsurance Brokers & MGAs Audit Workpaper"],
+    ["Client / Target", safeText(meta?.clientName ?? "—")],
+    ["Engagement Period", safeText(meta?.engagementPeriod ?? report.schedule[report.schedule.length - 1]?.period ?? "—")],
+    ["Prepared By", safeText(meta?.preparedBy ?? "—")],
+    ["Reviewer", safeText(meta?.reviewer ?? "—")],
+    ["Source Workbook", safeText(report.sourceName)],
+    ["Engine Version", `Crossfoot v${CROSSFOOT_VERSION}`],
+    ["Overall Status", safeText(report.overallStatus)],
+    ["Total Checks", report.checks.length > 0 ? { formula: `=COUNTA(A15:A${14 + report.checks.length})`, cachedValue: report.checks.length, styleIdx: 8 } : 0],
+    ["PASS Checks", report.checks.length > 0 ? { formula: `=COUNTIF(G15:G${14 + report.checks.length},"PASS")`, cachedValue: report.passCount, styleIdx: 8 } : 0],
+    ["WARNING Watches", report.checks.length > 0 ? { formula: `=COUNTIF(G15:G${14 + report.checks.length},"WARNING")`, cachedValue: report.warningCount, styleIdx: 8 } : 0],
+    ["FAIL Breaks", report.checks.length > 0 ? { formula: `=COUNTIF(G15:G${14 + report.checks.length},"FAIL")`, cachedValue: report.failCount, styleIdx: 8 } : 0],
+    [],
+    ["ID", "Sheet", "Period", "Check", "Expected", "Actual", "Status", "Cells", "Detail"],
+  ];
+
+  const auditRows: SimpleSheetInput["rows"] = [
+    ...metaRows,
+    ...report.checks.map((c) => [
+      safeText(c.id),
+      safeText(c.sheet),
+      safeText(c.period),
+      safeText(c.label),
+      fmtVal(c.expected, c.unit, c.currency),
+      fmtVal(c.actual, c.unit, c.currency),
+      safeText(c.status),
+      safeText(c.refs.map((r) => `${r.sheet}!${r.address}`).join(", ") || "—"),
+      safeText(c.detail),
+    ]),
+  ];
+
+  const schedRows: SimpleSheetInput["rows"] = [
+    [
+      "Sheet",
+      "Period",
+      "Currency",
+      "Months",
+      "Placed Premium",
+      "Commission Rate %",
+      "Core Comm & Fees",
+      "Contingent Comm",
+      "Contingent Mix %",
+      "Fiduciary Inv Income",
+      "Consulting/Advisory Rev",
+      "Other Rev",
+      "Total Revenue",
+      "Total Growth %",
+      "Organic Growth %",
+      "M&A Growth %",
+      "FX Growth %",
+      "Client Retention %",
+      "Beg Producers",
+      "Producers Hired",
+      "Producers Departed",
+      "End Producers",
+      "Rev / Producer",
+      "Comp & Benefits",
+      "Comp Ratio %",
+      "Other OpEx",
+      "Other OpEx Ratio %",
+      "D&A Expense",
+      "Earnout Change",
+      "SBC Expense",
+      "Operating Income (EBIT)",
+      "EBIT Margin %",
+      "Adjusted EBITDAC",
+      "Adj. EBITDAC Margin %",
+      "Adj. Net Income",
+      "OCF",
+      "CapEx",
+      "FCF",
+      "FCF Margin %",
+      "FCF Conversion %",
+      "Fiduciary Assets",
+      "Fiduciary Liabilities",
+      "Fiduciary Yield %",
+      "Total Debt",
+      "Corporate Cash",
+      "Corporate Net Debt",
+      "Net Leverage (x)",
+    ],
+    ...report.schedule.map((s) => [
+      safeText(s.sheet),
+      safeText(s.period),
+      safeText(s.currency),
+      s.monthsInPeriod > 0 ? intCell(s.monthsInPeriod) : "—",
+      numCell(s.placedPremium, s.currency),
+      pctCell(s.commissionRatePct),
+      numCell(s.coreCommissionsFees, s.currency),
+      numCell(s.contingentCommissions, s.currency),
+      pctCell(s.contingentMixPct),
+      numCell(s.fiduciaryInvIncome, s.currency),
+      numCell(s.consultingAdvisoryRev, s.currency),
+      numCell(s.otherRev, s.currency),
+      numCell(s.totalRevenue, s.currency),
+      pctCell(s.totalRevGrowthPct),
+      pctCell(s.organicGrowthPct),
+      pctCell(s.maGrowthPct),
+      pctCell(s.fxGrowthPct),
+      pctCell(s.clientRetentionPct),
+      intCell(s.begProducers),
+      intCell(s.producersHired),
+      intCell(s.producersDeparted),
+      intCell(s.endProducers),
+      numCell(s.revPerProducer, s.currency),
+      numCell(s.compBenefits, s.currency),
+      pctCell(s.compRatioPct),
+      numCell(s.otherOpex, s.currency),
+      pctCell(s.otherOpexRatioPct),
+      numCell(s.daExpense, s.currency),
+      numCell(s.earnoutChange, s.currency),
+      numCell(s.sbcExpense, s.currency),
+      numCell(s.ebit, s.currency),
+      pctCell(s.ebitMarginPct),
+      numCell(s.adjEbitdac, s.currency),
+      pctCell(s.adjEbitdacMarginPct),
+      numCell(s.adjNetIncome, s.currency),
+      numCell(s.ocf, s.currency),
+      numCell(s.capex, s.currency),
+      numCell(s.fcf, s.currency),
+      pctCell(s.fcfMarginPct),
+      pctCell(s.fcfConversionPct),
+      numCell(s.fiduciaryAssets, s.currency),
+      numCell(s.fiduciaryLiabilities, s.currency),
+      pctCell(s.fiduciaryYieldPct),
+      numCell(s.totalDebt, s.currency),
+      numCell(s.corporateCash, s.currency),
+      numCell(s.netDebt, s.currency),
+      decCell(s.netLeverageX),
+    ]),
+  ];
+
+  return buildCleanXlsxBytes([
+    { name: "_Crossfoot_Broker_Audit", rows: auditRows },
+    { name: "_Crossfoot_Broker_Sched", rows: schedRows },
   ]);
 }
