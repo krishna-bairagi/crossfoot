@@ -856,12 +856,18 @@ function isRef3d(rn: ExprNode): boolean {
   return false;
 }
 
-function has3dRef(node: ExprNode, ctx: EvalContext, depth = 0, strictAllCalls = false): boolean {
+function has3dRef(
+  node: ExprNode,
+  ctx: EvalContext,
+  depth = 0,
+  strictAllCalls = false,
+  visitedNames?: Set<string>,
+): boolean {
   if (depth > 16) return false;
   if (isRef3d(node)) return true;
-  // RT143-10 + RT144-07 + RT145-09: Recurse into unary, binary (+0, *1, etc.) and function calls so 3D refs always reject cleanly with #VALUE!
-  if (node.kind === "unary") return has3dRef(node.arg, ctx, depth + 1, strictAllCalls);
-  if (node.kind === "binary") return has3dRef(node.left, ctx, depth + 1, strictAllCalls) || has3dRef(node.right, ctx, depth + 1, strictAllCalls);
+  // RT143-10 + RT144-07 + RT145-09 + RT146-11: Recurse into unary, binary, calls & defined-name bodies so 3D refs always reject cleanly with #VALUE!
+  if (node.kind === "unary") return has3dRef(node.arg, ctx, depth + 1, strictAllCalls, visitedNames);
+  if (node.kind === "binary") return has3dRef(node.left, ctx, depth + 1, strictAllCalls, visitedNames) || has3dRef(node.right, ctx, depth + 1, strictAllCalls, visitedNames);
   if (node.kind === "call") {
     const AGG_3D_FNS = new Set([
       "SUM", "AVERAGE", "AVERAGEA", "COUNT", "COUNTA", "MIN", "MINA", "MAX", "MAXA",
@@ -869,7 +875,22 @@ function has3dRef(node: ExprNode, ctx: EvalContext, depth = 0, strictAllCalls = 
       "VAR", "VAR.S", "VAR.P", "VARA", "VARPA", "AND", "OR", "SKEW", "KURT",
     ]);
     if (strictAllCalls || !AGG_3D_FNS.has(node.fn)) {
-      if (node.args.some((a) => has3dRef(a, ctx, depth + 1, strictAllCalls))) return true;
+      if (node.args.some((a) => has3dRef(a, ctx, depth + 1, strictAllCalls, visitedNames))) return true;
+    }
+  }
+  if (strictAllCalls && node.kind === "name" && ctx.resolveDefinedName) {
+    const k = node.name.toUpperCase();
+    const seen = visitedNames ?? new Set<string>();
+    if (!seen.has(k)) {
+      const def = ctx.resolveDefinedName(node.name);
+      if (typeof def === "string" && def.trim()) {
+        const parsedDef = parseFormulaAst(def.startsWith("=") ? def : `=${def}`);
+        if (parsedDef.ast) {
+          const nextSeen = new Set(seen);
+          nextSeen.add(k);
+          if (has3dRef(parsedDef.ast, ctx, depth + 1, true, nextSeen)) return true;
+        }
+      }
     }
   }
   const rn = resolveAstToRefNode(node, ctx);
@@ -1291,6 +1312,8 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     "T.INV.LT_ADD", "F.DIST.LT_ADD", "HYPGEOM.DIST.LT_ADD", "NEGBINOM.DIST.LT_ADD", "CHISQ.INV.LT_ADD",
     // v15.5.0 (1,680 CANONICAL FNS!!): F.INV.LT_ADD broadcast
     "F.INV.LT_ADD",
+    // v15.6.0 (1,690 CANONICAL FNS!!): +8 Functional Operator *_ADD broadcast
+    "ADD_ADD", "MINUS_ADD", "MULTIPLY_ADD", "DIVIDE_ADD", "POW_ADD", "EQ_ADD", "NE_ADD", "GT_ADD",
     "DAYS360_ADD", "BASE_ADD", "DECIMAL_ADD",
     "T.INV.LT", "CHISQ.INV.LT", "F.INV.LT", "ROMAN_ADD", "COMBINA_ADD", "PERMUTATIONA_ADD",
     "NORM.DIST.LT", "LOGNORM.DIST.LT", "GAMMA.DIST.LT", "BINOM.DIST.LT", "POISSON.DIST.LT",
@@ -1482,8 +1505,27 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       fn === "NEGBINOM.DIST.LT_ADD" ||
       fn === "CHISQ.INV.LT_ADD" ||
       fn === "F.INV.LT_ADD" ||
-      fn === "ERRORTYPE_ADD";
-    if (isAddStrict3dBroadcast && args.some((a) => has3dRef(a, ctx))) {
+      fn === "ERRORTYPE_ADD" ||
+      fn === "ADD_ADD" ||
+      fn === "MINUS_ADD" ||
+      fn === "MULTIPLY_ADD" ||
+      fn === "DIVIDE_ADD" ||
+      fn === "POW_ADD" ||
+      fn === "EQ_ADD" ||
+      fn === "NE_ADD" ||
+      fn === "GT_ADD";
+    const isAddStrict3dAllCalls =
+      fn === "F.INV.LT_ADD" ||
+      fn === "ERRORTYPE_ADD" ||
+      fn === "ADD_ADD" ||
+      fn === "MINUS_ADD" ||
+      fn === "MULTIPLY_ADD" ||
+      fn === "DIVIDE_ADD" ||
+      fn === "POW_ADD" ||
+      fn === "EQ_ADD" ||
+      fn === "NE_ADD" ||
+      fn === "GT_ADD";
+    if (isAddStrict3dBroadcast && args.some((a) => has3dRef(a, ctx, 0, isAddStrict3dAllCalls))) {
       return { status: "ERROR", errorCode: "#VALUE!" };
     }
     const evaluatedArgs = args.map((a, idx) =>
@@ -18559,12 +18601,14 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     case "FORECAST.ETS.MULT_ADD":
     case "LEGACY.FORECAST.ETS.MULT":
     case "FORECAST.ETS.PI.MULT":
+    case "FORECAST.ETS.PI.MULT_ADD":
     case "LEGACY.FORECAST.ETS.PI.MULT":
     case "FORECAST.ETS.STAT.MULT":
+    case "FORECAST.ETS.STAT.MULT_ADD":
     case "LEGACY.FORECAST.ETS.STAT.MULT": {
       if (fn.endsWith("_ADD")) {
         const baseEts = fn.slice(0, -4);
-        if (args.some((a) => has3dRef(a, ctx))) return { status: "ERROR", errorCode: "#VALUE!" };
+        if (args.some((a) => has3dRef(a, ctx, 0, true))) return { status: "ERROR", errorCode: "#VALUE!" };
         const minReq = baseEts === "FORECAST.ETS.SEASONALITY" || baseEts === "FORECAST.ETS.STAT" ? 2 : 3;
         for (let i = 0; i < Math.min(args.length, minReq); i++) {
           if (args[i]!.kind === "empty_arg") return { status: "ERROR", errorCode: "#VALUE!" };
@@ -19807,14 +19851,19 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     // --- v4.0.0 (RT30-17 hardened) + v11.2.0 (HISTORIC 1,250 CANONICAL FNS!!): +10 Canonical Functional Arithmetic & Comparison Operator Functions & LEGACY.* Twins ---
     // ADD, MINUS, MULTIPLY, DIVIDE, GT, GTE, LT, LTE, EQ, NE + LEGACY.{ADD,MINUS,MULTIPLY,DIVIDE,GT,GTE,LT,LTE,EQ,NE}
     case "ADD":
+    case "ADD_ADD":
     case "LEGACY.ADD":
     case "MINUS":
+    case "MINUS_ADD":
     case "LEGACY.MINUS":
     case "MULTIPLY":
+    case "MULTIPLY_ADD":
     case "LEGACY.MULTIPLY":
     case "DIVIDE":
+    case "DIVIDE_ADD":
     case "LEGACY.DIVIDE":
     case "GT":
+    case "GT_ADD":
     case "LEGACY.GT":
     case "GTE":
     case "LEGACY.GTE":
@@ -19823,16 +19872,45 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     case "LTE":
     case "LEGACY.LTE":
     case "EQ":
+    case "EQ_ADD":
     case "LEGACY.EQ":
     case "NE":
+    case "NE_ADD":
     case "LEGACY.NE": {
       if (args.length !== 2) return { status: "ERROR", errorCode: "#VALUE!" };
+      const isAddOp = fn.endsWith("_ADD");
       const isLegOp = fn.startsWith("LEGACY.");
-      const baseOp = isLegOp ? fn.slice(7) : fn;
-      if (isLegOp && (args[0]!.kind === "empty_arg" || args[1]!.kind === "empty_arg")) {
+      const baseOp = isLegOp ? fn.slice(7) : isAddOp ? fn.slice(0, -4) : fn;
+      if ((isLegOp || isAddOp) && (args[0]!.kind === "empty_arg" || args[1]!.kind === "empty_arg")) {
+        return { status: "ERROR", errorCode: "#VALUE!" };
+      }
+      if (isAddOp && (has3dRef(args[0]!, ctx, 0, true) || has3dRef(args[1]!, ctx, 0, true))) {
         return { status: "ERROR", errorCode: "#VALUE!" };
       }
       const evalBinArg = (node: ExprNode): EvalResult => {
+        if (isAddOp) {
+          const rn = resolveAstToRefNode(node, ctx) ?? node;
+          let r: EvalResult;
+          if (rn.kind === "range") {
+            if (rn.start.col !== rn.end.col || rn.start.row !== rn.end.row || rn.start.sheetEnd || rn.end.sheetEnd || rn.start.sheet?.includes(":") || (rn.end.sheet && rn.start.sheet !== rn.end.sheet)) {
+              return { status: "ERROR", errorCode: "#VALUE!" };
+            }
+            r = ctx.getCellValue(rn.start.sheet ?? ctx.currentSheet, rn.start.col, rn.start.row);
+          } else {
+            r = evaluateAst(node, ctx);
+          }
+          if (r.status !== "OK") return r;
+          if (r.matrixErrors) {
+            const fe = Object.values(r.matrixErrors)[0];
+            if (fe) return { status: "ERROR", errorCode: fe };
+          }
+          if (r.lambda) return { status: "ERROR", errorCode: "#VALUE!" };
+          if (r.matrix) {
+            if (r.matrix.length !== 1 || (r.matrix[0]?.length ?? 0) !== 1) return { status: "ERROR", errorCode: "#VALUE!" };
+            return { status: "OK", value: r.matrix[0]![0]! };
+          }
+          return r;
+        }
         if (isLegOp) {
           if (node.kind === "range") return { status: "ERROR", errorCode: "#VALUE!" };
           if (node.kind === "name" && resolveAstToRefNode(node, ctx)?.kind === "range") {
@@ -19856,6 +19934,9 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       const isArith = baseOp === "ADD" || baseOp === "MINUS" || baseOp === "MULTIPLY" || baseOp === "DIVIDE";
       const evalPair = (av: EvalScalar, bv: EvalScalar): EvalResult => {
         if (isArith) {
+          if (isAddOp && (typeof av === "boolean" || typeof bv === "boolean")) {
+            return { status: "ERROR", errorCode: "#VALUE!" };
+          }
           const a = toArithNum(av);
           const b = toArithNum(bv);
           if (Number.isNaN(a) || Number.isNaN(b)) return { status: "ERROR", errorCode: "#VALUE!" };
@@ -19936,12 +20017,38 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     // --- v4.1.0 (RT31-08..RT31-12, RT31-17 hardened): +10 Canonical Financial, Analytics & Sheets Operator Functions (520 -> 530!) ---
     // POW, UMINUS, UPLUS, UNARY_PERCENT, AVERAGE.WEIGHTED, COUNTUNIQUE, COUNTUNIQUEIFS, ISDATE, PERCENTIF, SORTN
     case "POW":
+    case "POW_ADD":
     case "LEGACY.POW": {
       if (args.length !== 2) return { status: "ERROR", errorCode: "#VALUE!" };
+      const isAddPow = fn === "POW_ADD";
       const isLegPow = fn === "LEGACY.POW";
-      if (isLegPow && (args[0]!.kind === "empty_arg" || args[1]!.kind === "empty_arg")) return { status: "ERROR", errorCode: "#VALUE!" };
+      if ((isLegPow || isAddPow) && (args[0]!.kind === "empty_arg" || args[1]!.kind === "empty_arg")) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (isAddPow && (has3dRef(args[0]!, ctx, 0, true) || has3dRef(args[1]!, ctx, 0, true))) return { status: "ERROR", errorCode: "#VALUE!" };
       // RT31-09: Use getRangeMatrix when argument is a direct range so `=POW(A2:A3, 2)` works!
       const evalArgOrRange = (node: ExprNode): EvalResult => {
+        if (isAddPow) {
+          const rn = resolveAstToRefNode(node, ctx) ?? node;
+          let r: EvalResult;
+          if (rn.kind === "range") {
+            if (rn.start.col !== rn.end.col || rn.start.row !== rn.end.row || rn.start.sheetEnd || rn.end.sheetEnd || rn.start.sheet?.includes(":") || (rn.end.sheet && rn.start.sheet !== rn.end.sheet)) {
+              return { status: "ERROR", errorCode: "#VALUE!" };
+            }
+            r = ctx.getCellValue(rn.start.sheet ?? ctx.currentSheet, rn.start.col, rn.start.row);
+          } else {
+            r = evaluateAst(node, ctx);
+          }
+          if (r.status !== "OK") return r;
+          if (r.matrixErrors) {
+            const fe = Object.values(r.matrixErrors)[0];
+            if (fe) return { status: "ERROR", errorCode: fe };
+          }
+          if (r.lambda) return { status: "ERROR", errorCode: "#VALUE!" };
+          if (r.matrix) {
+            if (r.matrix.length !== 1 || (r.matrix[0]?.length ?? 0) !== 1) return { status: "ERROR", errorCode: "#VALUE!" };
+            return { status: "OK", value: r.matrix[0]![0]! };
+          }
+          return r;
+        }
         if (isLegPow) {
           if (node.kind === "range") return { status: "ERROR", errorCode: "#VALUE!" };
           if (node.kind === "name" && resolveAstToRefNode(node, ctx)?.kind === "range") return { status: "ERROR", errorCode: "#VALUE!" };
@@ -19961,7 +20068,7 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       if (bR.status !== "OK") return bR;
       if (aR.lambda || bR.lambda) return { status: "ERROR", errorCode: "#VALUE!" };
       const evalPow = (av: EvalScalar, bv: EvalScalar): EvalResult => {
-        if (isLegPow && (typeof av === "boolean" || typeof bv === "boolean")) {
+        if ((isLegPow || isAddPow) && (typeof av === "boolean" || typeof bv === "boolean")) {
           return { status: "ERROR", errorCode: "#VALUE!" };
         }
         const a = toArithNum(av);
@@ -23085,7 +23192,8 @@ function evaluateForecastEtsFamily(fn: string, args: ExprNode[], ctx: EvalContex
   let aggArgIdx = 4;
 
   const evalStrictScalarArg = (a: ExprNode): EvalResult => {
-    const rn = a.kind === "name" ? (resolveAstToRefNode(a, ctx) ?? a) : a;
+    // RT146-17: Resolve all reference-producing expressions (OFFSET/INDIRECT/INDEX/names) uniformly!
+    const rn = resolveAstToRefNode(a, ctx) ?? a;
     let r: EvalResult;
     if (rn.kind === "range") {
       if (allow1x1Add) {

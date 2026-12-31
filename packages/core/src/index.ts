@@ -142,4 +142,5 @@ export * from "./primeBrokerageMarginEngine.ts";
 export * from "./fxDerivativesVolEngine.ts";
 export * from "./insuranceAlmEngine.ts";
 export * from "./pensionLdiEngine.ts";
+export * from "./ventureDebtEngine.ts";
 export * from "./dealRoom.ts";

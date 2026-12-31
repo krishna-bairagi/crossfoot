@@ -336,6 +336,9 @@ import {
   formatLdiMoney,
   renderPensionLdiMarkdown,
   runPensionLdiAudit,
+  formatVdebtMoney,
+  renderVentureDebtMarkdown,
+  runVentureDebtAudit,
   formatChemUnitMoney,
   buildSaasAuditMemoMarkdown,
   buildSignOffLedgerCsv,
@@ -593,6 +596,7 @@ import {
   type FxDerivativesAuditReport,
   type InsuranceAlmAuditReport,
   type PensionLdiAuditReport,
+  type VentureDebtAuditReport,
   type ReviewerSignOff,
   type RoundingMode,
   type SaasCohortAuditReport,
@@ -740,6 +744,7 @@ import {
   exportFxDerivativesVolAuditXlsx,
   exportInsuranceAlmAuditXlsx,
   exportPensionLdiAuditXlsx,
+  exportVentureDebtAuditXlsx,
   exportSaasCohortAuditXlsx,
   exportSensitivityXlsx,
   exportSurgicalAuditedXlsx,
@@ -976,6 +981,7 @@ interface StudioState {
   fxderivReport: FxDerivativesAuditReport | null;
   almReport: InsuranceAlmAuditReport | null;
   ldiReport: PensionLdiAuditReport | null;
+  vdebtReport: VentureDebtAuditReport | null;
   dealRoomReport: DealRoomDiligenceReport | null;
   activeExcelRiskKind: string | null;
   excelRiskCursor: number;
@@ -1155,6 +1161,7 @@ const state: StudioState = {
   fxderivReport: null,
   almReport: null,
   ldiReport: null,
+  vdebtReport: null,
   dealRoomReport: null,
   activeExcelRiskKind: null,
   excelRiskCursor: 0,
@@ -1894,6 +1901,8 @@ async function switchActiveBinderDoc(idx: number): Promise<void> {
   resetAlmCopyState();
   state.ldiReport = null;
   resetLdiCopyState();
+  state.vdebtReport = null;
+  resetVdebtCopyState();
   divRecapCopyGen++;
   if (divRecapCopyTimer) {
     clearTimeout(divRecapCopyTimer);
@@ -2098,6 +2107,8 @@ async function loadSamplePack(packId: string, opts?: { preserveBanner?: boolean 
   resetAlmCopyState();
   state.ldiReport = null;
   resetLdiCopyState();
+  state.vdebtReport = null;
+  resetVdebtCopyState();
   document.getElementById("binder-panel")?.classList.add("hidden");
   document.getElementById("model-diff-panel")?.classList.add("hidden");
   document.getElementById("export-model-diff-xlsx-btn")?.classList.add("hidden");
@@ -2369,6 +2380,12 @@ function recomputeReportAndRender(): void {
     else {
       state.ldiReport = null;
       resetLdiCopyState();
+    }
+    const vdebtPanelSolo = document.getElementById("vdebt-panel");
+    if (vdebtPanelSolo && !vdebtPanelSolo.classList.contains("hidden")) recomputeAndRenderVdebtPanel();
+    else {
+      state.vdebtReport = null;
+      resetVdebtCopyState();
     }
     return;
   }
@@ -3249,6 +3266,13 @@ function recomputeReportAndRender(): void {
   } else {
     state.ldiReport = null;
     resetLdiCopyState();
+  }
+  const vdebtPanel = document.getElementById("vdebt-panel");
+  if (vdebtPanel && !vdebtPanel.classList.contains("hidden")) {
+    recomputeAndRenderVdebtPanel();
+  } else {
+    state.vdebtReport = null;
+    resetVdebtCopyState();
   }
   // RT11-15: Keep #ixbrl-facts-view synced on materiality/rounding/recipe changes!
   if (state.ixbrlResult) {
@@ -4458,6 +4482,8 @@ function resetByodSessionState(): void {
   resetAlmCopyState();
   state.ldiReport = null;
   resetLdiCopyState();
+  state.vdebtReport = null;
+  resetVdebtCopyState();
   document.getElementById("binder-panel")?.classList.add("hidden");
   document.getElementById("model-diff-panel")?.classList.add("hidden");
   document.getElementById("export-model-diff-xlsx-btn")?.classList.add("hidden");
@@ -5461,6 +5487,7 @@ function wireEvents(): void {
       closeFxDerivPanel();
       closeAlmPanel();
       closeLdiPanel();
+      closeVdebtPanel();
       return;
     }
 
@@ -6141,6 +6168,7 @@ function wireEvents(): void {
   wireFxDerivPanelEvents();
   wireAlmPanelEvents();
   wireLdiPanelEvents();
+  wireVdebtPanelEvents();
   wireDealRoomPanelEvents();
   wireManualSnipDrag();
 }
@@ -6291,6 +6319,8 @@ function resetSensitivityAndRiskUi(): void {
   resetAlmCopyState();
   state.ldiReport = null;
   resetLdiCopyState();
+  state.vdebtReport = null;
+  resetVdebtCopyState();
   state.dealRoomReport = null;
   lastSensWorkbookFileName = "";
   const sensPanel = document.getElementById("sensitivity-panel");
@@ -8305,6 +8335,19 @@ function resetSensitivityAndRiskUi(): void {
   if (ldiGrid) clearChildren(ldiGrid);
   const ldiTbody = document.getElementById("ldi-checks-tbody");
   if (ldiTbody) clearChildren(ldiTbody);
+  document.getElementById("vdebt-panel")?.classList.add("hidden");
+  document.getElementById("open-vdebt-btn")?.setAttribute("aria-expanded", "false");
+  const vdebtSummary = document.getElementById("vdebt-summary");
+  if (vdebtSummary) vdebtSummary.textContent = "";
+  const vdebtExpBtn = document.getElementById("vdebt-export-xlsx-btn") as HTMLButtonElement | null;
+  if (vdebtExpBtn) vdebtExpBtn.disabled = true;
+  const vdebtCopyBtn = document.getElementById("vdebt-copy-md-btn") as HTMLButtonElement | null;
+  resetVdebtCopyState();
+  if (vdebtCopyBtn) vdebtCopyBtn.disabled = true;
+  const vdebtGrid = document.getElementById("vdebt-summary-grid");
+  if (vdebtGrid) clearChildren(vdebtGrid);
+  const vdebtTbody = document.getElementById("vdebt-checks-tbody");
+  if (vdebtTbody) clearChildren(vdebtTbody);
   const autoGrid = document.getElementById("auto-summary-grid");
   if (autoGrid) clearChildren(autoGrid);
   const autoTbody = document.getElementById("auto-checks-tbody");
@@ -40439,6 +40482,262 @@ function wireLdiPanelEvents(): void {
       if (gen === ldiCopyGen) {
         copyMdBtn.textContent = "Copy LDI Memo";
         showErrorBanner("Clipboard write blocked by browser — download Pension LDI .xlsx instead.");
+      }
+    }
+  });
+}
+
+// ── v15.6.0 (1,690 CANONICAL FUNCTIONS · 34th ENTERPRISE SUPER-ENGINE): Private Credit & Venture Debt Drawer ──
+let vdebtCopyGen = 0;
+let vdebtCopyTimer: ReturnType<typeof setTimeout> | null = null;
+
+function resetVdebtCopyState(): void {
+  vdebtCopyGen++;
+  if (vdebtCopyTimer) {
+    clearTimeout(vdebtCopyTimer);
+    vdebtCopyTimer = null;
+  }
+  const copyBtn = document.getElementById("vdebt-copy-md-btn");
+  if (copyBtn) copyBtn.textContent = "Copy Venture Debt Memo";
+}
+
+function closeVdebtPanel(): void {
+  const panel = document.getElementById("vdebt-panel");
+  const openBtn = document.getElementById("open-vdebt-btn");
+  if (panel) panel.classList.add("hidden");
+  if (openBtn) openBtn.setAttribute("aria-expanded", "false");
+  resetVdebtCopyState();
+}
+
+function recomputeAndRenderVdebtPanel(): void {
+  const summaryEl = document.getElementById("vdebt-summary");
+  const gridEl = document.getElementById("vdebt-summary-grid");
+  const tbody = document.getElementById("vdebt-checks-tbody");
+  const exportBtn = document.getElementById("vdebt-export-xlsx-btn") as HTMLButtonElement | null;
+  const copyBtn = document.getElementById("vdebt-copy-md-btn") as HTMLButtonElement | null;
+  if (!summaryEl || !gridEl || !tbody) return;
+  resetVdebtCopyState();
+  clearChildren(gridEl);
+  clearChildren(tbody);
+
+  const activePdfRaw = state.pdfModel && (state.pdfModel.tables.length > 0 || state.pdfModel.narrativeClaims.length > 0) ? state.pdfModel : undefined;
+  const activePdf = activePdfRaw
+    ? applyTableScaleOverrides(activePdfRaw, state.tableScaleOverrides, state.roundingMode)
+    : undefined;
+  if (!state.xlsxModel && !activePdf) {
+    summaryEl.textContent = "Upload an Excel (.xlsx / .csv) or PDF Private Credit / Venture Debt term sheet or facility model first.";
+    if (exportBtn) exportBtn.disabled = true;
+    if (copyBtn) copyBtn.disabled = true;
+    state.vdebtReport = null;
+    return;
+  }
+
+  const matDollars = Number(state.materialityMicro) / 1_000_000;
+  const matSelectEl = document.getElementById("materiality-select") as HTMLSelectElement | null;
+  const explicitZeroMat = Boolean(matSelectEl && matSelectEl.value === "custom" && matDollars === 0);
+  const report = runVentureDebtAudit(
+    { xlsxModel: state.xlsxModel ?? undefined, pdfModel: activePdf },
+    { materiality: matDollars > 0 ? matDollars : explicitZeroMat ? 0 : undefined },
+  );
+  state.vdebtReport = report;
+
+  if (report.overallStatus === "INCOMPLETE") {
+    summaryEl.textContent = report.warnings[0] || "No Institutional Private Credit / Venture Debt facility model detected.";
+    if (exportBtn) exportBtn.disabled = true;
+    if (copyBtn) copyBtn.disabled = true;
+    return;
+  }
+  if (exportBtn) exportBtn.disabled = false;
+  if (copyBtn) copyBtn.disabled = false;
+
+  const m = report.metrics;
+  const ccy = m.currency || "USD";
+  const fm = (v?: number) => (v !== undefined && Number.isFinite(v) ? formatVdebtMoney(v, ccy) : "—");
+  const fp = (v?: number) => (v !== undefined && Number.isFinite(v) ? `${v.toFixed(2)}%` : "—");
+  const fx = (v?: number) => (v !== undefined && Number.isFinite(v) ? `${v.toFixed(2)}x` : "—");
+  const fmo = (v?: number) => (v !== undefined && Number.isFinite(v) ? `${v.toFixed(1)}m` : "—");
+  const warnSuffix = report.warnings.length > 0 ? ` · ⚠ ${report.warnings.length} note${report.warnings.length === 1 ? "" : "s"}` : "";
+  summaryEl.textContent = `Venture Debt ${m.vdebtScore}/100 (${m.vdebtGrade}) · ${report.overallStatus} · LTV ${fp(m.ltvPct)} · Debt/ARR ${fx(m.debtToArrX)} · Runway ${fmo(m.cashRunwayMonths)} · Warrant ${fp(m.warrantDilutionPct)} · ${report.passCount} Pass · ${report.warningCount} Watch · ${report.failCount} Fail${warnSuffix}`;
+
+  const cardSt = (list: VentureDebtAuditReport["checks"]): "PASS" | "WARNING" | "FAIL" | "N/A" =>
+    list.length === 0 ? "N/A" : list.some((c) => c.status === "FAIL") ? "FAIL" : list.some((c) => c.status === "WARNING") ? "WARNING" : "PASS";
+  const addCard = (title: string, status: "PASS" | "WARNING" | "FAIL" | "N/A", lines: string[]) => {
+    const card = el("div", "covenant-card");
+    const head = el("div", "covenant-card-head");
+    head.appendChild(el("strong", "", title));
+    head.appendChild(
+      el(
+        "span",
+        `sev-badge ${status === "FAIL" ? "sev-red" : status === "WARNING" ? "sev-amber" : status === "N/A" ? "" : "sev-green"}`,
+        status === "WARNING" ? "WATCH" : status,
+      ),
+    );
+    card.appendChild(head);
+    for (const ln of lines) card.appendChild(el("div", "mono-sm", ln));
+    gridEl.appendChild(card);
+  };
+
+  const cErr = report.checks.filter((c) => c.kind === "VDEBT_EVAL_ERROR");
+  const cSz = report.checks.filter((c) => c.kind === "VDEBT_SIZING_LTV");
+  const cPr = report.checks.filter((c) => c.kind === "VDEBT_PRICING_EOT");
+  const cWr = report.checks.filter((c) => c.kind === "VDEBT_WARRANT_DILUTION");
+  const cRw = report.checks.filter((c) => c.kind === "VDEBT_RUNWAY_COVENANT");
+  const cTr = report.checks.filter((c) => c.kind === "VDEBT_TRANCHE_BOOK");
+
+  if (cErr.length > 0) {
+    addCard("Formula Integrity Gate", "FAIL", [
+      `${cErr.length} live formula error${cErr.length === 1 ? "" : "s"} detected on Venture Debt sheets`,
+      "Facility sizing, warrant dilution & runway covenants cannot be certified until broken formulas are fixed",
+    ]);
+  }
+  addCard("Facility Sizing & LTV / ARR", cardSt(cSz), [
+    `Commit: ${fm(m.totalCommitment)} · Drawn: ${fm(m.drawnPrincipal)} · Undrawn: ${fm(m.undrawnAvailability)}`,
+    `LTV: ${fp(m.ltvPct)} · Debt/ARR: ${fx(m.debtToArrX)} · Utilization: ${fp(m.utilizationPct)}`,
+  ]);
+  addCard("Pricing, EOT Fee & Yield", cardSt(cPr), [
+    `Coupon: ${fp(m.cashCouponPct)} · EOT Fee: ${fp(m.eotFeePct)} (${fm(m.eotFeeAmount)})`,
+    `Effective Yield: ${fp(m.effectiveYieldPct)} · Term/IO: ${fmo(m.termMonths)} / ${fmo(m.ioMonths)}`,
+  ]);
+  addCard("Warrant Coverage & Dilution", cardSt(cWr), [
+    `Coverage: ${fp(m.warrantCoveragePct)} · Value: ${fm(m.warrantValue)}`,
+    `FD Dilution: ${fp(m.warrantDilutionPct)} · Strike: ${fm(m.warrantStrikePrice)}`,
+  ]);
+  addCard("Cash Runway & Covenants", cardSt(cRw), [
+    `Cash: ${fm(m.unrestrictedCash)} · Burn: ${fm(m.monthlyNetBurn)}/mo · Runway: ${fmo(m.cashRunwayMonths)}`,
+    `Min Cash Cov: ${fm(m.minCashCovenant)} · Min ARR Cov: ${fm(m.minArrCovenant)}`,
+  ]);
+  if (cTr.length > 0) {
+    addCard("Facility Tranche Schedule", cardSt(cTr), [
+      `Tranches: ${m.trancheCount} · Total Commit: ${fm(m.trancheTotalCommitment)}`,
+      `Total Drawn: ${fm(m.trancheTotalDrawn)} · Total Undrawn: ${fm(m.trancheTotalUndrawn)}`,
+    ]);
+  }
+  if (report.warnings.length > 0) {
+    const shown = report.warnings.slice(0, 4);
+    if (report.warnings.length > 4) shown.push(`…and ${report.warnings.length - 4} more note(s)`);
+    addCard(`Scope Notes & Warnings (${report.warnings.length})`, "WARNING", shown);
+  }
+
+  const fmtVal = (v: number | undefined, unit: VentureDebtAuditReport["checks"][number]["unit"], c: string) => {
+    if (v === undefined || !Number.isFinite(v)) return "—";
+    if (unit === "PCT") return `${v.toFixed(2)}%`;
+    if (unit === "X") return `${v.toFixed(2)}x`;
+    if (unit === "MONTHS") return `${v.toFixed(1)} mos`;
+    if (unit === "SHARES") return Math.round(v).toLocaleString("en-US");
+    return formatVdebtMoney(v, c);
+  };
+
+  const validSheetNames = new Set((state.xlsxModel?.sheets ?? []).map((s) => s.name.toLowerCase()));
+  for (const c of report.checks) {
+    const tr = el("tr");
+    tr.appendChild(el("td", "mono-sm", c.id));
+    const tdDesc = el("td");
+    tdDesc.appendChild(el("div", "fw-600", c.title));
+    tdDesc.appendChild(el("div", "mono-sm muted", c.detail));
+    tr.appendChild(tdDesc);
+    tr.appendChild(el("td", "mono-sm", fmtVal(c.expectedValue, c.unit, c.currency || ccy)));
+    tr.appendChild(el("td", "mono-sm", fmtVal(c.actualValue, c.unit, c.currency || ccy)));
+    const tdRefs = el("td");
+    const seenRefKeys = new Set<string>();
+    const uniqRefs = c.refs.filter((r) => {
+      const k = `${r.sourceKind ?? "xlsx"}:${r.sheet}!${r.address}`;
+      if (seenRefKeys.has(k)) return false;
+      seenRefKeys.add(k);
+      return true;
+    });
+    if (uniqRefs.length === 0) {
+      tdRefs.appendChild(el("span", "mono-sm muted", "—"));
+    } else {
+      uniqRefs.forEach((r, idx) => {
+        if (idx > 0) tdRefs.appendChild(document.createTextNode(" "));
+        if (r.sourceKind !== "pdf" && validSheetNames.has(r.sheet.toLowerCase())) {
+          const btn = el("button", "cell-jump-btn mono-sm", `${r.sheet}!${r.address}`);
+          btn.type = "button";
+          btn.addEventListener("click", () => jumpToWorkbookCell(r.sheet, r.address));
+          tdRefs.appendChild(btn);
+        } else {
+          const refText = r.sourceKind === "pdf" ? `${r.sheet} (${r.address})` : `${r.sheet}!${r.address}`;
+          tdRefs.appendChild(el("span", "mono-sm muted", refText));
+        }
+      });
+    }
+    tr.appendChild(tdRefs);
+    const tdSt = el("td");
+    tdSt.appendChild(
+      el(
+        "span",
+        `sev-badge ${c.status === "FAIL" ? "sev-red" : c.status === "WARNING" ? "sev-amber" : "sev-green"}`,
+        c.status === "WARNING" ? "WATCH" : c.status,
+      ),
+    );
+    tr.appendChild(tdSt);
+    tbody.appendChild(tr);
+  }
+}
+
+function wireVdebtPanelEvents(): void {
+  const openBtn = document.getElementById("open-vdebt-btn");
+  const closeBtn = document.getElementById("close-vdebt-btn");
+  const panel = document.getElementById("vdebt-panel");
+  const exportXlsxBtn = document.getElementById("vdebt-export-xlsx-btn");
+  const copyMdBtn = document.getElementById("vdebt-copy-md-btn");
+
+  openBtn?.addEventListener("click", () => {
+    if (!panel) return;
+    const isHidden = panel.classList.contains("hidden");
+    if (isHidden) {
+      panel.classList.remove("hidden");
+      openBtn.setAttribute("aria-expanded", "true");
+      recomputeAndRenderVdebtPanel();
+    } else {
+      closeVdebtPanel();
+    }
+  });
+  closeBtn?.addEventListener("click", () => closeVdebtPanel());
+
+  exportXlsxBtn?.addEventListener("click", () => {
+    if (!state.vdebtReport) recomputeAndRenderVdebtPanel();
+    if (!state.vdebtReport || state.vdebtReport.overallStatus === "INCOMPLETE") return;
+    try {
+      const bytes = exportVentureDebtAuditXlsx(state.vdebtReport, state.engagement);
+      const base =
+        state.vdebtReport.sourceName
+          .replace(/\.(?:xlsx|csv|tsv|pdf)$/i, "")
+          .replace(/[^A-Za-z0-9._-]+/g, "_")
+          .replace(/^\.+/, "")
+          .slice(0, 48) || "venture_debt";
+      triggerDownload(bytes, `${base}_Venture_Debt_Audit.xlsx`, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+    } catch (err) {
+      showErrorBanner(`Venture Debt .xlsx export failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  });
+
+  copyMdBtn?.addEventListener("click", async () => {
+    if (!state.vdebtReport) recomputeAndRenderVdebtPanel();
+    if (!state.vdebtReport || state.vdebtReport.overallStatus === "INCOMPLETE") return;
+    const gen = ++vdebtCopyGen;
+    if (vdebtCopyTimer) {
+      clearTimeout(vdebtCopyTimer);
+      vdebtCopyTimer = null;
+    }
+    const md = renderVentureDebtMarkdown(state.vdebtReport, state.engagement)
+      .replace(/\r\n?/g, "\n")
+      .replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f\u00AD\u061C\u200B-\u200F\u2028-\u202E\u2060-\u2069\uFEFF]/g, "?");
+    copyMdBtn.textContent = "Copy Venture Debt Memo";
+    try {
+      await navigator.clipboard.writeText(md);
+      if (gen !== vdebtCopyGen || panel?.classList.contains("hidden")) return;
+      copyMdBtn.textContent = "Copied Venture Debt Memo ✓";
+      if (vdebtCopyTimer) clearTimeout(vdebtCopyTimer);
+      vdebtCopyTimer = setTimeout(() => {
+        if (gen !== vdebtCopyGen) return;
+        copyMdBtn.textContent = "Copy Venture Debt Memo";
+        vdebtCopyTimer = null;
+      }, 2000);
+    } catch {
+      if (gen === vdebtCopyGen) {
+        copyMdBtn.textContent = "Copy Venture Debt Memo";
+        showErrorBanner("Clipboard write blocked by browser — download Venture Debt .xlsx instead.");
       }
     }
   });

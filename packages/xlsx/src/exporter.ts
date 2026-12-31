@@ -277,6 +277,7 @@ import {
   type FxDerivativesAuditReport,
   type InsuranceAlmAuditReport,
   type PensionLdiAuditReport,
+  type VentureDebtAuditReport,
   type SaasCohortAuditReport,
   type EngagementMetadata,
   type ForensicAuditReport,
@@ -692,8 +693,11 @@ function buildWorksheetXmlFromRows(rows: SimpleSheetInput["rows"]): string {
             : typeof obj.value === "number" && Number.isFinite(obj.value)
               ? obj.value
               : undefined;
-        const vTag = vNum !== undefined ? `<v>${vNum}</v>` : "";
-        cellXmls.push(`<c r="${addr}"${sAttr}><f>${escXml(cleanF)}</f>${vTag}</c>`);
+        // RT146-18: Emit cached string formula results with t="str" (skipping #ERROR! placeholders) so non-recalculating viewers see PASS/FAIL!
+        const vStr = vNum === undefined && typeof obj.value === "string" && !/^#/.test(obj.value) ? obj.value : undefined;
+        const tAttr = vStr !== undefined ? ' t="str"' : "";
+        const vTag = vNum !== undefined ? `<v>${vNum}</v>` : vStr !== undefined ? `<v>${escXml(vStr)}</v>` : "";
+        cellXmls.push(`<c r="${addr}"${tAttr}${sAttr}><f>${escXml(cleanF)}</f>${vTag}</c>`);
       } else if (typeof obj.value === "number") {
         // RT-17: Never emit `<v>NaN</v>` or `<v>Infinity</v>`!
         if (!Number.isFinite(obj.value)) continue;
@@ -22201,5 +22205,164 @@ export function exportPensionLdiAuditXlsx(
   return buildCleanXlsxBytes([
     { name: "_Crossfoot_Pension_LDI_Audit", rows: [...metaRows, ...summaryRows, ...checkRows, ...warningRows] },
     { name: "_Crossfoot_LDI_Mandate_Book", rows: mandateRows },
+  ]);
+}
+
+/**
+ * v15.6.0 (1,690 CANONICAL FNS · 34th ENTERPRISE SUPER-ENGINE):
+ * 2-Tab Live-Formula Institutional Private Credit & Venture Debt Audit Workbook Exporter:
+ *  - Tab 1: `_Crossfoot_Venture_Debt_Audit` (Executive Scorecard + live =COUNTA/=COUNTIF/=IF verdict + full audit ledger)
+ *  - Tab 2: `_Crossfoot_VDebt_Tranches` (Per-tranche Commitment / Drawn / Undrawn schedule with per-table live =SUM formulas!)
+ */
+export function exportVentureDebtAuditXlsx(
+  report: VentureDebtAuditReport,
+  engagement?: EngagementMetadata,
+): Uint8Array {
+  const m = report.metrics;
+  const ccy = m.currency || "USD";
+  const moneyStyleIdx = ccy === "USD" ? 7 : 5;
+  const pctStyleIdx = 4;
+  const xStyleIdx = 5;
+
+  const safeText = (v: string | undefined): string => {
+    const cleaned = String(v ?? "")
+      .replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g, " ")
+      .replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f\u00AD\u061C\u200B-\u200F\u2028-\u202E\u2060-\u2069\uFEFF]/g, " ")
+      .replace(/\s+/g, " ")
+      .trim();
+    return /^[=+\-@\t\r]/.test(cleaned) ? `'${cleaned}` : cleaned;
+  };
+
+  const metaRows: SimpleSheetInput["rows"] = [
+    ["Crossfoot Institutional Private Credit & Venture Debt Audit (v" + report.version + ")", "", "", "", "", "", "", ""],
+    ["Borrower / Plan", safeText(engagement?.clientName || "—"), "Period", safeText(engagement?.engagementPeriod || "—")],
+    ["Source Model", safeText(report.sourceName), "Source Kind", report.sourceKind.toUpperCase()],
+    ["Prepared By", safeText(engagement?.preparedBy || "—"), "Reviewer", safeText(engagement?.reviewer || "—")],
+    ["Currency", safeText(ccy), "Evaluated At", safeText(report.evaluatedAtIso)],
+    ["Venture Debt Score", `${m.vdebtScore}/100 (${m.vdebtGrade})`, "Overall Verdict", report.overallStatus],
+    ["Total Commitment / Drawn / Undrawn", m.totalCommitment !== undefined ? { value: m.totalCommitment, styleIdx: moneyStyleIdx } : "—", m.drawnPrincipal !== undefined ? { value: m.drawnPrincipal, styleIdx: moneyStyleIdx } : "—", m.undrawnAvailability !== undefined ? { value: m.undrawnAvailability, styleIdx: moneyStyleIdx } : "—"],
+    ["LTV (%) / Debt-to-ARR / Runway / Warrant Dilution", m.ltvPct !== undefined ? { value: m.ltvPct / 100, styleIdx: pctStyleIdx } : "—", m.debtToArrX !== undefined ? { value: Number(m.debtToArrX.toFixed(2)), styleIdx: xStyleIdx } : "—", m.cashRunwayMonths !== undefined ? Number(m.cashRunwayMonths.toFixed(1)) : "—", m.warrantDilutionPct !== undefined ? { value: m.warrantDilutionPct / 100, styleIdx: pctStyleIdx } : "—"],
+  ];
+
+  const firstCheckRow = metaRows.length + 13; // 21
+  const lastCheckRow = Math.max(firstCheckRow, firstCheckRow + report.checks.length - 1);
+  const hasChecks = report.checks.length > 0;
+  const fTotal = hasChecks ? `=COUNTA(A${firstCheckRow}:A${lastCheckRow})` : "=0";
+  const fPass = hasChecks ? `=COUNTIF(F${firstCheckRow}:F${lastCheckRow},"PASS")` : "=0";
+  const fWarn = hasChecks ? `=COUNTIF(F${firstCheckRow}:F${lastCheckRow},"WARNING")` : "=0";
+  const fFail = hasChecks ? `=COUNTIF(F${firstCheckRow}:F${lastCheckRow},"FAIL")` : "=0";
+
+  const summaryRows: SimpleSheetInput["rows"] = [
+    ["Metric", "Value", "Formula / Notes"],
+    ["Total Checks Evaluated", { formula: fTotal, value: report.checks.length }, "Live COUNTA over audit ledger"],
+    ["PASS Checks", { formula: fPass, value: report.passCount }, "Live COUNTIF = PASS"],
+    ["WATCH Checks", { formula: fWarn, value: report.warningCount }, "Live COUNTIF = WARNING"],
+    ["FAIL Checks", { formula: fFail, value: report.failCount }, "Live COUNTIF = FAIL"],
+    ["Live Formula Verdict", { formula: `=IF(B10=0,"INCOMPLETE",IF(B13>0,"FAIL",IF(B12>0,"WARNING","PASS")))`, value: report.overallStatus }, "Auto-recalculates in Excel & Calc"],
+    ["Cash Coupon / EOT Fee / Effective Yield", m.cashCouponPct !== undefined ? { value: m.cashCouponPct / 100, styleIdx: pctStyleIdx } : "—", m.effectiveYieldPct !== undefined ? `Effective Yield: ${m.effectiveYieldPct.toFixed(2)}%` : "—"],
+    ["Warrant Coverage / Warrant Value", m.warrantCoveragePct !== undefined ? { value: m.warrantCoveragePct / 100, styleIdx: pctStyleIdx } : "—", m.warrantValue !== undefined ? { value: m.warrantValue, styleIdx: moneyStyleIdx } : "—"],
+    ["Unrestricted Cash / Monthly Burn", m.unrestrictedCash !== undefined ? { value: m.unrestrictedCash, styleIdx: moneyStyleIdx } : "—", m.monthlyNetBurn !== undefined ? { value: m.monthlyNetBurn, styleIdx: moneyStyleIdx } : "—"],
+    ["Min Cash Covenant / Min ARR Covenant", m.minCashCovenant !== undefined ? { value: m.minCashCovenant, styleIdx: moneyStyleIdx } : "—", m.minArrCovenant !== undefined ? { value: m.minArrCovenant, styleIdx: moneyStyleIdx } : "—"],
+    [],
+    ["Check ID", "Category", "Proof / Check", "Expected", "Actual", "Status", "Source Refs", "Detail"],
+  ];
+
+  const metricCell = (
+    v: number | undefined,
+    u: VentureDebtAuditReport["checks"][number]["unit"],
+  ): SimpleSheetInput["rows"][number][number] => {
+    if (v === undefined || !Number.isFinite(v)) return "—";
+    if (u === "MONEY") return { value: v, styleIdx: moneyStyleIdx };
+    if (u === "PCT") return { value: v / 100, styleIdx: pctStyleIdx };
+    if (u === "X") return { value: Number(v.toFixed(3)), styleIdx: xStyleIdx };
+    if (u === "SHARES") return Math.round(v);
+    return Number(v.toFixed(2));
+  };
+
+  const checkRows: SimpleSheetInput["rows"] = report.checks.map((c) => {
+    const uniqRefs = [...new Set(c.refs.map((r) => (r.sourceKind === "pdf" ? `${r.sheet} (${r.address})` : `${r.sheet}!${r.address}`)))];
+    return [
+      safeText(c.id),
+      safeText(c.category),
+      safeText(c.title),
+      metricCell(c.expectedValue, c.unit),
+      metricCell(c.actualValue, c.unit),
+      safeText(c.status),
+      safeText(uniqRefs.join(", ") || "—"),
+      safeText(c.detail),
+    ];
+  });
+
+  const moneyCell = (v?: number): SimpleSheetInput["rows"][number][number] =>
+    v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: moneyStyleIdx } : "—";
+
+  const trancheRows: SimpleSheetInput["rows"] = [
+    ["Tranche", "Milestone / Condition", safeText(`Commitment (${ccy})`), safeText(`Drawn (${ccy})`), safeText(`Undrawn (${ccy})`), "Status"],
+  ];
+
+  if (report.tranches.length > 0) {
+    const grouped = new Map<number, typeof report.tranches>();
+    for (const r of report.tranches) {
+      const k = r.tableIdx ?? 0;
+      const arr = grouped.get(k) ?? [];
+      arr.push(r);
+      grouped.set(k, arr);
+    }
+    const multiTbl = grouped.size > 1;
+    let curRow = 2;
+    let tblNum = 0;
+    for (const [, rows] of grouped.entries()) {
+      tblNum++;
+      const firstRow = curRow;
+      let sumC = 0;
+      let sumD = 0;
+      let sumU = 0;
+      let hasC = false;
+      let hasD = false;
+      let hasU = false;
+      for (const tr of rows) {
+        if (tr.commitment !== undefined && Number.isFinite(tr.commitment)) { sumC += tr.commitment; hasC = true; }
+        if (tr.drawn !== undefined && Number.isFinite(tr.drawn)) { sumD += tr.drawn; hasD = true; }
+        if (tr.undrawn !== undefined && Number.isFinite(tr.undrawn)) { sumU += tr.undrawn; hasU = true; }
+        trancheRows.push([
+          safeText(tr.trancheName),
+          safeText(tr.milestone ?? "—"),
+          moneyCell(tr.commitment),
+          moneyCell(tr.drawn),
+          moneyCell(tr.undrawn),
+          safeText(tr.status ?? "—"),
+        ]);
+        curRow++;
+      }
+      const lastRow = curRow - 1;
+      trancheRows.push([
+        multiTbl ? `Total Facility Tranches (Schedule ${tblNum})` : "Total Facility Tranches",
+        "—",
+        hasC ? { formula: `=SUM(C${firstRow}:C${lastRow})`, value: sumC, styleIdx: moneyStyleIdx } : "—",
+        hasD ? { formula: `=SUM(D${firstRow}:D${lastRow})`, value: sumD, styleIdx: moneyStyleIdx } : "—",
+        hasU ? { formula: `=SUM(E${firstRow}:E${lastRow})`, value: sumU, styleIdx: moneyStyleIdx } : "—",
+        "—",
+      ]);
+      curRow++;
+    }
+  } else {
+    trancheRows.push([
+      "Consolidated Venture Term Loan (No Tranche Schedule)",
+      "Consolidated",
+      moneyCell(m.totalCommitment),
+      moneyCell(m.drawnPrincipal),
+      moneyCell(m.undrawnAvailability),
+      "—",
+    ]);
+  }
+
+  const warningRows: SimpleSheetInput["rows"] =
+    report.warnings.length > 0
+      ? [[], ["Warnings / Scope Notes", "Detail"], ...report.warnings.map((w, i) => [`WARN-${i + 1}`, safeText(w)])]
+      : [];
+
+  return buildCleanXlsxBytes([
+    { name: "_Crossfoot_Venture_Debt_Audit", rows: [...metaRows, ...summaryRows, ...checkRows, ...warningRows] },
+    { name: "_Crossfoot_VDebt_Tranches", rows: trancheRows },
   ]);
 }
