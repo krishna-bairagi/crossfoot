@@ -1635,7 +1635,7 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
             ["CIR_V131_CRD", { formula: "=CHISQ.INV.RT(0.05,6)" }],
             ["BDR_V131_CRD", { formula: "=BINOM.DIST(8,15,0.4,TRUE)-BINOM.DIST(3,15,0.4,TRUE)" }],
             ["SKP_V131_CRD", { formula: "=SKEW.P(12,18,22,29,34,55)" }],
-            ["IWN_V131_CRD", { formula: "=ISO.WEEKNUM(DATE(2026,7,15))" }],
+            ["IWN_V131_CRD", { formula: "=ISOWEEKNUM(DATE(2026,10,15))" }],
             ["WDI_V131_CRD", { formula: "=WORKDAY.INTL(DATE(2026,3,2),12,1)" }],
             ["NDI_V131_CRD", { formula: "=NETWORKDAYS.INTL(DATE(2026,3,2),DATE(2026,3,31),1)" }],
           ],
@@ -3253,7 +3253,7 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
         1436: 12.591587243743978, // CHISQ.INV.RT_ADD(0.05, 6)
         1437: 0.814450689441787, // BINOM.DIST.RANGE_ADD(15, 0.4, 4, 8)
         1438: 0.8355613006014219, // SKEW.P_ADD(12, 18, 22, 29, 34, 55)
-        1439: 29, // ISO.WEEKNUM_ADD(DATE(2026, 7, 15))
+        1439: 42, // ISO.WEEKNUM_ADD(DATE(2026, 10, 15))
         1440: 46099, // WORKDAY.INTL_ADD(DATE(2026, 3, 2), 12, 1)
         1441: 22, // NETWORKDAYS.INTL_ADD(DATE(2026, 3, 2), DATE(2026, 3, 31), 1)
       };
@@ -3718,7 +3718,7 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
         [1436, "=CHISQ.INV.RT_ADD(0.05,6)"],
         [1437, "=BINOM.DIST.RANGE_ADD(15,0.4,4,8)"],
         [1438, "=SKEW.P_ADD(12,18,22,29,34,55)"],
-        [1439, "=ISO.WEEKNUM_ADD(DATE(2026,7,15))"],
+        [1439, "=ISO.WEEKNUM_ADD(DATE(2026,10,15))"],
         [1440, "=WORKDAY.INTL_ADD(DATE(2026,3,2),12,1)"],
         [1441, "=NETWORKDAYS.INTL_ADD(DATE(2026,3,2),DATE(2026,3,31),1)"],
       ];
