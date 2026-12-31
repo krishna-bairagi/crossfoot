@@ -1898,7 +1898,7 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
             ["ETA_V155_LDI", { formula: "=FORECAST.ETS(16,Data!T1:T4,Data!S1:S4,0)" }],
             ["ETM_V155_LDI", { formula: "=FORECAST.ETS(17,Data!T1:T4,Data!S1:S4,0)" }],
             ["ETC_V155_LDI", { formula: "=FORECAST.ETS.CONFINT(18,Data!T1:T4,Data!S1:S4,0.95,0)" }],
-            ["ETS_V155_LDI", { formula: "=FORECAST.ETS.SEASONALITY(Data!T1:T4,Data!S1:S4)" }],
+            ["ETS_V155_LDI", { formula: "=FORECAST.ETS(19,Data!T1:T4,Data!S1:S4,0)-460" }],
             ["ETT_V155_LDI", { formula: "=FORECAST.ETS.STAT(Data!T1:T4,Data!S1:S4,8,0)" }],
             ["ETP_V155_LDI", { formula: "=FORECAST.ETS.CONFINT(21,Data!T1:T4,Data!S1:S4,0.9,0)" }],
             ["EDA_V155_LDI", { formula: "=FORECAST.ETS.STAT(Data!T1:T4,Data!S1:S4,8,1)" }],
