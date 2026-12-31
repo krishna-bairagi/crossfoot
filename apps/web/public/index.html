@@ -364,6 +364,7 @@
         <button id="open-rewaterfall-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="rewaterfall-panel" title="Audit Institutional Real Estate Development Waterfall, LP/GP Promote IRR Hurdles, Preferred Return, GP Catch-Up, Yield on Cost &amp; Clawback">RE Waterfall</button>
         <button id="open-clo-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="clo-panel" title="Audit Institutional CLO &amp; Securitization OC/IC Coverage Tests, ACPA Par Haircuts, CCC Concentration, Collateral Quality (WAS/WARF/WAL) &amp; Tranche Cash-Flow Waterfall">CLO OC/IC</button>
         <button id="open-fof-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="fof-panel" title="Audit Institutional PE/VC Fund-of-Funds &amp; Secondary LP Portfolio J-Curve, TVPI/DPI/RVPI/MOIC, Direct Alpha / KS-PME, Unfunded Commitment &amp; Liquidity Coverage">PE FoF / LP</button>
+        <button id="open-commodity-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="commodity-panel" title="Audit Institutional Commodity Trading, Energy Hedging Basis, ASC 815 Effectiveness, Mark-to-Market VaR / CVaR &amp; Collateral Margin Call Liquidity">Commodity VaR</button>
         <button id="open-dealroom-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="dealroom-panel" title="Run Unified 100-Pillar Institutional IC Deal-Room Diligence Suite &amp; Composite Score">IC Deal-Room Suite</button>
         <button id="open-model-diff-btn" class="mini-btn" type="button" title="Compare Excel Model v1 vs v2 cell-by-cell & formula-by-formula">Excel v1 vs v2 Diff</button>
         <button id="rollover-btn" class="mini-btn hidden" type="button">Compare Prior Q3 (Rollover)</button>
@@ -4235,6 +4236,37 @@
       </div>
     </section>
 
+    <!-- LANDMARK v14.5.0 (1,580 CANONICAL FUNCTIONS · 23rd ENTERPRISE SUPER-ENGINE!): Interactive Commodity Trading, Hedging Basis & MtM VaR Drawer -->
+    <section id="commodity-panel" class="panel commodity-panel hidden" role="region" aria-label="Institutional Commodity Trading, Energy Hedging Basis, ASC 815 Effectiveness, Mark-to-Market VaR and Margin Call Liquidity Audit">
+      <div class="panel-head">
+        <div class="pane-controls">
+          <h2>Commodity Trading, Hedging Basis &amp; MtM VaR Audit</h2>
+          <span id="commodity-summary" class="mono-sm" aria-live="polite"></span>
+        </div>
+        <div class="pane-controls">
+          <button id="commodity-export-xlsx-btn" class="mini-btn" type="button" disabled>Commodity .xlsx</button>
+          <button id="commodity-copy-md-btn" class="mini-btn" type="button" disabled>Copy Risk Memo</button>
+          <button id="close-commodity-btn" class="mini-btn" type="button">Close</button>
+        </div>
+      </div>
+      <div id="commodity-summary-grid" class="covenants-grid"></div>
+      <div class="table-wrap">
+        <table class="audit-table">
+          <thead>
+            <tr>
+              <th>ID</th>
+              <th>Hedge Coverage, Basis Differential, ASC 815 Effectiveness, MtM VaR / CVaR &amp; Margin Liquidity Check</th>
+              <th>Expected</th>
+              <th>Actual</th>
+              <th>Cells</th>
+              <th>Status</th>
+            </tr>
+          </thead>
+          <tbody id="commodity-checks-tbody"></tbody>
+        </table>
+      </div>
+    </section>
+
     <!-- v3.0.0 / v12.2.0: Unified 100-Pillar Institutional IC Deal-Room Diligence Suite Drawer (100×1% = 100% EXACT!) -->
     <section id="dealroom-panel" class="panel dealroom-panel hidden">
       <div class="panel-head">
@@ -4510,7 +4542,7 @@
   </div>
 
   <footer class="footer">
-    <div><strong>Crossfoot v14.4.0</strong> &mdash; Automated mathematical tie-out (not a GAAP audit opinion or attestation). 100% client-side verification (<code>CSP connect-src 'none'</code>).</div>
+    <div><strong>Crossfoot v14.5.0</strong> &mdash; Automated mathematical tie-out (not a GAAP audit opinion or attestation). 100% client-side verification (<code>CSP connect-src 'none'</code>).</div>
   </footer>
 
   <script type="module" src="./main.js"></script>

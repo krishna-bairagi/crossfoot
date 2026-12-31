@@ -131,4 +131,5 @@ export * from "./ablBorrowingBaseEngine.ts";
 export * from "./reWaterfallPromoteEngine.ts";
 export * from "./cloSecuritizationEngine.ts";
 export * from "./peSecondaryLpEngine.ts";
+export * from "./commodityTradingVarEngine.ts";
 export * from "./dealRoom.ts";

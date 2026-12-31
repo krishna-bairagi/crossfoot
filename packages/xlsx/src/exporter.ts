@@ -256,6 +256,7 @@ import {
   type ReWaterfallAuditReport,
   type CloAuditReport,
   type PeLpAuditReport,
+  type CommodityAuditReport,
   type SaasCohortAuditReport,
   type EngagementMetadata,
   type ForensicAuditReport,
@@ -19787,5 +19788,203 @@ export function exportPeSecondaryLpAuditXlsx(
   return buildCleanXlsxBytes([
     { name: "_Crossfoot_LP_Portfolio_Audit", rows: [...metaRows, ...summaryRows, ...checkRows, ...warningRows] },
     { name: "_Crossfoot_LP_Funds", rows: fundRows },
+  ]);
+}
+
+/**
+ * LANDMARK Crossfoot v14.5.0 (1,580 CANONICAL FUNCTIONS · 23rd ENTERPRISE SUPER-ENGINE!):
+ * Export Institutional Commodity Trading, Energy Hedging Basis, Mark-to-Market VaR &
+ * Collateral Margin Liquidity Audit Workpaper (.xlsx)
+ * Two live-formula tabs (`_Crossfoot_Commodity_Audit` + `_Crossfoot_Hedge_Book`) with
+ * `=COUNTA`, `=COUNTIF`, `=SUM`, `=MIN` formulas and full formula-injection neutralization.
+ */
+export function exportCommodityTradingVarAuditXlsx(
+  report: CommodityAuditReport,
+  engagement?: EngagementMetadata,
+): Uint8Array {
+  const clip = (s: string) =>
+    s
+      .replace(/[\x00-\x08\x0b\x0c\x0d\x0e-\x1f\x7f-\x9f\u00AD\u061C\u200B-\u200F\u2028-\u202E\u2060-\u2069\uFEFF]/g, "")
+      .replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g, "")
+      .slice(0, 32000);
+  const safeText = (s: string) => {
+    const c = clip(s);
+    return /^[=+\-@\t\r\n]/.test(c) || /^[=+\-@]/.test(c.trimStart()) ? `'${c}` : c;
+  };
+  const m = report.metrics;
+  const ccy = m.currency || "USD";
+  const isZeroDec = /^(?:JPY|KRW|VND|CLP|IDR|HUF|ISK|TWD)$/i.test(ccy);
+  const moneyStyleIdx = isZeroDec ? 8 : 5;
+  const pctStyleIdx = 4;
+
+  const metaRows: SimpleSheetInput["rows"] = [
+    ["Crossfoot Institutional Commodity Trading, Hedging Basis & MtM VaR Audit Workpaper", safeText(`v${report.version}`), safeText(report.sourceName || "—")],
+    ["Trading Desk / Producer", safeText(engagement?.clientName?.trim() || "—"), safeText(engagement?.engagementPeriod?.trim() || "—")],
+    ["Prepared By / Reviewer", safeText(engagement?.preparedBy?.trim() || "—"), safeText(engagement?.reviewer?.trim() || "—")],
+    ["Overall Status / Score", safeText(report.overallStatus), safeText(`${m.commodityScore}/100 (${m.commodityGrade})`)],
+    ["Currency / Timestamp", safeText(ccy), safeText(report.evaluatedAtIso)],
+    [],
+  ];
+
+  const checkHeaderRow = metaRows.length + 12;
+  const firstCheckRow = checkHeaderRow + 1;
+  const lastCheckRow = Math.max(firstCheckRow, checkHeaderRow + report.checks.length);
+  const hasChecks = report.checks.length > 0;
+
+  const fmtAmtNote = (v: number | undefined) =>
+    v !== undefined && Number.isFinite(v) ? (Math.abs(v) >= 1000 ? v.toFixed(0) : v.toFixed(2)) : "—";
+  const summaryRows: SimpleSheetInput["rows"] = [
+    ["Summary Metric", "Value", "Formula / Notes"],
+    [
+      "Total Checks Executed",
+      hasChecks ? { formula: `=COUNTA(A${firstCheckRow}:A${lastCheckRow})`, value: report.checks.length } : 0,
+      "Live formula count",
+    ],
+    [
+      "Checks Passed (GREEN)",
+      hasChecks ? { formula: `=COUNTIF(G${firstCheckRow}:G${lastCheckRow},"PASS")`, value: report.passCount } : 0,
+      "Live PASS count",
+    ],
+    [
+      "Checks Watch (AMBER)",
+      hasChecks ? { formula: `=COUNTIF(G${firstCheckRow}:G${lastCheckRow},"WARNING")`, value: report.warningCount } : 0,
+      "Live WARNING count",
+    ],
+    [
+      "Checks Failed (RED)",
+      hasChecks ? { formula: `=COUNTIF(G${firstCheckRow}:G${lastCheckRow},"FAIL")`, value: report.failCount } : 0,
+      "Live FAIL count",
+    ],
+    [
+      "Hedge Ratio (%)",
+      m.hedgeRatioPct !== undefined && Number.isFinite(m.hedgeRatioPct) ? { value: m.hedgeRatioPct / 100, styleIdx: pctStyleIdx } : "—",
+      safeText(`ASC 815 Eff ${m.effectivenessRatioPct !== undefined && Number.isFinite(m.effectivenessRatioPct) ? `${m.effectivenessRatioPct.toFixed(1)}%` : "—"} / Basis ${m.basisDifferential !== undefined && Number.isFinite(m.basisDifferential) ? m.basisDifferential.toFixed(2) : "—"}`),
+    ],
+    [
+      "Total Hedge & Trading P&L",
+      m.totalHedgePnl !== undefined && Number.isFinite(m.totalHedgePnl) ? { value: m.totalHedgePnl, styleIdx: moneyStyleIdx } : "—",
+      safeText(`Realized ${fmtAmtNote(m.realizedHedgePnl)} / Unrealized MtM ${fmtAmtNote(m.unrealizedMtmChange)}`),
+    ],
+    [
+      "Net Derivative Fair Value",
+      m.netDerivativeFairValue !== undefined && Number.isFinite(m.netDerivativeFairValue) ? { value: m.netDerivativeFairValue, styleIdx: moneyStyleIdx } : "—",
+      safeText(`Net Realized Price ${m.netRealizedPrice !== undefined && Number.isFinite(m.netRealizedPrice) ? m.netRealizedPrice.toFixed(2) : "—"}`),
+    ],
+    [
+      "Portfolio VaR",
+      m.portfolioVar !== undefined && Number.isFinite(m.portfolioVar) ? { value: m.portfolioVar, styleIdx: moneyStyleIdx } : "—",
+      safeText(`Limit ${fmtAmtNote(m.varLimit)} (${m.varUtilizationPct !== undefined && Number.isFinite(m.varUtilizationPct) ? `${m.varUtilizationPct.toFixed(1)}%` : "—"}) / CVaR ${fmtAmtNote(m.expectedShortfallCvar)}`),
+    ],
+    [
+      "Total Margin Posted",
+      m.totalMarginPosted !== undefined && Number.isFinite(m.totalMarginPosted) ? { value: m.totalMarginPosted, styleIdx: moneyStyleIdx } : "—",
+      safeText(`Available Liquidity ${fmtAmtNote(m.availableMarginLiquidity)} / Coverage ${m.marginCoverageRatio !== undefined && Number.isFinite(m.marginCoverageRatio) ? `${m.marginCoverageRatio.toFixed(2)}x` : "—"}`),
+    ],
+    [],
+    ["Check ID", "Category", "Audit Proof", "Expected", "Actual", "Unit", "Status", "Source Cells", "Detail"],
+  ];
+
+  const metricCell = (
+    v: number | undefined,
+    u: CommodityAuditReport["checks"][number]["unit"],
+  ): SimpleSheetInput["rows"][number][number] => {
+    if (v === undefined || !Number.isFinite(v)) return "—";
+    if (u === "MONEY") return { value: v, styleIdx: moneyStyleIdx };
+    if (u === "PCT") return { value: v / 100, styleIdx: pctStyleIdx };
+    return Number(v.toFixed(4));
+  };
+
+  const checkRows: SimpleSheetInput["rows"] = report.checks.map((c) => {
+    const uniqRefs = Array.from(new Set(c.refs.map((r) => (r.sourceKind === "pdf" ? `${r.sheet} (${r.address})` : `${r.sheet}!${r.address}`))));
+    return [
+      safeText(c.id),
+      safeText(c.category),
+      safeText(c.title),
+      metricCell(c.expectedValue, c.unit),
+      metricCell(c.actualValue, c.unit),
+      safeText(c.unit === "MONEY" ? ccy : c.unit),
+      safeText(c.status),
+      safeText(uniqRefs.join(", ") || "—"),
+      safeText(c.detail),
+    ];
+  });
+
+  const moneyCell = (v: number | undefined): SimpleSheetInput["rows"][number][number] =>
+    v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: moneyStyleIdx } : "—";
+  const pctCell = (v: number | undefined): SimpleSheetInput["rows"][number][number] =>
+    v !== undefined && Number.isFinite(v) ? { value: v / 100, styleIdx: pctStyleIdx } : "—";
+
+  const bookRows: SimpleSheetInput["rows"] = [
+    [
+      "Instrument / Commodity",
+      "Hedge Type",
+      "Volume",
+      "Fixed / Strike Price",
+      "Market / Curve Price",
+      safeText(`Notional (${ccy})`),
+      safeText(`Unrealized MtM (${ccy})`),
+      safeText(`Realized P&L (${ccy})`),
+      "ASC 815 Effectiveness (%)",
+    ],
+  ];
+  const bFirst = 2;
+  for (const hr of report.hedgeBook) {
+    bookRows.push([
+      safeText(hr.instrumentName),
+      safeText(hr.hedgeType ?? "—"),
+      hr.volume !== undefined && Number.isFinite(hr.volume) ? Number(hr.volume.toFixed(2)) : "—",
+      hr.fixedPrice !== undefined && Number.isFinite(hr.fixedPrice) ? Number(hr.fixedPrice.toFixed(4)) : "—",
+      hr.marketPrice !== undefined && Number.isFinite(hr.marketPrice) ? Number(hr.marketPrice.toFixed(4)) : "—",
+      moneyCell(hr.notionalValue),
+      moneyCell(hr.unrealizedMtm),
+      moneyCell(hr.realizedPnl),
+      pctCell(hr.effectivenessPct),
+    ]);
+  }
+  if (report.hedgeBook.length > 0) {
+    const bLast = bookRows.length;
+    const hasVol = report.hedgeBook.some((r) => r.volume !== undefined && Number.isFinite(r.volume));
+    const hasNot = report.hedgeBook.some((r) => r.notionalValue !== undefined && Number.isFinite(r.notionalValue));
+    const hasMtm = report.hedgeBook.some((r) => r.unrealizedMtm !== undefined && Number.isFinite(r.unrealizedMtm));
+    const hasReal = report.hedgeBook.some((r) => r.realizedPnl !== undefined && Number.isFinite(r.realizedPnl));
+    const sumVol = report.hedgeBook.reduce((s, r) => s + (r.volume !== undefined && Number.isFinite(r.volume) ? r.volume : 0), 0);
+    const sumNot = report.hedgeBook.reduce((s, r) => s + (r.notionalValue !== undefined && Number.isFinite(r.notionalValue) ? r.notionalValue : 0), 0);
+    const sumMtm = report.hedgeBook.reduce((s, r) => s + (r.unrealizedMtm !== undefined && Number.isFinite(r.unrealizedMtm) ? r.unrealizedMtm : 0), 0);
+    const sumReal = report.hedgeBook.reduce((s, r) => s + (r.realizedPnl !== undefined && Number.isFinite(r.realizedPnl) ? r.realizedPnl : 0), 0);
+    const finiteEffs = report.hedgeBook.map((r) => r.effectivenessPct).filter((v): v is number => v !== undefined && Number.isFinite(v));
+    const minEff = finiteEffs.length > 0 ? Math.min(...finiteEffs) : undefined;
+    bookRows.push([
+      "Total Hedge Book / Min Effectiveness (Live Formulas)",
+      "—",
+      hasVol && Number.isFinite(sumVol) ? { formula: `=SUM(C${bFirst}:C${bLast})`, value: Number(sumVol.toFixed(2)) } : "—",
+      "—",
+      "—",
+      hasNot && Number.isFinite(sumNot) ? { formula: `=SUM(F${bFirst}:F${bLast})`, value: sumNot, styleIdx: moneyStyleIdx } : "—",
+      hasMtm && Number.isFinite(sumMtm) ? { formula: `=SUM(G${bFirst}:G${bLast})`, value: sumMtm, styleIdx: moneyStyleIdx } : "—",
+      hasReal && Number.isFinite(sumReal) ? { formula: `=SUM(H${bFirst}:H${bLast})`, value: sumReal, styleIdx: moneyStyleIdx } : "—",
+      minEff !== undefined ? { formula: `=MIN(I${bFirst}:I${bLast})`, value: minEff / 100, styleIdx: pctStyleIdx } : "—",
+    ]);
+  } else {
+    bookRows.push([
+      "Summary Hedge Position (No Book Schedule)",
+      "Summary",
+      m.hedgedVolume !== undefined && Number.isFinite(m.hedgedVolume) ? Number(m.hedgedVolume.toFixed(2)) : "—",
+      m.collarFloor !== undefined && Number.isFinite(m.collarFloor) ? Number(m.collarFloor.toFixed(4)) : "—",
+      m.benchmarkIndexPrice !== undefined && Number.isFinite(m.benchmarkIndexPrice) ? Number(m.benchmarkIndexPrice.toFixed(4)) : "—",
+      "—",
+      moneyCell(m.netDerivativeFairValue),
+      moneyCell(m.realizedHedgePnl),
+      pctCell(m.effectivenessRatioPct),
+    ]);
+  }
+
+  const warningRows: SimpleSheetInput["rows"] =
+    report.warnings.length > 0
+      ? [[], ["Warnings / Scope Notes", "Detail"], ...report.warnings.map((w, i) => [`WARN-${i + 1}`, safeText(w)])]
+      : [];
+
+  return buildCleanXlsxBytes([
+    { name: "_Crossfoot_Commodity_Audit", rows: [...metaRows, ...summaryRows, ...checkRows, ...warningRows] },
+    { name: "_Crossfoot_Hedge_Book", rows: bookRows },
   ]);
 }

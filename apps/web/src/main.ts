@@ -303,6 +303,9 @@ import {
   formatPeLpMoney,
   renderPeSecondaryLpMarkdown,
   runPeSecondaryLpAudit,
+  formatCommodityMoney,
+  renderCommodityTradingVarMarkdown,
+  runCommodityTradingVarAudit,
   formatChemUnitMoney,
   buildSaasAuditMemoMarkdown,
   buildSignOffLedgerCsv,
@@ -549,6 +552,7 @@ import {
   type ReWaterfallAuditReport,
   type CloAuditReport,
   type PeLpAuditReport,
+  type CommodityAuditReport,
   type ReviewerSignOff,
   type RoundingMode,
   type SaasCohortAuditReport,
@@ -685,6 +689,7 @@ import {
   exportReWaterfallAuditXlsx,
   exportCloSecuritizationAuditXlsx,
   exportPeSecondaryLpAuditXlsx,
+  exportCommodityTradingVarAuditXlsx,
   exportSaasCohortAuditXlsx,
   exportSensitivityXlsx,
   exportSurgicalAuditedXlsx,
@@ -910,6 +915,7 @@ interface StudioState {
   reWaterfallReport: ReWaterfallAuditReport | null;
   cloReport: CloAuditReport | null;
   peLpReport: PeLpAuditReport | null;
+  commodityReport: CommodityAuditReport | null;
   dealRoomReport: DealRoomDiligenceReport | null;
   activeExcelRiskKind: string | null;
   excelRiskCursor: number;
@@ -1078,6 +1084,7 @@ const state: StudioState = {
   reWaterfallReport: null,
   cloReport: null,
   peLpReport: null,
+  commodityReport: null,
   dealRoomReport: null,
   activeExcelRiskKind: null,
   excelRiskCursor: 0,
@@ -1797,6 +1804,7 @@ async function switchActiveBinderDoc(idx: number): Promise<void> {
   state.reWaterfallReport = null;
   state.cloReport = null;
   state.peLpReport = null;
+  state.commodityReport = null;
   divRecapCopyGen++;
   if (divRecapCopyTimer) {
     clearTimeout(divRecapCopyTimer);
@@ -1851,6 +1859,13 @@ async function switchActiveBinderDoc(idx: number): Promise<void> {
   }
   const fofCopyBtnSw = document.getElementById("fof-copy-md-btn");
   if (fofCopyBtnSw) fofCopyBtnSw.textContent = "Copy LP Memo";
+  commodityCopyGen++;
+  if (commodityCopyTimer) {
+    clearTimeout(commodityCopyTimer);
+    commodityCopyTimer = null;
+  }
+  const commodityCopyBtnSw = document.getElementById("commodity-copy-md-btn");
+  if (commodityCopyBtnSw) commodityCopyBtnSw.textContent = "Copy Risk Memo";
   document.getElementById("pdf-diff-panel")?.classList.add("hidden");
   document.getElementById("export-pdf-diff-xlsx-btn")?.classList.add("hidden");
   document.getElementById("copy-pdf-diff-memo-btn")?.classList.add("hidden");
@@ -1967,6 +1982,7 @@ async function loadSamplePack(packId: string, opts?: { preserveBanner?: boolean 
   state.reWaterfallReport = null;
   state.cloReport = null;
   state.peLpReport = null;
+  state.commodityReport = null;
   document.getElementById("binder-panel")?.classList.add("hidden");
   document.getElementById("model-diff-panel")?.classList.add("hidden");
   document.getElementById("export-model-diff-xlsx-btn")?.classList.add("hidden");
@@ -2182,6 +2198,9 @@ function recomputeReportAndRender(): void {
     const fofPanelSolo = document.getElementById("fof-panel");
     if (fofPanelSolo && !fofPanelSolo.classList.contains("hidden")) recomputeAndRenderFofPanel();
     else state.peLpReport = null;
+    const commodityPanelSolo = document.getElementById("commodity-panel");
+    if (commodityPanelSolo && !commodityPanelSolo.classList.contains("hidden")) recomputeAndRenderCommodityPanel();
+    else state.commodityReport = null;
     return;
   }
 
@@ -2987,6 +3006,12 @@ function recomputeReportAndRender(): void {
     recomputeAndRenderFofPanel();
   } else {
     state.peLpReport = null;
+  }
+  const commodityPanel = document.getElementById("commodity-panel");
+  if (commodityPanel && !commodityPanel.classList.contains("hidden")) {
+    recomputeAndRenderCommodityPanel();
+  } else {
+    state.commodityReport = null;
   }
   // RT11-15: Keep #ixbrl-facts-view synced on materiality/rounding/recipe changes!
   if (state.ixbrlResult) {
@@ -4176,6 +4201,7 @@ function resetByodSessionState(): void {
   state.reWaterfallReport = null;
   state.cloReport = null;
   state.peLpReport = null;
+  state.commodityReport = null;
   document.getElementById("binder-panel")?.classList.add("hidden");
   document.getElementById("model-diff-panel")?.classList.add("hidden");
   document.getElementById("export-model-diff-xlsx-btn")?.classList.add("hidden");
@@ -5845,6 +5871,7 @@ function wireEvents(): void {
   wireReWaterfallPanelEvents();
   wireCloPanelEvents();
   wireFofPanelEvents();
+  wireCommodityPanelEvents();
   wireDealRoomPanelEvents();
   wireManualSnipDrag();
 }
@@ -5975,6 +6002,7 @@ function resetSensitivityAndRiskUi(): void {
   state.reWaterfallReport = null;
   state.cloReport = null;
   state.peLpReport = null;
+  state.commodityReport = null;
   state.dealRoomReport = null;
   lastSensWorkbookFileName = "";
   const sensPanel = document.getElementById("sensitivity-panel");
@@ -7825,6 +7853,26 @@ function resetSensitivityAndRiskUi(): void {
   if (fofGrid) clearChildren(fofGrid);
   const fofTbody = document.getElementById("fof-checks-tbody");
   if (fofTbody) clearChildren(fofTbody);
+  document.getElementById("commodity-panel")?.classList.add("hidden");
+  document.getElementById("open-commodity-btn")?.setAttribute("aria-expanded", "false");
+  const commoditySummary = document.getElementById("commodity-summary");
+  if (commoditySummary) commoditySummary.textContent = "";
+  const commodityExpBtn = document.getElementById("commodity-export-xlsx-btn") as HTMLButtonElement | null;
+  if (commodityExpBtn) commodityExpBtn.disabled = true;
+  const commodityCopyBtn = document.getElementById("commodity-copy-md-btn") as HTMLButtonElement | null;
+  commodityCopyGen++;
+  if (commodityCopyTimer) {
+    clearTimeout(commodityCopyTimer);
+    commodityCopyTimer = null;
+  }
+  if (commodityCopyBtn) {
+    commodityCopyBtn.disabled = true;
+    commodityCopyBtn.textContent = "Copy Risk Memo";
+  }
+  const commodityGrid = document.getElementById("commodity-summary-grid");
+  if (commodityGrid) clearChildren(commodityGrid);
+  const commodityTbody = document.getElementById("commodity-checks-tbody");
+  if (commodityTbody) clearChildren(commodityTbody);
   const autoGrid = document.getElementById("auto-summary-grid");
   if (autoGrid) clearChildren(autoGrid);
   const autoTbody = document.getElementById("auto-checks-tbody");
@@ -37241,6 +37289,259 @@ function wireFofPanelEvents(): void {
     } catch {
       if (gen === fofCopyGen) {
         showErrorBanner("Clipboard write blocked by browser — download LP Audit .xlsx instead.");
+      }
+    }
+  });
+}
+
+// ── LANDMARK v14.5.0 (1,580 CANONICAL FUNCTIONS · 23rd ENTERPRISE SUPER-ENGINE!): Commodity Trading, Hedging Basis & MtM VaR Drawer ──
+let commodityCopyGen = 0;
+let commodityCopyTimer: ReturnType<typeof setTimeout> | null = null;
+
+function closeCommodityPanel(): void {
+  const panel = document.getElementById("commodity-panel");
+  const openBtn = document.getElementById("open-commodity-btn");
+  if (panel) panel.classList.add("hidden");
+  if (openBtn) openBtn.setAttribute("aria-expanded", "false");
+  commodityCopyGen++;
+  if (commodityCopyTimer) {
+    clearTimeout(commodityCopyTimer);
+    commodityCopyTimer = null;
+  }
+  const copyBtn = document.getElementById("commodity-copy-md-btn");
+  if (copyBtn) copyBtn.textContent = "Copy Risk Memo";
+}
+
+function recomputeAndRenderCommodityPanel(): void {
+  const summaryEl = document.getElementById("commodity-summary");
+  const gridEl = document.getElementById("commodity-summary-grid");
+  const tbody = document.getElementById("commodity-checks-tbody");
+  const exportBtn = document.getElementById("commodity-export-xlsx-btn") as HTMLButtonElement | null;
+  const copyBtn = document.getElementById("commodity-copy-md-btn") as HTMLButtonElement | null;
+  if (!summaryEl || !gridEl || !tbody) return;
+  clearChildren(gridEl);
+  clearChildren(tbody);
+
+  const activePdf = state.pdfModel && state.pdfModel.tables.length > 0 ? state.pdfModel : undefined;
+  if (!state.xlsxModel && !activePdf) {
+    summaryEl.textContent = "Upload an Excel (.xlsx / .csv) or PDF Institutional Commodity Trading, Energy Hedging Basis, or MtM VaR model first.";
+    if (exportBtn) exportBtn.disabled = true;
+    if (copyBtn) copyBtn.disabled = true;
+    state.commodityReport = null;
+    return;
+  }
+
+  const matDollars = Number(state.materialityMicro) / 1_000_000;
+  const matSelectEl = document.getElementById("materiality-select") as HTMLSelectElement | null;
+  const explicitZeroMat = Boolean(matSelectEl && matSelectEl.value === "custom" && matDollars === 0);
+  const report = runCommodityTradingVarAudit(
+    {
+      xlsxModel: state.xlsxModel ?? undefined,
+      pdfDoc: activePdf,
+      sourceName: state.xlsxModel?.fileName || activePdf?.fileName || "workbook",
+    },
+    { materiality: matDollars > 0 ? matDollars : explicitZeroMat ? 0 : undefined },
+  );
+  state.commodityReport = report;
+
+  if (report.overallStatus === "INCOMPLETE") {
+    summaryEl.textContent = report.warnings[0] || "No Institutional Commodity Trading, Energy Hedge Book, Basis Risk, or MtM VaR model detected.";
+    commodityCopyGen++;
+    if (commodityCopyTimer) {
+      clearTimeout(commodityCopyTimer);
+      commodityCopyTimer = null;
+    }
+    if (exportBtn) exportBtn.disabled = true;
+    if (copyBtn) {
+      copyBtn.disabled = true;
+      copyBtn.textContent = "Copy Risk Memo";
+    }
+    return;
+  }
+  if (exportBtn) exportBtn.disabled = false;
+  if (copyBtn) copyBtn.disabled = false;
+
+  const m = report.metrics;
+  const ccy = m.currency || "USD";
+  const fmtM = (v: number | undefined) => (v !== undefined && Number.isFinite(v) ? formatCommodityMoney(v, ccy) : "—");
+  const fmtP = (v: number | undefined) => (v !== undefined && Number.isFinite(v) ? `${v.toFixed(2)}%` : "—");
+  const fmtX = (v: number | undefined) => (v !== undefined && Number.isFinite(v) ? `${v.toFixed(2)}×` : "—");
+  const fmtPr = (v: number | undefined) => {
+    if (v === undefined || !Number.isFinite(v)) return "—";
+    const norm = Math.abs(v) < 0.005 ? 0 : v;
+    return `${norm < 0 ? "-" : ""}${ccy} ${Math.abs(norm).toFixed(2)}/u`;
+  };
+  const warnSuffix = report.warnings.length > 0 ? ` · ⚠ ${report.warnings.length} note${report.warnings.length === 1 ? "" : "s"}` : "";
+  summaryEl.textContent = `Commodity ${m.commodityScore}/100 (${m.commodityGrade}) · ${report.overallStatus} · Hedge ${fmtP(m.hedgeRatioPct)} · ASC 815 ${fmtP(m.effectivenessRatioPct)} · VaR ${fmtM(m.portfolioVar)} (${fmtP(m.varUtilizationPct)} Lim) · Margin Cov ${fmtX(m.marginCoverageRatio)} · ${report.passCount} Pass · ${report.warningCount} Watch · ${report.failCount} Fail${warnSuffix}`;
+
+  const cardSt = (list: CommodityAuditReport["checks"]): "PASS" | "WARNING" | "FAIL" | "N/A" =>
+    list.length === 0 ? "N/A" : list.some((c) => c.status === "FAIL") ? "FAIL" : list.some((c) => c.status === "WARNING") ? "WARNING" : "PASS";
+  const addCard = (title: string, status: "PASS" | "WARNING" | "FAIL" | "N/A", lines: string[]) => {
+    const card = el("div", "covenant-card");
+    const head = el("div", "covenant-card-head");
+    head.appendChild(el("strong", "", title));
+    head.appendChild(
+      el(
+        "span",
+        `sev-badge ${status === "FAIL" ? "sev-red" : status === "WARNING" ? "sev-amber" : status === "N/A" ? "" : "sev-green"}`,
+        status === "WARNING" ? "WATCH" : status,
+      ),
+    );
+    card.appendChild(head);
+    for (const ln of lines) card.appendChild(el("div", "mono-sm", ln));
+    gridEl.appendChild(card);
+  };
+
+  const cErr = report.checks.filter((c) => c.kind === "CMD_EVAL_ERROR");
+  const cHedge = report.checks.filter((c) => c.kind === "CMD_HEDGE_BASIS");
+  const cVar = report.checks.filter((c) => c.kind === "CMD_VAR_MTM");
+  const cMargin = report.checks.filter((c) => c.kind === "CMD_MARGIN_LIQUIDITY");
+
+  if (cErr.length > 0) {
+    addCard("Formula Integrity Gate", "FAIL", [
+      `${cErr.length} live formula error${cErr.length === 1 ? "" : "s"} detected on Commodity / VaR sheets`,
+      "Trading risk limits, ASC 815 effectiveness & margin liquidity cannot be certified until cell errors are resolved",
+    ]);
+  }
+  addCard("Hedge Book, Basis & ASC 815", cardSt(cHedge), [
+    `Hedge Ratio: ${fmtP(m.hedgeRatioPct)} · ASC 815 Eff: ${fmtP(m.effectivenessRatioPct)} (${report.hedgeBook.length} positions)`,
+    `Basis: ${fmtPr(m.basisDifferential)} · Net Realized: ${fmtPr(m.netRealizedPrice)}`,
+  ]);
+  addCard("MtM P&L, VaR & CVaR Limits", cardSt(cVar), [
+    `Total P&L: ${fmtM(m.totalHedgePnl)} · Net Deriv FV: ${fmtM(m.netDerivativeFairValue)}`,
+    `VaR: ${fmtM(m.portfolioVar)} / Lim ${fmtM(m.varLimit)} (${fmtP(m.varUtilizationPct)}) · CVaR: ${fmtM(m.expectedShortfallCvar)}`,
+  ]);
+  addCard("Margin Calls & Liquidity", cardSt(cMargin), [
+    `IM: ${fmtM(m.initialMarginPosted)} · VM: ${fmtM(m.variationMarginPosted)} · Total: ${fmtM(m.totalMarginPosted)}`,
+    `Avail Liq: ${fmtM(m.availableMarginLiquidity)} · Coverage: ${fmtX(m.marginCoverageRatio)}`,
+  ]);
+  if (report.warnings.length > 0) {
+    const shown = report.warnings.slice(0, 4);
+    if (report.warnings.length > 4) shown.push(`…and ${report.warnings.length - 4} more note(s)`);
+    addCard(`Scope Notes & Warnings (${report.warnings.length})`, "WARNING", shown);
+  }
+
+  const fmtVal = (v: number | undefined, unit: CommodityAuditReport["checks"][number]["unit"], c: string) => {
+    if (v === undefined || !Number.isFinite(v)) return "—";
+    if (unit === "PCT") return `${v.toFixed(2)}%`;
+    if (unit === "MULT") return `${v.toFixed(2)}×`;
+    if (unit === "PRICE") {
+      const norm = Math.abs(v) < 0.005 ? 0 : v;
+      return `${norm < 0 ? "-" : ""}${c} ${Math.abs(norm).toFixed(2)}/u`;
+    }
+    if (unit === "VOL") return v.toLocaleString("en-US", { maximumFractionDigits: 2 });
+    return formatCommodityMoney(v, c);
+  };
+
+  const validSheetNames = new Set((state.xlsxModel?.sheets ?? []).map((s) => s.name.toLowerCase()));
+  for (const c of report.checks) {
+    const tr = el("tr");
+    tr.appendChild(el("td", "mono-sm", c.id));
+    const tdDesc = el("td");
+    tdDesc.appendChild(el("div", "fw-600", c.title));
+    tdDesc.appendChild(el("div", "mono-sm muted", c.detail));
+    tr.appendChild(tdDesc);
+    tr.appendChild(el("td", "mono-sm", fmtVal(c.expectedValue, c.unit, c.currency || ccy)));
+    tr.appendChild(el("td", "mono-sm", fmtVal(c.actualValue, c.unit, c.currency || ccy)));
+    const tdRefs = el("td");
+    const seenRefKeys = new Set<string>();
+    const uniqRefs = c.refs.filter((r) => {
+      const k = `${r.sheet}!${r.address}`;
+      if (seenRefKeys.has(k)) return false;
+      seenRefKeys.add(k);
+      return true;
+    });
+    if (uniqRefs.length === 0) {
+      tdRefs.appendChild(el("span", "mono-sm muted", "—"));
+    } else {
+      uniqRefs.forEach((r, idx) => {
+        if (idx > 0) tdRefs.appendChild(document.createTextNode(" "));
+        if (r.sourceKind !== "pdf" && validSheetNames.has(r.sheet.toLowerCase())) {
+          const btn = el("button", "cell-jump-btn mono-sm", `${r.sheet}!${r.address}`);
+          btn.type = "button";
+          btn.addEventListener("click", () => jumpToWorkbookCell(r.sheet, r.address));
+          tdRefs.appendChild(btn);
+        } else {
+          const refText = "sourceKind" in r && r.sourceKind === "pdf" ? `${r.sheet} (${r.address})` : `${r.sheet}!${r.address}`;
+          tdRefs.appendChild(el("span", "mono-sm muted", refText));
+        }
+      });
+    }
+    tr.appendChild(tdRefs);
+    const tdSt = el("td");
+    tdSt.appendChild(
+      el(
+        "span",
+        `sev-badge ${c.status === "FAIL" ? "sev-red" : c.status === "WARNING" ? "sev-amber" : "sev-green"}`,
+        c.status === "WARNING" ? "WATCH" : c.status,
+      ),
+    );
+    tr.appendChild(tdSt);
+    tbody.appendChild(tr);
+  }
+}
+
+function wireCommodityPanelEvents(): void {
+  const openBtn = document.getElementById("open-commodity-btn");
+  const closeBtn = document.getElementById("close-commodity-btn");
+  const panel = document.getElementById("commodity-panel");
+  const exportXlsxBtn = document.getElementById("commodity-export-xlsx-btn");
+  const copyMdBtn = document.getElementById("commodity-copy-md-btn");
+
+  openBtn?.addEventListener("click", () => {
+    if (!panel) return;
+    const isHidden = panel.classList.contains("hidden");
+    if (isHidden) {
+      panel.classList.remove("hidden");
+      openBtn.setAttribute("aria-expanded", "true");
+      recomputeAndRenderCommodityPanel();
+    } else {
+      closeCommodityPanel();
+    }
+  });
+  closeBtn?.addEventListener("click", () => closeCommodityPanel());
+
+  exportXlsxBtn?.addEventListener("click", () => {
+    if (!state.commodityReport) recomputeAndRenderCommodityPanel();
+    if (!state.commodityReport || state.commodityReport.overallStatus === "INCOMPLETE") return;
+    try {
+      const bytes = exportCommodityTradingVarAuditXlsx(state.commodityReport, state.engagement);
+      const base =
+        state.commodityReport.sourceName
+          .replace(/\.(?:xlsx|csv|tsv|pdf)$/i, "")
+          .replace(/[^A-Za-z0-9._-]+/g, "_")
+          .replace(/^\.+/, "")
+          .slice(0, 48) || "commodity_var_audit";
+      triggerDownload(bytes, `${base}_Commodity_VaR_Audit.xlsx`, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+    } catch (err) {
+      showErrorBanner(`Commodity VaR Audit .xlsx export failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  });
+
+  copyMdBtn?.addEventListener("click", async () => {
+    if (!state.commodityReport) recomputeAndRenderCommodityPanel();
+    if (!state.commodityReport || state.commodityReport.overallStatus === "INCOMPLETE") return;
+    const gen = ++commodityCopyGen;
+    if (commodityCopyTimer) {
+      clearTimeout(commodityCopyTimer);
+      commodityCopyTimer = null;
+    }
+    const md = renderCommodityTradingVarMarkdown(state.commodityReport, state.engagement)
+      .replace(/\r\n?/g, "\n")
+      .replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f\u00AD\u061C\u200B-\u200F\u2028-\u202E\u2060-\u2069\uFEFF]/g, "?");
+    try {
+      await navigator.clipboard.writeText(md);
+      if (gen !== commodityCopyGen || panel?.classList.contains("hidden")) return;
+      copyMdBtn.textContent = "Copied Risk Memo ✓";
+      if (commodityCopyTimer) clearTimeout(commodityCopyTimer);
+      commodityCopyTimer = setTimeout(() => {
+        if (gen !== commodityCopyGen) return;
+        copyMdBtn.textContent = "Copy Risk Memo";
+        commodityCopyTimer = null;
+      }, 2000);
+    } catch {
+      if (gen === commodityCopyGen) {
+        showErrorBanner("Clipboard write blocked by browser — download Commodity Audit .xlsx instead.");
       }
     }
   });

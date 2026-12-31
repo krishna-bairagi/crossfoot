@@ -376,7 +376,11 @@ export function detectRowScaleOverride(rowLabel: string): bigint | undefined {
     (/\b(?:overcollateralization\s*ratio|oc\s*ratio|ic\s*ratio|interest\s*coverage\s*ratio|weighted\s*average\s*(?:spread|rating\s*factor|life))\b/.test(lower) &&
       !/\b(?:dollars?|amount|haircut|shortfall|deficit|cure|fees?|adjustment|par|balance|income|in\s+(?:millions?|thousands?|billions?))\b|\(\s*(?:[$€£¥]|usd|eur|gbp|mm|bn|k)/i.test(lower)) ||
     (/\bsecondary\s*discount(?:\s*to\s*nav)?\b/.test(lower) &&
-      !/\b(?:dollars?|amount|value|in\s+(?:millions?|thousands?|billions?))\b|\(\s*(?:[$€£¥]|usd|eur|gbp|mm|bn|k)/i.test(lower))
+      !/\b(?:dollars?|amount|value|in\s+(?:millions?|thousands?|billions?))\b|\(\s*(?:[$€£¥]|usd|eur|gbp|mm|bn|k)/i.test(lower)) ||
+    (/(?:(?:us|ca|au|nz|hk|c|a|s|r)?[$€£¥]|usd|eur|gbp|cad|aud|chf)\s*\/\s*(?:bbl|boe|mmbtu|mcf|mwh|kwh|mt|oz|lb|gal|bu|ton|gj|dth|therm|t)\b/.test(lower) &&
+      !/\b(?:dollars?|amount|total|notional|mtm|p&l|pnl|value|cost|expense|loss|gain|revenue|income|reserve|adjustment|premium|impact|charge|impairment|liability|asset|fee|in\s+(?:millions?|thousands?|billions?))\b|\(\s*(?:(?:us|ca|au|c|a)?[$€£¥]|usd|eur|gbp|cad|aud|chf|mm|bn|k)(?!\s*\/)/i.test(lower)) ||
+    (/\b(?:spot\s*price|benchmark\s*(?:index\s*)?price|realized\s*(?:spot\s*)?price|net\s*realized\s*price|forward\s*(?:curve\s*)?price|swap\s*(?:fixed\s*)?price|collar\s*(?:floor|ceiling|sub[\s-]*floor)|basis\s*differential|hedge\s*settlement\s*(?:per\s*unit|\/)|hedge\s*effectiveness(?:\s*ratio)?)\b/.test(lower) &&
+      !/\b(?:dollars?|amount|total|notional|mtm|p&l|pnl|value|cost|expense|loss|gain|revenue|income|reserve|adjustment|premium|impact|charge|impairment|liability|asset|fee|in\s+(?:millions?|thousands?|billions?))\b|\(\s*(?:(?:us|ca|au|c|a)?[$€£¥]|usd|eur|gbp|cad|aud|chf|mm|bn|k)(?!\s*\/)/i.test(lower))
   ) {
     return 1n;
   }
