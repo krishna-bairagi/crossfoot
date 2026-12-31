@@ -133,4 +133,5 @@ export * from "./cloSecuritizationEngine.ts";
 export * from "./peSecondaryLpEngine.ts";
 export * from "./commodityTradingVarEngine.ts";
 export * from "./sovereignMuniDsaEngine.ts";
+export * from "./quantPortfolioAttributionEngine.ts";
 export * from "./dealRoom.ts";

@@ -366,6 +366,7 @@
         <button id="open-fof-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="fof-panel" title="Audit Institutional PE/VC Fund-of-Funds &amp; Secondary LP Portfolio J-Curve, TVPI/DPI/RVPI/MOIC, Direct Alpha / KS-PME, Unfunded Commitment &amp; Liquidity Coverage">PE FoF / LP</button>
         <button id="open-commodity-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="commodity-panel" title="Audit Institutional Commodity Trading, Energy Hedging Basis, ASC 815 Effectiveness, Mark-to-Market VaR / CVaR &amp; Collateral Margin Call Liquidity">Commodity VaR</button>
         <button id="open-muni-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="muni-panel" title="Audit Institutional Sovereign &amp; Municipal Bond Credit, IMF Debt Sustainability Analysis (DSA), MADS / DSCR Coverage &amp; GASB 68 Unfunded Pension Liability">Sovereign / Muni</button>
+        <button id="open-attrib-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="attrib-panel" title="Audit Institutional Quantitative Multi-Factor Portfolio Attribution, Brinson-Hood-Beebower (BHB / BF), Sharpe / Sortino / Information Ratio, Tracking Error, Active Share &amp; CAPM / Jensen's Alpha">Quant Attrib</button>
         <button id="open-dealroom-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="dealroom-panel" title="Run Unified 100-Pillar Institutional IC Deal-Room Diligence Suite &amp; Composite Score">IC Deal-Room Suite</button>
         <button id="open-model-diff-btn" class="mini-btn" type="button" title="Compare Excel Model v1 vs v2 cell-by-cell & formula-by-formula">Excel v1 vs v2 Diff</button>
         <button id="rollover-btn" class="mini-btn hidden" type="button">Compare Prior Q3 (Rollover)</button>
@@ -4299,6 +4300,37 @@
       </div>
     </section>
 
+    <!-- v14.7.0 (HISTORIC 1,600 CANONICAL FUNCTIONS · 25th ENTERPRISE SUPER-ENGINE!): Interactive Quantitative Multi-Factor Portfolio Attribution & Brinson-Hood-Beebower Drawer -->
+    <section id="attrib-panel" class="panel attrib-panel hidden" role="region" aria-label="Institutional Quantitative Multi-Factor Portfolio Attribution, Brinson-Hood-Beebower, Sharpe Sortino Information Ratio, Tracking Error, Active Share and CAPM Alpha Audit">
+      <div class="panel-head">
+        <div class="pane-controls">
+          <h2>Quantitative Portfolio Attribution &amp; Brinson-Hood-Beebower Audit</h2>
+          <span id="attrib-summary" class="mono-sm" aria-live="polite"></span>
+        </div>
+        <div class="pane-controls">
+          <button id="attrib-export-xlsx-btn" class="mini-btn" type="button" disabled>Quant Attrib .xlsx</button>
+          <button id="attrib-copy-md-btn" class="mini-btn" type="button" disabled>Copy Attrib Memo</button>
+          <button id="close-attrib-btn" class="mini-btn" type="button">Close</button>
+        </div>
+      </div>
+      <div id="attrib-summary-grid" class="covenants-grid"></div>
+      <div class="table-wrap">
+        <table class="audit-table">
+          <thead>
+            <tr>
+              <th>ID</th>
+              <th>Brinson-Hood-Beebower, Sharpe / Sortino / IR, Active Share &amp; CAPM / Multi-Factor Proof</th>
+              <th>Expected</th>
+              <th>Actual</th>
+              <th>Cells</th>
+              <th>Status</th>
+            </tr>
+          </thead>
+          <tbody id="attrib-checks-tbody"></tbody>
+        </table>
+      </div>
+    </section>
+
     <!-- v3.0.0 / v12.2.0: Unified 100-Pillar Institutional IC Deal-Room Diligence Suite Drawer (100×1% = 100% EXACT!) -->
     <section id="dealroom-panel" class="panel dealroom-panel hidden">
       <div class="panel-head">
@@ -4574,7 +4606,7 @@
   </div>
 
   <footer class="footer">
-    <div><strong>Crossfoot v14.6.0</strong> &mdash; Automated mathematical tie-out (not a GAAP audit opinion or attestation). 100% client-side verification (<code>CSP connect-src 'none'</code>).</div>
+    <div><strong>Crossfoot v14.7.0</strong> &mdash; Automated mathematical tie-out (not a GAAP audit opinion or attestation). 100% client-side verification (<code>CSP connect-src 'none'</code>).</div>
   </footer>
 
   <script type="module" src="./main.js"></script>

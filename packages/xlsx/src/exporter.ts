@@ -257,8 +257,10 @@ import {
   type CloAuditReport,
   type PeLpAuditReport,
   formatSovereignMuniMoney,
+  formatQuantMoney,
   type CommodityAuditReport,
   type SovereignMuniAuditReport,
+  type QuantAttribAuditReport,
   type SaasCohortAuditReport,
   type EngagementMetadata,
   type ForensicAuditReport,
@@ -19032,7 +19034,7 @@ export function exportAblBorrowingBaseAuditXlsx(
   const m = report.metrics;
   const ccy = m.currency || "USD";
   const isZeroDec = /^(?:JPY|KRW|VND|CLP|IDR|HUF|ISK|TWD)$/i.test(ccy);
-  const moneyStyleIdx = isZeroDec ? 8 : 5;
+  const moneyStyleIdx = ccy.toUpperCase() === "USD" ? 7 : isZeroDec ? 8 : 5;
   const pctStyleIdx = 4;
 
   const metaRows: SimpleSheetInput["rows"] = [
@@ -19210,7 +19212,7 @@ export function exportReWaterfallAuditXlsx(
   const m = report.metrics;
   const ccy = m.currency || "USD";
   const isZeroDec = /^(?:JPY|KRW|VND|CLP|IDR|HUF|ISK|TWD)$/i.test(ccy);
-  const moneyStyleIdx = isZeroDec ? 8 : 5;
+  const moneyStyleIdx = ccy.toUpperCase() === "USD" ? 7 : isZeroDec ? 8 : 5;
   const pctStyleIdx = 4;
 
   const metaRows: SimpleSheetInput["rows"] = [
@@ -19401,7 +19403,7 @@ export function exportCloSecuritizationAuditXlsx(
   const m = report.metrics;
   const ccy = m.currency || "USD";
   const isZeroDec = /^(?:JPY|KRW|VND|CLP|IDR|HUF|ISK|TWD)$/i.test(ccy);
-  const moneyStyleIdx = isZeroDec ? 8 : 5;
+  const moneyStyleIdx = ccy.toUpperCase() === "USD" ? 7 : isZeroDec ? 8 : 5;
   const pctStyleIdx = 4;
 
   const metaRows: SimpleSheetInput["rows"] = [
@@ -19597,7 +19599,7 @@ export function exportPeSecondaryLpAuditXlsx(
   const m = report.metrics;
   const ccy = m.currency || "USD";
   const isZeroDec = /^(?:JPY|KRW|VND|CLP|IDR|HUF|ISK|TWD)$/i.test(ccy);
-  const moneyStyleIdx = isZeroDec ? 8 : 5;
+  const moneyStyleIdx = ccy.toUpperCase() === "USD" ? 7 : isZeroDec ? 8 : 5;
   const pctStyleIdx = 4;
 
   const metaRows: SimpleSheetInput["rows"] = [
@@ -19816,7 +19818,7 @@ export function exportCommodityTradingVarAuditXlsx(
   const m = report.metrics;
   const ccy = m.currency || "USD";
   const isZeroDec = /^(?:JPY|KRW|VND|CLP|IDR|HUF|ISK|TWD)$/i.test(ccy);
-  const moneyStyleIdx = isZeroDec ? 8 : 5;
+  const moneyStyleIdx = ccy.toUpperCase() === "USD" ? 7 : isZeroDec ? 8 : 5;
   const pctStyleIdx = 4;
 
   const metaRows: SimpleSheetInput["rows"] = [
@@ -20014,7 +20016,7 @@ export function exportSovereignMuniDsaAuditXlsx(
   const m = report.metrics;
   const ccy = m.currency || "USD";
   const isZeroDec = /^(?:JPY|KRW|VND|CLP|IDR|HUF|ISK|TWD)$/i.test(ccy);
-  const moneyStyleIdx = isZeroDec ? 8 : 5;
+  const moneyStyleIdx = ccy.toUpperCase() === "USD" ? 7 : isZeroDec ? 8 : 5;
   const pctStyleIdx = 4;
 
   const metaRows: SimpleSheetInput["rows"] = [
@@ -20174,5 +20176,223 @@ export function exportSovereignMuniDsaAuditXlsx(
   return buildCleanXlsxBytes([
     { name: "_Crossfoot_Sovereign_Muni_Audit", rows: [...metaRows, ...summaryRows, ...checkRows, ...warningRows] },
     { name: "_Crossfoot_Bond_Schedule", rows: schedRows },
+  ]);
+}
+
+/**
+ * Crossfoot v14.7.0 (HISTORIC 1,600 CANONICAL FUNCTIONS · 25th ENTERPRISE SUPER-ENGINE!):
+ * Export Institutional Quantitative Multi-Factor Portfolio Attribution, Brinson-Hood-Beebower (BHB / BF),
+ * Sharpe / Sortino / Information Ratio, Tracking Error, Active Share & CAPM / Jensen's Alpha Workpaper (.xlsx)
+ * Two live-formula tabs (`_Crossfoot_Quant_Attribution` + `_Crossfoot_Brinson_Sectors`) with
+ * `=COUNTA`, `=COUNTIF`, `=SUM`, `=SUMPRODUCT` formulas and full formula-injection neutralization.
+ */
+export function exportQuantAttributionAuditXlsx(
+  report: QuantAttribAuditReport,
+  engagement?: EngagementMetadata,
+): Uint8Array {
+  const clip = (s: string) =>
+    s
+      .replace(/[\x00-\x08\x0b\x0c\x0d\x0e-\x1f\x7f-\x9f\u00AD\u061C\u200B-\u200F\u2028-\u202E\u2060-\u2069\uFEFF]/g, "")
+      .replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g, "")
+      .slice(0, 32000);
+  const safeText = (s: string) => {
+    const c = clip(s);
+    return /^[=+\-@\t\r\n]/.test(c) || /^[=+\-@]/.test(c.trimStart()) ? `'${c}` : c;
+  };
+  const m = report.metrics;
+  const ccy = m.currency || "USD";
+  const isZeroDec = /^(?:JPY|KRW|VND|CLP|IDR|HUF|ISK|TWD)$/i.test(ccy);
+  const moneyStyleIdx = ccy.toUpperCase() === "USD" ? 7 : isZeroDec ? 8 : 5;
+  const pctStyleIdx = 4;
+
+  const metaRows: SimpleSheetInput["rows"] = [
+    ["Crossfoot Institutional Quantitative Portfolio Attribution & Brinson-Hood-Beebower Audit Workpaper", safeText(`v${report.version}`), safeText(report.sourceName || "—")],
+    ["Strategy / Mandate", safeText(engagement?.clientName?.trim() || "—"), safeText(engagement?.engagementPeriod?.trim() || "—")],
+    ["Prepared By / Reviewer", safeText(engagement?.preparedBy?.trim() || "—"), safeText(engagement?.reviewer?.trim() || "—")],
+    ["Overall Status / Score", safeText(report.overallStatus), safeText(`${m.attribScore}/100 (${m.attribGrade})`)],
+    ["Currency / Timestamp", safeText(ccy), safeText(report.evaluatedAtIso)],
+    [],
+  ];
+
+  const checkHeaderRow = metaRows.length + 12;
+  const firstCheckRow = checkHeaderRow + 1;
+  const lastCheckRow = Math.max(firstCheckRow, checkHeaderRow + report.checks.length);
+  const hasChecks = report.checks.length > 0;
+  const fmtPctNote = (v: number | undefined) => (v !== undefined && Number.isFinite(v) ? `${v.toFixed(2)}%` : "—");
+  const fmtMultNote = (v: number | undefined) => (v !== undefined && Number.isFinite(v) ? `${v.toFixed(2)}x` : "—");
+
+  const summaryRows: SimpleSheetInput["rows"] = [
+    ["Summary Metric", "Value", "Formula / Notes"],
+    [
+      "Total Checks Executed",
+      hasChecks ? { formula: `=COUNTA(A${firstCheckRow}:A${lastCheckRow})`, value: report.checks.length } : 0,
+      "Live formula count",
+    ],
+    [
+      "Checks Passed (GREEN)",
+      hasChecks ? { formula: `=COUNTIF(G${firstCheckRow}:G${lastCheckRow},"PASS")`, value: report.passCount } : 0,
+      "Live PASS count",
+    ],
+    [
+      "Checks Watch (AMBER)",
+      hasChecks ? { formula: `=COUNTIF(G${firstCheckRow}:G${lastCheckRow},"WARNING")`, value: report.warningCount } : 0,
+      "Live WARNING count",
+    ],
+    [
+      "Checks Failed (RED)",
+      hasChecks ? { formula: `=COUNTIF(G${firstCheckRow}:G${lastCheckRow},"FAIL")`, value: report.failCount } : 0,
+      "Live FAIL count",
+    ],
+    [
+      "Portfolio / Benchmark / Active Return",
+      m.activeReturnPct !== undefined && Number.isFinite(m.activeReturnPct) ? { value: m.activeReturnPct / 100, styleIdx: pctStyleIdx } : "—",
+      safeText(`Port ${fmtPctNote(m.portfolioReturnPct)} vs Bmk ${fmtPctNote(m.benchmarkReturnPct)} / AUM ${m.portfolioAum !== undefined && Number.isFinite(m.portfolioAum) ? formatQuantMoney(m.portfolioAum, ccy) : "—"}`),
+    ],
+    [
+      "Brinson BHB Total Attribution",
+      (() => {
+        const totAttr =
+          m.totalAttributionPct !== undefined && Number.isFinite(m.totalAttributionPct)
+            ? m.totalAttributionPct
+            : m.allocationEffectPct !== undefined && m.selectionEffectPct !== undefined
+              ? m.allocationEffectPct + m.selectionEffectPct + (m.interactionEffectPct ?? 0)
+              : undefined;
+        return totAttr !== undefined && Number.isFinite(totAttr) ? { value: totAttr / 100, styleIdx: pctStyleIdx } : "—";
+      })(),
+      safeText(`Alloc ${fmtPctNote(m.allocationEffectPct)} / Select ${fmtPctNote(m.selectionEffectPct)} / Inter ${fmtPctNote(m.interactionEffectPct)}`),
+    ],
+    [
+      "Sharpe / Sortino / Information Ratio",
+      m.sharpeRatio !== undefined && Number.isFinite(m.sharpeRatio) ? Number(m.sharpeRatio.toFixed(4)) : "—",
+      safeText(`Sortino ${fmtMultNote(m.sortinoRatio)} / IR ${fmtMultNote(m.informationRatio)} / TE ${fmtPctNote(m.trackingErrorPct)}`),
+    ],
+    [
+      "Active Share & Drawdown",
+      m.activeSharePct !== undefined && Number.isFinite(m.activeSharePct) ? { value: m.activeSharePct / 100, styleIdx: pctStyleIdx } : "—",
+      safeText(`Sector LB ${fmtPctNote(m.sectorActiveShareLowerBoundPct)} / Max DD ${m.maxDrawdownPct !== undefined && Number.isFinite(m.maxDrawdownPct) ? `${Math.abs(m.maxDrawdownPct).toFixed(2)}%` : "—"} / Calmar ${fmtMultNote(m.calmarRatio)}`),
+    ],
+    [
+      "CAPM Beta & Jensen's Alpha",
+      m.jensensAlphaPct !== undefined && Number.isFinite(m.jensensAlphaPct) ? { value: m.jensensAlphaPct / 100, styleIdx: pctStyleIdx } : "—",
+      safeText(`Beta ${m.portfolioBeta !== undefined && Number.isFinite(m.portfolioBeta) ? m.portfolioBeta.toFixed(2) : "—"} / R² ${fmtPctNote(m.rSquaredPct)} / CAPM Exp ${fmtPctNote(m.capmExpectedReturnPct)}`),
+    ],
+    [],
+    ["Check ID", "Category", "Audit Proof", "Expected", "Actual", "Unit", "Status", "Source Cells", "Detail"],
+  ];
+
+  const metricCell = (
+    v: number | undefined,
+    u: QuantAttribAuditReport["checks"][number]["unit"],
+  ): SimpleSheetInput["rows"][number][number] => {
+    if (v === undefined || !Number.isFinite(v)) return "—";
+    if (u === "MONEY") return { value: v, styleIdx: moneyStyleIdx };
+    if (u === "PCT") return { value: v / 100, styleIdx: pctStyleIdx };
+    return Number(v.toFixed(4));
+  };
+
+  const checkRows: SimpleSheetInput["rows"] = report.checks.map((c) => {
+    const uniqRefs = Array.from(
+      new Set(c.refs.map((r) => (r.sourceKind === "pdf" ? `${r.sheet} (${r.address})` : `${r.sheet}!${r.address}`))),
+    );
+    return [
+      safeText(c.id),
+      safeText(c.category),
+      safeText(c.title),
+      metricCell(c.expectedValue, c.unit),
+      metricCell(c.actualValue, c.unit),
+      safeText(c.unit === "MONEY" ? ccy : c.unit),
+      safeText(c.status),
+      safeText(uniqRefs.join(", ") || "—"),
+      safeText(c.detail),
+    ];
+  });
+
+  const pctCell = (v: number | undefined): SimpleSheetInput["rows"][number][number] =>
+    v !== undefined && Number.isFinite(v) ? { value: v / 100, styleIdx: pctStyleIdx } : "—";
+
+  const sectorRows: SimpleSheetInput["rows"] = [
+    [
+      "Sector / Sleeve",
+      "Port Wt (%)",
+      "Bmk Wt (%)",
+      "Active Wt (%)",
+      "Port Ret (%)",
+      "Bmk Ret (%)",
+      "Allocation (%)",
+      "Selection (%)",
+      "Interaction (%)",
+      "Total Effect (%)",
+    ],
+  ];
+  const sFirst = 2;
+  for (const sr of report.sectorSchedule) {
+    sectorRows.push([
+      safeText(sr.sectorName),
+      pctCell(sr.portfolioWeightPct),
+      pctCell(sr.benchmarkWeightPct),
+      pctCell(sr.activeWeightPct ?? (sr.portfolioWeightPct !== undefined && sr.benchmarkWeightPct !== undefined ? sr.portfolioWeightPct - sr.benchmarkWeightPct : undefined)),
+      pctCell(sr.portfolioReturnPct),
+      pctCell(sr.benchmarkReturnPct),
+      pctCell(sr.allocationEffectPct),
+      pctCell(sr.selectionEffectPct),
+      pctCell(sr.interactionEffectPct),
+      pctCell(sr.totalEffectPct),
+    ]);
+  }
+  if (report.sectorSchedule.length > 0) {
+    const sLast = sectorRows.length;
+    const allHaveWp = report.sectorSchedule.every((r) => r.portfolioWeightPct !== undefined && Number.isFinite(r.portfolioWeightPct));
+    const allHaveWb = report.sectorSchedule.every((r) => r.benchmarkWeightPct !== undefined && Number.isFinite(r.benchmarkWeightPct));
+    const allHaveRp = allHaveWp && report.sectorSchedule.every((r) => r.portfolioReturnPct !== undefined && Number.isFinite(r.portfolioReturnPct));
+    const allHaveRb = allHaveWb && report.sectorSchedule.every((r) => r.benchmarkReturnPct !== undefined && Number.isFinite(r.benchmarkReturnPct));
+    const hasAlloc = report.sectorSchedule.some((r) => r.allocationEffectPct !== undefined && Number.isFinite(r.allocationEffectPct));
+    const hasSelect = report.sectorSchedule.some((r) => r.selectionEffectPct !== undefined && Number.isFinite(r.selectionEffectPct));
+    const hasInter = report.sectorSchedule.some((r) => r.interactionEffectPct !== undefined && Number.isFinite(r.interactionEffectPct));
+    const hasTotal = report.sectorSchedule.some((r) => r.totalEffectPct !== undefined && Number.isFinite(r.totalEffectPct));
+
+    const sumWp = allHaveWp ? report.sectorSchedule.reduce((s, r) => s + r.portfolioWeightPct!, 0) / 100 : undefined;
+    const sumWb = allHaveWb ? report.sectorSchedule.reduce((s, r) => s + r.benchmarkWeightPct!, 0) / 100 : undefined;
+    const wRp = allHaveRp ? report.sectorSchedule.reduce((s, r) => s + (r.portfolioWeightPct! / 100) * (r.portfolioReturnPct! / 100), 0) : undefined;
+    const wRb = allHaveRb ? report.sectorSchedule.reduce((s, r) => s + (r.benchmarkWeightPct! / 100) * (r.benchmarkReturnPct! / 100), 0) : undefined;
+    const sumAlloc = hasAlloc ? report.sectorSchedule.reduce((s, r) => s + (r.allocationEffectPct ?? 0), 0) / 100 : undefined;
+    const sumSelect = hasSelect ? report.sectorSchedule.reduce((s, r) => s + (r.selectionEffectPct ?? 0), 0) / 100 : undefined;
+    const sumInter = hasInter ? report.sectorSchedule.reduce((s, r) => s + (r.interactionEffectPct ?? 0), 0) / 100 : undefined;
+    const sumTotal = hasTotal ? report.sectorSchedule.reduce((s, r) => s + (r.totalEffectPct ?? 0), 0) / 100 : undefined;
+
+    sectorRows.push([
+      "Portfolio Total / Weighted Return (Live Formulas)",
+      sumWp !== undefined ? { formula: `=SUM(B${sFirst}:B${sLast})`, value: sumWp, styleIdx: pctStyleIdx } : "—",
+      sumWb !== undefined ? { formula: `=SUM(C${sFirst}:C${sLast})`, value: sumWb, styleIdx: pctStyleIdx } : "—",
+      allHaveWp && allHaveWb ? { formula: `=SUM(D${sFirst}:D${sLast})`, value: (sumWp ?? 0) - (sumWb ?? 0), styleIdx: pctStyleIdx } : "—",
+      wRp !== undefined ? { formula: `=SUMPRODUCT(B${sFirst}:B${sLast},E${sFirst}:E${sLast})`, value: wRp, styleIdx: pctStyleIdx } : "—",
+      wRb !== undefined ? { formula: `=SUMPRODUCT(C${sFirst}:C${sLast},F${sFirst}:F${sLast})`, value: wRb, styleIdx: pctStyleIdx } : "—",
+      sumAlloc !== undefined ? { formula: `=SUM(G${sFirst}:G${sLast})`, value: sumAlloc, styleIdx: pctStyleIdx } : "—",
+      sumSelect !== undefined ? { formula: `=SUM(H${sFirst}:H${sLast})`, value: sumSelect, styleIdx: pctStyleIdx } : "—",
+      sumInter !== undefined ? { formula: `=SUM(I${sFirst}:I${sLast})`, value: sumInter, styleIdx: pctStyleIdx } : "—",
+      sumTotal !== undefined ? { formula: `=SUM(J${sFirst}:J${sLast})`, value: sumTotal, styleIdx: pctStyleIdx } : "—",
+    ]);
+  } else {
+    sectorRows.push([
+      "Portfolio Summary (No Sector Schedule)",
+      "—",
+      "—",
+      "—",
+      pctCell(m.portfolioReturnPct),
+      pctCell(m.benchmarkReturnPct),
+      pctCell(m.allocationEffectPct),
+      pctCell(m.selectionEffectPct),
+      pctCell(m.interactionEffectPct),
+      pctCell(m.totalAttributionPct ?? m.activeReturnPct),
+    ]);
+  }
+
+  const warningRows: SimpleSheetInput["rows"] =
+    report.warnings.length > 0
+      ? [[], ["Warnings / Scope Notes", "Detail"], ...report.warnings.map((w, i) => [`WARN-${i + 1}`, safeText(w)])]
+      : [];
+
+  return buildCleanXlsxBytes([
+    { name: "_Crossfoot_Quant_Attribution", rows: [...metaRows, ...summaryRows, ...checkRows, ...warningRows] },
+    { name: "_Crossfoot_Brinson_Sectors", rows: sectorRows },
   ]);
 }

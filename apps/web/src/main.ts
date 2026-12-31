@@ -309,6 +309,9 @@ import {
   formatSovereignMuniMoney,
   renderSovereignMuniDsaMarkdown,
   runSovereignMuniDsaAudit,
+  formatQuantMoney,
+  renderQuantAttributionMarkdown,
+  runQuantPortfolioAttributionAudit,
   formatChemUnitMoney,
   buildSaasAuditMemoMarkdown,
   buildSignOffLedgerCsv,
@@ -557,6 +560,7 @@ import {
   type PeLpAuditReport,
   type CommodityAuditReport,
   type SovereignMuniAuditReport,
+  type QuantAttribAuditReport,
   type ReviewerSignOff,
   type RoundingMode,
   type SaasCohortAuditReport,
@@ -695,6 +699,7 @@ import {
   exportPeSecondaryLpAuditXlsx,
   exportCommodityTradingVarAuditXlsx,
   exportSovereignMuniDsaAuditXlsx,
+  exportQuantAttributionAuditXlsx,
   exportSaasCohortAuditXlsx,
   exportSensitivityXlsx,
   exportSurgicalAuditedXlsx,
@@ -922,6 +927,7 @@ interface StudioState {
   peLpReport: PeLpAuditReport | null;
   commodityReport: CommodityAuditReport | null;
   muniReport: SovereignMuniAuditReport | null;
+  quantAttribReport: QuantAttribAuditReport | null;
   dealRoomReport: DealRoomDiligenceReport | null;
   activeExcelRiskKind: string | null;
   excelRiskCursor: number;
@@ -1092,6 +1098,7 @@ const state: StudioState = {
   peLpReport: null,
   commodityReport: null,
   muniReport: null,
+  quantAttribReport: null,
   dealRoomReport: null,
   activeExcelRiskKind: null,
   excelRiskCursor: 0,
@@ -1813,6 +1820,8 @@ async function switchActiveBinderDoc(idx: number): Promise<void> {
   state.peLpReport = null;
   state.commodityReport = null;
   state.muniReport = null;
+  state.quantAttribReport = null;
+  resetAttribCopyState();
   divRecapCopyGen++;
   if (divRecapCopyTimer) {
     clearTimeout(divRecapCopyTimer);
@@ -1999,6 +2008,8 @@ async function loadSamplePack(packId: string, opts?: { preserveBanner?: boolean 
   state.peLpReport = null;
   state.commodityReport = null;
   state.muniReport = null;
+  state.quantAttribReport = null;
+  resetAttribCopyState();
   document.getElementById("binder-panel")?.classList.add("hidden");
   document.getElementById("model-diff-panel")?.classList.add("hidden");
   document.getElementById("export-model-diff-xlsx-btn")?.classList.add("hidden");
@@ -2220,6 +2231,9 @@ function recomputeReportAndRender(): void {
     const muniPanelSolo = document.getElementById("muni-panel");
     if (muniPanelSolo && !muniPanelSolo.classList.contains("hidden")) recomputeAndRenderMuniPanel();
     else state.muniReport = null;
+    const attribPanelSolo = document.getElementById("attrib-panel");
+    if (attribPanelSolo && !attribPanelSolo.classList.contains("hidden")) recomputeAndRenderAttribPanel();
+    else state.quantAttribReport = null;
     return;
   }
 
@@ -3037,6 +3051,12 @@ function recomputeReportAndRender(): void {
     recomputeAndRenderMuniPanel();
   } else {
     state.muniReport = null;
+  }
+  const attribPanel = document.getElementById("attrib-panel");
+  if (attribPanel && !attribPanel.classList.contains("hidden")) {
+    recomputeAndRenderAttribPanel();
+  } else {
+    state.quantAttribReport = null;
   }
   // RT11-15: Keep #ixbrl-facts-view synced on materiality/rounding/recipe changes!
   if (state.ixbrlResult) {
@@ -4228,6 +4248,8 @@ function resetByodSessionState(): void {
   state.peLpReport = null;
   state.commodityReport = null;
   state.muniReport = null;
+  state.quantAttribReport = null;
+  resetAttribCopyState();
   document.getElementById("binder-panel")?.classList.add("hidden");
   document.getElementById("model-diff-panel")?.classList.add("hidden");
   document.getElementById("export-model-diff-xlsx-btn")?.classList.add("hidden");
@@ -5899,6 +5921,7 @@ function wireEvents(): void {
   wireFofPanelEvents();
   wireCommodityPanelEvents();
   wireMuniPanelEvents();
+  wireAttribPanelEvents();
   wireDealRoomPanelEvents();
   wireManualSnipDrag();
 }
@@ -6031,6 +6054,8 @@ function resetSensitivityAndRiskUi(): void {
   state.peLpReport = null;
   state.commodityReport = null;
   state.muniReport = null;
+  state.quantAttribReport = null;
+  resetAttribCopyState();
   state.dealRoomReport = null;
   lastSensWorkbookFileName = "";
   const sensPanel = document.getElementById("sensitivity-panel");
@@ -7921,6 +7946,26 @@ function resetSensitivityAndRiskUi(): void {
   if (muniGrid) clearChildren(muniGrid);
   const muniTbody = document.getElementById("muni-checks-tbody");
   if (muniTbody) clearChildren(muniTbody);
+  document.getElementById("attrib-panel")?.classList.add("hidden");
+  document.getElementById("open-attrib-btn")?.setAttribute("aria-expanded", "false");
+  const attribSummary = document.getElementById("attrib-summary");
+  if (attribSummary) attribSummary.textContent = "";
+  const attribExpBtn = document.getElementById("attrib-export-xlsx-btn") as HTMLButtonElement | null;
+  if (attribExpBtn) attribExpBtn.disabled = true;
+  const attribCopyBtn = document.getElementById("attrib-copy-md-btn") as HTMLButtonElement | null;
+  attribCopyGen++;
+  if (attribCopyTimer) {
+    clearTimeout(attribCopyTimer);
+    attribCopyTimer = null;
+  }
+  if (attribCopyBtn) {
+    attribCopyBtn.disabled = true;
+    attribCopyBtn.textContent = "Copy Attrib Memo";
+  }
+  const attribGrid = document.getElementById("attrib-summary-grid");
+  if (attribGrid) clearChildren(attribGrid);
+  const attribTbody = document.getElementById("attrib-checks-tbody");
+  if (attribTbody) clearChildren(attribTbody);
   const autoGrid = document.getElementById("auto-summary-grid");
   if (autoGrid) clearChildren(autoGrid);
   const autoTbody = document.getElementById("auto-checks-tbody");
@@ -35582,7 +35627,7 @@ function recomputeAndRenderDivRecapPanel(): void {
     const tdRefs = el("td");
     const seenRefKeys = new Set<string>();
     const uniqRefs = c.refs.filter((r) => {
-      const k = `${r.sheet}!${r.address}`;
+      const k = `${r.sourceKind ?? "xlsx"}:${r.sheet}!${r.address}`;
       if (seenRefKeys.has(k)) return false;
       seenRefKeys.add(k);
       return true;
@@ -35808,7 +35853,7 @@ function recomputeAndRenderSpinoffPanel(): void {
     const tdRefs = el("td");
     const seenRefKeys = new Set<string>();
     const uniqRefs = c.refs.filter((r) => {
-      const k = `${r.sheet}!${r.address}`;
+      const k = `${r.sourceKind ?? "xlsx"}:${r.sheet}!${r.address}`;
       if (seenRefKeys.has(k)) return false;
       seenRefKeys.add(k);
       return true;
@@ -36039,7 +36084,7 @@ function recomputeAndRenderUnitranchePanel(): void {
     const tdRefs = el("td");
     const seenRefKeys = new Set<string>();
     const uniqRefs = c.refs.filter((r) => {
-      const k = `${r.sheet}!${r.address}`;
+      const k = `${r.sourceKind ?? "xlsx"}:${r.sheet}!${r.address}`;
       if (seenRefKeys.has(k)) return false;
       seenRefKeys.add(k);
       return true;
@@ -36274,7 +36319,7 @@ function recomputeAndRenderConvArbPanel(): void {
     const tdRefs = el("td");
     const seenRefKeys = new Set<string>();
     const uniqRefs = c.refs.filter((r) => {
-      const k = `${r.sheet}!${r.address}`;
+      const k = `${r.sourceKind ?? "xlsx"}:${r.sheet}!${r.address}`;
       if (seenRefKeys.has(k)) return false;
       seenRefKeys.add(k);
       return true;
@@ -36512,7 +36557,7 @@ function recomputeAndRenderAblPanel(): void {
     const tdRefs = el("td");
     const seenRefKeys = new Set<string>();
     const uniqRefs = c.refs.filter((r) => {
-      const k = `${r.sheet}!${r.address}`;
+      const k = `${r.sourceKind ?? "xlsx"}:${r.sheet}!${r.address}`;
       if (seenRefKeys.has(k)) return false;
       seenRefKeys.add(k);
       return true;
@@ -36752,7 +36797,7 @@ function recomputeAndRenderReWaterfallPanel(): void {
     const tdRefs = el("td");
     const seenRefKeys = new Set<string>();
     const uniqRefs = c.refs.filter((r) => {
-      const k = `${r.sheet}!${r.address}`;
+      const k = `${r.sourceKind ?? "xlsx"}:${r.sheet}!${r.address}`;
       if (seenRefKeys.has(k)) return false;
       seenRefKeys.add(k);
       return true;
@@ -36999,7 +37044,7 @@ function recomputeAndRenderCloPanel(): void {
     const tdRefs = el("td");
     const seenRefKeys = new Set<string>();
     const uniqRefs = c.refs.filter((r) => {
-      const k = `${r.sheet}!${r.address}`;
+      const k = `${r.sourceKind ?? "xlsx"}:${r.sheet}!${r.address}`;
       if (seenRefKeys.has(k)) return false;
       seenRefKeys.add(k);
       return true;
@@ -37241,7 +37286,7 @@ function recomputeAndRenderFofPanel(): void {
     const tdRefs = el("td");
     const seenRefKeys = new Set<string>();
     const uniqRefs = c.refs.filter((r) => {
-      const k = `${r.sheet}!${r.address}`;
+      const k = `${r.sourceKind ?? "xlsx"}:${r.sheet}!${r.address}`;
       if (seenRefKeys.has(k)) return false;
       seenRefKeys.add(k);
       return true;
@@ -37494,7 +37539,7 @@ function recomputeAndRenderCommodityPanel(): void {
     const tdRefs = el("td");
     const seenRefKeys = new Set<string>();
     const uniqRefs = c.refs.filter((r) => {
-      const k = `${r.sheet}!${r.address}`;
+      const k = `${r.sourceKind ?? "xlsx"}:${r.sheet}!${r.address}`;
       if (seenRefKeys.has(k)) return false;
       seenRefKeys.add(k);
       return true;
@@ -37737,7 +37782,7 @@ function recomputeAndRenderMuniPanel(): void {
     const tdRefs = el("td");
     const seenRefKeys = new Set<string>();
     const uniqRefs = c.refs.filter((r) => {
-      const k = `${r.sheet}!${r.address}`;
+      const k = `${r.sourceKind ?? "xlsx"}:${r.sheet}!${r.address}`;
       if (seenRefKeys.has(k)) return false;
       seenRefKeys.add(k);
       return true;
@@ -37833,6 +37878,253 @@ function wireMuniPanelEvents(): void {
     } catch {
       if (gen === muniCopyGen) {
         showErrorBanner("Clipboard write blocked by browser — download Muni DSA .xlsx instead.");
+      }
+    }
+  });
+}
+
+// ── v14.7.0 (HISTORIC 1,600 CANONICAL FUNCTIONS · 25th ENTERPRISE SUPER-ENGINE!): Quantitative Multi-Factor Portfolio Attribution & Brinson-Hood-Beebower Drawer ──
+let attribCopyGen = 0;
+let attribCopyTimer: ReturnType<typeof setTimeout> | null = null;
+
+function resetAttribCopyState(): void {
+  attribCopyGen++;
+  if (attribCopyTimer) {
+    clearTimeout(attribCopyTimer);
+    attribCopyTimer = null;
+  }
+  const copyBtn = document.getElementById("attrib-copy-md-btn");
+  if (copyBtn) copyBtn.textContent = "Copy Attrib Memo";
+}
+
+function closeAttribPanel(): void {
+  const panel = document.getElementById("attrib-panel");
+  const openBtn = document.getElementById("open-attrib-btn");
+  if (panel) panel.classList.add("hidden");
+  if (openBtn) openBtn.setAttribute("aria-expanded", "false");
+  resetAttribCopyState();
+}
+
+function recomputeAndRenderAttribPanel(): void {
+  const summaryEl = document.getElementById("attrib-summary");
+  const gridEl = document.getElementById("attrib-summary-grid");
+  const tbody = document.getElementById("attrib-checks-tbody");
+  const exportBtn = document.getElementById("attrib-export-xlsx-btn") as HTMLButtonElement | null;
+  const copyBtn = document.getElementById("attrib-copy-md-btn") as HTMLButtonElement | null;
+  if (!summaryEl || !gridEl || !tbody) return;
+  resetAttribCopyState();
+  clearChildren(gridEl);
+  clearChildren(tbody);
+
+  const activePdf = state.pdfModel && (state.pdfModel.tables.length > 0 || state.pdfModel.narrativeClaims.length > 0) ? state.pdfModel : undefined;
+  if (!state.xlsxModel && !activePdf) {
+    summaryEl.textContent = "Upload an Excel (.xlsx / .csv) or PDF Quantitative Portfolio Attribution, Brinson-Hood-Beebower, or Factor Performance model first.";
+    if (exportBtn) exportBtn.disabled = true;
+    if (copyBtn) copyBtn.disabled = true;
+    state.quantAttribReport = null;
+    return;
+  }
+
+  const matDollars = Number(state.materialityMicro) / 1_000_000;
+  const matSelectEl = document.getElementById("materiality-select") as HTMLSelectElement | null;
+  const explicitZeroMat = Boolean(matSelectEl && matSelectEl.value === "custom" && matDollars === 0);
+  const report = runQuantPortfolioAttributionAudit(
+    {
+      xlsxModel: state.xlsxModel ?? undefined,
+      pdfModel: activePdf,
+    },
+    { materiality: matDollars > 0 ? matDollars : explicitZeroMat ? 0 : undefined },
+  );
+  state.quantAttribReport = report;
+
+  if (report.overallStatus === "INCOMPLETE") {
+    summaryEl.textContent = report.warnings[0] || "No Institutional Quantitative Portfolio Attribution, Brinson-Hood-Beebower, Sharpe/Sortino/IR, or CAPM/Factor model detected.";
+    attribCopyGen++;
+    if (attribCopyTimer) {
+      clearTimeout(attribCopyTimer);
+      attribCopyTimer = null;
+    }
+    if (exportBtn) exportBtn.disabled = true;
+    if (copyBtn) {
+      copyBtn.disabled = true;
+      copyBtn.textContent = "Copy Attrib Memo";
+    }
+    return;
+  }
+  if (exportBtn) exportBtn.disabled = false;
+  if (copyBtn) copyBtn.disabled = false;
+
+  const m = report.metrics;
+  const ccy = m.currency || "USD";
+  const fmtP = (v: number | undefined) => (v !== undefined && Number.isFinite(v) ? `${v.toFixed(2)}%` : "—");
+  const fmtX = (v: number | undefined) => (v !== undefined && Number.isFinite(v) ? `${v.toFixed(2)}×` : "—");
+  const warnSuffix = report.warnings.length > 0 ? ` · ⚠ ${report.warnings.length} note${report.warnings.length === 1 ? "" : "s"}` : "";
+  summaryEl.textContent = `Quant Attrib ${m.attribScore}/100 (${m.attribGrade}) · ${report.overallStatus} · Active ${fmtP(m.activeReturnPct)} · Sharpe ${fmtX(m.sharpeRatio)} · IR ${fmtX(m.informationRatio)} · Active Share ${fmtP(m.activeSharePct)} · ${report.passCount} Pass · ${report.warningCount} Watch · ${report.failCount} Fail${warnSuffix}`;
+
+  const cardSt = (list: QuantAttribAuditReport["checks"]): "PASS" | "WARNING" | "FAIL" | "N/A" =>
+    list.length === 0 ? "N/A" : list.some((c) => c.status === "FAIL") ? "FAIL" : list.some((c) => c.status === "WARNING") ? "WARNING" : "PASS";
+  const addCard = (title: string, status: "PASS" | "WARNING" | "FAIL" | "N/A", lines: string[]) => {
+    const card = el("div", "covenant-card");
+    const head = el("div", "covenant-card-head");
+    head.appendChild(el("strong", "", title));
+    head.appendChild(
+      el(
+        "span",
+        `sev-badge ${status === "FAIL" ? "sev-red" : status === "WARNING" ? "sev-amber" : status === "N/A" ? "" : "sev-green"}`,
+        status === "WARNING" ? "WATCH" : status,
+      ),
+    );
+    card.appendChild(head);
+    for (const ln of lines) card.appendChild(el("div", "mono-sm", ln));
+    gridEl.appendChild(card);
+  };
+
+  const cErr = report.checks.filter((c) => c.kind === "ATTRIB_EVAL_ERROR");
+  const cBhb = report.checks.filter((c) => c.kind === "ATTRIB_BRINSON_BHB");
+  const cRisk = report.checks.filter((c) => c.kind === "ATTRIB_RISK_RATIOS");
+  const cFac = report.checks.filter((c) => c.kind === "ATTRIB_FACTOR_ALPHA");
+
+  if (cErr.length > 0) {
+    addCard("Formula Integrity Gate", "FAIL", [
+      `${cErr.length} live formula error${cErr.length === 1 ? "" : "s"} detected on Portfolio Attribution sheets`,
+      "Brinson BHB attribution, Sharpe/IR & Active Share metrics cannot be certified until cell errors are resolved",
+    ]);
+  }
+  addCard("Brinson BHB Attribution", cardSt(cBhb), [
+    `Port: ${fmtP(m.portfolioReturnPct)} · Bmk: ${fmtP(m.benchmarkReturnPct)} · Active: ${fmtP(m.activeReturnPct)}`,
+    `Alloc: ${fmtP(m.allocationEffectPct)} · Select: ${fmtP(m.selectionEffectPct)} · Inter: ${fmtP(m.interactionEffectPct)} (${m.sectorCount} sectors)`,
+  ]);
+  addCard("Risk-Adjusted Ratios & TE", cardSt(cRisk), [
+    `Sharpe: ${fmtX(m.sharpeRatio)} · Sortino: ${fmtX(m.sortinoRatio)} · IR: ${fmtX(m.informationRatio)}`,
+    `Vol: ${fmtP(m.annualizedVolPct)} · TE: ${fmtP(m.trackingErrorPct)} · Max DD: ${m.maxDrawdownPct !== undefined && Number.isFinite(m.maxDrawdownPct) ? `${Math.abs(m.maxDrawdownPct).toFixed(2)}%` : "—"}`,
+  ]);
+  addCard("CAPM Alpha & Active Share", cardSt(cFac), [
+    `Beta: ${m.portfolioBeta !== undefined && Number.isFinite(m.portfolioBeta) ? m.portfolioBeta.toFixed(2) : "—"} · Jensen's Alpha: ${fmtP(m.jensensAlphaPct)} · R²: ${fmtP(m.rSquaredPct)}`,
+    `Active Share: ${fmtP(m.activeSharePct)} · Sector LB: ${fmtP(m.sectorActiveShareLowerBoundPct)}`,
+  ]);
+  if (report.warnings.length > 0) {
+    const shown = report.warnings.slice(0, 4);
+    if (report.warnings.length > 4) shown.push(`…and ${report.warnings.length - 4} more note(s)`);
+    addCard(`Scope Notes & Warnings (${report.warnings.length})`, "WARNING", shown);
+  }
+
+  const fmtVal = (v: number | undefined, unit: QuantAttribAuditReport["checks"][number]["unit"], c: string) => {
+    if (v === undefined || !Number.isFinite(v)) return "—";
+    if (unit === "PCT") return `${v.toFixed(2)}%`;
+    if (unit === "BPS") return `${v.toFixed(1)} bps`;
+    if (unit === "MULT") return `${v.toFixed(2)}×`;
+    return formatQuantMoney(v, c);
+  };
+
+  const validSheetNames = new Set((state.xlsxModel?.sheets ?? []).map((s) => s.name.toLowerCase()));
+  for (const c of report.checks) {
+    const tr = el("tr");
+    tr.appendChild(el("td", "mono-sm", c.id));
+    const tdDesc = el("td");
+    tdDesc.appendChild(el("div", "fw-600", c.title));
+    tdDesc.appendChild(el("div", "mono-sm muted", c.detail));
+    tr.appendChild(tdDesc);
+    tr.appendChild(el("td", "mono-sm", fmtVal(c.expectedValue, c.unit, c.currency || ccy)));
+    tr.appendChild(el("td", "mono-sm", fmtVal(c.actualValue, c.unit, c.currency || ccy)));
+    const tdRefs = el("td");
+    const seenRefKeys = new Set<string>();
+    const uniqRefs = c.refs.filter((r) => {
+      const k = `${r.sourceKind ?? "xlsx"}:${r.sheet}!${r.address}`;
+      if (seenRefKeys.has(k)) return false;
+      seenRefKeys.add(k);
+      return true;
+    });
+    if (uniqRefs.length === 0) {
+      tdRefs.appendChild(el("span", "mono-sm muted", "—"));
+    } else {
+      uniqRefs.forEach((r, idx) => {
+        if (idx > 0) tdRefs.appendChild(document.createTextNode(" "));
+        if (r.sourceKind !== "pdf" && validSheetNames.has(r.sheet.toLowerCase())) {
+          const btn = el("button", "cell-jump-btn mono-sm", `${r.sheet}!${r.address}`);
+          btn.type = "button";
+          btn.addEventListener("click", () => jumpToWorkbookCell(r.sheet, r.address));
+          tdRefs.appendChild(btn);
+        } else {
+          const refText = r.sourceKind === "pdf" ? `${r.sheet} (${r.address})` : `${r.sheet}!${r.address}`;
+          tdRefs.appendChild(el("span", "mono-sm muted", refText));
+        }
+      });
+    }
+    tr.appendChild(tdRefs);
+    const tdSt = el("td");
+    tdSt.appendChild(
+      el(
+        "span",
+        `sev-badge ${c.status === "FAIL" ? "sev-red" : c.status === "WARNING" ? "sev-amber" : "sev-green"}`,
+        c.status === "WARNING" ? "WATCH" : c.status,
+      ),
+    );
+    tr.appendChild(tdSt);
+    tbody.appendChild(tr);
+  }
+}
+
+function wireAttribPanelEvents(): void {
+  const openBtn = document.getElementById("open-attrib-btn");
+  const closeBtn = document.getElementById("close-attrib-btn");
+  const panel = document.getElementById("attrib-panel");
+  const exportXlsxBtn = document.getElementById("attrib-export-xlsx-btn");
+  const copyMdBtn = document.getElementById("attrib-copy-md-btn");
+
+  openBtn?.addEventListener("click", () => {
+    if (!panel) return;
+    const isHidden = panel.classList.contains("hidden");
+    if (isHidden) {
+      panel.classList.remove("hidden");
+      openBtn.setAttribute("aria-expanded", "true");
+      recomputeAndRenderAttribPanel();
+    } else {
+      closeAttribPanel();
+    }
+  });
+  closeBtn?.addEventListener("click", () => closeAttribPanel());
+
+  exportXlsxBtn?.addEventListener("click", () => {
+    if (!state.quantAttribReport) recomputeAndRenderAttribPanel();
+    if (!state.quantAttribReport || state.quantAttribReport.overallStatus === "INCOMPLETE") return;
+    try {
+      const bytes = exportQuantAttributionAuditXlsx(state.quantAttribReport, state.engagement);
+      const base =
+        state.quantAttribReport.sourceName
+          .replace(/\.(?:xlsx|csv|tsv|pdf)$/i, "")
+          .replace(/[^A-Za-z0-9._-]+/g, "_")
+          .replace(/^\.+/, "")
+          .slice(0, 48) || "quant_attribution";
+      triggerDownload(bytes, `${base}_Quant_Attribution_Audit.xlsx`, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+    } catch (err) {
+      showErrorBanner(`Quant Attribution .xlsx export failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  });
+
+  copyMdBtn?.addEventListener("click", async () => {
+    if (!state.quantAttribReport) recomputeAndRenderAttribPanel();
+    if (!state.quantAttribReport || state.quantAttribReport.overallStatus === "INCOMPLETE") return;
+    const gen = ++attribCopyGen;
+    if (attribCopyTimer) {
+      clearTimeout(attribCopyTimer);
+      attribCopyTimer = null;
+    }
+    const md = renderQuantAttributionMarkdown(state.quantAttribReport, state.engagement)
+      .replace(/\r\n?/g, "\n")
+      .replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f\u00AD\u061C\u200B-\u200F\u2028-\u202E\u2060-\u2069\uFEFF]/g, "?");
+    try {
+      await navigator.clipboard.writeText(md);
+      if (gen !== attribCopyGen || panel?.classList.contains("hidden")) return;
+      copyMdBtn.textContent = "Copied Attrib Memo ✓";
+      if (attribCopyTimer) clearTimeout(attribCopyTimer);
+      attribCopyTimer = setTimeout(() => {
+        if (gen !== attribCopyGen) return;
+        copyMdBtn.textContent = "Copy Attrib Memo";
+        attribCopyTimer = null;
+      }, 2000);
+    } catch {
+      if (gen === attribCopyGen) {
+        showErrorBanner("Clipboard write blocked by browser — download Quant Attrib .xlsx instead.");
       }
     }
   });
