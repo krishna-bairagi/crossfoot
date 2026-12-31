@@ -337,7 +337,8 @@
         <button id="open-bldg-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="bldg-panel" title="Audit Institutional Elevators, Commercial HVAC, Building Automation &amp; Fire/Life Safety Systems (Service/Modernization/New Equipment Mix, Units Under Maintenance Rollforward, Rev/Unit, Book-to-Bill &amp; Backlog Rollforward, Service Margin, EBIT/EBITDA, FCF Conversion, ROIC &amp; Leverage)">Elevators &amp; HVAC</button>
         <button id="open-water-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="water-panel" title="Audit Institutional Water, Wastewater, Desalination &amp; Environmental Utilities/Treatment (Water/Wastewater/Treatment Mix, Billed Volume × Tariff, Non-Revenue Water Leakage, Regulated Rate Base RCV/RAB Rollforward &amp; Carryforward, Earned vs Allowed ROE, O&amp;M Efficiency Ratio, CapEx Intensity, FFO/Debt &amp; Leverage)">Water Utilities</button>
         <button id="open-space-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="space-panel" title="Audit Institutional Space, Satellites, Launch Services &amp; Geospatial Communications Infrastructure (SatCom/Launch/Geospatial Mix, Subscribers × ARPU, Constellation Satellites Rollforward, Launch Cadence &amp; Success Rate, Funded+Unfunded Backlog, Book-to-Bill, R&amp;D Intensity, Adj. EBITDA, Constellation CapEx &amp; Net Leverage)">Space &amp; Satellites</button>
-        <button id="open-dealroom-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="dealroom-panel" title="Run Unified 95-Pillar Institutional IC Deal-Room Diligence Suite &amp; Composite Score">IC Deal-Room Suite</button>
+        <button id="open-cyber-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="cyber-panel" title="Audit Institutional Cybersecurity, Zero-Trust Identity, Cloud Security (CNAPP/SIEM) &amp; Enterprise Observability Infrastructure (Sub/Product/Svc Mix, ARR Rollforward &amp; Carryforward, Calculated Billings &amp; Deferred Rev, cRPO/Total RPO, NRR/GRR, $100K+/$1M+ Enterprise Customers, Rule of 40, Magic Number, Non-GAAP OpInc Bridge, SBC Dilution &amp; FCF ex-SBC Margin)">Cyber &amp; Observability</button>
+        <button id="open-dealroom-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="dealroom-panel" title="Run Unified 96-Pillar Institutional IC Deal-Room Diligence Suite &amp; Composite Score">IC Deal-Room Suite</button>
         <button id="open-model-diff-btn" class="mini-btn" type="button" title="Compare Excel Model v1 vs v2 cell-by-cell & formula-by-formula">Excel v1 vs v2 Diff</button>
         <button id="rollover-btn" class="mini-btn hidden" type="button">Compare Prior Q3 (Rollover)</button>
         <select id="saved-recipes-select" class="mini-select hidden" title="Apply saved local Client Mapping Recipe">
@@ -3366,11 +3367,42 @@
       </div>
     </section>
 
-    <!-- v3.0.0 / v11.7.0: Unified 95-Pillar Institutional IC Deal-Room Diligence Suite Drawer -->
+    <!-- v11.8.0 (1,310 CANONICAL FUNCTIONS · 96-PILLAR DEAL-ROOM!): Interactive Cybersecurity, Identity & Observability Audit Drawer -->
+    <section id="cyber-panel" class="panel cyber-panel hidden" role="region" aria-label="Institutional Cybersecurity, Zero-Trust Identity and Enterprise Observability Infrastructure Audit">
+      <div class="panel-head">
+        <div class="pane-controls">
+          <h2>Cybersecurity, Identity &amp; Observability Audit</h2>
+          <span id="cyber-summary" class="mono-sm" aria-live="polite"></span>
+        </div>
+        <div class="pane-controls">
+          <button id="cyber-export-xlsx-btn" class="mini-btn" type="button">Cyber Infra .xlsx</button>
+          <button id="cyber-copy-md-btn" class="mini-btn" type="button">Copy Cyber Memo</button>
+          <button id="close-cyber-btn" class="mini-btn" type="button">Close</button>
+        </div>
+      </div>
+      <div id="cyber-summary-grid" class="covenants-grid"></div>
+      <div class="table-wrap">
+        <table class="audit-table">
+          <thead>
+            <tr>
+              <th>ID</th>
+              <th>ARR / Billings / cRPO / NRR-GRR / Rule of 40 / Magic Number / SBC &amp; FCF ex-SBC Proof</th>
+              <th>Expected</th>
+              <th>Actual</th>
+              <th>Cells</th>
+              <th>Status</th>
+            </tr>
+          </thead>
+          <tbody id="cyber-checks-tbody"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- v3.0.0 / v11.8.0: Unified 96-Pillar Institutional IC Deal-Room Diligence Suite Drawer -->
     <section id="dealroom-panel" class="panel dealroom-panel hidden">
       <div class="panel-head">
         <div class="pane-controls">
-          <h2>Institutional IC Deal-Room Diligence Suite (95 Pillars)</h2>
+          <h2>Institutional IC Deal-Room Diligence Suite (96 Pillars)</h2>
           <span id="dealroom-summary" class="mono-sm" aria-live="polite"></span>
         </div>
         <div class="pane-controls">
@@ -3641,7 +3673,7 @@
   </div>
 
   <footer class="footer">
-    <div><strong>Crossfoot v11.7.0</strong> &mdash; Automated mathematical tie-out (not a GAAP audit opinion or attestation). 100% client-side verification (<code>CSP connect-src 'none'</code>).</div>
+    <div><strong>Crossfoot v11.8.0</strong> &mdash; Automated mathematical tie-out (not a GAAP audit opinion or attestation). 100% client-side verification (<code>CSP connect-src 'none'</code>).</div>
   </footer>
 
   <script type="module" src="./main.js"></script>

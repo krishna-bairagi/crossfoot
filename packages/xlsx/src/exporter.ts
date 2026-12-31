@@ -107,6 +107,8 @@ import {
   formatWaterSubsectorLabel,
   formatSpaceMoney,
   formatSpaceSubsectorLabel,
+  formatCyberMoney,
+  formatCyberSubsectorLabel,
   type BinderAuditReport,
   type CovenantComplianceReport,
   type CrossfootReport,
@@ -197,6 +199,7 @@ import {
   type BldgSysAuditReport,
   type WaterAuditReport,
   type SpaceAuditReport,
+  type CyberAuditReport,
   type SaasCohortAuditReport,
   type EngagementMetadata,
   type ForensicAuditReport,
@@ -15176,5 +15179,225 @@ export function exportSpaceSatellitesAuditXlsx(
   return buildCleanXlsxBytes([
     { name: "_Crossfoot_Space_Audit", rows: auditRows },
     { name: "_Crossfoot_Space_Sched", rows: schedRows },
+  ]);
+}
+
+/**
+ * Crossfoot v11.8.0:
+ * Export Institutional Cybersecurity, Zero-Trust Identity, Cloud Security & Enterprise Observability Infrastructure Audit Workpaper
+ * (`_Crossfoot_Cyber_Audit` with live `=COUNTA`/`=COUNTIF` + 60-col `_Crossfoot_Cyber_Sched`).
+ */
+export function exportCybersecurityObservabilityAuditXlsx(
+  report: CyberAuditReport,
+  meta?: EngagementMetadata,
+): Uint8Array {
+  const safeText = (s: string): string => {
+    const clean = String(s ?? "")
+      .replace(/[\r\n]+/g, " ")
+      .replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]/g, "?");
+    return /^[\s\x00-\x20]*[=+\-@]/.test(clean) ? `'${clean}` : clean;
+  };
+  const numCell = (v: number | undefined, ccy: string): SimpleCellInput | string =>
+    v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: ccy === "JPY" ? 8 : 5 } : "—";
+  const pctCell = (v: number | undefined): SimpleCellInput | string =>
+    v !== undefined && Number.isFinite(v) ? { value: v / 100, styleIdx: 4 } : "—";
+  const intCell = (v: number | undefined): SimpleCellInput | string =>
+    v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: Number.isInteger(v) ? 8 : 5 } : "—";
+  const decCell = (v: number | undefined): SimpleCellInput | string =>
+    v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: 5 } : "—";
+
+  const fmtCheckVal = (
+    v: number | undefined,
+    unit: CyberAuditReport["checks"][number]["unit"],
+    ccy: string,
+  ): string => {
+    if (v === undefined || !Number.isFinite(v)) return "—";
+    if (unit === "PCT") return `${v.toFixed(2)}%`;
+    if (unit === "RATIO") return `${v.toFixed(2)}×`;
+    if (unit === "COUNT") return Number.isInteger(v) ? v.toLocaleString("en-US") : v.toLocaleString("en-US", { maximumFractionDigits: 2 });
+    return formatCyberMoney(v, ccy);
+  };
+
+  const ccy = report.metrics.currency || "USD";
+  const latestSchedPeriod =
+    report.metrics.primaryLatestPeriod ??
+    (report.schedule.length > 0 ? [...report.schedule].sort((a, b) => a.seq - b.seq)[report.schedule.length - 1]?.period : undefined);
+  const metaRows: SimpleSheetInput["rows"] = [
+    ["Crossfoot Institutional Cybersecurity, Zero-Trust Identity & Enterprise Observability Infrastructure Audit Workpaper"],
+    ["Source", safeText(report.sourceName)],
+    ["Subsector", safeText(formatCyberSubsectorLabel(report.metrics.subsector))],
+    ["Currency", safeText(ccy)],
+    ["Overall Status", safeText(report.overallStatus)],
+    ["Latest Period", safeText(latestSchedPeriod ?? "—")],
+  ];
+  if (meta?.clientName) metaRows.push(["Client / Entity", safeText(meta.clientName)]);
+  if (meta?.engagementPeriod) metaRows.push(["Engagement Period", safeText(meta.engagementPeriod)]);
+  if (meta?.preparedBy) metaRows.push(["Prepared By", safeText(meta.preparedBy)]);
+  if (meta?.reviewer) metaRows.push(["Reviewer", safeText(meta.reviewer)]);
+
+  // RT108-02: kpiRows has 7 rows (rows metaRows.length+1 .. metaRows.length+7), so table header is row metaRows.length + 8 and data starts at metaRows.length + 9!
+  const headerRowNum = metaRows.length + 8;
+  const firstDataRow = headerRowNum + 1;
+  const lastDataRow = firstDataRow + report.checks.length - 1;
+  const hasChecks = report.checks.length > 0;
+  const kpiRows: SimpleSheetInput["rows"] = [
+    [],
+    ["Audit Summary (Live Excel Formulas)", "Count"],
+    ["Total Checks", hasChecks ? { formula: `=COUNTA(A${firstDataRow}:A${lastDataRow})`, value: report.checks.length, styleIdx: 8 } : { value: 0, styleIdx: 8 }],
+    ["PASS Checks", hasChecks ? { formula: `=COUNTIF(E${firstDataRow}:E${lastDataRow},"PASS")`, value: report.passCount, styleIdx: 8 } : { value: 0, styleIdx: 8 }],
+    ["WARNING Watches", hasChecks ? { formula: `=COUNTIF(E${firstDataRow}:E${lastDataRow},"WARNING")`, value: report.warningCount, styleIdx: 8 } : { value: 0, styleIdx: 8 }],
+    ["FAIL Checks", hasChecks ? { formula: `=COUNTIF(E${firstDataRow}:E${lastDataRow},"FAIL")`, value: report.failCount, styleIdx: 8 } : { value: 0, styleIdx: 8 }],
+    [],
+  ];
+
+  const auditRows: SimpleSheetInput["rows"] = [
+    ...metaRows,
+    ...kpiRows,
+    ["Check ID", "Sheet", "Period", "Check Kind", "Status", "Title", "Expected", "Actual", "Variance", "Detail", "Source Cells"],
+    ...report.checks.map((c) => [
+      safeText(c.id),
+      safeText(c.sheetName),
+      safeText(c.period),
+      safeText(c.kind),
+      safeText(c.status),
+      safeText(c.title),
+      safeText(fmtCheckVal(c.expectedValue, c.unit, c.currency || ccy)),
+      safeText(fmtCheckVal(c.actualValue, c.unit, c.currency || ccy)),
+      safeText(fmtCheckVal(c.variance, c.unit, c.currency || ccy)),
+      safeText(c.detail),
+      safeText(c.refs.map((r) => `${r.sheet}!${r.address}`).join(", ")),
+    ]),
+  ];
+
+  const schedRows: SimpleSheetInput["rows"] = [
+    [
+      "Sheet",
+      "Period",
+      "Currency",
+      "Subsector",
+      "Ann. Factor",
+      "YTD/Partial",
+      "Subscription Revenue",
+      "Product / Appliance Revenue",
+      "Support / Services Revenue",
+      "Total Revenue",
+      "Subscription Mix %",
+      "Revenue Growth %",
+      "Beginning ARR",
+      "New Logo ARR",
+      "Expansion ARR",
+      "Churn / Contraction ARR",
+      "Net New ARR",
+      "Ending ARR",
+      "ARR Growth %",
+      "NRR %",
+      "GRR %",
+      "Beg Deferred Revenue",
+      "End Deferred Revenue",
+      "Change in Deferred Revenue",
+      "Calculated Billings",
+      "Current RPO (cRPO)",
+      "Non-Current RPO",
+      "Total RPO",
+      "cRPO Share %",
+      "Enterprise Customers",
+      "$100K+ Customers",
+      "$1M+ Customers",
+      "Avg ARR / Customer",
+      "Multi-Module Adoption %",
+      "COGS",
+      "Gross Profit",
+      "Gross Margin %",
+      "Subscription Gross Margin %",
+      "R&D Expense",
+      "R&D % of Rev",
+      "S&M Expense",
+      "S&M % of Rev",
+      "Magic Number (x)",
+      "Rule of 40 %",
+      "GAAP Operating Income",
+      "SBC Expense",
+      "SBC % of Rev",
+      "Non-GAAP Adjustments",
+      "Non-GAAP Operating Income",
+      "Non-GAAP Op Margin %",
+      "Operating Cash Flow",
+      "CapEx",
+      "Free Cash Flow",
+      "FCF Margin %",
+      "FCF ex-SBC Margin %",
+      "Adj. EBITDA",
+      "Total Debt",
+      "Cash & Marketable Securities",
+      "Net Debt",
+      "Net Debt / Adj. EBITDA",
+    ],
+    ...report.schedule.map((s) => [
+      safeText(s.sheetName),
+      safeText(s.period),
+      safeText(s.currency),
+      safeText(formatCyberSubsectorLabel(s.subsector)),
+      decCell(s.annualizationFactor),
+      s.isYtdOrPartial ? "Yes" : "No",
+      numCell(s.subscriptionRevenue, s.currency),
+      numCell(s.productApplianceRevenue, s.currency),
+      numCell(s.supportServicesRevenue, s.currency),
+      numCell(s.totalRevenue, s.currency),
+      pctCell(s.subscriptionMixPct),
+      pctCell(s.revenueGrowthPct),
+      numCell(s.begArr, s.currency),
+      numCell(s.newLogoArr, s.currency),
+      numCell(s.expansionArr, s.currency),
+      numCell(s.churnContractionArr, s.currency),
+      numCell(s.netNewArr, s.currency),
+      numCell(s.endArr, s.currency),
+      pctCell(s.arrGrowthPct),
+      pctCell(s.nrrPct),
+      pctCell(s.grrPct),
+      numCell(s.begDeferredRev, s.currency),
+      numCell(s.endDeferredRev, s.currency),
+      numCell(s.changeDeferredRev, s.currency),
+      numCell(s.calculatedBillings, s.currency),
+      numCell(s.currentRpo, s.currency),
+      numCell(s.nonCurrentRpo, s.currency),
+      numCell(s.totalRpo, s.currency),
+      pctCell(s.crpoSharePct),
+      intCell(s.enterpriseCustomers),
+      intCell(s.largeCustomers100k),
+      intCell(s.megaCustomers1m),
+      numCell(s.avgArrPerCustomer, s.currency),
+      pctCell(s.multiModuleAdoptionPct),
+      numCell(s.cogs, s.currency),
+      numCell(s.grossProfit, s.currency),
+      pctCell(s.grossMarginPct),
+      pctCell(s.subGrossMarginPct),
+      numCell(s.rdExpense, s.currency),
+      pctCell(s.rdPctRev),
+      numCell(s.smExpense, s.currency),
+      pctCell(s.smPctRev),
+      decCell(s.magicNumber),
+      pctCell(s.ruleOf40Pct),
+      numCell(s.gaapOpIncome, s.currency),
+      numCell(s.sbcExpense, s.currency),
+      pctCell(s.sbcPctRev),
+      numCell(s.nonGaapAdj, s.currency),
+      numCell(s.nonGaapOpIncome, s.currency),
+      pctCell(s.nonGaapOpMarginPct),
+      numCell(s.operatingCashFlow, s.currency),
+      numCell(s.totalCapex, s.currency),
+      numCell(s.freeCashFlow, s.currency),
+      pctCell(s.fcfMarginPct),
+      pctCell(s.fcfExSbcMarginPct),
+      numCell(s.adjEbitda, s.currency),
+      numCell(s.totalDebt, s.currency),
+      numCell(s.cashAndMarketable, s.currency),
+      numCell(s.netDebt, s.currency),
+      decCell(s.netDebtToEbitda),
+    ]),
+  ];
+
+  return buildCleanXlsxBytes([
+    { name: "_Crossfoot_Cyber_Audit", rows: auditRows },
+    { name: "_Crossfoot_Cyber_Sched", rows: schedRows },
   ]);
 }

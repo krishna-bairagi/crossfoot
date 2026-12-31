@@ -206,6 +206,10 @@ import {
   formatSpaceSubsectorLabel,
   renderSpaceSatellitesAuditMarkdown,
   runSpaceSatellitesAudit,
+  formatCyberMoney,
+  formatCyberSubsectorLabel,
+  renderCybersecurityObservabilityAuditMarkdown,
+  runCybersecurityObservabilityAudit,
   formatChemUnitMoney,
   buildSaasAuditMemoMarkdown,
   buildSignOffLedgerCsv,
@@ -425,6 +429,7 @@ import {
   type BldgSysAuditReport,
   type WaterAuditReport,
   type SpaceAuditReport,
+  type CyberAuditReport,
   type ReviewerSignOff,
   type RoundingMode,
   type SaasCohortAuditReport,
@@ -534,6 +539,7 @@ import {
   exportBuildingSystemsAuditXlsx,
   exportWaterUtilitiesAuditXlsx,
   exportSpaceSatellitesAuditXlsx,
+  exportCybersecurityObservabilityAuditXlsx,
   exportSaasCohortAuditXlsx,
   exportSensitivityXlsx,
   exportSurgicalAuditedXlsx,
@@ -732,6 +738,7 @@ interface StudioState {
   bldgSysReport: BldgSysAuditReport | null;
   waterReport: WaterAuditReport | null;
   spaceReport: SpaceAuditReport | null;
+  cyberReport: CyberAuditReport | null;
   dealRoomReport: DealRoomDiligenceReport | null;
   activeExcelRiskKind: string | null;
   excelRiskCursor: number;
@@ -873,6 +880,7 @@ const state: StudioState = {
   bldgSysReport: null,
   waterReport: null,
   spaceReport: null,
+  cyberReport: null,
   dealRoomReport: null,
   activeExcelRiskKind: null,
   excelRiskCursor: 0,
@@ -2482,6 +2490,12 @@ function recomputeReportAndRender(): void {
     recomputeAndRenderSpacePanel();
   } else {
     state.spaceReport = null;
+  }
+  const cyberPanel = document.getElementById("cyber-panel");
+  if (cyberPanel && !cyberPanel.classList.contains("hidden")) {
+    recomputeAndRenderCyberPanel();
+  } else {
+    state.cyberReport = null;
   }
   const drPanel = document.getElementById("dealroom-panel");
   if (drPanel && !drPanel.classList.contains("hidden")) {
@@ -5305,6 +5319,7 @@ function wireEvents(): void {
   wireBldgPanelEvents();
   wireWaterPanelEvents();
   wireSpacePanelEvents();
+  wireCyberPanelEvents();
   wireDealRoomPanelEvents();
   wireManualSnipDrag();
 }
@@ -5408,6 +5423,7 @@ function resetSensitivityAndRiskUi(): void {
   state.bldgSysReport = null;
   state.waterReport = null;
   state.spaceReport = null;
+  state.cyberReport = null;
   state.dealRoomReport = null;
   lastSensWorkbookFileName = "";
   const sensPanel = document.getElementById("sensitivity-panel");
@@ -6716,6 +6732,26 @@ function resetSensitivityAndRiskUi(): void {
   if (spaceGrid) clearChildren(spaceGrid);
   const spaceTbody = document.getElementById("space-checks-tbody");
   if (spaceTbody) clearChildren(spaceTbody);
+  document.getElementById("cyber-panel")?.classList.add("hidden");
+  document.getElementById("open-cyber-btn")?.setAttribute("aria-expanded", "false");
+  const cyberSummary = document.getElementById("cyber-summary");
+  if (cyberSummary) cyberSummary.textContent = "";
+  const cyberExpBtn = document.getElementById("cyber-export-xlsx-btn") as HTMLButtonElement | null;
+  if (cyberExpBtn) cyberExpBtn.disabled = true;
+  const cyberCopyBtn = document.getElementById("cyber-copy-md-btn") as HTMLButtonElement | null;
+  cyberCopyGen++;
+  if (cyberCopyTimer) {
+    clearTimeout(cyberCopyTimer);
+    cyberCopyTimer = null;
+  }
+  if (cyberCopyBtn) {
+    cyberCopyBtn.disabled = true;
+    cyberCopyBtn.textContent = "Copy Cyber Memo";
+  }
+  const cyberGrid = document.getElementById("cyber-summary-grid");
+  if (cyberGrid) clearChildren(cyberGrid);
+  const cyberTbody = document.getElementById("cyber-checks-tbody");
+  if (cyberTbody) clearChildren(cyberTbody);
   const autoGrid = document.getElementById("auto-summary-grid");
   if (autoGrid) clearChildren(autoGrid);
   const autoTbody = document.getElementById("auto-checks-tbody");
@@ -8561,12 +8597,14 @@ function recomputeAndRenderDealRoomPanel(): void {
               ? "sev-pill sev-pill-GREEN"
               : "sev-pill";
       const card = el("div", cardCls);
-      if (p.id === "INFO_SERVICES_RATINGS" || p.id === "EXCHANGES_MARKET_INFRA" || p.id === "MEDTECH_DEVICES_DIAG" || p.id === "EPC_CONSTRUCTION_AGGREGATES" || p.id === "INSURANCE_BROKERS_MGA" || p.id === "AIRPORTS_TOLLROADS_INFRA" || p.id === "MINING_METALS_ROYALTIES" || p.id === "SPECIALTY_DISTRIBUTION_WHOLESALE" || p.id === "LIFE_ANNUITY_REINSURANCE" || p.id === "TIMBER_FORESTRY_REITS" || p.id === "OILFIELD_SERVICES_DRILLING" || p.id === "SELF_STORAGE_COLD_REITS" || p.id === "HOME_IMPROVEMENT_HARDLINES" || p.id === "AEROSPACE_MRO_ENGINES" || p.id === "SPECIALTY_CHEMICALS_GASES" || p.id === "TIC_INSPECTION_LABS" || p.id === "BUILDING_SYSTEMS_HVAC" || p.id === "WATER_UTILITIES_TREATMENT" || p.id === "SPACE_SATELLITES_GEOSPATIAL") {
+      if (p.id === "INFO_SERVICES_RATINGS" || p.id === "EXCHANGES_MARKET_INFRA" || p.id === "MEDTECH_DEVICES_DIAG" || p.id === "EPC_CONSTRUCTION_AGGREGATES" || p.id === "INSURANCE_BROKERS_MGA" || p.id === "AIRPORTS_TOLLROADS_INFRA" || p.id === "MINING_METALS_ROYALTIES" || p.id === "SPECIALTY_DISTRIBUTION_WHOLESALE" || p.id === "LIFE_ANNUITY_REINSURANCE" || p.id === "TIMBER_FORESTRY_REITS" || p.id === "OILFIELD_SERVICES_DRILLING" || p.id === "SELF_STORAGE_COLD_REITS" || p.id === "HOME_IMPROVEMENT_HARDLINES" || p.id === "AEROSPACE_MRO_ENGINES" || p.id === "SPECIALTY_CHEMICALS_GASES" || p.id === "TIC_INSPECTION_LABS" || p.id === "BUILDING_SYSTEMS_HVAC" || p.id === "WATER_UTILITIES_TREATMENT" || p.id === "SPACE_SATELLITES_GEOSPATIAL" || p.id === "CYBERSECURITY_OBSERVABILITY") {
         card.setAttribute("role", "button");
         card.setAttribute("tabindex", "0");
         const openPillarPanel = () => {
           const panelId =
-            p.id === "SPACE_SATELLITES_GEOSPATIAL"
+            p.id === "CYBERSECURITY_OBSERVABILITY"
+              ? "cyber-panel"
+              : p.id === "SPACE_SATELLITES_GEOSPATIAL"
               ? "space-panel"
               : p.id === "WATER_UTILITIES_TREATMENT"
               ? "water-panel"
@@ -8604,7 +8642,9 @@ function recomputeAndRenderDealRoomPanel(): void {
                                             ? "exchanges-panel"
                                             : "infoservices-panel";
           const btnId =
-            p.id === "SPACE_SATELLITES_GEOSPATIAL"
+            p.id === "CYBERSECURITY_OBSERVABILITY"
+              ? "open-cyber-btn"
+              : p.id === "SPACE_SATELLITES_GEOSPATIAL"
               ? "open-space-btn"
               : p.id === "WATER_UTILITIES_TREATMENT"
               ? "open-water-btn"
@@ -8645,7 +8685,8 @@ function recomputeAndRenderDealRoomPanel(): void {
           if (panel) {
             panel.classList.remove("hidden");
             document.getElementById(btnId)?.setAttribute("aria-expanded", "true");
-            if (p.id === "SPACE_SATELLITES_GEOSPATIAL") recomputeAndRenderSpacePanel();
+            if (p.id === "CYBERSECURITY_OBSERVABILITY") recomputeAndRenderCyberPanel();
+            else if (p.id === "SPACE_SATELLITES_GEOSPATIAL") recomputeAndRenderSpacePanel();
             else if (p.id === "WATER_UTILITIES_TREATMENT") recomputeAndRenderWaterPanel();
             else if (p.id === "BUILDING_SYSTEMS_HVAC") recomputeAndRenderBldgPanel();
             else if (p.id === "TIC_INSPECTION_LABS") recomputeAndRenderTicPanel();
@@ -30039,6 +30080,213 @@ function wireSpacePanelEvents(): void {
     } catch {
       if (gen === spaceCopyGen) {
         showErrorBanner("Clipboard write blocked by browser — download Space Infra .xlsx instead.");
+      }
+    }
+  });
+}
+
+// ── v11.8.0: Institutional Cybersecurity, Zero-Trust Identity & Enterprise Observability Infrastructure Audit Drawer ──
+let cyberCopyGen = 0;
+let cyberCopyTimer: ReturnType<typeof setTimeout> | null = null;
+
+function closeCyberPanel(): void {
+  const panel = document.getElementById("cyber-panel");
+  const openBtn = document.getElementById("open-cyber-btn");
+  const copyBtn = document.getElementById("cyber-copy-md-btn");
+  panel?.classList.add("hidden");
+  openBtn?.setAttribute("aria-expanded", "false");
+  cyberCopyGen++;
+  if (cyberCopyTimer) {
+    clearTimeout(cyberCopyTimer);
+    cyberCopyTimer = null;
+  }
+  if (copyBtn) copyBtn.textContent = "Copy Cyber Memo";
+}
+
+function recomputeAndRenderCyberPanel(): void {
+  const summaryEl = document.getElementById("cyber-summary");
+  const gridEl = document.getElementById("cyber-summary-grid");
+  const tbody = document.getElementById("cyber-checks-tbody");
+  const exportBtn = document.getElementById("cyber-export-xlsx-btn") as HTMLButtonElement | null;
+  const copyBtn = document.getElementById("cyber-copy-md-btn") as HTMLButtonElement | null;
+  if (!summaryEl || !gridEl || !tbody) return;
+
+  if (!state.xlsxModel && !state.pdfModel) {
+    state.cyberReport = null;
+    cyberCopyGen++;
+    if (cyberCopyTimer) {
+      clearTimeout(cyberCopyTimer);
+      cyberCopyTimer = null;
+    }
+    summaryEl.textContent = "Load an Excel or PDF Cybersecurity / Identity / Observability filing first.";
+    clearChildren(gridEl);
+    clearChildren(tbody);
+    if (exportBtn) exportBtn.disabled = true;
+    if (copyBtn) {
+      copyBtn.disabled = true;
+      copyBtn.textContent = "Copy Cyber Memo";
+    }
+    return;
+  }
+
+  const report = runCybersecurityObservabilityAudit({
+    xlsxModel: state.xlsxModel ?? undefined,
+    pdfDoc: state.pdfModel ?? undefined,
+    sourceName: state.xlsxModel?.fileName ?? state.pdfModel?.fileName ?? "cybersecurity_schedule.xlsx",
+  });
+  state.cyberReport = report;
+  const hasData = report.overallStatus !== "INCOMPLETE";
+  if (exportBtn) exportBtn.disabled = !hasData;
+  if (copyBtn) copyBtn.disabled = !hasData;
+
+  clearChildren(gridEl);
+  clearChildren(tbody);
+
+  if (!hasData) {
+    summaryEl.textContent = "No Cybersecurity, Zero-Trust Identity, Cloud Security (CNAPP/SIEM) or Enterprise Observability schedule detected.";
+    return;
+  }
+
+  const m = report.metrics;
+  const cCcy = m.currency || "USD";
+  summaryEl.textContent = `${report.overallStatus} · ${m.subsectorLabel} · ${m.periodCount} periods · ${report.passCount} Pass · ${report.warningCount} Watch · ${report.failCount} Fail`;
+
+  const cardStatus = (list: CyberAuditReport["checks"]): "PASS" | "WARNING" | "FAIL" =>
+    list.some((c) => c.status === "FAIL") ? "FAIL" : list.some((c) => c.status === "WARNING") ? "WARNING" : "PASS";
+
+  const addCard = (title: string, status: "PASS" | "WARNING" | "FAIL", lines: string[]) => {
+    const card = el("div", "covenant-card");
+    const head = el("div", "covenant-card-head");
+    head.appendChild(el("strong", "", title));
+    head.appendChild(
+      el(
+        "span",
+        `sev-badge ${status === "FAIL" ? "sev-red" : status === "WARNING" ? "sev-amber" : "sev-green"}`,
+        status === "FAIL" ? "FAIL" : status === "WARNING" ? "WATCH" : "PASS",
+      ),
+    );
+    card.appendChild(head);
+    for (const ln of lines) card.appendChild(el("div", "covenant-meta mono-sm", ln));
+    gridEl.appendChild(card);
+  };
+
+  const isArrBillRpo = (c: CyberAuditReport["checks"][number]) =>
+    /ARR_ROLL|ARR_CARRY|BILLINGS_DEFERRED|RPO_SPLIT|NRR_GRR|LARGE_CUST|WATCH_NRR/.test(c.kind) ||
+    ((c.kind === "CYBER_EVAL_ERROR" || c.kind === "CYBER_DOMAIN_PROOF") &&
+      /\b(?:arr|billings?|deferred|rpo|nrr|grr|customer|module)\b/i.test(c.title));
+  const isRevOpex = (c: CyberAuditReport["checks"][number]) =>
+    !isArrBillRpo(c) &&
+    (/REV_MIX|GROSS_MARGIN|OPEX_RATIO|RULE_OF_40|WATCH_RULE_OF_40|WATCH_MAGIC/.test(c.kind) ||
+      ((c.kind === "CYBER_EVAL_ERROR" || c.kind === "CYBER_DOMAIN_PROOF") &&
+        /\b(?:revenue|subscription|product|appliance|services?|support|gross|r\s*&\s*d|s\s*&\s*m|magic|rule\s+of\s+40)\b/i.test(c.title)));
+
+  const arrChecks = report.checks.filter(isArrBillRpo);
+  const revChecks = report.checks.filter(isRevOpex);
+  const fcfChecks = report.checks.filter((c) => !isArrBillRpo(c) && !isRevOpex(c));
+
+  if (arrChecks.length > 0 || m.latestEndArr !== undefined || m.latestTotalRpo !== undefined) {
+    addCard("ARR, Billings, cRPO & Retention", cardStatus(arrChecks), [
+      `Ending ARR / Billings: ${m.latestEndArr !== undefined ? formatCyberMoney(m.latestEndArr, cCcy) : "—"} · ${m.latestCalculatedBillings !== undefined ? formatCyberMoney(m.latestCalculatedBillings, cCcy) : "—"}`,
+      `cRPO / NRR / $100K+ Cust: ${m.latestCurrentRpo !== undefined ? formatCyberMoney(m.latestCurrentRpo, cCcy) : "—"} · ${m.latestNrrPct !== undefined ? `${m.latestNrrPct.toFixed(1)}%` : "—"} · ${m.latestLargeCustomers100k !== undefined ? Math.round(m.latestLargeCustomers100k).toLocaleString("en-US") : "—"}`,
+    ]);
+  }
+  if (revChecks.length > 0 || m.latestTotalRevenue !== undefined || m.latestRuleOf40Pct !== undefined) {
+    addCard("Mix, Gross Margin & Rule of 40", cardStatus(revChecks), [
+      `Revenue / Sub Mix / GM: ${m.latestTotalRevenue !== undefined ? formatCyberMoney(m.latestTotalRevenue, cCcy) : "—"} · ${m.latestSubscriptionMixPct !== undefined ? `${m.latestSubscriptionMixPct.toFixed(1)}%` : "—"} · ${m.latestGrossMarginPct !== undefined ? `${m.latestGrossMarginPct.toFixed(1)}%` : "—"}`,
+      `Rule of 40 / Magic Number: ${m.latestRuleOf40Pct !== undefined ? `${m.latestRuleOf40Pct.toFixed(1)}%` : "—"} · ${m.latestMagicNumber !== undefined ? `${m.latestMagicNumber.toFixed(2)}×` : "—"}`,
+    ]);
+  }
+  if (fcfChecks.length > 0 || m.latestSbcPctRev !== undefined || m.latestFcfMarginPct !== undefined) {
+    addCard("Non-GAAP Op, SBC & FCF ex-SBC", cardStatus(fcfChecks), [
+      `Non-GAAP Op / SBC % Rev: ${m.latestNonGaapOpMarginPct !== undefined ? `${m.latestNonGaapOpMarginPct.toFixed(1)}%` : "—"} · ${m.latestSbcPctRev !== undefined ? `${m.latestSbcPctRev.toFixed(1)}%` : "—"}`,
+      `FCF / FCF ex-SBC Margin: ${m.latestFcfMarginPct !== undefined ? `${m.latestFcfMarginPct.toFixed(1)}%` : "—"} · ${m.latestFcfExSbcMarginPct !== undefined ? `${m.latestFcfExSbcMarginPct.toFixed(1)}%` : "—"}`,
+    ]);
+  }
+
+  const fmtVal = (v: number | undefined, unit: CyberAuditReport["checks"][number]["unit"], ccy: string) => {
+    if (v === undefined || !Number.isFinite(v)) return "—";
+    if (unit === "PCT") return `${v.toFixed(2)}%`;
+    if (unit === "RATIO") return `${v.toFixed(2)}×`;
+    if (unit === "COUNT") return v.toLocaleString("en-US", { maximumFractionDigits: 0 });
+    return formatCyberMoney(v, ccy);
+  };
+
+  for (const c of report.checks) {
+    const tr = el("tr");
+    tr.appendChild(el("td", "mono-sm", c.id));
+    const descTd = el("td");
+    descTd.appendChild(el("strong", "", c.title));
+    descTd.appendChild(el("div", "muted-sm", c.detail));
+    tr.appendChild(descTd);
+    tr.appendChild(el("td", "mono-sm", fmtVal(c.expectedValue, c.unit, c.currency || cCcy)));
+    tr.appendChild(el("td", "mono-sm", fmtVal(c.actualValue, c.unit, c.currency || cCcy)));
+    tr.appendChild(el("td", "mono-sm", c.refs.map((r) => `${r.sheet}!${r.address}`).join(", ") || "—"));
+    const stTd = el("td");
+    stTd.appendChild(
+      el(
+        "span",
+        `sev-badge ${c.status === "FAIL" ? "sev-red" : c.status === "WARNING" ? "sev-amber" : "sev-green"}`,
+        c.status === "FAIL" ? "FAIL" : c.status === "WARNING" ? "WATCH" : "PASS",
+      ),
+    );
+    tr.appendChild(stTd);
+    tbody.appendChild(tr);
+  }
+}
+
+function wireCyberPanelEvents(): void {
+  const openBtn = document.getElementById("open-cyber-btn");
+  const closeBtn = document.getElementById("close-cyber-btn");
+  const panel = document.getElementById("cyber-panel");
+  const exportXlsxBtn = document.getElementById("cyber-export-xlsx-btn");
+  const copyMdBtn = document.getElementById("cyber-copy-md-btn");
+  openBtn?.addEventListener("click", () => {
+    if (!panel) return;
+    if (!panel.classList.contains("hidden")) {
+      closeCyberPanel();
+      return;
+    }
+    panel.classList.remove("hidden");
+    openBtn.setAttribute("aria-expanded", "true");
+    recomputeAndRenderCyberPanel();
+    panel.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  });
+  closeBtn?.addEventListener("click", closeCyberPanel);
+  exportXlsxBtn?.addEventListener("click", () => {
+    if (!state.cyberReport) recomputeAndRenderCyberPanel();
+    if (!state.cyberReport || state.cyberReport.overallStatus === "INCOMPLETE") return;
+    try {
+      const bytes = exportCybersecurityObservabilityAuditXlsx(state.cyberReport, state.engagement);
+      const base = state.cyberReport.sourceName.replace(/[^A-Za-z0-9._-]+/g, "_").slice(0, 48);
+      triggerDownload(
+        bytes,
+        `Crossfoot_Cyber_${base}.xlsx`,
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      );
+    } catch (err) {
+      showErrorBanner(`Cybersecurity Infrastructure .xlsx export failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  });
+  copyMdBtn?.addEventListener("click", async () => {
+    if (!state.cyberReport) recomputeAndRenderCyberPanel();
+    if (!state.cyberReport || state.cyberReport.overallStatus === "INCOMPLETE") return;
+    const gen = ++cyberCopyGen;
+    const md = renderCybersecurityObservabilityAuditMarkdown(state.cyberReport, state.engagement)
+      .replace(/\r\n?/g, "\n")
+      .replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, "?");
+    try {
+      await navigator.clipboard.writeText(md);
+      if (gen !== cyberCopyGen || panel?.classList.contains("hidden")) return;
+      copyMdBtn.textContent = "Copied Memo ✓";
+      if (cyberCopyTimer) clearTimeout(cyberCopyTimer);
+      cyberCopyTimer = setTimeout(() => {
+        if (gen !== cyberCopyGen) return;
+        copyMdBtn.textContent = "Copy Cyber Memo";
+        cyberCopyTimer = null;
+      }, 2000);
+    } catch {
+      if (gen === cyberCopyGen) {
+        showErrorBanner("Clipboard write blocked by browser — download Cyber Infra .xlsx instead.");
       }
     }
   });

@@ -329,8 +329,8 @@ function tokenizeFormula(src: string): { tokens: Token[]; unsupportedReason?: st
       return { tokens: [], unsupportedReason: "Unsupported quoted sheet syntax." };
     }
     if (ch === "#") {
-      // RT25-26: Include Excel 365 #CALC!, #SPILL!, #FIELD!, #UNKNOWN! error literals
-      const em = /^#(?:REF!|DIV\/0!|VALUE!|NAME\?|N\/A|NUM!|NULL!|CALC!|SPILL!|FIELD!|UNKNOWN!)/i.exec(s.slice(i));
+      // RT25-26 + RT108-20: Include Excel 365 #CALC!, #SPILL!, #FIELD!, #UNKNOWN!, #GETTING_DATA error literals
+      const em = /^#(?:REF!|DIV\/0!|VALUE!|NAME\?|N\/A|NUM!|NULL!|CALC!|SPILL!|FIELD!|UNKNOWN!|GETTING_DATA)/i.exec(s.slice(i));
       if (em) {
         tokens.push({ kind: "ERR", value: em[0].toUpperCase() });
         i += em[0].length;
@@ -1160,6 +1160,8 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     "FULLWIDTH", "HALFWIDTH",
     "ISOWEEKNUM_ADD", "GAUSS_ADD",
     "NUMBERVALUE", "NUMBERVALUE_ADD", "LEGACY.NUMBERVALUE",
+    "UNICHAR_ADD", "UNICODE_ADD", "PHI_ADD", "ERRORTYPE",
+    "FLOOR.MATH_ADD", "CEILING.MATH_ADD", "ISO.CEILING_ADD",
   ]);
   // RT36-04 + RT37-15 + RT42-14 + v5.4.0: Full multi-arg elementwise broadcast inside ARRAYFORMULA!
   const ELEMENTWISE_MULTIARG_FNS = new Set([
@@ -1218,6 +1220,7 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     "BITLSHIFT", "BITLSHIFT_ADD", "LEGACY.BITLSHIFT", "BITRSHIFT", "BITRSHIFT_ADD", "LEGACY.BITRSHIFT",
     "ROUNDUP_ADD", "ROUNDDOWN_ADD", "COMBIN_ADD", "PERMUT_ADD", "PDURATION_ADD", "RRI_ADD",
     "NUMBERVALUE", "NUMBERVALUE_ADD", "LEGACY.NUMBERVALUE",
+    "COLOR_ADD", "RAWSUBTRACT_ADD", "ROUNDSIG_ADD", "FLOOR.MATH_ADD", "CEILING.MATH_ADD", "ISO.CEILING_ADD",
     "BASE", "LEGACY.BASE", "DECIMAL", "LEGACY.DECIMAL", "LEGACY.DELTA",
     "LEGACY.GESTEP", "LEGACY.ERF", "LEGACY.DEC2BIN", "LEGACY.DEC2HEX", "LEGACY.DEC2OCT", "LEGACY.COMPLEX",
     "LEGACY.IMSUB", "LEGACY.IMDIV", "LEGACY.IMPOWER",
@@ -1260,11 +1263,11 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     fn === "NETWORKDAYS.INTL" || fn === "LEGACY.NETWORKDAYS.INTL" || fn === "WORKDAY.INTL" || fn === "LEGACY.WORKDAY.INTL";
   const isWorkdayHolidayFn =
     fn.startsWith("NETWORKDAYS") || fn.startsWith("WORKDAY") || fn === "LEGACY.NETWORKDAYS" || fn === "LEGACY.WORKDAY" || isWorkdayIntlFn;
-  const minBroadcastArgs = fn === "COLOR" || fn === "LEGACY.COLOR" ? 3 : 2;
+  const minBroadcastArgs = fn === "COLOR" || fn === "COLOR_ADD" || fn === "LEGACY.COLOR" ? 3 : 2;
   const maxBroadcastArgs =
-    fn === "CONCATENATE" || fn === "LEGACY.CONCATENATE" || fn === "RAWSUBTRACT" || fn === "LEGACY.RAWSUBTRACT"
+    fn === "CONCATENATE" || fn === "LEGACY.CONCATENATE" || fn === "RAWSUBTRACT" || fn === "RAWSUBTRACT_ADD" || fn === "LEGACY.RAWSUBTRACT"
       ? 255
-      : fn === "COLOR" || fn === "LEGACY.COLOR"
+      : fn === "COLOR" || fn === "COLOR_ADD" || fn === "LEGACY.COLOR"
         ? 4
         : fn === "OPT_BARRIER" || fn === "LEGACY.OPT_BARRIER"
         ? 13
@@ -5761,40 +5764,53 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       return Number.isFinite(trunc) ? { status: "OK", value: trunc } : { status: "ERROR", errorCode: "#NUM!" };
     }
     case "CEILING.MATH":
+    case "CEILING.MATH_ADD":
     case "LEGACY.CEILING.MATH":
     case "FLOOR.MATH":
+    case "FLOOR.MATH_ADD":
     case "LEGACY.FLOOR.MATH": {
       if (args.length < 1 || args.length > 3) return { status: "ERROR", errorCode: "#VALUE!" };
-      if (fn.startsWith("LEGACY.") && args.some((a) => a.kind === "empty_arg")) return { status: "ERROR", errorCode: "#VALUE!" };
+      const isStrictMathRound = fn.startsWith("LEGACY.") || fn.endsWith("_ADD");
+      if (isStrictMathRound && args.some((a) => a.kind === "empty_arg")) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (fn.endsWith("_ADD") && args.some((a) => a.kind === "range" || (a.kind === "name" && resolveAstToRefNode(a, ctx)?.kind === "range"))) {
+        return { status: "ERROR", errorCode: "#VALUE!" };
+      }
       const nRes = evaluateAst(args[0]!, ctx);
       if (nRes.status !== "OK") return nRes;
-      if (fn.startsWith("LEGACY.") && typeof nRes.value === "boolean") return { status: "ERROR", errorCode: "#VALUE!" };
+      if (nRes.lambda || (isStrictMathRound && (nRes.matrix || typeof nRes.value === "boolean"))) return { status: "ERROR", errorCode: "#VALUE!" };
       const num = toArithNum(nRes.value);
       let sig = 1;
       if (args[1] && args[1].kind !== "empty_arg") {
         const sRes = evaluateAst(args[1], ctx);
         if (sRes.status !== "OK") return sRes;
-        if (fn.startsWith("LEGACY.") && typeof sRes.value === "boolean") return { status: "ERROR", errorCode: "#VALUE!" };
+        if (sRes.lambda || (isStrictMathRound && (sRes.matrix || typeof sRes.value === "boolean"))) return { status: "ERROR", errorCode: "#VALUE!" };
         sig = toArithNum(sRes.value);
       }
       let mode = 0;
       if (args[2] && args[2].kind !== "empty_arg") {
         const mRes = evaluateAst(args[2], ctx);
         if (mRes.status !== "OK") return mRes;
-        if (fn.startsWith("LEGACY.") && typeof mRes.value === "boolean") return { status: "ERROR", errorCode: "#VALUE!" };
+        if (mRes.lambda || (isStrictMathRound && (mRes.matrix || typeof mRes.value === "boolean"))) return { status: "ERROR", errorCode: "#VALUE!" };
         mode = toArithNum(mRes.value);
       }
       if (Number.isNaN(num) || Number.isNaN(sig) || Number.isNaN(mode)) {
         return { status: "ERROR", errorCode: "#VALUE!" };
       }
+      if (!Number.isFinite(num) || !Number.isFinite(sig) || !Number.isFinite(mode)) {
+        return { status: "ERROR", errorCode: "#NUM!" };
+      }
       if (num === 0 || sig === 0) return { status: "OK", value: 0 };
       const absSig = Math.abs(sig);
       const rawQ = num / absSig;
+      // RT108-20 (matching RT86-09): Guard huge/tiny-step ratio where num is already an exact multiple of absSig at IEEE-754 precision!
+      if (!Number.isFinite(rawQ) || Math.abs(rawQ) >= Number.MAX_SAFE_INTEGER) {
+        return Number.isFinite(num) ? { status: "OK", value: num === 0 ? 0 : num } : { status: "ERROR", errorCode: "#NUM!" };
+      }
       // RT10-06: Snap IEEE-754 representation dust (e.g. `0.3 / 0.1 = 2.9999999999999996`) within 16*EPSILON!
       const nearestQ = Math.round(rawQ);
       const q = Math.abs(rawQ - nearestQ) <= 16 * Number.EPSILON * Math.max(1, Math.abs(rawQ)) ? nearestQ : rawQ;
       let out: number;
-      if (fn === "CEILING.MATH" || fn === "LEGACY.CEILING.MATH") {
+      if (fn === "CEILING.MATH" || fn === "CEILING.MATH_ADD" || fn === "LEGACY.CEILING.MATH") {
         if (num > 0) out = Math.ceil(q) * absSig;
         else out = (mode !== 0 ? Math.floor(q) : Math.ceil(q)) * absSig;
       } else {
@@ -8335,12 +8351,17 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       return Number.isFinite(out) ? { status: "OK", value: out } : { status: "ERROR", errorCode: "#NUM!" };
     }
     case "PHI":
+    case "PHI_ADD":
     case "LEGACY.PHI": {
       if (args.length !== 1) return { status: "ERROR", errorCode: "#VALUE!" };
-      if (fn === "LEGACY.PHI" && args[0]!.kind === "empty_arg") return { status: "ERROR", errorCode: "#VALUE!" };
+      const isStrictPhi = fn === "LEGACY.PHI" || fn === "PHI_ADD";
+      if (isStrictPhi && args[0]!.kind === "empty_arg") return { status: "ERROR", errorCode: "#VALUE!" };
+      if (fn === "PHI_ADD" && (args[0]!.kind === "range" || (args[0]!.kind === "name" && resolveAstToRefNode(args[0]!, ctx)?.kind === "range"))) {
+        return { status: "ERROR", errorCode: "#VALUE!" };
+      }
       const r = evaluateAst(args[0]!, ctx);
       if (r.status !== "OK") return r;
-      if (fn === "LEGACY.PHI" && typeof r.value === "boolean") return { status: "ERROR", errorCode: "#VALUE!" };
+      if (r.lambda || (isStrictPhi && (r.matrix || typeof r.value === "boolean"))) return { status: "ERROR", errorCode: "#VALUE!" };
       const x = toArithNum(r.value);
       if (Number.isNaN(x)) return { status: "ERROR", errorCode: "#VALUE!" };
       if (!Number.isFinite(x)) return { status: "ERROR", errorCode: "#NUM!" };
@@ -9836,14 +9857,19 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     case "ECMA.CEILING":
     case "LEGACY.ECMA.CEILING":
     case "ISO.CEILING":
+    case "ISO.CEILING_ADD":
     case "LEGACY.ISO.CEILING":
     case "FLOOR.PRECISE":
     case "LEGACY.FLOOR.PRECISE": {
       if (args.length < 1 || args.length > 2) return { status: "ERROR", errorCode: "#VALUE!" };
-      if (fn.startsWith("LEGACY.") && args.some((a) => a.kind === "empty_arg")) return { status: "ERROR", errorCode: "#VALUE!" };
+      const isStrictIsoCeil = fn.startsWith("LEGACY.") || fn.endsWith("_ADD");
+      if (isStrictIsoCeil && args.some((a) => a.kind === "empty_arg")) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (fn.endsWith("_ADD") && args.some((a) => a.kind === "range" || (a.kind === "name" && resolveAstToRefNode(a, ctx)?.kind === "range"))) {
+        return { status: "ERROR", errorCode: "#VALUE!" };
+      }
       const r0 = evaluateAst(args[0]!, ctx);
       if (r0.status !== "OK") return r0;
-      if (fn.startsWith("LEGACY.") && typeof r0.value === "boolean") return { status: "ERROR", errorCode: "#VALUE!" };
+      if (r0.lambda || (isStrictIsoCeil && (r0.matrix || typeof r0.value === "boolean"))) return { status: "ERROR", errorCode: "#VALUE!" };
       const num = toArithNum(r0.value);
       if (Number.isNaN(num)) return { status: "ERROR", errorCode: "#VALUE!" };
       let sig = 1;
@@ -9854,7 +9880,7 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
         } else {
           const r1 = evaluateAst(args[1]!, ctx);
           if (r1.status !== "OK") return r1;
-          if (fn.startsWith("LEGACY.") && typeof r1.value === "boolean") return { status: "ERROR", errorCode: "#VALUE!" };
+          if (r1.lambda || (isStrictIsoCeil && (r1.matrix || typeof r1.value === "boolean"))) return { status: "ERROR", errorCode: "#VALUE!" };
           sig = toArithNum(r1.value);
           if (Number.isNaN(sig)) return { status: "ERROR", errorCode: "#VALUE!" };
         }
@@ -9876,12 +9902,17 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       return Number.isFinite(res) ? { status: "OK", value: res === 0 ? 0 : res } : { status: "ERROR", errorCode: "#NUM!" };
     }
     case "UNICHAR":
+    case "UNICHAR_ADD":
     case "LEGACY.UNICHAR": {
       if (args.length !== 1) return { status: "ERROR", errorCode: "#VALUE!" };
-      if (fn === "LEGACY.UNICHAR" && args[0]!.kind === "empty_arg") return { status: "ERROR", errorCode: "#VALUE!" };
+      const isStrictUnichar = fn === "LEGACY.UNICHAR" || fn === "UNICHAR_ADD";
+      if (isStrictUnichar && args[0]!.kind === "empty_arg") return { status: "ERROR", errorCode: "#VALUE!" };
+      if (fn === "UNICHAR_ADD" && (args[0]!.kind === "range" || (args[0]!.kind === "name" && resolveAstToRefNode(args[0]!, ctx)?.kind === "range"))) {
+        return { status: "ERROR", errorCode: "#VALUE!" };
+      }
       const r0 = evaluateAst(args[0]!, ctx);
       if (r0.status !== "OK") return r0;
-      if (fn === "LEGACY.UNICHAR" && typeof r0.value === "boolean") return { status: "ERROR", errorCode: "#VALUE!" };
+      if (r0.lambda || (isStrictUnichar && (r0.matrix || typeof r0.value === "boolean"))) return { status: "ERROR", errorCode: "#VALUE!" };
       const rawN = toArithNum(r0.value);
       if (Number.isNaN(rawN)) return { status: "ERROR", errorCode: "#VALUE!" };
       const cp = Math.trunc(rawN);
@@ -9892,11 +9923,17 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       return { status: "OK", value: String.fromCodePoint(cp) };
     }
     case "UNICODE":
+    case "UNICODE_ADD":
     case "LEGACY.UNICODE": {
       if (args.length !== 1) return { status: "ERROR", errorCode: "#VALUE!" };
-      if (fn === "LEGACY.UNICODE" && args[0]!.kind === "empty_arg") return { status: "ERROR", errorCode: "#VALUE!" };
+      const isStrictUnicode = fn === "LEGACY.UNICODE" || fn === "UNICODE_ADD";
+      if (isStrictUnicode && args[0]!.kind === "empty_arg") return { status: "ERROR", errorCode: "#VALUE!" };
+      if (fn === "UNICODE_ADD" && (args[0]!.kind === "range" || (args[0]!.kind === "name" && resolveAstToRefNode(args[0]!, ctx)?.kind === "range"))) {
+        return { status: "ERROR", errorCode: "#VALUE!" };
+      }
       const r0 = evaluateAst(args[0]!, ctx);
       if (r0.status !== "OK") return r0;
+      if (r0.lambda || (isStrictUnicode && (r0.matrix || typeof r0.value === "boolean"))) return { status: "ERROR", errorCode: "#VALUE!" };
       const s = toExcelText(r0.value);
       if (s.length === 0) return { status: "ERROR", errorCode: "#VALUE!" };
       const cp = s.codePointAt(0);
@@ -10140,6 +10177,32 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
         "#CALC!": 14,
       };
       const code = errMap[(r0.errorCode ?? "").toUpperCase()];
+      return code !== undefined ? { status: "OK", value: code } : { status: "ERROR", errorCode: "#N/A" };
+    }
+    // RT108-03 + RT108-20: Native LibreOffice Calc ERRORTYPE() returns Calc's internal FormulaError code (532=#DIV/0!, 519=#VALUE!, 524=#REF!, 525=#NAME?, 503=#NUM!, 533=#NULL!)!
+    case "ERRORTYPE": {
+      if (args.length !== 1) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (args[0]!.kind === "empty_arg") return { status: "ERROR", errorCode: "#VALUE!" };
+      if (args[0]!.kind === "range" || (args[0]!.kind === "name" && resolveAstToRefNode(args[0]!, ctx)?.kind === "range")) {
+        return { status: "ERROR", errorCode: "#VALUE!" };
+      }
+      const r0 = evaluateAst(args[0]!, ctx);
+      if (r0.status === "UNSUPPORTED") return r0;
+      if (r0.status === "ERROR" && r0.reason?.startsWith("Circular reference")) return r0;
+      if (r0.status !== "ERROR") return { status: "ERROR", errorCode: "#N/A" };
+      const calcErrMap: Record<string, number> = {
+        "#DIV/0!": 532,
+        "#VALUE!": 519,
+        "#REF!": 524,
+        "#NAME?": 525,
+        "#NUM!": 503,
+        "#NULL!": 533,
+        "#N/A": 32767,
+        "#GETTING_DATA": 504,
+        "#SPILL!": 540,
+        "#CALC!": 539,
+      };
+      const code = calcErrMap[(r0.errorCode ?? "").toUpperCase()];
       return code !== undefined ? { status: "OK", value: code } : { status: "ERROR", errorCode: "#N/A" };
     }
     case "SHEET":
@@ -15150,18 +15213,23 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       return evaluateEuroConvert(num, src, tgt, fullPrec, triPrec);
     }
     case "RAWSUBTRACT":
+    case "RAWSUBTRACT_ADD":
     case "LEGACY.RAWSUBTRACT": {
       if (args.length < 2) return { status: "ERROR", errorCode: "#VALUE!" };
-      if (fn === "LEGACY.RAWSUBTRACT" && args.some((a) => a.kind === "empty_arg")) return { status: "ERROR", errorCode: "#VALUE!" };
+      const isStrictRawSub = fn === "LEGACY.RAWSUBTRACT" || fn === "RAWSUBTRACT_ADD";
+      if (isStrictRawSub && args.some((a) => a.kind === "empty_arg")) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (fn === "RAWSUBTRACT_ADD" && args.some((a) => a.kind === "range" || (a.kind === "name" && resolveAstToRefNode(a, ctx)?.kind === "range"))) {
+        return { status: "ERROR", errorCode: "#VALUE!" };
+      }
       const first = evaluateAst(args[0]!, ctx);
       if (first.status !== "OK") return first;
-      if (fn === "LEGACY.RAWSUBTRACT" && typeof first.value === "boolean") return { status: "ERROR", errorCode: "#VALUE!" };
+      if (first.lambda || (isStrictRawSub && (first.matrix || typeof first.value === "boolean"))) return { status: "ERROR", errorCode: "#VALUE!" };
       let acc = toArithNum(first.value);
       if (Number.isNaN(acc)) return { status: "ERROR", errorCode: "#VALUE!" };
       for (let i = 1; i < args.length; i++) {
         const r = evaluateAst(args[i]!, ctx);
         if (r.status !== "OK") return r;
-        if (fn === "LEGACY.RAWSUBTRACT" && typeof r.value === "boolean") return { status: "ERROR", errorCode: "#VALUE!" };
+        if (r.lambda || (isStrictRawSub && (r.matrix || typeof r.value === "boolean"))) return { status: "ERROR", errorCode: "#VALUE!" };
         const v = toArithNum(r.value);
         if (Number.isNaN(v)) return { status: "ERROR", errorCode: "#VALUE!" };
         acc -= v;
@@ -15169,14 +15237,19 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       return Number.isFinite(acc) ? { status: "OK", value: acc } : { status: "ERROR", errorCode: "#NUM!" };
     }
     case "ROUNDSIG":
+    case "ROUNDSIG_ADD":
     case "LEGACY.ROUNDSIG": {
       if (args.length !== 2) return { status: "ERROR", errorCode: "#VALUE!" };
-      if (fn === "LEGACY.ROUNDSIG" && args.some((a) => a.kind === "empty_arg")) return { status: "ERROR", errorCode: "#VALUE!" };
+      const isStrictRoundSig = fn === "LEGACY.ROUNDSIG" || fn === "ROUNDSIG_ADD";
+      if (isStrictRoundSig && args.some((a) => a.kind === "empty_arg")) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (fn === "ROUNDSIG_ADD" && args.some((a) => a.kind === "range" || (a.kind === "name" && resolveAstToRefNode(a, ctx)?.kind === "range"))) {
+        return { status: "ERROR", errorCode: "#VALUE!" };
+      }
       const vR = evaluateAst(args[0]!, ctx);
       if (vR.status !== "OK") return vR;
       const dR = evaluateAst(args[1]!, ctx);
       if (dR.status !== "OK") return dR;
-      if (fn === "LEGACY.ROUNDSIG" && (typeof vR.value === "boolean" || typeof dR.value === "boolean")) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (vR.lambda || dR.lambda || (isStrictRoundSig && (vR.matrix || dR.matrix || typeof vR.value === "boolean" || typeof dR.value === "boolean"))) return { status: "ERROR", errorCode: "#VALUE!" };
       const v = toArithNum(vR.value);
       const rawD = toArithNum(dR.value);
       if (Number.isNaN(v) || Number.isNaN(rawD)) return { status: "ERROR", errorCode: "#VALUE!" };
@@ -15665,9 +15738,10 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       return evaluateBlackScholesVanillaAndGreeks(baseBs, args, ctx, isLegBs);
     }
     case "COLOR":
+    case "COLOR_ADD":
     case "LEGACY.COLOR": {
       if (args.length < 3 || args.length > 4) return { status: "ERROR", errorCode: "#VALUE!" };
-      const isLegCol = fn === "LEGACY.COLOR";
+      const isLegCol = fn === "LEGACY.COLOR" || fn === "COLOR_ADD";
       const vals: number[] = [];
       for (let i = 0; i < args.length; i++) {
         if (args[i]!.kind === "empty_arg") {

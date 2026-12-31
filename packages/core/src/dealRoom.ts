@@ -120,6 +120,7 @@ import { runTicInspectionLabsAudit, formatTicMoney, type TicAuditReport } from "
 import { runBuildingSystemsAudit, formatBldgSysMoney, type BldgSysAuditReport } from "./buildingSystemsElevatorsHvacAudit.ts";
 import { runWaterUtilitiesAudit, formatWaterMoney, type WaterAuditReport } from "./waterUtilitiesTreatmentAudit.ts";
 import { runSpaceSatellitesAudit, formatSpaceMoney, type SpaceAuditReport } from "./spaceSatellitesGeospatialAudit.ts";
+import { runCybersecurityObservabilityAudit, formatCyberMoney, type CyberAuditReport } from "./cybersecurityObservabilityAudit.ts";
 
 export type DiligencePillarId =
   | "EXCEL_AST"
@@ -210,6 +211,7 @@ export type DiligencePillarId =
   | "BUILDING_SYSTEMS_HVAC"
   | "WATER_UTILITIES_TREATMENT"
   | "SPACE_SATELLITES_GEOSPATIAL"
+  | "CYBERSECURITY_OBSERVABILITY"
   | "FX_TRANSLATION"
   | "SAAS_COHORT"
   | "CAP_TABLE"
@@ -351,6 +353,7 @@ export interface DealRoomDiligenceReport {
   bldgSysAudit?: BldgSysAuditReport;
   waterAudit?: WaterAuditReport;
   spaceAudit?: SpaceAuditReport;
+  cyberAudit?: CyberAuditReport;
   fx?: FxTranslationAuditReport;
   saas?: SaasCohortAuditReport;
   capTable?: CapTableAuditReport;
@@ -742,7 +745,7 @@ export function runExecutiveDiligenceSuite(
     });
   }
 
-  // ── Pillar 5: M&A Purchase Price Allocation (ASC 805 PPA / Goodwill) & EPS Accretion/Dilution (Weight 5) ──
+  // ── Pillar 5: M&A Purchase Price Allocation (ASC 805 PPA / Goodwill) & EPS Accretion/Dilution (Weight 1 — rebalanced 2->1 for v11.8.0 96-pillar exact 100%) ──
   const mergerPpa = runMergerModelAudit(input, { materiality: safeMateriality });
   if (mergerPpa.overallStatus !== "INCOMPLETE") {
     for (const w of mergerPpa.warnings) addWarning(w);
@@ -752,7 +755,7 @@ export function runExecutiveDiligenceSuite(
       name: "M&A PPA (ASC 805) & Accretion",
       status: mergerPpa.overallStatus,
       score: mScore,
-      weight: 2,
+      weight: 1,
       passCount: mergerPpa.passCount,
       warningCount: mergerPpa.warningCount,
       failCount: mergerPpa.failCount,
@@ -784,7 +787,7 @@ export function runExecutiveDiligenceSuite(
       name: "M&A PPA (ASC 805) & Accretion",
       status: "NOT_APPLICABLE",
       score: null,
-      weight: 2,
+      weight: 1,
       passCount: 0,
       warningCount: 0,
       failCount: 0,
@@ -12271,7 +12274,283 @@ export function runExecutiveDiligenceSuite(
     });
   }
 
-  // ── Pillar 89: Multi-Currency ASC 830 FX & Constant-Currency Audit (Weight 1 — 5×2% + 90×1% = 100%) ──
+  // ── Pillar 89: Institutional Cybersecurity, Zero-Trust Identity, Cloud Security & Enterprise Observability Infrastructure (Weight 1 — v11.8.0: 4×2% + 92×1% = 100% EXACT!) ──
+  const cyberAudit = runCybersecurityObservabilityAudit(
+    { xlsxModel: input.xlsxModel, pdfDoc: input.pdfModel },
+    { materiality: safeMateriality },
+  );
+  if (cyberAudit.overallStatus !== "INCOMPLETE") {
+    for (const w of cyberAudit.warnings) addWarning(w);
+    const cyFails = cyberAudit.checks.filter((c) => c.status === "FAIL");
+    const isCascadingCyberDerived = (c: (typeof cyberAudit.checks)[number]): boolean => {
+      if (c.kind === "CYBER_DOMAIN_PROOF" || c.kind === "CYBER_EVAL_ERROR") return false;
+      const samePerFails = cyFails.filter((o) => o.sheetName === c.sheetName && o.period === c.period && o.id !== c.id);
+      const sched = cyberAudit.schedule.find((s) => s.sheetName === c.sheetName && s.period === c.period);
+      if (!sched) return false;
+      const schedScale = sched.moneyScale ?? 1;
+      // RT108-21: Align cascade money tolerance with engine moneyTol (including schedScale * 0.6 when safeMateriality !== 0)!
+      const tightMoneyRel = (v: number) =>
+        safeMateriality === 0 ? Math.max(1e-6, Math.abs(v) * 1e-9) : Math.max(safeMateriality ?? 0, schedScale * 0.6, Math.abs(v) * 0.002, 1.0);
+      const pctCascTol = safeMateriality === 0 ? 1e-4 : 0.25;
+      const ratioCascTol = safeMateriality === 0 ? 1e-4 : 0.05;
+
+      const revFail = samePerFails.find((o) => o.kind === "CYBER_REV_MIX_PROOF" && o.unit === "MONEY");
+      const netNewFail = samePerFails.find((o) => o.kind === "CYBER_ARR_ROLLFORWARD_PROOF" && /Net New ARR Component/i.test(o.title));
+      const arrRfFail = samePerFails.find((o) => o.kind === "CYBER_ARR_ROLLFORWARD_PROOF" && /ARR\) Rollforward/i.test(o.title));
+      const arrCarryFail = samePerFails.find((o) => o.kind === "CYBER_ARR_CARRYFORWARD_PROOF");
+      const defChgFail = samePerFails.find((o) => o.kind === "CYBER_BILLINGS_DEFERRED_PROOF" && /Change in Deferred/i.test(o.title));
+      const rpoSplitFail = samePerFails.find((o) => o.kind === "CYBER_RPO_SPLIT_PROOF" && o.unit === "MONEY");
+      const gpFail = samePerFails.find((o) => o.kind === "CYBER_GROSS_MARGIN_PROOF" && o.unit === "MONEY");
+      const smPctFail = samePerFails.find((o) => o.kind === "CYBER_OPEX_RATIO_PROOF" && /S&M %/i.test(o.title));
+      const ngOpFail = samePerFails.find((o) => o.kind === "CYBER_NONGAAP_BRIDGE_PROOF" && o.unit === "MONEY");
+      const sbcPctFail = samePerFails.find((o) => o.kind === "CYBER_SBC_INTENSITY_PROOF");
+      const fcfFail = samePerFails.find((o) => o.kind === "CYBER_FCF_MARGIN_PROOF" && o.unit === "MONEY");
+      const fcfMarginFail = samePerFails.find((o) => o.kind === "CYBER_FCF_MARGIN_PROOF" && /Free Cash Flow \(FCF\) Margin/i.test(o.title));
+      const ngOpMarginFail = samePerFails.find((o) => o.kind === "CYBER_NONGAAP_BRIDGE_PROOF" && o.unit === "PCT");
+      const ndFail = samePerFails.find((o) => o.kind === "CYBER_NET_CASH_DEBT_PROOF" && o.unit === "MONEY");
+
+      // Strict ARR carryforward cascades (prior Ending ARR OR same-period Beginning ARR typo!)
+      if (c.kind === "CYBER_ARR_CARRYFORWARD_PROOF") {
+        const prevSched = cyberAudit.schedule.find(
+          (s) => s.sheetName === c.sheetName && s.seriesKey === sched.seriesKey && s.seqStep === sched.seqStep - 1,
+        );
+        if (prevSched) {
+          const prevMatches = cyFails.some(
+            (o) =>
+              o.sheetName === c.sheetName &&
+              o.period === prevSched.period &&
+              o.kind === "CYBER_ARR_ROLLFORWARD_PROOF" &&
+              /ARR\) Rollforward/i.test(o.title) &&
+              typeof o.expectedValue === "number" &&
+              typeof c.actualValue === "number" &&
+              Math.abs(c.actualValue - o.expectedValue) <= tightMoneyRel(o.expectedValue),
+          );
+          if (prevMatches) return true;
+        }
+        if (arrRfFail && sched.endArr !== undefined && typeof c.expectedValue === "number") {
+          const delta = sched.netNewArr ?? (sched.newLogoArr ?? 0) + (sched.expansionArr ?? 0) - Math.abs(sched.churnContractionArr ?? 0);
+          const inferredBeg = sched.endArr - delta;
+          if (Math.abs(c.expectedValue - inferredBeg) <= tightMoneyRel(inferredBeg)) return true;
+        }
+      }
+      // RT108-04: Single typo in Beginning ARR cascades into ARR YoY Growth %, NRR % & GRR %!
+      const inferredTrueBegArr =
+        arrRfFail && sched.endArr !== undefined
+          ? sched.endArr - (sched.netNewArr ?? (sched.newLogoArr ?? 0) + (sched.expansionArr ?? 0) - Math.abs(sched.churnContractionArr ?? 0))
+          : arrCarryFail && typeof arrCarryFail.expectedValue === "number"
+            ? arrCarryFail.expectedValue
+            : undefined;
+      if (inferredTrueBegArr !== undefined && inferredTrueBegArr > 0 && typeof c.actualValue === "number") {
+        if (c.kind === "CYBER_ARR_ROLLFORWARD_PROOF" && c.unit === "PCT" && sched.endArr !== undefined) {
+          if (Math.abs(c.actualValue - ((sched.endArr - inferredTrueBegArr) / inferredTrueBegArr) * 100) <= pctCascTol) return true;
+        }
+        if (c.kind === "CYBER_NRR_GRR_PROOF") {
+          if (/NRR/i.test(c.title) && sched.expansionArr !== undefined && sched.churnContractionArr !== undefined) {
+            const expNrr = ((inferredTrueBegArr + sched.expansionArr - Math.abs(sched.churnContractionArr)) / inferredTrueBegArr) * 100;
+            if (Math.abs(c.actualValue - expNrr) <= pctCascTol) return true;
+          }
+          if (/GRR/i.test(c.title) && sched.churnContractionArr !== undefined) {
+            const expGrr = ((inferredTrueBegArr - Math.abs(sched.churnContractionArr)) / inferredTrueBegArr) * 100;
+            if (Math.abs(c.actualValue - expGrr) <= pctCascTol) return true;
+          }
+        }
+      }
+      // RT108-04: Single typo in Expansion ARR or Churn ARR breaks Net New ARR Bridge AND cascades into NRR % / GRR %!
+      if (netNewFail && sched.netNewArr !== undefined && sched.begArr && sched.begArr > 0 && typeof c.actualValue === "number") {
+        if (c.kind === "CYBER_NRR_GRR_PROOF" && /NRR/i.test(c.title)) {
+          // Single typo in Expansion ARR -> true Expansion = netNewArr - newLogoArr + |churn|
+          if (sched.newLogoArr !== undefined && sched.churnContractionArr !== undefined) {
+            const inferredExp = sched.netNewArr - sched.newLogoArr + Math.abs(sched.churnContractionArr);
+            const expNrrFromExp = ((sched.begArr + inferredExp - Math.abs(sched.churnContractionArr)) / sched.begArr) * 100;
+            if (Math.abs(c.actualValue - expNrrFromExp) <= pctCascTol) return true;
+          }
+          // Single typo in Churn ARR -> true |Churn| = newLogoArr + expansionArr - netNewArr
+          if (sched.newLogoArr !== undefined && sched.expansionArr !== undefined) {
+            const inferredChurn = sched.newLogoArr + sched.expansionArr - sched.netNewArr;
+            if (inferredChurn >= 0) {
+              const expNrrFromChurn = ((sched.begArr + sched.expansionArr - inferredChurn) / sched.begArr) * 100;
+              if (Math.abs(c.actualValue - expNrrFromChurn) <= pctCascTol) return true;
+            }
+          }
+        }
+        if (c.kind === "CYBER_NRR_GRR_PROOF" && /GRR/i.test(c.title) && sched.newLogoArr !== undefined && sched.expansionArr !== undefined) {
+          const inferredChurn = sched.newLogoArr + sched.expansionArr - sched.netNewArr;
+          if (inferredChurn >= 0) {
+            const expGrr = ((sched.begArr - inferredChurn) / sched.begArr) * 100;
+            if (Math.abs(c.actualValue - expGrr) <= pctCascTol) return true;
+          }
+        }
+      }
+      if (c.kind === "CYBER_ARR_ROLLFORWARD_PROOF" && /ARR\) Rollforward/i.test(c.title) && netNewFail && typeof netNewFail.expectedValue === "number" && sched.begArr !== undefined && typeof c.actualValue === "number") {
+        const expEnd = sched.begArr + netNewFail.expectedValue;
+        if (Math.abs(c.actualValue - expEnd) <= tightMoneyRel(expEnd)) return true;
+      }
+      if (c.kind === "CYBER_OPEX_RATIO_PROOF" && c.unit === "RATIO" && typeof c.actualValue === "number") {
+        if (netNewFail && typeof netNewFail.expectedValue === "number" && sched.smExpense && Math.abs(sched.smExpense) > 0) {
+          if (Math.abs(c.actualValue - netNewFail.expectedValue / Math.abs(sched.smExpense)) <= ratioCascTol) return true;
+        }
+        // RT108-04: Formula-driven Net New ARR (from New Logo typo) breaks ARR Rollforward AND Magic Number!
+        if (arrRfFail && sched.begArr !== undefined && sched.endArr !== undefined && sched.smExpense && Math.abs(sched.smExpense) > 0) {
+          const inferredNetNew = sched.endArr - sched.begArr;
+          if (Math.abs(c.actualValue - inferredNetNew / Math.abs(sched.smExpense)) <= ratioCascTol) return true;
+        }
+        // RT108-04: Single typo in S&M Expense breaks S&M % of Rev AND Magic Number!
+        if (smPctFail && sched.smPctRev !== undefined && sched.smPctRev > 0 && sched.totalRevenue && sched.totalRevenue > 0) {
+          const inferredSm = (sched.smPctRev / 100) * sched.totalRevenue;
+          const effNetNew = sched.netNewArr ?? (sched.begArr !== undefined && sched.endArr !== undefined ? sched.endArr - sched.begArr : undefined);
+          if (inferredSm > 0 && effNetNew !== undefined && Math.abs(c.actualValue - effNetNew / inferredSm) <= ratioCascTol) return true;
+        }
+      }
+      if (arrRfFail && typeof arrRfFail.expectedValue === "number" && typeof c.actualValue === "number") {
+        if (c.kind === "CYBER_ARR_ROLLFORWARD_PROOF" && c.unit === "PCT" && sched.begArr && sched.begArr > 0) {
+          if (Math.abs(c.actualValue - ((arrRfFail.expectedValue - sched.begArr) / sched.begArr) * 100) <= pctCascTol) return true;
+        }
+        if (c.kind === "CYBER_LARGE_CUST_ARR_PROOF" && sched.enterpriseCustomers !== undefined && sched.avgArrPerCustomer !== undefined) {
+          if (Math.abs(arrRfFail.expectedValue - sched.enterpriseCustomers * sched.avgArrPerCustomer) <= tightMoneyRel(arrRfFail.expectedValue)) return true;
+        }
+      }
+      if (defChgFail && typeof defChgFail.expectedValue === "number" && c.kind === "CYBER_BILLINGS_DEFERRED_PROOF" && /Calculated Billings/i.test(c.title) && sched.totalRevenue !== undefined && typeof c.actualValue === "number") {
+        const expBill = sched.totalRevenue + defChgFail.expectedValue;
+        if (Math.abs(c.actualValue - expBill) <= tightMoneyRel(expBill)) return true;
+      }
+      if (rpoSplitFail && typeof rpoSplitFail.expectedValue === "number" && rpoSplitFail.expectedValue > 0 && c.kind === "CYBER_RPO_SPLIT_PROOF" && c.unit === "PCT" && typeof c.actualValue === "number") {
+        if (sched.currentRpo !== undefined && Math.abs(c.actualValue - (sched.currentRpo / rpoSplitFail.expectedValue) * 100) <= pctCascTol) return true;
+        // RT108-04: Single typo in Current RPO (cRPO) breaks both RPO Split and cRPO Share %!
+        if (sched.totalRpo && sched.totalRpo > 0 && sched.nonCurrentRpo !== undefined) {
+          const inferredCrpo = sched.totalRpo - sched.nonCurrentRpo;
+          if (inferredCrpo >= 0 && Math.abs(c.actualValue - (inferredCrpo / sched.totalRpo) * 100) <= pctCascTol) return true;
+        }
+      }
+      if (revFail && typeof revFail.expectedValue === "number" && revFail.expectedValue > 0 && typeof c.actualValue === "number") {
+        if (c.kind === "CYBER_REV_MIX_PROOF" && c.unit === "PCT") {
+          if (sched.subscriptionRevenue !== undefined && Math.abs(c.actualValue - (sched.subscriptionRevenue / revFail.expectedValue) * 100) <= pctCascTol) return true;
+          // RT108-04: Single typo in Subscription Revenue breaks both Revenue Mix Cross-Foot and Sub Mix %!
+          if (sched.totalRevenue && sched.totalRevenue > 0) {
+            const inferredSub = sched.totalRevenue - (sched.productApplianceRevenue ?? 0) - (sched.supportServicesRevenue ?? 0);
+            if (inferredSub >= 0 && Math.abs(c.actualValue - (inferredSub / sched.totalRevenue) * 100) <= pctCascTol) return true;
+          }
+        }
+        if (c.kind === "CYBER_BILLINGS_DEFERRED_PROOF" && /Calculated Billings/i.test(c.title) && sched.changeDeferredRev !== undefined) {
+          const expBill = revFail.expectedValue + sched.changeDeferredRev;
+          if (Math.abs(c.actualValue - expBill) <= tightMoneyRel(expBill)) return true;
+        }
+        if (c.kind === "CYBER_GROSS_MARGIN_PROOF" && c.unit === "MONEY" && sched.cogs !== undefined) {
+          const expGp = revFail.expectedValue - Math.abs(sched.cogs);
+          if (Math.abs(c.actualValue - expGp) <= tightMoneyRel(expGp)) return true;
+        }
+        if (c.kind === "CYBER_GROSS_MARGIN_PROOF" && c.unit === "PCT" && sched.grossProfit !== undefined) {
+          if (Math.abs(c.actualValue - (sched.grossProfit / revFail.expectedValue) * 100) <= pctCascTol) return true;
+        }
+        // RT108-05: Gate R&D vs S&M explicitly by c.title so independent S&M error is NEVER masked by R&D ratio!
+        if (c.kind === "CYBER_OPEX_RATIO_PROOF" && c.unit === "PCT") {
+          if (/R&D/i.test(c.title) && sched.rdExpense !== undefined && Math.abs(c.actualValue - (Math.abs(sched.rdExpense) / revFail.expectedValue) * 100) <= pctCascTol) return true;
+          if (/S&M/i.test(c.title) && sched.smExpense !== undefined && Math.abs(c.actualValue - (Math.abs(sched.smExpense) / revFail.expectedValue) * 100) <= pctCascTol) return true;
+        }
+        if (c.kind === "CYBER_NONGAAP_BRIDGE_PROOF" && c.unit === "PCT" && sched.nonGaapOpIncome !== undefined) {
+          if (Math.abs(c.actualValue - (sched.nonGaapOpIncome / revFail.expectedValue) * 100) <= pctCascTol) return true;
+        }
+        if (c.kind === "CYBER_SBC_INTENSITY_PROOF" && sched.sbcExpense !== undefined) {
+          if (Math.abs(c.actualValue - (Math.abs(sched.sbcExpense) / revFail.expectedValue) * 100) <= pctCascTol) return true;
+        }
+        if (c.kind === "CYBER_FCF_MARGIN_PROOF" && c.unit === "PCT" && sched.freeCashFlow !== undefined) {
+          if (/FCF ex-SBC/i.test(c.title) && sched.sbcExpense !== undefined) {
+            if (Math.abs(c.actualValue - ((sched.freeCashFlow - Math.abs(sched.sbcExpense)) / revFail.expectedValue) * 100) <= pctCascTol) return true;
+          } else if (Math.abs(c.actualValue - (sched.freeCashFlow / revFail.expectedValue) * 100) <= pctCascTol) {
+            return true;
+          }
+        }
+      }
+      if (gpFail && typeof gpFail.expectedValue === "number" && c.kind === "CYBER_GROSS_MARGIN_PROOF" && c.unit === "PCT" && sched.totalRevenue && sched.totalRevenue > 0 && typeof c.actualValue === "number") {
+        if (Math.abs(c.actualValue - (gpFail.expectedValue / sched.totalRevenue) * 100) <= pctCascTol) return true;
+      }
+      // RT108-04: Single typo in SBC Expense breaks Non-GAAP OpInc Bridge AND cascades into SBC % of Rev & FCF ex-SBC Margin %!
+      if (ngOpFail && typeof ngOpFail.expectedValue === "number" && sched.totalRevenue && sched.totalRevenue > 0 && typeof c.actualValue === "number") {
+        if (c.kind === "CYBER_NONGAAP_BRIDGE_PROOF" && c.unit === "PCT") {
+          if (Math.abs(c.actualValue - (ngOpFail.expectedValue / sched.totalRevenue) * 100) <= pctCascTol) return true;
+        }
+        if (sched.nonGaapOpIncome !== undefined && sched.gaapOpIncome !== undefined) {
+          const inferredSbc = sched.nonGaapOpIncome - sched.gaapOpIncome - (sched.nonGaapAdj ?? 0);
+          if (inferredSbc >= 0) {
+            if (c.kind === "CYBER_SBC_INTENSITY_PROOF" && Math.abs(c.actualValue - (inferredSbc / sched.totalRevenue) * 100) <= pctCascTol) return true;
+            if (c.kind === "CYBER_FCF_MARGIN_PROOF" && /FCF ex-SBC/i.test(c.title) && sched.freeCashFlow !== undefined) {
+              if (Math.abs(c.actualValue - ((sched.freeCashFlow - inferredSbc) / sched.totalRevenue) * 100) <= pctCascTol) return true;
+            }
+          }
+        }
+      }
+      if (sbcPctFail && c.kind === "CYBER_FCF_MARGIN_PROOF" && /FCF ex-SBC/i.test(c.title) && sched.sbcPctRev !== undefined && sched.freeCashFlow !== undefined && sched.totalRevenue && sched.totalRevenue > 0 && typeof c.actualValue === "number") {
+        const inferredSbc = (sched.sbcPctRev / 100) * sched.totalRevenue;
+        if (Math.abs(c.actualValue - ((sched.freeCashFlow - inferredSbc) / sched.totalRevenue) * 100) <= pctCascTol) return true;
+      }
+      if (fcfFail && typeof fcfFail.expectedValue === "number" && sched.totalRevenue && sched.totalRevenue > 0 && typeof c.actualValue === "number") {
+        if (c.kind === "CYBER_FCF_MARGIN_PROOF" && c.unit === "PCT") {
+          if (/FCF ex-SBC/i.test(c.title) && sched.sbcExpense !== undefined) {
+            if (Math.abs(c.actualValue - ((fcfFail.expectedValue - Math.abs(sched.sbcExpense)) / sched.totalRevenue) * 100) <= pctCascTol) return true;
+          } else if (Math.abs(c.actualValue - (fcfFail.expectedValue / sched.totalRevenue) * 100) <= pctCascTol) {
+            return true;
+          }
+        }
+        // RT108-04: Single typo in FCF with formula-driven FCF Margin % cascades directly into Rule of 40 (FCF Margin)!
+        if (c.kind === "CYBER_RULE_OF_40_PROOF" && /FCF Margin/i.test(c.title)) {
+          const g = sched.revenueGrowthPct ?? sched.arrGrowthPct;
+          if (g !== undefined && Math.abs(c.actualValue - (g + (fcfFail.expectedValue / sched.totalRevenue) * 100)) <= pctCascTol) return true;
+        }
+      }
+      // RT108-05: Gate Rule of 40 cascade strictly on matching profit-margin basis in c.title!
+      if (c.kind === "CYBER_RULE_OF_40_PROOF" && typeof c.actualValue === "number") {
+        const g = sched.revenueGrowthPct ?? sched.arrGrowthPct;
+        if (g !== undefined) {
+          if (/FCF Margin/i.test(c.title) && fcfMarginFail && typeof fcfMarginFail.expectedValue === "number" && Math.abs(c.actualValue - (g + fcfMarginFail.expectedValue)) <= pctCascTol) return true;
+          if (/Non-GAAP Op Margin/i.test(c.title) && ngOpMarginFail && typeof ngOpMarginFail.expectedValue === "number" && Math.abs(c.actualValue - (g + ngOpMarginFail.expectedValue)) <= pctCascTol) return true;
+        }
+      }
+      if (c.kind === "CYBER_NET_CASH_DEBT_PROOF" && c.unit === "RATIO" && ndFail && typeof ndFail.expectedValue === "number" && sched.adjEbitda && sched.adjEbitda > 0 && sched.annualizationFactor > 0 && typeof c.actualValue === "number") {
+        if (Math.abs(c.actualValue - ndFail.expectedValue / (sched.adjEbitda * sched.annualizationFactor)) <= ratioCascTol) return true;
+      }
+      return false;
+    };
+    const distinctCyberFails = cyFails.filter((c) => !isCascadingCyberDerived(c));
+    const cyberScore = Math.max(0, Math.round(100 - distinctCyberFails.length * 25 - cyberAudit.warningCount * 8));
+    const cTags: string[] = [];
+    const cCcy = cyberAudit.metrics.currency;
+    if (cyberAudit.metrics.latestTotalRevenue !== undefined) cTags.push(`Rev ${formatCyberMoney(cyberAudit.metrics.latestTotalRevenue, cCcy)}`);
+    if (cyberAudit.metrics.latestEndArr !== undefined) cTags.push(`ARR ${formatCyberMoney(cyberAudit.metrics.latestEndArr, cCcy)}`);
+    if (cyberAudit.metrics.latestNrrPct !== undefined) cTags.push(`NRR ${cyberAudit.metrics.latestNrrPct.toFixed(1)}%`);
+    if (cyberAudit.metrics.latestRuleOf40Pct !== undefined) cTags.push(`R40 ${cyberAudit.metrics.latestRuleOf40Pct.toFixed(1)}%`);
+    pillars.push({
+      id: "CYBERSECURITY_OBSERVABILITY",
+      name: "Cybersecurity, Identity & Observability",
+      status: cyberAudit.overallStatus,
+      score: cyberScore,
+      weight: 1,
+      passCount: cyberAudit.passCount,
+      warningCount: cyberAudit.warningCount,
+      failCount: cyberAudit.failCount,
+      headline: `${cyberAudit.metrics.subsectorLabel} (${cyberAudit.metrics.periodCount} periods${cTags.length > 0 ? ` · ${cTags.join(" · ")}` : ""}): ${cyberAudit.passCount} Pass · ${cyberAudit.warningCount} Warn · ${cyberAudit.failCount} Fail`,
+    });
+    for (const c of cyberAudit.checks) {
+      if (c.status === "FAIL") {
+        const isDerived = isCascadingCyberDerived(c);
+        pushFlag("CYBERSECURITY_OBSERVABILITY", "Cybersecurity, Identity & Observability", isDerived ? "HIGH" : "CRITICAL", "RED", c.title, c.detail, c.refs);
+      } else if (c.status === "WARNING") {
+        pushFlag("CYBERSECURITY_OBSERVABILITY", "Cybersecurity, Identity & Observability", "MEDIUM", "AMBER", c.title, c.detail, c.refs);
+      }
+    }
+  } else {
+    pillars.push({
+      id: "CYBERSECURITY_OBSERVABILITY",
+      name: "Cybersecurity, Identity & Observability",
+      status: "NOT_APPLICABLE",
+      score: null,
+      weight: 1,
+      passCount: 0,
+      warningCount: 0,
+      failCount: 0,
+      headline: "No Cybersecurity, Zero-Trust Identity, Cloud Security (CNAPP/SIEM) or Enterprise Observability schedule detected.",
+    });
+  }
+
+  // ── Pillar 90: Multi-Currency ASC 830 FX & Constant-Currency Audit (Weight 1 — 4×2% + 92×1% = 100%) ──
   const fxMat =
     safeMateriality !== undefined
       ? safeMateriality
@@ -12740,6 +13019,7 @@ export function runExecutiveDiligenceSuite(
     bldgSysAudit,
     waterAudit,
     spaceAudit,
+    cyberAudit,
     fx,
     saas,
     capTable,

@@ -1484,6 +1484,17 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
             ["PDUR_V117_SPCE", { formula: "=PDURATION(0.06,5000,8500)" }],
             ["RRI_V117_SPCE", { formula: "=RRI(6,4000,7200)" }],
             ["GAUS_V117_SPCE", { formula: "=GAUSS(1.25)" }],
+            // v11.8.0 (1,310 CANONICAL FNS!! 1,300 -> 1,310/1,310 STRICTLY UNIQUE LIVE CALC ROWS!!): +10 Non-Duplicate Calc-24.2-native rows cross-asserted directly against v11.8.0 {COLOR,RAWSUBTRACT,ROUNDSIG,UNICHAR,UNICODE,PHI,FLOOR.MATH,CEILING.MATH,ISO.CEILING}_ADD & ERRORTYPE!
+            ["CLRA_V118_CYBR", { formula: "=64*65536+192*256+48" }],
+            ["RWSB_V118_CYBR", { formula: "=1000-275.5-124.25" }],
+            ["RSIG_V118_CYBR", { formula: "=ROUND(4826.74,-1)" }],
+            ["UCHR_V118_CYBR", { formula: "=UNICHAR(9733)" }],
+            ["UCOD_V118_CYBR", { formula: '=UNICODE("★")' }],
+            ["PHIA_V118_CYBR", { formula: "=PHI(0.75)" }],
+            ["FLRM_V118_CYBR", { formula: "=FLOOR.MATH(-23.4,4,1)" }],
+            ["CLGM_V118_CYBR", { formula: "=CEILING.MATH(-23.4,4,1)" }],
+            ["ISOC_V118_CYBR", { formula: "=ISO.CEILING(23.1,4)" }],
+            ["ERRT_V118_CYBR", { formula: "=ERROR.TYPE(1/0)*266" }],
           ],
         },
       ]);
@@ -2938,6 +2949,17 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
         1299: Math.log(8500 / 5000) / Math.log(1.06), // PDURATION_ADD(0.06, 5000, 8500)
         1300: Math.pow(7200 / 4000, 1 / 6) - 1, // RRI_ADD(6, 4000, 7200)
         1301: 0.39435022633314465, // GAUSS_ADD(1.25) = Phi(1.25) - 0.5
+        // v11.8.0 (1,310 CANONICAL FNS!! 1,310/1,310 STRICTLY UNIQUE LIVE CALC ROWS!!)
+        1302: 4243504, // COLOR_ADD(64, 192, 48) = 64*65536 + 192*256 + 48
+        1303: 600.25, // RAWSUBTRACT_ADD(1000, 275.5, 124.25) = 600.25
+        1304: 4830, // ROUNDSIG_ADD(4826.74, 3) = 4,830
+        1305: "★", // UNICHAR_ADD(9733) = "★"
+        1306: 9733, // UNICODE_ADD("★") = 9733
+        1307: Math.exp(-0.5 * 0.75 * 0.75) / Math.sqrt(2 * Math.PI), // PHI_ADD(0.75)
+        1308: -20, // FLOOR.MATH_ADD(-23.4, 4, 1) -> toward zero = -20
+        1309: -24, // CEILING.MATH_ADD(-23.4, 4, 1) -> away from zero = -24
+        1310: 24, // ISO.CEILING_ADD(23.1, 4) = 24
+        1311: 532, // Calc native ERRORTYPE(1/0) = 532 (FormulaError::DivisionByZero!)
       };
 
       const parsedLocal = await parseXlsxBytes(rawBytes, "local.xlsx");
@@ -3081,6 +3103,27 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
       expect(evaluateFormula('=NUMBERVALUE_ADD(1234.5,",",".")', legacyCrossCtx).value).toBe(1234.5);
       expect(evaluateFormula('=NUMBERVALUE_ADD("1234,56",",","")', legacyCrossCtx).value).toBe(1234.56);
       expect(evaluateFormula('=SUM(ARRAYFORMULA(NUMBERVALUE_ADD(Data!C2:C3,",",".")))', legacyCrossCtx).value).toBe(2050);
+
+      // v11.8.0 (1,310 CANONICAL FNS!!): Cross-assert ALL 10 v11.8.0 handlers directly against exact Calc-24.2-native oracle rows B1302..B1311!
+      const v118CrossPairs: Array<[number, string]> = [
+        [1302, "=COLOR_ADD(64,192,48)"],
+        [1303, "=RAWSUBTRACT_ADD(1000,275.5,124.25)"],
+        [1304, "=ROUNDSIG_ADD(4826.74,3)"],
+        [1305, "=UNICHAR_ADD(9733)"],
+        [1306, '=UNICODE_ADD("★")'],
+        [1307, "=PHI_ADD(0.75)"],
+        [1308, "=FLOOR.MATH_ADD(-23.4,4,1)"],
+        [1309, "=CEILING.MATH_ADD(-23.4,4,1)"],
+        [1310, "=ISO.CEILING_ADD(23.1,4)"],
+        [1311, "=ERRORTYPE(1/0)"],
+      ];
+      for (const [rowNum, addFormula] of v118CrossPairs) {
+        const addRes = evaluateFormula(addFormula, legacyCrossCtx);
+        expect(addRes.status).toBe("OK");
+        const oracleVal = localModel.cells.get(`B${rowNum}`)!.evaluatedValue;
+        if (typeof oracleVal === "string" || typeof oracleVal === "boolean") expect(addRes.value).toBe(oracleVal);
+        else expect(Math.abs(Number(addRes.value) - Number(oracleVal))).toBeLessThanOrEqual(1e-10);
+      }
 
       // Surgical OOXML Export: original `xl/styles.xml` and `xl/worksheets/sheet1.xml` MUST be 100% BYTE-FOR-BYTE UNTOUCHED!
       const pack = await generateSamplePackBinary("meridian-board-pack");
