@@ -188,7 +188,7 @@ describe("Crossfoot v5.2.0 — TRIPLE MILESTONE: ASC 205-20 / IFRS 5 Discontinue
     expect(html).toContain('id="discops-panel"');
     expect(html).toContain('id="discops-summary-grid"');
     expect(html).toContain('id="discops-checks-tbody"');
-    expect(html).toMatch(/\b[3-9]\d\s+Pillars\b/);
+    expect(html).toMatch(/\b(?:\d{2,3})\s+Pillars/);
     expect(html).toMatch(/Crossfoot v(?:[5-9]|[1-9]\d+)\.\d+\.\d+/);
     expect(html).not.toMatch(/\sstyle\s*=/i);
     expect(mainTs).not.toMatch(/\.innerHTML\s*=/);

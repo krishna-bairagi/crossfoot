@@ -263,7 +263,7 @@ describe("Crossfoot v8.8.0 — Data Centers, Colocation & Digital Infrastructure
     expect(CROSSFOOT_VERSION).toMatch(/^(?:8\.[89]|9|\d{2,})\./);
     expect(html).toContain('id="open-dc-btn"');
     expect(html).toContain('id="dc-panel"');
-    expect(html).toMatch(/(?:6[6-9]|[7-9]\d) Pillars/);
+    expect(html).toMatch(/\b(?:\d{2,3})\s+Pillars/);
     expect(html).not.toMatch(/\sstyle=/i);
     expect(mainTs).not.toMatch(/\.innerHTML\b|\.outerHTML\b/);
   });

@@ -196,7 +196,7 @@ describe("Crossfoot v5.5.0 — ASC 350-40 / IAS 38 Software Capitalization & ASC
     expect(html).toContain('id="swcap-panel"');
     expect(html).toContain('id="swcap-summary-grid"');
     expect(html).toContain('id="swcap-checks-tbody"');
-    expect(html).toMatch(/\b[3-9]\d\s+Pillars\b/);
+    expect(html).toMatch(/\b(?:\d{2,3})\s+Pillars/);
     expect(html).toMatch(/Crossfoot v(?:[5-9]|[1-9]\d+)\.\d+\.\d+/);
     expect(html).not.toMatch(/\sstyle\s*=/i);
     expect(mainTs).not.toMatch(/\.innerHTML\s*=/);

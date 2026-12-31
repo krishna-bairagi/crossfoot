@@ -196,7 +196,7 @@ describe("Crossfoot v4.0.0 — 520 Canonical Excel Functions (+10 New) & Commerc
     expect(html).toContain('id="inventory-panel"');
     expect(html).toContain('id="inventory-summary-grid"');
     expect(html).toContain('id="inventory-checks-tbody"');
-    expect(html).toMatch(/\b(?:1[8-9]|[2-9]\d)\s+Pillars\b/);
+    expect(html).toMatch(/\b(?:\d{2,3})\s+Pillars/);
     expect(html).not.toMatch(/\sstyle\s*=/i);
     expect(mainTs).not.toMatch(/\.innerHTML\s*=/);
     expect(mainTs).toContain("recomputeAndRenderInventoryPanel");

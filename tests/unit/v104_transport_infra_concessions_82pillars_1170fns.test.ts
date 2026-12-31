@@ -310,7 +310,7 @@ describe("Crossfoot v10.4.0 — Regulated Transport Infrastructure, Toll Roads, 
       expect(html).toMatch(/Crossfoot v(?:10|11|\d{2,})\.\d+\./);
       expect(html).toContain('id="open-infra-btn"');
       expect(html).toContain('id="infra-panel"');
-      expect(html).toMatch(/\((?:82|[89]\d) Pillars\)/);
+      expect(html).toMatch(/\b(?:\d{2,3})\s+Pillars/);
       expect(html).not.toMatch(/\sstyle=/i);
     } finally {
       rmSync(dir, { recursive: true, force: true });

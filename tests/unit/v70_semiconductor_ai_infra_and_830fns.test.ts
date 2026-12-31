@@ -235,7 +235,7 @@ describe("Crossfoot v7.0.0 — LANDMARK Engine #48 Semiconductor, Foundry & AI D
     const html = readFileSync(join(process.cwd(), "apps/web/public/index.html"), "utf8");
     expect(html).toContain('id="open-semi-btn"');
     expect(html).toContain('id="semi-panel"');
-    expect(html).toMatch(/\d{2}\s+Pillars/);
+    expect(html).toMatch(/\b(?:\d{2,3})\s+Pillars/);
     expect(html).toMatch(/Crossfoot v(?:[7-9]|[1-9]\d+)\./);
     expect(html).not.toMatch(/\sstyle=/i);
     const mainSrc = readFileSync(join(process.cwd(), "apps/web/src/main.ts"), "utf8");

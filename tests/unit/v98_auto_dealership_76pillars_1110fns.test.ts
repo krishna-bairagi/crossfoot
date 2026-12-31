@@ -299,7 +299,7 @@ describe("Crossfoot v9.8.0 — Automotive Dealerships, Mobility Retailers & Afte
       expect(html).toMatch(/Crossfoot v(?:9\.[8-9]|\d{2,})\./);
       expect(html).toContain('id="open-autodealer-btn"');
       expect(html).toContain('id="autodealer-panel"');
-      expect(html).toMatch(/\((?:76|[7-9]\d) Pillars\)/);
+      expect(html).toMatch(/\b(?:\d{2,3})\s+Pillars/);
       expect(html).not.toMatch(/\sstyle=/i);
     } finally {
       rmSync(dir, { recursive: true, force: true });

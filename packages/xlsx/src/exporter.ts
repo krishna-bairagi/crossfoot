@@ -115,6 +115,9 @@ import {
   formatRailSubsectorLabel,
   formatDiagMoney,
   formatDiagSubsectorLabel,
+  formatNucMoney,
+  formatNucCurrencySymbol,
+  formatNucSubsectorLabel,
   type BinderAuditReport,
   type CovenantComplianceReport,
   type CrossfootReport,
@@ -209,6 +212,7 @@ import {
   type HospAuditReport,
   type RailAuditReport,
   type DiagAuditReport,
+  type NucAuditReport,
   type SaasCohortAuditReport,
   type EngagementMetadata,
   type ForensicAuditReport,
@@ -15259,6 +15263,11 @@ export function exportCybersecurityObservabilityAuditXlsx(
     [],
   ];
 
+  const safeCheckText = (v: string): string => {
+    // RT112-15: Verified negative numeric display values from fmtCheckVal (e.g. "-6.00%", "-$250.00M") do NOT get a visible leading apostrophe in inlineStr cells!
+    if (/^-(?:(?:US|C|A|NZ|MX|R|S|HK)\$|CN¥|CHF\s|[A-Z]{3}\s|[$€£¥₹])?[\d,]+(?:\.\d+)?(?:[%×KMB])?$/.test(v)) return v;
+    return safeText(v);
+  };
   const auditRows: SimpleSheetInput["rows"] = [
     ...metaRows,
     ...kpiRows,
@@ -15270,9 +15279,9 @@ export function exportCybersecurityObservabilityAuditXlsx(
       safeText(c.kind),
       safeText(c.status),
       safeText(c.title),
-      safeText(fmtCheckVal(c.expectedValue, c.unit, c.currency || ccy)),
-      safeText(fmtCheckVal(c.actualValue, c.unit, c.currency || ccy)),
-      safeText(fmtCheckVal(c.variance, c.unit, c.currency || ccy)),
+      safeCheckText(fmtCheckVal(c.expectedValue, c.unit, c.currency || ccy)),
+      safeCheckText(fmtCheckVal(c.actualValue, c.unit, c.currency || ccy)),
+      safeCheckText(fmtCheckVal(c.variance, c.unit, c.currency || ccy)),
       safeText(c.detail),
       safeText(c.refs.map((r) => `${r.sheet}!${r.address}`).join(", ")),
     ]),
@@ -15478,6 +15487,11 @@ export function exportHospitalityCruiseResortsAuditXlsx(
     [],
   ];
 
+  const safeCheckText = (v: string): string => {
+    // RT112-15: Verified negative numeric display values from fmtCheckVal (e.g. "-6.00%", "-$250.00M") do NOT get a visible leading apostrophe in inlineStr cells!
+    if (/^-(?:(?:US|C|A|NZ|MX|R|S|HK)\$|CN¥|CHF\s|[A-Z]{3}\s|[$€£¥₹])?[\d,]+(?:\.\d+)?(?:[%×KMB])?$/.test(v)) return v;
+    return safeText(v);
+  };
   const auditRows: SimpleSheetInput["rows"] = [
     ...metaRows,
     ...kpiRows,
@@ -15489,9 +15503,9 @@ export function exportHospitalityCruiseResortsAuditXlsx(
       safeText(c.kind),
       safeText(c.status),
       safeText(c.title),
-      safeText(fmtCheckVal(c.expectedValue, c.unit, c.currency || ccy)),
-      safeText(fmtCheckVal(c.actualValue, c.unit, c.currency || ccy)),
-      safeText(fmtCheckVal(c.variance, c.unit, c.currency || ccy)),
+      safeCheckText(fmtCheckVal(c.expectedValue, c.unit, c.currency || ccy)),
+      safeCheckText(fmtCheckVal(c.actualValue, c.unit, c.currency || ccy)),
+      safeCheckText(fmtCheckVal(c.variance, c.unit, c.currency || ccy)),
       safeText(c.detail),
       safeText(c.refs.map((r) => `${r.sheet}!${r.address}`).join(", ")),
     ]),
@@ -15696,6 +15710,11 @@ export function exportRailcarIntermodalTerminalsAuditXlsx(
     [],
   ];
 
+  const safeCheckText = (v: string): string => {
+    // RT112-15: Verified negative numeric display values from fmtCheckVal (e.g. "-6.00%", "-$250.00M") do NOT get a visible leading apostrophe in inlineStr cells!
+    if (/^-(?:(?:US|C|A|NZ|MX|R|S|HK)\$|CN¥|CHF\s|[A-Z]{3}\s|[$€£¥₹])?[\d,]+(?:\.\d+)?(?:[%×KMB])?$/.test(v)) return v;
+    return safeText(v);
+  };
   const auditRows: SimpleSheetInput["rows"] = [
     ...metaRows,
     ...kpiRows,
@@ -15707,9 +15726,9 @@ export function exportRailcarIntermodalTerminalsAuditXlsx(
       safeText(c.kind),
       safeText(c.status),
       safeText(c.title),
-      safeText(fmtCheckVal(c.expectedValue, c.unit, c.currency || ccy)),
-      safeText(fmtCheckVal(c.actualValue, c.unit, c.currency || ccy)),
-      safeText(fmtCheckVal(c.variance, c.unit, c.currency || ccy)),
+      safeCheckText(fmtCheckVal(c.expectedValue, c.unit, c.currency || ccy)),
+      safeCheckText(fmtCheckVal(c.actualValue, c.unit, c.currency || ccy)),
+      safeCheckText(fmtCheckVal(c.variance, c.unit, c.currency || ccy)),
       safeText(c.detail),
       safeText(c.refs.map((r) => `${r.sheet}!${r.address}`).join(", ")),
     ]),
@@ -15912,6 +15931,11 @@ export function exportClinicalDiagnosticsLabsAuditXlsx(
     [],
   ];
 
+  const safeCheckText = (v: string): string => {
+    // RT112-15: Verified negative numeric display values from fmtCheckVal (e.g. "-6.00%", "-$250.00M") do NOT get a visible leading apostrophe in inlineStr cells!
+    if (/^-(?:(?:US|C|A|NZ|MX|R|S|HK)\$|CN¥|CHF\s|[A-Z]{3}\s|[$€£¥₹])?[\d,]+(?:\.\d+)?(?:[%×KMB])?$/.test(v)) return v;
+    return safeText(v);
+  };
   const auditRows: SimpleSheetInput["rows"] = [
     ...metaRows,
     ...kpiRows,
@@ -15923,9 +15947,9 @@ export function exportClinicalDiagnosticsLabsAuditXlsx(
       safeText(c.kind),
       safeText(c.status),
       safeText(c.title),
-      safeText(fmtCheckVal(c.expectedValue, c.unit, c.currency || ccy)),
-      safeText(fmtCheckVal(c.actualValue, c.unit, c.currency || ccy)),
-      safeText(fmtCheckVal(c.variance, c.unit, c.currency || ccy)),
+      safeCheckText(fmtCheckVal(c.expectedValue, c.unit, c.currency || ccy)),
+      safeCheckText(fmtCheckVal(c.actualValue, c.unit, c.currency || ccy)),
+      safeCheckText(fmtCheckVal(c.variance, c.unit, c.currency || ccy)),
       safeText(c.detail),
       safeText(c.refs.map((r) => `${r.sheet}!${r.address}`).join(", ")),
     ]),
@@ -16049,5 +16073,212 @@ export function exportClinicalDiagnosticsLabsAuditXlsx(
   return buildCleanXlsxBytes([
     { name: "_Crossfoot_Diag_Audit", rows: auditRows },
     { name: "_Crossfoot_Diag_Sched", rows: schedRows },
+  ]);
+}
+
+/**
+ * Export Institutional Nuclear Generation, Uranium/SWU Fuel Cycle & Grid Battery Storage (BESS)
+ * Audit Workpaper (`_Crossfoot_Nuc_Audit` with live `=COUNTA`/`=COUNTIF` + 56-col `_Crossfoot_Nuc_Sched`).
+ */
+export function exportNuclearPowerStorageAuditXlsx(
+  report: NucAuditReport,
+  engagement?: EngagementMetadata,
+): Uint8Array {
+  const safeText = (v: unknown): string => {
+    const s = String(v ?? "")
+      .replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f\u200B-\u200F\u202A-\u202E\u2060-\u2064\uFEFF\uFFFE\uFFFF]/g, "")
+      .slice(0, 32000);
+    return /^(?:[=+\-@\t\r\n]|\s+[=+\-@])/.test(s) ? `'${s}` : s;
+  };
+  const numCell = (v: number | undefined, ccy: string): SimpleCellInput | string =>
+    v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: ccy === "JPY" || ccy === "KRW" ? 8 : 5 } : "—";
+  const pctCell = (v: number | undefined): SimpleCellInput | string =>
+    v !== undefined && Number.isFinite(v) ? { value: v / 100, styleIdx: 4 } : "—";
+  const intCell = (v: number | undefined): SimpleCellInput | string =>
+    v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: Number.isInteger(v) ? 8 : 5 } : "—";
+  const decCell = (v: number | undefined): SimpleCellInput | string =>
+    v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: 5 } : "—";
+
+  const ccy = report.metrics.currency || "USD";
+  const fmtCheckVal = (v: number | undefined, unit: NucAuditReport["checks"][number]["unit"], c: string): string => {
+    if (v === undefined || !Number.isFinite(v)) return "—";
+    if (unit === "PCT") return `${v.toFixed(2)}%`;
+    if (unit === "RATIO") return `${v.toFixed(2)}×`;
+    if (unit === "RATE") return `${formatNucCurrencySymbol(c)}${v.toFixed(2)}`;
+    if (unit === "COUNT") return Math.round(v).toLocaleString("en-US");
+    return formatNucMoney(v, c);
+  };
+
+  const metaRows: SimpleSheetInput["rows"] = [
+    ["Crossfoot Institutional Nuclear, Uranium/SWU & Grid BESS Audit Workpaper"],
+    ["Client / Target", safeText(engagement?.clientName ?? report.sourceName)],
+    ["Subsector", safeText(report.metrics.subsectorLabel)],
+    ["Period / Scope", safeText(engagement?.engagementPeriod ?? report.metrics.primaryLatestPeriod ?? "—")],
+    ["Prepared By", safeText(engagement?.preparedBy ?? "—")],
+    ["Reviewer", safeText(engagement?.reviewer ?? "—")],
+    ["Engine Version", `Crossfoot v${CROSSFOOT_VERSION}`],
+    ["Overall Status", safeText(report.overallStatus)],
+  ];
+
+  const headerRowNum = metaRows.length + 8;
+  const firstDataRow = headerRowNum + 1;
+  const lastDataRow = firstDataRow + report.checks.length - 1;
+  const hasChecks = report.checks.length > 0;
+  const kpiRows: SimpleSheetInput["rows"] = [
+    [],
+    ["Audit Summary (Live Excel Formulas)", "Count"],
+    ["Total Checks", hasChecks ? { formula: `=COUNTA(A${firstDataRow}:A${lastDataRow})`, value: report.checks.length, styleIdx: 8 } : { value: 0, styleIdx: 8 }],
+    ["PASS Checks", hasChecks ? { formula: `=COUNTIF(E${firstDataRow}:E${lastDataRow},"PASS")`, value: report.passCount, styleIdx: 8 } : { value: 0, styleIdx: 8 }],
+    ["WARNING Watches", hasChecks ? { formula: `=COUNTIF(E${firstDataRow}:E${lastDataRow},"WARNING")`, value: report.warningCount, styleIdx: 8 } : { value: 0, styleIdx: 8 }],
+    ["FAIL Checks", hasChecks ? { formula: `=COUNTIF(E${firstDataRow}:E${lastDataRow},"FAIL")`, value: report.failCount, styleIdx: 8 } : { value: 0, styleIdx: 8 }],
+    [],
+  ];
+
+  const safeCheckText = (v: string): string => {
+    // RT112-15: Verified negative numeric display values from fmtCheckVal (e.g. "-6.00%", "-$250.00M") do NOT get a visible leading apostrophe in inlineStr cells!
+    if (/^-(?:(?:US|C|A|NZ|MX|R|S|HK)\$|CN¥|CHF\s|[A-Z]{3}\s|[$€£¥₹])?[\d,]+(?:\.\d+)?(?:[%×KMB])?$/.test(v)) return v;
+    return safeText(v);
+  };
+  const auditRows: SimpleSheetInput["rows"] = [
+    ...metaRows,
+    ...kpiRows,
+    ["Check ID", "Sheet", "Period", "Check Kind", "Status", "Title", "Expected", "Actual", "Variance", "Detail", "Source Cells"],
+    ...report.checks.map((c) => [
+      safeText(c.id),
+      safeText(c.sheetName),
+      safeText(c.period),
+      safeText(c.kind),
+      safeText(c.status),
+      safeText(c.title),
+      safeCheckText(fmtCheckVal(c.expectedValue, c.unit, c.currency || ccy)),
+      safeCheckText(fmtCheckVal(c.actualValue, c.unit, c.currency || ccy)),
+      safeCheckText(fmtCheckVal(c.variance, c.unit, c.currency || ccy)),
+      safeText(c.detail),
+      safeText(c.refs.map((r) => `${r.sheet}!${r.address}`).join(", ")),
+    ]),
+  ];
+
+  const schedRows: SimpleSheetInput["rows"] = [
+    [
+      "Sheet",
+      "Period",
+      "Currency",
+      "Subsector",
+      "Ann. Factor",
+      "YTD/Partial",
+      "Nuclear Gen / PPA Rev",
+      "Uranium Fuel Rev",
+      "SWU Enrichment Rev",
+      "Grid BESS Storage Rev",
+      "Other Power Rev",
+      "Total Revenue",
+      "Core Nuclear/Power Mix %",
+      "Installed Capacity (MW)",
+      "Capacity Factor %",
+      "Net Generation (MWh)",
+      "Realized Power Price (/MWh)",
+      "Nuclear PTC / ZEC Credits",
+      "Uranium Volume (lbs)",
+      "Realized Uranium Price (/lb)",
+      "SWU Volume",
+      "Realized SWU Price (/SWU)",
+      "BESS Deployed (GWh)",
+      "BESS Price (/kWh)",
+      "Beg Backlog",
+      "New Orders",
+      "End Backlog",
+      "Book-to-Bill (x)",
+      "Fuel Cost (/MWh)",
+      "Non-Fuel O&M (/MWh)",
+      "Total Gen Cost (/MWh)",
+      "Direct Gen Cost",
+      "Cost of Power & Fuel",
+      "Gross Profit",
+      "Gross Margin %",
+      "Operating Income (EBIT)",
+      "D&A",
+      "EBITDA Adjustments",
+      "Adj. EBITDA",
+      "Adj. EBITDA Margin %",
+      "Maint / Refuel CapEx",
+      "Growth / BESS / SMR CapEx",
+      "Total CapEx",
+      "CapEx Intensity %",
+      "Operating Cash Flow",
+      "Free Cash Flow",
+      "FCF Conversion %",
+      "NDT Fair Value",
+      "ARO Liability",
+      "NDT / ARO Coverage %",
+      "Net Underfunded ARO",
+      "Contracted PPA Mix %",
+      "Merchant Spot Mix %",
+      "Interest Coverage (x)",
+      "Net Debt",
+      "Net Debt / Adj. EBITDA",
+    ],
+    ...report.schedule.map((s) => [
+      safeText(s.sheetName),
+      safeText(s.period),
+      safeText(s.currency),
+      safeText(formatNucSubsectorLabel(s.subsector)),
+      decCell(s.annualizationFactor),
+      s.isYtdOrPartial ? "Yes" : "No",
+      numCell(s.nuclearGenRev, s.currency),
+      numCell(s.uraniumFuelRev, s.currency),
+      numCell(s.swuEnrichmentRev, s.currency),
+      numCell(s.bessStorageRev, s.currency),
+      numCell(s.otherPowerRev, s.currency),
+      numCell(s.totalRevenue, s.currency),
+      pctCell(s.coreNuclearPowerMixPct),
+      intCell(s.installedCapacityMw),
+      pctCell(s.capacityFactorPct),
+      intCell(s.netGenerationMwh),
+      decCell(s.realizedPowerPricePerMwh),
+      numCell(s.ptcZecCredits, s.currency),
+      intCell(s.uraniumVolumeLbs),
+      decCell(s.realizedUraniumPricePerLb),
+      intCell(s.swuVolume),
+      decCell(s.realizedSwuPrice),
+      decCell(s.bessDeployedGwh),
+      decCell(s.bessPricePerKwh),
+      numCell(s.begBacklog, s.currency),
+      numCell(s.newOrders, s.currency),
+      numCell(s.endBacklog, s.currency),
+      decCell(s.bookToBillRatio),
+      decCell(s.fuelCostPerMwh),
+      decCell(s.omCostPerMwh),
+      decCell(s.totalGenCostPerMwh),
+      numCell(s.directGenCost, s.currency),
+      numCell(s.costOfPowerFuel, s.currency),
+      numCell(s.grossProfit, s.currency),
+      pctCell(s.grossMarginPct),
+      numCell(s.operatingIncome, s.currency),
+      numCell(s.depreciationAmort, s.currency),
+      numCell(s.ebitdaAdj, s.currency),
+      numCell(s.adjEbitda, s.currency),
+      pctCell(s.adjEbitdaMarginPct),
+      numCell(s.maintRefuelCapex, s.currency),
+      numCell(s.growthBessCapex, s.currency),
+      numCell(s.totalCapex, s.currency),
+      pctCell(s.capexIntensityPct),
+      numCell(s.operatingCashFlow, s.currency),
+      numCell(s.freeCashFlow, s.currency),
+      pctCell(s.fcfConversionPct),
+      numCell(s.ndtFairValue, s.currency),
+      numCell(s.aroLiability, s.currency),
+      pctCell(s.ndtCoveragePct),
+      numCell(s.netUnderfundedAro, s.currency),
+      pctCell(s.contractedPpaMixPct),
+      pctCell(s.merchantSpotMixPct),
+      decCell(s.interestCoverage),
+      numCell(s.netDebt, s.currency),
+      decCell(s.netDebtToEbitda),
+    ]),
+  ];
+
+  return buildCleanXlsxBytes([
+    { name: "_Crossfoot_Nuc_Audit", rows: auditRows },
+    { name: "_Crossfoot_Nuc_Sched", rows: schedRows },
   ]);
 }

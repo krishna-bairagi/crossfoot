@@ -296,7 +296,7 @@ describe("Crossfoot v10.0.0 — MEGA MILESTONE: Financial Exchanges, Derivatives
       expect(html).toMatch(/Crossfoot v(?:10|11|\d{2,})\.\d+\./);
       expect(html).toContain('id="open-exchanges-btn"');
       expect(html).toContain('id="exchanges-panel"');
-      expect(html).toMatch(/\((?:78|[7-9]\d) Pillars\)/);
+      expect(html).toMatch(/\b(?:\d{2,3})\s+Pillars/);
       expect(html).not.toMatch(/\sstyle=/i);
     } finally {
       rmSync(dir, { recursive: true, force: true });

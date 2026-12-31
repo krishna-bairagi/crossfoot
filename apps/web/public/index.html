@@ -341,7 +341,8 @@
         <button id="open-hosp-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="hosp-panel" title="Audit Institutional Luxury Hotels, Cruise Lines, Integrated Casino Resorts &amp; Timeshare (RevPAR = Occ × ADR, Cruise PCD/ALBD &amp; Net Yield, Table/Slot Hold &amp; GGR/NGR, Timeshare Tours × VPG, System Rooms/Berths Rollforward &amp; NUG, Adj. Property EBITDA, Customer Deposits, Liquidity, Interest Coverage &amp; Leverage)">Hotels &amp; Cruise</button>
         <button id="open-rail-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="rail-panel" title="Audit Institutional Railcar Leasing/OEM, Intermodal Container Leasing &amp; Marine Port Terminals (Fleet Utilization &amp; Rollforward, Monthly/Per-Diem Lease Rate, LPI Renewal Spread, TEU Throughput × Rev/TEU, Terminal Utilization, Intermodal Loads, Backlog &amp; Book-to-Bill, Net CapEx ex-Dispositions, Fleet LTV, Interest Coverage &amp; Leverage)">Railcar &amp; Ports</button>
         <button id="open-diag-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="diag-panel" title="Audit Institutional Clinical Diagnostics, Reference Labs, Molecular Oncology &amp; Plasma Collection (Requisitions × Rev/Req, Tests/Req, ASC 606 Gross-to-Net Realization, Commercial/Gov/Patient Payor Mix 100%, PSC Rollforward &amp; Carryforward, Lab Labor Ratio, R&amp;D Intensity, DSO Days, Adj. EBITDA, FCF Conversion &amp; Leverage)">Clinical Labs</button>
-        <button id="open-dealroom-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="dealroom-panel" title="Run Unified 99-Pillar Institutional IC Deal-Room Diligence Suite &amp; Composite Score">IC Deal-Room Suite</button>
+        <button id="open-nuc-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="nuc-panel" title="Audit Institutional Nuclear Generation Fleets, Uranium/SWU Fuel Cycle &amp; Grid Battery Storage (BESS) Infrastructure (MW × Hours × Capacity Factor = MWh, MWh × $/MWh + PTC/ZEC Credits, U3O8 lbs × $/lb, SWU × $/SWU, BESS GWh × $/kWh, Backlog Rollforward &amp; Book-to-Bill, Fuel + O&amp;M $/MWh, Decommissioning Trust / ARO Coverage, Contracted PPA Mix 100%, Adj. EBITDA, FCF &amp; Leverage)">Nuclear &amp; BESS</button>
+        <button id="open-dealroom-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="dealroom-panel" title="Run Unified 100-Pillar Institutional IC Deal-Room Diligence Suite &amp; Composite Score">IC Deal-Room Suite</button>
         <button id="open-model-diff-btn" class="mini-btn" type="button" title="Compare Excel Model v1 vs v2 cell-by-cell & formula-by-formula">Excel v1 vs v2 Diff</button>
         <button id="rollover-btn" class="mini-btn hidden" type="button">Compare Prior Q3 (Rollover)</button>
         <select id="saved-recipes-select" class="mini-select hidden" title="Apply saved local Client Mapping Recipe">
@@ -3494,11 +3495,42 @@
       </div>
     </section>
 
-    <!-- v3.0.0 / v12.1.0: Unified 99-Pillar Institutional IC Deal-Room Diligence Suite Drawer -->
+    <!-- ALL-TIME HISTORIC v12.2.0 (1,350 CANONICAL FUNCTIONS · 100-PILLAR IC DEAL-ROOM [100×1%=100% EXACT!!]): Interactive Nuclear Generation, Uranium/SWU & Grid BESS Audit Drawer -->
+    <section id="nuc-panel" class="panel nuc-panel hidden" role="region" aria-label="Institutional Nuclear Generation, Uranium Fuel Cycle and Grid BESS Audit">
+      <div class="panel-head">
+        <div class="pane-controls">
+          <h2>Nuclear, Uranium &amp; Grid BESS Audit</h2>
+          <span id="nuc-summary" class="mono-sm" aria-live="polite"></span>
+        </div>
+        <div class="pane-controls">
+          <button id="nuc-export-xlsx-btn" class="mini-btn" type="button">Nuclear .xlsx</button>
+          <button id="nuc-copy-md-btn" class="mini-btn" type="button">Copy Nuclear Memo</button>
+          <button id="close-nuc-btn" class="mini-btn" type="button">Close</button>
+        </div>
+      </div>
+      <div id="nuc-summary-grid" class="covenants-grid"></div>
+      <div class="table-wrap">
+        <table class="audit-table">
+          <thead>
+            <tr>
+              <th>ID</th>
+              <th>Capacity Factor / MWh / PTC / U3O8 / SWU / BESS Backlog / NDT-ARO / EBITDA &amp; Leverage Proof</th>
+              <th>Expected</th>
+              <th>Actual</th>
+              <th>Cells</th>
+              <th>Status</th>
+            </tr>
+          </thead>
+          <tbody id="nuc-checks-tbody"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- v3.0.0 / v12.2.0: Unified 100-Pillar Institutional IC Deal-Room Diligence Suite Drawer (100×1% = 100% EXACT!) -->
     <section id="dealroom-panel" class="panel dealroom-panel hidden">
       <div class="panel-head">
         <div class="pane-controls">
-          <h2>Institutional IC Deal-Room Diligence Suite (99 Pillars)</h2>
+          <h2>Institutional IC Deal-Room Diligence Suite (100 Pillars)</h2>
           <span id="dealroom-summary" class="mono-sm" aria-live="polite"></span>
         </div>
         <div class="pane-controls">
@@ -3769,7 +3801,7 @@
   </div>
 
   <footer class="footer">
-    <div><strong>Crossfoot v12.1.0</strong> &mdash; Automated mathematical tie-out (not a GAAP audit opinion or attestation). 100% client-side verification (<code>CSP connect-src 'none'</code>).</div>
+    <div><strong>Crossfoot v12.2.0</strong> &mdash; Automated mathematical tie-out (not a GAAP audit opinion or attestation). 100% client-side verification (<code>CSP connect-src 'none'</code>).</div>
   </footer>
 
   <script type="module" src="./main.js"></script>

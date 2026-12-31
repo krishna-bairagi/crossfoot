@@ -124,6 +124,7 @@ import { runCybersecurityObservabilityAudit, formatCyberMoney, type CyberAuditRe
 import { runHospitalityCruiseResortsAudit, formatHospMoney, type HospAuditReport } from "./hospitalityResortsCruiseGamingAudit.ts";
 import { runRailcarIntermodalTerminalsAudit, formatRailMoney, type RailAuditReport } from "./railcarIntermodalTerminalsAudit.ts";
 import { runClinicalDiagnosticsLabsAudit, formatDiagMoney, type DiagAuditReport } from "./clinicalDiagnosticsLabsAudit.ts";
+import { runNuclearPowerStorageAudit, formatNucMoney, type NucAuditReport } from "./nuclearPowerStorageAudit.ts";
 
 export type DiligencePillarId =
   | "EXCEL_AST"
@@ -218,6 +219,7 @@ export type DiligencePillarId =
   | "HOSPITALITY_CRUISE_RESORTS"
   | "RAILCAR_INTERMODAL_TERMINALS"
   | "CLINICAL_DIAGNOSTICS_LABS"
+  | "NUCLEAR_POWER_STORAGE"
   | "FX_TRANSLATION"
   | "SAAS_COHORT"
   | "CAP_TABLE"
@@ -363,6 +365,7 @@ export interface DealRoomDiligenceReport {
   hospAudit?: HospAuditReport;
   railAudit?: RailAuditReport;
   diagAudit?: DiagAuditReport;
+  nucAudit?: NucAuditReport;
   fx?: FxTranslationAuditReport;
   saas?: SaasCohortAuditReport;
   capTable?: CapTableAuditReport;
@@ -500,7 +503,7 @@ export function runExecutiveDiligenceSuite(
         name: "Excel Formula AST Integrity",
         status: "NOT_APPLICABLE",
         score: null,
-        weight: 2,
+        weight: 1,
         passCount: 0,
         warningCount: 0,
         failCount: 0,
@@ -523,7 +526,7 @@ export function runExecutiveDiligenceSuite(
         name: "Excel Formula AST Integrity",
         status: astStatus,
         score: astScore,
-        weight: 2,
+        weight: 1,
         passCount: verifiedFormulaCount,
         warningCount: amberAst.length + (unsupportedFormulaCount > 0 ? 1 : 0),
         failCount: redAst.length,
@@ -578,7 +581,7 @@ export function runExecutiveDiligenceSuite(
       name: "Excel Formula AST Integrity",
       status: "NOT_APPLICABLE",
       score: null,
-      weight: 2,
+      weight: 1,
       passCount: 0,
       warningCount: 0,
       failCount: 0,
@@ -13226,7 +13229,187 @@ export function runExecutiveDiligenceSuite(
     });
   }
 
-  // ── Pillar 93: Multi-Currency ASC 830 FX & Constant-Currency Audit (Weight 1 — 1×2% + 98×1% = 100%) ──
+  // ── Pillar 93: Institutional Nuclear Generation, Uranium/SWU Fuel & Grid BESS Infrastructure (Weight 1 — 100×1% = 100% EXACT!!) ──
+  const nucAudit = runNuclearPowerStorageAudit(
+    { xlsxModel: input.xlsxModel, pdfDoc: input.pdfModel, sourceName },
+    { materiality: safeMateriality },
+  );
+  if (nucAudit.overallStatus !== "INCOMPLETE") {
+    for (const w of nucAudit.warnings) addWarning(w);
+    const nucFails = nucAudit.checks.filter((c) => c.status === "FAIL");
+    const nucFailKeySet = new Set(nucFails.map((c) => `${c.sheetName}|${c.period}|${c.kind}|${c.unit ?? ""}`));
+    const nucSchedByKey = new Map(nucAudit.schedule.map((s) => [`${s.sheetName}|${s.period}`, s]));
+    const isCascadingNucDerived = (c: NucAuditReport["checks"][number]): boolean => {
+      // RT112-01: EVERY cascade rule verifies exact mathematical propagation from the upstream expected value — NEVER blindly suppress independent CRITICAL breaks!
+      const pKey = `${c.sheetName}|${c.period}`;
+      const row = nucSchedByKey.get(pKey);
+      if (!row) return false;
+      const findFail = (k: string, u?: string, titleRe?: RegExp) =>
+        nucFails.find(
+          (f) =>
+            f.sheetName === c.sheetName &&
+            f.period === c.period &&
+            f.kind === k &&
+            (u === undefined || f.unit === u) &&
+            (titleRe === undefined || titleRe.test(f.title)),
+        );
+      const moneyTolNuc = (mag: number) =>
+        safeMateriality === 0
+          ? Math.max(1e-6, Math.abs(mag) * 1e-9)
+          : Math.max(safeMateriality ?? 0, (row.moneyScale >= 1e9 ? row.moneyScale * 0.06 : row.moneyScale * 0.6), Math.abs(mag) * 0.002, 1.0);
+      const pctTolNuc = safeMateriality === 0 ? 1e-4 : 0.25;
+      const ratioTolNuc = safeMateriality === 0 ? 1e-4 : 0.04;
+
+      // 1. Core Mix % explained by Rev Mix MONEY expected total revenue
+      if (c.kind === "NUC_REV_MIX_PROOF" && c.unit === "PCT" && row.coreNuclearPowerMixPct !== undefined) {
+        const revFail = findFail("NUC_REV_MIX_PROOF", "MONEY");
+        const coreRev = (row.nuclearGenRev ?? 0) + (row.uraniumFuelRev ?? 0) + (row.swuEnrichmentRev ?? 0) + (row.bessStorageRev ?? 0);
+        if (revFail?.expectedValue && revFail.expectedValue > 0 && coreRev > 0) {
+          if (Math.abs((coreRev / revFail.expectedValue) * 100 - row.coreNuclearPowerMixPct) <= pctTolNuc) return true;
+        }
+      }
+      // 2. Generation × $/MWh + PTC/ZEC explained by Capacity Factor -> MWh expected generation
+      if (c.kind === "NUC_FLEET_GEN_PROOF" && c.unit === "MONEY" && row.realizedPowerPricePerMwh !== undefined) {
+        const mwhFail = findFail("NUC_FLEET_GEN_PROOF", "COUNT");
+        const target = row.nuclearGenRev ?? row.totalRevenue;
+        if (mwhFail?.expectedValue !== undefined && target !== undefined) {
+          const expRevFromCleanMwh = mwhFail.expectedValue * row.realizedPowerPricePerMwh + (row.ptcZecCredits ?? 0);
+          if (Math.abs(target - expRevFromCleanMwh) <= moneyTolNuc(Math.abs(target))) return true;
+        }
+      }
+      // 3. Book-to-Bill Ratio ONLY cascades from Backlog Rollforward (NOT from GWh×$/kWh!) when clean orders/rev reproduce reported B2B
+      if (c.kind === "NUC_BESS_BACKLOG_PROOF" && c.unit === "RATIO" && row.bookToBillRatio !== undefined) {
+        const rollFail = findFail("NUC_BESS_BACKLOG_PROOF", "MONEY", /Backlog Rollforward/i);
+        const revBasisB2b = row.bessStorageRev ?? row.totalRevenue;
+        if (rollFail && row.begBacklog !== undefined && row.endBacklog !== undefined && revBasisB2b && revBasisB2b > 0) {
+          const impliedOrders = row.endBacklog - row.begBacklog + revBasisB2b;
+          if (impliedOrders > 0 && Math.abs(impliedOrders / revBasisB2b - row.bookToBillRatio) <= ratioTolNuc) return true;
+        }
+      }
+      // 4. Direct Gen Cost (MONEY) explained by Unit Cost ($/MWh) expected sum
+      if (c.kind === "NUC_UNIT_COST_PROOF" && c.unit === "MONEY" && row.netGenerationMwh !== undefined && row.directGenCost !== undefined) {
+        const rateFail = findFail("NUC_UNIT_COST_PROOF", "RATE");
+        if (rateFail?.expectedValue !== undefined) {
+          const expCost = row.netGenerationMwh * rateFail.expectedValue;
+          if (Math.abs(row.directGenCost - expCost) <= moneyTolNuc(Math.abs(row.directGenCost))) return true;
+        }
+      }
+      // 5. Gross Margin % explained by Gross Profit MONEY or Rev Mix MONEY
+      if (c.kind === "NUC_GROSS_MARGIN_PROOF" && c.unit === "PCT" && row.grossMarginPct !== undefined) {
+        const gpFail = findFail("NUC_GROSS_MARGIN_PROOF", "MONEY");
+        const revFail = findFail("NUC_REV_MIX_PROOF", "MONEY");
+        const revDenom = row.totalRevenue ?? row.nuclearGenRev;
+        if (gpFail?.expectedValue !== undefined && revDenom && revDenom > 0) {
+          if (Math.abs((gpFail.expectedValue / revDenom) * 100 - row.grossMarginPct) <= pctTolNuc) return true;
+        }
+        if (revFail?.expectedValue && revFail.expectedValue > 0 && row.grossProfit !== undefined) {
+          if (Math.abs((row.grossProfit / revFail.expectedValue) * 100 - row.grossMarginPct) <= pctTolNuc) return true;
+        }
+      }
+      // 6. Adj. EBITDA Margin % explained by EBITDA Bridge MONEY or Rev Mix MONEY
+      if (c.kind === "NUC_EBITDA_BRIDGE_PROOF" && c.unit === "PCT" && row.adjEbitdaMarginPct !== undefined) {
+        const ebFail = findFail("NUC_EBITDA_BRIDGE_PROOF", "MONEY");
+        const revFail = findFail("NUC_REV_MIX_PROOF", "MONEY");
+        const revDenom = row.totalRevenue ?? row.nuclearGenRev;
+        if (ebFail?.expectedValue !== undefined && revDenom && revDenom > 0) {
+          if (Math.abs((ebFail.expectedValue / revDenom) * 100 - row.adjEbitdaMarginPct) <= pctTolNuc) return true;
+        }
+        if (revFail?.expectedValue && revFail.expectedValue > 0 && row.adjEbitda !== undefined) {
+          if (Math.abs((row.adjEbitda / revFail.expectedValue) * 100 - row.adjEbitdaMarginPct) <= pctTolNuc) return true;
+        }
+      }
+      // 7. CapEx Intensity % explained by CapEx Split MONEY or Rev Mix MONEY
+      if (c.kind === "NUC_CAPEX_SPLIT_PROOF" && c.unit === "PCT" && row.capexIntensityPct !== undefined) {
+        const cxFail = findFail("NUC_CAPEX_SPLIT_PROOF", "MONEY");
+        const revFail = findFail("NUC_REV_MIX_PROOF", "MONEY");
+        const revDenom = row.totalRevenue ?? row.nuclearGenRev;
+        if (cxFail?.expectedValue !== undefined && revDenom && revDenom > 0) {
+          if (Math.abs((cxFail.expectedValue / revDenom) * 100 - row.capexIntensityPct) <= pctTolNuc) return true;
+        }
+        if (revFail?.expectedValue && revFail.expectedValue > 0 && row.totalCapex !== undefined) {
+          if (Math.abs((Math.abs(row.totalCapex) / revFail.expectedValue) * 100 - row.capexIntensityPct) <= pctTolNuc) return true;
+        }
+      }
+      // 8. FCF Conversion % explained by FCF Bridge MONEY or EBITDA Bridge MONEY
+      if (c.kind === "NUC_FCF_CONV_PROOF" && c.unit === "PCT" && row.fcfConversionPct !== undefined) {
+        const fcfFail = findFail("NUC_FCF_CONV_PROOF", "MONEY");
+        const ebFail = findFail("NUC_EBITDA_BRIDGE_PROOF", "MONEY");
+        if (fcfFail?.expectedValue !== undefined && row.adjEbitda && row.adjEbitda > 0) {
+          if (Math.abs((fcfFail.expectedValue / row.adjEbitda) * 100 - row.fcfConversionPct) <= pctTolNuc) return true;
+        }
+        if (ebFail?.expectedValue && ebFail.expectedValue > 0 && row.freeCashFlow !== undefined) {
+          if (Math.abs((row.freeCashFlow / ebFail.expectedValue) * 100 - row.fcfConversionPct) <= pctTolNuc) return true;
+        }
+      }
+      // 9. FCF Bridge MONEY explained by CapEx Split MONEY
+      if (c.kind === "NUC_FCF_CONV_PROOF" && c.unit === "MONEY" && row.operatingCashFlow !== undefined && row.freeCashFlow !== undefined) {
+        const cxFail = findFail("NUC_CAPEX_SPLIT_PROOF", "MONEY");
+        if (cxFail?.expectedValue !== undefined) {
+          if (Math.abs(row.freeCashFlow - (row.operatingCashFlow - cxFail.expectedValue)) <= moneyTolNuc(Math.abs(row.freeCashFlow))) return true;
+        }
+      }
+      // 10. Net Leverage RATIO explained by Net Debt MONEY or EBITDA Bridge MONEY (NO bogus NDT->ARO rule!)
+      if (c.kind === "NUC_NET_DEBT_PROOF" && c.unit === "RATIO" && row.netDebtToEbitda !== undefined) {
+        const ndFail = findFail("NUC_NET_DEBT_PROOF", "MONEY");
+        const ebFail = findFail("NUC_EBITDA_BRIDGE_PROOF", "MONEY");
+        if (ndFail?.expectedValue !== undefined && row.adjEbitda && row.adjEbitda > 0) {
+          if (Math.abs(ndFail.expectedValue / (row.adjEbitda * row.annualizationFactor) - row.netDebtToEbitda) <= ratioTolNuc) return true;
+        }
+        if (ebFail?.expectedValue && ebFail.expectedValue > 0 && row.netDebt !== undefined) {
+          if (Math.abs(row.netDebt / (ebFail.expectedValue * row.annualizationFactor) - row.netDebtToEbitda) <= ratioTolNuc) return true;
+        }
+      }
+      // 11. Interest Coverage RATIO explained by EBITDA Bridge MONEY
+      if (c.kind === "NUC_INTEREST_COVERAGE_PROOF" && c.unit === "RATIO" && row.interestExpense && Math.abs(row.interestExpense) > 0 && row.interestCoverage !== undefined) {
+        const ebFail = findFail("NUC_EBITDA_BRIDGE_PROOF", "MONEY");
+        if (ebFail?.expectedValue !== undefined) {
+          if (Math.abs(ebFail.expectedValue / Math.abs(row.interestExpense) - row.interestCoverage) <= ratioTolNuc) return true;
+        }
+      }
+      return false;
+    };
+    const distinctNucFails = nucFails.filter((c) => !isCascadingNucDerived(c)).length;
+    const nucScore = Math.max(0, Math.round(100 - distinctNucFails * 25 - nucAudit.warningCount * 8));
+    const nCcy = nucAudit.metrics.currency || "USD";
+    const nTags: string[] = [];
+    if (nucAudit.metrics.latestTotalRevenue !== undefined) nTags.push(`Rev ${formatNucMoney(nucAudit.metrics.latestTotalRevenue, nCcy)}`);
+    if (nucAudit.metrics.latestCapacityFactorPct !== undefined) nTags.push(`CapFac ${nucAudit.metrics.latestCapacityFactorPct.toFixed(1)}%`);
+    if (nucAudit.metrics.latestNdtCoveragePct !== undefined) nTags.push(`NDT/ARO ${nucAudit.metrics.latestNdtCoveragePct.toFixed(1)}%`);
+    if (nucAudit.metrics.latestAdjEbitdaMarginPct !== undefined) nTags.push(`EBITDA ${nucAudit.metrics.latestAdjEbitdaMarginPct.toFixed(1)}%`);
+    pillars.push({
+      id: "NUCLEAR_POWER_STORAGE",
+      name: "Nuclear, Uranium & Grid BESS",
+      status: nucAudit.overallStatus,
+      score: nucScore,
+      weight: 1,
+      passCount: nucAudit.passCount,
+      warningCount: nucAudit.warningCount,
+      failCount: nucAudit.failCount,
+      headline: `${nucAudit.metrics.subsectorLabel} (${nucAudit.metrics.periodCount} periods${nTags.length > 0 ? ` · ${nTags.join(" · ")}` : ""}): ${nucAudit.passCount} Pass · ${nucAudit.warningCount} Warn · ${nucAudit.failCount} Fail`,
+    });
+    for (const c of nucAudit.checks) {
+      if (c.status === "FAIL") {
+        const isDerived = isCascadingNucDerived(c);
+        pushFlag("NUCLEAR_POWER_STORAGE", "Nuclear, Uranium & Grid BESS", isDerived ? "HIGH" : "CRITICAL", "RED", c.title, c.detail, c.refs);
+      } else if (c.status === "WARNING") {
+        pushFlag("NUCLEAR_POWER_STORAGE", "Nuclear, Uranium & Grid BESS", "MEDIUM", "AMBER", c.title, c.detail, c.refs);
+      }
+    }
+  } else {
+    pillars.push({
+      id: "NUCLEAR_POWER_STORAGE",
+      name: "Nuclear, Uranium & Grid BESS",
+      status: "NOT_APPLICABLE",
+      score: null,
+      weight: 1,
+      passCount: 0,
+      warningCount: 0,
+      failCount: 0,
+      headline: "No Nuclear Generation, Uranium/SWU Fuel Cycle or Grid BESS Infrastructure schedule detected.",
+    });
+  }
+
+  // ── Pillar 94: Multi-Currency ASC 830 FX & Constant-Currency Audit (Weight 1 — 100×1% = 100% EXACT!!) ──
   const fxMat =
     safeMateriality !== undefined
       ? safeMateriality
@@ -13699,6 +13882,7 @@ export function runExecutiveDiligenceSuite(
     hospAudit,
     railAudit,
     diagAudit,
+    nucAudit,
     fx,
     saas,
     capTable,

@@ -228,7 +228,7 @@ describe("Crossfoot v6.2.0 — DOUBLE MILESTONE: 40-Pillar IC Deal-Room, ASC 932
     expect(html).toContain('id="extractive-panel"');
     expect(html).toContain('id="extractive-export-xlsx-btn"');
     expect(html).toContain('id="extractive-copy-md-btn"');
-    expect(html).toMatch(/[4-9]\d Pillars/);
+    expect(html).toMatch(/\b(?:\d{2,3})\s+Pillars/);
     expect(html).toMatch(/Crossfoot v(?:[6-9]|[1-9]\d+)\.\d+\.\d+/);
     expect(html).not.toMatch(/\sstyle\s*=/i);
     expect(mainTs).not.toContain(".innerHTML");

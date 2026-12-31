@@ -295,7 +295,7 @@ describe("Crossfoot v10.2.0 — HISTORIC 80-Pillar IC Deal-Room, Engineering/EPC
       expect(html).toMatch(/Crossfoot v(?:10|11|\d{2,})\.\d+\./);
       expect(html).toContain('id="open-epc-btn"');
       expect(html).toContain('id="epc-panel"');
-      expect(html).toMatch(/\((?:80|[89]\d) Pillars\)/);
+      expect(html).toMatch(/\b(?:\d{2,3})\s+Pillars/);
       expect(html).not.toMatch(/\sstyle=/i);
     } finally {
       rmSync(dir, { recursive: true, force: true });

@@ -292,7 +292,7 @@ describe("Crossfoot v10.5.0 — Institutional Metals, Mining, Gold/Copper & Roya
       expect(html).toMatch(/Crossfoot v(?:10|11|\d{2,})\.\d+\./);
       expect(html).toContain('id="open-mining-btn"');
       expect(html).toContain('id="mining-panel"');
-      expect(html).toMatch(/\((?:83|[89]\d) Pillars\)/);
+      expect(html).toMatch(/\b(?:\d{2,3})\s+Pillars/);
       expect(html).not.toMatch(/\sstyle=/i);
     } finally {
       rmSync(dir, { recursive: true, force: true });

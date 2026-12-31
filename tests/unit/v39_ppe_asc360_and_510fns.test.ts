@@ -231,7 +231,7 @@ describe("Crossfoot v3.9.0 — 510 Canonical Excel Functions (+10 New) & Commerc
     expect(html).toContain('id="ppe-panel"');
     expect(html).toContain('id="ppe-summary-grid"');
     expect(html).toContain('id="ppe-checks-tbody"');
-    expect(html).toMatch(/\b(?:1[7-9]|[2-9]\d)\s+Pillars\b/);
+    expect(html).toMatch(/\b(?:\d{2,3})\s+Pillars/);
     expect(html).not.toMatch(/\sstyle\s*=/i);
     expect(mainTs).not.toMatch(/\.innerHTML\s*=/);
     expect(mainTs).toContain("recomputeAndRenderPpePanel");

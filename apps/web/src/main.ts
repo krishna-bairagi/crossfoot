@@ -222,6 +222,11 @@ import {
   formatDiagSubsectorLabel,
   renderClinicalDiagnosticsLabsAuditMarkdown,
   runClinicalDiagnosticsLabsAudit,
+  formatNucMoney,
+  formatNucCurrencySymbol,
+  formatNucSubsectorLabel,
+  renderNuclearPowerStorageAuditMarkdown,
+  runNuclearPowerStorageAudit,
   formatChemUnitMoney,
   buildSaasAuditMemoMarkdown,
   buildSignOffLedgerCsv,
@@ -445,6 +450,7 @@ import {
   type HospAuditReport,
   type RailAuditReport,
   type DiagAuditReport,
+  type NucAuditReport,
   type ReviewerSignOff,
   type RoundingMode,
   type SaasCohortAuditReport,
@@ -558,6 +564,7 @@ import {
   exportHospitalityCruiseResortsAuditXlsx,
   exportRailcarIntermodalTerminalsAuditXlsx,
   exportClinicalDiagnosticsLabsAuditXlsx,
+  exportNuclearPowerStorageAuditXlsx,
   exportSaasCohortAuditXlsx,
   exportSensitivityXlsx,
   exportSurgicalAuditedXlsx,
@@ -760,6 +767,7 @@ interface StudioState {
   hospReport: HospAuditReport | null;
   railReport: RailAuditReport | null;
   diagReport: DiagAuditReport | null;
+  nucReport: NucAuditReport | null;
   dealRoomReport: DealRoomDiligenceReport | null;
   activeExcelRiskKind: string | null;
   excelRiskCursor: number;
@@ -905,6 +913,7 @@ const state: StudioState = {
   hospReport: null,
   railReport: null,
   diagReport: null,
+  nucReport: null,
   dealRoomReport: null,
   activeExcelRiskKind: null,
   excelRiskCursor: 0,
@@ -2538,6 +2547,12 @@ function recomputeReportAndRender(): void {
     recomputeAndRenderDiagPanel();
   } else {
     state.diagReport = null;
+  }
+  const nucPanel = document.getElementById("nuc-panel");
+  if (nucPanel && !nucPanel.classList.contains("hidden")) {
+    recomputeAndRenderNucPanel();
+  } else {
+    state.nucReport = null;
   }
   const drPanel = document.getElementById("dealroom-panel");
   if (drPanel && !drPanel.classList.contains("hidden")) {
@@ -5365,6 +5380,7 @@ function wireEvents(): void {
   wireHospPanelEvents();
   wireRailPanelEvents();
   wireDiagPanelEvents();
+  wireNucPanelEvents();
   wireDealRoomPanelEvents();
   wireManualSnipDrag();
 }
@@ -5472,6 +5488,7 @@ function resetSensitivityAndRiskUi(): void {
   state.hospReport = null;
   state.railReport = null;
   state.diagReport = null;
+  state.nucReport = null;
   state.dealRoomReport = null;
   lastSensWorkbookFileName = "";
   const sensPanel = document.getElementById("sensitivity-panel");
@@ -6860,6 +6877,26 @@ function resetSensitivityAndRiskUi(): void {
   if (diagGrid) clearChildren(diagGrid);
   const diagTbody = document.getElementById("diag-checks-tbody");
   if (diagTbody) clearChildren(diagTbody);
+  document.getElementById("nuc-panel")?.classList.add("hidden");
+  document.getElementById("open-nuc-btn")?.setAttribute("aria-expanded", "false");
+  const nucSummary = document.getElementById("nuc-summary");
+  if (nucSummary) nucSummary.textContent = "";
+  const nucExpBtn = document.getElementById("nuc-export-xlsx-btn") as HTMLButtonElement | null;
+  if (nucExpBtn) nucExpBtn.disabled = true;
+  const nucCopyBtn = document.getElementById("nuc-copy-md-btn") as HTMLButtonElement | null;
+  nucCopyGen++;
+  if (nucCopyTimer) {
+    clearTimeout(nucCopyTimer);
+    nucCopyTimer = null;
+  }
+  if (nucCopyBtn) {
+    nucCopyBtn.disabled = true;
+    nucCopyBtn.textContent = "Copy Nuclear Memo";
+  }
+  const nucGrid = document.getElementById("nuc-summary-grid");
+  if (nucGrid) clearChildren(nucGrid);
+  const nucTbody = document.getElementById("nuc-checks-tbody");
+  if (nucTbody) clearChildren(nucTbody);
   const autoGrid = document.getElementById("auto-summary-grid");
   if (autoGrid) clearChildren(autoGrid);
   const autoTbody = document.getElementById("auto-checks-tbody");
@@ -8705,12 +8742,14 @@ function recomputeAndRenderDealRoomPanel(): void {
               ? "sev-pill sev-pill-GREEN"
               : "sev-pill";
       const card = el("div", cardCls);
-      if (p.id === "INFO_SERVICES_RATINGS" || p.id === "EXCHANGES_MARKET_INFRA" || p.id === "MEDTECH_DEVICES_DIAG" || p.id === "EPC_CONSTRUCTION_AGGREGATES" || p.id === "INSURANCE_BROKERS_MGA" || p.id === "AIRPORTS_TOLLROADS_INFRA" || p.id === "MINING_METALS_ROYALTIES" || p.id === "SPECIALTY_DISTRIBUTION_WHOLESALE" || p.id === "LIFE_ANNUITY_REINSURANCE" || p.id === "TIMBER_FORESTRY_REITS" || p.id === "OILFIELD_SERVICES_DRILLING" || p.id === "SELF_STORAGE_COLD_REITS" || p.id === "HOME_IMPROVEMENT_HARDLINES" || p.id === "AEROSPACE_MRO_ENGINES" || p.id === "SPECIALTY_CHEMICALS_GASES" || p.id === "TIC_INSPECTION_LABS" || p.id === "BUILDING_SYSTEMS_HVAC" || p.id === "WATER_UTILITIES_TREATMENT" || p.id === "SPACE_SATELLITES_GEOSPATIAL" || p.id === "CYBERSECURITY_OBSERVABILITY" || p.id === "HOSPITALITY_CRUISE_RESORTS" || p.id === "RAILCAR_INTERMODAL_TERMINALS" || p.id === "CLINICAL_DIAGNOSTICS_LABS") {
+      if (p.id === "INFO_SERVICES_RATINGS" || p.id === "EXCHANGES_MARKET_INFRA" || p.id === "MEDTECH_DEVICES_DIAG" || p.id === "EPC_CONSTRUCTION_AGGREGATES" || p.id === "INSURANCE_BROKERS_MGA" || p.id === "AIRPORTS_TOLLROADS_INFRA" || p.id === "MINING_METALS_ROYALTIES" || p.id === "SPECIALTY_DISTRIBUTION_WHOLESALE" || p.id === "LIFE_ANNUITY_REINSURANCE" || p.id === "TIMBER_FORESTRY_REITS" || p.id === "OILFIELD_SERVICES_DRILLING" || p.id === "SELF_STORAGE_COLD_REITS" || p.id === "HOME_IMPROVEMENT_HARDLINES" || p.id === "AEROSPACE_MRO_ENGINES" || p.id === "SPECIALTY_CHEMICALS_GASES" || p.id === "TIC_INSPECTION_LABS" || p.id === "BUILDING_SYSTEMS_HVAC" || p.id === "WATER_UTILITIES_TREATMENT" || p.id === "SPACE_SATELLITES_GEOSPATIAL" || p.id === "CYBERSECURITY_OBSERVABILITY" || p.id === "HOSPITALITY_CRUISE_RESORTS" || p.id === "RAILCAR_INTERMODAL_TERMINALS" || p.id === "CLINICAL_DIAGNOSTICS_LABS" || p.id === "NUCLEAR_POWER_STORAGE") {
         card.setAttribute("role", "button");
         card.setAttribute("tabindex", "0");
         const openPillarPanel = () => {
           const panelId =
-            p.id === "CLINICAL_DIAGNOSTICS_LABS"
+            p.id === "NUCLEAR_POWER_STORAGE"
+              ? "nuc-panel"
+              : p.id === "CLINICAL_DIAGNOSTICS_LABS"
               ? "diag-panel"
               : p.id === "RAILCAR_INTERMODAL_TERMINALS"
               ? "rail-panel"
@@ -8756,7 +8795,9 @@ function recomputeAndRenderDealRoomPanel(): void {
                                             ? "exchanges-panel"
                                             : "infoservices-panel";
           const btnId =
-            p.id === "CLINICAL_DIAGNOSTICS_LABS"
+            p.id === "NUCLEAR_POWER_STORAGE"
+              ? "open-nuc-btn"
+              : p.id === "CLINICAL_DIAGNOSTICS_LABS"
               ? "open-diag-btn"
               : p.id === "RAILCAR_INTERMODAL_TERMINALS"
               ? "open-rail-btn"
@@ -8805,7 +8846,8 @@ function recomputeAndRenderDealRoomPanel(): void {
           if (panel) {
             panel.classList.remove("hidden");
             document.getElementById(btnId)?.setAttribute("aria-expanded", "true");
-            if (p.id === "CLINICAL_DIAGNOSTICS_LABS") recomputeAndRenderDiagPanel();
+            if (p.id === "NUCLEAR_POWER_STORAGE") recomputeAndRenderNucPanel();
+            else if (p.id === "CLINICAL_DIAGNOSTICS_LABS") recomputeAndRenderDiagPanel();
             else if (p.id === "RAILCAR_INTERMODAL_TERMINALS") recomputeAndRenderRailPanel();
             else if (p.id === "HOSPITALITY_CRUISE_RESORTS") recomputeAndRenderHospPanel();
             else if (p.id === "CYBERSECURITY_OBSERVABILITY") recomputeAndRenderCyberPanel();
@@ -31079,6 +31121,242 @@ function wireDiagPanelEvents(): void {
     } catch {
       if (gen === diagCopyGen) {
         showErrorBanner("Clipboard write blocked by browser — download Diagnostics .xlsx instead.");
+      }
+    }
+  });
+}
+
+let nucCopyGen = 0;
+let nucCopyTimer: ReturnType<typeof setTimeout> | null = null;
+
+function closeNucPanel(): void {
+  const panel = document.getElementById("nuc-panel");
+  const openBtn = document.getElementById("open-nuc-btn");
+  panel?.classList.add("hidden");
+  openBtn?.setAttribute("aria-expanded", "false");
+  nucCopyGen++;
+  if (nucCopyTimer) {
+    clearTimeout(nucCopyTimer);
+    nucCopyTimer = null;
+  }
+  const copyBtn = document.getElementById("nuc-copy-md-btn") as HTMLButtonElement | null;
+  if (copyBtn) copyBtn.textContent = "Copy Nuclear Memo";
+}
+
+function recomputeAndRenderNucPanel(): void {
+  const summaryEl = document.getElementById("nuc-summary");
+  const gridEl = document.getElementById("nuc-summary-grid");
+  const tbody = document.getElementById("nuc-checks-tbody");
+  const exportBtn = document.getElementById("nuc-export-xlsx-btn") as HTMLButtonElement | null;
+  const copyBtn = document.getElementById("nuc-copy-md-btn") as HTMLButtonElement | null;
+  if (!summaryEl || !gridEl || !tbody) return;
+
+  if (!state.xlsxModel && !state.pdfModel) {
+    state.nucReport = null;
+    nucCopyGen++;
+    if (nucCopyTimer) {
+      clearTimeout(nucCopyTimer);
+      nucCopyTimer = null;
+    }
+    if (exportBtn) exportBtn.disabled = true;
+    if (copyBtn) {
+      copyBtn.disabled = true;
+      copyBtn.textContent = "Copy Nuclear Memo";
+    }
+    summaryEl.textContent = "Upload a Nuclear Generation, Uranium/SWU Fuel Cycle or Grid BESS workbook or PDF to audit.";
+    clearChildren(gridEl);
+    clearChildren(tbody);
+    return;
+  }
+
+  // RT112-16: Sync #nuc-panel with active PDF scale overrides & materialityMicro so it matches Deal-Room Pillar 93!
+  const activePdf = state.pdfModel
+    ? applyTableScaleOverrides(state.pdfModel, state.tableScaleOverrides, state.roundingMode)
+    : undefined;
+  const report = runNuclearPowerStorageAudit(
+    {
+      xlsxModel: state.xlsxModel ?? undefined,
+      pdfDoc: activePdf,
+      sourceName: state.xlsxModel?.fileName ?? state.pdfModel?.fileName ?? "nuclear_power_storage.xlsx",
+    },
+    { materiality: Number(state.materialityMicro) / Number(DECIMAL_SCALE) },
+  );
+  state.nucReport = report;
+  const hasData = report.overallStatus !== "INCOMPLETE";
+  if (exportBtn) exportBtn.disabled = !hasData;
+  if (copyBtn) copyBtn.disabled = !hasData;
+
+  clearChildren(gridEl);
+  clearChildren(tbody);
+
+  if (!hasData) {
+    nucCopyGen++;
+    if (nucCopyTimer) {
+      clearTimeout(nucCopyTimer);
+      nucCopyTimer = null;
+    }
+    if (copyBtn) copyBtn.textContent = "Copy Nuclear Memo";
+    summaryEl.textContent = "No Nuclear Generation, Uranium/SWU Fuel Cycle or Grid BESS schedule detected.";
+    return;
+  }
+
+  const m = report.metrics;
+  const nCcy = m.currency || "USD";
+  summaryEl.textContent = `${report.overallStatus} · ${m.subsectorLabel} · ${m.periodCount} periods · ${report.passCount} Pass · ${report.warningCount} Watch · ${report.failCount} Fail`;
+
+  // RT112-18: Neutral "N/A" badge when a summary card has 0 checks instead of false green PASS!
+  const cardStatus = (list: NucAuditReport["checks"]): "PASS" | "WARNING" | "FAIL" | "N/A" =>
+    list.length === 0 ? "N/A" : list.some((c) => c.status === "FAIL") ? "FAIL" : list.some((c) => c.status === "WARNING") ? "WARNING" : "PASS";
+
+  const addCard = (title: string, status: "PASS" | "WARNING" | "FAIL" | "N/A", lines: string[]) => {
+    const card = el("div", "covenant-card");
+    const head = el("div", "covenant-card-head");
+    head.appendChild(el("strong", "", title));
+    head.appendChild(
+      el(
+        "span",
+        `sev-badge ${status === "FAIL" ? "sev-red" : status === "WARNING" ? "sev-amber" : status === "N/A" ? "" : "sev-green"}`,
+        status === "WARNING" ? "WATCH" : status,
+      ),
+    );
+    card.appendChild(head);
+    for (const ln of lines) card.appendChild(el("div", "mono-sm", ln));
+    gridEl.appendChild(card);
+  };
+
+  const isGenFuelBess = (c: NucAuditReport["checks"][number]) =>
+    /FLEET_GEN|FUEL_SWU|BESS_BACKLOG|BACKLOG_CARRY|CONTRACTED_MIX|WATCH_CAPACITY|WATCH_BACKLOG/.test(c.kind) ||
+    ((c.kind === "NUC_EVAL_ERROR" || c.kind === "NUC_DOMAIN_PROOF") &&
+      /\b(?:capacity|generation|mwh|uranium|swu|bess|backlog|ppa)\b/i.test(c.title));
+  const isMarginEbitda = (c: NucAuditReport["checks"][number]) =>
+    !isGenFuelBess(c) &&
+    (/REV_MIX|UNIT_COST|GROSS_MARGIN|EBITDA_BRIDGE|WATCH_EBITDA/.test(c.kind) ||
+      ((c.kind === "NUC_EVAL_ERROR" || c.kind === "NUC_DOMAIN_PROOF") &&
+        /\b(?:revenue|cost|margin|ebitda|currency)\b/i.test(c.title)));
+  const isAroCashLev = (c: NucAuditReport["checks"][number]) => !isGenFuelBess(c) && !isMarginEbitda(c);
+
+  const c1 = report.checks.filter(isGenFuelBess);
+  const c2 = report.checks.filter(isMarginEbitda);
+  const c3 = report.checks.filter(isAroCashLev);
+
+  if (c1.length > 0 || m.latestCapacityFactorPct !== undefined || m.latestEndBacklog !== undefined) {
+    addCard("Fleet Generation, Fuel & BESS", cardStatus(c1), [
+      `Capacity Factor / Net Gen: ${m.latestCapacityFactorPct !== undefined ? `${m.latestCapacityFactorPct.toFixed(2)}%` : "—"} · ${m.latestNetGenerationMwh !== undefined ? `${Math.round(m.latestNetGenerationMwh).toLocaleString("en-US")} MWh` : "—"}`,
+      `Realized Power / Backlog: ${m.latestRealizedPowerPrice !== undefined ? `${formatNucCurrencySymbol(nCcy)}${m.latestRealizedPowerPrice.toFixed(2)}/MWh` : "—"} · ${m.latestEndBacklog !== undefined ? formatNucMoney(m.latestEndBacklog, nCcy) : "—"}`,
+    ]);
+  }
+  if (c2.length > 0 || m.latestTotalRevenue !== undefined) {
+    addCard("Revenue, Unit Cost & EBITDA", cardStatus(c2), [
+      `Revenue (${m.primaryLatestPeriod ?? "Latest"}): ${m.latestTotalRevenue !== undefined ? formatNucMoney(m.latestTotalRevenue, nCcy) : "—"}`,
+      `Gross / EBITDA Margin: ${m.latestGrossMarginPct !== undefined ? `${m.latestGrossMarginPct.toFixed(1)}%` : "—"} · ${m.latestAdjEbitdaMarginPct !== undefined ? `${m.latestAdjEbitdaMarginPct.toFixed(1)}%` : "—"}`,
+    ]);
+  }
+  if (c3.length > 0 || m.latestNdtCoveragePct !== undefined || m.latestNetDebtToEbitda !== undefined) {
+    addCard("NDT/ARO, FCF & Leverage", cardStatus(c3), [
+      `NDT/ARO Coverage / FCF Conv: ${m.latestNdtCoveragePct !== undefined ? `${m.latestNdtCoveragePct.toFixed(1)}%` : "—"} · ${m.latestFcfConversionPct !== undefined ? `${m.latestFcfConversionPct.toFixed(1)}%` : "—"}`,
+      `Net Leverage / Interest Cov: ${m.latestNetDebtToEbitda !== undefined ? `${m.latestNetDebtToEbitda.toFixed(2)}×` : "—"} · ${m.latestInterestCoverage !== undefined ? `${m.latestInterestCoverage.toFixed(2)}×` : "—"}`,
+    ]);
+  }
+
+  const fmtVal = (v: number | undefined, unit: NucAuditReport["checks"][number]["unit"], ccy: string) => {
+    if (v === undefined || !Number.isFinite(v)) return "—";
+    if (unit === "PCT") return `${v.toFixed(2)}%`;
+    if (unit === "RATIO") return `${v.toFixed(2)}×`;
+    if (unit === "RATE") return `${formatNucCurrencySymbol(ccy)}${v.toFixed(2)}`;
+    if (unit === "COUNT") return Math.round(v).toLocaleString("en-US");
+    return formatNucMoney(v, ccy);
+  };
+
+  for (const c of report.checks) {
+    const tr = el("tr");
+    tr.appendChild(el("td", "mono-sm", c.id));
+    const tdDesc = el("td");
+    tdDesc.appendChild(el("div", "fw-600", c.title));
+    tdDesc.appendChild(el("div", "mono-sm muted", c.detail));
+    tr.appendChild(tdDesc);
+    tr.appendChild(el("td", "mono-sm", fmtVal(c.expectedValue, c.unit, c.currency || nCcy)));
+    tr.appendChild(el("td", "mono-sm", fmtVal(c.actualValue, c.unit, c.currency || nCcy)));
+    const tdRefs = el("td");
+    if (c.refs.length === 0) {
+      tdRefs.textContent = "—";
+    } else if (state.xlsxModel) {
+      for (const r of c.refs) {
+        const btn = el("button", "cell-jump-btn mono-sm", `${r.sheet}!${r.address}`);
+        btn.type = "button";
+        btn.addEventListener("click", () => jumpToWorkbookCell(r.sheet, r.address));
+        tdRefs.appendChild(btn);
+      }
+    } else {
+      tdRefs.textContent = c.refs.map((r) => `${r.sheet}!${r.address}`).join(", ");
+    }
+    tr.appendChild(tdRefs);
+    const tdSt = el("td");
+    tdSt.appendChild(
+      el(
+        "span",
+        `sev-badge ${c.status === "FAIL" ? "sev-red" : c.status === "WARNING" ? "sev-amber" : "sev-green"}`,
+        c.status === "WARNING" ? "WATCH" : c.status,
+      ),
+    );
+    tr.appendChild(tdSt);
+    tbody.appendChild(tr);
+  }
+}
+
+function wireNucPanelEvents(): void {
+  const openBtn = document.getElementById("open-nuc-btn");
+  const closeBtn = document.getElementById("close-nuc-btn");
+  const panel = document.getElementById("nuc-panel");
+  const exportXlsxBtn = document.getElementById("nuc-export-xlsx-btn");
+  const copyMdBtn = document.getElementById("nuc-copy-md-btn");
+  openBtn?.addEventListener("click", () => {
+    if (!panel) return;
+    const isOpen = !panel.classList.contains("hidden");
+    if (isOpen) {
+      closeNucPanel();
+      return;
+    }
+    panel.classList.remove("hidden");
+    openBtn.setAttribute("aria-expanded", "true");
+    recomputeAndRenderNucPanel();
+    panel.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  });
+  closeBtn?.addEventListener("click", closeNucPanel);
+  exportXlsxBtn?.addEventListener("click", () => {
+    if (!state.nucReport) recomputeAndRenderNucPanel();
+    if (!state.nucReport || state.nucReport.overallStatus === "INCOMPLETE") return;
+    try {
+      const bytes = exportNuclearPowerStorageAuditXlsx(state.nucReport, state.engagement);
+      const base = state.nucReport.sourceName.replace(/[^A-Za-z0-9._-]+/g, "_").slice(0, 48);
+      triggerDownload(
+        bytes,
+        `Crossfoot_Nuclear_BESS_${base}.xlsx`,
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      );
+    } catch (err) {
+      showErrorBanner(`Nuclear & BESS .xlsx export failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  });
+  copyMdBtn?.addEventListener("click", async () => {
+    if (!state.nucReport) recomputeAndRenderNucPanel();
+    if (!state.nucReport || state.nucReport.overallStatus === "INCOMPLETE") return;
+    const gen = ++nucCopyGen;
+    const md = renderNuclearPowerStorageAuditMarkdown(state.nucReport, state.engagement)
+      .replace(/\r\n?/g, "\n")
+      .replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, "?");
+    try {
+      await navigator.clipboard.writeText(md);
+      if (gen !== nucCopyGen || panel?.classList.contains("hidden")) return;
+      copyMdBtn.textContent = "Copied Memo ✓";
+      if (nucCopyTimer) clearTimeout(nucCopyTimer);
+      nucCopyTimer = setTimeout(() => {
+        if (gen !== nucCopyGen) return;
+        copyMdBtn.textContent = "Copy Nuclear Memo";
+        nucCopyTimer = null;
+      }, 2000);
+    } catch {
+      if (gen === nucCopyGen) {
+        showErrorBanner("Clipboard write blocked by browser — download Nuclear .xlsx instead.");
       }
     }
   });

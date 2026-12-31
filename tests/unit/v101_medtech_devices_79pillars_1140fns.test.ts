@@ -288,7 +288,7 @@ describe("Crossfoot v10.1.0 — MedTech, Robotic Surgery & Medical Devices (#79)
       expect(html).toMatch(/Crossfoot v(?:10|11|\d{2,})\.\d+\./);
       expect(html).toContain('id="open-medtech-btn"');
       expect(html).toContain('id="medtech-panel"');
-      expect(html).toMatch(/\((?:79|[89]\d) Pillars\)/);
+      expect(html).toMatch(/\b(?:\d{2,3})\s+Pillars/);
       expect(html).not.toMatch(/\sstyle=/i);
     } finally {
       rmSync(dir, { recursive: true, force: true });

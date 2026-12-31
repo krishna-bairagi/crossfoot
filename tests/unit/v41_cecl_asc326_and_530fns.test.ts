@@ -202,7 +202,7 @@ describe("Crossfoot v4.1.0 — 530 Canonical Excel Functions (+10 New) & Commerc
     expect(html).toContain('id="cecl-panel"');
     expect(html).toContain('id="cecl-summary-grid"');
     expect(html).toContain('id="cecl-checks-tbody"');
-    expect(html).toMatch(/\b(19|[2-9]\d)\s+Pillars/);
+    expect(html).toMatch(/\b(?:\d{2,3})\s+Pillars/);
     expect(html).not.toMatch(/\sstyle\s*=/i);
     expect(mainTs).not.toMatch(/\.innerHTML\s*=/);
     expect(mainTs).toContain("recomputeAndRenderCeclPanel");

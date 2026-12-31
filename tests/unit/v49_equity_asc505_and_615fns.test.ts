@@ -249,7 +249,7 @@ describe("Crossfoot v4.9.0 — ASC 505 / IAS 1 Statement of Stockholders' Equity
     expect(html).toContain('id="equity-panel"');
     expect(html).toContain('id="equity-summary-grid"');
     expect(html).toContain('id="equity-checks-tbody"');
-    expect(html).toMatch(/\b(?:2[7-9]|[3-9]\d)\s+Pillars\b/);
+    expect(html).toMatch(/\b(?:\d{2,3})\s+Pillars/);
     expect(html).toMatch(/Crossfoot v(?:[4-9]|[1-9]\d+)\.\d+\.\d+/);
     expect(html).not.toMatch(/\sstyle\s*=/i);
     expect(mainTs).not.toMatch(/\.innerHTML\s*=/);

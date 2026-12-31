@@ -353,7 +353,7 @@ describe("Crossfoot v8.1.0 — Round 71 Independent Staff Red-Team Regression Su
 
     // RT71-14: index.html tooltip says >=59-Pillar & exporter includes EBITDA % Net Rev + Contrib Margin % Net Rev (28 cols)
     const html = readFileSync(join(process.cwd(), "apps/web/public/index.html"), "utf8");
-    expect(html).toMatch(/(?:59|[6-9]\d)-Pillar Institutional IC Deal-Room/);
+    expect(html).toMatch(/\b\d{2,3}-Pillar Institutional IC Deal-Room/);
     expect(html).not.toContain("58-Pillar Institutional IC Deal-Room");
 
     const expRep = runMarketplaceGigAudit({

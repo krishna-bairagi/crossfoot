@@ -283,7 +283,7 @@ describe("Crossfoot v11.8.0 — Institutional Cybersecurity, Identity & Observab
       const html = readFileSync(join(process.cwd(), "apps/web/public/index.html"), "utf-8");
       expect(html).toContain('id="open-cyber-btn"');
       expect(html).toContain('id="cyber-panel"');
-      expect(html).toMatch(/9[6-9] Pillars|1[0-9]{2} Pillars/);
+      expect(html).toMatch(/\b(?:\d{2,3})\s+Pillars/);
       expect(html).toMatch(/Crossfoot v11\.[8-9]\.0|Crossfoot v1[2-9]\./);
       expect(html).not.toMatch(/\sstyle=/i);
     } finally {

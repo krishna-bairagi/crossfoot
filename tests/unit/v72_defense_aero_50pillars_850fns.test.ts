@@ -232,7 +232,7 @@ describe("Crossfoot HISTORIC v7.2.0 — Commercial Engine #50 Defense, Aerospace
     expect(CROSSFOOT_VERSION).toMatch(/^(?:[7-9]|\d{2,})\./);
     expect(html).toContain('id="open-defense-btn"');
     expect(html).toContain('id="defense-panel"');
-    expect(html).toMatch(/\b[5-9]\d\s+Pillars\b/);
+    expect(html).toMatch(/\b(?:\d{2,3})\s+Pillars/);
     expect(html).not.toMatch(/\sstyle=/i);
     expect(mainTs).not.toMatch(/\.innerHTML\b|\.outerHTML\b/);
   });

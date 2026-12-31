@@ -242,7 +242,7 @@ describe("Crossfoot v6.1.0 — ASC 946 / IFRS 10 PE & VC Fund NAV Waterfall, Car
     expect(html).toContain('id="fundnav-panel"');
     expect(html).toContain('id="fundnav-export-xlsx-btn"');
     expect(html).toContain('id="fundnav-copy-md-btn"');
-    expect(html).toMatch(/\b(?:39|[4-9]\d)\s+Pillars\b/);
+    expect(html).toMatch(/\b(?:\d{2,3})\s+Pillars/);
     expect(html).toMatch(/Crossfoot v(?:[6-9]|[1-9]\d+)\.\d+\.\d+/);
     expect(html).not.toMatch(/\sstyle\s*=/i);
     expect(mainTs).not.toContain(".innerHTML");

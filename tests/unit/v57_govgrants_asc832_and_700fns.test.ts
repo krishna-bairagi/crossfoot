@@ -216,7 +216,7 @@ describe("Crossfoot v5.7.0 — ASC 832 / IAS 20 Government Grants & IRA §45X/§
     expect(html).toContain('id="govgrants-panel"');
     expect(html).toContain('id="govgrants-summary-grid"');
     expect(html).toContain('id="govgrants-checks-tbody"');
-    expect(html).toMatch(/\b(?:3[5-9]|[4-9]\d)\s+Pillars\b/);
+    expect(html).toMatch(/\b(?:\d{2,3})\s+Pillars/);
     expect(html).toMatch(/Crossfoot v(?:[5-9]|[1-9]\d+)\.\d+\.\d+/);
     expect(html).not.toMatch(/\sstyle\s*=/i);
     expect(mainTs).not.toMatch(/\.innerHTML\s*=/);

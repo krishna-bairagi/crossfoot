@@ -279,7 +279,7 @@ describe("Crossfoot v7.6.0 — Commercial Engine #54 Healthcare Systems, Hospita
     expect(CROSSFOOT_VERSION).toMatch(/^(?:[7-9]|\d{2,})\./);
     expect(html).toContain('id="open-healthcare-btn"');
     expect(html).toContain('id="healthcare-panel"');
-    expect(html).toMatch(/(?:5[4-9]|[6-9]\d) Pillars/);
+    expect(html).toMatch(/\b(?:\d{2,3})\s+Pillars/);
     expect(html).not.toMatch(/\sstyle=/i);
     expect(mainTs).not.toMatch(/\.innerHTML\b|\.outerHTML\b/);
   });

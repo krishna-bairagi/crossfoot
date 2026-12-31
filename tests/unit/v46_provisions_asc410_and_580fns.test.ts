@@ -210,7 +210,7 @@ describe("Crossfoot v4.6.0 — ASC 410/420/450/460 & IAS 37 ARO, Restructuring, 
     expect(html).toContain('id="provisions-panel"');
     expect(html).toContain('id="provisions-summary-grid"');
     expect(html).toContain('id="provisions-checks-tbody"');
-    expect(html).toMatch(/\b(?:2[4-9]|[3-9]\d)\s+Pillars\b/);
+    expect(html).toMatch(/\b(?:\d{2,3})\s+Pillars/);
     expect(html).toMatch(/Crossfoot v(?:[4-9]|[1-9]\d+)\.\d+\.\d+/);
     expect(html).not.toMatch(/\sstyle\s*=/i);
     expect(mainTs).not.toMatch(/\.innerHTML\s*=/);

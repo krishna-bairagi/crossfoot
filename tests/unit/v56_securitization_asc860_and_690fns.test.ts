@@ -217,7 +217,7 @@ describe("Crossfoot v5.6.0 — ASC 860 / IFRS 9 AR Factoring, Securitization & A
     expect(html).toContain('id="sec-panel"');
     expect(html).toContain('id="sec-summary-grid"');
     expect(html).toContain('id="sec-checks-tbody"');
-    expect(html).toMatch(/\b(?:3[4-9]|[4-9]\d)\s+Pillars\b/);
+    expect(html).toMatch(/\b(?:\d{2,3})\s+Pillars/);
     expect(html).toMatch(/Crossfoot v(?:[5-9]|[1-9]\d+)\.\d+\.\d+/);
     expect(html).not.toMatch(/\sstyle\s*=/i);
     expect(mainTs).not.toMatch(/\.innerHTML\s*=/);

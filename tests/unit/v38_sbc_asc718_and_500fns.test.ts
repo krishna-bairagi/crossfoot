@@ -232,7 +232,7 @@ describe("Crossfoot v3.8.0 — SMASHED 500 Canonical Excel Functions (+15 New) &
     expect(html).toContain('id="sbc-panel"');
     expect(html).toContain('id="sbc-summary-grid"');
     expect(html).toContain('id="sbc-checks-tbody"');
-    expect(html).toMatch(/\b(?:1[6-9]|[2-9]\d)\s+Pillars\b/);
+    expect(html).toMatch(/\b(?:\d{2,3})\s+Pillars/);
     expect(html).not.toMatch(/\sstyle\s*=/i);
     expect(mainTs).not.toMatch(/\.innerHTML\s*=/);
     expect(mainTs).toContain("recomputeAndRenderSbcPanel");

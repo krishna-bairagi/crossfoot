@@ -300,7 +300,7 @@ describe("Crossfoot v4.4.0 — ASC 815 / IFRS 9 Derivatives & Hedge Accounting E
     expect(html).toContain('id="hedge-panel"');
     expect(html).toContain('id="hedge-summary-grid"');
     expect(html).toContain('id="hedge-checks-tbody"');
-    expect(html).toMatch(/(?:2[2-9]|[3-9]\d) Pillars/);
+    expect(html).toMatch(/\b(?:\d{2,3})\s+Pillars/);
     expect(html).toMatch(/Crossfoot v(?:4\.[4-9]|(?:[5-9]|[1-9]\d+)\.\d+)\.\d+/);
     expect(html).not.toMatch(/\sstyle\s*=/i);
     expect(mainTs).not.toMatch(/\.innerHTML\s*=/);

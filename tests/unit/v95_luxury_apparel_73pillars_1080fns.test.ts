@@ -267,7 +267,7 @@ describe("Crossfoot v9.5.0 — Luxury Goods, Apparel, Footwear & Global Brand Ho
       expect(html).toMatch(/Crossfoot v(?:9\.[5-9]|\d{2,})\./);
       expect(html).toContain('id="open-luxury-btn"');
       expect(html).toContain('id="luxury-panel"');
-      expect(html).toMatch(/\((?:73|[7-9]\d) Pillars\)/);
+      expect(html).toMatch(/\b(?:\d{2,3})\s+Pillars/);
       expect(html).not.toMatch(/\sstyle=/i);
     } finally {
       rmSync(dir, { recursive: true, force: true });

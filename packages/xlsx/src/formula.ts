@@ -648,13 +648,14 @@ export function extractSumRanges(
 
 const MAX_RANGE_CELLS = 20_000;
 
-/** Strict Excel numeric coercion for arithmetic ops (`""+5` -> NaN -> `#VALUE!`, null/empty cell -> `0` — RT-16!). */
+/** Strict Excel numeric coercion for arithmetic ops (`""+5` & `" "+5` -> NaN -> `#VALUE!`, null/empty cell -> `0` — RT-16 & RT112-14!). */
 function toArithNum(v: EvalScalar | undefined): number {
   if (typeof v === "number") return v;
   if (typeof v === "boolean") return v ? 1 : 0;
   if (v === null || v === undefined) return 0; // Empty cell coerces to 0
-  if (v === "") return Number.NaN; // Explicit empty string `""` in arithmetic -> `#VALUE!` in Excel!
-  const n = Number(v.trim());
+  const trimmed = v.trim();
+  if (trimmed === "") return Number.NaN; // Explicit empty or whitespace-only string -> `#VALUE!` in Excel & Calc!
+  const n = Number(trimmed);
   return Number.isFinite(n) ? n : Number.NaN;
 }
 
@@ -1168,6 +1169,7 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     "ISLEAPYEAR_ADD", "ROT13_ADD", "DBCS_ADD", "ASC_ADD", "JIS_ADD",
     "EVEN_ADD", "ODD_ADD", "SIGN_ADD", "INT_ADD", "LOG10_ADD", "LN_ADD", "EXP_ADD",
     "TRUNC", "TRUNC_ADD", "LEGACY.TRUNC",
+    "SQRT_ADD", "ABS_ADD", "DEGREES_ADD", "RADIANS_ADD", "SIN_ADD", "COS_ADD", "TAN_ADD", "ASIN_ADD", "ACOS_ADD",
   ]);
   // RT36-04 + RT37-15 + RT42-14 + v5.4.0: Full multi-arg elementwise broadcast inside ARRAYFORMULA!
   const ELEMENTWISE_MULTIARG_FNS = new Set([
@@ -1571,12 +1573,15 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       return { status: "OK", value: r.nums.length ? Math.max(...r.nums) : 0 };
     }
     case "ABS":
+    case "ABS_ADD":
     case "LEGACY.ABS": {
-      if (fn === "LEGACY.ABS" ? args.length !== 1 : args.length < 1) return { status: "ERROR", errorCode: "#VALUE!" };
-      if (fn === "LEGACY.ABS" && args[0]!.kind === "empty_arg") return { status: "ERROR", errorCode: "#VALUE!" };
+      const isStrictAbs = fn === "LEGACY.ABS" || fn === "ABS_ADD";
+      if (isStrictAbs ? args.length !== 1 : args.length < 1) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (isStrictAbs && args[0]!.kind === "empty_arg") return { status: "ERROR", errorCode: "#VALUE!" };
+      if (fn === "ABS_ADD" && (args[0]!.kind === "range" || (args[0]!.kind === "name" && resolveAstToRefNode(args[0]!, ctx)?.kind === "range"))) return { status: "ERROR", errorCode: "#VALUE!" };
       const v = evaluateAst(args[0]!, ctx);
       if (v.status !== "OK") return v;
-      if (fn === "LEGACY.ABS" && typeof v.value === "boolean") return { status: "ERROR", errorCode: "#VALUE!" };
+      if (v.lambda || (isStrictAbs && (typeof v.value === "boolean" || v.matrix))) return { status: "ERROR", errorCode: "#VALUE!" };
       const n = toArithNum(v.value);
       if (Number.isNaN(n)) return { status: "ERROR", errorCode: "#VALUE!" };
       if (!Number.isFinite(n)) return { status: "ERROR", errorCode: "#NUM!" };
@@ -2163,12 +2168,15 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       return { status: "OK", value: res };
     }
     case "SQRT":
+    case "SQRT_ADD":
     case "LEGACY.SQRT": {
-      if (fn === "LEGACY.SQRT" ? args.length !== 1 : args.length < 1) return { status: "ERROR", errorCode: "#VALUE!" };
-      if (fn === "LEGACY.SQRT" && args[0]!.kind === "empty_arg") return { status: "ERROR", errorCode: "#VALUE!" };
+      const isStrictSqrt = fn === "LEGACY.SQRT" || fn === "SQRT_ADD";
+      if (isStrictSqrt ? args.length !== 1 : args.length < 1) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (isStrictSqrt && args[0]!.kind === "empty_arg") return { status: "ERROR", errorCode: "#VALUE!" };
+      if (fn === "SQRT_ADD" && (args[0]!.kind === "range" || (args[0]!.kind === "name" && resolveAstToRefNode(args[0]!, ctx)?.kind === "range"))) return { status: "ERROR", errorCode: "#VALUE!" };
       const a = evaluateAst(args[0]!, ctx);
       if (a.status !== "OK") return a;
-      if (fn === "LEGACY.SQRT" && typeof a.value === "boolean") return { status: "ERROR", errorCode: "#VALUE!" };
+      if (a.lambda || (isStrictSqrt && (typeof a.value === "boolean" || a.matrix))) return { status: "ERROR", errorCode: "#VALUE!" };
       const n = toArithNum(a.value);
       if (Number.isNaN(n)) return { status: "ERROR", errorCode: "#VALUE!" };
       if (!Number.isFinite(n) || n < 0) return { status: "ERROR", errorCode: "#NUM!" };
@@ -7902,23 +7910,31 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       return { status: "OK", value: normalCdf(-z) };
     }
     case "PI":
+    case "PI_ADD":
     case "LEGACY.PI": {
       if (args.length !== 0) return { status: "ERROR", errorCode: "#VALUE!" };
       return { status: "OK", value: Math.PI };
     }
     case "DEGREES":
+    case "DEGREES_ADD":
     case "LEGACY.DEGREES":
     case "RADIANS":
+    case "RADIANS_ADD":
     case "LEGACY.RADIANS":
     case "SIN":
+    case "SIN_ADD":
     case "LEGACY.SIN":
     case "COS":
+    case "COS_ADD":
     case "LEGACY.COS":
     case "TAN":
+    case "TAN_ADD":
     case "LEGACY.TAN":
     case "ASIN":
+    case "ASIN_ADD":
     case "LEGACY.ASIN":
     case "ACOS":
+    case "ACOS_ADD":
     case "LEGACY.ACOS":
     case "ATAN":
     case "LEGACY.ATAN":
@@ -7927,14 +7943,16 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     case "LEGACY.SQRTPI": {
       if (args.length !== 1) return { status: "ERROR", errorCode: "#VALUE!" };
       const isLegacyTrig = fn.startsWith("LEGACY.");
-      if (isLegacyTrig && args[0]!.kind === "empty_arg") return { status: "ERROR", errorCode: "#VALUE!" };
+      const isAddTrig = fn.endsWith("_ADD") && fn !== "SQRTPI_ADD";
+      if ((isLegacyTrig || isAddTrig) && args[0]!.kind === "empty_arg") return { status: "ERROR", errorCode: "#VALUE!" };
+      if (isAddTrig && (args[0]!.kind === "range" || (args[0]!.kind === "name" && resolveAstToRefNode(args[0]!, ctx)?.kind === "range"))) return { status: "ERROR", errorCode: "#VALUE!" };
       const r = evaluateAst(args[0]!, ctx);
       if (r.status !== "OK") return r;
-      if (isLegacyTrig && typeof r.value === "boolean") return { status: "ERROR", errorCode: "#VALUE!" };
+      if (r.lambda || ((isLegacyTrig || isAddTrig) && (typeof r.value === "boolean" || r.matrix))) return { status: "ERROR", errorCode: "#VALUE!" };
       const x = toArithNum(r.value);
       if (Number.isNaN(x)) return { status: "ERROR", errorCode: "#VALUE!" };
       if (!Number.isFinite(x)) return { status: "ERROR", errorCode: "#NUM!" };
-      const baseFn = isLegacyTrig ? fn.slice(7) : fn;
+      const baseFn = isLegacyTrig ? fn.slice(7) : isAddTrig ? fn.slice(0, -4) : fn;
       if ((baseFn === "ASIN" || baseFn === "ACOS") && (x < -1 || x > 1)) return { status: "ERROR", errorCode: "#NUM!" };
       if ((baseFn === "SQRTPI" || fn === "SQRTPI_ADD") && x < 0) return { status: "ERROR", errorCode: "#NUM!" };
       let out: number;

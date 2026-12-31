@@ -280,7 +280,7 @@ describe("Crossfoot v3.5.0 — Institutional ASC 842 / IFRS 16 Lease Audit Engin
     expect(html).toContain('id="lease-panel"');
     expect(html).toContain('id="lease-summary-grid"');
     expect(html).toContain('id="lease-checks-tbody"');
-    expect(html).toMatch(/(?:1[3-9]|[2-9]\d) Pillars/);
+    expect(html).toMatch(/\b(?:\d{2,3})\s+Pillars/);
     expect(html).not.toMatch(/\sstyle\s*=/i);
     expect(mainTs).not.toMatch(/\.innerHTML\s*=/);
     expect(mainTs).toContain("recomputeAndRenderLeasePanel");

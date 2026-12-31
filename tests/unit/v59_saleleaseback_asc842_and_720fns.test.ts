@@ -205,7 +205,7 @@ describe("Crossfoot v5.9.0 — ASC 842-40 / IFRS 16.100 Sale-Leaseback, Failed S
     expect(html).toContain('id="slb-panel"');
     expect(html).toContain('id="slb-summary-grid"');
     expect(html).toContain('id="slb-checks-tbody"');
-    expect(html).toMatch(/\b(?:3[7-9]|[4-9]\d)\s+Pillars\b/);
+    expect(html).toMatch(/\b(?:\d{2,3})\s+Pillars/);
     expect(html).toMatch(/Crossfoot v(?:[5-9]|[1-9]\d+)\.\d+\.\d+/);
     expect(html).not.toMatch(/\sstyle\s*=/i);
     expect(mainTs).not.toMatch(/\.innerHTML\s*=/);

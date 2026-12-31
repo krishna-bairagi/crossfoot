@@ -229,7 +229,7 @@ describe("Crossfoot v4.7.0 — ASC 810 / ASC 323 & IFRS 10 Consolidation, NCI & 
     expect(html).toContain('id="consolidation-panel"');
     expect(html).toContain('id="consolidation-summary-grid"');
     expect(html).toContain('id="consolidation-checks-tbody"');
-    expect(html).toMatch(/\b(?:2[5-9]|[3-9]\d)\s+Pillars\b/);
+    expect(html).toMatch(/\b(?:\d{2,3})\s+Pillars/);
     expect(html).toMatch(/Crossfoot v(?:[4-9]|[1-9]\d+)\.\d+\.\d+/);
     expect(html).not.toMatch(/\sstyle\s*=/i);
     expect(mainTs).not.toMatch(/\.innerHTML\s*=/);

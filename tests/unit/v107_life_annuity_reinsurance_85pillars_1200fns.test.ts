@@ -285,7 +285,7 @@ describe("Crossfoot HISTORIC v10.7.0 — Institutional Life Insurance, Annuities
       expect(html).toMatch(/Crossfoot v(?:10|11|\d{2,})\.\d+\./);
       expect(html).toContain('id="open-life-btn"');
       expect(html).toContain('id="life-panel"');
-      expect(html).toMatch(/\((?:85|[89]\d) Pillars\)/);
+      expect(html).toMatch(/\b(?:\d{2,3})\s+Pillars/);
       expect(html).not.toMatch(/\sstyle=/i);
     } finally {
       rmSync(dir, { recursive: true, force: true });

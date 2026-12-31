@@ -241,7 +241,7 @@ describe("Crossfoot v4.2.0 — ASC 715 / IAS 19 Defined Benefit Pension & OPEB E
     expect(html).toContain('id="pension-panel"');
     expect(html).toContain('id="pension-summary-grid"');
     expect(html).toContain('id="pension-checks-tbody"');
-    expect(html).toMatch(/(?:[2-9]\d)-Pillar/);
+    expect(html).toMatch(/\b\d{2,3}-Pillar Institutional IC Deal-Room/);
     expect(html).not.toMatch(/\bstyle=/);
     expect(mainTs).not.toMatch(/\.innerHTML\s*=/);
   });

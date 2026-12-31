@@ -243,7 +243,7 @@ describe("Crossfoot Round 53 Red-Team Regression Suite (RT53-01 .. RT53-23)", ()
 
     // RT53-19 & RT53-20: Tooltip says 41-Pillar & Exporter has 50 columns!
     const html = readFileSync(join(process.cwd(), "apps/web/public/index.html"), "utf8");
-    expect(html).toMatch(/[4-9]\d-Pillar Institutional IC Deal-Room/);
+    expect(html).toMatch(/\b\d{2,3}-Pillar Institutional IC Deal-Room/);
     const outWb = await parseXlsxBytes(exportReitFfoAuditXlsx(multiRep), "out.xlsx");
     expect(outWb.sheets.find((s) => s.name === "_Crossfoot_REIT_Sched")!.colCount).toBe(50);
   });

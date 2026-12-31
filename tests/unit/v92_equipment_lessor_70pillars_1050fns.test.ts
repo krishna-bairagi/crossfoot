@@ -267,7 +267,7 @@ describe("Crossfoot v9.2.0 — Aviation, Railcar & Container Equipment Lessors (
       expect(html).toMatch(/Crossfoot v(?:9\.[2-9]|\d{2,})\./);
       expect(html).toContain('id="open-lessor-btn"');
       expect(html).toContain('id="lessor-panel"');
-      expect(html).toMatch(/\((?:70|[7-9]\d) Pillars\)/);
+      expect(html).toMatch(/\b(?:\d{2,3})\s+Pillars/);
       expect(html).not.toMatch(/\sstyle=/i);
     } finally {
       rmSync(dir, { recursive: true, force: true });

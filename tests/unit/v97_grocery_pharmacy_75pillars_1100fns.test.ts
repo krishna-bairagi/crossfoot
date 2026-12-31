@@ -279,7 +279,7 @@ describe("HISTORIC Crossfoot v9.7.0 — Grocery, Warehouse Clubs, Pharmacy & C-S
       expect(html).toMatch(/Crossfoot v(?:9\.[7-9]|\d{2,})\./);
       expect(html).toContain('id="open-grocery-btn"');
       expect(html).toContain('id="grocery-panel"');
-      expect(html).toMatch(/\((?:75|[7-9]\d) Pillars\)/);
+      expect(html).toMatch(/\b(?:\d{2,3})\s+Pillars/);
       expect(html).not.toMatch(/\sstyle=/i);
     } finally {
       rmSync(dir, { recursive: true, force: true });

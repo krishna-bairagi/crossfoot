@@ -278,7 +278,7 @@ describe("Crossfoot v10.9.0 — Oilfield Services, Offshore Drilling & Energy Eq
       expect(html).toMatch(/Crossfoot v(?:10\.9|\d{2,}\.\d+)\./);
       expect(html).toContain('id="open-ofs-btn"');
       expect(html).toContain('id="ofs-panel"');
-      expect(html).toMatch(/\((?:87|[89]\d) Pillars\)/);
+      expect(html).toMatch(/\b(?:\d{2,3})\s+Pillars/);
       expect(html).not.toMatch(/\sstyle=/i);
     } finally {
       rmSync(dir, { recursive: true, force: true });

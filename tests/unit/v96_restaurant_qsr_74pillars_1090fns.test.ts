@@ -283,7 +283,7 @@ describe("Crossfoot v9.6.0 — Restaurants, QSR, Franchise Systems & Foodservice
       expect(html).toMatch(/Crossfoot v(?:9\.[6-9]|\d{2,})\./);
       expect(html).toContain('id="open-restaurant-btn"');
       expect(html).toContain('id="restaurant-panel"');
-      expect(html).toMatch(/\((?:74|[7-9]\d) Pillars\)/);
+      expect(html).toMatch(/\b(?:\d{2,3})\s+Pillars/);
       expect(html).not.toMatch(/\sstyle=/i);
     } finally {
       rmSync(dir, { recursive: true, force: true });

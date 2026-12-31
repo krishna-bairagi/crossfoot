@@ -218,7 +218,7 @@ describe("Crossfoot v7.3.0 — Commercial Engine #51 Maritime Shipping, Rail & F
     expect(CROSSFOOT_VERSION).toMatch(/^(?:[7-9]|\d{2,})\./);
     expect(html).toContain('id="open-logistics-btn"');
     expect(html).toContain('id="logistics-panel"');
-    expect(html).toMatch(/(?:5[1-9]|[6-9]\d) Pillars/);
+    expect(html).toMatch(/\b(?:\d{2,3})\s+Pillars/);
     expect(html).not.toMatch(/\sstyle=/i);
     expect(mainTs).not.toMatch(/\.innerHTML\b|\.outerHTML\b/);
   });

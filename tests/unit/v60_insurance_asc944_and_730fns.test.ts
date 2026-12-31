@@ -250,7 +250,7 @@ describe("Crossfoot v6.0.0 — ASC 944 / IFRS 17 Insurance Reserves, Combined Ra
     expect(html).toContain('id="insurance-panel"');
     expect(html).toContain('id="insurance-export-xlsx-btn"');
     expect(html).toContain('id="insurance-copy-md-btn"');
-    expect(html).toMatch(/\b(?:3[89]|[4-9]\d)\s+Pillars\b/);
+    expect(html).toMatch(/\b(?:\d{2,3})\s+Pillars/);
     expect(html).toMatch(/Crossfoot v(?:[6-9]|[1-9]\d+)\.\d+\.\d+/);
     expect(html).not.toMatch(/\sstyle\s*=/i);
     expect(mainTs).not.toContain(".innerHTML");

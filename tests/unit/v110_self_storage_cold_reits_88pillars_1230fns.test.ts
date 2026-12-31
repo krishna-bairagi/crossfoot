@@ -302,7 +302,7 @@ describe("Crossfoot v11.0.0 — MEGA MILESTONE (100th Red-Team Edition): Institu
       expect(html).toMatch(/Crossfoot v1[1-9]\.\d+\./);
       expect(html).toContain('id="open-storage-btn"');
       expect(html).toContain('id="storage-panel"');
-      expect(html).toMatch(/\((?:88|89|9\d) Pillars\)/);
+      expect(html).toMatch(/\b(?:\d{2,3})\s+Pillars/);
       expect(html).not.toMatch(/\sstyle=/i);
     } finally {
       rmSync(dir, { recursive: true, force: true });

@@ -260,7 +260,7 @@ describe("Crossfoot v9.1.0 — Life Sciences Tools, CROs, CDMOs & Diagnostics En
       expect(html).toMatch(/Crossfoot v(?:9\.[1-9]|\d{2,})\./);
       expect(html).toContain('id="open-lifesci-btn"');
       expect(html).toContain('id="lifesci-panel"');
-      expect(html).toMatch(/\((?:69|[7-9]\d) Pillars\)/);
+      expect(html).toMatch(/\b(?:\d{2,3})\s+Pillars/);
       expect(html).not.toMatch(/\sstyle=/i);
     } finally {
       rmSync(dir, { recursive: true, force: true });

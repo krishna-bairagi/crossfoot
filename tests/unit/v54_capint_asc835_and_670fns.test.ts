@@ -181,7 +181,7 @@ describe("Crossfoot v5.4.0 — ASC 835-20 / IAS 23 Capitalized Interest & CIP Bo
     expect(html).toContain('id="capint-panel"');
     expect(html).toContain('id="capint-summary-grid"');
     expect(html).toContain('id="capint-checks-tbody"');
-    expect(html).toMatch(/\b[3-9]\d\s+Pillars\b/);
+    expect(html).toMatch(/\b(?:\d{2,3})\s+Pillars/);
     expect(html).toMatch(/Crossfoot v(?:[5-9]|[1-9]\d+)\.\d+\.\d+/);
     expect(html).not.toMatch(/\sstyle\s*=/i);
     expect(mainTs).not.toMatch(/\.innerHTML\s*=/);

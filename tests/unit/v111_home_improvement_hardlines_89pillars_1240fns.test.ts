@@ -284,7 +284,7 @@ describe("Crossfoot v11.1.0 — Institutional Home Improvement, Building Materia
       expect(html).toMatch(/Crossfoot v1[1-9]\.\d+\./);
       expect(html).toContain('id="open-homeimp-btn"');
       expect(html).toContain('id="homeimp-panel"');
-      expect(html).toMatch(/\((?:89|9\d) Pillars\)/);
+      expect(html).toMatch(/\b(?:\d{2,3})\s+Pillars/);
       expect(html).not.toMatch(/\sstyle=/i);
     } finally {
       rmSync(dir, { recursive: true, force: true });

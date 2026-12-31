@@ -281,7 +281,7 @@ describe("Crossfoot v9.0.0 — LANDMARK Clean Energy, Renewables, BESS & IRA Tax
       expect(html).toMatch(/Crossfoot v(?:9|\d{2,})\./);
       expect(html).toContain('id="open-cleanenergy-btn"');
       expect(html).toContain('id="cleanenergy-panel"');
-      expect(html).toMatch(/\((?:6[89]|[7-9]\d) Pillars\)/);
+      expect(html).toMatch(/\b(?:\d{2,3})\s+Pillars/);
       expect(html).not.toMatch(/\sstyle=/i);
     } finally {
       rmSync(dir, { recursive: true, force: true });

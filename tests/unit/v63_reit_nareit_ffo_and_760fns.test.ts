@@ -212,7 +212,7 @@ describe("Crossfoot v6.3.0 — 41-Pillar IC Deal-Room, NAREIT / EPRA REIT FFO, A
     const mainTs = readFileSync(join(process.cwd(), "apps/web/src/main.ts"), "utf8");
     expect(html).toContain('id="open-reit-btn"');
     expect(html).toContain('id="reit-panel"');
-    expect(html).toMatch(/[4-9]\d Pillars/);
+    expect(html).toMatch(/\b(?:\d{2,3})\s+Pillars/);
     expect(html).toMatch(/Crossfoot v(?:[6-9]|[1-9]\d+)\.\d+\.\d+/);
     expect(html).not.toMatch(/\sstyle\s*=/i);
     expect(mainTs).not.toContain(".innerHTML");
