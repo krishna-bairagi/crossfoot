@@ -283,6 +283,9 @@ import {
   formatSpinoffShares,
   renderSpinoffCarveoutMarkdown,
   runSpinoffCarveoutAudit,
+  formatDirectLendingMoney,
+  renderDirectLendingMarkdown,
+  runDirectLendingUnitrancheAudit,
   formatChemUnitMoney,
   buildSaasAuditMemoMarkdown,
   buildSignOffLedgerCsv,
@@ -523,6 +526,7 @@ import {
   type ProjectFinanceReport,
   type DividendRecapReport,
   type SpinoffCarveoutReport,
+  type DirectLendingReport,
   type ReviewerSignOff,
   type RoundingMode,
   type SaasCohortAuditReport,
@@ -653,6 +657,7 @@ import {
   exportProjectFinanceAuditXlsx,
   exportDividendRecapAuditXlsx,
   exportSpinoffCarveoutAuditXlsx,
+  exportDirectLendingAuditXlsx,
   exportSaasCohortAuditXlsx,
   exportSensitivityXlsx,
   exportSurgicalAuditedXlsx,
@@ -872,6 +877,7 @@ interface StudioState {
   pfReport: ProjectFinanceReport | null;
   divRecapReport: DividendRecapReport | null;
   spinoffReport: SpinoffCarveoutReport | null;
+  directLendingReport: DirectLendingReport | null;
   dealRoomReport: DealRoomDiligenceReport | null;
   activeExcelRiskKind: string | null;
   excelRiskCursor: number;
@@ -1034,6 +1040,7 @@ const state: StudioState = {
   pfReport: null,
   divRecapReport: null,
   spinoffReport: null,
+  directLendingReport: null,
   dealRoomReport: null,
   activeExcelRiskKind: null,
   excelRiskCursor: 0,
@@ -1747,6 +1754,7 @@ async function switchActiveBinderDoc(idx: number): Promise<void> {
   state.pfReport = null;
   state.divRecapReport = null;
   state.spinoffReport = null;
+  state.directLendingReport = null;
   divRecapCopyGen++;
   if (divRecapCopyTimer) {
     clearTimeout(divRecapCopyTimer);
@@ -1759,6 +1767,13 @@ async function switchActiveBinderDoc(idx: number): Promise<void> {
   }
   const soCopyBtnSw = document.getElementById("spinoff-copy-md-btn");
   if (soCopyBtnSw) soCopyBtnSw.textContent = "Copy Spin-Off Memo";
+  unitrancheCopyGen++;
+  if (unitrancheCopyTimer) {
+    clearTimeout(unitrancheCopyTimer);
+    unitrancheCopyTimer = null;
+  }
+  const dlCopyBtnSw = document.getElementById("unitranche-copy-md-btn");
+  if (dlCopyBtnSw) dlCopyBtnSw.textContent = "Copy Unitranche Memo";
   document.getElementById("pdf-diff-panel")?.classList.add("hidden");
   document.getElementById("export-pdf-diff-xlsx-btn")?.classList.add("hidden");
   document.getElementById("copy-pdf-diff-memo-btn")?.classList.add("hidden");
@@ -1869,6 +1884,7 @@ async function loadSamplePack(packId: string, opts?: { preserveBanner?: boolean 
   state.pfReport = null;
   state.divRecapReport = null;
   state.spinoffReport = null;
+  state.directLendingReport = null;
   document.getElementById("binder-panel")?.classList.add("hidden");
   document.getElementById("model-diff-panel")?.classList.add("hidden");
   document.getElementById("export-model-diff-xlsx-btn")?.classList.add("hidden");
@@ -2066,6 +2082,9 @@ function recomputeReportAndRender(): void {
     const soPanelSolo = document.getElementById("spinoff-panel");
     if (soPanelSolo && !soPanelSolo.classList.contains("hidden")) recomputeAndRenderSpinoffPanel();
     else state.spinoffReport = null;
+    const dlPanelSolo = document.getElementById("unitranche-panel");
+    if (dlPanelSolo && !dlPanelSolo.classList.contains("hidden")) recomputeAndRenderUnitranchePanel();
+    else state.directLendingReport = null;
     return;
   }
 
@@ -2835,6 +2854,12 @@ function recomputeReportAndRender(): void {
     recomputeAndRenderSpinoffPanel();
   } else {
     state.spinoffReport = null;
+  }
+  const unitranchePanel = document.getElementById("unitranche-panel");
+  if (unitranchePanel && !unitranchePanel.classList.contains("hidden")) {
+    recomputeAndRenderUnitranchePanel();
+  } else {
+    state.directLendingReport = null;
   }
   // RT11-15: Keep #ixbrl-facts-view synced on materiality/rounding/recipe changes!
   if (state.ixbrlResult) {
@@ -4018,6 +4043,7 @@ function resetByodSessionState(): void {
   state.pfReport = null;
   state.divRecapReport = null;
   state.spinoffReport = null;
+  state.directLendingReport = null;
   document.getElementById("binder-panel")?.classList.add("hidden");
   document.getElementById("model-diff-panel")?.classList.add("hidden");
   document.getElementById("export-model-diff-xlsx-btn")?.classList.add("hidden");
@@ -5681,6 +5707,7 @@ function wireEvents(): void {
   wirePfPanelEvents();
   wireDivRecapPanelEvents();
   wireSpinoffPanelEvents();
+  wireUnitranchePanelEvents();
   wireDealRoomPanelEvents();
   wireManualSnipDrag();
 }
@@ -5805,6 +5832,7 @@ function resetSensitivityAndRiskUi(): void {
   state.pfReport = null;
   state.divRecapReport = null;
   state.spinoffReport = null;
+  state.directLendingReport = null;
   state.dealRoomReport = null;
   lastSensWorkbookFileName = "";
   const sensPanel = document.getElementById("sensitivity-panel");
@@ -7535,6 +7563,26 @@ function resetSensitivityAndRiskUi(): void {
   if (soGrid) clearChildren(soGrid);
   const soTbody = document.getElementById("spinoff-checks-tbody");
   if (soTbody) clearChildren(soTbody);
+  document.getElementById("unitranche-panel")?.classList.add("hidden");
+  document.getElementById("open-unitranche-btn")?.setAttribute("aria-expanded", "false");
+  const dlSummary = document.getElementById("unitranche-summary");
+  if (dlSummary) dlSummary.textContent = "";
+  const dlExpBtn = document.getElementById("unitranche-export-xlsx-btn") as HTMLButtonElement | null;
+  if (dlExpBtn) dlExpBtn.disabled = true;
+  const dlCopyBtn = document.getElementById("unitranche-copy-md-btn") as HTMLButtonElement | null;
+  unitrancheCopyGen++;
+  if (unitrancheCopyTimer) {
+    clearTimeout(unitrancheCopyTimer);
+    unitrancheCopyTimer = null;
+  }
+  if (dlCopyBtn) {
+    dlCopyBtn.disabled = true;
+    dlCopyBtn.textContent = "Copy Unitranche Memo";
+  }
+  const dlGrid = document.getElementById("unitranche-summary-grid");
+  if (dlGrid) clearChildren(dlGrid);
+  const dlTbody = document.getElementById("unitranche-checks-tbody");
+  if (dlTbody) clearChildren(dlTbody);
   const autoGrid = document.getElementById("auto-summary-grid");
   if (autoGrid) clearChildren(autoGrid);
   const autoTbody = document.getElementById("auto-checks-tbody");
@@ -32327,7 +32375,8 @@ function recomputeAndRenderQoePanel(): void {
           btn.addEventListener("click", () => jumpToWorkbookCell(r.sheet, r.address));
           tdRefs.appendChild(btn);
         } else {
-          tdRefs.appendChild(el("span", "mono-sm muted", `${r.sheet}!${r.address}`));
+          const refText = "sourceKind" in r && r.sourceKind === "pdf" ? r.sheet : `${r.sheet}!${r.address}`;
+          tdRefs.appendChild(el("span", "mono-sm muted", refText));
         }
       });
     }
@@ -32544,7 +32593,8 @@ function recomputeAndRenderLiqPanel(): void {
           btn.addEventListener("click", () => jumpToWorkbookCell(r.sheet, r.address));
           tdRefs.appendChild(btn);
         } else {
-          tdRefs.appendChild(el("span", "mono-sm muted", `${r.sheet}!${r.address}`));
+          const refText = "sourceKind" in r && r.sourceKind === "pdf" ? r.sheet : `${r.sheet}!${r.address}`;
+          tdRefs.appendChild(el("span", "mono-sm muted", refText));
         }
       });
     }
@@ -32753,7 +32803,8 @@ function recomputeAndRenderNfcPanel(): void {
           btn.addEventListener("click", () => jumpToWorkbookCell(r.sheet, r.address));
           tdRefs.appendChild(btn);
         } else {
-          tdRefs.appendChild(el("span", "mono-sm muted", `${r.sheet}!${r.address}`));
+          const refText = "sourceKind" in r && r.sourceKind === "pdf" ? r.sheet : `${r.sheet}!${r.address}`;
+          tdRefs.appendChild(el("span", "mono-sm muted", refText));
         }
       });
     }
@@ -32983,7 +33034,8 @@ function recomputeAndRenderLboPanel(): void {
           btn.addEventListener("click", () => jumpToWorkbookCell(r.sheet, r.address));
           tdRefs.appendChild(btn);
         } else {
-          tdRefs.appendChild(el("span", "mono-sm muted", `${r.sheet}!${r.address}`));
+          const refText = "sourceKind" in r && r.sourceKind === "pdf" ? r.sheet : `${r.sheet}!${r.address}`;
+          tdRefs.appendChild(el("span", "mono-sm muted", refText));
         }
       });
     }
@@ -33207,7 +33259,8 @@ function recomputeAndRenderCompsPanel(): void {
           btn.addEventListener("click", () => jumpToWorkbookCell(r.sheet, r.address));
           tdRefs.appendChild(btn);
         } else {
-          tdRefs.appendChild(el("span", "mono-sm muted", `${r.sheet}!${r.address}`));
+          const refText = "sourceKind" in r && r.sourceKind === "pdf" ? r.sheet : `${r.sheet}!${r.address}`;
+          tdRefs.appendChild(el("span", "mono-sm muted", refText));
         }
       });
     }
@@ -33425,7 +33478,8 @@ function recomputeAndRenderWfPanel(): void {
           btn.addEventListener("click", () => jumpToWorkbookCell(r.sheet, r.address));
           tdRefs.appendChild(btn);
         } else {
-          tdRefs.appendChild(el("span", "mono-sm muted", `${r.sheet}!${r.address}`));
+          const refText = "sourceKind" in r && r.sourceKind === "pdf" ? r.sheet : `${r.sheet}!${r.address}`;
+          tdRefs.appendChild(el("span", "mono-sm muted", refText));
         }
       });
     }
@@ -33643,7 +33697,8 @@ function recomputeAndRenderSotpPanel(): void {
           btn.addEventListener("click", () => jumpToWorkbookCell(r.sheet, r.address));
           tdRefs.appendChild(btn);
         } else {
-          tdRefs.appendChild(el("span", "mono-sm muted", `${r.sheet}!${r.address}`));
+          const refText = "sourceKind" in r && r.sourceKind === "pdf" ? r.sheet : `${r.sheet}!${r.address}`;
+          tdRefs.appendChild(el("span", "mono-sm muted", refText));
         }
       });
     }
@@ -33863,7 +33918,8 @@ function recomputeAndRenderCreditPanel(): void {
           btn.addEventListener("click", () => jumpToWorkbookCell(r.sheet, r.address));
           tdRefs.appendChild(btn);
         } else {
-          tdRefs.appendChild(el("span", "mono-sm muted", `${r.sheet}!${r.address}`));
+          const refText = "sourceKind" in r && r.sourceKind === "pdf" ? r.sheet : `${r.sheet}!${r.address}`;
+          tdRefs.appendChild(el("span", "mono-sm muted", refText));
         }
       });
     }
@@ -34079,7 +34135,8 @@ function recomputeAndRenderNwcPanel(): void {
           btn.addEventListener("click", () => jumpToWorkbookCell(r.sheet, r.address));
           tdRefs.appendChild(btn);
         } else {
-          tdRefs.appendChild(el("span", "mono-sm muted", `${r.sheet}!${r.address}`));
+          const refText = "sourceKind" in r && r.sourceKind === "pdf" ? r.sheet : `${r.sheet}!${r.address}`;
+          tdRefs.appendChild(el("span", "mono-sm muted", refText));
         }
       });
     }
@@ -34297,7 +34354,8 @@ function recomputeAndRenderIpoPanel(): void {
           btn.addEventListener("click", () => jumpToWorkbookCell(r.sheet, r.address));
           tdRefs.appendChild(btn);
         } else {
-          tdRefs.appendChild(el("span", "mono-sm muted", `${r.sheet}!${r.address}`));
+          const refText = "sourceKind" in r && r.sourceKind === "pdf" ? r.sheet : `${r.sheet}!${r.address}`;
+          tdRefs.appendChild(el("span", "mono-sm muted", refText));
         }
       });
     }
@@ -34522,7 +34580,8 @@ function recomputeAndRenderCapAllocPanel(): void {
           btn.addEventListener("click", () => jumpToWorkbookCell(r.sheet, r.address));
           tdRefs.appendChild(btn);
         } else {
-          tdRefs.appendChild(el("span", "mono-sm muted", `${r.sheet}!${r.address}`));
+          const refText = "sourceKind" in r && r.sourceKind === "pdf" ? r.sheet : `${r.sheet}!${r.address}`;
+          tdRefs.appendChild(el("span", "mono-sm muted", refText));
         }
       });
     }
@@ -34744,7 +34803,8 @@ function recomputeAndRenderRxPanel(): void {
           btn.addEventListener("click", () => jumpToWorkbookCell(r.sheet, r.address));
           tdRefs.appendChild(btn);
         } else {
-          tdRefs.appendChild(el("span", "mono-sm muted", `${r.sheet}!${r.address}`));
+          const refText = "sourceKind" in r && r.sourceKind === "pdf" ? r.sheet : `${r.sheet}!${r.address}`;
+          tdRefs.appendChild(el("span", "mono-sm muted", refText));
         }
       });
     }
@@ -34978,7 +35038,8 @@ function recomputeAndRenderPfPanel(): void {
           btn.addEventListener("click", () => jumpToWorkbookCell(r.sheet, r.address));
           tdRefs.appendChild(btn);
         } else {
-          tdRefs.appendChild(el("span", "mono-sm muted", `${r.sheet}!${r.address}`));
+          const refText = "sourceKind" in r && r.sourceKind === "pdf" ? r.sheet : `${r.sheet}!${r.address}`;
+          tdRefs.appendChild(el("span", "mono-sm muted", refText));
         }
       });
     }
@@ -35199,7 +35260,8 @@ function recomputeAndRenderDivRecapPanel(): void {
           btn.addEventListener("click", () => jumpToWorkbookCell(r.sheet, r.address));
           tdRefs.appendChild(btn);
         } else {
-          tdRefs.appendChild(el("span", "mono-sm muted", `${r.sheet}!${r.address}`));
+          const refText = "sourceKind" in r && r.sourceKind === "pdf" ? r.sheet : `${r.sheet}!${r.address}`;
+          tdRefs.appendChild(el("span", "mono-sm muted", refText));
         }
       });
     }
@@ -35424,7 +35486,8 @@ function recomputeAndRenderSpinoffPanel(): void {
           btn.addEventListener("click", () => jumpToWorkbookCell(r.sheet, r.address));
           tdRefs.appendChild(btn);
         } else {
-          tdRefs.appendChild(el("span", "mono-sm muted", `${r.sheet}!${r.address}`));
+          const refText = "sourceKind" in r && r.sourceKind === "pdf" ? r.sheet : `${r.sheet}!${r.address}`;
+          tdRefs.appendChild(el("span", "mono-sm muted", refText));
         }
       });
     }
@@ -35503,6 +35566,237 @@ function wireSpinoffPanelEvents(): void {
     } catch {
       if (gen === spinoffCopyGen) {
         showErrorBanner("Clipboard write blocked by browser — download Spin-Off .xlsx instead.");
+      }
+    }
+  });
+}
+
+// ── v13.9.0 (1,520 CANONICAL FUNCTIONS!): Interactive Direct Lending & Unitranche FOLO AAL Drawer ──
+let unitrancheCopyGen = 0;
+let unitrancheCopyTimer: ReturnType<typeof setTimeout> | null = null;
+
+function closeUnitranchePanel(): void {
+  const panel = document.getElementById("unitranche-panel");
+  const openBtn = document.getElementById("open-unitranche-btn");
+  if (panel) panel.classList.add("hidden");
+  if (openBtn) openBtn.setAttribute("aria-expanded", "false");
+  unitrancheCopyGen++;
+  if (unitrancheCopyTimer) {
+    clearTimeout(unitrancheCopyTimer);
+    unitrancheCopyTimer = null;
+  }
+  const copyBtn = document.getElementById("unitranche-copy-md-btn");
+  if (copyBtn) copyBtn.textContent = "Copy Unitranche Memo";
+}
+
+function recomputeAndRenderUnitranchePanel(): void {
+  const summaryEl = document.getElementById("unitranche-summary");
+  const gridEl = document.getElementById("unitranche-summary-grid");
+  const tbody = document.getElementById("unitranche-checks-tbody");
+  const exportBtn = document.getElementById("unitranche-export-xlsx-btn") as HTMLButtonElement | null;
+  const copyBtn = document.getElementById("unitranche-copy-md-btn") as HTMLButtonElement | null;
+  if (!summaryEl || !gridEl || !tbody) return;
+  clearChildren(gridEl);
+  clearChildren(tbody);
+
+  const activePdf = state.pdfModel && state.pdfModel.tables.length > 0 ? state.pdfModel : undefined;
+  if (!state.xlsxModel && !activePdf) {
+    summaryEl.textContent = "Upload an Excel (.xlsx / .csv) or PDF Direct Lending Unitranche FOLO model first.";
+    if (exportBtn) exportBtn.disabled = true;
+    if (copyBtn) copyBtn.disabled = true;
+    state.directLendingReport = null;
+    return;
+  }
+
+  const matDollars = Number(state.materialityMicro) / 1_000_000;
+  const matSelectEl = document.getElementById("materiality-select") as HTMLSelectElement | null;
+  const explicitZeroMat = Boolean(matSelectEl && matSelectEl.value === "custom" && matDollars === 0);
+  const report = runDirectLendingUnitrancheAudit(
+    {
+      xlsxModel: state.xlsxModel ?? undefined,
+      pdfDoc: activePdf,
+      sourceName: state.xlsxModel?.fileName || activePdf?.fileName || "workbook",
+    },
+    { materiality: matDollars > 0 ? matDollars : explicitZeroMat ? 0 : undefined },
+  );
+  state.directLendingReport = report;
+
+  if (report.overallStatus === "INCOMPLETE") {
+    summaryEl.textContent = report.warnings[0] || "No Direct Lending Unitranche, First-Out / Last-Out AAL, DDTL, or FCCR schedule detected.";
+    unitrancheCopyGen++;
+    if (unitrancheCopyTimer) {
+      clearTimeout(unitrancheCopyTimer);
+      unitrancheCopyTimer = null;
+    }
+    if (exportBtn) exportBtn.disabled = true;
+    if (copyBtn) {
+      copyBtn.disabled = true;
+      copyBtn.textContent = "Copy Unitranche Memo";
+    }
+    return;
+  }
+  if (exportBtn) exportBtn.disabled = false;
+  if (copyBtn) copyBtn.disabled = false;
+
+  const m = report.metrics;
+  const ccy = m.currency || "USD";
+  const fmtM = (v: number | undefined) => (v !== undefined && Number.isFinite(v) ? formatDirectLendingMoney(v, ccy) : "—");
+  const fmtX = (v: number | undefined) => (v !== undefined && Number.isFinite(v) ? `${v.toFixed(2)}×` : "—");
+  const fmtP = (v: number | undefined) => (v !== undefined && Number.isFinite(v) ? `${v.toFixed(2)}%` : "—");
+  summaryEl.textContent = `Unitranche ${m.unitrancheScore}/100 (${m.unitrancheGrade}) · ${report.overallStatus} · Coupon ${fmtP(m.allInUnitrancheCouponPct)} · LO Yield ${fmtP(m.lastOutEnhancedYieldPct)} · FCCR ${fmtX(m.fccrX)} · ${report.passCount} Pass · ${report.warningCount} Watch · ${report.failCount} Fail`;
+
+  const cardSt = (list: DirectLendingReport["checks"]): "PASS" | "WARNING" | "FAIL" | "N/A" =>
+    list.length === 0 ? "N/A" : list.some((c) => c.status === "FAIL") ? "FAIL" : list.some((c) => c.status === "WARNING") ? "WARNING" : "PASS";
+  const addCard = (title: string, status: "PASS" | "WARNING" | "FAIL" | "N/A", lines: string[]) => {
+    const card = el("div", "covenant-card");
+    const head = el("div", "covenant-card-head");
+    head.appendChild(el("strong", "", title));
+    head.appendChild(
+      el(
+        "span",
+        `sev-badge ${status === "FAIL" ? "sev-red" : status === "WARNING" ? "sev-amber" : status === "N/A" ? "" : "sev-green"}`,
+        status === "WARNING" ? "WATCH" : status,
+      ),
+    );
+    card.appendChild(head);
+    for (const ln of lines) card.appendChild(el("div", "mono-sm", ln));
+    gridEl.appendChild(card);
+  };
+
+  const cFolo = report.checks.filter((c) => c.kind === "DL_FOLO_STRUCTURE" || c.kind === "DL_EVAL_ERROR");
+  const cYield = report.checks.filter((c) => c.kind === "DL_AAL_SKIM_YIELD");
+  const cCovEnf = report.checks.filter((c) => c.kind === "DL_DDTL_COVENANTS" || c.kind === "DL_AAL_ENFORCEMENT");
+
+  addCard("FOLO Structure & Leverage", cardSt(cFolo), [
+    `FO / LO: ${fmtM(m.firstOutPrincipal)} / ${fmtM(m.lastOutPrincipal)} (Total ${fmtM(m.totalUnitranchePrincipal)})`,
+    `FO Lev: ${fmtX(m.firstOutLeverageX)} · Total Lev: ${fmtX(m.totalLeverageX)} · Net: ${fmtX(m.netLeverageX)}`,
+  ]);
+  addCard("AAL Skim & OID Pricing", cardSt(cYield), [
+    `All-In Coupon: ${fmtP(m.allInUnitrancheCouponPct)} · YTM-${m.takeoutYears ?? 3}Y: ${fmtP(m.yieldToTakeoutPct)}`,
+    `FO Yield: ${fmtP(m.firstOutYieldPct)} · LO Yield: ${fmtP(m.lastOutEnhancedYieldPct)} · Skim: ${fmtP(m.aalSkimPct)}`,
+  ]);
+  addCard("DDTL, Covenants & Enforcement", cardSt(cCovEnf), [
+    `FCCR: ${fmtX(m.fccrX)} · Lev Cushion: ${fmtP(m.leverageCushionPct)} · DDTL Undrawn: ${fmtM(m.ddtlUndrawn)}`,
+    `FO Rec: ${fmtP(m.firstOutRecoveryPct)} · LO Rec: ${fmtP(m.lastOutRecoveryPct)}`,
+  ]);
+
+  const fmtVal = (v: number | undefined, unit: DirectLendingReport["checks"][number]["unit"], c: string) => {
+    if (v === undefined || !Number.isFinite(v)) return "—";
+    if (unit === "PCT") return `${v.toFixed(2)}%`;
+    if (unit === "MULTIPLE") return `${v.toFixed(2)}×`;
+    if (unit === "YEARS") return `${v.toFixed(2)}y`;
+    return formatDirectLendingMoney(v, c);
+  };
+
+  const validSheetNames = new Set((state.xlsxModel?.sheets ?? []).map((s) => s.name.toLowerCase()));
+  for (const c of report.checks) {
+    const tr = el("tr");
+    tr.appendChild(el("td", "mono-sm", c.id));
+    const tdDesc = el("td");
+    tdDesc.appendChild(el("div", "fw-600", c.title));
+    tdDesc.appendChild(el("div", "mono-sm muted", c.detail));
+    tr.appendChild(tdDesc);
+    tr.appendChild(el("td", "mono-sm", fmtVal(c.expectedValue, c.unit, c.currency || ccy)));
+    tr.appendChild(el("td", "mono-sm", fmtVal(c.actualValue, c.unit, c.currency || ccy)));
+    const tdRefs = el("td");
+    const seenRefKeys = new Set<string>();
+    const uniqRefs = c.refs.filter((r) => {
+      const k = `${r.sheet}!${r.address}`;
+      if (seenRefKeys.has(k)) return false;
+      seenRefKeys.add(k);
+      return true;
+    });
+    if (uniqRefs.length === 0) {
+      tdRefs.appendChild(el("span", "mono-sm muted", "—"));
+    } else {
+      uniqRefs.forEach((r, idx) => {
+        if (idx > 0) tdRefs.appendChild(document.createTextNode(" "));
+        if (r.sourceKind !== "pdf" && validSheetNames.has(r.sheet.toLowerCase())) {
+          const btn = el("button", "cell-jump-btn mono-sm", `${r.sheet}!${r.address}`);
+          btn.type = "button";
+          btn.addEventListener("click", () => jumpToWorkbookCell(r.sheet, r.address));
+          tdRefs.appendChild(btn);
+        } else {
+          const refText = "sourceKind" in r && r.sourceKind === "pdf" ? r.sheet : `${r.sheet}!${r.address}`;
+          tdRefs.appendChild(el("span", "mono-sm muted", refText));
+        }
+      });
+    }
+    tr.appendChild(tdRefs);
+    const tdSt = el("td");
+    tdSt.appendChild(
+      el(
+        "span",
+        `sev-badge ${c.status === "FAIL" ? "sev-red" : c.status === "WARNING" ? "sev-amber" : "sev-green"}`,
+        c.status === "WARNING" ? "WATCH" : c.status,
+      ),
+    );
+    tr.appendChild(tdSt);
+    tbody.appendChild(tr);
+  }
+}
+
+function wireUnitranchePanelEvents(): void {
+  const openBtn = document.getElementById("open-unitranche-btn");
+  const closeBtn = document.getElementById("close-unitranche-btn");
+  const panel = document.getElementById("unitranche-panel");
+  const exportXlsxBtn = document.getElementById("unitranche-export-xlsx-btn");
+  const copyMdBtn = document.getElementById("unitranche-copy-md-btn");
+
+  openBtn?.addEventListener("click", () => {
+    if (!panel) return;
+    const isHidden = panel.classList.contains("hidden");
+    if (isHidden) {
+      panel.classList.remove("hidden");
+      openBtn.setAttribute("aria-expanded", "true");
+      recomputeAndRenderUnitranchePanel();
+    } else {
+      closeUnitranchePanel();
+    }
+  });
+  closeBtn?.addEventListener("click", () => closeUnitranchePanel());
+
+  exportXlsxBtn?.addEventListener("click", () => {
+    if (!state.directLendingReport) recomputeAndRenderUnitranchePanel();
+    if (!state.directLendingReport || state.directLendingReport.overallStatus === "INCOMPLETE") return;
+    try {
+      const bytes = exportDirectLendingAuditXlsx(state.directLendingReport, state.engagement);
+      const base =
+        state.directLendingReport.sourceName
+          .replace(/\.(?:xlsx|csv|tsv|pdf)$/i, "")
+          .replace(/[^A-Za-z0-9._-]+/g, "_")
+          .replace(/^\.+/, "")
+          .slice(0, 48) || "unitranche_folo";
+      triggerDownload(bytes, `${base}_Unitranche_FOLO_Audit.xlsx`, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+    } catch (err) {
+      showErrorBanner(`Unitranche .xlsx export failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  });
+
+  copyMdBtn?.addEventListener("click", async () => {
+    if (!state.directLendingReport) recomputeAndRenderUnitranchePanel();
+    if (!state.directLendingReport || state.directLendingReport.overallStatus === "INCOMPLETE") return;
+    const gen = ++unitrancheCopyGen;
+    if (unitrancheCopyTimer) {
+      clearTimeout(unitrancheCopyTimer);
+      unitrancheCopyTimer = null;
+    }
+    const md = renderDirectLendingMarkdown(state.directLendingReport, state.engagement)
+      .replace(/\r\n?/g, "\n")
+      .replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, "?");
+    try {
+      await navigator.clipboard.writeText(md);
+      if (gen !== unitrancheCopyGen || panel?.classList.contains("hidden")) return;
+      copyMdBtn.textContent = "Copied Unitranche Memo ✓";
+      if (unitrancheCopyTimer) clearTimeout(unitrancheCopyTimer);
+      unitrancheCopyTimer = setTimeout(() => {
+        if (gen !== unitrancheCopyGen) return;
+        copyMdBtn.textContent = "Copy Unitranche Memo";
+        unitrancheCopyTimer = null;
+      }, 2000);
+    } catch {
+      if (gen === unitrancheCopyGen) {
+        showErrorBanner("Clipboard write blocked by browser — download Unitranche .xlsx instead.");
       }
     }
   });

@@ -275,7 +275,7 @@ describe("Crossfoot v13.8.0 — 1,510 CANONICAL FUNCTIONS & Institutional Corpor
       const html = readFileSync(join(import.meta.dir, "../../apps/web/public/index.html"), "utf8");
       expect(html).toContain('id="open-spinoff-btn"');
       expect(html).toContain('id="spinoff-panel"');
-      expect(html).toContain("Crossfoot v13.8.0");
+      expect(html).toMatch(/Crossfoot v13\.\d+\.\d+/);
       expect(html).not.toMatch(/\sstyle="/);
     } finally {
       rmSync(dir, { recursive: true, force: true });

@@ -250,6 +250,7 @@ import {
   type ProjectFinanceReport,
   type DividendRecapReport,
   type SpinoffCarveoutReport,
+  type DirectLendingReport,
   type SaasCohortAuditReport,
   type EngagementMetadata,
   type ForensicAuditReport,
@@ -18656,5 +18657,192 @@ export function exportSpinoffCarveoutAuditXlsx(
   return buildCleanXlsxBytes([
     { name: "_Crossfoot_Spinoff_Audit", rows: [...metaRows, ...summaryRows, ...checkRows] },
     { name: "_Crossfoot_TSA_RunOff", rows: tsaRows },
+  ]);
+}
+
+/**
+ * Export Institutional Direct Lending, Unitranche FOLO AAL Waterfall & DDTL Audit Workpaper (.xlsx)
+ * with 2 live-formula tabs (`_Crossfoot_Unitranche_Audit` + `_Crossfoot_DDTL_Schedule`).
+ */
+export function exportDirectLendingAuditXlsx(
+  report: DirectLendingReport,
+  engagement?: EngagementMetadata,
+): Uint8Array {
+  const clip = (s: string) =>
+    s
+      .replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]/g, " ")
+      .replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g, "")
+      .slice(0, 32000);
+  const safeText = (s: string) => {
+    const c = clip(s);
+    return /^[=+\-@\t\r\n]/.test(c) || /^[=+\-@]/.test(c.trimStart()) ? `'${c}` : c;
+  };
+  const m = report.metrics;
+  const ccy = m.currency;
+  const isZeroDec = /^(?:JPY|KRW|VND|CLP|IDR|HUF|ISK|TWD)$/i.test(ccy);
+  const moneyStyleIdx = isZeroDec ? 8 : 5;
+  const pctStyleIdx = 4;
+
+  const metaRows: SimpleSheetInput["rows"] = [
+    ["Crossfoot Direct Lending & Unitranche FOLO AAL Audit Workpaper", safeText(`v${report.version}`), safeText(report.sourceName || "—")],
+    ["Engagement / Client", safeText(engagement?.clientName?.trim() || "—"), safeText(engagement?.engagementPeriod?.trim() || "—")],
+    ["Prepared By / Reviewer", safeText(engagement?.preparedBy?.trim() || "—"), safeText(engagement?.reviewer?.trim() || "—")],
+    ["Overall Status / Score", safeText(report.overallStatus), safeText(`${m.unitrancheScore}/100 (${m.unitrancheGrade})`)],
+    ["Currency", safeText(ccy), safeText(report.evaluatedAtIso)],
+    [],
+  ];
+
+  const checkHeaderRow = metaRows.length + 12;
+  const firstCheckRow = checkHeaderRow + 1;
+  const lastCheckRow = Math.max(firstCheckRow, checkHeaderRow + report.checks.length);
+  const hasChecks = report.checks.length > 0;
+
+  const summaryRows: SimpleSheetInput["rows"] = [
+    ["Summary Metric", "Value", "Formula / Notes"],
+    [
+      "Total Checks Executed",
+      hasChecks ? { formula: `=COUNTA(A${firstCheckRow}:A${lastCheckRow})`, value: report.checks.length } : 0,
+      "Live formula count",
+    ],
+    [
+      "Checks Passed (GREEN)",
+      hasChecks ? { formula: `=COUNTIF(G${firstCheckRow}:G${lastCheckRow},"PASS")`, value: report.passCount } : 0,
+      "Live PASS count",
+    ],
+    [
+      "Checks Watch (AMBER)",
+      hasChecks ? { formula: `=COUNTIF(G${firstCheckRow}:G${lastCheckRow},"WARNING")`, value: report.warningCount } : 0,
+      "Live WARNING count",
+    ],
+    [
+      "Checks Failed (RED)",
+      hasChecks ? { formula: `=COUNTIF(G${firstCheckRow}:G${lastCheckRow},"FAIL")`, value: report.failCount } : 0,
+      "Live FAIL count",
+    ],
+    [
+      "Total Unitranche Principal",
+      m.totalUnitranchePrincipal !== undefined && Number.isFinite(m.totalUnitranchePrincipal) ? { value: m.totalUnitranchePrincipal, styleIdx: moneyStyleIdx } : "—",
+      safeText(`FO ${m.firstOutSharePct !== undefined && Number.isFinite(m.firstOutSharePct) ? `${m.firstOutSharePct.toFixed(1)}%` : "—"} / LO ${m.lastOutSharePct !== undefined && Number.isFinite(m.lastOutSharePct) ? `${m.lastOutSharePct.toFixed(1)}%` : "—"}`),
+    ],
+    [
+      "Total Unitranche Leverage",
+      m.totalLeverageX !== undefined && Number.isFinite(m.totalLeverageX) ? Number(m.totalLeverageX.toFixed(4)) : "—",
+      safeText(`FO ${m.firstOutLeverageX !== undefined && Number.isFinite(m.firstOutLeverageX) ? `${m.firstOutLeverageX.toFixed(2)}x` : "—"} / Net ${m.netLeverageX !== undefined && Number.isFinite(m.netLeverageX) ? `${m.netLeverageX.toFixed(2)}x` : "—"}`),
+    ],
+    [
+      "All-In Unitranche Coupon",
+      m.allInUnitrancheCouponPct !== undefined && Number.isFinite(m.allInUnitrancheCouponPct) ? { value: m.allInUnitrancheCouponPct / 100, styleIdx: pctStyleIdx } : "—",
+      safeText(`FO Yield ${m.firstOutYieldPct !== undefined && Number.isFinite(m.firstOutYieldPct) ? `${m.firstOutYieldPct.toFixed(2)}%` : "—"} / LO Yield ${m.lastOutEnhancedYieldPct !== undefined && Number.isFinite(m.lastOutEnhancedYieldPct) ? `${m.lastOutEnhancedYieldPct.toFixed(2)}%` : "—"}`),
+    ],
+    [
+      "Yield-to-Takeout (with OID)",
+      m.yieldToTakeoutPct !== undefined && Number.isFinite(m.yieldToTakeoutPct) ? { value: m.yieldToTakeoutPct / 100, styleIdx: pctStyleIdx } : "—",
+      safeText(`OID ${m.oidPct !== undefined && Number.isFinite(m.oidPct) ? `${m.oidPct.toFixed(2)}%` : "—"} over ${m.takeoutYears !== undefined && Number.isFinite(m.takeoutYears) ? m.takeoutYears : 3}y`),
+    ],
+    [
+      "Fixed Charge Coverage Ratio (FCCR)",
+      m.fccrX !== undefined && Number.isFinite(m.fccrX) ? Number(m.fccrX.toFixed(4)) : "—",
+      safeText(`Leverage Cushion ${m.leverageCushionPct !== undefined && Number.isFinite(m.leverageCushionPct) ? `${m.leverageCushionPct.toFixed(1)}%` : "—"}`),
+    ],
+    [],
+    ["Check ID", "Category", "Audit Proof", "Expected", "Actual", "Unit", "Status", "Source Cells", "Detail"],
+  ];
+
+  const metricCell = (
+    v: number | undefined,
+    u: DirectLendingReport["checks"][number]["unit"],
+  ): SimpleSheetInput["rows"][number][number] => {
+    if (v === undefined || !Number.isFinite(v)) return "—";
+    if (u === "MONEY") return { value: v, styleIdx: moneyStyleIdx };
+    if (u === "PCT") return { value: v / 100, styleIdx: pctStyleIdx };
+    return Number(v.toFixed(6));
+  };
+
+  const checkRows: SimpleSheetInput["rows"] = report.checks.map((c) => {
+    const uniqRefs = Array.from(new Set(c.refs.map((r) => `${r.sheet}!${r.address}`)));
+    return [
+      safeText(c.id),
+      safeText(c.category),
+      safeText(c.title),
+      metricCell(c.expectedValue, c.unit),
+      metricCell(c.actualValue, c.unit),
+      safeText(c.unit === "MONEY" ? ccy : c.unit),
+      safeText(c.status),
+      safeText(uniqRefs.join(", ") || "—"),
+      safeText(c.detail),
+    ];
+  });
+
+  const numCell = (v: number | undefined): SimpleSheetInput["rows"][number][number] =>
+    v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: moneyStyleIdx } : "—";
+
+  const schedRows: SimpleSheetInput["rows"] = [
+    [
+      "Period",
+      safeText(`Opening Drawn (${ccy})`),
+      safeText(`New DDTL Draws (${ccy})`),
+      safeText(`Scheduled Amort (${ccy})`),
+      safeText(`Ending Drawn (${ccy})`),
+      safeText(`Undrawn DDTL (${ccy})`),
+      safeText(`Cash Interest (${ccy})`),
+      safeText(`Ticking Fee (${ccy})`),
+      safeText(`Total Debt Service (${ccy})`),
+    ],
+  ];
+  const sFirst = 2;
+  for (const p of report.ddtlSchedule) {
+    schedRows.push([
+      safeText(p.periodLabel),
+      numCell(p.openingDrawn),
+      numCell(p.newDdtlDraws),
+      numCell(p.scheduledAmort),
+      numCell(p.endingDrawn),
+      numCell(p.undrawnDdtl),
+      numCell(p.cashInterest),
+      numCell(p.tickingFee),
+      numCell(p.totalDebtService),
+    ]);
+  }
+  if (report.ddtlSchedule.length > 0) {
+    const sLast = schedRows.length;
+    const sumCol = (vals: Array<number | undefined>, colLetter: string): SimpleSheetInput["rows"][number][number] => {
+      const clean = vals.filter((v): v is number => v !== undefined && Number.isFinite(v));
+      return clean.length > 0
+        ? { formula: `=SUM(${colLetter}${sFirst}:${colLetter}${sLast})`, value: clean.reduce((a, b) => a + b, 0), styleIdx: moneyStyleIdx }
+        : "—";
+    };
+    let lastEndRow = -1;
+    let lastEndVal: number | undefined;
+    let lastEndPeriod = "";
+    for (let i = 0; i < report.ddtlSchedule.length; i++) {
+      const ed = report.ddtlSchedule[i]!.endingDrawn;
+      if (ed !== undefined && Number.isFinite(ed)) {
+        lastEndRow = sFirst + i;
+        lastEndVal = ed;
+        lastEndPeriod = report.ddtlSchedule[i]!.periodLabel;
+      }
+    }
+    const endLabel =
+      lastEndRow > 0 && lastEndRow < sLast
+        ? `Total Draws / Latest Ending Balance (${safeText(lastEndPeriod)})`
+        : "Total Draws / Final Ending Balance (Live Formulas)";
+    schedRows.push([
+      endLabel,
+      "—",
+      sumCol(report.ddtlSchedule.map((p) => p.newDdtlDraws), "C"),
+      sumCol(report.ddtlSchedule.map((p) => p.scheduledAmort), "D"),
+      lastEndRow > 0 && lastEndVal !== undefined ? { formula: `=E${lastEndRow}`, value: lastEndVal, styleIdx: moneyStyleIdx } : "—",
+      "—",
+      sumCol(report.ddtlSchedule.map((p) => p.cashInterest), "G"),
+      sumCol(report.ddtlSchedule.map((p) => p.tickingFee), "H"),
+      sumCol(report.ddtlSchedule.map((p) => p.totalDebtService), "I"),
+    ]);
+  } else {
+    schedRows.push(["No Multi-Period DDTL Schedule Detected", numCell(m.totalUnitranchePrincipal), "—", "—", "—", numCell(m.ddtlUndrawn), numCell(m.grossAnnualInterest), numCell(m.ddtlAnnualTickingFee), "—"]);
+  }
+
+  return buildCleanXlsxBytes([
+    { name: "_Crossfoot_Unitranche_Audit", rows: [...metaRows, ...summaryRows, ...checkRows] },
+    { name: "_Crossfoot_DDTL_Schedule", rows: schedRows },
   ]);
 }

@@ -358,6 +358,7 @@
         <button id="open-pf-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="pf-panel" title="Audit Project Finance CFADS Waterfall, Multi-Period DSCR, Distribution Lock-Up Traps, LLCR / PLCR Debt Sizing, DSRA Funding &amp; Tax Equity Partnership Flip">Project Finance</button>
         <button id="open-divrecap-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="divrecap-panel" title="Audit Institutional Dividend Recapitalization, HoldCo PIK Toggle Accrual, Sponsor Cash-Out Realized DPI, Pro Forma Leverage &amp; §548 Solvency / RP Basket Capacity">Dividend Recap</button>
         <button id="open-spinoff-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="spinoff-panel" title="Audit Corporate Spin-Off, Tax-Free §355 Carve-Out, Stranded Cost Dis-Synergies, TSA Run-Off, SpinCo Debt &amp; SOTP Valuation Re-Rating">Spin-Off §355</button>
+        <button id="open-unitranche-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="unitranche-panel" title="Audit Institutional Direct Lending, Unitranche First-Out / Last-Out (FOLO) AAL Skim Waterfall, OID Yield-to-Takeout, DDTL Ticking Fees, FCCR Covenants &amp; Enforcement Recovery">Unitranche FOLO</button>
         <button id="open-dealroom-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="dealroom-panel" title="Run Unified 100-Pillar Institutional IC Deal-Room Diligence Suite &amp; Composite Score">IC Deal-Room Suite</button>
         <button id="open-model-diff-btn" class="mini-btn" type="button" title="Compare Excel Model v1 vs v2 cell-by-cell & formula-by-formula">Excel v1 vs v2 Diff</button>
         <button id="rollover-btn" class="mini-btn hidden" type="button">Compare Prior Q3 (Rollover)</button>
@@ -4043,6 +4044,37 @@
       </div>
     </section>
 
+    <!-- v13.9.0 (1,520 CANONICAL FUNCTIONS · 100-PILLAR IC DEAL-ROOM!): Interactive Direct Lending & Unitranche FOLO AAL Drawer -->
+    <section id="unitranche-panel" class="panel unitranche-panel hidden" role="region" aria-label="Institutional Direct Lending, Unitranche First-Out / Last-Out (FOLO) AAL Waterfall and Private Credit Deal Pricing Audit">
+      <div class="panel-head">
+        <div class="pane-controls">
+          <h2>Direct Lending &amp; Unitranche FOLO AAL Audit</h2>
+          <span id="unitranche-summary" class="mono-sm" aria-live="polite"></span>
+        </div>
+        <div class="pane-controls">
+          <button id="unitranche-export-xlsx-btn" class="mini-btn" type="button" disabled>Unitranche .xlsx</button>
+          <button id="unitranche-copy-md-btn" class="mini-btn" type="button" disabled>Copy Unitranche Memo</button>
+          <button id="close-unitranche-btn" class="mini-btn" type="button">Close</button>
+        </div>
+      </div>
+      <div id="unitranche-summary-grid" class="covenants-grid"></div>
+      <div class="table-wrap">
+        <table class="audit-table">
+          <thead>
+            <tr>
+              <th>ID</th>
+              <th>FOLO Split / AAL Skim / OID Yield / DDTL / FCCR / Enforcement Check</th>
+              <th>Expected</th>
+              <th>Actual</th>
+              <th>Cells</th>
+              <th>Status</th>
+            </tr>
+          </thead>
+          <tbody id="unitranche-checks-tbody"></tbody>
+        </table>
+      </div>
+    </section>
+
     <!-- v3.0.0 / v12.2.0: Unified 100-Pillar Institutional IC Deal-Room Diligence Suite Drawer (100×1% = 100% EXACT!) -->
     <section id="dealroom-panel" class="panel dealroom-panel hidden">
       <div class="panel-head">
@@ -4318,7 +4350,7 @@
   </div>
 
   <footer class="footer">
-    <div><strong>Crossfoot v13.8.0</strong> &mdash; Automated mathematical tie-out (not a GAAP audit opinion or attestation). 100% client-side verification (<code>CSP connect-src 'none'</code>).</div>
+    <div><strong>Crossfoot v13.9.0</strong> &mdash; Automated mathematical tie-out (not a GAAP audit opinion or attestation). 100% client-side verification (<code>CSP connect-src 'none'</code>).</div>
   </footer>
 
   <script type="module" src="./main.js"></script>

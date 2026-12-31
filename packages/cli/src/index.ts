@@ -268,6 +268,8 @@ import {
   renderDividendRecapMarkdown,
   runSpinoffCarveoutAudit,
   renderSpinoffCarveoutMarkdown,
+  runDirectLendingUnitrancheAudit,
+  renderDirectLendingMarkdown,
   runSaasCohortAudit,
   runThreeStatementModelAudit,
   runValuationAudit,
@@ -396,6 +398,7 @@ import {
   exportProjectFinanceAuditXlsx,
   exportDividendRecapAuditXlsx,
   exportSpinoffCarveoutAuditXlsx,
+  exportDirectLendingAuditXlsx,
   exportSaasCohortAuditXlsx,
   exportSensitivityXlsx,
   exportSurgicalAuditedXlsx,
@@ -515,10 +518,12 @@ const VALUE_FLAGS = new Set([
   "lockup-dscr",
   "default-dscr",
   "discount-rate",
-  "max-leverage",
   "min-cash-cov",
   "max-dissynergy-pct",
   "max-spinco-leverage",
+  "max-fo-leverage",
+  "max-total-leverage",
+  "min-fccr",
   "currency",
   "rounding",
   "locale",
@@ -1111,6 +1116,10 @@ Usage:
     [--max-dissynergy-pct <pct>] [--max-spinco-leverage <x>] [--taxable] [--materiality <$>] [--currency <ISO>] [--client <name>] [--period <label>] [--prepared-by <init>] [--reviewer <init>]
     [--out-xlsx <spinoff.xlsx>] [--out-memo <spinoff.md>] [--json] [--fail-on-red]
 
+  crossfoot unitranche <model.xlsx|csv|tsv|pdf>
+    [--max-fo-leverage <x>] [--max-total-leverage <x>] [--min-fccr <x>] [--materiality <$>] [--currency <ISO>] [--client <name>] [--period <label>] [--prepared-by <init>] [--reviewer <init>]
+    [--out-xlsx <unitranche.xlsx>] [--out-memo <unitranche.md>] [--json] [--fail-on-red]
+
   crossfoot diligence <filing.pdf|ixbrl.htm|model.xlsx|csv> [companion.xlsx|pdf]
     [--period <label>] [--prior-period <label>] [--current-period <label>] [--materiality <$>]
     [--local-currency <EUR>] [--reporting-currency <USD>] [--fx-rates <json>]
@@ -1554,7 +1563,7 @@ export async function runCli(argv: string[]): Promise<number> {
 
   const matStr = String(flags.get("materiality") ?? "0");
   // RT23-19: Commands with decimal dollar materiality (`debt`, `captable`, `saas`, `fx`, `valuation`, `diligence`) validate materiality directly!
-  const DECIMAL_MAT_CMDS = new Set(["spinoff", "divrecap", "projfin", "rx", "capalloc", "bdc", "datacenter", "lending", "cloud", "edtech", "waste", "consulting", "entertainment", "marketplace", "chem", "wealth", "industrial", "agricpg", "healthcare", "media", "payments", "logistics", "defense", "auto", "semi", "pharma", "utility", "retail", "telecom", "airline", "bank", "reit", "extractive", "fundnav", "insurance", "saleleaseback", "securities", "govgrants", "securitize", "swcap", "capint", "convertible", "discops", "bondamort", "fairvalue", "equity", "cashflow", "consolidate", "provisions", "segment", "hedge", "goodwill", "pension", "cecl", "inventory", "ppe", "sbc", "tax", "revrec", "lease", "merger", "debt", "captable", "saas", "fx", "valuation", "diligence"]);
+  const DECIMAL_MAT_CMDS = new Set(["unitranche", "spinoff", "divrecap", "projfin", "rx", "capalloc", "bdc", "datacenter", "lending", "cloud", "edtech", "waste", "consulting", "entertainment", "marketplace", "chem", "wealth", "industrial", "agricpg", "healthcare", "media", "payments", "logistics", "defense", "auto", "semi", "pharma", "utility", "retail", "telecom", "airline", "bank", "reit", "extractive", "fundnav", "insurance", "saleleaseback", "securities", "govgrants", "securitize", "swcap", "capint", "convertible", "discops", "bondamort", "fairvalue", "equity", "cashflow", "consolidate", "provisions", "segment", "hedge", "goodwill", "pension", "cecl", "inventory", "ppe", "sbc", "tax", "revrec", "lease", "merger", "debt", "captable", "saas", "fx", "valuation", "diligence"]);
   let materialityMicro = 0n;
   if (!DECIMAL_MAT_CMDS.has(cmd ?? "")) {
     if (!/^\d+$/.test(matStr)) {
@@ -16474,6 +16483,212 @@ export async function runCli(argv: string[]): Promise<number> {
       console.log(safeMd);
     }
     return flags.get("fail-on-red") && (soReport.failCount > 0 || soReport.overallStatus === "INCOMPLETE") ? 2 : 0;
+  }
+
+  if (cmd === "unitranche") {
+    const ALLOWED_DL_FLAGS = new Set([
+      "max-fo-leverage",
+      "max-total-leverage",
+      "min-fccr",
+      "materiality",
+      "currency",
+      "client",
+      "period",
+      "prepared-by",
+      "reviewer",
+      "out-xlsx",
+      "out-memo",
+      "json",
+      "fail-on-red",
+    ]);
+    const cleanErrVal = (v: unknown) =>
+      String(v ?? "").replace(/[\x00-\x1f\x7f-\x9f\u2028\u2029]/g, "?").slice(0, 200);
+    for (const k of flags.keys()) {
+      if (!ALLOWED_DL_FLAGS.has(k)) {
+        console.error(`Error: Unknown flag '--${cleanErrVal(k)}' for 'crossfoot unitranche'.`);
+        return 1;
+      }
+    }
+    const modelPath = positionals[0];
+    if (!modelPath || positionals.length > 1) {
+      console.error(
+        "Usage: crossfoot unitranche <model.xlsx|csv|tsv|pdf> [--max-fo-leverage <x>] [--max-total-leverage <x>] [--min-fccr <x>] [--materiality <$>] [--currency <ISO>] [--client <name>] [--period <label>] [--prepared-by <init>] [--reviewer <init>] [--out-xlsx <path>] [--out-memo <path>] [--json] [--fail-on-red]",
+      );
+      return 1;
+    }
+
+    const VALID_DL_CURRENCIES = new Set([
+      "USD", "EUR", "GBP", "JPY", "CAD", "AUD", "NZD", "CHF", "INR", "KRW", "SEK", "NOK", "DKK", "HKD", "SGD", "CNY", "RMB", "ZAR", "BRL", "MXN", "TWD", "PLN", "AED", "SAR",
+    ]);
+    let dlCurrency: string | undefined;
+    if (flags.has("currency")) {
+      const rawC = String(flags.get("currency") ?? "").trim().toUpperCase();
+      if (!VALID_DL_CURRENCIES.has(rawC)) {
+        console.error(`Error: --currency must be a supported ISO-4217 code (got "${cleanErrVal(rawC)}").`);
+        return 1;
+      }
+      dlCurrency = rawC;
+    }
+
+    const parseDecOpt = (name: string, minVal: number, maxVal: number, stripRe?: RegExp): number | undefined | "ERR" => {
+      if (!flags.has(name)) return undefined;
+      const raw = String(flags.get(name) ?? "").trim();
+      const s = stripRe ? raw.replace(stripRe, "").trim() : raw;
+      if (!/^\d+(?:\.\d+)?$/.test(s)) {
+        console.error(`Error: --${name} must be a finite number in [${minVal}, ${maxVal}] (got "${cleanErrVal(raw)}").`);
+        return "ERR";
+      }
+      const n = Number(s);
+      if (!Number.isFinite(n) || n < minVal || n > maxVal) {
+        console.error(`Error: --${name} must be in [${minVal}, ${maxVal}] (got "${cleanErrVal(raw)}").`);
+        return "ERR";
+      }
+      return n;
+    };
+
+    const maxFoLevOpt = parseDecOpt("max-fo-leverage", 0.25, 15, /[x×]$/i);
+    if (maxFoLevOpt === "ERR") return 1;
+    const maxTotLevOpt = parseDecOpt("max-total-leverage", 0.5, 25, /[x×]$/i);
+    if (maxTotLevOpt === "ERR") return 1;
+    // RT129-21: Compare against effective defaults (2.5x / 6.0x) so single-flag inversions also fail fast!
+    const effFoMax = maxFoLevOpt ?? 2.5;
+    const effTotMax = maxTotLevOpt ?? 6.0;
+    if (effFoMax > effTotMax) {
+      console.error(`Error: effective --max-fo-leverage (${effFoMax}) cannot exceed effective --max-total-leverage (${effTotMax}).`);
+      return 1;
+    }
+    const minFccrOpt = parseDecOpt("min-fccr", 0.25, 10, /[x×]$/i);
+    if (minFccrOpt === "ERR") return 1;
+
+    let matOpt: number | undefined;
+    if (flags.has("materiality")) {
+      const rawM = String(flags.get("materiality") ?? "").trim();
+      if (!/^\d+(?:\.\d+)?$/.test(rawM)) {
+        console.error(`Error: --materiality must be a non-negative decimal number (got "${cleanErrVal(rawM)}").`);
+        return 1;
+      }
+      const mVal = Number(rawM);
+      if (!Number.isFinite(mVal) || mVal < 0 || mVal > 1e15) {
+        console.error(`Error: --materiality must be a finite number in [0, 1e15] (got "${cleanErrVal(rawM)}").`);
+        return 1;
+      }
+      matOpt = mVal;
+    }
+
+    const rawOutXlsx = flags.get("out-xlsx");
+    const rawOutMemo = flags.get("out-memo");
+    const outXlsx = typeof rawOutXlsx === "string" ? rawOutXlsx.trim() : undefined;
+    const outMemo = typeof rawOutMemo === "string" ? rawOutMemo.trim() : undefined;
+    if (typeof rawOutXlsx === "string" && (!outXlsx || !outXlsx.toLowerCase().endsWith(".xlsx") || /^\.xlsx$/i.test(basename(outXlsx)))) {
+      console.error(`Error: --out-xlsx must end with .xlsx and have a filename (got "${cleanErrVal(rawOutXlsx)}").`);
+      return 1;
+    }
+    if (typeof rawOutMemo === "string" && (!outMemo || !/\.(?:md|markdown|txt)$/i.test(outMemo) || /^\.(?:md|markdown|txt)$/i.test(basename(outMemo)))) {
+      console.error(`Error: --out-memo must end with .md, .markdown, or .txt and have a filename (got "${cleanErrVal(rawOutMemo)}").`);
+      return 1;
+    }
+    const colErr = findOutputPathCollision([
+      ["out-xlsx", outXlsx],
+      ["out-memo", outMemo],
+    ]);
+    if (colErr) {
+      console.error(`Error: ${cleanErrVal(colErr)}`);
+      return 1;
+    }
+    try {
+      if (outXlsx) assertNotOverwritingInputs(outXlsx, [modelPath]);
+      if (outMemo) assertNotOverwritingInputs(outMemo, [modelPath]);
+    } catch (err) {
+      console.error(`Error: ${cleanErrVal(err instanceof Error ? err.message : String(err))}`);
+      return 1;
+    }
+
+    let xlsxModel: Parameters<typeof runDirectLendingUnitrancheAudit>[0]["xlsxModel"];
+    let pdfModel: Parameters<typeof runDirectLendingUnitrancheAudit>[0]["pdfDoc"];
+    const mLow = modelPath.toLowerCase();
+    try {
+      if (mLow.endsWith(".xlsx")) {
+        const b = readBoundedFile(modelPath, MAX_XLSX_BYTES, "XLSX");
+        xlsxModel = await parseXlsxBytes(b, basename(modelPath));
+      } else if (mLow.endsWith(".csv") || mLow.endsWith(".tsv")) {
+        const b = readBoundedFile(modelPath, MAX_XLSX_BYTES, "CSV/TSV");
+        let txt: string;
+        try {
+          txt = new TextDecoder("utf-8", { fatal: true }).decode(b);
+        } catch {
+          console.error("Error: CSV/TSV model is not valid UTF-8.");
+          return 1;
+        }
+        xlsxModel = await parseCsvWorkbook(txt, basename(modelPath));
+      } else if (mLow.endsWith(".pdf")) {
+        const b = readBoundedFile(modelPath, MAX_PDF_BYTES, "PDF");
+        pdfModel = await extractPdfFinancials(b, pdfjs, { fileName: basename(modelPath) });
+      } else {
+        console.error("Error: input to 'crossfoot unitranche' must be an .xlsx, .csv, .tsv, or .pdf Direct Lending Unitranche model.");
+        return 1;
+      }
+    } catch (err) {
+      console.error(`Error reading '${cleanErrVal(modelPath)}': ${cleanErrVal(err instanceof Error ? err.message : String(err))}`);
+      return 1;
+    }
+
+    const engagement = {
+      clientName: typeof flags.get("client") === "string" ? String(flags.get("client")) : undefined,
+      engagementPeriod: typeof flags.get("period") === "string" ? String(flags.get("period")) : undefined,
+      preparedBy: typeof flags.get("prepared-by") === "string" ? String(flags.get("prepared-by")) : undefined,
+      reviewer: typeof flags.get("reviewer") === "string" ? String(flags.get("reviewer")) : undefined,
+    };
+
+    const dlReport = runDirectLendingUnitrancheAudit(
+      { xlsxModel, pdfDoc: pdfModel, sourceName: basename(modelPath) },
+      {
+        currency: dlCurrency,
+        materiality: matOpt,
+        maxFirstOutLeverageX: maxFoLevOpt,
+        maxTotalLeverageX: maxTotLevOpt,
+        minFccrX: minFccrOpt,
+      },
+    );
+    const safeMd = renderDirectLendingMarkdown(dlReport, engagement)
+      .replace(/\r\n?/g, "\n")
+      .replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f\u00AD\u061C\u200B-\u200F\u2028-\u202E\u2060-\u2069\uFEFF]/g, "?");
+    if (outXlsx) {
+      if (dlReport.overallStatus === "INCOMPLETE") {
+        console.error("WARNING: Direct Lending Unitranche Audit is INCOMPLETE (0 checks); skipping empty --out-xlsx write.");
+      } else {
+        try {
+          writeFileSync(outXlsx, exportDirectLendingAuditXlsx(dlReport, engagement));
+        } catch (err) {
+          console.error(`Error writing '${cleanErrVal(outXlsx)}': ${cleanErrVal(err instanceof Error ? err.message : String(err))}`);
+          return 1;
+        }
+      }
+    }
+    if (outMemo) {
+      if (dlReport.overallStatus === "INCOMPLETE") {
+        console.error("WARNING: Direct Lending Unitranche Audit is INCOMPLETE (0 checks); skipping empty --out-memo write.");
+      } else {
+        try {
+          writeFileSync(outMemo, safeMd, "utf-8");
+        } catch (err) {
+          console.error(`Error writing '${cleanErrVal(outMemo)}': ${cleanErrVal(err instanceof Error ? err.message : String(err))}`);
+          return 1;
+        }
+      }
+    }
+
+    if (flags.get("json")) {
+      console.log(
+        JSON.stringify(dlReport, null, 2).replace(
+          /[\x7f-\x9f\u00AD\u061C\u200B-\u200F\u2028-\u202E\u2060-\u2069\uFEFF]/g,
+          (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`,
+        ),
+      );
+    } else {
+      for (const w of dlReport.warnings) console.error(`WARNING: ${cleanErrVal(w)}`);
+      console.log(safeMd);
+    }
+    return flags.get("fail-on-red") && (dlReport.failCount > 0 || dlReport.overallStatus === "INCOMPLETE") ? 2 : 0;
   }
 
   if (cmd === "covenants") {
