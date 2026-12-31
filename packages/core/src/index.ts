@@ -128,4 +128,5 @@ export * from "./spinoffCarveoutEngine.ts";
 export * from "./directLendingUnitrancheEngine.ts";
 export * from "./convertibleArbEngine.ts";
 export * from "./ablBorrowingBaseEngine.ts";
+export * from "./reWaterfallPromoteEngine.ts";
 export * from "./dealRoom.ts";

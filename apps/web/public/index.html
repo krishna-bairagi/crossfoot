@@ -361,6 +361,7 @@
         <button id="open-unitranche-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="unitranche-panel" title="Audit Institutional Direct Lending, Unitranche First-Out / Last-Out (FOLO) AAL Skim Waterfall, OID Yield-to-Takeout, DDTL Ticking Fees, FCCR Covenants &amp; Enforcement Recovery">Unitranche FOLO</button>
         <button id="open-convarb-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="convarb-panel" title="Audit Institutional Convertible Bond Arbitrage, Parity, Conversion Premium, Straight Bond Floor, Soft-Call / Make-Whole Ratchet, Capped Call Overlay &amp; Delta-Neutral Carry">Convertible Arb</button>
         <button id="open-abl-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="abl-panel" title="Audit Institutional Asset-Based Lending (ABL) Borrowing Base Certificate (BBC), Eligible AR &amp; Inventory Dual-Cap NOLV Advance Rates, Reserves, Line Cap, Excess Availability &amp; Springing Cash Dominion">ABL / BBC</button>
+        <button id="open-rewaterfall-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="rewaterfall-panel" title="Audit Institutional Real Estate Development Waterfall, LP/GP Promote IRR Hurdles, Preferred Return, GP Catch-Up, Yield on Cost &amp; Clawback">RE Waterfall</button>
         <button id="open-dealroom-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="dealroom-panel" title="Run Unified 100-Pillar Institutional IC Deal-Room Diligence Suite &amp; Composite Score">IC Deal-Room Suite</button>
         <button id="open-model-diff-btn" class="mini-btn" type="button" title="Compare Excel Model v1 vs v2 cell-by-cell & formula-by-formula">Excel v1 vs v2 Diff</button>
         <button id="rollover-btn" class="mini-btn hidden" type="button">Compare Prior Q3 (Rollover)</button>
@@ -4139,6 +4140,37 @@
       </div>
     </section>
 
+    <!-- v14.2.0 (HISTORIC 1,550 CANONICAL FUNCTIONS · 20th ENTERPRISE SUPER-ENGINE!): Interactive Real Estate Development Waterfall & LP/GP Promote Drawer -->
+    <section id="rewaterfall-panel" class="panel rewaterfall-panel hidden" role="region" aria-label="Institutional Real Estate Development Waterfall, LP/GP Promote IRR Hurdles, Preferred Return and Clawback Audit">
+      <div class="panel-head">
+        <div class="pane-controls">
+          <h2>Real Estate Development Waterfall &amp; LP/GP Promote Audit</h2>
+          <span id="rewaterfall-summary" class="mono-sm" aria-live="polite"></span>
+        </div>
+        <div class="pane-controls">
+          <button id="rewaterfall-export-xlsx-btn" class="mini-btn" type="button" disabled>RE Waterfall .xlsx</button>
+          <button id="rewaterfall-copy-md-btn" class="mini-btn" type="button" disabled>Copy RE Memo</button>
+          <button id="close-rewaterfall-btn" class="mini-btn" type="button">Close</button>
+        </div>
+      </div>
+      <div id="rewaterfall-summary-grid" class="covenants-grid"></div>
+      <div class="table-wrap">
+        <table class="audit-table">
+          <thead>
+            <tr>
+              <th>ID</th>
+              <th>Capital Stack, Yield on Cost, Exit Valuation, Tier Splits, Promote &amp; Clawback Check</th>
+              <th>Expected</th>
+              <th>Actual</th>
+              <th>Cells</th>
+              <th>Status</th>
+            </tr>
+          </thead>
+          <tbody id="rewaterfall-checks-tbody"></tbody>
+        </table>
+      </div>
+    </section>
+
     <!-- v3.0.0 / v12.2.0: Unified 100-Pillar Institutional IC Deal-Room Diligence Suite Drawer (100×1% = 100% EXACT!) -->
     <section id="dealroom-panel" class="panel dealroom-panel hidden">
       <div class="panel-head">
@@ -4414,7 +4446,7 @@
   </div>
 
   <footer class="footer">
-    <div><strong>Crossfoot v14.1.0</strong> &mdash; Automated mathematical tie-out (not a GAAP audit opinion or attestation). 100% client-side verification (<code>CSP connect-src 'none'</code>).</div>
+    <div><strong>Crossfoot v14.2.0</strong> &mdash; Automated mathematical tie-out (not a GAAP audit opinion or attestation). 100% client-side verification (<code>CSP connect-src 'none'</code>).</div>
   </footer>
 
   <script type="module" src="./main.js"></script>

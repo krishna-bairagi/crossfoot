@@ -1748,6 +1748,17 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
             ["FTS_V141_AB", { formula: "=FTEST(Data!C2:C5,Data!E2:E5)" }],
             ["TDS_V141_AB", { formula: "=TDIST(1.85,14,2)" }],
             ["TIV_V141_AB", { formula: "=TINV(0.08,14)" }],
+            // HISTORIC v14.2.0 (1,550 CANONICAL FNS!! 1,540 -> 1,550/1,550 STRICTLY UNIQUE LIVE CALC ROWS!!): +10 Non-Duplicate Calc-24.2-native rows cross-asserted directly against v14.2.0 {CONFIDENCE,ZTEST,TTEST,STDEVP,VARP,DSTDEVP,DVARP,CHAR,CODE,CLEAN}_ADD!
+            ["CNF_V142_RE", { formula: "=CONFIDENCE(0.05,18.5,81)" }],
+            ["ZTS_V142_RE", { formula: "=ZTEST(Data!T1:T4,125,20)" }],
+            ["TTS_V142_RE", { formula: "=TTEST(Data!C2:C5,Data!T1:T4,2,3)" }],
+            ["SDP_V142_RE", { formula: "=STDEVP(14,22,31,45,63)" }],
+            ["VRP_V142_RE", { formula: "=VARP(14,22,31,45,63)" }],
+            ["DSP_V142_RE", { formula: '=DSTDEVP(Data!A1:E5,"IRR_CF",Data!I1:J2)' }],
+            ["DVP_V142_RE", { formula: '=DVARP(Data!A1:E5,"IRR_CF",Data!I1:J2)' }],
+            ["CHR_V142_RE", { formula: "=CHAR(87)" }],
+            ["COD_V142_RE", { formula: '=CODE("Waterfall")' }],
+            ["CLN_V142_RE", { formula: '=CLEAN("JV"&CHAR(7)&"Promote")' }],
           ],
         },
       ]);
@@ -3476,6 +3487,17 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
         1539: 0.21408458843586572, // FTEST_ADD(Data!C2:C5,Data!E2:E5)
         1540: 0.08553163610177728, // TDIST_ADD(1.85,14,2)
         1541: 1.8874961445504967, // TINV_ADD(0.08,14)
+        // HISTORIC v14.2.0 (1,550 CANONICAL FNS!!): RE Development Waterfall & Promote + 10 Statistical/Database/Text *_ADD handlers!
+        1542: 4.0288148571101114, // CONFIDENCE_ADD(0.05,18.5,81)
+        1543: 0.30853753872598694, // ZTEST_ADD(Data!T1:T4,125,20)
+        1544: 0.02264027162218638, // TTEST_ADD(Data!C2:C5,Data!T1:T4,2,3)
+        1545: 17.378147196982766, // STDEVP_ADD(14,22,31,45,63)
+        1546: 302, // VARP_ADD(14,22,31,45,63)
+        1547: 750, // DSTDEVP_ADD(Data!A1:E5,"IRR_CF",Data!I1:J2)
+        1548: 562500, // DVARP_ADD(Data!A1:E5,"IRR_CF",Data!I1:J2)
+        1549: "W", // CHAR_ADD(87)
+        1550: 87, // CODE_ADD("Waterfall")
+        1551: "JVPromote", // CLEAN_ADD("JV"&CHAR(7)&"Promote")
       };
 
       const parsedLocal = await parseXlsxBytes(rawBytes, "local.xlsx");
@@ -4162,6 +4184,30 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
         expect(Math.abs(Number(addRes.value) - oracleVal)).toBeLessThanOrEqual(1e-10);
       }
 
+      // HISTORIC v14.2.0 (1,550 CANONICAL FNS!!): Cross-assert ALL 10 v14.2.0 *_ADD Statistical, Database & Text handlers directly against exact Calc-24.2-native oracle rows B1542..B1551!
+      const v142CrossPairs: Array<[number, string]> = [
+        [1542, "=CONFIDENCE_ADD(0.05,18.5,81)"],
+        [1543, "=ZTEST_ADD(Data!T1:T4,125,20)"],
+        [1544, "=TTEST_ADD(Data!C2:C5,Data!T1:T4,2,3)"],
+        [1545, "=STDEVP_ADD(14,22,31,45,63)"],
+        [1546, "=VARP_ADD(14,22,31,45,63)"],
+        [1547, '=DSTDEVP_ADD(Data!A1:E5,"IRR_CF",Data!I1:J2)'],
+        [1548, '=DVARP_ADD(Data!A1:E5,"IRR_CF",Data!I1:J2)'],
+        [1549, "=CHAR_ADD(87)"],
+        [1550, '=CODE_ADD("Waterfall")'],
+        [1551, '=CLEAN_ADD("JV"&CHAR(7)&"Promote")'],
+      ];
+      for (const [rowNum, addFormula] of v142CrossPairs) {
+        const addRes = evaluateFormula(addFormula, legacyCrossCtx);
+        expect(addRes.status).toBe("OK");
+        const oracleRaw = localModel.cells.get(`B${rowNum}`)!.evaluatedValue;
+        if (typeof oracleRaw === "string") {
+          expect(addRes.value).toBe(oracleRaw);
+        } else {
+          expect(Math.abs(Number(addRes.value) - Number(oracleRaw))).toBeLessThanOrEqual(1e-10);
+        }
+      }
+
       // Surgical OOXML Export: original `xl/styles.xml` and `xl/worksheets/sheet1.xml` MUST be 100% BYTE-FOR-BYTE UNTOUCHED!
       const pack = await generateSamplePackBinary("meridian-board-pack");
       const pdf = await extractPdfFinancials(pack.pdfBytes, pdfjsLegacy as unknown as PdfJsModuleLike, {
@@ -4202,7 +4248,7 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
         expect(existsSync(loOutPath)).toBe(true);
         const parsedLo = await parseXlsxBytes(new Uint8Array(readFileSync(loOutPath)), "lo_recalc.xlsx");
         const modelSheet = parsedLo.sheets.find((s) => s.name === "Model")!;
-        // Verify EVERY SINGLE ONE of the 1540 oracle rows (B2..B1541) against REAL LibreOffice Calc!!
+        // Verify EVERY SINGLE ONE of the 1550 oracle rows (B2..B1551) against REAL LibreOffice Calc!!
         for (const rowStr of Object.keys(expectedByRow)) {
           const r = Number(rowStr);
           const cell = modelSheet.cells.get(`B${r}`)!;
@@ -4226,12 +4272,16 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
             expect(Math.abs(cell.evaluatedValue - cell.cachedValue)).toBeLessThanOrEqual(loTol);
           }
         }
-        // RT126-22: Cross-assert v13.6.0, v13.7.0, v13.8.0, v13.9.0, v14.0.0 & v14.1.0 *_ADD handlers directly against REAL LibreOffice Calc cached values!
-        for (const [rowNum, addFormula] of [...v136CrossPairs, ...v137CrossPairs, ...v138CrossPairs, ...v139CrossPairs, ...v140CrossPairs, ...v141CrossPairs]) {
+        // RT126-22: Cross-assert v13.6.0..v14.2.0 *_ADD handlers directly against REAL LibreOffice Calc cached values!
+        for (const [rowNum, addFormula] of [...v136CrossPairs, ...v137CrossPairs, ...v138CrossPairs, ...v139CrossPairs, ...v140CrossPairs, ...v141CrossPairs, ...v142CrossPairs]) {
           const addRes = evaluateFormula(addFormula, legacyCrossCtx);
           expect(addRes.status).toBe("OK");
-          const calcVal = Number(modelSheet.cells.get(`B${rowNum}`)!.cachedValue);
-          expect(Math.abs(Number(addRes.value) - calcVal)).toBeLessThanOrEqual(1e-10);
+          const calcRaw = modelSheet.cells.get(`B${rowNum}`)!.cachedValue;
+          if (typeof calcRaw === "string") {
+            expect(addRes.value).toBe(calcRaw);
+          } else {
+            expect(Math.abs(Number(addRes.value) - Number(calcRaw))).toBeLessThanOrEqual(1e-10);
+          }
         }
 
         const expPath = join(dir, "exported.xlsx");

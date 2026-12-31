@@ -294,6 +294,9 @@ import {
   formatAblMoney,
   renderAblBorrowingBaseMarkdown,
   runAblBorrowingBaseAudit,
+  formatReWaterfallMoney,
+  renderReWaterfallMarkdown,
+  runReWaterfallPromoteAudit,
   formatChemUnitMoney,
   buildSaasAuditMemoMarkdown,
   buildSignOffLedgerCsv,
@@ -537,6 +540,7 @@ import {
   type DirectLendingReport,
   type ConvertibleArbReport,
   type AblAuditReport,
+  type ReWaterfallAuditReport,
   type ReviewerSignOff,
   type RoundingMode,
   type SaasCohortAuditReport,
@@ -670,6 +674,7 @@ import {
   exportDirectLendingAuditXlsx,
   exportConvertibleArbAuditXlsx,
   exportAblBorrowingBaseAuditXlsx,
+  exportReWaterfallAuditXlsx,
   exportSaasCohortAuditXlsx,
   exportSensitivityXlsx,
   exportSurgicalAuditedXlsx,
@@ -892,6 +897,7 @@ interface StudioState {
   directLendingReport: DirectLendingReport | null;
   convArbReport: ConvertibleArbReport | null;
   ablReport: AblAuditReport | null;
+  reWaterfallReport: ReWaterfallAuditReport | null;
   dealRoomReport: DealRoomDiligenceReport | null;
   activeExcelRiskKind: string | null;
   excelRiskCursor: number;
@@ -1057,6 +1063,7 @@ const state: StudioState = {
   directLendingReport: null,
   convArbReport: null,
   ablReport: null,
+  reWaterfallReport: null,
   dealRoomReport: null,
   activeExcelRiskKind: null,
   excelRiskCursor: 0,
@@ -1773,6 +1780,7 @@ async function switchActiveBinderDoc(idx: number): Promise<void> {
   state.directLendingReport = null;
   state.convArbReport = null;
   state.ablReport = null;
+  state.reWaterfallReport = null;
   divRecapCopyGen++;
   if (divRecapCopyTimer) {
     clearTimeout(divRecapCopyTimer);
@@ -1806,6 +1814,13 @@ async function switchActiveBinderDoc(idx: number): Promise<void> {
   }
   const ablCopyBtnSw = document.getElementById("abl-copy-md-btn");
   if (ablCopyBtnSw) ablCopyBtnSw.textContent = "Copy ABL Memo";
+  reWaterfallCopyGen++;
+  if (reWaterfallCopyTimer) {
+    clearTimeout(reWaterfallCopyTimer);
+    reWaterfallCopyTimer = null;
+  }
+  const reCopyBtnSw = document.getElementById("rewaterfall-copy-md-btn");
+  if (reCopyBtnSw) reCopyBtnSw.textContent = "Copy RE Memo";
   document.getElementById("pdf-diff-panel")?.classList.add("hidden");
   document.getElementById("export-pdf-diff-xlsx-btn")?.classList.add("hidden");
   document.getElementById("copy-pdf-diff-memo-btn")?.classList.add("hidden");
@@ -1919,6 +1934,7 @@ async function loadSamplePack(packId: string, opts?: { preserveBanner?: boolean 
   state.directLendingReport = null;
   state.convArbReport = null;
   state.ablReport = null;
+  state.reWaterfallReport = null;
   document.getElementById("binder-panel")?.classList.add("hidden");
   document.getElementById("model-diff-panel")?.classList.add("hidden");
   document.getElementById("export-model-diff-xlsx-btn")?.classList.add("hidden");
@@ -2125,6 +2141,9 @@ function recomputeReportAndRender(): void {
     const ablPanelSolo = document.getElementById("abl-panel");
     if (ablPanelSolo && !ablPanelSolo.classList.contains("hidden")) recomputeAndRenderAblPanel();
     else state.ablReport = null;
+    const rePanelSolo = document.getElementById("rewaterfall-panel");
+    if (rePanelSolo && !rePanelSolo.classList.contains("hidden")) recomputeAndRenderReWaterfallPanel();
+    else state.reWaterfallReport = null;
     return;
   }
 
@@ -2912,6 +2931,12 @@ function recomputeReportAndRender(): void {
     recomputeAndRenderAblPanel();
   } else {
     state.ablReport = null;
+  }
+  const rePanel = document.getElementById("rewaterfall-panel");
+  if (rePanel && !rePanel.classList.contains("hidden")) {
+    recomputeAndRenderReWaterfallPanel();
+  } else {
+    state.reWaterfallReport = null;
   }
   // RT11-15: Keep #ixbrl-facts-view synced on materiality/rounding/recipe changes!
   if (state.ixbrlResult) {
@@ -4098,6 +4123,7 @@ function resetByodSessionState(): void {
   state.directLendingReport = null;
   state.convArbReport = null;
   state.ablReport = null;
+  state.reWaterfallReport = null;
   document.getElementById("binder-panel")?.classList.add("hidden");
   document.getElementById("model-diff-panel")?.classList.add("hidden");
   document.getElementById("export-model-diff-xlsx-btn")?.classList.add("hidden");
@@ -5764,6 +5790,7 @@ function wireEvents(): void {
   wireUnitranchePanelEvents();
   wireConvArbPanelEvents();
   wireAblPanelEvents();
+  wireReWaterfallPanelEvents();
   wireDealRoomPanelEvents();
   wireManualSnipDrag();
 }
@@ -5891,6 +5918,7 @@ function resetSensitivityAndRiskUi(): void {
   state.directLendingReport = null;
   state.convArbReport = null;
   state.ablReport = null;
+  state.reWaterfallReport = null;
   state.dealRoomReport = null;
   lastSensWorkbookFileName = "";
   const sensPanel = document.getElementById("sensitivity-panel");
@@ -7681,6 +7709,26 @@ function resetSensitivityAndRiskUi(): void {
   if (ablGrid) clearChildren(ablGrid);
   const ablTbody = document.getElementById("abl-checks-tbody");
   if (ablTbody) clearChildren(ablTbody);
+  document.getElementById("rewaterfall-panel")?.classList.add("hidden");
+  document.getElementById("open-rewaterfall-btn")?.setAttribute("aria-expanded", "false");
+  const reSummary = document.getElementById("rewaterfall-summary");
+  if (reSummary) reSummary.textContent = "";
+  const reExpBtn = document.getElementById("rewaterfall-export-xlsx-btn") as HTMLButtonElement | null;
+  if (reExpBtn) reExpBtn.disabled = true;
+  const reCopyBtn = document.getElementById("rewaterfall-copy-md-btn") as HTMLButtonElement | null;
+  reWaterfallCopyGen++;
+  if (reWaterfallCopyTimer) {
+    clearTimeout(reWaterfallCopyTimer);
+    reWaterfallCopyTimer = null;
+  }
+  if (reCopyBtn) {
+    reCopyBtn.disabled = true;
+    reCopyBtn.textContent = "Copy RE Memo";
+  }
+  const reGrid = document.getElementById("rewaterfall-summary-grid");
+  if (reGrid) clearChildren(reGrid);
+  const reTbody = document.getElementById("rewaterfall-checks-tbody");
+  if (reTbody) clearChildren(reTbody);
   const autoGrid = document.getElementById("auto-summary-grid");
   if (autoGrid) clearChildren(autoGrid);
   const autoTbody = document.getElementById("auto-checks-tbody");
@@ -35939,7 +35987,8 @@ function recomputeAndRenderConvArbPanel(): void {
 
   const matDollars = Number(state.materialityMicro) / 1_000_000;
   const matSelectEl = document.getElementById("materiality-select") as HTMLSelectElement | null;
-  const explicitZeroMat = Boolean(matSelectEl && (matSelectEl.value === "custom" || matSelectEl.value === "0") && matDollars === 0);
+  // RT132-19: Only enforce strict $0 tolerance when user explicitly selected Custom $0 (not unmodified default dropdown), matching CLI parity!
+  const explicitZeroMat = Boolean(matSelectEl && matSelectEl.value === "custom" && matDollars === 0);
   const report = runConvertibleArbAudit(
     {
       xlsxModel: state.xlsxModel ?? undefined,
@@ -36173,7 +36222,8 @@ function recomputeAndRenderAblPanel(): void {
 
   const matDollars = Number(state.materialityMicro) / 1_000_000;
   const matSelectEl = document.getElementById("materiality-select") as HTMLSelectElement | null;
-  const explicitZeroMat = Boolean(matSelectEl && (matSelectEl.value === "custom" || matSelectEl.value === "0") && matDollars === 0);
+  // RT132-19: Only enforce strict $0 tolerance when user explicitly selected Custom $0 (not unmodified default dropdown), matching CLI parity!
+  const explicitZeroMat = Boolean(matSelectEl && matSelectEl.value === "custom" && matDollars === 0);
   const report = runAblBorrowingBaseAudit(
     {
       xlsxModel: state.xlsxModel ?? undefined,
@@ -36366,6 +36416,246 @@ function wireAblPanelEvents(): void {
     } catch {
       if (gen === ablCopyGen) {
         showErrorBanner("Clipboard write blocked by browser — download ABL BBC .xlsx instead.");
+      }
+    }
+  });
+}
+
+// ── v14.2.0 (HISTORIC 1,550 CANONICAL FNS · 20th SUPER-ENGINE!): Interactive Real Estate Development Waterfall & LP/GP Promote Drawer ──
+let reWaterfallCopyGen = 0;
+let reWaterfallCopyTimer: ReturnType<typeof setTimeout> | null = null;
+
+function closeReWaterfallPanel(): void {
+  const panel = document.getElementById("rewaterfall-panel");
+  const openBtn = document.getElementById("open-rewaterfall-btn");
+  if (panel) panel.classList.add("hidden");
+  if (openBtn) openBtn.setAttribute("aria-expanded", "false");
+  reWaterfallCopyGen++;
+  if (reWaterfallCopyTimer) {
+    clearTimeout(reWaterfallCopyTimer);
+    reWaterfallCopyTimer = null;
+  }
+  const copyBtn = document.getElementById("rewaterfall-copy-md-btn");
+  if (copyBtn) copyBtn.textContent = "Copy RE Memo";
+}
+
+function recomputeAndRenderReWaterfallPanel(): void {
+  const summaryEl = document.getElementById("rewaterfall-summary");
+  const gridEl = document.getElementById("rewaterfall-summary-grid");
+  const tbody = document.getElementById("rewaterfall-checks-tbody");
+  const exportBtn = document.getElementById("rewaterfall-export-xlsx-btn") as HTMLButtonElement | null;
+  const copyBtn = document.getElementById("rewaterfall-copy-md-btn") as HTMLButtonElement | null;
+  if (!summaryEl || !gridEl || !tbody) return;
+  clearChildren(gridEl);
+  clearChildren(tbody);
+
+  const activePdf = state.pdfModel && state.pdfModel.tables.length > 0 ? state.pdfModel : undefined;
+  if (!state.xlsxModel && !activePdf) {
+    summaryEl.textContent = "Upload an Excel (.xlsx / .csv) or PDF Real Estate Development Waterfall / Promote model first.";
+    if (exportBtn) exportBtn.disabled = true;
+    if (copyBtn) copyBtn.disabled = true;
+    state.reWaterfallReport = null;
+    return;
+  }
+
+  const matDollars = Number(state.materialityMicro) / 1_000_000;
+  const matSelectEl = document.getElementById("materiality-select") as HTMLSelectElement | null;
+  // RT132-19: Only enforce strict $0 tolerance when user explicitly selected Custom $0 (not unmodified default dropdown), matching CLI parity!
+  const explicitZeroMat = Boolean(matSelectEl && matSelectEl.value === "custom" && matDollars === 0);
+  const report = runReWaterfallPromoteAudit(
+    {
+      xlsxModel: state.xlsxModel ?? undefined,
+      pdfDoc: activePdf,
+      sourceName: state.xlsxModel?.fileName || activePdf?.fileName || "workbook",
+    },
+    { materiality: matDollars > 0 ? matDollars : explicitZeroMat ? 0 : undefined },
+  );
+  state.reWaterfallReport = report;
+
+  if (report.overallStatus === "INCOMPLETE") {
+    summaryEl.textContent = report.warnings[0] || "No Real Estate Development Waterfall, LP/GP Promote, or Yield-on-Cost model detected.";
+    reWaterfallCopyGen++;
+    if (reWaterfallCopyTimer) {
+      clearTimeout(reWaterfallCopyTimer);
+      reWaterfallCopyTimer = null;
+    }
+    if (exportBtn) exportBtn.disabled = true;
+    if (copyBtn) {
+      copyBtn.disabled = true;
+      copyBtn.textContent = "Copy RE Memo";
+    }
+    return;
+  }
+  if (exportBtn) exportBtn.disabled = false;
+  if (copyBtn) copyBtn.disabled = false;
+
+  const m = report.metrics;
+  const ccy = m.currency || "USD";
+  const fmtM = (v: number | undefined) => (v !== undefined && Number.isFinite(v) ? formatReWaterfallMoney(v, ccy) : "—");
+  const fmtP = (v: number | undefined) => (v !== undefined && Number.isFinite(v) ? `${v.toFixed(2)}%` : "—");
+  const fmtX = (v: number | undefined) => (v !== undefined && Number.isFinite(v) ? `${v.toFixed(2)}×` : "—");
+  const warnSuffix = report.warnings.length > 0 ? ` · ⚠ ${report.warnings.length} note${report.warnings.length === 1 ? "" : "s"}` : "";
+  summaryEl.textContent = `RE Waterfall ${m.reScore}/100 (${m.reGrade}) · ${report.overallStatus} · YoC ${fmtP(m.yieldOnCostPct)} · Proceeds ${fmtM(m.netDistributableProceeds)} · LP EM ${fmtX(m.lpEm)} · GP Promote ${fmtM(m.gpPromoteDollars)} · ${report.passCount} Pass · ${report.warningCount} Watch · ${report.failCount} Fail${warnSuffix}`;
+
+  const cardSt = (list: ReWaterfallAuditReport["checks"]): "PASS" | "WARNING" | "FAIL" | "N/A" =>
+    list.length === 0 ? "N/A" : list.some((c) => c.status === "FAIL") ? "FAIL" : list.some((c) => c.status === "WARNING") ? "WARNING" : "PASS";
+  const addCard = (title: string, status: "PASS" | "WARNING" | "FAIL" | "N/A", lines: string[]) => {
+    const card = el("div", "covenant-card");
+    const head = el("div", "covenant-card-head");
+    head.appendChild(el("strong", "", title));
+    head.appendChild(
+      el(
+        "span",
+        `sev-badge ${status === "FAIL" ? "sev-red" : status === "WARNING" ? "sev-amber" : status === "N/A" ? "" : "sev-green"}`,
+        status === "WARNING" ? "WATCH" : status,
+      ),
+    );
+    card.appendChild(head);
+    for (const ln of lines) card.appendChild(el("div", "mono-sm", ln));
+    gridEl.appendChild(card);
+  };
+
+  const cErr = report.checks.filter((c) => c.kind === "RE_EVAL_ERROR");
+  const cCap = report.checks.filter((c) => c.kind === "RE_CAPITAL_STACK");
+  const cYield = report.checks.filter((c) => c.kind === "RE_DEV_YIELD_EXIT");
+  const cWf = report.checks.filter((c) => c.kind === "RE_WATERFALL_PROMOTE");
+
+  if (cErr.length > 0) {
+    addCard("Formula Integrity Gate", "FAIL", [
+      `${cErr.length} live formula error${cErr.length === 1 ? "" : "s"} detected on waterfall sheets`,
+      "JV distribution waterfall cannot be certified until cell errors are resolved",
+    ]);
+  }
+  addCard("Capital Stack & Co-Invest", cardSt(cCap), [
+    `Dev Cost: ${fmtM(m.totalDevCost)} · LTC: ${fmtP(m.ltcPct)}`,
+    `LP: ${fmtM(m.lpEquity)} (${fmtP(m.lpSharePct)}) · GP: ${fmtM(m.gpEquity)} (${fmtP(m.gpSharePct)})`,
+  ]);
+  addCard("Dev Yield & Exit Proceeds", cardSt(cYield), [
+    `YoC: ${fmtP(m.yieldOnCostPct)} · Cap: ${fmtP(m.exitCapRatePct)} · Spread: ${m.devSpreadBps !== undefined && Number.isFinite(m.devSpreadBps) ? `${m.devSpreadBps.toFixed(0)} bps` : "—"}`,
+    `Exit: ${fmtM(m.grossExitValue)} · Net Proceeds: ${fmtM(m.netDistributableProceeds)}`,
+  ]);
+  addCard("LP/GP Waterfall & Promote", cardSt(cWf), [
+    `LP: ${fmtM(m.totalLpDist)} (${fmtX(m.lpEm)}) · GP: ${fmtM(m.totalGpDist)} (${fmtX(m.gpEm)})`,
+    `Promote: ${fmtM(m.gpPromoteDollars)} · GP Profit Share: ${fmtP(m.gpEffectiveProfitSharePct)}${m.gpCatchUpPaid !== undefined ? ` · Catch-Up: ${fmtM(m.gpCatchUpPaid)}` : ""}`,
+  ]);
+
+  const fmtVal = (v: number | undefined, unit: ReWaterfallAuditReport["checks"][number]["unit"], c: string) => {
+    if (v === undefined || !Number.isFinite(v)) return "—";
+    if (unit === "PCT") return `${v.toFixed(2)}%`;
+    if (unit === "MULT") return `${v.toFixed(2)}×`;
+    if (unit === "BPS") return `${v.toFixed(0)} bps`;
+    return formatReWaterfallMoney(v, c);
+  };
+
+  const validSheetNames = new Set((state.xlsxModel?.sheets ?? []).map((s) => s.name.toLowerCase()));
+  for (const c of report.checks) {
+    const tr = el("tr");
+    tr.appendChild(el("td", "mono-sm", c.id));
+    const tdDesc = el("td");
+    tdDesc.appendChild(el("div", "fw-600", c.title));
+    tdDesc.appendChild(el("div", "mono-sm muted", c.detail));
+    tr.appendChild(tdDesc);
+    tr.appendChild(el("td", "mono-sm", fmtVal(c.expectedValue, c.unit, c.currency || ccy)));
+    tr.appendChild(el("td", "mono-sm", fmtVal(c.actualValue, c.unit, c.currency || ccy)));
+    const tdRefs = el("td");
+    const seenRefKeys = new Set<string>();
+    const uniqRefs = c.refs.filter((r) => {
+      const k = `${r.sheet}!${r.address}`;
+      if (seenRefKeys.has(k)) return false;
+      seenRefKeys.add(k);
+      return true;
+    });
+    if (uniqRefs.length === 0) {
+      tdRefs.appendChild(el("span", "mono-sm muted", "—"));
+    } else {
+      uniqRefs.forEach((r, idx) => {
+        if (idx > 0) tdRefs.appendChild(document.createTextNode(" "));
+        if (r.sourceKind !== "pdf" && validSheetNames.has(r.sheet.toLowerCase())) {
+          const btn = el("button", "cell-jump-btn mono-sm", `${r.sheet}!${r.address}`);
+          btn.type = "button";
+          btn.addEventListener("click", () => jumpToWorkbookCell(r.sheet, r.address));
+          tdRefs.appendChild(btn);
+        } else {
+          const refText = "sourceKind" in r && r.sourceKind === "pdf" ? r.sheet : `${r.sheet}!${r.address}`;
+          tdRefs.appendChild(el("span", "mono-sm muted", refText));
+        }
+      });
+    }
+    tr.appendChild(tdRefs);
+    const tdSt = el("td");
+    tdSt.appendChild(
+      el(
+        "span",
+        `sev-badge ${c.status === "FAIL" ? "sev-red" : c.status === "WARNING" ? "sev-amber" : "sev-green"}`,
+        c.status === "WARNING" ? "WATCH" : c.status,
+      ),
+    );
+    tr.appendChild(tdSt);
+    tbody.appendChild(tr);
+  }
+}
+
+function wireReWaterfallPanelEvents(): void {
+  const openBtn = document.getElementById("open-rewaterfall-btn");
+  const closeBtn = document.getElementById("close-rewaterfall-btn");
+  const panel = document.getElementById("rewaterfall-panel");
+  const exportXlsxBtn = document.getElementById("rewaterfall-export-xlsx-btn");
+  const copyMdBtn = document.getElementById("rewaterfall-copy-md-btn");
+
+  openBtn?.addEventListener("click", () => {
+    if (!panel) return;
+    const isHidden = panel.classList.contains("hidden");
+    if (isHidden) {
+      panel.classList.remove("hidden");
+      openBtn.setAttribute("aria-expanded", "true");
+      recomputeAndRenderReWaterfallPanel();
+    } else {
+      closeReWaterfallPanel();
+    }
+  });
+  closeBtn?.addEventListener("click", () => closeReWaterfallPanel());
+
+  exportXlsxBtn?.addEventListener("click", () => {
+    if (!state.reWaterfallReport) recomputeAndRenderReWaterfallPanel();
+    if (!state.reWaterfallReport || state.reWaterfallReport.overallStatus === "INCOMPLETE") return;
+    try {
+      const bytes = exportReWaterfallAuditXlsx(state.reWaterfallReport, state.engagement);
+      const base =
+        state.reWaterfallReport.sourceName
+          .replace(/\.(?:xlsx|csv|tsv|pdf)$/i, "")
+          .replace(/[^A-Za-z0-9._-]+/g, "_")
+          .replace(/^\.+/, "")
+          .slice(0, 48) || "re_waterfall";
+      triggerDownload(bytes, `${base}_RE_Waterfall_Audit.xlsx`, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+    } catch (err) {
+      showErrorBanner(`RE Waterfall .xlsx export failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  });
+
+  copyMdBtn?.addEventListener("click", async () => {
+    if (!state.reWaterfallReport) recomputeAndRenderReWaterfallPanel();
+    if (!state.reWaterfallReport || state.reWaterfallReport.overallStatus === "INCOMPLETE") return;
+    const gen = ++reWaterfallCopyGen;
+    if (reWaterfallCopyTimer) {
+      clearTimeout(reWaterfallCopyTimer);
+      reWaterfallCopyTimer = null;
+    }
+    const md = renderReWaterfallMarkdown(state.reWaterfallReport, state.engagement)
+      .replace(/\r\n?/g, "\n")
+      .replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f\u00AD\u061C\u200B-\u200F\u2028-\u202E\u2060-\u2069\uFEFF]/g, "?");
+    try {
+      await navigator.clipboard.writeText(md);
+      if (gen !== reWaterfallCopyGen || panel?.classList.contains("hidden")) return;
+      copyMdBtn.textContent = "Copied RE Memo ✓";
+      if (reWaterfallCopyTimer) clearTimeout(reWaterfallCopyTimer);
+      reWaterfallCopyTimer = setTimeout(() => {
+        if (gen !== reWaterfallCopyGen) return;
+        copyMdBtn.textContent = "Copy RE Memo";
+        reWaterfallCopyTimer = null;
+      }, 2000);
+    } catch {
+      if (gen === reWaterfallCopyGen) {
+        showErrorBanner("Clipboard write blocked by browser — download RE Waterfall .xlsx instead.");
       }
     }
   });

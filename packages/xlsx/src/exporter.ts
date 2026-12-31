@@ -253,6 +253,7 @@ import {
   type DirectLendingReport,
   type ConvertibleArbReport,
   type AblAuditReport,
+  type ReWaterfallAuditReport,
   type SaasCohortAuditReport,
   type EngagementMetadata,
   type ForensicAuditReport,
@@ -18858,9 +18859,10 @@ export function exportConvertibleArbAuditXlsx(
   engagement?: EngagementMetadata,
 ): Uint8Array {
   // RT130-17: Strip Unicode zero-width / BiDi controls BEFORE safeText formula-prefix check so "\u200B=CMD|..." is neutralized!
+  // RT132-17: Strip \r and Unicode line/paragraph separators (\u2028-\u2029) along with zero-width/BiDi controls BEFORE safeText!
   const clip = (s: string) =>
     s
-      .replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f\u00AD\u061C\u200B-\u200F\u202A-\u202E\u2060-\u2069\uFEFF]/g, "")
+      .replace(/[\x00-\x08\x0b\x0c\x0d\x0e-\x1f\x7f-\x9f\u00AD\u061C\u200B-\u200F\u2028-\u202E\u2060-\u2069\uFEFF]/g, "")
       .replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g, "")
       .slice(0, 32000);
   const safeText = (s: string) => {
@@ -19012,9 +19014,10 @@ export function exportAblBorrowingBaseAuditXlsx(
   report: AblAuditReport,
   engagement?: EngagementMetadata,
 ): Uint8Array {
+  // RT132-17: Strip \r and Unicode line/paragraph separators (\u2028-\u2029) along with zero-width/BiDi controls BEFORE safeText!
   const clip = (s: string) =>
     s
-      .replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f\u00AD\u061C\u200B-\u200F\u202A-\u202E\u2060-\u2069\uFEFF]/g, "")
+      .replace(/[\x00-\x08\x0b\x0c\x0d\x0e-\x1f\x7f-\x9f\u00AD\u061C\u200B-\u200F\u2028-\u202E\u2060-\u2069\uFEFF]/g, "")
       .replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g, "")
       .slice(0, 32000);
   const safeText = (s: string) => {
@@ -19178,5 +19181,194 @@ export function exportAblBorrowingBaseAuditXlsx(
   return buildCleanXlsxBytes([
     { name: "_Crossfoot_ABL_BBC_Audit", rows: [...metaRows, ...summaryRows, ...checkRows, ...warningRows] },
     { name: "_Crossfoot_BBC_Schedule", rows: schedRows },
+  ]);
+}
+
+/**
+ * Export Institutional Real Estate Development Waterfall & LP/GP Promote Audit Workpaper (.xlsx)
+ * with 2 live-formula tabs (`_Crossfoot_RE_Waterfall_Audit` + `_Crossfoot_Waterfall_Tiers`).
+ */
+export function exportReWaterfallAuditXlsx(
+  report: ReWaterfallAuditReport,
+  engagement?: EngagementMetadata,
+): Uint8Array {
+  // RT132-17: Strip \r and Unicode line/paragraph separators (\u2028-\u2029) along with zero-width/BiDi controls BEFORE safeText!
+  const clip = (s: string) =>
+    s
+      .replace(/[\x00-\x08\x0b\x0c\x0d\x0e-\x1f\x7f-\x9f\u00AD\u061C\u200B-\u200F\u2028-\u202E\u2060-\u2069\uFEFF]/g, "")
+      .replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g, "")
+      .slice(0, 32000);
+  const safeText = (s: string) => {
+    const c = clip(s);
+    return /^[=+\-@\t\r\n]/.test(c) || /^[=+\-@]/.test(c.trimStart()) ? `'${c}` : c;
+  };
+  const m = report.metrics;
+  const ccy = m.currency || "USD";
+  const isZeroDec = /^(?:JPY|KRW|VND|CLP|IDR|HUF|ISK|TWD)$/i.test(ccy);
+  const moneyStyleIdx = isZeroDec ? 8 : 5;
+  const pctStyleIdx = 4;
+
+  const metaRows: SimpleSheetInput["rows"] = [
+    ["Crossfoot Institutional Real Estate Development Waterfall & Promote Audit Workpaper", safeText(`v${report.version}`), safeText(report.sourceName || "—")],
+    ["Sponsor / JV", safeText(engagement?.clientName?.trim() || "—"), safeText(engagement?.engagementPeriod?.trim() || "—")],
+    ["Prepared By / Reviewer", safeText(engagement?.preparedBy?.trim() || "—"), safeText(engagement?.reviewer?.trim() || "—")],
+    ["Overall Status / Score", safeText(report.overallStatus), safeText(`${m.reScore}/100 (${m.reGrade})`)],
+    ["Currency", safeText(ccy), safeText(report.evaluatedAtIso)],
+    [],
+  ];
+
+  const checkHeaderRow = metaRows.length + 12;
+  const firstCheckRow = checkHeaderRow + 1;
+  const lastCheckRow = Math.max(firstCheckRow, checkHeaderRow + report.checks.length);
+  const hasChecks = report.checks.length > 0;
+
+  const summaryRows: SimpleSheetInput["rows"] = [
+    ["Summary Metric", "Value", "Formula / Notes"],
+    [
+      "Total Checks Executed",
+      hasChecks ? { formula: `=COUNTA(A${firstCheckRow}:A${lastCheckRow})`, value: report.checks.length } : 0,
+      "Live formula count",
+    ],
+    [
+      "Checks Passed (GREEN)",
+      hasChecks ? { formula: `=COUNTIF(G${firstCheckRow}:G${lastCheckRow},"PASS")`, value: report.passCount } : 0,
+      "Live PASS count",
+    ],
+    [
+      "Checks Watch (AMBER)",
+      hasChecks ? { formula: `=COUNTIF(G${firstCheckRow}:G${lastCheckRow},"WARNING")`, value: report.warningCount } : 0,
+      "Live WARNING count",
+    ],
+    [
+      "Checks Failed (RED)",
+      hasChecks ? { formula: `=COUNTIF(G${firstCheckRow}:G${lastCheckRow},"FAIL")`, value: report.failCount } : 0,
+      "Live FAIL count",
+    ],
+    [
+      "Total Development Cost",
+      m.totalDevCost !== undefined && Number.isFinite(m.totalDevCost) ? { value: m.totalDevCost, styleIdx: moneyStyleIdx } : "—",
+      safeText(`LTC ${m.ltcPct !== undefined && Number.isFinite(m.ltcPct) ? `${m.ltcPct.toFixed(2)}%` : "—"} / YoC ${m.yieldOnCostPct !== undefined && Number.isFinite(m.yieldOnCostPct) ? `${m.yieldOnCostPct.toFixed(2)}%` : "—"}`),
+    ],
+    [
+      "Net Distributable Proceeds",
+      m.netDistributableProceeds !== undefined && Number.isFinite(m.netDistributableProceeds) ? { value: m.netDistributableProceeds, styleIdx: moneyStyleIdx } : "—",
+      safeText(`Project EM ${m.projectEm !== undefined && Number.isFinite(m.projectEm) ? `${m.projectEm.toFixed(2)}x` : "—"} / Dev Spread ${m.devSpreadBps !== undefined && Number.isFinite(m.devSpreadBps) ? `${m.devSpreadBps.toFixed(0)} bps` : "—"}`),
+    ],
+    [
+      "Total LP Distributions",
+      m.totalLpDist !== undefined && Number.isFinite(m.totalLpDist) ? { value: m.totalLpDist, styleIdx: moneyStyleIdx } : "—",
+      safeText(`LP EM ${m.lpEm !== undefined && Number.isFinite(m.lpEm) ? `${m.lpEm.toFixed(2)}x` : "—"} / LP IRR ${m.lpIrrPct !== undefined && Number.isFinite(m.lpIrrPct) ? `${m.lpIrrPct.toFixed(2)}%` : "—"}`),
+    ],
+    [
+      "Total GP Distributions",
+      m.totalGpDist !== undefined && Number.isFinite(m.totalGpDist) ? { value: m.totalGpDist, styleIdx: moneyStyleIdx } : "—",
+      safeText(`GP EM ${m.gpEm !== undefined && Number.isFinite(m.gpEm) ? `${m.gpEm.toFixed(2)}x` : "—"} / GP IRR ${m.gpIrrPct !== undefined && Number.isFinite(m.gpIrrPct) ? `${m.gpIrrPct.toFixed(2)}%` : "—"}`),
+    ],
+    [
+      "GP Promote ($)",
+      m.gpPromoteDollars !== undefined && Number.isFinite(m.gpPromoteDollars) ? { value: m.gpPromoteDollars, styleIdx: moneyStyleIdx } : "—",
+      safeText(`Eff GP Profit Share ${m.gpEffectiveProfitSharePct !== undefined && Number.isFinite(m.gpEffectiveProfitSharePct) ? `${m.gpEffectiveProfitSharePct.toFixed(2)}%` : "—"}${m.gpCatchUpPaid !== undefined && Number.isFinite(m.gpCatchUpPaid) ? ` / Catch-Up ${m.gpCatchUpPaid.toFixed(2)}` : ""}`),
+    ],
+    [],
+    ["Check ID", "Category", "Audit Proof", "Expected", "Actual", "Unit", "Status", "Source Cells", "Detail"],
+  ];
+
+  const metricCell = (
+    v: number | undefined,
+    u: ReWaterfallAuditReport["checks"][number]["unit"],
+  ): SimpleSheetInput["rows"][number][number] => {
+    if (v === undefined || !Number.isFinite(v)) return "—";
+    if (u === "MONEY") return { value: v, styleIdx: moneyStyleIdx };
+    if (u === "PCT") return { value: v / 100, styleIdx: pctStyleIdx };
+    return Number(v.toFixed(4));
+  };
+
+  const checkRows: SimpleSheetInput["rows"] = report.checks.map((c) => {
+    const uniqRefs = Array.from(new Set(c.refs.map((r) => (r.sourceKind === "pdf" ? r.sheet : `${r.sheet}!${r.address}`))));
+    return [
+      safeText(c.id),
+      safeText(c.category),
+      safeText(c.title),
+      metricCell(c.expectedValue, c.unit),
+      metricCell(c.actualValue, c.unit),
+      safeText(c.unit === "MONEY" ? ccy : c.unit),
+      safeText(c.status),
+      safeText(uniqRefs.join(", ") || "—"),
+      safeText(c.detail),
+    ];
+  });
+
+  const moneyCell = (v: number | undefined): SimpleSheetInput["rows"][number][number] =>
+    v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: moneyStyleIdx } : "—";
+  const pctCell = (v: number | undefined): SimpleSheetInput["rows"][number][number] =>
+    v !== undefined && Number.isFinite(v) ? { value: v / 100, styleIdx: pctStyleIdx } : "—";
+
+  const tierRows: SimpleSheetInput["rows"] = [
+    [
+      "Waterfall Tier",
+      "Hurdle IRR (%)",
+      "LP Split (%)",
+      "GP Split (%)",
+      safeText(`Tier Total (${ccy})`),
+      safeText(`LP Distribution (${ccy})`),
+      safeText(`GP Distribution (${ccy})`),
+    ],
+  ];
+  const tFirst = 2;
+  for (const t of report.waterfallTiers) {
+    tierRows.push([
+      safeText(t.tierLabel),
+      pctCell(t.hurdleIrrPct),
+      pctCell(t.lpSplitPct),
+      pctCell(t.gpSplitPct),
+      moneyCell(t.tierTotalDist),
+      moneyCell(t.lpDist),
+      moneyCell(t.gpDist),
+    ]);
+  }
+  if (report.waterfallTiers.length > 0) {
+    const tLast = tierRows.length;
+    // RT132-17: Filter Number.isFinite so a single NaN/Infinity never corrupts live SUM cached values!
+    const sumTot = report.waterfallTiers.reduce((s, t) => s + (t.tierTotalDist !== undefined && Number.isFinite(t.tierTotalDist) ? t.tierTotalDist : 0), 0);
+    const sumLp = report.waterfallTiers.reduce((s, t) => s + (t.lpDist !== undefined && Number.isFinite(t.lpDist) ? t.lpDist : 0), 0);
+    const sumGp = report.waterfallTiers.reduce((s, t) => s + (t.gpDist !== undefined && Number.isFinite(t.gpDist) ? t.gpDist : 0), 0);
+    tierRows.push([
+      "Total Waterfall Distributions (Live Formulas)",
+      "—",
+      "—",
+      "—",
+      { formula: `=SUM(E${tFirst}:E${tLast})`, value: sumTot, styleIdx: moneyStyleIdx },
+      { formula: `=SUM(F${tFirst}:F${tLast})`, value: sumLp, styleIdx: moneyStyleIdx },
+      { formula: `=SUM(G${tFirst}:G${tLast})`, value: sumGp, styleIdx: moneyStyleIdx },
+    ]);
+  } else {
+    // RT132-17: Compute implied distribution split % (NOT co-invest %) in the no-tier summary fallback row!
+    const impliedLpDistPct =
+      m.netDistributableProceeds && m.netDistributableProceeds > 0 && m.totalLpDist !== undefined
+        ? (m.totalLpDist / m.netDistributableProceeds) * 100
+        : undefined;
+    const impliedGpDistPct =
+      m.netDistributableProceeds && m.netDistributableProceeds > 0 && m.totalGpDist !== undefined
+        ? (m.totalGpDist / m.netDistributableProceeds) * 100
+        : undefined;
+    tierRows.push([
+      "Summary Implied Distribution Split (No Tier Schedule)",
+      pctCell(m.prefReturnPct),
+      pctCell(impliedLpDistPct),
+      pctCell(impliedGpDistPct),
+      moneyCell(m.netDistributableProceeds),
+      moneyCell(m.totalLpDist),
+      moneyCell(m.totalGpDist),
+    ]);
+  }
+
+  const warningRows: SimpleSheetInput["rows"] =
+    report.warnings.length > 0
+      ? [[], ["Warnings / Scope Notes", "Detail"], ...report.warnings.map((w, i) => [`WARN-${i + 1}`, safeText(w)])]
+      : [];
+
+  return buildCleanXlsxBytes([
+    { name: "_Crossfoot_RE_Waterfall_Audit", rows: [...metaRows, ...summaryRows, ...checkRows, ...warningRows] },
+    { name: "_Crossfoot_Waterfall_Tiers", rows: tierRows },
   ]);
 }
