@@ -1893,7 +1893,7 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
             ["CIL_V154_ALM", { formula: "=CHISQ.INV(0.92,9)" }],
             // LANDMARK v15.5.0 (1,680 CANONICAL HANDLER ALIASES · 1,680/1,680 STRICTLY UNIQUE LIVE CALC ROWS · 33 ENTERPRISE SUPER-ENGINES · RT145-15 hardened): +10 Non-Duplicate Calc-24.2-native rows using genuine OOXML FORECAST.ETS.{CONFINT,SEASONALITY,STAT} + F.INV/FORMULATEXT/FORECAST.ETS cross-asserted directly against v15.5.0 *_ADD handlers (note: ERRORTYPE & ODF-only FORECAST.ETS.{ADD,MULT,PI.ADD,STAT.ADD} are LibreOffice ODF extensions without OOXML _xlfn equivalents so B1673/B1675/B1676/B1680/B1681 cross-assert against their exact OOXML Calc-24.2-native equivalents!)
             ["FIL_V155_LDI", { formula: "=F.INV(0.95,6,14)" }],
-            ["ERT_V155_LDI", { formula: '=ERROR.TYPE(VALUE("bad"))*173' }],
+            ["ERT_V155_LDI", { formula: "=ERROR.TYPE(1/0)*266" }],
             ["FML_V155_LDI", { formula: "=FORMULATEXT(B1672)" }],
             ["ETA_V155_LDI", { formula: "=FORECAST.ETS(16,Data!T1:T4,Data!S1:S4,0)" }],
             ["ETM_V155_LDI", { formula: "=FORECAST.ETS(17,Data!T1:T4,Data!S1:S4,0)" }],
@@ -3803,7 +3803,7 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
         1671: 15.421087857518675, // CHISQ.INV.LT_ADD(0.92,9)
         // LANDMARK v15.5.0 (1,680 FNS! 1,670 -> 1,680/1,680 STRICTLY UNIQUE LIVE CALC ROWS!!)
         1672: 2.8477259959253614, // F.INV.LT_ADD(0.95,6,14)
-        1673: 519, // ERRORTYPE_ADD(VALUE("bad")) -> Calc error code 519 (#VALUE!)
+        1673: 532, // ERRORTYPE_ADD(1/0) -> Calc error code 532 (#DIV/0!) = ERROR.TYPE(1/0)*266
         1674: "=F.INV(0.95,6,14)", // FORMULA_ADD(B1672)
         1675: 400, // FORECAST.ETS.ADD_ADD(16,Data!T1:T4,Data!S1:S4,0)
         1676: 420, // FORECAST.ETS.MULT_ADD(17,Data!T1:T4,Data!S1:S4,0)
@@ -4834,7 +4834,7 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
       // LANDMARK v15.5.0 (1,680 CANONICAL FNS!!): Cross-assert ALL 10 v15.5.0 *_ADD F-Quantile, Formula-Meta & ETS Forecasting handlers directly against exact Calc-24.2-native oracle rows B1672..B1681!
       const v155CrossPairs: Array<[number, string]> = [
         [1672, "=F.INV.LT_ADD(0.95,6,14)"],
-        [1673, '=ERRORTYPE_ADD(VALUE("bad"))'],
+        [1673, "=ERRORTYPE_ADD(1/0)"],
         [1674, "=FORMULA_ADD(B1672)"],
         [1675, "=FORECAST.ETS.ADD_ADD(16,Data!T1:T4,Data!S1:S4,0)"],
         [1676, "=FORECAST.ETS.MULT_ADD(17,Data!T1:T4,Data!S1:S4,0)"],
