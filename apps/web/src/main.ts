@@ -358,6 +358,9 @@ import {
   formatTonnes,
   renderCarbonEtsTransitionMarkdown,
   runCarbonEtsTransitionAudit,
+  formatCreMoney,
+  renderCreDebtConstructionMarkdown,
+  runCreDebtConstructionAudit,
   formatChemUnitMoney,
   buildSaasAuditMemoMarkdown,
   buildSignOffLedgerCsv,
@@ -622,6 +625,7 @@ import {
   type PppInfraAuditReport,
   type SubLineAuditReport,
   type CarbonEtsAuditReport,
+  type CreDebtAuditReport,
   type ReviewerSignOff,
   type RoundingMode,
   type SaasCohortAuditReport,
@@ -776,6 +780,7 @@ import {
   exportPppInfraAuditXlsx,
   exportFundFinanceSubLineAuditXlsx,
   exportCarbonEtsTransitionAuditXlsx,
+  exportCreDebtConstructionAuditXlsx,
   exportSaasCohortAuditXlsx,
   exportSensitivityXlsx,
   exportSurgicalAuditedXlsx,
@@ -1019,6 +1024,7 @@ interface StudioState {
   pppReport: PppInfraAuditReport | null;
   subLineReport: SubLineAuditReport | null;
   carbonReport: CarbonEtsAuditReport | null;
+  creDebtReport: CreDebtAuditReport | null;
   dealRoomReport: DealRoomDiligenceReport | null;
   activeExcelRiskKind: string | null;
   excelRiskCursor: number;
@@ -1205,6 +1211,7 @@ const state: StudioState = {
   pppReport: null,
   subLineReport: null,
   carbonReport: null,
+  creDebtReport: null,
   dealRoomReport: null,
   activeExcelRiskKind: null,
   excelRiskCursor: 0,
@@ -1958,6 +1965,8 @@ async function switchActiveBinderDoc(idx: number): Promise<void> {
   resetSubLineCopyState();
   state.carbonReport = null;
   resetCarbonCopyState();
+  state.creDebtReport = null;
+  resetCreDebtCopyState();
   divRecapCopyGen++;
   if (divRecapCopyTimer) {
     clearTimeout(divRecapCopyTimer);
@@ -2176,6 +2185,8 @@ async function loadSamplePack(packId: string, opts?: { preserveBanner?: boolean 
   resetSubLineCopyState();
   state.carbonReport = null;
   resetCarbonCopyState();
+  state.creDebtReport = null;
+  resetCreDebtCopyState();
   document.getElementById("binder-panel")?.classList.add("hidden");
   document.getElementById("model-diff-panel")?.classList.add("hidden");
   document.getElementById("export-model-diff-xlsx-btn")?.classList.add("hidden");
@@ -2489,6 +2500,12 @@ function recomputeReportAndRender(): void {
     else {
       state.carbonReport = null;
       resetCarbonCopyState();
+    }
+    const creDebtPanelSolo = document.getElementById("credebt-panel");
+    if (creDebtPanelSolo && !creDebtPanelSolo.classList.contains("hidden")) recomputeAndRenderCreDebtPanel();
+    else {
+      state.creDebtReport = null;
+      resetCreDebtCopyState();
     }
     return;
   }
@@ -3418,6 +3435,13 @@ function recomputeReportAndRender(): void {
   } else {
     state.carbonReport = null;
     resetCarbonCopyState();
+  }
+  const creDebtPanel = document.getElementById("credebt-panel");
+  if (creDebtPanel && !creDebtPanel.classList.contains("hidden")) {
+    recomputeAndRenderCreDebtPanel();
+  } else {
+    state.creDebtReport = null;
+    resetCreDebtCopyState();
   }
   // RT11-15: Keep #ixbrl-facts-view synced on materiality/rounding/recipe changes!
   if (state.ixbrlResult) {
@@ -4641,6 +4665,8 @@ function resetByodSessionState(): void {
   resetSubLineCopyState();
   state.carbonReport = null;
   resetCarbonCopyState();
+  state.creDebtReport = null;
+  resetCreDebtCopyState();
   document.getElementById("binder-panel")?.classList.add("hidden");
   document.getElementById("model-diff-panel")?.classList.add("hidden");
   document.getElementById("export-model-diff-xlsx-btn")?.classList.add("hidden");
@@ -5651,6 +5677,7 @@ function wireEvents(): void {
       closePppPanel();
       closeSubLinePanel();
       closeCarbonPanel();
+      closeCreDebtPanel();
       return;
     }
 
@@ -6338,6 +6365,7 @@ function wireEvents(): void {
   wirePppPanelEvents();
   wireSubLinePanelEvents();
   wireCarbonPanelEvents();
+  wireCreDebtPanelEvents();
   wireDealRoomPanelEvents();
   wireManualSnipDrag();
 }
@@ -6502,6 +6530,8 @@ function resetSensitivityAndRiskUi(): void {
   resetSubLineCopyState();
   state.carbonReport = null;
   resetCarbonCopyState();
+  state.creDebtReport = null;
+  resetCreDebtCopyState();
   state.dealRoomReport = null;
   lastSensWorkbookFileName = "";
   const sensPanel = document.getElementById("sensitivity-panel");
@@ -8609,6 +8639,20 @@ function resetSensitivityAndRiskUi(): void {
   if (carbonGrid) clearChildren(carbonGrid);
   const carbonTbody = document.getElementById("carbon-checks-tbody");
   if (carbonTbody) clearChildren(carbonTbody);
+  document.getElementById("credebt-panel")?.classList.add("hidden");
+  document.getElementById("open-credebt-btn")?.setAttribute("aria-expanded", "false");
+  state.creDebtReport = null;
+  const creDebtSummary = document.getElementById("credebt-summary");
+  if (creDebtSummary) creDebtSummary.textContent = "";
+  const creDebtExpBtn = document.getElementById("credebt-export-xlsx-btn") as HTMLButtonElement | null;
+  if (creDebtExpBtn) creDebtExpBtn.disabled = true;
+  const creDebtCopyBtn = document.getElementById("credebt-copy-md-btn") as HTMLButtonElement | null;
+  resetCreDebtCopyState();
+  if (creDebtCopyBtn) creDebtCopyBtn.disabled = true;
+  const creDebtGrid = document.getElementById("credebt-summary-grid");
+  if (creDebtGrid) clearChildren(creDebtGrid);
+  const creDebtTbody = document.getElementById("credebt-checks-tbody");
+  if (creDebtTbody) clearChildren(creDebtTbody);
   const autoGrid = document.getElementById("auto-summary-grid");
   if (autoGrid) clearChildren(autoGrid);
   const autoTbody = document.getElementById("auto-checks-tbody");
@@ -42492,6 +42536,250 @@ function wireCarbonPanelEvents(): void {
       if (gen === carbonCopyGen) {
         copyMdBtn.textContent = "Copy Carbon Memo";
         showErrorBanner("Clipboard write blocked by browser — download Carbon / ETS .xlsx instead.");
+      }
+    }
+  });
+}
+
+// ── v16.3.0 (1,760 CANONICAL FNS · 41st ENTERPRISE SUPER-ENGINE): CRE Debt, Construction Loan & Mezzanine Drawdown Drawer ──
+let creDebtCopyGen = 0;
+let creDebtCopyTimer: ReturnType<typeof setTimeout> | null = null;
+
+function resetCreDebtCopyState(): void {
+  creDebtCopyGen++;
+  if (creDebtCopyTimer) {
+    clearTimeout(creDebtCopyTimer);
+    creDebtCopyTimer = null;
+  }
+  const copyBtn = document.getElementById("credebt-copy-md-btn");
+  if (copyBtn) copyBtn.textContent = "Copy CRE Debt Memo";
+}
+
+function closeCreDebtPanel(): void {
+  const panel = document.getElementById("credebt-panel");
+  const openBtn = document.getElementById("open-credebt-btn");
+  if (panel) panel.classList.add("hidden");
+  if (openBtn) openBtn.setAttribute("aria-expanded", "false");
+  resetCreDebtCopyState();
+}
+
+function recomputeAndRenderCreDebtPanel(): void {
+  const summaryEl = document.getElementById("credebt-summary");
+  const gridEl = document.getElementById("credebt-summary-grid");
+  const tbody = document.getElementById("credebt-checks-tbody");
+  const exportBtn = document.getElementById("credebt-export-xlsx-btn") as HTMLButtonElement | null;
+  const copyBtn = document.getElementById("credebt-copy-md-btn") as HTMLButtonElement | null;
+  if (!summaryEl || !gridEl || !tbody) return;
+  resetCreDebtCopyState();
+  clearChildren(gridEl);
+  clearChildren(tbody);
+
+  const activePdfRaw = state.pdfModel && (state.pdfModel.tables.length > 0 || state.pdfModel.narrativeClaims.length > 0) ? state.pdfModel : undefined;
+  const activePdf = activePdfRaw
+    ? applyTableScaleOverrides(activePdfRaw, state.tableScaleOverrides, state.roundingMode)
+    : undefined;
+  if (!state.xlsxModel && !activePdf) {
+    summaryEl.textContent = "Upload an Excel (.xlsx / .csv) or PDF CRE Debt / Construction Loan Drawdown model first.";
+    if (exportBtn) exportBtn.disabled = true;
+    if (copyBtn) copyBtn.disabled = true;
+    state.creDebtReport = null;
+    return;
+  }
+
+  const matDollars = Number(state.materialityMicro) / 1_000_000;
+  const matSelectEl = document.getElementById("materiality-select") as HTMLSelectElement | null;
+  const explicitZeroMat = Boolean(matSelectEl && matSelectEl.value === "custom" && matDollars === 0);
+  const report = runCreDebtConstructionAudit({
+    xlsxModel: state.xlsxModel ?? undefined,
+    pdfModel: activePdf,
+    options: { materiality: matDollars > 0 ? matDollars : explicitZeroMat ? 0 : undefined },
+  });
+  state.creDebtReport = report;
+
+  if (report.overallStatus === "INCOMPLETE") {
+    summaryEl.textContent = report.warnings[0] || "No Institutional CRE Debt / Construction Loan model detected.";
+    if (exportBtn) exportBtn.disabled = true;
+    if (copyBtn) copyBtn.disabled = true;
+    return;
+  }
+  if (exportBtn) exportBtn.disabled = false;
+  if (copyBtn) copyBtn.disabled = false;
+
+  const m = report.metrics;
+  const ccy = m.currency || "USD";
+  const fm = (v?: number) => (v !== undefined && Number.isFinite(v) ? formatCreMoney(v, ccy) : "—");
+  const fp = (v?: number) => (v !== undefined && Number.isFinite(v) ? `${v.toFixed(2)}%` : "—");
+  const fx = (v?: number) => (v !== undefined && Number.isFinite(v) ? `${v.toFixed(2)}x` : "—");
+  const warnSuffix = report.warnings.length > 0 ? ` · ⚠ ${report.warnings.length} note${report.warnings.length === 1 ? "" : "s"}` : "";
+  summaryEl.textContent = `CRE Debt ${m.creDebtScore}/100 (${m.creDebtGrade}) · ${report.overallStatus} · LTC ${fp(m.ltcPct)} · LTV ${fp(m.stabilizedLtvPct)} · DY ${fp(m.debtYieldPct)} · Bal ${fm(m.balancingSurplusDeficit)} · ${report.passCount} Pass · ${report.warningCount} Watch · ${report.failCount} Fail${warnSuffix}`;
+
+  const cardSt = (list: CreDebtAuditReport["checks"]): "PASS" | "WARNING" | "FAIL" | "N/A" =>
+    list.length === 0 ? "N/A" : list.some((c) => c.status === "FAIL") ? "FAIL" : list.some((c) => c.status === "WARNING") ? "WARNING" : "PASS";
+  const addCard = (title: string, status: "PASS" | "WARNING" | "FAIL" | "N/A", lines: string[]) => {
+    const card = el("div", "covenant-card");
+    const head = el("div", "covenant-card-head");
+    head.appendChild(el("strong", "", title));
+    head.appendChild(
+      el(
+        "span",
+        `sev-badge ${status === "FAIL" ? "sev-red" : status === "WARNING" ? "sev-amber" : status === "N/A" ? "" : "sev-green"}`,
+        status === "WARNING" ? "WATCH" : status,
+      ),
+    );
+    card.appendChild(head);
+    for (const ln of lines) card.appendChild(el("div", "mono-sm", ln));
+    gridEl.appendChild(card);
+  };
+
+  const cErr = report.checks.filter((c) => c.kind === "CREDEBT_EVAL_ERROR");
+  const cCap = report.checks.filter((c) => c.kind === "CREDEBT_CAPITAL_STACK");
+  const cBal = report.checks.filter((c) => c.kind === "CREDEBT_IN_BALANCE");
+  const cMez = report.checks.filter((c) => c.kind === "CREDEBT_MEZZ_INTERCREDITOR");
+  const cDrw = report.checks.filter((c) => c.kind === "CREDEBT_DRAW_SCHEDULE");
+
+  if (cErr.length > 0) {
+    addCard("Formula Integrity Gate", "FAIL", [
+      `${cErr.length} live formula error${cErr.length === 1 ? "" : "s"} detected on CRE Debt sheets`,
+      "Construction draw requests & in-balance certificates cannot be approved until broken formulas are fixed",
+    ]);
+  }
+  addCard("Capital Stack, LTC & LTV", cardSt(cCap), [
+    `Project Cost: ${fm(m.totalProjectCost)} · Debt: ${fm(m.totalDebtCommitment)} · Equity: ${fm(m.sponsorEquityCommitment)}`,
+    `LTC: ${fp(m.ltcPct)} · LTV: ${fp(m.stabilizedLtvPct)} · DY: ${fp(m.debtYieldPct)} · DSCR: ${fx(m.stabilizedDscrX)}`,
+  ]);
+  addCard("In-Balance & Reserves", cardSt(cBal), [
+    `Cost to Complete: ${fm(m.costToComplete)} · Unfunded Loan: ${fm(m.unfundedLoanAvailability)} · Cushion: ${fm(m.balancingSurplusDeficit)}`,
+    `Contingency: ${fp(m.contingencyPct)} · Interest Reserve Cov: ${fp(m.interestReserveCoveragePct)}`,
+  ]);
+  addCard("Mezzanine & Intercreditor", cardSt(cMez), [
+    `Senior: ${fm(m.seniorLoanCommitment)} @ ${fp(m.seniorRatePct)} · Mezz: ${fm(m.mezzanineLoanCommitment)} @ ${fp(m.mezzRatePct)}`,
+    `Blended Rate: ${fp(m.blendedRatePct)} · Mezz DSCR: ${fx(m.mezzDscrX)}`,
+  ]);
+  if (cDrw.length > 0) {
+    addCard("Construction Draw Schedule", cardSt(cDrw), [
+      `Cost Lines: ${m.drawLineCount} · Budget: ${fm(m.scheduleTotalBudget)} · Drawn: ${fm(m.scheduleTotalDrawn)}`,
+      `Remaining Cost: ${fm(m.scheduleTotalRemaining)}`,
+    ]);
+  }
+
+  const fmtVal = (v: number | undefined, unit: CreDebtAuditReport["checks"][number]["unit"], c: string) => {
+    if (v === undefined || !Number.isFinite(v)) return "—";
+    if (unit === "PCT") return `${v.toFixed(2)}%`;
+    if (unit === "X") return `${v.toFixed(2)}x`;
+    return formatCreMoney(v, c);
+  };
+
+  const validSheetNames = new Set((state.xlsxModel?.sheets ?? []).map((s) => s.name.toLowerCase()));
+  for (const c of report.checks) {
+    const tr = el("tr");
+    tr.appendChild(el("td", "mono-sm", c.id));
+    const tdDesc = el("td");
+    tdDesc.appendChild(el("div", "fw-600", c.title));
+    tdDesc.appendChild(el("div", "mono-sm muted", c.detail));
+    tr.appendChild(tdDesc);
+    tr.appendChild(el("td", "mono-sm", fmtVal(c.expectedValue, c.unit, c.currency || ccy)));
+    tr.appendChild(el("td", "mono-sm", fmtVal(c.actualValue, c.unit, c.currency || ccy)));
+    const tdRefs = el("td");
+    const seenRefKeys = new Set<string>();
+    const uniqRefs = c.refs.filter((r) => {
+      const k = `${r.sourceKind ?? "xlsx"}:${r.sheet}!${r.address}`;
+      if (seenRefKeys.has(k)) return false;
+      seenRefKeys.add(k);
+      return true;
+    });
+    if (uniqRefs.length === 0) {
+      tdRefs.appendChild(el("span", "mono-sm muted", "—"));
+    } else {
+      uniqRefs.forEach((r, idx) => {
+        if (idx > 0) tdRefs.appendChild(document.createTextNode(" "));
+        if (r.sourceKind !== "pdf" && validSheetNames.has(r.sheet.toLowerCase())) {
+          const btn = el("button", "cell-jump-btn mono-sm", `${r.sheet}!${r.address}`);
+          btn.type = "button";
+          btn.addEventListener("click", () => jumpToWorkbookCell(r.sheet, r.address));
+          tdRefs.appendChild(btn);
+        } else {
+          const refText = r.sourceKind === "pdf" ? `${r.sheet} (${r.address})` : `${r.sheet}!${r.address}`;
+          tdRefs.appendChild(el("span", "mono-sm muted", refText));
+        }
+      });
+    }
+    tr.appendChild(tdRefs);
+    const tdSt = el("td");
+    tdSt.appendChild(
+      el(
+        "span",
+        `sev-badge ${c.status === "FAIL" ? "sev-red" : c.status === "WARNING" ? "sev-amber" : "sev-green"}`,
+        c.status === "WARNING" ? "WATCH" : c.status,
+      ),
+    );
+    tr.appendChild(tdSt);
+    tbody.appendChild(tr);
+  }
+}
+
+function wireCreDebtPanelEvents(): void {
+  const openBtn = document.getElementById("open-credebt-btn");
+  const closeBtn = document.getElementById("close-credebt-btn");
+  const panel = document.getElementById("credebt-panel");
+  const exportXlsxBtn = document.getElementById("credebt-export-xlsx-btn");
+  const copyMdBtn = document.getElementById("credebt-copy-md-btn");
+
+  openBtn?.addEventListener("click", () => {
+    if (!panel) return;
+    const isHidden = panel.classList.contains("hidden");
+    if (isHidden) {
+      panel.classList.remove("hidden");
+      openBtn.setAttribute("aria-expanded", "true");
+      recomputeAndRenderCreDebtPanel();
+    } else {
+      closeCreDebtPanel();
+    }
+  });
+  closeBtn?.addEventListener("click", () => closeCreDebtPanel());
+
+  exportXlsxBtn?.addEventListener("click", () => {
+    if (!state.creDebtReport) recomputeAndRenderCreDebtPanel();
+    if (!state.creDebtReport || state.creDebtReport.overallStatus === "INCOMPLETE") return;
+    try {
+      const bytes = exportCreDebtConstructionAuditXlsx(state.creDebtReport, state.engagement);
+      const base =
+        state.creDebtReport.sourceName
+          .replace(/\.(?:xlsx|csv|tsv|pdf)$/i, "")
+          .replace(/[^A-Za-z0-9._-]+/g, "_")
+          .replace(/^\.+/, "")
+          .slice(0, 48) || "cre_debt_construction";
+      triggerDownload(bytes, `${base}_CRE_Debt_Audit.xlsx`, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+    } catch (err) {
+      showErrorBanner(`CRE Debt .xlsx export failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  });
+
+  copyMdBtn?.addEventListener("click", async () => {
+    if (!state.creDebtReport) recomputeAndRenderCreDebtPanel();
+    if (!state.creDebtReport || state.creDebtReport.overallStatus === "INCOMPLETE") return;
+    const gen = ++creDebtCopyGen;
+    if (creDebtCopyTimer) {
+      clearTimeout(creDebtCopyTimer);
+      creDebtCopyTimer = null;
+    }
+    const md = renderCreDebtConstructionMarkdown(state.creDebtReport, state.engagement)
+      .replace(/\r\n?/g, "\n")
+      .replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f\u00AD\u061C\u200B-\u200F\u2028-\u202E\u2060-\u2069\uFEFF]/g, "?");
+    copyMdBtn.textContent = "Copy CRE Debt Memo";
+    try {
+      await navigator.clipboard.writeText(md);
+      if (gen !== creDebtCopyGen || panel?.classList.contains("hidden")) return;
+      copyMdBtn.textContent = "Copied CRE Debt Memo ✓";
+      if (creDebtCopyTimer) clearTimeout(creDebtCopyTimer);
+      creDebtCopyTimer = setTimeout(() => {
+        if (gen !== creDebtCopyGen) return;
+        copyMdBtn.textContent = "Copy CRE Debt Memo";
+        creDebtCopyTimer = null;
+      }, 2000);
+    } catch {
+      if (gen === creDebtCopyGen) {
+        copyMdBtn.textContent = "Copy CRE Debt Memo";
+        showErrorBanner("Clipboard write blocked by browser — download CRE Debt .xlsx instead.");
       }
     }
   });
