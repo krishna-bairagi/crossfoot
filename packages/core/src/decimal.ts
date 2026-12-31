@@ -367,17 +367,17 @@ export function detectScaleBanner(text: string): bigint {
  */
 export function detectRowScaleOverride(rowLabel: string): bigint | undefined {
   const lower = rowLabel.toLowerCase().trim();
-  // RT123-01 + RT124-02: Exempt per-share prices, multiples & free float BEFORE dollar-noun guard,
-  // while keeping monetary lines like "Total Shareholder Return ($)" or "Dividend Payout ($)" scaled!
+  // RT123-01 + RT124-02 + RT130-02: Exempt per-share prices, multiples & free float BEFORE dollar-noun guard,
+  // while keeping monetary total/cost/adjustment lines ("Bond Floor Adjustment ($M)", "Conversion Price ($M)") scaled!
   if (/\b(?:offer(?:ing)?\s*price|price\s*range(?:\s*(?:low|high|bottom|top))?|ev\s*\/\s*(?:ltm|ntm|fwd|forward)|free\s*float|share\s*price|stock\s*price|repurchase\s*price|dividend\s*per\s*share|dps)\b|\/\s*sh(?:are)?\b/.test(lower)) {
     return 1n;
   }
-  // Explicit dollar/currency lines ("Gross Margin Dollars", "First-Out Leverage ($M)", "Unitranche Spread (USD)", "SOFR Rate Cap", "FO Leverage Fee") keep the table's monetary scale!
-  if (/\b(?:dollars?|loans?|swap|reserve|liability|expense|cost|asset|amount|value|(?:spread|coupon)\s+income|payments?|fees?|proceeds|in\s+(?:millions?|thousands?|billions?))\b|\b(?:sofr\s*rate\s*cap|interest\s*rate\s*cap)\b|\(\s*(?:(?:us|c|a|nz|mx|nt|hk|s|r)?[$€£¥₹₩]|usd|eur|gbp|cad|aud|nzd|chf|jpy|inr|krw)\s*(?:mm|bn|m|k|b)?\s*\)/.test(lower)) {
+  // Explicit dollar/currency lines ("Gross Margin Dollars", "First-Out Leverage ($M)", "Bond Floor Adjustment ($M)", "Conversion Price ($M)") keep the table's monetary scale!
+  if (/\b(?:dollars?|loans?|swap|reserve|liability|expense|cost|asset|amount|value|adjustment|discount|total\s+bond\s*price|aggregate|(?:spread|coupon)\s+income|payments?|fees?|proceeds|in\s+(?:millions?|thousands?|billions?))\b|\b(?:sofr\s*rate\s*cap|interest\s*rate\s*cap)\b|\(\s*(?:(?:us|c|a|nz|mx|nt|hk|s|r)?[$€£¥₹₩]|usd|eur|gbp|cad|aud|nzd|chf|jpy|inr|krw)\s*(?:mm|bn|m|k|b)?\s*\)/.test(lower)) {
     if (/%|\bper\s+share\b|\beps\b|\bbps\b/.test(lower)) return 1n;
     return undefined;
   }
-  if (/\b(?:per\s+share|eps|earnings\s+per|diluted\s+eps|basic\s+eps)\b/.test(lower)) {
+  if (/\b(?:per\s+share|eps|earnings\s+per|diluted\s+eps|basic\s+eps|conversion\s*price|bond\s*price|bond\s*floor|soft[\s-]*call\s*(?:trigger\s*)?price|capped\s*call\s*cap\s*price)\b/.test(lower)) {
     return 1n;
   }
   if (/\bshares?\s*\(\s*in\s+thousands?\s*\)/.test(lower)) return 1_000n;

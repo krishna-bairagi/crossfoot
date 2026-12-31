@@ -251,6 +251,7 @@ import {
   type DividendRecapReport,
   type SpinoffCarveoutReport,
   type DirectLendingReport,
+  type ConvertibleArbReport,
   type SaasCohortAuditReport,
   type EngagementMetadata,
   type ForensicAuditReport,
@@ -18844,5 +18845,160 @@ export function exportDirectLendingAuditXlsx(
   return buildCleanXlsxBytes([
     { name: "_Crossfoot_Unitranche_Audit", rows: [...metaRows, ...summaryRows, ...checkRows] },
     { name: "_Crossfoot_DDTL_Schedule", rows: schedRows },
+  ]);
+}
+
+/**
+ * Export Institutional Convertible Bond Arbitrage, Parity, Ratchet & Greeks Audit Workpaper (.xlsx)
+ * with 2 live-formula tabs (`_Crossfoot_ConvArb_Audit` + `_Crossfoot_Ratchet_Schedule`).
+ */
+export function exportConvertibleArbAuditXlsx(
+  report: ConvertibleArbReport,
+  engagement?: EngagementMetadata,
+): Uint8Array {
+  // RT130-17: Strip Unicode zero-width / BiDi controls BEFORE safeText formula-prefix check so "\u200B=CMD|..." is neutralized!
+  const clip = (s: string) =>
+    s
+      .replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f\u00AD\u061C\u200B-\u200F\u202A-\u202E\u2060-\u2069\uFEFF]/g, "")
+      .replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g, "")
+      .slice(0, 32000);
+  const safeText = (s: string) => {
+    const c = clip(s);
+    return /^[=+\-@\t\r\n]/.test(c) || /^[=+\-@]/.test(c.trimStart()) ? `'${c}` : c;
+  };
+  const m = report.metrics;
+  const ccy = m.currency;
+  const isZeroDec = /^(?:JPY|KRW|VND|CLP|IDR|HUF|ISK|TWD)$/i.test(ccy);
+  const moneyStyleIdx = isZeroDec ? 8 : 5;
+  // RT130-18: Always keep 2-decimal precision for per-bond/per-share PRICE quotes even in zero-decimal currencies!
+  const priceStyleIdx = 5;
+  const pctStyleIdx = 4;
+
+  const metaRows: SimpleSheetInput["rows"] = [
+    ["Crossfoot Convertible Bond Arbitrage, Parity, Ratchet & Greeks Workpaper", safeText(`v${report.version}`), safeText(report.sourceName || "—")],
+    ["Engagement / Client", safeText(engagement?.clientName?.trim() || "—"), safeText(engagement?.engagementPeriod?.trim() || "—")],
+    ["Prepared By / Reviewer", safeText(engagement?.preparedBy?.trim() || "—"), safeText(engagement?.reviewer?.trim() || "—")],
+    ["Overall Status / Score", safeText(report.overallStatus), safeText(`${m.convArbScore}/100 (${m.convArbGrade})`)],
+    ["Currency", safeText(ccy), safeText(report.evaluatedAtIso)],
+    [],
+  ];
+
+  const checkHeaderRow = metaRows.length + 12;
+  const firstCheckRow = checkHeaderRow + 1;
+  const lastCheckRow = Math.max(firstCheckRow, checkHeaderRow + report.checks.length);
+  const hasChecks = report.checks.length > 0;
+
+  const summaryRows: SimpleSheetInput["rows"] = [
+    ["Summary Metric", "Value", "Formula / Notes"],
+    [
+      "Total Checks Executed",
+      hasChecks ? { formula: `=COUNTA(A${firstCheckRow}:A${lastCheckRow})`, value: report.checks.length } : 0,
+      "Live formula count",
+    ],
+    [
+      "Checks Passed (GREEN)",
+      hasChecks ? { formula: `=COUNTIF(G${firstCheckRow}:G${lastCheckRow},"PASS")`, value: report.passCount } : 0,
+      "Live PASS count",
+    ],
+    [
+      "Checks Watch (AMBER)",
+      hasChecks ? { formula: `=COUNTIF(G${firstCheckRow}:G${lastCheckRow},"WARNING")`, value: report.warningCount } : 0,
+      "Live WARNING count",
+    ],
+    [
+      "Checks Failed (RED)",
+      hasChecks ? { formula: `=COUNTIF(G${firstCheckRow}:G${lastCheckRow},"FAIL")`, value: report.failCount } : 0,
+      "Live FAIL count",
+    ],
+    [
+      "Convertible Bond Price",
+      m.bondPrice !== undefined && Number.isFinite(m.bondPrice) ? { value: m.bondPrice, styleIdx: priceStyleIdx } : "—",
+      safeText(`Parity ${m.parityValue !== undefined && Number.isFinite(m.parityValue) ? m.parityValue.toFixed(2) : "—"} / Floor ${m.bondFloorValue !== undefined && Number.isFinite(m.bondFloorValue) ? m.bondFloorValue.toFixed(2) : "—"}`),
+    ],
+    [
+      "Conversion Premium (%)",
+      m.conversionPremiumPct !== undefined && Number.isFinite(m.conversionPremiumPct) ? { value: m.conversionPremiumPct / 100, styleIdx: pctStyleIdx } : "—",
+      safeText(`Ratio ${m.conversionRatio !== undefined && Number.isFinite(m.conversionRatio) ? m.conversionRatio.toFixed(4) : "—"} sh/bond`),
+    ],
+    [
+      "Soft-Call Trigger Price",
+      m.softCallTriggerPrice !== undefined && Number.isFinite(m.softCallTriggerPrice) ? { value: m.softCallTriggerPrice, styleIdx: priceStyleIdx } : "—",
+      safeText(`Trigger ${m.softCallTriggerPct !== undefined && Number.isFinite(m.softCallTriggerPct) ? `${m.softCallTriggerPct.toFixed(1)}%` : "—"}`),
+    ],
+    [
+      "Convertible Delta",
+      m.delta !== undefined && Number.isFinite(m.delta) ? Number(m.delta.toFixed(4)) : "—",
+      safeText(`IV ${m.impliedVolPct !== undefined && Number.isFinite(m.impliedVolPct) ? `${m.impliedVolPct.toFixed(2)}%` : "—"} / Edge ${m.cheapnessDollars !== undefined && Number.isFinite(m.cheapnessDollars) ? m.cheapnessDollars.toFixed(2) : "—"}`),
+    ],
+    [
+      "Net Annual Arbitrage Carry",
+      m.netAnnualCarry !== undefined && Number.isFinite(m.netAnnualCarry) ? { value: m.netAnnualCarry, styleIdx: moneyStyleIdx } : "—",
+      safeText(`Carry % ${m.netCarryPct !== undefined && Number.isFinite(m.netCarryPct) ? `${m.netCarryPct.toFixed(2)}%` : "—"}`),
+    ],
+    [],
+    ["Check ID", "Category", "Audit Proof", "Expected", "Actual", "Unit", "Status", "Source Cells", "Detail"],
+  ];
+
+  const metricCell = (
+    v: number | undefined,
+    u: ConvertibleArbReport["checks"][number]["unit"],
+  ): SimpleSheetInput["rows"][number][number] => {
+    if (v === undefined || !Number.isFinite(v)) return "—";
+    if (u === "MONEY") return { value: v, styleIdx: moneyStyleIdx };
+    if (u === "PRICE") return { value: v, styleIdx: priceStyleIdx };
+    if (u === "PCT") return { value: v / 100, styleIdx: pctStyleIdx };
+    return Number(v.toFixed(6));
+  };
+
+  const checkRows: SimpleSheetInput["rows"] = report.checks.map((c) => {
+    const uniqRefs = Array.from(new Set(c.refs.map((r) => (r.sourceKind === "pdf" ? r.sheet : `${r.sheet}!${r.address}`))));
+    return [
+      safeText(c.id),
+      safeText(c.category),
+      safeText(c.title),
+      metricCell(c.expectedValue, c.unit),
+      metricCell(c.actualValue, c.unit),
+      safeText(c.unit === "MONEY" || c.unit === "PRICE" ? ccy : c.unit),
+      safeText(c.status),
+      safeText(uniqRefs.join(", ") || "—"),
+      safeText(c.detail),
+    ];
+  });
+
+  const numCell = (v: number | undefined, isPrice = false): SimpleSheetInput["rows"][number][number] =>
+    v !== undefined && Number.isFinite(v) ? (isPrice ? { value: v, styleIdx: priceStyleIdx } : Number(v.toFixed(6))) : "—";
+
+  const ratchetRows: SimpleSheetInput["rows"] = [
+    ["Ratchet Tier", safeText(`Takeout Stock Price (${ccy})`), "Make-Whole Add'l Shares", "Total Conversion Ratio", safeText(`Make-Whole Ratchet Value (${ccy})`)],
+  ];
+  const rFirst = 2;
+  for (const r of report.ratchetSchedule) {
+    ratchetRows.push([
+      safeText(r.tierLabel),
+      numCell(r.stockPrice, true),
+      numCell(r.additionalShares, false),
+      numCell(r.totalConversionRatio, false),
+      numCell(r.ratchetValue, true),
+    ]);
+  }
+  if (report.ratchetSchedule.length > 0) {
+    const rLast = ratchetRows.length;
+    const addVals = report.ratchetSchedule.map((r) => r.additionalShares).filter((v): v is number => v !== undefined && Number.isFinite(v));
+    const ratioVals = report.ratchetSchedule.map((r) => r.totalConversionRatio).filter((v): v is number => v !== undefined && Number.isFinite(v));
+    const valVals = report.ratchetSchedule.map((r) => r.ratchetValue).filter((v): v is number => v !== undefined && Number.isFinite(v));
+    ratchetRows.push([
+      "Peak Make-Whole Ratchet Tier (Live Formulas)",
+      "—",
+      addVals.length > 0 ? { formula: `=MAX(C${rFirst}:C${rLast})`, value: Math.max(...addVals) } : "—",
+      ratioVals.length > 0 ? { formula: `=MAX(D${rFirst}:D${rLast})`, value: Math.max(...ratioVals) } : "—",
+      valVals.length > 0 ? { formula: `=MAX(E${rFirst}:E${rLast})`, value: Math.max(...valVals), styleIdx: priceStyleIdx } : "—",
+    ]);
+  } else {
+    ratchetRows.push(["No Multi-Tier Ratchet Schedule Detected", numCell(m.stockPrice, true), numCell(m.makeWholeAddShares, false), numCell(m.ratchetTotalRatio, false), numCell(m.ratchetValue, true)]);
+  }
+
+  return buildCleanXlsxBytes([
+    { name: "_Crossfoot_ConvArb_Audit", rows: [...metaRows, ...summaryRows, ...checkRows] },
+    { name: "_Crossfoot_Ratchet_Schedule", rows: ratchetRows },
   ]);
 }

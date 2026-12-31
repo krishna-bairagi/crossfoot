@@ -120,8 +120,8 @@ describe("Crossfoot v13.3.0 — 1,460 CANONICAL FUNCTIONS & Institutional IPO / 
   test("clean S-1 IPO workbook ties midpoint, gross/net proceeds, 15% Greenshoe, uses, shares, float, EV/NTM Rev, Item 506 dilution & 2-tab live .xlsx", async () => {
     const wb = await parseXlsxBytes(buildCleanIpoWorkbook(), "novacloud_s1.xlsx");
     const rep = runIpoEcmAudit({ xlsxModel: wb });
-    expect(rep.version).toMatch(/^13\./);
-    expect(CROSSFOOT_VERSION).toMatch(/^13\./);
+    expect(rep.version).toMatch(/^(?:13|14)\./);
+    expect(CROSSFOOT_VERSION).toMatch(/^(?:13|14)\./);
     expect(rep.overallStatus).toBe("PASS");
     expect(rep.failCount).toBe(0);
     expect(rep.warningCount).toBe(0);
@@ -223,7 +223,7 @@ describe("Crossfoot v13.3.0 — 1,460 CANONICAL FUNCTIONS & Institutional IPO / 
       expect(await runCli(["ipo", cleanPath, "--out-xlsx", join(dir, "bad.txt")])).toBe(1);
 
       const html = readFileSync(join(import.meta.dir, "../../apps/web/public/index.html"), "utf8");
-      expect(html).toMatch(/Crossfoot v13\.\d+\.\d+/);
+      expect(html).toMatch(/Crossfoot v(?:13|14)\.\d+\.\d+/);
       expect(html).toContain('id="open-ipo-btn"');
       expect(html).toContain('id="ipo-panel"');
       expect(html).not.toMatch(/style=/i);

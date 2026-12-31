@@ -359,6 +359,7 @@
         <button id="open-divrecap-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="divrecap-panel" title="Audit Institutional Dividend Recapitalization, HoldCo PIK Toggle Accrual, Sponsor Cash-Out Realized DPI, Pro Forma Leverage &amp; §548 Solvency / RP Basket Capacity">Dividend Recap</button>
         <button id="open-spinoff-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="spinoff-panel" title="Audit Corporate Spin-Off, Tax-Free §355 Carve-Out, Stranded Cost Dis-Synergies, TSA Run-Off, SpinCo Debt &amp; SOTP Valuation Re-Rating">Spin-Off §355</button>
         <button id="open-unitranche-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="unitranche-panel" title="Audit Institutional Direct Lending, Unitranche First-Out / Last-Out (FOLO) AAL Skim Waterfall, OID Yield-to-Takeout, DDTL Ticking Fees, FCCR Covenants &amp; Enforcement Recovery">Unitranche FOLO</button>
+        <button id="open-convarb-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="convarb-panel" title="Audit Institutional Convertible Bond Arbitrage, Parity, Conversion Premium, Straight Bond Floor, Soft-Call / Make-Whole Ratchet, Capped Call Overlay &amp; Delta-Neutral Carry">Convertible Arb</button>
         <button id="open-dealroom-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="dealroom-panel" title="Run Unified 100-Pillar Institutional IC Deal-Room Diligence Suite &amp; Composite Score">IC Deal-Room Suite</button>
         <button id="open-model-diff-btn" class="mini-btn" type="button" title="Compare Excel Model v1 vs v2 cell-by-cell & formula-by-formula">Excel v1 vs v2 Diff</button>
         <button id="rollover-btn" class="mini-btn hidden" type="button">Compare Prior Q3 (Rollover)</button>
@@ -4075,6 +4076,37 @@
       </div>
     </section>
 
+    <!-- v14.0.0 (LANDMARK 1,530 CANONICAL FUNCTIONS · 100-PILLAR IC DEAL-ROOM!): Interactive Convertible Bond Arbitrage, Parity, Ratchet & Greeks Drawer -->
+    <section id="convarb-panel" class="panel convarb-panel hidden" role="region" aria-label="Institutional Convertible Bond Arbitrage, Parity, Conversion Premium, Soft-Call Make-Whole Ratchet and Greeks Audit">
+      <div class="panel-head">
+        <div class="pane-controls">
+          <h2>Convertible Bond Arbitrage, Parity, Ratchet &amp; Greeks Audit</h2>
+          <span id="convarb-summary" class="mono-sm" aria-live="polite"></span>
+        </div>
+        <div class="pane-controls">
+          <button id="convarb-export-xlsx-btn" class="mini-btn" type="button" disabled>ConvArb .xlsx</button>
+          <button id="convarb-copy-md-btn" class="mini-btn" type="button" disabled>Copy ConvArb Memo</button>
+          <button id="close-convarb-btn" class="mini-btn" type="button">Close</button>
+        </div>
+      </div>
+      <div id="convarb-summary-grid" class="covenants-grid"></div>
+      <div class="table-wrap">
+        <table class="audit-table">
+          <thead>
+            <tr>
+              <th>ID</th>
+              <th>Parity / Premium / Bond Floor / Soft-Call / Ratchet / Greeks &amp; Carry Check</th>
+              <th>Expected</th>
+              <th>Actual</th>
+              <th>Cells</th>
+              <th>Status</th>
+            </tr>
+          </thead>
+          <tbody id="convarb-checks-tbody"></tbody>
+        </table>
+      </div>
+    </section>
+
     <!-- v3.0.0 / v12.2.0: Unified 100-Pillar Institutional IC Deal-Room Diligence Suite Drawer (100×1% = 100% EXACT!) -->
     <section id="dealroom-panel" class="panel dealroom-panel hidden">
       <div class="panel-head">
@@ -4350,7 +4382,7 @@
   </div>
 
   <footer class="footer">
-    <div><strong>Crossfoot v13.9.0</strong> &mdash; Automated mathematical tie-out (not a GAAP audit opinion or attestation). 100% client-side verification (<code>CSP connect-src 'none'</code>).</div>
+    <div><strong>Crossfoot v14.0.0</strong> &mdash; Automated mathematical tie-out (not a GAAP audit opinion or attestation). 100% client-side verification (<code>CSP connect-src 'none'</code>).</div>
   </footer>
 
   <script type="module" src="./main.js"></script>

@@ -83,7 +83,7 @@ function buildBrokenSotpWorkbook() {
 
 describe("Crossfoot v13.0.0 — LANDMARK 1,430 CANONICAL FUNCTIONS & Sum-of-the-Parts (SOTP) Valuation Engine", () => {
   test("clean conglomerate SOTP ties all segment EVs, corporate drag, EV-to-Equity bridge, NAV/Sh, HoldCo discount & 2-tab live COUNTIF .xlsx", async () => {
-    expect(CROSSFOOT_VERSION).toMatch(/^13\.\d+\.\d+$/);
+    expect(CROSSFOOT_VERSION).toMatch(/^(?:13|14)\.\d+\.\d+$/);
     const wb = await parseXlsxBytes(buildCleanSotpWorkbook(), "apex_sotp.xlsx");
     const rep = runSotpValuationAudit({ xlsxModel: wb, sourceName: "apex_sotp.xlsx" });
 
@@ -197,7 +197,7 @@ describe("Crossfoot v13.0.0 — LANDMARK 1,430 CANONICAL FUNCTIONS & Sum-of-the-
     const mainTs = readFileSync(join(process.cwd(), "apps/web/src/main.ts"), "utf8");
     expect(html).toContain('id="open-sotp-btn"');
     expect(html).toContain('id="sotp-panel"');
-    expect(html).toMatch(/Crossfoot v13\.\d+\.\d+/);
+    expect(html).toMatch(/Crossfoot v(?:13|14)\.\d+\.\d+/);
     expect(html).not.toMatch(/\sstyle="/i);
     expect(mainTs).not.toMatch(/\.innerHTML\s*=/);
   });

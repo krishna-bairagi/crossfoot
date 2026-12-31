@@ -115,8 +115,8 @@ describe("Crossfoot v13.6.0 — 1,490 CANONICAL FUNCTIONS & Institutional Projec
     const model = await parseXlsxBytes(buildCleanProjFinXlsx(), "sungrid_pf.xlsx");
     const rep = runProjectFinanceAudit({ xlsxModel: model, sourceName: "sungrid_pf.xlsx" });
 
-    expect(rep.version).toMatch(/^13\./);
-    expect(CROSSFOOT_VERSION).toMatch(/^13\./);
+    expect(rep.version).toMatch(/^(?:13|14)\./);
+    expect(CROSSFOOT_VERSION).toMatch(/^(?:13|14)\./);
     expect(rep.overallStatus).toBe("PASS");
     expect(rep.failCount).toBe(0);
     expect(rep.warningCount).toBe(0);
@@ -296,7 +296,7 @@ describe("Crossfoot v13.6.0 — 1,490 CANONICAL FUNCTIONS & Institutional Projec
       const html = readFileSync(join(import.meta.dir, "../../apps/web/public/index.html"), "utf8");
       expect(html).toContain('id="open-pf-btn"');
       expect(html).toContain('id="pf-panel"');
-      expect(html).toMatch(/Crossfoot v13\./);
+      expect(html).toMatch(/Crossfoot v(?:13|14)\./);
       expect(html).not.toMatch(/\sstyle="/);
     } finally {
       rmSync(dir, { recursive: true, force: true });

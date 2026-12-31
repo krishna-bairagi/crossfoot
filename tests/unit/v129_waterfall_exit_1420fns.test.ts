@@ -62,7 +62,7 @@ function buildBrokenWaterfallWorkbook() {
 
 describe("Crossfoot v12.9.0 — 1,420 CANONICAL FUNCTIONS & Liquidation Preference Exit Waterfall Engine", () => {
   test("clean multi-tier waterfall verifies exact rational conversion, seniority, footing, MOIC & 2-tab live COUNTIF .xlsx", async () => {
-    expect(CROSSFOOT_VERSION).toMatch(/^1(?:2\.9|3\.\d+)\.\d+$/);
+    expect(CROSSFOOT_VERSION).toMatch(/^1(?:2\.9|[34]\.\d+)\.\d+$/);
     const wb = await parseXlsxBytes(buildCleanWaterfallWorkbook(), "nova_waterfall.xlsx");
     const rep = runWaterfallExitAudit({ xlsxModel: wb, sourceName: "nova_waterfall.xlsx" });
 

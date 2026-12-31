@@ -286,6 +286,11 @@ import {
   formatDirectLendingMoney,
   renderDirectLendingMarkdown,
   runDirectLendingUnitrancheAudit,
+  formatConvertibleArbMoney,
+  formatConvertibleArbPrice,
+  formatConvertibleArbShares,
+  renderConvertibleArbMarkdown,
+  runConvertibleArbAudit,
   formatChemUnitMoney,
   buildSaasAuditMemoMarkdown,
   buildSignOffLedgerCsv,
@@ -527,6 +532,7 @@ import {
   type DividendRecapReport,
   type SpinoffCarveoutReport,
   type DirectLendingReport,
+  type ConvertibleArbReport,
   type ReviewerSignOff,
   type RoundingMode,
   type SaasCohortAuditReport,
@@ -658,6 +664,7 @@ import {
   exportDividendRecapAuditXlsx,
   exportSpinoffCarveoutAuditXlsx,
   exportDirectLendingAuditXlsx,
+  exportConvertibleArbAuditXlsx,
   exportSaasCohortAuditXlsx,
   exportSensitivityXlsx,
   exportSurgicalAuditedXlsx,
@@ -878,6 +885,7 @@ interface StudioState {
   divRecapReport: DividendRecapReport | null;
   spinoffReport: SpinoffCarveoutReport | null;
   directLendingReport: DirectLendingReport | null;
+  convArbReport: ConvertibleArbReport | null;
   dealRoomReport: DealRoomDiligenceReport | null;
   activeExcelRiskKind: string | null;
   excelRiskCursor: number;
@@ -1041,6 +1049,7 @@ const state: StudioState = {
   divRecapReport: null,
   spinoffReport: null,
   directLendingReport: null,
+  convArbReport: null,
   dealRoomReport: null,
   activeExcelRiskKind: null,
   excelRiskCursor: 0,
@@ -1755,6 +1764,7 @@ async function switchActiveBinderDoc(idx: number): Promise<void> {
   state.divRecapReport = null;
   state.spinoffReport = null;
   state.directLendingReport = null;
+  state.convArbReport = null;
   divRecapCopyGen++;
   if (divRecapCopyTimer) {
     clearTimeout(divRecapCopyTimer);
@@ -1774,6 +1784,13 @@ async function switchActiveBinderDoc(idx: number): Promise<void> {
   }
   const dlCopyBtnSw = document.getElementById("unitranche-copy-md-btn");
   if (dlCopyBtnSw) dlCopyBtnSw.textContent = "Copy Unitranche Memo";
+  convArbCopyGen++;
+  if (convArbCopyTimer) {
+    clearTimeout(convArbCopyTimer);
+    convArbCopyTimer = null;
+  }
+  const cbCopyBtnSw = document.getElementById("convarb-copy-md-btn");
+  if (cbCopyBtnSw) cbCopyBtnSw.textContent = "Copy ConvArb Memo";
   document.getElementById("pdf-diff-panel")?.classList.add("hidden");
   document.getElementById("export-pdf-diff-xlsx-btn")?.classList.add("hidden");
   document.getElementById("copy-pdf-diff-memo-btn")?.classList.add("hidden");
@@ -1885,6 +1902,7 @@ async function loadSamplePack(packId: string, opts?: { preserveBanner?: boolean 
   state.divRecapReport = null;
   state.spinoffReport = null;
   state.directLendingReport = null;
+  state.convArbReport = null;
   document.getElementById("binder-panel")?.classList.add("hidden");
   document.getElementById("model-diff-panel")?.classList.add("hidden");
   document.getElementById("export-model-diff-xlsx-btn")?.classList.add("hidden");
@@ -2085,6 +2103,9 @@ function recomputeReportAndRender(): void {
     const dlPanelSolo = document.getElementById("unitranche-panel");
     if (dlPanelSolo && !dlPanelSolo.classList.contains("hidden")) recomputeAndRenderUnitranchePanel();
     else state.directLendingReport = null;
+    const cbPanelSolo = document.getElementById("convarb-panel");
+    if (cbPanelSolo && !cbPanelSolo.classList.contains("hidden")) recomputeAndRenderConvArbPanel();
+    else state.convArbReport = null;
     return;
   }
 
@@ -2860,6 +2881,12 @@ function recomputeReportAndRender(): void {
     recomputeAndRenderUnitranchePanel();
   } else {
     state.directLendingReport = null;
+  }
+  const convArbPanel = document.getElementById("convarb-panel");
+  if (convArbPanel && !convArbPanel.classList.contains("hidden")) {
+    recomputeAndRenderConvArbPanel();
+  } else {
+    state.convArbReport = null;
   }
   // RT11-15: Keep #ixbrl-facts-view synced on materiality/rounding/recipe changes!
   if (state.ixbrlResult) {
@@ -4044,6 +4071,7 @@ function resetByodSessionState(): void {
   state.divRecapReport = null;
   state.spinoffReport = null;
   state.directLendingReport = null;
+  state.convArbReport = null;
   document.getElementById("binder-panel")?.classList.add("hidden");
   document.getElementById("model-diff-panel")?.classList.add("hidden");
   document.getElementById("export-model-diff-xlsx-btn")?.classList.add("hidden");
@@ -5708,6 +5736,7 @@ function wireEvents(): void {
   wireDivRecapPanelEvents();
   wireSpinoffPanelEvents();
   wireUnitranchePanelEvents();
+  wireConvArbPanelEvents();
   wireDealRoomPanelEvents();
   wireManualSnipDrag();
 }
@@ -5833,6 +5862,7 @@ function resetSensitivityAndRiskUi(): void {
   state.divRecapReport = null;
   state.spinoffReport = null;
   state.directLendingReport = null;
+  state.convArbReport = null;
   state.dealRoomReport = null;
   lastSensWorkbookFileName = "";
   const sensPanel = document.getElementById("sensitivity-panel");
@@ -7583,6 +7613,26 @@ function resetSensitivityAndRiskUi(): void {
   if (dlGrid) clearChildren(dlGrid);
   const dlTbody = document.getElementById("unitranche-checks-tbody");
   if (dlTbody) clearChildren(dlTbody);
+  document.getElementById("convarb-panel")?.classList.add("hidden");
+  document.getElementById("open-convarb-btn")?.setAttribute("aria-expanded", "false");
+  const cbSummary = document.getElementById("convarb-summary");
+  if (cbSummary) cbSummary.textContent = "";
+  const cbExpBtn = document.getElementById("convarb-export-xlsx-btn") as HTMLButtonElement | null;
+  if (cbExpBtn) cbExpBtn.disabled = true;
+  const cbCopyBtn = document.getElementById("convarb-copy-md-btn") as HTMLButtonElement | null;
+  convArbCopyGen++;
+  if (convArbCopyTimer) {
+    clearTimeout(convArbCopyTimer);
+    convArbCopyTimer = null;
+  }
+  if (cbCopyBtn) {
+    cbCopyBtn.disabled = true;
+    cbCopyBtn.textContent = "Copy ConvArb Memo";
+  }
+  const cbGrid = document.getElementById("convarb-summary-grid");
+  if (cbGrid) clearChildren(cbGrid);
+  const cbTbody = document.getElementById("convarb-checks-tbody");
+  if (cbTbody) clearChildren(cbTbody);
   const autoGrid = document.getElementById("auto-summary-grid");
   if (autoGrid) clearChildren(autoGrid);
   const autoTbody = document.getElementById("auto-checks-tbody");
@@ -35797,6 +35847,240 @@ function wireUnitranchePanelEvents(): void {
     } catch {
       if (gen === unitrancheCopyGen) {
         showErrorBanner("Clipboard write blocked by browser — download Unitranche .xlsx instead.");
+      }
+    }
+  });
+}
+
+// ── v14.0.0 (LANDMARK 1,530 CANONICAL FUNCTIONS!): Interactive Convertible Bond Arbitrage, Parity, Ratchet & Greeks Drawer ──
+let convArbCopyGen = 0;
+let convArbCopyTimer: ReturnType<typeof setTimeout> | null = null;
+
+function closeConvArbPanel(): void {
+  const panel = document.getElementById("convarb-panel");
+  const openBtn = document.getElementById("open-convarb-btn");
+  if (panel) panel.classList.add("hidden");
+  if (openBtn) openBtn.setAttribute("aria-expanded", "false");
+  convArbCopyGen++;
+  if (convArbCopyTimer) {
+    clearTimeout(convArbCopyTimer);
+    convArbCopyTimer = null;
+  }
+  const copyBtn = document.getElementById("convarb-copy-md-btn");
+  if (copyBtn) copyBtn.textContent = "Copy ConvArb Memo";
+}
+
+function recomputeAndRenderConvArbPanel(): void {
+  const summaryEl = document.getElementById("convarb-summary");
+  const gridEl = document.getElementById("convarb-summary-grid");
+  const tbody = document.getElementById("convarb-checks-tbody");
+  const exportBtn = document.getElementById("convarb-export-xlsx-btn") as HTMLButtonElement | null;
+  const copyBtn = document.getElementById("convarb-copy-md-btn") as HTMLButtonElement | null;
+  if (!summaryEl || !gridEl || !tbody) return;
+  clearChildren(gridEl);
+  clearChildren(tbody);
+
+  const activePdf = state.pdfModel && state.pdfModel.tables.length > 0 ? state.pdfModel : undefined;
+  if (!state.xlsxModel && !activePdf) {
+    summaryEl.textContent = "Upload an Excel (.xlsx / .csv) or PDF Convertible Bond Arbitrage / Structuring model first.";
+    if (exportBtn) exportBtn.disabled = true;
+    if (copyBtn) copyBtn.disabled = true;
+    state.convArbReport = null;
+    return;
+  }
+
+  const matDollars = Number(state.materialityMicro) / 1_000_000;
+  const matSelectEl = document.getElementById("materiality-select") as HTMLSelectElement | null;
+  const explicitZeroMat = Boolean(matSelectEl && (matSelectEl.value === "custom" || matSelectEl.value === "0") && matDollars === 0);
+  const report = runConvertibleArbAudit(
+    {
+      xlsxModel: state.xlsxModel ?? undefined,
+      pdfDoc: activePdf,
+      sourceName: state.xlsxModel?.fileName || activePdf?.fileName || "workbook",
+    },
+    { materiality: matDollars > 0 ? matDollars : explicitZeroMat ? 0 : undefined },
+  );
+  state.convArbReport = report;
+
+  if (report.overallStatus === "INCOMPLETE") {
+    summaryEl.textContent = report.warnings[0] || "No Convertible Bond Arbitrage, Parity, Ratchet, or Greeks model detected.";
+    convArbCopyGen++;
+    if (convArbCopyTimer) {
+      clearTimeout(convArbCopyTimer);
+      convArbCopyTimer = null;
+    }
+    if (exportBtn) exportBtn.disabled = true;
+    if (copyBtn) {
+      copyBtn.disabled = true;
+      copyBtn.textContent = "Copy ConvArb Memo";
+    }
+    return;
+  }
+  if (exportBtn) exportBtn.disabled = false;
+  if (copyBtn) copyBtn.disabled = false;
+
+  const m = report.metrics;
+  const ccy = m.currency || "USD";
+  const fmtM = (v: number | undefined) => (v !== undefined && Number.isFinite(v) ? formatConvertibleArbMoney(v, ccy) : "—");
+  const fmtP = (v: number | undefined) => (v !== undefined && Number.isFinite(v) ? `${v.toFixed(2)}%` : "—");
+  const fmtPr = (v: number | undefined) => (v !== undefined && Number.isFinite(v) ? formatConvertibleArbPrice(v, ccy) : "—");
+  const warnSuffix = report.warnings.length > 0 ? ` · ⚠ ${report.warnings.length} note${report.warnings.length === 1 ? "" : "s"}` : "";
+  summaryEl.textContent = `ConvArb ${m.convArbScore}/100 (${m.convArbGrade}) · ${report.overallStatus} · Parity ${fmtPr(m.parityValue)} · Prem ${fmtP(m.conversionPremiumPct)} · Delta ${m.delta !== undefined ? m.delta.toFixed(2) : "—"} · Carry ${fmtP(m.netCarryPct)} · ${report.passCount} Pass · ${report.warningCount} Watch · ${report.failCount} Fail${warnSuffix}`;
+
+  const cardSt = (list: ConvertibleArbReport["checks"]): "PASS" | "WARNING" | "FAIL" | "N/A" =>
+    list.length === 0 ? "N/A" : list.some((c) => c.status === "FAIL") ? "FAIL" : list.some((c) => c.status === "WARNING") ? "WARNING" : "PASS";
+  const addCard = (title: string, status: "PASS" | "WARNING" | "FAIL" | "N/A", lines: string[]) => {
+    const card = el("div", "covenant-card");
+    const head = el("div", "covenant-card-head");
+    head.appendChild(el("strong", "", title));
+    head.appendChild(
+      el(
+        "span",
+        `sev-badge ${status === "FAIL" ? "sev-red" : status === "WARNING" ? "sev-amber" : status === "N/A" ? "" : "sev-green"}`,
+        status === "WARNING" ? "WATCH" : status,
+      ),
+    );
+    card.appendChild(head);
+    for (const ln of lines) card.appendChild(el("div", "mono-sm", ln));
+    gridEl.appendChild(card);
+  };
+
+  const cParity = report.checks.filter((c) => c.kind === "CB_PARITY_PREMIUM" || c.kind === "CB_EVAL_ERROR");
+  const cRatchet = report.checks.filter((c) => c.kind === "CB_CALL_RATCHET");
+  const cGreeks = report.checks.filter((c) => c.kind === "CB_GREEKS_HEDGE");
+
+  addCard("Parity, Premium & Bond Floor", cardSt(cParity), [
+    `Bond: ${fmtPr(m.bondPrice)} · Parity: ${fmtPr(m.parityValue)} · Floor: ${fmtPr(m.bondFloorValue)}`,
+    `Conv Prem: ${fmtP(m.conversionPremiumPct)} · Ratio: ${m.conversionRatio !== undefined ? m.conversionRatio.toFixed(4) : "—"}`,
+  ]);
+  addCard("Soft-Call, Ratchet & Capped Call", cardSt(cRatchet), [
+    `Soft-Call: ${fmtPr(m.softCallTriggerPrice)} (${fmtP(m.softCallTriggerPct)}) · Ratchet Ratio: ${m.ratchetTotalRatio !== undefined ? m.ratchetTotalRatio.toFixed(4) : "—"}`,
+    `Cap Prem: ${fmtP(m.cappedCallEffectivePremiumPct)} · Net Proceeds: ${fmtM(m.netProceeds)}`,
+  ]);
+  addCard("Greeks, Hedge & Arb Carry", cardSt(cGreeks), [
+    `Delta: ${m.delta !== undefined ? m.delta.toFixed(3) : "—"} · IV: ${fmtP(m.impliedVolPct)} · Edge: ${fmtPr(m.cheapnessDollars)}`,
+    `Net Carry: ${fmtM(m.netAnnualCarry)} (${fmtP(m.netCarryPct)})`,
+  ]);
+
+  const fmtVal = (v: number | undefined, unit: ConvertibleArbReport["checks"][number]["unit"], c: string) => {
+    if (v === undefined || !Number.isFinite(v)) return "—";
+    if (unit === "PCT") return `${v.toFixed(2)}%`;
+    if (unit === "YEARS") return `${v.toFixed(2)}y`;
+    if (unit === "RATIO") return v.toFixed(4);
+    if (unit === "SHARES") return formatConvertibleArbShares(v);
+    if (unit === "PRICE") return formatConvertibleArbPrice(v, c);
+    return formatConvertibleArbMoney(v, c);
+  };
+
+  const validSheetNames = new Set((state.xlsxModel?.sheets ?? []).map((s) => s.name.toLowerCase()));
+  for (const c of report.checks) {
+    const tr = el("tr");
+    tr.appendChild(el("td", "mono-sm", c.id));
+    const tdDesc = el("td");
+    tdDesc.appendChild(el("div", "fw-600", c.title));
+    tdDesc.appendChild(el("div", "mono-sm muted", c.detail));
+    tr.appendChild(tdDesc);
+    tr.appendChild(el("td", "mono-sm", fmtVal(c.expectedValue, c.unit, c.currency || ccy)));
+    tr.appendChild(el("td", "mono-sm", fmtVal(c.actualValue, c.unit, c.currency || ccy)));
+    const tdRefs = el("td");
+    const seenRefKeys = new Set<string>();
+    const uniqRefs = c.refs.filter((r) => {
+      const k = `${r.sheet}!${r.address}`;
+      if (seenRefKeys.has(k)) return false;
+      seenRefKeys.add(k);
+      return true;
+    });
+    if (uniqRefs.length === 0) {
+      tdRefs.appendChild(el("span", "mono-sm muted", "—"));
+    } else {
+      uniqRefs.forEach((r, idx) => {
+        if (idx > 0) tdRefs.appendChild(document.createTextNode(" "));
+        if (r.sourceKind !== "pdf" && validSheetNames.has(r.sheet.toLowerCase())) {
+          const btn = el("button", "cell-jump-btn mono-sm", `${r.sheet}!${r.address}`);
+          btn.type = "button";
+          btn.addEventListener("click", () => jumpToWorkbookCell(r.sheet, r.address));
+          tdRefs.appendChild(btn);
+        } else {
+          const refText = "sourceKind" in r && r.sourceKind === "pdf" ? r.sheet : `${r.sheet}!${r.address}`;
+          tdRefs.appendChild(el("span", "mono-sm muted", refText));
+        }
+      });
+    }
+    tr.appendChild(tdRefs);
+    const tdSt = el("td");
+    tdSt.appendChild(
+      el(
+        "span",
+        `sev-badge ${c.status === "FAIL" ? "sev-red" : c.status === "WARNING" ? "sev-amber" : "sev-green"}`,
+        c.status === "WARNING" ? "WATCH" : c.status,
+      ),
+    );
+    tr.appendChild(tdSt);
+    tbody.appendChild(tr);
+  }
+}
+
+function wireConvArbPanelEvents(): void {
+  const openBtn = document.getElementById("open-convarb-btn");
+  const closeBtn = document.getElementById("close-convarb-btn");
+  const panel = document.getElementById("convarb-panel");
+  const exportXlsxBtn = document.getElementById("convarb-export-xlsx-btn");
+  const copyMdBtn = document.getElementById("convarb-copy-md-btn");
+
+  openBtn?.addEventListener("click", () => {
+    if (!panel) return;
+    const isHidden = panel.classList.contains("hidden");
+    if (isHidden) {
+      panel.classList.remove("hidden");
+      openBtn.setAttribute("aria-expanded", "true");
+      recomputeAndRenderConvArbPanel();
+    } else {
+      closeConvArbPanel();
+    }
+  });
+  closeBtn?.addEventListener("click", () => closeConvArbPanel());
+
+  exportXlsxBtn?.addEventListener("click", () => {
+    if (!state.convArbReport) recomputeAndRenderConvArbPanel();
+    if (!state.convArbReport || state.convArbReport.overallStatus === "INCOMPLETE") return;
+    try {
+      const bytes = exportConvertibleArbAuditXlsx(state.convArbReport, state.engagement);
+      const base =
+        state.convArbReport.sourceName
+          .replace(/\.(?:xlsx|csv|tsv|pdf)$/i, "")
+          .replace(/[^A-Za-z0-9._-]+/g, "_")
+          .replace(/^\.+/, "")
+          .slice(0, 48) || "convertible_arb";
+      triggerDownload(bytes, `${base}_Convertible_Arb_Audit.xlsx`, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+    } catch (err) {
+      showErrorBanner(`ConvArb .xlsx export failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  });
+
+  copyMdBtn?.addEventListener("click", async () => {
+    if (!state.convArbReport) recomputeAndRenderConvArbPanel();
+    if (!state.convArbReport || state.convArbReport.overallStatus === "INCOMPLETE") return;
+    const gen = ++convArbCopyGen;
+    if (convArbCopyTimer) {
+      clearTimeout(convArbCopyTimer);
+      convArbCopyTimer = null;
+    }
+    const md = renderConvertibleArbMarkdown(state.convArbReport, state.engagement)
+      .replace(/\r\n?/g, "\n")
+      .replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f\u00AD\u061C\u200B-\u200F\u2028-\u202E\u2060-\u2069\uFEFF]/g, "?");
+    try {
+      await navigator.clipboard.writeText(md);
+      if (gen !== convArbCopyGen || panel?.classList.contains("hidden")) return;
+      copyMdBtn.textContent = "Copied ConvArb Memo ✓";
+      if (convArbCopyTimer) clearTimeout(convArbCopyTimer);
+      convArbCopyTimer = setTimeout(() => {
+        if (gen !== convArbCopyGen) return;
+        copyMdBtn.textContent = "Copy ConvArb Memo";
+        convArbCopyTimer = null;
+      }, 2000);
+    } catch {
+      if (gen === convArbCopyGen) {
+        showErrorBanner("Clipboard write blocked by browser — download ConvArb .xlsx instead.");
       }
     }
   });
