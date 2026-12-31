@@ -121,6 +121,7 @@ import { runBuildingSystemsAudit, formatBldgSysMoney, type BldgSysAuditReport } 
 import { runWaterUtilitiesAudit, formatWaterMoney, type WaterAuditReport } from "./waterUtilitiesTreatmentAudit.ts";
 import { runSpaceSatellitesAudit, formatSpaceMoney, type SpaceAuditReport } from "./spaceSatellitesGeospatialAudit.ts";
 import { runCybersecurityObservabilityAudit, formatCyberMoney, type CyberAuditReport } from "./cybersecurityObservabilityAudit.ts";
+import { runHospitalityCruiseResortsAudit, formatHospMoney, type HospAuditReport } from "./hospitalityResortsCruiseGamingAudit.ts";
 
 export type DiligencePillarId =
   | "EXCEL_AST"
@@ -212,6 +213,7 @@ export type DiligencePillarId =
   | "WATER_UTILITIES_TREATMENT"
   | "SPACE_SATELLITES_GEOSPATIAL"
   | "CYBERSECURITY_OBSERVABILITY"
+  | "HOSPITALITY_CRUISE_RESORTS"
   | "FX_TRANSLATION"
   | "SAAS_COHORT"
   | "CAP_TABLE"
@@ -354,6 +356,7 @@ export interface DealRoomDiligenceReport {
   waterAudit?: WaterAuditReport;
   spaceAudit?: SpaceAuditReport;
   cyberAudit?: CyberAuditReport;
+  hospAudit?: HospAuditReport;
   fx?: FxTranslationAuditReport;
   saas?: SaasCohortAuditReport;
   capTable?: CapTableAuditReport;
@@ -694,7 +697,7 @@ export function runExecutiveDiligenceSuite(
     });
   }
 
-  // ── Pillar 4: LBO / Debt Schedule, PIK Interest & Cash Sweep Audit (Weight 5) ──
+  // ── Pillar 4: LBO / Debt Schedule, PIK Interest & Cash Sweep Audit (Weight 1 — rebalanced 2->1 for v11.9.0 97-pillar exact 100%) ──
   const debtSchedule = runDebtScheduleAudit(input, { period: opts?.period, materiality: safeMateriality });
   if (debtSchedule.overallStatus !== "INCOMPLETE") {
     for (const w of debtSchedule.warnings) addWarning(w);
@@ -704,7 +707,7 @@ export function runExecutiveDiligenceSuite(
       name: "LBO / Debt Schedule & Sweep",
       status: debtSchedule.overallStatus,
       score: debtScore,
-      weight: 2,
+      weight: 1,
       passCount: debtSchedule.passCount,
       warningCount: debtSchedule.warningCount,
       failCount: debtSchedule.failCount,
@@ -737,7 +740,7 @@ export function runExecutiveDiligenceSuite(
       name: "LBO / Debt Schedule & Sweep",
       status: "NOT_APPLICABLE",
       score: null,
-      weight: 2,
+      weight: 1,
       passCount: 0,
       warningCount: 0,
       failCount: 0,
@@ -12550,7 +12553,234 @@ export function runExecutiveDiligenceSuite(
     });
   }
 
-  // ── Pillar 90: Multi-Currency ASC 830 FX & Constant-Currency Audit (Weight 1 — 4×2% + 92×1% = 100%) ──
+  // ── Pillar 90: Institutional Luxury Hotels, Cruise Lines, Casino Resorts & Timeshare (Weight 1 — v11.9.0: 3×2% + 94×1% = 100% EXACT!) ──
+  const hospAudit = runHospitalityCruiseResortsAudit(
+    {
+      xlsxModel: input.xlsxModel,
+      pdfDoc: input.pdfModel,
+      sourceName: input.xlsxModel?.fileName ?? input.pdfModel?.fileName,
+    },
+    { materiality: safeMateriality },
+  );
+  if (hospAudit.overallStatus !== "INCOMPLETE") {
+    for (const w of hospAudit.warnings) addWarning(w);
+    const hFails = hospAudit.checks.filter((c) => c.status === "FAIL");
+    const isCascadingHospDerived = (c: (typeof hospAudit.checks)[number]): boolean => {
+      if (c.kind === "HOSP_DOMAIN_PROOF" || c.kind === "HOSP_EVAL_ERROR") return false;
+      const samePerFails = hFails.filter((o) => o.sheetName === c.sheetName && o.period === c.period && o.id !== c.id);
+      const sched = hospAudit.schedule.find((s) => s.sheetName === c.sheetName && s.period === c.period);
+      if (!sched) return false;
+      const schedScale = sched.moneyScale ?? 1;
+      const tightMoneyRel = (v: number) =>
+        safeMateriality === 0 ? Math.max(1e-6, Math.abs(v) * 1e-9) : Math.max(safeMateriality ?? 0, schedScale * 0.6, Math.abs(v) * 0.002, 1.0);
+      const pctCascTol = safeMateriality === 0 ? 1e-4 : 0.25;
+      const ratioCascTol = safeMateriality === 0 ? 1e-4 : 0.05;
+      const rateCascTol = (v: number) => (safeMateriality === 0 ? 1e-6 : Math.max(0.05, Math.abs(v) * 0.003));
+      const cntCascTol = (v: number) => (safeMateriality === 0 ? 1e-6 : Math.max(1.0, Math.abs(v) * 0.002));
+
+      const revFail = samePerFails.find((o) => o.kind === "HOSP_REV_MIX_PROOF" && o.unit === "MONEY");
+      const revparRateFail = samePerFails.find((o) => o.kind === "HOSP_REVPAR_PROOF" && o.unit === "RATE");
+      const cruiseOccFail = samePerFails.find((o) => o.kind === "HOSP_CRUISE_YIELD_PROOF" && o.unit === "PCT");
+      const ggrFail = samePerFails.find((o) => o.kind === "HOSP_CASINO_HOLD_PROOF" && /GGR\)/i.test(o.title));
+      const tableWinFail = samePerFails.find((o) => o.kind === "HOSP_CASINO_HOLD_PROOF" && /= Table Win Proof/i.test(o.title));
+      const slotWinFail = samePerFails.find((o) => o.kind === "HOSP_CASINO_HOLD_PROOF" && /= Slot Win Proof/i.test(o.title));
+      const vpgFail = samePerFails.find((o) => o.kind === "HOSP_TIMESHARE_VPG_PROOF" && o.unit === "RATE");
+      const roomsRfFail = samePerFails.find((o) => o.kind === "HOSP_SYSTEM_ROOMS_ROLLFORWARD_PROOF" && o.unit === "COUNT");
+      const gpFail = samePerFails.find((o) => o.kind === "HOSP_GROSS_MARGIN_PROOF" && o.unit === "MONEY");
+      const ebFail = samePerFails.find((o) => o.kind === "HOSP_EBITDA_BRIDGE_PROOF" && o.unit === "MONEY");
+      const capexFail = samePerFails.find((o) => o.kind === "HOSP_CAPEX_SPLIT_PROOF" && o.unit === "MONEY");
+      const fcfFail = samePerFails.find((o) => o.kind === "HOSP_FCF_CONV_PROOF" && o.unit === "MONEY");
+      const ndFail = samePerFails.find((o) => o.kind === "HOSP_NET_DEBT_PROOF" && o.unit === "MONEY");
+
+      if (c.kind === "HOSP_SYSTEM_ROOMS_CARRYFORWARD_PROOF") {
+        const prevSched = hospAudit.schedule.find(
+          (s) => s.sheetName === c.sheetName && s.seriesKey === sched.seriesKey && s.seqStep === sched.seqStep - 1,
+        );
+        if (prevSched) {
+          const prevMatches = hFails.some(
+            (o) =>
+              o.sheetName === c.sheetName &&
+              o.period === prevSched.period &&
+              o.kind === "HOSP_SYSTEM_ROOMS_ROLLFORWARD_PROOF" &&
+              o.unit === "COUNT" &&
+              typeof o.expectedValue === "number" &&
+              typeof c.actualValue === "number" &&
+              Math.abs(c.actualValue - o.expectedValue) <= cntCascTol(o.expectedValue),
+          );
+          if (prevMatches) return true;
+        }
+        if (roomsRfFail && sched.endSystemRooms !== undefined && typeof c.expectedValue === "number") {
+          const inferredBeg = sched.endSystemRooms - (sched.roomsAdded ?? 0) + Math.abs(sched.roomsDeleted ?? 0);
+          if (Math.abs(c.expectedValue - inferredBeg) <= cntCascTol(inferredBeg)) return true;
+        }
+      }
+      if (c.kind === "HOSP_SYSTEM_ROOMS_ROLLFORWARD_PROOF" && c.unit === "PCT" && roomsRfFail && typeof roomsRfFail.expectedValue === "number" && sched.begSystemRooms && sched.begSystemRooms > 0 && typeof c.actualValue === "number") {
+        if (Math.abs(c.actualValue - ((roomsRfFail.expectedValue - sched.begSystemRooms) / sched.begSystemRooms) * 100) <= pctCascTol) return true;
+        if (sched.endSystemRooms !== undefined) {
+          const inferredBeg = sched.endSystemRooms - (sched.roomsAdded ?? 0) + Math.abs(sched.roomsDeleted ?? 0);
+          if (inferredBeg > 0 && Math.abs(c.actualValue - ((sched.endSystemRooms - inferredBeg) / inferredBeg) * 100) <= pctCascTol) return true;
+        }
+      }
+      if (c.kind === "HOSP_REVPAR_PROOF" && c.unit === "MONEY" && revparRateFail && typeof revparRateFail.expectedValue === "number" && sched.availRoomNights !== undefined && typeof c.actualValue === "number") {
+        const expRoomRev = revparRateFail.expectedValue * sched.availRoomNights;
+        if (Math.abs(c.actualValue - expRoomRev) <= tightMoneyRel(expRoomRev)) return true;
+      }
+      if (c.kind === "HOSP_REVPAR_PROOF" && c.unit === "RATE" && cruiseOccFail && typeof cruiseOccFail.expectedValue === "number" && sched.adr !== undefined && typeof c.actualValue === "number") {
+        const expRp = (cruiseOccFail.expectedValue / 100) * sched.adr;
+        if (Math.abs(c.actualValue - expRp) <= rateCascTol(expRp)) return true;
+      }
+      // RT109-07: Single typo in ALBD or PCD breaks Cruise Occupancy % AND Cruise Yield per ALBD/PCD!
+      if (c.kind === "HOSP_CRUISE_YIELD_PROOF" && c.unit === "RATE" && cruiseOccFail && sched.totalRevenue !== undefined && sched.occupancyPct && sched.occupancyPct > 0 && typeof c.actualValue === "number") {
+        const isPerPcd = /per\s+PCD/i.test(c.title);
+        const trueDenom = isPerPcd
+          ? sched.albd !== undefined
+            ? sched.albd * (sched.occupancyPct / 100)
+            : undefined
+          : sched.pcd !== undefined
+            ? sched.pcd / (sched.occupancyPct / 100)
+            : undefined;
+        if (trueDenom && trueDenom > 0) {
+          const expY = sched.totalRevenue / trueDenom;
+          if (Math.abs(c.actualValue - expY) <= rateCascTol(expY)) return true;
+        }
+      }
+      if (c.kind === "HOSP_CASINO_HOLD_PROOF" && /GGR\)/i.test(c.title) && typeof c.actualValue === "number") {
+        if (tableWinFail && typeof tableWinFail.expectedValue === "number" && sched.slotWin !== undefined && Math.abs(c.actualValue - (tableWinFail.expectedValue + sched.slotWin)) <= tightMoneyRel(c.actualValue)) return true;
+        if (slotWinFail && typeof slotWinFail.expectedValue === "number" && sched.tableWin !== undefined && Math.abs(c.actualValue - (sched.tableWin + slotWinFail.expectedValue)) <= tightMoneyRel(c.actualValue)) return true;
+      }
+      if (c.kind === "HOSP_CASINO_HOLD_PROOF" && /Net Gaming Revenue/i.test(c.title) && ggrFail && typeof ggrFail.expectedValue === "number" && sched.promoAllowances !== undefined && typeof c.actualValue === "number") {
+        const expNgr = ggrFail.expectedValue - Math.abs(sched.promoAllowances);
+        if (Math.abs(c.actualValue - expNgr) <= tightMoneyRel(expNgr)) return true;
+      }
+      if (c.kind === "HOSP_TIMESHARE_VPG_PROOF" && c.unit === "MONEY" && vpgFail && typeof vpgFail.expectedValue === "number" && sched.tours !== undefined && typeof c.actualValue === "number") {
+        const expVoi = vpgFail.expectedValue * sched.tours;
+        if (Math.abs(c.actualValue - expVoi) <= tightMoneyRel(expVoi)) return true;
+      }
+      if (revFail && typeof revFail.expectedValue === "number" && revFail.expectedValue > 0 && typeof c.actualValue === "number") {
+        if (c.kind === "HOSP_REV_MIX_PROOF" && c.unit === "PCT") {
+          if (sched.coreRoomsTicketGamingRev !== undefined && Math.abs(c.actualValue - (sched.coreRoomsTicketGamingRev / revFail.expectedValue) * 100) <= pctCascTol) return true;
+          if (sched.totalRevenue && sched.totalRevenue > 0) {
+            const inferredCore = sched.totalRevenue - (sched.fbOnboardMgmtRev ?? 0) - (sched.otherResortRev ?? 0);
+            if (inferredCore >= 0 && Math.abs(c.actualValue - (inferredCore / sched.totalRevenue) * 100) <= pctCascTol) return true;
+          }
+        }
+        // RT109-07: Single typo in Rooms Revenue breaks Revenue Mix AND RevPAR × Available Room Nights!
+        if (c.kind === "HOSP_REVPAR_PROOF" && c.unit === "MONEY" && sched.totalRevenue !== undefined && sched.revpar !== undefined && sched.availRoomNights !== undefined) {
+          const inferredCore = sched.totalRevenue - (sched.fbOnboardMgmtRev ?? 0) - (sched.otherResortRev ?? 0);
+          const expRoomRev = sched.revpar * sched.availRoomNights;
+          if (inferredCore >= 0 && Math.abs(inferredCore - expRoomRev) <= tightMoneyRel(expRoomRev)) return true;
+        }
+        if (c.kind === "HOSP_CRUISE_YIELD_PROOF" && c.unit === "RATE") {
+          const denom = /per\s+PCD/i.test(c.title) ? sched.pcd : sched.albd;
+          if (denom && denom > 0) {
+            const expY = revFail.expectedValue / denom;
+            if (Math.abs(c.actualValue - expY) <= rateCascTol(expY)) return true;
+          }
+        }
+        if (c.kind === "HOSP_GROSS_MARGIN_PROOF" && c.unit === "MONEY" && sched.propertyOpex !== undefined) {
+          const expGp = revFail.expectedValue - Math.abs(sched.propertyOpex);
+          if (Math.abs(c.actualValue - expGp) <= tightMoneyRel(expGp)) return true;
+        }
+        if (c.kind === "HOSP_GROSS_MARGIN_PROOF" && c.unit === "PCT" && sched.grossProfitNoi !== undefined) {
+          if (Math.abs(c.actualValue - (sched.grossProfitNoi / revFail.expectedValue) * 100) <= pctCascTol) return true;
+        }
+        if (c.kind === "HOSP_EBITDA_BRIDGE_PROOF" && c.unit === "PCT" && sched.adjEbitda !== undefined) {
+          if (Math.abs(c.actualValue - (sched.adjEbitda / revFail.expectedValue) * 100) <= pctCascTol) return true;
+        }
+        if (c.kind === "HOSP_CAPEX_SPLIT_PROOF" && c.unit === "PCT" && sched.totalCapex !== undefined) {
+          if (Math.abs(c.actualValue - (Math.abs(sched.totalCapex) / revFail.expectedValue) * 100) <= pctCascTol) return true;
+        }
+        if (c.kind === "HOSP_DEPOSIT_LIQUIDITY_PROOF" && c.unit === "PCT" && sched.customerDeposits !== undefined) {
+          if (Math.abs(c.actualValue - (sched.customerDeposits / revFail.expectedValue) * 100) <= pctCascTol) return true;
+        }
+      }
+      if (gpFail && typeof gpFail.expectedValue === "number" && c.kind === "HOSP_GROSS_MARGIN_PROOF" && c.unit === "PCT" && sched.totalRevenue && sched.totalRevenue > 0 && typeof c.actualValue === "number") {
+        if (Math.abs(c.actualValue - (gpFail.expectedValue / sched.totalRevenue) * 100) <= pctCascTol) return true;
+      }
+      if (ebFail && typeof ebFail.expectedValue === "number" && ebFail.expectedValue > 0 && typeof c.actualValue === "number") {
+        if (c.kind === "HOSP_EBITDA_BRIDGE_PROOF" && c.unit === "PCT" && sched.totalRevenue && sched.totalRevenue > 0) {
+          if (Math.abs(c.actualValue - (ebFail.expectedValue / sched.totalRevenue) * 100) <= pctCascTol) return true;
+        }
+        if (c.kind === "HOSP_FCF_CONV_PROOF" && c.unit === "PCT" && sched.freeCashFlow !== undefined) {
+          if (Math.abs(c.actualValue - (sched.freeCashFlow / ebFail.expectedValue) * 100) <= pctCascTol) return true;
+        }
+        if (c.kind === "HOSP_NET_DEBT_PROOF" && c.unit === "RATIO" && sched.netDebt !== undefined && sched.annualizationFactor > 0) {
+          if (Math.abs(c.actualValue - sched.netDebt / (ebFail.expectedValue * sched.annualizationFactor)) <= ratioCascTol) return true;
+        }
+        if (c.kind === "HOSP_INTEREST_COVERAGE_PROOF" && sched.interestExpense && Math.abs(sched.interestExpense) > 0) {
+          if (Math.abs(c.actualValue - ebFail.expectedValue / Math.abs(sched.interestExpense)) <= ratioCascTol) return true;
+        }
+      }
+      if (capexFail && typeof capexFail.expectedValue === "number" && typeof c.actualValue === "number") {
+        if (c.kind === "HOSP_CAPEX_SPLIT_PROOF" && c.unit === "PCT" && sched.totalRevenue && sched.totalRevenue > 0) {
+          if (Math.abs(c.actualValue - (capexFail.expectedValue / sched.totalRevenue) * 100) <= pctCascTol) return true;
+        }
+        if (c.kind === "HOSP_FCF_CONV_PROOF" && c.unit === "MONEY" && sched.operatingCashFlow !== undefined) {
+          const expFcf = sched.operatingCashFlow - capexFail.expectedValue;
+          if (Math.abs(c.actualValue - expFcf) <= tightMoneyRel(expFcf)) return true;
+        }
+        if (c.kind === "HOSP_FCF_CONV_PROOF" && c.unit === "PCT" && sched.operatingCashFlow !== undefined && sched.adjEbitda && sched.adjEbitda > 0) {
+          const expFcf = sched.operatingCashFlow - capexFail.expectedValue;
+          if (Math.abs(c.actualValue - (expFcf / sched.adjEbitda) * 100) <= pctCascTol) return true;
+        }
+      }
+      if (fcfFail && typeof fcfFail.expectedValue === "number" && c.kind === "HOSP_FCF_CONV_PROOF" && c.unit === "PCT" && sched.adjEbitda && sched.adjEbitda > 0 && typeof c.actualValue === "number") {
+        if (Math.abs(c.actualValue - (fcfFail.expectedValue / sched.adjEbitda) * 100) <= pctCascTol) return true;
+      }
+      if (ndFail && typeof ndFail.expectedValue === "number" && typeof c.actualValue === "number") {
+        if (c.kind === "HOSP_NET_DEBT_PROOF" && c.unit === "RATIO" && sched.adjEbitda && sched.adjEbitda > 0 && sched.annualizationFactor > 0) {
+          if (Math.abs(c.actualValue - ndFail.expectedValue / (sched.adjEbitda * sched.annualizationFactor)) <= ratioCascTol) return true;
+        }
+        // Single typo in Unrestricted Cash breaks both Net Debt and Total Liquidity!
+        if (c.kind === "HOSP_DEPOSIT_LIQUIDITY_PROOF" && c.unit === "MONEY" && sched.totalDebt !== undefined && sched.netDebt !== undefined && sched.undrawnRevolver !== undefined) {
+          const inferredCash = sched.totalDebt - sched.netDebt;
+          if (inferredCash >= 0 && Math.abs(c.actualValue - (inferredCash + sched.undrawnRevolver)) <= tightMoneyRel(c.actualValue)) return true;
+        }
+      }
+      return false;
+    };
+    const distinctHospFails = hFails.filter((c) => !isCascadingHospDerived(c));
+    const hospScore = Math.max(0, Math.round(100 - distinctHospFails.length * 25 - hospAudit.warningCount * 8));
+    const hTags: string[] = [];
+    const hCcy = hospAudit.metrics.currency;
+    if (hospAudit.metrics.latestTotalRevenue !== undefined) hTags.push(`Rev ${formatHospMoney(hospAudit.metrics.latestTotalRevenue, hCcy)}`);
+    if (hospAudit.metrics.latestRevpar !== undefined) hTags.push(`RevPAR ${formatHospMoney(hospAudit.metrics.latestRevpar, hCcy)}`);
+    if (hospAudit.metrics.latestNetYieldPerAlbd !== undefined) hTags.push(`Yield ${formatHospMoney(hospAudit.metrics.latestNetYieldPerAlbd, hCcy)}`);
+    if (hospAudit.metrics.latestAdjEbitdaMarginPct !== undefined) hTags.push(`EBITDA ${hospAudit.metrics.latestAdjEbitdaMarginPct.toFixed(1)}%`);
+    pillars.push({
+      id: "HOSPITALITY_CRUISE_RESORTS",
+      name: "Hospitality, Cruise & Casino Resorts",
+      status: hospAudit.overallStatus,
+      score: hospScore,
+      weight: 1,
+      passCount: hospAudit.passCount,
+      warningCount: hospAudit.warningCount,
+      failCount: hospAudit.failCount,
+      headline: `${hospAudit.metrics.subsectorLabel} (${hospAudit.metrics.periodCount} periods${hTags.length > 0 ? ` · ${hTags.join(" · ")}` : ""}): ${hospAudit.passCount} Pass · ${hospAudit.warningCount} Warn · ${hospAudit.failCount} Fail`,
+    });
+    for (const c of hospAudit.checks) {
+      if (c.status === "FAIL") {
+        const isDerived = isCascadingHospDerived(c);
+        pushFlag("HOSPITALITY_CRUISE_RESORTS", "Hospitality, Cruise & Casino Resorts", isDerived ? "HIGH" : "CRITICAL", "RED", c.title, c.detail, c.refs);
+      } else if (c.status === "WARNING") {
+        pushFlag("HOSPITALITY_CRUISE_RESORTS", "Hospitality, Cruise & Casino Resorts", "MEDIUM", "AMBER", c.title, c.detail, c.refs);
+      }
+    }
+  } else {
+    pillars.push({
+      id: "HOSPITALITY_CRUISE_RESORTS",
+      name: "Hospitality, Cruise & Casino Resorts",
+      status: "NOT_APPLICABLE",
+      score: null,
+      weight: 1,
+      passCount: 0,
+      warningCount: 0,
+      failCount: 0,
+      headline: "No Luxury Hotel, Cruise Line, Integrated Casino Resort or Timeshare/VOI schedule detected.",
+    });
+  }
+
+  // ── Pillar 91: Multi-Currency ASC 830 FX & Constant-Currency Audit (Weight 1 — 3×2% + 94×1% = 100%) ──
   const fxMat =
     safeMateriality !== undefined
       ? safeMateriality
@@ -13020,6 +13250,7 @@ export function runExecutiveDiligenceSuite(
     waterAudit,
     spaceAudit,
     cyberAudit,
+    hospAudit,
     fx,
     saas,
     capTable,

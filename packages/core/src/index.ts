@@ -105,4 +105,5 @@ export * from "./buildingSystemsElevatorsHvacAudit.ts";
 export * from "./waterUtilitiesTreatmentAudit.ts";
 export * from "./spaceSatellitesGeospatialAudit.ts";
 export * from "./cybersecurityObservabilityAudit.ts";
+export * from "./hospitalityResortsCruiseGamingAudit.ts";
 export * from "./dealRoom.ts";

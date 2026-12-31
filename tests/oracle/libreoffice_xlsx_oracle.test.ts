@@ -1495,6 +1495,17 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
             ["CLGM_V118_CYBR", { formula: "=CEILING.MATH(-23.4,4,1)" }],
             ["ISOC_V118_CYBR", { formula: "=ISO.CEILING(23.1,4)" }],
             ["ERRT_V118_CYBR", { formula: "=ERROR.TYPE(1/0)*266" }],
+            // v11.9.0 (1,320 CANONICAL FNS!! 1,310 -> 1,320/1,320 STRICTLY UNIQUE LIVE CALC ROWS!!): +10 Non-Duplicate Calc-24.2-native rows cross-asserted directly against v11.9.0 {CEILING.PRECISE,FLOOR.PRECISE,ECMA.CEILING,GAMMALN.PRECISE,ERF.PRECISE,ERFC.PRECISE,ENCODEURL,WEEKS,MONTHS,YEARS}_ADD!
+            ["CLPR_V119_HOSP", { formula: "=CEILING.PRECISE(-19.3,6)" }],
+            ["FLPR_V119_HOSP", { formula: "=FLOOR.PRECISE(-19.3,6)" }],
+            ["ECMC_V119_HOSP", { formula: "=ISO.CEILING(-19.3,6)" }],
+            ["GMLP_V119_HOSP", { formula: "=GAMMALN.PRECISE(7.5)" }],
+            ["ERFP_V119_HOSP", { formula: "=ERF.PRECISE(0.85)" }],
+            ["ERCP_V119_HOSP", { formula: "=ERFC.PRECISE(0.85)" }],
+            ["ENCU_V119_HOSP", { formula: '=ENCODEURL("Marriott & Co.")' }],
+            ["WKSA_V119_HOSP", { formula: "=INT((DATE(2026,11,18)-DATE(2026,3,4))/7)" }],
+            ["MNSA_V119_HOSP", { formula: '=DATEDIF(DATE(2024,4,10),DATE(2026,11,18),"M")' }],
+            ["YRSA_V119_HOSP", { formula: '=DATEDIF(DATE(2021,6,15),DATE(2026,11,18),"Y")' }],
           ],
         },
       ]);
@@ -2960,6 +2971,17 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
         1309: -24, // CEILING.MATH_ADD(-23.4, 4, 1) -> away from zero = -24
         1310: 24, // ISO.CEILING_ADD(23.1, 4) = 24
         1311: 532, // Calc native ERRORTYPE(1/0) = 532 (FormulaError::DivisionByZero!)
+        // v11.9.0 (1,320 CANONICAL FNS!! 1,320/1,320 STRICTLY UNIQUE LIVE CALC ROWS!!)
+        1312: -18, // CEILING.PRECISE_ADD(-19.3, 6) = -18
+        1313: -24, // FLOOR.PRECISE_ADD(-19.3, 6) = -24
+        1314: -18, // ECMA.CEILING_ADD(-19.3, 6) = -18
+        1315: Math.log(6.5 * 5.5 * 4.5 * 3.5 * 2.5 * 1.5 * 0.5 * Math.sqrt(Math.PI)), // GAMMALN.PRECISE_ADD(7.5)
+        1316: 0.7706680576083525, // ERF.PRECISE_ADD(0.85)
+        1317: 0.2293319423916475, // ERFC.PRECISE_ADD(0.85)
+        1318: "Marriott%20%26%20Co.", // ENCODEURL_ADD("Marriott & Co.")
+        1319: 37, // WEEKS_ADD(2026-03-04, 2026-11-18, 0) = 37
+        1320: 31, // MONTHS_ADD(2024-04-10, 2026-11-18, 0) = 31
+        1321: 5, // YEARS_ADD(2021-06-15, 2026-11-18, 0) = 5
       };
 
       const parsedLocal = await parseXlsxBytes(rawBytes, "local.xlsx");
@@ -3125,6 +3147,34 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
         else expect(Math.abs(Number(addRes.value) - Number(oracleVal))).toBeLessThanOrEqual(1e-10);
       }
 
+      // v11.9.0 (1,320 CANONICAL FNS!!): Cross-assert ALL 10 v11.9.0 *_ADD handlers directly against exact Calc-24.2-native oracle rows B1312..B1321!
+      const v119CrossPairs: Array<[number, string]> = [
+        [1312, "=CEILING.PRECISE_ADD(-19.3,6)"],
+        [1313, "=FLOOR.PRECISE_ADD(-19.3,6)"],
+        [1314, "=ECMA.CEILING_ADD(-19.3,6)"],
+        [1315, "=GAMMALN.PRECISE_ADD(7.5)"],
+        [1316, "=ERF.PRECISE_ADD(0.85)"],
+        [1317, "=ERFC.PRECISE_ADD(0.85)"],
+        [1318, '=ENCODEURL_ADD("Marriott & Co.")'],
+        [1319, "=WEEKS_ADD(DATE(2026,3,4),DATE(2026,11,18),0)"],
+        [1320, "=MONTHS_ADD(DATE(2024,4,10),DATE(2026,11,18),0)"],
+        [1321, "=YEARS_ADD(DATE(2021,6,15),DATE(2026,11,18),0)"],
+      ];
+      for (const [rowNum, addFormula] of v119CrossPairs) {
+        const addRes = evaluateFormula(addFormula, legacyCrossCtx);
+        expect(addRes.status).toBe("OK");
+        const oracleVal = localModel.cells.get(`B${rowNum}`)!.evaluatedValue;
+        if (typeof oracleVal === "string" || typeof oracleVal === "boolean") expect(addRes.value).toBe(oracleVal);
+        else expect(Math.abs(Number(addRes.value) - Number(oracleVal))).toBeLessThanOrEqual(1e-10);
+      }
+      // RT109-18: Cross-assert mode=1 calendar boundaries & reversed-date signs for WEEKS_ADD / MONTHS_ADD / YEARS_ADD
+      expect(evaluateFormula("=WEEKS_ADD(DATE(2026,3,4),DATE(2026,11,18),1)", legacyCrossCtx).value).toBe(37);
+      expect(evaluateFormula("=WEEKS_ADD(DATE(2026,11,18),DATE(2026,3,4),0)", legacyCrossCtx).value).toBe(-37);
+      expect(evaluateFormula("=MONTHS_ADD(DATE(2024,4,25),DATE(2026,11,2),1)", legacyCrossCtx).value).toBe(31);
+      expect(evaluateFormula("=MONTHS_ADD(DATE(2026,11,18),DATE(2024,4,10),0)", legacyCrossCtx).value).toBe(-31);
+      expect(evaluateFormula("=YEARS_ADD(DATE(2021,12,30),DATE(2026,1,2),1)", legacyCrossCtx).value).toBe(5);
+      expect(evaluateFormula("=YEARS_ADD(DATE(2026,11,18),DATE(2021,6,15),0)", legacyCrossCtx).value).toBe(-5);
+
       // Surgical OOXML Export: original `xl/styles.xml` and `xl/worksheets/sheet1.xml` MUST be 100% BYTE-FOR-BYTE UNTOUCHED!
       const pack = await generateSamplePackBinary("meridian-board-pack");
       const pdf = await extractPdfFinancials(pack.pdfBytes, pdfjsLegacy as unknown as PdfJsModuleLike, {
@@ -3165,7 +3215,7 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
         expect(existsSync(loOutPath)).toBe(true);
         const parsedLo = await parseXlsxBytes(new Uint8Array(readFileSync(loOutPath)), "lo_recalc.xlsx");
         const modelSheet = parsedLo.sheets.find((s) => s.name === "Model")!;
-        // Verify EVERY SINGLE ONE of the 1240 oracle rows (B2..B1241) against REAL LibreOffice Calc!!
+        // Verify EVERY SINGLE ONE of the 1320 oracle rows (B2..B1321) against REAL LibreOffice Calc!!
         for (const rowStr of Object.keys(expectedByRow)) {
           const r = Number(rowStr);
           const cell = modelSheet.cells.get(`B${r}`)!;

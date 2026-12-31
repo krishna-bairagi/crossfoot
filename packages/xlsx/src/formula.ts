@@ -1162,6 +1162,8 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     "NUMBERVALUE", "NUMBERVALUE_ADD", "LEGACY.NUMBERVALUE",
     "UNICHAR_ADD", "UNICODE_ADD", "PHI_ADD", "ERRORTYPE",
     "FLOOR.MATH_ADD", "CEILING.MATH_ADD", "ISO.CEILING_ADD",
+    "CEILING.PRECISE_ADD", "FLOOR.PRECISE_ADD", "ECMA.CEILING_ADD",
+    "GAMMALN.PRECISE_ADD", "ERF.PRECISE_ADD", "ERFC.PRECISE_ADD", "ENCODEURL_ADD",
   ]);
   // RT36-04 + RT37-15 + RT42-14 + v5.4.0: Full multi-arg elementwise broadcast inside ARRAYFORMULA!
   const ELEMENTWISE_MULTIARG_FNS = new Set([
@@ -1221,6 +1223,7 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     "ROUNDUP_ADD", "ROUNDDOWN_ADD", "COMBIN_ADD", "PERMUT_ADD", "PDURATION_ADD", "RRI_ADD",
     "NUMBERVALUE", "NUMBERVALUE_ADD", "LEGACY.NUMBERVALUE",
     "COLOR_ADD", "RAWSUBTRACT_ADD", "ROUNDSIG_ADD", "FLOOR.MATH_ADD", "CEILING.MATH_ADD", "ISO.CEILING_ADD",
+    "CEILING.PRECISE_ADD", "FLOOR.PRECISE_ADD", "ECMA.CEILING_ADD", "WEEKS_ADD", "MONTHS_ADD", "YEARS_ADD",
     "BASE", "LEGACY.BASE", "DECIMAL", "LEGACY.DECIMAL", "LEGACY.DELTA",
     "LEGACY.GESTEP", "LEGACY.ERF", "LEGACY.DEC2BIN", "LEGACY.DEC2HEX", "LEGACY.DEC2OCT", "LEGACY.COMPLEX",
     "LEGACY.IMSUB", "LEGACY.IMDIV", "LEGACY.IMPOWER",
@@ -7477,12 +7480,14 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     case "GAMMA.LN":
     case "LEGACY.GAMMA.LN":
     case "GAMMALN.PRECISE":
+    case "GAMMALN.PRECISE_ADD":
     case "LEGACY.GAMMALN.PRECISE": {
       if (args.length !== 1) return { status: "ERROR", errorCode: "#VALUE!" };
-      if ((fn === "GAMMALN_ADD" || fn === "LEGACY.GAMMALN" || fn === "LEGACY.GAMMA.LN" || fn === "LEGACY.GAMMALN.PRECISE") && args[0]!.kind === "empty_arg") return { status: "ERROR", errorCode: "#VALUE!" };
+      if ((fn === "GAMMALN_ADD" || fn === "GAMMALN.PRECISE_ADD" || fn === "LEGACY.GAMMALN" || fn === "LEGACY.GAMMA.LN" || fn === "LEGACY.GAMMALN.PRECISE") && args[0]!.kind === "empty_arg") return { status: "ERROR", errorCode: "#VALUE!" };
+      if (fn === "GAMMALN.PRECISE_ADD" && (args[0]!.kind === "range" || (args[0]!.kind === "name" && resolveAstToRefNode(args[0]!, ctx)?.kind === "range"))) return { status: "ERROR", errorCode: "#VALUE!" };
       const r = evaluateAst(args[0]!, ctx);
       if (r.status !== "OK") return r;
-      if ((fn === "GAMMA.LN" || fn === "LEGACY.GAMMA.LN" || fn === "GAMMALN_ADD" || fn === "LEGACY.GAMMALN" || fn === "LEGACY.GAMMALN.PRECISE") && typeof r.value === "boolean") return { status: "ERROR", errorCode: "#VALUE!" };
+      if (r.lambda || ((fn === "GAMMA.LN" || fn === "LEGACY.GAMMA.LN" || fn === "GAMMALN_ADD" || fn === "GAMMALN.PRECISE_ADD" || fn === "LEGACY.GAMMALN" || fn === "LEGACY.GAMMALN.PRECISE") && (r.matrix || typeof r.value === "boolean"))) return { status: "ERROR", errorCode: "#VALUE!" };
       const x = toArithNum(r.value);
       if (Number.isNaN(x)) return { status: "ERROR", errorCode: "#VALUE!" };
       if (!Number.isFinite(x) || x <= 0) return { status: "ERROR", errorCode: "#NUM!" };
@@ -9340,16 +9345,18 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     case "ERF_ADD":
     case "LEGACY.ERF":
     case "ERF.PRECISE":
+    case "ERF.PRECISE_ADD":
     case "LEGACY.ERF.PRECISE": {
-      if ((fn === "ERF.PRECISE" || fn === "LEGACY.ERF.PRECISE") ? args.length !== 1 : args.length < 1 || args.length > 2) {
+      if ((fn === "ERF.PRECISE" || fn === "ERF.PRECISE_ADD" || fn === "LEGACY.ERF.PRECISE") ? args.length !== 1 : args.length < 1 || args.length > 2) {
         return { status: "ERROR", errorCode: "#VALUE!" };
       }
-      if ((fn === "LEGACY.ERF" || fn === "LEGACY.ERF.PRECISE") && (args[0]!.kind === "empty_arg" || (args[1] && args[1].kind === "empty_arg"))) {
+      if ((fn === "LEGACY.ERF" || fn === "LEGACY.ERF.PRECISE" || fn === "ERF.PRECISE_ADD") && (args[0]!.kind === "empty_arg" || (args[1] && args[1].kind === "empty_arg"))) {
         return { status: "ERROR", errorCode: "#VALUE!" };
       }
+      if (fn === "ERF.PRECISE_ADD" && (args[0]!.kind === "range" || (args[0]!.kind === "name" && resolveAstToRefNode(args[0]!, ctx)?.kind === "range"))) return { status: "ERROR", errorCode: "#VALUE!" };
       const r0 = evaluateAst(args[0]!, ctx);
       if (r0.status !== "OK") return r0;
-      if (typeof r0.value === "boolean") return { status: "ERROR", errorCode: "#VALUE!" };
+      if (r0.lambda || typeof r0.value === "boolean" || (fn === "ERF.PRECISE_ADD" && r0.matrix)) return { status: "ERROR", errorCode: "#VALUE!" };
       const x0 = toArithNum(r0.value);
       if (Number.isNaN(x0)) return { status: "ERROR", errorCode: "#VALUE!" };
       if (!Number.isFinite(x0)) return { status: "ERROR", errorCode: "#NUM!" };
@@ -9375,12 +9382,14 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     case "ERFC_ADD":
     case "LEGACY.ERFC":
     case "ERFC.PRECISE":
+    case "ERFC.PRECISE_ADD":
     case "LEGACY.ERFC.PRECISE": {
       if (args.length !== 1) return { status: "ERROR", errorCode: "#VALUE!" };
-      if ((fn === "LEGACY.ERFC" || fn === "LEGACY.ERFC.PRECISE") && args[0]!.kind === "empty_arg") return { status: "ERROR", errorCode: "#VALUE!" };
+      if ((fn === "LEGACY.ERFC" || fn === "LEGACY.ERFC.PRECISE" || fn === "ERFC.PRECISE_ADD") && args[0]!.kind === "empty_arg") return { status: "ERROR", errorCode: "#VALUE!" };
+      if (fn === "ERFC.PRECISE_ADD" && (args[0]!.kind === "range" || (args[0]!.kind === "name" && resolveAstToRefNode(args[0]!, ctx)?.kind === "range"))) return { status: "ERROR", errorCode: "#VALUE!" };
       const r0 = evaluateAst(args[0]!, ctx);
       if (r0.status !== "OK") return r0;
-      if (typeof r0.value === "boolean") return { status: "ERROR", errorCode: "#VALUE!" };
+      if (r0.lambda || typeof r0.value === "boolean" || (fn === "ERFC.PRECISE_ADD" && r0.matrix)) return { status: "ERROR", errorCode: "#VALUE!" };
       const x = toArithNum(r0.value);
       if (Number.isNaN(x)) return { status: "ERROR", errorCode: "#VALUE!" };
       if (!Number.isFinite(x)) return { status: "ERROR", errorCode: "#NUM!" };
@@ -9853,13 +9862,16 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       return { status: "OK", value: prod };
     }
     case "CEILING.PRECISE":
+    case "CEILING.PRECISE_ADD":
     case "LEGACY.CEILING.PRECISE":
     case "ECMA.CEILING":
+    case "ECMA.CEILING_ADD":
     case "LEGACY.ECMA.CEILING":
     case "ISO.CEILING":
     case "ISO.CEILING_ADD":
     case "LEGACY.ISO.CEILING":
     case "FLOOR.PRECISE":
+    case "FLOOR.PRECISE_ADD":
     case "LEGACY.FLOOR.PRECISE": {
       if (args.length < 1 || args.length > 2) return { status: "ERROR", errorCode: "#VALUE!" };
       const isStrictIsoCeil = fn.startsWith("LEGACY.") || fn.endsWith("_ADD");
@@ -9894,9 +9906,9 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
         return Number.isFinite(num) ? { status: "OK", value: num === 0 ? 0 : num } : { status: "ERROR", errorCode: "#NUM!" };
       }
       const roundedQ = Math.round(q);
-      // RT18-13: Tight 1e-14 snap tolerance (handles 0.3/0.1 without swallowing 1.0000000000005!)
-      const exactInt = Math.abs(q - roundedQ) <= 1e-14 * Math.max(1, Math.abs(q));
-      const isFloorP = fn === "FLOOR.PRECISE" || fn === "LEGACY.FLOOR.PRECISE";
+      // RT18-13 & RT109-06: Tight 1e-14 relative snap tolerance ONLY for non-zero integer multiples (never snap tiny nonzero ratios like 4.3/1e308 to 0!)
+      const exactInt = roundedQ !== 0 && Math.abs(q - roundedQ) <= 1e-14 * Math.abs(q);
+      const isFloorP = fn === "FLOOR.PRECISE" || fn === "FLOOR.PRECISE_ADD" || fn === "LEGACY.FLOOR.PRECISE";
       const k = exactInt ? roundedQ : isFloorP ? Math.floor(q) : Math.ceil(q);
       const res = k * step;
       return Number.isFinite(res) ? { status: "OK", value: res === 0 ? 0 : res } : { status: "ERROR", errorCode: "#NUM!" };
@@ -14304,12 +14316,15 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       return { status: "OK", value: num / den };
     }
     case "ENCODEURL":
+    case "ENCODEURL_ADD":
     case "LEGACY.ENCODEURL": {
       if (args.length !== 1) return { status: "ERROR", errorCode: "#VALUE!" };
-      if (fn === "LEGACY.ENCODEURL" && args[0]!.kind === "empty_arg") return { status: "ERROR", errorCode: "#VALUE!" };
+      const isStrictEncUrl = fn === "LEGACY.ENCODEURL" || fn === "ENCODEURL_ADD";
+      if (isStrictEncUrl && args[0]!.kind === "empty_arg") return { status: "ERROR", errorCode: "#VALUE!" };
+      if (fn === "ENCODEURL_ADD" && (args[0]!.kind === "range" || (args[0]!.kind === "name" && resolveAstToRefNode(args[0]!, ctx)?.kind === "range"))) return { status: "ERROR", errorCode: "#VALUE!" };
       const r = evaluateAst(args[0]!, ctx);
       if (r.status !== "OK") return r;
-      if (fn === "LEGACY.ENCODEURL" && typeof r.value === "boolean") return { status: "ERROR", errorCode: "#VALUE!" };
+      if (r.lambda || (isStrictEncUrl && (r.matrix || typeof r.value === "boolean"))) return { status: "ERROR", errorCode: "#VALUE!" };
       const s = toExcelText(r.value);
       // RT24-01: Guard encodeURIComponent against uncaught URIError on lone UTF-16 surrogates!
       try {
@@ -15628,21 +15643,25 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       return { status: "OK", value: jan1Dow === 4 || (gregLeap && jan1Dow === 3) ? 53 : 52 };
     }
     case "WEEKS":
+    case "WEEKS_ADD":
     case "LEGACY.WEEKS":
     case "MONTHS":
+    case "MONTHS_ADD":
     case "LEGACY.MONTHS":
     case "YEARS":
+    case "YEARS_ADD":
     case "LEGACY.YEARS": {
       if (args.length !== 3) return { status: "ERROR", errorCode: "#VALUE!" };
-      const isLegacySpan = fn === "LEGACY.WEEKS" || fn === "LEGACY.MONTHS" || fn === "LEGACY.YEARS";
+      const isLegacySpan = fn.startsWith("LEGACY.") || fn.endsWith("_ADD");
       if (isLegacySpan && args.some((a) => a.kind === "empty_arg")) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (fn.endsWith("_ADD") && args.some((a) => a.kind === "range" || (a.kind === "name" && resolveAstToRefNode(a, ctx)?.kind === "range"))) return { status: "ERROR", errorCode: "#VALUE!" };
       const r0 = evaluateAst(args[0]!, ctx);
       if (r0.status !== "OK") return r0;
       const r1 = evaluateAst(args[1]!, ctx);
       if (r1.status !== "OK") return r1;
       const r2 = evaluateAst(args[2]!, ctx);
       if (r2.status !== "OK") return r2;
-      if (isLegacySpan && (typeof r0.value === "boolean" || typeof r1.value === "boolean" || typeof r2.value === "boolean")) {
+      if (r0.lambda || r1.lambda || r2.lambda || (isLegacySpan && (r0.matrix || r1.matrix || r2.matrix || typeof r0.value === "boolean" || typeof r1.value === "boolean" || typeof r2.value === "boolean"))) {
         return { status: "ERROR", errorCode: "#VALUE!" };
       }
       const s0 = parseExcelDateArg(r0.value);
@@ -15654,18 +15673,19 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       if (!y0 || !y1) return { status: "ERROR", errorCode: "#NUM!" };
       const mode = Math.trunc(tp);
       if (mode !== 0 && mode !== 1) return { status: "ERROR", errorCode: "#VALUE!" };
-      if (fn === "WEEKS" || fn === "LEGACY.WEEKS") {
+      if (isLegacySpan && tp !== mode) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (fn === "WEEKS" || fn === "WEEKS_ADD" || fn === "LEGACY.WEEKS") {
         const d0 = Math.trunc(s0);
         const d1 = Math.trunc(s1);
-        if (mode === 0) return { status: "OK", value: Math.trunc((d1 - d0) / 7) };
-        // RT28-09: Shift pre-1900-03-01 Excel serials (+1) so Monday-aligned calendar weeks match Gregorian & LibreOffice Calc!
+        // RT28-09 & RT109-17: Shift pre-1900-03-01 Excel serials (+1) in BOTH mode=0 and mode=1 so Gregorian elapsed days & Monday-aligned calendar weeks match LibreOffice Calc!
         const adj0 = d0 < 60 ? d0 + 1 : d0;
         const adj1 = d1 < 60 ? d1 + 1 : d1;
+        if (mode === 0) return { status: "OK", value: Math.trunc((adj1 - adj0) / 7) };
         const mon0 = Math.floor((adj0 - 2) / 7);
         const mon1 = Math.floor((adj1 - 2) / 7);
         return { status: "OK", value: mon1 - mon0 };
       }
-      if (fn === "MONTHS" || fn === "LEGACY.MONTHS") {
+      if (fn === "MONTHS" || fn === "MONTHS_ADD" || fn === "LEGACY.MONTHS") {
         const calDiff = (y1.y - y0.y) * 12 + (y1.m - y0.m);
         if (mode === 1) return { status: "OK", value: calDiff };
         if (s1 >= s0) return { status: "OK", value: calDiff - (y1.d < y0.d ? 1 : 0) };

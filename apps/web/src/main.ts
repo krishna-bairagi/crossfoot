@@ -210,6 +210,10 @@ import {
   formatCyberSubsectorLabel,
   renderCybersecurityObservabilityAuditMarkdown,
   runCybersecurityObservabilityAudit,
+  formatHospMoney,
+  formatHospSubsectorLabel,
+  renderHospitalityCruiseResortsAuditMarkdown,
+  runHospitalityCruiseResortsAudit,
   formatChemUnitMoney,
   buildSaasAuditMemoMarkdown,
   buildSignOffLedgerCsv,
@@ -430,6 +434,7 @@ import {
   type WaterAuditReport,
   type SpaceAuditReport,
   type CyberAuditReport,
+  type HospAuditReport,
   type ReviewerSignOff,
   type RoundingMode,
   type SaasCohortAuditReport,
@@ -540,6 +545,7 @@ import {
   exportWaterUtilitiesAuditXlsx,
   exportSpaceSatellitesAuditXlsx,
   exportCybersecurityObservabilityAuditXlsx,
+  exportHospitalityCruiseResortsAuditXlsx,
   exportSaasCohortAuditXlsx,
   exportSensitivityXlsx,
   exportSurgicalAuditedXlsx,
@@ -739,6 +745,7 @@ interface StudioState {
   waterReport: WaterAuditReport | null;
   spaceReport: SpaceAuditReport | null;
   cyberReport: CyberAuditReport | null;
+  hospReport: HospAuditReport | null;
   dealRoomReport: DealRoomDiligenceReport | null;
   activeExcelRiskKind: string | null;
   excelRiskCursor: number;
@@ -881,6 +888,7 @@ const state: StudioState = {
   waterReport: null,
   spaceReport: null,
   cyberReport: null,
+  hospReport: null,
   dealRoomReport: null,
   activeExcelRiskKind: null,
   excelRiskCursor: 0,
@@ -2496,6 +2504,12 @@ function recomputeReportAndRender(): void {
     recomputeAndRenderCyberPanel();
   } else {
     state.cyberReport = null;
+  }
+  const hospPanel = document.getElementById("hosp-panel");
+  if (hospPanel && !hospPanel.classList.contains("hidden")) {
+    recomputeAndRenderHospPanel();
+  } else {
+    state.hospReport = null;
   }
   const drPanel = document.getElementById("dealroom-panel");
   if (drPanel && !drPanel.classList.contains("hidden")) {
@@ -5320,6 +5334,7 @@ function wireEvents(): void {
   wireWaterPanelEvents();
   wireSpacePanelEvents();
   wireCyberPanelEvents();
+  wireHospPanelEvents();
   wireDealRoomPanelEvents();
   wireManualSnipDrag();
 }
@@ -5424,6 +5439,7 @@ function resetSensitivityAndRiskUi(): void {
   state.waterReport = null;
   state.spaceReport = null;
   state.cyberReport = null;
+  state.hospReport = null;
   state.dealRoomReport = null;
   lastSensWorkbookFileName = "";
   const sensPanel = document.getElementById("sensitivity-panel");
@@ -6752,6 +6768,26 @@ function resetSensitivityAndRiskUi(): void {
   if (cyberGrid) clearChildren(cyberGrid);
   const cyberTbody = document.getElementById("cyber-checks-tbody");
   if (cyberTbody) clearChildren(cyberTbody);
+  document.getElementById("hosp-panel")?.classList.add("hidden");
+  document.getElementById("open-hosp-btn")?.setAttribute("aria-expanded", "false");
+  const hospSummary = document.getElementById("hosp-summary");
+  if (hospSummary) hospSummary.textContent = "";
+  const hospExpBtn = document.getElementById("hosp-export-xlsx-btn") as HTMLButtonElement | null;
+  if (hospExpBtn) hospExpBtn.disabled = true;
+  const hospCopyBtn = document.getElementById("hosp-copy-md-btn") as HTMLButtonElement | null;
+  hospCopyGen++;
+  if (hospCopyTimer) {
+    clearTimeout(hospCopyTimer);
+    hospCopyTimer = null;
+  }
+  if (hospCopyBtn) {
+    hospCopyBtn.disabled = true;
+    hospCopyBtn.textContent = "Copy Hospitality Memo";
+  }
+  const hospGrid = document.getElementById("hosp-summary-grid");
+  if (hospGrid) clearChildren(hospGrid);
+  const hospTbody = document.getElementById("hosp-checks-tbody");
+  if (hospTbody) clearChildren(hospTbody);
   const autoGrid = document.getElementById("auto-summary-grid");
   if (autoGrid) clearChildren(autoGrid);
   const autoTbody = document.getElementById("auto-checks-tbody");
@@ -8597,12 +8633,14 @@ function recomputeAndRenderDealRoomPanel(): void {
               ? "sev-pill sev-pill-GREEN"
               : "sev-pill";
       const card = el("div", cardCls);
-      if (p.id === "INFO_SERVICES_RATINGS" || p.id === "EXCHANGES_MARKET_INFRA" || p.id === "MEDTECH_DEVICES_DIAG" || p.id === "EPC_CONSTRUCTION_AGGREGATES" || p.id === "INSURANCE_BROKERS_MGA" || p.id === "AIRPORTS_TOLLROADS_INFRA" || p.id === "MINING_METALS_ROYALTIES" || p.id === "SPECIALTY_DISTRIBUTION_WHOLESALE" || p.id === "LIFE_ANNUITY_REINSURANCE" || p.id === "TIMBER_FORESTRY_REITS" || p.id === "OILFIELD_SERVICES_DRILLING" || p.id === "SELF_STORAGE_COLD_REITS" || p.id === "HOME_IMPROVEMENT_HARDLINES" || p.id === "AEROSPACE_MRO_ENGINES" || p.id === "SPECIALTY_CHEMICALS_GASES" || p.id === "TIC_INSPECTION_LABS" || p.id === "BUILDING_SYSTEMS_HVAC" || p.id === "WATER_UTILITIES_TREATMENT" || p.id === "SPACE_SATELLITES_GEOSPATIAL" || p.id === "CYBERSECURITY_OBSERVABILITY") {
+      if (p.id === "INFO_SERVICES_RATINGS" || p.id === "EXCHANGES_MARKET_INFRA" || p.id === "MEDTECH_DEVICES_DIAG" || p.id === "EPC_CONSTRUCTION_AGGREGATES" || p.id === "INSURANCE_BROKERS_MGA" || p.id === "AIRPORTS_TOLLROADS_INFRA" || p.id === "MINING_METALS_ROYALTIES" || p.id === "SPECIALTY_DISTRIBUTION_WHOLESALE" || p.id === "LIFE_ANNUITY_REINSURANCE" || p.id === "TIMBER_FORESTRY_REITS" || p.id === "OILFIELD_SERVICES_DRILLING" || p.id === "SELF_STORAGE_COLD_REITS" || p.id === "HOME_IMPROVEMENT_HARDLINES" || p.id === "AEROSPACE_MRO_ENGINES" || p.id === "SPECIALTY_CHEMICALS_GASES" || p.id === "TIC_INSPECTION_LABS" || p.id === "BUILDING_SYSTEMS_HVAC" || p.id === "WATER_UTILITIES_TREATMENT" || p.id === "SPACE_SATELLITES_GEOSPATIAL" || p.id === "CYBERSECURITY_OBSERVABILITY" || p.id === "HOSPITALITY_CRUISE_RESORTS") {
         card.setAttribute("role", "button");
         card.setAttribute("tabindex", "0");
         const openPillarPanel = () => {
           const panelId =
-            p.id === "CYBERSECURITY_OBSERVABILITY"
+            p.id === "HOSPITALITY_CRUISE_RESORTS"
+              ? "hosp-panel"
+              : p.id === "CYBERSECURITY_OBSERVABILITY"
               ? "cyber-panel"
               : p.id === "SPACE_SATELLITES_GEOSPATIAL"
               ? "space-panel"
@@ -8642,7 +8680,9 @@ function recomputeAndRenderDealRoomPanel(): void {
                                             ? "exchanges-panel"
                                             : "infoservices-panel";
           const btnId =
-            p.id === "CYBERSECURITY_OBSERVABILITY"
+            p.id === "HOSPITALITY_CRUISE_RESORTS"
+              ? "open-hosp-btn"
+              : p.id === "CYBERSECURITY_OBSERVABILITY"
               ? "open-cyber-btn"
               : p.id === "SPACE_SATELLITES_GEOSPATIAL"
               ? "open-space-btn"
@@ -8685,7 +8725,8 @@ function recomputeAndRenderDealRoomPanel(): void {
           if (panel) {
             panel.classList.remove("hidden");
             document.getElementById(btnId)?.setAttribute("aria-expanded", "true");
-            if (p.id === "CYBERSECURITY_OBSERVABILITY") recomputeAndRenderCyberPanel();
+            if (p.id === "HOSPITALITY_CRUISE_RESORTS") recomputeAndRenderHospPanel();
+            else if (p.id === "CYBERSECURITY_OBSERVABILITY") recomputeAndRenderCyberPanel();
             else if (p.id === "SPACE_SATELLITES_GEOSPATIAL") recomputeAndRenderSpacePanel();
             else if (p.id === "WATER_UTILITIES_TREATMENT") recomputeAndRenderWaterPanel();
             else if (p.id === "BUILDING_SYSTEMS_HVAC") recomputeAndRenderBldgPanel();
@@ -30287,6 +30328,220 @@ function wireCyberPanelEvents(): void {
     } catch {
       if (gen === cyberCopyGen) {
         showErrorBanner("Clipboard write blocked by browser — download Cyber Infra .xlsx instead.");
+      }
+    }
+  });
+}
+
+// ── v11.9.0: Institutional Luxury Hotels, Cruise Lines, Integrated Casino Resorts & Timeshare Audit Drawer ──
+let hospCopyGen = 0;
+let hospCopyTimer: ReturnType<typeof setTimeout> | null = null;
+
+function closeHospPanel(): void {
+  const panel = document.getElementById("hosp-panel");
+  const openBtn = document.getElementById("open-hosp-btn");
+  const copyBtn = document.getElementById("hosp-copy-md-btn");
+  panel?.classList.add("hidden");
+  openBtn?.setAttribute("aria-expanded", "false");
+  hospCopyGen++;
+  if (hospCopyTimer) {
+    clearTimeout(hospCopyTimer);
+    hospCopyTimer = null;
+  }
+  if (copyBtn) copyBtn.textContent = "Copy Hospitality Memo";
+}
+
+function recomputeAndRenderHospPanel(): void {
+  const summaryEl = document.getElementById("hosp-summary");
+  const gridEl = document.getElementById("hosp-summary-grid");
+  const tbody = document.getElementById("hosp-checks-tbody");
+  const exportBtn = document.getElementById("hosp-export-xlsx-btn") as HTMLButtonElement | null;
+  const copyBtn = document.getElementById("hosp-copy-md-btn") as HTMLButtonElement | null;
+  if (!summaryEl || !gridEl || !tbody) return;
+
+  if (!state.xlsxModel && !state.pdfModel) {
+    state.hospReport = null;
+    hospCopyGen++;
+    if (hospCopyTimer) {
+      clearTimeout(hospCopyTimer);
+      hospCopyTimer = null;
+    }
+    summaryEl.textContent = "Load an Excel or PDF Hotel / Cruise / Casino Resort filing first.";
+    clearChildren(gridEl);
+    clearChildren(tbody);
+    if (exportBtn) exportBtn.disabled = true;
+    if (copyBtn) {
+      copyBtn.disabled = true;
+      copyBtn.textContent = "Copy Hospitality Memo";
+    }
+    return;
+  }
+
+  const report = runHospitalityCruiseResortsAudit({
+    xlsxModel: state.xlsxModel ?? undefined,
+    pdfDoc: state.pdfModel ?? undefined,
+    sourceName: state.xlsxModel?.fileName ?? state.pdfModel?.fileName ?? "hospitality_cruise_schedule.xlsx",
+  });
+  state.hospReport = report;
+  const hasData = report.overallStatus !== "INCOMPLETE";
+  if (exportBtn) exportBtn.disabled = !hasData;
+  if (copyBtn) copyBtn.disabled = !hasData;
+
+  clearChildren(gridEl);
+  clearChildren(tbody);
+
+  if (!hasData) {
+    hospCopyGen++;
+    if (hospCopyTimer) {
+      clearTimeout(hospCopyTimer);
+      hospCopyTimer = null;
+    }
+    if (copyBtn) copyBtn.textContent = "Copy Hospitality Memo";
+    summaryEl.textContent = "No Luxury Hotel, Cruise Line, Integrated Casino Resort or Timeshare/VOI schedule detected.";
+    return;
+  }
+
+  const m = report.metrics;
+  const hCcy = m.currency || "USD";
+  summaryEl.textContent = `${report.overallStatus} · ${m.subsectorLabel} · ${m.periodCount} periods · ${report.passCount} Pass · ${report.warningCount} Watch · ${report.failCount} Fail`;
+
+  const cardStatus = (list: HospAuditReport["checks"]): "PASS" | "WARNING" | "FAIL" =>
+    list.some((c) => c.status === "FAIL") ? "FAIL" : list.some((c) => c.status === "WARNING") ? "WARNING" : "PASS";
+
+  const addCard = (title: string, status: "PASS" | "WARNING" | "FAIL", lines: string[]) => {
+    const card = el("div", "covenant-card");
+    const head = el("div", "covenant-card-head");
+    head.appendChild(el("strong", "", title));
+    head.appendChild(
+      el(
+        "span",
+        `sev-badge ${status === "FAIL" ? "sev-red" : status === "WARNING" ? "sev-amber" : "sev-green"}`,
+        status === "FAIL" ? "FAIL" : status === "WARNING" ? "WATCH" : "PASS",
+      ),
+    );
+    card.appendChild(head);
+    for (const ln of lines) card.appendChild(el("div", "covenant-meta mono-sm", ln));
+    gridEl.appendChild(card);
+  };
+
+  const isUnitEcon = (c: HospAuditReport["checks"][number]) =>
+    /REVPAR|CRUISE_YIELD|CASINO_HOLD|TIMESHARE_VPG|SYSTEM_ROOMS|WATCH_OCCUPANCY|WATCH_NUG/.test(c.kind) ||
+    ((c.kind === "HOSP_EVAL_ERROR" || c.kind === "HOSP_DOMAIN_PROOF") &&
+      /\b(?:occupancy|adr|revpar|albd|pcd|yield|table|slot|ggr|ngr|tours?|vpg|voi|rooms?|berths?|nug)\b/i.test(c.title) &&
+      !/\b(?:total\s+revenue|rooms?\s+revenue|core\s+revenue|f&b|onboard)\b/i.test(c.title));
+  const isRevEbitda = (c: HospAuditReport["checks"][number]) =>
+    !isUnitEcon(c) &&
+    (/REV_MIX|GROSS_MARGIN|EBITDA_BRIDGE|WATCH_EBITDA/.test(c.kind) ||
+      ((c.kind === "HOSP_EVAL_ERROR" || c.kind === "HOSP_DOMAIN_PROOF") &&
+        /\b(?:revenue|sales|mix|gross|noi|opex|ebit|ebitda|d\s*&\s*a)\b/i.test(c.title)));
+
+  const unitChecks = report.checks.filter(isUnitEcon);
+  const revChecks = report.checks.filter(isRevEbitda);
+  const capChecks = report.checks.filter((c) => !isUnitEcon(c) && !isRevEbitda(c));
+
+  if (unitChecks.length > 0 || m.latestOccupancyPct !== undefined || m.latestRevpar !== undefined || m.latestNetYieldPerAlbd !== undefined) {
+    addCard("RevPAR, Cruise Yield & System Units", cardStatus(unitChecks), [
+      `Occ / ADR / RevPAR: ${m.latestOccupancyPct !== undefined ? `${m.latestOccupancyPct.toFixed(1)}%` : "—"} · ${m.latestAdr !== undefined ? formatHospMoney(m.latestAdr, hCcy) : "—"} · ${m.latestRevpar !== undefined ? formatHospMoney(m.latestRevpar, hCcy) : "—"}`,
+      `Net Yield / System Rooms / NUG: ${m.latestNetYieldPerAlbd !== undefined ? formatHospMoney(m.latestNetYieldPerAlbd, hCcy) : "—"} · ${m.latestEndSystemRooms !== undefined ? Math.round(m.latestEndSystemRooms).toLocaleString("en-US") : "—"} · ${m.latestNugPct !== undefined ? `${m.latestNugPct.toFixed(1)}%` : "—"}`,
+    ]);
+  }
+  if (revChecks.length > 0 || m.latestTotalRevenue !== undefined || m.latestAdjEbitdaMarginPct !== undefined) {
+    addCard("Revenue Mix & Adj. Property EBITDA", cardStatus(revChecks), [
+      `Revenue / Core Mix: ${m.latestTotalRevenue !== undefined ? formatHospMoney(m.latestTotalRevenue, hCcy) : "—"} · ${m.latestCoreMixPct !== undefined ? `${m.latestCoreMixPct.toFixed(1)}%` : "—"}`,
+      `Adj. EBITDA Margin (${formatHospSubsectorLabel(m.subsector)}): ${m.latestAdjEbitdaMarginPct !== undefined ? `${m.latestAdjEbitdaMarginPct.toFixed(1)}%` : "—"}`,
+    ]);
+  }
+  if (capChecks.length > 0 || m.latestCustomerDeposits !== undefined || m.latestTotalLiquidity !== undefined || m.latestNetDebtToEbitda !== undefined) {
+    addCard("Deposits, Liquidity & Credit", cardStatus(capChecks), [
+      `Deposits / Total Liquidity: ${m.latestCustomerDeposits !== undefined ? formatHospMoney(m.latestCustomerDeposits, hCcy) : "—"} · ${m.latestTotalLiquidity !== undefined ? formatHospMoney(m.latestTotalLiquidity, hCcy) : "—"}`,
+      `Int. Coverage / Net Leverage: ${m.latestInterestCoverage !== undefined ? `${m.latestInterestCoverage.toFixed(2)}×` : "—"} · ${m.latestNetDebtToEbitda !== undefined ? `${m.latestNetDebtToEbitda.toFixed(2)}×` : "—"}`,
+    ]);
+  }
+
+  const fmtVal = (v: number | undefined, unit: HospAuditReport["checks"][number]["unit"], ccy: string) => {
+    if (v === undefined || !Number.isFinite(v)) return "—";
+    if (unit === "PCT") return `${v.toFixed(2)}%`;
+    if (unit === "RATIO") return `${v.toFixed(2)}×`;
+    if (unit === "COUNT") return v.toLocaleString("en-US", { maximumFractionDigits: 0 });
+    return formatHospMoney(v, ccy);
+  };
+
+  for (const c of report.checks) {
+    const tr = el("tr");
+    tr.appendChild(el("td", "mono-sm", c.id));
+    const descTd = el("td");
+    descTd.appendChild(el("strong", "", c.title));
+    descTd.appendChild(el("div", "muted-sm", c.detail));
+    tr.appendChild(descTd);
+    tr.appendChild(el("td", "mono-sm", fmtVal(c.expectedValue, c.unit, c.currency || hCcy)));
+    tr.appendChild(el("td", "mono-sm", fmtVal(c.actualValue, c.unit, c.currency || hCcy)));
+    tr.appendChild(el("td", "mono-sm", c.refs.map((r) => `${r.sheet}!${r.address}`).join(", ") || "—"));
+    const stTd = el("td");
+    stTd.appendChild(
+      el(
+        "span",
+        `sev-badge ${c.status === "FAIL" ? "sev-red" : c.status === "WARNING" ? "sev-amber" : "sev-green"}`,
+        c.status === "FAIL" ? "FAIL" : c.status === "WARNING" ? "WATCH" : "PASS",
+      ),
+    );
+    tr.appendChild(stTd);
+    tbody.appendChild(tr);
+  }
+}
+
+function wireHospPanelEvents(): void {
+  const openBtn = document.getElementById("open-hosp-btn");
+  const closeBtn = document.getElementById("close-hosp-btn");
+  const panel = document.getElementById("hosp-panel");
+  const exportXlsxBtn = document.getElementById("hosp-export-xlsx-btn");
+  const copyMdBtn = document.getElementById("hosp-copy-md-btn");
+  openBtn?.addEventListener("click", () => {
+    if (!panel) return;
+    if (!panel.classList.contains("hidden")) {
+      closeHospPanel();
+      return;
+    }
+    panel.classList.remove("hidden");
+    openBtn.setAttribute("aria-expanded", "true");
+    recomputeAndRenderHospPanel();
+    panel.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  });
+  closeBtn?.addEventListener("click", closeHospPanel);
+  exportXlsxBtn?.addEventListener("click", () => {
+    if (!state.hospReport) recomputeAndRenderHospPanel();
+    if (!state.hospReport || state.hospReport.overallStatus === "INCOMPLETE") return;
+    try {
+      const bytes = exportHospitalityCruiseResortsAuditXlsx(state.hospReport, state.engagement);
+      const base = state.hospReport.sourceName.replace(/[^A-Za-z0-9._-]+/g, "_").slice(0, 48);
+      triggerDownload(
+        bytes,
+        `Crossfoot_Hospitality_${base}.xlsx`,
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      );
+    } catch (err) {
+      showErrorBanner(`Hospitality .xlsx export failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  });
+  copyMdBtn?.addEventListener("click", async () => {
+    if (!state.hospReport) recomputeAndRenderHospPanel();
+    if (!state.hospReport || state.hospReport.overallStatus === "INCOMPLETE") return;
+    const gen = ++hospCopyGen;
+    const md = renderHospitalityCruiseResortsAuditMarkdown(state.hospReport, state.engagement)
+      .replace(/\r\n?/g, "\n")
+      .replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, "?");
+    try {
+      await navigator.clipboard.writeText(md);
+      if (gen !== hospCopyGen || panel?.classList.contains("hidden")) return;
+      copyMdBtn.textContent = "Copied Memo ✓";
+      if (hospCopyTimer) clearTimeout(hospCopyTimer);
+      hospCopyTimer = setTimeout(() => {
+        if (gen !== hospCopyGen) return;
+        copyMdBtn.textContent = "Copy Hospitality Memo";
+        hospCopyTimer = null;
+      }, 2000);
+    } catch {
+      if (gen === hospCopyGen) {
+        showErrorBanner("Clipboard write blocked by browser — download Hospitality .xlsx instead.");
       }
     }
   });

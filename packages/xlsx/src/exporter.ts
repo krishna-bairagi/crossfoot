@@ -109,6 +109,8 @@ import {
   formatSpaceSubsectorLabel,
   formatCyberMoney,
   formatCyberSubsectorLabel,
+  formatHospMoney,
+  formatHospSubsectorLabel,
   type BinderAuditReport,
   type CovenantComplianceReport,
   type CrossfootReport,
@@ -200,6 +202,7 @@ import {
   type WaterAuditReport,
   type SpaceAuditReport,
   type CyberAuditReport,
+  type HospAuditReport,
   type SaasCohortAuditReport,
   type EngagementMetadata,
   type ForensicAuditReport,
@@ -15399,5 +15402,230 @@ export function exportCybersecurityObservabilityAuditXlsx(
   return buildCleanXlsxBytes([
     { name: "_Crossfoot_Cyber_Audit", rows: auditRows },
     { name: "_Crossfoot_Cyber_Sched", rows: schedRows },
+  ]);
+}
+
+/**
+ * Crossfoot v11.9.0:
+ * Export Institutional Luxury Hotels, Cruise Lines, Casino Resorts & Timeshare Audit Workpaper
+ * (`_Crossfoot_Hosp_Audit` with live `=COUNTA`/`=COUNTIF` + 62-col `_Crossfoot_Hosp_Sched`).
+ */
+export function exportHospitalityCruiseResortsAuditXlsx(
+  report: HospAuditReport,
+  meta?: EngagementMetadata,
+): Uint8Array {
+  const safeText = (s: string): string => {
+    const clean = String(s ?? "")
+      .replace(/[\r\n]+/g, " ")
+      .replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]/g, "?");
+    return /^[\s\x00-\x20]*[=+\-@]/.test(clean) ? `'${clean}` : clean;
+  };
+  const numCell = (v: number | undefined, ccy: string): SimpleCellInput | string =>
+    v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: ccy === "JPY" ? 8 : 5 } : "—";
+  const pctCell = (v: number | undefined): SimpleCellInput | string =>
+    v !== undefined && Number.isFinite(v) ? { value: v / 100, styleIdx: 4 } : "—";
+  const intCell = (v: number | undefined): SimpleCellInput | string =>
+    v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: Number.isInteger(v) ? 8 : 5 } : "—";
+  const decCell = (v: number | undefined): SimpleCellInput | string =>
+    v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: 5 } : "—";
+
+  const fmtCheckVal = (
+    v: number | undefined,
+    unit: HospAuditReport["checks"][number]["unit"],
+    ccy: string,
+  ): string => {
+    if (v === undefined || !Number.isFinite(v)) return "—";
+    if (unit === "PCT") return `${v.toFixed(2)}%`;
+    if (unit === "RATIO") return `${v.toFixed(2)}×`;
+    if (unit === "COUNT") return Number.isInteger(v) ? v.toLocaleString("en-US") : v.toLocaleString("en-US", { maximumFractionDigits: 2 });
+    return formatHospMoney(v, ccy);
+  };
+
+  const ccy = report.metrics.currency || "USD";
+  const latestSchedPeriod =
+    report.metrics.primaryLatestPeriod ??
+    (report.schedule.length > 0 ? [...report.schedule].sort((a, b) => a.seq - b.seq)[report.schedule.length - 1]?.period : undefined);
+  const metaRows: SimpleSheetInput["rows"] = [
+    ["Crossfoot Institutional Luxury Hotels, Cruise Lines, Casino Resorts & Timeshare Audit Workpaper"],
+    ["Source", safeText(report.sourceName)],
+    ["Subsector", safeText(formatHospSubsectorLabel(report.metrics.subsector))],
+    ["Currency", safeText(ccy)],
+    ["Overall Status", safeText(report.overallStatus)],
+    ["Latest Period", safeText(latestSchedPeriod ?? "—")],
+  ];
+  if (meta?.clientName) metaRows.push(["Client / Entity", safeText(meta.clientName)]);
+  if (meta?.engagementPeriod) metaRows.push(["Engagement Period", safeText(meta.engagementPeriod)]);
+  if (meta?.preparedBy) metaRows.push(["Prepared By", safeText(meta.preparedBy)]);
+  if (meta?.reviewer) metaRows.push(["Reviewer", safeText(meta.reviewer)]);
+
+  const headerRowNum = metaRows.length + 8;
+  const firstDataRow = headerRowNum + 1;
+  const lastDataRow = firstDataRow + report.checks.length - 1;
+  const hasChecks = report.checks.length > 0;
+  const kpiRows: SimpleSheetInput["rows"] = [
+    [],
+    ["Audit Summary (Live Excel Formulas)", "Count"],
+    ["Total Checks", hasChecks ? { formula: `=COUNTA(A${firstDataRow}:A${lastDataRow})`, value: report.checks.length, styleIdx: 8 } : { value: 0, styleIdx: 8 }],
+    ["PASS Checks", hasChecks ? { formula: `=COUNTIF(E${firstDataRow}:E${lastDataRow},"PASS")`, value: report.passCount, styleIdx: 8 } : { value: 0, styleIdx: 8 }],
+    ["WARNING Watches", hasChecks ? { formula: `=COUNTIF(E${firstDataRow}:E${lastDataRow},"WARNING")`, value: report.warningCount, styleIdx: 8 } : { value: 0, styleIdx: 8 }],
+    ["FAIL Checks", hasChecks ? { formula: `=COUNTIF(E${firstDataRow}:E${lastDataRow},"FAIL")`, value: report.failCount, styleIdx: 8 } : { value: 0, styleIdx: 8 }],
+    [],
+  ];
+
+  const auditRows: SimpleSheetInput["rows"] = [
+    ...metaRows,
+    ...kpiRows,
+    ["Check ID", "Sheet", "Period", "Check Kind", "Status", "Title", "Expected", "Actual", "Variance", "Detail", "Source Cells"],
+    ...report.checks.map((c) => [
+      safeText(c.id),
+      safeText(c.sheetName),
+      safeText(c.period),
+      safeText(c.kind),
+      safeText(c.status),
+      safeText(c.title),
+      safeText(fmtCheckVal(c.expectedValue, c.unit, c.currency || ccy)),
+      safeText(fmtCheckVal(c.actualValue, c.unit, c.currency || ccy)),
+      safeText(fmtCheckVal(c.variance, c.unit, c.currency || ccy)),
+      safeText(c.detail),
+      safeText(c.refs.map((r) => `${r.sheet}!${r.address}`).join(", ")),
+    ]),
+  ];
+
+  const schedRows: SimpleSheetInput["rows"] = [
+    [
+      "Sheet",
+      "Period",
+      "Currency",
+      "Subsector",
+      "Ann. Factor",
+      "YTD/Partial",
+      "Core Rooms / Ticket / Gaming Rev",
+      "F&B / Onboard / Mgmt Rev",
+      "Other Resort Rev",
+      "Total Revenue",
+      "Core Mix %",
+      "Occupancy %",
+      "ADR",
+      "RevPAR",
+      "Available Room Nights",
+      "ALBD",
+      "PCD",
+      "Net Cruise Yield / ALBD",
+      "Net Cruise Cost ex-Fuel",
+      "Table Drop",
+      "Table Hold %",
+      "Table Win",
+      "Slot Handle",
+      "Slot Hold %",
+      "Slot Win",
+      "Gross Gaming Revenue (GGR)",
+      "Promotional Allowances",
+      "Net Gaming Revenue (NGR)",
+      "Timeshare Tours",
+      "VPG",
+      "Close Rate %",
+      "Avg Tx Price",
+      "VOI Contract Sales",
+      "Beg System Rooms / Berths",
+      "Gross Additions",
+      "Deletions / Retirements",
+      "End System Rooms / Berths",
+      "Net Unit Growth (NUG) %",
+      "Property / Cruise OpEx",
+      "Gross Profit / Property NOI",
+      "Gross / Property Margin %",
+      "Operating Income (EBIT)",
+      "D&A",
+      "EBITDA Adjustments",
+      "Adj. Property EBITDA",
+      "Adj. EBITDA Margin %",
+      "Maintenance CapEx",
+      "Newbuild / Dev CapEx",
+      "Total CapEx",
+      "CapEx Intensity %",
+      "Operating Cash Flow",
+      "Free Cash Flow",
+      "FCF Conversion %",
+      "Customer Deposits",
+      "Deposits % of Rev",
+      "Undrawn Revolver",
+      "Total Liquidity",
+      "Interest Expense",
+      "Interest Coverage (x)",
+      "Total Debt",
+      "Unrestricted Cash",
+      "Net Debt",
+      "Net Debt / Adj. EBITDA",
+    ],
+    ...report.schedule.map((s) => [
+      safeText(s.sheetName),
+      safeText(s.period),
+      safeText(s.currency),
+      safeText(formatHospSubsectorLabel(s.subsector)),
+      decCell(s.annualizationFactor),
+      s.isYtdOrPartial ? "Yes" : "No",
+      numCell(s.coreRoomsTicketGamingRev, s.currency),
+      numCell(s.fbOnboardMgmtRev, s.currency),
+      numCell(s.otherResortRev, s.currency),
+      numCell(s.totalRevenue, s.currency),
+      pctCell(s.coreMixPct),
+      pctCell(s.occupancyPct),
+      numCell(s.adr, s.currency),
+      numCell(s.revpar, s.currency),
+      intCell(s.availRoomNights),
+      intCell(s.albd),
+      intCell(s.pcd),
+      numCell(s.netYieldPerAlbd, s.currency),
+      numCell(s.netCruiseCostExFuel, s.currency),
+      numCell(s.tableDrop, s.currency),
+      pctCell(s.tableHoldPct),
+      numCell(s.tableWin, s.currency),
+      numCell(s.slotHandle, s.currency),
+      pctCell(s.slotHoldPct),
+      numCell(s.slotWin, s.currency),
+      numCell(s.grossGamingRev, s.currency),
+      numCell(s.promoAllowances, s.currency),
+      numCell(s.netGamingRev, s.currency),
+      intCell(s.tours),
+      numCell(s.vpg, s.currency),
+      pctCell(s.closeRatePct),
+      numCell(s.avgTxPrice, s.currency),
+      numCell(s.voiContractSales, s.currency),
+      intCell(s.begSystemRooms),
+      intCell(s.roomsAdded),
+      intCell(s.roomsDeleted),
+      intCell(s.endSystemRooms),
+      pctCell(s.nugPct),
+      numCell(s.propertyOpex, s.currency),
+      numCell(s.grossProfitNoi, s.currency),
+      pctCell(s.grossMarginPct),
+      numCell(s.operatingIncome, s.currency),
+      numCell(s.depreciationAmort, s.currency),
+      numCell(s.ebitdaAdj, s.currency),
+      numCell(s.adjEbitda, s.currency),
+      pctCell(s.adjEbitdaMarginPct),
+      numCell(s.maintCapex, s.currency),
+      numCell(s.devNewbuildCapex, s.currency),
+      numCell(s.totalCapex, s.currency),
+      pctCell(s.capexIntensityPct),
+      numCell(s.operatingCashFlow, s.currency),
+      numCell(s.freeCashFlow, s.currency),
+      pctCell(s.fcfConversionPct),
+      numCell(s.customerDeposits, s.currency),
+      pctCell(s.depositsPctRev),
+      numCell(s.undrawnRevolver, s.currency),
+      numCell(s.totalLiquidity, s.currency),
+      numCell(s.interestExpense, s.currency),
+      decCell(s.interestCoverage),
+      numCell(s.totalDebt, s.currency),
+      numCell(s.unrestrictedCash, s.currency),
+      numCell(s.netDebt, s.currency),
+      decCell(s.netDebtToEbitda),
+    ]),
+  ];
+
+  return buildCleanXlsxBytes([
+    { name: "_Crossfoot_Hosp_Audit", rows: auditRows },
+    { name: "_Crossfoot_Hosp_Sched", rows: schedRows },
   ]);
 }
