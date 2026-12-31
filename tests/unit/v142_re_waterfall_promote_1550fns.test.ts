@@ -342,6 +342,6 @@ describe("Crossfoot v14.2.0 — HISTORIC 1,550 CANONICAL FNS & 20th Enterprise S
     const html = readFileSync(join(process.cwd(), "apps/web/public/index.html"), "utf-8");
     expect(html).toContain('id="open-rewaterfall-btn"');
     expect(html).toContain('id="rewaterfall-panel"');
-    expect(html).toMatch(/Crossfoot v14\.\d+\.\d+/);
+    expect(html).toMatch(/Crossfoot v(?:1[4-9]|[2-9]\d)\.\d+\.\d+/);
   });
 });

@@ -318,6 +318,9 @@ import {
   formatReinsMoney,
   renderReinsuranceMarkdown,
   runReinsuranceCatXolAudit,
+  formatCmbsMoney,
+  renderCmbsRmbsMarkdown,
+  runCmbsRmbsPrepayAudit,
   formatChemUnitMoney,
   buildSaasAuditMemoMarkdown,
   buildSignOffLedgerCsv,
@@ -569,6 +572,7 @@ import {
   type QuantAttribAuditReport,
   type TreasuryIrsAuditReport,
   type ReinsuranceAuditReport,
+  type CmbsRmbsAuditReport,
   type ReviewerSignOff,
   type RoundingMode,
   type SaasCohortAuditReport,
@@ -710,6 +714,7 @@ import {
   exportQuantAttributionAuditXlsx,
   exportTreasuryIrsAuditXlsx,
   exportReinsuranceCatAuditXlsx,
+  exportCmbsRmbsAuditXlsx,
   exportSaasCohortAuditXlsx,
   exportSensitivityXlsx,
   exportSurgicalAuditedXlsx,
@@ -940,6 +945,7 @@ interface StudioState {
   quantAttribReport: QuantAttribAuditReport | null;
   treasuryReport: TreasuryIrsAuditReport | null;
   reinsReport: ReinsuranceAuditReport | null;
+  cmbsReport: CmbsRmbsAuditReport | null;
   dealRoomReport: DealRoomDiligenceReport | null;
   activeExcelRiskKind: string | null;
   excelRiskCursor: number;
@@ -1113,6 +1119,7 @@ const state: StudioState = {
   quantAttribReport: null,
   treasuryReport: null,
   reinsReport: null,
+  cmbsReport: null,
   dealRoomReport: null,
   activeExcelRiskKind: null,
   excelRiskCursor: 0,
@@ -1840,6 +1847,8 @@ async function switchActiveBinderDoc(idx: number): Promise<void> {
   resetTreasuryCopyState();
   state.reinsReport = null;
   resetReinsCopyState();
+  state.cmbsReport = null;
+  resetCmbsCopyState();
   divRecapCopyGen++;
   if (divRecapCopyTimer) {
     clearTimeout(divRecapCopyTimer);
@@ -2032,6 +2041,8 @@ async function loadSamplePack(packId: string, opts?: { preserveBanner?: boolean 
   resetTreasuryCopyState();
   state.reinsReport = null;
   resetReinsCopyState();
+  state.cmbsReport = null;
+  resetCmbsCopyState();
   document.getElementById("binder-panel")?.classList.add("hidden");
   document.getElementById("model-diff-panel")?.classList.add("hidden");
   document.getElementById("export-model-diff-xlsx-btn")?.classList.add("hidden");
@@ -2267,6 +2278,12 @@ function recomputeReportAndRender(): void {
     else {
       state.reinsReport = null;
       resetReinsCopyState();
+    }
+    const cmbsPanelSolo = document.getElementById("cmbs-panel");
+    if (cmbsPanelSolo && !cmbsPanelSolo.classList.contains("hidden")) recomputeAndRenderCmbsPanel();
+    else {
+      state.cmbsReport = null;
+      resetCmbsCopyState();
     }
     return;
   }
@@ -3105,6 +3122,13 @@ function recomputeReportAndRender(): void {
   } else {
     state.reinsReport = null;
     resetReinsCopyState();
+  }
+  const cmbsPanel = document.getElementById("cmbs-panel");
+  if (cmbsPanel && !cmbsPanel.classList.contains("hidden")) {
+    recomputeAndRenderCmbsPanel();
+  } else {
+    state.cmbsReport = null;
+    resetCmbsCopyState();
   }
   // RT11-15: Keep #ixbrl-facts-view synced on materiality/rounding/recipe changes!
   if (state.ixbrlResult) {
@@ -4302,6 +4326,8 @@ function resetByodSessionState(): void {
   resetTreasuryCopyState();
   state.reinsReport = null;
   resetReinsCopyState();
+  state.cmbsReport = null;
+  resetCmbsCopyState();
   document.getElementById("binder-panel")?.classList.add("hidden");
   document.getElementById("model-diff-panel")?.classList.add("hidden");
   document.getElementById("export-model-diff-xlsx-btn")?.classList.add("hidden");
@@ -5976,6 +6002,7 @@ function wireEvents(): void {
   wireAttribPanelEvents();
   wireTreasuryPanelEvents();
   wireReinsPanelEvents();
+  wireCmbsPanelEvents();
   wireDealRoomPanelEvents();
   wireManualSnipDrag();
 }
@@ -6114,6 +6141,8 @@ function resetSensitivityAndRiskUi(): void {
   resetTreasuryCopyState();
   state.reinsReport = null;
   resetReinsCopyState();
+  state.cmbsReport = null;
+  resetCmbsCopyState();
   state.dealRoomReport = null;
   lastSensWorkbookFileName = "";
   const sensPanel = document.getElementById("sensitivity-panel");
@@ -8050,6 +8079,19 @@ function resetSensitivityAndRiskUi(): void {
   if (reinsGrid) clearChildren(reinsGrid);
   const reinsTbody = document.getElementById("reins-checks-tbody");
   if (reinsTbody) clearChildren(reinsTbody);
+  document.getElementById("cmbs-panel")?.classList.add("hidden");
+  document.getElementById("open-cmbs-btn")?.setAttribute("aria-expanded", "false");
+  const cmbsSummary = document.getElementById("cmbs-summary");
+  if (cmbsSummary) cmbsSummary.textContent = "";
+  const cmbsExpBtn = document.getElementById("cmbs-export-xlsx-btn") as HTMLButtonElement | null;
+  if (cmbsExpBtn) cmbsExpBtn.disabled = true;
+  const cmbsCopyBtn = document.getElementById("cmbs-copy-md-btn") as HTMLButtonElement | null;
+  resetCmbsCopyState();
+  if (cmbsCopyBtn) cmbsCopyBtn.disabled = true;
+  const cmbsGrid = document.getElementById("cmbs-summary-grid");
+  if (cmbsGrid) clearChildren(cmbsGrid);
+  const cmbsTbody = document.getElementById("cmbs-checks-tbody");
+  if (cmbsTbody) clearChildren(cmbsTbody);
   const autoGrid = document.getElementById("auto-summary-grid");
   if (autoGrid) clearChildren(autoGrid);
   const autoTbody = document.getElementById("auto-checks-tbody");
@@ -38683,6 +38725,244 @@ function wireReinsPanelEvents(): void {
     } catch {
       if (gen === reinsCopyGen) {
         showErrorBanner("Clipboard write blocked by browser — download Reinsurance .xlsx instead.");
+      }
+    }
+  });
+}
+
+// ── LANDMARK v15.0.0 (1,630 CANONICAL FUNCTIONS · 28th ENTERPRISE SUPER-ENGINE!): Structured Credit CMBS / RMBS Prepayment & Subordination Waterfall Drawer ──
+let cmbsCopyGen = 0;
+let cmbsCopyTimer: ReturnType<typeof setTimeout> | null = null;
+
+function resetCmbsCopyState(): void {
+  cmbsCopyGen++;
+  if (cmbsCopyTimer) {
+    clearTimeout(cmbsCopyTimer);
+    cmbsCopyTimer = null;
+  }
+  const copyBtn = document.getElementById("cmbs-copy-md-btn");
+  if (copyBtn) copyBtn.textContent = "Copy CMBS Memo";
+}
+
+function closeCmbsPanel(): void {
+  const panel = document.getElementById("cmbs-panel");
+  const openBtn = document.getElementById("open-cmbs-btn");
+  if (panel) panel.classList.add("hidden");
+  if (openBtn) openBtn.setAttribute("aria-expanded", "false");
+  resetCmbsCopyState();
+}
+
+function recomputeAndRenderCmbsPanel(): void {
+  const summaryEl = document.getElementById("cmbs-summary");
+  const gridEl = document.getElementById("cmbs-summary-grid");
+  const tbody = document.getElementById("cmbs-checks-tbody");
+  const exportBtn = document.getElementById("cmbs-export-xlsx-btn") as HTMLButtonElement | null;
+  const copyBtn = document.getElementById("cmbs-copy-md-btn") as HTMLButtonElement | null;
+  if (!summaryEl || !gridEl || !tbody) return;
+  resetCmbsCopyState();
+  clearChildren(gridEl);
+  clearChildren(tbody);
+
+  const activePdf = state.pdfModel && (state.pdfModel.tables.length > 0 || state.pdfModel.narrativeClaims.length > 0) ? state.pdfModel : undefined;
+  if (!state.xlsxModel && !activePdf) {
+    summaryEl.textContent = "Upload an Excel (.xlsx / .csv) or PDF CMBS / RMBS Remittance, Prepayment (CPR/PSA/SMM), or Tranche Waterfall model first.";
+    if (exportBtn) exportBtn.disabled = true;
+    if (copyBtn) copyBtn.disabled = true;
+    state.cmbsReport = null;
+    return;
+  }
+
+  const matDollars = Number(state.materialityMicro) / 1_000_000;
+  const matSelectEl = document.getElementById("materiality-select") as HTMLSelectElement | null;
+  const explicitZeroMat = Boolean(matSelectEl && matSelectEl.value === "custom" && matDollars === 0);
+  const report = runCmbsRmbsPrepayAudit(
+    { xlsxModel: state.xlsxModel ?? undefined, pdfModel: activePdf },
+    { materiality: matDollars > 0 ? matDollars : explicitZeroMat ? 0 : undefined },
+  );
+  state.cmbsReport = report;
+
+  if (report.overallStatus === "INCOMPLETE") {
+    summaryEl.textContent = report.warnings[0] || "No Institutional CMBS / RMBS Prepayment, Loss Waterfall, or Subordination model detected.";
+    if (exportBtn) exportBtn.disabled = true;
+    if (copyBtn) copyBtn.disabled = true;
+    return;
+  }
+  if (exportBtn) exportBtn.disabled = false;
+  if (copyBtn) copyBtn.disabled = false;
+
+  const m = report.metrics;
+  const ccy = m.currency || "USD";
+  const fm = (v?: number) => (v !== undefined && Number.isFinite(v) ? formatCmbsMoney(v, ccy) : "—");
+  const fp = (v?: number) => (v !== undefined && Number.isFinite(v) ? `${v.toFixed(2)}%` : "—");
+  const fx = (v?: number) => (v !== undefined && Number.isFinite(v) ? `${v.toFixed(2)}×` : "—");
+  const warnSuffix = report.warnings.length > 0 ? ` · ⚠ ${report.warnings.length} note${report.warnings.length === 1 ? "" : "s"}` : "";
+  summaryEl.textContent = `CMBS/RMBS ${m.cmbsScore}/100 (${m.cmbsGrade}) · ${report.overallStatus} · CPR ${fp(m.cprPct)} · CE ${fp(m.totalCreditEnhancementPct)} · DSCR ${fx(m.waDscrX)} · ${report.passCount} Pass · ${report.warningCount} Watch · ${report.failCount} Fail${warnSuffix}`;
+
+  const cardSt = (list: CmbsRmbsAuditReport["checks"]): "PASS" | "WARNING" | "FAIL" | "N/A" =>
+    list.length === 0 ? "N/A" : list.some((c) => c.status === "FAIL") ? "FAIL" : list.some((c) => c.status === "WARNING") ? "WARNING" : "PASS";
+  const addCard = (title: string, status: "PASS" | "WARNING" | "FAIL" | "N/A", lines: string[]) => {
+    const card = el("div", "covenant-card");
+    const head = el("div", "covenant-card-head");
+    head.appendChild(el("strong", "", title));
+    head.appendChild(
+      el(
+        "span",
+        `sev-badge ${status === "FAIL" ? "sev-red" : status === "WARNING" ? "sev-amber" : status === "N/A" ? "" : "sev-green"}`,
+        status === "WARNING" ? "WATCH" : status,
+      ),
+    );
+    card.appendChild(head);
+    for (const ln of lines) card.appendChild(el("div", "mono-sm", ln));
+    gridEl.appendChild(card);
+  };
+
+  const cErr = report.checks.filter((c) => c.kind === "CMBS_EVAL_ERROR");
+  const cPre = report.checks.filter((c) => c.kind === "CMBS_PREPAY_POOL");
+  const cDef = report.checks.filter((c) => c.kind === "CMBS_DEFAULT_CREDIT");
+  const cWf = report.checks.filter((c) => c.kind === "CMBS_TRANCHE_WATERFALL");
+
+  if (cErr.length > 0) {
+    addCard("Formula Integrity Gate", "FAIL", [
+      `${cErr.length} live formula error${cErr.length === 1 ? "" : "s"} detected on CMBS / RMBS sheets`,
+      "Prepayment speed, credit enhancement & tranche loss allocations cannot be certified until errors are resolved",
+    ]);
+  }
+  addCard("Prepayment & Pool Roll-Forward", cardSt(cPre), [
+    `Pool: ${fm(m.endingPoolBalance)} (Factor ${m.poolFactor !== undefined && Number.isFinite(m.poolFactor) ? m.poolFactor.toFixed(4) : "—"})`,
+    `CPR: ${fp(m.cprPct)} · SMM: ${m.smmPct !== undefined && Number.isFinite(m.smmPct) ? `${m.smmPct.toFixed(4)}%` : "—"} · PSA: ${m.psaSpeed !== undefined && Number.isFinite(m.psaSpeed) ? `${m.psaSpeed.toFixed(0)}%` : "—"}`,
+  ]);
+  addCard("Default, Severity & Collateral", cardSt(cDef), [
+    `CDR: ${fp(m.cdrPct)} · Severity: ${fp(m.lossSeverityPct)} · 60+ Delinq: ${fp(m.delinquency60PlusPct)}`,
+    `Excess Spread: ${fp(m.excessSpreadPct)} · DSCR: ${fx(m.waDscrX)} · LTV: ${fp(m.waLtvPct)} · DY: ${fp(m.debtYieldPct)}`,
+  ]);
+  addCard("Tranche Waterfall & Subordination", cardSt(cWf), [
+    `Senior CE: ${fp(m.totalCreditEnhancementPct)} · Breakeven Default: ${fp(m.breakevenDefaultPct)}`,
+    `Stack: ${m.piTrancheCount} P&I + ${m.ioTrancheCount} IO · WA Coupon: ${fp(m.trancheWaCouponPct ?? m.waBondCouponPct)}`,
+  ]);
+  if (report.warnings.length > 0) {
+    const shown = report.warnings.slice(0, 4);
+    if (report.warnings.length > 4) shown.push(`…and ${report.warnings.length - 4} more note(s)`);
+    addCard(`Scope Notes & Warnings (${report.warnings.length})`, "WARNING", shown);
+  }
+
+  const fmtVal = (v: number | undefined, unit: CmbsRmbsAuditReport["checks"][number]["unit"], c: string) => {
+    if (v === undefined || !Number.isFinite(v)) return "—";
+    if (unit === "PCT") return `${v.toFixed(3)}%`;
+    if (unit === "FACTOR") return v.toFixed(4);
+    if (unit === "YRS") return `${v.toFixed(2)} yrs`;
+    if (unit === "MULT") return `${v.toFixed(2)}×`;
+    return formatCmbsMoney(v, c);
+  };
+
+  const validSheetNames = new Set((state.xlsxModel?.sheets ?? []).map((s) => s.name.toLowerCase()));
+  for (const c of report.checks) {
+    const tr = el("tr");
+    tr.appendChild(el("td", "mono-sm", c.id));
+    const tdDesc = el("td");
+    tdDesc.appendChild(el("div", "fw-600", c.title));
+    tdDesc.appendChild(el("div", "mono-sm muted", c.detail));
+    tr.appendChild(tdDesc);
+    tr.appendChild(el("td", "mono-sm", fmtVal(c.expectedValue, c.unit, c.currency || ccy)));
+    tr.appendChild(el("td", "mono-sm", fmtVal(c.actualValue, c.unit, c.currency || ccy)));
+    const tdRefs = el("td");
+    const seenRefKeys = new Set<string>();
+    const uniqRefs = c.refs.filter((r) => {
+      const k = `${r.sourceKind ?? "xlsx"}:${r.sheet}!${r.address}`;
+      if (seenRefKeys.has(k)) return false;
+      seenRefKeys.add(k);
+      return true;
+    });
+    if (uniqRefs.length === 0) {
+      tdRefs.appendChild(el("span", "mono-sm muted", "—"));
+    } else {
+      uniqRefs.forEach((r, idx) => {
+        if (idx > 0) tdRefs.appendChild(document.createTextNode(" "));
+        if (r.sourceKind !== "pdf" && validSheetNames.has(r.sheet.toLowerCase())) {
+          const btn = el("button", "cell-jump-btn mono-sm", `${r.sheet}!${r.address}`);
+          btn.type = "button";
+          btn.addEventListener("click", () => jumpToWorkbookCell(r.sheet, r.address));
+          tdRefs.appendChild(btn);
+        } else {
+          const refText = r.sourceKind === "pdf" ? `${r.sheet} (${r.address})` : `${r.sheet}!${r.address}`;
+          tdRefs.appendChild(el("span", "mono-sm muted", refText));
+        }
+      });
+    }
+    tr.appendChild(tdRefs);
+    const tdSt = el("td");
+    tdSt.appendChild(
+      el(
+        "span",
+        `sev-badge ${c.status === "FAIL" ? "sev-red" : c.status === "WARNING" ? "sev-amber" : "sev-green"}`,
+        c.status === "WARNING" ? "WATCH" : c.status,
+      ),
+    );
+    tr.appendChild(tdSt);
+    tbody.appendChild(tr);
+  }
+}
+
+function wireCmbsPanelEvents(): void {
+  const openBtn = document.getElementById("open-cmbs-btn");
+  const closeBtn = document.getElementById("close-cmbs-btn");
+  const panel = document.getElementById("cmbs-panel");
+  const exportXlsxBtn = document.getElementById("cmbs-export-xlsx-btn");
+  const copyMdBtn = document.getElementById("cmbs-copy-md-btn");
+
+  openBtn?.addEventListener("click", () => {
+    if (!panel) return;
+    const isHidden = panel.classList.contains("hidden");
+    if (isHidden) {
+      panel.classList.remove("hidden");
+      openBtn.setAttribute("aria-expanded", "true");
+      recomputeAndRenderCmbsPanel();
+    } else {
+      closeCmbsPanel();
+    }
+  });
+  closeBtn?.addEventListener("click", () => closeCmbsPanel());
+
+  exportXlsxBtn?.addEventListener("click", () => {
+    if (!state.cmbsReport) recomputeAndRenderCmbsPanel();
+    if (!state.cmbsReport || state.cmbsReport.overallStatus === "INCOMPLETE") return;
+    try {
+      const bytes = exportCmbsRmbsAuditXlsx(state.cmbsReport, state.engagement);
+      const base =
+        state.cmbsReport.sourceName
+          .replace(/\.(?:xlsx|csv|tsv|pdf)$/i, "")
+          .replace(/[^A-Za-z0-9._-]+/g, "_")
+          .replace(/^\.+/, "")
+          .slice(0, 48) || "cmbs_rmbs";
+      triggerDownload(bytes, `${base}_CMBS_RMBS_Audit.xlsx`, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+    } catch (err) {
+      showErrorBanner(`CMBS / RMBS .xlsx export failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  });
+
+  copyMdBtn?.addEventListener("click", async () => {
+    if (!state.cmbsReport) recomputeAndRenderCmbsPanel();
+    if (!state.cmbsReport || state.cmbsReport.overallStatus === "INCOMPLETE") return;
+    const gen = ++cmbsCopyGen;
+    if (cmbsCopyTimer) {
+      clearTimeout(cmbsCopyTimer);
+      cmbsCopyTimer = null;
+    }
+    const md = renderCmbsRmbsMarkdown(state.cmbsReport, state.engagement)
+      .replace(/\r\n?/g, "\n")
+      .replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f\u00AD\u061C\u200B-\u200F\u2028-\u202E\u2060-\u2069\uFEFF]/g, "?");
+    try {
+      await navigator.clipboard.writeText(md);
+      if (gen !== cmbsCopyGen || panel?.classList.contains("hidden")) return;
+      copyMdBtn.textContent = "Copied CMBS Memo ✓";
+      if (cmbsCopyTimer) clearTimeout(cmbsCopyTimer);
+      cmbsCopyTimer = setTimeout(() => {
+        if (gen !== cmbsCopyGen) return;
+        copyMdBtn.textContent = "Copy CMBS Memo";
+        cmbsCopyTimer = null;
+      }, 2000);
+    } catch {
+      if (gen === cmbsCopyGen) {
+        showErrorBanner("Clipboard write blocked by browser — download CMBS / RMBS .xlsx instead.");
       }
     }
   });

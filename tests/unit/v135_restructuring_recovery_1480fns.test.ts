@@ -104,8 +104,8 @@ describe("Crossfoot v13.5.0 — 1,480 CANONICAL FUNCTIONS & Institutional Chapte
     const model = await parseXlsxBytes(buildCleanCh11Xlsx(), "apex_ch11.xlsx");
     const rep = runRestructuringRecoveryAudit({ xlsxModel: model, sourceName: "apex_ch11.xlsx" });
 
-    expect(rep.version).toMatch(/^(?:13|14)\./);
-    expect(CROSSFOOT_VERSION).toMatch(/^(?:13|14)\./);
+    expect(rep.version).toMatch(/^(?:1[3-9]|[2-9]\d)\./);
+    expect(CROSSFOOT_VERSION).toMatch(/^(?:1[3-9]|[2-9]\d)\./);
     expect(rep.overallStatus).toBe("PASS");
     expect(rep.failCount).toBe(0);
     expect(rep.warningCount).toBe(0);
@@ -286,7 +286,7 @@ describe("Crossfoot v13.5.0 — 1,480 CANONICAL FUNCTIONS & Institutional Chapte
       const html = readFileSync(join(import.meta.dir, "../../apps/web/public/index.html"), "utf8");
       expect(html).toContain('id="open-rx-btn"');
       expect(html).toContain('id="rx-panel"');
-      expect(html).toMatch(/Crossfoot v(?:13|14)\.\d+\.\d+/);
+      expect(html).toMatch(/Crossfoot v(?:1[3-9]|[2-9]\d)\.\d+\.\d+/);
       expect(html).not.toMatch(/\sstyle="/);
     } finally {
       rmSync(dir, { recursive: true, force: true });

@@ -374,6 +374,6 @@ describe("Crossfoot v14.1.0 — 1,540 CANONICAL FUNCTIONS & Institutional ABL Bo
     const html = readFileSync(join(process.cwd(), "apps/web/public/index.html"), "utf-8");
     expect(html).toContain('id="open-abl-btn"');
     expect(html).toContain('id="abl-panel"');
-    expect(html).toMatch(/Crossfoot v14\.\d+\.\d+/);
+    expect(html).toMatch(/Crossfoot v(?:1[4-9]|[2-9]\d)\.\d+\.\d+/);
   });
 });

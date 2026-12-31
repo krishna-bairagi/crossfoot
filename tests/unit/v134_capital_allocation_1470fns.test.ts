@@ -113,8 +113,8 @@ describe("Crossfoot v13.4.0 — 1,470 CANONICAL FUNCTIONS & Institutional Capita
     const model = await parseXlsxBytes(buildCleanCapAllocXlsx(), "atlas_capalloc.xlsx");
     const rep = runCapitalAllocationAudit({ xlsxModel: model, sourceName: "atlas_capalloc.xlsx" });
 
-    expect(rep.version).toMatch(/^(?:13|14)\./);
-    expect(CROSSFOOT_VERSION).toMatch(/^(?:13|14)\./);
+    expect(rep.version).toMatch(/^(?:1[3-9]|[2-9]\d)\./);
+    expect(CROSSFOOT_VERSION).toMatch(/^(?:1[3-9]|[2-9]\d)\./);
     expect(rep.overallStatus).toBe("PASS");
     expect(rep.failCount).toBe(0);
     expect(rep.warningCount).toBe(0);
@@ -319,7 +319,7 @@ describe("Crossfoot v13.4.0 — 1,470 CANONICAL FUNCTIONS & Institutional Capita
       const html = readFileSync(join(import.meta.dir, "../../apps/web/public/index.html"), "utf8");
       expect(html).toContain('id="open-capalloc-btn"');
       expect(html).toContain('id="capalloc-panel"');
-      expect(html).toMatch(/Crossfoot v(?:13|14)\.\d+\.\d+/);
+      expect(html).toMatch(/Crossfoot v(?:1[3-9]|[2-9]\d)\.\d+\.\d+/);
       expect(html).not.toMatch(/\sstyle="/);
     } finally {
       rmSync(dir, { recursive: true, force: true });

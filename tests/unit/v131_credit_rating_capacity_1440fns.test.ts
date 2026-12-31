@@ -94,7 +94,7 @@ function buildDistressedCreditWorkbook() {
 
 describe("Crossfoot v13.1.0 — 1,440 CANONICAL FUNCTIONS & Credit Rating / Debt Capacity / Covenant Headroom Engine", () => {
   test("clean BBB credit memo ties leverage, coverage, FCCR, covenant cushions, maturity wall & 2-tab live COUNTIF/SUM .xlsx", async () => {
-    expect(CROSSFOOT_VERSION).toMatch(/^(?:13|14)\.\d+\.\d+$/);
+    expect(CROSSFOOT_VERSION).toMatch(/^(?:1[3-9]|[2-9]\d)\.\d+\.\d+$/);
     const wb = await parseXlsxBytes(buildCleanCreditWorkbook(), "vanguard_credit.xlsx");
     const rep = runCreditRatingCapacityAudit({ xlsxModel: wb, sourceName: "vanguard_credit.xlsx" });
 
@@ -213,7 +213,7 @@ describe("Crossfoot v13.1.0 — 1,440 CANONICAL FUNCTIONS & Credit Rating / Debt
     const mainTs = readFileSync(join(process.cwd(), "apps/web/src/main.ts"), "utf8");
     expect(html).toContain('id="open-credit-btn"');
     expect(html).toContain('id="credit-panel"');
-    expect(html).toMatch(/Crossfoot v(?:13|14)\./);
+    expect(html).toMatch(/Crossfoot v(?:1[3-9]|[2-9]\d)\./);
     expect(html).not.toMatch(/\sstyle="/i);
     expect(mainTs).not.toMatch(/\.innerHTML\s*=/);
   });

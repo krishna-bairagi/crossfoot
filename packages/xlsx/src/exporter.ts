@@ -260,11 +260,13 @@ import {
   formatQuantMoney,
   formatTreasuryMoney,
   formatReinsMoney,
+  formatCmbsMoney,
   type CommodityAuditReport,
   type SovereignMuniAuditReport,
   type QuantAttribAuditReport,
   type TreasuryIrsAuditReport,
   type ReinsuranceAuditReport,
+  type CmbsRmbsAuditReport,
   type SaasCohortAuditReport,
   type EngagementMetadata,
   type ForensicAuditReport,
@@ -20870,5 +20872,249 @@ export function exportReinsuranceCatAuditXlsx(
   return buildCleanXlsxBytes([
     { name: "_Crossfoot_Reinsurance_Audit", rows: [...metaRows, ...summaryRows, ...checkRows, ...warningRows] },
     { name: "_Crossfoot_Cat_XoL_Tower", rows: towerRows },
+  ]);
+}
+
+/**
+ * Crossfoot v15.0.0 — LANDMARK Export Institutional Structured Credit CMBS / RMBS Prepayment,
+ * Loss Waterfall & Subordination Audit (`_Crossfoot_CMBS_RMBS_Audit` + `_Crossfoot_Tranche_Waterfall`).
+ */
+export function exportCmbsRmbsAuditXlsx(
+  report: CmbsRmbsAuditReport,
+  meta?: EngagementMetadata,
+): Uint8Array {
+  const safeText = (v: unknown): string => {
+    const s = String(v ?? "")
+      .replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f\u00AD\u061C\u200B-\u200F\u2028-\u202E\u2060-\u2069\uFEFF\uFFFE\uFFFF]/g, "")
+      .slice(0, 32000);
+    return /^(?:[=+\-@\t\r\n]|\s+[=+\-@])/.test(s) ? `'${s}` : s;
+  };
+
+  const m = report.metrics;
+  const ccy = m.currency || "USD";
+  const moneyStyleIdx = ccy === "USD" ? 7 : 5;
+  const pctStyleIdx = 4;
+  const fm = (v?: number) => (v !== undefined && Number.isFinite(v) ? formatCmbsMoney(v, ccy) : "—");
+  const fp = (v?: number) => (v !== undefined && Number.isFinite(v) ? `${v.toFixed(2)}%` : "—");
+  const fx = (v?: number) => (v !== undefined && Number.isFinite(v) ? `${v.toFixed(2)}x` : "—");
+
+  const metaRows: SimpleSheetInput["rows"] = [
+    ["Crossfoot Institutional CMBS / RMBS Prepayment (CPR/PSA/SMM), Loss Waterfall & Subordination Audit", "", `Engine v${report.version}`],
+    ["Source Remittance / Model", safeText(report.sourceName), report.sourceKind.toUpperCase()],
+    ["Deal / Trust", safeText(meta?.clientName ?? "—"), ""],
+    ["Remittance Period", safeText(meta?.engagementPeriod ?? "—"), ""],
+    ["Prepared By / Reviewer", safeText(`${meta?.preparedBy ?? "—"} / ${meta?.reviewer ?? "—"}`), ""],
+    ["Evaluated At (UTC)", safeText(report.evaluatedAtIso), ""],
+    ["Overall Status / Score", safeText(report.overallStatus), safeText(`${m.cmbsScore}/100 (${m.cmbsGrade})`)],
+    [],
+  ];
+
+  const hasChecks = report.checks.length > 0;
+  const firstCheckRow = metaRows.length + 13; // exact first data row below header row 20!
+  const lastCheckRow = firstCheckRow + Math.max(0, report.checks.length - 1);
+
+  const summaryRows: SimpleSheetInput["rows"] = [
+    ["Key CMBS / RMBS Prepayment, Credit & Waterfall KPIs", "Value", "Context"],
+    [
+      "Total Audit Proofs",
+      hasChecks ? { formula: `=COUNTA(A${firstCheckRow}:A${lastCheckRow})`, value: report.checks.length } : 0,
+      "Live proof count",
+    ],
+    [
+      "Checks Passed (GREEN)",
+      hasChecks ? { formula: `=COUNTIF(G${firstCheckRow}:G${lastCheckRow},"PASS")`, value: report.passCount } : 0,
+      "Live PASS count",
+    ],
+    [
+      "Checks Warning (AMBER)",
+      hasChecks ? { formula: `=COUNTIF(G${firstCheckRow}:G${lastCheckRow},"WARNING")`, value: report.warningCount } : 0,
+      "Live WARNING count",
+    ],
+    [
+      "Checks Failed (RED)",
+      hasChecks ? { formula: `=COUNTIF(G${firstCheckRow}:G${lastCheckRow},"FAIL")`, value: report.failCount } : 0,
+      "Live FAIL count",
+    ],
+    [
+      "Ending Pool Balance & Factor",
+      m.endingPoolBalance !== undefined && Number.isFinite(m.endingPoolBalance) ? { value: m.endingPoolBalance, styleIdx: moneyStyleIdx } : "—",
+      safeText(`Original ${fm(m.originalPoolBalance)} / Factor ${m.poolFactor !== undefined && Number.isFinite(m.poolFactor) ? m.poolFactor.toFixed(4) : "—"} / CPR ${fp(m.cprPct)} / SMM ${m.smmPct !== undefined && Number.isFinite(m.smmPct) ? `${m.smmPct.toFixed(4)}%` : "—"}`),
+    ],
+    [
+      "Defaults, Severity & 60+ Delinquency",
+      m.cdrPct !== undefined && Number.isFinite(m.cdrPct) ? { value: m.cdrPct / 100, styleIdx: pctStyleIdx } : "—",
+      safeText(`MDR ${m.mdrPct !== undefined && Number.isFinite(m.mdrPct) ? `${m.mdrPct.toFixed(4)}%` : "—"} / Severity ${fp(m.lossSeverityPct)} / Cum Loss ${fp(m.cumulativeLossPct)} / 60+ Delinq ${fp(m.delinquency60PlusPct)}`),
+    ],
+    [
+      "Net WAC & Excess Spread",
+      m.excessSpreadPct !== undefined && Number.isFinite(m.excessSpreadPct) ? { value: m.excessSpreadPct / 100, styleIdx: pctStyleIdx } : "—",
+      safeText(`Gross WAC ${fp(m.grossWacPct)} / Net WAC ${fp(m.netWacPct)} / WA Coupon ${fp(m.waBondCouponPct)}`),
+    ],
+    [
+      "Senior Credit Enhancement & Breakeven Default",
+      m.totalCreditEnhancementPct !== undefined && Number.isFinite(m.totalCreditEnhancementPct)
+        ? { value: m.totalCreditEnhancementPct / 100, styleIdx: pctStyleIdx }
+        : "—",
+      safeText(`Subord ${fp(m.subordinationPct)} / OC ${fp(m.ocPct)} / Reserve ${fp(m.reserveAcctPct)} / Breakeven Default ${fp(m.breakevenDefaultPct)}`),
+    ],
+    [
+      "CMBS Collateral (DSCR / LTV / Debt Yield)",
+      m.debtYieldPct !== undefined && Number.isFinite(m.debtYieldPct) ? { value: m.debtYieldPct / 100, styleIdx: pctStyleIdx } : "—",
+      safeText(`WA DSCR ${fx(m.waDscrX)} / WA LTV ${fp(m.waLtvPct)} / NOI ${fm(m.poolNoi)}`),
+    ],
+    [],
+    ["Check ID", "Category", "Audit Proof", "Expected", "Actual", "Unit", "Status", "Source Cells", "Detail"],
+  ];
+
+  const metricCell = (
+    v: number | undefined,
+    u: CmbsRmbsAuditReport["checks"][number]["unit"],
+  ): SimpleSheetInput["rows"][number][number] => {
+    if (v === undefined || !Number.isFinite(v)) return "—";
+    if (u === "MONEY") return { value: v, styleIdx: moneyStyleIdx };
+    if (u === "PCT") return { value: v / 100, styleIdx: pctStyleIdx };
+    return Number(v.toFixed(4));
+  };
+
+  const checkRows: SimpleSheetInput["rows"] = report.checks.map((c) => {
+    const uniqRefs = Array.from(
+      new Set(c.refs.map((r) => (r.sourceKind === "pdf" ? `${r.sheet} (${r.address})` : `${r.sheet}!${r.address}`))),
+    );
+    return [
+      safeText(c.id),
+      safeText(c.category),
+      safeText(c.title),
+      metricCell(c.expectedValue, c.unit),
+      metricCell(c.actualValue, c.unit),
+      safeText(c.unit === "MONEY" ? ccy : c.unit),
+      safeText(c.status),
+      safeText(uniqRefs.join(", ") || "—"),
+      safeText(c.detail),
+    ];
+  });
+
+  const moneyCell = (v?: number): SimpleSheetInput["rows"][number][number] =>
+    v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: moneyStyleIdx } : "—";
+  const pctCell = (v?: number): SimpleSheetInput["rows"][number][number] =>
+    v !== undefined && Number.isFinite(v) ? { value: v / 100, styleIdx: pctStyleIdx } : "—";
+  const finiteSum = (vals: Array<number | undefined>) =>
+    vals.reduce<number>((s, v) => s + (v !== undefined && Number.isFinite(v) ? v : 0), 0);
+
+  const wfRows: SimpleSheetInput["rows"] = [
+    [
+      "Tranche Class",
+      "Rating",
+      "Class Type",
+      safeText(`Original Balance (${ccy})`),
+      safeText(`Current Balance (${ccy})`),
+      "Pool Factor",
+      "Coupon (%)",
+      "Subordination / CE (%)",
+      "WAL (yrs)",
+      safeText(`Realized Loss (${ccy})`),
+    ],
+  ];
+
+  const piTranches = report.tranches.filter((t) => !t.isIoClass);
+  const ioTranches = report.tranches.filter((t) => t.isIoClass);
+  const pushTrRow = (t: CmbsRmbsAuditReport["tranches"][number]) => {
+    wfRows.push([
+      safeText(t.trancheName),
+      safeText(t.rating ?? "—"),
+      t.isIoClass ? "IO (Notional)" : "P&I",
+      moneyCell(t.originalBalance),
+      moneyCell(t.currentBalance),
+      t.poolFactor !== undefined && Number.isFinite(t.poolFactor) ? Number(t.poolFactor.toFixed(4)) : "—",
+      pctCell(t.couponPct),
+      pctCell(t.subordinationPct),
+      t.walYrs !== undefined && Number.isFinite(t.walYrs) ? Number(t.walYrs.toFixed(2)) : "—",
+      moneyCell(t.realizedLoss),
+    ]);
+  };
+
+  if (report.tranches.length > 0) {
+    if (piTranches.length > 0) {
+      const firstRow = wfRows.length + 1;
+      for (const t of piTranches) pushTrRow(t);
+      const lastRow = wfRows.length;
+      const sumOrig = finiteSum(piTranches.map((t) => t.originalBalance));
+      const sumCurr = finiteSum(piTranches.map((t) => t.currentBalance));
+      const sumLoss = finiteSum(piTranches.map((t) => t.realizedLoss));
+      const hasOrig = piTranches.some((t) => t.originalBalance !== undefined && Number.isFinite(t.originalBalance));
+      const hasCurr = piTranches.some((t) => t.currentBalance !== undefined && Number.isFinite(t.currentBalance));
+      const hasCpn = piTranches.some((t) => t.couponPct !== undefined && Number.isFinite(t.couponPct));
+      const hasWal = piTranches.some((t) => t.walYrs !== undefined && Number.isFinite(t.walYrs));
+      const hasLoss = piTranches.some((t) => t.realizedLoss !== undefined && Number.isFinite(t.realizedLoss));
+      const subRow = lastRow + 1;
+      // RT140-11: Weight WA Coupon & WA WAL denominator strictly over tranches with non-blank ("<>—") coupon/WAL values!
+      const allNonNegCurr = piTranches.every((t) => t.currentBalance === undefined || t.currentBalance >= 0);
+      const cpnDenomVal = piTranches.reduce((s, t) => s + (t.couponPct !== undefined && t.currentBalance !== undefined && Number.isFinite(t.currentBalance) ? t.currentBalance : 0), 0);
+      const cpnNumVal = piTranches.reduce((s, t) => s + (t.couponPct !== undefined && t.currentBalance !== undefined && Number.isFinite(t.currentBalance) ? t.currentBalance * (t.couponPct / 100) : 0), 0);
+      const walDenomVal = piTranches.reduce((s, t) => s + (t.walYrs !== undefined && t.currentBalance !== undefined && Number.isFinite(t.currentBalance) ? t.currentBalance : 0), 0);
+      const walNumVal = piTranches.reduce((s, t) => s + (t.walYrs !== undefined && t.currentBalance !== undefined && Number.isFinite(t.currentBalance) ? t.currentBalance * t.walYrs : 0), 0);
+      wfRows.push([
+        "Total P&I Tranches (Excl. IO Notional — Live Formulas)",
+        "—",
+        "P&I Subtotal",
+        hasOrig ? { formula: `=SUM(D${firstRow}:D${lastRow})`, value: sumOrig, styleIdx: moneyStyleIdx } : "—",
+        hasCurr ? { formula: `=SUM(E${firstRow}:E${lastRow})`, value: sumCurr, styleIdx: moneyStyleIdx } : "—",
+        hasOrig && hasCurr && sumOrig > 0
+          ? { formula: `=IF(D${subRow}>0,E${subRow}/D${subRow},0)`, value: Number((sumCurr / sumOrig).toFixed(4)) }
+          : "—",
+        hasCurr && hasCpn && allNonNegCurr && cpnDenomVal > 0
+          ? {
+              formula: `=IF(SUMIF(G${firstRow}:G${lastRow},"<>—",E${firstRow}:E${lastRow})>0,SUMPRODUCT(E${firstRow}:E${lastRow},G${firstRow}:G${lastRow})/SUMIF(G${firstRow}:G${lastRow},"<>—",E${firstRow}:E${lastRow}),0)`,
+              value: cpnNumVal / cpnDenomVal,
+              styleIdx: pctStyleIdx,
+            }
+          : "—",
+        "—",
+        hasCurr && hasWal && allNonNegCurr && walDenomVal > 0
+          ? {
+              formula: `=IF(SUMIF(I${firstRow}:I${lastRow},"<>—",E${firstRow}:E${lastRow})>0,SUMPRODUCT(E${firstRow}:E${lastRow},I${firstRow}:I${lastRow})/SUMIF(I${firstRow}:I${lastRow},"<>—",E${firstRow}:E${lastRow}),0)`,
+              value: Number((walNumVal / walDenomVal).toFixed(2)),
+            }
+          : "—",
+        hasLoss ? { formula: `=SUM(J${firstRow}:J${lastRow})`, value: sumLoss, styleIdx: moneyStyleIdx } : "—",
+      ]);
+    }
+    if (ioTranches.length > 0) {
+      for (const t of ioTranches) pushTrRow(t);
+      wfRows.push([
+        "Interest-Only (IO) Notional Classes (Memo — Excluded from P&I Total)",
+        "—",
+        "IO Memo",
+        "—",
+        "—",
+        "—",
+        "—",
+        "—",
+        "—",
+        "—",
+      ]);
+    }
+  } else {
+    wfRows.push([
+      "Collateral Pool Summary (No Tranche Schedule)",
+      "—",
+      "Pool",
+      moneyCell(m.originalPoolBalance),
+      moneyCell(m.endingPoolBalance),
+      m.poolFactor !== undefined && Number.isFinite(m.poolFactor) ? Number(m.poolFactor.toFixed(4)) : "—",
+      pctCell(m.waBondCouponPct),
+      pctCell(m.totalCreditEnhancementPct),
+      "—",
+      moneyCell(m.cumulativeRealizedLoss),
+    ]);
+  }
+
+  const warningRows: SimpleSheetInput["rows"] =
+    report.warnings.length > 0
+      ? [[], ["Warnings / Scope Notes", "Detail"], ...report.warnings.map((w, i) => [`WARN-${i + 1}`, safeText(w)])]
+      : [];
+
+  return buildCleanXlsxBytes([
+    { name: "_Crossfoot_CMBS_RMBS_Audit", rows: [...metaRows, ...summaryRows, ...checkRows, ...warningRows] },
+    { name: "_Crossfoot_Tranche_Waterfall", rows: wfRows },
   ]);
 }

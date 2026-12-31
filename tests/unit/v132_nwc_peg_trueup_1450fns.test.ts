@@ -125,8 +125,8 @@ describe("Crossfoot v13.2.0 — 1,450 CANONICAL FUNCTIONS & Institutional NWC Pe
   test("clean M&A NWC Peg schedule ties CFDF footing, QoE normalization, trailing peg, closing true-up, EV bridge, CCC & 2-tab live .xlsx", async () => {
     const wb = await parseXlsxBytes(buildCleanNwcWorkbook(), "apex_nwc_peg.xlsx");
     const rep = runNwcPegTrueUpAudit({ xlsxModel: wb });
-    expect(rep.version).toMatch(/^(?:13|14)\./);
-    expect(CROSSFOOT_VERSION).toMatch(/^(?:13|14)\./);
+    expect(rep.version).toMatch(/^(?:1[3-9]|[2-9]\d)\./);
+    expect(CROSSFOOT_VERSION).toMatch(/^(?:1[3-9]|[2-9]\d)\./);
     expect(rep.overallStatus).toBe("PASS");
     expect(rep.failCount).toBe(0);
     expect(rep.warningCount).toBe(0);
@@ -249,7 +249,7 @@ describe("Crossfoot v13.2.0 — 1,450 CANONICAL FUNCTIONS & Institutional NWC Pe
       expect(codeCollar).toBe(2);
 
       const html = readFileSync(join(import.meta.dir, "../../apps/web/public/index.html"), "utf8");
-      expect(html).toMatch(/Crossfoot v(?:13|14)\./);
+      expect(html).toMatch(/Crossfoot v(?:1[3-9]|[2-9]\d)\./);
       expect(html).toContain('id="open-nwc-btn"');
       expect(html).toContain('id="nwc-panel"');
       expect(html).not.toMatch(/style=/i);

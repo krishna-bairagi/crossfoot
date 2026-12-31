@@ -130,7 +130,7 @@ function buildBrokenUnitrancheXlsx(): Uint8Array {
 
 describe("Crossfoot v13.9.0 — 1,520 CANONICAL FUNCTIONS & Institutional Direct Lending Unitranche FOLO AAL Engine", () => {
   test("clean Unitranche FOLO AAL & DDTL model achieves PASS (100/100 A+), proves AAL skim conservation & exports 2-tab live .xlsx", async () => {
-    expect(CROSSFOOT_VERSION).toMatch(/^(?:13|14)\./);
+    expect(CROSSFOOT_VERSION).toMatch(/^(?:1[3-9]|[2-9]\d)\./);
     const wb = await parseXlsxBytes(buildCleanUnitrancheXlsx(), "apex_unitranche.xlsx");
     const rep = runDirectLendingUnitrancheAudit({ xlsxModel: wb });
 
@@ -348,7 +348,7 @@ describe("Crossfoot v13.9.0 — 1,520 CANONICAL FUNCTIONS & Institutional Direct
     const html = readFileSync(join(import.meta.dir, "../../apps/web/public/index.html"), "utf8");
     expect(html).toContain('id="open-unitranche-btn"');
     expect(html).toContain('id="unitranche-panel"');
-    expect(html).toMatch(/Crossfoot v(?:13|14)\.\d+\.\d+/);
+    expect(html).toMatch(/Crossfoot v(?:1[3-9]|[2-9]\d)\.\d+\.\d+/);
     expect(html).not.toMatch(/\sstyle="/);
   });
 });

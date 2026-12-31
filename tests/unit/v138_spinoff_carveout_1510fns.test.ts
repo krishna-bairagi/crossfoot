@@ -106,7 +106,7 @@ function buildBrokenSpinoffXlsx(): Uint8Array {
 
 describe("Crossfoot v13.8.0 — 1,510 CANONICAL FUNCTIONS & Institutional Corporate Spin-Off, Tax-Free §355 Carve-Out & TSA Engine", () => {
   test("clean Spin-Off & TSA model achieves PASS (100/100 A+), ties Revenue/EBITDA/Dis-Synergies/§355/§361/SOTP/Ratio & exports 2-tab live .xlsx", async () => {
-    expect(CROSSFOOT_VERSION).toMatch(/^(?:13|14)\./);
+    expect(CROSSFOOT_VERSION).toMatch(/^(?:1[3-9]|[2-9]\d)\./);
     const wb = await parseXlsxBytes(buildCleanSpinoffXlsx(), "titan_spinoff.xlsx");
     const rep = runSpinoffCarveoutAudit({ xlsxModel: wb });
     expect(rep.overallStatus).toBe("PASS");
@@ -275,7 +275,7 @@ describe("Crossfoot v13.8.0 — 1,510 CANONICAL FUNCTIONS & Institutional Corpor
       const html = readFileSync(join(import.meta.dir, "../../apps/web/public/index.html"), "utf8");
       expect(html).toContain('id="open-spinoff-btn"');
       expect(html).toContain('id="spinoff-panel"');
-      expect(html).toMatch(/Crossfoot v(?:13|14)\.\d+\.\d+/);
+      expect(html).toMatch(/Crossfoot v(?:1[3-9]|[2-9]\d)\.\d+\.\d+/);
       expect(html).not.toMatch(/\sstyle="/);
     } finally {
       rmSync(dir, { recursive: true, force: true });

@@ -130,7 +130,7 @@ function buildBrokenConvArbXlsx(): Uint8Array {
 
 describe("Crossfoot v14.0.0 — LANDMARK 1,530 CANONICAL FUNCTIONS & Institutional Convertible Bond Arbitrage, Parity, Ratchet & Greeks Engine", () => {
   test("clean Convertible Arb & Ratchet model achieves PASS (100/100 A+), proves Parity/Floor/Soft-Call/Ratchet/Greeks/Carry & exports 2-tab live .xlsx", async () => {
-    expect(CROSSFOOT_VERSION).toMatch(/^14\./);
+    expect(CROSSFOOT_VERSION).toMatch(/^(?:1[4-9]|[2-9]\d)\./);
     const wb = await parseXlsxBytes(buildCleanConvArbXlsx(), "vanguard_convarb.xlsx");
     const rep = runConvertibleArbAudit({ xlsxModel: wb });
 
@@ -328,7 +328,7 @@ describe("Crossfoot v14.0.0 — LANDMARK 1,530 CANONICAL FUNCTIONS & Institution
     const html = readFileSync(join(import.meta.dir, "../../apps/web/public/index.html"), "utf8");
     expect(html).toContain('id="open-convarb-btn"');
     expect(html).toContain('id="convarb-panel"');
-    expect(html).toMatch(/Crossfoot v14\.\d+\.\d+/);
+    expect(html).toMatch(/Crossfoot v(?:1[4-9]|[2-9]\d)\.\d+\.\d+/);
     expect(html).not.toMatch(/\sstyle="/);
   });
 });

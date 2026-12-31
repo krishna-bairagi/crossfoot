@@ -369,6 +369,7 @@
         <button id="open-attrib-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="attrib-panel" title="Audit Institutional Quantitative Multi-Factor Portfolio Attribution, Brinson-Hood-Beebower (BHB / BF), Sharpe / Sortino / Information Ratio, Tracking Error, Active Share &amp; CAPM / Jensen's Alpha">Quant Attrib</button>
         <button id="open-treasury-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="treasury-panel" title="Audit Institutional Corporate Treasury Cash Pooling, Interest Rate Swap (IRS) / SOFR Curve, Fixed-vs-Floating Debt Hedging, Modified Duration, DV01 / PV01 &amp; Convexity">Treasury / IRS</button>
         <button id="open-reins-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="reins-panel" title="Audit Institutional Actuarial Reinsurance Treaty, Quota-Share / Catastrophe XoL Layering, Probable Maximum Loss (PML), Combined Ratio &amp; Solvency II SCR / NAIC RBC Capital Adequacy">Reinsurance / XoL</button>
+        <button id="open-cmbs-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="cmbs-panel" title="Audit Institutional Structured Credit CMBS &amp; RMBS Prepayment (CPR/PSA/SMM), CDR / Loss Severity Waterfall, Subordination Credit Enhancement &amp; Breakeven Default">CMBS / RMBS</button>
         <button id="open-dealroom-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="dealroom-panel" title="Run Unified 100-Pillar Institutional IC Deal-Room Diligence Suite &amp; Composite Score">IC Deal-Room Suite</button>
         <button id="open-model-diff-btn" class="mini-btn" type="button" title="Compare Excel Model v1 vs v2 cell-by-cell & formula-by-formula">Excel v1 vs v2 Diff</button>
         <button id="rollover-btn" class="mini-btn hidden" type="button">Compare Prior Q3 (Rollover)</button>
@@ -4395,6 +4396,37 @@
       </div>
     </section>
 
+    <!-- LANDMARK v15.0.0 (1,630 CANONICAL FUNCTIONS · 28th ENTERPRISE SUPER-ENGINE!): Interactive Structured Credit CMBS / RMBS Prepayment & Subordination Waterfall Drawer -->
+    <section id="cmbs-panel" class="panel cmbs-panel hidden" role="region" aria-label="Institutional Structured Credit CMBS and RMBS Tranche Prepayment CPR PSA SMM, Loss Severity Waterfall, Subordination Credit Enhancement and Breakeven Default Audit">
+      <div class="panel-head">
+        <div class="pane-controls">
+          <h2>CMBS / RMBS Prepayment (CPR / PSA / SMM), Loss Waterfall &amp; Subordination Audit</h2>
+          <span id="cmbs-summary" class="mono-sm" aria-live="polite"></span>
+        </div>
+        <div class="pane-controls">
+          <button id="cmbs-export-xlsx-btn" class="mini-btn" type="button" disabled>CMBS / RMBS .xlsx</button>
+          <button id="cmbs-copy-md-btn" class="mini-btn" type="button" disabled>Copy CMBS Memo</button>
+          <button id="close-cmbs-btn" class="mini-btn" type="button">Close</button>
+        </div>
+      </div>
+      <div id="cmbs-summary-grid" class="covenants-grid"></div>
+      <div class="table-wrap">
+        <table class="audit-table">
+          <thead>
+            <tr>
+              <th>ID</th>
+              <th>Prepayment Speed (CPR/PSA/SMM), Loss Severity, Excess Spread &amp; Subordination Proof</th>
+              <th>Expected</th>
+              <th>Actual</th>
+              <th>Cells</th>
+              <th>Status</th>
+            </tr>
+          </thead>
+          <tbody id="cmbs-checks-tbody"></tbody>
+        </table>
+      </div>
+    </section>
+
     <!-- v3.0.0 / v12.2.0: Unified 100-Pillar Institutional IC Deal-Room Diligence Suite Drawer (100×1% = 100% EXACT!) -->
     <section id="dealroom-panel" class="panel dealroom-panel hidden">
       <div class="panel-head">
@@ -4670,7 +4702,7 @@
   </div>
 
   <footer class="footer">
-    <div><strong>Crossfoot v14.9.0</strong> &mdash; Automated mathematical tie-out (not a GAAP audit opinion or attestation). 100% client-side verification (<code>CSP connect-src 'none'</code>).</div>
+    <div><strong>Crossfoot v15.0.0</strong> &mdash; Automated mathematical tie-out (not a GAAP audit opinion or attestation). 100% client-side verification (<code>CSP connect-src 'none'</code>).</div>
   </footer>
 
   <script type="module" src="./main.js"></script>
