@@ -236,6 +236,9 @@ import {
   formatLiquidityMoney,
   renderLiquidityRunwayMarkdown,
   runLiquidityRunwayAudit,
+  formatFactCheckMoney,
+  renderNarrativeFactCheckMarkdown,
+  runNarrativeFactCheck,
   formatChemUnitMoney,
   buildSaasAuditMemoMarkdown,
   buildSignOffLedgerCsv,
@@ -463,6 +466,7 @@ import {
   type CrossPillarConsistencyReport,
   type QoeForensicsReport,
   type LiquidityRunwayReport,
+  type NarrativeFactCheckReport,
   type ReviewerSignOff,
   type RoundingMode,
   type SaasCohortAuditReport,
@@ -580,6 +584,7 @@ import {
   exportCrossPillarConsistencyXlsx,
   exportQoeForensicsAuditXlsx,
   exportLiquidityRunwayAuditXlsx,
+  exportNarrativeFactCheckXlsx,
   exportSaasCohortAuditXlsx,
   exportSensitivityXlsx,
   exportSurgicalAuditedXlsx,
@@ -786,6 +791,7 @@ interface StudioState {
   xpillarReport: CrossPillarConsistencyReport | null;
   qoeReport: QoeForensicsReport | null;
   liqReport: LiquidityRunwayReport | null;
+  nfcReport: NarrativeFactCheckReport | null;
   dealRoomReport: DealRoomDiligenceReport | null;
   activeExcelRiskKind: string | null;
   excelRiskCursor: number;
@@ -935,6 +941,7 @@ const state: StudioState = {
   xpillarReport: null,
   qoeReport: null,
   liqReport: null,
+  nfcReport: null,
   dealRoomReport: null,
   activeExcelRiskKind: null,
   excelRiskCursor: 0,
@@ -2599,6 +2606,12 @@ function recomputeReportAndRender(): void {
     recomputeAndRenderLiqPanel();
   } else {
     state.liqReport = null;
+  }
+  const nfcPanel = document.getElementById("nfc-panel");
+  if (nfcPanel && !nfcPanel.classList.contains("hidden")) {
+    recomputeAndRenderNfcPanel();
+  } else {
+    state.nfcReport = null;
   }
   // RT11-15: Keep #ixbrl-facts-view synced on materiality/rounding/recipe changes!
   if (state.ixbrlResult) {
@@ -5424,6 +5437,7 @@ function wireEvents(): void {
   wireXPillarPanelEvents();
   wireQoePanelEvents();
   wireLiqPanelEvents();
+  wireNfcPanelEvents();
   wireDealRoomPanelEvents();
   wireManualSnipDrag();
 }
@@ -5535,6 +5549,7 @@ function resetSensitivityAndRiskUi(): void {
   state.xpillarReport = null;
   state.qoeReport = null;
   state.liqReport = null;
+  state.nfcReport = null;
   state.dealRoomReport = null;
   lastSensWorkbookFileName = "";
   const sensPanel = document.getElementById("sensitivity-panel");
@@ -7003,6 +7018,28 @@ function resetSensitivityAndRiskUi(): void {
   if (liqGrid) clearChildren(liqGrid);
   const liqTbody = document.getElementById("liq-checks-tbody");
   if (liqTbody) clearChildren(liqTbody);
+  document.getElementById("nfc-panel")?.classList.add("hidden");
+  document.getElementById("open-nfc-btn")?.setAttribute("aria-expanded", "false");
+  const nfcSummary = document.getElementById("nfc-summary");
+  if (nfcSummary) nfcSummary.textContent = "";
+  const nfcExpBtn = document.getElementById("nfc-export-xlsx-btn") as HTMLButtonElement | null;
+  if (nfcExpBtn) nfcExpBtn.disabled = true;
+  const nfcCopyBtn = document.getElementById("nfc-copy-md-btn") as HTMLButtonElement | null;
+  nfcCopyGen++;
+  if (nfcCopyTimer) {
+    clearTimeout(nfcCopyTimer);
+    nfcCopyTimer = null;
+  }
+  if (nfcCopyBtn) {
+    nfcCopyBtn.disabled = true;
+    nfcCopyBtn.textContent = "Copy Redline Memo";
+  }
+  const nfcGrid = document.getElementById("nfc-summary-grid");
+  if (nfcGrid) clearChildren(nfcGrid);
+  const nfcTbody = document.getElementById("nfc-checks-tbody");
+  if (nfcTbody) clearChildren(nfcTbody);
+  const nfcInput = document.getElementById("nfc-narrative-input") as HTMLTextAreaElement | null;
+  if (nfcInput) nfcInput.value = "";
   const autoGrid = document.getElementById("auto-summary-grid");
   if (autoGrid) clearChildren(autoGrid);
   const autoTbody = document.getElementById("auto-checks-tbody");
@@ -32082,6 +32119,220 @@ function wireLiqPanelEvents(): void {
     } catch {
       if (gen === liqCopyGen) {
         showErrorBanner("Clipboard write blocked by browser — download 13W .xlsx instead.");
+      }
+    }
+  });
+}
+
+// ── v12.6.0: Institutional Board Deck & Earnings Release Narrative Fact-Check Drawer ──
+let nfcCopyGen = 0;
+let nfcCopyTimer: ReturnType<typeof setTimeout> | null = null;
+
+function closeNfcPanel(): void {
+  const panel = document.getElementById("nfc-panel");
+  const openBtn = document.getElementById("open-nfc-btn");
+  panel?.classList.add("hidden");
+  openBtn?.setAttribute("aria-expanded", "false");
+  nfcCopyGen++;
+  if (nfcCopyTimer) {
+    clearTimeout(nfcCopyTimer);
+    nfcCopyTimer = null;
+  }
+  const copyBtn = document.getElementById("nfc-copy-md-btn") as HTMLButtonElement | null;
+  if (copyBtn) copyBtn.textContent = "Copy Redline Memo";
+}
+
+function recomputeAndRenderNfcPanel(): void {
+  const summaryEl = document.getElementById("nfc-summary");
+  const gridEl = document.getElementById("nfc-summary-grid");
+  const tbody = document.getElementById("nfc-checks-tbody");
+  const inputEl = document.getElementById("nfc-narrative-input") as HTMLTextAreaElement | null;
+  const exportBtn = document.getElementById("nfc-export-xlsx-btn") as HTMLButtonElement | null;
+  const copyBtn = document.getElementById("nfc-copy-md-btn") as HTMLButtonElement | null;
+  if (!summaryEl || !gridEl || !tbody) return;
+
+  const narrativeText = inputEl?.value?.trim() || undefined;
+  const activePdf = state.pdfModel
+    ? applyTableScaleOverrides(state.pdfModel, state.tableScaleOverrides, state.roundingMode)
+    : undefined;
+
+  if (!state.xlsxModel) {
+    state.nfcReport = null;
+    if (exportBtn) exportBtn.disabled = true;
+    if (copyBtn) {
+      copyBtn.disabled = true;
+      copyBtn.textContent = "Copy Redline Memo";
+    }
+    summaryEl.textContent = "Upload an authoritative Excel (.xlsx/.csv) model, then paste Board Deck / Earnings Release commentary to fact-check every claim.";
+    clearChildren(gridEl);
+    clearChildren(tbody);
+    return;
+  }
+
+  const report = runNarrativeFactCheck({
+    xlsxModel: state.xlsxModel,
+    pdfDoc: narrativeText ? undefined : activePdf,
+    narrativeText,
+    sourceName: state.xlsxModel.fileName,
+    narrativeSourceName: narrativeText ? "Pasted Commentary" : activePdf?.fileName ?? "Narrative",
+  });
+  state.nfcReport = report;
+  const hasData = report.overallStatus !== "INCOMPLETE";
+  if (exportBtn) exportBtn.disabled = !hasData;
+  if (copyBtn) copyBtn.disabled = !hasData;
+
+  clearChildren(gridEl);
+  clearChildren(tbody);
+
+  if (!hasData) {
+    summaryEl.textContent = report.warnings[0] ?? "Paste commentary with financial figures (Revenue, EBITDA, Margins, Growth, Leverage) and click Run Fact-Check.";
+    return;
+  }
+
+  const m = report.metrics;
+  const ccy = m.currency || "USD";
+  summaryEl.textContent = `Fact-Check ${m.factCheckScore}/100 (${m.factCheckGrade}) · ${report.overallStatus} · ${m.verifiedPass} Verified · ${m.contradictionsFail} Contradictions · ${m.unverifiedWatch} Unsubstantiated (${m.totalClaims} claims)`;
+
+  const cardSt = (list: NarrativeFactCheckReport["checks"]): "PASS" | "WARNING" | "FAIL" | "N/A" =>
+    list.length === 0 ? "N/A" : list.some((c) => c.status === "FAIL") ? "FAIL" : list.some((c) => c.status === "WARNING") ? "WARNING" : "PASS";
+  const addCard = (title: string, status: "PASS" | "WARNING" | "FAIL" | "N/A", lines: string[]) => {
+    const card = el("div", "covenant-card");
+    const head = el("div", "covenant-card-head");
+    head.appendChild(el("strong", "", title));
+    head.appendChild(
+      el(
+        "span",
+        `sev-badge ${status === "FAIL" ? "sev-red" : status === "WARNING" ? "sev-amber" : status === "N/A" ? "" : "sev-green"}`,
+        status === "WARNING" ? "WATCH" : status,
+      ),
+    );
+    card.appendChild(head);
+    for (const ln of lines) card.appendChild(el("div", "mono-sm", ln));
+    gridEl.appendChild(card);
+  };
+
+  const cMoney = report.checks.filter((c) => c.kind === "NFC_MONEY_CLAIM");
+  const cRatios = report.checks.filter((c) => c.kind === "NFC_MARGIN_PCT_CLAIM" || c.kind === "NFC_GROWTH_YOY_CLAIM" || c.kind === "NFC_BASIS_POINT_DELTA_CLAIM" || c.kind === "NFC_MULTIPLE_RATIO_CLAIM");
+  const cUnver = report.checks.filter((c) => c.kind === "NFC_UNVERIFIED_CLAIM");
+
+  addCard("Dollar / Monetary Claims", cardSt(cMoney), [
+    `Checked: ${cMoney.length} · Verified: ${cMoney.filter((c) => c.status === "PASS").length} · Contradictions: ${cMoney.filter((c) => c.status === "FAIL").length}`,
+    `Authoritative Period: ${m.primaryPeriod ?? "Latest"} (${ccy})`,
+  ]);
+  addCard("Margins, Growth, Multiples & bps", cardSt(cRatios), [
+    `Checked: ${cRatios.length} · Verified: ${cRatios.filter((c) => c.status === "PASS").length} · Contradictions: ${cRatios.filter((c) => c.status === "FAIL").length}`,
+    `Catches sign/direction reversals & rounding breaks automatically`,
+  ]);
+  addCard("Unsubstantiated Claims", cUnver.length > 0 ? "WARNING" : "PASS", [
+    `Unsubstantiated / Missing in Model: ${cUnver.length}`,
+    `Score: ${m.factCheckScore}/100 (Grade ${m.factCheckGrade})`,
+  ]);
+
+  const fmtVal = (v: number | undefined, unit: NarrativeFactCheckReport["checks"][number]["unit"], c: string) => {
+    if (v === undefined || !Number.isFinite(v)) return "—";
+    if (unit === "PCT") return `${v.toFixed(2)}%`;
+    if (unit === "MULTIPLE") return `${v.toFixed(2)}×`;
+    if (unit === "BPS") return `${v >= 0 ? "+" : ""}${v.toFixed(0)} bps`;
+    return formatFactCheckMoney(v, c);
+  };
+
+  const validSheetNames = new Set((state.xlsxModel?.sheets ?? []).map((s) => s.name.toLowerCase()));
+  for (const c of report.checks) {
+    const tr = el("tr");
+    tr.appendChild(el("td", "mono-sm", c.id));
+    const tdDesc = el("td");
+    tdDesc.appendChild(el("div", "fw-600", `${c.metricLabel} (${c.period}) — "${c.claimText}"`));
+    tdDesc.appendChild(el("div", "mono-sm muted", c.detail));
+    tr.appendChild(tdDesc);
+    tr.appendChild(el("td", "mono-sm", fmtVal(c.claimedValue, c.unit, c.currency || ccy)));
+    tr.appendChild(el("td", "mono-sm", fmtVal(c.modelValue, c.unit, c.currency || ccy)));
+    const tdRefs = el("td");
+    if (c.refs.length === 0) {
+      tdRefs.textContent = "—";
+    } else {
+      c.refs.forEach((r, idx) => {
+        if (idx > 0) tdRefs.appendChild(document.createTextNode(" "));
+        if (validSheetNames.has(r.sheet.toLowerCase())) {
+          const btn = el("button", "cell-jump-btn mono-sm", `${r.sheet}!${r.address}`);
+          btn.type = "button";
+          btn.addEventListener("click", () => jumpToWorkbookCell(r.sheet, r.address));
+          tdRefs.appendChild(btn);
+        } else {
+          tdRefs.appendChild(el("span", "mono-sm muted", `${r.sheet}!${r.address}`));
+        }
+      });
+    }
+    tr.appendChild(tdRefs);
+    const tdSt = el("td");
+    tdSt.appendChild(
+      el(
+        "span",
+        `sev-badge ${c.status === "FAIL" ? "sev-red" : c.status === "WARNING" ? "sev-amber" : "sev-green"}`,
+        c.status === "WARNING" ? "WATCH" : c.status,
+      ),
+    );
+    tr.appendChild(tdSt);
+    tbody.appendChild(tr);
+  }
+}
+
+function wireNfcPanelEvents(): void {
+  const openBtn = document.getElementById("open-nfc-btn");
+  const closeBtn = document.getElementById("close-nfc-btn");
+  const runBtn = document.getElementById("nfc-run-btn");
+  const panel = document.getElementById("nfc-panel");
+  const exportXlsxBtn = document.getElementById("nfc-export-xlsx-btn");
+  const copyMdBtn = document.getElementById("nfc-copy-md-btn");
+
+  openBtn?.addEventListener("click", () => {
+    if (!panel) return;
+    const isHidden = panel.classList.contains("hidden");
+    if (isHidden) {
+      panel.classList.remove("hidden");
+      openBtn.setAttribute("aria-expanded", "true");
+      recomputeAndRenderNfcPanel();
+    } else {
+      closeNfcPanel();
+    }
+  });
+  closeBtn?.addEventListener("click", () => closeNfcPanel());
+  runBtn?.addEventListener("click", () => recomputeAndRenderNfcPanel());
+  document.getElementById("nfc-narrative-input")?.addEventListener("input", () => {
+    state.nfcReport = null;
+  });
+
+  exportXlsxBtn?.addEventListener("click", () => {
+    if (!state.nfcReport) recomputeAndRenderNfcPanel();
+    if (!state.nfcReport || state.nfcReport.overallStatus === "INCOMPLETE") return;
+    try {
+      const bytes = exportNarrativeFactCheckXlsx(state.nfcReport, state.engagement);
+      const base = state.nfcReport.sourceName.replace(/\.(?:xlsx|csv|tsv|pdf)$/i, "").replace(/[^A-Za-z0-9._-]+/g, "_").slice(0, 48);
+      triggerDownload(bytes, `${base}_FactCheck_Audit.xlsx`, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+    } catch (err) {
+      showErrorBanner(`Fact-Check .xlsx export failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  });
+
+  copyMdBtn?.addEventListener("click", async () => {
+    if (!state.nfcReport) recomputeAndRenderNfcPanel();
+    if (!state.nfcReport || state.nfcReport.overallStatus === "INCOMPLETE") return;
+    const gen = ++nfcCopyGen;
+    const md = renderNarrativeFactCheckMarkdown(state.nfcReport, state.engagement)
+      .replace(/\r\n?/g, "\n")
+      .replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, "?");
+    try {
+      await navigator.clipboard.writeText(md);
+      if (gen !== nfcCopyGen || panel?.classList.contains("hidden")) return;
+      copyMdBtn.textContent = "Copied Memo ✓";
+      if (nfcCopyTimer) clearTimeout(nfcCopyTimer);
+      nfcCopyTimer = setTimeout(() => {
+        if (gen !== nfcCopyGen) return;
+        copyMdBtn.textContent = "Copy Redline Memo";
+        nfcCopyTimer = null;
+      }, 2000);
+    } catch {
+      if (gen === nfcCopyGen) {
+        showErrorBanner("Clipboard write blocked by browser — download Fact-Check .xlsx instead.");
       }
     }
   });

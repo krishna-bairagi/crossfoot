@@ -1245,6 +1245,9 @@ body {
 .xpillar-panel { border-left: 4px solid #4f46e5; }
 .qoe-panel { border-left: 4px solid #be123c; }
 .liq-panel { border-left: 4px solid #0f766e; }
+.nfc-panel { border-left: 4px solid #7c3aed; }
+.nfc-input-wrap { margin: 0 0 12px 0; display: flex; flex-direction: column; gap: 6px; }
+.nfc-textarea { width: 100%; font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; font-size: 12px; padding: 8px 10px; border: 1px solid #cbd5e1; border-radius: 6px; background: #f8fafc; color: #0f172a; resize: vertical; }
 .covenants-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; margin-bottom: 16px; }
 .covenant-card { background: var(--panel, #111827); border: 1px solid var(--border, #1f2937); border-radius: 10px; padding: 12px 14px; display: flex; flex-direction: column; gap: 6px; }
 .covenant-card-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }

@@ -242,6 +242,8 @@ import {
   renderQoeForensicsMarkdown,
   runLiquidityRunwayAudit,
   renderLiquidityRunwayMarkdown,
+  runNarrativeFactCheck,
+  renderNarrativeFactCheckMarkdown,
   runSaasCohortAudit,
   runThreeStatementModelAudit,
   runValuationAudit,
@@ -357,6 +359,7 @@ import {
   exportCrossPillarConsistencyXlsx,
   exportQoeForensicsAuditXlsx,
   exportLiquidityRunwayAuditXlsx,
+  exportNarrativeFactCheckXlsx,
   exportSaasCohortAuditXlsx,
   exportSensitivityXlsx,
   exportSurgicalAuditedXlsx,
@@ -993,6 +996,10 @@ Usage:
   crossfoot liquidity <model.xlsx|csv|tsv|pdf>
     [--min-cash <$>] [--min-liquidity <$>] [--materiality <$>] [--currency <ISO>] [--client <name>] [--period <label>] [--prepared-by <init>] [--reviewer <init>]
     [--out-xlsx <13w.xlsx>] [--out-memo <13w.md>] [--json] [--fail-on-red]
+
+  crossfoot factcheck <model.xlsx|csv|tsv> <deck.txt|md|pdf>
+    [--currency <ISO>] [--client <name>] [--period <label>] [--prepared-by <init>] [--reviewer <init>]
+    [--out-xlsx <factcheck.xlsx>] [--out-memo <factcheck.md>] [--json] [--fail-on-red]
 
   crossfoot diligence <filing.pdf|ixbrl.htm|model.xlsx|csv> [companion.xlsx|pdf]
     [--period <label>] [--prior-period <label>] [--current-period <label>] [--materiality <$>]
@@ -13927,6 +13934,154 @@ export async function runCli(argv: string[]): Promise<number> {
     return flags.get("fail-on-red") && (liqReport.failCount > 0 || liqReport.overallStatus === "INCOMPLETE") ? 2 : 0;
   }
 
+  if (cmd === "factcheck") {
+    const ALLOWED_NFC_FLAGS = new Set([
+      "currency",
+      "client",
+      "period",
+      "prepared-by",
+      "reviewer",
+      "out-xlsx",
+      "out-memo",
+      "json",
+      "fail-on-red",
+    ]);
+    for (const fk of flags.keys()) {
+      if (!ALLOWED_NFC_FLAGS.has(fk)) {
+        const safeFk = fk.replace(/[\x00-\x1f\x7f-\x9f]/g, "?");
+        console.error(`Unsupported flag '--${safeFk}' for 'crossfoot factcheck'.`);
+        return 1;
+      }
+    }
+    const modelPath = positionals[0];
+    const deckPath = positionals[1];
+    if (!modelPath || !deckPath || positionals.length > 2) {
+      console.error(
+        "Usage: crossfoot factcheck <model.xlsx|csv|tsv> <deck.txt|md|pdf> [--currency <ISO>] [--client <name>] [--period <label>] [--prepared-by <init>] [--reviewer <init>] [--out-xlsx <path>] [--out-memo <path>] [--json] [--fail-on-red]",
+      );
+      return 1;
+    }
+    let nfcCurrency: string | undefined;
+    if (flags.has("currency")) {
+      const raw = flags.get("currency");
+      const c = typeof raw === "string" ? raw.trim().toUpperCase() : "";
+      if (!/^[A-Z]{3}$/.test(c)) {
+        const safeRaw = String(raw ?? "").replace(/[\x00-\x1f\x7f-\x9f]/g, "?");
+        console.error(`Error: --currency must be a 3-letter ISO-4217 code (got "${safeRaw}").`);
+        return 1;
+      }
+      nfcCurrency = c;
+    }
+    const outXlsx = flags.get("out-xlsx");
+    if (outXlsx === true || (typeof outXlsx === "string" && !outXlsx.trim())) {
+      console.error("Error: --out-xlsx requires a non-empty file path.");
+      return 1;
+    }
+    const outMemo = flags.get("out-memo");
+    if (outMemo === true || (typeof outMemo === "string" && !outMemo.trim())) {
+      console.error("Error: --out-memo requires a non-empty file path.");
+      return 1;
+    }
+    for (const sf of ["client", "period", "prepared-by", "reviewer"] as const) {
+      if (flags.has(sf) && (flags.get(sf) === true || !String(flags.get(sf)).trim())) {
+        console.error(`Error: --${sf} requires a non-empty string value.`);
+        return 1;
+      }
+    }
+    if (typeof outXlsx === "string") assertNotOverwritingInputs(outXlsx, [modelPath, deckPath]);
+    if (typeof outMemo === "string") assertNotOverwritingInputs(outMemo, [modelPath, deckPath]);
+    const nfcCol = findOutputPathCollision([
+      ["out-xlsx", outXlsx],
+      ["out-memo", outMemo],
+    ]);
+    if (nfcCol) {
+      console.error(`Error: ${nfcCol}`);
+      return 1;
+    }
+
+    const mLow = modelPath.toLowerCase();
+    let xlsxModel: Awaited<ReturnType<typeof parseXlsxBytes>>;
+    if (mLow.endsWith(".xlsx")) {
+      const b = readBoundedFile(modelPath, MAX_XLSX_BYTES, "XLSX");
+      xlsxModel = await parseXlsxBytes(b, basename(modelPath));
+    } else if (mLow.endsWith(".csv") || mLow.endsWith(".tsv")) {
+      const b = readBoundedFile(modelPath, MAX_XLSX_BYTES, "CSV/TSV");
+      let txt: string;
+      try {
+        txt = new TextDecoder("utf-8", { fatal: true }).decode(b);
+      } catch {
+        console.error("Error: CSV/TSV model is not valid UTF-8.");
+        return 1;
+      }
+      xlsxModel = await parseCsvWorkbook(txt, basename(modelPath));
+    } else {
+      console.error("Error: first argument to 'crossfoot factcheck' must be an .xlsx, .csv, or .tsv model.");
+      return 1;
+    }
+
+    const dLow = deckPath.toLowerCase();
+    let narrativeText: string | undefined;
+    let pdfModel: Awaited<ReturnType<typeof extractPdfFinancials>> | undefined;
+    if (dLow.endsWith(".pdf")) {
+      const b = readBoundedFile(deckPath, MAX_PDF_BYTES, "PDF");
+      pdfModel = await extractPdfFinancials(b, pdfjs, { fileName: basename(deckPath) });
+    } else if (dLow.endsWith(".txt") || dLow.endsWith(".md") || dLow.endsWith(".markdown")) {
+      const b = readBoundedFile(deckPath, MAX_XLSX_BYTES, "Narrative");
+      try {
+        narrativeText = new TextDecoder("utf-8", { fatal: true }).decode(b);
+      } catch {
+        console.error("Error: narrative document is not valid UTF-8.");
+        return 1;
+      }
+    } else {
+      console.error("Error: second argument to 'crossfoot factcheck' must be a .txt, .md, or .pdf board deck / earnings release.");
+      return 1;
+    }
+
+    const engagement = {
+      clientName: typeof flags.get("client") === "string" ? String(flags.get("client")) : undefined,
+      engagementPeriod: typeof flags.get("period") === "string" ? String(flags.get("period")) : undefined,
+      preparedBy: typeof flags.get("prepared-by") === "string" ? String(flags.get("prepared-by")) : undefined,
+      reviewer: typeof flags.get("reviewer") === "string" ? String(flags.get("reviewer")) : undefined,
+    };
+
+    const nfcReport = runNarrativeFactCheck(
+      {
+        xlsxModel,
+        pdfDoc: pdfModel,
+        narrativeText,
+        sourceName: basename(modelPath),
+        narrativeSourceName: basename(deckPath),
+      },
+      { currency: nfcCurrency },
+    );
+    const safeMd = renderNarrativeFactCheckMarkdown(nfcReport, engagement)
+      .replace(/\r\n?/g, "\n")
+      .replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, "?");
+    if (typeof outXlsx === "string") {
+      if (nfcReport.overallStatus === "INCOMPLETE") {
+        console.error("WARNING: Narrative Fact-Check is INCOMPLETE (0 claims); skipping empty --out-xlsx write.");
+      } else {
+        writeFileSync(outXlsx, exportNarrativeFactCheckXlsx(nfcReport, engagement));
+      }
+    }
+    if (typeof outMemo === "string") {
+      if (nfcReport.overallStatus === "INCOMPLETE") {
+        console.error("WARNING: Narrative Fact-Check is INCOMPLETE (0 claims); skipping empty --out-memo write.");
+      } else {
+        writeFileSync(outMemo, safeMd, "utf-8");
+      }
+    }
+
+    if (flags.get("json")) {
+      console.log(JSON.stringify(nfcReport, null, 2).replace(/[\x7f-\x9f]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`));
+    } else {
+      for (const w of nfcReport.warnings) console.error(`WARNING: ${w.replace(/[\x00-\x1f\x7f-\x9f]/g, "?")}`);
+      console.log(safeMd);
+    }
+    return flags.get("fail-on-red") && (nfcReport.failCount > 0 || nfcReport.overallStatus === "INCOMPLETE") ? 2 : 0;
+  }
+
   if (cmd === "covenants") {
     const ALLOWED_COV_FLAGS = new Set([
       "covenants",
@@ -14667,7 +14822,8 @@ if (import.meta.main) {
       process.exit(code);
     })
     .catch((err) => {
-      console.error(`Crossfoot CLI error: ${err instanceof Error ? err.message : String(err)}`);
+      const msg = (err instanceof Error ? err.message : String(err)).replace(/[\x00-\x1f\x7f-\x9f]/g, "?");
+      console.error(`Crossfoot CLI error: ${msg}`);
       process.exit(1);
     });
 }

@@ -121,6 +121,7 @@ import {
   formatCrossPillarMoney,
   formatQoeMoney,
   formatLiquidityMoney,
+  formatFactCheckMoney,
   type BinderAuditReport,
   type CovenantComplianceReport,
   type CrossfootReport,
@@ -219,6 +220,7 @@ import {
   type CrossPillarConsistencyReport,
   type QoeForensicsReport,
   type LiquidityRunwayReport,
+  type NarrativeFactCheckReport,
   type SaasCohortAuditReport,
   type EngagementMetadata,
   type ForensicAuditReport,
@@ -16747,5 +16749,159 @@ export function exportLiquidityRunwayAuditXlsx(
   return buildCleanXlsxBytes([
     { name: "_Crossfoot_13W_Audit", rows: auditRows },
     { name: "_Crossfoot_13W_Sched", rows: schedRows },
+  ]);
+}
+
+/**
+ * Crossfoot v12.6.0: Export Institutional Board Deck & Earnings Release Narrative Fact-Check Workbook
+ * (2-Tab Live `=COUNTA`/`=COUNTIF` Fact-Check Register + Authoritative Model Truth Reference Tab).
+ */
+export function exportNarrativeFactCheckXlsx(
+  report: NarrativeFactCheckReport,
+  engagement?: EngagementMetadata,
+): Uint8Array {
+  const safeText = (s: unknown): string => {
+    const str = String(s ?? "")
+      .replace(/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F-\x9F\u200B-\u200F\u202A-\u202E\u2060-\u2064\uFEFF\uFFFE\uFFFF]/g, "")
+      .slice(0, 32000);
+    return /^(?:[=+\-@\t\r\n]|\s+[=+\-@])/.test(str) ? `'${str}` : str;
+  };
+  const safeCheckText = (s: string): string => {
+    const str = s
+      .replace(/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F-\x9F\u200B-\u200F\u202A-\u202E\u2060-\u2064\uFEFF\uFFFE\uFFFF]/g, "")
+      .slice(0, 32000);
+    if (/^[+-](?:[$€£¥₹]|C\$|A\$|HK\$|[A-Z]{3}\s)?\d[\d,.]*(?:[KMB]|%|×|x| pp| bps)?$/.test(str)) return str;
+    return /^(?:[=+\-@\t\r\n]|\s+[=+\-@])/.test(str) ? `'${str}` : str;
+  };
+  const m = report.metrics;
+  const ccy = m.currency || "USD";
+  const fmt = (v: number | undefined, u: NarrativeFactCheckReport["checks"][number]["unit"], c: string, isVar = false) => {
+    if (v === undefined || !Number.isFinite(v)) return "—";
+    const sgn = isVar && v > 0 ? "+" : "";
+    if (u === "PCT") return isVar ? `${sgn}${v.toFixed(2)} pp` : `${v.toFixed(2)}%`;
+    if (u === "MULTIPLE") return `${sgn}${v.toFixed(2)}×`;
+    if (u === "BPS") return `${v >= 0 ? "+" : ""}${v.toFixed(0)} bps`;
+    return `${sgn}${formatFactCheckMoney(v, c)}`;
+  };
+
+  const metaRows: SimpleSheetInput["rows"] = [
+    [`Crossfoot Institutional Narrative-to-Model Fact-Check Workpaper (v${CROSSFOOT_VERSION})`],
+    ["Authoritative Model", safeText(engagement?.clientName || report.sourceName)],
+    ["Narrative Document", safeText(report.narrativeSourceName)],
+    ["Period / Scope", safeText(engagement?.engagementPeriod ?? m.primaryPeriod ?? "—")],
+    ["Prepared By / Reviewer", safeText(`${engagement?.preparedBy ?? "—"} / ${engagement?.reviewer ?? "—"}`)],
+    ["Fact-Check Integrity Score", safeText(`${m.factCheckScore}/100 (Grade ${m.factCheckGrade}) · ${report.overallStatus}`)],
+    ["Claim Breakdown", safeText(`${m.verifiedPass} Verified · ${m.contradictionsFail} Contradictions · ${m.unverifiedWatch} Unsubstantiated (${m.totalClaims} Total)`)],
+    ["Evaluated At", report.evaluatedAtIso],
+  ];
+
+  const headerRowNum = metaRows.length + 8; // Row 16
+  const firstDataRow = headerRowNum + 1; // Row 17
+  const lastDataRow = firstDataRow + Math.max(0, report.checks.length - 1);
+  const hasChecks = report.checks.length > 0;
+
+  const summaryRows: SimpleSheetInput["rows"] = [
+    [],
+    ["Fact-Check Summary Metric", "Live Formula", "Status"],
+    [
+      "Total Narrative Claims Checked",
+      hasChecks ? { formula: `=COUNTA(A${firstDataRow}:A${lastDataRow})`, value: report.checks.length, styleIdx: 8 } : { value: 0, styleIdx: 8 },
+      report.overallStatus,
+    ],
+    [
+      "Verified (PASS)",
+      hasChecks ? { formula: `=COUNTIF(I${firstDataRow}:I${lastDataRow},"PASS")`, value: report.passCount, styleIdx: 8 } : { value: 0, styleIdx: 8 },
+      "GREEN",
+    ],
+    [
+      "Unsubstantiated (WARNING)",
+      hasChecks ? { formula: `=COUNTIF(I${firstDataRow}:I${lastDataRow},"WARNING")`, value: report.warningCount, styleIdx: 8 } : { value: 0, styleIdx: 8 },
+      "AMBER",
+    ],
+    [
+      "Contradictions (FAIL)",
+      hasChecks ? { formula: `=COUNTIF(I${firstDataRow}:I${lastDataRow},"FAIL")`, value: report.failCount, styleIdx: 8 } : { value: 0, styleIdx: 8 },
+      "RED",
+    ],
+    [],
+    ["Claim ID", "Source", "Period", "Metric", "Narrative Quote", "Claimed Value", "Model Truth", "Variance", "Status", "Severity", "Model Refs", "Detail"],
+  ];
+
+  const checkRows: SimpleSheetInput["rows"] = report.checks.map((c) => [
+    safeText(c.id),
+    safeText(c.sourceLocation),
+    safeText(c.period),
+    safeText(c.metricLabel),
+    safeText(c.claimText),
+    safeCheckText(fmt(c.claimedValue, c.unit, c.currency || ccy, false)),
+    safeCheckText(fmt(c.modelValue, c.unit, c.currency || ccy, false)),
+    safeCheckText(fmt(c.variance, c.unit, c.currency || ccy, true)),
+    c.status,
+    c.severity,
+    safeText(c.refs.map((r) => `${r.sheet}!${r.address}`).join(", ") || "—"),
+    safeText(c.detail),
+  ]);
+
+  const numCell = (v: number | undefined, rowCcy: string): SimpleSheetInput["rows"][number][number] =>
+    v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: /^(?:JPY|KRW)$/i.test(rowCcy) ? 8 : 5 } : "—";
+  const pctCell = (v: number | undefined): SimpleSheetInput["rows"][number][number] =>
+    v !== undefined && Number.isFinite(v) ? { value: v / 100, styleIdx: 4 } : "—";
+
+  const truthRows: SimpleSheetInput["rows"] = [
+    [
+      "Period",
+      "Currency",
+      "Revenue",
+      "Gross Profit",
+      "Operating Income",
+      "Adj. EBITDA",
+      "Net Income",
+      "CFO",
+      "CapEx",
+      "FCF",
+      "Cash",
+      "Total Debt",
+      "Net Debt",
+      "Interest Expense",
+      "ARR",
+      "Gross Margin %",
+      "Op Margin %",
+      "EBITDA Margin %",
+      "Net Margin %",
+      "FCF Margin %",
+      "Net Leverage (x)",
+      "Total Leverage (x)",
+      "Interest Coverage (x)",
+    ],
+    ...report.modelTruth.map((s) => [
+      safeText(s.period),
+      safeText(s.currency),
+      numCell(s.revenue, s.currency),
+      numCell(s.grossProfit, s.currency),
+      numCell(s.operatingIncome, s.currency),
+      numCell(s.adjEbitda, s.currency),
+      numCell(s.netIncome, s.currency),
+      numCell(s.cfo, s.currency),
+      numCell(s.capex, s.currency),
+      numCell(s.fcf, s.currency),
+      numCell(s.cash, s.currency),
+      numCell(s.totalDebt, s.currency),
+      numCell(s.netDebt, s.currency),
+      numCell(s.interestExpense, s.currency),
+      numCell(s.arr, s.currency),
+      pctCell(s.grossMarginPct),
+      pctCell(s.opMarginPct),
+      pctCell(s.ebitdaMarginPct),
+      pctCell(s.netMarginPct),
+      pctCell(s.fcfMarginPct),
+      s.netLeverageX !== undefined && Number.isFinite(s.netLeverageX) ? { value: s.netLeverageX, styleIdx: 5 } : "—",
+      s.totalLeverageX !== undefined && Number.isFinite(s.totalLeverageX) ? { value: s.totalLeverageX, styleIdx: 5 } : "—",
+      s.interestCoverageX !== undefined && Number.isFinite(s.interestCoverageX) ? { value: s.interestCoverageX, styleIdx: 5 } : "—",
+    ]),
+  ];
+
+  return buildCleanXlsxBytes([
+    { name: "_Crossfoot_FactCheck", rows: [...metaRows, ...summaryRows, ...checkRows] },
+    { name: "_Crossfoot_ModelTruth", rows: truthRows },
   ]);
 }

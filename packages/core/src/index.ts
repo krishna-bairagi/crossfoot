@@ -112,4 +112,5 @@ export * from "./nuclearPowerStorageAudit.ts";
 export * from "./crossPillarConsistency.ts";
 export * from "./qoeForensicsEngine.ts";
 export * from "./liquidityRunwayEngine.ts";
+export * from "./narrativeFactCheckEngine.ts";
 export * from "./dealRoom.ts";

@@ -345,6 +345,7 @@
         <button id="open-xpillar-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="xpillar-panel" title="Run Institutional Cross-Pillar Financial Consistency &amp; Contradiction Engine across all 100 Deal-Room Pillars (Revenue, Gross Profit, EBIT, Adj. EBITDA, FCF, Net Debt, Leverage, Currency &amp; 1,000x Scale Drift Detection)">Cross-Pillar Check</button>
         <button id="open-qoe-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="qoe-panel" title="Run Institutional Quality of Earnings (QoE), 8-Variable Beneish M-Score, Altman Z/Z''-Score, Sloan Accruals, EBITDA Add-Back Creep, Channel Stuffing &amp; CapEx Starvation Forensics">QoE &amp; M-Score</button>
         <button id="open-liq-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="liq-panel" title="Run Institutional 13-Week Direct Cash Flow (TWCF), Cash Runway, Revolver/ABL Headroom, Minimum Cash Covenants &amp; ASC 205-40 Downside Stress Tests">13W Liquidity</button>
+        <button id="open-nfc-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="nfc-panel" title="Fact-Check Board Deck &amp; Earnings Release Narrative Claims (Revenue, EBITDA, Margins, YoY Growth, Multiples &amp; bps) against the Authoritative Excel Model">Fact-Check Deck</button>
         <button id="open-dealroom-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="dealroom-panel" title="Run Unified 100-Pillar Institutional IC Deal-Room Diligence Suite &amp; Composite Score">IC Deal-Room Suite</button>
         <button id="open-model-diff-btn" class="mini-btn" type="button" title="Compare Excel Model v1 vs v2 cell-by-cell & formula-by-formula">Excel v1 vs v2 Diff</button>
         <button id="rollover-btn" class="mini-btn hidden" type="button">Compare Prior Q3 (Rollover)</button>
@@ -3622,6 +3623,42 @@
       </div>
     </section>
 
+    <!-- v12.6.0 (1,390 CANONICAL FUNCTIONS · 100-PILLAR IC DEAL-ROOM!): Interactive Board Deck & Earnings Release Narrative-to-Model Fact-Check Drawer -->
+    <section id="nfc-panel" class="panel nfc-panel hidden" role="region" aria-label="Institutional Board Deck and Earnings Release Narrative-to-Model Fact-Check">
+      <div class="panel-head">
+        <div class="pane-controls">
+          <h2>Board Deck &amp; Earnings Release Narrative Fact-Check</h2>
+          <span id="nfc-summary" class="mono-sm" aria-live="polite"></span>
+        </div>
+        <div class="pane-controls">
+          <button id="nfc-run-btn" class="mini-btn" type="button">Run Fact-Check</button>
+          <button id="nfc-export-xlsx-btn" class="mini-btn" type="button">Fact-Check .xlsx</button>
+          <button id="nfc-copy-md-btn" class="mini-btn" type="button">Copy Redline Memo</button>
+          <button id="close-nfc-btn" class="mini-btn" type="button">Close</button>
+        </div>
+      </div>
+      <div class="nfc-input-wrap">
+        <label class="ctrl-label" for="nfc-narrative-input">Paste Board Deck / Earnings Release / IC Memo Commentary (or auto-uses uploaded PDF narrative):</label>
+        <textarea id="nfc-narrative-input" class="nfc-textarea" rows="4" placeholder="e.g. In FY 2025, revenue grew 10.0% to $1.10 billion with gross margin of 55.5%, Adj. EBITDA of $385M (35.0% EBITDA margin), and net leverage of 1.2x."></textarea>
+      </div>
+      <div id="nfc-summary-grid" class="covenants-grid"></div>
+      <div class="table-wrap">
+        <table class="audit-table">
+          <thead>
+            <tr>
+              <th>ID</th>
+              <th>Narrative Quote &amp; Audit Detail</th>
+              <th>Claimed</th>
+              <th>Model Truth</th>
+              <th>Cells</th>
+              <th>Status</th>
+            </tr>
+          </thead>
+          <tbody id="nfc-checks-tbody"></tbody>
+        </table>
+      </div>
+    </section>
+
     <!-- v3.0.0 / v12.2.0: Unified 100-Pillar Institutional IC Deal-Room Diligence Suite Drawer (100×1% = 100% EXACT!) -->
     <section id="dealroom-panel" class="panel dealroom-panel hidden">
       <div class="panel-head">
@@ -3897,7 +3934,7 @@
   </div>
 
   <footer class="footer">
-    <div><strong>Crossfoot v12.5.0</strong> &mdash; Automated mathematical tie-out (not a GAAP audit opinion or attestation). 100% client-side verification (<code>CSP connect-src 'none'</code>).</div>
+    <div><strong>Crossfoot v12.6.0</strong> &mdash; Automated mathematical tie-out (not a GAAP audit opinion or attestation). 100% client-side verification (<code>CSP connect-src 'none'</code>).</div>
   </footer>
 
   <script type="module" src="./main.js"></script>

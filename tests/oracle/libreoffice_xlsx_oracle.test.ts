@@ -1572,6 +1572,17 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
             ["SLPE_V125_LIQ", { formula: "=SLOPE(Data!C3:C5,Data!D3:D5)" }],
             ["INTC_V125_LIQ", { formula: "=INTERCEPT(Data!C3:C5,Data!D3:D5)" }],
             ["RSQ_V125_LIQ", { formula: "=RSQ(Data!C3:C5,Data!D3:D5)" }],
+            // v12.6.0 (1,390 CANONICAL FNS!! 1,380 -> 1,390/1,390 STRICTLY UNIQUE LIVE CALC ROWS!!): +10 Non-Duplicate Calc-24.2-native rows cross-asserted directly against v12.6.0 {STEYX,FORECAST,CORREL,PEARSON,COVAR,COVARIANCE.P,COVARIANCE.S,VAR.S,VAR.P,STDEV.S}_ADD!
+            ["STYX_V126_NFC", { formula: "=STEYX(Data!C3:C5,Data!D3:D5)" }],
+            ["FCST_V126_NFC", { formula: "=FORECAST(6,Data!C3:C5,Data!D3:D5)" }],
+            ["CRRL_V126_NFC", { formula: "=CORREL(Data!C3:C5,Data!D3:D5)" }],
+            ["PRSN_V126_NFC", { formula: "=PEARSON(Data!C3:C5,Data!D3:D5)" }],
+            ["COVR_V126_NFC", { formula: "=COVAR(Data!C3:C5,Data!D3:D5)" }],
+            ["CVRP_V126_NFC", { formula: "=COVARIANCE.P(Data!C3:C5,Data!D3:D5)" }],
+            ["CVRS_V126_NFC", { formula: "=COVARIANCE.S(Data!D2:D5,Data!C2:C5)" }],
+            ["VARS_V126_NFC", { formula: "=VAR.S(15,25,35,45,80)" }],
+            ["VARP_V126_NFC", { formula: "=VAR.P(15,25,35,45,80)" }],
+            ["STDS_V126_NFC", { formula: "=STDEV.S(15,25,35,45,80)" }],
           ],
         },
       ]);
@@ -3124,6 +3135,17 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
         1379: -1150 / 7, // SLOPE_ADD(Data!C3:C5, Data!D3:D5) = -1150/7
         1380: 8200 / 7, // INTERCEPT_ADD(Data!C3:C5, Data!D3:D5) = 8200/7
         1381: 529 / 721, // RSQ_ADD(Data!C3:C5, Data!D3:D5) = 529/721
+        // v12.6.0 (1,390 CANONICAL FNS!! 1,390/1,390 STRICTLY UNIQUE LIVE CALC ROWS!!)
+        1382: Math.sqrt(320000 / 7), // STEYX_ADD(Data!C3:C5, Data!D3:D5)
+        1383: 1300 / 7, // FORECAST_ADD(6, Data!C3:C5, Data!D3:D5)
+        1384: -Math.sqrt(529 / 721), // CORREL_ADD(Data!C3:C5, Data!D3:D5)
+        1385: -Math.sqrt(529 / 721), // PEARSON_ADD(Data!C3:C5, Data!D3:D5)
+        1386: -2300 / 9, // COVAR_ADD(Data!C3:C5, Data!D3:D5)
+        1387: -2300 / 9, // COVARIANCE.P_ADD(Data!C3:C5, Data!D3:D5)
+        1388: -1000 / 3, // COVARIANCE.S_ADD(Data!D2:D5, Data!C2:C5)
+        1389: 625, // VAR.S_ADD(15, 25, 35, 45, 80) = 625
+        1390: 500, // VAR.P_ADD(15, 25, 35, 45, 80) = 500
+        1391: 25, // STDEV.S_ADD(15, 25, 35, 45, 80) = 25
       };
 
       const parsedLocal = await parseXlsxBytes(rawBytes, "local.xlsx");
@@ -3435,6 +3457,26 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
         [1381, "=RSQ_ADD(Data!C3:C5,Data!D3:D5)"],
       ];
       for (const [rowNum, addFormula] of v125CrossPairs) {
+        const addRes = evaluateFormula(addFormula, legacyCrossCtx);
+        expect(addRes.status).toBe("OK");
+        const oracleVal = Number(localModel.cells.get(`B${rowNum}`)!.evaluatedValue);
+        expect(Math.abs(Number(addRes.value) - oracleVal)).toBeLessThanOrEqual(1e-8);
+      }
+
+      // v12.6.0 (1,390 CANONICAL FNS!!): Cross-assert ALL 10 v12.6.0 *_ADD handlers directly against exact Calc-24.2-native oracle rows B1382..B1391!
+      const v126CrossPairs: Array<[number, string]> = [
+        [1382, "=STEYX_ADD(Data!C3:C5,Data!D3:D5)"],
+        [1383, "=FORECAST_ADD(6,Data!C3:C5,Data!D3:D5)"],
+        [1384, "=CORREL_ADD(Data!C3:C5,Data!D3:D5)"],
+        [1385, "=PEARSON_ADD(Data!C3:C5,Data!D3:D5)"],
+        [1386, "=COVAR_ADD(Data!C3:C5,Data!D3:D5)"],
+        [1387, "=COVARIANCE.P_ADD(Data!C3:C5,Data!D3:D5)"],
+        [1388, "=COVARIANCE.S_ADD(Data!D2:D5,Data!C2:C5)"],
+        [1389, "=VAR.S_ADD(15,25,35,45,80)"],
+        [1390, "=VAR.P_ADD(15,25,35,45,80)"],
+        [1391, "=STDEV.S_ADD(15,25,35,45,80)"],
+      ];
+      for (const [rowNum, addFormula] of v126CrossPairs) {
         const addRes = evaluateFormula(addFormula, legacyCrossCtx);
         expect(addRes.status).toBe("OK");
         const oracleVal = Number(localModel.cells.get(`B${rowNum}`)!.evaluatedValue);

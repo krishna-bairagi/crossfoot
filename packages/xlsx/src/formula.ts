@@ -2714,26 +2714,29 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     case "STDEV":
     case "LEGACY.STDEV":
     case "STDEV.S":
+    case "STDEV.S_ADD":
     case "LEGACY.STDEV.S":
     case "VAR":
     case "LEGACY.VAR":
     case "VAR.S":
+    case "VAR.S_ADD":
     case "LEGACY.VAR.S": {
-      if ((fn === "MEDIAN_ADD" || fn === "LEGACY.MEDIAN" || fn === "LEGACY.STDEV" || fn === "LEGACY.STDEV.S" || fn === "LEGACY.VAR" || fn === "LEGACY.VAR.S") && args.length < 1) {
+      const isAddSv = fn === "MEDIAN_ADD" || fn === "STDEV.S_ADD" || fn === "VAR.S_ADD";
+      if ((isAddSv || fn === "LEGACY.MEDIAN" || fn === "LEGACY.STDEV" || fn === "LEGACY.STDEV.S" || fn === "LEGACY.VAR" || fn === "LEGACY.VAR.S") && args.length < 1) {
         return { status: "ERROR", errorCode: "#VALUE!" };
       }
-      if ((fn === "MEDIAN_ADD" || fn === "LEGACY.STDEV.S" || fn === "LEGACY.VAR.S") && args.some((a) => a.kind === "empty_arg")) {
+      if ((isAddSv || fn === "LEGACY.STDEV.S" || fn === "LEGACY.VAR.S") && args.some((a) => a.kind === "empty_arg")) {
         return { status: "ERROR", errorCode: "#VALUE!" };
       }
-      // RT4-14 + RT46-08 + RT46-09 + RT53-17: Unwrap dynamic-array matrices (e.g. VSTACK), reject direct booleans & guard non-finite on LEGACY.*!
-      const isLegacySv = fn === "MEDIAN_ADD" || fn === "LEGACY.MEDIAN" || fn === "LEGACY.STDEV" || fn === "LEGACY.STDEV.S" || fn === "LEGACY.VAR" || fn === "LEGACY.VAR.S";
+      // RT4-14 + RT46-08 + RT46-09 + RT53-17: Unwrap dynamic-array matrices (e.g. VSTACK), reject direct booleans & guard non-finite on LEGACY.*/_ADD!
+      const isLegacySv = isAddSv || fn === "LEGACY.MEDIAN" || fn === "LEGACY.STDEV" || fn === "LEGACY.STDEV.S" || fn === "LEGACY.VAR" || fn === "LEGACY.VAR.S";
       const nums: number[] = [];
       for (const a of args) {
         if (a.kind === "empty_arg") {
           if (fn === "LEGACY.MEDIAN") nums.push(0);
           continue;
         }
-        const resolvedRefM = a.kind === "name" ? resolveAstToRefNode(a, ctx) : null;
+        const resolvedRefM = a.kind === "name" || a.kind === "call" ? resolveAstToRefNode(a, ctx) : null;
         if (a.kind === "range" || a.kind === "ref" || resolvedRefM !== null) {
           const r = collectRangeCells(resolvedRefM ?? a, ctx);
           if (r.status !== "OK") return r;
@@ -2787,7 +2790,7 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
         sumSqScaled += d * d;
       }
       const varScaled = sumSqScaled / (nums.length - 1);
-      if (fn === "STDEV" || fn === "LEGACY.STDEV" || fn === "STDEV.S" || fn === "LEGACY.STDEV.S") {
+      if (fn === "STDEV" || fn === "LEGACY.STDEV" || fn === "STDEV.S" || fn === "STDEV.S_ADD" || fn === "LEGACY.STDEV.S") {
         const sd = Math.sqrt(varScaled) * scale;
         return Number.isFinite(sd) ? { status: "OK", value: sd } : { status: "ERROR", errorCode: "#NUM!" };
       }
@@ -3612,45 +3615,68 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       return Number.isFinite(sum) ? { status: "OK", value: sum } : { status: "ERROR", errorCode: "#NUM!" };
     }
     case "COVAR":
+    case "COVAR_ADD":
     case "LEGACY.COVAR":
     case "COVARIANCE.P":
+    case "COVARIANCE.P_ADD":
     case "LEGACY.COVARIANCE.P":
     case "COVARIANCE.S":
+    case "COVARIANCE.S_ADD":
     case "LEGACY.COVARIANCE.S":
     case "CORREL":
+    case "CORREL_ADD":
     case "LEGACY.CORREL":
     case "PEARSON":
+    case "PEARSON_ADD":
     case "LEGACY.PEARSON": {
       if (args.length !== 2) return { status: "ERROR", errorCode: "#VALUE!" };
       if (args[0]!.kind === "empty_arg" || args[1]!.kind === "empty_arg") return { status: "ERROR", errorCode: "#VALUE!" };
-      // RT89-06: Reject direct scalar boolean arguments on LEGACY.COVARIANCE.P / LEGACY.COVARIANCE.S with #VALUE! (matches LEGACY.VAR.S/P parity)!
-      if (fn === "LEGACY.COVARIANCE.P" || fn === "LEGACY.COVARIANCE.S") {
-        for (const a of args) {
-          if (a.kind !== "range" && a.kind !== "ref") {
-            const ev = evaluateAst(a, ctx);
-            if (ev.status !== "OK") return ev;
-            if (typeof ev.value === "boolean") return { status: "ERROR", errorCode: "#VALUE!" };
+      const isAddCov = fn.endsWith("_ADD");
+      // RT6-07 + RT48-01 + RT89-06 + RT116-14: Single-evaluation matrix extraction (no double-eval on RAND()/VSTACK!), strict scalar string/boolean/lambda/non-finite rejection on *_ADD & LEGACY.COVARIANCE.*!
+      const extractCovMat = (arg: (typeof args)[number]): ReturnType<typeof getRangeMatrix> => {
+        const isRefLike = arg.kind === "range" || arg.kind === "ref" || resolveAstToRefNode(arg, ctx) !== null;
+        if (isRefLike) return getRangeMatrix(arg, ctx);
+        const ev = evaluateAst(arg, ctx);
+        if (ev.status !== "OK") return { status: ev.status, errorCode: ev.errorCode, reason: ev.reason, matrix: [] };
+        if (ev.lambda) return { status: "ERROR", errorCode: "#VALUE!", matrix: [] };
+        if (ev.matrix) {
+          if (ev.matrixErrors) {
+            const firstErr = Object.values(ev.matrixErrors)[0];
+            if (firstErr) return { status: "ERROR", errorCode: firstErr, matrix: [] };
           }
+          if (isAddCov) {
+            for (const row of ev.matrix) {
+              for (const v of row) {
+                if (typeof v === "number" && !Number.isFinite(v)) return { status: "ERROR", errorCode: "#NUM!", matrix: [] };
+              }
+            }
+          }
+          return { status: "OK", matrix: ev.matrix, matrixErrors: ev.matrixErrors };
         }
-      }
-      // RT6-07 + RT48-01: Validate exact 2D matrix dimensions & propagate VSTACK/dynamic-array matrixErrors!
-      const m1 = getRangeMatrix(args[0]!, ctx);
-      if (m1.status !== "OK") return m1;
+        if ((isAddCov || fn === "LEGACY.COVARIANCE.P" || fn === "LEGACY.COVARIANCE.S") && typeof ev.value === "boolean") {
+          return { status: "ERROR", errorCode: "#VALUE!", matrix: [] };
+        }
+        if (isAddCov && typeof ev.value === "string") return { status: "ERROR", errorCode: "#VALUE!", matrix: [] };
+        if (isAddCov && typeof ev.value === "number" && !Number.isFinite(ev.value)) return { status: "ERROR", errorCode: "#NUM!", matrix: [] };
+        return { status: "OK", matrix: [[ev.value ?? null]] };
+      };
+      const m1 = extractCovMat(args[0]!);
+      if (m1.status !== "OK") return m1.reason !== undefined ? { status: m1.status, errorCode: m1.errorCode, reason: m1.reason } : { status: m1.status, errorCode: m1.errorCode };
       if (m1.matrixErrors) {
         const firstErr = Object.values(m1.matrixErrors)[0];
         if (firstErr) return { status: "ERROR", errorCode: firstErr };
       }
-      const m2 = getRangeMatrix(args[1]!, ctx);
-      if (m2.status !== "OK") return m2;
+      const m2 = extractCovMat(args[1]!);
+      if (m2.status !== "OK") return m2.reason !== undefined ? { status: m2.status, errorCode: m2.errorCode, reason: m2.reason } : { status: m2.status, errorCode: m2.errorCode };
       if (m2.matrixErrors) {
         const firstErr = Object.values(m2.matrixErrors)[0];
         if (firstErr) return { status: "ERROR", errorCode: firstErr };
       }
-      if (
-        m1.matrix.length !== m2.matrix.length ||
-        (m1.matrix[0]?.length ?? 0) !== (m2.matrix[0]?.length ?? 0)
-      ) {
-        return { status: "ERROR", errorCode: "#N/A" };
+      if (m1.matrix.length !== m2.matrix.length) return { status: "ERROR", errorCode: "#N/A" };
+      for (let rr = 0; rr < m1.matrix.length; rr++) {
+        if ((m1.matrix[rr]?.length ?? 0) !== (m2.matrix[rr]?.length ?? 0)) {
+          return { status: "ERROR", errorCode: "#N/A" };
+        }
       }
       const xs: number[] = [];
       const ys: number[] = [];
@@ -3667,7 +3693,7 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
         }
       }
       const n = xs.length;
-      if (fn === "COVAR" || fn === "LEGACY.COVAR" || fn === "COVARIANCE.P" || fn === "LEGACY.COVARIANCE.P") {
+      if (fn === "COVAR" || fn === "COVAR_ADD" || fn === "LEGACY.COVAR" || fn === "COVARIANCE.P" || fn === "COVARIANCE.P_ADD" || fn === "LEGACY.COVARIANCE.P") {
         if (n < 1) return { status: "ERROR", errorCode: "#DIV/0!" };
       } else {
         if (n < 2) return { status: "ERROR", errorCode: "#DIV/0!" };
@@ -3697,7 +3723,7 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
         if (Math.abs(dx) > maxDx) maxDx = Math.abs(dx);
         if (Math.abs(dy) > maxDy) maxDy = Math.abs(dy);
       }
-      if (fn === "CORREL" || fn === "LEGACY.CORREL" || fn === "PEARSON" || fn === "LEGACY.PEARSON") {
+      if (fn === "CORREL" || fn === "CORREL_ADD" || fn === "LEGACY.CORREL" || fn === "PEARSON" || fn === "PEARSON_ADD" || fn === "LEGACY.PEARSON") {
         if (maxDx === 0 || maxDy === 0) return { status: "ERROR", errorCode: "#DIV/0!" };
         let sxy = 0;
         let sxx = 0;
@@ -3714,7 +3740,7 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
         if (!Number.isFinite(corr)) return { status: "ERROR", errorCode: "#NUM!" };
         return { status: "OK", value: Math.max(-1, Math.min(1, corr)) };
       }
-      const denom = fn === "COVARIANCE.S" || fn === "LEGACY.COVARIANCE.S" ? n - 1 : n;
+      const denom = fn === "COVARIANCE.S" || fn === "COVARIANCE.S_ADD" || fn === "LEGACY.COVARIANCE.S" ? n - 1 : n;
       if (maxDx === 0 || maxDy === 0) return { status: "OK", value: 0 };
       let sxy = 0;
       for (let i = 0; i < n; i++) {
@@ -3846,16 +3872,17 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     case "STDEVP":
     case "LEGACY.STDEVP":
     case "VAR.P":
+    case "VAR.P_ADD":
     case "LEGACY.VAR.P":
     case "VARP":
     case "LEGACY.VARP": {
-      const isLegacyP = fn === "LEGACY.STDEV.P" || fn === "LEGACY.STDEVP" || fn === "LEGACY.VAR.P" || fn === "LEGACY.VARP";
+      const isLegacyP = fn === "VAR.P_ADD" || fn === "LEGACY.STDEV.P" || fn === "LEGACY.STDEVP" || fn === "LEGACY.VAR.P" || fn === "LEGACY.VARP";
       if (isLegacyP && args.length < 1) return { status: "ERROR", errorCode: "#VALUE!" };
-      if ((fn === "LEGACY.STDEV.P" || fn === "LEGACY.VAR.P") && args.some((a) => a.kind === "empty_arg")) return { status: "ERROR", errorCode: "#VALUE!" };
+      if ((fn === "VAR.P_ADD" || fn === "LEGACY.STDEV.P" || fn === "LEGACY.VAR.P") && args.some((a) => a.kind === "empty_arg")) return { status: "ERROR", errorCode: "#VALUE!" };
       const nums: number[] = [];
       for (const a of args) {
         if (a.kind === "empty_arg") continue;
-        const resolvedRefM = a.kind === "name" ? resolveAstToRefNode(a, ctx) : null;
+        const resolvedRefM = a.kind === "name" || a.kind === "call" ? resolveAstToRefNode(a, ctx) : null;
         if (a.kind === "range" || a.kind === "ref" || resolvedRefM !== null) {
           const r = collectRangeCells(resolvedRefM ?? a, ctx);
           if (r.status !== "OK") return r;
@@ -3876,9 +3903,10 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
               }
             }
           } else {
-            if (isLegacyP && typeof r.value === "boolean") return { status: "ERROR", errorCode: "#VALUE!" };
+            if (r.lambda || (isLegacyP && typeof r.value === "boolean")) return { status: "ERROR", errorCode: "#VALUE!" };
             const n = toArithNum(r.value);
             if (Number.isNaN(n)) return { status: "ERROR", errorCode: "#VALUE!" };
+            if (fn === "VAR.P_ADD" && !Number.isFinite(n)) return { status: "ERROR", errorCode: "#NUM!" };
             nums.push(n);
           }
         }
@@ -5235,13 +5263,15 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     case "RSQ_ADD":
     case "LEGACY.RSQ":
     case "STEYX":
+    case "STEYX_ADD":
     case "LEGACY.STEYX":
     case "FORECAST":
+    case "FORECAST_ADD":
     case "LEGACY.FORECAST":
     case "FORECAST.LINEAR":
     case "LEGACY.FORECAST.LINEAR": {
-      const isForecast = fn === "FORECAST" || fn === "LEGACY.FORECAST" || fn === "FORECAST.LINEAR" || fn === "LEGACY.FORECAST.LINEAR";
-      const isLegacyReg = fn === "LEGACY.RSQ" || fn === "RSQ_ADD" || fn === "LEGACY.STEYX" || fn === "LEGACY.FORECAST" || fn === "LEGACY.FORECAST.LINEAR";
+      const isForecast = fn === "FORECAST" || fn === "FORECAST_ADD" || fn === "LEGACY.FORECAST" || fn === "FORECAST.LINEAR" || fn === "LEGACY.FORECAST.LINEAR";
+      const isLegacyReg = fn === "LEGACY.RSQ" || fn === "RSQ_ADD" || fn === "STEYX_ADD" || fn === "FORECAST_ADD" || fn === "LEGACY.STEYX" || fn === "LEGACY.FORECAST" || fn === "LEGACY.FORECAST.LINEAR";
       if (isLegacyReg ? args.length !== (isForecast ? 3 : 2) : args.length < (isForecast ? 3 : 2)) {
         return { status: "ERROR", errorCode: "#VALUE!" };
       }
@@ -5262,7 +5292,7 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
             const firstErr = Object.values(txRes.matrixErrors)[0];
             if (firstErr) return { status: "ERROR", errorCode: firstErr };
           }
-          if ((fn === "LEGACY.FORECAST" || fn === "LEGACY.FORECAST.LINEAR") && typeof txRes.value === "boolean") return { status: "ERROR", errorCode: "#VALUE!" };
+          if ((fn === "FORECAST_ADD" || fn === "LEGACY.FORECAST" || fn === "LEGACY.FORECAST.LINEAR") && (txRes.lambda || typeof txRes.value === "boolean")) return { status: "ERROR", errorCode: "#VALUE!" };
           targetX = toArithNum(txRes.value);
           if (Number.isNaN(targetX)) return { status: "ERROR", errorCode: "#VALUE!" };
         }
@@ -5276,14 +5306,18 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
         const firstErr = Object.values(yMat.matrixErrors)[0];
         if (firstErr) return { status: "ERROR", errorCode: firstErr };
       }
+      const isAddReg = fn.endsWith("_ADD");
       const yIsRefReg = yArg.kind === "range" || yArg.kind === "ref" || resolveAstToRefNode(yArg, ctx) !== null;
       if (
         !yIsRefReg &&
         yMat.matrix.length === 1 &&
         (yMat.matrix[0]?.length ?? 0) === 1 &&
-        ((isLegacyReg && typeof yMat.matrix[0]![0] === "boolean") || Number.isNaN(toArithNum(yMat.matrix[0]![0])))
+        ((isLegacyReg && typeof yMat.matrix[0]![0] === "boolean") || (isAddReg && typeof yMat.matrix[0]![0] === "string") || Number.isNaN(toArithNum(yMat.matrix[0]![0])))
       ) {
         return { status: "ERROR", errorCode: "#VALUE!" };
+      }
+      if (isAddReg && yMat.matrix.some((row) => row.some((v) => typeof v === "number" && !Number.isFinite(v)))) {
+        return { status: "ERROR", errorCode: "#NUM!" };
       }
       const xMat = getRangeMatrix(xArg, ctx);
       if (xMat.status !== "OK") return xMat;
@@ -5296,9 +5330,12 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
         !xIsRefReg &&
         xMat.matrix.length === 1 &&
         (xMat.matrix[0]?.length ?? 0) === 1 &&
-        ((isLegacyReg && typeof xMat.matrix[0]![0] === "boolean") || Number.isNaN(toArithNum(xMat.matrix[0]![0])))
+        ((isLegacyReg && typeof xMat.matrix[0]![0] === "boolean") || (isAddReg && typeof xMat.matrix[0]![0] === "string") || Number.isNaN(toArithNum(xMat.matrix[0]![0])))
       ) {
         return { status: "ERROR", errorCode: "#VALUE!" };
+      }
+      if (isAddReg && xMat.matrix.some((row) => row.some((v) => typeof v === "number" && !Number.isFinite(v)))) {
+        return { status: "ERROR", errorCode: "#NUM!" };
       }
       if (yMat.matrix.length !== xMat.matrix.length) return { status: "ERROR", errorCode: "#N/A" };
       for (let rr = 0; rr < yMat.matrix.length; rr++) {
@@ -5321,7 +5358,7 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
         }
       }
       const n = xs.length;
-      if (fn === "STEYX" || fn === "LEGACY.STEYX") {
+      if (fn === "STEYX" || fn === "STEYX_ADD" || fn === "LEGACY.STEYX") {
         if (n < 3) return { status: "ERROR", errorCode: "#DIV/0!" };
       } else if (n < 2) {
         return { status: "ERROR", errorCode: "#DIV/0!" };
@@ -5359,7 +5396,7 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
         const r2 = Math.min(1, (sxy * sxy) / (sxx * syy));
         return Number.isFinite(r2) ? { status: "OK", value: r2 } : { status: "ERROR", errorCode: "#NUM!" };
       }
-      if (fn === "STEYX" || fn === "LEGACY.STEYX") {
+      if (fn === "STEYX" || fn === "STEYX_ADD" || fn === "LEGACY.STEYX") {
         if (rawMaxY === 0) return { status: "OK", value: 0 };
         const sseScaled = Math.max(0, syy - (sxy * sxy) / sxx);
         const out = Math.sqrt(sseScaled / (n - 2)) * scaleY;
@@ -5382,7 +5419,7 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
               continue;
             }
             const cellV = targetXMatrix[r]![c];
-            if ((fn === "LEGACY.FORECAST" || fn === "LEGACY.FORECAST.LINEAR") && typeof cellV === "boolean") {
+            if ((fn === "FORECAST_ADD" || fn === "LEGACY.FORECAST" || fn === "LEGACY.FORECAST.LINEAR") && typeof cellV === "boolean") {
               outErrs[k] = "#VALUE!";
               hasErr = true;
               outRow.push(null);
