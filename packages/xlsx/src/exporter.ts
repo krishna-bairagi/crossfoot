@@ -131,6 +131,8 @@ import {
   formatSotpPrice,
   formatCreditMoney,
   formatNwcMoney,
+  formatIpoMoney,
+  formatIpoPerShare,
   type BinderAuditReport,
   type CovenantComplianceReport,
   type CrossfootReport,
@@ -236,6 +238,7 @@ import {
   type SotpValuationReport,
   type CreditRatingCapacityReport,
   type NwcPegTrueUpReport,
+  type IpoEcmAuditReport,
   type SaasCohortAuditReport,
   type EngagementMetadata,
   type ForensicAuditReport,
@@ -17771,5 +17774,127 @@ export function exportNwcPegTrueUpAuditXlsx(
   return buildCleanXlsxBytes([
     { name: "_Crossfoot_NWC_Audit", rows: [...metaRows, ...summaryRows, ...checkRows] },
     { name: "_Crossfoot_NWC_Schedule", rows: schedRows },
+  ]);
+}
+
+/**
+ * v13.3.0: Export Institutional IPO & ECM Valuation, Greenshoe, Dilution & Use-of-Proceeds Workpaper (.xlsx)!
+ * Two-tab binary .xlsx with live `=COUNTA` / `=COUNTIF` audit summary + Use of Proceeds schedule (`=SUM`).
+ */
+export function exportIpoEcmAuditXlsx(
+  report: IpoEcmAuditReport,
+  engagement?: EngagementMetadata,
+): Uint8Array {
+  const clip = (s: string) =>
+    s
+      .replace(/[\x00-\x08\x0b-\x0c\x0e-\x1f\x7f-\x9f\u00AD\u061C\u200B-\u200F\u2028-\u202E\u2060-\u2069\uFEFF]/g, "")
+      .replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g, "")
+      .slice(0, 32000);
+  const safeText = (s: string) => {
+    const c = clip(s);
+    return /^[=+\-@\t\r\n]/.test(c) || /^[=+\-@]/.test(c.trimStart()) ? `'${c}` : c;
+  };
+  const m = report.metrics;
+  const ccy = m.currency || "USD";
+  const isZeroDec = /^(?:JPY|KRW|VND|CLP|IDR|HUF|ISK|TWD)$/i.test(ccy);
+  const moneyStyleIdx = isZeroDec ? 8 : 5;
+
+  const metaRows: SimpleSheetInput["rows"] = [
+    [`Crossfoot Institutional IPO & ECM Valuation, Greenshoe & Item 506 Dilution Workpaper (v${CROSSFOOT_VERSION})`],
+    ["Issuer / Offering", safeText(engagement?.clientName || report.sourceName)],
+    ["Filing / Pricing Date", safeText(engagement?.engagementPeriod ?? "IPO S-1 / ECM Audit")],
+    ["Prepared By / Reviewer", safeText(`${engagement?.preparedBy ?? "—"} / ${engagement?.reviewer ?? "—"}`)],
+    ["IPO Audit Score", safeText(`${m.ipoScore}/100 (Grade ${m.ipoGrade}) · ${report.overallStatus}`)],
+    ["Offering Economics", safeText(`Offer Price ${m.offerPrice !== undefined ? formatIpoPerShare(m.offerPrice, ccy) : "—"} · Base Gross ${m.baseGrossProceeds !== undefined ? formatIpoMoney(m.baseGrossProceeds, ccy) : "—"} · Net Proceeds ${m.netProceedsToIssuer !== undefined ? formatIpoMoney(m.netProceedsToIssuer, ccy) : "—"}`)],
+    ["Post-IPO Valuation & Float", safeText(`Market Cap ${m.postIpoMarketCap !== undefined ? formatIpoMoney(m.postIpoMarketCap, ccy) : "—"} · EV ${m.proFormaEv !== undefined ? formatIpoMoney(m.proFormaEv, ccy) : "—"} · Free Float ${m.publicFreeFloatPct !== undefined ? `${m.publicFreeFloatPct.toFixed(1)}%` : "—"}`)],
+    ["Evaluated At", safeText(report.evaluatedAtIso)],
+  ];
+
+  const headerRowNum = metaRows.length + 8; // Row 16
+  const firstDataRow = headerRowNum + 1; // Row 17
+  const lastDataRow = firstDataRow + Math.max(0, report.checks.length - 1);
+  const hasChecks = report.checks.length > 0;
+
+  const summaryRows: SimpleSheetInput["rows"] = [
+    [],
+    ["IPO Audit Summary Metric", "Live Formula", "Status"],
+    [
+      "Total IPO / ECM Checks",
+      hasChecks ? { formula: `=COUNTA(A${firstDataRow}:A${lastDataRow})`, value: report.checks.length, styleIdx: 8 } : { value: 0, styleIdx: 8 },
+      safeText(report.overallStatus),
+    ],
+    [
+      "Passed Checks (PASS)",
+      hasChecks ? { formula: `=COUNTIF(J${firstDataRow}:J${lastDataRow},"PASS")`, value: report.passCount, styleIdx: 8 } : { value: 0, styleIdx: 8 },
+      "GREEN",
+    ],
+    [
+      "Watch Checks (WARNING)",
+      hasChecks ? { formula: `=COUNTIF(J${firstDataRow}:J${lastDataRow},"WARNING")`, value: report.warningCount, styleIdx: 8 } : { value: 0, styleIdx: 8 },
+      "AMBER",
+    ],
+    [
+      "Failed Checks (FAIL)",
+      hasChecks ? { formula: `=COUNTIF(J${firstDataRow}:J${lastDataRow},"FAIL")`, value: report.failCount, styleIdx: 8 } : { value: 0, styleIdx: 8 },
+      "RED",
+    ],
+    [],
+    ["Check ID", "Kind", "Sheet", "Category", "Check Title", "Unit", "Expected", "Actual", "Variance", "Status", "Severity", "Cells", "Detail"],
+  ];
+
+  // RT123-17: Use moneyStyleIdx for PER_SHARE (zero-decimal JPY/KRW support!) + explicit Unit column!
+  const metricCell = (v: number | undefined, u: IpoEcmAuditReport["checks"][number]["unit"]): SimpleSheetInput["rows"][number][number] => {
+    if (v === undefined || !Number.isFinite(v)) return "—";
+    if (u === "PCT") return { value: v / 100, styleIdx: 4 };
+    if (u === "SHARES") return { value: v, styleIdx: 8 };
+    if (u === "MULTIPLE") return { value: v, styleIdx: 5 };
+    return { value: v, styleIdx: moneyStyleIdx };
+  };
+  const unitLabel = (u: IpoEcmAuditReport["checks"][number]["unit"], c: string) =>
+    u === "MONEY" ? c : u === "PER_SHARE" ? `${c}/sh` : u === "SHARES" ? "Shares" : u === "PCT" ? "%" : "×";
+
+  const checkRows: SimpleSheetInput["rows"] = report.checks.map((c) => [
+    safeText(c.id),
+    safeText(c.kind),
+    safeText(c.sheetName),
+    safeText(c.category),
+    safeText(c.title),
+    safeText(unitLabel(c.unit, c.currency || ccy)),
+    metricCell(c.expectedValue, c.unit),
+    metricCell(c.actualValue, c.unit),
+    metricCell(c.variance, c.unit),
+    safeText(c.status),
+    safeText(c.severity),
+    safeText(c.refs.map((r) => `${r.sheet}!${r.address}`).join(", ") || "—"),
+    safeText(c.detail),
+  ]);
+
+  const numCell = (v: number | undefined): SimpleSheetInput["rows"][number][number] =>
+    v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: moneyStyleIdx } : "—";
+  const pctCell = (v: number | undefined): SimpleSheetInput["rows"][number][number] =>
+    v !== undefined && Number.isFinite(v) ? { value: v / 100, styleIdx: 4 } : "—";
+
+  const usesRows: SimpleSheetInput["rows"] = [
+    ["Use of Net Proceeds Line Item", safeText(`Amount (${ccy})`), "% of Net Proceeds", "Cell Ref"],
+  ];
+  const uFirst = 2;
+  for (const u of report.usesOfProceeds) {
+    usesRows.push([safeText(u.label), numCell(u.amount), pctCell(u.sharePct), safeText(u.ref ? `${u.ref.sheet}!${u.ref.address}` : "—")]);
+  }
+  if (report.usesOfProceeds.length > 0) {
+    const uLast = usesRows.length;
+    const sumAmt = report.usesOfProceeds.reduce((a, b) => a + b.amount, 0);
+    const sumPct = report.usesOfProceeds.reduce((a, b) => a + (Number.isFinite(b.sharePct) ? b.sharePct : 0), 0) / 100;
+    usesRows.push([
+      "Total Use of Net Proceeds (Live SUM)",
+      { formula: `=SUM(B${uFirst}:B${uLast})`, value: sumAmt, styleIdx: moneyStyleIdx },
+      { formula: `=SUM(C${uFirst}:C${uLast})`, value: sumPct, styleIdx: 4 },
+      "",
+    ]);
+  }
+
+  return buildCleanXlsxBytes([
+    { name: "_Crossfoot_IPO_Audit", rows: [...metaRows, ...summaryRows, ...checkRows] },
+    { name: "_Crossfoot_IPO_Uses", rows: usesRows },
   ]);
 }

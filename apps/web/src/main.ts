@@ -260,6 +260,11 @@ import {
   formatNwcMoney,
   renderNwcPegTrueUpMarkdown,
   runNwcPegTrueUpAudit,
+  formatIpoMoney,
+  formatIpoPerShare,
+  formatIpoShares,
+  renderIpoEcmMarkdown,
+  runIpoEcmAudit,
   formatChemUnitMoney,
   buildSaasAuditMemoMarkdown,
   buildSignOffLedgerCsv,
@@ -494,6 +499,7 @@ import {
   type SotpValuationReport,
   type CreditRatingCapacityReport,
   type NwcPegTrueUpReport,
+  type IpoEcmAuditReport,
   type ReviewerSignOff,
   type RoundingMode,
   type SaasCohortAuditReport,
@@ -618,6 +624,7 @@ import {
   exportSotpValuationAuditXlsx,
   exportCreditRatingCapacityAuditXlsx,
   exportNwcPegTrueUpAuditXlsx,
+  exportIpoEcmAuditXlsx,
   exportSaasCohortAuditXlsx,
   exportSensitivityXlsx,
   exportSurgicalAuditedXlsx,
@@ -831,6 +838,7 @@ interface StudioState {
   sotpReport: SotpValuationReport | null;
   creditReport: CreditRatingCapacityReport | null;
   nwcReport: NwcPegTrueUpReport | null;
+  ipoReport: IpoEcmAuditReport | null;
   dealRoomReport: DealRoomDiligenceReport | null;
   activeExcelRiskKind: string | null;
   excelRiskCursor: number;
@@ -987,6 +995,7 @@ const state: StudioState = {
   sotpReport: null,
   creditReport: null,
   nwcReport: null,
+  ipoReport: null,
   dealRoomReport: null,
   activeExcelRiskKind: null,
   excelRiskCursor: 0,
@@ -1694,6 +1703,7 @@ async function switchActiveBinderDoc(idx: number): Promise<void> {
   state.pdfDiffInputs = null;
   state.nwcReport = null;
   state.creditReport = null;
+  state.ipoReport = null;
   document.getElementById("pdf-diff-panel")?.classList.add("hidden");
   document.getElementById("export-pdf-diff-xlsx-btn")?.classList.add("hidden");
   document.getElementById("copy-pdf-diff-memo-btn")?.classList.add("hidden");
@@ -1798,6 +1808,7 @@ async function loadSamplePack(packId: string, opts?: { preserveBanner?: boolean 
   state.pdfDiffInputs = null;
   state.nwcReport = null;
   state.creditReport = null;
+  state.ipoReport = null;
   document.getElementById("binder-panel")?.classList.add("hidden");
   document.getElementById("model-diff-panel")?.classList.add("hidden");
   document.getElementById("export-model-diff-xlsx-btn")?.classList.add("hidden");
@@ -1977,6 +1988,9 @@ function recomputeReportAndRender(): void {
     const nwcPanelSolo = document.getElementById("nwc-panel");
     if (nwcPanelSolo && !nwcPanelSolo.classList.contains("hidden")) recomputeAndRenderNwcPanel();
     else state.nwcReport = null;
+    const ipoPanelSolo = document.getElementById("ipo-panel");
+    if (ipoPanelSolo && !ipoPanelSolo.classList.contains("hidden")) recomputeAndRenderIpoPanel();
+    else state.ipoReport = null;
     return;
   }
 
@@ -2710,6 +2724,12 @@ function recomputeReportAndRender(): void {
     recomputeAndRenderNwcPanel();
   } else {
     state.nwcReport = null;
+  }
+  const ipoPanel = document.getElementById("ipo-panel");
+  if (ipoPanel && !ipoPanel.classList.contains("hidden")) {
+    recomputeAndRenderIpoPanel();
+  } else {
+    state.ipoReport = null;
   }
   // RT11-15: Keep #ixbrl-facts-view synced on materiality/rounding/recipe changes!
   if (state.ixbrlResult) {
@@ -3887,6 +3907,7 @@ function resetByodSessionState(): void {
   state.pdfDiffInputs = null;
   state.nwcReport = null;
   state.creditReport = null;
+  state.ipoReport = null;
   document.getElementById("binder-panel")?.classList.add("hidden");
   document.getElementById("model-diff-panel")?.classList.add("hidden");
   document.getElementById("export-model-diff-xlsx-btn")?.classList.add("hidden");
@@ -5544,6 +5565,7 @@ function wireEvents(): void {
   wireSotpPanelEvents();
   wireCreditPanelEvents();
   wireNwcPanelEvents();
+  wireIpoPanelEvents();
   wireDealRoomPanelEvents();
   wireManualSnipDrag();
 }
@@ -5662,6 +5684,7 @@ function resetSensitivityAndRiskUi(): void {
   state.sotpReport = null;
   state.creditReport = null;
   state.nwcReport = null;
+  state.ipoReport = null;
   state.dealRoomReport = null;
   lastSensWorkbookFileName = "";
   const sensPanel = document.getElementById("sensitivity-panel");
@@ -7272,6 +7295,26 @@ function resetSensitivityAndRiskUi(): void {
   if (nwcGrid) clearChildren(nwcGrid);
   const nwcTbody = document.getElementById("nwc-checks-tbody");
   if (nwcTbody) clearChildren(nwcTbody);
+  document.getElementById("ipo-panel")?.classList.add("hidden");
+  document.getElementById("open-ipo-btn")?.setAttribute("aria-expanded", "false");
+  const ipoSummary = document.getElementById("ipo-summary");
+  if (ipoSummary) ipoSummary.textContent = "";
+  const ipoExpBtn = document.getElementById("ipo-export-xlsx-btn") as HTMLButtonElement | null;
+  if (ipoExpBtn) ipoExpBtn.disabled = true;
+  const ipoCopyBtn = document.getElementById("ipo-copy-md-btn") as HTMLButtonElement | null;
+  ipoCopyGen++;
+  if (ipoCopyTimer) {
+    clearTimeout(ipoCopyTimer);
+    ipoCopyTimer = null;
+  }
+  if (ipoCopyBtn) {
+    ipoCopyBtn.disabled = true;
+    ipoCopyBtn.textContent = "Copy IPO Memo";
+  }
+  const ipoGrid = document.getElementById("ipo-summary-grid");
+  if (ipoGrid) clearChildren(ipoGrid);
+  const ipoTbody = document.getElementById("ipo-checks-tbody");
+  if (ipoTbody) clearChildren(ipoTbody);
   const autoGrid = document.getElementById("auto-summary-grid");
   if (autoGrid) clearChildren(autoGrid);
   const autoTbody = document.getElementById("auto-checks-tbody");
@@ -33891,6 +33934,224 @@ function wireNwcPanelEvents(): void {
     } catch {
       if (gen === nwcCopyGen) {
         showErrorBanner("Clipboard write blocked by browser — download NWC .xlsx instead.");
+      }
+    }
+  });
+}
+
+let ipoCopyTimer: ReturnType<typeof setTimeout> | null = null;
+let ipoCopyGen = 0;
+
+function closeIpoPanel(): void {
+  const panel = document.getElementById("ipo-panel");
+  const openBtn = document.getElementById("open-ipo-btn");
+  panel?.classList.add("hidden");
+  openBtn?.setAttribute("aria-expanded", "false");
+  ipoCopyGen++;
+  if (ipoCopyTimer) {
+    clearTimeout(ipoCopyTimer);
+    ipoCopyTimer = null;
+  }
+  const copyBtn = document.getElementById("ipo-copy-md-btn");
+  if (copyBtn) copyBtn.textContent = "Copy IPO Memo";
+}
+
+function recomputeAndRenderIpoPanel(): void {
+  const summaryEl = document.getElementById("ipo-summary");
+  const gridEl = document.getElementById("ipo-summary-grid");
+  const tbody = document.getElementById("ipo-checks-tbody");
+  const exportBtn = document.getElementById("ipo-export-xlsx-btn") as HTMLButtonElement | null;
+  const copyBtn = document.getElementById("ipo-copy-md-btn") as HTMLButtonElement | null;
+  if (!summaryEl || !gridEl || !tbody) return;
+  clearChildren(gridEl);
+  clearChildren(tbody);
+
+  const activePdf = state.pdfModel
+    ? applyTableScaleOverrides(state.pdfModel, state.tableScaleOverrides, state.roundingMode)
+    : undefined;
+
+  if (!state.xlsxModel && !activePdf) {
+    summaryEl.textContent = "Load an Excel (.xlsx / .csv) or PDF IPO / S-1 Prospectus schedule to audit.";
+    if (exportBtn) exportBtn.disabled = true;
+    if (copyBtn) copyBtn.disabled = true;
+    state.ipoReport = null;
+    return;
+  }
+
+  const matDollars = Number(state.materialityMicro) / 1_000_000;
+  const report = runIpoEcmAudit(
+    {
+      xlsxModel: state.xlsxModel ?? undefined,
+      pdfDoc: activePdf,
+      sourceName: state.xlsxModel?.fileName || activePdf?.fileName || "workbook",
+    },
+    { materiality: matDollars > 0 ? matDollars : undefined },
+  );
+  state.ipoReport = report;
+
+  if (report.overallStatus === "INCOMPLETE") {
+    summaryEl.textContent = report.warnings[0] || "No Institutional IPO / S-1 Offering, Greenshoe, or Item 506 Dilution table detected.";
+    if (exportBtn) exportBtn.disabled = true;
+    if (copyBtn) copyBtn.disabled = true;
+    return;
+  }
+  if (exportBtn) exportBtn.disabled = false;
+  if (copyBtn) copyBtn.disabled = false;
+
+  const m = report.metrics;
+  const ccy = m.currency || "USD";
+  const fmtM = (v: number | undefined) => (v !== undefined && Number.isFinite(v) ? formatIpoMoney(v, ccy) : "—");
+  const fmtPs = (v: number | undefined) => (v !== undefined && Number.isFinite(v) ? formatIpoPerShare(v, ccy) : "—");
+  summaryEl.textContent = `IPO ${m.ipoScore}/100 (${m.ipoGrade}) · ${report.overallStatus} · Offer ${fmtPs(m.offerPrice)} · Net Proceeds ${fmtM(m.netProceedsToIssuer)} · Float ${m.publicFreeFloatPct !== undefined ? `${m.publicFreeFloatPct.toFixed(1)}%` : "—"} · ${report.passCount} Pass · ${report.warningCount} Watch · ${report.failCount} Fail`;
+
+  const cardSt = (list: IpoEcmAuditReport["checks"]): "PASS" | "WARNING" | "FAIL" | "N/A" =>
+    list.length === 0 ? "N/A" : list.some((c) => c.status === "FAIL") ? "FAIL" : list.some((c) => c.status === "WARNING") ? "WARNING" : "PASS";
+  const addCard = (title: string, status: "PASS" | "WARNING" | "FAIL" | "N/A", lines: string[]) => {
+    const card = el("div", "covenant-card");
+    const head = el("div", "covenant-card-head");
+    head.appendChild(el("strong", "", title));
+    head.appendChild(
+      el(
+        "span",
+        `sev-badge ${status === "FAIL" ? "sev-red" : status === "WARNING" ? "sev-amber" : status === "N/A" ? "" : "sev-green"}`,
+        status === "WARNING" ? "WATCH" : status,
+      ),
+    );
+    card.appendChild(head);
+    for (const ln of lines) card.appendChild(el("div", "mono-sm", ln));
+    gridEl.appendChild(card);
+  };
+
+  const cOffer = report.checks.filter((c) => c.kind === "IPO_OFFERING_PROCEEDS" || c.kind === "IPO_GREENSHOE_CAP" || c.kind === "IPO_NET_PROCEEDS_USES" || c.kind === "IPO_EVAL_ERROR");
+  const cVal = report.checks.filter((c) => c.kind === "IPO_VALUATION_EV" || c.kind === "IPO_SHARES_FLOAT");
+  const cDil = report.checks.filter((c) => c.kind === "IPO_ITEM506_DILUTION");
+
+  addCard("Offering, Greenshoe & Net Proceeds", cardSt(cOffer), [
+    `Offer Price: ${fmtPs(m.offerPrice)} · Base Gross: ${fmtM(m.baseGrossProceeds)} · Greenshoe: ${m.greenshoeRatioPct !== undefined ? `${m.greenshoeRatioPct.toFixed(1)}%` : "—"}`,
+    `Net Proceeds to Issuer: ${fmtM(m.netProceedsToIssuer)} · Spread: ${m.grossSpreadPct !== undefined ? `${m.grossSpreadPct.toFixed(2)}%` : "—"}`,
+  ]);
+  addCard("Post-IPO Valuation & Free Float", cardSt(cVal), [
+    `Market Cap: ${fmtM(m.postIpoMarketCap)} · Pro Forma EV: ${fmtM(m.proFormaEv)}`,
+    `Free Float: ${m.publicFreeFloatPct !== undefined ? `${m.publicFreeFloatPct.toFixed(1)}%` : "—"} · Lock-Up: ${m.insiderLockupPct !== undefined ? `${m.insiderLockupPct.toFixed(1)}%` : "—"}`,
+  ]);
+  addCard("Reg S-K Item 506 Dilution", cardSt(cDil), [
+    `Pro Forma NTBV/Sh: ${fmtPs(m.proFormaNtbvPerShare)} · Dilution/Sh: ${fmtPs(m.immediateDilutionPerShare)}`,
+    `Immediate Dilution %: ${m.immediateDilutionPct !== undefined ? `${m.immediateDilutionPct.toFixed(1)}%` : "—"} · Uses: ${report.usesOfProceeds.length}`,
+  ]);
+
+  const fmtVal = (v: number | undefined, unit: IpoEcmAuditReport["checks"][number]["unit"], c: string) => {
+    if (v === undefined || !Number.isFinite(v)) return "—";
+    if (unit === "PCT") return `${v.toFixed(1)}%`;
+    if (unit === "MULTIPLE") return `${v.toFixed(2)}×`;
+    if (unit === "PER_SHARE") return formatIpoPerShare(v, c);
+    if (unit === "SHARES") return formatIpoShares(v);
+    return formatIpoMoney(v, c);
+  };
+
+  const validSheetNames = new Set((state.xlsxModel?.sheets ?? []).map((s) => s.name.toLowerCase()));
+  for (const c of report.checks) {
+    const tr = el("tr");
+    tr.appendChild(el("td", "mono-sm", c.id));
+    const tdDesc = el("td");
+    tdDesc.appendChild(el("div", "fw-600", c.title));
+    tdDesc.appendChild(el("div", "mono-sm muted", c.detail));
+    tr.appendChild(tdDesc);
+    tr.appendChild(el("td", "mono-sm", fmtVal(c.expectedValue, c.unit, c.currency || ccy)));
+    tr.appendChild(el("td", "mono-sm", fmtVal(c.actualValue, c.unit, c.currency || ccy)));
+    const tdRefs = el("td");
+    const seenRefKeys = new Set<string>();
+    const uniqueRefs = c.refs.filter((r) => {
+      const k = `${r.sheet}!${r.address}`;
+      if (seenRefKeys.has(k)) return false;
+      seenRefKeys.add(k);
+      return true;
+    });
+    if (uniqueRefs.length === 0) {
+      tdRefs.textContent = "—";
+    } else {
+      uniqueRefs.forEach((r, idx) => {
+        if (idx > 0) tdRefs.appendChild(document.createTextNode(" "));
+        if (validSheetNames.has(r.sheet.toLowerCase())) {
+          const btn = el("button", "cell-jump-btn mono-sm", `${r.sheet}!${r.address}`);
+          btn.type = "button";
+          btn.addEventListener("click", () => jumpToWorkbookCell(r.sheet, r.address));
+          tdRefs.appendChild(btn);
+        } else {
+          tdRefs.appendChild(el("span", "mono-sm muted", `${r.sheet}!${r.address}`));
+        }
+      });
+    }
+    tr.appendChild(tdRefs);
+    const tdSt = el("td");
+    tdSt.appendChild(
+      el(
+        "span",
+        `sev-badge ${c.status === "FAIL" ? "sev-red" : c.status === "WARNING" ? "sev-amber" : "sev-green"}`,
+        c.status === "WARNING" ? "WATCH" : c.status,
+      ),
+    );
+    tr.appendChild(tdSt);
+    tbody.appendChild(tr);
+  }
+}
+
+function wireIpoPanelEvents(): void {
+  const openBtn = document.getElementById("open-ipo-btn");
+  const closeBtn = document.getElementById("close-ipo-btn");
+  const panel = document.getElementById("ipo-panel");
+  const exportXlsxBtn = document.getElementById("ipo-export-xlsx-btn");
+  const copyMdBtn = document.getElementById("ipo-copy-md-btn");
+
+  openBtn?.addEventListener("click", () => {
+    if (!panel) return;
+    const isHidden = panel.classList.contains("hidden");
+    if (isHidden) {
+      panel.classList.remove("hidden");
+      openBtn.setAttribute("aria-expanded", "true");
+      recomputeAndRenderIpoPanel();
+    } else {
+      closeIpoPanel();
+    }
+  });
+  closeBtn?.addEventListener("click", () => closeIpoPanel());
+
+  exportXlsxBtn?.addEventListener("click", () => {
+    if (!state.ipoReport) recomputeAndRenderIpoPanel();
+    if (!state.ipoReport || state.ipoReport.overallStatus === "INCOMPLETE") return;
+    try {
+      const bytes = exportIpoEcmAuditXlsx(state.ipoReport, state.engagement);
+      const base =
+        state.ipoReport.sourceName
+          .replace(/\.(?:xlsx|csv|tsv|pdf)$/i, "")
+          .replace(/[^A-Za-z0-9._-]+/g, "_")
+          .replace(/^\.+/, "")
+          .slice(0, 48) || "ipo_ecm";
+      triggerDownload(bytes, `${base}_IPO_ECM_Audit.xlsx`, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+    } catch (err) {
+      showErrorBanner(`IPO .xlsx export failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  });
+
+  copyMdBtn?.addEventListener("click", async () => {
+    if (!state.ipoReport) recomputeAndRenderIpoPanel();
+    if (!state.ipoReport || state.ipoReport.overallStatus === "INCOMPLETE") return;
+    const gen = ++ipoCopyGen;
+    const md = renderIpoEcmMarkdown(state.ipoReport, state.engagement)
+      .replace(/\r\n?/g, "\n")
+      .replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, "?");
+    try {
+      await navigator.clipboard.writeText(md);
+      if (gen !== ipoCopyGen || panel?.classList.contains("hidden")) return;
+      copyMdBtn.textContent = "Copied IPO Memo ✓";
+      if (ipoCopyTimer) clearTimeout(ipoCopyTimer);
+      ipoCopyTimer = setTimeout(() => {
+        if (gen !== ipoCopyGen) return;
+        copyMdBtn.textContent = "Copy IPO Memo";
+        ipoCopyTimer = null;
+      }, 2000);
+    } catch {
+      if (gen === ipoCopyGen) {
+        showErrorBanner("Clipboard write blocked by browser — download IPO .xlsx instead.");
       }
     }
   });

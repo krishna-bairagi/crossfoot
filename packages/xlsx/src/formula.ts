@@ -1173,6 +1173,8 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     "ATAN_ADD", "SINH_ADD", "COSH_ADD", "TANH_ADD", "ASINH_ADD", "ACOSH_ADD", "ATANH_ADD", "LOG_ADD",
     "NORM.S.INV_ADD", "FISHER_ADD", "FISHERINV_ADD",
     "ISO.WEEKNUM_ADD", "ERROR.TYPE_ADD",
+    // v13.3.0 (1,460 CANONICAL FNS!!): +10 Core Date & Time *_ADD handlers (single-arg broadcast)
+    "YEAR_ADD", "MONTH_ADD", "DAY_ADD", "HOUR_ADD", "MINUTE_ADD", "SECOND_ADD", "DATEVALUE_ADD", "TIMEVALUE_ADD",
   ]);
   // RT36-04 + RT37-15 + RT42-14 + v5.4.0: Full multi-arg elementwise broadcast inside ARRAYFORMULA!
   const ELEMENTWISE_MULTIARG_FNS = new Set([
@@ -1283,6 +1285,8 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     "BINOM.DIST.RANGE_ADD", "WORKDAY.INTL_ADD", "NETWORKDAYS.INTL_ADD",
     // v13.2.0 (1,450 CANONICAL FNS!!): +10 Hypothesis Test, Linear Forecast, Prob, Determinant & Date *_ADD handlers
     "DATEDIF_ADD", "WEEKDAY_ADD",
+    // v13.3.0 (1,460 CANONICAL FNS!!): +10 Core Date & Time *_ADD handlers (multi-arg broadcast)
+    "DATE_ADD", "TIME_ADD",
   ]);
   const isWorkdayIntlFn =
     fn === "NETWORKDAYS.INTL" ||
@@ -5205,43 +5209,60 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       return v;
     }
     case "DATE":
+    case "DATE_ADD":
     case "LEGACY.DATE": {
+      const isStrictDt = fn === "LEGACY.DATE" || fn === "DATE_ADD";
       if (args.length !== 3) return { status: "ERROR", errorCode: "#VALUE!" };
-      if (fn === "LEGACY.DATE" && args.some((a) => a.kind === "empty_arg")) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (isStrictDt && args.some((a) => a.kind === "empty_arg")) return { status: "ERROR", errorCode: "#VALUE!" };
       const yRes = evaluateAst(args[0]!, ctx);
       if (yRes.status !== "OK") return yRes;
       const mRes = evaluateAst(args[1]!, ctx);
       if (mRes.status !== "OK") return mRes;
       const dRes = evaluateAst(args[2]!, ctx);
       if (dRes.status !== "OK") return dRes;
-      if (fn === "LEGACY.DATE" && (typeof yRes.value === "boolean" || typeof mRes.value === "boolean" || typeof dRes.value === "boolean")) {
+      if (fn === "DATE_ADD") {
+        for (const rr of [yRes, mRes, dRes]) {
+          if (rr.matrixErrors) { const fe = Object.values(rr.matrixErrors)[0]; if (fe) return { status: "ERROR", errorCode: fe }; }
+          if (rr.matrix || rr.lambda) return { status: "ERROR", errorCode: "#VALUE!" };
+        }
+      }
+      if (isStrictDt && (typeof yRes.value === "boolean" || typeof mRes.value === "boolean" || typeof dRes.value === "boolean")) {
         return { status: "ERROR", errorCode: "#VALUE!" };
       }
       const y = toArithNum(yRes.value);
       const m = toArithNum(mRes.value);
       const d = toArithNum(dRes.value);
       if (Number.isNaN(y) || Number.isNaN(m) || Number.isNaN(d)) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (fn === "DATE_ADD" && (!Number.isFinite(y) || !Number.isFinite(m) || !Number.isFinite(d))) return { status: "ERROR", errorCode: "#NUM!" };
       const serial = ymdToExcelSerial(y, m, d);
       return serial === null ? { status: "ERROR", errorCode: "#NUM!" } : { status: "OK", value: serial };
     }
     case "YEAR":
+    case "YEAR_ADD":
     case "LEGACY.YEAR":
     case "MONTH":
+    case "MONTH_ADD":
     case "LEGACY.MONTH":
     case "DAY":
+    case "DAY_ADD":
     case "LEGACY.DAY": {
       if (args.length !== 1) return { status: "ERROR", errorCode: "#VALUE!" };
-      const isLegYmd = fn.startsWith("LEGACY.");
+      const isAddYmd = fn.endsWith("_ADD");
+      const isLegYmd = fn.startsWith("LEGACY.") || isAddYmd;
       if (isLegYmd && args[0]!.kind === "empty_arg") return { status: "ERROR", errorCode: "#VALUE!" };
+      if (isAddYmd && (args[0]!.kind === "range" || resolveAstToRefNode(args[0]!, ctx)?.kind === "range")) return { status: "ERROR", errorCode: "#VALUE!" };
       const dRes = evaluateAst(args[0]!, ctx);
       if (dRes.status !== "OK") return dRes;
+      if (isAddYmd && dRes.matrixErrors) { const fe = Object.values(dRes.matrixErrors)[0]; if (fe) return { status: "ERROR", errorCode: fe }; }
+      if (isAddYmd && (dRes.matrix || dRes.lambda)) return { status: "ERROR", errorCode: "#VALUE!" };
       if (isLegYmd && typeof dRes.value === "boolean") return { status: "ERROR", errorCode: "#VALUE!" };
       const serial = parseExcelDateArg(dRes.value);
       if (Number.isNaN(serial)) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (isAddYmd && !Number.isFinite(serial)) return { status: "ERROR", errorCode: "#NUM!" };
       const ymd = excelSerialToYmd(serial);
       if (!ymd) return { status: "ERROR", errorCode: "#NUM!" };
-      if (fn === "YEAR" || fn === "LEGACY.YEAR") return { status: "OK", value: ymd.y };
-      if (fn === "MONTH" || fn === "LEGACY.MONTH") return { status: "OK", value: ymd.m };
+      if (fn === "YEAR" || fn === "YEAR_ADD" || fn === "LEGACY.YEAR") return { status: "OK", value: ymd.y };
+      if (fn === "MONTH" || fn === "MONTH_ADD" || fn === "LEGACY.MONTH") return { status: "OK", value: ymd.m };
       return { status: "OK", value: ymd.d };
     }
     case "EOMONTH":
@@ -12479,16 +12500,24 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       return Number.isFinite(out) ? { status: "OK", value: out } : { status: "ERROR", errorCode: "#NUM!" };
     }
     case "TIME":
+    case "TIME_ADD":
     case "LEGACY.TIME": {
+      const isStrictTm = fn === "LEGACY.TIME" || fn === "TIME_ADD";
       if (args.length !== 3) return { status: "ERROR", errorCode: "#VALUE!" };
-      if (fn === "LEGACY.TIME" && args.some((a) => a.kind === "empty_arg")) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (isStrictTm && args.some((a) => a.kind === "empty_arg")) return { status: "ERROR", errorCode: "#VALUE!" };
       const r0 = evaluateAst(args[0]!, ctx);
       if (r0.status !== "OK") return r0;
       const r1 = evaluateAst(args[1]!, ctx);
       if (r1.status !== "OK") return r1;
       const r2 = evaluateAst(args[2]!, ctx);
       if (r2.status !== "OK") return r2;
-      if (fn === "LEGACY.TIME" && (typeof r0.value === "boolean" || typeof r1.value === "boolean" || typeof r2.value === "boolean")) {
+      if (fn === "TIME_ADD") {
+        for (const rr of [r0, r1, r2]) {
+          if (rr.matrixErrors) { const fe = Object.values(rr.matrixErrors)[0]; if (fe) return { status: "ERROR", errorCode: fe }; }
+          if (rr.matrix || rr.lambda) return { status: "ERROR", errorCode: "#VALUE!" };
+        }
+      }
+      if (isStrictTm && (typeof r0.value === "boolean" || typeof r1.value === "boolean" || typeof r2.value === "boolean")) {
         return { status: "ERROR", errorCode: "#VALUE!" };
       }
       const hRaw = toArithNum(r0.value);
@@ -12511,16 +12540,23 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       return { status: "OK", value: (totalSec % 86400) / 86400 };
     }
     case "HOUR":
+    case "HOUR_ADD":
     case "LEGACY.HOUR":
     case "MINUTE":
+    case "MINUTE_ADD":
     case "LEGACY.MINUTE":
     case "SECOND":
+    case "SECOND_ADD":
     case "LEGACY.SECOND": {
       if (args.length !== 1) return { status: "ERROR", errorCode: "#VALUE!" };
-      const isLegHms = fn.startsWith("LEGACY.");
+      const isAddHms = fn.endsWith("_ADD");
+      const isLegHms = fn.startsWith("LEGACY.") || isAddHms;
       if (isLegHms && args[0]!.kind === "empty_arg") return { status: "ERROR", errorCode: "#VALUE!" };
+      if (isAddHms && (args[0]!.kind === "range" || resolveAstToRefNode(args[0]!, ctx)?.kind === "range")) return { status: "ERROR", errorCode: "#VALUE!" };
       const r0 = evaluateAst(args[0]!, ctx);
       if (r0.status !== "OK") return r0;
+      if (isAddHms && r0.matrixErrors) { const fe = Object.values(r0.matrixErrors)[0]; if (fe) return { status: "ERROR", errorCode: fe }; }
+      if (isAddHms && (r0.matrix || r0.lambda)) return { status: "ERROR", errorCode: "#VALUE!" };
       if (isLegHms && typeof r0.value === "boolean") return { status: "ERROR", errorCode: "#VALUE!" };
       let serial: number;
       if (typeof r0.value === "string") {
@@ -12545,26 +12581,36 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       if (!Number.isFinite(serial) || serial < 0) return { status: "ERROR", errorCode: "#NUM!" };
       const frac = serial - Math.floor(serial);
       const totalSec = Math.round(frac * 86400) % 86400;
-      if (fn === "HOUR" || fn === "LEGACY.HOUR") return { status: "OK", value: Math.floor(totalSec / 3600) };
-      if (fn === "MINUTE" || fn === "LEGACY.MINUTE") return { status: "OK", value: Math.floor((totalSec % 3600) / 60) };
+      if (fn === "HOUR" || fn === "HOUR_ADD" || fn === "LEGACY.HOUR") return { status: "OK", value: Math.floor(totalSec / 3600) };
+      if (fn === "MINUTE" || fn === "MINUTE_ADD" || fn === "LEGACY.MINUTE") return { status: "OK", value: Math.floor((totalSec % 3600) / 60) };
       return { status: "OK", value: totalSec % 60 };
     }
     case "TIMEVALUE":
+    case "TIMEVALUE_ADD":
     case "LEGACY.TIMEVALUE": {
       if (args.length !== 1) return { status: "ERROR", errorCode: "#VALUE!" };
-      if (fn === "LEGACY.TIMEVALUE" && args[0]!.kind === "empty_arg") return { status: "ERROR", errorCode: "#VALUE!" };
+      const isAddTv = fn === "TIMEVALUE_ADD";
+      if ((fn === "LEGACY.TIMEVALUE" || isAddTv) && args[0]!.kind === "empty_arg") return { status: "ERROR", errorCode: "#VALUE!" };
+      if (isAddTv && (args[0]!.kind === "range" || resolveAstToRefNode(args[0]!, ctx)?.kind === "range")) return { status: "ERROR", errorCode: "#VALUE!" };
       const r0 = evaluateAst(args[0]!, ctx);
       if (r0.status !== "OK") return r0;
+      if (isAddTv && r0.matrixErrors) { const fe = Object.values(r0.matrixErrors)[0]; if (fe) return { status: "ERROR", errorCode: fe }; }
+      if (isAddTv && (r0.matrix || r0.lambda)) return { status: "ERROR", errorCode: "#VALUE!" };
       if (typeof r0.value !== "string") return { status: "ERROR", errorCode: "#VALUE!" };
       const tv = parseExcelTimeString(r0.value);
       return tv === null ? { status: "ERROR", errorCode: "#VALUE!" } : { status: "OK", value: tv };
     }
     case "DATEVALUE":
+    case "DATEVALUE_ADD":
     case "LEGACY.DATEVALUE": {
       if (args.length !== 1) return { status: "ERROR", errorCode: "#VALUE!" };
-      if (fn === "LEGACY.DATEVALUE" && args[0]!.kind === "empty_arg") return { status: "ERROR", errorCode: "#VALUE!" };
+      const isAddDv = fn === "DATEVALUE_ADD";
+      if ((fn === "LEGACY.DATEVALUE" || isAddDv) && args[0]!.kind === "empty_arg") return { status: "ERROR", errorCode: "#VALUE!" };
+      if (isAddDv && (args[0]!.kind === "range" || resolveAstToRefNode(args[0]!, ctx)?.kind === "range")) return { status: "ERROR", errorCode: "#VALUE!" };
       const r0 = evaluateAst(args[0]!, ctx);
       if (r0.status !== "OK") return r0;
+      if (isAddDv && r0.matrixErrors) { const fe = Object.values(r0.matrixErrors)[0]; if (fe) return { status: "ERROR", errorCode: fe }; }
+      if (isAddDv && (r0.matrix || r0.lambda)) return { status: "ERROR", errorCode: "#VALUE!" };
       if (typeof r0.value !== "string") return { status: "ERROR", errorCode: "#VALUE!" };
       const dv = parseExcelDateValueString(r0.value);
       return dv === null ? { status: "ERROR", errorCode: "#VALUE!" } : { status: "OK", value: dv };
@@ -17616,8 +17662,8 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
         return { status: "OK", value: parseExcelDateTimeValueString(r0.value.trim()) !== null };
       }
       if (typeof r0.value === "number") {
-        // RT31-08: Inspect Excel date-formatted cells, date-producing AST calls, IF branches & DATE+/-n arithmetic!
-        const DATE_PRODUCING_FNS = new Set(["DATE", "DATEVALUE", "EDATE", "EDATE_ADD", "LEGACY.EDATE", "EOMONTH", "EOMONTH_ADD", "LEGACY.EOMONTH", "WORKDAY", "WORKDAY_ADD", "LEGACY.WORKDAY", "WORKDAY.INTL", "LEGACY.WORKDAY.INTL", "COUPNCD", "COUPNCD_ADD", "LEGACY.COUPNCD", "COUPPCD", "COUPPCD_ADD", "LEGACY.COUPPCD", "TODAY", "NOW", "TO_DATE", "LEGACY.TO_DATE", "EPOCHTODATE", "LEGACY.EPOCHTODATE"]);
+        // RT31-08 + RT123-11: Inspect Excel date-formatted cells, date-producing AST calls (incl. DATE_ADD/DATEVALUE_ADD/WORKDAY.INTL_ADD!), IF branches & DATE+/-n arithmetic!
+        const DATE_PRODUCING_FNS = new Set(["DATE", "DATE_ADD", "LEGACY.DATE", "DATEVALUE", "DATEVALUE_ADD", "LEGACY.DATEVALUE", "EDATE", "EDATE_ADD", "LEGACY.EDATE", "EOMONTH", "EOMONTH_ADD", "LEGACY.EOMONTH", "WORKDAY", "WORKDAY_ADD", "LEGACY.WORKDAY", "WORKDAY.INTL", "WORKDAY.INTL_ADD", "LEGACY.WORKDAY.INTL", "COUPNCD", "COUPNCD_ADD", "LEGACY.COUPNCD", "COUPPCD", "COUPPCD_ADD", "LEGACY.COUPPCD", "TODAY", "NOW", "TO_DATE", "LEGACY.TO_DATE", "EPOCHTODATE", "LEGACY.EPOCHTODATE"]);
         const isDateExpr = (n: ExprNode, depth = 0): boolean => {
           if (depth > 8) return false;
           if (n.kind === "call") {

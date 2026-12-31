@@ -367,6 +367,10 @@ export function detectScaleBanner(text: string): bigint {
  */
 export function detectRowScaleOverride(rowLabel: string): bigint | undefined {
   const lower = rowLabel.toLowerCase().trim();
+  // RT123-01: Exempt IPO per-share prices, multiples & free float BEFORE dollar-noun guard (so "Offer Price ($)" stays 1n!)
+  if (/\b(?:offer(?:ing)?\s*price|price\s*range(?:\s*(?:low|high|bottom|top))?|ev\s*\/\s*(?:ltm|ntm|fwd|forward)|free\s*float)\b|\/\s*sh(?:are)?\b/.test(lower)) {
+    return 1n;
+  }
   // Explicit dollar lines ("Gross Margin Dollars", "Gross Margin ($)") keep the table's monetary scale!
   if (/\b(?:dollars?|loans?|swap|reserve|liability|expense|cost|asset)\b|\(\s*[$€£¥]\s*\)/.test(lower)) {
     if (/%|\bper\s+share\b|\beps\b/.test(lower)) return 1n;
