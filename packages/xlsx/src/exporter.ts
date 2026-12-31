@@ -280,6 +280,7 @@ import {
   type VentureDebtAuditReport,
   type EndowmentSpendingAuditReport,
   type TradeFinanceAuditReport,
+  type AircraftEetcAuditReport,
   type SaasCohortAuditReport,
   type EngagementMetadata,
   type ForensicAuditReport,
@@ -22691,5 +22692,166 @@ export function exportTradeFinanceAuditXlsx(
   return buildCleanXlsxBytes([
     { name: "_Crossfoot_Trade_Finance_Audit", rows: [...metaRows, ...summaryRows, ...checkRows, ...warningRows] },
     { name: "_Crossfoot_TradeFin_Obligors", rows: bookRows },
+  ]);
+}
+
+export function exportAircraftEetcAuditXlsx(
+  report: AircraftEetcAuditReport,
+  engagement?: EngagementMetadata,
+): Uint8Array {
+  const m = report.metrics;
+  const ccy = m.currency || "USD";
+  const moneyStyleIdx = ccy === "USD" ? 7 : 5;
+  const pctStyleIdx = 4;
+  const xStyleIdx = 5;
+
+  const safeText = (v: string | undefined): string => {
+    const cleaned = String(v ?? "")
+      .replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g, " ")
+      .replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f\u00AD\u061C\u200B-\u200F\u2028-\u202E\u2060-\u2069\uFEFF]/g, " ")
+      .replace(/\s+/g, " ")
+      .trim();
+    return /^[=+\-@\t\r]/.test(cleaned) ? `'${cleaned}` : cleaned;
+  };
+
+  const moneyCell = (v?: number): SimpleSheetInput["rows"][number][number] =>
+    v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: moneyStyleIdx } : "—";
+  const pctCell = (v?: number): SimpleSheetInput["rows"][number][number] =>
+    v !== undefined && Number.isFinite(v) ? { value: v / 100, styleIdx: pctStyleIdx } : "—";
+  const xCell = (v?: number): SimpleSheetInput["rows"][number][number] =>
+    v !== undefined && Number.isFinite(v) ? { value: Number(v.toFixed(3)), styleIdx: xStyleIdx } : "—";
+  const numCell = (v?: number, d = 2): SimpleSheetInput["rows"][number][number] =>
+    v !== undefined && Number.isFinite(v) ? Number(v.toFixed(d)) : "—";
+
+  const metaRows: SimpleSheetInput["rows"] = [
+    ["Crossfoot Institutional Aircraft, Railcar & Equipment Leasing ABS / EETC Audit (v" + report.version + ")", "", "", "", "", "", "", ""],
+    ["Trust / Issuer", safeText(engagement?.clientName || "—"), "Period", safeText(engagement?.engagementPeriod || "—")],
+    ["Source Model", safeText(report.sourceName), "Source Kind", report.sourceKind.toUpperCase()],
+    ["Prepared By", safeText(engagement?.preparedBy || "—"), "Reviewer", safeText(engagement?.reviewer || "—")],
+    ["Currency", safeText(ccy), "Evaluated At", safeText(report.evaluatedAtIso)],
+    ["EETC / ABS Score", `${m.eetcScore}/100 (${m.eetcGrade})`, "Overall Verdict", report.overallStatus],
+    ["Half-Life Base / Appraised Fleet / Total Debt", moneyCell(m.halfLifeBaseValue), moneyCell(m.appraisedFleetValue), moneyCell(m.totalDebt)],
+    ["Senior A LTV / Total LTV / DSCR / Liq Months", pctCell(m.classALtvPct), pctCell(m.totalLtvPct), xCell(m.dscrX), numCell(m.liquidityCoverageMonths, 1)],
+  ];
+
+  const firstCheckRow = metaRows.length + 13; // 21
+  const lastCheckRow = Math.max(firstCheckRow, firstCheckRow + report.checks.length - 1);
+  const hasChecks = report.checks.length > 0;
+  const fTotal = hasChecks ? `=COUNTA(A${firstCheckRow}:A${lastCheckRow})` : "=0";
+  const fPass = hasChecks ? `=COUNTIF(F${firstCheckRow}:F${lastCheckRow},"PASS")` : "=0";
+  const fWarn = hasChecks ? `=COUNTIF(F${firstCheckRow}:F${lastCheckRow},"WARNING")` : "=0";
+  const fFail = hasChecks ? `=COUNTIF(F${firstCheckRow}:F${lastCheckRow},"FAIL")` : "=0";
+
+  const summaryRows: SimpleSheetInput["rows"] = [
+    ["Metric", "Value", "Formula / Notes"],
+    ["Total Checks Evaluated", { formula: fTotal, value: report.checks.length }, "Live COUNTA over EETC audit ledger"],
+    ["PASS Checks", { formula: fPass, value: report.passCount }, "Live COUNTIF = PASS"],
+    ["WATCH Checks", { formula: fWarn, value: report.warningCount }, "Live COUNTIF = WARNING"],
+    ["FAIL Checks", { formula: fFail, value: report.failCount }, "Live COUNTIF = FAIL"],
+    ["Live Formula Verdict", { formula: `=IF(B10=0,"INCOMPLETE",IF(B13>0,"FAIL",IF(B12>0,"WARNING","PASS")))`, value: report.overallStatus }, "Auto-recalculates in Excel & Calc"],
+    ["Monthly Rent / Annual Rent / Portfolio LRF", moneyCell(m.monthlyLeaseRevenue), moneyCell(m.annualLeaseRevenue), pctCell(m.leaseRateFactorPct)],
+    ["CFADS / Annual Debt Service / Liquidity Facility", moneyCell(m.cfads), moneyCell(m.annualDebtService), moneyCell(m.liquidityFacilitySize)],
+    ["Maint Reserves / Security Deposits / Maint Coverage", moneyCell(m.maintenanceReserveBalance), moneyCell(m.securityDeposits), pctCell(m.maintReserveCoveragePct)],
+    ["WALT (Yrs) / Fleet Age (Yrs) / Utilization / Top Lessee", numCell(m.waltYears, 2), numCell(m.fleetAgeYears, 2), pctCell(m.fleetUtilizationPct), pctCell(m.maxLesseeConcPct)],
+    [],
+    ["Check ID", "Category", "Proof / Check", "Expected", "Actual", "Status", "Source Refs", "Detail"],
+  ];
+
+  const metricCell = (
+    v: number | undefined,
+    u: AircraftEetcAuditReport["checks"][number]["unit"],
+  ): SimpleSheetInput["rows"][number][number] => {
+    if (v === undefined || !Number.isFinite(v)) return "—";
+    if (u === "MONEY") return { value: v, styleIdx: moneyStyleIdx };
+    if (u === "PCT") return { value: v / 100, styleIdx: pctStyleIdx };
+    if (u === "MULTIPLE") return { value: Number(v.toFixed(3)), styleIdx: xStyleIdx };
+    return Number(v.toFixed(2));
+  };
+
+  const checkRows: SimpleSheetInput["rows"] = report.checks.map((c) => {
+    const uniqRefs = [...new Set(c.refs.map((r) => (r.sourceKind === "pdf" ? `${r.sheet} (${r.address})` : `${r.sheet}!${r.address}`)))];
+    return [
+      safeText(c.id),
+      safeText(c.category),
+      safeText(c.title),
+      metricCell(c.expectedValue, c.unit),
+      metricCell(c.actualValue, c.unit),
+      safeText(c.status),
+      safeText(uniqRefs.join(", ") || "—"),
+      safeText(c.detail),
+    ];
+  });
+
+  const fleetRows: SimpleSheetInput["rows"] = [
+    ["Asset / Aircraft / Railcar", "MSN / Serial", "Lessee", "Age (Yrs)", "Rem Term (Yrs)", safeText(`Appraised Value (${ccy})`), safeText(`Monthly Rent (${ccy})`), "LRF (%)"],
+  ];
+
+  if (report.assets.length > 0) {
+    const grouped = new Map<number, typeof report.assets>();
+    for (const r of report.assets) {
+      const k = r.tableIdx ?? 0;
+      const arr = grouped.get(k) ?? [];
+      arr.push(r);
+      grouped.set(k, arr);
+    }
+    const multiTbl = grouped.size > 1;
+    let curRow = 2;
+    let tblNum = 0;
+    for (const [, rows] of grouped.entries()) {
+      tblNum++;
+      const firstRow = curRow;
+      let sumVal = 0;
+      let sumRent = 0;
+      let hasVal = false;
+      let hasRent = false;
+      for (const a of rows) {
+        if (a.appraisedValue !== undefined && Number.isFinite(a.appraisedValue)) { sumVal += a.appraisedValue; hasVal = true; }
+        if (a.monthlyRent !== undefined && Number.isFinite(a.monthlyRent)) { sumRent += a.monthlyRent; hasRent = true; }
+        fleetRows.push([
+          safeText(a.assetLabel),
+          safeText(a.serialMsn ?? "—"),
+          safeText(a.lessee ?? "—"),
+          a.ageYears !== undefined && Number.isFinite(a.ageYears) ? Number(a.ageYears.toFixed(2)) : "—",
+          a.remainingLeaseYears !== undefined && Number.isFinite(a.remainingLeaseYears) ? Number(a.remainingLeaseYears.toFixed(2)) : "—",
+          moneyCell(a.appraisedValue),
+          moneyCell(a.monthlyRent),
+          pctCell(a.lrfPct),
+        ]);
+        curRow++;
+      }
+      const lastRow = curRow - 1;
+      fleetRows.push([
+        multiTbl ? `Total Collateral Fleet (Schedule ${tblNum})` : "Total Collateral Fleet",
+        "—",
+        "—",
+        "—",
+        "—",
+        hasVal ? { formula: `=SUM(F${firstRow}:F${lastRow})`, value: sumVal, styleIdx: moneyStyleIdx } : "—",
+        hasRent ? { formula: `=SUM(G${firstRow}:G${lastRow})`, value: sumRent, styleIdx: moneyStyleIdx } : "—",
+        "—",
+      ]);
+      curRow++;
+    }
+  } else {
+    fleetRows.push([
+      "Consolidated Collateral Fleet (No Asset Schedule)",
+      "—",
+      "Consolidated",
+      numCell(m.fleetAgeYears, 2),
+      numCell(m.waltYears, 2),
+      moneyCell(m.appraisedFleetValue),
+      moneyCell(m.monthlyLeaseRevenue),
+      pctCell(m.leaseRateFactorPct),
+    ]);
+  }
+
+  const warningRows: SimpleSheetInput["rows"] =
+    report.warnings.length > 0
+      ? [[], ["Warnings / Scope Notes", "Detail"], ...report.warnings.map((w, i) => [`WARN-${i + 1}`, safeText(w)])]
+      : [];
+
+  return buildCleanXlsxBytes([
+    { name: "_Crossfoot_EETC_Audit", rows: [...metaRows, ...summaryRows, ...checkRows, ...warningRows] },
+    { name: "_Crossfoot_EETC_Fleet", rows: fleetRows },
   ]);
 }

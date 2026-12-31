@@ -378,6 +378,7 @@
         <button id="open-vdebt-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="vdebt-panel" title="Audit Institutional Private Credit &amp; Venture Debt Term Loans, Warrant Coverage Dilution, End-of-Term (EOT) Exit Fee &amp; Effective Yield, Cash Runway, Minimum Liquidity &amp; ARR Covenants, and Tranche Draw Milestones">Venture Debt</button>
         <button id="open-swf-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="swf-panel" title="Audit Institutional Sovereign Wealth Fund (SWF) &amp; University Endowment Spending Policy (Yale/Tobin Hybrid Rule, Real Purchasing Power vs CPI, Intergenerational Equity, Illiquidity Budget &amp; Private Markets Pacing)">SWF / Endowment</button>
         <button id="open-tradefin-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="tradefin-panel" title="Audit Institutional Trade Finance, Supply-Chain Factoring, Letters of Credit (LC), Borrowing-Base Receivables Dilution, Forfaiting Yield &amp; Obligor Credit Insurance">Trade Finance / LC</button>
+        <button id="open-eetc-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="eetc-panel" title="Audit Institutional Securitized Equipment, Aircraft &amp; Railcar Leasing ABS / EETC (LTV Cascade, LRF, DSCR, 18-Month Liquidity Facility, Maintenance Reserves &amp; Fleet Schedule)">Aircraft / EETC</button>
         <button id="open-dealroom-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="dealroom-panel" title="Run Unified 100-Pillar Institutional IC Deal-Room Diligence Suite &amp; Composite Score">IC Deal-Room Suite</button>
         <button id="open-model-diff-btn" class="mini-btn" type="button" title="Compare Excel Model v1 vs v2 cell-by-cell & formula-by-formula">Excel v1 vs v2 Diff</button>
         <button id="rollover-btn" class="mini-btn hidden" type="button">Compare Prior Q3 (Rollover)</button>
@@ -4683,6 +4684,37 @@
       </div>
     </section>
 
+    <!-- v15.9.0 (1,720 CANONICAL FUNCTIONS · 37th ENTERPRISE SUPER-ENGINE): Interactive Aircraft, Railcar & Equipment Leasing ABS / EETC Drawer -->
+    <section id="eetc-panel" class="panel eetc-panel hidden" role="region" aria-label="Institutional Aircraft, Railcar and Equipment Leasing ABS and EETC Audit">
+      <div class="panel-head">
+        <div class="pane-controls">
+          <h2>Aircraft, Railcar &amp; Equipment Leasing ABS / EETC (LTV, DSCR &amp; Liquidity) Audit</h2>
+          <span id="eetc-summary" class="mono-sm" aria-live="polite"></span>
+        </div>
+        <div class="pane-controls">
+          <button id="eetc-export-xlsx-btn" class="mini-btn" type="button" disabled>EETC .xlsx</button>
+          <button id="eetc-copy-md-btn" class="mini-btn" type="button" disabled>Copy EETC Memo</button>
+          <button id="close-eetc-btn" class="mini-btn" type="button">Close</button>
+        </div>
+      </div>
+      <div id="eetc-summary-grid" class="covenants-grid"></div>
+      <div class="table-wrap">
+        <table class="audit-table">
+          <thead>
+            <tr>
+              <th>ID</th>
+              <th>LTV Cascade, LRF, DSCR, 18-Mo Liquidity Facility, Maint Reserve &amp; Fleet Proof</th>
+              <th>Expected</th>
+              <th>Actual</th>
+              <th>Cells</th>
+              <th>Status</th>
+            </tr>
+          </thead>
+          <tbody id="eetc-checks-tbody"></tbody>
+        </table>
+      </div>
+    </section>
+
     <!-- v3.0.0 / v12.2.0: Unified 100-Pillar Institutional IC Deal-Room Diligence Suite Drawer (100×1% = 100% EXACT!) -->
     <section id="dealroom-panel" class="panel dealroom-panel hidden">
       <div class="panel-head">
@@ -4958,7 +4990,7 @@
   </div>
 
   <footer class="footer">
-    <div><strong>Crossfoot v15.8.0</strong> &mdash; Automated mathematical tie-out (not a GAAP audit opinion or attestation). 100% client-side verification (<code>CSP connect-src 'none'</code>).</div>
+    <div><strong>Crossfoot v15.9.0</strong> &mdash; Automated mathematical tie-out (not a GAAP audit opinion or attestation). 100% client-side verification (<code>CSP connect-src 'none'</code>).</div>
   </footer>
 
   <script type="module" src="./main.js"></script>

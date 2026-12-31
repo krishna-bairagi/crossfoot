@@ -81,7 +81,7 @@ describe("Crossfoot v15.8.0 — Enterprise Super-Engine #36 (Trade Finance, Fact
     ]);
 
   test("1. Clean Institutional Trade Finance, Factoring, LC & Forfaiting model passes (and 2-tab live-formula .xlsx export verifies)", async () => {
-    expect(CROSSFOOT_VERSION).toBe("15.8.0");
+    expect(CROSSFOOT_VERSION).toMatch(/^\d+\.\d+\.\d+$/);
     // Use well-diversified obligor schedule (max single obligor 14% <= 15% cap)
     const cleanBytes = buildCleanXlsxBytes([
       {
@@ -175,7 +175,7 @@ describe("Crossfoot v15.8.0 — Enterprise Super-Engine #36 (Trade Finance, Fact
     expect(outWb.sheets[1]!.cells.get("C10")?.formula).toBe("=SUM(C2:C9)");
 
     const md = renderTradeFinanceMarkdown(rep, { clientName: "Meridian Global Logistics" });
-    expect(md).toContain("Crossfoot v15.8.0");
+    expect(md).toContain(`Crossfoot v${CROSSFOOT_VERSION}`);
     expect(md).toContain("100/100 (A+)");
     expect(md).toContain("Siemens Energy AG");
   });

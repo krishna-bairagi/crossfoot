@@ -145,4 +145,5 @@ export * from "./pensionLdiEngine.ts";
 export * from "./ventureDebtEngine.ts";
 export * from "./endowmentSpendingEngine.ts";
 export * from "./tradeFinanceEngine.ts";
+export * from "./aircraftEetcEngine.ts";
 export * from "./dealRoom.ts";

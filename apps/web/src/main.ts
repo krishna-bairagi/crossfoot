@@ -345,6 +345,9 @@ import {
   formatTradeFinMoney,
   renderTradeFinanceMarkdown,
   runTradeFinanceAudit,
+  formatEetcMoney,
+  renderAircraftEetcMarkdown,
+  runAircraftEetcAudit,
   formatChemUnitMoney,
   buildSaasAuditMemoMarkdown,
   buildSignOffLedgerCsv,
@@ -605,6 +608,7 @@ import {
   type VentureDebtAuditReport,
   type EndowmentSpendingAuditReport,
   type TradeFinanceAuditReport,
+  type AircraftEetcAuditReport,
   type ReviewerSignOff,
   type RoundingMode,
   type SaasCohortAuditReport,
@@ -755,6 +759,7 @@ import {
   exportVentureDebtAuditXlsx,
   exportEndowmentSpendingAuditXlsx,
   exportTradeFinanceAuditXlsx,
+  exportAircraftEetcAuditXlsx,
   exportSaasCohortAuditXlsx,
   exportSensitivityXlsx,
   exportSurgicalAuditedXlsx,
@@ -994,6 +999,7 @@ interface StudioState {
   vdebtReport: VentureDebtAuditReport | null;
   swfReport: EndowmentSpendingAuditReport | null;
   tradeFinReport: TradeFinanceAuditReport | null;
+  eetcReport: AircraftEetcAuditReport | null;
   dealRoomReport: DealRoomDiligenceReport | null;
   activeExcelRiskKind: string | null;
   excelRiskCursor: number;
@@ -1176,6 +1182,7 @@ const state: StudioState = {
   vdebtReport: null,
   swfReport: null,
   tradeFinReport: null,
+  eetcReport: null,
   dealRoomReport: null,
   activeExcelRiskKind: null,
   excelRiskCursor: 0,
@@ -1921,6 +1928,8 @@ async function switchActiveBinderDoc(idx: number): Promise<void> {
   resetSwfCopyState();
   state.tradeFinReport = null;
   resetTradeFinCopyState();
+  state.eetcReport = null;
+  resetEetcCopyState();
   divRecapCopyGen++;
   if (divRecapCopyTimer) {
     clearTimeout(divRecapCopyTimer);
@@ -2131,6 +2140,8 @@ async function loadSamplePack(packId: string, opts?: { preserveBanner?: boolean 
   resetSwfCopyState();
   state.tradeFinReport = null;
   resetTradeFinCopyState();
+  state.eetcReport = null;
+  resetEetcCopyState();
   document.getElementById("binder-panel")?.classList.add("hidden");
   document.getElementById("model-diff-panel")?.classList.add("hidden");
   document.getElementById("export-model-diff-xlsx-btn")?.classList.add("hidden");
@@ -2420,6 +2431,12 @@ function recomputeReportAndRender(): void {
     else {
       state.tradeFinReport = null;
       resetTradeFinCopyState();
+    }
+    const eetcPanelSolo = document.getElementById("eetc-panel");
+    if (eetcPanelSolo && !eetcPanelSolo.classList.contains("hidden")) recomputeAndRenderEetcPanel();
+    else {
+      state.eetcReport = null;
+      resetEetcCopyState();
     }
     return;
   }
@@ -3321,6 +3338,13 @@ function recomputeReportAndRender(): void {
   } else {
     state.tradeFinReport = null;
     resetTradeFinCopyState();
+  }
+  const eetcPanel = document.getElementById("eetc-panel");
+  if (eetcPanel && !eetcPanel.classList.contains("hidden")) {
+    recomputeAndRenderEetcPanel();
+  } else {
+    state.eetcReport = null;
+    resetEetcCopyState();
   }
   // RT11-15: Keep #ixbrl-facts-view synced on materiality/rounding/recipe changes!
   if (state.ixbrlResult) {
@@ -4536,6 +4560,8 @@ function resetByodSessionState(): void {
   resetSwfCopyState();
   state.tradeFinReport = null;
   resetTradeFinCopyState();
+  state.eetcReport = null;
+  resetEetcCopyState();
   document.getElementById("binder-panel")?.classList.add("hidden");
   document.getElementById("model-diff-panel")?.classList.add("hidden");
   document.getElementById("export-model-diff-xlsx-btn")?.classList.add("hidden");
@@ -5542,6 +5568,7 @@ function wireEvents(): void {
       closeVdebtPanel();
       closeSwfPanel();
       closeTradeFinPanel();
+      closeEetcPanel();
       return;
     }
 
@@ -6225,6 +6252,7 @@ function wireEvents(): void {
   wireVdebtPanelEvents();
   wireSwfPanelEvents();
   wireTradeFinPanelEvents();
+  wireEetcPanelEvents();
   wireDealRoomPanelEvents();
   wireManualSnipDrag();
 }
@@ -6381,6 +6409,8 @@ function resetSensitivityAndRiskUi(): void {
   resetSwfCopyState();
   state.tradeFinReport = null;
   resetTradeFinCopyState();
+  state.eetcReport = null;
+  resetEetcCopyState();
   state.dealRoomReport = null;
   lastSensWorkbookFileName = "";
   const sensPanel = document.getElementById("sensitivity-panel");
@@ -8434,6 +8464,19 @@ function resetSensitivityAndRiskUi(): void {
   if (tfGrid) clearChildren(tfGrid);
   const tfTbody = document.getElementById("tradefin-checks-tbody");
   if (tfTbody) clearChildren(tfTbody);
+  document.getElementById("eetc-panel")?.classList.add("hidden");
+  document.getElementById("open-eetc-btn")?.setAttribute("aria-expanded", "false");
+  const eetcSummary = document.getElementById("eetc-summary");
+  if (eetcSummary) eetcSummary.textContent = "";
+  const eetcExpBtn = document.getElementById("eetc-export-xlsx-btn") as HTMLButtonElement | null;
+  if (eetcExpBtn) eetcExpBtn.disabled = true;
+  const eetcCopyBtn = document.getElementById("eetc-copy-md-btn") as HTMLButtonElement | null;
+  resetEetcCopyState();
+  if (eetcCopyBtn) eetcCopyBtn.disabled = true;
+  const eetcGrid = document.getElementById("eetc-summary-grid");
+  if (eetcGrid) clearChildren(eetcGrid);
+  const eetcTbody = document.getElementById("eetc-checks-tbody");
+  if (eetcTbody) clearChildren(eetcTbody);
   const autoGrid = document.getElementById("auto-summary-grid");
   if (autoGrid) clearChildren(autoGrid);
   const autoTbody = document.getElementById("auto-checks-tbody");
@@ -41326,6 +41369,260 @@ function wireTradeFinPanelEvents(): void {
       if (gen === tradeFinCopyGen) {
         copyMdBtn.textContent = "Copy TradeFin Memo";
         showErrorBanner("Clipboard write blocked by browser — download Trade Finance .xlsx instead.");
+      }
+    }
+  });
+}
+
+// ── v15.9.0 (1,720 CANONICAL FUNCTIONS · 37th ENTERPRISE SUPER-ENGINE): Aircraft, Railcar & Equipment Leasing ABS / EETC Drawer ──
+let eetcCopyGen = 0;
+let eetcCopyTimer: ReturnType<typeof setTimeout> | null = null;
+
+function resetEetcCopyState(): void {
+  eetcCopyGen++;
+  if (eetcCopyTimer) {
+    clearTimeout(eetcCopyTimer);
+    eetcCopyTimer = null;
+  }
+  const copyBtn = document.getElementById("eetc-copy-md-btn");
+  if (copyBtn) copyBtn.textContent = "Copy EETC Memo";
+}
+
+function closeEetcPanel(): void {
+  const panel = document.getElementById("eetc-panel");
+  const openBtn = document.getElementById("open-eetc-btn");
+  if (panel) panel.classList.add("hidden");
+  if (openBtn) openBtn.setAttribute("aria-expanded", "false");
+  resetEetcCopyState();
+}
+
+function recomputeAndRenderEetcPanel(): void {
+  const summaryEl = document.getElementById("eetc-summary");
+  const gridEl = document.getElementById("eetc-summary-grid");
+  const tbody = document.getElementById("eetc-checks-tbody");
+  const exportBtn = document.getElementById("eetc-export-xlsx-btn") as HTMLButtonElement | null;
+  const copyBtn = document.getElementById("eetc-copy-md-btn") as HTMLButtonElement | null;
+  if (!summaryEl || !gridEl || !tbody) return;
+  resetEetcCopyState();
+  clearChildren(gridEl);
+  clearChildren(tbody);
+
+  const activePdfRaw = state.pdfModel && (state.pdfModel.tables.length > 0 || state.pdfModel.narrativeClaims.length > 0) ? state.pdfModel : undefined;
+  const activePdf = activePdfRaw
+    ? applyTableScaleOverrides(activePdfRaw, state.tableScaleOverrides, state.roundingMode)
+    : undefined;
+  if (!state.xlsxModel && !activePdf) {
+    summaryEl.textContent = "Upload an Excel (.xlsx / .csv) or PDF Aircraft, Railcar or Equipment ABS / EETC model first.";
+    if (exportBtn) exportBtn.disabled = true;
+    if (copyBtn) copyBtn.disabled = true;
+    state.eetcReport = null;
+    return;
+  }
+
+  const matDollars = Number(state.materialityMicro) / 1_000_000;
+  const matSelectEl = document.getElementById("materiality-select") as HTMLSelectElement | null;
+  const explicitZeroMat = Boolean(matSelectEl && matSelectEl.value === "custom" && matDollars === 0);
+  const report = runAircraftEetcAudit({
+    xlsxModel: state.xlsxModel ?? undefined,
+    pdfModel: activePdf,
+    options: { materiality: matDollars > 0 ? matDollars : explicitZeroMat ? 0 : undefined },
+  });
+  state.eetcReport = report;
+
+  if (report.overallStatus === "INCOMPLETE") {
+    summaryEl.textContent = report.warnings[0] || "No Institutional Aircraft / Railcar ABS / EETC model detected.";
+    if (exportBtn) exportBtn.disabled = true;
+    if (copyBtn) copyBtn.disabled = true;
+    return;
+  }
+  if (exportBtn) exportBtn.disabled = false;
+  if (copyBtn) copyBtn.disabled = false;
+
+  const m = report.metrics;
+  const ccy = m.currency || "USD";
+  const fm = (v?: number) => (v !== undefined && Number.isFinite(v) ? formatEetcMoney(v, ccy) : "—");
+  const fp = (v?: number, d = 2) => (v !== undefined && Number.isFinite(v) ? `${v.toFixed(d)}%` : "—");
+  const fx = (v?: number) => (v !== undefined && Number.isFinite(v) ? `${v.toFixed(2)}x` : "—");
+  const fy = (v?: number) => (v !== undefined && Number.isFinite(v) ? `${v.toFixed(1)}y` : "—");
+  const fmo = (v?: number) => (v !== undefined && Number.isFinite(v) ? `${v.toFixed(1)}m` : "—");
+  const warnSuffix = report.warnings.length > 0 ? ` · ⚠ ${report.warnings.length} note${report.warnings.length === 1 ? "" : "s"}` : "";
+  summaryEl.textContent = `Aircraft / EETC ${m.eetcScore}/100 (${m.eetcGrade}) · ${report.overallStatus} · Sr LTV ${fp(m.classALtvPct)} · DSCR ${fx(m.dscrX)} · Liq ${fmo(m.liquidityCoverageMonths)} · WALT ${fy(m.waltYears)} · ${report.passCount} Pass · ${report.warningCount} Watch · ${report.failCount} Fail${warnSuffix}`;
+
+  const cardSt = (list: AircraftEetcAuditReport["checks"]): "PASS" | "WARNING" | "FAIL" | "N/A" =>
+    list.length === 0 ? "N/A" : list.some((c) => c.status === "FAIL") ? "FAIL" : list.some((c) => c.status === "WARNING") ? "WARNING" : "PASS";
+  const addCard = (title: string, status: "PASS" | "WARNING" | "FAIL" | "N/A", lines: string[]) => {
+    const card = el("div", "covenant-card");
+    const head = el("div", "covenant-card-head");
+    head.appendChild(el("strong", "", title));
+    head.appendChild(
+      el(
+        "span",
+        `sev-badge ${status === "FAIL" ? "sev-red" : status === "WARNING" ? "sev-amber" : status === "N/A" ? "" : "sev-green"}`,
+        status === "WARNING" ? "WATCH" : status,
+      ),
+    );
+    card.appendChild(head);
+    for (const ln of lines) card.appendChild(el("div", "mono-sm", ln));
+    gridEl.appendChild(card);
+  };
+
+  const cErr = report.checks.filter((c) => c.kind === "EETC_EVAL_ERROR");
+  const cLtv = report.checks.filter((c) => c.kind === "EETC_LTV_CASCADE");
+  const cDscr = report.checks.filter((c) => c.kind === "EETC_DSCR_LIQUIDITY");
+  const cMaint = report.checks.filter((c) => c.kind === "EETC_MAINT_FLEET");
+  const cFleet = report.checks.filter((c) => c.kind === "EETC_FLEET_SCHEDULE");
+
+  if (cErr.length > 0) {
+    addCard("Formula Integrity Gate", "FAIL", [
+      `${cErr.length} live formula error${cErr.length === 1 ? "" : "s"} detected on EETC / ABS sheets`,
+      "Tranche LTV cascade, DSCR & liquidity coverage proofs cannot be certified until broken formulas are fixed",
+    ]);
+  }
+  addCard("Appraisal & Tranche LTV Cascade", cardSt(cLtv), [
+    `Fleet Value: ${fm(m.appraisedFleetValue)} · Total Debt: ${fm(m.totalDebt)} · Cushion: ${fm(m.equityCushion)}`,
+    `Class A LTV: ${fp(m.classALtvPct)} · Class B Cum: ${fp(m.classBLtvPct)} · Total LTV: ${fp(m.totalLtvPct)}`,
+  ]);
+  addCard("Lease Economics, DSCR & 18m Liquidity", cardSt(cDscr), [
+    `Monthly Rent: ${fm(m.monthlyLeaseRevenue)} · LRF: ${fp(m.leaseRateFactorPct, 3)} · CFADS: ${fm(m.cfads)}`,
+    `DSCR: ${fx(m.dscrX)} · ICR: ${fx(m.icrX)} · Liq Facility: ${fm(m.liquidityFacilitySize)} (${fmo(m.liquidityCoverageMonths)})`,
+  ]);
+  addCard("Maintenance Reserves & Fleet Quality", cardSt(cMaint), [
+    `Maint Res: ${fm(m.maintenanceReserveBalance)} · Sec Dep: ${fm(m.securityDeposits)} · Cov: ${fp(m.maintReserveCoveragePct)}`,
+    `WALT: ${fy(m.waltYears)} · Fleet Age: ${fy(m.fleetAgeYears)} · Util: ${fp(m.fleetUtilizationPct)}`,
+  ]);
+  if (cFleet.length > 0) {
+    addCard("Collateral Fleet & Lessee Concentration", cardSt(cFleet), [
+      `Assets: ${m.assetCount} · Pool Value: ${fm(m.bookTotalAppraisedValue)} · Pool Rent: ${fm(m.bookTotalMonthlyRent)}`,
+      `Max Single Lessee: ${fp(m.maxLesseeConcPct)}`,
+    ]);
+  }
+  if (report.warnings.length > 0) {
+    const shown = report.warnings.slice(0, 4);
+    if (report.warnings.length > 4) shown.push(`…and ${report.warnings.length - 4} more note(s)`);
+    addCard(`Scope Notes & Warnings (${report.warnings.length})`, "WARNING", shown);
+  }
+
+  const fmtVal = (v: number | undefined, unit: AircraftEetcAuditReport["checks"][number]["unit"], c: string) => {
+    if (v === undefined || !Number.isFinite(v)) return "—";
+    if (unit === "PCT") return `${v.toFixed(2)}%`;
+    if (unit === "MULTIPLE") return `${v.toFixed(2)}x`;
+    if (unit === "YEARS") return `${v.toFixed(2)}y`;
+    if (unit === "MONTHS") return `${v.toFixed(1)}m`;
+    if (unit === "COUNT") return `${v.toFixed(0)}`;
+    return formatEetcMoney(v, c);
+  };
+
+  const validSheetNames = new Set((state.xlsxModel?.sheets ?? []).map((s) => s.name.toLowerCase()));
+  for (const c of report.checks) {
+    const tr = el("tr");
+    tr.appendChild(el("td", "mono-sm", c.id));
+    const tdDesc = el("td");
+    tdDesc.appendChild(el("div", "fw-600", c.title));
+    tdDesc.appendChild(el("div", "mono-sm muted", c.detail));
+    tr.appendChild(tdDesc);
+    tr.appendChild(el("td", "mono-sm", fmtVal(c.expectedValue, c.unit, c.currency || ccy)));
+    tr.appendChild(el("td", "mono-sm", fmtVal(c.actualValue, c.unit, c.currency || ccy)));
+    const tdRefs = el("td");
+    const seenRefKeys = new Set<string>();
+    const uniqRefs = c.refs.filter((r) => {
+      const k = `${r.sourceKind ?? "xlsx"}:${r.sheet}!${r.address}`;
+      if (seenRefKeys.has(k)) return false;
+      seenRefKeys.add(k);
+      return true;
+    });
+    if (uniqRefs.length === 0) {
+      tdRefs.appendChild(el("span", "mono-sm muted", "—"));
+    } else {
+      uniqRefs.forEach((r, idx) => {
+        if (idx > 0) tdRefs.appendChild(document.createTextNode(" "));
+        if (r.sourceKind !== "pdf" && validSheetNames.has(r.sheet.toLowerCase())) {
+          const btn = el("button", "cell-jump-btn mono-sm", `${r.sheet}!${r.address}`);
+          btn.type = "button";
+          btn.addEventListener("click", () => jumpToWorkbookCell(r.sheet, r.address));
+          tdRefs.appendChild(btn);
+        } else {
+          const refText = r.sourceKind === "pdf" ? `${r.sheet} (${r.address})` : `${r.sheet}!${r.address}`;
+          tdRefs.appendChild(el("span", "mono-sm muted", refText));
+        }
+      });
+    }
+    tr.appendChild(tdRefs);
+    const tdSt = el("td");
+    tdSt.appendChild(
+      el(
+        "span",
+        `sev-badge ${c.status === "FAIL" ? "sev-red" : c.status === "WARNING" ? "sev-amber" : "sev-green"}`,
+        c.status === "WARNING" ? "WATCH" : c.status,
+      ),
+    );
+    tr.appendChild(tdSt);
+    tbody.appendChild(tr);
+  }
+}
+
+function wireEetcPanelEvents(): void {
+  const openBtn = document.getElementById("open-eetc-btn");
+  const closeBtn = document.getElementById("close-eetc-btn");
+  const panel = document.getElementById("eetc-panel");
+  const exportXlsxBtn = document.getElementById("eetc-export-xlsx-btn");
+  const copyMdBtn = document.getElementById("eetc-copy-md-btn");
+
+  openBtn?.addEventListener("click", () => {
+    if (!panel) return;
+    const isHidden = panel.classList.contains("hidden");
+    if (isHidden) {
+      panel.classList.remove("hidden");
+      openBtn.setAttribute("aria-expanded", "true");
+      recomputeAndRenderEetcPanel();
+    } else {
+      closeEetcPanel();
+    }
+  });
+  closeBtn?.addEventListener("click", () => closeEetcPanel());
+
+  exportXlsxBtn?.addEventListener("click", () => {
+    if (!state.eetcReport) recomputeAndRenderEetcPanel();
+    if (!state.eetcReport || state.eetcReport.overallStatus === "INCOMPLETE") return;
+    try {
+      const bytes = exportAircraftEetcAuditXlsx(state.eetcReport, state.engagement);
+      const base =
+        state.eetcReport.sourceName
+          .replace(/\.(?:xlsx|csv|tsv|pdf)$/i, "")
+          .replace(/[^A-Za-z0-9._-]+/g, "_")
+          .replace(/^\.+/, "")
+          .slice(0, 48) || "eetc_audit";
+      triggerDownload(bytes, `${base}_EETC_Audit.xlsx`, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+    } catch (err) {
+      showErrorBanner(`EETC .xlsx export failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  });
+
+  copyMdBtn?.addEventListener("click", async () => {
+    if (!state.eetcReport) recomputeAndRenderEetcPanel();
+    if (!state.eetcReport || state.eetcReport.overallStatus === "INCOMPLETE") return;
+    const gen = ++eetcCopyGen;
+    if (eetcCopyTimer) {
+      clearTimeout(eetcCopyTimer);
+      eetcCopyTimer = null;
+    }
+    const md = renderAircraftEetcMarkdown(state.eetcReport, state.engagement)
+      .replace(/\r\n?/g, "\n")
+      .replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f\u00AD\u061C\u200B-\u200F\u2028-\u202E\u2060-\u2069\uFEFF]/g, "?");
+    copyMdBtn.textContent = "Copy EETC Memo";
+    try {
+      await navigator.clipboard.writeText(md);
+      if (gen !== eetcCopyGen || panel?.classList.contains("hidden")) return;
+      copyMdBtn.textContent = "Copied EETC Memo ✓";
+      if (eetcCopyTimer) clearTimeout(eetcCopyTimer);
+      eetcCopyTimer = setTimeout(() => {
+        if (gen !== eetcCopyGen) return;
+        copyMdBtn.textContent = "Copy EETC Memo";
+        eetcCopyTimer = null;
+      }, 2000);
+    } catch {
+      if (gen === eetcCopyGen) {
+        copyMdBtn.textContent = "Copy EETC Memo";
+        showErrorBanner("Clipboard write blocked by browser — download EETC .xlsx instead.");
       }
     }
   });
