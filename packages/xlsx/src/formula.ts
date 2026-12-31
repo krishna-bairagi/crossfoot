@@ -617,7 +617,7 @@ export function extractSumRanges(
 
   function walk(node: ExprNode): void {
     if (node.kind === "call") {
-      if (node.fn === "SUM" || node.fn === "SUBTOTAL" || node.fn === "LEGACY.SUM" || node.fn === "LEGACY.SUBTOTAL") {
+      if (node.fn === "SUM" || node.fn === "SUBTOTAL" || node.fn === "SUBTOTAL_ADD" || node.fn === "LEGACY.SUM" || node.fn === "LEGACY.SUBTOTAL") {
         for (const a of node.args) {
           if (a.kind === "range") {
             out.push({
@@ -827,6 +827,7 @@ function collectRangeCells(
   }
   const single = evaluateAst(node, ctx);
   if (single.status !== "OK") return { status: single.status, values: [], errorCode: single.errorCode, reason: single.reason };
+  if (single.lambda) return { status: "ERROR", values: [], errorCode: "#VALUE!" };
   if (single.matrix) {
     // RT24-03: Propagate any embedded matrixErrors (e.g. #N/A pads from VSTACK/HSTACK/WRAPROWS/EXPAND/TEXTSPLIT)!
     if (single.matrixErrors) {
@@ -870,7 +871,11 @@ function has3dRef(node: ExprNode, ctx: EvalContext, depth = 0): boolean {
       node.fn === "LEGACY.CHOOSE" ||
       node.fn === "IF" ||
       node.fn === "IF_ADD" ||
-      node.fn === "LEGACY.IF"
+      node.fn === "LEGACY.IF" ||
+      node.fn === "HSTACK" ||
+      node.fn === "VSTACK" ||
+      node.fn === "TOCOL" ||
+      node.fn === "TOROW"
     ) {
       if (node.args.some((a) => has3dRef(a, ctx, depth + 1))) return true;
     }
@@ -2361,14 +2366,23 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       return { status: "OK", value: fn === "AND" || fn === "AND_ADD" || fn === "LEGACY.AND" ? bools.every(Boolean) : bools.some(Boolean) };
     }
     case "SUBTOTAL":
+    case "SUBTOTAL_ADD":
     case "LEGACY.SUBTOTAL": {
-      if (args.length < 2 || (fn === "LEGACY.SUBTOTAL" && args.some((a) => a.kind === "empty_arg"))) {
+      const isAddSub = fn === "SUBTOTAL_ADD";
+      if (args.length < 2 || ((fn === "LEGACY.SUBTOTAL" || isAddSub) && args.some((a) => a.kind === "empty_arg"))) {
         return { status: "ERROR", errorCode: "#VALUE!" };
       }
+      if (isAddSub && args.some((a) => has3dRef(a, ctx))) return { status: "ERROR", errorCode: "#VALUE!" };
       const codeRes = evaluateAst(args[0]!, ctx);
       if (codeRes.status !== "OK") return codeRes;
-      if (fn === "LEGACY.SUBTOTAL" && typeof codeRes.value === "boolean") return { status: "ERROR", errorCode: "#VALUE!" };
-      const rawCode = toArithNum(codeRes.value);
+      if (isAddSub) {
+        if (codeRes.lambda) return { status: "ERROR", errorCode: "#VALUE!" };
+        if (codeRes.matrixErrors) { const fe = Object.values(codeRes.matrixErrors)[0]; if (fe) return { status: "ERROR", errorCode: fe }; }
+        if (codeRes.matrix && (codeRes.matrix.length !== 1 || codeRes.matrix[0]!.length !== 1)) return { status: "ERROR", errorCode: "#VALUE!" };
+      }
+      const codeVal = isAddSub && codeRes.matrix ? codeRes.matrix[0]![0]! : codeRes.value;
+      if ((fn === "LEGACY.SUBTOTAL" || isAddSub) && typeof codeVal === "boolean") return { status: "ERROR", errorCode: "#VALUE!" };
+      const rawCode = toArithNum(codeVal);
       if (!Number.isFinite(rawCode)) return { status: "ERROR", errorCode: "#VALUE!" };
       const code = Math.trunc(rawCode);
       // RT80-12: Valid Excel/Calc SUBTOTAL codes are strictly 1..11 and 101..111 (anything else -> #VALUE!)
@@ -2385,6 +2399,10 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
           if (!refN) {
             const ev = evaluateAst(a, ctx);
             if (ev.status !== "OK") return { status: ev.status, errorCode: ev.errorCode, reason: ev.reason };
+            if (isAddSub) {
+              if (ev.lambda) return { status: "ERROR", errorCode: "#VALUE!" };
+              if (ev.matrixErrors) { const fe = Object.values(ev.matrixErrors)[0]; if (fe) return { status: "ERROR", errorCode: fe }; }
+            }
             if (ev.matrix) {
               for (const row of ev.matrix) for (const v of row) if (v !== null && v !== "") cnt++;
             } else if (ev.value !== null && ev.value !== undefined) {
@@ -8209,9 +8227,12 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       return { status: "OK", value: fn === "UPPER" || fn === "UPPER_ADD" || fn === "LEGACY.UPPER" ? str.toUpperCase() : str.toLowerCase() };
     }
     case "CONCAT":
+    case "CONCAT_ADD":
     case "LEGACY.CONCAT": {
       if (args.length < 1) return { status: "ERROR", errorCode: "#VALUE!" };
-      if (fn === "LEGACY.CONCAT" && args.some((a) => a.kind === "empty_arg")) return { status: "ERROR", errorCode: "#VALUE!" };
+      const isAddConcat = fn === "CONCAT_ADD";
+      if ((fn === "LEGACY.CONCAT" || isAddConcat) && args.some((a) => a.kind === "empty_arg")) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (isAddConcat && args.some((a) => has3dRef(a, ctx))) return { status: "ERROR", errorCode: "#VALUE!" };
       let out = "";
       for (const arg of args) {
         if (arg.kind === "empty_arg") continue;
@@ -8486,23 +8507,38 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       return out.length > 32767 ? { status: "ERROR", errorCode: "#VALUE!" } : { status: "OK", value: out };
     }
     case "TEXTJOIN":
+    case "TEXTJOIN_ADD":
     case "LEGACY.TEXTJOIN": {
       if (args.length < 3) return { status: "ERROR", errorCode: "#VALUE!" };
-      if (fn === "LEGACY.TEXTJOIN" && args.some((a) => a.kind === "empty_arg")) return { status: "ERROR", errorCode: "#VALUE!" };
+      const isAddTj = fn === "TEXTJOIN_ADD";
+      if ((fn === "LEGACY.TEXTJOIN" || isAddTj) && args.some((a) => a.kind === "empty_arg")) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (isAddTj && args.some((a) => has3dRef(a, ctx))) return { status: "ERROR", errorCode: "#VALUE!" };
       const dRes = evaluateAst(args[0]!, ctx);
       if (dRes.status !== "OK") return dRes;
+      if (isAddTj) {
+        if (dRes.lambda) return { status: "ERROR", errorCode: "#VALUE!" };
+        if (dRes.matrixErrors) { const fe = Object.values(dRes.matrixErrors)[0]; if (fe) return { status: "ERROR", errorCode: fe }; }
+        if (dRes.matrix && (dRes.matrix.length !== 1 || dRes.matrix[0]!.length !== 1)) return { status: "ERROR", errorCode: "#VALUE!" };
+      }
       const igRes = evaluateAst(args[1]!, ctx);
       if (igRes.status !== "OK") return igRes;
-      const delim = toExcelText(dRes.value);
+      if (isAddTj) {
+        if (igRes.lambda) return { status: "ERROR", errorCode: "#VALUE!" };
+        if (igRes.matrixErrors) { const fe = Object.values(igRes.matrixErrors)[0]; if (fe) return { status: "ERROR", errorCode: fe }; }
+        if (igRes.matrix && (igRes.matrix.length !== 1 || igRes.matrix[0]!.length !== 1)) return { status: "ERROR", errorCode: "#VALUE!" };
+      }
+      const dVal = isAddTj && dRes.matrix ? dRes.matrix[0]![0]! : dRes.value;
+      const igVal = isAddTj && igRes.matrix ? igRes.matrix[0]![0]! : igRes.value;
+      const delim = toExcelText(dVal);
       let ignoreEmpty: boolean;
-      if (typeof igRes.value === "boolean") {
-        ignoreEmpty = igRes.value;
-      } else if (typeof igRes.value === "number") {
-        ignoreEmpty = igRes.value !== 0;
-      } else if (igRes.value === null || igRes.value === undefined) {
+      if (typeof igVal === "boolean") {
+        ignoreEmpty = igVal;
+      } else if (typeof igVal === "number") {
+        ignoreEmpty = igVal !== 0;
+      } else if (igVal === null || igVal === undefined) {
         ignoreEmpty = false;
       } else {
-        const up = String(igRes.value).trim().toUpperCase();
+        const up = String(igVal).trim().toUpperCase();
         if (up === "TRUE" || up === "1") ignoreEmpty = true;
         else if (up === "FALSE" || up === "0") ignoreEmpty = false;
         else return { status: "ERROR", errorCode: "#VALUE!" };
@@ -12585,22 +12621,29 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       return { status: "OK", value: isNeg && absRounded !== 0 ? `($${body})` : `$${body}` };
     }
     case "ISFORMULA":
+    case "ISFORMULA_ADD":
     case "LEGACY.ISFORMULA": {
       if (args.length !== 1) return { status: "ERROR", errorCode: "#VALUE!" };
-      if (fn === "LEGACY.ISFORMULA" && args[0]!.kind === "empty_arg") return { status: "ERROR", errorCode: "#VALUE!" };
+      const isAddIsf = fn === "ISFORMULA_ADD";
+      if ((fn === "LEGACY.ISFORMULA" || isAddIsf) && args[0]!.kind === "empty_arg") return { status: "ERROR", errorCode: "#VALUE!" };
+      if (isAddIsf && has3dRef(args[0]!, ctx)) return { status: "ERROR", errorCode: "#VALUE!" };
       // RT18-07 + RT82-23: Resolve defined names & return full 2D boolean matrix for ranges + propagate OFFSET/INDIRECT #REF!
       const targetRef = resolveAstToRefNode(args[0]!, ctx);
       if (targetRef) {
+        if (isAddIsf && isRef3d(targetRef)) return { status: "ERROR", errorCode: "#VALUE!" };
         if (targetRef.kind === "ref") {
           const sh = targetRef.ref.sheet ?? ctx.currentSheet;
+          if (isAddIsf && ctx.getSheetIndex && ctx.getSheetIndex(sh) === undefined) return { status: "ERROR", errorCode: "#REF!" };
           return { status: "OK", value: ctx.isCellFormula?.(sh, targetRef.ref.col, targetRef.ref.row) ?? false };
         }
         const sh = targetRef.start.sheet ?? ctx.currentSheet;
+        if (isAddIsf && ctx.getSheetIndex && ctx.getSheetIndex(sh) === undefined) return { status: "ERROR", errorCode: "#REF!" };
         const c1 = Math.min(targetRef.start.col, targetRef.end.col);
         const c2 = Math.max(targetRef.start.col, targetRef.end.col);
         const r1 = Math.min(targetRef.start.row, targetRef.end.row);
         const r2 = Math.max(targetRef.start.row, targetRef.end.row);
         if ((r2 - r1 + 1) * (c2 - c1 + 1) > 10_000) {
+          if (isAddIsf) return { status: "UNSUPPORTED", reason: "ISFORMULA_ADD range exceeded 10,000-cell cap." };
           return { status: "OK", value: ctx.isCellFormula?.(sh, c1, r1) ?? false };
         }
         const mat: EvalScalar[][] = [];
@@ -12613,7 +12656,7 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
         }
         return { status: "OK", value: mat[0]?.[0] ?? false, matrix: mat.length > 1 || (mat[0]?.length ?? 0) > 1 ? mat : undefined };
       }
-      if (args[0]!.kind === "call" && /^(?:LEGACY\.)?(?:OFFSET|INDIRECT|INDEX)$/i.test(args[0]!.fn)) {
+      if (isAddIsf || (args[0]!.kind === "call" && /^(?:LEGACY\.)?(?:OFFSET|INDIRECT|INDEX)(?:_ADD)?$/i.test(args[0]!.fn))) {
         const ev = evaluateAst(args[0]!, ctx);
         if (ev.status !== "OK") return ev;
       }
@@ -12673,9 +12716,12 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       return { status: "OK", value: isLogicalFn ? typeof r0.value === "boolean" : typeof r0.value !== "string" };
     }
     case "ISREF":
+    case "ISREF_ADD":
     case "LEGACY.ISREF": {
       if (args.length !== 1) return { status: "ERROR", errorCode: "#VALUE!" };
-      if (fn === "LEGACY.ISREF" && args[0]!.kind === "empty_arg") return { status: "ERROR", errorCode: "#VALUE!" };
+      const isAddIsr = fn === "ISREF_ADD";
+      if ((fn === "LEGACY.ISREF" || isAddIsr) && args[0]!.kind === "empty_arg") return { status: "ERROR", errorCode: "#VALUE!" };
+      if (isAddIsr && has3dRef(args[0]!, ctx)) return { status: "ERROR", errorCode: "#VALUE!" };
       // RT18-07: Support direct ref/range, defined names, AND reference-returning `INDEX(...)` / `IF(cond, refA, refB)`!
       return { status: "OK", value: isAstReferenceExpr(args[0]!, ctx) };
     }
@@ -12778,14 +12824,16 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       return code !== undefined ? { status: "OK", value: code } : { status: "ERROR", errorCode: "#N/A" };
     }
     case "SHEET":
+    case "SHEET_ADD":
     case "LEGACY.SHEET": {
       if (args.length > 1) return { status: "ERROR", errorCode: "#VALUE!" };
-      if (fn === "LEGACY.SHEET" && args.length === 1 && args[0]!.kind === "empty_arg") return { status: "ERROR", errorCode: "#VALUE!" };
+      const isAddSh = fn === "SHEET_ADD";
+      if ((fn === "LEGACY.SHEET" || isAddSh) && args.length === 1 && args[0]!.kind === "empty_arg") return { status: "ERROR", errorCode: "#VALUE!" };
       if (args.length === 0 || args[0]!.kind === "empty_arg") {
         const idx = ctx.getSheetIndex?.(ctx.currentSheet);
         return { status: "OK", value: idx ?? 1 };
       }
-      // RT18-07 + RT83-13: Resolve defined names & 3D sheet spans cleanly in `SHEET`!
+      // RT18-07 + RT83-13: Resolve defined names & 3D sheet spans cleanly in `SHEET` / `SHEET_ADD`!
       const refNode = resolveAstToRefNode(args[0]!, ctx);
       if (refNode) {
         const sh = (refNode.kind === "ref" ? refNode.ref.sheet : refNode.start.sheet) ?? ctx.currentSheet;
@@ -12801,23 +12849,33 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       }
       const r0 = evaluateAst(args[0]!, ctx);
       if (r0.status !== "OK") return r0;
-      const shName = toExcelText(r0.value).trim();
+      if (isAddSh) {
+        if (r0.lambda) return { status: "ERROR", errorCode: "#VALUE!" };
+        if (r0.matrixErrors) { const fe = Object.values(r0.matrixErrors)[0]; if (fe) return { status: "ERROR", errorCode: fe }; }
+        if (r0.matrix && (r0.matrix.length !== 1 || r0.matrix[0]!.length !== 1)) return { status: "ERROR", errorCode: "#VALUE!" };
+      }
+      const sVal = isAddSh && r0.matrix ? r0.matrix[0]![0]! : r0.value;
+      const shName = toExcelText(sVal).trim();
       if (!shName) return { status: "ERROR", errorCode: "#N/A" };
       const idx = ctx.getSheetIndex?.(shName);
       return idx !== undefined ? { status: "OK", value: idx } : { status: "ERROR", errorCode: "#N/A" };
     }
     case "SHEETS":
+    case "SHEETS_ADD":
     case "LEGACY.SHEETS": {
       if (args.length > 1) return { status: "ERROR", errorCode: "#VALUE!" };
-      if (fn === "LEGACY.SHEETS" && args.length === 1 && args[0]!.kind === "empty_arg") return { status: "ERROR", errorCode: "#VALUE!" };
+      if ((fn === "LEGACY.SHEETS" || fn === "SHEETS_ADD") && args.length === 1 && args[0]!.kind === "empty_arg") return { status: "ERROR", errorCode: "#VALUE!" };
       if (args.length === 0 || args[0]!.kind === "empty_arg") {
         return { status: "OK", value: ctx.getSheetCount?.() ?? 1 };
       }
-      // RT18-07 + RT83-13: Resolve defined names & 3D sheet spans cleanly in `SHEETS`!
+      // RT18-07 + RT83-13 + RT138-19: Resolve defined names & 3D sheet spans cleanly in `SHEETS` / `SHEETS_ADD`, propagating underlying errors!
       const refNode = resolveAstToRefNode(args[0]!, ctx);
       if (refNode) {
         const sh = (refNode.kind === "ref" ? refNode.ref.sheet : refNode.start.sheet) ?? ctx.currentSheet;
-        const shEnd = refNode.kind === "ref" ? refNode.ref.sheetEnd : (refNode.start.sheetEnd ?? refNode.end.sheetEnd);
+        const shEnd =
+          refNode.kind === "ref"
+            ? refNode.ref.sheetEnd
+            : (refNode.start.sheetEnd ?? refNode.end.sheetEnd ?? (refNode.end.sheet && refNode.end.sheet.toLowerCase() !== sh.toLowerCase() ? refNode.end.sheet : undefined));
         const idx = ctx.getSheetIndex?.(sh);
         if (ctx.getSheetIndex && idx === undefined) {
           return { status: "ERROR", errorCode: "#REF!" };
@@ -12828,6 +12886,10 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
           return { status: "OK", value: Math.abs(idxEnd - idx) + 1 };
         }
         return { status: "OK", value: 1 };
+      }
+      if (fn === "SHEETS_ADD") {
+        const ev = evaluateAst(args[0]!, ctx);
+        if (ev.status !== "OK") return ev;
       }
       return { status: "ERROR", errorCode: "#VALUE!" };
     }
@@ -13661,11 +13723,14 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       return { status: "OK", value: formatExcelComplex(re, im, suf) };
     }
     case "FORMULATEXT":
+    case "FORMULATEXT_ADD":
     case "LEGACY.FORMULATEXT":
     case "FORMULA":
     case "LEGACY.FORMULA": {
       if (args.length !== 1) return { status: "ERROR", errorCode: "#VALUE!" };
-      if ((fn === "LEGACY.FORMULATEXT" || fn === "LEGACY.FORMULA") && args[0]!.kind === "empty_arg") return { status: "ERROR", errorCode: "#VALUE!" };
+      const isAddFt = fn === "FORMULATEXT_ADD";
+      if ((fn === "LEGACY.FORMULATEXT" || fn === "LEGACY.FORMULA" || isAddFt) && args[0]!.kind === "empty_arg") return { status: "ERROR", errorCode: "#VALUE!" };
+      if (isAddFt && has3dRef(args[0]!, ctx)) return { status: "ERROR", errorCode: "#VALUE!" };
       const refNode = resolveAstToRefNode(args[0]!, ctx);
       if (!refNode) {
         // RT84-10: Propagate underlying errors (e.g. FORMULATEXT(1/0), FORMULATEXT(INDIRECT("BAD"))) before returning #N/A!
@@ -13853,9 +13918,12 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       return { status: "OK", value: `${sheetPrefix}${rPart}${cPart}` };
     }
     case "AREAS":
+    case "AREAS_ADD":
     case "LEGACY.AREAS": {
       if (args.length !== 1) return { status: "ERROR", errorCode: "#VALUE!" };
-      if (fn === "LEGACY.AREAS" && args[0]!.kind === "empty_arg") return { status: "ERROR", errorCode: "#VALUE!" };
+      const isAddAreas = fn === "AREAS_ADD";
+      if ((fn === "LEGACY.AREAS" || isAddAreas) && args[0]!.kind === "empty_arg") return { status: "ERROR", errorCode: "#VALUE!" };
+      if (isAddAreas && has3dRef(args[0]!, ctx)) return { status: "ERROR", errorCode: "#VALUE!" };
       // RT20-16 + RT82-20: Support multi-area union `(A1:B2, C1:D2)` AND propagate #REF!/#DIV/0!/UNSUPPORTED!
       const countAreas = (nd: ExprNode): EvalResult => {
         if (nd.kind === "call" && nd.fn === "__UNION__") {
@@ -13868,7 +13936,7 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
           return { status: "OK", value: total };
         }
         if (isAstReferenceExpr(nd, ctx)) return { status: "OK", value: 1 };
-        if (nd.kind === "name" || nd.kind === "call") {
+        if (isAddAreas || nd.kind === "name" || nd.kind === "call") {
           const ev = evaluateAst(nd, ctx);
           if (ev.status !== "OK") return ev;
         }
@@ -14785,15 +14853,31 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       return Number.isFinite(out) ? { status: "OK", value: Object.is(out, -0) ? 0 : out } : { status: "ERROR", errorCode: "#NUM!" };
     }
     case "AGGREGATE":
+    case "AGGREGATE_ADD":
     case "LEGACY.AGGREGATE": {
       if (args.length < 3) return { status: "ERROR", errorCode: "#VALUE!" };
-      if (fn === "LEGACY.AGGREGATE" && args.some((a) => a.kind === "empty_arg")) return { status: "ERROR", errorCode: "#VALUE!" };
+      const isAddAgg = fn === "AGGREGATE_ADD";
+      if ((fn === "LEGACY.AGGREGATE" || isAddAgg) && args.some((a) => a.kind === "empty_arg")) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (isAddAgg && args.some((a) => has3dRef(a, ctx))) return { status: "ERROR", errorCode: "#VALUE!" };
       const fRes = evaluateAst(args[0]!, ctx);
       if (fRes.status !== "OK") return fRes;
+      if (isAddAgg) {
+        if (fRes.lambda) return { status: "ERROR", errorCode: "#VALUE!" };
+        if (fRes.matrixErrors) { const fe = Object.values(fRes.matrixErrors)[0]; if (fe) return { status: "ERROR", errorCode: fe }; }
+        if (fRes.matrix && (fRes.matrix.length !== 1 || fRes.matrix[0]!.length !== 1)) return { status: "ERROR", errorCode: "#VALUE!" };
+      }
       const oRes = evaluateAst(args[1]!, ctx);
       if (oRes.status !== "OK") return oRes;
-      const fnNum = Math.trunc(toArithNum(fRes.value));
-      const optNum = Math.trunc(toArithNum(oRes.value));
+      if (isAddAgg) {
+        if (oRes.lambda) return { status: "ERROR", errorCode: "#VALUE!" };
+        if (oRes.matrixErrors) { const fe = Object.values(oRes.matrixErrors)[0]; if (fe) return { status: "ERROR", errorCode: fe }; }
+        if (oRes.matrix && (oRes.matrix.length !== 1 || oRes.matrix[0]!.length !== 1)) return { status: "ERROR", errorCode: "#VALUE!" };
+      }
+      const fVal = isAddAgg && fRes.matrix ? fRes.matrix[0]![0]! : fRes.value;
+      const oVal = isAddAgg && oRes.matrix ? oRes.matrix[0]![0]! : oRes.value;
+      if (isAddAgg && (typeof fVal === "boolean" || typeof oVal === "boolean")) return { status: "ERROR", errorCode: "#VALUE!" };
+      const fnNum = Math.trunc(toArithNum(fVal));
+      const optNum = Math.trunc(toArithNum(oVal));
       if (!Number.isFinite(fnNum) || !Number.isFinite(optNum) || fnNum < 1 || fnNum > 19 || optNum < 0 || optNum > 7) {
         return { status: "ERROR", errorCode: "#VALUE!" };
       }
@@ -14964,10 +15048,17 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
         }
         return { status: "ERROR", errorCode: "#N/A" };
       }
-      // 14..19 require k argument
+      // 14..19 require k argument (RT138-07: enforce full strict guards on AGGREGATE_ADD 4th arg k!)
       const kRes = evaluateAst(args[3]!, ctx);
       if (kRes.status !== "OK") return kRes;
-      const kVal = toArithNum(kRes.value);
+      if (isAddAgg) {
+        if (kRes.lambda) return { status: "ERROR", errorCode: "#VALUE!" };
+        if (kRes.matrixErrors) { const fe = Object.values(kRes.matrixErrors)[0]; if (fe) return { status: "ERROR", errorCode: fe }; }
+        if (kRes.matrix && (kRes.matrix.length !== 1 || kRes.matrix[0]!.length !== 1)) return { status: "ERROR", errorCode: "#VALUE!" };
+      }
+      const kRaw = isAddAgg && kRes.matrix ? kRes.matrix[0]![0]! : kRes.value;
+      if (isAddAgg && typeof kRaw === "boolean") return { status: "ERROR", errorCode: "#VALUE!" };
+      const kVal = toArithNum(kRaw);
       if (Number.isNaN(kVal) || !Number.isFinite(kVal)) return { status: "ERROR", errorCode: "#VALUE!" };
       if (sorted.length === 0) return { status: "ERROR", errorCode: "#NUM!" };
       if (fnNum === 14 || fnNum === 15) {
@@ -24106,12 +24197,12 @@ function isAstReferenceExpr(node: ExprNode, ctx: EvalContext, depth = 0): boolea
   if (depth > 8) return false;
   if (resolveAstToRefNode(node, ctx, depth)) return true;
   if (node.kind === "call") {
-    if ((node.fn === "INDEX" || node.fn === "LEGACY.INDEX") && node.args.length >= 2) {
+    if ((node.fn === "INDEX" || node.fn === "INDEX_ADD" || node.fn === "LEGACY.INDEX") && node.args.length >= 2) {
       if (!resolveAstToRefNode(node.args[0]!, ctx, depth + 1)) return false;
       const ev = evaluateAst(node, ctx);
       return ev.status === "OK";
     }
-    if ((node.fn === "IF" || node.fn === "LEGACY.IF") && node.args.length >= 2) {
+    if ((node.fn === "IF" || node.fn === "IF_ADD" || node.fn === "LEGACY.IF") && node.args.length >= 2) {
       const condRes = evaluateAst(node.args[0]!, ctx);
       if (condRes.status !== "OK") return false;
       const v = condRes.value;
@@ -24120,10 +24211,10 @@ function isAstReferenceExpr(node: ExprNode, ctx: EvalContext, depth = 0): boolea
       const branch = truthy ? node.args[1]! : node.args[2];
       return branch ? isAstReferenceExpr(branch, ctx, depth + 1) : false;
     }
-    if ((node.fn === "CHOOSE" || node.fn === "LEGACY.CHOOSE") && node.args.length >= 2) {
+    if ((node.fn === "CHOOSE" || node.fn === "CHOOSE_ADD" || node.fn === "LEGACY.CHOOSE") && node.args.length >= 2) {
       const idxRes = evaluateAst(node.args[0]!, ctx);
       if (idxRes.status !== "OK") return false;
-      if (node.fn === "LEGACY.CHOOSE" && typeof idxRes.value === "boolean") return false;
+      if ((node.fn === "LEGACY.CHOOSE" || node.fn === "CHOOSE_ADD") && typeof idxRes.value === "boolean") return false;
       const n = Math.trunc(toArithNum(idxRes.value));
       if (!Number.isFinite(n) || n < 1 || n >= node.args.length) return false;
       return isAstReferenceExpr(node.args[n]!, ctx, depth + 1);

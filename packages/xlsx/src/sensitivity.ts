@@ -114,7 +114,9 @@ function evaluateOutputWithOverrides(
         isCellFormulaSubtotal: (s, c, r) => {
           const targetSh = sheetByLower.get(s.toLowerCase());
           const targetCell = targetSh?.cells.get(formatCellAddress(c, r));
-          return Boolean(targetCell?.formula && /\b(?:SUBTOTAL|AGGREGATE)\s*\(/i.test(targetCell.formula));
+          if (!targetCell?.formula) return false;
+          const stripped = targetCell.formula.replace(/"(?:""|[^"])*"/g, '""');
+          return /\b(?:LEGACY\.)?(?:SUBTOTAL|AGGREGATE)(?:_ADD)?\s*\(/i.test(stripped);
         },
         isCellFormula: (s, c, r) => {
           const targetSh = sheetByLower.get(s.toLowerCase());

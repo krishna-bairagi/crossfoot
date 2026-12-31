@@ -312,6 +312,9 @@ import {
   formatQuantMoney,
   renderQuantAttributionMarkdown,
   runQuantPortfolioAttributionAudit,
+  formatTreasuryMoney,
+  renderTreasuryIrsMarkdown,
+  runTreasuryIrsDurationAudit,
   formatChemUnitMoney,
   buildSaasAuditMemoMarkdown,
   buildSignOffLedgerCsv,
@@ -561,6 +564,7 @@ import {
   type CommodityAuditReport,
   type SovereignMuniAuditReport,
   type QuantAttribAuditReport,
+  type TreasuryIrsAuditReport,
   type ReviewerSignOff,
   type RoundingMode,
   type SaasCohortAuditReport,
@@ -700,6 +704,7 @@ import {
   exportCommodityTradingVarAuditXlsx,
   exportSovereignMuniDsaAuditXlsx,
   exportQuantAttributionAuditXlsx,
+  exportTreasuryIrsAuditXlsx,
   exportSaasCohortAuditXlsx,
   exportSensitivityXlsx,
   exportSurgicalAuditedXlsx,
@@ -928,6 +933,7 @@ interface StudioState {
   commodityReport: CommodityAuditReport | null;
   muniReport: SovereignMuniAuditReport | null;
   quantAttribReport: QuantAttribAuditReport | null;
+  treasuryReport: TreasuryIrsAuditReport | null;
   dealRoomReport: DealRoomDiligenceReport | null;
   activeExcelRiskKind: string | null;
   excelRiskCursor: number;
@@ -1099,6 +1105,7 @@ const state: StudioState = {
   commodityReport: null,
   muniReport: null,
   quantAttribReport: null,
+  treasuryReport: null,
   dealRoomReport: null,
   activeExcelRiskKind: null,
   excelRiskCursor: 0,
@@ -1822,6 +1829,8 @@ async function switchActiveBinderDoc(idx: number): Promise<void> {
   state.muniReport = null;
   state.quantAttribReport = null;
   resetAttribCopyState();
+  state.treasuryReport = null;
+  resetTreasuryCopyState();
   divRecapCopyGen++;
   if (divRecapCopyTimer) {
     clearTimeout(divRecapCopyTimer);
@@ -2010,6 +2019,8 @@ async function loadSamplePack(packId: string, opts?: { preserveBanner?: boolean 
   state.muniReport = null;
   state.quantAttribReport = null;
   resetAttribCopyState();
+  state.treasuryReport = null;
+  resetTreasuryCopyState();
   document.getElementById("binder-panel")?.classList.add("hidden");
   document.getElementById("model-diff-panel")?.classList.add("hidden");
   document.getElementById("export-model-diff-xlsx-btn")?.classList.add("hidden");
@@ -2234,6 +2245,12 @@ function recomputeReportAndRender(): void {
     const attribPanelSolo = document.getElementById("attrib-panel");
     if (attribPanelSolo && !attribPanelSolo.classList.contains("hidden")) recomputeAndRenderAttribPanel();
     else state.quantAttribReport = null;
+    const treasuryPanelSolo = document.getElementById("treasury-panel");
+    if (treasuryPanelSolo && !treasuryPanelSolo.classList.contains("hidden")) recomputeAndRenderTreasuryPanel();
+    else {
+      state.treasuryReport = null;
+      resetTreasuryCopyState();
+    }
     return;
   }
 
@@ -3057,6 +3074,13 @@ function recomputeReportAndRender(): void {
     recomputeAndRenderAttribPanel();
   } else {
     state.quantAttribReport = null;
+  }
+  const treasuryPanel = document.getElementById("treasury-panel");
+  if (treasuryPanel && !treasuryPanel.classList.contains("hidden")) {
+    recomputeAndRenderTreasuryPanel();
+  } else {
+    state.treasuryReport = null;
+    resetTreasuryCopyState();
   }
   // RT11-15: Keep #ixbrl-facts-view synced on materiality/rounding/recipe changes!
   if (state.ixbrlResult) {
@@ -4250,6 +4274,8 @@ function resetByodSessionState(): void {
   state.muniReport = null;
   state.quantAttribReport = null;
   resetAttribCopyState();
+  state.treasuryReport = null;
+  resetTreasuryCopyState();
   document.getElementById("binder-panel")?.classList.add("hidden");
   document.getElementById("model-diff-panel")?.classList.add("hidden");
   document.getElementById("export-model-diff-xlsx-btn")?.classList.add("hidden");
@@ -5922,6 +5948,7 @@ function wireEvents(): void {
   wireCommodityPanelEvents();
   wireMuniPanelEvents();
   wireAttribPanelEvents();
+  wireTreasuryPanelEvents();
   wireDealRoomPanelEvents();
   wireManualSnipDrag();
 }
@@ -6056,6 +6083,8 @@ function resetSensitivityAndRiskUi(): void {
   state.muniReport = null;
   state.quantAttribReport = null;
   resetAttribCopyState();
+  state.treasuryReport = null;
+  resetTreasuryCopyState();
   state.dealRoomReport = null;
   lastSensWorkbookFileName = "";
   const sensPanel = document.getElementById("sensitivity-panel");
@@ -7966,6 +7995,19 @@ function resetSensitivityAndRiskUi(): void {
   if (attribGrid) clearChildren(attribGrid);
   const attribTbody = document.getElementById("attrib-checks-tbody");
   if (attribTbody) clearChildren(attribTbody);
+  document.getElementById("treasury-panel")?.classList.add("hidden");
+  document.getElementById("open-treasury-btn")?.setAttribute("aria-expanded", "false");
+  const treasurySummary = document.getElementById("treasury-summary");
+  if (treasurySummary) treasurySummary.textContent = "";
+  const treasuryExpBtn = document.getElementById("treasury-export-xlsx-btn") as HTMLButtonElement | null;
+  if (treasuryExpBtn) treasuryExpBtn.disabled = true;
+  const treasuryCopyBtn = document.getElementById("treasury-copy-md-btn") as HTMLButtonElement | null;
+  resetTreasuryCopyState();
+  if (treasuryCopyBtn) treasuryCopyBtn.disabled = true;
+  const treasuryGrid = document.getElementById("treasury-summary-grid");
+  if (treasuryGrid) clearChildren(treasuryGrid);
+  const treasuryTbody = document.getElementById("treasury-checks-tbody");
+  if (treasuryTbody) clearChildren(treasuryTbody);
   const autoGrid = document.getElementById("auto-summary-grid");
   if (autoGrid) clearChildren(autoGrid);
   const autoTbody = document.getElementById("auto-checks-tbody");
@@ -38125,6 +38167,243 @@ function wireAttribPanelEvents(): void {
     } catch {
       if (gen === attribCopyGen) {
         showErrorBanner("Clipboard write blocked by browser — download Quant Attrib .xlsx instead.");
+      }
+    }
+  });
+}
+
+// ── v14.8.0 (1,610 CANONICAL FUNCTIONS · 26th ENTERPRISE SUPER-ENGINE!): Corporate Treasury Cash Pooling, IRS / SOFR Hedging & Duration / DV01 Drawer ──
+let treasuryCopyGen = 0;
+let treasuryCopyTimer: ReturnType<typeof setTimeout> | null = null;
+
+function resetTreasuryCopyState(): void {
+  treasuryCopyGen++;
+  if (treasuryCopyTimer) {
+    clearTimeout(treasuryCopyTimer);
+    treasuryCopyTimer = null;
+  }
+  const copyBtn = document.getElementById("treasury-copy-md-btn");
+  if (copyBtn) copyBtn.textContent = "Copy Treasury Memo";
+}
+
+function closeTreasuryPanel(): void {
+  const panel = document.getElementById("treasury-panel");
+  const openBtn = document.getElementById("open-treasury-btn");
+  if (panel) panel.classList.add("hidden");
+  if (openBtn) openBtn.setAttribute("aria-expanded", "false");
+  resetTreasuryCopyState();
+}
+
+function recomputeAndRenderTreasuryPanel(): void {
+  const summaryEl = document.getElementById("treasury-summary");
+  const gridEl = document.getElementById("treasury-summary-grid");
+  const tbody = document.getElementById("treasury-checks-tbody");
+  const exportBtn = document.getElementById("treasury-export-xlsx-btn") as HTMLButtonElement | null;
+  const copyBtn = document.getElementById("treasury-copy-md-btn") as HTMLButtonElement | null;
+  if (!summaryEl || !gridEl || !tbody) return;
+  resetTreasuryCopyState();
+  clearChildren(gridEl);
+  clearChildren(tbody);
+
+  const activePdf = state.pdfModel && (state.pdfModel.tables.length > 0 || state.pdfModel.narrativeClaims.length > 0) ? state.pdfModel : undefined;
+  if (!state.xlsxModel && !activePdf) {
+    summaryEl.textContent = "Upload an Excel (.xlsx / .csv) or PDF Corporate Treasury Cash Pooling, Interest Rate Swap (IRS), or Duration / DV01 model first.";
+    if (exportBtn) exportBtn.disabled = true;
+    if (copyBtn) copyBtn.disabled = true;
+    state.treasuryReport = null;
+    return;
+  }
+
+  const matDollars = Number(state.materialityMicro) / 1_000_000;
+  const matSelectEl = document.getElementById("materiality-select") as HTMLSelectElement | null;
+  const explicitZeroMat = Boolean(matSelectEl && matSelectEl.value === "custom" && matDollars === 0);
+  const report = runTreasuryIrsDurationAudit(
+    { xlsxModel: state.xlsxModel ?? undefined, pdfModel: activePdf },
+    { materiality: matDollars > 0 ? matDollars : explicitZeroMat ? 0 : undefined },
+  );
+  state.treasuryReport = report;
+
+  if (report.overallStatus === "INCOMPLETE") {
+    summaryEl.textContent = report.warnings[0] || "No Institutional Corporate Treasury Cash Pooling, IRS / SOFR Curve, or Duration / DV01 model detected.";
+    if (exportBtn) exportBtn.disabled = true;
+    if (copyBtn) copyBtn.disabled = true;
+    return;
+  }
+  if (exportBtn) exportBtn.disabled = false;
+  if (copyBtn) copyBtn.disabled = false;
+
+  const m = report.metrics;
+  const ccy = m.currency || "USD";
+  const fm = (v?: number) => (v !== undefined && Number.isFinite(v) ? formatTreasuryMoney(v, ccy) : "—");
+  const fp = (v?: number) => (v !== undefined && Number.isFinite(v) ? `${v.toFixed(2)}%` : "—");
+  const warnSuffix = report.warnings.length > 0 ? ` · ⚠ ${report.warnings.length} note${report.warnings.length === 1 ? "" : "s"}` : "";
+  summaryEl.textContent = `Treasury/IRS ${m.treasuryScore}/100 (${m.treasuryGrade}) · ${report.overallStatus} · Fixed ${fp(m.postSwapFixedPct)} · ModDur ${m.modifiedDurationYrs !== undefined ? `${m.modifiedDurationYrs.toFixed(2)}y` : "—"} · DV01 ${fm(m.dv01)} · ${report.passCount} Pass · ${report.warningCount} Watch · ${report.failCount} Fail${warnSuffix}`;
+
+  const cardSt = (list: TreasuryIrsAuditReport["checks"]): "PASS" | "WARNING" | "FAIL" | "N/A" =>
+    list.length === 0 ? "N/A" : list.some((c) => c.status === "FAIL") ? "FAIL" : list.some((c) => c.status === "WARNING") ? "WARNING" : "PASS";
+  const addCard = (title: string, status: "PASS" | "WARNING" | "FAIL" | "N/A", lines: string[]) => {
+    const card = el("div", "covenant-card");
+    const head = el("div", "covenant-card-head");
+    head.appendChild(el("strong", "", title));
+    head.appendChild(
+      el(
+        "span",
+        `sev-badge ${status === "FAIL" ? "sev-red" : status === "WARNING" ? "sev-amber" : status === "N/A" ? "" : "sev-green"}`,
+        status === "WARNING" ? "WATCH" : status,
+      ),
+    );
+    card.appendChild(head);
+    for (const ln of lines) card.appendChild(el("div", "mono-sm", ln));
+    gridEl.appendChild(card);
+  };
+
+  const cErr = report.checks.filter((c) => c.kind === "TREASURY_EVAL_ERROR");
+  const cPool = report.checks.filter((c) => c.kind === "TREASURY_CASH_POOL");
+  const cIrs = report.checks.filter((c) => c.kind === "TREASURY_IRS_HEDGE");
+  const cDur = report.checks.filter((c) => c.kind === "TREASURY_DURATION_DV01");
+
+  if (cErr.length > 0) {
+    addCard("Formula Integrity Gate", "FAIL", [
+      `${cErr.length} live formula error${cErr.length === 1 ? "" : "s"} detected on Treasury / IRS sheets`,
+      "Cash pooling, IRS hedge ratios & DV01 metrics cannot be certified until cell errors are resolved",
+    ]);
+  }
+  addCard("Cash Pooling & Liquidity", cardSt(cPool), [
+    `Avail. Liquidity: ${fm(m.availableLiquidity)} · Trapped Cash: ${fp(m.trappedCashPct)}`,
+    `Net Cash Pool: ${fm(m.netCashPool)} · ST Debt Cov: ${m.liquidityCoverageX !== undefined && Number.isFinite(m.liquidityCoverageX) ? `${m.liquidityCoverageX.toFixed(2)}×` : "—"}`,
+  ]);
+  addCard("Fixed/Floating IRS & SOFR", cardSt(cIrs), [
+    `Gross Debt: ${fm(m.grossDebt)} · Post-Swap Fixed: ${fp(m.postSwapFixedPct)} (${m.instrumentCount} inst.)`,
+    `Pay-Fixed IRS: ${fm(m.netPayFixedSwapNotional)} · Carry: ${fm(m.annualSwapCarry)} · MtM: ${fm(m.netSwapMtm)}`,
+  ]);
+  addCard("Duration, DV01 & Rate Shock", cardSt(cDur), [
+    `ModDur: ${m.modifiedDurationYrs !== undefined && Number.isFinite(m.modifiedDurationYrs) ? `${m.modifiedDurationYrs.toFixed(2)} yrs` : "—"} · Convexity: ${m.convexity !== undefined && Number.isFinite(m.convexity) ? m.convexity.toFixed(1) : "—"}`,
+    `DV01: ${fm(m.dv01)} · +100 bps Shock: ${fp(m.rateShock100BpsPct)} / ${fm(m.interestSensitivity100Bps)}`,
+  ]);
+  if (report.warnings.length > 0) {
+    const shown = report.warnings.slice(0, 4);
+    if (report.warnings.length > 4) shown.push(`…and ${report.warnings.length - 4} more note(s)`);
+    addCard(`Scope Notes & Warnings (${report.warnings.length})`, "WARNING", shown);
+  }
+
+  const fmtVal = (v: number | undefined, unit: TreasuryIrsAuditReport["checks"][number]["unit"], c: string) => {
+    if (v === undefined || !Number.isFinite(v)) return "—";
+    if (unit === "PCT") return `${v.toFixed(2)}%`;
+    if (unit === "BPS") return `${v.toFixed(1)} bps`;
+    if (unit === "YRS") return `${v.toFixed(2)} yrs`;
+    if (unit === "MULT") return `${v.toFixed(2)}×`;
+    return formatTreasuryMoney(v, c);
+  };
+
+  const validSheetNames = new Set((state.xlsxModel?.sheets ?? []).map((s) => s.name.toLowerCase()));
+  for (const c of report.checks) {
+    const tr = el("tr");
+    tr.appendChild(el("td", "mono-sm", c.id));
+    const tdDesc = el("td");
+    tdDesc.appendChild(el("div", "fw-600", c.title));
+    tdDesc.appendChild(el("div", "mono-sm muted", c.detail));
+    tr.appendChild(tdDesc);
+    tr.appendChild(el("td", "mono-sm", fmtVal(c.expectedValue, c.unit, c.currency || ccy)));
+    tr.appendChild(el("td", "mono-sm", fmtVal(c.actualValue, c.unit, c.currency || ccy)));
+    const tdRefs = el("td");
+    const seenRefKeys = new Set<string>();
+    const uniqRefs = c.refs.filter((r) => {
+      const k = `${r.sourceKind ?? "xlsx"}:${r.sheet}!${r.address}`;
+      if (seenRefKeys.has(k)) return false;
+      seenRefKeys.add(k);
+      return true;
+    });
+    if (uniqRefs.length === 0) {
+      tdRefs.appendChild(el("span", "mono-sm muted", "—"));
+    } else {
+      uniqRefs.forEach((r, idx) => {
+        if (idx > 0) tdRefs.appendChild(document.createTextNode(" "));
+        if (r.sourceKind !== "pdf" && validSheetNames.has(r.sheet.toLowerCase())) {
+          const btn = el("button", "cell-jump-btn mono-sm", `${r.sheet}!${r.address}`);
+          btn.type = "button";
+          btn.addEventListener("click", () => jumpToWorkbookCell(r.sheet, r.address));
+          tdRefs.appendChild(btn);
+        } else {
+          const refText = r.sourceKind === "pdf" ? `${r.sheet} (${r.address})` : `${r.sheet}!${r.address}`;
+          tdRefs.appendChild(el("span", "mono-sm muted", refText));
+        }
+      });
+    }
+    tr.appendChild(tdRefs);
+    const tdSt = el("td");
+    tdSt.appendChild(
+      el(
+        "span",
+        `sev-badge ${c.status === "FAIL" ? "sev-red" : c.status === "WARNING" ? "sev-amber" : "sev-green"}`,
+        c.status === "WARNING" ? "WATCH" : c.status,
+      ),
+    );
+    tr.appendChild(tdSt);
+    tbody.appendChild(tr);
+  }
+}
+
+function wireTreasuryPanelEvents(): void {
+  const openBtn = document.getElementById("open-treasury-btn");
+  const closeBtn = document.getElementById("close-treasury-btn");
+  const panel = document.getElementById("treasury-panel");
+  const exportXlsxBtn = document.getElementById("treasury-export-xlsx-btn");
+  const copyMdBtn = document.getElementById("treasury-copy-md-btn");
+
+  openBtn?.addEventListener("click", () => {
+    if (!panel) return;
+    const isHidden = panel.classList.contains("hidden");
+    if (isHidden) {
+      panel.classList.remove("hidden");
+      openBtn.setAttribute("aria-expanded", "true");
+      recomputeAndRenderTreasuryPanel();
+    } else {
+      closeTreasuryPanel();
+    }
+  });
+  closeBtn?.addEventListener("click", () => closeTreasuryPanel());
+
+  exportXlsxBtn?.addEventListener("click", () => {
+    if (!state.treasuryReport) recomputeAndRenderTreasuryPanel();
+    if (!state.treasuryReport || state.treasuryReport.overallStatus === "INCOMPLETE") return;
+    try {
+      const bytes = exportTreasuryIrsAuditXlsx(state.treasuryReport, state.engagement);
+      const base =
+        state.treasuryReport.sourceName
+          .replace(/\.(?:xlsx|csv|tsv|pdf)$/i, "")
+          .replace(/[^A-Za-z0-9._-]+/g, "_")
+          .replace(/^\.+/, "")
+          .slice(0, 48) || "treasury_irs";
+      triggerDownload(bytes, `${base}_Treasury_IRS_Audit.xlsx`, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+    } catch (err) {
+      showErrorBanner(`Treasury IRS .xlsx export failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  });
+
+  copyMdBtn?.addEventListener("click", async () => {
+    if (!state.treasuryReport) recomputeAndRenderTreasuryPanel();
+    if (!state.treasuryReport || state.treasuryReport.overallStatus === "INCOMPLETE") return;
+    const gen = ++treasuryCopyGen;
+    if (treasuryCopyTimer) {
+      clearTimeout(treasuryCopyTimer);
+      treasuryCopyTimer = null;
+    }
+    const md = renderTreasuryIrsMarkdown(state.treasuryReport, state.engagement)
+      .replace(/\r\n?/g, "\n")
+      .replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f\u00AD\u061C\u200B-\u200F\u2028-\u202E\u2060-\u2069\uFEFF]/g, "?");
+    try {
+      await navigator.clipboard.writeText(md);
+      if (gen !== treasuryCopyGen || panel?.classList.contains("hidden")) return;
+      copyMdBtn.textContent = "Copied Treasury Memo ✓";
+      if (treasuryCopyTimer) clearTimeout(treasuryCopyTimer);
+      treasuryCopyTimer = setTimeout(() => {
+        if (gen !== treasuryCopyGen) return;
+        copyMdBtn.textContent = "Copy Treasury Memo";
+        treasuryCopyTimer = null;
+      }, 2000);
+    } catch {
+      if (gen === treasuryCopyGen) {
+        showErrorBanner("Clipboard write blocked by browser — download Treasury IRS .xlsx instead.");
       }
     }
   });

@@ -561,7 +561,9 @@ function runEvaluatorAndAudits(
       },
       isCellFormulaSubtotal: (s, c, r) => {
         const target = (sheetByName.get(s) ?? sheetByLower.get(s.toLowerCase()))?.cells.get(formatCellAddress(c, r));
-        return Boolean(target?.formula && /\b(?:SUBTOTAL|AGGREGATE)\s*\(/i.test(target.formula));
+        if (!target?.formula) return false;
+        const stripped = target.formula.replace(/"(?:""|[^"])*"/g, '""');
+        return /\b(?:LEGACY\.)?(?:SUBTOTAL|AGGREGATE)(?:_ADD)?\s*\(/i.test(stripped);
       },
       isCellFormula: (s, c, r) => {
         const target = (sheetByName.get(s) ?? sheetByLower.get(s.toLowerCase()))?.cells.get(formatCellAddress(c, r));

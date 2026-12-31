@@ -258,9 +258,11 @@ import {
   type PeLpAuditReport,
   formatSovereignMuniMoney,
   formatQuantMoney,
+  formatTreasuryMoney,
   type CommodityAuditReport,
   type SovereignMuniAuditReport,
   type QuantAttribAuditReport,
+  type TreasuryIrsAuditReport,
   type SaasCohortAuditReport,
   type EngagementMetadata,
   type ForensicAuditReport,
@@ -20394,5 +20396,226 @@ export function exportQuantAttributionAuditXlsx(
   return buildCleanXlsxBytes([
     { name: "_Crossfoot_Quant_Attribution", rows: [...metaRows, ...summaryRows, ...checkRows, ...warningRows] },
     { name: "_Crossfoot_Brinson_Sectors", rows: sectorRows },
+  ]);
+}
+
+/**
+ * Crossfoot v14.8.0 (1,610 CANONICAL FUNCTIONS · 26th ENTERPRISE SUPER-ENGINE!):
+ * Export Institutional Corporate Treasury Cash Pooling, Interest Rate Swap (IRS) / SOFR Curve,
+ * Fixed-vs-Floating Debt Hedging, Modified Duration, DV01 / PV01 & Convexity Workpaper (.xlsx)
+ * Two live-formula tabs (`_Crossfoot_Treasury_IRS_Audit` + `_Crossfoot_Swap_Debt_Book`) with
+ * `=COUNTA`, `=COUNTIF`, `=SUM` formulas and full formula-injection neutralization.
+ */
+export function exportTreasuryIrsAuditXlsx(
+  report: TreasuryIrsAuditReport,
+  engagement?: EngagementMetadata,
+): Uint8Array {
+  const clip = (s: string) =>
+    s
+      .replace(/[\x00-\x08\x0b\x0c\x0d\x0e-\x1f\x7f-\x9f\u00AD\u061C\u200B-\u200F\u2028-\u202E\u2060-\u2069\uFEFF]/g, "")
+      .replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g, "")
+      .slice(0, 32000);
+  const safeText = (s: string) => {
+    const c = clip(s);
+    return /^[=+\-@\t\r\n]/.test(c) || /^[=+\-@]/.test(c.trimStart()) ? `'${c}` : c;
+  };
+  const m = report.metrics;
+  const ccy = m.currency || "USD";
+  const isZeroDec = /^(?:JPY|KRW|VND|CLP|IDR|HUF|ISK|TWD)$/i.test(ccy);
+  const moneyStyleIdx = ccy.toUpperCase() === "USD" ? 7 : isZeroDec ? 8 : 5;
+  const pctStyleIdx = 4;
+
+  const metaRows: SimpleSheetInput["rows"] = [
+    ["Crossfoot Institutional Treasury Cash Pooling, IRS / SOFR Hedging & Duration / DV01 Audit", safeText(`v${report.version}`), safeText(report.sourceName || "—")],
+    ["Entity / Treasurer", safeText(engagement?.clientName?.trim() || "—"), safeText(engagement?.engagementPeriod?.trim() || "—")],
+    ["Prepared By / Reviewer", safeText(engagement?.preparedBy?.trim() || "—"), safeText(engagement?.reviewer?.trim() || "—")],
+    ["Overall Status / Score", safeText(report.overallStatus), safeText(`${m.treasuryScore}/100 (${m.treasuryGrade})`)],
+    ["Currency / Timestamp", safeText(ccy), safeText(report.evaluatedAtIso)],
+    [],
+  ];
+
+  const checkHeaderRow = metaRows.length + 12;
+  const firstCheckRow = checkHeaderRow + 1;
+  const lastCheckRow = Math.max(firstCheckRow, checkHeaderRow + report.checks.length);
+  const hasChecks = report.checks.length > 0;
+  const fm = (v?: number) => (v !== undefined && Number.isFinite(v) ? formatTreasuryMoney(v, ccy) : "—");
+  const fp = (v?: number) => (v !== undefined && Number.isFinite(v) ? `${v.toFixed(2)}%` : "—");
+
+  const summaryRows: SimpleSheetInput["rows"] = [
+    ["Summary Metric", "Value", "Formula / Notes"],
+    [
+      "Total Checks Executed",
+      hasChecks ? { formula: `=COUNTA(A${firstCheckRow}:A${lastCheckRow})`, value: report.checks.length } : 0,
+      "Live formula count",
+    ],
+    [
+      "Checks Passed (GREEN)",
+      hasChecks ? { formula: `=COUNTIF(G${firstCheckRow}:G${lastCheckRow},"PASS")`, value: report.passCount } : 0,
+      "Live PASS count",
+    ],
+    [
+      "Checks Watch (AMBER)",
+      hasChecks ? { formula: `=COUNTIF(G${firstCheckRow}:G${lastCheckRow},"WARNING")`, value: report.warningCount } : 0,
+      "Live WARNING count",
+    ],
+    [
+      "Checks Failed (RED)",
+      hasChecks ? { formula: `=COUNTIF(G${firstCheckRow}:G${lastCheckRow},"FAIL")`, value: report.failCount } : 0,
+      "Live FAIL count",
+    ],
+    [
+      "Total Available Liquidity",
+      m.availableLiquidity !== undefined && Number.isFinite(m.availableLiquidity) ? { value: m.availableLiquidity, styleIdx: moneyStyleIdx } : "—",
+      safeText(`Trapped Cash ${fp(m.trappedCashPct)} / ST Coverage ${m.liquidityCoverageX !== undefined && Number.isFinite(m.liquidityCoverageX) ? `${m.liquidityCoverageX.toFixed(2)}x` : "—"} / Net Pool ${fm(m.netCashPool)}`),
+    ],
+    [
+      "Gross Debt & Post-Swap Fixed Share",
+      m.grossDebt !== undefined && Number.isFinite(m.grossDebt) ? { value: m.grossDebt, styleIdx: moneyStyleIdx } : "—",
+      safeText(`Post-Swap Fixed ${fp(m.postSwapFixedPct)} (${fm(m.postSwapFixedDebt)}) / Floating ${fm(m.postSwapFloatingDebt)}`),
+    ],
+    [
+      "Net Pay-Fixed / (Receive-Fixed) IRS Notional & MtM",
+      m.netPayFixedSwapNotional !== undefined && Number.isFinite(m.netPayFixedSwapNotional) ? { value: m.netPayFixedSwapNotional, styleIdx: moneyStyleIdx } : "—",
+      safeText(`SOFR ${fp(m.sofrRatePct)} / Swap Fixed ${fp(m.swapFixedRatePct)} / Carry ${fm(m.annualSwapCarry)} / Net MtM ${fm(m.netSwapMtm)}`),
+    ],
+    [
+      "Modified Duration (yrs)",
+      m.modifiedDurationYrs !== undefined && Number.isFinite(m.modifiedDurationYrs) ? Number(m.modifiedDurationYrs.toFixed(4)) : "—",
+      safeText(`MacDur ${m.macaulayDurationYrs !== undefined && Number.isFinite(m.macaulayDurationYrs) ? `${m.macaulayDurationYrs.toFixed(2)} yrs` : "—"} / Convexity ${m.convexity !== undefined && Number.isFinite(m.convexity) ? m.convexity.toFixed(1) : "—"}`),
+    ],
+    [
+      "Portfolio DV01 & +100 bps Shock",
+      m.dv01 !== undefined && Number.isFinite(m.dv01) ? { value: m.dv01, styleIdx: moneyStyleIdx } : "—",
+      safeText(`+100 bps MV Shock ${fp(m.rateShock100BpsPct)} / +100 bps Annual Interest ${fm(m.interestSensitivity100Bps)}`),
+    ],
+    [],
+    ["Check ID", "Category", "Audit Proof", "Expected", "Actual", "Unit", "Status", "Source Cells", "Detail"],
+  ];
+
+  const metricCell = (
+    v: number | undefined,
+    u: TreasuryIrsAuditReport["checks"][number]["unit"],
+  ): SimpleSheetInput["rows"][number][number] => {
+    if (v === undefined || !Number.isFinite(v)) return "—";
+    if (u === "MONEY") return { value: v, styleIdx: moneyStyleIdx };
+    if (u === "PCT") return { value: v / 100, styleIdx: pctStyleIdx };
+    return Number(v.toFixed(4));
+  };
+
+  const checkRows: SimpleSheetInput["rows"] = report.checks.map((c) => {
+    const uniqRefs = Array.from(
+      new Set(c.refs.map((r) => (r.sourceKind === "pdf" ? `${r.sheet} (${r.address})` : `${r.sheet}!${r.address}`))),
+    );
+    return [
+      safeText(c.id),
+      safeText(c.category),
+      safeText(c.title),
+      metricCell(c.expectedValue, c.unit),
+      metricCell(c.actualValue, c.unit),
+      safeText(c.unit === "MONEY" ? ccy : c.unit),
+      safeText(c.status),
+      safeText(uniqRefs.join(", ") || "—"),
+      safeText(c.detail),
+    ];
+  });
+
+  const moneyCell = (v?: number): SimpleSheetInput["rows"][number][number] =>
+    v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: moneyStyleIdx } : "—";
+  const pctCell = (v?: number): SimpleSheetInput["rows"][number][number] =>
+    v !== undefined && Number.isFinite(v) ? { value: v / 100, styleIdx: pctStyleIdx } : "—";
+
+  const bookRows: SimpleSheetInput["rows"] = [
+    [
+      "Instrument / Tranche",
+      "Type",
+      safeText(`Notional / Par (${ccy})`),
+      "Coupon / Fixed (%)",
+      "Spread (bps)",
+      "Maturity (yrs)",
+      "Mod Duration (yrs)",
+      safeText(`DV01 (${ccy})`),
+      safeText(`MtM Fair Value (${ccy})`),
+    ],
+  ];
+  // RT138-08: Group Debt Tranches vs Off-Balance-Sheet IRS/Derivatives separately so Debt Principal + Swap Notional are NEVER double-counted!
+  const debtBookRows = report.instrumentBook.filter((r) => r.instrumentType === "FIXED_DEBT" || r.instrumentType === "FLOATING_DEBT");
+  const derivBookRows = report.instrumentBook.filter((r) => r.instrumentType !== "FIXED_DEBT" && r.instrumentType !== "FLOATING_DEBT");
+  const pushInstRow = (r: TreasuryIrsAuditReport["instrumentBook"][number]) => {
+    bookRows.push([
+      safeText(r.instrumentName),
+      safeText(r.rawTypeLabel ?? r.instrumentType ?? "—"),
+      moneyCell(r.notional),
+      pctCell(r.couponOrFixedPct),
+      r.spreadBps !== undefined && Number.isFinite(r.spreadBps) ? Number(r.spreadBps.toFixed(1)) : "—",
+      r.maturityYrs !== undefined && Number.isFinite(r.maturityYrs) ? Number(r.maturityYrs.toFixed(2)) : "—",
+      r.modDurationYrs !== undefined && Number.isFinite(r.modDurationYrs) ? Number(r.modDurationYrs.toFixed(3)) : "—",
+      moneyCell(r.dv01),
+      moneyCell(r.mtmValue),
+    ]);
+  };
+  const finiteSum = (vals: Array<number | undefined>) =>
+    vals.reduce<number>((s, v) => s + (v !== undefined && Number.isFinite(v) ? v : 0), 0);
+
+  if (report.instrumentBook.length > 0) {
+    if (debtBookRows.length > 0) {
+      const dFirst = bookRows.length + 1;
+      for (const r of debtBookRows) pushInstRow(r);
+      const dLast = bookRows.length;
+      const hasNot = debtBookRows.some((r) => r.notional !== undefined && Number.isFinite(r.notional));
+      const hasDv = debtBookRows.some((r) => r.dv01 !== undefined && Number.isFinite(r.dv01));
+      const hasMtm = debtBookRows.some((r) => r.mtmValue !== undefined && Number.isFinite(r.mtmValue));
+      bookRows.push([
+        "Total Gross Debt (Par/Principal — Live Formulas)",
+        "Debt Subtotal",
+        hasNot ? { formula: `=SUM(C${dFirst}:C${dLast})`, value: finiteSum(debtBookRows.map((r) => r.notional)), styleIdx: moneyStyleIdx } : "—",
+        "—",
+        "—",
+        "—",
+        m.bookWeightedDurationYrs !== undefined && Number.isFinite(m.bookWeightedDurationYrs) ? Number(m.bookWeightedDurationYrs.toFixed(3)) : "—",
+        hasDv ? { formula: `=SUM(H${dFirst}:H${dLast})`, value: finiteSum(debtBookRows.map((r) => r.dv01)), styleIdx: moneyStyleIdx } : "—",
+        hasMtm ? { formula: `=SUM(I${dFirst}:I${dLast})`, value: finiteSum(debtBookRows.map((r) => r.mtmValue)), styleIdx: moneyStyleIdx } : "—",
+      ]);
+    }
+    if (derivBookRows.length > 0) {
+      const sFirst = bookRows.length + 1;
+      for (const r of derivBookRows) pushInstRow(r);
+      const sLast = bookRows.length;
+      const hasNot = derivBookRows.some((r) => r.notional !== undefined && Number.isFinite(r.notional));
+      const hasDv = derivBookRows.some((r) => r.dv01 !== undefined && Number.isFinite(r.dv01));
+      const hasMtm = derivBookRows.some((r) => r.mtmValue !== undefined && Number.isFinite(r.mtmValue));
+      bookRows.push([
+        "Total IRS / Derivative Notional (Memo — Not Added to Debt)",
+        "Swap / Hedge Memo",
+        hasNot ? { formula: `=SUM(C${sFirst}:C${sLast})`, value: finiteSum(derivBookRows.map((r) => r.notional)), styleIdx: moneyStyleIdx } : "—",
+        "—",
+        "—",
+        "—",
+        "—",
+        hasDv ? { formula: `=SUM(H${sFirst}:H${sLast})`, value: finiteSum(derivBookRows.map((r) => r.dv01)), styleIdx: moneyStyleIdx } : "—",
+        hasMtm ? { formula: `=SUM(I${sFirst}:I${sLast})`, value: finiteSum(derivBookRows.map((r) => r.mtmValue)), styleIdx: moneyStyleIdx } : "—",
+      ]);
+    }
+  } else {
+    bookRows.push([
+      "Treasury Summary (No Instrument Schedule)",
+      "—",
+      moneyCell(m.grossDebt),
+      pctCell(m.wacdPct),
+      m.creditSpreadBps !== undefined && Number.isFinite(m.creditSpreadBps) ? Number(m.creditSpreadBps.toFixed(1)) : "—",
+      "—",
+      m.modifiedDurationYrs !== undefined && Number.isFinite(m.modifiedDurationYrs) ? Number(m.modifiedDurationYrs.toFixed(3)) : "—",
+      moneyCell(m.dv01),
+      moneyCell(m.netSwapMtm),
+    ]);
+  }
+
+  const warningRows: SimpleSheetInput["rows"] =
+    report.warnings.length > 0
+      ? [[], ["Warnings / Scope Notes", "Detail"], ...report.warnings.map((w, i) => [`WARN-${i + 1}`, safeText(w)])]
+      : [];
+
+  return buildCleanXlsxBytes([
+    { name: "_Crossfoot_Treasury_IRS_Audit", rows: [...metaRows, ...summaryRows, ...checkRows, ...warningRows] },
+    { name: "_Crossfoot_Swap_Debt_Book", rows: bookRows },
   ]);
 }

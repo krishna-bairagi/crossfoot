@@ -56,7 +56,7 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
     expect(wb.unsupportedFormulaCount).toBe(1);
   });
 
-  test("1,600 financial, bond, quant/statistical, date, logical, lookup & text Excel functions + surgical OOXML byte-preservation verified (with live LibreOffice Calc parity when installed)", async () => {
+  test("1,610 financial, bond, quant/statistical, date, logical, lookup & text Excel functions + surgical OOXML byte-preservation verified (with live LibreOffice Calc parity when installed)", async () => {
     const dir = mkdtempSync(join(tmpdir(), "cf-lo-oracle-"));
     try {
       const rawBytes = buildCleanXlsxBytes([
@@ -1814,6 +1814,17 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
             ["CLS_V147_QNT", { formula: "=COLUMNS(Data!B2:F4)" }],
             ["ROW_V147_QNT", { formula: "=ROW(Data!C19)" }],
             ["RWS_V147_QNT", { formula: "=ROWS(Data!B2:D9)" }],
+            // v14.8.0 (1,610 CANONICAL FNS!! 1,600 -> 1,610/1,610 STRICTLY UNIQUE LIVE CALC ROWS!!): +10 Non-Duplicate Calc-24.2-native rows cross-asserted directly against v14.8.0 {SUBTOTAL,AGGREGATE,CONCAT,TEXTJOIN,ISFORMULA,ISREF,FORMULATEXT,SHEET,SHEETS,AREAS}_ADD!
+            ["SUB_V148_TRS", { formula: "=SUBTOTAL(1,Data!C2:C5)" }],
+            ["AGG_V148_TRS", { formula: "=AGGREGATE(15,6,Data!C2:C5,3)" }],
+            ["CNC_V148_TRS", { formula: '=CONCAT("SOFR","+","175bps")' }],
+            ["TXJ_V148_TRS", { formula: '=TEXTJOIN("-",TRUE,"IRS","","5Y","USD")' }],
+            ["ISF_V148_TRS", { formula: "=ISFORMULA(B1602)" }],
+            ["ISR_V148_TRS", { formula: "=ISREF(Data!E2:E5)" }],
+            ["FMT_V148_TRS", { formula: "=FORMULATEXT(B1604)" }],
+            ["SHT_V148_TRS", { formula: "=SHEET(Data!D4)" }],
+            ["SHS_V148_TRS", { formula: "=SHEETS(Data!B2:E5)" }],
+            ["ARS_V148_TRS", { formula: "=AREAS(Data!B2:E5)" }],
           ],
         },
       ]);
@@ -3608,6 +3619,17 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
         1599: 5, // COLUMNS_ADD(Data!B2:F4)
         1600: 19, // ROW_ADD(Data!C19)
         1601: 8, // ROWS_ADD(Data!B2:D9)
+        // v14.8.0 (1,610 CANONICAL FNS!!): Treasury Cash Pooling, IRS / SOFR Curve & Duration/DV01 Engine + 10 Reference/Aggregate/Text *_ADD handlers!
+        1602: 850, // SUBTOTAL_ADD(1,Data!C2:C5)
+        1603: 950, // AGGREGATE_ADD(15,6,Data!C2:C5,3)
+        1604: "SOFR+175bps", // CONCAT_ADD("SOFR","+","175bps")
+        1605: "IRS-5Y-USD", // TEXTJOIN_ADD("-",TRUE,"IRS","","5Y","USD")
+        1606: true, // ISFORMULA_ADD(B1602)
+        1607: true, // ISREF_ADD(Data!E2:E5)
+        1608: '=CONCAT("SOFR","+","175bps")', // FORMULATEXT_ADD(B1604)
+        1609: 1, // SHEET_ADD(Data!D4)
+        1610: 1, // SHEETS_ADD(Data!B2:E5)
+        1611: 1, // AREAS_ADD(Data!B2:E5)
       };
 
       const parsedLocal = await parseXlsxBytes(rawBytes, "local.xlsx");
@@ -3637,6 +3659,27 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
           }
           return { status: "OK" as const, value: null };
         },
+        isCellFormula: (sh: string, col: number, row: number) => {
+          const target = parsedLocal.sheets.find((s) => s.name.toLowerCase() === sh.toLowerCase());
+          if (!target) return false;
+          for (const c of target.cells.values()) {
+            if (c.col === col && c.row === row) return Boolean(c.formula);
+          }
+          return false;
+        },
+        getCellFormula: (sh: string, col: number, row: number) => {
+          const target = parsedLocal.sheets.find((s) => s.name.toLowerCase() === sh.toLowerCase());
+          if (!target) return undefined;
+          for (const c of target.cells.values()) {
+            if (c.col === col && c.row === row) return c.formula;
+          }
+          return undefined;
+        },
+        getSheetIndex: (sh: string) => {
+          const idx = parsedLocal.sheets.findIndex((s) => s.name.toLowerCase() === sh.toLowerCase());
+          return idx >= 0 ? idx + 1 : undefined;
+        },
+        getSheetCount: () => parsedLocal.sheets.length,
       };
       const v114CrossPairs: Array<[number, string]> = [
         [1262, '=LEGACY.COUNTUNIQUEIFS(Data!A2:A5,Data!B2:B5,"US")'],
@@ -4438,6 +4481,30 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
         }
       }
 
+      // v14.8.0 (1,610 CANONICAL FNS!!): Cross-assert ALL 10 v14.8.0 *_ADD Aggregate, Text & Reference-Meta handlers directly against exact Calc-24.2-native oracle rows B1602..B1611!
+      const v148CrossPairs: Array<[number, string]> = [
+        [1602, "=SUBTOTAL_ADD(1,Data!C2:C5)"],
+        [1603, "=AGGREGATE_ADD(15,6,Data!C2:C5,3)"],
+        [1604, '=CONCAT_ADD("SOFR","+","175bps")'],
+        [1605, '=TEXTJOIN_ADD("-",TRUE,"IRS","","5Y","USD")'],
+        [1606, "=ISFORMULA_ADD(B1602)"],
+        [1607, "=ISREF_ADD(Data!E2:E5)"],
+        [1608, "=FORMULATEXT_ADD(B1604)"],
+        [1609, "=SHEET_ADD(Data!D4)"],
+        [1610, "=SHEETS_ADD(Data!B2:E5)"],
+        [1611, "=AREAS_ADD(Data!B2:E5)"],
+      ];
+      for (const [rowNum, addFormula] of v148CrossPairs) {
+        const addRes = evaluateFormula(addFormula, legacyCrossCtx);
+        expect(addRes.status).toBe("OK");
+        const oracleRaw = localModel.cells.get(`B${rowNum}`)!.evaluatedValue;
+        if (typeof oracleRaw === "string" || typeof oracleRaw === "boolean") {
+          expect(addRes.value).toBe(oracleRaw);
+        } else {
+          expect(Math.abs(Number(addRes.value) - Number(oracleRaw))).toBeLessThanOrEqual(1e-10);
+        }
+      }
+
       // Surgical OOXML Export: original `xl/styles.xml` and `xl/worksheets/sheet1.xml` MUST be 100% BYTE-FOR-BYTE UNTOUCHED!
       const pack = await generateSamplePackBinary("meridian-board-pack");
       const pdf = await extractPdfFinancials(pack.pdfBytes, pdfjsLegacy as unknown as PdfJsModuleLike, {
@@ -4478,7 +4545,7 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
         expect(existsSync(loOutPath)).toBe(true);
         const parsedLo = await parseXlsxBytes(new Uint8Array(readFileSync(loOutPath)), "lo_recalc.xlsx");
         const modelSheet = parsedLo.sheets.find((s) => s.name === "Model")!;
-        // Verify EVERY SINGLE ONE of the 1600 oracle rows (B2..B1601) against REAL LibreOffice Calc!!
+        // Verify EVERY SINGLE ONE of the 1610 oracle rows (B2..B1611) against REAL LibreOffice Calc!!
         for (const rowStr of Object.keys(expectedByRow)) {
           const r = Number(rowStr);
           const cell = modelSheet.cells.get(`B${r}`)!;
@@ -4502,8 +4569,8 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
             expect(Math.abs(cell.evaluatedValue - cell.cachedValue)).toBeLessThanOrEqual(loTol);
           }
         }
-        // RT126-22: Cross-assert v13.6.0..v14.7.0 *_ADD handlers directly against REAL LibreOffice Calc cached values!
-        for (const [rowNum, addFormula] of [...v136CrossPairs, ...v137CrossPairs, ...v138CrossPairs, ...v139CrossPairs, ...v140CrossPairs, ...v141CrossPairs, ...v142CrossPairs, ...v143CrossPairs, ...v144CrossPairs, ...v145CrossPairs, ...v146CrossPairs, ...v147CrossPairs]) {
+        // RT126-22: Cross-assert v13.6.0..v14.8.0 *_ADD handlers directly against REAL LibreOffice Calc cached values!
+        for (const [rowNum, addFormula] of [...v136CrossPairs, ...v137CrossPairs, ...v138CrossPairs, ...v139CrossPairs, ...v140CrossPairs, ...v141CrossPairs, ...v142CrossPairs, ...v143CrossPairs, ...v144CrossPairs, ...v145CrossPairs, ...v146CrossPairs, ...v147CrossPairs, ...v148CrossPairs]) {
           const addRes = evaluateFormula(addFormula, legacyCrossCtx);
           expect(addRes.status).toBe("OK");
           const calcRaw = modelSheet.cells.get(`B${rowNum}`)!.cachedValue;
