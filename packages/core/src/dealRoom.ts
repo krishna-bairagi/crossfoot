@@ -1,11 +1,11 @@
 /**
- * Crossfoot v11.5.0 — 93-Pillar Institutional M&A / QoE & Investment Committee (IC) Deal-Room Diligence Suite! (1,280 CANONICAL EXCEL FUNCTIONS!)
+ * Crossfoot v12.0.0 (MEGA MILESTONE!) — 98-Pillar Institutional M&A / QoE & Investment Committee (IC) Deal-Room Diligence Suite! (1,330 CANONICAL EXCEL FUNCTIONS!)
  *
- * Orchestrates ALL 93 deterministic Crossfoot financial verification engines in a single zero-upload pass (weights sum = 100%: 7×2% + 86×1% = 100% EXACT!).
- *  1..7. Core GAAP/IFRS Accounting & Valuation Pillars (2% each × 7 = 14%)
- *  8..86. Institutional Accounting & Vertical Sector Pillars (1% each × 79 = 79%, incl. 36. DOT Form 41 / IATA Aviation through 85. TIC & Environmental Labs and 86. Elevators, Commercial HVAC & Building Automation!)
- * 87..93. Cross-Cutting Financial & Forensic Pillars (1% each × 7 = 7%: ASC 830 FX, SaaS ARR/NDR, Cap Table/ASC 260, Working Capital KPIs, Debt Covenants, Benford Forensics, Multi-Period Variance Bridge)
- * (Total weights = 7×2% + 86×1% = 100% EXACT!)
+ * Orchestrates ALL 98 deterministic Crossfoot financial verification engines in a single zero-upload pass (weights sum = 100%: 2×2% + 96×1% = 100% EXACT!).
+ *  1..2. Core Excel AST & 3-Statement Financial Model Pillars (2% each × 2 = 4%)
+ *  3..91. Institutional Accounting, Valuation & Vertical Sector Pillars (1% each × 89 = 89%, incl. 36. DOT Form 41 / IATA Aviation through 90. Hospitality/Cruise/Casino and 91. Railcar, Intermodal Container Leasing & Marine Port Terminals!)
+ * 92..98. Cross-Cutting Financial & Forensic Pillars (1% each × 7 = 7%: ASC 830 FX, SaaS ARR/NDR, Cap Table/ASC 260, Working Capital KPIs, Debt Covenants, Benford Forensics, Multi-Period Variance Bridge)
+ * (Total weights = 2×2% + 96×1% = 100% EXACT!)
  *
  * Produces:
  *  - Weighted Composite Institutional Diligence Score (`0..100`, Grade `A+..F`) scoring ONLY applicable pillars
@@ -122,6 +122,7 @@ import { runWaterUtilitiesAudit, formatWaterMoney, type WaterAuditReport } from 
 import { runSpaceSatellitesAudit, formatSpaceMoney, type SpaceAuditReport } from "./spaceSatellitesGeospatialAudit.ts";
 import { runCybersecurityObservabilityAudit, formatCyberMoney, type CyberAuditReport } from "./cybersecurityObservabilityAudit.ts";
 import { runHospitalityCruiseResortsAudit, formatHospMoney, type HospAuditReport } from "./hospitalityResortsCruiseGamingAudit.ts";
+import { runRailcarIntermodalTerminalsAudit, formatRailMoney, type RailAuditReport } from "./railcarIntermodalTerminalsAudit.ts";
 
 export type DiligencePillarId =
   | "EXCEL_AST"
@@ -214,6 +215,7 @@ export type DiligencePillarId =
   | "SPACE_SATELLITES_GEOSPATIAL"
   | "CYBERSECURITY_OBSERVABILITY"
   | "HOSPITALITY_CRUISE_RESORTS"
+  | "RAILCAR_INTERMODAL_TERMINALS"
   | "FX_TRANSLATION"
   | "SAAS_COHORT"
   | "CAP_TABLE"
@@ -357,6 +359,7 @@ export interface DealRoomDiligenceReport {
   spaceAudit?: SpaceAuditReport;
   cyberAudit?: CyberAuditReport;
   hospAudit?: HospAuditReport;
+  railAudit?: RailAuditReport;
   fx?: FxTranslationAuditReport;
   saas?: SaasCohortAuditReport;
   capTable?: CapTableAuditReport;
@@ -652,7 +655,7 @@ export function runExecutiveDiligenceSuite(
     });
   }
 
-  // ── Pillar 3: DCF, EV Bridge & Multiples Valuation Audit (Weight 5) ──
+  // ── Pillar 3: DCF, EV Bridge & Multiples Valuation Audit (Weight 1 — rebalanced 2->1 for v12.0.0 98-pillar exact 100%) ──
   const valuation = runValuationAudit(input, { period: opts?.period, materiality: safeMateriality });
   if (valuation.overallStatus !== "INCOMPLETE") {
     for (const w of valuation.warnings) addWarning(w);
@@ -662,7 +665,7 @@ export function runExecutiveDiligenceSuite(
       name: "DCF, EV Bridge & Multiples",
       status: valuation.overallStatus,
       score: valScore,
-      weight: 2,
+      weight: 1,
       passCount: valuation.passCount,
       warningCount: valuation.warningCount,
       failCount: valuation.failCount,
@@ -689,7 +692,7 @@ export function runExecutiveDiligenceSuite(
       name: "DCF, EV Bridge & Multiples",
       status: "NOT_APPLICABLE",
       score: null,
-      weight: 2,
+      weight: 1,
       passCount: 0,
       warningCount: 0,
       failCount: 0,
@@ -12780,7 +12783,247 @@ export function runExecutiveDiligenceSuite(
     });
   }
 
-  // ── Pillar 91: Multi-Currency ASC 830 FX & Constant-Currency Audit (Weight 1 — 3×2% + 94×1% = 100%) ──
+  // ── Pillar 91: Institutional Railcar, Intermodal Container Leasing & Marine Port Terminals (Weight 1 — v12.0.0: 2×2% + 96×1% = 100% EXACT!) ──
+  const railAudit = runRailcarIntermodalTerminalsAudit(
+    {
+      xlsxModel: input.xlsxModel,
+      pdfDoc: input.pdfModel,
+      sourceName: input.xlsxModel?.fileName ?? input.pdfModel?.fileName,
+    },
+    { materiality: safeMateriality },
+  );
+  if (railAudit.overallStatus !== "INCOMPLETE") {
+    for (const w of railAudit.warnings) addWarning(w);
+    const rFails = railAudit.checks.filter((c) => c.status === "FAIL");
+    const isCascadingRailDerived = (c: (typeof railAudit.checks)[number]): boolean => {
+      if (c.kind === "RAIL_DOMAIN_PROOF" || c.kind === "RAIL_EVAL_ERROR") return false;
+      const samePerFails = rFails.filter((o) => o.sheetName === c.sheetName && o.period === c.period && o.id !== c.id);
+      const sched = railAudit.schedule.find((s) => s.sheetName === c.sheetName && s.period === c.period);
+      if (!sched) return false;
+      const schedScale = sched.moneyScale ?? 1;
+      const tightMoneyRel = (v: number) =>
+        safeMateriality === 0 ? Math.max(1e-6, Math.abs(v) * 1e-9) : Math.max(safeMateriality ?? 0, schedScale * 0.6, Math.abs(v) * 0.002, 1.0);
+      const pctCascTol = safeMateriality === 0 ? 1e-4 : 0.25;
+      const ratioCascTol = safeMateriality === 0 ? 1e-4 : 0.05;
+      const cntCascTol = (v: number) => (safeMateriality === 0 ? 1e-6 : Math.max(1.0, Math.abs(v) * 0.002));
+
+      const revFail = samePerFails.find((o) => o.kind === "RAIL_REV_MIX_PROOF" && o.unit === "MONEY");
+      const fleetRfFail = samePerFails.find((o) => o.kind === "RAIL_FLEET_ROLLFORWARD_PROOF" && o.unit === "COUNT");
+      const fleetUtilFail = samePerFails.find((o) => o.kind === "RAIL_FLEET_UTIL_PROOF" && o.unit === "PCT");
+      const termUtilFail = samePerFails.find((o) => o.kind === "RAIL_TERMINAL_TEU_PROOF" && o.unit === "PCT");
+      const backlogFail = samePerFails.find((o) => o.kind === "RAIL_BACKLOG_BOOK_TO_BILL_PROOF" && o.unit === "MONEY");
+      const gpFail = samePerFails.find((o) => o.kind === "RAIL_MAINT_MARGIN_PROOF" && o.unit === "MONEY");
+      const ebFail = samePerFails.find((o) => o.kind === "RAIL_EBITDA_BRIDGE_PROOF" && o.unit === "MONEY");
+      const capexFail = samePerFails.find((o) => o.kind === "RAIL_CAPEX_DISPOSITIONS_PROOF" && /Gross CapEx$/i.test(o.title));
+      const netCapexFail = samePerFails.find((o) => o.kind === "RAIL_CAPEX_DISPOSITIONS_PROOF" && /Net CapEx$/i.test(o.title));
+      const fcfFail = samePerFails.find((o) => o.kind === "RAIL_FCF_CONV_PROOF" && o.unit === "MONEY");
+      const ndFail = samePerFails.find((o) => o.kind === "RAIL_NET_DEBT_PROOF" && o.unit === "MONEY");
+      const ltvFail = samePerFails.find((o) => o.kind === "RAIL_FLEET_LTV_PROOF" && o.unit === "PCT");
+      const dteFail = samePerFails.find((o) => o.kind === "RAIL_FLEET_LTV_PROOF" && o.unit === "RATIO");
+
+      if (c.kind === "RAIL_FLEET_CARRYFORWARD_PROOF") {
+        const prevSched = railAudit.schedule.find(
+          (s) => s.sheetName === c.sheetName && s.seriesKey === sched.seriesKey && s.seqStep === sched.seqStep - 1,
+        );
+        if (prevSched) {
+          const prevMatches = rFails.some(
+            (o) =>
+              o.sheetName === c.sheetName &&
+              o.period === prevSched.period &&
+              o.kind === "RAIL_FLEET_ROLLFORWARD_PROOF" &&
+              o.unit === "COUNT" &&
+              typeof o.expectedValue === "number" &&
+              typeof c.actualValue === "number" &&
+              Math.abs(c.actualValue - o.expectedValue) <= cntCascTol(o.expectedValue),
+          );
+          if (prevMatches) return true;
+        }
+        if (fleetRfFail && sched.endFleetUnits !== undefined && typeof c.expectedValue === "number") {
+          const inferredBeg = sched.endFleetUnits - (sched.fleetAdded ?? 0) + Math.abs(sched.fleetDisposed ?? 0);
+          if (Math.abs(c.expectedValue - inferredBeg) <= cntCascTol(inferredBeg)) return true;
+        }
+      }
+      if (c.kind === "RAIL_FLEET_ROLLFORWARD_PROOF" && c.unit === "PCT" && fleetRfFail && typeof fleetRfFail.expectedValue === "number" && sched.begFleetUnits && sched.begFleetUnits > 0 && typeof c.actualValue === "number") {
+        if (Math.abs(c.actualValue - ((fleetRfFail.expectedValue - sched.begFleetUnits) / sched.begFleetUnits) * 100) <= pctCascTol) return true;
+      }
+      if (c.kind === "RAIL_FLEET_UTIL_PROOF" && c.unit === "PCT" && fleetRfFail && typeof fleetRfFail.expectedValue === "number" && fleetRfFail.expectedValue > 0 && sched.onHireUnits !== undefined && typeof c.actualValue === "number") {
+        if (Math.abs(c.actualValue - (sched.onHireUnits / fleetRfFail.expectedValue) * 100) <= pctCascTol) return true;
+      }
+      if (c.kind === "RAIL_FLEET_UTIL_PROOF" && c.unit === "MONEY" && fleetUtilFail && sched.endFleetUnits !== undefined && sched.fleetUtilPct !== undefined && sched.annualizationFactor > 0 && typeof c.actualValue === "number") {
+        const trueOnHire = sched.endFleetUnits * (sched.fleetUtilPct / 100);
+        const expRev =
+          sched.avgMonthlyLeaseRate !== undefined
+            ? trueOnHire * sched.avgMonthlyLeaseRate * (12 / sched.annualizationFactor)
+            : sched.avgPerDiemRate !== undefined
+              ? trueOnHire * sched.avgPerDiemRate * (365 / sched.annualizationFactor)
+              : undefined;
+        if (expRev !== undefined && Math.abs(c.actualValue - expRev) <= Math.max(tightMoneyRel(expRev), Math.abs(expRev) * 0.01)) return true;
+      }
+      if (c.kind === "RAIL_TERMINAL_TEU_PROOF" && c.unit === "MONEY" && termUtilFail && sched.terminalCapacityTeu !== undefined && sched.terminalUtilPct !== undefined && sched.revPerTeu !== undefined && typeof c.actualValue === "number") {
+        const trueTeu = sched.terminalCapacityTeu * (sched.terminalUtilPct / 100);
+        const expRev = trueTeu * sched.revPerTeu;
+        if (Math.abs(c.actualValue - expRev) <= Math.max(tightMoneyRel(expRev), Math.abs(expRev) * 0.005)) return true;
+      }
+      if (revFail && typeof revFail.expectedValue === "number" && revFail.expectedValue > 0 && typeof c.actualValue === "number") {
+        if (c.kind === "RAIL_REV_MIX_PROOF" && c.unit === "PCT") {
+          if (sched.coreLeaseTerminalRev !== undefined && Math.abs(c.actualValue - (sched.coreLeaseTerminalRev / revFail.expectedValue) * 100) <= pctCascTol) return true;
+          if (sched.totalRevenue && sched.totalRevenue > 0) {
+            const inferredCore = sched.totalRevenue - (sched.maintMfgAncillaryRev ?? 0) - (sched.otherRev ?? 0);
+            if (inferredCore >= 0 && Math.abs(c.actualValue - (inferredCore / sched.totalRevenue) * 100) <= pctCascTol) return true;
+          }
+        }
+        if ((c.kind === "RAIL_FLEET_UTIL_PROOF" || c.kind === "RAIL_TERMINAL_TEU_PROOF" || c.kind === "RAIL_INTERMODAL_LOADS_PROOF") && c.unit === "MONEY" && sched.totalRevenue !== undefined) {
+          const inferredCore = sched.totalRevenue - (sched.maintMfgAncillaryRev ?? 0) - (sched.otherRev ?? 0);
+          if (inferredCore >= 0 && typeof c.expectedValue === "number" && Math.abs(inferredCore - c.expectedValue) <= Math.max(tightMoneyRel(c.expectedValue), Math.abs(c.expectedValue) * 0.01)) return true;
+        }
+        if (c.kind === "RAIL_MAINT_MARGIN_PROOF" && c.unit === "MONEY" && sched.directFleetTerminalOpex !== undefined) {
+          const expGp = revFail.expectedValue - Math.abs(sched.directFleetTerminalOpex);
+          if (Math.abs(c.actualValue - expGp) <= tightMoneyRel(expGp)) return true;
+        }
+        if (c.kind === "RAIL_MAINT_MARGIN_PROOF" && c.unit === "PCT" && sched.grossProfit !== undefined && /Gross Margin/i.test(c.title)) {
+          if (Math.abs(c.actualValue - (sched.grossProfit / revFail.expectedValue) * 100) <= pctCascTol) return true;
+        }
+        // RT110-05: Single typo in Core Lease Rev or Total Rev breaks Maintenance Cost Ratio %!
+        if (c.kind === "RAIL_MAINT_MARGIN_PROOF" && c.unit === "PCT" && /Maintenance Cost Ratio/i.test(c.title) && sched.maintExpense !== undefined) {
+          if (Math.abs(c.actualValue - (Math.abs(sched.maintExpense) / revFail.expectedValue) * 100) <= pctCascTol) return true;
+          if (sched.totalRevenue !== undefined) {
+            const inferredCore = sched.totalRevenue - (sched.maintMfgAncillaryRev ?? 0) - (sched.otherRev ?? 0);
+            if (inferredCore > 0 && Math.abs(c.actualValue - (Math.abs(sched.maintExpense) / inferredCore) * 100) <= pctCascTol) return true;
+          }
+        }
+        // RT110-05: Single typo in Manufacturing Revenue breaks Backlog Rollforward & Book-to-Bill when mfgDeliveriesRev falls back to maintMfgAncillaryRev!
+        if (c.kind === "RAIL_BACKLOG_BOOK_TO_BILL_PROOF" && sched.mfgDeliveriesRev === undefined && sched.totalRevenue !== undefined) {
+          const inferredMfg = sched.totalRevenue - (sched.coreLeaseTerminalRev ?? 0) - (sched.otherRev ?? 0);
+          if (inferredMfg > 0) {
+            if (c.unit === "MONEY" && sched.begBacklog !== undefined && sched.newOrders !== undefined) {
+              const expEndBl = sched.begBacklog + sched.newOrders - inferredMfg;
+              if (Math.abs(c.actualValue - expEndBl) <= tightMoneyRel(expEndBl)) return true;
+            }
+            if (c.unit === "RATIO" && sched.newOrders !== undefined) {
+              if (Math.abs(c.actualValue - sched.newOrders / inferredMfg) <= ratioCascTol) return true;
+            }
+          }
+        }
+        if (c.kind === "RAIL_EBITDA_BRIDGE_PROOF" && c.unit === "PCT" && sched.adjEbitda !== undefined) {
+          if (Math.abs(c.actualValue - (sched.adjEbitda / revFail.expectedValue) * 100) <= pctCascTol) return true;
+        }
+      }
+      // RT110-05: Single typo in New Orders breaks Backlog Rollforward AND Book-to-Bill Ratio!
+      if (backlogFail && c.kind === "RAIL_BACKLOG_BOOK_TO_BILL_PROOF" && c.unit === "RATIO" && sched.begBacklog !== undefined && sched.endBacklog !== undefined && typeof c.actualValue === "number") {
+        const delivVal = sched.mfgDeliveriesRev ?? sched.maintMfgAncillaryRev;
+        if (delivVal && Math.abs(delivVal) > 0) {
+          const inferredOrders = sched.endBacklog - sched.begBacklog + Math.abs(delivVal);
+          if (inferredOrders >= 0 && Math.abs(c.actualValue - inferredOrders / Math.abs(delivVal)) <= ratioCascTol) return true;
+        }
+      }
+      if (gpFail && typeof gpFail.expectedValue === "number" && c.kind === "RAIL_MAINT_MARGIN_PROOF" && c.unit === "PCT" && /Gross Margin/i.test(c.title) && sched.totalRevenue && sched.totalRevenue > 0 && typeof c.actualValue === "number") {
+        if (Math.abs(c.actualValue - (gpFail.expectedValue / sched.totalRevenue) * 100) <= pctCascTol) return true;
+      }
+      if (ebFail && typeof ebFail.expectedValue === "number" && ebFail.expectedValue > 0 && typeof c.actualValue === "number") {
+        if (c.kind === "RAIL_EBITDA_BRIDGE_PROOF" && c.unit === "PCT" && sched.totalRevenue && sched.totalRevenue > 0) {
+          if (Math.abs(c.actualValue - (ebFail.expectedValue / sched.totalRevenue) * 100) <= pctCascTol) return true;
+        }
+        if (c.kind === "RAIL_FCF_CONV_PROOF" && c.unit === "PCT" && sched.freeCashFlow !== undefined) {
+          if (Math.abs(c.actualValue - (sched.freeCashFlow / ebFail.expectedValue) * 100) <= pctCascTol) return true;
+        }
+        if (c.kind === "RAIL_NET_DEBT_PROOF" && c.unit === "RATIO" && sched.netDebt !== undefined && sched.annualizationFactor > 0) {
+          if (Math.abs(c.actualValue - sched.netDebt / (ebFail.expectedValue * sched.annualizationFactor)) <= ratioCascTol) return true;
+        }
+        if (c.kind === "RAIL_INTEREST_COVERAGE_PROOF" && sched.interestExpense && Math.abs(sched.interestExpense) > 0) {
+          if (Math.abs(c.actualValue - ebFail.expectedValue / Math.abs(sched.interestExpense)) <= ratioCascTol) return true;
+        }
+      }
+      if (capexFail && typeof capexFail.expectedValue === "number" && typeof c.actualValue === "number") {
+        if (c.kind === "RAIL_CAPEX_DISPOSITIONS_PROOF" && /Net CapEx$/i.test(c.title) && sched.dispositionProceeds !== undefined) {
+          const expNet = capexFail.expectedValue - Math.abs(sched.dispositionProceeds);
+          if (Math.abs(c.actualValue - expNet) <= tightMoneyRel(expNet)) return true;
+        }
+        if (c.kind === "RAIL_FCF_CONV_PROOF" && c.unit === "MONEY" && sched.operatingCashFlow !== undefined) {
+          const expFcf = sched.operatingCashFlow - capexFail.expectedValue;
+          if (Math.abs(c.actualValue - expFcf) <= tightMoneyRel(expFcf)) return true;
+        }
+      }
+      if (netCapexFail && typeof netCapexFail.expectedValue === "number" && c.kind === "RAIL_FCF_CONV_PROOF" && c.unit === "MONEY" && sched.operatingCashFlow !== undefined && typeof c.actualValue === "number") {
+        const expFcf = sched.operatingCashFlow - netCapexFail.expectedValue;
+        if (Math.abs(c.actualValue - expFcf) <= tightMoneyRel(expFcf)) return true;
+      }
+      if (fcfFail && typeof fcfFail.expectedValue === "number" && c.kind === "RAIL_FCF_CONV_PROOF" && c.unit === "PCT" && sched.adjEbitda && sched.adjEbitda > 0 && typeof c.actualValue === "number") {
+        if (Math.abs(c.actualValue - (fcfFail.expectedValue / sched.adjEbitda) * 100) <= pctCascTol) return true;
+      }
+      if (ndFail && typeof ndFail.expectedValue === "number" && typeof c.actualValue === "number") {
+        if (c.kind === "RAIL_NET_DEBT_PROOF" && c.unit === "RATIO" && sched.adjEbitda && sched.adjEbitda > 0 && sched.annualizationFactor > 0) {
+          if (Math.abs(c.actualValue - ndFail.expectedValue / (sched.adjEbitda * sched.annualizationFactor)) <= ratioCascTol) return true;
+        }
+        // Single typo in Total Debt breaks Net Debt AND Fleet LTV / Debt-to-Equity!
+        if (c.kind === "RAIL_FLEET_LTV_PROOF" && sched.netDebt !== undefined && sched.unrestrictedCash !== undefined) {
+          const inferredDebt = sched.netDebt + sched.unrestrictedCash;
+          if (c.unit === "PCT" && sched.fleetNbv && sched.fleetNbv > 0 && Math.abs(c.actualValue - (inferredDebt / sched.fleetNbv) * 100) <= pctCascTol) return true;
+          if (c.unit === "RATIO" && sched.totalEquity && sched.totalEquity > 0 && Math.abs(c.actualValue - inferredDebt / sched.totalEquity) <= ratioCascTol) return true;
+        }
+      }
+      // RT110-05: Single typo in Total Debt when Net Debt or Cash row is absent — dedupe Debt/Equity & Net Leverage via Fleet LTV (and Net Leverage via Debt/Equity)!
+      if (!ndFail && ltvFail && sched.fleetNbv && sched.fleetNbv > 0 && sched.fleetLtvPct !== undefined && typeof c.actualValue === "number") {
+        const inferredDebt = (sched.fleetLtvPct / 100) * sched.fleetNbv;
+        if (c.kind === "RAIL_FLEET_LTV_PROOF" && c.unit === "RATIO" && sched.totalEquity && sched.totalEquity > 0) {
+          if (Math.abs(c.actualValue - inferredDebt / sched.totalEquity) <= ratioCascTol) return true;
+        }
+        if (c.kind === "RAIL_NET_DEBT_PROOF" && c.unit === "RATIO" && sched.adjEbitda && sched.adjEbitda > 0 && sched.annualizationFactor > 0 && sched.unrestrictedCash !== undefined) {
+          const inferredNd = inferredDebt - sched.unrestrictedCash;
+          if (Math.abs(c.actualValue - inferredNd / (sched.adjEbitda * sched.annualizationFactor)) <= ratioCascTol) return true;
+        }
+      }
+      if (!ndFail && !ltvFail && dteFail && sched.totalEquity && sched.totalEquity > 0 && sched.debtToEquity !== undefined && typeof c.actualValue === "number") {
+        const inferredDebt = sched.debtToEquity * sched.totalEquity;
+        if (c.kind === "RAIL_NET_DEBT_PROOF" && c.unit === "RATIO" && sched.adjEbitda && sched.adjEbitda > 0 && sched.annualizationFactor > 0 && sched.unrestrictedCash !== undefined) {
+          const inferredNd = inferredDebt - sched.unrestrictedCash;
+          if (Math.abs(c.actualValue - inferredNd / (sched.adjEbitda * sched.annualizationFactor)) <= ratioCascTol) return true;
+        }
+      }
+      return false;
+    };
+    const distinctRailFails = rFails.filter((c) => !isCascadingRailDerived(c));
+    const railScore = Math.max(0, Math.round(100 - distinctRailFails.length * 25 - railAudit.warningCount * 8));
+    const rTags: string[] = [];
+    const rCcy = railAudit.metrics.currency;
+    if (railAudit.metrics.latestTotalRevenue !== undefined) rTags.push(`Rev ${formatRailMoney(railAudit.metrics.latestTotalRevenue, rCcy)}`);
+    if (railAudit.metrics.latestFleetUtilPct !== undefined) rTags.push(`Util ${railAudit.metrics.latestFleetUtilPct.toFixed(1)}%`);
+    if (railAudit.metrics.latestRenewalRateChangePct !== undefined) rTags.push(`LPI ${railAudit.metrics.latestRenewalRateChangePct >= 0 ? "+" : ""}${railAudit.metrics.latestRenewalRateChangePct.toFixed(1)}%`);
+    if (railAudit.metrics.latestTeuThroughput !== undefined) rTags.push(`TEU ${(railAudit.metrics.latestTeuThroughput / 1e6).toFixed(2)}M`);
+    if (railAudit.metrics.latestFleetLtvPct !== undefined) rTags.push(`LTV ${railAudit.metrics.latestFleetLtvPct.toFixed(1)}%`);
+    pillars.push({
+      id: "RAILCAR_INTERMODAL_TERMINALS",
+      name: "Railcar, Intermodal & Port Terminals",
+      status: railAudit.overallStatus,
+      score: railScore,
+      weight: 1,
+      passCount: railAudit.passCount,
+      warningCount: railAudit.warningCount,
+      failCount: railAudit.failCount,
+      headline: `${railAudit.metrics.subsectorLabel} (${railAudit.metrics.periodCount} periods${rTags.length > 0 ? ` · ${rTags.join(" · ")}` : ""}): ${railAudit.passCount} Pass · ${railAudit.warningCount} Warn · ${railAudit.failCount} Fail`,
+    });
+    for (const c of railAudit.checks) {
+      if (c.status === "FAIL") {
+        const isDerived = isCascadingRailDerived(c);
+        pushFlag("RAILCAR_INTERMODAL_TERMINALS", "Railcar, Intermodal & Port Terminals", isDerived ? "HIGH" : "CRITICAL", "RED", c.title, c.detail, c.refs);
+      } else if (c.status === "WARNING") {
+        pushFlag("RAILCAR_INTERMODAL_TERMINALS", "Railcar, Intermodal & Port Terminals", "MEDIUM", "AMBER", c.title, c.detail, c.refs);
+      }
+    }
+  } else {
+    pillars.push({
+      id: "RAILCAR_INTERMODAL_TERMINALS",
+      name: "Railcar, Intermodal & Port Terminals",
+      status: "NOT_APPLICABLE",
+      score: null,
+      weight: 1,
+      passCount: 0,
+      warningCount: 0,
+      failCount: 0,
+      headline: "No Railcar Leasing/OEM, Intermodal Container Leasing or Marine Port Terminal schedule detected.",
+    });
+  }
+
+  // ── Pillar 92: Multi-Currency ASC 830 FX & Constant-Currency Audit (Weight 1 — 2×2% + 96×1% = 100%) ──
   const fxMat =
     safeMateriality !== undefined
       ? safeMateriality
@@ -13251,6 +13494,7 @@ export function runExecutiveDiligenceSuite(
     spaceAudit,
     cyberAudit,
     hospAudit,
+    railAudit,
     fx,
     saas,
     capTable,

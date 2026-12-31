@@ -276,7 +276,7 @@ describe("Crossfoot v11.5.0 — Institutional Elevators, Commercial HVAC & Build
       expect(html).toContain('id="open-bldg-btn"');
       expect(html).toContain('id="bldg-panel"');
       expect(html).toMatch(/9[3-9] Pillars/);
-      expect(html).toMatch(/Crossfoot v11\.[5-9]\.0/);
+      expect(html).toMatch(/Crossfoot v11\.[5-9]\.0|Crossfoot v1[2-9]\./);
       expect(html).not.toMatch(/\sstyle=/i);
     } finally {
       rmSync(dir, { recursive: true, force: true });

@@ -276,9 +276,9 @@ describe("Crossfoot v11.2.0 (HISTORIC 90-PILLAR DEAL-ROOM & 1,250 CANONICAL FNS 
       expect(html).toContain('id="open-aeromro-btn"');
       expect(html).toContain('id="aeromro-panel"');
       expect(html).toMatch(/\((?:9\d|100) Pillars\)/);
-      expect(html).toMatch(/Crossfoot v11\.\d+\./);
+      expect(html).toMatch(/Crossfoot v1[1-9]\.\d+\./);
       expect(html).not.toMatch(/\sstyle="/i);
-      expect(CROSSFOOT_VERSION).toMatch(/^11\.\d+\./);
+      expect(CROSSFOOT_VERSION).toMatch(/^1[1-9]\.\d+\./);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

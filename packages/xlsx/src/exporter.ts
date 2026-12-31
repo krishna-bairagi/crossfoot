@@ -111,6 +111,8 @@ import {
   formatCyberSubsectorLabel,
   formatHospMoney,
   formatHospSubsectorLabel,
+  formatRailMoney,
+  formatRailSubsectorLabel,
   type BinderAuditReport,
   type CovenantComplianceReport,
   type CrossfootReport,
@@ -203,6 +205,7 @@ import {
   type SpaceAuditReport,
   type CyberAuditReport,
   type HospAuditReport,
+  type RailAuditReport,
   type SaasCohortAuditReport,
   type EngagementMetadata,
   type ForensicAuditReport,
@@ -15627,5 +15630,221 @@ export function exportHospitalityCruiseResortsAuditXlsx(
   return buildCleanXlsxBytes([
     { name: "_Crossfoot_Hosp_Audit", rows: auditRows },
     { name: "_Crossfoot_Hosp_Sched", rows: schedRows },
+  ]);
+}
+
+/**
+ * Crossfoot v12.0.0 — Export Institutional Railcar, Intermodal Container Leasing & Marine Port Terminals Audit Workbook (.xlsx).
+ * Produces 2 clean tabs with live Excel =COUNTA / =COUNTIF KPIs + 62-column period schedule!
+ */
+export function exportRailcarIntermodalTerminalsAuditXlsx(
+  report: RailAuditReport,
+  meta?: EngagementMetadata,
+): Uint8Array {
+  // RT110-01 & RT110-15: Match hardened safeText + strictly valid styleIdx (0..9: 4=0.00%, 5=#,##0.00, 8=#,##0)!
+  const safeText = (s: string): string => {
+    const cleaned = String(s ?? "")
+      .replace(/[\r\n]+/g, " ")
+      .replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]/g, "?");
+    return /^[\s\x00-\x20]*[=+\-@]/.test(cleaned) ? `'${cleaned}` : cleaned;
+  };
+  const ccy = report.metrics.currency || "USD";
+  const numCell = (v: number | undefined, c = ccy): SimpleCellInput | string =>
+    v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: c.toUpperCase() === "JPY" ? 8 : 5 } : "—";
+  const pctCell = (v: number | undefined): SimpleCellInput | string =>
+    v !== undefined && Number.isFinite(v) ? { value: v / 100, styleIdx: 4 } : "—";
+  const decCell = (v: number | undefined): SimpleCellInput | string =>
+    v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: 5 } : "—";
+  const intCell = (v: number | undefined): SimpleCellInput | string =>
+    v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: Number.isInteger(v) ? 8 : 5 } : "—";
+
+  const fmtCheckVal = (val: number | undefined, unit: RailAuditReport["checks"][number]["unit"], c: string): string => {
+    if (val === undefined || !Number.isFinite(val)) return "—";
+    if (unit === "PCT") return `${val.toFixed(2)}%`;
+    if (unit === "RATIO") return `${val.toFixed(2)}×`;
+    if (unit === "COUNT") return Math.round(val).toLocaleString("en-US");
+    return formatRailMoney(val, c);
+  };
+
+  const metaRows: SimpleSheetInput["rows"] = [
+    ["Crossfoot Institutional Railcar, Intermodal Container Leasing & Marine Port Terminals Audit", `v${CROSSFOOT_VERSION}`],
+    ["Source Workbook", safeText(report.sourceName)],
+    ["Evaluated At (UTC)", report.evaluatedAtIso],
+    ["Subsector", safeText(report.metrics.subsectorLabel)],
+    ["Reporting Currency", safeText(ccy)],
+    ["Overall Status", report.overallStatus],
+  ];
+  if (meta?.clientName) metaRows.push(["Client / Entity", safeText(meta.clientName)]);
+  if (meta?.engagementPeriod) metaRows.push(["Engagement Period", safeText(meta.engagementPeriod)]);
+  if (meta?.preparedBy) metaRows.push(["Prepared By", safeText(meta.preparedBy)]);
+  if (meta?.reviewer) metaRows.push(["Reviewer", safeText(meta.reviewer)]);
+
+  const headerRowNum = metaRows.length + 8;
+  const firstDataRow = headerRowNum + 1;
+  const lastDataRow = firstDataRow + report.checks.length - 1;
+  const hasChecks = report.checks.length > 0;
+  const kpiRows: SimpleSheetInput["rows"] = [
+    [],
+    ["Audit Summary (Live Excel Formulas)", "Count"],
+    ["Total Checks", hasChecks ? { formula: `=COUNTA(A${firstDataRow}:A${lastDataRow})`, value: report.checks.length, styleIdx: 8 } : { value: 0, styleIdx: 8 }],
+    ["PASS Checks", hasChecks ? { formula: `=COUNTIF(E${firstDataRow}:E${lastDataRow},"PASS")`, value: report.passCount, styleIdx: 8 } : { value: 0, styleIdx: 8 }],
+    ["WARNING Watches", hasChecks ? { formula: `=COUNTIF(E${firstDataRow}:E${lastDataRow},"WARNING")`, value: report.warningCount, styleIdx: 8 } : { value: 0, styleIdx: 8 }],
+    ["FAIL Checks", hasChecks ? { formula: `=COUNTIF(E${firstDataRow}:E${lastDataRow},"FAIL")`, value: report.failCount, styleIdx: 8 } : { value: 0, styleIdx: 8 }],
+    [],
+  ];
+
+  const auditRows: SimpleSheetInput["rows"] = [
+    ...metaRows,
+    ...kpiRows,
+    ["Check ID", "Sheet", "Period", "Check Kind", "Status", "Title", "Expected", "Actual", "Variance", "Detail", "Source Cells"],
+    ...report.checks.map((c) => [
+      safeText(c.id),
+      safeText(c.sheetName),
+      safeText(c.period),
+      safeText(c.kind),
+      safeText(c.status),
+      safeText(c.title),
+      safeText(fmtCheckVal(c.expectedValue, c.unit, c.currency || ccy)),
+      safeText(fmtCheckVal(c.actualValue, c.unit, c.currency || ccy)),
+      safeText(fmtCheckVal(c.variance, c.unit, c.currency || ccy)),
+      safeText(c.detail),
+      safeText(c.refs.map((r) => `${r.sheet}!${r.address}`).join(", ")),
+    ]),
+  ];
+
+  const schedRows: SimpleSheetInput["rows"] = [
+    [
+      "Sheet",
+      "Period",
+      "Currency",
+      "Subsector",
+      "Ann. Factor",
+      "YTD/Partial",
+      "Core Lease / Terminal Rev",
+      "Maint / Mfg / Ancillary Rev",
+      "Other Rev",
+      "Total Revenue",
+      "Core Mix %",
+      "Beg Fleet Units",
+      "Fleet Additions",
+      "Fleet Disposals",
+      "End Fleet Units",
+      "Net Fleet Growth %",
+      "On-Hire Units",
+      "Fleet Utilization %",
+      "Avg Monthly Lease Rate",
+      "Avg Daily Per-Diem Rate",
+      "Expiring Lease Rate",
+      "Renewal Lease Rate",
+      "Renewal Rate Change (LPI) %",
+      "TEU Throughput",
+      "Rated Terminal Capacity (TEU)",
+      "Terminal Utilization %",
+      "Revenue / TEU",
+      "Intermodal Loads",
+      "Revenue / Load",
+      "Beg Backlog",
+      "New Orders",
+      "Mfg Deliveries Rev",
+      "End Backlog",
+      "Book-to-Bill (x)",
+      "Direct Fleet/Terminal OpEx",
+      "Maintenance Expense",
+      "Maintenance Cost Ratio %",
+      "Gross Profit",
+      "Gross Margin %",
+      "Operating Income (EBIT)",
+      "D&A",
+      "EBITDA Adjustments",
+      "Adj. EBITDA",
+      "Adj. EBITDA Margin %",
+      "Fleet / Newbuild CapEx",
+      "Maint / Terminal CapEx",
+      "Total Gross CapEx",
+      "Asset Disposition Proceeds",
+      "Net CapEx",
+      "Operating Cash Flow",
+      "Free Cash Flow",
+      "FCF Conversion %",
+      "Fleet NBV",
+      "Fleet LTV %",
+      "Total Equity",
+      "Debt / Equity (x)",
+      "Interest Expense",
+      "Interest Coverage (x)",
+      "Total Debt",
+      "Unrestricted Cash",
+      "Net Debt",
+      "Net Debt / Adj. EBITDA",
+    ],
+    ...report.schedule.map((s) => [
+      safeText(s.sheetName),
+      safeText(s.period),
+      safeText(s.currency),
+      safeText(formatRailSubsectorLabel(s.subsector)),
+      decCell(s.annualizationFactor),
+      s.isYtdOrPartial ? "Yes" : "No",
+      numCell(s.coreLeaseTerminalRev, s.currency),
+      numCell(s.maintMfgAncillaryRev, s.currency),
+      numCell(s.otherRev, s.currency),
+      numCell(s.totalRevenue, s.currency),
+      pctCell(s.coreMixPct),
+      intCell(s.begFleetUnits),
+      intCell(s.fleetAdded),
+      intCell(s.fleetDisposed),
+      intCell(s.endFleetUnits),
+      pctCell(s.netFleetGrowthPct),
+      intCell(s.onHireUnits),
+      pctCell(s.fleetUtilPct),
+      numCell(s.avgMonthlyLeaseRate, s.currency),
+      numCell(s.avgPerDiemRate, s.currency),
+      numCell(s.expiringLeaseRate, s.currency),
+      numCell(s.renewalLeaseRate, s.currency),
+      pctCell(s.renewalRateChangePct),
+      intCell(s.teuThroughput),
+      intCell(s.terminalCapacityTeu),
+      pctCell(s.terminalUtilPct),
+      numCell(s.revPerTeu, s.currency),
+      intCell(s.intermodalLoads),
+      numCell(s.revPerLoad, s.currency),
+      numCell(s.begBacklog, s.currency),
+      numCell(s.newOrders, s.currency),
+      numCell(s.mfgDeliveriesRev, s.currency),
+      numCell(s.endBacklog, s.currency),
+      decCell(s.bookToBill),
+      numCell(s.directFleetTerminalOpex, s.currency),
+      numCell(s.maintExpense, s.currency),
+      pctCell(s.maintCostRatioPct),
+      numCell(s.grossProfit, s.currency),
+      pctCell(s.grossMarginPct),
+      numCell(s.operatingIncome, s.currency),
+      numCell(s.depreciationAmort, s.currency),
+      numCell(s.ebitdaAdj, s.currency),
+      numCell(s.adjEbitda, s.currency),
+      pctCell(s.adjEbitdaMarginPct),
+      numCell(s.fleetNewbuildCapex, s.currency),
+      numCell(s.maintTerminalCapex, s.currency),
+      numCell(s.totalGrossCapex, s.currency),
+      numCell(s.dispositionProceeds, s.currency),
+      numCell(s.netCapex, s.currency),
+      numCell(s.operatingCashFlow, s.currency),
+      numCell(s.freeCashFlow, s.currency),
+      pctCell(s.fcfConversionPct),
+      numCell(s.fleetNbv, s.currency),
+      pctCell(s.fleetLtvPct),
+      numCell(s.totalEquity, s.currency),
+      decCell(s.debtToEquity),
+      numCell(s.interestExpense, s.currency),
+      decCell(s.interestCoverage),
+      numCell(s.totalDebt, s.currency),
+      numCell(s.unrestrictedCash, s.currency),
+      numCell(s.netDebt, s.currency),
+      decCell(s.netDebtToEbitda),
+    ]),
+  ];
+
+  return buildCleanXlsxBytes([
+    { name: "_Crossfoot_Rail_Audit", rows: auditRows },
+    { name: "_Crossfoot_Rail_Sched", rows: schedRows },
   ]);
 }

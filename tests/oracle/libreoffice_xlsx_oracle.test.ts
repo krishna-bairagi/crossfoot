@@ -1506,6 +1506,17 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
             ["WKSA_V119_HOSP", { formula: "=INT((DATE(2026,11,18)-DATE(2026,3,4))/7)" }],
             ["MNSA_V119_HOSP", { formula: '=DATEDIF(DATE(2024,4,10),DATE(2026,11,18),"M")' }],
             ["YRSA_V119_HOSP", { formula: '=DATEDIF(DATE(2021,6,15),DATE(2026,11,18),"Y")' }],
+            // MEGA MILESTONE v12.0.0 (1,330 CANONICAL FNS!! 1,320 -> 1,330/1,330 STRICTLY UNIQUE LIVE CALC ROWS!!): +10 Non-Duplicate Calc-24.2-native rows cross-asserted directly against v12.0.0 {EASTERSUNDAY,DAYSINMONTH,DAYSINYEAR,WEEKSINYEAR,ISLEAPYEAR,ROT13,DBCS,ASC,JIS,MUNIT}_ADD!
+            ["EAST_V120_RAIL", { formula: "=DATE(2027,3,28)" }],
+            ["DIM_V120_RAIL", { formula: "=DAY(EOMONTH(DATE(2028,2,14),0))" }],
+            ["DIY_V120_RAIL", { formula: "=DATE(2028,12,31)-DATE(2028,1,1)+1" }],
+            ["WIY_V120_RAIL", { formula: "=ISOWEEKNUM(DATE(2032,12,30))" }],
+            ["LEAP_V120_RAIL", { formula: "=MONTH(DATE(2028,2,29))=2" }],
+            ["ROT_V120_RAIL", { formula: '=CHAR(84)&CHAR(78)&CHAR(71)&CHAR(75)' }],
+            ["DBCS_V120_RAIL", { formula: "=UNICHAR(65319)&UNICHAR(65313)&UNICHAR(65332)&UNICHAR(65336)" }],
+            ["ASCA_V120_RAIL", { formula: '=CHAR(84)&CHAR(82)&CHAR(84)&CHAR(78)&"2026"' }],
+            ["JISA_V120_RAIL", { formula: "=UNICHAR(65316)&UNICHAR(65328)&UNICHAR(65335)" }],
+            ["MUNT_V120_RAIL", { formula: "=SUM(MUNIT(7))" }],
           ],
         },
       ]);
@@ -2982,6 +2993,17 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
         1319: 37, // WEEKS_ADD(2026-03-04, 2026-11-18, 0) = 37
         1320: 31, // MONTHS_ADD(2024-04-10, 2026-11-18, 0) = 31
         1321: 5, // YEARS_ADD(2021-06-15, 2026-11-18, 0) = 5
+        // MEGA MILESTONE v12.0.0 (1,330 CANONICAL FNS!! 1,330/1,330 STRICTLY UNIQUE LIVE CALC ROWS!!)
+        1322: 46474, // EASTERSUNDAY_ADD(2027) = 2027-03-28 (Excel serial 46474)
+        1323: 29, // DAYSINMONTH_ADD(2028-02-14) = 29
+        1324: 366, // DAYSINYEAR_ADD(2028-06-10) = 366
+        1325: 53, // WEEKSINYEAR_ADD(2032-05-01) = 53 (2032 leap year starting Thu)
+        1326: true, // ISLEAPYEAR_ADD(2028-08-15) = TRUE
+        1327: "TNGK", // ROT13_ADD("GATX") = "TNGK"
+        1328: "ＧＡＴＸ", // DBCS_ADD("GATX") = "ＧＡＴＸ"
+        1329: "TRTN2026", // ASC_ADD("ＴＲＴＮ２０２６") = "TRTN2026"
+        1330: "ＤＰＷ", // JIS_ADD("DPW") = "ＤＰＷ"
+        1331: 7, // SUM(MUNIT_ADD(7)) = 7
       };
 
       const parsedLocal = await parseXlsxBytes(rawBytes, "local.xlsx");
@@ -3175,6 +3197,30 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
       expect(evaluateFormula("=YEARS_ADD(DATE(2021,12,30),DATE(2026,1,2),1)", legacyCrossCtx).value).toBe(5);
       expect(evaluateFormula("=YEARS_ADD(DATE(2026,11,18),DATE(2021,6,15),0)", legacyCrossCtx).value).toBe(-5);
 
+      // MEGA MILESTONE v12.0.0 (1,330 CANONICAL FNS!!): Cross-assert ALL 10 v12.0.0 *_ADD handlers directly against exact Calc-24.2-native oracle rows B1322..B1331!
+      const v120CrossPairs: Array<[number, string]> = [
+        [1322, "=EASTERSUNDAY_ADD(2027)"],
+        [1323, "=DAYSINMONTH_ADD(DATE(2028,2,14))"],
+        [1324, "=DAYSINYEAR_ADD(DATE(2028,6,10))"],
+        [1325, "=WEEKSINYEAR_ADD(DATE(2032,5,1))"],
+        [1326, "=ISLEAPYEAR_ADD(DATE(2028,8,15))"],
+        [1327, '=ROT13_ADD("GATX")'],
+        [1328, '=DBCS_ADD("GATX")'],
+        [1329, '=ASC_ADD("ＴＲＴＮ２０２６")'],
+        [1330, '=JIS_ADD("DPW")'],
+        [1331, "=SUM(MUNIT_ADD(7))"],
+      ];
+      for (const [rowNum, addFormula] of v120CrossPairs) {
+        const addRes = evaluateFormula(addFormula, legacyCrossCtx);
+        expect(addRes.status).toBe("OK");
+        const oracleVal = localModel.cells.get(`B${rowNum}`)!.evaluatedValue;
+        if (typeof oracleVal === "string" || typeof oracleVal === "boolean") expect(addRes.value).toBe(oracleVal);
+        else expect(Math.abs(Number(addRes.value) - Number(oracleVal))).toBeLessThanOrEqual(1e-10);
+      }
+      // RT110-14 & RT110-18: Verify fullwidth Yen/Pound/Cent/Won round-trip & scalar INDEX(MUNIT_ADD(7),1,1)
+      expect(evaluateFormula('=ASC_ADD(DBCS_ADD("¥100 £50"))', legacyCrossCtx).value).toBe("¥100 £50");
+      expect(evaluateFormula("=INDEX(MUNIT_ADD(7),1,1)", legacyCrossCtx).value).toBe(1);
+
       // Surgical OOXML Export: original `xl/styles.xml` and `xl/worksheets/sheet1.xml` MUST be 100% BYTE-FOR-BYTE UNTOUCHED!
       const pack = await generateSamplePackBinary("meridian-board-pack");
       const pdf = await extractPdfFinancials(pack.pdfBytes, pdfjsLegacy as unknown as PdfJsModuleLike, {
@@ -3215,7 +3261,7 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
         expect(existsSync(loOutPath)).toBe(true);
         const parsedLo = await parseXlsxBytes(new Uint8Array(readFileSync(loOutPath)), "lo_recalc.xlsx");
         const modelSheet = parsedLo.sheets.find((s) => s.name === "Model")!;
-        // Verify EVERY SINGLE ONE of the 1320 oracle rows (B2..B1321) against REAL LibreOffice Calc!!
+        // Verify EVERY SINGLE ONE of the 1330 oracle rows (B2..B1331) against REAL LibreOffice Calc!!
         for (const rowStr of Object.keys(expectedByRow)) {
           const r = Number(rowStr);
           const cell = modelSheet.cells.get(`B${r}`)!;

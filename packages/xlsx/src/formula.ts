@@ -1164,6 +1164,8 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     "FLOOR.MATH_ADD", "CEILING.MATH_ADD", "ISO.CEILING_ADD",
     "CEILING.PRECISE_ADD", "FLOOR.PRECISE_ADD", "ECMA.CEILING_ADD",
     "GAMMALN.PRECISE_ADD", "ERF.PRECISE_ADD", "ERFC.PRECISE_ADD", "ENCODEURL_ADD",
+    "EASTERSUNDAY_ADD", "DAYSINMONTH_ADD", "DAYSINYEAR_ADD", "WEEKSINYEAR_ADD",
+    "ISLEAPYEAR_ADD", "ROT13_ADD", "DBCS_ADD", "ASC_ADD", "JIS_ADD",
   ]);
   // RT36-04 + RT37-15 + RT42-14 + v5.4.0: Full multi-arg elementwise broadcast inside ARRAYFORMULA!
   const ELEMENTWISE_MULTIARG_FNS = new Set([
@@ -12626,11 +12628,17 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       };
     }
     case "MUNIT":
+    case "MUNIT_ADD":
     case "LEGACY.MUNIT": {
       if (args.length !== 1) return { status: "ERROR", errorCode: "#VALUE!" };
-      if (fn === "LEGACY.MUNIT" && args[0]!.kind === "empty_arg") return { status: "ERROR", errorCode: "#VALUE!" };
+      const isStrictMunit = fn === "LEGACY.MUNIT" || fn === "MUNIT_ADD";
+      if (isStrictMunit && args[0]!.kind === "empty_arg") return { status: "ERROR", errorCode: "#VALUE!" };
+      if (fn === "MUNIT_ADD" && (args[0]!.kind === "range" || (args[0]!.kind === "name" && resolveAstToRefNode(args[0]!, ctx)?.kind === "range"))) {
+        return { status: "ERROR", errorCode: "#VALUE!" };
+      }
       const dRes = evaluateAst(args[0]!, ctx);
       if (dRes.status !== "OK") return dRes;
+      if (dRes.lambda || (fn === "MUNIT_ADD" && dRes.matrix)) return { status: "ERROR", errorCode: "#VALUE!" };
       if (typeof dRes.value === "boolean") return { status: "ERROR", errorCode: "#VALUE!" };
       const dRaw = toArithNum(dRes.value);
       if (Number.isNaN(dRaw) || !Number.isFinite(dRaw)) return { status: "ERROR", errorCode: "#VALUE!" };
@@ -15019,10 +15027,11 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       return { status: "OK", value: gm.matrix[0]?.[0] ?? null };
     }
     case "ASC":
+    case "ASC_ADD":
     case "HALFWIDTH":
     case "LEGACY.ASC": {
       if (args.length !== 1) return { status: "ERROR", errorCode: "#VALUE!" };
-      const strictHw = fn === "LEGACY.ASC" || fn === "HALFWIDTH";
+      const strictHw = fn === "LEGACY.ASC" || fn === "HALFWIDTH" || fn === "ASC_ADD";
       if (strictHw && (args[0]!.kind === "empty_arg" || args[0]!.kind === "range" || resolveAstToRefNode(args[0]!, ctx)?.kind === "range")) {
         return { status: "ERROR", errorCode: "#VALUE!" };
       }
@@ -15033,10 +15042,11 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       return { status: "OK", value: convertFullwidthToHalfwidth(toExcelText(r.value)) };
     }
     case "JIS":
+    case "JIS_ADD":
     case "FULLWIDTH":
     case "LEGACY.JIS": {
       if (args.length !== 1) return { status: "ERROR", errorCode: "#VALUE!" };
-      const strictFw = fn === "LEGACY.JIS" || fn === "FULLWIDTH";
+      const strictFw = fn === "LEGACY.JIS" || fn === "FULLWIDTH" || fn === "JIS_ADD";
       if (strictFw && (args[0]!.kind === "empty_arg" || args[0]!.kind === "range" || resolveAstToRefNode(args[0]!, ctx)?.kind === "range")) {
         return { status: "ERROR", errorCode: "#VALUE!" };
       }
@@ -15178,16 +15188,18 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       return Number.isFinite(out) ? { status: "OK", value: out } : { status: "ERROR", errorCode: "#NUM!" };
     }
     case "DBCS":
+    case "DBCS_ADD":
     case "LEGACY.DBCS": {
       if (args.length !== 1) return { status: "ERROR", errorCode: "#VALUE!" };
-      if (fn === "LEGACY.DBCS") {
+      const isStrictDbcs = fn === "LEGACY.DBCS" || fn === "DBCS_ADD";
+      if (isStrictDbcs) {
         if (args[0]!.kind === "empty_arg" || args[0]!.kind === "range" || resolveAstToRefNode(args[0]!, ctx)?.kind === "range") {
           return { status: "ERROR", errorCode: "#VALUE!" };
         }
       }
       const r = evaluateAst(args[0]!, ctx);
       if (r.status !== "OK") return r;
-      if (fn === "LEGACY.DBCS" && (typeof r.value === "boolean" || r.matrix)) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (r.lambda || (isStrictDbcs && (typeof r.value === "boolean" || r.matrix))) return { status: "ERROR", errorCode: "#VALUE!" };
       return { status: "OK", value: convertHalfwidthToFullwidth(toExcelText(r.value)) };
     }
     case "EUROCONVERT":
@@ -15612,19 +15624,26 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       return { status: "OK", value: Math.min(1, Math.max(0, sum)) };
     }
     case "ISLEAPYEAR":
+    case "ISLEAPYEAR_ADD":
     case "LEGACY.ISLEAPYEAR":
     case "DAYSINMONTH":
+    case "DAYSINMONTH_ADD":
     case "LEGACY.DAYSINMONTH":
     case "DAYSINYEAR":
+    case "DAYSINYEAR_ADD":
     case "LEGACY.DAYSINYEAR":
     case "WEEKSINYEAR":
+    case "WEEKSINYEAR_ADD":
     case "LEGACY.WEEKSINYEAR": {
       if (args.length !== 1) return { status: "ERROR", errorCode: "#VALUE!" };
-      const isLegacyCal = fn === "LEGACY.ISLEAPYEAR" || fn === "LEGACY.DAYSINMONTH" || fn === "LEGACY.DAYSINYEAR" || fn === "LEGACY.WEEKSINYEAR";
+      const isLegacyCal = fn.startsWith("LEGACY.") || fn.endsWith("_ADD");
       if (isLegacyCal && args[0]!.kind === "empty_arg") return { status: "ERROR", errorCode: "#VALUE!" };
+      if (fn.endsWith("_ADD") && (args[0]!.kind === "range" || (args[0]!.kind === "name" && resolveAstToRefNode(args[0]!, ctx)?.kind === "range"))) {
+        return { status: "ERROR", errorCode: "#VALUE!" };
+      }
       const r0 = evaluateAst(args[0]!, ctx);
       if (r0.status !== "OK") return r0;
-      if (isLegacyCal && typeof r0.value === "boolean") return { status: "ERROR", errorCode: "#VALUE!" };
+      if (r0.lambda || (isLegacyCal && (typeof r0.value === "boolean" || r0.matrix))) return { status: "ERROR", errorCode: "#VALUE!" };
       const ser = parseExcelDateArg(r0.value);
       if (Number.isNaN(ser)) return { status: "ERROR", errorCode: "#VALUE!" };
       // RT94-15: Reject serial < 1 (e.g. "1899-12-31" -> serial 0, ymd.d === 0) with #NUM!
@@ -15632,9 +15651,9 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       const ymd = excelSerialToYmd(ser);
       if (!ymd || ymd.y < 1900 || ymd.d < 1) return { status: "ERROR", errorCode: "#NUM!" };
       const gregLeap = (ymd.y % 4 === 0 && ymd.y % 100 !== 0) || ymd.y % 400 === 0;
-      if (fn === "ISLEAPYEAR" || fn === "LEGACY.ISLEAPYEAR") return { status: "OK", value: gregLeap };
-      if (fn === "DAYSINYEAR" || fn === "LEGACY.DAYSINYEAR") return { status: "OK", value: gregLeap ? 366 : 365 };
-      if (fn === "DAYSINMONTH" || fn === "LEGACY.DAYSINMONTH") {
+      if (fn === "ISLEAPYEAR" || fn === "ISLEAPYEAR_ADD" || fn === "LEGACY.ISLEAPYEAR") return { status: "OK", value: gregLeap };
+      if (fn === "DAYSINYEAR" || fn === "DAYSINYEAR_ADD" || fn === "LEGACY.DAYSINYEAR") return { status: "OK", value: gregLeap ? 366 : 365 };
+      if (fn === "DAYSINMONTH" || fn === "DAYSINMONTH_ADD" || fn === "LEGACY.DAYSINMONTH") {
         const md = [31, gregLeap ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
         return { status: "OK", value: md[ymd.m - 1]! };
       }
@@ -15702,12 +15721,17 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       return { status: "OK", value: yDiff + (afterAnniv ? 1 : 0) };
     }
     case "EASTERSUNDAY":
+    case "EASTERSUNDAY_ADD":
     case "LEGACY.EASTERSUNDAY": {
       if (args.length !== 1) return { status: "ERROR", errorCode: "#VALUE!" };
-      if (fn === "LEGACY.EASTERSUNDAY" && args[0]!.kind === "empty_arg") return { status: "ERROR", errorCode: "#VALUE!" };
+      const isStrictEaster = fn === "LEGACY.EASTERSUNDAY" || fn === "EASTERSUNDAY_ADD";
+      if (isStrictEaster && args[0]!.kind === "empty_arg") return { status: "ERROR", errorCode: "#VALUE!" };
+      if (fn === "EASTERSUNDAY_ADD" && (args[0]!.kind === "range" || (args[0]!.kind === "name" && resolveAstToRefNode(args[0]!, ctx)?.kind === "range"))) {
+        return { status: "ERROR", errorCode: "#VALUE!" };
+      }
       const r0 = evaluateAst(args[0]!, ctx);
       if (r0.status !== "OK") return r0;
-      if (fn === "LEGACY.EASTERSUNDAY" && typeof r0.value === "boolean") return { status: "ERROR", errorCode: "#VALUE!" };
+      if (r0.lambda || (isStrictEaster && (typeof r0.value === "boolean" || r0.matrix))) return { status: "ERROR", errorCode: "#VALUE!" };
       const yrRaw = toArithNum(r0.value);
       if (Number.isNaN(yrRaw)) return { status: "ERROR", errorCode: "#VALUE!" };
       const Y = Math.trunc(yrRaw);
@@ -15731,9 +15755,10 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       return ser === null ? { status: "ERROR", errorCode: "#NUM!" } : { status: "OK", value: ser };
     }
     case "ROT13":
+    case "ROT13_ADD":
     case "LEGACY.ROT13": {
       if (args.length !== 1) return { status: "ERROR", errorCode: "#VALUE!" };
-      const isLegRot = fn === "LEGACY.ROT13";
+      const isLegRot = fn === "LEGACY.ROT13" || fn === "ROT13_ADD";
       if (isLegRot) {
         if (args[0]!.kind === "empty_arg" || args[0]!.kind === "range" || resolveAstToRefNode(args[0]!, ctx)?.kind === "range") {
           return { status: "ERROR", errorCode: "#VALUE!" };
@@ -15741,7 +15766,7 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       }
       const r0 = evaluateAst(args[0]!, ctx);
       if (r0.status !== "OK") return r0;
-      if (isLegRot && (typeof r0.value === "boolean" || r0.matrix)) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (r0.lambda || (isLegRot && (typeof r0.value === "boolean" || r0.matrix))) return { status: "ERROR", errorCode: "#VALUE!" };
       const txt = toExcelText(r0.value);
       const out = txt.replace(/[A-Za-z]/g, (ch) => {
         const base = ch <= "Z" ? 65 : 97;
@@ -19109,13 +19134,23 @@ const FW_TO_HW_KATA = new Map<string, string>([
 ]);
 const HW_TO_FW_KATA = new Map<string, string>(FW_KATA_PAIRS.map(([fw, hw]) => [hw, fw]));
 
+// RT110-14: Fullwidth <-> Halfwidth currency/symbol pairs (Yen, Cent, Pound, Not, Broken Bar, Won) per JIS/Excel/Calc DBCS spec!
+const FW_SYM_TO_HW = new Map<string, string>([
+  ["\uFFE0", "\u00A2"], ["\uFFE1", "\u00A3"], ["\uFFE2", "\u00AC"],
+  ["\uFFE4", "\u00A6"], ["\uFFE5", "\u00A5"], ["\uFFE6", "\u20A9"],
+]);
+const HW_SYM_TO_FW = new Map<string, string>([
+  ["\u00A2", "\uFFE0"], ["\u00A3", "\uFFE1"], ["\u00AC", "\uFFE2"],
+  ["\u00A6", "\uFFE4"], ["\u00A5", "\uFFE5"], ["\u20A9", "\uFFE6"],
+]);
+
 function convertFullwidthToHalfwidth(s: string): string {
   let out = "";
   for (const ch of s) {
     const cp = ch.codePointAt(0)!;
     if (cp === 0x3000) out += " ";
     else if (cp >= 0xff01 && cp <= 0xff5e) out += String.fromCharCode(cp - 0xfee0);
-    else out += FW_TO_HW_KATA.get(ch) ?? ch;
+    else out += FW_SYM_TO_HW.get(ch) ?? FW_TO_HW_KATA.get(ch) ?? ch;
   }
   return out;
 }
@@ -19150,7 +19185,7 @@ function convertHalfwidthToFullwidth(s: string): string {
     const cp = ch.codePointAt(0)!;
     if (cp === 0x20) out += "\u3000";
     else if (cp >= 0x21 && cp <= 0x7e) out += String.fromCharCode(cp + 0xfee0);
-    else out += HW_TO_FW_KATA.get(ch) ?? ch;
+    else out += HW_SYM_TO_FW.get(ch) ?? HW_TO_FW_KATA.get(ch) ?? ch;
   }
   return out;
 }

@@ -280,8 +280,8 @@ describe("Crossfoot v11.1.0 — Institutional Home Improvement, Building Materia
       expect(parsedXlsx.sheets.map((s) => s.name)).toEqual(["_Crossfoot_HomeImp_Audit", "_Crossfoot_HomeImp_Sched"]);
 
       const html = readFileSync(join(process.cwd(), "apps/web/public/index.html"), "utf8");
-      expect(CROSSFOOT_VERSION).toMatch(/^11\.\d+\./);
-      expect(html).toMatch(/Crossfoot v11\.\d+\./);
+      expect(CROSSFOOT_VERSION).toMatch(/^1[1-9]\.\d+\./);
+      expect(html).toMatch(/Crossfoot v1[1-9]\.\d+\./);
       expect(html).toContain('id="open-homeimp-btn"');
       expect(html).toContain('id="homeimp-panel"');
       expect(html).toMatch(/\((?:89|9\d) Pillars\)/);

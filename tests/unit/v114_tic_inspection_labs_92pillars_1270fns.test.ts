@@ -284,7 +284,7 @@ describe("Crossfoot v11.4.0 — Institutional Testing, Inspection, Certification
       expect(html).toContain("id=\"open-tic-btn\"");
       expect(html).toContain("id=\"tic-panel\"");
       expect(html).toMatch(/\b9[2-9]\s+Pillars\b/);
-      expect(html).toMatch(/Crossfoot v11\.\d+\.\d+/);
+      expect(html).toMatch(/Crossfoot v1[1-9]\.\d+\.\d+/);
       expect(html).not.toMatch(/\sstyle=/i);
     } finally {
       rmSync(dir, { recursive: true, force: true });

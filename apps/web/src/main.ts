@@ -214,6 +214,10 @@ import {
   formatHospSubsectorLabel,
   renderHospitalityCruiseResortsAuditMarkdown,
   runHospitalityCruiseResortsAudit,
+  formatRailMoney,
+  formatRailSubsectorLabel,
+  renderRailcarIntermodalTerminalsAuditMarkdown,
+  runRailcarIntermodalTerminalsAudit,
   formatChemUnitMoney,
   buildSaasAuditMemoMarkdown,
   buildSignOffLedgerCsv,
@@ -435,6 +439,7 @@ import {
   type SpaceAuditReport,
   type CyberAuditReport,
   type HospAuditReport,
+  type RailAuditReport,
   type ReviewerSignOff,
   type RoundingMode,
   type SaasCohortAuditReport,
@@ -546,6 +551,7 @@ import {
   exportSpaceSatellitesAuditXlsx,
   exportCybersecurityObservabilityAuditXlsx,
   exportHospitalityCruiseResortsAuditXlsx,
+  exportRailcarIntermodalTerminalsAuditXlsx,
   exportSaasCohortAuditXlsx,
   exportSensitivityXlsx,
   exportSurgicalAuditedXlsx,
@@ -746,6 +752,7 @@ interface StudioState {
   spaceReport: SpaceAuditReport | null;
   cyberReport: CyberAuditReport | null;
   hospReport: HospAuditReport | null;
+  railReport: RailAuditReport | null;
   dealRoomReport: DealRoomDiligenceReport | null;
   activeExcelRiskKind: string | null;
   excelRiskCursor: number;
@@ -889,6 +896,7 @@ const state: StudioState = {
   spaceReport: null,
   cyberReport: null,
   hospReport: null,
+  railReport: null,
   dealRoomReport: null,
   activeExcelRiskKind: null,
   excelRiskCursor: 0,
@@ -2510,6 +2518,12 @@ function recomputeReportAndRender(): void {
     recomputeAndRenderHospPanel();
   } else {
     state.hospReport = null;
+  }
+  const railPanel = document.getElementById("rail-panel");
+  if (railPanel && !railPanel.classList.contains("hidden")) {
+    recomputeAndRenderRailPanel();
+  } else {
+    state.railReport = null;
   }
   const drPanel = document.getElementById("dealroom-panel");
   if (drPanel && !drPanel.classList.contains("hidden")) {
@@ -5335,6 +5349,7 @@ function wireEvents(): void {
   wireSpacePanelEvents();
   wireCyberPanelEvents();
   wireHospPanelEvents();
+  wireRailPanelEvents();
   wireDealRoomPanelEvents();
   wireManualSnipDrag();
 }
@@ -5440,6 +5455,7 @@ function resetSensitivityAndRiskUi(): void {
   state.spaceReport = null;
   state.cyberReport = null;
   state.hospReport = null;
+  state.railReport = null;
   state.dealRoomReport = null;
   lastSensWorkbookFileName = "";
   const sensPanel = document.getElementById("sensitivity-panel");
@@ -6788,6 +6804,26 @@ function resetSensitivityAndRiskUi(): void {
   if (hospGrid) clearChildren(hospGrid);
   const hospTbody = document.getElementById("hosp-checks-tbody");
   if (hospTbody) clearChildren(hospTbody);
+  document.getElementById("rail-panel")?.classList.add("hidden");
+  document.getElementById("open-rail-btn")?.setAttribute("aria-expanded", "false");
+  const railSummary = document.getElementById("rail-summary");
+  if (railSummary) railSummary.textContent = "";
+  const railExpBtn = document.getElementById("rail-export-xlsx-btn") as HTMLButtonElement | null;
+  if (railExpBtn) railExpBtn.disabled = true;
+  const railCopyBtn = document.getElementById("rail-copy-md-btn") as HTMLButtonElement | null;
+  railCopyGen++;
+  if (railCopyTimer) {
+    clearTimeout(railCopyTimer);
+    railCopyTimer = null;
+  }
+  if (railCopyBtn) {
+    railCopyBtn.disabled = true;
+    railCopyBtn.textContent = "Copy Railcar Memo";
+  }
+  const railGrid = document.getElementById("rail-summary-grid");
+  if (railGrid) clearChildren(railGrid);
+  const railTbody = document.getElementById("rail-checks-tbody");
+  if (railTbody) clearChildren(railTbody);
   const autoGrid = document.getElementById("auto-summary-grid");
   if (autoGrid) clearChildren(autoGrid);
   const autoTbody = document.getElementById("auto-checks-tbody");
@@ -8633,12 +8669,14 @@ function recomputeAndRenderDealRoomPanel(): void {
               ? "sev-pill sev-pill-GREEN"
               : "sev-pill";
       const card = el("div", cardCls);
-      if (p.id === "INFO_SERVICES_RATINGS" || p.id === "EXCHANGES_MARKET_INFRA" || p.id === "MEDTECH_DEVICES_DIAG" || p.id === "EPC_CONSTRUCTION_AGGREGATES" || p.id === "INSURANCE_BROKERS_MGA" || p.id === "AIRPORTS_TOLLROADS_INFRA" || p.id === "MINING_METALS_ROYALTIES" || p.id === "SPECIALTY_DISTRIBUTION_WHOLESALE" || p.id === "LIFE_ANNUITY_REINSURANCE" || p.id === "TIMBER_FORESTRY_REITS" || p.id === "OILFIELD_SERVICES_DRILLING" || p.id === "SELF_STORAGE_COLD_REITS" || p.id === "HOME_IMPROVEMENT_HARDLINES" || p.id === "AEROSPACE_MRO_ENGINES" || p.id === "SPECIALTY_CHEMICALS_GASES" || p.id === "TIC_INSPECTION_LABS" || p.id === "BUILDING_SYSTEMS_HVAC" || p.id === "WATER_UTILITIES_TREATMENT" || p.id === "SPACE_SATELLITES_GEOSPATIAL" || p.id === "CYBERSECURITY_OBSERVABILITY" || p.id === "HOSPITALITY_CRUISE_RESORTS") {
+      if (p.id === "INFO_SERVICES_RATINGS" || p.id === "EXCHANGES_MARKET_INFRA" || p.id === "MEDTECH_DEVICES_DIAG" || p.id === "EPC_CONSTRUCTION_AGGREGATES" || p.id === "INSURANCE_BROKERS_MGA" || p.id === "AIRPORTS_TOLLROADS_INFRA" || p.id === "MINING_METALS_ROYALTIES" || p.id === "SPECIALTY_DISTRIBUTION_WHOLESALE" || p.id === "LIFE_ANNUITY_REINSURANCE" || p.id === "TIMBER_FORESTRY_REITS" || p.id === "OILFIELD_SERVICES_DRILLING" || p.id === "SELF_STORAGE_COLD_REITS" || p.id === "HOME_IMPROVEMENT_HARDLINES" || p.id === "AEROSPACE_MRO_ENGINES" || p.id === "SPECIALTY_CHEMICALS_GASES" || p.id === "TIC_INSPECTION_LABS" || p.id === "BUILDING_SYSTEMS_HVAC" || p.id === "WATER_UTILITIES_TREATMENT" || p.id === "SPACE_SATELLITES_GEOSPATIAL" || p.id === "CYBERSECURITY_OBSERVABILITY" || p.id === "HOSPITALITY_CRUISE_RESORTS" || p.id === "RAILCAR_INTERMODAL_TERMINALS") {
         card.setAttribute("role", "button");
         card.setAttribute("tabindex", "0");
         const openPillarPanel = () => {
           const panelId =
-            p.id === "HOSPITALITY_CRUISE_RESORTS"
+            p.id === "RAILCAR_INTERMODAL_TERMINALS"
+              ? "rail-panel"
+              : p.id === "HOSPITALITY_CRUISE_RESORTS"
               ? "hosp-panel"
               : p.id === "CYBERSECURITY_OBSERVABILITY"
               ? "cyber-panel"
@@ -8680,7 +8718,9 @@ function recomputeAndRenderDealRoomPanel(): void {
                                             ? "exchanges-panel"
                                             : "infoservices-panel";
           const btnId =
-            p.id === "HOSPITALITY_CRUISE_RESORTS"
+            p.id === "RAILCAR_INTERMODAL_TERMINALS"
+              ? "open-rail-btn"
+              : p.id === "HOSPITALITY_CRUISE_RESORTS"
               ? "open-hosp-btn"
               : p.id === "CYBERSECURITY_OBSERVABILITY"
               ? "open-cyber-btn"
@@ -8725,7 +8765,8 @@ function recomputeAndRenderDealRoomPanel(): void {
           if (panel) {
             panel.classList.remove("hidden");
             document.getElementById(btnId)?.setAttribute("aria-expanded", "true");
-            if (p.id === "HOSPITALITY_CRUISE_RESORTS") recomputeAndRenderHospPanel();
+            if (p.id === "RAILCAR_INTERMODAL_TERMINALS") recomputeAndRenderRailPanel();
+            else if (p.id === "HOSPITALITY_CRUISE_RESORTS") recomputeAndRenderHospPanel();
             else if (p.id === "CYBERSECURITY_OBSERVABILITY") recomputeAndRenderCyberPanel();
             else if (p.id === "SPACE_SATELLITES_GEOSPATIAL") recomputeAndRenderSpacePanel();
             else if (p.id === "WATER_UTILITIES_TREATMENT") recomputeAndRenderWaterPanel();
@@ -30542,6 +30583,233 @@ function wireHospPanelEvents(): void {
     } catch {
       if (gen === hospCopyGen) {
         showErrorBanner("Clipboard write blocked by browser — download Hospitality .xlsx instead.");
+      }
+    }
+  });
+}
+
+// ── Crossfoot v12.0.0 (MEGA MILESTONE · 98-Pillar Deal-Room · 1,330 Canonical Fns!): Railcar, Intermodal Container Leasing & Marine Port Terminals Audit Drawer ──
+let railCopyGen = 0;
+let railCopyTimer: ReturnType<typeof setTimeout> | null = null;
+
+function closeRailPanel(): void {
+  const panel = document.getElementById("rail-panel");
+  const openBtn = document.getElementById("open-rail-btn");
+  const copyBtn = document.getElementById("rail-copy-md-btn");
+  panel?.classList.add("hidden");
+  openBtn?.setAttribute("aria-expanded", "false");
+  railCopyGen++;
+  if (railCopyTimer) {
+    clearTimeout(railCopyTimer);
+    railCopyTimer = null;
+  }
+  if (copyBtn) copyBtn.textContent = "Copy Railcar Memo";
+}
+
+function recomputeAndRenderRailPanel(): void {
+  const summaryEl = document.getElementById("rail-summary");
+  const gridEl = document.getElementById("rail-summary-grid");
+  const tbody = document.getElementById("rail-checks-tbody");
+  const exportBtn = document.getElementById("rail-export-xlsx-btn") as HTMLButtonElement | null;
+  const copyBtn = document.getElementById("rail-copy-md-btn") as HTMLButtonElement | null;
+  if (!summaryEl || !gridEl || !tbody) return;
+
+  if (!state.xlsxModel && !state.pdfModel) {
+    state.railReport = null;
+    railCopyGen++;
+    if (railCopyTimer) {
+      clearTimeout(railCopyTimer);
+      railCopyTimer = null;
+    }
+    if (exportBtn) exportBtn.disabled = true;
+    if (copyBtn) {
+      copyBtn.disabled = true;
+      copyBtn.textContent = "Copy Railcar Memo";
+    }
+    summaryEl.textContent = "Upload a Railcar Leasing/OEM, Intermodal Container Lessor or Marine Port Terminal workbook or PDF to audit.";
+    clearChildren(gridEl);
+    clearChildren(tbody);
+    return;
+  }
+
+  const report = runRailcarIntermodalTerminalsAudit({
+    xlsxModel: state.xlsxModel ?? undefined,
+    pdfDoc: state.pdfModel ?? undefined,
+    sourceName: state.xlsxModel?.fileName ?? state.pdfModel?.fileName ?? "railcar_intermodal_terminals.xlsx",
+  });
+  state.railReport = report;
+  const hasData = report.overallStatus !== "INCOMPLETE";
+  if (exportBtn) exportBtn.disabled = !hasData;
+  if (copyBtn) copyBtn.disabled = !hasData;
+
+  clearChildren(gridEl);
+  clearChildren(tbody);
+
+  if (!hasData) {
+    railCopyGen++;
+    if (railCopyTimer) {
+      clearTimeout(railCopyTimer);
+      railCopyTimer = null;
+    }
+    if (copyBtn) copyBtn.textContent = "Copy Railcar Memo";
+    summaryEl.textContent = "No Railcar Leasing/OEM, Intermodal Container Leasing or Marine Port Terminal schedule detected.";
+    return;
+  }
+
+  const m = report.metrics;
+  const rCcy = m.currency || "USD";
+  summaryEl.textContent = `${report.overallStatus} · ${m.subsectorLabel} · ${m.periodCount} periods · ${report.passCount} Pass · ${report.warningCount} Watch · ${report.failCount} Fail`;
+
+  const cardStatus = (list: RailAuditReport["checks"]): "PASS" | "WARNING" | "FAIL" =>
+    list.some((c) => c.status === "FAIL") ? "FAIL" : list.some((c) => c.status === "WARNING") ? "WARNING" : "PASS";
+
+  const addCard = (title: string, status: "PASS" | "WARNING" | "FAIL", lines: string[]) => {
+    const card = el("div", "covenant-card");
+    const head = el("div", "covenant-card-head");
+    head.appendChild(el("strong", "", title));
+    head.appendChild(
+      el(
+        "span",
+        `sev-badge ${status === "FAIL" ? "sev-red" : status === "WARNING" ? "sev-amber" : "sev-green"}`,
+        status === "FAIL" ? "FAIL" : status === "WARNING" ? "WATCH" : "PASS",
+      ),
+    );
+    card.appendChild(head);
+    for (const ln of lines) card.appendChild(el("div", "covenant-meta mono-sm", ln));
+    gridEl.appendChild(card);
+  };
+
+  const isFleetTerm = (c: RailAuditReport["checks"][number]) =>
+    /FLEET_UTIL|FLEET_ROLLFORWARD|FLEET_CARRYFORWARD|TERMINAL_TEU|INTERMODAL_LOADS|LPI_RENEWAL|BACKLOG|WATCH_UTILIZATION|WATCH_RENEWAL/.test(c.kind) ||
+    ((c.kind === "RAIL_EVAL_ERROR" || c.kind === "RAIL_DOMAIN_PROOF") &&
+      /\b(?:fleet|on-?hire|utilization|lease\s+rate|per-?diem|renewal|lpi|teu|terminal|intermodal|loads?|backlog|orders?)\b/i.test(c.title));
+  const isRevEbitda = (c: RailAuditReport["checks"][number]) =>
+    !isFleetTerm(c) &&
+    (/REV_MIX|MAINT_MARGIN|EBITDA_BRIDGE|WATCH_EBITDA/.test(c.kind) ||
+      ((c.kind === "RAIL_EVAL_ERROR" || c.kind === "RAIL_DOMAIN_PROOF") &&
+        /\b(?:revenue|mix|maintenance|gross|opex|ebit|ebitda|d\s*&\s*a)\b/i.test(c.title)));
+
+  const fleetChecks = report.checks.filter(isFleetTerm);
+  const revChecks = report.checks.filter(isRevEbitda);
+  const capChecks = report.checks.filter((c) => !isFleetTerm(c) && !isRevEbitda(c));
+
+  if (fleetChecks.length > 0 || m.latestEndFleetUnits !== undefined || m.latestFleetUtilPct !== undefined || m.latestTeuThroughput !== undefined) {
+    addCard("Fleet Utilization, LPI Renewal & TEU Terminals", cardStatus(fleetChecks), [
+      `Fleet / Util / LPI: ${m.latestEndFleetUnits !== undefined ? Math.round(m.latestEndFleetUnits).toLocaleString("en-US") : "—"} · ${m.latestFleetUtilPct !== undefined ? `${m.latestFleetUtilPct.toFixed(1)}%` : "—"} · ${m.latestRenewalRateChangePct !== undefined ? `${m.latestRenewalRateChangePct >= 0 ? "+" : ""}${m.latestRenewalRateChangePct.toFixed(1)}%` : "—"}`,
+      `TEU Throughput / Rev/TEU / B2B: ${m.latestTeuThroughput !== undefined ? Math.round(m.latestTeuThroughput).toLocaleString("en-US") : "—"} · ${m.latestRevPerTeu !== undefined ? formatRailMoney(m.latestRevPerTeu, rCcy) : "—"} · ${m.latestBookToBill !== undefined ? `${m.latestBookToBill.toFixed(2)}×` : "—"}`,
+    ]);
+  }
+  if (revChecks.length > 0 || m.latestTotalRevenue !== undefined || m.latestAdjEbitdaMarginPct !== undefined) {
+    addCard("Revenue Mix, Maintenance & Adj. EBITDA", cardStatus(revChecks), [
+      `Revenue / Core Mix: ${m.latestTotalRevenue !== undefined ? formatRailMoney(m.latestTotalRevenue, rCcy) : "—"} · ${m.latestCoreMixPct !== undefined ? `${m.latestCoreMixPct.toFixed(1)}%` : "—"}`,
+      `Adj. EBITDA Margin (${formatRailSubsectorLabel(m.subsector)}): ${m.latestAdjEbitdaMarginPct !== undefined ? `${m.latestAdjEbitdaMarginPct.toFixed(1)}%` : "—"}`,
+    ]);
+  }
+  if (capChecks.length > 0 || m.latestFleetLtvPct !== undefined || m.latestNetDebtToEbitda !== undefined || m.latestInterestCoverage !== undefined) {
+    addCard("Net CapEx, Fleet LTV & Leverage", cardStatus(capChecks), [
+      `Fleet LTV / FCF Conversion: ${m.latestFleetLtvPct !== undefined ? `${m.latestFleetLtvPct.toFixed(1)}%` : "—"} · ${m.latestFcfConversionPct !== undefined ? `${m.latestFcfConversionPct.toFixed(1)}%` : "—"}`,
+      `Net Leverage / Interest Cov: ${m.latestNetDebtToEbitda !== undefined ? `${m.latestNetDebtToEbitda.toFixed(2)}×` : "—"} · ${m.latestInterestCoverage !== undefined ? `${m.latestInterestCoverage.toFixed(2)}×` : "—"}`,
+    ]);
+  }
+
+  const fmtVal = (v: number | undefined, unit: RailAuditReport["checks"][number]["unit"], ccy: string) => {
+    if (v === undefined || !Number.isFinite(v)) return "—";
+    if (unit === "PCT") return `${v.toFixed(2)}%`;
+    if (unit === "RATIO") return `${v.toFixed(2)}×`;
+    if (unit === "COUNT") return Math.round(v).toLocaleString("en-US");
+    return formatRailMoney(v, ccy);
+  };
+
+  for (const c of report.checks) {
+    const tr = el("tr");
+    tr.appendChild(el("td", "mono-sm", c.id));
+    const tdDesc = el("td");
+    tdDesc.appendChild(el("strong", "", c.title));
+    tdDesc.appendChild(el("div", "covenant-meta", c.detail));
+    tr.appendChild(tdDesc);
+    tr.appendChild(el("td", "mono-sm", fmtVal(c.expectedValue, c.unit, c.currency || rCcy)));
+    tr.appendChild(el("td", "mono-sm", fmtVal(c.actualValue, c.unit, c.currency || rCcy)));
+    const tdRefs = el("td", "mono-sm");
+    if (c.refs.length === 0) {
+      tdRefs.textContent = "—";
+    } else if (state.xlsxModel) {
+      for (const r of c.refs) {
+        const btn = el("button", "cell-jump-btn mono-sm", `${r.sheet}!${r.address}`);
+        btn.type = "button";
+        btn.addEventListener("click", () => jumpToWorkbookCell(r.sheet, r.address));
+        tdRefs.appendChild(btn);
+      }
+    } else {
+      tdRefs.textContent = c.refs.map((r) => `${r.sheet}!${r.address}`).join(", ");
+    }
+    tr.appendChild(tdRefs);
+    const tdSt = el("td");
+    tdSt.appendChild(
+      el(
+        "span",
+        `sev-badge ${c.status === "FAIL" ? "sev-red" : c.status === "WARNING" ? "sev-amber" : "sev-green"}`,
+        c.status === "WARNING" ? "WATCH" : c.status,
+      ),
+    );
+    tr.appendChild(tdSt);
+    tbody.appendChild(tr);
+  }
+}
+
+function wireRailPanelEvents(): void {
+  const openBtn = document.getElementById("open-rail-btn");
+  const closeBtn = document.getElementById("close-rail-btn");
+  const panel = document.getElementById("rail-panel");
+  const exportXlsxBtn = document.getElementById("rail-export-xlsx-btn");
+  const copyMdBtn = document.getElementById("rail-copy-md-btn");
+  openBtn?.addEventListener("click", () => {
+    if (!panel) return;
+    const isOpen = !panel.classList.contains("hidden");
+    if (isOpen) {
+      closeRailPanel();
+      return;
+    }
+    panel.classList.remove("hidden");
+    openBtn.setAttribute("aria-expanded", "true");
+    recomputeAndRenderRailPanel();
+    panel.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  });
+  closeBtn?.addEventListener("click", closeRailPanel);
+  exportXlsxBtn?.addEventListener("click", () => {
+    if (!state.railReport) recomputeAndRenderRailPanel();
+    if (!state.railReport || state.railReport.overallStatus === "INCOMPLETE") return;
+    try {
+      const bytes = exportRailcarIntermodalTerminalsAuditXlsx(state.railReport, state.engagement);
+      const base = state.railReport.sourceName.replace(/[^A-Za-z0-9._-]+/g, "_").slice(0, 48);
+      triggerDownload(
+        bytes,
+        `Crossfoot_Railcar_Ports_${base}.xlsx`,
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      );
+    } catch (err) {
+      showErrorBanner(`Railcar & Ports .xlsx export failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  });
+  copyMdBtn?.addEventListener("click", async () => {
+    if (!state.railReport) recomputeAndRenderRailPanel();
+    if (!state.railReport || state.railReport.overallStatus === "INCOMPLETE") return;
+    const gen = ++railCopyGen;
+    const md = renderRailcarIntermodalTerminalsAuditMarkdown(state.railReport, state.engagement)
+      .replace(/\r\n?/g, "\n")
+      .replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, "?");
+    try {
+      await navigator.clipboard.writeText(md);
+      if (gen !== railCopyGen || panel?.classList.contains("hidden")) return;
+      copyMdBtn.textContent = "Copied Memo ✓";
+      if (railCopyTimer) clearTimeout(railCopyTimer);
+      railCopyTimer = setTimeout(() => {
+        if (gen !== railCopyGen) return;
+        copyMdBtn.textContent = "Copy Railcar Memo";
+        railCopyTimer = null;
+      }, 2000);
+    } catch {
+      if (gen === railCopyGen) {
+        showErrorBanner("Clipboard write blocked by browser — download Railcar & Ports .xlsx instead.");
       }
     }
   });
