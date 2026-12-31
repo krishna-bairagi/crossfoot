@@ -354,6 +354,10 @@ import {
   formatSubLineMoney,
   renderFundFinanceSubLineMarkdown,
   runFundFinanceSubLineAudit,
+  formatCarbonMoney,
+  formatTonnes,
+  renderCarbonEtsTransitionMarkdown,
+  runCarbonEtsTransitionAudit,
   formatChemUnitMoney,
   buildSaasAuditMemoMarkdown,
   buildSignOffLedgerCsv,
@@ -617,6 +621,7 @@ import {
   type AircraftEetcAuditReport,
   type PppInfraAuditReport,
   type SubLineAuditReport,
+  type CarbonEtsAuditReport,
   type ReviewerSignOff,
   type RoundingMode,
   type SaasCohortAuditReport,
@@ -770,6 +775,7 @@ import {
   exportAircraftEetcAuditXlsx,
   exportPppInfraAuditXlsx,
   exportFundFinanceSubLineAuditXlsx,
+  exportCarbonEtsTransitionAuditXlsx,
   exportSaasCohortAuditXlsx,
   exportSensitivityXlsx,
   exportSurgicalAuditedXlsx,
@@ -1012,6 +1018,7 @@ interface StudioState {
   eetcReport: AircraftEetcAuditReport | null;
   pppReport: PppInfraAuditReport | null;
   subLineReport: SubLineAuditReport | null;
+  carbonReport: CarbonEtsAuditReport | null;
   dealRoomReport: DealRoomDiligenceReport | null;
   activeExcelRiskKind: string | null;
   excelRiskCursor: number;
@@ -1197,6 +1204,7 @@ const state: StudioState = {
   eetcReport: null,
   pppReport: null,
   subLineReport: null,
+  carbonReport: null,
   dealRoomReport: null,
   activeExcelRiskKind: null,
   excelRiskCursor: 0,
@@ -1948,6 +1956,8 @@ async function switchActiveBinderDoc(idx: number): Promise<void> {
   resetPppCopyState();
   state.subLineReport = null;
   resetSubLineCopyState();
+  state.carbonReport = null;
+  resetCarbonCopyState();
   divRecapCopyGen++;
   if (divRecapCopyTimer) {
     clearTimeout(divRecapCopyTimer);
@@ -2164,6 +2174,8 @@ async function loadSamplePack(packId: string, opts?: { preserveBanner?: boolean 
   resetPppCopyState();
   state.subLineReport = null;
   resetSubLineCopyState();
+  state.carbonReport = null;
+  resetCarbonCopyState();
   document.getElementById("binder-panel")?.classList.add("hidden");
   document.getElementById("model-diff-panel")?.classList.add("hidden");
   document.getElementById("export-model-diff-xlsx-btn")?.classList.add("hidden");
@@ -2471,6 +2483,12 @@ function recomputeReportAndRender(): void {
     else {
       state.subLineReport = null;
       resetSubLineCopyState();
+    }
+    const carbonPanelSolo = document.getElementById("carbon-panel");
+    if (carbonPanelSolo && !carbonPanelSolo.classList.contains("hidden")) recomputeAndRenderCarbonPanel();
+    else {
+      state.carbonReport = null;
+      resetCarbonCopyState();
     }
     return;
   }
@@ -3393,6 +3411,13 @@ function recomputeReportAndRender(): void {
   } else {
     state.subLineReport = null;
     resetSubLineCopyState();
+  }
+  const carbonPanel = document.getElementById("carbon-panel");
+  if (carbonPanel && !carbonPanel.classList.contains("hidden")) {
+    recomputeAndRenderCarbonPanel();
+  } else {
+    state.carbonReport = null;
+    resetCarbonCopyState();
   }
   // RT11-15: Keep #ixbrl-facts-view synced on materiality/rounding/recipe changes!
   if (state.ixbrlResult) {
@@ -4614,6 +4639,8 @@ function resetByodSessionState(): void {
   resetPppCopyState();
   state.subLineReport = null;
   resetSubLineCopyState();
+  state.carbonReport = null;
+  resetCarbonCopyState();
   document.getElementById("binder-panel")?.classList.add("hidden");
   document.getElementById("model-diff-panel")?.classList.add("hidden");
   document.getElementById("export-model-diff-xlsx-btn")?.classList.add("hidden");
@@ -5623,6 +5650,7 @@ function wireEvents(): void {
       closeEetcPanel();
       closePppPanel();
       closeSubLinePanel();
+      closeCarbonPanel();
       return;
     }
 
@@ -6309,6 +6337,7 @@ function wireEvents(): void {
   wireEetcPanelEvents();
   wirePppPanelEvents();
   wireSubLinePanelEvents();
+  wireCarbonPanelEvents();
   wireDealRoomPanelEvents();
   wireManualSnipDrag();
 }
@@ -6471,6 +6500,8 @@ function resetSensitivityAndRiskUi(): void {
   resetPppCopyState();
   state.subLineReport = null;
   resetSubLineCopyState();
+  state.carbonReport = null;
+  resetCarbonCopyState();
   state.dealRoomReport = null;
   lastSensWorkbookFileName = "";
   const sensPanel = document.getElementById("sensitivity-panel");
@@ -8564,6 +8595,20 @@ function resetSensitivityAndRiskUi(): void {
   if (subLineGrid) clearChildren(subLineGrid);
   const subLineTbody = document.getElementById("subline-checks-tbody");
   if (subLineTbody) clearChildren(subLineTbody);
+  document.getElementById("carbon-panel")?.classList.add("hidden");
+  document.getElementById("open-carbon-btn")?.setAttribute("aria-expanded", "false");
+  state.carbonReport = null;
+  const carbonSummary = document.getElementById("carbon-summary");
+  if (carbonSummary) carbonSummary.textContent = "";
+  const carbonExpBtn = document.getElementById("carbon-export-xlsx-btn") as HTMLButtonElement | null;
+  if (carbonExpBtn) carbonExpBtn.disabled = true;
+  const carbonCopyBtn = document.getElementById("carbon-copy-md-btn") as HTMLButtonElement | null;
+  resetCarbonCopyState();
+  if (carbonCopyBtn) carbonCopyBtn.disabled = true;
+  const carbonGrid = document.getElementById("carbon-summary-grid");
+  if (carbonGrid) clearChildren(carbonGrid);
+  const carbonTbody = document.getElementById("carbon-checks-tbody");
+  if (carbonTbody) clearChildren(carbonTbody);
   const autoGrid = document.getElementById("auto-summary-grid");
   if (autoGrid) clearChildren(autoGrid);
   const autoTbody = document.getElementById("auto-checks-tbody");
@@ -42202,6 +42247,251 @@ function wireSubLinePanelEvents(): void {
       if (gen === subLineCopyGen) {
         copyMdBtn.textContent = "Copy Sub-Line Memo";
         showErrorBanner("Clipboard write blocked by browser — download Sub-Line .xlsx instead.");
+      }
+    }
+  });
+}
+
+// ── HISTORIC DOUBLE MILESTONE v16.2.0 (1,750 CANONICAL FNS · 40th ENTERPRISE SUPER-ENGINE): Carbon Credits, ETS & SBTi Transition Drawer ──
+let carbonCopyGen = 0;
+let carbonCopyTimer: ReturnType<typeof setTimeout> | null = null;
+
+function resetCarbonCopyState(): void {
+  carbonCopyGen++;
+  if (carbonCopyTimer) {
+    clearTimeout(carbonCopyTimer);
+    carbonCopyTimer = null;
+  }
+  const copyBtn = document.getElementById("carbon-copy-md-btn");
+  if (copyBtn) copyBtn.textContent = "Copy Carbon Memo";
+}
+
+function closeCarbonPanel(): void {
+  const panel = document.getElementById("carbon-panel");
+  const openBtn = document.getElementById("open-carbon-btn");
+  if (panel) panel.classList.add("hidden");
+  if (openBtn) openBtn.setAttribute("aria-expanded", "false");
+  resetCarbonCopyState();
+}
+
+function recomputeAndRenderCarbonPanel(): void {
+  const summaryEl = document.getElementById("carbon-summary");
+  const gridEl = document.getElementById("carbon-summary-grid");
+  const tbody = document.getElementById("carbon-checks-tbody");
+  const exportBtn = document.getElementById("carbon-export-xlsx-btn") as HTMLButtonElement | null;
+  const copyBtn = document.getElementById("carbon-copy-md-btn") as HTMLButtonElement | null;
+  if (!summaryEl || !gridEl || !tbody) return;
+  resetCarbonCopyState();
+  clearChildren(gridEl);
+  clearChildren(tbody);
+
+  const activePdfRaw = state.pdfModel && (state.pdfModel.tables.length > 0 || state.pdfModel.narrativeClaims.length > 0) ? state.pdfModel : undefined;
+  const activePdf = activePdfRaw
+    ? applyTableScaleOverrides(activePdfRaw, state.tableScaleOverrides, state.roundingMode)
+    : undefined;
+  if (!state.xlsxModel && !activePdf) {
+    summaryEl.textContent = "Upload an Excel (.xlsx / .csv) or PDF Carbon ETS / SBTi Transition model first.";
+    if (exportBtn) exportBtn.disabled = true;
+    if (copyBtn) copyBtn.disabled = true;
+    state.carbonReport = null;
+    return;
+  }
+
+  const matDollars = Number(state.materialityMicro) / 1_000_000;
+  const matSelectEl = document.getElementById("materiality-select") as HTMLSelectElement | null;
+  const explicitZeroMat = Boolean(matSelectEl && matSelectEl.value === "custom" && matDollars === 0);
+  const report = runCarbonEtsTransitionAudit({
+    xlsxModel: state.xlsxModel ?? undefined,
+    pdfModel: activePdf,
+    options: { materiality: matDollars > 0 ? matDollars : explicitZeroMat ? 0 : undefined },
+  });
+  state.carbonReport = report;
+
+  if (report.overallStatus === "INCOMPLETE") {
+    summaryEl.textContent = report.warnings[0] || "No Institutional Carbon / ETS / SBTi Transition model detected.";
+    if (exportBtn) exportBtn.disabled = true;
+    if (copyBtn) copyBtn.disabled = true;
+    return;
+  }
+  if (exportBtn) exportBtn.disabled = false;
+  if (copyBtn) copyBtn.disabled = false;
+
+  const m = report.metrics;
+  const ccy = m.currency || "EUR";
+  const fm = (v?: number) => (v !== undefined && Number.isFinite(v) ? formatCarbonMoney(v, ccy) : "—");
+  const fp = (v?: number) => (v !== undefined && Number.isFinite(v) ? `${v.toFixed(2)}%` : "—");
+  const warnSuffix = report.warnings.length > 0 ? ` · ⚠ ${report.warnings.length} note${report.warnings.length === 1 ? "" : "s"}` : "";
+  summaryEl.textContent = `Carbon / ETS ${m.carbonScore}/100 (${m.carbonGrade}) · ${report.overallStatus} · GHG ${formatTonnes(m.totalGhgEmissionsTonnes)} · ETS Liab ${fm(m.etsComplianceLiability)} · Hedge ${fp(m.etsHedgeCoveragePct)} · ${report.passCount} Pass · ${report.warningCount} Watch · ${report.failCount} Fail${warnSuffix}`;
+
+  const cardSt = (list: CarbonEtsAuditReport["checks"]): "PASS" | "WARNING" | "FAIL" | "N/A" =>
+    list.length === 0 ? "N/A" : list.some((c) => c.status === "FAIL") ? "FAIL" : list.some((c) => c.status === "WARNING") ? "WARNING" : "PASS";
+  const addCard = (title: string, status: "PASS" | "WARNING" | "FAIL" | "N/A", lines: string[]) => {
+    const card = el("div", "covenant-card");
+    const head = el("div", "covenant-card-head");
+    head.appendChild(el("strong", "", title));
+    head.appendChild(
+      el(
+        "span",
+        `sev-badge ${status === "FAIL" ? "sev-red" : status === "WARNING" ? "sev-amber" : status === "N/A" ? "" : "sev-green"}`,
+        status === "WARNING" ? "WATCH" : status,
+      ),
+    );
+    card.appendChild(head);
+    for (const ln of lines) card.appendChild(el("div", "mono-sm", ln));
+    gridEl.appendChild(card);
+  };
+
+  const cErr = report.checks.filter((c) => c.kind === "CARBON_EVAL_ERROR");
+  const cGhg = report.checks.filter((c) => c.kind === "CARBON_GHG_INVENTORY");
+  const cEts = report.checks.filter((c) => c.kind === "CARBON_ETS_LIABILITY");
+  const cVcm = report.checks.filter((c) => c.kind === "CARBON_VCM_OFFSETS");
+  const cFac = report.checks.filter((c) => c.kind === "CARBON_FACILITY_SCHEDULE");
+
+  if (cErr.length > 0) {
+    addCard("Formula Integrity Gate", "FAIL", [
+      `${cErr.length} live formula error${cErr.length === 1 ? "" : "s"} detected on Carbon / ETS sheets`,
+      "Emissions inventory & IAS 37 carbon provisions cannot be certified until broken formulas are fixed",
+    ]);
+  }
+  addCard("GHG Inventory & SBTi Pace", cardSt(cGhg), [
+    `Scope 1+2: ${formatTonnes(m.scope12EmissionsTonnes)} · Scope 3: ${formatTonnes(m.scope3EmissionsTonnes)} · Total: ${formatTonnes(m.totalGhgEmissionsTonnes)}`,
+    `YoY Reduction: ${fp(m.yoyReductionPct)} · Intensity: ${m.carbonIntensityPerM !== undefined ? `${m.carbonIntensityPerM.toFixed(1)} t/${ccy}M` : "—"}`,
+  ]);
+  addCard("Compliance ETS, IAS 37 & CBAM", cardSt(cEts), [
+    `Net Deficit: ${formatTonnes(m.netAllowanceDeficitTonnes)} · ETS Liab: ${fm(m.etsComplianceLiability)} · Provision: ${fm(m.accruedCarbonProvision)}`,
+    `Hedge Cov: ${fp(m.etsHedgeCoveragePct)} · CBAM: ${fm(m.cbamBorderLiability)} · % EBITDA: ${fp(m.carbonCostEbitdaPct)}`,
+  ]);
+  addCard("VCM Offsets & Net-Zero Integrity", cardSt(cVcm), [
+    `Retired Offsets: ${formatTonnes(m.retiredOffsetsTonnes)} · Reliance: ${fp(m.offsetReliancePct)}`,
+    `Removal Mix: ${fp(m.carbonRemovalSharePct)} · Tier-1 Registry: ${fp(m.verifiedRegistrySharePct)}`,
+  ]);
+  if (cFac.length > 0) {
+    addCard("Facility ETS Schedule", cardSt(cFac), [
+      `Facilities: ${m.facilityCount} · Verified: ${formatTonnes(m.scheduleTotalVerifiedTonnes)}`,
+      `Total Cost: ${fm(m.scheduleTotalComplianceCost)}`,
+    ]);
+  }
+
+  const fmtVal = (v: number | undefined, unit: CarbonEtsAuditReport["checks"][number]["unit"], c: string) => {
+    if (v === undefined || !Number.isFinite(v)) return "—";
+    if (unit === "PCT") return `${v.toFixed(2)}%`;
+    if (unit === "TONNES") return formatTonnes(v);
+    if (unit === "PRICE") return `${c} ${v.toFixed(2)}/t`;
+    if (unit === "INTENSITY") return `${v.toFixed(1)} t/${c}M`;
+    return formatCarbonMoney(v, c);
+  };
+
+  const validSheetNames = new Set((state.xlsxModel?.sheets ?? []).map((s) => s.name.toLowerCase()));
+  for (const c of report.checks) {
+    const tr = el("tr");
+    tr.appendChild(el("td", "mono-sm", c.id));
+    const tdDesc = el("td");
+    tdDesc.appendChild(el("div", "fw-600", c.title));
+    tdDesc.appendChild(el("div", "mono-sm muted", c.detail));
+    tr.appendChild(tdDesc);
+    tr.appendChild(el("td", "mono-sm", fmtVal(c.expectedValue, c.unit, c.currency || ccy)));
+    tr.appendChild(el("td", "mono-sm", fmtVal(c.actualValue, c.unit, c.currency || ccy)));
+    const tdRefs = el("td");
+    const seenRefKeys = new Set<string>();
+    const uniqRefs = c.refs.filter((r) => {
+      const k = `${r.sourceKind ?? "xlsx"}:${r.sheet}!${r.address}`;
+      if (seenRefKeys.has(k)) return false;
+      seenRefKeys.add(k);
+      return true;
+    });
+    if (uniqRefs.length === 0) {
+      tdRefs.appendChild(el("span", "mono-sm muted", "—"));
+    } else {
+      uniqRefs.forEach((r, idx) => {
+        if (idx > 0) tdRefs.appendChild(document.createTextNode(" "));
+        if (r.sourceKind !== "pdf" && validSheetNames.has(r.sheet.toLowerCase())) {
+          const btn = el("button", "cell-jump-btn mono-sm", `${r.sheet}!${r.address}`);
+          btn.type = "button";
+          btn.addEventListener("click", () => jumpToWorkbookCell(r.sheet, r.address));
+          tdRefs.appendChild(btn);
+        } else {
+          const refText = r.sourceKind === "pdf" ? `${r.sheet} (${r.address})` : `${r.sheet}!${r.address}`;
+          tdRefs.appendChild(el("span", "mono-sm muted", refText));
+        }
+      });
+    }
+    tr.appendChild(tdRefs);
+    const tdSt = el("td");
+    tdSt.appendChild(
+      el(
+        "span",
+        `sev-badge ${c.status === "FAIL" ? "sev-red" : c.status === "WARNING" ? "sev-amber" : "sev-green"}`,
+        c.status === "WARNING" ? "WATCH" : c.status,
+      ),
+    );
+    tr.appendChild(tdSt);
+    tbody.appendChild(tr);
+  }
+}
+
+function wireCarbonPanelEvents(): void {
+  const openBtn = document.getElementById("open-carbon-btn");
+  const closeBtn = document.getElementById("close-carbon-btn");
+  const panel = document.getElementById("carbon-panel");
+  const exportXlsxBtn = document.getElementById("carbon-export-xlsx-btn");
+  const copyMdBtn = document.getElementById("carbon-copy-md-btn");
+
+  openBtn?.addEventListener("click", () => {
+    if (!panel) return;
+    const isHidden = panel.classList.contains("hidden");
+    if (isHidden) {
+      panel.classList.remove("hidden");
+      openBtn.setAttribute("aria-expanded", "true");
+      recomputeAndRenderCarbonPanel();
+    } else {
+      closeCarbonPanel();
+    }
+  });
+  closeBtn?.addEventListener("click", () => closeCarbonPanel());
+
+  exportXlsxBtn?.addEventListener("click", () => {
+    if (!state.carbonReport) recomputeAndRenderCarbonPanel();
+    if (!state.carbonReport || state.carbonReport.overallStatus === "INCOMPLETE") return;
+    try {
+      const bytes = exportCarbonEtsTransitionAuditXlsx(state.carbonReport, state.engagement);
+      const base =
+        state.carbonReport.sourceName
+          .replace(/\.(?:xlsx|csv|tsv|pdf)$/i, "")
+          .replace(/[^A-Za-z0-9._-]+/g, "_")
+          .replace(/^\.+/, "")
+          .slice(0, 48) || "carbon_ets_transition";
+      triggerDownload(bytes, `${base}_Carbon_ETS_Audit.xlsx`, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+    } catch (err) {
+      showErrorBanner(`Carbon / ETS .xlsx export failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  });
+
+  copyMdBtn?.addEventListener("click", async () => {
+    if (!state.carbonReport) recomputeAndRenderCarbonPanel();
+    if (!state.carbonReport || state.carbonReport.overallStatus === "INCOMPLETE") return;
+    const gen = ++carbonCopyGen;
+    if (carbonCopyTimer) {
+      clearTimeout(carbonCopyTimer);
+      carbonCopyTimer = null;
+    }
+    const md = renderCarbonEtsTransitionMarkdown(state.carbonReport, state.engagement)
+      .replace(/\r\n?/g, "\n")
+      .replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f\u00AD\u061C\u200B-\u200F\u2028-\u202E\u2060-\u2069\uFEFF]/g, "?");
+    copyMdBtn.textContent = "Copy Carbon Memo";
+    try {
+      await navigator.clipboard.writeText(md);
+      if (gen !== carbonCopyGen || panel?.classList.contains("hidden")) return;
+      copyMdBtn.textContent = "Copied Carbon Memo ✓";
+      if (carbonCopyTimer) clearTimeout(carbonCopyTimer);
+      carbonCopyTimer = setTimeout(() => {
+        if (gen !== carbonCopyGen) return;
+        copyMdBtn.textContent = "Copy Carbon Memo";
+        carbonCopyTimer = null;
+      }, 2000);
+    } catch {
+      if (gen === carbonCopyGen) {
+        copyMdBtn.textContent = "Copy Carbon Memo";
+        showErrorBanner("Clipboard write blocked by browser — download Carbon / ETS .xlsx instead.");
       }
     }
   });

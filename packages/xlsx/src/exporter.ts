@@ -283,6 +283,7 @@ import {
   type AircraftEetcAuditReport,
   type PppInfraAuditReport,
   type SubLineAuditReport,
+  type CarbonEtsAuditReport,
   type SaasCohortAuditReport,
   type EngagementMetadata,
   type ForensicAuditReport,
@@ -23180,5 +23181,165 @@ export function exportFundFinanceSubLineAuditXlsx(
   return buildCleanXlsxBytes([
     { name: "_Crossfoot_SubLine_Audit", rows: [...metaRows, ...summaryRows, ...checkRows, ...warningRows] },
     { name: "_Crossfoot_SubLine_LP_Roster", rows: rosterRows },
+  ]);
+}
+
+export function exportCarbonEtsTransitionAuditXlsx(
+  report: CarbonEtsAuditReport,
+  engagement?: EngagementMetadata,
+): Uint8Array {
+  const m = report.metrics;
+  const ccy = m.currency || "EUR";
+  const moneyStyleIdx = ccy === "USD" ? 7 : 5;
+  const pctStyleIdx = 4;
+  const numStyleIdx = 5;
+
+  const safeText = (v: string | undefined): string => {
+    const cleaned = String(v ?? "")
+      .replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g, " ")
+      .replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f\u00AD\u061C\u200B-\u200F\u2028-\u202E\u2060-\u2069\uFEFF]/g, " ")
+      .replace(/\s+/g, " ")
+      .trim()
+      .slice(0, 32_760);
+    return /^[=+\-@\t\r]/.test(cleaned) ? `'${cleaned}` : cleaned;
+  };
+
+  const moneyCell = (v?: number): SimpleSheetInput["rows"][number][number] =>
+    v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: moneyStyleIdx } : "—";
+  const pctCell = (v?: number): SimpleSheetInput["rows"][number][number] =>
+    v !== undefined && Number.isFinite(v) ? { value: v / 100, styleIdx: pctStyleIdx } : "—";
+  const numCell = (v?: number, d = 1): SimpleSheetInput["rows"][number][number] =>
+    v !== undefined && Number.isFinite(v) ? { value: Number(v.toFixed(d)), styleIdx: numStyleIdx } : "—";
+
+  const metaRows: SimpleSheetInput["rows"] = [
+    ["Crossfoot Institutional Carbon Credits, ETS & SBTi Net-Zero Transition Audit (v" + report.version + ")", "", "", "", "", "", "", ""],
+    ["Entity / Issuer", safeText(engagement?.clientName || "—"), "Period", safeText(engagement?.engagementPeriod || "—")],
+    ["Source Model", safeText(report.sourceName), "Source Kind", report.sourceKind.toUpperCase()],
+    ["Prepared By", safeText(engagement?.preparedBy || "—"), "Reviewer", safeText(engagement?.reviewer || "—")],
+    ["Currency", safeText(ccy), "Evaluated At", safeText(report.evaluatedAtIso)],
+    ["Carbon Transition Score", `${m.carbonScore}/100 (${m.carbonGrade})`, "Overall Verdict", report.overallStatus],
+    ["Scope 1 / Scope 2 / Scope 3 / Total GHG (tCO2e)", numCell(m.scope1EmissionsTonnes, 0), numCell(m.scope2EmissionsTonnes, 0), numCell(m.scope3EmissionsTonnes, 0), numCell(m.totalGhgEmissionsTonnes, 0)],
+    ["ETS Liability / IAS 37 Provision / CBAM / Hedge Cov", moneyCell(m.etsComplianceLiability), moneyCell(m.accruedCarbonProvision), moneyCell(m.cbamBorderLiability), pctCell(m.etsHedgeCoveragePct)],
+  ];
+
+  const firstCheckRow = metaRows.length + 13; // 21
+  const lastCheckRow = Math.max(firstCheckRow, firstCheckRow + report.checks.length - 1);
+  const hasChecks = report.checks.length > 0;
+  const fTotal = hasChecks ? `=COUNTA(A${firstCheckRow}:A${lastCheckRow})` : "=0";
+  const fPass = hasChecks ? `=COUNTIF(F${firstCheckRow}:F${lastCheckRow},"PASS")` : "=0";
+  const fWarn = hasChecks ? `=COUNTIF(F${firstCheckRow}:F${lastCheckRow},"WARNING")` : "=0";
+  const fFail = hasChecks ? `=COUNTIF(F${firstCheckRow}:F${lastCheckRow},"FAIL")` : "=0";
+
+  const summaryRows: SimpleSheetInput["rows"] = [
+    ["Metric", "Value", "Formula / Notes"],
+    ["Total Checks Evaluated", { formula: fTotal, value: report.checks.length }, "Live COUNTA over Carbon ETS audit ledger"],
+    ["PASS Checks", { formula: fPass, value: report.passCount }, "Live COUNTIF = PASS"],
+    ["WATCH Checks", { formula: fWarn, value: report.warningCount }, "Live COUNTIF = WARNING"],
+    ["FAIL Checks", { formula: fFail, value: report.failCount }, "Live COUNTIF = FAIL"],
+    ["Live Formula Verdict", { formula: `=IF(B10=0,"INCOMPLETE",IF(B13>0,"FAIL",IF(B12>0,"WARNING","PASS")))`, value: report.overallStatus }, "Auto-recalculates in Excel & Calc"],
+    ["YoY Reduction (SBTi) / Free Alloc Cov / Carbon % EBITDA", pctCell(m.yoyReductionPct), pctCell(m.freeAllocationCoveragePct), pctCell(m.carbonCostEbitdaPct)],
+    ["Verified ETS / Free Alloc / Net Allowance Deficit (tCO2e)", numCell(m.verifiedEtsEmissionsTonnes, 0), numCell(m.freeEtsAllocationTonnes, 0), numCell(m.netAllowanceDeficitTonnes, 0)],
+    ["Retired Offsets / Offset Reliance / Removal Share", numCell(m.retiredOffsetsTonnes, 0), pctCell(m.offsetReliancePct), pctCell(m.carbonRemovalSharePct)],
+    ["Compliance Price / Carbon Intensity / Registry Verified", numCell(m.complianceCarbonPrice, 2), numCell(m.carbonIntensityPerM, 1), pctCell(m.verifiedRegistrySharePct)],
+    [],
+    ["Check ID", "Category", "Proof / Check", "Expected", "Actual", "Status", "Source Refs", "Detail"],
+  ];
+
+  const metricCell = (
+    v: number | undefined,
+    u: CarbonEtsAuditReport["checks"][number]["unit"],
+  ): SimpleSheetInput["rows"][number][number] => {
+    if (v === undefined || !Number.isFinite(v)) return "—";
+    if (u === "MONEY") return { value: v, styleIdx: moneyStyleIdx };
+    if (u === "PCT") return { value: v / 100, styleIdx: pctStyleIdx };
+    if (u === "PRICE" || u === "INTENSITY") return { value: Number(v.toFixed(2)), styleIdx: numStyleIdx };
+    return Number(v.toFixed(0));
+  };
+
+  const checkRows: SimpleSheetInput["rows"] = report.checks.map((c) => {
+    const uniqRefs = [...new Set(c.refs.map((r) => (r.sourceKind === "pdf" ? `${r.sheet} (${r.address})` : `${r.sheet}!${r.address}`)))];
+    return [
+      safeText(c.id),
+      safeText(c.category),
+      safeText(c.title),
+      metricCell(c.expectedValue, c.unit),
+      metricCell(c.actualValue, c.unit),
+      safeText(c.status),
+      safeText(uniqRefs.join(", ") || "—"),
+      safeText(c.detail),
+    ];
+  });
+
+  const facRows: SimpleSheetInput["rows"] = [
+    ["Facility / Jurisdiction", "ETS Scheme", "Verified Emissions (tCO2e)", "Free Allocation (tCO2e)", "Net Deficit (tCO2e)", safeText(`Carbon Price (${ccy}/t)`), safeText(`Compliance Cost (${ccy})`), "Hedged (%)"],
+  ];
+
+  if (report.facilities.length > 0) {
+    const grouped = new Map<number, typeof report.facilities>();
+    for (const r of report.facilities) {
+      const k = r.tableIdx ?? 0;
+      const arr = grouped.get(k) ?? [];
+      arr.push(r);
+      grouped.set(k, arr);
+    }
+    const multiTbl = grouped.size > 1;
+    let curRow = 2;
+    let tblNum = 0;
+    for (const [, rows] of grouped.entries()) {
+      tblNum++;
+      const firstRow = curRow;
+      let sumVer = 0, sumFree = 0, sumDef = 0, sumCost = 0;
+      let hasVer = false, hasFree = false, hasDef = false, hasCost = false;
+      for (const f of rows) {
+        if (f.verifiedEmissionsTonnes !== undefined && Number.isFinite(f.verifiedEmissionsTonnes)) { sumVer += f.verifiedEmissionsTonnes; hasVer = true; }
+        if (f.freeAllocationTonnes !== undefined && Number.isFinite(f.freeAllocationTonnes)) { sumFree += f.freeAllocationTonnes; hasFree = true; }
+        if (f.netDeficitTonnes !== undefined && Number.isFinite(f.netDeficitTonnes)) { sumDef += f.netDeficitTonnes; hasDef = true; }
+        if (f.complianceCost !== undefined && Number.isFinite(f.complianceCost)) { sumCost += f.complianceCost; hasCost = true; }
+        facRows.push([
+          safeText(f.facilityName),
+          safeText(f.etsScheme ?? "—"),
+          numCell(f.verifiedEmissionsTonnes, 0),
+          numCell(f.freeAllocationTonnes, 0),
+          numCell(f.netDeficitTonnes, 0),
+          numCell(f.carbonPricePerTonne, 2),
+          moneyCell(f.complianceCost),
+          pctCell(f.hedgedPct),
+        ]);
+        curRow++;
+      }
+      const lastRow = curRow - 1;
+      facRows.push([
+        multiTbl ? `Total Facility ETS Schedule (Schedule ${tblNum})` : "Total Facility ETS Schedule",
+        "—",
+        hasVer ? { formula: `=SUM(C${firstRow}:C${lastRow})`, value: sumVer, styleIdx: numStyleIdx } : "—",
+        hasFree ? { formula: `=SUM(D${firstRow}:D${lastRow})`, value: sumFree, styleIdx: numStyleIdx } : "—",
+        hasDef ? { formula: `=SUM(E${firstRow}:E${lastRow})`, value: sumDef, styleIdx: numStyleIdx } : "—",
+        "—",
+        hasCost ? { formula: `=SUM(G${firstRow}:G${lastRow})`, value: sumCost, styleIdx: moneyStyleIdx } : "—",
+        "—",
+      ]);
+      curRow++;
+    }
+  } else {
+    facRows.push([
+      "Consolidated Entity (No Facility Schedule)",
+      "—",
+      numCell(m.verifiedEtsEmissionsTonnes, 0),
+      numCell(m.freeEtsAllocationTonnes, 0),
+      numCell(m.netAllowanceDeficitTonnes, 0),
+      numCell(m.complianceCarbonPrice, 2),
+      moneyCell(m.etsComplianceLiability),
+      pctCell(m.etsHedgeCoveragePct),
+    ]);
+  }
+
+  const warningRows: SimpleSheetInput["rows"] =
+    report.warnings.length > 0
+      ? [[], ["Warnings / Scope Notes", "Detail"], ...report.warnings.map((w, i) => [`WARN-${i + 1}`, safeText(w)])]
+      : [];
+
+  return buildCleanXlsxBytes([
+    { name: "_Crossfoot_Carbon_ETS_Audit", rows: [...metaRows, ...summaryRows, ...checkRows, ...warningRows] },
+    { name: "_Crossfoot_Carbon_Facilities", rows: facRows },
   ]);
 }

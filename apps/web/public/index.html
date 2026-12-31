@@ -381,6 +381,7 @@
         <button id="open-eetc-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="eetc-panel" title="Audit Institutional Securitized Equipment, Aircraft &amp; Railcar Leasing ABS / EETC (LTV Cascade, LRF, DSCR, 18-Month Liquidity Facility, Maintenance Reserves &amp; Fleet Schedule)">Aircraft / EETC</button>
         <button id="open-ppp-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="ppp-panel" title="Audit Institutional Infrastructure Debt &amp; Public-Private Partnership (PPP / P3) Availability-Payment Concessions (ADSCR, LLCR, PLCR, Tail, DSRA, MMRA, Handback &amp; Waterfall)">PPP / Infra Debt</button>
         <button id="open-subline-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="subline-panel" title="Audit Institutional Fund Finance, Subscription Credit Facility (Sub-Line) &amp; NAV Lending Borrowing Bases (Uncalled LP Tiers, Advance Rates, Concentration Caps, NAV LTV &amp; LP Roster)">Fund Fin / Sub-Line</button>
+        <button id="open-carbon-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="carbon-panel" title="Audit Institutional Carbon Credits, EU/UK ETS Compliance Liability, CBAM Border Tax, IAS 37 Provisions &amp; SBTi Net-Zero Transition (Super-Engine #40 · 1,750 Fns!)">Carbon / ETS</button>
         <button id="open-dealroom-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="dealroom-panel" title="Run Unified 100-Pillar Institutional IC Deal-Room Diligence Suite &amp; Composite Score">IC Deal-Room Suite</button>
         <button id="open-model-diff-btn" class="mini-btn" type="button" title="Compare Excel Model v1 vs v2 cell-by-cell & formula-by-formula">Excel v1 vs v2 Diff</button>
         <button id="rollover-btn" class="mini-btn hidden" type="button">Compare Prior Q3 (Rollover)</button>
@@ -4779,6 +4780,37 @@
       </div>
     </section>
 
+    <!-- HISTORIC DOUBLE MILESTONE v16.2.0 (1,750 CANONICAL FUNCTIONS · 40th ENTERPRISE SUPER-ENGINE): Interactive Carbon Credits, ETS & SBTi Transition Drawer -->
+    <section id="carbon-panel" class="panel carbon-panel hidden" role="region" aria-label="Institutional Carbon Credits, ETS Compliance and SBTi Net-Zero Transition Liability Audit">
+      <div class="panel-head">
+        <div class="pane-controls">
+          <h2>Carbon Credits, ETS Compliance &amp; SBTi Net-Zero Transition Audit</h2>
+          <span id="carbon-summary" class="mono-sm" aria-live="polite"></span>
+        </div>
+        <div class="pane-controls">
+          <button id="carbon-export-xlsx-btn" class="mini-btn" type="button" disabled>Carbon / ETS .xlsx</button>
+          <button id="carbon-copy-md-btn" class="mini-btn" type="button" disabled>Copy Carbon Memo</button>
+          <button id="close-carbon-btn" class="mini-btn" type="button">Close</button>
+        </div>
+      </div>
+      <div id="carbon-summary-grid" class="covenants-grid"></div>
+      <div class="table-wrap">
+        <table class="audit-table">
+          <thead>
+            <tr>
+              <th>ID</th>
+              <th>Scope 1/2/3 GHG, EU/UK ETS Deficit, IAS 37 Provision, CBAM, VCM Offsets &amp; Facility Proof</th>
+              <th>Expected</th>
+              <th>Actual</th>
+              <th>Cells</th>
+              <th>Status</th>
+            </tr>
+          </thead>
+          <tbody id="carbon-checks-tbody"></tbody>
+        </table>
+      </div>
+    </section>
+
     <!-- v3.0.0 / v12.2.0: Unified 100-Pillar Institutional IC Deal-Room Diligence Suite Drawer (100×1% = 100% EXACT!) -->
     <section id="dealroom-panel" class="panel dealroom-panel hidden">
       <div class="panel-head">
@@ -5054,7 +5086,7 @@
   </div>
 
   <footer class="footer">
-    <div><strong>Crossfoot v16.1.0</strong> &mdash; Automated mathematical tie-out (not a GAAP audit opinion or attestation). 100% client-side verification (<code>CSP connect-src 'none'</code>).</div>
+    <div><strong>Crossfoot v16.2.0</strong> &mdash; Automated mathematical tie-out (not a GAAP audit opinion or attestation). 100% client-side verification (<code>CSP connect-src 'none'</code>).</div>
   </footer>
 
   <script type="module" src="./main.js"></script>
