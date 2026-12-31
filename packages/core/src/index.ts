@@ -135,4 +135,5 @@ export * from "./commodityTradingVarEngine.ts";
 export * from "./sovereignMuniDsaEngine.ts";
 export * from "./quantPortfolioAttributionEngine.ts";
 export * from "./treasuryIrsDurationEngine.ts";
+export * from "./reinsuranceCatXolEngine.ts";
 export * from "./dealRoom.ts";

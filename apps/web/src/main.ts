@@ -315,6 +315,9 @@ import {
   formatTreasuryMoney,
   renderTreasuryIrsMarkdown,
   runTreasuryIrsDurationAudit,
+  formatReinsMoney,
+  renderReinsuranceMarkdown,
+  runReinsuranceCatXolAudit,
   formatChemUnitMoney,
   buildSaasAuditMemoMarkdown,
   buildSignOffLedgerCsv,
@@ -565,6 +568,7 @@ import {
   type SovereignMuniAuditReport,
   type QuantAttribAuditReport,
   type TreasuryIrsAuditReport,
+  type ReinsuranceAuditReport,
   type ReviewerSignOff,
   type RoundingMode,
   type SaasCohortAuditReport,
@@ -705,6 +709,7 @@ import {
   exportSovereignMuniDsaAuditXlsx,
   exportQuantAttributionAuditXlsx,
   exportTreasuryIrsAuditXlsx,
+  exportReinsuranceCatAuditXlsx,
   exportSaasCohortAuditXlsx,
   exportSensitivityXlsx,
   exportSurgicalAuditedXlsx,
@@ -934,6 +939,7 @@ interface StudioState {
   muniReport: SovereignMuniAuditReport | null;
   quantAttribReport: QuantAttribAuditReport | null;
   treasuryReport: TreasuryIrsAuditReport | null;
+  reinsReport: ReinsuranceAuditReport | null;
   dealRoomReport: DealRoomDiligenceReport | null;
   activeExcelRiskKind: string | null;
   excelRiskCursor: number;
@@ -1106,6 +1112,7 @@ const state: StudioState = {
   muniReport: null,
   quantAttribReport: null,
   treasuryReport: null,
+  reinsReport: null,
   dealRoomReport: null,
   activeExcelRiskKind: null,
   excelRiskCursor: 0,
@@ -1831,6 +1838,8 @@ async function switchActiveBinderDoc(idx: number): Promise<void> {
   resetAttribCopyState();
   state.treasuryReport = null;
   resetTreasuryCopyState();
+  state.reinsReport = null;
+  resetReinsCopyState();
   divRecapCopyGen++;
   if (divRecapCopyTimer) {
     clearTimeout(divRecapCopyTimer);
@@ -2021,6 +2030,8 @@ async function loadSamplePack(packId: string, opts?: { preserveBanner?: boolean 
   resetAttribCopyState();
   state.treasuryReport = null;
   resetTreasuryCopyState();
+  state.reinsReport = null;
+  resetReinsCopyState();
   document.getElementById("binder-panel")?.classList.add("hidden");
   document.getElementById("model-diff-panel")?.classList.add("hidden");
   document.getElementById("export-model-diff-xlsx-btn")?.classList.add("hidden");
@@ -2250,6 +2261,12 @@ function recomputeReportAndRender(): void {
     else {
       state.treasuryReport = null;
       resetTreasuryCopyState();
+    }
+    const reinsPanelSolo = document.getElementById("reins-panel");
+    if (reinsPanelSolo && !reinsPanelSolo.classList.contains("hidden")) recomputeAndRenderReinsPanel();
+    else {
+      state.reinsReport = null;
+      resetReinsCopyState();
     }
     return;
   }
@@ -3081,6 +3098,13 @@ function recomputeReportAndRender(): void {
   } else {
     state.treasuryReport = null;
     resetTreasuryCopyState();
+  }
+  const reinsPanel = document.getElementById("reins-panel");
+  if (reinsPanel && !reinsPanel.classList.contains("hidden")) {
+    recomputeAndRenderReinsPanel();
+  } else {
+    state.reinsReport = null;
+    resetReinsCopyState();
   }
   // RT11-15: Keep #ixbrl-facts-view synced on materiality/rounding/recipe changes!
   if (state.ixbrlResult) {
@@ -4276,6 +4300,8 @@ function resetByodSessionState(): void {
   resetAttribCopyState();
   state.treasuryReport = null;
   resetTreasuryCopyState();
+  state.reinsReport = null;
+  resetReinsCopyState();
   document.getElementById("binder-panel")?.classList.add("hidden");
   document.getElementById("model-diff-panel")?.classList.add("hidden");
   document.getElementById("export-model-diff-xlsx-btn")?.classList.add("hidden");
@@ -5949,6 +5975,7 @@ function wireEvents(): void {
   wireMuniPanelEvents();
   wireAttribPanelEvents();
   wireTreasuryPanelEvents();
+  wireReinsPanelEvents();
   wireDealRoomPanelEvents();
   wireManualSnipDrag();
 }
@@ -6085,6 +6112,8 @@ function resetSensitivityAndRiskUi(): void {
   resetAttribCopyState();
   state.treasuryReport = null;
   resetTreasuryCopyState();
+  state.reinsReport = null;
+  resetReinsCopyState();
   state.dealRoomReport = null;
   lastSensWorkbookFileName = "";
   const sensPanel = document.getElementById("sensitivity-panel");
@@ -8008,6 +8037,19 @@ function resetSensitivityAndRiskUi(): void {
   if (treasuryGrid) clearChildren(treasuryGrid);
   const treasuryTbody = document.getElementById("treasury-checks-tbody");
   if (treasuryTbody) clearChildren(treasuryTbody);
+  document.getElementById("reins-panel")?.classList.add("hidden");
+  document.getElementById("open-reins-btn")?.setAttribute("aria-expanded", "false");
+  const reinsSummary = document.getElementById("reins-summary");
+  if (reinsSummary) reinsSummary.textContent = "";
+  const reinsExpBtn = document.getElementById("reins-export-xlsx-btn") as HTMLButtonElement | null;
+  if (reinsExpBtn) reinsExpBtn.disabled = true;
+  const reinsCopyBtn = document.getElementById("reins-copy-md-btn") as HTMLButtonElement | null;
+  resetReinsCopyState();
+  if (reinsCopyBtn) reinsCopyBtn.disabled = true;
+  const reinsGrid = document.getElementById("reins-summary-grid");
+  if (reinsGrid) clearChildren(reinsGrid);
+  const reinsTbody = document.getElementById("reins-checks-tbody");
+  if (reinsTbody) clearChildren(reinsTbody);
   const autoGrid = document.getElementById("auto-summary-grid");
   if (autoGrid) clearChildren(autoGrid);
   const autoTbody = document.getElementById("auto-checks-tbody");
@@ -38404,6 +38446,243 @@ function wireTreasuryPanelEvents(): void {
     } catch {
       if (gen === treasuryCopyGen) {
         showErrorBanner("Clipboard write blocked by browser — download Treasury IRS .xlsx instead.");
+      }
+    }
+  });
+}
+
+// ── v14.9.0 (1,620 CANONICAL FUNCTIONS · 27th ENTERPRISE SUPER-ENGINE!): Actuarial Reinsurance Treaty, Catastrophe XoL & Statutory Capital Drawer ──
+let reinsCopyGen = 0;
+let reinsCopyTimer: ReturnType<typeof setTimeout> | null = null;
+
+function resetReinsCopyState(): void {
+  reinsCopyGen++;
+  if (reinsCopyTimer) {
+    clearTimeout(reinsCopyTimer);
+    reinsCopyTimer = null;
+  }
+  const copyBtn = document.getElementById("reins-copy-md-btn");
+  if (copyBtn) copyBtn.textContent = "Copy Reinsurance Memo";
+}
+
+function closeReinsPanel(): void {
+  const panel = document.getElementById("reins-panel");
+  const openBtn = document.getElementById("open-reins-btn");
+  if (panel) panel.classList.add("hidden");
+  if (openBtn) openBtn.setAttribute("aria-expanded", "false");
+  resetReinsCopyState();
+}
+
+function recomputeAndRenderReinsPanel(): void {
+  const summaryEl = document.getElementById("reins-summary");
+  const gridEl = document.getElementById("reins-summary-grid");
+  const tbody = document.getElementById("reins-checks-tbody");
+  const exportBtn = document.getElementById("reins-export-xlsx-btn") as HTMLButtonElement | null;
+  const copyBtn = document.getElementById("reins-copy-md-btn") as HTMLButtonElement | null;
+  if (!summaryEl || !gridEl || !tbody) return;
+  resetReinsCopyState();
+  clearChildren(gridEl);
+  clearChildren(tbody);
+
+  const activePdf = state.pdfModel && (state.pdfModel.tables.length > 0 || state.pdfModel.narrativeClaims.length > 0) ? state.pdfModel : undefined;
+  if (!state.xlsxModel && !activePdf) {
+    summaryEl.textContent = "Upload an Excel (.xlsx / .csv) or PDF Reinsurance Treaty, Catastrophe XoL Tower, or Solvency II SCR / NAIC RBC model first.";
+    if (exportBtn) exportBtn.disabled = true;
+    if (copyBtn) copyBtn.disabled = true;
+    state.reinsReport = null;
+    return;
+  }
+
+  const matDollars = Number(state.materialityMicro) / 1_000_000;
+  const matSelectEl = document.getElementById("materiality-select") as HTMLSelectElement | null;
+  const explicitZeroMat = Boolean(matSelectEl && matSelectEl.value === "custom" && matDollars === 0);
+  const report = runReinsuranceCatXolAudit(
+    { xlsxModel: state.xlsxModel ?? undefined, pdfModel: activePdf },
+    { materiality: matDollars > 0 ? matDollars : explicitZeroMat ? 0 : undefined },
+  );
+  state.reinsReport = report;
+
+  if (report.overallStatus === "INCOMPLETE") {
+    summaryEl.textContent = report.warnings[0] || "No Institutional Reinsurance Treaty, Catastrophe XoL, PML, or Statutory Capital model detected.";
+    if (exportBtn) exportBtn.disabled = true;
+    if (copyBtn) copyBtn.disabled = true;
+    return;
+  }
+  if (exportBtn) exportBtn.disabled = false;
+  if (copyBtn) copyBtn.disabled = false;
+
+  const m = report.metrics;
+  const ccy = m.currency || "USD";
+  const fm = (v?: number) => (v !== undefined && Number.isFinite(v) ? formatReinsMoney(v, ccy) : "—");
+  const fp = (v?: number) => (v !== undefined && Number.isFinite(v) ? `${v.toFixed(2)}%` : "—");
+  const fx = (v?: number) => (v !== undefined && Number.isFinite(v) ? `${v.toFixed(2)}×` : "—");
+  const warnSuffix = report.warnings.length > 0 ? ` · ⚠ ${report.warnings.length} note${report.warnings.length === 1 ? "" : "s"}` : "";
+  summaryEl.textContent = `Reins/XoL ${m.reinsScore}/100 (${m.reinsGrade}) · ${report.overallStatus} · CR ${fp(m.combinedRatioPct)} · Net PML ${fm(m.netPml)} · SCR ${fp(m.scrRatioPct)} · ${report.passCount} Pass · ${report.warningCount} Watch · ${report.failCount} Fail${warnSuffix}`;
+
+  const cardSt = (list: ReinsuranceAuditReport["checks"]): "PASS" | "WARNING" | "FAIL" | "N/A" =>
+    list.length === 0 ? "N/A" : list.some((c) => c.status === "FAIL") ? "FAIL" : list.some((c) => c.status === "WARNING") ? "WARNING" : "PASS";
+  const addCard = (title: string, status: "PASS" | "WARNING" | "FAIL" | "N/A", lines: string[]) => {
+    const card = el("div", "covenant-card");
+    const head = el("div", "covenant-card-head");
+    head.appendChild(el("strong", "", title));
+    head.appendChild(
+      el(
+        "span",
+        `sev-badge ${status === "FAIL" ? "sev-red" : status === "WARNING" ? "sev-amber" : status === "N/A" ? "" : "sev-green"}`,
+        status === "WARNING" ? "WATCH" : status,
+      ),
+    );
+    card.appendChild(head);
+    for (const ln of lines) card.appendChild(el("div", "mono-sm", ln));
+    gridEl.appendChild(card);
+  };
+
+  const cErr = report.checks.filter((c) => c.kind === "REINS_EVAL_ERROR");
+  const cUw = report.checks.filter((c) => c.kind === "REINS_UNDERWRITING");
+  const cCat = report.checks.filter((c) => c.kind === "REINS_CAT_XOL_PML");
+  const cCap = report.checks.filter((c) => c.kind === "REINS_STAT_CAPITAL");
+
+  if (cErr.length > 0) {
+    addCard("Formula Integrity Gate", "FAIL", [
+      `${cErr.length} live formula error${cErr.length === 1 ? "" : "s"} detected on Reinsurance / XoL sheets`,
+      "Combined ratio, catastrophe PML & solvency metrics cannot be certified until cell errors are resolved",
+    ]);
+  }
+  addCard("Underwriting & Combined Ratio", cardSt(cUw), [
+    `GWP: ${fm(m.grossWrittenPremium)} · NWP: ${fm(m.netWrittenPremium)} (${fp(m.retentionRatioPct)} retained)`,
+    `Combined Ratio: ${fp(m.combinedRatioPct)} (Loss ${fp(m.lossRatioPct)} + Exp ${fp(m.expenseRatioPct)})`,
+  ]);
+  addCard("Catastrophe XoL Tower & PML", cardSt(cCat), [
+    `Gross PML: ${fm(m.grossPml)} · Net PML: ${fm(m.netPml)} (${fp(m.netPmlSurplusPct)} of Surplus)`,
+    `Tower Limit: ${fm(m.catTowerLimit ?? m.towerTotalLimit)} · RoL: ${fp(m.blendedRolPct ?? m.towerBlendedRolPct)} (${m.layerCount} layers)`,
+  ]);
+  addCard("Statutory Capital (SCR / RBC)", cardSt(cCap), [
+    `Surplus: ${fm(m.statutorySurplus)} · Prem/Surplus: ${fx(m.premiumToSurplusX)} · Res/Surplus: ${fx(m.reserveToSurplusX)}`,
+    `Solvency II SCR: ${fp(m.scrRatioPct)} · NAIC RBC: ${fp(m.rbcRatioPct)} · IBNR Share: ${fp(m.ibnrSharePct)}`,
+  ]);
+  if (report.warnings.length > 0) {
+    const shown = report.warnings.slice(0, 4);
+    if (report.warnings.length > 4) shown.push(`…and ${report.warnings.length - 4} more note(s)`);
+    addCard(`Scope Notes & Warnings (${report.warnings.length})`, "WARNING", shown);
+  }
+
+  const fmtVal = (v: number | undefined, unit: ReinsuranceAuditReport["checks"][number]["unit"], c: string) => {
+    if (v === undefined || !Number.isFinite(v)) return "—";
+    if (unit === "PCT") return `${v.toFixed(2)}%`;
+    if (unit === "YRS") return `${v.toFixed(2)} yrs`;
+    if (unit === "MULT") return `${v.toFixed(2)}×`;
+    return formatReinsMoney(v, c);
+  };
+
+  const validSheetNames = new Set((state.xlsxModel?.sheets ?? []).map((s) => s.name.toLowerCase()));
+  for (const c of report.checks) {
+    const tr = el("tr");
+    tr.appendChild(el("td", "mono-sm", c.id));
+    const tdDesc = el("td");
+    tdDesc.appendChild(el("div", "fw-600", c.title));
+    tdDesc.appendChild(el("div", "mono-sm muted", c.detail));
+    tr.appendChild(tdDesc);
+    tr.appendChild(el("td", "mono-sm", fmtVal(c.expectedValue, c.unit, c.currency || ccy)));
+    tr.appendChild(el("td", "mono-sm", fmtVal(c.actualValue, c.unit, c.currency || ccy)));
+    const tdRefs = el("td");
+    const seenRefKeys = new Set<string>();
+    const uniqRefs = c.refs.filter((r) => {
+      const k = `${r.sourceKind ?? "xlsx"}:${r.sheet}!${r.address}`;
+      if (seenRefKeys.has(k)) return false;
+      seenRefKeys.add(k);
+      return true;
+    });
+    if (uniqRefs.length === 0) {
+      tdRefs.appendChild(el("span", "mono-sm muted", "—"));
+    } else {
+      uniqRefs.forEach((r, idx) => {
+        if (idx > 0) tdRefs.appendChild(document.createTextNode(" "));
+        if (r.sourceKind !== "pdf" && validSheetNames.has(r.sheet.toLowerCase())) {
+          const btn = el("button", "cell-jump-btn mono-sm", `${r.sheet}!${r.address}`);
+          btn.type = "button";
+          btn.addEventListener("click", () => jumpToWorkbookCell(r.sheet, r.address));
+          tdRefs.appendChild(btn);
+        } else {
+          const refText = r.sourceKind === "pdf" ? `${r.sheet} (${r.address})` : `${r.sheet}!${r.address}`;
+          tdRefs.appendChild(el("span", "mono-sm muted", refText));
+        }
+      });
+    }
+    tr.appendChild(tdRefs);
+    const tdSt = el("td");
+    tdSt.appendChild(
+      el(
+        "span",
+        `sev-badge ${c.status === "FAIL" ? "sev-red" : c.status === "WARNING" ? "sev-amber" : "sev-green"}`,
+        c.status === "WARNING" ? "WATCH" : c.status,
+      ),
+    );
+    tr.appendChild(tdSt);
+    tbody.appendChild(tr);
+  }
+}
+
+function wireReinsPanelEvents(): void {
+  const openBtn = document.getElementById("open-reins-btn");
+  const closeBtn = document.getElementById("close-reins-btn");
+  const panel = document.getElementById("reins-panel");
+  const exportXlsxBtn = document.getElementById("reins-export-xlsx-btn");
+  const copyMdBtn = document.getElementById("reins-copy-md-btn");
+
+  openBtn?.addEventListener("click", () => {
+    if (!panel) return;
+    const isHidden = panel.classList.contains("hidden");
+    if (isHidden) {
+      panel.classList.remove("hidden");
+      openBtn.setAttribute("aria-expanded", "true");
+      recomputeAndRenderReinsPanel();
+    } else {
+      closeReinsPanel();
+    }
+  });
+  closeBtn?.addEventListener("click", () => closeReinsPanel());
+
+  exportXlsxBtn?.addEventListener("click", () => {
+    if (!state.reinsReport) recomputeAndRenderReinsPanel();
+    if (!state.reinsReport || state.reinsReport.overallStatus === "INCOMPLETE") return;
+    try {
+      const bytes = exportReinsuranceCatAuditXlsx(state.reinsReport, state.engagement);
+      const base =
+        state.reinsReport.sourceName
+          .replace(/\.(?:xlsx|csv|tsv|pdf)$/i, "")
+          .replace(/[^A-Za-z0-9._-]+/g, "_")
+          .replace(/^\.+/, "")
+          .slice(0, 48) || "reinsurance_xol";
+      triggerDownload(bytes, `${base}_Reinsurance_XoL_Audit.xlsx`, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+    } catch (err) {
+      showErrorBanner(`Reinsurance .xlsx export failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  });
+
+  copyMdBtn?.addEventListener("click", async () => {
+    if (!state.reinsReport) recomputeAndRenderReinsPanel();
+    if (!state.reinsReport || state.reinsReport.overallStatus === "INCOMPLETE") return;
+    const gen = ++reinsCopyGen;
+    if (reinsCopyTimer) {
+      clearTimeout(reinsCopyTimer);
+      reinsCopyTimer = null;
+    }
+    const md = renderReinsuranceMarkdown(state.reinsReport, state.engagement)
+      .replace(/\r\n?/g, "\n")
+      .replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f\u00AD\u061C\u200B-\u200F\u2028-\u202E\u2060-\u2069\uFEFF]/g, "?");
+    try {
+      await navigator.clipboard.writeText(md);
+      if (gen !== reinsCopyGen || panel?.classList.contains("hidden")) return;
+      copyMdBtn.textContent = "Copied Reinsurance Memo ✓";
+      if (reinsCopyTimer) clearTimeout(reinsCopyTimer);
+      reinsCopyTimer = setTimeout(() => {
+        if (gen !== reinsCopyGen) return;
+        copyMdBtn.textContent = "Copy Reinsurance Memo";
+        reinsCopyTimer = null;
+      }, 2000);
+    } catch {
+      if (gen === reinsCopyGen) {
+        showErrorBanner("Clipboard write blocked by browser — download Reinsurance .xlsx instead.");
       }
     }
   });

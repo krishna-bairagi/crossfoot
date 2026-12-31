@@ -259,10 +259,12 @@ import {
   formatSovereignMuniMoney,
   formatQuantMoney,
   formatTreasuryMoney,
+  formatReinsMoney,
   type CommodityAuditReport,
   type SovereignMuniAuditReport,
   type QuantAttribAuditReport,
   type TreasuryIrsAuditReport,
+  type ReinsuranceAuditReport,
   type SaasCohortAuditReport,
   type EngagementMetadata,
   type ForensicAuditReport,
@@ -20617,5 +20619,256 @@ export function exportTreasuryIrsAuditXlsx(
   return buildCleanXlsxBytes([
     { name: "_Crossfoot_Treasury_IRS_Audit", rows: [...metaRows, ...summaryRows, ...checkRows, ...warningRows] },
     { name: "_Crossfoot_Swap_Debt_Book", rows: bookRows },
+  ]);
+}
+
+/**
+ * Crossfoot v14.9.0 — Export Institutional Reinsurance Treaty, Catastrophe XoL Layering & Statutory Capital Audit
+ * as a 2-tab live-formula `.xlsx` workpaper (`_Crossfoot_Reinsurance_Audit` + `_Crossfoot_Cat_XoL_Tower`).
+ */
+export function exportReinsuranceCatAuditXlsx(
+  report: ReinsuranceAuditReport,
+  meta?: EngagementMetadata,
+): Uint8Array {
+  const safeText = (v: unknown): string => {
+    const s = String(v ?? "")
+      .replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f\u00AD\u061C\u200B-\u200F\u2028-\u202E\u2060-\u2069\uFEFF\uFFFE\uFFFF]/g, "")
+      .slice(0, 32000);
+    return /^(?:[=+\-@\t\r\n]|\s+[=+\-@])/.test(s) ? `'${s}` : s;
+  };
+
+  const m = report.metrics;
+  const ccy = m.currency || "USD";
+  const moneyStyleIdx = ccy === "USD" ? 7 : 5;
+  const pctStyleIdx = 4;
+  const fm = (v?: number) => (v !== undefined && Number.isFinite(v) ? formatReinsMoney(v, ccy) : "—");
+  const fp = (v?: number) => (v !== undefined && Number.isFinite(v) ? `${v.toFixed(2)}%` : "—");
+  const fx = (v?: number) => (v !== undefined && Number.isFinite(v) ? `${v.toFixed(2)}x` : "—");
+
+  const metaRows: SimpleSheetInput["rows"] = [
+    ["Crossfoot Institutional Reinsurance Treaty, Catastrophe XoL & Statutory Capital Audit", "", `Engine v${report.version}`],
+    ["Source Pack", safeText(report.sourceName), report.sourceKind.toUpperCase()],
+    ["Cedant / Syndicate", safeText(meta?.clientName ?? "—"), ""],
+    ["Treaty Year / Period", safeText(meta?.engagementPeriod ?? "—"), ""],
+    ["Prepared By / Reviewer", safeText(`${meta?.preparedBy ?? "—"} / ${meta?.reviewer ?? "—"}`), ""],
+    ["Evaluated At (UTC)", safeText(report.evaluatedAtIso), ""],
+    ["Overall Status / Score", safeText(report.overallStatus), safeText(`${m.reinsScore}/100 (${m.reinsGrade})`)],
+    [],
+  ];
+
+  const hasChecks = report.checks.length > 0;
+  const firstCheckRow = metaRows.length + 13;
+  const lastCheckRow = firstCheckRow + Math.max(0, report.checks.length - 1);
+
+  const summaryRows: SimpleSheetInput["rows"] = [
+    ["Key Actuarial, Catastrophe XoL & Statutory Capital KPIs", "Value", "Context"],
+    [
+      "Total Audit Proofs",
+      hasChecks ? { formula: `=COUNTA(A${firstCheckRow}:A${lastCheckRow})`, value: report.checks.length } : 0,
+      "Live proof count",
+    ],
+    [
+      "Checks Passed (GREEN)",
+      hasChecks ? { formula: `=COUNTIF(G${firstCheckRow}:G${lastCheckRow},"PASS")`, value: report.passCount } : 0,
+      "Live PASS count",
+    ],
+    [
+      "Checks Warning (AMBER)",
+      hasChecks ? { formula: `=COUNTIF(G${firstCheckRow}:G${lastCheckRow},"WARNING")`, value: report.warningCount } : 0,
+      "Live WARNING count",
+    ],
+    [
+      "Checks Failed (RED)",
+      hasChecks ? { formula: `=COUNTIF(G${firstCheckRow}:G${lastCheckRow},"FAIL")`, value: report.failCount } : 0,
+      "Live FAIL count",
+    ],
+    [
+      "Net Written Premium (NWP) & Retention",
+      m.netWrittenPremium !== undefined && Number.isFinite(m.netWrittenPremium) ? { value: m.netWrittenPremium, styleIdx: moneyStyleIdx } : "—",
+      safeText(`GWP ${fm(m.grossWrittenPremium)} / Ceded ${fm(m.cededWrittenPremium)} / Retention ${fp(m.retentionRatioPct)}`),
+    ],
+    [
+      "Combined Ratio (%)",
+      m.combinedRatioPct !== undefined && Number.isFinite(m.combinedRatioPct) ? { value: m.combinedRatioPct / 100, styleIdx: pctStyleIdx } : "—",
+      safeText(`Loss Ratio ${fp(m.lossRatioPct)} + Expense Ratio ${fp(m.expenseRatioPct)} / UW Income ${fm(m.underwritingIncome)}`),
+    ],
+    [
+      "Net Catastrophe PML & % of Surplus",
+      m.netPml !== undefined && Number.isFinite(m.netPml) ? { value: m.netPml, styleIdx: moneyStyleIdx } : "—",
+      safeText(`Gross PML ${fm(m.grossPml)} − Ceded Recovery ${fm(m.cededCatRecovery)} / PML % Surplus ${fp(m.netPmlSurplusPct)}`),
+    ],
+    [
+      "Solvency II SCR / NAIC RBC Coverage",
+      m.scrRatioPct !== undefined && Number.isFinite(m.scrRatioPct)
+        ? { value: m.scrRatioPct / 100, styleIdx: pctStyleIdx }
+        : m.rbcRatioPct !== undefined && Number.isFinite(m.rbcRatioPct)
+          ? { value: m.rbcRatioPct / 100, styleIdx: pctStyleIdx }
+          : "—",
+      safeText(`SCR ${fp(m.scrRatioPct)} / NAIC RBC ${fp(m.rbcRatioPct)} / Prem-to-Surplus ${fx(m.premiumToSurplusX)}`),
+    ],
+    [
+      "Statutory Surplus & Total Loss Reserves",
+      m.statutorySurplus !== undefined && Number.isFinite(m.statutorySurplus) ? { value: m.statutorySurplus, styleIdx: moneyStyleIdx } : "—",
+      safeText(`Loss Reserves ${fm(m.totalLossReserves)} (IBNR Share ${fp(m.ibnrSharePct)}) / Blended RoL ${fp(m.blendedRolPct ?? m.towerBlendedRolPct)}`),
+    ],
+    [],
+    ["Check ID", "Category", "Audit Proof", "Expected", "Actual", "Unit", "Status", "Source Cells", "Detail"],
+  ];
+
+  const metricCell = (
+    v: number | undefined,
+    u: ReinsuranceAuditReport["checks"][number]["unit"],
+  ): SimpleSheetInput["rows"][number][number] => {
+    if (v === undefined || !Number.isFinite(v)) return "—";
+    if (u === "MONEY") return { value: v, styleIdx: moneyStyleIdx };
+    if (u === "PCT") return { value: v / 100, styleIdx: pctStyleIdx };
+    return Number(v.toFixed(4));
+  };
+
+  const checkRows: SimpleSheetInput["rows"] = report.checks.map((c) => {
+    const uniqRefs = Array.from(
+      new Set(c.refs.map((r) => (r.sourceKind === "pdf" ? `${r.sheet} (${r.address})` : `${r.sheet}!${r.address}`))),
+    );
+    return [
+      safeText(c.id),
+      safeText(c.category),
+      safeText(c.title),
+      metricCell(c.expectedValue, c.unit),
+      metricCell(c.actualValue, c.unit),
+      safeText(c.unit === "MONEY" ? ccy : c.unit),
+      safeText(c.status),
+      safeText(uniqRefs.join(", ") || "—"),
+      safeText(c.detail),
+    ];
+  });
+
+  const moneyCell = (v?: number): SimpleSheetInput["rows"][number][number] =>
+    v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: moneyStyleIdx } : "—";
+  const pctCell = (v?: number): SimpleSheetInput["rows"][number][number] =>
+    v !== undefined && Number.isFinite(v) ? { value: v / 100, styleIdx: pctStyleIdx } : "—";
+  const finiteSum = (vals: Array<number | undefined>) =>
+    vals.reduce<number>((s, v) => s + (v !== undefined && Number.isFinite(v) ? v : 0), 0);
+
+  const towerRows: SimpleSheetInput["rows"] = [
+    [
+      "Treaty / Cat Layer",
+      "Structure / Type",
+      safeText(`Attachment (${ccy})`),
+      safeText(`Exhaustion (${ccy})`),
+      safeText(`100% Limit (${ccy})`),
+      "Placed (%)",
+      safeText(`Placed Limit (${ccy})`),
+      safeText(`Ceded Premium (${ccy})`),
+      "Rate-on-Line (%)",
+      safeText(`Ceded PML Recovery (${ccy})`),
+    ],
+  ];
+
+  // RT139-08: Separate XoL / Stop-Loss layers from Proportional / Facultative treaties & compute Blended RoL on Placed Limit!
+  const xolTypes = new Set(["CAT_XOL", "PER_RISK_XOL", "AGG_STOP_LOSS"]);
+  const xolRows = report.treatyTower.filter((r) => xolTypes.has(r.treatyType ?? ""));
+  const propRows = report.treatyTower.filter((r) => !xolTypes.has(r.treatyType ?? ""));
+  const pushTowerRow = (r: ReinsuranceAuditReport["treatyTower"][number]) => {
+    const rowIdx = towerRows.length + 1;
+    const placeFrac = r.placementPct !== undefined && Number.isFinite(r.placementPct) ? r.placementPct / 100 : 1;
+    const placedLimVal = r.limit !== undefined && Number.isFinite(r.limit) ? r.limit * placeFrac : undefined;
+    const placedLimCell: SimpleSheetInput["rows"][number][number] =
+      placedLimVal !== undefined
+        ? r.placementPct !== undefined && Number.isFinite(r.placementPct)
+          ? { formula: `=E${rowIdx}*F${rowIdx}`, value: placedLimVal, styleIdx: moneyStyleIdx }
+          : { formula: `=E${rowIdx}`, value: placedLimVal, styleIdx: moneyStyleIdx }
+        : "—";
+    towerRows.push([
+      safeText(r.layerName),
+      safeText(r.rawTypeLabel ?? r.treatyType ?? "—"),
+      moneyCell(r.attachment),
+      moneyCell(r.exhaustion),
+      moneyCell(r.limit),
+      pctCell(r.placementPct),
+      placedLimCell,
+      moneyCell(r.premium),
+      pctCell(r.rolPct),
+      moneyCell(r.cededRecovery),
+    ]);
+  };
+
+  if (report.treatyTower.length > 0) {
+    if (xolRows.length > 0) {
+      const firstRow = towerRows.length + 1;
+      for (const r of xolRows) pushTowerRow(r);
+      const lastRow = towerRows.length;
+      const sumLim = finiteSum(xolRows.map((r) => r.limit));
+      const sumPlacedLim = finiteSum(
+        xolRows.map((r) => (r.limit !== undefined && Number.isFinite(r.limit) ? r.limit * ((r.placementPct ?? 100) / 100) : undefined)),
+      );
+      const sumPrem = finiteSum(xolRows.map((r) => r.premium));
+      const sumRec = finiteSum(xolRows.map((r) => r.cededRecovery));
+      const hasLim = xolRows.some((r) => r.limit !== undefined && Number.isFinite(r.limit));
+      const hasPrem = xolRows.some((r) => r.premium !== undefined && Number.isFinite(r.premium));
+      const hasRec = xolRows.some((r) => r.cededRecovery !== undefined && Number.isFinite(r.cededRecovery));
+      const subRow = lastRow + 1;
+      towerRows.push([
+        "Total XoL / Catastrophe Tower (Live Formulas)",
+        "XoL Tower Subtotal",
+        "—",
+        "—",
+        hasLim ? { formula: `=SUM(E${firstRow}:E${lastRow})`, value: sumLim, styleIdx: moneyStyleIdx } : "—",
+        "—",
+        hasLim ? { formula: `=SUM(G${firstRow}:G${lastRow})`, value: sumPlacedLim, styleIdx: moneyStyleIdx } : "—",
+        hasPrem ? { formula: `=SUM(H${firstRow}:H${lastRow})`, value: sumPrem, styleIdx: moneyStyleIdx } : "—",
+        hasLim && hasPrem && sumPlacedLim > 0
+          ? {
+              formula: `=IF(G${subRow}>0,H${subRow}/G${subRow},0)`,
+              value: sumPrem / sumPlacedLim,
+              styleIdx: pctStyleIdx,
+            }
+          : "—",
+        hasRec ? { formula: `=SUM(J${firstRow}:J${lastRow})`, value: sumRec, styleIdx: moneyStyleIdx } : "—",
+      ]);
+    }
+    if (propRows.length > 0) {
+      const pFirst = towerRows.length + 1;
+      for (const r of propRows) pushTowerRow(r);
+      const pLast = towerRows.length;
+      const sumPrem = finiteSum(propRows.map((r) => r.premium));
+      const sumRec = finiteSum(propRows.map((r) => r.cededRecovery));
+      const hasPrem = propRows.some((r) => r.premium !== undefined && Number.isFinite(r.premium));
+      const hasRec = propRows.some((r) => r.cededRecovery !== undefined && Number.isFinite(r.cededRecovery));
+      towerRows.push([
+        "Total Quota-Share / Proportional / Other Treaties (Memo)",
+        "Proportional Subtotal",
+        "—",
+        "—",
+        "—",
+        "—",
+        "—",
+        hasPrem ? { formula: `=SUM(H${pFirst}:H${pLast})`, value: sumPrem, styleIdx: moneyStyleIdx } : "—",
+        "—",
+        hasRec ? { formula: `=SUM(J${pFirst}:J${pLast})`, value: sumRec, styleIdx: moneyStyleIdx } : "—",
+      ]);
+    }
+  } else {
+    towerRows.push([
+      "Reinsurance Program Summary (No Tower Schedule)",
+      "—",
+      "—",
+      "—",
+      moneyCell(m.catTowerLimit),
+      "—",
+      moneyCell(m.catTowerLimit),
+      moneyCell(m.catTowerPremium ?? m.cededWrittenPremium),
+      pctCell(m.blendedRolPct),
+      moneyCell(m.cededCatRecovery),
+    ]);
+  }
+
+  const warningRows: SimpleSheetInput["rows"] =
+    report.warnings.length > 0
+      ? [[], ["Warnings / Scope Notes", "Detail"], ...report.warnings.map((w, i) => [`WARN-${i + 1}`, safeText(w)])]
+      : [];
+
+  return buildCleanXlsxBytes([
+    { name: "_Crossfoot_Reinsurance_Audit", rows: [...metaRows, ...summaryRows, ...checkRows, ...warningRows] },
+    { name: "_Crossfoot_Cat_XoL_Tower", rows: towerRows },
   ]);
 }
