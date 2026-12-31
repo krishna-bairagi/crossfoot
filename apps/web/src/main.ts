@@ -257,6 +257,9 @@ import {
   formatCreditMoney,
   renderCreditRatingCapacityMarkdown,
   runCreditRatingCapacityAudit,
+  formatNwcMoney,
+  renderNwcPegTrueUpMarkdown,
+  runNwcPegTrueUpAudit,
   formatChemUnitMoney,
   buildSaasAuditMemoMarkdown,
   buildSignOffLedgerCsv,
@@ -490,6 +493,7 @@ import {
   type WaterfallExitReport,
   type SotpValuationReport,
   type CreditRatingCapacityReport,
+  type NwcPegTrueUpReport,
   type ReviewerSignOff,
   type RoundingMode,
   type SaasCohortAuditReport,
@@ -613,6 +617,7 @@ import {
   exportWaterfallExitAuditXlsx,
   exportSotpValuationAuditXlsx,
   exportCreditRatingCapacityAuditXlsx,
+  exportNwcPegTrueUpAuditXlsx,
   exportSaasCohortAuditXlsx,
   exportSensitivityXlsx,
   exportSurgicalAuditedXlsx,
@@ -825,6 +830,7 @@ interface StudioState {
   wfReport: WaterfallExitReport | null;
   sotpReport: SotpValuationReport | null;
   creditReport: CreditRatingCapacityReport | null;
+  nwcReport: NwcPegTrueUpReport | null;
   dealRoomReport: DealRoomDiligenceReport | null;
   activeExcelRiskKind: string | null;
   excelRiskCursor: number;
@@ -980,6 +986,7 @@ const state: StudioState = {
   wfReport: null,
   sotpReport: null,
   creditReport: null,
+  nwcReport: null,
   dealRoomReport: null,
   activeExcelRiskKind: null,
   excelRiskCursor: 0,
@@ -1685,6 +1692,8 @@ async function switchActiveBinderDoc(idx: number): Promise<void> {
   // RT6-14: Clear stale PDF Redline Diff panel when switching binder documents!
   state.pdfDiffReport = null;
   state.pdfDiffInputs = null;
+  state.nwcReport = null;
+  state.creditReport = null;
   document.getElementById("pdf-diff-panel")?.classList.add("hidden");
   document.getElementById("export-pdf-diff-xlsx-btn")?.classList.add("hidden");
   document.getElementById("copy-pdf-diff-memo-btn")?.classList.add("hidden");
@@ -1787,6 +1796,8 @@ async function loadSamplePack(packId: string, opts?: { preserveBanner?: boolean 
   state.modelDiffInputs = null;
   state.pdfDiffReport = null;
   state.pdfDiffInputs = null;
+  state.nwcReport = null;
+  state.creditReport = null;
   document.getElementById("binder-panel")?.classList.add("hidden");
   document.getElementById("model-diff-panel")?.classList.add("hidden");
   document.getElementById("export-model-diff-xlsx-btn")?.classList.add("hidden");
@@ -1962,6 +1973,10 @@ function recomputeReportAndRender(): void {
     if (wfPanelSolo && !wfPanelSolo.classList.contains("hidden")) recomputeAndRenderWfPanel();
     const crdPanelSolo = document.getElementById("credit-panel");
     if (crdPanelSolo && !crdPanelSolo.classList.contains("hidden")) recomputeAndRenderCreditPanel();
+    else state.creditReport = null;
+    const nwcPanelSolo = document.getElementById("nwc-panel");
+    if (nwcPanelSolo && !nwcPanelSolo.classList.contains("hidden")) recomputeAndRenderNwcPanel();
+    else state.nwcReport = null;
     return;
   }
 
@@ -2689,6 +2704,12 @@ function recomputeReportAndRender(): void {
     recomputeAndRenderCreditPanel();
   } else {
     state.creditReport = null;
+  }
+  const nwcPanel = document.getElementById("nwc-panel");
+  if (nwcPanel && !nwcPanel.classList.contains("hidden")) {
+    recomputeAndRenderNwcPanel();
+  } else {
+    state.nwcReport = null;
   }
   // RT11-15: Keep #ixbrl-facts-view synced on materiality/rounding/recipe changes!
   if (state.ixbrlResult) {
@@ -3864,6 +3885,8 @@ function resetByodSessionState(): void {
   state.modelDiffInputs = null;
   state.pdfDiffReport = null;
   state.pdfDiffInputs = null;
+  state.nwcReport = null;
+  state.creditReport = null;
   document.getElementById("binder-panel")?.classList.add("hidden");
   document.getElementById("model-diff-panel")?.classList.add("hidden");
   document.getElementById("export-model-diff-xlsx-btn")?.classList.add("hidden");
@@ -5520,6 +5543,7 @@ function wireEvents(): void {
   wireWfPanelEvents();
   wireSotpPanelEvents();
   wireCreditPanelEvents();
+  wireNwcPanelEvents();
   wireDealRoomPanelEvents();
   wireManualSnipDrag();
 }
@@ -5637,6 +5661,7 @@ function resetSensitivityAndRiskUi(): void {
   state.wfReport = null;
   state.sotpReport = null;
   state.creditReport = null;
+  state.nwcReport = null;
   state.dealRoomReport = null;
   lastSensWorkbookFileName = "";
   const sensPanel = document.getElementById("sensitivity-panel");
@@ -7227,6 +7252,26 @@ function resetSensitivityAndRiskUi(): void {
   if (creditGrid) clearChildren(creditGrid);
   const creditTbody = document.getElementById("credit-checks-tbody");
   if (creditTbody) clearChildren(creditTbody);
+  document.getElementById("nwc-panel")?.classList.add("hidden");
+  document.getElementById("open-nwc-btn")?.setAttribute("aria-expanded", "false");
+  const nwcSummary = document.getElementById("nwc-summary");
+  if (nwcSummary) nwcSummary.textContent = "";
+  const nwcExpBtn = document.getElementById("nwc-export-xlsx-btn") as HTMLButtonElement | null;
+  if (nwcExpBtn) nwcExpBtn.disabled = true;
+  const nwcCopyBtn = document.getElementById("nwc-copy-md-btn") as HTMLButtonElement | null;
+  nwcCopyGen++;
+  if (nwcCopyTimer) {
+    clearTimeout(nwcCopyTimer);
+    nwcCopyTimer = null;
+  }
+  if (nwcCopyBtn) {
+    nwcCopyBtn.disabled = true;
+    nwcCopyBtn.textContent = "Copy NWC Memo";
+  }
+  const nwcGrid = document.getElementById("nwc-summary-grid");
+  if (nwcGrid) clearChildren(nwcGrid);
+  const nwcTbody = document.getElementById("nwc-checks-tbody");
+  if (nwcTbody) clearChildren(nwcTbody);
   const autoGrid = document.getElementById("auto-summary-grid");
   if (autoGrid) clearChildren(autoGrid);
   const autoTbody = document.getElementById("auto-checks-tbody");
@@ -33630,6 +33675,222 @@ function wireCreditPanelEvents(): void {
     } catch {
       if (gen === creditCopyGen) {
         showErrorBanner("Clipboard write blocked by browser — download Credit .xlsx instead.");
+      }
+    }
+  });
+}
+
+let nwcCopyTimer: ReturnType<typeof setTimeout> | null = null;
+let nwcCopyGen = 0;
+
+function closeNwcPanel(): void {
+  const panel = document.getElementById("nwc-panel");
+  const openBtn = document.getElementById("open-nwc-btn");
+  panel?.classList.add("hidden");
+  openBtn?.setAttribute("aria-expanded", "false");
+  nwcCopyGen++;
+  if (nwcCopyTimer) {
+    clearTimeout(nwcCopyTimer);
+    nwcCopyTimer = null;
+  }
+  const copyBtn = document.getElementById("nwc-copy-md-btn");
+  if (copyBtn) copyBtn.textContent = "Copy NWC Memo";
+}
+
+function recomputeAndRenderNwcPanel(): void {
+  const summaryEl = document.getElementById("nwc-summary");
+  const gridEl = document.getElementById("nwc-summary-grid");
+  const tbody = document.getElementById("nwc-checks-tbody");
+  const exportBtn = document.getElementById("nwc-export-xlsx-btn") as HTMLButtonElement | null;
+  const copyBtn = document.getElementById("nwc-copy-md-btn") as HTMLButtonElement | null;
+  if (!summaryEl || !gridEl || !tbody) return;
+  clearChildren(gridEl);
+  clearChildren(tbody);
+
+  const activePdf = state.pdfModel
+    ? applyTableScaleOverrides(state.pdfModel, state.tableScaleOverrides, state.roundingMode)
+    : undefined;
+
+  if (!state.xlsxModel && !activePdf) {
+    summaryEl.textContent = "Load an Excel (.xlsx / .csv) or PDF Net Working Capital (NWC) Peg schedule to audit.";
+    if (exportBtn) exportBtn.disabled = true;
+    if (copyBtn) copyBtn.disabled = true;
+    state.nwcReport = null;
+    return;
+  }
+
+  const matDollars = Number(state.materialityMicro) / 1_000_000;
+  const report = runNwcPegTrueUpAudit(
+    {
+      xlsxModel: state.xlsxModel ?? undefined,
+      pdfDoc: activePdf,
+      sourceName: state.xlsxModel?.fileName || activePdf?.fileName || "workbook",
+    },
+    { materiality: matDollars >= 0 ? matDollars : undefined },
+  );
+  state.nwcReport = report;
+
+  if (report.overallStatus === "INCOMPLETE") {
+    summaryEl.textContent = report.warnings[0] || "No Institutional NWC Peg, CCC, or Closing True-Up schedule detected.";
+    if (exportBtn) exportBtn.disabled = true;
+    if (copyBtn) copyBtn.disabled = true;
+    return;
+  }
+  if (exportBtn) exportBtn.disabled = false;
+  if (copyBtn) copyBtn.disabled = false;
+
+  const m = report.metrics;
+  const ccy = m.currency || "USD";
+  const fmtD = (v: number | undefined) => (v !== undefined && Number.isFinite(v) ? `${v.toFixed(1)}d` : "—");
+  const fmtM = (v: number | undefined) => (v !== undefined && Number.isFinite(v) ? formatNwcMoney(v, ccy) : "—");
+  summaryEl.textContent = `NWC ${m.nwcScore}/100 (${m.nwcGrade}) · ${report.overallStatus} · Peg ${fmtM(m.targetNwcPeg)} · Closing Adj ${m.closingNwcAdjustment !== undefined ? `${m.closingNwcAdjustment >= 0 ? "+" : ""}${fmtM(m.closingNwcAdjustment)}` : "—"} · ${report.passCount} Pass · ${report.warningCount} Watch · ${report.failCount} Fail`;
+
+  const cardSt = (list: NwcPegTrueUpReport["checks"]): "PASS" | "WARNING" | "FAIL" | "N/A" =>
+    list.length === 0 ? "N/A" : list.some((c) => c.status === "FAIL") ? "FAIL" : list.some((c) => c.status === "WARNING") ? "WARNING" : "PASS";
+  const addCard = (title: string, status: "PASS" | "WARNING" | "FAIL" | "N/A", lines: string[]) => {
+    const card = el("div", "covenant-card");
+    const head = el("div", "covenant-card-head");
+    head.appendChild(el("strong", "", title));
+    head.appendChild(
+      el(
+        "span",
+        `sev-badge ${status === "FAIL" ? "sev-red" : status === "WARNING" ? "sev-amber" : status === "N/A" ? "" : "sev-green"}`,
+        status === "WARNING" ? "WATCH" : status,
+      ),
+    );
+    card.appendChild(head);
+    for (const ln of lines) card.appendChild(el("div", "mono-sm", ln));
+    gridEl.appendChild(card);
+  };
+
+  const cCfdf = report.checks.filter((c) => c.kind === "NWC_CFDF_FOOTING" || c.kind === "NWC_NORMALIZATION_BRIDGE" || c.kind === "NWC_EVAL_ERROR");
+  const cPeg = report.checks.filter((c) => c.kind === "NWC_PEG_SEASONALITY" || c.kind === "NWC_CLOSING_TRUEUP" || c.kind === "NWC_DEBT_LIKE_ITEMS");
+  const cCcc = report.checks.filter((c) => c.kind === "NWC_CCC_EFFICIENCY" || c.kind === "NWC_WINDOW_DRESSING");
+
+  addCard("CFDF Footing & QoE Bridge", cardSt(cCfdf), [
+    `Op CA: ${fmtM(m.operatingCurrentAssets)} · Op CL: ${fmtM(m.operatingCurrentLiabilities)}`,
+    `Unadjusted NWC: ${fmtM(m.unadjustedNwc)} · Adjusted NWC: ${fmtM(m.adjustedNwc)}`,
+  ]);
+  addCard("NWC Peg & Closing True-Up", cardSt(cPeg), [
+    `Target Peg: ${fmtM(m.targetNwcPeg)} · Closing NWC: ${fmtM(m.closingNwc)}`,
+    `Closing Adj: ${m.closingNwcAdjustment !== undefined ? `${m.closingNwcAdjustment >= 0 ? "+" : ""}${fmtM(m.closingNwcAdjustment)}` : "—"} · Debt-Like: ${fmtM(m.totalDebtLikeItems)}`,
+  ]);
+  addCard("Cash Conversion Cycle (CCC)", cardSt(cCcc), [
+    `DSO: ${fmtD(m.computedDsoDays)} · DIO: ${fmtD(m.computedDioDays)} · DPO: ${fmtD(m.computedDpoDays)}`,
+    `CCC: ${fmtD(m.computedCccDays)} · NWC % Rev: ${m.nwcPctOfRevenue !== undefined ? `${m.nwcPctOfRevenue.toFixed(1)}%` : "—"}`,
+  ]);
+
+  const fmtVal = (v: number | undefined, unit: NwcPegTrueUpReport["checks"][number]["unit"], c: string) => {
+    if (v === undefined || !Number.isFinite(v)) return "—";
+    if (unit === "PCT") return `${v.toFixed(2)}%`;
+    if (unit === "DAYS") return `${v.toFixed(1)}d`;
+    return formatNwcMoney(v, c);
+  };
+
+  const validSheetNames = new Set((state.xlsxModel?.sheets ?? []).map((s) => s.name.toLowerCase()));
+  for (const c of report.checks) {
+    const tr = el("tr");
+    tr.appendChild(el("td", "mono-sm", c.id));
+    const tdDesc = el("td");
+    tdDesc.appendChild(el("div", "fw-600", c.title));
+    tdDesc.appendChild(el("div", "mono-sm muted", c.detail));
+    tr.appendChild(tdDesc);
+    tr.appendChild(el("td", "mono-sm", fmtVal(c.expectedValue, c.unit, c.currency || ccy)));
+    tr.appendChild(el("td", "mono-sm", fmtVal(c.actualValue, c.unit, c.currency || ccy)));
+    const tdRefs = el("td");
+    const seenRefKeys = new Set<string>();
+    const uniqueRefs = c.refs.filter((r) => {
+      const k = `${r.sheet}!${r.address}`;
+      if (seenRefKeys.has(k)) return false;
+      seenRefKeys.add(k);
+      return true;
+    });
+    if (uniqueRefs.length === 0) {
+      tdRefs.textContent = "—";
+    } else {
+      uniqueRefs.forEach((r, idx) => {
+        if (idx > 0) tdRefs.appendChild(document.createTextNode(" "));
+        if (validSheetNames.has(r.sheet.toLowerCase())) {
+          const btn = el("button", "cell-jump-btn mono-sm", `${r.sheet}!${r.address}`);
+          btn.type = "button";
+          btn.addEventListener("click", () => jumpToWorkbookCell(r.sheet, r.address));
+          tdRefs.appendChild(btn);
+        } else {
+          tdRefs.appendChild(el("span", "mono-sm muted", `${r.sheet}!${r.address}`));
+        }
+      });
+    }
+    tr.appendChild(tdRefs);
+    const tdSt = el("td");
+    tdSt.appendChild(
+      el(
+        "span",
+        `sev-badge ${c.status === "FAIL" ? "sev-red" : c.status === "WARNING" ? "sev-amber" : "sev-green"}`,
+        c.status === "WARNING" ? "WATCH" : c.status,
+      ),
+    );
+    tr.appendChild(tdSt);
+    tbody.appendChild(tr);
+  }
+}
+
+function wireNwcPanelEvents(): void {
+  const openBtn = document.getElementById("open-nwc-btn");
+  const closeBtn = document.getElementById("close-nwc-btn");
+  const panel = document.getElementById("nwc-panel");
+  const exportXlsxBtn = document.getElementById("nwc-export-xlsx-btn");
+  const copyMdBtn = document.getElementById("nwc-copy-md-btn");
+
+  openBtn?.addEventListener("click", () => {
+    if (!panel) return;
+    const isHidden = panel.classList.contains("hidden");
+    if (isHidden) {
+      panel.classList.remove("hidden");
+      openBtn.setAttribute("aria-expanded", "true");
+      recomputeAndRenderNwcPanel();
+    } else {
+      closeNwcPanel();
+    }
+  });
+  closeBtn?.addEventListener("click", () => closeNwcPanel());
+
+  exportXlsxBtn?.addEventListener("click", () => {
+    if (!state.nwcReport) recomputeAndRenderNwcPanel();
+    if (!state.nwcReport || state.nwcReport.overallStatus === "INCOMPLETE") return;
+    try {
+      const bytes = exportNwcPegTrueUpAuditXlsx(state.nwcReport, state.engagement);
+      const base =
+        state.nwcReport.sourceName
+          .replace(/\.(?:xlsx|csv|tsv|pdf)$/i, "")
+          .replace(/[^A-Za-z0-9._-]+/g, "_")
+          .replace(/^\.+/, "")
+          .slice(0, 48) || "nwc_peg";
+      triggerDownload(bytes, `${base}_NWC_Peg_Audit.xlsx`, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+    } catch (err) {
+      showErrorBanner(`NWC .xlsx export failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  });
+
+  copyMdBtn?.addEventListener("click", async () => {
+    if (!state.nwcReport) recomputeAndRenderNwcPanel();
+    if (!state.nwcReport || state.nwcReport.overallStatus === "INCOMPLETE") return;
+    const gen = ++nwcCopyGen;
+    const md = renderNwcPegTrueUpMarkdown(state.nwcReport, state.engagement)
+      .replace(/\r\n?/g, "\n")
+      .replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, "?");
+    try {
+      await navigator.clipboard.writeText(md);
+      if (gen !== nwcCopyGen || panel?.classList.contains("hidden")) return;
+      copyMdBtn.textContent = "Copied NWC Memo ✓";
+      if (nwcCopyTimer) clearTimeout(nwcCopyTimer);
+      nwcCopyTimer = setTimeout(() => {
+        if (gen !== nwcCopyGen) return;
+        copyMdBtn.textContent = "Copy NWC Memo";
+        nwcCopyTimer = null;
+      }, 2000);
+    } catch {
+      if (gen === nwcCopyGen) {
+        showErrorBanner("Clipboard write blocked by browser — download NWC .xlsx instead.");
       }
     }
   });

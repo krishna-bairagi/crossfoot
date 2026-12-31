@@ -254,6 +254,8 @@ import {
   renderSotpValuationMarkdown,
   runCreditRatingCapacityAudit,
   renderCreditRatingCapacityMarkdown,
+  runNwcPegTrueUpAudit,
+  renderNwcPegTrueUpMarkdown,
   runSaasCohortAudit,
   runThreeStatementModelAudit,
   runValuationAudit,
@@ -375,6 +377,7 @@ import {
   exportWaterfallExitAuditXlsx,
   exportSotpValuationAuditXlsx,
   exportCreditRatingCapacityAuditXlsx,
+  exportNwcPegTrueUpAuditXlsx,
   exportSaasCohortAuditXlsx,
   exportSensitivityXlsx,
   exportSurgicalAuditedXlsx,
@@ -480,6 +483,9 @@ const VALUE_FLAGS = new Set([
   "min-coverage",
   "ebitda-shock",
   "rate-shock",
+  "peg",
+  "collar",
+  "days-basis",
   "currency",
   "rounding",
   "locale",
@@ -1043,6 +1049,10 @@ Usage:
   crossfoot credit <model.xlsx|csv|tsv|pdf>
     [--max-leverage <x>] [--min-coverage <x>] [--ebitda-shock <pct>] [--rate-shock <bps>] [--materiality <$>] [--currency <ISO>] [--client <name>] [--period <label>] [--prepared-by <init>] [--reviewer <init>]
     [--out-xlsx <credit.xlsx>] [--out-memo <credit.md>] [--json] [--fail-on-red]
+
+  crossfoot nwc <model.xlsx|csv|tsv|pdf>
+    [--peg <$>] [--collar <$>] [--days-basis <360|365>] [--materiality <$>] [--currency <ISO>] [--client <name>] [--period <label>] [--prepared-by <init>] [--reviewer <init>]
+    [--out-xlsx <nwc.xlsx>] [--out-memo <nwc.md>] [--json] [--fail-on-red]
 
   crossfoot diligence <filing.pdf|ixbrl.htm|model.xlsx|csv> [companion.xlsx|pdf]
     [--period <label>] [--prior-period <label>] [--current-period <label>] [--materiality <$>]
@@ -15009,6 +15019,203 @@ export async function runCli(argv: string[]): Promise<number> {
       console.log(safeMd);
     }
     return flags.get("fail-on-red") && (crdReport.failCount > 0 || crdReport.overallStatus === "INCOMPLETE") ? 2 : 0;
+  }
+
+  if (cmd === "nwc") {
+    const ALLOWED_NWC_FLAGS = new Set([
+      "peg",
+      "collar",
+      "days-basis",
+      "materiality",
+      "currency",
+      "client",
+      "period",
+      "prepared-by",
+      "reviewer",
+      "out-xlsx",
+      "out-memo",
+      "json",
+      "fail-on-red",
+    ]);
+    const cleanErrVal = (v: unknown) =>
+      String(v ?? "")
+        .replace(/\x1b\[[0-9;?]*[A-Za-z]|\x1b[\]PX^_][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b[@-Z\\-_]/g, "")
+        .replace(/[\x00-\x1f\x7f-\x9f\u00AD\u061C\u200B-\u200F\u2028-\u202E\u2060-\u2069\uFEFF]/g, "?");
+    for (const k of flags.keys()) {
+      if (!ALLOWED_NWC_FLAGS.has(k)) {
+        console.error(`Error: Unknown flag '--${cleanErrVal(k)}' for 'crossfoot nwc'.`);
+        return 1;
+      }
+    }
+    const modelPath = positionals[0];
+    if (!modelPath || positionals.length > 1) {
+      console.error(
+        "Usage: crossfoot nwc <model.xlsx|csv|tsv|pdf> [--peg <$>] [--collar <$>] [--days-basis <360|365>] [--materiality <$>] [--currency <ISO>] [--client <name>] [--period <label>] [--prepared-by <init>] [--reviewer <init>] [--out-xlsx <path>] [--out-memo <path>] [--json] [--fail-on-red]",
+      );
+      return 1;
+    }
+
+    let nwcCurrency: string | undefined;
+    if (flags.has("currency")) {
+      const c = String(flags.get("currency") ?? "").trim().toUpperCase();
+      if (!/^[A-Z]{3}$/.test(c) || !KNOWN_FX_CURRENCIES.has(c)) {
+        console.error(`Error: --currency must be a supported ISO-4217 code (got "${cleanErrVal(String(flags.get("currency") ?? ""))}").`);
+        return 1;
+      }
+      nwcCurrency = c;
+    }
+
+    const parseMoneyFlag = (name: string, allowNeg: boolean): number | undefined | "ERR" => {
+      if (!flags.has(name)) return undefined;
+      const raw = String(flags.get(name) ?? "").trim();
+      if (!raw) {
+        console.error(`Error: --${name} must be a finite numeric amount (got "").`);
+        return "ERR";
+      }
+      // RT122-22: Strict decimal validation (reject "$", "$M", "M", hex "0x10", "1,,,2"; support € / £ / ¥ / MM / BN)
+      let s = raw.replace(/^(?:US\$|C\$|A\$|[$€£¥₹₩])\s*/i, "").trim();
+      let mult = 1;
+      const suf = s.match(/(BN|MM|[BMK])$/i);
+      if (suf) {
+        const u = suf[1]!.toUpperCase();
+        s = s.slice(0, s.length - suf[1]!.length).trim();
+        mult = u === "B" || u === "BN" ? 1e9 : u === "M" || u === "MM" ? 1e6 : 1e3;
+      }
+      if (!/^[+-]?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?$/.test(s)) {
+        console.error(`Error: --${name} must be a ${allowNeg ? "finite" : "non-negative"} decimal amount (got "${cleanErrVal(raw)}").`);
+        return "ERR";
+      }
+      const n = Number(s.replace(/,/g, "")) * mult;
+      if (!Number.isFinite(n) || (!allowNeg && n < 0)) {
+        console.error(`Error: --${name} must be a ${allowNeg ? "finite" : "non-negative"} amount (got "${cleanErrVal(raw)}").`);
+        return "ERR";
+      }
+      return n;
+    };
+
+    const pegOpt = parseMoneyFlag("peg", true);
+    if (pegOpt === "ERR") return 1;
+    const collarOpt = parseMoneyFlag("collar", false);
+    if (collarOpt === "ERR") return 1;
+
+    let daysBasisOpt: number | undefined;
+    if (flags.has("days-basis")) {
+      const rawDb = String(flags.get("days-basis") ?? "").trim();
+      if (!/^(?:360|365)$/.test(rawDb)) {
+        console.error(`Error: --days-basis must be 360 or 365 (got "${cleanErrVal(rawDb)}").`);
+        return 1;
+      }
+      daysBasisOpt = Number(rawDb);
+    }
+
+    let matOpt: number | undefined;
+    if (flags.has("materiality")) {
+      const rawM = String(flags.get("materiality") ?? "").trim();
+      const mVal = Number(rawM);
+      if (!rawM || !Number.isFinite(mVal) || mVal < 0) {
+        console.error(`Error: --materiality must be a non-negative number (got "${cleanErrVal(rawM)}").`);
+        return 1;
+      }
+      matOpt = mVal;
+    }
+
+    const outXlsx = flags.get("out-xlsx");
+    const outMemo = flags.get("out-memo");
+    if (typeof outXlsx === "string" && (!outXlsx.trim() || !outXlsx.trim().toLowerCase().endsWith(".xlsx"))) {
+      console.error(`Error: --out-xlsx must end with .xlsx (got "${cleanErrVal(outXlsx)}").`);
+      return 1;
+    }
+    if (typeof outMemo === "string" && (!outMemo.trim() || !/\.(?:md|markdown|txt)$/i.test(outMemo.trim()))) {
+      console.error(`Error: --out-memo must end with .md, .markdown, or .txt (got "${cleanErrVal(outMemo)}").`);
+      return 1;
+    }
+
+    let xlsxModel: Parameters<typeof runNwcPegTrueUpAudit>[0]["xlsxModel"];
+    let pdfModel: Parameters<typeof runNwcPegTrueUpAudit>[0]["pdfDoc"];
+    const mLow = modelPath.toLowerCase();
+    try {
+      if (mLow.endsWith(".xlsx")) {
+        const b = readBoundedFile(modelPath, MAX_XLSX_BYTES, "XLSX");
+        xlsxModel = await parseXlsxBytes(b, basename(modelPath));
+      } else if (mLow.endsWith(".csv") || mLow.endsWith(".tsv")) {
+        const b = readBoundedFile(modelPath, MAX_XLSX_BYTES, "CSV/TSV");
+        let txt: string;
+        try {
+          txt = new TextDecoder("utf-8", { fatal: true }).decode(b);
+        } catch {
+          console.error("Error: CSV/TSV model is not valid UTF-8.");
+          return 1;
+        }
+        xlsxModel = await parseCsvWorkbook(txt, basename(modelPath));
+      } else if (mLow.endsWith(".pdf")) {
+        const b = readBoundedFile(modelPath, MAX_PDF_BYTES, "PDF");
+        pdfModel = await extractPdfFinancials(b, pdfjs, { fileName: basename(modelPath) });
+      } else {
+        console.error("Error: input to 'crossfoot nwc' must be an .xlsx, .csv, .tsv, or .pdf NWC Peg workbook.");
+        return 1;
+      }
+    } catch (err) {
+      console.error(`Error reading '${cleanErrVal(modelPath)}': ${cleanErrVal(err instanceof Error ? err.message : String(err))}`);
+      return 1;
+    }
+
+    const engagement = {
+      clientName: typeof flags.get("client") === "string" ? String(flags.get("client")) : undefined,
+      engagementPeriod: typeof flags.get("period") === "string" ? String(flags.get("period")) : undefined,
+      preparedBy: typeof flags.get("prepared-by") === "string" ? String(flags.get("prepared-by")) : undefined,
+      reviewer: typeof flags.get("reviewer") === "string" ? String(flags.get("reviewer")) : undefined,
+    };
+
+    const nwcReport = runNwcPegTrueUpAudit(
+      { xlsxModel, pdfDoc: pdfModel, sourceName: basename(modelPath) },
+      {
+        currency: nwcCurrency,
+        materiality: matOpt,
+        targetPeg: pegOpt,
+        collar: collarOpt,
+        daysBasis: daysBasisOpt,
+      },
+    );
+    const safeMd = renderNwcPegTrueUpMarkdown(nwcReport, engagement)
+      .replace(/\r\n?/g, "\n")
+      .replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, "?");
+    if (typeof outXlsx === "string") {
+      if (nwcReport.overallStatus === "INCOMPLETE") {
+        console.error("WARNING: NWC Peg & Closing True-Up Audit is INCOMPLETE (0 checks); skipping empty --out-xlsx write.");
+      } else {
+        try {
+          writeFileSync(outXlsx, exportNwcPegTrueUpAuditXlsx(nwcReport, engagement));
+        } catch (err) {
+          console.error(`Error writing '${cleanErrVal(outXlsx)}': ${cleanErrVal(err instanceof Error ? err.message : String(err))}`);
+          return 1;
+        }
+      }
+    }
+    if (typeof outMemo === "string") {
+      if (nwcReport.overallStatus === "INCOMPLETE") {
+        console.error("WARNING: NWC Peg & Closing True-Up Audit is INCOMPLETE (0 checks); skipping empty --out-memo write.");
+      } else {
+        try {
+          writeFileSync(outMemo, safeMd, "utf-8");
+        } catch (err) {
+          console.error(`Error writing '${cleanErrVal(outMemo)}': ${cleanErrVal(err instanceof Error ? err.message : String(err))}`);
+          return 1;
+        }
+      }
+    }
+
+    if (flags.get("json")) {
+      console.log(
+        JSON.stringify(nwcReport, null, 2).replace(
+          /[\x7f-\x9f\u00AD\u061C\u200B-\u200F\u2028-\u202E\u2060-\u2069\uFEFF]/g,
+          (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`,
+        ),
+      );
+    } else {
+      for (const w of nwcReport.warnings) console.error(`WARNING: ${cleanErrVal(w)}`);
+      console.log(safeMd);
+    }
+    return flags.get("fail-on-red") && (nwcReport.failCount > 0 || nwcReport.overallStatus === "INCOMPLETE") ? 2 : 0;
   }
 
   if (cmd === "covenants") {

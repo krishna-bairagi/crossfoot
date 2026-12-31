@@ -377,7 +377,7 @@ export function detectRowScaleOverride(rowLabel: string): bigint | undefined {
   }
   if (/\bshares?\s*\(\s*in\s+thousands?\s*\)/.test(lower)) return 1_000n;
   if (/\bshares?\s*\(\s*in\s+millions?\s*\)/.test(lower)) return 1_000_000n;
-  if (/%|\b(?:bps|basis\s+points?|margin|net\s+dollar\s+retention|net\s+revenue\s+retention|retention\s+rate|nrr|ndr|dbner|ratio|debt[\s-]+to[\s-]+equity|liabilities[\s-]+to[\s-]+equity)\b/.test(lower)) {
+  if (/%|\b(?:bps|basis\s+points?|margin|net\s+dollar\s+retention|net\s+revenue\s+retention|retention\s+rate|nrr|ndr|dbner|ratio|debt[\s-]+to[\s-]+equity|liabilities[\s-]+to[\s-]+equity|dso|dio|dpo|dsi|days\s+(?:sales|inventory|payables)|cash\s+conversion\s+cycle|ccc)\b/.test(lower)) {
     return 1n;
   }
   return undefined;

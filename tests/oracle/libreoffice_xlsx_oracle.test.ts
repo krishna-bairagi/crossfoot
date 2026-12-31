@@ -1638,6 +1638,17 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
             ["IWN_V131_CRD", { formula: "=ISOWEEKNUM(DATE(2026,10,15))" }],
             ["WDI_V131_CRD", { formula: "=WORKDAY.INTL(DATE(2026,3,2),12,1)" }],
             ["NDI_V131_CRD", { formula: "=NETWORKDAYS.INTL(DATE(2026,3,2),DATE(2026,3,31),1)" }],
+            // v13.2.0 (1,450 CANONICAL FNS!! 1,440 -> 1,450/1,450 STRICTLY UNIQUE LIVE CALC ROWS!!): +10 Non-Duplicate Calc-24.2-native rows cross-asserted directly against v13.2.0 {Z.TEST,T.TEST,F.TEST,CHISQ.TEST,FORECAST.LINEAR,PROB,ERROR.TYPE,MDETERM,DATEDIF,WEEKDAY}_ADD!
+            ["ZTS_V132_NWC", { formula: "=Z.TEST(Data!C2:C5,750,200)" }],
+            ["TTS_V132_NWC", { formula: "=T.TEST(Data!C2:C5,Data!T1:T4,2,3)" }],
+            ["FTS_V132_NWC", { formula: "=F.TEST(Data!C2:C5,Data!T1:T4)" }],
+            ["CQT_V132_NWC", { formula: "=CHISQ.TEST(Data!D2:D5,Data!S1:S4)" }],
+            ["FCL_V132_NWC", { formula: "=FORECAST.LINEAR(7,Data!T1:T4,Data!S1:S4)" }],
+            ["PRB_V132_NWC", { formula: "=PROB(Data!S1:S4,Data!H2:H5,2,3)" }],
+            ["ERT_V132_NWC", { formula: "=ERROR.TYPE(SQRT(-1))" }],
+            ["MDT_V132_NWC", { formula: "=MDETERM(Data!C3:D4)" }],
+            ["DDF_V132_NWC", { formula: '=DATEDIF(DATE(2023,5,10),DATE(2026,11,25),"M")' }],
+            ["WKD_V132_NWC", { formula: "=WEEKDAY(DATE(2026,10,15),2)" }],
           ],
         },
       ]);
@@ -3256,6 +3267,17 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
         1439: 42, // ISO.WEEKNUM_ADD(DATE(2026, 10, 15))
         1440: 46099, // WORKDAY.INTL_ADD(DATE(2026, 3, 2), 12, 1)
         1441: 22, // NETWORKDAYS.INTL_ADD(DATE(2026, 3, 2), DATE(2026, 3, 31), 1)
+        // v13.2.0 (1,450 CANONICAL FNS!! 1,450/1,450 STRICTLY UNIQUE LIVE CALC ROWS!!)
+        1442: 0.15865525393145696, // Z.TEST_ADD(Data!C2:C5, 750, 200)
+        1443: 0.02264027162218638, // T.TEST_ADD(Data!C2:C5, Data!T1:T4, 2, 3)
+        1444: 0.001549545226692516, // F.TEST_ADD(Data!C2:C5, Data!T1:T4)
+        1445: 0.4180420121237306, // CHISQ.TEST_ADD(Data!D2:D5, Data!S1:S4)
+        1446: 220, // FORECAST.LINEAR_ADD(7, Data!T1:T4, Data!S1:S4)
+        1447: 0.5, // PROB_ADD(Data!S1:S4, Data!H2:H5, 2, 3)
+        1448: 6, // ERROR.TYPE_ADD(SQRT(-1)) -> #NUM! = 6
+        1449: -2000, // MDETERM_ADD(Data!C3:D4)
+        1450: 42, // DATEDIF_ADD(DATE(2023,5,10), DATE(2026,11,25), "M")
+        1451: 4, // WEEKDAY_ADD(DATE(2026,10,15), 2) = Thursday (4)
       };
 
       const parsedLocal = await parseXlsxBytes(rawBytes, "local.xlsx");
@@ -3734,6 +3756,34 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
       expect(Number(evaluateFormula('=WORKDAY.INTL_ADD(DATE(2026,3,2),5,"0000011")', legacyCrossCtx).value)).toBe(Number(evaluateFormula('=WORKDAY.INTL(DATE(2026,3,2),5,"0000011")', legacyCrossCtx).value));
       expect(Number(evaluateFormula('=NETWORKDAYS.INTL_ADD(DATE(2026,3,2),DATE(2026,3,13),"0000011")', legacyCrossCtx).value)).toBe(Number(evaluateFormula('=NETWORKDAYS.INTL(DATE(2026,3,2),DATE(2026,3,13),"0000011")', legacyCrossCtx).value));
 
+      // v13.2.0 (1,450 CANONICAL FNS!!): Cross-assert ALL 10 v13.2.0 *_ADD handlers directly against exact Calc-24.2-native oracle rows B1442..B1451!
+      const v132CrossPairs: Array<[number, string]> = [
+        [1442, "=Z.TEST_ADD(Data!C2:C5,750,200)"],
+        [1443, "=T.TEST_ADD(Data!C2:C5,Data!T1:T4,2,3)"],
+        [1444, "=F.TEST_ADD(Data!C2:C5,Data!T1:T4)"],
+        [1445, "=CHISQ.TEST_ADD(Data!D2:D5,Data!S1:S4)"],
+        [1446, "=FORECAST.LINEAR_ADD(7,Data!T1:T4,Data!S1:S4)"],
+        [1447, "=PROB_ADD(Data!S1:S4,Data!H2:H5,2,3)"],
+        [1448, "=ERROR.TYPE_ADD(SQRT(-1))"],
+        [1449, "=MDETERM_ADD(Data!C3:D4)"],
+        [1450, '=DATEDIF_ADD(DATE(2023,5,10),DATE(2026,11,25),"M")'],
+        [1451, "=WEEKDAY_ADD(DATE(2026,10,15),2)"],
+      ];
+      for (const [rowNum, addFormula] of v132CrossPairs) {
+        const addRes = evaluateFormula(addFormula, legacyCrossCtx);
+        expect(addRes.status).toBe("OK");
+        const oracleVal = Number(localModel.cells.get(`B${rowNum}`)!.evaluatedValue);
+        expect(Math.abs(Number(addRes.value) - oracleVal)).toBeLessThanOrEqual(1e-10);
+      }
+      // RT122-24: Extra boundary, dynamic array, LAMBDA & non-finite coverage for v13.2.0 *_ADD functions!
+      expect(evaluateFormula("=T.TEST_ADD(VSTACK(1,2,3),VSTACK(4,5,6),2,3)", legacyCrossCtx).status).toBe("OK");
+      expect(evaluateFormula("=F.TEST_ADD(VSTACK(1,2,3),VSTACK(4,5,9))", legacyCrossCtx).status).toBe("OK");
+      expect(Number(evaluateFormula("=ERROR.TYPE_ADD(VSTACK(SQRT(-1),1))", legacyCrossCtx).value)).toBe(6);
+      expect(Number(evaluateFormula("=ERROR.TYPE_ADD(LAMBDA(x,x))", legacyCrossCtx).value)).toBe(14);
+      expect(evaluateFormula("=CHISQ.TEST_ADD(VSTACK(1e309,2),VSTACK(1,2))", legacyCrossCtx).errorCode).toBe("#NUM!");
+      expect(evaluateFormula("=Z.TEST_ADD(VSTACK(1e309,2),2,1)", legacyCrossCtx).errorCode).toBe("#NUM!");
+      expect(evaluateFormula("=PROB_ADD(VSTACK(1,2,1e309),VSTACK(0.5,0.5,0),1,2)", legacyCrossCtx).errorCode).toBe("#NUM!");
+
       // Surgical OOXML Export: original `xl/styles.xml` and `xl/worksheets/sheet1.xml` MUST be 100% BYTE-FOR-BYTE UNTOUCHED!
       const pack = await generateSamplePackBinary("meridian-board-pack");
       const pdf = await extractPdfFinancials(pack.pdfBytes, pdfjsLegacy as unknown as PdfJsModuleLike, {
@@ -3774,7 +3824,7 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
         expect(existsSync(loOutPath)).toBe(true);
         const parsedLo = await parseXlsxBytes(new Uint8Array(readFileSync(loOutPath)), "lo_recalc.xlsx");
         const modelSheet = parsedLo.sheets.find((s) => s.name === "Model")!;
-        // Verify EVERY SINGLE ONE of the 1440 oracle rows (B2..B1441) against REAL LibreOffice Calc!!
+        // Verify EVERY SINGLE ONE of the 1450 oracle rows (B2..B1451) against REAL LibreOffice Calc!!
         for (const rowStr of Object.keys(expectedByRow)) {
           const r = Number(rowStr);
           const cell = modelSheet.cells.get(`B${r}`)!;

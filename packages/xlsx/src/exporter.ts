@@ -130,6 +130,7 @@ import {
   formatSotpMoney,
   formatSotpPrice,
   formatCreditMoney,
+  formatNwcMoney,
   type BinderAuditReport,
   type CovenantComplianceReport,
   type CrossfootReport,
@@ -234,6 +235,7 @@ import {
   type WaterfallExitReport,
   type SotpValuationReport,
   type CreditRatingCapacityReport,
+  type NwcPegTrueUpReport,
   type SaasCohortAuditReport,
   type EngagementMetadata,
   type ForensicAuditReport,
@@ -17633,5 +17635,141 @@ export function exportCreditRatingCapacityAuditXlsx(
   return buildCleanXlsxBytes([
     { name: "_Crossfoot_Credit_Audit", rows: [...metaRows, ...summaryRows, ...checkRows] },
     { name: "_Crossfoot_Credit_Matrix", rows: matrixRows },
+  ]);
+}
+
+/**
+ * v13.2.0: Export Institutional Net Working Capital (NWC) Peg, Cash Conversion Cycle & Closing True-Up Workpaper (.xlsx)!
+ * Two-tab binary .xlsx with live `=COUNTA` / `=COUNTIF` audit summary + historical trailing NWC series & Debt-Like Items schedule (`=AVERAGE` / `=SUM`).
+ */
+export function exportNwcPegTrueUpAuditXlsx(
+  report: NwcPegTrueUpReport,
+  engagement?: EngagementMetadata,
+): Uint8Array {
+  const clip = (s: string) =>
+    s
+      .replace(/[\x00-\x08\x0b-\x0c\x0e-\x1f\x7f-\x9f\u00AD\u061C\u200B-\u200F\u2028-\u202E\u2060-\u2069\uFEFF]/g, "")
+      .replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g, "")
+      .slice(0, 32000);
+  const safeText = (s: string) => {
+    const c = clip(s);
+    return /^[=+\-@\t\r\n]/.test(c) || /^[=+\-@]/.test(c.trimStart()) ? `'${c}` : c;
+  };
+  const m = report.metrics;
+  const ccy = m.currency || "USD";
+  const isZeroDec = /^(?:JPY|KRW|VND|CLP|IDR|HUF|ISK|TWD)$/i.test(ccy);
+  const moneyStyleIdx = isZeroDec ? 8 : 5;
+
+  const fmt = (v: number | undefined, u: NwcPegTrueUpReport["checks"][number]["unit"], c: string, isVar: boolean) => {
+    if (v === undefined || !Number.isFinite(v)) return "—";
+    const sgn = isVar && v > 0 ? "+" : "";
+    if (u === "PCT") return isVar ? `${sgn}${v.toFixed(2)} pp` : `${v.toFixed(2)}%`;
+    if (u === "DAYS") return `${sgn}${v.toFixed(1)}d`;
+    return `${sgn}${formatNwcMoney(v, c)}`;
+  };
+
+  const metaRows: SimpleSheetInput["rows"] = [
+    [`Crossfoot Institutional Net Working Capital (NWC) Peg & Closing True-Up Workpaper (v${CROSSFOOT_VERSION})`],
+    ["Target / Deal", safeText(engagement?.clientName || report.sourceName)],
+    ["Period / Closing Date", safeText(engagement?.engagementPeriod ?? "NWC Peg & Closing True-Up")],
+    ["Prepared By / Reviewer", safeText(`${engagement?.preparedBy ?? "—"} / ${engagement?.reviewer ?? "—"}`)],
+    ["NWC Audit Score", safeText(`${m.nwcScore}/100 (Grade ${m.nwcGrade}) · ${report.overallStatus}`)],
+    ["Peg & Closing Adjustment", safeText(`Target Peg ${m.targetNwcPeg !== undefined ? formatNwcMoney(m.targetNwcPeg, ccy) : "—"} · Closing NWC ${m.closingNwc !== undefined ? formatNwcMoney(m.closingNwc, ccy) : "—"} · Adjustment ${m.closingNwcAdjustment !== undefined ? `${m.closingNwcAdjustment >= 0 ? "+" : ""}${formatNwcMoney(m.closingNwcAdjustment, ccy)}` : "—"}`)],
+    ["Cash Conversion Cycle", safeText(`DSO ${m.computedDsoDays !== undefined ? `${m.computedDsoDays.toFixed(1)}d` : "—"} · DIO ${m.computedDioDays !== undefined ? `${m.computedDioDays.toFixed(1)}d` : "—"} · DPO ${m.computedDpoDays !== undefined ? `${m.computedDpoDays.toFixed(1)}d` : "—"} · CCC ${m.computedCccDays !== undefined ? `${m.computedCccDays.toFixed(1)}d` : "—"}`)],
+    ["Evaluated At", safeText(report.evaluatedAtIso)],
+  ];
+
+  const headerRowNum = metaRows.length + 8; // Row 16
+  const firstDataRow = headerRowNum + 1; // Row 17
+  const lastDataRow = firstDataRow + Math.max(0, report.checks.length - 1);
+  const hasChecks = report.checks.length > 0;
+
+  const summaryRows: SimpleSheetInput["rows"] = [
+    [],
+    ["NWC Audit Summary Metric", "Live Formula", "Status"],
+    [
+      "Total NWC Checks",
+      hasChecks ? { formula: `=COUNTA(A${firstDataRow}:A${lastDataRow})`, value: report.checks.length, styleIdx: 8 } : { value: 0, styleIdx: 8 },
+      safeText(report.overallStatus),
+    ],
+    [
+      "Passed Checks (PASS)",
+      hasChecks ? { formula: `=COUNTIF(I${firstDataRow}:I${lastDataRow},"PASS")`, value: report.passCount, styleIdx: 8 } : { value: 0, styleIdx: 8 },
+      "GREEN",
+    ],
+    [
+      "Watch Checks (WARNING)",
+      hasChecks ? { formula: `=COUNTIF(I${firstDataRow}:I${lastDataRow},"WARNING")`, value: report.warningCount, styleIdx: 8 } : { value: 0, styleIdx: 8 },
+      "AMBER",
+    ],
+    [
+      "Failed Checks (FAIL)",
+      hasChecks ? { formula: `=COUNTIF(I${firstDataRow}:I${lastDataRow},"FAIL")`, value: report.failCount, styleIdx: 8 } : { value: 0, styleIdx: 8 },
+      "RED",
+    ],
+    [],
+    ["Check ID", "Kind", "Sheet", "Category", "Check Title", "Expected", "Actual", "Variance", "Status", "Severity", "Cells", "Detail"],
+  ];
+
+  const metricCell = (v: number | undefined, u: NwcPegTrueUpReport["checks"][number]["unit"]): SimpleSheetInput["rows"][number][number] => {
+    if (v === undefined || !Number.isFinite(v)) return "—";
+    if (u === "PCT") return { value: v / 100, styleIdx: 4 };
+    if (u === "DAYS") return { value: v, styleIdx: 5 };
+    return { value: v, styleIdx: moneyStyleIdx };
+  };
+
+  const checkRows: SimpleSheetInput["rows"] = report.checks.map((c) => [
+    safeText(c.id),
+    safeText(c.kind),
+    safeText(c.sheetName),
+    safeText(c.category),
+    safeText(c.title),
+    metricCell(c.expectedValue, c.unit),
+    metricCell(c.actualValue, c.unit),
+    metricCell(c.variance, c.unit),
+    safeText(c.status),
+    safeText(c.severity),
+    safeText(c.refs.map((r) => `${r.sheet}!${r.address}`).join(", ") || "—"),
+    safeText(c.detail),
+  ]);
+
+  const numCell = (v: number | undefined): SimpleSheetInput["rows"][number][number] =>
+    v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: moneyStyleIdx } : "—";
+
+  const schedRows: SimpleSheetInput["rows"] = [
+    ["Historical Period", safeText(`Net Working Capital (${ccy})`), "Notes"],
+  ];
+  const pegFirstRow = 2;
+  for (const p of report.periods) {
+    schedRows.push([safeText(p.periodLabel), numCell(p.nwc), ""]);
+  }
+  if (report.periods.length > 0) {
+    const pegLastRow = schedRows.length;
+    const avgVal = report.periods.reduce((a, b) => a + b.nwc, 0) / report.periods.length;
+    schedRows.push([
+      "Trailing Average NWC Peg (Live AVERAGE)",
+      { formula: `=AVERAGE(B${pegFirstRow}:B${pegLastRow})`, value: avgVal, styleIdx: moneyStyleIdx },
+      "",
+    ]);
+  }
+  schedRows.push([]);
+  schedRows.push(["Debt-Like Item", safeText(`Amount (${ccy})`), "Cell Ref"]);
+  const dlFirstRow = schedRows.length + 1;
+  for (const d of report.debtLikeItems) {
+    schedRows.push([safeText(d.label), numCell(d.amount), safeText(d.ref ? `${d.ref.sheet}!${d.ref.address}` : "—")]);
+  }
+  if (report.debtLikeItems.length > 0) {
+    const dlLastRow = schedRows.length;
+    const dlSum = report.debtLikeItems.reduce((a, b) => a + b.amount, 0);
+    schedRows.push([
+      "Total Debt-Like Items (Live SUM)",
+      { formula: `=SUM(B${dlFirstRow}:B${dlLastRow})`, value: dlSum, styleIdx: moneyStyleIdx },
+      "",
+    ]);
+  }
+
+  return buildCleanXlsxBytes([
+    { name: "_Crossfoot_NWC_Audit", rows: [...metaRows, ...summaryRows, ...checkRows] },
+    { name: "_Crossfoot_NWC_Schedule", rows: schedRows },
   ]);
 }

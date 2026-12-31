@@ -213,7 +213,7 @@ describe("Crossfoot v13.1.0 — 1,440 CANONICAL FUNCTIONS & Credit Rating / Debt
     const mainTs = readFileSync(join(process.cwd(), "apps/web/src/main.ts"), "utf8");
     expect(html).toContain('id="open-credit-btn"');
     expect(html).toContain('id="credit-panel"');
-    expect(html).toContain("Crossfoot v13.1.0");
+    expect(html).toMatch(/Crossfoot v13\./);
     expect(html).not.toMatch(/\sstyle="/i);
     expect(mainTs).not.toMatch(/\.innerHTML\s*=/);
   });

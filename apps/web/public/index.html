@@ -351,6 +351,7 @@
         <button id="open-wf-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="wf-panel" title="Audit Venture &amp; Growth-Equity Liquidation Preference &amp; Exit Waterfall (Multi-Tier Seniority, Non-Participating Rational Conversion, Participating Caps, MOIC, Exit PPS &amp; Preference Overhang)">Exit Waterfall</button>
         <button id="open-sotp-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="sotp-panel" title="Audit Sum-of-the-Parts (SOTP) Conglomerate Valuation (Segment EV Multiples, Corporate Overhead Drag, EV-to-Equity NAV Bridge, Implied NAV/Sh &amp; HoldCo Discount)">SOTP Valuation</button>
         <button id="open-credit-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="credit-panel" title="Audit Institutional Credit Rating, Debt Capacity, Covenant Headroom, Maturity Wall &amp; Downside Stress Matrix (-20% EBITDA / +200bps SOFR)">Credit Rating</button>
+        <button id="open-nwc-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="nwc-panel" title="Audit Institutional Net Working Capital (NWC) Peg, Cash Conversion Cycle (DSO / DIO / DPO), Debt-Like Items &amp; Closing Purchase Price True-Up">NWC Peg</button>
         <button id="open-dealroom-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="dealroom-panel" title="Run Unified 100-Pillar Institutional IC Deal-Room Diligence Suite &amp; Composite Score">IC Deal-Room Suite</button>
         <button id="open-model-diff-btn" class="mini-btn" type="button" title="Compare Excel Model v1 vs v2 cell-by-cell & formula-by-formula">Excel v1 vs v2 Diff</button>
         <button id="rollover-btn" class="mini-btn hidden" type="button">Compare Prior Q3 (Rollover)</button>
@@ -3819,6 +3820,37 @@
       </div>
     </section>
 
+    <!-- v13.2.0 (1,450 CANONICAL FUNCTIONS · 100-PILLAR IC DEAL-ROOM!): Interactive Net Working Capital (NWC) Peg, CCC & Closing True-Up Drawer -->
+    <section id="nwc-panel" class="panel nwc-panel hidden" role="region" aria-label="Institutional Net Working Capital Peg, Cash Conversion Cycle and Closing True-Up Audit">
+      <div class="panel-head">
+        <div class="pane-controls">
+          <h2>Net Working Capital (NWC) Peg, CCC &amp; Closing True-Up Matrix</h2>
+          <span id="nwc-summary" class="mono-sm" aria-live="polite"></span>
+        </div>
+        <div class="pane-controls">
+          <button id="nwc-export-xlsx-btn" class="mini-btn" type="button" disabled>NWC .xlsx</button>
+          <button id="nwc-copy-md-btn" class="mini-btn" type="button" disabled>Copy NWC Memo</button>
+          <button id="close-nwc-btn" class="mini-btn" type="button">Close</button>
+        </div>
+      </div>
+      <div id="nwc-summary-grid" class="covenants-grid"></div>
+      <div class="table-wrap">
+        <table class="audit-table">
+          <thead>
+            <tr>
+              <th>ID</th>
+              <th>NWC Peg / CCC / Closing Purchase Price True-Up Check</th>
+              <th>Expected</th>
+              <th>Actual</th>
+              <th>Cells</th>
+              <th>Status</th>
+            </tr>
+          </thead>
+          <tbody id="nwc-checks-tbody"></tbody>
+        </table>
+      </div>
+    </section>
+
     <!-- v3.0.0 / v12.2.0: Unified 100-Pillar Institutional IC Deal-Room Diligence Suite Drawer (100×1% = 100% EXACT!) -->
     <section id="dealroom-panel" class="panel dealroom-panel hidden">
       <div class="panel-head">
@@ -4094,7 +4126,7 @@
   </div>
 
   <footer class="footer">
-    <div><strong>Crossfoot v13.1.0</strong> &mdash; Automated mathematical tie-out (not a GAAP audit opinion or attestation). 100% client-side verification (<code>CSP connect-src 'none'</code>).</div>
+    <div><strong>Crossfoot v13.2.0</strong> &mdash; Automated mathematical tie-out (not a GAAP audit opinion or attestation). 100% client-side verification (<code>CSP connect-src 'none'</code>).</div>
   </footer>
 
   <script type="module" src="./main.js"></script>
