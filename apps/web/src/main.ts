@@ -242,6 +242,10 @@ import {
   formatLboMoney,
   renderLboReturnsMarkdown,
   runLboReturnsAudit,
+  formatCompsMoney,
+  formatCompsPrice,
+  renderCompsFootballFieldMarkdown,
+  runCompsFootballFieldAudit,
   formatChemUnitMoney,
   buildSaasAuditMemoMarkdown,
   buildSignOffLedgerCsv,
@@ -471,6 +475,7 @@ import {
   type LiquidityRunwayReport,
   type NarrativeFactCheckReport,
   type LboReturnsReport,
+  type CompsFootballFieldReport,
   type ReviewerSignOff,
   type RoundingMode,
   type SaasCohortAuditReport,
@@ -590,6 +595,7 @@ import {
   exportLiquidityRunwayAuditXlsx,
   exportNarrativeFactCheckXlsx,
   exportLboReturnsAuditXlsx,
+  exportCompsFootballFieldAuditXlsx,
   exportSaasCohortAuditXlsx,
   exportSensitivityXlsx,
   exportSurgicalAuditedXlsx,
@@ -798,6 +804,7 @@ interface StudioState {
   liqReport: LiquidityRunwayReport | null;
   nfcReport: NarrativeFactCheckReport | null;
   lboReport: LboReturnsReport | null;
+  compsReport: CompsFootballFieldReport | null;
   dealRoomReport: DealRoomDiligenceReport | null;
   activeExcelRiskKind: string | null;
   excelRiskCursor: number;
@@ -949,6 +956,7 @@ const state: StudioState = {
   liqReport: null,
   nfcReport: null,
   lboReport: null,
+  compsReport: null,
   dealRoomReport: null,
   activeExcelRiskKind: null,
   excelRiskCursor: 0,
@@ -2625,6 +2633,12 @@ function recomputeReportAndRender(): void {
     recomputeAndRenderLboPanel();
   } else {
     state.lboReport = null;
+  }
+  const compsPanel = document.getElementById("comps-panel");
+  if (compsPanel && !compsPanel.classList.contains("hidden")) {
+    recomputeAndRenderCompsPanel();
+  } else {
+    state.compsReport = null;
   }
   // RT11-15: Keep #ixbrl-facts-view synced on materiality/rounding/recipe changes!
   if (state.ixbrlResult) {
@@ -5452,6 +5466,7 @@ function wireEvents(): void {
   wireLiqPanelEvents();
   wireNfcPanelEvents();
   wireLboPanelEvents();
+  wireCompsPanelEvents();
   wireDealRoomPanelEvents();
   wireManualSnipDrag();
 }
@@ -5565,6 +5580,7 @@ function resetSensitivityAndRiskUi(): void {
   state.liqReport = null;
   state.nfcReport = null;
   state.lboReport = null;
+  state.compsReport = null;
   state.dealRoomReport = null;
   lastSensWorkbookFileName = "";
   const sensPanel = document.getElementById("sensitivity-panel");
@@ -7075,6 +7091,26 @@ function resetSensitivityAndRiskUi(): void {
   if (lboGrid) clearChildren(lboGrid);
   const lboTbody = document.getElementById("lbo-checks-tbody");
   if (lboTbody) clearChildren(lboTbody);
+  document.getElementById("comps-panel")?.classList.add("hidden");
+  document.getElementById("open-comps-btn")?.setAttribute("aria-expanded", "false");
+  const compsSummary = document.getElementById("comps-summary");
+  if (compsSummary) compsSummary.textContent = "";
+  const compsExpBtn = document.getElementById("comps-export-xlsx-btn") as HTMLButtonElement | null;
+  if (compsExpBtn) compsExpBtn.disabled = true;
+  const compsCopyBtn = document.getElementById("comps-copy-md-btn") as HTMLButtonElement | null;
+  compsCopyGen++;
+  if (compsCopyTimer) {
+    clearTimeout(compsCopyTimer);
+    compsCopyTimer = null;
+  }
+  if (compsCopyBtn) {
+    compsCopyBtn.disabled = true;
+    compsCopyBtn.textContent = "Copy Comps Memo";
+  }
+  const compsGrid = document.getElementById("comps-summary-grid");
+  if (compsGrid) clearChildren(compsGrid);
+  const compsTbody = document.getElementById("comps-checks-tbody");
+  if (compsTbody) clearChildren(compsTbody);
   const autoGrid = document.getElementById("auto-summary-grid");
   if (autoGrid) clearChildren(autoGrid);
   const autoTbody = document.getElementById("auto-checks-tbody");
@@ -32598,6 +32634,230 @@ function wireLboPanelEvents(): void {
     } catch {
       if (gen === lboCopyGen) {
         showErrorBanner("Clipboard write blocked by browser — download LBO Bridge .xlsx instead.");
+      }
+    }
+  });
+}
+
+// ── v12.8.0 (1,410 CANONICAL FUNCTIONS): Public Trading Comps, Precedent M&A & Football-Field Valuation Matrix Drawer ──
+let compsCopyGen = 0;
+let compsCopyTimer: ReturnType<typeof setTimeout> | null = null;
+
+function closeCompsPanel(): void {
+  const panel = document.getElementById("comps-panel");
+  const openBtn = document.getElementById("open-comps-btn");
+  panel?.classList.add("hidden");
+  openBtn?.setAttribute("aria-expanded", "false");
+  compsCopyGen++;
+  if (compsCopyTimer) {
+    clearTimeout(compsCopyTimer);
+    compsCopyTimer = null;
+  }
+  const copyBtn = document.getElementById("comps-copy-md-btn") as HTMLButtonElement | null;
+  if (copyBtn) copyBtn.textContent = "Copy Comps Memo";
+}
+
+function recomputeAndRenderCompsPanel(): void {
+  const summaryEl = document.getElementById("comps-summary");
+  const gridEl = document.getElementById("comps-summary-grid");
+  const tbody = document.getElementById("comps-checks-tbody");
+  const exportBtn = document.getElementById("comps-export-xlsx-btn") as HTMLButtonElement | null;
+  const copyBtn = document.getElementById("comps-copy-md-btn") as HTMLButtonElement | null;
+  if (!summaryEl || !gridEl || !tbody) return;
+  compsCopyGen++;
+  if (compsCopyTimer) {
+    clearTimeout(compsCopyTimer);
+    compsCopyTimer = null;
+  }
+  if (copyBtn) copyBtn.textContent = "Copy Comps Memo";
+
+  const activePdf = state.pdfModel
+    ? applyTableScaleOverrides(state.pdfModel, state.tableScaleOverrides, state.roundingMode)
+    : undefined;
+
+  if (!state.xlsxModel && !activePdf) {
+    state.compsReport = null;
+    if (exportBtn) exportBtn.disabled = true;
+    if (copyBtn) copyBtn.disabled = true;
+    summaryEl.textContent = "Upload a Public Comps, Precedent M&A Transactions, or Football-Field valuation workbook (.xlsx/.csv/.pdf) to audit EV bridges, multiples & medians.";
+    clearChildren(gridEl);
+    clearChildren(tbody);
+    return;
+  }
+
+  const materialityDollars = Number(state.materialityMicro) / Number(DECIMAL_SCALE);
+  const report = runCompsFootballFieldAudit(
+    {
+      xlsxModel: state.xlsxModel ?? undefined,
+      pdfDoc: activePdf,
+      sourceName: state.xlsxModel?.fileName ?? activePdf?.fileName ?? "Comps Workbook",
+    },
+    { materiality: Number.isFinite(materialityDollars) && materialityDollars >= 0 ? materialityDollars : undefined },
+  );
+  state.compsReport = report;
+  const hasData = report.overallStatus !== "INCOMPLETE";
+  if (exportBtn) exportBtn.disabled = !hasData;
+  if (copyBtn) copyBtn.disabled = !hasData;
+
+  clearChildren(gridEl);
+  clearChildren(tbody);
+
+  if (!hasData) {
+    summaryEl.textContent = report.warnings[0] ?? "No Public Comps, Precedent M&A, or Football-Field tables detected in active workbook.";
+    return;
+  }
+
+  const m = report.metrics;
+  const ccy = m.currency || "USD";
+  const medEbitdaStr = m.medianEvToEbitda !== undefined && Number.isFinite(m.medianEvToEbitda) ? `${m.medianEvToEbitda.toFixed(1)}×` : "—";
+  summaryEl.textContent = `Comps ${m.compsScore}/100 (${m.compsGrade}) · ${report.overallStatus} · ${m.peerCount} Peers · ${m.precedentCount} Deals · ${m.footballFieldCount} FF Bars · Med EV/EBITDA ${medEbitdaStr} · ${report.passCount} Pass · ${report.warningCount} Watch · ${report.failCount} Fail`;
+
+  const cardSt = (list: CompsFootballFieldReport["checks"]): "PASS" | "WARNING" | "FAIL" | "N/A" =>
+    list.length === 0 ? "N/A" : list.some((c) => c.status === "FAIL") ? "FAIL" : list.some((c) => c.status === "WARNING") ? "WARNING" : "PASS";
+  const addCard = (title: string, status: "PASS" | "WARNING" | "FAIL" | "N/A", lines: string[]) => {
+    const card = el("div", "covenant-card");
+    const head = el("div", "covenant-card-head");
+    head.appendChild(el("strong", "", title));
+    head.appendChild(
+      el(
+        "span",
+        `sev-badge ${status === "FAIL" ? "sev-red" : status === "WARNING" ? "sev-amber" : status === "N/A" ? "" : "sev-green"}`,
+        status === "WARNING" ? "WATCH" : status,
+      ),
+    );
+    card.appendChild(head);
+    for (const ln of lines) card.appendChild(el("div", "mono-sm", ln));
+    gridEl.appendChild(card);
+  };
+
+  const cPeers = report.checks.filter((c) => c.kind === "COMPS_EV_BRIDGE" || c.kind === "COMPS_MULTIPLE_PROOF" || c.kind === "COMPS_PRECEDENT_PREMIUM");
+  const cStats = report.checks.filter((c) => c.kind === "COMPS_SUMMARY_STATS" || c.kind === "COMPS_OUTLIER_WATCH");
+  const cFf = report.checks.filter((c) => c.kind === "COMPS_FOOTBALL_FIELD_RANGE");
+  const cErr = report.checks.filter((c) => c.kind === "COMPS_EVAL_ERROR");
+  const ffSheets = new Set(report.footballField.map((f) => f.sheetName));
+  const cErrFf = cErr.filter((c) => ffSheets.has(c.sheetName));
+  const cErrPeers = cErr.filter((c) => !ffSheets.has(c.sheetName));
+
+  addCard("EV Bridges & Peer Multiples", cErrPeers.length > 0 ? "FAIL" : cardSt(cPeers), [
+    `Trading Peers: ${m.peerCount} · Precedent Deals: ${m.precedentCount} · Med Control Prem: ${m.medianControlPremiumPct !== undefined && Number.isFinite(m.medianControlPremiumPct) ? `${m.medianControlPremiumPct.toFixed(1)}%` : "—"}`,
+    cErrPeers.length > 0
+      ? `Formula Errors Detected: ${cErrPeers.length} CRITICAL`
+      : `Med EV/EBITDA: ${medEbitdaStr} · Med EV/Rev: ${m.medianEvToRev !== undefined && Number.isFinite(m.medianEvToRev) ? `${m.medianEvToRev.toFixed(1)}×` : "—"}`,
+  ]);
+  addCard("Mean / Median / Quartiles & Outliers", cardSt(cStats), [
+    `Mean EV/EBITDA: ${m.meanEvToEbitda !== undefined && Number.isFinite(m.meanEvToEbitda) ? `${m.meanEvToEbitda.toFixed(1)}×` : "—"} · Med P/E: ${m.medianPe !== undefined && Number.isFinite(m.medianPe) ? `${m.medianPe.toFixed(1)}×` : "—"}`,
+    `Outlier / Summary Checks: ${cStats.length}`,
+  ]);
+  addCard("Football-Field Valuation Matrix", cErrFf.length > 0 ? "FAIL" : cardSt(cFf), [
+    `Valuation Bars Audited: ${m.footballFieldCount} · Precedent Med EV/EBITDA: ${m.precedentMedianEvToEbitda !== undefined && Number.isFinite(m.precedentMedianEvToEbitda) ? `${m.precedentMedianEvToEbitda.toFixed(1)}×` : "—"}`,
+    cErrFf.length > 0 ? `Formula Errors Detected: ${cErrFf.length} CRITICAL` : `Range & Midpoint Proofs: ${cFf.length}`,
+  ]);
+
+  const fmtVal = (v: number | undefined, unit: CompsFootballFieldReport["checks"][number]["unit"], c: string) => {
+    if (v === undefined || !Number.isFinite(v)) return "—";
+    if (unit === "PCT") return `${v.toFixed(1)}%`;
+    if (unit === "MULTIPLE") return `${v.toFixed(2)}×`;
+    if (unit === "PRICE") return formatCompsPrice(v, c);
+    return formatCompsMoney(v, c);
+  };
+
+  const validSheetNames = new Set((state.xlsxModel?.sheets ?? []).map((s) => s.name.toLowerCase()));
+  for (const c of report.checks) {
+    const tr = el("tr");
+    tr.appendChild(el("td", "mono-sm", c.id));
+    const tdDesc = el("td");
+    tdDesc.appendChild(el("div", "fw-600", c.title));
+    tdDesc.appendChild(el("div", "mono-sm muted", c.detail));
+    tr.appendChild(tdDesc);
+    tr.appendChild(el("td", "mono-sm", fmtVal(c.expectedValue, c.unit, c.currency || ccy)));
+    tr.appendChild(el("td", "mono-sm", fmtVal(c.actualValue, c.unit, c.currency || ccy)));
+    const tdRefs = el("td");
+    if (c.refs.length === 0) {
+      tdRefs.textContent = "—";
+    } else {
+      c.refs.forEach((r, idx) => {
+        if (idx > 0) tdRefs.appendChild(document.createTextNode(" "));
+        if (validSheetNames.has(r.sheet.toLowerCase())) {
+          const btn = el("button", "cell-jump-btn mono-sm", `${r.sheet}!${r.address}`);
+          btn.type = "button";
+          btn.addEventListener("click", () => jumpToWorkbookCell(r.sheet, r.address));
+          tdRefs.appendChild(btn);
+        } else {
+          tdRefs.appendChild(el("span", "mono-sm muted", `${r.sheet}!${r.address}`));
+        }
+      });
+    }
+    tr.appendChild(tdRefs);
+    const tdSt = el("td");
+    tdSt.appendChild(
+      el(
+        "span",
+        `sev-badge ${c.status === "FAIL" ? "sev-red" : c.status === "WARNING" ? "sev-amber" : "sev-green"}`,
+        c.status === "WARNING" ? "WATCH" : c.status,
+      ),
+    );
+    tr.appendChild(tdSt);
+    tbody.appendChild(tr);
+  }
+}
+
+function wireCompsPanelEvents(): void {
+  const openBtn = document.getElementById("open-comps-btn");
+  const closeBtn = document.getElementById("close-comps-btn");
+  const panel = document.getElementById("comps-panel");
+  const exportXlsxBtn = document.getElementById("comps-export-xlsx-btn");
+  const copyMdBtn = document.getElementById("comps-copy-md-btn");
+
+  openBtn?.addEventListener("click", () => {
+    if (!panel) return;
+    const isHidden = panel.classList.contains("hidden");
+    if (isHidden) {
+      panel.classList.remove("hidden");
+      openBtn.setAttribute("aria-expanded", "true");
+      recomputeAndRenderCompsPanel();
+    } else {
+      closeCompsPanel();
+    }
+  });
+  closeBtn?.addEventListener("click", () => closeCompsPanel());
+
+  exportXlsxBtn?.addEventListener("click", () => {
+    if (!state.compsReport) recomputeAndRenderCompsPanel();
+    if (!state.compsReport || state.compsReport.overallStatus === "INCOMPLETE") return;
+    try {
+      const bytes = exportCompsFootballFieldAuditXlsx(state.compsReport, state.engagement);
+      const base =
+        state.compsReport.sourceName
+          .replace(/\.(?:xlsx|csv|tsv|pdf)$/i, "")
+          .replace(/[^A-Za-z0-9._-]+/g, "_")
+          .replace(/^\.+/, "")
+          .slice(0, 48) || "comps_model";
+      triggerDownload(bytes, `${base}_Comps_FootballField_Audit.xlsx`, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+    } catch (err) {
+      showErrorBanner(`Comps Matrix .xlsx export failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  });
+
+  copyMdBtn?.addEventListener("click", async () => {
+    if (!state.compsReport) recomputeAndRenderCompsPanel();
+    if (!state.compsReport || state.compsReport.overallStatus === "INCOMPLETE") return;
+    const gen = ++compsCopyGen;
+    const md = renderCompsFootballFieldMarkdown(state.compsReport, state.engagement)
+      .replace(/\r\n?/g, "\n")
+      .replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, "?");
+    try {
+      await navigator.clipboard.writeText(md);
+      if (gen !== compsCopyGen || panel?.classList.contains("hidden")) return;
+      copyMdBtn.textContent = "Copied Comps Memo ✓";
+      if (compsCopyTimer) clearTimeout(compsCopyTimer);
+      compsCopyTimer = setTimeout(() => {
+        if (gen !== compsCopyGen) return;
+        copyMdBtn.textContent = "Copy Comps Memo";
+        compsCopyTimer = null;
+      }, 2000);
+    } catch {
+      if (gen === compsCopyGen) {
+        showErrorBanner("Clipboard write blocked by browser — download Comps Matrix .xlsx instead.");
       }
     }
   });

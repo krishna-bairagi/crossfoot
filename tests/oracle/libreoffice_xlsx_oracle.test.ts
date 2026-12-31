@@ -1594,6 +1594,17 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
             ["RKEQ_V127_LBO", { formula: "=RANK.EQ(1200,Data!C2:C5,1)" }],
             ["RKAV_V127_LBO", { formula: "=RANK.AVG(950,Data!C2:C5,1)" }],
             ["MDSG_V127_LBO", { formula: "=MODE.SNGL(18,27,18,45,27,18)" }],
+            // v12.8.0 (1,410 CANONICAL FNS!! 1,400 -> 1,410/1,410 STRICTLY UNIQUE LIVE CALC ROWS!!): +10 Non-Duplicate Calc-24.2-native rows cross-asserted directly against v12.8.0 {NORM.S.DIST,NORM.DIST,NORM.S.INV,NORM.INV,LOGNORM.DIST,LOGNORM.INV,STANDARDIZE,FISHER,FISHERINV,CONFIDENCE.NORM}_ADD!
+            ["NSD_V128_CMP", { formula: "=NORM.S.DIST(1.35,TRUE)" }],
+            ["NDST_V128_CMP", { formula: "=NORM.DIST(118,100,15,TRUE)" }],
+            ["NSIV_V128_CMP", { formula: "=NORM.S.INV(0.92)" }],
+            ["NINV_V128_CMP", { formula: "=NORM.INV(0.84,100,15)" }],
+            ["LNDS_V128_CMP", { formula: "=LOGNORM.DIST(4.5,1.2,0.5,TRUE)" }],
+            ["LNIV_V128_CMP", { formula: "=LOGNORM.INV(0.75,1.2,0.5)" }],
+            ["STDZ_V128_CMP", { formula: "=STANDARDIZE(127,100,15)" }],
+            ["FSHR_V128_CMP", { formula: "=FISHER(0.65)" }],
+            ["FSHI_V128_CMP", { formula: "=FISHERINV(0.85)" }],
+            ["CNFN_V128_CMP", { formula: "=CONFIDENCE.NORM(0.05,18,81)" }],
           ],
         },
       ]);
@@ -3168,6 +3179,17 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
         1399: 4, // RANK.EQ_ADD(1200, Data!C2:C5, 1) = 4
         1400: 3, // RANK.AVG_ADD(950, Data!C2:C5, 1) = 3
         1401: 18, // MODE.SNGL_ADD(18, 27, 18, 45, 27, 18) = 18
+        // v12.8.0 (1,410 CANONICAL FNS!! 1,410/1,410 STRICTLY UNIQUE LIVE CALC ROWS!!)
+        1402: 0.911492008562598, // NORM.S.DIST_ADD(1.35, TRUE)
+        1403: 0.8849303297782918, // NORM.DIST_ADD(118, 100, 15, TRUE) = Phi(1.2)
+        1404: 1.4050715603096329, // NORM.S.INV_ADD(0.92)
+        1405: 114.9168682481463, // NORM.INV_ADD(0.84, 100, 15) — exact machine precision!
+        1406: 0.7284575930184425, // LOGNORM.DIST_ADD(4.5, 1.2, 0.5, TRUE)
+        1407: 4.651756429711101, // LOGNORM.INV_ADD(0.75, 1.2, 0.5)
+        1408: 1.8, // STANDARDIZE_ADD(127, 100, 15) = 27/15 = 1.8
+        1409: 0.5 * Math.log(1.65 / 0.35), // FISHER_ADD(0.65)
+        1410: Math.tanh(0.85), // FISHERINV_ADD(0.85)
+        1411: 3.919927969080108, // CONFIDENCE.NORM_ADD(0.05, 18, 81) = 1.95996398454 * 2
       };
 
       const parsedLocal = await parseXlsxBytes(rawBytes, "local.xlsx");
@@ -3529,6 +3551,30 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
       expect(evaluateFormula("=RANK.EQ_ADD(20,HSTACK(10,20,20,30),1)", legacyCrossCtx).value).toBe(2);
       expect(evaluateFormula("=MODE.SNGL_ADD(30,10,10,30)", legacyCrossCtx).value).toBe(30);
 
+      // v12.8.0 (1,410 CANONICAL FNS!!): Cross-assert ALL 10 v12.8.0 *_ADD handlers directly against exact Calc-24.2-native oracle rows B1402..B1411!
+      const v128CrossPairs: Array<[number, string]> = [
+        [1402, "=NORM.S.DIST_ADD(1.35,TRUE)"],
+        [1403, "=NORM.DIST_ADD(118,100,15,TRUE)"],
+        [1404, "=NORM.S.INV_ADD(0.92)"],
+        [1405, "=NORM.INV_ADD(0.84,100,15)"],
+        [1406, "=LOGNORM.DIST_ADD(4.5,1.2,0.5,TRUE)"],
+        [1407, "=LOGNORM.INV_ADD(0.75,1.2,0.5)"],
+        [1408, "=STANDARDIZE_ADD(127,100,15)"],
+        [1409, "=FISHER_ADD(0.65)"],
+        [1410, "=FISHERINV_ADD(0.85)"],
+        [1411, "=CONFIDENCE.NORM_ADD(0.05,18,81)"],
+      ];
+      for (const [rowNum, addFormula] of v128CrossPairs) {
+        const addRes = evaluateFormula(addFormula, legacyCrossCtx);
+        expect(addRes.status).toBe("OK");
+        const oracleVal = Number(localModel.cells.get(`B${rowNum}`)!.evaluatedValue);
+        expect(Math.abs(Number(addRes.value) - oracleVal)).toBeLessThanOrEqual(1e-10);
+      }
+      // RT118-12: Verify FALSE PDF mode & numeric 0/1 flag parity for v12.8.0 distribution *_ADD functions!
+      expect(Math.abs(Number(evaluateFormula("=NORM.S.DIST_ADD(1.35,FALSE)", legacyCrossCtx).value) - Number(evaluateFormula("=NORM.S.DIST(1.35,0)", legacyCrossCtx).value))).toBeLessThanOrEqual(1e-12);
+      expect(Math.abs(Number(evaluateFormula("=NORM.DIST_ADD(118,100,15,FALSE)", legacyCrossCtx).value) - Number(evaluateFormula("=NORM.DIST(118,100,15,0)", legacyCrossCtx).value))).toBeLessThanOrEqual(1e-12);
+      expect(Math.abs(Number(evaluateFormula("=LOGNORM.DIST_ADD(4.5,1.2,0.5,FALSE)", legacyCrossCtx).value) - Number(evaluateFormula("=LOGNORM.DIST(4.5,1.2,0.5,0)", legacyCrossCtx).value))).toBeLessThanOrEqual(1e-12);
+
       // Surgical OOXML Export: original `xl/styles.xml` and `xl/worksheets/sheet1.xml` MUST be 100% BYTE-FOR-BYTE UNTOUCHED!
       const pack = await generateSamplePackBinary("meridian-board-pack");
       const pdf = await extractPdfFinancials(pack.pdfBytes, pdfjsLegacy as unknown as PdfJsModuleLike, {
@@ -3569,7 +3615,7 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
         expect(existsSync(loOutPath)).toBe(true);
         const parsedLo = await parseXlsxBytes(new Uint8Array(readFileSync(loOutPath)), "lo_recalc.xlsx");
         const modelSheet = parsedLo.sheets.find((s) => s.name === "Model")!;
-        // Verify EVERY SINGLE ONE of the 1400 oracle rows (B2..B1401) against REAL LibreOffice Calc!!
+        // Verify EVERY SINGLE ONE of the 1410 oracle rows (B2..B1411) against REAL LibreOffice Calc!!
         for (const rowStr of Object.keys(expectedByRow)) {
           const r = Number(rowStr);
           const cell = modelSheet.cells.get(`B${r}`)!;

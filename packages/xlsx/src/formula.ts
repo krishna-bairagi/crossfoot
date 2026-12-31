@@ -1171,6 +1171,7 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     "TRUNC", "TRUNC_ADD", "LEGACY.TRUNC",
     "SQRT_ADD", "ABS_ADD", "DEGREES_ADD", "RADIANS_ADD", "SIN_ADD", "COS_ADD", "TAN_ADD", "ASIN_ADD", "ACOS_ADD",
     "ATAN_ADD", "SINH_ADD", "COSH_ADD", "TANH_ADD", "ASINH_ADD", "ACOSH_ADD", "ATANH_ADD", "LOG_ADD",
+    "NORM.S.INV_ADD", "FISHER_ADD", "FISHERINV_ADD",
   ]);
   // RT36-04 + RT37-15 + RT42-14 + v5.4.0: Full multi-arg elementwise broadcast inside ARRAYFORMULA!
   const ELEMENTWISE_MULTIARG_FNS = new Set([
@@ -1234,6 +1235,7 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     "TRUNC_ADD", "MOD_ADD", "POWER_ADD",
     "ATAN2_ADD", "ROUND_ADD", "LOG_ADD",
     "CEILING_ADD", "FLOOR_ADD",
+    "NORM.S.DIST_ADD", "NORM.DIST_ADD", "NORM.INV_ADD", "LOGNORM.DIST_ADD", "LOGNORM.INV_ADD", "STANDARDIZE_ADD", "CONFIDENCE.NORM_ADD",
     "BASE", "LEGACY.BASE", "DECIMAL", "LEGACY.DECIMAL", "LEGACY.DELTA",
     "LEGACY.GESTEP", "LEGACY.ERF", "LEGACY.DEC2BIN", "LEGACY.DEC2HEX", "LEGACY.DEC2OCT", "LEGACY.COMPLEX",
     "LEGACY.IMSUB", "LEGACY.IMDIV", "LEGACY.IMPOWER",
@@ -7322,21 +7324,36 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     case "NORMSDIST":
     case "LEGACY.NORMSDIST":
     case "NORM.S.DIST":
+    case "NORM.S.DIST_ADD":
     case "LEGACY.NORM.S.DIST":
     case "NORM.S.DIST.LT": {
+      const isAddNsd = fn === "NORM.S.DIST_ADD";
       if ((fn === "NORMSDIST" || fn === "LEGACY.NORMSDIST" || fn === "NORM.S.DIST.LT") && args.length !== 1) return { status: "ERROR", errorCode: "#VALUE!" };
-      if ((fn === "NORM.S.DIST" || fn === "LEGACY.NORM.S.DIST") && args.length !== 2) return { status: "ERROR", errorCode: "#VALUE!" };
-      if ((fn === "NORM.S.DIST.LT" || fn === "LEGACY.NORM.S.DIST") && args.some((a) => a.kind === "empty_arg")) return { status: "ERROR", errorCode: "#VALUE!" };
+      if ((fn === "NORM.S.DIST" || isAddNsd || fn === "LEGACY.NORM.S.DIST") && args.length !== 2) return { status: "ERROR", errorCode: "#VALUE!" };
+      if ((fn === "NORM.S.DIST.LT" || isAddNsd || fn === "LEGACY.NORM.S.DIST") && args.some((a) => a.kind === "empty_arg")) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (isAddNsd && args.some((a) => a.kind === "range")) return { status: "ERROR", errorCode: "#VALUE!" };
       const zRes = evaluateAst(args[0]!, ctx);
       if (zRes.status !== "OK") return zRes;
-      if ((fn === "NORM.S.DIST.LT" || fn === "LEGACY.NORM.S.DIST") && typeof zRes.value === "boolean") return { status: "ERROR", errorCode: "#VALUE!" };
+      if (isAddNsd && zRes.matrixErrors) {
+        const firstErr = Object.values(zRes.matrixErrors)[0];
+        if (firstErr) return { status: "ERROR", errorCode: firstErr };
+      }
+      if (isAddNsd && zRes.matrix) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (zRes.lambda || ((fn === "NORM.S.DIST.LT" || isAddNsd || fn === "LEGACY.NORM.S.DIST") && typeof zRes.value === "boolean")) return { status: "ERROR", errorCode: "#VALUE!" };
       const z = toArithNum(zRes.value);
       if (Number.isNaN(z)) return { status: "ERROR", errorCode: "#VALUE!" };
-      if ((fn === "NORM.S.DIST.LT" || fn === "LEGACY.NORM.S.DIST") && !Number.isFinite(z)) return { status: "ERROR", errorCode: "#NUM!" };
+      if ((fn === "NORM.S.DIST.LT" || isAddNsd || fn === "LEGACY.NORM.S.DIST") && !Number.isFinite(z)) return { status: "ERROR", errorCode: "#NUM!" };
       let cumulative = true;
-      if (fn === "NORM.S.DIST" || fn === "LEGACY.NORM.S.DIST") {
+      if (fn === "NORM.S.DIST" || isAddNsd || fn === "LEGACY.NORM.S.DIST") {
         const cRes = evaluateAst(args[1]!, ctx);
         if (cRes.status !== "OK") return cRes;
+        if (isAddNsd && cRes.matrixErrors) {
+          const firstErr = Object.values(cRes.matrixErrors)[0];
+          if (firstErr) return { status: "ERROR", errorCode: firstErr };
+        }
+        if (isAddNsd && cRes.matrix) return { status: "ERROR", errorCode: "#VALUE!" };
+        if (cRes.lambda) return { status: "ERROR", errorCode: "#VALUE!" };
+        if (isAddNsd && typeof cRes.value === "number" && !Number.isFinite(cRes.value)) return { status: "ERROR", errorCode: "#NUM!" };
         const cb = toExcelBoolFlag(cRes.value);
         if (cb === null) return { status: "ERROR", errorCode: "#VALUE!" };
         cumulative = cb;
@@ -7347,16 +7364,28 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     case "NORMDIST":
     case "LEGACY.NORMDIST":
     case "NORM.DIST":
+    case "NORM.DIST_ADD":
     case "LEGACY.NORM.DIST":
     case "NORM.DIST.LT": {
       const isLt = fn === "NORM.DIST.LT";
+      const isAddNd = fn === "NORM.DIST_ADD";
       if (args.length !== (isLt ? 3 : 4)) return { status: "ERROR", errorCode: "#VALUE!" };
-      if ((isLt || fn === "LEGACY.NORM.DIST") && args.some((a) => a.kind === "empty_arg")) return { status: "ERROR", errorCode: "#VALUE!" };
+      if ((isLt || isAddNd || fn === "LEGACY.NORM.DIST") && args.some((a) => a.kind === "empty_arg")) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (isAddNd && args.some((a) => a.kind === "range")) return { status: "ERROR", errorCode: "#VALUE!" };
       const evals = args.map((a) => evaluateAst(a, ctx));
-      for (const r of evals) if (r.status !== "OK") return r;
+      for (const r of evals) {
+        if (r.status !== "OK") return r;
+        if (isAddNd && r.matrixErrors) {
+          const firstErr = Object.values(r.matrixErrors)[0];
+          if (firstErr) return { status: "ERROR", errorCode: firstErr };
+        }
+        if (isAddNd && r.matrix) return { status: "ERROR", errorCode: "#VALUE!" };
+        if (r.lambda) return { status: "ERROR", errorCode: "#VALUE!" };
+      }
       if (typeof evals[0]!.value === "boolean" || typeof evals[1]!.value === "boolean" || typeof evals[2]!.value === "boolean") {
         return { status: "ERROR", errorCode: "#VALUE!" };
       }
+      if (isAddNd && !isLt && typeof evals[3]!.value === "number" && !Number.isFinite(evals[3]!.value)) return { status: "ERROR", errorCode: "#NUM!" };
       const x = toArithNum(evals[0]!.value);
       const mean = toArithNum(evals[1]!.value);
       const sd = toArithNum(evals[2]!.value);
@@ -7372,26 +7401,45 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     case "NORMSINV":
     case "LEGACY.NORMSINV":
     case "NORM.S.INV":
+    case "NORM.S.INV_ADD":
     case "LEGACY.NORM.S.INV": {
+      const isAddNsi = fn === "NORM.S.INV_ADD";
       if (args.length !== 1) return { status: "ERROR", errorCode: "#VALUE!" };
-      if (fn === "LEGACY.NORM.S.INV" && args[0]!.kind === "empty_arg") return { status: "ERROR", errorCode: "#VALUE!" };
+      if ((fn === "LEGACY.NORM.S.INV" || isAddNsi) && args[0]!.kind === "empty_arg") return { status: "ERROR", errorCode: "#VALUE!" };
+      if (isAddNsi && args[0]!.kind === "range") return { status: "ERROR", errorCode: "#VALUE!" };
       const pRes = evaluateAst(args[0]!, ctx);
       if (pRes.status !== "OK") return pRes;
-      if (typeof pRes.value === "boolean") return { status: "ERROR", errorCode: "#VALUE!" };
+      if (isAddNsi && pRes.matrixErrors) {
+        const firstErr = Object.values(pRes.matrixErrors)[0];
+        if (firstErr) return { status: "ERROR", errorCode: firstErr };
+      }
+      if (isAddNsi && pRes.matrix) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (pRes.lambda || typeof pRes.value === "boolean") return { status: "ERROR", errorCode: "#VALUE!" };
       const p = toArithNum(pRes.value);
       if (Number.isNaN(p)) return { status: "ERROR", errorCode: "#VALUE!" };
-      if (p <= 0 || p >= 1) return { status: "ERROR", errorCode: "#NUM!" };
+      if (!Number.isFinite(p) || p <= 0 || p >= 1) return { status: "ERROR", errorCode: "#NUM!" };
       const out = normalInvCdf(p);
       return Number.isFinite(out) ? { status: "OK", value: out } : { status: "ERROR", errorCode: "#NUM!" };
     }
     case "NORMINV":
     case "LEGACY.NORMINV":
     case "NORM.INV":
+    case "NORM.INV_ADD":
     case "LEGACY.NORM.INV": {
+      const isAddNi = fn === "NORM.INV_ADD";
       if (args.length !== 3) return { status: "ERROR", errorCode: "#VALUE!" };
-      if (fn === "LEGACY.NORM.INV" && args.some((a) => a.kind === "empty_arg")) return { status: "ERROR", errorCode: "#VALUE!" };
+      if ((fn === "LEGACY.NORM.INV" || isAddNi) && args.some((a) => a.kind === "empty_arg")) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (isAddNi && args.some((a) => a.kind === "range")) return { status: "ERROR", errorCode: "#VALUE!" };
       const evals = args.map((a) => evaluateAst(a, ctx));
-      for (const r of evals) if (r.status !== "OK") return r;
+      for (const r of evals) {
+        if (r.status !== "OK") return r;
+        if (isAddNi && r.matrixErrors) {
+          const firstErr = Object.values(r.matrixErrors)[0];
+          if (firstErr) return { status: "ERROR", errorCode: firstErr };
+        }
+        if (isAddNi && r.matrix) return { status: "ERROR", errorCode: "#VALUE!" };
+        if (r.lambda) return { status: "ERROR", errorCode: "#VALUE!" };
+      }
       if (evals.some((r) => typeof r.value === "boolean")) return { status: "ERROR", errorCode: "#VALUE!" };
       const p = toArithNum(evals[0]!.value);
       const mean = toArithNum(evals[1]!.value);
@@ -7406,17 +7454,29 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     case "LOGNORMDIST":
     case "LEGACY.LOGNORMDIST":
     case "LOGNORM.DIST":
+    case "LOGNORM.DIST_ADD":
     case "LEGACY.LOGNORM.DIST":
     case "LOGNORM.DIST.LT": {
+      const isAddLnd = fn === "LOGNORM.DIST_ADD";
       const isLegacyLogNorm = fn === "LOGNORMDIST" || fn === "LEGACY.LOGNORMDIST" || fn === "LOGNORM.DIST.LT";
       if (isLegacyLogNorm && args.length !== 3) return { status: "ERROR", errorCode: "#VALUE!" };
       if (!isLegacyLogNorm && args.length !== 4) return { status: "ERROR", errorCode: "#VALUE!" };
-      if ((fn === "LOGNORM.DIST.LT" || fn === "LEGACY.LOGNORM.DIST") && args.some((a) => a.kind === "empty_arg")) return { status: "ERROR", errorCode: "#VALUE!" };
+      if ((fn === "LOGNORM.DIST.LT" || isAddLnd || fn === "LEGACY.LOGNORM.DIST") && args.some((a) => a.kind === "empty_arg")) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (isAddLnd && args.some((a) => a.kind === "range")) return { status: "ERROR", errorCode: "#VALUE!" };
       const evals = args.map((a) => evaluateAst(a, ctx));
-      for (const r of evals) if (r.status !== "OK") return r;
+      for (const r of evals) {
+        if (r.status !== "OK") return r;
+        if (isAddLnd && r.matrixErrors) {
+          const firstErr = Object.values(r.matrixErrors)[0];
+          if (firstErr) return { status: "ERROR", errorCode: firstErr };
+        }
+        if (isAddLnd && r.matrix) return { status: "ERROR", errorCode: "#VALUE!" };
+        if (r.lambda) return { status: "ERROR", errorCode: "#VALUE!" };
+      }
       if (typeof evals[0]!.value === "boolean" || typeof evals[1]!.value === "boolean" || typeof evals[2]!.value === "boolean") {
         return { status: "ERROR", errorCode: "#VALUE!" };
       }
+      if (isAddLnd && typeof evals[3]!.value === "number" && !Number.isFinite(evals[3]!.value)) return { status: "ERROR", errorCode: "#NUM!" };
       const x = toArithNum(evals[0]!.value);
       const mean = toArithNum(evals[1]!.value);
       const sd = toArithNum(evals[2]!.value);
@@ -7436,15 +7496,27 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     case "LOGNORMINV":
     case "LEGACY.LOGNORMINV":
     case "LOGNORM.INV":
+    case "LOGNORM.INV_ADD":
     case "LEGACY.LOGNORM.INV": {
-      // RT34-17 + RT44-12: ODF 1.3 OpenFormula §6.18.43 allows optional/empty mean=0 & sd=1 on LOGINV/LEGACY.LOGINV/LOGNORMINV (1..3 args); LOGNORM.INV/LEGACY.LOGNORMINV require 3!
-      if (fn === "LOGNORM.INV" || fn === "LEGACY.LOGNORM.INV" || fn === "LEGACY.LOGNORMINV" ? args.length !== 3 : args.length < 1 || args.length > 3) {
+      const isAddLni = fn === "LOGNORM.INV_ADD";
+      // RT34-17 + RT44-12: ODF 1.3 OpenFormula §6.18.43 allows optional/empty mean=0 & sd=1 on LOGINV/LEGACY.LOGINV/LOGNORMINV (1..3 args); LOGNORM.INV(_ADD)/LEGACY.LOGNORMINV require 3!
+      const isStrict3LogInv = fn === "LOGNORM.INV" || isAddLni || fn === "LEGACY.LOGNORM.INV" || fn === "LEGACY.LOGNORMINV";
+      if (isStrict3LogInv ? args.length !== 3 : args.length < 1 || args.length > 3) {
         return { status: "ERROR", errorCode: "#VALUE!" };
       }
-      if ((fn === "LEGACY.LOGNORM.INV" || fn === "LEGACY.LOGNORMINV") && args.some((a) => a.kind === "empty_arg")) return { status: "ERROR", errorCode: "#VALUE!" };
-      const isLogInvOpt = fn !== "LOGNORM.INV" && fn !== "LEGACY.LOGNORM.INV" && fn !== "LEGACY.LOGNORMINV";
+      if ((isAddLni || fn === "LEGACY.LOGNORM.INV" || fn === "LEGACY.LOGNORMINV") && args.some((a) => a.kind === "empty_arg")) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (isAddLni && args.some((a) => a.kind === "range")) return { status: "ERROR", errorCode: "#VALUE!" };
+      const isLogInvOpt = !isStrict3LogInv;
       const evals = args.map((a) => (a.kind === "empty_arg" ? { status: "OK" as const, value: null } : evaluateAst(a, ctx)));
-      for (const r of evals) if (r.status !== "OK") return r;
+      for (const r of evals) {
+        if (r.status !== "OK") return r;
+        if (isAddLni && "matrixErrors" in r && r.matrixErrors) {
+          const firstErr = Object.values(r.matrixErrors)[0];
+          if (firstErr) return { status: "ERROR", errorCode: firstErr };
+        }
+        if (isAddLni && "matrix" in r && r.matrix) return { status: "ERROR", errorCode: "#VALUE!" };
+        if ("lambda" in r && r.lambda) return { status: "ERROR", errorCode: "#VALUE!" };
+      }
       if (evals.some((r) => typeof r.value === "boolean")) return { status: "ERROR", errorCode: "#VALUE!" };
       const p = toArithNum(evals[0]!.value);
       const mean =
@@ -7459,12 +7531,24 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       return Number.isFinite(out) ? { status: "OK", value: out } : { status: "ERROR", errorCode: "#NUM!" };
     }
     case "STANDARDIZE":
+    case "STANDARDIZE_ADD":
     case "LEGACY.STANDARDIZE": {
       if (args.length !== 3) return { status: "ERROR", errorCode: "#VALUE!" };
-      if (fn === "LEGACY.STANDARDIZE" && args.some((a) => a.kind === "empty_arg")) return { status: "ERROR", errorCode: "#VALUE!" };
+      const isAddStd = fn === "STANDARDIZE_ADD";
+      const isStrictStd = fn === "LEGACY.STANDARDIZE" || isAddStd;
+      if (isStrictStd && args.some((a) => a.kind === "empty_arg")) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (isAddStd && args.some((a) => a.kind === "range")) return { status: "ERROR", errorCode: "#VALUE!" };
       const evals = args.map((a) => evaluateAst(a, ctx));
-      for (const r of evals) if (r.status !== "OK") return r;
-      if (fn === "LEGACY.STANDARDIZE" && evals.some((r) => typeof r.value === "boolean")) return { status: "ERROR", errorCode: "#VALUE!" };
+      for (const r of evals) {
+        if (r.status !== "OK") return r;
+        if (isAddStd && r.matrixErrors) {
+          const firstErr = Object.values(r.matrixErrors)[0];
+          if (firstErr) return { status: "ERROR", errorCode: firstErr };
+        }
+        if (isAddStd && r.matrix) return { status: "ERROR", errorCode: "#VALUE!" };
+        if (r.lambda) return { status: "ERROR", errorCode: "#VALUE!" };
+      }
+      if (isStrictStd && evals.some((r) => typeof r.value === "boolean")) return { status: "ERROR", errorCode: "#VALUE!" };
       const x = toArithNum(evals[0]!.value);
       const mean = toArithNum(evals[1]!.value);
       const sd = toArithNum(evals[2]!.value);
@@ -7671,27 +7755,46 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       return Number.isFinite(acc) ? { status: "OK", value: acc } : { status: "ERROR", errorCode: "#NUM!" };
     }
     case "FISHER":
+    case "FISHER_ADD":
     case "LEGACY.FISHER": {
       if (args.length !== 1) return { status: "ERROR", errorCode: "#VALUE!" };
-      if (fn === "LEGACY.FISHER" && args[0]!.kind === "empty_arg") return { status: "ERROR", errorCode: "#VALUE!" };
+      const isAddFish = fn === "FISHER_ADD";
+      const isStrictFish = fn === "LEGACY.FISHER" || isAddFish;
+      if (isStrictFish && args[0]!.kind === "empty_arg") return { status: "ERROR", errorCode: "#VALUE!" };
+      if (isAddFish && args[0]!.kind === "range") return { status: "ERROR", errorCode: "#VALUE!" };
       const r = evaluateAst(args[0]!, ctx);
       if (r.status !== "OK") return r;
-      if (fn === "LEGACY.FISHER" && typeof r.value === "boolean") return { status: "ERROR", errorCode: "#VALUE!" };
+      if (isAddFish && r.matrixErrors) {
+        const firstErr = Object.values(r.matrixErrors)[0];
+        if (firstErr) return { status: "ERROR", errorCode: firstErr };
+      }
+      if (isAddFish && r.matrix) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (r.lambda || (isStrictFish && typeof r.value === "boolean")) return { status: "ERROR", errorCode: "#VALUE!" };
       const x = toArithNum(r.value);
       if (Number.isNaN(x)) return { status: "ERROR", errorCode: "#VALUE!" };
-      if (x <= -1 || x >= 1) return { status: "ERROR", errorCode: "#NUM!" };
-      return { status: "OK", value: 0.5 * Math.log((1 + x) / (1 - x)) };
+      if (!Number.isFinite(x) || x <= -1 || x >= 1) return { status: "ERROR", errorCode: "#NUM!" };
+      // RT118-13: Math.atanh(x) avoids catastrophic cancellation near 0 (exact at 1e-16)!
+      return { status: "OK", value: Math.atanh(x) };
     }
     case "FISHERINV":
+    case "FISHERINV_ADD":
     case "LEGACY.FISHERINV": {
       if (args.length !== 1) return { status: "ERROR", errorCode: "#VALUE!" };
-      if (fn === "LEGACY.FISHERINV" && args[0]!.kind === "empty_arg") return { status: "ERROR", errorCode: "#VALUE!" };
+      const isAddFinv = fn === "FISHERINV_ADD";
+      const isStrictFinv = fn === "LEGACY.FISHERINV" || isAddFinv;
+      if (isStrictFinv && args[0]!.kind === "empty_arg") return { status: "ERROR", errorCode: "#VALUE!" };
+      if (isAddFinv && args[0]!.kind === "range") return { status: "ERROR", errorCode: "#VALUE!" };
       const r = evaluateAst(args[0]!, ctx);
       if (r.status !== "OK") return r;
-      if (fn === "LEGACY.FISHERINV" && typeof r.value === "boolean") return { status: "ERROR", errorCode: "#VALUE!" };
+      if (isAddFinv && r.matrixErrors) {
+        const firstErr = Object.values(r.matrixErrors)[0];
+        if (firstErr) return { status: "ERROR", errorCode: firstErr };
+      }
+      if (isAddFinv && r.matrix) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (r.lambda || (isStrictFinv && typeof r.value === "boolean")) return { status: "ERROR", errorCode: "#VALUE!" };
       const y = toArithNum(r.value);
       if (Number.isNaN(y)) return { status: "ERROR", errorCode: "#VALUE!" };
-      if (fn === "LEGACY.FISHERINV" && !Number.isFinite(y)) return { status: "ERROR", errorCode: "#NUM!" };
+      if (isStrictFinv && !Number.isFinite(y)) return { status: "ERROR", errorCode: "#NUM!" };
       return { status: "OK", value: Math.tanh(y) };
     }
     case "PERMUT":
@@ -8124,12 +8227,23 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     case "CONFIDENCE":
     case "LEGACY.CONFIDENCE":
     case "CONFIDENCE.NORM":
+    case "CONFIDENCE.NORM_ADD":
     case "LEGACY.CONFIDENCE.NORM": {
       if (args.length !== 3) return { status: "ERROR", errorCode: "#VALUE!" };
-      if (fn === "LEGACY.CONFIDENCE.NORM" && args.some((a) => a.kind === "empty_arg")) return { status: "ERROR", errorCode: "#VALUE!" };
+      const isAddConf = fn === "CONFIDENCE.NORM_ADD";
+      if ((fn === "LEGACY.CONFIDENCE.NORM" || isAddConf) && args.some((a) => a.kind === "empty_arg")) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (isAddConf && args.some((a) => a.kind === "range")) return { status: "ERROR", errorCode: "#VALUE!" };
       const evals = args.map((a) => evaluateAst(a, ctx));
-      for (const r of evals) if (r.status !== "OK") return r;
-      if ((fn === "LEGACY.CONFIDENCE" || fn === "LEGACY.CONFIDENCE.NORM") && evals.some((r) => typeof r.value === "boolean")) {
+      for (const r of evals) {
+        if (r.status !== "OK") return r;
+        if (isAddConf && r.matrixErrors) {
+          const firstErr = Object.values(r.matrixErrors)[0];
+          if (firstErr) return { status: "ERROR", errorCode: firstErr };
+        }
+        if (isAddConf && r.matrix) return { status: "ERROR", errorCode: "#VALUE!" };
+        if (r.lambda) return { status: "ERROR", errorCode: "#VALUE!" };
+      }
+      if ((fn === "LEGACY.CONFIDENCE" || fn === "LEGACY.CONFIDENCE.NORM" || isAddConf) && evals.some((r) => typeof r.value === "boolean")) {
         return { status: "ERROR", errorCode: "#VALUE!" };
       }
       const alpha = toArithNum(evals[0]!.value);

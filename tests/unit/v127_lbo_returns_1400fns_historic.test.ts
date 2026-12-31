@@ -111,7 +111,7 @@ function buildBrokenLboWorkbook() {
 
 describe("Crossfoot v12.7.0 — ALL-TIME HISTORIC 1,400 CANONICAL FUNCTIONS & LBO Returns Engine", () => {
   test("clean institutional LBO passes Sources & Uses, Entry/Exit Valuation, Leverage, MOIC, IRR & PE Value Creation Bridge", async () => {
-    expect(CROSSFOOT_VERSION).toBe("12.7.0");
+    expect(CROSSFOOT_VERSION).toMatch(/^12\.(?:[7-9]|\d{2})\.0$/);
     const wb = await parseXlsxBytes(buildCleanLboWorkbook(), "apex_lbo.xlsx");
     const rep = runLboReturnsAudit({ xlsxModel: wb, sourceName: "apex_lbo.xlsx" });
 
@@ -248,7 +248,7 @@ describe("Crossfoot v12.7.0 — ALL-TIME HISTORIC 1,400 CANONICAL FUNCTIONS & LB
     const mainTs = readFileSync(join(import.meta.dir, "../../apps/web/src/main.ts"), "utf-8");
     expect(html).toContain('id="open-lbo-btn"');
     expect(html).toContain('id="lbo-panel"');
-    expect(html).toContain("Crossfoot v12.7.0");
+    expect(html).toMatch(/Crossfoot v12\.(?:[7-9]|\d{2})\.0/);
     expect(html).not.toMatch(/style\s*=/i);
     expect(mainTs).toContain("wireLboPanelEvents()");
     expect(mainTs).not.toMatch(/\.innerHTML\s*=/);

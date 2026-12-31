@@ -347,6 +347,7 @@
         <button id="open-liq-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="liq-panel" title="Run Institutional 13-Week Direct Cash Flow (TWCF), Cash Runway, Revolver/ABL Headroom, Minimum Cash Covenants &amp; ASC 205-40 Downside Stress Tests">13W Liquidity</button>
         <button id="open-nfc-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="nfc-panel" title="Fact-Check Board Deck &amp; Earnings Release Narrative Claims (Revenue, EBITDA, Margins, YoY Growth, Multiples &amp; bps) against the Authoritative Excel Model">Fact-Check Deck</button>
         <button id="open-lbo-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="lbo-panel" title="Audit Institutional LBO Returns, Sources &amp; Uses Balance, Entry/Exit Valuation, Entry Leverage, Sponsor MOIC &amp; IRR Proofs, and PE Value Creation Attribution Bridge (EBITDA Growth + Multiple Expansion + Deleveraging)">LBO &amp; IRR Bridge</button>
+        <button id="open-comps-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="comps-panel" title="Audit Institutional Public Trading Comps (EV Bridge, EV/EBITDA, EV/Rev, P/E, Mean/Median/Q1/Q3 &amp; Outliers), Precedent M&amp;A Control Premiums &amp; Football-Field Valuation Matrix">Comps &amp; Football</button>
         <button id="open-dealroom-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="dealroom-panel" title="Run Unified 100-Pillar Institutional IC Deal-Room Diligence Suite &amp; Composite Score">IC Deal-Room Suite</button>
         <button id="open-model-diff-btn" class="mini-btn" type="button" title="Compare Excel Model v1 vs v2 cell-by-cell & formula-by-formula">Excel v1 vs v2 Diff</button>
         <button id="rollover-btn" class="mini-btn hidden" type="button">Compare Prior Q3 (Rollover)</button>
@@ -3691,6 +3692,37 @@
       </div>
     </section>
 
+    <!-- v12.8.0 (1,410 CANONICAL FUNCTIONS · 100-PILLAR IC DEAL-ROOM!): Interactive Public Trading Comps, Precedent M&A & Football-Field Valuation Matrix Drawer -->
+    <section id="comps-panel" class="panel comps-panel hidden" role="region" aria-label="Institutional Public Comps, Precedent Transactions and Football-Field Valuation Matrix Audit">
+      <div class="panel-head">
+        <div class="pane-controls">
+          <h2>Public Trading Comps, Precedent M&amp;A &amp; Football-Field Matrix</h2>
+          <span id="comps-summary" class="mono-sm" aria-live="polite"></span>
+        </div>
+        <div class="pane-controls">
+          <button id="comps-export-xlsx-btn" class="mini-btn" type="button" disabled>Comps Matrix .xlsx</button>
+          <button id="comps-copy-md-btn" class="mini-btn" type="button" disabled>Copy Comps Memo</button>
+          <button id="close-comps-btn" class="mini-btn" type="button">Close</button>
+        </div>
+      </div>
+      <div id="comps-summary-grid" class="covenants-grid"></div>
+      <div class="table-wrap">
+        <table class="audit-table">
+          <thead>
+            <tr>
+              <th>ID</th>
+              <th>Peer / Deal / Football-Field Audit Check</th>
+              <th>Expected</th>
+              <th>Actual</th>
+              <th>Cells</th>
+              <th>Status</th>
+            </tr>
+          </thead>
+          <tbody id="comps-checks-tbody"></tbody>
+        </table>
+      </div>
+    </section>
+
     <!-- v3.0.0 / v12.2.0: Unified 100-Pillar Institutional IC Deal-Room Diligence Suite Drawer (100×1% = 100% EXACT!) -->
     <section id="dealroom-panel" class="panel dealroom-panel hidden">
       <div class="panel-head">
@@ -3966,7 +3998,7 @@
   </div>
 
   <footer class="footer">
-    <div><strong>Crossfoot v12.7.0</strong> &mdash; Automated mathematical tie-out (not a GAAP audit opinion or attestation). 100% client-side verification (<code>CSP connect-src 'none'</code>).</div>
+    <div><strong>Crossfoot v12.8.0</strong> &mdash; Automated mathematical tie-out (not a GAAP audit opinion or attestation). 100% client-side verification (<code>CSP connect-src 'none'</code>).</div>
   </footer>
 
   <script type="module" src="./main.js"></script>

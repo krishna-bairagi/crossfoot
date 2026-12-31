@@ -123,6 +123,8 @@ import {
   formatLiquidityMoney,
   formatFactCheckMoney,
   formatLboMoney,
+  formatCompsMoney,
+  formatCompsPrice,
   type BinderAuditReport,
   type CovenantComplianceReport,
   type CrossfootReport,
@@ -223,6 +225,7 @@ import {
   type LiquidityRunwayReport,
   type NarrativeFactCheckReport,
   type LboReturnsReport,
+  type CompsFootballFieldReport,
   type SaasCohortAuditReport,
   type EngagementMetadata,
   type ForensicAuditReport,
@@ -17059,5 +17062,158 @@ export function exportLboReturnsAuditXlsx(
   return buildCleanXlsxBytes([
     { name: "_Crossfoot_LBO_Audit", rows: [...metaRows, ...summaryRows, ...checkRows] },
     { name: "_Crossfoot_LBO_Bridge", rows: bridgeRows },
+  ]);
+}
+
+/**
+ * Crossfoot v12.8.0 (1,410 CANONICAL FUNCTIONS):
+ * Export Institutional Public Trading Comps, Precedent M&A Transactions & Football-Field Valuation Matrix Workbook
+ * (2-Tab Live `=COUNTA`/`=COUNTIF` `_Crossfoot_Comps_Audit` + `_Crossfoot_Comps_Matrix` Peer & Football-Field Tab).
+ */
+export function exportCompsFootballFieldAuditXlsx(
+  report: CompsFootballFieldReport,
+  engagement?: EngagementMetadata,
+): Uint8Array {
+  const safeText = (s: unknown): string => {
+    const str = String(s ?? "")
+      .replace(/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F-\x9F\u200B-\u200F\u202A-\u202E\u2060-\u2069\uFEFF\uFFFE\uFFFF]/g, "")
+      .replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g, "")
+      .slice(0, 32000);
+    return /^(?:[=+\-@\t\r\n＝＋－＠]|\s+[=+\-@＝＋－＠])/.test(str) ? `'${str}` : str;
+  };
+  const safeCheckText = (s: string): string => {
+    const str = s
+      .replace(/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F-\x9F\u200B-\u200F\u202A-\u202E\u2060-\u2069\uFEFF\uFFFE\uFFFF]/g, "")
+      .replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g, "")
+      .slice(0, 32000);
+    return /^(?:[=+\-@\t\r\n＝＋－＠]|\s+[=+\-@＝＋－＠])/.test(str) ? `'${str}` : str;
+  };
+  const m = report.metrics;
+  const ccy = m.currency || "USD";
+  const fmtFin = (v: number | undefined, d: number, suffix: string) =>
+    v !== undefined && Number.isFinite(v) ? `${v.toFixed(d)}${suffix}` : "—";
+  const fmt = (v: number | undefined, u: CompsFootballFieldReport["checks"][number]["unit"], c: string, isVar = false) => {
+    if (v === undefined || !Number.isFinite(v)) return "—";
+    const sgn = isVar && v > 0 ? "+" : "";
+    if (u === "PCT") return isVar ? `${sgn}${v.toFixed(2)} pp` : `${v.toFixed(1)}%`;
+    if (u === "MULTIPLE") return `${sgn}${v.toFixed(2)}×`;
+    if (u === "PRICE") return `${sgn}${formatCompsPrice(v, c)}`;
+    return `${sgn}${formatCompsMoney(v, c)}`;
+  };
+
+  const metaRows: SimpleSheetInput["rows"] = [
+    [`Crossfoot Institutional Public Comps, Precedent M&A & Football-Field Workpaper (v${CROSSFOOT_VERSION})`],
+    ["Client / Deal", safeText(engagement?.clientName || report.sourceName)],
+    ["Period / Scope", safeText(engagement?.engagementPeriod ?? "Trading Comps & Valuation Matrix")],
+    ["Prepared By / Reviewer", safeText(`${engagement?.preparedBy ?? "—"} / ${engagement?.reviewer ?? "—"}`)],
+    ["Comps Audit Score", safeText(`${m.compsScore}/100 (Grade ${m.compsGrade}) · ${report.overallStatus}`)],
+    ["Coverage", safeText(`${m.peerCount} Trading Peers · ${m.precedentCount} Precedent Deals · ${m.footballFieldCount} Football-Field Bars`)],
+    ["Peer Medians", safeText(`EV/EBITDA ${fmtFin(m.medianEvToEbitda, 2, "×")} · EV/Rev ${fmtFin(m.medianEvToRev, 2, "×")} · P/E ${fmtFin(m.medianPe, 1, "×")} · Control Prem ${fmtFin(m.medianControlPremiumPct, 1, "%")}`)],
+    ["Evaluated At", safeText(report.evaluatedAtIso)],
+  ];
+
+  const headerRowNum = metaRows.length + 8; // Row 16
+  const firstDataRow = headerRowNum + 1; // Row 17
+  const lastDataRow = firstDataRow + Math.max(0, report.checks.length - 1);
+  const hasChecks = report.checks.length > 0;
+
+  const summaryRows: SimpleSheetInput["rows"] = [
+    [],
+    ["Comps Audit Summary Metric", "Live Formula", "Status"],
+    [
+      "Total Comps & Valuation Checks",
+      hasChecks ? { formula: `=COUNTA(A${firstDataRow}:A${lastDataRow})`, value: report.checks.length, styleIdx: 8 } : { value: 0, styleIdx: 8 },
+      safeText(report.overallStatus),
+    ],
+    [
+      "Passed Checks (PASS)",
+      hasChecks ? { formula: `=COUNTIF(I${firstDataRow}:I${lastDataRow},"PASS")`, value: report.passCount, styleIdx: 8 } : { value: 0, styleIdx: 8 },
+      "GREEN",
+    ],
+    [
+      "Watch Checks (WARNING)",
+      hasChecks ? { formula: `=COUNTIF(I${firstDataRow}:I${lastDataRow},"WARNING")`, value: report.warningCount, styleIdx: 8 } : { value: 0, styleIdx: 8 },
+      "AMBER",
+    ],
+    [
+      "Failed Checks (FAIL)",
+      hasChecks ? { formula: `=COUNTIF(I${firstDataRow}:I${lastDataRow},"FAIL")`, value: report.failCount, styleIdx: 8 } : { value: 0, styleIdx: 8 },
+      "RED",
+    ],
+    [],
+    ["Check ID", "Kind", "Sheet", "Entity / Method", "Check Title", "Expected", "Actual", "Variance", "Status", "Severity", "Cells", "Detail"],
+  ];
+
+  const checkRows: SimpleSheetInput["rows"] = report.checks.map((c) => [
+    safeText(c.id),
+    safeText(c.kind),
+    safeText(c.sheetName),
+    safeText(c.entityName),
+    safeText(c.title),
+    safeCheckText(fmt(c.expectedValue, c.unit, c.currency || ccy, false)),
+    safeCheckText(fmt(c.actualValue, c.unit, c.currency || ccy, false)),
+    safeCheckText(fmt(c.variance, c.unit, c.currency || ccy, true)),
+    safeText(c.status),
+    safeText(c.severity),
+    safeText(c.refs.map((r) => `${r.sheet}!${r.address}`).join(", ") || "—"),
+    safeText(c.detail),
+  ]);
+
+  const numCell = (v: number | undefined, rowCcy = ccy): SimpleSheetInput["rows"][number][number] =>
+    v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: /^(?:JPY|KRW)$/i.test(rowCcy) ? 8 : 5 } : "—";
+  const decCell = (v: number | undefined): SimpleSheetInput["rows"][number][number] =>
+    v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: 5 } : "—";
+  const pctCell = (v: number | undefined): SimpleSheetInput["rows"][number][number] =>
+    v !== undefined && Number.isFinite(v) ? { value: v / 100, styleIdx: 4 } : "—";
+  const multCell = (v: number | undefined): SimpleSheetInput["rows"][number][number] =>
+    v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: 5 } : "—";
+
+  const matrixRows: SimpleSheetInput["rows"] = [
+    ["Sheet", "Company / Deal", "Type", "Currency", "Share Price", "Unaffected Price", "Offer Price", "Market Cap", "Total Debt", "Preferred Stock", "Minority Interest", "Cash", "Enterprise Value", "Revenue", "EBITDA", "EBIT", "Net Income", "EPS", "EV / Rev", "EV / EBITDA", "EV / EBIT", "P / E", "Control Prem %"],
+    ...report.peers.map((p) => [
+      safeText(p.sheetName),
+      safeText(p.name),
+      p.isPrecedent ? "Precedent M&A" : "Public Peer",
+      safeText(p.currency || ccy),
+      decCell(p.sharePrice),
+      decCell(p.unaffectedPrice),
+      decCell(p.offerPrice),
+      numCell(p.marketCap, p.currency || ccy),
+      numCell(p.totalDebt, p.currency || ccy),
+      numCell(p.preferredStock, p.currency || ccy),
+      numCell(p.minorityInterest, p.currency || ccy),
+      numCell(p.cash, p.currency || ccy),
+      numCell(p.enterpriseValue, p.currency || ccy),
+      numCell(p.revenue, p.currency || ccy),
+      numCell(p.ebitda, p.currency || ccy),
+      numCell(p.ebit, p.currency || ccy),
+      numCell(p.netIncome, p.currency || ccy),
+      decCell(p.eps),
+      multCell(p.evToRev),
+      multCell(p.evToEbitda),
+      multCell(p.evToEbit),
+      multCell(p.peRatio),
+      pctCell(p.controlPremiumPct),
+    ]),
+    [],
+    ["Football-Field Valuation Matrix", "Sheet", "Currency", "Unit", "Low", "Midpoint", "High"],
+    ...report.footballField.map((f) => {
+      // RT118-18: Never truncate JPY/KRW PRICE or MULTIPLE Football-Field bars to integers!
+      const ffCell = (v: number | undefined) => (f.unit === "MONEY" ? numCell(v, f.currency || ccy) : decCell(v));
+      return [
+        safeText(f.methodology),
+        safeText(f.sheetName),
+        safeText(f.currency || ccy),
+        safeText(f.unit),
+        ffCell(f.low),
+        ffCell(f.midpoint),
+        ffCell(f.high),
+      ];
+    }),
+  ];
+
+  return buildCleanXlsxBytes([
+    { name: "_Crossfoot_Comps_Audit", rows: [...metaRows, ...summaryRows, ...checkRows] },
+    { name: "_Crossfoot_Comps_Matrix", rows: matrixRows },
   ]);
 }

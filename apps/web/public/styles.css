@@ -1247,6 +1247,7 @@ body {
 .liq-panel { border-left: 4px solid #0f766e; }
 .nfc-panel { border-left: 4px solid #7c3aed; }
 .lbo-panel { border-left: 4px solid #0284c7; }
+.comps-panel { border-left: 4px solid #059669; }
 .nfc-input-wrap { margin: 0 0 12px 0; display: flex; flex-direction: column; gap: 6px; }
 .nfc-textarea { width: 100%; font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; font-size: 12px; padding: 8px 10px; border: 1px solid #cbd5e1; border-radius: 6px; background: #f8fafc; color: #0f172a; resize: vertical; }
 .covenants-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; margin-bottom: 16px; }
