@@ -20,7 +20,7 @@ import {
 
 describe("Crossfoot v15.5.0 — 33rd Enterprise Super-Engine (Institutional Pension Plan & Endowment LDI, ASC 715 Roll-Forwards, 10% Corridor Amortization & Glidepath Hedge Ratio) + 1,680 Canonical Functions", () => {
   test("1. Clean Institutional Corporate DB Pension LDI Workbook passes 100/100 (A+) & exports live 2-tab .xlsx", async () => {
-    expect(CROSSFOOT_VERSION).toMatch(/^15\./);
+    expect(CROSSFOOT_VERSION).toMatch(/^\d+\.\d+\.\d+$/);
     const xlsxBytes = buildCleanXlsxBytes([
       {
         name: "Pension_LDI_Valuation",

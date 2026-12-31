@@ -20,7 +20,7 @@ import {
 
 describe("Crossfoot HISTORIC v15.2.0 — 30th Enterprise Super-Engine (Prime Brokerage, Reg T / TIMS Margin & Rule 15c3-3 Rehypothecation) + 1,650 Canonical Functions", () => {
   test("1. Clean Institutional Multi-Prime Long/Short Hedge Fund Margin Workbook passes 100/100 (A+) & exports live 2-tab .xlsx", async () => {
-    expect(CROSSFOOT_VERSION).toMatch(/^15\./);
+    expect(CROSSFOOT_VERSION).toMatch(/^\d+\.\d+\.\d+$/);
     // Scale: $ in millions
     // Long MV = 700, Short MV = 400, Cash = 50, Margin Debit = 250, Short Credit Proceeds = 400
     // NAV = 700 - 400 + 50 - 250 + 400 = 500

@@ -20,7 +20,7 @@ import {
 
 describe("Crossfoot v15.3.0 — 31st Enterprise Super-Engine (FX Derivatives, Cross-Currency Swap [XCCY], CIP Basis, Garman-Kohlhagen Greeks & 25Δ Volatility Smile) + 1,660 Canonical Functions", () => {
   test("1. Clean Institutional FX Options Desk & XCCY Swap Workbook passes 100/100 (A+) & exports live 2-tab .xlsx", async () => {
-    expect(CROSSFOOT_VERSION).toMatch(/^15\./);
+    expect(CROSSFOOT_VERSION).toMatch(/^\d+\.\d+\.\d+$/);
     // EUR/USD 1Y Desk Valuation ($ in millions):
     // Spot S = 1.08000, r_dom (USD) = 5.00%, r_for (EUR) = 3.00%, T = 1.00 yr
     // Continuous CIP Implied Forward = 1.08 * exp((0.05 - 0.03) * 1) = 1.101817445...

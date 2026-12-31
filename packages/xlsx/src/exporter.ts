@@ -281,6 +281,7 @@ import {
   type EndowmentSpendingAuditReport,
   type TradeFinanceAuditReport,
   type AircraftEetcAuditReport,
+  type PppInfraAuditReport,
   type SaasCohortAuditReport,
   type EngagementMetadata,
   type ForensicAuditReport,
@@ -22230,9 +22231,10 @@ export function exportVentureDebtAuditXlsx(
   const safeText = (v: string | undefined): string => {
     const cleaned = String(v ?? "")
       .replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g, " ")
-      .replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f\u00AD\u061C\u200B-\u200F\u2028-\u202E\u2060-\u2069\uFEFF]/g, " ")
+      .replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f\u00AD\u061C\u200B-\u200F\u2028-\u202E\u2060-\u2069\uFEFF]/g, " ")
       .replace(/\s+/g, " ")
-      .trim();
+      .trim()
+      .slice(0, 32_760);
     return /^[=+\-@\t\r]/.test(cleaned) ? `'${cleaned}` : cleaned;
   };
 
@@ -22389,9 +22391,10 @@ export function exportEndowmentSpendingAuditXlsx(
   const safeText = (v: string | undefined): string => {
     const cleaned = String(v ?? "")
       .replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g, " ")
-      .replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f\u00AD\u061C\u200B-\u200F\u2028-\u202E\u2060-\u2069\uFEFF]/g, " ")
+      .replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f\u00AD\u061C\u200B-\u200F\u2028-\u202E\u2060-\u2069\uFEFF]/g, " ")
       .replace(/\s+/g, " ")
-      .trim();
+      .trim()
+      .slice(0, 32_760);
     return /^[=+\-@\t\r]/.test(cleaned) ? `'${cleaned}` : cleaned;
   };
 
@@ -22551,9 +22554,10 @@ export function exportTradeFinanceAuditXlsx(
   const safeText = (v: string | undefined): string => {
     const cleaned = String(v ?? "")
       .replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g, " ")
-      .replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f\u00AD\u061C\u200B-\u200F\u2028-\u202E\u2060-\u2069\uFEFF]/g, " ")
+      .replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f\u00AD\u061C\u200B-\u200F\u2028-\u202E\u2060-\u2069\uFEFF]/g, " ")
       .replace(/\s+/g, " ")
-      .trim();
+      .trim()
+      .slice(0, 32_760);
     return /^[=+\-@\t\r]/.test(cleaned) ? `'${cleaned}` : cleaned;
   };
 
@@ -22708,9 +22712,10 @@ export function exportAircraftEetcAuditXlsx(
   const safeText = (v: string | undefined): string => {
     const cleaned = String(v ?? "")
       .replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g, " ")
-      .replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f\u00AD\u061C\u200B-\u200F\u2028-\u202E\u2060-\u2069\uFEFF]/g, " ")
+      .replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f\u00AD\u061C\u200B-\u200F\u2028-\u202E\u2060-\u2069\uFEFF]/g, " ")
       .replace(/\s+/g, " ")
-      .trim();
+      .trim()
+      .slice(0, 32_760);
     return /^[=+\-@\t\r]/.test(cleaned) ? `'${cleaned}` : cleaned;
   };
 
@@ -22853,5 +22858,168 @@ export function exportAircraftEetcAuditXlsx(
   return buildCleanXlsxBytes([
     { name: "_Crossfoot_EETC_Audit", rows: [...metaRows, ...summaryRows, ...checkRows, ...warningRows] },
     { name: "_Crossfoot_EETC_Fleet", rows: fleetRows },
+  ]);
+}
+
+export function exportPppInfraAuditXlsx(
+  report: PppInfraAuditReport,
+  engagement?: EngagementMetadata,
+): Uint8Array {
+  const m = report.metrics;
+  const ccy = m.currency || "USD";
+  const moneyStyleIdx = ccy === "USD" ? 7 : 5;
+  const pctStyleIdx = 4;
+  const xStyleIdx = 5;
+
+  const safeText = (v: string | undefined): string => {
+    const cleaned = String(v ?? "")
+      .replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g, " ")
+      .replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f\u00AD\u061C\u200B-\u200F\u2028-\u202E\u2060-\u2069\uFEFF]/g, " ")
+      .replace(/\s+/g, " ")
+      .trim()
+      .slice(0, 32_760);
+    return /^[=+\-@\t\r]/.test(cleaned) ? `'${cleaned}` : cleaned;
+  };
+
+  const moneyCell = (v?: number): SimpleSheetInput["rows"][number][number] =>
+    v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: moneyStyleIdx } : "—";
+  const pctCell = (v?: number): SimpleSheetInput["rows"][number][number] =>
+    v !== undefined && Number.isFinite(v) ? { value: v / 100, styleIdx: pctStyleIdx } : "—";
+  const xCell = (v?: number): SimpleSheetInput["rows"][number][number] =>
+    v !== undefined && Number.isFinite(v) ? { value: Number(v.toFixed(3)), styleIdx: xStyleIdx } : "—";
+  const numCell = (v?: number, d = 2): SimpleSheetInput["rows"][number][number] =>
+    v !== undefined && Number.isFinite(v) ? Number(v.toFixed(d)) : "—";
+
+  const metaRows: SimpleSheetInput["rows"] = [
+    ["Crossfoot Institutional Infrastructure Debt & PPP / P3 Concession Audit (v" + report.version + ")", "", "", "", "", "", "", ""],
+    ["Concession / ProjectCo", safeText(engagement?.clientName || "—"), "Period", safeText(engagement?.engagementPeriod || "—")],
+    ["Source Model", safeText(report.sourceName), "Source Kind", report.sourceKind.toUpperCase()],
+    ["Prepared By", safeText(engagement?.preparedBy || "—"), "Reviewer", safeText(engagement?.reviewer || "—")],
+    ["Currency", safeText(ccy), "Evaluated At", safeText(report.evaluatedAtIso)],
+    ["PPP / Infra Score", `${m.pppScore}/100 (${m.pppGrade})`, "Overall Verdict", report.overallStatus],
+    ["Gross Availability / Net Availability / CFADS", moneyCell(m.grossAvailabilityPayment), moneyCell(m.netAvailabilityPayment), moneyCell(m.cfads)],
+    ["ADSCR / LLCR / PLCR / Concession Tail (Yrs)", xCell(m.adscrX), xCell(m.llcrX), xCell(m.plcrX), numCell(m.concessionTailYears, 1)],
+  ];
+
+  const firstCheckRow = metaRows.length + 13; // 21
+  const lastCheckRow = Math.max(firstCheckRow, firstCheckRow + report.checks.length - 1);
+  const hasChecks = report.checks.length > 0;
+  const fTotal = hasChecks ? `=COUNTA(A${firstCheckRow}:A${lastCheckRow})` : "=0";
+  const fPass = hasChecks ? `=COUNTIF(F${firstCheckRow}:F${lastCheckRow},"PASS")` : "=0";
+  const fWarn = hasChecks ? `=COUNTIF(F${firstCheckRow}:F${lastCheckRow},"WARNING")` : "=0";
+  const fFail = hasChecks ? `=COUNTIF(F${firstCheckRow}:F${lastCheckRow},"FAIL")` : "=0";
+
+  const summaryRows: SimpleSheetInput["rows"] = [
+    ["Metric", "Value", "Formula / Notes"],
+    ["Total Checks Evaluated", { formula: fTotal, value: report.checks.length }, "Live COUNTA over PPP audit ledger"],
+    ["PASS Checks", { formula: fPass, value: report.passCount }, "Live COUNTIF = PASS"],
+    ["WATCH Checks", { formula: fWarn, value: report.warningCount }, "Live COUNTIF = WARNING"],
+    ["FAIL Checks", { formula: fFail, value: report.failCount }, "Live COUNTIF = FAIL"],
+    ["Live Formula Verdict", { formula: `=IF(B10=0,"INCOMPLETE",IF(B13>0,"FAIL",IF(B12>0,"WARNING","PASS")))`, value: report.overallStatus }, "Auto-recalculates in Excel & Calc"],
+    ["Deduction Rate / Asset Uptime / Debt Gearing", pctCell(m.deductionRatePct), pctCell(m.availabilityPct), pctCell(m.debtGearingPct)],
+    ["Senior Debt / Annual Debt Service / Min Sched ADSCR", moneyCell(m.seniorDebtOutstanding), moneyCell(m.annualDebtService), xCell(m.minScheduleAdscrX)],
+    ["DSRA Funding / MMRA Funding / Handback Funding", pctCell(m.dsraFundingRatioPct), pctCell(m.mmraFundingRatioPct), pctCell(m.handbackFundingPct)],
+    ["Remaining Concession / Debt Tenor / Tail (Yrs)", numCell(m.remainingConcessionYears, 1), numCell(m.remainingDebtTenorYears, 1), numCell(m.concessionTailYears, 1)],
+    [],
+    ["Check ID", "Category", "Proof / Check", "Expected", "Actual", "Status", "Source Refs", "Detail"],
+  ];
+
+  const metricCell = (
+    v: number | undefined,
+    u: PppInfraAuditReport["checks"][number]["unit"],
+  ): SimpleSheetInput["rows"][number][number] => {
+    if (v === undefined || !Number.isFinite(v)) return "—";
+    if (u === "MONEY") return { value: v, styleIdx: moneyStyleIdx };
+    if (u === "PCT") return { value: v / 100, styleIdx: pctStyleIdx };
+    if (u === "MULTIPLE") return { value: Number(v.toFixed(3)), styleIdx: xStyleIdx };
+    return Number(v.toFixed(2));
+  };
+
+  const checkRows: SimpleSheetInput["rows"] = report.checks.map((c) => {
+    const uniqRefs = [...new Set(c.refs.map((r) => (r.sourceKind === "pdf" ? `${r.sheet} (${r.address})` : `${r.sheet}!${r.address}`)))];
+    return [
+      safeText(c.id),
+      safeText(c.category),
+      safeText(c.title),
+      metricCell(c.expectedValue, c.unit),
+      metricCell(c.actualValue, c.unit),
+      safeText(c.status),
+      safeText(uniqRefs.join(", ") || "—"),
+      safeText(c.detail),
+    ];
+  });
+
+  const wfRows: SimpleSheetInput["rows"] = [
+    ["Period", safeText(`Availability Payment (${ccy})`), safeText(`Deductions (${ccy})`), safeText(`O&M / Lifecycle (${ccy})`), safeText(`CFADS (${ccy})`), safeText(`Debt Service (${ccy})`), "ADSCR (x)", safeText(`Senior Debt (${ccy})`)],
+  ];
+
+  if (report.periods.length > 0) {
+    const grouped = new Map<number, typeof report.periods>();
+    for (const r of report.periods) {
+      const k = r.tableIdx ?? 0;
+      const arr = grouped.get(k) ?? [];
+      arr.push(r);
+      grouped.set(k, arr);
+    }
+    const multiTbl = grouped.size > 1;
+    let curRow = 2;
+    let tblNum = 0;
+    for (const [, rows] of grouped.entries()) {
+      tblNum++;
+      const firstRow = curRow;
+      let sumAv = 0, sumDed = 0, sumOm = 0, sumCf = 0, sumDs = 0;
+      let hasAv = false, hasDed = false, hasOm = false, hasCf = false, hasDs = false;
+      for (const p of rows) {
+        if (p.availabilityPayment !== undefined && Number.isFinite(p.availabilityPayment)) { sumAv += p.availabilityPayment; hasAv = true; }
+        if (p.deductions !== undefined && Number.isFinite(p.deductions)) { sumDed += p.deductions; hasDed = true; }
+        if (p.omLifecycle !== undefined && Number.isFinite(p.omLifecycle)) { sumOm += p.omLifecycle; hasOm = true; }
+        if (p.cfads !== undefined && Number.isFinite(p.cfads)) { sumCf += p.cfads; hasCf = true; }
+        if (p.debtService !== undefined && Number.isFinite(p.debtService)) { sumDs += p.debtService; hasDs = true; }
+        wfRows.push([
+          safeText(p.periodLabel),
+          moneyCell(p.availabilityPayment),
+          moneyCell(p.deductions),
+          moneyCell(p.omLifecycle),
+          moneyCell(p.cfads),
+          moneyCell(p.debtService),
+          xCell(p.adscrX),
+          moneyCell(p.seniorDebtBalance),
+        ]);
+        curRow++;
+      }
+      const lastRow = curRow - 1;
+      wfRows.push([
+        multiTbl ? `Total Concession Waterfall (Schedule ${tblNum})` : "Total Concession Waterfall",
+        hasAv ? { formula: `=SUM(B${firstRow}:B${lastRow})`, value: sumAv, styleIdx: moneyStyleIdx } : "—",
+        hasDed ? { formula: `=SUM(C${firstRow}:C${lastRow})`, value: sumDed, styleIdx: moneyStyleIdx } : "—",
+        hasOm ? { formula: `=SUM(D${firstRow}:D${lastRow})`, value: sumOm, styleIdx: moneyStyleIdx } : "—",
+        hasCf ? { formula: `=SUM(E${firstRow}:E${lastRow})`, value: sumCf, styleIdx: moneyStyleIdx } : "—",
+        hasDs ? { formula: `=SUM(F${firstRow}:F${lastRow})`, value: sumDs, styleIdx: moneyStyleIdx } : "—",
+        "—",
+        "—",
+      ]);
+      curRow++;
+    }
+  } else {
+    wfRows.push([
+      "Consolidated Concession (No Multi-Year Waterfall)",
+      moneyCell(m.netAvailabilityPayment ?? m.grossAvailabilityPayment),
+      moneyCell(m.performanceDeductions),
+      moneyCell(m.omCosts),
+      moneyCell(m.cfads),
+      moneyCell(m.annualDebtService),
+      xCell(m.adscrX),
+      moneyCell(m.seniorDebtOutstanding),
+    ]);
+  }
+
+  const warningRows: SimpleSheetInput["rows"] =
+    report.warnings.length > 0
+      ? [[], ["Warnings / Scope Notes", "Detail"], ...report.warnings.map((w, i) => [`WARN-${i + 1}`, safeText(w)])]
+      : [];
+
+  return buildCleanXlsxBytes([
+    { name: "_Crossfoot_PPP_Infra_Audit", rows: [...metaRows, ...summaryRows, ...checkRows, ...warningRows] },
+    { name: "_Crossfoot_PPP_Waterfall", rows: wfRows },
   ]);
 }

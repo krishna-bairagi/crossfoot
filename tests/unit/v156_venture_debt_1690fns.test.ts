@@ -20,7 +20,7 @@ import {
 
 describe("Crossfoot v15.6.0 — 34th Enterprise Super-Engine (Institutional Private Credit & Venture Debt, Warrant Coverage Dilution, EOT Exit Fee, Cash Runway & Tranche Milestones) + 1,690 Canonical Functions", () => {
   test("1. Clean Institutional Venture Debt Facility & Tranche Schedule passes 100/100 (A+) & exports live 2-tab .xlsx", async () => {
-    expect(CROSSFOOT_VERSION).toMatch(/^15\./);
+    expect(CROSSFOOT_VERSION).toMatch(/^\d+\.\d+\.\d+$/);
     // Stratos AI Cloud Inc. — $50M Venture Term Loan ($ in millions):
     // Commitment = 50, Drawn = 30, Undrawn = 20 (Utilization = 60%)
     // Post-Money EV = 250 -> LTV = 30/250 = 12.0%; ARR = 40 -> Debt/ARR = 0.75x; Last Equity Round = 100 -> 30%

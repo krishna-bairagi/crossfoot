@@ -20,7 +20,7 @@ import {
 
 describe("Crossfoot v15.4.0 — 32nd Enterprise Super-Engine (Insurance ALM, Key Rate Duration [KRD] Gap, Redington Convexity Immunization & NAIC RBC / Solvency II Stress) + 1,670 Canonical Functions", () => {
   test("1. Clean Institutional Life Insurer ALM & KRD Workbook passes 100/100 (A+) & exports live 2-tab .xlsx", async () => {
-    expect(CROSSFOOT_VERSION).toMatch(/^15\./);
+    expect(CROSSFOOT_VERSION).toMatch(/^\d+\.\d+\.\d+$/);
     // Meridian Life & Annuity Co. ($ in millions):
     // Invested Assets = 11,500; Policyholder Liabilities = 10,000; Statutory Surplus = 1,500 (A/L = 115.00%, S/L = 15.00%)
     // Asset Duration = 8.40y, Liability Duration = 9.20y -> L/A = 10000/11500 = 0.869565 -> Weighted Dur Gap = 8.40 - 0.869565*9.20 = +0.40y!

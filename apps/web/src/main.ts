@@ -348,6 +348,9 @@ import {
   formatEetcMoney,
   renderAircraftEetcMarkdown,
   runAircraftEetcAudit,
+  formatPppMoney,
+  renderPppInfraMarkdown,
+  runPppInfraAudit,
   formatChemUnitMoney,
   buildSaasAuditMemoMarkdown,
   buildSignOffLedgerCsv,
@@ -609,6 +612,7 @@ import {
   type EndowmentSpendingAuditReport,
   type TradeFinanceAuditReport,
   type AircraftEetcAuditReport,
+  type PppInfraAuditReport,
   type ReviewerSignOff,
   type RoundingMode,
   type SaasCohortAuditReport,
@@ -760,6 +764,7 @@ import {
   exportEndowmentSpendingAuditXlsx,
   exportTradeFinanceAuditXlsx,
   exportAircraftEetcAuditXlsx,
+  exportPppInfraAuditXlsx,
   exportSaasCohortAuditXlsx,
   exportSensitivityXlsx,
   exportSurgicalAuditedXlsx,
@@ -1000,6 +1005,7 @@ interface StudioState {
   swfReport: EndowmentSpendingAuditReport | null;
   tradeFinReport: TradeFinanceAuditReport | null;
   eetcReport: AircraftEetcAuditReport | null;
+  pppReport: PppInfraAuditReport | null;
   dealRoomReport: DealRoomDiligenceReport | null;
   activeExcelRiskKind: string | null;
   excelRiskCursor: number;
@@ -1183,6 +1189,7 @@ const state: StudioState = {
   swfReport: null,
   tradeFinReport: null,
   eetcReport: null,
+  pppReport: null,
   dealRoomReport: null,
   activeExcelRiskKind: null,
   excelRiskCursor: 0,
@@ -1930,6 +1937,8 @@ async function switchActiveBinderDoc(idx: number): Promise<void> {
   resetTradeFinCopyState();
   state.eetcReport = null;
   resetEetcCopyState();
+  state.pppReport = null;
+  resetPppCopyState();
   divRecapCopyGen++;
   if (divRecapCopyTimer) {
     clearTimeout(divRecapCopyTimer);
@@ -2142,6 +2151,8 @@ async function loadSamplePack(packId: string, opts?: { preserveBanner?: boolean 
   resetTradeFinCopyState();
   state.eetcReport = null;
   resetEetcCopyState();
+  state.pppReport = null;
+  resetPppCopyState();
   document.getElementById("binder-panel")?.classList.add("hidden");
   document.getElementById("model-diff-panel")?.classList.add("hidden");
   document.getElementById("export-model-diff-xlsx-btn")?.classList.add("hidden");
@@ -2437,6 +2448,12 @@ function recomputeReportAndRender(): void {
     else {
       state.eetcReport = null;
       resetEetcCopyState();
+    }
+    const pppPanelSolo = document.getElementById("ppp-panel");
+    if (pppPanelSolo && !pppPanelSolo.classList.contains("hidden")) recomputeAndRenderPppPanel();
+    else {
+      state.pppReport = null;
+      resetPppCopyState();
     }
     return;
   }
@@ -3345,6 +3362,13 @@ function recomputeReportAndRender(): void {
   } else {
     state.eetcReport = null;
     resetEetcCopyState();
+  }
+  const pppPanel = document.getElementById("ppp-panel");
+  if (pppPanel && !pppPanel.classList.contains("hidden")) {
+    recomputeAndRenderPppPanel();
+  } else {
+    state.pppReport = null;
+    resetPppCopyState();
   }
   // RT11-15: Keep #ixbrl-facts-view synced on materiality/rounding/recipe changes!
   if (state.ixbrlResult) {
@@ -4562,6 +4586,8 @@ function resetByodSessionState(): void {
   resetTradeFinCopyState();
   state.eetcReport = null;
   resetEetcCopyState();
+  state.pppReport = null;
+  resetPppCopyState();
   document.getElementById("binder-panel")?.classList.add("hidden");
   document.getElementById("model-diff-panel")?.classList.add("hidden");
   document.getElementById("export-model-diff-xlsx-btn")?.classList.add("hidden");
@@ -5569,6 +5595,7 @@ function wireEvents(): void {
       closeSwfPanel();
       closeTradeFinPanel();
       closeEetcPanel();
+      closePppPanel();
       return;
     }
 
@@ -6253,6 +6280,7 @@ function wireEvents(): void {
   wireSwfPanelEvents();
   wireTradeFinPanelEvents();
   wireEetcPanelEvents();
+  wirePppPanelEvents();
   wireDealRoomPanelEvents();
   wireManualSnipDrag();
 }
@@ -6411,6 +6439,8 @@ function resetSensitivityAndRiskUi(): void {
   resetTradeFinCopyState();
   state.eetcReport = null;
   resetEetcCopyState();
+  state.pppReport = null;
+  resetPppCopyState();
   state.dealRoomReport = null;
   lastSensWorkbookFileName = "";
   const sensPanel = document.getElementById("sensitivity-panel");
@@ -8477,6 +8507,19 @@ function resetSensitivityAndRiskUi(): void {
   if (eetcGrid) clearChildren(eetcGrid);
   const eetcTbody = document.getElementById("eetc-checks-tbody");
   if (eetcTbody) clearChildren(eetcTbody);
+  document.getElementById("ppp-panel")?.classList.add("hidden");
+  document.getElementById("open-ppp-btn")?.setAttribute("aria-expanded", "false");
+  const pppSummary = document.getElementById("ppp-summary");
+  if (pppSummary) pppSummary.textContent = "";
+  const pppExpBtn = document.getElementById("ppp-export-xlsx-btn") as HTMLButtonElement | null;
+  if (pppExpBtn) pppExpBtn.disabled = true;
+  const pppCopyBtn = document.getElementById("ppp-copy-md-btn") as HTMLButtonElement | null;
+  resetPppCopyState();
+  if (pppCopyBtn) pppCopyBtn.disabled = true;
+  const pppGrid = document.getElementById("ppp-summary-grid");
+  if (pppGrid) clearChildren(pppGrid);
+  const pppTbody = document.getElementById("ppp-checks-tbody");
+  if (pppTbody) clearChildren(pppTbody);
   const autoGrid = document.getElementById("auto-summary-grid");
   if (autoGrid) clearChildren(autoGrid);
   const autoTbody = document.getElementById("auto-checks-tbody");
@@ -41623,6 +41666,253 @@ function wireEetcPanelEvents(): void {
       if (gen === eetcCopyGen) {
         copyMdBtn.textContent = "Copy EETC Memo";
         showErrorBanner("Clipboard write blocked by browser — download EETC .xlsx instead.");
+      }
+    }
+  });
+}
+
+// ── LANDMARK v16.0.0 (1,730 CANONICAL FUNCTIONS · 38th ENTERPRISE SUPER-ENGINE): Infrastructure Debt & PPP / P3 Concession Drawer ──
+let pppCopyGen = 0;
+let pppCopyTimer: ReturnType<typeof setTimeout> | null = null;
+
+function resetPppCopyState(): void {
+  pppCopyGen++;
+  if (pppCopyTimer) {
+    clearTimeout(pppCopyTimer);
+    pppCopyTimer = null;
+  }
+  const copyBtn = document.getElementById("ppp-copy-md-btn");
+  if (copyBtn) copyBtn.textContent = "Copy PPP Memo";
+}
+
+function closePppPanel(): void {
+  const panel = document.getElementById("ppp-panel");
+  const openBtn = document.getElementById("open-ppp-btn");
+  if (panel) panel.classList.add("hidden");
+  if (openBtn) openBtn.setAttribute("aria-expanded", "false");
+  resetPppCopyState();
+}
+
+function recomputeAndRenderPppPanel(): void {
+  const summaryEl = document.getElementById("ppp-summary");
+  const gridEl = document.getElementById("ppp-summary-grid");
+  const tbody = document.getElementById("ppp-checks-tbody");
+  const exportBtn = document.getElementById("ppp-export-xlsx-btn") as HTMLButtonElement | null;
+  const copyBtn = document.getElementById("ppp-copy-md-btn") as HTMLButtonElement | null;
+  if (!summaryEl || !gridEl || !tbody) return;
+  resetPppCopyState();
+  clearChildren(gridEl);
+  clearChildren(tbody);
+
+  const activePdfRaw = state.pdfModel && (state.pdfModel.tables.length > 0 || state.pdfModel.narrativeClaims.length > 0) ? state.pdfModel : undefined;
+  const activePdf = activePdfRaw
+    ? applyTableScaleOverrides(activePdfRaw, state.tableScaleOverrides, state.roundingMode)
+    : undefined;
+  if (!state.xlsxModel && !activePdf) {
+    summaryEl.textContent = "Upload an Excel (.xlsx / .csv) or PDF Infrastructure Debt / PPP Concession model first.";
+    if (exportBtn) exportBtn.disabled = true;
+    if (copyBtn) copyBtn.disabled = true;
+    state.pppReport = null;
+    return;
+  }
+
+  const matDollars = Number(state.materialityMicro) / 1_000_000;
+  const matSelectEl = document.getElementById("materiality-select") as HTMLSelectElement | null;
+  const explicitZeroMat = Boolean(matSelectEl && matSelectEl.value === "custom" && matDollars === 0);
+  const report = runPppInfraAudit({
+    xlsxModel: state.xlsxModel ?? undefined,
+    pdfModel: activePdf,
+    options: { materiality: matDollars > 0 ? matDollars : explicitZeroMat ? 0 : undefined },
+  });
+  state.pppReport = report;
+
+  if (report.overallStatus === "INCOMPLETE") {
+    summaryEl.textContent = report.warnings[0] || "No Institutional Infrastructure Debt / PPP Concession model detected.";
+    if (exportBtn) exportBtn.disabled = true;
+    if (copyBtn) copyBtn.disabled = true;
+    return;
+  }
+  if (exportBtn) exportBtn.disabled = false;
+  if (copyBtn) copyBtn.disabled = false;
+
+  const m = report.metrics;
+  const ccy = m.currency || "USD";
+  const fm = (v?: number) => (v !== undefined && Number.isFinite(v) ? formatPppMoney(v, ccy) : "—");
+  const fp = (v?: number) => (v !== undefined && Number.isFinite(v) ? `${v.toFixed(2)}%` : "—");
+  const fx = (v?: number) => (v !== undefined && Number.isFinite(v) ? `${v.toFixed(2)}x` : "—");
+  const fy = (v?: number) => (v !== undefined && Number.isFinite(v) ? `${v.toFixed(1)}y` : "—");
+  const warnSuffix = report.warnings.length > 0 ? ` · ⚠ ${report.warnings.length} note${report.warnings.length === 1 ? "" : "s"}` : "";
+  summaryEl.textContent = `PPP / Infra ${m.pppScore}/100 (${m.pppGrade}) · ${report.overallStatus} · ADSCR ${fx(m.adscrX)} · LLCR ${fx(m.llcrX)} · PLCR ${fx(m.plcrX)} · Tail ${fy(m.concessionTailYears)} · ${report.passCount} Pass · ${report.warningCount} Watch · ${report.failCount} Fail${warnSuffix}`;
+
+  const cardSt = (list: PppInfraAuditReport["checks"]): "PASS" | "WARNING" | "FAIL" | "N/A" =>
+    list.length === 0 ? "N/A" : list.some((c) => c.status === "FAIL") ? "FAIL" : list.some((c) => c.status === "WARNING") ? "WARNING" : "PASS";
+  const addCard = (title: string, status: "PASS" | "WARNING" | "FAIL" | "N/A", lines: string[]) => {
+    const card = el("div", "covenant-card");
+    const head = el("div", "covenant-card-head");
+    head.appendChild(el("strong", "", title));
+    head.appendChild(
+      el(
+        "span",
+        `sev-badge ${status === "FAIL" ? "sev-red" : status === "WARNING" ? "sev-amber" : status === "N/A" ? "" : "sev-green"}`,
+        status === "WARNING" ? "WATCH" : status,
+      ),
+    );
+    card.appendChild(head);
+    for (const ln of lines) card.appendChild(el("div", "mono-sm", ln));
+    gridEl.appendChild(card);
+  };
+
+  const cErr = report.checks.filter((c) => c.kind === "PPP_EVAL_ERROR");
+  const cAv = report.checks.filter((c) => c.kind === "PPP_AVAILABILITY_REVENUE");
+  const cCov = report.checks.filter((c) => c.kind === "PPP_DEBT_COVERAGES");
+  const cRes = report.checks.filter((c) => c.kind === "PPP_RESERVES_HANDBACK");
+  const cWf = report.checks.filter((c) => c.kind === "PPP_CONCESSION_SCHEDULE");
+
+  if (cErr.length > 0) {
+    addCard("Formula Integrity Gate", "FAIL", [
+      `${cErr.length} live formula error${cErr.length === 1 ? "" : "s"} detected on PPP / Infra sheets`,
+      "Availability payments, ADSCR/LLCR/PLCR & reserve proofs cannot be certified until broken formulas are fixed",
+    ]);
+  }
+  addCard("Availability Payment & CFADS", cardSt(cAv), [
+    `Gross: ${fm(m.grossAvailabilityPayment)} · Net: ${fm(m.netAvailabilityPayment)} · Ded: ${fp(m.deductionRatePct)}`,
+    `Uptime: ${fp(m.availabilityPct)} · CFADS: ${fm(m.cfads)}`,
+  ]);
+  addCard("ADSCR, LLCR, PLCR & Tail", cardSt(cCov), [
+    `ADSCR: ${fx(m.adscrX)} · LLCR: ${fx(m.llcrX)} · PLCR: ${fx(m.plcrX)}`,
+    `Senior Debt: ${fm(m.seniorDebtOutstanding)} · Gearing: ${fp(m.debtGearingPct)} · Tail: ${fy(m.concessionTailYears)}`,
+  ]);
+  addCard("DSRA, MMRA & Handback Reserves", cardSt(cRes), [
+    `DSRA: ${fm(m.dsraBalance)} (${fp(m.dsraFundingRatioPct)}) · MMRA: ${fm(m.mmraBalance)} (${fp(m.mmraFundingRatioPct)})`,
+    `Handback Reserve: ${fm(m.handbackReserveBalance)} (${fp(m.handbackFundingPct)})`,
+  ]);
+  if (cWf.length > 0) {
+    addCard("Concession Cash Flow Waterfall", cardSt(cWf), [
+      `Periods: ${m.schedulePeriodCount} · Min ADSCR: ${fx(m.minScheduleAdscrX)}`,
+      `Total CFADS: ${fm(m.scheduleTotalCfads)} · Total Debt Service: ${fm(m.scheduleTotalDebtService)}`,
+    ]);
+  }
+
+  const fmtVal = (v: number | undefined, unit: PppInfraAuditReport["checks"][number]["unit"], c: string) => {
+    if (v === undefined || !Number.isFinite(v)) return "—";
+    if (unit === "PCT") return `${v.toFixed(2)}%`;
+    if (unit === "MULTIPLE") return `${v.toFixed(2)}x`;
+    if (unit === "YEARS") return `${v.toFixed(2)}y`;
+    if (unit === "COUNT") return `${v.toFixed(0)}`;
+    return formatPppMoney(v, c);
+  };
+
+  const validSheetNames = new Set((state.xlsxModel?.sheets ?? []).map((s) => s.name.toLowerCase()));
+  for (const c of report.checks) {
+    const tr = el("tr");
+    tr.appendChild(el("td", "mono-sm", c.id));
+    const tdDesc = el("td");
+    tdDesc.appendChild(el("div", "fw-600", c.title));
+    tdDesc.appendChild(el("div", "mono-sm muted", c.detail));
+    tr.appendChild(tdDesc);
+    tr.appendChild(el("td", "mono-sm", fmtVal(c.expectedValue, c.unit, c.currency || ccy)));
+    tr.appendChild(el("td", "mono-sm", fmtVal(c.actualValue, c.unit, c.currency || ccy)));
+    const tdRefs = el("td");
+    const seenRefKeys = new Set<string>();
+    const uniqRefs = c.refs.filter((r) => {
+      const k = `${r.sourceKind ?? "xlsx"}:${r.sheet}!${r.address}`;
+      if (seenRefKeys.has(k)) return false;
+      seenRefKeys.add(k);
+      return true;
+    });
+    if (uniqRefs.length === 0) {
+      tdRefs.appendChild(el("span", "mono-sm muted", "—"));
+    } else {
+      uniqRefs.forEach((r, idx) => {
+        if (idx > 0) tdRefs.appendChild(document.createTextNode(" "));
+        if (r.sourceKind !== "pdf" && validSheetNames.has(r.sheet.toLowerCase())) {
+          const btn = el("button", "cell-jump-btn mono-sm", `${r.sheet}!${r.address}`);
+          btn.type = "button";
+          btn.addEventListener("click", () => jumpToWorkbookCell(r.sheet, r.address));
+          tdRefs.appendChild(btn);
+        } else {
+          const refText = r.sourceKind === "pdf" ? `${r.sheet} (${r.address})` : `${r.sheet}!${r.address}`;
+          tdRefs.appendChild(el("span", "mono-sm muted", refText));
+        }
+      });
+    }
+    tr.appendChild(tdRefs);
+    const tdSt = el("td");
+    tdSt.appendChild(
+      el(
+        "span",
+        `sev-badge ${c.status === "FAIL" ? "sev-red" : c.status === "WARNING" ? "sev-amber" : "sev-green"}`,
+        c.status === "WARNING" ? "WATCH" : c.status,
+      ),
+    );
+    tr.appendChild(tdSt);
+    tbody.appendChild(tr);
+  }
+}
+
+function wirePppPanelEvents(): void {
+  const openBtn = document.getElementById("open-ppp-btn");
+  const closeBtn = document.getElementById("close-ppp-btn");
+  const panel = document.getElementById("ppp-panel");
+  const exportXlsxBtn = document.getElementById("ppp-export-xlsx-btn");
+  const copyMdBtn = document.getElementById("ppp-copy-md-btn");
+
+  openBtn?.addEventListener("click", () => {
+    if (!panel) return;
+    const isHidden = panel.classList.contains("hidden");
+    if (isHidden) {
+      panel.classList.remove("hidden");
+      openBtn.setAttribute("aria-expanded", "true");
+      recomputeAndRenderPppPanel();
+    } else {
+      closePppPanel();
+    }
+  });
+  closeBtn?.addEventListener("click", () => closePppPanel());
+
+  exportXlsxBtn?.addEventListener("click", () => {
+    if (!state.pppReport) recomputeAndRenderPppPanel();
+    if (!state.pppReport || state.pppReport.overallStatus === "INCOMPLETE") return;
+    try {
+      const bytes = exportPppInfraAuditXlsx(state.pppReport, state.engagement);
+      const base =
+        state.pppReport.sourceName
+          .replace(/\.(?:xlsx|csv|tsv|pdf)$/i, "")
+          .replace(/[^A-Za-z0-9._-]+/g, "_")
+          .replace(/^\.+/, "")
+          .slice(0, 48) || "ppp_concession";
+      triggerDownload(bytes, `${base}_PPP_Infra_Audit.xlsx`, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+    } catch (err) {
+      showErrorBanner(`PPP / Infra .xlsx export failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  });
+
+  copyMdBtn?.addEventListener("click", async () => {
+    if (!state.pppReport) recomputeAndRenderPppPanel();
+    if (!state.pppReport || state.pppReport.overallStatus === "INCOMPLETE") return;
+    const gen = ++pppCopyGen;
+    if (pppCopyTimer) {
+      clearTimeout(pppCopyTimer);
+      pppCopyTimer = null;
+    }
+    const md = renderPppInfraMarkdown(state.pppReport, state.engagement)
+      .replace(/\r\n?/g, "\n")
+      .replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f\u00AD\u061C\u200B-\u200F\u2028-\u202E\u2060-\u2069\uFEFF]/g, "?");
+    copyMdBtn.textContent = "Copy PPP Memo";
+    try {
+      await navigator.clipboard.writeText(md);
+      if (gen !== pppCopyGen || panel?.classList.contains("hidden")) return;
+      copyMdBtn.textContent = "Copied PPP Memo ✓";
+      if (pppCopyTimer) clearTimeout(pppCopyTimer);
+      pppCopyTimer = setTimeout(() => {
+        if (gen !== pppCopyGen) return;
+        copyMdBtn.textContent = "Copy PPP Memo";
+        pppCopyTimer = null;
+      }, 2000);
+    } catch {
+      if (gen === pppCopyGen) {
+        copyMdBtn.textContent = "Copy PPP Memo";
+        showErrorBanner("Clipboard write blocked by browser — download PPP / Infra .xlsx instead.");
       }
     }
   });
