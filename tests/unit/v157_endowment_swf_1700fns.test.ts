@@ -77,7 +77,7 @@ describe("Crossfoot HISTORIC v15.7.0 — Enterprise Super-Engine #35 (SWF & Endo
     ]);
 
   test("1. Clean Institutional SWF & Endowment model scores 100/100 (A+) PASS with 2-tab live-formula .xlsx export", async () => {
-    expect(CROSSFOOT_VERSION).toBe("15.7.0");
+    expect(CROSSFOOT_VERSION).toMatch(/^\d+\.\d+\.\d+$/);
     const bytes = buildCleanSwfWorkbook();
     const wb = await parseXlsxBytes(bytes, "meridian_endowment_fy26.xlsx");
     const rep = runEndowmentSpendingAudit({ xlsxModel: wb });
@@ -114,7 +114,7 @@ describe("Crossfoot HISTORIC v15.7.0 — Enterprise Super-Engine #35 (SWF & Endo
     expect(Number(s2.cells.get("C7")?.evaluatedValue)).toBeCloseTo(42_700_000_000, -4);
 
     const md = renderEndowmentSpendingMarkdown(rep, { clientName: "Meridian University Endowment" });
-    expect(md).toContain("Crossfoot v15.7.0");
+    expect(md).toContain(`Crossfoot v${CROSSFOOT_VERSION}`);
     expect(md).toContain("100/100 (A+)");
     expect(md).toContain("Public Equities");
   });

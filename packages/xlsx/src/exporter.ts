@@ -279,6 +279,7 @@ import {
   type PensionLdiAuditReport,
   type VentureDebtAuditReport,
   type EndowmentSpendingAuditReport,
+  type TradeFinanceAuditReport,
   type SaasCohortAuditReport,
   type EngagementMetadata,
   type ForensicAuditReport,
@@ -22527,5 +22528,168 @@ export function exportEndowmentSpendingAuditXlsx(
   return buildCleanXlsxBytes([
     { name: "_Crossfoot_SWF_Endowment_Audit", rows: [...metaRows, ...summaryRows, ...checkRows, ...warningRows] },
     { name: "_Crossfoot_SWF_Asset_Book", rows: bookRows },
+  ]);
+}
+
+/**
+ * v15.8.0 (1,710 CANONICAL FUNCTIONS · Enterprise Super-Engine #36):
+ * Export a 2-tab live-formula Institutional Trade Finance, Factoring, LC & Forfaiting Audit Workbook:
+ *  - Tab 1: `_Crossfoot_Trade_Finance_Audit` (Executive Scorecard, Live COUNTA/COUNTIF/IF Verdict, Deterministic Checks)
+ *  - Tab 2: `_Crossfoot_TradeFin_Obligors` (Obligor Concentration & Trade Credit Insurance Schedule with live =SUM formulas!)
+ */
+export function exportTradeFinanceAuditXlsx(
+  report: TradeFinanceAuditReport,
+  engagement?: EngagementMetadata,
+): Uint8Array {
+  const m = report.metrics;
+  const ccy = m.currency || "USD";
+  const moneyStyleIdx = ccy === "USD" ? 7 : 5;
+  const pctStyleIdx = 4;
+  const xStyleIdx = 5;
+
+  const safeText = (v: string | undefined): string => {
+    const cleaned = String(v ?? "")
+      .replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g, " ")
+      .replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f\u00AD\u061C\u200B-\u200F\u2028-\u202E\u2060-\u2069\uFEFF]/g, " ")
+      .replace(/\s+/g, " ")
+      .trim();
+    return /^[=+\-@\t\r]/.test(cleaned) ? `'${cleaned}` : cleaned;
+  };
+
+  const metaRows: SimpleSheetInput["rows"] = [
+    ["Crossfoot Institutional Trade Finance, Factoring, LC & Forfaiting Audit (v" + report.version + ")", "", "", "", "", "", "", ""],
+    ["Borrower / Program", safeText(engagement?.clientName || "—"), "Period", safeText(engagement?.engagementPeriod || "—")],
+    ["Source Model", safeText(report.sourceName), "Source Kind", report.sourceKind.toUpperCase()],
+    ["Prepared By", safeText(engagement?.preparedBy || "—"), "Reviewer", safeText(engagement?.reviewer || "—")],
+    ["Currency", safeText(ccy), "Evaluated At", safeText(report.evaluatedAtIso)],
+    ["Trade Finance Score", `${m.tradeFinScore}/100 (${m.tradeFinGrade})`, "Overall Verdict", report.overallStatus],
+    ["Gross AR / Eligible AR / Net Borrowing Base", m.grossReceivables !== undefined ? { value: m.grossReceivables, styleIdx: moneyStyleIdx } : "—", m.eligibleReceivables !== undefined ? { value: m.eligibleReceivables, styleIdx: moneyStyleIdx } : "—", m.netBorrowingBase !== undefined ? { value: m.netBorrowingBase, styleIdx: moneyStyleIdx } : "—"],
+    ["Dilution / Net Advance / LC Util / Max Obligor", m.dilutionRatePct !== undefined ? { value: m.dilutionRatePct / 100, styleIdx: pctStyleIdx } : "—", m.netAdvanceRatePct !== undefined ? { value: m.netAdvanceRatePct / 100, styleIdx: pctStyleIdx } : "—", m.lcUtilizationPct !== undefined ? { value: m.lcUtilizationPct / 100, styleIdx: pctStyleIdx } : "—", m.maxObligorConcentrationPct !== undefined ? { value: m.maxObligorConcentrationPct / 100, styleIdx: pctStyleIdx } : "—"],
+  ];
+
+  const firstCheckRow = metaRows.length + 13; // 21
+  const lastCheckRow = Math.max(firstCheckRow, firstCheckRow + report.checks.length - 1);
+  const hasChecks = report.checks.length > 0;
+  const fTotal = hasChecks ? `=COUNTA(A${firstCheckRow}:A${lastCheckRow})` : "=0";
+  const fPass = hasChecks ? `=COUNTIF(F${firstCheckRow}:F${lastCheckRow},"PASS")` : "=0";
+  const fWarn = hasChecks ? `=COUNTIF(F${firstCheckRow}:F${lastCheckRow},"WARNING")` : "=0";
+  const fFail = hasChecks ? `=COUNTIF(F${firstCheckRow}:F${lastCheckRow},"FAIL")` : "=0";
+
+  const summaryRows: SimpleSheetInput["rows"] = [
+    ["Metric", "Value", "Formula / Notes"],
+    ["Total Checks Evaluated", { formula: fTotal, value: report.checks.length }, "Live COUNTA over audit ledger"],
+    ["PASS Checks", { formula: fPass, value: report.passCount }, "Live COUNTIF = PASS"],
+    ["WATCH Checks", { formula: fWarn, value: report.warningCount }, "Live COUNTIF = WARNING"],
+    ["FAIL Checks", { formula: fFail, value: report.failCount }, "Live COUNTIF = FAIL"],
+    ["Live Formula Verdict", { formula: `=IF(B10=0,"INCOMPLETE",IF(B13>0,"FAIL",IF(B12>0,"WARNING","PASS")))`, value: report.overallStatus }, "Auto-recalculates in Excel & Calc"],
+    ["Funded Advances / Committed Facility Limit", m.fundedAdvances !== undefined ? { value: m.fundedAdvances, styleIdx: moneyStyleIdx } : "—", m.committedFacilityLimit !== undefined ? { value: m.committedFacilityLimit, styleIdx: moneyStyleIdx } : "—"],
+    ["Total LC Outstandings / LC Sublimit", m.totalLcOutstandings !== undefined ? { value: m.totalLcOutstandings, styleIdx: moneyStyleIdx } : "—", m.lcSublimit !== undefined ? { value: m.lcSublimit, styleIdx: moneyStyleIdx } : "—"],
+    ["Forfaiting Face / Net Proceeds / Effective Yield", m.forfaitingFaceValue !== undefined ? { value: m.forfaitingFaceValue, styleIdx: moneyStyleIdx } : "—", m.forfaitingNetProceeds !== undefined ? { value: m.forfaitingNetProceeds, styleIdx: moneyStyleIdx } : "—", m.effectiveDiscountYieldPct !== undefined ? { value: m.effectiveDiscountYieldPct / 100, styleIdx: pctStyleIdx } : "—"],
+    ["SCF Outstandings / % of AP / SCF Tenor (Days)", m.scfOutstandings !== undefined ? { value: m.scfOutstandings, styleIdx: moneyStyleIdx } : "—", m.scfToApPct !== undefined ? { value: m.scfToApPct / 100, styleIdx: pctStyleIdx } : "—", m.scfTenorDays !== undefined ? Number(m.scfTenorDays.toFixed(1)) : "—"],
+    [],
+    ["Check ID", "Category", "Proof / Check", "Expected", "Actual", "Status", "Source Refs", "Detail"],
+  ];
+
+  const metricCell = (
+    v: number | undefined,
+    u: TradeFinanceAuditReport["checks"][number]["unit"],
+  ): SimpleSheetInput["rows"][number][number] => {
+    if (v === undefined || !Number.isFinite(v)) return "—";
+    if (u === "MONEY") return { value: v, styleIdx: moneyStyleIdx };
+    if (u === "PCT") return { value: v / 100, styleIdx: pctStyleIdx };
+    if (u === "X") return { value: Number(v.toFixed(3)), styleIdx: xStyleIdx };
+    return Number(v.toFixed(1));
+  };
+
+  const checkRows: SimpleSheetInput["rows"] = report.checks.map((c) => {
+    const uniqRefs = [...new Set(c.refs.map((r) => (r.sourceKind === "pdf" ? `${r.sheet} (${r.address})` : `${r.sheet}!${r.address}`)))];
+    return [
+      safeText(c.id),
+      safeText(c.category),
+      safeText(c.title),
+      metricCell(c.expectedValue, c.unit),
+      metricCell(c.actualValue, c.unit),
+      safeText(c.status),
+      safeText(uniqRefs.join(", ") || "—"),
+      safeText(c.detail),
+    ];
+  });
+
+  const moneyCell = (v?: number): SimpleSheetInput["rows"][number][number] =>
+    v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: moneyStyleIdx } : "—";
+  const pctCell = (v?: number): SimpleSheetInput["rows"][number][number] =>
+    v !== undefined && Number.isFinite(v) ? { value: v / 100, styleIdx: pctStyleIdx } : "—";
+
+  const bookRows: SimpleSheetInput["rows"] = [
+    ["Obligor / Buyer", "Country", safeText(`Gross AR (${ccy})`), safeText(`Eligible AR (${ccy})`), safeText(`Credit Insurance Limit (${ccy})`), "Concentration"],
+  ];
+
+  if (report.obligors.length > 0) {
+    const grouped = new Map<number, typeof report.obligors>();
+    for (const r of report.obligors) {
+      const k = r.tableIdx ?? 0;
+      const arr = grouped.get(k) ?? [];
+      arr.push(r);
+      grouped.set(k, arr);
+    }
+    const multiTbl = grouped.size > 1;
+    let curRow = 2;
+    let tblNum = 0;
+    for (const [, rows] of grouped.entries()) {
+      tblNum++;
+      const firstRow = curRow;
+      let sumG = 0;
+      let sumE = 0;
+      let sumI = 0;
+      let sumC = 0;
+      let hasG = false;
+      let hasE = false;
+      let hasI = false;
+      let hasC = false;
+      for (const ob of rows) {
+        if (ob.grossReceivables !== undefined && Number.isFinite(ob.grossReceivables)) { sumG += ob.grossReceivables; hasG = true; }
+        if (ob.eligibleReceivables !== undefined && Number.isFinite(ob.eligibleReceivables)) { sumE += ob.eligibleReceivables; hasE = true; }
+        if (ob.creditInsuranceLimit !== undefined && Number.isFinite(ob.creditInsuranceLimit)) { sumI += ob.creditInsuranceLimit; hasI = true; }
+        if (ob.concentrationPct !== undefined && Number.isFinite(ob.concentrationPct)) { sumC += ob.concentrationPct / 100; hasC = true; }
+        bookRows.push([
+          safeText(ob.obligorName),
+          safeText(ob.country ?? "—"),
+          moneyCell(ob.grossReceivables),
+          moneyCell(ob.eligibleReceivables),
+          moneyCell(ob.creditInsuranceLimit),
+          pctCell(ob.concentrationPct),
+        ]);
+        curRow++;
+      }
+      const lastRow = curRow - 1;
+      bookRows.push([
+        multiTbl ? `Total Obligor Pool (Schedule ${tblNum})` : "Total Obligor Pool",
+        "—",
+        hasG ? { formula: `=SUM(C${firstRow}:C${lastRow})`, value: sumG, styleIdx: moneyStyleIdx } : "—",
+        hasE ? { formula: `=SUM(D${firstRow}:D${lastRow})`, value: sumE, styleIdx: moneyStyleIdx } : "—",
+        hasI ? { formula: `=SUM(E${firstRow}:E${lastRow})`, value: sumI, styleIdx: moneyStyleIdx } : "—",
+        hasC ? { formula: `=SUM(F${firstRow}:F${lastRow})`, value: sumC, styleIdx: pctStyleIdx } : "—",
+      ]);
+      curRow++;
+    }
+  } else {
+    bookRows.push([
+      "Consolidated Trade Receivables Pool (No Obligor Schedule)",
+      "Consolidated",
+      moneyCell(m.grossReceivables),
+      moneyCell(m.eligibleReceivables),
+      "—",
+      m.grossReceivables !== undefined && Number.isFinite(m.grossReceivables) && m.grossReceivables > 0 ? pctCell(100) : "—",
+    ]);
+  }
+
+  const warningRows: SimpleSheetInput["rows"] =
+    report.warnings.length > 0
+      ? [[], ["Warnings / Scope Notes", "Detail"], ...report.warnings.map((w, i) => [`WARN-${i + 1}`, safeText(w)])]
+      : [];
+
+  return buildCleanXlsxBytes([
+    { name: "_Crossfoot_Trade_Finance_Audit", rows: [...metaRows, ...summaryRows, ...checkRows, ...warningRows] },
+    { name: "_Crossfoot_TradeFin_Obligors", rows: bookRows },
   ]);
 }

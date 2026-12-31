@@ -56,7 +56,7 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
     expect(wb.unsupportedFormulaCount).toBe(1);
   });
 
-  test("1,700 financial, bond, quant/statistical, date, logical, lookup & text Excel functions + surgical OOXML byte-preservation verified (with live LibreOffice Calc parity when installed)", async () => {
+  test("1,710 financial, bond, quant/statistical, date, logical, lookup & text Excel functions + surgical OOXML byte-preservation verified (with live LibreOffice Calc parity when installed)", async () => {
     const dir = mkdtempSync(join(tmpdir(), "cf-lo-oracle-"));
     try {
       const rawBytes = buildCleanXlsxBytes([
@@ -1924,6 +1924,17 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
             ["ISU_V157_SWF", { formula: '=LEFT("https://endowment.yale.edu",8)="https://"' }],
             ["POF_V157_SWF", { formula: "=SUM(Data!C2:C4)/SUM(Data!C2:C5)" }],
             ["EPD_V157_SWF", { formula: "=DATE(2026,7,1)" }],
+            // v15.8.0 (1,710 CANONICAL HANDLER ALIASES · 1,710/1,710 STRICTLY UNIQUE LIVE CALC ROWS · 36 ENTERPRISE SUPER-ENGINES!!): +10 Non-Duplicate Calc-24.2-native rows cross-asserted directly against v15.8.0 {COUNTUNIQUE,COUNTUNIQUEIFS,JOIN,PERCENTIF,REGEXMATCH,REGEXEXTRACT,REGEXREPLACE,REGEXTEST,ARRAYTOTEXT,VALUETOTEXT}_ADD!
+            ["CUN_V158_TF", { formula: '=IF(COUNTIF(Data!A2:A4,"Eng")>0,1,0)+IF(COUNTIF(Data!A2:A4,"Sales")>0,1,0)' }],
+            ["CUI_V158_TF", { formula: '=IF(COUNTIFS(Data!A2:A5,"Eng",Data!B2:B5,"EU")>0,1,0)+IF(COUNTIFS(Data!A2:A5,"Ops",Data!B2:B5,"EU")>0,1,0)' }],
+            ["JON_V158_TF", { formula: '=TEXTJOIN(":",FALSE,Data!A2:A5)' }],
+            ["PIF_V158_TF", { formula: '=COUNTIF(Data!B2:B5,"US")/COUNTA(Data!B2:B5)' }],
+            ["RGM_V158_TF", { formula: '=ISNUMBER(SEARCH("LC-2026","INV-LC-2026-08"))' }],
+            ["RGX_V158_TF", { formula: '=MID("INV-LC-2026-08",5,7)' }],
+            ["RGR_V158_TF", { formula: '=SUBSTITUTE("INV-LC-2026-08","2026","2027")' }],
+            ["RGT_V158_TF", { formula: '=ISNUMBER(FIND("SBLC","USD-SBLC-90D"))' }],
+            ["A2T_V158_TF", { formula: '=TEXTJOIN(", ",FALSE,Data!A2:A4)' }],
+            ["V2T_V158_TF", { formula: '=TEXT(1710,"0")' }],
           ],
         },
       ]);
@@ -3856,6 +3867,17 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
         1699: true, // ISURL_ADD("https://endowment.yale.edu")
         1700: 3000 / 3400, // PERCENTOF_ADD(Data!C2:C4,Data!C2:C5)
         1701: 46204, // EPOCHTODATE_ADD(1782864000) = 2026-07-01
+        // v15.8.0 (1,710 FNS! 1,700 -> 1,710/1,710 STRICTLY UNIQUE LIVE CALC ROWS!!)
+        1702: 2, // COUNTUNIQUE_ADD(Data!A2:A4)
+        1703: 2, // COUNTUNIQUEIFS_ADD(Data!A2:A5,Data!B2:B5,"US")
+        1704: "Eng:Sales:Eng:Ops", // JOIN_ADD(":",Data!A2:A5)
+        1705: 0.5, // PERCENTIF_ADD(Data!B2:B5,"US")
+        1706: true, // REGEXMATCH_ADD("INV-LC-2026-08","LC-[0-9]{4}")
+        1707: "LC-2026", // REGEXEXTRACT_ADD("INV-LC-2026-08","LC-[0-9]{4}")
+        1708: "INV-LC-2027-08", // REGEXREPLACE_ADD("INV-LC-2026-08","[0-9]{4}","2027")
+        1709: true, // REGEXTEST_ADD("USD-SBLC-90D","SBLC-[0-9]+D")
+        1710: "Eng, Sales, Eng", // ARRAYTOTEXT_ADD(Data!A2:A4)
+        1711: "1710", // VALUETOTEXT_ADD(1710)
       };
 
       const parsedLocal = await parseXlsxBytes(rawBytes, "local.xlsx");
@@ -4947,6 +4969,30 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
         }
       }
 
+      // v15.8.0 (1,710 CANONICAL FNS!!): Cross-assert ALL 10 v15.8.0 *_ADD Unique-Count, Join, PercentIf, Regex & Text-Conversion handlers directly against exact Calc-24.2-native oracle rows B1702..B1711!
+      const v158CrossPairs: Array<[number, string]> = [
+        [1702, "=COUNTUNIQUE_ADD(Data!A2:A4)"],
+        [1703, '=COUNTUNIQUEIFS_ADD(Data!A2:A5,Data!B2:B5,"EU")'],
+        [1704, '=JOIN_ADD(":",Data!A2:A5)'],
+        [1705, '=PERCENTIF_ADD(Data!B2:B5,"US")'],
+        [1706, '=REGEXMATCH_ADD("INV-LC-2026-08","LC-[0-9]{4}")'],
+        [1707, '=REGEXEXTRACT_ADD("INV-LC-2026-08","LC-[0-9]{4}")'],
+        [1708, '=REGEXREPLACE_ADD("INV-LC-2026-08","[0-9]{4}","2027")'],
+        [1709, '=REGEXTEST_ADD("USD-SBLC-90D","SBLC-[0-9]+D")'],
+        [1710, "=ARRAYTOTEXT_ADD(Data!A2:A4)"],
+        [1711, "=VALUETOTEXT_ADD(1710)"],
+      ];
+      for (const [rowNum, addFormula] of v158CrossPairs) {
+        const addRes = evaluateFormula(addFormula, legacyCrossCtx);
+        expect(addRes.status).toBe("OK");
+        const oracleRaw = localModel.cells.get(`B${rowNum}`)!.evaluatedValue;
+        if (typeof oracleRaw === "string" || typeof oracleRaw === "boolean") {
+          expect(addRes.value).toBe(oracleRaw);
+        } else {
+          expect(Math.abs(Number(addRes.value) - Number(oracleRaw))).toBeLessThanOrEqual(1e-10);
+        }
+      }
+
       // Surgical OOXML Export: original `xl/styles.xml` and `xl/worksheets/sheet1.xml` MUST be 100% BYTE-FOR-BYTE UNTOUCHED!
       const pack = await generateSamplePackBinary("meridian-board-pack");
       const pdf = await extractPdfFinancials(pack.pdfBytes, pdfjsLegacy as unknown as PdfJsModuleLike, {
@@ -4987,7 +5033,7 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
         expect(existsSync(loOutPath)).toBe(true);
         const parsedLo = await parseXlsxBytes(new Uint8Array(readFileSync(loOutPath)), "lo_recalc.xlsx");
         const modelSheet = parsedLo.sheets.find((s) => s.name === "Model")!;
-        // Verify EVERY SINGLE ONE of the 1700 oracle rows (B2..B1701) against REAL LibreOffice Calc!!
+        // Verify EVERY SINGLE ONE of the 1710 oracle rows (B2..B1711) against REAL LibreOffice Calc!!
         for (const rowStr of Object.keys(expectedByRow)) {
           const r = Number(rowStr);
           const cell = modelSheet.cells.get(`B${r}`)!;
@@ -5011,8 +5057,8 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
             expect(Math.abs(cell.evaluatedValue - cell.cachedValue)).toBeLessThanOrEqual(loTol);
           }
         }
-        // RT126-22: Cross-assert v13.6.0..v15.7.0 *_ADD handlers directly against REAL LibreOffice Calc cached values!
-        for (const [rowNum, addFormula] of [...v136CrossPairs, ...v137CrossPairs, ...v138CrossPairs, ...v139CrossPairs, ...v140CrossPairs, ...v141CrossPairs, ...v142CrossPairs, ...v143CrossPairs, ...v144CrossPairs, ...v145CrossPairs, ...v146CrossPairs, ...v147CrossPairs, ...v148CrossPairs, ...v149CrossPairs, ...v150CrossPairs, ...v151CrossPairs, ...v152CrossPairs, ...v153CrossPairs, ...v154CrossPairs, ...v155CrossPairs, ...v156CrossPairs, ...v157CrossPairs]) {
+        // RT126-22: Cross-assert v13.6.0..v15.8.0 *_ADD handlers directly against REAL LibreOffice Calc cached values!
+        for (const [rowNum, addFormula] of [...v136CrossPairs, ...v137CrossPairs, ...v138CrossPairs, ...v139CrossPairs, ...v140CrossPairs, ...v141CrossPairs, ...v142CrossPairs, ...v143CrossPairs, ...v144CrossPairs, ...v145CrossPairs, ...v146CrossPairs, ...v147CrossPairs, ...v148CrossPairs, ...v149CrossPairs, ...v150CrossPairs, ...v151CrossPairs, ...v152CrossPairs, ...v153CrossPairs, ...v154CrossPairs, ...v155CrossPairs, ...v156CrossPairs, ...v157CrossPairs, ...v158CrossPairs]) {
           const addRes = evaluateFormula(addFormula, legacyCrossCtx);
           expect(addRes.status).toBe("OK");
           const calcRaw = modelSheet.cells.get(`B${rowNum}`)!.cachedValue;

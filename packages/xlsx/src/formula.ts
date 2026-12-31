@@ -907,6 +907,41 @@ function has3dRef(
   return false;
 }
 
+function evalStrictAddScalar(node: ExprNode, ctx: EvalContext, rejectBool = false): EvalResult {
+  const rn = resolveAstToRefNode(node, ctx) ?? node;
+  let r: EvalResult;
+  if (rn.kind === "range") {
+    if (
+      rn.start.col !== rn.end.col ||
+      rn.start.row !== rn.end.row ||
+      rn.start.sheetEnd ||
+      rn.end.sheetEnd ||
+      rn.start.sheet?.includes(":") ||
+      (rn.end.sheet && (rn.start.sheet ?? ctx.currentSheet).toLowerCase() !== rn.end.sheet.toLowerCase())
+    ) {
+      return { status: "ERROR", errorCode: "#VALUE!" };
+    }
+    r = ctx.getCellValue(rn.start.sheet ?? ctx.currentSheet, rn.start.col, rn.start.row);
+  } else {
+    r = evaluateAst(node, ctx);
+  }
+  if (r.status !== "OK") return r;
+  if (r.matrixErrors) {
+    const fe = Object.values(r.matrixErrors)[0];
+    if (fe) return { status: "ERROR", errorCode: fe };
+  }
+  if (r.lambda || (rejectBool && typeof r.value === "boolean")) {
+    return { status: "ERROR", errorCode: "#VALUE!" };
+  }
+  if (r.matrix) {
+    if (r.matrix.length !== 1 || (r.matrix[0]?.length ?? 0) !== 1) return { status: "ERROR", errorCode: "#VALUE!" };
+    const v = r.matrix[0]![0]!;
+    if (rejectBool && typeof v === "boolean") return { status: "ERROR", errorCode: "#VALUE!" };
+    return { status: "OK", value: v };
+  }
+  return r;
+}
+
 function getRangeMatrix(
   node: ExprNode,
   ctx: EvalContext,
@@ -1324,6 +1359,8 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     "ADD_ADD", "MINUS_ADD", "MULTIPLY_ADD", "DIVIDE_ADD", "POW_ADD", "EQ_ADD", "NE_ADD", "GT_ADD",
     // HISTORIC v15.7.0 (1,700 CANONICAL FNS!!): +5 Multi-Arg Comparison, Range-Check & Epoch *_ADD broadcast
     "GTE_ADD", "LT_ADD", "LTE_ADD", "ISBETWEEN_ADD", "EPOCHTODATE_ADD",
+    // v15.8.0 (1,710 CANONICAL FNS!!): +5 Multi-Arg Regex & Text-Conversion *_ADD broadcast
+    "REGEXMATCH_ADD", "REGEXTEST_ADD", "REGEXEXTRACT_ADD", "REGEXREPLACE_ADD", "VALUETOTEXT_ADD",
     "DAYS360_ADD", "BASE_ADD", "DECIMAL_ADD",
     "T.INV.LT", "CHISQ.INV.LT", "F.INV.LT", "ROMAN_ADD", "COMBINA_ADD", "PERMUTATIONA_ADD",
     "NORM.DIST.LT", "LOGNORM.DIST.LT", "GAMMA.DIST.LT", "BINOM.DIST.LT", "POISSON.DIST.LT",
@@ -1531,7 +1568,12 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       fn === "ISDATE_ADD" ||
       fn === "ISEMAIL_ADD" ||
       fn === "ISURL_ADD" ||
-      fn === "EPOCHTODATE_ADD";
+      fn === "EPOCHTODATE_ADD" ||
+      fn === "REGEXMATCH_ADD" ||
+      fn === "REGEXTEST_ADD" ||
+      fn === "REGEXEXTRACT_ADD" ||
+      fn === "REGEXREPLACE_ADD" ||
+      fn === "VALUETOTEXT_ADD";
     const isAddStrict3dAllCalls =
       fn === "F.INV.LT_ADD" ||
       fn === "ERRORTYPE_ADD" ||
@@ -1550,7 +1592,12 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       fn === "ISDATE_ADD" ||
       fn === "ISEMAIL_ADD" ||
       fn === "ISURL_ADD" ||
-      fn === "EPOCHTODATE_ADD";
+      fn === "EPOCHTODATE_ADD" ||
+      fn === "REGEXMATCH_ADD" ||
+      fn === "REGEXTEST_ADD" ||
+      fn === "REGEXEXTRACT_ADD" ||
+      fn === "REGEXREPLACE_ADD" ||
+      fn === "VALUETOTEXT_ADD";
     if (isAddStrict3dBroadcast && args.some((a) => has3dRef(a, ctx, 0, isAddStrict3dAllCalls))) {
       return { status: "ERROR", errorCode: "#VALUE!" };
     }
@@ -1645,6 +1692,10 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
             row.push(null);
           } else if (res.status === "UNSUPPORTED") {
             return res;
+          } else if (fn === "REGEXEXTRACT_ADD" && res.matrix && (res.matrix.length > 1 || (res.matrix[0]?.length ?? 0) > 1)) {
+            // RT148-19: Multi-match / multi-group spills cannot nest inside ARRAYFORMULA elementwise cells!
+            matrixErrors[`${r},${c}`] = "#VALUE!";
+            row.push(null);
           } else {
             row.push(res.value ?? null);
           }
@@ -17082,21 +17133,29 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       };
     }
     case "VALUETOTEXT":
+    case "VALUETOTEXT_ADD":
     case "LEGACY.VALUETOTEXT": {
       if (args.length < 1 || args.length > 2) return { status: "ERROR", errorCode: "#VALUE!" };
+      const isAddVt = fn === "VALUETOTEXT_ADD";
+      if (isAddVt) {
+        if (args[0]!.kind === "empty_arg" || args.some((a) => has3dRef(a, ctx, 0, true))) {
+          return { status: "ERROR", errorCode: "#VALUE!" };
+        }
+      }
       let fmt = 0;
       if (args[1] && args[1].kind !== "empty_arg") {
-        const fRes = evaluateAst(args[1]!, ctx);
+        const fRes = isAddVt ? evalStrictAddScalar(args[1]!, ctx, true) : evaluateAst(args[1]!, ctx);
         if (fRes.status !== "OK") return fRes;
         const n = toArithNum(fRes.value);
-        if (Number.isNaN(n)) return { status: "ERROR", errorCode: "#VALUE!" };
+        if (Number.isNaN(n) || (isAddVt && !Number.isInteger(n))) return { status: "ERROR", errorCode: "#VALUE!" };
         fmt = Math.trunc(n);
       }
       if (fmt !== 0 && fmt !== 1) return { status: "ERROR", errorCode: "#VALUE!" };
-      // RT96-11: Support spilling 2D range / array inputs in VALUETOTEXT & LEGACY.VALUETOTEXT!
-      if (args[0]!.kind === "range") {
-        const gm = getRangeMatrix(args[0]!, ctx, { allowErrors: true });
-        if (gm.status !== "OK") return gm;
+      // RT96-11 + v15.8.0 + RT148-19: Support spilling 2D range / array inputs in VALUETOTEXT, VALUETOTEXT_ADD & LEGACY.VALUETOTEXT (unwrapping 1x1 on _ADD)!
+      const arg0Ref = isAddVt ? (resolveAstToRefNode(args[0]!, ctx) ?? args[0]!) : args[0]!;
+      if (arg0Ref.kind === "range") {
+        const gm = getRangeMatrix(arg0Ref, ctx, { allowErrors: true });
+        if (gm.status !== "OK") return { status: gm.status, errorCode: gm.errorCode, reason: gm.reason };
         const out: EvalScalar[][] = gm.matrix.map((row, r) =>
           row.map((v, c) => {
             const err = gm.matrixErrors?.[`${r},${c}`];
@@ -17105,10 +17164,14 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
             return toExcelText(v);
           }),
         );
+        if (isAddVt && out.length === 1 && (out[0]?.length ?? 0) === 1) {
+          return { status: "OK", value: out[0]![0]! };
+        }
         return { status: "OK", value: out[0]?.[0] ?? "", matrix: out };
       }
       const vRes = evaluateAst(args[0]!, ctx);
       if (vRes.status === "UNSUPPORTED") return vRes;
+      if (isAddVt && vRes.status === "OK" && vRes.lambda) return { status: "ERROR", errorCode: "#VALUE!" };
       // RT24-19: Excel VALUETOTEXT(1/0) returns "#DIV/0!" text instead of propagating error!
       if (vRes.status === "ERROR") return { status: "OK", value: vRes.errorCode ?? "#VALUE!" };
       if (vRes.matrix) {
@@ -17120,6 +17183,9 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
             return toExcelText(v);
           }),
         );
+        if (isAddVt && out.length === 1 && (out[0]?.length ?? 0) === 1) {
+          return { status: "OK", value: out[0]![0]! };
+        }
         return { status: "OK", value: out[0]?.[0] ?? "", matrix: out };
       }
       const v = vRes.value;
@@ -17127,20 +17193,27 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       return { status: "OK", value: toExcelText(v) };
     }
     case "ARRAYTOTEXT":
+    case "ARRAYTOTEXT_ADD":
     case "LEGACY.ARRAYTOTEXT": {
       if (args.length < 1 || args.length > 2) return { status: "ERROR", errorCode: "#VALUE!" };
+      const isAddAt = fn === "ARRAYTOTEXT_ADD";
+      if (isAddAt) {
+        if (args[0]!.kind === "empty_arg" || args.some((a) => has3dRef(a, ctx, 0, true))) {
+          return { status: "ERROR", errorCode: "#VALUE!" };
+        }
+      }
       let fmt = 0;
       if (args[1] && args[1].kind !== "empty_arg") {
-        const fRes = evaluateAst(args[1]!, ctx);
+        const fRes = isAddAt ? evalStrictAddScalar(args[1]!, ctx, true) : evaluateAst(args[1]!, ctx);
         if (fRes.status !== "OK") return fRes;
         const n = toArithNum(fRes.value);
-        if (Number.isNaN(n)) return { status: "ERROR", errorCode: "#VALUE!" };
+        if (Number.isNaN(n) || (isAddAt && !Number.isInteger(n))) return { status: "ERROR", errorCode: "#VALUE!" };
         fmt = Math.trunc(n);
       }
       if (fmt !== 0 && fmt !== 1) return { status: "ERROR", errorCode: "#VALUE!" };
       // RT24-13 & RT24-19: Preserve & render cell/matrix error codes as text inside ARRAYTOTEXT!
       const gm = getRangeMatrix(args[0]!, ctx, { allowErrors: true });
-      if (gm.status !== "OK") return gm;
+      if (gm.status !== "OK") return { status: gm.status, errorCode: gm.errorCode, reason: gm.reason };
       const cellStr = (r: number, c: number, v: EvalScalar | undefined, strict: boolean): string => {
         const err = gm.matrixErrors?.[`${r},${c}`];
         if (err) return err;
@@ -18320,65 +18393,79 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       return { status: "OK", value: out[0]![0]!, matrix: out, matrixErrors: Object.keys(matrixErrors).length ? matrixErrors : undefined };
     }
     case "REGEXTEST":
+    case "REGEXTEST_ADD":
     case "LEGACY.REGEXTEST": {
       if (args.length < 2 || args.length > 3) return { status: "ERROR", errorCode: "#VALUE!" };
+      const isAddRt = fn === "REGEXTEST_ADD";
       const isLegRt = fn === "LEGACY.REGEXTEST";
-      if (isLegRt && (args[0]!.kind === "empty_arg" || args[1]!.kind === "empty_arg")) return { status: "ERROR", errorCode: "#VALUE!" };
-      const tRes = evaluateAst(args[0]!, ctx);
+      if (isAddRt && args.some((a) => has3dRef(a, ctx, 0, true))) return { status: "ERROR", errorCode: "#VALUE!" };
+      if ((isLegRt || isAddRt) && (args[0]!.kind === "empty_arg" || args[1]!.kind === "empty_arg")) return { status: "ERROR", errorCode: "#VALUE!" };
+      const tRes = isAddRt ? evalStrictAddScalar(args[0]!, ctx, true) : evaluateAst(args[0]!, ctx);
       if (tRes.status !== "OK") return tRes;
       if (isLegRt && (typeof tRes.value === "boolean" || tRes.matrix)) return { status: "ERROR", errorCode: "#VALUE!" };
-      const pRes = evaluateAst(args[1]!, ctx);
+      const pRes = isAddRt ? evalStrictAddScalar(args[1]!, ctx, true) : evaluateAst(args[1]!, ctx);
       if (pRes.status !== "OK") return pRes;
       if (isLegRt && (typeof pRes.value === "boolean" || pRes.matrix)) return { status: "ERROR", errorCode: "#VALUE!" };
       let caseInsensitive = false;
       if (args[2] && args[2].kind !== "empty_arg") {
-        const cr = evaluateAst(args[2]!, ctx);
+        const cr = isAddRt ? evalStrictAddScalar(args[2]!, ctx, true) : evaluateAst(args[2]!, ctx);
         if (cr.status !== "OK") return cr;
         if (isLegRt && typeof cr.value === "boolean") return { status: "ERROR", errorCode: "#VALUE!" };
-        const n = Math.trunc(toArithNum(cr.value));
-        if (Number.isNaN(n) || (n !== 0 && n !== 1)) return { status: "ERROR", errorCode: "#VALUE!" };
+        const rawN = toArithNum(cr.value);
+        if (Number.isNaN(rawN) || (isAddRt && !Number.isInteger(rawN))) return { status: "ERROR", errorCode: "#VALUE!" };
+        const n = Math.trunc(rawN);
+        if (n !== 0 && n !== 1) return { status: "ERROR", errorCode: "#VALUE!" };
         caseInsensitive = n === 1;
       }
       const text = toExcelText(tRes.value);
       const pat = toExcelText(pRes.value);
-      // RT25-01: Bounded text/pattern lengths + static ReDoS nested-quantifier guard!
+      // RT25-01 + RT148-18: Bounded text/pattern lengths, ReDoS guard & consistent Unicode flag!
       if (pat.length > 512 || text.length > 10_000 || isUnsafeRegexPattern(pat)) {
         return { status: "ERROR", errorCode: "#VALUE!" };
       }
       try {
-        const re = new RegExp(pat, caseInsensitive ? "iu" : "u");
+        const needsUnicode = /\\[pPu]\{/.test(pat);
+        const flags = (caseInsensitive ? "i" : "") + (needsUnicode ? "u" : "");
+        const re = new RegExp(pat, flags);
         return { status: "OK", value: re.test(text) };
       } catch {
         return { status: "ERROR", errorCode: "#VALUE!" };
       }
     }
     case "REGEXEXTRACT":
+    case "REGEXEXTRACT_ADD":
     case "LEGACY.REGEXEXTRACT": {
       if (args.length < 2 || args.length > 4) return { status: "ERROR", errorCode: "#VALUE!" };
+      const isAddRe = fn === "REGEXEXTRACT_ADD";
       const isLegRe = fn === "LEGACY.REGEXEXTRACT";
-      if (isLegRe && (args[0]!.kind === "empty_arg" || args[1]!.kind === "empty_arg")) return { status: "ERROR", errorCode: "#VALUE!" };
-      const tRes = evaluateAst(args[0]!, ctx);
+      if (isAddRe && args.some((a) => has3dRef(a, ctx, 0, true))) return { status: "ERROR", errorCode: "#VALUE!" };
+      if ((isLegRe || isAddRe) && (args[0]!.kind === "empty_arg" || args[1]!.kind === "empty_arg")) return { status: "ERROR", errorCode: "#VALUE!" };
+      const tRes = isAddRe ? evalStrictAddScalar(args[0]!, ctx, true) : evaluateAst(args[0]!, ctx);
       if (tRes.status !== "OK") return tRes;
       if (isLegRe && (typeof tRes.value === "boolean" || tRes.matrix)) return { status: "ERROR", errorCode: "#VALUE!" };
-      const pRes = evaluateAst(args[1]!, ctx);
+      const pRes = isAddRe ? evalStrictAddScalar(args[1]!, ctx, true) : evaluateAst(args[1]!, ctx);
       if (pRes.status !== "OK") return pRes;
       if (isLegRe && (typeof pRes.value === "boolean" || pRes.matrix)) return { status: "ERROR", errorCode: "#VALUE!" };
       let returnMode = 0; // 0=first match, 1=all matches, 2=capture groups of first match
       if (args[2] && args[2].kind !== "empty_arg") {
-        const rm = evaluateAst(args[2]!, ctx);
+        const rm = isAddRe ? evalStrictAddScalar(args[2]!, ctx, true) : evaluateAst(args[2]!, ctx);
         if (rm.status !== "OK") return rm;
         if (isLegRe && typeof rm.value === "boolean") return { status: "ERROR", errorCode: "#VALUE!" };
-        const n = Math.trunc(toArithNum(rm.value));
-        if (Number.isNaN(n) || n < 0 || n > 2) return { status: "ERROR", errorCode: "#VALUE!" };
+        const rawN = toArithNum(rm.value);
+        if (Number.isNaN(rawN) || (isAddRe && !Number.isInteger(rawN))) return { status: "ERROR", errorCode: "#VALUE!" };
+        const n = Math.trunc(rawN);
+        if (n < 0 || n > 2) return { status: "ERROR", errorCode: "#VALUE!" };
         returnMode = n;
       }
       let caseInsensitive = false;
       if (args[3] && args[3].kind !== "empty_arg") {
-        const cr = evaluateAst(args[3]!, ctx);
+        const cr = isAddRe ? evalStrictAddScalar(args[3]!, ctx, true) : evaluateAst(args[3]!, ctx);
         if (cr.status !== "OK") return cr;
         if (isLegRe && typeof cr.value === "boolean") return { status: "ERROR", errorCode: "#VALUE!" };
-        const n = Math.trunc(toArithNum(cr.value));
-        if (Number.isNaN(n) || (n !== 0 && n !== 1)) return { status: "ERROR", errorCode: "#VALUE!" };
+        const rawN = toArithNum(cr.value);
+        if (Number.isNaN(rawN) || (isAddRe && !Number.isInteger(rawN))) return { status: "ERROR", errorCode: "#VALUE!" };
+        const n = Math.trunc(rawN);
+        if (n !== 0 && n !== 1) return { status: "ERROR", errorCode: "#VALUE!" };
         caseInsensitive = n === 1;
       }
       const text = toExcelText(tRes.value);
@@ -18387,8 +18474,10 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
         return { status: "ERROR", errorCode: "#VALUE!" };
       }
       try {
+        const needsUnicode = /\\[pPu]\{/.test(pat);
+        const uFlag = needsUnicode ? "u" : "";
         if (returnMode === 1) {
-          const re = new RegExp(pat, caseInsensitive ? "giu" : "gu");
+          const re = new RegExp(pat, (caseInsensitive ? "gi" : "g") + uFlag);
           const matches: EvalScalar[] = [];
           let m: RegExpExecArray | null;
           while ((m = re.exec(text)) !== null) {
@@ -18399,7 +18488,7 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
           if (matches.length === 0) return { status: "ERROR", errorCode: "#N/A" };
           return { status: "OK", value: matches[0]!, matrix: [matches] };
         }
-        const re = new RegExp(pat, caseInsensitive ? "iu" : "u");
+        const re = new RegExp(pat, (caseInsensitive ? "i" : "") + uFlag);
         const m = re.exec(text);
         if (!m) return { status: "ERROR", errorCode: "#N/A" };
         if (returnMode === 2) {
@@ -18413,48 +18502,54 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       }
     }
     case "REGEXREPLACE":
+    case "REGEXREPLACE_ADD":
     case "LEGACY.REGEXREPLACE": {
       if (args.length < 3 || args.length > 5) return { status: "ERROR", errorCode: "#VALUE!" };
+      const isAddRr = fn === "REGEXREPLACE_ADD";
       const isLegRr = fn === "LEGACY.REGEXREPLACE";
-      if (isLegRr && (args[0]!.kind === "empty_arg" || args[1]!.kind === "empty_arg" || args[2]!.kind === "empty_arg")) {
+      if (isAddRr && args.some((a) => has3dRef(a, ctx, 0, true))) return { status: "ERROR", errorCode: "#VALUE!" };
+      if ((isLegRr || isAddRr) && (args[0]!.kind === "empty_arg" || args[1]!.kind === "empty_arg" || args[2]!.kind === "empty_arg")) {
         return { status: "ERROR", errorCode: "#VALUE!" };
       }
-      const tRes = evaluateAst(args[0]!, ctx);
+      const tRes = isAddRr ? evalStrictAddScalar(args[0]!, ctx, true) : evaluateAst(args[0]!, ctx);
       if (tRes.status !== "OK") return tRes;
       if (isLegRr && (typeof tRes.value === "boolean" || tRes.matrix)) return { status: "ERROR", errorCode: "#VALUE!" };
-      const pRes = evaluateAst(args[1]!, ctx);
+      const pRes = isAddRr ? evalStrictAddScalar(args[1]!, ctx, true) : evaluateAst(args[1]!, ctx);
       if (pRes.status !== "OK") return pRes;
       if (isLegRr && (typeof pRes.value === "boolean" || pRes.matrix)) return { status: "ERROR", errorCode: "#VALUE!" };
-      const rRes = evaluateAst(args[2]!, ctx);
+      const rRes = isAddRr ? evalStrictAddScalar(args[2]!, ctx, true) : evaluateAst(args[2]!, ctx);
       if (rRes.status !== "OK") return rRes;
       if (isLegRr && (typeof rRes.value === "boolean" || rRes.matrix)) return { status: "ERROR", errorCode: "#VALUE!" };
       let occurrence = 0; // 0 = all, >0 = nth, <0 = nth from end
       if (args[3] && args[3].kind !== "empty_arg") {
-        const or = evaluateAst(args[3]!, ctx);
+        const or = isAddRr ? evalStrictAddScalar(args[3]!, ctx, true) : evaluateAst(args[3]!, ctx);
         if (or.status !== "OK") return or;
         if (isLegRr && typeof or.value === "boolean") return { status: "ERROR", errorCode: "#VALUE!" };
-        const n = Math.trunc(toArithNum(or.value));
-        if (Number.isNaN(n)) return { status: "ERROR", errorCode: "#VALUE!" };
-        occurrence = n;
+        const rawN = toArithNum(or.value);
+        if (Number.isNaN(rawN) || (isAddRr && !Number.isInteger(rawN))) return { status: "ERROR", errorCode: "#VALUE!" };
+        occurrence = Math.trunc(rawN);
       }
       let caseInsensitive = false;
       if (args[4] && args[4].kind !== "empty_arg") {
-        const cr = evaluateAst(args[4]!, ctx);
+        const cr = isAddRr ? evalStrictAddScalar(args[4]!, ctx, true) : evaluateAst(args[4]!, ctx);
         if (cr.status !== "OK") return cr;
         if (isLegRr && typeof cr.value === "boolean") return { status: "ERROR", errorCode: "#VALUE!" };
-        const n = Math.trunc(toArithNum(cr.value));
-        if (Number.isNaN(n) || (n !== 0 && n !== 1)) return { status: "ERROR", errorCode: "#VALUE!" };
+        const rawN = toArithNum(cr.value);
+        if (Number.isNaN(rawN) || (isAddRr && !Number.isInteger(rawN))) return { status: "ERROR", errorCode: "#VALUE!" };
+        const n = Math.trunc(rawN);
+        if (n !== 0 && n !== 1) return { status: "ERROR", errorCode: "#VALUE!" };
         caseInsensitive = n === 1;
       }
       const text = toExcelText(tRes.value);
       const pat = toExcelText(pRes.value);
       const repl = toExcelText(rRes.value);
-      // RT25-01, RT25-15, RT25-23: Bounded lengths, ReDoS guard, single bounded exec() pass preserving lookarounds/anchors & $0/$1 expansion!
+      // RT25-01, RT25-15, RT25-23, RT148-18: Bounded lengths, ReDoS guard, consistent Unicode flag & $0/$1 expansion!
       if (pat.length > 512 || text.length > 10_000 || repl.length > 2_000 || isUnsafeRegexPattern(pat)) {
         return { status: "ERROR", errorCode: "#VALUE!" };
       }
       try {
-        const re = new RegExp(pat, caseInsensitive ? "giu" : "gu");
+        const needsUnicode = /\\[pPu]\{/.test(pat);
+        const re = new RegExp(pat, (caseInsensitive ? "gi" : "g") + (needsUnicode ? "u" : ""));
         const matches: Array<{ index: number; len: number; groups: string[] }> = [];
         let m: RegExpExecArray | null;
         while ((m = re.exec(text)) !== null) {
@@ -19649,14 +19744,15 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       return { status: "OK", value: (loInc ? cLo >= 0 : cLo > 0) && (hiInc ? cHi <= 0 : cHi < 0) };
     }
     case "JOIN":
+    case "JOIN_ADD":
     case "LEGACY.JOIN": {
       if (args.length < 2) return { status: "ERROR", errorCode: "#VALUE!" };
+      const isAddJoin = fn === "JOIN_ADD";
       const isLegJoin = fn === "LEGACY.JOIN";
-      if (isLegJoin) {
-        if (args.some((a) => a.kind === "empty_arg")) return { status: "ERROR", errorCode: "#VALUE!" };
-        if (args[0]!.kind === "range" || resolveAstToRefNode(args[0]!, ctx)?.kind === "range") return { status: "ERROR", errorCode: "#VALUE!" };
-      }
-      const dR = evaluateAst(args[0]!, ctx);
+      if (isAddJoin && args.some((a) => has3dRef(a, ctx, 0, true))) return { status: "ERROR", errorCode: "#VALUE!" };
+      if ((isLegJoin || isAddJoin) && args.some((a) => a.kind === "empty_arg")) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (isLegJoin && (args[0]!.kind === "range" || resolveAstToRefNode(args[0]!, ctx)?.kind === "range")) return { status: "ERROR", errorCode: "#VALUE!" };
+      const dR = isAddJoin ? evalStrictAddScalar(args[0]!, ctx, true) : evaluateAst(args[0]!, ctx);
       if (dR.status !== "OK") return dR;
       if (dR.lambda) return { status: "ERROR", errorCode: "#VALUE!" };
       if (isLegJoin && (typeof dR.value === "boolean" || dR.matrix)) return { status: "ERROR", errorCode: "#VALUE!" };
@@ -19665,7 +19761,7 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       let totalLen = 0;
       for (let i = 1; i < args.length; i++) {
         const gm = getRangeMatrix(args[i]!, ctx, { allowErrors: false });
-        if (gm.status !== "OK") return gm;
+        if (gm.status !== "OK") return { status: gm.status, errorCode: gm.errorCode, reason: gm.reason };
         for (const row of gm.matrix) {
           for (const cell of row) {
             const s = toExcelText(cell);
@@ -19838,11 +19934,15 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       };
     }
     case "REGEXMATCH":
+    case "REGEXMATCH_ADD":
     case "LEGACY.REGEXMATCH": {
       if (args.length !== 2) return { status: "ERROR", errorCode: "#VALUE!" };
+      const isAddRm = fn === "REGEXMATCH_ADD";
       const isLegRm = fn === "LEGACY.REGEXMATCH";
-      if (isLegRm && (args[0]!.kind === "empty_arg" || args[1]!.kind === "empty_arg")) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (isAddRm && args.some((a) => has3dRef(a, ctx, 0, true))) return { status: "ERROR", errorCode: "#VALUE!" };
+      if ((isLegRm || isAddRm) && (args[0]!.kind === "empty_arg" || args[1]!.kind === "empty_arg")) return { status: "ERROR", errorCode: "#VALUE!" };
       const evalRmArg = (node: ExprNode): EvalResult => {
+        if (isAddRm) return evalStrictAddScalar(node, ctx, true);
         if (isLegRm) {
           if (node.kind === "range") return { status: "ERROR", errorCode: "#VALUE!" };
           if (node.kind === "name" && resolveAstToRefNode(node, ctx)?.kind === "range") return { status: "ERROR", errorCode: "#VALUE!" };
@@ -20344,18 +20444,17 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       return Number.isFinite(out) ? { status: "OK", value: out } : { status: "ERROR", errorCode: "#NUM!" };
     }
     case "COUNTUNIQUE":
+    case "COUNTUNIQUE_ADD":
     case "LEGACY.COUNTUNIQUE": {
-      // RT31-11 + v11.3.0: Case-sensitive per Google Sheets & counts formula-generated "" (only skips truly empty null)!
+      // RT31-11 + v11.3.0 + RT148-01: Case-sensitive per Google Sheets & counts cell errors inside ranges, while propagating top-level expression errors on _ADD!
       if (args.length < 1) return { status: "ERROR", errorCode: "#VALUE!" };
-      if (fn === "LEGACY.COUNTUNIQUE" && args.some((a) => a.kind === "empty_arg")) return { status: "ERROR", errorCode: "#VALUE!" };
+      const isAddCu = fn === "COUNTUNIQUE_ADD";
+      if (isAddCu && args.some((a) => has3dRef(a, ctx, 0, true))) return { status: "ERROR", errorCode: "#VALUE!" };
+      if ((fn === "LEGACY.COUNTUNIQUE" || isAddCu) && args.some((a) => a.kind === "empty_arg")) return { status: "ERROR", errorCode: "#VALUE!" };
       const seen = new Set<string>();
       for (const a of args) {
-        if (a.kind !== "range" && !(a.kind === "name" && resolveAstToRefNode(a, ctx)?.kind === "range")) {
-          const probe = evaluateAst(a, ctx);
-          if (probe.status === "OK" && probe.lambda) return { status: "ERROR", errorCode: "#VALUE!" };
-        }
-        const gm = getRangeMatrix(a, ctx, { allowErrors: true });
-        if (gm.status !== "OK") return gm;
+        const gm = getRangeMatrix(a, ctx, { allowErrors: true, allowTopLevelError: !isAddCu });
+        if (gm.status !== "OK") return { status: gm.status, errorCode: gm.errorCode, reason: gm.reason };
         for (let r = 0; r < gm.matrix.length; r++) {
           for (let c = 0; c < gm.matrix[r]!.length; c++) {
             const err = gm.matrixErrors?.[`${r},${c}`];
@@ -20374,31 +20473,30 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       return { status: "OK", value: seen.size };
     }
     case "COUNTUNIQUEIFS":
+    case "COUNTUNIQUEIFS_ADD":
     case "LEGACY.COUNTUNIQUEIFS": {
-      // RT31-11 + RT104-09/10: Strictly left-to-right error propagation + LAMBDA/empty_arg rejection!
+      // RT31-11 + RT104-09/10 + RT148-01: Strictly left-to-right error propagation + LAMBDA/empty_arg/3D rejection!
       if (args.length < 3 || (args.length - 1) % 2 !== 0) return { status: "ERROR", errorCode: "#VALUE!" };
-      const isLegCu = fn === "LEGACY.COUNTUNIQUEIFS";
+      const isAddCui = fn === "COUNTUNIQUEIFS_ADD";
+      const isLegCu = fn === "LEGACY.COUNTUNIQUEIFS" || isAddCui;
+      if (isAddCui && args.some((a) => has3dRef(a, ctx, 0, true))) return { status: "ERROR", errorCode: "#VALUE!" };
       if (isLegCu && args[0]!.kind === "empty_arg") return { status: "ERROR", errorCode: "#VALUE!" };
-      if (isLegCu && args[0]!.kind !== "range" && !(args[0]!.kind === "name" && resolveAstToRefNode(args[0]!, ctx)?.kind === "range")) {
-        const probe0 = evaluateAst(args[0]!, ctx);
-        if (probe0.status !== "OK") return probe0;
-      }
-      const base = getRangeMatrix(args[0]!, ctx, { allowErrors: true });
-      if (base.status !== "OK") return base;
+      const base = getRangeMatrix(args[0]!, ctx, { allowErrors: true, allowTopLevelError: !isLegCu });
+      if (base.status !== "OK") return { status: base.status, errorCode: base.errorCode, reason: base.reason };
       const nR = base.matrix.length;
       const nC = base.matrix[0]?.length ?? 0;
       const pairs: Array<{ mat: EvalScalar[][]; errs?: Record<string, string>; crit: EvalScalar }> = [];
       for (let i = 1; i < args.length; i += 2) {
         if (isLegCu && args[i]!.kind === "empty_arg") return { status: "ERROR", errorCode: "#VALUE!" };
-        const cm = getRangeMatrix(args[i]!, ctx, { allowErrors: true });
-        if (cm.status !== "OK") return cm;
+        const cm = getRangeMatrix(args[i]!, ctx, { allowErrors: true, allowTopLevelError: !isLegCu });
+        if (cm.status !== "OK") return { status: cm.status, errorCode: cm.errorCode, reason: cm.reason };
         if (cm.matrix.length !== nR || (cm.matrix[0]?.length ?? 0) !== nC) {
           return { status: "ERROR", errorCode: "#VALUE!" };
         }
         if (isLegCu && args[i + 1]!.kind === "empty_arg") return { status: "ERROR", errorCode: "#VALUE!" };
-        const cr = evaluateAst(args[i + 1]!, ctx);
+        const cr = isAddCui ? evalStrictAddScalar(args[i + 1]!, ctx, false) : evaluateAst(args[i + 1]!, ctx);
         if (cr.status !== "OK") return cr;
-        if (cr.lambda || (isLegCu && cr.matrix)) return { status: "ERROR", errorCode: "#VALUE!" };
+        if (cr.lambda || (!isAddCui && isLegCu && cr.matrix)) return { status: "ERROR", errorCode: "#VALUE!" };
         pairs.push({ mat: cm.matrix, errs: cm.matrixErrors, crit: cr.value ?? "" });
       }
       const seen = new Set<string>();
@@ -20574,16 +20672,19 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       return { status: "OK", value: false };
     }
     case "PERCENTIF":
+    case "PERCENTIF_ADD":
     case "LEGACY.PERCENTIF": {
       if (args.length !== 2) return { status: "ERROR", errorCode: "#VALUE!" };
-      const isLegPi = fn === "LEGACY.PERCENTIF";
+      const isAddPi = fn === "PERCENTIF_ADD";
+      const isLegPi = fn === "LEGACY.PERCENTIF" || isAddPi;
+      if (isAddPi && args.some((a) => has3dRef(a, ctx, 0, true))) return { status: "ERROR", errorCode: "#VALUE!" };
       if (isLegPi && args[0]!.kind === "empty_arg") return { status: "ERROR", errorCode: "#VALUE!" };
       const gm = getRangeMatrix(args[0]!, ctx, { allowErrors: false });
-      if (gm.status !== "OK") return gm;
+      if (gm.status !== "OK") return { status: gm.status, errorCode: gm.errorCode, reason: gm.reason };
       if (isLegPi && args[1]!.kind === "empty_arg") return { status: "ERROR", errorCode: "#VALUE!" };
-      const cr = evaluateAst(args[1]!, ctx);
+      const cr = isAddPi ? evalStrictAddScalar(args[1]!, ctx, false) : evaluateAst(args[1]!, ctx);
       if (cr.status !== "OK") return cr;
-      if (cr.lambda || (isLegPi && cr.matrix)) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (cr.lambda || (!isAddPi && isLegPi && cr.matrix)) return { status: "ERROR", errorCode: "#VALUE!" };
       const crit = cr.value ?? "";
       const isBlankCrit = crit === "" || crit === "=";
       let total = 0;

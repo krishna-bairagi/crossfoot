@@ -342,6 +342,9 @@ import {
   formatSwfMoney,
   renderEndowmentSpendingMarkdown,
   runEndowmentSpendingAudit,
+  formatTradeFinMoney,
+  renderTradeFinanceMarkdown,
+  runTradeFinanceAudit,
   formatChemUnitMoney,
   buildSaasAuditMemoMarkdown,
   buildSignOffLedgerCsv,
@@ -601,6 +604,7 @@ import {
   type PensionLdiAuditReport,
   type VentureDebtAuditReport,
   type EndowmentSpendingAuditReport,
+  type TradeFinanceAuditReport,
   type ReviewerSignOff,
   type RoundingMode,
   type SaasCohortAuditReport,
@@ -750,6 +754,7 @@ import {
   exportPensionLdiAuditXlsx,
   exportVentureDebtAuditXlsx,
   exportEndowmentSpendingAuditXlsx,
+  exportTradeFinanceAuditXlsx,
   exportSaasCohortAuditXlsx,
   exportSensitivityXlsx,
   exportSurgicalAuditedXlsx,
@@ -988,6 +993,7 @@ interface StudioState {
   ldiReport: PensionLdiAuditReport | null;
   vdebtReport: VentureDebtAuditReport | null;
   swfReport: EndowmentSpendingAuditReport | null;
+  tradeFinReport: TradeFinanceAuditReport | null;
   dealRoomReport: DealRoomDiligenceReport | null;
   activeExcelRiskKind: string | null;
   excelRiskCursor: number;
@@ -1169,6 +1175,7 @@ const state: StudioState = {
   ldiReport: null,
   vdebtReport: null,
   swfReport: null,
+  tradeFinReport: null,
   dealRoomReport: null,
   activeExcelRiskKind: null,
   excelRiskCursor: 0,
@@ -1912,6 +1919,8 @@ async function switchActiveBinderDoc(idx: number): Promise<void> {
   resetVdebtCopyState();
   state.swfReport = null;
   resetSwfCopyState();
+  state.tradeFinReport = null;
+  resetTradeFinCopyState();
   divRecapCopyGen++;
   if (divRecapCopyTimer) {
     clearTimeout(divRecapCopyTimer);
@@ -2120,6 +2129,8 @@ async function loadSamplePack(packId: string, opts?: { preserveBanner?: boolean 
   resetVdebtCopyState();
   state.swfReport = null;
   resetSwfCopyState();
+  state.tradeFinReport = null;
+  resetTradeFinCopyState();
   document.getElementById("binder-panel")?.classList.add("hidden");
   document.getElementById("model-diff-panel")?.classList.add("hidden");
   document.getElementById("export-model-diff-xlsx-btn")?.classList.add("hidden");
@@ -2403,6 +2414,12 @@ function recomputeReportAndRender(): void {
     else {
       state.swfReport = null;
       resetSwfCopyState();
+    }
+    const tfPanelSolo = document.getElementById("tradefin-panel");
+    if (tfPanelSolo && !tfPanelSolo.classList.contains("hidden")) recomputeAndRenderTradeFinPanel();
+    else {
+      state.tradeFinReport = null;
+      resetTradeFinCopyState();
     }
     return;
   }
@@ -3297,6 +3314,13 @@ function recomputeReportAndRender(): void {
   } else {
     state.swfReport = null;
     resetSwfCopyState();
+  }
+  const tfPanel = document.getElementById("tradefin-panel");
+  if (tfPanel && !tfPanel.classList.contains("hidden")) {
+    recomputeAndRenderTradeFinPanel();
+  } else {
+    state.tradeFinReport = null;
+    resetTradeFinCopyState();
   }
   // RT11-15: Keep #ixbrl-facts-view synced on materiality/rounding/recipe changes!
   if (state.ixbrlResult) {
@@ -4510,6 +4534,8 @@ function resetByodSessionState(): void {
   resetVdebtCopyState();
   state.swfReport = null;
   resetSwfCopyState();
+  state.tradeFinReport = null;
+  resetTradeFinCopyState();
   document.getElementById("binder-panel")?.classList.add("hidden");
   document.getElementById("model-diff-panel")?.classList.add("hidden");
   document.getElementById("export-model-diff-xlsx-btn")?.classList.add("hidden");
@@ -5515,6 +5541,7 @@ function wireEvents(): void {
       closeLdiPanel();
       closeVdebtPanel();
       closeSwfPanel();
+      closeTradeFinPanel();
       return;
     }
 
@@ -6197,6 +6224,7 @@ function wireEvents(): void {
   wireLdiPanelEvents();
   wireVdebtPanelEvents();
   wireSwfPanelEvents();
+  wireTradeFinPanelEvents();
   wireDealRoomPanelEvents();
   wireManualSnipDrag();
 }
@@ -6351,6 +6379,8 @@ function resetSensitivityAndRiskUi(): void {
   resetVdebtCopyState();
   state.swfReport = null;
   resetSwfCopyState();
+  state.tradeFinReport = null;
+  resetTradeFinCopyState();
   state.dealRoomReport = null;
   lastSensWorkbookFileName = "";
   const sensPanel = document.getElementById("sensitivity-panel");
@@ -8391,6 +8421,19 @@ function resetSensitivityAndRiskUi(): void {
   if (swfGrid) clearChildren(swfGrid);
   const swfTbody = document.getElementById("swf-checks-tbody");
   if (swfTbody) clearChildren(swfTbody);
+  document.getElementById("tradefin-panel")?.classList.add("hidden");
+  document.getElementById("open-tradefin-btn")?.setAttribute("aria-expanded", "false");
+  const tfSummary = document.getElementById("tradefin-summary");
+  if (tfSummary) tfSummary.textContent = "";
+  const tfExpBtn = document.getElementById("tradefin-export-xlsx-btn") as HTMLButtonElement | null;
+  if (tfExpBtn) tfExpBtn.disabled = true;
+  const tfCopyBtn = document.getElementById("tradefin-copy-md-btn") as HTMLButtonElement | null;
+  resetTradeFinCopyState();
+  if (tfCopyBtn) tfCopyBtn.disabled = true;
+  const tfGrid = document.getElementById("tradefin-summary-grid");
+  if (tfGrid) clearChildren(tfGrid);
+  const tfTbody = document.getElementById("tradefin-checks-tbody");
+  if (tfTbody) clearChildren(tfTbody);
   const autoGrid = document.getElementById("auto-summary-grid");
   if (autoGrid) clearChildren(autoGrid);
   const autoTbody = document.getElementById("auto-checks-tbody");
@@ -41034,6 +41077,255 @@ function wireSwfPanelEvents(): void {
       if (gen === swfCopyGen) {
         copyMdBtn.textContent = "Copy SWF Memo";
         showErrorBanner("Clipboard write blocked by browser — download SWF / Endowment .xlsx instead.");
+      }
+    }
+  });
+}
+
+// ── v15.8.0 (1,710 CANONICAL FUNCTIONS · 36th ENTERPRISE SUPER-ENGINE): Trade Finance, Factoring, LC & Forfaiting Drawer ──
+let tradeFinCopyGen = 0;
+let tradeFinCopyTimer: ReturnType<typeof setTimeout> | null = null;
+
+function resetTradeFinCopyState(): void {
+  tradeFinCopyGen++;
+  if (tradeFinCopyTimer) {
+    clearTimeout(tradeFinCopyTimer);
+    tradeFinCopyTimer = null;
+  }
+  const copyBtn = document.getElementById("tradefin-copy-md-btn");
+  if (copyBtn) copyBtn.textContent = "Copy TradeFin Memo";
+}
+
+function closeTradeFinPanel(): void {
+  const panel = document.getElementById("tradefin-panel");
+  const openBtn = document.getElementById("open-tradefin-btn");
+  if (panel) panel.classList.add("hidden");
+  if (openBtn) openBtn.setAttribute("aria-expanded", "false");
+  resetTradeFinCopyState();
+}
+
+function recomputeAndRenderTradeFinPanel(): void {
+  const summaryEl = document.getElementById("tradefin-summary");
+  const gridEl = document.getElementById("tradefin-summary-grid");
+  const tbody = document.getElementById("tradefin-checks-tbody");
+  const exportBtn = document.getElementById("tradefin-export-xlsx-btn") as HTMLButtonElement | null;
+  const copyBtn = document.getElementById("tradefin-copy-md-btn") as HTMLButtonElement | null;
+  if (!summaryEl || !gridEl || !tbody) return;
+  resetTradeFinCopyState();
+  clearChildren(gridEl);
+  clearChildren(tbody);
+
+  const activePdfRaw = state.pdfModel && (state.pdfModel.tables.length > 0 || state.pdfModel.narrativeClaims.length > 0) ? state.pdfModel : undefined;
+  const activePdf = activePdfRaw
+    ? applyTableScaleOverrides(activePdfRaw, state.tableScaleOverrides, state.roundingMode)
+    : undefined;
+  if (!state.xlsxModel && !activePdf) {
+    summaryEl.textContent = "Upload an Excel (.xlsx / .csv) or PDF Trade Finance, Factoring, LC or Forfaiting model first.";
+    if (exportBtn) exportBtn.disabled = true;
+    if (copyBtn) copyBtn.disabled = true;
+    state.tradeFinReport = null;
+    return;
+  }
+
+  const matDollars = Number(state.materialityMicro) / 1_000_000;
+  const matSelectEl = document.getElementById("materiality-select") as HTMLSelectElement | null;
+  const explicitZeroMat = Boolean(matSelectEl && matSelectEl.value === "custom" && matDollars === 0);
+  const report = runTradeFinanceAudit(
+    { xlsxModel: state.xlsxModel ?? undefined, pdfModel: activePdf },
+    { materiality: matDollars > 0 ? matDollars : explicitZeroMat ? 0 : undefined },
+  );
+  state.tradeFinReport = report;
+
+  if (report.overallStatus === "INCOMPLETE") {
+    summaryEl.textContent = report.warnings[0] || "No Institutional Trade Finance / Factoring / LC / Forfaiting model detected.";
+    if (exportBtn) exportBtn.disabled = true;
+    if (copyBtn) copyBtn.disabled = true;
+    return;
+  }
+  if (exportBtn) exportBtn.disabled = false;
+  if (copyBtn) copyBtn.disabled = false;
+
+  const m = report.metrics;
+  const ccy = m.currency || "USD";
+  const fm = (v?: number) => (v !== undefined && Number.isFinite(v) ? formatTradeFinMoney(v, ccy) : "—");
+  const fp = (v?: number) => (v !== undefined && Number.isFinite(v) ? `${v.toFixed(2)}%` : "—");
+  const fd = (v?: number) => (v !== undefined && Number.isFinite(v) ? `${v.toFixed(0)}d` : "—");
+  const warnSuffix = report.warnings.length > 0 ? ` · ⚠ ${report.warnings.length} note${report.warnings.length === 1 ? "" : "s"}` : "";
+  summaryEl.textContent = `Trade Finance ${m.tradeFinScore}/100 (${m.tradeFinGrade}) · ${report.overallStatus} · Dilution ${fp(m.dilutionRatePct)} · Net Adv ${fp(m.netAdvanceRatePct)} · LC Util ${fp(m.lcUtilizationPct)} · SCF ${fd(m.scfTenorDays)} · ${report.passCount} Pass · ${report.warningCount} Watch · ${report.failCount} Fail${warnSuffix}`;
+
+  const cardSt = (list: TradeFinanceAuditReport["checks"]): "PASS" | "WARNING" | "FAIL" | "N/A" =>
+    list.length === 0 ? "N/A" : list.some((c) => c.status === "FAIL") ? "FAIL" : list.some((c) => c.status === "WARNING") ? "WARNING" : "PASS";
+  const addCard = (title: string, status: "PASS" | "WARNING" | "FAIL" | "N/A", lines: string[]) => {
+    const card = el("div", "covenant-card");
+    const head = el("div", "covenant-card-head");
+    head.appendChild(el("strong", "", title));
+    head.appendChild(
+      el(
+        "span",
+        `sev-badge ${status === "FAIL" ? "sev-red" : status === "WARNING" ? "sev-amber" : status === "N/A" ? "" : "sev-green"}`,
+        status === "WARNING" ? "WATCH" : status,
+      ),
+    );
+    card.appendChild(head);
+    for (const ln of lines) card.appendChild(el("div", "mono-sm", ln));
+    gridEl.appendChild(card);
+  };
+
+  const cErr = report.checks.filter((c) => c.kind === "TF_EVAL_ERROR");
+  const cEl = report.checks.filter((c) => c.kind === "TF_ELIGIBILITY_DILUTION");
+  const cLc = report.checks.filter((c) => c.kind === "TF_LC_EXPOSURE");
+  const cFf = report.checks.filter((c) => c.kind === "TF_FORFAITING_YIELD");
+  const cOb = report.checks.filter((c) => c.kind === "TF_OBLIGOR_BOOK");
+
+  if (cErr.length > 0) {
+    addCard("Formula Integrity Gate", "FAIL", [
+      `${cErr.length} live formula error${cErr.length === 1 ? "" : "s"} detected on Trade Finance sheets`,
+      "Receivables borrowing base, LC & forfaiting proofs cannot be certified until broken formulas are fixed",
+    ]);
+  }
+  addCard("Receivables & Dilution", cardSt(cEl), [
+    `Gross: ${fm(m.grossReceivables)} · Eligible: ${fm(m.eligibleReceivables)} · BB: ${fm(m.netBorrowingBase)}`,
+    `Dilution: ${fp(m.dilutionRatePct)} · Net Advance: ${fp(m.netAdvanceRatePct)} · Drawn: ${fm(m.fundedAdvances)}`,
+  ]);
+  addCard("Letters of Credit (LC)", cardSt(cLc), [
+    `Total LCs: ${fm(m.totalLcOutstandings)} · Sublimit: ${fm(m.lcSublimit)} (${fp(m.lcUtilizationPct)})`,
+    `Sight: ${fm(m.sightLcs)} · Usance: ${fm(m.usanceLcs)} · SBLC: ${fm(m.standbyLcs)}`,
+  ]);
+  addCard("Forfaiting & SCF Program", cardSt(cFf), [
+    `Forfait Face: ${fm(m.forfaitingFaceValue)} · Proceeds: ${fm(m.forfaitingNetProceeds)} · Yield: ${fp(m.effectiveDiscountYieldPct)}`,
+    `SCF Bal: ${fm(m.scfOutstandings)} · % AP: ${fp(m.scfToApPct)} · Tenor: ${fd(m.scfTenorDays)}`,
+  ]);
+  if (cOb.length > 0) {
+    addCard("Obligor Concentration & Insurance", cardSt(cOb), [
+      `Obligors: ${m.obligorCount} · Pool Gross: ${fm(m.bookTotalGross)} · Eligible: ${fm(m.bookTotalEligible)}`,
+      `Insured Limit: ${fm(m.bookTotalInsuredLimit)} · Max Obligor: ${fp(m.maxObligorConcentrationPct)}`,
+    ]);
+  }
+  if (report.warnings.length > 0) {
+    const shown = report.warnings.slice(0, 4);
+    if (report.warnings.length > 4) shown.push(`…and ${report.warnings.length - 4} more note(s)`);
+    addCard(`Scope Notes & Warnings (${report.warnings.length})`, "WARNING", shown);
+  }
+
+  const fmtVal = (v: number | undefined, unit: TradeFinanceAuditReport["checks"][number]["unit"], c: string) => {
+    if (v === undefined || !Number.isFinite(v)) return "—";
+    if (unit === "PCT") return `${v.toFixed(2)}%`;
+    if (unit === "DAYS") return `${v.toFixed(0)}d`;
+    if (unit === "X") return `${v.toFixed(2)}x`;
+    return formatTradeFinMoney(v, c);
+  };
+
+  const validSheetNames = new Set((state.xlsxModel?.sheets ?? []).map((s) => s.name.toLowerCase()));
+  for (const c of report.checks) {
+    const tr = el("tr");
+    tr.appendChild(el("td", "mono-sm", c.id));
+    const tdDesc = el("td");
+    tdDesc.appendChild(el("div", "fw-600", c.title));
+    tdDesc.appendChild(el("div", "mono-sm muted", c.detail));
+    tr.appendChild(tdDesc);
+    tr.appendChild(el("td", "mono-sm", fmtVal(c.expectedValue, c.unit, c.currency || ccy)));
+    tr.appendChild(el("td", "mono-sm", fmtVal(c.actualValue, c.unit, c.currency || ccy)));
+    const tdRefs = el("td");
+    const seenRefKeys = new Set<string>();
+    const uniqRefs = c.refs.filter((r) => {
+      const k = `${r.sourceKind ?? "xlsx"}:${r.sheet}!${r.address}`;
+      if (seenRefKeys.has(k)) return false;
+      seenRefKeys.add(k);
+      return true;
+    });
+    if (uniqRefs.length === 0) {
+      tdRefs.appendChild(el("span", "mono-sm muted", "—"));
+    } else {
+      uniqRefs.forEach((r, idx) => {
+        if (idx > 0) tdRefs.appendChild(document.createTextNode(" "));
+        if (r.sourceKind !== "pdf" && validSheetNames.has(r.sheet.toLowerCase())) {
+          const btn = el("button", "cell-jump-btn mono-sm", `${r.sheet}!${r.address}`);
+          btn.type = "button";
+          btn.addEventListener("click", () => jumpToWorkbookCell(r.sheet, r.address));
+          tdRefs.appendChild(btn);
+        } else {
+          const refText = r.sourceKind === "pdf" ? `${r.sheet} (${r.address})` : `${r.sheet}!${r.address}`;
+          tdRefs.appendChild(el("span", "mono-sm muted", refText));
+        }
+      });
+    }
+    tr.appendChild(tdRefs);
+    const tdSt = el("td");
+    tdSt.appendChild(
+      el(
+        "span",
+        `sev-badge ${c.status === "FAIL" ? "sev-red" : c.status === "WARNING" ? "sev-amber" : "sev-green"}`,
+        c.status === "WARNING" ? "WATCH" : c.status,
+      ),
+    );
+    tr.appendChild(tdSt);
+    tbody.appendChild(tr);
+  }
+}
+
+function wireTradeFinPanelEvents(): void {
+  const openBtn = document.getElementById("open-tradefin-btn");
+  const closeBtn = document.getElementById("close-tradefin-btn");
+  const panel = document.getElementById("tradefin-panel");
+  const exportXlsxBtn = document.getElementById("tradefin-export-xlsx-btn");
+  const copyMdBtn = document.getElementById("tradefin-copy-md-btn");
+
+  openBtn?.addEventListener("click", () => {
+    if (!panel) return;
+    const isHidden = panel.classList.contains("hidden");
+    if (isHidden) {
+      panel.classList.remove("hidden");
+      openBtn.setAttribute("aria-expanded", "true");
+      recomputeAndRenderTradeFinPanel();
+    } else {
+      closeTradeFinPanel();
+    }
+  });
+  closeBtn?.addEventListener("click", () => closeTradeFinPanel());
+
+  exportXlsxBtn?.addEventListener("click", () => {
+    if (!state.tradeFinReport) recomputeAndRenderTradeFinPanel();
+    if (!state.tradeFinReport || state.tradeFinReport.overallStatus === "INCOMPLETE") return;
+    try {
+      const bytes = exportTradeFinanceAuditXlsx(state.tradeFinReport, state.engagement);
+      const base =
+        state.tradeFinReport.sourceName
+          .replace(/\.(?:xlsx|csv|tsv|pdf)$/i, "")
+          .replace(/[^A-Za-z0-9._-]+/g, "_")
+          .replace(/^\.+/, "")
+          .slice(0, 48) || "trade_finance";
+      triggerDownload(bytes, `${base}_Trade_Finance_Audit.xlsx`, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+    } catch (err) {
+      showErrorBanner(`Trade Finance .xlsx export failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  });
+
+  copyMdBtn?.addEventListener("click", async () => {
+    if (!state.tradeFinReport) recomputeAndRenderTradeFinPanel();
+    if (!state.tradeFinReport || state.tradeFinReport.overallStatus === "INCOMPLETE") return;
+    const gen = ++tradeFinCopyGen;
+    if (tradeFinCopyTimer) {
+      clearTimeout(tradeFinCopyTimer);
+      tradeFinCopyTimer = null;
+    }
+    const md = renderTradeFinanceMarkdown(state.tradeFinReport, state.engagement)
+      .replace(/\r\n?/g, "\n")
+      .replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f\u00AD\u061C\u200B-\u200F\u2028-\u202E\u2060-\u2069\uFEFF]/g, "?");
+    copyMdBtn.textContent = "Copy TradeFin Memo";
+    try {
+      await navigator.clipboard.writeText(md);
+      if (gen !== tradeFinCopyGen || panel?.classList.contains("hidden")) return;
+      copyMdBtn.textContent = "Copied TradeFin Memo ✓";
+      if (tradeFinCopyTimer) clearTimeout(tradeFinCopyTimer);
+      tradeFinCopyTimer = setTimeout(() => {
+        if (gen !== tradeFinCopyGen) return;
+        copyMdBtn.textContent = "Copy TradeFin Memo";
+        tradeFinCopyTimer = null;
+      }, 2000);
+    } catch {
+      if (gen === tradeFinCopyGen) {
+        copyMdBtn.textContent = "Copy TradeFin Memo";
+        showErrorBanner("Clipboard write blocked by browser — download Trade Finance .xlsx instead.");
       }
     }
   });
