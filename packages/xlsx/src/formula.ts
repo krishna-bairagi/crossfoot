@@ -1444,6 +1444,8 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       if (opts?.coerceDirectScalars && !resolveAstToRefNode(a, ctx)) {
         const ev = evaluateAst(a, ctx);
         if (ev.status !== "OK") return { status: ev.status, errorCode: ev.errorCode, reason: ev.reason };
+        // RT127-08: Reject LAMBDA values in *_ADD strict aggregation handlers!
+        if (opts?.rejectNonFinite && ev.lambda) return { status: "ERROR", errorCode: "#VALUE!" };
         if (ev.matrix) {
           if (ev.matrixErrors) {
             const firstErr = Object.values(ev.matrixErrors)[0];
@@ -1470,7 +1472,8 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
           nums.push(ev.value ? 1 : 0);
         } else if (typeof ev.value === "string") {
           const s = ev.value.trim();
-          const n = s !== "" ? Number(s) : NaN;
+          // RT127-23: Restrict direct string coercion to decimal/scientific notation (never accept "0x10", "0b10", "0o10", "Infinity"!)
+          const n = /^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i.test(s) ? Number(s) : NaN;
           if (Number.isFinite(n)) nums.push(n);
           else if (!opts.ignoreDirectNonNumericText) return { status: "ERROR", errorCode: "#VALUE!" };
         }
@@ -1493,37 +1496,171 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
 
   switch (fn) {
     case "SUM":
+    case "SUM_ADD":
     case "LEGACY.SUM": {
-      if (fn === "LEGACY.SUM" && (args.length < 1 || args.some((a) => a.kind === "empty_arg"))) {
+      const isStrictSum = fn === "LEGACY.SUM" || fn === "SUM_ADD";
+      if (isStrictSum && (args.length < 1 || args.some((a) => a.kind === "empty_arg"))) {
         return { status: "ERROR", errorCode: "#VALUE!" };
       }
-      const r = collectNums(args, { coerceDirectScalars: true });
+      const r = collectNums(args, { coerceDirectScalars: true, rejectNonFinite: fn === "SUM_ADD" });
       if (r.status !== "OK") return r;
-      return { status: "OK", value: r.nums.reduce((a, b) => a + b, 0) };
+      let sumVal = r.nums.reduce((a, b) => a + b, 0);
+      // RT127-11: Cancellation-aware balanced summation fallback when naive accumulation overflows mid-sum (e.g., 1e308 + 1e308 - 1e308 = 1e308)!
+      if (fn === "SUM_ADD" && !Number.isFinite(sumVal)) {
+        const pos: number[] = [];
+        const neg: number[] = [];
+        for (const x of r.nums) {
+          if (x >= 0) pos.push(x);
+          else neg.push(x);
+        }
+        let acc = 0;
+        let pi = 0;
+        let ni = 0;
+        while (pi < pos.length || ni < neg.length) {
+          if (pi < pos.length && (acc <= 0 || ni >= neg.length)) {
+            acc += pos[pi++]!;
+          } else {
+            acc += neg[ni++]!;
+          }
+          if (!Number.isFinite(acc)) break;
+        }
+        sumVal = acc;
+      }
+      return fn === "SUM_ADD" && !Number.isFinite(sumVal) ? { status: "ERROR", errorCode: "#NUM!" } : { status: "OK", value: sumVal };
     }
     case "AVERAGE":
+    case "AVERAGE_ADD":
     case "LEGACY.AVERAGE": {
-      if (fn === "LEGACY.AVERAGE" && (args.length < 1 || args.some((a) => a.kind === "empty_arg"))) {
+      const isStrictAvg = fn === "LEGACY.AVERAGE" || fn === "AVERAGE_ADD";
+      if (isStrictAvg && (args.length < 1 || args.some((a) => a.kind === "empty_arg"))) {
         return { status: "ERROR", errorCode: "#VALUE!" };
       }
-      const r = collectNums(args, { coerceDirectScalars: true });
+      const r = collectNums(args, { coerceDirectScalars: true, rejectNonFinite: fn === "AVERAGE_ADD" });
       if (r.status !== "OK") return r;
       if (r.nums.length === 0) return { status: "ERROR", errorCode: "#DIV/0!" };
-      return { status: "OK", value: r.nums.reduce((a, b) => a + b, 0) / r.nums.length };
+      const sumVal = r.nums.reduce((a, b) => a + b, 0);
+      if (Number.isFinite(sumVal)) return { status: "OK", value: sumVal / r.nums.length };
+      // Overflow-safe scaled average for AVERAGE_ADD / AVERAGE
+      let maxAbs = 0;
+      for (let i = 0; i < r.nums.length; i++) if (Math.abs(r.nums[i]!) > maxAbs) maxAbs = Math.abs(r.nums[i]!);
+      if (maxAbs === 0) return { status: "OK", value: 0 };
+      let sumScaled = 0;
+      for (let i = 0; i < r.nums.length; i++) sumScaled += r.nums[i]! / maxAbs;
+      const avg = (sumScaled / r.nums.length) * maxAbs;
+      return Number.isFinite(avg) ? { status: "OK", value: avg } : { status: "ERROR", errorCode: "#NUM!" };
     }
     case "COUNT":
+    case "COUNT_ADD":
     case "LEGACY.COUNT": {
-      if (fn === "LEGACY.COUNT" && (args.length < 1 || args.some((a) => a.kind === "empty_arg"))) {
+      const isStrictCnt = fn === "LEGACY.COUNT" || fn === "COUNT_ADD";
+      if (isStrictCnt && (args.length < 1 || args.some((a) => a.kind === "empty_arg"))) {
         return { status: "ERROR", errorCode: "#VALUE!" };
+      }
+      if (fn === "COUNT_ADD") {
+        // RT127-09: Excel/Calc COUNT semantics — skip error cells in ranges/matrices and direct error scalars (while propagating UNSUPPORTED/#CYCLE! and rejecting LAMBDA/non-finite)!
+        let cnt = 0;
+        for (const a of args) {
+          const refNode = resolveAstToRefNode(a, ctx);
+          if (refNode) {
+            const mat = readRefOrRangeMatrix2DLazy(refNode, ctx);
+            if (mat.status !== "OK") return mat;
+            for (const row of mat.grid) {
+              for (const cell of row) {
+                if (cell.status === "UNSUPPORTED" || (cell.status === "ERROR" && cell.errorCode === "#CYCLE!")) return cell;
+                if (cell.status === "OK" && typeof cell.value === "number") {
+                  if (!Number.isFinite(cell.value)) return { status: "ERROR", errorCode: "#NUM!" };
+                  cnt++;
+                }
+              }
+            }
+          } else {
+            const ev = evaluateAst(a, ctx);
+            if (ev.status === "UNSUPPORTED" || (ev.status === "ERROR" && ev.errorCode === "#CYCLE!")) return ev;
+            if (ev.status === "ERROR") continue;
+            if (ev.lambda) return { status: "ERROR", errorCode: "#VALUE!" };
+            if (ev.matrix) {
+              for (let r = 0; r < ev.matrix.length; r++) {
+                for (let c = 0; c < ev.matrix[r]!.length; c++) {
+                  if (ev.matrixErrors?.[`${r},${c}`]) continue;
+                  const v = ev.matrix[r]![c];
+                  if (typeof v === "number") {
+                    if (!Number.isFinite(v)) return { status: "ERROR", errorCode: "#NUM!" };
+                    cnt++;
+                  }
+                }
+              }
+            } else if (typeof ev.value === "number") {
+              if (!Number.isFinite(ev.value)) return { status: "ERROR", errorCode: "#NUM!" };
+              cnt++;
+            } else if (typeof ev.value === "boolean") {
+              cnt++;
+            } else if (typeof ev.value === "string") {
+              const s = ev.value.trim();
+              if (/^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i.test(s) && Number.isFinite(Number(s))) cnt++;
+            }
+          }
+        }
+        return { status: "OK", value: cnt };
       }
       const r = collectNums(args, { coerceDirectScalars: true, ignoreDirectNonNumericText: true });
       if (r.status !== "OK") return r;
       return { status: "OK", value: r.nums.length };
     }
     case "COUNTA":
+    case "COUNTA_ADD":
     case "LEGACY.COUNTA": {
-      if (fn === "LEGACY.COUNTA" && (args.length < 1 || args.some((a) => a.kind === "empty_arg"))) {
+      const isStrictCntA = fn === "LEGACY.COUNTA" || fn === "COUNTA_ADD";
+      if (isStrictCntA && (args.length < 1 || args.some((a) => a.kind === "empty_arg"))) {
         return { status: "ERROR", errorCode: "#VALUE!" };
+      }
+      if (fn === "COUNTA_ADD") {
+        // RT127-09 & RT127-10: Excel/Calc COUNTA semantics — count non-null cells INCLUDING "" and error cells in ranges/matrices & direct scalars (while propagating UNSUPPORTED/#CYCLE! and rejecting LAMBDA/non-finite)!
+        let count = 0;
+        for (const a of args) {
+          const refNode = resolveAstToRefNode(a, ctx);
+          if (refNode) {
+            const mat = readRefOrRangeMatrix2DLazy(refNode, ctx);
+            if (mat.status !== "OK") return mat;
+            for (const row of mat.grid) {
+              for (const cell of row) {
+                if (cell.status === "UNSUPPORTED" || (cell.status === "ERROR" && cell.errorCode === "#CYCLE!")) return cell;
+                if (cell.status === "ERROR") {
+                  count++;
+                } else if (cell.value !== null && cell.value !== undefined) {
+                  if (typeof cell.value === "number" && !Number.isFinite(cell.value)) return { status: "ERROR", errorCode: "#NUM!" };
+                  count++;
+                }
+              }
+            }
+          } else {
+            const ev = evaluateAst(a, ctx);
+            if (ev.status === "UNSUPPORTED" || (ev.status === "ERROR" && ev.errorCode === "#CYCLE!")) return ev;
+            if (ev.status === "ERROR") {
+              count++;
+              continue;
+            }
+            if (ev.lambda) return { status: "ERROR", errorCode: "#VALUE!" };
+            if (ev.matrix) {
+              for (let r = 0; r < ev.matrix.length; r++) {
+                for (let c = 0; c < ev.matrix[r]!.length; c++) {
+                  if (ev.matrixErrors?.[`${r},${c}`]) {
+                    count++;
+                    continue;
+                  }
+                  const v = ev.matrix[r]![c];
+                  if (v !== null && v !== undefined) {
+                    if (typeof v === "number" && !Number.isFinite(v)) return { status: "ERROR", errorCode: "#NUM!" };
+                    count++;
+                  }
+                }
+              }
+            } else if (ev.value !== null && ev.value !== undefined) {
+              if (typeof ev.value === "number" && !Number.isFinite(ev.value)) return { status: "ERROR", errorCode: "#NUM!" };
+              count++;
+            }
+          }
+        }
+        return { status: "OK", value: count };
       }
       let count = 0;
       for (const a of args) {
@@ -1549,7 +1686,9 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
         }
         const r = collectRangeCells(a, ctx);
         if (r.status !== "OK") return { status: r.status, errorCode: r.errorCode, reason: r.reason };
-        for (const v of r.values) if (v !== null && v !== "") count++;
+        for (const v of r.values) {
+          if (v !== null && v !== "") count++;
+        }
       }
       return { status: "OK", value: count };
     }
@@ -1608,22 +1747,32 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       return { status: "OK", value: count };
     }
     case "MIN":
+    case "MIN_ADD":
     case "LEGACY.MIN": {
-      if (fn === "LEGACY.MIN" && (args.length < 1 || args.some((a) => a.kind === "empty_arg"))) {
+      const isStrictMin = fn === "LEGACY.MIN" || fn === "MIN_ADD";
+      if (isStrictMin && (args.length < 1 || args.some((a) => a.kind === "empty_arg"))) {
         return { status: "ERROR", errorCode: "#VALUE!" };
       }
-      const r = collectNums(args, { coerceDirectScalars: true });
+      const r = collectNums(args, { coerceDirectScalars: true, rejectNonFinite: fn === "MIN_ADD" });
       if (r.status !== "OK") return r;
-      return { status: "OK", value: r.nums.length ? Math.min(...r.nums) : 0 };
+      if (r.nums.length === 0) return { status: "OK", value: 0 };
+      let mn = r.nums[0]!;
+      for (let i = 1; i < r.nums.length; i++) if (r.nums[i]! < mn) mn = r.nums[i]!;
+      return { status: "OK", value: mn };
     }
     case "MAX":
+    case "MAX_ADD":
     case "LEGACY.MAX": {
-      if (fn === "LEGACY.MAX" && (args.length < 1 || args.some((a) => a.kind === "empty_arg"))) {
+      const isStrictMax = fn === "LEGACY.MAX" || fn === "MAX_ADD";
+      if (isStrictMax && (args.length < 1 || args.some((a) => a.kind === "empty_arg"))) {
         return { status: "ERROR", errorCode: "#VALUE!" };
       }
-      const r = collectNums(args, { coerceDirectScalars: true });
+      const r = collectNums(args, { coerceDirectScalars: true, rejectNonFinite: fn === "MAX_ADD" });
       if (r.status !== "OK") return r;
-      return { status: "OK", value: r.nums.length ? Math.max(...r.nums) : 0 };
+      if (r.nums.length === 0) return { status: "OK", value: 0 };
+      let mx = r.nums[0]!;
+      for (let i = 1; i < r.nums.length; i++) if (r.nums[i]! > mx) mx = r.nums[i]!;
+      return { status: "OK", value: mx };
     }
     case "ABS":
     case "ABS_ADD":
@@ -12651,9 +12800,10 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       return Number.isFinite(out) ? { status: "OK", value: out } : { status: "ERROR", errorCode: "#NUM!" };
     }
     case "COUNTBLANK":
+    case "COUNTBLANK_ADD":
     case "LEGACY.COUNTBLANK": {
       if (args.length !== 1) return { status: "ERROR", errorCode: "#VALUE!" };
-      if (fn === "LEGACY.COUNTBLANK" && args[0]!.kind === "empty_arg") return { status: "ERROR", errorCode: "#VALUE!" };
+      if ((fn === "LEGACY.COUNTBLANK" || fn === "COUNTBLANK_ADD") && args[0]!.kind === "empty_arg") return { status: "ERROR", errorCode: "#VALUE!" };
       const refNode = resolveAstToRefNode(args[0]!, ctx);
       if (!refNode) {
         // RT78-18: Propagate underlying error (#DIV/0!, #REF!) from error expressions instead of masking as #VALUE!
@@ -12661,12 +12811,17 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
         if (ev.status !== "OK") return ev;
         return { status: "ERROR", errorCode: "#VALUE!" };
       }
+      if (refNode.kind === "range" && (refNode.start.sheetEnd || refNode.end.sheetEnd)) {
+        return { status: "ERROR", errorCode: "#VALUE!" };
+      }
       if (refNode.kind === "ref") {
+        // RT127-22: Reject single-cell 3D refs (Sheet1:Sheet3!A1) & treat undefined single-cell as blank!
+        if (refNode.ref.sheetEnd) return { status: "ERROR", errorCode: "#VALUE!" };
         const sh = refNode.ref.sheet ?? ctx.currentSheet;
         const r = ctx.getCellValue(sh, refNode.ref.col, refNode.ref.row);
         if (r.status === "UNSUPPORTED" || (r.status === "ERROR" && r.reason?.startsWith("Circular reference"))) return r;
         if (r.status !== "OK") return { status: "OK", value: 0 };
-        return { status: "OK", value: r.value === null || r.value === "" ? 1 : 0 };
+        return { status: "OK", value: r.value === null || r.value === undefined || r.value === "" ? 1 : 0 };
       }
       // RT21-09: Iterate range cells directly — ERROR cells are non-blank (0 contribution), matching Excel/Calc!
       const sheet = refNode.start.sheet ?? ctx.currentSheet;
@@ -12688,10 +12843,13 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       return { status: "OK", value: blanks };
     }
     case "AVERAGEA":
+    case "AVERAGEA_ADD":
     case "LEGACY.AVERAGEA":
     case "MAXA":
+    case "MAXA_ADD":
     case "LEGACY.MAXA":
     case "MINA":
+    case "MINA_ADD":
     case "LEGACY.MINA":
     case "STDEVA":
     case "STDEVA_ADD":
@@ -12705,7 +12863,7 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     case "VARPA":
     case "VARPA_ADD":
     case "LEGACY.VARPA": {
-      const isAddStatA = fn === "STDEVA_ADD" || fn === "STDEVPA_ADD" || fn === "VARA_ADD" || fn === "VARPA_ADD";
+      const isAddStatA = fn.endsWith("_ADD");
       if (
         args.length < 1 ||
         ((fn === "LEGACY.AVERAGEA" || fn === "LEGACY.MAXA" || fn === "LEGACY.MINA" || isAddStatA) && args.some((a) => a.kind === "empty_arg"))
@@ -12773,19 +12931,19 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
         }
       }
       // RT21-18: Explicit loops (NEVER Math.max(...vals) spread) to prevent RangeError on large ranges!
-      if (fn === "MAXA" || fn === "LEGACY.MAXA") {
+      if (fn === "MAXA" || fn === "MAXA_ADD" || fn === "LEGACY.MAXA") {
         if (vals.length === 0) return { status: "OK", value: 0 };
         let mx = vals[0]!;
         for (let i = 1; i < vals.length; i++) if (vals[i]! > mx) mx = vals[i]!;
         return { status: "OK", value: mx };
       }
-      if (fn === "MINA" || fn === "LEGACY.MINA") {
+      if (fn === "MINA" || fn === "MINA_ADD" || fn === "LEGACY.MINA") {
         if (vals.length === 0) return { status: "OK", value: 0 };
         let mn = vals[0]!;
         for (let i = 1; i < vals.length; i++) if (vals[i]! < mn) mn = vals[i]!;
         return { status: "OK", value: mn };
       }
-      if (fn === "AVERAGEA" || fn === "LEGACY.AVERAGEA") {
+      if (fn === "AVERAGEA" || fn === "AVERAGEA_ADD" || fn === "LEGACY.AVERAGEA") {
         if (vals.length === 0) return { status: "ERROR", errorCode: "#DIV/0!" };
         const directSum = vals.reduce((a, b) => a + b, 0);
         if (Number.isFinite(directSum)) return { status: "OK", value: directSum / vals.length };

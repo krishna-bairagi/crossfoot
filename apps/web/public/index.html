@@ -356,6 +356,7 @@
         <button id="open-capalloc-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="capalloc-panel" title="Audit Institutional Corporate Capital Allocation, Share Buyback EPS Accretion, Dividend Sustainability, SBC Stealth Dilution, Total Shareholder Return (TSR) &amp; ROIC-WACC Spread">Capital Alloc</button>
         <button id="open-rx-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="rx-panel" title="Audit Chapter 11 Restructuring Valuation, Distressed Debt Recovery Waterfall, §1129(b) Absolute Priority Rule (APR), Fulcrum Security &amp; Exit Leverage">Ch.11 Recovery</button>
         <button id="open-pf-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="pf-panel" title="Audit Project Finance CFADS Waterfall, Multi-Period DSCR, Distribution Lock-Up Traps, LLCR / PLCR Debt Sizing, DSRA Funding &amp; Tax Equity Partnership Flip">Project Finance</button>
+        <button id="open-divrecap-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="divrecap-panel" title="Audit Institutional Dividend Recapitalization, HoldCo PIK Toggle Accrual, Sponsor Cash-Out Realized DPI, Pro Forma Leverage &amp; §548 Solvency / RP Basket Capacity">Dividend Recap</button>
         <button id="open-dealroom-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="dealroom-panel" title="Run Unified 100-Pillar Institutional IC Deal-Room Diligence Suite &amp; Composite Score">IC Deal-Room Suite</button>
         <button id="open-model-diff-btn" class="mini-btn" type="button" title="Compare Excel Model v1 vs v2 cell-by-cell & formula-by-formula">Excel v1 vs v2 Diff</button>
         <button id="rollover-btn" class="mini-btn hidden" type="button">Compare Prior Q3 (Rollover)</button>
@@ -3979,6 +3980,37 @@
       </div>
     </section>
 
+    <!-- v13.7.0 (ALL-TIME HISTORIC 1,500 CANONICAL FUNCTIONS · 100-PILLAR IC DEAL-ROOM!): Interactive Dividend Recapitalization, HoldCo PIK Toggle & Solvency Drawer -->
+    <section id="divrecap-panel" class="panel divrecap-panel hidden" role="region" aria-label="Institutional Dividend Recapitalization, HoldCo PIK Toggle, Sponsor Cash-Out DPI and Solvency Audit">
+      <div class="panel-head">
+        <div class="pane-controls">
+          <h2>Dividend Recapitalization, HoldCo PIK Toggle &amp; §548 Solvency Audit</h2>
+          <span id="divrecap-summary" class="mono-sm" aria-live="polite"></span>
+        </div>
+        <div class="pane-controls">
+          <button id="divrecap-export-xlsx-btn" class="mini-btn" type="button" disabled>DivRecap .xlsx</button>
+          <button id="divrecap-copy-md-btn" class="mini-btn" type="button" disabled>Copy Recap Memo</button>
+          <button id="close-divrecap-btn" class="mini-btn" type="button">Close</button>
+        </div>
+      </div>
+      <div id="divrecap-summary-grid" class="covenants-grid"></div>
+      <div class="table-wrap">
+        <table class="audit-table">
+          <thead>
+            <tr>
+              <th>ID</th>
+              <th>Sources &amp; Uses / Sponsor DPI / Leverage / PIK / Solvency Check</th>
+              <th>Expected</th>
+              <th>Actual</th>
+              <th>Cells</th>
+              <th>Status</th>
+            </tr>
+          </thead>
+          <tbody id="divrecap-checks-tbody"></tbody>
+        </table>
+      </div>
+    </section>
+
     <!-- v3.0.0 / v12.2.0: Unified 100-Pillar Institutional IC Deal-Room Diligence Suite Drawer (100×1% = 100% EXACT!) -->
     <section id="dealroom-panel" class="panel dealroom-panel hidden">
       <div class="panel-head">
@@ -4254,7 +4286,7 @@
   </div>
 
   <footer class="footer">
-    <div><strong>Crossfoot v13.6.0</strong> &mdash; Automated mathematical tie-out (not a GAAP audit opinion or attestation). 100% client-side verification (<code>CSP connect-src 'none'</code>).</div>
+    <div><strong>Crossfoot v13.7.0</strong> &mdash; Automated mathematical tie-out (not a GAAP audit opinion or attestation). 100% client-side verification (<code>CSP connect-src 'none'</code>).</div>
   </footer>
 
   <script type="module" src="./main.js"></script>

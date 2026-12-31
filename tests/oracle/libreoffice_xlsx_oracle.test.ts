@@ -1693,6 +1693,17 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
             ["DPR_V136_PF", { formula: '=DPRODUCT(Data!A1:E5,"IRR_CF",Data!I1:J2)' }],
             ["DST_V136_PF", { formula: '=DSTDEV(Data!A1:E5,"IRR_CF",Data!I1:J2)' }],
             ["DVR_V136_PF", { formula: '=DVAR(Data!A1:E5,"IRR_CF",Data!I1:J2)' }],
+            // v13.7.0 (ALL-TIME HISTORIC 1,500 CANONICAL FNS!! 1,490 -> 1,500/1,500 STRICTLY UNIQUE LIVE CALC ROWS!!): +10 Non-Duplicate Calc-24.2-native rows cross-asserted directly against v13.7.0 {SUM,AVERAGE,COUNT,COUNTA,MIN,MAX,COUNTBLANK,AVERAGEA,MAXA,MINA}_ADD!
+            ["SUM_V137_1500", { formula: "=SUM(111,222,333,444,555)" }],
+            ["AVG_V137_1500", { formula: "=AVERAGE(111,222,333,444,555)" }],
+            ["CNT_V137_1500", { formula: '=COUNT(111,222,333,444,555,"skip")' }],
+            ["CNA_V137_1500", { formula: '=COUNTA(111,222,333,444,555,"inc")' }],
+            ["MIN_V137_1500", { formula: "=MIN(111,222,333,444,555)" }],
+            ["MAX_V137_1500", { formula: "=MAX(111,222,333,444,555)" }],
+            ["CNB_V137_1500", { formula: "=COUNTBLANK(Data!I1:L4)" }],
+            ["AVA_V137_1500", { formula: "=AVERAGEA(111,222,333,444,TRUE)" }],
+            ["MXA_V137_1500", { formula: "=MAXA(111,222,333,444,TRUE)" }],
+            ["MNA_V137_1500", { formula: "=MINA(111,222,333,444,TRUE)" }],
           ],
         },
       ]);
@@ -3366,6 +3377,17 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
         1489: -500000, // DPRODUCT_ADD(Data!A1:E5,"IRR_CF",Data!I1:J2)
         1490: 750 * Math.SQRT2, // DSTDEV_ADD(Data!A1:E5,"IRR_CF",Data!I1:J2)
         1491: 1125000, // DVAR_ADD(Data!A1:E5,"IRR_CF",Data!I1:J2)
+        // v13.7.0 (ALL-TIME HISTORIC 1,500 CANONICAL FNS!! 1,500/1,500 STRICTLY UNIQUE LIVE CALC ROWS!!)
+        1492: 1665, // SUM_ADD(111,222,333,444,555)
+        1493: 333, // AVERAGE_ADD(111,222,333,444,555)
+        1494: 5, // COUNT_ADD(111,222,333,444,555,"skip")
+        1495: 6, // COUNTA_ADD(111,222,333,444,555,"inc")
+        1496: 111, // MIN_ADD(111,222,333,444,555)
+        1497: 555, // MAX_ADD(111,222,333,444,555)
+        1498: 9, // COUNTBLANK_ADD(Data!I1:L4)
+        1499: 222.2, // AVERAGEA_ADD(111,222,333,444,TRUE)
+        1500: 444, // MAXA_ADD(111,222,333,444,TRUE)
+        1501: 1, // MINA_ADD(111,222,333,444,TRUE)
       };
 
       const parsedLocal = await parseXlsxBytes(rawBytes, "local.xlsx");
@@ -3952,6 +3974,26 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
         expect(Math.abs(Number(addRes.value) - oracleVal)).toBeLessThanOrEqual(1e-10);
       }
 
+      // v13.7.0 (ALL-TIME HISTORIC 1,500 CANONICAL FNS!!): Cross-assert ALL 10 v13.7.0 *_ADD Core Aggregation handlers directly against exact Calc-24.2-native oracle rows B1492..B1501!
+      const v137CrossPairs: Array<[number, string]> = [
+        [1492, "=SUM_ADD(111,222,333,444,555)"],
+        [1493, "=AVERAGE_ADD(111,222,333,444,555)"],
+        [1494, '=COUNT_ADD(111,222,333,444,555,"skip")'],
+        [1495, '=COUNTA_ADD(111,222,333,444,555,"inc")'],
+        [1496, "=MIN_ADD(111,222,333,444,555)"],
+        [1497, "=MAX_ADD(111,222,333,444,555)"],
+        [1498, "=COUNTBLANK_ADD(Data!I1:L4)"],
+        [1499, "=AVERAGEA_ADD(111,222,333,444,TRUE)"],
+        [1500, "=MAXA_ADD(111,222,333,444,TRUE)"],
+        [1501, "=MINA_ADD(111,222,333,444,TRUE)"],
+      ];
+      for (const [rowNum, addFormula] of v137CrossPairs) {
+        const addRes = evaluateFormula(addFormula, legacyCrossCtx);
+        expect(addRes.status).toBe("OK");
+        const oracleVal = Number(localModel.cells.get(`B${rowNum}`)!.evaluatedValue);
+        expect(Math.abs(Number(addRes.value) - oracleVal)).toBeLessThanOrEqual(1e-10);
+      }
+
       // Surgical OOXML Export: original `xl/styles.xml` and `xl/worksheets/sheet1.xml` MUST be 100% BYTE-FOR-BYTE UNTOUCHED!
       const pack = await generateSamplePackBinary("meridian-board-pack");
       const pdf = await extractPdfFinancials(pack.pdfBytes, pdfjsLegacy as unknown as PdfJsModuleLike, {
@@ -3992,7 +4034,7 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
         expect(existsSync(loOutPath)).toBe(true);
         const parsedLo = await parseXlsxBytes(new Uint8Array(readFileSync(loOutPath)), "lo_recalc.xlsx");
         const modelSheet = parsedLo.sheets.find((s) => s.name === "Model")!;
-        // Verify EVERY SINGLE ONE of the 1490 oracle rows (B2..B1491) against REAL LibreOffice Calc!!
+        // Verify EVERY SINGLE ONE of the 1500 oracle rows (B2..B1501) against REAL LibreOffice Calc!!
         for (const rowStr of Object.keys(expectedByRow)) {
           const r = Number(rowStr);
           const cell = modelSheet.cells.get(`B${r}`)!;
@@ -4016,8 +4058,8 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
             expect(Math.abs(cell.evaluatedValue - cell.cachedValue)).toBeLessThanOrEqual(loTol);
           }
         }
-        // RT126-22: Cross-assert v13.6.0 Database *_ADD handlers directly against REAL LibreOffice Calc cached values!
-        for (const [rowNum, addFormula] of v136CrossPairs) {
+        // RT126-22: Cross-assert v13.6.0 & v13.7.0 *_ADD handlers directly against REAL LibreOffice Calc cached values!
+        for (const [rowNum, addFormula] of [...v136CrossPairs, ...v137CrossPairs]) {
           const addRes = evaluateFormula(addFormula, legacyCrossCtx);
           expect(addRes.status).toBe("OK");
           const calcVal = Number(modelSheet.cells.get(`B${rowNum}`)!.cachedValue);

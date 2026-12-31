@@ -136,6 +136,7 @@ import {
   formatCapAllocMoney,
   formatRxMoney,
   formatPfMoney,
+  formatDivRecapMoney,
   type BinderAuditReport,
   type CovenantComplianceReport,
   type CrossfootReport,
@@ -245,6 +246,7 @@ import {
   type CapitalAllocationReport,
   type RestructuringRecoveryReport,
   type ProjectFinanceReport,
+  type DividendRecapReport,
   type SaasCohortAuditReport,
   type EngagementMetadata,
   type ForensicAuditReport,
@@ -18363,5 +18365,149 @@ export function exportProjectFinanceAuditXlsx(
   return buildCleanXlsxBytes([
     { name: "_Crossfoot_PF_Audit", rows: [...metaRows, ...summaryRows, ...checkRows] },
     { name: "_Crossfoot_PF_Periods", rows: periodRows },
+  ]);
+}
+
+/**
+ * v13.7.0: Export 2-tab Institutional Dividend Recapitalization, HoldCo PIK Toggle & Sponsor Cash-Out Workpaper
+ * with live Excel `=COUNTA`, `=COUNTIF`, `=SUM`, and `=MAX` formulas.
+ */
+export function exportDividendRecapAuditXlsx(
+  report: DividendRecapReport,
+  engagement?: EngagementMetadata,
+): Uint8Array {
+  const clip = (s: string) =>
+    s
+      .replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]/g, " ")
+      .replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g, "")
+      .slice(0, 32000);
+  const safeText = (s: string) => {
+    const c = clip(s);
+    return /^[=+\-@\t\r\n]/.test(c) || /^[=+\-@]/.test(c.trimStart()) ? `'${c}` : c;
+  };
+  const m = report.metrics;
+  const ccy = m.currency || "USD";
+  const isZeroDec = /^(?:JPY|KRW|VND|CLP|IDR|HUF|ISK|TWD)$/i.test(ccy);
+  const moneyStyleIdx = isZeroDec ? 8 : 5;
+  const fmtMOpt = (v: number | undefined) => (v !== undefined && Number.isFinite(v) ? formatDivRecapMoney(v, ccy) : "—");
+  const fmtXOpt = (v: number | undefined) => (v !== undefined && Number.isFinite(v) ? `${v.toFixed(2)}×` : "—");
+  const fmtPOpt = (v: number | undefined) => (v !== undefined && Number.isFinite(v) ? `${v.toFixed(1)}%` : "—");
+
+  const metaRows: SimpleSheetInput["rows"] = [
+    [`Crossfoot Institutional Dividend Recapitalization, HoldCo PIK Toggle & Solvency Workpaper (v${CROSSFOOT_VERSION})`],
+    ["Portfolio Company / Deal Model", safeText(engagement?.clientName || report.sourceName)],
+    ["Transaction Period", safeText(engagement?.engagementPeriod ?? "Dividend Recap Audit")],
+    ["Prepared By / Reviewer", safeText(`${engagement?.preparedBy ?? "—"} / ${engagement?.reviewer ?? "—"}`)],
+    ["Dividend Recap Score", safeText(`${m.divRecapScore}/100 (Grade ${m.divRecapGrade}) · ${report.overallStatus}`)],
+    ["Sponsor Cash-Out & DPI", safeText(`Sponsor Dividend ${fmtMOpt(m.sponsorDividend)} · Orig Equity ${fmtMOpt(m.originalSponsorEquity)} · Realized DPI ${fmtXOpt(m.realizedDpiX)} · Cash-Out ${fmtPOpt(m.cashOutPctOfEquity)}`)],
+    ["Pro Forma Leverage & Coverage", safeText(`OpCo Lev ${fmtXOpt(m.pfOpcoLeverageX)} · Gross Lev ${fmtXOpt(m.pfGrossLeverageX)} · Net Lev ${fmtXOpt(m.pfNetLeverageX)} · Cash Int Cov ${fmtXOpt(m.pfCashInterestCovX)} · Total Cov ${fmtXOpt(m.pfTotalInterestCovX)}`)],
+    ["Solvency & RP Basket", safeText(`EV ${fmtMOpt(m.enterpriseValue)} · Solvency Surplus ${fmtMOpt(m.solvencySurplus)} (${fmtPOpt(m.equityCushionPct)}) · RP Basket ${fmtMOpt(m.rpBasketCapacity)} · Headroom ${fmtMOpt(m.rpBasketHeadroom)}`)],
+    ["Evaluated At", safeText(report.evaluatedAtIso)],
+  ];
+
+  const headerRowNum = metaRows.length + 8; // Row 17
+  const firstDataRow = headerRowNum + 1; // Row 18
+  const lastDataRow = firstDataRow + Math.max(0, report.checks.length - 1);
+  const hasChecks = report.checks.length > 0;
+
+  const summaryRows: SimpleSheetInput["rows"] = [
+    [],
+    ["Dividend Recap Audit Summary Metric", "Live Formula", "Status"],
+    [
+      "Total Dividend Recap Checks",
+      hasChecks ? { formula: `=COUNTA(A${firstDataRow}:A${lastDataRow})`, value: report.checks.length, styleIdx: 8 } : { value: 0, styleIdx: 8 },
+      safeText(report.overallStatus),
+    ],
+    [
+      "Passed Checks (PASS)",
+      hasChecks ? { formula: `=COUNTIF(J${firstDataRow}:J${lastDataRow},"PASS")`, value: report.passCount, styleIdx: 8 } : { value: 0, styleIdx: 8 },
+      "GREEN",
+    ],
+    [
+      "Watch Checks (WARNING)",
+      hasChecks ? { formula: `=COUNTIF(J${firstDataRow}:J${lastDataRow},"WARNING")`, value: report.warningCount, styleIdx: 8 } : { value: 0, styleIdx: 8 },
+      "AMBER",
+    ],
+    [
+      "Failed Checks (FAIL)",
+      hasChecks ? { formula: `=COUNTIF(J${firstDataRow}:J${lastDataRow},"FAIL")`, value: report.failCount, styleIdx: 8 } : { value: 0, styleIdx: 8 },
+      "RED",
+    ],
+    [],
+    ["Check ID", "Kind", "Sheet", "Category", "Check Title", "Unit", "Expected", "Actual", "Variance", "Status", "Severity", "Cells", "Detail"],
+  ];
+
+  const metricCell = (v: number | undefined, u: DividendRecapReport["checks"][number]["unit"]): SimpleSheetInput["rows"][number][number] => {
+    if (v === undefined || !Number.isFinite(v)) return "—";
+    if (u === "PCT") return { value: v / 100, styleIdx: 4 };
+    if (u === "MULTIPLE" || u === "YEARS") return { value: v, styleIdx: 5 };
+    return { value: v, styleIdx: moneyStyleIdx };
+  };
+  const unitLabel = (u: DividendRecapReport["checks"][number]["unit"], c: string) =>
+    u === "MONEY" ? c : u === "PCT" ? "%" : u === "YEARS" ? "Yrs" : "×";
+
+  const checkRows: SimpleSheetInput["rows"] = report.checks.map((c) => {
+    const uniqRefs = [...new Set(c.refs.map((r) => `${r.sheet}!${r.address}`))];
+    return [
+      safeText(c.id),
+      safeText(c.kind),
+      safeText(c.sheetName),
+      safeText(c.category),
+      safeText(c.title),
+      safeText(unitLabel(c.unit, c.currency || ccy)),
+      metricCell(c.expectedValue, c.unit),
+      metricCell(c.actualValue, c.unit),
+      metricCell(c.variance, c.unit),
+      safeText(c.status),
+      safeText(c.severity),
+      safeText(uniqRefs.join(", ") || "—"),
+      safeText(c.detail),
+    ];
+  });
+
+  const numCell = (v: number | undefined): SimpleSheetInput["rows"][number][number] =>
+    v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: moneyStyleIdx } : "—";
+  const pctCell = (v: number | undefined): SimpleSheetInput["rows"][number][number] =>
+    v !== undefined && Number.isFinite(v) ? { value: v / 100, styleIdx: 4 } : "—";
+
+  const pikRows: SimpleSheetInput["rows"] = [
+    ["Period", safeText(`Opening HoldCo PIK (${ccy})`), "PIK Coupon Rate (%)", safeText(`Accrued PIK Interest (${ccy})`), safeText(`Ending HoldCo PIK (${ccy})`)],
+  ];
+  const pFirst = 2;
+  for (const p of report.pikSchedule) {
+    pikRows.push([
+      safeText(p.periodLabel),
+      numCell(p.openingBalance),
+      pctCell(p.pikRatePct),
+      numCell(p.pikInterest),
+      numCell(p.endingBalance),
+    ]);
+  }
+  if (report.pikSchedule.length > 0) {
+    const pLast = pikRows.length;
+    const intrVals = report.pikSchedule.map((p) => p.pikInterest).filter((v): v is number => v !== undefined && Number.isFinite(v));
+    let lastEndRow = -1;
+    let lastEndVal: number | undefined;
+    for (let i = 0; i < report.pikSchedule.length; i++) {
+      const eb = report.pikSchedule[i]!.endingBalance;
+      if (eb !== undefined && Number.isFinite(eb)) {
+        lastEndRow = pFirst + i;
+        lastEndVal = eb;
+      }
+    }
+    pikRows.push([
+      "Total Accrued PIK / Final Balance (Live Formulas)",
+      "—",
+      "—",
+      intrVals.length > 0 ? { formula: `=SUM(D${pFirst}:D${pLast})`, value: intrVals.reduce((a, b) => a + b, 0), styleIdx: moneyStyleIdx } : "—",
+      lastEndRow > 0 && lastEndVal !== undefined ? { formula: `=E${lastEndRow}`, value: lastEndVal, styleIdx: moneyStyleIdx } : "—",
+    ]);
+  } else {
+    pikRows.push(["No Multi-Period PIK Schedule Detected", "—", "—", "—", numCell(m.endingPikBalance)]);
+  }
+
+  return buildCleanXlsxBytes([
+    { name: "_Crossfoot_DivRecap_Audit", rows: [...metaRows, ...summaryRows, ...checkRows] },
+    { name: "_Crossfoot_PIK_Schedule", rows: pikRows },
   ]);
 }

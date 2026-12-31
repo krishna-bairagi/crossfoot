@@ -276,6 +276,9 @@ import {
   formatPfMoney,
   renderProjectFinanceMarkdown,
   runProjectFinanceAudit,
+  formatDivRecapMoney,
+  renderDividendRecapMarkdown,
+  runDividendRecapAudit,
   formatChemUnitMoney,
   buildSaasAuditMemoMarkdown,
   buildSignOffLedgerCsv,
@@ -514,6 +517,7 @@ import {
   type CapitalAllocationReport,
   type RestructuringRecoveryReport,
   type ProjectFinanceReport,
+  type DividendRecapReport,
   type ReviewerSignOff,
   type RoundingMode,
   type SaasCohortAuditReport,
@@ -642,6 +646,7 @@ import {
   exportCapitalAllocationAuditXlsx,
   exportRestructuringRecoveryAuditXlsx,
   exportProjectFinanceAuditXlsx,
+  exportDividendRecapAuditXlsx,
   exportSaasCohortAuditXlsx,
   exportSensitivityXlsx,
   exportSurgicalAuditedXlsx,
@@ -859,6 +864,7 @@ interface StudioState {
   capAllocReport: CapitalAllocationReport | null;
   rxReport: RestructuringRecoveryReport | null;
   pfReport: ProjectFinanceReport | null;
+  divRecapReport: DividendRecapReport | null;
   dealRoomReport: DealRoomDiligenceReport | null;
   activeExcelRiskKind: string | null;
   excelRiskCursor: number;
@@ -1019,6 +1025,7 @@ const state: StudioState = {
   capAllocReport: null,
   rxReport: null,
   pfReport: null,
+  divRecapReport: null,
   dealRoomReport: null,
   activeExcelRiskKind: null,
   excelRiskCursor: 0,
@@ -1730,6 +1737,12 @@ async function switchActiveBinderDoc(idx: number): Promise<void> {
   state.capAllocReport = null;
   state.rxReport = null;
   state.pfReport = null;
+  state.divRecapReport = null;
+  divRecapCopyGen++;
+  if (divRecapCopyTimer) {
+    clearTimeout(divRecapCopyTimer);
+    divRecapCopyTimer = null;
+  }
   document.getElementById("pdf-diff-panel")?.classList.add("hidden");
   document.getElementById("export-pdf-diff-xlsx-btn")?.classList.add("hidden");
   document.getElementById("copy-pdf-diff-memo-btn")?.classList.add("hidden");
@@ -1838,6 +1851,7 @@ async function loadSamplePack(packId: string, opts?: { preserveBanner?: boolean 
   state.capAllocReport = null;
   state.rxReport = null;
   state.pfReport = null;
+  state.divRecapReport = null;
   document.getElementById("binder-panel")?.classList.add("hidden");
   document.getElementById("model-diff-panel")?.classList.add("hidden");
   document.getElementById("export-model-diff-xlsx-btn")?.classList.add("hidden");
@@ -2029,6 +2043,9 @@ function recomputeReportAndRender(): void {
     const pfPanelSolo = document.getElementById("pf-panel");
     if (pfPanelSolo && !pfPanelSolo.classList.contains("hidden")) recomputeAndRenderPfPanel();
     else state.pfReport = null;
+    const drPanelSolo = document.getElementById("divrecap-panel");
+    if (drPanelSolo && !drPanelSolo.classList.contains("hidden")) recomputeAndRenderDivRecapPanel();
+    else state.divRecapReport = null;
     return;
   }
 
@@ -2786,6 +2803,12 @@ function recomputeReportAndRender(): void {
     recomputeAndRenderPfPanel();
   } else {
     state.pfReport = null;
+  }
+  const divRecapPanel = document.getElementById("divrecap-panel");
+  if (divRecapPanel && !divRecapPanel.classList.contains("hidden")) {
+    recomputeAndRenderDivRecapPanel();
+  } else {
+    state.divRecapReport = null;
   }
   // RT11-15: Keep #ixbrl-facts-view synced on materiality/rounding/recipe changes!
   if (state.ixbrlResult) {
@@ -3967,6 +3990,7 @@ function resetByodSessionState(): void {
   state.capAllocReport = null;
   state.rxReport = null;
   state.pfReport = null;
+  state.divRecapReport = null;
   document.getElementById("binder-panel")?.classList.add("hidden");
   document.getElementById("model-diff-panel")?.classList.add("hidden");
   document.getElementById("export-model-diff-xlsx-btn")?.classList.add("hidden");
@@ -5628,6 +5652,7 @@ function wireEvents(): void {
   wireCapAllocPanelEvents();
   wireRxPanelEvents();
   wirePfPanelEvents();
+  wireDivRecapPanelEvents();
   wireDealRoomPanelEvents();
   wireManualSnipDrag();
 }
@@ -5750,6 +5775,7 @@ function resetSensitivityAndRiskUi(): void {
   state.capAllocReport = null;
   state.rxReport = null;
   state.pfReport = null;
+  state.divRecapReport = null;
   state.dealRoomReport = null;
   lastSensWorkbookFileName = "";
   const sensPanel = document.getElementById("sensitivity-panel");
@@ -7440,6 +7466,26 @@ function resetSensitivityAndRiskUi(): void {
   if (pfGrid) clearChildren(pfGrid);
   const pfTbody = document.getElementById("pf-checks-tbody");
   if (pfTbody) clearChildren(pfTbody);
+  document.getElementById("divrecap-panel")?.classList.add("hidden");
+  document.getElementById("open-divrecap-btn")?.setAttribute("aria-expanded", "false");
+  const drSummary = document.getElementById("divrecap-summary");
+  if (drSummary) drSummary.textContent = "";
+  const drExpBtn = document.getElementById("divrecap-export-xlsx-btn") as HTMLButtonElement | null;
+  if (drExpBtn) drExpBtn.disabled = true;
+  const drCopyBtn = document.getElementById("divrecap-copy-md-btn") as HTMLButtonElement | null;
+  divRecapCopyGen++;
+  if (divRecapCopyTimer) {
+    clearTimeout(divRecapCopyTimer);
+    divRecapCopyTimer = null;
+  }
+  if (drCopyBtn) {
+    drCopyBtn.disabled = true;
+    drCopyBtn.textContent = "Copy Recap Memo";
+  }
+  const drGrid = document.getElementById("divrecap-summary-grid");
+  if (drGrid) clearChildren(drGrid);
+  const drTbody = document.getElementById("divrecap-checks-tbody");
+  if (drTbody) clearChildren(drTbody);
   const autoGrid = document.getElementById("auto-summary-grid");
   if (autoGrid) clearChildren(autoGrid);
   const autoTbody = document.getElementById("auto-checks-tbody");
@@ -34962,6 +35008,227 @@ function wirePfPanelEvents(): void {
     } catch {
       if (gen === pfCopyGen) {
         showErrorBanner("Clipboard write blocked by browser — download ProjFin .xlsx instead.");
+      }
+    }
+  });
+}
+
+// ── v13.7.0 (ALL-TIME HISTORIC 1,500 CANONICAL FUNCTIONS!): Interactive Dividend Recapitalization, HoldCo PIK Toggle & Solvency Drawer ──
+let divRecapCopyGen = 0;
+let divRecapCopyTimer: ReturnType<typeof setTimeout> | null = null;
+
+function closeDivRecapPanel(): void {
+  const panel = document.getElementById("divrecap-panel");
+  const openBtn = document.getElementById("open-divrecap-btn");
+  if (panel) panel.classList.add("hidden");
+  if (openBtn) openBtn.setAttribute("aria-expanded", "false");
+  divRecapCopyGen++;
+  if (divRecapCopyTimer) {
+    clearTimeout(divRecapCopyTimer);
+    divRecapCopyTimer = null;
+  }
+  const copyBtn = document.getElementById("divrecap-copy-md-btn");
+  if (copyBtn) copyBtn.textContent = "Copy Recap Memo";
+}
+
+function recomputeAndRenderDivRecapPanel(): void {
+  const summaryEl = document.getElementById("divrecap-summary");
+  const gridEl = document.getElementById("divrecap-summary-grid");
+  const tbody = document.getElementById("divrecap-checks-tbody");
+  const exportBtn = document.getElementById("divrecap-export-xlsx-btn") as HTMLButtonElement | null;
+  const copyBtn = document.getElementById("divrecap-copy-md-btn") as HTMLButtonElement | null;
+  if (!summaryEl || !gridEl || !tbody) return;
+  clearChildren(gridEl);
+  clearChildren(tbody);
+
+  const activePdf = state.pdfModel && state.pdfModel.tables.length > 0 ? state.pdfModel : undefined;
+  if (!state.xlsxModel && !activePdf) {
+    summaryEl.textContent = "Upload an Excel (.xlsx / .csv) or PDF Dividend Recapitalization & HoldCo PIK model first.";
+    if (exportBtn) exportBtn.disabled = true;
+    if (copyBtn) copyBtn.disabled = true;
+    state.divRecapReport = null;
+    return;
+  }
+
+  const matDollars = Number(state.materialityMicro) / 1_000_000;
+  const matSelectEl = document.getElementById("materiality-select") as HTMLSelectElement | null;
+  const explicitZeroMat = Boolean(matSelectEl && matSelectEl.value === "custom" && matDollars === 0);
+  const report = runDividendRecapAudit(
+    {
+      xlsxModel: state.xlsxModel ?? undefined,
+      pdfDoc: activePdf,
+      sourceName: state.xlsxModel?.fileName || activePdf?.fileName || "workbook",
+    },
+    { materiality: matDollars > 0 ? matDollars : explicitZeroMat ? 0 : undefined },
+  );
+  state.divRecapReport = report;
+
+  if (report.overallStatus === "INCOMPLETE") {
+    summaryEl.textContent = report.warnings[0] || "No Dividend Recapitalization, HoldCo PIK Toggle, or Solvency schedule detected.";
+    if (exportBtn) exportBtn.disabled = true;
+    if (copyBtn) copyBtn.disabled = true;
+    return;
+  }
+  if (exportBtn) exportBtn.disabled = false;
+  if (copyBtn) copyBtn.disabled = false;
+
+  const m = report.metrics;
+  const ccy = m.currency || "USD";
+  const fmtM = (v: number | undefined) => (v !== undefined && Number.isFinite(v) ? formatDivRecapMoney(v, ccy) : "—");
+  const fmtX = (v: number | undefined) => (v !== undefined && Number.isFinite(v) ? `${v.toFixed(2)}×` : "—");
+  summaryEl.textContent = `DivRecap ${m.divRecapScore}/100 (${m.divRecapGrade}) · ${report.overallStatus} · Dividend ${fmtM(m.sponsorDividend)} · DPI ${fmtX(m.realizedDpiX)} · PF Lev ${fmtX(m.pfGrossLeverageX)} · ${report.passCount} Pass · ${report.warningCount} Watch · ${report.failCount} Fail`;
+
+  const cardSt = (list: DividendRecapReport["checks"]): "PASS" | "WARNING" | "FAIL" | "N/A" =>
+    list.length === 0 ? "N/A" : list.some((c) => c.status === "FAIL") ? "FAIL" : list.some((c) => c.status === "WARNING") ? "WARNING" : "PASS";
+  const addCard = (title: string, status: "PASS" | "WARNING" | "FAIL" | "N/A", lines: string[]) => {
+    const card = el("div", "covenant-card");
+    const head = el("div", "covenant-card-head");
+    head.appendChild(el("strong", "", title));
+    head.appendChild(
+      el(
+        "span",
+        `sev-badge ${status === "FAIL" ? "sev-red" : status === "WARNING" ? "sev-amber" : status === "N/A" ? "" : "sev-green"}`,
+        status === "WARNING" ? "WATCH" : status,
+      ),
+    );
+    card.appendChild(head);
+    for (const ln of lines) card.appendChild(el("div", "mono-sm", ln));
+    gridEl.appendChild(card);
+  };
+
+  const cSu = report.checks.filter((c) => c.kind === "DR_SOURCES_USES" || c.kind === "DR_SPONSOR_RETURNS" || c.kind === "DR_EVAL_ERROR");
+  const cLev = report.checks.filter((c) => c.kind === "DR_LEVERAGE_COVERAGE" || c.kind === "DR_PIK_SCHEDULE");
+  const cSolv = report.checks.filter((c) => c.kind === "DR_SOLVENCY_RP");
+
+  addCard("Sources & Uses · Sponsor Cash-Out", cardSt(cSu), [
+    `Sponsor Dividend: ${fmtM(m.sponsorDividend)} · Realized DPI: ${fmtX(m.realizedDpiX)}`,
+    `Sources: ${fmtM(m.totalSources)} · Uses: ${fmtM(m.totalUses)}`,
+  ]);
+  addCard("Pro Forma Leverage & HoldCo PIK", cardSt(cLev), [
+    `OpCo Lev: ${fmtX(m.pfOpcoLeverageX)} · Gross Lev: ${fmtX(m.pfGrossLeverageX)} · Cash Int Cov: ${fmtX(m.pfCashInterestCovX)}`,
+    `HoldCo PIK: ${fmtM(m.holdcoPikNotes)} · Ending PIK: ${fmtM(m.endingPikBalance)}`,
+  ]);
+  addCard("§548 Solvency & RP Basket", cardSt(cSolv), [
+    `Solvency Cushion: ${fmtM(m.solvencySurplus)} (${m.equityCushionPct !== undefined ? `${m.equityCushionPct.toFixed(1)}%` : "—"} of EV)`,
+    `RP Basket: ${fmtM(m.rpBasketCapacity)} · Headroom: ${fmtM(m.rpBasketHeadroom)}`,
+  ]);
+
+  const fmtVal = (v: number | undefined, unit: DividendRecapReport["checks"][number]["unit"], c: string) => {
+    if (v === undefined || !Number.isFinite(v)) return "—";
+    if (unit === "PCT") return `${v.toFixed(2)}%`;
+    if (unit === "MULTIPLE") return `${v.toFixed(2)}×`;
+    if (unit === "YEARS") return `${v.toFixed(1)}y`;
+    return formatDivRecapMoney(v, c);
+  };
+
+  const validSheetNames = new Set((state.xlsxModel?.sheets ?? []).map((s) => s.name.toLowerCase()));
+  for (const c of report.checks) {
+    const tr = el("tr");
+    tr.appendChild(el("td", "mono-sm", c.id));
+    const tdDesc = el("td");
+    tdDesc.appendChild(el("div", "fw-600", c.title));
+    tdDesc.appendChild(el("div", "mono-sm muted", c.detail));
+    tr.appendChild(tdDesc);
+    tr.appendChild(el("td", "mono-sm", fmtVal(c.expectedValue, c.unit, c.currency || ccy)));
+    tr.appendChild(el("td", "mono-sm", fmtVal(c.actualValue, c.unit, c.currency || ccy)));
+    const tdRefs = el("td");
+    const seenRefKeys = new Set<string>();
+    const uniqRefs = c.refs.filter((r) => {
+      const k = `${r.sheet}!${r.address}`;
+      if (seenRefKeys.has(k)) return false;
+      seenRefKeys.add(k);
+      return true;
+    });
+    if (uniqRefs.length === 0) {
+      tdRefs.appendChild(el("span", "mono-sm muted", "—"));
+    } else {
+      uniqRefs.forEach((r, idx) => {
+        if (idx > 0) tdRefs.appendChild(document.createTextNode(" "));
+        if (r.sourceKind !== "pdf" && validSheetNames.has(r.sheet.toLowerCase())) {
+          const btn = el("button", "cell-jump-btn mono-sm", `${r.sheet}!${r.address}`);
+          btn.type = "button";
+          btn.addEventListener("click", () => jumpToWorkbookCell(r.sheet, r.address));
+          tdRefs.appendChild(btn);
+        } else {
+          tdRefs.appendChild(el("span", "mono-sm muted", `${r.sheet}!${r.address}`));
+        }
+      });
+    }
+    tr.appendChild(tdRefs);
+    const tdSt = el("td");
+    tdSt.appendChild(
+      el(
+        "span",
+        `sev-badge ${c.status === "FAIL" ? "sev-red" : c.status === "WARNING" ? "sev-amber" : "sev-green"}`,
+        c.status === "WARNING" ? "WATCH" : c.status,
+      ),
+    );
+    tr.appendChild(tdSt);
+    tbody.appendChild(tr);
+  }
+}
+
+function wireDivRecapPanelEvents(): void {
+  const openBtn = document.getElementById("open-divrecap-btn");
+  const closeBtn = document.getElementById("close-divrecap-btn");
+  const panel = document.getElementById("divrecap-panel");
+  const exportXlsxBtn = document.getElementById("divrecap-export-xlsx-btn");
+  const copyMdBtn = document.getElementById("divrecap-copy-md-btn");
+
+  openBtn?.addEventListener("click", () => {
+    if (!panel) return;
+    const isHidden = panel.classList.contains("hidden");
+    if (isHidden) {
+      panel.classList.remove("hidden");
+      openBtn.setAttribute("aria-expanded", "true");
+      recomputeAndRenderDivRecapPanel();
+    } else {
+      closeDivRecapPanel();
+    }
+  });
+  closeBtn?.addEventListener("click", () => closeDivRecapPanel());
+
+  exportXlsxBtn?.addEventListener("click", () => {
+    if (!state.divRecapReport) recomputeAndRenderDivRecapPanel();
+    if (!state.divRecapReport || state.divRecapReport.overallStatus === "INCOMPLETE") return;
+    try {
+      const bytes = exportDividendRecapAuditXlsx(state.divRecapReport, state.engagement);
+      const base =
+        state.divRecapReport.sourceName
+          .replace(/\.(?:xlsx|csv|tsv|pdf)$/i, "")
+          .replace(/[^A-Za-z0-9._-]+/g, "_")
+          .replace(/^\.+/, "")
+          .slice(0, 48) || "dividend_recap";
+      triggerDownload(bytes, `${base}_Dividend_Recap_Audit.xlsx`, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+    } catch (err) {
+      showErrorBanner(`Dividend Recap .xlsx export failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  });
+
+  copyMdBtn?.addEventListener("click", async () => {
+    if (!state.divRecapReport) recomputeAndRenderDivRecapPanel();
+    if (!state.divRecapReport || state.divRecapReport.overallStatus === "INCOMPLETE") return;
+    const gen = ++divRecapCopyGen;
+    if (divRecapCopyTimer) {
+      clearTimeout(divRecapCopyTimer);
+      divRecapCopyTimer = null;
+    }
+    const md = renderDividendRecapMarkdown(state.divRecapReport, state.engagement)
+      .replace(/\r\n?/g, "\n")
+      .replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, "?");
+    try {
+      await navigator.clipboard.writeText(md);
+      if (gen !== divRecapCopyGen || panel?.classList.contains("hidden")) return;
+      copyMdBtn.textContent = "Copied Recap Memo ✓";
+      if (divRecapCopyTimer) clearTimeout(divRecapCopyTimer);
+      divRecapCopyTimer = setTimeout(() => {
+        if (gen !== divRecapCopyGen) return;
+        copyMdBtn.textContent = "Copy Recap Memo";
+        divRecapCopyTimer = null;
+      }, 2000);
+    } catch {
+      if (gen === divRecapCopyGen) {
+        showErrorBanner("Clipboard write blocked by browser — download DivRecap .xlsx instead.");
       }
     }
   });
