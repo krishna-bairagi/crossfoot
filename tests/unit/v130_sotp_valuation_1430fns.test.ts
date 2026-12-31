@@ -197,7 +197,7 @@ describe("Crossfoot v13.0.0 — LANDMARK 1,430 CANONICAL FUNCTIONS & Sum-of-the-
     const mainTs = readFileSync(join(process.cwd(), "apps/web/src/main.ts"), "utf8");
     expect(html).toContain('id="open-sotp-btn"');
     expect(html).toContain('id="sotp-panel"');
-    expect(html).toContain("Crossfoot v13.0.0");
+    expect(html).toMatch(/Crossfoot v13\.\d+\.\d+/);
     expect(html).not.toMatch(/\sstyle="/i);
     expect(mainTs).not.toMatch(/\.innerHTML\s*=/);
   });

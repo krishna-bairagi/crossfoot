@@ -117,4 +117,5 @@ export * from "./lboReturnsEngine.ts";
 export * from "./compsFootballFieldEngine.ts";
 export * from "./waterfallExitEngine.ts";
 export * from "./sotpValuationEngine.ts";
+export * from "./creditRatingCapacityEngine.ts";
 export * from "./dealRoom.ts";

@@ -129,6 +129,7 @@ import {
   formatWaterfallPrice,
   formatSotpMoney,
   formatSotpPrice,
+  formatCreditMoney,
   type BinderAuditReport,
   type CovenantComplianceReport,
   type CrossfootReport,
@@ -232,6 +233,7 @@ import {
   type CompsFootballFieldReport,
   type WaterfallExitReport,
   type SotpValuationReport,
+  type CreditRatingCapacityReport,
   type SaasCohortAuditReport,
   type EngagementMetadata,
   type ForensicAuditReport,
@@ -17367,7 +17369,7 @@ export function exportSotpValuationAuditXlsx(
 ): Uint8Array {
   const safeText = (s: unknown): string => {
     const str = String(s ?? "")
-      .replace(/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F-\x9F\u00AD\u061C\u200B-\u200F\u202A-\u202E\u2060-\u2069\uFEFF\uFFFE\uFFFF]/g, "")
+      .replace(/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F-\x9F\u00AD\u061C\u200B-\u200F\u2028-\u202E\u2060-\u2069\uFEFF\uFFFE\uFFFF]/g, "")
       .slice(0, 32000)
       .replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g, "");
     return /^(?:[=+\-@\t\r\n＝＋－＠]|\s+[=+\-@＝＋－＠])/.test(str) ? `'${str}` : str;
@@ -17503,5 +17505,133 @@ export function exportSotpValuationAuditXlsx(
   return buildCleanXlsxBytes([
     { name: "_Crossfoot_SOTP_Audit", rows: [...metaRows, ...summaryRows, ...checkRows] },
     { name: "_Crossfoot_SOTP_Parts", rows: partsRows },
+  ]);
+}
+
+/**
+ * Crossfoot v13.1.0 (1,440 CANONICAL FUNCTIONS):
+ * Export Institutional Credit Rating, Debt Capacity, Covenant Headroom & Maturity Wall Stress Matrix Workbook
+ * (2-Tab Live `=COUNTA`/`=COUNTIF` `_Crossfoot_Credit_Audit` + `_Crossfoot_Credit_Matrix`).
+ */
+export function exportCreditRatingCapacityAuditXlsx(
+  report: CreditRatingCapacityReport,
+  engagement?: EngagementMetadata,
+): Uint8Array {
+  const safeText = (s: unknown): string => {
+    const str = String(s ?? "")
+      .replace(/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F-\x9F\u00AD\u061C\u200B-\u200F\u2028-\u202E\u2060-\u2069\uFEFF\uFFFE\uFFFF]/g, "")
+      .slice(0, 32000)
+      .replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g, "");
+    return /^(?:[=+\-@\t\r\n＝＋－＠]|\s+[=+\-@＝＋－＠])/.test(str) ? `'${str}` : str;
+  };
+  const m = report.metrics;
+  const ccy = m.currency || "USD";
+  const fmt = (v: number | undefined, u: CreditRatingCapacityReport["checks"][number]["unit"], c: string, isVar = false) => {
+    if (v === undefined || !Number.isFinite(v)) return "—";
+    const sgn = isVar && v > 0 ? "+" : "";
+    if (u === "PCT") return isVar ? `${sgn}${v.toFixed(2)} pp` : `${v.toFixed(1)}%`;
+    if (u === "MULTIPLE") return `${sgn}${v.toFixed(2)}×`;
+    if (u === "RATING") return m.syntheticRating;
+    return `${sgn}${formatCreditMoney(v, c)}`;
+  };
+
+  const metaRows: SimpleSheetInput["rows"] = [
+    [`Crossfoot Institutional Credit Rating, Debt Capacity & Covenant Headroom Workpaper (v${CROSSFOOT_VERSION})`],
+    ["Borrower / Deal", safeText(engagement?.clientName || report.sourceName)],
+    ["Period / Facility", safeText(engagement?.engagementPeriod ?? "Credit Profile & Stress Matrix")],
+    ["Prepared By / Reviewer", safeText(`${engagement?.preparedBy ?? "—"} / ${engagement?.reviewer ?? "—"}`)],
+    ["Credit Audit Score", safeText(`${m.creditScore}/100 (Grade ${m.creditGrade}) · ${report.overallStatus} · Synthetic Rating: ${m.syntheticRating}`)],
+    ["Leverage & Coverage", safeText(`Net Lev ${m.netLeverageX !== undefined && Number.isFinite(m.netLeverageX) ? `${m.netLeverageX.toFixed(2)}×` : "—"} · Int Cov ${m.interestCoverageX !== undefined && Number.isFinite(m.interestCoverageX) ? `${m.interestCoverageX.toFixed(2)}×` : "—"} · Incremental Capacity ${m.incrementalDebtCapacity !== undefined ? formatCreditMoney(m.incrementalDebtCapacity, ccy) : "—"}`)],
+    [`Downside Stress (-${m.ebitdaShockPct ?? 20}% EBITDA / +${m.rateShockBps ?? 200}bps)`, safeText(`Stressed Net Lev ${m.stressedNetLeverageX !== undefined && Number.isFinite(m.stressedNetLeverageX) ? `${m.stressedNetLeverageX.toFixed(2)}×` : "—"} · Stressed Int Cov ${m.stressedInterestCoverageX !== undefined && Number.isFinite(m.stressedInterestCoverageX) ? `${m.stressedInterestCoverageX.toFixed(2)}×` : "—"}`)],
+    ["Evaluated At", safeText(report.evaluatedAtIso)],
+  ];
+
+  const headerRowNum = metaRows.length + 8; // Row 16
+  const firstDataRow = headerRowNum + 1; // Row 17
+  const lastDataRow = firstDataRow + Math.max(0, report.checks.length - 1);
+  const hasChecks = report.checks.length > 0;
+
+  const summaryRows: SimpleSheetInput["rows"] = [
+    [],
+    ["Credit Audit Summary Metric", "Live Formula", "Status"],
+    [
+      "Total Credit Checks",
+      hasChecks ? { formula: `=COUNTA(A${firstDataRow}:A${lastDataRow})`, value: report.checks.length, styleIdx: 8 } : { value: 0, styleIdx: 8 },
+      safeText(report.overallStatus),
+    ],
+    [
+      "Passed Checks (PASS)",
+      hasChecks ? { formula: `=COUNTIF(I${firstDataRow}:I${lastDataRow},"PASS")`, value: report.passCount, styleIdx: 8 } : { value: 0, styleIdx: 8 },
+      "GREEN",
+    ],
+    [
+      "Watch Checks (WARNING)",
+      hasChecks ? { formula: `=COUNTIF(I${firstDataRow}:I${lastDataRow},"WARNING")`, value: report.warningCount, styleIdx: 8 } : { value: 0, styleIdx: 8 },
+      "AMBER",
+    ],
+    [
+      "Failed Checks (FAIL)",
+      hasChecks ? { formula: `=COUNTIF(I${firstDataRow}:I${lastDataRow},"FAIL")`, value: report.failCount, styleIdx: 8 } : { value: 0, styleIdx: 8 },
+      "RED",
+    ],
+    [],
+    ["Check ID", "Kind", "Sheet", "Category", "Check Title", "Expected", "Actual", "Variance", "Status", "Severity", "Cells", "Detail"],
+  ];
+
+  const checkRows: SimpleSheetInput["rows"] = report.checks.map((c) => [
+    safeText(c.id),
+    safeText(c.kind),
+    safeText(c.sheetName),
+    safeText(c.category),
+    safeText(c.title),
+    safeText(fmt(c.expectedValue, c.unit, c.currency || ccy, false)),
+    safeText(fmt(c.actualValue, c.unit, c.currency || ccy, false)),
+    safeText(fmt(c.variance, c.unit, c.currency || ccy, true)),
+    safeText(c.status),
+    safeText(c.severity),
+    safeText(c.refs.map((r) => `${r.sheet}!${r.address}`).join(", ") || "—"),
+    safeText(c.detail),
+  ]);
+
+  const numCell = (v: number | undefined): SimpleSheetInput["rows"][number][number] =>
+    v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: /^(?:JPY|KRW|VND|CLP|IDR|HUF|ISK|TWD)$/i.test(ccy) ? 8 : 5 } : "—";
+  const decCell = (v: number | undefined): SimpleSheetInput["rows"][number][number] =>
+    v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: 5 } : "—";
+  const pctCell = (v: number | undefined): SimpleSheetInput["rows"][number][number] =>
+    v !== undefined && Number.isFinite(v) ? { value: v / 100, styleIdx: 4 } : "—";
+
+  const matrixRows: SimpleSheetInput["rows"] = [
+    ["Covenant / Credit Metric", "Actual", "Covenant Limit", "EBITDA Cushion / Headroom", "Status"],
+    ...report.covenants.map((cov) => [
+      safeText(cov.name),
+      cov.kind === "MIN_LIQUIDITY" ? numCell(cov.actual) : decCell(cov.actual),
+      cov.kind === "MIN_LIQUIDITY" ? numCell(cov.threshold) : decCell(cov.threshold),
+      cov.ebitdaCushionPct !== undefined ? pctCell(cov.ebitdaCushionPct) : numCell(cov.headroomAmount),
+      safeText(cov.status),
+    ]),
+    [],
+    ["Debt Maturity Year", safeText(`Principal Due (${ccy})`), "% of Total Debt", "", ""],
+  ];
+  const matFirstRow = matrixRows.length + 1;
+  for (const mb of report.maturities) {
+    matrixRows.push([safeText(mb.yearLabel), numCell(mb.amount), pctCell(mb.sharePct), "", ""]);
+  }
+  if (report.maturities.length > 0) {
+    const matLastRow = matrixRows.length;
+    const sumStyleIdx = /^(?:JPY|KRW|VND|CLP|IDR|HUF|ISK|TWD)$/i.test(ccy) ? 8 : 5;
+    // RT121-19 + RT121-32: Dynamic cached sum for % column (prevents STALE_CACHE on all-zero maturities!) + currency-aware styleIdx!
+    const pctCachedSum = report.maturities.reduce((a, b) => a + (Number.isFinite(b.sharePct) ? b.sharePct : 0), 0) / 100;
+    matrixRows.push([
+      "Total Scheduled Maturities (Live SUM)",
+      { formula: `=SUM(B${matFirstRow}:B${matLastRow})`, value: report.maturities.reduce((a, b) => a + b.amount, 0), styleIdx: sumStyleIdx },
+      { formula: `=SUM(C${matFirstRow}:C${matLastRow})`, value: pctCachedSum, styleIdx: 4 },
+      "",
+      "",
+    ]);
+  }
+
+  return buildCleanXlsxBytes([
+    { name: "_Crossfoot_Credit_Audit", rows: [...metaRows, ...summaryRows, ...checkRows] },
+    { name: "_Crossfoot_Credit_Matrix", rows: matrixRows },
   ]);
 }

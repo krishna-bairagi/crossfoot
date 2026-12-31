@@ -254,6 +254,9 @@ import {
   formatSotpPrice,
   renderSotpValuationMarkdown,
   runSotpValuationAudit,
+  formatCreditMoney,
+  renderCreditRatingCapacityMarkdown,
+  runCreditRatingCapacityAudit,
   formatChemUnitMoney,
   buildSaasAuditMemoMarkdown,
   buildSignOffLedgerCsv,
@@ -486,6 +489,7 @@ import {
   type CompsFootballFieldReport,
   type WaterfallExitReport,
   type SotpValuationReport,
+  type CreditRatingCapacityReport,
   type ReviewerSignOff,
   type RoundingMode,
   type SaasCohortAuditReport,
@@ -608,6 +612,7 @@ import {
   exportCompsFootballFieldAuditXlsx,
   exportWaterfallExitAuditXlsx,
   exportSotpValuationAuditXlsx,
+  exportCreditRatingCapacityAuditXlsx,
   exportSaasCohortAuditXlsx,
   exportSensitivityXlsx,
   exportSurgicalAuditedXlsx,
@@ -819,6 +824,7 @@ interface StudioState {
   compsReport: CompsFootballFieldReport | null;
   wfReport: WaterfallExitReport | null;
   sotpReport: SotpValuationReport | null;
+  creditReport: CreditRatingCapacityReport | null;
   dealRoomReport: DealRoomDiligenceReport | null;
   activeExcelRiskKind: string | null;
   excelRiskCursor: number;
@@ -973,6 +979,7 @@ const state: StudioState = {
   compsReport: null,
   wfReport: null,
   sotpReport: null,
+  creditReport: null,
   dealRoomReport: null,
   activeExcelRiskKind: null,
   excelRiskCursor: 0,
@@ -1953,6 +1960,8 @@ function recomputeReportAndRender(): void {
     if (sotpPanelSolo && !sotpPanelSolo.classList.contains("hidden")) recomputeAndRenderSotpPanel();
     const wfPanelSolo = document.getElementById("wf-panel");
     if (wfPanelSolo && !wfPanelSolo.classList.contains("hidden")) recomputeAndRenderWfPanel();
+    const crdPanelSolo = document.getElementById("credit-panel");
+    if (crdPanelSolo && !crdPanelSolo.classList.contains("hidden")) recomputeAndRenderCreditPanel();
     return;
   }
 
@@ -2674,6 +2683,12 @@ function recomputeReportAndRender(): void {
     recomputeAndRenderSotpPanel();
   } else {
     state.sotpReport = null;
+  }
+  const creditPanel = document.getElementById("credit-panel");
+  if (creditPanel && !creditPanel.classList.contains("hidden")) {
+    recomputeAndRenderCreditPanel();
+  } else {
+    state.creditReport = null;
   }
   // RT11-15: Keep #ixbrl-facts-view synced on materiality/rounding/recipe changes!
   if (state.ixbrlResult) {
@@ -5504,6 +5519,7 @@ function wireEvents(): void {
   wireCompsPanelEvents();
   wireWfPanelEvents();
   wireSotpPanelEvents();
+  wireCreditPanelEvents();
   wireDealRoomPanelEvents();
   wireManualSnipDrag();
 }
@@ -5620,6 +5636,7 @@ function resetSensitivityAndRiskUi(): void {
   state.compsReport = null;
   state.wfReport = null;
   state.sotpReport = null;
+  state.creditReport = null;
   state.dealRoomReport = null;
   lastSensWorkbookFileName = "";
   const sensPanel = document.getElementById("sensitivity-panel");
@@ -7190,6 +7207,26 @@ function resetSensitivityAndRiskUi(): void {
   if (sotpGrid) clearChildren(sotpGrid);
   const sotpTbody = document.getElementById("sotp-checks-tbody");
   if (sotpTbody) clearChildren(sotpTbody);
+  document.getElementById("credit-panel")?.classList.add("hidden");
+  document.getElementById("open-credit-btn")?.setAttribute("aria-expanded", "false");
+  const creditSummary = document.getElementById("credit-summary");
+  if (creditSummary) creditSummary.textContent = "";
+  const creditExpBtn = document.getElementById("credit-export-xlsx-btn") as HTMLButtonElement | null;
+  if (creditExpBtn) creditExpBtn.disabled = true;
+  const creditCopyBtn = document.getElementById("credit-copy-md-btn") as HTMLButtonElement | null;
+  creditCopyGen++;
+  if (creditCopyTimer) {
+    clearTimeout(creditCopyTimer);
+    creditCopyTimer = null;
+  }
+  if (creditCopyBtn) {
+    creditCopyBtn.disabled = true;
+    creditCopyBtn.textContent = "Copy Credit Memo";
+  }
+  const creditGrid = document.getElementById("credit-summary-grid");
+  if (creditGrid) clearChildren(creditGrid);
+  const creditTbody = document.getElementById("credit-checks-tbody");
+  if (creditTbody) clearChildren(creditTbody);
   const autoGrid = document.getElementById("auto-summary-grid");
   if (autoGrid) clearChildren(autoGrid);
   const autoTbody = document.getElementById("auto-checks-tbody");
@@ -33373,6 +33410,226 @@ function wireSotpPanelEvents(): void {
     } catch {
       if (gen === sotpCopyGen) {
         showErrorBanner("Clipboard write blocked by browser — download SOTP .xlsx instead.");
+      }
+    }
+  });
+}
+
+// v13.1.0 (1,440 CANONICAL FNS!!): Institutional Credit Rating, Debt Capacity, Covenant Headroom & Maturity Wall Drawer!
+let creditCopyTimer: ReturnType<typeof setTimeout> | null = null;
+let creditCopyGen = 0;
+
+function closeCreditPanel(): void {
+  const panel = document.getElementById("credit-panel");
+  const openBtn = document.getElementById("open-credit-btn");
+  panel?.classList.add("hidden");
+  openBtn?.setAttribute("aria-expanded", "false");
+  creditCopyGen++;
+  if (creditCopyTimer) {
+    clearTimeout(creditCopyTimer);
+    creditCopyTimer = null;
+  }
+  const copyBtn = document.getElementById("credit-copy-md-btn");
+  if (copyBtn) copyBtn.textContent = "Copy Credit Memo";
+}
+
+function recomputeAndRenderCreditPanel(): void {
+  const summaryEl = document.getElementById("credit-summary");
+  const gridEl = document.getElementById("credit-summary-grid");
+  const tbody = document.getElementById("credit-checks-tbody");
+  const exportBtn = document.getElementById("credit-export-xlsx-btn") as HTMLButtonElement | null;
+  const copyBtn = document.getElementById("credit-copy-md-btn") as HTMLButtonElement | null;
+  if (!summaryEl || !gridEl || !tbody) return;
+
+  const activePdf = state.pdfModel
+    ? applyTableScaleOverrides(state.pdfModel, state.tableScaleOverrides, state.roundingMode)
+    : undefined;
+
+  if (!state.xlsxModel && !activePdf) {
+    state.creditReport = null;
+    if (exportBtn) exportBtn.disabled = true;
+    if (copyBtn) copyBtn.disabled = true;
+    summaryEl.textContent = "Upload a Credit Memo, Lender Presentation or Debt Schedule (.xlsx/.csv/.pdf) to audit leverage, covenant headroom & maturity walls.";
+    clearChildren(gridEl);
+    clearChildren(tbody);
+    return;
+  }
+
+  const materialityDollars = Number(state.materialityMicro) / Number(DECIMAL_SCALE);
+  const report = runCreditRatingCapacityAudit(
+    {
+      xlsxModel: state.xlsxModel ?? undefined,
+      pdfDoc: activePdf,
+      sourceName: state.xlsxModel?.fileName ?? activePdf?.fileName ?? "Credit Memo Workbook",
+    },
+    { materiality: state.materialityMicro > 0n && Number.isFinite(materialityDollars) ? materialityDollars : undefined },
+  );
+  state.creditReport = report;
+  const hasData = report.overallStatus !== "INCOMPLETE";
+  if (exportBtn) exportBtn.disabled = !hasData;
+  if (copyBtn) copyBtn.disabled = !hasData;
+
+  clearChildren(gridEl);
+  clearChildren(tbody);
+
+  if (!hasData) {
+    summaryEl.textContent = report.warnings[0] ?? "No Credit Rating / Covenant Headroom / Maturity Wall table detected in active workbook.";
+    return;
+  }
+
+  const m = report.metrics;
+  const ccy = m.currency || "USD";
+  const fmtX = (v: number | undefined) => (v !== undefined && Number.isFinite(v) ? `${v.toFixed(2)}×` : "—");
+  const fmtP = (v: number | undefined) => (v !== undefined && Number.isFinite(v) ? `${v.toFixed(1)}%` : "—");
+  summaryEl.textContent = `Credit ${m.creditScore}/100 (${m.creditGrade}) · Rating ${m.syntheticRating} · ${report.overallStatus} · Net Lev ${fmtX(m.netLeverageX)} · ${report.passCount} Pass · ${report.warningCount} Watch · ${report.failCount} Fail`;
+
+  const cardSt = (list: CreditRatingCapacityReport["checks"]): "PASS" | "WARNING" | "FAIL" | "N/A" =>
+    list.length === 0 ? "N/A" : list.some((c) => c.status === "FAIL") ? "FAIL" : list.some((c) => c.status === "WARNING") ? "WARNING" : "PASS";
+  const addCard = (title: string, status: "PASS" | "WARNING" | "FAIL" | "N/A", lines: string[]) => {
+    const card = el("div", "covenant-card");
+    const head = el("div", "covenant-card-head");
+    head.appendChild(el("strong", "", title));
+    head.appendChild(
+      el(
+        "span",
+        `sev-badge ${status === "FAIL" ? "sev-red" : status === "WARNING" ? "sev-amber" : status === "N/A" ? "" : "sev-green"}`,
+        status === "WARNING" ? "WATCH" : status,
+      ),
+    );
+    card.appendChild(head);
+    for (const ln of lines) card.appendChild(el("div", "mono-sm", ln));
+    gridEl.appendChild(card);
+  };
+
+  const cRatios = report.checks.filter((c) => c.kind === "CREDIT_LEVERAGE_AND_COVERAGE" || c.kind === "CREDIT_EVAL_ERROR" || c.kind === "CREDIT_SYNTHETIC_RATING");
+  const cCov = report.checks.filter((c) => c.kind === "CREDIT_COVENANT_HEADROOM" || c.kind === "CREDIT_DOWNSIDE_STRESS");
+  const cMat = report.checks.filter((c) => c.kind === "CREDIT_MATURITY_WALL");
+
+  addCard("Synthetic Rating & Ratios", cardSt(cRatios), [
+    `Synthetic Rating: ${m.syntheticRating} · Net Lev: ${fmtX(m.netLeverageX)} · Int Cov: ${fmtX(m.interestCoverageX)}`,
+    `Incremental Debt Capacity: ${m.incrementalDebtCapacity !== undefined && Number.isFinite(m.incrementalDebtCapacity) ? formatCreditMoney(m.incrementalDebtCapacity, ccy) : "—"}`,
+  ]);
+  addCard("Covenant Headroom & Stress", cardSt(cCov), [
+    `Covenants Checked: ${report.covenants.length} · Stressed Net Lev (-${m.ebitdaShockPct ?? 20}%): ${fmtX(m.stressedNetLeverageX)}`,
+    `Stressed Int Cov (+${m.rateShockBps ?? 200}bps): ${fmtX(m.stressedInterestCoverageX)}`,
+  ]);
+  addCard("Debt Maturity Wall", cardSt(cMat), [
+    `2-Yr Refi Wall: ${fmtP(m.nearTermMaturityPct)} · Peak Year: ${fmtP(m.peakSingleYearMaturityPct)}`,
+    ...(report.warnings.length > 0 ? [`Warnings: ${report.warnings.length}`] : [`Maturity Buckets: ${report.maturities.length}`]),
+  ]);
+
+  const fmtVal = (v: number | undefined, unit: CreditRatingCapacityReport["checks"][number]["unit"], c: string) => {
+    if (v === undefined || !Number.isFinite(v)) return "—";
+    if (unit === "PCT") return `${v.toFixed(1)}%`;
+    if (unit === "MULTIPLE") return `${v.toFixed(2)}×`;
+    if (unit === "RATING") return m.syntheticRating;
+    return formatCreditMoney(v, c);
+  };
+
+  const validSheetNames = new Set((state.xlsxModel?.sheets ?? []).map((s) => s.name.toLowerCase()));
+  for (const c of report.checks) {
+    const tr = el("tr");
+    tr.appendChild(el("td", "mono-sm", c.id));
+    const tdDesc = el("td");
+    tdDesc.appendChild(el("div", "fw-600", c.title));
+    tdDesc.appendChild(el("div", "mono-sm muted", c.detail));
+    tr.appendChild(tdDesc);
+    tr.appendChild(el("td", "mono-sm", fmtVal(c.expectedValue, c.unit, c.currency || ccy)));
+    tr.appendChild(el("td", "mono-sm", fmtVal(c.actualValue, c.unit, c.currency || ccy)));
+    const tdRefs = el("td");
+    const seenRefKeys = new Set<string>();
+    const uniqueRefs = c.refs.filter((r) => {
+      const k = `${r.sheet}!${r.address}`;
+      if (seenRefKeys.has(k)) return false;
+      seenRefKeys.add(k);
+      return true;
+    });
+    if (uniqueRefs.length === 0) {
+      tdRefs.textContent = "—";
+    } else {
+      uniqueRefs.forEach((r, idx) => {
+        if (idx > 0) tdRefs.appendChild(document.createTextNode(" "));
+        if (validSheetNames.has(r.sheet.toLowerCase())) {
+          const btn = el("button", "cell-jump-btn mono-sm", `${r.sheet}!${r.address}`);
+          btn.type = "button";
+          btn.addEventListener("click", () => jumpToWorkbookCell(r.sheet, r.address));
+          tdRefs.appendChild(btn);
+        } else {
+          tdRefs.appendChild(el("span", "mono-sm muted", `${r.sheet}!${r.address}`));
+        }
+      });
+    }
+    tr.appendChild(tdRefs);
+    const tdSt = el("td");
+    tdSt.appendChild(
+      el(
+        "span",
+        `sev-badge ${c.status === "FAIL" ? "sev-red" : c.status === "WARNING" ? "sev-amber" : "sev-green"}`,
+        c.status === "WARNING" ? "WATCH" : c.status,
+      ),
+    );
+    tr.appendChild(tdSt);
+    tbody.appendChild(tr);
+  }
+}
+
+function wireCreditPanelEvents(): void {
+  const openBtn = document.getElementById("open-credit-btn");
+  const closeBtn = document.getElementById("close-credit-btn");
+  const panel = document.getElementById("credit-panel");
+  const exportXlsxBtn = document.getElementById("credit-export-xlsx-btn");
+  const copyMdBtn = document.getElementById("credit-copy-md-btn");
+
+  openBtn?.addEventListener("click", () => {
+    if (!panel) return;
+    const isHidden = panel.classList.contains("hidden");
+    if (isHidden) {
+      panel.classList.remove("hidden");
+      openBtn.setAttribute("aria-expanded", "true");
+      recomputeAndRenderCreditPanel();
+    } else {
+      closeCreditPanel();
+    }
+  });
+  closeBtn?.addEventListener("click", () => closeCreditPanel());
+
+  exportXlsxBtn?.addEventListener("click", () => {
+    if (!state.creditReport) recomputeAndRenderCreditPanel();
+    if (!state.creditReport || state.creditReport.overallStatus === "INCOMPLETE") return;
+    try {
+      const bytes = exportCreditRatingCapacityAuditXlsx(state.creditReport, state.engagement);
+      const base =
+        state.creditReport.sourceName
+          .replace(/\.(?:xlsx|csv|tsv|pdf)$/i, "")
+          .replace(/[^A-Za-z0-9._-]+/g, "_")
+          .replace(/^\.+/, "")
+          .slice(0, 48) || "credit_memo";
+      triggerDownload(bytes, `${base}_Credit_Rating_Audit.xlsx`, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+    } catch (err) {
+      showErrorBanner(`Credit .xlsx export failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  });
+
+  copyMdBtn?.addEventListener("click", async () => {
+    if (!state.creditReport) recomputeAndRenderCreditPanel();
+    if (!state.creditReport || state.creditReport.overallStatus === "INCOMPLETE") return;
+    const gen = ++creditCopyGen;
+    const md = renderCreditRatingCapacityMarkdown(state.creditReport, state.engagement)
+      .replace(/\r\n?/g, "\n")
+      .replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, "?");
+    try {
+      await navigator.clipboard.writeText(md);
+      if (gen !== creditCopyGen || panel?.classList.contains("hidden")) return;
+      copyMdBtn.textContent = "Copied Credit Memo ✓";
+      if (creditCopyTimer) clearTimeout(creditCopyTimer);
+      creditCopyTimer = setTimeout(() => {
+        if (gen !== creditCopyGen) return;
+        copyMdBtn.textContent = "Copy Credit Memo";
+        creditCopyTimer = null;
+      }, 2000);
+    } catch {
+      if (gen === creditCopyGen) {
+        showErrorBanner("Clipboard write blocked by browser — download Credit .xlsx instead.");
       }
     }
   });

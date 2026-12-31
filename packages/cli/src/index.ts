@@ -252,6 +252,8 @@ import {
   renderWaterfallExitMarkdown,
   runSotpValuationAudit,
   renderSotpValuationMarkdown,
+  runCreditRatingCapacityAudit,
+  renderCreditRatingCapacityMarkdown,
   runSaasCohortAudit,
   runThreeStatementModelAudit,
   runValuationAudit,
@@ -372,6 +374,7 @@ import {
   exportCompsFootballFieldAuditXlsx,
   exportWaterfallExitAuditXlsx,
   exportSotpValuationAuditXlsx,
+  exportCreditRatingCapacityAuditXlsx,
   exportSaasCohortAuditXlsx,
   exportSensitivityXlsx,
   exportSurgicalAuditedXlsx,
@@ -473,6 +476,10 @@ const VALUE_FLAGS = new Set([
   "exit-proceeds",
   "share-price",
   "shares",
+  "max-leverage",
+  "min-coverage",
+  "ebitda-shock",
+  "rate-shock",
   "currency",
   "rounding",
   "locale",
@@ -1032,6 +1039,10 @@ Usage:
   crossfoot sotp <model.xlsx|csv|tsv|pdf>
     [--share-price <$>] [--shares <N>] [--materiality <$>] [--currency <ISO>] [--client <name>] [--period <label>] [--prepared-by <init>] [--reviewer <init>]
     [--out-xlsx <sotp.xlsx>] [--out-memo <sotp.md>] [--json] [--fail-on-red]
+
+  crossfoot credit <model.xlsx|csv|tsv|pdf>
+    [--max-leverage <x>] [--min-coverage <x>] [--ebitda-shock <pct>] [--rate-shock <bps>] [--materiality <$>] [--currency <ISO>] [--client <name>] [--period <label>] [--prepared-by <init>] [--reviewer <init>]
+    [--out-xlsx <credit.xlsx>] [--out-memo <credit.md>] [--json] [--fail-on-red]
 
   crossfoot diligence <filing.pdf|ixbrl.htm|model.xlsx|csv> [companion.xlsx|pdf]
     [--period <label>] [--prior-period <label>] [--current-period <label>] [--materiality <$>]
@@ -14426,8 +14437,6 @@ export async function runCli(argv: string[]): Promise<number> {
   if (cmd === "waterfall") {
     const ALLOWED_WF_FLAGS = new Set([
       "exit-proceeds",
-  "share-price",
-  "shares",
       "materiality",
       "currency",
       "client",
@@ -14814,6 +14823,192 @@ export async function runCli(argv: string[]): Promise<number> {
       console.log(safeMd);
     }
     return flags.get("fail-on-red") && (sotpReport.failCount > 0 || sotpReport.overallStatus === "INCOMPLETE") ? 2 : 0;
+  }
+
+  // v13.1.0 (1,440 CANONICAL FNS!!): Institutional Credit Rating, Debt Capacity, Covenant Headroom & Maturity Wall Stress CLI!
+  if (cmd === "credit") {
+    const ALLOWED_CREDIT_FLAGS = new Set([
+      "max-leverage",
+      "min-coverage",
+      "ebitda-shock",
+      "rate-shock",
+      "materiality",
+      "currency",
+      "client",
+      "period",
+      "prepared-by",
+      "reviewer",
+      "out-xlsx",
+      "out-memo",
+      "json",
+      "fail-on-red",
+    ]);
+    const cleanErrVal = (v: unknown) =>
+      String(v ?? "")
+        .replace(/\x1b\[[0-9;?]*[A-Za-z]|\x1b[\]PX^_][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b[@-Z\\-_]/g, "")
+        .replace(/[\x00-\x1f\x7f-\x9f\u00AD\u061C\u200B-\u200F\u2028-\u202E\u2060-\u2069\uFEFF]/g, "?");
+    for (const k of flags.keys()) {
+      if (!ALLOWED_CREDIT_FLAGS.has(k)) {
+        console.error(`Error: Unknown flag '--${cleanErrVal(k)}' for 'crossfoot credit'.`);
+        return 1;
+      }
+    }
+    const modelPath = positionals[0];
+    if (!modelPath || positionals.length > 1) {
+      console.error(
+        "Usage: crossfoot credit <model.xlsx|csv|tsv|pdf> [--max-leverage <x>] [--min-coverage <x>] [--ebitda-shock <pct>] [--rate-shock <bps>] [--materiality <$>] [--currency <ISO>] [--client <name>] [--period <label>] [--prepared-by <init>] [--reviewer <init>] [--out-xlsx <path>] [--out-memo <path>] [--json] [--fail-on-red]",
+      );
+      return 1;
+    }
+
+    let creditCurrency: string | undefined;
+    if (flags.has("currency")) {
+      const raw = flags.get("currency");
+      const c = typeof raw === "string" ? raw.trim().toUpperCase() : "";
+      if (!/^[A-Z]{3}$/.test(c) || !KNOWN_FX_CURRENCIES.has(c)) {
+        console.error(`Error: --currency must be a supported ISO-4217 code (got "${cleanErrVal(raw)}").`);
+        return 1;
+      }
+      creditCurrency = c;
+    }
+    // RT121-31: Enforce per-flag allowed unit suffix (multiples only strip x/×, shock % only strips %, bps/materiality strip nothing!)
+    const parsePosOpt = (flagName: string, minVal: number, maxVal: number, suffixRe?: RegExp): number | undefined | "ERR" => {
+      if (!flags.has(flagName)) return undefined;
+      const raw = flags.get(flagName);
+      const t0 = typeof raw === "string" ? raw.trim() : "";
+      const t = suffixRe ? t0.replace(suffixRe, "").trim() : t0;
+      const n = t !== "" ? Number(t) : Number.NaN;
+      if (!Number.isFinite(n) || n < minVal || n > maxVal) {
+        console.error(`Error: --${flagName} must be in [${minVal}, ${maxVal}] (got "${cleanErrVal(raw)}").`);
+        return "ERR";
+      }
+      return n;
+    };
+    const maxLevOpt = parsePosOpt("max-leverage", 0.1, 50, /[x×]$/i);
+    if (maxLevOpt === "ERR") return 1;
+    const minCovOpt = parsePosOpt("min-coverage", 0.1, 50, /[x×]$/i);
+    if (minCovOpt === "ERR") return 1;
+    const ebitdaShockOpt = parsePosOpt("ebitda-shock", 0, 90, /%$/);
+    if (ebitdaShockOpt === "ERR") return 1;
+    const rateShockOpt = parsePosOpt("rate-shock", 0, 2000, /\s*bps$/i);
+    if (rateShockOpt === "ERR") return 1;
+    const matOpt = parsePosOpt("materiality", 0, 1e15);
+    if (matOpt === "ERR") return 1;
+
+    const outXlsx = flags.get("out-xlsx");
+    if (outXlsx === true || (typeof outXlsx === "string" && !outXlsx.trim())) {
+      console.error("Error: --out-xlsx requires a non-empty file path.");
+      return 1;
+    }
+    const outMemo = flags.get("out-memo");
+    if (outMemo === true || (typeof outMemo === "string" && !outMemo.trim())) {
+      console.error("Error: --out-memo requires a non-empty file path.");
+      return 1;
+    }
+    for (const sf of ["client", "period", "prepared-by", "reviewer"] as const) {
+      if (flags.has(sf) && (flags.get(sf) === true || !String(flags.get(sf)).trim())) {
+        console.error(`Error: --${sf} requires a non-empty string value.`);
+        return 1;
+      }
+    }
+    if (typeof outXlsx === "string") assertNotOverwritingInputs(outXlsx, [modelPath]);
+    if (typeof outMemo === "string") assertNotOverwritingInputs(outMemo, [modelPath]);
+    const crdCol = findOutputPathCollision([
+      ["out-xlsx", outXlsx],
+      ["out-memo", outMemo],
+    ]);
+    if (crdCol) {
+      console.error(`Error: ${crdCol}`);
+      return 1;
+    }
+
+    const mLow = modelPath.toLowerCase();
+    let xlsxModel: Awaited<ReturnType<typeof parseXlsxBytes>> | undefined;
+    let pdfModel: Awaited<ReturnType<typeof extractPdfFinancials>> | undefined;
+    try {
+      if (mLow.endsWith(".xlsx")) {
+        const b = readBoundedFile(modelPath, MAX_XLSX_BYTES, "XLSX");
+        xlsxModel = await parseXlsxBytes(b, basename(modelPath));
+      } else if (mLow.endsWith(".csv") || mLow.endsWith(".tsv")) {
+        const b = readBoundedFile(modelPath, MAX_XLSX_BYTES, "CSV/TSV");
+        let txt: string;
+        try {
+          txt = new TextDecoder("utf-8", { fatal: true }).decode(b);
+        } catch {
+          console.error("Error: CSV/TSV model is not valid UTF-8.");
+          return 1;
+        }
+        xlsxModel = await parseCsvWorkbook(txt, basename(modelPath));
+      } else if (mLow.endsWith(".pdf")) {
+        const b = readBoundedFile(modelPath, MAX_PDF_BYTES, "PDF");
+        pdfModel = await extractPdfFinancials(b, pdfjs, { fileName: basename(modelPath) });
+      } else {
+        console.error("Error: input to 'crossfoot credit' must be an .xlsx, .csv, .tsv, or .pdf credit memo workbook.");
+        return 1;
+      }
+    } catch (err) {
+      console.error(`Error reading '${cleanErrVal(modelPath)}': ${cleanErrVal(err instanceof Error ? err.message : String(err))}`);
+      return 1;
+    }
+
+    const engagement = {
+      clientName: typeof flags.get("client") === "string" ? String(flags.get("client")) : undefined,
+      engagementPeriod: typeof flags.get("period") === "string" ? String(flags.get("period")) : undefined,
+      preparedBy: typeof flags.get("prepared-by") === "string" ? String(flags.get("prepared-by")) : undefined,
+      reviewer: typeof flags.get("reviewer") === "string" ? String(flags.get("reviewer")) : undefined,
+    };
+
+    const crdReport = runCreditRatingCapacityAudit(
+      { xlsxModel, pdfDoc: pdfModel, sourceName: basename(modelPath) },
+      {
+        currency: creditCurrency,
+        materiality: matOpt,
+        maxLeverageCovenant: maxLevOpt,
+        minCoverageCovenant: minCovOpt,
+        ebitdaShockPct: ebitdaShockOpt,
+        rateShockBps: rateShockOpt,
+      },
+    );
+    const safeMd = renderCreditRatingCapacityMarkdown(crdReport, engagement)
+      .replace(/\r\n?/g, "\n")
+      .replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, "?");
+    if (typeof outXlsx === "string") {
+      if (crdReport.overallStatus === "INCOMPLETE") {
+        console.error("WARNING: Credit Rating & Debt Capacity Audit is INCOMPLETE (0 checks); skipping empty --out-xlsx write.");
+      } else {
+        try {
+          writeFileSync(outXlsx, exportCreditRatingCapacityAuditXlsx(crdReport, engagement));
+        } catch (err) {
+          console.error(`Error writing '${cleanErrVal(outXlsx)}': ${cleanErrVal(err instanceof Error ? err.message : String(err))}`);
+          return 1;
+        }
+      }
+    }
+    if (typeof outMemo === "string") {
+      if (crdReport.overallStatus === "INCOMPLETE") {
+        console.error("WARNING: Credit Rating & Debt Capacity Audit is INCOMPLETE (0 checks); skipping empty --out-memo write.");
+      } else {
+        try {
+          writeFileSync(outMemo, safeMd, "utf-8");
+        } catch (err) {
+          console.error(`Error writing '${cleanErrVal(outMemo)}': ${cleanErrVal(err instanceof Error ? err.message : String(err))}`);
+          return 1;
+        }
+      }
+    }
+
+    if (flags.get("json")) {
+      console.log(
+        JSON.stringify(crdReport, null, 2).replace(
+          /[\x7f-\x9f\u00AD\u061C\u200B-\u200F\u2028-\u202E\u2060-\u2069\uFEFF]/g,
+          (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`,
+        ),
+      );
+    } else {
+      for (const w of crdReport.warnings) console.error(`WARNING: ${cleanErrVal(w)}`);
+      console.log(safeMd);
+    }
+    return flags.get("fail-on-red") && (crdReport.failCount > 0 || crdReport.overallStatus === "INCOMPLETE") ? 2 : 0;
   }
 
   if (cmd === "covenants") {
