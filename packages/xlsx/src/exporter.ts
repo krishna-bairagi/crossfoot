@@ -263,6 +263,7 @@ import {
   formatCmbsMoney,
   formatBaselMoney,
   formatPrimeMoney,
+  formatFxdMoney,
   type CommodityAuditReport,
   type SovereignMuniAuditReport,
   type QuantAttribAuditReport,
@@ -271,6 +272,7 @@ import {
   type CmbsRmbsAuditReport,
   type BaselCapitalAuditReport,
   type PrimeBrokerageAuditReport,
+  type FxDerivativesAuditReport,
   type SaasCohortAuditReport,
   type EngagementMetadata,
   type ForensicAuditReport,
@@ -21571,5 +21573,206 @@ export function exportPrimeBrokerageMarginAuditXlsx(
   return buildCleanXlsxBytes([
     { name: "_Crossfoot_Prime_Margin_Audit", rows: [...metaRows, ...summaryRows, ...checkRows, ...warningRows] },
     { name: "_Crossfoot_Prime_Book_Schedule", rows: bookRows },
+  ]);
+}
+
+/**
+ * v15.3.0 (1,660 CANONICAL FNS · 31st ENTERPRISE SUPER-ENGINE):
+ * Export 2-tab live-formula Institutional FX Derivatives, Cross-Currency Swap (XCCY),
+ * CIP Basis, Garman-Kohlhagen Options Greeks & Volatility Smile Audit
+ * (`_Crossfoot_FX_Deriv_Audit` + `_Crossfoot_FX_Trade_Book`).
+ */
+export function exportFxDerivativesVolAuditXlsx(
+  report: FxDerivativesAuditReport,
+  meta?: EngagementMetadata,
+): Uint8Array {
+  const safeText = (v: unknown): string => {
+    const s = String(v ?? "")
+      .replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f\u00AD\u061C\u200B-\u200F\u2028-\u202E\u2060-\u2069\uFEFF\uFFFE\uFFFF]/g, "")
+      .slice(0, 32000);
+    return /^(?:[=+\-@\t\r\n]|\s+[=+\-@])/.test(s) ? `'${s}` : s;
+  };
+
+  const m = report.metrics;
+  const ccy = m.currency || "USD";
+  const moneyStyleIdx = ccy === "USD" ? 7 : 5;
+  const pctStyleIdx = 4;
+  const fm = (v?: number) => (v !== undefined && Number.isFinite(v) ? formatFxdMoney(v, ccy) : "—");
+  const fp = (v?: number) => (v !== undefined && Number.isFinite(v) ? `${v.toFixed(2)}%` : "—");
+  const fr = (v?: number) => (v !== undefined && Number.isFinite(v) ? v.toFixed(5) : "—");
+
+  const metaRows: SimpleSheetInput["rows"] = [
+    ["Crossfoot Institutional FX Derivatives, Cross-Currency Swap (XCCY), Garman-Kohlhagen & Volatility Smile Audit", "", `Engine v${report.version}`],
+    ["Source FX Desk / Valuation Model", safeText(report.sourceName), report.sourceKind.toUpperCase()],
+    ["Desk / Client", safeText(meta?.clientName ?? "—"), m.fxPair ? safeText(m.fxPair) : ""],
+    ["Valuation Date / Period", safeText(meta?.engagementPeriod ?? "—"), ""],
+    ["Prepared By / Reviewer", safeText(`${meta?.preparedBy ?? "—"} / ${meta?.reviewer ?? "—"}`), ""],
+    ["Evaluated At (UTC)", safeText(report.evaluatedAtIso), ""],
+    ["Overall Status / Score", safeText(report.overallStatus), safeText(`${m.fxdScore}/100 (${m.fxdGrade})`)],
+    [],
+  ];
+
+  const hasChecks = report.checks.length > 0;
+  const firstCheckRow = metaRows.length + 13; // row 21 exact!
+  const lastCheckRow = firstCheckRow + Math.max(0, report.checks.length - 1);
+
+  const summaryRows: SimpleSheetInput["rows"] = [
+    ["Key FX Forward, CIP Basis, Garman-Kohlhagen & Smile KPIs", "Value", "Context"],
+    [
+      "Total Audit Proofs",
+      hasChecks ? { formula: `=COUNTA(A${firstCheckRow}:A${lastCheckRow})`, value: report.checks.length } : 0,
+      "Live proof count",
+    ],
+    [
+      "Checks Passed (GREEN)",
+      hasChecks ? { formula: `=COUNTIF(G${firstCheckRow}:G${lastCheckRow},"PASS")`, value: report.passCount } : 0,
+      "Live PASS count",
+    ],
+    [
+      "Checks Warning (AMBER)",
+      hasChecks ? { formula: `=COUNTIF(G${firstCheckRow}:G${lastCheckRow},"WARNING")`, value: report.warningCount } : 0,
+      "Live WARNING count",
+    ],
+    [
+      "Checks Failed (RED)",
+      hasChecks ? { formula: `=COUNTIF(G${firstCheckRow}:G${lastCheckRow},"FAIL")`, value: report.failCount } : 0,
+      "Live FAIL count",
+    ],
+    [
+      "FX Spot / Forward Rate",
+      (m.spotRate ?? m.forwardRate) !== undefined && Number.isFinite(m.spotRate ?? m.forwardRate)
+        ? Number((m.spotRate ?? m.forwardRate)!.toFixed(5))
+        : "—",
+      safeText(`Spot ${fr(m.spotRate)} / Fwd ${fr(m.forwardRate)} / CIP ${fr(m.cipImpliedForward)} / Points ${m.forwardPointsPips !== undefined ? `${m.forwardPointsPips.toFixed(1)} pips` : "—"}`),
+    ],
+    [
+      "Cross-Currency (XCCY) CIP Basis (bps)",
+      m.xccyBasisBps !== undefined && Number.isFinite(m.xccyBasisBps) ? Number(m.xccyBasisBps.toFixed(1)) : "—",
+      safeText(`r_dom ${fp(m.domesticRatePct)} / r_for ${fp(m.foreignRatePct)} / Tenor ${m.tenorYrs !== undefined ? `${m.tenorYrs.toFixed(2)}y` : "—"}`),
+    ],
+    [
+      "Garman-Kohlhagen Call / Put & Delta",
+      (m.callPrice ?? m.putPrice) !== undefined && Number.isFinite(m.callPrice ?? m.putPrice)
+        ? Number((m.callPrice ?? m.putPrice)!.toFixed(5))
+        : "—",
+      safeText(`Call ${fr(m.callPrice)} (Δ ${m.callDelta !== undefined ? m.callDelta.toFixed(4) : "—"}) / Put ${fr(m.putPrice)} (Δ ${m.putDelta !== undefined ? m.putDelta.toFixed(4) : "—"})`),
+    ],
+    [
+      "FX Volatility Smile (ATM / 25Δ RR / 25Δ BF)",
+      (m.atmVolPct ?? m.impliedVolPct) !== undefined && Number.isFinite(m.atmVolPct ?? m.impliedVolPct)
+        ? { value: (m.atmVolPct ?? m.impliedVolPct)! / 100, styleIdx: pctStyleIdx }
+        : "—",
+      safeText(`ATM ${fp(m.atmVolPct ?? m.impliedVolPct)} / 25Δ RR ${fp(m.rr25Pct)} / 25Δ BF ${fp(m.bf25Pct)}`),
+    ],
+    [
+      "Cross-Currency Swap Net MTM & Book Notional",
+      m.xccySwapMtm !== undefined && Number.isFinite(m.xccySwapMtm) ? { value: m.xccySwapMtm, styleIdx: moneyStyleIdx } : "—",
+      safeText(`Dom Notional ${fm(m.domesticNotional)} / For Notional ${fm(m.foreignNotional)} / Book Notional ${fm(m.bookTotalNotional)}`),
+    ],
+    [],
+    ["Check ID", "Category", "Audit Proof", "Expected", "Actual", "Unit", "Status", "Source Cells", "Detail"],
+  ];
+
+  const metricCell = (
+    v: number | undefined,
+    u: FxDerivativesAuditReport["checks"][number]["unit"],
+  ): SimpleSheetInput["rows"][number][number] => {
+    if (v === undefined || !Number.isFinite(v)) return "—";
+    if (u === "MONEY") return { value: v, styleIdx: moneyStyleIdx };
+    if (u === "PCT") return { value: v / 100, styleIdx: pctStyleIdx };
+    if (u === "BPS" || u === "PIPS") return Number(v.toFixed(1));
+    if (u === "GREEK") return Number(v.toFixed(4));
+    return Number(v.toFixed(5));
+  };
+
+  const checkRows: SimpleSheetInput["rows"] = report.checks.map((c) => {
+    const uniqRefs = Array.from(
+      new Set(c.refs.map((r) => (r.sourceKind === "pdf" ? `${r.sheet} (${r.address})` : `${r.sheet}!${r.address}`))),
+    );
+    return [
+      safeText(c.id),
+      safeText(c.category),
+      safeText(c.title),
+      metricCell(c.expectedValue, c.unit),
+      metricCell(c.actualValue, c.unit),
+      safeText(c.unit === "MONEY" ? ccy : c.unit),
+      safeText(c.status),
+      safeText(uniqRefs.join(", ") || "—"),
+      safeText(c.detail),
+    ];
+  });
+
+  const moneyCell = (v?: number): SimpleSheetInput["rows"][number][number] =>
+    v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: moneyStyleIdx } : "—";
+
+  const tradeRows: SimpleSheetInput["rows"] = [
+    [
+      "Trade ID",
+      "FX Pair",
+      "Instrument",
+      safeText(`Notional (${ccy})`),
+      "Strike / Forward",
+      "Tenor (Yrs)",
+      "Implied Vol (%)",
+      "Spot Delta",
+      safeText(`MTM / PV (${ccy})`),
+    ],
+  ];
+
+  if (report.trades.length > 0) {
+    const firstRow = 2;
+    for (const tr of report.trades) {
+      tradeRows.push([
+        safeText(tr.tradeId),
+        safeText(tr.pair ?? "—"),
+        safeText(tr.instrumentType ?? "—"),
+        moneyCell(tr.notional),
+        tr.strikeOrRate !== undefined && Number.isFinite(tr.strikeOrRate) ? Number(tr.strikeOrRate.toFixed(5)) : "—",
+        tr.tenorYrs !== undefined && Number.isFinite(tr.tenorYrs) ? Number(tr.tenorYrs.toFixed(3)) : "—",
+        tr.impliedVolPct !== undefined && Number.isFinite(tr.impliedVolPct) ? { value: tr.impliedVolPct / 100, styleIdx: pctStyleIdx } : "—",
+        tr.delta !== undefined && Number.isFinite(tr.delta) ? Number(tr.delta.toFixed(4)) : "—",
+        moneyCell(tr.mtmPv),
+      ]);
+    }
+    const lastRow = firstRow + report.trades.length - 1;
+    const hasNot = report.trades.some((t) => t.notional !== undefined && Number.isFinite(t.notional));
+    const hasMtm = report.trades.some((t) => t.mtmPv !== undefined && Number.isFinite(t.mtmPv));
+    const sumNot = report.trades.reduce((a, t) => a + (t.notional ?? 0), 0);
+    const sumMtm = report.trades.reduce((a, t) => a + (t.mtmPv ?? 0), 0);
+    tradeRows.push([
+      "Total FX Derivatives Book",
+      "—",
+      "—",
+      hasNot ? { formula: `=SUM(D${firstRow}:D${lastRow})`, value: sumNot, styleIdx: moneyStyleIdx } : "—",
+      "—",
+      "—",
+      "—",
+      "—",
+      hasMtm ? { formula: `=SUM(I${firstRow}:I${lastRow})`, value: sumMtm, styleIdx: moneyStyleIdx } : "—",
+    ]);
+  } else {
+    tradeRows.push([
+      "Consolidated FX Summary (No Trade Schedule)",
+      safeText(m.fxPair ?? "—"),
+      "FX Desk Summary",
+      moneyCell(m.domesticNotional),
+      m.strikeRate !== undefined && Number.isFinite(m.strikeRate) ? Number(m.strikeRate.toFixed(5)) : "—",
+      m.tenorYrs !== undefined && Number.isFinite(m.tenorYrs) ? Number(m.tenorYrs.toFixed(3)) : "—",
+      (m.atmVolPct ?? m.impliedVolPct) !== undefined && Number.isFinite(m.atmVolPct ?? m.impliedVolPct)
+        ? { value: (m.atmVolPct ?? m.impliedVolPct)! / 100, styleIdx: pctStyleIdx }
+        : "—",
+      m.callDelta !== undefined && Number.isFinite(m.callDelta) ? Number(m.callDelta.toFixed(4)) : "—",
+      moneyCell(m.xccySwapMtm),
+    ]);
+  }
+
+  const warningRows: SimpleSheetInput["rows"] =
+    report.warnings.length > 0
+      ? [[], ["Warnings / Scope Notes", "Detail"], ...report.warnings.map((w, i) => [`WARN-${i + 1}`, safeText(w)])]
+      : [];
+
+  return buildCleanXlsxBytes([
+    { name: "_Crossfoot_FX_Deriv_Audit", rows: [...metaRows, ...summaryRows, ...checkRows, ...warningRows] },
+    { name: "_Crossfoot_FX_Trade_Book", rows: tradeRows },
   ]);
 }

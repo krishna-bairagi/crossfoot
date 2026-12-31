@@ -327,6 +327,9 @@ import {
   formatPrimeMoney,
   renderPrimeBrokerageMarkdown,
   runPrimeBrokerageMarginAudit,
+  formatFxdMoney,
+  renderFxDerivativesMarkdown,
+  runFxDerivativesVolAudit,
   formatChemUnitMoney,
   buildSaasAuditMemoMarkdown,
   buildSignOffLedgerCsv,
@@ -581,6 +584,7 @@ import {
   type CmbsRmbsAuditReport,
   type BaselCapitalAuditReport,
   type PrimeBrokerageAuditReport,
+  type FxDerivativesAuditReport,
   type ReviewerSignOff,
   type RoundingMode,
   type SaasCohortAuditReport,
@@ -725,6 +729,7 @@ import {
   exportCmbsRmbsAuditXlsx,
   exportBaselCapitalAuditXlsx,
   exportPrimeBrokerageMarginAuditXlsx,
+  exportFxDerivativesVolAuditXlsx,
   exportSaasCohortAuditXlsx,
   exportSensitivityXlsx,
   exportSurgicalAuditedXlsx,
@@ -958,6 +963,7 @@ interface StudioState {
   cmbsReport: CmbsRmbsAuditReport | null;
   baselReport: BaselCapitalAuditReport | null;
   primeReport: PrimeBrokerageAuditReport | null;
+  fxderivReport: FxDerivativesAuditReport | null;
   dealRoomReport: DealRoomDiligenceReport | null;
   activeExcelRiskKind: string | null;
   excelRiskCursor: number;
@@ -1134,6 +1140,7 @@ const state: StudioState = {
   cmbsReport: null,
   baselReport: null,
   primeReport: null,
+  fxderivReport: null,
   dealRoomReport: null,
   activeExcelRiskKind: null,
   excelRiskCursor: 0,
@@ -1867,6 +1874,8 @@ async function switchActiveBinderDoc(idx: number): Promise<void> {
   resetBaselCopyState();
   state.primeReport = null;
   resetPrimeCopyState();
+  state.fxderivReport = null;
+  resetFxDerivCopyState();
   divRecapCopyGen++;
   if (divRecapCopyTimer) {
     clearTimeout(divRecapCopyTimer);
@@ -2065,6 +2074,8 @@ async function loadSamplePack(packId: string, opts?: { preserveBanner?: boolean 
   resetBaselCopyState();
   state.primeReport = null;
   resetPrimeCopyState();
+  state.fxderivReport = null;
+  resetFxDerivCopyState();
   document.getElementById("binder-panel")?.classList.add("hidden");
   document.getElementById("model-diff-panel")?.classList.add("hidden");
   document.getElementById("export-model-diff-xlsx-btn")?.classList.add("hidden");
@@ -2318,6 +2329,12 @@ function recomputeReportAndRender(): void {
     else {
       state.primeReport = null;
       resetPrimeCopyState();
+    }
+    const fxderivPanelSolo = document.getElementById("fxderiv-panel");
+    if (fxderivPanelSolo && !fxderivPanelSolo.classList.contains("hidden")) recomputeAndRenderFxDerivPanel();
+    else {
+      state.fxderivReport = null;
+      resetFxDerivCopyState();
     }
     return;
   }
@@ -3177,6 +3194,13 @@ function recomputeReportAndRender(): void {
   } else {
     state.primeReport = null;
     resetPrimeCopyState();
+  }
+  const fxderivPanel = document.getElementById("fxderiv-panel");
+  if (fxderivPanel && !fxderivPanel.classList.contains("hidden")) {
+    recomputeAndRenderFxDerivPanel();
+  } else {
+    state.fxderivReport = null;
+    resetFxDerivCopyState();
   }
   // RT11-15: Keep #ixbrl-facts-view synced on materiality/rounding/recipe changes!
   if (state.ixbrlResult) {
@@ -4380,6 +4404,8 @@ function resetByodSessionState(): void {
   resetBaselCopyState();
   state.primeReport = null;
   resetPrimeCopyState();
+  state.fxderivReport = null;
+  resetFxDerivCopyState();
   document.getElementById("binder-panel")?.classList.add("hidden");
   document.getElementById("model-diff-panel")?.classList.add("hidden");
   document.getElementById("export-model-diff-xlsx-btn")?.classList.add("hidden");
@@ -6057,6 +6083,7 @@ function wireEvents(): void {
   wireCmbsPanelEvents();
   wireBaselPanelEvents();
   wirePrimePanelEvents();
+  wireFxDerivPanelEvents();
   wireDealRoomPanelEvents();
   wireManualSnipDrag();
 }
@@ -6201,6 +6228,8 @@ function resetSensitivityAndRiskUi(): void {
   resetBaselCopyState();
   state.primeReport = null;
   resetPrimeCopyState();
+  state.fxderivReport = null;
+  resetFxDerivCopyState();
   state.dealRoomReport = null;
   lastSensWorkbookFileName = "";
   const sensPanel = document.getElementById("sensitivity-panel");
@@ -8176,6 +8205,19 @@ function resetSensitivityAndRiskUi(): void {
   if (primeGrid) clearChildren(primeGrid);
   const primeTbody = document.getElementById("prime-checks-tbody");
   if (primeTbody) clearChildren(primeTbody);
+  document.getElementById("fxderiv-panel")?.classList.add("hidden");
+  document.getElementById("open-fxderiv-btn")?.setAttribute("aria-expanded", "false");
+  const fxderivSummary = document.getElementById("fxderiv-summary");
+  if (fxderivSummary) fxderivSummary.textContent = "";
+  const fxderivExpBtn = document.getElementById("fxderiv-export-xlsx-btn") as HTMLButtonElement | null;
+  if (fxderivExpBtn) fxderivExpBtn.disabled = true;
+  const fxderivCopyBtn = document.getElementById("fxderiv-copy-md-btn") as HTMLButtonElement | null;
+  resetFxDerivCopyState();
+  if (fxderivCopyBtn) fxderivCopyBtn.disabled = true;
+  const fxderivGrid = document.getElementById("fxderiv-summary-grid");
+  if (fxderivGrid) clearChildren(fxderivGrid);
+  const fxderivTbody = document.getElementById("fxderiv-checks-tbody");
+  if (fxderivTbody) clearChildren(fxderivTbody);
   const autoGrid = document.getElementById("auto-summary-grid");
   if (autoGrid) clearChildren(autoGrid);
   const autoTbody = document.getElementById("auto-checks-tbody");
@@ -38126,7 +38168,11 @@ function recomputeAndRenderAttribPanel(): void {
   clearChildren(gridEl);
   clearChildren(tbody);
 
-  const activePdf = state.pdfModel && (state.pdfModel.tables.length > 0 || state.pdfModel.narrativeClaims.length > 0) ? state.pdfModel : undefined;
+  const activePdfRaw = state.pdfModel && (state.pdfModel.tables.length > 0 || state.pdfModel.narrativeClaims.length > 0) ? state.pdfModel : undefined;
+  // RT143-19: Honor user PDF tableScaleOverrides cleanly in FX Derivatives drawer!
+  const activePdf = activePdfRaw
+    ? applyTableScaleOverrides(activePdfRaw, state.tableScaleOverrides, state.roundingMode)
+    : undefined;
   if (!state.xlsxModel && !activePdf) {
     summaryEl.textContent = "Upload an Excel (.xlsx / .csv) or PDF Quantitative Portfolio Attribution, Brinson-Hood-Beebower, or Factor Performance model first.";
     if (exportBtn) exportBtn.disabled = true;
@@ -38373,7 +38419,11 @@ function recomputeAndRenderTreasuryPanel(): void {
   clearChildren(gridEl);
   clearChildren(tbody);
 
-  const activePdf = state.pdfModel && (state.pdfModel.tables.length > 0 || state.pdfModel.narrativeClaims.length > 0) ? state.pdfModel : undefined;
+  const activePdfRaw = state.pdfModel && (state.pdfModel.tables.length > 0 || state.pdfModel.narrativeClaims.length > 0) ? state.pdfModel : undefined;
+  // RT143-19: Honor user PDF tableScaleOverrides cleanly in FX Derivatives drawer!
+  const activePdf = activePdfRaw
+    ? applyTableScaleOverrides(activePdfRaw, state.tableScaleOverrides, state.roundingMode)
+    : undefined;
   if (!state.xlsxModel && !activePdf) {
     summaryEl.textContent = "Upload an Excel (.xlsx / .csv) or PDF Corporate Treasury Cash Pooling, Interest Rate Swap (IRS), or Duration / DV01 model first.";
     if (exportBtn) exportBtn.disabled = true;
@@ -38610,7 +38660,11 @@ function recomputeAndRenderReinsPanel(): void {
   clearChildren(gridEl);
   clearChildren(tbody);
 
-  const activePdf = state.pdfModel && (state.pdfModel.tables.length > 0 || state.pdfModel.narrativeClaims.length > 0) ? state.pdfModel : undefined;
+  const activePdfRaw = state.pdfModel && (state.pdfModel.tables.length > 0 || state.pdfModel.narrativeClaims.length > 0) ? state.pdfModel : undefined;
+  // RT143-19: Honor user PDF tableScaleOverrides cleanly in FX Derivatives drawer!
+  const activePdf = activePdfRaw
+    ? applyTableScaleOverrides(activePdfRaw, state.tableScaleOverrides, state.roundingMode)
+    : undefined;
   if (!state.xlsxModel && !activePdf) {
     summaryEl.textContent = "Upload an Excel (.xlsx / .csv) or PDF Reinsurance Treaty, Catastrophe XoL Tower, or Solvency II SCR / NAIC RBC model first.";
     if (exportBtn) exportBtn.disabled = true;
@@ -38847,7 +38901,11 @@ function recomputeAndRenderCmbsPanel(): void {
   clearChildren(gridEl);
   clearChildren(tbody);
 
-  const activePdf = state.pdfModel && (state.pdfModel.tables.length > 0 || state.pdfModel.narrativeClaims.length > 0) ? state.pdfModel : undefined;
+  const activePdfRaw = state.pdfModel && (state.pdfModel.tables.length > 0 || state.pdfModel.narrativeClaims.length > 0) ? state.pdfModel : undefined;
+  // RT143-19: Honor user PDF tableScaleOverrides cleanly in FX Derivatives drawer!
+  const activePdf = activePdfRaw
+    ? applyTableScaleOverrides(activePdfRaw, state.tableScaleOverrides, state.roundingMode)
+    : undefined;
   if (!state.xlsxModel && !activePdf) {
     summaryEl.textContent = "Upload an Excel (.xlsx / .csv) or PDF CMBS / RMBS Remittance, Prepayment (CPR/PSA/SMM), or Tranche Waterfall model first.";
     if (exportBtn) exportBtn.disabled = true;
@@ -39085,7 +39143,11 @@ function recomputeAndRenderBaselPanel(): void {
   clearChildren(gridEl);
   clearChildren(tbody);
 
-  const activePdf = state.pdfModel && (state.pdfModel.tables.length > 0 || state.pdfModel.narrativeClaims.length > 0) ? state.pdfModel : undefined;
+  const activePdfRaw = state.pdfModel && (state.pdfModel.tables.length > 0 || state.pdfModel.narrativeClaims.length > 0) ? state.pdfModel : undefined;
+  // RT143-19: Honor user PDF tableScaleOverrides cleanly in FX Derivatives drawer!
+  const activePdf = activePdfRaw
+    ? applyTableScaleOverrides(activePdfRaw, state.tableScaleOverrides, state.roundingMode)
+    : undefined;
   if (!state.xlsxModel && !activePdf) {
     summaryEl.textContent = "Upload an Excel (.xlsx / .csv) or PDF Basel III / IV Pillar 3, CET1 / RWA, SLR / LCR / NSFR, or CCAR Stress model first.";
     if (exportBtn) exportBtn.disabled = true;
@@ -39329,7 +39391,11 @@ function recomputeAndRenderPrimePanel(): void {
   clearChildren(gridEl);
   clearChildren(tbody);
 
-  const activePdf = state.pdfModel && (state.pdfModel.tables.length > 0 || state.pdfModel.narrativeClaims.length > 0) ? state.pdfModel : undefined;
+  const activePdfRaw = state.pdfModel && (state.pdfModel.tables.length > 0 || state.pdfModel.narrativeClaims.length > 0) ? state.pdfModel : undefined;
+  // RT143-19: Honor user PDF tableScaleOverrides cleanly in FX Derivatives drawer!
+  const activePdf = activePdfRaw
+    ? applyTableScaleOverrides(activePdfRaw, state.tableScaleOverrides, state.roundingMode)
+    : undefined;
   if (!state.xlsxModel && !activePdf) {
     summaryEl.textContent = "Upload an Excel (.xlsx / .csv) or PDF Prime Brokerage Margin, Reg T / TIMS, or Multi-Prime Exposure statement first.";
     if (exportBtn) exportBtn.disabled = true;
@@ -39535,6 +39601,258 @@ function wirePrimePanelEvents(): void {
     } catch {
       if (gen === primeCopyGen) {
         showErrorBanner("Clipboard write blocked by browser — download Prime Margin .xlsx instead.");
+      }
+    }
+  });
+}
+
+// ── v15.3.0 (1,660 CANONICAL FUNCTIONS · 31st ENTERPRISE SUPER-ENGINE): FX Derivatives, XCCY Swap, Garman-Kohlhagen & Volatility Smile Drawer ──
+let fxderivCopyGen = 0;
+let fxderivCopyTimer: ReturnType<typeof setTimeout> | null = null;
+
+function resetFxDerivCopyState(): void {
+  fxderivCopyGen++;
+  if (fxderivCopyTimer) {
+    clearTimeout(fxderivCopyTimer);
+    fxderivCopyTimer = null;
+  }
+  const copyBtn = document.getElementById("fxderiv-copy-md-btn");
+  if (copyBtn) copyBtn.textContent = "Copy FX Memo";
+}
+
+function closeFxDerivPanel(): void {
+  const panel = document.getElementById("fxderiv-panel");
+  const openBtn = document.getElementById("open-fxderiv-btn");
+  if (panel) panel.classList.add("hidden");
+  if (openBtn) openBtn.setAttribute("aria-expanded", "false");
+  resetFxDerivCopyState();
+}
+
+function recomputeAndRenderFxDerivPanel(): void {
+  const summaryEl = document.getElementById("fxderiv-summary");
+  const gridEl = document.getElementById("fxderiv-summary-grid");
+  const tbody = document.getElementById("fxderiv-checks-tbody");
+  const exportBtn = document.getElementById("fxderiv-export-xlsx-btn") as HTMLButtonElement | null;
+  const copyBtn = document.getElementById("fxderiv-copy-md-btn") as HTMLButtonElement | null;
+  if (!summaryEl || !gridEl || !tbody) return;
+  resetFxDerivCopyState();
+  clearChildren(gridEl);
+  clearChildren(tbody);
+
+  const activePdfRaw = state.pdfModel && (state.pdfModel.tables.length > 0 || state.pdfModel.narrativeClaims.length > 0) ? state.pdfModel : undefined;
+  // RT143-19: Honor user PDF tableScaleOverrides cleanly in FX Derivatives drawer!
+  const activePdf = activePdfRaw
+    ? applyTableScaleOverrides(activePdfRaw, state.tableScaleOverrides, state.roundingMode)
+    : undefined;
+  if (!state.xlsxModel && !activePdf) {
+    summaryEl.textContent = "Upload an Excel (.xlsx / .csv) or PDF FX Derivatives, Cross-Currency Swap (XCCY), or Volatility Smile valuation model first.";
+    if (exportBtn) exportBtn.disabled = true;
+    if (copyBtn) copyBtn.disabled = true;
+    state.fxderivReport = null;
+    return;
+  }
+
+  const matDollars = Number(state.materialityMicro) / 1_000_000;
+  const matSelectEl = document.getElementById("materiality-select") as HTMLSelectElement | null;
+  const explicitZeroMat = Boolean(matSelectEl && matSelectEl.value === "custom" && matDollars === 0);
+  const report = runFxDerivativesVolAudit(
+    { xlsxModel: state.xlsxModel ?? undefined, pdfModel: activePdf },
+    { materiality: matDollars > 0 ? matDollars : explicitZeroMat ? 0 : undefined },
+  );
+  state.fxderivReport = report;
+
+  if (report.overallStatus === "INCOMPLETE") {
+    summaryEl.textContent = report.warnings[0] || "No Institutional FX Derivatives, Cross-Currency Swap (XCCY), or Volatility Smile model detected.";
+    if (exportBtn) exportBtn.disabled = true;
+    if (copyBtn) copyBtn.disabled = true;
+    return;
+  }
+  if (exportBtn) exportBtn.disabled = false;
+  if (copyBtn) copyBtn.disabled = false;
+
+  const m = report.metrics;
+  const ccy = m.currency || "USD";
+  const fm = (v?: number) => (v !== undefined && Number.isFinite(v) ? formatFxdMoney(v, ccy) : "—");
+  const fp = (v?: number) => (v !== undefined && Number.isFinite(v) ? `${v.toFixed(2)}%` : "—");
+  const fr = (v?: number) => (v !== undefined && Number.isFinite(v) ? v.toFixed(5) : "—");
+  const fbps = (v?: number) => (v !== undefined && Number.isFinite(v) ? `${v.toFixed(1)} bps` : "—");
+  const warnSuffix = report.warnings.length > 0 ? ` · ⚠ ${report.warnings.length} note${report.warnings.length === 1 ? "" : "s"}` : "";
+  summaryEl.textContent = `FX Deriv ${m.fxdScore}/100 (${m.fxdGrade}) · ${report.overallStatus}${m.fxPair ? ` · ${m.fxPair}` : ""} · Spot ${fr(m.spotRate)} · Basis ${fbps(m.xccyBasisBps)} · 25Δ BF ${fp(m.bf25Pct)} · ${report.passCount} Pass · ${report.warningCount} Watch · ${report.failCount} Fail${warnSuffix}`;
+
+  const cardSt = (list: FxDerivativesAuditReport["checks"]): "PASS" | "WARNING" | "FAIL" | "N/A" =>
+    list.length === 0 ? "N/A" : list.some((c) => c.status === "FAIL") ? "FAIL" : list.some((c) => c.status === "WARNING") ? "WARNING" : "PASS";
+  const addCard = (title: string, status: "PASS" | "WARNING" | "FAIL" | "N/A", lines: string[]) => {
+    const card = el("div", "covenant-card");
+    const head = el("div", "covenant-card-head");
+    head.appendChild(el("strong", "", title));
+    head.appendChild(
+      el(
+        "span",
+        `sev-badge ${status === "FAIL" ? "sev-red" : status === "WARNING" ? "sev-amber" : status === "N/A" ? "" : "sev-green"}`,
+        status === "WARNING" ? "WATCH" : status,
+      ),
+    );
+    card.appendChild(head);
+    for (const ln of lines) card.appendChild(el("div", "mono-sm", ln));
+    gridEl.appendChild(card);
+  };
+
+  const cErr = report.checks.filter((c) => c.kind === "FXD_EVAL_ERROR");
+  const cCip = report.checks.filter((c) => c.kind === "FXD_FORWARD_CIP");
+  const cGk = report.checks.filter((c) => c.kind === "FXD_GK_VALUATION");
+  const cSmile = report.checks.filter((c) => c.kind === "FXD_VOL_SMILE");
+  const cXccy = report.checks.filter((c) => c.kind === "FXD_XCCY_SWAP");
+  const cBook = report.checks.filter((c) => c.kind === "FXD_TRADE_BOOK");
+
+  if (cErr.length > 0) {
+    addCard("Formula Integrity Gate", "FAIL", [
+      `${cErr.length} live formula error${cErr.length === 1 ? "" : "s"} detected on FX Derivatives sheets`,
+      "CIP forward, Garman-Kohlhagen Greeks & XCCY swap valuations cannot be certified until fixed",
+    ]);
+  }
+  addCard("FX Forward & CIP Basis", cardSt(cCip), [
+    `Spot: ${fr(m.spotRate)} · Forward: ${fr(m.forwardRate)} (${m.forwardPointsPips !== undefined ? `${m.forwardPointsPips.toFixed(1)} pips` : "—"})`,
+    `CIP Implied: ${fr(m.cipImpliedForward)} · XCCY Basis: ${fbps(m.xccyBasisBps)}`,
+  ]);
+  addCard("Garman-Kohlhagen & Greeks", cardSt(cGk), [
+    `Call: ${fr(m.callPrice)} (Δ ${m.callDelta !== undefined ? m.callDelta.toFixed(4) : "—"}) · Put: ${fr(m.putPrice)} (Δ ${m.putDelta !== undefined ? m.putDelta.toFixed(4) : "—"})`,
+    `Gamma: ${m.optionGamma !== undefined ? m.optionGamma.toFixed(4) : "—"} · Vega: ${m.optionVega !== undefined ? m.optionVega.toFixed(4) : "—"}`,
+  ]);
+  addCard("25Δ Volatility Smile & Convexity", cardSt(cSmile), [
+    `ATM Vol: ${fp(m.atmVolPct ?? m.impliedVolPct)} · 25Δ C/P: ${fp(m.vol25CallPct)} / ${fp(m.vol25PutPct)}`,
+    `25Δ RR: ${fp(m.rr25Pct)} · 25Δ BF: ${fp(m.bf25Pct)}`,
+  ]);
+  if (cXccy.length > 0 || cBook.length > 0) {
+    addCard("XCCY Swap & Trade Book", cardSt([...cXccy, ...cBook]), [
+      `XCCY Swap MTM: ${fm(m.xccySwapMtm)} · Dom/For Notional: ${fm(m.domesticNotional)} / ${fm(m.foreignNotional)}`,
+      `Trades: ${m.tradeCount} · Book Notional: ${fm(m.bookTotalNotional)} · Max Pair Share: ${fp(m.maxSinglePairSharePct)}`,
+    ]);
+  }
+  if (report.warnings.length > 0) {
+    const shown = report.warnings.slice(0, 4);
+    if (report.warnings.length > 4) shown.push(`…and ${report.warnings.length - 4} more note(s)`);
+    addCard(`Scope Notes & Warnings (${report.warnings.length})`, "WARNING", shown);
+  }
+
+  const fmtVal = (v: number | undefined, unit: FxDerivativesAuditReport["checks"][number]["unit"], c: string) => {
+    if (v === undefined || !Number.isFinite(v)) return "—";
+    if (unit === "PCT") return `${v.toFixed(2)}%`;
+    if (unit === "BPS") return `${v.toFixed(1)} bps`;
+    if (unit === "PIPS") return `${v.toFixed(1)} pips`;
+    if (unit === "GREEK") return v.toFixed(4);
+    if (unit === "RATE") return v.toFixed(5);
+    return formatFxdMoney(v, c);
+  };
+
+  const validSheetNames = new Set((state.xlsxModel?.sheets ?? []).map((s) => s.name.toLowerCase()));
+  for (const c of report.checks) {
+    const tr = el("tr");
+    tr.appendChild(el("td", "mono-sm", c.id));
+    const tdDesc = el("td");
+    tdDesc.appendChild(el("div", "fw-600", c.title));
+    tdDesc.appendChild(el("div", "mono-sm muted", c.detail));
+    tr.appendChild(tdDesc);
+    tr.appendChild(el("td", "mono-sm", fmtVal(c.expectedValue, c.unit, c.currency || ccy)));
+    tr.appendChild(el("td", "mono-sm", fmtVal(c.actualValue, c.unit, c.currency || ccy)));
+    const tdRefs = el("td");
+    const seenRefKeys = new Set<string>();
+    const uniqRefs = c.refs.filter((r) => {
+      const k = `${r.sourceKind ?? "xlsx"}:${r.sheet}!${r.address}`;
+      if (seenRefKeys.has(k)) return false;
+      seenRefKeys.add(k);
+      return true;
+    });
+    if (uniqRefs.length === 0) {
+      tdRefs.appendChild(el("span", "mono-sm muted", "—"));
+    } else {
+      uniqRefs.forEach((r, idx) => {
+        if (idx > 0) tdRefs.appendChild(document.createTextNode(" "));
+        if (r.sourceKind !== "pdf" && validSheetNames.has(r.sheet.toLowerCase())) {
+          const btn = el("button", "cell-jump-btn mono-sm", `${r.sheet}!${r.address}`);
+          btn.type = "button";
+          btn.addEventListener("click", () => jumpToWorkbookCell(r.sheet, r.address));
+          tdRefs.appendChild(btn);
+        } else {
+          const refText = r.sourceKind === "pdf" ? `${r.sheet} (${r.address})` : `${r.sheet}!${r.address}`;
+          tdRefs.appendChild(el("span", "mono-sm muted", refText));
+        }
+      });
+    }
+    tr.appendChild(tdRefs);
+    const tdSt = el("td");
+    tdSt.appendChild(
+      el(
+        "span",
+        `sev-badge ${c.status === "FAIL" ? "sev-red" : c.status === "WARNING" ? "sev-amber" : "sev-green"}`,
+        c.status === "WARNING" ? "WATCH" : c.status,
+      ),
+    );
+    tr.appendChild(tdSt);
+    tbody.appendChild(tr);
+  }
+}
+
+function wireFxDerivPanelEvents(): void {
+  const openBtn = document.getElementById("open-fxderiv-btn");
+  const closeBtn = document.getElementById("close-fxderiv-btn");
+  const panel = document.getElementById("fxderiv-panel");
+  const exportXlsxBtn = document.getElementById("fxderiv-export-xlsx-btn");
+  const copyMdBtn = document.getElementById("fxderiv-copy-md-btn");
+
+  openBtn?.addEventListener("click", () => {
+    if (!panel) return;
+    const isHidden = panel.classList.contains("hidden");
+    if (isHidden) {
+      panel.classList.remove("hidden");
+      openBtn.setAttribute("aria-expanded", "true");
+      recomputeAndRenderFxDerivPanel();
+    } else {
+      closeFxDerivPanel();
+    }
+  });
+  closeBtn?.addEventListener("click", () => closeFxDerivPanel());
+
+  exportXlsxBtn?.addEventListener("click", () => {
+    if (!state.fxderivReport) recomputeAndRenderFxDerivPanel();
+    if (!state.fxderivReport || state.fxderivReport.overallStatus === "INCOMPLETE") return;
+    try {
+      const bytes = exportFxDerivativesVolAuditXlsx(state.fxderivReport, state.engagement);
+      const base =
+        state.fxderivReport.sourceName
+          .replace(/\.(?:xlsx|csv|tsv|pdf)$/i, "")
+          .replace(/[^A-Za-z0-9._-]+/g, "_")
+          .replace(/^\.+/, "")
+          .slice(0, 48) || "fx_derivatives";
+      triggerDownload(bytes, `${base}_FX_Derivatives_Audit.xlsx`, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+    } catch (err) {
+      showErrorBanner(`FX Derivatives .xlsx export failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  });
+
+  copyMdBtn?.addEventListener("click", async () => {
+    if (!state.fxderivReport) recomputeAndRenderFxDerivPanel();
+    if (!state.fxderivReport || state.fxderivReport.overallStatus === "INCOMPLETE") return;
+    const gen = ++fxderivCopyGen;
+    if (fxderivCopyTimer) {
+      clearTimeout(fxderivCopyTimer);
+      fxderivCopyTimer = null;
+    }
+    const md = renderFxDerivativesMarkdown(state.fxderivReport, state.engagement)
+      .replace(/\r\n?/g, "\n")
+      .replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f\u00AD\u061C\u200B-\u200F\u2028-\u202E\u2060-\u2069\uFEFF]/g, "?");
+    try {
+      await navigator.clipboard.writeText(md);
+      if (gen !== fxderivCopyGen || panel?.classList.contains("hidden")) return;
+      copyMdBtn.textContent = "Copied FX Memo ✓";
+      if (fxderivCopyTimer) clearTimeout(fxderivCopyTimer);
+      fxderivCopyTimer = setTimeout(() => {
+        if (gen !== fxderivCopyGen) return;
+        copyMdBtn.textContent = "Copy FX Memo";
+        fxderivCopyTimer = null;
+      }, 2000);
+    } catch {
+      if (gen === fxderivCopyGen) {
+        showErrorBanner("Clipboard write blocked by browser — download FX Deriv .xlsx instead.");
       }
     }
   });
