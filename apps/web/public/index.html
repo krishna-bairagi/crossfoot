@@ -349,6 +349,7 @@
         <button id="open-lbo-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="lbo-panel" title="Audit Institutional LBO Returns, Sources &amp; Uses Balance, Entry/Exit Valuation, Entry Leverage, Sponsor MOIC &amp; IRR Proofs, and PE Value Creation Attribution Bridge (EBITDA Growth + Multiple Expansion + Deleveraging)">LBO &amp; IRR Bridge</button>
         <button id="open-comps-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="comps-panel" title="Audit Institutional Public Trading Comps (EV Bridge, EV/EBITDA, EV/Rev, P/E, Mean/Median/Q1/Q3 &amp; Outliers), Precedent M&amp;A Control Premiums &amp; Football-Field Valuation Matrix">Comps &amp; Football</button>
         <button id="open-wf-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="wf-panel" title="Audit Venture &amp; Growth-Equity Liquidation Preference &amp; Exit Waterfall (Multi-Tier Seniority, Non-Participating Rational Conversion, Participating Caps, MOIC, Exit PPS &amp; Preference Overhang)">Exit Waterfall</button>
+        <button id="open-sotp-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="sotp-panel" title="Audit Sum-of-the-Parts (SOTP) Conglomerate Valuation (Segment EV Multiples, Corporate Overhead Drag, EV-to-Equity NAV Bridge, Implied NAV/Sh &amp; HoldCo Discount)">SOTP Valuation</button>
         <button id="open-dealroom-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="dealroom-panel" title="Run Unified 100-Pillar Institutional IC Deal-Room Diligence Suite &amp; Composite Score">IC Deal-Room Suite</button>
         <button id="open-model-diff-btn" class="mini-btn" type="button" title="Compare Excel Model v1 vs v2 cell-by-cell & formula-by-formula">Excel v1 vs v2 Diff</button>
         <button id="rollover-btn" class="mini-btn hidden" type="button">Compare Prior Q3 (Rollover)</button>
@@ -3755,6 +3756,37 @@
       </div>
     </section>
 
+    <!-- v13.0.0 (LANDMARK 1,430 CANONICAL FUNCTIONS · 100-PILLAR IC DEAL-ROOM!): Interactive Sum-of-the-Parts (SOTP) Valuation & HoldCo Discount Drawer -->
+    <section id="sotp-panel" class="panel sotp-panel hidden" role="region" aria-label="Institutional Sum-of-the-Parts Conglomerate Valuation and HoldCo Discount Audit">
+      <div class="panel-head">
+        <div class="pane-controls">
+          <h2>Sum-of-the-Parts (SOTP) Valuation &amp; HoldCo Discount Audit</h2>
+          <span id="sotp-summary" class="mono-sm" aria-live="polite"></span>
+        </div>
+        <div class="pane-controls">
+          <button id="sotp-export-xlsx-btn" class="mini-btn" type="button" disabled>SOTP .xlsx</button>
+          <button id="sotp-copy-md-btn" class="mini-btn" type="button" disabled>Copy SOTP Memo</button>
+          <button id="close-sotp-btn" class="mini-btn" type="button">Close</button>
+        </div>
+      </div>
+      <div id="sotp-summary-grid" class="covenants-grid"></div>
+      <div class="table-wrap">
+        <table class="audit-table">
+          <thead>
+            <tr>
+              <th>ID</th>
+              <th>Segment / Corporate Drag / EV-to-Equity NAV Check</th>
+              <th>Expected</th>
+              <th>Actual</th>
+              <th>Cells</th>
+              <th>Status</th>
+            </tr>
+          </thead>
+          <tbody id="sotp-checks-tbody"></tbody>
+        </table>
+      </div>
+    </section>
+
     <!-- v3.0.0 / v12.2.0: Unified 100-Pillar Institutional IC Deal-Room Diligence Suite Drawer (100×1% = 100% EXACT!) -->
     <section id="dealroom-panel" class="panel dealroom-panel hidden">
       <div class="panel-head">
@@ -4030,7 +4062,7 @@
   </div>
 
   <footer class="footer">
-    <div><strong>Crossfoot v12.9.0</strong> &mdash; Automated mathematical tie-out (not a GAAP audit opinion or attestation). 100% client-side verification (<code>CSP connect-src 'none'</code>).</div>
+    <div><strong>Crossfoot v13.0.0</strong> &mdash; Automated mathematical tie-out (not a GAAP audit opinion or attestation). 100% client-side verification (<code>CSP connect-src 'none'</code>).</div>
   </footer>
 
   <script type="module" src="./main.js"></script>

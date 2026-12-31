@@ -250,6 +250,8 @@ import {
   renderCompsFootballFieldMarkdown,
   runWaterfallExitAudit,
   renderWaterfallExitMarkdown,
+  runSotpValuationAudit,
+  renderSotpValuationMarkdown,
   runSaasCohortAudit,
   runThreeStatementModelAudit,
   runValuationAudit,
@@ -369,6 +371,7 @@ import {
   exportLboReturnsAuditXlsx,
   exportCompsFootballFieldAuditXlsx,
   exportWaterfallExitAuditXlsx,
+  exportSotpValuationAuditXlsx,
   exportSaasCohortAuditXlsx,
   exportSensitivityXlsx,
   exportSurgicalAuditedXlsx,
@@ -468,6 +471,8 @@ const VALUE_FLAGS = new Set([
   "min-liquidity",
   "hold-years",
   "exit-proceeds",
+  "share-price",
+  "shares",
   "currency",
   "rounding",
   "locale",
@@ -1023,6 +1028,10 @@ Usage:
   crossfoot waterfall <model.xlsx|csv|tsv|pdf>
     [--exit-proceeds <$>] [--materiality <$>] [--currency <ISO>] [--client <name>] [--period <label>] [--prepared-by <init>] [--reviewer <init>]
     [--out-xlsx <waterfall.xlsx>] [--out-memo <waterfall.md>] [--json] [--fail-on-red]
+
+  crossfoot sotp <model.xlsx|csv|tsv|pdf>
+    [--share-price <$>] [--shares <N>] [--materiality <$>] [--currency <ISO>] [--client <name>] [--period <label>] [--prepared-by <init>] [--reviewer <init>]
+    [--out-xlsx <sotp.xlsx>] [--out-memo <sotp.md>] [--json] [--fail-on-red]
 
   crossfoot diligence <filing.pdf|ixbrl.htm|model.xlsx|csv> [companion.xlsx|pdf]
     [--period <label>] [--prior-period <label>] [--current-period <label>] [--materiality <$>]
@@ -14417,6 +14426,8 @@ export async function runCli(argv: string[]): Promise<number> {
   if (cmd === "waterfall") {
     const ALLOWED_WF_FLAGS = new Set([
       "exit-proceeds",
+  "share-price",
+  "shares",
       "materiality",
       "currency",
       "client",
@@ -14598,6 +14609,211 @@ export async function runCli(argv: string[]): Promise<number> {
       console.log(safeMd);
     }
     return flags.get("fail-on-red") && (wfReport.failCount > 0 || wfReport.overallStatus === "INCOMPLETE") ? 2 : 0;
+  }
+
+  // v13.0.0 (LANDMARK 1,430 CANONICAL FNS!!): Institutional Sum-of-the-Parts (SOTP) Valuation & HoldCo Discount Audit CLI!
+  if (cmd === "sotp") {
+    const ALLOWED_SOTP_FLAGS = new Set([
+      "share-price",
+      "shares",
+      "materiality",
+      "currency",
+      "client",
+      "period",
+      "prepared-by",
+      "reviewer",
+      "out-xlsx",
+      "out-memo",
+      "json",
+      "fail-on-red",
+    ]);
+    const cleanErrVal = (v: unknown) =>
+      String(v ?? "")
+        .replace(/\x1b\[[0-9;?]*[A-Za-z]|\x1b[\]PX^_][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b[@-Z\\-_]/g, "")
+        .replace(/[\x00-\x1f\x7f-\x9f\u00AD\u061C\u200B-\u200F\u2028-\u202E\u2060-\u2069\uFEFF]/g, "?");
+    for (const k of flags.keys()) {
+      if (!ALLOWED_SOTP_FLAGS.has(k)) {
+        console.error(`Error: Unknown flag '--${cleanErrVal(k)}' for 'crossfoot sotp'.`);
+        return 1;
+      }
+    }
+    const modelPath = positionals[0];
+    if (!modelPath || positionals.length > 1) {
+      console.error(
+        "Usage: crossfoot sotp <model.xlsx|csv|tsv|pdf> [--share-price <$>] [--shares <N>] [--materiality <$>] [--currency <ISO>] [--client <name>] [--period <label>] [--prepared-by <init>] [--reviewer <init>] [--out-xlsx <path>] [--out-memo <path>] [--json] [--fail-on-red]",
+      );
+      return 1;
+    }
+    const parseCliNum = (txt: string, allowMult: boolean): number => {
+      if (!txt) return Number.NaN;
+      let s = txt.replace(/^(?:US\$|C\$|A\$|S\$|HK\$|CHF|EUR|GBP|JPY|INR|KRW|CAD|AUD|SGD|USD|[$€£¥₹₩])\s*/i, "").trim();
+      let mult = 1;
+      if (allowMult) {
+        const m = s.match(/^([+-]?[0-9.,\s]+)\s*(bn|b|mm|mn|m|k)\s*$/i);
+        if (m) {
+          s = m[1]!.trim();
+          const u = m[2]!.toLowerCase();
+          if (u === "b" || u === "bn") mult = 1e9;
+          else if (u === "m" || u === "mm" || u === "mn") mult = 1e6;
+          else if (u === "k") mult = 1e3;
+        }
+      }
+      s = s.replace(/,/g, "").replace(/\s+/g, "");
+      if (!/^[+-]?(?:\d+(?:\.\d+)?|\.\d+)(?:e[+-]?\d+)?$/i.test(s)) return Number.NaN;
+      return Number(s) * mult;
+    };
+
+    let sotpCurrency: string | undefined;
+    if (flags.has("currency")) {
+      const raw = flags.get("currency");
+      const c = typeof raw === "string" ? raw.trim().toUpperCase() : "";
+      if (!/^[A-Z]{3}$/.test(c) || !KNOWN_FX_CURRENCIES.has(c)) {
+        console.error(`Error: --currency must be a supported ISO-4217 code (got "${cleanErrVal(raw)}").`);
+        return 1;
+      }
+      sotpCurrency = c;
+    }
+    let sotpSharePrice: number | undefined;
+    if (flags.has("share-price")) {
+      const raw = flags.get("share-price");
+      const n = parseCliNum(typeof raw === "string" ? raw.trim() : "", false);
+      if (!Number.isFinite(n) || n <= 0) {
+        console.error(`Error: --share-price must be a positive share price (got "${cleanErrVal(raw)}").`);
+        return 1;
+      }
+      sotpSharePrice = n;
+    }
+    let sotpShares: number | undefined;
+    if (flags.has("shares")) {
+      const raw = flags.get("shares");
+      const n = parseCliNum(typeof raw === "string" ? raw.trim() : "", true);
+      if (!Number.isFinite(n) || n <= 0) {
+        console.error(`Error: --shares must be a positive share count (got "${cleanErrVal(raw)}").`);
+        return 1;
+      }
+      sotpShares = n;
+    }
+    let sotpMateriality: number | undefined;
+    if (flags.has("materiality")) {
+      const raw = flags.get("materiality");
+      const n = parseCliNum(typeof raw === "string" ? raw.trim() : "", true);
+      if (!Number.isFinite(n) || n < 0) {
+        console.error(`Error: --materiality must be a non-negative dollar amount (got "${cleanErrVal(raw)}").`);
+        return 1;
+      }
+      sotpMateriality = n;
+    }
+    const outXlsx = flags.get("out-xlsx");
+    if (outXlsx === true || (typeof outXlsx === "string" && !outXlsx.trim())) {
+      console.error("Error: --out-xlsx requires a non-empty file path.");
+      return 1;
+    }
+    const outMemo = flags.get("out-memo");
+    if (outMemo === true || (typeof outMemo === "string" && !outMemo.trim())) {
+      console.error("Error: --out-memo requires a non-empty file path.");
+      return 1;
+    }
+    for (const sf of ["client", "period", "prepared-by", "reviewer"] as const) {
+      if (flags.has(sf) && (flags.get(sf) === true || !String(flags.get(sf)).trim())) {
+        console.error(`Error: --${sf} requires a non-empty string value.`);
+        return 1;
+      }
+    }
+    if (typeof outXlsx === "string") assertNotOverwritingInputs(outXlsx, [modelPath]);
+    if (typeof outMemo === "string") assertNotOverwritingInputs(outMemo, [modelPath]);
+    const sotpCol = findOutputPathCollision([
+      ["out-xlsx", outXlsx],
+      ["out-memo", outMemo],
+    ]);
+    if (sotpCol) {
+      console.error(`Error: ${sotpCol}`);
+      return 1;
+    }
+
+    const mLow = modelPath.toLowerCase();
+    let xlsxModel: Awaited<ReturnType<typeof parseXlsxBytes>> | undefined;
+    let pdfModel: Awaited<ReturnType<typeof extractPdfFinancials>> | undefined;
+    try {
+      if (mLow.endsWith(".xlsx")) {
+        const b = readBoundedFile(modelPath, MAX_XLSX_BYTES, "XLSX");
+        xlsxModel = await parseXlsxBytes(b, basename(modelPath));
+      } else if (mLow.endsWith(".csv") || mLow.endsWith(".tsv")) {
+        const b = readBoundedFile(modelPath, MAX_XLSX_BYTES, "CSV/TSV");
+        let txt: string;
+        try {
+          txt = new TextDecoder("utf-8", { fatal: true }).decode(b);
+        } catch {
+          console.error("Error: CSV/TSV model is not valid UTF-8.");
+          return 1;
+        }
+        xlsxModel = await parseCsvWorkbook(txt, basename(modelPath));
+      } else if (mLow.endsWith(".pdf")) {
+        const b = readBoundedFile(modelPath, MAX_PDF_BYTES, "PDF");
+        pdfModel = await extractPdfFinancials(b, pdfjs, { fileName: basename(modelPath) });
+      } else {
+        console.error("Error: input to 'crossfoot sotp' must be an .xlsx, .csv, .tsv, or .pdf SOTP valuation workbook.");
+        return 1;
+      }
+    } catch (err) {
+      const msg = cleanErrVal(err instanceof Error ? err.message : String(err));
+      console.error(`Error reading '${cleanErrVal(modelPath)}': ${msg}`);
+      return 1;
+    }
+
+    const engagement = {
+      clientName: typeof flags.get("client") === "string" ? String(flags.get("client")) : undefined,
+      engagementPeriod: typeof flags.get("period") === "string" ? String(flags.get("period")) : undefined,
+      preparedBy: typeof flags.get("prepared-by") === "string" ? String(flags.get("prepared-by")) : undefined,
+      reviewer: typeof flags.get("reviewer") === "string" ? String(flags.get("reviewer")) : undefined,
+    };
+
+    const sotpReport = runSotpValuationAudit(
+      { xlsxModel, pdfDoc: pdfModel, sourceName: basename(modelPath) },
+      { currency: sotpCurrency, materiality: sotpMateriality, currentSharePrice: sotpSharePrice, fullyDilutedShares: sotpShares },
+    );
+    const safeMd = renderSotpValuationMarkdown(sotpReport, engagement)
+      .replace(/\r\n?/g, "\n")
+      .replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, "?");
+    if (typeof outXlsx === "string") {
+      if (sotpReport.overallStatus === "INCOMPLETE") {
+        console.error("WARNING: SOTP Valuation Audit is INCOMPLETE (0 checks); skipping empty --out-xlsx write.");
+      } else {
+        try {
+          writeFileSync(outXlsx, exportSotpValuationAuditXlsx(sotpReport, engagement));
+        } catch (err) {
+          console.error(`Error writing '${cleanErrVal(outXlsx)}': ${cleanErrVal(err instanceof Error ? err.message : String(err))}`);
+          return 1;
+        }
+      }
+    }
+    if (typeof outMemo === "string") {
+      if (sotpReport.overallStatus === "INCOMPLETE") {
+        console.error("WARNING: SOTP Valuation Audit is INCOMPLETE (0 checks); skipping empty --out-memo write.");
+      } else {
+        try {
+          writeFileSync(outMemo, safeMd, "utf-8");
+        } catch (err) {
+          console.error(`Error writing '${cleanErrVal(outMemo)}': ${cleanErrVal(err instanceof Error ? err.message : String(err))}`);
+          return 1;
+        }
+      }
+    }
+
+    if (flags.get("json")) {
+      console.log(
+        JSON.stringify(sotpReport, null, 2).replace(
+          /[\x7f-\x9f\u00AD\u061C\u200B-\u200F\u2028-\u202E\u2060-\u2069\uFEFF]/g,
+          (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`,
+        ),
+      );
+    } else {
+      for (const w of sotpReport.warnings) {
+        const cleanW = cleanErrVal(w);
+        console.error(`WARNING: ${cleanW}`);
+      }
+      console.log(safeMd);
+    }
+    return flags.get("fail-on-red") && (sotpReport.failCount > 0 || sotpReport.overallStatus === "INCOMPLETE") ? 2 : 0;
   }
 
   if (cmd === "covenants") {

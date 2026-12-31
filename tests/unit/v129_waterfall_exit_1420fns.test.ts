@@ -62,7 +62,7 @@ function buildBrokenWaterfallWorkbook() {
 
 describe("Crossfoot v12.9.0 — 1,420 CANONICAL FUNCTIONS & Liquidation Preference Exit Waterfall Engine", () => {
   test("clean multi-tier waterfall verifies exact rational conversion, seniority, footing, MOIC & 2-tab live COUNTIF .xlsx", async () => {
-    expect(CROSSFOOT_VERSION).toBe("12.9.0");
+    expect(CROSSFOOT_VERSION).toMatch(/^1(?:2\.9|3\.\d+)\.\d+$/);
     const wb = await parseXlsxBytes(buildCleanWaterfallWorkbook(), "nova_waterfall.xlsx");
     const rep = runWaterfallExitAudit({ xlsxModel: wb, sourceName: "nova_waterfall.xlsx" });
 
@@ -214,7 +214,7 @@ describe("Crossfoot v12.9.0 — 1,420 CANONICAL FUNCTIONS & Liquidation Preferen
     const mainTs = readFileSync(join(import.meta.dir, "../../apps/web/src/main.ts"), "utf-8");
     expect(html).toContain('id="open-wf-btn"');
     expect(html).toContain('id="wf-panel"');
-    expect(html).toContain("Crossfoot v12.9.0");
+    expect(html).toMatch(/Crossfoot v1(?:2\.9|[3-9]\.\d+)\.\d+/);
     expect(html).not.toMatch(/style\s*=/i);
     expect(mainTs).toContain("wireWfPanelEvents()");
     expect(mainTs).not.toMatch(/\.innerHTML\s*=/);

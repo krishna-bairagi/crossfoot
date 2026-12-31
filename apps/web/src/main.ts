@@ -250,6 +250,10 @@ import {
   formatWaterfallPrice,
   renderWaterfallExitMarkdown,
   runWaterfallExitAudit,
+  formatSotpMoney,
+  formatSotpPrice,
+  renderSotpValuationMarkdown,
+  runSotpValuationAudit,
   formatChemUnitMoney,
   buildSaasAuditMemoMarkdown,
   buildSignOffLedgerCsv,
@@ -481,6 +485,7 @@ import {
   type LboReturnsReport,
   type CompsFootballFieldReport,
   type WaterfallExitReport,
+  type SotpValuationReport,
   type ReviewerSignOff,
   type RoundingMode,
   type SaasCohortAuditReport,
@@ -602,6 +607,7 @@ import {
   exportLboReturnsAuditXlsx,
   exportCompsFootballFieldAuditXlsx,
   exportWaterfallExitAuditXlsx,
+  exportSotpValuationAuditXlsx,
   exportSaasCohortAuditXlsx,
   exportSensitivityXlsx,
   exportSurgicalAuditedXlsx,
@@ -812,6 +818,7 @@ interface StudioState {
   lboReport: LboReturnsReport | null;
   compsReport: CompsFootballFieldReport | null;
   wfReport: WaterfallExitReport | null;
+  sotpReport: SotpValuationReport | null;
   dealRoomReport: DealRoomDiligenceReport | null;
   activeExcelRiskKind: string | null;
   excelRiskCursor: number;
@@ -965,6 +972,7 @@ const state: StudioState = {
   lboReport: null,
   compsReport: null,
   wfReport: null,
+  sotpReport: null,
   dealRoomReport: null,
   activeExcelRiskKind: null,
   excelRiskCursor: 0,
@@ -1939,7 +1947,14 @@ function renderRolloverResultPanel(diff: ReturnType<typeof computeRolloverDiff>)
 }
 
 function recomputeReportAndRender(): void {
-  if (!state.pdfModel || !state.xlsxModel) return;
+  if (!state.pdfModel || !state.xlsxModel) {
+    // RT120-30: Still refresh open standalone XLSX drawers (SOTP / Waterfall) when materiality changes in XLSX-only mode!
+    const sotpPanelSolo = document.getElementById("sotp-panel");
+    if (sotpPanelSolo && !sotpPanelSolo.classList.contains("hidden")) recomputeAndRenderSotpPanel();
+    const wfPanelSolo = document.getElementById("wf-panel");
+    if (wfPanelSolo && !wfPanelSolo.classList.contains("hidden")) recomputeAndRenderWfPanel();
+    return;
+  }
 
   const report = runCrossfootAudit(state.pdfModel, state.xlsxModel, {
     roundingMode: state.roundingMode,
@@ -2653,6 +2668,12 @@ function recomputeReportAndRender(): void {
     recomputeAndRenderWfPanel();
   } else {
     state.wfReport = null;
+  }
+  const sotpPanel = document.getElementById("sotp-panel");
+  if (sotpPanel && !sotpPanel.classList.contains("hidden")) {
+    recomputeAndRenderSotpPanel();
+  } else {
+    state.sotpReport = null;
   }
   // RT11-15: Keep #ixbrl-facts-view synced on materiality/rounding/recipe changes!
   if (state.ixbrlResult) {
@@ -5482,6 +5503,7 @@ function wireEvents(): void {
   wireLboPanelEvents();
   wireCompsPanelEvents();
   wireWfPanelEvents();
+  wireSotpPanelEvents();
   wireDealRoomPanelEvents();
   wireManualSnipDrag();
 }
@@ -5597,6 +5619,7 @@ function resetSensitivityAndRiskUi(): void {
   state.lboReport = null;
   state.compsReport = null;
   state.wfReport = null;
+  state.sotpReport = null;
   state.dealRoomReport = null;
   lastSensWorkbookFileName = "";
   const sensPanel = document.getElementById("sensitivity-panel");
@@ -7147,6 +7170,26 @@ function resetSensitivityAndRiskUi(): void {
   if (wfGrid) clearChildren(wfGrid);
   const wfTbody = document.getElementById("wf-checks-tbody");
   if (wfTbody) clearChildren(wfTbody);
+  document.getElementById("sotp-panel")?.classList.add("hidden");
+  document.getElementById("open-sotp-btn")?.setAttribute("aria-expanded", "false");
+  const sotpSummary = document.getElementById("sotp-summary");
+  if (sotpSummary) sotpSummary.textContent = "";
+  const sotpExpBtn = document.getElementById("sotp-export-xlsx-btn") as HTMLButtonElement | null;
+  if (sotpExpBtn) sotpExpBtn.disabled = true;
+  const sotpCopyBtn = document.getElementById("sotp-copy-md-btn") as HTMLButtonElement | null;
+  sotpCopyGen++;
+  if (sotpCopyTimer) {
+    clearTimeout(sotpCopyTimer);
+    sotpCopyTimer = null;
+  }
+  if (sotpCopyBtn) {
+    sotpCopyBtn.disabled = true;
+    sotpCopyBtn.textContent = "Copy SOTP Memo";
+  }
+  const sotpGrid = document.getElementById("sotp-summary-grid");
+  if (sotpGrid) clearChildren(sotpGrid);
+  const sotpTbody = document.getElementById("sotp-checks-tbody");
+  if (sotpTbody) clearChildren(sotpTbody);
   const autoGrid = document.getElementById("auto-summary-grid");
   if (autoGrid) clearChildren(autoGrid);
   const autoTbody = document.getElementById("auto-checks-tbody");
@@ -33112,6 +33155,224 @@ function wireWfPanelEvents(): void {
     } catch {
       if (gen === wfCopyGen) {
         showErrorBanner("Clipboard write blocked by browser — download Waterfall .xlsx instead.");
+      }
+    }
+  });
+}
+
+// v13.0.0 (LANDMARK 1,430 CANONICAL FNS!!): Institutional Sum-of-the-Parts (SOTP) Valuation & HoldCo Discount Drawer!
+let sotpCopyTimer: ReturnType<typeof setTimeout> | null = null;
+let sotpCopyGen = 0;
+
+function closeSotpPanel(): void {
+  const panel = document.getElementById("sotp-panel");
+  const openBtn = document.getElementById("open-sotp-btn");
+  panel?.classList.add("hidden");
+  openBtn?.setAttribute("aria-expanded", "false");
+  sotpCopyGen++;
+  if (sotpCopyTimer) {
+    clearTimeout(sotpCopyTimer);
+    sotpCopyTimer = null;
+  }
+  const copyBtn = document.getElementById("sotp-copy-md-btn");
+  if (copyBtn) copyBtn.textContent = "Copy SOTP Memo";
+}
+
+function recomputeAndRenderSotpPanel(): void {
+  const summaryEl = document.getElementById("sotp-summary");
+  const gridEl = document.getElementById("sotp-summary-grid");
+  const tbody = document.getElementById("sotp-checks-tbody");
+  const exportBtn = document.getElementById("sotp-export-xlsx-btn") as HTMLButtonElement | null;
+  const copyBtn = document.getElementById("sotp-copy-md-btn") as HTMLButtonElement | null;
+  if (!summaryEl || !gridEl || !tbody) return;
+
+  const activePdf = state.pdfModel
+    ? applyTableScaleOverrides(state.pdfModel, state.tableScaleOverrides, state.roundingMode)
+    : undefined;
+
+  if (!state.xlsxModel && !activePdf) {
+    state.sotpReport = null;
+    if (exportBtn) exportBtn.disabled = true;
+    if (copyBtn) copyBtn.disabled = true;
+    summaryEl.textContent = "Upload a Sum-of-the-Parts (SOTP) Conglomerate Valuation model (.xlsx/.csv/.pdf) to verify segment EVs, corporate drag & HoldCo NAV bridge.";
+    clearChildren(gridEl);
+    clearChildren(tbody);
+    return;
+  }
+
+  const materialityDollars = Number(state.materialityMicro) / Number(DECIMAL_SCALE);
+  const report = runSotpValuationAudit(
+    {
+      xlsxModel: state.xlsxModel ?? undefined,
+      pdfDoc: activePdf,
+      sourceName: state.xlsxModel?.fileName ?? activePdf?.fileName ?? "SOTP Valuation Workbook",
+    },
+    { materiality: state.materialityMicro > 0n && Number.isFinite(materialityDollars) ? materialityDollars : undefined },
+  );
+  state.sotpReport = report;
+  const hasData = report.overallStatus !== "INCOMPLETE";
+  if (exportBtn) exportBtn.disabled = !hasData;
+  if (copyBtn) copyBtn.disabled = !hasData;
+
+  clearChildren(gridEl);
+  clearChildren(tbody);
+
+  if (!hasData) {
+    summaryEl.textContent = report.warnings[0] ?? "No Sum-of-the-Parts (SOTP) Valuation & Equity Bridge table detected in active workbook.";
+    return;
+  }
+
+  const m = report.metrics;
+  const ccy = m.currency || "USD";
+  summaryEl.textContent = `SOTP ${m.sotpScore}/100 (${m.sotpGrade}) · ${report.overallStatus} · EV ${m.consolidatedSotpEv !== undefined ? formatSotpMoney(m.consolidatedSotpEv, ccy) : "—"} · NAV/Sh ${m.impliedNavPerShare !== undefined ? formatSotpPrice(m.impliedNavPerShare, ccy) : "—"} · ${report.passCount} Pass · ${report.warningCount} Watch · ${report.failCount} Fail`;
+
+  const cardSt = (list: SotpValuationReport["checks"]): "PASS" | "WARNING" | "FAIL" | "N/A" =>
+    list.length === 0 ? "N/A" : list.some((c) => c.status === "FAIL") ? "FAIL" : list.some((c) => c.status === "WARNING") ? "WARNING" : "PASS";
+  const addCard = (title: string, status: "PASS" | "WARNING" | "FAIL" | "N/A", lines: string[]) => {
+    const card = el("div", "covenant-card");
+    const head = el("div", "covenant-card-head");
+    head.appendChild(el("strong", "", title));
+    head.appendChild(
+      el(
+        "span",
+        `sev-badge ${status === "FAIL" ? "sev-red" : status === "WARNING" ? "sev-amber" : status === "N/A" ? "" : "sev-green"}`,
+        status === "WARNING" ? "WATCH" : status,
+      ),
+    );
+    card.appendChild(head);
+    for (const ln of lines) card.appendChild(el("div", "mono-sm", ln));
+    gridEl.appendChild(card);
+  };
+
+  const cSeg = report.checks.filter((c) => c.kind === "SOTP_SEGMENT_VALUATION" || c.kind === "SOTP_GROSS_EV_FOOTING" || c.kind === "SOTP_EVAL_ERROR");
+  const cBridge = report.checks.filter(
+    (c) =>
+      c.kind === "SOTP_EQUITY_BRIDGE" ||
+      c.kind === "SOTP_PER_SHARE_AND_DISCOUNT" ||
+      (c.kind === "SOTP_EVAL_ERROR" && /bridge|equity|debt|cash|share|nav|discount|upside|sotp\s+ev/i.test(c.segmentName + " " + c.title)),
+  );
+  const cWatch = report.checks.filter((c) => c.kind === "SOTP_CONCENTRATION_WATCH");
+
+  addCard("Operating Segments & Gross EV", cardSt(cSeg), [
+    `Segments: ${m.operatingSegmentCount} Operating · Gross SOTP EV: ${m.consolidatedSotpEv !== undefined ? formatSotpMoney(m.consolidatedSotpEv, ccy) : "—"}`,
+    `Corp Drag: ${m.corporateDragEv !== undefined ? formatSotpMoney(m.corporateDragEv, ccy) : "None"}`,
+  ]);
+  addCard("EV-to-Equity NAV & Per-Share Bridge", cardSt(cBridge), [
+    `Implied Equity (NAV): ${m.impliedEquityValue !== undefined ? formatSotpMoney(m.impliedEquityValue, ccy) : "—"}`,
+    `Implied NAV/Sh: ${m.impliedNavPerShare !== undefined ? formatSotpPrice(m.impliedNavPerShare, ccy) : "—"} · Spot: ${m.currentSharePrice !== undefined ? formatSotpPrice(m.currentSharePrice, ccy) : "—"}`,
+  ]);
+  addCard("HoldCo Discount & Concentration", cWatch.length > 0 ? (cWatch.some((c) => c.status === "FAIL") ? "FAIL" : "WARNING") : m.conglomerateDiscountPct !== undefined ? "PASS" : "N/A", [
+    `HoldCo Discount: ${m.conglomerateDiscountPct !== undefined && Number.isFinite(m.conglomerateDiscountPct) ? `${m.conglomerateDiscountPct.toFixed(1)}%` : "—"}`,
+    `Largest Segment Share: ${m.largestSegmentSharePct !== undefined && Number.isFinite(m.largestSegmentSharePct) ? `${m.largestSegmentSharePct.toFixed(1)}%` : "—"}`,
+    ...(report.warnings.length > 0 ? [`Warnings: ${report.warnings.length} (${report.warnings[0]!.slice(0, 72)})`] : []),
+  ]);
+
+  const fmtVal = (v: number | undefined, unit: SotpValuationReport["checks"][number]["unit"], c: string) => {
+    if (v === undefined || !Number.isFinite(v)) return "—";
+    if (unit === "PCT") return `${v.toFixed(1)}%`;
+    if (unit === "MULTIPLE") return `${v.toFixed(2)}×`;
+    if (unit === "PRICE") return formatSotpPrice(v, c);
+    if (unit === "SHARES") return Math.round(v).toLocaleString("en-US");
+    return formatSotpMoney(v, c);
+  };
+
+  const validSheetNames = new Set((state.xlsxModel?.sheets ?? []).map((s) => s.name.toLowerCase()));
+  for (const c of report.checks) {
+    const tr = el("tr");
+    tr.appendChild(el("td", "mono-sm", c.id));
+    const tdDesc = el("td");
+    tdDesc.appendChild(el("div", "fw-600", c.title));
+    tdDesc.appendChild(el("div", "mono-sm muted", c.detail));
+    tr.appendChild(tdDesc);
+    tr.appendChild(el("td", "mono-sm", fmtVal(c.expectedValue, c.unit, c.currency || ccy)));
+    tr.appendChild(el("td", "mono-sm", fmtVal(c.actualValue, c.unit, c.currency || ccy)));
+    const tdRefs = el("td");
+    if (c.refs.length === 0) {
+      tdRefs.textContent = "—";
+    } else {
+      c.refs.forEach((r, idx) => {
+        if (idx > 0) tdRefs.appendChild(document.createTextNode(" "));
+        if (validSheetNames.has(r.sheet.toLowerCase())) {
+          const btn = el("button", "cell-jump-btn mono-sm", `${r.sheet}!${r.address}`);
+          btn.type = "button";
+          btn.addEventListener("click", () => jumpToWorkbookCell(r.sheet, r.address));
+          tdRefs.appendChild(btn);
+        } else {
+          tdRefs.appendChild(el("span", "mono-sm muted", `${r.sheet}!${r.address}`));
+        }
+      });
+    }
+    tr.appendChild(tdRefs);
+    const tdSt = el("td");
+    tdSt.appendChild(
+      el(
+        "span",
+        `sev-badge ${c.status === "FAIL" ? "sev-red" : c.status === "WARNING" ? "sev-amber" : "sev-green"}`,
+        c.status === "WARNING" ? "WATCH" : c.status,
+      ),
+    );
+    tr.appendChild(tdSt);
+    tbody.appendChild(tr);
+  }
+}
+
+function wireSotpPanelEvents(): void {
+  const openBtn = document.getElementById("open-sotp-btn");
+  const closeBtn = document.getElementById("close-sotp-btn");
+  const panel = document.getElementById("sotp-panel");
+  const exportXlsxBtn = document.getElementById("sotp-export-xlsx-btn");
+  const copyMdBtn = document.getElementById("sotp-copy-md-btn");
+
+  openBtn?.addEventListener("click", () => {
+    if (!panel) return;
+    const isHidden = panel.classList.contains("hidden");
+    if (isHidden) {
+      panel.classList.remove("hidden");
+      openBtn.setAttribute("aria-expanded", "true");
+      recomputeAndRenderSotpPanel();
+    } else {
+      closeSotpPanel();
+    }
+  });
+  closeBtn?.addEventListener("click", () => closeSotpPanel());
+
+  exportXlsxBtn?.addEventListener("click", () => {
+    if (!state.sotpReport) recomputeAndRenderSotpPanel();
+    if (!state.sotpReport || state.sotpReport.overallStatus === "INCOMPLETE") return;
+    try {
+      const bytes = exportSotpValuationAuditXlsx(state.sotpReport, state.engagement);
+      const base =
+        state.sotpReport.sourceName
+          .replace(/\.(?:xlsx|csv|tsv|pdf)$/i, "")
+          .replace(/[^A-Za-z0-9._-]+/g, "_")
+          .replace(/^\.+/, "")
+          .slice(0, 48) || "sotp_model";
+      triggerDownload(bytes, `${base}_SOTP_Valuation_Audit.xlsx`, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+    } catch (err) {
+      showErrorBanner(`SOTP .xlsx export failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  });
+
+  copyMdBtn?.addEventListener("click", async () => {
+    if (!state.sotpReport) recomputeAndRenderSotpPanel();
+    if (!state.sotpReport || state.sotpReport.overallStatus === "INCOMPLETE") return;
+    const gen = ++sotpCopyGen;
+    const md = renderSotpValuationMarkdown(state.sotpReport, state.engagement)
+      .replace(/\r\n?/g, "\n")
+      .replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, "?");
+    try {
+      await navigator.clipboard.writeText(md);
+      if (gen !== sotpCopyGen || panel?.classList.contains("hidden")) return;
+      copyMdBtn.textContent = "Copied SOTP Memo ✓";
+      if (sotpCopyTimer) clearTimeout(sotpCopyTimer);
+      sotpCopyTimer = setTimeout(() => {
+        if (gen !== sotpCopyGen) return;
+        copyMdBtn.textContent = "Copy SOTP Memo";
+        sotpCopyTimer = null;
+      }, 2000);
+    } catch {
+      if (gen === sotpCopyGen) {
+        showErrorBanner("Clipboard write blocked by browser — download SOTP .xlsx instead.");
       }
     }
   });

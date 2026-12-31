@@ -127,6 +127,8 @@ import {
   formatCompsPrice,
   formatWaterfallMoney,
   formatWaterfallPrice,
+  formatSotpMoney,
+  formatSotpPrice,
   type BinderAuditReport,
   type CovenantComplianceReport,
   type CrossfootReport,
@@ -229,6 +231,7 @@ import {
   type LboReturnsReport,
   type CompsFootballFieldReport,
   type WaterfallExitReport,
+  type SotpValuationReport,
   type SaasCohortAuditReport,
   type EngagementMetadata,
   type ForensicAuditReport,
@@ -17350,5 +17353,155 @@ export function exportWaterfallExitAuditXlsx(
   return buildCleanXlsxBytes([
     { name: "_Crossfoot_WF_Audit", rows: [...metaRows, ...summaryRows, ...checkRows] },
     { name: "_Crossfoot_WF_Stack", rows: stackRows },
+  ]);
+}
+
+/**
+ * Crossfoot v13.0.0 (LANDMARK 1,430 CANONICAL FUNCTIONS):
+ * Export Institutional Sum-of-the-Parts (SOTP) Conglomerate Valuation & HoldCo Discount Audit Workbook
+ * (2-Tab Live `=COUNTA`/`=COUNTIF` `_Crossfoot_SOTP_Audit` + `_Crossfoot_SOTP_Parts` Segment & Bridge Tab).
+ */
+export function exportSotpValuationAuditXlsx(
+  report: SotpValuationReport,
+  engagement?: EngagementMetadata,
+): Uint8Array {
+  const safeText = (s: unknown): string => {
+    const str = String(s ?? "")
+      .replace(/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F-\x9F\u00AD\u061C\u200B-\u200F\u202A-\u202E\u2060-\u2069\uFEFF\uFFFE\uFFFF]/g, "")
+      .slice(0, 32000)
+      .replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g, "");
+    return /^(?:[=+\-@\t\r\n＝＋－＠]|\s+[=+\-@＝＋－＠])/.test(str) ? `'${str}` : str;
+  };
+  const m = report.metrics;
+  const ccy = m.currency || "USD";
+  const fmt = (v: number | undefined, u: SotpValuationReport["checks"][number]["unit"], c: string, isVar = false) => {
+    if (v === undefined || !Number.isFinite(v)) return "—";
+    const sgn = isVar && v > 0 ? "+" : "";
+    if (u === "PCT") return isVar ? `${sgn}${v.toFixed(2)} pp` : `${v.toFixed(1)}%`;
+    if (u === "MULTIPLE") return `${sgn}${v.toFixed(2)}×`;
+    if (u === "PRICE") return `${sgn}${formatSotpPrice(v, c)}`;
+    if (u === "SHARES") return `${sgn}${Math.round(v).toLocaleString("en-US")}`;
+    return `${sgn}${formatSotpMoney(v, c)}`;
+  };
+  const discStr =
+    m.conglomerateDiscountPct !== undefined && Number.isFinite(m.conglomerateDiscountPct)
+      ? `${m.conglomerateDiscountPct.toFixed(1)}%`
+      : "—";
+
+  const metaRows: SimpleSheetInput["rows"] = [
+    [`Crossfoot Institutional Sum-of-the-Parts (SOTP) Valuation Workpaper (v${CROSSFOOT_VERSION})`],
+    ["Company / Deal", safeText(engagement?.clientName || report.sourceName)],
+    ["Valuation Case / Date", safeText(engagement?.engagementPeriod ?? "SOTP Valuation & HoldCo Bridge")],
+    ["Prepared By / Reviewer", safeText(`${engagement?.preparedBy ?? "—"} / ${engagement?.reviewer ?? "—"}`)],
+    ["SOTP Audit Score", safeText(`${m.sotpScore}/100 (Grade ${m.sotpGrade}) · ${report.overallStatus}`)],
+    ["SOTP EV & Equity NAV", safeText(`SOTP EV ${m.consolidatedSotpEv !== undefined && Number.isFinite(m.consolidatedSotpEv) ? formatSotpMoney(m.consolidatedSotpEv, ccy) : "—"} · Implied Equity ${m.impliedEquityValue !== undefined && Number.isFinite(m.impliedEquityValue) ? formatSotpMoney(m.impliedEquityValue, ccy) : "—"}`)],
+    ["Implied NAV/Sh & Discount", safeText(`NAV/Sh ${m.impliedNavPerShare !== undefined && Number.isFinite(m.impliedNavPerShare) ? formatSotpPrice(m.impliedNavPerShare, ccy) : "—"} · Spot ${m.currentSharePrice !== undefined && Number.isFinite(m.currentSharePrice) ? formatSotpPrice(m.currentSharePrice, ccy) : "—"} · HoldCo Discount ${discStr}`)],
+    ["Evaluated At", safeText(report.evaluatedAtIso)],
+  ];
+
+  const headerRowNum = metaRows.length + 8; // Row 16
+  const firstDataRow = headerRowNum + 1; // Row 17
+  const lastDataRow = firstDataRow + Math.max(0, report.checks.length - 1);
+  const hasChecks = report.checks.length > 0;
+
+  const summaryRows: SimpleSheetInput["rows"] = [
+    [],
+    ["SOTP Audit Summary Metric", "Live Formula", "Status"],
+    [
+      "Total SOTP Checks",
+      hasChecks ? { formula: `=COUNTA(A${firstDataRow}:A${lastDataRow})`, value: report.checks.length, styleIdx: 8 } : { value: 0, styleIdx: 8 },
+      safeText(report.overallStatus),
+    ],
+    [
+      "Passed Checks (PASS)",
+      hasChecks ? { formula: `=COUNTIF(I${firstDataRow}:I${lastDataRow},"PASS")`, value: report.passCount, styleIdx: 8 } : { value: 0, styleIdx: 8 },
+      "GREEN",
+    ],
+    [
+      "Watch Checks (WARNING)",
+      hasChecks ? { formula: `=COUNTIF(I${firstDataRow}:I${lastDataRow},"WARNING")`, value: report.warningCount, styleIdx: 8 } : { value: 0, styleIdx: 8 },
+      "AMBER",
+    ],
+    [
+      "Failed Checks (FAIL)",
+      hasChecks ? { formula: `=COUNTIF(I${firstDataRow}:I${lastDataRow},"FAIL")`, value: report.failCount, styleIdx: 8 } : { value: 0, styleIdx: 8 },
+      "RED",
+    ],
+    [],
+    ["Check ID", "Kind", "Sheet", "Segment / Bridge", "Check Title", "Expected", "Actual", "Variance", "Status", "Severity", "Cells", "Detail"],
+  ];
+
+  const checkRows: SimpleSheetInput["rows"] = report.checks.map((c) => [
+    safeText(c.id),
+    safeText(c.kind),
+    safeText(c.sheetName),
+    safeText(c.segmentName),
+    safeText(c.title),
+    safeText(fmt(c.expectedValue, c.unit, c.currency || ccy, false)),
+    safeText(fmt(c.actualValue, c.unit, c.currency || ccy, false)),
+    safeText(fmt(c.variance, c.unit, c.currency || ccy, true)),
+    safeText(c.status),
+    safeText(c.severity),
+    safeText(c.refs.map((r) => `${r.sheet}!${r.address}`).join(", ") || "—"),
+    safeText(c.detail),
+  ]);
+
+  const numCell = (v: number | undefined, rowCcy = ccy): SimpleSheetInput["rows"][number][number] =>
+    v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: /^(?:JPY|KRW|VND|CLP|IDR|HUF|ISK|TWD)$/i.test(rowCcy) ? 8 : 5 } : "—";
+  const decCell = (v: number | undefined): SimpleSheetInput["rows"][number][number] =>
+    v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: 5 } : "—";
+  const pctCell = (v: number | undefined): SimpleSheetInput["rows"][number][number] =>
+    v !== undefined && Number.isFinite(v) ? { value: v / 100, styleIdx: 4 } : "—";
+
+  const intCell = (v: number | undefined): SimpleSheetInput["rows"][number][number] =>
+    v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: 8 } : "—";
+  const ppsCell = (v: number | undefined): SimpleSheetInput["rows"][number][number] =>
+    v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: 9 } : "—";
+
+  // RT120-28: Include currency code in headers, live =SUM(...) segment EV footing row, and EV-to-Equity NAV Bridge summary block!
+  const segLastRow = 1 + report.segments.length;
+  const partsRows: SimpleSheetInput["rows"] = [
+    ["Segment / Component", "Category", "Methodology", `Valuation Metric (${ccy})`, "Applied Multiple (x)", "Stake %", `Reported EV (${ccy})`, `Implied EV (${ccy})`, "% of Gross SOTP EV"],
+    ...report.segments.map((s) => [
+      safeText(s.name),
+      s.kind === "CORPORATE_DRAG" ? "Corporate Drag" : s.kind === "NON_OPERATING" ? "Non-Operating" : "Operating",
+      safeText(s.methodology ?? "—"),
+      numCell(s.metricValue, s.currency),
+      decCell(s.appliedMultipleX),
+      pctCell(s.ownershipStakePct),
+      numCell(s.reportedEv, s.currency),
+      numCell(s.impliedEv, s.currency),
+      pctCell(s.evShareOfGrossPct),
+    ]),
+    ...(report.segments.length > 0
+      ? [
+          [
+            "Total Segment EV (Live SUM)",
+            "Total",
+            "—",
+            "—",
+            "—",
+            "—",
+            { formula: `=SUM(G2:G${segLastRow})`, value: report.segments.reduce((a, s) => a + (s.reportedEv ?? 0), 0), styleIdx: 5 },
+            { formula: `=SUM(H2:H${segLastRow})`, value: report.segments.reduce((a, s) => a + (s.impliedEv ?? 0), 0), styleIdx: 5 },
+            "—",
+          ] as SimpleSheetInput["rows"][number],
+        ]
+      : []),
+    [],
+    ["SOTP EV-to-Equity NAV Bridge", "Value", "Unit"],
+    ["Consolidated SOTP Enterprise Value", numCell(m.consolidatedSotpEv, ccy), safeText(ccy)],
+    ["Less: Net Debt & Senior Claims", numCell(m.netDebtAndClaims, ccy), safeText(ccy)],
+    ["Implied SOTP Equity Value (NAV)", numCell(m.impliedEquityValue, ccy), safeText(ccy)],
+    ["Fully Diluted Shares", intCell(m.fullyDilutedShares), "Shares"],
+    ["Implied SOTP Value Per Share (NAV/Sh)", ppsCell(m.impliedNavPerShare), `${safeText(ccy)}/sh`],
+    ["Current Share Price", ppsCell(m.currentSharePrice), `${safeText(ccy)}/sh`],
+    ["Implied Upside / (Downside) %", pctCell(m.impliedUpsidePct), "%"],
+    ["Conglomerate / HoldCo Discount %", pctCell(m.conglomerateDiscountPct), "%"],
+  ];
+
+  return buildCleanXlsxBytes([
+    { name: "_Crossfoot_SOTP_Audit", rows: [...metaRows, ...summaryRows, ...checkRows] },
+    { name: "_Crossfoot_SOTP_Parts", rows: partsRows },
   ]);
 }
