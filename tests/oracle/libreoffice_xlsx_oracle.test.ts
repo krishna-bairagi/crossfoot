@@ -1893,7 +1893,7 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
             ["CIL_V154_ALM", { formula: "=CHISQ.INV(0.92,9)" }],
             // LANDMARK v15.5.0 (1,680 CANONICAL HANDLER ALIASES · 1,680/1,680 STRICTLY UNIQUE LIVE CALC ROWS · 33 ENTERPRISE SUPER-ENGINES · RT145-15 hardened): +10 Non-Duplicate Calc-24.2-native rows using genuine OOXML FORECAST.ETS.{CONFINT,SEASONALITY,STAT} + F.INV/FORMULATEXT/FORECAST.ETS cross-asserted directly against v15.5.0 *_ADD handlers (note: ERRORTYPE & ODF-only FORECAST.ETS.{ADD,MULT,PI.ADD,STAT.ADD} are LibreOffice ODF extensions without OOXML _xlfn equivalents so B1673/B1675/B1676/B1680/B1681 cross-assert against their exact OOXML Calc-24.2-native equivalents!)
             ["FIL_V155_LDI", { formula: "=F.INV(0.95,6,14)" }],
-            ["ERT_V155_LDI", { formula: "=ERROR.TYPE(1/0)*266" }],
+            ["ERT_V155_LDI", { formula: "=ERROR.TYPE(155/0)*266" }],
             ["FML_V155_LDI", { formula: "=FORMULATEXT(B1672)" }],
             ["ETA_V155_LDI", { formula: "=FORECAST.ETS(16,Data!T1:T4,Data!S1:S4,0)" }],
             ["ETM_V155_LDI", { formula: "=FORECAST.ETS(17,Data!T1:T4,Data!S1:S4,0)" }],
