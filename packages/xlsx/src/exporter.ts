@@ -120,6 +120,7 @@ import {
   formatNucSubsectorLabel,
   formatCrossPillarMoney,
   formatQoeMoney,
+  formatLiquidityMoney,
   type BinderAuditReport,
   type CovenantComplianceReport,
   type CrossfootReport,
@@ -217,6 +218,7 @@ import {
   type NucAuditReport,
   type CrossPillarConsistencyReport,
   type QoeForensicsReport,
+  type LiquidityRunwayReport,
   type SaasCohortAuditReport,
   type EngagementMetadata,
   type ForensicAuditReport,
@@ -16587,5 +16589,163 @@ export function exportQoeForensicsAuditXlsx(
   return buildCleanXlsxBytes([
     { name: "_Crossfoot_QoE_Audit", rows: auditRows },
     { name: "_Crossfoot_QoE_Sched", rows: schedRows },
+  ]);
+}
+
+/**
+ * Crossfoot v12.5.0: Export Institutional 13-Week Direct Cash Flow & Liquidity Runway Audit Workbook
+ * (2-Tab Live `=COUNTA`/`=COUNTIF` Audit Tab + 25-Column Weekly/Monthly Liquidity Schedule Tab).
+ */
+export function exportLiquidityRunwayAuditXlsx(
+  report: LiquidityRunwayReport,
+  engagement?: EngagementMetadata,
+): Uint8Array {
+  const safeText = (s: unknown): string => {
+    const str = String(s ?? "")
+      .replace(/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F-\x9F\u200B-\u200F\u202A-\u202E\u2060-\u2064\uFEFF\uFFFE\uFFFF]/g, "")
+      .slice(0, 32000);
+    return /^(?:[=+\-@\t\r\n]|\s+[=+\-@])/.test(str) ? `'${str}` : str;
+  };
+  const safeCheckText = (s: string): string => {
+    const str = s
+      .replace(/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F-\x9F\u200B-\u200F\u202A-\u202E\u2060-\u2064\uFEFF\uFFFE\uFFFF]/g, "")
+      .slice(0, 32000);
+    if (/^-(?:[$€£¥₹]|C\$|A\$|HK\$|[A-Z]{3}\s)?\d[\d,.]*(?:[KMB]|%|×|x| wks| mos)?$/.test(str)) return str;
+    return /^(?:[=+\-@\t\r\n]|\s+[=+\-@])/.test(str) ? `'${str}` : str;
+  };
+  const m = report.metrics;
+  const uLabel = m.cadence === "WEEKLY" ? "wks" : "mos";
+  const ccy = m.currency || "USD";
+  const fmtMoney = (v: number | undefined, c: string) => (v !== undefined && Number.isFinite(v) ? formatLiquidityMoney(v, c) : "—");
+  const fmtCheckVal = (v: number | undefined, u: LiquidityRunwayReport["checks"][number]["unit"], c: string) => {
+    if (v === undefined || !Number.isFinite(v)) return "—";
+    if (u === "PCT") return `${v.toFixed(2)}%`;
+    if (u === "WEEKS") return `${v.toFixed(1)} ${uLabel}`;
+    if (u === "RATIO") return `${v.toFixed(2)}×`;
+    return formatLiquidityMoney(v, c);
+  };
+
+  const metaRows: SimpleSheetInput["rows"] = [
+    [`Crossfoot Institutional 13-Week Direct Cash Flow & Liquidity Runway Audit (v${CROSSFOOT_VERSION})`],
+    ["Source / Target", safeText(engagement?.clientName || report.sourceName)],
+    ["Period / Scope", safeText(engagement?.engagementPeriod ?? `${m.cadence} (${m.periodCount} ${uLabel}) · Currency ${ccy}`)],
+    ["Prepared By / Reviewer", safeText(`${engagement?.preparedBy ?? "—"} / ${engagement?.reviewer ?? "—"}`)],
+    ["Liquidity Score & Grade", safeText(`${m.liquidityScore}/100 (${m.liquidityGrade}) · Going-Concern Risk: ${m.goingConcernRisk}`)],
+    ["Trough Liquidity", m.minTotalLiquidity !== undefined ? safeText(`${fmtMoney(m.minTotalLiquidity, ccy)} (${m.minTotalLiquidityPeriod})`) : "—"],
+    ["Cash Runway", m.impliedRunwayPeriods === undefined ? "—" : !Number.isFinite(m.impliedRunwayPeriods) ? "Cash-Generative (∞)" : `${m.impliedRunwayPeriods.toFixed(1)} ${uLabel}`],
+    ["Downside Stress (-15% / -25%)", safeText(`${fmtMoney(m.downside15MinLiquidity, ccy)} / ${fmtMoney(m.severe25MinLiquidity, ccy)}`)],
+  ];
+
+  const headerRowNum = metaRows.length + 8; // Row 16
+  const firstDataRow = headerRowNum + 1; // Row 17
+  const lastDataRow = firstDataRow + Math.max(0, report.checks.length - 1);
+  const hasChecks = report.checks.length > 0;
+
+  const summaryRows: SimpleSheetInput["rows"] = [
+    [],
+    ["Audit Summary Metric", "Live Formula", "Status"],
+    [
+      "Total Liquidity Checks",
+      hasChecks ? { formula: `=COUNTA(A${firstDataRow}:A${lastDataRow})`, value: report.checks.length, styleIdx: 8 } : { value: 0, styleIdx: 8 },
+      report.overallStatus,
+    ],
+    [
+      "PASS Checks",
+      hasChecks ? { formula: `=COUNTIF(H${firstDataRow}:H${lastDataRow},"PASS")`, value: report.passCount, styleIdx: 8 } : { value: 0, styleIdx: 8 },
+      "GREEN",
+    ],
+    [
+      "WATCH Checks",
+      hasChecks ? { formula: `=COUNTIF(H${firstDataRow}:H${lastDataRow},"WARNING")`, value: report.warningCount, styleIdx: 8 } : { value: 0, styleIdx: 8 },
+      "AMBER",
+    ],
+    [
+      "FAIL Checks",
+      hasChecks ? { formula: `=COUNTIF(H${firstDataRow}:H${lastDataRow},"FAIL")`, value: report.failCount, styleIdx: 8 } : { value: 0, styleIdx: 8 },
+      "RED",
+    ],
+    [],
+    ["Check ID", "Kind", "Period", "Check Title", "Expected / Floor", "Actual", "Variance", "Status", "Severity", "Source Refs", "Detail"],
+  ];
+
+  const checkRows: SimpleSheetInput["rows"] = report.checks.map((c) => [
+    safeText(c.id),
+    safeText(c.kind),
+    safeText(c.period),
+    safeText(c.title),
+    safeCheckText(fmtCheckVal(c.expectedValue, c.unit, c.currency || ccy)),
+    safeCheckText(fmtCheckVal(c.actualValue, c.unit, c.currency || ccy)),
+    safeCheckText(fmtCheckVal(c.variance, c.unit, c.currency || ccy)),
+    c.status,
+    c.severity,
+    safeText(c.refs.map((r) => `${r.sheet}!${r.address}`).join(", ") || "—"),
+    safeText(c.detail),
+  ]);
+
+  const auditRows: SimpleSheetInput["rows"] = [...metaRows, ...summaryRows, ...checkRows];
+
+  const numCell = (v: number | undefined, rowCcy: string): SimpleSheetInput["rows"][number][number] =>
+    v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: /^(?:JPY|KRW)$/i.test(rowCcy) ? 8 : 5 } : "—";
+
+  const schedRows: SimpleSheetInput["rows"] = [
+    [
+      "Sheet",
+      "Period",
+      "Cadence",
+      "Currency",
+      "Beginning Cash",
+      "Total Receipts",
+      "Receipt Sub-Lines",
+      "Total Disbursements",
+      "Disb Sub-Lines",
+      "Net Operating CF",
+      "Financing CF",
+      "Debt Maturity",
+      "Ending Cash",
+      "Implied Ending Cash",
+      "Revolver Commitment",
+      "Borrowing Base",
+      "Revolver Drawn",
+      "Letters of Credit",
+      "Revolver Availability",
+      "Total Liquidity",
+      "Min Cash Covenant",
+      "Min Liquidity Covenant",
+      "Past-Due AP",
+      "Stress -15% Liquidity",
+      "Stress -25% Liquidity",
+    ],
+    ...report.schedule.map((s) => [
+      safeText(s.sheetName),
+      safeText(s.period),
+      s.cadence,
+      safeText(s.currency),
+      numCell(s.beginningCash, s.currency),
+      numCell(s.totalReceipts, s.currency),
+      numCell(s.receiptSubLinesSum, s.currency),
+      numCell(s.totalDisbursements, s.currency),
+      numCell(s.disbursementSubLinesSum, s.currency),
+      numCell(s.netOperatingCashFlow, s.currency),
+      numCell(s.financingCashFlow, s.currency),
+      numCell(s.debtServiceMaturity, s.currency),
+      numCell(s.endingCash, s.currency),
+      numCell(s.impliedEndingCash, s.currency),
+      numCell(s.revolverCommitment, s.currency),
+      numCell(s.borrowingBase, s.currency),
+      numCell(s.revolverDrawn, s.currency),
+      numCell(s.lettersOfCredit, s.currency),
+      numCell(s.revolverAvailability, s.currency),
+      numCell(s.totalLiquidity, s.currency),
+      numCell(s.minCashCovenant, s.currency),
+      numCell(s.minLiquidityCovenant, s.currency),
+      numCell(s.pastDueAp, s.currency),
+      numCell(s.stressDownside15Liquidity, s.currency),
+      numCell(s.stressSevere25Liquidity, s.currency),
+    ]),
+  ];
+
+  return buildCleanXlsxBytes([
+    { name: "_Crossfoot_13W_Audit", rows: auditRows },
+    { name: "_Crossfoot_13W_Sched", rows: schedRows },
   ]);
 }

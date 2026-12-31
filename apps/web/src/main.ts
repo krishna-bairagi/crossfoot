@@ -233,6 +233,9 @@ import {
   formatQoeMoney,
   renderQoeForensicsMarkdown,
   runQoeForensicsAudit,
+  formatLiquidityMoney,
+  renderLiquidityRunwayMarkdown,
+  runLiquidityRunwayAudit,
   formatChemUnitMoney,
   buildSaasAuditMemoMarkdown,
   buildSignOffLedgerCsv,
@@ -459,6 +462,7 @@ import {
   type NucAuditReport,
   type CrossPillarConsistencyReport,
   type QoeForensicsReport,
+  type LiquidityRunwayReport,
   type ReviewerSignOff,
   type RoundingMode,
   type SaasCohortAuditReport,
@@ -575,6 +579,7 @@ import {
   exportNuclearPowerStorageAuditXlsx,
   exportCrossPillarConsistencyXlsx,
   exportQoeForensicsAuditXlsx,
+  exportLiquidityRunwayAuditXlsx,
   exportSaasCohortAuditXlsx,
   exportSensitivityXlsx,
   exportSurgicalAuditedXlsx,
@@ -780,6 +785,7 @@ interface StudioState {
   nucReport: NucAuditReport | null;
   xpillarReport: CrossPillarConsistencyReport | null;
   qoeReport: QoeForensicsReport | null;
+  liqReport: LiquidityRunwayReport | null;
   dealRoomReport: DealRoomDiligenceReport | null;
   activeExcelRiskKind: string | null;
   excelRiskCursor: number;
@@ -928,6 +934,7 @@ const state: StudioState = {
   nucReport: null,
   xpillarReport: null,
   qoeReport: null,
+  liqReport: null,
   dealRoomReport: null,
   activeExcelRiskKind: null,
   excelRiskCursor: 0,
@@ -2586,6 +2593,12 @@ function recomputeReportAndRender(): void {
     recomputeAndRenderQoePanel();
   } else {
     state.qoeReport = null;
+  }
+  const liqPanel = document.getElementById("liq-panel");
+  if (liqPanel && !liqPanel.classList.contains("hidden")) {
+    recomputeAndRenderLiqPanel();
+  } else {
+    state.liqReport = null;
   }
   // RT11-15: Keep #ixbrl-facts-view synced on materiality/rounding/recipe changes!
   if (state.ixbrlResult) {
@@ -5410,6 +5423,7 @@ function wireEvents(): void {
   wireNucPanelEvents();
   wireXPillarPanelEvents();
   wireQoePanelEvents();
+  wireLiqPanelEvents();
   wireDealRoomPanelEvents();
   wireManualSnipDrag();
 }
@@ -5520,6 +5534,7 @@ function resetSensitivityAndRiskUi(): void {
   state.nucReport = null;
   state.xpillarReport = null;
   state.qoeReport = null;
+  state.liqReport = null;
   state.dealRoomReport = null;
   lastSensWorkbookFileName = "";
   const sensPanel = document.getElementById("sensitivity-panel");
@@ -6968,6 +6983,26 @@ function resetSensitivityAndRiskUi(): void {
   if (qoeGrid) clearChildren(qoeGrid);
   const qoeTbody = document.getElementById("qoe-checks-tbody");
   if (qoeTbody) clearChildren(qoeTbody);
+  document.getElementById("liq-panel")?.classList.add("hidden");
+  document.getElementById("open-liq-btn")?.setAttribute("aria-expanded", "false");
+  const liqSummary = document.getElementById("liq-summary");
+  if (liqSummary) liqSummary.textContent = "";
+  const liqExpBtn = document.getElementById("liq-export-xlsx-btn") as HTMLButtonElement | null;
+  if (liqExpBtn) liqExpBtn.disabled = true;
+  const liqCopyBtn = document.getElementById("liq-copy-md-btn") as HTMLButtonElement | null;
+  liqCopyGen++;
+  if (liqCopyTimer) {
+    clearTimeout(liqCopyTimer);
+    liqCopyTimer = null;
+  }
+  if (liqCopyBtn) {
+    liqCopyBtn.disabled = true;
+    liqCopyBtn.textContent = "Copy 13W Memo";
+  }
+  const liqGrid = document.getElementById("liq-summary-grid");
+  if (liqGrid) clearChildren(liqGrid);
+  const liqTbody = document.getElementById("liq-checks-tbody");
+  if (liqTbody) clearChildren(liqTbody);
   const autoGrid = document.getElementById("auto-summary-grid");
   if (autoGrid) clearChildren(autoGrid);
   const autoTbody = document.getElementById("auto-checks-tbody");
@@ -31832,6 +31867,221 @@ function wireQoePanelEvents(): void {
     } catch {
       if (gen === qoeCopyGen) {
         showErrorBanner("Clipboard write blocked by browser — download QoE .xlsx instead.");
+      }
+    }
+  });
+}
+
+// ── v12.5.0: Institutional 13-Week Direct Cash Flow & Liquidity Runway Drawer ──
+let liqCopyGen = 0;
+let liqCopyTimer: ReturnType<typeof setTimeout> | null = null;
+
+function closeLiqPanel(): void {
+  const panel = document.getElementById("liq-panel");
+  const openBtn = document.getElementById("open-liq-btn");
+  panel?.classList.add("hidden");
+  openBtn?.setAttribute("aria-expanded", "false");
+  liqCopyGen++;
+  if (liqCopyTimer) {
+    clearTimeout(liqCopyTimer);
+    liqCopyTimer = null;
+  }
+  const copyBtn = document.getElementById("liq-copy-md-btn") as HTMLButtonElement | null;
+  if (copyBtn) copyBtn.textContent = "Copy 13W Memo";
+}
+
+function recomputeAndRenderLiqPanel(): void {
+  const summaryEl = document.getElementById("liq-summary");
+  const gridEl = document.getElementById("liq-summary-grid");
+  const tbody = document.getElementById("liq-checks-tbody");
+  const exportBtn = document.getElementById("liq-export-xlsx-btn") as HTMLButtonElement | null;
+  const copyBtn = document.getElementById("liq-copy-md-btn") as HTMLButtonElement | null;
+  if (!summaryEl || !gridEl || !tbody) return;
+
+  if (!state.xlsxModel && !state.pdfModel) {
+    state.liqReport = null;
+    if (exportBtn) exportBtn.disabled = true;
+    if (copyBtn) {
+      copyBtn.disabled = true;
+      copyBtn.textContent = "Copy 13W Memo";
+    }
+    summaryEl.textContent = "Upload a 13-Week Direct Cash Flow (W1..W13) or Monthly Liquidity Excel/PDF schedule to audit cash runway, revolver availability & ASC 205-40 stress.";
+    clearChildren(gridEl);
+    clearChildren(tbody);
+    return;
+  }
+
+  const activePdf = state.pdfModel
+    ? applyTableScaleOverrides(state.pdfModel, state.tableScaleOverrides, state.roundingMode)
+    : undefined;
+  const matNum = state.materialityMicro > 0n ? Number(state.materialityMicro) / 1_000_000 : undefined;
+  const report = runLiquidityRunwayAudit(
+    {
+      xlsxModel: state.xlsxModel ?? undefined,
+      pdfDoc: activePdf,
+      sourceName: state.xlsxModel?.fileName ?? state.pdfModel?.fileName ?? "13w_cashflow.xlsx",
+    },
+    { materiality: matNum },
+  );
+  state.liqReport = report;
+  const hasData = report.overallStatus !== "INCOMPLETE";
+  if (exportBtn) exportBtn.disabled = !hasData;
+  if (copyBtn) copyBtn.disabled = !hasData;
+
+  clearChildren(gridEl);
+  clearChildren(tbody);
+
+  if (!hasData) {
+    summaryEl.textContent = report.warnings[0] ?? "No 13-Week Direct Cash Flow or Monthly Liquidity schedule detected.";
+    return;
+  }
+
+  const m = report.metrics;
+  const ccy = m.currency || "USD";
+  const uLabel = m.cadence === "WEEKLY" ? "wks" : "mos";
+  const runwayTxt =
+    m.impliedRunwayPeriods === undefined
+      ? "—"
+      : !Number.isFinite(m.impliedRunwayPeriods)
+        ? "Cash-Generative (∞)"
+        : `${m.impliedRunwayPeriods.toFixed(1)} ${uLabel}`;
+  summaryEl.textContent = `Liquidity ${m.liquidityScore}/100 (${m.liquidityGrade}) · Risk ${m.goingConcernRisk} · ${report.overallStatus} · ${m.periodCount} ${uLabel} · ${report.passCount} Pass · ${report.warningCount} Watch · ${report.failCount} Fail${report.warnings.length > 0 ? ` · ${report.warnings.length} Note(s)` : ""}`;
+
+  const cardSt = (list: LiquidityRunwayReport["checks"]): "PASS" | "WARNING" | "FAIL" | "N/A" =>
+    list.length === 0 ? "N/A" : list.some((c) => c.status === "FAIL") ? "FAIL" : list.some((c) => c.status === "WARNING") ? "WARNING" : "PASS";
+  const addCard = (title: string, status: "PASS" | "WARNING" | "FAIL" | "N/A", lines: string[]) => {
+    const card = el("div", "covenant-card");
+    const head = el("div", "covenant-card-head");
+    head.appendChild(el("strong", "", title));
+    head.appendChild(
+      el(
+        "span",
+        `sev-badge ${status === "FAIL" ? "sev-red" : status === "WARNING" ? "sev-amber" : status === "N/A" ? "" : "sev-green"}`,
+        status === "WARNING" ? "WATCH" : status,
+      ),
+    );
+    card.appendChild(head);
+    for (const ln of lines) card.appendChild(el("div", "mono-sm", ln));
+    gridEl.appendChild(card);
+  };
+
+  const cRoll = report.checks.filter((c) => c.kind === "LIQ_CASH_ROLLFORWARD" || c.kind === "LIQ_RECEIPTS_FOOT" || c.kind === "LIQ_DISBURSEMENTS_FOOT" || c.kind === "LIQ_ZERO_CASH_RUNWAY");
+  const cCov = report.checks.filter((c) => c.kind === "LIQ_REVOLVER_AVAILABILITY" || c.kind === "LIQ_MIN_CASH_COVENANT");
+  const cStress = report.checks.filter((c) => c.kind === "LIQ_STRESS_GOING_CONCERN" || c.kind === "LIQ_AP_OVERHANG_STRETCH" || c.kind === "LIQ_EVAL_ERROR");
+
+  addCard("Cash Rollforward & Runway", cardSt(cRoll), [
+    `Trough Liquidity: ${m.minTotalLiquidity !== undefined ? `${formatLiquidityMoney(m.minTotalLiquidity, ccy)} (${m.minTotalLiquidityPeriod})` : "—"}`,
+    `Implied Runway: ${runwayTxt} · Zero-Cash Breach: ${m.zeroLiquidityPeriod ?? m.zeroCashPeriod ?? "None"}`,
+  ]);
+  addCard("Revolver & Min-Cash Covenants", cardSt(cCov), [
+    `Covenant Breaches: ${m.covenantBreachCount} · Min Ending Cash: ${m.minEndingCash !== undefined ? formatLiquidityMoney(m.minEndingCash, ccy) : "—"}`,
+    `Checks: ${cCov.length} · Red: ${cCov.filter((c) => c.status === "FAIL").length} · Watch: ${cCov.filter((c) => c.status === "WARNING").length}`,
+  ]);
+  addCard("ASC 205-40 Stress & AP Overhang", cardSt(cStress), [
+    `-15% Stress Trough: ${m.downside15MinLiquidity !== undefined ? formatLiquidityMoney(m.downside15MinLiquidity, ccy) : "—"} · -25% Severe: ${m.severe25MinLiquidity !== undefined ? formatLiquidityMoney(m.severe25MinLiquidity, ccy) : "—"}`,
+    `Going-Concern Risk: ${m.goingConcernRisk} · Stress/Integrity Flags: ${cStress.filter((c) => c.status !== "PASS").length}${report.warnings.length > 0 ? ` · Notes: ${report.warnings[0]!.slice(0, 60)}` : ""}`,
+  ]);
+
+  const fmtVal = (v: number | undefined, unit: LiquidityRunwayReport["checks"][number]["unit"], c: string) => {
+    if (v === undefined || !Number.isFinite(v)) return "—";
+    if (unit === "PCT") return `${v.toFixed(2)}%`;
+    if (unit === "WEEKS") return `${v.toFixed(1)} ${uLabel}`;
+    if (unit === "RATIO") return `${v.toFixed(2)}×`;
+    return formatLiquidityMoney(v, c);
+  };
+
+  const validSheetNames = new Set((state.xlsxModel?.sheets ?? []).map((s) => s.name.toLowerCase()));
+  for (const c of report.checks) {
+    const tr = el("tr");
+    tr.appendChild(el("td", "mono-sm", c.id));
+    const tdDesc = el("td");
+    tdDesc.appendChild(el("div", "fw-600", c.title));
+    tdDesc.appendChild(el("div", "mono-sm muted", c.detail));
+    tr.appendChild(tdDesc);
+    tr.appendChild(el("td", "mono-sm", fmtVal(c.expectedValue, c.unit, c.currency || ccy)));
+    tr.appendChild(el("td", "mono-sm", fmtVal(c.actualValue, c.unit, c.currency || ccy)));
+    const tdRefs = el("td");
+    if (c.refs.length === 0) {
+      tdRefs.textContent = "—";
+    } else {
+      c.refs.forEach((r, idx) => {
+        if (idx > 0) tdRefs.appendChild(document.createTextNode(" "));
+        if (validSheetNames.has(r.sheet.toLowerCase())) {
+          const btn = el("button", "cell-jump-btn mono-sm", `${r.sheet}!${r.address}`);
+          btn.type = "button";
+          btn.addEventListener("click", () => jumpToWorkbookCell(r.sheet, r.address));
+          tdRefs.appendChild(btn);
+        } else {
+          tdRefs.appendChild(el("span", "mono-sm muted", `${r.sheet}!${r.address}`));
+        }
+      });
+    }
+    tr.appendChild(tdRefs);
+    const tdSt = el("td");
+    tdSt.appendChild(
+      el(
+        "span",
+        `sev-badge ${c.status === "FAIL" ? "sev-red" : c.status === "WARNING" ? "sev-amber" : "sev-green"}`,
+        c.status === "WARNING" ? "WATCH" : c.status,
+      ),
+    );
+    tr.appendChild(tdSt);
+    tbody.appendChild(tr);
+  }
+}
+
+function wireLiqPanelEvents(): void {
+  const openBtn = document.getElementById("open-liq-btn");
+  const closeBtn = document.getElementById("close-liq-btn");
+  const panel = document.getElementById("liq-panel");
+  const exportXlsxBtn = document.getElementById("liq-export-xlsx-btn");
+  const copyMdBtn = document.getElementById("liq-copy-md-btn");
+
+  openBtn?.addEventListener("click", () => {
+    if (!panel) return;
+    const isHidden = panel.classList.contains("hidden");
+    if (isHidden) {
+      panel.classList.remove("hidden");
+      openBtn.setAttribute("aria-expanded", "true");
+      recomputeAndRenderLiqPanel();
+    } else {
+      closeLiqPanel();
+    }
+  });
+  closeBtn?.addEventListener("click", () => closeLiqPanel());
+
+  exportXlsxBtn?.addEventListener("click", () => {
+    if (!state.liqReport) recomputeAndRenderLiqPanel();
+    if (!state.liqReport || state.liqReport.overallStatus === "INCOMPLETE") return;
+    try {
+      const bytes = exportLiquidityRunwayAuditXlsx(state.liqReport, state.engagement);
+      const base = state.liqReport.sourceName.replace(/\.(?:xlsx|csv|tsv|pdf)$/i, "").replace(/[^A-Za-z0-9._-]+/g, "_").slice(0, 48);
+      triggerDownload(bytes, `${base}_13W_Liquidity_Audit.xlsx`, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+    } catch (err) {
+      showErrorBanner(`13-Week Liquidity .xlsx export failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  });
+
+  copyMdBtn?.addEventListener("click", async () => {
+    if (!state.liqReport) recomputeAndRenderLiqPanel();
+    if (!state.liqReport || state.liqReport.overallStatus === "INCOMPLETE") return;
+    const gen = ++liqCopyGen;
+    const md = renderLiquidityRunwayMarkdown(state.liqReport, state.engagement)
+      .replace(/\r\n?/g, "\n")
+      .replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, "?");
+    try {
+      await navigator.clipboard.writeText(md);
+      if (gen !== liqCopyGen || panel?.classList.contains("hidden")) return;
+      copyMdBtn.textContent = "Copied Memo ✓";
+      if (liqCopyTimer) clearTimeout(liqCopyTimer);
+      liqCopyTimer = setTimeout(() => {
+        if (gen !== liqCopyGen) return;
+        copyMdBtn.textContent = "Copy 13W Memo";
+        liqCopyTimer = null;
+      }, 2000);
+    } catch {
+      if (gen === liqCopyGen) {
+        showErrorBanner("Clipboard write blocked by browser — download 13W .xlsx instead.");
       }
     }
   });

@@ -1561,6 +1561,17 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
             ["MED_V124_QOE", { formula: "=MEDIAN(14,29,41,68,95)" }],
             ["GEO_V124_QOE", { formula: "=GEOMEAN(4,16,64)" }],
             ["HAR_V124_QOE", { formula: "=HARMEAN(6,12,24)" }],
+            // v12.5.0 (1,380 CANONICAL FNS!! 1,370 -> 1,380/1,380 STRICTLY UNIQUE LIVE CALC ROWS!!): +10 Non-Duplicate Calc-24.2-native rows cross-asserted directly against v12.5.0 {AVEDEV,DEVSQ,SKEW,KURT,TRIMMEAN,LARGE,SMALL,SLOPE,INTERCEPT,RSQ}_ADD!
+            ["AVDV_V125_LIQ", { formula: "=AVEDEV(12,18,24,30,46)" }],
+            ["DVSQ_V125_LIQ", { formula: "=DEVSQ(12,18,24,30,46)" }],
+            ["SKEW_V125_LIQ", { formula: "=SKEW(12,18,24,30,46)" }],
+            ["KURT_V125_LIQ", { formula: "=KURT(12,18,24,30,46)" }],
+            ["TRIM_V125_LIQ", { formula: "=TRIMMEAN(Data!C2:C4,0.67)" }],
+            ["LRG_V125_LIQ", { formula: "=LARGE(Data!C2:C4,2)" }],
+            ["SML_V125_LIQ", { formula: "=SMALL(Data!C2:C4,1)" }],
+            ["SLPE_V125_LIQ", { formula: "=SLOPE(Data!C3:C5,Data!D3:D5)" }],
+            ["INTC_V125_LIQ", { formula: "=INTERCEPT(Data!C3:C5,Data!D3:D5)" }],
+            ["RSQ_V125_LIQ", { formula: "=RSQ(Data!C3:C5,Data!D3:D5)" }],
           ],
         },
       ]);
@@ -3092,6 +3103,27 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
         1369: 41, // MEDIAN_ADD(14, 29, 41, 68, 95) = 41
         1370: 16, // GEOMEAN_ADD(4, 16, 64) = 16
         1371: 72 / 7, // HARMEAN_ADD(6, 12, 24) = 72/7
+        // v12.5.0 (1,380 CANONICAL FNS!! 1,380/1,380 STRICTLY UNIQUE LIVE CALC ROWS!!)
+        1372: 9.6, // AVEDEV_ADD(12,18,24,30,46) = 48/5 = 9.6
+        1373: 680, // DEVSQ_ADD(12,18,24,30,46) = 680
+        1374: (() => {
+          const xs = [12, 18, 24, 30, 46];
+          const mean = 26;
+          const sd = Math.sqrt(680 / 4);
+          return (5 / (4 * 3)) * xs.reduce((a, x) => a + Math.pow((x - mean) / sd, 3), 0);
+        })(), // SKEW_ADD(12,18,24,30,46)
+        1375: (() => {
+          const xs = [12, 18, 24, 30, 46];
+          const mean = 26;
+          const sd = Math.sqrt(680 / 4);
+          return ((5 * 6) / (4 * 3 * 2)) * xs.reduce((a, x) => a + Math.pow((x - mean) / sd, 4), 0) - (3 * 16) / 6;
+        })(), // KURT_ADD(12,18,24,30,46)
+        1376: 950, // TRIMMEAN_ADD(Data!C2:C4, 0.67) -> trims 1 from each end of [850, 950, 1200] -> 950
+        1377: 950, // LARGE_ADD(Data!C2:C4, 2) = 950
+        1378: 850, // SMALL_ADD(Data!C2:C4, 1) = 850
+        1379: -1150 / 7, // SLOPE_ADD(Data!C3:C5, Data!D3:D5) = -1150/7
+        1380: 8200 / 7, // INTERCEPT_ADD(Data!C3:C5, Data!D3:D5) = 8200/7
+        1381: 529 / 721, // RSQ_ADD(Data!C3:C5, Data!D3:D5) = 529/721
       };
 
       const parsedLocal = await parseXlsxBytes(rawBytes, "local.xlsx");
@@ -3383,6 +3415,26 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
         [1371, "=HARMEAN_ADD(6,12,24)"],
       ];
       for (const [rowNum, addFormula] of v124CrossPairs) {
+        const addRes = evaluateFormula(addFormula, legacyCrossCtx);
+        expect(addRes.status).toBe("OK");
+        const oracleVal = Number(localModel.cells.get(`B${rowNum}`)!.evaluatedValue);
+        expect(Math.abs(Number(addRes.value) - oracleVal)).toBeLessThanOrEqual(1e-8);
+      }
+
+      // v12.5.0 (1,380 CANONICAL FNS!!): Cross-assert ALL 10 v12.5.0 *_ADD handlers directly against exact Calc-24.2-native oracle rows B1372..B1381!
+      const v125CrossPairs: Array<[number, string]> = [
+        [1372, "=AVEDEV_ADD(12,18,24,30,46)"],
+        [1373, "=DEVSQ_ADD(12,18,24,30,46)"],
+        [1374, "=SKEW_ADD(12,18,24,30,46)"],
+        [1375, "=KURT_ADD(12,18,24,30,46)"],
+        [1376, "=TRIMMEAN_ADD(Data!C2:C4,0.67)"],
+        [1377, "=LARGE_ADD(Data!C2:C4,2)"],
+        [1378, "=SMALL_ADD(Data!C2:C4,1)"],
+        [1379, "=SLOPE_ADD(Data!C3:C5,Data!D3:D5)"],
+        [1380, "=INTERCEPT_ADD(Data!C3:C5,Data!D3:D5)"],
+        [1381, "=RSQ_ADD(Data!C3:C5,Data!D3:D5)"],
+      ];
+      for (const [rowNum, addFormula] of v125CrossPairs) {
         const addRes = evaluateFormula(addFormula, legacyCrossCtx);
         expect(addRes.status).toBe("OK");
         const oracleVal = Number(localModel.cells.get(`B${rowNum}`)!.evaluatedValue);
