@@ -1660,6 +1660,17 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
             ["SEC_V133_IPO", { formula: "=SECOND(TIME(14,30,45))" }],
             ["DVL_V133_IPO", { formula: '=DATEVALUE("2027-08-15")' }],
             ["TVL_V133_IPO", { formula: '=TIMEVALUE("14:30:45")' }],
+            // v13.4.0 (1,470 CANONICAL FNS!! 1,460 -> 1,470/1,470 STRICTLY UNIQUE LIVE CALC ROWS!!): +10 Non-Duplicate Calc-24.2-native rows cross-asserted directly against v13.4.0 {NPV,PMT,FV,PV,IRR,RATE,NPER,IPMT,PPMT,MIRR}_ADD!
+            ["NPV_V134_CAP", { formula: "=NPV(0.08,Data!C2:C5)" }],
+            ["PMT_V134_CAP", { formula: "=PMT(0.06/12,48,50000)" }],
+            ["FV_V134_CAP", { formula: "=FV(0.05/12,24,-400,-2000)" }],
+            ["PV_V134_CAP", { formula: "=PV(0.07,15,-1200,0)" }],
+            ["IRR_V134_CAP", { formula: "=IRR(Data!E2:E5,0.12)" }],
+            ["RAT_V134_CAP", { formula: "=RATE(48,-1200,50000)" }],
+            ["NPR_V134_CAP", { formula: "=NPER(0.06/12,-1200,50000)" }],
+            ["IPM_V134_CAP", { formula: "=IPMT(0.06/12,12,48,50000)" }],
+            ["PPM_V134_CAP", { formula: "=PPMT(0.06/12,12,48,50000)" }],
+            ["MIR_V134_CAP", { formula: "=MIRR(Data!E2:E5,0.08,0.1)" }],
           ],
         },
       ]);
@@ -3300,6 +3311,17 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
         1459: 45, // SECOND_ADD(TIME(14, 30, 45))
         1460: 46614, // DATEVALUE_ADD("2027-08-15")
         1461: 0.6046875, // TIMEVALUE_ADD("14:30:45")
+        // v13.4.0 (1,470 CANONICAL FNS!! 1,470/1,470 STRICTLY UNIQUE LIVE CALC ROWS!!)
+        1462: 2888.001678455369, // NPV_ADD(0.08, Data!C2:C5)
+        1463: -1174.2514523968132, // PMT_ADD(0.06/12, 48, 50000)
+        1464: 12284.250884716073, // FV_ADD(0.05/12, 24, -400, -2000)
+        1465: 10929.496806130974, // PV_ADD(0.07, 15, -1200, 0)
+        1466: 0.2164778541842849, // IRR_ADD(Data!E2:E5, 0.12)
+        1467: 0.005929821374660433, // RATE_ADD(48, -1200, 50000)
+        1468: 46.83968056495138, // NPER_ADD(0.06/12, -1200, 50000)
+        1469: -197.87606971697983, // IPMT_ADD(0.06/12, 12, 48, 50000)
+        1470: -976.3753826798015, // PPMT_ADD(0.06/12, 12, 48, 50000)
+        1471: 0.17783381192473546, // MIRR_ADD(Data!E2:E5, 0.08, 0.1)
       };
 
       const parsedLocal = await parseXlsxBytes(rawBytes, "local.xlsx");
@@ -3826,6 +3848,26 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
         expect(Math.abs(Number(addRes.value) - oracleVal)).toBeLessThanOrEqual(1e-10);
       }
 
+      // v13.4.0 (1,470 CANONICAL FNS!!): Cross-assert ALL 10 v13.4.0 *_ADD Core Financial TVM handlers directly against exact Calc-24.2-native oracle rows B1462..B1471!
+      const v134CrossPairs: Array<[number, string]> = [
+        [1462, "=NPV_ADD(0.08,Data!C2:C5)"],
+        [1463, "=PMT_ADD(0.06/12,48,50000)"],
+        [1464, "=FV_ADD(0.05/12,24,-400,-2000)"],
+        [1465, "=PV_ADD(0.07,15,-1200,0)"],
+        [1466, "=IRR_ADD(Data!E2:E5,0.12)"],
+        [1467, "=RATE_ADD(48,-1200,50000)"],
+        [1468, "=NPER_ADD(0.06/12,-1200,50000)"],
+        [1469, "=IPMT_ADD(0.06/12,12,48,50000)"],
+        [1470, "=PPMT_ADD(0.06/12,12,48,50000)"],
+        [1471, "=MIRR_ADD(Data!E2:E5,0.08,0.1)"],
+      ];
+      for (const [rowNum, addFormula] of v134CrossPairs) {
+        const addRes = evaluateFormula(addFormula, legacyCrossCtx);
+        expect(addRes.status).toBe("OK");
+        const oracleVal = Number(localModel.cells.get(`B${rowNum}`)!.evaluatedValue);
+        expect(Math.abs(Number(addRes.value) - oracleVal)).toBeLessThanOrEqual(1e-10);
+      }
+
       // Surgical OOXML Export: original `xl/styles.xml` and `xl/worksheets/sheet1.xml` MUST be 100% BYTE-FOR-BYTE UNTOUCHED!
       const pack = await generateSamplePackBinary("meridian-board-pack");
       const pdf = await extractPdfFinancials(pack.pdfBytes, pdfjsLegacy as unknown as PdfJsModuleLike, {
@@ -3866,7 +3908,7 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
         expect(existsSync(loOutPath)).toBe(true);
         const parsedLo = await parseXlsxBytes(new Uint8Array(readFileSync(loOutPath)), "lo_recalc.xlsx");
         const modelSheet = parsedLo.sheets.find((s) => s.name === "Model")!;
-        // Verify EVERY SINGLE ONE of the 1460 oracle rows (B2..B1461) against REAL LibreOffice Calc!!
+        // Verify EVERY SINGLE ONE of the 1470 oracle rows (B2..B1471) against REAL LibreOffice Calc!!
         for (const rowStr of Object.keys(expectedByRow)) {
           const r = Number(rowStr);
           const cell = modelSheet.cells.get(`B${r}`)!;

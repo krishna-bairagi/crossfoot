@@ -367,12 +367,13 @@ export function detectScaleBanner(text: string): bigint {
  */
 export function detectRowScaleOverride(rowLabel: string): bigint | undefined {
   const lower = rowLabel.toLowerCase().trim();
-  // RT123-01: Exempt IPO per-share prices, multiples & free float BEFORE dollar-noun guard (so "Offer Price ($)" stays 1n!)
-  if (/\b(?:offer(?:ing)?\s*price|price\s*range(?:\s*(?:low|high|bottom|top))?|ev\s*\/\s*(?:ltm|ntm|fwd|forward)|free\s*float)\b|\/\s*sh(?:are)?\b/.test(lower)) {
+  // RT123-01 + RT124-02: Exempt per-share prices, multiples & free float BEFORE dollar-noun guard,
+  // while keeping monetary lines like "Total Shareholder Return ($)" or "Dividend Payout ($)" scaled!
+  if (/\b(?:offer(?:ing)?\s*price|price\s*range(?:\s*(?:low|high|bottom|top))?|ev\s*\/\s*(?:ltm|ntm|fwd|forward)|free\s*float|share\s*price|stock\s*price|repurchase\s*price|dividend\s*per\s*share|dps)\b|\/\s*sh(?:are)?\b/.test(lower)) {
     return 1n;
   }
-  // Explicit dollar lines ("Gross Margin Dollars", "Gross Margin ($)") keep the table's monetary scale!
-  if (/\b(?:dollars?|loans?|swap|reserve|liability|expense|cost|asset)\b|\(\s*[$€£¥]\s*\)/.test(lower)) {
+  // Explicit dollar lines ("Gross Margin Dollars", "Gross Margin ($)", "Total Shareholder Return ($)", "Payout Amount") keep the table's monetary scale!
+  if (/\b(?:dollars?|loans?|swap|reserve|liability|expense|cost|asset|amount|value|in\s+(?:millions?|thousands?|billions?))\b|\(\s*(?:us\$|c\$|a\$|nz\$|mx\$|nt\$|hk\$|s\$|r\$|[$€£¥₹₩])\s*\)/.test(lower)) {
     if (/%|\bper\s+share\b|\beps\b/.test(lower)) return 1n;
     return undefined;
   }
@@ -381,7 +382,7 @@ export function detectRowScaleOverride(rowLabel: string): bigint | undefined {
   }
   if (/\bshares?\s*\(\s*in\s+thousands?\s*\)/.test(lower)) return 1_000n;
   if (/\bshares?\s*\(\s*in\s+millions?\s*\)/.test(lower)) return 1_000_000n;
-  if (/%|\b(?:bps|basis\s+points?|margin|net\s+dollar\s+retention|net\s+revenue\s+retention|retention\s+rate|nrr|ndr|dbner|ratio|debt[\s-]+to[\s-]+equity|liabilities[\s-]+to[\s-]+equity|dso|dio|dpo|dsi|days\s+(?:sales|inventory|payables)|cash\s+conversion\s+cycle|ccc)\b/.test(lower)) {
+  if (/%|\b(?:bps|basis\s+points?|margin|net\s+dollar\s+retention|net\s+revenue\s+retention|retention\s+rate|nrr|ndr|dbner|ratio|debt[\s-]+to[\s-]+equity|liabilities[\s-]+to[\s-]+equity|dso|dio|dpo|dsi|days\s+(?:sales|inventory|payables)|cash\s+conversion\s+cycle|ccc|yield|payout|tsr|total\s*shareholder\s*return|roic|wacc)\b/.test(lower)) {
     return 1n;
   }
   return undefined;

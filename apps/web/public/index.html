@@ -353,6 +353,7 @@
         <button id="open-credit-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="credit-panel" title="Audit Institutional Credit Rating, Debt Capacity, Covenant Headroom, Maturity Wall &amp; Downside Stress Matrix (-20% EBITDA / +200bps SOFR)">Credit Rating</button>
         <button id="open-nwc-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="nwc-panel" title="Audit Institutional Net Working Capital (NWC) Peg, Cash Conversion Cycle (DSO / DIO / DPO), Debt-Like Items &amp; Closing Purchase Price True-Up">NWC Peg</button>
         <button id="open-ipo-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="ipo-panel" title="Audit Institutional IPO &amp; ECM Valuation, Greenshoe (15% Overallotment), Reg S-K Item 506 Immediate Dilution, Use of Proceeds &amp; Lock-Up Float">IPO / ECM</button>
+        <button id="open-capalloc-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="capalloc-panel" title="Audit Institutional Corporate Capital Allocation, Share Buyback EPS Accretion, Dividend Sustainability, SBC Stealth Dilution, Total Shareholder Return (TSR) &amp; ROIC-WACC Spread">Capital Alloc</button>
         <button id="open-dealroom-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="dealroom-panel" title="Run Unified 100-Pillar Institutional IC Deal-Room Diligence Suite &amp; Composite Score">IC Deal-Room Suite</button>
         <button id="open-model-diff-btn" class="mini-btn" type="button" title="Compare Excel Model v1 vs v2 cell-by-cell & formula-by-formula">Excel v1 vs v2 Diff</button>
         <button id="rollover-btn" class="mini-btn hidden" type="button">Compare Prior Q3 (Rollover)</button>
@@ -3883,6 +3884,37 @@
       </div>
     </section>
 
+    <!-- v13.4.0 (1,470 CANONICAL FUNCTIONS · 100-PILLAR IC DEAL-ROOM!): Interactive Corporate Capital Allocation, Buyback EPS Accretion, Dividend Sustainability & TSR Drawer -->
+    <section id="capalloc-panel" class="panel capalloc-panel hidden" role="region" aria-label="Institutional Corporate Capital Allocation, Share Buyback EPS Accretion, Dividend Sustainability, SBC Dilution and TSR Audit">
+      <div class="panel-head">
+        <div class="pane-controls">
+          <h2>Capital Allocation, Share Buyback EPS Accretion, Dividend &amp; TSR Matrix</h2>
+          <span id="capalloc-summary" class="mono-sm" aria-live="polite"></span>
+        </div>
+        <div class="pane-controls">
+          <button id="capalloc-export-xlsx-btn" class="mini-btn" type="button" disabled>CapAlloc .xlsx</button>
+          <button id="capalloc-copy-md-btn" class="mini-btn" type="button" disabled>Copy CapAlloc Memo</button>
+          <button id="close-capalloc-btn" class="mini-btn" type="button">Close</button>
+        </div>
+      </div>
+      <div id="capalloc-summary-grid" class="covenants-grid"></div>
+      <div class="table-wrap">
+        <table class="audit-table">
+          <thead>
+            <tr>
+              <th>ID</th>
+              <th>Capital Allocation / Buyback Accretion / Dividend / TSR Check</th>
+              <th>Expected</th>
+              <th>Actual</th>
+              <th>Cells</th>
+              <th>Status</th>
+            </tr>
+          </thead>
+          <tbody id="capalloc-checks-tbody"></tbody>
+        </table>
+      </div>
+    </section>
+
     <!-- v3.0.0 / v12.2.0: Unified 100-Pillar Institutional IC Deal-Room Diligence Suite Drawer (100×1% = 100% EXACT!) -->
     <section id="dealroom-panel" class="panel dealroom-panel hidden">
       <div class="panel-head">
@@ -4158,7 +4190,7 @@
   </div>
 
   <footer class="footer">
-    <div><strong>Crossfoot v13.3.0</strong> &mdash; Automated mathematical tie-out (not a GAAP audit opinion or attestation). 100% client-side verification (<code>CSP connect-src 'none'</code>).</div>
+    <div><strong>Crossfoot v13.4.0</strong> &mdash; Automated mathematical tie-out (not a GAAP audit opinion or attestation). 100% client-side verification (<code>CSP connect-src 'none'</code>).</div>
   </footer>
 
   <script type="module" src="./main.js"></script>

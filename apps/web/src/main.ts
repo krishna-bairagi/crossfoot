@@ -265,6 +265,11 @@ import {
   formatIpoShares,
   renderIpoEcmMarkdown,
   runIpoEcmAudit,
+  formatCapAllocMoney,
+  formatCapAllocPerShare,
+  formatCapAllocShares,
+  renderCapitalAllocationMarkdown,
+  runCapitalAllocationAudit,
   formatChemUnitMoney,
   buildSaasAuditMemoMarkdown,
   buildSignOffLedgerCsv,
@@ -500,6 +505,7 @@ import {
   type CreditRatingCapacityReport,
   type NwcPegTrueUpReport,
   type IpoEcmAuditReport,
+  type CapitalAllocationReport,
   type ReviewerSignOff,
   type RoundingMode,
   type SaasCohortAuditReport,
@@ -625,6 +631,7 @@ import {
   exportCreditRatingCapacityAuditXlsx,
   exportNwcPegTrueUpAuditXlsx,
   exportIpoEcmAuditXlsx,
+  exportCapitalAllocationAuditXlsx,
   exportSaasCohortAuditXlsx,
   exportSensitivityXlsx,
   exportSurgicalAuditedXlsx,
@@ -839,6 +846,7 @@ interface StudioState {
   creditReport: CreditRatingCapacityReport | null;
   nwcReport: NwcPegTrueUpReport | null;
   ipoReport: IpoEcmAuditReport | null;
+  capAllocReport: CapitalAllocationReport | null;
   dealRoomReport: DealRoomDiligenceReport | null;
   activeExcelRiskKind: string | null;
   excelRiskCursor: number;
@@ -996,6 +1004,7 @@ const state: StudioState = {
   creditReport: null,
   nwcReport: null,
   ipoReport: null,
+  capAllocReport: null,
   dealRoomReport: null,
   activeExcelRiskKind: null,
   excelRiskCursor: 0,
@@ -1704,6 +1713,7 @@ async function switchActiveBinderDoc(idx: number): Promise<void> {
   state.nwcReport = null;
   state.creditReport = null;
   state.ipoReport = null;
+  state.capAllocReport = null;
   document.getElementById("pdf-diff-panel")?.classList.add("hidden");
   document.getElementById("export-pdf-diff-xlsx-btn")?.classList.add("hidden");
   document.getElementById("copy-pdf-diff-memo-btn")?.classList.add("hidden");
@@ -1809,6 +1819,7 @@ async function loadSamplePack(packId: string, opts?: { preserveBanner?: boolean 
   state.nwcReport = null;
   state.creditReport = null;
   state.ipoReport = null;
+  state.capAllocReport = null;
   document.getElementById("binder-panel")?.classList.add("hidden");
   document.getElementById("model-diff-panel")?.classList.add("hidden");
   document.getElementById("export-model-diff-xlsx-btn")?.classList.add("hidden");
@@ -1991,6 +2002,9 @@ function recomputeReportAndRender(): void {
     const ipoPanelSolo = document.getElementById("ipo-panel");
     if (ipoPanelSolo && !ipoPanelSolo.classList.contains("hidden")) recomputeAndRenderIpoPanel();
     else state.ipoReport = null;
+    const capPanelSolo = document.getElementById("capalloc-panel");
+    if (capPanelSolo && !capPanelSolo.classList.contains("hidden")) recomputeAndRenderCapAllocPanel();
+    else state.capAllocReport = null;
     return;
   }
 
@@ -2730,6 +2744,12 @@ function recomputeReportAndRender(): void {
     recomputeAndRenderIpoPanel();
   } else {
     state.ipoReport = null;
+  }
+  const capAllocPanel = document.getElementById("capalloc-panel");
+  if (capAllocPanel && !capAllocPanel.classList.contains("hidden")) {
+    recomputeAndRenderCapAllocPanel();
+  } else {
+    state.capAllocReport = null;
   }
   // RT11-15: Keep #ixbrl-facts-view synced on materiality/rounding/recipe changes!
   if (state.ixbrlResult) {
@@ -3908,6 +3928,7 @@ function resetByodSessionState(): void {
   state.nwcReport = null;
   state.creditReport = null;
   state.ipoReport = null;
+  state.capAllocReport = null;
   document.getElementById("binder-panel")?.classList.add("hidden");
   document.getElementById("model-diff-panel")?.classList.add("hidden");
   document.getElementById("export-model-diff-xlsx-btn")?.classList.add("hidden");
@@ -5566,6 +5587,7 @@ function wireEvents(): void {
   wireCreditPanelEvents();
   wireNwcPanelEvents();
   wireIpoPanelEvents();
+  wireCapAllocPanelEvents();
   wireDealRoomPanelEvents();
   wireManualSnipDrag();
 }
@@ -5685,6 +5707,7 @@ function resetSensitivityAndRiskUi(): void {
   state.creditReport = null;
   state.nwcReport = null;
   state.ipoReport = null;
+  state.capAllocReport = null;
   state.dealRoomReport = null;
   lastSensWorkbookFileName = "";
   const sensPanel = document.getElementById("sensitivity-panel");
@@ -7315,6 +7338,26 @@ function resetSensitivityAndRiskUi(): void {
   if (ipoGrid) clearChildren(ipoGrid);
   const ipoTbody = document.getElementById("ipo-checks-tbody");
   if (ipoTbody) clearChildren(ipoTbody);
+  document.getElementById("capalloc-panel")?.classList.add("hidden");
+  document.getElementById("open-capalloc-btn")?.setAttribute("aria-expanded", "false");
+  const capSummary = document.getElementById("capalloc-summary");
+  if (capSummary) capSummary.textContent = "";
+  const capExpBtn = document.getElementById("capalloc-export-xlsx-btn") as HTMLButtonElement | null;
+  if (capExpBtn) capExpBtn.disabled = true;
+  const capCopyBtn = document.getElementById("capalloc-copy-md-btn") as HTMLButtonElement | null;
+  capAllocCopyGen++;
+  if (capAllocCopyTimer) {
+    clearTimeout(capAllocCopyTimer);
+    capAllocCopyTimer = null;
+  }
+  if (capCopyBtn) {
+    capCopyBtn.disabled = true;
+    capCopyBtn.textContent = "Copy CapAlloc Memo";
+  }
+  const capGrid = document.getElementById("capalloc-summary-grid");
+  if (capGrid) clearChildren(capGrid);
+  const capTbody = document.getElementById("capalloc-checks-tbody");
+  if (capTbody) clearChildren(capTbody);
   const autoGrid = document.getElementById("auto-summary-grid");
   if (autoGrid) clearChildren(autoGrid);
   const autoTbody = document.getElementById("auto-checks-tbody");
@@ -34152,6 +34195,231 @@ function wireIpoPanelEvents(): void {
     } catch {
       if (gen === ipoCopyGen) {
         showErrorBanner("Clipboard write blocked by browser — download IPO .xlsx instead.");
+      }
+    }
+  });
+}
+
+let capAllocCopyTimer: ReturnType<typeof setTimeout> | null = null;
+let capAllocCopyGen = 0;
+
+function closeCapAllocPanel(): void {
+  const panel = document.getElementById("capalloc-panel");
+  const openBtn = document.getElementById("open-capalloc-btn");
+  panel?.classList.add("hidden");
+  openBtn?.setAttribute("aria-expanded", "false");
+  capAllocCopyGen++;
+  if (capAllocCopyTimer) {
+    clearTimeout(capAllocCopyTimer);
+    capAllocCopyTimer = null;
+  }
+  const copyBtn = document.getElementById("capalloc-copy-md-btn");
+  if (copyBtn) copyBtn.textContent = "Copy CapAlloc Memo";
+}
+
+function recomputeAndRenderCapAllocPanel(): void {
+  const summaryEl = document.getElementById("capalloc-summary");
+  const gridEl = document.getElementById("capalloc-summary-grid");
+  const tbody = document.getElementById("capalloc-checks-tbody");
+  const exportBtn = document.getElementById("capalloc-export-xlsx-btn") as HTMLButtonElement | null;
+  const copyBtn = document.getElementById("capalloc-copy-md-btn") as HTMLButtonElement | null;
+  if (!summaryEl || !gridEl || !tbody) return;
+  capAllocCopyGen++;
+  if (capAllocCopyTimer) {
+    clearTimeout(capAllocCopyTimer);
+    capAllocCopyTimer = null;
+  }
+  if (copyBtn) copyBtn.textContent = "Copy CapAlloc Memo";
+  clearChildren(gridEl);
+  clearChildren(tbody);
+
+  const activePdf = state.pdfModel
+    ? applyTableScaleOverrides(state.pdfModel, state.tableScaleOverrides, state.roundingMode)
+    : undefined;
+
+  if (!state.xlsxModel && !activePdf) {
+    summaryEl.textContent = "Load an Excel (.xlsx / .csv) or PDF Capital Allocation, Buyback & Dividend schedule to audit.";
+    if (exportBtn) exportBtn.disabled = true;
+    if (copyBtn) copyBtn.disabled = true;
+    state.capAllocReport = null;
+    return;
+  }
+
+  const matDollars = Number(state.materialityMicro) / 1_000_000;
+  const report = runCapitalAllocationAudit(
+    {
+      xlsxModel: state.xlsxModel ?? undefined,
+      pdfDoc: activePdf,
+      sourceName: state.xlsxModel?.fileName || activePdf?.fileName || "workbook",
+    },
+    { materiality: matDollars > 0 ? matDollars : undefined },
+  );
+  state.capAllocReport = report;
+
+  if (report.overallStatus === "INCOMPLETE") {
+    summaryEl.textContent = report.warnings[0] || "No Institutional Capital Allocation, Share Buyback, or Dividend schedule detected.";
+    if (exportBtn) exportBtn.disabled = true;
+    if (copyBtn) copyBtn.disabled = true;
+    return;
+  }
+  if (exportBtn) exportBtn.disabled = false;
+  if (copyBtn) copyBtn.disabled = false;
+
+  const m = report.metrics;
+  const ccy = m.currency || "USD";
+  const fmtM = (v: number | undefined) => (v !== undefined && Number.isFinite(v) ? formatCapAllocMoney(v, ccy) : "—");
+  const fmtPs = (v: number | undefined) => (v !== undefined && Number.isFinite(v) ? formatCapAllocPerShare(v, ccy) : "—");
+  const fmtPct = (v: number | undefined, d = 1) => (v !== undefined && Number.isFinite(v) ? `${v.toFixed(d)}%` : "—");
+  summaryEl.textContent = `CapAlloc ${m.capScore}/100 (${m.capGrade}) · ${report.overallStatus} · FCF ${fmtM(m.freeCashFlow)} · Returned ${fmtM(m.totalCapitalReturned)} · TSR ${fmtPct(m.computedTsrPct)} · ${report.passCount} Pass · ${report.warningCount} Watch · ${report.failCount} Fail`;
+
+  const cardSt = (list: CapitalAllocationReport["checks"]): "PASS" | "WARNING" | "FAIL" | "N/A" =>
+    list.length === 0 ? "N/A" : list.some((c) => c.status === "FAIL") ? "FAIL" : list.some((c) => c.status === "WARNING") ? "WARNING" : "PASS";
+  const addCard = (title: string, status: "PASS" | "WARNING" | "FAIL" | "N/A", lines: string[]) => {
+    const card = el("div", "covenant-card");
+    const head = el("div", "covenant-card-head");
+    head.appendChild(el("strong", "", title));
+    head.appendChild(
+      el(
+        "span",
+        `sev-badge ${status === "FAIL" ? "sev-red" : status === "WARNING" ? "sev-amber" : status === "N/A" ? "" : "sev-green"}`,
+        status === "WARNING" ? "WATCH" : status,
+      ),
+    );
+    card.appendChild(head);
+    for (const ln of lines) card.appendChild(el("div", "mono-sm", ln));
+    gridEl.appendChild(card);
+  };
+
+  const cFcf = report.checks.filter((c) => c.kind === "CAP_FCF_DEPLOYMENT" || c.kind === "CAP_DIVIDEND_SUSTAINABILITY" || c.kind === "CAP_EVAL_ERROR");
+  const cBuy = report.checks.filter((c) => c.kind === "CAP_BUYBACK_ACCRETION");
+  const cTsr = report.checks.filter((c) => c.kind === "CAP_TSR_ROIC_SPREAD");
+
+  addCard("FCF Deployment & Dividend Sustainability", cardSt(cFcf), [
+    `FCF: ${fmtM(m.freeCashFlow)} · Returned: ${fmtM(m.totalCapitalReturned)} (${fmtPct(m.capitalReturnFcfRatioPct)} FCF)`,
+    `FCF Div Payout: ${fmtPct(m.fcfDividendPayoutPct)} · Div Coverage: ${m.dividendCoverageX !== undefined ? `${m.dividendCoverageX.toFixed(2)}×` : "—"}`,
+  ]);
+  addCard("Share Buyback Accretion & SBC Dilution", cardSt(cBuy), [
+    `Buybacks: ${fmtM(m.shareRepurchases)} · Net Share Reduction: ${fmtPct(m.netShareReductionPct)}`,
+    `Standalone EPS: ${fmtPs(m.standaloneEps)} · PF EPS: ${fmtPs(m.proFormaEps)} (${m.buybackEpsAccretionPct !== undefined ? `${m.buybackEpsAccretionPct >= 0 ? "+" : ""}${m.buybackEpsAccretionPct.toFixed(2)}%` : "—"})`,
+  ]);
+  addCard("Total Shareholder Return (TSR) & ROIC Spread", cardSt(cTsr), [
+    `Total Shareholder Yield: ${fmtPct(m.totalShareholderYieldPct, 2)} · 1Y TSR: ${fmtPct(m.computedTsrPct, 1)}`,
+    `ROIC: ${fmtPct(m.roicPct, 1)} · WACC: ${fmtPct(m.waccPct, 1)} · Spread: ${m.roicWaccSpreadPct !== undefined ? `${m.roicWaccSpreadPct >= 0 ? "+" : ""}${m.roicWaccSpreadPct.toFixed(1)}%` : "—"}`,
+  ]);
+
+  const fmtVal = (v: number | undefined, unit: CapitalAllocationReport["checks"][number]["unit"], c: string) => {
+    if (v === undefined || !Number.isFinite(v)) return "—";
+    if (unit === "PCT") return `${v.toFixed(2)}%`;
+    if (unit === "MULTIPLE") return `${v.toFixed(2)}×`;
+    if (unit === "PER_SHARE") return formatCapAllocPerShare(v, c);
+    if (unit === "SHARES") return formatCapAllocShares(v);
+    return formatCapAllocMoney(v, c);
+  };
+
+  const validSheetNames = new Set((state.xlsxModel?.sheets ?? []).map((s) => s.name.toLowerCase()));
+  for (const c of report.checks) {
+    const tr = el("tr");
+    tr.appendChild(el("td", "mono-sm", c.id));
+    const tdDesc = el("td");
+    tdDesc.appendChild(el("div", "fw-600", c.title));
+    tdDesc.appendChild(el("div", "mono-sm muted", c.detail));
+    tr.appendChild(tdDesc);
+    tr.appendChild(el("td", "mono-sm", fmtVal(c.expectedValue, c.unit, c.currency || ccy)));
+    tr.appendChild(el("td", "mono-sm", fmtVal(c.actualValue, c.unit, c.currency || ccy)));
+    const tdRefs = el("td");
+    const seenRefKeys = new Set<string>();
+    const uniqueRefs = c.refs.filter((r) => {
+      const k = `${r.sheet}!${r.address}`;
+      if (seenRefKeys.has(k)) return false;
+      seenRefKeys.add(k);
+      return true;
+    });
+    if (uniqueRefs.length === 0) {
+      tdRefs.textContent = "—";
+    } else {
+      uniqueRefs.forEach((r, idx) => {
+        if (idx > 0) tdRefs.appendChild(document.createTextNode(" "));
+        if (r.sourceKind !== "pdf" && validSheetNames.has(r.sheet.toLowerCase())) {
+          const btn = el("button", "cell-jump-btn mono-sm", `${r.sheet}!${r.address}`);
+          btn.type = "button";
+          btn.addEventListener("click", () => jumpToWorkbookCell(r.sheet, r.address));
+          tdRefs.appendChild(btn);
+        } else {
+          tdRefs.appendChild(el("span", "mono-sm muted", `${r.sheet}!${r.address}`));
+        }
+      });
+    }
+    tr.appendChild(tdRefs);
+    const tdSt = el("td");
+    tdSt.appendChild(
+      el(
+        "span",
+        `sev-badge ${c.status === "FAIL" ? "sev-red" : c.status === "WARNING" ? "sev-amber" : "sev-green"}`,
+        c.status === "WARNING" ? "WATCH" : c.status,
+      ),
+    );
+    tr.appendChild(tdSt);
+    tbody.appendChild(tr);
+  }
+}
+
+function wireCapAllocPanelEvents(): void {
+  const openBtn = document.getElementById("open-capalloc-btn");
+  const closeBtn = document.getElementById("close-capalloc-btn");
+  const panel = document.getElementById("capalloc-panel");
+  const exportXlsxBtn = document.getElementById("capalloc-export-xlsx-btn");
+  const copyMdBtn = document.getElementById("capalloc-copy-md-btn");
+
+  openBtn?.addEventListener("click", () => {
+    if (!panel) return;
+    const isHidden = panel.classList.contains("hidden");
+    if (isHidden) {
+      panel.classList.remove("hidden");
+      openBtn.setAttribute("aria-expanded", "true");
+      recomputeAndRenderCapAllocPanel();
+    } else {
+      closeCapAllocPanel();
+    }
+  });
+  closeBtn?.addEventListener("click", () => closeCapAllocPanel());
+
+  exportXlsxBtn?.addEventListener("click", () => {
+    if (!state.capAllocReport) recomputeAndRenderCapAllocPanel();
+    if (!state.capAllocReport || state.capAllocReport.overallStatus === "INCOMPLETE") return;
+    try {
+      const bytes = exportCapitalAllocationAuditXlsx(state.capAllocReport, state.engagement);
+      const base =
+        state.capAllocReport.sourceName
+          .replace(/\.(?:xlsx|csv|tsv|pdf)$/i, "")
+          .replace(/[^A-Za-z0-9._-]+/g, "_")
+          .replace(/^\.+/, "")
+          .slice(0, 48) || "capital_allocation";
+      triggerDownload(bytes, `${base}_Capital_Allocation_Audit.xlsx`, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+    } catch (err) {
+      showErrorBanner(`CapAlloc .xlsx export failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  });
+
+  copyMdBtn?.addEventListener("click", async () => {
+    if (!state.capAllocReport) recomputeAndRenderCapAllocPanel();
+    if (!state.capAllocReport || state.capAllocReport.overallStatus === "INCOMPLETE") return;
+    const gen = ++capAllocCopyGen;
+    const md = renderCapitalAllocationMarkdown(state.capAllocReport, state.engagement)
+      .replace(/\r\n?/g, "\n")
+      .replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, "?");
+    try {
+      await navigator.clipboard.writeText(md);
+      if (gen !== capAllocCopyGen || panel?.classList.contains("hidden")) return;
+      copyMdBtn.textContent = "Copied CapAlloc Memo ✓";
+      if (capAllocCopyTimer) clearTimeout(capAllocCopyTimer);
+      capAllocCopyTimer = setTimeout(() => {
+        if (gen !== capAllocCopyGen) return;
+        copyMdBtn.textContent = "Copy CapAlloc Memo";
+        capAllocCopyTimer = null;
+      }, 2000);
+    } catch {
+      if (gen === capAllocCopyGen) {
+        showErrorBanner("Clipboard write blocked by browser — download CapAlloc .xlsx instead.");
       }
     }
   });

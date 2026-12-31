@@ -133,6 +133,7 @@ import {
   formatNwcMoney,
   formatIpoMoney,
   formatIpoPerShare,
+  formatCapAllocMoney,
   type BinderAuditReport,
   type CovenantComplianceReport,
   type CrossfootReport,
@@ -239,6 +240,7 @@ import {
   type CreditRatingCapacityReport,
   type NwcPegTrueUpReport,
   type IpoEcmAuditReport,
+  type CapitalAllocationReport,
   type SaasCohortAuditReport,
   type EngagementMetadata,
   type ForensicAuditReport,
@@ -17896,5 +17898,129 @@ export function exportIpoEcmAuditXlsx(
   return buildCleanXlsxBytes([
     { name: "_Crossfoot_IPO_Audit", rows: [...metaRows, ...summaryRows, ...checkRows] },
     { name: "_Crossfoot_IPO_Uses", rows: usesRows },
+  ]);
+}
+
+/**
+ * v13.4.0: Export Institutional Capital Allocation, Share Buyback EPS Accretion & TSR Workpaper (.xlsx)!
+ * Two-tab binary .xlsx with live `=COUNTA` / `=COUNTIF` audit summary + Capital Deployment Mix (`=SUM`).
+ */
+export function exportCapitalAllocationAuditXlsx(
+  report: CapitalAllocationReport,
+  engagement?: EngagementMetadata,
+): Uint8Array {
+  const clip = (s: string) =>
+    s
+      .replace(/[\x00-\x08\x0b-\x0c\x0e-\x1f\x7f-\x9f\u00AD\u061C\u200B-\u200F\u2028-\u202E\u2060-\u2069\uFEFF]/g, "")
+      .replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g, "")
+      .slice(0, 32000);
+  const safeText = (s: string) => {
+    const c = clip(s);
+    return /^[=+\-@\t\r\n]/.test(c) || /^[=+\-@]/.test(c.trimStart()) ? `'${c}` : c;
+  };
+  const m = report.metrics;
+  const ccy = m.currency || "USD";
+  const isZeroDec = /^(?:JPY|KRW|VND|CLP|IDR|HUF|ISK|TWD)$/i.test(ccy);
+  const isZeroDecPerShare = /^(?:JPY|KRW|VND|CLP|IDR|ISK)$/i.test(ccy);
+  const moneyStyleIdx = isZeroDec ? 8 : 5;
+  const perShareStyleIdx = isZeroDecPerShare ? 8 : 5;
+
+  const metaRows: SimpleSheetInput["rows"] = [
+    [`Crossfoot Institutional Capital Allocation, Buyback EPS Accretion & TSR Workpaper (v${CROSSFOOT_VERSION})`],
+    ["Company / Board Deck", safeText(engagement?.clientName || report.sourceName)],
+    ["Period", safeText(engagement?.engagementPeriod ?? "Capital Allocation Audit")],
+    ["Prepared By / Reviewer", safeText(`${engagement?.preparedBy ?? "—"} / ${engagement?.reviewer ?? "—"}`)],
+    ["Capital Allocation Score", safeText(`${m.capScore}/100 (Grade ${m.capGrade}) · ${report.overallStatus}`)],
+    ["FCF & Capital Return", safeText(`FCF ${m.freeCashFlow !== undefined ? formatCapAllocMoney(m.freeCashFlow, ccy) : "—"} · Capital Returned ${m.totalCapitalReturned !== undefined ? formatCapAllocMoney(m.totalCapitalReturned, ccy) : "—"} · Payout ${m.capitalReturnFcfRatioPct !== undefined ? `${m.capitalReturnFcfRatioPct.toFixed(1)}%` : "—"}`)],
+    ["Yield, Accretion & TSR", safeText(`Shareholder Yield ${m.totalShareholderYieldPct !== undefined ? `${m.totalShareholderYieldPct.toFixed(2)}%` : "—"} · Buyback Accretion ${m.buybackEpsAccretionPct !== undefined ? `${m.buybackEpsAccretionPct >= 0 ? "+" : ""}${m.buybackEpsAccretionPct.toFixed(2)}%` : "—"} · TSR ${m.computedTsrPct !== undefined ? `${m.computedTsrPct >= 0 ? "+" : ""}${m.computedTsrPct.toFixed(2)}%` : "—"}`)],
+    ["Evaluated At", safeText(report.evaluatedAtIso)],
+  ];
+
+  const headerRowNum = metaRows.length + 8; // Row 16
+  const firstDataRow = headerRowNum + 1; // Row 17
+  const lastDataRow = firstDataRow + Math.max(0, report.checks.length - 1);
+  const hasChecks = report.checks.length > 0;
+
+  const summaryRows: SimpleSheetInput["rows"] = [
+    [],
+    ["Capital Allocation Summary Metric", "Live Formula", "Status"],
+    [
+      "Total Capital Allocation Checks",
+      hasChecks ? { formula: `=COUNTA(A${firstDataRow}:A${lastDataRow})`, value: report.checks.length, styleIdx: 8 } : { value: 0, styleIdx: 8 },
+      safeText(report.overallStatus),
+    ],
+    [
+      "Passed Checks (PASS)",
+      hasChecks ? { formula: `=COUNTIF(J${firstDataRow}:J${lastDataRow},"PASS")`, value: report.passCount, styleIdx: 8 } : { value: 0, styleIdx: 8 },
+      "GREEN",
+    ],
+    [
+      "Watch Checks (WARNING)",
+      hasChecks ? { formula: `=COUNTIF(J${firstDataRow}:J${lastDataRow},"WARNING")`, value: report.warningCount, styleIdx: 8 } : { value: 0, styleIdx: 8 },
+      "AMBER",
+    ],
+    [
+      "Failed Checks (FAIL)",
+      hasChecks ? { formula: `=COUNTIF(J${firstDataRow}:J${lastDataRow},"FAIL")`, value: report.failCount, styleIdx: 8 } : { value: 0, styleIdx: 8 },
+      "RED",
+    ],
+    [],
+    ["Check ID", "Kind", "Sheet", "Category", "Check Title", "Unit", "Expected", "Actual", "Variance", "Status", "Severity", "Cells", "Detail"],
+  ];
+
+  const metricCell = (v: number | undefined, u: CapitalAllocationReport["checks"][number]["unit"]): SimpleSheetInput["rows"][number][number] => {
+    if (v === undefined || !Number.isFinite(v)) return "—";
+    if (u === "PCT") return { value: v / 100, styleIdx: 4 };
+    if (u === "SHARES") return { value: v, styleIdx: 8 };
+    if (u === "MULTIPLE") return { value: v, styleIdx: 5 };
+    if (u === "PER_SHARE") return { value: v, styleIdx: perShareStyleIdx };
+    return { value: v, styleIdx: moneyStyleIdx };
+  };
+  const unitLabel = (u: CapitalAllocationReport["checks"][number]["unit"], c: string) =>
+    u === "MONEY" ? c : u === "PER_SHARE" ? `${c}/sh` : u === "SHARES" ? "Shares" : u === "PCT" ? "%" : "×";
+
+  const checkRows: SimpleSheetInput["rows"] = report.checks.map((c) => [
+    safeText(c.id),
+    safeText(c.kind),
+    safeText(c.sheetName),
+    safeText(c.category),
+    safeText(c.title),
+    safeText(unitLabel(c.unit, c.currency || ccy)),
+    metricCell(c.expectedValue, c.unit),
+    metricCell(c.actualValue, c.unit),
+    metricCell(c.variance, c.unit),
+    safeText(c.status),
+    safeText(c.severity),
+    safeText(c.refs.map((r) => `${r.sheet}!${r.address}`).join(", ") || "—"),
+    safeText(c.detail),
+  ]);
+
+  const numCell = (v: number | undefined): SimpleSheetInput["rows"][number][number] =>
+    v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: moneyStyleIdx } : "—";
+  const pctCell = (v: number | undefined): SimpleSheetInput["rows"][number][number] =>
+    v !== undefined && Number.isFinite(v) ? { value: v / 100, styleIdx: 4 } : "—";
+
+  const mixRows: SimpleSheetInput["rows"] = [
+    ["Capital Deployment Bucket", safeText(`Amount (${ccy})`), "% of Deployed", "Cell Ref"],
+  ];
+  const mFirst = 2;
+  for (const b of report.deploymentBuckets) {
+    mixRows.push([safeText(b.label), numCell(b.amount), pctCell(b.sharePct), safeText(b.ref ? `${b.ref.sheet}!${b.ref.address}` : "—")]);
+  }
+  if (report.deploymentBuckets.length > 0) {
+    const mLast = mixRows.length;
+    const sumAmt = report.deploymentBuckets.reduce((a, b) => a + b.amount, 0);
+    const sumPct = report.deploymentBuckets.reduce((a, b) => a + (Number.isFinite(b.sharePct) ? b.sharePct : 0), 0) / 100;
+    mixRows.push([
+      "Total Capital Deployed (Live SUM)",
+      { formula: `=SUM(B${mFirst}:B${mLast})`, value: sumAmt, styleIdx: moneyStyleIdx },
+      { formula: `=SUM(C${mFirst}:C${mLast})`, value: sumPct, styleIdx: 4 },
+      "",
+    ]);
+  }
+
+  return buildCleanXlsxBytes([
+    { name: "_Crossfoot_CapAlloc_Audit", rows: [...metaRows, ...summaryRows, ...checkRows] },
+    { name: "_Crossfoot_CapAlloc_Mix", rows: mixRows },
   ]);
 }

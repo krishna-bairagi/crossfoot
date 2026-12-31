@@ -120,4 +120,5 @@ export * from "./sotpValuationEngine.ts";
 export * from "./creditRatingCapacityEngine.ts";
 export * from "./nwcPegTrueUpEngine.ts";
 export * from "./ipoEcmAuditEngine.ts";
+export * from "./capitalAllocationEngine.ts";
 export * from "./dealRoom.ts";
