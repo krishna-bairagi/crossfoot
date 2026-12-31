@@ -278,6 +278,7 @@ import {
   type InsuranceAlmAuditReport,
   type PensionLdiAuditReport,
   type VentureDebtAuditReport,
+  type EndowmentSpendingAuditReport,
   type SaasCohortAuditReport,
   type EngagementMetadata,
   type ForensicAuditReport,
@@ -22364,5 +22365,167 @@ export function exportVentureDebtAuditXlsx(
   return buildCleanXlsxBytes([
     { name: "_Crossfoot_Venture_Debt_Audit", rows: [...metaRows, ...summaryRows, ...checkRows, ...warningRows] },
     { name: "_Crossfoot_VDebt_Tranches", rows: trancheRows },
+  ]);
+}
+
+/**
+ * HISTORIC v15.7.0 (1,700 CANONICAL FUNCTIONS · Enterprise Super-Engine #35):
+ * Export a 2-tab live-formula Institutional Sovereign Wealth Fund (SWF) & Endowment Spending Policy Audit Workbook:
+ *  - Tab 1: `_Crossfoot_SWF_Endowment_Audit` (Executive Scorecard, Live COUNTA/COUNTIF/IF Verdict, Deterministic Checks)
+ *  - Tab 2: `_Crossfoot_SWF_Asset_Book` (Asset Class & Liquidity Tier Allocation Schedule with per-table live =SUM formulas!)
+ */
+export function exportEndowmentSpendingAuditXlsx(
+  report: EndowmentSpendingAuditReport,
+  engagement?: EngagementMetadata,
+): Uint8Array {
+  const m = report.metrics;
+  const ccy = m.currency || "USD";
+  const moneyStyleIdx = ccy === "USD" ? 7 : 5;
+  const pctStyleIdx = 4;
+  const xStyleIdx = 5;
+
+  const safeText = (v: string | undefined): string => {
+    const cleaned = String(v ?? "")
+      .replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g, " ")
+      .replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f\u00AD\u061C\u200B-\u200F\u2028-\u202E\u2060-\u2069\uFEFF]/g, " ")
+      .replace(/\s+/g, " ")
+      .trim();
+    return /^[=+\-@\t\r]/.test(cleaned) ? `'${cleaned}` : cleaned;
+  };
+
+  const metaRows: SimpleSheetInput["rows"] = [
+    ["Crossfoot Institutional SWF & Endowment Spending Policy Audit (v" + report.version + ")", "", "", "", "", "", "", ""],
+    ["Endowment / SWF", safeText(engagement?.clientName || "—"), "Period", safeText(engagement?.engagementPeriod || "—")],
+    ["Source Model", safeText(report.sourceName), "Source Kind", report.sourceKind.toUpperCase()],
+    ["Prepared By", safeText(engagement?.preparedBy || "—"), "Reviewer", safeText(engagement?.reviewer || "—")],
+    ["Currency", safeText(ccy), "Evaluated At", safeText(report.evaluatedAtIso)],
+    ["SWF / Endowment Score", `${m.swfScore}/100 (${m.swfGrade})`, "Overall Verdict", report.overallStatus],
+    ["Beginning NAV / Ending NAV / Trailing Avg NAV", m.beginningNav !== undefined ? { value: m.beginningNav, styleIdx: moneyStyleIdx } : "—", m.endingNav !== undefined ? { value: m.endingNav, styleIdx: moneyStyleIdx } : "—", m.trailingAvgNav !== undefined ? { value: m.trailingAvgNav, styleIdx: moneyStyleIdx } : "—"],
+    ["Spending Rate / Net Real Growth / Illiquid / Liquid Cov", m.effectiveSpendingRatePct !== undefined ? { value: m.effectiveSpendingRatePct / 100, styleIdx: pctStyleIdx } : "—", m.netRealCorpusGrowthPct !== undefined ? { value: m.netRealCorpusGrowthPct / 100, styleIdx: pctStyleIdx } : "—", m.illiquidAllocationPct !== undefined ? { value: m.illiquidAllocationPct / 100, styleIdx: pctStyleIdx } : "—", m.liquidCoverageX !== undefined ? { value: Number(m.liquidCoverageX.toFixed(2)), styleIdx: xStyleIdx } : "—"],
+  ];
+
+  const firstCheckRow = metaRows.length + 13; // 21
+  const lastCheckRow = Math.max(firstCheckRow, firstCheckRow + report.checks.length - 1);
+  const hasChecks = report.checks.length > 0;
+  const fTotal = hasChecks ? `=COUNTA(A${firstCheckRow}:A${lastCheckRow})` : "=0";
+  const fPass = hasChecks ? `=COUNTIF(F${firstCheckRow}:F${lastCheckRow},"PASS")` : "=0";
+  const fWarn = hasChecks ? `=COUNTIF(F${firstCheckRow}:F${lastCheckRow},"WARNING")` : "=0";
+  const fFail = hasChecks ? `=COUNTIF(F${firstCheckRow}:F${lastCheckRow},"FAIL")` : "=0";
+
+  const summaryRows: SimpleSheetInput["rows"] = [
+    ["Metric", "Value", "Formula / Notes"],
+    ["Total Checks Evaluated", { formula: fTotal, value: report.checks.length }, "Live COUNTA over audit ledger"],
+    ["PASS Checks", { formula: fPass, value: report.passCount }, "Live COUNTIF = PASS"],
+    ["WATCH Checks", { formula: fWarn, value: report.warningCount }, "Live COUNTIF = WARNING"],
+    ["FAIL Checks", { formula: fFail, value: report.failCount }, "Live COUNTIF = FAIL"],
+    ["Live Formula Verdict", { formula: `=IF(B10=0,"INCOMPLETE",IF(B13>0,"FAIL",IF(B12>0,"WARNING","PASS")))`, value: report.overallStatus }, "Auto-recalculates in Excel & Calc"],
+    ["Annual Spending / Prior-Year Spending", m.annualSpending !== undefined ? { value: m.annualSpending, styleIdx: moneyStyleIdx } : "—", m.priorYearSpending !== undefined ? { value: m.priorYearSpending, styleIdx: moneyStyleIdx } : "—"],
+    ["Yale/Tobin Smoothing Wt / Policy Target Rate", m.smoothingWeightPct !== undefined ? { value: m.smoothingWeightPct / 100, styleIdx: pctStyleIdx } : "—", m.policyTargetSpendingPct !== undefined ? { value: m.policyTargetSpendingPct / 100, styleIdx: pctStyleIdx } : "—"],
+    ["Nominal Return / CPI / Real Return", m.nominalReturnPct !== undefined ? { value: m.nominalReturnPct / 100, styleIdx: pctStyleIdx } : "—", m.cpiInflationPct !== undefined ? { value: m.cpiInflationPct / 100, styleIdx: pctStyleIdx } : "—", m.realReturnPct !== undefined ? { value: m.realReturnPct / 100, styleIdx: pctStyleIdx } : "—"],
+    ["Liquid Assets / Illiquid Assets / Unfunded", m.liquidAssets !== undefined ? { value: m.liquidAssets, styleIdx: moneyStyleIdx } : "—", m.illiquidAssets !== undefined ? { value: m.illiquidAssets, styleIdx: moneyStyleIdx } : "—", m.unfundedCommitments !== undefined ? { value: m.unfundedCommitments, styleIdx: moneyStyleIdx } : "—"],
+    [],
+    ["Check ID", "Category", "Proof / Check", "Expected", "Actual", "Status", "Source Refs", "Detail"],
+  ];
+
+  const metricCell = (
+    v: number | undefined,
+    u: EndowmentSpendingAuditReport["checks"][number]["unit"],
+  ): SimpleSheetInput["rows"][number][number] => {
+    if (v === undefined || !Number.isFinite(v)) return "—";
+    if (u === "MONEY") return { value: v, styleIdx: moneyStyleIdx };
+    if (u === "PCT") return { value: v / 100, styleIdx: pctStyleIdx };
+    return { value: Number(v.toFixed(3)), styleIdx: xStyleIdx };
+  };
+
+  const checkRows: SimpleSheetInput["rows"] = report.checks.map((c) => {
+    const uniqRefs = [...new Set(c.refs.map((r) => (r.sourceKind === "pdf" ? `${r.sheet} (${r.address})` : `${r.sheet}!${r.address}`)))];
+    return [
+      safeText(c.id),
+      safeText(c.category),
+      safeText(c.title),
+      metricCell(c.expectedValue, c.unit),
+      metricCell(c.actualValue, c.unit),
+      safeText(c.status),
+      safeText(uniqRefs.join(", ") || "—"),
+      safeText(c.detail),
+    ];
+  });
+
+  const moneyCell = (v?: number): SimpleSheetInput["rows"][number][number] =>
+    v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: moneyStyleIdx } : "—";
+  const pctCell = (v?: number): SimpleSheetInput["rows"][number][number] =>
+    v !== undefined && Number.isFinite(v) ? { value: v / 100, styleIdx: pctStyleIdx } : "—";
+
+  const bookRows: SimpleSheetInput["rows"] = [
+    ["Asset Class", "Liquidity Tier", safeText(`Market Value (${ccy})`), "Target Weight", "Actual Weight", safeText(`Unfunded Commitments (${ccy})`)],
+  ];
+
+  if (report.assetClasses.length > 0) {
+    const grouped = new Map<number, typeof report.assetClasses>();
+    for (const r of report.assetClasses) {
+      const k = r.tableIdx ?? 0;
+      const arr = grouped.get(k) ?? [];
+      arr.push(r);
+      grouped.set(k, arr);
+    }
+    const multiTbl = grouped.size > 1;
+    let curRow = 2;
+    let tblNum = 0;
+    for (const [, rows] of grouped.entries()) {
+      tblNum++;
+      const firstRow = curRow;
+      let sumMv = 0;
+      let sumTw = 0;
+      let sumAw = 0;
+      let sumUf = 0;
+      let hasMv = false;
+      let hasTw = false;
+      let hasAw = false;
+      let hasUf = false;
+      for (const ac of rows) {
+        if (ac.marketValue !== undefined && Number.isFinite(ac.marketValue)) { sumMv += ac.marketValue; hasMv = true; }
+        if (ac.targetWeightPct !== undefined && Number.isFinite(ac.targetWeightPct)) { sumTw += ac.targetWeightPct / 100; hasTw = true; }
+        if (ac.actualWeightPct !== undefined && Number.isFinite(ac.actualWeightPct)) { sumAw += ac.actualWeightPct / 100; hasAw = true; }
+        if (ac.unfundedCommitments !== undefined && Number.isFinite(ac.unfundedCommitments)) { sumUf += ac.unfundedCommitments; hasUf = true; }
+        bookRows.push([
+          safeText(ac.assetClass),
+          safeText(ac.liquidityTier ?? "—"),
+          moneyCell(ac.marketValue),
+          pctCell(ac.targetWeightPct),
+          pctCell(ac.actualWeightPct),
+          moneyCell(ac.unfundedCommitments),
+        ]);
+        curRow++;
+      }
+      const lastRow = curRow - 1;
+      bookRows.push([
+        multiTbl ? `Total Endowment Portfolio (Schedule ${tblNum})` : "Total Endowment Portfolio",
+        "—",
+        hasMv ? { formula: `=SUM(C${firstRow}:C${lastRow})`, value: sumMv, styleIdx: moneyStyleIdx } : "—",
+        hasTw ? { formula: `=SUM(D${firstRow}:D${lastRow})`, value: sumTw, styleIdx: pctStyleIdx } : "—",
+        hasAw ? { formula: `=SUM(E${firstRow}:E${lastRow})`, value: sumAw, styleIdx: pctStyleIdx } : "—",
+        hasUf ? { formula: `=SUM(F${firstRow}:F${lastRow})`, value: sumUf, styleIdx: moneyStyleIdx } : "—",
+      ]);
+      curRow++;
+    }
+  } else {
+    bookRows.push([
+      "Consolidated Endowment / SWF Portfolio (No Asset Class Schedule)",
+      "Consolidated",
+      moneyCell(m.endingNav),
+      "—",
+      m.endingNav !== undefined && Number.isFinite(m.endingNav) && m.endingNav > 0 ? pctCell(100) : "—",
+      moneyCell(m.unfundedCommitments),
+    ]);
+  }
+
+  const warningRows: SimpleSheetInput["rows"] =
+    report.warnings.length > 0
+      ? [[], ["Warnings / Scope Notes", "Detail"], ...report.warnings.map((w, i) => [`WARN-${i + 1}`, safeText(w)])]
+      : [];
+
+  return buildCleanXlsxBytes([
+    { name: "_Crossfoot_SWF_Endowment_Audit", rows: [...metaRows, ...summaryRows, ...checkRows, ...warningRows] },
+    { name: "_Crossfoot_SWF_Asset_Book", rows: bookRows },
   ]);
 }

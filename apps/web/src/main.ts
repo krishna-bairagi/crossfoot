@@ -339,6 +339,9 @@ import {
   formatVdebtMoney,
   renderVentureDebtMarkdown,
   runVentureDebtAudit,
+  formatSwfMoney,
+  renderEndowmentSpendingMarkdown,
+  runEndowmentSpendingAudit,
   formatChemUnitMoney,
   buildSaasAuditMemoMarkdown,
   buildSignOffLedgerCsv,
@@ -597,6 +600,7 @@ import {
   type InsuranceAlmAuditReport,
   type PensionLdiAuditReport,
   type VentureDebtAuditReport,
+  type EndowmentSpendingAuditReport,
   type ReviewerSignOff,
   type RoundingMode,
   type SaasCohortAuditReport,
@@ -745,6 +749,7 @@ import {
   exportInsuranceAlmAuditXlsx,
   exportPensionLdiAuditXlsx,
   exportVentureDebtAuditXlsx,
+  exportEndowmentSpendingAuditXlsx,
   exportSaasCohortAuditXlsx,
   exportSensitivityXlsx,
   exportSurgicalAuditedXlsx,
@@ -982,6 +987,7 @@ interface StudioState {
   almReport: InsuranceAlmAuditReport | null;
   ldiReport: PensionLdiAuditReport | null;
   vdebtReport: VentureDebtAuditReport | null;
+  swfReport: EndowmentSpendingAuditReport | null;
   dealRoomReport: DealRoomDiligenceReport | null;
   activeExcelRiskKind: string | null;
   excelRiskCursor: number;
@@ -1162,6 +1168,7 @@ const state: StudioState = {
   almReport: null,
   ldiReport: null,
   vdebtReport: null,
+  swfReport: null,
   dealRoomReport: null,
   activeExcelRiskKind: null,
   excelRiskCursor: 0,
@@ -1903,6 +1910,8 @@ async function switchActiveBinderDoc(idx: number): Promise<void> {
   resetLdiCopyState();
   state.vdebtReport = null;
   resetVdebtCopyState();
+  state.swfReport = null;
+  resetSwfCopyState();
   divRecapCopyGen++;
   if (divRecapCopyTimer) {
     clearTimeout(divRecapCopyTimer);
@@ -2109,6 +2118,8 @@ async function loadSamplePack(packId: string, opts?: { preserveBanner?: boolean 
   resetLdiCopyState();
   state.vdebtReport = null;
   resetVdebtCopyState();
+  state.swfReport = null;
+  resetSwfCopyState();
   document.getElementById("binder-panel")?.classList.add("hidden");
   document.getElementById("model-diff-panel")?.classList.add("hidden");
   document.getElementById("export-model-diff-xlsx-btn")?.classList.add("hidden");
@@ -2386,6 +2397,12 @@ function recomputeReportAndRender(): void {
     else {
       state.vdebtReport = null;
       resetVdebtCopyState();
+    }
+    const swfPanelSolo = document.getElementById("swf-panel");
+    if (swfPanelSolo && !swfPanelSolo.classList.contains("hidden")) recomputeAndRenderSwfPanel();
+    else {
+      state.swfReport = null;
+      resetSwfCopyState();
     }
     return;
   }
@@ -3273,6 +3290,13 @@ function recomputeReportAndRender(): void {
   } else {
     state.vdebtReport = null;
     resetVdebtCopyState();
+  }
+  const swfPanel = document.getElementById("swf-panel");
+  if (swfPanel && !swfPanel.classList.contains("hidden")) {
+    recomputeAndRenderSwfPanel();
+  } else {
+    state.swfReport = null;
+    resetSwfCopyState();
   }
   // RT11-15: Keep #ixbrl-facts-view synced on materiality/rounding/recipe changes!
   if (state.ixbrlResult) {
@@ -4484,6 +4508,8 @@ function resetByodSessionState(): void {
   resetLdiCopyState();
   state.vdebtReport = null;
   resetVdebtCopyState();
+  state.swfReport = null;
+  resetSwfCopyState();
   document.getElementById("binder-panel")?.classList.add("hidden");
   document.getElementById("model-diff-panel")?.classList.add("hidden");
   document.getElementById("export-model-diff-xlsx-btn")?.classList.add("hidden");
@@ -5488,6 +5514,7 @@ function wireEvents(): void {
       closeAlmPanel();
       closeLdiPanel();
       closeVdebtPanel();
+      closeSwfPanel();
       return;
     }
 
@@ -6169,6 +6196,7 @@ function wireEvents(): void {
   wireAlmPanelEvents();
   wireLdiPanelEvents();
   wireVdebtPanelEvents();
+  wireSwfPanelEvents();
   wireDealRoomPanelEvents();
   wireManualSnipDrag();
 }
@@ -6321,6 +6349,8 @@ function resetSensitivityAndRiskUi(): void {
   resetLdiCopyState();
   state.vdebtReport = null;
   resetVdebtCopyState();
+  state.swfReport = null;
+  resetSwfCopyState();
   state.dealRoomReport = null;
   lastSensWorkbookFileName = "";
   const sensPanel = document.getElementById("sensitivity-panel");
@@ -8348,6 +8378,19 @@ function resetSensitivityAndRiskUi(): void {
   if (vdebtGrid) clearChildren(vdebtGrid);
   const vdebtTbody = document.getElementById("vdebt-checks-tbody");
   if (vdebtTbody) clearChildren(vdebtTbody);
+  document.getElementById("swf-panel")?.classList.add("hidden");
+  document.getElementById("open-swf-btn")?.setAttribute("aria-expanded", "false");
+  const swfSummary = document.getElementById("swf-summary");
+  if (swfSummary) swfSummary.textContent = "";
+  const swfExpBtn = document.getElementById("swf-export-xlsx-btn") as HTMLButtonElement | null;
+  if (swfExpBtn) swfExpBtn.disabled = true;
+  const swfCopyBtn = document.getElementById("swf-copy-md-btn") as HTMLButtonElement | null;
+  resetSwfCopyState();
+  if (swfCopyBtn) swfCopyBtn.disabled = true;
+  const swfGrid = document.getElementById("swf-summary-grid");
+  if (swfGrid) clearChildren(swfGrid);
+  const swfTbody = document.getElementById("swf-checks-tbody");
+  if (swfTbody) clearChildren(swfTbody);
   const autoGrid = document.getElementById("auto-summary-grid");
   if (autoGrid) clearChildren(autoGrid);
   const autoTbody = document.getElementById("auto-checks-tbody");
@@ -40738,6 +40781,259 @@ function wireVdebtPanelEvents(): void {
       if (gen === vdebtCopyGen) {
         copyMdBtn.textContent = "Copy Venture Debt Memo";
         showErrorBanner("Clipboard write blocked by browser — download Venture Debt .xlsx instead.");
+      }
+    }
+  });
+}
+
+// ── HISTORIC v15.7.0 (1,700 CANONICAL FUNCTIONS · 35th ENTERPRISE SUPER-ENGINE): SWF & Endowment Spending Policy Drawer ──
+let swfCopyGen = 0;
+let swfCopyTimer: ReturnType<typeof setTimeout> | null = null;
+
+function resetSwfCopyState(): void {
+  swfCopyGen++;
+  if (swfCopyTimer) {
+    clearTimeout(swfCopyTimer);
+    swfCopyTimer = null;
+  }
+  const copyBtn = document.getElementById("swf-copy-md-btn");
+  if (copyBtn) copyBtn.textContent = "Copy SWF Memo";
+}
+
+function closeSwfPanel(): void {
+  const panel = document.getElementById("swf-panel");
+  const openBtn = document.getElementById("open-swf-btn");
+  if (panel) panel.classList.add("hidden");
+  if (openBtn) openBtn.setAttribute("aria-expanded", "false");
+  resetSwfCopyState();
+}
+
+function recomputeAndRenderSwfPanel(): void {
+  const summaryEl = document.getElementById("swf-summary");
+  const gridEl = document.getElementById("swf-summary-grid");
+  const tbody = document.getElementById("swf-checks-tbody");
+  const exportBtn = document.getElementById("swf-export-xlsx-btn") as HTMLButtonElement | null;
+  const copyBtn = document.getElementById("swf-copy-md-btn") as HTMLButtonElement | null;
+  if (!summaryEl || !gridEl || !tbody) return;
+  resetSwfCopyState();
+  clearChildren(gridEl);
+  clearChildren(tbody);
+
+  const activePdfRaw = state.pdfModel && (state.pdfModel.tables.length > 0 || state.pdfModel.narrativeClaims.length > 0) ? state.pdfModel : undefined;
+  const activePdf = activePdfRaw
+    ? applyTableScaleOverrides(activePdfRaw, state.tableScaleOverrides, state.roundingMode)
+    : undefined;
+  if (!state.xlsxModel && !activePdf) {
+    summaryEl.textContent = "Upload an Excel (.xlsx / .csv) or PDF Sovereign Wealth Fund (SWF) / Endowment Spending Policy model first.";
+    if (exportBtn) exportBtn.disabled = true;
+    if (copyBtn) copyBtn.disabled = true;
+    state.swfReport = null;
+    return;
+  }
+
+  const matDollars = Number(state.materialityMicro) / 1_000_000;
+  const matSelectEl = document.getElementById("materiality-select") as HTMLSelectElement | null;
+  const explicitZeroMat = Boolean(matSelectEl && matSelectEl.value === "custom" && matDollars === 0);
+  const report = runEndowmentSpendingAudit(
+    { xlsxModel: state.xlsxModel ?? undefined, pdfModel: activePdf },
+    { materiality: matDollars > 0 ? matDollars : explicitZeroMat ? 0 : undefined },
+  );
+  state.swfReport = report;
+
+  if (report.overallStatus === "INCOMPLETE") {
+    summaryEl.textContent = report.warnings[0] || "No Institutional SWF / Endowment Spending Policy model detected.";
+    if (exportBtn) exportBtn.disabled = true;
+    if (copyBtn) copyBtn.disabled = true;
+    return;
+  }
+  if (exportBtn) exportBtn.disabled = false;
+  if (copyBtn) copyBtn.disabled = false;
+
+  const m = report.metrics;
+  const ccy = m.currency || "USD";
+  const fm = (v?: number) => (v !== undefined && Number.isFinite(v) ? formatSwfMoney(v, ccy) : "—");
+  const fp = (v?: number) => (v !== undefined && Number.isFinite(v) ? `${v.toFixed(2)}%` : "—");
+  const fx = (v?: number) => (v !== undefined && Number.isFinite(v) ? `${v.toFixed(2)}x` : "—");
+  const warnSuffix = report.warnings.length > 0 ? ` · ⚠ ${report.warnings.length} note${report.warnings.length === 1 ? "" : "s"}` : "";
+  summaryEl.textContent = `SWF / Endowment ${m.swfScore}/100 (${m.swfGrade}) · ${report.overallStatus} · Spend ${fp(m.effectiveSpendingRatePct)} · Real Growth ${fp(m.netRealCorpusGrowthPct)} · Illiquid ${fp(m.illiquidAllocationPct)} · Liq Cov ${fx(m.liquidCoverageX)} · ${report.passCount} Pass · ${report.warningCount} Watch · ${report.failCount} Fail${warnSuffix}`;
+
+  const cardSt = (list: EndowmentSpendingAuditReport["checks"]): "PASS" | "WARNING" | "FAIL" | "N/A" =>
+    list.length === 0 ? "N/A" : list.some((c) => c.status === "FAIL") ? "FAIL" : list.some((c) => c.status === "WARNING") ? "WARNING" : "PASS";
+  const addCard = (title: string, status: "PASS" | "WARNING" | "FAIL" | "N/A", lines: string[]) => {
+    const card = el("div", "covenant-card");
+    const head = el("div", "covenant-card-head");
+    head.appendChild(el("strong", "", title));
+    head.appendChild(
+      el(
+        "span",
+        `sev-badge ${status === "FAIL" ? "sev-red" : status === "WARNING" ? "sev-amber" : status === "N/A" ? "" : "sev-green"}`,
+        status === "WARNING" ? "WATCH" : status,
+      ),
+    );
+    card.appendChild(head);
+    for (const ln of lines) card.appendChild(el("div", "mono-sm", ln));
+    gridEl.appendChild(card);
+  };
+
+  const cErr = report.checks.filter((c) => c.kind === "SWF_EVAL_ERROR");
+  const cNav = report.checks.filter((c) => c.kind === "SWF_NAV_SPENDING");
+  const cYt = report.checks.filter((c) => c.kind === "SWF_YALE_TOBIN");
+  const cRp = report.checks.filter((c) => c.kind === "SWF_REAL_POWER");
+  const cIl = report.checks.filter((c) => c.kind === "SWF_ILLIQUIDITY_PACING");
+  const cBk = report.checks.filter((c) => c.kind === "SWF_ALLOC_BOOK");
+
+  if (cErr.length > 0) {
+    addCard("Formula Integrity Gate", "FAIL", [
+      `${cErr.length} live formula error${cErr.length === 1 ? "" : "s"} detected on SWF / Endowment sheets`,
+      "Spending policy, real return & illiquidity checks cannot be certified until broken formulas are fixed",
+    ]);
+  }
+  addCard("NAV Roll-Forward & Spending", cardSt(cNav), [
+    `Beg NAV: ${fm(m.beginningNav)} · End NAV: ${fm(m.endingNav)} · Spend: ${fm(m.annualSpending)}`,
+    `Effective Spend Rate: ${fp(m.effectiveSpendingRatePct)} · Budget Dep: ${fp(m.budgetDependencePct)}`,
+  ]);
+  addCard("Yale / Tobin Hybrid Rule", cardSt(cYt), [
+    `Smoothing Wt: ${fp(m.smoothingWeightPct)} · Target Rate: ${fp(m.policyTargetSpendingPct)}`,
+    `Prior Spend: ${fm(m.priorYearSpending)} · Collar: [${fp(m.spendingFloorPct)} .. ${fp(m.spendingCeilingPct)}]`,
+  ]);
+  addCard("Real Purchasing Power", cardSt(cRp), [
+    `Nominal: ${fp(m.nominalReturnPct)} · CPI: ${fp(m.cpiInflationPct)} · Real: ${fp(m.realReturnPct)}`,
+    `Hurdle: ${fp(m.requiredNominalHurdlePct)} · Net Real Growth: ${fp(m.netRealCorpusGrowthPct)}`,
+  ]);
+  addCard("Illiquidity & Pacing Budget", cardSt(cIl), [
+    `Liquid: ${fm(m.liquidAssets)} · Illiquid: ${fm(m.illiquidAssets)} (${fp(m.illiquidAllocationPct)})`,
+    `Unfunded: ${fm(m.unfundedCommitments)} · Overhang: ${fp(m.unfundedToLiquidPct)} · Cov: ${fx(m.liquidCoverageX)}`,
+  ]);
+  if (cBk.length > 0) {
+    addCard("Asset Class Allocation Book", cardSt(cBk), [
+      `Asset Classes: ${m.assetClassCount} · Total MV: ${fm(m.bookTotalMv)}`,
+      `Actual Wt Sum: ${fp(m.bookTotalActualWeightPct)} · Total Unfunded: ${fm(m.bookTotalUnfunded)}`,
+    ]);
+  }
+  if (report.warnings.length > 0) {
+    const shown = report.warnings.slice(0, 4);
+    if (report.warnings.length > 4) shown.push(`…and ${report.warnings.length - 4} more note(s)`);
+    addCard(`Scope Notes & Warnings (${report.warnings.length})`, "WARNING", shown);
+  }
+
+  const fmtVal = (v: number | undefined, unit: EndowmentSpendingAuditReport["checks"][number]["unit"], c: string) => {
+    if (v === undefined || !Number.isFinite(v)) return "—";
+    if (unit === "PCT") return `${v.toFixed(2)}%`;
+    if (unit === "X") return `${v.toFixed(2)}x`;
+    return formatSwfMoney(v, c);
+  };
+
+  const validSheetNames = new Set((state.xlsxModel?.sheets ?? []).map((s) => s.name.toLowerCase()));
+  for (const c of report.checks) {
+    const tr = el("tr");
+    tr.appendChild(el("td", "mono-sm", c.id));
+    const tdDesc = el("td");
+    tdDesc.appendChild(el("div", "fw-600", c.title));
+    tdDesc.appendChild(el("div", "mono-sm muted", c.detail));
+    tr.appendChild(tdDesc);
+    tr.appendChild(el("td", "mono-sm", fmtVal(c.expectedValue, c.unit, c.currency || ccy)));
+    tr.appendChild(el("td", "mono-sm", fmtVal(c.actualValue, c.unit, c.currency || ccy)));
+    const tdRefs = el("td");
+    const seenRefKeys = new Set<string>();
+    const uniqRefs = c.refs.filter((r) => {
+      const k = `${r.sourceKind ?? "xlsx"}:${r.sheet}!${r.address}`;
+      if (seenRefKeys.has(k)) return false;
+      seenRefKeys.add(k);
+      return true;
+    });
+    if (uniqRefs.length === 0) {
+      tdRefs.appendChild(el("span", "mono-sm muted", "—"));
+    } else {
+      uniqRefs.forEach((r, idx) => {
+        if (idx > 0) tdRefs.appendChild(document.createTextNode(" "));
+        if (r.sourceKind !== "pdf" && validSheetNames.has(r.sheet.toLowerCase())) {
+          const btn = el("button", "cell-jump-btn mono-sm", `${r.sheet}!${r.address}`);
+          btn.type = "button";
+          btn.addEventListener("click", () => jumpToWorkbookCell(r.sheet, r.address));
+          tdRefs.appendChild(btn);
+        } else {
+          const refText = r.sourceKind === "pdf" ? `${r.sheet} (${r.address})` : `${r.sheet}!${r.address}`;
+          tdRefs.appendChild(el("span", "mono-sm muted", refText));
+        }
+      });
+    }
+    tr.appendChild(tdRefs);
+    const tdSt = el("td");
+    tdSt.appendChild(
+      el(
+        "span",
+        `sev-badge ${c.status === "FAIL" ? "sev-red" : c.status === "WARNING" ? "sev-amber" : "sev-green"}`,
+        c.status === "WARNING" ? "WATCH" : c.status,
+      ),
+    );
+    tr.appendChild(tdSt);
+    tbody.appendChild(tr);
+  }
+}
+
+function wireSwfPanelEvents(): void {
+  const openBtn = document.getElementById("open-swf-btn");
+  const closeBtn = document.getElementById("close-swf-btn");
+  const panel = document.getElementById("swf-panel");
+  const exportXlsxBtn = document.getElementById("swf-export-xlsx-btn");
+  const copyMdBtn = document.getElementById("swf-copy-md-btn");
+
+  openBtn?.addEventListener("click", () => {
+    if (!panel) return;
+    const isHidden = panel.classList.contains("hidden");
+    if (isHidden) {
+      panel.classList.remove("hidden");
+      openBtn.setAttribute("aria-expanded", "true");
+      recomputeAndRenderSwfPanel();
+    } else {
+      closeSwfPanel();
+    }
+  });
+  closeBtn?.addEventListener("click", () => closeSwfPanel());
+
+  exportXlsxBtn?.addEventListener("click", () => {
+    if (!state.swfReport) recomputeAndRenderSwfPanel();
+    if (!state.swfReport || state.swfReport.overallStatus === "INCOMPLETE") return;
+    try {
+      const bytes = exportEndowmentSpendingAuditXlsx(state.swfReport, state.engagement);
+      const base =
+        state.swfReport.sourceName
+          .replace(/\.(?:xlsx|csv|tsv|pdf)$/i, "")
+          .replace(/[^A-Za-z0-9._-]+/g, "_")
+          .replace(/^\.+/, "")
+          .slice(0, 48) || "swf_endowment";
+      triggerDownload(bytes, `${base}_SWF_Endowment_Audit.xlsx`, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+    } catch (err) {
+      showErrorBanner(`SWF / Endowment .xlsx export failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  });
+
+  copyMdBtn?.addEventListener("click", async () => {
+    if (!state.swfReport) recomputeAndRenderSwfPanel();
+    if (!state.swfReport || state.swfReport.overallStatus === "INCOMPLETE") return;
+    const gen = ++swfCopyGen;
+    if (swfCopyTimer) {
+      clearTimeout(swfCopyTimer);
+      swfCopyTimer = null;
+    }
+    const md = renderEndowmentSpendingMarkdown(state.swfReport, state.engagement)
+      .replace(/\r\n?/g, "\n")
+      .replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f\u00AD\u061C\u200B-\u200F\u2028-\u202E\u2060-\u2069\uFEFF]/g, "?");
+    copyMdBtn.textContent = "Copy SWF Memo";
+    try {
+      await navigator.clipboard.writeText(md);
+      if (gen !== swfCopyGen || panel?.classList.contains("hidden")) return;
+      copyMdBtn.textContent = "Copied SWF Memo ✓";
+      if (swfCopyTimer) clearTimeout(swfCopyTimer);
+      swfCopyTimer = setTimeout(() => {
+        if (gen !== swfCopyGen) return;
+        copyMdBtn.textContent = "Copy SWF Memo";
+        swfCopyTimer = null;
+      }, 2000);
+    } catch {
+      if (gen === swfCopyGen) {
+        copyMdBtn.textContent = "Copy SWF Memo";
+        showErrorBanner("Clipboard write blocked by browser — download SWF / Endowment .xlsx instead.");
       }
     }
   });
