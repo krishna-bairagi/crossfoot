@@ -230,6 +230,9 @@ import {
   formatCrossPillarMoney,
   renderCrossPillarConsistencyMarkdown,
   runCrossPillarConsistencyAudit,
+  formatQoeMoney,
+  renderQoeForensicsMarkdown,
+  runQoeForensicsAudit,
   formatChemUnitMoney,
   buildSaasAuditMemoMarkdown,
   buildSignOffLedgerCsv,
@@ -455,6 +458,7 @@ import {
   type DiagAuditReport,
   type NucAuditReport,
   type CrossPillarConsistencyReport,
+  type QoeForensicsReport,
   type ReviewerSignOff,
   type RoundingMode,
   type SaasCohortAuditReport,
@@ -570,6 +574,7 @@ import {
   exportClinicalDiagnosticsLabsAuditXlsx,
   exportNuclearPowerStorageAuditXlsx,
   exportCrossPillarConsistencyXlsx,
+  exportQoeForensicsAuditXlsx,
   exportSaasCohortAuditXlsx,
   exportSensitivityXlsx,
   exportSurgicalAuditedXlsx,
@@ -774,6 +779,7 @@ interface StudioState {
   diagReport: DiagAuditReport | null;
   nucReport: NucAuditReport | null;
   xpillarReport: CrossPillarConsistencyReport | null;
+  qoeReport: QoeForensicsReport | null;
   dealRoomReport: DealRoomDiligenceReport | null;
   activeExcelRiskKind: string | null;
   excelRiskCursor: number;
@@ -921,6 +927,7 @@ const state: StudioState = {
   diagReport: null,
   nucReport: null,
   xpillarReport: null,
+  qoeReport: null,
   dealRoomReport: null,
   activeExcelRiskKind: null,
   excelRiskCursor: 0,
@@ -2573,6 +2580,12 @@ function recomputeReportAndRender(): void {
     recomputeAndRenderXPillarPanel(state.dealRoomReport ?? undefined);
   } else {
     state.xpillarReport = null;
+  }
+  const qoePanel = document.getElementById("qoe-panel");
+  if (qoePanel && !qoePanel.classList.contains("hidden")) {
+    recomputeAndRenderQoePanel();
+  } else {
+    state.qoeReport = null;
   }
   // RT11-15: Keep #ixbrl-facts-view synced on materiality/rounding/recipe changes!
   if (state.ixbrlResult) {
@@ -5396,6 +5409,7 @@ function wireEvents(): void {
   wireDiagPanelEvents();
   wireNucPanelEvents();
   wireXPillarPanelEvents();
+  wireQoePanelEvents();
   wireDealRoomPanelEvents();
   wireManualSnipDrag();
 }
@@ -5505,6 +5519,7 @@ function resetSensitivityAndRiskUi(): void {
   state.diagReport = null;
   state.nucReport = null;
   state.xpillarReport = null;
+  state.qoeReport = null;
   state.dealRoomReport = null;
   lastSensWorkbookFileName = "";
   const sensPanel = document.getElementById("sensitivity-panel");
@@ -6933,6 +6948,26 @@ function resetSensitivityAndRiskUi(): void {
   if (xpGrid) clearChildren(xpGrid);
   const xpTbody = document.getElementById("xpillar-checks-tbody");
   if (xpTbody) clearChildren(xpTbody);
+  document.getElementById("qoe-panel")?.classList.add("hidden");
+  document.getElementById("open-qoe-btn")?.setAttribute("aria-expanded", "false");
+  const qoeSummary = document.getElementById("qoe-summary");
+  if (qoeSummary) qoeSummary.textContent = "";
+  const qoeExpBtn = document.getElementById("qoe-export-xlsx-btn") as HTMLButtonElement | null;
+  if (qoeExpBtn) qoeExpBtn.disabled = true;
+  const qoeCopyBtn = document.getElementById("qoe-copy-md-btn") as HTMLButtonElement | null;
+  qoeCopyGen++;
+  if (qoeCopyTimer) {
+    clearTimeout(qoeCopyTimer);
+    qoeCopyTimer = null;
+  }
+  if (qoeCopyBtn) {
+    qoeCopyBtn.disabled = true;
+    qoeCopyBtn.textContent = "Copy QoE Memo";
+  }
+  const qoeGrid = document.getElementById("qoe-summary-grid");
+  if (qoeGrid) clearChildren(qoeGrid);
+  const qoeTbody = document.getElementById("qoe-checks-tbody");
+  if (qoeTbody) clearChildren(qoeTbody);
   const autoGrid = document.getElementById("auto-summary-grid");
   if (autoGrid) clearChildren(autoGrid);
   const autoTbody = document.getElementById("auto-checks-tbody");
@@ -31590,6 +31625,213 @@ function wireXPillarPanelEvents(): void {
     } catch {
       if (gen === xpCopyGen) {
         showErrorBanner("Clipboard write blocked by browser — download Cross-Pillar .xlsx instead.");
+      }
+    }
+  });
+}
+
+let qoeCopyGen = 0;
+let qoeCopyTimer: ReturnType<typeof setTimeout> | null = null;
+
+function closeQoePanel(): void {
+  const panel = document.getElementById("qoe-panel");
+  const openBtn = document.getElementById("open-qoe-btn");
+  panel?.classList.add("hidden");
+  openBtn?.setAttribute("aria-expanded", "false");
+  qoeCopyGen++;
+  if (qoeCopyTimer) {
+    clearTimeout(qoeCopyTimer);
+    qoeCopyTimer = null;
+  }
+  const copyBtn = document.getElementById("qoe-copy-md-btn") as HTMLButtonElement | null;
+  if (copyBtn) copyBtn.textContent = "Copy QoE Memo";
+}
+
+function recomputeAndRenderQoePanel(): void {
+  const summaryEl = document.getElementById("qoe-summary");
+  const gridEl = document.getElementById("qoe-summary-grid");
+  const tbody = document.getElementById("qoe-checks-tbody");
+  const exportBtn = document.getElementById("qoe-export-xlsx-btn") as HTMLButtonElement | null;
+  const copyBtn = document.getElementById("qoe-copy-md-btn") as HTMLButtonElement | null;
+  if (!summaryEl || !gridEl || !tbody) return;
+
+  if (!state.xlsxModel && !state.pdfModel) {
+    state.qoeReport = null;
+    if (exportBtn) exportBtn.disabled = true;
+    if (copyBtn) {
+      copyBtn.disabled = true;
+      copyBtn.textContent = "Copy QoE Memo";
+    }
+    summaryEl.textContent = "Upload a multi-period Excel model or PDF financial filing to run Quality of Earnings, Beneish M-Score & Altman Z forensics.";
+    clearChildren(gridEl);
+    clearChildren(tbody);
+    return;
+  }
+
+  const activePdf = state.pdfModel
+    ? applyTableScaleOverrides(state.pdfModel, state.tableScaleOverrides, state.roundingMode)
+    : undefined;
+  const report = runQoeForensicsAudit({
+    xlsxModel: state.xlsxModel ?? undefined,
+    pdfDoc: activePdf,
+    sourceName: state.xlsxModel?.fileName ?? state.pdfModel?.fileName ?? "qoe_model.xlsx",
+  });
+  state.qoeReport = report;
+  const hasData = report.overallStatus !== "INCOMPLETE";
+  if (exportBtn) exportBtn.disabled = !hasData;
+  if (copyBtn) copyBtn.disabled = !hasData;
+
+  clearChildren(gridEl);
+  clearChildren(tbody);
+
+  if (!hasData) {
+    summaryEl.textContent = report.warnings[0] ?? "No Quality of Earnings (P&L / Balance Sheet / Cash Flow) schedule detected.";
+    return;
+  }
+
+  const m = report.metrics;
+  const qCcy = m.currency || "USD";
+  summaryEl.textContent = `QoE ${m.qoeScore}/100 (${m.qoeGrade}) · ${report.overallStatus} · ${m.periodCount} periods · ${report.passCount} Pass · ${report.warningCount} Watch · ${report.failCount} Fail`;
+
+  const cardSt = (list: QoeForensicsReport["checks"]): "PASS" | "WARNING" | "FAIL" | "N/A" =>
+    list.length === 0 ? "N/A" : list.some((c) => c.status === "FAIL") ? "FAIL" : list.some((c) => c.status === "WARNING") ? "WARNING" : "PASS";
+  const addCard = (title: string, status: "PASS" | "WARNING" | "FAIL" | "N/A", lines: string[]) => {
+    const card = el("div", "covenant-card");
+    const head = el("div", "covenant-card-head");
+    head.appendChild(el("strong", "", title));
+    head.appendChild(
+      el(
+        "span",
+        `sev-badge ${status === "FAIL" ? "sev-red" : status === "WARNING" ? "sev-amber" : status === "N/A" ? "" : "sev-green"}`,
+        status === "WARNING" ? "WATCH" : status,
+      ),
+    );
+    card.appendChild(head);
+    for (const ln of lines) card.appendChild(el("div", "mono-sm", ln));
+    gridEl.appendChild(card);
+  };
+
+  const cScores = report.checks.filter((c) => c.kind === "QOE_BENEISH_MSCORE" || c.kind === "QOE_ALTMAN_ZSCORE");
+  const cCash = report.checks.filter((c) => c.kind === "QOE_ADD_BACK_CREEP" || c.kind === "QOE_CASH_QUALITY_SLOAN");
+  const cWc = report.checks.filter((c) => c.kind === "QOE_CHANNEL_STUFFING" || c.kind === "QOE_CAPEX_STARVATION" || c.kind === "QOE_MARGIN_CASH_DIVERGENCE");
+  const cEval = report.checks.filter((c) => c.kind === "QOE_EVAL_ERROR");
+
+  addCard("Beneish M-Score & Altman Z", cardSt(cScores), [
+    `Beneish M-Score: ${m.latestBeneishMScore !== undefined ? `${m.latestBeneishMScore.toFixed(2)} (${m.latestBeneishZone})` : "Requires 2 FY BS/P&L/CF"}`,
+    `Altman ${m.latestAltmanVariant === "Z_PUBLIC" ? "Z" : "Z''"}: ${m.latestAltmanZScore !== undefined ? `${m.latestAltmanZScore.toFixed(2)} (${m.latestAltmanZone})` : "—"}`,
+  ]);
+  addCard("Add-Back Creep & Sloan Accruals", cardSt(cCash), [
+    `Add-Back Load / Recurring Yrs: ${m.latestAddBackLoadPct !== undefined ? `${m.latestAddBackLoadPct.toFixed(1)}%` : "—"} · ${m.recurringAddBackPeriods} yrs`,
+    `CFO/EBITDA / Sloan Accruals: ${m.latestCfoToEbitdaPct !== undefined ? `${m.latestCfoToEbitdaPct.toFixed(1)}%` : "—"} · ${m.latestSloanAccrualPct !== undefined ? `${m.latestSloanAccrualPct.toFixed(2)}%` : "—"}`,
+  ]);
+  const cWcCombined = cEval.length > 0 ? [...cWc, ...cEval] : cWc;
+  addCard("Channel Stuffing, CapEx & Integrity", cardSt(cWcCombined), [
+    `CapEx / D&A Ratio: ${m.latestCapexToDaRatio !== undefined ? `${m.latestCapexToDaRatio.toFixed(2)}×` : "—"}`,
+    `Checks: ${cWc.length} · Red Flags: ${cWc.filter((c) => c.status === "FAIL").length} · Watches: ${cWc.filter((c) => c.status === "WARNING").length}${cEval.length > 0 ? ` · Formula/Currency Errors: ${cEval.length}` : ""}`,
+  ]);
+
+  const fmtVal = (v: number | undefined, unit: QoeForensicsReport["checks"][number]["unit"], ccy: string) => {
+    if (v === undefined || !Number.isFinite(v)) return "—";
+    if (unit === "PCT") return `${v.toFixed(2)}%`;
+    if (unit === "RATIO") return `${v.toFixed(2)}×`;
+    if (unit === "SCORE") return v.toFixed(2);
+    return formatQoeMoney(v, ccy);
+  };
+
+  const validSheetNames = new Set((state.xlsxModel?.sheets ?? []).map((s) => s.name.toLowerCase()));
+  for (const c of report.checks) {
+    const tr = el("tr");
+    tr.appendChild(el("td", "mono-sm", c.id));
+    const tdDesc = el("td");
+    tdDesc.appendChild(el("div", "fw-600", c.title));
+    tdDesc.appendChild(el("div", "mono-sm muted", c.detail));
+    tr.appendChild(tdDesc);
+    tr.appendChild(el("td", "mono-sm", fmtVal(c.expectedValue, c.unit, c.currency || qCcy)));
+    tr.appendChild(el("td", "mono-sm", fmtVal(c.actualValue, c.unit, c.currency || qCcy)));
+    const tdRefs = el("td");
+    if (c.refs.length === 0) {
+      tdRefs.textContent = "—";
+    } else {
+      c.refs.forEach((r, idx) => {
+        if (idx > 0) tdRefs.appendChild(document.createTextNode(" "));
+        if (validSheetNames.has(r.sheet.toLowerCase())) {
+          const btn = el("button", "cell-jump-btn mono-sm", `${r.sheet}!${r.address}`);
+          btn.type = "button";
+          btn.addEventListener("click", () => jumpToWorkbookCell(r.sheet, r.address));
+          tdRefs.appendChild(btn);
+        } else {
+          tdRefs.appendChild(el("span", "mono-sm muted", `${r.sheet}!${r.address}`));
+        }
+      });
+    }
+    tr.appendChild(tdRefs);
+    const tdSt = el("td");
+    tdSt.appendChild(
+      el(
+        "span",
+        `sev-badge ${c.status === "FAIL" ? "sev-red" : c.status === "WARNING" ? "sev-amber" : "sev-green"}`,
+        c.status === "WARNING" ? "WATCH" : c.status,
+      ),
+    );
+    tr.appendChild(tdSt);
+    tbody.appendChild(tr);
+  }
+}
+
+function wireQoePanelEvents(): void {
+  const openBtn = document.getElementById("open-qoe-btn");
+  const closeBtn = document.getElementById("close-qoe-btn");
+  const panel = document.getElementById("qoe-panel");
+  const exportXlsxBtn = document.getElementById("qoe-export-xlsx-btn");
+  const copyMdBtn = document.getElementById("qoe-copy-md-btn");
+  openBtn?.addEventListener("click", () => {
+    if (!panel) return;
+    const isOpen = !panel.classList.contains("hidden");
+    if (isOpen) {
+      closeQoePanel();
+      return;
+    }
+    panel.classList.remove("hidden");
+    openBtn.setAttribute("aria-expanded", "true");
+    recomputeAndRenderQoePanel();
+    panel.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  });
+  closeBtn?.addEventListener("click", closeQoePanel);
+  exportXlsxBtn?.addEventListener("click", () => {
+    if (!state.qoeReport) recomputeAndRenderQoePanel();
+    if (!state.qoeReport || state.qoeReport.overallStatus === "INCOMPLETE") return;
+    try {
+      const bytes = exportQoeForensicsAuditXlsx(state.qoeReport, state.engagement);
+      const base = state.qoeReport.sourceName.replace(/[^A-Za-z0-9._-]+/g, "_").slice(0, 48);
+      triggerDownload(
+        bytes,
+        `Crossfoot_QoE_Forensics_${base}.xlsx`,
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      );
+    } catch (err) {
+      showErrorBanner(`QoE .xlsx export failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  });
+  copyMdBtn?.addEventListener("click", async () => {
+    if (!state.qoeReport) recomputeAndRenderQoePanel();
+    if (!state.qoeReport || state.qoeReport.overallStatus === "INCOMPLETE") return;
+    const gen = ++qoeCopyGen;
+    const md = renderQoeForensicsMarkdown(state.qoeReport, state.engagement)
+      .replace(/\r\n?/g, "\n")
+      .replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, "?");
+    try {
+      await navigator.clipboard.writeText(md);
+      if (gen !== qoeCopyGen || panel?.classList.contains("hidden")) return;
+      copyMdBtn.textContent = "Copied Memo ✓";
+      if (qoeCopyTimer) clearTimeout(qoeCopyTimer);
+      qoeCopyTimer = setTimeout(() => {
+        if (gen !== qoeCopyGen) return;
+        copyMdBtn.textContent = "Copy QoE Memo";
+        qoeCopyTimer = null;
+      }, 2000);
+    } catch {
+      if (gen === qoeCopyGen) {
+        showErrorBanner("Clipboard write blocked by browser — download QoE .xlsx instead.");
       }
     }
   });

@@ -1550,6 +1550,17 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
             ["ATNH_V123_XP", { formula: "=ATANH(0.84)" }],
             ["RND_V123_XP", { formula: "=ROUND(738.455,2)" }],
             ["LOG_V123_XP", { formula: "=LOG(15625,5)" }],
+            // v12.4.0 (1,370 CANONICAL FNS!! 1,360 -> 1,370/1,370 STRICTLY UNIQUE LIVE CALC ROWS!!): +10 Non-Duplicate Calc-24.2-native rows cross-asserted directly against v12.4.0 {CEILING,FLOOR,PRODUCT,SUMPRODUCT,SUMX2MY2,SUMX2PY2,SUMXMY2,MEDIAN,GEOMEAN,HARMEAN}_ADD!
+            ["CEIL_V124_QOE", { formula: "=CEILING(43.2,7)" }],
+            ["FLR_V124_QOE", { formula: "=FLOOR(43.2,7)" }],
+            ["PROD_V124_QOE", { formula: "=PRODUCT(3,5,7,11)" }],
+            ["SPRD_V124_QOE", { formula: "=SUMPRODUCT(Data!C2:C4,Data!D2:D4)" }],
+            ["SX2M_V124_QOE", { formula: "=SUMX2MY2(Data!C2:C4,Data!D2:D4)" }],
+            ["SX2P_V124_QOE", { formula: "=SUMX2PY2(Data!C2:C4,Data!D2:D4)" }],
+            ["SXMY_V124_QOE", { formula: "=SUMXMY2(Data!C2:C4,Data!D2:D4)" }],
+            ["MED_V124_QOE", { formula: "=MEDIAN(14,29,41,68,95)" }],
+            ["GEO_V124_QOE", { formula: "=GEOMEAN(4,16,64)" }],
+            ["HAR_V124_QOE", { formula: "=HARMEAN(6,12,24)" }],
           ],
         },
       ]);
@@ -3070,6 +3081,17 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
         1359: Math.atanh(0.84), // ATANH_ADD(0.84)
         1360: 738.46, // ROUND_ADD(738.455, 2) = 738.46
         1361: 6, // LOG_ADD(15625, 5) = 6
+        // v12.4.0 (1,370 CANONICAL FNS!! 1,370/1,370 STRICTLY UNIQUE LIVE CALC ROWS!!)
+        1362: 49, // CEILING_ADD(43.2, 7) = 49
+        1363: 42, // FLOOR_ADD(43.2, 7) = 42
+        1364: 1155, // PRODUCT_ADD(3, 5, 7, 11) = 1155
+        1365: 5900, // SUMPRODUCT_ADD(Data!C2:C4, Data!D2:D4) = 1200*2 + 850*3 + 950*1 = 5900
+        1366: 3064986, // SUMX2MY2_ADD(Data!C2:C4, Data!D2:D4) = (1200^2-4)+(850^2-9)+(950^2-1)
+        1367: 3065014, // SUMX2PY2_ADD(Data!C2:C4, Data!D2:D4) = (1200^2+4)+(850^2+9)+(950^2+1)
+        1368: 3053214, // SUMXMY2_ADD(Data!C2:C4, Data!D2:D4) = 1198^2 + 847^2 + 949^2
+        1369: 41, // MEDIAN_ADD(14, 29, 41, 68, 95) = 41
+        1370: 16, // GEOMEAN_ADD(4, 16, 64) = 16
+        1371: 72 / 7, // HARMEAN_ADD(6, 12, 24) = 72/7
       };
 
       const parsedLocal = await parseXlsxBytes(rawBytes, "local.xlsx");
@@ -3347,6 +3369,26 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
         expect(Math.abs(Number(addRes.value) - oracleVal)).toBeLessThanOrEqual(1e-10);
       }
 
+      // v12.4.0 (1,370 CANONICAL FNS!!): Cross-assert ALL 10 v12.4.0 *_ADD handlers directly against exact Calc-24.2-native oracle rows B1362..B1371!
+      const v124CrossPairs: Array<[number, string]> = [
+        [1362, "=CEILING_ADD(43.2,7)"],
+        [1363, "=FLOOR_ADD(43.2,7)"],
+        [1364, "=PRODUCT_ADD(3,5,7,11)"],
+        [1365, "=SUMPRODUCT_ADD(Data!C2:C4,Data!D2:D4)"],
+        [1366, "=SUMX2MY2_ADD(Data!C2:C4,Data!D2:D4)"],
+        [1367, "=SUMX2PY2_ADD(Data!C2:C4,Data!D2:D4)"],
+        [1368, "=SUMXMY2_ADD(Data!C2:C4,Data!D2:D4)"],
+        [1369, "=MEDIAN_ADD(14,29,41,68,95)"],
+        [1370, "=GEOMEAN_ADD(4,16,64)"],
+        [1371, "=HARMEAN_ADD(6,12,24)"],
+      ];
+      for (const [rowNum, addFormula] of v124CrossPairs) {
+        const addRes = evaluateFormula(addFormula, legacyCrossCtx);
+        expect(addRes.status).toBe("OK");
+        const oracleVal = Number(localModel.cells.get(`B${rowNum}`)!.evaluatedValue);
+        expect(Math.abs(Number(addRes.value) - oracleVal)).toBeLessThanOrEqual(1e-8);
+      }
+
       // Surgical OOXML Export: original `xl/styles.xml` and `xl/worksheets/sheet1.xml` MUST be 100% BYTE-FOR-BYTE UNTOUCHED!
       const pack = await generateSamplePackBinary("meridian-board-pack");
       const pdf = await extractPdfFinancials(pack.pdfBytes, pdfjsLegacy as unknown as PdfJsModuleLike, {
@@ -3387,7 +3429,7 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
         expect(existsSync(loOutPath)).toBe(true);
         const parsedLo = await parseXlsxBytes(new Uint8Array(readFileSync(loOutPath)), "lo_recalc.xlsx");
         const modelSheet = parsedLo.sheets.find((s) => s.name === "Model")!;
-        // Verify EVERY SINGLE ONE of the 1360 oracle rows (B2..B1361) against REAL LibreOffice Calc!!
+        // Verify EVERY SINGLE ONE of the 1370 oracle rows (B2..B1371) against REAL LibreOffice Calc!!
         for (const rowStr of Object.keys(expectedByRow)) {
           const r = Number(rowStr);
           const cell = modelSheet.cells.get(`B${r}`)!;

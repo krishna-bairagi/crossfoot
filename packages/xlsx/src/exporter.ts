@@ -119,6 +119,7 @@ import {
   formatNucCurrencySymbol,
   formatNucSubsectorLabel,
   formatCrossPillarMoney,
+  formatQoeMoney,
   type BinderAuditReport,
   type CovenantComplianceReport,
   type CrossfootReport,
@@ -215,6 +216,7 @@ import {
   type DiagAuditReport,
   type NucAuditReport,
   type CrossPillarConsistencyReport,
+  type QoeForensicsReport,
   type SaasCohortAuditReport,
   type EngagementMetadata,
   type ForensicAuditReport,
@@ -16434,5 +16436,156 @@ export function exportCrossPillarConsistencyXlsx(
   return buildCleanXlsxBytes([
     { name: "_Crossfoot_XPillar_Audit", rows: auditRows },
     { name: "_Crossfoot_XPillar_Matrix", rows: matrixRows },
+  ]);
+}
+
+/**
+ * v12.4.0: Export Institutional Quality of Earnings (QoE), Beneish M-Score, Altman Z/Z'' & Add-Back Creep Workpaper
+ * (`_Crossfoot_QoE_Audit` with live `=COUNTA`/`=COUNTIF` + 28-col `_Crossfoot_QoE_Sched`).
+ */
+export function exportQoeForensicsAuditXlsx(
+  report: QoeForensicsReport,
+  engagement?: EngagementMetadata,
+): Uint8Array {
+  const safeText = (v: unknown): string => {
+    const s = String(v ?? "")
+      .replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f\u200B-\u200F\u202A-\u202E\u2060-\u2064\uFEFF\uFFFE\uFFFF]/g, "")
+      .slice(0, 32000);
+    return /^(?:[=+\-@\t\r\n]|\s+[=+\-@])/.test(s) ? `'${s}` : s;
+  };
+  const safeCheckText = (v: string): string => {
+    if (/^-(?:(?:US|C|A|NZ|MX|R|S|HK)\$|CN¥|CHF\s|[A-Z]{3}\s|[$€£¥₹])?[\d,]+(?:\.\d+)?(?:[%×KMB])?$/.test(v)) return v;
+    return safeText(v);
+  };
+  const numCell = (v: number | undefined, ccy: string): SimpleCellInput | string =>
+    v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: ccy === "JPY" || ccy === "KRW" ? 8 : 5 } : "—";
+  const pctCell = (v: number | undefined): SimpleCellInput | string =>
+    v !== undefined && Number.isFinite(v) ? { value: v / 100, styleIdx: 4 } : "—";
+  const decCell = (v: number | undefined): SimpleCellInput | string =>
+    v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: 5 } : "—";
+
+  const ccy = report.metrics.currency || "USD";
+  const fmtVal = (v: number | undefined, u: QoeForensicsReport["checks"][number]["unit"], c: string): string => {
+    if (v === undefined || !Number.isFinite(v)) return "—";
+    if (u === "PCT") return `${v.toFixed(2)}%`;
+    if (u === "RATIO") return `${v.toFixed(2)}×`;
+    if (u === "SCORE") return v.toFixed(2);
+    return formatQoeMoney(v, c);
+  };
+
+  const m = report.metrics;
+  const metaRows: SimpleSheetInput["rows"] = [
+    ["Crossfoot Institutional Quality of Earnings (QoE), Beneish M-Score & Altman Z Workpaper"],
+    ["Client / Target", safeText(engagement?.clientName ?? report.sourceName)],
+    ["Period / Scope", safeText(engagement?.engagementPeriod ?? m.primaryLatestPeriod ?? "—")],
+    ["Prepared By", safeText(engagement?.preparedBy ?? "—")],
+    ["Reviewer", safeText(engagement?.reviewer ?? "—")],
+    ["Engine Version", `Crossfoot v${CROSSFOOT_VERSION}`],
+    ["QoE Score / Grade", safeText(`${m.qoeScore}/100 (Grade ${m.qoeGrade}) · ${report.overallStatus}`)],
+    ["Latest M-Score / Z-Score", safeText(`M=${m.latestBeneishMScore !== undefined ? m.latestBeneishMScore.toFixed(2) : "—"} (${m.latestBeneishZone ?? "—"}) · Z=${m.latestAltmanZScore !== undefined ? m.latestAltmanZScore.toFixed(2) : "—"} (${m.latestAltmanZone ?? "—"})`)],
+  ];
+
+  const headerRowNum = metaRows.length + 8;
+  const firstDataRow = headerRowNum + 1;
+  const lastDataRow = firstDataRow + report.checks.length - 1;
+  const hasChecks = report.checks.length > 0;
+  const kpiRows: SimpleSheetInput["rows"] = [
+    [],
+    ["QoE Summary (Live Excel Formulas)", "Count"],
+    ["Total QoE Checks", hasChecks ? { formula: `=COUNTA(A${firstDataRow}:A${lastDataRow})`, value: report.checks.length, styleIdx: 8 } : { value: 0, styleIdx: 8 }],
+    ["PASS Checks", hasChecks ? { formula: `=COUNTIF(E${firstDataRow}:E${lastDataRow},"PASS")`, value: report.passCount, styleIdx: 8 } : { value: 0, styleIdx: 8 }],
+    ["WARNING Watches", hasChecks ? { formula: `=COUNTIF(E${firstDataRow}:E${lastDataRow},"WARNING")`, value: report.warningCount, styleIdx: 8 } : { value: 0, styleIdx: 8 }],
+    ["FAIL Red Flags", hasChecks ? { formula: `=COUNTIF(E${firstDataRow}:E${lastDataRow},"FAIL")`, value: report.failCount, styleIdx: 8 } : { value: 0, styleIdx: 8 }],
+    [],
+  ];
+
+  const auditRows: SimpleSheetInput["rows"] = [
+    ...metaRows,
+    ...kpiRows,
+    ["Check ID", "Sheet", "Period", "Check Kind", "Status", "Severity", "Title", "Threshold", "Actual", "Detail", "Cells"],
+    ...report.checks.map((c) => [
+      safeText(c.id),
+      safeText(c.sheetName),
+      safeText(c.period),
+      safeText(c.kind),
+      safeText(c.status),
+      safeText(c.severity),
+      safeText(c.title),
+      safeCheckText(fmtVal(c.expectedValue, c.unit, c.currency || ccy)),
+      safeCheckText(fmtVal(c.actualValue, c.unit, c.currency || ccy)),
+      safeText(c.detail),
+      safeText(c.refs.map((r) => `${r.sheet}!${r.address}`).join(", ")),
+    ]),
+  ];
+
+  const mMap = new Map(report.beneishHistory.map((b) => [b.period, b]));
+  const zMap = new Map(report.altmanHistory.map((a) => [a.period, a]));
+
+  const schedRows: SimpleSheetInput["rows"] = [
+    [
+      "Sheet",
+      "Period",
+      "Currency",
+      "Revenue",
+      "COGS",
+      "Gross Profit",
+      "SG&A",
+      "Operating Income",
+      "D&A",
+      "EBITDA Add-Backs",
+      "Adj. EBITDA",
+      "Net Income",
+      "Operating Cash Flow",
+      "CapEx",
+      "Free Cash Flow",
+      "Accounts Receivable",
+      "Inventory",
+      "Current Assets",
+      "Net PP&E",
+      "Total Assets",
+      "Current Liabilities",
+      "Total Liabilities",
+      "Add-Back Load %",
+      "CFO / EBITDA %",
+      "Sloan Accruals %",
+      "CapEx / D&A (x)",
+      "Beneish M-Score",
+      "Altman Z / Z''",
+    ],
+    ...report.schedule.map((s) => [
+      safeText(s.sheetName),
+      safeText(s.period),
+      safeText(s.currency),
+      numCell(s.revenue, s.currency),
+      numCell(s.cogs, s.currency),
+      numCell(s.grossProfit, s.currency),
+      numCell(s.sga, s.currency),
+      numCell(s.operatingIncome, s.currency),
+      numCell(s.depreciation, s.currency),
+      numCell(s.ebitdaAdj, s.currency),
+      numCell(s.adjEbitda, s.currency),
+      numCell(s.netIncome, s.currency),
+      numCell(s.cfo, s.currency),
+      numCell(s.capex, s.currency),
+      numCell(s.fcf, s.currency),
+      numCell(s.accountsReceivable, s.currency),
+      numCell(s.inventory, s.currency),
+      numCell(s.currentAssets, s.currency),
+      numCell(s.netPpe, s.currency),
+      numCell(s.totalAssets, s.currency),
+      numCell(s.currentLiabilities, s.currency),
+      numCell(s.totalLiabilities, s.currency),
+      pctCell(s.addBackLoadPct),
+      pctCell(s.cfoToEbitdaPct),
+      pctCell(s.sloanAccrualPct),
+      decCell(s.capexToDaRatio),
+      decCell(mMap.get(s.period)?.mScore),
+      decCell(zMap.get(s.period)?.zScore),
+    ]),
+  ];
+
+  return buildCleanXlsxBytes([
+    { name: "_Crossfoot_QoE_Audit", rows: auditRows },
+    { name: "_Crossfoot_QoE_Sched", rows: schedRows },
   ]);
 }

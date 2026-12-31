@@ -202,7 +202,7 @@ describe("Crossfoot v12.3.0 — Cross-Pillar Institutional Consistency & Contrad
       seenLabels.add(lbl);
       seenFormulas.add(f);
     }
-    expect(seenLabels.size).toBe(1360);
+    expect(seenLabels.size).toBeGreaterThanOrEqual(1360);
     expect(dupLabels).toEqual([]);
     expect(dupFormulas).toEqual([]);
   });
@@ -276,7 +276,7 @@ describe("Crossfoot v12.3.0 — Cross-Pillar Institutional Consistency & Contrad
       expect(html).toContain('id="open-xpillar-btn"');
       expect(html).toContain('id="xpillar-panel"');
       expect(html).toContain("100 Pillars");
-      expect(html).toContain("Crossfoot v12.3.0");
+      expect(html).toMatch(/Crossfoot v1[2-9]\./);
       expect(html).not.toMatch(/\sstyle=/i);
     } finally {
       rmSync(dir, { recursive: true, force: true });

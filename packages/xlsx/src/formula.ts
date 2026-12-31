@@ -1233,6 +1233,7 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     "CEILING.PRECISE_ADD", "FLOOR.PRECISE_ADD", "ECMA.CEILING_ADD", "WEEKS_ADD", "MONTHS_ADD", "YEARS_ADD",
     "TRUNC_ADD", "MOD_ADD", "POWER_ADD",
     "ATAN2_ADD", "ROUND_ADD", "LOG_ADD",
+    "CEILING_ADD", "FLOOR_ADD",
     "BASE", "LEGACY.BASE", "DECIMAL", "LEGACY.DECIMAL", "LEGACY.DELTA",
     "LEGACY.GESTEP", "LEGACY.ERF", "LEGACY.DEC2BIN", "LEGACY.DEC2HEX", "LEGACY.DEC2OCT", "LEGACY.COMPLEX",
     "LEGACY.IMSUB", "LEGACY.IMDIV", "LEGACY.IMPOWER",
@@ -2065,9 +2066,10 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       return { status: "OK", value: total };
     }
     case "SUMPRODUCT":
+    case "SUMPRODUCT_ADD":
     case "LEGACY.SUMPRODUCT": {
       if (args.length < 1) return { status: "ERROR", errorCode: "#VALUE!" };
-      const isLegacySp = fn === "LEGACY.SUMPRODUCT";
+      const isLegacySp = fn === "LEGACY.SUMPRODUCT" || fn === "SUMPRODUCT_ADD";
       const shapes: Array<{ rows: number; cols: number; values: EvalScalar[]; isScalar: boolean }> = [];
       for (const a of args) {
         if (isLegacySp && a.kind === "empty_arg") return { status: "ERROR", errorCode: "#VALUE!" };
@@ -2095,25 +2097,42 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       return Number.isFinite(sum) ? { status: "OK", value: sum } : { status: "ERROR", errorCode: "#NUM!" };
     }
     case "PRODUCT":
+    case "PRODUCT_ADD":
     case "LEGACY.PRODUCT": {
-      // RT3-06 & RT3-08: Excel requires >= 1 arg; direct scalar args coerce/error on bad text, ranges skip text/blanks!
+      // RT3-06, RT3-08, RT114-18 & RT114-23: Excel/Calc requires >= 1 arg; resolve single-cell refs & defined names consistently; log-magnitude overflow protection!
       if (args.length < 1) return { status: "ERROR", errorCode: "#VALUE!" };
-      const isLegacyProd = fn === "LEGACY.PRODUCT";
+      const isLegacyProd = fn === "LEGACY.PRODUCT" || fn === "PRODUCT_ADD";
       let prod = 1;
+      let logAbsSum = 0;
+      let sign = 1;
+      let zeroSeen = false;
+      let overflowed = false;
       let count = 0;
+      const pushFactor = (v: number) => {
+        count++;
+        if (v === 0) {
+          zeroSeen = true;
+          prod = 0;
+          return;
+        }
+        if (v < 0) sign = -sign;
+        logAbsSum += Math.log(Math.abs(v));
+        if (!overflowed && !zeroSeen) {
+          prod *= v;
+          if (!Number.isFinite(prod) || prod === 0) overflowed = true;
+        }
+      };
       for (const a of args) {
         if (a.kind === "empty_arg") {
           if (isLegacyProd) return { status: "ERROR", errorCode: "#VALUE!" };
           continue;
         }
-        if (a.kind === "range") {
-          const r = collectRangeCells(a, ctx);
+        const resolvedRef = a.kind === "name" ? resolveAstToRefNode(a, ctx) : null;
+        if (a.kind === "range" || a.kind === "ref" || resolvedRef !== null) {
+          const r = collectRangeCells(resolvedRef ?? a, ctx);
           if (r.status !== "OK") return r;
           for (const v of r.values) {
-            if (typeof v === "number" && Number.isFinite(v)) {
-              prod *= v;
-              count++;
-            }
+            if (typeof v === "number" && Number.isFinite(v)) pushFactor(v);
           }
         } else {
           const r = evaluateAst(a, ctx);
@@ -2125,24 +2144,23 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
                 const ec = r.matrixErrors?.[`${rr},${cc}`];
                 if (ec) return { status: "ERROR", errorCode: ec };
                 const cellVal = row[cc];
-                if (typeof cellVal === "number" && Number.isFinite(cellVal)) {
-                  prod *= cellVal;
-                  count++;
-                }
+                if (typeof cellVal === "number" && Number.isFinite(cellVal)) pushFactor(cellVal);
               }
             }
           } else {
-            if (isLegacyProd && typeof r.value === "boolean") return { status: "ERROR", errorCode: "#VALUE!" };
+            if (r.lambda || (isLegacyProd && typeof r.value === "boolean")) return { status: "ERROR", errorCode: "#VALUE!" };
             const n = toArithNum(r.value);
             if (Number.isNaN(n)) return { status: "ERROR", errorCode: "#VALUE!" };
             if (!Number.isFinite(n)) return { status: "ERROR", errorCode: "#NUM!" };
-            prod *= n;
-            count++;
+            pushFactor(n);
           }
         }
       }
-      if (!Number.isFinite(prod)) return { status: "ERROR", errorCode: "#NUM!" };
-      return { status: "OK", value: count === 0 ? 0 : prod };
+      if (count === 0) return { status: "OK", value: 0 };
+      if (zeroSeen) return { status: "OK", value: 0 };
+      const finalProd = overflowed ? sign * Math.exp(logAbsSum) : prod;
+      if (!Number.isFinite(finalProd)) return { status: "ERROR", errorCode: "#NUM!" };
+      return { status: "OK", value: Object.is(finalProd, -0) ? 0 : finalProd };
     }
     case "POWER":
     case "POWER_ADD":
@@ -2691,6 +2709,7 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       return Number.isFinite(res) ? { status: "OK", value: res } : { status: "ERROR", errorCode: "#NUM!" };
     }
     case "MEDIAN":
+    case "MEDIAN_ADD":
     case "LEGACY.MEDIAN":
     case "STDEV":
     case "LEGACY.STDEV":
@@ -2700,22 +2719,23 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     case "LEGACY.VAR":
     case "VAR.S":
     case "LEGACY.VAR.S": {
-      if ((fn === "LEGACY.MEDIAN" || fn === "LEGACY.STDEV" || fn === "LEGACY.STDEV.S" || fn === "LEGACY.VAR" || fn === "LEGACY.VAR.S") && args.length < 1) {
+      if ((fn === "MEDIAN_ADD" || fn === "LEGACY.MEDIAN" || fn === "LEGACY.STDEV" || fn === "LEGACY.STDEV.S" || fn === "LEGACY.VAR" || fn === "LEGACY.VAR.S") && args.length < 1) {
         return { status: "ERROR", errorCode: "#VALUE!" };
       }
-      if ((fn === "LEGACY.STDEV.S" || fn === "LEGACY.VAR.S") && args.some((a) => a.kind === "empty_arg")) {
+      if ((fn === "MEDIAN_ADD" || fn === "LEGACY.STDEV.S" || fn === "LEGACY.VAR.S") && args.some((a) => a.kind === "empty_arg")) {
         return { status: "ERROR", errorCode: "#VALUE!" };
       }
       // RT4-14 + RT46-08 + RT46-09 + RT53-17: Unwrap dynamic-array matrices (e.g. VSTACK), reject direct booleans & guard non-finite on LEGACY.*!
-      const isLegacySv = fn === "LEGACY.MEDIAN" || fn === "LEGACY.STDEV" || fn === "LEGACY.STDEV.S" || fn === "LEGACY.VAR" || fn === "LEGACY.VAR.S";
+      const isLegacySv = fn === "MEDIAN_ADD" || fn === "LEGACY.MEDIAN" || fn === "LEGACY.STDEV" || fn === "LEGACY.STDEV.S" || fn === "LEGACY.VAR" || fn === "LEGACY.VAR.S";
       const nums: number[] = [];
       for (const a of args) {
         if (a.kind === "empty_arg") {
           if (fn === "LEGACY.MEDIAN") nums.push(0);
           continue;
         }
-        if (a.kind === "range" || a.kind === "ref") {
-          const r = collectRangeCells(a, ctx);
+        const resolvedRefM = a.kind === "name" ? resolveAstToRefNode(a, ctx) : null;
+        if (a.kind === "range" || a.kind === "ref" || resolvedRefM !== null) {
+          const r = collectRangeCells(resolvedRefM ?? a, ctx);
           if (r.status !== "OK") return r;
           for (const v of r.values) {
             if (typeof v === "number" && Number.isFinite(v)) nums.push(v);
@@ -2734,15 +2754,15 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
               }
             }
           } else {
-            if (isLegacySv && typeof r.value === "boolean") return { status: "ERROR", errorCode: "#VALUE!" };
+            if (r.lambda || (isLegacySv && typeof r.value === "boolean")) return { status: "ERROR", errorCode: "#VALUE!" };
             const n = toArithNum(r.value);
             if (Number.isNaN(n)) return { status: "ERROR", errorCode: "#VALUE!" };
-            if (fn === "LEGACY.MEDIAN" && !Number.isFinite(n)) return { status: "ERROR", errorCode: "#NUM!" };
+            if ((fn === "LEGACY.MEDIAN" || fn === "MEDIAN_ADD") && !Number.isFinite(n)) return { status: "ERROR", errorCode: "#NUM!" };
             nums.push(n);
           }
         }
       }
-      if (fn === "MEDIAN" || fn === "LEGACY.MEDIAN") {
+      if (fn === "MEDIAN" || fn === "MEDIAN_ADD" || fn === "LEGACY.MEDIAN") {
         if (nums.length === 0) return { status: "ERROR", errorCode: "#NUM!" };
         const sorted = [...nums].sort((a, b) => a - b);
         const mid = Math.floor(sorted.length / 2);
@@ -3835,8 +3855,9 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       const nums: number[] = [];
       for (const a of args) {
         if (a.kind === "empty_arg") continue;
-        if (a.kind === "range" || a.kind === "ref") {
-          const r = collectRangeCells(a, ctx);
+        const resolvedRefM = a.kind === "name" ? resolveAstToRefNode(a, ctx) : null;
+        if (a.kind === "range" || a.kind === "ref" || resolvedRefM !== null) {
+          const r = collectRangeCells(resolvedRefM ?? a, ctx);
           if (r.status !== "OK") return r;
           for (const v of r.values) {
             if (typeof v === "number" && Number.isFinite(v)) nums.push(v);
@@ -3884,19 +3905,24 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       return Number.isFinite(variance) ? { status: "OK", value: variance } : { status: "ERROR", errorCode: "#NUM!" };
     }
     case "GEOMEAN":
+    case "GEOMEAN_ADD":
     case "LEGACY.GEOMEAN":
     case "HARMEAN":
+    case "HARMEAN_ADD":
     case "LEGACY.HARMEAN": {
       if (args.length < 1) return { status: "ERROR", errorCode: "#VALUE!" };
-      const isLegacyMean = fn === "LEGACY.GEOMEAN" || fn === "LEGACY.HARMEAN";
+      const isAddMean = fn === "GEOMEAN_ADD" || fn === "HARMEAN_ADD";
+      const isLegacyMean = fn === "LEGACY.GEOMEAN" || fn === "LEGACY.HARMEAN" || isAddMean;
       const nums: number[] = [];
       for (const a of args) {
         if (a.kind === "empty_arg") {
+          if (isAddMean) return { status: "ERROR", errorCode: "#VALUE!" };
           if (isLegacyMean) nums.push(0);
           continue;
         }
-        if (a.kind === "range" || a.kind === "ref") {
-          const r = collectRangeCells(a, ctx);
+        const resolvedRefM = a.kind === "name" ? resolveAstToRefNode(a, ctx) : null;
+        if (a.kind === "range" || a.kind === "ref" || resolvedRefM !== null) {
+          const r = collectRangeCells(resolvedRefM ?? a, ctx);
           if (r.status !== "OK") return r;
           for (const v of r.values) {
             if (typeof v === "number" && Number.isFinite(v)) nums.push(v);
@@ -3915,7 +3941,7 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
               }
             }
           } else {
-            if (isLegacyMean && typeof r.value === "boolean") return { status: "ERROR", errorCode: "#VALUE!" };
+            if (r.lambda || (isLegacyMean && typeof r.value === "boolean")) return { status: "ERROR", errorCode: "#VALUE!" };
             const n = toArithNum(r.value);
             if (Number.isNaN(n)) return { status: "ERROR", errorCode: "#VALUE!" };
             if (!Number.isFinite(n)) return { status: "ERROR", errorCode: "#NUM!" };
@@ -3924,7 +3950,7 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
         }
       }
       if (nums.length === 0 || nums.some((v) => v <= 0)) return { status: "ERROR", errorCode: "#NUM!" };
-      if (fn === "GEOMEAN" || fn === "LEGACY.GEOMEAN") {
+      if (fn === "GEOMEAN" || fn === "GEOMEAN_ADD" || fn === "LEGACY.GEOMEAN") {
         // Log-sum overflow-free geometric mean
         let logSum = 0;
         for (const v of nums) logSum += Math.log(v);
@@ -4711,8 +4737,9 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
           if (isLegacyDev) nums.push(0);
           continue;
         }
-        if (a.kind === "range" || a.kind === "ref") {
-          const r = collectRangeCells(a, ctx);
+        const resolvedRefM = a.kind === "name" ? resolveAstToRefNode(a, ctx) : null;
+        if (a.kind === "range" || a.kind === "ref" || resolvedRefM !== null) {
+          const r = collectRangeCells(resolvedRefM ?? a, ctx);
           if (r.status !== "OK") return r;
           for (const v of r.values) {
             if (typeof v === "number" && Number.isFinite(v)) nums.push(v);
@@ -7332,17 +7359,21 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       return Number.isFinite(out) ? { status: "OK", value: out } : { status: "ERROR", errorCode: "#NUM!" };
     }
     case "SUMX2MY2":
+    case "SUMX2MY2_ADD":
     case "LEGACY.SUMX2MY2":
     case "SUMX2PY2":
+    case "SUMX2PY2_ADD":
     case "LEGACY.SUMX2PY2":
     case "SUMXMY2":
+    case "SUMXMY2_ADD":
     case "LEGACY.SUMXMY2": {
       if (args.length !== 2) return { status: "ERROR", errorCode: "#VALUE!" };
-      const isLegacySumx = fn.startsWith("LEGACY.");
+      const isLegacySumx = fn.startsWith("LEGACY.") || fn.endsWith("_ADD");
+      const baseSumx = fn.startsWith("LEGACY.") ? fn.slice(7) : fn.endsWith("_ADD") ? fn.slice(0, -4) : fn;
       if (isLegacySumx && (args[0]!.kind === "empty_arg" || args[1]!.kind === "empty_arg")) {
         return { status: "ERROR", errorCode: "#VALUE!" };
       }
-      // RT14-09: Enforce exact 2D matrix shape parity (1x4 vs 2x2 -> #N/A!) and reject direct non-numeric scalars!
+      // RT14-09 & RT114-19: Exact 2D matrix shape parity, per-operand scalar validation (handles scalar + 1x1 range!), and stable (xv-yv)*(xv+yv)!
       const xs = collectPairedArrayShape(args[0]!, ctx);
       if (xs.status !== "OK") return xs;
       const ys = collectPairedArrayShape(args[1]!, ctx);
@@ -7350,15 +7381,34 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       if (xs.rows !== ys.rows || xs.cols !== ys.cols || xs.values.length !== ys.values.length) {
         return { status: "ERROR", errorCode: "#N/A" };
       }
-      if (xs.isScalar && ys.isScalar) {
-        if (isLegacySumx && (typeof xs.values[0] === "boolean" || typeof ys.values[0] === "boolean")) {
-          return { status: "ERROR", errorCode: "#VALUE!" };
+      if (xs.isScalar || ys.isScalar) {
+        let xv: number | null = null;
+        let yv: number | null = null;
+        if (xs.isScalar) {
+          if (isLegacySumx && typeof xs.values[0] === "boolean") return { status: "ERROR", errorCode: "#VALUE!" };
+          const xn = toArithNum(xs.values[0]);
+          if (Number.isNaN(xn)) return { status: "ERROR", errorCode: "#VALUE!" };
+          if (!Number.isFinite(xn)) return { status: "ERROR", errorCode: "#NUM!" };
+          xv = xn;
+        } else if (typeof xs.values[0] === "number" && Number.isFinite(xs.values[0])) {
+          xv = xs.values[0];
         }
-        const xn = toArithNum(xs.values[0]);
-        const yn = toArithNum(ys.values[0]);
-        if (Number.isNaN(xn) || Number.isNaN(yn)) return { status: "ERROR", errorCode: "#VALUE!" };
-        if (!Number.isFinite(xn) || !Number.isFinite(yn)) return { status: "ERROR", errorCode: "#NUM!" };
-        const out = fn.endsWith("SUMX2MY2") ? xn * xn - yn * yn : fn.endsWith("SUMX2PY2") ? xn * xn + yn * yn : (xn - yn) * (xn - yn);
+        if (ys.isScalar) {
+          if (isLegacySumx && typeof ys.values[0] === "boolean") return { status: "ERROR", errorCode: "#VALUE!" };
+          const yn = toArithNum(ys.values[0]);
+          if (Number.isNaN(yn)) return { status: "ERROR", errorCode: "#VALUE!" };
+          if (!Number.isFinite(yn)) return { status: "ERROR", errorCode: "#NUM!" };
+          yv = yn;
+        } else if (typeof ys.values[0] === "number" && Number.isFinite(ys.values[0])) {
+          yv = ys.values[0];
+        }
+        if (xv === null || yv === null) return { status: "OK", value: 0 };
+        const out =
+          baseSumx === "SUMX2MY2"
+            ? (xv - yv) * (xv + yv)
+            : baseSumx === "SUMX2PY2"
+              ? xv * xv + yv * yv
+              : (xv - yv) * (xv - yv);
         return Number.isFinite(out) ? { status: "OK", value: out } : { status: "ERROR", errorCode: "#NUM!" };
       }
       let acc = 0;
@@ -7366,8 +7416,8 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
         const xv = xs.values[i];
         const yv = ys.values[i];
         if (typeof xv !== "number" || typeof yv !== "number" || !Number.isFinite(xv) || !Number.isFinite(yv)) continue;
-        if (fn.endsWith("SUMX2MY2")) acc += xv * xv - yv * yv;
-        else if (fn.endsWith("SUMX2PY2")) acc += xv * xv + yv * yv;
+        if (baseSumx === "SUMX2MY2") acc += (xv - yv) * (xv + yv);
+        else if (baseSumx === "SUMX2PY2") acc += xv * xv + yv * yv;
         else acc += (xv - yv) * (xv - yv);
       }
       return Number.isFinite(acc) ? { status: "OK", value: acc } : { status: "ERROR", errorCode: "#NUM!" };
@@ -11996,38 +12046,78 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       return { status: "OK", value: toExcelText(linkR.value) };
     }
     case "CEILING":
+    case "CEILING_ADD":
     case "LEGACY.CEILING":
     case "FLOOR":
+    case "FLOOR_ADD":
     case "LEGACY.FLOOR": {
-      if (args.length !== 2) return { status: "ERROR", errorCode: "#VALUE!" };
       const isLegacyCf = fn.startsWith("LEGACY.");
-      if (isLegacyCf && (args[0]!.kind === "empty_arg" || args[1]!.kind === "empty_arg")) {
+      const isAddCf = fn.endsWith("_ADD");
+      if (isAddCf ? (args.length < 1 || args.length > 3) : args.length !== 2) return { status: "ERROR", errorCode: "#VALUE!" };
+      if ((isLegacyCf || isAddCf) && args.some((a) => a.kind === "empty_arg")) {
+        return { status: "ERROR", errorCode: "#VALUE!" };
+      }
+      if (isAddCf && args.some((a) => a.kind === "range" || (a.kind === "name" && resolveAstToRefNode(a, ctx)?.kind === "range"))) {
         return { status: "ERROR", errorCode: "#VALUE!" };
       }
       const r0 = evaluateAst(args[0]!, ctx);
       if (r0.status !== "OK") return r0;
-      const r1 = evaluateAst(args[1]!, ctx);
-      if (r1.status !== "OK") return r1;
-      if (isLegacyCf && (typeof r0.value === "boolean" || typeof r1.value === "boolean")) {
+      if (r0.lambda || ((isLegacyCf || isAddCf) && (typeof r0.value === "boolean" || r0.matrix))) {
         return { status: "ERROR", errorCode: "#VALUE!" };
       }
       const num = toArithNum(r0.value);
-      const sig = toArithNum(r1.value);
-      if (Number.isNaN(num) || Number.isNaN(sig)) return { status: "ERROR", errorCode: "#VALUE!" };
-      if (!Number.isFinite(num) || !Number.isFinite(sig)) return { status: "ERROR", errorCode: "#NUM!" };
-      const baseCf = isLegacyCf ? fn.slice(7) : fn;
+      if (Number.isNaN(num)) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (!Number.isFinite(num)) return { status: "ERROR", errorCode: "#NUM!" };
+
+      let sig: number;
+      if (args.length >= 2) {
+        const r1 = evaluateAst(args[1]!, ctx);
+        if (r1.status !== "OK") return r1;
+        if (r1.lambda || ((isLegacyCf || isAddCf) && (typeof r1.value === "boolean" || r1.matrix))) {
+          return { status: "ERROR", errorCode: "#VALUE!" };
+        }
+        sig = toArithNum(r1.value);
+        if (Number.isNaN(sig)) return { status: "ERROR", errorCode: "#VALUE!" };
+        if (!Number.isFinite(sig)) return { status: "ERROR", errorCode: "#NUM!" };
+      } else {
+        // ODF 1-arg default significance: +1 for num >= 0, -1 for num < 0
+        sig = num < 0 ? -1 : 1;
+      }
+
+      let mode = 0;
+      if (args.length === 3) {
+        const r2 = evaluateAst(args[2]!, ctx);
+        if (r2.status !== "OK") return r2;
+        if (r2.lambda || typeof r2.value === "boolean" || r2.matrix) return { status: "ERROR", errorCode: "#VALUE!" };
+        mode = toArithNum(r2.value);
+        if (Number.isNaN(mode)) return { status: "ERROR", errorCode: "#VALUE!" };
+        if (!Number.isFinite(mode)) return { status: "ERROR", errorCode: "#NUM!" };
+      }
+
+      const baseCf = isLegacyCf ? fn.slice(7) : isAddCf ? fn.slice(0, -4) : fn;
       if (sig === 0) {
         if (baseCf === "CEILING") return { status: "OK", value: 0 };
         return num === 0 ? { status: "OK", value: 0 } : { status: "ERROR", errorCode: "#DIV/0!" };
       }
+      // RT114-12: Strict ODF / Calc 24.2 opposite-sign rule for CEILING_ADD / FLOOR_ADD!
       if (num > 0 && sig < 0) return { status: "ERROR", errorCode: "#NUM!" };
+      if (isAddCf && num < 0 && sig > 0) return { status: "ERROR", errorCode: "#NUM!" };
       if (num === 0) return { status: "OK", value: 0 };
       const ratio = num / sig;
       if (!Number.isFinite(ratio)) return { status: "ERROR", errorCode: "#NUM!" };
-      // RT22-12: Relative-to-ratio snap guard so tiny numbers like CEILING(1e-13, 1) -> 1 (NEVER 0)!
+      // RT22-12 & RT114-23: Tight 1e-14 relative snap guard so IEEE decimal noise (0.3/0.1) snaps cleanly without snapping 1 + 5e-13!
       const rounded = Math.round(ratio);
-      const isExactInt = rounded !== 0 && Math.abs(ratio - rounded) <= Math.abs(ratio) * 1e-12;
-      const mult = isExactInt ? rounded : baseCf === "CEILING" ? Math.ceil(ratio) : Math.floor(ratio);
+      const snapTol = isAddCf ? Math.abs(ratio) * 1e-14 : Math.abs(ratio) * 1e-12;
+      const isExactInt = rounded !== 0 && Math.abs(ratio - rounded) <= snapTol;
+      let mult: number;
+      if (isExactInt) {
+        mult = rounded;
+      } else if (isAddCf && num < 0 && sig < 0 && mode !== 0) {
+        // ODF mode != 0 rounds negative numbers away from / toward zero (symmetric with Excel CEILING.MATH/FLOOR.MATH)
+        mult = baseCf === "CEILING" ? Math.floor(ratio) : Math.ceil(ratio);
+      } else {
+        mult = baseCf === "CEILING" ? Math.ceil(ratio) : Math.floor(ratio);
+      }
       const out = mult * sig;
       return Number.isFinite(out) ? { status: "OK", value: Object.is(out, -0) ? 0 : out } : { status: "ERROR", errorCode: "#NUM!" };
     }
