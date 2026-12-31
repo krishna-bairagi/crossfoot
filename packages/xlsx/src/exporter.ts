@@ -134,6 +134,7 @@ import {
   formatIpoMoney,
   formatIpoPerShare,
   formatCapAllocMoney,
+  formatRxMoney,
   type BinderAuditReport,
   type CovenantComplianceReport,
   type CrossfootReport,
@@ -241,6 +242,7 @@ import {
   type NwcPegTrueUpReport,
   type IpoEcmAuditReport,
   type CapitalAllocationReport,
+  type RestructuringRecoveryReport,
   type SaasCohortAuditReport,
   type EngagementMetadata,
   type ForensicAuditReport,
@@ -18022,5 +18024,172 @@ export function exportCapitalAllocationAuditXlsx(
   return buildCleanXlsxBytes([
     { name: "_Crossfoot_CapAlloc_Audit", rows: [...metaRows, ...summaryRows, ...checkRows] },
     { name: "_Crossfoot_CapAlloc_Mix", rows: mixRows },
+  ]);
+}
+
+/**
+ * v13.5.0: Export 2-tab Institutional Chapter 11 Restructuring & Distressed Recovery Waterfall Workpaper
+ * with live Excel `=COUNTA`, `=COUNTIF`, and `=SUM` formulas.
+ */
+export function exportRestructuringRecoveryAuditXlsx(
+  report: RestructuringRecoveryReport,
+  engagement?: EngagementMetadata,
+): Uint8Array {
+  const clip = (s: string) =>
+    s
+      .replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]/g, " ")
+      .replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g, "")
+      .slice(0, 32000);
+  const safeText = (s: string) => {
+    const c = clip(s);
+    return /^[=+\-@\t\r\n]/.test(c) || /^[=+\-@]/.test(c.trimStart()) ? `'${c}` : c;
+  };
+  const m = report.metrics;
+  const ccy = m.currency || "USD";
+  const isZeroDec = /^(?:JPY|KRW|VND|CLP|IDR|HUF|ISK|TWD)$/i.test(ccy);
+  const moneyStyleIdx = isZeroDec ? 8 : 5;
+
+  const metaRows: SimpleSheetInput["rows"] = [
+    [`Crossfoot Institutional Chapter 11 Restructuring & Distressed Recovery Waterfall Workpaper (v${CROSSFOOT_VERSION})`],
+    ["Debtor / Plan Model", safeText(engagement?.clientName || report.sourceName)],
+    ["Plan Effective / Period", safeText(engagement?.engagementPeriod ?? "Chapter 11 Restructuring Audit")],
+    ["Prepared By / Reviewer", safeText(`${engagement?.preparedBy ?? "—"} / ${engagement?.reviewer ?? "—"}`)],
+    ["Restructuring Audit Score", safeText(`${m.rxScore}/100 (Grade ${m.rxGrade}) · ${report.overallStatus}`)],
+    ["Reorg Valuation & Exit", safeText(`Reorg EV ${m.reorgEv !== undefined ? formatRxMoney(m.reorgEv, ccy) : "—"} · Distributable Value ${m.distributableValue !== undefined ? formatRxMoney(m.distributableValue, ccy) : "—"} · Exit Net Lev ${m.exitNetLeverageX !== undefined ? `${m.exitNetLeverageX.toFixed(2)}×` : "—"}`)],
+    ["Waterfall & Fulcrum", safeText(`Total Claims ${m.totalAllowedClaims !== undefined ? formatRxMoney(m.totalAllowedClaims, ccy) : "—"} · Blended Recovery ${m.blendedRecoveryPct !== undefined ? `${m.blendedRecoveryPct.toFixed(1)}%` : "—"} · Fulcrum ${m.fulcrumClassName ? `${m.fulcrumClassName} (${m.fulcrumRecoveryPct?.toFixed(1)}%)` : "—"}`)],
+    ["Evaluated At", safeText(report.evaluatedAtIso)],
+  ];
+
+  const headerRowNum = metaRows.length + 8; // Row 16
+  const firstDataRow = headerRowNum + 1; // Row 17
+  const lastDataRow = firstDataRow + Math.max(0, report.checks.length - 1);
+  const hasChecks = report.checks.length > 0;
+
+  const summaryRows: SimpleSheetInput["rows"] = [
+    [],
+    ["Restructuring Audit Summary Metric", "Live Formula", "Status"],
+    [
+      "Total Restructuring & APR Checks",
+      hasChecks ? { formula: `=COUNTA(A${firstDataRow}:A${lastDataRow})`, value: report.checks.length, styleIdx: 8 } : { value: 0, styleIdx: 8 },
+      safeText(report.overallStatus),
+    ],
+    [
+      "Passed Checks (PASS)",
+      hasChecks ? { formula: `=COUNTIF(J${firstDataRow}:J${lastDataRow},"PASS")`, value: report.passCount, styleIdx: 8 } : { value: 0, styleIdx: 8 },
+      "GREEN",
+    ],
+    [
+      "Watch Checks (WARNING)",
+      hasChecks ? { formula: `=COUNTIF(J${firstDataRow}:J${lastDataRow},"WARNING")`, value: report.warningCount, styleIdx: 8 } : { value: 0, styleIdx: 8 },
+      "AMBER",
+    ],
+    [
+      "Failed Checks (FAIL)",
+      hasChecks ? { formula: `=COUNTIF(J${firstDataRow}:J${lastDataRow},"FAIL")`, value: report.failCount, styleIdx: 8 } : { value: 0, styleIdx: 8 },
+      "RED",
+    ],
+    [],
+    ["Check ID", "Kind", "Sheet", "Category", "Check Title", "Unit", "Expected", "Actual", "Variance", "Status", "Severity", "Cells", "Detail"],
+  ];
+
+  const metricCell = (v: number | undefined, u: RestructuringRecoveryReport["checks"][number]["unit"]): SimpleSheetInput["rows"][number][number] => {
+    if (v === undefined || !Number.isFinite(v)) return "—";
+    if (u === "PCT") return { value: v / 100, styleIdx: 4 };
+    if (u === "MULTIPLE") return { value: v, styleIdx: 5 };
+    return { value: v, styleIdx: moneyStyleIdx };
+  };
+  const unitLabel = (u: RestructuringRecoveryReport["checks"][number]["unit"], c: string) =>
+    u === "MONEY" ? c : u === "PCT" ? "%" : "×";
+
+  const checkRows: SimpleSheetInput["rows"] = report.checks.map((c) => [
+    safeText(c.id),
+    safeText(c.kind),
+    safeText(c.sheetName),
+    safeText(c.category),
+    safeText(c.title),
+    safeText(unitLabel(c.unit, c.currency || ccy)),
+    metricCell(c.expectedValue, c.unit),
+    metricCell(c.actualValue, c.unit),
+    metricCell(c.variance, c.unit),
+    safeText(c.status),
+    safeText(c.severity),
+    safeText(c.refs.map((r) => `${r.sheet}!${r.address}`).join(", ") || "—"),
+    safeText(c.detail),
+  ]);
+
+  const numCell = (v: number | undefined): SimpleSheetInput["rows"][number][number] =>
+    v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: moneyStyleIdx } : "—";
+  const pctCell = (v: number | undefined): SimpleSheetInput["rows"][number][number] =>
+    v !== undefined && Number.isFinite(v) ? { value: v / 100, styleIdx: 4 } : "—";
+
+  const wfRows: SimpleSheetInput["rows"] = [
+    [
+      "Rank",
+      "Creditor Class",
+      safeText(`Allowed Claim (${ccy})`),
+      safeText(`Cash Recovery (${ccy})`),
+      safeText(`New Debt (${ccy})`),
+      safeText(`New Equity (${ccy})`),
+      safeText(`APR Recovery (${ccy})`),
+      "APR Recovery %",
+      safeText(`Stated Recovery (${ccy})`),
+      "Stated Recovery %",
+      "Stated New Equity %",
+      safeText(`Deficiency Claim (${ccy})`),
+      "Waterfall Role",
+      "Cell Ref",
+    ],
+  ];
+  const wFirst = 2;
+  for (const t of report.tranches) {
+    const role = t.isFulcrum ? "FULCRUM" : t.aprRecoveryPct >= 99.99 ? "UNIMPAIRED" : t.aprRecoveryPct <= 0.01 ? "OUT-OF-THE-MONEY" : "IMPAIRED";
+    wfRows.push([
+      { value: t.rank, styleIdx: 8 },
+      safeText(t.className),
+      numCell(t.allowedClaim),
+      numCell(t.cashRecovery),
+      numCell(t.newDebtRecovery),
+      numCell(t.newEquityRecovery),
+      numCell(t.aprRecoveryAmount),
+      pctCell(t.aprRecoveryPct),
+      numCell(t.statedTotalRecovery),
+      pctCell(t.statedRecoveryPct),
+      pctCell(t.statedNewEquityPct),
+      numCell(t.deficiencyClaim),
+      safeText(role),
+      safeText(t.ref ? `${t.ref.sheet}!${t.ref.address}` : "—"),
+    ]);
+  }
+  if (report.tranches.length > 0) {
+    const wLast = wfRows.length;
+    const sumClaims = report.tranches.reduce((a, t) => a + t.allowedClaim, 0);
+    const sumCash = report.tranches.reduce((a, t) => a + (t.cashRecovery ?? 0), 0);
+    const sumNewDebt = report.tranches.reduce((a, t) => a + (t.newDebtRecovery ?? 0), 0);
+    const sumNewEq = report.tranches.reduce((a, t) => a + (t.newEquityRecovery ?? 0), 0);
+    const sumApr = report.tranches.reduce((a, t) => a + t.aprRecoveryAmount, 0);
+    const sumStated = report.tranches.reduce((a, t) => a + (t.statedTotalRecovery ?? 0), 0);
+    const sumNewEqPct = report.tranches.reduce((a, t) => a + (t.statedNewEquityPct ?? 0), 0);
+    const sumDef = report.tranches.reduce((a, t) => a + t.deficiencyClaim, 0);
+    wfRows.push([
+      "",
+      "Total Creditor Waterfall (Live SUM)",
+      { formula: `=SUM(C${wFirst}:C${wLast})`, value: sumClaims, styleIdx: moneyStyleIdx },
+      { formula: `=SUM(D${wFirst}:D${wLast})`, value: sumCash, styleIdx: moneyStyleIdx },
+      { formula: `=SUM(E${wFirst}:E${wLast})`, value: sumNewDebt, styleIdx: moneyStyleIdx },
+      { formula: `=SUM(F${wFirst}:F${wLast})`, value: sumNewEq, styleIdx: moneyStyleIdx },
+      { formula: `=SUM(G${wFirst}:G${wLast})`, value: sumApr, styleIdx: moneyStyleIdx },
+      sumClaims > 0 ? { formula: `=G${wLast + 1}/C${wLast + 1}`, value: sumApr / sumClaims, styleIdx: 4 } : "—",
+      { formula: `=SUM(I${wFirst}:I${wLast})`, value: sumStated, styleIdx: moneyStyleIdx },
+      sumClaims > 0 ? { formula: `=I${wLast + 1}/C${wLast + 1}`, value: sumStated / sumClaims, styleIdx: 4 } : "—",
+      { formula: `=SUM(K${wFirst}:K${wLast})`, value: sumNewEqPct / 100, styleIdx: 4 },
+      { formula: `=SUM(L${wFirst}:L${wLast})`, value: sumDef, styleIdx: moneyStyleIdx },
+      "",
+      "",
+    ]);
+  }
+
+  return buildCleanXlsxBytes([
+    { name: "_Crossfoot_RX_Audit", rows: [...metaRows, ...summaryRows, ...checkRows] },
+    { name: "_Crossfoot_RX_Waterfall", rows: wfRows },
   ]);
 }

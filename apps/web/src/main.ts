@@ -270,6 +270,9 @@ import {
   formatCapAllocShares,
   renderCapitalAllocationMarkdown,
   runCapitalAllocationAudit,
+  formatRxMoney,
+  renderRestructuringRecoveryMarkdown,
+  runRestructuringRecoveryAudit,
   formatChemUnitMoney,
   buildSaasAuditMemoMarkdown,
   buildSignOffLedgerCsv,
@@ -506,6 +509,7 @@ import {
   type NwcPegTrueUpReport,
   type IpoEcmAuditReport,
   type CapitalAllocationReport,
+  type RestructuringRecoveryReport,
   type ReviewerSignOff,
   type RoundingMode,
   type SaasCohortAuditReport,
@@ -632,6 +636,7 @@ import {
   exportNwcPegTrueUpAuditXlsx,
   exportIpoEcmAuditXlsx,
   exportCapitalAllocationAuditXlsx,
+  exportRestructuringRecoveryAuditXlsx,
   exportSaasCohortAuditXlsx,
   exportSensitivityXlsx,
   exportSurgicalAuditedXlsx,
@@ -847,6 +852,7 @@ interface StudioState {
   nwcReport: NwcPegTrueUpReport | null;
   ipoReport: IpoEcmAuditReport | null;
   capAllocReport: CapitalAllocationReport | null;
+  rxReport: RestructuringRecoveryReport | null;
   dealRoomReport: DealRoomDiligenceReport | null;
   activeExcelRiskKind: string | null;
   excelRiskCursor: number;
@@ -1005,6 +1011,7 @@ const state: StudioState = {
   nwcReport: null,
   ipoReport: null,
   capAllocReport: null,
+  rxReport: null,
   dealRoomReport: null,
   activeExcelRiskKind: null,
   excelRiskCursor: 0,
@@ -1714,6 +1721,7 @@ async function switchActiveBinderDoc(idx: number): Promise<void> {
   state.creditReport = null;
   state.ipoReport = null;
   state.capAllocReport = null;
+  state.rxReport = null;
   document.getElementById("pdf-diff-panel")?.classList.add("hidden");
   document.getElementById("export-pdf-diff-xlsx-btn")?.classList.add("hidden");
   document.getElementById("copy-pdf-diff-memo-btn")?.classList.add("hidden");
@@ -1820,6 +1828,7 @@ async function loadSamplePack(packId: string, opts?: { preserveBanner?: boolean 
   state.creditReport = null;
   state.ipoReport = null;
   state.capAllocReport = null;
+  state.rxReport = null;
   document.getElementById("binder-panel")?.classList.add("hidden");
   document.getElementById("model-diff-panel")?.classList.add("hidden");
   document.getElementById("export-model-diff-xlsx-btn")?.classList.add("hidden");
@@ -2005,6 +2014,9 @@ function recomputeReportAndRender(): void {
     const capPanelSolo = document.getElementById("capalloc-panel");
     if (capPanelSolo && !capPanelSolo.classList.contains("hidden")) recomputeAndRenderCapAllocPanel();
     else state.capAllocReport = null;
+    const rxPanelSolo = document.getElementById("rx-panel");
+    if (rxPanelSolo && !rxPanelSolo.classList.contains("hidden")) recomputeAndRenderRxPanel();
+    else state.rxReport = null;
     return;
   }
 
@@ -2750,6 +2762,12 @@ function recomputeReportAndRender(): void {
     recomputeAndRenderCapAllocPanel();
   } else {
     state.capAllocReport = null;
+  }
+  const rxPanel = document.getElementById("rx-panel");
+  if (rxPanel && !rxPanel.classList.contains("hidden")) {
+    recomputeAndRenderRxPanel();
+  } else {
+    state.rxReport = null;
   }
   // RT11-15: Keep #ixbrl-facts-view synced on materiality/rounding/recipe changes!
   if (state.ixbrlResult) {
@@ -3929,6 +3947,7 @@ function resetByodSessionState(): void {
   state.creditReport = null;
   state.ipoReport = null;
   state.capAllocReport = null;
+  state.rxReport = null;
   document.getElementById("binder-panel")?.classList.add("hidden");
   document.getElementById("model-diff-panel")?.classList.add("hidden");
   document.getElementById("export-model-diff-xlsx-btn")?.classList.add("hidden");
@@ -5588,6 +5607,7 @@ function wireEvents(): void {
   wireNwcPanelEvents();
   wireIpoPanelEvents();
   wireCapAllocPanelEvents();
+  wireRxPanelEvents();
   wireDealRoomPanelEvents();
   wireManualSnipDrag();
 }
@@ -5708,6 +5728,7 @@ function resetSensitivityAndRiskUi(): void {
   state.nwcReport = null;
   state.ipoReport = null;
   state.capAllocReport = null;
+  state.rxReport = null;
   state.dealRoomReport = null;
   lastSensWorkbookFileName = "";
   const sensPanel = document.getElementById("sensitivity-panel");
@@ -7358,6 +7379,26 @@ function resetSensitivityAndRiskUi(): void {
   if (capGrid) clearChildren(capGrid);
   const capTbody = document.getElementById("capalloc-checks-tbody");
   if (capTbody) clearChildren(capTbody);
+  document.getElementById("rx-panel")?.classList.add("hidden");
+  document.getElementById("open-rx-btn")?.setAttribute("aria-expanded", "false");
+  const rxSummary = document.getElementById("rx-summary");
+  if (rxSummary) rxSummary.textContent = "";
+  const rxExpBtn = document.getElementById("rx-export-xlsx-btn") as HTMLButtonElement | null;
+  if (rxExpBtn) rxExpBtn.disabled = true;
+  const rxCopyBtn = document.getElementById("rx-copy-md-btn") as HTMLButtonElement | null;
+  rxCopyGen++;
+  if (rxCopyTimer) {
+    clearTimeout(rxCopyTimer);
+    rxCopyTimer = null;
+  }
+  if (rxCopyBtn) {
+    rxCopyBtn.disabled = true;
+    rxCopyBtn.textContent = "Copy RX Memo";
+  }
+  const rxGrid = document.getElementById("rx-summary-grid");
+  if (rxGrid) clearChildren(rxGrid);
+  const rxTbody = document.getElementById("rx-checks-tbody");
+  if (rxTbody) clearChildren(rxTbody);
   const autoGrid = document.getElementById("auto-summary-grid");
   if (autoGrid) clearChildren(autoGrid);
   const autoTbody = document.getElementById("auto-checks-tbody");
@@ -34420,6 +34461,232 @@ function wireCapAllocPanelEvents(): void {
     } catch {
       if (gen === capAllocCopyGen) {
         showErrorBanner("Clipboard write blocked by browser — download CapAlloc .xlsx instead.");
+      }
+    }
+  });
+}
+
+let rxCopyTimer: ReturnType<typeof setTimeout> | null = null;
+let rxCopyGen = 0;
+
+function closeRxPanel(): void {
+  const panel = document.getElementById("rx-panel");
+  const openBtn = document.getElementById("open-rx-btn");
+  panel?.classList.add("hidden");
+  openBtn?.setAttribute("aria-expanded", "false");
+  rxCopyGen++;
+  if (rxCopyTimer) {
+    clearTimeout(rxCopyTimer);
+    rxCopyTimer = null;
+  }
+  const copyBtn = document.getElementById("rx-copy-md-btn");
+  if (copyBtn) copyBtn.textContent = "Copy RX Memo";
+}
+
+function recomputeAndRenderRxPanel(): void {
+  const summaryEl = document.getElementById("rx-summary");
+  const gridEl = document.getElementById("rx-summary-grid");
+  const tbody = document.getElementById("rx-checks-tbody");
+  const exportBtn = document.getElementById("rx-export-xlsx-btn") as HTMLButtonElement | null;
+  const copyBtn = document.getElementById("rx-copy-md-btn") as HTMLButtonElement | null;
+  if (!summaryEl || !gridEl || !tbody) return;
+  rxCopyGen++;
+  if (rxCopyTimer) {
+    clearTimeout(rxCopyTimer);
+    rxCopyTimer = null;
+  }
+  if (copyBtn) copyBtn.textContent = "Copy RX Memo";
+  clearChildren(gridEl);
+  clearChildren(tbody);
+
+  const activePdf = state.pdfModel
+    ? applyTableScaleOverrides(state.pdfModel, state.tableScaleOverrides, state.roundingMode)
+    : undefined;
+
+  if (!state.xlsxModel && !activePdf) {
+    summaryEl.textContent = "Load an Excel (.xlsx / .csv) or PDF Chapter 11 Restructuring / Distressed Recovery Waterfall model to audit.";
+    if (exportBtn) exportBtn.disabled = true;
+    if (copyBtn) copyBtn.disabled = true;
+    state.rxReport = null;
+    return;
+  }
+
+  const matDollars = Number(state.materialityMicro) / 1_000_000;
+  const report = runRestructuringRecoveryAudit(
+    {
+      xlsxModel: state.xlsxModel ?? undefined,
+      pdfDoc: activePdf,
+      sourceName: state.xlsxModel?.fileName || activePdf?.fileName || "workbook",
+    },
+    { materiality: matDollars > 0 ? matDollars : undefined },
+  );
+  state.rxReport = report;
+
+  if (report.overallStatus === "INCOMPLETE") {
+    summaryEl.textContent = report.warnings[0] || "No Chapter 11 Restructuring Valuation or Distressed Recovery Waterfall detected.";
+    if (exportBtn) exportBtn.disabled = true;
+    if (copyBtn) copyBtn.disabled = true;
+    return;
+  }
+  if (exportBtn) exportBtn.disabled = false;
+  if (copyBtn) copyBtn.disabled = false;
+
+  const m = report.metrics;
+  const ccy = m.currency || "USD";
+  const fmtM = (v: number | undefined) => (v !== undefined && Number.isFinite(v) ? formatRxMoney(v, ccy) : "—");
+  const fulcrumStr = m.fulcrumClassName ? `${m.fulcrumClassName} (${m.fulcrumRecoveryPct?.toFixed(1)}%)` : "—";
+  summaryEl.textContent = `RX ${m.rxScore}/100 (${m.rxGrade}) · ${report.overallStatus} · Dist Val ${fmtM(m.distributableValue)} · Fulcrum ${fulcrumStr} · ${report.passCount} Pass · ${report.warningCount} Watch · ${report.failCount} Fail`;
+
+  const cardSt = (list: RestructuringRecoveryReport["checks"]): "PASS" | "WARNING" | "FAIL" | "N/A" =>
+    list.length === 0 ? "N/A" : list.some((c) => c.status === "FAIL") ? "FAIL" : list.some((c) => c.status === "WARNING") ? "WARNING" : "PASS";
+  const addCard = (title: string, status: "PASS" | "WARNING" | "FAIL" | "N/A", lines: string[]) => {
+    const card = el("div", "covenant-card");
+    const head = el("div", "covenant-card-head");
+    head.appendChild(el("strong", "", title));
+    head.appendChild(
+      el(
+        "span",
+        `sev-badge ${status === "FAIL" ? "sev-red" : status === "WARNING" ? "sev-amber" : status === "N/A" ? "" : "sev-green"}`,
+        status === "WARNING" ? "WATCH" : status,
+      ),
+    );
+    card.appendChild(head);
+    for (const ln of lines) card.appendChild(el("div", "mono-sm", ln));
+    gridEl.appendChild(card);
+  };
+
+  const cVal = report.checks.filter((c) => c.kind === "RX_VALUATION_DISTRIBUTABLE" || c.kind === "RX_EVAL_ERROR");
+  const cExit = report.checks.filter((c) => c.kind === "RX_EXIT_CAPITAL_STRUCTURE" || c.kind === "RX_NEW_EQUITY_SPLIT");
+  const cApr = report.checks.filter((c) => c.kind === "RX_WATERFALL_APR");
+
+  addCard("Reorg Valuation & Distributable Value", cardSt(cVal), [
+    `Reorg EV: ${fmtM(m.reorgEv)} · Distributable: ${fmtM(m.distributableValue)}`,
+    `Insolvency Coverage: ${m.insolvencyCoveragePct !== undefined ? `${m.insolvencyCoveragePct.toFixed(1)}%` : "—"} · Claims: ${fmtM(m.totalAllowedClaims)}`,
+  ]);
+  addCard("Exit Capital Structure & New Equity", cardSt(cExit), [
+    `Exit Debt: ${fmtM(m.exitDebt)} · Implied Reorg Equity: ${fmtM(m.impliedReorgEquity)}`,
+    `Exit Net Leverage: ${m.exitNetLeverageX !== undefined ? `${m.exitNetLeverageX.toFixed(2)}×` : "—"}`,
+  ]);
+  addCard("§1129(b) APR Waterfall & Fulcrum", cardSt(cApr), [
+    `Fulcrum Security: ${fulcrumStr}`,
+    `Classes: ${m.trancheCount} · Blended Recovery: ${m.blendedRecoveryPct !== undefined ? `${m.blendedRecoveryPct.toFixed(1)}%` : "—"} · APR Violations: ${m.aprViolationCount}`,
+  ]);
+
+  const fmtVal = (v: number | undefined, unit: RestructuringRecoveryReport["checks"][number]["unit"], c: string) => {
+    if (v === undefined || !Number.isFinite(v)) return "—";
+    if (unit === "PCT") return `${v.toFixed(2)}%`;
+    if (unit === "MULTIPLE") return `${v.toFixed(2)}×`;
+    return formatRxMoney(v, c);
+  };
+
+  const validSheetNames = new Set((state.xlsxModel?.sheets ?? []).map((s) => s.name.toLowerCase()));
+  for (const c of report.checks) {
+    const tr = el("tr");
+    tr.appendChild(el("td", "mono-sm", c.id));
+    const tdDesc = el("td");
+    tdDesc.appendChild(el("div", "fw-600", c.title));
+    tdDesc.appendChild(el("div", "mono-sm muted", c.detail));
+    tr.appendChild(tdDesc);
+    tr.appendChild(el("td", "mono-sm", fmtVal(c.expectedValue, c.unit, c.currency || ccy)));
+    tr.appendChild(el("td", "mono-sm", fmtVal(c.actualValue, c.unit, c.currency || ccy)));
+    const tdRefs = el("td");
+    const seenRefKeys = new Set<string>();
+    const uniqueRefs = c.refs.filter((r) => {
+      const k = `${r.sheet}!${r.address}`;
+      if (seenRefKeys.has(k)) return false;
+      seenRefKeys.add(k);
+      return true;
+    });
+    if (uniqueRefs.length === 0) {
+      tdRefs.textContent = "—";
+    } else {
+      uniqueRefs.forEach((r, idx) => {
+        if (idx > 0) tdRefs.appendChild(document.createTextNode(" "));
+        if (r.sourceKind !== "pdf" && validSheetNames.has(r.sheet.toLowerCase())) {
+          const btn = el("button", "cell-jump-btn mono-sm", `${r.sheet}!${r.address}`);
+          btn.type = "button";
+          btn.addEventListener("click", () => jumpToWorkbookCell(r.sheet, r.address));
+          tdRefs.appendChild(btn);
+        } else {
+          tdRefs.appendChild(el("span", "mono-sm muted", `${r.sheet}!${r.address}`));
+        }
+      });
+    }
+    tr.appendChild(tdRefs);
+    const tdSt = el("td");
+    tdSt.appendChild(
+      el(
+        "span",
+        `sev-badge ${c.status === "FAIL" ? "sev-red" : c.status === "WARNING" ? "sev-amber" : "sev-green"}`,
+        c.status === "WARNING" ? "WATCH" : c.status,
+      ),
+    );
+    tr.appendChild(tdSt);
+    tbody.appendChild(tr);
+  }
+}
+
+function wireRxPanelEvents(): void {
+  const openBtn = document.getElementById("open-rx-btn");
+  const closeBtn = document.getElementById("close-rx-btn");
+  const panel = document.getElementById("rx-panel");
+  const exportXlsxBtn = document.getElementById("rx-export-xlsx-btn");
+  const copyMdBtn = document.getElementById("rx-copy-md-btn");
+
+  openBtn?.addEventListener("click", () => {
+    if (!panel) return;
+    const isHidden = panel.classList.contains("hidden");
+    if (isHidden) {
+      panel.classList.remove("hidden");
+      openBtn.setAttribute("aria-expanded", "true");
+      recomputeAndRenderRxPanel();
+    } else {
+      closeRxPanel();
+    }
+  });
+  closeBtn?.addEventListener("click", () => closeRxPanel());
+
+  exportXlsxBtn?.addEventListener("click", () => {
+    if (!state.rxReport) recomputeAndRenderRxPanel();
+    if (!state.rxReport || state.rxReport.overallStatus === "INCOMPLETE") return;
+    try {
+      const bytes = exportRestructuringRecoveryAuditXlsx(state.rxReport, state.engagement);
+      const base =
+        state.rxReport.sourceName
+          .replace(/\.(?:xlsx|csv|tsv|pdf)$/i, "")
+          .replace(/[^A-Za-z0-9._-]+/g, "_")
+          .replace(/^\.+/, "")
+          .slice(0, 48) || "restructuring_rx";
+      triggerDownload(bytes, `${base}_Chapter11_RX_Audit.xlsx`, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+    } catch (err) {
+      showErrorBanner(`Ch.11 RX .xlsx export failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  });
+
+  copyMdBtn?.addEventListener("click", async () => {
+    if (!state.rxReport) recomputeAndRenderRxPanel();
+    if (!state.rxReport || state.rxReport.overallStatus === "INCOMPLETE") return;
+    const gen = ++rxCopyGen;
+    if (rxCopyTimer) {
+      clearTimeout(rxCopyTimer);
+      rxCopyTimer = null;
+    }
+    const md = renderRestructuringRecoveryMarkdown(state.rxReport, state.engagement)
+      .replace(/\r\n?/g, "\n")
+      .replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, "?");
+    try {
+      await navigator.clipboard.writeText(md);
+      if (gen !== rxCopyGen || panel?.classList.contains("hidden")) return;
+      copyMdBtn.textContent = "Copied RX Memo ✓";
+      if (rxCopyTimer) clearTimeout(rxCopyTimer);
+      rxCopyTimer = setTimeout(() => {
+        if (gen !== rxCopyGen) return;
+        copyMdBtn.textContent = "Copy RX Memo";
+        rxCopyTimer = null;
+      }, 2000);
+    } catch {
+      if (gen === rxCopyGen) {
+        showErrorBanner("Clipboard write blocked by browser — download Ch.11 .xlsx instead.");
       }
     }
   });

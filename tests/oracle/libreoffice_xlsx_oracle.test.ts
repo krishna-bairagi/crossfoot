@@ -1671,6 +1671,17 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
             ["IPM_V134_CAP", { formula: "=IPMT(0.06/12,12,48,50000)" }],
             ["PPM_V134_CAP", { formula: "=PPMT(0.06/12,12,48,50000)" }],
             ["MIR_V134_CAP", { formula: "=MIRR(Data!E2:E5,0.08,0.1)" }],
+            // v13.5.0 (1,480 CANONICAL FNS!! 1,470 -> 1,480/1,480 STRICTLY UNIQUE LIVE CALC ROWS!!): +10 Non-Duplicate Calc-24.2-native rows cross-asserted directly against v13.5.0 {SLN,DDB,SYD,DB,VDB,ISPMT,STDEVA,STDEVPA,VARA,VARPA}_ADD!
+            ["SLN_V135_RX", { formula: "=SLN(75000,15000,10)" }],
+            ["DDB_V135_RX", { formula: "=DDB(75000,15000,10,3,2)" }],
+            ["SYD_V135_RX", { formula: "=SYD(75000,15000,10,3)" }],
+            ["DB__V135_RX", { formula: "=DB(75000,15000,10,3,12)" }],
+            ["VDB_V135_RX", { formula: "=VDB(75000,15000,10,2,4,2,FALSE)" }],
+            ["ISP_V135_RX", { formula: "=ISPMT(0.08/12,12,60,120000)" }],
+            ["STA_V135_RX", { formula: "=STDEVA(12,24,36,48,TRUE)" }],
+            ["STP_V135_RX", { formula: "=STDEVPA(12,24,36,48,TRUE)" }],
+            ["VRA_V135_RX", { formula: "=VARA(12,24,36,48,TRUE)" }],
+            ["VRP_V135_RX", { formula: "=VARPA(12,24,36,48,TRUE)" }],
           ],
         },
       ]);
@@ -3322,6 +3333,17 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
         1469: -197.87606971697983, // IPMT_ADD(0.06/12, 12, 48, 50000)
         1470: -976.3753826798015, // PPMT_ADD(0.06/12, 12, 48, 50000)
         1471: 0.17783381192473546, // MIRR_ADD(Data!E2:E5, 0.08, 0.1)
+        // v13.5.0 (1,480 CANONICAL FNS!! 1,480/1,480 STRICTLY UNIQUE LIVE CALC ROWS!!)
+        1472: 6000, // SLN_ADD(75000, 15000, 10)
+        1473: 9600, // DDB_ADD(75000, 15000, 10, 3, 2)
+        1474: 960000 / 110, // SYD_ADD(75000, 15000, 10, 3)
+        1475: 8092.946175, // DB_ADD(75000, 15000, 10, 3, 12)
+        1476: 17280, // VDB_ADD(75000, 15000, 10, 2, 4, 2, FALSE)
+        1477: -640, // ISPMT_ADD(0.08/12, 12, 60, 120000)
+        1478: Math.sqrt(348.2), // STDEVA_ADD(12, 24, 36, 48, TRUE)
+        1479: Math.sqrt(278.56), // STDEVPA_ADD(12, 24, 36, 48, TRUE)
+        1480: 348.2, // VARA_ADD(12, 24, 36, 48, TRUE)
+        1481: 278.56, // VARPA_ADD(12, 24, 36, 48, TRUE)
       };
 
       const parsedLocal = await parseXlsxBytes(rawBytes, "local.xlsx");
@@ -3868,6 +3890,26 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
         expect(Math.abs(Number(addRes.value) - oracleVal)).toBeLessThanOrEqual(1e-10);
       }
 
+      // v13.5.0 (1,480 CANONICAL FNS!!): Cross-assert ALL 10 v13.5.0 *_ADD Depreciation & Mixed-Type Stats handlers directly against exact Calc-24.2-native oracle rows B1472..B1481!
+      const v135CrossPairs: Array<[number, string]> = [
+        [1472, "=SLN_ADD(75000,15000,10)"],
+        [1473, "=DDB_ADD(75000,15000,10,3,2)"],
+        [1474, "=SYD_ADD(75000,15000,10,3)"],
+        [1475, "=DB_ADD(75000,15000,10,3,12)"],
+        [1476, "=VDB_ADD(75000,15000,10,2,4,2,FALSE)"],
+        [1477, "=ISPMT_ADD(0.08/12,12,60,120000)"],
+        [1478, "=STDEVA_ADD(12,24,36,48,TRUE)"],
+        [1479, "=STDEVPA_ADD(12,24,36,48,TRUE)"],
+        [1480, "=VARA_ADD(12,24,36,48,TRUE)"],
+        [1481, "=VARPA_ADD(12,24,36,48,TRUE)"],
+      ];
+      for (const [rowNum, addFormula] of v135CrossPairs) {
+        const addRes = evaluateFormula(addFormula, legacyCrossCtx);
+        expect(addRes.status).toBe("OK");
+        const oracleVal = Number(localModel.cells.get(`B${rowNum}`)!.evaluatedValue);
+        expect(Math.abs(Number(addRes.value) - oracleVal)).toBeLessThanOrEqual(1e-10);
+      }
+
       // Surgical OOXML Export: original `xl/styles.xml` and `xl/worksheets/sheet1.xml` MUST be 100% BYTE-FOR-BYTE UNTOUCHED!
       const pack = await generateSamplePackBinary("meridian-board-pack");
       const pdf = await extractPdfFinancials(pack.pdfBytes, pdfjsLegacy as unknown as PdfJsModuleLike, {
@@ -3908,7 +3950,7 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
         expect(existsSync(loOutPath)).toBe(true);
         const parsedLo = await parseXlsxBytes(new Uint8Array(readFileSync(loOutPath)), "lo_recalc.xlsx");
         const modelSheet = parsedLo.sheets.find((s) => s.name === "Model")!;
-        // Verify EVERY SINGLE ONE of the 1470 oracle rows (B2..B1471) against REAL LibreOffice Calc!!
+        // Verify EVERY SINGLE ONE of the 1480 oracle rows (B2..B1481) against REAL LibreOffice Calc!!
         for (const rowStr of Object.keys(expectedByRow)) {
           const r = Number(rowStr);
           const cell = modelSheet.cells.get(`B${r}`)!;

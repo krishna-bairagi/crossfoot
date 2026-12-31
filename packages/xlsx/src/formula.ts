@@ -1289,6 +1289,8 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     "DATE_ADD", "TIME_ADD",
     // v13.4.0 (1,470 CANONICAL FNS!!): +10 Core Financial TVM *_ADD handlers (multi-arg broadcast)
     "PMT_ADD", "FV_ADD", "PV_ADD", "RATE_ADD", "NPER_ADD", "IPMT_ADD", "PPMT_ADD",
+    // v13.5.0 (1,480 CANONICAL FNS!!): +10 Depreciation & Mixed-Type Stats *_ADD handlers (multi-arg broadcast)
+    "SLN_ADD", "DDB_ADD", "SYD_ADD", "DB_ADD", "VDB_ADD", "ISPMT_ADD",
   ]);
   const isWorkdayIntlFn =
     fn === "NETWORKDAYS.INTL" ||
@@ -3122,7 +3124,9 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       return Number.isFinite(out) ? { status: "OK", value: out } : { status: "ERROR", errorCode: "#NUM!" };
     }
     case "SLN":
+    case "SLN_ADD":
     case "LEGACY.SLN": {
+      const isStrictSln = fn === "LEGACY.SLN" || fn === "SLN_ADD";
       if (args.length !== 3) return { status: "ERROR", errorCode: "#VALUE!" };
       if (args.some((a) => a.kind === "empty_arg")) return { status: "ERROR", errorCode: "#VALUE!" };
       const cRes = evaluateAst(args[0]!, ctx);
@@ -3131,7 +3135,13 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       if (sRes.status !== "OK") return sRes;
       const lRes = evaluateAst(args[2]!, ctx);
       if (lRes.status !== "OK") return lRes;
-      if (fn === "LEGACY.SLN" && (typeof cRes.value === "boolean" || typeof sRes.value === "boolean" || typeof lRes.value === "boolean")) {
+      if (fn === "SLN_ADD") {
+        for (const rr of [cRes, sRes, lRes]) {
+          if (rr.matrixErrors) { const fe = Object.values(rr.matrixErrors)[0]; if (fe) return { status: "ERROR", errorCode: fe }; }
+          if (rr.matrix || rr.lambda) return { status: "ERROR", errorCode: "#VALUE!" };
+        }
+      }
+      if (isStrictSln && (typeof cRes.value === "boolean" || typeof sRes.value === "boolean" || typeof lRes.value === "boolean")) {
         return { status: "ERROR", errorCode: "#VALUE!" };
       }
       const cost = toArithNum(cRes.value);
@@ -3140,12 +3150,17 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       if (Number.isNaN(cost) || Number.isNaN(salvage) || Number.isNaN(life)) {
         return { status: "ERROR", errorCode: "#VALUE!" };
       }
+      if (fn === "SLN_ADD" && (!Number.isFinite(cost) || !Number.isFinite(salvage) || !Number.isFinite(life))) {
+        return { status: "ERROR", errorCode: "#NUM!" };
+      }
       if (life === 0) return { status: "ERROR", errorCode: "#DIV/0!" };
       const res = (cost - salvage) / life;
       return Number.isFinite(res) ? { status: "OK", value: res } : { status: "ERROR", errorCode: "#NUM!" };
     }
     case "DDB":
+    case "DDB_ADD":
     case "LEGACY.DDB": {
+      const isStrictDdb = fn === "LEGACY.DDB" || fn === "DDB_ADD";
       if (args.length < 4 || args.length > 5) return { status: "ERROR", errorCode: "#VALUE!" };
       if (args.slice(0, 4).some((a) => a.kind === "empty_arg")) return { status: "ERROR", errorCode: "#VALUE!" };
       const cRes = evaluateAst(args[0]!, ctx);
@@ -3156,8 +3171,14 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       if (lRes.status !== "OK") return lRes;
       const pRes = evaluateAst(args[3]!, ctx);
       if (pRes.status !== "OK") return pRes;
+      if (fn === "DDB_ADD") {
+        for (const rr of [cRes, sRes, lRes, pRes]) {
+          if (rr.matrixErrors) { const fe = Object.values(rr.matrixErrors)[0]; if (fe) return { status: "ERROR", errorCode: fe }; }
+          if (rr.matrix || rr.lambda) return { status: "ERROR", errorCode: "#VALUE!" };
+        }
+      }
       if (
-        fn === "LEGACY.DDB" &&
+        isStrictDdb &&
         (typeof cRes.value === "boolean" ||
           typeof sRes.value === "boolean" ||
           typeof lRes.value === "boolean" ||
@@ -3169,7 +3190,9 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       if (args[4] && args[4].kind !== "empty_arg") {
         const fRes = evaluateAst(args[4], ctx);
         if (fRes.status !== "OK") return fRes;
-        if (fn === "LEGACY.DDB" && typeof fRes.value === "boolean") return { status: "ERROR", errorCode: "#VALUE!" };
+        if (fn === "DDB_ADD" && fRes.matrixErrors) { const fe = Object.values(fRes.matrixErrors)[0]; if (fe) return { status: "ERROR", errorCode: fe }; }
+        if (fn === "DDB_ADD" && (fRes.matrix || fRes.lambda)) return { status: "ERROR", errorCode: "#VALUE!" };
+        if (isStrictDdb && typeof fRes.value === "boolean") return { status: "ERROR", errorCode: "#VALUE!" };
         factor = toArithNum(fRes.value);
       }
       const cost = toArithNum(cRes.value);
@@ -3184,6 +3207,12 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
         Number.isNaN(factor)
       ) {
         return { status: "ERROR", errorCode: "#VALUE!" };
+      }
+      if (
+        fn === "DDB_ADD" &&
+        (!Number.isFinite(cost) || !Number.isFinite(salvage) || !Number.isFinite(life) || !Number.isFinite(period) || !Number.isFinite(factor))
+      ) {
+        return { status: "ERROR", errorCode: "#NUM!" };
       }
       // RT5-01: Excel requires life >= 1 and period >= 1 (period < 1 yields negative exponent in totalBefore!)
       if (cost < 0 || salvage < 0 || life < 1 || period < 1 || period > life || factor <= 0) {
@@ -3201,7 +3230,9 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       return Number.isFinite(dep) ? { status: "OK", value: dep } : { status: "ERROR", errorCode: "#NUM!" };
     }
     case "SYD":
+    case "SYD_ADD":
     case "LEGACY.SYD": {
+      const isStrictSyd = fn === "LEGACY.SYD" || fn === "SYD_ADD";
       if (args.length !== 4) return { status: "ERROR", errorCode: "#VALUE!" };
       if (args.some((a) => a.kind === "empty_arg")) return { status: "ERROR", errorCode: "#VALUE!" };
       const cRes = evaluateAst(args[0]!, ctx);
@@ -3212,8 +3243,14 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       if (lRes.status !== "OK") return lRes;
       const pRes = evaluateAst(args[3]!, ctx);
       if (pRes.status !== "OK") return pRes;
+      if (fn === "SYD_ADD") {
+        for (const rr of [cRes, sRes, lRes, pRes]) {
+          if (rr.matrixErrors) { const fe = Object.values(rr.matrixErrors)[0]; if (fe) return { status: "ERROR", errorCode: fe }; }
+          if (rr.matrix || rr.lambda) return { status: "ERROR", errorCode: "#VALUE!" };
+        }
+      }
       if (
-        fn === "LEGACY.SYD" &&
+        isStrictSyd &&
         (typeof cRes.value === "boolean" ||
           typeof sRes.value === "boolean" ||
           typeof lRes.value === "boolean" ||
@@ -3227,6 +3264,9 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       const per = toArithNum(pRes.value);
       if (Number.isNaN(cost) || Number.isNaN(salvage) || Number.isNaN(life) || Number.isNaN(per)) {
         return { status: "ERROR", errorCode: "#VALUE!" };
+      }
+      if (fn === "SYD_ADD" && (!Number.isFinite(cost) || !Number.isFinite(salvage) || !Number.isFinite(life) || !Number.isFinite(per))) {
+        return { status: "ERROR", errorCode: "#NUM!" };
       }
       if (life <= 0 || per <= 0 || per > life) return { status: "ERROR", errorCode: "#NUM!" };
       const res = ((cost - salvage) * (life - per + 1) * 2) / (life * (life + 1));
@@ -4763,10 +4803,12 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       return { status: "ERROR", errorCode: "#N/A" };
     }
     case "DB":
+    case "DB_ADD":
     case "LEGACY.DB": {
       // Fixed-declining balance depreciation (exact Excel 3-decimal rate rounding)
+      const isStrictDb = fn === "LEGACY.DB" || fn === "DB_ADD";
       if (args.length < 4 || args.length > 5) return { status: "ERROR", errorCode: "#VALUE!" };
-      if (fn === "LEGACY.DB" && (args[0]!.kind === "empty_arg" || args[1]!.kind === "empty_arg" || args[2]!.kind === "empty_arg" || args[3]!.kind === "empty_arg")) {
+      if (isStrictDb && (args[0]!.kind === "empty_arg" || args[1]!.kind === "empty_arg" || args[2]!.kind === "empty_arg" || args[3]!.kind === "empty_arg")) {
         return { status: "ERROR", errorCode: "#VALUE!" };
       }
       const cRes = evaluateAst(args[0]!, ctx);
@@ -4777,14 +4819,22 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       if (lRes.status !== "OK") return lRes;
       const pRes = evaluateAst(args[3]!, ctx);
       if (pRes.status !== "OK") return pRes;
-      if (fn === "LEGACY.DB" && (typeof cRes.value === "boolean" || typeof sRes.value === "boolean" || typeof lRes.value === "boolean" || typeof pRes.value === "boolean")) {
+      if (fn === "DB_ADD") {
+        for (const rr of [cRes, sRes, lRes, pRes]) {
+          if (rr.matrixErrors) { const fe = Object.values(rr.matrixErrors)[0]; if (fe) return { status: "ERROR", errorCode: fe }; }
+          if (rr.matrix || rr.lambda) return { status: "ERROR", errorCode: "#VALUE!" };
+        }
+      }
+      if (isStrictDb && (typeof cRes.value === "boolean" || typeof sRes.value === "boolean" || typeof lRes.value === "boolean" || typeof pRes.value === "boolean")) {
         return { status: "ERROR", errorCode: "#VALUE!" };
       }
       let month = 12;
       if (args[4] && args[4].kind !== "empty_arg") {
         const mRes = evaluateAst(args[4], ctx);
         if (mRes.status !== "OK") return mRes;
-        if (fn === "LEGACY.DB" && typeof mRes.value === "boolean") return { status: "ERROR", errorCode: "#VALUE!" };
+        if (fn === "DB_ADD" && mRes.matrixErrors) { const fe = Object.values(mRes.matrixErrors)[0]; if (fe) return { status: "ERROR", errorCode: fe }; }
+        if (fn === "DB_ADD" && (mRes.matrix || mRes.lambda)) return { status: "ERROR", errorCode: "#VALUE!" };
+        if (isStrictDb && typeof mRes.value === "boolean") return { status: "ERROR", errorCode: "#VALUE!" };
         month = toArithNum(mRes.value);
       }
       const cost = toArithNum(cRes.value);
@@ -4799,6 +4849,12 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
         Number.isNaN(month)
       ) {
         return { status: "ERROR", errorCode: "#VALUE!" };
+      }
+      if (
+        fn === "DB_ADD" &&
+        (!Number.isFinite(cost) || !Number.isFinite(salvage) || !Number.isFinite(life) || !Number.isFinite(period) || !Number.isFinite(month))
+      ) {
+        return { status: "ERROR", errorCode: "#NUM!" };
       }
       const lifeInt = Math.trunc(life);
       const periodInt = Math.trunc(period);
@@ -4848,9 +4904,11 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       return Number.isFinite(dep) ? { status: "OK", value: dep } : { status: "ERROR", errorCode: "#NUM!" };
     }
     case "ISPMT":
+    case "ISPMT_ADD":
     case "LEGACY.ISPMT": {
+      const isStrictIspmt = fn === "LEGACY.ISPMT" || fn === "ISPMT_ADD";
       if (args.length !== 4) return { status: "ERROR", errorCode: "#VALUE!" };
-      if (fn === "LEGACY.ISPMT" && args.some((a) => a.kind === "empty_arg")) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (isStrictIspmt && args.some((a) => a.kind === "empty_arg")) return { status: "ERROR", errorCode: "#VALUE!" };
       const rRes = evaluateAst(args[0]!, ctx);
       if (rRes.status !== "OK") return rRes;
       const pRes = evaluateAst(args[1]!, ctx);
@@ -4859,7 +4917,13 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       if (nRes.status !== "OK") return nRes;
       const pvRes = evaluateAst(args[3]!, ctx);
       if (pvRes.status !== "OK") return pvRes;
-      if (fn === "LEGACY.ISPMT" && (typeof rRes.value === "boolean" || typeof pRes.value === "boolean" || typeof nRes.value === "boolean" || typeof pvRes.value === "boolean")) {
+      if (fn === "ISPMT_ADD") {
+        for (const rr of [rRes, pRes, nRes, pvRes]) {
+          if (rr.matrixErrors) { const fe = Object.values(rr.matrixErrors)[0]; if (fe) return { status: "ERROR", errorCode: fe }; }
+          if (rr.matrix || rr.lambda) return { status: "ERROR", errorCode: "#VALUE!" };
+        }
+      }
+      if (isStrictIspmt && (typeof rRes.value === "boolean" || typeof pRes.value === "boolean" || typeof nRes.value === "boolean" || typeof pvRes.value === "boolean")) {
         return { status: "ERROR", errorCode: "#VALUE!" };
       }
       const rate = toArithNum(rRes.value);
@@ -4868,6 +4932,9 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       const pv = toArithNum(pvRes.value);
       if (Number.isNaN(rate) || Number.isNaN(per) || Number.isNaN(nper) || Number.isNaN(pv)) {
         return { status: "ERROR", errorCode: "#VALUE!" };
+      }
+      if (!Number.isFinite(rate) || !Number.isFinite(per) || !Number.isFinite(nper) || !Number.isFinite(pv)) {
+        return { status: "ERROR", errorCode: "#NUM!" };
       }
       if (nper === 0) return { status: "ERROR", errorCode: "#DIV/0!" };
       // RT8-16: Short-circuit `per === nper` -> 0 and avoid premature `pv * rate` overflow!
@@ -7802,14 +7869,22 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       return Number.isFinite(out) ? { status: "OK", value: out } : { status: "ERROR", errorCode: "#NUM!" };
     }
     case "VDB":
+    case "VDB_ADD":
     case "LEGACY.VDB": {
+      const isStrictVdb = fn === "LEGACY.VDB" || fn === "VDB_ADD";
       if (args.length < 5 || args.length > 7) return { status: "ERROR", errorCode: "#VALUE!" };
-      if (fn === "LEGACY.VDB" && args.slice(0, 5).some((a) => a.kind === "empty_arg")) {
+      if (isStrictVdb && args.slice(0, 5).some((a) => a.kind === "empty_arg")) {
         return { status: "ERROR", errorCode: "#VALUE!" };
       }
       const evals = args.map((a) => (a.kind === "empty_arg" ? { status: "OK" as const, value: null } : evaluateAst(a, ctx)));
       for (const r of evals) if (r.status !== "OK") return r;
-      if (fn === "LEGACY.VDB" && evals.slice(0, 6).some((r) => typeof r.value === "boolean")) {
+      if (fn === "VDB_ADD") {
+        for (const r of evals) {
+          if (r.matrixErrors) { const fe = Object.values(r.matrixErrors)[0]; if (fe) return { status: "ERROR", errorCode: fe }; }
+          if (r.matrix || r.lambda) return { status: "ERROR", errorCode: "#VALUE!" };
+        }
+      }
+      if (isStrictVdb && evals.slice(0, 6).some((r) => typeof r.value === "boolean")) {
         return { status: "ERROR", errorCode: "#VALUE!" };
       }
       const cost = toArithNum(evals[0]!.value ?? undefined);
@@ -7826,11 +7901,18 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       ) {
         return { status: "ERROR", errorCode: "#VALUE!" };
       }
+      if (
+        fn === "VDB_ADD" &&
+        ([cost, salvage, life, startP, endP, factor].some((v) => !Number.isFinite(v)) ||
+          (typeof evals[6]?.value === "number" && !Number.isFinite(evals[6]!.value)))
+      ) {
+        return { status: "ERROR", errorCode: "#NUM!" };
+      }
       if (cost < 0 || salvage < 0 || life <= 0 || startP < 0 || endP < 0 || startP > endP || endP > life || factor <= 0) {
         return { status: "ERROR", errorCode: "#NUM!" };
       }
       if (startP === endP || cost <= salvage) return { status: "OK", value: 0 };
-      if (life > 10_000) return { status: "ERROR", errorCode: "#NUM!" };
+      if (Math.ceil(endP) > 100_000) return { status: "ERROR", errorCode: "#NUM!" };
 
       // RT14-07: Uncapped annualized depreciation + exact sub-segment proration for fractional life & partial periods!
       const totalPeriods = Math.ceil(endP);
@@ -12576,16 +12658,21 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     case "MINA":
     case "LEGACY.MINA":
     case "STDEVA":
+    case "STDEVA_ADD":
     case "LEGACY.STDEVA":
     case "STDEVPA":
+    case "STDEVPA_ADD":
     case "LEGACY.STDEVPA":
     case "VARA":
+    case "VARA_ADD":
     case "LEGACY.VARA":
     case "VARPA":
+    case "VARPA_ADD":
     case "LEGACY.VARPA": {
+      const isAddStatA = fn === "STDEVA_ADD" || fn === "STDEVPA_ADD" || fn === "VARA_ADD" || fn === "VARPA_ADD";
       if (
         args.length < 1 ||
-        ((fn === "LEGACY.AVERAGEA" || fn === "LEGACY.MAXA" || fn === "LEGACY.MINA") && args.some((a) => a.kind === "empty_arg"))
+        ((fn === "LEGACY.AVERAGEA" || fn === "LEGACY.MAXA" || fn === "LEGACY.MINA" || isAddStatA) && args.some((a) => a.kind === "empty_arg"))
       ) {
         return { status: "ERROR", errorCode: "#VALUE!" };
       }
@@ -12601,8 +12688,10 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
           if (cells.status !== "OK") return cells;
           for (const v of cells.values) {
             if (v === null || v === undefined) continue;
-            if (typeof v === "number") vals.push(v);
-            else if (typeof v === "boolean") vals.push(v ? 1 : 0);
+            if (typeof v === "number") {
+              if (isAddStatA && !Number.isFinite(v)) return { status: "ERROR", errorCode: "#NUM!" };
+              vals.push(v);
+            } else if (typeof v === "boolean") vals.push(v ? 1 : 0);
             else if (typeof v === "string") vals.push(0);
           }
         } else if (refNode?.kind === "ref") {
@@ -12610,12 +12699,15 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
           const r = ctx.getCellValue(sh, refNode.ref.col, refNode.ref.row);
           if (r.status !== "OK") return r;
           if (r.value === null || r.value === undefined) continue;
-          if (typeof r.value === "number") vals.push(r.value);
-          else if (typeof r.value === "boolean") vals.push(r.value ? 1 : 0);
+          if (typeof r.value === "number") {
+            if (isAddStatA && !Number.isFinite(r.value)) return { status: "ERROR", errorCode: "#NUM!" };
+            vals.push(r.value);
+          } else if (typeof r.value === "boolean") vals.push(r.value ? 1 : 0);
           else if (typeof r.value === "string") vals.push(0);
         } else {
           const r = evaluateAst(arg, ctx);
           if (r.status !== "OK") return r;
+          if (isAddStatA && r.lambda) return { status: "ERROR", errorCode: "#VALUE!" };
           if (r.matrix) {
             if (r.matrixErrors) {
               const firstErr = Object.values(r.matrixErrors)[0];
@@ -12624,17 +12716,22 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
             for (const row of r.matrix) {
               for (const v of row) {
                 if (v === null || v === undefined) continue;
-                if (typeof v === "number") vals.push(v);
-                else if (typeof v === "boolean") vals.push(v ? 1 : 0);
+                if (typeof v === "number") {
+                  if (isAddStatA && !Number.isFinite(v)) return { status: "ERROR", errorCode: "#NUM!" };
+                  vals.push(v);
+                } else if (typeof v === "boolean") vals.push(v ? 1 : 0);
                 else if (typeof v === "string") vals.push(0);
               }
             }
-          } else if (typeof r.value === "number") vals.push(r.value);
-          else if (typeof r.value === "boolean") vals.push(r.value ? 1 : 0);
+          } else if (typeof r.value === "number") {
+            if (isAddStatA && !Number.isFinite(r.value)) return { status: "ERROR", errorCode: "#NUM!" };
+            vals.push(r.value);
+          } else if (typeof r.value === "boolean") vals.push(r.value ? 1 : 0);
           else if (r.value === null || r.value === undefined) vals.push(0);
           else {
             const n = toArithNum(r.value);
             if (Number.isNaN(n)) return { status: "ERROR", errorCode: "#VALUE!" };
+            if (isAddStatA && !Number.isFinite(n)) return { status: "ERROR", errorCode: "#NUM!" };
             vals.push(n);
           }
         }
@@ -12665,7 +12762,7 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
         const avg = (sumScaled / vals.length) * maxAbs;
         return Number.isFinite(avg) ? { status: "OK", value: avg } : { status: "ERROR", errorCode: "#NUM!" };
       }
-      const isSample = fn === "STDEVA" || fn === "LEGACY.STDEVA" || fn === "VARA" || fn === "LEGACY.VARA";
+      const isSample = fn === "STDEVA" || fn === "STDEVA_ADD" || fn === "LEGACY.STDEVA" || fn === "VARA" || fn === "VARA_ADD" || fn === "LEGACY.VARA";
       if (vals.length < (isSample ? 2 : 1)) return { status: "ERROR", errorCode: "#DIV/0!" };
       // RT48-10: Scale-invariant two-pass variance/stddev prevents 1e200 overflow & 1e-200 underflow!
       let maxAbs = 0;
@@ -12683,7 +12780,7 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
         ssScaled += d * d;
       }
       const varScaled = ssScaled / (isSample ? vals.length - 1 : vals.length);
-      const isStd = fn === "STDEVA" || fn === "LEGACY.STDEVA" || fn === "STDEVPA" || fn === "LEGACY.STDEVPA";
+      const isStd = fn === "STDEVA" || fn === "STDEVA_ADD" || fn === "LEGACY.STDEVA" || fn === "STDEVPA" || fn === "STDEVPA_ADD" || fn === "LEGACY.STDEVPA";
       const out = isStd ? Math.sqrt(varScaled) * maxAbs : varScaled * maxAbs * maxAbs;
       return Number.isFinite(out) ? { status: "OK", value: out } : { status: "ERROR", errorCode: "#NUM!" };
     }
