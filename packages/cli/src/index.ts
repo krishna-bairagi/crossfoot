@@ -278,6 +278,8 @@ import {
   renderReWaterfallMarkdown,
   runCloSecuritizationAudit,
   renderCloSecuritizationMarkdown,
+  runPeSecondaryLpAudit,
+  renderPeSecondaryLpMarkdown,
   runSaasCohortAudit,
   runThreeStatementModelAudit,
   runValuationAudit,
@@ -411,6 +413,7 @@ import {
   exportAblBorrowingBaseAuditXlsx,
   exportReWaterfallAuditXlsx,
   exportCloSecuritizationAuditXlsx,
+  exportPeSecondaryLpAuditXlsx,
   exportSaasCohortAuditXlsx,
   exportSensitivityXlsx,
   exportSurgicalAuditedXlsx,
@@ -550,6 +553,10 @@ const VALUE_FLAGS = new Set([
   "max-warf",
   "max-wal",
   "periods-per-year",
+  "max-overcommit-pct",
+  "min-liquidity-cov",
+  "min-pme",
+  "max-fee-drag-bps",
   "currency",
   "rounding",
   "locale",
@@ -1162,6 +1169,10 @@ Usage:
     [--max-ccc-pct <pct>] [--min-was-bps <bps>] [--max-warf <score>] [--max-wal <yrs>] [--periods-per-year <1|2|4|12>] [--materiality <$>] [--currency <ISO>] [--client <name>] [--period <label>] [--prepared-by <init>] [--reviewer <init>]
     [--out-xlsx <clo_audit.xlsx>] [--out-memo <clo_audit.md>] [--json] [--fail-on-red]
 
+  crossfoot fof <model.xlsx|csv|tsv|pdf>
+    [--max-overcommit-pct <pct>] [--min-liquidity-cov <x>] [--min-pme <x>] [--max-fee-drag-bps <bps>] [--materiality <$>] [--currency <ISO>] [--client <name>] [--period <label>] [--prepared-by <init>] [--reviewer <init>]
+    [--out-xlsx <lp_fof_audit.xlsx>] [--out-memo <lp_fof_audit.md>] [--json] [--fail-on-red]
+
   crossfoot diligence <filing.pdf|ixbrl.htm|model.xlsx|csv> [companion.xlsx|pdf]
     [--period <label>] [--prior-period <label>] [--current-period <label>] [--materiality <$>]
     [--local-currency <EUR>] [--reporting-currency <USD>] [--fx-rates <json>]
@@ -1605,7 +1616,7 @@ export async function runCli(argv: string[]): Promise<number> {
 
   const matStr = String(flags.get("materiality") ?? "0");
   // RT23-19: Commands with decimal dollar materiality (`debt`, `captable`, `saas`, `fx`, `valuation`, `diligence`) validate materiality directly!
-  const DECIMAL_MAT_CMDS = new Set(["clo", "rewaterfall", "abl", "convarb", "unitranche", "spinoff", "divrecap", "projfin", "rx", "capalloc", "bdc", "datacenter", "lending", "cloud", "edtech", "waste", "consulting", "entertainment", "marketplace", "chem", "wealth", "industrial", "agricpg", "healthcare", "media", "payments", "logistics", "defense", "auto", "semi", "pharma", "utility", "retail", "telecom", "airline", "bank", "reit", "extractive", "fundnav", "insurance", "saleleaseback", "securities", "govgrants", "securitize", "swcap", "capint", "convertible", "discops", "bondamort", "fairvalue", "equity", "cashflow", "consolidate", "provisions", "segment", "hedge", "goodwill", "pension", "cecl", "inventory", "ppe", "sbc", "tax", "revrec", "lease", "merger", "debt", "captable", "saas", "fx", "valuation", "diligence"]);
+  const DECIMAL_MAT_CMDS = new Set(["fof", "clo", "rewaterfall", "abl", "convarb", "unitranche", "spinoff", "divrecap", "projfin", "rx", "capalloc", "bdc", "datacenter", "lending", "cloud", "edtech", "waste", "consulting", "entertainment", "marketplace", "chem", "wealth", "industrial", "agricpg", "healthcare", "media", "payments", "logistics", "defense", "auto", "semi", "pharma", "utility", "retail", "telecom", "airline", "bank", "reit", "extractive", "fundnav", "insurance", "saleleaseback", "securities", "govgrants", "securitize", "swcap", "capint", "convertible", "discops", "bondamort", "fairvalue", "equity", "cashflow", "consolidate", "provisions", "segment", "hedge", "goodwill", "pension", "cecl", "inventory", "ppe", "sbc", "tax", "revrec", "lease", "merger", "debt", "captable", "saas", "fx", "valuation", "diligence"]);
   let materialityMicro = 0n;
   if (!DECIMAL_MAT_CMDS.has(cmd ?? "")) {
     if (!/^\d+$/.test(matStr)) {
@@ -17556,6 +17567,214 @@ export async function runCli(argv: string[]): Promise<number> {
       console.log(safeMd);
     }
     return flags.get("fail-on-red") && (cloReport.failCount > 0 || cloReport.overallStatus === "INCOMPLETE") ? 2 : 0;
+  }
+
+  if (cmd === "fof") {
+    const ALLOWED_FOF_FLAGS = new Set([
+      "max-overcommit-pct",
+      "min-liquidity-cov",
+      "min-pme",
+      "max-fee-drag-bps",
+      "materiality",
+      "currency",
+      "client",
+      "period",
+      "prepared-by",
+      "reviewer",
+      "out-xlsx",
+      "out-memo",
+      "json",
+      "fail-on-red",
+    ]);
+    const cleanErrVal = (v: unknown) =>
+      String(v ?? "").replace(/[\x00-\x1f\x7f-\x9f\u00AD\u061C\u200B-\u200F\u2028-\u202E\u2060-\u2069\uFEFF]/g, "?").slice(0, 200);
+    for (const k of flags.keys()) {
+      if (!ALLOWED_FOF_FLAGS.has(k)) {
+        console.error(`Error: Unknown flag '--${cleanErrVal(k)}' for 'crossfoot fof'.`);
+        return 1;
+      }
+    }
+    const modelPath = positionals[0];
+    if (!modelPath || positionals.length > 1) {
+      console.error(
+        "Usage: crossfoot fof <model.xlsx|csv|tsv|pdf> [--max-overcommit-pct <pct>] [--min-liquidity-cov <x>] [--min-pme <x>] [--max-fee-drag-bps <bps>] [--materiality <$>] [--currency <ISO>] [--client <name>] [--period <label>] [--prepared-by <init>] [--reviewer <init>] [--out-xlsx <path>] [--out-memo <path>] [--json] [--fail-on-red]",
+      );
+      return 1;
+    }
+
+    const VALID_FOF_CURRENCIES = new Set([
+      "USD", "EUR", "GBP", "JPY", "CAD", "AUD", "NZD", "CHF", "INR", "KRW", "SEK", "NOK", "DKK", "HKD", "SGD", "CNY", "ZAR", "BRL", "MXN", "TWD", "PLN", "AED", "SAR",
+    ]);
+    let fofCurrency: string | undefined;
+    if (flags.has("currency")) {
+      const rawC = String(flags.get("currency") ?? "").trim().toUpperCase();
+      if (!VALID_FOF_CURRENCIES.has(rawC)) {
+        console.error(`Error: --currency must be a supported ISO-4217 code (got "${cleanErrVal(rawC)}").`);
+        return 1;
+      }
+      fofCurrency = rawC;
+    }
+
+    const parseFofOpt = (name: string, minVal: number, maxVal: number, unitKind: "pct" | "mult" | "bps"): number | undefined | "ERR" => {
+      if (!flags.has(name)) return undefined;
+      const raw = String(flags.get(name) ?? "").trim();
+      const s =
+        unitKind === "pct"
+          ? raw.replace(/%$/, "").trim()
+          : unitKind === "bps"
+            ? raw.replace(/bps$/i, "").trim()
+            : raw.replace(/[x×]$/i, "").trim();
+      if (!/^\+?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?$/.test(s)) {
+        console.error(`Error: --${name} must be a finite number in [${minVal}, ${maxVal}] (got "${cleanErrVal(raw)}").`);
+        return "ERR";
+      }
+      const n = Number(s);
+      if (!Number.isFinite(n) || n < minVal || n > maxVal) {
+        console.error(`Error: --${name} must be in [${minVal}, ${maxVal}] (got "${cleanErrVal(raw)}").`);
+        return "ERR";
+      }
+      return n;
+    };
+
+    const maxOverOpt = parseFofOpt("max-overcommit-pct", 50, 500, "pct");
+    if (maxOverOpt === "ERR") return 1;
+    const minLiqOpt = parseFofOpt("min-liquidity-cov", 0, 20, "mult");
+    if (minLiqOpt === "ERR") return 1;
+    const minPmeOpt = parseFofOpt("min-pme", 0.1, 10, "mult");
+    if (minPmeOpt === "ERR") return 1;
+    const maxDragOpt = parseFofOpt("max-fee-drag-bps", 0, 5000, "bps");
+    if (maxDragOpt === "ERR") return 1;
+
+    let matOpt: number | undefined;
+    if (flags.has("materiality")) {
+      const rawM = String(flags.get("materiality") ?? "").trim();
+      if (!/^\+?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?$/.test(rawM)) {
+        console.error(`Error: --materiality must be a non-negative finite number (got "${cleanErrVal(rawM)}").`);
+        return 1;
+      }
+      const mVal = Number(rawM);
+      if (!Number.isFinite(mVal) || mVal < 0 || mVal > 1e15) {
+        console.error(`Error: --materiality must be a finite number in [0, 1e15] (got "${cleanErrVal(rawM)}").`);
+        return 1;
+      }
+      matOpt = mVal;
+    }
+
+    const rawOutXlsx = flags.get("out-xlsx");
+    const rawOutMemo = flags.get("out-memo");
+    const outXlsx = typeof rawOutXlsx === "string" ? rawOutXlsx.trim() : undefined;
+    const outMemo = typeof rawOutMemo === "string" ? rawOutMemo.trim() : undefined;
+    if (typeof rawOutXlsx === "string" && (!outXlsx || !outXlsx.toLowerCase().endsWith(".xlsx") || /^\.xlsx$/i.test(basename(outXlsx)))) {
+      console.error(`Error: --out-xlsx must end with .xlsx and have a filename (got "${cleanErrVal(rawOutXlsx)}").`);
+      return 1;
+    }
+    if (typeof rawOutMemo === "string" && (!outMemo || !/\.(?:md|markdown|txt)$/i.test(outMemo) || /^\.(?:md|markdown|txt)$/i.test(basename(outMemo)))) {
+      console.error(`Error: --out-memo must end with .md, .markdown, or .txt and have a filename (got "${cleanErrVal(rawOutMemo)}").`);
+      return 1;
+    }
+    const colErr = findOutputPathCollision([
+      ["out-xlsx", outXlsx],
+      ["out-memo", outMemo],
+    ]);
+    if (colErr) {
+      console.error(`Error: ${cleanErrVal(colErr)}`);
+      return 1;
+    }
+    try {
+      if (outXlsx) assertNotOverwritingInputs(outXlsx, [modelPath]);
+      if (outMemo) assertNotOverwritingInputs(outMemo, [modelPath]);
+    } catch (err) {
+      console.error(`Error: ${cleanErrVal(err instanceof Error ? err.message : String(err))}`);
+      return 1;
+    }
+
+    let xlsxModel: Parameters<typeof runPeSecondaryLpAudit>[0]["xlsxModel"];
+    let pdfModel: Parameters<typeof runPeSecondaryLpAudit>[0]["pdfDoc"];
+    const mLow = modelPath.toLowerCase();
+    try {
+      if (mLow.endsWith(".xlsx")) {
+        const b = readBoundedFile(modelPath, MAX_XLSX_BYTES, "XLSX");
+        xlsxModel = await parseXlsxBytes(b, basename(modelPath));
+      } else if (mLow.endsWith(".csv") || mLow.endsWith(".tsv")) {
+        const b = readBoundedFile(modelPath, MAX_XLSX_BYTES, "CSV/TSV");
+        let txt: string;
+        try {
+          txt = new TextDecoder("utf-8", { fatal: true }).decode(b);
+        } catch {
+          console.error("Error: CSV/TSV model is not valid UTF-8.");
+          return 1;
+        }
+        xlsxModel = await parseCsvWorkbook(txt, basename(modelPath));
+      } else if (mLow.endsWith(".pdf")) {
+        const b = readBoundedFile(modelPath, MAX_PDF_BYTES, "PDF");
+        pdfModel = await extractPdfFinancials(b, pdfjs, { fileName: basename(modelPath) });
+      } else {
+        console.error("Error: input to 'crossfoot fof' must be an .xlsx, .csv, .tsv, or .pdf PE Fund-of-Funds / Secondary LP model.");
+        return 1;
+      }
+    } catch (err) {
+      console.error(`Error reading '${cleanErrVal(modelPath)}': ${cleanErrVal(err instanceof Error ? err.message : String(err))}`);
+      return 1;
+    }
+
+    const engagement = {
+      clientName: typeof flags.get("client") === "string" ? String(flags.get("client")) : undefined,
+      engagementPeriod: typeof flags.get("period") === "string" ? String(flags.get("period")) : undefined,
+      preparedBy: typeof flags.get("prepared-by") === "string" ? String(flags.get("prepared-by")) : undefined,
+      reviewer: typeof flags.get("reviewer") === "string" ? String(flags.get("reviewer")) : undefined,
+    };
+
+    const fofReport = runPeSecondaryLpAudit(
+      { xlsxModel, pdfDoc: pdfModel, sourceName: basename(modelPath) },
+      {
+        currency: fofCurrency,
+        materiality: matOpt,
+        maxOvercommitPct: maxOverOpt,
+        minLiquidityCov: minLiqOpt,
+        minPme: minPmeOpt,
+        maxFeeDragBps: maxDragOpt,
+      },
+    );
+    const safeMd = renderPeSecondaryLpMarkdown(fofReport, engagement)
+      .replace(/\r\n?/g, "\n")
+      .replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f\u00AD\u061C\u200B-\u200F\u2028-\u202E\u2060-\u2069\uFEFF]/g, "?");
+    if (outXlsx) {
+      if (fofReport.overallStatus === "INCOMPLETE") {
+        console.error("WARNING: PE Fund-of-Funds / Secondary LP Audit is INCOMPLETE (0 checks); skipping empty --out-xlsx write.");
+      } else {
+        try {
+          writeFileSync(outXlsx, exportPeSecondaryLpAuditXlsx(fofReport, engagement));
+        } catch (err) {
+          console.error(`Error writing '${cleanErrVal(outXlsx)}': ${cleanErrVal(err instanceof Error ? err.message : String(err))}`);
+          return 1;
+        }
+      }
+    }
+    if (outMemo) {
+      if (fofReport.overallStatus === "INCOMPLETE") {
+        console.error("WARNING: PE Fund-of-Funds / Secondary LP Audit is INCOMPLETE (0 checks); skipping empty --out-memo write.");
+      } else {
+        try {
+          writeFileSync(outMemo, safeMd, "utf-8");
+        } catch (err) {
+          console.error(`Error writing '${cleanErrVal(outMemo)}': ${cleanErrVal(err instanceof Error ? err.message : String(err))}`);
+          return 1;
+        }
+      }
+    }
+
+    if (flags.get("json")) {
+      console.log(
+        JSON.stringify(fofReport, null, 2).replace(
+          /[\x7f-\x9f\u00AD\u061C\u200B-\u200F\u2028-\u202E\u2060-\u2069\uFEFF]/g,
+          (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`,
+        ),
+      );
+    } else {
+      for (const w of fofReport.warnings) console.error(`WARNING: ${cleanErrVal(w)}`);
+      console.log(safeMd);
+    }
+    return flags.get("fail-on-red") && (fofReport.failCount > 0 || fofReport.overallStatus === "INCOMPLETE") ? 2 : 0;
   }
 
   if (cmd === "covenants") {

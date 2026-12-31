@@ -255,6 +255,7 @@ import {
   type AblAuditReport,
   type ReWaterfallAuditReport,
   type CloAuditReport,
+  type PeLpAuditReport,
   type SaasCohortAuditReport,
   type EngagementMetadata,
   type ForensicAuditReport,
@@ -19568,5 +19569,223 @@ export function exportCloSecuritizationAuditXlsx(
   return buildCleanXlsxBytes([
     { name: "_Crossfoot_CLO_Audit", rows: [...metaRows, ...summaryRows, ...checkRows, ...warningRows] },
     { name: "_Crossfoot_CLO_Tranches", rows: trancheRows },
+  ]);
+}
+
+/**
+ * Crossfoot v14.4.0 (1,570 CANONICAL FUNCTIONS · 22nd ENTERPRISE SUPER-ENGINE!):
+ * Export Institutional PE/VC Fund-of-Funds & Secondary LP Portfolio Audit Workpaper (.xlsx)
+ * Two live-formula tabs (`_Crossfoot_LP_Portfolio_Audit` + `_Crossfoot_LP_Funds`) with
+ * `=COUNTA`, `=COUNTIF`, `=SUM`, `=AVERAGE` formulas and formula-injection neutralization.
+ */
+export function exportPeSecondaryLpAuditXlsx(
+  report: PeLpAuditReport,
+  engagement?: EngagementMetadata,
+): Uint8Array {
+  const clip = (s: string) =>
+    s
+      .replace(/[\x00-\x08\x0b\x0c\x0d\x0e-\x1f\x7f-\x9f\u00AD\u061C\u200B-\u200F\u2028-\u202E\u2060-\u2069\uFEFF]/g, "")
+      .replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g, "")
+      .slice(0, 32000);
+  const safeText = (s: string) => {
+    const c = clip(s);
+    return /^[=+\-@\t\r\n]/.test(c) || /^[=+\-@]/.test(c.trimStart()) ? `'${c}` : c;
+  };
+  const m = report.metrics;
+  const ccy = m.currency || "USD";
+  const isZeroDec = /^(?:JPY|KRW|VND|CLP|IDR|HUF|ISK|TWD)$/i.test(ccy);
+  const moneyStyleIdx = isZeroDec ? 8 : 5;
+  const pctStyleIdx = 4;
+
+  const metaRows: SimpleSheetInput["rows"] = [
+    ["Crossfoot Institutional PE/VC Fund-of-Funds & Secondary LP Audit Workpaper", safeText(`v${report.version}`), safeText(report.sourceName || "—")],
+    ["LP / Fund-of-Funds", safeText(engagement?.clientName?.trim() || "—"), safeText(engagement?.engagementPeriod?.trim() || "—")],
+    ["Prepared By / Reviewer", safeText(engagement?.preparedBy?.trim() || "—"), safeText(engagement?.reviewer?.trim() || "—")],
+    ["Overall Status / Score", safeText(report.overallStatus), safeText(`${m.lpScore}/100 (${m.lpGrade})`)],
+    ["Currency / Timestamp", safeText(ccy), safeText(report.evaluatedAtIso)],
+    [],
+  ];
+
+  const checkHeaderRow = metaRows.length + 12;
+  const firstCheckRow = checkHeaderRow + 1;
+  const lastCheckRow = Math.max(firstCheckRow, checkHeaderRow + report.checks.length);
+  const hasChecks = report.checks.length > 0;
+
+  const summaryRows: SimpleSheetInput["rows"] = [
+    ["Summary Metric", "Value", "Formula / Notes"],
+    [
+      "Total Checks Executed",
+      hasChecks ? { formula: `=COUNTA(A${firstCheckRow}:A${lastCheckRow})`, value: report.checks.length } : 0,
+      "Live formula count",
+    ],
+    [
+      "Checks Passed (GREEN)",
+      hasChecks ? { formula: `=COUNTIF(G${firstCheckRow}:G${lastCheckRow},"PASS")`, value: report.passCount } : 0,
+      "Live PASS count",
+    ],
+    [
+      "Checks Watch (AMBER)",
+      hasChecks ? { formula: `=COUNTIF(G${firstCheckRow}:G${lastCheckRow},"WARNING")`, value: report.warningCount } : 0,
+      "Live WARNING count",
+    ],
+    [
+      "Checks Failed (RED)",
+      hasChecks ? { formula: `=COUNTIF(G${firstCheckRow}:G${lastCheckRow},"FAIL")`, value: report.failCount } : 0,
+      "Live FAIL count",
+    ],
+    [
+      "Total Commitment / Paid-In",
+      m.totalCommitment !== undefined && Number.isFinite(m.totalCommitment) ? { value: m.totalCommitment, styleIdx: moneyStyleIdx } : "—",
+      safeText(`Paid-In ${m.paidInCapital !== undefined && Number.isFinite(m.paidInCapital) ? m.paidInCapital.toFixed(0) : "—"} (${m.calledPct !== undefined && Number.isFinite(m.calledPct) ? `${m.calledPct.toFixed(2)}%` : "—"}) / Unfunded ${m.unfundedCommitment !== undefined && Number.isFinite(m.unfundedCommitment) ? m.unfundedCommitment.toFixed(0) : "—"}`),
+    ],
+    [
+      "Portfolio TVPI (x)",
+      m.tvpi !== undefined && Number.isFinite(m.tvpi) ? Number(m.tvpi.toFixed(4)) : "—",
+      safeText(`DPI ${m.dpi !== undefined && Number.isFinite(m.dpi) ? `${m.dpi.toFixed(2)}x` : "—"} / RVPI ${m.rvpi !== undefined && Number.isFinite(m.rvpi) ? `${m.rvpi.toFixed(2)}x` : "—"} / Net IRR ${m.netIrrPct !== undefined && Number.isFinite(m.netIrrPct) ? `${m.netIrrPct.toFixed(2)}%` : "—"}`),
+    ],
+    [
+      "Over-Commitment / Liquidity Coverage",
+      m.liquidityCoverageRatio !== undefined && Number.isFinite(m.liquidityCoverageRatio) ? Number(m.liquidityCoverageRatio.toFixed(4)) : "—",
+      safeText(`Over-Commit ${m.overCommitmentRatioPct !== undefined && Number.isFinite(m.overCommitmentRatioPct) ? `${m.overCommitmentRatioPct.toFixed(1)}%` : "—"} / Fee Drag ${m.feeDragBps !== undefined && Number.isFinite(m.feeDragBps) ? `${m.feeDragBps.toFixed(0)} bps` : "—"}`),
+    ],
+    [
+      "Secondary Purchase Price",
+      m.purchasePrice !== undefined && Number.isFinite(m.purchasePrice) ? { value: m.purchasePrice, styleIdx: moneyStyleIdx } : "—",
+      safeText(`% of NAV ${m.purchasePricePctOfNav !== undefined && Number.isFinite(m.purchasePricePctOfNav) ? `${m.purchasePricePctOfNav.toFixed(2)}%` : "—"} / Discount ${m.secondaryDiscountPct !== undefined && Number.isFinite(m.secondaryDiscountPct) ? `${m.secondaryDiscountPct.toFixed(2)}%` : "—"} / Day-1 Uplift ${m.day1UpliftPct !== undefined && Number.isFinite(m.day1UpliftPct) ? `${m.day1UpliftPct.toFixed(2)}%` : "—"}`),
+    ],
+    [
+      "KS-PME / Direct Alpha",
+      m.ksPme !== undefined && Number.isFinite(m.ksPme) ? Number(m.ksPme.toFixed(4)) : "—",
+      safeText(`Direct Alpha ${m.directAlphaBps !== undefined && Number.isFinite(m.directAlphaBps) ? `${m.directAlphaBps >= 0 ? "+" : ""}${m.directAlphaBps.toFixed(0)} bps` : "—"}`),
+    ],
+    [],
+    ["Check ID", "Category", "Audit Proof", "Expected", "Actual", "Unit", "Status", "Source Cells", "Detail"],
+  ];
+
+  const metricCell = (
+    v: number | undefined,
+    u: PeLpAuditReport["checks"][number]["unit"],
+  ): SimpleSheetInput["rows"][number][number] => {
+    if (v === undefined || !Number.isFinite(v)) return "—";
+    if (u === "MONEY") return { value: v, styleIdx: moneyStyleIdx };
+    if (u === "PCT") return { value: v / 100, styleIdx: pctStyleIdx };
+    return Number(v.toFixed(4));
+  };
+
+  const checkRows: SimpleSheetInput["rows"] = report.checks.map((c) => {
+    const uniqRefs = Array.from(new Set(c.refs.map((r) => (r.sourceKind === "pdf" ? r.sheet : `${r.sheet}!${r.address}`))));
+    return [
+      safeText(c.id),
+      safeText(c.category),
+      safeText(c.title),
+      metricCell(c.expectedValue, c.unit),
+      metricCell(c.actualValue, c.unit),
+      safeText(c.unit === "MONEY" ? ccy : c.unit),
+      safeText(c.status),
+      safeText(uniqRefs.join(", ") || "—"),
+      safeText(c.detail),
+    ];
+  });
+
+  const moneyCell = (v: number | undefined): SimpleSheetInput["rows"][number][number] =>
+    v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: moneyStyleIdx } : "—";
+  const pctCell = (v: number | undefined): SimpleSheetInput["rows"][number][number] =>
+    v !== undefined && Number.isFinite(v) ? { value: v / 100, styleIdx: pctStyleIdx } : "—";
+  const multCell = (v: number | undefined): SimpleSheetInput["rows"][number][number] =>
+    v !== undefined && Number.isFinite(v) ? Number(v.toFixed(4)) : "—";
+
+  const fundRows: SimpleSheetInput["rows"] = [
+    [
+      "Underlying Fund",
+      "Vintage",
+      safeText(`Commitment (${ccy})`),
+      safeText(`Paid-In (${ccy})`),
+      safeText(`Unfunded (${ccy})`),
+      safeText(`Distributions (${ccy})`),
+      safeText(`Residual NAV (${ccy})`),
+      "DPI (x)",
+      "RVPI (x)",
+      "TVPI (x)",
+      "Net IRR (%)",
+      "KS-PME (x)",
+    ],
+  ];
+  const fFirst = 2;
+  for (const fr of report.fundSchedule) {
+    fundRows.push([
+      safeText(fr.fundName),
+      fr.vintageYear !== undefined && Number.isFinite(fr.vintageYear) ? fr.vintageYear : "—",
+      moneyCell(fr.commitment),
+      moneyCell(fr.paidIn),
+      moneyCell(fr.unfunded),
+      moneyCell(fr.distributions),
+      moneyCell(fr.residualNav),
+      multCell(fr.dpi),
+      multCell(fr.rvpi),
+      multCell(fr.tvpi),
+      pctCell(fr.netIrrPct),
+      multCell(fr.ksPme),
+    ]);
+  }
+  if (report.fundSchedule.length > 0) {
+    const fLast = fundRows.length;
+    const sumC = report.fundSchedule.reduce((s, r) => s + (r.commitment !== undefined && Number.isFinite(r.commitment) ? r.commitment : 0), 0);
+    const sumP = report.fundSchedule.reduce((s, r) => s + (r.paidIn !== undefined && Number.isFinite(r.paidIn) ? r.paidIn : 0), 0);
+    const sumU = report.fundSchedule.reduce((s, r) => s + (r.unfunded !== undefined && Number.isFinite(r.unfunded) ? r.unfunded : 0), 0);
+    const sumD = report.fundSchedule.reduce((s, r) => s + (r.distributions !== undefined && Number.isFinite(r.distributions) ? r.distributions : 0), 0);
+    const sumN = report.fundSchedule.reduce((s, r) => s + (r.residualNav !== undefined && Number.isFinite(r.residualNav) ? r.residualNav : 0), 0);
+    const wDpi = sumP > 0 ? sumD / sumP : undefined;
+    const wRvpi = sumP > 0 ? sumN / sumP : undefined;
+    const wTvpi = sumP > 0 ? (sumD + sumN) / sumP : undefined;
+    // RT134-12: Compute Paid-In-Weighted KS-PME (matching the Paid-In-Weighted Portfolio Total row label!) instead of simple unweighted AVERAGE!
+    const pmeWeightedNum = report.fundSchedule.reduce(
+      (s, r) => s + (r.ksPme !== undefined && Number.isFinite(r.ksPme) && r.ksPme > 0 && r.paidIn !== undefined && Number.isFinite(r.paidIn) && r.paidIn > 0 ? r.paidIn * r.ksPme : 0),
+      0,
+    );
+    const pmeWeightedDen = report.fundSchedule.reduce(
+      (s, r) => s + (r.ksPme !== undefined && Number.isFinite(r.ksPme) && r.ksPme > 0 && r.paidIn !== undefined && Number.isFinite(r.paidIn) && r.paidIn > 0 ? r.paidIn : 0),
+      0,
+    );
+    const wPme = pmeWeightedDen > 0 ? pmeWeightedNum / pmeWeightedDen : undefined;
+    const sumRowIdx = fLast + 1;
+    fundRows.push([
+      "Paid-In-Weighted Portfolio Total (Live Formulas)",
+      "—",
+      { formula: `=SUM(C${fFirst}:C${fLast})`, value: sumC, styleIdx: moneyStyleIdx },
+      { formula: `=SUM(D${fFirst}:D${fLast})`, value: sumP, styleIdx: moneyStyleIdx },
+      { formula: `=SUM(E${fFirst}:E${fLast})`, value: sumU, styleIdx: moneyStyleIdx },
+      { formula: `=SUM(F${fFirst}:F${fLast})`, value: sumD, styleIdx: moneyStyleIdx },
+      { formula: `=SUM(G${fFirst}:G${fLast})`, value: sumN, styleIdx: moneyStyleIdx },
+      wDpi !== undefined ? { formula: `=IF(D${sumRowIdx}>0,F${sumRowIdx}/D${sumRowIdx},0)`, value: Number(wDpi.toFixed(4)) } : "—",
+      wRvpi !== undefined ? { formula: `=IF(D${sumRowIdx}>0,G${sumRowIdx}/D${sumRowIdx},0)`, value: Number(wRvpi.toFixed(4)) } : "—",
+      wTvpi !== undefined ? { formula: `=IF(D${sumRowIdx}>0,(F${sumRowIdx}+G${sumRowIdx})/D${sumRowIdx},0)`, value: Number(wTvpi.toFixed(4)) } : "—",
+      pctCell(m.netIrrPct),
+      wPme !== undefined ? { formula: `=IF(SUMIF(L${fFirst}:L${fLast},">0",D${fFirst}:D${fLast})>0,SUMPRODUCT(D${fFirst}:D${fLast},L${fFirst}:L${fLast})/SUMIF(L${fFirst}:L${fLast},">0",D${fFirst}:D${fLast}),0)`, value: Number(wPme.toFixed(4)) } : "—",
+    ]);
+  } else {
+    fundRows.push([
+      "Summary Portfolio (No Underlying Fund Schedule)",
+      "—",
+      moneyCell(m.totalCommitment),
+      moneyCell(m.paidInCapital),
+      moneyCell(m.unfundedCommitment),
+      moneyCell(m.cumulativeDistributions),
+      moneyCell(m.residualNav),
+      multCell(m.dpi),
+      multCell(m.rvpi),
+      multCell(m.tvpi),
+      pctCell(m.netIrrPct),
+      multCell(m.ksPme),
+    ]);
+  }
+
+  const warningRows: SimpleSheetInput["rows"] =
+    report.warnings.length > 0
+      ? [[], ["Warnings / Scope Notes", "Detail"], ...report.warnings.map((w, i) => [`WARN-${i + 1}`, safeText(w)])]
+      : [];
+
+  return buildCleanXlsxBytes([
+    { name: "_Crossfoot_LP_Portfolio_Audit", rows: [...metaRows, ...summaryRows, ...checkRows, ...warningRows] },
+    { name: "_Crossfoot_LP_Funds", rows: fundRows },
   ]);
 }
