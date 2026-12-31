@@ -1645,7 +1645,7 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
             ["CQT_V132_NWC", { formula: "=CHISQ.TEST(Data!D2:D5,Data!S1:S4)" }],
             ["FCL_V132_NWC", { formula: "=FORECAST.LINEAR(7,Data!T1:T4,Data!S1:S4)" }],
             ["PRB_V132_NWC", { formula: "=PROB(Data!S1:S4,Data!H2:H5,2,3)" }],
-            ["ERT_V132_NWC", { formula: '=ERROR.TYPE(VALUE("bad"))' }],
+            ["ERT_V132_NWC", { formula: "=ERROR.TYPE(5/0)" }],
             ["MDT_V132_NWC", { formula: "=MDETERM(Data!C3:D4)" }],
             ["DDF_V132_NWC", { formula: '=DATEDIF(DATE(2023,5,10),DATE(2026,11,25),"M")' }],
             ["WKD_V132_NWC", { formula: "=WEEKDAY(DATE(2026,10,15),2)" }],
@@ -3274,7 +3274,7 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
         1445: 0.4180420121237306, // CHISQ.TEST_ADD(Data!D2:D5, Data!S1:S4)
         1446: 220, // FORECAST.LINEAR_ADD(7, Data!T1:T4, Data!S1:S4)
         1447: 0.5, // PROB_ADD(Data!S1:S4, Data!H2:H5, 2, 3)
-        1448: 3, // ERROR.TYPE_ADD(VALUE("bad")) -> #VALUE! = 3
+        1448: 2, // ERROR.TYPE_ADD(5/0) -> #DIV/0! = 2
         1449: -2000, // MDETERM_ADD(Data!C3:D4)
         1450: 42, // DATEDIF_ADD(DATE(2023,5,10), DATE(2026,11,25), "M")
         1451: 4, // WEEKDAY_ADD(DATE(2026,10,15), 2) = Thursday (4)
@@ -3764,7 +3764,7 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
         [1445, "=CHISQ.TEST_ADD(Data!D2:D5,Data!S1:S4)"],
         [1446, "=FORECAST.LINEAR_ADD(7,Data!T1:T4,Data!S1:S4)"],
         [1447, "=PROB_ADD(Data!S1:S4,Data!H2:H5,2,3)"],
-        [1448, '=ERROR.TYPE_ADD(VALUE("bad"))'],
+        [1448, "=ERROR.TYPE_ADD(5/0)"],
         [1449, "=MDETERM_ADD(Data!C3:D4)"],
         [1450, '=DATEDIF_ADD(DATE(2023,5,10),DATE(2026,11,25),"M")'],
         [1451, "=WEEKDAY_ADD(DATE(2026,10,15),2)"],
