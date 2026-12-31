@@ -374,6 +374,7 @@
         <button id="open-prime-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="prime-panel" title="Audit Institutional Prime Brokerage, Hedge Fund Margin Financing (Reg T / TIMS), Gross / Net / Beta-Adjusted Exposure, Short Rebate &amp; HTB Stock Loan Carry &amp; SEC Rule 15c3-3 140% Rehypothecation Cap">Prime Margin</button>
         <button id="open-fxderiv-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="fxderiv-panel" title="Audit Institutional FX Derivatives, Cross-Currency Swap (XCCY), Covered Interest Parity (CIP) Basis, Garman-Kohlhagen FX Options Greeks &amp; 25Δ Volatility Smile (RR / BF)">FX Derivatives</button>
         <button id="open-alm-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="alm-panel" title="Audit Institutional Insurance Asset-Liability Management (ALM), Key Rate Duration (KRD) Gap, Redington Convexity Immunization, ±100 bps Surplus Stress &amp; NAIC RBC / Solvency II">Insurance ALM</button>
+        <button id="open-ldi-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="ldi-panel" title="Audit Institutional Pension Plan &amp; Endowment LDI (Liability-Driven Investing), Funded Status Bridge, ASC 715 PBO Roll-Forward, 10% Corridor Amortization &amp; Glidepath Hedge Ratio">Pension LDI</button>
         <button id="open-dealroom-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="dealroom-panel" title="Run Unified 100-Pillar Institutional IC Deal-Room Diligence Suite &amp; Composite Score">IC Deal-Room Suite</button>
         <button id="open-model-diff-btn" class="mini-btn" type="button" title="Compare Excel Model v1 vs v2 cell-by-cell & formula-by-formula">Excel v1 vs v2 Diff</button>
         <button id="rollover-btn" class="mini-btn hidden" type="button">Compare Prior Q3 (Rollover)</button>
@@ -4555,6 +4556,37 @@
       </div>
     </section>
 
+    <!-- LANDMARK v15.5.0 (1,680 CANONICAL FUNCTIONS · 33rd ENTERPRISE SUPER-ENGINE): Interactive Pension Plan & Endowment LDI Drawer -->
+    <section id="ldi-panel" class="panel ldi-panel hidden" role="region" aria-label="Institutional Pension Plan and Endowment LDI, Funded Status Bridge, ASC 715 PBO Roll-Forward, Corridor Amortization and Glidepath Hedge Ratio Audit">
+      <div class="panel-head">
+        <div class="pane-controls">
+          <h2>Pension Plan &amp; Endowment LDI (ASC 715, 10% Corridor &amp; Glidepath Hedge Ratio) Audit</h2>
+          <span id="ldi-summary" class="mono-sm" aria-live="polite"></span>
+        </div>
+        <div class="pane-controls">
+          <button id="ldi-export-xlsx-btn" class="mini-btn" type="button" disabled>Pension LDI .xlsx</button>
+          <button id="ldi-copy-md-btn" class="mini-btn" type="button" disabled>Copy LDI Memo</button>
+          <button id="close-ldi-btn" class="mini-btn" type="button">Close</button>
+        </div>
+      </div>
+      <div id="ldi-summary-grid" class="covenants-grid"></div>
+      <div class="table-wrap">
+        <table class="audit-table">
+          <thead>
+            <tr>
+              <th>ID</th>
+              <th>Funded Status, ASC 715 PBO Roll-Forward, 10% Corridor, NPBC &amp; LDI DV01 Hedge Proof</th>
+              <th>Expected</th>
+              <th>Actual</th>
+              <th>Cells</th>
+              <th>Status</th>
+            </tr>
+          </thead>
+          <tbody id="ldi-checks-tbody"></tbody>
+        </table>
+      </div>
+    </section>
+
     <!-- v3.0.0 / v12.2.0: Unified 100-Pillar Institutional IC Deal-Room Diligence Suite Drawer (100×1% = 100% EXACT!) -->
     <section id="dealroom-panel" class="panel dealroom-panel hidden">
       <div class="panel-head">
@@ -4830,7 +4862,7 @@
   </div>
 
   <footer class="footer">
-    <div><strong>Crossfoot v15.4.0</strong> &mdash; Automated mathematical tie-out (not a GAAP audit opinion or attestation). 100% client-side verification (<code>CSP connect-src 'none'</code>).</div>
+    <div><strong>Crossfoot v15.5.0</strong> &mdash; Automated mathematical tie-out (not a GAAP audit opinion or attestation). 100% client-side verification (<code>CSP connect-src 'none'</code>).</div>
   </footer>
 
   <script type="module" src="./main.js"></script>

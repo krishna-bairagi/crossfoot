@@ -265,6 +265,7 @@ import {
   formatPrimeMoney,
   formatFxdMoney,
   formatAlmMoney,
+  formatLdiMoney,
   type CommodityAuditReport,
   type SovereignMuniAuditReport,
   type QuantAttribAuditReport,
@@ -275,6 +276,7 @@ import {
   type PrimeBrokerageAuditReport,
   type FxDerivativesAuditReport,
   type InsuranceAlmAuditReport,
+  type PensionLdiAuditReport,
   type SaasCohortAuditReport,
   type EngagementMetadata,
   type ForensicAuditReport,
@@ -22001,5 +22003,203 @@ export function exportInsuranceAlmAuditXlsx(
   return buildCleanXlsxBytes([
     { name: "_Crossfoot_Insurance_ALM_Audit", rows: [...metaRows, ...summaryRows, ...checkRows, ...warningRows] },
     { name: "_Crossfoot_ALM_KRD_Profile", rows: krdRows },
+  ]);
+}
+
+/**
+ * LANDMARK v15.5.0 (1,680 CANONICAL FNS · 33rd ENTERPRISE SUPER-ENGINE):
+ * Export 2-tab live-formula Institutional Pension Plan & Endowment LDI (ASC 715, Corridor & Glidepath) Audit
+ * (`_Crossfoot_Pension_LDI_Audit` + `_Crossfoot_LDI_Mandate_Book`).
+ */
+export function exportPensionLdiAuditXlsx(
+  report: PensionLdiAuditReport,
+  meta?: EngagementMetadata,
+): Uint8Array {
+  const safeText = (v: unknown): string => {
+    const s = String(v ?? "")
+      .replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f\u00AD\u061C\u200B-\u200F\u2028-\u202E\u2060-\u2069\uFEFF\uFFFE\uFFFF]/g, "")
+      .slice(0, 32000);
+    return /^(?:[=+\-@\t\r\n]|\s+[=+\-@])/.test(s) ? `'${s}` : s;
+  };
+
+  const m = report.metrics;
+  const ccy = m.currency || "USD";
+  const moneyStyleIdx = ccy === "USD" ? 7 : 5;
+  const pctStyleIdx = 4;
+  const fm = (v?: number) => (v !== undefined && Number.isFinite(v) ? formatLdiMoney(v, ccy) : "—");
+  const fp = (v?: number) => (v !== undefined && Number.isFinite(v) ? `${v.toFixed(2)}%` : "—");
+
+  const metaRows: SimpleSheetInput["rows"] = [
+    ["Crossfoot Institutional Pension Plan & Endowment LDI (ASC 715, Corridor & Glidepath) Audit", "", `Engine v${report.version}`],
+    ["Source Pension / LDI Valuation Model", safeText(report.sourceName), report.sourceKind.toUpperCase()],
+    ["Plan Sponsor / Endowment", safeText(meta?.clientName ?? "—"), ""],
+    ["Measurement Date / Period", safeText(meta?.engagementPeriod ?? "—"), ""],
+    ["Prepared By / Reviewer", safeText(`${meta?.preparedBy ?? "—"} / ${meta?.reviewer ?? "—"}`), ""],
+    ["Evaluated At (UTC)", safeText(report.evaluatedAtIso), ""],
+    ["Overall Status / Score", safeText(report.overallStatus), safeText(`${m.ldiScore}/100 (${m.ldiGrade})`)],
+    [],
+  ];
+
+  const hasChecks = report.checks.length > 0;
+  const firstCheckRow = metaRows.length + 13; // row 21 exact!
+  const lastCheckRow = firstCheckRow + Math.max(0, report.checks.length - 1);
+
+  const summaryRows: SimpleSheetInput["rows"] = [
+    ["Key Pension Funded Status, ASC 715 Roll-Forward & LDI Hedge KPIs", "Value", "Context"],
+    [
+      "Total Audit Proofs",
+      hasChecks ? { formula: `=COUNTA(A${firstCheckRow}:A${lastCheckRow})`, value: report.checks.length } : 0,
+      "Live proof count",
+    ],
+    [
+      "Checks Passed (GREEN)",
+      hasChecks ? { formula: `=COUNTIF(G${firstCheckRow}:G${lastCheckRow},"PASS")`, value: report.passCount } : 0,
+      "Live PASS count",
+    ],
+    [
+      "Checks Warning (AMBER)",
+      hasChecks ? { formula: `=COUNTIF(G${firstCheckRow}:G${lastCheckRow},"WARNING")`, value: report.warningCount } : 0,
+      "Live WARNING count",
+    ],
+    [
+      "Checks Failed (RED)",
+      hasChecks ? { formula: `=COUNTIF(G${firstCheckRow}:G${lastCheckRow},"FAIL")`, value: report.failCount } : 0,
+      "Live FAIL count",
+    ],
+    [
+      "Net Funded Status (Plan Assets − PBO)",
+      m.fundedStatus !== undefined && Number.isFinite(m.fundedStatus) ? { value: m.fundedStatus, styleIdx: moneyStyleIdx } : "—",
+      safeText(`Plan Assets ${fm(m.planAssets)} / PBO ${fm(m.pbo)} / ABO ${fm(m.abo)}`),
+    ],
+    [
+      "PBO Funded Ratio (%)",
+      m.fundedRatioPct !== undefined && Number.isFinite(m.fundedRatioPct) ? { value: m.fundedRatioPct / 100, styleIdx: pctStyleIdx } : "—",
+      safeText(`ABO Funded ${fp(m.aboFundedRatioPct)} / Discount ${fp(m.discountRatePct)} / EROA ${fp(m.eroaRatePct)}`),
+    ],
+    [
+      "Net Periodic Benefit Cost (NPBC)",
+      m.netPeriodicBenefitCost !== undefined && Number.isFinite(m.netPeriodicBenefitCost)
+        ? { value: m.netPeriodicBenefitCost, styleIdx: moneyStyleIdx }
+        : "—",
+      safeText(`Service ${fm(m.serviceCost)} / Interest ${fm(m.interestCost)} / EROA ${fm(m.expectedReturn)} / Corridor Amort ${fm(m.corridorAmortization)}`),
+    ],
+    [
+      "LDI Interest-Rate Hedge Ratio (%)",
+      m.interestRateHedgeRatioPct !== undefined && Number.isFinite(m.interestRateHedgeRatioPct)
+        ? { value: m.interestRateHedgeRatioPct / 100, styleIdx: pctStyleIdx }
+        : "—",
+      safeText(`LDI DV01 ${fm(m.ldiHedgeDv01)} / PBO DV01 ${fm(m.pboDv01)} / Unhedged ${fm(m.unhedgedDv01)}`),
+    ],
+    [
+      "Glidepath Allocation & Mandate Book",
+      m.ldiAllocationPct !== undefined && Number.isFinite(m.ldiAllocationPct) ? { value: m.ldiAllocationPct / 100, styleIdx: pctStyleIdx } : "—",
+      safeText(`LDI ${fp(m.ldiAllocationPct)} / Growth ${fp(m.returnSeekingAllocationPct)} / Mandates ${m.mandateCount} (${fm(m.mandateTotalMv)})`),
+    ],
+    [],
+    ["Check ID", "Category", "Audit Proof", "Expected", "Actual", "Unit", "Status", "Source Cells", "Detail"],
+  ];
+
+  const metricCell = (
+    v: number | undefined,
+    u: PensionLdiAuditReport["checks"][number]["unit"],
+  ): SimpleSheetInput["rows"][number][number] => {
+    if (v === undefined || !Number.isFinite(v)) return "—";
+    if (u === "MONEY") return { value: v, styleIdx: moneyStyleIdx };
+    if (u === "PCT") return { value: v / 100, styleIdx: pctStyleIdx };
+    if (u === "BPS") return Number(v.toFixed(1));
+    return Number(v.toFixed(3));
+  };
+
+  const checkRows: SimpleSheetInput["rows"] = report.checks.map((c) => {
+    const uniqRefs = Array.from(
+      new Set(c.refs.map((r) => (r.sourceKind === "pdf" ? `${r.sheet} (${r.address})` : `${r.sheet}!${r.address}`))),
+    );
+    return [
+      safeText(c.id),
+      safeText(c.category),
+      safeText(c.title),
+      metricCell(c.expectedValue, c.unit),
+      metricCell(c.actualValue, c.unit),
+      safeText(c.unit === "MONEY" ? ccy : c.unit),
+      safeText(c.status),
+      safeText(uniqRefs.join(", ") || "—"),
+      safeText(c.detail),
+    ];
+  });
+
+  const moneyCell = (v?: number): SimpleSheetInput["rows"][number][number] =>
+    v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: moneyStyleIdx } : "—";
+
+  const mandateRows: SimpleSheetInput["rows"] = [
+    ["Mandate / Manager", "Sleeve", safeText(`Market Value (${ccy})`), "Weight (%)", "Duration (yrs)", safeText(`DV01 (${ccy})`)],
+  ];
+
+  if (report.mandates.length > 0) {
+    // RT145-08: Group by tableIdx so multi-table workbooks emit per-table =SUM(...) rows instead of double-counting!
+    const grouped = new Map<number, typeof report.mandates>();
+    for (const r of report.mandates) {
+      const key = r.tableIdx ?? 0;
+      const arr = grouped.get(key) ?? [];
+      arr.push(r);
+      grouped.set(key, arr);
+    }
+    const multiTbl = grouped.size > 1;
+    let curRow = 2;
+    let tblNum = 0;
+    for (const [, rows] of grouped.entries()) {
+      tblNum++;
+      const firstRow = curRow;
+      let sumMv = 0;
+      let sumWt = 0;
+      let sumDv = 0;
+      let hasMv = false;
+      let hasWt = false;
+      let hasDv = false;
+      for (const r of rows) {
+        const wtDec = r.weightPct !== undefined && Number.isFinite(r.weightPct) ? Number((r.weightPct / 100).toFixed(6)) : undefined;
+        if (r.marketValue !== undefined && Number.isFinite(r.marketValue)) { sumMv += r.marketValue; hasMv = true; }
+        if (wtDec !== undefined) { sumWt += wtDec; hasWt = true; }
+        if (r.dv01 !== undefined && Number.isFinite(r.dv01)) { sumDv += r.dv01; hasDv = true; }
+        mandateRows.push([
+          safeText(r.mandateName),
+          safeText(r.sleeve ?? "—"),
+          moneyCell(r.marketValue),
+          wtDec !== undefined ? { value: wtDec, styleIdx: pctStyleIdx } : "—",
+          r.durationYrs !== undefined && Number.isFinite(r.durationYrs) ? Number(r.durationYrs.toFixed(3)) : "—",
+          moneyCell(r.dv01),
+        ]);
+        curRow++;
+      }
+      const lastRow = curRow - 1;
+      mandateRows.push([
+        multiTbl ? `Total Plan Portfolio (Schedule ${tblNum})` : "Total Plan Portfolio",
+        "—",
+        hasMv ? { formula: `=SUM(C${firstRow}:C${lastRow})`, value: sumMv, styleIdx: moneyStyleIdx } : "—",
+        hasWt ? { formula: `=SUM(D${firstRow}:D${lastRow})`, value: Number(sumWt.toFixed(6)), styleIdx: pctStyleIdx } : "—",
+        "—",
+        hasDv ? { formula: `=SUM(F${firstRow}:F${lastRow})`, value: sumDv, styleIdx: moneyStyleIdx } : "—",
+      ]);
+      curRow++;
+    }
+  } else {
+    // RT145-13: Never mix consolidated total Plan Assets with LDI-only sleeve percentage in the same row!
+    mandateRows.push([
+      "Consolidated Pension Trust (LDI Hedging DV01 shown)",
+      "Consolidated",
+      moneyCell(m.planAssets),
+      m.planAssets !== undefined && Number.isFinite(m.planAssets) ? { value: 1, styleIdx: pctStyleIdx } : "—",
+      "—",
+      moneyCell(m.ldiHedgeDv01),
+    ]);
+  }
+
+  const warningRows: SimpleSheetInput["rows"] =
+    report.warnings.length > 0
+      ? [[], ["Warnings / Scope Notes", "Detail"], ...report.warnings.map((w, i) => [`WARN-${i + 1}`, safeText(w)])]
+      : [];
+
+  return buildCleanXlsxBytes([
+    { name: "_Crossfoot_Pension_LDI_Audit", rows: [...metaRows, ...summaryRows, ...checkRows, ...warningRows] },
+    { name: "_Crossfoot_LDI_Mandate_Book", rows: mandateRows },
   ]);
 }

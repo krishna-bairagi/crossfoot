@@ -333,6 +333,9 @@ import {
   formatAlmMoney,
   renderInsuranceAlmMarkdown,
   runInsuranceAlmAudit,
+  formatLdiMoney,
+  renderPensionLdiMarkdown,
+  runPensionLdiAudit,
   formatChemUnitMoney,
   buildSaasAuditMemoMarkdown,
   buildSignOffLedgerCsv,
@@ -589,6 +592,7 @@ import {
   type PrimeBrokerageAuditReport,
   type FxDerivativesAuditReport,
   type InsuranceAlmAuditReport,
+  type PensionLdiAuditReport,
   type ReviewerSignOff,
   type RoundingMode,
   type SaasCohortAuditReport,
@@ -735,6 +739,7 @@ import {
   exportPrimeBrokerageMarginAuditXlsx,
   exportFxDerivativesVolAuditXlsx,
   exportInsuranceAlmAuditXlsx,
+  exportPensionLdiAuditXlsx,
   exportSaasCohortAuditXlsx,
   exportSensitivityXlsx,
   exportSurgicalAuditedXlsx,
@@ -970,6 +975,7 @@ interface StudioState {
   primeReport: PrimeBrokerageAuditReport | null;
   fxderivReport: FxDerivativesAuditReport | null;
   almReport: InsuranceAlmAuditReport | null;
+  ldiReport: PensionLdiAuditReport | null;
   dealRoomReport: DealRoomDiligenceReport | null;
   activeExcelRiskKind: string | null;
   excelRiskCursor: number;
@@ -1148,6 +1154,7 @@ const state: StudioState = {
   primeReport: null,
   fxderivReport: null,
   almReport: null,
+  ldiReport: null,
   dealRoomReport: null,
   activeExcelRiskKind: null,
   excelRiskCursor: 0,
@@ -1885,6 +1892,8 @@ async function switchActiveBinderDoc(idx: number): Promise<void> {
   resetFxDerivCopyState();
   state.almReport = null;
   resetAlmCopyState();
+  state.ldiReport = null;
+  resetLdiCopyState();
   divRecapCopyGen++;
   if (divRecapCopyTimer) {
     clearTimeout(divRecapCopyTimer);
@@ -2087,6 +2096,8 @@ async function loadSamplePack(packId: string, opts?: { preserveBanner?: boolean 
   resetFxDerivCopyState();
   state.almReport = null;
   resetAlmCopyState();
+  state.ldiReport = null;
+  resetLdiCopyState();
   document.getElementById("binder-panel")?.classList.add("hidden");
   document.getElementById("model-diff-panel")?.classList.add("hidden");
   document.getElementById("export-model-diff-xlsx-btn")?.classList.add("hidden");
@@ -2352,6 +2363,12 @@ function recomputeReportAndRender(): void {
     else {
       state.almReport = null;
       resetAlmCopyState();
+    }
+    const ldiPanelSolo = document.getElementById("ldi-panel");
+    if (ldiPanelSolo && !ldiPanelSolo.classList.contains("hidden")) recomputeAndRenderLdiPanel();
+    else {
+      state.ldiReport = null;
+      resetLdiCopyState();
     }
     return;
   }
@@ -3225,6 +3242,13 @@ function recomputeReportAndRender(): void {
   } else {
     state.almReport = null;
     resetAlmCopyState();
+  }
+  const ldiPanel = document.getElementById("ldi-panel");
+  if (ldiPanel && !ldiPanel.classList.contains("hidden")) {
+    recomputeAndRenderLdiPanel();
+  } else {
+    state.ldiReport = null;
+    resetLdiCopyState();
   }
   // RT11-15: Keep #ixbrl-facts-view synced on materiality/rounding/recipe changes!
   if (state.ixbrlResult) {
@@ -4432,6 +4456,8 @@ function resetByodSessionState(): void {
   resetFxDerivCopyState();
   state.almReport = null;
   resetAlmCopyState();
+  state.ldiReport = null;
+  resetLdiCopyState();
   document.getElementById("binder-panel")?.classList.add("hidden");
   document.getElementById("model-diff-panel")?.classList.add("hidden");
   document.getElementById("export-model-diff-xlsx-btn")?.classList.add("hidden");
@@ -5434,6 +5460,7 @@ function wireEvents(): void {
       }
       closeFxDerivPanel();
       closeAlmPanel();
+      closeLdiPanel();
       return;
     }
 
@@ -6113,6 +6140,7 @@ function wireEvents(): void {
   wirePrimePanelEvents();
   wireFxDerivPanelEvents();
   wireAlmPanelEvents();
+  wireLdiPanelEvents();
   wireDealRoomPanelEvents();
   wireManualSnipDrag();
 }
@@ -6261,6 +6289,8 @@ function resetSensitivityAndRiskUi(): void {
   resetFxDerivCopyState();
   state.almReport = null;
   resetAlmCopyState();
+  state.ldiReport = null;
+  resetLdiCopyState();
   state.dealRoomReport = null;
   lastSensWorkbookFileName = "";
   const sensPanel = document.getElementById("sensitivity-panel");
@@ -8262,6 +8292,19 @@ function resetSensitivityAndRiskUi(): void {
   if (almGrid) clearChildren(almGrid);
   const almTbody = document.getElementById("alm-checks-tbody");
   if (almTbody) clearChildren(almTbody);
+  document.getElementById("ldi-panel")?.classList.add("hidden");
+  document.getElementById("open-ldi-btn")?.setAttribute("aria-expanded", "false");
+  const ldiSummary = document.getElementById("ldi-summary");
+  if (ldiSummary) ldiSummary.textContent = "";
+  const ldiExpBtn = document.getElementById("ldi-export-xlsx-btn") as HTMLButtonElement | null;
+  if (ldiExpBtn) ldiExpBtn.disabled = true;
+  const ldiCopyBtn = document.getElementById("ldi-copy-md-btn") as HTMLButtonElement | null;
+  resetLdiCopyState();
+  if (ldiCopyBtn) ldiCopyBtn.disabled = true;
+  const ldiGrid = document.getElementById("ldi-summary-grid");
+  if (ldiGrid) clearChildren(ldiGrid);
+  const ldiTbody = document.getElementById("ldi-checks-tbody");
+  if (ldiTbody) clearChildren(ldiTbody);
   const autoGrid = document.getElementById("auto-summary-grid");
   if (autoGrid) clearChildren(autoGrid);
   const autoTbody = document.getElementById("auto-checks-tbody");
@@ -40147,6 +40190,255 @@ function wireAlmPanelEvents(): void {
     } catch {
       if (gen === almCopyGen) {
         showErrorBanner("Clipboard write blocked by browser — download ALM Audit .xlsx instead.");
+      }
+    }
+  });
+}
+
+// ── LANDMARK v15.5.0 (1,680 CANONICAL FUNCTIONS · 33rd ENTERPRISE SUPER-ENGINE): Pension Plan & Endowment LDI Drawer ──
+let ldiCopyGen = 0;
+let ldiCopyTimer: ReturnType<typeof setTimeout> | null = null;
+
+function resetLdiCopyState(): void {
+  ldiCopyGen++;
+  if (ldiCopyTimer) {
+    clearTimeout(ldiCopyTimer);
+    ldiCopyTimer = null;
+  }
+  const copyBtn = document.getElementById("ldi-copy-md-btn");
+  if (copyBtn) copyBtn.textContent = "Copy LDI Memo";
+}
+
+function closeLdiPanel(): void {
+  const panel = document.getElementById("ldi-panel");
+  const openBtn = document.getElementById("open-ldi-btn");
+  if (panel) panel.classList.add("hidden");
+  if (openBtn) openBtn.setAttribute("aria-expanded", "false");
+  resetLdiCopyState();
+}
+
+function recomputeAndRenderLdiPanel(): void {
+  const summaryEl = document.getElementById("ldi-summary");
+  const gridEl = document.getElementById("ldi-summary-grid");
+  const tbody = document.getElementById("ldi-checks-tbody");
+  const exportBtn = document.getElementById("ldi-export-xlsx-btn") as HTMLButtonElement | null;
+  const copyBtn = document.getElementById("ldi-copy-md-btn") as HTMLButtonElement | null;
+  if (!summaryEl || !gridEl || !tbody) return;
+  resetLdiCopyState();
+  clearChildren(gridEl);
+  clearChildren(tbody);
+
+  const activePdfRaw = state.pdfModel && (state.pdfModel.tables.length > 0 || state.pdfModel.narrativeClaims.length > 0) ? state.pdfModel : undefined;
+  const activePdf = activePdfRaw
+    ? applyTableScaleOverrides(activePdfRaw, state.tableScaleOverrides, state.roundingMode)
+    : undefined;
+  if (!state.xlsxModel && !activePdf) {
+    summaryEl.textContent = "Upload an Excel (.xlsx / .csv) or PDF Pension Plan LDI, ASC 715 Roll-Forward, or Glidepath model first.";
+    if (exportBtn) exportBtn.disabled = true;
+    if (copyBtn) copyBtn.disabled = true;
+    state.ldiReport = null;
+    return;
+  }
+
+  const matDollars = Number(state.materialityMicro) / 1_000_000;
+  const matSelectEl = document.getElementById("materiality-select") as HTMLSelectElement | null;
+  const explicitZeroMat = Boolean(matSelectEl && matSelectEl.value === "custom" && matDollars === 0);
+  const report = runPensionLdiAudit(
+    { xlsxModel: state.xlsxModel ?? undefined, pdfModel: activePdf },
+    { materiality: matDollars > 0 ? matDollars : explicitZeroMat ? 0 : undefined },
+  );
+  state.ldiReport = report;
+
+  if (report.overallStatus === "INCOMPLETE") {
+    summaryEl.textContent = report.warnings[0] || "No Institutional Pension Plan LDI or ASC 715 Valuation model detected.";
+    if (exportBtn) exportBtn.disabled = true;
+    if (copyBtn) copyBtn.disabled = true;
+    return;
+  }
+  if (exportBtn) exportBtn.disabled = false;
+  if (copyBtn) copyBtn.disabled = false;
+
+  const m = report.metrics;
+  const ccy = m.currency || "USD";
+  const fm = (v?: number) => (v !== undefined && Number.isFinite(v) ? formatLdiMoney(v, ccy) : "—");
+  const fp = (v?: number) => (v !== undefined && Number.isFinite(v) ? `${v.toFixed(2)}%` : "—");
+  const warnSuffix = report.warnings.length > 0 ? ` · ⚠ ${report.warnings.length} note${report.warnings.length === 1 ? "" : "s"}` : "";
+  summaryEl.textContent = `Pension LDI ${m.ldiScore}/100 (${m.ldiGrade}) · ${report.overallStatus} · Funded ${fp(m.fundedRatioPct)} · Hedge ${fp(m.interestRateHedgeRatioPct)} · NPBC ${fm(m.netPeriodicBenefitCost)} · ${report.passCount} Pass · ${report.warningCount} Watch · ${report.failCount} Fail${warnSuffix}`;
+
+  const cardSt = (list: PensionLdiAuditReport["checks"]): "PASS" | "WARNING" | "FAIL" | "N/A" =>
+    list.length === 0 ? "N/A" : list.some((c) => c.status === "FAIL") ? "FAIL" : list.some((c) => c.status === "WARNING") ? "WARNING" : "PASS";
+  const addCard = (title: string, status: "PASS" | "WARNING" | "FAIL" | "N/A", lines: string[]) => {
+    const card = el("div", "covenant-card");
+    const head = el("div", "covenant-card-head");
+    head.appendChild(el("strong", "", title));
+    head.appendChild(
+      el(
+        "span",
+        `sev-badge ${status === "FAIL" ? "sev-red" : status === "WARNING" ? "sev-amber" : status === "N/A" ? "" : "sev-green"}`,
+        status === "WARNING" ? "WATCH" : status,
+      ),
+    );
+    card.appendChild(head);
+    for (const ln of lines) card.appendChild(el("div", "mono-sm", ln));
+    gridEl.appendChild(card);
+  };
+
+  const cErr = report.checks.filter((c) => c.kind === "LDI_EVAL_ERROR");
+  const cFs = report.checks.filter((c) => c.kind === "LDI_FUNDED_STATUS");
+  const cRf = report.checks.filter((c) => c.kind === "LDI_ROLLFORWARD");
+  const cCor = report.checks.filter((c) => c.kind === "LDI_CORRIDOR_NPBC");
+  const cHdg = report.checks.filter((c) => c.kind === "LDI_HEDGE_GLIDEPATH");
+  const cMnd = report.checks.filter((c) => c.kind === "LDI_MANDATE_BOOK");
+
+  if (cErr.length > 0) {
+    addCard("Formula Integrity Gate", "FAIL", [
+      `${cErr.length} live formula error${cErr.length === 1 ? "" : "s"} detected on Pension LDI sheets`,
+      "Funded status, PBO roll-forward & LDI hedge ratios cannot be certified until broken formulas are fixed",
+    ]);
+  }
+  addCard("Funded Status & ERISA Gate", cardSt(cFs), [
+    `Plan Assets: ${fm(m.planAssets)} · PBO: ${fm(m.pbo)} · ABO: ${fm(m.abo)}`,
+    `Funded Status: ${fm(m.fundedStatus)} · PBO Funded Ratio: ${fp(m.fundedRatioPct)}`,
+  ]);
+  addCard("ASC 715 Roll-Forward & NPBC", cardSt([...cRf, ...cCor]), [
+    `Service: ${fm(m.serviceCost)} · Interest: ${fm(m.interestCost)} · EROA: ${fm(m.expectedReturn)}`,
+    `10% Corridor Amort: ${fm(m.corridorAmortization)} · NPBC: ${fm(m.netPeriodicBenefitCost)}`,
+  ]);
+  addCard("LDI Hedge Ratio & Glidepath", cardSt(cHdg), [
+    `LDI DV01: ${fm(m.ldiHedgeDv01)} · PBO DV01: ${fm(m.pboDv01)} · Hedge Ratio: ${fp(m.interestRateHedgeRatioPct)}`,
+    `LDI Sleeve: ${fp(m.ldiAllocationPct)} · Return-Seeking: ${fp(m.returnSeekingAllocationPct)}`,
+  ]);
+  if (cMnd.length > 0) {
+    addCard("LDI Mandate Book", cardSt(cMnd), [
+      `Mandates: ${m.mandateCount} · Total MV: ${fm(m.mandateTotalMv)}`,
+      `Total Weight: ${fp(m.mandateTotalWeightPct)} · Max Single Mandate: ${fp(m.maxSingleMandatePct)}`,
+    ]);
+  }
+  if (report.warnings.length > 0) {
+    const shown = report.warnings.slice(0, 4);
+    if (report.warnings.length > 4) shown.push(`…and ${report.warnings.length - 4} more note(s)`);
+    addCard(`Scope Notes & Warnings (${report.warnings.length})`, "WARNING", shown);
+  }
+
+  const fmtVal = (v: number | undefined, unit: PensionLdiAuditReport["checks"][number]["unit"], c: string) => {
+    if (v === undefined || !Number.isFinite(v)) return "—";
+    if (unit === "PCT") return `${v.toFixed(2)}%`;
+    if (unit === "BPS") return `${v.toFixed(1)} bps`;
+    if (unit === "YRS") return `${v.toFixed(2)} yrs`;
+    return formatLdiMoney(v, c);
+  };
+
+  const validSheetNames = new Set((state.xlsxModel?.sheets ?? []).map((s) => s.name.toLowerCase()));
+  for (const c of report.checks) {
+    const tr = el("tr");
+    tr.appendChild(el("td", "mono-sm", c.id));
+    const tdDesc = el("td");
+    tdDesc.appendChild(el("div", "fw-600", c.title));
+    tdDesc.appendChild(el("div", "mono-sm muted", c.detail));
+    tr.appendChild(tdDesc);
+    tr.appendChild(el("td", "mono-sm", fmtVal(c.expectedValue, c.unit, c.currency || ccy)));
+    tr.appendChild(el("td", "mono-sm", fmtVal(c.actualValue, c.unit, c.currency || ccy)));
+    const tdRefs = el("td");
+    const seenRefKeys = new Set<string>();
+    const uniqRefs = c.refs.filter((r) => {
+      const k = `${r.sourceKind ?? "xlsx"}:${r.sheet}!${r.address}`;
+      if (seenRefKeys.has(k)) return false;
+      seenRefKeys.add(k);
+      return true;
+    });
+    if (uniqRefs.length === 0) {
+      tdRefs.appendChild(el("span", "mono-sm muted", "—"));
+    } else {
+      uniqRefs.forEach((r, idx) => {
+        if (idx > 0) tdRefs.appendChild(document.createTextNode(" "));
+        if (r.sourceKind !== "pdf" && validSheetNames.has(r.sheet.toLowerCase())) {
+          const btn = el("button", "cell-jump-btn mono-sm", `${r.sheet}!${r.address}`);
+          btn.type = "button";
+          btn.addEventListener("click", () => jumpToWorkbookCell(r.sheet, r.address));
+          tdRefs.appendChild(btn);
+        } else {
+          const refText = r.sourceKind === "pdf" ? `${r.sheet} (${r.address})` : `${r.sheet}!${r.address}`;
+          tdRefs.appendChild(el("span", "mono-sm muted", refText));
+        }
+      });
+    }
+    tr.appendChild(tdRefs);
+    const tdSt = el("td");
+    tdSt.appendChild(
+      el(
+        "span",
+        `sev-badge ${c.status === "FAIL" ? "sev-red" : c.status === "WARNING" ? "sev-amber" : "sev-green"}`,
+        c.status === "WARNING" ? "WATCH" : c.status,
+      ),
+    );
+    tr.appendChild(tdSt);
+    tbody.appendChild(tr);
+  }
+}
+
+function wireLdiPanelEvents(): void {
+  const openBtn = document.getElementById("open-ldi-btn");
+  const closeBtn = document.getElementById("close-ldi-btn");
+  const panel = document.getElementById("ldi-panel");
+  const exportXlsxBtn = document.getElementById("ldi-export-xlsx-btn");
+  const copyMdBtn = document.getElementById("ldi-copy-md-btn");
+
+  openBtn?.addEventListener("click", () => {
+    if (!panel) return;
+    const isHidden = panel.classList.contains("hidden");
+    if (isHidden) {
+      panel.classList.remove("hidden");
+      openBtn.setAttribute("aria-expanded", "true");
+      recomputeAndRenderLdiPanel();
+    } else {
+      closeLdiPanel();
+    }
+  });
+  closeBtn?.addEventListener("click", () => closeLdiPanel());
+
+  exportXlsxBtn?.addEventListener("click", () => {
+    if (!state.ldiReport) recomputeAndRenderLdiPanel();
+    if (!state.ldiReport || state.ldiReport.overallStatus === "INCOMPLETE") return;
+    try {
+      const bytes = exportPensionLdiAuditXlsx(state.ldiReport, state.engagement);
+      const base =
+        state.ldiReport.sourceName
+          .replace(/\.(?:xlsx|csv|tsv|pdf)$/i, "")
+          .replace(/[^A-Za-z0-9._-]+/g, "_")
+          .replace(/^\.+/, "")
+          .slice(0, 48) || "pension_ldi";
+      triggerDownload(bytes, `${base}_Pension_LDI_Audit.xlsx`, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+    } catch (err) {
+      showErrorBanner(`Pension LDI .xlsx export failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  });
+
+  copyMdBtn?.addEventListener("click", async () => {
+    if (!state.ldiReport) recomputeAndRenderLdiPanel();
+    if (!state.ldiReport || state.ldiReport.overallStatus === "INCOMPLETE") return;
+    const gen = ++ldiCopyGen;
+    if (ldiCopyTimer) {
+      clearTimeout(ldiCopyTimer);
+      ldiCopyTimer = null;
+    }
+    const md = renderPensionLdiMarkdown(state.ldiReport, state.engagement)
+      .replace(/\r\n?/g, "\n")
+      .replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f\u00AD\u061C\u200B-\u200F\u2028-\u202E\u2060-\u2069\uFEFF]/g, "?");
+    copyMdBtn.textContent = "Copy LDI Memo";
+    try {
+      await navigator.clipboard.writeText(md);
+      if (gen !== ldiCopyGen || panel?.classList.contains("hidden")) return;
+      copyMdBtn.textContent = "Copied LDI Memo ✓";
+      if (ldiCopyTimer) clearTimeout(ldiCopyTimer);
+      ldiCopyTimer = setTimeout(() => {
+        if (gen !== ldiCopyGen) return;
+        copyMdBtn.textContent = "Copy LDI Memo";
+        ldiCopyTimer = null;
+      }, 2000);
+    } catch {
+      if (gen === ldiCopyGen) {
+        copyMdBtn.textContent = "Copy LDI Memo";
+        showErrorBanner("Clipboard write blocked by browser — download Pension LDI .xlsx instead.");
       }
     }
   });
