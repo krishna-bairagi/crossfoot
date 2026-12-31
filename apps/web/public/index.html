@@ -340,7 +340,8 @@
         <button id="open-cyber-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="cyber-panel" title="Audit Institutional Cybersecurity, Zero-Trust Identity, Cloud Security (CNAPP/SIEM) &amp; Enterprise Observability Infrastructure (Sub/Product/Svc Mix, ARR Rollforward &amp; Carryforward, Calculated Billings &amp; Deferred Rev, cRPO/Total RPO, NRR/GRR, $100K+/$1M+ Enterprise Customers, Rule of 40, Magic Number, Non-GAAP OpInc Bridge, SBC Dilution &amp; FCF ex-SBC Margin)">Cyber &amp; Observability</button>
         <button id="open-hosp-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="hosp-panel" title="Audit Institutional Luxury Hotels, Cruise Lines, Integrated Casino Resorts &amp; Timeshare (RevPAR = Occ × ADR, Cruise PCD/ALBD &amp; Net Yield, Table/Slot Hold &amp; GGR/NGR, Timeshare Tours × VPG, System Rooms/Berths Rollforward &amp; NUG, Adj. Property EBITDA, Customer Deposits, Liquidity, Interest Coverage &amp; Leverage)">Hotels &amp; Cruise</button>
         <button id="open-rail-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="rail-panel" title="Audit Institutional Railcar Leasing/OEM, Intermodal Container Leasing &amp; Marine Port Terminals (Fleet Utilization &amp; Rollforward, Monthly/Per-Diem Lease Rate, LPI Renewal Spread, TEU Throughput × Rev/TEU, Terminal Utilization, Intermodal Loads, Backlog &amp; Book-to-Bill, Net CapEx ex-Dispositions, Fleet LTV, Interest Coverage &amp; Leverage)">Railcar &amp; Ports</button>
-        <button id="open-dealroom-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="dealroom-panel" title="Run Unified 98-Pillar Institutional IC Deal-Room Diligence Suite &amp; Composite Score">IC Deal-Room Suite</button>
+        <button id="open-diag-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="diag-panel" title="Audit Institutional Clinical Diagnostics, Reference Labs, Molecular Oncology &amp; Plasma Collection (Requisitions × Rev/Req, Tests/Req, ASC 606 Gross-to-Net Realization, Commercial/Gov/Patient Payor Mix 100%, PSC Rollforward &amp; Carryforward, Lab Labor Ratio, R&amp;D Intensity, DSO Days, Adj. EBITDA, FCF Conversion &amp; Leverage)">Clinical Labs</button>
+        <button id="open-dealroom-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="dealroom-panel" title="Run Unified 99-Pillar Institutional IC Deal-Room Diligence Suite &amp; Composite Score">IC Deal-Room Suite</button>
         <button id="open-model-diff-btn" class="mini-btn" type="button" title="Compare Excel Model v1 vs v2 cell-by-cell & formula-by-formula">Excel v1 vs v2 Diff</button>
         <button id="rollover-btn" class="mini-btn hidden" type="button">Compare Prior Q3 (Rollover)</button>
         <select id="saved-recipes-select" class="mini-select hidden" title="Apply saved local Client Mapping Recipe">
@@ -3462,11 +3463,42 @@
       </div>
     </section>
 
-    <!-- v3.0.0 / v12.0.0: Unified 98-Pillar Institutional IC Deal-Room Diligence Suite Drawer -->
+    <!-- v12.1.0 (1,340 CANONICAL FUNCTIONS · 99-PILLAR DEAL-ROOM!): Interactive Clinical Diagnostics, Reference Labs & Molecular Oncology Audit Drawer -->
+    <section id="diag-panel" class="panel diag-panel hidden" role="region" aria-label="Institutional Clinical Diagnostics, Reference Labs and Molecular Oncology Audit">
+      <div class="panel-head">
+        <div class="pane-controls">
+          <h2>Clinical Diagnostics &amp; Reference Labs Audit</h2>
+          <span id="diag-summary" class="mono-sm" aria-live="polite"></span>
+        </div>
+        <div class="pane-controls">
+          <button id="diag-export-xlsx-btn" class="mini-btn" type="button">Diagnostics .xlsx</button>
+          <button id="diag-copy-md-btn" class="mini-btn" type="button">Copy Diagnostics Memo</button>
+          <button id="close-diag-btn" class="mini-btn" type="button">Close</button>
+        </div>
+      </div>
+      <div id="diag-summary-grid" class="covenants-grid"></div>
+      <div class="table-wrap">
+        <table class="audit-table">
+          <thead>
+            <tr>
+              <th>ID</th>
+              <th>Requisition / Test Vol / ASC 606 GTN / Payor Mix / PSC Rollforward / DSO / EBITDA &amp; Leverage Proof</th>
+              <th>Expected</th>
+              <th>Actual</th>
+              <th>Cells</th>
+              <th>Status</th>
+            </tr>
+          </thead>
+          <tbody id="diag-checks-tbody"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- v3.0.0 / v12.1.0: Unified 99-Pillar Institutional IC Deal-Room Diligence Suite Drawer -->
     <section id="dealroom-panel" class="panel dealroom-panel hidden">
       <div class="panel-head">
         <div class="pane-controls">
-          <h2>Institutional IC Deal-Room Diligence Suite (98 Pillars)</h2>
+          <h2>Institutional IC Deal-Room Diligence Suite (99 Pillars)</h2>
           <span id="dealroom-summary" class="mono-sm" aria-live="polite"></span>
         </div>
         <div class="pane-controls">
@@ -3737,7 +3769,7 @@
   </div>
 
   <footer class="footer">
-    <div><strong>Crossfoot v12.0.0</strong> &mdash; Automated mathematical tie-out (not a GAAP audit opinion or attestation). 100% client-side verification (<code>CSP connect-src 'none'</code>).</div>
+    <div><strong>Crossfoot v12.1.0</strong> &mdash; Automated mathematical tie-out (not a GAAP audit opinion or attestation). 100% client-side verification (<code>CSP connect-src 'none'</code>).</div>
   </footer>
 
   <script type="module" src="./main.js"></script>

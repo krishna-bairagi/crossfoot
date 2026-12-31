@@ -218,6 +218,10 @@ import {
   formatRailSubsectorLabel,
   renderRailcarIntermodalTerminalsAuditMarkdown,
   runRailcarIntermodalTerminalsAudit,
+  formatDiagMoney,
+  formatDiagSubsectorLabel,
+  renderClinicalDiagnosticsLabsAuditMarkdown,
+  runClinicalDiagnosticsLabsAudit,
   formatChemUnitMoney,
   buildSaasAuditMemoMarkdown,
   buildSignOffLedgerCsv,
@@ -440,6 +444,7 @@ import {
   type CyberAuditReport,
   type HospAuditReport,
   type RailAuditReport,
+  type DiagAuditReport,
   type ReviewerSignOff,
   type RoundingMode,
   type SaasCohortAuditReport,
@@ -552,6 +557,7 @@ import {
   exportCybersecurityObservabilityAuditXlsx,
   exportHospitalityCruiseResortsAuditXlsx,
   exportRailcarIntermodalTerminalsAuditXlsx,
+  exportClinicalDiagnosticsLabsAuditXlsx,
   exportSaasCohortAuditXlsx,
   exportSensitivityXlsx,
   exportSurgicalAuditedXlsx,
@@ -753,6 +759,7 @@ interface StudioState {
   cyberReport: CyberAuditReport | null;
   hospReport: HospAuditReport | null;
   railReport: RailAuditReport | null;
+  diagReport: DiagAuditReport | null;
   dealRoomReport: DealRoomDiligenceReport | null;
   activeExcelRiskKind: string | null;
   excelRiskCursor: number;
@@ -897,6 +904,7 @@ const state: StudioState = {
   cyberReport: null,
   hospReport: null,
   railReport: null,
+  diagReport: null,
   dealRoomReport: null,
   activeExcelRiskKind: null,
   excelRiskCursor: 0,
@@ -2524,6 +2532,12 @@ function recomputeReportAndRender(): void {
     recomputeAndRenderRailPanel();
   } else {
     state.railReport = null;
+  }
+  const diagPanel = document.getElementById("diag-panel");
+  if (diagPanel && !diagPanel.classList.contains("hidden")) {
+    recomputeAndRenderDiagPanel();
+  } else {
+    state.diagReport = null;
   }
   const drPanel = document.getElementById("dealroom-panel");
   if (drPanel && !drPanel.classList.contains("hidden")) {
@@ -5350,6 +5364,7 @@ function wireEvents(): void {
   wireCyberPanelEvents();
   wireHospPanelEvents();
   wireRailPanelEvents();
+  wireDiagPanelEvents();
   wireDealRoomPanelEvents();
   wireManualSnipDrag();
 }
@@ -5456,6 +5471,7 @@ function resetSensitivityAndRiskUi(): void {
   state.cyberReport = null;
   state.hospReport = null;
   state.railReport = null;
+  state.diagReport = null;
   state.dealRoomReport = null;
   lastSensWorkbookFileName = "";
   const sensPanel = document.getElementById("sensitivity-panel");
@@ -6824,6 +6840,26 @@ function resetSensitivityAndRiskUi(): void {
   if (railGrid) clearChildren(railGrid);
   const railTbody = document.getElementById("rail-checks-tbody");
   if (railTbody) clearChildren(railTbody);
+  document.getElementById("diag-panel")?.classList.add("hidden");
+  document.getElementById("open-diag-btn")?.setAttribute("aria-expanded", "false");
+  const diagSummary = document.getElementById("diag-summary");
+  if (diagSummary) diagSummary.textContent = "";
+  const diagExpBtn = document.getElementById("diag-export-xlsx-btn") as HTMLButtonElement | null;
+  if (diagExpBtn) diagExpBtn.disabled = true;
+  const diagCopyBtn = document.getElementById("diag-copy-md-btn") as HTMLButtonElement | null;
+  diagCopyGen++;
+  if (diagCopyTimer) {
+    clearTimeout(diagCopyTimer);
+    diagCopyTimer = null;
+  }
+  if (diagCopyBtn) {
+    diagCopyBtn.disabled = true;
+    diagCopyBtn.textContent = "Copy Diagnostics Memo";
+  }
+  const diagGrid = document.getElementById("diag-summary-grid");
+  if (diagGrid) clearChildren(diagGrid);
+  const diagTbody = document.getElementById("diag-checks-tbody");
+  if (diagTbody) clearChildren(diagTbody);
   const autoGrid = document.getElementById("auto-summary-grid");
   if (autoGrid) clearChildren(autoGrid);
   const autoTbody = document.getElementById("auto-checks-tbody");
@@ -8669,12 +8705,14 @@ function recomputeAndRenderDealRoomPanel(): void {
               ? "sev-pill sev-pill-GREEN"
               : "sev-pill";
       const card = el("div", cardCls);
-      if (p.id === "INFO_SERVICES_RATINGS" || p.id === "EXCHANGES_MARKET_INFRA" || p.id === "MEDTECH_DEVICES_DIAG" || p.id === "EPC_CONSTRUCTION_AGGREGATES" || p.id === "INSURANCE_BROKERS_MGA" || p.id === "AIRPORTS_TOLLROADS_INFRA" || p.id === "MINING_METALS_ROYALTIES" || p.id === "SPECIALTY_DISTRIBUTION_WHOLESALE" || p.id === "LIFE_ANNUITY_REINSURANCE" || p.id === "TIMBER_FORESTRY_REITS" || p.id === "OILFIELD_SERVICES_DRILLING" || p.id === "SELF_STORAGE_COLD_REITS" || p.id === "HOME_IMPROVEMENT_HARDLINES" || p.id === "AEROSPACE_MRO_ENGINES" || p.id === "SPECIALTY_CHEMICALS_GASES" || p.id === "TIC_INSPECTION_LABS" || p.id === "BUILDING_SYSTEMS_HVAC" || p.id === "WATER_UTILITIES_TREATMENT" || p.id === "SPACE_SATELLITES_GEOSPATIAL" || p.id === "CYBERSECURITY_OBSERVABILITY" || p.id === "HOSPITALITY_CRUISE_RESORTS" || p.id === "RAILCAR_INTERMODAL_TERMINALS") {
+      if (p.id === "INFO_SERVICES_RATINGS" || p.id === "EXCHANGES_MARKET_INFRA" || p.id === "MEDTECH_DEVICES_DIAG" || p.id === "EPC_CONSTRUCTION_AGGREGATES" || p.id === "INSURANCE_BROKERS_MGA" || p.id === "AIRPORTS_TOLLROADS_INFRA" || p.id === "MINING_METALS_ROYALTIES" || p.id === "SPECIALTY_DISTRIBUTION_WHOLESALE" || p.id === "LIFE_ANNUITY_REINSURANCE" || p.id === "TIMBER_FORESTRY_REITS" || p.id === "OILFIELD_SERVICES_DRILLING" || p.id === "SELF_STORAGE_COLD_REITS" || p.id === "HOME_IMPROVEMENT_HARDLINES" || p.id === "AEROSPACE_MRO_ENGINES" || p.id === "SPECIALTY_CHEMICALS_GASES" || p.id === "TIC_INSPECTION_LABS" || p.id === "BUILDING_SYSTEMS_HVAC" || p.id === "WATER_UTILITIES_TREATMENT" || p.id === "SPACE_SATELLITES_GEOSPATIAL" || p.id === "CYBERSECURITY_OBSERVABILITY" || p.id === "HOSPITALITY_CRUISE_RESORTS" || p.id === "RAILCAR_INTERMODAL_TERMINALS" || p.id === "CLINICAL_DIAGNOSTICS_LABS") {
         card.setAttribute("role", "button");
         card.setAttribute("tabindex", "0");
         const openPillarPanel = () => {
           const panelId =
-            p.id === "RAILCAR_INTERMODAL_TERMINALS"
+            p.id === "CLINICAL_DIAGNOSTICS_LABS"
+              ? "diag-panel"
+              : p.id === "RAILCAR_INTERMODAL_TERMINALS"
               ? "rail-panel"
               : p.id === "HOSPITALITY_CRUISE_RESORTS"
               ? "hosp-panel"
@@ -8718,7 +8756,9 @@ function recomputeAndRenderDealRoomPanel(): void {
                                             ? "exchanges-panel"
                                             : "infoservices-panel";
           const btnId =
-            p.id === "RAILCAR_INTERMODAL_TERMINALS"
+            p.id === "CLINICAL_DIAGNOSTICS_LABS"
+              ? "open-diag-btn"
+              : p.id === "RAILCAR_INTERMODAL_TERMINALS"
               ? "open-rail-btn"
               : p.id === "HOSPITALITY_CRUISE_RESORTS"
               ? "open-hosp-btn"
@@ -8765,7 +8805,8 @@ function recomputeAndRenderDealRoomPanel(): void {
           if (panel) {
             panel.classList.remove("hidden");
             document.getElementById(btnId)?.setAttribute("aria-expanded", "true");
-            if (p.id === "RAILCAR_INTERMODAL_TERMINALS") recomputeAndRenderRailPanel();
+            if (p.id === "CLINICAL_DIAGNOSTICS_LABS") recomputeAndRenderDiagPanel();
+            else if (p.id === "RAILCAR_INTERMODAL_TERMINALS") recomputeAndRenderRailPanel();
             else if (p.id === "HOSPITALITY_CRUISE_RESORTS") recomputeAndRenderHospPanel();
             else if (p.id === "CYBERSECURITY_OBSERVABILITY") recomputeAndRenderCyberPanel();
             else if (p.id === "SPACE_SATELLITES_GEOSPATIAL") recomputeAndRenderSpacePanel();
@@ -30810,6 +30851,234 @@ function wireRailPanelEvents(): void {
     } catch {
       if (gen === railCopyGen) {
         showErrorBanner("Clipboard write blocked by browser — download Railcar & Ports .xlsx instead.");
+      }
+    }
+  });
+}
+
+// ── Crossfoot v12.1.0 (99-Pillar Deal-Room · 1,340 Canonical Fns!): Clinical Diagnostics, Reference Labs & Molecular Oncology Audit Drawer ──
+let diagCopyGen = 0;
+let diagCopyTimer: ReturnType<typeof setTimeout> | null = null;
+
+function closeDiagPanel(): void {
+  const panel = document.getElementById("diag-panel");
+  const openBtn = document.getElementById("open-diag-btn");
+  const copyBtn = document.getElementById("diag-copy-md-btn");
+  panel?.classList.add("hidden");
+  openBtn?.setAttribute("aria-expanded", "false");
+  diagCopyGen++;
+  if (diagCopyTimer) {
+    clearTimeout(diagCopyTimer);
+    diagCopyTimer = null;
+  }
+  if (copyBtn) copyBtn.textContent = "Copy Diagnostics Memo";
+}
+
+function recomputeAndRenderDiagPanel(): void {
+  const summaryEl = document.getElementById("diag-summary");
+  const gridEl = document.getElementById("diag-summary-grid");
+  const tbody = document.getElementById("diag-checks-tbody");
+  const exportBtn = document.getElementById("diag-export-xlsx-btn") as HTMLButtonElement | null;
+  const copyBtn = document.getElementById("diag-copy-md-btn") as HTMLButtonElement | null;
+  if (!summaryEl || !gridEl || !tbody) return;
+
+  if (!state.xlsxModel && !state.pdfModel) {
+    state.diagReport = null;
+    diagCopyGen++;
+    if (diagCopyTimer) {
+      clearTimeout(diagCopyTimer);
+      diagCopyTimer = null;
+    }
+    if (exportBtn) exportBtn.disabled = true;
+    if (copyBtn) {
+      copyBtn.disabled = true;
+      copyBtn.textContent = "Copy Diagnostics Memo";
+    }
+    summaryEl.textContent = "Upload a Clinical Diagnostics, Reference Lab, Molecular Oncology or Plasma Collection workbook or PDF to audit.";
+    clearChildren(gridEl);
+    clearChildren(tbody);
+    return;
+  }
+
+  const report = runClinicalDiagnosticsLabsAudit({
+    xlsxModel: state.xlsxModel ?? undefined,
+    pdfDoc: state.pdfModel ?? undefined,
+    sourceName: state.xlsxModel?.fileName ?? state.pdfModel?.fileName ?? "clinical_diagnostics_labs.xlsx",
+  });
+  state.diagReport = report;
+  const hasData = report.overallStatus !== "INCOMPLETE";
+  if (exportBtn) exportBtn.disabled = !hasData;
+  if (copyBtn) copyBtn.disabled = !hasData;
+
+  clearChildren(gridEl);
+  clearChildren(tbody);
+
+  if (!hasData) {
+    diagCopyGen++;
+    if (diagCopyTimer) {
+      clearTimeout(diagCopyTimer);
+      diagCopyTimer = null;
+    }
+    if (copyBtn) copyBtn.textContent = "Copy Diagnostics Memo";
+    summaryEl.textContent = "No Clinical Diagnostics, Reference Lab, Molecular Oncology or Plasma Collection schedule detected.";
+    return;
+  }
+
+  const m = report.metrics;
+  const dCcy = m.currency || "USD";
+  summaryEl.textContent = `${report.overallStatus} · ${m.subsectorLabel} · ${m.periodCount} periods · ${report.passCount} Pass · ${report.warningCount} Watch · ${report.failCount} Fail`;
+
+  const cardStatus = (list: DiagAuditReport["checks"]): "PASS" | "WARNING" | "FAIL" =>
+    list.some((c) => c.status === "FAIL") ? "FAIL" : list.some((c) => c.status === "WARNING") ? "WARNING" : "PASS";
+
+  const addCard = (title: string, status: "PASS" | "WARNING" | "FAIL", lines: string[]) => {
+    const card = el("div", "covenant-card");
+    const head = el("div", "covenant-card-head");
+    head.appendChild(el("strong", "", title));
+    head.appendChild(
+      el(
+        "span",
+        `sev-badge ${status === "FAIL" ? "sev-red" : status === "WARNING" ? "sev-amber" : "sev-green"}`,
+        status === "FAIL" ? "FAIL" : status === "WARNING" ? "WATCH" : "PASS",
+      ),
+    );
+    card.appendChild(head);
+    for (const ln of lines) card.appendChild(el("div", "covenant-meta mono-sm", ln));
+    gridEl.appendChild(card);
+  };
+
+  const isVolumePayor = (c: DiagAuditReport["checks"][number]) =>
+    /REQUISITION|PAYOR_MIX|PSC_|GTN_ASC606|WATCH_REALIZATION/.test(c.kind) ||
+    ((c.kind === "DIAG_EVAL_ERROR" || c.kind === "DIAG_DOMAIN_PROOF") &&
+      /\b(?:requisition|test|assay|payor|psc|center|realization|gross\s+billed)\b/i.test(c.title));
+  const isMarginEbitda = (c: DiagAuditReport["checks"][number]) =>
+    !isVolumePayor(c) &&
+    (/REV_MIX|GROSS_MARGIN|RD_INTENSITY|EBITDA_BRIDGE|WATCH_GROSS|WATCH_EBITDA/.test(c.kind) ||
+      ((c.kind === "DIAG_EVAL_ERROR" || c.kind === "DIAG_DOMAIN_PROOF") &&
+        /\b(?:revenue|esoteric|mix|gross|labor|r&d|ebit|ebitda)\b/i.test(c.title)));
+
+  const volChecks = report.checks.filter(isVolumePayor);
+  const revChecks = report.checks.filter(isMarginEbitda);
+  const capChecks = report.checks.filter((c) => !isVolumePayor(c) && !isMarginEbitda(c));
+
+  if (volChecks.length > 0 || m.latestRequisitionVolume !== undefined || m.latestTestVolume !== undefined || m.latestEndPscCenters !== undefined) {
+    addCard("Requisitions, Assays & PSC Footprint", cardStatus(volChecks), [
+      `Reqs / Rev per Req: ${m.latestRequisitionVolume !== undefined ? Math.round(m.latestRequisitionVolume).toLocaleString("en-US") : "—"} · ${m.latestRevPerRequisition !== undefined ? formatDiagMoney(m.latestRevPerRequisition, dCcy) : "—"}`,
+      `Tests / Rev per Test / PSCs: ${m.latestTestVolume !== undefined ? Math.round(m.latestTestVolume).toLocaleString("en-US") : "—"} · ${m.latestRevPerTest !== undefined ? formatDiagMoney(m.latestRevPerTest, dCcy) : "—"} · ${m.latestEndPscCenters !== undefined ? Math.round(m.latestEndPscCenters).toLocaleString("en-US") : "—"}`,
+    ]);
+  }
+  if (revChecks.length > 0 || m.latestTotalRevenue !== undefined || m.latestGrossMarginPct !== undefined) {
+    addCard("Revenue Mix, Lab Margin & EBITDA", cardStatus(revChecks), [
+      `Net Revenue / Esoteric Mix: ${m.latestTotalRevenue !== undefined ? formatDiagMoney(m.latestTotalRevenue, dCcy) : "—"} · ${m.latestEsotericMixPct !== undefined ? `${m.latestEsotericMixPct.toFixed(1)}%` : "—"}`,
+      `Gross / Adj. EBITDA Margin: ${m.latestGrossMarginPct !== undefined ? `${m.latestGrossMarginPct.toFixed(1)}%` : "—"} · ${m.latestAdjEbitdaMarginPct !== undefined ? `${m.latestAdjEbitdaMarginPct.toFixed(1)}%` : "—"}`,
+    ]);
+  }
+  if (capChecks.length > 0 || m.latestDsoDays !== undefined || m.latestNetDebtToEbitda !== undefined || m.latestFcfConversionPct !== undefined) {
+    addCard("DSO Collections, FCF & Credit", cardStatus(capChecks), [
+      `DSO Days / FCF Conversion: ${m.latestDsoDays !== undefined ? `${m.latestDsoDays.toFixed(1)}d` : "—"} · ${m.latestFcfConversionPct !== undefined ? `${m.latestFcfConversionPct.toFixed(1)}%` : "—"}`,
+      `Net Leverage / Interest Cov: ${m.latestNetDebtToEbitda !== undefined ? `${m.latestNetDebtToEbitda.toFixed(2)}×` : "—"} · ${m.latestInterestCoverage !== undefined ? `${m.latestInterestCoverage.toFixed(2)}×` : "—"}`,
+    ]);
+  }
+
+  const fmtVal = (v: number | undefined, unit: DiagAuditReport["checks"][number]["unit"], ccy: string) => {
+    if (v === undefined || !Number.isFinite(v)) return "—";
+    if (unit === "PCT") return `${v.toFixed(2)}%`;
+    if (unit === "RATIO") return `${v.toFixed(2)}×`;
+    if (unit === "DAYS") return `${v.toFixed(1)}d`;
+    if (unit === "COUNT") return Math.round(v).toLocaleString("en-US");
+    return formatDiagMoney(v, ccy);
+  };
+
+  for (const c of report.checks) {
+    const tr = el("tr");
+    tr.appendChild(el("td", "mono-sm", c.id));
+    const tdDesc = el("td");
+    tdDesc.appendChild(el("strong", "", c.title));
+    tdDesc.appendChild(el("div", "covenant-meta", c.detail));
+    tr.appendChild(tdDesc);
+    tr.appendChild(el("td", "mono-sm", fmtVal(c.expectedValue, c.unit, c.currency || dCcy)));
+    tr.appendChild(el("td", "mono-sm", fmtVal(c.actualValue, c.unit, c.currency || dCcy)));
+    const tdRefs = el("td", "mono-sm");
+    if (c.refs.length === 0) {
+      tdRefs.textContent = "—";
+    } else if (state.xlsxModel) {
+      for (const r of c.refs) {
+        const btn = el("button", "cell-jump-btn mono-sm", `${r.sheet}!${r.address}`);
+        btn.type = "button";
+        btn.addEventListener("click", () => jumpToWorkbookCell(r.sheet, r.address));
+        tdRefs.appendChild(btn);
+      }
+    } else {
+      tdRefs.textContent = c.refs.map((r) => `${r.sheet}!${r.address}`).join(", ");
+    }
+    tr.appendChild(tdRefs);
+    const tdSt = el("td");
+    tdSt.appendChild(
+      el(
+        "span",
+        `sev-badge ${c.status === "FAIL" ? "sev-red" : c.status === "WARNING" ? "sev-amber" : "sev-green"}`,
+        c.status === "WARNING" ? "WATCH" : c.status,
+      ),
+    );
+    tr.appendChild(tdSt);
+    tbody.appendChild(tr);
+  }
+}
+
+function wireDiagPanelEvents(): void {
+  const openBtn = document.getElementById("open-diag-btn");
+  const closeBtn = document.getElementById("close-diag-btn");
+  const panel = document.getElementById("diag-panel");
+  const exportXlsxBtn = document.getElementById("diag-export-xlsx-btn");
+  const copyMdBtn = document.getElementById("diag-copy-md-btn");
+  openBtn?.addEventListener("click", () => {
+    if (!panel) return;
+    const isOpen = !panel.classList.contains("hidden");
+    if (isOpen) {
+      closeDiagPanel();
+      return;
+    }
+    panel.classList.remove("hidden");
+    openBtn.setAttribute("aria-expanded", "true");
+    recomputeAndRenderDiagPanel();
+    panel.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  });
+  closeBtn?.addEventListener("click", closeDiagPanel);
+  exportXlsxBtn?.addEventListener("click", () => {
+    if (!state.diagReport) recomputeAndRenderDiagPanel();
+    if (!state.diagReport || state.diagReport.overallStatus === "INCOMPLETE") return;
+    try {
+      const bytes = exportClinicalDiagnosticsLabsAuditXlsx(state.diagReport, state.engagement);
+      const base = state.diagReport.sourceName.replace(/[^A-Za-z0-9._-]+/g, "_").slice(0, 48);
+      triggerDownload(
+        bytes,
+        `Crossfoot_Clinical_Labs_${base}.xlsx`,
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      );
+    } catch (err) {
+      showErrorBanner(`Clinical Labs .xlsx export failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  });
+  copyMdBtn?.addEventListener("click", async () => {
+    if (!state.diagReport) recomputeAndRenderDiagPanel();
+    if (!state.diagReport || state.diagReport.overallStatus === "INCOMPLETE") return;
+    const gen = ++diagCopyGen;
+    const md = renderClinicalDiagnosticsLabsAuditMarkdown(state.diagReport, state.engagement)
+      .replace(/\r\n?/g, "\n")
+      .replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, "?");
+    try {
+      await navigator.clipboard.writeText(md);
+      if (gen !== diagCopyGen || panel?.classList.contains("hidden")) return;
+      copyMdBtn.textContent = "Copied Memo ✓";
+      if (diagCopyTimer) clearTimeout(diagCopyTimer);
+      diagCopyTimer = setTimeout(() => {
+        if (gen !== diagCopyGen) return;
+        copyMdBtn.textContent = "Copy Diagnostics Memo";
+        diagCopyTimer = null;
+      }, 2000);
+    } catch {
+      if (gen === diagCopyGen) {
+        showErrorBanner("Clipboard write blocked by browser — download Diagnostics .xlsx instead.");
       }
     }
   });

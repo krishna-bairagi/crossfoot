@@ -232,6 +232,8 @@ import {
   renderHospitalityCruiseResortsAuditMarkdown,
   runRailcarIntermodalTerminalsAudit,
   renderRailcarIntermodalTerminalsAuditMarkdown,
+  runClinicalDiagnosticsLabsAudit,
+  renderClinicalDiagnosticsLabsAuditMarkdown,
   runSaasCohortAudit,
   runThreeStatementModelAudit,
   runValuationAudit,
@@ -342,6 +344,7 @@ import {
   exportCybersecurityObservabilityAuditXlsx,
   exportHospitalityCruiseResortsAuditXlsx,
   exportRailcarIntermodalTerminalsAuditXlsx,
+  exportClinicalDiagnosticsLabsAuditXlsx,
   exportSaasCohortAuditXlsx,
   exportSensitivityXlsx,
   exportSurgicalAuditedXlsx,
@@ -956,6 +959,10 @@ Usage:
   crossfoot railcar <model.xlsx|csv|tsv|pdf>
     [--materiality <$>] [--currency <ISO>] [--client <name>] [--period <label>] [--prepared-by <init>] [--reviewer <init>]
     [--out-xlsx <rail.xlsx>] [--out-memo <rail.md>] [--json] [--fail-on-red]
+
+  crossfoot diagnostics <model.xlsx|csv|tsv|pdf>
+    [--materiality <$>] [--currency <ISO>] [--client <name>] [--period <label>] [--prepared-by <init>] [--reviewer <init>]
+    [--out-xlsx <diag.xlsx>] [--out-memo <diag.md>] [--json] [--fail-on-red]
 
   crossfoot diligence <filing.pdf|ixbrl.htm|model.xlsx|csv> [companion.xlsx|pdf]
     [--period <label>] [--prior-period <label>] [--current-period <label>] [--materiality <$>]
@@ -13191,6 +13198,141 @@ export async function runCli(argv: string[]): Promise<number> {
       console.log(safeMd);
     }
     return flags.get("fail-on-red") && (railReport.failCount > 0 || railReport.overallStatus === "INCOMPLETE") ? 2 : 0;
+  }
+
+  if (cmd === "diagnostics") {
+    const ALLOWED_DIAG_FLAGS = new Set([
+      "materiality",
+      "currency",
+      "client",
+      "period",
+      "prepared-by",
+      "reviewer",
+      "out-xlsx",
+      "out-memo",
+      "json",
+      "fail-on-red",
+    ]);
+    for (const fk of flags.keys()) {
+      if (!ALLOWED_DIAG_FLAGS.has(fk)) {
+        const safeFk = fk.replace(/[\x00-\x1f\x7f-\x9f]/g, "?");
+        console.error(`Unsupported flag '--${safeFk}' for 'crossfoot diagnostics'.`);
+        return 1;
+      }
+    }
+    const targetPath = positionals[0];
+    if (!targetPath || positionals.length > 1) {
+      console.error(
+        "Usage: crossfoot diagnostics <model.xlsx|csv|tsv|pdf> [--materiality <$>] [--currency <ISO>] [--client <name>] [--period <label>] [--prepared-by <init>] [--reviewer <init>] [--out-xlsx <path>] [--out-memo <path>] [--json] [--fail-on-red]",
+      );
+      return 1;
+    }
+    let diagMat: number | undefined;
+    if (flags.has("materiality")) {
+      const mRaw = String(flags.get("materiality") ?? "").trim();
+      const parsed = Number(mRaw);
+      if (!mRaw || !/^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i.test(mRaw) || !Number.isFinite(parsed) || parsed < 0) {
+        console.error("Error: --materiality must be a non-negative finite number.");
+        return 1;
+      }
+      diagMat = parsed === 0 ? 0 : parsed;
+    }
+    let diagCurrency: string | undefined;
+    if (flags.has("currency")) {
+      const cRaw = String(flags.get("currency") ?? "").trim().toUpperCase();
+      if (!/^[A-Z]{3}$/.test(cRaw)) {
+        console.error(`Error: --currency must be a 3-letter ISO currency code (got "${cRaw.replace(/[\x00-\x1f\x7f-\x9f]/g, "?")}").`);
+        return 1;
+      }
+      diagCurrency = cRaw;
+    }
+    for (const sf of ["client", "period", "prepared-by", "reviewer"] as const) {
+      if (flags.has(sf) && (typeof flags.get(sf) !== "string" || !String(flags.get(sf)).trim())) {
+        console.error(`Error: --${sf} requires a non-empty value.`);
+        return 1;
+      }
+    }
+    const outXlsx = flags.get("out-xlsx");
+    const outMemo = flags.get("out-memo");
+    if (flags.has("out-xlsx") && (typeof outXlsx !== "string" || !outXlsx.trim())) {
+      console.error("Error: --out-xlsx requires a file path.");
+      return 1;
+    }
+    if (flags.has("out-memo") && (typeof outMemo !== "string" || !outMemo.trim())) {
+      console.error("Error: --out-memo requires a file path.");
+      return 1;
+    }
+    if (typeof outXlsx === "string") assertNotOverwritingInputs(outXlsx, [targetPath]);
+    if (typeof outMemo === "string") assertNotOverwritingInputs(outMemo, [targetPath]);
+    const diagCol = findOutputPathCollision([
+      ["out-xlsx", outXlsx],
+      ["out-memo", outMemo],
+    ]);
+    if (diagCol) {
+      console.error(`Error: ${diagCol}`);
+      return 1;
+    }
+
+    const lower = targetPath.toLowerCase();
+    let xlsxModel: Awaited<ReturnType<typeof parseXlsxBytes>> | undefined;
+    let pdfModel: Awaited<ReturnType<typeof extractPdfFinancials>> | undefined;
+    if (lower.endsWith(".xlsx")) {
+      const b = readBoundedFile(targetPath, MAX_XLSX_BYTES, "Spreadsheet");
+      xlsxModel = await parseXlsxBytes(b, basename(targetPath));
+    } else if (lower.endsWith(".csv") || lower.endsWith(".tsv")) {
+      const b = readBoundedFile(targetPath, MAX_XLSX_BYTES, "CSV");
+      let csvText: string;
+      try {
+        csvText = new TextDecoder("utf-8", { fatal: true }).decode(b);
+      } catch {
+        console.error("Error: CSV/TSV input is not valid UTF-8.");
+        return 1;
+      }
+      xlsxModel = await parseCsvWorkbook(csvText, basename(targetPath));
+    } else if (lower.endsWith(".pdf")) {
+      const b = readBoundedFile(targetPath, MAX_PDF_BYTES, "PDF");
+      pdfModel = await extractPdfFinancials(b, pdfjs, { fileName: basename(targetPath) });
+    } else {
+      console.error("Error: 'crossfoot diagnostics' requires an .xlsx, .csv, .tsv, or .pdf Clinical Diagnostics / Reference Lab filing.");
+      return 1;
+    }
+
+    const engagement = {
+      clientName: typeof flags.get("client") === "string" ? String(flags.get("client")) : undefined,
+      engagementPeriod: typeof flags.get("period") === "string" ? String(flags.get("period")) : undefined,
+      preparedBy: typeof flags.get("prepared-by") === "string" ? String(flags.get("prepared-by")) : undefined,
+      reviewer: typeof flags.get("reviewer") === "string" ? String(flags.get("reviewer")) : undefined,
+    };
+
+    const diagReport = runClinicalDiagnosticsLabsAudit(
+      { xlsxModel, pdfDoc: pdfModel, sourceName: basename(targetPath) },
+      { materiality: diagMat, currency: diagCurrency },
+    );
+    const safeMd = renderClinicalDiagnosticsLabsAuditMarkdown(diagReport, engagement)
+      .replace(/\r\n?/g, "\n")
+      .replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, "?");
+    if (typeof outXlsx === "string") {
+      if (diagReport.overallStatus === "INCOMPLETE") {
+        console.error("WARNING: Clinical Diagnostics & Reference Labs audit is INCOMPLETE (0 checks); skipping empty --out-xlsx workbook write.");
+      } else {
+        writeFileSync(outXlsx, exportClinicalDiagnosticsLabsAuditXlsx(diagReport, engagement));
+      }
+    }
+    if (typeof outMemo === "string") {
+      if (diagReport.overallStatus === "INCOMPLETE") {
+        console.error("WARNING: Clinical Diagnostics & Reference Labs audit is INCOMPLETE (0 checks); skipping empty --out-memo write.");
+      } else {
+        writeFileSync(outMemo, safeMd, "utf-8");
+      }
+    }
+
+    if (flags.get("json")) {
+      console.log(JSON.stringify(diagReport, null, 2).replace(/[\x7f-\x9f]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`));
+    } else {
+      for (const w of diagReport.warnings) console.error(`WARNING: ${w.replace(/[\x00-\x1f\x7f-\x9f]/g, "?")}`);
+      console.log(safeMd);
+    }
+    return flags.get("fail-on-red") && (diagReport.failCount > 0 || diagReport.overallStatus === "INCOMPLETE") ? 2 : 0;
   }
 
   if (cmd === "covenants") {

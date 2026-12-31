@@ -107,4 +107,5 @@ export * from "./spaceSatellitesGeospatialAudit.ts";
 export * from "./cybersecurityObservabilityAudit.ts";
 export * from "./hospitalityResortsCruiseGamingAudit.ts";
 export * from "./railcarIntermodalTerminalsAudit.ts";
+export * from "./clinicalDiagnosticsLabsAudit.ts";
 export * from "./dealRoom.ts";

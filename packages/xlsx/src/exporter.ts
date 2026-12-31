@@ -113,6 +113,8 @@ import {
   formatHospSubsectorLabel,
   formatRailMoney,
   formatRailSubsectorLabel,
+  formatDiagMoney,
+  formatDiagSubsectorLabel,
   type BinderAuditReport,
   type CovenantComplianceReport,
   type CrossfootReport,
@@ -206,6 +208,7 @@ import {
   type CyberAuditReport,
   type HospAuditReport,
   type RailAuditReport,
+  type DiagAuditReport,
   type SaasCohortAuditReport,
   type EngagementMetadata,
   type ForensicAuditReport,
@@ -15846,5 +15849,205 @@ export function exportRailcarIntermodalTerminalsAuditXlsx(
   return buildCleanXlsxBytes([
     { name: "_Crossfoot_Rail_Audit", rows: auditRows },
     { name: "_Crossfoot_Rail_Sched", rows: schedRows },
+  ]);
+}
+
+/**
+ * Crossfoot v12.1.0 — Export Institutional Clinical Diagnostics, Reference Labs & Molecular Oncology Audit Workbook (.xlsx).
+ * Produces 2 clean tabs with live Excel =COUNTA / =COUNTIF KPIs + 54-column period schedule!
+ */
+export function exportClinicalDiagnosticsLabsAuditXlsx(
+  report: DiagAuditReport,
+  meta?: EngagementMetadata,
+): Uint8Array {
+  const safeText = (s: string): string => {
+    const cleaned = String(s ?? "")
+      .replace(/[\r\n]+/g, " ")
+      .replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]/g, "?");
+    return /^[\s\x00-\x20]*[=+\-@]/.test(cleaned) ? `'${cleaned}` : cleaned;
+  };
+  const ccy = report.metrics.currency || "USD";
+  const numCell = (v: number | undefined, c = ccy): SimpleCellInput | string =>
+    v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: c.toUpperCase() === "JPY" ? 8 : 5 } : "—";
+  const pctCell = (v: number | undefined): SimpleCellInput | string =>
+    v !== undefined && Number.isFinite(v) ? { value: v / 100, styleIdx: 4 } : "—";
+  const decCell = (v: number | undefined): SimpleCellInput | string =>
+    v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: 5 } : "—";
+  const intCell = (v: number | undefined): SimpleCellInput | string =>
+    v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: Number.isInteger(v) ? 8 : 5 } : "—";
+
+  const fmtCheckVal = (val: number | undefined, unit: DiagAuditReport["checks"][number]["unit"], c: string): string => {
+    if (val === undefined || !Number.isFinite(val)) return "—";
+    if (unit === "PCT") return `${val.toFixed(2)}%`;
+    if (unit === "RATIO") return `${val.toFixed(2)}×`;
+    if (unit === "DAYS") return `${val.toFixed(1)}d`;
+    if (unit === "COUNT") return Math.round(val).toLocaleString("en-US");
+    return formatDiagMoney(val, c);
+  };
+
+  const metaRows: SimpleSheetInput["rows"] = [
+    ["Crossfoot Institutional Clinical Diagnostics, Reference Labs & Molecular Oncology Audit", `v${CROSSFOOT_VERSION}`],
+    ["Source Workbook", safeText(report.sourceName)],
+    ["Evaluated At (UTC)", report.evaluatedAtIso],
+    ["Subsector", safeText(report.metrics.subsectorLabel)],
+    ["Reporting Currency", safeText(ccy)],
+    ["Overall Status", report.overallStatus],
+  ];
+  if (meta?.clientName) metaRows.push(["Client / Entity", safeText(meta.clientName)]);
+  if (meta?.engagementPeriod) metaRows.push(["Engagement Period", safeText(meta.engagementPeriod)]);
+  if (meta?.preparedBy) metaRows.push(["Prepared By", safeText(meta.preparedBy)]);
+  if (meta?.reviewer) metaRows.push(["Reviewer", safeText(meta.reviewer)]);
+
+  const headerRowNum = metaRows.length + 8;
+  const firstDataRow = headerRowNum + 1;
+  const lastDataRow = firstDataRow + report.checks.length - 1;
+  const hasChecks = report.checks.length > 0;
+  const kpiRows: SimpleSheetInput["rows"] = [
+    [],
+    ["Audit Summary (Live Excel Formulas)", "Count"],
+    ["Total Checks", hasChecks ? { formula: `=COUNTA(A${firstDataRow}:A${lastDataRow})`, value: report.checks.length, styleIdx: 8 } : { value: 0, styleIdx: 8 }],
+    ["PASS Checks", hasChecks ? { formula: `=COUNTIF(E${firstDataRow}:E${lastDataRow},"PASS")`, value: report.passCount, styleIdx: 8 } : { value: 0, styleIdx: 8 }],
+    ["WARNING Watches", hasChecks ? { formula: `=COUNTIF(E${firstDataRow}:E${lastDataRow},"WARNING")`, value: report.warningCount, styleIdx: 8 } : { value: 0, styleIdx: 8 }],
+    ["FAIL Checks", hasChecks ? { formula: `=COUNTIF(E${firstDataRow}:E${lastDataRow},"FAIL")`, value: report.failCount, styleIdx: 8 } : { value: 0, styleIdx: 8 }],
+    [],
+  ];
+
+  const auditRows: SimpleSheetInput["rows"] = [
+    ...metaRows,
+    ...kpiRows,
+    ["Check ID", "Sheet", "Period", "Check Kind", "Status", "Title", "Expected", "Actual", "Variance", "Detail", "Source Cells"],
+    ...report.checks.map((c) => [
+      safeText(c.id),
+      safeText(c.sheetName),
+      safeText(c.period),
+      safeText(c.kind),
+      safeText(c.status),
+      safeText(c.title),
+      safeText(fmtCheckVal(c.expectedValue, c.unit, c.currency || ccy)),
+      safeText(fmtCheckVal(c.actualValue, c.unit, c.currency || ccy)),
+      safeText(fmtCheckVal(c.variance, c.unit, c.currency || ccy)),
+      safeText(c.detail),
+      safeText(c.refs.map((r) => `${r.sheet}!${r.address}`).join(", ")),
+    ]),
+  ];
+
+  const schedRows: SimpleSheetInput["rows"] = [
+    [
+      "Sheet",
+      "Period",
+      "Currency",
+      "Subsector",
+      "Ann. Factor",
+      "YTD/Partial",
+      "Routine / Core Testing Rev",
+      "Esoteric / Molecular Rev",
+      "Other Lab Rev",
+      "Total Net Revenue",
+      "Esoteric Mix %",
+      "Gross Billed Charges",
+      "Contractual Allowances",
+      "Net Realization %",
+      "Requisition Volume",
+      "Revenue / Requisition",
+      "Test / Assay Volume",
+      "Revenue / Test",
+      "Tests / Requisition",
+      "Commercial Payor %",
+      "Medicare / Medicaid %",
+      "Client / Patient Payor %",
+      "Beg PSC / Centers",
+      "Centers Opened",
+      "Centers Closed",
+      "End PSC / Centers",
+      "Net Center Growth %",
+      "Cost of Services",
+      "Lab Labor Expense",
+      "Lab Labor Ratio %",
+      "Gross Profit",
+      "Gross Margin %",
+      "R&D / Assay Expense",
+      "R&D Intensity %",
+      "Operating Income (EBIT)",
+      "D&A",
+      "EBITDA Adjustments",
+      "Adj. EBITDA",
+      "Adj. EBITDA Margin %",
+      "Accounts Receivable",
+      "DSO (Days)",
+      "Lab Equipment CapEx",
+      "Facility / IT CapEx",
+      "Total CapEx",
+      "CapEx Intensity %",
+      "Operating Cash Flow",
+      "Free Cash Flow",
+      "FCF Conversion %",
+      "Interest Expense",
+      "Interest Coverage (x)",
+      "Total Debt",
+      "Unrestricted Cash",
+      "Net Debt",
+      "Net Debt / Adj. EBITDA",
+    ],
+    ...report.schedule.map((s) => [
+      safeText(s.sheetName),
+      safeText(s.period),
+      safeText(s.currency),
+      safeText(formatDiagSubsectorLabel(s.subsector)),
+      decCell(s.annualizationFactor),
+      s.isYtdOrPartial ? "Yes" : "No",
+      numCell(s.routineCoreRev, s.currency),
+      numCell(s.esotericMolecularRev, s.currency),
+      numCell(s.otherLabRev, s.currency),
+      numCell(s.totalRevenue, s.currency),
+      pctCell(s.esotericMixPct),
+      numCell(s.grossBilledCharges, s.currency),
+      numCell(s.contractualAllowances, s.currency),
+      pctCell(s.netRealizationPct),
+      intCell(s.requisitionVolume),
+      numCell(s.revPerRequisition, s.currency),
+      intCell(s.testVolume),
+      numCell(s.revPerTest, s.currency),
+      decCell(s.testsPerRequisition),
+      pctCell(s.commercialPayorPct),
+      pctCell(s.govPayorPct),
+      pctCell(s.clientPatientPayorPct),
+      intCell(s.begPscCenters),
+      intCell(s.pscAdded),
+      intCell(s.pscClosed),
+      intCell(s.endPscCenters),
+      pctCell(s.netPscGrowthPct),
+      numCell(s.costOfServices, s.currency),
+      numCell(s.labLaborExpense, s.currency),
+      pctCell(s.labLaborRatioPct),
+      numCell(s.grossProfit, s.currency),
+      pctCell(s.grossMarginPct),
+      numCell(s.rdExpense, s.currency),
+      pctCell(s.rdIntensityPct),
+      numCell(s.operatingIncome, s.currency),
+      numCell(s.depreciationAmort, s.currency),
+      numCell(s.ebitdaAdj, s.currency),
+      numCell(s.adjEbitda, s.currency),
+      pctCell(s.adjEbitdaMarginPct),
+      numCell(s.accountsReceivable, s.currency),
+      decCell(s.dsoDays),
+      numCell(s.labEquipCapex, s.currency),
+      numCell(s.facilityItCapex, s.currency),
+      numCell(s.totalCapex, s.currency),
+      pctCell(s.capexIntensityPct),
+      numCell(s.operatingCashFlow, s.currency),
+      numCell(s.freeCashFlow, s.currency),
+      pctCell(s.fcfConversionPct),
+      numCell(s.interestExpense, s.currency),
+      decCell(s.interestCoverage),
+      numCell(s.totalDebt, s.currency),
+      numCell(s.unrestrictedCash, s.currency),
+      numCell(s.netDebt, s.currency),
+      decCell(s.netDebtToEbitda),
+    ]),
+  ];
+
+  return buildCleanXlsxBytes([
+    { name: "_Crossfoot_Diag_Audit", rows: auditRows },
+    { name: "_Crossfoot_Diag_Sched", rows: schedRows },
   ]);
 }

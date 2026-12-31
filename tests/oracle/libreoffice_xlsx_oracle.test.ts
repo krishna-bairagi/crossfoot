@@ -1517,6 +1517,17 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
             ["ASCA_V120_RAIL", { formula: '=CHAR(84)&CHAR(82)&CHAR(84)&CHAR(78)&"2026"' }],
             ["JISA_V120_RAIL", { formula: "=UNICHAR(65316)&UNICHAR(65328)&UNICHAR(65335)" }],
             ["MUNT_V120_RAIL", { formula: "=SUM(MUNIT(7))" }],
+            // v12.1.0 (1,340 CANONICAL FNS!! 1,330 -> 1,340/1,340 STRICTLY UNIQUE LIVE CALC ROWS!!): +10 Non-Duplicate Calc-24.2-native rows cross-asserted directly against v12.1.0 {EVEN,ODD,SIGN,INT,TRUNC,MOD,POWER,LOG10,LN,EXP}_ADD!
+            ["EVEN_V121_DIAG", { formula: "=EVEN(47.25)" }],
+            ["ODD_V121_DIAG", { formula: "=ODD(-47.25)" }],
+            ["SIGN_V121_DIAG", { formula: "=SIGN(-384.5)" }],
+            ["INT_V121_DIAG", { formula: "=INT(-83.14)" }],
+            ["TRNC_V121_DIAG", { formula: "=TRUNC(914.6789,2)" }],
+            ["MOD_V121_DIAG", { formula: "=MOD(197,13)" }],
+            ["POW_V121_DIAG", { formula: "=POWER(3.5,4)" }],
+            ["LG10_V121_DIAG", { formula: "=LOG10(25000)" }],
+            ["LN_V121_DIAG", { formula: "=LN(42.5)" }],
+            ["EXP_V121_DIAG", { formula: "=EXP(1.75)" }],
           ],
         },
       ]);
@@ -3004,6 +3015,17 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
         1329: "TRTN2026", // ASC_ADD("ＴＲＴＮ２０２６") = "TRTN2026"
         1330: "ＤＰＷ", // JIS_ADD("DPW") = "ＤＰＷ"
         1331: 7, // SUM(MUNIT_ADD(7)) = 7
+        // v12.1.0 (1,340 CANONICAL FNS!! 1,340/1,340 STRICTLY UNIQUE LIVE CALC ROWS!!)
+        1332: 48, // EVEN_ADD(47.25) = 48
+        1333: -49, // ODD_ADD(-47.25) = -49
+        1334: -1, // SIGN_ADD(-384.5) = -1
+        1335: -84, // INT_ADD(-83.14) = -84
+        1336: 914.67, // TRUNC_ADD(914.6789, 2) = 914.67
+        1337: 2, // MOD_ADD(197, 13) = 2
+        1338: 150.0625, // POWER_ADD(3.5, 4) = 150.0625
+        1339: Math.log10(25000), // LOG10_ADD(25000)
+        1340: Math.log(42.5), // LN_ADD(42.5)
+        1341: Math.exp(1.75), // EXP_ADD(1.75)
       };
 
       const parsedLocal = await parseXlsxBytes(rawBytes, "local.xlsx");
@@ -3221,6 +3243,26 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
       expect(evaluateFormula('=ASC_ADD(DBCS_ADD("¥100 £50"))', legacyCrossCtx).value).toBe("¥100 £50");
       expect(evaluateFormula("=INDEX(MUNIT_ADD(7),1,1)", legacyCrossCtx).value).toBe(1);
 
+      // v12.1.0 (1,340 CANONICAL FNS!!): Cross-assert ALL 10 v12.1.0 *_ADD handlers directly against exact Calc-24.2-native oracle rows B1332..B1341!
+      const v121CrossPairs: Array<[number, string]> = [
+        [1332, "=EVEN_ADD(47.25)"],
+        [1333, "=ODD_ADD(-47.25)"],
+        [1334, "=SIGN_ADD(-384.5)"],
+        [1335, "=INT_ADD(-83.14)"],
+        [1336, "=TRUNC_ADD(914.6789,2)"],
+        [1337, "=MOD_ADD(197,13)"],
+        [1338, "=POWER_ADD(3.5,4)"],
+        [1339, "=LOG10_ADD(25000)"],
+        [1340, "=LN_ADD(42.5)"],
+        [1341, "=EXP_ADD(1.75)"],
+      ];
+      for (const [rowNum, addFormula] of v121CrossPairs) {
+        const addRes = evaluateFormula(addFormula, legacyCrossCtx);
+        expect(addRes.status).toBe("OK");
+        const oracleVal = Number(localModel.cells.get(`B${rowNum}`)!.evaluatedValue);
+        expect(Math.abs(Number(addRes.value) - oracleVal)).toBeLessThanOrEqual(1e-10);
+      }
+
       // Surgical OOXML Export: original `xl/styles.xml` and `xl/worksheets/sheet1.xml` MUST be 100% BYTE-FOR-BYTE UNTOUCHED!
       const pack = await generateSamplePackBinary("meridian-board-pack");
       const pdf = await extractPdfFinancials(pack.pdfBytes, pdfjsLegacy as unknown as PdfJsModuleLike, {
@@ -3261,7 +3303,7 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
         expect(existsSync(loOutPath)).toBe(true);
         const parsedLo = await parseXlsxBytes(new Uint8Array(readFileSync(loOutPath)), "lo_recalc.xlsx");
         const modelSheet = parsedLo.sheets.find((s) => s.name === "Model")!;
-        // Verify EVERY SINGLE ONE of the 1330 oracle rows (B2..B1331) against REAL LibreOffice Calc!!
+        // Verify EVERY SINGLE ONE of the 1340 oracle rows (B2..B1341) against REAL LibreOffice Calc!!
         for (const rowStr of Object.keys(expectedByRow)) {
           const r = Number(rowStr);
           const cell = modelSheet.cells.get(`B${r}`)!;

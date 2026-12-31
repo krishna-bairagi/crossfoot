@@ -1,11 +1,11 @@
 /**
- * Crossfoot v12.0.0 (MEGA MILESTONE!) — 98-Pillar Institutional M&A / QoE & Investment Committee (IC) Deal-Room Diligence Suite! (1,330 CANONICAL EXCEL FUNCTIONS!)
+ * Crossfoot v12.1.0 — 99-Pillar Institutional M&A / QoE & Investment Committee (IC) Deal-Room Diligence Suite! (1,340 CANONICAL EXCEL FUNCTIONS!)
  *
- * Orchestrates ALL 98 deterministic Crossfoot financial verification engines in a single zero-upload pass (weights sum = 100%: 2×2% + 96×1% = 100% EXACT!).
- *  1..2. Core Excel AST & 3-Statement Financial Model Pillars (2% each × 2 = 4%)
- *  3..91. Institutional Accounting, Valuation & Vertical Sector Pillars (1% each × 89 = 89%, incl. 36. DOT Form 41 / IATA Aviation through 90. Hospitality/Cruise/Casino and 91. Railcar, Intermodal Container Leasing & Marine Port Terminals!)
- * 92..98. Cross-Cutting Financial & Forensic Pillars (1% each × 7 = 7%: ASC 830 FX, SaaS ARR/NDR, Cap Table/ASC 260, Working Capital KPIs, Debt Covenants, Benford Forensics, Multi-Period Variance Bridge)
- * (Total weights = 2×2% + 96×1% = 100% EXACT!)
+ * Orchestrates ALL 99 deterministic Crossfoot financial verification engines in a single zero-upload pass (weights sum = 100%: 1×2% + 98×1% = 100% EXACT!).
+ *  1. Core Excel AST Formula Verification Pillar (2% × 1 = 2%)
+ *  2..92. Institutional Accounting, Valuation & Vertical Sector Pillars (1% each × 91 = 91%, incl. 36. DOT Form 41 / IATA Aviation through 91. Railcar/Intermodal/Ports and 92. Clinical Diagnostics, Reference Labs & Molecular Oncology!)
+ * 93..99. Cross-Cutting Financial & Forensic Pillars (1% each × 7 = 7%: ASC 830 FX, SaaS ARR/NDR, Cap Table/ASC 260, Working Capital KPIs, Debt Covenants, Benford Forensics, Multi-Period Variance Bridge)
+ * (Total weights = 1×2% + 98×1% = 100% EXACT!)
  *
  * Produces:
  *  - Weighted Composite Institutional Diligence Score (`0..100`, Grade `A+..F`) scoring ONLY applicable pillars
@@ -123,6 +123,7 @@ import { runSpaceSatellitesAudit, formatSpaceMoney, type SpaceAuditReport } from
 import { runCybersecurityObservabilityAudit, formatCyberMoney, type CyberAuditReport } from "./cybersecurityObservabilityAudit.ts";
 import { runHospitalityCruiseResortsAudit, formatHospMoney, type HospAuditReport } from "./hospitalityResortsCruiseGamingAudit.ts";
 import { runRailcarIntermodalTerminalsAudit, formatRailMoney, type RailAuditReport } from "./railcarIntermodalTerminalsAudit.ts";
+import { runClinicalDiagnosticsLabsAudit, formatDiagMoney, type DiagAuditReport } from "./clinicalDiagnosticsLabsAudit.ts";
 
 export type DiligencePillarId =
   | "EXCEL_AST"
@@ -216,6 +217,7 @@ export type DiligencePillarId =
   | "CYBERSECURITY_OBSERVABILITY"
   | "HOSPITALITY_CRUISE_RESORTS"
   | "RAILCAR_INTERMODAL_TERMINALS"
+  | "CLINICAL_DIAGNOSTICS_LABS"
   | "FX_TRANSLATION"
   | "SAAS_COHORT"
   | "CAP_TABLE"
@@ -360,6 +362,7 @@ export interface DealRoomDiligenceReport {
   cyberAudit?: CyberAuditReport;
   hospAudit?: HospAuditReport;
   railAudit?: RailAuditReport;
+  diagAudit?: DiagAuditReport;
   fx?: FxTranslationAuditReport;
   saas?: SaasCohortAuditReport;
   capTable?: CapTableAuditReport;
@@ -599,7 +602,7 @@ export function runExecutiveDiligenceSuite(
         name: "3-Statement Model Audit",
         status: maStatus,
         score: maScore,
-        weight: 2,
+        weight: 1,
         passCount: modelAudit.passCount,
         warningCount: modelAudit.warningCount,
         failCount: modelAudit.failCount,
@@ -634,7 +637,7 @@ export function runExecutiveDiligenceSuite(
         name: "3-Statement Model Audit",
         status: "NOT_APPLICABLE",
         score: null,
-        weight: 2,
+        weight: 1,
         passCount: 0,
         warningCount: 0,
         failCount: 0,
@@ -647,7 +650,7 @@ export function runExecutiveDiligenceSuite(
       name: "3-Statement Model Audit",
       status: "NOT_APPLICABLE",
       score: null,
-      weight: 2,
+      weight: 1,
       passCount: 0,
       warningCount: 0,
       failCount: 0,
@@ -13023,7 +13026,207 @@ export function runExecutiveDiligenceSuite(
     });
   }
 
-  // ── Pillar 92: Multi-Currency ASC 830 FX & Constant-Currency Audit (Weight 1 — 2×2% + 96×1% = 100%) ──
+  // ── Pillar 92: Institutional Clinical Diagnostics, Reference Labs & Molecular Oncology (Weight 1 — v12.1.0: 1×2% + 98×1% = 100% EXACT!) ──
+  const diagAudit = runClinicalDiagnosticsLabsAudit(
+    {
+      xlsxModel: input.xlsxModel,
+      pdfDoc: input.pdfModel,
+      sourceName: input.xlsxModel?.fileName ?? input.pdfModel?.fileName,
+    },
+    { materiality: safeMateriality },
+  );
+  if (diagAudit.overallStatus !== "INCOMPLETE") {
+    for (const w of diagAudit.warnings) addWarning(w);
+    const dFails = diagAudit.checks.filter((c) => c.status === "FAIL");
+    const isCascadingDiagDerived = (c: (typeof diagAudit.checks)[number]): boolean => {
+      if (c.kind === "DIAG_DOMAIN_PROOF" || c.kind === "DIAG_EVAL_ERROR") return false;
+      const samePerFails = dFails.filter((o) => o.sheetName === c.sheetName && o.period === c.period && o.id !== c.id);
+      const sched = diagAudit.schedule.find((s) => s.sheetName === c.sheetName && s.period === c.period);
+      if (!sched) return false;
+      const schedScale = sched.moneyScale ?? 1;
+      const tightMoneyRel = (v: number) =>
+        safeMateriality === 0 ? Math.max(1e-6, Math.abs(v) * 1e-9) : Math.max(safeMateriality ?? 0, schedScale * 0.6, Math.abs(v) * 0.002, 1.0);
+      const pctCascTol = safeMateriality === 0 ? 1e-4 : 0.25;
+      const ratioCascTol = safeMateriality === 0 ? 1e-4 : 0.05;
+      const cntCascTol = (v: number) => (safeMateriality === 0 ? 1e-6 : Math.max(1.0, Math.abs(v) * 0.002));
+
+      const revFail = samePerFails.find((o) => o.kind === "DIAG_REV_MIX_PROOF" && o.unit === "MONEY");
+      const gtnFail = samePerFails.find((o) => o.kind === "DIAG_GTN_ASC606_PROOF" && o.unit === "MONEY");
+      const tprFail = samePerFails.find((o) => o.kind === "DIAG_REQUISITION_PROOF" && o.unit === "RATIO");
+      const pscRfFail = samePerFails.find((o) => o.kind === "DIAG_PSC_ROLLFORWARD_PROOF" && o.unit === "COUNT");
+      const gpFail = samePerFails.find((o) => o.kind === "DIAG_GROSS_MARGIN_PROOF" && o.unit === "MONEY");
+      const ebFail = samePerFails.find((o) => o.kind === "DIAG_EBITDA_BRIDGE_PROOF" && o.unit === "MONEY");
+      const capexFail = samePerFails.find((o) => o.kind === "DIAG_CAPEX_SPLIT_PROOF" && o.unit === "MONEY");
+      const fcfFail = samePerFails.find((o) => o.kind === "DIAG_FCF_CONV_PROOF" && o.unit === "MONEY");
+      const ndFail = samePerFails.find((o) => o.kind === "DIAG_NET_DEBT_PROOF" && o.unit === "MONEY");
+
+      if (c.kind === "DIAG_PSC_CARRYFORWARD_PROOF") {
+        const prevSched = diagAudit.schedule.find(
+          (s) => s.sheetName === c.sheetName && s.seriesKey === sched.seriesKey && s.seqStep === sched.seqStep - 1,
+        );
+        if (prevSched) {
+          const prevMatches = dFails.some(
+            (o) =>
+              o.sheetName === c.sheetName &&
+              o.period === prevSched.period &&
+              o.kind === "DIAG_PSC_ROLLFORWARD_PROOF" &&
+              o.unit === "COUNT" &&
+              typeof o.expectedValue === "number" &&
+              typeof c.actualValue === "number" &&
+              Math.abs(c.actualValue - o.expectedValue) <= cntCascTol(o.expectedValue),
+          );
+          if (prevMatches) return true;
+        }
+        if (pscRfFail && sched.endPscCenters !== undefined && typeof c.expectedValue === "number") {
+          const inferredBeg = sched.endPscCenters - (sched.pscAdded ?? 0) + Math.abs(sched.pscClosed ?? 0);
+          if (Math.abs(c.expectedValue - inferredBeg) <= cntCascTol(inferredBeg)) return true;
+        }
+      }
+      if (c.kind === "DIAG_PSC_ROLLFORWARD_PROOF" && c.unit === "PCT" && pscRfFail && typeof pscRfFail.expectedValue === "number" && sched.begPscCenters && sched.begPscCenters > 0 && typeof c.actualValue === "number") {
+        if (Math.abs(c.actualValue - ((pscRfFail.expectedValue - sched.begPscCenters) / sched.begPscCenters) * 100) <= pctCascTol) return true;
+      }
+      // Single typo in Requisitions or Tests breaks Tests/Req AND Requisition/Test Revenue!
+      if (c.kind === "DIAG_REQUISITION_PROOF" && c.unit === "MONEY" && tprFail && sched.testsPerRequisition && sched.testsPerRequisition > 0 && typeof c.actualValue === "number") {
+        if (/Requisition Volume/i.test(c.title) && sched.testVolume !== undefined && sched.revPerRequisition !== undefined) {
+          const trueReq = sched.testVolume / sched.testsPerRequisition;
+          const expR = trueReq * sched.revPerRequisition;
+          if (Math.abs(c.actualValue - expR) <= Math.max(tightMoneyRel(expR), Math.abs(expR) * 0.005)) return true;
+        }
+        if (/Test Volume/i.test(c.title) && sched.requisitionVolume !== undefined && sched.revPerTest !== undefined) {
+          const trueTests = sched.requisitionVolume * sched.testsPerRequisition;
+          const expR = trueTests * sched.revPerTest;
+          if (Math.abs(c.actualValue - expR) <= Math.max(tightMoneyRel(expR), Math.abs(expR) * 0.005)) return true;
+        }
+      }
+      const rootRev = revFail ?? gtnFail;
+      if (rootRev && typeof rootRev.expectedValue === "number" && rootRev.expectedValue > 0 && typeof c.actualValue === "number") {
+        const expTotRev = rootRev.expectedValue;
+        if (c.kind === "DIAG_GTN_ASC606_PROOF" && c.unit === "MONEY" && revFail && sched.grossBilledCharges !== undefined && sched.contractualAllowances !== undefined) {
+          const expNet = sched.grossBilledCharges - Math.abs(sched.contractualAllowances);
+          if (Math.abs(expTotRev - expNet) <= tightMoneyRel(expNet)) return true;
+        }
+        if (c.kind === "DIAG_GTN_ASC606_PROOF" && c.unit === "PCT" && sched.grossBilledCharges && sched.grossBilledCharges > 0) {
+          if (Math.abs(c.actualValue - (expTotRev / sched.grossBilledCharges) * 100) <= pctCascTol) return true;
+          // RT111-10: Single typo in Gross Billed Charges breaks GTN Money AND Net Realization %!
+          const netRef = sched.netPatientRev ?? sched.totalRevenue;
+          if (gtnFail && netRef !== undefined && sched.contractualAllowances !== undefined) {
+            const trueGross = netRef + Math.abs(sched.contractualAllowances);
+            if (trueGross > 0 && Math.abs(c.actualValue - (netRef / trueGross) * 100) <= pctCascTol) return true;
+          }
+        }
+        if (c.kind === "DIAG_REV_MIX_PROOF" && c.unit === "PCT") {
+          if (sched.esotericMolecularRev !== undefined && Math.abs(c.actualValue - (sched.esotericMolecularRev / expTotRev) * 100) <= pctCascTol) return true;
+          if (sched.totalRevenue && sched.totalRevenue > 0) {
+            const inferredEso = sched.totalRevenue - (sched.routineCoreRev ?? 0) - (sched.otherLabRev ?? 0);
+            if (inferredEso >= 0 && Math.abs(c.actualValue - (inferredEso / sched.totalRevenue) * 100) <= pctCascTol) return true;
+          }
+        }
+        if (c.kind === "DIAG_REQUISITION_PROOF" && c.unit === "MONEY" && typeof c.expectedValue === "number") {
+          if (Math.abs(expTotRev - c.expectedValue) <= Math.max(tightMoneyRel(c.expectedValue), Math.abs(c.expectedValue) * 0.005)) return true;
+        }
+        if (c.kind === "DIAG_GROSS_MARGIN_PROOF" && c.unit === "MONEY" && sched.costOfServices !== undefined) {
+          const expGp = expTotRev - Math.abs(sched.costOfServices);
+          if (Math.abs(c.actualValue - expGp) <= tightMoneyRel(expGp)) return true;
+        }
+        if (c.kind === "DIAG_GROSS_MARGIN_PROOF" && c.unit === "PCT") {
+          if (/Gross Margin/i.test(c.title) && sched.grossProfit !== undefined && Math.abs(c.actualValue - (sched.grossProfit / expTotRev) * 100) <= pctCascTol) return true;
+          if (/Lab Labor/i.test(c.title) && sched.labLaborExpense !== undefined && Math.abs(c.actualValue - (Math.abs(sched.labLaborExpense) / expTotRev) * 100) <= pctCascTol) return true;
+        }
+        if (c.kind === "DIAG_RD_INTENSITY_PROOF" && sched.rdExpense !== undefined) {
+          if (Math.abs(c.actualValue - (Math.abs(sched.rdExpense) / expTotRev) * 100) <= pctCascTol) return true;
+        }
+        if (c.kind === "DIAG_EBITDA_BRIDGE_PROOF" && c.unit === "PCT" && sched.adjEbitda !== undefined) {
+          if (Math.abs(c.actualValue - (sched.adjEbitda / expTotRev) * 100) <= pctCascTol) return true;
+        }
+        if (c.kind === "DIAG_DSO_AR_PROOF" && sched.accountsReceivable !== undefined && sched.annualizationFactor > 0) {
+          const expD = (sched.accountsReceivable / (expTotRev * sched.annualizationFactor)) * 365;
+          const dsoCascTol = safeMateriality === 0 ? 1e-4 : Math.max(1.0, Math.abs(expD) * 0.015);
+          if (Math.abs(c.actualValue - expD) <= dsoCascTol) return true;
+        }
+        if (c.kind === "DIAG_CAPEX_SPLIT_PROOF" && c.unit === "PCT" && sched.totalCapex !== undefined) {
+          if (Math.abs(c.actualValue - (Math.abs(sched.totalCapex) / expTotRev) * 100) <= pctCascTol) return true;
+        }
+      }
+      if (gpFail && typeof gpFail.expectedValue === "number" && c.kind === "DIAG_GROSS_MARGIN_PROOF" && c.unit === "PCT" && /Gross Margin/i.test(c.title) && sched.totalRevenue && sched.totalRevenue > 0 && typeof c.actualValue === "number") {
+        if (Math.abs(c.actualValue - (gpFail.expectedValue / sched.totalRevenue) * 100) <= pctCascTol) return true;
+      }
+      if (ebFail && typeof ebFail.expectedValue === "number" && ebFail.expectedValue > 0 && typeof c.actualValue === "number") {
+        if (c.kind === "DIAG_EBITDA_BRIDGE_PROOF" && c.unit === "PCT" && sched.totalRevenue && sched.totalRevenue > 0) {
+          if (Math.abs(c.actualValue - (ebFail.expectedValue / sched.totalRevenue) * 100) <= pctCascTol) return true;
+        }
+        if (c.kind === "DIAG_FCF_CONV_PROOF" && c.unit === "PCT" && sched.freeCashFlow !== undefined) {
+          if (Math.abs(c.actualValue - (sched.freeCashFlow / ebFail.expectedValue) * 100) <= pctCascTol) return true;
+        }
+        if (c.kind === "DIAG_NET_DEBT_PROOF" && c.unit === "RATIO" && sched.netDebt !== undefined && sched.annualizationFactor > 0) {
+          if (Math.abs(c.actualValue - sched.netDebt / (ebFail.expectedValue * sched.annualizationFactor)) <= ratioCascTol) return true;
+        }
+        if (c.kind === "DIAG_INTEREST_COVERAGE_PROOF" && sched.interestExpense && Math.abs(sched.interestExpense) > 0) {
+          if (Math.abs(c.actualValue - ebFail.expectedValue / Math.abs(sched.interestExpense)) <= ratioCascTol) return true;
+        }
+      }
+      if (capexFail && typeof capexFail.expectedValue === "number" && typeof c.actualValue === "number") {
+        if (c.kind === "DIAG_CAPEX_SPLIT_PROOF" && c.unit === "PCT" && sched.totalRevenue && sched.totalRevenue > 0) {
+          if (Math.abs(c.actualValue - (capexFail.expectedValue / sched.totalRevenue) * 100) <= pctCascTol) return true;
+        }
+        if (c.kind === "DIAG_FCF_CONV_PROOF" && c.unit === "MONEY" && sched.operatingCashFlow !== undefined) {
+          const expFcf = sched.operatingCashFlow - capexFail.expectedValue;
+          if (Math.abs(c.actualValue - expFcf) <= tightMoneyRel(expFcf)) return true;
+        }
+        if (c.kind === "DIAG_FCF_CONV_PROOF" && c.unit === "PCT" && sched.operatingCashFlow !== undefined && sched.adjEbitda && sched.adjEbitda > 0) {
+          const expFcf = sched.operatingCashFlow - capexFail.expectedValue;
+          if (Math.abs(c.actualValue - (expFcf / sched.adjEbitda) * 100) <= pctCascTol) return true;
+        }
+      }
+      if (fcfFail && typeof fcfFail.expectedValue === "number" && c.kind === "DIAG_FCF_CONV_PROOF" && c.unit === "PCT" && sched.adjEbitda && sched.adjEbitda > 0 && typeof c.actualValue === "number") {
+        if (Math.abs(c.actualValue - (fcfFail.expectedValue / sched.adjEbitda) * 100) <= pctCascTol) return true;
+      }
+      if (ndFail && typeof ndFail.expectedValue === "number" && c.kind === "DIAG_NET_DEBT_PROOF" && c.unit === "RATIO" && sched.adjEbitda && sched.adjEbitda > 0 && sched.annualizationFactor > 0 && typeof c.actualValue === "number") {
+        if (Math.abs(c.actualValue - ndFail.expectedValue / (sched.adjEbitda * sched.annualizationFactor)) <= ratioCascTol) return true;
+      }
+      return false;
+    };
+    const distinctDiagFails = dFails.filter((c) => !isCascadingDiagDerived(c));
+    const diagScore = Math.max(0, Math.round(100 - distinctDiagFails.length * 25 - diagAudit.warningCount * 8));
+    const dTags: string[] = [];
+    const dCcy = diagAudit.metrics.currency;
+    if (diagAudit.metrics.latestTotalRevenue !== undefined) dTags.push(`Rev ${formatDiagMoney(diagAudit.metrics.latestTotalRevenue, dCcy)}`);
+    if (diagAudit.metrics.latestRevPerRequisition !== undefined) dTags.push(`Rev/Req ${formatDiagMoney(diagAudit.metrics.latestRevPerRequisition, dCcy)}`);
+    if (diagAudit.metrics.latestGrossMarginPct !== undefined) dTags.push(`GM ${diagAudit.metrics.latestGrossMarginPct.toFixed(1)}%`);
+    if (diagAudit.metrics.latestDsoDays !== undefined) dTags.push(`DSO ${diagAudit.metrics.latestDsoDays.toFixed(0)}d`);
+    pillars.push({
+      id: "CLINICAL_DIAGNOSTICS_LABS",
+      name: "Clinical Diagnostics & Reference Labs",
+      status: diagAudit.overallStatus,
+      score: diagScore,
+      weight: 1,
+      passCount: diagAudit.passCount,
+      warningCount: diagAudit.warningCount,
+      failCount: diagAudit.failCount,
+      headline: `${diagAudit.metrics.subsectorLabel} (${diagAudit.metrics.periodCount} periods${dTags.length > 0 ? ` · ${dTags.join(" · ")}` : ""}): ${diagAudit.passCount} Pass · ${diagAudit.warningCount} Warn · ${diagAudit.failCount} Fail`,
+    });
+    for (const c of diagAudit.checks) {
+      if (c.status === "FAIL") {
+        const isDerived = isCascadingDiagDerived(c);
+        pushFlag("CLINICAL_DIAGNOSTICS_LABS", "Clinical Diagnostics & Reference Labs", isDerived ? "HIGH" : "CRITICAL", "RED", c.title, c.detail, c.refs);
+      } else if (c.status === "WARNING") {
+        pushFlag("CLINICAL_DIAGNOSTICS_LABS", "Clinical Diagnostics & Reference Labs", "MEDIUM", "AMBER", c.title, c.detail, c.refs);
+      }
+    }
+  } else {
+    pillars.push({
+      id: "CLINICAL_DIAGNOSTICS_LABS",
+      name: "Clinical Diagnostics & Reference Labs",
+      status: "NOT_APPLICABLE",
+      score: null,
+      weight: 1,
+      passCount: 0,
+      warningCount: 0,
+      failCount: 0,
+      headline: "No Clinical Diagnostics, Reference Lab, Molecular Oncology or Plasma Collection schedule detected.",
+    });
+  }
+
+  // ── Pillar 93: Multi-Currency ASC 830 FX & Constant-Currency Audit (Weight 1 — 1×2% + 98×1% = 100%) ──
   const fxMat =
     safeMateriality !== undefined
       ? safeMateriality
@@ -13495,6 +13698,7 @@ export function runExecutiveDiligenceSuite(
     cyberAudit,
     hospAudit,
     railAudit,
+    diagAudit,
     fx,
     saas,
     capTable,
