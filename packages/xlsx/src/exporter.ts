@@ -262,6 +262,7 @@ import {
   formatReinsMoney,
   formatCmbsMoney,
   formatBaselMoney,
+  formatPrimeMoney,
   type CommodityAuditReport,
   type SovereignMuniAuditReport,
   type QuantAttribAuditReport,
@@ -269,6 +270,7 @@ import {
   type ReinsuranceAuditReport,
   type CmbsRmbsAuditReport,
   type BaselCapitalAuditReport,
+  type PrimeBrokerageAuditReport,
   type SaasCohortAuditReport,
   type EngagementMetadata,
   type ForensicAuditReport,
@@ -21349,5 +21351,225 @@ export function exportBaselCapitalAuditXlsx(
   return buildCleanXlsxBytes([
     { name: "_Crossfoot_Basel_Capital_Audit", rows: [...metaRows, ...summaryRows, ...checkRows, ...warningRows] },
     { name: "_Crossfoot_Basel_RWA_Schedule", rows: schedRows },
+  ]);
+}
+
+/**
+ * HISTORIC v15.2.0 (1,650 CANONICAL FNS · 30th ENTERPRISE SUPER-ENGINE!!):
+ * Export 2-tab live-formula Institutional Prime Brokerage, Hedge Fund Margin & Rule 15c3-3 Rehypothecation Audit
+ * (`_Crossfoot_Prime_Margin_Audit` + `_Crossfoot_Prime_Book_Schedule`).
+ */
+export function exportPrimeBrokerageMarginAuditXlsx(
+  report: PrimeBrokerageAuditReport,
+  meta?: EngagementMetadata,
+): Uint8Array {
+  const safeText = (v: unknown): string => {
+    const s = String(v ?? "")
+      .replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f\u00AD\u061C\u200B-\u200F\u2028-\u202E\u2060-\u2069\uFEFF\uFFFE\uFFFF]/g, "")
+      .slice(0, 32000);
+    return /^(?:[=+\-@\t\r\n]|\s+[=+\-@])/.test(s) ? `'${s}` : s;
+  };
+
+  const m = report.metrics;
+  const ccy = m.currency || "USD";
+  const moneyStyleIdx = ccy === "USD" ? 7 : 5;
+  const pctStyleIdx = 4;
+  const fm = (v?: number) => (v !== undefined && Number.isFinite(v) ? formatPrimeMoney(v, ccy) : "—");
+  const fp = (v?: number) => (v !== undefined && Number.isFinite(v) ? `${v.toFixed(2)}%` : "—");
+  const fbps = (v?: number) => (v !== undefined && Number.isFinite(v) ? `${v.toFixed(0)} bps` : "—");
+
+  const metaRows: SimpleSheetInput["rows"] = [
+    ["Crossfoot Institutional Prime Brokerage, Hedge Fund Margin (Reg T / TIMS) & Rehypothecation Audit", "", `Engine v${report.version}`],
+    ["Source Prime Statement / Model", safeText(report.sourceName), report.sourceKind.toUpperCase()],
+    ["Fund / Manager", safeText(meta?.clientName ?? "—"), ""],
+    ["Valuation Date / Period", safeText(meta?.engagementPeriod ?? "—"), ""],
+    ["Prepared By / Reviewer", safeText(`${meta?.preparedBy ?? "—"} / ${meta?.reviewer ?? "—"}`), ""],
+    ["Evaluated At (UTC)", safeText(report.evaluatedAtIso), ""],
+    ["Overall Status / Score", safeText(report.overallStatus), safeText(`${m.primeScore}/100 (${m.primeGrade})`)],
+    [],
+  ];
+
+  const hasChecks = report.checks.length > 0;
+  const firstCheckRow = metaRows.length + 13; // row 21 exact!
+  const lastCheckRow = firstCheckRow + Math.max(0, report.checks.length - 1);
+
+  const summaryRows: SimpleSheetInput["rows"] = [
+    ["Key Prime Brokerage Exposure, Margin Liquidity & Financing KPIs", "Value", "Context"],
+    [
+      "Total Audit Proofs",
+      hasChecks ? { formula: `=COUNTA(A${firstCheckRow}:A${lastCheckRow})`, value: report.checks.length } : 0,
+      "Live proof count",
+    ],
+    [
+      "Checks Passed (GREEN)",
+      hasChecks ? { formula: `=COUNTIF(G${firstCheckRow}:G${lastCheckRow},"PASS")`, value: report.passCount } : 0,
+      "Live PASS count",
+    ],
+    [
+      "Checks Warning (AMBER)",
+      hasChecks ? { formula: `=COUNTIF(G${firstCheckRow}:G${lastCheckRow},"WARNING")`, value: report.warningCount } : 0,
+      "Live WARNING count",
+    ],
+    [
+      "Checks Failed (RED)",
+      hasChecks ? { formula: `=COUNTIF(G${firstCheckRow}:G${lastCheckRow},"FAIL")`, value: report.failCount } : 0,
+      "Live FAIL count",
+    ],
+    [
+      "Fund Net Asset Value (NAV)",
+      m.netAssetValue !== undefined && Number.isFinite(m.netAssetValue) ? { value: m.netAssetValue, styleIdx: moneyStyleIdx } : "—",
+      safeText(`Long ${fm(m.longMarketValue)} / Short ${fm(m.shortMarketValue)} / GMV ${fm(m.grossMarketValue)}`),
+    ],
+    [
+      "Gross & Net Exposure (%)",
+      m.grossExposurePct !== undefined && Number.isFinite(m.grossExposurePct) ? { value: m.grossExposurePct / 100, styleIdx: pctStyleIdx } : "—",
+      safeText(`Net ${fp(m.netExposurePct)} / Beta-Adj Net ${fp(m.betaAdjustedNetPct)} / L/S ${m.longShortRatioX !== undefined ? `${m.longShortRatioX.toFixed(2)}x` : "—"}`),
+    ],
+    [
+      "Margin Requirement & Utilization",
+      m.marginUtilizationPct !== undefined && Number.isFinite(m.marginUtilizationPct)
+        ? { value: m.marginUtilizationPct / 100, styleIdx: pctStyleIdx }
+        : "—",
+      safeText(`Margin Req ${fm(m.marginRequirement)} / Excess Margin ${fm(m.excessMargin)} (${fp(m.excessMarginPct)})`),
+    ],
+    [
+      "Net Financing & HTB Stock Loan Drag",
+      m.netFinancingDragBps !== undefined && Number.isFinite(m.netFinancingDragBps) ? Number(m.netFinancingDragBps.toFixed(1)) : "—",
+      safeText(`Drag ${fbps(m.netFinancingDragBps)} / Debit Int ${fm(m.marginDebitInterest)} / HTB ${fm(m.htbBorrowCost)} / Rebate ${fm(m.shortRebateIncome)}`),
+    ],
+    [
+      "SEC Rule 15c3-3 Rehypothecation & Prime Conc.",
+      m.rehypothecationRatioPct !== undefined && Number.isFinite(m.rehypothecationRatioPct)
+        ? { value: m.rehypothecationRatioPct / 100, styleIdx: pctStyleIdx }
+        : "—",
+      safeText(`Rehypo ${fp(m.rehypothecationRatioPct)} (<=140% cap) / Max Single-Prime ${fp(m.maxSinglePrimeSharePct)}`),
+    ],
+    [],
+    ["Check ID", "Category", "Audit Proof", "Expected", "Actual", "Unit", "Status", "Source Cells", "Detail"],
+  ];
+
+  const metricCell = (
+    v: number | undefined,
+    u: PrimeBrokerageAuditReport["checks"][number]["unit"],
+  ): SimpleSheetInput["rows"][number][number] => {
+    if (v === undefined || !Number.isFinite(v)) return "—";
+    if (u === "MONEY") return { value: v, styleIdx: moneyStyleIdx };
+    if (u === "PCT") return { value: v / 100, styleIdx: pctStyleIdx };
+    if (u === "BPS") return Number(v.toFixed(1));
+    return Number(v.toFixed(4));
+  };
+
+  const checkRows: SimpleSheetInput["rows"] = report.checks.map((c) => {
+    const uniqRefs = Array.from(
+      new Set(c.refs.map((r) => (r.sourceKind === "pdf" ? `${r.sheet} (${r.address})` : `${r.sheet}!${r.address}`))),
+    );
+    return [
+      safeText(c.id),
+      safeText(c.category),
+      safeText(c.title),
+      metricCell(c.expectedValue, c.unit),
+      metricCell(c.actualValue, c.unit),
+      safeText(c.unit === "MONEY" ? ccy : c.unit),
+      safeText(c.status),
+      safeText(uniqRefs.join(", ") || "—"),
+      safeText(c.detail),
+    ];
+  });
+
+  const moneyCell = (v?: number): SimpleSheetInput["rows"][number][number] =>
+    v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: moneyStyleIdx } : "—";
+
+  const bookRows: SimpleSheetInput["rows"] = [
+    [
+      "Book / Counterparty",
+      "Prime Broker",
+      safeText(`Long MV (${ccy})`),
+      safeText(`Short MV (${ccy})`),
+      safeText(`Gross MV (${ccy})`),
+      safeText(`Net MV (${ccy})`),
+      safeText(`Margin Req (${ccy})`),
+      safeText(`Excess Margin (${ccy})`),
+      "Avg Borrow Fee (bps)",
+    ],
+  ];
+
+  if (report.books.length > 0) {
+    const firstRow = 2;
+    for (let i = 0; i < report.books.length; i++) {
+      const b = report.books[i]!;
+      const rNum = firstRow + i;
+      // RT142-14: Include long-only / short-only books cleanly in per-row live Gross & Net formulas!
+      const effGross =
+        b.grossMv ??
+        (b.longMv !== undefined || b.shortMv !== undefined ? Math.abs(b.longMv ?? 0) + Math.abs(b.shortMv ?? 0) : undefined);
+      const effNet =
+        b.netMv ??
+        (b.longMv !== undefined || b.shortMv !== undefined ? (b.longMv ?? 0) - Math.abs(b.shortMv ?? 0) : undefined);
+      bookRows.push([
+        safeText(b.bookName),
+        safeText(b.primeBroker ?? "—"),
+        moneyCell(b.longMv),
+        moneyCell(b.shortMv),
+        b.grossMv !== undefined
+          ? moneyCell(b.grossMv)
+          : effGross !== undefined
+            ? { formula: `=IF(ISNUMBER(C${rNum}),C${rNum},0)+IF(ISNUMBER(D${rNum}),D${rNum},0)`, value: effGross, styleIdx: moneyStyleIdx }
+            : "—",
+        b.netMv !== undefined
+          ? moneyCell(b.netMv)
+          : effNet !== undefined
+            ? { formula: `=IF(ISNUMBER(C${rNum}),C${rNum},0)-IF(ISNUMBER(D${rNum}),D${rNum},0)`, value: effNet, styleIdx: moneyStyleIdx }
+            : "—",
+        moneyCell(b.marginReq),
+        moneyCell(b.excessMargin),
+        b.avgBorrowFeeBps !== undefined && Number.isFinite(b.avgBorrowFeeBps) ? Number(b.avgBorrowFeeBps.toFixed(1)) : "—",
+      ]);
+    }
+    const lastRow = firstRow + report.books.length - 1;
+    const hasL = report.books.some((b) => b.longMv !== undefined && Number.isFinite(b.longMv));
+    const hasS = report.books.some((b) => b.shortMv !== undefined && Number.isFinite(b.shortMv));
+    const hasG = report.books.some((b) => (b.grossMv ?? (b.longMv !== undefined || b.shortMv !== undefined ? Math.abs(b.longMv ?? 0) + Math.abs(b.shortMv ?? 0) : undefined)) !== undefined);
+    const hasN = report.books.some((b) => (b.netMv ?? (b.longMv !== undefined || b.shortMv !== undefined ? (b.longMv ?? 0) - Math.abs(b.shortMv ?? 0) : undefined)) !== undefined);
+    const hasM = report.books.some((b) => b.marginReq !== undefined && Number.isFinite(b.marginReq));
+    const hasE = report.books.some((b) => b.excessMargin !== undefined && Number.isFinite(b.excessMargin));
+    const sumL = report.books.reduce((a, b) => a + (b.longMv ?? 0), 0);
+    const sumS = report.books.reduce((a, b) => a + (b.shortMv ?? 0), 0);
+    const sumG = report.books.reduce((a, b) => a + (b.grossMv ?? (b.longMv !== undefined || b.shortMv !== undefined ? Math.abs(b.longMv ?? 0) + Math.abs(b.shortMv ?? 0) : 0)), 0);
+    const sumN = report.books.reduce((a, b) => a + (b.netMv ?? (b.longMv !== undefined || b.shortMv !== undefined ? (b.longMv ?? 0) - Math.abs(b.shortMv ?? 0) : 0)), 0);
+    const sumM = report.books.reduce((a, b) => a + (b.marginReq ?? 0), 0);
+    const sumE = report.books.reduce((a, b) => a + (b.excessMargin ?? 0), 0);
+    bookRows.push([
+      "Total Multi-Prime Portfolio",
+      "—",
+      hasL ? { formula: `=SUM(C${firstRow}:C${lastRow})`, value: sumL, styleIdx: moneyStyleIdx } : "—",
+      hasS ? { formula: `=SUM(D${firstRow}:D${lastRow})`, value: sumS, styleIdx: moneyStyleIdx } : "—",
+      hasG ? { formula: `=SUM(E${firstRow}:E${lastRow})`, value: sumG, styleIdx: moneyStyleIdx } : "—",
+      hasN ? { formula: `=SUM(F${firstRow}:F${lastRow})`, value: sumN, styleIdx: moneyStyleIdx } : "—",
+      hasM ? { formula: `=SUM(G${firstRow}:G${lastRow})`, value: sumM, styleIdx: moneyStyleIdx } : "—",
+      hasE ? { formula: `=SUM(H${firstRow}:H${lastRow})`, value: sumE, styleIdx: moneyStyleIdx } : "—",
+      "—",
+    ]);
+  } else {
+    bookRows.push([
+      "Consolidated Prime Summary (No Book Schedule)",
+      "—",
+      moneyCell(m.longMarketValue),
+      moneyCell(m.shortMarketValue),
+      moneyCell(m.grossMarketValue),
+      moneyCell(m.netMarketValue),
+      moneyCell(m.marginRequirement),
+      moneyCell(m.excessMargin),
+      "—",
+    ]);
+  }
+
+  const warningRows: SimpleSheetInput["rows"] =
+    report.warnings.length > 0
+      ? [[], ["Warnings / Scope Notes", "Detail"], ...report.warnings.map((w, i) => [`WARN-${i + 1}`, safeText(w)])]
+      : [];
+
+  return buildCleanXlsxBytes([
+    { name: "_Crossfoot_Prime_Margin_Audit", rows: [...metaRows, ...summaryRows, ...checkRows, ...warningRows] },
+    { name: "_Crossfoot_Prime_Book_Schedule", rows: bookRows },
   ]);
 }

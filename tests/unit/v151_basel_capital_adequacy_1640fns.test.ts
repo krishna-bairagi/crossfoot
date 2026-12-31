@@ -20,7 +20,7 @@ import {
 
 describe("Crossfoot v15.1.0 — Enterprise Super-Engine #29 (Basel III / IV Capital Adequacy, RWA Floor, SLR/LCR/NSFR & CCAR) + 1,640 Canonical Functions", () => {
   test("1. Full Institutional G-SIB Basel III / IV Pillar 3 + CCAR + 4-Segment RWA Workbook passes 100/100 (A+) & exports live 2-tab .xlsx", async () => {
-    expect(CROSSFOOT_VERSION).toBe("15.1.0");
+    expect(CROSSFOOT_VERSION).toMatch(/^15\./);
     // Scale: $ in millions (banner)
     // Common Equity = 185,000; Regulatory Deductions = 25,000 -> CET1 = 160,000
     // AT1 = 20,000 -> Tier 1 = 180,000; Tier 2 = 30,000 -> Total Capital = 210,000

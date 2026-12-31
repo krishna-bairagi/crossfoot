@@ -371,6 +371,7 @@
         <button id="open-reins-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="reins-panel" title="Audit Institutional Actuarial Reinsurance Treaty, Quota-Share / Catastrophe XoL Layering, Probable Maximum Loss (PML), Combined Ratio &amp; Solvency II SCR / NAIC RBC Capital Adequacy">Reinsurance / XoL</button>
         <button id="open-cmbs-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="cmbs-panel" title="Audit Institutional Structured Credit CMBS &amp; RMBS Prepayment (CPR/PSA/SMM), CDR / Loss Severity Waterfall, Subordination Credit Enhancement &amp; Breakeven Default">CMBS / RMBS</button>
         <button id="open-basel-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="basel-panel" title="Audit Institutional Basel III / IV Bank Capital Adequacy (CET1, Tier 1, Total Capital), 72.5% Standardized Output Floor, RWA Density, SLR, LCR, NSFR &amp; CCAR Stress Capital Buffer (SCB)">Basel III / IV</button>
+        <button id="open-prime-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="prime-panel" title="Audit Institutional Prime Brokerage, Hedge Fund Margin Financing (Reg T / TIMS), Gross / Net / Beta-Adjusted Exposure, Short Rebate &amp; HTB Stock Loan Carry &amp; SEC Rule 15c3-3 140% Rehypothecation Cap">Prime Margin</button>
         <button id="open-dealroom-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="dealroom-panel" title="Run Unified 100-Pillar Institutional IC Deal-Room Diligence Suite &amp; Composite Score">IC Deal-Room Suite</button>
         <button id="open-model-diff-btn" class="mini-btn" type="button" title="Compare Excel Model v1 vs v2 cell-by-cell & formula-by-formula">Excel v1 vs v2 Diff</button>
         <button id="rollover-btn" class="mini-btn hidden" type="button">Compare Prior Q3 (Rollover)</button>
@@ -4459,6 +4460,37 @@
       </div>
     </section>
 
+    <!-- HISTORIC v15.2.0 (1,650 CANONICAL FUNCTIONS · 30th ENTERPRISE SUPER-ENGINE!!): Interactive Prime Brokerage, Hedge Fund Margin & Rehypothecation Drawer -->
+    <section id="prime-panel" class="panel prime-panel hidden" role="region" aria-label="Institutional Prime Brokerage, Hedge Fund Margin Financing Reg T and TIMS, Gross Net Beta Exposure, Short Rebate HTB Stock Loan and SEC Rule 15c3-3 Rehypothecation Audit">
+      <div class="panel-head">
+        <div class="pane-controls">
+          <h2>Prime Brokerage, Hedge Fund Margin (Reg T / TIMS), HTB &amp; Rule 15c3-3 Rehypothecation Audit</h2>
+          <span id="prime-summary" class="mono-sm" aria-live="polite"></span>
+        </div>
+        <div class="pane-controls">
+          <button id="prime-export-xlsx-btn" class="mini-btn" type="button" disabled>Prime Margin .xlsx</button>
+          <button id="prime-copy-md-btn" class="mini-btn" type="button" disabled>Copy Prime Memo</button>
+          <button id="close-prime-btn" class="mini-btn" type="button">Close</button>
+        </div>
+      </div>
+      <div id="prime-summary-grid" class="covenants-grid"></div>
+      <div class="table-wrap">
+        <table class="audit-table">
+          <thead>
+            <tr>
+              <th>ID</th>
+              <th>Exposure (Gross / Net / Beta), Margin Utilization, HTB Carry &amp; Rule 15c3-3 Rehypothecation Proof</th>
+              <th>Expected</th>
+              <th>Actual</th>
+              <th>Cells</th>
+              <th>Status</th>
+            </tr>
+          </thead>
+          <tbody id="prime-checks-tbody"></tbody>
+        </table>
+      </div>
+    </section>
+
     <!-- v3.0.0 / v12.2.0: Unified 100-Pillar Institutional IC Deal-Room Diligence Suite Drawer (100×1% = 100% EXACT!) -->
     <section id="dealroom-panel" class="panel dealroom-panel hidden">
       <div class="panel-head">
@@ -4734,7 +4766,7 @@
   </div>
 
   <footer class="footer">
-    <div><strong>Crossfoot v15.1.0</strong> &mdash; Automated mathematical tie-out (not a GAAP audit opinion or attestation). 100% client-side verification (<code>CSP connect-src 'none'</code>).</div>
+    <div><strong>Crossfoot v15.2.0</strong> &mdash; Automated mathematical tie-out (not a GAAP audit opinion or attestation). 100% client-side verification (<code>CSP connect-src 'none'</code>).</div>
   </footer>
 
   <script type="module" src="./main.js"></script>

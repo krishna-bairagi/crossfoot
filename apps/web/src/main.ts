@@ -324,6 +324,9 @@ import {
   formatBaselMoney,
   renderBaselCapitalMarkdown,
   runBaselCapitalAudit,
+  formatPrimeMoney,
+  renderPrimeBrokerageMarkdown,
+  runPrimeBrokerageMarginAudit,
   formatChemUnitMoney,
   buildSaasAuditMemoMarkdown,
   buildSignOffLedgerCsv,
@@ -577,6 +580,7 @@ import {
   type ReinsuranceAuditReport,
   type CmbsRmbsAuditReport,
   type BaselCapitalAuditReport,
+  type PrimeBrokerageAuditReport,
   type ReviewerSignOff,
   type RoundingMode,
   type SaasCohortAuditReport,
@@ -720,6 +724,7 @@ import {
   exportReinsuranceCatAuditXlsx,
   exportCmbsRmbsAuditXlsx,
   exportBaselCapitalAuditXlsx,
+  exportPrimeBrokerageMarginAuditXlsx,
   exportSaasCohortAuditXlsx,
   exportSensitivityXlsx,
   exportSurgicalAuditedXlsx,
@@ -952,6 +957,7 @@ interface StudioState {
   reinsReport: ReinsuranceAuditReport | null;
   cmbsReport: CmbsRmbsAuditReport | null;
   baselReport: BaselCapitalAuditReport | null;
+  primeReport: PrimeBrokerageAuditReport | null;
   dealRoomReport: DealRoomDiligenceReport | null;
   activeExcelRiskKind: string | null;
   excelRiskCursor: number;
@@ -1127,6 +1133,7 @@ const state: StudioState = {
   reinsReport: null,
   cmbsReport: null,
   baselReport: null,
+  primeReport: null,
   dealRoomReport: null,
   activeExcelRiskKind: null,
   excelRiskCursor: 0,
@@ -1858,6 +1865,8 @@ async function switchActiveBinderDoc(idx: number): Promise<void> {
   resetCmbsCopyState();
   state.baselReport = null;
   resetBaselCopyState();
+  state.primeReport = null;
+  resetPrimeCopyState();
   divRecapCopyGen++;
   if (divRecapCopyTimer) {
     clearTimeout(divRecapCopyTimer);
@@ -2054,6 +2063,8 @@ async function loadSamplePack(packId: string, opts?: { preserveBanner?: boolean 
   resetCmbsCopyState();
   state.baselReport = null;
   resetBaselCopyState();
+  state.primeReport = null;
+  resetPrimeCopyState();
   document.getElementById("binder-panel")?.classList.add("hidden");
   document.getElementById("model-diff-panel")?.classList.add("hidden");
   document.getElementById("export-model-diff-xlsx-btn")?.classList.add("hidden");
@@ -2301,6 +2312,12 @@ function recomputeReportAndRender(): void {
     else {
       state.baselReport = null;
       resetBaselCopyState();
+    }
+    const primePanelSolo = document.getElementById("prime-panel");
+    if (primePanelSolo && !primePanelSolo.classList.contains("hidden")) recomputeAndRenderPrimePanel();
+    else {
+      state.primeReport = null;
+      resetPrimeCopyState();
     }
     return;
   }
@@ -3153,6 +3170,13 @@ function recomputeReportAndRender(): void {
   } else {
     state.baselReport = null;
     resetBaselCopyState();
+  }
+  const primePanel = document.getElementById("prime-panel");
+  if (primePanel && !primePanel.classList.contains("hidden")) {
+    recomputeAndRenderPrimePanel();
+  } else {
+    state.primeReport = null;
+    resetPrimeCopyState();
   }
   // RT11-15: Keep #ixbrl-facts-view synced on materiality/rounding/recipe changes!
   if (state.ixbrlResult) {
@@ -4354,6 +4378,8 @@ function resetByodSessionState(): void {
   resetCmbsCopyState();
   state.baselReport = null;
   resetBaselCopyState();
+  state.primeReport = null;
+  resetPrimeCopyState();
   document.getElementById("binder-panel")?.classList.add("hidden");
   document.getElementById("model-diff-panel")?.classList.add("hidden");
   document.getElementById("export-model-diff-xlsx-btn")?.classList.add("hidden");
@@ -6030,6 +6056,7 @@ function wireEvents(): void {
   wireReinsPanelEvents();
   wireCmbsPanelEvents();
   wireBaselPanelEvents();
+  wirePrimePanelEvents();
   wireDealRoomPanelEvents();
   wireManualSnipDrag();
 }
@@ -6172,6 +6199,8 @@ function resetSensitivityAndRiskUi(): void {
   resetCmbsCopyState();
   state.baselReport = null;
   resetBaselCopyState();
+  state.primeReport = null;
+  resetPrimeCopyState();
   state.dealRoomReport = null;
   lastSensWorkbookFileName = "";
   const sensPanel = document.getElementById("sensitivity-panel");
@@ -8134,6 +8163,19 @@ function resetSensitivityAndRiskUi(): void {
   if (baselGrid) clearChildren(baselGrid);
   const baselTbody = document.getElementById("basel-checks-tbody");
   if (baselTbody) clearChildren(baselTbody);
+  document.getElementById("prime-panel")?.classList.add("hidden");
+  document.getElementById("open-prime-btn")?.setAttribute("aria-expanded", "false");
+  const primeSummary = document.getElementById("prime-summary");
+  if (primeSummary) primeSummary.textContent = "";
+  const primeExpBtn = document.getElementById("prime-export-xlsx-btn") as HTMLButtonElement | null;
+  if (primeExpBtn) primeExpBtn.disabled = true;
+  const primeCopyBtn = document.getElementById("prime-copy-md-btn") as HTMLButtonElement | null;
+  resetPrimeCopyState();
+  if (primeCopyBtn) primeCopyBtn.disabled = true;
+  const primeGrid = document.getElementById("prime-summary-grid");
+  if (primeGrid) clearChildren(primeGrid);
+  const primeTbody = document.getElementById("prime-checks-tbody");
+  if (primeTbody) clearChildren(primeTbody);
   const autoGrid = document.getElementById("auto-summary-grid");
   if (autoGrid) clearChildren(autoGrid);
   const autoTbody = document.getElementById("auto-checks-tbody");
@@ -39249,6 +39291,250 @@ function wireBaselPanelEvents(): void {
     } catch {
       if (gen === baselCopyGen) {
         showErrorBanner("Clipboard write blocked by browser — download Basel III / IV .xlsx instead.");
+      }
+    }
+  });
+}
+
+// ── HISTORIC v15.2.0 (1,650 CANONICAL FUNCTIONS · 30th ENTERPRISE SUPER-ENGINE!!): Prime Brokerage, Hedge Fund Margin & Rehypothecation Drawer ──
+let primeCopyGen = 0;
+let primeCopyTimer: ReturnType<typeof setTimeout> | null = null;
+
+function resetPrimeCopyState(): void {
+  primeCopyGen++;
+  if (primeCopyTimer) {
+    clearTimeout(primeCopyTimer);
+    primeCopyTimer = null;
+  }
+  const copyBtn = document.getElementById("prime-copy-md-btn");
+  if (copyBtn) copyBtn.textContent = "Copy Prime Memo";
+}
+
+function closePrimePanel(): void {
+  const panel = document.getElementById("prime-panel");
+  const openBtn = document.getElementById("open-prime-btn");
+  if (panel) panel.classList.add("hidden");
+  if (openBtn) openBtn.setAttribute("aria-expanded", "false");
+  resetPrimeCopyState();
+}
+
+function recomputeAndRenderPrimePanel(): void {
+  const summaryEl = document.getElementById("prime-summary");
+  const gridEl = document.getElementById("prime-summary-grid");
+  const tbody = document.getElementById("prime-checks-tbody");
+  const exportBtn = document.getElementById("prime-export-xlsx-btn") as HTMLButtonElement | null;
+  const copyBtn = document.getElementById("prime-copy-md-btn") as HTMLButtonElement | null;
+  if (!summaryEl || !gridEl || !tbody) return;
+  resetPrimeCopyState();
+  clearChildren(gridEl);
+  clearChildren(tbody);
+
+  const activePdf = state.pdfModel && (state.pdfModel.tables.length > 0 || state.pdfModel.narrativeClaims.length > 0) ? state.pdfModel : undefined;
+  if (!state.xlsxModel && !activePdf) {
+    summaryEl.textContent = "Upload an Excel (.xlsx / .csv) or PDF Prime Brokerage Margin, Reg T / TIMS, or Multi-Prime Exposure statement first.";
+    if (exportBtn) exportBtn.disabled = true;
+    if (copyBtn) copyBtn.disabled = true;
+    state.primeReport = null;
+    return;
+  }
+
+  const matDollars = Number(state.materialityMicro) / 1_000_000;
+  const matSelectEl = document.getElementById("materiality-select") as HTMLSelectElement | null;
+  const explicitZeroMat = Boolean(matSelectEl && matSelectEl.value === "custom" && matDollars === 0);
+  const report = runPrimeBrokerageMarginAudit(
+    { xlsxModel: state.xlsxModel ?? undefined, pdfModel: activePdf },
+    { materiality: matDollars > 0 ? matDollars : explicitZeroMat ? 0 : undefined },
+  );
+  state.primeReport = report;
+
+  if (report.overallStatus === "INCOMPLETE") {
+    summaryEl.textContent = report.warnings[0] || "No Institutional Prime Brokerage, Hedge Fund Margin, or Multi-Prime Exposure statement detected.";
+    if (exportBtn) exportBtn.disabled = true;
+    if (copyBtn) copyBtn.disabled = true;
+    return;
+  }
+  if (exportBtn) exportBtn.disabled = false;
+  if (copyBtn) copyBtn.disabled = false;
+
+  const m = report.metrics;
+  const ccy = m.currency || "USD";
+  const fm = (v?: number) => (v !== undefined && Number.isFinite(v) ? formatPrimeMoney(v, ccy) : "—");
+  const fp = (v?: number) => (v !== undefined && Number.isFinite(v) ? `${v.toFixed(2)}%` : "—");
+  const fbps = (v?: number) => (v !== undefined && Number.isFinite(v) ? `${v.toFixed(0)} bps` : "—");
+  const warnSuffix = report.warnings.length > 0 ? ` · ⚠ ${report.warnings.length} note${report.warnings.length === 1 ? "" : "s"}` : "";
+  summaryEl.textContent = `Prime Margin ${m.primeScore}/100 (${m.primeGrade}) · ${report.overallStatus} · Gross ${fp(m.grossExposurePct)} · Margin Util ${fp(m.marginUtilizationPct)} · Rehypo ${fp(m.rehypothecationRatioPct)} · ${report.passCount} Pass · ${report.warningCount} Watch · ${report.failCount} Fail${warnSuffix}`;
+
+  const cardSt = (list: PrimeBrokerageAuditReport["checks"]): "PASS" | "WARNING" | "FAIL" | "N/A" =>
+    list.length === 0 ? "N/A" : list.some((c) => c.status === "FAIL") ? "FAIL" : list.some((c) => c.status === "WARNING") ? "WARNING" : "PASS";
+  const addCard = (title: string, status: "PASS" | "WARNING" | "FAIL" | "N/A", lines: string[]) => {
+    const card = el("div", "covenant-card");
+    const head = el("div", "covenant-card-head");
+    head.appendChild(el("strong", "", title));
+    head.appendChild(
+      el(
+        "span",
+        `sev-badge ${status === "FAIL" ? "sev-red" : status === "WARNING" ? "sev-amber" : status === "N/A" ? "" : "sev-green"}`,
+        status === "WARNING" ? "WATCH" : status,
+      ),
+    );
+    card.appendChild(head);
+    for (const ln of lines) card.appendChild(el("div", "mono-sm", ln));
+    gridEl.appendChild(card);
+  };
+
+  const cErr = report.checks.filter((c) => c.kind === "PRIME_EVAL_ERROR");
+  const cExp = report.checks.filter((c) => c.kind === "PRIME_EXPOSURE_NAV");
+  const cMar = report.checks.filter((c) => c.kind === "PRIME_MARGIN_REQ");
+  const cFin = report.checks.filter((c) => c.kind === "PRIME_FINANCING_HTB");
+  const cBk = report.checks.filter((c) => c.kind === "PRIME_BOOK_SCHEDULE");
+
+  if (cErr.length > 0) {
+    addCard("Formula Integrity Gate", "FAIL", [
+      `${cErr.length} live formula error${cErr.length === 1 ? "" : "s"} detected on Prime Margin sheets`,
+      "Excess margin, exposure & rehypothecation limits cannot be certified until broken formulas are fixed",
+    ]);
+  }
+  addCard("NAV & Portfolio Exposure", cardSt(cExp), [
+    `NAV: ${fm(m.netAssetValue)} · GMV: ${fm(m.grossMarketValue)} (${fp(m.grossExposurePct)})`,
+    `Net: ${fp(m.netExposurePct)} · Beta-Adj Net: ${fp(m.betaAdjustedNetPct)}`,
+  ]);
+  addCard("Reg T / TIMS Margin Liquidity", cardSt(cMar), [
+    `Margin Req: ${fm(m.marginRequirement)} (${fp(m.marginUtilizationPct)} Util)`,
+    `Excess Margin: ${fm(m.excessMargin)} (${fp(m.excessMarginPct)} Buffer)`,
+  ]);
+  addCard("Financing, HTB & Rule 15c3-3", cardSt(cFin), [
+    `Net Financing Drag: ${fbps(m.netFinancingDragBps)} · HTB Cost: ${fm(m.htbBorrowCost)}`,
+    `Rehypothecation Ratio: ${fp(m.rehypothecationRatioPct)} (<= 140% Cap)`,
+  ]);
+  if (cBk.length > 0) {
+    addCard("Multi-Prime Counterparty Books", cardSt(cBk), [
+      `Books: ${m.bookCount} · Max Single-Prime Share: ${fp(m.maxSinglePrimeSharePct)}`,
+      `Book Total GMV: ${fm(m.bookTotalGrossMv)} · Book Margin: ${fm(m.bookTotalMarginReq)}`,
+    ]);
+  }
+  if (report.warnings.length > 0) {
+    const shown = report.warnings.slice(0, 4);
+    if (report.warnings.length > 4) shown.push(`…and ${report.warnings.length - 4} more note(s)`);
+    addCard(`Scope Notes & Warnings (${report.warnings.length})`, "WARNING", shown);
+  }
+
+  const fmtVal = (v: number | undefined, unit: PrimeBrokerageAuditReport["checks"][number]["unit"], c: string) => {
+    if (v === undefined || !Number.isFinite(v)) return "—";
+    if (unit === "PCT") return `${v.toFixed(2)}%`;
+    if (unit === "BPS") return `${v.toFixed(0)} bps`;
+    if (unit === "MULT") return `${v.toFixed(2)}×`;
+    return formatPrimeMoney(v, c);
+  };
+
+  const validSheetNames = new Set((state.xlsxModel?.sheets ?? []).map((s) => s.name.toLowerCase()));
+  for (const c of report.checks) {
+    const tr = el("tr");
+    tr.appendChild(el("td", "mono-sm", c.id));
+    const tdDesc = el("td");
+    tdDesc.appendChild(el("div", "fw-600", c.title));
+    tdDesc.appendChild(el("div", "mono-sm muted", c.detail));
+    tr.appendChild(tdDesc);
+    tr.appendChild(el("td", "mono-sm", fmtVal(c.expectedValue, c.unit, c.currency || ccy)));
+    tr.appendChild(el("td", "mono-sm", fmtVal(c.actualValue, c.unit, c.currency || ccy)));
+    const tdRefs = el("td");
+    const seenRefKeys = new Set<string>();
+    const uniqRefs = c.refs.filter((r) => {
+      const k = `${r.sourceKind ?? "xlsx"}:${r.sheet}!${r.address}`;
+      if (seenRefKeys.has(k)) return false;
+      seenRefKeys.add(k);
+      return true;
+    });
+    if (uniqRefs.length === 0) {
+      tdRefs.appendChild(el("span", "mono-sm muted", "—"));
+    } else {
+      uniqRefs.forEach((r, idx) => {
+        if (idx > 0) tdRefs.appendChild(document.createTextNode(" "));
+        if (r.sourceKind !== "pdf" && validSheetNames.has(r.sheet.toLowerCase())) {
+          const btn = el("button", "cell-jump-btn mono-sm", `${r.sheet}!${r.address}`);
+          btn.type = "button";
+          btn.addEventListener("click", () => jumpToWorkbookCell(r.sheet, r.address));
+          tdRefs.appendChild(btn);
+        } else {
+          const refText = r.sourceKind === "pdf" ? `${r.sheet} (${r.address})` : `${r.sheet}!${r.address}`;
+          tdRefs.appendChild(el("span", "mono-sm muted", refText));
+        }
+      });
+    }
+    tr.appendChild(tdRefs);
+    const tdSt = el("td");
+    tdSt.appendChild(
+      el(
+        "span",
+        `sev-badge ${c.status === "FAIL" ? "sev-red" : c.status === "WARNING" ? "sev-amber" : "sev-green"}`,
+        c.status === "WARNING" ? "WATCH" : c.status,
+      ),
+    );
+    tr.appendChild(tdSt);
+    tbody.appendChild(tr);
+  }
+}
+
+function wirePrimePanelEvents(): void {
+  const openBtn = document.getElementById("open-prime-btn");
+  const closeBtn = document.getElementById("close-prime-btn");
+  const panel = document.getElementById("prime-panel");
+  const exportXlsxBtn = document.getElementById("prime-export-xlsx-btn");
+  const copyMdBtn = document.getElementById("prime-copy-md-btn");
+
+  openBtn?.addEventListener("click", () => {
+    if (!panel) return;
+    const isHidden = panel.classList.contains("hidden");
+    if (isHidden) {
+      panel.classList.remove("hidden");
+      openBtn.setAttribute("aria-expanded", "true");
+      recomputeAndRenderPrimePanel();
+    } else {
+      closePrimePanel();
+    }
+  });
+  closeBtn?.addEventListener("click", () => closePrimePanel());
+
+  exportXlsxBtn?.addEventListener("click", () => {
+    if (!state.primeReport) recomputeAndRenderPrimePanel();
+    if (!state.primeReport || state.primeReport.overallStatus === "INCOMPLETE") return;
+    try {
+      const bytes = exportPrimeBrokerageMarginAuditXlsx(state.primeReport, state.engagement);
+      const base =
+        state.primeReport.sourceName
+          .replace(/\.(?:xlsx|csv|tsv|pdf)$/i, "")
+          .replace(/[^A-Za-z0-9._-]+/g, "_")
+          .replace(/^\.+/, "")
+          .slice(0, 48) || "prime_margin";
+      triggerDownload(bytes, `${base}_Prime_Margin_Audit.xlsx`, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+    } catch (err) {
+      showErrorBanner(`Prime Margin .xlsx export failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  });
+
+  copyMdBtn?.addEventListener("click", async () => {
+    if (!state.primeReport) recomputeAndRenderPrimePanel();
+    if (!state.primeReport || state.primeReport.overallStatus === "INCOMPLETE") return;
+    const gen = ++primeCopyGen;
+    if (primeCopyTimer) {
+      clearTimeout(primeCopyTimer);
+      primeCopyTimer = null;
+    }
+    const md = renderPrimeBrokerageMarkdown(state.primeReport, state.engagement)
+      .replace(/\r\n?/g, "\n")
+      .replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f\u00AD\u061C\u200B-\u200F\u2028-\u202E\u2060-\u2069\uFEFF]/g, "?");
+    try {
+      await navigator.clipboard.writeText(md);
+      if (gen !== primeCopyGen || panel?.classList.contains("hidden")) return;
+      copyMdBtn.textContent = "Copied Prime Memo ✓";
+      if (primeCopyTimer) clearTimeout(primeCopyTimer);
+      primeCopyTimer = setTimeout(() => {
+        if (gen !== primeCopyGen) return;
+        copyMdBtn.textContent = "Copy Prime Memo";
+        primeCopyTimer = null;
+      }, 2000);
+    } catch {
+      if (gen === primeCopyGen) {
+        showErrorBanner("Clipboard write blocked by browser — download Prime Margin .xlsx instead.");
       }
     }
   });
