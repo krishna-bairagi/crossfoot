@@ -125,6 +125,8 @@ import {
   formatLboMoney,
   formatCompsMoney,
   formatCompsPrice,
+  formatWaterfallMoney,
+  formatWaterfallPrice,
   type BinderAuditReport,
   type CovenantComplianceReport,
   type CrossfootReport,
@@ -226,6 +228,7 @@ import {
   type NarrativeFactCheckReport,
   type LboReturnsReport,
   type CompsFootballFieldReport,
+  type WaterfallExitReport,
   type SaasCohortAuditReport,
   type EngagementMetadata,
   type ForensicAuditReport,
@@ -17215,5 +17218,137 @@ export function exportCompsFootballFieldAuditXlsx(
   return buildCleanXlsxBytes([
     { name: "_Crossfoot_Comps_Audit", rows: [...metaRows, ...summaryRows, ...checkRows] },
     { name: "_Crossfoot_Comps_Matrix", rows: matrixRows },
+  ]);
+}
+
+/**
+ * Crossfoot v12.9.0 (1,420 CANONICAL FUNCTIONS):
+ * Export Institutional Venture & Growth-Equity Liquidation Preference & Exit Waterfall Audit Workbook
+ * (2-Tab Live `=COUNTA`/`=COUNTIF` `_Crossfoot_WF_Audit` + `_Crossfoot_WF_Stack` Tranche Payout & Simulation Tab).
+ */
+export function exportWaterfallExitAuditXlsx(
+  report: WaterfallExitReport,
+  engagement?: EngagementMetadata,
+): Uint8Array {
+  const safeText = (s: unknown): string => {
+    // RT119-22 + RT119-25: Strip BiDi U+061C & U+00AD, slice BEFORE stripping lone surrogates so slicing never bisects a valid pair!
+    const str = String(s ?? "")
+      .replace(/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F-\x9F\u00AD\u061C\u200B-\u200F\u202A-\u202E\u2060-\u2069\uFEFF\uFFFE\uFFFF]/g, "")
+      .slice(0, 32000)
+      .replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g, "");
+    return /^(?:[=+\-@\t\r\n＝＋－＠]|\s+[=+\-@＝＋－＠])/.test(str) ? `'${str}` : str;
+  };
+  const m = report.metrics;
+  const ccy = m.currency || "USD";
+  const fmt = (v: number | undefined, u: WaterfallExitReport["checks"][number]["unit"], c: string, isVar = false) => {
+    if (v === undefined || !Number.isFinite(v)) return "—";
+    const sgn = isVar && v > 0 ? "+" : "";
+    if (u === "PCT") return isVar ? `${sgn}${v.toFixed(2)} pp` : `${v.toFixed(1)}%`;
+    if (u === "MULTIPLE") return `${sgn}${v.toFixed(2)}×`;
+    if (u === "PRICE") return `${sgn}${formatWaterfallPrice(v, c)}`;
+    if (u === "SHARES") return `${sgn}${Math.round(v).toLocaleString("en-US")}`;
+    return `${sgn}${formatWaterfallMoney(v, c)}`;
+  };
+  const overhangStr = m.preferenceOverhangPct !== undefined && Number.isFinite(m.preferenceOverhangPct)
+    ? `${m.preferenceOverhangPct.toFixed(1)}%`
+    : "—";
+  const commonShareStr = m.commonProceedsSharePct !== undefined && Number.isFinite(m.commonProceedsSharePct)
+    ? `${m.commonProceedsSharePct.toFixed(1)}%`
+    : "—";
+
+  const metaRows: SimpleSheetInput["rows"] = [
+    [`Crossfoot Institutional Liquidation Preference & Exit Waterfall Workpaper (v${CROSSFOOT_VERSION})`],
+    ["Company / Deal", safeText(engagement?.clientName || report.sourceName)],
+    ["Exit Scenario", safeText(engagement?.engagementPeriod ?? "Exit Proceeds Waterfall")],
+    ["Prepared By / Reviewer", safeText(`${engagement?.preparedBy ?? "—"} / ${engagement?.reviewer ?? "—"}`)],
+    ["Waterfall Audit Score", safeText(`${m.waterfallScore}/100 (Grade ${m.waterfallGrade}) · ${report.overallStatus}`)],
+    ["Exit & Preference Stack", safeText(`Exit ${m.totalExitProceeds !== undefined && Number.isFinite(m.totalExitProceeds) ? formatWaterfallMoney(m.totalExitProceeds, ccy) : "—"} · Pref Stack ${m.totalLiquidationPreference !== undefined && Number.isFinite(m.totalLiquidationPreference) ? formatWaterfallMoney(m.totalLiquidationPreference, ccy) : "—"} (${overhangStr})`)],
+    ["Tranches & Common Share", safeText(`${m.trancheCount} Classes (${m.preferredTrancheCount} Preferred) · Common Share ${commonShareStr}`)],
+    ["Evaluated At", safeText(report.evaluatedAtIso)],
+  ];
+
+  const headerRowNum = metaRows.length + 8; // Row 16
+  const firstDataRow = headerRowNum + 1; // Row 17
+  const lastDataRow = firstDataRow + Math.max(0, report.checks.length - 1);
+  const hasChecks = report.checks.length > 0;
+
+  const summaryRows: SimpleSheetInput["rows"] = [
+    [],
+    ["Waterfall Audit Summary Metric", "Live Formula", "Status"],
+    [
+      "Total Waterfall Checks",
+      hasChecks ? { formula: `=COUNTA(A${firstDataRow}:A${lastDataRow})`, value: report.checks.length, styleIdx: 8 } : { value: 0, styleIdx: 8 },
+      safeText(report.overallStatus),
+    ],
+    [
+      "Passed Checks (PASS)",
+      hasChecks ? { formula: `=COUNTIF(I${firstDataRow}:I${lastDataRow},"PASS")`, value: report.passCount, styleIdx: 8 } : { value: 0, styleIdx: 8 },
+      "GREEN",
+    ],
+    [
+      "Watch Checks (WARNING)",
+      hasChecks ? { formula: `=COUNTIF(I${firstDataRow}:I${lastDataRow},"WARNING")`, value: report.warningCount, styleIdx: 8 } : { value: 0, styleIdx: 8 },
+      "AMBER",
+    ],
+    [
+      "Failed Checks (FAIL)",
+      hasChecks ? { formula: `=COUNTIF(I${firstDataRow}:I${lastDataRow},"FAIL")`, value: report.failCount, styleIdx: 8 } : { value: 0, styleIdx: 8 },
+      "RED",
+    ],
+    [],
+    ["Check ID", "Kind", "Sheet", "Tranche", "Check Title", "Expected", "Actual", "Variance", "Status", "Severity", "Cells", "Detail"],
+  ];
+
+  const checkRows: SimpleSheetInput["rows"] = report.checks.map((c) => [
+    safeText(c.id),
+    safeText(c.kind),
+    safeText(c.sheetName),
+    safeText(c.trancheName),
+    safeText(c.title),
+    safeText(fmt(c.expectedValue, c.unit, c.currency || ccy, false)),
+    safeText(fmt(c.actualValue, c.unit, c.currency || ccy, false)),
+    safeText(fmt(c.variance, c.unit, c.currency || ccy, true)),
+    safeText(c.status),
+    safeText(c.severity),
+    safeText(c.refs.map((r) => `${r.sheet}!${r.address}`).join(", ") || "—"),
+    safeText(c.detail),
+  ]);
+
+  const numCell = (v: number | undefined, rowCcy = ccy): SimpleSheetInput["rows"][number][number] =>
+    v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: /^(?:JPY|KRW|VND|CLP|IDR|HUF|ISK|TWD)$/i.test(rowCcy) ? 8 : 5 } : "—";
+  const decCell = (v: number | undefined): SimpleSheetInput["rows"][number][number] =>
+    v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: 5 } : "—";
+  const ppsCell = (v: number | undefined): SimpleSheetInput["rows"][number][number] =>
+    v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: 9 } : "—";
+  const pctCell = (v: number | undefined): SimpleSheetInput["rows"][number][number] =>
+    v !== undefined && Number.isFinite(v) ? { value: v / 100, styleIdx: 4 } : "—";
+  const intCell = (v: number | undefined): SimpleSheetInput["rows"][number][number] =>
+    v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: 8 } : "—";
+
+  const stackRows: SimpleSheetInput["rows"] = [
+    ["Tranche / Class", "Type", "Seniority", "Liq Mult", "Participating", "Cap (x)", "Invested Capital", "Stated Preference", "FD Shares", "Ownership %", "Reported Proceeds", "Exact Simulated Proceeds", "Reported MOIC", "Implied MOIC", "Reported PPS", "Implied Exit PPS"],
+    ...report.tranches.map((t) => [
+      safeText(t.name),
+      t.isCommon ? "Common" : "Preferred",
+      t.isCommon ? "Junior" : `Tier ${t.seniorityRank}`,
+      decCell(t.liquidationMultipleX),
+      t.participating ? "Yes" : "No",
+      decCell(t.participationCapX),
+      numCell(t.investedCapital, t.currency),
+      numCell(t.statedPreference, t.currency),
+      intCell(t.shares),
+      pctCell(t.ownershipPct),
+      numCell(t.reportedProceeds, t.currency),
+      numCell(t.simulatedProceeds, t.currency),
+      decCell(t.reportedMoic),
+      decCell(t.impliedMoic),
+      ppsCell(t.reportedPps),
+      ppsCell(t.impliedPps),
+    ]),
+  ];
+
+  return buildCleanXlsxBytes([
+    { name: "_Crossfoot_WF_Audit", rows: [...metaRows, ...summaryRows, ...checkRows] },
+    { name: "_Crossfoot_WF_Stack", rows: stackRows },
   ]);
 }

@@ -246,6 +246,10 @@ import {
   formatCompsPrice,
   renderCompsFootballFieldMarkdown,
   runCompsFootballFieldAudit,
+  formatWaterfallMoney,
+  formatWaterfallPrice,
+  renderWaterfallExitMarkdown,
+  runWaterfallExitAudit,
   formatChemUnitMoney,
   buildSaasAuditMemoMarkdown,
   buildSignOffLedgerCsv,
@@ -476,6 +480,7 @@ import {
   type NarrativeFactCheckReport,
   type LboReturnsReport,
   type CompsFootballFieldReport,
+  type WaterfallExitReport,
   type ReviewerSignOff,
   type RoundingMode,
   type SaasCohortAuditReport,
@@ -596,6 +601,7 @@ import {
   exportNarrativeFactCheckXlsx,
   exportLboReturnsAuditXlsx,
   exportCompsFootballFieldAuditXlsx,
+  exportWaterfallExitAuditXlsx,
   exportSaasCohortAuditXlsx,
   exportSensitivityXlsx,
   exportSurgicalAuditedXlsx,
@@ -805,6 +811,7 @@ interface StudioState {
   nfcReport: NarrativeFactCheckReport | null;
   lboReport: LboReturnsReport | null;
   compsReport: CompsFootballFieldReport | null;
+  wfReport: WaterfallExitReport | null;
   dealRoomReport: DealRoomDiligenceReport | null;
   activeExcelRiskKind: string | null;
   excelRiskCursor: number;
@@ -957,6 +964,7 @@ const state: StudioState = {
   nfcReport: null,
   lboReport: null,
   compsReport: null,
+  wfReport: null,
   dealRoomReport: null,
   activeExcelRiskKind: null,
   excelRiskCursor: 0,
@@ -2639,6 +2647,12 @@ function recomputeReportAndRender(): void {
     recomputeAndRenderCompsPanel();
   } else {
     state.compsReport = null;
+  }
+  const wfPanel = document.getElementById("wf-panel");
+  if (wfPanel && !wfPanel.classList.contains("hidden")) {
+    recomputeAndRenderWfPanel();
+  } else {
+    state.wfReport = null;
   }
   // RT11-15: Keep #ixbrl-facts-view synced on materiality/rounding/recipe changes!
   if (state.ixbrlResult) {
@@ -5467,6 +5481,7 @@ function wireEvents(): void {
   wireNfcPanelEvents();
   wireLboPanelEvents();
   wireCompsPanelEvents();
+  wireWfPanelEvents();
   wireDealRoomPanelEvents();
   wireManualSnipDrag();
 }
@@ -5581,6 +5596,7 @@ function resetSensitivityAndRiskUi(): void {
   state.nfcReport = null;
   state.lboReport = null;
   state.compsReport = null;
+  state.wfReport = null;
   state.dealRoomReport = null;
   lastSensWorkbookFileName = "";
   const sensPanel = document.getElementById("sensitivity-panel");
@@ -7111,6 +7127,26 @@ function resetSensitivityAndRiskUi(): void {
   if (compsGrid) clearChildren(compsGrid);
   const compsTbody = document.getElementById("comps-checks-tbody");
   if (compsTbody) clearChildren(compsTbody);
+  document.getElementById("wf-panel")?.classList.add("hidden");
+  document.getElementById("open-wf-btn")?.setAttribute("aria-expanded", "false");
+  const wfSummary = document.getElementById("wf-summary");
+  if (wfSummary) wfSummary.textContent = "";
+  const wfExpBtn = document.getElementById("wf-export-xlsx-btn") as HTMLButtonElement | null;
+  if (wfExpBtn) wfExpBtn.disabled = true;
+  const wfCopyBtn = document.getElementById("wf-copy-md-btn") as HTMLButtonElement | null;
+  wfCopyGen++;
+  if (wfCopyTimer) {
+    clearTimeout(wfCopyTimer);
+    wfCopyTimer = null;
+  }
+  if (wfCopyBtn) {
+    wfCopyBtn.disabled = true;
+    wfCopyBtn.textContent = "Copy Waterfall Memo";
+  }
+  const wfGrid = document.getElementById("wf-summary-grid");
+  if (wfGrid) clearChildren(wfGrid);
+  const wfTbody = document.getElementById("wf-checks-tbody");
+  if (wfTbody) clearChildren(wfTbody);
   const autoGrid = document.getElementById("auto-summary-grid");
   if (autoGrid) clearChildren(autoGrid);
   const autoTbody = document.getElementById("auto-checks-tbody");
@@ -32858,6 +32894,224 @@ function wireCompsPanelEvents(): void {
     } catch {
       if (gen === compsCopyGen) {
         showErrorBanner("Clipboard write blocked by browser — download Comps Matrix .xlsx instead.");
+      }
+    }
+  });
+}
+
+// ── v12.9.0 (1,420 CANONICAL FUNCTIONS): Institutional Liquidation Preference & Exit Waterfall Drawer ──
+let wfCopyGen = 0;
+let wfCopyTimer: ReturnType<typeof setTimeout> | null = null;
+
+function closeWfPanel(): void {
+  const panel = document.getElementById("wf-panel");
+  const openBtn = document.getElementById("open-wf-btn");
+  panel?.classList.add("hidden");
+  openBtn?.setAttribute("aria-expanded", "false");
+  wfCopyGen++;
+  if (wfCopyTimer) {
+    clearTimeout(wfCopyTimer);
+    wfCopyTimer = null;
+  }
+  const copyBtn = document.getElementById("wf-copy-md-btn") as HTMLButtonElement | null;
+  if (copyBtn) copyBtn.textContent = "Copy Waterfall Memo";
+}
+
+function recomputeAndRenderWfPanel(): void {
+  const summaryEl = document.getElementById("wf-summary");
+  const gridEl = document.getElementById("wf-summary-grid");
+  const tbody = document.getElementById("wf-checks-tbody");
+  const exportBtn = document.getElementById("wf-export-xlsx-btn") as HTMLButtonElement | null;
+  const copyBtn = document.getElementById("wf-copy-md-btn") as HTMLButtonElement | null;
+  if (!summaryEl || !gridEl || !tbody) return;
+  wfCopyGen++;
+  if (wfCopyTimer) {
+    clearTimeout(wfCopyTimer);
+    wfCopyTimer = null;
+  }
+  if (copyBtn) copyBtn.textContent = "Copy Waterfall Memo";
+
+  const activePdf = state.pdfModel
+    ? applyTableScaleOverrides(state.pdfModel, state.tableScaleOverrides, state.roundingMode)
+    : undefined;
+
+  if (!state.xlsxModel && !activePdf) {
+    state.wfReport = null;
+    if (exportBtn) exportBtn.disabled = true;
+    if (copyBtn) copyBtn.disabled = true;
+    summaryEl.textContent = "Upload a Venture / Growth-Equity Cap Table & Exit Waterfall model (.xlsx/.csv/.pdf) to simulate seniority tiers, conversion & caps.";
+    clearChildren(gridEl);
+    clearChildren(tbody);
+    return;
+  }
+
+  const materialityDollars = Number(state.materialityMicro) / Number(DECIMAL_SCALE);
+  const report = runWaterfallExitAudit(
+    {
+      xlsxModel: state.xlsxModel ?? undefined,
+      pdfDoc: activePdf,
+      sourceName: state.xlsxModel?.fileName ?? activePdf?.fileName ?? "Waterfall Workbook",
+    },
+    { materiality: state.materialityMicro > 0n && Number.isFinite(materialityDollars) ? materialityDollars : undefined },
+  );
+  state.wfReport = report;
+  const hasData = report.overallStatus !== "INCOMPLETE";
+  if (exportBtn) exportBtn.disabled = !hasData;
+  if (copyBtn) copyBtn.disabled = !hasData;
+
+  clearChildren(gridEl);
+  clearChildren(tbody);
+
+  if (!hasData) {
+    summaryEl.textContent = report.warnings[0] ?? "No Venture Liquidation Preference / Exit Proceeds Waterfall table detected in active workbook.";
+    return;
+  }
+
+  const m = report.metrics;
+  const ccy = m.currency || "USD";
+  summaryEl.textContent = `Waterfall ${m.waterfallScore}/100 (${m.waterfallGrade}) · ${report.overallStatus} · Exit ${m.totalExitProceeds !== undefined ? formatWaterfallMoney(m.totalExitProceeds, ccy) : "—"} · ${m.trancheCount} Classes · ${report.passCount} Pass · ${report.warningCount} Watch · ${report.failCount} Fail`;
+
+  const cardSt = (list: WaterfallExitReport["checks"]): "PASS" | "WARNING" | "FAIL" | "N/A" =>
+    list.length === 0 ? "N/A" : list.some((c) => c.status === "FAIL") ? "FAIL" : list.some((c) => c.status === "WARNING") ? "WARNING" : "PASS";
+  const addCard = (title: string, status: "PASS" | "WARNING" | "FAIL" | "N/A", lines: string[]) => {
+    const card = el("div", "covenant-card");
+    const head = el("div", "covenant-card-head");
+    head.appendChild(el("strong", "", title));
+    head.appendChild(
+      el(
+        "span",
+        `sev-badge ${status === "FAIL" ? "sev-red" : status === "WARNING" ? "sev-amber" : status === "N/A" ? "" : "sev-green"}`,
+        status === "WARNING" ? "WATCH" : status,
+      ),
+    );
+    card.appendChild(head);
+    for (const ln of lines) card.appendChild(el("div", "mono-sm", ln));
+    gridEl.appendChild(card);
+  };
+
+  const cFoot = report.checks.filter((c) => c.kind === "WF_WATERFALL_FOOTING" || c.kind === "WF_OWNERSHIP_FOOTING" || c.kind === "WF_PREFERENCE_CALC" || c.kind === "WF_EVAL_ERROR");
+  const cSim = report.checks.filter((c) => c.kind === "WF_EXACT_PAYOUT_SIMULATION" || c.kind === "WF_MOIC_AND_PPS_PROOF");
+  const cOver = report.checks.filter((c) => c.kind === "WF_OVERHANG_WATCH");
+
+  addCard("Cap Table & Preference Stack", cardSt(cFoot), [
+    `Classes: ${m.trancheCount} (${m.preferredTrancheCount} Preferred) · Pref Stack: ${m.totalLiquidationPreference !== undefined ? formatWaterfallMoney(m.totalLiquidationPreference, ccy) : "—"}`,
+    `Exit Proceeds: ${m.totalExitProceeds !== undefined ? formatWaterfallMoney(m.totalExitProceeds, ccy) : "—"}`,
+  ]);
+  addCard("Exact Seniority & Payout Simulation", cardSt(cSim), [
+    `Common Share of Exit: ${m.commonProceedsSharePct !== undefined && Number.isFinite(m.commonProceedsSharePct) ? `${m.commonProceedsSharePct.toFixed(1)}%` : "—"}`,
+    `Simulation & MOIC/PPS Checks: ${cSim.length}`,
+  ]);
+  addCard("Overhang & Toxic Terms Screen", cOver.length > 0 ? "WARNING" : m.preferenceOverhangPct !== undefined ? "PASS" : "N/A", [
+    `Preference Overhang: ${m.preferenceOverhangPct !== undefined && Number.isFinite(m.preferenceOverhangPct) ? `${m.preferenceOverhangPct.toFixed(1)}%` : "—"}`,
+    `Participating Preferred: ${m.hasParticipatingPreferred ? "YES (Watch)" : "None"}`,
+  ]);
+
+  const fmtVal = (v: number | undefined, unit: WaterfallExitReport["checks"][number]["unit"], c: string) => {
+    if (v === undefined || !Number.isFinite(v)) return "—";
+    if (unit === "PCT") return `${v.toFixed(1)}%`;
+    if (unit === "MULTIPLE") return `${v.toFixed(2)}×`;
+    if (unit === "PRICE") return formatWaterfallPrice(v, c);
+    if (unit === "SHARES") return Math.round(v).toLocaleString("en-US");
+    return formatWaterfallMoney(v, c);
+  };
+
+  const validSheetNames = new Set((state.xlsxModel?.sheets ?? []).map((s) => s.name.toLowerCase()));
+  for (const c of report.checks) {
+    const tr = el("tr");
+    tr.appendChild(el("td", "mono-sm", c.id));
+    const tdDesc = el("td");
+    tdDesc.appendChild(el("div", "fw-600", c.title));
+    tdDesc.appendChild(el("div", "mono-sm muted", c.detail));
+    tr.appendChild(tdDesc);
+    tr.appendChild(el("td", "mono-sm", fmtVal(c.expectedValue, c.unit, c.currency || ccy)));
+    tr.appendChild(el("td", "mono-sm", fmtVal(c.actualValue, c.unit, c.currency || ccy)));
+    const tdRefs = el("td");
+    if (c.refs.length === 0) {
+      tdRefs.textContent = "—";
+    } else {
+      c.refs.forEach((r, idx) => {
+        if (idx > 0) tdRefs.appendChild(document.createTextNode(" "));
+        if (validSheetNames.has(r.sheet.toLowerCase())) {
+          const btn = el("button", "cell-jump-btn mono-sm", `${r.sheet}!${r.address}`);
+          btn.type = "button";
+          btn.addEventListener("click", () => jumpToWorkbookCell(r.sheet, r.address));
+          tdRefs.appendChild(btn);
+        } else {
+          tdRefs.appendChild(el("span", "mono-sm muted", `${r.sheet}!${r.address}`));
+        }
+      });
+    }
+    tr.appendChild(tdRefs);
+    const tdSt = el("td");
+    tdSt.appendChild(
+      el(
+        "span",
+        `sev-badge ${c.status === "FAIL" ? "sev-red" : c.status === "WARNING" ? "sev-amber" : "sev-green"}`,
+        c.status === "WARNING" ? "WATCH" : c.status,
+      ),
+    );
+    tr.appendChild(tdSt);
+    tbody.appendChild(tr);
+  }
+}
+
+function wireWfPanelEvents(): void {
+  const openBtn = document.getElementById("open-wf-btn");
+  const closeBtn = document.getElementById("close-wf-btn");
+  const panel = document.getElementById("wf-panel");
+  const exportXlsxBtn = document.getElementById("wf-export-xlsx-btn");
+  const copyMdBtn = document.getElementById("wf-copy-md-btn");
+
+  openBtn?.addEventListener("click", () => {
+    if (!panel) return;
+    const isHidden = panel.classList.contains("hidden");
+    if (isHidden) {
+      panel.classList.remove("hidden");
+      openBtn.setAttribute("aria-expanded", "true");
+      recomputeAndRenderWfPanel();
+    } else {
+      closeWfPanel();
+    }
+  });
+  closeBtn?.addEventListener("click", () => closeWfPanel());
+
+  exportXlsxBtn?.addEventListener("click", () => {
+    if (!state.wfReport) recomputeAndRenderWfPanel();
+    if (!state.wfReport || state.wfReport.overallStatus === "INCOMPLETE") return;
+    try {
+      const bytes = exportWaterfallExitAuditXlsx(state.wfReport, state.engagement);
+      const base =
+        state.wfReport.sourceName
+          .replace(/\.(?:xlsx|csv|tsv|pdf)$/i, "")
+          .replace(/[^A-Za-z0-9._-]+/g, "_")
+          .replace(/^\.+/, "")
+          .slice(0, 48) || "waterfall_model";
+      triggerDownload(bytes, `${base}_Waterfall_Exit_Audit.xlsx`, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+    } catch (err) {
+      showErrorBanner(`Waterfall .xlsx export failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  });
+
+  copyMdBtn?.addEventListener("click", async () => {
+    if (!state.wfReport) recomputeAndRenderWfPanel();
+    if (!state.wfReport || state.wfReport.overallStatus === "INCOMPLETE") return;
+    const gen = ++wfCopyGen;
+    const md = renderWaterfallExitMarkdown(state.wfReport, state.engagement)
+      .replace(/\r\n?/g, "\n")
+      .replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, "?");
+    try {
+      await navigator.clipboard.writeText(md);
+      if (gen !== wfCopyGen || panel?.classList.contains("hidden")) return;
+      copyMdBtn.textContent = "Copied Waterfall Memo ✓";
+      if (wfCopyTimer) clearTimeout(wfCopyTimer);
+      wfCopyTimer = setTimeout(() => {
+        if (gen !== wfCopyGen) return;
+        copyMdBtn.textContent = "Copy Waterfall Memo";
+        wfCopyTimer = null;
+      }, 2000);
+    } catch {
+      if (gen === wfCopyGen) {
+        showErrorBanner("Clipboard write blocked by browser — download Waterfall .xlsx instead.");
       }
     }
   });

@@ -115,4 +115,5 @@ export * from "./liquidityRunwayEngine.ts";
 export * from "./narrativeFactCheckEngine.ts";
 export * from "./lboReturnsEngine.ts";
 export * from "./compsFootballFieldEngine.ts";
+export * from "./waterfallExitEngine.ts";
 export * from "./dealRoom.ts";
