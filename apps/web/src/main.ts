@@ -306,6 +306,9 @@ import {
   formatCommodityMoney,
   renderCommodityTradingVarMarkdown,
   runCommodityTradingVarAudit,
+  formatSovereignMuniMoney,
+  renderSovereignMuniDsaMarkdown,
+  runSovereignMuniDsaAudit,
   formatChemUnitMoney,
   buildSaasAuditMemoMarkdown,
   buildSignOffLedgerCsv,
@@ -553,6 +556,7 @@ import {
   type CloAuditReport,
   type PeLpAuditReport,
   type CommodityAuditReport,
+  type SovereignMuniAuditReport,
   type ReviewerSignOff,
   type RoundingMode,
   type SaasCohortAuditReport,
@@ -690,6 +694,7 @@ import {
   exportCloSecuritizationAuditXlsx,
   exportPeSecondaryLpAuditXlsx,
   exportCommodityTradingVarAuditXlsx,
+  exportSovereignMuniDsaAuditXlsx,
   exportSaasCohortAuditXlsx,
   exportSensitivityXlsx,
   exportSurgicalAuditedXlsx,
@@ -916,6 +921,7 @@ interface StudioState {
   cloReport: CloAuditReport | null;
   peLpReport: PeLpAuditReport | null;
   commodityReport: CommodityAuditReport | null;
+  muniReport: SovereignMuniAuditReport | null;
   dealRoomReport: DealRoomDiligenceReport | null;
   activeExcelRiskKind: string | null;
   excelRiskCursor: number;
@@ -1085,6 +1091,7 @@ const state: StudioState = {
   cloReport: null,
   peLpReport: null,
   commodityReport: null,
+  muniReport: null,
   dealRoomReport: null,
   activeExcelRiskKind: null,
   excelRiskCursor: 0,
@@ -1805,6 +1812,7 @@ async function switchActiveBinderDoc(idx: number): Promise<void> {
   state.cloReport = null;
   state.peLpReport = null;
   state.commodityReport = null;
+  state.muniReport = null;
   divRecapCopyGen++;
   if (divRecapCopyTimer) {
     clearTimeout(divRecapCopyTimer);
@@ -1866,6 +1874,13 @@ async function switchActiveBinderDoc(idx: number): Promise<void> {
   }
   const commodityCopyBtnSw = document.getElementById("commodity-copy-md-btn");
   if (commodityCopyBtnSw) commodityCopyBtnSw.textContent = "Copy Risk Memo";
+  muniCopyGen++;
+  if (muniCopyTimer) {
+    clearTimeout(muniCopyTimer);
+    muniCopyTimer = null;
+  }
+  const muniCopyBtnSw = document.getElementById("muni-copy-md-btn");
+  if (muniCopyBtnSw) muniCopyBtnSw.textContent = "Copy DSA Memo";
   document.getElementById("pdf-diff-panel")?.classList.add("hidden");
   document.getElementById("export-pdf-diff-xlsx-btn")?.classList.add("hidden");
   document.getElementById("copy-pdf-diff-memo-btn")?.classList.add("hidden");
@@ -1983,6 +1998,7 @@ async function loadSamplePack(packId: string, opts?: { preserveBanner?: boolean 
   state.cloReport = null;
   state.peLpReport = null;
   state.commodityReport = null;
+  state.muniReport = null;
   document.getElementById("binder-panel")?.classList.add("hidden");
   document.getElementById("model-diff-panel")?.classList.add("hidden");
   document.getElementById("export-model-diff-xlsx-btn")?.classList.add("hidden");
@@ -2201,6 +2217,9 @@ function recomputeReportAndRender(): void {
     const commodityPanelSolo = document.getElementById("commodity-panel");
     if (commodityPanelSolo && !commodityPanelSolo.classList.contains("hidden")) recomputeAndRenderCommodityPanel();
     else state.commodityReport = null;
+    const muniPanelSolo = document.getElementById("muni-panel");
+    if (muniPanelSolo && !muniPanelSolo.classList.contains("hidden")) recomputeAndRenderMuniPanel();
+    else state.muniReport = null;
     return;
   }
 
@@ -3012,6 +3031,12 @@ function recomputeReportAndRender(): void {
     recomputeAndRenderCommodityPanel();
   } else {
     state.commodityReport = null;
+  }
+  const muniPanel = document.getElementById("muni-panel");
+  if (muniPanel && !muniPanel.classList.contains("hidden")) {
+    recomputeAndRenderMuniPanel();
+  } else {
+    state.muniReport = null;
   }
   // RT11-15: Keep #ixbrl-facts-view synced on materiality/rounding/recipe changes!
   if (state.ixbrlResult) {
@@ -4202,6 +4227,7 @@ function resetByodSessionState(): void {
   state.cloReport = null;
   state.peLpReport = null;
   state.commodityReport = null;
+  state.muniReport = null;
   document.getElementById("binder-panel")?.classList.add("hidden");
   document.getElementById("model-diff-panel")?.classList.add("hidden");
   document.getElementById("export-model-diff-xlsx-btn")?.classList.add("hidden");
@@ -5872,6 +5898,7 @@ function wireEvents(): void {
   wireCloPanelEvents();
   wireFofPanelEvents();
   wireCommodityPanelEvents();
+  wireMuniPanelEvents();
   wireDealRoomPanelEvents();
   wireManualSnipDrag();
 }
@@ -6003,6 +6030,7 @@ function resetSensitivityAndRiskUi(): void {
   state.cloReport = null;
   state.peLpReport = null;
   state.commodityReport = null;
+  state.muniReport = null;
   state.dealRoomReport = null;
   lastSensWorkbookFileName = "";
   const sensPanel = document.getElementById("sensitivity-panel");
@@ -7873,6 +7901,26 @@ function resetSensitivityAndRiskUi(): void {
   if (commodityGrid) clearChildren(commodityGrid);
   const commodityTbody = document.getElementById("commodity-checks-tbody");
   if (commodityTbody) clearChildren(commodityTbody);
+  document.getElementById("muni-panel")?.classList.add("hidden");
+  document.getElementById("open-muni-btn")?.setAttribute("aria-expanded", "false");
+  const muniSummary = document.getElementById("muni-summary");
+  if (muniSummary) muniSummary.textContent = "";
+  const muniExpBtn = document.getElementById("muni-export-xlsx-btn") as HTMLButtonElement | null;
+  if (muniExpBtn) muniExpBtn.disabled = true;
+  const muniCopyBtn = document.getElementById("muni-copy-md-btn") as HTMLButtonElement | null;
+  muniCopyGen++;
+  if (muniCopyTimer) {
+    clearTimeout(muniCopyTimer);
+    muniCopyTimer = null;
+  }
+  if (muniCopyBtn) {
+    muniCopyBtn.disabled = true;
+    muniCopyBtn.textContent = "Copy DSA Memo";
+  }
+  const muniGrid = document.getElementById("muni-summary-grid");
+  if (muniGrid) clearChildren(muniGrid);
+  const muniTbody = document.getElementById("muni-checks-tbody");
+  if (muniTbody) clearChildren(muniTbody);
   const autoGrid = document.getElementById("auto-summary-grid");
   if (autoGrid) clearChildren(autoGrid);
   const autoTbody = document.getElementById("auto-checks-tbody");
@@ -37542,6 +37590,249 @@ function wireCommodityPanelEvents(): void {
     } catch {
       if (gen === commodityCopyGen) {
         showErrorBanner("Clipboard write blocked by browser — download Commodity Audit .xlsx instead.");
+      }
+    }
+  });
+}
+
+// ── v14.6.0 (1,590 CANONICAL FUNCTIONS · 24th ENTERPRISE SUPER-ENGINE!): Sovereign & Municipal Credit, DSA & GASB 68 Pension Drawer ──
+let muniCopyGen = 0;
+let muniCopyTimer: ReturnType<typeof setTimeout> | null = null;
+
+function closeMuniPanel(): void {
+  const panel = document.getElementById("muni-panel");
+  const openBtn = document.getElementById("open-muni-btn");
+  if (panel) panel.classList.add("hidden");
+  if (openBtn) openBtn.setAttribute("aria-expanded", "false");
+  muniCopyGen++;
+  if (muniCopyTimer) {
+    clearTimeout(muniCopyTimer);
+    muniCopyTimer = null;
+  }
+  const copyBtn = document.getElementById("muni-copy-md-btn");
+  if (copyBtn) copyBtn.textContent = "Copy DSA Memo";
+}
+
+function recomputeAndRenderMuniPanel(): void {
+  const summaryEl = document.getElementById("muni-summary");
+  const gridEl = document.getElementById("muni-summary-grid");
+  const tbody = document.getElementById("muni-checks-tbody");
+  const exportBtn = document.getElementById("muni-export-xlsx-btn") as HTMLButtonElement | null;
+  const copyBtn = document.getElementById("muni-copy-md-btn") as HTMLButtonElement | null;
+  if (!summaryEl || !gridEl || !tbody) return;
+  clearChildren(gridEl);
+  clearChildren(tbody);
+
+  const activePdf = state.pdfModel && state.pdfModel.tables.length > 0 ? state.pdfModel : undefined;
+  if (!state.xlsxModel && !activePdf) {
+    summaryEl.textContent = "Upload an Excel (.xlsx / .csv) or PDF Sovereign DSA, Municipal Bond Official Statement, or GASB 68 Pension model first.";
+    if (exportBtn) exportBtn.disabled = true;
+    if (copyBtn) copyBtn.disabled = true;
+    state.muniReport = null;
+    return;
+  }
+
+  const matDollars = Number(state.materialityMicro) / 1_000_000;
+  const matSelectEl = document.getElementById("materiality-select") as HTMLSelectElement | null;
+  const explicitZeroMat = Boolean(matSelectEl && matSelectEl.value === "custom" && matDollars === 0);
+  const report = runSovereignMuniDsaAudit(
+    {
+      xlsxModel: state.xlsxModel ?? undefined,
+      pdfDoc: activePdf,
+      sourceName: state.xlsxModel?.fileName || activePdf?.fileName || "workbook",
+    },
+    { materiality: matDollars > 0 ? matDollars : explicitZeroMat ? 0 : undefined },
+  );
+  state.muniReport = report;
+
+  if (report.overallStatus === "INCOMPLETE") {
+    summaryEl.textContent = report.warnings[0] || "No Institutional Sovereign DSA, Municipal Revenue/GO Bond DSCR/MADS, or GASB 68 Pension model detected.";
+    muniCopyGen++;
+    if (muniCopyTimer) {
+      clearTimeout(muniCopyTimer);
+      muniCopyTimer = null;
+    }
+    if (exportBtn) exportBtn.disabled = true;
+    if (copyBtn) {
+      copyBtn.disabled = true;
+      copyBtn.textContent = "Copy DSA Memo";
+    }
+    return;
+  }
+  if (exportBtn) exportBtn.disabled = false;
+  if (copyBtn) copyBtn.disabled = false;
+
+  const m = report.metrics;
+  const ccy = m.currency || "USD";
+  const fmtM = (v: number | undefined) => (v !== undefined && Number.isFinite(v) ? formatSovereignMuniMoney(v, ccy) : "—");
+  const fmtP = (v: number | undefined) => (v !== undefined && Number.isFinite(v) ? `${v.toFixed(2)}%` : "—");
+  const fmtX = (v: number | undefined) => (v !== undefined && Number.isFinite(v) ? `${v.toFixed(2)}×` : "—");
+  const warnSuffix = report.warnings.length > 0 ? ` · ⚠ ${report.warnings.length} note${report.warnings.length === 1 ? "" : "s"}` : "";
+  summaryEl.textContent = `Sovereign/Muni ${m.muniScore}/100 (${m.muniGrade}) · ${report.overallStatus} · Debt/GDP ${fmtP(m.debtToGdpPct)} · DSCR ${fmtX(m.dscr)} · MADS ${fmtX(m.madsCoverage)} · Pension Funded ${fmtP(m.pensionFundedRatioPct)} · ${report.passCount} Pass · ${report.warningCount} Watch · ${report.failCount} Fail${warnSuffix}`;
+
+  const cardSt = (list: SovereignMuniAuditReport["checks"]): "PASS" | "WARNING" | "FAIL" | "N/A" =>
+    list.length === 0 ? "N/A" : list.some((c) => c.status === "FAIL") ? "FAIL" : list.some((c) => c.status === "WARNING") ? "WARNING" : "PASS";
+  const addCard = (title: string, status: "PASS" | "WARNING" | "FAIL" | "N/A", lines: string[]) => {
+    const card = el("div", "covenant-card");
+    const head = el("div", "covenant-card-head");
+    head.appendChild(el("strong", "", title));
+    head.appendChild(
+      el(
+        "span",
+        `sev-badge ${status === "FAIL" ? "sev-red" : status === "WARNING" ? "sev-amber" : status === "N/A" ? "" : "sev-green"}`,
+        status === "WARNING" ? "WATCH" : status,
+      ),
+    );
+    card.appendChild(head);
+    for (const ln of lines) card.appendChild(el("div", "mono-sm", ln));
+    gridEl.appendChild(card);
+  };
+
+  const cErr = report.checks.filter((c) => c.kind === "MUNI_EVAL_ERROR");
+  const cDsa = report.checks.filter((c) => c.kind === "MUNI_FISCAL_DSA");
+  const cDscr = report.checks.filter((c) => c.kind === "MUNI_DSCR_MADS");
+  const cPen = report.checks.filter((c) => c.kind === "MUNI_PENSION_BURDEN");
+
+  if (cErr.length > 0) {
+    addCard("Formula Integrity Gate", "FAIL", [
+      `${cErr.length} live formula error${cErr.length === 1 ? "" : "s"} detected on Sovereign / Municipal sheets`,
+      "Debt sustainability, MADS coverage & GASB 68 metrics cannot be certified until cell errors are resolved",
+    ]);
+  }
+  addCard("Fiscal Balance & IMF DSA", cardSt(cDsa), [
+    `Gross Debt: ${fmtM(m.grossPublicDebt)} (${fmtP(m.debtToGdpPct)} GDP) · Int/Rev: ${fmtP(m.interestBurdenPct)}`,
+    `Primary Bal: ${fmtP(m.primaryBalancePctGdp)} GDP · Stabilizing: ${fmtP(m.debtStabilizingPrimaryPct)}`,
+  ]);
+  addCard("Bond MADS, DSCR & DSRF", cardSt(cDscr), [
+    `DSCR: ${fmtX(m.dscr)} · MADS Cov: ${fmtX(m.madsCoverage)} (${report.bondSchedule.length} series)`,
+    `Net Pledged: ${fmtM(m.netPledgedRevenues)} · DSRF: ${fmtM(m.dsrfBalance)}`,
+  ]);
+  addCard("GASB 68 Pension & Fixed Costs", cardSt(cPen), [
+    `NPL: ${fmtM(m.netPensionLiability)} · Funded Ratio: ${fmtP(m.pensionFundedRatioPct)}`,
+    `Adj. Debt: ${fmtM(m.totalAdjustedDebt)} · Fixed-Cost Burden: ${fmtP(m.fixedCostBurdenPct)}`,
+  ]);
+  if (report.warnings.length > 0) {
+    const shown = report.warnings.slice(0, 4);
+    if (report.warnings.length > 4) shown.push(`…and ${report.warnings.length - 4} more note(s)`);
+    addCard(`Scope Notes & Warnings (${report.warnings.length})`, "WARNING", shown);
+  }
+
+  const fmtVal = (v: number | undefined, unit: SovereignMuniAuditReport["checks"][number]["unit"], c: string) => {
+    if (v === undefined || !Number.isFinite(v)) return "—";
+    if (unit === "PCT") return `${v.toFixed(2)}%`;
+    if (unit === "MULT") return `${v.toFixed(2)}×`;
+    return formatSovereignMuniMoney(v, c);
+  };
+
+  const validSheetNames = new Set((state.xlsxModel?.sheets ?? []).map((s) => s.name.toLowerCase()));
+  for (const c of report.checks) {
+    const tr = el("tr");
+    tr.appendChild(el("td", "mono-sm", c.id));
+    const tdDesc = el("td");
+    tdDesc.appendChild(el("div", "fw-600", c.title));
+    tdDesc.appendChild(el("div", "mono-sm muted", c.detail));
+    tr.appendChild(tdDesc);
+    tr.appendChild(el("td", "mono-sm", fmtVal(c.expectedValue, c.unit, c.currency || ccy)));
+    tr.appendChild(el("td", "mono-sm", fmtVal(c.actualValue, c.unit, c.currency || ccy)));
+    const tdRefs = el("td");
+    const seenRefKeys = new Set<string>();
+    const uniqRefs = c.refs.filter((r) => {
+      const k = `${r.sheet}!${r.address}`;
+      if (seenRefKeys.has(k)) return false;
+      seenRefKeys.add(k);
+      return true;
+    });
+    if (uniqRefs.length === 0) {
+      tdRefs.appendChild(el("span", "mono-sm muted", "—"));
+    } else {
+      uniqRefs.forEach((r, idx) => {
+        if (idx > 0) tdRefs.appendChild(document.createTextNode(" "));
+        if (r.sourceKind !== "pdf" && validSheetNames.has(r.sheet.toLowerCase())) {
+          const btn = el("button", "cell-jump-btn mono-sm", `${r.sheet}!${r.address}`);
+          btn.type = "button";
+          btn.addEventListener("click", () => jumpToWorkbookCell(r.sheet, r.address));
+          tdRefs.appendChild(btn);
+        } else {
+          const refText = "sourceKind" in r && r.sourceKind === "pdf" ? `${r.sheet} (${r.address})` : `${r.sheet}!${r.address}`;
+          tdRefs.appendChild(el("span", "mono-sm muted", refText));
+        }
+      });
+    }
+    tr.appendChild(tdRefs);
+    const tdSt = el("td");
+    tdSt.appendChild(
+      el(
+        "span",
+        `sev-badge ${c.status === "FAIL" ? "sev-red" : c.status === "WARNING" ? "sev-amber" : "sev-green"}`,
+        c.status === "WARNING" ? "WATCH" : c.status,
+      ),
+    );
+    tr.appendChild(tdSt);
+    tbody.appendChild(tr);
+  }
+}
+
+function wireMuniPanelEvents(): void {
+  const openBtn = document.getElementById("open-muni-btn");
+  const closeBtn = document.getElementById("close-muni-btn");
+  const panel = document.getElementById("muni-panel");
+  const exportXlsxBtn = document.getElementById("muni-export-xlsx-btn");
+  const copyMdBtn = document.getElementById("muni-copy-md-btn");
+
+  openBtn?.addEventListener("click", () => {
+    if (!panel) return;
+    const isHidden = panel.classList.contains("hidden");
+    if (isHidden) {
+      panel.classList.remove("hidden");
+      openBtn.setAttribute("aria-expanded", "true");
+      recomputeAndRenderMuniPanel();
+    } else {
+      closeMuniPanel();
+    }
+  });
+  closeBtn?.addEventListener("click", () => closeMuniPanel());
+
+  exportXlsxBtn?.addEventListener("click", () => {
+    if (!state.muniReport) recomputeAndRenderMuniPanel();
+    if (!state.muniReport || state.muniReport.overallStatus === "INCOMPLETE") return;
+    try {
+      const bytes = exportSovereignMuniDsaAuditXlsx(state.muniReport, state.engagement);
+      const base =
+        state.muniReport.sourceName
+          .replace(/\.(?:xlsx|csv|tsv|pdf)$/i, "")
+          .replace(/[^A-Za-z0-9._-]+/g, "_")
+          .replace(/^\.+/, "")
+          .slice(0, 48) || "sovereign_muni_dsa";
+      triggerDownload(bytes, `${base}_Sovereign_Muni_DSA_Audit.xlsx`, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+    } catch (err) {
+      showErrorBanner(`Sovereign/Muni DSA .xlsx export failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  });
+
+  copyMdBtn?.addEventListener("click", async () => {
+    if (!state.muniReport) recomputeAndRenderMuniPanel();
+    if (!state.muniReport || state.muniReport.overallStatus === "INCOMPLETE") return;
+    const gen = ++muniCopyGen;
+    if (muniCopyTimer) {
+      clearTimeout(muniCopyTimer);
+      muniCopyTimer = null;
+    }
+    const md = renderSovereignMuniDsaMarkdown(state.muniReport, state.engagement)
+      .replace(/\r\n?/g, "\n")
+      .replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f\u00AD\u061C\u200B-\u200F\u2028-\u202E\u2060-\u2069\uFEFF]/g, "?");
+    try {
+      await navigator.clipboard.writeText(md);
+      if (gen !== muniCopyGen || panel?.classList.contains("hidden")) return;
+      copyMdBtn.textContent = "Copied DSA Memo ✓";
+      if (muniCopyTimer) clearTimeout(muniCopyTimer);
+      muniCopyTimer = setTimeout(() => {
+        if (gen !== muniCopyGen) return;
+        copyMdBtn.textContent = "Copy DSA Memo";
+        muniCopyTimer = null;
+      }, 2000);
+    } catch {
+      if (gen === muniCopyGen) {
+        showErrorBanner("Clipboard write blocked by browser — download Muni DSA .xlsx instead.");
       }
     }
   });

@@ -96,7 +96,7 @@ describe("Crossfoot v14.5.0 — Enterprise Super-Engine #23 (Commodity Trading, 
     const wb = await parseXlsxBytes(bytes, "permian_hedge_var_q4.xlsx");
     const report = runCommodityTradingVarAudit({ xlsxModel: wb, sourceName: wb.fileName });
 
-    expect(CROSSFOOT_VERSION).toBe("14.5.0");
+    expect(report.version).toBe(CROSSFOOT_VERSION);
     expect(report.overallStatus).toBe("PASS");
     expect(report.failCount).toBe(0);
     expect(report.warningCount).toBe(0);

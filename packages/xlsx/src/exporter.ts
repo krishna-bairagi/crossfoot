@@ -256,7 +256,9 @@ import {
   type ReWaterfallAuditReport,
   type CloAuditReport,
   type PeLpAuditReport,
+  formatSovereignMuniMoney,
   type CommodityAuditReport,
+  type SovereignMuniAuditReport,
   type SaasCohortAuditReport,
   type EngagementMetadata,
   type ForensicAuditReport,
@@ -19832,7 +19834,7 @@ export function exportCommodityTradingVarAuditXlsx(
   const hasChecks = report.checks.length > 0;
 
   const fmtAmtNote = (v: number | undefined) =>
-    v !== undefined && Number.isFinite(v) ? (Math.abs(v) >= 1000 ? v.toFixed(0) : v.toFixed(2)) : "—";
+    v !== undefined && Number.isFinite(v) ? formatSovereignMuniMoney(v, ccy) : "—";
   const summaryRows: SimpleSheetInput["rows"] = [
     ["Summary Metric", "Value", "Formula / Notes"],
     [
@@ -19986,5 +19988,191 @@ export function exportCommodityTradingVarAuditXlsx(
   return buildCleanXlsxBytes([
     { name: "_Crossfoot_Commodity_Audit", rows: [...metaRows, ...summaryRows, ...checkRows, ...warningRows] },
     { name: "_Crossfoot_Hedge_Book", rows: bookRows },
+  ]);
+}
+
+/**
+ * Crossfoot v14.6.0 (1,590 CANONICAL FUNCTIONS · 24th ENTERPRISE SUPER-ENGINE!):
+ * Export Institutional Sovereign & Municipal Bond Credit, Debt Sustainability Analysis (DSA),
+ * MADS / DSCR Coverage & GASB 68 Unfunded Pension Liability Audit Workpaper (.xlsx)
+ * Two live-formula tabs (`_Crossfoot_Sovereign_Muni_Audit` + `_Crossfoot_Bond_Schedule`) with
+ * `=COUNTA`, `=COUNTIF`, `=SUM`, `=MIN` formulas and full formula-injection neutralization.
+ */
+export function exportSovereignMuniDsaAuditXlsx(
+  report: SovereignMuniAuditReport,
+  engagement?: EngagementMetadata,
+): Uint8Array {
+  const clip = (s: string) =>
+    s
+      .replace(/[\x00-\x08\x0b\x0c\x0d\x0e-\x1f\x7f-\x9f\u00AD\u061C\u200B-\u200F\u2028-\u202E\u2060-\u2069\uFEFF]/g, "")
+      .replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g, "")
+      .slice(0, 32000);
+  const safeText = (s: string) => {
+    const c = clip(s);
+    return /^[=+\-@\t\r\n]/.test(c) || /^[=+\-@]/.test(c.trimStart()) ? `'${c}` : c;
+  };
+  const m = report.metrics;
+  const ccy = m.currency || "USD";
+  const isZeroDec = /^(?:JPY|KRW|VND|CLP|IDR|HUF|ISK|TWD)$/i.test(ccy);
+  const moneyStyleIdx = isZeroDec ? 8 : 5;
+  const pctStyleIdx = 4;
+
+  const metaRows: SimpleSheetInput["rows"] = [
+    ["Crossfoot Institutional Sovereign & Municipal Credit, DSA & GASB 68 Pension Audit Workpaper", safeText(`v${report.version}`), safeText(report.sourceName || "—")],
+    ["Issuer / Municipality", safeText(engagement?.clientName?.trim() || "—"), safeText(engagement?.engagementPeriod?.trim() || "—")],
+    ["Prepared By / Reviewer", safeText(engagement?.preparedBy?.trim() || "—"), safeText(engagement?.reviewer?.trim() || "—")],
+    ["Overall Status / Score", safeText(report.overallStatus), safeText(`${m.muniScore}/100 (${m.muniGrade})`)],
+    ["Currency / Timestamp", safeText(ccy), safeText(report.evaluatedAtIso)],
+    [],
+  ];
+
+  const checkHeaderRow = metaRows.length + 12;
+  const firstCheckRow = checkHeaderRow + 1;
+  const lastCheckRow = Math.max(firstCheckRow, checkHeaderRow + report.checks.length);
+  const hasChecks = report.checks.length > 0;
+  const fmtAmtNote = (v: number | undefined) =>
+    v !== undefined && Number.isFinite(v) ? formatSovereignMuniMoney(v, ccy) : "—";
+
+  const summaryRows: SimpleSheetInput["rows"] = [
+    ["Summary Metric", "Value", "Formula / Notes"],
+    [
+      "Total Checks Executed",
+      hasChecks ? { formula: `=COUNTA(A${firstCheckRow}:A${lastCheckRow})`, value: report.checks.length } : 0,
+      "Live formula count",
+    ],
+    [
+      "Checks Passed (GREEN)",
+      hasChecks ? { formula: `=COUNTIF(G${firstCheckRow}:G${lastCheckRow},"PASS")`, value: report.passCount } : 0,
+      "Live PASS count",
+    ],
+    [
+      "Checks Watch (AMBER)",
+      hasChecks ? { formula: `=COUNTIF(G${firstCheckRow}:G${lastCheckRow},"WARNING")`, value: report.warningCount } : 0,
+      "Live WARNING count",
+    ],
+    [
+      "Checks Failed (RED)",
+      hasChecks ? { formula: `=COUNTIF(G${firstCheckRow}:G${lastCheckRow},"FAIL")`, value: report.failCount } : 0,
+      "Live FAIL count",
+    ],
+    [
+      "Gross Public Debt",
+      m.grossPublicDebt !== undefined && Number.isFinite(m.grossPublicDebt) ? { value: m.grossPublicDebt, styleIdx: moneyStyleIdx } : "—",
+      safeText(`Debt/GDP ${m.debtToGdpPct !== undefined && Number.isFinite(m.debtToGdpPct) ? `${m.debtToGdpPct.toFixed(1)}%` : "—"} / Net Debt ${fmtAmtNote(m.netPublicDebt)}`),
+    ],
+    [
+      "Fiscal Balance",
+      m.fiscalBalance !== undefined && Number.isFinite(m.fiscalBalance) ? { value: m.fiscalBalance, styleIdx: moneyStyleIdx } : "—",
+      safeText(`Primary Bal ${fmtAmtNote(m.primaryBalance)} (${m.primaryBalancePctGdp !== undefined && Number.isFinite(m.primaryBalancePctGdp) ? `${m.primaryBalancePctGdp.toFixed(2)}% GDP` : "—"}) / Stabilizing ${m.debtStabilizingPrimaryPct !== undefined && Number.isFinite(m.debtStabilizingPrimaryPct) ? `${m.debtStabilizingPrimaryPct.toFixed(2)}%` : "—"}`),
+    ],
+    [
+      "Interest Burden (% of Revenues)",
+      m.interestBurdenPct !== undefined && Number.isFinite(m.interestBurdenPct) ? { value: m.interestBurdenPct / 100, styleIdx: pctStyleIdx } : "—",
+      safeText(`Effective Rate ${m.effectiveInterestRatePct !== undefined && Number.isFinite(m.effectiveInterestRatePct) ? `${m.effectiveInterestRatePct.toFixed(2)}%` : "—"} / FX Debt ${m.fxDebtSharePct !== undefined && Number.isFinite(m.fxDebtSharePct) ? `${m.fxDebtSharePct.toFixed(1)}%` : "—"}`),
+    ],
+    [
+      "Revenue Bond DSCR (x)",
+      m.dscr !== undefined && Number.isFinite(m.dscr) ? Number(m.dscr.toFixed(4)) : "—",
+      safeText(`MADS Cov ${m.madsCoverage !== undefined && Number.isFinite(m.madsCoverage) ? `${m.madsCoverage.toFixed(2)}x` : "—"} / DSRF ${fmtAmtNote(m.dsrfBalance)}`),
+    ],
+    [
+      "GASB 68 Net Pension Liability",
+      m.netPensionLiability !== undefined && Number.isFinite(m.netPensionLiability) ? { value: m.netPensionLiability, styleIdx: moneyStyleIdx } : "—",
+      safeText(`Funded Ratio ${m.pensionFundedRatioPct !== undefined && Number.isFinite(m.pensionFundedRatioPct) ? `${m.pensionFundedRatioPct.toFixed(1)}%` : "—"} / Fixed Costs ${m.fixedCostBurdenPct !== undefined && Number.isFinite(m.fixedCostBurdenPct) ? `${m.fixedCostBurdenPct.toFixed(1)}%` : "—"}`),
+    ],
+    [],
+    ["Check ID", "Category", "Audit Proof", "Expected", "Actual", "Unit", "Status", "Source Cells", "Detail"],
+  ];
+
+  const metricCell = (
+    v: number | undefined,
+    u: SovereignMuniAuditReport["checks"][number]["unit"],
+  ): SimpleSheetInput["rows"][number][number] => {
+    if (v === undefined || !Number.isFinite(v)) return "—";
+    if (u === "MONEY") return { value: v, styleIdx: moneyStyleIdx };
+    if (u === "PCT") return { value: v / 100, styleIdx: pctStyleIdx };
+    return Number(v.toFixed(4));
+  };
+
+  const checkRows: SimpleSheetInput["rows"] = report.checks.map((c) => {
+    const uniqRefs = Array.from(new Set(c.refs.map((r) => (r.sourceKind === "pdf" ? `${r.sheet} (${r.address})` : `${r.sheet}!${r.address}`))));
+    return [
+      safeText(c.id),
+      safeText(c.category),
+      safeText(c.title),
+      metricCell(c.expectedValue, c.unit),
+      metricCell(c.actualValue, c.unit),
+      safeText(c.unit === "MONEY" ? ccy : c.unit),
+      safeText(c.status),
+      safeText(uniqRefs.join(", ") || "—"),
+      safeText(c.detail),
+    ];
+  });
+
+  const moneyCell = (v: number | undefined): SimpleSheetInput["rows"][number][number] =>
+    v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: moneyStyleIdx } : "—";
+  const pctCell = (v: number | undefined): SimpleSheetInput["rows"][number][number] =>
+    v !== undefined && Number.isFinite(v) ? { value: v / 100, styleIdx: pctStyleIdx } : "—";
+
+  const schedRows: SimpleSheetInput["rows"] = [
+    [
+      "Bond Series / Obligation",
+      "Pledge / Lien",
+      safeText(`Par Outstanding (${ccy})`),
+      "Coupon (%)",
+      "Maturity Year",
+      safeText(`Annual Debt Service (${ccy})`),
+      "Series DSCR (x)",
+    ],
+  ];
+  const bFirst = 2;
+  for (const br of report.bondSchedule) {
+    schedRows.push([
+      safeText(br.seriesName),
+      safeText(br.pledgeType ?? "—"),
+      moneyCell(br.parOutstanding),
+      pctCell(br.couponPct),
+      br.maturityYear !== undefined && Number.isFinite(br.maturityYear) ? br.maturityYear : "—",
+      moneyCell(br.annualDebtService),
+      br.dscr !== undefined && Number.isFinite(br.dscr) ? Number(br.dscr.toFixed(4)) : "—",
+    ]);
+  }
+  if (report.bondSchedule.length > 0) {
+    const bLast = schedRows.length;
+    const hasPar = report.bondSchedule.some((r) => r.parOutstanding !== undefined && Number.isFinite(r.parOutstanding));
+    const hasDs = report.bondSchedule.some((r) => r.annualDebtService !== undefined && Number.isFinite(r.annualDebtService));
+    const sumPar = report.bondSchedule.reduce((s, r) => s + (r.parOutstanding !== undefined && Number.isFinite(r.parOutstanding) ? r.parOutstanding : 0), 0);
+    const sumDs = report.bondSchedule.reduce((s, r) => s + (r.annualDebtService !== undefined && Number.isFinite(r.annualDebtService) ? r.annualDebtService : 0), 0);
+    const finiteDscrs = report.bondSchedule.map((r) => r.dscr).filter((v): v is number => v !== undefined && Number.isFinite(v));
+    const minDscr = finiteDscrs.length > 0 ? Math.min(...finiteDscrs) : undefined;
+    schedRows.push([
+      "Total Bond Schedule / Min DSCR (Live Formulas)",
+      "—",
+      hasPar && Number.isFinite(sumPar) ? { formula: `=SUM(C${bFirst}:C${bLast})`, value: sumPar, styleIdx: moneyStyleIdx } : "—",
+      "—",
+      "—",
+      hasDs && Number.isFinite(sumDs) ? { formula: `=SUM(F${bFirst}:F${bLast})`, value: sumDs, styleIdx: moneyStyleIdx } : "—",
+      minDscr !== undefined ? { formula: `=MIN(G${bFirst}:G${bLast})`, value: Number(minDscr.toFixed(4)) } : "—",
+    ]);
+  } else {
+    schedRows.push([
+      "Summary Debt Position (No Series Schedule)",
+      "Summary",
+      moneyCell(m.grossPublicDebt),
+      pctCell(m.effectiveInterestRatePct),
+      "—",
+      moneyCell(m.annualDebtService),
+      m.dscr !== undefined && Number.isFinite(m.dscr) ? Number(m.dscr.toFixed(4)) : "—",
+    ]);
+  }
+
+  const warningRows: SimpleSheetInput["rows"] =
+    report.warnings.length > 0
+      ? [[], ["Warnings / Scope Notes", "Detail"], ...report.warnings.map((w, i) => [`WARN-${i + 1}`, safeText(w)])]
+      : [];
+
+  return buildCleanXlsxBytes([
+    { name: "_Crossfoot_Sovereign_Muni_Audit", rows: [...metaRows, ...summaryRows, ...checkRows, ...warningRows] },
+    { name: "_Crossfoot_Bond_Schedule", rows: schedRows },
   ]);
 }
