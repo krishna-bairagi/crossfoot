@@ -122,6 +122,7 @@ import {
   formatQoeMoney,
   formatLiquidityMoney,
   formatFactCheckMoney,
+  formatLboMoney,
   type BinderAuditReport,
   type CovenantComplianceReport,
   type CrossfootReport,
@@ -221,6 +222,7 @@ import {
   type QoeForensicsReport,
   type LiquidityRunwayReport,
   type NarrativeFactCheckReport,
+  type LboReturnsReport,
   type SaasCohortAuditReport,
   type EngagementMetadata,
   type ForensicAuditReport,
@@ -239,10 +241,11 @@ import { unzipOoxmlBounded } from "./reader.ts";
 const TEXT_ENCODER = new TextEncoder();
 const TEXT_DECODER = new TextDecoder("utf-8");
 
-/** Escape XML special chars AND strip XML 1.0 illegal + C1 control chars (`\x00-\x08`, `\x0B`, `\x0C`, `\x0E-\x1F`, `\x7F-\x9F`) (RT-05 / RT25-26!). */
+/** Escape XML special chars AND strip XML 1.0 illegal, C1 control chars, and unpaired UTF-16 surrogates (RT-05 / RT25-26 / RT117-15!). */
 function escXml(s: string): string {
   return s
     .replace(/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F-\x9F\uFFFE\uFFFF]/g, "")
+    .replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g, "")
     .replace(/&/g, "&amp;")
     .replace(/</g, "&lt;")
     .replace(/>/g, "&gt;")
@@ -16903,5 +16906,158 @@ export function exportNarrativeFactCheckXlsx(
   return buildCleanXlsxBytes([
     { name: "_Crossfoot_FactCheck", rows: [...metaRows, ...summaryRows, ...checkRows] },
     { name: "_Crossfoot_ModelTruth", rows: truthRows },
+  ]);
+}
+
+/**
+ * Crossfoot v12.7.0 — ALL-TIME HISTORIC 1,400 CANONICAL FUNCTIONS:
+ * Export Institutional LBO Returns, Sources & Uses, Leverage & PE Value Creation Attribution Bridge Workbook
+ * (2-Tab Live `=COUNTA`/`=COUNTIF` `_Crossfoot_LBO_Audit` + `_Crossfoot_LBO_Bridge` Summary & Attribution Tab).
+ */
+export function exportLboReturnsAuditXlsx(
+  report: LboReturnsReport,
+  engagement?: EngagementMetadata,
+): Uint8Array {
+  const safeText = (s: unknown): string => {
+    const str = String(s ?? "")
+      .replace(/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F-\x9F\u200B-\u200F\u202A-\u202E\u2060-\u2069\uFEFF\uFFFE\uFFFF]/g, "")
+      .replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g, "")
+      .slice(0, 32000);
+    return /^(?:[=+\-@\t\r\n]|\s+[=+\-@])/.test(str) ? `'${str}` : str;
+  };
+  const safeCheckText = (s: string): string => {
+    const str = s
+      .replace(/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F-\x9F\u200B-\u200F\u202A-\u202E\u2060-\u2069\uFEFF\uFFFE\uFFFF]/g, "")
+      .replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g, "")
+      .slice(0, 32000);
+    if (/^[+-](?:[$€£¥₹]|C\$|A\$|HK\$|[A-Z]{3}\s)?\d[\d,.]*(?:[KMB]|%|×|x| pp| yrs)?$/.test(str)) return str;
+    return /^(?:[=+\-@\t\r\n]|\s+[=+\-@])/.test(str) ? `'${str}` : str;
+  };
+  const m = report.metrics;
+  const ccy = m.currency || "USD";
+  const fmtFin = (v: number | undefined, d: number, suffix: string) =>
+    v !== undefined && Number.isFinite(v) ? `${v.toFixed(d)}${suffix}` : "—";
+  const fmt = (v: number | undefined, u: LboReturnsReport["checks"][number]["unit"], c: string, isVar = false) => {
+    if (v === undefined || !Number.isFinite(v)) return "—";
+    const sgn = isVar && v > 0 ? "+" : "";
+    if (u === "PCT") return isVar ? `${sgn}${v.toFixed(2)} pp` : `${v.toFixed(2)}%`;
+    if (u === "MULTIPLE") return `${sgn}${v.toFixed(2)}×`;
+    if (u === "YEARS") return `${v.toFixed(1)} yrs`;
+    return `${sgn}${formatLboMoney(v, c)}`;
+  };
+
+  const metaRows: SimpleSheetInput["rows"] = [
+    [`Crossfoot Institutional LBO Returns & PE Value Creation Attribution Workpaper (v${CROSSFOOT_VERSION})`],
+    ["Deal / Target", safeText(engagement?.clientName || report.sourceName)],
+    ["Period / Hold Horizon", safeText(engagement?.engagementPeriod ?? (m.holdYears !== undefined && Number.isFinite(m.holdYears) ? `${m.holdYears.toFixed(1)}-Year Hold` : "—"))],
+    ["Prepared By / Reviewer", safeText(`${engagement?.preparedBy ?? "—"} / ${engagement?.reviewer ?? "—"}`)],
+    ["LBO Audit Score", safeText(`${m.lboScore}/100 (Grade ${m.lboGrade}) · ${report.overallStatus}`)],
+    ["Sponsor Returns Proof", safeText(`MOIC ${fmtFin(m.impliedMoic, 2, "×")} (Reported: ${fmtFin(m.reportedMoic, 2, "×")}) · IRR ${fmtFin(m.impliedIrrPct, 2, "%")} (Reported: ${fmtFin(m.reportedIrrPct, 2, "%")})`)],
+    ["Entry / Exit Leverage", safeText(`Entry ${fmtFin(m.entryLeverageX, 2, "×")} EBITDA${m.exitLeverageX !== undefined && Number.isFinite(m.exitLeverageX) ? ` · Exit ${m.exitLeverageX.toFixed(2)}×` : ""}`)],
+    ["Evaluated At", safeText(report.evaluatedAtIso)],
+  ];
+
+  const headerRowNum = metaRows.length + 8; // Row 16
+  const firstDataRow = headerRowNum + 1; // Row 17
+  const lastDataRow = firstDataRow + Math.max(0, report.checks.length - 1);
+  const hasChecks = report.checks.length > 0;
+
+  const summaryRows: SimpleSheetInput["rows"] = [
+    [],
+    ["LBO Audit Summary Metric", "Live Formula", "Status"],
+    [
+      "Total LBO Checks Evaluated",
+      hasChecks ? { formula: `=COUNTA(A${firstDataRow}:A${lastDataRow})`, value: report.checks.length, styleIdx: 8 } : { value: 0, styleIdx: 8 },
+      safeText(report.overallStatus),
+    ],
+    [
+      "Passed Checks (PASS)",
+      hasChecks ? { formula: `=COUNTIF(H${firstDataRow}:H${lastDataRow},"PASS")`, value: report.passCount, styleIdx: 8 } : { value: 0, styleIdx: 8 },
+      "GREEN",
+    ],
+    [
+      "Watch Checks (WARNING)",
+      hasChecks ? { formula: `=COUNTIF(H${firstDataRow}:H${lastDataRow},"WARNING")`, value: report.warningCount, styleIdx: 8 } : { value: 0, styleIdx: 8 },
+      "AMBER",
+    ],
+    [
+      "Failed Checks (FAIL)",
+      hasChecks ? { formula: `=COUNTIF(H${firstDataRow}:H${lastDataRow},"FAIL")`, value: report.failCount, styleIdx: 8 } : { value: 0, styleIdx: 8 },
+      "RED",
+    ],
+    [],
+    ["Check ID", "Kind", "Sheet", "Check Title", "Expected", "Actual", "Variance", "Status", "Severity", "Cells", "Detail"],
+  ];
+
+  const checkRows: SimpleSheetInput["rows"] = report.checks.map((c) => [
+    safeText(c.id),
+    safeText(c.kind),
+    safeText(c.sheetName),
+    safeText(c.title),
+    safeCheckText(fmt(c.expectedValue, c.unit, c.currency || ccy, false)),
+    safeCheckText(fmt(c.actualValue, c.unit, c.currency || ccy, false)),
+    safeCheckText(fmt(c.variance, c.unit, c.currency || ccy, true)),
+    safeText(c.status),
+    safeText(c.severity),
+    safeText(c.refs.map((r) => `${r.sheet}!${r.address}`).join(", ") || "—"),
+    safeText(c.detail),
+  ]);
+
+  const numCell = (v: number | undefined): SimpleSheetInput["rows"][number][number] =>
+    v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: /^(?:JPY|KRW)$/i.test(ccy) ? 8 : 5 } : "—";
+  const pctCell = (v: number | undefined): SimpleSheetInput["rows"][number][number] =>
+    v !== undefined && Number.isFinite(v) ? { value: v / 100, styleIdx: 4 } : "—";
+  const multCell = (v: number | undefined): SimpleSheetInput["rows"][number][number] =>
+    v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: 5 } : "—";
+
+  const b = report.bridge;
+  const impliedSharePct = b && b.totalEquityGain > 0 ? (b.impliedTotalGain / b.totalEquityGain) * 100 : undefined;
+  const bridgeRows: SimpleSheetInput["rows"] = [
+    ["Metric / Value Creation Pillar", "Amount / Value", "Share of Total Gain (%)", "Currency / Unit"],
+    ["Total Sources", numCell(m.totalSources), "—", safeText(ccy)],
+    ["Total Uses", numCell(m.totalUses), "—", safeText(ccy)],
+    ["Entry EBITDA", numCell(m.entryEbitda), "—", safeText(ccy)],
+    ["Entry EV / EBITDA Multiple", multCell(m.entryMultipleX), "—", "x"],
+    ["Entry Enterprise Value (EV)", numCell(m.entryEv), "—", safeText(ccy)],
+    ["Entry Debt", numCell(m.entryDebt), "—", safeText(ccy)],
+    ["Entry Cash", numCell(m.entryCash), "—", safeText(ccy)],
+    ["Entry Net Debt", numCell(m.entryNetDebt), "—", safeText(ccy)],
+    ["Sponsor Entry Equity Check", numCell(m.sponsorEntryEquity), "—", safeText(ccy)],
+    ["Management Rollover Equity", numCell(m.rolloverEquity), "—", safeText(ccy)],
+    ["Total Entry Equity", numCell(m.totalEntryEquity), "—", safeText(ccy)],
+    ["Transaction & Financing Fees", numCell(m.transactionFees), "—", safeText(ccy)],
+    ["Entry Gross Leverage (Debt / Entry EBITDA)", multCell(m.entryLeverageX), "—", "x"],
+    ["Entry Net Leverage (Net Debt / Entry EBITDA)", multCell(m.entryNetLeverageX), "—", "x"],
+    ["Exit EBITDA", numCell(m.exitEbitda), "—", safeText(ccy)],
+    ["Exit EV / EBITDA Multiple", multCell(m.exitMultipleX), "—", "x"],
+    ["Exit Enterprise Value (EV)", numCell(m.exitEv), "—", safeText(ccy)],
+    ["Exit Debt", numCell(m.exitDebt), "—", safeText(ccy)],
+    ["Exit Cash", numCell(m.exitCash), "—", safeText(ccy)],
+    ["Exit Net Debt", numCell(m.exitNetDebt), "—", safeText(ccy)],
+    ["Exit Leverage (Net Debt / Exit EBITDA)", multCell(m.exitLeverageX), "—", "x"],
+    ["Total Exit Equity Value", numCell(m.exitEquity), "—", safeText(ccy)],
+    ["Sponsor Exit Proceeds", numCell(m.sponsorExitProceeds), "—", safeText(ccy)],
+    ["Interim Sponsor Dividends / Recaps", numCell(m.interimDividends), "—", safeText(ccy)],
+    ["Management Incentive Plan (MIP / Promote)", numCell(m.mipPromote), "—", safeText(ccy)],
+    ["Cumulative FCF / CFADS", numCell(m.cumulativeFcf), "—", safeText(ccy)],
+    ["Hold Period (Years)", multCell(m.holdYears), "—", "Years"],
+    ["Implied Sponsor MOIC", multCell(m.impliedMoic), "—", "x"],
+    ["Reported Sponsor MOIC", multCell(m.reportedMoic), "—", "x"],
+    ["Implied Sponsor IRR", pctCell(m.impliedIrrPct), "—", "%"],
+    ["Reported Sponsor IRR", pctCell(m.reportedIrrPct), "—", "%"],
+    [],
+    ["PE Value Creation Attribution Bridge", "Equity Value Created", "Share of Equity Gain", "Notes"],
+    ["1. EBITDA Growth (ΔEBITDA × Entry Multiple)", numCell(b?.ebitdaGrowthValue), pctCell(b?.ebitdaGrowthSharePct), "Operational earnings growth"],
+    ["2. Multiple Expansion (Exit EBITDA × ΔMultiple)", numCell(b?.multipleExpansionValue), pctCell(b?.multipleExpansionSharePct), "Valuation multiple re-rating"],
+    ["3. Deleveraging & Cash Generation (Entry − Exit Net Debt + Divs − MIP)", numCell(b?.deleveragingAndCashValue), pctCell(b?.deleveragingSharePct), "FCF debt paydown & recaps"],
+    ["4. Transaction & Financing Fees Drag", numCell(b?.transactionFeesDragValue), pctCell(b?.transactionFeesSharePct), "Entry deal fees funded by deal capital"],
+    ["Implied Total Equity Value Created (Sum of Pillars)", numCell(b?.impliedTotalGain), pctCell(impliedSharePct), "EBITDA + Multiple + Deleveraging + Fees"],
+    ["Actual Total Equity Value Created (Exit + Divs − Entry Equity)", numCell(b?.totalEquityGain), "—", "Observed equity gain"],
+    ["Unexplained Bridge Plug (Actual − Implied)", numCell(b?.unexplainedPlug), "—", "Must tie to $0 (within materiality)"],
+  ];
+
+  return buildCleanXlsxBytes([
+    { name: "_Crossfoot_LBO_Audit", rows: [...metaRows, ...summaryRows, ...checkRows] },
+    { name: "_Crossfoot_LBO_Bridge", rows: bridgeRows },
   ]);
 }

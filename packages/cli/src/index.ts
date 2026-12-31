@@ -244,6 +244,8 @@ import {
   renderLiquidityRunwayMarkdown,
   runNarrativeFactCheck,
   renderNarrativeFactCheckMarkdown,
+  runLboReturnsAudit,
+  renderLboReturnsMarkdown,
   runSaasCohortAudit,
   runThreeStatementModelAudit,
   runValuationAudit,
@@ -360,6 +362,7 @@ import {
   exportQoeForensicsAuditXlsx,
   exportLiquidityRunwayAuditXlsx,
   exportNarrativeFactCheckXlsx,
+  exportLboReturnsAuditXlsx,
   exportSaasCohortAuditXlsx,
   exportSensitivityXlsx,
   exportSurgicalAuditedXlsx,
@@ -457,6 +460,7 @@ const VALUE_FLAGS = new Set([
   "materiality-bps",
   "min-cash",
   "min-liquidity",
+  "hold-years",
   "currency",
   "rounding",
   "locale",
@@ -1000,6 +1004,10 @@ Usage:
   crossfoot factcheck <model.xlsx|csv|tsv> <deck.txt|md|pdf>
     [--currency <ISO>] [--client <name>] [--period <label>] [--prepared-by <init>] [--reviewer <init>]
     [--out-xlsx <factcheck.xlsx>] [--out-memo <factcheck.md>] [--json] [--fail-on-red]
+
+  crossfoot lbo <model.xlsx|csv|tsv|pdf>
+    [--hold-years <N>] [--materiality <$>] [--currency <ISO>] [--client <name>] [--period <label>] [--prepared-by <init>] [--reviewer <init>]
+    [--out-xlsx <lbo.xlsx>] [--out-memo <lbo.md>] [--json] [--fail-on-red]
 
   crossfoot diligence <filing.pdf|ixbrl.htm|model.xlsx|csv> [companion.xlsx|pdf]
     [--period <label>] [--prior-period <label>] [--current-period <label>] [--materiality <$>]
@@ -14080,6 +14088,160 @@ export async function runCli(argv: string[]): Promise<number> {
       console.log(safeMd);
     }
     return flags.get("fail-on-red") && (nfcReport.failCount > 0 || nfcReport.overallStatus === "INCOMPLETE") ? 2 : 0;
+  }
+
+  if (cmd === "lbo") {
+    const ALLOWED_LBO_FLAGS = new Set([
+      "hold-years",
+      "materiality",
+      "currency",
+      "client",
+      "period",
+      "prepared-by",
+      "reviewer",
+      "out-xlsx",
+      "out-memo",
+      "json",
+      "fail-on-red",
+    ]);
+    for (const fk of flags.keys()) {
+      if (!ALLOWED_LBO_FLAGS.has(fk)) {
+        const safeFk = fk.replace(/[\x00-\x1f\x7f-\x9f]/g, "?");
+        console.error(`Unsupported flag '--${safeFk}' for 'crossfoot lbo'.`);
+        return 1;
+      }
+    }
+    const modelPath = positionals[0];
+    if (!modelPath || positionals.length > 1) {
+      console.error(
+        "Usage: crossfoot lbo <model.xlsx|csv|tsv|pdf> [--hold-years <N>] [--materiality <$>] [--currency <ISO>] [--client <name>] [--period <label>] [--prepared-by <init>] [--reviewer <init>] [--out-xlsx <path>] [--out-memo <path>] [--json] [--fail-on-red]",
+      );
+      return 1;
+    }
+    let lboCurrency: string | undefined;
+    if (flags.has("currency")) {
+      const raw = flags.get("currency");
+      const c = typeof raw === "string" ? raw.trim().toUpperCase() : "";
+      if (!/^[A-Z]{3}$/.test(c) || !KNOWN_FX_CURRENCIES.has(c)) {
+        const safeRaw = String(raw ?? "").replace(/[\x00-\x1f\x7f-\x9f]/g, "?");
+        console.error(`Error: --currency must be a supported ISO-4217 code (got "${safeRaw}").`);
+        return 1;
+      }
+      lboCurrency = c;
+    }
+    let lboHoldYears: number | undefined;
+    if (flags.has("hold-years")) {
+      const raw = flags.get("hold-years");
+      const trimmed = typeof raw === "string" ? raw.trim() : "";
+      const n = trimmed !== "" ? Number(trimmed) : Number.NaN;
+      if (!Number.isFinite(n) || n < 0.1 || n > 50) {
+        const safeRaw = String(raw ?? "").replace(/[\x00-\x1f\x7f-\x9f]/g, "?");
+        console.error(`Error: --hold-years must be a number in [0.1, 50] (got "${safeRaw}").`);
+        return 1;
+      }
+      lboHoldYears = n;
+    }
+    let lboMateriality: number | undefined;
+    if (flags.has("materiality")) {
+      const raw = flags.get("materiality");
+      const trimmed = typeof raw === "string" ? raw.trim() : "";
+      const n = trimmed !== "" ? Number(trimmed) : Number.NaN;
+      if (!Number.isFinite(n) || n < 0) {
+        const safeRaw = String(raw ?? "").replace(/[\x00-\x1f\x7f-\x9f]/g, "?");
+        console.error(`Error: --materiality must be a non-negative number (got "${safeRaw}").`);
+        return 1;
+      }
+      lboMateriality = n;
+    }
+    const outXlsx = flags.get("out-xlsx");
+    if (outXlsx === true || (typeof outXlsx === "string" && !outXlsx.trim())) {
+      console.error("Error: --out-xlsx requires a non-empty file path.");
+      return 1;
+    }
+    const outMemo = flags.get("out-memo");
+    if (outMemo === true || (typeof outMemo === "string" && !outMemo.trim())) {
+      console.error("Error: --out-memo requires a non-empty file path.");
+      return 1;
+    }
+    for (const sf of ["client", "period", "prepared-by", "reviewer"] as const) {
+      if (flags.has(sf) && (flags.get(sf) === true || !String(flags.get(sf)).trim())) {
+        console.error(`Error: --${sf} requires a non-empty string value.`);
+        return 1;
+      }
+    }
+    if (typeof outXlsx === "string") assertNotOverwritingInputs(outXlsx, [modelPath]);
+    if (typeof outMemo === "string") assertNotOverwritingInputs(outMemo, [modelPath]);
+    const lboCol = findOutputPathCollision([
+      ["out-xlsx", outXlsx],
+      ["out-memo", outMemo],
+    ]);
+    if (lboCol) {
+      console.error(`Error: ${lboCol}`);
+      return 1;
+    }
+
+    const mLow = modelPath.toLowerCase();
+    let xlsxModel: Awaited<ReturnType<typeof parseXlsxBytes>> | undefined;
+    let pdfModel: Awaited<ReturnType<typeof extractPdfFinancials>> | undefined;
+    if (mLow.endsWith(".xlsx")) {
+      const b = readBoundedFile(modelPath, MAX_XLSX_BYTES, "XLSX");
+      xlsxModel = await parseXlsxBytes(b, basename(modelPath));
+    } else if (mLow.endsWith(".csv") || mLow.endsWith(".tsv")) {
+      const b = readBoundedFile(modelPath, MAX_XLSX_BYTES, "CSV/TSV");
+      let txt: string;
+      try {
+        txt = new TextDecoder("utf-8", { fatal: true }).decode(b);
+      } catch {
+        console.error("Error: CSV/TSV model is not valid UTF-8.");
+        return 1;
+      }
+      xlsxModel = await parseCsvWorkbook(txt, basename(modelPath));
+    } else if (mLow.endsWith(".pdf")) {
+      const b = readBoundedFile(modelPath, MAX_PDF_BYTES, "PDF");
+      pdfModel = await extractPdfFinancials(b, pdfjs, { fileName: basename(modelPath) });
+    } else {
+      console.error("Error: input to 'crossfoot lbo' must be an .xlsx, .csv, .tsv, or .pdf LBO model.");
+      return 1;
+    }
+
+    const engagement = {
+      clientName: typeof flags.get("client") === "string" ? String(flags.get("client")) : undefined,
+      engagementPeriod: typeof flags.get("period") === "string" ? String(flags.get("period")) : undefined,
+      preparedBy: typeof flags.get("prepared-by") === "string" ? String(flags.get("prepared-by")) : undefined,
+      reviewer: typeof flags.get("reviewer") === "string" ? String(flags.get("reviewer")) : undefined,
+    };
+
+    const lboReport = runLboReturnsAudit(
+      { xlsxModel, pdfDoc: pdfModel, sourceName: basename(modelPath) },
+      { currency: lboCurrency, materiality: lboMateriality, holdYears: lboHoldYears },
+    );
+    const safeMd = renderLboReturnsMarkdown(lboReport, engagement)
+      .replace(/\r\n?/g, "\n")
+      .replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, "?");
+    if (typeof outXlsx === "string") {
+      if (lboReport.overallStatus === "INCOMPLETE") {
+        console.error("WARNING: LBO Returns Audit is INCOMPLETE (0 checks); skipping empty --out-xlsx write.");
+      } else {
+        writeFileSync(outXlsx, exportLboReturnsAuditXlsx(lboReport, engagement));
+      }
+    }
+    if (typeof outMemo === "string") {
+      if (lboReport.overallStatus === "INCOMPLETE") {
+        console.error("WARNING: LBO Returns Audit is INCOMPLETE (0 checks); skipping empty --out-memo write.");
+      } else {
+        writeFileSync(outMemo, safeMd, "utf-8");
+      }
+    }
+
+    if (flags.get("json")) {
+      console.log(
+        JSON.stringify(lboReport, null, 2).replace(/[\x7f-\x9f\u2028\u2029]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`),
+      );
+    } else {
+      for (const w of lboReport.warnings) console.error(`WARNING: ${w.replace(/[\x00-\x1f\x7f-\x9f]/g, "?")}`);
+      console.log(safeMd);
+    }
+    return flags.get("fail-on-red") && (lboReport.failCount > 0 || lboReport.overallStatus === "INCOMPLETE") ? 2 : 0;
   }
 
   if (cmd === "covenants") {

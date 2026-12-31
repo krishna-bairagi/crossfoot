@@ -1583,6 +1583,17 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
             ["VARS_V126_NFC", { formula: "=VAR.S(15,25,35,45,80)" }],
             ["VARP_V126_NFC", { formula: "=VAR.P(15,25,35,45,80)" }],
             ["STDS_V126_NFC", { formula: "=STDEV.S(15,25,35,45,80)" }],
+            // ALL-TIME HISTORIC 1,400 CANONICAL FNS v12.7.0 (1,390 -> 1,400/1,400 STRICTLY UNIQUE LIVE CALC ROWS!!): +10 Non-Duplicate Calc-24.2-native rows cross-asserted directly against v12.7.0 {STDEV.P,PERCENTILE.INC,PERCENTILE.EXC,QUARTILE.INC,QUARTILE.EXC,PERCENTRANK.INC,PERCENTRANK.EXC,RANK.EQ,RANK.AVG,MODE.SNGL}_ADD!
+            ["STDP_V127_LBO", { formula: "=STDEV.P(15,25,35,45,80)" }],
+            ["PINC_V127_LBO", { formula: "=PERCENTILE.INC(Data!C2:C5,0.4)" }],
+            ["PEXC_V127_LBO", { formula: "=PERCENTILE.EXC(Data!C2:C5,0.6)" }],
+            ["QINC_V127_LBO", { formula: "=QUARTILE.INC(Data!C2:C5,2)" }],
+            ["QEXC_V127_LBO", { formula: "=QUARTILE.EXC(Data!C2:C5,3)" }],
+            ["PRIC_V127_LBO", { formula: "=PERCENTRANK.INC(Data!C2:C4,950,4)" }],
+            ["PREC_V127_LBO", { formula: "=PERCENTRANK.EXC(Data!C2:C5,950,4)" }],
+            ["RKEQ_V127_LBO", { formula: "=RANK.EQ(1200,Data!C2:C5,1)" }],
+            ["RKAV_V127_LBO", { formula: "=RANK.AVG(950,Data!C2:C5,1)" }],
+            ["MDSG_V127_LBO", { formula: "=MODE.SNGL(18,27,18,45,27,18)" }],
           ],
         },
       ]);
@@ -3146,6 +3157,17 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
         1389: 625, // VAR.S_ADD(15, 25, 35, 45, 80) = 625
         1390: 500, // VAR.P_ADD(15, 25, 35, 45, 80) = 500
         1391: 25, // STDEV.S_ADD(15, 25, 35, 45, 80) = 25
+        // ALL-TIME HISTORIC 1,400 CANONICAL FNS v12.7.0 (1,400/1,400 STRICTLY UNIQUE LIVE CALC ROWS!!)
+        1392: Math.sqrt(500), // STDEV.P_ADD(15, 25, 35, 45, 80) = sqrt(500)
+        1393: 870, // PERCENTILE.INC_ADD([400, 850, 950, 1200], 0.4) = 850 + 0.2*(950-850) = 870
+        1394: 950, // PERCENTILE.EXC_ADD([400, 850, 950, 1200], 0.6) = 950
+        1395: 900, // QUARTILE.INC_ADD([400, 850, 950, 1200], 2) = 900
+        1396: 1137.5, // QUARTILE.EXC_ADD([400, 850, 950, 1200], 3) = 950 + 0.75*(1200-950) = 1137.5
+        1397: 0.5, // PERCENTRANK.INC_ADD([850, 950, 1200], 950, 4) = 0.5
+        1398: 0.6, // PERCENTRANK.EXC_ADD([400, 850, 950, 1200], 950, 4) = 3/5 = 0.6
+        1399: 4, // RANK.EQ_ADD(1200, Data!C2:C5, 1) = 4
+        1400: 3, // RANK.AVG_ADD(950, Data!C2:C5, 1) = 3
+        1401: 18, // MODE.SNGL_ADD(18, 27, 18, 45, 27, 18) = 18
       };
 
       const parsedLocal = await parseXlsxBytes(rawBytes, "local.xlsx");
@@ -3483,6 +3505,30 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
         expect(Math.abs(Number(addRes.value) - oracleVal)).toBeLessThanOrEqual(1e-8);
       }
 
+      // ALL-TIME HISTORIC 1,400 CANONICAL FNS v12.7.0: Cross-assert ALL 10 v12.7.0 *_ADD handlers directly against exact Calc-24.2-native oracle rows B1392..B1401!
+      const v127CrossPairs: Array<[number, string]> = [
+        [1392, "=STDEV.P_ADD(15,25,35,45,80)"],
+        [1393, "=PERCENTILE.INC_ADD(Data!C2:C5,0.4)"],
+        [1394, "=PERCENTILE.EXC_ADD(Data!C2:C5,0.6)"],
+        [1395, "=QUARTILE.INC_ADD(Data!C2:C5,2)"],
+        [1396, "=QUARTILE.EXC_ADD(Data!C2:C5,3)"],
+        [1397, "=PERCENTRANK.INC_ADD(Data!C2:C4,950,4)"],
+        [1398, "=PERCENTRANK.EXC_ADD(Data!C2:C5,950,4)"],
+        [1399, "=RANK.EQ_ADD(1200,Data!C2:C5,1)"],
+        [1400, "=RANK.AVG_ADD(950,Data!C2:C5,1)"],
+        [1401, "=MODE.SNGL_ADD(18,27,18,45,27,18)"],
+      ];
+      for (const [rowNum, addFormula] of v127CrossPairs) {
+        const addRes = evaluateFormula(addFormula, legacyCrossCtx);
+        expect(addRes.status).toBe("OK");
+        const oracleVal = Number(localModel.cells.get(`B${rowNum}`)!.evaluatedValue);
+        expect(Math.abs(Number(addRes.value) - oracleVal)).toBeLessThanOrEqual(1e-8);
+      }
+      // RT117-17: Verify tied RANK.AVG_ADD (distinguishing from RANK.EQ_ADD!) & tied MODE.SNGL_ADD first-encounter tie-break!
+      expect(evaluateFormula("=RANK.AVG_ADD(20,HSTACK(10,20,20,30),1)", legacyCrossCtx).value).toBe(2.5);
+      expect(evaluateFormula("=RANK.EQ_ADD(20,HSTACK(10,20,20,30),1)", legacyCrossCtx).value).toBe(2);
+      expect(evaluateFormula("=MODE.SNGL_ADD(30,10,10,30)", legacyCrossCtx).value).toBe(30);
+
       // Surgical OOXML Export: original `xl/styles.xml` and `xl/worksheets/sheet1.xml` MUST be 100% BYTE-FOR-BYTE UNTOUCHED!
       const pack = await generateSamplePackBinary("meridian-board-pack");
       const pdf = await extractPdfFinancials(pack.pdfBytes, pdfjsLegacy as unknown as PdfJsModuleLike, {
@@ -3523,7 +3569,7 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
         expect(existsSync(loOutPath)).toBe(true);
         const parsedLo = await parseXlsxBytes(new Uint8Array(readFileSync(loOutPath)), "lo_recalc.xlsx");
         const modelSheet = parsedLo.sheets.find((s) => s.name === "Model")!;
-        // Verify EVERY SINGLE ONE of the 1370 oracle rows (B2..B1371) against REAL LibreOffice Calc!!
+        // Verify EVERY SINGLE ONE of the 1400 oracle rows (B2..B1401) against REAL LibreOffice Calc!!
         for (const rowStr of Object.keys(expectedByRow)) {
           const r = Number(rowStr);
           const cell = modelSheet.cells.get(`B${r}`)!;

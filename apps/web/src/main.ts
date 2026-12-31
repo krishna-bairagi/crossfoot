@@ -239,6 +239,9 @@ import {
   formatFactCheckMoney,
   renderNarrativeFactCheckMarkdown,
   runNarrativeFactCheck,
+  formatLboMoney,
+  renderLboReturnsMarkdown,
+  runLboReturnsAudit,
   formatChemUnitMoney,
   buildSaasAuditMemoMarkdown,
   buildSignOffLedgerCsv,
@@ -467,6 +470,7 @@ import {
   type QoeForensicsReport,
   type LiquidityRunwayReport,
   type NarrativeFactCheckReport,
+  type LboReturnsReport,
   type ReviewerSignOff,
   type RoundingMode,
   type SaasCohortAuditReport,
@@ -585,6 +589,7 @@ import {
   exportQoeForensicsAuditXlsx,
   exportLiquidityRunwayAuditXlsx,
   exportNarrativeFactCheckXlsx,
+  exportLboReturnsAuditXlsx,
   exportSaasCohortAuditXlsx,
   exportSensitivityXlsx,
   exportSurgicalAuditedXlsx,
@@ -792,6 +797,7 @@ interface StudioState {
   qoeReport: QoeForensicsReport | null;
   liqReport: LiquidityRunwayReport | null;
   nfcReport: NarrativeFactCheckReport | null;
+  lboReport: LboReturnsReport | null;
   dealRoomReport: DealRoomDiligenceReport | null;
   activeExcelRiskKind: string | null;
   excelRiskCursor: number;
@@ -942,6 +948,7 @@ const state: StudioState = {
   qoeReport: null,
   liqReport: null,
   nfcReport: null,
+  lboReport: null,
   dealRoomReport: null,
   activeExcelRiskKind: null,
   excelRiskCursor: 0,
@@ -2612,6 +2619,12 @@ function recomputeReportAndRender(): void {
     recomputeAndRenderNfcPanel();
   } else {
     state.nfcReport = null;
+  }
+  const lboPanel = document.getElementById("lbo-panel");
+  if (lboPanel && !lboPanel.classList.contains("hidden")) {
+    recomputeAndRenderLboPanel();
+  } else {
+    state.lboReport = null;
   }
   // RT11-15: Keep #ixbrl-facts-view synced on materiality/rounding/recipe changes!
   if (state.ixbrlResult) {
@@ -5438,6 +5451,7 @@ function wireEvents(): void {
   wireQoePanelEvents();
   wireLiqPanelEvents();
   wireNfcPanelEvents();
+  wireLboPanelEvents();
   wireDealRoomPanelEvents();
   wireManualSnipDrag();
 }
@@ -5550,6 +5564,7 @@ function resetSensitivityAndRiskUi(): void {
   state.qoeReport = null;
   state.liqReport = null;
   state.nfcReport = null;
+  state.lboReport = null;
   state.dealRoomReport = null;
   lastSensWorkbookFileName = "";
   const sensPanel = document.getElementById("sensitivity-panel");
@@ -7040,6 +7055,26 @@ function resetSensitivityAndRiskUi(): void {
   if (nfcTbody) clearChildren(nfcTbody);
   const nfcInput = document.getElementById("nfc-narrative-input") as HTMLTextAreaElement | null;
   if (nfcInput) nfcInput.value = "";
+  document.getElementById("lbo-panel")?.classList.add("hidden");
+  document.getElementById("open-lbo-btn")?.setAttribute("aria-expanded", "false");
+  const lboSummary = document.getElementById("lbo-summary");
+  if (lboSummary) lboSummary.textContent = "";
+  const lboExpBtn = document.getElementById("lbo-export-xlsx-btn") as HTMLButtonElement | null;
+  if (lboExpBtn) lboExpBtn.disabled = true;
+  const lboCopyBtn = document.getElementById("lbo-copy-md-btn") as HTMLButtonElement | null;
+  lboCopyGen++;
+  if (lboCopyTimer) {
+    clearTimeout(lboCopyTimer);
+    lboCopyTimer = null;
+  }
+  if (lboCopyBtn) {
+    lboCopyBtn.disabled = true;
+    lboCopyBtn.textContent = "Copy LBO Memo";
+  }
+  const lboGrid = document.getElementById("lbo-summary-grid");
+  if (lboGrid) clearChildren(lboGrid);
+  const lboTbody = document.getElementById("lbo-checks-tbody");
+  if (lboTbody) clearChildren(lboTbody);
   const autoGrid = document.getElementById("auto-summary-grid");
   if (autoGrid) clearChildren(autoGrid);
   const autoTbody = document.getElementById("auto-checks-tbody");
@@ -32333,6 +32368,236 @@ function wireNfcPanelEvents(): void {
     } catch {
       if (gen === nfcCopyGen) {
         showErrorBanner("Clipboard write blocked by browser — download Fact-Check .xlsx instead.");
+      }
+    }
+  });
+}
+
+// ── v12.7.0 (ALL-TIME HISTORIC 1,400 CANONICAL FUNCTIONS): Institutional LBO Returns & PE Value Creation Attribution Bridge Drawer ──
+let lboCopyGen = 0;
+let lboCopyTimer: ReturnType<typeof setTimeout> | null = null;
+
+function closeLboPanel(): void {
+  const panel = document.getElementById("lbo-panel");
+  const openBtn = document.getElementById("open-lbo-btn");
+  panel?.classList.add("hidden");
+  openBtn?.setAttribute("aria-expanded", "false");
+  lboCopyGen++;
+  if (lboCopyTimer) {
+    clearTimeout(lboCopyTimer);
+    lboCopyTimer = null;
+  }
+  const copyBtn = document.getElementById("lbo-copy-md-btn") as HTMLButtonElement | null;
+  if (copyBtn) copyBtn.textContent = "Copy LBO Memo";
+}
+
+function recomputeAndRenderLboPanel(): void {
+  const summaryEl = document.getElementById("lbo-summary");
+  const gridEl = document.getElementById("lbo-summary-grid");
+  const tbody = document.getElementById("lbo-checks-tbody");
+  const exportBtn = document.getElementById("lbo-export-xlsx-btn") as HTMLButtonElement | null;
+  const copyBtn = document.getElementById("lbo-copy-md-btn") as HTMLButtonElement | null;
+  if (!summaryEl || !gridEl || !tbody) return;
+  lboCopyGen++;
+  if (lboCopyTimer) {
+    clearTimeout(lboCopyTimer);
+    lboCopyTimer = null;
+  }
+  if (copyBtn) copyBtn.textContent = "Copy LBO Memo";
+
+  const activePdf = state.pdfModel
+    ? applyTableScaleOverrides(state.pdfModel, state.tableScaleOverrides, state.roundingMode)
+    : undefined;
+
+  if (!state.xlsxModel && !activePdf) {
+    state.lboReport = null;
+    if (exportBtn) exportBtn.disabled = true;
+    if (copyBtn) {
+      copyBtn.disabled = true;
+      copyBtn.textContent = "Copy LBO Memo";
+    }
+    summaryEl.textContent = "Upload an LBO model (.xlsx/.csv) or IC deck PDF to audit Sources & Uses, MOIC, IRR & PE Value Creation Attribution.";
+    clearChildren(gridEl);
+    clearChildren(tbody);
+    return;
+  }
+
+  const materialityDollars = Number(state.materialityMicro) / Number(DECIMAL_SCALE);
+  const report = runLboReturnsAudit(
+    {
+      xlsxModel: state.xlsxModel ?? undefined,
+      pdfDoc: activePdf,
+      sourceName: state.xlsxModel?.fileName ?? activePdf?.fileName ?? "LBO Model",
+    },
+    { materiality: materialityDollars > 0 ? materialityDollars : undefined },
+  );
+  state.lboReport = report;
+  const hasData = report.overallStatus !== "INCOMPLETE";
+  if (exportBtn) exportBtn.disabled = !hasData;
+  if (copyBtn) copyBtn.disabled = !hasData;
+
+  clearChildren(gridEl);
+  clearChildren(tbody);
+
+  if (!hasData) {
+    summaryEl.textContent = report.warnings[0] ?? "No LBO Sources & Uses, Entry/Exit valuation, or MOIC/IRR lines detected in active workbook.";
+    return;
+  }
+
+  const m = report.metrics;
+  const ccy = m.currency || "USD";
+  const moicStr = m.impliedMoic !== undefined ? `${m.impliedMoic.toFixed(2)}×` : m.reportedMoic !== undefined ? `${m.reportedMoic.toFixed(2)}×` : "—";
+  const irrStr = m.impliedIrrPct !== undefined ? `${m.impliedIrrPct.toFixed(1)}%` : m.reportedIrrPct !== undefined ? `${m.reportedIrrPct.toFixed(1)}%` : "—";
+  summaryEl.textContent = `LBO ${m.lboScore}/100 (${m.lboGrade}) · ${report.overallStatus} · MOIC ${moicStr} · IRR ${irrStr} · ${report.passCount} Pass · ${report.warningCount} Watch · ${report.failCount} Fail`;
+
+  const cardSt = (list: LboReturnsReport["checks"]): "PASS" | "WARNING" | "FAIL" | "N/A" =>
+    list.length === 0 ? "N/A" : list.some((c) => c.status === "FAIL") ? "FAIL" : list.some((c) => c.status === "WARNING") ? "WARNING" : "PASS";
+  const addCard = (title: string, status: "PASS" | "WARNING" | "FAIL" | "N/A", lines: string[]) => {
+    const card = el("div", "covenant-card");
+    const head = el("div", "covenant-card-head");
+    head.appendChild(el("strong", "", title));
+    head.appendChild(
+      el(
+        "span",
+        `sev-badge ${status === "FAIL" ? "sev-red" : status === "WARNING" ? "sev-amber" : status === "N/A" ? "" : "sev-green"}`,
+        status === "WARNING" ? "WATCH" : status,
+      ),
+    );
+    card.appendChild(head);
+    for (const ln of lines) card.appendChild(el("div", "mono-sm", ln));
+    gridEl.appendChild(card);
+  };
+
+  const cSu = report.checks.filter((c) => c.kind === "LBO_SOURCES_USES_BALANCE" || c.kind === "LBO_ENTRY_VALUATION" || c.kind === "LBO_LEVERAGE_DEBT_CAPACITY");
+  const cRet = report.checks.filter((c) => c.kind === "LBO_EXIT_VALUATION" || c.kind === "LBO_MOIC_PROOF" || c.kind === "LBO_IRR_PROOF");
+  const cBr = report.checks.filter((c) => c.kind === "LBO_VALUE_CREATION_BRIDGE" || c.kind === "LBO_DEBT_PAYDOWN_DELEVERAGING");
+  const cErr = report.checks.filter((c) => c.kind === "LBO_EVAL_ERROR");
+
+  addCard("Sources & Uses · Entry Leverage", cardSt(cSu), [
+    `Sources: ${m.totalSources !== undefined ? formatLboMoney(m.totalSources, ccy) : "—"} · Uses: ${m.totalUses !== undefined ? formatLboMoney(m.totalUses, ccy) : "—"}`,
+    `Entry EV: ${m.entryEv !== undefined ? formatLboMoney(m.entryEv, ccy) : "—"} · Leverage: ${m.entryLeverageX !== undefined && Number.isFinite(m.entryLeverageX) ? `${m.entryLeverageX.toFixed(2)}×` : "—"}`,
+  ]);
+  addCard("Sponsor Returns (MOIC & IRR)", cardSt(cRet), [
+    `MOIC: ${moicStr} (Reported: ${m.reportedMoic !== undefined && Number.isFinite(m.reportedMoic) ? `${m.reportedMoic.toFixed(2)}×` : "—"}) · Hold: ${m.holdYears !== undefined && Number.isFinite(m.holdYears) ? `${m.holdYears.toFixed(1)} yrs` : "—"}`,
+    `IRR: ${irrStr} (Reported: ${m.reportedIrrPct !== undefined && Number.isFinite(m.reportedIrrPct) ? `${m.reportedIrrPct.toFixed(1)}%` : "—"})`,
+  ]);
+  const b = report.bridge;
+  addCard("PE Value Creation Bridge", cErr.length > 0 ? "FAIL" : cardSt(cBr), [
+    b
+      ? `EBITDA ${b.ebitdaGrowthSharePct !== undefined && Number.isFinite(b.ebitdaGrowthSharePct) ? `${b.ebitdaGrowthSharePct.toFixed(0)}%` : "—"} · Multiple ${b.multipleExpansionSharePct !== undefined && Number.isFinite(b.multipleExpansionSharePct) ? `${b.multipleExpansionSharePct.toFixed(0)}%` : "—"} · Delev ${b.deleveragingSharePct !== undefined && Number.isFinite(b.deleveragingSharePct) ? `${b.deleveragingSharePct.toFixed(0)}%` : "—"}`
+      : "Bridge requires Entry/Exit EBITDA, Multiple & Net Debt",
+    cErr.length > 0
+      ? `Formula Errors Detected: ${cErr.length} CRITICAL`
+      : b
+        ? `Total Equity Gain: ${formatLboMoney(b.totalEquityGain, ccy)} (Plug: ${formatLboMoney(b.unexplainedPlug, ccy)})`
+        : `Checks: ${cBr.length}`,
+  ]);
+
+  const fmtVal = (v: number | undefined, unit: LboReturnsReport["checks"][number]["unit"], c: string) => {
+    if (v === undefined || !Number.isFinite(v)) return "—";
+    if (unit === "PCT") return `${v.toFixed(2)}%`;
+    if (unit === "MULTIPLE") return `${v.toFixed(2)}×`;
+    if (unit === "YEARS") return `${v.toFixed(1)} yrs`;
+    return formatLboMoney(v, c);
+  };
+
+  const validSheetNames = new Set((state.xlsxModel?.sheets ?? []).map((s) => s.name.toLowerCase()));
+  for (const c of report.checks) {
+    const tr = el("tr");
+    tr.appendChild(el("td", "mono-sm", c.id));
+    const tdDesc = el("td");
+    tdDesc.appendChild(el("div", "fw-600", c.title));
+    tdDesc.appendChild(el("div", "mono-sm muted", c.detail));
+    tr.appendChild(tdDesc);
+    tr.appendChild(el("td", "mono-sm", fmtVal(c.expectedValue, c.unit, c.currency || ccy)));
+    tr.appendChild(el("td", "mono-sm", fmtVal(c.actualValue, c.unit, c.currency || ccy)));
+    const tdRefs = el("td");
+    if (c.refs.length === 0) {
+      tdRefs.textContent = "—";
+    } else {
+      c.refs.forEach((r, idx) => {
+        if (idx > 0) tdRefs.appendChild(document.createTextNode(" "));
+        if (validSheetNames.has(r.sheet.toLowerCase())) {
+          const btn = el("button", "cell-jump-btn mono-sm", `${r.sheet}!${r.address}`);
+          btn.type = "button";
+          btn.addEventListener("click", () => jumpToWorkbookCell(r.sheet, r.address));
+          tdRefs.appendChild(btn);
+        } else {
+          tdRefs.appendChild(el("span", "mono-sm muted", `${r.sheet}!${r.address}`));
+        }
+      });
+    }
+    tr.appendChild(tdRefs);
+    const tdSt = el("td");
+    tdSt.appendChild(
+      el(
+        "span",
+        `sev-badge ${c.status === "FAIL" ? "sev-red" : c.status === "WARNING" ? "sev-amber" : "sev-green"}`,
+        c.status === "WARNING" ? "WATCH" : c.status,
+      ),
+    );
+    tr.appendChild(tdSt);
+    tbody.appendChild(tr);
+  }
+}
+
+function wireLboPanelEvents(): void {
+  const openBtn = document.getElementById("open-lbo-btn");
+  const closeBtn = document.getElementById("close-lbo-btn");
+  const panel = document.getElementById("lbo-panel");
+  const exportXlsxBtn = document.getElementById("lbo-export-xlsx-btn");
+  const copyMdBtn = document.getElementById("lbo-copy-md-btn");
+
+  openBtn?.addEventListener("click", () => {
+    if (!panel) return;
+    const isHidden = panel.classList.contains("hidden");
+    if (isHidden) {
+      panel.classList.remove("hidden");
+      openBtn.setAttribute("aria-expanded", "true");
+      recomputeAndRenderLboPanel();
+    } else {
+      closeLboPanel();
+    }
+  });
+  closeBtn?.addEventListener("click", () => closeLboPanel());
+
+  exportXlsxBtn?.addEventListener("click", () => {
+    if (!state.lboReport) recomputeAndRenderLboPanel();
+    if (!state.lboReport || state.lboReport.overallStatus === "INCOMPLETE") return;
+    try {
+      const bytes = exportLboReturnsAuditXlsx(state.lboReport, state.engagement);
+      const base =
+        state.lboReport.sourceName
+          .replace(/\.(?:xlsx|csv|tsv|pdf)$/i, "")
+          .replace(/[^A-Za-z0-9._-]+/g, "_")
+          .replace(/^\.+/, "")
+          .slice(0, 48) || "lbo_model";
+      triggerDownload(bytes, `${base}_LBO_Returns_Audit.xlsx`, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+    } catch (err) {
+      showErrorBanner(`LBO Bridge .xlsx export failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  });
+
+  copyMdBtn?.addEventListener("click", async () => {
+    if (!state.lboReport) recomputeAndRenderLboPanel();
+    if (!state.lboReport || state.lboReport.overallStatus === "INCOMPLETE") return;
+    const gen = ++lboCopyGen;
+    const md = renderLboReturnsMarkdown(state.lboReport, state.engagement)
+      .replace(/\r\n?/g, "\n")
+      .replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, "?");
+    try {
+      await navigator.clipboard.writeText(md);
+      if (gen !== lboCopyGen || panel?.classList.contains("hidden")) return;
+      copyMdBtn.textContent = "Copied LBO Memo ✓";
+      if (lboCopyTimer) clearTimeout(lboCopyTimer);
+      lboCopyTimer = setTimeout(() => {
+        if (gen !== lboCopyGen) return;
+        copyMdBtn.textContent = "Copy LBO Memo";
+        lboCopyTimer = null;
+      }, 2000);
+    } catch {
+      if (gen === lboCopyGen) {
+        showErrorBanner("Clipboard write blocked by browser — download LBO Bridge .xlsx instead.");
       }
     }
   });

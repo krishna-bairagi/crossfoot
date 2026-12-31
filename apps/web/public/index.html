@@ -346,6 +346,7 @@
         <button id="open-qoe-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="qoe-panel" title="Run Institutional Quality of Earnings (QoE), 8-Variable Beneish M-Score, Altman Z/Z''-Score, Sloan Accruals, EBITDA Add-Back Creep, Channel Stuffing &amp; CapEx Starvation Forensics">QoE &amp; M-Score</button>
         <button id="open-liq-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="liq-panel" title="Run Institutional 13-Week Direct Cash Flow (TWCF), Cash Runway, Revolver/ABL Headroom, Minimum Cash Covenants &amp; ASC 205-40 Downside Stress Tests">13W Liquidity</button>
         <button id="open-nfc-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="nfc-panel" title="Fact-Check Board Deck &amp; Earnings Release Narrative Claims (Revenue, EBITDA, Margins, YoY Growth, Multiples &amp; bps) against the Authoritative Excel Model">Fact-Check Deck</button>
+        <button id="open-lbo-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="lbo-panel" title="Audit Institutional LBO Returns, Sources &amp; Uses Balance, Entry/Exit Valuation, Entry Leverage, Sponsor MOIC &amp; IRR Proofs, and PE Value Creation Attribution Bridge (EBITDA Growth + Multiple Expansion + Deleveraging)">LBO &amp; IRR Bridge</button>
         <button id="open-dealroom-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="dealroom-panel" title="Run Unified 100-Pillar Institutional IC Deal-Room Diligence Suite &amp; Composite Score">IC Deal-Room Suite</button>
         <button id="open-model-diff-btn" class="mini-btn" type="button" title="Compare Excel Model v1 vs v2 cell-by-cell & formula-by-formula">Excel v1 vs v2 Diff</button>
         <button id="rollover-btn" class="mini-btn hidden" type="button">Compare Prior Q3 (Rollover)</button>
@@ -3659,6 +3660,37 @@
       </div>
     </section>
 
+    <!-- ALL-TIME HISTORIC 1,400 CANONICAL FUNCTIONS v12.7.0 (100-PILLAR IC DEAL-ROOM!): Interactive Institutional LBO Returns & PE Value Creation Attribution Bridge Drawer -->
+    <section id="lbo-panel" class="panel lbo-panel hidden" role="region" aria-label="Institutional LBO Returns and PE Value Creation Attribution Bridge Audit">
+      <div class="panel-head">
+        <div class="pane-controls">
+          <h2>LBO Returns, Sources &amp; Uses &amp; PE Value Creation Bridge</h2>
+          <span id="lbo-summary" class="mono-sm" aria-live="polite"></span>
+        </div>
+        <div class="pane-controls">
+          <button id="lbo-export-xlsx-btn" class="mini-btn" type="button" disabled>LBO Bridge .xlsx</button>
+          <button id="lbo-copy-md-btn" class="mini-btn" type="button" disabled>Copy LBO Memo</button>
+          <button id="close-lbo-btn" class="mini-btn" type="button">Close</button>
+        </div>
+      </div>
+      <div id="lbo-summary-grid" class="covenants-grid"></div>
+      <div class="table-wrap">
+        <table class="audit-table">
+          <thead>
+            <tr>
+              <th>ID</th>
+              <th>LBO Sources &amp; Uses / Valuation / MOIC / IRR / Value Creation Check</th>
+              <th>Expected</th>
+              <th>Actual</th>
+              <th>Cells</th>
+              <th>Status</th>
+            </tr>
+          </thead>
+          <tbody id="lbo-checks-tbody"></tbody>
+        </table>
+      </div>
+    </section>
+
     <!-- v3.0.0 / v12.2.0: Unified 100-Pillar Institutional IC Deal-Room Diligence Suite Drawer (100×1% = 100% EXACT!) -->
     <section id="dealroom-panel" class="panel dealroom-panel hidden">
       <div class="panel-head">
@@ -3934,7 +3966,7 @@
   </div>
 
   <footer class="footer">
-    <div><strong>Crossfoot v12.6.0</strong> &mdash; Automated mathematical tie-out (not a GAAP audit opinion or attestation). 100% client-side verification (<code>CSP connect-src 'none'</code>).</div>
+    <div><strong>Crossfoot v12.7.0</strong> &mdash; Automated mathematical tie-out (not a GAAP audit opinion or attestation). 100% client-side verification (<code>CSP connect-src 'none'</code>).</div>
   </footer>
 
   <script type="module" src="./main.js"></script>

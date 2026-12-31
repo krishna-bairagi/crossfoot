@@ -113,4 +113,5 @@ export * from "./crossPillarConsistency.ts";
 export * from "./qoeForensicsEngine.ts";
 export * from "./liquidityRunwayEngine.ts";
 export * from "./narrativeFactCheckEngine.ts";
+export * from "./lboReturnsEngine.ts";
 export * from "./dealRoom.ts";
