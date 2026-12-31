@@ -321,6 +321,9 @@ import {
   formatCmbsMoney,
   renderCmbsRmbsMarkdown,
   runCmbsRmbsPrepayAudit,
+  formatBaselMoney,
+  renderBaselCapitalMarkdown,
+  runBaselCapitalAudit,
   formatChemUnitMoney,
   buildSaasAuditMemoMarkdown,
   buildSignOffLedgerCsv,
@@ -573,6 +576,7 @@ import {
   type TreasuryIrsAuditReport,
   type ReinsuranceAuditReport,
   type CmbsRmbsAuditReport,
+  type BaselCapitalAuditReport,
   type ReviewerSignOff,
   type RoundingMode,
   type SaasCohortAuditReport,
@@ -715,6 +719,7 @@ import {
   exportTreasuryIrsAuditXlsx,
   exportReinsuranceCatAuditXlsx,
   exportCmbsRmbsAuditXlsx,
+  exportBaselCapitalAuditXlsx,
   exportSaasCohortAuditXlsx,
   exportSensitivityXlsx,
   exportSurgicalAuditedXlsx,
@@ -946,6 +951,7 @@ interface StudioState {
   treasuryReport: TreasuryIrsAuditReport | null;
   reinsReport: ReinsuranceAuditReport | null;
   cmbsReport: CmbsRmbsAuditReport | null;
+  baselReport: BaselCapitalAuditReport | null;
   dealRoomReport: DealRoomDiligenceReport | null;
   activeExcelRiskKind: string | null;
   excelRiskCursor: number;
@@ -1120,6 +1126,7 @@ const state: StudioState = {
   treasuryReport: null,
   reinsReport: null,
   cmbsReport: null,
+  baselReport: null,
   dealRoomReport: null,
   activeExcelRiskKind: null,
   excelRiskCursor: 0,
@@ -1849,6 +1856,8 @@ async function switchActiveBinderDoc(idx: number): Promise<void> {
   resetReinsCopyState();
   state.cmbsReport = null;
   resetCmbsCopyState();
+  state.baselReport = null;
+  resetBaselCopyState();
   divRecapCopyGen++;
   if (divRecapCopyTimer) {
     clearTimeout(divRecapCopyTimer);
@@ -2043,6 +2052,8 @@ async function loadSamplePack(packId: string, opts?: { preserveBanner?: boolean 
   resetReinsCopyState();
   state.cmbsReport = null;
   resetCmbsCopyState();
+  state.baselReport = null;
+  resetBaselCopyState();
   document.getElementById("binder-panel")?.classList.add("hidden");
   document.getElementById("model-diff-panel")?.classList.add("hidden");
   document.getElementById("export-model-diff-xlsx-btn")?.classList.add("hidden");
@@ -2284,6 +2295,12 @@ function recomputeReportAndRender(): void {
     else {
       state.cmbsReport = null;
       resetCmbsCopyState();
+    }
+    const baselPanelSolo = document.getElementById("basel-panel");
+    if (baselPanelSolo && !baselPanelSolo.classList.contains("hidden")) recomputeAndRenderBaselPanel();
+    else {
+      state.baselReport = null;
+      resetBaselCopyState();
     }
     return;
   }
@@ -3129,6 +3146,13 @@ function recomputeReportAndRender(): void {
   } else {
     state.cmbsReport = null;
     resetCmbsCopyState();
+  }
+  const baselPanel = document.getElementById("basel-panel");
+  if (baselPanel && !baselPanel.classList.contains("hidden")) {
+    recomputeAndRenderBaselPanel();
+  } else {
+    state.baselReport = null;
+    resetBaselCopyState();
   }
   // RT11-15: Keep #ixbrl-facts-view synced on materiality/rounding/recipe changes!
   if (state.ixbrlResult) {
@@ -4328,6 +4352,8 @@ function resetByodSessionState(): void {
   resetReinsCopyState();
   state.cmbsReport = null;
   resetCmbsCopyState();
+  state.baselReport = null;
+  resetBaselCopyState();
   document.getElementById("binder-panel")?.classList.add("hidden");
   document.getElementById("model-diff-panel")?.classList.add("hidden");
   document.getElementById("export-model-diff-xlsx-btn")?.classList.add("hidden");
@@ -6003,6 +6029,7 @@ function wireEvents(): void {
   wireTreasuryPanelEvents();
   wireReinsPanelEvents();
   wireCmbsPanelEvents();
+  wireBaselPanelEvents();
   wireDealRoomPanelEvents();
   wireManualSnipDrag();
 }
@@ -6143,6 +6170,8 @@ function resetSensitivityAndRiskUi(): void {
   resetReinsCopyState();
   state.cmbsReport = null;
   resetCmbsCopyState();
+  state.baselReport = null;
+  resetBaselCopyState();
   state.dealRoomReport = null;
   lastSensWorkbookFileName = "";
   const sensPanel = document.getElementById("sensitivity-panel");
@@ -8092,6 +8121,19 @@ function resetSensitivityAndRiskUi(): void {
   if (cmbsGrid) clearChildren(cmbsGrid);
   const cmbsTbody = document.getElementById("cmbs-checks-tbody");
   if (cmbsTbody) clearChildren(cmbsTbody);
+  document.getElementById("basel-panel")?.classList.add("hidden");
+  document.getElementById("open-basel-btn")?.setAttribute("aria-expanded", "false");
+  const baselSummary = document.getElementById("basel-summary");
+  if (baselSummary) baselSummary.textContent = "";
+  const baselExpBtn = document.getElementById("basel-export-xlsx-btn") as HTMLButtonElement | null;
+  if (baselExpBtn) baselExpBtn.disabled = true;
+  const baselCopyBtn = document.getElementById("basel-copy-md-btn") as HTMLButtonElement | null;
+  resetBaselCopyState();
+  if (baselCopyBtn) baselCopyBtn.disabled = true;
+  const baselGrid = document.getElementById("basel-summary-grid");
+  if (baselGrid) clearChildren(baselGrid);
+  const baselTbody = document.getElementById("basel-checks-tbody");
+  if (baselTbody) clearChildren(baselTbody);
   const autoGrid = document.getElementById("auto-summary-grid");
   if (autoGrid) clearChildren(autoGrid);
   const autoTbody = document.getElementById("auto-checks-tbody");
@@ -38963,6 +39005,250 @@ function wireCmbsPanelEvents(): void {
     } catch {
       if (gen === cmbsCopyGen) {
         showErrorBanner("Clipboard write blocked by browser — download CMBS / RMBS .xlsx instead.");
+      }
+    }
+  });
+}
+
+// ── v15.1.0 (1,640 CANONICAL FUNCTIONS · 29th ENTERPRISE SUPER-ENGINE!): Basel III / IV Bank Capital Adequacy, RWA Output Floor & Liquidity Drawer ──
+let baselCopyGen = 0;
+let baselCopyTimer: ReturnType<typeof setTimeout> | null = null;
+
+function resetBaselCopyState(): void {
+  baselCopyGen++;
+  if (baselCopyTimer) {
+    clearTimeout(baselCopyTimer);
+    baselCopyTimer = null;
+  }
+  const copyBtn = document.getElementById("basel-copy-md-btn");
+  if (copyBtn) copyBtn.textContent = "Copy Basel Memo";
+}
+
+function closeBaselPanel(): void {
+  const panel = document.getElementById("basel-panel");
+  const openBtn = document.getElementById("open-basel-btn");
+  if (panel) panel.classList.add("hidden");
+  if (openBtn) openBtn.setAttribute("aria-expanded", "false");
+  resetBaselCopyState();
+}
+
+function recomputeAndRenderBaselPanel(): void {
+  const summaryEl = document.getElementById("basel-summary");
+  const gridEl = document.getElementById("basel-summary-grid");
+  const tbody = document.getElementById("basel-checks-tbody");
+  const exportBtn = document.getElementById("basel-export-xlsx-btn") as HTMLButtonElement | null;
+  const copyBtn = document.getElementById("basel-copy-md-btn") as HTMLButtonElement | null;
+  if (!summaryEl || !gridEl || !tbody) return;
+  resetBaselCopyState();
+  clearChildren(gridEl);
+  clearChildren(tbody);
+
+  const activePdf = state.pdfModel && (state.pdfModel.tables.length > 0 || state.pdfModel.narrativeClaims.length > 0) ? state.pdfModel : undefined;
+  if (!state.xlsxModel && !activePdf) {
+    summaryEl.textContent = "Upload an Excel (.xlsx / .csv) or PDF Basel III / IV Pillar 3, CET1 / RWA, SLR / LCR / NSFR, or CCAR Stress model first.";
+    if (exportBtn) exportBtn.disabled = true;
+    if (copyBtn) copyBtn.disabled = true;
+    state.baselReport = null;
+    return;
+  }
+
+  const matDollars = Number(state.materialityMicro) / 1_000_000;
+  const matSelectEl = document.getElementById("materiality-select") as HTMLSelectElement | null;
+  const explicitZeroMat = Boolean(matSelectEl && matSelectEl.value === "custom" && matDollars === 0);
+  const report = runBaselCapitalAudit(
+    { xlsxModel: state.xlsxModel ?? undefined, pdfModel: activePdf },
+    { materiality: matDollars > 0 ? matDollars : explicitZeroMat ? 0 : undefined },
+  );
+  state.baselReport = report;
+
+  if (report.overallStatus === "INCOMPLETE") {
+    summaryEl.textContent = report.warnings[0] || "No Institutional Basel III / IV Bank Capital Adequacy, RWA Output Floor, or Liquidity model detected.";
+    if (exportBtn) exportBtn.disabled = true;
+    if (copyBtn) copyBtn.disabled = true;
+    return;
+  }
+  if (exportBtn) exportBtn.disabled = false;
+  if (copyBtn) copyBtn.disabled = false;
+
+  const m = report.metrics;
+  const ccy = m.currency || "USD";
+  const fm = (v?: number) => (v !== undefined && Number.isFinite(v) ? formatBaselMoney(v, ccy) : "—");
+  const fp = (v?: number) => (v !== undefined && Number.isFinite(v) ? `${v.toFixed(2)}%` : "—");
+  const fbps = (v?: number) => (v !== undefined && Number.isFinite(v) ? `${v >= 0 ? "+" : ""}${v.toFixed(0)} bps` : "—");
+  const warnSuffix = report.warnings.length > 0 ? ` · ⚠ ${report.warnings.length} note${report.warnings.length === 1 ? "" : "s"}` : "";
+  summaryEl.textContent = `Basel III/IV ${m.baselScore}/100 (${m.baselGrade}) · ${report.overallStatus} · CET1 ${fp(m.cet1RatioPct)} · LCR ${fp(m.lcrPct)} · NSFR ${fp(m.nsfrPct)} · ${report.passCount} Pass · ${report.warningCount} Watch · ${report.failCount} Fail${warnSuffix}`;
+
+  const cardSt = (list: BaselCapitalAuditReport["checks"]): "PASS" | "WARNING" | "FAIL" | "N/A" =>
+    list.length === 0 ? "N/A" : list.some((c) => c.status === "FAIL") ? "FAIL" : list.some((c) => c.status === "WARNING") ? "WARNING" : "PASS";
+  const addCard = (title: string, status: "PASS" | "WARNING" | "FAIL" | "N/A", lines: string[]) => {
+    const card = el("div", "covenant-card");
+    const head = el("div", "covenant-card-head");
+    head.appendChild(el("strong", "", title));
+    head.appendChild(
+      el(
+        "span",
+        `sev-badge ${status === "FAIL" ? "sev-red" : status === "WARNING" ? "sev-amber" : status === "N/A" ? "" : "sev-green"}`,
+        status === "WARNING" ? "WATCH" : status,
+      ),
+    );
+    card.appendChild(head);
+    for (const ln of lines) card.appendChild(el("div", "mono-sm", ln));
+    gridEl.appendChild(card);
+  };
+
+  const cErr = report.checks.filter((c) => c.kind === "BASEL_EVAL_ERROR");
+  const cCap = report.checks.filter((c) => c.kind === "BASEL_CAPITAL_STACK");
+  const cRwa = report.checks.filter((c) => c.kind === "BASEL_RWA_FLOOR" || c.kind === "BASEL_SEGMENT_SCHEDULE");
+  const cLiq = report.checks.filter((c) => c.kind === "BASEL_LIQUIDITY_LEVERAGE");
+  const cStr = report.checks.filter((c) => c.kind === "BASEL_STRESS_CCAR");
+
+  if (cErr.length > 0) {
+    addCard("Formula Integrity Gate", "FAIL", [
+      `${cErr.length} live formula error${cErr.length === 1 ? "" : "s"} detected on Basel III / IV sheets`,
+      "CET1 ratios, output floor & liquidity tie-outs cannot be certified until broken formulas are resolved",
+    ]);
+  }
+  addCard("Capital Stack & MDA Buffers", cardSt(cCap), [
+    `CET1: ${fm(m.cet1Capital)} (${fp(m.cet1RatioPct)}) · Tier 1: ${fp(m.tier1RatioPct)} · Total Cap: ${fp(m.totalCapitalRatioPct)}`,
+    `Req CET1: ${fp(m.requiredCet1Pct)} · MDA Headroom: ${fbps(m.cet1HeadroomBps)}`,
+  ]);
+  addCard("RWA & Basel IV Output Floor", cardSt(cRwa), [
+    `Total RWA: ${fm(m.totalRwa)} · Output Floor: ${fm(m.outputFloorRwa)} · Density: ${fp(m.rwaDensityPct)}`,
+    `Segments: ${m.segmentCount} · WA Risk Weight: ${fp(m.segmentWaRiskWeightPct)}`,
+  ]);
+  addCard("Leverage (SLR) & Liquidity", cardSt(cLiq), [
+    `SLR: ${fp(m.slrPct)} · LCR: ${fp(m.lcrPct)} · NSFR: ${fp(m.nsfrPct)}`,
+    `HQLA: ${fm(m.hqla)} · ASF: ${fm(m.asf)}`,
+  ]);
+  if (cStr.length > 0) {
+    addCard("CCAR / DFAST Stress & SCB", cardSt(cStr), [
+      `Stressed Min CET1: ${fp(m.stressedCet1Pct)} · Drawdown: ${fbps(m.cet1DrawdownBps)}`,
+      `Reported SCB: ${fp(m.scbPct)} · Implied SCB: ${fp(m.impliedScbPct)}`,
+    ]);
+  }
+  if (report.warnings.length > 0) {
+    const shown = report.warnings.slice(0, 4);
+    if (report.warnings.length > 4) shown.push(`…and ${report.warnings.length - 4} more note(s)`);
+    addCard(`Scope Notes & Warnings (${report.warnings.length})`, "WARNING", shown);
+  }
+
+  const fmtVal = (v: number | undefined, unit: BaselCapitalAuditReport["checks"][number]["unit"], c: string) => {
+    if (v === undefined || !Number.isFinite(v)) return "—";
+    if (unit === "PCT") return `${v.toFixed(2)}%`;
+    if (unit === "BPS") return `${v >= 0 ? "+" : ""}${v.toFixed(0)} bps`;
+    if (unit === "MULT") return `${v.toFixed(2)}×`;
+    return formatBaselMoney(v, c);
+  };
+
+  const validSheetNames = new Set((state.xlsxModel?.sheets ?? []).map((s) => s.name.toLowerCase()));
+  for (const c of report.checks) {
+    const tr = el("tr");
+    tr.appendChild(el("td", "mono-sm", c.id));
+    const tdDesc = el("td");
+    tdDesc.appendChild(el("div", "fw-600", c.title));
+    tdDesc.appendChild(el("div", "mono-sm muted", c.detail));
+    tr.appendChild(tdDesc);
+    tr.appendChild(el("td", "mono-sm", fmtVal(c.expectedValue, c.unit, c.currency || ccy)));
+    tr.appendChild(el("td", "mono-sm", fmtVal(c.actualValue, c.unit, c.currency || ccy)));
+    const tdRefs = el("td");
+    const seenRefKeys = new Set<string>();
+    const uniqRefs = c.refs.filter((r) => {
+      const k = `${r.sourceKind ?? "xlsx"}:${r.sheet}!${r.address}`;
+      if (seenRefKeys.has(k)) return false;
+      seenRefKeys.add(k);
+      return true;
+    });
+    if (uniqRefs.length === 0) {
+      tdRefs.appendChild(el("span", "mono-sm muted", "—"));
+    } else {
+      uniqRefs.forEach((r, idx) => {
+        if (idx > 0) tdRefs.appendChild(document.createTextNode(" "));
+        if (r.sourceKind !== "pdf" && validSheetNames.has(r.sheet.toLowerCase())) {
+          const btn = el("button", "cell-jump-btn mono-sm", `${r.sheet}!${r.address}`);
+          btn.type = "button";
+          btn.addEventListener("click", () => jumpToWorkbookCell(r.sheet, r.address));
+          tdRefs.appendChild(btn);
+        } else {
+          const refText = r.sourceKind === "pdf" ? `${r.sheet} (${r.address})` : `${r.sheet}!${r.address}`;
+          tdRefs.appendChild(el("span", "mono-sm muted", refText));
+        }
+      });
+    }
+    tr.appendChild(tdRefs);
+    const tdSt = el("td");
+    tdSt.appendChild(
+      el(
+        "span",
+        `sev-badge ${c.status === "FAIL" ? "sev-red" : c.status === "WARNING" ? "sev-amber" : "sev-green"}`,
+        c.status === "WARNING" ? "WATCH" : c.status,
+      ),
+    );
+    tr.appendChild(tdSt);
+    tbody.appendChild(tr);
+  }
+}
+
+function wireBaselPanelEvents(): void {
+  const openBtn = document.getElementById("open-basel-btn");
+  const closeBtn = document.getElementById("close-basel-btn");
+  const panel = document.getElementById("basel-panel");
+  const exportXlsxBtn = document.getElementById("basel-export-xlsx-btn");
+  const copyMdBtn = document.getElementById("basel-copy-md-btn");
+
+  openBtn?.addEventListener("click", () => {
+    if (!panel) return;
+    const isHidden = panel.classList.contains("hidden");
+    if (isHidden) {
+      panel.classList.remove("hidden");
+      openBtn.setAttribute("aria-expanded", "true");
+      recomputeAndRenderBaselPanel();
+    } else {
+      closeBaselPanel();
+    }
+  });
+  closeBtn?.addEventListener("click", () => closeBaselPanel());
+
+  exportXlsxBtn?.addEventListener("click", () => {
+    if (!state.baselReport) recomputeAndRenderBaselPanel();
+    if (!state.baselReport || state.baselReport.overallStatus === "INCOMPLETE") return;
+    try {
+      const bytes = exportBaselCapitalAuditXlsx(state.baselReport, state.engagement);
+      const base =
+        state.baselReport.sourceName
+          .replace(/\.(?:xlsx|csv|tsv|pdf)$/i, "")
+          .replace(/[^A-Za-z0-9._-]+/g, "_")
+          .replace(/^\.+/, "")
+          .slice(0, 48) || "basel_capital";
+      triggerDownload(bytes, `${base}_Basel_Capital_Audit.xlsx`, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+    } catch (err) {
+      showErrorBanner(`Basel III / IV .xlsx export failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  });
+
+  copyMdBtn?.addEventListener("click", async () => {
+    if (!state.baselReport) recomputeAndRenderBaselPanel();
+    if (!state.baselReport || state.baselReport.overallStatus === "INCOMPLETE") return;
+    const gen = ++baselCopyGen;
+    if (baselCopyTimer) {
+      clearTimeout(baselCopyTimer);
+      baselCopyTimer = null;
+    }
+    const md = renderBaselCapitalMarkdown(state.baselReport, state.engagement)
+      .replace(/\r\n?/g, "\n")
+      .replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f\u00AD\u061C\u200B-\u200F\u2028-\u202E\u2060-\u2069\uFEFF]/g, "?");
+    try {
+      await navigator.clipboard.writeText(md);
+      if (gen !== baselCopyGen || panel?.classList.contains("hidden")) return;
+      copyMdBtn.textContent = "Copied Basel Memo ✓";
+      if (baselCopyTimer) clearTimeout(baselCopyTimer);
+      baselCopyTimer = setTimeout(() => {
+        if (gen !== baselCopyGen) return;
+        copyMdBtn.textContent = "Copy Basel Memo";
+        baselCopyTimer = null;
+      }, 2000);
+    } catch {
+      if (gen === baselCopyGen) {
+        showErrorBanner("Clipboard write blocked by browser — download Basel III / IV .xlsx instead.");
       }
     }
   });

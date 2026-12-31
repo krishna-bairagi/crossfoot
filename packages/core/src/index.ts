@@ -137,4 +137,5 @@ export * from "./quantPortfolioAttributionEngine.ts";
 export * from "./treasuryIrsDurationEngine.ts";
 export * from "./reinsuranceCatXolEngine.ts";
 export * from "./cmbsRmbsPrepayEngine.ts";
+export * from "./baselCapitalEngine.ts";
 export * from "./dealRoom.ts";

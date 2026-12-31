@@ -261,12 +261,14 @@ import {
   formatTreasuryMoney,
   formatReinsMoney,
   formatCmbsMoney,
+  formatBaselMoney,
   type CommodityAuditReport,
   type SovereignMuniAuditReport,
   type QuantAttribAuditReport,
   type TreasuryIrsAuditReport,
   type ReinsuranceAuditReport,
   type CmbsRmbsAuditReport,
+  type BaselCapitalAuditReport,
   type SaasCohortAuditReport,
   type EngagementMetadata,
   type ForensicAuditReport,
@@ -21116,5 +21118,236 @@ export function exportCmbsRmbsAuditXlsx(
   return buildCleanXlsxBytes([
     { name: "_Crossfoot_CMBS_RMBS_Audit", rows: [...metaRows, ...summaryRows, ...checkRows, ...warningRows] },
     { name: "_Crossfoot_Tranche_Waterfall", rows: wfRows },
+  ]);
+}
+
+/**
+ * v15.1.0 (1,640 CANONICAL FNS · 29th ENTERPRISE SUPER-ENGINE!):
+ * Export 2-tab live-formula Basel III / IV Bank Capital Adequacy, RWA Output Floor & Liquidity Audit
+ * (`_Crossfoot_Basel_Capital_Audit` + `_Crossfoot_Basel_RWA_Schedule`).
+ */
+export function exportBaselCapitalAuditXlsx(
+  report: BaselCapitalAuditReport,
+  meta?: EngagementMetadata,
+): Uint8Array {
+  const safeText = (v: unknown): string => {
+    const s = String(v ?? "")
+      .replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f\u00AD\u061C\u200B-\u200F\u2028-\u202E\u2060-\u2069\uFEFF\uFFFE\uFFFF]/g, "")
+      .slice(0, 32000);
+    return /^(?:[=+\-@\t\r\n]|\s+[=+\-@])/.test(s) ? `'${s}` : s;
+  };
+
+  const m = report.metrics;
+  const ccy = m.currency || "USD";
+  const moneyStyleIdx = ccy === "USD" ? 7 : 5;
+  const pctStyleIdx = 4;
+  const fm = (v?: number) => (v !== undefined && Number.isFinite(v) ? formatBaselMoney(v, ccy) : "—");
+  const fp = (v?: number) => (v !== undefined && Number.isFinite(v) ? `${v.toFixed(2)}%` : "—");
+  const fbps = (v?: number) =>
+    v !== undefined && Number.isFinite(v) ? `${v >= 0 ? "+" : ""}${v.toFixed(0)} bps` : "—";
+
+  const metaRows: SimpleSheetInput["rows"] = [
+    ["Crossfoot Institutional Basel III / IV Bank Capital Adequacy, RWA Output Floor & Liquidity Audit", "", `Engine v${report.version}`],
+    ["Source Pillar 3 / Filing Model", safeText(report.sourceName), report.sourceKind.toUpperCase()],
+    ["Institution / Client", safeText(meta?.clientName ?? "—"), ""],
+    ["Reporting Period", safeText(meta?.engagementPeriod ?? "—"), ""],
+    ["Prepared By / Reviewer", safeText(`${meta?.preparedBy ?? "—"} / ${meta?.reviewer ?? "—"}`), ""],
+    ["Evaluated At (UTC)", safeText(report.evaluatedAtIso), ""],
+    ["Overall Status / Score", safeText(report.overallStatus), safeText(`${m.baselScore}/100 (${m.baselGrade})`)],
+    [],
+  ];
+
+  const hasChecks = report.checks.length > 0;
+  // summaryRows has 12 rows (title + 4 live counts + 5 KPI rows + blank + check header), so first data row = metaRows.length + 13 = 21!
+  const firstCheckRow = metaRows.length + 13;
+  const lastCheckRow = firstCheckRow + Math.max(0, report.checks.length - 1);
+
+  const summaryRows: SimpleSheetInput["rows"] = [
+    ["Key Basel III / IV Capital, RWA, Liquidity & CCAR KPIs", "Value", "Context"],
+    [
+      "Total Audit Proofs",
+      hasChecks ? { formula: `=COUNTA(A${firstCheckRow}:A${lastCheckRow})`, value: report.checks.length } : 0,
+      "Live proof count",
+    ],
+    [
+      "Checks Passed (GREEN)",
+      hasChecks ? { formula: `=COUNTIF(G${firstCheckRow}:G${lastCheckRow},"PASS")`, value: report.passCount } : 0,
+      "Live PASS count",
+    ],
+    [
+      "Checks Warning (AMBER)",
+      hasChecks ? { formula: `=COUNTIF(G${firstCheckRow}:G${lastCheckRow},"WARNING")`, value: report.warningCount } : 0,
+      "Live WARNING count",
+    ],
+    [
+      "Checks Failed (RED)",
+      hasChecks ? { formula: `=COUNTIF(G${firstCheckRow}:G${lastCheckRow},"FAIL")`, value: report.failCount } : 0,
+      "Live FAIL count",
+    ],
+    [
+      "CET1 Capital & Ratio",
+      m.cet1RatioPct !== undefined && Number.isFinite(m.cet1RatioPct) ? { value: m.cet1RatioPct / 100, styleIdx: pctStyleIdx } : "—",
+      safeText(`CET1 ${fm(m.cet1Capital)} / Required ${fp(m.requiredCet1Pct)} / MDA Headroom ${fbps(m.cet1HeadroomBps)}`),
+    ],
+    [
+      "Tier 1 & Total Capital Ratios",
+      m.totalCapitalRatioPct !== undefined && Number.isFinite(m.totalCapitalRatioPct)
+        ? { value: m.totalCapitalRatioPct / 100, styleIdx: pctStyleIdx }
+        : "—",
+      safeText(`Tier 1 ${fm(m.tier1Capital)} (${fp(m.tier1RatioPct)}) / Total Capital ${fm(m.totalCapital)}`),
+    ],
+    [
+      "Total RWA & Basel IV Output Floor",
+      m.totalRwa !== undefined && Number.isFinite(m.totalRwa) ? { value: m.totalRwa, styleIdx: moneyStyleIdx } : "—",
+      safeText(`Std RWA ${fm(m.standardizedRwa)} / Output Floor ${fm(m.outputFloorRwa)} / RWA Density ${fp(m.rwaDensityPct)}`),
+    ],
+    [
+      "Leverage (SLR) & Liquidity (LCR / NSFR)",
+      m.lcrPct !== undefined && Number.isFinite(m.lcrPct) ? { value: m.lcrPct / 100, styleIdx: pctStyleIdx } : "—",
+      safeText(`SLR ${fp(m.slrPct)} / LCR ${fp(m.lcrPct)} / NSFR ${fp(m.nsfrPct)}`),
+    ],
+    [
+      "CCAR Severely Adverse Stress & SCB",
+      m.stressedCet1Pct !== undefined && Number.isFinite(m.stressedCet1Pct) ? { value: m.stressedCet1Pct / 100, styleIdx: pctStyleIdx } : "—",
+      safeText(`Stressed Min CET1 ${fp(m.stressedCet1Pct)} / Drawdown ${fbps(m.cet1DrawdownBps)} / SCB ${fp(m.scbPct)}`),
+    ],
+    [],
+    ["Check ID", "Category", "Audit Proof", "Expected", "Actual", "Unit", "Status", "Source Cells", "Detail"],
+  ];
+
+  const metricCell = (
+    v: number | undefined,
+    u: BaselCapitalAuditReport["checks"][number]["unit"],
+  ): SimpleSheetInput["rows"][number][number] => {
+    if (v === undefined || !Number.isFinite(v)) return "—";
+    if (u === "MONEY") return { value: v, styleIdx: moneyStyleIdx };
+    if (u === "PCT") return { value: v / 100, styleIdx: pctStyleIdx };
+    if (u === "BPS") return Number(v.toFixed(1));
+    return Number(v.toFixed(4));
+  };
+
+  const checkRows: SimpleSheetInput["rows"] = report.checks.map((c) => {
+    const uniqRefs = Array.from(
+      new Set(c.refs.map((r) => (r.sourceKind === "pdf" ? `${r.sheet} (${r.address})` : `${r.sheet}!${r.address}`))),
+    );
+    return [
+      safeText(c.id),
+      safeText(c.category),
+      safeText(c.title),
+      metricCell(c.expectedValue, c.unit),
+      metricCell(c.actualValue, c.unit),
+      safeText(c.unit === "MONEY" ? ccy : c.unit),
+      safeText(c.status),
+      safeText(uniqRefs.join(", ") || "—"),
+      safeText(c.detail),
+    ];
+  });
+
+  const moneyCell = (v?: number): SimpleSheetInput["rows"][number][number] =>
+    v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: moneyStyleIdx } : "—";
+  const pctCell = (v?: number): SimpleSheetInput["rows"][number][number] =>
+    v !== undefined && Number.isFinite(v) ? { value: v / 100, styleIdx: pctStyleIdx } : "—";
+
+  const schedRows: SimpleSheetInput["rows"] = [
+    [
+      "Portfolio Segment",
+      "Approach",
+      safeText(`Exposure EAD (${ccy})`),
+      "Avg Risk Weight (%)",
+      safeText(`Modeled RWA (${ccy})`),
+      safeText(`Standardized RWA (${ccy})`),
+      safeText(`Floor-Adjusted RWA (${ccy})`),
+      safeText(`Effective RWA (${ccy})`),
+      safeText(`Allocated CET1 (${ccy})`),
+    ],
+  ];
+
+  if (report.segments.length > 0) {
+    const firstRow = 2;
+    for (let idx = 0; idx < report.segments.length; idx++) {
+      const s = report.segments[idx]!;
+      const rNum = firstRow + idx;
+      const effSegVal = s.floorAdjustedRwa ?? s.modeledRwa ?? s.standardizedRwa;
+      // RT141-02: Per-row Effective RWA formula guarantees exact parity with engine fallback even on mixed IRB + Standardized segments!
+      const effCell: SimpleSheetInput["rows"][number][number] =
+        effSegVal !== undefined && Number.isFinite(effSegVal)
+          ? {
+              formula: `=IF(ISNUMBER(G${rNum}),G${rNum},IF(ISNUMBER(E${rNum}),E${rNum},IF(ISNUMBER(F${rNum}),F${rNum},0)))`,
+              value: effSegVal,
+              styleIdx: moneyStyleIdx,
+            }
+          : "—";
+      schedRows.push([
+        safeText(s.segmentName),
+        safeText(s.approach ?? "—"),
+        moneyCell(s.exposureEad),
+        pctCell(s.avgRiskWeightPct),
+        moneyCell(s.modeledRwa),
+        moneyCell(s.standardizedRwa),
+        moneyCell(s.floorAdjustedRwa),
+        effCell,
+        moneyCell(s.allocatedCet1),
+      ]);
+    }
+    const lastRow = firstRow + report.segments.length - 1;
+    const sumRow = lastRow + 1;
+    const hasEad = report.segments.some((s) => s.exposureEad !== undefined && Number.isFinite(s.exposureEad));
+    const hasMod = report.segments.some((s) => s.modeledRwa !== undefined && Number.isFinite(s.modeledRwa));
+    const hasStd = report.segments.some((s) => s.standardizedRwa !== undefined && Number.isFinite(s.standardizedRwa));
+    const hasFlr = report.segments.some((s) => s.floorAdjustedRwa !== undefined && Number.isFinite(s.floorAdjustedRwa));
+    const hasEff = report.segments.some((s) => {
+      const v = s.floorAdjustedRwa ?? s.modeledRwa ?? s.standardizedRwa;
+      return v !== undefined && Number.isFinite(v);
+    });
+    const hasCet1 = report.segments.some((s) => s.allocatedCet1 !== undefined && Number.isFinite(s.allocatedCet1));
+    const sumEad = report.segments.reduce((acc, s) => acc + (s.exposureEad !== undefined && Number.isFinite(s.exposureEad) ? s.exposureEad : 0), 0);
+    const sumMod = report.segments.reduce((acc, s) => acc + (s.modeledRwa !== undefined && Number.isFinite(s.modeledRwa) ? s.modeledRwa : 0), 0);
+    const sumStd = report.segments.reduce((acc, s) => acc + (s.standardizedRwa !== undefined && Number.isFinite(s.standardizedRwa) ? s.standardizedRwa : 0), 0);
+    const sumFlr = report.segments.reduce((acc, s) => acc + (s.floorAdjustedRwa !== undefined && Number.isFinite(s.floorAdjustedRwa) ? s.floorAdjustedRwa : 0), 0);
+    const sumEff = report.segments.reduce((acc, s) => {
+      const v = s.floorAdjustedRwa ?? s.modeledRwa ?? s.standardizedRwa;
+      return acc + (v !== undefined && Number.isFinite(v) ? v : 0);
+    }, 0);
+    const sumCet1 = report.segments.reduce((acc, s) => acc + (s.allocatedCet1 !== undefined && Number.isFinite(s.allocatedCet1) ? s.allocatedCet1 : 0), 0);
+
+    schedRows.push([
+      "Total / Weighted Average",
+      "—",
+      hasEad ? { formula: `=SUM(C${firstRow}:C${lastRow})`, value: sumEad, styleIdx: moneyStyleIdx } : "—",
+      hasEad && sumEad > 0 && hasEff
+        ? {
+            formula: `=IF(C${sumRow}>0,H${sumRow}/C${sumRow},0)`,
+            value: sumEff / sumEad,
+            styleIdx: pctStyleIdx,
+          }
+        : "—",
+      hasMod ? { formula: `=SUM(E${firstRow}:E${lastRow})`, value: sumMod, styleIdx: moneyStyleIdx } : "—",
+      hasStd ? { formula: `=SUM(F${firstRow}:F${lastRow})`, value: sumStd, styleIdx: moneyStyleIdx } : "—",
+      hasFlr ? { formula: `=SUM(G${firstRow}:G${lastRow})`, value: sumFlr, styleIdx: moneyStyleIdx } : "—",
+      hasEff ? { formula: `=SUM(H${firstRow}:H${lastRow})`, value: sumEff, styleIdx: moneyStyleIdx } : "—",
+      hasCet1 ? { formula: `=SUM(I${firstRow}:I${lastRow})`, value: sumCet1, styleIdx: moneyStyleIdx } : "—",
+    ]);
+  } else {
+    schedRows.push([
+      "Consolidated Bank Summary (No Segment Schedule)",
+      "—",
+      moneyCell(m.totalLeverageExposure ?? m.totalAssets),
+      pctCell(m.rwaDensityPct),
+      moneyCell(m.irbRwa ?? m.totalRwa),
+      moneyCell(m.standardizedRwa),
+      moneyCell(m.outputFloorRwa ?? m.totalRwa),
+      moneyCell(m.totalRwa),
+      moneyCell(m.cet1Capital),
+    ]);
+  }
+
+  const warningRows: SimpleSheetInput["rows"] =
+    report.warnings.length > 0
+      ? [[], ["Warnings / Scope Notes", "Detail"], ...report.warnings.map((w, i) => [`WARN-${i + 1}`, safeText(w)])]
+      : [];
+
+  return buildCleanXlsxBytes([
+    { name: "_Crossfoot_Basel_Capital_Audit", rows: [...metaRows, ...summaryRows, ...checkRows, ...warningRows] },
+    { name: "_Crossfoot_Basel_RWA_Schedule", rows: schedRows },
   ]);
 }
