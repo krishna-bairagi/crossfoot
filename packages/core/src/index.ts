@@ -127,4 +127,5 @@ export * from "./dividendRecapEngine.ts";
 export * from "./spinoffCarveoutEngine.ts";
 export * from "./directLendingUnitrancheEngine.ts";
 export * from "./convertibleArbEngine.ts";
+export * from "./ablBorrowingBaseEngine.ts";
 export * from "./dealRoom.ts";

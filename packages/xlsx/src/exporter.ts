@@ -252,6 +252,7 @@ import {
   type SpinoffCarveoutReport,
   type DirectLendingReport,
   type ConvertibleArbReport,
+  type AblAuditReport,
   type SaasCohortAuditReport,
   type EngagementMetadata,
   type ForensicAuditReport,
@@ -19000,5 +19001,182 @@ export function exportConvertibleArbAuditXlsx(
   return buildCleanXlsxBytes([
     { name: "_Crossfoot_ConvArb_Audit", rows: [...metaRows, ...summaryRows, ...checkRows] },
     { name: "_Crossfoot_Ratchet_Schedule", rows: ratchetRows },
+  ]);
+}
+
+/**
+ * Export Institutional Asset-Based Lending (ABL) Borrowing Base Certificate (BBC) Audit Workpaper (.xlsx)
+ * with 2 live-formula tabs (`_Crossfoot_ABL_BBC_Audit` + `_Crossfoot_BBC_Schedule`).
+ */
+export function exportAblBorrowingBaseAuditXlsx(
+  report: AblAuditReport,
+  engagement?: EngagementMetadata,
+): Uint8Array {
+  const clip = (s: string) =>
+    s
+      .replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f\u00AD\u061C\u200B-\u200F\u202A-\u202E\u2060-\u2069\uFEFF]/g, "")
+      .replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g, "")
+      .slice(0, 32000);
+  const safeText = (s: string) => {
+    const c = clip(s);
+    return /^[=+\-@\t\r\n]/.test(c) || /^[=+\-@]/.test(c.trimStart()) ? `'${c}` : c;
+  };
+  const m = report.metrics;
+  const ccy = m.currency || "USD";
+  const isZeroDec = /^(?:JPY|KRW|VND|CLP|IDR|HUF|ISK|TWD)$/i.test(ccy);
+  const moneyStyleIdx = isZeroDec ? 8 : 5;
+  const pctStyleIdx = 4;
+
+  const metaRows: SimpleSheetInput["rows"] = [
+    ["Crossfoot Institutional ABL Borrowing Base Certificate (BBC) Audit Workpaper", safeText(`v${report.version}`), safeText(report.sourceName || "—")],
+    ["Borrower / Client", safeText(engagement?.clientName?.trim() || "—"), safeText(engagement?.engagementPeriod?.trim() || "—")],
+    ["Prepared By / Reviewer", safeText(engagement?.preparedBy?.trim() || "—"), safeText(engagement?.reviewer?.trim() || "—")],
+    ["Overall Status / Score", safeText(report.overallStatus), safeText(`${m.ablScore}/100 (${m.ablGrade})`)],
+    ["Currency", safeText(ccy), safeText(report.evaluatedAtIso)],
+    [],
+  ];
+
+  const checkHeaderRow = metaRows.length + 12;
+  const firstCheckRow = checkHeaderRow + 1;
+  const lastCheckRow = Math.max(firstCheckRow, checkHeaderRow + report.checks.length);
+  const hasChecks = report.checks.length > 0;
+
+  const summaryRows: SimpleSheetInput["rows"] = [
+    ["Summary Metric", "Value", "Formula / Notes"],
+    [
+      "Total Checks Executed",
+      hasChecks ? { formula: `=COUNTA(A${firstCheckRow}:A${lastCheckRow})`, value: report.checks.length } : 0,
+      "Live formula count",
+    ],
+    [
+      "Checks Passed (GREEN)",
+      hasChecks ? { formula: `=COUNTIF(G${firstCheckRow}:G${lastCheckRow},"PASS")`, value: report.passCount } : 0,
+      "Live PASS count",
+    ],
+    [
+      "Checks Watch (AMBER)",
+      hasChecks ? { formula: `=COUNTIF(G${firstCheckRow}:G${lastCheckRow},"WARNING")`, value: report.warningCount } : 0,
+      "Live WARNING count",
+    ],
+    [
+      "Checks Failed (RED)",
+      hasChecks ? { formula: `=COUNTIF(G${firstCheckRow}:G${lastCheckRow},"FAIL")`, value: report.failCount } : 0,
+      "Live FAIL count",
+    ],
+    [
+      "Net Borrowing Base",
+      m.netBorrowingBase !== undefined && Number.isFinite(m.netBorrowingBase) ? { value: m.netBorrowingBase, styleIdx: moneyStyleIdx } : "—",
+      safeText(`Gross BB ${m.grossBorrowingBase !== undefined && Number.isFinite(m.grossBorrowingBase) ? m.grossBorrowingBase.toFixed(2) : "—"} / Reserves ${m.totalReserves !== undefined && Number.isFinite(m.totalReserves) ? m.totalReserves.toFixed(2) : "—"}`),
+    ],
+    [
+      "Effective Line Cap",
+      m.effectiveLineCap !== undefined && Number.isFinite(m.effectiveLineCap) ? { value: m.effectiveLineCap, styleIdx: moneyStyleIdx } : "—",
+      safeText(`Commitment ${m.totalCommitment !== undefined && Number.isFinite(m.totalCommitment) ? m.totalCommitment.toFixed(2) : "—"}`),
+    ],
+    [
+      "Excess Availability",
+      m.excessAvailability !== undefined && Number.isFinite(m.excessAvailability) ? { value: m.excessAvailability, styleIdx: moneyStyleIdx } : "—",
+      safeText(`Avail % ${m.excessAvailabilityPct !== undefined && Number.isFinite(m.excessAvailabilityPct) ? `${m.excessAvailabilityPct.toFixed(2)}%` : "—"} / Utilization ${m.totalUtilization !== undefined && Number.isFinite(m.totalUtilization) ? m.totalUtilization.toFixed(2) : "—"}`),
+    ],
+    [
+      "Springing Cash Dominion Cushion",
+      m.dominionCushion !== undefined && Number.isFinite(m.dominionCushion) ? { value: m.dominionCushion, styleIdx: moneyStyleIdx } : "—",
+      safeText(`Trigger ${m.dominionTriggerThreshold !== undefined && Number.isFinite(m.dominionTriggerThreshold) ? m.dominionTriggerThreshold.toFixed(2) : "—"}`),
+    ],
+    [
+      "Effective Inventory Dual-Cap Advance Rate",
+      m.invEffectiveAdvanceRatePct !== undefined && Number.isFinite(m.invEffectiveAdvanceRatePct) ? { value: m.invEffectiveAdvanceRatePct / 100, styleIdx: pctStyleIdx } : "—",
+      safeText(`AR Rate ${m.arAdvanceRatePct !== undefined && Number.isFinite(m.arAdvanceRatePct) ? `${m.arAdvanceRatePct.toFixed(2)}%` : "—"} / NOLV ${m.invNolvPct !== undefined && Number.isFinite(m.invNolvPct) ? `${m.invNolvPct.toFixed(2)}%` : "—"}`),
+    ],
+    [],
+    ["Check ID", "Category", "Audit Proof", "Expected", "Actual", "Unit", "Status", "Source Cells", "Detail"],
+  ];
+
+  const metricCell = (
+    v: number | undefined,
+    u: AblAuditReport["checks"][number]["unit"],
+  ): SimpleSheetInput["rows"][number][number] => {
+    if (v === undefined || !Number.isFinite(v)) return "—";
+    if (u === "MONEY") return { value: v, styleIdx: moneyStyleIdx };
+    if (u === "PCT") return { value: v / 100, styleIdx: pctStyleIdx };
+    return Number(v.toFixed(4));
+  };
+
+  const checkRows: SimpleSheetInput["rows"] = report.checks.map((c) => {
+    const uniqRefs = Array.from(new Set(c.refs.map((r) => (r.sourceKind === "pdf" ? r.sheet : `${r.sheet}!${r.address}`))));
+    return [
+      safeText(c.id),
+      safeText(c.category),
+      safeText(c.title),
+      metricCell(c.expectedValue, c.unit),
+      metricCell(c.actualValue, c.unit),
+      safeText(c.unit === "MONEY" ? ccy : c.unit),
+      safeText(c.status),
+      safeText(uniqRefs.join(", ") || "—"),
+      safeText(c.detail),
+    ];
+  });
+
+  const moneyCell = (v: number | undefined): SimpleSheetInput["rows"][number][number] =>
+    v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: moneyStyleIdx } : "—";
+
+  const schedRows: SimpleSheetInput["rows"] = [
+    [
+      "BBC Period",
+      safeText(`Eligible AR (${ccy})`),
+      safeText(`Eligible Inventory (${ccy})`),
+      safeText(`Net Borrowing Base (${ccy})`),
+      safeText(`Line Cap (${ccy})`),
+      safeText(`Total Utilization (${ccy})`),
+      safeText(`Excess Availability (${ccy})`),
+    ],
+  ];
+  const sFirst = 2;
+  for (const p of report.periodSchedule) {
+    schedRows.push([
+      safeText(p.periodLabel),
+      moneyCell(p.eligibleAr),
+      moneyCell(p.eligibleInventory),
+      moneyCell(p.netBorrowingBase),
+      moneyCell(p.effectiveLineCap),
+      moneyCell(p.totalUtilization),
+      moneyCell(p.excessAvailability),
+    ]);
+  }
+  if (report.periodSchedule.length > 0) {
+    const sLast = schedRows.length;
+    const nbbVals = report.periodSchedule.map((p) => p.netBorrowingBase).filter((v): v is number => v !== undefined && Number.isFinite(v));
+    const capVals = report.periodSchedule.map((p) => p.effectiveLineCap).filter((v): v is number => v !== undefined && Number.isFinite(v));
+    const utilVals = report.periodSchedule.map((p) => p.totalUtilization).filter((v): v is number => v !== undefined && Number.isFinite(v));
+    const avVals = report.periodSchedule.map((p) => p.excessAvailability).filter((v): v is number => v !== undefined && Number.isFinite(v));
+    schedRows.push([
+      "Trough / Peak Summary (Live Formulas)",
+      "—",
+      "—",
+      nbbVals.length > 0 ? { formula: `=MIN(D${sFirst}:D${sLast})`, value: Math.min(...nbbVals), styleIdx: moneyStyleIdx } : "—",
+      capVals.length > 0 ? { formula: `=MIN(E${sFirst}:E${sLast})`, value: Math.min(...capVals), styleIdx: moneyStyleIdx } : "—",
+      utilVals.length > 0 ? { formula: `=MAX(F${sFirst}:F${sLast})`, value: Math.max(...utilVals), styleIdx: moneyStyleIdx } : "—",
+      avVals.length > 0 ? { formula: `=MIN(G${sFirst}:G${sLast})`, value: Math.min(...avVals), styleIdx: moneyStyleIdx } : "—",
+    ]);
+  } else {
+    schedRows.push([
+      "Single-Period BBC Snapshot",
+      moneyCell(m.eligibleAr),
+      moneyCell(m.eligibleInventory),
+      moneyCell(m.netBorrowingBase),
+      moneyCell(m.effectiveLineCap),
+      moneyCell(m.totalUtilization),
+      moneyCell(m.excessAvailability),
+    ]);
+  }
+
+  const warningRows: SimpleSheetInput["rows"] =
+    report.warnings.length > 0
+      ? [[], ["Warnings / Scope Notes", "Detail"], ...report.warnings.map((w, i) => [`WARN-${i + 1}`, safeText(w)])]
+      : [];
+
+  return buildCleanXlsxBytes([
+    { name: "_Crossfoot_ABL_BBC_Audit", rows: [...metaRows, ...summaryRows, ...checkRows, ...warningRows] },
+    { name: "_Crossfoot_BBC_Schedule", rows: schedRows },
   ]);
 }

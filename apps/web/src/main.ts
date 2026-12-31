@@ -291,6 +291,9 @@ import {
   formatConvertibleArbShares,
   renderConvertibleArbMarkdown,
   runConvertibleArbAudit,
+  formatAblMoney,
+  renderAblBorrowingBaseMarkdown,
+  runAblBorrowingBaseAudit,
   formatChemUnitMoney,
   buildSaasAuditMemoMarkdown,
   buildSignOffLedgerCsv,
@@ -533,6 +536,7 @@ import {
   type SpinoffCarveoutReport,
   type DirectLendingReport,
   type ConvertibleArbReport,
+  type AblAuditReport,
   type ReviewerSignOff,
   type RoundingMode,
   type SaasCohortAuditReport,
@@ -665,6 +669,7 @@ import {
   exportSpinoffCarveoutAuditXlsx,
   exportDirectLendingAuditXlsx,
   exportConvertibleArbAuditXlsx,
+  exportAblBorrowingBaseAuditXlsx,
   exportSaasCohortAuditXlsx,
   exportSensitivityXlsx,
   exportSurgicalAuditedXlsx,
@@ -886,6 +891,7 @@ interface StudioState {
   spinoffReport: SpinoffCarveoutReport | null;
   directLendingReport: DirectLendingReport | null;
   convArbReport: ConvertibleArbReport | null;
+  ablReport: AblAuditReport | null;
   dealRoomReport: DealRoomDiligenceReport | null;
   activeExcelRiskKind: string | null;
   excelRiskCursor: number;
@@ -1050,6 +1056,7 @@ const state: StudioState = {
   spinoffReport: null,
   directLendingReport: null,
   convArbReport: null,
+  ablReport: null,
   dealRoomReport: null,
   activeExcelRiskKind: null,
   excelRiskCursor: 0,
@@ -1765,6 +1772,7 @@ async function switchActiveBinderDoc(idx: number): Promise<void> {
   state.spinoffReport = null;
   state.directLendingReport = null;
   state.convArbReport = null;
+  state.ablReport = null;
   divRecapCopyGen++;
   if (divRecapCopyTimer) {
     clearTimeout(divRecapCopyTimer);
@@ -1791,6 +1799,13 @@ async function switchActiveBinderDoc(idx: number): Promise<void> {
   }
   const cbCopyBtnSw = document.getElementById("convarb-copy-md-btn");
   if (cbCopyBtnSw) cbCopyBtnSw.textContent = "Copy ConvArb Memo";
+  ablCopyGen++;
+  if (ablCopyTimer) {
+    clearTimeout(ablCopyTimer);
+    ablCopyTimer = null;
+  }
+  const ablCopyBtnSw = document.getElementById("abl-copy-md-btn");
+  if (ablCopyBtnSw) ablCopyBtnSw.textContent = "Copy ABL Memo";
   document.getElementById("pdf-diff-panel")?.classList.add("hidden");
   document.getElementById("export-pdf-diff-xlsx-btn")?.classList.add("hidden");
   document.getElementById("copy-pdf-diff-memo-btn")?.classList.add("hidden");
@@ -1903,6 +1918,7 @@ async function loadSamplePack(packId: string, opts?: { preserveBanner?: boolean 
   state.spinoffReport = null;
   state.directLendingReport = null;
   state.convArbReport = null;
+  state.ablReport = null;
   document.getElementById("binder-panel")?.classList.add("hidden");
   document.getElementById("model-diff-panel")?.classList.add("hidden");
   document.getElementById("export-model-diff-xlsx-btn")?.classList.add("hidden");
@@ -2106,6 +2122,9 @@ function recomputeReportAndRender(): void {
     const cbPanelSolo = document.getElementById("convarb-panel");
     if (cbPanelSolo && !cbPanelSolo.classList.contains("hidden")) recomputeAndRenderConvArbPanel();
     else state.convArbReport = null;
+    const ablPanelSolo = document.getElementById("abl-panel");
+    if (ablPanelSolo && !ablPanelSolo.classList.contains("hidden")) recomputeAndRenderAblPanel();
+    else state.ablReport = null;
     return;
   }
 
@@ -2887,6 +2906,12 @@ function recomputeReportAndRender(): void {
     recomputeAndRenderConvArbPanel();
   } else {
     state.convArbReport = null;
+  }
+  const ablPanel = document.getElementById("abl-panel");
+  if (ablPanel && !ablPanel.classList.contains("hidden")) {
+    recomputeAndRenderAblPanel();
+  } else {
+    state.ablReport = null;
   }
   // RT11-15: Keep #ixbrl-facts-view synced on materiality/rounding/recipe changes!
   if (state.ixbrlResult) {
@@ -4072,6 +4097,7 @@ function resetByodSessionState(): void {
   state.spinoffReport = null;
   state.directLendingReport = null;
   state.convArbReport = null;
+  state.ablReport = null;
   document.getElementById("binder-panel")?.classList.add("hidden");
   document.getElementById("model-diff-panel")?.classList.add("hidden");
   document.getElementById("export-model-diff-xlsx-btn")?.classList.add("hidden");
@@ -5737,6 +5763,7 @@ function wireEvents(): void {
   wireSpinoffPanelEvents();
   wireUnitranchePanelEvents();
   wireConvArbPanelEvents();
+  wireAblPanelEvents();
   wireDealRoomPanelEvents();
   wireManualSnipDrag();
 }
@@ -5863,6 +5890,7 @@ function resetSensitivityAndRiskUi(): void {
   state.spinoffReport = null;
   state.directLendingReport = null;
   state.convArbReport = null;
+  state.ablReport = null;
   state.dealRoomReport = null;
   lastSensWorkbookFileName = "";
   const sensPanel = document.getElementById("sensitivity-panel");
@@ -7633,6 +7661,26 @@ function resetSensitivityAndRiskUi(): void {
   if (cbGrid) clearChildren(cbGrid);
   const cbTbody = document.getElementById("convarb-checks-tbody");
   if (cbTbody) clearChildren(cbTbody);
+  document.getElementById("abl-panel")?.classList.add("hidden");
+  document.getElementById("open-abl-btn")?.setAttribute("aria-expanded", "false");
+  const ablSummary = document.getElementById("abl-summary");
+  if (ablSummary) ablSummary.textContent = "";
+  const ablExpBtn = document.getElementById("abl-export-xlsx-btn") as HTMLButtonElement | null;
+  if (ablExpBtn) ablExpBtn.disabled = true;
+  const ablCopyBtn = document.getElementById("abl-copy-md-btn") as HTMLButtonElement | null;
+  ablCopyGen++;
+  if (ablCopyTimer) {
+    clearTimeout(ablCopyTimer);
+    ablCopyTimer = null;
+  }
+  if (ablCopyBtn) {
+    ablCopyBtn.disabled = true;
+    ablCopyBtn.textContent = "Copy ABL Memo";
+  }
+  const ablGrid = document.getElementById("abl-summary-grid");
+  if (ablGrid) clearChildren(ablGrid);
+  const ablTbody = document.getElementById("abl-checks-tbody");
+  if (ablTbody) clearChildren(ablTbody);
   const autoGrid = document.getElementById("auto-summary-grid");
   if (autoGrid) clearChildren(autoGrid);
   const autoTbody = document.getElementById("auto-checks-tbody");
@@ -36081,6 +36129,243 @@ function wireConvArbPanelEvents(): void {
     } catch {
       if (gen === convArbCopyGen) {
         showErrorBanner("Clipboard write blocked by browser — download ConvArb .xlsx instead.");
+      }
+    }
+  });
+}
+
+// ── v14.1.0 (1,540 CANONICAL FUNCTIONS!): Interactive Asset-Based Lending (ABL) Borrowing Base Certificate (BBC) Drawer ──
+let ablCopyGen = 0;
+let ablCopyTimer: ReturnType<typeof setTimeout> | null = null;
+
+function closeAblPanel(): void {
+  const panel = document.getElementById("abl-panel");
+  const openBtn = document.getElementById("open-abl-btn");
+  if (panel) panel.classList.add("hidden");
+  if (openBtn) openBtn.setAttribute("aria-expanded", "false");
+  ablCopyGen++;
+  if (ablCopyTimer) {
+    clearTimeout(ablCopyTimer);
+    ablCopyTimer = null;
+  }
+  const copyBtn = document.getElementById("abl-copy-md-btn");
+  if (copyBtn) copyBtn.textContent = "Copy ABL Memo";
+}
+
+function recomputeAndRenderAblPanel(): void {
+  const summaryEl = document.getElementById("abl-summary");
+  const gridEl = document.getElementById("abl-summary-grid");
+  const tbody = document.getElementById("abl-checks-tbody");
+  const exportBtn = document.getElementById("abl-export-xlsx-btn") as HTMLButtonElement | null;
+  const copyBtn = document.getElementById("abl-copy-md-btn") as HTMLButtonElement | null;
+  if (!summaryEl || !gridEl || !tbody) return;
+  clearChildren(gridEl);
+  clearChildren(tbody);
+
+  const activePdf = state.pdfModel && state.pdfModel.tables.length > 0 ? state.pdfModel : undefined;
+  if (!state.xlsxModel && !activePdf) {
+    summaryEl.textContent = "Upload an Excel (.xlsx / .csv) or PDF Asset-Based Lending (ABL) Borrowing Base Certificate model first.";
+    if (exportBtn) exportBtn.disabled = true;
+    if (copyBtn) copyBtn.disabled = true;
+    state.ablReport = null;
+    return;
+  }
+
+  const matDollars = Number(state.materialityMicro) / 1_000_000;
+  const matSelectEl = document.getElementById("materiality-select") as HTMLSelectElement | null;
+  const explicitZeroMat = Boolean(matSelectEl && (matSelectEl.value === "custom" || matSelectEl.value === "0") && matDollars === 0);
+  const report = runAblBorrowingBaseAudit(
+    {
+      xlsxModel: state.xlsxModel ?? undefined,
+      pdfDoc: activePdf,
+      sourceName: state.xlsxModel?.fileName || activePdf?.fileName || "workbook",
+    },
+    { materiality: matDollars > 0 ? matDollars : explicitZeroMat ? 0 : undefined },
+  );
+  state.ablReport = report;
+
+  if (report.overallStatus === "INCOMPLETE") {
+    summaryEl.textContent = report.warnings[0] || "No ABL Borrowing Base Certificate (BBC), Eligible AR/Inventory, or Excess Availability model detected.";
+    ablCopyGen++;
+    if (ablCopyTimer) {
+      clearTimeout(ablCopyTimer);
+      ablCopyTimer = null;
+    }
+    if (exportBtn) exportBtn.disabled = true;
+    if (copyBtn) {
+      copyBtn.disabled = true;
+      copyBtn.textContent = "Copy ABL Memo";
+    }
+    return;
+  }
+  if (exportBtn) exportBtn.disabled = false;
+  if (copyBtn) copyBtn.disabled = false;
+
+  const m = report.metrics;
+  const ccy = m.currency || "USD";
+  const fmtM = (v: number | undefined) => (v !== undefined && Number.isFinite(v) ? formatAblMoney(v, ccy) : "—");
+  const fmtP = (v: number | undefined) => (v !== undefined && Number.isFinite(v) ? `${v.toFixed(2)}%` : "—");
+  const warnSuffix = report.warnings.length > 0 ? ` · ⚠ ${report.warnings.length} note${report.warnings.length === 1 ? "" : "s"}` : "";
+  summaryEl.textContent = `ABL ${m.ablScore}/100 (${m.ablGrade}) · ${report.overallStatus} · Net BB ${fmtM(m.netBorrowingBase)} · Line Cap ${fmtM(m.effectiveLineCap)} · Excess Avail ${fmtM(m.excessAvailability)} (${fmtP(m.excessAvailabilityPct)}) · ${report.passCount} Pass · ${report.warningCount} Watch · ${report.failCount} Fail${warnSuffix}`;
+
+  const cardSt = (list: AblAuditReport["checks"]): "PASS" | "WARNING" | "FAIL" | "N/A" =>
+    list.length === 0 ? "N/A" : list.some((c) => c.status === "FAIL") ? "FAIL" : list.some((c) => c.status === "WARNING") ? "WARNING" : "PASS";
+  const addCard = (title: string, status: "PASS" | "WARNING" | "FAIL" | "N/A", lines: string[]) => {
+    const card = el("div", "covenant-card");
+    const head = el("div", "covenant-card-head");
+    head.appendChild(el("strong", "", title));
+    head.appendChild(
+      el(
+        "span",
+        `sev-badge ${status === "FAIL" ? "sev-red" : status === "WARNING" ? "sev-amber" : status === "N/A" ? "" : "sev-green"}`,
+        status === "WARNING" ? "WATCH" : status,
+      ),
+    );
+    card.appendChild(head);
+    for (const ln of lines) card.appendChild(el("div", "mono-sm", ln));
+    gridEl.appendChild(card);
+  };
+
+  const cErr = report.checks.filter((c) => c.kind === "ABL_EVAL_ERROR");
+  const cAr = report.checks.filter((c) => c.kind === "ABL_AR_WATERFALL");
+  const cInv = report.checks.filter((c) => c.kind === "ABL_INV_WATERFALL");
+  const cDom = report.checks.filter((c) => c.kind === "ABL_AVAILABILITY_DOMINION");
+
+  if (cErr.length > 0) {
+    addCard("Formula Integrity Gate", "FAIL", [
+      `${cErr.length} live formula error${cErr.length === 1 ? "" : "s"} detected on ABL sheets`,
+      `BBC cannot be certified until cell errors are cleared`,
+    ]);
+  }
+  addCard("AR Collateral & Dilution", cardSt(cAr), [
+    `Elig AR: ${fmtM(m.eligibleAr)} (${fmtP(m.arEligibilityPct)}) · Rate: ${fmtP(m.arAdvanceRatePct)}`,
+    `AR Avail: ${fmtM(m.arAvailability)} · Dilution: ${fmtP(m.dilutionRatePct)}`,
+  ]);
+  addCard("Inventory Collateral & NOLV", cardSt(cInv), [
+    `Elig Inv: ${fmtM(m.eligibleInventory)} (${fmtP(m.invEligibilityPct)}) · NOLV: ${fmtP(m.invNolvPct)}`,
+    `Eff Rate: ${fmtP(m.invEffectiveAdvanceRatePct)} · Inv Avail: ${fmtM(m.inventoryAvailability)}`,
+  ]);
+  addCard("Line Cap, Avail & Dominion", cardSt(cDom), [
+    `Net BB: ${fmtM(m.netBorrowingBase)} · Line Cap: ${fmtM(m.effectiveLineCap)} · Util: ${fmtM(m.totalUtilization)}`,
+    `Excess Avail: ${fmtM(m.excessAvailability)} · Dom Cushion: ${fmtM(m.dominionCushion)}`,
+  ]);
+
+  const fmtVal = (v: number | undefined, unit: AblAuditReport["checks"][number]["unit"], c: string) => {
+    if (v === undefined || !Number.isFinite(v)) return "—";
+    if (unit === "PCT") return `${v.toFixed(2)}%`;
+    if (unit === "RATIO") return `${v.toFixed(2)}×`;
+    return formatAblMoney(v, c);
+  };
+
+  const validSheetNames = new Set((state.xlsxModel?.sheets ?? []).map((s) => s.name.toLowerCase()));
+  for (const c of report.checks) {
+    const tr = el("tr");
+    tr.appendChild(el("td", "mono-sm", c.id));
+    const tdDesc = el("td");
+    tdDesc.appendChild(el("div", "fw-600", c.title));
+    tdDesc.appendChild(el("div", "mono-sm muted", c.detail));
+    tr.appendChild(tdDesc);
+    tr.appendChild(el("td", "mono-sm", fmtVal(c.expectedValue, c.unit, c.currency || ccy)));
+    tr.appendChild(el("td", "mono-sm", fmtVal(c.actualValue, c.unit, c.currency || ccy)));
+    const tdRefs = el("td");
+    const seenRefKeys = new Set<string>();
+    const uniqRefs = c.refs.filter((r) => {
+      const k = `${r.sheet}!${r.address}`;
+      if (seenRefKeys.has(k)) return false;
+      seenRefKeys.add(k);
+      return true;
+    });
+    if (uniqRefs.length === 0) {
+      tdRefs.appendChild(el("span", "mono-sm muted", "—"));
+    } else {
+      uniqRefs.forEach((r, idx) => {
+        if (idx > 0) tdRefs.appendChild(document.createTextNode(" "));
+        if (r.sourceKind !== "pdf" && validSheetNames.has(r.sheet.toLowerCase())) {
+          const btn = el("button", "cell-jump-btn mono-sm", `${r.sheet}!${r.address}`);
+          btn.type = "button";
+          btn.addEventListener("click", () => jumpToWorkbookCell(r.sheet, r.address));
+          tdRefs.appendChild(btn);
+        } else {
+          const refText = "sourceKind" in r && r.sourceKind === "pdf" ? r.sheet : `${r.sheet}!${r.address}`;
+          tdRefs.appendChild(el("span", "mono-sm muted", refText));
+        }
+      });
+    }
+    tr.appendChild(tdRefs);
+    const tdSt = el("td");
+    tdSt.appendChild(
+      el(
+        "span",
+        `sev-badge ${c.status === "FAIL" ? "sev-red" : c.status === "WARNING" ? "sev-amber" : "sev-green"}`,
+        c.status === "WARNING" ? "WATCH" : c.status,
+      ),
+    );
+    tr.appendChild(tdSt);
+    tbody.appendChild(tr);
+  }
+}
+
+function wireAblPanelEvents(): void {
+  const openBtn = document.getElementById("open-abl-btn");
+  const closeBtn = document.getElementById("close-abl-btn");
+  const panel = document.getElementById("abl-panel");
+  const exportXlsxBtn = document.getElementById("abl-export-xlsx-btn");
+  const copyMdBtn = document.getElementById("abl-copy-md-btn");
+
+  openBtn?.addEventListener("click", () => {
+    if (!panel) return;
+    const isHidden = panel.classList.contains("hidden");
+    if (isHidden) {
+      panel.classList.remove("hidden");
+      openBtn.setAttribute("aria-expanded", "true");
+      recomputeAndRenderAblPanel();
+    } else {
+      closeAblPanel();
+    }
+  });
+  closeBtn?.addEventListener("click", () => closeAblPanel());
+
+  exportXlsxBtn?.addEventListener("click", () => {
+    if (!state.ablReport) recomputeAndRenderAblPanel();
+    if (!state.ablReport || state.ablReport.overallStatus === "INCOMPLETE") return;
+    try {
+      const bytes = exportAblBorrowingBaseAuditXlsx(state.ablReport, state.engagement);
+      const base =
+        state.ablReport.sourceName
+          .replace(/\.(?:xlsx|csv|tsv|pdf)$/i, "")
+          .replace(/[^A-Za-z0-9._-]+/g, "_")
+          .replace(/^\.+/, "")
+          .slice(0, 48) || "abl_borrowing_base";
+      triggerDownload(bytes, `${base}_ABL_BBC_Audit.xlsx`, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+    } catch (err) {
+      showErrorBanner(`ABL BBC .xlsx export failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  });
+
+  copyMdBtn?.addEventListener("click", async () => {
+    if (!state.ablReport) recomputeAndRenderAblPanel();
+    if (!state.ablReport || state.ablReport.overallStatus === "INCOMPLETE") return;
+    const gen = ++ablCopyGen;
+    if (ablCopyTimer) {
+      clearTimeout(ablCopyTimer);
+      ablCopyTimer = null;
+    }
+    const md = renderAblBorrowingBaseMarkdown(state.ablReport, state.engagement)
+      .replace(/\r\n?/g, "\n")
+      .replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f\u00AD\u061C\u200B-\u200F\u2028-\u202E\u2060-\u2069\uFEFF]/g, "?");
+    try {
+      await navigator.clipboard.writeText(md);
+      if (gen !== ablCopyGen || panel?.classList.contains("hidden")) return;
+      copyMdBtn.textContent = "Copied ABL Memo ✓";
+      if (ablCopyTimer) clearTimeout(ablCopyTimer);
+      ablCopyTimer = setTimeout(() => {
+        if (gen !== ablCopyGen) return;
+        copyMdBtn.textContent = "Copy ABL Memo";
+        ablCopyTimer = null;
+      }, 2000);
+    } catch {
+      if (gen === ablCopyGen) {
+        showErrorBanner("Clipboard write blocked by browser — download ABL BBC .xlsx instead.");
       }
     }
   });
