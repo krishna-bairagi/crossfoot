@@ -1759,6 +1759,17 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
             ["CHR_V142_RE", { formula: "=CHAR(87)" }],
             ["COD_V142_RE", { formula: '=CODE("Waterfall")' }],
             ["CLN_V142_RE", { formula: '=CLEAN("JV"&CHAR(7)&"Promote")' }],
+            // v14.3.0 (1,560 CANONICAL FNS!! 1,550 -> 1,560/1,560 STRICTLY UNIQUE LIVE CALC ROWS!!): +10 Non-Duplicate Calc-24.2-native rows cross-asserted directly against v14.3.0 {LEFT,RIGHT,MID,LEN,TRIM,UPPER,LOWER,PROPER,EXACT,REPT}_ADD!
+            ["LFT_V143_CLO", { formula: '=LEFT("CLO2026AAA",7)' }],
+            ["RGT_V143_CLO", { formula: '=RIGHT("CLO2026AAA",3)' }],
+            ["MID_V143_CLO", { formula: '=MID("CLO2026AAA",4,4)' }],
+            ["LEN_V143_CLO", { formula: '=LEN("Securitization")' }],
+            ["TRM_V143_CLO", { formula: '=TRIM("  CLO   Tranche  ")' }],
+            ["UPR_V143_CLO", { formula: '=UPPER("mezzanine")' }],
+            ["LWR_V143_CLO", { formula: '=LOWER("SENIOR_AAA")' }],
+            ["PRP_V143_CLO", { formula: '=PROPER("collateralized loan")' }],
+            ["EXA_V143_CLO", { formula: '=EXACT("AAA_OC","AAA_OC")' }],
+            ["RPT_V143_CLO", { formula: '=REPT("OC",3)' }],
           ],
         },
       ]);
@@ -3498,6 +3509,17 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
         1549: "W", // CHAR_ADD(87)
         1550: 87, // CODE_ADD("Waterfall")
         1551: "JVPromote", // CLEAN_ADD("JV"&CHAR(7)&"Promote")
+        // v14.3.0 (1,560 CANONICAL FNS!!): CLO & Securitization OC/IC Engine + 10 Text & Comparison *_ADD handlers!
+        1552: "CLO2026", // LEFT_ADD("CLO2026AAA",7)
+        1553: "AAA", // RIGHT_ADD("CLO2026AAA",3)
+        1554: "2026", // MID_ADD("CLO2026AAA",4,4)
+        1555: 14, // LEN_ADD("Securitization")
+        1556: "CLO Tranche", // TRIM_ADD("  CLO   Tranche  ")
+        1557: "MEZZANINE", // UPPER_ADD("mezzanine")
+        1558: "senior_aaa", // LOWER_ADD("SENIOR_AAA")
+        1559: "Collateralized Loan", // PROPER_ADD("collateralized loan")
+        1560: true, // EXACT_ADD("AAA_OC","AAA_OC")
+        1561: "OCOCOC", // REPT_ADD("OC",3)
       };
 
       const parsedLocal = await parseXlsxBytes(rawBytes, "local.xlsx");
@@ -4201,7 +4223,31 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
         const addRes = evaluateFormula(addFormula, legacyCrossCtx);
         expect(addRes.status).toBe("OK");
         const oracleRaw = localModel.cells.get(`B${rowNum}`)!.evaluatedValue;
-        if (typeof oracleRaw === "string") {
+        if (typeof oracleRaw === "string" || typeof oracleRaw === "boolean") {
+          expect(addRes.value).toBe(oracleRaw);
+        } else {
+          expect(Math.abs(Number(addRes.value) - Number(oracleRaw))).toBeLessThanOrEqual(1e-10);
+        }
+      }
+
+      // v14.3.0 (1,560 CANONICAL FNS!!): Cross-assert ALL 10 v14.3.0 *_ADD Text & Comparison handlers directly against exact Calc-24.2-native oracle rows B1552..B1561!
+      const v143CrossPairs: Array<[number, string]> = [
+        [1552, '=LEFT_ADD("CLO2026AAA",7)'],
+        [1553, '=RIGHT_ADD("CLO2026AAA",3)'],
+        [1554, '=MID_ADD("CLO2026AAA",4,4)'],
+        [1555, '=LEN_ADD("Securitization")'],
+        [1556, '=TRIM_ADD("  CLO   Tranche  ")'],
+        [1557, '=UPPER_ADD("mezzanine")'],
+        [1558, '=LOWER_ADD("SENIOR_AAA")'],
+        [1559, '=PROPER_ADD("collateralized loan")'],
+        [1560, '=EXACT_ADD("AAA_OC","AAA_OC")'],
+        [1561, '=REPT_ADD("OC",3)'],
+      ];
+      for (const [rowNum, addFormula] of v143CrossPairs) {
+        const addRes = evaluateFormula(addFormula, legacyCrossCtx);
+        expect(addRes.status).toBe("OK");
+        const oracleRaw = localModel.cells.get(`B${rowNum}`)!.evaluatedValue;
+        if (typeof oracleRaw === "string" || typeof oracleRaw === "boolean") {
           expect(addRes.value).toBe(oracleRaw);
         } else {
           expect(Math.abs(Number(addRes.value) - Number(oracleRaw))).toBeLessThanOrEqual(1e-10);
@@ -4248,7 +4294,7 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
         expect(existsSync(loOutPath)).toBe(true);
         const parsedLo = await parseXlsxBytes(new Uint8Array(readFileSync(loOutPath)), "lo_recalc.xlsx");
         const modelSheet = parsedLo.sheets.find((s) => s.name === "Model")!;
-        // Verify EVERY SINGLE ONE of the 1550 oracle rows (B2..B1551) against REAL LibreOffice Calc!!
+        // Verify EVERY SINGLE ONE of the 1560 oracle rows (B2..B1561) against REAL LibreOffice Calc!!
         for (const rowStr of Object.keys(expectedByRow)) {
           const r = Number(rowStr);
           const cell = modelSheet.cells.get(`B${r}`)!;
@@ -4272,12 +4318,12 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
             expect(Math.abs(cell.evaluatedValue - cell.cachedValue)).toBeLessThanOrEqual(loTol);
           }
         }
-        // RT126-22: Cross-assert v13.6.0..v14.2.0 *_ADD handlers directly against REAL LibreOffice Calc cached values!
-        for (const [rowNum, addFormula] of [...v136CrossPairs, ...v137CrossPairs, ...v138CrossPairs, ...v139CrossPairs, ...v140CrossPairs, ...v141CrossPairs, ...v142CrossPairs]) {
+        // RT126-22: Cross-assert v13.6.0..v14.3.0 *_ADD handlers directly against REAL LibreOffice Calc cached values!
+        for (const [rowNum, addFormula] of [...v136CrossPairs, ...v137CrossPairs, ...v138CrossPairs, ...v139CrossPairs, ...v140CrossPairs, ...v141CrossPairs, ...v142CrossPairs, ...v143CrossPairs]) {
           const addRes = evaluateFormula(addFormula, legacyCrossCtx);
           expect(addRes.status).toBe("OK");
           const calcRaw = modelSheet.cells.get(`B${rowNum}`)!.cachedValue;
-          if (typeof calcRaw === "string") {
+          if (typeof calcRaw === "string" || typeof calcRaw === "boolean") {
             expect(addRes.value).toBe(calcRaw);
           } else {
             expect(Math.abs(Number(addRes.value) - Number(calcRaw))).toBeLessThanOrEqual(1e-10);

@@ -1190,6 +1190,8 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     "ISO.WEEKNUM_ADD", "ERROR.TYPE_ADD",
     // v13.3.0 (1,460 CANONICAL FNS!!): +10 Core Date & Time *_ADD handlers (single-arg broadcast)
     "YEAR_ADD", "MONTH_ADD", "DAY_ADD", "HOUR_ADD", "MINUTE_ADD", "SECOND_ADD", "DATEVALUE_ADD", "TIMEVALUE_ADD",
+    // v14.3.0 (1,560 CANONICAL FNS!!): +10 Text & Comparison *_ADD handlers (1-arg broadcast)
+    "LEFT_ADD", "RIGHT_ADD", "LEN_ADD", "TRIM_ADD", "UPPER_ADD", "LOWER_ADD", "PROPER_ADD",
   ]);
   // RT36-04 + RT37-15 + RT42-14 + v5.4.0: Full multi-arg elementwise broadcast inside ARRAYFORMULA!
   const ELEMENTWISE_MULTIARG_FNS = new Set([
@@ -1310,6 +1312,8 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     "BETADIST_ADD", "BETAINV_ADD", "CHIDIST_ADD", "CHIINV_ADD", "FDIST_ADD", "FINV_ADD", "TDIST_ADD", "TINV_ADD",
     // v14.2.0 (HISTORIC 1,550 CANONICAL FNS!!): +1 Scalar Confidence *_ADD handler (multi-arg broadcast)
     "CONFIDENCE_ADD",
+    // v14.3.0 (1,560 CANONICAL FNS!!): +5 Multi-Arg Text & Comparison *_ADD handlers (multi-arg broadcast)
+    "LEFT_ADD", "RIGHT_ADD", "MID_ADD", "EXACT_ADD", "REPT_ADD",
   ]);
   const isWorkdayIntlFn =
     fn === "NETWORKDAYS.INTL" ||
@@ -7605,50 +7609,123 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       return { status: "OK", value: cur };
     }
     case "LEFT":
+    case "LEFT_ADD":
     case "LEGACY.LEFT":
     case "RIGHT":
+    case "RIGHT_ADD":
     case "LEGACY.RIGHT": {
       if (args.length < 1 || args.length > 2) return { status: "ERROR", errorCode: "#VALUE!" };
-      const isLegLR = fn.startsWith("LEGACY.");
+      const isAddLR = fn === "LEFT_ADD" || fn === "RIGHT_ADD";
+      const isLegLR = fn.startsWith("LEGACY.") || isAddLR;
       if (isLegLR && args[0]!.kind === "empty_arg") return { status: "ERROR", errorCode: "#VALUE!" };
-      const tRes = evaluateAst(args[0]!, ctx);
+      // RT133-10: Shared strict scalar resolver for *_ADD (resolves defined names via resolveAstToRefNode, unwraps 1x1 ranges/matrices, propagates matrixErrors!)
+      const evalTextAddScalar = (a: ExprNode): EvalResult => {
+        const refN = a.kind === "name" ? (resolveAstToRefNode(a, ctx) ?? a) : a;
+        if (refN.kind === "ref" && Boolean(refN.ref.sheetEnd || refN.ref.sheet?.includes(":"))) {
+          return { status: "ERROR", errorCode: "#VALUE!" };
+        }
+        if (refN.kind === "range") {
+          if (
+            Boolean(refN.start.sheetEnd || refN.end.sheetEnd) ||
+            Boolean(refN.start.sheet?.includes(":")) ||
+            (refN.end.sheet && refN.start.sheet !== refN.end.sheet) ||
+            refN.start.col !== refN.end.col ||
+            refN.start.row !== refN.end.row
+          ) {
+            return { status: "ERROR", errorCode: "#VALUE!" };
+          }
+          return ctx.getCellValue(refN.start.sheet ?? ctx.currentSheet, refN.start.col, refN.start.row);
+        }
+        const r = evaluateAst(a, ctx);
+        if (r.status !== "OK") return r;
+        if (r.lambda) return { status: "ERROR", errorCode: "#VALUE!" };
+        if (r.matrixErrors) {
+          const firstErr = Object.values(r.matrixErrors)[0];
+          if (firstErr) return { status: "ERROR", errorCode: firstErr };
+        }
+        if (r.matrix) {
+          if (r.matrix.length === 1 && r.matrix[0]!.length === 1) {
+            return { status: "OK", value: r.matrix[0]![0]! };
+          }
+          return { status: "ERROR", errorCode: "#VALUE!" };
+        }
+        return r;
+      };
+      const tRes = isAddLR ? evalTextAddScalar(args[0]!) : evaluateAst(args[0]!, ctx);
       if (tRes.status !== "OK") return tRes;
       const str = toExcelText(tRes.value);
       let n = 1;
       // RT12-08: Explicit omitted 2nd argument (`LEFT("Sales",)`) evaluates as 0 -> "" in Excel!
       if (args[1]) {
         if (args[1].kind === "empty_arg") {
-          // RT74-12: Uniform strict empty_arg -> #VALUE! across all v8.4.0 LEGACY.* text handlers!
+          // RT74-12: Uniform strict empty_arg -> #VALUE! across all v8.4.0 LEGACY.* & v14.3.0 *_ADD text handlers!
           if (isLegLR) return { status: "ERROR", errorCode: "#VALUE!" };
           n = 0;
         } else {
-          const nRes = evaluateAst(args[1], ctx);
+          const nRes = isAddLR ? evalTextAddScalar(args[1]) : evaluateAst(args[1], ctx);
           if (nRes.status !== "OK") return nRes;
           if (isLegLR && typeof nRes.value === "boolean") return { status: "ERROR", errorCode: "#VALUE!" };
           const rawN = toArithNum(nRes.value);
-          if (Number.isNaN(rawN) || rawN < 0) return { status: "ERROR", errorCode: "#VALUE!" };
+          if (!Number.isFinite(rawN) || rawN < 0) return { status: "ERROR", errorCode: "#VALUE!" };
           n = Math.trunc(rawN);
         }
       }
       if (n === 0) return { status: "OK", value: "" };
-      return { status: "OK", value: fn === "LEFT" || fn === "LEGACY.LEFT" ? str.slice(0, n) : str.slice(Math.max(0, str.length - n)) };
+      return {
+        status: "OK",
+        value: fn === "LEFT" || fn === "LEFT_ADD" || fn === "LEGACY.LEFT" ? str.slice(0, n) : str.slice(Math.max(0, str.length - n)),
+      };
     }
     case "MID":
+    case "MID_ADD":
     case "LEGACY.MID": {
       if (args.length !== 3) return { status: "ERROR", errorCode: "#VALUE!" };
-      if (fn === "LEGACY.MID" && args.some((a) => a.kind === "empty_arg")) return { status: "ERROR", errorCode: "#VALUE!" };
-      const tRes = evaluateAst(args[0]!, ctx);
+      const isAddMid = fn === "MID_ADD";
+      const isStrictMid = fn === "LEGACY.MID" || isAddMid;
+      if (isStrictMid && args.some((a) => a.kind === "empty_arg")) return { status: "ERROR", errorCode: "#VALUE!" };
+      const evalMidArg = (a: ExprNode): EvalResult => {
+        if (!isAddMid) return evaluateAst(a, ctx);
+        const refN = a.kind === "name" ? (resolveAstToRefNode(a, ctx) ?? a) : a;
+        if (refN.kind === "ref" && Boolean(refN.ref.sheetEnd || refN.ref.sheet?.includes(":"))) {
+          return { status: "ERROR", errorCode: "#VALUE!" };
+        }
+        if (refN.kind === "range") {
+          if (
+            Boolean(refN.start.sheetEnd || refN.end.sheetEnd) ||
+            Boolean(refN.start.sheet?.includes(":")) ||
+            (refN.end.sheet && refN.start.sheet !== refN.end.sheet) ||
+            refN.start.col !== refN.end.col ||
+            refN.start.row !== refN.end.row
+          ) {
+            return { status: "ERROR", errorCode: "#VALUE!" };
+          }
+          return ctx.getCellValue(refN.start.sheet ?? ctx.currentSheet, refN.start.col, refN.start.row);
+        }
+        const r = evaluateAst(a, ctx);
+        if (r.status !== "OK") return r;
+        if (r.lambda) return { status: "ERROR", errorCode: "#VALUE!" };
+        if (r.matrixErrors) {
+          const firstErr = Object.values(r.matrixErrors)[0];
+          if (firstErr) return { status: "ERROR", errorCode: firstErr };
+        }
+        if (r.matrix) {
+          if (r.matrix.length === 1 && r.matrix[0]!.length === 1) return { status: "OK", value: r.matrix[0]![0]! };
+          return { status: "ERROR", errorCode: "#VALUE!" };
+        }
+        return r;
+      };
+      const tRes = evalMidArg(args[0]!);
       if (tRes.status !== "OK") return tRes;
-      const sRes = evaluateAst(args[1]!, ctx);
+      const sRes = evalMidArg(args[1]!);
       if (sRes.status !== "OK") return sRes;
-      const lRes = evaluateAst(args[2]!, ctx);
+      const lRes = evalMidArg(args[2]!);
       if (lRes.status !== "OK") return lRes;
-      if (fn === "LEGACY.MID" && (typeof sRes.value === "boolean" || typeof lRes.value === "boolean")) {
+      if (isStrictMid && (typeof sRes.value === "boolean" || typeof lRes.value === "boolean")) {
         return { status: "ERROR", errorCode: "#VALUE!" };
       }
       const rawStart = toArithNum(sRes.value);
       const rawLen = toArithNum(lRes.value);
-      if (Number.isNaN(rawStart) || Number.isNaN(rawLen)) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (!Number.isFinite(rawStart) || !Number.isFinite(rawLen)) return { status: "ERROR", errorCode: "#VALUE!" };
       const start = Math.trunc(rawStart);
       const len = Math.trunc(rawLen);
       if (start < 1 || len < 0) return { status: "ERROR", errorCode: "#VALUE!" };
@@ -7656,33 +7733,65 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       return { status: "OK", value: str.slice(start - 1, start - 1 + len) };
     }
     case "LEN":
-    case "LEGACY.LEN": {
-      if (args.length !== 1) return { status: "ERROR", errorCode: "#VALUE!" };
-      if (fn === "LEGACY.LEN" && args[0]!.kind === "empty_arg") return { status: "ERROR", errorCode: "#VALUE!" };
-      const tRes = evaluateAst(args[0]!, ctx);
-      if (tRes.status !== "OK") return tRes;
-      return { status: "OK", value: toExcelText(tRes.value).length };
-    }
+    case "LEN_ADD":
+    case "LEGACY.LEN":
     case "TRIM":
-    case "LEGACY.TRIM": {
-      if (args.length !== 1) return { status: "ERROR", errorCode: "#VALUE!" };
-      if (fn === "LEGACY.TRIM" && args[0]!.kind === "empty_arg") return { status: "ERROR", errorCode: "#VALUE!" };
-      const tRes = evaluateAst(args[0]!, ctx);
-      if (tRes.status !== "OK") return tRes;
-      // Excel TRIM strips leading/trailing ASCII space (0x20) & collapses internal ASCII space runs to 1 space
-      const str = toExcelText(tRes.value).replace(/^ +| +$/g, "").replace(/ {2,}/g, " ");
-      return { status: "OK", value: str };
-    }
+    case "TRIM_ADD":
+    case "LEGACY.TRIM":
     case "UPPER":
+    case "UPPER_ADD":
     case "LEGACY.UPPER":
     case "LOWER":
+    case "LOWER_ADD":
     case "LEGACY.LOWER": {
       if (args.length !== 1) return { status: "ERROR", errorCode: "#VALUE!" };
-      if (fn.startsWith("LEGACY.") && args[0]!.kind === "empty_arg") return { status: "ERROR", errorCode: "#VALUE!" };
-      const tRes = evaluateAst(args[0]!, ctx);
-      if (tRes.status !== "OK") return tRes;
+      const isAddUnaryTxt = fn === "LEN_ADD" || fn === "TRIM_ADD" || fn === "UPPER_ADD" || fn === "LOWER_ADD";
+      if ((fn.startsWith("LEGACY.") || isAddUnaryTxt) && args[0]!.kind === "empty_arg") return { status: "ERROR", errorCode: "#VALUE!" };
+      let tRes: EvalResult;
+      if (isAddUnaryTxt) {
+        const a0 = args[0]!;
+        const refN = a0.kind === "name" ? (resolveAstToRefNode(a0, ctx) ?? a0) : a0;
+        if (refN.kind === "ref" && Boolean(refN.ref.sheetEnd || refN.ref.sheet?.includes(":"))) {
+          return { status: "ERROR", errorCode: "#VALUE!" };
+        }
+        if (refN.kind === "range") {
+          if (
+            Boolean(refN.start.sheetEnd || refN.end.sheetEnd) ||
+            Boolean(refN.start.sheet?.includes(":")) ||
+            (refN.end.sheet && refN.start.sheet !== refN.end.sheet) ||
+            refN.start.col !== refN.end.col ||
+            refN.start.row !== refN.end.row
+          ) {
+            return { status: "ERROR", errorCode: "#VALUE!" };
+          }
+          tRes = ctx.getCellValue(refN.start.sheet ?? ctx.currentSheet, refN.start.col, refN.start.row);
+        } else {
+          tRes = evaluateAst(a0, ctx);
+        }
+        if (tRes.status !== "OK") return tRes;
+        if (tRes.lambda) return { status: "ERROR", errorCode: "#VALUE!" };
+        if (tRes.matrixErrors) {
+          const firstErr = Object.values(tRes.matrixErrors)[0];
+          if (firstErr) return { status: "ERROR", errorCode: firstErr };
+        }
+        if (tRes.matrix) {
+          if (tRes.matrix.length === 1 && tRes.matrix[0]!.length === 1) {
+            tRes = { status: "OK", value: tRes.matrix[0]![0]! };
+          } else {
+            return { status: "ERROR", errorCode: "#VALUE!" };
+          }
+        }
+      } else {
+        tRes = evaluateAst(args[0]!, ctx);
+        if (tRes.status !== "OK") return tRes;
+      }
       const str = toExcelText(tRes.value);
-      return { status: "OK", value: fn === "UPPER" || fn === "LEGACY.UPPER" ? str.toUpperCase() : str.toLowerCase() };
+      if (fn === "LEN" || fn === "LEN_ADD" || fn === "LEGACY.LEN") return { status: "OK", value: str.length };
+      if (fn === "TRIM" || fn === "TRIM_ADD" || fn === "LEGACY.TRIM") {
+        // Excel TRIM strips leading/trailing ASCII space (0x20) & collapses internal ASCII space runs to 1 space
+        return { status: "OK", value: str.replace(/^ +| +$/g, "").replace(/ {2,}/g, " ") };
+      }
+      return { status: "OK", value: fn === "UPPER" || fn === "UPPER_ADD" || fn === "LEGACY.UPPER" ? str.toUpperCase() : str.toLowerCase() };
     }
     case "CONCAT":
     case "LEGACY.CONCAT": {
@@ -7988,43 +8097,85 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       return { status: "OK", value: num === 0 ? 0 : num };
     }
     case "REPT":
-    case "LEGACY.REPT": {
-      if (args.length !== 2) return { status: "ERROR", errorCode: "#VALUE!" };
-      if (fn === "LEGACY.REPT" && (args[0]!.kind === "empty_arg" || args[1]!.kind === "empty_arg")) return { status: "ERROR", errorCode: "#VALUE!" };
-      const tRes = evaluateAst(args[0]!, ctx);
-      if (tRes.status !== "OK") return tRes;
-      const nRes = evaluateAst(args[1]!, ctx);
-      if (nRes.status !== "OK") return nRes;
-      if (fn === "LEGACY.REPT" && typeof nRes.value === "boolean") return { status: "ERROR", errorCode: "#VALUE!" };
-      const rawN = toArithNum(nRes.value);
-      // RT13-14: Reject non-finite Infinity so `REPT("", Infinity)` never throws RangeError!
-      if (!Number.isFinite(rawN) || rawN < 0) return { status: "ERROR", errorCode: "#VALUE!" };
-      const n = Math.trunc(rawN);
-      const txt = toExcelText(tRes.value);
-      if (txt.length * n > 32767) return { status: "ERROR", errorCode: "#VALUE!" };
-      return { status: "OK", value: txt.repeat(n) };
-    }
+    case "REPT_ADD":
+    case "LEGACY.REPT":
     case "EXACT":
-    case "LEGACY.EXACT": {
-      if (args.length !== 2) return { status: "ERROR", errorCode: "#VALUE!" };
-      if (fn === "LEGACY.EXACT" && (args[0]!.kind === "empty_arg" || args[1]!.kind === "empty_arg")) return { status: "ERROR", errorCode: "#VALUE!" };
-      const aRes = evaluateAst(args[0]!, ctx);
-      if (aRes.status !== "OK") return aRes;
-      const bRes = evaluateAst(args[1]!, ctx);
-      if (bRes.status !== "OK") return bRes;
-      return { status: "OK", value: toExcelText(aRes.value) === toExcelText(bRes.value) };
-    }
+    case "EXACT_ADD":
+    case "LEGACY.EXACT":
     case "PROPER":
+    case "PROPER_ADD":
     case "LEGACY.PROPER": {
-      if (args.length !== 1) return { status: "ERROR", errorCode: "#VALUE!" };
-      if (fn === "LEGACY.PROPER" && args[0]!.kind === "empty_arg") return { status: "ERROR", errorCode: "#VALUE!" };
-      const tRes = evaluateAst(args[0]!, ctx);
-      if (tRes.status !== "OK") return tRes;
-      // RT13-17: Use Unicode `\p{L}` letter classes so `"société générale"` -> `"Société Générale"`!
-      const s = toExcelText(tRes.value)
-        .toLowerCase()
-        .replace(/(^|[^\p{L}])(\p{L})/gu, (_m, sep: string, ch: string) => `${sep}${ch.toUpperCase()}`);
-      return { status: "OK", value: s };
+      const isProper = fn === "PROPER" || fn === "PROPER_ADD" || fn === "LEGACY.PROPER";
+      const isExact = fn === "EXACT" || fn === "EXACT_ADD" || fn === "LEGACY.EXACT";
+      const isRept = fn === "REPT" || fn === "REPT_ADD" || fn === "LEGACY.REPT";
+      const expectedArity = isProper ? 1 : 2;
+      if (args.length !== expectedArity) return { status: "ERROR", errorCode: "#VALUE!" };
+      const isAddT2 = fn === "REPT_ADD" || fn === "EXACT_ADD" || fn === "PROPER_ADD";
+      const isStrictT2 = fn.startsWith("LEGACY.") || isAddT2;
+      if (isStrictT2 && args.some((a) => a.kind === "empty_arg")) return { status: "ERROR", errorCode: "#VALUE!" };
+      // RT133-10: Uniform strict *_ADD scalar resolver (defined-name resolveAstToRefNode, 1x1 range/matrix unwrap, matrixErrors propagation!)
+      const evalT2Arg = (a: ExprNode): EvalResult => {
+        if (!isAddT2) return evaluateAst(a, ctx);
+        const refN = a.kind === "name" ? (resolveAstToRefNode(a, ctx) ?? a) : a;
+        if (refN.kind === "ref" && Boolean(refN.ref.sheetEnd || refN.ref.sheet?.includes(":"))) {
+          return { status: "ERROR", errorCode: "#VALUE!" };
+        }
+        if (refN.kind === "range") {
+          if (
+            Boolean(refN.start.sheetEnd || refN.end.sheetEnd) ||
+            Boolean(refN.start.sheet?.includes(":")) ||
+            (refN.end.sheet && refN.start.sheet !== refN.end.sheet) ||
+            refN.start.col !== refN.end.col ||
+            refN.start.row !== refN.end.row
+          ) {
+            return { status: "ERROR", errorCode: "#VALUE!" };
+          }
+          return ctx.getCellValue(refN.start.sheet ?? ctx.currentSheet, refN.start.col, refN.start.row);
+        }
+        const r = evaluateAst(a, ctx);
+        if (r.status !== "OK") return r;
+        if (r.lambda) return { status: "ERROR", errorCode: "#VALUE!" };
+        if (r.matrixErrors) {
+          const firstErr = Object.values(r.matrixErrors)[0];
+          if (firstErr) return { status: "ERROR", errorCode: firstErr };
+        }
+        if (r.matrix) {
+          if (r.matrix.length === 1 && r.matrix[0]!.length === 1) return { status: "OK", value: r.matrix[0]![0]! };
+          return { status: "ERROR", errorCode: "#VALUE!" };
+        }
+        return r;
+      };
+      if (isProper) {
+        const tRes = evalT2Arg(args[0]!);
+        if (tRes.status !== "OK") return tRes;
+        // RT13-17: Use Unicode `\p{L}` letter classes so `"société générale"` -> `"Société Générale"`!
+        const s = toExcelText(tRes.value)
+          .toLowerCase()
+          .replace(/(^|[^\p{L}])(\p{L})/gu, (_m, sep: string, ch: string) => `${sep}${ch.toUpperCase()}`);
+        return { status: "OK", value: s };
+      }
+      if (isExact) {
+        const aRes = evalT2Arg(args[0]!);
+        if (aRes.status !== "OK") return aRes;
+        const bRes = evalT2Arg(args[1]!);
+        if (bRes.status !== "OK") return bRes;
+        return { status: "OK", value: toExcelText(aRes.value) === toExcelText(bRes.value) };
+      }
+      if (isRept) {
+        const tRes = evalT2Arg(args[0]!);
+        if (tRes.status !== "OK") return tRes;
+        const nRes = evalT2Arg(args[1]!);
+        if (nRes.status !== "OK") return nRes;
+        if (isStrictT2 && typeof nRes.value === "boolean") return { status: "ERROR", errorCode: "#VALUE!" };
+        const rawN = toArithNum(nRes.value);
+        // RT13-14: Reject non-finite Infinity so `REPT("", Infinity)` never throws RangeError!
+        if (!Number.isFinite(rawN) || rawN < 0) return { status: "ERROR", errorCode: "#VALUE!" };
+        const n = Math.trunc(rawN);
+        const txt = toExcelText(tRes.value);
+        if (txt.length * n > 32767) return { status: "ERROR", errorCode: "#VALUE!" };
+        return { status: "OK", value: txt.repeat(n) };
+      }
+      return { status: "ERROR", errorCode: "#VALUE!" };
     }
     // ── v2.4.0: Quant/Risk Distributions (NORM*, LOGNORM*, STANDARDIZE), VDB, PRICEMAT, YIELDMAT, Matrix Sums, Fisher, PERMUT, QUOTIENT, GCD, LCM (176 total!) ──
     case "NORMSDIST":

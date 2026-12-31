@@ -254,6 +254,7 @@ import {
   type ConvertibleArbReport,
   type AblAuditReport,
   type ReWaterfallAuditReport,
+  type CloAuditReport,
   type SaasCohortAuditReport,
   type EngagementMetadata,
   type ForensicAuditReport,
@@ -19370,5 +19371,202 @@ export function exportReWaterfallAuditXlsx(
   return buildCleanXlsxBytes([
     { name: "_Crossfoot_RE_Waterfall_Audit", rows: [...metaRows, ...summaryRows, ...checkRows, ...warningRows] },
     { name: "_Crossfoot_Waterfall_Tiers", rows: tierRows },
+  ]);
+}
+
+/**
+ * Crossfoot v14.3.0 (1,560 CANONICAL FUNCTIONS · 21st ENTERPRISE SUPER-ENGINE!):
+ * Export Institutional CLO & Securitization OC/IC Coverage Tests, Par Build/Haircut,
+ * Tranche Cash-Flow Waterfall & Equity Tranche IRR Audit Workpaper (.xlsx)
+ * Two live-formula tabs (`_Crossfoot_CLO_Audit` + `_Crossfoot_CLO_Tranches`) with
+ * `=COUNTA`, `=COUNTIF`, `=SUM`, `=MIN` formulas and full formula-injection neutralization.
+ */
+export function exportCloSecuritizationAuditXlsx(
+  report: CloAuditReport,
+  engagement?: EngagementMetadata,
+): Uint8Array {
+  const clip = (s: string) =>
+    s
+      .replace(/[\x00-\x08\x0b\x0c\x0d\x0e-\x1f\x7f-\x9f\u00AD\u061C\u200B-\u200F\u2028-\u202E\u2060-\u2069\uFEFF]/g, "")
+      .replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g, "")
+      .slice(0, 32000);
+  const safeText = (s: string) => {
+    const c = clip(s);
+    return /^[=+\-@\t\r\n]/.test(c) || /^[=+\-@]/.test(c.trimStart()) ? `'${c}` : c;
+  };
+  const m = report.metrics;
+  const ccy = m.currency || "USD";
+  const isZeroDec = /^(?:JPY|KRW|VND|CLP|IDR|HUF|ISK|TWD)$/i.test(ccy);
+  const moneyStyleIdx = isZeroDec ? 8 : 5;
+  const pctStyleIdx = 4;
+
+  const metaRows: SimpleSheetInput["rows"] = [
+    ["Crossfoot Institutional CLO & Securitization OC/IC Audit Workpaper", safeText(`v${report.version}`), safeText(report.sourceName || "—")],
+    ["CLO Manager / Deal", safeText(engagement?.clientName?.trim() || "—"), safeText(engagement?.engagementPeriod?.trim() || "—")],
+    ["Prepared By / Reviewer", safeText(engagement?.preparedBy?.trim() || "—"), safeText(engagement?.reviewer?.trim() || "—")],
+    ["Overall Status / Score", safeText(report.overallStatus), safeText(`${m.cloScore}/100 (${m.cloGrade})`)],
+    ["Currency / Frequency", safeText(ccy), safeText(`${m.periodsPerYear}x/yr · ${report.evaluatedAtIso}`)],
+    [],
+  ];
+
+  const checkHeaderRow = metaRows.length + 12;
+  const firstCheckRow = checkHeaderRow + 1;
+  const lastCheckRow = Math.max(firstCheckRow, checkHeaderRow + report.checks.length);
+  const hasChecks = report.checks.length > 0;
+
+  const summaryRows: SimpleSheetInput["rows"] = [
+    ["Summary Metric", "Value", "Formula / Notes"],
+    [
+      "Total Checks Executed",
+      hasChecks ? { formula: `=COUNTA(A${firstCheckRow}:A${lastCheckRow})`, value: report.checks.length } : 0,
+      "Live formula count",
+    ],
+    [
+      "Checks Passed (GREEN)",
+      hasChecks ? { formula: `=COUNTIF(G${firstCheckRow}:G${lastCheckRow},"PASS")`, value: report.passCount } : 0,
+      "Live PASS count",
+    ],
+    [
+      "Checks Watch (AMBER)",
+      hasChecks ? { formula: `=COUNTIF(G${firstCheckRow}:G${lastCheckRow},"WARNING")`, value: report.warningCount } : 0,
+      "Live WARNING count",
+    ],
+    [
+      "Checks Failed (RED)",
+      hasChecks ? { formula: `=COUNTIF(G${firstCheckRow}:G${lastCheckRow},"FAIL")`, value: report.failCount } : 0,
+      "Live FAIL count",
+    ],
+    [
+      "Adjusted Collateral Principal (ACPA)",
+      m.acpa !== undefined && Number.isFinite(m.acpa) ? { value: m.acpa, styleIdx: moneyStyleIdx } : "—",
+      safeText(`CCC ${m.cccBucketPct !== undefined && Number.isFinite(m.cccBucketPct) ? `${m.cccBucketPct.toFixed(2)}%` : "—"} / WAS ${m.wasBps !== undefined && Number.isFinite(m.wasBps) ? `${m.wasBps.toFixed(0)} bps` : "—"} / WARF ${m.warf !== undefined && Number.isFinite(m.warf) ? m.warf.toFixed(0) : "—"}`),
+    ],
+    [
+      "Total Capital Structure",
+      m.totalCapitalStructure !== undefined && Number.isFinite(m.totalCapitalStructure) ? { value: m.totalCapitalStructure, styleIdx: moneyStyleIdx } : "—",
+      safeText(`Rated Debt ${m.totalRatedDebt !== undefined && Number.isFinite(m.totalRatedDebt) ? m.totalRatedDebt.toFixed(0) : "—"} / Equity ${m.subordinatedNotesPar !== undefined && Number.isFinite(m.subordinatedNotesPar) ? m.subordinatedNotesPar.toFixed(0) : "—"}`),
+    ],
+    [
+      "Senior / Junior OC Ratio (%)",
+      m.seniorOcRatioPct !== undefined && Number.isFinite(m.seniorOcRatioPct) ? { value: m.seniorOcRatioPct / 100, styleIdx: pctStyleIdx } : "—",
+      safeText(`Senior Trig ${m.seniorOcTriggerPct !== undefined && Number.isFinite(m.seniorOcTriggerPct) ? `${m.seniorOcTriggerPct.toFixed(2)}%` : "—"} / Junior OC ${m.juniorOcRatioPct !== undefined && Number.isFinite(m.juniorOcRatioPct) ? `${m.juniorOcRatioPct.toFixed(2)}%` : "—"} (Trig ${m.juniorOcTriggerPct !== undefined && Number.isFinite(m.juniorOcTriggerPct) ? `${m.juniorOcTriggerPct.toFixed(2)}%` : "—"})`),
+    ],
+    [
+      "Net Interest Available",
+      m.netInterestAvailable !== undefined && Number.isFinite(m.netInterestAvailable) ? { value: m.netInterestAvailable, styleIdx: moneyStyleIdx } : "—",
+      safeText(`Rated Tranche Interest ${m.totalRatedTrancheInterest !== undefined && Number.isFinite(m.totalRatedTrancheInterest) ? m.totalRatedTrancheInterest.toFixed(0) : "—"}`),
+    ],
+    [
+      "Residual CLO Equity Distribution",
+      m.residualEquityDist !== undefined && Number.isFinite(m.residualEquityDist) ? { value: m.residualEquityDist, styleIdx: moneyStyleIdx } : "—",
+      safeText(`Ann. Equity Cash Yield ${m.annualizedEquityCashYieldPct !== undefined && Number.isFinite(m.annualizedEquityCashYieldPct) ? `${m.annualizedEquityCashYieldPct.toFixed(2)}%` : "—"}${m.equityIrrPct !== undefined && Number.isFinite(m.equityIrrPct) ? ` / Equity IRR ${m.equityIrrPct.toFixed(2)}%` : ""}`),
+    ],
+    [],
+    ["Check ID", "Category", "Audit Proof", "Expected", "Actual", "Unit", "Status", "Source Cells", "Detail"],
+  ];
+
+  const metricCell = (
+    v: number | undefined,
+    u: CloAuditReport["checks"][number]["unit"],
+  ): SimpleSheetInput["rows"][number][number] => {
+    if (v === undefined || !Number.isFinite(v)) return "—";
+    if (u === "MONEY") return { value: v, styleIdx: moneyStyleIdx };
+    if (u === "PCT") return { value: v / 100, styleIdx: pctStyleIdx };
+    return Number(v.toFixed(4));
+  };
+
+  const checkRows: SimpleSheetInput["rows"] = report.checks.map((c) => {
+    const uniqRefs = Array.from(new Set(c.refs.map((r) => (r.sourceKind === "pdf" ? r.sheet : `${r.sheet}!${r.address}`))));
+    return [
+      safeText(c.id),
+      safeText(c.category),
+      safeText(c.title),
+      metricCell(c.expectedValue, c.unit),
+      metricCell(c.actualValue, c.unit),
+      safeText(c.unit === "MONEY" ? ccy : c.unit),
+      safeText(c.status),
+      safeText(uniqRefs.join(", ") || "—"),
+      safeText(c.detail),
+    ];
+  });
+
+  const moneyCell = (v: number | undefined): SimpleSheetInput["rows"][number][number] =>
+    v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: moneyStyleIdx } : "—";
+  const pctCell = (v: number | undefined): SimpleSheetInput["rows"][number][number] =>
+    v !== undefined && Number.isFinite(v) ? { value: v / 100, styleIdx: pctStyleIdx } : "—";
+
+  const trancheRows: SimpleSheetInput["rows"] = [
+    [
+      "Tranche / Class",
+      "Tier Type",
+      safeText(`Par Balance (${ccy})`),
+      "% of Cap Structure",
+      "Spread (bps)",
+      safeText(`Interest Due (${ccy})`),
+      "OC Ratio (%)",
+      "OC Trigger (%)",
+      "IC Ratio (%)",
+      "IC Trigger (%)",
+    ],
+  ];
+  const tFirst = 2;
+  for (const t of report.trancheSchedule) {
+    trancheRows.push([
+      safeText(t.trancheLabel),
+      t.isEquity ? "Subordinated / Equity" : "Rated Debt",
+      moneyCell(t.parBalance),
+      pctCell(t.pctOfCapStruct),
+      t.spreadBps !== undefined && Number.isFinite(t.spreadBps) ? Number(t.spreadBps.toFixed(1)) : "—",
+      moneyCell(t.interestDue),
+      pctCell(t.ocRatioPct),
+      pctCell(t.ocTriggerPct),
+      pctCell(t.icRatioPct),
+      pctCell(t.icTriggerPct),
+    ]);
+  }
+  if (report.trancheSchedule.length > 0) {
+    const tLast = trancheRows.length;
+    const sumPar = report.trancheSchedule.reduce((s, t) => s + (t.parBalance !== undefined && Number.isFinite(t.parBalance) ? t.parBalance : 0), 0);
+    const sumPct = report.trancheSchedule.reduce((s, t) => s + (t.pctOfCapStruct !== undefined && Number.isFinite(t.pctOfCapStruct) ? t.pctOfCapStruct : 0), 0);
+    const sumInt = report.trancheSchedule.reduce((s, t) => s + (t.interestDue !== undefined && Number.isFinite(t.interestDue) ? t.interestDue : 0), 0);
+    const finiteOcs = report.trancheSchedule.map((t) => t.ocRatioPct).filter((v): v is number => v !== undefined && Number.isFinite(v));
+    const minOc = finiteOcs.length > 0 ? Math.min(...finiteOcs) : undefined;
+    const finiteIcs = report.trancheSchedule.map((t) => t.icRatioPct).filter((v): v is number => v !== undefined && Number.isFinite(v));
+    const minIc = finiteIcs.length > 0 ? Math.min(...finiteIcs) : undefined;
+    trancheRows.push([
+      "Total / Min Coverage (Live Formulas)",
+      "—",
+      { formula: `=SUM(C${tFirst}:C${tLast})`, value: sumPar, styleIdx: moneyStyleIdx },
+      { formula: `=SUM(D${tFirst}:D${tLast})`, value: sumPct / 100, styleIdx: pctStyleIdx },
+      "—",
+      { formula: `=SUM(F${tFirst}:F${tLast})`, value: sumInt, styleIdx: moneyStyleIdx },
+      minOc !== undefined ? { formula: `=MIN(G${tFirst}:G${tLast})`, value: minOc / 100, styleIdx: pctStyleIdx } : "—",
+      "—",
+      minIc !== undefined ? { formula: `=MIN(I${tFirst}:I${tLast})`, value: minIc / 100, styleIdx: pctStyleIdx } : "—",
+      "—",
+    ]);
+  } else {
+    trancheRows.push([
+      "Summary Capital Structure (No Tranche Schedule)",
+      "Rated + Equity",
+      moneyCell(m.totalCapitalStructure),
+      m.totalCapitalStructure !== undefined && Number.isFinite(m.totalCapitalStructure) ? pctCell(100) : "—",
+      m.wasBps !== undefined && Number.isFinite(m.wasBps) ? Number(m.wasBps.toFixed(1)) : "—",
+      moneyCell(m.totalRatedTrancheInterest),
+      pctCell(m.seniorOcRatioPct),
+      pctCell(m.seniorOcTriggerPct),
+      "—",
+      "—",
+    ]);
+  }
+
+  const warningRows: SimpleSheetInput["rows"] =
+    report.warnings.length > 0
+      ? [[], ["Warnings / Scope Notes", "Detail"], ...report.warnings.map((w, i) => [`WARN-${i + 1}`, safeText(w)])]
+      : [];
+
+  return buildCleanXlsxBytes([
+    { name: "_Crossfoot_CLO_Audit", rows: [...metaRows, ...summaryRows, ...checkRows, ...warningRows] },
+    { name: "_Crossfoot_CLO_Tranches", rows: trancheRows },
   ]);
 }

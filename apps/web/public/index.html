@@ -362,6 +362,7 @@
         <button id="open-convarb-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="convarb-panel" title="Audit Institutional Convertible Bond Arbitrage, Parity, Conversion Premium, Straight Bond Floor, Soft-Call / Make-Whole Ratchet, Capped Call Overlay &amp; Delta-Neutral Carry">Convertible Arb</button>
         <button id="open-abl-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="abl-panel" title="Audit Institutional Asset-Based Lending (ABL) Borrowing Base Certificate (BBC), Eligible AR &amp; Inventory Dual-Cap NOLV Advance Rates, Reserves, Line Cap, Excess Availability &amp; Springing Cash Dominion">ABL / BBC</button>
         <button id="open-rewaterfall-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="rewaterfall-panel" title="Audit Institutional Real Estate Development Waterfall, LP/GP Promote IRR Hurdles, Preferred Return, GP Catch-Up, Yield on Cost &amp; Clawback">RE Waterfall</button>
+        <button id="open-clo-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="clo-panel" title="Audit Institutional CLO &amp; Securitization OC/IC Coverage Tests, ACPA Par Haircuts, CCC Concentration, Collateral Quality (WAS/WARF/WAL) &amp; Tranche Cash-Flow Waterfall">CLO OC/IC</button>
         <button id="open-dealroom-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="dealroom-panel" title="Run Unified 100-Pillar Institutional IC Deal-Room Diligence Suite &amp; Composite Score">IC Deal-Room Suite</button>
         <button id="open-model-diff-btn" class="mini-btn" type="button" title="Compare Excel Model v1 vs v2 cell-by-cell & formula-by-formula">Excel v1 vs v2 Diff</button>
         <button id="rollover-btn" class="mini-btn hidden" type="button">Compare Prior Q3 (Rollover)</button>
@@ -4171,6 +4172,37 @@
       </div>
     </section>
 
+    <!-- v14.3.0 (1,560 CANONICAL FUNCTIONS · 21st ENTERPRISE SUPER-ENGINE!): Interactive CLO & Securitization OC/IC Coverage & Tranche Waterfall Drawer -->
+    <section id="clo-panel" class="panel clo-panel hidden" role="region" aria-label="Institutional CLO and Securitization OC/IC Coverage Tests, ACPA Haircuts, and Tranche Waterfall Audit">
+      <div class="panel-head">
+        <div class="pane-controls">
+          <h2>CLO &amp; Securitization OC/IC Coverage &amp; Tranche Waterfall Audit</h2>
+          <span id="clo-summary" class="mono-sm" aria-live="polite"></span>
+        </div>
+        <div class="pane-controls">
+          <button id="clo-export-xlsx-btn" class="mini-btn" type="button" disabled>CLO Audit .xlsx</button>
+          <button id="clo-copy-md-btn" class="mini-btn" type="button" disabled>Copy CLO Memo</button>
+          <button id="close-clo-btn" class="mini-btn" type="button">Close</button>
+        </div>
+      </div>
+      <div id="clo-summary-grid" class="covenants-grid"></div>
+      <div class="table-wrap">
+        <table class="audit-table">
+          <thead>
+            <tr>
+              <th>ID</th>
+              <th>Collateral ACPA, CCC Limit, CQT (WAS/WARF/WAL), OC/IC Coverage &amp; Equity Waterfall Check</th>
+              <th>Expected</th>
+              <th>Actual</th>
+              <th>Cells</th>
+              <th>Status</th>
+            </tr>
+          </thead>
+          <tbody id="clo-checks-tbody"></tbody>
+        </table>
+      </div>
+    </section>
+
     <!-- v3.0.0 / v12.2.0: Unified 100-Pillar Institutional IC Deal-Room Diligence Suite Drawer (100×1% = 100% EXACT!) -->
     <section id="dealroom-panel" class="panel dealroom-panel hidden">
       <div class="panel-head">
@@ -4446,7 +4478,7 @@
   </div>
 
   <footer class="footer">
-    <div><strong>Crossfoot v14.2.0</strong> &mdash; Automated mathematical tie-out (not a GAAP audit opinion or attestation). 100% client-side verification (<code>CSP connect-src 'none'</code>).</div>
+    <div><strong>Crossfoot v14.3.0</strong> &mdash; Automated mathematical tie-out (not a GAAP audit opinion or attestation). 100% client-side verification (<code>CSP connect-src 'none'</code>).</div>
   </footer>
 
   <script type="module" src="./main.js"></script>
