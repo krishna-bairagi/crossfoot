@@ -1502,7 +1502,7 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
             ["GMLP_V119_HOSP", { formula: "=GAMMALN.PRECISE(7.5)" }],
             ["ERFP_V119_HOSP", { formula: "=ERF.PRECISE(0.85)" }],
             ["ERCP_V119_HOSP", { formula: "=ERFC.PRECISE(0.85)" }],
-            ["ENCU_V119_HOSP", { formula: '=ENCODEURL("Marriott & Co.")' }],
+            ["ENCU_V119_HOSP", { formula: '=ENCODEURL("Marriott & Hilton/2026")' }],
             ["WKSA_V119_HOSP", { formula: "=INT((DATE(2026,11,18)-DATE(2026,3,4))/7)" }],
             ["MNSA_V119_HOSP", { formula: '=DATEDIF(DATE(2024,4,10),DATE(2026,11,18),"M")' }],
             ["YRSA_V119_HOSP", { formula: '=DATEDIF(DATE(2021,6,15),DATE(2026,11,18),"Y")' }],
@@ -2978,7 +2978,7 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
         1315: Math.log(6.5 * 5.5 * 4.5 * 3.5 * 2.5 * 1.5 * 0.5 * Math.sqrt(Math.PI)), // GAMMALN.PRECISE_ADD(7.5)
         1316: 0.7706680576083525, // ERF.PRECISE_ADD(0.85)
         1317: 0.2293319423916475, // ERFC.PRECISE_ADD(0.85)
-        1318: "Marriott%20%26%20Co.", // ENCODEURL_ADD("Marriott & Co.")
+        1318: "Marriott%20%26%20Hilton%2F2026", // ENCODEURL_ADD("Marriott & Hilton/2026")
         1319: 37, // WEEKS_ADD(2026-03-04, 2026-11-18, 0) = 37
         1320: 31, // MONTHS_ADD(2024-04-10, 2026-11-18, 0) = 31
         1321: 5, // YEARS_ADD(2021-06-15, 2026-11-18, 0) = 5
@@ -3155,7 +3155,7 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
         [1315, "=GAMMALN.PRECISE_ADD(7.5)"],
         [1316, "=ERF.PRECISE_ADD(0.85)"],
         [1317, "=ERFC.PRECISE_ADD(0.85)"],
-        [1318, '=ENCODEURL_ADD("Marriott & Co.")'],
+        [1318, '=ENCODEURL_ADD("Marriott & Hilton/2026")'],
         [1319, "=WEEKS_ADD(DATE(2026,3,4),DATE(2026,11,18),0)"],
         [1320, "=MONTHS_ADD(DATE(2024,4,10),DATE(2026,11,18),0)"],
         [1321, "=YEARS_ADD(DATE(2021,6,15),DATE(2026,11,18),0)"],

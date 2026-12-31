@@ -194,7 +194,7 @@ describe("Crossfoot v11.9.0 — Institutional Luxury Hotels, Cruise Lines & Casi
     );
     expect(Number(evaluateFormula("=ERF.PRECISE_ADD(0.85)", ctx).value)).toBeCloseTo(0.7706680576083525, 10);
     expect(Number(evaluateFormula("=ERFC.PRECISE_ADD(0.85)", ctx).value)).toBeCloseTo(0.2293319423916475, 10);
-    expect(evaluateFormula('=ENCODEURL_ADD("Marriott & Co.")', ctx).value).toBe("Marriott%20%26%20Co.");
+    expect(evaluateFormula('=ENCODEURL_ADD("Marriott & Hilton/2026")', ctx).value).toBe("Marriott%20%26%20Hilton%2F2026");
     expect(evaluateFormula("=WEEKS_ADD(DATE(2026,3,4),DATE(2026,11,18),0)", ctx).value).toBe(37);
     expect(evaluateFormula("=MONTHS_ADD(DATE(2024,4,10),DATE(2026,11,18),0)", ctx).value).toBe(31);
     expect(evaluateFormula("=YEARS_ADD(DATE(2021,6,15),DATE(2026,11,18),0)", ctx).value).toBe(5);
