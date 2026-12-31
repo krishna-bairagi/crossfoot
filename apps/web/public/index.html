@@ -355,6 +355,7 @@
         <button id="open-ipo-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="ipo-panel" title="Audit Institutional IPO &amp; ECM Valuation, Greenshoe (15% Overallotment), Reg S-K Item 506 Immediate Dilution, Use of Proceeds &amp; Lock-Up Float">IPO / ECM</button>
         <button id="open-capalloc-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="capalloc-panel" title="Audit Institutional Corporate Capital Allocation, Share Buyback EPS Accretion, Dividend Sustainability, SBC Stealth Dilution, Total Shareholder Return (TSR) &amp; ROIC-WACC Spread">Capital Alloc</button>
         <button id="open-rx-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="rx-panel" title="Audit Chapter 11 Restructuring Valuation, Distressed Debt Recovery Waterfall, §1129(b) Absolute Priority Rule (APR), Fulcrum Security &amp; Exit Leverage">Ch.11 Recovery</button>
+        <button id="open-pf-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="pf-panel" title="Audit Project Finance CFADS Waterfall, Multi-Period DSCR, Distribution Lock-Up Traps, LLCR / PLCR Debt Sizing, DSRA Funding &amp; Tax Equity Partnership Flip">Project Finance</button>
         <button id="open-dealroom-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="dealroom-panel" title="Run Unified 100-Pillar Institutional IC Deal-Room Diligence Suite &amp; Composite Score">IC Deal-Room Suite</button>
         <button id="open-model-diff-btn" class="mini-btn" type="button" title="Compare Excel Model v1 vs v2 cell-by-cell & formula-by-formula">Excel v1 vs v2 Diff</button>
         <button id="rollover-btn" class="mini-btn hidden" type="button">Compare Prior Q3 (Rollover)</button>
@@ -3947,6 +3948,37 @@
       </div>
     </section>
 
+    <!-- v13.6.0 (1,490 CANONICAL FUNCTIONS · 100-PILLAR IC DEAL-ROOM!): Interactive Project Finance, DSCR/LLCR/PLCR, Lock-Up & Tax Equity Flip Drawer -->
+    <section id="pf-panel" class="panel pf-panel hidden" role="region" aria-label="Institutional Project Finance, Debt Sizing DSCR LLCR PLCR, Distribution Lock-Up and Tax Equity Flip Audit">
+      <div class="panel-head">
+        <div class="pane-controls">
+          <h2>Project Finance, Debt Sizing (DSCR / LLCR / PLCR), Lock-Up &amp; Tax Equity Flip</h2>
+          <span id="pf-summary" class="mono-sm" aria-live="polite"></span>
+        </div>
+        <div class="pane-controls">
+          <button id="pf-export-xlsx-btn" class="mini-btn" type="button" disabled>ProjFin .xlsx</button>
+          <button id="pf-copy-md-btn" class="mini-btn" type="button" disabled>Copy PF Memo</button>
+          <button id="close-pf-btn" class="mini-btn" type="button">Close</button>
+        </div>
+      </div>
+      <div id="pf-summary-grid" class="covenants-grid"></div>
+      <div class="table-wrap">
+        <table class="audit-table">
+          <thead>
+            <tr>
+              <th>ID</th>
+              <th>CFADS / DSCR Covenant / LLCR-PLCR / DSRA / Tax Equity Check</th>
+              <th>Expected</th>
+              <th>Actual</th>
+              <th>Cells</th>
+              <th>Status</th>
+            </tr>
+          </thead>
+          <tbody id="pf-checks-tbody"></tbody>
+        </table>
+      </div>
+    </section>
+
     <!-- v3.0.0 / v12.2.0: Unified 100-Pillar Institutional IC Deal-Room Diligence Suite Drawer (100×1% = 100% EXACT!) -->
     <section id="dealroom-panel" class="panel dealroom-panel hidden">
       <div class="panel-head">
@@ -4222,7 +4254,7 @@
   </div>
 
   <footer class="footer">
-    <div><strong>Crossfoot v13.5.0</strong> &mdash; Automated mathematical tie-out (not a GAAP audit opinion or attestation). 100% client-side verification (<code>CSP connect-src 'none'</code>).</div>
+    <div><strong>Crossfoot v13.6.0</strong> &mdash; Automated mathematical tie-out (not a GAAP audit opinion or attestation). 100% client-side verification (<code>CSP connect-src 'none'</code>).</div>
   </footer>
 
   <script type="module" src="./main.js"></script>

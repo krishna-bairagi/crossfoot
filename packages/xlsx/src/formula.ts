@@ -724,6 +724,15 @@ function matchesCriteria(cellVal: EvalScalar, criteria: EvalScalar): boolean {
       }
       if (op === "=") return matchExcelWildcard(rhsRaw, ls);
       if (op === "<>") return !matchExcelWildcard(rhsRaw, ls);
+      // RT126-18: Relational operators (<, <=, >, >=) on string cells compare case-insensitively in Excel/Calc!
+      if (typeof cellVal === "string") {
+        const a = ls.toLowerCase();
+        const b = rhsRaw.toLowerCase();
+        if (op === "<") return a < b;
+        if (op === "<=") return a <= b;
+        if (op === ">") return a > b;
+        if (op === ">=") return a >= b;
+      }
       return false;
     }
     if (criteria.includes("*") || criteria.includes("?") || criteria.includes("~")) {
@@ -12380,39 +12389,60 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       };
       return countAreas(args[0]!);
     }
-    // --- v3.1.0 + v9.0.0 + v9.1.0: All 12 Classic + LEGACY.* Database D* Functions! ---
+    // --- v3.1.0 + v9.0.0 + v9.1.0 + v13.6.0 (1,490 FNS!): All Classic + LEGACY.* + *_ADD Database D* Functions! ---
     case "DSUM":
+    case "DSUM_ADD":
     case "LEGACY.DSUM":
     case "DAVERAGE":
+    case "DAVERAGE_ADD":
     case "LEGACY.DAVERAGE":
     case "DCOUNT":
+    case "DCOUNT_ADD":
     case "LEGACY.DCOUNT":
     case "DCOUNTA":
+    case "DCOUNTA_ADD":
     case "LEGACY.DCOUNTA":
     case "DMAX":
+    case "DMAX_ADD":
     case "LEGACY.DMAX":
     case "DMIN":
+    case "DMIN_ADD":
     case "LEGACY.DMIN":
     case "DGET":
+    case "DGET_ADD":
     case "LEGACY.DGET":
     case "DPRODUCT":
+    case "DPRODUCT_ADD":
     case "LEGACY.DPRODUCT":
     case "DSTDEV":
+    case "DSTDEV_ADD":
     case "LEGACY.DSTDEV":
     case "DSTDEVP":
     case "LEGACY.DSTDEVP":
     case "DVAR":
+    case "DVAR_ADD":
     case "LEGACY.DVAR":
     case "DVARP":
     case "LEGACY.DVARP": {
       const isLegacyDb = fn.startsWith("LEGACY.");
-      const baseDbFn = isLegacyDb ? fn.slice(7) : fn;
-      if (args.length !== 3 || (isLegacyDb && args.some((a) => a.kind === "empty_arg"))) {
+      const isAddDb = fn.endsWith("_ADD");
+      const baseDbFn = isLegacyDb ? fn.slice(7) : isAddDb ? fn.slice(0, -4) : fn;
+      if (args.length !== 3 || ((isLegacyDb || isAddDb) && args.some((a) => a.kind === "empty_arg"))) {
         return { status: "ERROR", errorCode: "#VALUE!" };
       }
       const dbNode = resolveAstToRefNode(args[0]!, ctx);
+      if (!dbNode) {
+        const ev0 = evaluateAst(args[0]!, ctx);
+        if (ev0.status !== "OK") return ev0;
+        return { status: "ERROR", errorCode: "#VALUE!" };
+      }
       const critNode = resolveAstToRefNode(args[2]!, ctx);
-      if (!dbNode || dbNode.kind !== "range" || !critNode || critNode.kind !== "range") {
+      if (!critNode) {
+        const ev2 = evaluateAst(args[2]!, ctx);
+        if (ev2.status !== "OK") return ev2;
+        return { status: "ERROR", errorCode: "#VALUE!" };
+      }
+      if (dbNode.kind !== "range" || critNode.kind !== "range") {
         return { status: "ERROR", errorCode: "#VALUE!" };
       }
       // RT21-11: Use lazy matrix reading so errors in UNMATCHED rows or UNUSED columns never abort D*!
@@ -12434,6 +12464,8 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       } else {
         const fRes = evaluateAst(args[1]!, ctx);
         if (fRes.status !== "OK") return fRes;
+        if (fRes.matrixErrors) { const fe = Object.values(fRes.matrixErrors)[0]; if (fe) return { status: "ERROR", errorCode: fe }; }
+        if (isAddDb && (fRes.matrix || fRes.lambda)) return { status: "ERROR", errorCode: "#VALUE!" };
         // RT80-14: Blank cell reference for `field` returns #VALUE! in Excel/Calc (omitted empty_arg handled above!)
         if (fRes.value === null || fRes.value === undefined) {
           return { status: "ERROR", errorCode: "#VALUE!" };
@@ -12531,6 +12563,9 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
         if (matchedRowCount === 0) return { status: "ERROR", errorCode: "#VALUE!" };
         if (matchedRowCount > 1) return { status: "ERROR", errorCode: "#NUM!" };
         const v = matchedCells[0];
+        if (isAddDb && typeof v === "number" && !Number.isFinite(v)) {
+          return { status: "ERROR", errorCode: "#NUM!" };
+        }
         return { status: "OK", value: v === undefined || v === null ? 0 : v };
       }
       if (baseDbFn === "DCOUNT") {
@@ -12548,6 +12583,7 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       }
 
       const nums = matchedCells.filter((v): v is number => typeof v === "number");
+      if (isAddDb && nums.some((x) => !Number.isFinite(x))) return { status: "ERROR", errorCode: "#NUM!" };
       if (baseDbFn === "DSUM") {
         const s = nums.reduce((a, b) => a + b, 0);
         return Number.isFinite(s) ? { status: "OK", value: s } : { status: "ERROR", errorCode: "#NUM!" };
@@ -18815,6 +18851,7 @@ type LazyCell =
 
 type LazyMatrix2DResult =
   | { status: "OK"; rows: number; cols: number; grid: LazyCell[][] }
+  | { status: "ERROR"; errorCode: string }
   | { status: "UNSUPPORTED"; reason: string };
 
 function readRefOrRangeMatrix2DLazy(
@@ -18837,6 +18874,10 @@ function readRangeMatrix2DLazy(
   node: Extract<ExprNode, { kind: "range" }>,
   ctx: EvalContext,
 ): LazyMatrix2DResult {
+  // RT126-18: Reject 3D sheet ranges (Sheet1:Sheet3!A1:C3) instead of silently truncating to start.sheet!
+  if (node.start.sheetEnd || node.end.sheetEnd) {
+    return { status: "ERROR", errorCode: "#VALUE!" };
+  }
   const sheet = node.start.sheet ?? ctx.currentSheet;
   const c1 = Math.min(node.start.col, node.end.col);
   const c2 = Math.max(node.start.col, node.end.col);
@@ -18911,9 +18952,10 @@ function matchesDatabaseCriterion(cellVal: EvalScalar, criteria: EvalScalar): bo
       if (up === "FALSE") return cellVal === false;
       return false;
     }
-    const cn = Number(criteria);
-    if (criteria.trim() !== "" && Number.isFinite(cn) && typeof cellVal === "number") {
-      return cellVal === cn;
+    const trimmedCrit = criteria.trim();
+    if (/^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i.test(trimmedCrit) && typeof cellVal === "number") {
+      const cn = Number(trimmedCrit);
+      if (Number.isFinite(cn)) return cellVal === cn;
     }
     if (typeof cellVal === "string") {
       return cellVal.toLowerCase().startsWith(criteria.toLowerCase());

@@ -273,6 +273,9 @@ import {
   formatRxMoney,
   renderRestructuringRecoveryMarkdown,
   runRestructuringRecoveryAudit,
+  formatPfMoney,
+  renderProjectFinanceMarkdown,
+  runProjectFinanceAudit,
   formatChemUnitMoney,
   buildSaasAuditMemoMarkdown,
   buildSignOffLedgerCsv,
@@ -510,6 +513,7 @@ import {
   type IpoEcmAuditReport,
   type CapitalAllocationReport,
   type RestructuringRecoveryReport,
+  type ProjectFinanceReport,
   type ReviewerSignOff,
   type RoundingMode,
   type SaasCohortAuditReport,
@@ -637,6 +641,7 @@ import {
   exportIpoEcmAuditXlsx,
   exportCapitalAllocationAuditXlsx,
   exportRestructuringRecoveryAuditXlsx,
+  exportProjectFinanceAuditXlsx,
   exportSaasCohortAuditXlsx,
   exportSensitivityXlsx,
   exportSurgicalAuditedXlsx,
@@ -853,6 +858,7 @@ interface StudioState {
   ipoReport: IpoEcmAuditReport | null;
   capAllocReport: CapitalAllocationReport | null;
   rxReport: RestructuringRecoveryReport | null;
+  pfReport: ProjectFinanceReport | null;
   dealRoomReport: DealRoomDiligenceReport | null;
   activeExcelRiskKind: string | null;
   excelRiskCursor: number;
@@ -1012,6 +1018,7 @@ const state: StudioState = {
   ipoReport: null,
   capAllocReport: null,
   rxReport: null,
+  pfReport: null,
   dealRoomReport: null,
   activeExcelRiskKind: null,
   excelRiskCursor: 0,
@@ -1722,6 +1729,7 @@ async function switchActiveBinderDoc(idx: number): Promise<void> {
   state.ipoReport = null;
   state.capAllocReport = null;
   state.rxReport = null;
+  state.pfReport = null;
   document.getElementById("pdf-diff-panel")?.classList.add("hidden");
   document.getElementById("export-pdf-diff-xlsx-btn")?.classList.add("hidden");
   document.getElementById("copy-pdf-diff-memo-btn")?.classList.add("hidden");
@@ -1829,6 +1837,7 @@ async function loadSamplePack(packId: string, opts?: { preserveBanner?: boolean 
   state.ipoReport = null;
   state.capAllocReport = null;
   state.rxReport = null;
+  state.pfReport = null;
   document.getElementById("binder-panel")?.classList.add("hidden");
   document.getElementById("model-diff-panel")?.classList.add("hidden");
   document.getElementById("export-model-diff-xlsx-btn")?.classList.add("hidden");
@@ -2017,6 +2026,9 @@ function recomputeReportAndRender(): void {
     const rxPanelSolo = document.getElementById("rx-panel");
     if (rxPanelSolo && !rxPanelSolo.classList.contains("hidden")) recomputeAndRenderRxPanel();
     else state.rxReport = null;
+    const pfPanelSolo = document.getElementById("pf-panel");
+    if (pfPanelSolo && !pfPanelSolo.classList.contains("hidden")) recomputeAndRenderPfPanel();
+    else state.pfReport = null;
     return;
   }
 
@@ -2768,6 +2780,12 @@ function recomputeReportAndRender(): void {
     recomputeAndRenderRxPanel();
   } else {
     state.rxReport = null;
+  }
+  const pfPanel = document.getElementById("pf-panel");
+  if (pfPanel && !pfPanel.classList.contains("hidden")) {
+    recomputeAndRenderPfPanel();
+  } else {
+    state.pfReport = null;
   }
   // RT11-15: Keep #ixbrl-facts-view synced on materiality/rounding/recipe changes!
   if (state.ixbrlResult) {
@@ -3948,6 +3966,7 @@ function resetByodSessionState(): void {
   state.ipoReport = null;
   state.capAllocReport = null;
   state.rxReport = null;
+  state.pfReport = null;
   document.getElementById("binder-panel")?.classList.add("hidden");
   document.getElementById("model-diff-panel")?.classList.add("hidden");
   document.getElementById("export-model-diff-xlsx-btn")?.classList.add("hidden");
@@ -5608,6 +5627,7 @@ function wireEvents(): void {
   wireIpoPanelEvents();
   wireCapAllocPanelEvents();
   wireRxPanelEvents();
+  wirePfPanelEvents();
   wireDealRoomPanelEvents();
   wireManualSnipDrag();
 }
@@ -5729,6 +5749,7 @@ function resetSensitivityAndRiskUi(): void {
   state.ipoReport = null;
   state.capAllocReport = null;
   state.rxReport = null;
+  state.pfReport = null;
   state.dealRoomReport = null;
   lastSensWorkbookFileName = "";
   const sensPanel = document.getElementById("sensitivity-panel");
@@ -7399,6 +7420,26 @@ function resetSensitivityAndRiskUi(): void {
   if (rxGrid) clearChildren(rxGrid);
   const rxTbody = document.getElementById("rx-checks-tbody");
   if (rxTbody) clearChildren(rxTbody);
+  document.getElementById("pf-panel")?.classList.add("hidden");
+  document.getElementById("open-pf-btn")?.setAttribute("aria-expanded", "false");
+  const pfSummary = document.getElementById("pf-summary");
+  if (pfSummary) pfSummary.textContent = "";
+  const pfExpBtn = document.getElementById("pf-export-xlsx-btn") as HTMLButtonElement | null;
+  if (pfExpBtn) pfExpBtn.disabled = true;
+  const pfCopyBtn = document.getElementById("pf-copy-md-btn") as HTMLButtonElement | null;
+  pfCopyGen++;
+  if (pfCopyTimer) {
+    clearTimeout(pfCopyTimer);
+    pfCopyTimer = null;
+  }
+  if (pfCopyBtn) {
+    pfCopyBtn.disabled = true;
+    pfCopyBtn.textContent = "Copy PF Memo";
+  }
+  const pfGrid = document.getElementById("pf-summary-grid");
+  if (pfGrid) clearChildren(pfGrid);
+  const pfTbody = document.getElementById("pf-checks-tbody");
+  if (pfTbody) clearChildren(pfTbody);
   const autoGrid = document.getElementById("auto-summary-grid");
   if (autoGrid) clearChildren(autoGrid);
   const autoTbody = document.getElementById("auto-checks-tbody");
@@ -34687,6 +34728,240 @@ function wireRxPanelEvents(): void {
     } catch {
       if (gen === rxCopyGen) {
         showErrorBanner("Clipboard write blocked by browser — download Ch.11 .xlsx instead.");
+      }
+    }
+  });
+}
+
+let pfCopyTimer: ReturnType<typeof setTimeout> | null = null;
+let pfCopyGen = 0;
+
+function closePfPanel(): void {
+  const panel = document.getElementById("pf-panel");
+  const openBtn = document.getElementById("open-pf-btn");
+  panel?.classList.add("hidden");
+  openBtn?.setAttribute("aria-expanded", "false");
+  pfCopyGen++;
+  if (pfCopyTimer) {
+    clearTimeout(pfCopyTimer);
+    pfCopyTimer = null;
+  }
+  const copyBtn = document.getElementById("pf-copy-md-btn");
+  if (copyBtn) copyBtn.textContent = "Copy PF Memo";
+}
+
+function recomputeAndRenderPfPanel(): void {
+  const summaryEl = document.getElementById("pf-summary");
+  const gridEl = document.getElementById("pf-summary-grid");
+  const tbody = document.getElementById("pf-checks-tbody");
+  const exportBtn = document.getElementById("pf-export-xlsx-btn") as HTMLButtonElement | null;
+  const copyBtn = document.getElementById("pf-copy-md-btn") as HTMLButtonElement | null;
+  if (!summaryEl || !gridEl || !tbody) return;
+  pfCopyGen++;
+  if (pfCopyTimer) {
+    clearTimeout(pfCopyTimer);
+    pfCopyTimer = null;
+  }
+  if (copyBtn) copyBtn.textContent = "Copy PF Memo";
+  clearChildren(gridEl);
+  clearChildren(tbody);
+
+  const activePdf = state.pdfModel
+    ? applyTableScaleOverrides(state.pdfModel, state.tableScaleOverrides, state.roundingMode)
+    : undefined;
+
+  if (!state.xlsxModel && !activePdf) {
+    summaryEl.textContent = "Load an Excel (.xlsx / .csv) or PDF Project Finance (CFADS / DSCR / LLCR / Tax Equity Flip) model to audit.";
+    if (exportBtn) exportBtn.disabled = true;
+    if (copyBtn) copyBtn.disabled = true;
+    state.pfReport = null;
+    return;
+  }
+
+  const matDollars = Number(state.materialityMicro) / 1_000_000;
+  const matSelectEl = document.getElementById("materiality-select") as HTMLSelectElement | null;
+  const explicitZeroMat = Boolean(matSelectEl && matSelectEl.value === "custom" && matDollars === 0);
+  const report = runProjectFinanceAudit(
+    {
+      xlsxModel: state.xlsxModel ?? undefined,
+      pdfDoc: activePdf,
+      sourceName: state.xlsxModel?.fileName || activePdf?.fileName || "workbook",
+    },
+    { materiality: matDollars > 0 ? matDollars : explicitZeroMat ? 0 : undefined },
+  );
+  state.pfReport = report;
+
+  if (report.overallStatus === "INCOMPLETE") {
+    summaryEl.textContent = report.warnings[0] || "No Project Finance CFADS, DSCR, LLCR/PLCR, or Tax Equity Flip schedule detected.";
+    if (exportBtn) exportBtn.disabled = true;
+    if (copyBtn) copyBtn.disabled = true;
+    return;
+  }
+  if (exportBtn) exportBtn.disabled = false;
+  if (copyBtn) copyBtn.disabled = false;
+
+  const m = report.metrics;
+  const ccy = m.currency || "USD";
+  const fmtM = (v: number | undefined) => (v !== undefined && Number.isFinite(v) ? formatPfMoney(v, ccy) : "—");
+  const fmtX = (v: number | undefined) => (v !== undefined && Number.isFinite(v) ? `${v.toFixed(2)}×` : "—");
+  summaryEl.textContent = `PF ${m.pfScore}/100 (${m.pfGrade}) · ${report.overallStatus} · Min DSCR ${fmtX(m.minDscrX)} · LLCR ${fmtX(m.llcrX)} · PLCR ${fmtX(m.plcrX)} · ${report.passCount} Pass · ${report.warningCount} Watch · ${report.failCount} Fail`;
+
+  const cardSt = (list: ProjectFinanceReport["checks"]): "PASS" | "WARNING" | "FAIL" | "N/A" =>
+    list.length === 0 ? "N/A" : list.some((c) => c.status === "FAIL") ? "FAIL" : list.some((c) => c.status === "WARNING") ? "WARNING" : "PASS";
+  const addCard = (title: string, status: "PASS" | "WARNING" | "FAIL" | "N/A", lines: string[]) => {
+    const card = el("div", "covenant-card");
+    const head = el("div", "covenant-card-head");
+    head.appendChild(el("strong", "", title));
+    head.appendChild(
+      el(
+        "span",
+        `sev-badge ${status === "FAIL" ? "sev-red" : status === "WARNING" ? "sev-amber" : status === "N/A" ? "" : "sev-green"}`,
+        status === "WARNING" ? "WATCH" : status,
+      ),
+    );
+    card.appendChild(head);
+    for (const ln of lines) card.appendChild(el("div", "mono-sm", ln));
+    gridEl.appendChild(card);
+  };
+
+  const cDscr = report.checks.filter((c) => c.kind === "PF_CFADS_WATERFALL" || c.kind === "PF_DSCR_COVENANT" || c.kind === "PF_EVAL_ERROR");
+  const cSize = report.checks.filter((c) => c.kind === "PF_LLCR_PLCR_SIZING");
+  const cRes = report.checks.filter((c) => c.kind === "PF_DSRA_TAX_EQUITY");
+
+  addCard("CFADS Waterfall & DSCR Covenants", cardSt(cDscr), [
+    `Min DSCR: ${fmtX(m.minDscrX)} · Avg DSCR: ${fmtX(m.avgDscrX)} · Periods: ${m.periodCount}`,
+    `Lock-Up Periods: ${m.lockedUpPeriodCount} · Default Periods: ${m.defaultPeriodCount}`,
+  ]);
+  addCard("Debt Sizing, LLCR & PLCR", cardSt(cSize), [
+    `Senior Debt: ${fmtM(m.seniorProjectDebt)} · Gearing: ${m.gearingPct !== undefined ? `${m.gearingPct.toFixed(1)}%` : "—"}`,
+    `LLCR: ${fmtX(m.llcrX)} · PLCR: ${fmtX(m.plcrX)}`,
+  ]);
+  const fmtFlipPair = (te: number | undefined, spon: number | undefined) => {
+    if (te === undefined && spon === undefined) return "—";
+    const teStr = te !== undefined ? `${te.toFixed(1)}%` : "—";
+    const spStr = spon !== undefined ? `${spon.toFixed(1)}%` : "—";
+    return `${teStr} / ${spStr}`;
+  };
+  addCard("DSRA Reserve & Tax Equity Flip", cardSt(cRes), [
+    `DSRA Funded: ${fmtM(m.dsraBalance)} · Required: ${fmtM(m.dsraRequired)}`,
+    `Pre-Flip TE/Spon: ${fmtFlipPair(m.preFlipTaxEquityPct, m.preFlipSponsorPct)} · Post-Flip: ${fmtFlipPair(m.postFlipTaxEquityPct, m.postFlipSponsorPct)} · Target IRR: ${m.taxEquityTargetIrrPct !== undefined ? `${m.taxEquityTargetIrrPct.toFixed(1)}%` : "—"}`,
+  ]);
+
+  const fmtVal = (v: number | undefined, unit: ProjectFinanceReport["checks"][number]["unit"], c: string) => {
+    if (v === undefined || !Number.isFinite(v)) return "—";
+    if (unit === "PCT") return `${v.toFixed(2)}%`;
+    if (unit === "MULTIPLE") return `${v.toFixed(2)}×`;
+    return formatPfMoney(v, c);
+  };
+
+  const validSheetNames = new Set((state.xlsxModel?.sheets ?? []).map((s) => s.name.toLowerCase()));
+  for (const c of report.checks) {
+    const tr = el("tr");
+    tr.appendChild(el("td", "mono-sm", c.id));
+    const tdDesc = el("td");
+    tdDesc.appendChild(el("div", "fw-600", c.title));
+    tdDesc.appendChild(el("div", "mono-sm muted", c.detail));
+    tr.appendChild(tdDesc);
+    tr.appendChild(el("td", "mono-sm", fmtVal(c.expectedValue, c.unit, c.currency || ccy)));
+    tr.appendChild(el("td", "mono-sm", fmtVal(c.actualValue, c.unit, c.currency || ccy)));
+    const tdRefs = el("td");
+    const seenRefKeys = new Set<string>();
+    const uniqueRefs = c.refs.filter((r) => {
+      const k = `${r.sheet}!${r.address}`;
+      if (seenRefKeys.has(k)) return false;
+      seenRefKeys.add(k);
+      return true;
+    });
+    if (uniqueRefs.length === 0) {
+      tdRefs.textContent = "—";
+    } else {
+      uniqueRefs.forEach((r, idx) => {
+        if (idx > 0) tdRefs.appendChild(document.createTextNode(" "));
+        if (r.sourceKind !== "pdf" && validSheetNames.has(r.sheet.toLowerCase())) {
+          const btn = el("button", "cell-jump-btn mono-sm", `${r.sheet}!${r.address}`);
+          btn.type = "button";
+          btn.addEventListener("click", () => jumpToWorkbookCell(r.sheet, r.address));
+          tdRefs.appendChild(btn);
+        } else {
+          tdRefs.appendChild(el("span", "mono-sm muted", `${r.sheet}!${r.address}`));
+        }
+      });
+    }
+    tr.appendChild(tdRefs);
+    const tdSt = el("td");
+    tdSt.appendChild(
+      el(
+        "span",
+        `sev-badge ${c.status === "FAIL" ? "sev-red" : c.status === "WARNING" ? "sev-amber" : "sev-green"}`,
+        c.status === "WARNING" ? "WATCH" : c.status,
+      ),
+    );
+    tr.appendChild(tdSt);
+    tbody.appendChild(tr);
+  }
+}
+
+function wirePfPanelEvents(): void {
+  const openBtn = document.getElementById("open-pf-btn");
+  const closeBtn = document.getElementById("close-pf-btn");
+  const panel = document.getElementById("pf-panel");
+  const exportXlsxBtn = document.getElementById("pf-export-xlsx-btn");
+  const copyMdBtn = document.getElementById("pf-copy-md-btn");
+
+  openBtn?.addEventListener("click", () => {
+    if (!panel) return;
+    const isHidden = panel.classList.contains("hidden");
+    if (isHidden) {
+      panel.classList.remove("hidden");
+      openBtn.setAttribute("aria-expanded", "true");
+      recomputeAndRenderPfPanel();
+    } else {
+      closePfPanel();
+    }
+  });
+  closeBtn?.addEventListener("click", () => closePfPanel());
+
+  exportXlsxBtn?.addEventListener("click", () => {
+    if (!state.pfReport) recomputeAndRenderPfPanel();
+    if (!state.pfReport || state.pfReport.overallStatus === "INCOMPLETE") return;
+    try {
+      const bytes = exportProjectFinanceAuditXlsx(state.pfReport, state.engagement);
+      const base =
+        state.pfReport.sourceName
+          .replace(/\.(?:xlsx|csv|tsv|pdf)$/i, "")
+          .replace(/[^A-Za-z0-9._-]+/g, "_")
+          .replace(/^\.+/, "")
+          .slice(0, 48) || "project_finance";
+      triggerDownload(bytes, `${base}_Project_Finance_Audit.xlsx`, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+    } catch (err) {
+      showErrorBanner(`Project Finance .xlsx export failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  });
+
+  copyMdBtn?.addEventListener("click", async () => {
+    if (!state.pfReport) recomputeAndRenderPfPanel();
+    if (!state.pfReport || state.pfReport.overallStatus === "INCOMPLETE") return;
+    const gen = ++pfCopyGen;
+    if (pfCopyTimer) {
+      clearTimeout(pfCopyTimer);
+      pfCopyTimer = null;
+    }
+    const md = renderProjectFinanceMarkdown(state.pfReport, state.engagement)
+      .replace(/\r\n?/g, "\n")
+      .replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, "?");
+    try {
+      await navigator.clipboard.writeText(md);
+      if (gen !== pfCopyGen || panel?.classList.contains("hidden")) return;
+      copyMdBtn.textContent = "Copied PF Memo ✓";
+      if (pfCopyTimer) clearTimeout(pfCopyTimer);
+      pfCopyTimer = setTimeout(() => {
+        if (gen !== pfCopyGen) return;
+        copyMdBtn.textContent = "Copy PF Memo";
+        pfCopyTimer = null;
+      }, 2000);
+    } catch {
+      if (gen === pfCopyGen) {
+        showErrorBanner("Clipboard write blocked by browser — download ProjFin .xlsx instead.");
       }
     }
   });

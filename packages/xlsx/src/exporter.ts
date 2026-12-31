@@ -135,6 +135,7 @@ import {
   formatIpoPerShare,
   formatCapAllocMoney,
   formatRxMoney,
+  formatPfMoney,
   type BinderAuditReport,
   type CovenantComplianceReport,
   type CrossfootReport,
@@ -243,6 +244,7 @@ import {
   type IpoEcmAuditReport,
   type CapitalAllocationReport,
   type RestructuringRecoveryReport,
+  type ProjectFinanceReport,
   type SaasCohortAuditReport,
   type EngagementMetadata,
   type ForensicAuditReport,
@@ -18191,5 +18193,175 @@ export function exportRestructuringRecoveryAuditXlsx(
   return buildCleanXlsxBytes([
     { name: "_Crossfoot_RX_Audit", rows: [...metaRows, ...summaryRows, ...checkRows] },
     { name: "_Crossfoot_RX_Waterfall", rows: wfRows },
+  ]);
+}
+
+/**
+ * v13.6.0: Export 2-tab Institutional Project Finance, Debt Sizing (DSCR/LLCR/PLCR) & Tax Equity Flip Workpaper
+ * with live Excel `=COUNTA`, `=COUNTIF`, `=SUM`, and `=MIN` formulas.
+ */
+export function exportProjectFinanceAuditXlsx(
+  report: ProjectFinanceReport,
+  engagement?: EngagementMetadata,
+): Uint8Array {
+  const clip = (s: string) =>
+    s
+      .replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]/g, " ")
+      .replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g, "")
+      .slice(0, 32000);
+  const safeText = (s: string) => {
+    const c = clip(s);
+    return /^[=+\-@\t\r\n]/.test(c) || /^[=+\-@]/.test(c.trimStart()) ? `'${c}` : c;
+  };
+  const m = report.metrics;
+  const ccy = m.currency || "USD";
+  const isZeroDec = /^(?:JPY|KRW|VND|CLP|IDR|HUF|ISK|TWD)$/i.test(ccy);
+  const moneyStyleIdx = isZeroDec ? 8 : 5;
+  const fmtPctOpt = (v: number | undefined) => (v !== undefined && Number.isFinite(v) ? `${v.toFixed(1)}%` : "—");
+  const fmtMOpt = (v: number | undefined) => (v !== undefined && Number.isFinite(v) ? formatPfMoney(v, ccy) : "—");
+
+  const metaRows: SimpleSheetInput["rows"] = [
+    [`Crossfoot Institutional Project Finance, Debt Sizing (DSCR / LLCR / PLCR) & Tax Equity Flip Workpaper (v${CROSSFOOT_VERSION})`],
+    ["Project / Asset Model", safeText(engagement?.clientName || report.sourceName)],
+    ["Horizon / Period", safeText(engagement?.engagementPeriod ?? "Project Finance Audit")],
+    ["Prepared By / Reviewer", safeText(`${engagement?.preparedBy ?? "—"} / ${engagement?.reviewer ?? "—"}`)],
+    ["Project Finance Score", safeText(`${m.pfScore}/100 (Grade ${m.pfGrade}) · ${report.overallStatus}`)],
+    ["Coverage Ratios", safeText(`Min DSCR ${m.minDscrX !== undefined ? `${m.minDscrX.toFixed(2)}×` : "—"} · Avg DSCR ${m.avgDscrX !== undefined ? `${m.avgDscrX.toFixed(2)}×` : "—"} · LLCR ${m.llcrX !== undefined ? `${m.llcrX.toFixed(2)}×` : "—"} · PLCR ${m.plcrX !== undefined ? `${m.plcrX.toFixed(2)}×` : "—"}`)],
+    ["Sources & Uses / DSRA", safeText(`Cost ${fmtMOpt(m.totalProjectCost)} · Debt ${fmtMOpt(m.seniorProjectDebt)} (${fmtPctOpt(m.gearingPct)}) · TE ${fmtMOpt(m.taxEquityCommitment)} · Sponsor ${fmtMOpt(m.sponsorEquity)} · DSRA ${fmtMOpt(m.dsraBalance)} / Req ${fmtMOpt(m.dsraRequired)}`)],
+    ["Tax Equity Flip", safeText(`Pre-Flip TE/Spon ${fmtPctOpt(m.preFlipTaxEquityPct)} / ${fmtPctOpt(m.preFlipSponsorPct)} · Post-Flip TE/Spon ${fmtPctOpt(m.postFlipTaxEquityPct)} / ${fmtPctOpt(m.postFlipSponsorPct)} · Target IRR ${fmtPctOpt(m.taxEquityTargetIrrPct)}`)],
+    ["Evaluated At", safeText(report.evaluatedAtIso)],
+  ];
+
+  const headerRowNum = metaRows.length + 8; // Row 17
+  const firstDataRow = headerRowNum + 1; // Row 18
+  const lastDataRow = firstDataRow + Math.max(0, report.checks.length - 1);
+  const hasChecks = report.checks.length > 0;
+
+  const summaryRows: SimpleSheetInput["rows"] = [
+    [],
+    ["Project Finance Audit Summary Metric", "Live Formula", "Status"],
+    [
+      "Total Project Finance Checks",
+      hasChecks ? { formula: `=COUNTA(A${firstDataRow}:A${lastDataRow})`, value: report.checks.length, styleIdx: 8 } : { value: 0, styleIdx: 8 },
+      safeText(report.overallStatus),
+    ],
+    [
+      "Passed Checks (PASS)",
+      hasChecks ? { formula: `=COUNTIF(J${firstDataRow}:J${lastDataRow},"PASS")`, value: report.passCount, styleIdx: 8 } : { value: 0, styleIdx: 8 },
+      "GREEN",
+    ],
+    [
+      "Watch Checks (WARNING)",
+      hasChecks ? { formula: `=COUNTIF(J${firstDataRow}:J${lastDataRow},"WARNING")`, value: report.warningCount, styleIdx: 8 } : { value: 0, styleIdx: 8 },
+      "AMBER",
+    ],
+    [
+      "Failed Checks (FAIL)",
+      hasChecks ? { formula: `=COUNTIF(J${firstDataRow}:J${lastDataRow},"FAIL")`, value: report.failCount, styleIdx: 8 } : { value: 0, styleIdx: 8 },
+      "RED",
+    ],
+    [],
+    ["Check ID", "Kind", "Sheet", "Category", "Check Title", "Unit", "Expected", "Actual", "Variance", "Status", "Severity", "Cells", "Detail"],
+  ];
+
+  const metricCell = (v: number | undefined, u: ProjectFinanceReport["checks"][number]["unit"]): SimpleSheetInput["rows"][number][number] => {
+    if (v === undefined || !Number.isFinite(v)) return "—";
+    if (u === "PCT") return { value: v / 100, styleIdx: 4 };
+    if (u === "MULTIPLE") return { value: v, styleIdx: 5 };
+    return { value: v, styleIdx: moneyStyleIdx };
+  };
+  const unitLabel = (u: ProjectFinanceReport["checks"][number]["unit"], c: string) =>
+    u === "MONEY" ? c : u === "PCT" ? "%" : "×";
+
+  const checkRows: SimpleSheetInput["rows"] = report.checks.map((c) => {
+    const uniqRefs = [...new Set(c.refs.map((r) => `${r.sheet}!${r.address}`))];
+    return [
+      safeText(c.id),
+      safeText(c.kind),
+      safeText(c.sheetName),
+      safeText(c.category),
+      safeText(c.title),
+      safeText(unitLabel(c.unit, c.currency || ccy)),
+      metricCell(c.expectedValue, c.unit),
+      metricCell(c.actualValue, c.unit),
+      metricCell(c.variance, c.unit),
+      safeText(c.status),
+      safeText(c.severity),
+      safeText(uniqRefs.join(", ") || "—"),
+      safeText(c.detail),
+    ];
+  });
+
+  const numCell = (v: number | undefined): SimpleSheetInput["rows"][number][number] =>
+    v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: moneyStyleIdx } : "—";
+  const multCell = (v: number | undefined): SimpleSheetInput["rows"][number][number] =>
+    v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: 5 } : "—";
+
+  const periodRows: SimpleSheetInput["rows"] = [
+    [
+      "Period",
+      safeText(`Revenue (${ccy})`),
+      safeText(`OpEx (${ccy})`),
+      safeText(`Maint CapEx (${ccy})`),
+      safeText(`Cash Taxes (${ccy})`),
+      safeText(`CFADS (${ccy})`),
+      safeText(`Principal (${ccy})`),
+      safeText(`Interest (${ccy})`),
+      safeText(`Total Debt Service (${ccy})`),
+      "DSCR (×)",
+      safeText(`Equity Distribution (${ccy})`),
+      "Covenant Status",
+    ],
+  ];
+  const pFirst = 2;
+  for (const p of report.periods) {
+    const st = p.inDefault ? "DEFAULT" : p.lockedUp ? "LOCK-UP" : "PASS";
+    periodRows.push([
+      safeText(p.periodLabel),
+      numCell(p.revenue),
+      numCell(p.opex),
+      numCell(p.maintCapex),
+      numCell(p.cashTaxes),
+      numCell(p.cfads),
+      numCell(p.principal),
+      numCell(p.interest),
+      numCell(p.debtService),
+      multCell(p.dscrX),
+      numCell(p.equityDistribution),
+      safeText(st),
+    ]);
+  }
+  if (report.periods.length > 0) {
+    const pLast = periodRows.length;
+    const sumCol = (colLetter: string, vals: Array<number | undefined>) => {
+      const defined = vals.filter((v): v is number => v !== undefined && Number.isFinite(v));
+      if (defined.length === 0) return "—" as const;
+      return {
+        formula: `=SUM(${colLetter}${pFirst}:${colLetter}${pLast})`,
+        value: defined.reduce((a, b) => a + b, 0),
+        styleIdx: moneyStyleIdx,
+      };
+    };
+    const dscrs = report.periods.map((p) => p.dscrX).filter((v): v is number => v !== undefined && Number.isFinite(v));
+    const minD = dscrs.length > 0 ? Math.min(...dscrs) : undefined;
+    periodRows.push([
+      "Total / Min DSCR (Live Formulas)",
+      sumCol("B", report.periods.map((p) => p.revenue)),
+      sumCol("C", report.periods.map((p) => p.opex)),
+      sumCol("D", report.periods.map((p) => p.maintCapex)),
+      sumCol("E", report.periods.map((p) => p.cashTaxes)),
+      sumCol("F", report.periods.map((p) => p.cfads)),
+      sumCol("G", report.periods.map((p) => p.principal)),
+      sumCol("H", report.periods.map((p) => p.interest)),
+      sumCol("I", report.periods.map((p) => p.debtService)),
+      minD !== undefined ? { formula: `=MIN(J${pFirst}:J${pLast})`, value: minD, styleIdx: 5 } : "—",
+      sumCol("K", report.periods.map((p) => p.equityDistribution)),
+      "SUMMARY",
+    ]);
+  }
+
+  return buildCleanXlsxBytes([
+    { name: "_Crossfoot_PF_Audit", rows: [...metaRows, ...summaryRows, ...checkRows] },
+    { name: "_Crossfoot_PF_Periods", rows: periodRows },
   ]);
 }
