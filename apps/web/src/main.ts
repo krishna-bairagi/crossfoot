@@ -279,6 +279,10 @@ import {
   formatDivRecapMoney,
   renderDividendRecapMarkdown,
   runDividendRecapAudit,
+  formatSpinoffMoney,
+  formatSpinoffShares,
+  renderSpinoffCarveoutMarkdown,
+  runSpinoffCarveoutAudit,
   formatChemUnitMoney,
   buildSaasAuditMemoMarkdown,
   buildSignOffLedgerCsv,
@@ -518,6 +522,7 @@ import {
   type RestructuringRecoveryReport,
   type ProjectFinanceReport,
   type DividendRecapReport,
+  type SpinoffCarveoutReport,
   type ReviewerSignOff,
   type RoundingMode,
   type SaasCohortAuditReport,
@@ -647,6 +652,7 @@ import {
   exportRestructuringRecoveryAuditXlsx,
   exportProjectFinanceAuditXlsx,
   exportDividendRecapAuditXlsx,
+  exportSpinoffCarveoutAuditXlsx,
   exportSaasCohortAuditXlsx,
   exportSensitivityXlsx,
   exportSurgicalAuditedXlsx,
@@ -865,6 +871,7 @@ interface StudioState {
   rxReport: RestructuringRecoveryReport | null;
   pfReport: ProjectFinanceReport | null;
   divRecapReport: DividendRecapReport | null;
+  spinoffReport: SpinoffCarveoutReport | null;
   dealRoomReport: DealRoomDiligenceReport | null;
   activeExcelRiskKind: string | null;
   excelRiskCursor: number;
@@ -1026,6 +1033,7 @@ const state: StudioState = {
   rxReport: null,
   pfReport: null,
   divRecapReport: null,
+  spinoffReport: null,
   dealRoomReport: null,
   activeExcelRiskKind: null,
   excelRiskCursor: 0,
@@ -1738,11 +1746,19 @@ async function switchActiveBinderDoc(idx: number): Promise<void> {
   state.rxReport = null;
   state.pfReport = null;
   state.divRecapReport = null;
+  state.spinoffReport = null;
   divRecapCopyGen++;
   if (divRecapCopyTimer) {
     clearTimeout(divRecapCopyTimer);
     divRecapCopyTimer = null;
   }
+  spinoffCopyGen++;
+  if (spinoffCopyTimer) {
+    clearTimeout(spinoffCopyTimer);
+    spinoffCopyTimer = null;
+  }
+  const soCopyBtnSw = document.getElementById("spinoff-copy-md-btn");
+  if (soCopyBtnSw) soCopyBtnSw.textContent = "Copy Spin-Off Memo";
   document.getElementById("pdf-diff-panel")?.classList.add("hidden");
   document.getElementById("export-pdf-diff-xlsx-btn")?.classList.add("hidden");
   document.getElementById("copy-pdf-diff-memo-btn")?.classList.add("hidden");
@@ -1852,6 +1868,7 @@ async function loadSamplePack(packId: string, opts?: { preserveBanner?: boolean 
   state.rxReport = null;
   state.pfReport = null;
   state.divRecapReport = null;
+  state.spinoffReport = null;
   document.getElementById("binder-panel")?.classList.add("hidden");
   document.getElementById("model-diff-panel")?.classList.add("hidden");
   document.getElementById("export-model-diff-xlsx-btn")?.classList.add("hidden");
@@ -2046,6 +2063,9 @@ function recomputeReportAndRender(): void {
     const drPanelSolo = document.getElementById("divrecap-panel");
     if (drPanelSolo && !drPanelSolo.classList.contains("hidden")) recomputeAndRenderDivRecapPanel();
     else state.divRecapReport = null;
+    const soPanelSolo = document.getElementById("spinoff-panel");
+    if (soPanelSolo && !soPanelSolo.classList.contains("hidden")) recomputeAndRenderSpinoffPanel();
+    else state.spinoffReport = null;
     return;
   }
 
@@ -2809,6 +2829,12 @@ function recomputeReportAndRender(): void {
     recomputeAndRenderDivRecapPanel();
   } else {
     state.divRecapReport = null;
+  }
+  const spinoffPanel = document.getElementById("spinoff-panel");
+  if (spinoffPanel && !spinoffPanel.classList.contains("hidden")) {
+    recomputeAndRenderSpinoffPanel();
+  } else {
+    state.spinoffReport = null;
   }
   // RT11-15: Keep #ixbrl-facts-view synced on materiality/rounding/recipe changes!
   if (state.ixbrlResult) {
@@ -3991,6 +4017,7 @@ function resetByodSessionState(): void {
   state.rxReport = null;
   state.pfReport = null;
   state.divRecapReport = null;
+  state.spinoffReport = null;
   document.getElementById("binder-panel")?.classList.add("hidden");
   document.getElementById("model-diff-panel")?.classList.add("hidden");
   document.getElementById("export-model-diff-xlsx-btn")?.classList.add("hidden");
@@ -5653,6 +5680,7 @@ function wireEvents(): void {
   wireRxPanelEvents();
   wirePfPanelEvents();
   wireDivRecapPanelEvents();
+  wireSpinoffPanelEvents();
   wireDealRoomPanelEvents();
   wireManualSnipDrag();
 }
@@ -5776,6 +5804,7 @@ function resetSensitivityAndRiskUi(): void {
   state.rxReport = null;
   state.pfReport = null;
   state.divRecapReport = null;
+  state.spinoffReport = null;
   state.dealRoomReport = null;
   lastSensWorkbookFileName = "";
   const sensPanel = document.getElementById("sensitivity-panel");
@@ -7486,6 +7515,26 @@ function resetSensitivityAndRiskUi(): void {
   if (drGrid) clearChildren(drGrid);
   const drTbody = document.getElementById("divrecap-checks-tbody");
   if (drTbody) clearChildren(drTbody);
+  document.getElementById("spinoff-panel")?.classList.add("hidden");
+  document.getElementById("open-spinoff-btn")?.setAttribute("aria-expanded", "false");
+  const soSummary = document.getElementById("spinoff-summary");
+  if (soSummary) soSummary.textContent = "";
+  const soExpBtn = document.getElementById("spinoff-export-xlsx-btn") as HTMLButtonElement | null;
+  if (soExpBtn) soExpBtn.disabled = true;
+  const soCopyBtn = document.getElementById("spinoff-copy-md-btn") as HTMLButtonElement | null;
+  spinoffCopyGen++;
+  if (spinoffCopyTimer) {
+    clearTimeout(spinoffCopyTimer);
+    spinoffCopyTimer = null;
+  }
+  if (soCopyBtn) {
+    soCopyBtn.disabled = true;
+    soCopyBtn.textContent = "Copy Spin-Off Memo";
+  }
+  const soGrid = document.getElementById("spinoff-summary-grid");
+  if (soGrid) clearChildren(soGrid);
+  const soTbody = document.getElementById("spinoff-checks-tbody");
+  if (soTbody) clearChildren(soTbody);
   const autoGrid = document.getElementById("auto-summary-grid");
   if (autoGrid) clearChildren(autoGrid);
   const autoTbody = document.getElementById("auto-checks-tbody");
@@ -35229,6 +35278,231 @@ function wireDivRecapPanelEvents(): void {
     } catch {
       if (gen === divRecapCopyGen) {
         showErrorBanner("Clipboard write blocked by browser — download DivRecap .xlsx instead.");
+      }
+    }
+  });
+}
+
+// ── v13.8.0 (1,510 CANONICAL FUNCTIONS!): Interactive Corporate Spin-Off, Tax-Free §355 Carve-Out & TSA Drawer ──
+let spinoffCopyGen = 0;
+let spinoffCopyTimer: ReturnType<typeof setTimeout> | null = null;
+
+function closeSpinoffPanel(): void {
+  const panel = document.getElementById("spinoff-panel");
+  const openBtn = document.getElementById("open-spinoff-btn");
+  if (panel) panel.classList.add("hidden");
+  if (openBtn) openBtn.setAttribute("aria-expanded", "false");
+  spinoffCopyGen++;
+  if (spinoffCopyTimer) {
+    clearTimeout(spinoffCopyTimer);
+    spinoffCopyTimer = null;
+  }
+  const copyBtn = document.getElementById("spinoff-copy-md-btn");
+  if (copyBtn) copyBtn.textContent = "Copy Spin-Off Memo";
+}
+
+function recomputeAndRenderSpinoffPanel(): void {
+  const summaryEl = document.getElementById("spinoff-summary");
+  const gridEl = document.getElementById("spinoff-summary-grid");
+  const tbody = document.getElementById("spinoff-checks-tbody");
+  const exportBtn = document.getElementById("spinoff-export-xlsx-btn") as HTMLButtonElement | null;
+  const copyBtn = document.getElementById("spinoff-copy-md-btn") as HTMLButtonElement | null;
+  if (!summaryEl || !gridEl || !tbody) return;
+  clearChildren(gridEl);
+  clearChildren(tbody);
+
+  const activePdf = state.pdfModel && state.pdfModel.tables.length > 0 ? state.pdfModel : undefined;
+  if (!state.xlsxModel && !activePdf) {
+    summaryEl.textContent = "Upload an Excel (.xlsx / .csv) or PDF Corporate Spin-Off & §355 Carve-Out model first.";
+    if (exportBtn) exportBtn.disabled = true;
+    if (copyBtn) copyBtn.disabled = true;
+    state.spinoffReport = null;
+    return;
+  }
+
+  const matDollars = Number(state.materialityMicro) / 1_000_000;
+  const matSelectEl = document.getElementById("materiality-select") as HTMLSelectElement | null;
+  const explicitZeroMat = Boolean(matSelectEl && matSelectEl.value === "custom" && matDollars === 0);
+  const report = runSpinoffCarveoutAudit(
+    {
+      xlsxModel: state.xlsxModel ?? undefined,
+      pdfDoc: activePdf,
+      sourceName: state.xlsxModel?.fileName || activePdf?.fileName || "workbook",
+    },
+    { materiality: matDollars > 0 ? matDollars : explicitZeroMat ? 0 : undefined },
+  );
+  state.spinoffReport = report;
+
+  if (report.overallStatus === "INCOMPLETE") {
+    summaryEl.textContent = report.warnings[0] || "No Corporate Spin-Off, §355 Carve-Out, RemainCo / SpinCo, or TSA schedule detected.";
+    if (exportBtn) exportBtn.disabled = true;
+    if (copyBtn) {
+      copyBtn.disabled = true;
+      copyBtn.textContent = "Copy Spin-Off Memo";
+    }
+    return;
+  }
+  if (exportBtn) exportBtn.disabled = false;
+  if (copyBtn) copyBtn.disabled = false;
+
+  const m = report.metrics;
+  const ccy = m.currency || "USD";
+  const fmtM = (v: number | undefined) => (v !== undefined && Number.isFinite(v) ? formatSpinoffMoney(v, ccy) : "—");
+  const fmtX = (v: number | undefined) => (v !== undefined && Number.isFinite(v) ? `${v.toFixed(2)}×` : "—");
+  const fmtP = (v: number | undefined) => (v !== undefined && Number.isFinite(v) ? `${v.toFixed(1)}%` : "—");
+  summaryEl.textContent = `Spin-Off ${m.spinoffScore}/100 (${m.spinoffGrade}) · ${report.overallStatus} · Dis-Syn ${fmtM(m.totalDisSynergies)} · Dist ${fmtP(m.distributedOwnershipPct)} · Uplift ${fmtM(m.sotpUpliftValue)} · ${report.passCount} Pass · ${report.warningCount} Watch · ${report.failCount} Fail`;
+
+  const cardSt = (list: SpinoffCarveoutReport["checks"]): "PASS" | "WARNING" | "FAIL" | "N/A" =>
+    list.length === 0 ? "N/A" : list.some((c) => c.status === "FAIL") ? "FAIL" : list.some((c) => c.status === "WARNING") ? "WARNING" : "PASS";
+  const addCard = (title: string, status: "PASS" | "WARNING" | "FAIL" | "N/A", lines: string[]) => {
+    const card = el("div", "covenant-card");
+    const head = el("div", "covenant-card-head");
+    head.appendChild(el("strong", "", title));
+    head.appendChild(
+      el(
+        "span",
+        `sev-badge ${status === "FAIL" ? "sev-red" : status === "WARNING" ? "sev-amber" : status === "N/A" ? "" : "sev-green"}`,
+        status === "WARNING" ? "WATCH" : status,
+      ),
+    );
+    card.appendChild(head);
+    for (const ln of lines) card.appendChild(el("div", "mono-sm", ln));
+    gridEl.appendChild(card);
+  };
+
+  const cSplit = report.checks.filter((c) => c.kind === "SO_SPLIT_FOOTING" || c.kind === "SO_DIS_SYNERGY_TSA" || c.kind === "SO_EVAL_ERROR");
+  const cTax = report.checks.filter((c) => c.kind === "SO_DEBT_TAX355");
+  const cVal = report.checks.filter((c) => c.kind === "SO_VALUATION_RERATING");
+
+  addCard("Carve-Out Split & Dis-Synergies", cardSt(cSplit), [
+    `RemainCo / SpinCo EBITDA: ${fmtM(m.remaincoStandaloneEbitda)} / ${fmtM(m.spincoStandaloneEbitda)}`,
+    `Dis-Synergies: ${fmtM(m.totalDisSynergies)} (${fmtP(m.disSynergyDragPct)} drag)`,
+  ]);
+  addCard("IRS §355 Tax & Capitalization", cardSt(cTax), [
+    `Distributed: ${fmtP(m.distributedOwnershipPct)} · Upstream Div / Basis: ${fmtM(m.upstreamDividendToRemainco)} / ${fmtM(m.parentTaxBasisInSpinco)}`,
+    `RemainCo Lev: ${fmtX(m.remaincoPfLeverageX)} · SpinCo Lev: ${fmtX(m.spincoPfLeverageX)}`,
+  ]);
+  addCard("SOTP Re-Rating & Dist Ratio", cardSt(cVal), [
+    `Post-Spin EV: ${fmtM(m.combinedPostSpinEv)} · Uplift: ${fmtM(m.sotpUpliftValue)} (${fmtP(m.sotpUpliftPct)})`,
+    `SpinCo Shares: ${m.spincoSharesDistributed !== undefined ? formatSpinoffShares(m.spincoSharesDistributed) : "—"}`,
+  ]);
+
+  const fmtVal = (v: number | undefined, unit: SpinoffCarveoutReport["checks"][number]["unit"], c: string) => {
+    if (v === undefined || !Number.isFinite(v)) return "—";
+    if (unit === "PCT") return `${v.toFixed(2)}%`;
+    if (unit === "MULTIPLE") return `${v.toFixed(2)}×`;
+    if (unit === "SHARES") return formatSpinoffShares(v);
+    return formatSpinoffMoney(v, c);
+  };
+
+  const validSheetNames = new Set((state.xlsxModel?.sheets ?? []).map((s) => s.name.toLowerCase()));
+  for (const c of report.checks) {
+    const tr = el("tr");
+    tr.appendChild(el("td", "mono-sm", c.id));
+    const tdDesc = el("td");
+    tdDesc.appendChild(el("div", "fw-600", c.title));
+    tdDesc.appendChild(el("div", "mono-sm muted", c.detail));
+    tr.appendChild(tdDesc);
+    tr.appendChild(el("td", "mono-sm", fmtVal(c.expectedValue, c.unit, c.currency || ccy)));
+    tr.appendChild(el("td", "mono-sm", fmtVal(c.actualValue, c.unit, c.currency || ccy)));
+    const tdRefs = el("td");
+    const seenRefKeys = new Set<string>();
+    const uniqRefs = c.refs.filter((r) => {
+      const k = `${r.sheet}!${r.address}`;
+      if (seenRefKeys.has(k)) return false;
+      seenRefKeys.add(k);
+      return true;
+    });
+    if (uniqRefs.length === 0) {
+      tdRefs.appendChild(el("span", "mono-sm muted", "—"));
+    } else {
+      uniqRefs.forEach((r, idx) => {
+        if (idx > 0) tdRefs.appendChild(document.createTextNode(" "));
+        if (r.sourceKind !== "pdf" && validSheetNames.has(r.sheet.toLowerCase())) {
+          const btn = el("button", "cell-jump-btn mono-sm", `${r.sheet}!${r.address}`);
+          btn.type = "button";
+          btn.addEventListener("click", () => jumpToWorkbookCell(r.sheet, r.address));
+          tdRefs.appendChild(btn);
+        } else {
+          tdRefs.appendChild(el("span", "mono-sm muted", `${r.sheet}!${r.address}`));
+        }
+      });
+    }
+    tr.appendChild(tdRefs);
+    const tdSt = el("td");
+    tdSt.appendChild(
+      el(
+        "span",
+        `sev-badge ${c.status === "FAIL" ? "sev-red" : c.status === "WARNING" ? "sev-amber" : "sev-green"}`,
+        c.status === "WARNING" ? "WATCH" : c.status,
+      ),
+    );
+    tr.appendChild(tdSt);
+    tbody.appendChild(tr);
+  }
+}
+
+function wireSpinoffPanelEvents(): void {
+  const openBtn = document.getElementById("open-spinoff-btn");
+  const closeBtn = document.getElementById("close-spinoff-btn");
+  const panel = document.getElementById("spinoff-panel");
+  const exportXlsxBtn = document.getElementById("spinoff-export-xlsx-btn");
+  const copyMdBtn = document.getElementById("spinoff-copy-md-btn");
+
+  openBtn?.addEventListener("click", () => {
+    if (!panel) return;
+    const isHidden = panel.classList.contains("hidden");
+    if (isHidden) {
+      panel.classList.remove("hidden");
+      openBtn.setAttribute("aria-expanded", "true");
+      recomputeAndRenderSpinoffPanel();
+    } else {
+      closeSpinoffPanel();
+    }
+  });
+  closeBtn?.addEventListener("click", () => closeSpinoffPanel());
+
+  exportXlsxBtn?.addEventListener("click", () => {
+    if (!state.spinoffReport) recomputeAndRenderSpinoffPanel();
+    if (!state.spinoffReport || state.spinoffReport.overallStatus === "INCOMPLETE") return;
+    try {
+      const bytes = exportSpinoffCarveoutAuditXlsx(state.spinoffReport, state.engagement);
+      const base =
+        state.spinoffReport.sourceName
+          .replace(/\.(?:xlsx|csv|tsv|pdf)$/i, "")
+          .replace(/[^A-Za-z0-9._-]+/g, "_")
+          .replace(/^\.+/, "")
+          .slice(0, 48) || "spinoff_carveout";
+      triggerDownload(bytes, `${base}_Spinoff_Carveout_Audit.xlsx`, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+    } catch (err) {
+      showErrorBanner(`Spin-Off .xlsx export failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  });
+
+  copyMdBtn?.addEventListener("click", async () => {
+    if (!state.spinoffReport) recomputeAndRenderSpinoffPanel();
+    if (!state.spinoffReport || state.spinoffReport.overallStatus === "INCOMPLETE") return;
+    const gen = ++spinoffCopyGen;
+    if (spinoffCopyTimer) {
+      clearTimeout(spinoffCopyTimer);
+      spinoffCopyTimer = null;
+    }
+    const md = renderSpinoffCarveoutMarkdown(state.spinoffReport, state.engagement)
+      .replace(/\r\n?/g, "\n")
+      .replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, "?");
+    try {
+      await navigator.clipboard.writeText(md);
+      if (gen !== spinoffCopyGen || panel?.classList.contains("hidden")) return;
+      copyMdBtn.textContent = "Copied Spin-Off Memo ✓";
+      if (spinoffCopyTimer) clearTimeout(spinoffCopyTimer);
+      spinoffCopyTimer = setTimeout(() => {
+        if (gen !== spinoffCopyGen) return;
+        copyMdBtn.textContent = "Copy Spin-Off Memo";
+        spinoffCopyTimer = null;
+      }, 2000);
+    } catch {
+      if (gen === spinoffCopyGen) {
+        showErrorBanner("Clipboard write blocked by browser — download Spin-Off .xlsx instead.");
       }
     }
   });

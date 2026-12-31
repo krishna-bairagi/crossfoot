@@ -137,6 +137,8 @@ import {
   formatRxMoney,
   formatPfMoney,
   formatDivRecapMoney,
+  formatSpinoffMoney,
+  formatSpinoffShares,
   type BinderAuditReport,
   type CovenantComplianceReport,
   type CrossfootReport,
@@ -247,6 +249,7 @@ import {
   type RestructuringRecoveryReport,
   type ProjectFinanceReport,
   type DividendRecapReport,
+  type SpinoffCarveoutReport,
   type SaasCohortAuditReport,
   type EngagementMetadata,
   type ForensicAuditReport,
@@ -18509,5 +18512,149 @@ export function exportDividendRecapAuditXlsx(
   return buildCleanXlsxBytes([
     { name: "_Crossfoot_DivRecap_Audit", rows: [...metaRows, ...summaryRows, ...checkRows] },
     { name: "_Crossfoot_PIK_Schedule", rows: pikRows },
+  ]);
+}
+
+/**
+ * v13.8.0: Export 2-tab Institutional Corporate Spin-Off, Tax-Free §355 Carve-Out & TSA Run-Off Workpaper
+ * with live Excel `=COUNTA`, `=COUNTIF`, and `=SUM` formulas.
+ */
+export function exportSpinoffCarveoutAuditXlsx(
+  report: SpinoffCarveoutReport,
+  engagement?: EngagementMetadata,
+): Uint8Array {
+  const clip = (s: string) =>
+    s
+      .replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]/g, " ")
+      .replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g, "")
+      .slice(0, 32000);
+  const safeText = (s: string) => {
+    const c = clip(s);
+    return /^[=+\-@\t\r\n]/.test(c) || /^[=+\-@]/.test(c.trimStart()) ? `'${c}` : c;
+  };
+  const m = report.metrics;
+  const ccy = m.currency || "USD";
+  const isZeroDec = /^(?:JPY|KRW|VND|CLP|IDR|HUF|ISK|TWD)$/i.test(ccy);
+  const moneyStyleIdx = isZeroDec ? 8 : 5;
+  const fmtMOpt = (v: number | undefined) => (v !== undefined && Number.isFinite(v) ? formatSpinoffMoney(v, ccy) : "—");
+  const fmtXOpt = (v: number | undefined) => (v !== undefined && Number.isFinite(v) ? `${v.toFixed(2)}×` : "—");
+  const fmtPOpt = (v: number | undefined) => (v !== undefined && Number.isFinite(v) ? `${v.toFixed(1)}%` : "—");
+
+  const metaRows: SimpleSheetInput["rows"] = [
+    [`Crossfoot Institutional Corporate Spin-Off, Tax-Free §355 Carve-Out & TSA Workpaper (v${CROSSFOOT_VERSION})`],
+    ["Transaction / Deal Model", safeText(engagement?.clientName || report.sourceName)],
+    ["Separation Period", safeText(engagement?.engagementPeriod ?? "Spin-Off Carve-Out Audit")],
+    ["Prepared By / Reviewer", safeText(`${engagement?.preparedBy ?? "—"} / ${engagement?.reviewer ?? "—"}`)],
+    ["Spin-Off Audit Score", safeText(`${m.spinoffScore}/100 (Grade ${m.spinoffGrade}) · ${report.overallStatus}`)],
+    ["Carve-Out Split & Dis-Synergies", safeText(`Parent EBITDA ${fmtMOpt(m.parentEbitda)} · RemainCo ${fmtMOpt(m.remaincoStandaloneEbitda)} · SpinCo ${fmtMOpt(m.spincoStandaloneEbitda)} · Dis-Synergies ${fmtMOpt(m.totalDisSynergies)} (${fmtPOpt(m.disSynergyDragPct)})`)],
+    ["IRS §355 & Capitalization", safeText(`SpinCo Debt ${fmtMOpt(m.spincoDebtRaised)} (${fmtXOpt(m.spincoPfLeverageX)}) · Upstream Div ${fmtMOpt(m.upstreamDividendToRemainco)} vs Basis ${fmtMOpt(m.parentTaxBasisInSpinco)} · Distributed ${fmtPOpt(m.distributedOwnershipPct)}`)],
+    ["SOTP Valuation & Ratio", safeText(`Post-Spin EV ${fmtMOpt(m.combinedPostSpinEv)} vs Parent EV ${fmtMOpt(m.parentPreSpinEv)} · Uplift ${fmtMOpt(m.sotpUpliftValue)} (${fmtPOpt(m.sotpUpliftPct)}) · Dist Shares ${m.spincoSharesDistributed !== undefined ? formatSpinoffShares(m.spincoSharesDistributed) : "—"}`)],
+    ["Evaluated At", safeText(report.evaluatedAtIso)],
+  ];
+
+  const headerRowNum = metaRows.length + 8; // Row 17
+  const firstDataRow = headerRowNum + 1; // Row 18
+  const lastDataRow = firstDataRow + Math.max(0, report.checks.length - 1);
+  const hasChecks = report.checks.length > 0;
+
+  const summaryRows: SimpleSheetInput["rows"] = [
+    [],
+    ["Spin-Off Audit Summary Metric", "Live Formula", "Status"],
+    [
+      "Total Spin-Off Carve-Out Checks",
+      hasChecks ? { formula: `=COUNTA(A${firstDataRow}:A${lastDataRow})`, value: report.checks.length, styleIdx: 8 } : { value: 0, styleIdx: 8 },
+      safeText(report.overallStatus),
+    ],
+    [
+      "Passed Checks (PASS)",
+      hasChecks ? { formula: `=COUNTIF(J${firstDataRow}:J${lastDataRow},"PASS")`, value: report.passCount, styleIdx: 8 } : { value: 0, styleIdx: 8 },
+      "GREEN",
+    ],
+    [
+      "Watch Checks (WARNING)",
+      hasChecks ? { formula: `=COUNTIF(J${firstDataRow}:J${lastDataRow},"WARNING")`, value: report.warningCount, styleIdx: 8 } : { value: 0, styleIdx: 8 },
+      "AMBER",
+    ],
+    [
+      "Failed Checks (FAIL)",
+      hasChecks ? { formula: `=COUNTIF(J${firstDataRow}:J${lastDataRow},"FAIL")`, value: report.failCount, styleIdx: 8 } : { value: 0, styleIdx: 8 },
+      "RED",
+    ],
+    [],
+    ["Check ID", "Kind", "Sheet", "Category", "Check Title", "Unit", "Expected", "Actual", "Variance", "Status", "Severity", "Cells", "Detail"],
+  ];
+
+  const metricCell = (v: number | undefined, u: SpinoffCarveoutReport["checks"][number]["unit"]): SimpleSheetInput["rows"][number][number] => {
+    if (v === undefined || !Number.isFinite(v)) return "—";
+    if (u === "PCT") return { value: v / 100, styleIdx: 4 };
+    if (u === "MULTIPLE" || u === "PRICE") return { value: v, styleIdx: 5 };
+    if (u === "SHARES") return { value: v, styleIdx: 8 };
+    return { value: v, styleIdx: moneyStyleIdx };
+  };
+  const unitLabel = (u: SpinoffCarveoutReport["checks"][number]["unit"], c: string) =>
+    u === "MONEY" ? c : u === "PCT" ? "%" : u === "SHARES" ? "Shares" : u === "PRICE" ? `${c}/Sh` : "×";
+
+  const checkRows: SimpleSheetInput["rows"] = report.checks.map((c) => {
+    const uniqRefs = [...new Set(c.refs.map((r) => `${r.sheet}!${r.address}`))];
+    return [
+      safeText(c.id),
+      safeText(c.kind),
+      safeText(c.sheetName),
+      safeText(c.category),
+      safeText(c.title),
+      safeText(unitLabel(c.unit, c.currency || ccy)),
+      metricCell(c.expectedValue, c.unit),
+      metricCell(c.actualValue, c.unit),
+      metricCell(c.variance, c.unit),
+      safeText(c.status),
+      safeText(c.severity),
+      safeText(uniqRefs.join(", ") || "—"),
+      safeText(c.detail),
+    ];
+  });
+
+  const numCell = (v: number | undefined): SimpleSheetInput["rows"][number][number] =>
+    v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: moneyStyleIdx } : "—";
+
+  const tsaRows: SimpleSheetInput["rows"] = [
+    ["Period", safeText(`Opening Stranded Costs (${ccy})`), safeText(`Mitigation Savings (${ccy})`), safeText(`Ending Stranded Costs (${ccy})`), safeText(`TSA Fee (${ccy})`)],
+  ];
+  const tFirst = 2;
+  for (const p of report.tsaSchedule) {
+    tsaRows.push([
+      safeText(p.periodLabel),
+      numCell(p.openingStranded),
+      numCell(p.mitigationSavings),
+      numCell(p.endingStranded),
+      numCell(p.tsaFee),
+    ]);
+  }
+  if (report.tsaSchedule.length > 0) {
+    const tLast = tsaRows.length;
+    const mitVals = report.tsaSchedule.map((p) => p.mitigationSavings).filter((v): v is number => v !== undefined && Number.isFinite(v));
+    const feeVals = report.tsaSchedule.map((p) => p.tsaFee).filter((v): v is number => v !== undefined && Number.isFinite(v));
+    let lastEndRow = -1;
+    let lastEndVal: number | undefined;
+    for (let i = 0; i < report.tsaSchedule.length; i++) {
+      const eb = report.tsaSchedule[i]!.endingStranded;
+      if (eb !== undefined && Number.isFinite(eb)) {
+        lastEndRow = tFirst + i;
+        lastEndVal = eb;
+      }
+    }
+    tsaRows.push([
+      "Total Mitigation / Final Stranded Balance (Live Formulas)",
+      "—",
+      mitVals.length > 0 ? { formula: `=SUM(C${tFirst}:C${tLast})`, value: mitVals.reduce((a, b) => a + b, 0), styleIdx: moneyStyleIdx } : "—",
+      lastEndRow > 0 && lastEndVal !== undefined ? { formula: `=D${lastEndRow}`, value: lastEndVal, styleIdx: moneyStyleIdx } : "—",
+      feeVals.length > 0 ? { formula: `=SUM(E${tFirst}:E${tLast})`, value: feeVals.reduce((a, b) => a + b, 0), styleIdx: moneyStyleIdx } : "—",
+    ]);
+  } else {
+    tsaRows.push(["No Multi-Period TSA Schedule Detected", numCell(m.strandedCosts), "—", "—", "—"]);
+  }
+
+  return buildCleanXlsxBytes([
+    { name: "_Crossfoot_Spinoff_Audit", rows: [...metaRows, ...summaryRows, ...checkRows] },
+    { name: "_Crossfoot_TSA_RunOff", rows: tsaRows },
   ]);
 }

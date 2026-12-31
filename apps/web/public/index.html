@@ -357,6 +357,7 @@
         <button id="open-rx-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="rx-panel" title="Audit Chapter 11 Restructuring Valuation, Distressed Debt Recovery Waterfall, §1129(b) Absolute Priority Rule (APR), Fulcrum Security &amp; Exit Leverage">Ch.11 Recovery</button>
         <button id="open-pf-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="pf-panel" title="Audit Project Finance CFADS Waterfall, Multi-Period DSCR, Distribution Lock-Up Traps, LLCR / PLCR Debt Sizing, DSRA Funding &amp; Tax Equity Partnership Flip">Project Finance</button>
         <button id="open-divrecap-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="divrecap-panel" title="Audit Institutional Dividend Recapitalization, HoldCo PIK Toggle Accrual, Sponsor Cash-Out Realized DPI, Pro Forma Leverage &amp; §548 Solvency / RP Basket Capacity">Dividend Recap</button>
+        <button id="open-spinoff-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="spinoff-panel" title="Audit Corporate Spin-Off, Tax-Free §355 Carve-Out, Stranded Cost Dis-Synergies, TSA Run-Off, SpinCo Debt &amp; SOTP Valuation Re-Rating">Spin-Off §355</button>
         <button id="open-dealroom-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="dealroom-panel" title="Run Unified 100-Pillar Institutional IC Deal-Room Diligence Suite &amp; Composite Score">IC Deal-Room Suite</button>
         <button id="open-model-diff-btn" class="mini-btn" type="button" title="Compare Excel Model v1 vs v2 cell-by-cell & formula-by-formula">Excel v1 vs v2 Diff</button>
         <button id="rollover-btn" class="mini-btn hidden" type="button">Compare Prior Q3 (Rollover)</button>
@@ -4011,6 +4012,37 @@
       </div>
     </section>
 
+    <!-- v13.8.0 (1,510 CANONICAL FUNCTIONS · 100-PILLAR IC DEAL-ROOM!): Interactive Corporate Spin-Off, Tax-Free §355 Carve-Out & TSA Drawer -->
+    <section id="spinoff-panel" class="panel spinoff-panel hidden" role="region" aria-label="Institutional Corporate Spin-Off, Tax-Free Section 355 Carve-Out, Stranded Costs, TSA and SOTP Valuation Audit">
+      <div class="panel-head">
+        <div class="pane-controls">
+          <h2>Corporate Spin-Off, Tax-Free §355 Carve-Out &amp; TSA Audit</h2>
+          <span id="spinoff-summary" class="mono-sm" aria-live="polite"></span>
+        </div>
+        <div class="pane-controls">
+          <button id="spinoff-export-xlsx-btn" class="mini-btn" type="button" disabled>Spin-Off .xlsx</button>
+          <button id="spinoff-copy-md-btn" class="mini-btn" type="button" disabled>Copy Spin-Off Memo</button>
+          <button id="close-spinoff-btn" class="mini-btn" type="button">Close</button>
+        </div>
+      </div>
+      <div id="spinoff-summary-grid" class="covenants-grid"></div>
+      <div class="table-wrap">
+        <table class="audit-table">
+          <thead>
+            <tr>
+              <th>ID</th>
+              <th>Carve-Out Split / Dis-Synergy / TSA / §355 Tax / SOTP Check</th>
+              <th>Expected</th>
+              <th>Actual</th>
+              <th>Cells</th>
+              <th>Status</th>
+            </tr>
+          </thead>
+          <tbody id="spinoff-checks-tbody"></tbody>
+        </table>
+      </div>
+    </section>
+
     <!-- v3.0.0 / v12.2.0: Unified 100-Pillar Institutional IC Deal-Room Diligence Suite Drawer (100×1% = 100% EXACT!) -->
     <section id="dealroom-panel" class="panel dealroom-panel hidden">
       <div class="panel-head">
@@ -4286,7 +4318,7 @@
   </div>
 
   <footer class="footer">
-    <div><strong>Crossfoot v13.7.0</strong> &mdash; Automated mathematical tie-out (not a GAAP audit opinion or attestation). 100% client-side verification (<code>CSP connect-src 'none'</code>).</div>
+    <div><strong>Crossfoot v13.8.0</strong> &mdash; Automated mathematical tie-out (not a GAAP audit opinion or attestation). 100% client-side verification (<code>CSP connect-src 'none'</code>).</div>
   </footer>
 
   <script type="module" src="./main.js"></script>

@@ -124,4 +124,5 @@ export * from "./capitalAllocationEngine.ts";
 export * from "./restructuringRecoveryEngine.ts";
 export * from "./projectFinanceEngine.ts";
 export * from "./dividendRecapEngine.ts";
+export * from "./spinoffCarveoutEngine.ts";
 export * from "./dealRoom.ts";

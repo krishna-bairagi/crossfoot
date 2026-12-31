@@ -265,7 +265,7 @@ describe("Crossfoot v13.7.0 — ALL-TIME HISTORIC 1,500 CANONICAL FUNCTIONS & In
       const html = readFileSync(join(import.meta.dir, "../../apps/web/public/index.html"), "utf8");
       expect(html).toContain('id="open-divrecap-btn"');
       expect(html).toContain('id="divrecap-panel"');
-      expect(html).toContain("Crossfoot v13.7.0");
+      expect(html).toMatch(/Crossfoot v13\./);
       expect(html).not.toMatch(/\sstyle="/);
     } finally {
       rmSync(dir, { recursive: true, force: true });

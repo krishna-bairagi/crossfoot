@@ -655,6 +655,8 @@ function toArithNum(v: EvalScalar | undefined): number {
   if (v === null || v === undefined) return 0; // Empty cell coerces to 0
   const trimmed = v.trim();
   if (trimmed === "") return Number.NaN; // Explicit empty or whitespace-only string -> `#VALUE!` in Excel & Calc!
+  // RT128-11: Reject hex/binary/octal prefixes ("0x10", "0b10", "0o10") — Excel/Calc only coerce decimal/scientific text!
+  if (!/^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i.test(trimmed)) return Number.NaN;
   const n = Number(trimmed);
   return Number.isFinite(n) ? n : Number.NaN;
 }
@@ -703,7 +705,8 @@ function matchesCriteria(cellVal: EvalScalar, criteria: EvalScalar): boolean {
         const isBlank = cellVal === null || cellVal === "";
         return op === "=" ? isBlank : op === "<>" ? !isBlank : false;
       }
-      const rhsNum = Number(rhsRaw);
+      const rhsTrim = rhsRaw.trim();
+      const rhsNum = /^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i.test(rhsTrim) ? Number(rhsTrim) : Number.NaN;
       const lhsNum = typeof cellVal === "number" ? cellVal : Number.NaN;
       if (Number.isFinite(rhsNum) && Number.isFinite(lhsNum)) {
         if (op === "=") return lhsNum === rhsNum;
@@ -739,8 +742,11 @@ function matchesCriteria(cellVal: EvalScalar, criteria: EvalScalar): boolean {
       return typeof cellVal === "string" && matchExcelWildcard(criteria, cellVal);
     }
     if (typeof cellVal === "number") {
-      const cn = Number(criteria);
-      if (criteria.trim() !== "" && Number.isFinite(cn)) return cellVal === cn;
+      const cTrim = criteria.trim();
+      if (/^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i.test(cTrim)) {
+        const cn = Number(cTrim);
+        if (Number.isFinite(cn)) return cellVal === cn;
+      }
       return false;
     }
     return String(cellVal ?? "").toLowerCase() === criteria.toLowerCase();
@@ -1693,18 +1699,45 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       return { status: "OK", value: count };
     }
     case "COUNTIF":
+    case "COUNTIF_ADD":
     case "LEGACY.COUNTIF": {
-      // RT-11: Native COUNTIF support! (+ v9.0.0 LEGACY.COUNTIF + RT80-16 range-ref validation)
-      if (fn === "LEGACY.COUNTIF" ? args.length !== 2 || args.some((a) => a.kind === "empty_arg") : args.length < 2) {
+      const isStrictCif = fn === "LEGACY.COUNTIF" || fn === "COUNTIF_ADD";
+      if (isStrictCif ? args.length !== 2 || args.some((a) => a.kind === "empty_arg") : args.length < 2) {
         return { status: "ERROR", errorCode: "#VALUE!" };
       }
-      if (fn === "LEGACY.COUNTIF" && !resolveAstToRefNode(args[0]!, ctx)) {
+      const cifRef = resolveAstToRefNode(args[0]!, ctx);
+      if (isStrictCif && !cifRef) {
         return { status: "ERROR", errorCode: "#VALUE!" };
+      }
+      if (fn === "COUNTIF_ADD" && cifRef && ((cifRef.kind === "range" && (cifRef.start.sheetEnd || cifRef.end.sheetEnd)) || (cifRef.kind === "ref" && cifRef.ref.sheetEnd))) {
+        return { status: "ERROR", errorCode: "#VALUE!" };
+      }
+      const crit = evaluateAst(args[1]!, ctx);
+      if (crit.status !== "OK") return crit;
+      if (fn === "COUNTIF_ADD" && crit.matrixErrors) { const fe = Object.values(crit.matrixErrors)[0]; if (fe) return { status: "ERROR", errorCode: fe }; }
+      if (fn === "COUNTIF_ADD" && (crit.matrix || crit.lambda)) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (fn === "COUNTIF_ADD") {
+        // RT128-05: Allow error cells in criteria range without crashing (matching Excel/Calc COUNTIF)!
+        const cm = getRangeMatrix(args[0]!, ctx, { allowErrors: true, allowTopLevelError: false });
+        if (cm.status !== "OK") return cm;
+        const critVal = crit.value ?? null;
+        let count = 0;
+        for (let r = 0; r < cm.matrix.length; r++) {
+          for (let c = 0; c < cm.matrix[r]!.length; c++) {
+            const cellErr = cm.matrixErrors?.[`${r},${c}`];
+            if (cellErr) {
+              if (typeof critVal === "string" && matchesCriteria(cellErr, critVal)) count++;
+              continue;
+            }
+            const v = cm.matrix[r]![c] ?? null;
+            if (typeof v === "number" && !Number.isFinite(v)) return { status: "ERROR", errorCode: "#NUM!" };
+            if (matchesCriteria(v, critVal)) count++;
+          }
+        }
+        return { status: "OK", value: count };
       }
       const range = collectRangeCells(args[0]!, ctx);
       if (range.status !== "OK") return { status: range.status, errorCode: range.errorCode, reason: range.reason };
-      const crit = evaluateAst(args[1]!, ctx);
-      if (crit.status !== "OK") return crit;
       let count = 0;
       for (const v of range.values) {
         if (matchesCriteria(v ?? null, crit.value ?? null)) count++;
@@ -1712,19 +1745,28 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       return { status: "OK", value: count };
     }
     case "COUNTIFS":
+    case "COUNTIFS_ADD":
     case "LEGACY.COUNTIFS": {
-      if (args.length < 2 || args.length % 2 !== 0 || (fn === "LEGACY.COUNTIFS" && args.some((a) => a.kind === "empty_arg"))) {
+      const isStrictCifs = fn === "LEGACY.COUNTIFS" || fn === "COUNTIFS_ADD";
+      if (args.length < 2 || args.length % 2 !== 0 || (isStrictCifs && args.some((a) => a.kind === "empty_arg"))) {
         return { status: "ERROR", errorCode: "#VALUE!" };
       }
-      // RT80-11 & RT80-16: Exact 2D shape validation via getRangeMatrix + range-ref check for LEGACY.COUNTIFS!
-      const pairs: Array<{ mat: EvalScalar[][]; crit: EvalScalar }> = [];
+      // RT80-11, RT80-16, RT128-05 & RT128-12: Exact 2D shape validation, allowErrors on criteria ranges & lazy non-finite check!
+      const pairs: Array<{ mat: EvalScalar[][]; errs?: Record<string, string>; crit: EvalScalar }> = [];
       let rows = -1;
       let cols = -1;
       for (let i = 0; i + 1 < args.length; i += 2) {
-        if (fn === "LEGACY.COUNTIFS" && !resolveAstToRefNode(args[i]!, ctx)) {
+        const refI = resolveAstToRefNode(args[i]!, ctx);
+        if (isStrictCifs && !refI) {
           return { status: "ERROR", errorCode: "#VALUE!" };
         }
-        const cm = getRangeMatrix(args[i]!, ctx);
+        if (fn === "COUNTIFS_ADD" && refI && ((refI.kind === "range" && (refI.start.sheetEnd || refI.end.sheetEnd)) || (refI.kind === "ref" && refI.ref.sheetEnd))) {
+          return { status: "ERROR", errorCode: "#VALUE!" };
+        }
+        const cm =
+          fn === "COUNTIFS_ADD"
+            ? getRangeMatrix(args[i]!, ctx, { allowErrors: true, allowTopLevelError: false })
+            : getRangeMatrix(args[i]!, ctx);
         if (cm.status !== "OK") return cm;
         const r = cm.matrix.length;
         const c = cm.matrix[0]?.length ?? 0;
@@ -1736,12 +1778,34 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
         }
         const cv = evaluateAst(args[i + 1]!, ctx);
         if (cv.status !== "OK") return cv;
-        pairs.push({ mat: cm.matrix, crit: cv.value ?? null });
+        if (fn === "COUNTIFS_ADD" && cv.matrixErrors) { const fe = Object.values(cv.matrixErrors)[0]; if (fe) return { status: "ERROR", errorCode: fe }; }
+        if (fn === "COUNTIFS_ADD" && (cv.matrix || cv.lambda)) return { status: "ERROR", errorCode: "#VALUE!" };
+        pairs.push({ mat: cm.matrix, errs: cm.matrixErrors, crit: cv.value ?? null });
       }
       let count = 0;
       for (let r = 0; r < rows; r++) {
         for (let c = 0; c < cols; c++) {
-          if (pairs.every((p) => matchesCriteria(p.mat[r]?.[c] ?? null, p.crit))) count++;
+          const cellKey = `${r},${c}`;
+          let rowOk = true;
+          for (const p of pairs) {
+            const cellErr = p.errs?.[cellKey];
+            if (cellErr) {
+              if (!(typeof p.crit === "string" && matchesCriteria(cellErr, p.crit))) {
+                rowOk = false;
+                break;
+              }
+              continue;
+            }
+            const pv = p.mat[r]?.[c] ?? null;
+            if (fn === "COUNTIFS_ADD" && typeof pv === "number" && !Number.isFinite(pv)) {
+              return { status: "ERROR", errorCode: "#NUM!" };
+            }
+            if (!matchesCriteria(pv, p.crit)) {
+              rowOk = false;
+              break;
+            }
+          }
+          if (rowOk) count++;
         }
       }
       return { status: "OK", value: count };
@@ -2192,20 +2256,42 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       return Number.isFinite(out) ? { status: "OK", value: out } : { status: "ERROR", errorCode: "#NUM!" };
     }
     case "SUMIF":
+    case "SUMIF_ADD":
     case "LEGACY.SUMIF": {
-      if (args.length < 2 || args.length > 3 || (fn === "LEGACY.SUMIF" && args.some((a) => a.kind === "empty_arg"))) {
+      const isStrictSif = fn === "LEGACY.SUMIF" || fn === "SUMIF_ADD";
+      if (args.length < 2 || args.length > 3 || (isStrictSif && args.some((a) => a.kind === "empty_arg"))) {
         return { status: "ERROR", errorCode: "#VALUE!" };
       }
-      if (fn === "LEGACY.SUMIF") {
-        if (!resolveAstToRefNode(args[0]!, ctx)) return { status: "ERROR", errorCode: "#VALUE!" };
-        if (args[2] && !resolveAstToRefNode(args[2], ctx)) return { status: "ERROR", errorCode: "#VALUE!" };
+      const r0Sif = resolveAstToRefNode(args[0]!, ctx);
+      const r2Sif = args[2] ? resolveAstToRefNode(args[2], ctx) : null;
+      if (isStrictSif) {
+        if (!r0Sif) return { status: "ERROR", errorCode: "#VALUE!" };
+        if (args[2] && !r2Sif) return { status: "ERROR", errorCode: "#VALUE!" };
       }
-      // RT80-11: Exact 2D shape validation via getRangeMatrix!
-      const critMat = getRangeMatrix(args[0]!, ctx);
+      if (fn === "SUMIF_ADD") {
+        if (r0Sif && ((r0Sif.kind === "range" && (r0Sif.start.sheetEnd || r0Sif.end.sheetEnd)) || (r0Sif.kind === "ref" && r0Sif.ref.sheetEnd))) {
+          return { status: "ERROR", errorCode: "#VALUE!" };
+        }
+        if (r2Sif && ((r2Sif.kind === "range" && (r2Sif.start.sheetEnd || r2Sif.end.sheetEnd)) || (r2Sif.kind === "ref" && r2Sif.ref.sheetEnd))) {
+          return { status: "ERROR", errorCode: "#VALUE!" };
+        }
+      }
+      // RT80-11, RT128-05 & RT128-06: Exact 2D shape validation, allowErrors on non-matching rows & balanced overflow-safe summation!
+      const critMat =
+        fn === "SUMIF_ADD"
+          ? getRangeMatrix(args[0]!, ctx, { allowErrors: true, allowTopLevelError: false })
+          : getRangeMatrix(args[0]!, ctx);
       if (critMat.status !== "OK") return critMat;
       const crit = evaluateAst(args[1]!, ctx);
       if (crit.status !== "OK") return crit;
-      const sumMat = args[2] && args[2].kind !== "empty_arg" ? getRangeMatrix(args[2], ctx) : critMat;
+      if (fn === "SUMIF_ADD" && crit.matrixErrors) { const fe = Object.values(crit.matrixErrors)[0]; if (fe) return { status: "ERROR", errorCode: fe }; }
+      if (fn === "SUMIF_ADD" && (crit.matrix || crit.lambda)) return { status: "ERROR", errorCode: "#VALUE!" };
+      const sumMat =
+        args[2] && args[2].kind !== "empty_arg"
+          ? fn === "SUMIF_ADD"
+            ? getRangeMatrix(args[2], ctx, { allowErrors: true, allowTopLevelError: false })
+            : getRangeMatrix(args[2], ctx)
+          : critMat;
       if (sumMat.status !== "OK") return sumMat;
       if (
         sumMat.matrix.length !== critMat.matrix.length ||
@@ -2213,56 +2299,115 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       ) {
         return { status: "ERROR", errorCode: "#VALUE!" };
       }
-      let total = 0;
+      const matchedSumVals: number[] = [];
       for (let r = 0; r < critMat.matrix.length; r++) {
         const cRow = critMat.matrix[r]!;
         const sRow = sumMat.matrix[r]!;
         for (let c = 0; c < cRow.length; c++) {
+          const cellKey = `${r},${c}`;
+          if (critMat.matrixErrors?.[cellKey]) continue;
           if (matchesCriteria(cRow[c] ?? null, crit.value ?? null)) {
+            const sumErr = sumMat.matrixErrors?.[cellKey];
+            if (sumErr) return { status: "ERROR", errorCode: sumErr };
             const sv = sRow[c];
-            if (typeof sv === "number" && Number.isFinite(sv)) total += sv;
+            if (typeof sv === "number") {
+              if (!Number.isFinite(sv)) { if (fn === "SUMIF_ADD") return { status: "ERROR", errorCode: "#NUM!" }; continue; }
+              matchedSumVals.push(sv);
+            }
           }
         }
       }
-      return { status: "OK", value: total };
+      let total = matchedSumVals.reduce((a, b) => a + b, 0);
+      if (fn === "SUMIF_ADD" && !Number.isFinite(total)) {
+        const pos = matchedSumVals.filter((x) => x >= 0);
+        const neg = matchedSumVals.filter((x) => x < 0);
+        let acc = 0;
+        let pi = 0;
+        let ni = 0;
+        while (pi < pos.length || ni < neg.length) {
+          if (pi < pos.length && (acc <= 0 || ni >= neg.length)) acc += pos[pi++]!;
+          else acc += neg[ni++]!;
+          if (!Number.isFinite(acc)) break;
+        }
+        total = acc;
+      }
+      return fn === "SUMIF_ADD" && !Number.isFinite(total) ? { status: "ERROR", errorCode: "#NUM!" } : { status: "OK", value: total };
     }
     case "SUMIFS":
+    case "SUMIFS_ADD":
     case "LEGACY.SUMIFS": {
-      if (args.length < 3 || args.length % 2 === 0 || (fn === "LEGACY.SUMIFS" && args.some((a) => a.kind === "empty_arg"))) {
+      const isStrictSifs = fn === "LEGACY.SUMIFS" || fn === "SUMIFS_ADD";
+      if (args.length < 3 || args.length % 2 === 0 || (isStrictSifs && args.some((a) => a.kind === "empty_arg"))) {
         return { status: "ERROR", errorCode: "#VALUE!" };
       }
-      if (fn === "LEGACY.SUMIFS" && !resolveAstToRefNode(args[0]!, ctx)) {
+      const r0Sifs = resolveAstToRefNode(args[0]!, ctx);
+      if (isStrictSifs && !r0Sifs) {
         return { status: "ERROR", errorCode: "#VALUE!" };
       }
-      // RT80-11: Exact 2D shape validation via getRangeMatrix!
-      const sumMat = getRangeMatrix(args[0]!, ctx);
+      if (fn === "SUMIFS_ADD" && r0Sifs && ((r0Sifs.kind === "range" && (r0Sifs.start.sheetEnd || r0Sifs.end.sheetEnd)) || (r0Sifs.kind === "ref" && r0Sifs.ref.sheetEnd))) {
+        return { status: "ERROR", errorCode: "#VALUE!" };
+      }
+      // RT80-11, RT128-05 & RT128-06: Exact 2D shape validation, allowErrors on non-matching rows & balanced summation!
+      const sumMat =
+        fn === "SUMIFS_ADD"
+          ? getRangeMatrix(args[0]!, ctx, { allowErrors: true, allowTopLevelError: false })
+          : getRangeMatrix(args[0]!, ctx);
       if (sumMat.status !== "OK") return sumMat;
       const rows = sumMat.matrix.length;
       const cols = sumMat.matrix[0]?.length ?? 0;
-      const pairs: Array<{ mat: EvalScalar[][]; crit: EvalScalar }> = [];
+      const pairs: Array<{ mat: EvalScalar[][]; errs?: Record<string, string>; crit: EvalScalar }> = [];
       for (let i = 1; i + 1 < args.length; i += 2) {
-        if (fn === "LEGACY.SUMIFS" && !resolveAstToRefNode(args[i]!, ctx)) {
+        const refI = resolveAstToRefNode(args[i]!, ctx);
+        if (isStrictSifs && !refI) {
           return { status: "ERROR", errorCode: "#VALUE!" };
         }
-        const cm = getRangeMatrix(args[i]!, ctx);
+        if (fn === "SUMIFS_ADD" && refI && ((refI.kind === "range" && (refI.start.sheetEnd || refI.end.sheetEnd)) || (refI.kind === "ref" && refI.ref.sheetEnd))) {
+          return { status: "ERROR", errorCode: "#VALUE!" };
+        }
+        const cm =
+          fn === "SUMIFS_ADD"
+            ? getRangeMatrix(args[i]!, ctx, { allowErrors: true, allowTopLevelError: false })
+            : getRangeMatrix(args[i]!, ctx);
         if (cm.status !== "OK") return cm;
         if (cm.matrix.length !== rows || (cm.matrix[0]?.length ?? 0) !== cols) {
           return { status: "ERROR", errorCode: "#VALUE!" };
         }
         const cv = evaluateAst(args[i + 1]!, ctx);
         if (cv.status !== "OK") return cv;
-        pairs.push({ mat: cm.matrix, crit: cv.value ?? null });
+        if (fn === "SUMIFS_ADD" && cv.matrixErrors) { const fe = Object.values(cv.matrixErrors)[0]; if (fe) return { status: "ERROR", errorCode: fe }; }
+        if (fn === "SUMIFS_ADD" && (cv.matrix || cv.lambda)) return { status: "ERROR", errorCode: "#VALUE!" };
+        pairs.push({ mat: cm.matrix, errs: cm.matrixErrors, crit: cv.value ?? null });
       }
-      let total = 0;
+      const matchedSumVals: number[] = [];
       for (let r = 0; r < rows; r++) {
         for (let c = 0; c < cols; c++) {
-          if (pairs.every((p) => matchesCriteria(p.mat[r]?.[c] ?? null, p.crit))) {
+          const cellKey = `${r},${c}`;
+          if (pairs.every((p) => !p.errs?.[cellKey] && matchesCriteria(p.mat[r]?.[c] ?? null, p.crit))) {
+            const sumErr = sumMat.matrixErrors?.[cellKey];
+            if (sumErr) return { status: "ERROR", errorCode: sumErr };
             const sv = sumMat.matrix[r]?.[c];
-            if (typeof sv === "number" && Number.isFinite(sv)) total += sv;
+            if (typeof sv === "number") {
+              if (!Number.isFinite(sv)) { if (fn === "SUMIFS_ADD") return { status: "ERROR", errorCode: "#NUM!" }; continue; }
+              matchedSumVals.push(sv);
+            }
           }
         }
       }
-      return { status: "OK", value: total };
+      let total = matchedSumVals.reduce((a, b) => a + b, 0);
+      if (fn === "SUMIFS_ADD" && !Number.isFinite(total)) {
+        const pos = matchedSumVals.filter((x) => x >= 0);
+        const neg = matchedSumVals.filter((x) => x < 0);
+        let acc = 0;
+        let pi = 0;
+        let ni = 0;
+        while (pi < pos.length || ni < neg.length) {
+          if (pi < pos.length && (acc <= 0 || ni >= neg.length)) acc += pos[pi++]!;
+          else acc += neg[ni++]!;
+          if (!Number.isFinite(acc)) break;
+        }
+        total = acc;
+      }
+      return fn === "SUMIFS_ADD" && !Number.isFinite(total) ? { status: "ERROR", errorCode: "#NUM!" } : { status: "OK", value: total };
     }
     case "SUMPRODUCT":
     case "SUMPRODUCT_ADD":
@@ -3595,6 +3740,7 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       return { status: "ERROR", errorCode: "#NUM!" };
     }
     case "PERCENTILE":
+    case "PERCENTILE_ADD":
     case "LEGACY.PERCENTILE":
     case "PERCENTILE.INC":
     case "PERCENTILE.INC_ADD":
@@ -3603,7 +3749,7 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       if (args[0]!.kind === "empty_arg" || args[1]!.kind === "empty_arg") {
         return { status: "ERROR", errorCode: "#VALUE!" };
       }
-      const isAddPct = fn === "PERCENTILE.INC_ADD";
+      const isAddPct = fn === "PERCENTILE.INC_ADD" || fn === "PERCENTILE_ADD";
       const isLegacyPct = isAddPct || fn === "LEGACY.PERCENTILE" || fn === "LEGACY.PERCENTILE.INC";
       // RT5-15 + RT46-08 + RT46-09 + RT117-10/13/22: Unwrap VSTACK/matrices, reject non-finite & non-scalar k!
       const nums: number[] = [];
@@ -3613,7 +3759,16 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
           ? resolveAstToRefNode(a0, ctx)
           : null;
       if (a0.kind === "range" || a0.kind === "ref" || resolvedA0Pct !== null) {
-        const r = collectRangeCells(resolvedA0Pct ?? a0, ctx);
+        const refNodePct = resolvedA0Pct ?? a0;
+        // RT128-07: Reject 3D sheet ranges in PERCENTILE_ADD / PERCENTILE.INC_ADD with #VALUE! instead of UNSUPPORTED!
+        if (
+          isAddPct &&
+          ((refNodePct.kind === "range" && (refNodePct.start.sheetEnd || refNodePct.end.sheetEnd)) ||
+            (refNodePct.kind === "ref" && refNodePct.ref.sheetEnd))
+        ) {
+          return { status: "ERROR", errorCode: "#VALUE!" };
+        }
+        const r = collectRangeCells(refNodePct, ctx);
         if (r.status !== "OK") return r;
         for (const v of r.values) {
           if (typeof v === "number") {
@@ -3998,6 +4153,7 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       return Number.isFinite(val) ? { status: "OK", value: val } : { status: "ERROR", errorCode: "#NUM!" };
     }
     case "QUARTILE":
+    case "QUARTILE_ADD":
     case "LEGACY.QUARTILE":
     case "QUARTILE.INC":
     case "QUARTILE.INC_ADD":
@@ -4006,7 +4162,7 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       if (args[0]!.kind === "empty_arg" || args[1]!.kind === "empty_arg") {
         return { status: "ERROR", errorCode: "#VALUE!" };
       }
-      const isAddQ = fn === "QUARTILE.INC_ADD";
+      const isAddQ = fn === "QUARTILE.INC_ADD" || fn === "QUARTILE_ADD";
       const isLegacyQ = isAddQ || fn === "LEGACY.QUARTILE" || fn === "LEGACY.QUARTILE.INC";
       const nums: number[] = [];
       const a0 = args[0]!;
@@ -4015,7 +4171,16 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
           ? resolveAstToRefNode(a0, ctx)
           : null;
       if (a0.kind === "range" || a0.kind === "ref" || resolvedA0Q !== null) {
-        const r = collectRangeCells(resolvedA0Q ?? a0, ctx);
+        const refNodeQ = resolvedA0Q ?? a0;
+        // RT128-07: Reject 3D sheet ranges in QUARTILE_ADD / QUARTILE.INC_ADD with #VALUE! instead of UNSUPPORTED!
+        if (
+          isAddQ &&
+          ((refNodeQ.kind === "range" && (refNodeQ.start.sheetEnd || refNodeQ.end.sheetEnd)) ||
+            (refNodeQ.kind === "ref" && refNodeQ.ref.sheetEnd))
+        ) {
+          return { status: "ERROR", errorCode: "#VALUE!" };
+        }
+        const r = collectRangeCells(refNodeQ, ctx);
         if (r.status !== "OK") return r;
         for (const v of r.values) {
           if (typeof v === "number") {
@@ -4263,20 +4428,42 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       return Number.isFinite(cov) ? { status: "OK", value: cov } : { status: "ERROR", errorCode: "#NUM!" };
     }
     case "AVERAGEIF":
+    case "AVERAGEIF_ADD":
     case "LEGACY.AVERAGEIF": {
-      if (args.length < 2 || args.length > 3 || (fn === "LEGACY.AVERAGEIF" && args.some((a) => a.kind === "empty_arg"))) {
+      const isStrictAif = fn === "LEGACY.AVERAGEIF" || fn === "AVERAGEIF_ADD";
+      if (args.length < 2 || args.length > 3 || (isStrictAif && args.some((a) => a.kind === "empty_arg"))) {
         return { status: "ERROR", errorCode: "#VALUE!" };
       }
-      if (fn === "LEGACY.AVERAGEIF") {
-        if (!resolveAstToRefNode(args[0]!, ctx)) return { status: "ERROR", errorCode: "#VALUE!" };
-        if (args[2] && !resolveAstToRefNode(args[2], ctx)) return { status: "ERROR", errorCode: "#VALUE!" };
+      const r0Aif = resolveAstToRefNode(args[0]!, ctx);
+      const r2Aif = args[2] ? resolveAstToRefNode(args[2], ctx) : null;
+      if (isStrictAif) {
+        if (!r0Aif) return { status: "ERROR", errorCode: "#VALUE!" };
+        if (args[2] && !r2Aif) return { status: "ERROR", errorCode: "#VALUE!" };
       }
-      // RT7-06 & RT7-09: Exact 2D shape validation & overflow-safe scaled average!
-      const critMat = getRangeMatrix(args[0]!, ctx);
+      if (fn === "AVERAGEIF_ADD") {
+        if (r0Aif && ((r0Aif.kind === "range" && (r0Aif.start.sheetEnd || r0Aif.end.sheetEnd)) || (r0Aif.kind === "ref" && r0Aif.ref.sheetEnd))) {
+          return { status: "ERROR", errorCode: "#VALUE!" };
+        }
+        if (r2Aif && ((r2Aif.kind === "range" && (r2Aif.start.sheetEnd || r2Aif.end.sheetEnd)) || (r2Aif.kind === "ref" && r2Aif.ref.sheetEnd))) {
+          return { status: "ERROR", errorCode: "#VALUE!" };
+        }
+      }
+      // RT7-06, RT7-09 & RT128-05: Exact 2D shape validation, allowErrors on non-matching rows & overflow-safe scaled average!
+      const critMat =
+        fn === "AVERAGEIF_ADD"
+          ? getRangeMatrix(args[0]!, ctx, { allowErrors: true, allowTopLevelError: false })
+          : getRangeMatrix(args[0]!, ctx);
       if (critMat.status !== "OK") return critMat;
       const crit = evaluateAst(args[1]!, ctx);
       if (crit.status !== "OK") return crit;
-      const avgMat = args[2] && args[2].kind !== "empty_arg" ? getRangeMatrix(args[2], ctx) : critMat;
+      if (fn === "AVERAGEIF_ADD" && crit.matrixErrors) { const fe = Object.values(crit.matrixErrors)[0]; if (fe) return { status: "ERROR", errorCode: fe }; }
+      if (fn === "AVERAGEIF_ADD" && (crit.matrix || crit.lambda)) return { status: "ERROR", errorCode: "#VALUE!" };
+      const avgMat =
+        args[2] && args[2].kind !== "empty_arg"
+          ? fn === "AVERAGEIF_ADD"
+            ? getRangeMatrix(args[2], ctx, { allowErrors: true, allowTopLevelError: false })
+            : getRangeMatrix(args[2], ctx)
+          : critMat;
       if (avgMat.status !== "OK") return avgMat;
       if (
         avgMat.matrix.length !== critMat.matrix.length ||
@@ -4289,9 +4476,16 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
         const cRow = critMat.matrix[r]!;
         const aRow = avgMat.matrix[r]!;
         for (let c = 0; c < cRow.length; c++) {
+          const cellKey = `${r},${c}`;
+          if (critMat.matrixErrors?.[cellKey]) continue;
           if (matchesCriteria(cRow[c] ?? null, crit.value ?? null)) {
+            const avgErr = avgMat.matrixErrors?.[cellKey];
+            if (avgErr) return { status: "ERROR", errorCode: avgErr };
             const av = aRow[c];
-            if (typeof av === "number" && Number.isFinite(av)) matched.push(av);
+            if (typeof av === "number") {
+              if (!Number.isFinite(av)) { if (fn === "AVERAGEIF_ADD") return { status: "ERROR", errorCode: "#NUM!" }; continue; }
+              matched.push(av);
+            }
           }
         }
       }
@@ -4305,16 +4499,24 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       return Number.isFinite(avg) ? { status: "OK", value: avg } : { status: "ERROR", errorCode: "#NUM!" };
     }
     case "AVERAGEIFS":
+    case "AVERAGEIFS_ADD":
     case "LEGACY.AVERAGEIFS":
     case "MAXIFS":
+    case "MAXIFS_ADD":
     case "LEGACY.MAXIFS":
     case "MINIFS":
+    case "MINIFS_ADD":
     case "LEGACY.MINIFS": {
-      const isLegacyIfs = fn === "LEGACY.AVERAGEIFS" || fn === "LEGACY.MAXIFS" || fn === "LEGACY.MINIFS";
+      const isAddIfs = fn === "AVERAGEIFS_ADD" || fn === "MAXIFS_ADD" || fn === "MINIFS_ADD";
+      const isLegacyIfs = isAddIfs || fn === "LEGACY.AVERAGEIFS" || fn === "LEGACY.MAXIFS" || fn === "LEGACY.MINIFS";
       if (args.length < 3 || (args.length - 1) % 2 !== 0 || (isLegacyIfs && args.some((a) => a.kind === "empty_arg"))) {
         return { status: "ERROR", errorCode: "#VALUE!" };
       }
-      if (isLegacyIfs && !resolveAstToRefNode(args[0]!, ctx)) {
+      const r0Ifs = resolveAstToRefNode(args[0]!, ctx);
+      if (isLegacyIfs && !r0Ifs) {
+        return { status: "ERROR", errorCode: "#VALUE!" };
+      }
+      if (isAddIfs && r0Ifs && ((r0Ifs.kind === "range" && (r0Ifs.start.sheetEnd || r0Ifs.end.sheetEnd)) || (r0Ifs.kind === "ref" && r0Ifs.ref.sheetEnd))) {
         return { status: "ERROR", errorCode: "#VALUE!" };
       }
       // RT7-06, RT7-09 & RT84-04: Exact 2D shape validation, allowErrors on non-matching rows, scaled overflow-safe average & stack-safe loop min/max!
@@ -4324,7 +4526,11 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       const cols = targetMat.matrix[0]?.length ?? 0;
       const pairs: Array<{ mat: EvalScalar[][]; errs?: Record<string, string>; crit: EvalScalar }> = [];
       for (let i = 1; i + 1 < args.length; i += 2) {
-        if (isLegacyIfs && !resolveAstToRefNode(args[i]!, ctx)) {
+        const refI = resolveAstToRefNode(args[i]!, ctx);
+        if (isLegacyIfs && !refI) {
+          return { status: "ERROR", errorCode: "#VALUE!" };
+        }
+        if (isAddIfs && refI && ((refI.kind === "range" && (refI.start.sheetEnd || refI.end.sheetEnd)) || (refI.kind === "ref" && refI.ref.sheetEnd))) {
           return { status: "ERROR", errorCode: "#VALUE!" };
         }
         const cm = getRangeMatrix(args[i]!, ctx, { allowErrors: true, allowTopLevelError: false });
@@ -4334,6 +4540,8 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
         }
         const cv = evaluateAst(args[i + 1]!, ctx);
         if (cv.status !== "OK") return cv;
+        if (isAddIfs && cv.matrixErrors) { const fe = Object.values(cv.matrixErrors)[0]; if (fe) return { status: "ERROR", errorCode: fe }; }
+        if (isAddIfs && (cv.matrix || cv.lambda)) return { status: "ERROR", errorCode: "#VALUE!" };
         pairs.push({ mat: cm.matrix, errs: cm.matrixErrors, crit: cv.value ?? null });
       }
       const matched: number[] = [];
@@ -4344,11 +4552,14 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
             const targetErr = targetMat.matrixErrors?.[cellKey];
             if (targetErr) return { status: "ERROR", errorCode: targetErr };
             const v = targetMat.matrix[r]?.[c];
-            if (typeof v === "number" && Number.isFinite(v)) matched.push(v);
+            if (typeof v === "number") {
+              if (!Number.isFinite(v)) { if (isAddIfs) return { status: "ERROR", errorCode: "#NUM!" }; continue; }
+              matched.push(v);
+            }
           }
         }
       }
-      if (fn === "AVERAGEIFS" || fn === "LEGACY.AVERAGEIFS") {
+      if (fn === "AVERAGEIFS" || fn === "AVERAGEIFS_ADD" || fn === "LEGACY.AVERAGEIFS") {
         if (matched.length === 0) return { status: "ERROR", errorCode: "#DIV/0!" };
         let maxAbs = 0;
         for (const v of matched) if (Math.abs(v) > maxAbs) maxAbs = Math.abs(v);
@@ -4360,7 +4571,7 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       }
       if (matched.length === 0) return { status: "OK", value: 0 };
       let best = matched[0]!;
-      const isMaxIfs = fn === "MAXIFS" || fn === "LEGACY.MAXIFS";
+      const isMaxIfs = fn === "MAXIFS" || fn === "MAXIFS_ADD" || fn === "LEGACY.MAXIFS";
       for (let i = 1; i < matched.length; i++) {
         const v = matched[i]!;
         if (isMaxIfs ? v > best : v < best) best = v;
