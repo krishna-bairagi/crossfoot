@@ -351,6 +351,9 @@ import {
   formatPppMoney,
   renderPppInfraMarkdown,
   runPppInfraAudit,
+  formatSubLineMoney,
+  renderFundFinanceSubLineMarkdown,
+  runFundFinanceSubLineAudit,
   formatChemUnitMoney,
   buildSaasAuditMemoMarkdown,
   buildSignOffLedgerCsv,
@@ -613,6 +616,7 @@ import {
   type TradeFinanceAuditReport,
   type AircraftEetcAuditReport,
   type PppInfraAuditReport,
+  type SubLineAuditReport,
   type ReviewerSignOff,
   type RoundingMode,
   type SaasCohortAuditReport,
@@ -765,6 +769,7 @@ import {
   exportTradeFinanceAuditXlsx,
   exportAircraftEetcAuditXlsx,
   exportPppInfraAuditXlsx,
+  exportFundFinanceSubLineAuditXlsx,
   exportSaasCohortAuditXlsx,
   exportSensitivityXlsx,
   exportSurgicalAuditedXlsx,
@@ -1006,6 +1011,7 @@ interface StudioState {
   tradeFinReport: TradeFinanceAuditReport | null;
   eetcReport: AircraftEetcAuditReport | null;
   pppReport: PppInfraAuditReport | null;
+  subLineReport: SubLineAuditReport | null;
   dealRoomReport: DealRoomDiligenceReport | null;
   activeExcelRiskKind: string | null;
   excelRiskCursor: number;
@@ -1190,6 +1196,7 @@ const state: StudioState = {
   tradeFinReport: null,
   eetcReport: null,
   pppReport: null,
+  subLineReport: null,
   dealRoomReport: null,
   activeExcelRiskKind: null,
   excelRiskCursor: 0,
@@ -1939,6 +1946,8 @@ async function switchActiveBinderDoc(idx: number): Promise<void> {
   resetEetcCopyState();
   state.pppReport = null;
   resetPppCopyState();
+  state.subLineReport = null;
+  resetSubLineCopyState();
   divRecapCopyGen++;
   if (divRecapCopyTimer) {
     clearTimeout(divRecapCopyTimer);
@@ -2153,6 +2162,8 @@ async function loadSamplePack(packId: string, opts?: { preserveBanner?: boolean 
   resetEetcCopyState();
   state.pppReport = null;
   resetPppCopyState();
+  state.subLineReport = null;
+  resetSubLineCopyState();
   document.getElementById("binder-panel")?.classList.add("hidden");
   document.getElementById("model-diff-panel")?.classList.add("hidden");
   document.getElementById("export-model-diff-xlsx-btn")?.classList.add("hidden");
@@ -2454,6 +2465,12 @@ function recomputeReportAndRender(): void {
     else {
       state.pppReport = null;
       resetPppCopyState();
+    }
+    const subLinePanelSolo = document.getElementById("subline-panel");
+    if (subLinePanelSolo && !subLinePanelSolo.classList.contains("hidden")) recomputeAndRenderSubLinePanel();
+    else {
+      state.subLineReport = null;
+      resetSubLineCopyState();
     }
     return;
   }
@@ -3369,6 +3386,13 @@ function recomputeReportAndRender(): void {
   } else {
     state.pppReport = null;
     resetPppCopyState();
+  }
+  const subLinePanel = document.getElementById("subline-panel");
+  if (subLinePanel && !subLinePanel.classList.contains("hidden")) {
+    recomputeAndRenderSubLinePanel();
+  } else {
+    state.subLineReport = null;
+    resetSubLineCopyState();
   }
   // RT11-15: Keep #ixbrl-facts-view synced on materiality/rounding/recipe changes!
   if (state.ixbrlResult) {
@@ -4588,6 +4612,8 @@ function resetByodSessionState(): void {
   resetEetcCopyState();
   state.pppReport = null;
   resetPppCopyState();
+  state.subLineReport = null;
+  resetSubLineCopyState();
   document.getElementById("binder-panel")?.classList.add("hidden");
   document.getElementById("model-diff-panel")?.classList.add("hidden");
   document.getElementById("export-model-diff-xlsx-btn")?.classList.add("hidden");
@@ -5596,6 +5622,7 @@ function wireEvents(): void {
       closeTradeFinPanel();
       closeEetcPanel();
       closePppPanel();
+      closeSubLinePanel();
       return;
     }
 
@@ -6281,6 +6308,7 @@ function wireEvents(): void {
   wireTradeFinPanelEvents();
   wireEetcPanelEvents();
   wirePppPanelEvents();
+  wireSubLinePanelEvents();
   wireDealRoomPanelEvents();
   wireManualSnipDrag();
 }
@@ -6441,6 +6469,8 @@ function resetSensitivityAndRiskUi(): void {
   resetEetcCopyState();
   state.pppReport = null;
   resetPppCopyState();
+  state.subLineReport = null;
+  resetSubLineCopyState();
   state.dealRoomReport = null;
   lastSensWorkbookFileName = "";
   const sensPanel = document.getElementById("sensitivity-panel");
@@ -8520,6 +8550,20 @@ function resetSensitivityAndRiskUi(): void {
   if (pppGrid) clearChildren(pppGrid);
   const pppTbody = document.getElementById("ppp-checks-tbody");
   if (pppTbody) clearChildren(pppTbody);
+  document.getElementById("subline-panel")?.classList.add("hidden");
+  document.getElementById("open-subline-btn")?.setAttribute("aria-expanded", "false");
+  state.subLineReport = null;
+  const subLineSummary = document.getElementById("subline-summary");
+  if (subLineSummary) subLineSummary.textContent = "";
+  const subLineExpBtn = document.getElementById("subline-export-xlsx-btn") as HTMLButtonElement | null;
+  if (subLineExpBtn) subLineExpBtn.disabled = true;
+  const subLineCopyBtn = document.getElementById("subline-copy-md-btn") as HTMLButtonElement | null;
+  resetSubLineCopyState();
+  if (subLineCopyBtn) subLineCopyBtn.disabled = true;
+  const subLineGrid = document.getElementById("subline-summary-grid");
+  if (subLineGrid) clearChildren(subLineGrid);
+  const subLineTbody = document.getElementById("subline-checks-tbody");
+  if (subLineTbody) clearChildren(subLineTbody);
   const autoGrid = document.getElementById("auto-summary-grid");
   if (autoGrid) clearChildren(autoGrid);
   const autoTbody = document.getElementById("auto-checks-tbody");
@@ -41913,6 +41957,251 @@ function wirePppPanelEvents(): void {
       if (gen === pppCopyGen) {
         copyMdBtn.textContent = "Copy PPP Memo";
         showErrorBanner("Clipboard write blocked by browser — download PPP / Infra .xlsx instead.");
+      }
+    }
+  });
+}
+
+// ── v16.1.0 (1,740 CANONICAL FUNCTIONS · 39th ENTERPRISE SUPER-ENGINE): Fund Finance, Subscription Line & NAV Lending Drawer ──
+let subLineCopyGen = 0;
+let subLineCopyTimer: ReturnType<typeof setTimeout> | null = null;
+
+function resetSubLineCopyState(): void {
+  subLineCopyGen++;
+  if (subLineCopyTimer) {
+    clearTimeout(subLineCopyTimer);
+    subLineCopyTimer = null;
+  }
+  const copyBtn = document.getElementById("subline-copy-md-btn");
+  if (copyBtn) copyBtn.textContent = "Copy Sub-Line Memo";
+}
+
+function closeSubLinePanel(): void {
+  const panel = document.getElementById("subline-panel");
+  const openBtn = document.getElementById("open-subline-btn");
+  if (panel) panel.classList.add("hidden");
+  if (openBtn) openBtn.setAttribute("aria-expanded", "false");
+  resetSubLineCopyState();
+}
+
+function recomputeAndRenderSubLinePanel(): void {
+  const summaryEl = document.getElementById("subline-summary");
+  const gridEl = document.getElementById("subline-summary-grid");
+  const tbody = document.getElementById("subline-checks-tbody");
+  const exportBtn = document.getElementById("subline-export-xlsx-btn") as HTMLButtonElement | null;
+  const copyBtn = document.getElementById("subline-copy-md-btn") as HTMLButtonElement | null;
+  if (!summaryEl || !gridEl || !tbody) return;
+  resetSubLineCopyState();
+  clearChildren(gridEl);
+  clearChildren(tbody);
+
+  const activePdfRaw = state.pdfModel && (state.pdfModel.tables.length > 0 || state.pdfModel.narrativeClaims.length > 0) ? state.pdfModel : undefined;
+  const activePdf = activePdfRaw
+    ? applyTableScaleOverrides(activePdfRaw, state.tableScaleOverrides, state.roundingMode)
+    : undefined;
+  if (!state.xlsxModel && !activePdf) {
+    summaryEl.textContent = "Upload an Excel (.xlsx / .csv) or PDF Fund Finance / Sub-Line model first.";
+    if (exportBtn) exportBtn.disabled = true;
+    if (copyBtn) copyBtn.disabled = true;
+    state.subLineReport = null;
+    return;
+  }
+
+  const matDollars = Number(state.materialityMicro) / 1_000_000;
+  const matSelectEl = document.getElementById("materiality-select") as HTMLSelectElement | null;
+  const explicitZeroMat = Boolean(matSelectEl && matSelectEl.value === "custom" && matDollars === 0);
+  const report = runFundFinanceSubLineAudit({
+    xlsxModel: state.xlsxModel ?? undefined,
+    pdfModel: activePdf,
+    options: { materiality: matDollars > 0 ? matDollars : explicitZeroMat ? 0 : undefined },
+  });
+  state.subLineReport = report;
+
+  if (report.overallStatus === "INCOMPLETE") {
+    summaryEl.textContent = report.warnings[0] || "No Institutional Fund Finance / Subscription Line / NAV Lending model detected.";
+    if (exportBtn) exportBtn.disabled = true;
+    if (copyBtn) copyBtn.disabled = true;
+    return;
+  }
+  if (exportBtn) exportBtn.disabled = false;
+  if (copyBtn) copyBtn.disabled = false;
+
+  const m = report.metrics;
+  const ccy = m.currency || "USD";
+  const fm = (v?: number) => (v !== undefined && Number.isFinite(v) ? formatSubLineMoney(v, ccy) : "—");
+  const fp = (v?: number) => (v !== undefined && Number.isFinite(v) ? `${v.toFixed(2)}%` : "—");
+  const fx = (v?: number) => (v !== undefined && Number.isFinite(v) ? `${v.toFixed(2)}x` : "—");
+  const warnSuffix = report.warnings.length > 0 ? ` · ⚠ ${report.warnings.length} note${report.warnings.length === 1 ? "" : "s"}` : "";
+  summaryEl.textContent = `Fund Fin / Sub-Line ${m.subLineScore}/100 (${m.subLineGrade}) · ${report.overallStatus} · Net BB ${fm(m.netBorrowingBase)} · BB Cov ${fx(m.borrowingBaseCoverageX)} · NAV LTV ${fp(m.navLtvPct)} · ${report.passCount} Pass · ${report.warningCount} Watch · ${report.failCount} Fail${warnSuffix}`;
+
+  const cardSt = (list: SubLineAuditReport["checks"]): "PASS" | "WARNING" | "FAIL" | "N/A" =>
+    list.length === 0 ? "N/A" : list.some((c) => c.status === "FAIL") ? "FAIL" : list.some((c) => c.status === "WARNING") ? "WARNING" : "PASS";
+  const addCard = (title: string, status: "PASS" | "WARNING" | "FAIL" | "N/A", lines: string[]) => {
+    const card = el("div", "covenant-card");
+    const head = el("div", "covenant-card-head");
+    head.appendChild(el("strong", "", title));
+    head.appendChild(
+      el(
+        "span",
+        `sev-badge ${status === "FAIL" ? "sev-red" : status === "WARNING" ? "sev-amber" : status === "N/A" ? "" : "sev-green"}`,
+        status === "WARNING" ? "WATCH" : status,
+      ),
+    );
+    card.appendChild(head);
+    for (const ln of lines) card.appendChild(el("div", "mono-sm", ln));
+    gridEl.appendChild(card);
+  };
+
+  const cErr = report.checks.filter((c) => c.kind === "SUBLINE_EVAL_ERROR");
+  const cUnc = report.checks.filter((c) => c.kind === "SUBLINE_UNCALLED_BRIDGE");
+  const cBb = report.checks.filter((c) => c.kind === "SUBLINE_BORROWING_BASE");
+  const cNav = report.checks.filter((c) => c.kind === "SUBLINE_NAV_FACILITY");
+  const cLp = report.checks.filter((c) => c.kind === "SUBLINE_LP_SCHEDULE");
+
+  if (cErr.length > 0) {
+    addCard("Formula Integrity Gate", "FAIL", [
+      `${cErr.length} live formula error${cErr.length === 1 ? "" : "s"} detected on Fund Finance / Sub-Line sheets`,
+      "Borrowing Base & NAV LTV proofs cannot be certified until broken formulas are fixed",
+    ]);
+  }
+  addCard("Uncalled Capital & LP Tiers", cardSt(cUnc), [
+    `Commitments: ${fm(m.totalFundCommitments)} · Uncalled: ${fm(m.uncalledCapitalCommitments)} (${fp(m.calledCapitalPct)} called)`,
+    `Included: ${fp(m.includedLpSharePct)} · Excluded: ${fp(m.excludedLpSharePct)}`,
+  ]);
+  addCard("Borrowing Base & Headroom", cardSt(cBb), [
+    `Net BB: ${fm(m.netBorrowingBase)} · Eff Adv: ${fp(m.effectiveAdvanceRatePct)} · Usage: ${fm(m.totalFacilityUsage)}`,
+    `Headroom: ${fm(m.availableBorrowingCapacity)} · BB Cov: ${fx(m.borrowingBaseCoverageX)} · Unfunded Cov: ${fx(m.unfundedCoverageX)}`,
+  ]);
+  addCard("NAV Lending Covenants", cardSt(cNav), [
+    `Eligible NAV: ${fm(m.eligiblePortfolioNav)} · NAV Debt: ${fm(m.navFacilityDebt)} · LTV: ${fp(m.navLtvPct)}`,
+    `Asset Cov: ${fx(m.navAssetCoverageX)} · Companies: ${m.eligiblePortfolioCount ?? "—"} · Top-1: ${fp(m.topPortfolioAssetSharePct)}`,
+  ]);
+  if (cLp.length > 0) {
+    addCard("LP Borrowing-Base Roster", cardSt(cLp), [
+      `LPs Audited: ${m.lpRosterCount} · Roster Uncalled: ${fm(m.rosterTotalUncalled)}`,
+      `Roster Borrowing Base: ${fm(m.rosterTotalBorrowingBase)}`,
+    ]);
+  }
+
+  const fmtVal = (v: number | undefined, unit: SubLineAuditReport["checks"][number]["unit"], c: string) => {
+    if (v === undefined || !Number.isFinite(v)) return "—";
+    if (unit === "PCT") return `${v.toFixed(2)}%`;
+    if (unit === "MULTIPLE") return `${v.toFixed(2)}x`;
+    if (unit === "COUNT") return `${v.toFixed(0)}`;
+    return formatSubLineMoney(v, c);
+  };
+
+  const validSheetNames = new Set((state.xlsxModel?.sheets ?? []).map((s) => s.name.toLowerCase()));
+  for (const c of report.checks) {
+    const tr = el("tr");
+    tr.appendChild(el("td", "mono-sm", c.id));
+    const tdDesc = el("td");
+    tdDesc.appendChild(el("div", "fw-600", c.title));
+    tdDesc.appendChild(el("div", "mono-sm muted", c.detail));
+    tr.appendChild(tdDesc);
+    tr.appendChild(el("td", "mono-sm", fmtVal(c.expectedValue, c.unit, c.currency || ccy)));
+    tr.appendChild(el("td", "mono-sm", fmtVal(c.actualValue, c.unit, c.currency || ccy)));
+    const tdRefs = el("td");
+    const seenRefKeys = new Set<string>();
+    const uniqRefs = c.refs.filter((r) => {
+      const k = `${r.sourceKind ?? "xlsx"}:${r.sheet}!${r.address}`;
+      if (seenRefKeys.has(k)) return false;
+      seenRefKeys.add(k);
+      return true;
+    });
+    if (uniqRefs.length === 0) {
+      tdRefs.appendChild(el("span", "mono-sm muted", "—"));
+    } else {
+      uniqRefs.forEach((r, idx) => {
+        if (idx > 0) tdRefs.appendChild(document.createTextNode(" "));
+        if (r.sourceKind !== "pdf" && validSheetNames.has(r.sheet.toLowerCase())) {
+          const btn = el("button", "cell-jump-btn mono-sm", `${r.sheet}!${r.address}`);
+          btn.type = "button";
+          btn.addEventListener("click", () => jumpToWorkbookCell(r.sheet, r.address));
+          tdRefs.appendChild(btn);
+        } else {
+          const refText = r.sourceKind === "pdf" ? `${r.sheet} (${r.address})` : `${r.sheet}!${r.address}`;
+          tdRefs.appendChild(el("span", "mono-sm muted", refText));
+        }
+      });
+    }
+    tr.appendChild(tdRefs);
+    const tdSt = el("td");
+    tdSt.appendChild(
+      el(
+        "span",
+        `sev-badge ${c.status === "FAIL" ? "sev-red" : c.status === "WARNING" ? "sev-amber" : "sev-green"}`,
+        c.status === "WARNING" ? "WATCH" : c.status,
+      ),
+    );
+    tr.appendChild(tdSt);
+    tbody.appendChild(tr);
+  }
+}
+
+function wireSubLinePanelEvents(): void {
+  const openBtn = document.getElementById("open-subline-btn");
+  const closeBtn = document.getElementById("close-subline-btn");
+  const panel = document.getElementById("subline-panel");
+  const exportXlsxBtn = document.getElementById("subline-export-xlsx-btn");
+  const copyMdBtn = document.getElementById("subline-copy-md-btn");
+
+  openBtn?.addEventListener("click", () => {
+    if (!panel) return;
+    const isHidden = panel.classList.contains("hidden");
+    if (isHidden) {
+      panel.classList.remove("hidden");
+      openBtn.setAttribute("aria-expanded", "true");
+      recomputeAndRenderSubLinePanel();
+    } else {
+      closeSubLinePanel();
+    }
+  });
+  closeBtn?.addEventListener("click", () => closeSubLinePanel());
+
+  exportXlsxBtn?.addEventListener("click", () => {
+    if (!state.subLineReport) recomputeAndRenderSubLinePanel();
+    if (!state.subLineReport || state.subLineReport.overallStatus === "INCOMPLETE") return;
+    try {
+      const bytes = exportFundFinanceSubLineAuditXlsx(state.subLineReport, state.engagement);
+      const base =
+        state.subLineReport.sourceName
+          .replace(/\.(?:xlsx|csv|tsv|pdf)$/i, "")
+          .replace(/[^A-Za-z0-9._-]+/g, "_")
+          .replace(/^\.+/, "")
+          .slice(0, 48) || "fund_finance_subline";
+      triggerDownload(bytes, `${base}_FundFin_SubLine_Audit.xlsx`, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+    } catch (err) {
+      showErrorBanner(`Fund Fin / Sub-Line .xlsx export failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  });
+
+  copyMdBtn?.addEventListener("click", async () => {
+    if (!state.subLineReport) recomputeAndRenderSubLinePanel();
+    if (!state.subLineReport || state.subLineReport.overallStatus === "INCOMPLETE") return;
+    const gen = ++subLineCopyGen;
+    if (subLineCopyTimer) {
+      clearTimeout(subLineCopyTimer);
+      subLineCopyTimer = null;
+    }
+    const md = renderFundFinanceSubLineMarkdown(state.subLineReport, state.engagement)
+      .replace(/\r\n?/g, "\n")
+      .replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f\u00AD\u061C\u200B-\u200F\u2028-\u202E\u2060-\u2069\uFEFF]/g, "?");
+    copyMdBtn.textContent = "Copy Sub-Line Memo";
+    try {
+      await navigator.clipboard.writeText(md);
+      if (gen !== subLineCopyGen || panel?.classList.contains("hidden")) return;
+      copyMdBtn.textContent = "Copied Sub-Line Memo ✓";
+      if (subLineCopyTimer) clearTimeout(subLineCopyTimer);
+      subLineCopyTimer = setTimeout(() => {
+        if (gen !== subLineCopyGen) return;
+        copyMdBtn.textContent = "Copy Sub-Line Memo";
+        subLineCopyTimer = null;
+      }, 2000);
+    } catch {
+      if (gen === subLineCopyGen) {
+        copyMdBtn.textContent = "Copy Sub-Line Memo";
+        showErrorBanner("Clipboard write blocked by browser — download Sub-Line .xlsx instead.");
       }
     }
   });

@@ -380,6 +380,7 @@
         <button id="open-tradefin-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="tradefin-panel" title="Audit Institutional Trade Finance, Supply-Chain Factoring, Letters of Credit (LC), Borrowing-Base Receivables Dilution, Forfaiting Yield &amp; Obligor Credit Insurance">Trade Finance / LC</button>
         <button id="open-eetc-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="eetc-panel" title="Audit Institutional Securitized Equipment, Aircraft &amp; Railcar Leasing ABS / EETC (LTV Cascade, LRF, DSCR, 18-Month Liquidity Facility, Maintenance Reserves &amp; Fleet Schedule)">Aircraft / EETC</button>
         <button id="open-ppp-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="ppp-panel" title="Audit Institutional Infrastructure Debt &amp; Public-Private Partnership (PPP / P3) Availability-Payment Concessions (ADSCR, LLCR, PLCR, Tail, DSRA, MMRA, Handback &amp; Waterfall)">PPP / Infra Debt</button>
+        <button id="open-subline-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="subline-panel" title="Audit Institutional Fund Finance, Subscription Credit Facility (Sub-Line) &amp; NAV Lending Borrowing Bases (Uncalled LP Tiers, Advance Rates, Concentration Caps, NAV LTV &amp; LP Roster)">Fund Fin / Sub-Line</button>
         <button id="open-dealroom-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="dealroom-panel" title="Run Unified 100-Pillar Institutional IC Deal-Room Diligence Suite &amp; Composite Score">IC Deal-Room Suite</button>
         <button id="open-model-diff-btn" class="mini-btn" type="button" title="Compare Excel Model v1 vs v2 cell-by-cell & formula-by-formula">Excel v1 vs v2 Diff</button>
         <button id="rollover-btn" class="mini-btn hidden" type="button">Compare Prior Q3 (Rollover)</button>
@@ -4747,6 +4748,37 @@
       </div>
     </section>
 
+    <!-- v16.1.0 (1,740 CANONICAL FUNCTIONS · 39th ENTERPRISE SUPER-ENGINE): Interactive Fund Finance, Subscription Line & NAV Lending Borrowing-Base Drawer -->
+    <section id="subline-panel" class="panel subline-panel hidden" role="region" aria-label="Institutional Fund Finance, Subscription Credit Facility and NAV Lending Borrowing Base Audit">
+      <div class="panel-head">
+        <div class="pane-controls">
+          <h2>Fund Finance, Subscription Line (Sub-Line) &amp; NAV Lending Borrowing-Base Audit</h2>
+          <span id="subline-summary" class="mono-sm" aria-live="polite"></span>
+        </div>
+        <div class="pane-controls">
+          <button id="subline-export-xlsx-btn" class="mini-btn" type="button" disabled>Sub-Line .xlsx</button>
+          <button id="subline-copy-md-btn" class="mini-btn" type="button" disabled>Copy Sub-Line Memo</button>
+          <button id="close-subline-btn" class="mini-btn" type="button">Close</button>
+        </div>
+      </div>
+      <div id="subline-summary-grid" class="covenants-grid"></div>
+      <div class="table-wrap">
+        <table class="audit-table">
+          <thead>
+            <tr>
+              <th>ID</th>
+              <th>Uncalled LP Commitments, Borrowing Base Cascade, Concentration Caps, NAV LTV &amp; LP Roster Proof</th>
+              <th>Expected</th>
+              <th>Actual</th>
+              <th>Cells</th>
+              <th>Status</th>
+            </tr>
+          </thead>
+          <tbody id="subline-checks-tbody"></tbody>
+        </table>
+      </div>
+    </section>
+
     <!-- v3.0.0 / v12.2.0: Unified 100-Pillar Institutional IC Deal-Room Diligence Suite Drawer (100×1% = 100% EXACT!) -->
     <section id="dealroom-panel" class="panel dealroom-panel hidden">
       <div class="panel-head">
@@ -5022,7 +5054,7 @@
   </div>
 
   <footer class="footer">
-    <div><strong>Crossfoot v16.0.0</strong> &mdash; Automated mathematical tie-out (not a GAAP audit opinion or attestation). 100% client-side verification (<code>CSP connect-src 'none'</code>).</div>
+    <div><strong>Crossfoot v16.1.0</strong> &mdash; Automated mathematical tie-out (not a GAAP audit opinion or attestation). 100% client-side verification (<code>CSP connect-src 'none'</code>).</div>
   </footer>
 
   <script type="module" src="./main.js"></script>

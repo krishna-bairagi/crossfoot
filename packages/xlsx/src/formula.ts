@@ -868,6 +868,13 @@ function has3dRef(
   // RT143-10 + RT144-07 + RT145-09 + RT146-11: Recurse into unary, binary, calls & defined-name bodies so 3D refs always reject cleanly with #VALUE!
   if (node.kind === "unary") return has3dRef(node.arg, ctx, depth + 1, strictAllCalls, visitedNames);
   if (node.kind === "binary") return has3dRef(node.left, ctx, depth + 1, strictAllCalls, visitedNames) || has3dRef(node.right, ctx, depth + 1, strictAllCalls, visitedNames);
+  // RT151-13: Recurse into LAMBDA/function invocation AST nodes so LAMBDA(x,x)(S1:S2!A1:A2) rejects cleanly with #VALUE!
+  if (node.kind === "invoke") {
+    return (
+      has3dRef(node.callee, ctx, depth + 1, strictAllCalls, visitedNames) ||
+      node.args.some((a) => has3dRef(a, ctx, depth + 1, strictAllCalls, visitedNames))
+    );
+  }
   if (node.kind === "call") {
     const AGG_3D_FNS = new Set([
       "SUM", "AVERAGE", "AVERAGEA", "COUNT", "COUNTA", "MIN", "MINA", "MAX", "MAXA",
@@ -16461,10 +16468,14 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       return idx >= 0 && !errIdx.has(idx) ? { status: "OK", value: idx + 1 } : { status: "ERROR", errorCode: "#N/A" };
     }
     case "FILTER":
+    case "FILTER_ADD":
     case "LEGACY.FILTER": {
+      const isAddFlt = fn === "FILTER_ADD";
       if (args.length < 2 || args.length > 3) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (isAddFlt && args.some((a) => has3dRef(a, ctx, 0, true))) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (isAddFlt && (args[0]!.kind === "empty_arg" || args[1]!.kind === "empty_arg")) return { status: "ERROR", errorCode: "#VALUE!" };
       // RT96-11: allowErrors so an error in a filtered-out row does NOT abort FILTER, and preserve kept matrixErrors!
-      const dataMat = getRangeMatrix(args[0]!, ctx, { allowErrors: true });
+      const dataMat = getRangeMatrix(args[0]!, ctx, { allowErrors: true, allowTopLevelError: !isAddFlt });
       if (dataMat.status !== "OK") return dataMat;
       const incMat = evalElementwiseMatrix(args[1]!, ctx);
       if (incMat.status !== "OK") return incMat;
@@ -16518,9 +16529,9 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       }
       if (out.length === 0) {
         if (args.length === 3) {
-          // RT96-11: Excel evaluates trailing empty 3rd arg FILTER(a, b, ) as 0!
+          // RT96-11 + RT151-11: Excel evaluates trailing empty 3rd arg FILTER(a, b, ) as 0; propagate top-level errors on FILTER_ADD fallback!
           if (args[2]!.kind === "empty_arg") return { status: "OK", value: 0, matrix: [[0]] };
-          const fallback = getRangeMatrix(args[2]!, ctx, { allowErrors: true });
+          const fallback = getRangeMatrix(args[2]!, ctx, { allowErrors: true, allowTopLevelError: !isAddFlt });
           if (fallback.status !== "OK") return fallback;
           return {
             status: "OK",
@@ -16534,13 +16545,18 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       return { status: "OK", value: out[0]![0]!, matrix: out, matrixErrors: Object.keys(outErrs).length > 0 ? outErrs : undefined };
     }
     case "UNIQUE":
+    case "UNIQUE_ADD":
     case "LEGACY.UNIQUE": {
+      const isAddUnq = fn === "UNIQUE_ADD";
       if (args.length < 1 || args.length > 3) return { status: "ERROR", errorCode: "#VALUE!" };
-      const gm = getRangeMatrix(args[0]!, ctx);
+      if (isAddUnq && args.some((a) => has3dRef(a, ctx, 0, true))) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (isAddUnq && args[0]!.kind === "empty_arg") return { status: "ERROR", errorCode: "#VALUE!" };
+      // RT151-14: UNIQUE_ADD supports error cells inside ranges (deduplicating by error code & preserving matrixErrors) while still rejecting top-level errors!
+      const gm = getRangeMatrix(args[0]!, ctx, isAddUnq ? { allowErrors: true, allowTopLevelError: false } : undefined);
       if (gm.status !== "OK") return gm;
       let byCol = false;
       if (args[1] && args[1].kind !== "empty_arg") {
-        const bc = evaluateAst(args[1]!, ctx);
+        const bc = isAddUnq ? evalStrictAddScalar(args[1]!, ctx, false) : evaluateAst(args[1]!, ctx);
         if (bc.status !== "OK") return bc;
         if (typeof bc.value === "boolean") byCol = bc.value;
         else {
@@ -16551,7 +16567,7 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       }
       let exactlyOnce = false;
       if (args[2] && args[2].kind !== "empty_arg") {
-        const eo = evaluateAst(args[2]!, ctx);
+        const eo = isAddUnq ? evalStrictAddScalar(args[2]!, ctx, false) : evaluateAst(args[2]!, ctx);
         if (eo.status !== "OK") return eo;
         if (typeof eo.value === "boolean") exactlyOnce = eo.value;
         else {
@@ -16560,29 +16576,36 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
           exactlyOnce = en !== 0;
         }
       }
-      const keyOf = (vals: EvalScalar[]): string =>
-        JSON.stringify(vals.map((v) => (typeof v === "string" ? `s:${v.toLowerCase()}` : v === null ? "n:" : `${typeof v}:${String(v)}`)));
+      const keyOfCell = (v: EvalScalar, err?: string): string =>
+        err ? `err:${err}` : typeof v === "string" ? `s:${v.toLowerCase()}` : v === null ? "n:" : `${typeof v}:${String(v)}`;
+      const nRows = gm.matrix.length;
+      const nCols = gm.matrix[0]?.length ?? 0;
+      const outErrs: Record<string, string> = {};
       if (!byCol) {
         const counts = new Map<string, number>();
         const rows = gm.matrix;
-        const keys = rows.map(keyOf);
+        const keys = rows.map((row, r) => JSON.stringify(row.map((v, c) => keyOfCell(v, gm.matrixErrors?.[`${r},${c}`]))));
         for (const k of keys) counts.set(k, (counts.get(k) ?? 0) + 1);
         const seen = new Set<string>();
         const out: EvalScalar[][] = [];
         for (let i = 0; i < rows.length; i++) {
           const k = keys[i]!;
-          if (exactlyOnce) {
-            if (counts.get(k) === 1) out.push([...rows[i]!]);
-          } else if (!seen.has(k)) {
-            seen.add(k);
+          const keep = exactlyOnce ? counts.get(k) === 1 : !seen.has(k);
+          if (keep) {
+            if (!exactlyOnce) seen.add(k);
+            const dstR = out.length;
             out.push([...rows[i]!]);
+            if (gm.matrixErrors) {
+              for (let c = 0; c < nCols; c++) {
+                const e = gm.matrixErrors[`${i},${c}`];
+                if (e) outErrs[`${dstR},${c}`] = e;
+              }
+            }
           }
         }
         if (out.length === 0) return { status: "ERROR", errorCode: "#CALC!" };
-        return { status: "OK", value: out[0]![0]!, matrix: out };
+        return { status: "OK", value: out[0]![0]!, matrix: out, matrixErrors: Object.keys(outErrs).length > 0 ? outErrs : undefined };
       }
-      const nRows = gm.matrix.length;
-      const nCols = gm.matrix[0]?.length ?? 0;
       const cols: EvalScalar[][] = [];
       for (let c = 0; c < nCols; c++) {
         const col: EvalScalar[] = [];
@@ -16590,49 +16613,63 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
         cols.push(col);
       }
       const counts = new Map<string, number>();
-      const keys = cols.map(keyOf);
+      const keys = cols.map((col, c) => JSON.stringify(col.map((v, r) => keyOfCell(v, gm.matrixErrors?.[`${r},${c}`]))));
       for (const k of keys) counts.set(k, (counts.get(k) ?? 0) + 1);
       const seen = new Set<string>();
-      const keptCols: EvalScalar[][] = [];
+      const keptColIdxs: number[] = [];
       for (let c = 0; c < cols.length; c++) {
         const k = keys[c]!;
         if (exactlyOnce) {
-          if (counts.get(k) === 1) keptCols.push(cols[c]!);
+          if (counts.get(k) === 1) keptColIdxs.push(c);
         } else if (!seen.has(k)) {
           seen.add(k);
-          keptCols.push(cols[c]!);
+          keptColIdxs.push(c);
         }
       }
-      if (keptCols.length === 0) return { status: "ERROR", errorCode: "#CALC!" };
+      if (keptColIdxs.length === 0) return { status: "ERROR", errorCode: "#CALC!" };
       const out: EvalScalar[][] = [];
-      for (let r = 0; r < nRows; r++) out.push(keptCols.map((col) => col[r] ?? null));
-      return { status: "OK", value: out[0]![0]!, matrix: out };
+      for (let r = 0; r < nRows; r++) {
+        out.push(
+          keptColIdxs.map((srcC, dstC) => {
+            const e = gm.matrixErrors?.[`${r},${srcC}`];
+            if (e) outErrs[`${r},${dstC}`] = e;
+            return cols[srcC]![r] ?? null;
+          }),
+        );
+      }
+      return { status: "OK", value: out[0]![0]!, matrix: out, matrixErrors: Object.keys(outErrs).length > 0 ? outErrs : undefined };
     }
     case "SORT":
+    case "SORT_ADD":
     case "LEGACY.SORT": {
+      const isAddSrt = fn === "SORT_ADD";
       if (args.length < 1 || args.length > 4) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (isAddSrt && args.some((a) => has3dRef(a, ctx, 0, true))) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (isAddSrt && args[0]!.kind === "empty_arg") return { status: "ERROR", errorCode: "#VALUE!" };
       // RT96-11: Allow errors in non-key cells of SORT and preserve matrixErrors!
-      const gm = getRangeMatrix(args[0]!, ctx, { allowErrors: true });
+      const gm = getRangeMatrix(args[0]!, ctx, { allowErrors: true, allowTopLevelError: !isAddSrt });
       if (gm.status !== "OK") return gm;
       let sortIndex = 1;
       if (args[1] && args[1].kind !== "empty_arg") {
-        const si = evaluateAst(args[1]!, ctx);
+        const si = isAddSrt ? evalStrictAddScalar(args[1]!, ctx, true) : evaluateAst(args[1]!, ctx);
         if (si.status !== "OK") return si;
         const sn = toArithNum(si.value);
-        if (Number.isNaN(sn)) return { status: "ERROR", errorCode: "#VALUE!" };
+        if (Number.isNaN(sn) || !Number.isFinite(sn)) return { status: "ERROR", errorCode: "#VALUE!" };
+        if (isAddSrt && !Number.isInteger(sn)) return { status: "ERROR", errorCode: "#VALUE!" };
         sortIndex = Math.trunc(sn);
       }
       let sortOrder = 1;
       if (args[2] && args[2].kind !== "empty_arg") {
-        const so = evaluateAst(args[2]!, ctx);
+        const so = isAddSrt ? evalStrictAddScalar(args[2]!, ctx, true) : evaluateAst(args[2]!, ctx);
         if (so.status !== "OK") return so;
         const on = toArithNum(so.value);
-        if (Number.isNaN(on)) return { status: "ERROR", errorCode: "#VALUE!" };
+        if (Number.isNaN(on) || !Number.isFinite(on)) return { status: "ERROR", errorCode: "#VALUE!" };
+        if (isAddSrt && !Number.isInteger(on)) return { status: "ERROR", errorCode: "#VALUE!" };
         sortOrder = Math.trunc(on);
       }
       let byCol = false;
       if (args[3] && args[3].kind !== "empty_arg") {
-        const bc = evaluateAst(args[3]!, ctx);
+        const bc = isAddSrt ? evalStrictAddScalar(args[3]!, ctx, false) : evaluateAst(args[3]!, ctx);
         if (bc.status !== "OK") return bc;
         if (typeof bc.value === "boolean") byCol = bc.value;
         else {
@@ -17340,14 +17377,17 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       };
     }
     case "HSTACK":
+    case "HSTACK_ADD":
     case "LEGACY.HSTACK": {
+      const isAddHs = fn === "HSTACK_ADD";
       if (args.length < 1) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (isAddHs && args.some((a) => has3dRef(a, ctx, 0, true))) return { status: "ERROR", errorCode: "#VALUE!" };
       const mats: Array<{ matrix: EvalScalar[][]; matrixErrors?: Record<string, string> }> = [];
       let maxRows = 0;
       let totalCols = 0;
       for (const a of args) {
         if (a.kind === "empty_arg") return { status: "ERROR", errorCode: "#VALUE!" };
-        const gm = getRangeMatrix(a, ctx, { allowErrors: true });
+        const gm = getRangeMatrix(a, ctx, { allowErrors: true, allowTopLevelError: !isAddHs });
         if (gm.status !== "OK") return gm;
         mats.push({ matrix: gm.matrix, matrixErrors: gm.matrixErrors });
         maxRows = Math.max(maxRows, gm.matrix.length);
@@ -17466,24 +17506,30 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       };
     }
     case "TOCOL":
+    case "TOCOL_ADD":
     case "LEGACY.TOCOL":
     case "TOROW":
+    case "TOROW_ADD":
     case "LEGACY.TOROW": {
-      const isToCol = fn === "TOCOL" || fn === "LEGACY.TOCOL";
+      const isToCol = fn === "TOCOL" || fn === "TOCOL_ADD" || fn === "LEGACY.TOCOL";
+      const isAddTc = fn.endsWith("_ADD");
       if (args.length < 1 || args.length > 3) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (isAddTc && args.some((a) => has3dRef(a, ctx, 0, true))) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (isAddTc && args[0]!.kind === "empty_arg") return { status: "ERROR", errorCode: "#VALUE!" };
       let ignore = 0;
       if (args[1] && args[1].kind !== "empty_arg") {
-        const ir = evaluateAst(args[1]!, ctx);
+        const ir = isAddTc ? evalStrictAddScalar(args[1]!, ctx, true) : evaluateAst(args[1]!, ctx);
         if (ir.status !== "OK") return ir;
         if (fn.startsWith("LEGACY.") && typeof ir.value === "boolean") return { status: "ERROR", errorCode: "#VALUE!" };
         const n = toArithNum(ir.value);
-        if (Number.isNaN(n)) return { status: "ERROR", errorCode: "#VALUE!" };
+        if (Number.isNaN(n) || !Number.isFinite(n)) return { status: "ERROR", errorCode: "#VALUE!" };
+        if (isAddTc && !Number.isInteger(n)) return { status: "ERROR", errorCode: "#VALUE!" };
         ignore = Math.trunc(n);
       }
       if (ignore < 0 || ignore > 3) return { status: "ERROR", errorCode: "#VALUE!" };
       let byCol = false;
       if (args[2] && args[2].kind !== "empty_arg") {
-        const bc = evaluateAst(args[2]!, ctx);
+        const bc = isAddTc ? evalStrictAddScalar(args[2]!, ctx, false) : evaluateAst(args[2]!, ctx);
         if (bc.status !== "OK") return bc;
         if (typeof bc.value === "boolean") byCol = bc.value;
         else {
@@ -17493,7 +17539,7 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
         }
       }
       // RT24-02: Capture cell errors lazily via allowErrors:true so ignore=2/3 skips them AND ignore=0/1 preserves them!
-      const gm = getRangeMatrix(args[0]!, ctx, { allowErrors: true });
+      const gm = getRangeMatrix(args[0]!, ctx, { allowErrors: true, allowTopLevelError: !isAddTc });
       if (gm.status !== "OK") return gm;
       const nRows = gm.matrix.length;
       const nCols = gm.matrix[0]?.length ?? 0;
@@ -17631,12 +17677,17 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       };
     }
     case "WRAPROWS":
+    case "WRAPROWS_ADD":
     case "LEGACY.WRAPROWS":
     case "WRAPCOLS":
+    case "WRAPCOLS_ADD":
     case "LEGACY.WRAPCOLS": {
-      const isWrapRows = fn === "WRAPROWS" || fn === "LEGACY.WRAPROWS";
+      const isWrapRows = fn === "WRAPROWS" || fn === "WRAPROWS_ADD" || fn === "LEGACY.WRAPROWS";
+      const isAddWr = fn.endsWith("_ADD");
       if (args.length < 2 || args.length > 3) return { status: "ERROR", errorCode: "#VALUE!" };
-      const gm = getRangeMatrix(args[0]!, ctx, { allowErrors: true });
+      if (isAddWr && args.some((a) => has3dRef(a, ctx, 0, true))) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (isAddWr && (args[0]!.kind === "empty_arg" || args[1]!.kind === "empty_arg")) return { status: "ERROR", errorCode: "#VALUE!" };
+      const gm = getRangeMatrix(args[0]!, ctx, { allowErrors: true, allowTopLevelError: !isAddWr });
       if (gm.status !== "OK") return gm;
       const nRows = gm.matrix.length;
       const nCols = gm.matrix[0]?.length ?? 0;
@@ -17650,11 +17701,12 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
           vec.push(gm.matrix[r]![c] ?? null);
         }
       }
-      const wcRes = evaluateAst(args[1]!, ctx);
+      const wcRes = isAddWr ? evalStrictAddScalar(args[1]!, ctx, true) : evaluateAst(args[1]!, ctx);
       if (wcRes.status !== "OK") return wcRes;
       if (typeof wcRes.value === "boolean") return { status: "ERROR", errorCode: "#VALUE!" };
       const wcNum = toArithNum(wcRes.value);
       if (Number.isNaN(wcNum) || !Number.isFinite(wcNum)) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (isAddWr && !Number.isInteger(wcNum)) return { status: "ERROR", errorCode: "#VALUE!" };
       const wc = Math.trunc(wcNum);
       if (wc < 1) return { status: "ERROR", errorCode: "#NUM!" };
       const groups = Math.ceil(vec.length / wc);
@@ -17665,14 +17717,25 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       let hasCustomPad = false;
       let padVal: EvalScalar = null;
       let padErrCode: string | null = null;
-      if (needsPad && args.length === 3) {
-        // RT97-19: Explicit trailing empty 3rd arg WRAPROWS(v, 2, ) evaluates to 0 in Excel 365!
+      if (args.length === 3 && (needsPad || isAddWr)) {
+        // RT97-19 + RT151-12: Explicit trailing empty 3rd arg WRAPROWS(v, 2, ) evaluates to 0; on *_ADD always evaluate pad_with, reject LAMBDA/multi-cell matrices, and propagate matrixErrors!
         if (args[2]!.kind === "empty_arg") {
           hasCustomPad = true;
           padVal = 0;
         } else {
           const pw = evaluateAst(args[2]!, ctx);
           if (pw.status === "UNSUPPORTED") return pw;
+          if (isAddWr && pw.status === "OK") {
+            if (pw.lambda) return { status: "ERROR", errorCode: "#VALUE!" };
+            if (pw.matrixErrors) {
+              const fe = Object.values(pw.matrixErrors)[0];
+              if (fe) return { status: "ERROR", errorCode: fe };
+            }
+            if (pw.matrix && (pw.matrix.length !== 1 || (pw.matrix[0]?.length ?? 0) !== 1)) {
+              return { status: "ERROR", errorCode: "#VALUE!" };
+            }
+          }
+          if (!needsPad && pw.status === "ERROR") return pw;
           hasCustomPad = true;
           if (pw.status === "ERROR") padErrCode = pw.errorCode ?? "#VALUE!";
           else padVal = pw.value ?? null;
@@ -17720,30 +17783,35 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       return { status: "OK", value: out[0]![0]!, matrix: out, matrixErrors: Object.keys(matrixErrors).length ? matrixErrors : undefined };
     }
     case "EXPAND":
+    case "EXPAND_ADD":
     case "LEGACY.EXPAND": {
       if (args.length < 2 || args.length > 4) return { status: "ERROR", errorCode: "#VALUE!" };
       const isLegExpand = fn === "LEGACY.EXPAND";
-      if (isLegExpand && args[0]!.kind === "empty_arg") return { status: "ERROR", errorCode: "#VALUE!" };
-      const gm = getRangeMatrix(args[0]!, ctx, { allowErrors: true });
+      const isAddExp = fn === "EXPAND_ADD";
+      if (isAddExp && args.some((a) => has3dRef(a, ctx, 0, true))) return { status: "ERROR", errorCode: "#VALUE!" };
+      if ((isLegExpand || isAddExp) && args[0]!.kind === "empty_arg") return { status: "ERROR", errorCode: "#VALUE!" };
+      const gm = getRangeMatrix(args[0]!, ctx, { allowErrors: true, allowTopLevelError: !isAddExp });
       if (gm.status !== "OK") return gm;
       const srcR = gm.matrix.length;
       const srcC = gm.matrix[0]?.length ?? 0;
       let targetR = srcR;
       let targetC = srcC;
       if (args[1] && args[1].kind !== "empty_arg") {
-        const rr = evaluateAst(args[1]!, ctx);
+        const rr = isAddExp ? evalStrictAddScalar(args[1]!, ctx, true) : evaluateAst(args[1]!, ctx);
         if (rr.status !== "OK") return rr;
         if (isLegExpand && typeof rr.value === "boolean") return { status: "ERROR", errorCode: "#VALUE!" };
         const n = toArithNum(rr.value);
-        if (Number.isNaN(n)) return { status: "ERROR", errorCode: "#VALUE!" };
+        if (Number.isNaN(n) || !Number.isFinite(n)) return { status: "ERROR", errorCode: "#VALUE!" };
+        if (isAddExp && !Number.isInteger(n)) return { status: "ERROR", errorCode: "#VALUE!" };
         targetR = Math.trunc(n);
       }
       if (args[2] && args[2].kind !== "empty_arg") {
-        const cr = evaluateAst(args[2]!, ctx);
+        const cr = isAddExp ? evalStrictAddScalar(args[2]!, ctx, true) : evaluateAst(args[2]!, ctx);
         if (cr.status !== "OK") return cr;
         if (isLegExpand && typeof cr.value === "boolean") return { status: "ERROR", errorCode: "#VALUE!" };
         const n = toArithNum(cr.value);
-        if (Number.isNaN(n)) return { status: "ERROR", errorCode: "#VALUE!" };
+        if (Number.isNaN(n) || !Number.isFinite(n)) return { status: "ERROR", errorCode: "#VALUE!" };
+        if (isAddExp && !Number.isInteger(n)) return { status: "ERROR", errorCode: "#VALUE!" };
         targetC = Math.trunc(n);
       }
       if (targetR < srcR || targetC < srcC) return { status: "ERROR", errorCode: "#VALUE!" };
@@ -17752,16 +17820,26 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       let hasCustomPad = false;
       let padVal: EvalScalar = null;
       let padErrCode: string | null = null;
-      // RT98-13(b): Always evaluate args[3] even when needsPad is false so =EXPAND(1,1,1,1/0) propagates #DIV/0!, and trailing empty 4th arg on LEGACY.EXPAND pads with 0!
+      // RT98-13(b) + RT151-12 + RT151-14: Always evaluate args[3] even when needsPad is false so =EXPAND(1,1,1,1/0) propagates #DIV/0!, reject LAMBDA/multi-cell/matrixErrors on EXPAND_ADD, and pad empty 4th arg with 0!
       if (args.length >= 4 && args[3]) {
         if (args[3].kind === "empty_arg") {
-          if (isLegExpand) {
+          if (isLegExpand || isAddExp) {
             hasCustomPad = true;
             padVal = 0;
           }
         } else {
           const pw = evaluateAst(args[3]!, ctx);
           if (pw.status === "UNSUPPORTED") return pw;
+          if (isAddExp && pw.status === "OK") {
+            if (pw.lambda) return { status: "ERROR", errorCode: "#VALUE!" };
+            if (pw.matrixErrors) {
+              const fe = Object.values(pw.matrixErrors)[0];
+              if (fe) return { status: "ERROR", errorCode: fe };
+            }
+            if (pw.matrix && (pw.matrix.length !== 1 || (pw.matrix[0]?.length ?? 0) !== 1)) {
+              return { status: "ERROR", errorCode: "#VALUE!" };
+            }
+          }
           if (!needsPad && pw.status === "ERROR") return pw;
           hasCustomPad = true;
           if (pw.status === "ERROR") padErrCode = pw.errorCode ?? "#VALUE!";
@@ -17792,15 +17870,20 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       return { status: "OK", value: out[0]![0]!, matrix: out, matrixErrors: Object.keys(matrixErrors).length ? matrixErrors : undefined };
     }
     case "SORTBY":
+    case "SORTBY_ADD":
     case "LEGACY.SORTBY": {
+      const isAddSb = fn === "SORTBY_ADD";
       if (args.length < 2) return { status: "ERROR", errorCode: "#VALUE!" };
-      const gm = getRangeMatrix(args[0]!, ctx, { allowErrors: true });
+      if (isAddSb && args.some((a) => has3dRef(a, ctx, 0, true))) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (isAddSb && (args[0]!.kind === "empty_arg" || args[1]!.kind === "empty_arg")) return { status: "ERROR", errorCode: "#VALUE!" };
+      const gm = getRangeMatrix(args[0]!, ctx, { allowErrors: true, allowTopLevelError: !isAddSb });
       if (gm.status !== "OK") return gm;
       const nRows = gm.matrix.length;
       const nCols = gm.matrix[0]?.length ?? 0;
       const keys: Array<{ vals: EvalScalar[]; order: number }> = [];
       let byCol: boolean | null = null;
       for (let i = 1; i < args.length; i += 2) {
+        if (isAddSb && args[i]!.kind === "empty_arg") return { status: "ERROR", errorCode: "#VALUE!" };
         const km = getRangeMatrix(args[i]!, ctx);
         if (km.status !== "OK") return km;
         if (km.matrixErrors) {
@@ -17823,10 +17906,11 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
         }
         let order = 1;
         if (args[i + 1] && args[i + 1]!.kind !== "empty_arg") {
-          const orRes = evaluateAst(args[i + 1]!, ctx);
+          const orRes = isAddSb ? evalStrictAddScalar(args[i + 1]!, ctx, true) : evaluateAst(args[i + 1]!, ctx);
           if (orRes.status !== "OK") return orRes;
           const n = toArithNum(orRes.value);
-          if (Number.isNaN(n)) return { status: "ERROR", errorCode: "#VALUE!" };
+          if (Number.isNaN(n) || !Number.isFinite(n)) return { status: "ERROR", errorCode: "#VALUE!" };
+          if (isAddSb && !Number.isInteger(n)) return { status: "ERROR", errorCode: "#VALUE!" };
           order = Math.trunc(n);
           if (order !== 1 && order !== -1) return { status: "ERROR", errorCode: "#VALUE!" };
         }
