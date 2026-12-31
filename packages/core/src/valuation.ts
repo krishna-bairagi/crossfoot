@@ -61,6 +61,8 @@ export interface ValuationMultiple {
   severity: AuditSeverity;
   formulaText: string;
   note: string;
+  /** RT113-02: Underlying denominator value (Revenue, EBITDA, EBIT) for Cross-Pillar Consistency Engine. */
+  denominatorValue?: number;
 }
 
 export interface ValuationAuditCheck {
@@ -1105,7 +1107,7 @@ export function runValuationAudit(
     unit: "x" | "%",
     formulaText: string,
     reportedObs: ValLineObs | undefined,
-    rangeCheck?: { warn?: boolean; note: string },
+    rangeCheck?: { warn?: boolean; note: string; denominatorValue?: number },
   ) => {
     const reported = reportedObs
       ? unit === "%"
@@ -1167,6 +1169,7 @@ export function runValuationAudit(
       severity: status === "FAIL" ? "RED" : status === "WARNING" ? "AMBER" : "GREEN",
       formulaText,
       note,
+      denominatorValue: rangeCheck?.denominatorValue,
     });
   };
 
@@ -1181,7 +1184,7 @@ export function runValuationAudit(
         "x",
         `EV (${fmtMoney(effEv, detectedCurrency)}) / Revenue (${fmtMoney(revenue.valueNum, detectedCurrency)})`,
         repEvRev,
-        { warn: val > 20, note: val > 20 ? "High revenue multiple (>20x) — verify growth durability." : "Standard enterprise sales multiple." },
+        { warn: val > 20, note: val > 20 ? "High revenue multiple (>20x) — verify growth durability." : "Standard enterprise sales multiple.", denominatorValue: revenue.valueNum },
       );
     }
   }
@@ -1197,7 +1200,7 @@ export function runValuationAudit(
         "x",
         `EV (${fmtMoney(effEv, detectedCurrency)}) / EBITDA (${fmtMoney(ebitda.valueNum, detectedCurrency)})`,
         repEvEbitda,
-        { warn: val > 25, note: val > 25 ? "Rich valuation multiple (>25x EBITDA) — confirm synergies / growth premium." : "Core institutional buyout & M&A multiple." },
+        { warn: val > 25, note: val > 25 ? "Rich valuation multiple (>25x EBITDA) — confirm synergies / growth premium." : "Core institutional buyout & M&A multiple.", denominatorValue: ebitda.valueNum },
       );
     }
   }
@@ -1213,7 +1216,7 @@ export function runValuationAudit(
         "x",
         `EV (${fmtMoney(effEv, detectedCurrency)}) / EBIT (${fmtMoney(ebit.valueNum, detectedCurrency)})`,
         repEvEbit,
-        { warn: val > 35, note: "Capital-intensity-adjusted enterprise operating multiple." },
+        { warn: val > 35, note: "Capital-intensity-adjusted enterprise operating multiple.", denominatorValue: ebit.valueNum },
       );
     }
   }

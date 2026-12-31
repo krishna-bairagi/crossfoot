@@ -125,6 +125,7 @@ import { runHospitalityCruiseResortsAudit, formatHospMoney, type HospAuditReport
 import { runRailcarIntermodalTerminalsAudit, formatRailMoney, type RailAuditReport } from "./railcarIntermodalTerminalsAudit.ts";
 import { runClinicalDiagnosticsLabsAudit, formatDiagMoney, type DiagAuditReport } from "./clinicalDiagnosticsLabsAudit.ts";
 import { runNuclearPowerStorageAudit, formatNucMoney, type NucAuditReport } from "./nuclearPowerStorageAudit.ts";
+import { runCrossPillarConsistencyAudit, type CrossPillarConsistencyReport } from "./crossPillarConsistency.ts";
 
 export type DiligencePillarId =
   | "EXCEL_AST"
@@ -373,6 +374,7 @@ export interface DealRoomDiligenceReport {
   covenants?: CovenantComplianceReport;
   forensics?: ForensicAuditReport;
   variance?: PeriodVarianceBridgeReport;
+  crossPillarConsistency?: CrossPillarConsistencyReport;
   warnings: string[];
 }
 
@@ -13752,6 +13754,115 @@ export function runExecutiveDiligenceSuite(
     addWarning(`Insufficient financial data across all ${pillars.length} diligence pillars to compute a Deal-Room score.`);
   }
 
+  // v12.3.0 / RT113-01: Run Cross-Pillar Consistency Engine BEFORE finalizing Deal-Room redFlags/warnings/verdict!
+  const crossPillarConsistency = runCrossPillarConsistencyAudit(
+    {
+      sourceName,
+      modelAudit,
+      valuation,
+      debtSchedule,
+      mergerPpa,
+      leaseAudit,
+      revRecAudit,
+      taxAudit,
+      sbcAudit,
+      fixedAssetsAudit,
+      inventoryAudit,
+      ceclAudit,
+      pensionAudit,
+      goodwillAudit,
+      hedgeAudit,
+      segmentAudit,
+      provisionAudit,
+      consolidationAudit,
+      cashFlowAudit,
+      equityAudit,
+      fairValueAudit,
+      debtAmortAudit,
+      discOpsAudit,
+      convertibleDebtAudit,
+      capitalizedInterestAudit,
+      softwareCapAudit,
+      securitizationAudit,
+      govGrantsAudit,
+      securitiesAudit,
+      saleLeasebackAudit,
+      insuranceAudit,
+      fundNavAudit,
+      extractiveAudit,
+      reitAudit,
+      bankAudit,
+      airlineAudit,
+      telecomAudit,
+      retailAudit,
+      utilityAudit,
+      pharmaAudit,
+      semiAudit,
+      autoAudit,
+      defenseAudit,
+      logisticsAudit,
+      paymentsAudit,
+      mediaAudit,
+      healthcareAudit,
+      agriCpgAudit,
+      industrialAudit,
+      wealthAudit,
+      chemAudit,
+      marketplaceAudit,
+      entertainmentAudit,
+      consultingAudit,
+      wasteAudit,
+      edtechAudit,
+      cloudAudit,
+      lendingAudit,
+      dataCenterAudit,
+      privateCreditAudit,
+      cleanEnergyAudit,
+      lifeSciencesAudit,
+      equipmentLessorAudit,
+      packagingAudit,
+      homebuilderAudit,
+      luxuryApparelAudit,
+      restaurantQsrAudit,
+      groceryPharmacyAudit,
+      autoDealershipAudit,
+      infoServicesRatingsAudit,
+      exchangesMarketInfraAudit,
+      medtechDevicesAudit,
+      epcConstructionAudit,
+      insuranceBrokerAudit,
+      transportInfraAudit,
+      miningMetalsAudit,
+      distributionAudit,
+      lifeAnnuityAudit,
+      timberForestryAudit,
+      ofsDrillingAudit,
+      storageReitAudit,
+      homeImpAudit,
+      aeroMroAudit,
+      indGasAudit,
+      ticAudit,
+      bldgSysAudit,
+      waterAudit,
+      spaceAudit,
+      cyberAudit,
+      hospAudit,
+      railAudit,
+      diagAudit,
+      nucAudit,
+    },
+    { materiality: safeMateriality },
+  );
+  if (crossPillarConsistency.overallStatus !== "INCOMPLETE") {
+    for (const w of crossPillarConsistency.warnings) addWarning(w);
+    // Surface unmistakable Cross-Pillar Currency Conflicts & 1,000x Scale Drifts as Deal-Room Red Flags!
+    for (const xc of crossPillarConsistency.checks) {
+      if (xc.status === "FAIL" && (xc.kind === "XPILLAR_CURRENCY_SCALE_TIE" || xc.scaleDriftFactor !== undefined)) {
+        pushFlag("EXCEL_AST", "Cross-Pillar Consistency", "CRITICAL", "RED", xc.title, xc.detail, xc.refs);
+      }
+    }
+  }
+
   // Sort Red-Flag Register by Priority (CRITICAL -> HIGH -> MEDIUM -> INFO) THEN assign sequential IDs RF-1..N (RT20-18)!
   redFlags.sort((a, b) => priorityRank(a.priority) - priorityRank(b.priority));
   for (let i = 0; i < redFlags.length; i++) {
@@ -13779,7 +13890,7 @@ export function runExecutiveDiligenceSuite(
           ? "REVIEW_REQUIRED"
           : "IC_READY";
 
-  return {
+  const resultBag: DealRoomDiligenceReport = {
     sourceName,
     evaluatedAtIso: new Date().toISOString(),
     compositeScore,
@@ -13890,8 +14001,10 @@ export function runExecutiveDiligenceSuite(
     covenants,
     forensics,
     variance,
+    crossPillarConsistency,
     warnings,
   };
+  return resultBag;
 }
 
 function mdCell(s: string): string {
@@ -13951,6 +14064,30 @@ export function buildDealRoomMemoMarkdown(
     lines.push(``);
   } else if (report.applicablePillarCount > 0) {
     lines.push(`## Executive Red-Flag Register`, ``, `No material red flags detected across all active diligence pillars.`, ``);
+  }
+
+  if (report.crossPillarConsistency && report.crossPillarConsistency.overallStatus !== "INCOMPLETE") {
+    const xp = report.crossPillarConsistency;
+    lines.push(
+      `## Cross-Pillar Consistency & Contradiction Check`,
+      ``,
+      `- **Status:** **${xp.overallStatus}** (${xp.passCount} Pass · ${xp.warningCount} Watch · ${xp.failCount} Fail across ${xp.activePillarsHarvested} active pillars · ${xp.scaleDriftCount} Scale Drift · ${xp.currencyConflictCount} Currency Conflict)`,
+      ``,
+    );
+    // RT113-01: List every failing/warning cross-pillar contradiction directly in the Deal-Room IC Memo!
+    const xpIssues = xp.checks.filter((c) => c.status !== "PASS");
+    if (xpIssues.length > 0) {
+      lines.push(
+        `| ID | Period | Metric | Pillar A | Pillar B | Status | Detail |`,
+        `| --- | --- | --- | --- | --- | :---: | --- |`,
+      );
+      for (const c of xpIssues) {
+        lines.push(
+          `| ${c.id} | ${mdCell(c.period)} | ${mdCell(c.metricName)} | ${mdCell(c.pillarA)} | ${mdCell(c.pillarB)} | **${c.status}** | ${mdCell(c.detail)} |`,
+        );
+      }
+      lines.push(``);
+    }
   }
 
   if (report.warnings.length > 0) {

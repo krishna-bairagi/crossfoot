@@ -1539,6 +1539,17 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
             ["TAN_V122_NUC", { formula: "=TAN(0.68)" }],
             ["ASIN_V122_NUC", { formula: "=ASIN(0.72)" }],
             ["ACOS_V122_NUC", { formula: "=ACOS(0.72)" }],
+            // v12.3.0 (1,360 CANONICAL FNS!! 1,350 -> 1,360/1,360 STRICTLY UNIQUE LIVE CALC ROWS!!): +10 Non-Duplicate Calc-24.2-native rows cross-asserted directly against v12.3.0 {ATAN,ATAN2,SINH,COSH,TANH,ASINH,ACOSH,ATANH,ROUND,LOG}_ADD!
+            ["ATAN_V123_XP", { formula: "=ATAN(2.45)" }],
+            ["ATN2_V123_XP", { formula: "=ATAN2(7,24)" }],
+            ["SINH_V123_XP", { formula: "=SINH(1.85)" }],
+            ["COSH_V123_XP", { formula: "=COSH(1.85)" }],
+            ["TANH_V123_XP", { formula: "=TANH(1.35)" }],
+            ["ASNH_V123_XP", { formula: "=ASINH(3.25)" }],
+            ["ACSH_V123_XP", { formula: "=ACOSH(4.25)" }],
+            ["ATNH_V123_XP", { formula: "=ATANH(0.84)" }],
+            ["RND_V123_XP", { formula: "=ROUND(738.455,2)" }],
+            ["LOG_V123_XP", { formula: "=LOG(15625,5)" }],
           ],
         },
       ]);
@@ -3048,6 +3059,17 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
         1349: Math.tan(0.68), // TAN_ADD(0.68)
         1350: Math.asin(0.72), // ASIN_ADD(0.72)
         1351: Math.acos(0.72), // ACOS_ADD(0.72)
+        // v12.3.0 (1,360 CANONICAL FNS!! 1,360/1,360 STRICTLY UNIQUE LIVE CALC ROWS!!)
+        1352: Math.atan(2.45), // ATAN_ADD(2.45)
+        1353: Math.atan2(24, 7), // ATAN2_ADD(7, 24)
+        1354: Math.sinh(1.85), // SINH_ADD(1.85)
+        1355: Math.cosh(1.85), // COSH_ADD(1.85)
+        1356: Math.tanh(1.35), // TANH_ADD(1.35)
+        1357: Math.asinh(3.25), // ASINH_ADD(3.25)
+        1358: Math.acosh(4.25), // ACOSH_ADD(4.25)
+        1359: Math.atanh(0.84), // ATANH_ADD(0.84)
+        1360: 738.46, // ROUND_ADD(738.455, 2) = 738.46
+        1361: 6, // LOG_ADD(15625, 5) = 6
       };
 
       const parsedLocal = await parseXlsxBytes(rawBytes, "local.xlsx");
@@ -3305,6 +3327,26 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
         expect(Math.abs(Number(addRes.value) - oracleVal)).toBeLessThanOrEqual(1e-10);
       }
 
+      // v12.3.0 (1,360 CANONICAL FNS!!): Cross-assert ALL 10 v12.3.0 *_ADD handlers directly against exact Calc-24.2-native oracle rows B1352..B1361!
+      const v123CrossPairs: Array<[number, string]> = [
+        [1352, "=ATAN_ADD(2.45)"],
+        [1353, "=ATAN2_ADD(7,24)"],
+        [1354, "=SINH_ADD(1.85)"],
+        [1355, "=COSH_ADD(1.85)"],
+        [1356, "=TANH_ADD(1.35)"],
+        [1357, "=ASINH_ADD(3.25)"],
+        [1358, "=ACOSH_ADD(4.25)"],
+        [1359, "=ATANH_ADD(0.84)"],
+        [1360, "=ROUND_ADD(738.455,2)"],
+        [1361, "=LOG_ADD(15625,5)"],
+      ];
+      for (const [rowNum, addFormula] of v123CrossPairs) {
+        const addRes = evaluateFormula(addFormula, legacyCrossCtx);
+        expect(addRes.status).toBe("OK");
+        const oracleVal = Number(localModel.cells.get(`B${rowNum}`)!.evaluatedValue);
+        expect(Math.abs(Number(addRes.value) - oracleVal)).toBeLessThanOrEqual(1e-10);
+      }
+
       // Surgical OOXML Export: original `xl/styles.xml` and `xl/worksheets/sheet1.xml` MUST be 100% BYTE-FOR-BYTE UNTOUCHED!
       const pack = await generateSamplePackBinary("meridian-board-pack");
       const pdf = await extractPdfFinancials(pack.pdfBytes, pdfjsLegacy as unknown as PdfJsModuleLike, {
@@ -3345,7 +3387,7 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
         expect(existsSync(loOutPath)).toBe(true);
         const parsedLo = await parseXlsxBytes(new Uint8Array(readFileSync(loOutPath)), "lo_recalc.xlsx");
         const modelSheet = parsedLo.sheets.find((s) => s.name === "Model")!;
-        // Verify EVERY SINGLE ONE of the 1350 oracle rows (B2..B1351) against REAL LibreOffice Calc!!
+        // Verify EVERY SINGLE ONE of the 1360 oracle rows (B2..B1361) against REAL LibreOffice Calc!!
         for (const rowStr of Object.keys(expectedByRow)) {
           const r = Number(rowStr);
           const cell = modelSheet.cells.get(`B${r}`)!;

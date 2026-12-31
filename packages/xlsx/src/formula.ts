@@ -1170,6 +1170,7 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     "EVEN_ADD", "ODD_ADD", "SIGN_ADD", "INT_ADD", "LOG10_ADD", "LN_ADD", "EXP_ADD",
     "TRUNC", "TRUNC_ADD", "LEGACY.TRUNC",
     "SQRT_ADD", "ABS_ADD", "DEGREES_ADD", "RADIANS_ADD", "SIN_ADD", "COS_ADD", "TAN_ADD", "ASIN_ADD", "ACOS_ADD",
+    "ATAN_ADD", "SINH_ADD", "COSH_ADD", "TANH_ADD", "ASINH_ADD", "ACOSH_ADD", "ATANH_ADD", "LOG_ADD",
   ]);
   // RT36-04 + RT37-15 + RT42-14 + v5.4.0: Full multi-arg elementwise broadcast inside ARRAYFORMULA!
   const ELEMENTWISE_MULTIARG_FNS = new Set([
@@ -1231,6 +1232,7 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     "COLOR_ADD", "RAWSUBTRACT_ADD", "ROUNDSIG_ADD", "FLOOR.MATH_ADD", "CEILING.MATH_ADD", "ISO.CEILING_ADD",
     "CEILING.PRECISE_ADD", "FLOOR.PRECISE_ADD", "ECMA.CEILING_ADD", "WEEKS_ADD", "MONTHS_ADD", "YEARS_ADD",
     "TRUNC_ADD", "MOD_ADD", "POWER_ADD",
+    "ATAN2_ADD", "ROUND_ADD", "LOG_ADD",
     "BASE", "LEGACY.BASE", "DECIMAL", "LEGACY.DECIMAL", "LEGACY.DELTA",
     "LEGACY.GESTEP", "LEGACY.ERF", "LEGACY.DEC2BIN", "LEGACY.DEC2HEX", "LEGACY.DEC2OCT", "LEGACY.COMPLEX",
     "LEGACY.IMSUB", "LEGACY.IMDIV", "LEGACY.IMPOWER",
@@ -1606,6 +1608,7 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     case "ROUNDBANK":
     case "LEGACY.ROUNDBANK":
     case "ROUND":
+    case "ROUND_ADD":
     case "LEGACY.ROUND":
     case "ROUNDUP":
     case "ROUNDUP_ADD":
@@ -1613,7 +1616,7 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     case "ROUNDDOWN":
     case "ROUNDDOWN_ADD":
     case "LEGACY.ROUNDDOWN": {
-      // v5.7.0 / RT47-01 & v6.6.0 / RT56-03 & v11.7.0: Exact decimal-string / BigInt rounding for ALL 4 Excel/ODF rounding modes
+      // v5.7.0 / RT47-01 & v6.6.0 / RT56-03 & v11.7.0 & v12.3.0: Exact decimal-string / BigInt rounding for ALL 4 Excel/ODF rounding modes
       // (fixes IEEE-754 binary float bugs on ROUND(1.005,2)=1.01, ROUNDDOWN(19.99,2)=19.99, ROUNDUP(1e-12,0)=1, ROUNDUP(1.23,-308)=1e308)!
       const isBank = fn === "ROUNDBANK" || fn === "LEGACY.ROUNDBANK";
       const isLegacyRnd = fn.startsWith("LEGACY.") || fn.endsWith("_ADD");
@@ -1628,15 +1631,18 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
           return { status: "ERROR", errorCode: "#VALUE!" };
         }
       }
+      if (fn === "ROUND_ADD" && args.some((a) => a.kind === "range" || (a.kind === "name" && resolveAstToRefNode(a, ctx)?.kind === "range"))) {
+        return { status: "ERROR", errorCode: "#VALUE!" };
+      }
       const v = evaluateAst(args[0]!, ctx);
       if (v.status !== "OK") return v;
-      if (v.lambda || ((isBank || isLegacyRnd) && typeof v.value === "boolean")) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (v.lambda || ((isBank || isLegacyRnd) && (typeof v.value === "boolean" || v.matrix))) return { status: "ERROR", errorCode: "#VALUE!" };
       const num = toArithNum(v.value);
       let digits = 0;
       if (!isBank || (args[1] && args[1]!.kind !== "empty_arg")) {
         const d = evaluateAst(args[1]!, ctx);
         if (d.status !== "OK") return d;
-        if (d.lambda || ((isBank || isLegacyRnd) && typeof d.value === "boolean")) return { status: "ERROR", errorCode: "#VALUE!" };
+        if (d.lambda || ((isBank || isLegacyRnd) && (typeof d.value === "boolean" || d.matrix))) return { status: "ERROR", errorCode: "#VALUE!" };
         const dNum = toArithNum(d.value);
         if (Number.isNaN(dNum)) return { status: "ERROR", errorCode: "#VALUE!" };
         if (!Number.isFinite(dNum)) return { status: "ERROR", errorCode: isBank ? "#VALUE!" : "#NUM!" };
@@ -1648,7 +1654,7 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
 
       const mode: "HALF_EVEN" | "HALF_AWAY" | "UP" | "DOWN" = isBank
         ? "HALF_EVEN"
-        : fn === "ROUND" || fn === "LEGACY.ROUND"
+        : fn === "ROUND" || fn === "ROUND_ADD" || fn === "LEGACY.ROUND"
           ? "HALF_AWAY"
           : fn === "ROUNDUP" || fn === "ROUNDUP_ADD" || fn === "LEGACY.ROUNDUP"
             ? "UP"
@@ -2639,21 +2645,26 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       return { status: "OK", value: Math.log(n) };
     }
     case "LOG":
+    case "LOG_ADD":
     case "LEGACY.LOG": {
+      const isStrictLog = fn === "LEGACY.LOG" || fn === "LOG_ADD";
       if (args.length < 1) return { status: "ERROR", errorCode: "#VALUE!" };
-      if (fn === "LEGACY.LOG" && (args.length > 2 || args[0]!.kind === "empty_arg")) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (isStrictLog && (args.length > 2 || args[0]!.kind === "empty_arg")) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (fn === "LOG_ADD" && args.some((a) => a.kind === "range" || (a.kind === "name" && resolveAstToRefNode(a, ctx)?.kind === "range"))) {
+        return { status: "ERROR", errorCode: "#VALUE!" };
+      }
       const a = evaluateAst(args[0]!, ctx);
       if (a.status !== "OK") return a;
-      if (fn === "LEGACY.LOG" && typeof a.value === "boolean") return { status: "ERROR", errorCode: "#VALUE!" };
+      if (a.lambda || (isStrictLog && (typeof a.value === "boolean" || a.matrix))) return { status: "ERROR", errorCode: "#VALUE!" };
       const n = toArithNum(a.value);
       let base = 10;
       if (args[1]) {
         if (args[1].kind === "empty_arg") {
-          if (fn === "LEGACY.LOG") return { status: "ERROR", errorCode: "#VALUE!" };
+          if (isStrictLog) return { status: "ERROR", errorCode: "#VALUE!" };
         } else {
           const b = evaluateAst(args[1], ctx);
           if (b.status !== "OK") return b;
-          if (fn === "LEGACY.LOG" && typeof b.value === "boolean") return { status: "ERROR", errorCode: "#VALUE!" };
+          if (b.lambda || (isStrictLog && (typeof b.value === "boolean" || b.matrix))) return { status: "ERROR", errorCode: "#VALUE!" };
           base = toArithNum(b.value);
         }
       }
@@ -7937,6 +7948,7 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     case "ACOS_ADD":
     case "LEGACY.ACOS":
     case "ATAN":
+    case "ATAN_ADD":
     case "LEGACY.ATAN":
     case "SQRTPI":
     case "SQRTPI_ADD":
@@ -7969,17 +7981,21 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       return Number.isFinite(out) ? { status: "OK", value: out } : { status: "ERROR", errorCode: "#NUM!" };
     }
     case "ATAN2":
+    case "ATAN2_ADD":
     case "LEGACY.ATAN2": {
       if (args.length !== 2) return { status: "ERROR", errorCode: "#VALUE!" };
-      const isLegacyAt2 = fn === "LEGACY.ATAN2";
+      const isLegacyAt2 = fn === "LEGACY.ATAN2" || fn === "ATAN2_ADD";
       if (isLegacyAt2 && (args[0]!.kind === "empty_arg" || args[1]!.kind === "empty_arg")) {
+        return { status: "ERROR", errorCode: "#VALUE!" };
+      }
+      if (fn === "ATAN2_ADD" && args.some((a) => a.kind === "range" || (a.kind === "name" && resolveAstToRefNode(a, ctx)?.kind === "range"))) {
         return { status: "ERROR", errorCode: "#VALUE!" };
       }
       const xRes = evaluateAst(args[0]!, ctx);
       if (xRes.status !== "OK") return xRes;
       const yRes = evaluateAst(args[1]!, ctx);
       if (yRes.status !== "OK") return yRes;
-      if (isLegacyAt2 && (typeof xRes.value === "boolean" || typeof yRes.value === "boolean")) {
+      if (xRes.lambda || yRes.lambda || (isLegacyAt2 && (typeof xRes.value === "boolean" || typeof yRes.value === "boolean" || xRes.matrix || yRes.matrix))) {
         return { status: "ERROR", errorCode: "#VALUE!" };
       }
       const x = toArithNum(xRes.value);
@@ -8444,27 +8460,35 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       return { status: "OK", value: normalCdf(z) - 0.5 };
     }
     case "SINH":
+    case "SINH_ADD":
     case "LEGACY.SINH":
     case "COSH":
+    case "COSH_ADD":
     case "LEGACY.COSH":
     case "TANH":
+    case "TANH_ADD":
     case "LEGACY.TANH":
     case "ASINH":
+    case "ASINH_ADD":
     case "LEGACY.ASINH":
     case "ACOSH":
+    case "ACOSH_ADD":
     case "LEGACY.ACOSH":
     case "ATANH":
+    case "ATANH_ADD":
     case "LEGACY.ATANH": {
       if (args.length !== 1) return { status: "ERROR", errorCode: "#VALUE!" };
       const isLegacyHyp = fn.startsWith("LEGACY.");
-      if (isLegacyHyp && args[0]!.kind === "empty_arg") return { status: "ERROR", errorCode: "#VALUE!" };
+      const isAddHyp = fn.endsWith("_ADD");
+      if ((isLegacyHyp || isAddHyp) && args[0]!.kind === "empty_arg") return { status: "ERROR", errorCode: "#VALUE!" };
+      if (isAddHyp && (args[0]!.kind === "range" || (args[0]!.kind === "name" && resolveAstToRefNode(args[0]!, ctx)?.kind === "range"))) return { status: "ERROR", errorCode: "#VALUE!" };
       const r = evaluateAst(args[0]!, ctx);
       if (r.status !== "OK") return r;
-      if (isLegacyHyp && typeof r.value === "boolean") return { status: "ERROR", errorCode: "#VALUE!" };
+      if (r.lambda || ((isLegacyHyp || isAddHyp) && (typeof r.value === "boolean" || r.matrix))) return { status: "ERROR", errorCode: "#VALUE!" };
       const x = toArithNum(r.value);
       if (Number.isNaN(x)) return { status: "ERROR", errorCode: "#VALUE!" };
       if (!Number.isFinite(x)) return { status: "ERROR", errorCode: "#NUM!" };
-      const baseFn = isLegacyHyp ? fn.slice(7) : fn;
+      const baseFn = isLegacyHyp ? fn.slice(7) : isAddHyp ? fn.slice(0, -4) : fn;
       if (baseFn === "ACOSH" && x < 1) return { status: "ERROR", errorCode: "#NUM!" };
       if (baseFn === "ATANH" && (x <= -1 || x >= 1)) return { status: "ERROR", errorCode: "#NUM!" };
       const out =
@@ -18069,8 +18093,11 @@ function resolveAstToRefNode(
   if (node.kind === "ref" || node.kind === "range") return node;
   if (node.kind === "name") {
     const cleanName = node.name.replace(/^_xlpm\./i, "");
-    const letBound = ctx._letBindings?.get(cleanName.toLowerCase());
-    if (letBound?.status === "OK" && letBound.refNode) return letBound.refNode;
+    // RT113-04: If name is bound by LET/LAMBDA (even as a scalar), NEVER fall through to workbook defined names!
+    if (ctx._letBindings?.has(cleanName.toLowerCase())) {
+      const letBound = ctx._letBindings.get(cleanName.toLowerCase());
+      return letBound?.status === "OK" && letBound.refNode ? letBound.refNode : null;
+    }
     if (ctx.resolveDefinedName) {
       const key = node.name.toLowerCase();
       if (ctx._activeNames?.has(key)) return null;

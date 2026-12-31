@@ -227,6 +227,9 @@ import {
   formatNucSubsectorLabel,
   renderNuclearPowerStorageAuditMarkdown,
   runNuclearPowerStorageAudit,
+  formatCrossPillarMoney,
+  renderCrossPillarConsistencyMarkdown,
+  runCrossPillarConsistencyAudit,
   formatChemUnitMoney,
   buildSaasAuditMemoMarkdown,
   buildSignOffLedgerCsv,
@@ -451,6 +454,7 @@ import {
   type RailAuditReport,
   type DiagAuditReport,
   type NucAuditReport,
+  type CrossPillarConsistencyReport,
   type ReviewerSignOff,
   type RoundingMode,
   type SaasCohortAuditReport,
@@ -565,6 +569,7 @@ import {
   exportRailcarIntermodalTerminalsAuditXlsx,
   exportClinicalDiagnosticsLabsAuditXlsx,
   exportNuclearPowerStorageAuditXlsx,
+  exportCrossPillarConsistencyXlsx,
   exportSaasCohortAuditXlsx,
   exportSensitivityXlsx,
   exportSurgicalAuditedXlsx,
@@ -768,6 +773,7 @@ interface StudioState {
   railReport: RailAuditReport | null;
   diagReport: DiagAuditReport | null;
   nucReport: NucAuditReport | null;
+  xpillarReport: CrossPillarConsistencyReport | null;
   dealRoomReport: DealRoomDiligenceReport | null;
   activeExcelRiskKind: string | null;
   excelRiskCursor: number;
@@ -914,6 +920,7 @@ const state: StudioState = {
   railReport: null,
   diagReport: null,
   nucReport: null,
+  xpillarReport: null,
   dealRoomReport: null,
   activeExcelRiskKind: null,
   excelRiskCursor: 0,
@@ -2559,6 +2566,13 @@ function recomputeReportAndRender(): void {
     recomputeAndRenderDealRoomPanel();
   } else {
     state.dealRoomReport = null;
+  }
+  // RT113-08: Render #xpillar-panel AFTER #dealroom-panel so it reuses state.dealRoomReport instead of running all 100 pillars twice!
+  const xpPanel = document.getElementById("xpillar-panel");
+  if (xpPanel && !xpPanel.classList.contains("hidden")) {
+    recomputeAndRenderXPillarPanel(state.dealRoomReport ?? undefined);
+  } else {
+    state.xpillarReport = null;
   }
   // RT11-15: Keep #ixbrl-facts-view synced on materiality/rounding/recipe changes!
   if (state.ixbrlResult) {
@@ -5381,6 +5395,7 @@ function wireEvents(): void {
   wireRailPanelEvents();
   wireDiagPanelEvents();
   wireNucPanelEvents();
+  wireXPillarPanelEvents();
   wireDealRoomPanelEvents();
   wireManualSnipDrag();
 }
@@ -5489,6 +5504,7 @@ function resetSensitivityAndRiskUi(): void {
   state.railReport = null;
   state.diagReport = null;
   state.nucReport = null;
+  state.xpillarReport = null;
   state.dealRoomReport = null;
   lastSensWorkbookFileName = "";
   const sensPanel = document.getElementById("sensitivity-panel");
@@ -6897,6 +6913,26 @@ function resetSensitivityAndRiskUi(): void {
   if (nucGrid) clearChildren(nucGrid);
   const nucTbody = document.getElementById("nuc-checks-tbody");
   if (nucTbody) clearChildren(nucTbody);
+  document.getElementById("xpillar-panel")?.classList.add("hidden");
+  document.getElementById("open-xpillar-btn")?.setAttribute("aria-expanded", "false");
+  const xpSummary = document.getElementById("xpillar-summary");
+  if (xpSummary) xpSummary.textContent = "";
+  const xpExpBtn = document.getElementById("xpillar-export-xlsx-btn") as HTMLButtonElement | null;
+  if (xpExpBtn) xpExpBtn.disabled = true;
+  const xpCopyBtn = document.getElementById("xpillar-copy-md-btn") as HTMLButtonElement | null;
+  xpCopyGen++;
+  if (xpCopyTimer) {
+    clearTimeout(xpCopyTimer);
+    xpCopyTimer = null;
+  }
+  if (xpCopyBtn) {
+    xpCopyBtn.disabled = true;
+    xpCopyBtn.textContent = "Copy Cross-Pillar Memo";
+  }
+  const xpGrid = document.getElementById("xpillar-summary-grid");
+  if (xpGrid) clearChildren(xpGrid);
+  const xpTbody = document.getElementById("xpillar-checks-tbody");
+  if (xpTbody) clearChildren(xpTbody);
   const autoGrid = document.getElementById("auto-summary-grid");
   if (autoGrid) clearChildren(autoGrid);
   const autoTbody = document.getElementById("auto-checks-tbody");
@@ -31357,6 +31393,203 @@ function wireNucPanelEvents(): void {
     } catch {
       if (gen === nucCopyGen) {
         showErrorBanner("Clipboard write blocked by browser — download Nuclear .xlsx instead.");
+      }
+    }
+  });
+}
+
+let xpCopyGen = 0;
+let xpCopyTimer: ReturnType<typeof setTimeout> | null = null;
+
+function closeXPillarPanel(): void {
+  const panel = document.getElementById("xpillar-panel");
+  const openBtn = document.getElementById("open-xpillar-btn");
+  panel?.classList.add("hidden");
+  openBtn?.setAttribute("aria-expanded", "false");
+  xpCopyGen++;
+  if (xpCopyTimer) {
+    clearTimeout(xpCopyTimer);
+    xpCopyTimer = null;
+  }
+  const copyBtn = document.getElementById("xpillar-copy-md-btn") as HTMLButtonElement | null;
+  if (copyBtn) copyBtn.textContent = "Copy Cross-Pillar Memo";
+}
+
+function recomputeAndRenderXPillarPanel(reusedDealRoom?: DealRoomDiligenceReport): void {
+  const summaryEl = document.getElementById("xpillar-summary");
+  const gridEl = document.getElementById("xpillar-summary-grid");
+  const tbody = document.getElementById("xpillar-checks-tbody");
+  const exportBtn = document.getElementById("xpillar-export-xlsx-btn") as HTMLButtonElement | null;
+  const copyBtn = document.getElementById("xpillar-copy-md-btn") as HTMLButtonElement | null;
+  if (!summaryEl || !gridEl || !tbody) return;
+
+  if (!state.xlsxModel && !state.pdfModel) {
+    state.xpillarReport = null;
+    if (exportBtn) exportBtn.disabled = true;
+    if (copyBtn) {
+      copyBtn.disabled = true;
+      copyBtn.textContent = "Copy Cross-Pillar Memo";
+    }
+    summaryEl.textContent = "Upload a multi-tab Excel model or PDF pack to run Cross-Pillar Consistency across all 100 Deal-Room Pillars.";
+    clearChildren(gridEl);
+    clearChildren(tbody);
+    return;
+  }
+
+  // RT113-08: Match #dealroom-panel materiality semantics (0n -> undefined default rounding tolerance) & reuse computed Deal-Room report!
+  const matDollars = state.materialityMicro > 0n ? Number(state.materialityMicro) / Number(DECIMAL_SCALE) : undefined;
+  const activePdf = state.pdfModel
+    ? applyTableScaleOverrides(state.pdfModel, state.tableScaleOverrides, state.roundingMode)
+    : undefined;
+  const dr =
+    reusedDealRoom ??
+    runExecutiveDiligenceSuite(
+      { xlsxModel: state.xlsxModel ?? undefined, pdfModel: activePdf },
+      { materiality: matDollars },
+    );
+  const report =
+    dr.crossPillarConsistency ??
+    runCrossPillarConsistencyAudit(dr as unknown as Record<string, unknown>, { materiality: matDollars });
+  state.xpillarReport = report;
+  const hasData = report.overallStatus !== "INCOMPLETE";
+  if (exportBtn) exportBtn.disabled = !hasData;
+  if (copyBtn) copyBtn.disabled = !hasData;
+
+  clearChildren(gridEl);
+  clearChildren(tbody);
+
+  if (!hasData) {
+    // RT113-15: Surface explicit non-overlapping period warning when >=2 pillars are active!
+    summaryEl.textContent =
+      report.warnings[0] ??
+      `Cross-Pillar Check requires ≥2 active pillars with overlapping fiscal periods (${report.activePillarsHarvested} active).`;
+    return;
+  }
+
+  summaryEl.textContent = `${report.overallStatus} · ${report.activePillarsHarvested} Active Pillars · ${report.passCount} Pass · ${report.failCount} Contradictions · ${report.scaleDriftCount} Scale Drift · ${report.currencyConflictCount} Currency Conflicts`;
+
+  const addCard = (title: string, status: "PASS" | "WARNING" | "FAIL" | "N/A", lines: string[]) => {
+    const card = el("div", "covenant-card");
+    const head = el("div", "covenant-card-head");
+    head.appendChild(el("strong", "", title));
+    head.appendChild(
+      el(
+        "span",
+        `sev-badge ${status === "FAIL" ? "sev-red" : status === "WARNING" ? "sev-amber" : status === "N/A" ? "" : "sev-green"}`,
+        status === "WARNING" ? "WATCH" : status,
+      ),
+    );
+    card.appendChild(head);
+    for (const ln of lines) card.appendChild(el("div", "mono-sm", ln));
+    gridEl.appendChild(card);
+  };
+
+  // RT113-09: Scale Drift card includes both currency checks AND any check with scaleDriftFactor; P&L and CF/Debt cards keep their true metric kind so 1,000x drifts turn BOTH cards RED!
+  const cScale = report.checks.filter((c) => c.kind === "XPILLAR_CURRENCY_SCALE_TIE" || c.scaleDriftFactor !== undefined);
+  const cPl = report.checks.filter((c) => /REVENUE|GROSS_PROFIT|OP_INCOME|EBITDA/.test(c.kind));
+  const cCfDebt = report.checks.filter((c) => /FCF|DEBT_CASH|LEVERAGE/.test(c.kind));
+  const stOf = (list: CrossPillarConsistencyReport["checks"]): "PASS" | "WARNING" | "FAIL" | "N/A" =>
+    list.length === 0 ? "N/A" : list.some((c) => c.status === "FAIL") ? "FAIL" : list.some((c) => c.status === "WARNING") ? "WARNING" : "PASS";
+
+  addCard("Currency & 1,000× Scale Drift", stOf(cScale), [
+    `Scale Drift Alerts: ${report.scaleDriftCount} · Currency Conflicts: ${report.currencyConflictCount}`,
+    `Harvested Pillars: ${report.activePillarsHarvested} across ${report.snapshots.length} period snapshots`,
+  ]);
+  addCard("P&L Cross-Pillar Ties", stOf(cPl), [
+    `Checks: ${cPl.length} · Pass: ${cPl.filter((c) => c.status === "PASS").length} · Contradictions: ${cPl.filter((c) => c.status === "FAIL").length}`,
+    `Scope: Total Revenue, Gross Profit/Margin, EBIT & Adj. EBITDA`,
+  ]);
+  addCard("Cash Flow, Debt & Leverage", stOf(cCfDebt), [
+    `Checks: ${cCfDebt.length} · Pass: ${cCfDebt.filter((c) => c.status === "PASS").length} · Contradictions: ${cCfDebt.filter((c) => c.status === "FAIL").length}`,
+    `Scope: CFO, CapEx, FCF, Total/Net Debt, Cash, Leverage & Interest Cov`,
+  ]);
+
+  const fmtVal = (v: number | string | undefined, unit: CrossPillarConsistencyReport["checks"][number]["unit"], ccy: string) => {
+    if (v === undefined) return "—";
+    if (typeof v === "string") return v;
+    if (!Number.isFinite(v)) return "—";
+    if (unit === "PCT") return `${v.toFixed(2)}%`;
+    if (unit === "RATIO") return `${v.toFixed(2)}×`;
+    return formatCrossPillarMoney(v, ccy);
+  };
+
+  for (const c of report.checks) {
+    const tr = el("tr");
+    tr.appendChild(el("td", "mono-sm", c.id));
+    const tdDesc = el("td");
+    tdDesc.appendChild(el("div", "fw-600", c.title));
+    tdDesc.appendChild(el("div", "mono-sm muted", c.detail));
+    tr.appendChild(tdDesc);
+    tr.appendChild(el("td", "mono-sm", `${c.pillarA}: ${fmtVal(c.valueA, c.unit, c.currency)}`));
+    tr.appendChild(el("td", "mono-sm", `${c.pillarB}: ${fmtVal(c.valueB, c.unit, c.currency)}`));
+    tr.appendChild(el("td", "mono-sm", fmtVal(c.variance, c.unit, c.currency)));
+    const tdSt = el("td");
+    tdSt.appendChild(
+      el(
+        "span",
+        `sev-badge ${c.status === "FAIL" ? "sev-red" : c.status === "WARNING" ? "sev-amber" : "sev-green"}`,
+        c.status === "WARNING" ? "WATCH" : c.status,
+      ),
+    );
+    tr.appendChild(tdSt);
+    tbody.appendChild(tr);
+  }
+}
+
+function wireXPillarPanelEvents(): void {
+  const openBtn = document.getElementById("open-xpillar-btn");
+  const closeBtn = document.getElementById("close-xpillar-btn");
+  const panel = document.getElementById("xpillar-panel");
+  const exportXlsxBtn = document.getElementById("xpillar-export-xlsx-btn");
+  const copyMdBtn = document.getElementById("xpillar-copy-md-btn");
+  openBtn?.addEventListener("click", () => {
+    if (!panel) return;
+    const isOpen = !panel.classList.contains("hidden");
+    if (isOpen) {
+      closeXPillarPanel();
+      return;
+    }
+    panel.classList.remove("hidden");
+    openBtn.setAttribute("aria-expanded", "true");
+    recomputeAndRenderXPillarPanel();
+    panel.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  });
+  closeBtn?.addEventListener("click", closeXPillarPanel);
+  exportXlsxBtn?.addEventListener("click", () => {
+    if (!state.xpillarReport) recomputeAndRenderXPillarPanel();
+    if (!state.xpillarReport || state.xpillarReport.overallStatus === "INCOMPLETE") return;
+    try {
+      const bytes = exportCrossPillarConsistencyXlsx(state.xpillarReport, state.engagement);
+      const base = state.xpillarReport.sourceName.replace(/[^A-Za-z0-9._-]+/g, "_").slice(0, 48);
+      triggerDownload(
+        bytes,
+        `Crossfoot_CrossPillar_${base}.xlsx`,
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      );
+    } catch (err) {
+      showErrorBanner(`Cross-Pillar .xlsx export failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  });
+  copyMdBtn?.addEventListener("click", async () => {
+    if (!state.xpillarReport) recomputeAndRenderXPillarPanel();
+    if (!state.xpillarReport || state.xpillarReport.overallStatus === "INCOMPLETE") return;
+    const gen = ++xpCopyGen;
+    const md = renderCrossPillarConsistencyMarkdown(state.xpillarReport, state.engagement)
+      .replace(/\r\n?/g, "\n")
+      .replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, "?");
+    try {
+      await navigator.clipboard.writeText(md);
+      if (gen !== xpCopyGen || panel?.classList.contains("hidden")) return;
+      copyMdBtn.textContent = "Copied Memo ✓";
+      if (xpCopyTimer) clearTimeout(xpCopyTimer);
+      xpCopyTimer = setTimeout(() => {
+        if (gen !== xpCopyGen) return;
+        copyMdBtn.textContent = "Copy Cross-Pillar Memo";
+        xpCopyTimer = null;
+      }, 2000);
+    } catch {
+      if (gen === xpCopyGen) {
+        showErrorBanner("Clipboard write blocked by browser — download Cross-Pillar .xlsx instead.");
       }
     }
   });

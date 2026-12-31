@@ -118,6 +118,7 @@ import {
   formatNucMoney,
   formatNucCurrencySymbol,
   formatNucSubsectorLabel,
+  formatCrossPillarMoney,
   type BinderAuditReport,
   type CovenantComplianceReport,
   type CrossfootReport,
@@ -213,6 +214,7 @@ import {
   type RailAuditReport,
   type DiagAuditReport,
   type NucAuditReport,
+  type CrossPillarConsistencyReport,
   type SaasCohortAuditReport,
   type EngagementMetadata,
   type ForensicAuditReport,
@@ -1834,10 +1836,31 @@ export function exportDealRoomAuditXlsx(
     ...(report.warnings.length > 0 ? [[], ["Warnings"], ...report.warnings.map((w) => [clip(w)])] : []),
   ];
 
-  return buildCleanXlsxBytes([
+  const sheets: SimpleSheetInput[] = [
     { name: "_Crossfoot_IC_Scorecard", rows: execRows },
     { name: "_Crossfoot_RedFlags", rows: redFlagSheetRows },
-  ]);
+  ];
+  // RT113-01: Include _Crossfoot_XPillar summary tab in IC Deal-Room Binder whenever >=2 pillars cross-check!
+  if (report.crossPillarConsistency && report.crossPillarConsistency.overallStatus !== "INCOMPLETE") {
+    const xp = report.crossPillarConsistency;
+    const xpRows: SimpleSheetInput["rows"] = [
+      ["Cross-Pillar Financial Consistency & Contradiction Summary", clip(engagement?.clientName ?? report.sourceName), xp.overallStatus],
+      ["Active Pillars", xp.activePillarsHarvested, "Pass", xp.passCount, "Fail", xp.failCount, "Scale Drift", xp.scaleDriftCount, "Currency Conflicts", xp.currencyConflictCount],
+      [],
+      ["ID", "Period", "Metric", "Pillar A", "Pillar B", "Status", "Detail"],
+      ...xp.checks.map((c) => [
+        clip(c.id),
+        clip(c.period),
+        clip(c.metricName),
+        clip(c.pillarA),
+        clip(c.pillarB),
+        c.status,
+        clip(c.detail),
+      ]),
+    ];
+    sheets.push({ name: "_Crossfoot_XPillar", rows: xpRows });
+  }
+  return buildCleanXlsxBytes(sheets);
 }
 
 /** v3.1.0: Export SaaS ARR Waterfall, NDR/GRR Retention & Unit Economics Audit `.xlsx` with live `=COUNTIF` checks! */
@@ -16280,5 +16303,136 @@ export function exportNuclearPowerStorageAuditXlsx(
   return buildCleanXlsxBytes([
     { name: "_Crossfoot_Nuc_Audit", rows: auditRows },
     { name: "_Crossfoot_Nuc_Sched", rows: schedRows },
+  ]);
+}
+
+/**
+ * v12.3.0: Export Institutional Cross-Pillar Consistency & Contradiction Workpaper
+ * (`_Crossfoot_XPillar_Audit` with live `=COUNTA`/`=COUNTIF` + 18-col `_Crossfoot_XPillar_Matrix`).
+ */
+export function exportCrossPillarConsistencyXlsx(
+  report: CrossPillarConsistencyReport,
+  engagement?: EngagementMetadata,
+): Uint8Array {
+  const safeText = (v: unknown): string => {
+    const s = String(v ?? "")
+      .replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f\u200B-\u200F\u202A-\u202E\u2060-\u2064\uFEFF\uFFFE\uFFFF]/g, "")
+      .slice(0, 32000);
+    return /^(?:[=+\-@\t\r\n]|\s+[=+\-@])/.test(s) ? `'${s}` : s;
+  };
+  const safeCheckText = (v: string): string => {
+    if (/^-(?:(?:US|C|A|NZ|MX|R|S|HK)\$|CN¥|CHF\s|[A-Z]{3}\s|[$€£¥₹])?[\d,]+(?:\.\d+)?(?:[%×KMB])?$/.test(v)) return v;
+    return safeText(v);
+  };
+  const numCell = (v: number | undefined, ccy: string): SimpleCellInput | string =>
+    v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: ccy === "JPY" || ccy === "KRW" ? 8 : 5 } : "—";
+  const pctCell = (v: number | undefined): SimpleCellInput | string =>
+    v !== undefined && Number.isFinite(v) ? { value: v / 100, styleIdx: 4 } : "—";
+  const decCell = (v: number | undefined): SimpleCellInput | string =>
+    v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: 5 } : "—";
+
+  const fmtVal = (v: number | string | undefined, unit: CrossPillarConsistencyReport["checks"][number]["unit"], ccy: string): string => {
+    if (v === undefined) return "—";
+    if (typeof v === "string") return v;
+    if (!Number.isFinite(v)) return "—";
+    if (unit === "PCT") return `${v.toFixed(2)}%`;
+    if (unit === "RATIO") return `${v.toFixed(2)}×`;
+    return formatCrossPillarMoney(v, ccy);
+  };
+
+  const metaRows: SimpleSheetInput["rows"] = [
+    ["Crossfoot Institutional Cross-Pillar Consistency & Contradiction Workpaper"],
+    ["Client / Target", safeText(engagement?.clientName ?? report.sourceName)],
+    ["Period / Scope", safeText(engagement?.engagementPeriod ?? "—")],
+    ["Active Pillars Harvested", { value: report.activePillarsHarvested, styleIdx: 8 }],
+    ["Prepared By", safeText(engagement?.preparedBy ?? "—")],
+    ["Reviewer", safeText(engagement?.reviewer ?? "—")],
+    ["Engine Version", `Crossfoot v${CROSSFOOT_VERSION}`],
+    ["Overall Status", safeText(report.overallStatus)],
+    ["Scale Drift / Currency Alerts", safeText(`${report.scaleDriftCount} Scale Drift · ${report.currencyConflictCount} Currency Conflicts`)],
+  ];
+
+  const headerRowNum = metaRows.length + 8;
+  const firstDataRow = headerRowNum + 1;
+  const lastDataRow = firstDataRow + report.checks.length - 1;
+  const hasChecks = report.checks.length > 0;
+  const kpiRows: SimpleSheetInput["rows"] = [
+    [],
+    ["Cross-Pillar Summary (Live Excel Formulas)", "Count"],
+    ["Total Cross-Checks", hasChecks ? { formula: `=COUNTA(A${firstDataRow}:A${lastDataRow})`, value: report.checks.length, styleIdx: 8 } : { value: 0, styleIdx: 8 }],
+    ["PASS Ties", hasChecks ? { formula: `=COUNTIF(E${firstDataRow}:E${lastDataRow},"PASS")`, value: report.passCount, styleIdx: 8 } : { value: 0, styleIdx: 8 }],
+    ["WARNING Watches", hasChecks ? { formula: `=COUNTIF(E${firstDataRow}:E${lastDataRow},"WARNING")`, value: report.warningCount, styleIdx: 8 } : { value: 0, styleIdx: 8 }],
+    ["FAIL Contradictions", hasChecks ? { formula: `=COUNTIF(E${firstDataRow}:E${lastDataRow},"FAIL")`, value: report.failCount, styleIdx: 8 } : { value: 0, styleIdx: 8 }],
+    [],
+  ];
+
+  const auditRows: SimpleSheetInput["rows"] = [
+    ...metaRows,
+    ...kpiRows,
+    ["Check ID", "Period", "Metric", "Kind", "Status", "Severity", "Pillar A", "Value A", "Pillar B", "Value B", "Variance", "Detail"],
+    ...report.checks.map((c) => [
+      safeText(c.id),
+      safeText(c.period),
+      safeText(c.metricName),
+      safeText(c.kind),
+      safeText(c.status),
+      safeText(c.severity),
+      safeText(c.pillarA),
+      safeCheckText(fmtVal(c.valueA, c.unit, c.currency)),
+      safeText(c.pillarB),
+      safeCheckText(fmtVal(c.valueB, c.unit, c.currency)),
+      safeCheckText(fmtVal(c.variance, c.unit, c.currency)),
+      safeText(c.detail),
+    ]),
+  ];
+
+  const matrixRows: SimpleSheetInput["rows"] = [
+    [
+      "Pillar ID",
+      "Pillar Name",
+      "Period",
+      "Currency",
+      "Total Revenue",
+      "Gross Profit",
+      "Gross Margin %",
+      "Operating Income (EBIT)",
+      "Adj. EBITDA",
+      "Adj. EBITDA Margin %",
+      "Operating Cash Flow",
+      "Total CapEx",
+      "Free Cash Flow",
+      "Total Debt",
+      "Unrestricted Cash",
+      "Net Debt",
+      "Interest Expense",
+      "Net Leverage (x)",
+      "Interest Coverage (x)",
+    ],
+    ...report.snapshots.map((s) => [
+      safeText(s.pillarId),
+      safeText(s.pillarName),
+      safeText(s.normPeriod),
+      safeText(s.currency),
+      numCell(s.totalRevenue, s.currency),
+      numCell(s.grossProfit, s.currency),
+      pctCell(s.grossMarginPct),
+      numCell(s.operatingIncome, s.currency),
+      numCell(s.adjEbitda, s.currency),
+      pctCell(s.adjEbitdaMarginPct),
+      numCell(s.operatingCashFlow, s.currency),
+      numCell(s.capex, s.currency),
+      numCell(s.freeCashFlow, s.currency),
+      numCell(s.totalDebt, s.currency),
+      numCell(s.cash, s.currency),
+      numCell(s.netDebt, s.currency),
+      numCell(s.interestExpense, s.currency),
+      decCell(s.netLeverageX),
+      decCell(s.interestCoverageX),
+    ]),
+  ];
+
+  return buildCleanXlsxBytes([
+    { name: "_Crossfoot_XPillar_Audit", rows: auditRows },
+    { name: "_Crossfoot_XPillar_Matrix", rows: matrixRows },
   ]);
 }

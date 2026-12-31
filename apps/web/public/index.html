@@ -342,6 +342,7 @@
         <button id="open-rail-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="rail-panel" title="Audit Institutional Railcar Leasing/OEM, Intermodal Container Leasing &amp; Marine Port Terminals (Fleet Utilization &amp; Rollforward, Monthly/Per-Diem Lease Rate, LPI Renewal Spread, TEU Throughput × Rev/TEU, Terminal Utilization, Intermodal Loads, Backlog &amp; Book-to-Bill, Net CapEx ex-Dispositions, Fleet LTV, Interest Coverage &amp; Leverage)">Railcar &amp; Ports</button>
         <button id="open-diag-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="diag-panel" title="Audit Institutional Clinical Diagnostics, Reference Labs, Molecular Oncology &amp; Plasma Collection (Requisitions × Rev/Req, Tests/Req, ASC 606 Gross-to-Net Realization, Commercial/Gov/Patient Payor Mix 100%, PSC Rollforward &amp; Carryforward, Lab Labor Ratio, R&amp;D Intensity, DSO Days, Adj. EBITDA, FCF Conversion &amp; Leverage)">Clinical Labs</button>
         <button id="open-nuc-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="nuc-panel" title="Audit Institutional Nuclear Generation Fleets, Uranium/SWU Fuel Cycle &amp; Grid Battery Storage (BESS) Infrastructure (MW × Hours × Capacity Factor = MWh, MWh × $/MWh + PTC/ZEC Credits, U3O8 lbs × $/lb, SWU × $/SWU, BESS GWh × $/kWh, Backlog Rollforward &amp; Book-to-Bill, Fuel + O&amp;M $/MWh, Decommissioning Trust / ARO Coverage, Contracted PPA Mix 100%, Adj. EBITDA, FCF &amp; Leverage)">Nuclear &amp; BESS</button>
+        <button id="open-xpillar-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="xpillar-panel" title="Run Institutional Cross-Pillar Financial Consistency &amp; Contradiction Engine across all 100 Deal-Room Pillars (Revenue, Gross Profit, EBIT, Adj. EBITDA, FCF, Net Debt, Leverage, Currency &amp; 1,000x Scale Drift Detection)">Cross-Pillar Check</button>
         <button id="open-dealroom-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="dealroom-panel" title="Run Unified 100-Pillar Institutional IC Deal-Room Diligence Suite &amp; Composite Score">IC Deal-Room Suite</button>
         <button id="open-model-diff-btn" class="mini-btn" type="button" title="Compare Excel Model v1 vs v2 cell-by-cell & formula-by-formula">Excel v1 vs v2 Diff</button>
         <button id="rollover-btn" class="mini-btn hidden" type="button">Compare Prior Q3 (Rollover)</button>
@@ -3526,6 +3527,37 @@
       </div>
     </section>
 
+    <!-- v12.3.0 (1,360 CANONICAL FUNCTIONS · 100-PILLAR IC DEAL-ROOM!): Interactive Cross-Pillar Consistency & Contradiction Drawer -->
+    <section id="xpillar-panel" class="panel xpillar-panel hidden" role="region" aria-label="Institutional Cross-Pillar Consistency and Contradiction Matrix">
+      <div class="panel-head">
+        <div class="pane-controls">
+          <h2>Cross-Pillar Consistency &amp; Contradiction Matrix</h2>
+          <span id="xpillar-summary" class="mono-sm" aria-live="polite"></span>
+        </div>
+        <div class="pane-controls">
+          <button id="xpillar-export-xlsx-btn" class="mini-btn" type="button">Cross-Pillar .xlsx</button>
+          <button id="xpillar-copy-md-btn" class="mini-btn" type="button">Copy Cross-Pillar Memo</button>
+          <button id="close-xpillar-btn" class="mini-btn" type="button">Close</button>
+        </div>
+      </div>
+      <div id="xpillar-summary-grid" class="covenants-grid"></div>
+      <div class="table-wrap">
+        <table class="audit-table">
+          <thead>
+            <tr>
+              <th>ID</th>
+              <th>Cross-Pillar Contradiction / Tie (Revenue, EBITDA, FCF, Net Debt, Currency &amp; Scale Drift)</th>
+              <th>Pillar A</th>
+              <th>Pillar B</th>
+              <th>Variance</th>
+              <th>Status</th>
+            </tr>
+          </thead>
+          <tbody id="xpillar-checks-tbody"></tbody>
+        </table>
+      </div>
+    </section>
+
     <!-- v3.0.0 / v12.2.0: Unified 100-Pillar Institutional IC Deal-Room Diligence Suite Drawer (100×1% = 100% EXACT!) -->
     <section id="dealroom-panel" class="panel dealroom-panel hidden">
       <div class="panel-head">
@@ -3801,7 +3833,7 @@
   </div>
 
   <footer class="footer">
-    <div><strong>Crossfoot v12.2.0</strong> &mdash; Automated mathematical tie-out (not a GAAP audit opinion or attestation). 100% client-side verification (<code>CSP connect-src 'none'</code>).</div>
+    <div><strong>Crossfoot v12.3.0</strong> &mdash; Automated mathematical tie-out (not a GAAP audit opinion or attestation). 100% client-side verification (<code>CSP connect-src 'none'</code>).</div>
   </footer>
 
   <script type="module" src="./main.js"></script>

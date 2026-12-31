@@ -236,6 +236,8 @@ import {
   renderClinicalDiagnosticsLabsAuditMarkdown,
   runNuclearPowerStorageAudit,
   renderNuclearPowerStorageAuditMarkdown,
+  runCrossPillarConsistencyAudit,
+  renderCrossPillarConsistencyMarkdown,
   runSaasCohortAudit,
   runThreeStatementModelAudit,
   runValuationAudit,
@@ -348,6 +350,7 @@ import {
   exportRailcarIntermodalTerminalsAuditXlsx,
   exportClinicalDiagnosticsLabsAuditXlsx,
   exportNuclearPowerStorageAuditXlsx,
+  exportCrossPillarConsistencyXlsx,
   exportSaasCohortAuditXlsx,
   exportSensitivityXlsx,
   exportSurgicalAuditedXlsx,
@@ -970,6 +973,10 @@ Usage:
   crossfoot nuclear <model.xlsx|csv|tsv|pdf>
     [--materiality <$>] [--currency <ISO>] [--client <name>] [--period <label>] [--prepared-by <init>] [--reviewer <init>]
     [--out-xlsx <nuc.xlsx>] [--out-memo <nuc.md>] [--json] [--fail-on-red]
+
+  crossfoot cross-check <model.xlsx|csv|tsv|pdf> [companion.xlsx|pdf]
+    [--materiality <$>] [--client <name>] [--period <label>] [--prepared-by <init>] [--reviewer <init>]
+    [--out-xlsx <xpillar.xlsx>] [--out-memo <xpillar.md>] [--json] [--fail-on-red]
 
   crossfoot diligence <filing.pdf|ixbrl.htm|model.xlsx|csv> [companion.xlsx|pdf]
     [--period <label>] [--prior-period <label>] [--current-period <label>] [--materiality <$>]
@@ -13479,6 +13486,156 @@ export async function runCli(argv: string[]): Promise<number> {
       console.log(safeMd);
     }
     return flags.get("fail-on-red") && (nucReport.failCount > 0 || nucReport.overallStatus === "INCOMPLETE") ? 2 : 0;
+  }
+
+  if (cmd === "cross-check") {
+    const ALLOWED_XP_FLAGS = new Set([
+      "materiality",
+      "client",
+      "period",
+      "prepared-by",
+      "reviewer",
+      "out-xlsx",
+      "out-memo",
+      "json",
+      "fail-on-red",
+    ]);
+    for (const fk of flags.keys()) {
+      if (!ALLOWED_XP_FLAGS.has(fk)) {
+        const safeFk = fk.replace(/[\x00-\x1f\x7f-\x9f]/g, "?");
+        console.error(`Unsupported flag '--${safeFk}' for 'crossfoot cross-check'.`);
+        return 1;
+      }
+    }
+    if (positionals.length < 1 || positionals.length > 2) {
+      console.error(
+        "Usage: crossfoot cross-check <model.xlsx|csv|tsv|pdf> [companion.xlsx|pdf] [--materiality <$>] [--client <name>] [--period <label>] [--prepared-by <init>] [--reviewer <init>] [--out-xlsx <path>] [--out-memo <path>] [--json] [--fail-on-red]",
+      );
+      return 1;
+    }
+    let xpMat: number | undefined;
+    if (flags.has("materiality")) {
+      const raw = flags.get("materiality");
+      const trimmed = typeof raw === "string" ? raw.trim() : "";
+      const parsed = Number(trimmed);
+      // RT113-15: Enforce safe-integer micro-unit bound matching crossfoot diligence!
+      if (
+        !trimmed ||
+        !Number.isFinite(parsed) ||
+        parsed < 0 ||
+        (parsed === 0 && /[1-9]/.test(trimmed)) ||
+        !Number.isSafeInteger(Math.round(parsed * 1_000_000))
+      ) {
+        console.error("Error: --materiality must be a non-negative finite number within safe precision bounds.");
+        return 1;
+      }
+      xpMat = parsed;
+    }
+    const outXlsx = flags.get("out-xlsx");
+    if (outXlsx === true || (typeof outXlsx === "string" && !outXlsx.trim())) {
+      console.error("Error: --out-xlsx requires a non-empty file path.");
+      return 1;
+    }
+    const outMemo = flags.get("out-memo");
+    if (outMemo === true || (typeof outMemo === "string" && !outMemo.trim())) {
+      console.error("Error: --out-memo requires a non-empty file path.");
+      return 1;
+    }
+    for (const sf of ["client", "period", "prepared-by", "reviewer"] as const) {
+      if (flags.has(sf) && (flags.get(sf) === true || !String(flags.get(sf)).trim())) {
+        console.error(`Error: --${sf} requires a non-empty string value.`);
+        return 1;
+      }
+    }
+    if (typeof outXlsx === "string") assertNotOverwritingInputs(outXlsx, positionals);
+    if (typeof outMemo === "string") assertNotOverwritingInputs(outMemo, positionals);
+    const xpCol = findOutputPathCollision([
+      ["out-xlsx", outXlsx],
+      ["out-memo", outMemo],
+    ]);
+    if (xpCol) {
+      console.error(`Error: ${xpCol}`);
+      return 1;
+    }
+
+    let xlsxModel: Awaited<ReturnType<typeof parseXlsxBytes>> | undefined;
+    let pdfModel: Awaited<ReturnType<typeof extractPdfFinancials>> | undefined;
+    // RT113-07: Reject duplicate-kind positional inputs (2 spreadsheets or 2 PDFs) instead of silently overwriting!
+    for (const fp of positionals) {
+      const lower = fp.toLowerCase();
+      if (lower.endsWith(".xlsx")) {
+        if (xlsxModel) {
+          console.error("Error: 'crossfoot cross-check' accepts at most one spreadsheet (.xlsx/.csv/.tsv) and one PDF.");
+          return 1;
+        }
+        const b = readBoundedFile(fp, MAX_XLSX_BYTES, "XLSX");
+        xlsxModel = await parseXlsxBytes(b, basename(fp));
+      } else if (lower.endsWith(".csv") || lower.endsWith(".tsv")) {
+        if (xlsxModel) {
+          console.error("Error: 'crossfoot cross-check' accepts at most one spreadsheet (.xlsx/.csv/.tsv) and one PDF.");
+          return 1;
+        }
+        const b = readBoundedFile(fp, MAX_XLSX_BYTES, "CSV/TSV");
+        let csvText: string;
+        try {
+          csvText = new TextDecoder("utf-8", { fatal: true }).decode(b);
+        } catch {
+          console.error("Error: CSV/TSV input is not valid UTF-8.");
+          return 1;
+        }
+        xlsxModel = await parseCsvWorkbook(csvText, basename(fp));
+      } else if (lower.endsWith(".pdf")) {
+        if (pdfModel) {
+          console.error("Error: 'crossfoot cross-check' accepts at most one PDF document and one spreadsheet.");
+          return 1;
+        }
+        const b = readBoundedFile(fp, MAX_PDF_BYTES, "PDF");
+        pdfModel = await extractPdfFinancials(b, pdfjs, { fileName: basename(fp) });
+      } else {
+        console.error(`Error: Unsupported input format for 'crossfoot cross-check': ${fp}`);
+        return 1;
+      }
+    }
+
+    const engagement = {
+      clientName: typeof flags.get("client") === "string" ? String(flags.get("client")) : undefined,
+      engagementPeriod: typeof flags.get("period") === "string" ? String(flags.get("period")) : undefined,
+      preparedBy: typeof flags.get("prepared-by") === "string" ? String(flags.get("prepared-by")) : undefined,
+      reviewer: typeof flags.get("reviewer") === "string" ? String(flags.get("reviewer")) : undefined,
+    };
+
+    const dr = runExecutiveDiligenceSuite(
+      { xlsxModel, pdfModel },
+      { materiality: xpMat, period: engagement.engagementPeriod },
+    );
+    const xpReport =
+      dr.crossPillarConsistency ??
+      runCrossPillarConsistencyAudit(dr as unknown as Record<string, unknown>, { materiality: xpMat });
+    const safeMd = renderCrossPillarConsistencyMarkdown(xpReport, engagement)
+      .replace(/\r\n?/g, "\n")
+      .replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, "?");
+    if (typeof outXlsx === "string") {
+      if (xpReport.overallStatus === "INCOMPLETE") {
+        console.error("WARNING: Cross-Pillar Consistency audit is INCOMPLETE (<2 overlapping pillars); skipping empty --out-xlsx write.");
+      } else {
+        writeFileSync(outXlsx, exportCrossPillarConsistencyXlsx(xpReport, engagement));
+      }
+    }
+    if (typeof outMemo === "string") {
+      if (xpReport.overallStatus === "INCOMPLETE") {
+        console.error("WARNING: Cross-Pillar Consistency audit is INCOMPLETE (<2 overlapping pillars); skipping empty --out-memo write.");
+      } else {
+        writeFileSync(outMemo, safeMd, "utf-8");
+      }
+    }
+
+    if (flags.get("json")) {
+      console.log(JSON.stringify(xpReport, null, 2).replace(/[\x7f-\x9f]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`));
+    } else {
+      for (const w of xpReport.warnings) console.error(`WARNING: ${w.replace(/[\x00-\x1f\x7f-\x9f]/g, "?")}`);
+      console.log(safeMd);
+    }
+    return flags.get("fail-on-red") && (xpReport.failCount > 0 || xpReport.overallStatus === "INCOMPLETE") ? 2 : 0;
   }
 
   if (cmd === "covenants") {
