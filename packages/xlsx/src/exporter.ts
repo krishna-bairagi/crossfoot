@@ -264,6 +264,7 @@ import {
   formatBaselMoney,
   formatPrimeMoney,
   formatFxdMoney,
+  formatAlmMoney,
   type CommodityAuditReport,
   type SovereignMuniAuditReport,
   type QuantAttribAuditReport,
@@ -273,6 +274,7 @@ import {
   type BaselCapitalAuditReport,
   type PrimeBrokerageAuditReport,
   type FxDerivativesAuditReport,
+  type InsuranceAlmAuditReport,
   type SaasCohortAuditReport,
   type EngagementMetadata,
   type ForensicAuditReport,
@@ -21774,5 +21776,230 @@ export function exportFxDerivativesVolAuditXlsx(
   return buildCleanXlsxBytes([
     { name: "_Crossfoot_FX_Deriv_Audit", rows: [...metaRows, ...summaryRows, ...checkRows, ...warningRows] },
     { name: "_Crossfoot_FX_Trade_Book", rows: tradeRows },
+  ]);
+}
+
+/**
+ * v15.4.0 (1,670 CANONICAL FNS · 32nd ENTERPRISE SUPER-ENGINE):
+ * Export 2-tab live-formula Institutional Insurance ALM, Key Rate Duration (KRD) Gap,
+ * Redington Convexity Immunization & NAIC RBC / Solvency II Stress Audit
+ * (`_Crossfoot_Insurance_ALM_Audit` + `_Crossfoot_ALM_KRD_Profile`).
+ */
+export function exportInsuranceAlmAuditXlsx(
+  report: InsuranceAlmAuditReport,
+  meta?: EngagementMetadata,
+): Uint8Array {
+  const safeText = (v: unknown): string => {
+    const s = String(v ?? "")
+      .replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f\u00AD\u061C\u200B-\u200F\u2028-\u202E\u2060-\u2069\uFEFF\uFFFE\uFFFF]/g, "")
+      .slice(0, 32000);
+    return /^(?:[=+\-@\t\r\n]|\s+[=+\-@])/.test(s) ? `'${s}` : s;
+  };
+
+  const m = report.metrics;
+  const ccy = m.currency || "USD";
+  const moneyStyleIdx = ccy === "USD" ? 7 : 5;
+  const pctStyleIdx = 4;
+  const fm = (v?: number) => (v !== undefined && Number.isFinite(v) ? formatAlmMoney(v, ccy) : "—");
+  const fp = (v?: number) => (v !== undefined && Number.isFinite(v) ? `${v.toFixed(2)}%` : "—");
+  const fy = (v?: number) => (v !== undefined && Number.isFinite(v) ? `${v.toFixed(2)} yrs` : "—");
+  const fbps = (v?: number) => (v !== undefined && Number.isFinite(v) ? `${v.toFixed(1)} bps` : "—");
+
+  const metaRows: SimpleSheetInput["rows"] = [
+    ["Crossfoot Institutional Insurance ALM, Key Rate Duration (KRD), Convexity Immunization & Solvency Audit", "", `Engine v${report.version}`],
+    ["Source Insurer ALM Model", safeText(report.sourceName), report.sourceKind.toUpperCase()],
+    ["Insurer / Entity", safeText(meta?.clientName ?? "—"), ""],
+    ["Valuation Date / Period", safeText(meta?.engagementPeriod ?? "—"), ""],
+    ["Prepared By / Reviewer", safeText(`${meta?.preparedBy ?? "—"} / ${meta?.reviewer ?? "—"}`), ""],
+    ["Evaluated At (UTC)", safeText(report.evaluatedAtIso), ""],
+    ["Overall Status / Score", safeText(report.overallStatus), safeText(`${m.almScore}/100 (${m.almGrade})`)],
+    [],
+  ];
+
+  const hasChecks = report.checks.length > 0;
+  const firstCheckRow = metaRows.length + 13; // row 21 exact!
+  const lastCheckRow = firstCheckRow + Math.max(0, report.checks.length - 1);
+
+  const summaryRows: SimpleSheetInput["rows"] = [
+    ["Key Insurance ALM Solvency, Duration Gap, Spread & Capital KPIs", "Value", "Context"],
+    [
+      "Total Audit Proofs",
+      hasChecks ? { formula: `=COUNTA(A${firstCheckRow}:A${lastCheckRow})`, value: report.checks.length } : 0,
+      "Live proof count",
+    ],
+    [
+      "Checks Passed (GREEN)",
+      hasChecks ? { formula: `=COUNTIF(G${firstCheckRow}:G${lastCheckRow},"PASS")`, value: report.passCount } : 0,
+      "Live PASS count",
+    ],
+    [
+      "Checks Warning (AMBER)",
+      hasChecks ? { formula: `=COUNTIF(G${firstCheckRow}:G${lastCheckRow},"WARNING")`, value: report.warningCount } : 0,
+      "Live WARNING count",
+    ],
+    [
+      "Checks Failed (RED)",
+      hasChecks ? { formula: `=COUNTIF(G${firstCheckRow}:G${lastCheckRow},"FAIL")`, value: report.failCount } : 0,
+      "Live FAIL count",
+    ],
+    [
+      "Statutory Surplus & A/L Coverage",
+      m.statutorySurplus !== undefined && Number.isFinite(m.statutorySurplus)
+        ? { value: m.statutorySurplus, styleIdx: moneyStyleIdx }
+        : "—",
+      safeText(`Assets ${fm(m.investedAssets)} / Liabilities ${fm(m.policyholderLiabilities)} / A/L ${fp(m.assetToLiabilityPct)}`),
+    ],
+    [
+      "Modified Duration Gap (yrs) & Net DV01",
+      m.durationGapYrs !== undefined && Number.isFinite(m.durationGapYrs) ? Number(m.durationGapYrs.toFixed(2)) : "—",
+      safeText(`Asset Dur ${fy(m.assetDurationYrs)} / Liab Dur ${fy(m.liabilityDurationYrs)} / Net DV01 ${fm(m.netSurplusDv01)}`),
+    ],
+    [
+      "Redington Convexity Gap & ±100 bps Shocks",
+      m.convexityGap !== undefined && Number.isFinite(m.convexityGap) ? Number(m.convexityGap.toFixed(2)) : "—",
+      safeText(`+100bp ΔSurplus ${fm(m.surplusImpactUp100)} / -100bp ΔSurplus ${fm(m.surplusImpactDown100)}`),
+    ],
+    [
+      "Earned-vs-Credited Net Investment Spread (bps)",
+      m.netInvestmentSpreadBps !== undefined && Number.isFinite(m.netInvestmentSpreadBps) ? Number(m.netInvestmentSpreadBps.toFixed(1)) : "—",
+      safeText(`Yield ${fp(m.portfolioYieldPct)} / Credited ${fp(m.creditedRatePct)} / Spread ${fbps(m.netInvestmentSpreadBps)}`),
+    ],
+    [
+      m.naicRbcRatioPct !== undefined
+        ? "NAIC RBC Ratio (Primary Capital Metric)"
+        : m.solvency2RatioPct !== undefined
+          ? "Solvency II SCR Ratio (Primary Capital Metric)"
+          : m.cftLiquidityPct !== undefined
+            ? "CFT 12M Liquidity Coverage Ratio"
+            : "NAIC RBC / Solvency II SCR / CFT Liquidity",
+      (m.naicRbcRatioPct ?? m.solvency2RatioPct ?? m.cftLiquidityPct) !== undefined &&
+      Number.isFinite(m.naicRbcRatioPct ?? m.solvency2RatioPct ?? m.cftLiquidityPct)
+        ? { value: (m.naicRbcRatioPct ?? m.solvency2RatioPct ?? m.cftLiquidityPct)! / 100, styleIdx: pctStyleIdx }
+        : "—",
+      safeText(`NAIC RBC ${fp(m.naicRbcRatioPct)} / Solvency II SCR ${fp(m.solvency2RatioPct)} / CFT Liq ${fp(m.cftLiquidityPct)}`),
+    ],
+    [],
+    ["Check ID", "Category", "Audit Proof", "Expected", "Actual", "Unit", "Status", "Source Cells", "Detail"],
+  ];
+
+  const metricCell = (
+    v: number | undefined,
+    u: InsuranceAlmAuditReport["checks"][number]["unit"],
+  ): SimpleSheetInput["rows"][number][number] => {
+    if (v === undefined || !Number.isFinite(v)) return "—";
+    if (u === "MONEY") return { value: v, styleIdx: moneyStyleIdx };
+    if (u === "PCT") return { value: v / 100, styleIdx: pctStyleIdx };
+    if (u === "BPS") return Number(v.toFixed(1));
+    return Number(v.toFixed(3));
+  };
+
+  const checkRows: SimpleSheetInput["rows"] = report.checks.map((c) => {
+    const uniqRefs = Array.from(
+      new Set(c.refs.map((r) => (r.sourceKind === "pdf" ? `${r.sheet} (${r.address})` : `${r.sheet}!${r.address}`))),
+    );
+    return [
+      safeText(c.id),
+      safeText(c.category),
+      safeText(c.title),
+      metricCell(c.expectedValue, c.unit),
+      metricCell(c.actualValue, c.unit),
+      safeText(c.unit === "MONEY" ? ccy : c.unit),
+      safeText(c.status),
+      safeText(uniqRefs.join(", ") || "—"),
+      safeText(c.detail),
+    ];
+  });
+
+  const moneyCell = (v?: number): SimpleSheetInput["rows"][number][number] =>
+    v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: moneyStyleIdx } : "—";
+
+  const krdRows: SimpleSheetInput["rows"] = [
+    [
+      "Tenor Bucket",
+      "Asset KRD (yrs)",
+      "Liability KRD (yrs)",
+      "KRD Gap (yrs)",
+      safeText(`Asset DV01 (${ccy})`),
+      safeText(`Liability DV01 (${ccy})`),
+      safeText(`Net DV01 (${ccy})`),
+    ],
+  ];
+
+  if (report.krdBuckets.length > 0) {
+    const firstRow = 2;
+    // RT144-06: Accumulate EXACT rounded cell values emitted in B/C/D (skipping "—" rows!) and include E/F DV01 totals!
+    let sumA = 0;
+    let sumL = 0;
+    let sumG = 0;
+    let sumADv = 0;
+    let sumLDv = 0;
+    let sumNDv = 0;
+    let hasA = false;
+    let hasL = false;
+    let hasG = false;
+    let hasADv = false;
+    let hasLDv = false;
+    let hasNDv = false;
+
+    for (let i = 0; i < report.krdBuckets.length; i++) {
+      const b = report.krdBuckets[i]!;
+      const rNum = firstRow + i;
+      const aRound = b.assetKrd !== undefined && Number.isFinite(b.assetKrd) ? Number(b.assetKrd.toFixed(3)) : undefined;
+      const lRound = b.liabilityKrd !== undefined && Number.isFinite(b.liabilityKrd) ? Number(b.liabilityKrd.toFixed(3)) : undefined;
+      const gExplicit = b.krdGap !== undefined && Number.isFinite(b.krdGap) ? Number(b.krdGap.toFixed(3)) : undefined;
+      const gDerived = gExplicit === undefined && aRound !== undefined && lRound !== undefined ? Number((aRound - lRound).toFixed(3)) : undefined;
+      const gRound = gExplicit ?? gDerived;
+
+      if (aRound !== undefined) { sumA += aRound; hasA = true; }
+      if (lRound !== undefined) { sumL += lRound; hasL = true; }
+      if (gRound !== undefined) { sumG += gRound; hasG = true; }
+      if (b.assetDv01 !== undefined && Number.isFinite(b.assetDv01)) { sumADv += b.assetDv01; hasADv = true; }
+      if (b.liabilityDv01 !== undefined && Number.isFinite(b.liabilityDv01)) { sumLDv += b.liabilityDv01; hasLDv = true; }
+      if (b.netDv01 !== undefined && Number.isFinite(b.netDv01)) { sumNDv += b.netDv01; hasNDv = true; }
+
+      krdRows.push([
+        safeText(b.tenor),
+        aRound !== undefined ? aRound : "—",
+        lRound !== undefined ? lRound : "—",
+        gExplicit !== undefined
+          ? gExplicit
+          : gDerived !== undefined
+            ? { formula: `=B${rNum}-C${rNum}`, value: gDerived }
+            : "—",
+        moneyCell(b.assetDv01),
+        moneyCell(b.liabilityDv01),
+        moneyCell(b.netDv01),
+      ]);
+    }
+    const lastRow = firstRow + report.krdBuckets.length - 1;
+    krdRows.push([
+      "Total KRD Profile",
+      hasA ? { formula: `=SUM(B${firstRow}:B${lastRow})`, value: Number(sumA.toFixed(3)) } : "—",
+      hasL ? { formula: `=SUM(C${firstRow}:C${lastRow})`, value: Number(sumL.toFixed(3)) } : "—",
+      hasG ? { formula: `=SUM(D${firstRow}:D${lastRow})`, value: Number(sumG.toFixed(3)) } : "—",
+      hasADv ? { formula: `=SUM(E${firstRow}:E${lastRow})`, value: sumADv, styleIdx: moneyStyleIdx } : "—",
+      hasLDv ? { formula: `=SUM(F${firstRow}:F${lastRow})`, value: sumLDv, styleIdx: moneyStyleIdx } : "—",
+      hasNDv ? { formula: `=SUM(G${firstRow}:G${lastRow})`, value: sumNDv, styleIdx: moneyStyleIdx } : "—",
+    ]);
+  } else {
+    krdRows.push([
+      "Consolidated Duration Summary (No KRD Schedule)",
+      m.assetDurationYrs !== undefined && Number.isFinite(m.assetDurationYrs) ? Number(m.assetDurationYrs.toFixed(3)) : "—",
+      m.liabilityDurationYrs !== undefined && Number.isFinite(m.liabilityDurationYrs) ? Number(m.liabilityDurationYrs.toFixed(3)) : "—",
+      m.durationGapYrs !== undefined && Number.isFinite(m.durationGapYrs) ? Number(m.durationGapYrs.toFixed(3)) : "—",
+      moneyCell(m.assetDv01),
+      moneyCell(m.liabilityDv01),
+      moneyCell(m.netSurplusDv01),
+    ]);
+  }
+
+  const warningRows: SimpleSheetInput["rows"] =
+    report.warnings.length > 0
+      ? [[], ["Warnings / Scope Notes", "Detail"], ...report.warnings.map((w, i) => [`WARN-${i + 1}`, safeText(w)])]
+      : [];
+
+  return buildCleanXlsxBytes([
+    { name: "_Crossfoot_Insurance_ALM_Audit", rows: [...metaRows, ...summaryRows, ...checkRows, ...warningRows] },
+    { name: "_Crossfoot_ALM_KRD_Profile", rows: krdRows },
   ]);
 }

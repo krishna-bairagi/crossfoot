@@ -330,6 +330,9 @@ import {
   formatFxdMoney,
   renderFxDerivativesMarkdown,
   runFxDerivativesVolAudit,
+  formatAlmMoney,
+  renderInsuranceAlmMarkdown,
+  runInsuranceAlmAudit,
   formatChemUnitMoney,
   buildSaasAuditMemoMarkdown,
   buildSignOffLedgerCsv,
@@ -585,6 +588,7 @@ import {
   type BaselCapitalAuditReport,
   type PrimeBrokerageAuditReport,
   type FxDerivativesAuditReport,
+  type InsuranceAlmAuditReport,
   type ReviewerSignOff,
   type RoundingMode,
   type SaasCohortAuditReport,
@@ -730,6 +734,7 @@ import {
   exportBaselCapitalAuditXlsx,
   exportPrimeBrokerageMarginAuditXlsx,
   exportFxDerivativesVolAuditXlsx,
+  exportInsuranceAlmAuditXlsx,
   exportSaasCohortAuditXlsx,
   exportSensitivityXlsx,
   exportSurgicalAuditedXlsx,
@@ -964,6 +969,7 @@ interface StudioState {
   baselReport: BaselCapitalAuditReport | null;
   primeReport: PrimeBrokerageAuditReport | null;
   fxderivReport: FxDerivativesAuditReport | null;
+  almReport: InsuranceAlmAuditReport | null;
   dealRoomReport: DealRoomDiligenceReport | null;
   activeExcelRiskKind: string | null;
   excelRiskCursor: number;
@@ -1141,6 +1147,7 @@ const state: StudioState = {
   baselReport: null,
   primeReport: null,
   fxderivReport: null,
+  almReport: null,
   dealRoomReport: null,
   activeExcelRiskKind: null,
   excelRiskCursor: 0,
@@ -1876,6 +1883,8 @@ async function switchActiveBinderDoc(idx: number): Promise<void> {
   resetPrimeCopyState();
   state.fxderivReport = null;
   resetFxDerivCopyState();
+  state.almReport = null;
+  resetAlmCopyState();
   divRecapCopyGen++;
   if (divRecapCopyTimer) {
     clearTimeout(divRecapCopyTimer);
@@ -2076,6 +2085,8 @@ async function loadSamplePack(packId: string, opts?: { preserveBanner?: boolean 
   resetPrimeCopyState();
   state.fxderivReport = null;
   resetFxDerivCopyState();
+  state.almReport = null;
+  resetAlmCopyState();
   document.getElementById("binder-panel")?.classList.add("hidden");
   document.getElementById("model-diff-panel")?.classList.add("hidden");
   document.getElementById("export-model-diff-xlsx-btn")?.classList.add("hidden");
@@ -2335,6 +2346,12 @@ function recomputeReportAndRender(): void {
     else {
       state.fxderivReport = null;
       resetFxDerivCopyState();
+    }
+    const almPanelSolo = document.getElementById("alm-panel");
+    if (almPanelSolo && !almPanelSolo.classList.contains("hidden")) recomputeAndRenderAlmPanel();
+    else {
+      state.almReport = null;
+      resetAlmCopyState();
     }
     return;
   }
@@ -3201,6 +3218,13 @@ function recomputeReportAndRender(): void {
   } else {
     state.fxderivReport = null;
     resetFxDerivCopyState();
+  }
+  const almPanel = document.getElementById("alm-panel");
+  if (almPanel && !almPanel.classList.contains("hidden")) {
+    recomputeAndRenderAlmPanel();
+  } else {
+    state.almReport = null;
+    resetAlmCopyState();
   }
   // RT11-15: Keep #ixbrl-facts-view synced on materiality/rounding/recipe changes!
   if (state.ixbrlResult) {
@@ -4406,6 +4430,8 @@ function resetByodSessionState(): void {
   resetPrimeCopyState();
   state.fxderivReport = null;
   resetFxDerivCopyState();
+  state.almReport = null;
+  resetAlmCopyState();
   document.getElementById("binder-panel")?.classList.add("hidden");
   document.getElementById("model-diff-panel")?.classList.add("hidden");
   document.getElementById("export-model-diff-xlsx-btn")?.classList.add("hidden");
@@ -5406,6 +5432,8 @@ function wireEvents(): void {
       for (const id of ["privacy-modal", "pricing-modal", "snip-modal", "history-modal", "byod-rollover-modal"]) {
         document.getElementById(id)?.classList.add("hidden");
       }
+      closeFxDerivPanel();
+      closeAlmPanel();
       return;
     }
 
@@ -6084,6 +6112,7 @@ function wireEvents(): void {
   wireBaselPanelEvents();
   wirePrimePanelEvents();
   wireFxDerivPanelEvents();
+  wireAlmPanelEvents();
   wireDealRoomPanelEvents();
   wireManualSnipDrag();
 }
@@ -6230,6 +6259,8 @@ function resetSensitivityAndRiskUi(): void {
   resetPrimeCopyState();
   state.fxderivReport = null;
   resetFxDerivCopyState();
+  state.almReport = null;
+  resetAlmCopyState();
   state.dealRoomReport = null;
   lastSensWorkbookFileName = "";
   const sensPanel = document.getElementById("sensitivity-panel");
@@ -8218,6 +8249,19 @@ function resetSensitivityAndRiskUi(): void {
   if (fxderivGrid) clearChildren(fxderivGrid);
   const fxderivTbody = document.getElementById("fxderiv-checks-tbody");
   if (fxderivTbody) clearChildren(fxderivTbody);
+  document.getElementById("alm-panel")?.classList.add("hidden");
+  document.getElementById("open-alm-btn")?.setAttribute("aria-expanded", "false");
+  const almSummary = document.getElementById("alm-summary");
+  if (almSummary) almSummary.textContent = "";
+  const almExpBtn = document.getElementById("alm-export-xlsx-btn") as HTMLButtonElement | null;
+  if (almExpBtn) almExpBtn.disabled = true;
+  const almCopyBtn = document.getElementById("alm-copy-md-btn") as HTMLButtonElement | null;
+  resetAlmCopyState();
+  if (almCopyBtn) almCopyBtn.disabled = true;
+  const almGrid = document.getElementById("alm-summary-grid");
+  if (almGrid) clearChildren(almGrid);
+  const almTbody = document.getElementById("alm-checks-tbody");
+  if (almTbody) clearChildren(almTbody);
   const autoGrid = document.getElementById("auto-summary-grid");
   if (autoGrid) clearChildren(autoGrid);
   const autoTbody = document.getElementById("auto-checks-tbody");
@@ -39853,6 +39897,256 @@ function wireFxDerivPanelEvents(): void {
     } catch {
       if (gen === fxderivCopyGen) {
         showErrorBanner("Clipboard write blocked by browser — download FX Deriv .xlsx instead.");
+      }
+    }
+  });
+}
+
+// ── v15.4.0 (1,670 CANONICAL FUNCTIONS · 32nd ENTERPRISE SUPER-ENGINE): Insurance ALM, Key Rate Duration & Convexity Immunization Drawer ──
+let almCopyGen = 0;
+let almCopyTimer: ReturnType<typeof setTimeout> | null = null;
+
+function resetAlmCopyState(): void {
+  almCopyGen++;
+  if (almCopyTimer) {
+    clearTimeout(almCopyTimer);
+    almCopyTimer = null;
+  }
+  const copyBtn = document.getElementById("alm-copy-md-btn");
+  if (copyBtn) copyBtn.textContent = "Copy ALM Memo";
+}
+
+function closeAlmPanel(): void {
+  const panel = document.getElementById("alm-panel");
+  const openBtn = document.getElementById("open-alm-btn");
+  if (panel) panel.classList.add("hidden");
+  if (openBtn) openBtn.setAttribute("aria-expanded", "false");
+  resetAlmCopyState();
+}
+
+function recomputeAndRenderAlmPanel(): void {
+  const summaryEl = document.getElementById("alm-summary");
+  const gridEl = document.getElementById("alm-summary-grid");
+  const tbody = document.getElementById("alm-checks-tbody");
+  const exportBtn = document.getElementById("alm-export-xlsx-btn") as HTMLButtonElement | null;
+  const copyBtn = document.getElementById("alm-copy-md-btn") as HTMLButtonElement | null;
+  if (!summaryEl || !gridEl || !tbody) return;
+  resetAlmCopyState();
+  clearChildren(gridEl);
+  clearChildren(tbody);
+
+  const activePdfRaw = state.pdfModel && (state.pdfModel.tables.length > 0 || state.pdfModel.narrativeClaims.length > 0) ? state.pdfModel : undefined;
+  const activePdf = activePdfRaw
+    ? applyTableScaleOverrides(activePdfRaw, state.tableScaleOverrides, state.roundingMode)
+    : undefined;
+  if (!state.xlsxModel && !activePdf) {
+    summaryEl.textContent = "Upload an Excel (.xlsx / .csv) or PDF Insurance ALM, Key Rate Duration (KRD), or Statutory Solvency model first.";
+    if (exportBtn) exportBtn.disabled = true;
+    if (copyBtn) copyBtn.disabled = true;
+    state.almReport = null;
+    return;
+  }
+
+  const matDollars = Number(state.materialityMicro) / 1_000_000;
+  const matSelectEl = document.getElementById("materiality-select") as HTMLSelectElement | null;
+  const explicitZeroMat = Boolean(matSelectEl && matSelectEl.value === "custom" && matDollars === 0);
+  const report = runInsuranceAlmAudit(
+    { xlsxModel: state.xlsxModel ?? undefined, pdfModel: activePdf },
+    { materiality: matDollars > 0 ? matDollars : explicitZeroMat ? 0 : undefined },
+  );
+  state.almReport = report;
+
+  if (report.overallStatus === "INCOMPLETE") {
+    summaryEl.textContent = report.warnings[0] || "No Institutional Insurance ALM, KRD, or Solvency Immunization model detected.";
+    if (exportBtn) exportBtn.disabled = true;
+    if (copyBtn) copyBtn.disabled = true;
+    return;
+  }
+  if (exportBtn) exportBtn.disabled = false;
+  if (copyBtn) copyBtn.disabled = false;
+
+  const m = report.metrics;
+  const ccy = m.currency || "USD";
+  const fm = (v?: number) => (v !== undefined && Number.isFinite(v) ? formatAlmMoney(v, ccy) : "—");
+  const fp = (v?: number) => (v !== undefined && Number.isFinite(v) ? `${v.toFixed(2)}%` : "—");
+  const fy = (v?: number) => (v !== undefined && Number.isFinite(v) ? `${v.toFixed(2)}y` : "—");
+  const fbps = (v?: number) => (v !== undefined && Number.isFinite(v) ? `${v.toFixed(1)} bps` : "—");
+  const warnSuffix = report.warnings.length > 0 ? ` · ⚠ ${report.warnings.length} note${report.warnings.length === 1 ? "" : "s"}` : "";
+  summaryEl.textContent = `Insurance ALM ${m.almScore}/100 (${m.almGrade}) · ${report.overallStatus} · A/L ${fp(m.assetToLiabilityPct)} · Dur Gap ${fy(m.durationGapYrs)} · RBC ${fp(m.naicRbcRatioPct)} · ${report.passCount} Pass · ${report.warningCount} Watch · ${report.failCount} Fail${warnSuffix}`;
+
+  const cardSt = (list: InsuranceAlmAuditReport["checks"]): "PASS" | "WARNING" | "FAIL" | "N/A" =>
+    list.length === 0 ? "N/A" : list.some((c) => c.status === "FAIL") ? "FAIL" : list.some((c) => c.status === "WARNING") ? "WARNING" : "PASS";
+  const addCard = (title: string, status: "PASS" | "WARNING" | "FAIL" | "N/A", lines: string[]) => {
+    const card = el("div", "covenant-card");
+    const head = el("div", "covenant-card-head");
+    head.appendChild(el("strong", "", title));
+    head.appendChild(
+      el(
+        "span",
+        `sev-badge ${status === "FAIL" ? "sev-red" : status === "WARNING" ? "sev-amber" : status === "N/A" ? "" : "sev-green"}`,
+        status === "WARNING" ? "WATCH" : status,
+      ),
+    );
+    card.appendChild(head);
+    for (const ln of lines) card.appendChild(el("div", "mono-sm", ln));
+    gridEl.appendChild(card);
+  };
+
+  const cErr = report.checks.filter((c) => c.kind === "ALM_EVAL_ERROR");
+  const cSolv = report.checks.filter((c) => c.kind === "ALM_SURPLUS_SOLVENCY");
+  const cDur = report.checks.filter((c) => c.kind === "ALM_DURATION_CONVEXITY");
+  const cShk = report.checks.filter((c) => c.kind === "ALM_SHOCK_SPREAD");
+  const cCap = report.checks.filter((c) => c.kind === "ALM_CAPITAL_CFT");
+  const cKrd = report.checks.filter((c) => c.kind === "ALM_KRD_SCHEDULE");
+
+  if (cErr.length > 0) {
+    addCard("Formula Integrity Gate", "FAIL", [
+      `${cErr.length} live formula error${cErr.length === 1 ? "" : "s"} detected on Insurance ALM sheets`,
+      "Immunization, KRD & statutory solvency ratios cannot be certified until broken formulas are fixed",
+    ]);
+  }
+  addCard("Statutory Surplus & Solvency", cardSt(cSolv), [
+    `Assets: ${fm(m.investedAssets)} · Liabilities: ${fm(m.policyholderLiabilities)}`,
+    `Surplus: ${fm(m.statutorySurplus)} · A/L Coverage: ${fp(m.assetToLiabilityPct)}`,
+  ]);
+  addCard("Duration, DV01 & Convexity", cardSt(cDur), [
+    `Asset Dur: ${fy(m.assetDurationYrs)} · Liab Dur: ${fy(m.liabilityDurationYrs)} · Gap: ${fy(m.durationGapYrs)}`,
+    `Net DV01: ${fm(m.netSurplusDv01)} · Convexity Gap: ${m.convexityGap !== undefined ? m.convexityGap.toFixed(2) : "—"}`,
+  ]);
+  addCard("Spread & ±100 bps Stress", cardSt(cShk), [
+    `Yield: ${fp(m.portfolioYieldPct)} · Credited: ${fp(m.creditedRatePct)} · Spread: ${fbps(m.netInvestmentSpreadBps)}`,
+    `+100bp ΔSurplus: ${fm(m.surplusImpactUp100)} · -100bp ΔSurplus: ${fm(m.surplusImpactDown100)}`,
+  ]);
+  if (cCap.length > 0 || cKrd.length > 0) {
+    addCard("RBC / SCR, CFT & KRD Profile", cardSt([...cCap, ...cKrd]), [
+      `NAIC RBC: ${fp(m.naicRbcRatioPct)} · Solvency II SCR: ${fp(m.solvency2RatioPct)} · CFT Liq: ${fp(m.cftLiquidityPct)}`,
+      `KRD Buckets: ${m.krdBucketCount} · Sum A/L KRD: ${fy(m.sumAssetKrd)} / ${fy(m.sumLiabilityKrd)}`,
+    ]);
+  }
+  if (report.warnings.length > 0) {
+    const shown = report.warnings.slice(0, 4);
+    if (report.warnings.length > 4) shown.push(`…and ${report.warnings.length - 4} more note(s)`);
+    addCard(`Scope Notes & Warnings (${report.warnings.length})`, "WARNING", shown);
+  }
+
+  const fmtVal = (v: number | undefined, unit: InsuranceAlmAuditReport["checks"][number]["unit"], c: string) => {
+    if (v === undefined || !Number.isFinite(v)) return "—";
+    if (unit === "PCT") return `${v.toFixed(2)}%`;
+    if (unit === "BPS") return `${v.toFixed(1)} bps`;
+    if (unit === "YRS") return `${v.toFixed(2)} yrs`;
+    if (unit === "CONV") return v.toFixed(2);
+    return formatAlmMoney(v, c);
+  };
+
+  const validSheetNames = new Set((state.xlsxModel?.sheets ?? []).map((s) => s.name.toLowerCase()));
+  for (const c of report.checks) {
+    const tr = el("tr");
+    tr.appendChild(el("td", "mono-sm", c.id));
+    const tdDesc = el("td");
+    tdDesc.appendChild(el("div", "fw-600", c.title));
+    tdDesc.appendChild(el("div", "mono-sm muted", c.detail));
+    tr.appendChild(tdDesc);
+    tr.appendChild(el("td", "mono-sm", fmtVal(c.expectedValue, c.unit, c.currency || ccy)));
+    tr.appendChild(el("td", "mono-sm", fmtVal(c.actualValue, c.unit, c.currency || ccy)));
+    const tdRefs = el("td");
+    const seenRefKeys = new Set<string>();
+    const uniqRefs = c.refs.filter((r) => {
+      const k = `${r.sourceKind ?? "xlsx"}:${r.sheet}!${r.address}`;
+      if (seenRefKeys.has(k)) return false;
+      seenRefKeys.add(k);
+      return true;
+    });
+    if (uniqRefs.length === 0) {
+      tdRefs.appendChild(el("span", "mono-sm muted", "—"));
+    } else {
+      uniqRefs.forEach((r, idx) => {
+        if (idx > 0) tdRefs.appendChild(document.createTextNode(" "));
+        if (r.sourceKind !== "pdf" && validSheetNames.has(r.sheet.toLowerCase())) {
+          const btn = el("button", "cell-jump-btn mono-sm", `${r.sheet}!${r.address}`);
+          btn.type = "button";
+          btn.addEventListener("click", () => jumpToWorkbookCell(r.sheet, r.address));
+          tdRefs.appendChild(btn);
+        } else {
+          const refText = r.sourceKind === "pdf" ? `${r.sheet} (${r.address})` : `${r.sheet}!${r.address}`;
+          tdRefs.appendChild(el("span", "mono-sm muted", refText));
+        }
+      });
+    }
+    tr.appendChild(tdRefs);
+    const tdSt = el("td");
+    tdSt.appendChild(
+      el(
+        "span",
+        `sev-badge ${c.status === "FAIL" ? "sev-red" : c.status === "WARNING" ? "sev-amber" : "sev-green"}`,
+        c.status === "WARNING" ? "WATCH" : c.status,
+      ),
+    );
+    tr.appendChild(tdSt);
+    tbody.appendChild(tr);
+  }
+}
+
+function wireAlmPanelEvents(): void {
+  const openBtn = document.getElementById("open-alm-btn");
+  const closeBtn = document.getElementById("close-alm-btn");
+  const panel = document.getElementById("alm-panel");
+  const exportXlsxBtn = document.getElementById("alm-export-xlsx-btn");
+  const copyMdBtn = document.getElementById("alm-copy-md-btn");
+
+  openBtn?.addEventListener("click", () => {
+    if (!panel) return;
+    const isHidden = panel.classList.contains("hidden");
+    if (isHidden) {
+      panel.classList.remove("hidden");
+      openBtn.setAttribute("aria-expanded", "true");
+      recomputeAndRenderAlmPanel();
+    } else {
+      closeAlmPanel();
+    }
+  });
+  closeBtn?.addEventListener("click", () => closeAlmPanel());
+
+  exportXlsxBtn?.addEventListener("click", () => {
+    if (!state.almReport) recomputeAndRenderAlmPanel();
+    if (!state.almReport || state.almReport.overallStatus === "INCOMPLETE") return;
+    try {
+      const bytes = exportInsuranceAlmAuditXlsx(state.almReport, state.engagement);
+      const base =
+        state.almReport.sourceName
+          .replace(/\.(?:xlsx|csv|tsv|pdf)$/i, "")
+          .replace(/[^A-Za-z0-9._-]+/g, "_")
+          .replace(/^\.+/, "")
+          .slice(0, 48) || "insurance_alm";
+      triggerDownload(bytes, `${base}_Insurance_ALM_Audit.xlsx`, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+    } catch (err) {
+      showErrorBanner(`Insurance ALM .xlsx export failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  });
+
+  copyMdBtn?.addEventListener("click", async () => {
+    if (!state.almReport) recomputeAndRenderAlmPanel();
+    if (!state.almReport || state.almReport.overallStatus === "INCOMPLETE") return;
+    const gen = ++almCopyGen;
+    if (almCopyTimer) {
+      clearTimeout(almCopyTimer);
+      almCopyTimer = null;
+    }
+    const md = renderInsuranceAlmMarkdown(state.almReport, state.engagement)
+      .replace(/\r\n?/g, "\n")
+      .replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f\u00AD\u061C\u200B-\u200F\u2028-\u202E\u2060-\u2069\uFEFF]/g, "?");
+    try {
+      await navigator.clipboard.writeText(md);
+      if (gen !== almCopyGen || panel?.classList.contains("hidden")) return;
+      copyMdBtn.textContent = "Copied ALM Memo ✓";
+      if (almCopyTimer) clearTimeout(almCopyTimer);
+      almCopyTimer = setTimeout(() => {
+        if (gen !== almCopyGen) return;
+        copyMdBtn.textContent = "Copy ALM Memo";
+        almCopyTimer = null;
+      }, 2000);
+    } catch {
+      if (gen === almCopyGen) {
+        showErrorBanner("Clipboard write blocked by browser — download ALM Audit .xlsx instead.");
       }
     }
   });
