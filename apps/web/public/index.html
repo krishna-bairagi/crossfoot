@@ -384,6 +384,7 @@
         <button id="open-carbon-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="carbon-panel" title="Audit Institutional Carbon Credits, EU/UK ETS Compliance Liability, CBAM Border Tax, IAS 37 Provisions &amp; SBTi Net-Zero Transition (Super-Engine #40 · 1,750 Fns!)">Carbon / ETS</button>
         <button id="open-credebt-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="credebt-panel" title="Audit Institutional CRE Debt, Construction Loans, In-Balance Cost-to-Complete, Interest Reserves, LTC/LTV/Debt Yield &amp; Mezzanine Drawdowns (Super-Engine #41 · 1,760 Fns!)">CRE Debt / Draw</button>
         <button id="open-shipping-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="shipping-panel" title="Audit Institutional Maritime Shipping, Fleet Mortgage LTV / VMC Asset Cover Ratio, TCE Breakeven, Free Liquidity, Scrap Value &amp; Poseidon Principles AER (Super-Engine #42 · 1,770 Fns!)">Shipping / Fleet</button>
+        <button id="open-royalty-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="royalty-panel" title="Audit Institutional Pharma &amp; Biotech Royalty Financing, Synthetic Royalty Cap, RDSCR, Drug Pipeline rNPV, FDA Clinical PoS, Patent Cliff LOE &amp; Cash Runway (Super-Engine #43 · 1,780 Fns!)">Pharma Royalty / rNPV</button>
         <button id="open-dealroom-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="dealroom-panel" title="Run Unified 100-Pillar Institutional IC Deal-Room Diligence Suite &amp; Composite Score">IC Deal-Room Suite</button>
         <button id="open-model-diff-btn" class="mini-btn" type="button" title="Compare Excel Model v1 vs v2 cell-by-cell & formula-by-formula">Excel v1 vs v2 Diff</button>
         <button id="rollover-btn" class="mini-btn hidden" type="button">Compare Prior Q3 (Rollover)</button>
@@ -4875,6 +4876,37 @@
       </div>
     </section>
 
+    <!-- v16.5.0 (1,780 CANONICAL FUNCTIONS · 43rd ENTERPRISE SUPER-ENGINE): Interactive Pharma & Biotech Royalty Financing, Drug Pipeline rNPV & Patent Cliff LOE Drawer -->
+    <section id="royalty-panel" class="panel royalty-panel hidden" role="region" aria-label="Institutional Pharma and Biotech Royalty Financing, Pipeline rNPV and Patent Cliff LOE Audit">
+      <div class="panel-head">
+        <div class="pane-controls">
+          <h2>Pharma &amp; Biotech Royalty Financing, Pipeline rNPV &amp; LOE Audit</h2>
+          <span id="royalty-summary" class="mono-sm" aria-live="polite"></span>
+        </div>
+        <div class="pane-controls">
+          <button id="royalty-export-xlsx-btn" class="mini-btn" type="button" disabled>Royalty .xlsx</button>
+          <button id="royalty-copy-md-btn" class="mini-btn" type="button" disabled>Copy Royalty Memo</button>
+          <button id="close-royalty-btn" class="mini-btn" type="button">Close</button>
+        </div>
+      </div>
+      <div id="royalty-summary-grid" class="covenants-grid"></div>
+      <div class="table-wrap">
+        <table class="audit-table">
+          <thead>
+            <tr>
+              <th>ID</th>
+              <th>Synthetic Royalty Cap, Cash Yield, RDSCR, Clinical Phase PoS, Pipeline rNPV, Patent LOE &amp; Cash Runway Proof</th>
+              <th>Expected</th>
+              <th>Actual</th>
+              <th>Cells</th>
+              <th>Status</th>
+            </tr>
+          </thead>
+          <tbody id="royalty-checks-tbody"></tbody>
+        </table>
+      </div>
+    </section>
+
     <!-- v3.0.0 / v12.2.0: Unified 100-Pillar Institutional IC Deal-Room Diligence Suite Drawer (100×1% = 100% EXACT!) -->
     <section id="dealroom-panel" class="panel dealroom-panel hidden">
       <div class="panel-head">
@@ -5150,7 +5182,7 @@
   </div>
 
   <footer class="footer">
-    <div><strong>Crossfoot v16.4.0</strong> &mdash; Automated mathematical tie-out (not a GAAP audit opinion or attestation). 100% client-side verification (<code>CSP connect-src 'none'</code>).</div>
+    <div><strong>Crossfoot v16.5.0</strong> &mdash; Automated mathematical tie-out (not a GAAP audit opinion or attestation). 100% client-side verification (<code>CSP connect-src 'none'</code>).</div>
   </footer>
 
   <script type="module" src="./main.js"></script>

@@ -286,6 +286,7 @@ import {
   type CarbonEtsAuditReport,
   type CreDebtAuditReport,
   type ShipDebtAuditReport,
+  type PharmaRoyaltyAuditReport,
   type SaasCohortAuditReport,
   type EngagementMetadata,
   type ForensicAuditReport,
@@ -23664,5 +23665,168 @@ export function exportShippingFleetDebtAuditXlsx(
   return buildCleanXlsxBytes([
     { name: "_Crossfoot_Ship_Debt_Audit", rows: [...metaRows, ...summaryRows, ...checkRows, ...warningRows] },
     { name: "_Crossfoot_Vessel_Schedule", rows: vesselRows },
+  ]);
+}
+
+export function exportPharmaRoyaltyRnpvAuditXlsx(
+  report: PharmaRoyaltyAuditReport,
+  engagement?: EngagementMetadata,
+): Uint8Array {
+  const m = report.metrics;
+  const ccy = m.currency || "USD";
+  const moneyStyleIdx = ccy === "USD" ? 7 : 5;
+  const pctStyleIdx = 4;
+  const numStyleIdx = 5;
+
+  const safeText = (v: string | undefined): string => {
+    const cleaned = String(v ?? "")
+      .replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g, " ")
+      .replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f\u00AD\u061C\u200B-\u200F\u2028-\u202E\u2060-\u2069\uFEFF]/g, " ")
+      .replace(/\s+/g, " ")
+      .trim()
+      .slice(0, 32_760);
+    return /^[=+\-@\t\r]/.test(cleaned) ? `'${cleaned}` : cleaned;
+  };
+
+  const moneyCell = (v?: number): SimpleSheetInput["rows"][number][number] =>
+    v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: moneyStyleIdx } : "—";
+  const pctCell = (v?: number): SimpleSheetInput["rows"][number][number] =>
+    v !== undefined && Number.isFinite(v) ? { value: v / 100, styleIdx: pctStyleIdx } : "—";
+  const numCell = (v?: number, d = 2): SimpleSheetInput["rows"][number][number] =>
+    v !== undefined && Number.isFinite(v) ? { value: Number(v.toFixed(d)), styleIdx: numStyleIdx } : "—";
+
+  const metaRows: SimpleSheetInput["rows"] = [
+    ["Crossfoot Institutional Pharma & Biotech Royalty Financing, Pipeline rNPV & Patent Cliff LOE Audit (v" + report.version + ")", "", "", "", "", "", "", ""],
+    ["Biopharma / Counterparty", safeText(engagement?.clientName || "—"), "Valuation Date / Period", safeText(engagement?.engagementPeriod || "—")],
+    ["Source Model", safeText(report.sourceName), "Source Kind", report.sourceKind.toUpperCase()],
+    ["Prepared By", safeText(engagement?.preparedBy || "—"), "Reviewer", safeText(engagement?.reviewer || "—")],
+    ["Currency", safeText(ccy), "Evaluated At", safeText(report.evaluatedAtIso)],
+    ["Pharma Royalty Integrity Score", `${m.royaltyScore}/100 (${m.royaltyGrade})`, "Overall Verdict", report.overallStatus],
+    ["Net Product Sales / Royalty Rate / Annual Royalty / Cash Yield", moneyCell(m.netProductSales), pctCell(m.royaltyRatePct), moneyCell(m.annualRoyaltyPayment), pctCell(m.royaltyYieldPct)],
+    ["Upfront Price / Royalty Cap / RDSCR / Pipeline rNPV", moneyCell(m.upfrontPurchasePrice), moneyCell(m.cumulativeRoyaltyCap), numCell(m.royaltyDscrX, 2), moneyCell(m.pipelineRnpv)],
+  ];
+
+  const firstCheckRow = metaRows.length + 13; // 21
+  const lastCheckRow = Math.max(firstCheckRow, firstCheckRow + report.checks.length - 1);
+  const hasChecks = report.checks.length > 0;
+  const fTotal = hasChecks ? `=COUNTA(A${firstCheckRow}:A${lastCheckRow})` : "=0";
+  const fPass = hasChecks ? `=COUNTIF(F${firstCheckRow}:F${lastCheckRow},"PASS")` : "=0";
+  const fWarn = hasChecks ? `=COUNTIF(F${firstCheckRow}:F${lastCheckRow},"WARNING")` : "=0";
+  const fFail = hasChecks ? `=COUNTIF(F${firstCheckRow}:F${lastCheckRow},"FAIL")` : "=0";
+
+  const summaryRows: SimpleSheetInput["rows"] = [
+    ["Metric", "Value", "Formula / Notes"],
+    ["Total Checks Evaluated", { formula: fTotal, value: report.checks.length }, "Live COUNTA over Pharma Royalty & Pipeline rNPV audit ledger"],
+    ["PASS Checks", { formula: fPass, value: report.passCount }, "Live COUNTIF = PASS"],
+    ["WATCH Checks", { formula: fWarn, value: report.warningCount }, "Live COUNTIF = WARNING"],
+    ["FAIL Checks", { formula: fFail, value: report.failCount }, "Live COUNTIF = FAIL"],
+    ["Live Formula Verdict", { formula: `=IF(B10=0,"INCOMPLETE",IF(B13>0,"FAIL",IF(B12>0,"WARNING","PASS")))`, value: report.overallStatus }, "Auto-recalculates in Excel & Calc"],
+    ["Cumulative PoS / Unadj Peak Sales / Risk-Adj Peak Sales", pctCell(m.cumulativePosPct), moneyCell(m.unadjustedPeakSales), moneyCell(m.riskAdjustedPeakSales)],
+    ["rNPV Coverage (x) / Patent LOE (yrs) / Post-LOE Erosion", numCell(m.rnpvCoverageX, 2), numCell(m.patentExclusivityYears, 1), pctCell(m.postLoeErosionPct)],
+    ["Biotech Cash / Monthly Burn / Cash Runway (mos)", moneyCell(m.biotechCash), moneyCell(m.monthlyCashBurn), numCell(m.cashRunwayMonths, 1)],
+    ["Remaining Cap Headroom / Royalty Debt Service / Drug Count", moneyCell(m.remainingCapHeadroom), moneyCell(m.annualRoyaltyDebtService), numCell(m.drugCount, 0)],
+    [],
+    ["Check ID", "Category", "Proof / Check", "Expected", "Actual", "Status", "Source Refs", "Detail"],
+  ];
+
+  const metricCell = (
+    v: number | undefined,
+    u: PharmaRoyaltyAuditReport["checks"][number]["unit"],
+  ): SimpleSheetInput["rows"][number][number] => {
+    if (v === undefined || !Number.isFinite(v)) return "—";
+    if (u === "MONEY") return { value: v, styleIdx: moneyStyleIdx };
+    if (u === "PCT") return { value: v / 100, styleIdx: pctStyleIdx };
+    if (u === "YRS" || u === "MOS") return { value: Number(v.toFixed(1)), styleIdx: numStyleIdx };
+    return { value: Number(v.toFixed(2)), styleIdx: numStyleIdx };
+  };
+
+  const checkRows: SimpleSheetInput["rows"] = report.checks.map((c) => {
+    const uniqRefs = [...new Set(c.refs.map((r) => (r.sourceKind === "pdf" ? `${r.sheet} (${r.address})` : `${r.sheet}!${r.address}`)))];
+    return [
+      safeText(c.id),
+      safeText(c.category),
+      safeText(c.title),
+      metricCell(c.expectedValue, c.unit),
+      metricCell(c.actualValue, c.unit),
+      safeText(c.status),
+      safeText(uniqRefs.join(", ") || "—"),
+      safeText(c.detail),
+    ];
+  });
+
+  const drugRows: SimpleSheetInput["rows"] = [
+    ["Drug / Asset", "Stage", safeText(`Unadj Peak Sales (${ccy})`), "PoS (%)", safeText(`Risk-Adj Peak Sales (${ccy})`), "Royalty Rate (%)", safeText(`Annual Royalty (${ccy})`), safeText(`Asset rNPV (${ccy})`), "LOE (yrs)"],
+  ];
+
+  if (report.drugs.length > 0) {
+    const grouped = new Map<number, typeof report.drugs>();
+    for (const r of report.drugs) {
+      const k = r.tableIdx ?? 0;
+      const arr = grouped.get(k) ?? [];
+      arr.push(r);
+      grouped.set(k, arr);
+    }
+    const multiTbl = grouped.size > 1;
+    let curRow = 2;
+    let tblNum = 0;
+    for (const [, rows] of grouped.entries()) {
+      tblNum++;
+      const firstRow = curRow;
+      let sumPeak = 0, sumRadj = 0, sumRoy = 0, sumRnpv = 0;
+      let hasPeak = false, hasRadj = false, hasRoy = false, hasRnpv = false;
+      for (const d of rows) {
+        if (d.unadjustedPeakSales !== undefined && Number.isFinite(d.unadjustedPeakSales)) { sumPeak += d.unadjustedPeakSales; hasPeak = true; }
+        if (d.riskAdjustedPeakSales !== undefined && Number.isFinite(d.riskAdjustedPeakSales)) { sumRadj += d.riskAdjustedPeakSales; hasRadj = true; }
+        if (d.annualRoyalty !== undefined && Number.isFinite(d.annualRoyalty)) { sumRoy += d.annualRoyalty; hasRoy = true; }
+        if (d.assetRnpv !== undefined && Number.isFinite(d.assetRnpv)) { sumRnpv += d.assetRnpv; hasRnpv = true; }
+        drugRows.push([
+          safeText(d.drugName),
+          safeText(d.stage ?? "—"),
+          moneyCell(d.unadjustedPeakSales),
+          pctCell(d.posPct),
+          moneyCell(d.riskAdjustedPeakSales),
+          pctCell(d.royaltyRatePct),
+          moneyCell(d.annualRoyalty),
+          moneyCell(d.assetRnpv),
+          numCell(d.loeYears, 1),
+        ]);
+        curRow++;
+      }
+      const lastRow = curRow - 1;
+      drugRows.push([
+        multiTbl ? `Total Pipeline (Schedule ${tblNum})` : "Total Drug Pipeline",
+        "—",
+        hasPeak ? { formula: `=SUM(C${firstRow}:C${lastRow})`, value: sumPeak, styleIdx: moneyStyleIdx } : "—",
+        "—",
+        hasRadj ? { formula: `=SUM(E${firstRow}:E${lastRow})`, value: sumRadj, styleIdx: moneyStyleIdx } : "—",
+        "—",
+        hasRoy ? { formula: `=SUM(G${firstRow}:G${lastRow})`, value: sumRoy, styleIdx: moneyStyleIdx } : "—",
+        hasRnpv ? { formula: `=SUM(H${firstRow}:H${lastRow})`, value: sumRnpv, styleIdx: moneyStyleIdx } : "—",
+        "—",
+      ]);
+      curRow++;
+    }
+  } else {
+    drugRows.push([
+      "Consolidated Portfolio (No Drug Schedule)",
+      "—",
+      moneyCell(m.unadjustedPeakSales),
+      pctCell(m.cumulativePosPct),
+      moneyCell(m.riskAdjustedPeakSales),
+      pctCell(m.royaltyRatePct),
+      moneyCell(m.annualRoyaltyPayment),
+      moneyCell(m.pipelineRnpv),
+      numCell(m.patentExclusivityYears, 1),
+    ]);
+  }
+
+  const warningRows: SimpleSheetInput["rows"] =
+    report.warnings.length > 0
+      ? [[], ["Warnings / Scope Notes", "Detail"], ...report.warnings.map((w, i) => [`WARN-${i + 1}`, safeText(w)])]
+      : [];
+
+  return buildCleanXlsxBytes([
+    { name: "_Crossfoot_Pharma_Royalty_Audit", rows: [...metaRows, ...summaryRows, ...checkRows, ...warningRows] },
+    { name: "_Crossfoot_Drug_Pipeline", rows: drugRows },
   ]);
 }

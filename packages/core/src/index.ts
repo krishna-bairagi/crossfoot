@@ -151,4 +151,5 @@ export * from "./fundFinanceSubLineEngine.ts";
 export * from "./carbonEtsTransitionEngine.ts";
 export * from "./creDebtConstructionEngine.ts";
 export * from "./shippingFleetDebtEngine.ts";
+export * from "./pharmaRoyaltyRnpvEngine.ts";
 export * from "./dealRoom.ts";
