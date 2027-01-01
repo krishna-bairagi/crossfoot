@@ -302,6 +302,7 @@ import {
   type MsrValuationReport,
   type LitigationFinanceReport,
   type EquipmentLeaseAbsReport,
+  type MusicCatalogReport,
   type SaasCohortAuditReport,
   type EngagementMetadata,
   type ForensicAuditReport,
@@ -26414,5 +26415,174 @@ export function exportEquipmentLeaseAbsAuditXlsx(
   return buildCleanXlsxBytes([
     { name: "_Crossfoot_ELABS_Audit", rows: [...metaRows, ...summaryRows, ...checkRows, ...warningRows] },
     { name: "_Crossfoot_ELABS_Tranches", rows: trancheRows },
+  ]);
+}
+
+/**
+ * v18.4.0 (59th Enterprise Super-Engine · 1,940 Canonical Functions):
+ * Export Institutional Music-Catalog, Publishing & Streaming Royalty Valuation Audit to a live-formula 2-tab `.xlsx` workbook
+ * (`_Crossfoot_Music_Audit` with live `=COUNTA`/`=COUNTIF`/`=IF` + `_Crossfoot_Music_Catalogs` with live `=SUM`).
+ */
+export function exportMusicCatalogAuditXlsx(
+  report: MusicCatalogReport,
+  engagement?: EngagementMetadata,
+): Uint8Array {
+  const safeText = (v: unknown): string => {
+    const clean = String(v ?? "")
+      .replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g, " ")
+      .replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f\u00AD\u061C\u200B-\u200F\u2028-\u202E\u2060-\u2069\uFEFF]/g, "")
+      .replace(/\s+/g, " ")
+      .trim()
+      .slice(0, 32_760);
+    return /^[=+\-@\t\r]/.test(clean) ? `'${clean}` : clean;
+  };
+  const ccy = report.currency || "USD";
+  const isZeroDec = ccy === "JPY" || ccy === "KRW";
+  const moneyStyleIdx = ccy === "USD" ? 7 : isZeroDec ? 8 : 5;
+  const pctStyleIdx = 4;
+  const numStyleIdx = 5;
+  const intStyleIdx = 8;
+
+  const moneyCell = (v: number | undefined): SimpleSheetInput["rows"][number][number] =>
+    v !== undefined && Number.isFinite(v) ? { value: isZeroDec ? Math.round(v) : v, styleIdx: moneyStyleIdx } : "—";
+  const pctCell = (v: number | undefined): SimpleSheetInput["rows"][number][number] =>
+    v !== undefined && Number.isFinite(v) ? { value: v / 100, styleIdx: pctStyleIdx } : "—";
+  const numCell = (v: number | undefined): SimpleSheetInput["rows"][number][number] =>
+    v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: numStyleIdx } : "—";
+
+  const m = report.metrics;
+  const metaRows: SimpleSheetInput["rows"] = [
+    ["Crossfoot Institutional Music-Catalog, Publishing & Streaming Royalty Audit", `v${report.version}`],
+    ["Music Fund / Catalog Vehicle", safeText(engagement?.clientName || report.sourceName)],
+    ["Period / Currency", safeText(`${engagement?.engagementPeriod || report.periodLabel} (${ccy})`)],
+    ["Prepared By / Reviewer", safeText(`${engagement?.preparedBy || "Crossfoot Engine"} / ${engagement?.reviewer || "Media & Royalty Valuation"}`)],
+    ["Music Integrity Score / Verdict", `${m.musScore}/100 (${m.musGrade}) · ${report.overallStatus}`],
+    ["Gross Royalty Revenue / Net Publisher's Share (NPS) / Streaming Share (%) / Catalog Fair Value", moneyCell(m.grossRoyaltyRevenue), moneyCell(m.netPublishersShare), pctCell(m.streamingSharePct), moneyCell(m.catalogFairValue)],
+    ["NPS Valuation Multiple (x) / Implied Yield (%) / Catalog Age (yrs) / Annual Decay (%)", numCell(m.npsMultipleX), pctCell(m.impliedCatalogYieldPct), numCell(m.weightedAvgCatalogAgeYrs), pctCell(m.annualDecayRatePct)],
+    [],
+  ];
+
+  const firstCheckRow = metaRows.length + 13; // 21
+  const lastCheckRow = Math.max(firstCheckRow, firstCheckRow + report.checks.length - 1);
+  const hasChecks = report.checks.length > 0;
+  const fTotal = hasChecks ? `=COUNTA(A${firstCheckRow}:A${lastCheckRow})` : "=0";
+  const fPass = hasChecks ? `=COUNTIF(F${firstCheckRow}:F${lastCheckRow},"PASS")` : "=0";
+  const fWarn = hasChecks ? `=COUNTIF(F${firstCheckRow}:F${lastCheckRow},"WARN")` : "=0";
+  const fFail = hasChecks ? `=COUNTIF(F${firstCheckRow}:F${lastCheckRow},"FAIL")` : "=0";
+
+  const summaryRows: SimpleSheetInput["rows"] = [
+    ["Metric", "Value", "Formula / Notes"],
+    ["Total Checks Evaluated", { formula: fTotal, value: report.checks.length }, "Live COUNTA over Music-Catalog proof ledger"],
+    ["PASS Checks", { formula: fPass, value: report.passCount }, "Live COUNTIF = PASS"],
+    ["WATCH Checks", { formula: fWarn, value: report.warningCount }, "Live COUNTIF = WARN"],
+    ["FAIL Checks", { formula: fFail, value: report.failCount }, "Live COUNTIF = FAIL"],
+    ["Live Formula Verdict", { formula: `=IF(B10=0,"INCOMPLETE",IF(B13>0,"FAIL",IF(B12>0,"WARN","PASS")))`, value: report.overallStatus }, "Auto-recalculates in Excel & Calc"],
+    ["Total Catalog Debt / Catalog LTV (%) / Royalty DSCR (x) / Discount Rate (%)", moneyCell(m.totalCatalogDebt), pctCell(m.catalogLtvPct), numCell(m.royaltyDscrX), pctCell(m.discountRatePct)],
+    ["Operative NAV / NAV per Share / Terminal Growth (%) / Cash & Receivables", moneyCell(m.operativeNav), numCell(m.operativeNavPerShare), pctCell(m.terminalGrowthPct), moneyCell(m.cashAndReceivables)],
+    ["Streaming / Performance / Mechanical / Sync & Other Royalties", moneyCell(m.streamingRoyalties), moneyCell(m.performanceRoyalties), moneyCell(m.mechanicalRoyalties), moneyCell(m.syncOtherRoyalties)],
+    ["Catalog Count / Schedule Sum NPS / Schedule Sum FV / Max Catalog Share (%)", { value: m.catalogCount, styleIdx: intStyleIdx }, moneyCell(m.scheduleSumNps), moneyCell(m.scheduleSumFairValue), pctCell(m.maxCatalogSharePct)],
+    [],
+    ["Check ID", "Category", "Proof / Check", "Expected", "Actual", "Status", "Source Refs", "Detail"],
+  ];
+
+  const metricCell = (
+    v: number | undefined,
+    u: MusicCatalogReport["checks"][number]["unit"],
+  ): SimpleSheetInput["rows"][number][number] => {
+    if (v === undefined || !Number.isFinite(v)) return "—";
+    if (u === "MONEY") return { value: isZeroDec ? Math.round(v) : v, styleIdx: moneyStyleIdx };
+    if (u === "PCT") return { value: v / 100, styleIdx: pctStyleIdx };
+    if (u === "MULT" || u === "YEARS" || u === "PER_SHARE") return { value: v, styleIdx: numStyleIdx };
+    return { value: Math.trunc(v), styleIdx: intStyleIdx };
+  };
+
+  const checkRows: SimpleSheetInput["rows"] = report.checks.map((c) => {
+    const uniqRefs = [...new Set(c.refs.map((r) => (r.sourceKind === "pdf" ? `${r.sheet} (${r.address})` : `${r.sheet}!${r.address}`)))];
+    return [
+      safeText(c.id),
+      safeText(c.category),
+      safeText(c.title),
+      metricCell(c.expectedValue, c.unit),
+      metricCell(c.actualValue, c.unit),
+      safeText(c.status),
+      safeText(uniqRefs.join(", ") || "—"),
+      safeText(c.detail),
+    ];
+  });
+
+  const catalogRows: SimpleSheetInput["rows"] = [
+    ["Catalog / Repertoire", "Artist / Writer", "Rights Type", "Vintage Year", safeText(`Annual NPS (${ccy})`), safeText(`Fair Value (${ccy})`), "NPS Multiple (x)"],
+  ];
+
+  if (report.catalogs.length > 0) {
+    const grouped = new Map<number, typeof report.catalogs>();
+    for (const cat of report.catalogs) {
+      const k = cat.tableIdx ?? 0;
+      const arr = grouped.get(k) ?? [];
+      arr.push(cat);
+      grouped.set(k, arr);
+    }
+    const multiTbl = grouped.size > 1;
+    let curRow = 2;
+    let tblNum = 0;
+    for (const [, rows] of grouped.entries()) {
+      tblNum++;
+      const firstRow = curRow;
+      let sumNps = 0;
+      let hasNps = false;
+      let sumFv = 0;
+      let hasFv = false;
+      for (const cat of rows) {
+        if (cat.annualNps !== undefined && Number.isFinite(cat.annualNps)) {
+          sumNps += isZeroDec ? Math.round(cat.annualNps) : cat.annualNps;
+          hasNps = true;
+        }
+        if (cat.fairValue !== undefined && Number.isFinite(cat.fairValue)) {
+          sumFv += isZeroDec ? Math.round(cat.fairValue) : cat.fairValue;
+          hasFv = true;
+        }
+        catalogRows.push([
+          safeText(cat.catalogName),
+          safeText(cat.artist ?? "—"),
+          safeText(cat.rightsType ?? "—"),
+          cat.vintageYear !== undefined && Number.isFinite(cat.vintageYear) ? { value: Math.trunc(cat.vintageYear), styleIdx: intStyleIdx } : "—",
+          moneyCell(cat.annualNps),
+          moneyCell(cat.fairValue),
+          numCell(cat.multipleX),
+        ]);
+        curRow++;
+      }
+      const lastRow = curRow - 1;
+      catalogRows.push([
+        multiTbl ? `Total Music Portfolio (Schedule ${tblNum})` : "Total Music Portfolio",
+        "—",
+        "—",
+        "—",
+        hasNps ? { formula: `=SUM(E${firstRow}:E${lastRow})`, value: isZeroDec ? Math.round(sumNps) : sumNps, styleIdx: moneyStyleIdx } : "—",
+        hasFv ? { formula: `=SUM(F${firstRow}:F${lastRow})`, value: isZeroDec ? Math.round(sumFv) : sumFv, styleIdx: moneyStyleIdx } : "—",
+        "—",
+      ]);
+      curRow++;
+    }
+  } else {
+    catalogRows.push([
+      "Consolidated Music Catalog (No Granular Schedule)",
+      "—",
+      "—",
+      "—",
+      moneyCell(m.netPublishersShare),
+      moneyCell(m.catalogFairValue),
+      numCell(m.npsMultipleX),
+    ]);
+  }
+
+  const warningRows: SimpleSheetInput["rows"] =
+    report.warnings.length > 0
+      ? [[], ["Warnings / Scope Notes", "Detail"], ...report.warnings.map((w, i) => [`WARN-${i + 1}`, safeText(w)])]
+      : [];
+
+  return buildCleanXlsxBytes([
+    { name: "_Crossfoot_Music_Audit", rows: [...metaRows, ...summaryRows, ...checkRows, ...warningRows] },
+    { name: "_Crossfoot_Music_Catalogs", rows: catalogRows },
   ]);
 }

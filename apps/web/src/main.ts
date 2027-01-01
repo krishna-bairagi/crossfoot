@@ -410,6 +410,8 @@ import {
   runLitigationFinanceAudit,
   renderEquipmentLeaseAbsMarkdown,
   runEquipmentLeaseAbsAudit,
+  renderMusicCatalogMarkdown,
+  runMusicCatalogAudit,
   formatChemUnitMoney,
   buildSaasAuditMemoMarkdown,
   buildSignOffLedgerCsv,
@@ -692,6 +694,7 @@ import {
   type MsrValuationReport,
   type LitigationFinanceReport,
   type EquipmentLeaseAbsReport,
+  type MusicCatalogReport,
   type ReviewerSignOff,
   type RoundingMode,
   type SaasCohortAuditReport,
@@ -864,6 +867,7 @@ import {
   exportMsrValuationAuditXlsx,
   exportLitigationFinanceAuditXlsx,
   exportEquipmentLeaseAbsAuditXlsx,
+  exportMusicCatalogAuditXlsx,
   exportSaasCohortAuditXlsx,
   exportSensitivityXlsx,
   exportSurgicalAuditedXlsx,
@@ -1125,6 +1129,7 @@ interface StudioState {
   msrValuationReport: MsrValuationReport | null;
   litigationFinanceReport: LitigationFinanceReport | null;
   equipmentLeaseAbsReport: EquipmentLeaseAbsReport | null;
+  musicCatalogReport: MusicCatalogReport | null;
   dealRoomReport: DealRoomDiligenceReport | null;
   activeExcelRiskKind: string | null;
   excelRiskCursor: number;
@@ -1329,6 +1334,7 @@ const state: StudioState = {
   msrValuationReport: null,
   litigationFinanceReport: null,
   equipmentLeaseAbsReport: null,
+  musicCatalogReport: null,
   dealRoomReport: null,
   activeExcelRiskKind: null,
   excelRiskCursor: 0,
@@ -2118,6 +2124,8 @@ async function switchActiveBinderDoc(idx: number): Promise<void> {
   resetLitFinCopyState();
   state.equipmentLeaseAbsReport = null;
   resetElabsCopyState();
+  state.musicCatalogReport = null;
+  resetMusicCopyState();
   divRecapCopyGen++;
   if (divRecapCopyTimer) {
     clearTimeout(divRecapCopyTimer);
@@ -2372,6 +2380,8 @@ async function loadSamplePack(packId: string, opts?: { preserveBanner?: boolean 
   resetLitFinCopyState();
   state.equipmentLeaseAbsReport = null;
   resetElabsCopyState();
+  state.musicCatalogReport = null;
+  resetMusicCopyState();
   document.getElementById("binder-panel")?.classList.add("hidden");
   document.getElementById("model-diff-panel")?.classList.add("hidden");
   document.getElementById("export-model-diff-xlsx-btn")?.classList.add("hidden");
@@ -2793,6 +2803,12 @@ function recomputeReportAndRender(): void {
     else {
       state.equipmentLeaseAbsReport = null;
       resetElabsCopyState();
+    }
+    const musicPanelSolo = document.getElementById("music-panel");
+    if (musicPanelSolo && !musicPanelSolo.classList.contains("hidden")) recomputeAndRenderMusicPanel();
+    else {
+      state.musicCatalogReport = null;
+      resetMusicCopyState();
     }
     return;
   }
@@ -3848,6 +3864,13 @@ function recomputeReportAndRender(): void {
   } else {
     state.equipmentLeaseAbsReport = null;
     resetElabsCopyState();
+  }
+  const musicPanel = document.getElementById("music-panel");
+  if (musicPanel && !musicPanel.classList.contains("hidden")) {
+    recomputeAndRenderMusicPanel();
+  } else {
+    state.musicCatalogReport = null;
+    resetMusicCopyState();
   }
   // RT11-15: Keep #ixbrl-facts-view synced on materiality/rounding/recipe changes!
   if (state.ixbrlResult) {
@@ -5107,6 +5130,8 @@ function resetByodSessionState(): void {
   resetLitFinCopyState();
   state.equipmentLeaseAbsReport = null;
   resetElabsCopyState();
+  state.musicCatalogReport = null;
+  resetMusicCopyState();
   document.getElementById("binder-panel")?.classList.add("hidden");
   document.getElementById("model-diff-panel")?.classList.add("hidden");
   document.getElementById("export-model-diff-xlsx-btn")?.classList.add("hidden");
@@ -6135,6 +6160,7 @@ function wireEvents(): void {
       closeMsrPanel();
       closeLitFinPanel();
       closeElabsPanel();
+      closeMusicPanel();
       return;
     }
 
@@ -6840,6 +6866,7 @@ function wireEvents(): void {
   wireMsrPanelEvents();
   wireLitFinPanelEvents();
   wireElabsPanelEvents();
+  wireMusicPanelEvents();
   wireDealRoomPanelEvents();
   wireManualSnipDrag();
 }
@@ -7040,6 +7067,8 @@ function resetAllEngineReportState(): void {
   resetLitFinCopyState();
   state.equipmentLeaseAbsReport = null;
   resetElabsCopyState();
+  state.musicCatalogReport = null;
+  resetMusicCopyState();
   state.dealRoomReport = null;
   lastSensWorkbookFileName = "";
 }
@@ -9407,6 +9436,20 @@ function resetEnterpriseDrawersDomPart2(): void {
   if (elabsGrid) clearChildren(elabsGrid);
   const elabsTbody = document.getElementById("elabs-checks-tbody");
   if (elabsTbody) clearChildren(elabsTbody);
+  document.getElementById("music-panel")?.classList.add("hidden");
+  document.getElementById("open-music-btn")?.setAttribute("aria-expanded", "false");
+  state.musicCatalogReport = null;
+  const musicSummary = document.getElementById("music-summary");
+  if (musicSummary) musicSummary.textContent = "";
+  const musicExpBtn = document.getElementById("music-export-xlsx-btn") as HTMLButtonElement | null;
+  if (musicExpBtn) musicExpBtn.disabled = true;
+  const musicCopyBtn = document.getElementById("music-copy-md-btn") as HTMLButtonElement | null;
+  resetMusicCopyState();
+  if (musicCopyBtn) musicCopyBtn.disabled = true;
+  const musicGrid = document.getElementById("music-summary-grid");
+  if (musicGrid) clearChildren(musicGrid);
+  const musicTbody = document.getElementById("music-checks-tbody");
+  if (musicTbody) clearChildren(musicTbody);
   const autoGrid = document.getElementById("auto-summary-grid");
   if (autoGrid) clearChildren(autoGrid);
   const autoTbody = document.getElementById("auto-checks-tbody");
@@ -47847,6 +47890,277 @@ function wireElabsPanelEvents(): void {
       if (gen === elabsCopyGen) {
         copyMdBtn.textContent = "Copy ELABS Memo";
         showErrorBanner("Clipboard write blocked by browser — download Equip-ABS .xlsx instead.");
+      }
+    }
+  });
+}
+
+// ── v18.4.0 (Super-Engine #59 · 1,940 Canonical Functions): Institutional Music-Catalog, Publishing & Streaming Royalty Valuation Drawer ──
+let musicCopyGen = 0;
+let musicCopyTimer: ReturnType<typeof setTimeout> | null = null;
+
+function resetMusicCopyState(): void {
+  musicCopyGen++;
+  if (musicCopyTimer) {
+    clearTimeout(musicCopyTimer);
+    musicCopyTimer = null;
+  }
+  const btn = document.getElementById("music-copy-md-btn");
+  if (btn) btn.textContent = "Copy Music Memo";
+}
+
+function closeMusicPanel(): void {
+  const panel = document.getElementById("music-panel");
+  if (panel && !panel.classList.contains("hidden")) {
+    const restoreFocus = document.activeElement instanceof Node && panel.contains(document.activeElement);
+    panel.classList.add("hidden");
+    const openBtn = document.getElementById("open-music-btn");
+    openBtn?.setAttribute("aria-expanded", "false");
+    resetMusicCopyState();
+    if (restoreFocus) (openBtn as HTMLButtonElement | null)?.focus();
+  }
+}
+
+function recomputeAndRenderMusicPanel(): void {
+  const summaryEl = document.getElementById("music-summary");
+  const gridEl = document.getElementById("music-summary-grid");
+  const tbody = document.getElementById("music-checks-tbody");
+  const exportBtn = document.getElementById("music-export-xlsx-btn") as HTMLButtonElement | null;
+  const copyBtn = document.getElementById("music-copy-md-btn") as HTMLButtonElement | null;
+  if (!summaryEl || !gridEl || !tbody) return;
+  resetMusicCopyState();
+  clearChildren(gridEl);
+  clearChildren(tbody);
+
+  const activePdfRaw = state.pdfModel && (state.pdfModel.tables.length > 0 || state.pdfModel.narrativeClaims.length > 0) ? state.pdfModel : undefined;
+  const activePdf = activePdfRaw
+    ? applyTableScaleOverrides(activePdfRaw, state.tableScaleOverrides, state.roundingMode)
+    : undefined;
+  if (!state.xlsxModel && !activePdf) {
+    summaryEl.textContent = "Upload an Excel (.xlsx / .csv) or PDF Music-Catalog Valuation model first.";
+    if (exportBtn) exportBtn.disabled = true;
+    if (copyBtn) copyBtn.disabled = true;
+    state.musicCatalogReport = null;
+    return;
+  }
+
+  const matDollars = Number(state.materialityMicro) / 1_000_000;
+  const matSelectEl = document.getElementById("materiality-select") as HTMLSelectElement | null;
+  const explicitZeroMat = Boolean(matSelectEl && (matSelectEl.value === "custom" || matSelectEl.value === "0") && matDollars === 0);
+  const opts = { materialityDollars: matDollars > 0 ? matDollars : explicitZeroMat ? 0 : undefined };
+  let report = state.xlsxModel
+    ? runMusicCatalogAudit(state.xlsxModel, opts)
+    : runMusicCatalogAudit(activePdf!, opts);
+  if (report.overallStatus === "INCOMPLETE" && state.xlsxModel && activePdf) {
+    const pdfRep = runMusicCatalogAudit(activePdf, opts);
+    if (pdfRep.overallStatus !== "INCOMPLETE") report = pdfRep;
+  }
+  state.musicCatalogReport = report;
+
+  if (report.overallStatus === "INCOMPLETE") {
+    const cleanWarn = (report.warnings[0] || "No Music-Catalog / Publishing Royalty Valuation schedule detected.")
+      .replace(/[\x00-\x1f\x7f-\x9f\u00AD\u061C\u200B-\u200F\u2028-\u202E\u2060-\u2069\uFEFF]/g, "");
+    summaryEl.textContent = cleanWarn;
+    if (exportBtn) exportBtn.disabled = true;
+    if (copyBtn) copyBtn.disabled = true;
+    return;
+  }
+  if (exportBtn) exportBtn.disabled = false;
+  if (copyBtn) copyBtn.disabled = false;
+
+  const m = report.metrics;
+  const ccy = report.currency || "USD";
+  const ccySym =
+    ccy === "USD" ? "$" : ccy === "EUR" ? "€" : ccy === "GBP" ? "£" : ccy === "JPY" ? "¥" : ccy === "CAD" ? "C$" : ccy === "AUD" ? "A$" : ccy === "NZD" ? "NZ$" : ccy === "HKD" ? "HK$" : ccy === "SGD" ? "S$" : `${ccy} `;
+  const isZeroDec = ccy === "JPY" || ccy === "KRW";
+  const fm = (v?: number) => {
+    if (v === undefined || !Number.isFinite(v)) return "—";
+    const neg = v < 0;
+    const a = Math.abs(v);
+    const body = a >= 1e12 ? `${(a / 1e12).toFixed(2)}T` : a >= 1e9 ? `${(a / 1e9).toFixed(2)}B` : a >= 1e6 ? `${(a / 1e6).toFixed(2)}M` : a >= 1e3 ? `${(a / 1e3).toFixed(2)}K` : isZeroDec ? Math.round(a).toLocaleString("en-US") : a.toFixed(2);
+    return `${neg ? "-" : ""}${ccySym}${body}`;
+  };
+  const fp = (v?: number) => (v !== undefined && Number.isFinite(v) ? `${v.toFixed(2)}%` : "—");
+  const fx = (v?: number) => (v !== undefined && Number.isFinite(v) ? `${v.toFixed(2)}x` : "—");
+  const fy = (v?: number) => (v !== undefined && Number.isFinite(v) ? `${v.toFixed(1)} yrs` : "—");
+  const warnSuffix = report.warnings.length > 0 ? ` · ⚠ ${report.warnings.length} note${report.warnings.length === 1 ? "" : "s"}` : "";
+  summaryEl.textContent = `Music Catalog ${m.musScore}/100 (${m.musGrade}) · ${report.overallStatus} · NPS ${fm(m.netPublishersShare)} · FV ${fm(m.catalogFairValue)} · Mult ${fx(m.npsMultipleX)} · LTV ${fp(m.catalogLtvPct)} · ${report.passCount} Pass · ${report.warningCount} Watch · ${report.failCount} Fail${warnSuffix}`;
+
+  const cardSt = (list: MusicCatalogReport["checks"]): "PASS" | "WARN" | "FAIL" | "N/A" =>
+    list.length === 0 ? "N/A" : list.some((c) => c.status === "FAIL") ? "FAIL" : list.some((c) => c.status === "WARN") ? "WARN" : "PASS";
+  const addCard = (title: string, status: "PASS" | "WARN" | "FAIL" | "N/A", lines: string[]) => {
+    const card = el("div", "covenant-card");
+    const head = el("div", "covenant-card-head");
+    head.appendChild(el("strong", "", title));
+    head.appendChild(
+      el(
+        "span",
+        `sev-badge ${status === "FAIL" ? "sev-red" : status === "WARN" ? "sev-amber" : status === "N/A" ? "" : "sev-green"}`,
+        status === "WARN" ? "WATCH" : status,
+      ),
+    );
+    card.appendChild(head);
+    for (const ln of lines) card.appendChild(el("div", "mono-sm", ln));
+    gridEl.appendChild(card);
+  };
+
+  const cErr = report.checks.filter((c) => c.kind === "MUS_FORMULA_INTEGRITY" && c.status === "FAIL");
+  const cNps = report.checks.filter((c) => c.kind === "MUS_ROYALTY_NPS");
+  const cVal = report.checks.filter((c) => c.kind === "MUS_VALUATION_YIELD");
+  const cLev = report.checks.filter((c) => c.kind === "MUS_DECAY_LEVERAGE");
+  const cSch = report.checks.filter((c) => c.kind === "MUS_CATALOG_SCHEDULE");
+
+  if (cErr.length > 0) {
+    addCard("Formula & Data Integrity Gate", "FAIL", [
+      `${cErr.length} integrity check failed on Music-Catalog sheets`,
+      "Royalty fund NAV sign-off & lender borrowing-base certification blocked",
+    ]);
+  }
+  addCard("Royalty Revenue & NPS Waterfall", cardSt(cNps), [
+    `Gross Royalties: ${fm(m.grossRoyaltyRevenue)} · NPS: ${fm(m.netPublishersShare)}`,
+    `Streaming Mix: ${fp(m.streamingSharePct)} · Writer Payouts: ${fm(m.writerRoyaltyPayouts)}`,
+  ]);
+  addCard("Catalog Valuation & DCF Yield", cardSt(cVal), [
+    `Fair Value: ${fm(m.catalogFairValue)} · NPS Multiple: ${fx(m.npsMultipleX)}`,
+    `Implied Yield: ${fp(m.impliedCatalogYieldPct)} · WACC: ${fp(m.discountRatePct)} · Term g: ${fp(m.terminalGrowthPct)}`,
+  ]);
+  addCard("Seasoning, Decay & Securitization", cardSt(cLev), [
+    `Catalog Age: ${fy(m.weightedAvgCatalogAgeYrs)} · Decay: ${fp(m.annualDecayRatePct)}`,
+    `Debt: ${fm(m.totalCatalogDebt)} · LTV: ${fp(m.catalogLtvPct)} · DSCR: ${fx(m.royaltyDscrX)} · Op NAV: ${fm(m.operativeNav)}`,
+  ]);
+  if (cSch.length > 0) {
+    addCard("Repertoire Schedule & Concentration", cardSt(cSch), [
+      `Catalogs: ${m.catalogCount} · Schedule NPS: ${fm(m.scheduleSumNps)} · FV: ${fm(m.scheduleSumFairValue)}`,
+      `Max Catalog: ${fp(m.maxCatalogSharePct)} · Max Artist: ${fp(m.maxArtistSharePct)}`,
+    ]);
+  }
+  const cleanUiText = (s: string): string =>
+    s.replace(/[\x00-\x1f\x7f-\x9f\u00AD\u061C\u200B-\u200F\u2028-\u202E\u2060-\u2069\uFEFF]/g, "");
+  if (report.warnings.length > 0) {
+    addCard("Audit Scope Notes", "WARN", report.warnings.slice(0, 4).map(cleanUiText));
+  }
+
+  const fmtVal = (v: number | undefined, unit: MusicCatalogReport["checks"][number]["unit"]) => {
+    if (v === undefined || !Number.isFinite(v)) return "—";
+    if (unit === "PCT") return `${v.toFixed(2)}%`;
+    if (unit === "MULT") return `${v.toFixed(2)}x`;
+    if (unit === "YEARS") return `${v.toFixed(1)} yrs`;
+    if (unit === "PER_SHARE") return `${v < 0 ? "-" : ""}${ccySym}${Math.abs(v).toFixed(2)}/sh`;
+    if (unit === "COUNT") return v.toLocaleString("en-US", { maximumFractionDigits: 0 });
+    return fm(v);
+  };
+
+  const validSheetNames = new Set((state.xlsxModel?.sheets ?? []).map((s) => s.name.toLowerCase()));
+  for (const c of report.checks) {
+    const tr = el("tr");
+    tr.appendChild(el("td", "mono-sm", cleanUiText(c.id)));
+    const tdDesc = el("td");
+    tdDesc.appendChild(el("div", "fw-600", cleanUiText(c.title)));
+    tdDesc.appendChild(el("div", "mono-sm muted", cleanUiText(c.detail)));
+    tr.appendChild(tdDesc);
+    tr.appendChild(el("td", "mono-sm", fmtVal(c.expectedValue, c.unit)));
+    tr.appendChild(el("td", "mono-sm", fmtVal(c.actualValue, c.unit)));
+    const tdRefs = el("td");
+    const seenRefKeys = new Set<string>();
+    const uniqRefs = c.refs.filter((r) => {
+      const k = `${r.sourceKind ?? "xlsx"}:${r.sheet}!${r.address}`;
+      if (seenRefKeys.has(k)) return false;
+      seenRefKeys.add(k);
+      return true;
+    });
+    if (uniqRefs.length === 0) {
+      tdRefs.appendChild(el("span", "mono-sm muted", "—"));
+    } else {
+      uniqRefs.forEach((r, idx) => {
+        if (idx > 0) tdRefs.appendChild(document.createTextNode(" "));
+        if (r.sourceKind !== "pdf" && validSheetNames.has(r.sheet.toLowerCase())) {
+          const btn = el("button", "cell-jump-btn mono-sm", cleanUiText(`${r.sheet}!${r.address}`));
+          btn.type = "button";
+          btn.addEventListener("click", () => jumpToWorkbookCell(r.sheet, r.address));
+          tdRefs.appendChild(btn);
+        } else {
+          const refText = r.sourceKind === "pdf" ? `${r.sheet} (${r.address})` : `${r.sheet}!${r.address}`;
+          tdRefs.appendChild(el("span", "mono-sm muted", cleanUiText(refText)));
+        }
+      });
+    }
+    tr.appendChild(tdRefs);
+    const tdSt = el("td");
+    tdSt.appendChild(
+      el(
+        "span",
+        `sev-badge ${c.status === "FAIL" ? "sev-red" : c.status === "WARN" ? "sev-amber" : "sev-green"}`,
+        c.status === "WARN" ? "WATCH" : c.status,
+      ),
+    );
+    tr.appendChild(tdSt);
+    tbody.appendChild(tr);
+  }
+}
+
+function wireMusicPanelEvents(): void {
+  const openBtn = document.getElementById("open-music-btn");
+  const closeBtn = document.getElementById("close-music-btn");
+  const panel = document.getElementById("music-panel");
+  const exportXlsxBtn = document.getElementById("music-export-xlsx-btn");
+  const copyMdBtn = document.getElementById("music-copy-md-btn");
+
+  openBtn?.addEventListener("click", () => {
+    if (!panel) return;
+    const isHidden = panel.classList.contains("hidden");
+    if (isHidden) {
+      panel.classList.remove("hidden");
+      openBtn.setAttribute("aria-expanded", "true");
+      recomputeAndRenderMusicPanel();
+    } else {
+      closeMusicPanel();
+    }
+  });
+  closeBtn?.addEventListener("click", () => closeMusicPanel());
+
+  exportXlsxBtn?.addEventListener("click", () => {
+    if (!state.musicCatalogReport) recomputeAndRenderMusicPanel();
+    if (!state.musicCatalogReport || state.musicCatalogReport.overallStatus === "INCOMPLETE") return;
+    try {
+      const bytes = exportMusicCatalogAuditXlsx(state.musicCatalogReport, state.engagement);
+      const base =
+        state.musicCatalogReport.sourceName
+          .replace(/\.(?:xlsx|xlsm|csv|tsv|pdf)$/i, "")
+          .replace(/[^A-Za-z0-9._-]+/g, "_")
+          .replace(/^\.+/, "")
+          .slice(0, 48) || "music_catalog";
+      triggerDownload(bytes, `${base}_Music_Audit.xlsx`, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+    } catch (err) {
+      showErrorBanner(`Music .xlsx export failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  });
+
+  copyMdBtn?.addEventListener("click", async () => {
+    if (!state.musicCatalogReport) recomputeAndRenderMusicPanel();
+    if (!state.musicCatalogReport || state.musicCatalogReport.overallStatus === "INCOMPLETE") return;
+    const gen = ++musicCopyGen;
+    if (musicCopyTimer) {
+      clearTimeout(musicCopyTimer);
+      musicCopyTimer = null;
+    }
+    const md = renderMusicCatalogMarkdown(state.musicCatalogReport, state.engagement)
+      .replace(/\r\n?/g, "\n")
+      .replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f\u00AD\u061C\u200B-\u200F\u2028-\u202E\u2060-\u2069\uFEFF]/g, "?");
+    copyMdBtn.textContent = "Copy Music Memo";
+    try {
+      await navigator.clipboard.writeText(md);
+      if (gen !== musicCopyGen || panel?.classList.contains("hidden")) return;
+      copyMdBtn.textContent = "Copied Music Memo ✓";
+      if (musicCopyTimer) clearTimeout(musicCopyTimer);
+      musicCopyTimer = setTimeout(() => {
+        if (gen !== musicCopyGen) return;
+        copyMdBtn.textContent = "Copy Music Memo";
+        musicCopyTimer = null;
+      }, 2000);
+    } catch {
+      if (gen === musicCopyGen) {
+        copyMdBtn.textContent = "Copy Music Memo";
+        showErrorBanner("Clipboard write blocked by browser — download Music .xlsx instead.");
       }
     }
   });

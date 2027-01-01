@@ -56,7 +56,7 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
     expect(wb.unsupportedFormulaCount).toBe(1);
   });
 
-  test("1,930 financial, bond, quant/statistical, date, logical, lookup & text Excel functions + surgical OOXML byte-preservation verified (with live LibreOffice Calc parity when installed)", async () => {
+  test("1,940 financial, bond, quant/statistical, date, logical, lookup & text Excel functions + surgical OOXML byte-preservation verified (with live LibreOffice Calc parity when installed)", async () => {
     const dir = mkdtempSync(join(tmpdir(), "cf-lo-oracle-"));
     try {
       const rawBytes = buildCleanXlsxBytes([
@@ -2177,6 +2177,17 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
             ["CPC_V183_EL", { formula: "=COUPPCD(DATE(2026,3,20),DATE(2030,1,15),2,1)" }],
             ["DUR_V183_EL", { formula: "=DURATION(DATE(2026,1,15),DATE(2030,1,15),0.065,0.055,2,0)" }],
             ["MDR_V183_EL", { formula: "=MDURATION(DATE(2026,1,15),DATE(2030,1,15),0.065,0.055,2,0)" }],
+            // v18.4.0 (1,940 CANONICAL HANDLER ALIASES · 1,940/1,940 STRICTLY UNIQUE LIVE CALC ROWS · 59 ENTERPRISE SUPER-ENGINES!!): +10 Non-Duplicate Calc-24.2-native Fixed-Income Pricing & T-Bill rows cross-asserted directly against v18.4.0 COM.MICROSOFT.{PRICE,YIELD,PRICEDISC,YIELDDISC,PRICEMAT,YIELDMAT,DISC,INTRATE,RECEIVED,TBILLEQ}!
+            ["PRC_V184_MC", { formula: "=PRICE(DATE(2026,3,15),DATE(2031,3,15),0.055,0.0625,100,2,0)" }],
+            ["YLD_V184_MC", { formula: "=YIELD(DATE(2026,3,15),DATE(2026,9,15),0.058,98,100,2,0)" }],
+            ["PRD_V184_MC", { formula: "=PRICEDISC(DATE(2026,3,15),DATE(2026,9,15),0.052,100,0)" }],
+            ["YLD_DISC_V184", { formula: "=YIELDDISC(DATE(2026,3,15),DATE(2026,9,15),97.4,100,0)" }],
+            ["PRM_V184_MC", { formula: "=PRICEMAT(DATE(2026,3,15),DATE(2026,9,15),DATE(2025,9,15),0.064,0.058,0)" }],
+            ["YLM_V184_MC", { formula: "=YIELDMAT(DATE(2026,3,15),DATE(2026,9,15),DATE(2025,9,15),0.064,100.2,0)" }],
+            ["DSC_V184_MC", { formula: "=DISC(DATE(2026,3,15),DATE(2026,9,15),96.5,100,0)" }],
+            ["INR_V184_MC", { formula: "=INTRATE(DATE(2026,3,15),DATE(2026,9,15),9600,10000,0)" }],
+            ["RCV_V184_MC", { formula: "=RECEIVED(DATE(2026,3,15),DATE(2026,9,15),9600,0.04,0)" }],
+            ["TBQ_V184_MC", { formula: "=TBILLEQ(DATE(2026,3,15),DATE(2026,9,10),0.048)" }],
           ],
         },
       ]);
@@ -4396,6 +4407,24 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
           }
           return w / pv / (1 + 0.055 / 2);
         })(), // COM.MICROSOFT.MDURATION(2026-01-15, 2030-01-15, 6.5%, 5.5%, 2, 0)
+        // v18.4.0 (1,940 CANONICAL FNS · 1,940/1,940 STRICTLY UNIQUE LIVE CALC ROWS · 59 SUPER-ENGINES!!):
+        1932: (() => {
+          let pv = 0;
+          for (let k = 1; k <= 10; k++) {
+            const cf = k === 10 ? 102.75 : 2.75;
+            pv += cf * Math.pow(1 + 0.0625 / 2, -k);
+          }
+          return pv;
+        })(), // COM.MICROSOFT.PRICE(2026-03-15, 2031-03-15, 5.5%, 6.25%, 100, 2, 0)
+        1933: 0.1, // COM.MICROSOFT.YIELD(2026-03-15, 2026-09-15, 5.8%, 98, 100, 2, 0) = ((102.9/98)-1)*2 = 0.10 exact
+        1934: 97.4, // COM.MICROSOFT.PRICEDISC(2026-03-15, 2026-09-15, 5.2%, 100, 0) = 100 - 5.2*0.5 = 97.4 exact
+        1935: (2.6 / 97.4) * 2, // COM.MICROSOFT.YIELDDISC(2026-03-15, 2026-09-15, 97.4, 100, 0)
+        1936: 106.4 / 1.029 - 3.2, // COM.MICROSOFT.PRICEMAT(2026-03-15, 2026-09-15, 2025-09-15, 6.4%, 5.8%, 0)
+        1937: (106.4 / 103.4 - 1) * 2, // COM.MICROSOFT.YIELDMAT(2026-03-15, 2026-09-15, 2025-09-15, 6.4%, 100.2, 0)
+        1938: 0.07, // COM.MICROSOFT.DISC(2026-03-15, 2026-09-15, 96.5, 100, 0) = 3.5/100 * 2 = 0.07 exact
+        1939: 1 / 12, // COM.MICROSOFT.INTRATE(2026-03-15, 2026-09-15, 9600, 10000, 0) = 400/9600 * 2 = 1/12 exact
+        1940: 9600 / 0.98, // COM.MICROSOFT.RECEIVED(2026-03-15, 2026-09-15, 9600, 4%, 0)
+        1941: (365 * 0.048) / (360 - 0.048 * 179), // COM.MICROSOFT.TBILLEQ(2026-03-15, 2026-09-10, 4.8%) (DSM=179)
       };
 
       const parsedLocal = await parseXlsxBytes(rawBytes, "local.xlsx");
@@ -6044,6 +6073,31 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
         }
       }
 
+      // v18.4.0 (1,940 FNS · 59 SUPER-ENGINES!!): Cross-assert ALL 10 new OASIS OpenFormula COM.MICROSOFT.* Fixed-Income Pricing & T-Bill handlers directly against B1932..B1941!
+      const v184CrossPairs: Array<[number, string]> = [
+        [1932, "=COM.MICROSOFT.PRICE(DATE(2026,3,15),DATE(2031,3,15),0.055,0.0625,100,2,0)"],
+        [1933, "=COM.MICROSOFT.YIELD(DATE(2026,3,15),DATE(2026,9,15),0.058,98,100,2,0)"],
+        [1934, "=COM.MICROSOFT.PRICEDISC(DATE(2026,3,15),DATE(2026,9,15),0.052,100,0)"],
+        [1935, "=COM.MICROSOFT.YIELDDISC(DATE(2026,3,15),DATE(2026,9,15),97.4,100,0)"],
+        [1936, "=COM.MICROSOFT.PRICEMAT(DATE(2026,3,15),DATE(2026,9,15),DATE(2025,9,15),0.064,0.058,0)"],
+        [1937, "=COM.MICROSOFT.YIELDMAT(DATE(2026,3,15),DATE(2026,9,15),DATE(2025,9,15),0.064,100.2,0)"],
+        [1938, "=COM.MICROSOFT.DISC(DATE(2026,3,15),DATE(2026,9,15),96.5,100,0)"],
+        [1939, "=COM.MICROSOFT.INTRATE(DATE(2026,3,15),DATE(2026,9,15),9600,10000,0)"],
+        [1940, "=COM.MICROSOFT.RECEIVED(DATE(2026,3,15),DATE(2026,9,15),9600,0.04,0)"],
+        [1941, "=COM.MICROSOFT.TBILLEQ(DATE(2026,3,15),DATE(2026,9,10),0.048)"],
+      ];
+      for (const [rowNum, addFormula] of v184CrossPairs) {
+        const addRes = evaluateFormula(addFormula, legacyCrossCtx);
+        expect(addRes.status).toBe("OK");
+        const oracleRaw = localModel.cells.get(`B${rowNum}`)!.evaluatedValue;
+        if (typeof oracleRaw === "string" || typeof oracleRaw === "boolean") {
+          expect(addRes.value).toBe(oracleRaw);
+        } else {
+          const localTol = Math.max(1e-10, 1e-13 * Math.abs(Number(oracleRaw)));
+          expect(Math.abs(Number(addRes.value) - Number(oracleRaw))).toBeLessThanOrEqual(localTol);
+        }
+      }
+
       // Surgical OOXML Export: original `xl/styles.xml` and `xl/worksheets/sheet1.xml` MUST be 100% BYTE-FOR-BYTE UNTOUCHED!
       const pack = await generateSamplePackBinary("meridian-board-pack");
       const pdf = await extractPdfFinancials(pack.pdfBytes, pdfjsLegacy as unknown as PdfJsModuleLike, {
@@ -6108,8 +6162,8 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
             expect(Math.abs(cell.evaluatedValue - cell.cachedValue)).toBeLessThanOrEqual(loTol);
           }
         }
-        // RT126-22: Cross-assert v13.6.0..v18.3.0 *_ADD & COM.MICROSOFT.* handlers directly against REAL LibreOffice Calc cached values!
-        for (const [rowNum, addFormula] of [...v136CrossPairs, ...v137CrossPairs, ...v138CrossPairs, ...v139CrossPairs, ...v140CrossPairs, ...v141CrossPairs, ...v142CrossPairs, ...v143CrossPairs, ...v144CrossPairs, ...v145CrossPairs, ...v146CrossPairs, ...v147CrossPairs, ...v148CrossPairs, ...v149CrossPairs, ...v150CrossPairs, ...v151CrossPairs, ...v152CrossPairs, ...v153CrossPairs, ...v154CrossPairs, ...v155CrossPairs, ...v156CrossPairs, ...v157CrossPairs, ...v158CrossPairs, ...v159CrossPairs, ...v160CrossPairs, ...v161CrossPairs, ...v162CrossPairs, ...v163CrossPairs, ...v164CrossPairs, ...v165CrossPairs, ...v166CrossPairs, ...v167CrossPairs, ...v168CrossPairs, ...v169CrossPairs, ...v170CrossPairs, ...v171CrossPairs, ...v172CrossPairs, ...v173CrossPairs, ...v174CrossPairs, ...v175CrossPairs, ...v176CrossPairs, ...v180CrossPairs, ...v181CrossPairs, ...v182CrossPairs, ...v183CrossPairs]) {
+        // RT126-22: Cross-assert v13.6.0..v18.4.0 *_ADD & COM.MICROSOFT.* handlers directly against REAL LibreOffice Calc cached values!
+        for (const [rowNum, addFormula] of [...v136CrossPairs, ...v137CrossPairs, ...v138CrossPairs, ...v139CrossPairs, ...v140CrossPairs, ...v141CrossPairs, ...v142CrossPairs, ...v143CrossPairs, ...v144CrossPairs, ...v145CrossPairs, ...v146CrossPairs, ...v147CrossPairs, ...v148CrossPairs, ...v149CrossPairs, ...v150CrossPairs, ...v151CrossPairs, ...v152CrossPairs, ...v153CrossPairs, ...v154CrossPairs, ...v155CrossPairs, ...v156CrossPairs, ...v157CrossPairs, ...v158CrossPairs, ...v159CrossPairs, ...v160CrossPairs, ...v161CrossPairs, ...v162CrossPairs, ...v163CrossPairs, ...v164CrossPairs, ...v165CrossPairs, ...v166CrossPairs, ...v167CrossPairs, ...v168CrossPairs, ...v169CrossPairs, ...v170CrossPairs, ...v171CrossPairs, ...v172CrossPairs, ...v173CrossPairs, ...v174CrossPairs, ...v175CrossPairs, ...v176CrossPairs, ...v180CrossPairs, ...v181CrossPairs, ...v182CrossPairs, ...v183CrossPairs, ...v184CrossPairs]) {
           const addRes = evaluateFormula(addFormula, legacyCrossCtx);
           expect(addRes.status).toBe("OK");
           const calcRaw = modelSheet.cells.get(`B${rowNum}`)!.cachedValue;
