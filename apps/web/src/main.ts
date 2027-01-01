@@ -460,6 +460,8 @@ import {
   formatDesalinationWaterMarkdown,
   auditRailcarLeaseAbs,
   formatRailcarLeaseAbsMarkdown,
+  auditColdStorageInfra,
+  formatColdStorageInfraMarkdown,
   formatChemUnitMoney,
   buildSaasAuditMemoMarkdown,
   buildSignOffLedgerCsv,
@@ -767,6 +769,7 @@ import {
   type DacAuditReport,
   type DesalAuditReport,
   type RailcarAbsAuditReport,
+  type ColdStorageAuditReport,
   type ReviewerSignOff,
   type RoundingMode,
   type SaasCohortAuditReport,
@@ -964,6 +967,7 @@ import {
   exportDacCarbonRemovalAuditXlsx,
   exportDesalinationWaterAuditXlsx,
   exportRailcarLeaseAbsAuditXlsx,
+  exportColdStorageInfraAuditXlsx,
   exportSaasCohortAuditXlsx,
   exportSensitivityXlsx,
   exportSurgicalAuditedXlsx,
@@ -1250,6 +1254,7 @@ interface StudioState {
   dacReport: DacAuditReport | null;
   desalReport: DesalAuditReport | null;
   railcarReport: RailcarAbsAuditReport | null;
+  coldStorageReport: ColdStorageAuditReport | null;
   dealRoomReport: DealRoomDiligenceReport | null;
   activeExcelRiskKind: string | null;
   excelRiskCursor: number;
@@ -1479,6 +1484,7 @@ const state: StudioState = {
   dacReport: null,
   desalReport: null,
   railcarReport: null,
+  coldStorageReport: null,
   dealRoomReport: null,
   activeExcelRiskKind: null,
   excelRiskCursor: 0,
@@ -2318,6 +2324,8 @@ async function switchActiveBinderDoc(idx: number): Promise<void> {
   resetDesalCopyState();
   state.railcarReport = null;
   resetRailcarCopyState();
+  state.coldStorageReport = null;
+  resetColdStorageCopyState();
   divRecapCopyGen++;
   if (divRecapCopyTimer) {
     clearTimeout(divRecapCopyTimer);
@@ -2622,6 +2630,8 @@ async function loadSamplePack(packId: string, opts?: { preserveBanner?: boolean 
   resetDesalCopyState();
   state.railcarReport = null;
   resetRailcarCopyState();
+  state.coldStorageReport = null;
+  resetColdStorageCopyState();
   document.getElementById("binder-panel")?.classList.add("hidden");
   document.getElementById("model-diff-panel")?.classList.add("hidden");
   document.getElementById("export-model-diff-xlsx-btn")?.classList.add("hidden");
@@ -3193,6 +3203,12 @@ function recomputeReportAndRender(): void {
     else {
       state.railcarReport = null;
       resetRailcarCopyState();
+    }
+    const coldStoragePanelSolo = document.getElementById("coldstorage-panel");
+    if (coldStoragePanelSolo && !coldStoragePanelSolo.classList.contains("hidden")) recomputeAndRenderColdStoragePanel();
+    else {
+      state.coldStorageReport = null;
+      resetColdStorageCopyState();
     }
     return;
   }
@@ -4423,6 +4439,13 @@ function recomputeReportAndRender(): void {
   } else {
     state.railcarReport = null;
     resetRailcarCopyState();
+  }
+  const coldStoragePanel = document.getElementById("coldstorage-panel");
+  if (coldStoragePanel && !coldStoragePanel.classList.contains("hidden")) {
+    recomputeAndRenderColdStoragePanel();
+  } else {
+    state.coldStorageReport = null;
+    resetColdStorageCopyState();
   }
   // RT11-15: Keep #ixbrl-facts-view synced on materiality/rounding/recipe changes!
   if (state.ixbrlResult) {
@@ -5732,6 +5755,8 @@ function resetByodSessionState(): void {
   resetDesalCopyState();
   state.railcarReport = null;
   resetRailcarCopyState();
+  state.coldStorageReport = null;
+  resetColdStorageCopyState();
   document.getElementById("binder-panel")?.classList.add("hidden");
   document.getElementById("model-diff-panel")?.classList.add("hidden");
   document.getElementById("export-model-diff-xlsx-btn")?.classList.add("hidden");
@@ -6785,6 +6810,7 @@ function wireEvents(): void {
       closeDacPanel();
       closeDesalPanel();
       closeRailcarPanel();
+      closeColdStoragePanel();
       return;
     }
 
@@ -7515,6 +7541,7 @@ function wireEvents(): void {
   wireDacPanelEvents();
   wireDesalPanelEvents();
   wireRailcarPanelEvents();
+  wireColdStoragePanelEvents();
   wireDealRoomPanelEvents();
   wireManualSnipDrag();
 }
@@ -7765,6 +7792,8 @@ function resetAllEngineReportState(): void {
   resetDesalCopyState();
   state.railcarReport = null;
   resetRailcarCopyState();
+  state.coldStorageReport = null;
+  resetColdStorageCopyState();
   state.dealRoomReport = null;
   lastSensWorkbookFileName = "";
 }
@@ -10482,6 +10511,20 @@ function resetEnterpriseDrawersDomPart2(): void {
   if (railcarGrid) clearChildren(railcarGrid);
   const railcarTbody = document.getElementById("railcar-checks-tbody");
   if (railcarTbody) clearChildren(railcarTbody);
+  document.getElementById("coldstorage-panel")?.classList.add("hidden");
+  document.getElementById("open-coldstorage-btn")?.setAttribute("aria-expanded", "false");
+  state.coldStorageReport = null;
+  const coldStorageSummary = document.getElementById("coldstorage-summary");
+  if (coldStorageSummary) coldStorageSummary.textContent = "";
+  const coldStorageExpBtn = document.getElementById("coldstorage-export-xlsx-btn") as HTMLButtonElement | null;
+  if (coldStorageExpBtn) coldStorageExpBtn.disabled = true;
+  const coldStorageCopyBtn = document.getElementById("coldstorage-copy-md-btn") as HTMLButtonElement | null;
+  resetColdStorageCopyState();
+  if (coldStorageCopyBtn) coldStorageCopyBtn.disabled = true;
+  const coldStorageGrid = document.getElementById("coldstorage-summary-grid");
+  if (coldStorageGrid) clearChildren(coldStorageGrid);
+  const coldStorageTbody = document.getElementById("coldstorage-checks-tbody");
+  if (coldStorageTbody) clearChildren(coldStorageTbody);
   const autoGrid = document.getElementById("auto-summary-grid");
   if (autoGrid) clearChildren(autoGrid);
   const autoTbody = document.getElementById("auto-checks-tbody");
@@ -47671,7 +47714,7 @@ function recomputeAndRenderTimoPanel(): void {
   if (copyBtn) copyBtn.disabled = false;
 
   const m = report.metrics;
-  const ccy = report.currency || "USD";
+  const ccy = (report.currency || "USD").toUpperCase();
   const ccySym =
     ccy === "USD" ? "$" : ccy === "EUR" ? "€" : ccy === "GBP" ? "£" : ccy === "JPY" ? "¥" : ccy === "CAD" ? "C$" : ccy === "AUD" ? "A$" : ccy === "NZD" ? "NZ$" : ccy === "HKD" ? "HK$" : ccy === "SGD" ? "S$" : `${ccy} `;
   const fm = (v?: number) => {
@@ -47937,7 +47980,7 @@ function recomputeAndRenderElnPanel(): void {
   if (copyBtn) copyBtn.disabled = false;
 
   const m = report.metrics;
-  const ccy = report.currency || "USD";
+  const ccy = (report.currency || "USD").toUpperCase();
   const ccySym =
     ccy === "USD" ? "$" : ccy === "EUR" ? "€" : ccy === "GBP" ? "£" : ccy === "JPY" ? "¥" : ccy === "CAD" ? "C$" : ccy === "AUD" ? "A$" : ccy === "NZD" ? "NZ$" : ccy === "HKD" ? "HK$" : ccy === "SGD" ? "S$" : `${ccy} `;
   const fm = (v?: number) => {
@@ -48199,7 +48242,7 @@ function recomputeAndRenderMsrPanel(): void {
   if (copyBtn) copyBtn.disabled = false;
 
   const m = report.metrics;
-  const ccy = report.currency || "USD";
+  const ccy = (report.currency || "USD").toUpperCase();
   const ccySym =
     ccy === "USD" ? "$" : ccy === "EUR" ? "€" : ccy === "GBP" ? "£" : ccy === "JPY" ? "¥" : ccy === "CAD" ? "C$" : ccy === "AUD" ? "A$" : ccy === "NZD" ? "NZ$" : ccy === "HKD" ? "HK$" : ccy === "SGD" ? "S$" : `${ccy} `;
   const isZeroDec = ccy === "JPY" || ccy === "KRW";
@@ -48466,7 +48509,7 @@ function recomputeAndRenderLitFinPanel(): void {
   if (copyBtn) copyBtn.disabled = false;
 
   const m = report.metrics;
-  const ccy = report.currency || "USD";
+  const ccy = (report.currency || "USD").toUpperCase();
   const ccySym =
     ccy === "USD" ? "$" : ccy === "EUR" ? "€" : ccy === "GBP" ? "£" : ccy === "JPY" ? "¥" : ccy === "CAD" ? "C$" : ccy === "AUD" ? "A$" : ccy === "NZD" ? "NZ$" : ccy === "HKD" ? "HK$" : ccy === "SGD" ? "S$" : `${ccy} `;
   const isZeroDec = ccy === "JPY" || ccy === "KRW";
@@ -48737,7 +48780,7 @@ function recomputeAndRenderElabsPanel(): void {
   if (copyBtn) copyBtn.disabled = false;
 
   const m = report.metrics;
-  const ccy = report.currency || "USD";
+  const ccy = (report.currency || "USD").toUpperCase();
   const ccySym =
     ccy === "USD" ? "$" : ccy === "EUR" ? "€" : ccy === "GBP" ? "£" : ccy === "JPY" ? "¥" : ccy === "CAD" ? "C$" : ccy === "AUD" ? "A$" : ccy === "NZD" ? "NZ$" : ccy === "HKD" ? "HK$" : ccy === "SGD" ? "S$" : `${ccy} `;
   const isZeroDec = ccy === "JPY" || ccy === "KRW";
@@ -49001,7 +49044,7 @@ function recomputeAndRenderMusicPanel(): void {
   if (copyBtn) copyBtn.disabled = false;
 
   const m = report.metrics;
-  const ccy = report.currency || "USD";
+  const ccy = (report.currency || "USD").toUpperCase();
   const ccySym =
     ccy === "USD" ? "$" : ccy === "EUR" ? "€" : ccy === "GBP" ? "£" : ccy === "JPY" ? "¥" : ccy === "CAD" ? "C$" : ccy === "AUD" ? "A$" : ccy === "NZD" ? "NZ$" : ccy === "HKD" ? "HK$" : ccy === "SGD" ? "S$" : `${ccy} `;
   const isZeroDec = ccy === "JPY" || ccy === "KRW";
@@ -49275,7 +49318,7 @@ function recomputeAndRenderLifeSetPanel(): void {
   if (copyBtn) copyBtn.disabled = false;
 
   const m = report.metrics;
-  const ccy = report.currency || "USD";
+  const ccy = (report.currency || "USD").toUpperCase();
   const ccySym =
     ccy === "USD" ? "$" : ccy === "EUR" ? "€" : ccy === "GBP" ? "£" : ccy === "JPY" ? "¥" : ccy === "CAD" ? "C$" : ccy === "AUD" ? "A$" : ccy === "NZD" ? "NZ$" : ccy === "HKD" ? "HK$" : ccy === "SGD" ? "S$" : `${ccy} `;
   const isZeroDec = ccy === "JPY" || ccy === "KRW";
@@ -49546,7 +49589,7 @@ function recomputeAndRenderEcaPanel(): void {
   if (copyBtn) copyBtn.disabled = false;
 
   const m = report.metrics;
-  const ccy = report.currency || "USD";
+  const ccy = (report.currency || "USD").toUpperCase();
   const ccySym =
     ccy === "USD" ? "$" : ccy === "EUR" ? "€" : ccy === "GBP" ? "£" : ccy === "JPY" ? "¥" : ccy === "CAD" ? "C$" : ccy === "AUD" ? "A$" : ccy === "NZD" ? "NZ$" : ccy === "HKD" ? "HK$" : ccy === "SGD" ? "S$" : `${ccy} `;
   const isZeroDec = ccy === "JPY" || ccy === "KRW";
@@ -49820,7 +49863,7 @@ function recomputeAndRenderStadiumPanel(): void {
   if (copyBtn) copyBtn.disabled = false;
 
   const m = report.metrics;
-  const ccy = report.currency || "USD";
+  const ccy = (report.currency || "USD").toUpperCase();
   const ccySym =
     ccy === "USD" ? "$" : ccy === "EUR" ? "€" : ccy === "GBP" ? "£" : ccy === "JPY" ? "¥" : ccy === "CAD" ? "C$" : ccy === "AUD" ? "A$" : ccy === "NZD" ? "NZ$" : ccy === "HKD" ? "HK$" : ccy === "SGD" ? "S$" : `${ccy} `;
   const isZeroDec = ccy === "JPY" || ccy === "KRW";
@@ -50093,7 +50136,7 @@ function recomputeAndRenderPowerPpaPanel(): void {
   if (copyBtn) copyBtn.disabled = false;
 
   const m = report.metrics;
-  const ccy = report.currency || "USD";
+  const ccy = (report.currency || "USD").toUpperCase();
   const ccySym =
     ccy === "USD" ? "$" : ccy === "EUR" ? "€" : ccy === "GBP" ? "£" : ccy === "JPY" ? "¥" : ccy === "CAD" ? "C$" : ccy === "AUD" ? "A$" : ccy === "NZD" ? "NZ$" : ccy === "HKD" ? "HK$" : ccy === "SGD" ? "S$" : ccy === "INR" ? "₹" : ccy === "KRW" ? "₩" : ccy === "CNY" ? "CN¥" : ccy === "CHF" ? "CHF " : ccy === "BRL" ? "R$" : ccy === "MXN" ? "MX$" : `${ccy} `;
   const isZeroDec = ccy === "JPY" || ccy === "KRW";
@@ -50370,7 +50413,7 @@ function recomputeAndRenderContVehPanel(): void {
   if (copyBtn) copyBtn.disabled = false;
 
   const m = report.metrics;
-  const ccy = report.currency || "USD";
+  const ccy = (report.currency || "USD").toUpperCase();
   const ccySym =
     ccy === "USD" ? "$" : ccy === "EUR" ? "€" : ccy === "GBP" ? "£" : ccy === "JPY" ? "¥" : ccy === "CAD" ? "C$" : ccy === "AUD" ? "A$" : ccy === "NZD" ? "NZ$" : ccy === "HKD" ? "HK$" : ccy === "SGD" ? "S$" : ccy === "INR" ? "₹" : ccy === "KRW" ? "₩" : ccy === "CNY" ? "CN¥" : ccy === "CHF" ? "CHF " : ccy === "BRL" ? "R$" : ccy === "MXN" ? "MX$" : `${ccy} `;
   const isZeroDec = ccy === "JPY" || ccy === "KRW";
@@ -50639,7 +50682,7 @@ function recomputeAndRenderCcpPanel(): void {
   if (copyBtn) copyBtn.disabled = false;
 
   const m = report.metrics;
-  const ccy = report.currency || "USD";
+  const ccy = (report.currency || "USD").toUpperCase();
   const ccySym =
     ccy === "USD" ? "$" : ccy === "EUR" ? "€" : ccy === "GBP" ? "£" : ccy === "JPY" ? "¥" : ccy === "CAD" ? "C$" : ccy === "AUD" ? "A$" : ccy === "NZD" ? "NZ$" : ccy === "HKD" ? "HK$" : ccy === "SGD" ? "S$" : ccy === "INR" ? "₹" : ccy === "KRW" ? "₩" : ccy === "CNY" ? "CN¥" : ccy === "CHF" ? "CHF " : ccy === "BRL" ? "R$" : ccy === "MXN" ? "MX$" : `${ccy} `;
   const isZeroDec = ccy === "JPY" || ccy === "KRW";
@@ -50906,7 +50949,7 @@ function recomputeAndRenderSemiFabPanel(): void {
   if (copyBtn) copyBtn.disabled = false;
 
   const m = report.metrics;
-  const ccy = report.currency || "USD";
+  const ccy = (report.currency || "USD").toUpperCase();
   const ccySym =
     ccy === "USD" ? "$" : ccy === "EUR" ? "€" : ccy === "GBP" ? "£" : ccy === "JPY" ? "¥" : ccy === "TWD" ? "NT$" : ccy === "CAD" ? "C$" : ccy === "AUD" ? "A$" : ccy === "SGD" ? "S$" : ccy === "INR" ? "₹" : ccy === "KRW" ? "₩" : `${ccy} `;
   const isZeroDec = ccy === "JPY" || ccy === "KRW";
@@ -51182,7 +51225,7 @@ function recomputeAndRenderBessPanel(): void {
   if (copyBtn) copyBtn.disabled = false;
 
   const m = report.metrics;
-  const ccy = report.currency || "USD";
+  const ccy = (report.currency || "USD").toUpperCase();
   const ccySym =
     ccy === "USD" ? "$" : ccy === "EUR" ? "€" : ccy === "GBP" ? "£" : ccy === "JPY" ? "¥" : ccy === "CAD" ? "C$" : ccy === "AUD" ? "A$" : ccy === "NZD" ? "NZ$" : ccy === "HKD" ? "HK$" : ccy === "SGD" ? "S$" : ccy === "INR" ? "₹" : ccy === "KRW" ? "₩" : ccy === "CNY" ? "CN¥" : ccy === "CHF" ? "CHF " : ccy === "BRL" ? "R$" : ccy === "MXN" ? "MX$" : `${ccy} `;
   const isZeroDec = ccy === "JPY" || ccy === "KRW";
@@ -51458,7 +51501,7 @@ function recomputeAndRenderTowerPanel(): void {
   if (copyBtn) copyBtn.disabled = false;
 
   const m = report.metrics;
-  const ccy = report.currency || "USD";
+  const ccy = (report.currency || "USD").toUpperCase();
   const ccySym =
     ccy === "USD" ? "$" : ccy === "EUR" ? "€" : ccy === "GBP" ? "£" : ccy === "JPY" ? "¥" : ccy === "CAD" ? "C$" : ccy === "AUD" ? "A$" : ccy === "NZD" ? "NZ$" : ccy === "HKD" ? "HK$" : ccy === "SGD" ? "S$" : ccy === "INR" ? "₹" : ccy === "KRW" ? "₩" : ccy === "CNY" ? "CN¥" : ccy === "CHF" ? "CHF " : ccy === "BRL" ? "R$" : ccy === "MXN" ? "MX$" : `${ccy} `;
   const isZeroDec = ccy === "JPY" || ccy === "KRW";
@@ -51739,7 +51782,7 @@ function recomputeAndRenderHydrogenPanel(): void {
   if (copyBtn) copyBtn.disabled = false;
 
   const m = report.metrics;
-  const ccy = report.currency || "USD";
+  const ccy = (report.currency || "USD").toUpperCase();
   const ccySym =
     ccy === "USD" ? "$" : ccy === "EUR" ? "€" : ccy === "GBP" ? "£" : ccy === "JPY" ? "¥" : ccy === "CAD" ? "C$" : ccy === "AUD" ? "A$" : ccy === "NZD" ? "NZ$" : ccy === "HKD" ? "HK$" : ccy === "SGD" ? "S$" : ccy === "INR" ? "₹" : ccy === "KRW" ? "₩" : ccy === "CNY" ? "CN¥" : ccy === "CHF" ? "CHF " : ccy === "BRL" ? "R$" : ccy === "MXN" ? "MX$" : `${ccy} `;
   const isZeroDec = ccy === "JPY" || ccy === "KRW";
@@ -52037,7 +52080,7 @@ function recomputeAndRenderEngineAbsPanel(): void {
   if (copyBtn) copyBtn.disabled = false;
 
   const m = report.metrics;
-  const ccy = report.currency || "USD";
+  const ccy = (report.currency || "USD").toUpperCase();
   const ccySym =
     ccy === "USD" ? "$" : ccy === "EUR" ? "€" : ccy === "GBP" ? "£" : ccy === "JPY" ? "¥" : ccy === "CAD" ? "C$" : ccy === "AUD" ? "A$" : ccy === "NZD" ? "NZ$" : ccy === "HKD" ? "HK$" : ccy === "SGD" ? "S$" : ccy === "INR" ? "₹" : ccy === "KRW" ? "₩" : ccy === "CNY" ? "CN¥" : ccy === "CHF" ? "CHF " : ccy === "BRL" ? "R$" : ccy === "MXN" ? "MX$" : `${ccy} `;
   const isZeroDec = ccy === "JPY" || ccy === "KRW";
@@ -52318,7 +52361,7 @@ function recomputeAndRenderMineralsPanel(): void {
   if (copyBtn) copyBtn.disabled = false;
 
   const m = report.metrics;
-  const ccy = report.currency || "USD";
+  const ccy = (report.currency || "USD").toUpperCase();
   const ccySym =
     ccy === "USD" ? "$" : ccy === "EUR" ? "€" : ccy === "GBP" ? "£" : ccy === "JPY" ? "¥" : ccy === "CAD" ? "C$" : ccy === "AUD" ? "A$" : ccy === "NZD" ? "NZ$" : ccy === "HKD" ? "HK$" : ccy === "SGD" ? "S$" : ccy === "INR" ? "₹" : ccy === "KRW" ? "₩" : ccy === "CNY" ? "CN¥" : ccy === "CHF" ? "CHF " : ccy === "BRL" ? "R$" : ccy === "MXN" ? "MX$" : `${ccy} `;
   const isZeroDec = ccy === "JPY" || ccy === "KRW";
@@ -52604,7 +52647,7 @@ function recomputeAndRenderLngPanel(): void {
   if (copyBtn) copyBtn.disabled = false;
 
   const m = report.metrics;
-  const ccy = report.currency || "USD";
+  const ccy = (report.currency || "USD").toUpperCase();
   const ccySym =
     ccy === "USD" ? "$" : ccy === "EUR" ? "€" : ccy === "GBP" ? "£" : ccy === "JPY" ? "¥" : ccy === "CAD" ? "C$" : ccy === "AUD" ? "A$" : ccy === "NZD" ? "NZ$" : ccy === "HKD" ? "HK$" : ccy === "SGD" ? "S$" : ccy === "INR" ? "₹" : ccy === "KRW" ? "₩" : ccy === "CNY" ? "CN¥" : ccy === "CHF" ? "CHF " : ccy === "BRL" ? "R$" : ccy === "MXN" ? "MX$" : `${ccy} `;
   const isZeroDec = ccy === "JPY" || ccy === "KRW";
@@ -52891,7 +52934,7 @@ function recomputeAndRenderOffshoreWindPanel(): void {
   if (copyBtn) copyBtn.disabled = false;
 
   const m = report.metrics;
-  const ccy = report.currency || "USD";
+  const ccy = (report.currency || "USD").toUpperCase();
   const ccySym =
     ccy === "USD" ? "$" : ccy === "EUR" ? "€" : ccy === "GBP" ? "£" : ccy === "JPY" ? "¥" : ccy === "CAD" ? "C$" : ccy === "AUD" ? "A$" : ccy === "NZD" ? "NZ$" : ccy === "HKD" ? "HK$" : ccy === "SGD" ? "S$" : ccy === "INR" ? "₹" : ccy === "KRW" ? "₩" : ccy === "CNY" ? "CN¥" : ccy === "CHF" ? "CHF " : ccy === "BRL" ? "R$" : ccy === "MXN" ? "MX$" : ccy === "TWD" ? "NT$" : ccy === "ZAR" ? "R" : `${ccy} `;
   const isZeroDec = ccy === "JPY" || ccy === "KRW";
@@ -53166,7 +53209,7 @@ function recomputeAndRenderNuclearSmrPanel(): void {
   if (copyBtn) copyBtn.disabled = false;
 
   const m = report.metrics;
-  const ccy = report.currency || "USD";
+  const ccy = (report.currency || "USD").toUpperCase();
   const ccySym =
     ccy === "USD" ? "$" : ccy === "EUR" ? "€" : ccy === "GBP" ? "£" : ccy === "JPY" ? "¥" : ccy === "CAD" ? "C$" : ccy === "AUD" ? "A$" : ccy === "NZD" ? "NZ$" : ccy === "HKD" ? "HK$" : ccy === "SGD" ? "S$" : ccy === "INR" ? "₹" : ccy === "KRW" ? "₩" : ccy === "CNY" ? "CN¥" : ccy === "CHF" ? "CHF " : ccy === "BRL" ? "R$" : ccy === "MXN" ? "MX$" : ccy === "TWD" ? "NT$" : ccy === "ZAR" ? "R" : `${ccy} `;
   const isZeroDec = ccy === "JPY" || ccy === "KRW";
@@ -53441,7 +53484,7 @@ function recomputeAndRenderRmbsWarehousePanel(): void {
   if (copyBtn) copyBtn.disabled = false;
 
   const m = report.metrics;
-  const ccy = report.currency || "USD";
+  const ccy = (report.currency || "USD").toUpperCase();
   const ccySym =
     ccy === "USD" ? "$" : ccy === "EUR" ? "€" : ccy === "GBP" ? "£" : ccy === "JPY" ? "¥" : ccy === "CAD" ? "C$" : ccy === "AUD" ? "A$" : ccy === "NZD" ? "NZ$" : ccy === "HKD" ? "HK$" : ccy === "SGD" ? "S$" : ccy === "INR" ? "₹" : ccy === "KRW" ? "₩" : ccy === "CNY" ? "CN¥" : ccy === "CHF" ? "CHF " : ccy === "BRL" ? "R$" : ccy === "MXN" ? "MX$" : ccy === "TWD" ? "NT$" : ccy === "ZAR" ? "R" : `${ccy} `;
   const isZeroDec = ccy === "JPY" || ccy === "KRW";
@@ -53712,7 +53755,7 @@ function recomputeAndRenderFiberAbsPanel(): void {
   if (copyBtn) copyBtn.disabled = false;
 
   const m = report.metrics;
-  const ccy = report.currency || "USD";
+  const ccy = (report.currency || "USD").toUpperCase();
   const ccySym =
     ccy === "USD" ? "$" : ccy === "EUR" ? "€" : ccy === "GBP" ? "£" : ccy === "JPY" ? "¥" : ccy === "CAD" ? "C$" : ccy === "AUD" ? "A$" : ccy === "NZD" ? "NZ$" : ccy === "HKD" ? "HK$" : ccy === "SGD" ? "S$" : ccy === "INR" ? "₹" : ccy === "KRW" ? "₩" : ccy === "CNY" ? "CN¥" : ccy === "CHF" ? "CHF " : ccy === "BRL" ? "R$" : ccy === "MXN" ? "MX$" : ccy === "TWD" ? "NT$" : ccy === "ZAR" ? "R" : `${ccy} `;
   const isZeroDec = ccy === "JPY" || ccy === "KRW";
@@ -53978,7 +54021,7 @@ function recomputeAndRenderSolarTransferPanel(): void {
   if (copyBtn) copyBtn.disabled = false;
 
   const m = report.metrics;
-  const ccy = report.currency || "USD";
+  const ccy = (report.currency || "USD").toUpperCase();
   const ccySym =
     ccy === "USD" ? "$" : ccy === "EUR" ? "€" : ccy === "GBP" ? "£" : ccy === "JPY" ? "¥" : ccy === "CAD" ? "C$" : ccy === "AUD" ? "A$" : ccy === "NZD" ? "NZ$" : ccy === "HKD" ? "HK$" : ccy === "SGD" ? "S$" : ccy === "INR" ? "₹" : ccy === "KRW" ? "₩" : ccy === "CNY" ? "CN¥" : ccy === "CHF" ? "CHF " : ccy === "BRL" ? "R$" : ccy === "MXN" ? "MX$" : ccy === "TWD" ? "NT$" : ccy === "ZAR" ? "R" : `${ccy} `;
   const isZeroDec = ccy === "JPY" || ccy === "KRW";
@@ -54244,7 +54287,7 @@ function recomputeAndRenderCpacePanel(): void {
   if (copyBtn) copyBtn.disabled = false;
 
   const m = report.metrics;
-  const ccy = report.currency || "USD";
+  const ccy = (report.currency || "USD").toUpperCase();
   const ccySym =
     ccy === "USD" ? "$" : ccy === "EUR" ? "€" : ccy === "GBP" ? "£" : ccy === "JPY" ? "¥" : ccy === "CAD" ? "C$" : ccy === "AUD" ? "A$" : ccy === "NZD" ? "NZ$" : ccy === "HKD" ? "HK$" : ccy === "SGD" ? "S$" : ccy === "INR" ? "₹" : ccy === "KRW" ? "₩" : ccy === "CNY" ? "CN¥" : ccy === "CHF" ? "CHF " : ccy === "BRL" ? "R$" : ccy === "MXN" ? "MX$" : ccy === "TWD" ? "NT$" : ccy === "ZAR" ? "R" : `${ccy} `;
   const isZeroDec = ccy === "JPY" || ccy === "KRW";
@@ -54510,7 +54553,7 @@ function recomputeAndRenderGeothermalPanel(): void {
   if (copyBtn) copyBtn.disabled = false;
 
   const m = report.metrics;
-  const ccy = report.currency || "USD";
+  const ccy = (report.currency || "USD").toUpperCase();
   const ccySym =
     ccy === "USD" ? "$" : ccy === "EUR" ? "€" : ccy === "GBP" ? "£" : ccy === "JPY" ? "¥" : ccy === "CAD" ? "C$" : ccy === "AUD" ? "A$" : ccy === "NZD" ? "NZ$" : ccy === "HKD" ? "HK$" : ccy === "SGD" ? "S$" : ccy === "INR" ? "₹" : ccy === "KRW" ? "₩" : ccy === "CNY" ? "CN¥" : ccy === "CHF" ? "CHF " : ccy === "BRL" ? "R$" : ccy === "MXN" ? "MX$" : ccy === "TWD" ? "NT$" : ccy === "ZAR" ? "R" : `${ccy} `;
   const isZeroDec = ccy === "JPY" || ccy === "KRW";
@@ -54776,7 +54819,7 @@ function recomputeAndRenderSafPanel(): void {
   if (copyBtn) copyBtn.disabled = false;
 
   const m = report.metrics;
-  const ccy = report.currency || "USD";
+  const ccy = (report.currency || "USD").toUpperCase();
   const ccySym =
     ccy === "USD" ? "$" : ccy === "EUR" ? "€" : ccy === "GBP" ? "£" : ccy === "JPY" ? "¥" : ccy === "CAD" ? "C$" : ccy === "AUD" ? "A$" : ccy === "NZD" ? "NZ$" : ccy === "HKD" ? "HK$" : ccy === "SGD" ? "S$" : ccy === "INR" ? "₹" : ccy === "KRW" ? "₩" : ccy === "CNY" ? "CN¥" : ccy === "CHF" ? "CHF " : ccy === "BRL" ? "R$" : ccy === "MXN" ? "MX$" : ccy === "TWD" ? "NT$" : ccy === "ZAR" ? "R" : `${ccy} `;
   const isZeroDec = ccy === "JPY" || ccy === "KRW";
@@ -55043,7 +55086,7 @@ function recomputeAndRenderDacPanel(): void {
   if (copyBtn) copyBtn.disabled = false;
 
   const m = report.metrics;
-  const ccy = report.currency || "USD";
+  const ccy = (report.currency || "USD").toUpperCase();
   const ccySym =
     ccy === "USD" ? "$" : ccy === "EUR" ? "€" : ccy === "GBP" ? "£" : ccy === "JPY" ? "¥" : ccy === "CAD" ? "C$" : ccy === "AUD" ? "A$" : ccy === "NZD" ? "NZ$" : ccy === "HKD" ? "HK$" : ccy === "SGD" ? "S$" : ccy === "INR" ? "₹" : ccy === "KRW" ? "₩" : ccy === "CNY" ? "CN¥" : ccy === "CHF" ? "CHF " : ccy === "BRL" ? "R$" : ccy === "MXN" ? "MX$" : ccy === "TWD" ? "NT$" : ccy === "ZAR" ? "R" : `${ccy} `;
   const isZeroDec = ccy === "JPY" || ccy === "KRW";
@@ -55315,7 +55358,7 @@ function recomputeAndRenderDesalPanel(): void {
   if (copyBtn) copyBtn.disabled = false;
 
   const m = report.metrics;
-  const ccy = report.currency || "USD";
+  const ccy = (report.currency || "USD").toUpperCase();
   const ccySym =
     ccy === "USD" ? "$" : ccy === "EUR" ? "€" : ccy === "GBP" ? "£" : ccy === "JPY" ? "¥" : ccy === "CAD" ? "C$" : ccy === "AUD" ? "A$" : ccy === "NZD" ? "NZ$" : ccy === "HKD" ? "HK$" : ccy === "SGD" ? "S$" : ccy === "INR" ? "₹" : ccy === "KRW" ? "₩" : ccy === "CNY" ? "CN¥" : ccy === "CHF" ? "CHF " : ccy === "BRL" ? "R$" : ccy === "MXN" ? "MX$" : ccy === "TWD" ? "NT$" : ccy === "AED" ? "AED " : ccy === "SAR" ? "SAR " : ccy === "ILS" ? "₪" : `${ccy} `;
   const isZeroDec = ccy === "JPY" || ccy === "KRW";
@@ -55575,7 +55618,7 @@ function recomputeAndRenderRailcarPanel(): void {
   if (copyBtn) copyBtn.disabled = false;
 
   const m = report.metrics;
-  const ccy = report.currency || "USD";
+  const ccy = (report.currency || "USD").toUpperCase();
   const ccySym =
     ccy === "USD" ? "$" : ccy === "EUR" ? "€" : ccy === "GBP" ? "£" : ccy === "JPY" ? "¥" : ccy === "CAD" ? "C$" : ccy === "AUD" ? "A$" : ccy === "NZD" ? "NZ$" : ccy === "HKD" ? "HK$" : ccy === "SGD" ? "S$" : ccy === "INR" ? "₹" : ccy === "KRW" ? "₩" : ccy === "CNY" ? "CN¥" : ccy === "CHF" ? "CHF " : ccy === "BRL" ? "R$" : ccy === "MXN" ? "MX$" : ccy === "TWD" ? "NT$" : ccy === "ZAR" ? "R" : `${ccy} `;
   const isZeroDec = ccy === "JPY" || ccy === "KRW";
@@ -55756,6 +55799,266 @@ function wireRailcarPanelEvents(): void {
       if (gen === railcarCopyGen) {
         copyMdBtn.textContent = "Copy Railcar Memo";
         showErrorBanner("Clipboard write blocked by browser — download Railcar ABS .xlsx instead.");
+      }
+    }
+  });
+}
+
+let coldStorageCopyTimer: ReturnType<typeof setTimeout> | null = null;
+let coldStorageCopyGen = 0;
+
+function resetColdStorageCopyState(): void {
+  coldStorageCopyGen++;
+  if (coldStorageCopyTimer) {
+    clearTimeout(coldStorageCopyTimer);
+    coldStorageCopyTimer = null;
+  }
+  const btn = document.getElementById("coldstorage-copy-md-btn");
+  if (btn) btn.textContent = "Copy Cold Storage Memo";
+}
+
+function closeColdStoragePanel(): void {
+  const panel = document.getElementById("coldstorage-panel");
+  if (panel && !panel.classList.contains("hidden")) {
+    const restoreFocus = document.activeElement instanceof Node && panel.contains(document.activeElement);
+    panel.classList.add("hidden");
+    const openBtn = document.getElementById("open-coldstorage-btn");
+    openBtn?.setAttribute("aria-expanded", "false");
+    resetColdStorageCopyState();
+    if (restoreFocus) (openBtn as HTMLButtonElement | null)?.focus();
+  }
+}
+
+function recomputeAndRenderColdStoragePanel(): void {
+  const summaryEl = document.getElementById("coldstorage-summary");
+  const gridEl = document.getElementById("coldstorage-summary-grid");
+  const tbody = document.getElementById("coldstorage-checks-tbody");
+  const exportBtn = document.getElementById("coldstorage-export-xlsx-btn") as HTMLButtonElement | null;
+  const copyBtn = document.getElementById("coldstorage-copy-md-btn") as HTMLButtonElement | null;
+  if (!summaryEl || !gridEl || !tbody) return;
+  resetColdStorageCopyState();
+  clearChildren(gridEl);
+  clearChildren(tbody);
+
+  const activePdfRaw = state.pdfModel && (state.pdfModel.tables.length > 0 || state.pdfModel.narrativeClaims.length > 0) ? state.pdfModel : undefined;
+  const activePdf = activePdfRaw
+    ? applyTableScaleOverrides(activePdfRaw, state.tableScaleOverrides, state.roundingMode)
+    : undefined;
+  if (!state.xlsxModel && !activePdf) {
+    summaryEl.textContent = "Upload an Excel (.xlsx / .xlsm / .csv / .tsv) or PDF Cold-Storage / Refrigerated Warehouse CMBS model first.";
+    if (exportBtn) exportBtn.disabled = true;
+    if (copyBtn) copyBtn.disabled = true;
+    state.coldStorageReport = null;
+    return;
+  }
+
+  const matDollars = Number(state.materialityMicro) / 1_000_000;
+  const matSelectEl = document.getElementById("materiality-select") as HTMLSelectElement | null;
+  const explicitZeroMat = Boolean(matSelectEl && (matSelectEl.value === "custom" || matSelectEl.value === "0") && matDollars === 0);
+  const opts = { materialityAbs: matDollars > 0 ? matDollars : explicitZeroMat ? 0 : undefined };
+  let report = state.xlsxModel
+    ? auditColdStorageInfra(state.xlsxModel, opts)
+    : auditColdStorageInfra(activePdf!, opts);
+  if (report.overallStatus === "INCOMPLETE" && state.xlsxModel && activePdf) {
+    const pdfRep = auditColdStorageInfra(activePdf, opts);
+    if (pdfRep.overallStatus !== "INCOMPLETE") report = pdfRep;
+  }
+  state.coldStorageReport = report;
+
+  const cleanUiText = (s: string): string =>
+    s.replace(/[\x00-\x1f\x7f-\x9f\u00AD\u061C\u200B-\u200F\u2028-\u202E\u2060-\u2069\uFEFF]/g, "");
+
+  if (report.overallStatus === "INCOMPLETE") {
+    summaryEl.textContent = cleanUiText(report.warnings[0] || "No Cold-Storage / Refrigerated Warehouse CMBS schedule detected.");
+    if (exportBtn) exportBtn.disabled = true;
+    if (copyBtn) copyBtn.disabled = true;
+    return;
+  }
+  if (exportBtn) exportBtn.disabled = false;
+  if (copyBtn) copyBtn.disabled = false;
+
+  const m = report.metrics;
+  const ccy = (report.currency || "USD").toUpperCase();
+  const ccySym =
+    ccy === "USD" ? "$" : ccy === "EUR" ? "€" : ccy === "GBP" ? "£" : ccy === "JPY" ? "¥" : ccy === "CAD" ? "C$" : ccy === "AUD" ? "A$" : ccy === "NZD" ? "NZ$" : ccy === "HKD" ? "HK$" : ccy === "SGD" ? "S$" : ccy === "INR" ? "₹" : ccy === "KRW" ? "₩" : ccy === "CNY" ? "CN¥" : ccy === "CHF" ? "CHF " : ccy === "BRL" ? "R$" : ccy === "MXN" ? "MX$" : ccy === "TWD" ? "NT$" : ccy === "ZAR" ? "R" : `${ccy} `;
+  const isZeroDec = ccy === "JPY" || ccy === "KRW";
+  const fm = (v?: number) => {
+    if (v === undefined || !Number.isFinite(v)) return "—";
+    const neg = v < 0;
+    const a = Math.abs(v);
+    const body = a >= 1e12 ? `${(a / 1e12).toFixed(2)}T` : a >= 1e9 ? `${(a / 1e9).toFixed(2)}B` : a >= 1e6 ? `${(a / 1e6).toFixed(2)}M` : a >= 1e3 ? `${(a / 1e3).toFixed(2)}K` : isZeroDec ? Math.round(a).toLocaleString("en-US") : a.toFixed(2);
+    return `${neg ? "-" : ""}${ccySym}${body}`;
+  };
+  const fp = (v?: number, d = 1) => (v !== undefined && Number.isFinite(v) ? `${v.toFixed(d)}%` : "—");
+  const fx = (v?: number) => (v !== undefined && Number.isFinite(v) ? `${v.toFixed(2)}x` : "—");
+  const warnSuffix = report.warnings.length > 0 ? ` · ⚠ ${report.warnings.length} note${report.warnings.length === 1 ? "" : "s"}` : "";
+  summaryEl.textContent = `Cold Storage ${m.coldStorageScore}/100 (${m.coldStorageGrade}) · ${report.overallStatus} · ${m.totalPalletPositions !== undefined ? `${Math.round(m.totalPalletPositions).toLocaleString("en-US")} pallets` : "—"} (${fp(m.economicOccupancyPct)} Occ) · NOI ${fm(m.noi)} (${fp(m.noiMarginPct)}) · LTV ${fp(m.ltvPct)} · DY ${fp(m.debtYieldPct, 2)} · DSCR ${fx(m.dscr)} · ${report.passCount} Pass · ${report.watchCount} Watch · ${report.failCount} Fail${warnSuffix}`;
+
+  const cardSt = (list: ColdStorageAuditReport["checks"]): "PASS" | "WATCH" | "FAIL" | "N/A" =>
+    list.length === 0 ? "N/A" : list.some((c) => c.status === "FAIL") ? "FAIL" : list.some((c) => c.status === "WATCH") ? "WATCH" : "PASS";
+  const addCard = (title: string, status: "PASS" | "WATCH" | "FAIL" | "N/A", lines: string[]) => {
+    const card = el("div", "covenant-card");
+    const head = el("div", "covenant-card-head");
+    head.appendChild(el("strong", "", title));
+    head.appendChild(
+      el(
+        "span",
+        `sev-badge ${status === "FAIL" ? "sev-red" : status === "WATCH" ? "sev-amber" : status === "N/A" ? "" : "sev-green"}`,
+        status,
+      ),
+    );
+    card.appendChild(head);
+    for (const ln of lines) card.appendChild(el("div", "mono-sm", ln));
+    gridEl.appendChild(card);
+  };
+
+  const cErr = report.checks.filter((c) => c.category === "Formula & Integrity Gate" && c.status !== "PASS");
+  const cOcc = report.checks.filter((c) => c.category === "Pallet Occupancy, Throughput & Storage Revenue Tie");
+  const cNoi = report.checks.filter((c) => c.category === "Refrigeration Power, NOI/AFFO Bridge & CMBS Valuation");
+  const cDebt = report.checks.filter((c) => c.category === "CMBS DSCR, Contract WALT & DSRA Coverage");
+  const cTen = report.checks.filter((c) => c.category === "Tenant Credit Quality & Concentration");
+
+  if (cErr.length > 0) {
+    const errFail = cErr.some((c) => c.status === "FAIL");
+    addCard("Formula & Bounds Integrity Gate", errFail ? "FAIL" : "WATCH", [
+      `${cErr.length} integrity check${cErr.length === 1 ? "" : "s"} flagged on Cold-Storage sheets`,
+      errFail ? "Cold-Storage CMBS underwriting blocked" : "Stale cached formula cells detected — recalculate workbook",
+    ]);
+  }
+  addCard("Pallet Occupancy & Revenue", cardSt(cOcc), [
+    `Phys: ${fp(m.physicalOccupancyPct)} · Econ: ${fp(m.economicOccupancyPct)} · Turns: ${m.annualThroughputTurns !== undefined ? `${m.annualThroughputTurns.toFixed(1)}x` : "—"}`,
+    `Storage: ${fm(m.storageRevenue)} (${fp(m.storageRevenueSharePct)}) · Total: ${fm(m.totalRevenue)}`,
+  ]);
+  addCard("Power, NOI/AFFO & Valuation", cardSt(cNoi), [
+    `NOI: ${fm(m.noi)} (${fp(m.noiMarginPct)}) · Power: ${fp(m.powerCostToRevPct)} · ${m.powerIntensityKwhPerPallet !== undefined ? `${m.powerIntensityKwhPerPallet.toFixed(0)} kWh/plt` : "—"}`,
+    `Value: ${fm(m.appraisedValue)} · LTV: ${fp(m.ltvPct)} · DY: ${fp(m.debtYieldPct, 2)}`,
+  ]);
+  addCard("CMBS DSCR, WALT & DSRA", cardSt(cDebt), [
+    `DSCR: ${fx(m.dscr)} · DSRA: ${m.dsraMonths !== undefined ? `${m.dsraMonths.toFixed(1)} mos` : "—"}`,
+    `WALT: ${m.contractWaltYrs !== undefined ? `${m.contractWaltYrs.toFixed(1)}y` : "—"} · Fixed Commit: ${fp(m.fixedCommitmentPct)}`,
+  ]);
+  if (cTen.length > 0 || report.tenants.length > 0) {
+    addCard("Food-Processor Tenant Credit", cardSt(cTen), [
+      `Tenants: ${report.tenants.length} · IG Mix: ${fp(m.igTenantSharePct)}`,
+      `Top Tenant: ${fp(m.maxTenantSharePct)}${m.maxTenantName ? ` (${cleanUiText(m.maxTenantName)})` : ""}`,
+    ]);
+  }
+  if (report.warnings.length > 0) {
+    const warnLines = report.warnings.slice(0, 4).map(cleanUiText);
+    if (report.warnings.length > 4) warnLines.push(`(+${report.warnings.length - 4} more note${report.warnings.length - 4 === 1 ? "" : "s"})`);
+    addCard("Audit Scope Notes", "WATCH", warnLines);
+  }
+
+  const validSheetNames = new Set((state.xlsxModel?.sheets ?? []).map((s) => s.name.toLowerCase()));
+  for (const c of report.checks) {
+    const tr = el("tr");
+    tr.appendChild(el("td", "mono-sm", cleanUiText(c.id)));
+    const tdDesc = el("td");
+    tdDesc.appendChild(el("div", "fw-600", cleanUiText(c.title)));
+    tdDesc.appendChild(el("div", "mono-sm muted", cleanUiText(c.detail)));
+    tr.appendChild(tdDesc);
+    tr.appendChild(el("td", "mono-sm", cleanUiText(c.expected ?? "—")));
+    tr.appendChild(el("td", "mono-sm", cleanUiText(c.actual ?? "—")));
+    const tdRefs = el("td");
+    const seenRefKeys = new Set<string>();
+    const uniqRefs = c.refs.filter((r) => {
+      const k = `${r.sheet}!${r.address}`;
+      if (seenRefKeys.has(k)) return false;
+      seenRefKeys.add(k);
+      return true;
+    });
+    if (uniqRefs.length === 0) {
+      tdRefs.appendChild(el("span", "mono-sm muted", "—"));
+    } else {
+      uniqRefs.forEach((r, idx) => {
+        if (idx > 0) tdRefs.appendChild(document.createTextNode(" "));
+        if (validSheetNames.has(r.sheet.toLowerCase())) {
+          const btn = el("button", "cell-jump-btn mono-sm", cleanUiText(`${r.sheet}!${r.address}`));
+          btn.type = "button";
+          btn.addEventListener("click", () => jumpToWorkbookCell(r.sheet, r.address));
+          tdRefs.appendChild(btn);
+        } else {
+          tdRefs.appendChild(el("span", "mono-sm muted", cleanUiText(`${r.sheet}!${r.address}`)));
+        }
+      });
+    }
+    tr.appendChild(tdRefs);
+    const tdSt = el("td");
+    tdSt.appendChild(
+      el(
+        "span",
+        `sev-badge ${c.status === "FAIL" ? "sev-red" : c.status === "WATCH" ? "sev-amber" : "sev-green"}`,
+        c.status,
+      ),
+    );
+    tr.appendChild(tdSt);
+    tbody.appendChild(tr);
+  }
+}
+
+function wireColdStoragePanelEvents(): void {
+  const openBtn = document.getElementById("open-coldstorage-btn");
+  const closeBtn = document.getElementById("close-coldstorage-btn");
+  const panel = document.getElementById("coldstorage-panel");
+  const exportXlsxBtn = document.getElementById("coldstorage-export-xlsx-btn");
+  const copyMdBtn = document.getElementById("coldstorage-copy-md-btn");
+
+  openBtn?.addEventListener("click", () => {
+    if (!panel) return;
+    const isHidden = panel.classList.contains("hidden");
+    if (isHidden) {
+      panel.classList.remove("hidden");
+      openBtn.setAttribute("aria-expanded", "true");
+      recomputeAndRenderColdStoragePanel();
+    } else {
+      closeColdStoragePanel();
+    }
+  });
+  closeBtn?.addEventListener("click", () => closeColdStoragePanel());
+
+  exportXlsxBtn?.addEventListener("click", () => {
+    if (!state.coldStorageReport) recomputeAndRenderColdStoragePanel();
+    if (!state.coldStorageReport || state.coldStorageReport.overallStatus === "INCOMPLETE") return;
+    try {
+      const bytes = exportColdStorageInfraAuditXlsx(state.coldStorageReport, state.engagement);
+      const base =
+        state.coldStorageReport.sourceName
+          .replace(/\.(?:xlsx|xlsm|csv|tsv|pdf)$/i, "")
+          .replace(/[^A-Za-z0-9._-]+/g, "_")
+          .replace(/^\.+/, "")
+          .slice(0, 48) || "cold_storage";
+      triggerDownload(bytes, `${base}_ColdStorage_Audit.xlsx`, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+    } catch (err) {
+      showErrorBanner(`Cold Storage .xlsx export failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  });
+
+  copyMdBtn?.addEventListener("click", async () => {
+    if (!state.coldStorageReport) recomputeAndRenderColdStoragePanel();
+    if (!state.coldStorageReport || state.coldStorageReport.overallStatus === "INCOMPLETE") return;
+    const gen = ++coldStorageCopyGen;
+    if (coldStorageCopyTimer) {
+      clearTimeout(coldStorageCopyTimer);
+      coldStorageCopyTimer = null;
+    }
+    const md = formatColdStorageInfraMarkdown(state.coldStorageReport)
+      .replace(/\r\n?/g, "\n")
+      .replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f\u00AD\u061C\u200B-\u200F\u2028-\u202E\u2060-\u2069\uFEFF]/g, "?");
+    copyMdBtn.textContent = "Copy Cold Storage Memo";
+    try {
+      await navigator.clipboard.writeText(md);
+      if (gen !== coldStorageCopyGen || panel?.classList.contains("hidden")) return;
+      copyMdBtn.textContent = "Copied Cold Storage Memo ✓";
+      if (coldStorageCopyTimer) clearTimeout(coldStorageCopyTimer);
+      coldStorageCopyTimer = setTimeout(() => {
+        if (gen !== coldStorageCopyGen) return;
+        copyMdBtn.textContent = "Copy Cold Storage Memo";
+        coldStorageCopyTimer = null;
+      }, 2000);
+    } catch {
+      if (gen === coldStorageCopyGen) {
+        copyMdBtn.textContent = "Copy Cold Storage Memo";
+        showErrorBanner("Clipboard write blocked by browser — download Cold Storage .xlsx instead.");
       }
     }
   });

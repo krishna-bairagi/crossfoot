@@ -327,6 +327,7 @@ import {
   type DacAuditReport,
   type DesalAuditReport,
   type RailcarAbsAuditReport,
+  type ColdStorageAuditReport,
   type SaasCohortAuditReport,
   type EngagementMetadata,
   type ForensicAuditReport,
@@ -30511,5 +30512,157 @@ export function exportRailcarLeaseAbsAuditXlsx(
   return buildCleanXlsxBytes([
     { name: "_Crossfoot_Railcar_ABS", rows: [...metaRows, ...summaryRows, ...checkRows, ...warningRows] },
     { name: "_Crossfoot_Railcar_Lessees", rows: lesseeRows },
+  ]);
+}
+
+/**
+ * Export Crossfoot v20.9.0 Institutional Cold-Storage & Refrigerated Warehouse CMBS / Infrastructure Audit
+ * to live-formula 2-tab `.xlsx` (`_Crossfoot_ColdStorage` + `_Crossfoot_CS_Tenants`).
+ */
+export function exportColdStorageInfraAuditXlsx(
+  report: ColdStorageAuditReport,
+  engagement?: EngagementMetadata,
+): Uint8Array {
+  const safeText = (v: unknown): string => {
+    const clean = String(v ?? "")
+      .replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g, " ")
+      .replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f\u00AD\u061C\u200B-\u200F\u2028-\u202E\u2060-\u2069\uFEFF]/g, "")
+      .replace(/\s+/g, " ")
+      .trim()
+      .slice(0, 32_760);
+    return /^[=+\-@\t\r]/.test(clean) ? `'${clean}` : clean;
+  };
+  const ccy = report.currency || "USD";
+  const isZeroDec = ccy === "JPY" || ccy === "KRW";
+  const moneyStyleIdx = ccy === "USD" ? 7 : isZeroDec ? 8 : 5;
+  const pctStyleIdx = 4;
+  const decStyleIdx = 5;
+  const rateStyleIdx = ccy === "USD" ? 7 : isZeroDec ? moneyStyleIdx : decStyleIdx;
+
+  const moneyCell = (v: number | undefined): SimpleSheetInput["rows"][number][number] =>
+    v !== undefined && Number.isFinite(v) ? { value: isZeroDec ? Math.round(v) : v, styleIdx: moneyStyleIdx } : "—";
+  const rateCell = (v: number | undefined): SimpleSheetInput["rows"][number][number] =>
+    v !== undefined && Number.isFinite(v) ? { value: isZeroDec ? Math.round(v) : v, styleIdx: rateStyleIdx } : "—";
+  const pctCell = (v: number | undefined): SimpleSheetInput["rows"][number][number] =>
+    v !== undefined && Number.isFinite(v) ? { value: v / 100, styleIdx: pctStyleIdx } : "—";
+  const decCell = (v: number | undefined): SimpleSheetInput["rows"][number][number] =>
+    v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: decStyleIdx } : "—";
+
+  const m = report.metrics;
+  const metaRows: SimpleSheetInput["rows"] = [
+    ["Crossfoot Institutional Cold-Storage & Refrigerated Warehouse CMBS / Infrastructure Audit", safeText(`v${report.engineVersion}`)],
+    ["Cold-Storage Portfolio / Facility", safeText(engagement?.clientName || report.sourceName)],
+    ["Period / Currency", safeText(`${engagement?.engagementPeriod || report.periodLabel} (${ccy})`)],
+    ["Prepared By / Reviewer", safeText(`${engagement?.preparedBy || "Crossfoot Engine"} / ${engagement?.reviewer || "Cold-Chain Infrastructure & CMBS Desk"}`)],
+    ["Cold-Storage Integrity Score / Verdict", `${m.coldStorageScore}/100 (${m.coldStorageGrade}) · ${report.overallStatus}`],
+    ["Total Pallets / Economic Occ (%) / Storage Share (%) / NOI Margin (%)", decCell(m.totalPalletPositions), pctCell(m.economicOccupancyPct), pctCell(m.storageRevenueSharePct), pctCell(m.noiMarginPct)],
+    [`NOI / Appraised Value / Total Debt / LTV (%) / Debt Yield (%)`, moneyCell(m.noi), moneyCell(m.appraisedValue), moneyCell(m.totalDebt), pctCell(m.ltvPct), pctCell(m.debtYieldPct)],
+    [],
+  ];
+
+  const firstCheckRow = metaRows.length + 14; // 8 meta + 12 summary + 1 check header + 1 = row 22
+  const lastCheckRow = Math.max(firstCheckRow, firstCheckRow + report.checks.length - 1);
+  const hasChecks = report.checks.length > 0;
+
+  const summaryRows: SimpleSheetInput["rows"] = [
+    ["Audit Summary Metrics (Live Excel Formulas)", "Value"],
+    ["Total Checks Executed", hasChecks ? { formula: `=COUNTA(A${firstCheckRow}:A${lastCheckRow})`, value: report.checks.length, styleIdx: 8 } : 0],
+    ["Checks Passed (PASS)", hasChecks ? { formula: `=COUNTIF(F${firstCheckRow}:F${lastCheckRow},"PASS")`, value: report.passCount, styleIdx: 8 } : 0],
+    ["Checks Watch (WATCH)", hasChecks ? { formula: `=COUNTIF(F${firstCheckRow}:F${lastCheckRow},"WATCH")`, value: report.watchCount, styleIdx: 8 } : 0],
+    ["Checks Failed (FAIL)", hasChecks ? { formula: `=COUNTIF(F${firstCheckRow}:F${lastCheckRow},"FAIL")`, value: report.failCount, styleIdx: 8 } : 0],
+    ["Overall Verdict", hasChecks ? { formula: `=IF(B13>0,"FAIL",IF(B12>0,"WATCH","PASS"))`, value: report.overallStatus } : report.overallStatus],
+    ["CMBS DSCR (x)", decCell(m.dscr)],
+    ["DSRA Runway (months)", decCell(m.dsraMonths)],
+    ["Customer Contract WALT (yrs)", decCell(m.contractWaltYrs)],
+    ["IG Tenant Mix (%)", pctCell(m.igTenantSharePct)],
+    ["Power Intensity (kWh/pallet-yr)", decCell(m.powerIntensityKwhPerPallet)],
+    [],
+  ];
+
+  const checkRows: SimpleSheetInput["rows"] = [
+    ["Check ID", "Category", "Audit Proof", "Expected", "Actual", "Status", "Cells", "Detail"],
+    ...report.checks.map((ch) => [
+      safeText(ch.id),
+      safeText(ch.category),
+      safeText(ch.title),
+      safeText(ch.expected ?? "—"),
+      safeText(ch.actual ?? "—"),
+      ch.status,
+      safeText(ch.refs.map((r) => `${r.sheet}!${r.address}`).join(", ") || "—"),
+      safeText(ch.detail),
+    ]),
+  ];
+
+  const tenantRows: SimpleSheetInput["rows"] = [
+    ["Crossfoot Cold-Storage Tenant Credit & Concentration Schedule", safeText(`v${report.engineVersion}`)],
+    ["Tenant / Food Processor", "Normalized Parent Group", "Credit Rating", "Investment Grade", "Pallet Positions", `Monthly Rent (${ccy}/pallet/mo)`, "Share (%)"],
+  ];
+  if (report.tenants.length > 0) {
+    const firstRow = 3;
+    let sumPallets = 0;
+    let hasPallets = false;
+    let sumRentW = 0;
+    let allRent = true;
+    let sumSh = 0;
+    let hasSh = false;
+    for (const o of report.tenants) {
+      if (o.palletPositions !== undefined && Number.isFinite(o.palletPositions)) {
+        sumPallets += o.palletPositions;
+        hasPallets = true;
+      } else {
+        allRent = false;
+      }
+      if (o.monthlyRentPerPallet !== undefined && Number.isFinite(o.monthlyRentPerPallet)) {
+        if (o.palletPositions !== undefined && Number.isFinite(o.palletPositions)) {
+          sumRentW += o.palletPositions * (isZeroDec ? Math.round(o.monthlyRentPerPallet) : o.monthlyRentPerPallet);
+        }
+      } else {
+        allRent = false;
+      }
+      if (o.sharePct !== undefined && Number.isFinite(o.sharePct)) {
+        sumSh += o.sharePct;
+        hasSh = true;
+      }
+      tenantRows.push([
+        safeText(o.tenant) || "—",
+        safeText(o.tenantGroup) || "—",
+        safeText(o.creditRating ?? "—"),
+        o.isInvestmentGrade === true ? "Yes" : o.isInvestmentGrade === false ? "No" : "Unrated",
+        decCell(o.palletPositions),
+        rateCell(o.monthlyRentPerPallet),
+        pctCell(o.sharePct),
+      ]);
+    }
+    const lastRow = firstRow + report.tenants.length - 1;
+    const waRent = hasPallets && allRent && sumPallets > 0 ? sumRentW / sumPallets : undefined;
+    tenantRows.push([
+      "Total Scheduled Cold-Storage Tenants",
+      "—",
+      "—",
+      "—",
+      hasPallets ? { formula: `=SUM(E${firstRow}:E${lastRow})`, value: sumPallets, styleIdx: decStyleIdx } : "—",
+      waRent !== undefined ? { formula: `=SUMPRODUCT(E${firstRow}:E${lastRow},F${firstRow}:F${lastRow})/SUM(E${firstRow}:E${lastRow})`, value: waRent, styleIdx: rateStyleIdx } : "—",
+      hasSh ? { formula: `=SUM(G${firstRow}:G${lastRow})`, value: sumSh / 100, styleIdx: pctStyleIdx } : "—",
+    ]);
+  } else {
+    tenantRows.push([
+      "Consolidated Cold-Storage Tenant Pool (No Schedule)",
+      "—",
+      "—",
+      "—",
+      decCell(m.totalPalletPositions),
+      rateCell(m.avgMonthlyRentPerPallet),
+      "—",
+    ]);
+  }
+
+  const warningRows: SimpleSheetInput["rows"] =
+    report.warnings.length > 0
+      ? [[], ["Warnings / Scope Notes", "Detail"], ...report.warnings.map((w, i) => [`WARN-${i + 1}`, safeText(w)])]
+      : [];
+
+  return buildCleanXlsxBytes([
+    { name: "_Crossfoot_ColdStorage", rows: [...metaRows, ...summaryRows, ...checkRows, ...warningRows] },
+    { name: "_Crossfoot_CS_Tenants", rows: tenantRows },
   ]);
 }
