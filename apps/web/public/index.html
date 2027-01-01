@@ -420,6 +420,7 @@
         <button id="open-fiberabs-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="fiberabs-panel" title="Audit Institutional Fiber-to-the-Home (FTTH) Broadband &amp; Fiber-Network ABS Credit Models (Passings/Subscribers Rollforwards, Penetration &amp; Monthly Churn, ARPU Revenue &amp; EBITDA Margin, Build/Drop Cost &amp; Unlevered Payback, ABS Tranche Sum, Debt/Passing, Net Leverage, ABS DSCR, ARD &amp; Reserves, MSA Concentration &amp; Overbuilder Overlap — Super-Engine #76 · 2,110 CANONICAL Fns!!)">Fiber ABS</button>
         <button id="open-solartransfer-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="solartransfer-panel" title="Audit Institutional Utility-Scale Solar + IRA §6418 Direct Tax-Credit Transferability (§48E ITC / §45Y PTC), Domestic-Content &amp; Energy-Community Adders, IRS FMV Step-Up, TCTBL Bridge Loan &amp; Corporate Buyer Models (DC/AC &amp; P50 GWh Yield, Degradation, EPC $/Wdc, ITC Stack, §6418 Proceeds &amp; Fees, Sources=Uses, PPA CFADS, P50/P90 DSCR, LLCR, §50 Recapture Insurance &amp; IG Buyer Mix — Super-Engine #77 · 2,120 CANONICAL Fns!!)">Solar §6418</button>
         <button id="open-cpace-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="cpace-panel" title="Audit Institutional Commercial PACE (C-PACE) Assessment Bond &amp; Green-Building Retrofit Securitization Models (PACE LTV &amp; Combined LTV, 100% Senior Mortgage Lender Consent, Statutory SIR &gt;= 1.0x, Assessment Term &lt;= Equipment Useful Life, Cap-I Runway, Combined Property DSCR, Tax Collection &amp; Delinquency, ABS Tranches, Overcollateralization, Excess Spread, Reserve Liquidity &amp; Asset/State Concentration — Super-Engine #78 · 2,130 CANONICAL Fns!!)">C-PACE ABS</button>
+        <button id="open-geothermal-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="geothermal-panel" title="Audit Institutional Geothermal, Enhanced-Geothermal (EGS) &amp; District-Heating Baseload Project-Finance Models (Gross-to-Net Parasitic Load, 24/7 CF &amp; GWh Yield, Reservoir Thermal Decline, Drilling &amp; Surface CapEx $/kWe, 24/7 CFE PPA + IRA §45Y PTC, Make-Up Well CFADS, Sources=Uses &amp; LTC, DSCR/LLCR/DSRA/WALT, P90 Proven Resource &amp; Inj:Prod Hydraulics &amp; IG Offtaker Mix — Super-Engine #79 · 2,140 CANONICAL Fns!!)">Geothermal EGS</button>
         <button id="open-dealroom-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="dealroom-panel" title="Run Unified 100-Pillar Institutional IC Deal-Room Diligence Suite &amp; Composite Score">IC Deal-Room Suite</button>
         <button id="open-model-diff-btn" class="mini-btn" type="button" title="Compare Excel Model v1 vs v2 cell-by-cell & formula-by-formula">Excel v1 vs v2 Diff</button>
         <button id="rollover-btn" class="mini-btn hidden" type="button">Compare Prior Q3 (Rollover)</button>
@@ -6027,6 +6028,37 @@
       </div>
     </section>
 
+    <!-- v20.4.0 (2,140 CANONICAL FUNCTIONS!! · 79th ENTERPRISE SUPER-ENGINE!!): Interactive Geothermal & Enhanced-Geothermal (EGS) Baseload Project-Finance Drawer -->
+    <section id="geothermal-panel" class="panel geothermal-panel hidden" role="region" aria-label="Institutional Geothermal &amp; Enhanced-Geothermal (EGS) Project-Finance Audit">
+      <div class="panel-head">
+        <div class="pane-controls">
+          <h2>Geothermal &amp; Enhanced-Geothermal (EGS) Project-Finance Audit</h2>
+          <span id="geothermal-summary" class="mono-sm" aria-live="polite"></span>
+        </div>
+        <div class="pane-controls">
+          <button id="geothermal-export-xlsx-btn" class="mini-btn" type="button" disabled>Geothermal EGS .xlsx</button>
+          <button id="geothermal-copy-md-btn" class="mini-btn" type="button" disabled>Copy Geothermal Memo</button>
+          <button id="close-geothermal-btn" class="mini-btn" type="button">Close</button>
+        </div>
+      </div>
+      <div id="geothermal-summary-grid" class="covenants-grid"></div>
+      <div class="table-wrap">
+        <table class="audit-table">
+          <thead>
+            <tr>
+              <th>ID</th>
+              <th>Parasitic Load &amp; 24/7 Baseload Yield, Thermal Decline, Drilling CapEx $/kWe, 24/7 CFE PPA + §45Y PTC, Make-Up Well CFADS, Sources=Uses &amp; LTC, DSCR/LLCR/DSRA/WALT, P90 Resource &amp; Hydraulics &amp; IG Offtakers</th>
+              <th>Expected</th>
+              <th>Actual</th>
+              <th>Cells</th>
+              <th>Status</th>
+            </tr>
+          </thead>
+          <tbody id="geothermal-checks-tbody"></tbody>
+        </table>
+      </div>
+    </section>
+
     <!-- v3.0.0 / v12.2.0: Unified 100-Pillar Institutional IC Deal-Room Diligence Suite Drawer (100×1% = 100% EXACT!) -->
     <section id="dealroom-panel" class="panel dealroom-panel hidden">
       <div class="panel-head">
@@ -6302,7 +6334,7 @@
   </div>
 
   <footer class="footer">
-    <div><strong>Crossfoot v20.3.0</strong> &mdash; Automated mathematical tie-out (not a GAAP audit opinion or attestation). 100% client-side verification (<code>CSP connect-src 'none'</code>).</div>
+    <div><strong>Crossfoot v20.4.0</strong> &mdash; Automated mathematical tie-out (not a GAAP audit opinion or attestation). 100% client-side verification (<code>CSP connect-src 'none'</code>).</div>
   </footer>
 
   <script type="module" src="./main.js"></script>

@@ -187,4 +187,5 @@ export * from "./rmbsWarehouseEngine.ts";
 export * from "./fiberBroadbandAbsEngine.ts";
 export * from "./solarTaxCreditTransferEngine.ts";
 export * from "./cpaceAssessmentBondEngine.ts";
+export * from "./geothermalEgsEngine.ts";
 export * from "./dealRoom.ts";

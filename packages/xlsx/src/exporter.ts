@@ -322,6 +322,7 @@ import {
   type FiberBroadbandAbsAuditReport,
   type SolarTransferAuditReport,
   type CpaceAuditReport,
+  type GeothermalAuditReport,
   type SaasCohortAuditReport,
   type EngagementMetadata,
   type ForensicAuditReport,
@@ -29745,5 +29746,156 @@ export function exportCpaceAssessmentBondAuditXlsx(
   return buildCleanXlsxBytes([
     { name: "_Crossfoot_CPACE_ABS", rows: [...metaRows, ...summaryRows, ...checkRows, ...warningRows] },
     { name: "_Crossfoot_CPACE_Assets", rows: assetRows },
+  ]);
+}
+
+/**
+ * Export Institutional Geothermal, Enhanced-Geothermal (EGS) & District-Heating Baseload Project-Finance Audit
+ * to live-formula 2-tab `.xlsx` (`_Crossfoot_Geothermal_EGS` + `_Crossfoot_Geo_Offtakers`).
+ */
+export function exportGeothermalEgsAuditXlsx(
+  report: GeothermalAuditReport,
+  engagement?: EngagementMetadata,
+): Uint8Array {
+  const safeText = (v: unknown): string => {
+    const clean = String(v ?? "")
+      .replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g, " ")
+      .replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f\u00AD\u061C\u200B-\u200F\u2028-\u202E\u2060-\u2069\uFEFF]/g, "")
+      .replace(/\s+/g, " ")
+      .trim()
+      .slice(0, 32_760);
+    return /^[=+\-@\t\r]/.test(clean) ? `'${clean}` : clean;
+  };
+  const ccy = report.currency || "USD";
+  const isZeroDec = ccy === "JPY" || ccy === "KRW";
+  const moneyStyleIdx = ccy === "USD" ? 7 : isZeroDec ? 8 : 5;
+  const pctStyleIdx = 4;
+  const decStyleIdx = 5;
+
+  const moneyCell = (v: number | undefined): SimpleSheetInput["rows"][number][number] =>
+    v !== undefined && Number.isFinite(v) ? { value: isZeroDec ? Math.round(v) : v, styleIdx: moneyStyleIdx } : "—";
+  const pctCell = (v: number | undefined): SimpleSheetInput["rows"][number][number] =>
+    v !== undefined && Number.isFinite(v) ? { value: v / 100, styleIdx: pctStyleIdx } : "—";
+  const decCell = (v: number | undefined): SimpleSheetInput["rows"][number][number] =>
+    v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: decStyleIdx } : "—";
+
+  const m = report.metrics;
+  const metaRows: SimpleSheetInput["rows"] = [
+    ["Crossfoot Institutional Geothermal & Enhanced-Geothermal (EGS) Project-Finance Audit", safeText(`v${report.engineVersion}`)],
+    ["Project / Geothermal SPV", safeText(engagement?.clientName || report.sourceName)],
+    ["Period / Currency", safeText(`${engagement?.engagementPeriod || report.periodLabel} (${ccy})`)],
+    ["Prepared By / Reviewer", safeText(`${engagement?.preparedBy || "Crossfoot Engine"} / ${engagement?.reviewer || "Baseload Project Finance Desk"}`)],
+    ["Geothermal EGS Integrity Score / Verdict", `${m.geothermalScore}/100 (${m.geothermalGrade}) · ${report.overallStatus}`],
+    ["Gross / Net Capacity (MWe) / Parasitic Load (%) / 24/7 CF (%)", decCell(m.grossCapacityMwe), decCell(m.netCapacityMwe), pctCell(m.parasiticLoadPct), pctCell(m.capacityFactorPct)],
+    ["Annual Net Gen (GWh) / Thermal Decline (%/yr) / Total CapEx / Unit CapEx ($/kWe)", decCell(m.annualNetGenGwh), pctCell(m.thermalDeclinePct), moneyCell(m.totalProjectCapex), decCell(m.unitCapexPerKwe)],
+    [],
+  ];
+
+  const firstCheckRow = metaRows.length + 13; // 21
+  const lastCheckRow = Math.max(firstCheckRow, firstCheckRow + report.checks.length - 1);
+  const hasChecks = report.checks.length > 0;
+  const fTotal = hasChecks ? `=COUNTA(A${firstCheckRow}:A${lastCheckRow})` : "=0";
+  const fPass = hasChecks ? `=COUNTIF(F${firstCheckRow}:F${lastCheckRow},"PASS")` : "=0";
+  const fWarn = hasChecks ? `=COUNTIF(F${firstCheckRow}:F${lastCheckRow},"WATCH")` : "=0";
+  const fFail = hasChecks ? `=COUNTIF(F${firstCheckRow}:F${lastCheckRow},"FAIL")` : "=0";
+
+  const summaryRows: SimpleSheetInput["rows"] = [
+    ["Metric", "Value", "Formula / Metric 2", "Metric 3", "Metric 4"],
+    ["Total Checks Evaluated", { formula: fTotal, value: report.checks.length }, "Live COUNTA over Geothermal EGS proof ledger"],
+    ["PASS Checks", { formula: fPass, value: report.passCount }, "Live COUNTIF = PASS"],
+    ["WATCH Checks", { formula: fWarn, value: report.watchCount }, "Live COUNTIF = WATCH"],
+    ["FAIL Checks", { formula: fFail, value: report.failCount }, "Live COUNTIF = FAIL"],
+    ["Live Formula Verdict", { formula: `=IF(B10=0,"INCOMPLETE",IF(B13>0,"FAIL",IF(B12>0,"WATCH","PASS")))`, value: report.overallStatus }, "Auto-recalculates in Excel & Calc"],
+    ["Total Annual Revenue / Project CFADS / Senior Debt / Leverage LTC (%)", moneyCell(m.totalAnnualRevenue), moneyCell(m.projectCfads), moneyCell(m.seniorProjectDebt), pctCell(m.leverageLtcPct)],
+    ["Project DSCR (x) / LLCR (x) / DSRA Runway (mos) / PPA WALT (yrs)", decCell(m.projectDscr), decCell(m.llcr), decCell(m.dsraMonths), decCell(m.ppaWaltYrs)],
+    ["P90 Resource (MWe) / Drill Success (%) / Inj:Prod Ratio (x) / IG Offtakers (%)", decCell(m.p90ProvenResourceMwe), pctCell(m.drillingSuccessRatePct), decCell(m.injectionToProductionRatio), pctCell(m.igOfftakerSharePct)],
+    ["Geothermal EGS Scope", "Gross-to-Net Parasitic Load · 24/7 CF & GWh Yield · Thermal Decline · Drilling & Surface CapEx $/kWe · 24/7 CFE PPA + §45Y PTC · Make-Up Well CFADS · Sources=Uses & LTC · DSCR/LLCR/DSRA/WALT · P90 Resource & Inj:Prod Hydraulics · IG Offtaker Mix", "Crossfoot v20.4.0 · 79th Super-Engine · 2,140 Canonical Functions"],
+    [],
+    ["Check ID", "Category", "Proof / Check", "Expected", "Actual", "Status", "Source Refs", "Detail"],
+  ];
+
+  const checkRows: SimpleSheetInput["rows"] = report.checks.map((c) => {
+    const uniqRefs = [...new Set(c.refs.map((r) => `${r.sheet}!${r.address}`))];
+    return [
+      safeText(c.id),
+      safeText(c.category),
+      safeText(c.title),
+      safeText(c.expected ?? "—"),
+      safeText(c.actual ?? "—"),
+      safeText(c.status),
+      safeText(uniqRefs.join(", ") || "—"),
+      safeText(c.detail),
+    ];
+  });
+
+  const offtakerRows: SimpleSheetInput["rows"] = [
+    ["Offtaker", "Offtaker Group", "Credit Rating", "IG", "Contracted MW", "PPA Strike ($/MWh)", "Share (%)"],
+  ];
+
+  if (report.offtakers.length > 0) {
+    let sumMw = 0;
+    let hasMw = false;
+    let sumSh = 0;
+    let hasSh = false;
+    let sumStrikeW = 0;
+    let allStrike = true;
+    const firstRow = 2;
+    for (const o of report.offtakers) {
+      if (o.contractedMw !== undefined && Number.isFinite(o.contractedMw)) {
+        sumMw += o.contractedMw;
+        hasMw = true;
+        if (o.ppaStrikePerMwh !== undefined && Number.isFinite(o.ppaStrikePerMwh)) {
+          sumStrikeW += o.contractedMw * o.ppaStrikePerMwh;
+        } else {
+          allStrike = false;
+        }
+      } else {
+        allStrike = false;
+      }
+      if (o.sharePct !== undefined && Number.isFinite(o.sharePct)) {
+        sumSh += o.sharePct;
+        hasSh = true;
+      }
+      offtakerRows.push([
+        safeText(o.offtaker) || "—",
+        safeText(o.offtakerGroup) || "—",
+        safeText(o.creditRating ?? "—"),
+        o.isInvestmentGrade ? "Yes" : "No",
+        decCell(o.contractedMw),
+        decCell(o.ppaStrikePerMwh),
+        pctCell(o.sharePct),
+      ]);
+    }
+    const lastRow = firstRow + report.offtakers.length - 1;
+    const waStrike = hasMw && allStrike && sumMw > 0 ? sumStrikeW / sumMw : undefined;
+    offtakerRows.push([
+      "Total 24/7 CFE Offtakers",
+      "—",
+      "—",
+      "—",
+      hasMw ? { formula: `=SUM(E${firstRow}:E${lastRow})`, value: sumMw, styleIdx: decStyleIdx } : "—",
+      waStrike !== undefined ? { formula: `=SUMPRODUCT(E${firstRow}:E${lastRow},F${firstRow}:F${lastRow})/SUM(E${firstRow}:E${lastRow})`, value: waStrike, styleIdx: decStyleIdx } : "—",
+      hasSh ? { formula: `=SUM(G${firstRow}:G${lastRow})`, value: sumSh / 100, styleIdx: pctStyleIdx } : "—",
+    ]);
+  } else {
+    offtakerRows.push([
+      "Consolidated Geothermal PPA Portfolio (No Offtaker Schedule)",
+      "—",
+      "—",
+      "—",
+      decCell(m.netCapacityMwe),
+      decCell(m.ppaStrikePerMwh),
+      "—",
+    ]);
+  }
+
+  const warningRows: SimpleSheetInput["rows"] =
+    report.warnings.length > 0
+      ? [[], ["Warnings / Scope Notes", "Detail"], ...report.warnings.map((w, i) => [`WARN-${i + 1}`, safeText(w)])]
+      : [];
+
+  return buildCleanXlsxBytes([
+    { name: "_Crossfoot_Geothermal_EGS", rows: [...metaRows, ...summaryRows, ...checkRows, ...warningRows] },
+    { name: "_Crossfoot_Geo_Offtakers", rows: offtakerRows },
   ]);
 }

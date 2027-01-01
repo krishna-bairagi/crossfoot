@@ -450,6 +450,8 @@ import {
   formatSolarTaxCreditTransferMarkdown,
   auditCpaceAssessmentBond,
   formatCpaceAssessmentBondMarkdown,
+  auditGeothermalEgs,
+  formatGeothermalEgsMarkdown,
   formatChemUnitMoney,
   buildSaasAuditMemoMarkdown,
   buildSignOffLedgerCsv,
@@ -752,6 +754,7 @@ import {
   type FiberBroadbandAbsAuditReport,
   type SolarTransferAuditReport,
   type CpaceAuditReport,
+  type GeothermalAuditReport,
   type ReviewerSignOff,
   type RoundingMode,
   type SaasCohortAuditReport,
@@ -944,6 +947,7 @@ import {
   exportFiberBroadbandAbsAuditXlsx,
   exportSolarTaxCreditTransferAuditXlsx,
   exportCpaceAssessmentBondAuditXlsx,
+  exportGeothermalEgsAuditXlsx,
   exportSaasCohortAuditXlsx,
   exportSensitivityXlsx,
   exportSurgicalAuditedXlsx,
@@ -1225,6 +1229,7 @@ interface StudioState {
   fiberAbsReport: FiberBroadbandAbsAuditReport | null;
   solarTransferReport: SolarTransferAuditReport | null;
   cpaceReport: CpaceAuditReport | null;
+  geothermalReport: GeothermalAuditReport | null;
   dealRoomReport: DealRoomDiligenceReport | null;
   activeExcelRiskKind: string | null;
   excelRiskCursor: number;
@@ -1449,6 +1454,7 @@ const state: StudioState = {
   fiberAbsReport: null,
   solarTransferReport: null,
   cpaceReport: null,
+  geothermalReport: null,
   dealRoomReport: null,
   activeExcelRiskKind: null,
   excelRiskCursor: 0,
@@ -2278,6 +2284,8 @@ async function switchActiveBinderDoc(idx: number): Promise<void> {
   resetSolarTransferCopyState();
   state.cpaceReport = null;
   resetCpaceCopyState();
+  state.geothermalReport = null;
+  resetGeothermalCopyState();
   divRecapCopyGen++;
   if (divRecapCopyTimer) {
     clearTimeout(divRecapCopyTimer);
@@ -2572,6 +2580,8 @@ async function loadSamplePack(packId: string, opts?: { preserveBanner?: boolean 
   resetSolarTransferCopyState();
   state.cpaceReport = null;
   resetCpaceCopyState();
+  state.geothermalReport = null;
+  resetGeothermalCopyState();
   document.getElementById("binder-panel")?.classList.add("hidden");
   document.getElementById("model-diff-panel")?.classList.add("hidden");
   document.getElementById("export-model-diff-xlsx-btn")?.classList.add("hidden");
@@ -3113,6 +3123,12 @@ function recomputeReportAndRender(): void {
     else {
       state.cpaceReport = null;
       resetCpaceCopyState();
+    }
+    const geoPanelSolo = document.getElementById("geothermal-panel");
+    if (geoPanelSolo && !geoPanelSolo.classList.contains("hidden")) recomputeAndRenderGeothermalPanel();
+    else {
+      state.geothermalReport = null;
+      resetGeothermalCopyState();
     }
     return;
   }
@@ -4308,6 +4324,13 @@ function recomputeReportAndRender(): void {
   } else {
     state.cpaceReport = null;
     resetCpaceCopyState();
+  }
+  const geoPanel = document.getElementById("geothermal-panel");
+  if (geoPanel && !geoPanel.classList.contains("hidden")) {
+    recomputeAndRenderGeothermalPanel();
+  } else {
+    state.geothermalReport = null;
+    resetGeothermalCopyState();
   }
   // RT11-15: Keep #ixbrl-facts-view synced on materiality/rounding/recipe changes!
   if (state.ixbrlResult) {
@@ -5607,6 +5630,8 @@ function resetByodSessionState(): void {
   resetSolarTransferCopyState();
   state.cpaceReport = null;
   resetCpaceCopyState();
+  state.geothermalReport = null;
+  resetGeothermalCopyState();
   document.getElementById("binder-panel")?.classList.add("hidden");
   document.getElementById("model-diff-panel")?.classList.add("hidden");
   document.getElementById("export-model-diff-xlsx-btn")?.classList.add("hidden");
@@ -6655,6 +6680,7 @@ function wireEvents(): void {
       closeFiberAbsPanel();
       closeSolarTransferPanel();
       closeCpacePanel();
+      closeGeothermalPanel();
       return;
     }
 
@@ -7380,6 +7406,7 @@ function wireEvents(): void {
   wireFiberAbsPanelEvents();
   wireSolarTransferPanelEvents();
   wireCpacePanelEvents();
+  wireGeothermalPanelEvents();
   wireDealRoomPanelEvents();
   wireManualSnipDrag();
 }
@@ -7620,6 +7647,8 @@ function resetAllEngineReportState(): void {
   resetSolarTransferCopyState();
   state.cpaceReport = null;
   resetCpaceCopyState();
+  state.geothermalReport = null;
+  resetGeothermalCopyState();
   state.dealRoomReport = null;
   lastSensWorkbookFileName = "";
 }
@@ -10267,6 +10296,20 @@ function resetEnterpriseDrawersDomPart2(): void {
   if (cpaceGrid) clearChildren(cpaceGrid);
   const cpaceTbody = document.getElementById("cpace-checks-tbody");
   if (cpaceTbody) clearChildren(cpaceTbody);
+  document.getElementById("geothermal-panel")?.classList.add("hidden");
+  document.getElementById("open-geothermal-btn")?.setAttribute("aria-expanded", "false");
+  state.geothermalReport = null;
+  const geoSummary = document.getElementById("geothermal-summary");
+  if (geoSummary) geoSummary.textContent = "";
+  const geoExpBtn = document.getElementById("geothermal-export-xlsx-btn") as HTMLButtonElement | null;
+  if (geoExpBtn) geoExpBtn.disabled = true;
+  const geoCopyBtn = document.getElementById("geothermal-copy-md-btn") as HTMLButtonElement | null;
+  resetGeothermalCopyState();
+  if (geoCopyBtn) geoCopyBtn.disabled = true;
+  const geoGrid = document.getElementById("geothermal-summary-grid");
+  if (geoGrid) clearChildren(geoGrid);
+  const geoTbody = document.getElementById("geothermal-checks-tbody");
+  if (geoTbody) clearChildren(geoTbody);
   const autoGrid = document.getElementById("auto-summary-grid");
   if (autoGrid) clearChildren(autoGrid);
   const autoTbody = document.getElementById("auto-checks-tbody");
@@ -54215,6 +54258,272 @@ function wireCpacePanelEvents(): void {
       if (gen === cpaceCopyGen) {
         copyMdBtn.textContent = "Copy C-PACE Memo";
         showErrorBanner("Clipboard write blocked by browser — download C-PACE ABS .xlsx instead.");
+      }
+    }
+  });
+}
+
+// ── v20.4.0: 79th Super-Engine — Institutional Geothermal & Enhanced-Geothermal (EGS) Project-Finance Drawer ──
+let geothermalCopyGen = 0;
+let geothermalCopyTimer: ReturnType<typeof setTimeout> | null = null;
+
+function resetGeothermalCopyState(): void {
+  geothermalCopyGen++;
+  if (geothermalCopyTimer) {
+    clearTimeout(geothermalCopyTimer);
+    geothermalCopyTimer = null;
+  }
+  const btn = document.getElementById("geothermal-copy-md-btn");
+  if (btn) btn.textContent = "Copy Geothermal Memo";
+}
+
+function closeGeothermalPanel(): void {
+  const panel = document.getElementById("geothermal-panel");
+  if (panel && !panel.classList.contains("hidden")) {
+    const restoreFocus = document.activeElement instanceof Node && panel.contains(document.activeElement);
+    panel.classList.add("hidden");
+    const openBtn = document.getElementById("open-geothermal-btn");
+    openBtn?.setAttribute("aria-expanded", "false");
+    resetGeothermalCopyState();
+    if (restoreFocus) (openBtn as HTMLButtonElement | null)?.focus();
+  }
+}
+
+function recomputeAndRenderGeothermalPanel(): void {
+  const summaryEl = document.getElementById("geothermal-summary");
+  const gridEl = document.getElementById("geothermal-summary-grid");
+  const tbody = document.getElementById("geothermal-checks-tbody");
+  const exportBtn = document.getElementById("geothermal-export-xlsx-btn") as HTMLButtonElement | null;
+  const copyBtn = document.getElementById("geothermal-copy-md-btn") as HTMLButtonElement | null;
+  if (!summaryEl || !gridEl || !tbody) return;
+  resetGeothermalCopyState();
+  clearChildren(gridEl);
+  clearChildren(tbody);
+
+  const activePdfRaw = state.pdfModel && (state.pdfModel.tables.length > 0 || state.pdfModel.narrativeClaims.length > 0) ? state.pdfModel : undefined;
+  const activePdf = activePdfRaw
+    ? applyTableScaleOverrides(activePdfRaw, state.tableScaleOverrides, state.roundingMode)
+    : undefined;
+  if (!state.xlsxModel && !activePdf) {
+    summaryEl.textContent = "Upload an Excel (.xlsx / .xlsm / .csv / .tsv) or PDF Geothermal / EGS Project-Finance model first.";
+    if (exportBtn) exportBtn.disabled = true;
+    if (copyBtn) copyBtn.disabled = true;
+    state.geothermalReport = null;
+    return;
+  }
+
+  const matDollars = Number(state.materialityMicro) / 1_000_000;
+  const matSelectEl = document.getElementById("materiality-select") as HTMLSelectElement | null;
+  const explicitZeroMat = Boolean(matSelectEl && (matSelectEl.value === "custom" || matSelectEl.value === "0") && matDollars === 0);
+  const opts = { materiality: matDollars > 0 ? matDollars : explicitZeroMat ? 0 : undefined };
+  let report = state.xlsxModel
+    ? auditGeothermalEgs(state.xlsxModel, opts)
+    : auditGeothermalEgs(activePdf!, opts);
+  if (report.overallStatus === "INCOMPLETE" && state.xlsxModel && activePdf) {
+    const pdfRep = auditGeothermalEgs(activePdf, opts);
+    if (pdfRep.overallStatus !== "INCOMPLETE") report = pdfRep;
+  }
+  state.geothermalReport = report;
+
+  const cleanUiText = (s: string): string =>
+    s.replace(/[\x00-\x1f\x7f-\x9f\u00AD\u061C\u200B-\u200F\u2028-\u202E\u2060-\u2069\uFEFF]/g, "");
+
+  if (report.overallStatus === "INCOMPLETE") {
+    summaryEl.textContent = cleanUiText(report.warnings[0] || "No Geothermal / EGS project-finance schedule detected.");
+    if (exportBtn) exportBtn.disabled = true;
+    if (copyBtn) copyBtn.disabled = true;
+    return;
+  }
+  if (exportBtn) exportBtn.disabled = false;
+  if (copyBtn) copyBtn.disabled = false;
+
+  const m = report.metrics;
+  const ccy = report.currency || "USD";
+  const ccySym =
+    ccy === "USD" ? "$" : ccy === "EUR" ? "€" : ccy === "GBP" ? "£" : ccy === "JPY" ? "¥" : ccy === "CAD" ? "C$" : ccy === "AUD" ? "A$" : ccy === "NZD" ? "NZ$" : ccy === "HKD" ? "HK$" : ccy === "SGD" ? "S$" : ccy === "INR" ? "₹" : ccy === "KRW" ? "₩" : ccy === "CNY" ? "CN¥" : ccy === "CHF" ? "CHF " : ccy === "BRL" ? "R$" : ccy === "MXN" ? "MX$" : ccy === "TWD" ? "NT$" : `${ccy} `;
+  const isZeroDec = ccy === "JPY" || ccy === "KRW";
+  const fm = (v?: number) => {
+    if (v === undefined || !Number.isFinite(v)) return "—";
+    const neg = v < 0;
+    const a = Math.abs(v);
+    const body = a >= 1e12 ? `${(a / 1e12).toFixed(2)}T` : a >= 1e9 ? `${(a / 1e9).toFixed(2)}B` : a >= 1e6 ? `${(a / 1e6).toFixed(2)}M` : a >= 1e3 ? `${(a / 1e3).toFixed(2)}K` : isZeroDec ? Math.round(a).toLocaleString("en-US") : a.toFixed(2);
+    return `${neg ? "-" : ""}${ccySym}${body}`;
+  };
+  const fp = (v?: number) => (v !== undefined && Number.isFinite(v) ? `${v.toFixed(1)}%` : "—");
+  const fx = (v?: number) => (v !== undefined && Number.isFinite(v) ? `${v.toFixed(2)}x` : "—");
+  const warnSuffix = report.warnings.length > 0 ? ` · ⚠ ${report.warnings.length} note${report.warnings.length === 1 ? "" : "s"}` : "";
+  summaryEl.textContent = `Geothermal EGS ${m.geothermalScore}/100 (${m.geothermalGrade}) · ${report.overallStatus} · Net ${m.netCapacityMwe !== undefined ? `${m.netCapacityMwe.toFixed(1)} MWe` : "—"} · CF ${fp(m.capacityFactorPct)} · DSCR ${fx(m.projectDscr)} · LLCR ${fx(m.llcr)} · ${report.passCount} Pass · ${report.watchCount} Watch · ${report.failCount} Fail${warnSuffix}`;
+
+  const cardSt = (list: GeothermalAuditReport["checks"]): "PASS" | "WATCH" | "FAIL" | "N/A" =>
+    list.length === 0 ? "N/A" : list.some((c) => c.status === "FAIL") ? "FAIL" : list.some((c) => c.status === "WATCH") ? "WATCH" : "PASS";
+  const addCard = (title: string, status: "PASS" | "WATCH" | "FAIL" | "N/A", lines: string[]) => {
+    const card = el("div", "covenant-card");
+    const head = el("div", "covenant-card-head");
+    head.appendChild(el("strong", "", title));
+    head.appendChild(
+      el(
+        "span",
+        `sev-badge ${status === "FAIL" ? "sev-red" : status === "WATCH" ? "sev-amber" : status === "N/A" ? "" : "sev-green"}`,
+        status,
+      ),
+    );
+    card.appendChild(head);
+    for (const ln of lines) card.appendChild(el("div", "mono-sm", ln));
+    gridEl.appendChild(card);
+  };
+
+  const cErr = report.checks.filter((c) => c.category === "Formula & Integrity Gate" && c.status !== "PASS");
+  const cThermo = report.checks.filter((c) => c.category === "Thermodynamics, Baseload Yield & Drilling CapEx");
+  const cRev = report.checks.filter((c) => c.category === "24/7 CFE PPA Revenue, §45Y PTC, CFADS & Capital Stack");
+  const cDebt = report.checks.filter((c) => c.category === "Project Debt Sizing (DSCR/LLCR), DSRA & PPA Tenor");
+  const cRes = report.checks.filter((c) => c.category === "Subsurface Resource Confirmation & Wellfield Hydraulics");
+  const cOff = report.checks.filter((c) => c.category === "24/7 CFE Offtaker Credit & Concentration");
+
+  if (cErr.length > 0) {
+    const errFail = cErr.some((c) => c.status === "FAIL");
+    addCard("Formula & Bounds Integrity Gate", errFail ? "FAIL" : "WATCH", [
+      `${cErr.length} integrity check${cErr.length === 1 ? "" : "s"} flagged on Geothermal EGS sheets`,
+      errFail ? "Geothermal project-finance closing blocked" : "Stale cached formula cells detected — recalculate workbook",
+    ]);
+  }
+  addCard("Thermodynamics & Drilling CapEx", cardSt(cThermo), [
+    `Net: ${m.netCapacityMwe !== undefined ? `${m.netCapacityMwe.toFixed(1)} MWe` : "—"} · Parasitic: ${fp(m.parasiticLoadPct)} · CF: ${fp(m.capacityFactorPct)}`,
+    `Decline: ${m.thermalDeclinePct !== undefined ? `${m.thermalDeclinePct.toFixed(2)}%/yr` : "—"} · CapEx: ${fm(m.totalProjectCapex)} (${m.unitCapexPerKwe !== undefined ? `${ccySym}${Math.round(m.unitCapexPerKwe).toLocaleString("en-US")}/kWe` : "—"})`,
+  ]);
+  addCard("24/7 CFE PPA, §45Y PTC & CFADS", cardSt(cRev), [
+    `Rev: ${fm(m.totalAnnualRevenue)} · CFADS: ${fm(m.projectCfads)}`,
+    `Senior Debt: ${fm(m.seniorProjectDebt)} · LTC: ${fp(m.leverageLtcPct)}`,
+  ]);
+  addCard("Project DSCR, LLCR & PPA WALT", cardSt(cDebt), [
+    `DSCR: ${fx(m.projectDscr)} · LLCR: ${fx(m.llcr)}`,
+    `DSRA: ${m.dsraMonths !== undefined ? `${m.dsraMonths.toFixed(1)} mos` : "—"} · PPA WALT: ${m.ppaWaltYrs !== undefined ? `${m.ppaWaltYrs.toFixed(1)}y` : "—"}`,
+  ]);
+  addCard("Subsurface P90 & Hydraulics", cardSt(cRes), [
+    `P90 Resource: ${m.p90ProvenResourceMwe !== undefined ? `${m.p90ProvenResourceMwe.toFixed(1)} MWe` : "—"} · Drill Success: ${fp(m.drillingSuccessRatePct)}`,
+    `Wells: ${m.productionWells !== undefined ? m.productionWells : "—"} Prod / ${m.injectionWells !== undefined ? m.injectionWells : "—"} Inj · Ratio: ${fx(m.injectionToProductionRatio)}`,
+  ]);
+  if (cOff.length > 0 || report.offtakers.length > 0) {
+    addCard("24/7 CFE Offtaker Credit Mix", cardSt(cOff), [
+      `Offtakers: ${report.offtakers.length} · IG Share: ${fp(m.igOfftakerSharePct)}`,
+      `Top Offtaker: ${fp(m.maxOfftakerSharePct)}${m.maxOfftakerName ? ` (${cleanUiText(m.maxOfftakerName)})` : ""}`,
+    ]);
+  }
+  if (report.warnings.length > 0) {
+    const warnLines = report.warnings.slice(0, 4).map(cleanUiText);
+    if (report.warnings.length > 4) warnLines.push(`(+${report.warnings.length - 4} more note${report.warnings.length - 4 === 1 ? "" : "s"})`);
+    addCard("Audit Scope Notes", "WATCH", warnLines);
+  }
+
+  const validSheetNames = new Set((state.xlsxModel?.sheets ?? []).map((s) => s.name.toLowerCase()));
+  for (const c of report.checks) {
+    const tr = el("tr");
+    tr.appendChild(el("td", "mono-sm", cleanUiText(c.id)));
+    const tdDesc = el("td");
+    tdDesc.appendChild(el("div", "fw-600", cleanUiText(c.title)));
+    tdDesc.appendChild(el("div", "mono-sm muted", cleanUiText(c.detail)));
+    tr.appendChild(tdDesc);
+    tr.appendChild(el("td", "mono-sm", cleanUiText(c.expected ?? "—")));
+    tr.appendChild(el("td", "mono-sm", cleanUiText(c.actual ?? "—")));
+    const tdRefs = el("td");
+    const seenRefKeys = new Set<string>();
+    const uniqRefs = c.refs.filter((r) => {
+      const k = `${r.sheet}!${r.address}`;
+      if (seenRefKeys.has(k)) return false;
+      seenRefKeys.add(k);
+      return true;
+    });
+    if (uniqRefs.length === 0) {
+      tdRefs.appendChild(el("span", "mono-sm muted", "—"));
+    } else {
+      uniqRefs.forEach((r, idx) => {
+        if (idx > 0) tdRefs.appendChild(document.createTextNode(" "));
+        if (validSheetNames.has(r.sheet.toLowerCase())) {
+          const btn = el("button", "cell-jump-btn mono-sm", cleanUiText(`${r.sheet}!${r.address}`));
+          btn.type = "button";
+          btn.addEventListener("click", () => jumpToWorkbookCell(r.sheet, r.address));
+          tdRefs.appendChild(btn);
+        } else {
+          tdRefs.appendChild(el("span", "mono-sm muted", cleanUiText(`${r.sheet}!${r.address}`)));
+        }
+      });
+    }
+    tr.appendChild(tdRefs);
+    const tdSt = el("td");
+    tdSt.appendChild(
+      el(
+        "span",
+        `sev-badge ${c.status === "FAIL" ? "sev-red" : c.status === "WATCH" ? "sev-amber" : "sev-green"}`,
+        c.status,
+      ),
+    );
+    tr.appendChild(tdSt);
+    tbody.appendChild(tr);
+  }
+}
+
+function wireGeothermalPanelEvents(): void {
+  const openBtn = document.getElementById("open-geothermal-btn");
+  const closeBtn = document.getElementById("close-geothermal-btn");
+  const panel = document.getElementById("geothermal-panel");
+  const exportXlsxBtn = document.getElementById("geothermal-export-xlsx-btn");
+  const copyMdBtn = document.getElementById("geothermal-copy-md-btn");
+
+  openBtn?.addEventListener("click", () => {
+    if (!panel) return;
+    const isHidden = panel.classList.contains("hidden");
+    if (isHidden) {
+      panel.classList.remove("hidden");
+      openBtn.setAttribute("aria-expanded", "true");
+      recomputeAndRenderGeothermalPanel();
+    } else {
+      closeGeothermalPanel();
+    }
+  });
+  closeBtn?.addEventListener("click", () => closeGeothermalPanel());
+
+  exportXlsxBtn?.addEventListener("click", () => {
+    if (!state.geothermalReport) recomputeAndRenderGeothermalPanel();
+    if (!state.geothermalReport || state.geothermalReport.overallStatus === "INCOMPLETE") return;
+    try {
+      const bytes = exportGeothermalEgsAuditXlsx(state.geothermalReport, state.engagement);
+      const base =
+        state.geothermalReport.sourceName
+          .replace(/\.(?:xlsx|xlsm|csv|tsv|pdf)$/i, "")
+          .replace(/[^A-Za-z0-9._-]+/g, "_")
+          .replace(/^\.+/, "")
+          .slice(0, 48) || "geothermal_egs";
+      triggerDownload(bytes, `${base}_Geothermal_EGS_Audit.xlsx`, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+    } catch (err) {
+      showErrorBanner(`Geothermal EGS .xlsx export failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  });
+
+  copyMdBtn?.addEventListener("click", async () => {
+    if (!state.geothermalReport) recomputeAndRenderGeothermalPanel();
+    if (!state.geothermalReport || state.geothermalReport.overallStatus === "INCOMPLETE") return;
+    const gen = ++geothermalCopyGen;
+    if (geothermalCopyTimer) {
+      clearTimeout(geothermalCopyTimer);
+      geothermalCopyTimer = null;
+    }
+    const md = formatGeothermalEgsMarkdown(state.geothermalReport)
+      .replace(/\r\n?/g, "\n")
+      .replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f\u00AD\u061C\u200B-\u200F\u2028-\u202E\u2060-\u2069\uFEFF]/g, "?");
+    copyMdBtn.textContent = "Copy Geothermal Memo";
+    try {
+      await navigator.clipboard.writeText(md);
+      if (gen !== geothermalCopyGen || panel?.classList.contains("hidden")) return;
+      copyMdBtn.textContent = "Copied Geothermal Memo ✓";
+      if (geothermalCopyTimer) clearTimeout(geothermalCopyTimer);
+      geothermalCopyTimer = setTimeout(() => {
+        if (gen !== geothermalCopyGen) return;
+        copyMdBtn.textContent = "Copy Geothermal Memo";
+        geothermalCopyTimer = null;
+      }, 2000);
+    } catch {
+      if (gen === geothermalCopyGen) {
+        copyMdBtn.textContent = "Copy Geothermal Memo";
+        showErrorBanner("Clipboard write blocked by browser — download Geothermal EGS .xlsx instead.");
       }
     }
   });
