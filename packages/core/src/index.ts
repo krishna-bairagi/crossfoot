@@ -150,4 +150,5 @@ export * from "./pppInfraConcessionEngine.ts";
 export * from "./fundFinanceSubLineEngine.ts";
 export * from "./carbonEtsTransitionEngine.ts";
 export * from "./creDebtConstructionEngine.ts";
+export * from "./shippingFleetDebtEngine.ts";
 export * from "./dealRoom.ts";

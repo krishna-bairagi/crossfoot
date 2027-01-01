@@ -17393,9 +17393,10 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     }
     case "VSTACK":
     case "VSTACK_ADD":
+    case "COM.MICROSOFT.VSTACK":
     case "LEGACY.VSTACK": {
       if (args.length < 1) return { status: "ERROR", errorCode: "#VALUE!" };
-      const isAddVs = fn === "VSTACK_ADD";
+      const isAddVs = fn === "VSTACK_ADD" || fn === "COM.MICROSOFT.VSTACK";
       if (isAddVs && args.some((a) => has3dRef(a, ctx, 0, true))) return { status: "ERROR", errorCode: "#VALUE!" };
       const mats: Array<{ matrix: EvalScalar[][]; matrixErrors?: Record<string, string> }> = [];
       let maxCols = 0;
@@ -17442,8 +17443,9 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     }
     case "HSTACK":
     case "HSTACK_ADD":
+    case "COM.MICROSOFT.HSTACK":
     case "LEGACY.HSTACK": {
-      const isAddHs = fn === "HSTACK_ADD";
+      const isAddHs = fn === "HSTACK_ADD" || fn === "COM.MICROSOFT.HSTACK";
       if (args.length < 1) return { status: "ERROR", errorCode: "#VALUE!" };
       if (isAddHs && args.some((a) => has3dRef(a, ctx, 0, true))) return { status: "ERROR", errorCode: "#VALUE!" };
       const mats: Array<{ matrix: EvalScalar[][]; matrixErrors?: Record<string, string> }> = [];
@@ -17491,12 +17493,14 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     }
     case "TAKE":
     case "TAKE_ADD":
+    case "COM.MICROSOFT.TAKE":
     case "LEGACY.TAKE":
     case "DROP":
     case "DROP_ADD":
+    case "COM.MICROSOFT.DROP":
     case "LEGACY.DROP": {
-      const isTake = fn === "TAKE" || fn === "TAKE_ADD" || fn === "LEGACY.TAKE";
-      const isAddTd = fn.endsWith("_ADD");
+      const isTake = fn === "TAKE" || fn === "TAKE_ADD" || fn === "COM.MICROSOFT.TAKE" || fn === "LEGACY.TAKE";
+      const isAddTd = fn.endsWith("_ADD") || fn.startsWith("COM.MICROSOFT.");
       if (args.length < 2 || args.length > 3) return { status: "ERROR", errorCode: "#VALUE!" };
       if (isAddTd && args.some((a) => has3dRef(a, ctx, 0, true))) return { status: "ERROR", errorCode: "#VALUE!" };
       if (isAddTd && args[0]!.kind === "empty_arg") return { status: "ERROR", errorCode: "#VALUE!" };
@@ -17571,12 +17575,14 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     }
     case "TOCOL":
     case "TOCOL_ADD":
+    case "COM.MICROSOFT.TOCOL":
     case "LEGACY.TOCOL":
     case "TOROW":
     case "TOROW_ADD":
+    case "COM.MICROSOFT.TOROW":
     case "LEGACY.TOROW": {
-      const isToCol = fn === "TOCOL" || fn === "TOCOL_ADD" || fn === "LEGACY.TOCOL";
-      const isAddTc = fn.endsWith("_ADD");
+      const isToCol = fn === "TOCOL" || fn === "TOCOL_ADD" || fn === "COM.MICROSOFT.TOCOL" || fn === "LEGACY.TOCOL";
+      const isAddTc = fn.endsWith("_ADD") || fn.startsWith("COM.MICROSOFT.");
       if (args.length < 1 || args.length > 3) return { status: "ERROR", errorCode: "#VALUE!" };
       if (isAddTc && args.some((a) => has3dRef(a, ctx, 0, true))) return { status: "ERROR", errorCode: "#VALUE!" };
       if (isAddTc && args[0]!.kind === "empty_arg") return { status: "ERROR", errorCode: "#VALUE!" };
@@ -17641,12 +17647,14 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     }
     case "CHOOSEROWS":
     case "CHOOSEROWS_ADD":
+    case "COM.MICROSOFT.CHOOSEROWS":
     case "LEGACY.CHOOSEROWS":
     case "CHOOSECOLS":
     case "CHOOSECOLS_ADD":
+    case "COM.MICROSOFT.CHOOSECOLS":
     case "LEGACY.CHOOSECOLS": {
-      const isChooseRows = fn === "CHOOSEROWS" || fn === "CHOOSEROWS_ADD" || fn === "LEGACY.CHOOSEROWS";
-      const isAddCh = fn.endsWith("_ADD");
+      const isChooseRows = fn === "CHOOSEROWS" || fn === "CHOOSEROWS_ADD" || fn === "COM.MICROSOFT.CHOOSEROWS" || fn === "LEGACY.CHOOSEROWS";
+      const isAddCh = fn.endsWith("_ADD") || fn.startsWith("COM.MICROSOFT.");
       if (args.length < 2) return { status: "ERROR", errorCode: "#VALUE!" };
       if (isAddCh && args.some((a) => has3dRef(a, ctx, 0, true))) return { status: "ERROR", errorCode: "#VALUE!" };
       if (isAddCh && args[0]!.kind === "empty_arg") return { status: "ERROR", errorCode: "#VALUE!" };
@@ -17705,6 +17713,10 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
         const err = pushIdxVal(ir.value ?? null);
         if (err) return err;
       }
+      const outCells = idxs.length * (isChooseRows ? nCols : nRows);
+      if (outCells > MAX_RANGE_CELLS) {
+        return { status: "UNSUPPORTED", reason: `${fn} output (${outCells} cells) exceeds safety cell cap.` };
+      }
       const matrixErrors: Record<string, string> = {};
       if (isChooseRows) {
         const out = idxs.map((srcR, outR) => {
@@ -17742,12 +17754,14 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     }
     case "WRAPROWS":
     case "WRAPROWS_ADD":
+    case "COM.MICROSOFT.WRAPROWS":
     case "LEGACY.WRAPROWS":
     case "WRAPCOLS":
     case "WRAPCOLS_ADD":
+    case "COM.MICROSOFT.WRAPCOLS":
     case "LEGACY.WRAPCOLS": {
-      const isWrapRows = fn === "WRAPROWS" || fn === "WRAPROWS_ADD" || fn === "LEGACY.WRAPROWS";
-      const isAddWr = fn.endsWith("_ADD");
+      const isWrapRows = fn === "WRAPROWS" || fn === "WRAPROWS_ADD" || fn === "COM.MICROSOFT.WRAPROWS" || fn === "LEGACY.WRAPROWS";
+      const isAddWr = fn.endsWith("_ADD") || fn.startsWith("COM.MICROSOFT.");
       if (args.length < 2 || args.length > 3) return { status: "ERROR", errorCode: "#VALUE!" };
       if (isAddWr && args.some((a) => has3dRef(a, ctx, 0, true))) return { status: "ERROR", errorCode: "#VALUE!" };
       if (isAddWr && (args[0]!.kind === "empty_arg" || args[1]!.kind === "empty_arg")) return { status: "ERROR", errorCode: "#VALUE!" };
@@ -17787,7 +17801,16 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
           hasCustomPad = true;
           padVal = 0;
         } else {
-          const pw = evaluateAst(args[2]!, ctx);
+          const padRef = resolveAstToRefNode(args[2]!, ctx);
+          let pw: EvalResult;
+          if (padRef?.kind === "range") {
+            if (isRef3d(padRef)) return { status: "ERROR", errorCode: "#VALUE!" };
+            const isSingleCell = padRef.start.col === padRef.end.col && padRef.start.row === padRef.end.row;
+            if (!isSingleCell) return { status: "ERROR", errorCode: "#VALUE!" };
+            pw = ctx.getCellValue(padRef.start.sheet ?? ctx.currentSheet, padRef.start.col, padRef.start.row);
+          } else {
+            pw = evaluateAst(args[2]!, ctx);
+          }
           if (pw.status === "UNSUPPORTED") return pw;
           if (isAddWr && pw.status === "OK") {
             if (pw.lambda) return { status: "ERROR", errorCode: "#VALUE!" };
@@ -20981,7 +21004,7 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
               }
               return false;
             }
-            if ((baseFn === "VSTACK" || baseFn === "HSTACK" || baseFn === "TOCOL" || baseFn === "TOROW") && n.args.length >= 1) {
+            if ((baseFn === "VSTACK" || baseFn === "HSTACK" || baseFn === "TOCOL" || baseFn === "TOROW" || baseFn === "TAKE" || baseFn === "DROP" || baseFn === "CHOOSEROWS" || baseFn === "CHOOSECOLS" || baseFn === "WRAPROWS" || baseFn === "WRAPCOLS") && n.args.length >= 1) {
               return isDateExpr(n.args[0]!, depth + 1, seenNames);
             }
             if ((n.fn === "LET" || n.fn === "LET_ADD" || n.fn === "LEGACY.LET") && n.args.length >= 3 && n.args.length % 2 === 1) {

@@ -361,6 +361,9 @@ import {
   formatCreMoney,
   renderCreDebtConstructionMarkdown,
   runCreDebtConstructionAudit,
+  formatShipMoney,
+  renderShippingFleetDebtMarkdown,
+  runShippingFleetDebtAudit,
   formatChemUnitMoney,
   buildSaasAuditMemoMarkdown,
   buildSignOffLedgerCsv,
@@ -626,6 +629,7 @@ import {
   type SubLineAuditReport,
   type CarbonEtsAuditReport,
   type CreDebtAuditReport,
+  type ShipDebtAuditReport,
   type ReviewerSignOff,
   type RoundingMode,
   type SaasCohortAuditReport,
@@ -781,6 +785,7 @@ import {
   exportFundFinanceSubLineAuditXlsx,
   exportCarbonEtsTransitionAuditXlsx,
   exportCreDebtConstructionAuditXlsx,
+  exportShippingFleetDebtAuditXlsx,
   exportSaasCohortAuditXlsx,
   exportSensitivityXlsx,
   exportSurgicalAuditedXlsx,
@@ -1025,6 +1030,7 @@ interface StudioState {
   subLineReport: SubLineAuditReport | null;
   carbonReport: CarbonEtsAuditReport | null;
   creDebtReport: CreDebtAuditReport | null;
+  shippingReport: ShipDebtAuditReport | null;
   dealRoomReport: DealRoomDiligenceReport | null;
   activeExcelRiskKind: string | null;
   excelRiskCursor: number;
@@ -1212,6 +1218,7 @@ const state: StudioState = {
   subLineReport: null,
   carbonReport: null,
   creDebtReport: null,
+  shippingReport: null,
   dealRoomReport: null,
   activeExcelRiskKind: null,
   excelRiskCursor: 0,
@@ -1967,6 +1974,8 @@ async function switchActiveBinderDoc(idx: number): Promise<void> {
   resetCarbonCopyState();
   state.creDebtReport = null;
   resetCreDebtCopyState();
+  state.shippingReport = null;
+  resetShippingCopyState();
   divRecapCopyGen++;
   if (divRecapCopyTimer) {
     clearTimeout(divRecapCopyTimer);
@@ -2187,6 +2196,8 @@ async function loadSamplePack(packId: string, opts?: { preserveBanner?: boolean 
   resetCarbonCopyState();
   state.creDebtReport = null;
   resetCreDebtCopyState();
+  state.shippingReport = null;
+  resetShippingCopyState();
   document.getElementById("binder-panel")?.classList.add("hidden");
   document.getElementById("model-diff-panel")?.classList.add("hidden");
   document.getElementById("export-model-diff-xlsx-btn")?.classList.add("hidden");
@@ -2506,6 +2517,12 @@ function recomputeReportAndRender(): void {
     else {
       state.creDebtReport = null;
       resetCreDebtCopyState();
+    }
+    const shippingPanelSolo = document.getElementById("shipping-panel");
+    if (shippingPanelSolo && !shippingPanelSolo.classList.contains("hidden")) recomputeAndRenderShippingPanel();
+    else {
+      state.shippingReport = null;
+      resetShippingCopyState();
     }
     return;
   }
@@ -3442,6 +3459,13 @@ function recomputeReportAndRender(): void {
   } else {
     state.creDebtReport = null;
     resetCreDebtCopyState();
+  }
+  const shippingPanel = document.getElementById("shipping-panel");
+  if (shippingPanel && !shippingPanel.classList.contains("hidden")) {
+    recomputeAndRenderShippingPanel();
+  } else {
+    state.shippingReport = null;
+    resetShippingCopyState();
   }
   // RT11-15: Keep #ixbrl-facts-view synced on materiality/rounding/recipe changes!
   if (state.ixbrlResult) {
@@ -4667,6 +4691,8 @@ function resetByodSessionState(): void {
   resetCarbonCopyState();
   state.creDebtReport = null;
   resetCreDebtCopyState();
+  state.shippingReport = null;
+  resetShippingCopyState();
   document.getElementById("binder-panel")?.classList.add("hidden");
   document.getElementById("model-diff-panel")?.classList.add("hidden");
   document.getElementById("export-model-diff-xlsx-btn")?.classList.add("hidden");
@@ -5678,6 +5704,7 @@ function wireEvents(): void {
       closeSubLinePanel();
       closeCarbonPanel();
       closeCreDebtPanel();
+      closeShippingPanel();
       return;
     }
 
@@ -6366,6 +6393,7 @@ function wireEvents(): void {
   wireSubLinePanelEvents();
   wireCarbonPanelEvents();
   wireCreDebtPanelEvents();
+  wireShippingPanelEvents();
   wireDealRoomPanelEvents();
   wireManualSnipDrag();
 }
@@ -6532,6 +6560,8 @@ function resetSensitivityAndRiskUi(): void {
   resetCarbonCopyState();
   state.creDebtReport = null;
   resetCreDebtCopyState();
+  state.shippingReport = null;
+  resetShippingCopyState();
   state.dealRoomReport = null;
   lastSensWorkbookFileName = "";
   const sensPanel = document.getElementById("sensitivity-panel");
@@ -8653,6 +8683,20 @@ function resetSensitivityAndRiskUi(): void {
   if (creDebtGrid) clearChildren(creDebtGrid);
   const creDebtTbody = document.getElementById("credebt-checks-tbody");
   if (creDebtTbody) clearChildren(creDebtTbody);
+  document.getElementById("shipping-panel")?.classList.add("hidden");
+  document.getElementById("open-shipping-btn")?.setAttribute("aria-expanded", "false");
+  state.shippingReport = null;
+  const shipSummary = document.getElementById("shipping-summary");
+  if (shipSummary) shipSummary.textContent = "";
+  const shipExpBtn = document.getElementById("shipping-export-xlsx-btn") as HTMLButtonElement | null;
+  if (shipExpBtn) shipExpBtn.disabled = true;
+  const shipCopyBtn = document.getElementById("shipping-copy-md-btn") as HTMLButtonElement | null;
+  resetShippingCopyState();
+  if (shipCopyBtn) shipCopyBtn.disabled = true;
+  const shipGrid = document.getElementById("shipping-summary-grid");
+  if (shipGrid) clearChildren(shipGrid);
+  const shipTbody = document.getElementById("shipping-checks-tbody");
+  if (shipTbody) clearChildren(shipTbody);
   const autoGrid = document.getElementById("auto-summary-grid");
   if (autoGrid) clearChildren(autoGrid);
   const autoTbody = document.getElementById("auto-checks-tbody");
@@ -42780,6 +42824,255 @@ function wireCreDebtPanelEvents(): void {
       if (gen === creDebtCopyGen) {
         copyMdBtn.textContent = "Copy CRE Debt Memo";
         showErrorBanner("Clipboard write blocked by browser — download CRE Debt .xlsx instead.");
+      }
+    }
+  });
+}
+
+// ── v16.4.0 (1,770 CANONICAL FNS · 42nd ENTERPRISE SUPER-ENGINE): Maritime Shipping, Fleet Mortgage & Poseidon Principles Drawer ──
+let shippingCopyGen = 0;
+let shippingCopyTimer: ReturnType<typeof setTimeout> | null = null;
+
+function resetShippingCopyState(): void {
+  shippingCopyGen++;
+  if (shippingCopyTimer) {
+    clearTimeout(shippingCopyTimer);
+    shippingCopyTimer = null;
+  }
+  const copyBtn = document.getElementById("shipping-copy-md-btn");
+  if (copyBtn) copyBtn.textContent = "Copy Fleet Memo";
+}
+
+function closeShippingPanel(): void {
+  const panel = document.getElementById("shipping-panel");
+  const openBtn = document.getElementById("open-shipping-btn");
+  if (panel) panel.classList.add("hidden");
+  if (openBtn) openBtn.setAttribute("aria-expanded", "false");
+  resetShippingCopyState();
+}
+
+function recomputeAndRenderShippingPanel(): void {
+  const summaryEl = document.getElementById("shipping-summary");
+  const gridEl = document.getElementById("shipping-summary-grid");
+  const tbody = document.getElementById("shipping-checks-tbody");
+  const exportBtn = document.getElementById("shipping-export-xlsx-btn") as HTMLButtonElement | null;
+  const copyBtn = document.getElementById("shipping-copy-md-btn") as HTMLButtonElement | null;
+  if (!summaryEl || !gridEl || !tbody) return;
+  resetShippingCopyState();
+  clearChildren(gridEl);
+  clearChildren(tbody);
+
+  const activePdfRaw = state.pdfModel && (state.pdfModel.tables.length > 0 || state.pdfModel.narrativeClaims.length > 0) ? state.pdfModel : undefined;
+  const activePdf = activePdfRaw
+    ? applyTableScaleOverrides(activePdfRaw, state.tableScaleOverrides, state.roundingMode)
+    : undefined;
+  if (!state.xlsxModel && !activePdf) {
+    summaryEl.textContent = "Upload an Excel (.xlsx / .csv) or PDF Maritime Shipping / Fleet Financing model first.";
+    if (exportBtn) exportBtn.disabled = true;
+    if (copyBtn) copyBtn.disabled = true;
+    state.shippingReport = null;
+    return;
+  }
+
+  const matDollars = Number(state.materialityMicro) / 1_000_000;
+  const matSelectEl = document.getElementById("materiality-select") as HTMLSelectElement | null;
+  const explicitZeroMat = Boolean(matSelectEl && matSelectEl.value === "custom" && matDollars === 0);
+  const report = runShippingFleetDebtAudit({
+    xlsxModel: state.xlsxModel ?? undefined,
+    pdfModel: activePdf,
+    options: { materiality: matDollars > 0 ? matDollars : explicitZeroMat ? 0 : undefined },
+  });
+  state.shippingReport = report;
+
+  if (report.overallStatus === "INCOMPLETE") {
+    summaryEl.textContent = report.warnings[0] || "No Institutional Maritime Shipping / Fleet Mortgage model detected.";
+    if (exportBtn) exportBtn.disabled = true;
+    if (copyBtn) copyBtn.disabled = true;
+    return;
+  }
+  if (exportBtn) exportBtn.disabled = false;
+  if (copyBtn) copyBtn.disabled = false;
+
+  const m = report.metrics;
+  const ccy = m.currency || "USD";
+  const fm = (v?: number) => (v !== undefined && Number.isFinite(v) ? formatShipMoney(v, ccy) : "—");
+  const fp = (v?: number) => (v !== undefined && Number.isFinite(v) ? `${v.toFixed(2)}%` : "—");
+  const fx = (v?: number) => (v !== undefined && Number.isFinite(v) ? `${v.toFixed(2)}x` : "—");
+  const fr = (v?: number) => (v !== undefined && Number.isFinite(v) ? `${ccy} ${v.toFixed(0)}/d` : "—");
+  const warnSuffix = report.warnings.length > 0 ? ` · ⚠ ${report.warnings.length} note${report.warnings.length === 1 ? "" : "s"}` : "";
+  summaryEl.textContent = `Shipping / Fleet ${m.shipDebtScore}/100 (${m.shipDebtGrade}) · ${report.overallStatus} · LTV ${fp(m.fleetLtvPct)} · ACR ${fp(m.assetCoverRatioPct)} · TCE ${fr(m.tceDailyRate)} · DSCR ${fx(m.fleetDscrX)} · ${report.passCount} Pass · ${report.warningCount} Watch · ${report.failCount} Fail${warnSuffix}`;
+
+  const cardSt = (list: ShipDebtAuditReport["checks"]): "PASS" | "WARNING" | "FAIL" | "N/A" =>
+    list.length === 0 ? "N/A" : list.some((c) => c.status === "FAIL") ? "FAIL" : list.some((c) => c.status === "WARNING") ? "WARNING" : "PASS";
+  const addCard = (title: string, status: "PASS" | "WARNING" | "FAIL" | "N/A", lines: string[]) => {
+    const card = el("div", "covenant-card");
+    const head = el("div", "covenant-card-head");
+    head.appendChild(el("strong", "", title));
+    head.appendChild(
+      el(
+        "span",
+        `sev-badge ${status === "FAIL" ? "sev-red" : status === "WARNING" ? "sev-amber" : status === "N/A" ? "" : "sev-green"}`,
+        status === "WARNING" ? "WATCH" : status,
+      ),
+    );
+    card.appendChild(head);
+    for (const ln of lines) card.appendChild(el("div", "mono-sm", ln));
+    gridEl.appendChild(card);
+  };
+
+  const cErr = report.checks.filter((c) => c.kind === "SHIP_EVAL_ERROR");
+  const cLtv = report.checks.filter((c) => c.kind === "SHIP_LTV_ACR");
+  const cTce = report.checks.filter((c) => c.kind === "SHIP_TCE_DSCR");
+  const cEsg = report.checks.filter((c) => c.kind === "SHIP_POSEIDON_ESG");
+  const cVes = report.checks.filter((c) => c.kind === "SHIP_VESSEL_SCHEDULE");
+
+  if (cErr.length > 0) {
+    addCard("Formula Integrity Gate", "FAIL", [
+      `${cErr.length} live formula error${cErr.length === 1 ? "" : "s"} detected on Maritime Fleet sheets`,
+      "Ship mortgage VMC/ACR & Poseidon compliance certificates cannot be signed until broken formulas are fixed",
+    ]);
+  }
+  addCard("Fleet LTV, ACR (VMC) & Scrap", cardSt(cLtv), [
+    `Fleet Value: ${fm(m.fleetMarketValue)} · Debt: ${fm(m.totalShipDebt)} · Scrap Floor: ${fm(m.fleetScrapValue)}`,
+    `LTV: ${fp(m.fleetLtvPct)} · ACR: ${fp(m.assetCoverRatioPct)} · Avg Age: ${m.fleetAvgAgeYears !== undefined ? `${m.fleetAvgAgeYears.toFixed(1)} yrs` : "—"}`,
+  ]);
+  addCard("TCE, Cash Breakeven & DSCR", cardSt(cTce), [
+    `TCE: ${fr(m.tceDailyRate)} · Breakeven: ${fr(m.dailyCashBreakeven)} · Charter Cov: ${fp(m.charterCoveragePct)}`,
+    `DSCR: ${fx(m.fleetDscrX)} · Free Cash/Vessel: ${fm(m.liquidityPerVessel)}`,
+  ]);
+  addCard("Poseidon Principles & Utilization", cardSt(cEsg), [
+    `Actual AER: ${m.actualAer !== undefined ? m.actualAer.toFixed(2) : "—"} · IMO Trajectory: ${m.imoTrajectoryAer !== undefined ? m.imoTrajectoryAer.toFixed(2) : "—"}`,
+    `Poseidon Delta: ${fp(m.poseidonDeltaPct)} · Utilization: ${fp(m.fleetUtilizationPct)}`,
+  ]);
+  if (cVes.length > 0) {
+    addCard("Vessel Collateral Schedule", cardSt(cVes), [
+      `Vessels: ${m.scheduleVesselCount} · Schedule Value: ${fm(m.scheduleTotalMarketValue)}`,
+      `Schedule Debt: ${fm(m.scheduleTotalDebt)}`,
+    ]);
+  }
+
+  const fmtVal = (v: number | undefined, unit: ShipDebtAuditReport["checks"][number]["unit"], c: string) => {
+    if (v === undefined || !Number.isFinite(v)) return "—";
+    if (unit === "PCT") return `${v.toFixed(2)}%`;
+    if (unit === "X") return `${v.toFixed(2)}x`;
+    if (unit === "RATE_DAY") return `${c} ${v.toFixed(0)}/d`;
+    if (unit === "YRS") return `${v.toFixed(1)} yrs`;
+    if (unit === "AER") return `${v.toFixed(2)} g/t-nm`;
+    if (unit === "LDT") return `${v.toFixed(0)}`;
+    return formatShipMoney(v, c);
+  };
+
+  const validSheetNames = new Set((state.xlsxModel?.sheets ?? []).map((s) => s.name.toLowerCase()));
+  for (const c of report.checks) {
+    const tr = el("tr");
+    tr.appendChild(el("td", "mono-sm", c.id));
+    const tdDesc = el("td");
+    tdDesc.appendChild(el("div", "fw-600", c.title));
+    tdDesc.appendChild(el("div", "mono-sm muted", c.detail));
+    tr.appendChild(tdDesc);
+    tr.appendChild(el("td", "mono-sm", fmtVal(c.expectedValue, c.unit, c.currency || ccy)));
+    tr.appendChild(el("td", "mono-sm", fmtVal(c.actualValue, c.unit, c.currency || ccy)));
+    const tdRefs = el("td");
+    const seenRefKeys = new Set<string>();
+    const uniqRefs = c.refs.filter((r) => {
+      const k = `${r.sourceKind ?? "xlsx"}:${r.sheet}!${r.address}`;
+      if (seenRefKeys.has(k)) return false;
+      seenRefKeys.add(k);
+      return true;
+    });
+    if (uniqRefs.length === 0) {
+      tdRefs.appendChild(el("span", "mono-sm muted", "—"));
+    } else {
+      uniqRefs.forEach((r, idx) => {
+        if (idx > 0) tdRefs.appendChild(document.createTextNode(" "));
+        if (r.sourceKind !== "pdf" && validSheetNames.has(r.sheet.toLowerCase())) {
+          const btn = el("button", "cell-jump-btn mono-sm", `${r.sheet}!${r.address}`);
+          btn.type = "button";
+          btn.addEventListener("click", () => jumpToWorkbookCell(r.sheet, r.address));
+          tdRefs.appendChild(btn);
+        } else {
+          const refText = r.sourceKind === "pdf" ? `${r.sheet} (${r.address})` : `${r.sheet}!${r.address}`;
+          tdRefs.appendChild(el("span", "mono-sm muted", refText));
+        }
+      });
+    }
+    tr.appendChild(tdRefs);
+    const tdSt = el("td");
+    tdSt.appendChild(
+      el(
+        "span",
+        `sev-badge ${c.status === "FAIL" ? "sev-red" : c.status === "WARNING" ? "sev-amber" : "sev-green"}`,
+        c.status === "WARNING" ? "WATCH" : c.status,
+      ),
+    );
+    tr.appendChild(tdSt);
+    tbody.appendChild(tr);
+  }
+}
+
+function wireShippingPanelEvents(): void {
+  const openBtn = document.getElementById("open-shipping-btn");
+  const closeBtn = document.getElementById("close-shipping-btn");
+  const panel = document.getElementById("shipping-panel");
+  const exportXlsxBtn = document.getElementById("shipping-export-xlsx-btn");
+  const copyMdBtn = document.getElementById("shipping-copy-md-btn");
+
+  openBtn?.addEventListener("click", () => {
+    if (!panel) return;
+    const isHidden = panel.classList.contains("hidden");
+    if (isHidden) {
+      panel.classList.remove("hidden");
+      openBtn.setAttribute("aria-expanded", "true");
+      recomputeAndRenderShippingPanel();
+    } else {
+      closeShippingPanel();
+    }
+  });
+  closeBtn?.addEventListener("click", () => closeShippingPanel());
+
+  exportXlsxBtn?.addEventListener("click", () => {
+    if (!state.shippingReport) recomputeAndRenderShippingPanel();
+    if (!state.shippingReport || state.shippingReport.overallStatus === "INCOMPLETE") return;
+    try {
+      const bytes = exportShippingFleetDebtAuditXlsx(state.shippingReport, state.engagement);
+      const base =
+        state.shippingReport.sourceName
+          .replace(/\.(?:xlsx|csv|tsv|pdf)$/i, "")
+          .replace(/[^A-Za-z0-9._-]+/g, "_")
+          .replace(/^\.+/, "")
+          .slice(0, 48) || "shipping_fleet_debt";
+      triggerDownload(bytes, `${base}_Shipping_Fleet_Audit.xlsx`, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+    } catch (err) {
+      showErrorBanner(`Fleet Debt .xlsx export failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  });
+
+  copyMdBtn?.addEventListener("click", async () => {
+    if (!state.shippingReport) recomputeAndRenderShippingPanel();
+    if (!state.shippingReport || state.shippingReport.overallStatus === "INCOMPLETE") return;
+    const gen = ++shippingCopyGen;
+    if (shippingCopyTimer) {
+      clearTimeout(shippingCopyTimer);
+      shippingCopyTimer = null;
+    }
+    const md = renderShippingFleetDebtMarkdown(state.shippingReport, state.engagement)
+      .replace(/\r\n?/g, "\n")
+      .replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f\u00AD\u061C\u200B-\u200F\u2028-\u202E\u2060-\u2069\uFEFF]/g, "?");
+    copyMdBtn.textContent = "Copy Fleet Memo";
+    try {
+      await navigator.clipboard.writeText(md);
+      if (gen !== shippingCopyGen || panel?.classList.contains("hidden")) return;
+      copyMdBtn.textContent = "Copied Fleet Memo ✓";
+      if (shippingCopyTimer) clearTimeout(shippingCopyTimer);
+      shippingCopyTimer = setTimeout(() => {
+        if (gen !== shippingCopyGen) return;
+        copyMdBtn.textContent = "Copy Fleet Memo";
+        shippingCopyTimer = null;
+      }, 2000);
+    } catch {
+      if (gen === shippingCopyGen) {
+        copyMdBtn.textContent = "Copy Fleet Memo";
+        showErrorBanner("Clipboard write blocked by browser — download Fleet Debt .xlsx instead.");
       }
     }
   });

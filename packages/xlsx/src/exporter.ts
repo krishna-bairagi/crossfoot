@@ -285,6 +285,7 @@ import {
   type SubLineAuditReport,
   type CarbonEtsAuditReport,
   type CreDebtAuditReport,
+  type ShipDebtAuditReport,
   type SaasCohortAuditReport,
   type EngagementMetadata,
   type ForensicAuditReport,
@@ -23501,5 +23502,167 @@ export function exportCreDebtConstructionAuditXlsx(
   return buildCleanXlsxBytes([
     { name: "_Crossfoot_CRE_Debt_Audit", rows: [...metaRows, ...summaryRows, ...checkRows, ...warningRows] },
     { name: "_Crossfoot_Draw_Schedule", rows: drawRows },
+  ]);
+}
+
+export function exportShippingFleetDebtAuditXlsx(
+  report: ShipDebtAuditReport,
+  engagement?: EngagementMetadata,
+): Uint8Array {
+  const m = report.metrics;
+  const ccy = m.currency || "USD";
+  const moneyStyleIdx = ccy === "USD" ? 7 : 5;
+  const pctStyleIdx = 4;
+  const numStyleIdx = 5;
+
+  const safeText = (v: string | undefined): string => {
+    const cleaned = String(v ?? "")
+      .replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g, " ")
+      .replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f\u00AD\u061C\u200B-\u200F\u2028-\u202E\u2060-\u2069\uFEFF]/g, " ")
+      .replace(/\s+/g, " ")
+      .trim()
+      .slice(0, 32_760);
+    return /^[=+\-@\t\r]/.test(cleaned) ? `'${cleaned}` : cleaned;
+  };
+
+  const moneyCell = (v?: number): SimpleSheetInput["rows"][number][number] =>
+    v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: moneyStyleIdx } : "—";
+  const pctCell = (v?: number): SimpleSheetInput["rows"][number][number] =>
+    v !== undefined && Number.isFinite(v) ? { value: v / 100, styleIdx: pctStyleIdx } : "—";
+  const numCell = (v?: number, d = 2): SimpleSheetInput["rows"][number][number] =>
+    v !== undefined && Number.isFinite(v) ? { value: Number(v.toFixed(d)), styleIdx: numStyleIdx } : "—";
+
+  const metaRows: SimpleSheetInput["rows"] = [
+    ["Crossfoot Institutional Maritime Shipping, Fleet Mortgage & Poseidon Principles Audit (v" + report.version + ")", "", "", "", "", "", "", ""],
+    ["Shipowner / Borrower", safeText(engagement?.clientName || "—"), "Reporting Period", safeText(engagement?.engagementPeriod || "—")],
+    ["Source Model", safeText(report.sourceName), "Source Kind", report.sourceKind.toUpperCase()],
+    ["Prepared By", safeText(engagement?.preparedBy || "—"), "Reviewer", safeText(engagement?.reviewer || "—")],
+    ["Currency", safeText(ccy), "Evaluated At", safeText(report.evaluatedAtIso)],
+    ["Fleet Credit Integrity Score", `${m.shipDebtScore}/100 (${m.shipDebtGrade})`, "Overall Verdict", report.overallStatus],
+    ["Fleet Market Value / Ship Debt / Fleet LTV / ACR (VMC)", moneyCell(m.fleetMarketValue), moneyCell(m.totalShipDebt), pctCell(m.fleetLtvPct), pctCell(m.assetCoverRatioPct)],
+    ["Fleet TCE / Cash Breakeven / Fleet DSCR / Poseidon Delta", numCell(m.tceDailyRate, 0), numCell(m.dailyCashBreakeven, 0), numCell(m.fleetDscrX, 2), pctCell(m.poseidonDeltaPct)],
+  ];
+
+  const firstCheckRow = metaRows.length + 13; // 21
+  const lastCheckRow = Math.max(firstCheckRow, firstCheckRow + report.checks.length - 1);
+  const hasChecks = report.checks.length > 0;
+  const fTotal = hasChecks ? `=COUNTA(A${firstCheckRow}:A${lastCheckRow})` : "=0";
+  const fPass = hasChecks ? `=COUNTIF(F${firstCheckRow}:F${lastCheckRow},"PASS")` : "=0";
+  const fWarn = hasChecks ? `=COUNTIF(F${firstCheckRow}:F${lastCheckRow},"WARNING")` : "=0";
+  const fFail = hasChecks ? `=COUNTIF(F${firstCheckRow}:F${lastCheckRow},"FAIL")` : "=0";
+
+  const summaryRows: SimpleSheetInput["rows"] = [
+    ["Metric", "Value", "Formula / Notes"],
+    ["Total Checks Evaluated", { formula: fTotal, value: report.checks.length }, "Live COUNTA over Maritime Fleet Debt audit ledger"],
+    ["PASS Checks", { formula: fPass, value: report.passCount }, "Live COUNTIF = PASS"],
+    ["WATCH Checks", { formula: fWarn, value: report.warningCount }, "Live COUNTIF = WARNING"],
+    ["FAIL Checks", { formula: fFail, value: report.failCount }, "Live COUNTIF = FAIL"],
+    ["Live Formula Verdict", { formula: `=IF(B10=0,"INCOMPLETE",IF(B13>0,"FAIL",IF(B12>0,"WARNING","PASS")))`, value: report.overallStatus }, "Auto-recalculates in Excel & Calc"],
+    ["Fleet Scrap Value / Fleet Total LDT / Avg Age (yrs)", moneyCell(m.fleetScrapValue), numCell(m.fleetTotalLdt, 0), numCell(m.fleetAvgAgeYears, 1)],
+    ["Unrestricted Liquidity / Liquidity per Vessel / Charter Cov", moneyCell(m.unrestrictedLiquidity), moneyCell(m.liquidityPerVessel), pctCell(m.charterCoveragePct)],
+    ["Actual AER / IMO Trajectory AER / Fleet Utilization", numCell(m.actualAer, 2), numCell(m.imoTrajectoryAer, 2), pctCell(m.fleetUtilizationPct)],
+    ["Fleet EBITDA / Annual Debt Service / Vessel Count", moneyCell(m.fleetEbitda), moneyCell(m.annualDebtService), numCell(m.vesselCount, 0)],
+    [],
+    ["Check ID", "Category", "Proof / Check", "Expected", "Actual", "Status", "Source Refs", "Detail"],
+  ];
+
+  const metricCell = (
+    v: number | undefined,
+    u: ShipDebtAuditReport["checks"][number]["unit"],
+  ): SimpleSheetInput["rows"][number][number] => {
+    if (v === undefined || !Number.isFinite(v)) return "—";
+    if (u === "MONEY") return { value: v, styleIdx: moneyStyleIdx };
+    if (u === "PCT") return { value: v / 100, styleIdx: pctStyleIdx };
+    if (u === "RATE_DAY" || u === "LDT") return { value: Number(v.toFixed(0)), styleIdx: numStyleIdx };
+    return { value: Number(v.toFixed(2)), styleIdx: numStyleIdx };
+  };
+
+  const checkRows: SimpleSheetInput["rows"] = report.checks.map((c) => {
+    const uniqRefs = [...new Set(c.refs.map((r) => (r.sourceKind === "pdf" ? `${r.sheet} (${r.address})` : `${r.sheet}!${r.address}`)))];
+    return [
+      safeText(c.id),
+      safeText(c.category),
+      safeText(c.title),
+      metricCell(c.expectedValue, c.unit),
+      metricCell(c.actualValue, c.unit),
+      safeText(c.status),
+      safeText(uniqRefs.join(", ") || "—"),
+      safeText(c.detail),
+    ];
+  });
+
+  const vesselRows: SimpleSheetInput["rows"] = [
+    ["Vessel Name", "Type", "Age (yrs)", "LDT", safeText(`Market Value (${ccy})`), safeText(`Allocated Debt (${ccy})`), "LTV (%)", "ACR (%)", safeText(`TCE (${ccy}/day)`)],
+  ];
+
+  if (report.vessels.length > 0) {
+    const grouped = new Map<number, typeof report.vessels>();
+    for (const r of report.vessels) {
+      const k = r.tableIdx ?? 0;
+      const arr = grouped.get(k) ?? [];
+      arr.push(r);
+      grouped.set(k, arr);
+    }
+    const multiTbl = grouped.size > 1;
+    let curRow = 2;
+    let tblNum = 0;
+    for (const [, rows] of grouped.entries()) {
+      tblNum++;
+      const firstRow = curRow;
+      let sumLdt = 0, sumMv = 0, sumDebt = 0;
+      let hasLdt = false, hasMv = false, hasDebt = false;
+      for (const v of rows) {
+        if (v.ldt !== undefined && Number.isFinite(v.ldt)) { sumLdt += Number(v.ldt.toFixed(0)); hasLdt = true; }
+        if (v.marketValue !== undefined && Number.isFinite(v.marketValue)) { sumMv += v.marketValue; hasMv = true; }
+        if (v.allocatedDebt !== undefined && Number.isFinite(v.allocatedDebt)) { sumDebt += v.allocatedDebt; hasDebt = true; }
+        vesselRows.push([
+          safeText(v.vesselName),
+          safeText(v.vesselType ?? "—"),
+          numCell(v.ageYears, 1),
+          numCell(v.ldt, 0),
+          moneyCell(v.marketValue),
+          moneyCell(v.allocatedDebt),
+          pctCell(v.vesselLtvPct),
+          pctCell(v.vesselAcrPct),
+          numCell(v.tceDailyRate, 0),
+        ]);
+        curRow++;
+      }
+      const lastRow = curRow - 1;
+      vesselRows.push([
+        multiTbl ? `Total Mortgaged Fleet (Schedule ${tblNum})` : "Total Mortgaged Fleet",
+        "—",
+        "—",
+        hasLdt ? { formula: `=SUM(D${firstRow}:D${lastRow})`, value: sumLdt, styleIdx: numStyleIdx } : "—",
+        hasMv ? { formula: `=SUM(E${firstRow}:E${lastRow})`, value: sumMv, styleIdx: moneyStyleIdx } : "—",
+        hasDebt ? { formula: `=SUM(F${firstRow}:F${lastRow})`, value: sumDebt, styleIdx: moneyStyleIdx } : "—",
+        "—",
+        "—",
+        "—",
+      ]);
+      curRow++;
+    }
+  } else {
+    vesselRows.push([
+      "Consolidated Fleet (No Vessel Schedule)",
+      "—",
+      numCell(m.fleetAvgAgeYears, 1),
+      numCell(m.fleetTotalLdt, 0),
+      moneyCell(m.fleetMarketValue),
+      moneyCell(m.totalShipDebt),
+      pctCell(m.fleetLtvPct),
+      pctCell(m.assetCoverRatioPct),
+      numCell(m.tceDailyRate, 0),
+    ]);
+  }
+
+  const warningRows: SimpleSheetInput["rows"] =
+    report.warnings.length > 0
+      ? [[], ["Warnings / Scope Notes", "Detail"], ...report.warnings.map((w, i) => [`WARN-${i + 1}`, safeText(w)])]
+      : [];
+
+  return buildCleanXlsxBytes([
+    { name: "_Crossfoot_Ship_Debt_Audit", rows: [...metaRows, ...summaryRows, ...checkRows, ...warningRows] },
+    { name: "_Crossfoot_Vessel_Schedule", rows: vesselRows },
   ]);
 }
