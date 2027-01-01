@@ -306,6 +306,7 @@ import {
   type LifeSettlementReport,
   type EcaProjectBondReport,
   type SportsStadiumReport,
+  type PowerPpaAbsReport,
   type SaasCohortAuditReport,
   type EngagementMetadata,
   type ForensicAuditReport,
@@ -27101,5 +27102,171 @@ export function exportSportsStadiumAuditXlsx(
   return buildCleanXlsxBytes([
     { name: "_Crossfoot_Stadium_Audit", rows: [...metaRows, ...summaryRows, ...checkRows, ...warningRows] },
     { name: "_Crossfoot_Stadium_Contracts", rows: contractRows },
+  ]);
+}
+
+/**
+ * v18.8.0 (63rd Enterprise Super-Engine · 1,980 Canonical Functions):
+ * Export Institutional Data-Center Power-PPA, Nuclear-Colocation & Hyperscale Lease-ABS Audit to a live-formula 2-tab `.xlsx` workbook
+ * (`_Crossfoot_PowerPPA_Audit` with live `=COUNTA`/`=COUNTIF`/`=IF` + `_Crossfoot_PowerPPA_Leases` with live `=SUM`).
+ */
+export function exportPowerPpaAbsAuditXlsx(
+  report: PowerPpaAbsReport,
+  engagement?: EngagementMetadata,
+): Uint8Array {
+  const safeText = (v: unknown): string => {
+    const clean = String(v ?? "")
+      .replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g, " ")
+      .replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f\u00AD\u061C\u200B-\u200F\u2028-\u202E\u2060-\u2069\uFEFF]/g, "")
+      .replace(/\s+/g, " ")
+      .trim()
+      .slice(0, 32_760);
+    return /^[=+\-@\t\r]/.test(clean) ? `'${clean}` : clean;
+  };
+  const ccy = report.currency || "USD";
+  const isZeroDec = ccy === "JPY" || ccy === "KRW";
+  const moneyStyleIdx = ccy === "USD" ? 7 : isZeroDec ? 8 : 5;
+  const pctStyleIdx = 4;
+  const numStyleIdx = 5;
+  const intStyleIdx = 8;
+
+  const moneyCell = (v: number | undefined): SimpleSheetInput["rows"][number][number] =>
+    v !== undefined && Number.isFinite(v) ? { value: isZeroDec ? Math.round(v) : v, styleIdx: moneyStyleIdx } : "—";
+  const pctCell = (v: number | undefined): SimpleSheetInput["rows"][number][number] =>
+    v !== undefined && Number.isFinite(v) ? { value: v / 100, styleIdx: pctStyleIdx } : "—";
+  const numCell = (v: number | undefined): SimpleSheetInput["rows"][number][number] =>
+    v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: numStyleIdx } : "—";
+
+  const m = report.metrics;
+  const metaRows: SimpleSheetInput["rows"] = [
+    ["Crossfoot Institutional Data-Center Power-PPA, Nuclear-Colocation & Hyperscale Lease-ABS Audit", `v${report.version}`],
+    ["Campus / ABS Issuer", safeText(engagement?.clientName || report.sourceName)],
+    ["Period / Currency", safeText(`${engagement?.engagementPeriod || report.periodLabel} (${ccy})`)],
+    ["Prepared By / Reviewer", safeText(`${engagement?.preparedBy || "Crossfoot Engine"} / ${engagement?.reviewer || "Digital Infrastructure & ABS"}`)],
+    ["Power-PPA Integrity Score / Verdict", `${m.pppaScore}/100 (${m.pppaGrade}) · ${report.overallStatus}`],
+    ["Contracted IT MW / Campus PUE (x) / Power Density (kW/rack) / Take-or-Pay (%)", numCell(m.contractedMw), numCell(m.pueRatio), numCell(m.powerDensityKwRack), pctCell(m.takeOrPayPct)],
+    ["Colocation Lease Rev / Power Pass-Through / Total Campus Rev / Campus NOI", moneyCell(m.colocationLeaseRev), moneyCell(m.powerPassThroughRev), moneyCell(m.totalCampusRev), moneyCell(m.campusNoi)],
+    [],
+  ];
+
+  const firstCheckRow = metaRows.length + 13; // 21
+  const lastCheckRow = Math.max(firstCheckRow, firstCheckRow + report.checks.length - 1);
+  const hasChecks = report.checks.length > 0;
+  const fTotal = hasChecks ? `=COUNTA(A${firstCheckRow}:A${lastCheckRow})` : "=0";
+  const fPass = hasChecks ? `=COUNTIF(F${firstCheckRow}:F${lastCheckRow},"PASS")` : "=0";
+  const fWarn = hasChecks ? `=COUNTIF(F${firstCheckRow}:F${lastCheckRow},"WARN")` : "=0";
+  const fFail = hasChecks ? `=COUNTIF(F${firstCheckRow}:F${lastCheckRow},"FAIL")` : "=0";
+
+  const summaryRows: SimpleSheetInput["rows"] = [
+    ["Metric", "Value", "Formula / Notes"],
+    ["Total Checks Evaluated", { formula: fTotal, value: report.checks.length }, "Live COUNTA over Power-PPA & Hyperscale ABS proof ledger"],
+    ["PASS Checks", { formula: fPass, value: report.passCount }, "Live COUNTIF = PASS"],
+    ["WATCH Checks", { formula: fWarn, value: report.warningCount }, "Live COUNTIF = WARN"],
+    ["FAIL Checks", { formula: fFail, value: report.failCount }, "Live COUNTIF = FAIL"],
+    ["Live Formula Verdict", { formula: `=IF(B10=0,"INCOMPLETE",IF(B13>0,"FAIL",IF(B12>0,"WARN","PASS")))`, value: report.overallStatus }, "Auto-recalculates in Excel & Calc"],
+    ["Power Supply Cost / Campus OpEx / NOI Margin (%) / Annual Debt Service", moneyCell(m.powerSupplyCost), moneyCell(m.campusOpex), pctCell(m.noiMarginPct), moneyCell(m.annualDebtService)],
+    ["PPA Strike ($/MWh) / Wholesale LMP ($/MWh) / PPA Spread ($/MWh) / ABS DSCR (x)", numCell(m.ppaStrikePriceMwh), numCell(m.wholesaleLmpMwh), numCell(m.ppaHedgeSpreadMwh), numCell(m.absDscrX)],
+    ["Total ABS Debt / Appraised Campus Value / ABS LTV (%) / WA Lease Term (yrs)", moneyCell(m.totalAbsDebt), moneyCell(m.appraisedCampusVal), pctCell(m.absLtvPct), numCell(m.waLeaseTermYrs)],
+    ["IG Hyperscaler Share (%) / Lease Count / Schedule Sum Rent / Max Tenant Share (%)", pctCell(m.igTenantSharePct), { value: m.leaseCount, styleIdx: intStyleIdx }, moneyCell(m.scheduleSumAnnualRent), pctCell(m.maxTenantSharePct)],
+    [],
+    ["Check ID", "Category", "Proof / Check", "Expected", "Actual", "Status", "Source Refs", "Detail"],
+  ];
+
+  const metricCell = (
+    v: number | undefined,
+    u: PowerPpaAbsReport["checks"][number]["unit"],
+  ): SimpleSheetInput["rows"][number][number] => {
+    if (v === undefined || !Number.isFinite(v)) return "—";
+    if (u === "MONEY") return { value: isZeroDec ? Math.round(v) : v, styleIdx: moneyStyleIdx };
+    if (u === "PCT") return { value: v / 100, styleIdx: pctStyleIdx };
+    if (u === "MULT" || u === "YEARS" || u === "MW" || u === "PRICE_MWH" || u === "KW_RACK") return { value: v, styleIdx: numStyleIdx };
+    return { value: Math.trunc(v), styleIdx: intStyleIdx };
+  };
+
+  const checkRows: SimpleSheetInput["rows"] = report.checks.map((c) => {
+    const uniqRefs = [...new Set(c.refs.map((r) => (r.sourceKind === "pdf" ? `${r.sheet} (${r.address})` : `${r.sheet}!${r.address}`)))];
+    return [
+      safeText(c.id),
+      safeText(c.category),
+      safeText(c.title),
+      metricCell(c.expectedValue, c.unit),
+      metricCell(c.actualValue, c.unit),
+      safeText(c.status),
+      safeText(uniqRefs.join(", ") || "—"),
+      safeText(c.detail),
+    ];
+  });
+
+  const leaseRows: SimpleSheetInput["rows"] = [
+    ["Hyperscale Tenant", "Credit Rating", "Power Source", "Contracted MW", "Remaining Term (Yrs)", safeText(`Annual Rent (${ccy})`)],
+  ];
+
+  if (report.leases.length > 0) {
+    const grouped = new Map<number, typeof report.leases>();
+    for (const l of report.leases) {
+      const k = l.tableIdx ?? 0;
+      const arr = grouped.get(k) ?? [];
+      arr.push(l);
+      grouped.set(k, arr);
+    }
+    const multiTbl = grouped.size > 1;
+    let curRow = 2;
+    let tblNum = 0;
+    for (const [, rows] of grouped.entries()) {
+      tblNum++;
+      const firstRow = curRow;
+      let sumMw = 0;
+      let hasMw = false;
+      let sumRent = 0;
+      let hasRent = false;
+      for (const l of rows) {
+        if (l.contractedMw !== undefined && Number.isFinite(l.contractedMw)) {
+          sumMw += l.contractedMw;
+          hasMw = true;
+        }
+        if (l.annualRent !== undefined && Number.isFinite(l.annualRent)) {
+          sumRent += isZeroDec ? Math.round(l.annualRent) : l.annualRent;
+          hasRent = true;
+        }
+        leaseRows.push([
+          safeText(l.tenantName),
+          safeText(l.creditRating ?? "—"),
+          safeText(l.powerSource ?? "—"),
+          numCell(l.contractedMw),
+          numCell(l.remainingYrs),
+          moneyCell(l.annualRent),
+        ]);
+        curRow++;
+      }
+      const lastRow = curRow - 1;
+      leaseRows.push([
+        multiTbl ? `Total Hyperscale Leases (Schedule ${tblNum})` : "Total Hyperscale Leases",
+        "—",
+        "—",
+        hasMw ? { formula: `=SUM(D${firstRow}:D${lastRow})`, value: sumMw, styleIdx: numStyleIdx } : "—",
+        "—",
+        hasRent ? { formula: `=SUM(F${firstRow}:F${lastRow})`, value: isZeroDec ? Math.round(sumRent) : sumRent, styleIdx: moneyStyleIdx } : "—",
+      ]);
+      curRow++;
+    }
+  } else {
+    leaseRows.push([
+      "Consolidated Hyperscale Campus (No Lease Schedule)",
+      "—",
+      "—",
+      numCell(m.contractedMw),
+      numCell(m.waLeaseTermYrs),
+      moneyCell(m.colocationLeaseRev ?? m.totalCampusRev),
+    ]);
+  }
+
+  const warningRows: SimpleSheetInput["rows"] =
+    report.warnings.length > 0
+      ? [[], ["Warnings / Scope Notes", "Detail"], ...report.warnings.map((w, i) => [`WARN-${i + 1}`, safeText(w)])]
+      : [];
+
+  return buildCleanXlsxBytes([
+    { name: "_Crossfoot_PowerPPA_Audit", rows: [...metaRows, ...summaryRows, ...checkRows, ...warningRows] },
+    { name: "_Crossfoot_PowerPPA_Leases", rows: leaseRows },
   ]);
 }

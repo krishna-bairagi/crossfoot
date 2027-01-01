@@ -418,6 +418,8 @@ import {
   runEcaProjectBondAudit,
   renderSportsStadiumMarkdown,
   runSportsStadiumAudit,
+  renderPowerPpaAbsMarkdown,
+  runPowerPpaAbsAudit,
   formatChemUnitMoney,
   buildSaasAuditMemoMarkdown,
   buildSignOffLedgerCsv,
@@ -704,6 +706,7 @@ import {
   type LifeSettlementReport,
   type EcaProjectBondReport,
   type SportsStadiumReport,
+  type PowerPpaAbsReport,
   type ReviewerSignOff,
   type RoundingMode,
   type SaasCohortAuditReport,
@@ -880,6 +883,7 @@ import {
   exportLifeSettlementAuditXlsx,
   exportEcaProjectBondAuditXlsx,
   exportSportsStadiumAuditXlsx,
+  exportPowerPpaAbsAuditXlsx,
   exportSaasCohortAuditXlsx,
   exportSensitivityXlsx,
   exportSurgicalAuditedXlsx,
@@ -1145,6 +1149,7 @@ interface StudioState {
   lifeSettlementReport: LifeSettlementReport | null;
   ecaProjectBondReport: EcaProjectBondReport | null;
   sportsStadiumReport: SportsStadiumReport | null;
+  powerPpaAbsReport: PowerPpaAbsReport | null;
   dealRoomReport: DealRoomDiligenceReport | null;
   activeExcelRiskKind: string | null;
   excelRiskCursor: number;
@@ -1353,6 +1358,7 @@ const state: StudioState = {
   lifeSettlementReport: null,
   ecaProjectBondReport: null,
   sportsStadiumReport: null,
+  powerPpaAbsReport: null,
   dealRoomReport: null,
   activeExcelRiskKind: null,
   excelRiskCursor: 0,
@@ -2150,6 +2156,8 @@ async function switchActiveBinderDoc(idx: number): Promise<void> {
   resetEcaCopyState();
   state.sportsStadiumReport = null;
   resetStadiumCopyState();
+  state.powerPpaAbsReport = null;
+  resetPowerPpaCopyState();
   divRecapCopyGen++;
   if (divRecapCopyTimer) {
     clearTimeout(divRecapCopyTimer);
@@ -2412,6 +2420,8 @@ async function loadSamplePack(packId: string, opts?: { preserveBanner?: boolean 
   resetEcaCopyState();
   state.sportsStadiumReport = null;
   resetStadiumCopyState();
+  state.powerPpaAbsReport = null;
+  resetPowerPpaCopyState();
   document.getElementById("binder-panel")?.classList.add("hidden");
   document.getElementById("model-diff-panel")?.classList.add("hidden");
   document.getElementById("export-model-diff-xlsx-btn")?.classList.add("hidden");
@@ -2857,6 +2867,12 @@ function recomputeReportAndRender(): void {
     else {
       state.sportsStadiumReport = null;
       resetStadiumCopyState();
+    }
+    const powerPpaPanelSolo = document.getElementById("powerppa-panel");
+    if (powerPpaPanelSolo && !powerPpaPanelSolo.classList.contains("hidden")) recomputeAndRenderPowerPpaPanel();
+    else {
+      state.powerPpaAbsReport = null;
+      resetPowerPpaCopyState();
     }
     return;
   }
@@ -3940,6 +3956,13 @@ function recomputeReportAndRender(): void {
   } else {
     state.sportsStadiumReport = null;
     resetStadiumCopyState();
+  }
+  const powerPpaPanel = document.getElementById("powerppa-panel");
+  if (powerPpaPanel && !powerPpaPanel.classList.contains("hidden")) {
+    recomputeAndRenderPowerPpaPanel();
+  } else {
+    state.powerPpaAbsReport = null;
+    resetPowerPpaCopyState();
   }
   // RT11-15: Keep #ixbrl-facts-view synced on materiality/rounding/recipe changes!
   if (state.ixbrlResult) {
@@ -5207,6 +5230,8 @@ function resetByodSessionState(): void {
   resetEcaCopyState();
   state.sportsStadiumReport = null;
   resetStadiumCopyState();
+  state.powerPpaAbsReport = null;
+  resetPowerPpaCopyState();
   document.getElementById("binder-panel")?.classList.add("hidden");
   document.getElementById("model-diff-panel")?.classList.add("hidden");
   document.getElementById("export-model-diff-xlsx-btn")?.classList.add("hidden");
@@ -6239,6 +6264,7 @@ function wireEvents(): void {
       closeLifeSetPanel();
       closeEcaPanel();
       closeStadiumPanel();
+      closePowerPpaPanel();
       return;
     }
 
@@ -6948,6 +6974,7 @@ function wireEvents(): void {
   wireLifeSetPanelEvents();
   wireEcaPanelEvents();
   wireStadiumPanelEvents();
+  wirePowerPpaPanelEvents();
   wireDealRoomPanelEvents();
   wireManualSnipDrag();
 }
@@ -7156,6 +7183,8 @@ function resetAllEngineReportState(): void {
   resetEcaCopyState();
   state.sportsStadiumReport = null;
   resetStadiumCopyState();
+  state.powerPpaAbsReport = null;
+  resetPowerPpaCopyState();
   state.dealRoomReport = null;
   lastSensWorkbookFileName = "";
 }
@@ -9579,6 +9608,20 @@ function resetEnterpriseDrawersDomPart2(): void {
   if (stadiumGrid) clearChildren(stadiumGrid);
   const stadiumTbody = document.getElementById("stadium-checks-tbody");
   if (stadiumTbody) clearChildren(stadiumTbody);
+  document.getElementById("powerppa-panel")?.classList.add("hidden");
+  document.getElementById("open-powerppa-btn")?.setAttribute("aria-expanded", "false");
+  state.powerPpaAbsReport = null;
+  const powerPpaSummary = document.getElementById("powerppa-summary");
+  if (powerPpaSummary) powerPpaSummary.textContent = "";
+  const powerPpaExpBtn = document.getElementById("powerppa-export-xlsx-btn") as HTMLButtonElement | null;
+  if (powerPpaExpBtn) powerPpaExpBtn.disabled = true;
+  const powerPpaCopyBtn = document.getElementById("powerppa-copy-md-btn") as HTMLButtonElement | null;
+  resetPowerPpaCopyState();
+  if (powerPpaCopyBtn) powerPpaCopyBtn.disabled = true;
+  const powerPpaGrid = document.getElementById("powerppa-summary-grid");
+  if (powerPpaGrid) clearChildren(powerPpaGrid);
+  const powerPpaTbody = document.getElementById("powerppa-checks-tbody");
+  if (powerPpaTbody) clearChildren(powerPpaTbody);
   const autoGrid = document.getElementById("auto-summary-grid");
   if (autoGrid) clearChildren(autoGrid);
   const autoTbody = document.getElementById("auto-checks-tbody");
@@ -49110,6 +49153,283 @@ function wireStadiumPanelEvents(): void {
       if (gen === stadiumCopyGen) {
         copyMdBtn.textContent = "Copy Stadium Memo";
         showErrorBanner("Clipboard write blocked by browser — download Stadium .xlsx instead.");
+      }
+    }
+  });
+}
+
+// ── v18.8.0 (63rd Enterprise Super-Engine · 1,980 Canonical Functions!!): Data-Center Power-PPA, Nuclear-Colocation & Hyperscale Lease-ABS Drawer ──
+let powerPpaCopyTimer: ReturnType<typeof setTimeout> | null = null;
+let powerPpaCopyGen = 0;
+
+function resetPowerPpaCopyState(): void {
+  powerPpaCopyGen++;
+  if (powerPpaCopyTimer) {
+    clearTimeout(powerPpaCopyTimer);
+    powerPpaCopyTimer = null;
+  }
+  const btn = document.getElementById("powerppa-copy-md-btn");
+  if (btn) btn.textContent = "Copy Power-PPA Memo";
+}
+
+function closePowerPpaPanel(): void {
+  const panel = document.getElementById("powerppa-panel");
+  if (panel && !panel.classList.contains("hidden")) {
+    const restoreFocus = document.activeElement instanceof Node && panel.contains(document.activeElement);
+    panel.classList.add("hidden");
+    const openBtn = document.getElementById("open-powerppa-btn");
+    openBtn?.setAttribute("aria-expanded", "false");
+    resetPowerPpaCopyState();
+    if (restoreFocus) (openBtn as HTMLButtonElement | null)?.focus();
+  }
+}
+
+function recomputeAndRenderPowerPpaPanel(): void {
+  const summaryEl = document.getElementById("powerppa-summary");
+  const gridEl = document.getElementById("powerppa-summary-grid");
+  const tbody = document.getElementById("powerppa-checks-tbody");
+  const exportBtn = document.getElementById("powerppa-export-xlsx-btn") as HTMLButtonElement | null;
+  const copyBtn = document.getElementById("powerppa-copy-md-btn") as HTMLButtonElement | null;
+  if (!summaryEl || !gridEl || !tbody) return;
+  resetPowerPpaCopyState();
+  clearChildren(gridEl);
+  clearChildren(tbody);
+
+  const activePdfRaw = state.pdfModel && (state.pdfModel.tables.length > 0 || state.pdfModel.narrativeClaims.length > 0) ? state.pdfModel : undefined;
+  const activePdf = activePdfRaw
+    ? applyTableScaleOverrides(activePdfRaw, state.tableScaleOverrides, state.roundingMode)
+    : undefined;
+  if (!state.xlsxModel && !activePdf) {
+    summaryEl.textContent = "Upload an Excel (.xlsx / .xlsm / .csv / .tsv) or PDF Data-Center Power-PPA / Hyperscale ABS model first.";
+    if (exportBtn) exportBtn.disabled = true;
+    if (copyBtn) copyBtn.disabled = true;
+    state.powerPpaAbsReport = null;
+    return;
+  }
+
+  const matDollars = Number(state.materialityMicro) / 1_000_000;
+  const matSelectEl = document.getElementById("materiality-select") as HTMLSelectElement | null;
+  const explicitZeroMat = Boolean(matSelectEl && (matSelectEl.value === "custom" || matSelectEl.value === "0") && matDollars === 0);
+  const opts = { materialityDollars: matDollars > 0 ? matDollars : explicitZeroMat ? 0 : undefined };
+  let report = state.xlsxModel
+    ? runPowerPpaAbsAudit(state.xlsxModel, opts)
+    : runPowerPpaAbsAudit(activePdf!, opts);
+  if (report.overallStatus === "INCOMPLETE" && state.xlsxModel && activePdf) {
+    const pdfRep = runPowerPpaAbsAudit(activePdf, opts);
+    if (pdfRep.overallStatus !== "INCOMPLETE") report = pdfRep;
+  }
+  state.powerPpaAbsReport = report;
+
+  const cleanUiText = (s: string): string =>
+    s.replace(/[\x00-\x1f\x7f-\x9f\u00AD\u061C\u200B-\u200F\u2028-\u202E\u2060-\u2069\uFEFF]/g, "");
+
+  if (report.overallStatus === "INCOMPLETE") {
+    summaryEl.textContent = cleanUiText(report.warnings[0] || "No Data-Center Power-PPA / Hyperscale ABS schedule detected.");
+    if (exportBtn) exportBtn.disabled = true;
+    if (copyBtn) copyBtn.disabled = true;
+    return;
+  }
+  if (exportBtn) exportBtn.disabled = false;
+  if (copyBtn) copyBtn.disabled = false;
+
+  const m = report.metrics;
+  const ccy = report.currency || "USD";
+  const ccySym =
+    ccy === "USD" ? "$" : ccy === "EUR" ? "€" : ccy === "GBP" ? "£" : ccy === "JPY" ? "¥" : ccy === "CAD" ? "C$" : ccy === "AUD" ? "A$" : ccy === "NZD" ? "NZ$" : ccy === "HKD" ? "HK$" : ccy === "SGD" ? "S$" : ccy === "INR" ? "₹" : ccy === "KRW" ? "₩" : `${ccy} `;
+  const isZeroDec = ccy === "JPY" || ccy === "KRW";
+  const fm = (v?: number) => {
+    if (v === undefined || !Number.isFinite(v)) return "—";
+    const neg = v < 0;
+    const a = Math.abs(v);
+    const body = a >= 1e12 ? `${(a / 1e12).toFixed(2)}T` : a >= 1e9 ? `${(a / 1e9).toFixed(2)}B` : a >= 1e6 ? `${(a / 1e6).toFixed(2)}M` : a >= 1e3 ? `${(a / 1e3).toFixed(2)}K` : isZeroDec ? Math.round(a).toLocaleString("en-US") : a.toFixed(2);
+    return `${neg ? "-" : ""}${ccySym}${body}`;
+  };
+  const fp = (v?: number) => (v !== undefined && Number.isFinite(v) ? `${v.toFixed(2)}%` : "—");
+  const fx = (v?: number) => (v !== undefined && Number.isFinite(v) ? `${v.toFixed(2)}x` : "—");
+  const fy = (v?: number) => (v !== undefined && Number.isFinite(v) ? `${v.toFixed(1)} yrs` : "—");
+  const fmw = (v?: number) => (v !== undefined && Number.isFinite(v) ? `${v.toFixed(1)} MW` : "—");
+  const fmwh = (v?: number) => (v !== undefined && Number.isFinite(v) ? `${ccySym}${v.toFixed(2)}/MWh` : "—");
+  const fkw = (v?: number) => (v !== undefined && Number.isFinite(v) ? `${v.toFixed(1)} kW/rack` : "—");
+  const warnSuffix = report.warnings.length > 0 ? ` · ⚠ ${report.warnings.length} note${report.warnings.length === 1 ? "" : "s"}` : "";
+  summaryEl.textContent = `Power-PPA ABS ${m.pppaScore}/100 (${m.pppaGrade}) · ${report.overallStatus} · ${fmw(m.contractedMw)} · PUE ${fx(m.pueRatio)} · DSCR ${fx(m.absDscrX)} · LTV ${fp(m.absLtvPct)} · ${report.passCount} Pass · ${report.warningCount} Watch · ${report.failCount} Fail${warnSuffix}`;
+
+  const cardSt = (list: PowerPpaAbsReport["checks"]): "PASS" | "WARN" | "FAIL" | "N/A" =>
+    list.length === 0 ? "N/A" : list.some((c) => c.status === "FAIL") ? "FAIL" : list.some((c) => c.status === "WARN") ? "WARN" : "PASS";
+  const addCard = (title: string, status: "PASS" | "WARN" | "FAIL" | "N/A", lines: string[]) => {
+    const card = el("div", "covenant-card");
+    const head = el("div", "covenant-card-head");
+    head.appendChild(el("strong", "", title));
+    head.appendChild(
+      el(
+        "span",
+        `sev-badge ${status === "FAIL" ? "sev-red" : status === "WARN" ? "sev-amber" : status === "N/A" ? "" : "sev-green"}`,
+        status === "WARN" ? "WATCH" : status,
+      ),
+    );
+    card.appendChild(head);
+    for (const ln of lines) card.appendChild(el("div", "mono-sm", ln));
+    gridEl.appendChild(card);
+  };
+
+  const cErr = report.checks.filter((c) => c.kind === "PPPA_FORMULA_INTEGRITY" && c.status === "FAIL");
+  const cNoi = report.checks.filter((c) => c.kind === "PPPA_REVENUE_NOI");
+  const cPwr = report.checks.filter((c) => c.kind === "PPPA_POWER_ECONOMICS");
+  const cAbs = report.checks.filter((c) => c.kind === "PPPA_ABS_CREDIT");
+  const cSch = report.checks.filter((c) => c.kind === "PPPA_LEASE_SCHEDULE");
+
+  if (cErr.length > 0) {
+    addCard("Formula & Physical Bounds Gate", "FAIL", [
+      `${cErr.length} integrity check failed on Power-PPA / ABS sheets`,
+      "Securitization rating agency sign-off & financial close blocked",
+    ]);
+  }
+  addCard("Campus Revenue & NOI Bridge", cardSt(cNoi), [
+    `Total Rev: ${fm(m.totalCampusRev)} · Colocation: ${fm(m.colocationLeaseRev)} · Pass-Thru: ${fm(m.powerPassThroughRev)}`,
+    `Campus NOI: ${fm(m.campusNoi)} (${fp(m.noiMarginPct)}) · Power Cost: ${fm(m.powerSupplyCost)}`,
+  ]);
+  addCard("Nuclear/Renewable PPA & Cooling", cardSt(cPwr), [
+    `IT Load: ${fmw(m.contractedMw)} · PUE: ${fx(m.pueRatio)} · Density: ${fkw(m.powerDensityKwRack)}`,
+    `PPA Strike: ${fmwh(m.ppaStrikePriceMwh)} vs LMP ${fmwh(m.wholesaleLmpMwh)} (Spread ${fmwh(m.ppaHedgeSpreadMwh)}) · ToP ${fp(m.takeOrPayPct)}`,
+  ]);
+  addCard("Hyperscale Lease-ABS Credit", cardSt(cAbs), [
+    `ABS DSCR: ${fx(m.absDscrX)} · ABS LTV: ${fp(m.absLtvPct)} · Debt: ${fm(m.totalAbsDebt)}`,
+    `WA Term: ${fy(m.waLeaseTermYrs)} · IG Hyperscaler Share: ${fp(m.igTenantSharePct)}`,
+  ]);
+  if (cSch.length > 0) {
+    addCard("Hyperscale Lease Schedule", cardSt(cSch), [
+      `Leases: ${m.leaseCount} · Sum Rent: ${fm(m.scheduleSumAnnualRent)} · Sum MW: ${fmw(m.scheduleSumMw)}`,
+      `Max Single-Tenant Share: ${fp(m.maxTenantSharePct)}`,
+    ]);
+  }
+  if (report.warnings.length > 0) {
+    const warnLines = report.warnings.slice(0, 4).map(cleanUiText);
+    if (report.warnings.length > 4) warnLines.push(`(+${report.warnings.length - 4} more note${report.warnings.length - 4 === 1 ? "" : "s"})`);
+    addCard("Audit Scope Notes", "WARN", warnLines);
+  }
+
+  const fmtVal = (v: number | undefined, unit: PowerPpaAbsReport["checks"][number]["unit"]) => {
+    if (v === undefined || !Number.isFinite(v)) return "—";
+    if (unit === "PCT") return `${v.toFixed(2)}%`;
+    if (unit === "MULT") return `${v.toFixed(2)}x`;
+    if (unit === "YEARS") return `${v.toFixed(1)} yrs`;
+    if (unit === "MW") return `${v.toFixed(1)} MW`;
+    if (unit === "PRICE_MWH") return `${ccySym}${v.toFixed(2)}/MWh`;
+    if (unit === "KW_RACK") return `${v.toFixed(1)} kW/rack`;
+    if (unit === "COUNT") return v.toLocaleString("en-US", { maximumFractionDigits: 0 });
+    return fm(v);
+  };
+
+  const validSheetNames = new Set((state.xlsxModel?.sheets ?? []).map((s) => s.name.toLowerCase()));
+  for (const c of report.checks) {
+    const tr = el("tr");
+    tr.appendChild(el("td", "mono-sm", cleanUiText(c.id)));
+    const tdDesc = el("td");
+    tdDesc.appendChild(el("div", "fw-600", cleanUiText(c.title)));
+    tdDesc.appendChild(el("div", "mono-sm muted", cleanUiText(c.detail)));
+    tr.appendChild(tdDesc);
+    tr.appendChild(el("td", "mono-sm", fmtVal(c.expectedValue, c.unit)));
+    tr.appendChild(el("td", "mono-sm", fmtVal(c.actualValue, c.unit)));
+    const tdRefs = el("td");
+    const seenRefKeys = new Set<string>();
+    const uniqRefs = c.refs.filter((r) => {
+      const k = `${r.sourceKind ?? "xlsx"}:${r.sheet}!${r.address}`;
+      if (seenRefKeys.has(k)) return false;
+      seenRefKeys.add(k);
+      return true;
+    });
+    if (uniqRefs.length === 0) {
+      tdRefs.appendChild(el("span", "mono-sm muted", "—"));
+    } else {
+      uniqRefs.forEach((r, idx) => {
+        if (idx > 0) tdRefs.appendChild(document.createTextNode(" "));
+        if (r.sourceKind !== "pdf" && validSheetNames.has(r.sheet.toLowerCase())) {
+          const btn = el("button", "cell-jump-btn mono-sm", cleanUiText(`${r.sheet}!${r.address}`));
+          btn.type = "button";
+          btn.addEventListener("click", () => jumpToWorkbookCell(r.sheet, r.address));
+          tdRefs.appendChild(btn);
+        } else {
+          const refText = r.sourceKind === "pdf" ? `${r.sheet} (${r.address})` : `${r.sheet}!${r.address}`;
+          tdRefs.appendChild(el("span", "mono-sm muted", cleanUiText(refText)));
+        }
+      });
+    }
+    tr.appendChild(tdRefs);
+    const tdSt = el("td");
+    tdSt.appendChild(
+      el(
+        "span",
+        `sev-badge ${c.status === "FAIL" ? "sev-red" : c.status === "WARN" ? "sev-amber" : "sev-green"}`,
+        c.status === "WARN" ? "WATCH" : c.status,
+      ),
+    );
+    tr.appendChild(tdSt);
+    tbody.appendChild(tr);
+  }
+}
+
+function wirePowerPpaPanelEvents(): void {
+  const openBtn = document.getElementById("open-powerppa-btn");
+  const closeBtn = document.getElementById("close-powerppa-btn");
+  const panel = document.getElementById("powerppa-panel");
+  const exportXlsxBtn = document.getElementById("powerppa-export-xlsx-btn");
+  const copyMdBtn = document.getElementById("powerppa-copy-md-btn");
+
+  openBtn?.addEventListener("click", () => {
+    if (!panel) return;
+    const isHidden = panel.classList.contains("hidden");
+    if (isHidden) {
+      panel.classList.remove("hidden");
+      openBtn.setAttribute("aria-expanded", "true");
+      recomputeAndRenderPowerPpaPanel();
+    } else {
+      closePowerPpaPanel();
+    }
+  });
+  closeBtn?.addEventListener("click", () => closePowerPpaPanel());
+
+  exportXlsxBtn?.addEventListener("click", () => {
+    if (!state.powerPpaAbsReport) recomputeAndRenderPowerPpaPanel();
+    if (!state.powerPpaAbsReport || state.powerPpaAbsReport.overallStatus === "INCOMPLETE") return;
+    try {
+      const bytes = exportPowerPpaAbsAuditXlsx(state.powerPpaAbsReport, state.engagement);
+      const base =
+        state.powerPpaAbsReport.sourceName
+          .replace(/\.(?:xlsx|xlsm|csv|tsv|pdf)$/i, "")
+          .replace(/[^A-Za-z0-9._-]+/g, "_")
+          .replace(/^\.+/, "")
+          .slice(0, 48) || "power_ppa_abs";
+      triggerDownload(bytes, `${base}_PowerPPA_Audit.xlsx`, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+    } catch (err) {
+      showErrorBanner(`Power-PPA .xlsx export failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  });
+
+  copyMdBtn?.addEventListener("click", async () => {
+    if (!state.powerPpaAbsReport) recomputeAndRenderPowerPpaPanel();
+    if (!state.powerPpaAbsReport || state.powerPpaAbsReport.overallStatus === "INCOMPLETE") return;
+    const gen = ++powerPpaCopyGen;
+    if (powerPpaCopyTimer) {
+      clearTimeout(powerPpaCopyTimer);
+      powerPpaCopyTimer = null;
+    }
+    const md = renderPowerPpaAbsMarkdown(state.powerPpaAbsReport, state.engagement)
+      .replace(/\r\n?/g, "\n")
+      .replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f\u00AD\u061C\u200B-\u200F\u2028-\u202E\u2060-\u2069\uFEFF]/g, "?");
+    copyMdBtn.textContent = "Copy Power-PPA Memo";
+    try {
+      await navigator.clipboard.writeText(md);
+      if (gen !== powerPpaCopyGen || panel?.classList.contains("hidden")) return;
+      copyMdBtn.textContent = "Copied Power-PPA Memo ✓";
+      if (powerPpaCopyTimer) clearTimeout(powerPpaCopyTimer);
+      powerPpaCopyTimer = setTimeout(() => {
+        if (gen !== powerPpaCopyGen) return;
+        copyMdBtn.textContent = "Copy Power-PPA Memo";
+        powerPpaCopyTimer = null;
+      }, 2000);
+    } catch {
+      if (gen === powerPpaCopyGen) {
+        copyMdBtn.textContent = "Copy Power-PPA Memo";
+        showErrorBanner("Clipboard write blocked by browser — download Power-PPA .xlsx instead.");
       }
     }
   });

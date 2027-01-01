@@ -1487,8 +1487,10 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     "COM.MICROSOFT.CEILING.MATH", "COM.MICROSOFT.FLOOR.MATH", "COM.MICROSOFT.ISO.CEILING",
     // v16.9.0 (1,820 CANONICAL FNS!!): 1-arg COM.MICROSOFT.ARABIC broadcast
     "COM.MICROSOFT.ARABIC",
-    // v18.6.0 (RT173-07) + v18.7.0: 1-arg COM.MICROSOFT.* base-conversion broadcast
+    // v18.6.0 (RT173-07) + v18.7.0 + v18.8.0: 1-arg COM.MICROSOFT.* base-conversion & complex engineering broadcast
     "COM.MICROSOFT.BIN2DEC", "COM.MICROSOFT.HEX2DEC", "COM.MICROSOFT.OCT2DEC",
+    "COM.MICROSOFT.IMABS", "COM.MICROSOFT.IMAGINARY", "COM.MICROSOFT.IMARGUMENT", "COM.MICROSOFT.IMCONJUGATE",
+    "COM.MICROSOFT.IMCOS", "COM.MICROSOFT.IMEXP", "COM.MICROSOFT.IMLN", "COM.MICROSOFT.IMLOG10", "COM.MICROSOFT.IMLOG2",
     // LANDMARK v17.0.0 (1,830 CANONICAL FNS!!): 1-arg COM.MICROSOFT.* Trig/Hyperbolic/Normal broadcast
     "COM.MICROSOFT.COT", "COM.MICROSOFT.COTH", "COM.MICROSOFT.ACOT", "COM.MICROSOFT.ACOTH",
     "COM.MICROSOFT.CSC", "COM.MICROSOFT.CSCH", "COM.MICROSOFT.SEC", "COM.MICROSOFT.SECH",
@@ -1540,6 +1542,7 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     "COM.MICROSOFT.BIN2HEX", "COM.MICROSOFT.BIN2OCT", "COM.MICROSOFT.OCT2BIN", "COM.MICROSOFT.OCT2HEX", "COM.MICROSOFT.HEX2BIN", "COM.MICROSOFT.HEX2OCT",
     "COM.MICROSOFT.BESSELI", "COM.MICROSOFT.BESSELJ", "COM.MICROSOFT.BESSELK", "COM.MICROSOFT.BESSELY",
     "COM.MICROSOFT.DELTA", "COM.MICROSOFT.GESTEP", "COM.MICROSOFT.CONVERT", "COM.MICROSOFT.COMPLEX",
+    "COM.MICROSOFT.IMDIV",
     "COM.MICROSOFT.BITAND", "COM.MICROSOFT.BITOR", "COM.MICROSOFT.BITXOR", "COM.MICROSOFT.BITLSHIFT", "COM.MICROSOFT.BITRSHIFT",
     // v17.1.0 (1,840 CANONICAL FNS!!): Multi-arg COM.MICROSOFT.* Chi-Square & F-Distribution broadcast
     "COM.MICROSOFT.CHISQ.DIST", "COM.MICROSOFT.CHISQ.DIST.RT", "COM.MICROSOFT.CHISQ.INV", "COM.MICROSOFT.CHISQ.INV.RT",
@@ -1718,7 +1721,8 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
                 fn === "COM.MICROSOFT.BESSELK" ||
                 fn === "COM.MICROSOFT.BESSELY" ||
                 fn === "COM.MICROSOFT.DELTA" ||
-                fn === "COM.MICROSOFT.GESTEP"
+                fn === "COM.MICROSOFT.GESTEP" ||
+                fn === "COM.MICROSOFT.IMDIV"
               ? 2
               : 7;
   if (
@@ -1872,6 +1876,16 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       fn === "COM.MICROSOFT.GESTEP" ||
       fn === "COM.MICROSOFT.CONVERT" ||
       fn === "COM.MICROSOFT.COMPLEX" ||
+      fn === "COM.MICROSOFT.IMABS" ||
+      fn === "COM.MICROSOFT.IMAGINARY" ||
+      fn === "COM.MICROSOFT.IMARGUMENT" ||
+      fn === "COM.MICROSOFT.IMCONJUGATE" ||
+      fn === "COM.MICROSOFT.IMCOS" ||
+      fn === "COM.MICROSOFT.IMDIV" ||
+      fn === "COM.MICROSOFT.IMEXP" ||
+      fn === "COM.MICROSOFT.IMLN" ||
+      fn === "COM.MICROSOFT.IMLOG10" ||
+      fn === "COM.MICROSOFT.IMLOG2" ||
       fn === "TO_TEXT_ADD" ||
       fn === "TO_PERCENT_ADD" ||
       fn === "TO_DOLLARS_ADD" ||
@@ -1991,6 +2005,16 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       fn === "COM.MICROSOFT.GESTEP" ||
       fn === "COM.MICROSOFT.CONVERT" ||
       fn === "COM.MICROSOFT.COMPLEX" ||
+      fn === "COM.MICROSOFT.IMABS" ||
+      fn === "COM.MICROSOFT.IMAGINARY" ||
+      fn === "COM.MICROSOFT.IMARGUMENT" ||
+      fn === "COM.MICROSOFT.IMCONJUGATE" ||
+      fn === "COM.MICROSOFT.IMCOS" ||
+      fn === "COM.MICROSOFT.IMDIV" ||
+      fn === "COM.MICROSOFT.IMEXP" ||
+      fn === "COM.MICROSOFT.IMLN" ||
+      fn === "COM.MICROSOFT.IMLOG10" ||
+      fn === "COM.MICROSOFT.IMLOG2" ||
       fn === "TO_TEXT_ADD" ||
       fn === "TO_PERCENT_ADD" ||
       fn === "TO_DOLLARS_ADD" ||
@@ -2023,8 +2047,34 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       fn === "COM.MICROSOFT.DELTA" ||
       fn === "COM.MICROSOFT.GESTEP" ||
       fn === "COM.MICROSOFT.CONVERT" ||
-      fn === "COM.MICROSOFT.COMPLEX";
-    if (isAddStrict3dBroadcast && args.some((a) => has3dRef(a, ctx, 0, isAddStrict3dAllCalls, undefined, isV174SkipDynBroadcast))) {
+      fn === "COM.MICROSOFT.COMPLEX" ||
+      fn === "COM.MICROSOFT.IMABS" ||
+      fn === "COM.MICROSOFT.IMAGINARY" ||
+      fn === "COM.MICROSOFT.IMARGUMENT" ||
+      fn === "COM.MICROSOFT.IMCONJUGATE" ||
+      fn === "COM.MICROSOFT.IMCOS" ||
+      fn === "COM.MICROSOFT.IMDIV" ||
+      fn === "COM.MICROSOFT.IMEXP" ||
+      fn === "COM.MICROSOFT.IMLN" ||
+      fn === "COM.MICROSOFT.IMLOG10" ||
+      fn === "COM.MICROSOFT.IMLOG2";
+    // RT175-06: Memoize resolveDefinedName case-insensitively across has3dRef + evaluatedArgs for single-pass broadcast!
+    let bcCtx = ctx;
+    if (isV174SkipDynBroadcast && ctx.resolveDefinedName) {
+      const defMemo = new Map<string, string | undefined>();
+      const origResolve = ctx.resolveDefinedName;
+      bcCtx = {
+        ...ctx,
+        resolveDefinedName: (name: string) => {
+          const key = name.toUpperCase();
+          if (defMemo.has(key)) return defMemo.get(key);
+          const v = origResolve(name);
+          defMemo.set(key, v);
+          return v;
+        },
+      };
+    }
+    if (isAddStrict3dBroadcast && args.some((a) => has3dRef(a, bcCtx, 0, isAddStrict3dAllCalls, undefined, isV174SkipDynBroadcast))) {
       return { status: "ERROR", errorCode: "#VALUE!" };
     }
     const evaluatedArgs = args.map((a, idx) =>
@@ -2032,7 +2082,7 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
         ? ({ status: "OK" as const, value: null } as EvalResult)
         : a.kind === "empty_arg"
           ? ({ status: "OK" as const, value: null } as EvalResult)
-          : evaluateAst(a, ctx),
+          : evaluateAst(a, bcCtx),
     );
     let hasMatrixArg = false;
     let rows = 1;
@@ -2045,6 +2095,12 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
         hasMatrixArg = true;
         rows = Math.max(rows, r.matrix.length);
         cols = Math.max(cols, r.matrix[0]?.length ?? 1);
+      }
+    }
+    if (!hasMatrixArg && isV174SkipDynBroadcast) {
+      const firstErr = evaluatedArgs.find((r) => r.status === "ERROR");
+      if (firstErr && firstErr.status === "ERROR") {
+        return { status: "ERROR", errorCode: firstErr.errorCode };
       }
     }
     if (hasMatrixArg) {
@@ -15347,33 +15403,46 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     case "IMAGINARY":
     case "IMAGINARY_ADD":
     case "LEGACY.IMAGINARY":
+    case "COM.MICROSOFT.IMAGINARY":
     case "IMABS":
     case "IMABS_ADD":
     case "LEGACY.IMABS":
+    case "COM.MICROSOFT.IMABS":
     case "IMARGUMENT":
     case "IMARGUMENT_ADD":
     case "LEGACY.IMARGUMENT":
+    case "COM.MICROSOFT.IMARGUMENT":
     case "IMCONJUGATE":
     case "IMCONJUGATE_ADD":
-    case "LEGACY.IMCONJUGATE": {
+    case "LEGACY.IMCONJUGATE":
+    case "COM.MICROSOFT.IMCONJUGATE": {
       if (args.length !== 1) return { status: "ERROR", errorCode: "#VALUE!" };
-      if (fn.startsWith("LEGACY.") && (args[0]!.kind === "empty_arg" || (args[1] && args[1].kind === "empty_arg"))) {
+      const isComImBasic = fn.startsWith("COM.MICROSOFT.");
+      if ((fn.startsWith("LEGACY.") || isComImBasic) && (args[0]!.kind === "empty_arg" || (args[1] && args[1].kind === "empty_arg"))) {
         return { status: "ERROR", errorCode: "#VALUE!" };
       }
-      const r0 = evaluateAst(args[0]!, ctx);
+      let r0: EvalResult;
+      if (isComImBasic) {
+        const prep = prepareComStatSinglePass(args, ctx);
+        if (!prep.ok) return prep.err;
+        r0 = evalComScalarSinglePass(args[0]!, prep.evalCtx);
+      } else {
+        r0 = evaluateAst(args[0]!, ctx);
+      }
       if (r0.status !== "OK") return r0;
       const z = parseExcelComplex(r0.value);
       if (!z.ok) return { status: "ERROR", errorCode: z.errorCode };
       if (fn === "IMREAL" || fn === "IMREAL_ADD" || fn === "LEGACY.IMREAL") return { status: "OK", value: z.re === 0 ? 0 : z.re };
-      if (fn === "IMAGINARY" || fn === "IMAGINARY_ADD" || fn === "LEGACY.IMAGINARY") return { status: "OK", value: z.im === 0 ? 0 : z.im };
-      if (fn === "IMABS" || fn === "IMABS_ADD" || fn === "LEGACY.IMABS") {
+      if (fn === "IMAGINARY" || fn === "IMAGINARY_ADD" || fn === "LEGACY.IMAGINARY" || fn === "COM.MICROSOFT.IMAGINARY") return { status: "OK", value: z.im === 0 ? 0 : z.im };
+      if (fn === "IMABS" || fn === "IMABS_ADD" || fn === "LEGACY.IMABS" || fn === "COM.MICROSOFT.IMABS") {
         const h = Math.hypot(z.re, z.im);
         // RT19-05: Never leak `Infinity` (`IMABS("1.5E308+1.5E308i")` -> `#NUM!`)!
         return Number.isFinite(h) ? { status: "OK", value: h } : { status: "ERROR", errorCode: "#NUM!" };
       }
-      if (fn === "IMARGUMENT" || fn === "IMARGUMENT_ADD" || fn === "LEGACY.IMARGUMENT") {
+      if (fn === "IMARGUMENT" || fn === "IMARGUMENT_ADD" || fn === "LEGACY.IMARGUMENT" || fn === "COM.MICROSOFT.IMARGUMENT") {
         if (z.re === 0 && z.im === 0) return { status: "ERROR", errorCode: "#DIV/0!" };
-        return { status: "OK", value: Math.atan2(z.im, z.re) };
+        // RT175-14: Normalize -0 imaginary part so IMARGUMENT("-1-0i") === +π (matching Excel & Calc!)
+        return { status: "OK", value: Math.atan2(z.im === 0 ? 0 : z.im, z.re === 0 ? 0 : z.re) };
       }
       return { status: "OK", value: formatExcelComplex(z.re, -z.im, z.suffix ?? "i") };
     }
@@ -15382,15 +15451,28 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     case "LEGACY.IMSUB":
     case "IMDIV":
     case "IMDIV_ADD":
-    case "LEGACY.IMDIV": {
+    case "LEGACY.IMDIV":
+    case "COM.MICROSOFT.IMDIV": {
       if (args.length !== 2) return { status: "ERROR", errorCode: "#VALUE!" };
-      if (fn.startsWith("LEGACY.") && (args[0]!.kind === "empty_arg" || args[1]!.kind === "empty_arg")) {
+      const isComImDiv = fn === "COM.MICROSOFT.IMDIV";
+      if ((fn.startsWith("LEGACY.") || isComImDiv) && (args[0]!.kind === "empty_arg" || args[1]!.kind === "empty_arg")) {
         return { status: "ERROR", errorCode: "#VALUE!" };
       }
-      const r0 = evaluateAst(args[0]!, ctx);
-      if (r0.status !== "OK") return r0;
-      const r1 = evaluateAst(args[1]!, ctx);
-      if (r1.status !== "OK") return r1;
+      let r0: EvalResult;
+      let r1: EvalResult;
+      if (isComImDiv) {
+        const prep = prepareComStatSinglePass(args, ctx);
+        if (!prep.ok) return prep.err;
+        r0 = evalComScalarSinglePass(args[0]!, prep.evalCtx);
+        if (r0.status !== "OK") return r0;
+        r1 = evalComScalarSinglePass(args[1]!, prep.evalCtx);
+        if (r1.status !== "OK") return r1;
+      } else {
+        r0 = evaluateAst(args[0]!, ctx);
+        if (r0.status !== "OK") return r0;
+        r1 = evaluateAst(args[1]!, ctx);
+        if (r1.status !== "OK") return r1;
+      }
       const z1 = parseExcelComplex(r0.value);
       if (!z1.ok) return { status: "ERROR", errorCode: z1.errorCode };
       const z2 = parseExcelComplex(r1.value);
@@ -15501,15 +15583,19 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     case "IMEXP":
     case "IMEXP_ADD":
     case "LEGACY.IMEXP":
+    case "COM.MICROSOFT.IMEXP":
     case "IMLN":
     case "IMLN_ADD":
     case "LEGACY.IMLN":
+    case "COM.MICROSOFT.IMLN":
     case "IMLOG10":
     case "IMLOG10_ADD":
     case "LEGACY.IMLOG10":
+    case "COM.MICROSOFT.IMLOG10":
     case "IMLOG2":
     case "IMLOG2_ADD":
     case "LEGACY.IMLOG2":
+    case "COM.MICROSOFT.IMLOG2":
     case "IMSQRT":
     case "IMSQRT_ADD":
     case "LEGACY.IMSQRT":
@@ -15519,6 +15605,7 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     case "IMCOS":
     case "IMCOS_ADD":
     case "LEGACY.IMCOS":
+    case "COM.MICROSOFT.IMCOS":
     case "IMTAN":
     case "IMTAN_ADD":
     case "LEGACY.IMTAN":
@@ -15573,7 +15660,7 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       let re = 0;
       let im = 0;
 
-      if (fn === "IMEXP" || fn === "IMEXP_ADD" || fn === "LEGACY.IMEXP") {
+      if (fn === "IMEXP" || fn === "IMEXP_ADD" || fn === "LEGACY.IMEXP" || fn === "COM.MICROSOFT.IMEXP") {
         const ea = Math.exp(a);
         re = ea * Math.cos(b);
         im = ea * Math.sin(b);
@@ -15581,21 +15668,25 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
         fn === "IMLN" ||
         fn === "IMLN_ADD" ||
         fn === "LEGACY.IMLN" ||
+        fn === "COM.MICROSOFT.IMLN" ||
         fn === "IMLOG10" ||
         fn === "IMLOG10_ADD" ||
         fn === "LEGACY.IMLOG10" ||
+        fn === "COM.MICROSOFT.IMLOG10" ||
         fn === "IMLOG2" ||
         fn === "IMLOG2_ADD" ||
-        fn === "LEGACY.IMLOG2"
+        fn === "LEGACY.IMLOG2" ||
+        fn === "COM.MICROSOFT.IMLOG2"
       ) {
         if (a === 0 && b === 0) return { status: "ERROR", errorCode: "#NUM!" };
         const m = Math.max(Math.abs(a), Math.abs(b));
         const lnR = Math.log(m) + Math.log(Math.hypot(a / m, b / m));
-        const theta = Math.atan2(b, a);
+        // RT175-14: Normalize -0 imaginary part so IMLN("-1-0i") === "+πi" (matching Excel & Calc!)
+        const theta = Math.atan2(b === 0 ? 0 : b, a === 0 ? 0 : a);
         const div =
-          fn === "IMLN" || fn === "IMLN_ADD" || fn === "LEGACY.IMLN"
+          fn === "IMLN" || fn === "IMLN_ADD" || fn === "LEGACY.IMLN" || fn === "COM.MICROSOFT.IMLN"
             ? 1
-            : fn === "IMLOG10" || fn === "IMLOG10_ADD" || fn === "LEGACY.IMLOG10"
+            : fn === "IMLOG10" || fn === "IMLOG10_ADD" || fn === "LEGACY.IMLOG10" || fn === "COM.MICROSOFT.IMLOG10"
               ? Math.LN10
               : Math.LN2;
         re = lnR / div;
@@ -15617,7 +15708,7 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       } else if (fn === "IMSIN" || fn === "IMSIN_ADD" || fn === "LEGACY.IMSIN") {
         re = Math.sin(a) * Math.cosh(b);
         im = Math.cos(a) * Math.sinh(b);
-      } else if (fn === "IMCOS" || fn === "IMCOS_ADD" || fn === "LEGACY.IMCOS") {
+      } else if (fn === "IMCOS" || fn === "IMCOS_ADD" || fn === "LEGACY.IMCOS" || fn === "COM.MICROSOFT.IMCOS") {
         re = Math.cos(a) * Math.cosh(b);
         im = -Math.sin(a) * Math.sinh(b);
       } else if (fn === "IMSINH" || fn === "IMSINH_ADD" || fn === "LEGACY.IMSINH" || fn === "COM.MICROSOFT.IMSINH") {
