@@ -341,6 +341,6 @@ describe("Round 80 Red-Team Regression Suite (RT80-01 .. RT80-19)", () => {
     expect(drTs).not.toContain("37×2% + 26×1%");
 
     const oracleTs = readFileSync(join(process.cwd(), "tests/oracle/libreoffice_xlsx_oracle.test.ts"), "utf8");
-    expect(oracleTs).toMatch(/(?:10[3-9]0|1[1-9]\d0) oracle rows \(B2\.\.B(?:10[3-9]1|1[1-9]\d1)\)/);
+    expect(oracleTs).toMatch(/(?:10[3-9]0|1[1-9]\d0|[2-9]\d\d0) oracle rows \(B2\.\.B(?:10[3-9]1|1[1-9]\d1|[2-9]\d\d1)\)/);
   });
 });

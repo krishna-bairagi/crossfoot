@@ -308,6 +308,7 @@ import {
   type SportsStadiumReport,
   type PowerPpaAbsReport,
   type ContinuationVehicleReport,
+  type CcpClearingReport,
   type SaasCohortAuditReport,
   type EngagementMetadata,
   type ForensicAuditReport,
@@ -27435,5 +27436,164 @@ export function exportContinuationVehicleAuditXlsx(
   return buildCleanXlsxBytes([
     { name: "_Crossfoot_ContVeh_Audit", rows: [...metaRows, ...summaryRows, ...checkRows, ...warningRows] },
     { name: "_Crossfoot_ContVeh_Assets", rows: assetRows },
+  ]);
+}
+
+/**
+ * HISTORIC v19.0.0 (65th Enterprise Super-Engine · 2,000 CANONICAL FUNCTIONS!!):
+ * Export Institutional CCP Clearinghouse Initial-Margin, Default-Fund & PFMI Cover-2 Stress Audit to a live-formula 2-tab `.xlsx` workbook
+ * (`_Crossfoot_CCP_Audit` with live `=COUNTA`/`=COUNTIF`/`=IF` + `_Crossfoot_CCP_Members` with live `=SUM`).
+ */
+export function exportCcpClearingAuditXlsx(
+  report: CcpClearingReport,
+  engagement?: EngagementMetadata,
+): Uint8Array {
+  const safeText = (v: unknown): string => {
+    const clean = String(v ?? "")
+      .replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g, " ")
+      .replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f\u00AD\u061C\u200B-\u200F\u2028-\u202E\u2060-\u2069\uFEFF]/g, "")
+      .replace(/\s+/g, " ")
+      .trim()
+      .slice(0, 32_760);
+    return /^[=+\-@\t\r]/.test(clean) ? `'${clean}` : clean;
+  };
+  const ccy = report.currency || "USD";
+  const isZeroDec = ccy === "JPY" || ccy === "KRW";
+  const moneyStyleIdx = ccy === "USD" ? 7 : isZeroDec ? 8 : 5;
+  const pctStyleIdx = 4;
+  const intStyleIdx = 8;
+
+  const moneyCell = (v: number | undefined): SimpleSheetInput["rows"][number][number] =>
+    v !== undefined && Number.isFinite(v) ? { value: isZeroDec ? Math.round(v) : v, styleIdx: moneyStyleIdx } : "—";
+  const pctCell = (v: number | undefined): SimpleSheetInput["rows"][number][number] =>
+    v !== undefined && Number.isFinite(v) ? { value: v / 100, styleIdx: pctStyleIdx } : "—";
+
+  const m = report.metrics;
+  const metaRows: SimpleSheetInput["rows"] = [
+    ["Crossfoot Institutional CCP Clearinghouse Initial-Margin, Default-Fund & PFMI Cover-2 Stress Audit", `v${report.version}`],
+    ["Clearinghouse / CCP", safeText(engagement?.clientName || report.sourceName)],
+    ["Period / Currency", safeText(`${engagement?.engagementPeriod || report.periodLabel} (${ccy})`)],
+    ["Prepared By / Reviewer", safeText(`${engagement?.preparedBy || "Crossfoot Engine"} / ${engagement?.reviewer || "CCP Risk & Clearing Oversight"}`)],
+    ["CCP Integrity Score / Verdict", `${m.ccpScore}/100 (${m.ccpGrade}) · ${report.overallStatus}`],
+    ["Initial Margin Held / Skin-in-the-Game (SITG) / Mutualized Default Fund / Total Prefunded Resources", moneyCell(m.initialMarginTotal), moneyCell(m.skinInTheGame), moneyCell(m.mutualizedDefaultFund), moneyCell(m.totalPrefundedResources)],
+    ["Cover-2 Stress Loss / Cover-2 Coverage (%) / Min Reg Capital / SITG / Capital (%)", moneyCell(m.cover2StressLoss), pctCell(m.cover2CoveragePct), moneyCell(m.minRegulatoryCapital), pctCell(m.sitgToCapitalPct)],
+    [],
+  ];
+
+  const firstCheckRow = metaRows.length + 13; // 21
+  const lastCheckRow = Math.max(firstCheckRow, firstCheckRow + report.checks.length - 1);
+  const hasChecks = report.checks.length > 0;
+  const fTotal = hasChecks ? `=COUNTA(A${firstCheckRow}:A${lastCheckRow})` : "=0";
+  const fPass = hasChecks ? `=COUNTIF(F${firstCheckRow}:F${lastCheckRow},"PASS")` : "=0";
+  const fWarn = hasChecks ? `=COUNTIF(F${firstCheckRow}:F${lastCheckRow},"WARN")` : "=0";
+  const fFail = hasChecks ? `=COUNTIF(F${firstCheckRow}:F${lastCheckRow},"FAIL")` : "=0";
+
+  const summaryRows: SimpleSheetInput["rows"] = [
+    ["Metric", "Value", "Formula / Notes"],
+    ["Total Checks Evaluated", { formula: fTotal, value: report.checks.length }, "Live COUNTA over CCP Clearinghouse proof ledger"],
+    ["PASS Checks", { formula: fPass, value: report.passCount }, "Live COUNTIF = PASS"],
+    ["WATCH Checks", { formula: fWarn, value: report.warningCount }, "Live COUNTIF = WARN"],
+    ["FAIL Checks", { formula: fFail, value: report.failCount }, "Live COUNTIF = FAIL"],
+    ["Live Formula Verdict", { formula: `=IF(B10=0,"INCOMPLETE",IF(B13>0,"FAIL",IF(B12>0,"WARN","PASS")))`, value: report.overallStatus }, "Auto-recalculates in Excel & Calc"],
+    ["IM Backtest Coverage (%) / APC Margin Buffer (%) / Qualifying Liquid Resources / Cover-2 Liquidity Need", pctCell(m.imBacktestCoveragePct), pctCell(m.apcMarginBufferPct), moneyCell(m.qualifyingLiquidResources), moneyCell(m.cover2LiquidityNeed)],
+    ["QLR Cover-2 Coverage (%) / Clearing Members / Schedule Sum DF / Max Member Share (%)", pctCell(m.qlrCover2Pct), { value: m.memberCount, styleIdx: intStyleIdx }, moneyCell(m.scheduleSumDf), pctCell(m.maxMemberSharePct)],
+    ["Schedule Sum Initial Margin", moneyCell(m.scheduleSumIm), "Clearing-member IM schedule tie-out"],
+    ["PFMI / EMIR Regulatory Scope", "Cover-2 Stress · EMIR Art. 45 SITG · PFMI P6 IM · PFMI P7 QLR", "Crossfoot v19.0.0 · 2,000 Canonical Functions"],
+    [],
+    ["Check ID", "Category", "Proof / Check", "Expected", "Actual", "Status", "Source Refs", "Detail"],
+  ];
+
+  const metricCell = (
+    v: number | undefined,
+    u: CcpClearingReport["checks"][number]["unit"],
+  ): SimpleSheetInput["rows"][number][number] => {
+    if (v === undefined || !Number.isFinite(v)) return "—";
+    if (u === "MONEY") return { value: isZeroDec ? Math.round(v) : v, styleIdx: moneyStyleIdx };
+    if (u === "PCT") return { value: v / 100, styleIdx: pctStyleIdx };
+    return { value: Math.trunc(v), styleIdx: intStyleIdx };
+  };
+
+  const checkRows: SimpleSheetInput["rows"] = report.checks.map((c) => {
+    const uniqRefs = [...new Set(c.refs.map((r) => (r.sourceKind === "pdf" ? `${r.sheet} (${r.address})` : `${r.sheet}!${r.address}`)))];
+    return [
+      safeText(c.id),
+      safeText(c.category),
+      safeText(c.title),
+      metricCell(c.expectedValue, c.unit),
+      metricCell(c.actualValue, c.unit),
+      safeText(c.status),
+      safeText(uniqRefs.join(", ") || "—"),
+      safeText(c.detail),
+    ];
+  });
+
+  const memberRows: SimpleSheetInput["rows"] = [
+    ["Clearing Member", "Credit Rating", safeText(`Initial Margin (${ccy})`), safeText(`Default Fund (${ccy})`), safeText(`Stress Exposure (${ccy})`)],
+  ];
+
+  if (report.members.length > 0) {
+    const grouped = new Map<number, typeof report.members>();
+    for (const mem of report.members) {
+      const k = mem.tableIdx ?? 0;
+      const arr = grouped.get(k) ?? [];
+      arr.push(mem);
+      grouped.set(k, arr);
+    }
+    const multiTbl = grouped.size > 1;
+    let curRow = 2;
+    let tblNum = 0;
+    for (const [, rows] of grouped.entries()) {
+      tblNum++;
+      const firstRow = curRow;
+      let sumIm = 0;
+      let hasIm = false;
+      let sumDf = 0;
+      let hasDf = false;
+      for (const mem of rows) {
+        if (mem.initialMargin !== undefined && Number.isFinite(mem.initialMargin)) {
+          sumIm += isZeroDec ? Math.round(mem.initialMargin) : mem.initialMargin;
+          hasIm = true;
+        }
+        if (mem.defaultFundContrib !== undefined && Number.isFinite(mem.defaultFundContrib)) {
+          sumDf += isZeroDec ? Math.round(mem.defaultFundContrib) : mem.defaultFundContrib;
+          hasDf = true;
+        }
+        memberRows.push([
+          safeText(mem.memberName),
+          safeText(mem.creditRating ?? "—"),
+          moneyCell(mem.initialMargin),
+          moneyCell(mem.defaultFundContrib),
+          moneyCell(mem.stressExposure),
+        ]);
+        curRow++;
+      }
+      const lastRow = curRow - 1;
+      memberRows.push([
+        multiTbl ? `Total Clearing Members (Schedule ${tblNum})` : "Total Clearing Members",
+        "—",
+        hasIm ? { formula: `=SUM(C${firstRow}:C${lastRow})`, value: isZeroDec ? Math.round(sumIm) : sumIm, styleIdx: moneyStyleIdx } : "—",
+        hasDf ? { formula: `=SUM(D${firstRow}:D${lastRow})`, value: isZeroDec ? Math.round(sumDf) : sumDf, styleIdx: moneyStyleIdx } : "—",
+        "—",
+      ]);
+      curRow++;
+    }
+  } else {
+    memberRows.push([
+      "Consolidated CCP Waterfall (No Member Schedule)",
+      "—",
+      moneyCell(m.initialMarginTotal),
+      moneyCell(m.mutualizedDefaultFund),
+      moneyCell(m.cover2StressLoss),
+    ]);
+  }
+
+  const warningRows: SimpleSheetInput["rows"] =
+    report.warnings.length > 0
+      ? [[], ["Warnings / Scope Notes", "Detail"], ...report.warnings.map((w, i) => [`WARN-${i + 1}`, safeText(w)])]
+      : [];
+
+  return buildCleanXlsxBytes([
+    { name: "_Crossfoot_CCP_Audit", rows: [...metaRows, ...summaryRows, ...checkRows, ...warningRows] },
+    { name: "_Crossfoot_CCP_Members", rows: memberRows },
   ]);
 }

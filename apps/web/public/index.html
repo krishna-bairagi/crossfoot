@@ -406,6 +406,7 @@
         <button id="open-stadium-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="stadium-panel" title="Audit Institutional Sports-Media, Stadium-Financing &amp; Broadcast-Rights Securitization Models (Broadcast/Matchday/Suites/Naming Revenue Bridge, Player Payroll-to-Revenue Cap, Stadium Bond DSCR, Franchise LTV &amp; Debt/EBITDA, Media Contract Remaining Term, DSRA Months, Attendance/Suite Occupancy &amp; Broadcast Contract Schedule — Super-Engine #62 · 1,970 Fns!!)">Sports Stadium</button>
         <button id="open-powerppa-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="powerppa-panel" title="Audit Institutional Data-Center Power-PPA, Nuclear-Colocation &amp; Hyperscale Lease-ABS Models (Contracted IT MW, PUE, Power Density kW/rack, Colocation + Power Pass-Through Revenue &amp; NOI Bridge, PPA Strike vs Wholesale LMP Hedge Spread, Take-or-Pay Floor, ABS DSCR/LTV, WA Lease Term, IG Hyperscaler Share &amp; Lease Schedule — Super-Engine #63 · 1,980 Fns!!)">Power-PPA ABS</button>
         <button id="open-contveh-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="contveh-panel" title="Audit Institutional Venture-Secondaries, GP-Led Continuation-Vehicle (CV) &amp; NAV-Loan Waterfall Models (Reference NAV vs CV Purchase Discount, Sources &amp; Uses Capitalization Bridge, ILPA GP Carry Rollover, LP Liquidity vs Status-Quo Election Split, NAV-Loan LTV &amp; Interest Coverage, Preferred Return Hurdle, Carry Cap &amp; Portfolio Asset Schedule — Super-Engine #64 · 1,990 Fns!!)">Continuation CV</button>
+        <button id="open-ccp-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="ccp-panel" title="Audit Institutional Central-Counterparty (CCP) Clearinghouse Initial-Margin, Default-Fund &amp; PFMI Cover-2 Stress Models (Prefunded Default Waterfall Bridge, PFMI Principle 4 Cover-2 Stress Adequacy, EMIR Art. 45 Skin-in-the-Game Floor, PFMI P6 IM Backtest Coverage, APC Margin Buffer, PFMI P7 QLR Cover-2 Liquidity &amp; Clearing-Member Concentration — HISTORIC Super-Engine #65 · 2,000 CANONICAL Fns!!)">CCP Cover-2</button>
         <button id="open-dealroom-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="dealroom-panel" title="Run Unified 100-Pillar Institutional IC Deal-Room Diligence Suite &amp; Composite Score">IC Deal-Room Suite</button>
         <button id="open-model-diff-btn" class="mini-btn" type="button" title="Compare Excel Model v1 vs v2 cell-by-cell & formula-by-formula">Excel v1 vs v2 Diff</button>
         <button id="rollover-btn" class="mini-btn hidden" type="button">Compare Prior Q3 (Rollover)</button>
@@ -5579,6 +5580,37 @@
       </div>
     </section>
 
+    <!-- HISTORIC v19.0.0 (2,000 CANONICAL FUNCTIONS!! · 65th ENTERPRISE SUPER-ENGINE!!): Interactive Central-Counterparty (CCP) Clearinghouse Initial-Margin, Default-Fund & Cover-2 Stress Drawer -->
+    <section id="ccp-panel" class="panel ccp-panel hidden" role="region" aria-label="Institutional CCP Clearinghouse Initial-Margin, Default-Fund &amp; PFMI Cover-2 Stress Audit">
+      <div class="panel-head">
+        <div class="pane-controls">
+          <h2>CCP Clearinghouse Initial-Margin, Default-Fund &amp; PFMI Cover-2 Audit</h2>
+          <span id="ccp-summary" class="mono-sm" aria-live="polite"></span>
+        </div>
+        <div class="pane-controls">
+          <button id="ccp-export-xlsx-btn" class="mini-btn" type="button" disabled>CCP .xlsx</button>
+          <button id="ccp-copy-md-btn" class="mini-btn" type="button" disabled>Copy CCP Memo</button>
+          <button id="close-ccp-btn" class="mini-btn" type="button">Close</button>
+        </div>
+      </div>
+      <div id="ccp-summary-grid" class="covenants-grid"></div>
+      <div class="table-wrap">
+        <table class="audit-table">
+          <thead>
+            <tr>
+              <th>ID</th>
+              <th>Default Waterfall Bridge, PFMI Cover-2 Stress, EMIR SITG Floor, IM Backtest Coverage, APC Buffer, QLR Cover-2 &amp; Clearing-Member Concentration</th>
+              <th>Expected</th>
+              <th>Actual</th>
+              <th>Cells</th>
+              <th>Status</th>
+            </tr>
+          </thead>
+          <tbody id="ccp-checks-tbody"></tbody>
+        </table>
+      </div>
+    </section>
+
     <!-- v3.0.0 / v12.2.0: Unified 100-Pillar Institutional IC Deal-Room Diligence Suite Drawer (100×1% = 100% EXACT!) -->
     <section id="dealroom-panel" class="panel dealroom-panel hidden">
       <div class="panel-head">
@@ -5854,7 +5886,7 @@
   </div>
 
   <footer class="footer">
-    <div><strong>Crossfoot v18.9.0</strong> &mdash; Automated mathematical tie-out (not a GAAP audit opinion or attestation). 100% client-side verification (<code>CSP connect-src 'none'</code>).</div>
+    <div><strong>Crossfoot v19.0.0</strong> &mdash; Automated mathematical tie-out (not a GAAP audit opinion or attestation). 100% client-side verification (<code>CSP connect-src 'none'</code>).</div>
   </footer>
 
   <script type="module" src="./main.js"></script>

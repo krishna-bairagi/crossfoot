@@ -56,7 +56,7 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
     expect(wb.unsupportedFormulaCount).toBe(1);
   });
 
-  test("1,990 financial, bond, quant/statistical, date, logical, lookup & text Excel functions + surgical OOXML byte-preservation verified (with live LibreOffice Calc parity when installed)", async () => {
+  test("2,000 financial, bond, quant/statistical, date, logical, lookup & text Excel functions + surgical OOXML byte-preservation verified (with live LibreOffice Calc parity when installed)", async () => {
     const dir = mkdtempSync(join(tmpdir(), "cf-lo-oracle-"));
     try {
       const rawBytes = buildCleanXlsxBytes([
@@ -2243,6 +2243,17 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
             ["FDB_V189_CV", { formula: "=FACTDOUBLE(15)" }],
             ["GCD_V189_CV", { formula: "=GCD(84,126,210)" }],
             ["LCM_V189_CV", { formula: "=LCM(14,21,35)" }],
+            // HISTORIC v19.0.0 (2,000 CANONICAL HANDLER ALIASES!! · 2,000/2,000 STRICTLY UNIQUE LIVE CALC ROWS · 65 ENTERPRISE SUPER-ENGINES!!): +10 Non-Duplicate Calc-24.2-native Math/Parity/ErrorFn/Web rows cross-asserted directly against v19.0.0 COM.MICROSOFT.{MROUND,MULTINOMIAL,QUOTIENT,SERIESSUM,SQRTPI,ISEVEN,ISODD,ERF,ERFC,ENCODEURL}!
+            ["MRD_V190_CP", { formula: "=MROUND(47,5)" }],
+            ["MNM_V190_CP", { formula: "=MULTINOMIAL(3,4,2)" }],
+            ["QUO_V190_CP", { formula: "=QUOTIENT(89,7)" }],
+            ["SRS_V190_CP", { formula: "=SERIESSUM(3,0,1,Data!D2:D5)" }],
+            ["SQP_V190_CP", { formula: "=SQRTPI(16)" }],
+            ["IEV_V190_CP", { formula: "=ISEVEN(42)" }],
+            ["IOD_V190_CP", { formula: "=ISODD(43)" }],
+            ["ERF_V190_CP", { formula: "=ERF(0.75)" }],
+            ["EFC_V190_CP", { formula: "=ERFC(0.75)" }],
+            ["ENU_V190_CP", { formula: '=ENCODEURL("Crossfoot v19 & 2000/2027")' }],
           ],
         },
       ]);
@@ -4535,6 +4546,17 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
         1989: 2027025, // COM.MICROSOFT.FACTDOUBLE(15) exact
         1990: 42, // COM.MICROSOFT.GCD(84,126,210) exact
         1991: 210, // COM.MICROSOFT.LCM(14,21,35) exact
+        // HISTORIC v19.0.0 (2,000 CANONICAL FNS!! · 2,000/2,000 STRICTLY UNIQUE LIVE CALC ROWS · 65 SUPER-ENGINES!!):
+        1992: 45, // COM.MICROSOFT.MROUND(47, 5) exact
+        1993: 1260, // COM.MICROSOFT.MULTINOMIAL(3, 4, 2) exact
+        1994: 12, // COM.MICROSOFT.QUOTIENT(89, 7) exact
+        1995: 128, // COM.MICROSOFT.SERIESSUM(3, 0, 1, [2,3,1,4]) = 2+9+9+108 = 128 exact
+        1996: Math.sqrt(16 * Math.PI), // COM.MICROSOFT.SQRTPI(16)
+        1997: true, // COM.MICROSOFT.ISEVEN(42)
+        1998: true, // COM.MICROSOFT.ISODD(43)
+        1999: 0.7111556336535152, // COM.MICROSOFT.ERF(0.75)
+        2000: 0.28884436634648486, // COM.MICROSOFT.ERFC(0.75)
+        2001: "Crossfoot%20v19%20%26%202000%2F2027", // COM.MICROSOFT.ENCODEURL exact
       };
 
       const parsedLocal = await parseXlsxBytes(rawBytes, "local.xlsx");
@@ -6333,6 +6355,31 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
         }
       }
 
+      // HISTORIC v19.0.0 (2,000 FNS!! · 65 SUPER-ENGINES!!): Cross-assert ALL 10 new OASIS OpenFormula COM.MICROSOFT.* Math/Parity/ErrorFn/Web handlers directly against B1992..B2001!
+      const v190CrossPairs: Array<[number, string]> = [
+        [1992, "=COM.MICROSOFT.MROUND(47,5)"],
+        [1993, "=COM.MICROSOFT.MULTINOMIAL(3,4,2)"],
+        [1994, "=COM.MICROSOFT.QUOTIENT(89,7)"],
+        [1995, "=COM.MICROSOFT.SERIESSUM(3,0,1,Data!D2:D5)"],
+        [1996, "=COM.MICROSOFT.SQRTPI(16)"],
+        [1997, "=COM.MICROSOFT.ISEVEN(42)"],
+        [1998, "=COM.MICROSOFT.ISODD(43)"],
+        [1999, "=COM.MICROSOFT.ERF(0.75)"],
+        [2000, "=COM.MICROSOFT.ERFC(0.75)"],
+        [2001, '=COM.MICROSOFT.ENCODEURL("Crossfoot v19 & 2000/2027")'],
+      ];
+      for (const [rowNum, addFormula] of v190CrossPairs) {
+        const addRes = evaluateFormula(addFormula, legacyCrossCtx);
+        expect(addRes.status).toBe("OK");
+        const oracleRaw = localModel.cells.get(`B${rowNum}`)!.evaluatedValue;
+        if (typeof oracleRaw === "string" || typeof oracleRaw === "boolean") {
+          expect(addRes.value).toBe(oracleRaw);
+        } else {
+          const localTol = Math.max(1e-10, 1e-13 * Math.abs(Number(oracleRaw)));
+          expect(Math.abs(Number(addRes.value) - Number(oracleRaw))).toBeLessThanOrEqual(localTol);
+        }
+      }
+
       // Surgical OOXML Export: original `xl/styles.xml` and `xl/worksheets/sheet1.xml` MUST be 100% BYTE-FOR-BYTE UNTOUCHED!
       const pack = await generateSamplePackBinary("meridian-board-pack");
       const pdf = await extractPdfFinancials(pack.pdfBytes, pdfjsLegacy as unknown as PdfJsModuleLike, {
@@ -6373,7 +6420,7 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
         expect(existsSync(loOutPath)).toBe(true);
         const parsedLo = await parseXlsxBytes(new Uint8Array(readFileSync(loOutPath)), "lo_recalc.xlsx");
         const modelSheet = parsedLo.sheets.find((s) => s.name === "Model")!;
-        // Verify EVERY SINGLE ONE of the 1800 oracle rows (B2..B1801) against REAL LibreOffice Calc!!
+        // Verify EVERY SINGLE ONE of the 2000 oracle rows (B2..B2001) against REAL LibreOffice Calc!!
         for (const rowStr of Object.keys(expectedByRow)) {
           const r = Number(rowStr);
           const cell = modelSheet.cells.get(`B${r}`)!;
@@ -6397,8 +6444,8 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
             expect(Math.abs(cell.evaluatedValue - cell.cachedValue)).toBeLessThanOrEqual(loTol);
           }
         }
-        // RT126-22: Cross-assert v13.6.0..v18.9.0 *_ADD & COM.MICROSOFT.* handlers directly against REAL LibreOffice Calc cached values!
-        for (const [rowNum, addFormula] of [...v136CrossPairs, ...v137CrossPairs, ...v138CrossPairs, ...v139CrossPairs, ...v140CrossPairs, ...v141CrossPairs, ...v142CrossPairs, ...v143CrossPairs, ...v144CrossPairs, ...v145CrossPairs, ...v146CrossPairs, ...v147CrossPairs, ...v148CrossPairs, ...v149CrossPairs, ...v150CrossPairs, ...v151CrossPairs, ...v152CrossPairs, ...v153CrossPairs, ...v154CrossPairs, ...v155CrossPairs, ...v156CrossPairs, ...v157CrossPairs, ...v158CrossPairs, ...v159CrossPairs, ...v160CrossPairs, ...v161CrossPairs, ...v162CrossPairs, ...v163CrossPairs, ...v164CrossPairs, ...v165CrossPairs, ...v166CrossPairs, ...v167CrossPairs, ...v168CrossPairs, ...v169CrossPairs, ...v170CrossPairs, ...v171CrossPairs, ...v172CrossPairs, ...v173CrossPairs, ...v174CrossPairs, ...v175CrossPairs, ...v176CrossPairs, ...v180CrossPairs, ...v181CrossPairs, ...v182CrossPairs, ...v183CrossPairs, ...v184CrossPairs, ...v185CrossPairs, ...v186CrossPairs, ...v187CrossPairs, ...v188CrossPairs, ...v189CrossPairs]) {
+        // RT126-22: Cross-assert v13.6.0..v19.0.0 *_ADD & COM.MICROSOFT.* handlers directly against REAL LibreOffice Calc cached values!
+        for (const [rowNum, addFormula] of [...v136CrossPairs, ...v137CrossPairs, ...v138CrossPairs, ...v139CrossPairs, ...v140CrossPairs, ...v141CrossPairs, ...v142CrossPairs, ...v143CrossPairs, ...v144CrossPairs, ...v145CrossPairs, ...v146CrossPairs, ...v147CrossPairs, ...v148CrossPairs, ...v149CrossPairs, ...v150CrossPairs, ...v151CrossPairs, ...v152CrossPairs, ...v153CrossPairs, ...v154CrossPairs, ...v155CrossPairs, ...v156CrossPairs, ...v157CrossPairs, ...v158CrossPairs, ...v159CrossPairs, ...v160CrossPairs, ...v161CrossPairs, ...v162CrossPairs, ...v163CrossPairs, ...v164CrossPairs, ...v165CrossPairs, ...v166CrossPairs, ...v167CrossPairs, ...v168CrossPairs, ...v169CrossPairs, ...v170CrossPairs, ...v171CrossPairs, ...v172CrossPairs, ...v173CrossPairs, ...v174CrossPairs, ...v175CrossPairs, ...v176CrossPairs, ...v180CrossPairs, ...v181CrossPairs, ...v182CrossPairs, ...v183CrossPairs, ...v184CrossPairs, ...v185CrossPairs, ...v186CrossPairs, ...v187CrossPairs, ...v188CrossPairs, ...v189CrossPairs, ...v190CrossPairs]) {
           const addRes = evaluateFormula(addFormula, legacyCrossCtx);
           expect(addRes.status).toBe("OK");
           const calcRaw = modelSheet.cells.get(`B${rowNum}`)!.cachedValue;
