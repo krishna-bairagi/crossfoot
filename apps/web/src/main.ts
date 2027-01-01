@@ -456,6 +456,8 @@ import {
   formatSafBiorefineryMarkdown,
   auditDacCarbonRemoval,
   formatDacCarbonRemovalMarkdown,
+  auditDesalinationWater,
+  formatDesalinationWaterMarkdown,
   formatChemUnitMoney,
   buildSaasAuditMemoMarkdown,
   buildSignOffLedgerCsv,
@@ -761,6 +763,7 @@ import {
   type GeothermalAuditReport,
   type SafAuditReport,
   type DacAuditReport,
+  type DesalAuditReport,
   type ReviewerSignOff,
   type RoundingMode,
   type SaasCohortAuditReport,
@@ -956,6 +959,7 @@ import {
   exportGeothermalEgsAuditXlsx,
   exportSafBiorefineryAuditXlsx,
   exportDacCarbonRemovalAuditXlsx,
+  exportDesalinationWaterAuditXlsx,
   exportSaasCohortAuditXlsx,
   exportSensitivityXlsx,
   exportSurgicalAuditedXlsx,
@@ -1240,6 +1244,7 @@ interface StudioState {
   geothermalReport: GeothermalAuditReport | null;
   safReport: SafAuditReport | null;
   dacReport: DacAuditReport | null;
+  desalReport: DesalAuditReport | null;
   dealRoomReport: DealRoomDiligenceReport | null;
   activeExcelRiskKind: string | null;
   excelRiskCursor: number;
@@ -1467,6 +1472,7 @@ const state: StudioState = {
   geothermalReport: null,
   safReport: null,
   dacReport: null,
+  desalReport: null,
   dealRoomReport: null,
   activeExcelRiskKind: null,
   excelRiskCursor: 0,
@@ -2302,6 +2308,8 @@ async function switchActiveBinderDoc(idx: number): Promise<void> {
   resetSafCopyState();
   state.dacReport = null;
   resetDacCopyState();
+  state.desalReport = null;
+  resetDesalCopyState();
   divRecapCopyGen++;
   if (divRecapCopyTimer) {
     clearTimeout(divRecapCopyTimer);
@@ -2602,6 +2610,8 @@ async function loadSamplePack(packId: string, opts?: { preserveBanner?: boolean 
   resetSafCopyState();
   state.dacReport = null;
   resetDacCopyState();
+  state.desalReport = null;
+  resetDesalCopyState();
   document.getElementById("binder-panel")?.classList.add("hidden");
   document.getElementById("model-diff-panel")?.classList.add("hidden");
   document.getElementById("export-model-diff-xlsx-btn")?.classList.add("hidden");
@@ -3161,6 +3171,12 @@ function recomputeReportAndRender(): void {
     else {
       state.dacReport = null;
       resetDacCopyState();
+    }
+    const desalPanelSolo = document.getElementById("desal-panel");
+    if (desalPanelSolo && !desalPanelSolo.classList.contains("hidden")) recomputeAndRenderDesalPanel();
+    else {
+      state.desalReport = null;
+      resetDesalCopyState();
     }
     return;
   }
@@ -4377,6 +4393,13 @@ function recomputeReportAndRender(): void {
   } else {
     state.dacReport = null;
     resetDacCopyState();
+  }
+  const desalPanel = document.getElementById("desal-panel");
+  if (desalPanel && !desalPanel.classList.contains("hidden")) {
+    recomputeAndRenderDesalPanel();
+  } else {
+    state.desalReport = null;
+    resetDesalCopyState();
   }
   // RT11-15: Keep #ixbrl-facts-view synced on materiality/rounding/recipe changes!
   if (state.ixbrlResult) {
@@ -5682,6 +5705,8 @@ function resetByodSessionState(): void {
   resetSafCopyState();
   state.dacReport = null;
   resetDacCopyState();
+  state.desalReport = null;
+  resetDesalCopyState();
   document.getElementById("binder-panel")?.classList.add("hidden");
   document.getElementById("model-diff-panel")?.classList.add("hidden");
   document.getElementById("export-model-diff-xlsx-btn")?.classList.add("hidden");
@@ -6733,6 +6758,7 @@ function wireEvents(): void {
       closeGeothermalPanel();
       closeSafPanel();
       closeDacPanel();
+      closeDesalPanel();
       return;
     }
 
@@ -7461,6 +7487,7 @@ function wireEvents(): void {
   wireGeothermalPanelEvents();
   wireSafPanelEvents();
   wireDacPanelEvents();
+  wireDesalPanelEvents();
   wireDealRoomPanelEvents();
   wireManualSnipDrag();
 }
@@ -7707,6 +7734,8 @@ function resetAllEngineReportState(): void {
   resetSafCopyState();
   state.dacReport = null;
   resetDacCopyState();
+  state.desalReport = null;
+  resetDesalCopyState();
   state.dealRoomReport = null;
   lastSensWorkbookFileName = "";
 }
@@ -10396,6 +10425,20 @@ function resetEnterpriseDrawersDomPart2(): void {
   if (dacGrid) clearChildren(dacGrid);
   const dacTbody = document.getElementById("dac-checks-tbody");
   if (dacTbody) clearChildren(dacTbody);
+  document.getElementById("desal-panel")?.classList.add("hidden");
+  document.getElementById("open-desal-btn")?.setAttribute("aria-expanded", "false");
+  state.desalReport = null;
+  const desalSummary = document.getElementById("desal-summary");
+  if (desalSummary) desalSummary.textContent = "";
+  const desalExpBtn = document.getElementById("desal-export-xlsx-btn") as HTMLButtonElement | null;
+  if (desalExpBtn) desalExpBtn.disabled = true;
+  const desalCopyBtn = document.getElementById("desal-copy-md-btn") as HTMLButtonElement | null;
+  resetDesalCopyState();
+  if (desalCopyBtn) desalCopyBtn.disabled = true;
+  const desalGrid = document.getElementById("desal-summary-grid");
+  if (desalGrid) clearChildren(desalGrid);
+  const desalTbody = document.getElementById("desal-checks-tbody");
+  if (desalTbody) clearChildren(desalTbody);
   const autoGrid = document.getElementById("auto-summary-grid");
   if (autoGrid) clearChildren(autoGrid);
   const autoTbody = document.getElementById("auto-checks-tbody");
@@ -55150,6 +55193,266 @@ function wireDacPanelEvents(): void {
       if (gen === dacCopyGen) {
         copyMdBtn.textContent = "Copy DAC Memo";
         showErrorBanner("Clipboard write blocked by browser — download DAC / CDR .xlsx instead.");
+      }
+    }
+  });
+}
+
+let desalCopyTimer: ReturnType<typeof setTimeout> | null = null;
+let desalCopyGen = 0;
+
+function resetDesalCopyState(): void {
+  desalCopyGen++;
+  if (desalCopyTimer) {
+    clearTimeout(desalCopyTimer);
+    desalCopyTimer = null;
+  }
+  const btn = document.getElementById("desal-copy-md-btn");
+  if (btn) btn.textContent = "Copy Desal Memo";
+}
+
+function closeDesalPanel(): void {
+  const panel = document.getElementById("desal-panel");
+  if (panel && !panel.classList.contains("hidden")) {
+    const restoreFocus = document.activeElement instanceof Node && panel.contains(document.activeElement);
+    panel.classList.add("hidden");
+    const openBtn = document.getElementById("open-desal-btn");
+    openBtn?.setAttribute("aria-expanded", "false");
+    resetDesalCopyState();
+    if (restoreFocus) (openBtn as HTMLButtonElement | null)?.focus();
+  }
+}
+
+function recomputeAndRenderDesalPanel(): void {
+  const summaryEl = document.getElementById("desal-summary");
+  const gridEl = document.getElementById("desal-summary-grid");
+  const tbody = document.getElementById("desal-checks-tbody");
+  const exportBtn = document.getElementById("desal-export-xlsx-btn") as HTMLButtonElement | null;
+  const copyBtn = document.getElementById("desal-copy-md-btn") as HTMLButtonElement | null;
+  if (!summaryEl || !gridEl || !tbody) return;
+  resetDesalCopyState();
+  clearChildren(gridEl);
+  clearChildren(tbody);
+
+  const activePdfRaw = state.pdfModel && (state.pdfModel.tables.length > 0 || state.pdfModel.narrativeClaims.length > 0) ? state.pdfModel : undefined;
+  const activePdf = activePdfRaw
+    ? applyTableScaleOverrides(activePdfRaw, state.tableScaleOverrides, state.roundingMode)
+    : undefined;
+  if (!state.xlsxModel && !activePdf) {
+    summaryEl.textContent = "Upload an Excel (.xlsx / .xlsm / .csv / .tsv) or PDF Desalination (SWRO) / WPA IWP model first.";
+    if (exportBtn) exportBtn.disabled = true;
+    if (copyBtn) copyBtn.disabled = true;
+    state.desalReport = null;
+    return;
+  }
+
+  const matDollars = Number(state.materialityMicro) / 1_000_000;
+  const matSelectEl = document.getElementById("materiality-select") as HTMLSelectElement | null;
+  const explicitZeroMat = Boolean(matSelectEl && (matSelectEl.value === "custom" || matSelectEl.value === "0") && matDollars === 0);
+  const opts = { materialityAbs: matDollars > 0 ? matDollars : explicitZeroMat ? 0 : undefined };
+  let report = state.xlsxModel
+    ? auditDesalinationWater(state.xlsxModel, opts)
+    : auditDesalinationWater(activePdf!, opts);
+  if (report.overallStatus === "INCOMPLETE" && state.xlsxModel && activePdf) {
+    const pdfRep = auditDesalinationWater(activePdf, opts);
+    if (pdfRep.overallStatus !== "INCOMPLETE") report = pdfRep;
+  }
+  state.desalReport = report;
+
+  const cleanUiText = (s: string): string =>
+    s.replace(/[\x00-\x1f\x7f-\x9f\u00AD\u061C\u200B-\u200F\u2028-\u202E\u2060-\u2069\uFEFF]/g, "");
+
+  if (report.overallStatus === "INCOMPLETE") {
+    summaryEl.textContent = cleanUiText(report.warnings[0] || "No Desalination (SWRO) / IWP schedule detected.");
+    if (exportBtn) exportBtn.disabled = true;
+    if (copyBtn) copyBtn.disabled = true;
+    return;
+  }
+  if (exportBtn) exportBtn.disabled = false;
+  if (copyBtn) copyBtn.disabled = false;
+
+  const m = report.metrics;
+  const ccy = report.currency || "USD";
+  const ccySym =
+    ccy === "USD" ? "$" : ccy === "EUR" ? "€" : ccy === "GBP" ? "£" : ccy === "JPY" ? "¥" : ccy === "CAD" ? "C$" : ccy === "AUD" ? "A$" : ccy === "NZD" ? "NZ$" : ccy === "HKD" ? "HK$" : ccy === "SGD" ? "S$" : ccy === "INR" ? "₹" : ccy === "KRW" ? "₩" : ccy === "CNY" ? "CN¥" : ccy === "CHF" ? "CHF " : ccy === "BRL" ? "R$" : ccy === "MXN" ? "MX$" : ccy === "TWD" ? "NT$" : ccy === "AED" ? "AED " : ccy === "SAR" ? "SAR " : ccy === "ILS" ? "₪" : `${ccy} `;
+  const isZeroDec = ccy === "JPY" || ccy === "KRW";
+  const fm = (v?: number) => {
+    if (v === undefined || !Number.isFinite(v)) return "—";
+    const neg = v < 0;
+    const a = Math.abs(v);
+    const body = a >= 1e12 ? `${(a / 1e12).toFixed(2)}T` : a >= 1e9 ? `${(a / 1e9).toFixed(2)}B` : a >= 1e6 ? `${(a / 1e6).toFixed(2)}M` : a >= 1e3 ? `${(a / 1e3).toFixed(2)}K` : isZeroDec ? Math.round(a).toLocaleString("en-US") : a.toFixed(2);
+    return `${neg ? "-" : ""}${ccySym}${body}`;
+  };
+  const fp = (v?: number) => (v !== undefined && Number.isFinite(v) ? `${v.toFixed(1)}%` : "—");
+  const fx = (v?: number) => (v !== undefined && Number.isFinite(v) ? `${v.toFixed(2)}x` : "—");
+  const warnSuffix = report.warnings.length > 0 ? ` · ⚠ ${report.warnings.length} note${report.warnings.length === 1 ? "" : "s"}` : "";
+  summaryEl.textContent = `Desalination IWP ${m.desalScore}/100 (${m.desalGrade}) · ${report.overallStatus} · Cap ${m.nameplateCapacityM3Day !== undefined ? `${m.nameplateCapacityM3Day.toLocaleString("en-US", { maximumFractionDigits: 0 })} m³/d` : "—"} · SEC ${m.specificEnergyKwhPerM3 !== undefined ? `${m.specificEnergyKwhPerM3.toFixed(2)} kWh/m³` : "—"} · DSCR ${fx(m.projectDscr)} · LLCR ${fx(m.llcr)} · ${report.passCount} Pass · ${report.watchCount} Watch · ${report.failCount} Fail${warnSuffix}`;
+
+  const cardSt = (list: DesalAuditReport["checks"]): "PASS" | "WATCH" | "FAIL" | "N/A" =>
+    list.length === 0 ? "N/A" : list.some((c) => c.status === "FAIL") ? "FAIL" : list.some((c) => c.status === "WATCH") ? "WATCH" : "PASS";
+  const addCard = (title: string, status: "PASS" | "WATCH" | "FAIL" | "N/A", lines: string[]) => {
+    const card = el("div", "covenant-card");
+    const head = el("div", "covenant-card-head");
+    head.appendChild(el("strong", "", title));
+    head.appendChild(
+      el(
+        "span",
+        `sev-badge ${status === "FAIL" ? "sev-red" : status === "WATCH" ? "sev-amber" : status === "N/A" ? "" : "sev-green"}`,
+        status,
+      ),
+    );
+    card.appendChild(head);
+    for (const ln of lines) card.appendChild(el("div", "mono-sm", ln));
+    gridEl.appendChild(card);
+  };
+
+  const cErr = report.checks.filter((c) => c.category === "Formula & Integrity Gate" && c.status !== "PASS");
+  const cCap = report.checks.filter((c) => c.category === "SWRO Capacity, Availability, SEC Energy & Plant CapEx");
+  const cRev = report.checks.filter((c) => c.category === "WPA Two-Part Tariff Revenue, OpEx CFADS & Capital Stack");
+  const cDebt = report.checks.filter((c) => c.category === "Project Debt Sizing (DSCR/LLCR), DSRA & WPA Concession Tail");
+  const cOff = report.checks.filter((c) => c.category === "Water Authority Offtaker Credit & Concentration");
+
+  if (cErr.length > 0) {
+    const errFail = cErr.some((c) => c.status === "FAIL");
+    addCard("Formula & Bounds Integrity Gate", errFail ? "FAIL" : "WATCH", [
+      `${cErr.length} integrity check${cErr.length === 1 ? "" : "s"} flagged on Desalination sheets`,
+      errFail ? "Desalination IWP project-finance closing blocked" : "Stale cached formula cells detected — recalculate workbook",
+    ]);
+  }
+  addCard("SWRO Capacity, SEC & CapEx", cardSt(cCap), [
+    `Avail: ${fp(m.availabilityPct)} · Output: ${m.annualWaterOutputMm3 !== undefined ? `${m.annualWaterOutputMm3.toFixed(1)} Mm³/yr` : "—"} · SEC: ${m.specificEnergyKwhPerM3 !== undefined ? `${m.specificEnergyKwhPerM3.toFixed(2)} kWh/m³` : "—"}`,
+    `Recovery: ${fp(m.membraneRecoveryPct)} · Total CapEx: ${fm(m.totalProjectCapex)}`,
+  ]);
+  addCard("WPA Revenue, CFADS & LTC", cardSt(cRev), [
+    `Rev: ${fm(m.totalAnnualRevenue)} · Cap Charge: ${fp(m.capacityChargeSharePct)}`,
+    `CFADS: ${fm(m.projectCfads)} · Senior LTC: ${fp(m.leverageLtcPct)}`,
+  ]);
+  addCard("Project DSCR, LLCR & WPA Tail", cardSt(cDebt), [
+    `DSCR: ${fx(m.projectDscr)} · LLCR: ${fx(m.llcr)}`,
+    `DSRA: ${m.dsraMonths !== undefined ? `${m.dsraMonths.toFixed(1)} mos` : "—"} · WPA: ${m.wpaTenorYrs !== undefined ? `${m.wpaTenorYrs.toFixed(0)}y` : "—"} (Debt ${m.debtTenorYrs !== undefined ? `${m.debtTenorYrs.toFixed(0)}y` : "—"})`,
+  ]);
+  if (cOff.length > 0 || report.offtakers.length > 0) {
+    addCard("Water Authority Credit Mix", cardSt(cOff), [
+      `Authorities: ${report.offtakers.length} · IG Share: ${fp(m.igOfftakerSharePct)}`,
+      `Lead Authority: ${fp(m.maxOfftakerSharePct)}${m.maxOfftakerName ? ` (${cleanUiText(m.maxOfftakerName)})` : ""}`,
+    ]);
+  }
+  if (report.warnings.length > 0) {
+    const warnLines = report.warnings.slice(0, 4).map(cleanUiText);
+    if (report.warnings.length > 4) warnLines.push(`(+${report.warnings.length - 4} more note${report.warnings.length - 4 === 1 ? "" : "s"})`);
+    addCard("Audit Scope Notes", "WATCH", warnLines);
+  }
+
+  const validSheetNames = new Set((state.xlsxModel?.sheets ?? []).map((s) => s.name.toLowerCase()));
+  for (const c of report.checks) {
+    const tr = el("tr");
+    tr.appendChild(el("td", "mono-sm", cleanUiText(c.id)));
+    const tdDesc = el("td");
+    tdDesc.appendChild(el("div", "fw-600", cleanUiText(c.title)));
+    tdDesc.appendChild(el("div", "mono-sm muted", cleanUiText(c.detail)));
+    tr.appendChild(tdDesc);
+    tr.appendChild(el("td", "mono-sm", cleanUiText(c.expected ?? "—")));
+    tr.appendChild(el("td", "mono-sm", cleanUiText(c.actual ?? "—")));
+    const tdRefs = el("td");
+    const seenRefKeys = new Set<string>();
+    const uniqRefs = c.refs.filter((r) => {
+      const k = `${r.sheet}!${r.address}`;
+      if (seenRefKeys.has(k)) return false;
+      seenRefKeys.add(k);
+      return true;
+    });
+    if (uniqRefs.length === 0) {
+      tdRefs.appendChild(el("span", "mono-sm muted", "—"));
+    } else {
+      uniqRefs.forEach((r, idx) => {
+        if (idx > 0) tdRefs.appendChild(document.createTextNode(" "));
+        if (validSheetNames.has(r.sheet.toLowerCase())) {
+          const btn = el("button", "cell-jump-btn mono-sm", cleanUiText(`${r.sheet}!${r.address}`));
+          btn.type = "button";
+          btn.addEventListener("click", () => jumpToWorkbookCell(r.sheet, r.address));
+          tdRefs.appendChild(btn);
+        } else {
+          tdRefs.appendChild(el("span", "mono-sm muted", cleanUiText(`${r.sheet}!${r.address}`)));
+        }
+      });
+    }
+    tr.appendChild(tdRefs);
+    const tdSt = el("td");
+    tdSt.appendChild(
+      el(
+        "span",
+        `sev-badge ${c.status === "FAIL" ? "sev-red" : c.status === "WATCH" ? "sev-amber" : "sev-green"}`,
+        c.status,
+      ),
+    );
+    tr.appendChild(tdSt);
+    tbody.appendChild(tr);
+  }
+}
+
+function wireDesalPanelEvents(): void {
+  const openBtn = document.getElementById("open-desal-btn");
+  const closeBtn = document.getElementById("close-desal-btn");
+  const panel = document.getElementById("desal-panel");
+  const exportXlsxBtn = document.getElementById("desal-export-xlsx-btn");
+  const copyMdBtn = document.getElementById("desal-copy-md-btn");
+
+  openBtn?.addEventListener("click", () => {
+    if (!panel) return;
+    const isHidden = panel.classList.contains("hidden");
+    if (isHidden) {
+      panel.classList.remove("hidden");
+      openBtn.setAttribute("aria-expanded", "true");
+      recomputeAndRenderDesalPanel();
+    } else {
+      closeDesalPanel();
+    }
+  });
+  closeBtn?.addEventListener("click", () => closeDesalPanel());
+
+  exportXlsxBtn?.addEventListener("click", () => {
+    if (!state.desalReport) recomputeAndRenderDesalPanel();
+    if (!state.desalReport || state.desalReport.overallStatus === "INCOMPLETE") return;
+    try {
+      const bytes = exportDesalinationWaterAuditXlsx(state.desalReport, state.engagement);
+      const base =
+        state.desalReport.sourceName
+          .replace(/\.(?:xlsx|xlsm|csv|tsv|pdf)$/i, "")
+          .replace(/[^A-Za-z0-9._-]+/g, "_")
+          .replace(/^\.+/, "")
+          .slice(0, 48) || "desalination_iwp";
+      triggerDownload(bytes, `${base}_Desalination_IWP_Audit.xlsx`, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+    } catch (err) {
+      showErrorBanner(`Desalination IWP .xlsx export failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  });
+
+  copyMdBtn?.addEventListener("click", async () => {
+    if (!state.desalReport) recomputeAndRenderDesalPanel();
+    if (!state.desalReport || state.desalReport.overallStatus === "INCOMPLETE") return;
+    const gen = ++desalCopyGen;
+    if (desalCopyTimer) {
+      clearTimeout(desalCopyTimer);
+      desalCopyTimer = null;
+    }
+    const md = formatDesalinationWaterMarkdown(state.desalReport)
+      .replace(/\r\n?/g, "\n")
+      .replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f\u00AD\u061C\u200B-\u200F\u2028-\u202E\u2060-\u2069\uFEFF]/g, "?");
+    copyMdBtn.textContent = "Copy Desal Memo";
+    try {
+      await navigator.clipboard.writeText(md);
+      if (gen !== desalCopyGen || panel?.classList.contains("hidden")) return;
+      copyMdBtn.textContent = "Copied Desal Memo ✓";
+      if (desalCopyTimer) clearTimeout(desalCopyTimer);
+      desalCopyTimer = setTimeout(() => {
+        if (gen !== desalCopyGen) return;
+        copyMdBtn.textContent = "Copy Desal Memo";
+        desalCopyTimer = null;
+      }, 2000);
+    } catch {
+      if (gen === desalCopyGen) {
+        copyMdBtn.textContent = "Copy Desal Memo";
+        showErrorBanner("Clipboard write blocked by browser — download Desalination .xlsx instead.");
       }
     }
   });

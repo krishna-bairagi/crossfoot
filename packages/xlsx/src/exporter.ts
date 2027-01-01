@@ -325,6 +325,7 @@ import {
   type GeothermalAuditReport,
   type SafAuditReport,
   type DacAuditReport,
+  type DesalAuditReport,
   type SaasCohortAuditReport,
   type EngagementMetadata,
   type ForensicAuditReport,
@@ -30201,5 +30202,159 @@ export function exportDacCarbonRemovalAuditXlsx(
   return buildCleanXlsxBytes([
     { name: "_Crossfoot_DAC_CDR", rows: [...metaRows, ...summaryRows, ...checkRows, ...warningRows] },
     { name: "_Crossfoot_DAC_Offtakers", rows: offtakerRows },
+  ]);
+}
+
+/**
+ * Export Institutional Desalination (SWRO) & Water-Reclamation IWP/WPA Project-Finance Audit
+ * to live-formula 2-tab `.xlsx` (`_Crossfoot_Desal_IWP` + `_Crossfoot_Desal_Offtakers`).
+ */
+export function exportDesalinationWaterAuditXlsx(
+  report: DesalAuditReport,
+  engagement?: EngagementMetadata,
+): Uint8Array {
+  const safeText = (v: unknown): string => {
+    const clean = String(v ?? "")
+      .replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g, " ")
+      .replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f\u00AD\u061C\u200B-\u200F\u2028-\u202E\u2060-\u2069\uFEFF]/g, "")
+      .replace(/\s+/g, " ")
+      .trim()
+      .slice(0, 32_760);
+    return /^[=+\-@\t\r]/.test(clean) ? `'${clean}` : clean;
+  };
+  const ccy = report.currency || "USD";
+  const isZeroDec = ccy === "JPY" || ccy === "KRW";
+  const moneyStyleIdx = ccy === "USD" ? 7 : isZeroDec ? 8 : 5;
+  const pctStyleIdx = 4;
+  const decStyleIdx = 5;
+
+  const rateStyleIdx = ccy === "USD" ? 6 : decStyleIdx;
+  const moneyCell = (v: number | undefined): SimpleSheetInput["rows"][number][number] =>
+    v !== undefined && Number.isFinite(v) ? { value: isZeroDec ? Math.round(v) : v, styleIdx: moneyStyleIdx } : "—";
+  const rateCell = (v: number | undefined): SimpleSheetInput["rows"][number][number] =>
+    v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: rateStyleIdx } : "—";
+  const pctCell = (v: number | undefined): SimpleSheetInput["rows"][number][number] =>
+    v !== undefined && Number.isFinite(v) ? { value: v / 100, styleIdx: pctStyleIdx } : "—";
+  const decCell = (v: number | undefined): SimpleSheetInput["rows"][number][number] =>
+    v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: decStyleIdx } : "—";
+
+  const m = report.metrics;
+  const metaRows: SimpleSheetInput["rows"] = [
+    ["Crossfoot Institutional Desalination (SWRO) & Water-Reclamation IWP/WPA Project-Finance Audit", safeText(`v${report.engineVersion}`)],
+    ["Desalination IWP / Water SPV", safeText(engagement?.clientName || report.sourceName)],
+    ["Period / Currency", safeText(`${engagement?.engagementPeriod || report.periodLabel} (${ccy})`)],
+    ["Prepared By / Reviewer", safeText(`${engagement?.preparedBy || "Crossfoot Engine"} / ${engagement?.reviewer || "Water Infrastructure & PPP Finance Desk"}`)],
+    ["Desalination IWP Integrity Score / Verdict", `${m.desalScore}/100 (${m.desalGrade}) · ${report.overallStatus}`],
+    ["Nameplate (m³/d) / Availability (%) / Annual Output (Mm³/yr) / SEC (kWh/m³)", decCell(m.nameplateCapacityM3Day), pctCell(m.availabilityPct), decCell(m.annualWaterOutputMm3), decCell(m.specificEnergyKwhPerM3)],
+    [`Membrane Rec (%) / LCOW (${ccy}/m³) / Total CapEx / Unit CapEx (${ccy}/(m³/d))`, pctCell(m.membraneRecoveryPct), rateCell(m.lcowPerM3), moneyCell(m.totalProjectCapex), moneyCell(m.unitCapexPerM3Day)],
+    [],
+  ];
+
+  const firstCheckRow = metaRows.length + 13; // 21
+  const lastCheckRow = Math.max(firstCheckRow, firstCheckRow + report.checks.length - 1);
+  const hasChecks = report.checks.length > 0;
+  const fTotal = hasChecks ? `=COUNTA(A${firstCheckRow}:A${lastCheckRow})` : "=0";
+  const fPass = hasChecks ? `=COUNTIF(F${firstCheckRow}:F${lastCheckRow},"PASS")` : "=0";
+  const fWarn = hasChecks ? `=COUNTIF(F${firstCheckRow}:F${lastCheckRow},"WATCH")` : "=0";
+  const fFail = hasChecks ? `=COUNTIF(F${firstCheckRow}:F${lastCheckRow},"FAIL")` : "=0";
+
+  const summaryRows: SimpleSheetInput["rows"] = [
+    ["Metric", "Value", "Formula / Metric 2", "Metric 3", "Metric 4"],
+    ["Total Checks Evaluated", { formula: fTotal, value: report.checks.length }, "Live COUNTA over Desalination IWP proof ledger"],
+    ["PASS Checks", { formula: fPass, value: report.passCount }, "Live COUNTIF = PASS"],
+    ["WATCH Checks", { formula: fWarn, value: report.watchCount }, "Live COUNTIF = WATCH"],
+    ["FAIL Checks", { formula: fFail, value: report.failCount }, "Live COUNTIF = FAIL"],
+    ["Live Formula Verdict", { formula: `=IF(B10=0,"INCOMPLETE",IF(B13>0,"FAIL",IF(B12>0,"WATCH","PASS")))`, value: report.overallStatus }, "Auto-recalculates in Excel & Calc"],
+    ["Total Annual Revenue / Project CFADS / Senior Debt / Leverage LTC (%)", moneyCell(m.totalAnnualRevenue), moneyCell(m.projectCfads), moneyCell(m.seniorProjectDebt), pctCell(m.leverageLtcPct)],
+    ["Project DSCR (x) / LLCR (x) / DSRA Runway (mos) / WPA Tenor (yrs)", decCell(m.projectDscr), decCell(m.llcr), decCell(m.dsraMonths), decCell(m.wpaTenorYrs)],
+    [`Blended Tariff (${ccy}/m³) / Cap Charge Share (%) / IG Authorities (%) / Lead Share (%)`, rateCell(m.blendedWpaTariffPerM3), pctCell(m.capacityChargeSharePct), pctCell(m.igOfftakerSharePct), pctCell(m.maxOfftakerSharePct)],
+    ["Desalination IWP Audit Scope", "SWRO Nameplate (m³/d, MIGD) & Availability Mass-Balance · SEC Osmotic Floor (>= 2.0 kWh/m³) & Membrane Recovery (40-55%) · EPC+Marine CapEx · WPA Two-Part Tariff (Capacity >= 55% + Variable) & CFADS · Sources=Uses & LTC · DSCR/LLCR/DSRA & WPA Concession Tail · Sovereign Water Authority IG Mix", "Crossfoot v20.7.0 · 82nd Super-Engine · 2,170 Canonical Functions"],
+    [],
+    ["Check ID", "Category", "Proof / Check", "Expected", "Actual", "Status", "Source Refs", "Detail"],
+  ];
+
+  const checkRows: SimpleSheetInput["rows"] = report.checks.map((c) => {
+    const uniqRefs = [...new Set(c.refs.map((r) => `${r.sheet}!${r.address}`))];
+    return [
+      safeText(c.id),
+      safeText(c.category),
+      safeText(c.title),
+      safeText(c.expected ?? "—"),
+      safeText(c.actual ?? "—"),
+      safeText(c.status),
+      safeText(uniqRefs.join(", ") || "—"),
+      safeText(c.detail),
+    ];
+  });
+
+  const offtakerRows: SimpleSheetInput["rows"] = [
+    ["Water Authority / WPA Offtaker", "Authority Group", "Credit Rating", "IG", "Contracted m³/day", `WPA Tariff (${ccy}/m³)`, "Share (%)"],
+  ];
+
+  if (report.offtakers.length > 0) {
+    let sumVol = 0;
+    let hasVol = false;
+    let sumSh = 0;
+    let hasSh = false;
+    let sumPriceW = 0;
+    let allPrice = true;
+    const firstRow = 2;
+    for (const o of report.offtakers) {
+      if (o.contractedM3Day !== undefined && Number.isFinite(o.contractedM3Day)) {
+        sumVol += o.contractedM3Day;
+        hasVol = true;
+        if (o.tariffPerM3 !== undefined && Number.isFinite(o.tariffPerM3)) {
+          sumPriceW += o.contractedM3Day * o.tariffPerM3;
+        } else {
+          allPrice = false;
+        }
+      } else {
+        allPrice = false;
+      }
+      if (o.sharePct !== undefined && Number.isFinite(o.sharePct)) {
+        sumSh += o.sharePct;
+        hasSh = true;
+      }
+      offtakerRows.push([
+        safeText(o.offtaker) || "—",
+        safeText(o.offtakerGroup) || "—",
+        safeText(o.creditRating ?? "—"),
+        o.isInvestmentGrade === true ? "Yes" : o.isInvestmentGrade === false ? "No" : "Unrated",
+        decCell(o.contractedM3Day),
+        rateCell(o.tariffPerM3),
+        pctCell(o.sharePct),
+      ]);
+    }
+    const lastRow = firstRow + report.offtakers.length - 1;
+    const waPrice = hasVol && allPrice && sumVol > 0 ? sumPriceW / sumVol : undefined;
+    offtakerRows.push([
+      "Total WPA Water Authorities",
+      "—",
+      "—",
+      "—",
+      hasVol ? { formula: `=SUM(E${firstRow}:E${lastRow})`, value: sumVol, styleIdx: decStyleIdx } : "—",
+      waPrice !== undefined ? { formula: `=SUMPRODUCT(E${firstRow}:E${lastRow},F${firstRow}:F${lastRow})/SUM(E${firstRow}:E${lastRow})`, value: waPrice, styleIdx: rateStyleIdx } : "—",
+      hasSh ? { formula: `=SUM(G${firstRow}:G${lastRow})`, value: sumSh / 100, styleIdx: pctStyleIdx } : "—",
+    ]);
+  } else {
+    offtakerRows.push([
+      "Consolidated WPA Water Authority Book (No Schedule)",
+      "—",
+      "—",
+      "—",
+      decCell(m.nameplateCapacityM3Day),
+      rateCell(m.blendedWpaTariffPerM3),
+      "—",
+    ]);
+  }
+
+  const warningRows: SimpleSheetInput["rows"] =
+    report.warnings.length > 0
+      ? [[], ["Warnings / Scope Notes", "Detail"], ...report.warnings.map((w, i) => [`WARN-${i + 1}`, safeText(w)])]
+      : [];
+
+  return buildCleanXlsxBytes([
+    { name: "_Crossfoot_Desal_IWP", rows: [...metaRows, ...summaryRows, ...checkRows, ...warningRows] },
+    { name: "_Crossfoot_Desal_Offtakers", rows: offtakerRows },
   ]);
 }

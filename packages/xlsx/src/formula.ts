@@ -1024,7 +1024,7 @@ function resolveComRefNodeStrict(
 ):
   | { kind: "ref"; refNode: Extract<ExprNode, { kind: "ref" | "range" }> }
   | { kind: "union"; areas: ExprNode[] }
-  | { kind: "non_ref"; resolvedNode?: ExprNode }
+  | { kind: "non_ref"; resolvedNode?: ExprNode; preEvaluated?: EvalResult }
   | { kind: "err"; err: EvalResult; is3d?: true } {
   const curDepth = Math.max(depth, ctx._refDepth ?? 0);
   if (curDepth > 12) return { kind: "err", err: { status: "ERROR", errorCode: "#REF!", reason: "Circular reference resolution depth exceeded." } };
@@ -1058,8 +1058,21 @@ function resolveComRefNodeStrict(
     const nextNames = new Set(ctx._activeNames ?? []);
     nextNames.add(letKey);
     const sub = resolveComRefNodeStrict(parsed.ast, { ...ctx, _activeNames: nextNames, _refDepth: curDepth + 1 }, curDepth + 1);
-    if (sub.kind === "non_ref") return { kind: "non_ref", resolvedNode: sub.resolvedNode ?? parsed.ast };
+    if (sub.kind === "non_ref") return { kind: "non_ref", resolvedNode: sub.resolvedNode ?? parsed.ast, ...(sub.preEvaluated ? { preEvaluated: sub.preEvaluated } : {}) };
     return sub;
+  }
+  // RT194-04: Support LAMBDA invocation (e.g. LAMBDA(x, x)(Sheet1!A1:D4)) returning a reference!
+  if (node.kind === "invoke") {
+    const childCtx: EvalContext = { ...ctx, _refDepth: curDepth + 1 };
+    const ev = evaluateAst(node, { ...childCtx, _arrayContext: true });
+    if (ev.status !== "OK") {
+      return { kind: "err", err: ev.status === "ERROR" ? cleanComErr(ev) : { status: "UNSUPPORTED", ...(ev.reason ? { reason: ev.reason } : {}) } };
+    }
+    if (ev.refNode) {
+      if (isRef3d(ev.refNode, ctx.currentSheet)) return { kind: "err", err: { status: "ERROR", errorCode: "#VALUE!" }, is3d: true };
+      return { kind: "ref", refNode: ev.refNode };
+    }
+    return { kind: "non_ref", preEvaluated: ev };
   }
   if (node.kind !== "call") return { kind: "non_ref", resolvedNode: node };
   // RT193-05: Support multi-area __UNION__ inside defined names, IF, and CHOOSE!
@@ -1067,6 +1080,18 @@ function resolveComRefNodeStrict(
     return { kind: "union", areas: node.args };
   }
   const childCtx: EvalContext = { ...ctx, _refDepth: curDepth + 1 };
+  // RT194-04: Support LET(..., body) returning a reference or value in a single pass!
+  if (node.fn === "LET" || node.fn === "_XLFN.LET") {
+    const ev = evaluateAst(node, { ...childCtx, _arrayContext: true });
+    if (ev.status !== "OK") {
+      return { kind: "err", err: ev.status === "ERROR" ? cleanComErr(ev) : { status: "UNSUPPORTED", ...(ev.reason ? { reason: ev.reason } : {}) } };
+    }
+    if (ev.refNode) {
+      if (isRef3d(ev.refNode, ctx.currentSheet)) return { kind: "err", err: { status: "ERROR", errorCode: "#VALUE!" }, is3d: true };
+      return { kind: "ref", refNode: ev.refNode };
+    }
+    return { kind: "non_ref", preEvaluated: ev };
+  }
   if (node.fn === "OFFSET" || node.fn === "OFFSET_ADD" || node.fn === "LEGACY.OFFSET" || node.fn === "COM.MICROSOFT.OFFSET") {
     const isStrict = node.fn !== "OFFSET";
     const r = resolveOffsetRefNode(node.args, childCtx, isStrict);
@@ -1117,7 +1142,23 @@ function resolveComRefNodeStrict(
   if (node.fn === "INDEX" || node.fn === "INDEX_ADD" || node.fn === "LEGACY.INDEX" || node.fn === "COM.MICROSOFT.INDEX") {
     if (node.args.length < 2 || node.args.length > 3) return { kind: "err", err: { status: "ERROR", errorCode: "#VALUE!" } };
     const base = resolveComRefNodeStrict(node.args[0]!, childCtx, curDepth + 1);
-    if (base.kind !== "ref") return base.kind === "err" ? base : { kind: "non_ref", resolvedNode: node };
+    if (base.kind === "err") return base;
+    if (base.kind !== "ref") {
+      // RT194-04: Never return raw INDEX(volatile_non_ref, ...) for caller re-eval! Evaluate INDEX once using resolved base!
+      const baseExpr = base.kind === "non_ref" ? (base.resolvedNode ?? node.args[0]!) : node.args[0]!;
+      const baseVal =
+        base.kind === "non_ref" && base.preEvaluated
+          ? base.preEvaluated
+          : evaluateAst(baseExpr, { ...childCtx, _arrayContext: true });
+      if (baseVal.status !== "OK") {
+        return { kind: "err", err: baseVal.status === "ERROR" ? cleanComErr(baseVal) : { status: "UNSUPPORTED", ...(baseVal.reason ? { reason: baseVal.reason } : {}) } };
+      }
+      if (baseVal.refNode) {
+        if (isRef3d(baseVal.refNode, ctx.currentSheet)) return { kind: "err", err: { status: "ERROR", errorCode: "#VALUE!" }, is3d: true };
+        return { kind: "non_ref", preEvaluated: baseVal };
+      }
+      return { kind: "non_ref", preEvaluated: baseVal };
+    }
     const baseRef = base.refNode;
     const rRes = evalComScalarSinglePass(node.args[1]!, childCtx, { allowBoolean: false });
     if (rRes.status !== "OK") return { kind: "err", err: rRes.status === "ERROR" ? cleanComErr(rRes) : { status: "UNSUPPORTED", ...(rRes.reason ? { reason: rRes.reason } : {}) } };
@@ -19253,70 +19294,133 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     case "DSUM":
     case "DSUM_ADD":
     case "LEGACY.DSUM":
+    case "COM.MICROSOFT.DSUM":
     case "DAVERAGE":
     case "DAVERAGE_ADD":
     case "LEGACY.DAVERAGE":
+    case "COM.MICROSOFT.DAVERAGE":
     case "DCOUNT":
     case "DCOUNT_ADD":
     case "LEGACY.DCOUNT":
+    case "COM.MICROSOFT.DCOUNT":
     case "DCOUNTA":
     case "DCOUNTA_ADD":
     case "LEGACY.DCOUNTA":
+    case "COM.MICROSOFT.DCOUNTA":
     case "DMAX":
     case "DMAX_ADD":
     case "LEGACY.DMAX":
+    case "COM.MICROSOFT.DMAX":
     case "DMIN":
     case "DMIN_ADD":
     case "LEGACY.DMIN":
+    case "COM.MICROSOFT.DMIN":
     case "DGET":
     case "DGET_ADD":
     case "LEGACY.DGET":
+    case "COM.MICROSOFT.DGET":
     case "DPRODUCT":
     case "DPRODUCT_ADD":
     case "LEGACY.DPRODUCT":
+    case "COM.MICROSOFT.DPRODUCT":
     case "DSTDEV":
     case "DSTDEV_ADD":
     case "LEGACY.DSTDEV":
+    case "COM.MICROSOFT.DSTDEV":
     case "DSTDEVP":
     case "DSTDEVP_ADD":
     case "LEGACY.DSTDEVP":
     case "DVAR":
     case "DVAR_ADD":
     case "LEGACY.DVAR":
+    case "COM.MICROSOFT.DVAR":
     case "DVARP":
     case "DVARP_ADD":
     case "LEGACY.DVARP": {
+      const isComDb = fn.startsWith("COM.MICROSOFT.");
       const isLegacyDb = fn.startsWith("LEGACY.");
-      const isAddDb = fn.endsWith("_ADD");
-      const baseDbFn = isLegacyDb ? fn.slice(7) : isAddDb ? fn.slice(0, -4) : fn;
-      if (args.length !== 3 || ((isLegacyDb || isAddDb) && args.some((a) => a.kind === "empty_arg"))) {
+      const isAddDb = fn.endsWith("_ADD") || isComDb;
+      const baseDbFn = isComDb ? fn.slice(14) : isLegacyDb ? fn.slice(7) : fn.endsWith("_ADD") ? fn.slice(0, -4) : fn;
+      if (args.length !== 3) return { status: "ERROR", errorCode: "#VALUE!" };
+      if ((isLegacyDb || fn.endsWith("_ADD")) && args.some((a) => a.kind === "empty_arg")) {
         return { status: "ERROR", errorCode: "#VALUE!" };
       }
-      const dbNode = resolveAstToRefNode(args[0]!, ctx);
-      if (!dbNode) {
-        const ev0 = evaluateAst(args[0]!, ctx);
-        if (ev0.status !== "OK") return ev0;
+      if (isComDb && (args[0]!.kind === "empty_arg" || args[2]!.kind === "empty_arg")) {
         return { status: "ERROR", errorCode: "#VALUE!" };
       }
-      const critNode = resolveAstToRefNode(args[2]!, ctx);
-      if (!critNode) {
-        const ev2 = evaluateAst(args[2]!, ctx);
-        if (ev2.status !== "OK") return ev2;
-        return { status: "ERROR", errorCode: "#VALUE!" };
+      let dbCtx = ctx;
+      if (isComDb) {
+        const prep = prepareComStatSinglePass(args, ctx);
+        if (!prep.ok) return prep.err;
+        dbCtx = prep.evalCtx;
+      }
+      let dbNode: Extract<ExprNode, { kind: "ref" | "range" }> | null;
+      let critNode: Extract<ExprNode, { kind: "ref" | "range" }> | null;
+      if (isComDb) {
+        const rDb = resolveComRefNodeStrict(args[0]!, dbCtx);
+        if (rDb.kind === "err") return rDb.err;
+        // RT194-04: Return #VALUE! directly on __UNION__ (no re-eval & no UNSUPPORTED leak) and reuse preEvaluated!
+        if (rDb.kind === "union") return { status: "ERROR", errorCode: "#VALUE!" };
+        if (rDb.kind !== "ref") {
+          const ev0 = rDb.preEvaluated ?? evaluateAst(rDb.resolvedNode ?? args[0]!, dbCtx);
+          if (ev0.status !== "OK") return ev0.status === "ERROR" ? cleanComErr(ev0) : { status: "UNSUPPORTED", ...(ev0.reason ? { reason: ev0.reason } : {}) };
+          return { status: "ERROR", errorCode: "#VALUE!" };
+        }
+        dbNode = rDb.refNode;
+        const rCrit = resolveComRefNodeStrict(args[2]!, dbCtx);
+        if (rCrit.kind === "err") return rCrit.err;
+        if (rCrit.kind === "union") return { status: "ERROR", errorCode: "#VALUE!" };
+        if (rCrit.kind !== "ref") {
+          const ev2 = rCrit.preEvaluated ?? evaluateAst(rCrit.resolvedNode ?? args[2]!, dbCtx);
+          if (ev2.status !== "OK") return ev2.status === "ERROR" ? cleanComErr(ev2) : { status: "UNSUPPORTED", ...(ev2.reason ? { reason: ev2.reason } : {}) };
+          return { status: "ERROR", errorCode: "#VALUE!" };
+        }
+        critNode = rCrit.refNode;
+      } else {
+        dbNode = resolveAstToRefNode(args[0]!, dbCtx);
+        if (!dbNode) {
+          const ev0 = evaluateAst(args[0]!, dbCtx);
+          if (ev0.status !== "OK") return ev0;
+          return { status: "ERROR", errorCode: "#VALUE!" };
+        }
+        critNode = resolveAstToRefNode(args[2]!, dbCtx);
+        if (!critNode) {
+          const ev2 = evaluateAst(args[2]!, dbCtx);
+          if (ev2.status !== "OK") return ev2;
+          return { status: "ERROR", errorCode: "#VALUE!" };
+        }
       }
       if (dbNode.kind !== "range" || critNode.kind !== "range") {
         return { status: "ERROR", errorCode: "#VALUE!" };
       }
       // RT21-11: Use lazy matrix reading so errors in UNMATCHED rows or UNUSED columns never abort D*!
-      const dbMat = readRangeMatrix2DLazy(dbNode, ctx);
-      if (dbMat.status !== "OK") return dbMat;
-      const critMat = readRangeMatrix2DLazy(critNode, ctx);
-      if (critMat.status !== "OK") return critMat;
+      const dbMat = readRangeMatrix2DLazy(dbNode, dbCtx);
+      if (dbMat.status !== "OK") {
+        return isComDb
+          ? dbMat.status === "ERROR"
+            ? cleanComErr(dbMat)
+            : { status: "UNSUPPORTED", ...(dbMat.reason ? { reason: dbMat.reason } : {}) }
+          : dbMat;
+      }
+      const critMat = readRangeMatrix2DLazy(critNode, dbCtx);
+      if (critMat.status !== "OK") {
+        return isComDb
+          ? critMat.status === "ERROR"
+            ? cleanComErr(critMat)
+            : { status: "UNSUPPORTED", ...(critMat.reason ? { reason: critMat.reason } : {}) }
+          : critMat;
+      }
       if (dbMat.rows < 2 || critMat.rows < 2) return { status: "ERROR", errorCode: "#VALUE!" };
 
       const dbHeaders: string[] = [];
       for (const hCell of dbMat.grid[0]!) {
-        if (hCell.status !== "OK") return hCell;
+        if (hCell.status !== "OK") {
+          return isComDb
+            ? hCell.status === "ERROR"
+              ? cleanComErr(hCell)
+              : { status: "UNSUPPORTED", ...(hCell.reason ? { reason: hCell.reason } : {}) }
+            : hCell;
+        }
         dbHeaders.push(String(hCell.value ?? "").trim().toLowerCase());
       }
 
@@ -19326,21 +19430,50 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       } else {
         // RT132-15: Unwrap 1x1 non-3D range for D* `field` arg and reject multi-cell/3D ranges with #VALUE!
         const fa = args[1]!;
-        if (isAddDb && fa.kind === "range" && (Boolean(fa.start.sheetEnd || fa.end.sheetEnd) || Boolean(fa.start.sheet?.includes(":")) || (fa.end.sheet && fa.start.sheet !== fa.end.sheet) || fa.start.col !== fa.end.col || fa.start.row !== fa.end.row)) {
-          return { status: "ERROR", errorCode: "#VALUE!" };
+        let fRes: EvalResult;
+        if (isComDb) {
+          // RT194-14: Resolve reference-returning field args (e.g. COM.MICROSOFT.INDIRECT("Sheet1!C1")) via resolveComRefNodeStrict first!
+          const rField = resolveComRefNodeStrict(fa, dbCtx);
+          if (rField.kind === "err") {
+            fRes = rField.err;
+          } else if (rField.kind === "union") {
+            fRes = { status: "ERROR", errorCode: "#VALUE!" };
+          } else if (rField.kind === "ref") {
+            if (rField.refNode.kind === "range") {
+              if (rField.refNode.start.col !== rField.refNode.end.col || rField.refNode.start.row !== rField.refNode.end.row) {
+                fRes = { status: "ERROR", errorCode: "#VALUE!" };
+              } else {
+                fRes = dbCtx.getCellValue(rField.refNode.start.sheet ?? dbCtx.currentSheet, rField.refNode.start.col, rField.refNode.start.row);
+              }
+            } else {
+              fRes = dbCtx.getCellValue(rField.refNode.ref.sheet ?? dbCtx.currentSheet, rField.refNode.ref.col, rField.refNode.ref.row);
+            }
+          } else {
+            fRes = rField.preEvaluated ?? evalComScalarSinglePass(rField.resolvedNode ?? fa, dbCtx, { allowBoolean: false });
+          }
+        } else {
+          if (isAddDb && fa.kind === "range" && (Boolean(fa.start.sheetEnd || fa.end.sheetEnd) || Boolean(fa.start.sheet?.includes(":")) || (fa.end.sheet && fa.start.sheet !== fa.end.sheet) || fa.start.col !== fa.end.col || fa.start.row !== fa.end.row)) {
+            return { status: "ERROR", errorCode: "#VALUE!" };
+          }
+          fRes =
+            fa.kind === "range" && fa.start.col === fa.end.col && fa.start.row === fa.end.row && !fa.start.sheetEnd && !fa.end.sheetEnd && !fa.start.sheet?.includes(":") && (!fa.end.sheet || fa.start.sheet === fa.end.sheet)
+              ? dbCtx.getCellValue(fa.start.sheet ?? dbCtx.currentSheet, fa.start.col, fa.start.row)
+              : evaluateAst(fa, dbCtx);
         }
-        const fRes =
-          fa.kind === "range" && fa.start.col === fa.end.col && fa.start.row === fa.end.row && !fa.start.sheetEnd && !fa.end.sheetEnd && !fa.start.sheet?.includes(":") && (!fa.end.sheet || fa.start.sheet === fa.end.sheet)
-            ? ctx.getCellValue(fa.start.sheet ?? ctx.currentSheet, fa.start.col, fa.start.row)
-            : evaluateAst(fa, ctx);
-        if (fRes.status !== "OK") return fRes;
+        if (fRes.status !== "OK") {
+          return isComDb
+            ? fRes.status === "ERROR"
+              ? cleanComErr(fRes)
+              : { status: "UNSUPPORTED", ...(fRes.reason ? { reason: fRes.reason } : {}) }
+            : fRes;
+        }
         if (fRes.matrixErrors) { const fe = Object.values(fRes.matrixErrors)[0]; if (fe) return { status: "ERROR", errorCode: fe }; }
         if (isAddDb && ((fRes.matrix && (fRes.matrix.length !== 1 || (fRes.matrix[0]?.length ?? 0) !== 1)) || fRes.lambda)) return { status: "ERROR", errorCode: "#VALUE!" };
         // RT80-14: Blank cell reference for `field` returns #VALUE! in Excel/Calc (omitted empty_arg handled above!)
         if (fRes.value === null || fRes.value === undefined) {
           return { status: "ERROR", errorCode: "#VALUE!" };
         } else if (typeof fRes.value === "number") {
-          if (!Number.isFinite(fRes.value)) return { status: "ERROR", errorCode: "#VALUE!" };
+          if (!Number.isFinite(fRes.value)) return { status: "ERROR", errorCode: isComDb ? "#NUM!" : "#VALUE!" };
           const idx = Math.trunc(fRes.value);
           if (idx < 1 || idx > dbMat.cols) return { status: "ERROR", errorCode: "#VALUE!" };
           fieldColIdx = idx - 1;
@@ -19358,7 +19491,13 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
 
       const critColMap: number[] = [];
       for (const chCell of critMat.grid[0]!) {
-        if (chCell.status !== "OK") return chCell;
+        if (chCell.status !== "OK") {
+          return isComDb
+            ? chCell.status === "ERROR"
+              ? cleanComErr(chCell)
+              : { status: "UNSUPPORTED", ...(chCell.reason ? { reason: chCell.reason } : {}) }
+            : chCell;
+        }
         const key = String(chCell.value ?? "").trim().toLowerCase();
         critColMap.push(key ? dbHeaders.indexOf(key) : -1);
       }
@@ -19376,7 +19515,11 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
             const cCell = critRow[cc]!;
             if (cCell.status !== "OK") {
               // RT80-14: Propagate error cells in criteria range instead of silently returning 0!
-              return cCell;
+              return isComDb
+                ? cCell.status === "ERROR"
+                  ? cleanComErr(cCell)
+                  : { status: "UNSUPPORTED", ...(cCell.reason ? { reason: cCell.reason } : {}) }
+                : cCell;
             }
             const cVal = cCell.value;
             // RT21-06: Only truly blank cells (null/undefined) mean "no filter"; explicit "" matches empty strings!
@@ -19395,6 +19538,9 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
             } else {
               const targetCell = dbRow[targetCol]!;
               if (targetCell.status !== "OK") {
+                if (isComDb && (targetCell.status === "UNSUPPORTED" || (targetCell.status === "ERROR" && (targetCell.errorCode === "#CYCLE!" || /^Circular\b/i.test(targetCell.reason ?? ""))))) {
+                  return targetCell.status === "ERROR" ? cleanComErr(targetCell) : { status: "UNSUPPORTED", ...(targetCell.reason ? { reason: targetCell.reason } : {}) };
+                }
                 branchOk = false;
                 break;
               }
@@ -19415,15 +19561,19 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
           const fc = dbRow[fieldColIdx]!;
           if (fc.status !== "OK") {
             // RT81-15: Never swallow UNSUPPORTED or Circular reference errors in DCOUNT/DCOUNTA!
-            if (fc.status === "UNSUPPORTED" || (fc.status === "ERROR" && fc.errorCode === "#CYCLE!")) {
-              return fc;
+            if (fc.status === "UNSUPPORTED" || (fc.status === "ERROR" && (fc.errorCode === "#CYCLE!" || /^Circular\b/i.test(fc.reason ?? "")))) {
+              return isComDb
+                ? fc.status === "ERROR"
+                  ? cleanComErr(fc)
+                  : { status: "UNSUPPORTED", ...(fc.reason ? { reason: fc.reason } : {}) }
+                : fc;
             }
             if (baseDbFn === "DCOUNT") continue;
             if (baseDbFn === "DCOUNTA") {
               matchedCells.push("__ERR__");
               continue;
             }
-            return fc;
+            return isComDb ? cleanComErr(fc) : fc;
           }
           matchedCells.push(fc.value);
         }
@@ -19440,12 +19590,20 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       }
       if (baseDbFn === "DCOUNT") {
         if (fieldColIdx === null) return { status: "OK", value: matchedRowCount };
+        // RT194-13: Return #NUM! on non-finite numeric matched cells in DCOUNT_ADD / COM.MICROSOFT.DCOUNT!
+        if (isAddDb && matchedCells.some((v) => typeof v === "number" && !Number.isFinite(v))) {
+          return { status: "ERROR", errorCode: "#NUM!" };
+        }
         let cnt = 0;
         for (const v of matchedCells) if (typeof v === "number") cnt++;
         return { status: "OK", value: cnt };
       }
       if (baseDbFn === "DCOUNTA") {
         if (fieldColIdx === null) return { status: "OK", value: matchedRowCount };
+        // RT194-13: Return #NUM! on non-finite numeric matched cells in DCOUNTA_ADD / COM.MICROSOFT.DCOUNTA!
+        if (isAddDb && matchedCells.some((v) => typeof v === "number" && !Number.isFinite(v))) {
+          return { status: "ERROR", errorCode: "#NUM!" };
+        }
         // RT21-11: In Excel/Calc, DCOUNTA counts any non-null cell (including explicit "" strings and error cells)!
         let cnt = 0;
         for (const v of matchedCells) if (v !== null && v !== undefined) cnt++;
@@ -21098,7 +21256,13 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
         if (probe0.lambda || probe0.matrix || typeof probe0.value === "boolean") return { status: "ERROR", errorCode: "#VALUE!" };
       }
       const refRes = resolveIndirectRefNode(args, ctx, isStrictInd);
-      if (refRes.status !== "OK") return refRes;
+      if (refRes.status !== "OK") {
+        // RT194-14: Never leak internal "__3D_REF__" sentinel reason to external INDIRECT callers!
+        if (refRes.status === "ERROR" && refRes.reason === "__3D_REF__") {
+          return { status: "ERROR", errorCode: refRes.errorCode ?? "#VALUE!" };
+        }
+        return refRes;
+      }
       const parsedRef = refRes.refNode!;
       if (parsedRef.kind === "ref") {
         const sh = parsedRef.ref.sheet ?? ctx.currentSheet;
@@ -28109,6 +28273,10 @@ function resolveIndirectRefNode(
         return { status: "ERROR", errorCode: "#REF!" };
       }
     }
+  }
+  // RT194-14: Reject direct 3D sheet-range syntax inside INDIRECT("Sheet1:Sheet2!A1:D4") with tagged #VALUE!
+  if (isA1 && /^(?:'[^']+:[^']+'|[A-Za-z0-9_.\- ]+:[A-Za-z0-9_.\- ]+)!/.test(refText)) {
+    return { status: "ERROR", errorCode: "#VALUE!", reason: "__3D_REF__" };
   }
   const parsedRef = isA1
     ? parseIndirectA1Ref(refText, childCtx)

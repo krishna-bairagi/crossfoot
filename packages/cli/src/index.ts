@@ -405,6 +405,8 @@ import {
   formatSafBiorefineryMarkdown,
   auditDacCarbonRemoval,
   formatDacCarbonRemovalMarkdown,
+  auditDesalinationWater,
+  formatDesalinationWaterMarkdown,
   runSaasCohortAudit,
   runThreeStatementModelAudit,
   runValuationAudit,
@@ -598,6 +600,7 @@ import {
   exportGeothermalEgsAuditXlsx,
   exportSafBiorefineryAuditXlsx,
   exportDacCarbonRemovalAuditXlsx,
+  exportDesalinationWaterAuditXlsx,
   exportSaasCohortAuditXlsx,
   exportSensitivityXlsx,
   exportSurgicalAuditedXlsx,
@@ -1054,6 +1057,11 @@ const VALUE_FLAGS = new Set([
   "max-parasitic-pct",
   "max-capex-tpy",
   "min-contracted-offtake-pct",
+  "min-availability-pct",
+  "max-sec-kwh-m3",
+  "max-capex-m3d",
+  "min-cap-charge-pct",
+  "min-wpa-tenor-yrs",
   "currency",
   "rounding",
   "locale",
@@ -1844,6 +1852,12 @@ Usage:
   crossfoot saf <model.xlsx|xlsm|csv|tsv|pdf>
     [--min-util-pct <pct>] [--max-ci <kgCO2e/MMBtu>] [--max-capex-gal-yr <$/gal-yr>] [--max-ltc-pct <pct>] [--min-dscr <x>] [--min-llcr <x>] [--min-dsra-mos <mos>] [--min-offtake-walt-yrs <yrs>] [--min-feedstock-cov-pct <pct>] [--min-take-or-pay-pct <pct>] [--min-ig-offtaker-pct <pct>] [--max-single-offtaker-pct <pct>] [--materiality <$>] [--currency <ISO>] [--client <name>] [--period <label>] [--prepared-by <init>] [--reviewer <init>]
     [--out-xlsx <saf_audit.xlsx>] [--out-memo <saf_audit.md>] [--json] [--fail-on-red]
+  crossfoot dac <model.xlsx|xlsm|csv|tsv|pdf>
+    [--min-util-pct <pct>] [--max-parasitic-pct <pct>] [--max-capex-tpy <$/t-yr>] [--max-ltc-pct <pct>] [--min-dscr <x>] [--min-llcr <x>] [--min-dsra-mos <mos>] [--min-offtake-walt-yrs <yrs>] [--min-contracted-offtake-pct <pct>] [--min-ig-offtaker-pct <pct>] [--max-single-offtaker-pct <pct>] [--materiality <$>] [--currency <ISO>] [--client <name>] [--period <label>] [--prepared-by <init>] [--reviewer <init>]
+    [--out-xlsx <dac_audit.xlsx>] [--out-memo <dac_audit.md>] [--json] [--fail-on-red]
+  crossfoot desal <model.xlsx|xlsm|csv|tsv|pdf>
+    [--min-availability-pct <pct>] [--max-sec-kwh-m3 <kwh>] [--max-capex-m3d <$/m3d>] [--min-cap-charge-pct <pct>] [--max-ltc-pct <pct>] [--min-dscr <x>] [--min-llcr <x>] [--min-dsra-mos <mos>] [--min-wpa-tenor-yrs <yrs>] [--min-ig-offtaker-pct <pct>] [--materiality <$>] [--currency <ISO>] [--client <name>] [--period <label>] [--prepared-by <init>] [--reviewer <init>]
+    [--out-xlsx <desal_audit.xlsx>] [--out-memo <desal_audit.md>] [--json] [--fail-on-red]
 
   crossfoot diligence <filing.pdf|ixbrl.htm|model.xlsx|csv> [companion.xlsx|pdf]
     [--period <label>] [--prior-period <label>] [--current-period <label>] [--materiality <$>]
@@ -2288,7 +2302,7 @@ export async function runCli(argv: string[]): Promise<number> {
 
   const matStr = String(flags.get("materiality") ?? "0");
   // RT23-19: Commands with decimal dollar materiality (`debt`, `captable`, `saas`, `fx`, `valuation`, `diligence`) validate materiality directly!
-  const DECIMAL_MAT_CMDS = new Set(["dac", "saf", "geothermal", "cpace", "solartransfer", "fiberabs", "rmbswarehouse", "nuclearsmr", "offshorewind", "lng", "minerals", "engineabs", "hydrogen", "tower", "bess", "semifab", "ccp", "contveh", "powerppa", "stadium", "eca", "lifeset", "music", "elabs", "litfin", "msr", "eln", "timo", "ils", "slabs", "ccabs", "wbs", "munirev", "por", "autoabs", "mediaip", "gpuspv", "taxeq", "royalty", "shipping", "credebt", "carbon", "subline", "ppp", "eetc", "tradefin", "swf", "vdebt", "ldi", "alm", "fxderiv", "prime", "basel", "cmbs", "reins", "treasury", "attrib", "muni", "commodity", "fof", "clo", "rewaterfall", "abl", "convarb", "unitranche", "spinoff", "divrecap", "projfin", "rx", "capalloc", "bdc", "datacenter", "lending", "cloud", "edtech", "waste", "consulting", "entertainment", "marketplace", "chem", "wealth", "industrial", "agricpg", "healthcare", "media", "payments", "logistics", "defense", "auto", "semi", "pharma", "utility", "retail", "telecom", "airline", "bank", "reit", "extractive", "fundnav", "insurance", "saleleaseback", "securities", "govgrants", "securitize", "swcap", "capint", "convertible", "discops", "bondamort", "fairvalue", "equity", "cashflow", "consolidate", "provisions", "segment", "hedge", "goodwill", "pension", "cecl", "inventory", "ppe", "sbc", "tax", "revrec", "lease", "merger", "debt", "captable", "saas", "fx", "valuation", "diligence"]);
+  const DECIMAL_MAT_CMDS = new Set(["desal", "dac", "saf", "geothermal", "cpace", "solartransfer", "fiberabs", "rmbswarehouse", "nuclearsmr", "offshorewind", "lng", "minerals", "engineabs", "hydrogen", "tower", "bess", "semifab", "ccp", "contveh", "powerppa", "stadium", "eca", "lifeset", "music", "elabs", "litfin", "msr", "eln", "timo", "ils", "slabs", "ccabs", "wbs", "munirev", "por", "autoabs", "mediaip", "gpuspv", "taxeq", "royalty", "shipping", "credebt", "carbon", "subline", "ppp", "eetc", "tradefin", "swf", "vdebt", "ldi", "alm", "fxderiv", "prime", "basel", "cmbs", "reins", "treasury", "attrib", "muni", "commodity", "fof", "clo", "rewaterfall", "abl", "convarb", "unitranche", "spinoff", "divrecap", "projfin", "rx", "capalloc", "bdc", "datacenter", "lending", "cloud", "edtech", "waste", "consulting", "entertainment", "marketplace", "chem", "wealth", "industrial", "agricpg", "healthcare", "media", "payments", "logistics", "defense", "auto", "semi", "pharma", "utility", "retail", "telecom", "airline", "bank", "reit", "extractive", "fundnav", "insurance", "saleleaseback", "securities", "govgrants", "securitize", "swcap", "capint", "convertible", "discops", "bondamort", "fairvalue", "equity", "cashflow", "consolidate", "provisions", "segment", "hedge", "goodwill", "pension", "cecl", "inventory", "ppe", "sbc", "tax", "revrec", "lease", "merger", "debt", "captable", "saas", "fx", "valuation", "diligence"]);
   let materialityMicro = 0n;
   if (!DECIMAL_MAT_CMDS.has(cmd ?? "")) {
     if (!/^\d+$/.test(matStr)) {
@@ -31699,6 +31713,259 @@ export async function runCli(argv: string[]): Promise<number> {
       console.log(safeMd);
     }
     return flags.get("fail-on-red") && (dacReport.failCount > 0 || dacReport.overallStatus === "INCOMPLETE") ? 2 : 0;
+  }
+
+  if (cmd === "desal") {
+    const ALLOWED_DESAL_FLAGS = new Set([
+      "min-availability-pct",
+      "max-sec-kwh-m3",
+      "max-capex-m3d",
+      "min-cap-charge-pct",
+      "max-ltc-pct",
+      "min-dscr",
+      "min-llcr",
+      "min-dsra-mos",
+      "min-wpa-tenor-yrs",
+      "min-ig-offtaker-pct",
+      "materiality",
+      "currency",
+      "client",
+      "period",
+      "prepared-by",
+      "reviewer",
+      "out-xlsx",
+      "out-memo",
+      "json",
+      "fail-on-red",
+    ]);
+    const cleanErrVal = (v: unknown, maxLen = 200) =>
+      String(v ?? "").replace(/[\x00-\x1f\x7f-\x9f\u00AD\u061C\u200B-\u200F\u2028-\u202E\u2060-\u2069\uFEFF]/g, "?").slice(0, maxLen);
+    for (const k of flags.keys()) {
+      if (!ALLOWED_DESAL_FLAGS.has(k)) {
+        console.error(`Error: Unknown flag '--${cleanErrVal(k)}' for 'crossfoot desal'.`);
+        return 1;
+      }
+    }
+    const modelPath = positionals[0];
+    if (!modelPath || positionals.length > 1) {
+      console.error(
+        "Usage: crossfoot desal <model.xlsx|xlsm|csv|tsv|pdf> [--min-availability-pct <pct>] [--max-sec-kwh-m3 <kwh>] [--max-capex-m3d <$/m3d>] [--min-cap-charge-pct <pct>] [--max-ltc-pct <pct>] [--min-dscr <x>] [--min-llcr <x>] [--min-dsra-mos <mos>] [--min-wpa-tenor-yrs <yrs>] [--min-ig-offtaker-pct <pct>] [--materiality <$>] [--currency <ISO>] [--client <name>] [--period <label>] [--prepared-by <init>] [--reviewer <init>] [--out-xlsx <path>] [--out-memo <path>] [--json] [--fail-on-red]",
+      );
+      return 1;
+    }
+
+    const VALID_DESAL_CURRENCIES = new Set([
+      "USD", "EUR", "GBP", "JPY", "AUD", "CAD", "NZD", "CHF", "INR", "KRW", "SEK", "NOK", "DKK", "HKD", "SGD", "CNY", "ZAR", "BRL", "MXN", "TWD", "PLN", "AED", "SAR", "ILS",
+    ]);
+    let desalCurrency: string | undefined;
+    if (flags.has("currency")) {
+      const rawC = String(flags.get("currency") ?? "").trim().toUpperCase();
+      if (!VALID_DESAL_CURRENCIES.has(rawC)) {
+        console.error(`Error: --currency must be a supported ISO-4217 code (got "${cleanErrVal(rawC)}").`);
+        return 1;
+      }
+      desalCurrency = rawC;
+    }
+
+    const parseDesalOpt = (name: string, minVal: number, maxVal: number): { ok: true; val?: number } | { ok: false } => {
+      if (!flags.has(name)) return { ok: true, val: undefined };
+      const raw = String(flags.get(name) ?? "").trim();
+      if (!/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/.test(raw)) {
+        console.error(`Error: --${name} must be a number in [${minVal}, ${maxVal}] (got "${cleanErrVal(raw)}").`);
+        return { ok: false };
+      }
+      const n = Number(raw);
+      if (!Number.isFinite(n) || n < minVal || n > maxVal) {
+        console.error(`Error: --${name} must be in [${minVal}, ${maxVal}] (got "${cleanErrVal(raw)}").`);
+        return { ok: false };
+      }
+      return { ok: true, val: n };
+    };
+
+    const maxCapexM3dBound =
+      desalCurrency === undefined || desalCurrency === "JPY" || desalCurrency === "KRW"
+        ? 5_000_000
+        : desalCurrency === "INR" || desalCurrency === "MXN" || desalCurrency === "ZAR" || desalCurrency === "TWD"
+          ? 500_000
+          : 50_000;
+    const minAvail = parseDesalOpt("min-availability-pct", 50, 100);
+    if (!minAvail.ok) return 1;
+    const maxSec = parseDesalOpt("max-sec-kwh-m3", 2.0, 15.0);
+    if (!maxSec.ok) return 1;
+    const maxCapexM3d = parseDesalOpt("max-capex-m3d", 50, maxCapexM3dBound);
+    if (!maxCapexM3d.ok) return 1;
+    const minCapChg = parseDesalOpt("min-cap-charge-pct", 0, 100);
+    if (!minCapChg.ok) return 1;
+    const maxLtc = parseDesalOpt("max-ltc-pct", 10, 95);
+    if (!maxLtc.ok) return 1;
+    const minDscr = parseDesalOpt("min-dscr", 1.0, 5.0);
+    if (!minDscr.ok) return 1;
+    const minLlcr = parseDesalOpt("min-llcr", 1.0, 5.0);
+    if (!minLlcr.ok) return 1;
+    const minDsra = parseDesalOpt("min-dsra-mos", 0, 36);
+    if (!minDsra.ok) return 1;
+    const minWpa = parseDesalOpt("min-wpa-tenor-yrs", 5, 50);
+    if (!minWpa.ok) return 1;
+    const minIg = parseDesalOpt("min-ig-offtaker-pct", 0, 100);
+    if (!minIg.ok) return 1;
+
+    let matOpt: number | undefined;
+    if (flags.has("materiality")) {
+      const rawM = String(flags.get("materiality") ?? "").trim();
+      if (!/^\+?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/.test(rawM)) {
+        console.error(`Error: --materiality must be a non-negative finite number (got "${cleanErrVal(rawM)}").`);
+        return 1;
+      }
+      const mVal = Number(rawM);
+      if (!Number.isFinite(mVal) || mVal < 0 || mVal > 1e15) {
+        console.error(`Error: --materiality must be a finite number in [0, 1e15] (got "${cleanErrVal(rawM)}").`);
+        return 1;
+      }
+      matOpt = mVal;
+    }
+
+    for (const sf of ["client", "period", "prepared-by", "reviewer"] as const) {
+      if (flags.has(sf) && (typeof flags.get(sf) !== "string" || !String(flags.get(sf)).trim())) {
+        console.error(`Error: --${sf} requires a non-empty value.`);
+        return 1;
+      }
+    }
+
+    const rawOutXlsx = flags.get("out-xlsx");
+    const rawOutMemo = flags.get("out-memo");
+    const outXlsx = typeof rawOutXlsx === "string" ? rawOutXlsx.trim() : undefined;
+    const outMemo = typeof rawOutMemo === "string" ? rawOutMemo.trim() : undefined;
+    if (flags.has("out-xlsx") && (!outXlsx || !outXlsx.toLowerCase().endsWith(".xlsx") || /^\.xlsx$/i.test(basename(outXlsx)))) {
+      console.error(`Error: --out-xlsx must end with .xlsx and have a filename (got "${cleanErrVal(rawOutXlsx)}").`);
+      return 1;
+    }
+    if (flags.has("out-memo") && (!outMemo || !/\.(?:md|markdown|txt)$/i.test(outMemo) || /^\.(?:md|markdown|txt)$/i.test(basename(outMemo)))) {
+      console.error(`Error: --out-memo must end with .md, .markdown, or .txt and have a filename (got "${cleanErrVal(rawOutMemo)}").`);
+      return 1;
+    }
+    const colErr = findOutputPathCollision([
+      ["out-xlsx", outXlsx],
+      ["out-memo", outMemo],
+    ]);
+    if (colErr) {
+      console.error(`Error: ${cleanErrVal(colErr)}`);
+      return 1;
+    }
+    try {
+      if (outXlsx) assertNotOverwritingInputs(outXlsx, [modelPath]);
+      if (outMemo) assertNotOverwritingInputs(outMemo, [modelPath]);
+    } catch (err) {
+      console.error(`Error: ${cleanErrVal(err instanceof Error ? err.message : String(err))}`);
+      return 1;
+    }
+
+    const engagement = {
+      clientName: typeof flags.get("client") === "string" ? String(flags.get("client")).trim() : undefined,
+      engagementPeriod: typeof flags.get("period") === "string" ? String(flags.get("period")).trim() : undefined,
+      preparedBy: typeof flags.get("prepared-by") === "string" ? String(flags.get("prepared-by")).trim() : undefined,
+      reviewer: typeof flags.get("reviewer") === "string" ? String(flags.get("reviewer")).trim() : undefined,
+    };
+
+    const opts = {
+      materialityAbs: matOpt,
+      minAvailabilityPct: minAvail.val,
+      maxSecKwhPerM3: maxSec.val,
+      maxCapexPerM3Day: maxCapexM3d.val,
+      minCapacityChargePct: minCapChg.val,
+      maxLeverageLtcPct: maxLtc.val,
+      minDscr: minDscr.val,
+      minLlcr: minLlcr.val,
+      minDsraMonths: minDsra.val,
+      minWpaTenorYrs: minWpa.val,
+      minIgOfftakerPct: minIg.val,
+      currency: desalCurrency,
+    };
+
+    let desalReport;
+    try {
+      const mLow = modelPath.toLowerCase();
+      if (mLow.endsWith(".xlsx") || mLow.endsWith(".xlsm")) {
+        const b = readBoundedFile(modelPath, MAX_XLSX_BYTES, "XLSX");
+        const wb = await parseXlsxBytes(b, basename(modelPath));
+        desalReport = auditDesalinationWater(wb, opts);
+      } else if (mLow.endsWith(".csv") || mLow.endsWith(".tsv")) {
+        const b = readBoundedFile(modelPath, MAX_XLSX_BYTES, "CSV/TSV");
+        let txt: string;
+        try {
+          txt = new TextDecoder("utf-8", { fatal: true }).decode(b);
+        } catch {
+          console.error("Error: CSV/TSV model is not valid UTF-8.");
+          return 1;
+        }
+        const wb = await parseCsvWorkbook(txt, basename(modelPath));
+        desalReport = auditDesalinationWater(wb, opts);
+      } else if (mLow.endsWith(".pdf")) {
+        const b = readBoundedFile(modelPath, MAX_PDF_BYTES, "PDF");
+        const pdfModel = await extractPdfFinancials(b, pdfjs, { fileName: basename(modelPath) });
+        desalReport = auditDesalinationWater(pdfModel, opts);
+      } else {
+        console.error("Error: input to 'crossfoot desal' must be an .xlsx, .xlsm, .csv, .tsv, or .pdf Desalination / IWP model.");
+        return 1;
+      }
+    } catch (err) {
+      console.error(`Error reading '${cleanErrVal(modelPath)}': ${cleanErrVal(err instanceof Error ? err.message : String(err))}`);
+      return 1;
+    }
+
+    if (desalCurrency === undefined && maxCapexM3d.val !== undefined) {
+      const detCcy = desalReport.currency || "USD";
+      const detBound =
+        detCcy === "JPY" || detCcy === "KRW"
+          ? 5_000_000
+          : detCcy === "INR" || detCcy === "MXN" || detCcy === "ZAR" || detCcy === "TWD"
+            ? 500_000
+            : 50_000;
+      if (maxCapexM3d.val > detBound) {
+        console.error(`Error: --max-capex-m3d must be in [50, ${detBound}] for ${detCcy} (got "${maxCapexM3d.val}").`);
+        return 1;
+      }
+    }
+
+    const safeMd = formatDesalinationWaterMarkdown(desalReport)
+      .replace(/\r\n?/g, "\n")
+      .replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f\u00AD\u061C\u200B-\u200F\u2028-\u202E\u2060-\u2069\uFEFF]/g, "?");
+    if (outXlsx) {
+      if (desalReport.overallStatus === "INCOMPLETE") {
+        console.error("WARNING: Desalination IWP Audit is INCOMPLETE (0 checks); skipping empty --out-xlsx write.");
+      } else {
+        try {
+          writeFileSync(outXlsx, exportDesalinationWaterAuditXlsx(desalReport, engagement));
+        } catch (err) {
+          console.error(`Error writing '${cleanErrVal(outXlsx)}': ${cleanErrVal(err instanceof Error ? err.message : String(err))}`);
+          return 1;
+        }
+      }
+    }
+    if (outMemo) {
+      if (desalReport.overallStatus === "INCOMPLETE") {
+        console.error("WARNING: Desalination IWP Audit is INCOMPLETE (0 checks); skipping empty --out-memo write.");
+      } else {
+        try {
+          writeFileSync(outMemo, safeMd, "utf-8");
+        } catch (err) {
+          console.error(`Error writing '${cleanErrVal(outMemo)}': ${cleanErrVal(err instanceof Error ? err.message : String(err))}`);
+          return 1;
+        }
+      }
+    }
+
+    if (flags.get("json")) {
+      console.log(
+        JSON.stringify(desalReport, null, 2).replace(
+          /[\x7f-\x9f\u00AD\u061C\u200B-\u200F\u2028-\u202E\u2060-\u2069\uFEFF]/g,
+          (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`,
+        ),
+      );
+    } else {
+      for (const w of desalReport.warnings) console.error(`WARNING: ${cleanErrVal(w, 1024)}`);
+      console.log(safeMd);
+    }
+    return flags.get("fail-on-red") && (desalReport.failCount > 0 || desalReport.overallStatus === "INCOMPLETE") ? 2 : 0;
   }
 
   if (cmd === "covenants") {
