@@ -373,6 +373,9 @@ import {
   formatGpuMoney,
   renderGpuCloudSpvDebtMarkdown,
   runGpuCloudSpvDebtAudit,
+  formatMediaIpMoney,
+  renderMediaIpSecuritizationMarkdown,
+  runMediaIpSecuritizationAudit,
   formatChemUnitMoney,
   buildSaasAuditMemoMarkdown,
   buildSignOffLedgerCsv,
@@ -642,6 +645,7 @@ import {
   type PharmaRoyaltyAuditReport,
   type TaxEquityFlipAuditReport,
   type GpuSpvAuditReport,
+  type MediaIpSecuritizationReport,
   type ReviewerSignOff,
   type RoundingMode,
   type SaasCohortAuditReport,
@@ -801,6 +805,7 @@ import {
   exportPharmaRoyaltyRnpvAuditXlsx,
   exportTaxEquityFlipAuditXlsx,
   exportGpuCloudSpvDebtAuditXlsx,
+  exportMediaIpSecuritizationAuditXlsx,
   exportSaasCohortAuditXlsx,
   exportSensitivityXlsx,
   exportSurgicalAuditedXlsx,
@@ -1049,6 +1054,7 @@ interface StudioState {
   royaltyReport: PharmaRoyaltyAuditReport | null;
   taxEqReport: TaxEquityFlipAuditReport | null;
   gpuSpvReport: GpuSpvAuditReport | null;
+  mediaIpReport: MediaIpSecuritizationReport | null;
   dealRoomReport: DealRoomDiligenceReport | null;
   activeExcelRiskKind: string | null;
   excelRiskCursor: number;
@@ -1240,6 +1246,7 @@ const state: StudioState = {
   royaltyReport: null,
   taxEqReport: null,
   gpuSpvReport: null,
+  mediaIpReport: null,
   dealRoomReport: null,
   activeExcelRiskKind: null,
   excelRiskCursor: 0,
@@ -2003,6 +2010,8 @@ async function switchActiveBinderDoc(idx: number): Promise<void> {
   resetTaxEqCopyState();
   state.gpuSpvReport = null;
   resetGpuSpvCopyState();
+  state.mediaIpReport = null;
+  resetMediaIpCopyState();
   divRecapCopyGen++;
   if (divRecapCopyTimer) {
     clearTimeout(divRecapCopyTimer);
@@ -2231,6 +2240,8 @@ async function loadSamplePack(packId: string, opts?: { preserveBanner?: boolean 
   resetTaxEqCopyState();
   state.gpuSpvReport = null;
   resetGpuSpvCopyState();
+  state.mediaIpReport = null;
+  resetMediaIpCopyState();
   document.getElementById("binder-panel")?.classList.add("hidden");
   document.getElementById("model-diff-panel")?.classList.add("hidden");
   document.getElementById("export-model-diff-xlsx-btn")?.classList.add("hidden");
@@ -2574,6 +2585,12 @@ function recomputeReportAndRender(): void {
     else {
       state.gpuSpvReport = null;
       resetGpuSpvCopyState();
+    }
+    const mediaIpPanelSolo = document.getElementById("mediaip-panel");
+    if (mediaIpPanelSolo && !mediaIpPanelSolo.classList.contains("hidden")) recomputeAndRenderMediaIpPanel();
+    else {
+      state.mediaIpReport = null;
+      resetMediaIpCopyState();
     }
     return;
   }
@@ -3538,6 +3555,13 @@ function recomputeReportAndRender(): void {
   } else {
     state.gpuSpvReport = null;
     resetGpuSpvCopyState();
+  }
+  const mediaIpPanel = document.getElementById("mediaip-panel");
+  if (mediaIpPanel && !mediaIpPanel.classList.contains("hidden")) {
+    recomputeAndRenderMediaIpPanel();
+  } else {
+    state.mediaIpReport = null;
+    resetMediaIpCopyState();
   }
   // RT11-15: Keep #ixbrl-facts-view synced on materiality/rounding/recipe changes!
   if (state.ixbrlResult) {
@@ -4771,6 +4795,8 @@ function resetByodSessionState(): void {
   resetTaxEqCopyState();
   state.gpuSpvReport = null;
   resetGpuSpvCopyState();
+  state.mediaIpReport = null;
+  resetMediaIpCopyState();
   document.getElementById("binder-panel")?.classList.add("hidden");
   document.getElementById("model-diff-panel")?.classList.add("hidden");
   document.getElementById("export-model-diff-xlsx-btn")?.classList.add("hidden");
@@ -5786,6 +5812,7 @@ function wireEvents(): void {
       closeRoyaltyPanel();
       closeTaxEqPanel();
       closeGpuSpvPanel();
+      closeMediaIpPanel();
       return;
     }
 
@@ -6478,6 +6505,7 @@ function wireEvents(): void {
   wireRoyaltyPanelEvents();
   wireTaxEqPanelEvents();
   wireGpuSpvPanelEvents();
+  wireMediaIpPanelEvents();
   wireDealRoomPanelEvents();
   wireManualSnipDrag();
 }
@@ -6652,6 +6680,8 @@ function resetSensitivityAndRiskUi(): void {
   resetTaxEqCopyState();
   state.gpuSpvReport = null;
   resetGpuSpvCopyState();
+  state.mediaIpReport = null;
+  resetMediaIpCopyState();
   state.dealRoomReport = null;
   lastSensWorkbookFileName = "";
   const sensPanel = document.getElementById("sensitivity-panel");
@@ -8829,6 +8859,20 @@ function resetSensitivityAndRiskUi(): void {
   if (gpuGrid) clearChildren(gpuGrid);
   const gpuTbody = document.getElementById("gpuspv-checks-tbody");
   if (gpuTbody) clearChildren(gpuTbody);
+  document.getElementById("mediaip-panel")?.classList.add("hidden");
+  document.getElementById("open-mediaip-btn")?.setAttribute("aria-expanded", "false");
+  state.mediaIpReport = null;
+  const mediaSummary = document.getElementById("mediaip-summary");
+  if (mediaSummary) mediaSummary.textContent = "";
+  const mediaExpBtn = document.getElementById("mediaip-export-xlsx-btn") as HTMLButtonElement | null;
+  if (mediaExpBtn) mediaExpBtn.disabled = true;
+  const mediaCopyBtn = document.getElementById("mediaip-copy-md-btn") as HTMLButtonElement | null;
+  resetMediaIpCopyState();
+  if (mediaCopyBtn) mediaCopyBtn.disabled = true;
+  const mediaGrid = document.getElementById("mediaip-summary-grid");
+  if (mediaGrid) clearChildren(mediaGrid);
+  const mediaTbody = document.getElementById("mediaip-checks-tbody");
+  if (mediaTbody) clearChildren(mediaTbody);
   const autoGrid = document.getElementById("auto-summary-grid");
   if (autoGrid) clearChildren(autoGrid);
   const autoTbody = document.getElementById("auto-checks-tbody");
@@ -43947,6 +43991,254 @@ function wireGpuSpvPanelEvents(): void {
       if (gen === gpuSpvCopyGen) {
         copyMdBtn.textContent = "Copy GPU SPV Memo";
         showErrorBanner("Clipboard write blocked by browser — download GPU SPV .xlsx instead.");
+      }
+    }
+  });
+}
+
+// ── v16.8.0 (1,810 CANONICAL FUNCTIONS · 46th ENTERPRISE SUPER-ENGINE): Music Catalog, Film Library & Media Rights IP Securitization Drawer ──
+let mediaIpCopyGen = 0;
+let mediaIpCopyTimer: ReturnType<typeof setTimeout> | null = null;
+
+function resetMediaIpCopyState(): void {
+  mediaIpCopyGen++;
+  if (mediaIpCopyTimer) {
+    clearTimeout(mediaIpCopyTimer);
+    mediaIpCopyTimer = null;
+  }
+  const copyBtn = document.getElementById("mediaip-copy-md-btn");
+  if (copyBtn) copyBtn.textContent = "Copy Media IP Memo";
+}
+
+function closeMediaIpPanel(): void {
+  const panel = document.getElementById("mediaip-panel");
+  const openBtn = document.getElementById("open-mediaip-btn");
+  if (panel) panel.classList.add("hidden");
+  if (openBtn) openBtn.setAttribute("aria-expanded", "false");
+  resetMediaIpCopyState();
+}
+
+function recomputeAndRenderMediaIpPanel(): void {
+  const summaryEl = document.getElementById("mediaip-summary");
+  const gridEl = document.getElementById("mediaip-summary-grid");
+  const tbody = document.getElementById("mediaip-checks-tbody");
+  const exportBtn = document.getElementById("mediaip-export-xlsx-btn") as HTMLButtonElement | null;
+  const copyBtn = document.getElementById("mediaip-copy-md-btn") as HTMLButtonElement | null;
+  if (!summaryEl || !gridEl || !tbody) return;
+  resetMediaIpCopyState();
+  clearChildren(gridEl);
+  clearChildren(tbody);
+
+  const activePdfRaw = state.pdfModel && (state.pdfModel.tables.length > 0 || state.pdfModel.narrativeClaims.length > 0) ? state.pdfModel : undefined;
+  const activePdf = activePdfRaw
+    ? applyTableScaleOverrides(activePdfRaw, state.tableScaleOverrides, state.roundingMode)
+    : undefined;
+  if (!state.xlsxModel && !activePdf) {
+    summaryEl.textContent = "Upload an Excel (.xlsx / .csv) or PDF Music Catalog, Film Library, or Media Rights IP Securitization (WBS) model first.";
+    if (exportBtn) exportBtn.disabled = true;
+    if (copyBtn) copyBtn.disabled = true;
+    state.mediaIpReport = null;
+    return;
+  }
+
+  const matDollars = Number(state.materialityMicro) / 1_000_000;
+  const matSelectEl = document.getElementById("materiality-select") as HTMLSelectElement | null;
+  const explicitZeroMat = Boolean(matSelectEl && matSelectEl.value === "custom" && matDollars === 0);
+  const report = runMediaIpSecuritizationAudit({
+    xlsxModel: state.xlsxModel ?? undefined,
+    pdfModel: activePdf,
+    options: { materiality: matDollars > 0 ? matDollars : explicitZeroMat ? 0 : undefined },
+  });
+  state.mediaIpReport = report;
+
+  if (report.overallStatus === "INCOMPLETE") {
+    summaryEl.textContent = report.warnings[0] || "No Music Catalog, Film Library, or Media Rights IP Securitization (WBS) model detected.";
+    if (exportBtn) exportBtn.disabled = true;
+    if (copyBtn) copyBtn.disabled = true;
+    return;
+  }
+  if (exportBtn) exportBtn.disabled = false;
+  if (copyBtn) copyBtn.disabled = false;
+
+  const m = report.metrics;
+  const ccy = m.currency || "USD";
+  const fm = (v?: number) => (v !== undefined && Number.isFinite(v) ? formatMediaIpMoney(v, ccy) : "—");
+  const fp = (v?: number) => (v !== undefined && Number.isFinite(v) ? `${v.toFixed(2)}%` : "—");
+  const fx = (v?: number) => (v !== undefined && Number.isFinite(v) ? `${v.toFixed(2)}x` : "—");
+  const warnSuffix = report.warnings.length > 0 ? ` · ⚠ ${report.warnings.length} note${report.warnings.length === 1 ? "" : "s"}` : "";
+  summaryEl.textContent = `Media IP WBS ${m.mediaIpScore}/100 (${m.mediaIpGrade}) · ${report.overallStatus} · Mult ${fx(m.catalogMultipleX)} · LTV ${fp(m.ipAdvanceRateLtvPct)} · DSCR ${fx(m.wbsDscrX)} · Age ${m.catalogWeightedAgeYears !== undefined ? `${m.catalogWeightedAgeYears.toFixed(1)}y` : "—"} · ${report.passCount} Pass · ${report.warningCount} Watch · ${report.failCount} Fail${warnSuffix}`;
+
+  const cardSt = (list: MediaIpSecuritizationReport["checks"]): "PASS" | "WARN" | "FAIL" | "N/A" =>
+    list.length === 0 ? "N/A" : list.some((c) => c.status === "FAIL") ? "FAIL" : list.some((c) => c.status === "WARN") ? "WARN" : "PASS";
+  const addCard = (title: string, status: "PASS" | "WARN" | "FAIL" | "N/A", lines: string[]) => {
+    const card = el("div", "covenant-card");
+    const head = el("div", "covenant-card-head");
+    head.appendChild(el("strong", "", title));
+    head.appendChild(
+      el(
+        "span",
+        `sev-badge ${status === "FAIL" ? "sev-red" : status === "WARN" ? "sev-amber" : status === "N/A" ? "" : "sev-green"}`,
+        status === "WARN" ? "WATCH" : status,
+      ),
+    );
+    card.appendChild(head);
+    for (const ln of lines) card.appendChild(el("div", "mono-sm", ln));
+    gridEl.appendChild(card);
+  };
+
+  const cErr = report.checks.filter((c) => c.kind === "IP_FORMULA_INTEGRITY");
+  const cVal = report.checks.filter((c) => c.kind === "IP_VALUATION_LTV");
+  const cMix = report.checks.filter((c) => c.kind === "IP_MIX_DECAY");
+  const cDscr = report.checks.filter((c) => c.kind === "IP_WATERFALL_DSCR");
+  const cConc = report.checks.filter((c) => c.kind === "IP_CONCENTRATION");
+  const cSch = report.checks.filter((c) => c.kind === "IP_ASSET_SCHEDULE");
+
+  if (cErr.length > 0) {
+    addCard("Formula Integrity Gate", "FAIL", [
+      `${cErr.length} live formula error${cErr.length === 1 ? "" : "s"} detected on Media IP sheets`,
+      "Securitization closing certificates cannot issue until broken formulas are resolved",
+    ]);
+  }
+  addCard("Catalog Cash Flow, Valuation & LTV", cardSt(cVal), [
+    `NPS+NLS CF: ${fm(m.totalCatalogCashFlow)} · Valuation: ${fm(m.catalogValuation)} (${fx(m.catalogMultipleX)})`,
+    `WBS Notes: ${fm(m.securitizedDebt)} · Advance LTV: ${fp(m.ipAdvanceRateLtvPct)}`,
+  ]);
+  addCard("Streaming Mix, Seasoning & Decay", cardSt(cMix), [
+    `Streaming: ${fp(m.streamingSharePct)} · Sync/Perf: ${fp(m.syncPerformanceSharePct)}`,
+    `Catalog Age: ${m.catalogWeightedAgeYears !== undefined ? `${m.catalogWeightedAgeYears.toFixed(1)} yrs` : "—"} · Decay: ${fp(m.annualDecayRatePct)}`,
+  ]);
+  addCard("Waterfall, DSCR & Triggers", cardSt(cDscr), [
+    `CFADS: ${fm(m.netSecuritizedCashFlow)} · Debt Service: ${fm(m.annualDebtService)} · DSCR: ${fx(m.wbsDscrX)}`,
+    `Cash-Trap: ${fx(m.cashTrapTriggerDscrX)} · Rapid-Amort: ${fx(m.rapidAmortTriggerDscrX)} · Reserve: ${m.debtReserveMonths !== undefined ? `${m.debtReserveMonths.toFixed(1)} mos` : "—"}`,
+  ]);
+  if (cConc.length > 0 || cSch.length > 0) {
+    addCard("Concentration & Catalog Schedule", cardSt([...cConc, ...cSch]), [
+      `Top Artist Share: ${fp(m.topArtistConcentrationPct)} · Catalogs: ${m.catalogCount}`,
+      `Schedule CF: ${fm(m.scheduleTotalCashFlow)} · Val: ${fm(m.scheduleTotalValuation)}`,
+    ]);
+  }
+
+  const fmtVal = (v: number | undefined, unit: MediaIpSecuritizationReport["checks"][number]["unit"], c: string) => {
+    if (v === undefined || !Number.isFinite(v)) return "—";
+    if (unit === "PCT") return `${v.toFixed(2)}%`;
+    if (unit === "MULTIPLE") return `${v.toFixed(2)}x`;
+    if (unit === "YEARS") return `${v.toFixed(1)} yrs`;
+    if (unit === "MONTHS") return `${v.toFixed(1)} mos`;
+    if (unit === "COUNT") return v.toLocaleString("en-US", { maximumFractionDigits: 0 });
+    return formatMediaIpMoney(v, c as never);
+  };
+
+  const validSheetNames = new Set((state.xlsxModel?.sheets ?? []).map((s) => s.name.toLowerCase()));
+  for (const c of report.checks) {
+    const tr = el("tr");
+    tr.appendChild(el("td", "mono-sm", c.id));
+    const tdDesc = el("td");
+    tdDesc.appendChild(el("div", "fw-600", c.title));
+    tdDesc.appendChild(el("div", "mono-sm muted", c.detail));
+    tr.appendChild(tdDesc);
+    tr.appendChild(el("td", "mono-sm", fmtVal(c.expectedValue, c.unit, c.currency || ccy)));
+    tr.appendChild(el("td", "mono-sm", fmtVal(c.actualValue, c.unit, c.currency || ccy)));
+    const tdRefs = el("td");
+    const seenRefKeys = new Set<string>();
+    const uniqRefs = c.refs.filter((r) => {
+      const k = `${r.sourceKind ?? "xlsx"}:${r.sheet}!${r.address}`;
+      if (seenRefKeys.has(k)) return false;
+      seenRefKeys.add(k);
+      return true;
+    });
+    if (uniqRefs.length === 0) {
+      tdRefs.appendChild(el("span", "mono-sm muted", "—"));
+    } else {
+      uniqRefs.forEach((r, idx) => {
+        if (idx > 0) tdRefs.appendChild(document.createTextNode(" "));
+        if (r.sourceKind !== "pdf" && validSheetNames.has(r.sheet.toLowerCase())) {
+          const btn = el("button", "cell-jump-btn mono-sm", `${r.sheet}!${r.address}`);
+          btn.type = "button";
+          btn.addEventListener("click", () => jumpToWorkbookCell(r.sheet, r.address));
+          tdRefs.appendChild(btn);
+        } else {
+          const refText = r.sourceKind === "pdf" ? `${r.sheet} (${r.address})` : `${r.sheet}!${r.address}`;
+          tdRefs.appendChild(el("span", "mono-sm muted", refText));
+        }
+      });
+    }
+    tr.appendChild(tdRefs);
+    const tdSt = el("td");
+    tdSt.appendChild(
+      el(
+        "span",
+        `sev-badge ${c.status === "FAIL" ? "sev-red" : c.status === "WARN" ? "sev-amber" : "sev-green"}`,
+        c.status === "WARN" ? "WATCH" : c.status,
+      ),
+    );
+    tr.appendChild(tdSt);
+    tbody.appendChild(tr);
+  }
+}
+
+function wireMediaIpPanelEvents(): void {
+  const openBtn = document.getElementById("open-mediaip-btn");
+  const closeBtn = document.getElementById("close-mediaip-btn");
+  const panel = document.getElementById("mediaip-panel");
+  const exportXlsxBtn = document.getElementById("mediaip-export-xlsx-btn");
+  const copyMdBtn = document.getElementById("mediaip-copy-md-btn");
+
+  openBtn?.addEventListener("click", () => {
+    if (!panel) return;
+    const isHidden = panel.classList.contains("hidden");
+    if (isHidden) {
+      panel.classList.remove("hidden");
+      openBtn.setAttribute("aria-expanded", "true");
+      recomputeAndRenderMediaIpPanel();
+    } else {
+      closeMediaIpPanel();
+    }
+  });
+  closeBtn?.addEventListener("click", () => closeMediaIpPanel());
+
+  exportXlsxBtn?.addEventListener("click", () => {
+    if (!state.mediaIpReport) recomputeAndRenderMediaIpPanel();
+    if (!state.mediaIpReport || state.mediaIpReport.overallStatus === "INCOMPLETE") return;
+    try {
+      const bytes = exportMediaIpSecuritizationAuditXlsx(state.mediaIpReport, state.engagement);
+      const base =
+        state.mediaIpReport.sourceName
+          .replace(/\.(?:xlsx|csv|tsv|pdf)$/i, "")
+          .replace(/[^A-Za-z0-9._-]+/g, "_")
+          .replace(/^\.+/, "")
+          .slice(0, 48) || "media_ip_wbs";
+      triggerDownload(bytes, `${base}_MediaIP_WBS_Audit.xlsx`, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+    } catch (err) {
+      showErrorBanner(`Media IP WBS .xlsx export failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  });
+
+  copyMdBtn?.addEventListener("click", async () => {
+    if (!state.mediaIpReport) recomputeAndRenderMediaIpPanel();
+    if (!state.mediaIpReport || state.mediaIpReport.overallStatus === "INCOMPLETE") return;
+    const gen = ++mediaIpCopyGen;
+    if (mediaIpCopyTimer) {
+      clearTimeout(mediaIpCopyTimer);
+      mediaIpCopyTimer = null;
+    }
+    const md = renderMediaIpSecuritizationMarkdown(state.mediaIpReport, state.engagement)
+      .replace(/\r\n?/g, "\n")
+      .replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f\u00AD\u061C\u200B-\u200F\u2028-\u202E\u2060-\u2069\uFEFF]/g, "?");
+    copyMdBtn.textContent = "Copy Media IP Memo";
+    try {
+      await navigator.clipboard.writeText(md);
+      if (gen !== mediaIpCopyGen || panel?.classList.contains("hidden")) return;
+      copyMdBtn.textContent = "Copied Media IP Memo ✓";
+      if (mediaIpCopyTimer) clearTimeout(mediaIpCopyTimer);
+      mediaIpCopyTimer = setTimeout(() => {
+        if (gen !== mediaIpCopyGen) return;
+        copyMdBtn.textContent = "Copy Media IP Memo";
+        mediaIpCopyTimer = null;
+      }, 2000);
+    } catch {
+      if (gen === mediaIpCopyGen) {
+        copyMdBtn.textContent = "Copy Media IP Memo";
+        showErrorBanner("Clipboard write blocked by browser — download Media IP .xlsx instead.");
       }
     }
   });

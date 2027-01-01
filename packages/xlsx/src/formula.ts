@@ -1341,6 +1341,9 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     "TO_TEXT_ADD", "TO_PERCENT_ADD", "TO_DOLLARS_ADD", "TO_PURE_NUMBER_ADD", "TO_DATE_ADD",
     // LANDMARK v16.7.0 (HISTORIC 1,800 CANONICAL FNS!!): 1-arg COM.MICROSOFT.* broadcast
     "COM.MICROSOFT.NUMBERVALUE", "COM.MICROSOFT.VALUETOTEXT",
+    // v16.8.0 (1,810 CANONICAL FNS!!): 1-arg COM.MICROSOFT.* Date/Unicode/Math-Rounding broadcast
+    "COM.MICROSOFT.ISOWEEKNUM", "COM.MICROSOFT.UNICHAR", "COM.MICROSOFT.UNICODE",
+    "COM.MICROSOFT.CEILING.MATH", "COM.MICROSOFT.FLOOR.MATH", "COM.MICROSOFT.ISO.CEILING",
   ]);
   // RT36-04 + RT37-15 + RT42-14 + v5.4.0: Full multi-arg elementwise broadcast inside ARRAYFORMULA!
   const ELEMENTWISE_MULTIARG_FNS = new Set([
@@ -1378,6 +1381,8 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     // LANDMARK v16.7.0 (HISTORIC 1,800 CANONICAL FNS!!): COM.MICROSOFT.* Regex/NumberValue/Fin broadcast
     "COM.MICROSOFT.REGEXTEST", "COM.MICROSOFT.REGEXEXTRACT", "COM.MICROSOFT.REGEXREPLACE",
     "COM.MICROSOFT.VALUETOTEXT", "COM.MICROSOFT.NUMBERVALUE", "COM.MICROSOFT.PDURATION", "COM.MICROSOFT.RRI",
+    // v16.8.0 (1,810 CANONICAL FNS!!): Multi-arg COM.MICROSOFT.* Date & Math-Rounding broadcast
+    "COM.MICROSOFT.DAYS", "COM.MICROSOFT.CEILING.MATH", "COM.MICROSOFT.FLOOR.MATH", "COM.MICROSOFT.ISO.CEILING",
     "DAYS360_ADD", "BASE_ADD", "DECIMAL_ADD",
     "T.INV.LT", "CHISQ.INV.LT", "F.INV.LT", "ROMAN_ADD", "COMBINA_ADD", "PERMUTATIONA_ADD",
     "NORM.DIST.LT", "LOGNORM.DIST.LT", "GAMMA.DIST.LT", "BINOM.DIST.LT", "POISSON.DIST.LT",
@@ -1598,6 +1603,13 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       fn === "COM.MICROSOFT.NUMBERVALUE" ||
       fn === "COM.MICROSOFT.PDURATION" ||
       fn === "COM.MICROSOFT.RRI" ||
+      fn === "COM.MICROSOFT.DAYS" ||
+      fn === "COM.MICROSOFT.ISOWEEKNUM" ||
+      fn === "COM.MICROSOFT.UNICHAR" ||
+      fn === "COM.MICROSOFT.UNICODE" ||
+      fn === "COM.MICROSOFT.CEILING.MATH" ||
+      fn === "COM.MICROSOFT.FLOOR.MATH" ||
+      fn === "COM.MICROSOFT.ISO.CEILING" ||
       fn === "TO_TEXT_ADD" ||
       fn === "TO_PERCENT_ADD" ||
       fn === "TO_DOLLARS_ADD" ||
@@ -1634,6 +1646,13 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       fn === "COM.MICROSOFT.NUMBERVALUE" ||
       fn === "COM.MICROSOFT.PDURATION" ||
       fn === "COM.MICROSOFT.RRI" ||
+      fn === "COM.MICROSOFT.DAYS" ||
+      fn === "COM.MICROSOFT.ISOWEEKNUM" ||
+      fn === "COM.MICROSOFT.UNICHAR" ||
+      fn === "COM.MICROSOFT.UNICODE" ||
+      fn === "COM.MICROSOFT.CEILING.MATH" ||
+      fn === "COM.MICROSOFT.FLOOR.MATH" ||
+      fn === "COM.MICROSOFT.ISO.CEILING" ||
       fn === "TO_TEXT_ADD" ||
       fn === "TO_PERCENT_ADD" ||
       fn === "TO_DOLLARS_ADD" ||
@@ -6028,17 +6047,19 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     }
     case "DAYS":
     case "DAYS_ADD":
+    case "COM.MICROSOFT.DAYS":
     case "LEGACY.DAYS": {
       if (args.length !== 2) return { status: "ERROR", errorCode: "#VALUE!" };
-      if (fn === "LEGACY.DAYS" && args.some((a) => a.kind === "empty_arg")) return { status: "ERROR", errorCode: "#VALUE!" };
-      const endRes = evaluateAst(args[0]!, ctx);
+      if ((fn === "LEGACY.DAYS" || fn === "COM.MICROSOFT.DAYS") && args.some((a) => a.kind === "empty_arg")) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (fn === "COM.MICROSOFT.DAYS" && args.some((a) => has3dRef(a, ctx, 0, true))) return { status: "ERROR", errorCode: "#VALUE!" };
+      const endRes = fn === "COM.MICROSOFT.DAYS" ? evalStrictAddScalar(args[0]!, ctx, true) : evaluateAst(args[0]!, ctx);
       if (endRes.status !== "OK") return endRes;
-      const startRes = evaluateAst(args[1]!, ctx);
+      const startRes = fn === "COM.MICROSOFT.DAYS" ? evalStrictAddScalar(args[1]!, ctx, true) : evaluateAst(args[1]!, ctx);
       if (startRes.status !== "OK") return startRes;
-      if ((fn === "DAYS_ADD" || fn === "LEGACY.DAYS") && (typeof endRes.value === "boolean" || typeof startRes.value === "boolean")) {
+      if ((fn === "DAYS_ADD" || fn === "COM.MICROSOFT.DAYS" || fn === "LEGACY.DAYS") && (typeof endRes.value === "boolean" || typeof startRes.value === "boolean")) {
         return { status: "ERROR", errorCode: "#VALUE!" };
       }
-      // RT8-18: Support strict ISO YYYY-MM-DD text dates + enforce Excel serial bounds [0, 2958465]!
+      // RT8-18 + RT158-12: Support strict ISO YYYY-MM-DD + Excel/Calc date text strings via parseExcelDateArg!
       const parseDateSerial = (v: EvalScalar | undefined): number => {
         if (typeof v === "string") {
           const m = /^\s*(\d{4})-(\d{2})-(\d{2})\s*$/.exec(v);
@@ -6052,6 +6073,8 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
               return rawDays < 61 ? rawDays - 1 : rawDays;
             }
           }
+          const parsedDate = parseExcelDateArg(v);
+          if (!Number.isNaN(parsedDate)) return parsedDate;
         }
         return toArithNum(v);
       };
@@ -7350,14 +7373,18 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     }
     case "CEILING.MATH":
     case "CEILING.MATH_ADD":
+    case "COM.MICROSOFT.CEILING.MATH":
     case "LEGACY.CEILING.MATH":
     case "FLOOR.MATH":
     case "FLOOR.MATH_ADD":
+    case "COM.MICROSOFT.FLOOR.MATH":
     case "LEGACY.FLOOR.MATH": {
       if (args.length < 1 || args.length > 3) return { status: "ERROR", errorCode: "#VALUE!" };
-      const isStrictMathRound = fn.startsWith("LEGACY.") || fn.endsWith("_ADD");
+      const isComMathRound = fn === "COM.MICROSOFT.CEILING.MATH" || fn === "COM.MICROSOFT.FLOOR.MATH";
+      const isStrictMathRound = fn.startsWith("LEGACY.") || fn.endsWith("_ADD") || isComMathRound;
       if (isStrictMathRound && args.some((a) => a.kind === "empty_arg")) return { status: "ERROR", errorCode: "#VALUE!" };
-      if (fn.endsWith("_ADD") && args.some((a) => a.kind === "range" || (a.kind === "name" && resolveAstToRefNode(a, ctx)?.kind === "range"))) {
+      if (isComMathRound && args.some((a) => has3dRef(a, ctx, 0, true))) return { status: "ERROR", errorCode: "#VALUE!" };
+      if ((fn.endsWith("_ADD") || isComMathRound) && args.some((a) => a.kind === "range" || (a.kind === "name" && resolveAstToRefNode(a, ctx)?.kind === "range"))) {
         return { status: "ERROR", errorCode: "#VALUE!" };
       }
       const nRes = evaluateAst(args[0]!, ctx);
@@ -7395,7 +7422,7 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       const nearestQ = Math.round(rawQ);
       const q = Math.abs(rawQ - nearestQ) <= 16 * Number.EPSILON * Math.max(1, Math.abs(rawQ)) ? nearestQ : rawQ;
       let out: number;
-      if (fn === "CEILING.MATH" || fn === "CEILING.MATH_ADD" || fn === "LEGACY.CEILING.MATH") {
+      if (fn === "CEILING.MATH" || fn === "CEILING.MATH_ADD" || fn === "COM.MICROSOFT.CEILING.MATH" || fn === "LEGACY.CEILING.MATH") {
         if (num > 0) out = Math.ceil(q) * absSig;
         else out = (mode !== 0 ? Math.floor(q) : Math.ceil(q)) * absSig;
       } else {
@@ -10491,14 +10518,16 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     }
     case "ISOWEEKNUM":
     case "ISOWEEKNUM_ADD":
+    case "COM.MICROSOFT.ISOWEEKNUM":
     case "ISO.WEEKNUM":
     case "ISO.WEEKNUM_ADD":
     case "LEGACY.ISOWEEKNUM":
     case "LEGACY.ISO.WEEKNUM": {
-      const isAddIsoW = fn === "ISO.WEEKNUM_ADD";
+      const isAddIsoW = fn === "ISO.WEEKNUM_ADD" || fn === "COM.MICROSOFT.ISOWEEKNUM";
       if (args.length !== 1) return { status: "ERROR", errorCode: "#VALUE!" };
       if ((isAddIsoW || fn === "LEGACY.ISOWEEKNUM" || fn === "LEGACY.ISO.WEEKNUM" || fn === "ISOWEEKNUM_ADD") && args[0]!.kind === "empty_arg") return { status: "ERROR", errorCode: "#VALUE!" };
-      if (isAddIsoW && args[0]!.kind === "range") return { status: "ERROR", errorCode: "#VALUE!" };
+      if (fn === "COM.MICROSOFT.ISOWEEKNUM" && has3dRef(args[0]!, ctx, 0, true)) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (isAddIsoW && (args[0]!.kind === "range" || (args[0]!.kind === "name" && resolveAstToRefNode(args[0]!, ctx)?.kind === "range"))) return { status: "ERROR", errorCode: "#VALUE!" };
       const r = evaluateAst(args[0]!, ctx);
       if (r.status !== "OK") return r;
       if (isAddIsoW && r.matrixErrors) { const fe = Object.values(r.matrixErrors)[0]; if (fe) return { status: "ERROR", errorCode: fe }; }
@@ -12835,14 +12864,17 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     case "LEGACY.ECMA.CEILING":
     case "ISO.CEILING":
     case "ISO.CEILING_ADD":
+    case "COM.MICROSOFT.ISO.CEILING":
     case "LEGACY.ISO.CEILING":
     case "FLOOR.PRECISE":
     case "FLOOR.PRECISE_ADD":
     case "LEGACY.FLOOR.PRECISE": {
       if (args.length < 1 || args.length > 2) return { status: "ERROR", errorCode: "#VALUE!" };
-      const isStrictIsoCeil = fn.startsWith("LEGACY.") || fn.endsWith("_ADD");
+      const isComIsoCeil = fn === "COM.MICROSOFT.ISO.CEILING";
+      const isStrictIsoCeil = fn.startsWith("LEGACY.") || fn.endsWith("_ADD") || isComIsoCeil;
       if (isStrictIsoCeil && args.some((a) => a.kind === "empty_arg")) return { status: "ERROR", errorCode: "#VALUE!" };
-      if (fn.endsWith("_ADD") && args.some((a) => a.kind === "range" || (a.kind === "name" && resolveAstToRefNode(a, ctx)?.kind === "range"))) {
+      if (isComIsoCeil && args.some((a) => has3dRef(a, ctx, 0, true))) return { status: "ERROR", errorCode: "#VALUE!" };
+      if ((fn.endsWith("_ADD") || isComIsoCeil) && args.some((a) => a.kind === "range" || (a.kind === "name" && resolveAstToRefNode(a, ctx)?.kind === "range"))) {
         return { status: "ERROR", errorCode: "#VALUE!" };
       }
       const r0 = evaluateAst(args[0]!, ctx);
@@ -12881,11 +12913,13 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     }
     case "UNICHAR":
     case "UNICHAR_ADD":
+    case "COM.MICROSOFT.UNICHAR":
     case "LEGACY.UNICHAR": {
       if (args.length !== 1) return { status: "ERROR", errorCode: "#VALUE!" };
-      const isStrictUnichar = fn === "LEGACY.UNICHAR" || fn === "UNICHAR_ADD";
+      const isStrictUnichar = fn === "LEGACY.UNICHAR" || fn === "UNICHAR_ADD" || fn === "COM.MICROSOFT.UNICHAR";
       if (isStrictUnichar && args[0]!.kind === "empty_arg") return { status: "ERROR", errorCode: "#VALUE!" };
-      if (fn === "UNICHAR_ADD" && (args[0]!.kind === "range" || (args[0]!.kind === "name" && resolveAstToRefNode(args[0]!, ctx)?.kind === "range"))) {
+      if (fn === "COM.MICROSOFT.UNICHAR" && has3dRef(args[0]!, ctx, 0, true)) return { status: "ERROR", errorCode: "#VALUE!" };
+      if ((fn === "UNICHAR_ADD" || fn === "COM.MICROSOFT.UNICHAR") && (args[0]!.kind === "range" || (args[0]!.kind === "name" && resolveAstToRefNode(args[0]!, ctx)?.kind === "range"))) {
         return { status: "ERROR", errorCode: "#VALUE!" };
       }
       const r0 = evaluateAst(args[0]!, ctx);
@@ -12902,11 +12936,13 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     }
     case "UNICODE":
     case "UNICODE_ADD":
+    case "COM.MICROSOFT.UNICODE":
     case "LEGACY.UNICODE": {
       if (args.length !== 1) return { status: "ERROR", errorCode: "#VALUE!" };
-      const isStrictUnicode = fn === "LEGACY.UNICODE" || fn === "UNICODE_ADD";
+      const isStrictUnicode = fn === "LEGACY.UNICODE" || fn === "UNICODE_ADD" || fn === "COM.MICROSOFT.UNICODE";
       if (isStrictUnicode && args[0]!.kind === "empty_arg") return { status: "ERROR", errorCode: "#VALUE!" };
-      if (fn === "UNICODE_ADD" && (args[0]!.kind === "range" || (args[0]!.kind === "name" && resolveAstToRefNode(args[0]!, ctx)?.kind === "range"))) {
+      if (fn === "COM.MICROSOFT.UNICODE" && has3dRef(args[0]!, ctx, 0, true)) return { status: "ERROR", errorCode: "#VALUE!" };
+      if ((fn === "UNICODE_ADD" || fn === "COM.MICROSOFT.UNICODE") && (args[0]!.kind === "range" || (args[0]!.kind === "name" && resolveAstToRefNode(args[0]!, ctx)?.kind === "range"))) {
         return { status: "ERROR", errorCode: "#VALUE!" };
       }
       const r0 = evaluateAst(args[0]!, ctx);
@@ -13323,19 +13359,25 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     }
     case "SHEET":
     case "SHEET_ADD":
+    case "COM.MICROSOFT.SHEET":
     case "LEGACY.SHEET": {
       if (args.length > 1) return { status: "ERROR", errorCode: "#VALUE!" };
-      const isAddSh = fn === "SHEET_ADD";
+      const isAddSh = fn === "SHEET_ADD" || fn === "COM.MICROSOFT.SHEET";
       if ((fn === "LEGACY.SHEET" || isAddSh) && args.length === 1 && args[0]!.kind === "empty_arg") return { status: "ERROR", errorCode: "#VALUE!" };
       if (args.length === 0 || args[0]!.kind === "empty_arg") {
         const idx = ctx.getSheetIndex?.(ctx.currentSheet);
         return { status: "OK", value: idx ?? 1 };
       }
-      // RT18-07 + RT83-13: Resolve defined names & 3D sheet spans cleanly in `SHEET` / `SHEET_ADD`!
+      // RT18-07 + RT83-13 + RT158-11: Resolve defined names & 3D/cross-sheet spans cleanly in `SHEET` / `SHEET_ADD` / `COM.MICROSOFT.SHEET`!
       const refNode = resolveAstToRefNode(args[0]!, ctx);
       if (refNode) {
         const sh = (refNode.kind === "ref" ? refNode.ref.sheet : refNode.start.sheet) ?? ctx.currentSheet;
-        const shEnd = refNode.kind === "ref" ? refNode.ref.sheetEnd : (refNode.start.sheetEnd ?? refNode.end.sheetEnd);
+        const shEnd =
+          refNode.kind === "ref"
+            ? refNode.ref.sheetEnd
+            : (refNode.start.sheetEnd ??
+              refNode.end.sheetEnd ??
+              (refNode.end.sheet && refNode.end.sheet.toLowerCase() !== sh.toLowerCase() ? refNode.end.sheet : undefined));
         const idx = ctx.getSheetIndex?.(sh);
         if (idx === undefined) return { status: "ERROR", errorCode: "#REF!" };
         if (shEnd) {
@@ -13360,9 +13402,10 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     }
     case "SHEETS":
     case "SHEETS_ADD":
+    case "COM.MICROSOFT.SHEETS":
     case "LEGACY.SHEETS": {
       if (args.length > 1) return { status: "ERROR", errorCode: "#VALUE!" };
-      if ((fn === "LEGACY.SHEETS" || fn === "SHEETS_ADD") && args.length === 1 && args[0]!.kind === "empty_arg") return { status: "ERROR", errorCode: "#VALUE!" };
+      if ((fn === "LEGACY.SHEETS" || fn === "SHEETS_ADD" || fn === "COM.MICROSOFT.SHEETS") && args.length === 1 && args[0]!.kind === "empty_arg") return { status: "ERROR", errorCode: "#VALUE!" };
       if (args.length === 0 || args[0]!.kind === "empty_arg") {
         return { status: "OK", value: ctx.getSheetCount?.() ?? 1 };
       }
@@ -13385,7 +13428,7 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
         }
         return { status: "OK", value: 1 };
       }
-      if (fn === "SHEETS_ADD") {
+      if (fn === "SHEETS_ADD" || fn === "COM.MICROSOFT.SHEETS") {
         const ev = evaluateAst(args[0]!, ctx);
         if (ev.status !== "OK") return ev;
       }
@@ -14222,12 +14265,13 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     }
     case "FORMULATEXT":
     case "FORMULATEXT_ADD":
+    case "COM.MICROSOFT.FORMULATEXT":
     case "LEGACY.FORMULATEXT":
     case "FORMULA":
     case "FORMULA_ADD":
     case "LEGACY.FORMULA": {
       if (args.length !== 1) return { status: "ERROR", errorCode: "#VALUE!" };
-      const isAddFt = fn === "FORMULATEXT_ADD" || fn === "FORMULA_ADD";
+      const isAddFt = fn === "FORMULATEXT_ADD" || fn === "COM.MICROSOFT.FORMULATEXT" || fn === "FORMULA_ADD";
       if ((fn === "LEGACY.FORMULATEXT" || fn === "LEGACY.FORMULA" || isAddFt) && args[0]!.kind === "empty_arg") return { status: "ERROR", errorCode: "#VALUE!" };
       if (isAddFt && has3dRef(args[0]!, ctx, 0, true)) return { status: "ERROR", errorCode: "#VALUE!" };
       const refNode = resolveAstToRefNode(args[0]!, ctx);
@@ -14237,8 +14281,8 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
         if (ev.status !== "OK") return ev;
         return { status: "ERROR", errorCode: "#N/A" };
       }
-      // RT145-12: Reject multi-cell ranges in FORMULA_ADD outside ARRAYFORMULA context (consistent with ERRORTYPE_ADD & F.INV.LT_ADD!)
-      if (fn === "FORMULA_ADD" && !ctx._arrayContext && refNode.kind === "range" && (refNode.start.col !== refNode.end.col || refNode.start.row !== refNode.end.row)) {
+      // RT145-12 + RT158-10: Reject multi-cell ranges in FORMULA_ADD, FORMULATEXT_ADD & COM.MICROSOFT.FORMULATEXT outside ARRAYFORMULA context!
+      if (isAddFt && !ctx._arrayContext && refNode.kind === "range" && (refNode.start.col !== refNode.end.col || refNode.start.row !== refNode.end.row)) {
         return { status: "ERROR", errorCode: "#VALUE!" };
       }
       if ((refNode.kind === "ref" && refNode.ref.sheetEnd) || (refNode.kind === "range" && (refNode.start.sheetEnd || refNode.end.sheetEnd))) {

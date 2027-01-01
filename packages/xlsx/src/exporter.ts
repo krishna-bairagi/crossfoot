@@ -289,6 +289,7 @@ import {
   type PharmaRoyaltyAuditReport,
   type TaxEquityFlipAuditReport,
   type GpuSpvAuditReport,
+  type MediaIpSecuritizationReport,
   type SaasCohortAuditReport,
   type EngagementMetadata,
   type ForensicAuditReport,
@@ -24163,5 +24164,174 @@ export function exportGpuCloudSpvDebtAuditXlsx(
   return buildCleanXlsxBytes([
     { name: "_Crossfoot_GPU_SPV_Audit", rows: [...metaRows, ...summaryRows, ...checkRows, ...warningRows] },
     { name: "_Crossfoot_GPU_Clusters", rows: clusterRows },
+  ]);
+}
+
+/**
+ * Export Institutional Music Catalog, Film Library & Media Rights IP Securitization Audit (v16.8.0 — Super-Engine #46)
+ * as a 2-tab live-formula `.xlsx` workbook:
+ *   - `_Crossfoot_MediaIP_Audit`: executive metadata, live =COUNTA / =COUNTIF / =IF summary & full deterministic proof ledger
+ *   - `_Crossfoot_IP_Catalogs`: per-catalog valuation, multiple, LTV, vintage & streaming schedule with live =SUM totals
+ */
+export function exportMediaIpSecuritizationAuditXlsx(
+  report: MediaIpSecuritizationReport,
+  engagement?: EngagementMetadata,
+): Uint8Array {
+  const m = report.metrics;
+  const ccy = m.currency || "USD";
+  const moneyStyleIdx = ccy === "USD" ? 7 : 5;
+  const pctStyleIdx = 4;
+  const numStyleIdx = 5;
+
+  const safeText = (v: unknown): string => {
+    const cleaned = String(v ?? "")
+      .replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g, " ")
+      .replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f\u00AD\u061C\u200B-\u200F\u2028-\u202E\u2060-\u2069\uFEFF]/g, "")
+      .replace(/\s+/g, " ")
+      .trim()
+      .slice(0, 32_760);
+    return /^[=+\-@\t\r]/.test(cleaned) ? `'${cleaned}` : cleaned;
+  };
+
+  const moneyCell = (v?: number): SimpleSheetInput["rows"][number][number] =>
+    v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: moneyStyleIdx } : "—";
+  const pctCell = (v?: number): SimpleSheetInput["rows"][number][number] =>
+    v !== undefined && Number.isFinite(v) ? { value: v / 100, styleIdx: pctStyleIdx } : "—";
+  const numCell = (v?: number, d = 2): SimpleSheetInput["rows"][number][number] =>
+    v !== undefined && Number.isFinite(v) ? { value: Number(v.toFixed(d)), styleIdx: numStyleIdx } : "—";
+
+  const metaRows: SimpleSheetInput["rows"] = [
+    ["Crossfoot Institutional Music Catalog, Film Library & Media Rights IP Securitization Audit (v" + report.version + ")", "", "", "", "", "", "", ""],
+    ["Issuer / IP WBS SPV", safeText(engagement?.clientName || "—"), "Reporting Period", safeText(engagement?.engagementPeriod || "—")],
+    ["Source Model", safeText(report.sourceName), "Source Kind", report.sourceKind.toUpperCase()],
+    ["Prepared By", safeText(engagement?.preparedBy || "—"), "Reviewer", safeText(engagement?.reviewer || "—")],
+    ["Currency", safeText(ccy), "Evaluated At", safeText(report.evaluatedAtIso)],
+    ["Media IP WBS Integrity Score", `${m.mediaIpScore}/100 (${m.mediaIpGrade})`, "Overall Verdict", report.overallStatus],
+    ["Annual Catalog CF / Valuation / WBS Debt / Advance LTV", moneyCell(m.totalCatalogCashFlow), moneyCell(m.catalogValuation), moneyCell(m.securitizedDebt), pctCell(m.ipAdvanceRateLtvPct)],
+    ["Valuation Mult (x) / WBS DSCR (x) / Seasoning (yrs) / Decay (%)", numCell(m.catalogMultipleX, 2), numCell(m.wbsDscrX, 2), numCell(m.catalogWeightedAgeYears, 1), pctCell(m.annualDecayRatePct)],
+  ];
+
+  const firstCheckRow = metaRows.length + 13; // 21
+  const lastCheckRow = Math.max(firstCheckRow, firstCheckRow + report.checks.length - 1);
+  const hasChecks = report.checks.length > 0;
+  const fTotal = hasChecks ? `=COUNTA(A${firstCheckRow}:A${lastCheckRow})` : "=0";
+  const fPass = hasChecks ? `=COUNTIF(F${firstCheckRow}:F${lastCheckRow},"PASS")` : "=0";
+  const fWarn = hasChecks ? `=COUNTIF(F${firstCheckRow}:F${lastCheckRow},"WARN")` : "=0";
+  const fFail = hasChecks ? `=COUNTIF(F${firstCheckRow}:F${lastCheckRow},"FAIL")` : "=0";
+
+  const summaryRows: SimpleSheetInput["rows"] = [
+    ["Metric", "Value", "Formula / Notes"],
+    ["Total Checks Evaluated", { formula: fTotal, value: report.checks.length }, "Live COUNTA over Media IP WBS audit ledger"],
+    ["PASS Checks", { formula: fPass, value: report.passCount }, "Live COUNTIF = PASS"],
+    ["WATCH Checks", { formula: fWarn, value: report.warningCount }, "Live COUNTIF = WARN"],
+    ["FAIL Checks", { formula: fFail, value: report.failCount }, "Live COUNTIF = FAIL"],
+    ["Live Formula Verdict", { formula: `=IF(B10=0,"INCOMPLETE",IF(B13>0,"FAIL",IF(B12>0,"WARN","PASS")))`, value: report.overallStatus }, "Auto-recalculates in Excel & Calc"],
+    ["NPS / NLS / Admin Fee / Net CFADS", moneyCell(m.netPublisherShare), moneyCell(m.netLabelShare), moneyCell(m.annualAdminFee), moneyCell(m.netSecuritizedCashFlow)],
+    ["Annual Debt Service / Cash-Trap DSCR / Rapid-Amort DSCR", moneyCell(m.annualDebtService), numCell(m.cashTrapTriggerDscrX, 2), numCell(m.rapidAmortTriggerDscrX, 2)],
+    ["Streaming (%) / Sync & Perf (%) / Top Artist (%)", pctCell(m.streamingSharePct), pctCell(m.syncPerformanceSharePct), pctCell(m.topArtistConcentrationPct)],
+    ["Interest Reserve (mos) / Catalog Count", numCell(m.debtReserveMonths, 1), numCell(m.catalogCount, 0)],
+    [],
+    ["Check ID", "Category", "Proof / Check", "Expected", "Actual", "Status", "Source Refs", "Detail"],
+  ];
+
+  const metricCell = (
+    v: number | undefined,
+    u: MediaIpSecuritizationReport["checks"][number]["unit"],
+  ): SimpleSheetInput["rows"][number][number] => {
+    if (v === undefined || !Number.isFinite(v)) return "—";
+    if (u === "MONEY") return { value: v, styleIdx: moneyStyleIdx };
+    if (u === "PCT") return { value: v / 100, styleIdx: pctStyleIdx };
+    if (u === "COUNT") return { value: Number(v.toFixed(0)), styleIdx: numStyleIdx };
+    if (u === "YEARS" || u === "MONTHS") return { value: Number(v.toFixed(1)), styleIdx: numStyleIdx };
+    return { value: Number(v.toFixed(2)), styleIdx: numStyleIdx };
+  };
+
+  const checkRows: SimpleSheetInput["rows"] = report.checks.map((c) => {
+    const uniqRefs = [...new Set(c.refs.map((r) => (r.sourceKind === "pdf" ? `${r.sheet} (${r.address})` : `${r.sheet}!${r.address}`)))];
+    return [
+      safeText(c.id),
+      safeText(c.category),
+      safeText(c.title),
+      metricCell(c.expectedValue, c.unit),
+      metricCell(c.actualValue, c.unit),
+      safeText(c.status),
+      safeText(uniqRefs.join(", ") || "—"),
+      safeText(c.detail),
+    ];
+  });
+
+  const catalogRows: SimpleSheetInput["rows"] = [
+    ["Catalog / Franchise", "Asset Class", safeText(`Annual Cash Flow (${ccy})`), "Multiple (x)", safeText(`Appraised Valuation (${ccy})`), safeText(`Allocated Debt (${ccy})`), "LTV (%)", "Vintage (yrs)", "Streaming (%)"],
+  ];
+
+  if (report.catalogs.length > 0) {
+    const grouped = new Map<number, typeof report.catalogs>();
+    for (const r of report.catalogs) {
+      const k = r.tableIdx ?? 0;
+      const arr = grouped.get(k) ?? [];
+      arr.push(r);
+      grouped.set(k, arr);
+    }
+    const multiTbl = grouped.size > 1;
+    let curRow = 2;
+    let tblNum = 0;
+    for (const [, rows] of grouped.entries()) {
+      tblNum++;
+      const firstRow = curRow;
+      let sumCf = 0, sumVal = 0, sumDebt = 0;
+      let hasCf = false, hasVal = false, hasDebt = false;
+      for (const cat of rows) {
+        if (cat.annualCashFlow !== undefined && Number.isFinite(cat.annualCashFlow)) { sumCf += cat.annualCashFlow; hasCf = true; }
+        if (cat.appraisedValuation !== undefined && Number.isFinite(cat.appraisedValuation)) { sumVal += cat.appraisedValuation; hasVal = true; }
+        if (cat.allocatedDebt !== undefined && Number.isFinite(cat.allocatedDebt)) { sumDebt += cat.allocatedDebt; hasDebt = true; }
+        catalogRows.push([
+          safeText(cat.catalogName),
+          safeText(cat.assetClass ?? "—"),
+          moneyCell(cat.annualCashFlow),
+          numCell(cat.valuationMultipleX, 2),
+          moneyCell(cat.appraisedValuation),
+          moneyCell(cat.allocatedDebt),
+          pctCell(cat.catalogLtvPct),
+          numCell(cat.vintageYears, 1),
+          pctCell(cat.streamingPct),
+        ]);
+        curRow++;
+      }
+      const lastRow = curRow - 1;
+      catalogRows.push([
+        multiTbl ? `Total IP Catalogs (Schedule ${tblNum})` : "Total Securitized IP Catalogs",
+        "—",
+        hasCf ? { formula: `=SUM(C${firstRow}:C${lastRow})`, value: sumCf, styleIdx: moneyStyleIdx } : "—",
+        "—",
+        hasVal ? { formula: `=SUM(E${firstRow}:E${lastRow})`, value: sumVal, styleIdx: moneyStyleIdx } : "—",
+        hasDebt ? { formula: `=SUM(F${firstRow}:F${lastRow})`, value: sumDebt, styleIdx: moneyStyleIdx } : "—",
+        "—",
+        "—",
+        "—",
+      ]);
+      curRow++;
+    }
+  } else {
+    catalogRows.push([
+      "Consolidated IP Portfolio (No Catalog Schedule)",
+      "—",
+      moneyCell(m.totalCatalogCashFlow),
+      numCell(m.catalogMultipleX, 2),
+      moneyCell(m.catalogValuation),
+      moneyCell(m.securitizedDebt),
+      pctCell(m.ipAdvanceRateLtvPct),
+      numCell(m.catalogWeightedAgeYears, 1),
+      pctCell(m.streamingSharePct),
+    ]);
+  }
+
+  const warningRows: SimpleSheetInput["rows"] =
+    report.warnings.length > 0
+      ? [[], ["Warnings / Scope Notes", "Detail"], ...report.warnings.map((w, i) => [`WARN-${i + 1}`, safeText(w)])]
+      : [];
+
+  return buildCleanXlsxBytes([
+    { name: "_Crossfoot_MediaIP_Audit", rows: [...metaRows, ...summaryRows, ...checkRows, ...warningRows] },
+    { name: "_Crossfoot_IP_Catalogs", rows: catalogRows },
   ]);
 }
