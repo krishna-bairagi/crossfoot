@@ -432,6 +432,8 @@ import {
   runTelecomTowerAudit,
   renderCleanHydrogenMarkdown,
   runCleanHydrogenAudit,
+  renderAviationEngineAbsMarkdown,
+  runAviationEngineAbsAudit,
   formatChemUnitMoney,
   buildSaasAuditMemoMarkdown,
   buildSignOffLedgerCsv,
@@ -725,6 +727,7 @@ import {
   type BessStorageReport,
   type TelecomTowerReport,
   type CleanHydrogenReport,
+  type AviationEngineAbsReport,
   type ReviewerSignOff,
   type RoundingMode,
   type SaasCohortAuditReport,
@@ -908,6 +911,7 @@ import {
   exportBessStorageAuditXlsx,
   exportTelecomTowerAuditXlsx,
   exportCleanHydrogenAuditXlsx,
+  exportAviationEngineAbsAuditXlsx,
   exportSaasCohortAuditXlsx,
   exportSensitivityXlsx,
   exportSurgicalAuditedXlsx,
@@ -1180,6 +1184,7 @@ interface StudioState {
   bessStorageReport: BessStorageReport | null;
   telecomTowerReport: TelecomTowerReport | null;
   cleanHydrogenReport: CleanHydrogenReport | null;
+  aviationEngineAbsReport: AviationEngineAbsReport | null;
   dealRoomReport: DealRoomDiligenceReport | null;
   activeExcelRiskKind: string | null;
   excelRiskCursor: number;
@@ -1395,6 +1400,7 @@ const state: StudioState = {
   bessStorageReport: null,
   telecomTowerReport: null,
   cleanHydrogenReport: null,
+  aviationEngineAbsReport: null,
   dealRoomReport: null,
   activeExcelRiskKind: null,
   excelRiskCursor: 0,
@@ -2206,6 +2212,8 @@ async function switchActiveBinderDoc(idx: number): Promise<void> {
   resetTowerCopyState();
   state.cleanHydrogenReport = null;
   resetHydrogenCopyState();
+  state.aviationEngineAbsReport = null;
+  resetEngineAbsCopyState();
   divRecapCopyGen++;
   if (divRecapCopyTimer) {
     clearTimeout(divRecapCopyTimer);
@@ -2482,6 +2490,8 @@ async function loadSamplePack(packId: string, opts?: { preserveBanner?: boolean 
   resetTowerCopyState();
   state.cleanHydrogenReport = null;
   resetHydrogenCopyState();
+  state.aviationEngineAbsReport = null;
+  resetEngineAbsCopyState();
   document.getElementById("binder-panel")?.classList.add("hidden");
   document.getElementById("model-diff-panel")?.classList.add("hidden");
   document.getElementById("export-model-diff-xlsx-btn")?.classList.add("hidden");
@@ -2969,6 +2979,12 @@ function recomputeReportAndRender(): void {
     else {
       state.cleanHydrogenReport = null;
       resetHydrogenCopyState();
+    }
+    const engPanelSolo = document.getElementById("engineabs-panel");
+    if (engPanelSolo && !engPanelSolo.classList.contains("hidden")) recomputeAndRenderEngineAbsPanel();
+    else {
+      state.aviationEngineAbsReport = null;
+      resetEngineAbsCopyState();
     }
     return;
   }
@@ -4101,6 +4117,13 @@ function recomputeReportAndRender(): void {
   } else {
     state.cleanHydrogenReport = null;
     resetHydrogenCopyState();
+  }
+  const engPanel = document.getElementById("engineabs-panel");
+  if (engPanel && !engPanel.classList.contains("hidden")) {
+    recomputeAndRenderEngineAbsPanel();
+  } else {
+    state.aviationEngineAbsReport = null;
+    resetEngineAbsCopyState();
   }
   // RT11-15: Keep #ixbrl-facts-view synced on materiality/rounding/recipe changes!
   if (state.ixbrlResult) {
@@ -5382,6 +5405,8 @@ function resetByodSessionState(): void {
   resetTowerCopyState();
   state.cleanHydrogenReport = null;
   resetHydrogenCopyState();
+  state.aviationEngineAbsReport = null;
+  resetEngineAbsCopyState();
   document.getElementById("binder-panel")?.classList.add("hidden");
   document.getElementById("model-diff-panel")?.classList.add("hidden");
   document.getElementById("export-model-diff-xlsx-btn")?.classList.add("hidden");
@@ -6421,6 +6446,7 @@ function wireEvents(): void {
       closeBessPanel();
       closeTowerPanel();
       closeHydrogenPanel();
+      closeEngineAbsPanel();
       return;
     }
 
@@ -7137,6 +7163,7 @@ function wireEvents(): void {
   wireBessPanelEvents();
   wireTowerPanelEvents();
   wireHydrogenPanelEvents();
+  wireEngineAbsPanelEvents();
   wireDealRoomPanelEvents();
   wireManualSnipDrag();
 }
@@ -7359,6 +7386,8 @@ function resetAllEngineReportState(): void {
   resetTowerCopyState();
   state.cleanHydrogenReport = null;
   resetHydrogenCopyState();
+  state.aviationEngineAbsReport = null;
+  resetEngineAbsCopyState();
   state.dealRoomReport = null;
   lastSensWorkbookFileName = "";
 }
@@ -9880,6 +9909,20 @@ function resetEnterpriseDrawersDomPart2(): void {
   if (h2Grid) clearChildren(h2Grid);
   const h2Tbody = document.getElementById("hydrogen-checks-tbody");
   if (h2Tbody) clearChildren(h2Tbody);
+  document.getElementById("engineabs-panel")?.classList.add("hidden");
+  document.getElementById("open-engineabs-btn")?.setAttribute("aria-expanded", "false");
+  state.aviationEngineAbsReport = null;
+  const engSummary = document.getElementById("engineabs-summary");
+  if (engSummary) engSummary.textContent = "";
+  const engExpBtn = document.getElementById("engineabs-export-xlsx-btn") as HTMLButtonElement | null;
+  if (engExpBtn) engExpBtn.disabled = true;
+  const engCopyBtn = document.getElementById("engineabs-copy-md-btn") as HTMLButtonElement | null;
+  resetEngineAbsCopyState();
+  if (engCopyBtn) engCopyBtn.disabled = true;
+  const engGrid = document.getElementById("engineabs-summary-grid");
+  if (engGrid) clearChildren(engGrid);
+  const engTbody = document.getElementById("engineabs-checks-tbody");
+  if (engTbody) clearChildren(engTbody);
   const autoGrid = document.getElementById("auto-summary-grid");
   if (autoGrid) clearChildren(autoGrid);
   const autoTbody = document.getElementById("auto-checks-tbody");
@@ -51355,6 +51398,287 @@ function wireHydrogenPanelEvents(): void {
       if (gen === hydrogenCopyGen) {
         copyMdBtn.textContent = "Copy H2 Memo";
         showErrorBanner("Clipboard write blocked by browser — download H2 .xlsx instead.");
+      }
+    }
+  });
+}
+
+// ── LANDMARK v19.5.0 (70th Enterprise Super-Engine · 2,050 CANONICAL FUNCTIONS!!): Aircraft-Engine, Cargo-Conversion (P2F) & Aviation-MRO Lease-Pool ABS Drawer ──
+let engineAbsCopyGen = 0;
+let engineAbsCopyTimer: ReturnType<typeof setTimeout> | null = null;
+
+function resetEngineAbsCopyState(): void {
+  engineAbsCopyGen++;
+  if (engineAbsCopyTimer) {
+    clearTimeout(engineAbsCopyTimer);
+    engineAbsCopyTimer = null;
+  }
+  const btn = document.getElementById("engineabs-copy-md-btn");
+  if (btn) btn.textContent = "Copy Engine Memo";
+}
+
+function closeEngineAbsPanel(): void {
+  const panel = document.getElementById("engineabs-panel");
+  if (panel && !panel.classList.contains("hidden")) {
+    const restoreFocus = document.activeElement instanceof Node && panel.contains(document.activeElement);
+    panel.classList.add("hidden");
+    const openBtn = document.getElementById("open-engineabs-btn");
+    openBtn?.setAttribute("aria-expanded", "false");
+    resetEngineAbsCopyState();
+    if (restoreFocus) (openBtn as HTMLButtonElement | null)?.focus();
+  }
+}
+
+function recomputeAndRenderEngineAbsPanel(): void {
+  const summaryEl = document.getElementById("engineabs-summary");
+  const gridEl = document.getElementById("engineabs-summary-grid");
+  const tbody = document.getElementById("engineabs-checks-tbody");
+  const exportBtn = document.getElementById("engineabs-export-xlsx-btn") as HTMLButtonElement | null;
+  const copyBtn = document.getElementById("engineabs-copy-md-btn") as HTMLButtonElement | null;
+  if (!summaryEl || !gridEl || !tbody) return;
+  resetEngineAbsCopyState();
+  clearChildren(gridEl);
+  clearChildren(tbody);
+
+  const activePdfRaw = state.pdfModel && (state.pdfModel.tables.length > 0 || state.pdfModel.narrativeClaims.length > 0) ? state.pdfModel : undefined;
+  const activePdf = activePdfRaw
+    ? applyTableScaleOverrides(activePdfRaw, state.tableScaleOverrides, state.roundingMode)
+    : undefined;
+  if (!state.xlsxModel && !activePdf) {
+    summaryEl.textContent = "Upload an Excel (.xlsx / .xlsm / .csv / .tsv) or PDF Aircraft-Engine / P2F Freighter ABS model first.";
+    if (exportBtn) exportBtn.disabled = true;
+    if (copyBtn) copyBtn.disabled = true;
+    state.aviationEngineAbsReport = null;
+    return;
+  }
+
+  const matDollars = Number(state.materialityMicro) / 1_000_000;
+  const matSelectEl = document.getElementById("materiality-select") as HTMLSelectElement | null;
+  const explicitZeroMat = Boolean(matSelectEl && (matSelectEl.value === "custom" || matSelectEl.value === "0") && matDollars === 0);
+  const opts = { materialityDollars: matDollars > 0 ? matDollars : explicitZeroMat ? 0 : undefined };
+  let report = state.xlsxModel
+    ? runAviationEngineAbsAudit(state.xlsxModel, opts)
+    : runAviationEngineAbsAudit(activePdf!, opts);
+  if (report.overallStatus === "INCOMPLETE" && state.xlsxModel && activePdf) {
+    const pdfRep = runAviationEngineAbsAudit(activePdf, opts);
+    if (pdfRep.overallStatus !== "INCOMPLETE") report = pdfRep;
+  }
+  state.aviationEngineAbsReport = report;
+
+  const cleanUiText = (s: string): string =>
+    s.replace(/[\x00-\x1f\x7f-\x9f\u00AD\u061C\u200B-\u200F\u2028-\u202E\u2060-\u2069\uFEFF]/g, "");
+
+  if (report.overallStatus === "INCOMPLETE") {
+    summaryEl.textContent = cleanUiText(report.warnings[0] || "No Aircraft-Engine, P2F Cargo, or Aviation-MRO ABS schedule detected.");
+    if (exportBtn) exportBtn.disabled = true;
+    if (copyBtn) copyBtn.disabled = true;
+    return;
+  }
+  if (exportBtn) exportBtn.disabled = false;
+  if (copyBtn) copyBtn.disabled = false;
+
+  const m = report.metrics;
+  const ccy = report.currency || "USD";
+  const ccySym =
+    ccy === "USD" ? "$" : ccy === "EUR" ? "€" : ccy === "GBP" ? "£" : ccy === "JPY" ? "¥" : ccy === "CAD" ? "C$" : ccy === "AUD" ? "A$" : ccy === "NZD" ? "NZ$" : ccy === "HKD" ? "HK$" : ccy === "SGD" ? "S$" : ccy === "INR" ? "₹" : ccy === "KRW" ? "₩" : ccy === "CNY" ? "CN¥" : ccy === "CHF" ? "CHF " : ccy === "BRL" ? "R$" : ccy === "MXN" ? "MX$" : `${ccy} `;
+  const isZeroDec = ccy === "JPY" || ccy === "KRW";
+  const fm = (v?: number) => {
+    if (v === undefined || !Number.isFinite(v)) return "—";
+    const neg = v < 0;
+    const a = Math.abs(v);
+    const body = a >= 1e12 ? `${(a / 1e12).toFixed(2)}T` : a >= 1e9 ? `${(a / 1e9).toFixed(2)}B` : a >= 1e6 ? `${(a / 1e6).toFixed(2)}M` : a >= 1e3 ? `${(a / 1e3).toFixed(2)}K` : isZeroDec ? Math.round(a).toLocaleString("en-US") : a.toFixed(2);
+    return `${neg ? "-" : ""}${ccySym}${body}`;
+  };
+  const fp = (v?: number) => (v !== undefined && Number.isFinite(v) ? `${v.toFixed(2)}%` : "—");
+  const fx = (v?: number) => (v !== undefined && Number.isFinite(v) ? `${v.toFixed(2)}x` : "—");
+  const fy = (v?: number) => (v !== undefined && Number.isFinite(v) ? `${v.toFixed(1)} yrs` : "—");
+  const warnSuffix = report.warnings.length > 0 ? ` · ⚠ ${report.warnings.length} note${report.warnings.length === 1 ? "" : "s"}` : "";
+  summaryEl.textContent = `Engine ABS ${m.engineAbsScore}/100 (${m.engineAbsGrade}) · ${report.overallStatus} · CMV ${fm(m.maintenanceAdjustedCmv)} · LRF ${fp(m.monthlyLrfPct)}/mo · DSCR ${fx(m.absDscrX)} · LTV ${fp(m.absLtvPct)} · ${report.passCount} Pass · ${report.warningCount} Watch · ${report.failCount} Fail${warnSuffix}`;
+
+  const cardSt = (list: AviationEngineAbsReport["checks"]): "PASS" | "WARN" | "FAIL" | "N/A" =>
+    list.length === 0 ? "N/A" : list.some((c) => c.status === "FAIL") ? "FAIL" : list.some((c) => c.status === "WARN") ? "WARN" : "PASS";
+  const addCard = (title: string, status: "PASS" | "WARN" | "FAIL" | "N/A", lines: string[]) => {
+    const card = el("div", "covenant-card");
+    const head = el("div", "covenant-card-head");
+    head.appendChild(el("strong", "", title));
+    head.appendChild(
+      el(
+        "span",
+        `sev-badge ${status === "FAIL" ? "sev-red" : status === "WARN" ? "sev-amber" : status === "N/A" ? "" : "sev-green"}`,
+        status === "WARN" ? "WATCH" : status,
+      ),
+    );
+    card.appendChild(head);
+    for (const ln of lines) card.appendChild(el("div", "mono-sm", ln));
+    gridEl.appendChild(card);
+  };
+
+  const cErr = report.checks.filter((c) => c.kind === "ENG_FORMULA_INTEGRITY" && c.status === "FAIL");
+  const cVal = report.checks.filter((c) => c.kind === "ENG_APPRAISAL_AGE");
+  const cRev = report.checks.filter((c) => c.kind === "ENG_REVENUE_LRF");
+  const cUtil = report.checks.filter((c) => c.kind === "ENG_UTIL_GREENTIME");
+  const cWalt = report.checks.filter((c) => c.kind === "ENG_WALT");
+  const cDebt = report.checks.filter((c) => c.kind === "ENG_ABS_DSCR_LTV");
+  const cLes = report.checks.filter((c) => c.kind === "ENG_LESSEE_SCHEDULE");
+
+  if (cErr.length > 0) {
+    addCard("Formula & Bounds Integrity Gate", "FAIL", [
+      `${cErr.length} integrity check failed on Aviation Engine ABS sheets`,
+      "ABS rating-agency & trustee closing blocked",
+    ]);
+  }
+  addCard("ISTAT Maint-Adjusted CMV & Age", cardSt(cVal), [
+    `Half-Life BV: ${fm(m.halfLifeBaseValue)} · Maint Adj: ${fm(m.maintenanceAdjustment)}`,
+    `Maint-Adjusted CMV: ${fm(m.maintenanceAdjustedCmv)} · WA Age: ${fy(m.weightedAvgAgeYears)}`,
+  ]);
+  addCard("Pool Revenue, NPCF & Monthly LRF", cardSt(cRev), [
+    `Total Revenue: ${fm(m.totalPoolRevenue)} · Net Cash Flow: ${fm(m.netPoolCashFlow)}`,
+    `Monthly LRF: ${fp(m.monthlyLrfPct)}/mo · Basic Rent: ${fm(m.basicLeaseRent)}`,
+  ]);
+  addCard("Utilization & Green-Time / LLP", cardSt(cUtil), [
+    `Pool Utilization: ${fp(m.poolUtilizationPct)} · Engines: ${m.engineAssetCount !== undefined ? Math.round(m.engineAssetCount) : "—"}`,
+    `Green-Time / LLP Remaining: ${fp(m.greenTimeRemainingPct)}`,
+  ]);
+  addCard("Lease Term (WALT) Profile", cardSt(cWalt), [
+    `Weighted-Average Remaining Term: ${fy(m.leaseWaltYears)}`,
+    `Maint Reserves: ${fm(m.maintenanceReserveCollections)} · Shop-Visit CapEx: ${fm(m.shopVisitCapex)}`,
+  ]);
+  addCard("ABS Coverage & Leverage", cardSt(cDebt), [
+    `ABS Notes: ${fm(m.absNotesBalance)} · LTV: ${fp(m.absLtvPct)}`,
+    `Annual Debt Service: ${fm(m.annualAbsDebtService)} · DSCR: ${fx(m.absDscrX)}`,
+  ]);
+  if (cLes.length > 0 || report.lessees.length > 0) {
+    addCard("Airline Lessee Concentration", cardSt(cLes), [
+      `Lessees: ${m.lesseeCount} · Schedule Sum CMV: ${fm(m.scheduleSumCmv)}`,
+      `Max Single-Lessee Share: ${fp(m.maxLesseeSharePct)}`,
+    ]);
+  }
+  if (report.warnings.length > 0) {
+    const warnLines = report.warnings.slice(0, 4).map(cleanUiText);
+    if (report.warnings.length > 4) warnLines.push(`(+${report.warnings.length - 4} more note${report.warnings.length - 4 === 1 ? "" : "s"})`);
+    addCard("Audit Scope Notes", "WARN", warnLines);
+  }
+
+  const fmtVal = (v: number | undefined, unit: AviationEngineAbsReport["checks"][number]["unit"]) => {
+    if (v === undefined || !Number.isFinite(v)) return "—";
+    if (unit === "PCT") return `${v.toFixed(2)}%`;
+    if (unit === "MULTIPLE") return `${v.toFixed(2)}x`;
+    if (unit === "YEARS") return `${v.toFixed(2)} yrs`;
+    if (unit === "COUNT") return v.toLocaleString("en-US", { maximumFractionDigits: 0 });
+    return fm(v);
+  };
+
+  const validSheetNames = new Set((state.xlsxModel?.sheets ?? []).map((s) => s.name.toLowerCase()));
+  for (const c of report.checks) {
+    const tr = el("tr");
+    tr.appendChild(el("td", "mono-sm", cleanUiText(c.id)));
+    const tdDesc = el("td");
+    tdDesc.appendChild(el("div", "fw-600", cleanUiText(c.title)));
+    tdDesc.appendChild(el("div", "mono-sm muted", cleanUiText(c.detail)));
+    tr.appendChild(tdDesc);
+    tr.appendChild(el("td", "mono-sm", fmtVal(c.expectedValue, c.unit)));
+    tr.appendChild(el("td", "mono-sm", fmtVal(c.actualValue, c.unit)));
+    const tdRefs = el("td");
+    const seenRefKeys = new Set<string>();
+    const uniqRefs = c.refs.filter((r) => {
+      const k = `${r.sourceKind ?? "xlsx"}:${r.sheet}!${r.address}`;
+      if (seenRefKeys.has(k)) return false;
+      seenRefKeys.add(k);
+      return true;
+    });
+    if (uniqRefs.length === 0) {
+      tdRefs.appendChild(el("span", "mono-sm muted", "—"));
+    } else {
+      uniqRefs.forEach((r, idx) => {
+        if (idx > 0) tdRefs.appendChild(document.createTextNode(" "));
+        if (r.sourceKind !== "pdf" && validSheetNames.has(r.sheet.toLowerCase())) {
+          const btn = el("button", "cell-jump-btn mono-sm", cleanUiText(`${r.sheet}!${r.address}`));
+          btn.type = "button";
+          btn.addEventListener("click", () => jumpToWorkbookCell(r.sheet, r.address));
+          tdRefs.appendChild(btn);
+        } else {
+          const refText = r.sourceKind === "pdf" ? `${r.sheet} (${r.address})` : `${r.sheet}!${r.address}`;
+          tdRefs.appendChild(el("span", "mono-sm muted", cleanUiText(refText)));
+        }
+      });
+    }
+    tr.appendChild(tdRefs);
+    const tdSt = el("td");
+    tdSt.appendChild(
+      el(
+        "span",
+        `sev-badge ${c.status === "FAIL" ? "sev-red" : c.status === "WARN" ? "sev-amber" : "sev-green"}`,
+        c.status === "WARN" ? "WATCH" : c.status,
+      ),
+    );
+    tr.appendChild(tdSt);
+    tbody.appendChild(tr);
+  }
+}
+
+function wireEngineAbsPanelEvents(): void {
+  const openBtn = document.getElementById("open-engineabs-btn");
+  const closeBtn = document.getElementById("close-engineabs-btn");
+  const panel = document.getElementById("engineabs-panel");
+  const exportXlsxBtn = document.getElementById("engineabs-export-xlsx-btn");
+  const copyMdBtn = document.getElementById("engineabs-copy-md-btn");
+
+  openBtn?.addEventListener("click", () => {
+    if (!panel) return;
+    const isHidden = panel.classList.contains("hidden");
+    if (isHidden) {
+      panel.classList.remove("hidden");
+      openBtn.setAttribute("aria-expanded", "true");
+      recomputeAndRenderEngineAbsPanel();
+    } else {
+      closeEngineAbsPanel();
+    }
+  });
+  closeBtn?.addEventListener("click", () => closeEngineAbsPanel());
+
+  exportXlsxBtn?.addEventListener("click", () => {
+    if (!state.aviationEngineAbsReport) recomputeAndRenderEngineAbsPanel();
+    if (!state.aviationEngineAbsReport || state.aviationEngineAbsReport.overallStatus === "INCOMPLETE") return;
+    try {
+      const bytes = exportAviationEngineAbsAuditXlsx(state.aviationEngineAbsReport, state.engagement);
+      const base =
+        state.aviationEngineAbsReport.sourceName
+          .replace(/\.(?:xlsx|xlsm|csv|tsv|pdf)$/i, "")
+          .replace(/[^A-Za-z0-9._-]+/g, "_")
+          .replace(/^\.+/, "")
+          .slice(0, 48) || "aviation_engine_abs";
+      triggerDownload(bytes, `${base}_Engine_ABS_Audit.xlsx`, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+    } catch (err) {
+      showErrorBanner(`Engine ABS .xlsx export failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  });
+
+  copyMdBtn?.addEventListener("click", async () => {
+    if (!state.aviationEngineAbsReport) recomputeAndRenderEngineAbsPanel();
+    if (!state.aviationEngineAbsReport || state.aviationEngineAbsReport.overallStatus === "INCOMPLETE") return;
+    const gen = ++engineAbsCopyGen;
+    if (engineAbsCopyTimer) {
+      clearTimeout(engineAbsCopyTimer);
+      engineAbsCopyTimer = null;
+    }
+    const md = renderAviationEngineAbsMarkdown(state.aviationEngineAbsReport, state.engagement)
+      .replace(/\r\n?/g, "\n")
+      .replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f\u00AD\u061C\u200B-\u200F\u2028-\u202E\u2060-\u2069\uFEFF]/g, "?");
+    copyMdBtn.textContent = "Copy Engine Memo";
+    try {
+      await navigator.clipboard.writeText(md);
+      if (gen !== engineAbsCopyGen || panel?.classList.contains("hidden")) return;
+      copyMdBtn.textContent = "Copied Engine Memo ✓";
+      if (engineAbsCopyTimer) clearTimeout(engineAbsCopyTimer);
+      engineAbsCopyTimer = setTimeout(() => {
+        if (gen !== engineAbsCopyGen) return;
+        copyMdBtn.textContent = "Copy Engine Memo";
+        engineAbsCopyTimer = null;
+      }, 2000);
+    } catch {
+      if (gen === engineAbsCopyGen) {
+        copyMdBtn.textContent = "Copy Engine Memo";
+        showErrorBanner("Clipboard write blocked by browser — download Engine ABS .xlsx instead.");
       }
     }
   });

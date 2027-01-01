@@ -313,6 +313,7 @@ import {
   type BessStorageReport,
   type TelecomTowerReport,
   type CleanHydrogenReport,
+  type AviationEngineAbsReport,
   type SaasCohortAuditReport,
   type EngagementMetadata,
   type ForensicAuditReport,
@@ -28296,5 +28297,191 @@ export function exportCleanHydrogenAuditXlsx(
   return buildCleanXlsxBytes([
     { name: "_Crossfoot_H2_Audit", rows: [...metaRows, ...summaryRows, ...checkRows, ...warningRows] },
     { name: "_Crossfoot_H2_Offtakers", rows: offtakerRows },
+  ]);
+}
+
+/**
+ * Crossfoot v19.5.0 (LANDMARK 70th Enterprise Super-Engine · 2,050 Canonical Functions!!):
+ * Export Institutional Aircraft-Engine, Cargo-Conversion (P2F) & Aviation-MRO Lease-Pool ABS Audit
+ * to live-formula 2-tab `.xlsx` (`_Crossfoot_EngineABS_Audit` with live `=COUNTA`/`=COUNTIF`/`=IF` + `_Crossfoot_EngineABS_Lessees` with live `=SUM`).
+ */
+export function exportAviationEngineAbsAuditXlsx(
+  report: AviationEngineAbsReport,
+  engagement?: EngagementMetadata,
+): Uint8Array {
+  const safeText = (v: unknown): string => {
+    const clean = String(v ?? "")
+      .replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g, " ")
+      .replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f\u00AD\u061C\u200B-\u200F\u2028-\u202E\u2060-\u2069\uFEFF]/g, "")
+      .replace(/\s+/g, " ")
+      .trim()
+      .slice(0, 32_760);
+    return /^[=+\-@\t\r]/.test(clean) ? `'${clean}` : clean;
+  };
+  const ccy = report.currency || "USD";
+  const isZeroDec = ccy === "JPY" || ccy === "KRW";
+  const moneyStyleIdx = ccy === "USD" ? 7 : isZeroDec ? 8 : 5;
+  const pctStyleIdx = 4;
+  const decStyleIdx = 5;
+  const intStyleIdx = 8;
+
+  const moneyCell = (v: number | undefined): SimpleSheetInput["rows"][number][number] =>
+    v !== undefined && Number.isFinite(v) ? { value: isZeroDec ? Math.round(v) : v, styleIdx: moneyStyleIdx } : "—";
+  const pctCell = (v: number | undefined): SimpleSheetInput["rows"][number][number] =>
+    v !== undefined && Number.isFinite(v) ? { value: v / 100, styleIdx: pctStyleIdx } : "—";
+  const decCell = (v: number | undefined): SimpleSheetInput["rows"][number][number] =>
+    v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: decStyleIdx } : "—";
+  const intCell = (v: number | undefined): SimpleSheetInput["rows"][number][number] =>
+    v !== undefined && Number.isFinite(v) ? { value: Math.round(v), styleIdx: intStyleIdx } : "—";
+
+  const m = report.metrics;
+  const metaRows: SimpleSheetInput["rows"] = [
+    ["Crossfoot Institutional Aircraft-Engine, Cargo-Conversion (P2F) & Aviation-MRO ABS Audit", `v${report.version}`],
+    ["Issuer / Trust", safeText(engagement?.clientName || report.sourceName)],
+    ["Period / Currency", safeText(`${engagement?.engagementPeriod || report.periodLabel} (${ccy})`)],
+    ["Prepared By / Reviewer", safeText(`${engagement?.preparedBy || "Crossfoot Engine"} / ${engagement?.reviewer || "Aviation ABS Structured Finance"}`)],
+    ["Engine-ABS Integrity Score / Verdict", `${m.engineAbsScore}/100 (${m.engineAbsGrade}) · ${report.overallStatus}`],
+    ["Half-Life Base Value / Maint Adj / Maint-Adjusted CMV / WA Fleet Age (Yrs)", moneyCell(m.halfLifeBaseValue), moneyCell(m.maintenanceAdjustment), moneyCell(m.maintenanceAdjustedCmv), decCell(m.weightedAvgAgeYears)],
+    ["Total Pool Revenue / Net Pool Cash Flow / Monthly LRF (%) / Engine Count", moneyCell(m.totalPoolRevenue), moneyCell(m.netPoolCashFlow), pctCell(m.monthlyLrfPct), intCell(m.engineAssetCount)],
+    [],
+  ];
+
+  const firstCheckRow = metaRows.length + 13; // 21
+  const lastCheckRow = Math.max(firstCheckRow, firstCheckRow + report.checks.length - 1);
+  const hasChecks = report.checks.length > 0;
+  const fTotal = hasChecks ? `=COUNTA(A${firstCheckRow}:A${lastCheckRow})` : "=0";
+  const fPass = hasChecks ? `=COUNTIF(F${firstCheckRow}:F${lastCheckRow},"PASS")` : "=0";
+  const fWarn = hasChecks ? `=COUNTIF(F${firstCheckRow}:F${lastCheckRow},"WARN")` : "=0";
+  const fFail = hasChecks ? `=COUNTIF(F${firstCheckRow}:F${lastCheckRow},"FAIL")` : "=0";
+
+  const summaryRows: SimpleSheetInput["rows"] = [
+    ["Metric", "Value", "Formula / Metric 2", "Metric 3", "Metric 4"],
+    ["Total Checks Evaluated", { formula: fTotal, value: report.checks.length }, "Live COUNTA over Aviation Engine ABS proof ledger"],
+    ["PASS Checks", { formula: fPass, value: report.passCount }, "Live COUNTIF = PASS"],
+    ["WATCH Checks", { formula: fWarn, value: report.warningCount }, "Live COUNTIF = WARN"],
+    ["FAIL Checks", { formula: fFail, value: report.failCount }, "Live COUNTIF = FAIL"],
+    ["Live Formula Verdict", { formula: `=IF(B10=0,"INCOMPLETE",IF(B13>0,"FAIL",IF(B12>0,"WARN","PASS")))`, value: report.overallStatus }, "Auto-recalculates in Excel & Calc"],
+    ["Pool Utilization (%) / Green-Time Remaining (%) / Lease WALT (Yrs) / ABS DSCR (x)", pctCell(m.poolUtilizationPct), pctCell(m.greenTimeRemainingPct), decCell(m.leaseWaltYears), decCell(m.absDscrX)],
+    ["ABS Notes Balance / ABS LTV (%) / Annual Debt Service / Basic Lease Rent", moneyCell(m.absNotesBalance), pctCell(m.absLtvPct), moneyCell(m.annualAbsDebtService), moneyCell(m.basicLeaseRent)],
+    ["Airline Lessees / Schedule Sum CMV / Schedule Sum Rent / Max Lessee Share (%)", { value: m.lesseeCount, styleIdx: intStyleIdx }, moneyCell(m.scheduleSumCmv), moneyCell(m.scheduleSumRent), pctCell(m.maxLesseeSharePct)],
+    ["Aviation Engine ABS Scope", "ISTAT Maint-Adjusted CMV · WA Age · Revenue/NPCF · Monthly LRF · Utilization & Green-Time · WALT · ABS DSCR/LTV · Lessee Mix", "Crossfoot v19.5.0 · LANDMARK 70th Super-Engine · 2,050 Canonical Functions"],
+    [],
+    ["Check ID", "Category", "Proof / Check", "Expected", "Actual", "Status", "Source Refs", "Detail"],
+  ];
+
+  const metricCell = (
+    v: number | undefined,
+    u: AviationEngineAbsReport["checks"][number]["unit"],
+  ): SimpleSheetInput["rows"][number][number] => {
+    if (v === undefined || !Number.isFinite(v)) return "—";
+    if (u === "MONEY") return { value: isZeroDec ? Math.round(v) : v, styleIdx: moneyStyleIdx };
+    if (u === "PCT") return { value: v / 100, styleIdx: pctStyleIdx };
+    if (u === "MULTIPLE" || u === "YEARS") return { value: v, styleIdx: decStyleIdx };
+    return { value: Math.round(v), styleIdx: intStyleIdx };
+  };
+
+  const checkRows: SimpleSheetInput["rows"] = report.checks.map((c) => {
+    const uniqRefs = [...new Set(c.refs.map((r) => (r.sourceKind === "pdf" ? `${r.sheet} (${r.address})` : `${r.sheet}!${r.address}`)))];
+    return [
+      safeText(c.id),
+      safeText(c.category),
+      safeText(c.title),
+      metricCell(c.expectedValue, c.unit),
+      metricCell(c.actualValue, c.unit),
+      safeText(c.status),
+      safeText(uniqRefs.join(", ") || "—"),
+      safeText(c.detail),
+    ];
+  });
+
+  const lesseeRows: SimpleSheetInput["rows"] = [
+    ["Airline Lessee", "Carrier Group", "Credit Rating", "Engines / Assets", safeText(`Appraised CMV (${ccy})`), safeText(`Annual Rent (${ccy})`), "Pool Share (%)", "Rem. Term (Yrs)"],
+  ];
+
+  if (report.lessees.length > 0) {
+    const grouped = new Map<number, typeof report.lessees>();
+    for (const l of report.lessees) {
+      const k = l.tableIdx ?? 0;
+      const arr = grouped.get(k) ?? [];
+      arr.push(l);
+      grouped.set(k, arr);
+    }
+    const multiTbl = grouped.size > 1;
+    let curRow = 2;
+    let tblNum = 0;
+    for (const [, rows] of grouped.entries()) {
+      tblNum++;
+      const firstRow = curRow;
+      let sumCnt = 0;
+      let hasCnt = false;
+      let sumCmv = 0;
+      let hasCmv = false;
+      let sumRent = 0;
+      let hasRent = false;
+      let sumSh = 0;
+      let hasSh = false;
+      for (const l of rows) {
+        if (l.assetCount !== undefined && Number.isFinite(l.assetCount)) {
+          sumCnt += Math.round(l.assetCount);
+          hasCnt = true;
+        }
+        if (l.appraisedCmv !== undefined && Number.isFinite(l.appraisedCmv)) {
+          sumCmv += isZeroDec ? Math.round(l.appraisedCmv) : l.appraisedCmv;
+          hasCmv = true;
+        }
+        if (l.annualRent !== undefined && Number.isFinite(l.annualRent)) {
+          sumRent += isZeroDec ? Math.round(l.annualRent) : l.annualRent;
+          hasRent = true;
+        }
+        if (l.portfolioSharePct !== undefined && Number.isFinite(l.portfolioSharePct)) {
+          sumSh += l.portfolioSharePct;
+          hasSh = true;
+        }
+        lesseeRows.push([
+          safeText(l.lesseeName),
+          safeText(l.airlineGroup ?? "—"),
+          safeText(l.creditRating ?? "—"),
+          intCell(l.assetCount),
+          moneyCell(l.appraisedCmv),
+          moneyCell(l.annualRent),
+          pctCell(l.portfolioSharePct),
+          decCell(l.remainingTermYrs),
+        ]);
+        curRow++;
+      }
+      const lastRow = curRow - 1;
+      lesseeRows.push([
+        multiTbl ? `Total Airline Lessees (Schedule ${tblNum})` : "Total Airline Lessees",
+        "—",
+        "—",
+        hasCnt ? { formula: `=SUM(D${firstRow}:D${lastRow})`, value: sumCnt, styleIdx: intStyleIdx } : "—",
+        hasCmv ? { formula: `=SUM(E${firstRow}:E${lastRow})`, value: isZeroDec ? Math.round(sumCmv) : sumCmv, styleIdx: moneyStyleIdx } : "—",
+        hasRent ? { formula: `=SUM(F${firstRow}:F${lastRow})`, value: isZeroDec ? Math.round(sumRent) : sumRent, styleIdx: moneyStyleIdx } : "—",
+        hasSh ? { formula: `=SUM(G${firstRow}:G${lastRow})`, value: sumSh / 100, styleIdx: pctStyleIdx } : "—",
+        "—",
+      ]);
+      curRow++;
+    }
+  } else {
+    lesseeRows.push([
+      "Consolidated Aviation Engine ABS Pool (No Lessee Schedule)",
+      "—",
+      "—",
+      intCell(m.engineAssetCount),
+      moneyCell(m.maintenanceAdjustedCmv),
+      "—",
+      "—",
+      decCell(m.leaseWaltYears),
+    ]);
+  }
+
+  const warningRows: SimpleSheetInput["rows"] =
+    report.warnings.length > 0
+      ? [[], ["Warnings / Scope Notes", "Detail"], ...report.warnings.map((w, i) => [`WARN-${i + 1}`, safeText(w)])]
+      : [];
+
+  return buildCleanXlsxBytes([
+    { name: "_Crossfoot_EngineABS_Audit", rows: [...metaRows, ...summaryRows, ...checkRows, ...warningRows] },
+    { name: "_Crossfoot_EngineABS_Lessees", rows: lesseeRows },
   ]);
 }
