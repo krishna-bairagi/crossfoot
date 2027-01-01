@@ -320,6 +320,7 @@ import {
   type NuclearSmrAuditReport,
   type RmbsWarehouseAuditReport,
   type FiberBroadbandAbsAuditReport,
+  type SolarTransferAuditReport,
   type SaasCohortAuditReport,
   type EngagementMetadata,
   type ForensicAuditReport,
@@ -29422,5 +29423,161 @@ export function exportFiberBroadbandAbsAuditXlsx(
   return buildCleanXlsxBytes([
     { name: "_Crossfoot_Fiber_ABS", rows: [...metaRows, ...summaryRows, ...checkRows, ...warningRows] },
     { name: "_Crossfoot_FTTH_Markets", rows: mktRows },
+  ]);
+}
+
+/**
+ * Export Institutional Utility-Scale Solar + IRA §6418 Direct Tax-Credit Transferability
+ * & Tax-Credit Bridge Loan (TCTBL) Audit to live-formula 2-tab `.xlsx`
+ * (`_Crossfoot_Solar_6418` + `_Crossfoot_6418_Buyers`).
+ */
+export function exportSolarTaxCreditTransferAuditXlsx(
+  report: SolarTransferAuditReport,
+  engagement?: EngagementMetadata,
+): Uint8Array {
+  const safeText = (v: unknown): string => {
+    const clean = String(v ?? "")
+      .replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g, " ")
+      .replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f\u00AD\u061C\u200B-\u200F\u2028-\u202E\u2060-\u2069\uFEFF]/g, "")
+      .replace(/\s+/g, " ")
+      .trim()
+      .slice(0, 32_760);
+    return /^[=+\-@\t\r]/.test(clean) ? `'${clean}` : clean;
+  };
+  const ccy = report.currency || "USD";
+  const isZeroDec = ccy === "JPY" || ccy === "KRW";
+  const moneyStyleIdx = ccy === "USD" ? 7 : isZeroDec ? 8 : 5;
+  const pctStyleIdx = 4;
+  const decStyleIdx = 5;
+  const intStyleIdx = 8;
+
+  const moneyCell = (v: number | undefined): SimpleSheetInput["rows"][number][number] =>
+    v !== undefined && Number.isFinite(v) ? { value: isZeroDec ? Math.round(v) : v, styleIdx: moneyStyleIdx } : "—";
+  const pctCell = (v: number | undefined): SimpleSheetInput["rows"][number][number] =>
+    v !== undefined && Number.isFinite(v) ? { value: v / 100, styleIdx: pctStyleIdx } : "—";
+  const decCell = (v: number | undefined): SimpleSheetInput["rows"][number][number] =>
+    v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: decStyleIdx } : "—";
+
+  const m = report.metrics;
+  const metaRows: SimpleSheetInput["rows"] = [
+    ["Crossfoot Institutional Solar PV + IRA §6418 Tax-Credit Transferability Audit", safeText(`v${report.engineVersion}`)],
+    ["Project / Sponsor SPV", safeText(engagement?.clientName || report.sourceName)],
+    ["Period / Currency", safeText(`${engagement?.engagementPeriod || report.periodLabel} (${ccy})`)],
+    ["Prepared By / Reviewer", safeText(`${engagement?.preparedBy || "Crossfoot Engine"} / ${engagement?.reviewer || "Clean Energy Tax Credit Desk"}`)],
+    ["Solar §6418 Integrity Score / Verdict", `${m.solarScore}/100 (${m.solarGrade}) · ${report.overallStatus}`],
+    ["DC Capacity (MWdc) / AC Capacity (MWac) / DC:AC Ratio / P50 NCF (%)", decCell(m.dcCapacityMw), decCell(m.acCapacityMw), decCell(m.dcAcRatio), pctCell(m.p50CapacityFactorPct)],
+    ["Eligible Tax Basis / Effective ITC (%) / Gross ITC / Net §6418 Proceeds", moneyCell(m.eligibleTaxBasis), pctCell(m.effectiveItcRatePct), moneyCell(m.grossTaxCredit), moneyCell(m.netTransferProceeds)],
+    [],
+  ];
+
+  const firstCheckRow = metaRows.length + 13; // 21
+  const lastCheckRow = Math.max(firstCheckRow, firstCheckRow + report.checks.length - 1);
+  const hasChecks = report.checks.length > 0;
+  const fTotal = hasChecks ? `=COUNTA(A${firstCheckRow}:A${lastCheckRow})` : "=0";
+  const fPass = hasChecks ? `=COUNTIF(F${firstCheckRow}:F${lastCheckRow},"PASS")` : "=0";
+  const fWarn = hasChecks ? `=COUNTIF(F${firstCheckRow}:F${lastCheckRow},"WATCH")` : "=0";
+  const fFail = hasChecks ? `=COUNTIF(F${firstCheckRow}:F${lastCheckRow},"FAIL")` : "=0";
+
+  const summaryRows: SimpleSheetInput["rows"] = [
+    ["Metric", "Value", "Formula / Metric 2", "Metric 3", "Metric 4"],
+    ["Total Checks Evaluated", { formula: fTotal, value: report.checks.length }, "Live COUNTA over Solar §6418 proof ledger"],
+    ["PASS Checks", { formula: fPass, value: report.passCount }, "Live COUNTIF = PASS"],
+    ["WATCH Checks", { formula: fWarn, value: report.watchCount }, "Live COUNTIF = WATCH"],
+    ["FAIL Checks", { formula: fFail, value: report.failCount }, "Live COUNTIF = FAIL"],
+    ["Live Formula Verdict", { formula: `=IF(B10=0,"INCOMPLETE",IF(B13>0,"FAIL",IF(B12>0,"WATCH","PASS")))`, value: report.overallStatus }, "Auto-recalculates in Excel & Calc"],
+    ["§6418 Transfer Price (¢/$) / Fee & Ins (%) / TCTBL Bridge Loan / Advance Rate (%)", decCell(m.transferPriceCentsPerDollar), pctCell(m.transferFeeAndInsurancePct), moneyCell(m.taxCreditBridgeLoan), pctCell(m.bridgeAdvanceRatePct)],
+    ["P50 Generation (GWh) / EPC ($/Wdc) / FMV Step-Up (%) / Recapture Ins (%)", decCell(m.annualP50GenGwh), decCell(m.epcCostPerWdc), pctCell(m.fmvStepUpPct), pctCell(m.recaptureInsuranceCoveragePct)],
+    ["Project CFADS / PPA Strike ($/MWh) / P50 DSCR / P90 DSCR / LLCR", moneyCell(m.projectCfads), decCell(m.ppaStrikePerMwh), decCell(m.p50Dscr), decCell(m.p90Dscr), decCell(m.llcr)],
+    ["Solar §6418 Scope", "DC/AC & P50 GWh Yield · Degradation & EPC $/Wdc · §48E ITC Rate Stack · IRS FMV Step-Up · §6418 Net Proceeds & Fees · TCTBL Bridge Advance · Sources=Uses · PPA CFADS & P50/P90 DSCR/LLCR · §50 Recapture Ins · IG Buyers", "Crossfoot v20.2.0 · 77th Super-Engine · 2,120 Canonical Functions"],
+    [],
+    ["Check ID", "Category", "Proof / Check", "Expected", "Actual", "Status", "Source Refs", "Detail"],
+  ];
+
+  const checkRows: SimpleSheetInput["rows"] = report.checks.map((c) => {
+    const uniqRefs = [...new Set(c.refs.map((r) => `${r.sheet}!${r.address}`))];
+    return [
+      safeText(c.id),
+      safeText(c.category),
+      safeText(c.title),
+      safeText(c.expected ?? "—"),
+      safeText(c.actual ?? "—"),
+      safeText(c.status),
+      safeText(uniqRefs.join(", ") || "—"),
+      safeText(c.detail),
+    ];
+  });
+
+  const buyerRows: SimpleSheetInput["rows"] = [
+    ["Corporate §6418 Buyer", "Group", "Credit Rating", "IG Status", "Credit Allocation", "Transfer Price (¢/$)", "Share (%)"],
+  ];
+
+  if (report.buyers.length > 0) {
+    let sumAlloc = 0;
+    let hasAlloc = false;
+    let sumSh = 0;
+    let hasSh = false;
+    let sumPriceWeighted = 0;
+    let allPrices = true;
+    const firstRow = 2;
+    for (const b of report.buyers) {
+      if (b.creditAllocation !== undefined && Number.isFinite(b.creditAllocation)) {
+        const aVal = isZeroDec ? Math.round(b.creditAllocation) : b.creditAllocation;
+        sumAlloc += aVal;
+        hasAlloc = true;
+        if (b.purchasePriceCentsPerDollar !== undefined && Number.isFinite(b.purchasePriceCentsPerDollar)) {
+          sumPriceWeighted += aVal * b.purchasePriceCentsPerDollar;
+        } else {
+          allPrices = false;
+        }
+      } else {
+        allPrices = false;
+      }
+      if (b.sharePct !== undefined && Number.isFinite(b.sharePct)) {
+        sumSh += b.sharePct;
+        hasSh = true;
+      }
+      buyerRows.push([
+        safeText(b.buyer) || "—",
+        safeText(b.buyerGroup) || "—",
+        safeText(b.creditRating ?? "—"),
+        b.isInvestmentGrade === true ? "IG" : b.isInvestmentGrade === false ? "Non-IG" : "—",
+        moneyCell(b.creditAllocation),
+        decCell(b.purchasePriceCentsPerDollar),
+        pctCell(b.sharePct),
+      ]);
+    }
+    const lastRow = firstRow + report.buyers.length - 1;
+    const waPrice = hasAlloc && allPrices && sumAlloc > 0 ? sumPriceWeighted / sumAlloc : undefined;
+    buyerRows.push([
+      "Total §6418 Buyers",
+      "—",
+      "—",
+      "—",
+      hasAlloc ? { formula: `=SUM(E${firstRow}:E${lastRow})`, value: sumAlloc, styleIdx: moneyStyleIdx } : "—",
+      waPrice !== undefined
+        ? { formula: `=SUMPRODUCT(E${firstRow}:E${lastRow},F${firstRow}:F${lastRow})/SUM(E${firstRow}:E${lastRow})`, value: waPrice, styleIdx: decStyleIdx }
+        : "—",
+      hasSh ? { formula: `=SUM(G${firstRow}:G${lastRow})`, value: sumSh / 100, styleIdx: pctStyleIdx } : "—",
+    ]);
+  } else {
+    buyerRows.push([
+      "Consolidated §6418 Tax-Credit Transfer (No Buyer Schedule)",
+      "—",
+      "—",
+      "—",
+      moneyCell(m.grossTaxCredit),
+      decCell(m.transferPriceCentsPerDollar),
+      "—",
+    ]);
+  }
+
+  const warningRows: SimpleSheetInput["rows"] =
+    report.warnings.length > 0
+      ? [[], ["Warnings / Scope Notes", "Detail"], ...report.warnings.map((w, i) => [`WARN-${i + 1}`, safeText(w)])]
+      : [];
+
+  return buildCleanXlsxBytes([
+    { name: "_Crossfoot_Solar_6418", rows: [...metaRows, ...summaryRows, ...checkRows, ...warningRows] },
+    { name: "_Crossfoot_6418_Buyers", rows: buyerRows },
   ]);
 }

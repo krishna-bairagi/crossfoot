@@ -1314,7 +1314,7 @@ export function evaluateAst(node: ExprNode, ctx: EvalContext): EvalResult {
           status: "OK",
           value: gm.matrix[0]?.[0] ?? null,
           matrix: gm.matrix,
-          matrixErrors: gm.matrixErrors && Object.keys(gm.matrixErrors).length > 0 ? gm.matrixErrors : undefined,
+          ...(gm.matrixErrors && Object.keys(gm.matrixErrors).length > 0 ? { matrixErrors: gm.matrixErrors } : {}),
         };
       }
       return { status: "UNSUPPORTED", reason: "Bare range expression outside function call." };
@@ -1353,7 +1353,12 @@ export function evaluateAst(node: ExprNode, ctx: EvalContext): EvalResult {
       if (out.length === 1 && (out[0]?.length ?? 0) === 1 && matrixErrors["0,0"]) {
         return { status: "ERROR", errorCode: matrixErrors["0,0"]! };
       }
-      return { status: "OK", value: out[0]![0]!, matrix: out, matrixErrors: Object.keys(matrixErrors).length ? matrixErrors : undefined };
+      return {
+        status: "OK",
+        value: out[0]![0]!,
+        matrix: out,
+        ...(Object.keys(matrixErrors).length ? { matrixErrors } : {}),
+      };
     }
     case "binary": {
       const l = evaluateAst(node.left, ctx);
@@ -1449,7 +1454,12 @@ export function evaluateAst(node: ExprNode, ctx: EvalContext): EvalResult {
         out.push(row);
       }
       if (nR === 1 && nC === 1 && matrixErrors["0,0"]) return { status: "ERROR", errorCode: matrixErrors["0,0"]! };
-      return { status: "OK", value: out[0]![0]!, matrix: out, matrixErrors: Object.keys(matrixErrors).length ? matrixErrors : undefined };
+      return {
+        status: "OK",
+        value: out[0]![0]!,
+        matrix: out,
+        ...(Object.keys(matrixErrors).length ? { matrixErrors } : {}),
+      };
     }
     case "call":
       return evaluateFunction(node.fn, node.args, ctx);
@@ -1519,6 +1529,7 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     "LEGACY.YEAR", "LEGACY.MONTH", "LEGACY.DAY", "LEGACY.HOUR", "LEGACY.MINUTE", "LEGACY.SECOND",
     "LEGACY.WEEKDAY", "COM.MICROSOFT.WEEKDAY", "LEGACY.WEEKNUM", "LEGACY.ISOWEEKNUM", "LEGACY.TIMEVALUE",
     "COM.MICROSOFT.YEAR", "COM.MICROSOFT.MONTH", "COM.MICROSOFT.DAY", "COM.MICROSOFT.HOUR", "COM.MICROSOFT.MINUTE", "COM.MICROSOFT.SECOND", "COM.MICROSOFT.DATEVALUE", "COM.MICROSOFT.TIMEVALUE", "COM.MICROSOFT.LEN", "COM.MICROSOFT.TRIM",
+    "COM.MICROSOFT.UPPER", "COM.MICROSOFT.LOWER", "COM.MICROSOFT.PROPER", "COM.MICROSOFT.CLEAN", "COM.MICROSOFT.CHAR", "COM.MICROSOFT.CODE", "COM.MICROSOFT.LEFT", "COM.MICROSOFT.RIGHT",
     "LEGACY.IMEXP", "LEGACY.IMLN", "LEGACY.IMLOG10", "LEGACY.IMLOG2", "LEGACY.IMSQRT", "LEGACY.IMSIN", "LEGACY.IMCOS", "LEGACY.IMTAN", "LEGACY.IMSINH", "LEGACY.IMCOSH",
     "LEGACY.IMCSC", "LEGACY.IMSEC", "LEGACY.IMCOT", "LEGACY.IMCSCH", "LEGACY.IMSECH", "LEGACY.IMTANH", "LEGACY.IMCOTH", "LEGACY.IMASIN", "LEGACY.IMACOS", "LEGACY.IMATAN",
     "LEGACY.IMASINH", "LEGACY.IMACOSH", "LEGACY.IMATANH", "LEGACY.IMLOG", "LEGACY.HEX2BIN",
@@ -1786,6 +1797,7 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     "COM.MICROSOFT.PMT", "COM.MICROSOFT.FV", "COM.MICROSOFT.PV", "COM.MICROSOFT.RATE", "COM.MICROSOFT.NPER", "COM.MICROSOFT.IPMT", "COM.MICROSOFT.PPMT",
     // LANDMARK v20.0.0 (2,100 CANONICAL FNS!!): +10 Depreciation, Interest & Date COM.MICROSOFT.* handlers (multi-arg broadcast)
     "COM.MICROSOFT.SLN", "COM.MICROSOFT.SYD", "COM.MICROSOFT.DB", "COM.MICROSOFT.DDB", "COM.MICROSOFT.VDB", "COM.MICROSOFT.ISPMT", "COM.MICROSOFT.DATE", "COM.MICROSOFT.TIME", "COM.MICROSOFT.DATEDIF", "COM.MICROSOFT.WEEKDAY",
+    "COM.MICROSOFT.LEFT", "COM.MICROSOFT.RIGHT", "COM.MICROSOFT.MID", "COM.MICROSOFT.EXACT",
   ]);
   const isWorkdayIntlFn =
     fn === "NETWORKDAYS.INTL" ||
@@ -1828,7 +1840,8 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
           ? 4
           : isWorkdayHolidayFn ||
               fn === "COM.MICROSOFT.CONVERT" ||
-              fn === "COM.MICROSOFT.COMPLEX"
+              fn === "COM.MICROSOFT.COMPLEX" ||
+              fn === "COM.MICROSOFT.MID"
             ? 3
             : fn === "COM.MICROSOFT.BIN2HEX" ||
                 fn === "COM.MICROSOFT.BIN2OCT" ||
@@ -1863,7 +1876,10 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
                 fn === "COM.MICROSOFT.TRUNC" ||
                 fn === "COM.MICROSOFT.FLOOR" ||
                 fn === "COM.MICROSOFT.CEILING" ||
-                fn === "COM.MICROSOFT.ROMAN"
+                fn === "COM.MICROSOFT.ROMAN" ||
+                fn === "COM.MICROSOFT.LEFT" ||
+                fn === "COM.MICROSOFT.RIGHT" ||
+                fn === "COM.MICROSOFT.EXACT"
               ? 2
               : 7;
   if (
@@ -2108,6 +2124,16 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       fn === "COM.MICROSOFT.TIMEVALUE" ||
       fn === "COM.MICROSOFT.LEN" ||
       fn === "COM.MICROSOFT.TRIM" ||
+      fn === "COM.MICROSOFT.UPPER" ||
+      fn === "COM.MICROSOFT.LOWER" ||
+      fn === "COM.MICROSOFT.PROPER" ||
+      fn === "COM.MICROSOFT.CLEAN" ||
+      fn === "COM.MICROSOFT.CHAR" ||
+      fn === "COM.MICROSOFT.CODE" ||
+      fn === "COM.MICROSOFT.LEFT" ||
+      fn === "COM.MICROSOFT.RIGHT" ||
+      fn === "COM.MICROSOFT.MID" ||
+      fn === "COM.MICROSOFT.EXACT" ||
       fn === "TO_TEXT_ADD" ||
       fn === "TO_PERCENT_ADD" ||
       fn === "TO_DOLLARS_ADD" ||
@@ -2318,6 +2344,16 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       fn === "COM.MICROSOFT.TIMEVALUE" ||
       fn === "COM.MICROSOFT.LEN" ||
       fn === "COM.MICROSOFT.TRIM" ||
+      fn === "COM.MICROSOFT.UPPER" ||
+      fn === "COM.MICROSOFT.LOWER" ||
+      fn === "COM.MICROSOFT.PROPER" ||
+      fn === "COM.MICROSOFT.CLEAN" ||
+      fn === "COM.MICROSOFT.CHAR" ||
+      fn === "COM.MICROSOFT.CODE" ||
+      fn === "COM.MICROSOFT.LEFT" ||
+      fn === "COM.MICROSOFT.RIGHT" ||
+      fn === "COM.MICROSOFT.MID" ||
+      fn === "COM.MICROSOFT.EXACT" ||
       fn === "TO_TEXT_ADD" ||
       fn === "TO_PERCENT_ADD" ||
       fn === "TO_DOLLARS_ADD" ||
@@ -2441,7 +2477,17 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       fn === "COM.MICROSOFT.DATEVALUE" ||
       fn === "COM.MICROSOFT.TIMEVALUE" ||
       fn === "COM.MICROSOFT.LEN" ||
-      fn === "COM.MICROSOFT.TRIM";
+      fn === "COM.MICROSOFT.TRIM" ||
+      fn === "COM.MICROSOFT.UPPER" ||
+      fn === "COM.MICROSOFT.LOWER" ||
+      fn === "COM.MICROSOFT.PROPER" ||
+      fn === "COM.MICROSOFT.CLEAN" ||
+      fn === "COM.MICROSOFT.CHAR" ||
+      fn === "COM.MICROSOFT.CODE" ||
+      fn === "COM.MICROSOFT.LEFT" ||
+      fn === "COM.MICROSOFT.RIGHT" ||
+      fn === "COM.MICROSOFT.MID" ||
+      fn === "COM.MICROSOFT.EXACT";
     // RT175-06: Memoize resolveDefinedName case-insensitively across has3dRef + evaluatedArgs for single-pass broadcast!
     let bcCtx = ctx;
     if (isV174SkipDynBroadcast && ctx.resolveDefinedName) {
@@ -2603,7 +2649,12 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       if (out.length === 1 && (out[0]?.length ?? 0) === 1 && matrixErrors["0,0"]) {
         return { status: "ERROR", errorCode: matrixErrors["0,0"]! };
       }
-      return { status: "OK", value: out[0]![0]!, matrix: out, matrixErrors: Object.keys(matrixErrors).length ? matrixErrors : undefined };
+      return {
+        status: "OK",
+        value: out[0]![0]!,
+        matrix: out,
+        ...(Object.keys(matrixErrors).length ? { matrixErrors } : {}),
+      };
     }
   }
 
@@ -3511,7 +3562,12 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
           out.push(row);
         }
         if (nR === 1 && nC === 1 && matrixErrors["0,0"]) return { status: "ERROR", errorCode: matrixErrors["0,0"]! };
-        return { status: "OK", value: out[0]![0]!, matrix: out, matrixErrors: Object.keys(matrixErrors).length ? matrixErrors : undefined };
+        return {
+        status: "OK",
+        value: out[0]![0]!,
+        matrix: out,
+        ...(Object.keys(matrixErrors).length ? { matrixErrors } : {}),
+      };
       }
       const truthy = parseIfCond(cond.value ?? null);
       if (truthy === null) return { status: "ERROR", errorCode: "#VALUE!" };
@@ -3588,7 +3644,12 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
           out.push(row);
         }
         if (nR === 1 && nC === 1 && matrixErrors["0,0"]) return { status: "ERROR", errorCode: matrixErrors["0,0"]! };
-        return { status: "OK", value: out[0]![0]!, matrix: out, matrixErrors: Object.keys(matrixErrors).length ? matrixErrors : undefined };
+        return {
+        status: "OK",
+        value: out[0]![0]!,
+        matrix: out,
+        ...(Object.keys(matrixErrors).length ? { matrixErrors } : {}),
+      };
       }
       return res;
     }
@@ -8429,7 +8490,12 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
           out.push(row);
         }
         if (nR === 1 && nC === 1 && matrixErrors["0,0"]) return { status: "ERROR", errorCode: matrixErrors["0,0"]! };
-        return { status: "OK", value: out[0]![0]!, matrix: out, matrixErrors: Object.keys(matrixErrors).length ? matrixErrors : undefined };
+        return {
+        status: "OK",
+        value: out[0]![0]!,
+        matrix: out,
+        ...(Object.keys(matrixErrors).length ? { matrixErrors } : {}),
+      };
       }
       return v;
     }
@@ -10766,13 +10832,51 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     case "LEFT":
     case "LEFT_ADD":
     case "LEGACY.LEFT":
+    case "COM.MICROSOFT.LEFT":
     case "RIGHT":
     case "RIGHT_ADD":
-    case "LEGACY.RIGHT": {
+    case "LEGACY.RIGHT":
+    case "COM.MICROSOFT.RIGHT": {
       if (args.length < 1 || args.length > 2) return { status: "ERROR", errorCode: "#VALUE!" };
-      const isAddLR = fn === "LEFT_ADD" || fn === "RIGHT_ADD";
+      const isComLR = fn === "COM.MICROSOFT.LEFT" || fn === "COM.MICROSOFT.RIGHT";
+      const isAddLR = fn === "LEFT_ADD" || fn === "RIGHT_ADD" || isComLR;
       const isLegLR = fn.startsWith("LEGACY.") || isAddLR;
       if (isLegLR && args[0]!.kind === "empty_arg") return { status: "ERROR", errorCode: "#VALUE!" };
+      if (isComLR) {
+        if (args[1] && args[1].kind === "empty_arg") return { status: "ERROR", errorCode: "#VALUE!" };
+        const prep = prepareComStatSinglePass(args, ctx);
+        if (!prep.ok) return prep.err;
+        const tRes = evalComScalarSinglePass(args[0]!, prep.evalCtx, { allowBoolean: true });
+        if (tRes.status !== "OK") {
+          return tRes.status === "UNSUPPORTED"
+            ? { status: "UNSUPPORTED", ...(tRes.reason ? { reason: tRes.reason } : {}) }
+            : { status: "ERROR", errorCode: tRes.errorCode ?? "#VALUE!" };
+        }
+        if (typeof tRes.value === "number" && !Number.isFinite(tRes.value)) {
+          return { status: "ERROR", errorCode: "#NUM!" };
+        }
+        const str = toExcelText(tRes.value);
+        let n = 1;
+        if (args[1]) {
+          const nRes = evalComScalarSinglePass(args[1], prep.evalCtx, { allowBoolean: false });
+          if (nRes.status !== "OK") {
+            return nRes.status === "UNSUPPORTED"
+              ? { status: "UNSUPPORTED", ...(nRes.reason ? { reason: nRes.reason } : {}) }
+              : { status: "ERROR", errorCode: nRes.errorCode ?? "#VALUE!" };
+          }
+          if (typeof nRes.value === "number" && !Number.isFinite(nRes.value)) {
+            return { status: "ERROR", errorCode: "#NUM!" };
+          }
+          const rawN = toArithNum(nRes.value);
+          if (!Number.isFinite(rawN) || rawN < 0) return { status: "ERROR", errorCode: "#VALUE!" };
+          n = Math.trunc(rawN);
+        }
+        if (n === 0) return { status: "OK", value: "" };
+        return {
+          status: "OK",
+          value: fn === "COM.MICROSOFT.LEFT" ? str.slice(0, n) : str.slice(Math.max(0, str.length - n)),
+        };
+      }
       // RT133-10: Shared strict scalar resolver for *_ADD (resolves defined names via resolveAstToRefNode, unwraps 1x1 ranges/matrices, propagates matrixErrors!)
       const evalTextAddScalar = (a: ExprNode): EvalResult => {
         const refN = a.kind === "name" ? (resolveAstToRefNode(a, ctx) ?? a) : a;
@@ -10820,6 +10924,9 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
           const nRes = isAddLR ? evalTextAddScalar(args[1]) : evaluateAst(args[1], ctx);
           if (nRes.status !== "OK") return nRes;
           if (isLegLR && typeof nRes.value === "boolean") return { status: "ERROR", errorCode: "#VALUE!" };
+          if (typeof nRes.value === "number" && !Number.isFinite(nRes.value)) {
+            return { status: "ERROR", errorCode: "#NUM!" };
+          }
           const rawN = toArithNum(nRes.value);
           if (!Number.isFinite(rawN) || rawN < 0) return { status: "ERROR", errorCode: "#VALUE!" };
           n = Math.trunc(rawN);
@@ -10833,11 +10940,53 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     }
     case "MID":
     case "MID_ADD":
-    case "LEGACY.MID": {
+    case "LEGACY.MID":
+    case "COM.MICROSOFT.MID": {
       if (args.length !== 3) return { status: "ERROR", errorCode: "#VALUE!" };
-      const isAddMid = fn === "MID_ADD";
+      const isComMid = fn === "COM.MICROSOFT.MID";
+      const isAddMid = fn === "MID_ADD" || isComMid;
       const isStrictMid = fn === "LEGACY.MID" || isAddMid;
       if (isStrictMid && args.some((a) => a.kind === "empty_arg")) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (isComMid) {
+        const prep = prepareComStatSinglePass(args, ctx);
+        if (!prep.ok) return prep.err;
+        const tRes = evalComScalarSinglePass(args[0]!, prep.evalCtx, { allowBoolean: true });
+        if (tRes.status !== "OK") {
+          return tRes.status === "UNSUPPORTED"
+            ? { status: "UNSUPPORTED", ...(tRes.reason ? { reason: tRes.reason } : {}) }
+            : { status: "ERROR", errorCode: tRes.errorCode ?? "#VALUE!" };
+        }
+        if (typeof tRes.value === "number" && !Number.isFinite(tRes.value)) {
+          return { status: "ERROR", errorCode: "#NUM!" };
+        }
+        const sRes = evalComScalarSinglePass(args[1]!, prep.evalCtx, { allowBoolean: false });
+        if (sRes.status !== "OK") {
+          return sRes.status === "UNSUPPORTED"
+            ? { status: "UNSUPPORTED", ...(sRes.reason ? { reason: sRes.reason } : {}) }
+            : { status: "ERROR", errorCode: sRes.errorCode ?? "#VALUE!" };
+        }
+        if (typeof sRes.value === "number" && !Number.isFinite(sRes.value)) {
+          return { status: "ERROR", errorCode: "#NUM!" };
+        }
+        const lRes = evalComScalarSinglePass(args[2]!, prep.evalCtx, { allowBoolean: false });
+        if (lRes.status !== "OK") {
+          return lRes.status === "UNSUPPORTED"
+            ? { status: "UNSUPPORTED", ...(lRes.reason ? { reason: lRes.reason } : {}) }
+            : { status: "ERROR", errorCode: lRes.errorCode ?? "#VALUE!" };
+        }
+        if (typeof lRes.value === "number" && !Number.isFinite(lRes.value)) {
+          return { status: "ERROR", errorCode: "#NUM!" };
+        }
+        const rawStart = toArithNum(sRes.value);
+        const rawLen = toArithNum(lRes.value);
+        if (!Number.isFinite(rawStart) || !Number.isFinite(rawLen) || rawStart < 1 || rawLen < 0) {
+          return { status: "ERROR", errorCode: "#VALUE!" };
+        }
+        const start = Math.trunc(rawStart);
+        const len = Math.trunc(rawLen);
+        const str = toExcelText(tRes.value);
+        return { status: "OK", value: str.slice(start - 1, start - 1 + len) };
+      }
       const evalMidArg = (a: ExprNode): EvalResult => {
         if (!isAddMid) return evaluateAst(a, ctx);
         const refN = a.kind === "name" ? (resolveAstToRefNode(a, ctx) ?? a) : a;
@@ -10898,11 +11047,17 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     case "UPPER":
     case "UPPER_ADD":
     case "LEGACY.UPPER":
+    case "COM.MICROSOFT.UPPER":
     case "LOWER":
     case "LOWER_ADD":
-    case "LEGACY.LOWER": {
+    case "LEGACY.LOWER":
+    case "COM.MICROSOFT.LOWER": {
       if (args.length !== 1) return { status: "ERROR", errorCode: "#VALUE!" };
-      const isComUnaryTxt = fn === "COM.MICROSOFT.LEN" || fn === "COM.MICROSOFT.TRIM";
+      const isComUnaryTxt =
+        fn === "COM.MICROSOFT.LEN" ||
+        fn === "COM.MICROSOFT.TRIM" ||
+        fn === "COM.MICROSOFT.UPPER" ||
+        fn === "COM.MICROSOFT.LOWER";
       const isAddUnaryTxt = fn === "LEN_ADD" || fn === "TRIM_ADD" || fn === "UPPER_ADD" || fn === "LOWER_ADD" || isComUnaryTxt;
       if ((fn.startsWith("LEGACY.") || isAddUnaryTxt) && args[0]!.kind === "empty_arg") return { status: "ERROR", errorCode: "#VALUE!" };
       let tRes: EvalResult;
@@ -10961,7 +11116,7 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
         // Excel TRIM strips leading/trailing ASCII space (0x20) & collapses internal ASCII space runs to 1 space
         return { status: "OK", value: str.replace(/^ +| +$/g, "").replace(/ {2,}/g, " ") };
       }
-      return { status: "OK", value: fn === "UPPER" || fn === "UPPER_ADD" || fn === "LEGACY.UPPER" ? str.toUpperCase() : str.toLowerCase() };
+      return { status: "OK", value: fn === "UPPER" || fn === "UPPER_ADD" || fn === "LEGACY.UPPER" || fn === "COM.MICROSOFT.UPPER" ? str.toUpperCase() : str.toLowerCase() };
     }
     case "CONCAT":
     case "CONCAT_ADD":
@@ -11410,17 +11565,58 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     case "EXACT":
     case "EXACT_ADD":
     case "LEGACY.EXACT":
+    case "COM.MICROSOFT.EXACT":
     case "PROPER":
     case "PROPER_ADD":
-    case "LEGACY.PROPER": {
-      const isProper = fn === "PROPER" || fn === "PROPER_ADD" || fn === "LEGACY.PROPER";
-      const isExact = fn === "EXACT" || fn === "EXACT_ADD" || fn === "LEGACY.EXACT";
+    case "LEGACY.PROPER":
+    case "COM.MICROSOFT.PROPER": {
+      const isProper = fn === "PROPER" || fn === "PROPER_ADD" || fn === "LEGACY.PROPER" || fn === "COM.MICROSOFT.PROPER";
+      const isExact = fn === "EXACT" || fn === "EXACT_ADD" || fn === "LEGACY.EXACT" || fn === "COM.MICROSOFT.EXACT";
       const isRept = fn === "REPT" || fn === "REPT_ADD" || fn === "LEGACY.REPT";
       const expectedArity = isProper ? 1 : 2;
       if (args.length !== expectedArity) return { status: "ERROR", errorCode: "#VALUE!" };
-      const isAddT2 = fn === "REPT_ADD" || fn === "EXACT_ADD" || fn === "PROPER_ADD";
+      const isComT2 = fn === "COM.MICROSOFT.EXACT" || fn === "COM.MICROSOFT.PROPER";
+      const isAddT2 = fn === "REPT_ADD" || fn === "EXACT_ADD" || fn === "PROPER_ADD" || isComT2;
       const isStrictT2 = fn.startsWith("LEGACY.") || isAddT2;
       if (isStrictT2 && args.some((a) => a.kind === "empty_arg")) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (isComT2) {
+        const prep = prepareComStatSinglePass(args, ctx);
+        if (!prep.ok) return prep.err;
+        if (isProper) {
+          const tRes = evalComScalarSinglePass(args[0]!, prep.evalCtx, { allowBoolean: true });
+          if (tRes.status !== "OK") {
+            return tRes.status === "UNSUPPORTED"
+              ? { status: "UNSUPPORTED", ...(tRes.reason ? { reason: tRes.reason } : {}) }
+              : { status: "ERROR", errorCode: tRes.errorCode ?? "#VALUE!" };
+          }
+          if (typeof tRes.value === "number" && !Number.isFinite(tRes.value)) {
+            return { status: "ERROR", errorCode: "#NUM!" };
+          }
+          const s = toExcelText(tRes.value)
+            .toLowerCase()
+            .replace(/(^|[^\p{L}])(\p{L})/gu, (_m, sep: string, ch: string) => `${sep}${ch.toUpperCase()}`);
+          return { status: "OK", value: s };
+        }
+        const aRes = evalComScalarSinglePass(args[0]!, prep.evalCtx, { allowBoolean: true });
+        if (aRes.status !== "OK") {
+          return aRes.status === "UNSUPPORTED"
+            ? { status: "UNSUPPORTED", ...(aRes.reason ? { reason: aRes.reason } : {}) }
+            : { status: "ERROR", errorCode: aRes.errorCode ?? "#VALUE!" };
+        }
+        if (typeof aRes.value === "number" && !Number.isFinite(aRes.value)) {
+          return { status: "ERROR", errorCode: "#NUM!" };
+        }
+        const bRes = evalComScalarSinglePass(args[1]!, prep.evalCtx, { allowBoolean: true });
+        if (bRes.status !== "OK") {
+          return bRes.status === "UNSUPPORTED"
+            ? { status: "UNSUPPORTED", ...(bRes.reason ? { reason: bRes.reason } : {}) }
+            : { status: "ERROR", errorCode: bRes.errorCode ?? "#VALUE!" };
+        }
+        if (typeof bRes.value === "number" && !Number.isFinite(bRes.value)) {
+          return { status: "ERROR", errorCode: "#NUM!" };
+        }
+        return { status: "OK", value: toExcelText(aRes.value) === toExcelText(bRes.value) };
+      }
       // RT133-10: Uniform strict *_ADD scalar resolver (defined-name resolveAstToRefNode, 1x1 range/matrix unwrap, matrixErrors propagation!)
       const evalT2Arg = (a: ExprNode): EvalResult => {
         if (!isAddT2) return evaluateAst(a, ctx);
@@ -15504,10 +15700,33 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     }
     case "CHAR":
     case "CHAR_ADD":
-    case "LEGACY.CHAR": {
-      const isAddChar = fn === "CHAR_ADD";
+    case "LEGACY.CHAR":
+    case "COM.MICROSOFT.CHAR": {
+      const isComChar = fn === "COM.MICROSOFT.CHAR";
+      const isAddChar = fn === "CHAR_ADD" || isComChar;
       if (args.length !== 1) return { status: "ERROR", errorCode: "#VALUE!" };
       if ((fn === "LEGACY.CHAR" || isAddChar) && args[0]!.kind === "empty_arg") return { status: "ERROR", errorCode: "#VALUE!" };
+      if (isComChar) {
+        const prep = prepareComStatSinglePass(args, ctx);
+        if (!prep.ok) return prep.err;
+        const r0 = evalComScalarSinglePass(args[0]!, prep.evalCtx, { allowBoolean: false });
+        if (r0.status !== "OK") {
+          return r0.status === "UNSUPPORTED"
+            ? { status: "UNSUPPORTED", ...(r0.reason ? { reason: r0.reason } : {}) }
+            : { status: "ERROR", errorCode: r0.errorCode ?? "#VALUE!" };
+        }
+        if (typeof r0.value === "number" && !Number.isFinite(r0.value)) {
+          return { status: "ERROR", errorCode: "#NUM!" };
+        }
+        const n = toArithNum(r0.value);
+        if (Number.isNaN(n)) return { status: "ERROR", errorCode: "#VALUE!" };
+        const code = Math.trunc(n);
+        if (!Number.isFinite(n) || code < 1 || code > 255) return { status: "ERROR", errorCode: "#VALUE!" };
+        if (code >= 128 && code <= 159) {
+          return { status: "OK", value: CP1252_128_159[code - 128] ?? String.fromCharCode(code) };
+        }
+        return { status: "OK", value: String.fromCharCode(code) };
+      }
       if (isAddChar && args[0]!.kind === "range" && (Boolean(args[0]!.start.sheetEnd || args[0]!.end.sheetEnd) || Boolean(args[0]!.start.sheet?.includes(":")) || (args[0]!.end.sheet && args[0]!.start.sheet !== args[0]!.end.sheet) || args[0]!.start.col !== args[0]!.end.col || args[0]!.start.row !== args[0]!.end.row)) return { status: "ERROR", errorCode: "#VALUE!" };
       const r0 =
         args[0]!.kind === "range" && args[0]!.start.col === args[0]!.end.col && args[0]!.start.row === args[0]!.end.row && !args[0]!.start.sheetEnd && !args[0]!.end.sheetEnd && (!args[0]!.end.sheet || args[0]!.start.sheet === args[0]!.end.sheet)
@@ -15529,10 +15748,30 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     }
     case "CODE":
     case "CODE_ADD":
-    case "LEGACY.CODE": {
-      const isAddCode = fn === "CODE_ADD";
+    case "LEGACY.CODE":
+    case "COM.MICROSOFT.CODE": {
+      const isComCode = fn === "COM.MICROSOFT.CODE";
+      const isAddCode = fn === "CODE_ADD" || isComCode;
       if (args.length !== 1) return { status: "ERROR", errorCode: "#VALUE!" };
       if ((fn === "LEGACY.CODE" || isAddCode) && args[0]!.kind === "empty_arg") return { status: "ERROR", errorCode: "#VALUE!" };
+      if (isComCode) {
+        const prep = prepareComStatSinglePass(args, ctx);
+        if (!prep.ok) return prep.err;
+        const r0 = evalComScalarSinglePass(args[0]!, prep.evalCtx, { allowBoolean: true });
+        if (r0.status !== "OK") {
+          return r0.status === "UNSUPPORTED"
+            ? { status: "UNSUPPORTED", ...(r0.reason ? { reason: r0.reason } : {}) }
+            : { status: "ERROR", errorCode: r0.errorCode ?? "#VALUE!" };
+        }
+        if (typeof r0.value === "number" && !Number.isFinite(r0.value)) {
+          return { status: "ERROR", errorCode: "#NUM!" };
+        }
+        const s = toExcelText(r0.value);
+        if (s.length === 0) return { status: "ERROR", errorCode: "#VALUE!" };
+        const cpIdx = CP1252_128_159.indexOf(s[0]!);
+        if (cpIdx >= 0) return { status: "OK", value: 128 + cpIdx };
+        return { status: "OK", value: s.charCodeAt(0) };
+      }
       if (isAddCode && args[0]!.kind === "range" && (Boolean(args[0]!.start.sheetEnd || args[0]!.end.sheetEnd) || Boolean(args[0]!.start.sheet?.includes(":")) || (args[0]!.end.sheet && args[0]!.start.sheet !== args[0]!.end.sheet) || args[0]!.start.col !== args[0]!.end.col || args[0]!.start.row !== args[0]!.end.row)) return { status: "ERROR", errorCode: "#VALUE!" };
       const r0 =
         args[0]!.kind === "range" && args[0]!.start.col === args[0]!.end.col && args[0]!.start.row === args[0]!.end.row && !args[0]!.start.sheetEnd && !args[0]!.end.sheetEnd && (!args[0]!.end.sheet || args[0]!.start.sheet === args[0]!.end.sheet)
@@ -15550,10 +15789,26 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     }
     case "CLEAN":
     case "CLEAN_ADD":
-    case "LEGACY.CLEAN": {
-      const isAddClean = fn === "CLEAN_ADD";
+    case "LEGACY.CLEAN":
+    case "COM.MICROSOFT.CLEAN": {
+      const isComClean = fn === "COM.MICROSOFT.CLEAN";
+      const isAddClean = fn === "CLEAN_ADD" || isComClean;
       if (args.length !== 1) return { status: "ERROR", errorCode: "#VALUE!" };
       if ((fn === "LEGACY.CLEAN" || isAddClean) && args[0]!.kind === "empty_arg") return { status: "ERROR", errorCode: "#VALUE!" };
+      if (isComClean) {
+        const prep = prepareComStatSinglePass(args, ctx);
+        if (!prep.ok) return prep.err;
+        const r0 = evalComScalarSinglePass(args[0]!, prep.evalCtx, { allowBoolean: true });
+        if (r0.status !== "OK") {
+          return r0.status === "UNSUPPORTED"
+            ? { status: "UNSUPPORTED", ...(r0.reason ? { reason: r0.reason } : {}) }
+            : { status: "ERROR", errorCode: r0.errorCode ?? "#VALUE!" };
+        }
+        if (typeof r0.value === "number" && !Number.isFinite(r0.value)) {
+          return { status: "ERROR", errorCode: "#NUM!" };
+        }
+        return { status: "OK", value: toExcelText(r0.value).replace(/[\x00-\x1f]/g, "") };
+      }
       if (isAddClean && args[0]!.kind === "range" && (Boolean(args[0]!.start.sheetEnd || args[0]!.end.sheetEnd) || Boolean(args[0]!.start.sheet?.includes(":")) || (args[0]!.end.sheet && args[0]!.start.sheet !== args[0]!.end.sheet) || args[0]!.start.col !== args[0]!.end.col || args[0]!.start.row !== args[0]!.end.row)) return { status: "ERROR", errorCode: "#VALUE!" };
       const r0 =
         args[0]!.kind === "range" && args[0]!.start.col === args[0]!.end.col && args[0]!.start.row === args[0]!.end.row && !args[0]!.start.sheetEnd && !args[0]!.end.sheetEnd && (!args[0]!.end.sheet || args[0]!.start.sheet === args[0]!.end.sheet)
@@ -21546,7 +21801,12 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
           }
           out.push(row);
         }
-        return { status: "OK", value: out[0]![0]!, matrix: out, matrixErrors: Object.keys(matrixErrors).length ? matrixErrors : undefined };
+        return {
+        status: "OK",
+        value: out[0]![0]!,
+        matrix: out,
+        ...(Object.keys(matrixErrors).length ? { matrixErrors } : {}),
+      };
       }
       const out: EvalScalar[][] = Array.from({ length: wc }, () => new Array<EvalScalar>(groups).fill(null));
       for (let c = 0; c < groups; c++) {
@@ -21562,7 +21822,12 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
           } else matrixErrors[`${r},${c}`] = "#N/A";
         }
       }
-      return { status: "OK", value: out[0]![0]!, matrix: out, matrixErrors: Object.keys(matrixErrors).length ? matrixErrors : undefined };
+      return {
+        status: "OK",
+        value: out[0]![0]!,
+        matrix: out,
+        ...(Object.keys(matrixErrors).length ? { matrixErrors } : {}),
+      };
     }
     case "EXPAND":
     case "EXPAND_ADD":
@@ -21659,7 +21924,12 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
         }
         out.push(row);
       }
-      return { status: "OK", value: out[0]![0]!, matrix: out, matrixErrors: Object.keys(matrixErrors).length ? matrixErrors : undefined };
+      return {
+        status: "OK",
+        value: out[0]![0]!,
+        matrix: out,
+        ...(Object.keys(matrixErrors).length ? { matrixErrors } : {}),
+      };
     }
     case "SORTBY":
     case "SORTBY_ADD":
@@ -22406,7 +22676,12 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
         }
         out.push(row);
       }
-      return { status: "OK", value: out[0]![0]!, matrix: out, matrixErrors: Object.keys(matrixErrors).length ? matrixErrors : undefined };
+      return {
+        status: "OK",
+        value: out[0]![0]!,
+        matrix: out,
+        ...(Object.keys(matrixErrors).length ? { matrixErrors } : {}),
+      };
     }
     case "TRIMRANGE":
     case "TRIMRANGE_ADD":
@@ -22473,7 +22748,12 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
           }
         }
       }
-      return { status: "OK", value: out[0]![0]!, matrix: out, matrixErrors: Object.keys(matrixErrors).length ? matrixErrors : undefined };
+      return {
+        status: "OK",
+        value: out[0]![0]!,
+        matrix: out,
+        ...(Object.keys(matrixErrors).length ? { matrixErrors } : {}),
+      };
     }
     case "REGEXTEST":
     case "REGEXTEST_ADD":
@@ -24471,7 +24751,12 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
         out.push(row);
       }
       if (nR === 1 && nC === 1 && matrixErrors["0,0"]) return { status: "ERROR", errorCode: matrixErrors["0,0"]! };
-      return { status: "OK", value: out[0]![0]!, matrix: out, matrixErrors: Object.keys(matrixErrors).length ? matrixErrors : undefined };
+      return {
+        status: "OK",
+        value: out[0]![0]!,
+        matrix: out,
+        ...(Object.keys(matrixErrors).length ? { matrixErrors } : {}),
+      };
     }
     case "UMINUS":
     case "LEGACY.UMINUS":
@@ -24528,7 +24813,12 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       if (out.length === 1 && (out[0]?.length ?? 0) === 1 && matrixErrors["0,0"]) {
         return { status: "ERROR", errorCode: matrixErrors["0,0"]! };
       }
-      return { status: "OK", value: out[0]![0]!, matrix: out, matrixErrors: Object.keys(matrixErrors).length ? matrixErrors : undefined };
+      return {
+        status: "OK",
+        value: out[0]![0]!,
+        matrix: out,
+        ...(Object.keys(matrixErrors).length ? { matrixErrors } : {}),
+      };
     }
     case "AVERAGE.WEIGHTED":
     case "AVERAGE.WEIGHTED_ADD":
@@ -25031,7 +25321,12 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
         out.push(row);
       }
       if (out.length === 1 && nCols === 1 && matrixErrors["0,0"]) return { status: "ERROR", errorCode: matrixErrors["0,0"]! };
-      return { status: "OK", value: out[0]![0]!, matrix: out, matrixErrors: Object.keys(matrixErrors).length ? matrixErrors : undefined };
+      return {
+        status: "OK",
+        value: out[0]![0]!,
+        matrix: out,
+        ...(Object.keys(matrixErrors).length ? { matrixErrors } : {}),
+      };
     }
     // --- v4.2.0 (RT32-01, RT32-12, RT32-13 hardened): +10 Canonical Institutional Google Sheets & ODF / LibreOffice Calc Functions (530 -> 540!) ---
     // ISEMAIL, EPOCHTODATE, ARRAYFORMULA, SKEWP, FORECAST.ETS.ADD, FORECAST.ETS.PI.ADD,

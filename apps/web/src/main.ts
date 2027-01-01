@@ -446,6 +446,8 @@ import {
   formatRmbsWarehouseAuditMarkdown,
   auditFiberBroadbandAbs,
   formatFiberBroadbandAbsMarkdown,
+  auditSolarTaxCreditTransfer,
+  formatSolarTaxCreditTransferMarkdown,
   formatChemUnitMoney,
   buildSaasAuditMemoMarkdown,
   buildSignOffLedgerCsv,
@@ -746,6 +748,7 @@ import {
   type NuclearSmrAuditReport,
   type RmbsWarehouseAuditReport,
   type FiberBroadbandAbsAuditReport,
+  type SolarTransferAuditReport,
   type ReviewerSignOff,
   type RoundingMode,
   type SaasCohortAuditReport,
@@ -936,6 +939,7 @@ import {
   exportNuclearSmrAuditXlsx,
   exportRmbsWarehouseAuditXlsx,
   exportFiberBroadbandAbsAuditXlsx,
+  exportSolarTaxCreditTransferAuditXlsx,
   exportSaasCohortAuditXlsx,
   exportSensitivityXlsx,
   exportSurgicalAuditedXlsx,
@@ -1215,6 +1219,7 @@ interface StudioState {
   nuclearSmrReport: NuclearSmrAuditReport | null;
   rmbsWarehouseReport: RmbsWarehouseAuditReport | null;
   fiberAbsReport: FiberBroadbandAbsAuditReport | null;
+  solarTransferReport: SolarTransferAuditReport | null;
   dealRoomReport: DealRoomDiligenceReport | null;
   activeExcelRiskKind: string | null;
   excelRiskCursor: number;
@@ -1437,6 +1442,7 @@ const state: StudioState = {
   nuclearSmrReport: null,
   rmbsWarehouseReport: null,
   fiberAbsReport: null,
+  solarTransferReport: null,
   dealRoomReport: null,
   activeExcelRiskKind: null,
   excelRiskCursor: 0,
@@ -2262,6 +2268,8 @@ async function switchActiveBinderDoc(idx: number): Promise<void> {
   resetRmbsWarehouseCopyState();
   state.fiberAbsReport = null;
   resetFiberAbsCopyState();
+  state.solarTransferReport = null;
+  resetSolarTransferCopyState();
   divRecapCopyGen++;
   if (divRecapCopyTimer) {
     clearTimeout(divRecapCopyTimer);
@@ -2552,6 +2560,8 @@ async function loadSamplePack(packId: string, opts?: { preserveBanner?: boolean 
   resetRmbsWarehouseCopyState();
   state.fiberAbsReport = null;
   resetFiberAbsCopyState();
+  state.solarTransferReport = null;
+  resetSolarTransferCopyState();
   document.getElementById("binder-panel")?.classList.add("hidden");
   document.getElementById("model-diff-panel")?.classList.add("hidden");
   document.getElementById("export-model-diff-xlsx-btn")?.classList.add("hidden");
@@ -3081,6 +3091,12 @@ function recomputeReportAndRender(): void {
     else {
       state.fiberAbsReport = null;
       resetFiberAbsCopyState();
+    }
+    const solarPanelSolo = document.getElementById("solartransfer-panel");
+    if (solarPanelSolo && !solarPanelSolo.classList.contains("hidden")) recomputeAndRenderSolarTransferPanel();
+    else {
+      state.solarTransferReport = null;
+      resetSolarTransferCopyState();
     }
     return;
   }
@@ -4262,6 +4278,13 @@ function recomputeReportAndRender(): void {
   } else {
     state.fiberAbsReport = null;
     resetFiberAbsCopyState();
+  }
+  const solarPanel = document.getElementById("solartransfer-panel");
+  if (solarPanel && !solarPanel.classList.contains("hidden")) {
+    recomputeAndRenderSolarTransferPanel();
+  } else {
+    state.solarTransferReport = null;
+    resetSolarTransferCopyState();
   }
   // RT11-15: Keep #ixbrl-facts-view synced on materiality/rounding/recipe changes!
   if (state.ixbrlResult) {
@@ -5557,6 +5580,8 @@ function resetByodSessionState(): void {
   resetRmbsWarehouseCopyState();
   state.fiberAbsReport = null;
   resetFiberAbsCopyState();
+  state.solarTransferReport = null;
+  resetSolarTransferCopyState();
   document.getElementById("binder-panel")?.classList.add("hidden");
   document.getElementById("model-diff-panel")?.classList.add("hidden");
   document.getElementById("export-model-diff-xlsx-btn")?.classList.add("hidden");
@@ -6603,6 +6628,7 @@ function wireEvents(): void {
       closeNuclearSmrPanel();
       closeRmbsWarehousePanel();
       closeFiberAbsPanel();
+      closeSolarTransferPanel();
       return;
     }
 
@@ -7326,6 +7352,7 @@ function wireEvents(): void {
   wireNuclearSmrPanelEvents();
   wireRmbsWarehousePanelEvents();
   wireFiberAbsPanelEvents();
+  wireSolarTransferPanelEvents();
   wireDealRoomPanelEvents();
   wireManualSnipDrag();
 }
@@ -7562,6 +7589,8 @@ function resetAllEngineReportState(): void {
   resetRmbsWarehouseCopyState();
   state.fiberAbsReport = null;
   resetFiberAbsCopyState();
+  state.solarTransferReport = null;
+  resetSolarTransferCopyState();
   state.dealRoomReport = null;
   lastSensWorkbookFileName = "";
 }
@@ -10181,6 +10210,20 @@ function resetEnterpriseDrawersDomPart2(): void {
   if (fiberGrid) clearChildren(fiberGrid);
   const fiberTbody = document.getElementById("fiberabs-checks-tbody");
   if (fiberTbody) clearChildren(fiberTbody);
+  document.getElementById("solartransfer-panel")?.classList.add("hidden");
+  document.getElementById("open-solartransfer-btn")?.setAttribute("aria-expanded", "false");
+  state.solarTransferReport = null;
+  const solarSummary = document.getElementById("solartransfer-summary");
+  if (solarSummary) solarSummary.textContent = "";
+  const solarExpBtn = document.getElementById("solartransfer-export-xlsx-btn") as HTMLButtonElement | null;
+  if (solarExpBtn) solarExpBtn.disabled = true;
+  const solarCopyBtn = document.getElementById("solartransfer-copy-md-btn") as HTMLButtonElement | null;
+  resetSolarTransferCopyState();
+  if (solarCopyBtn) solarCopyBtn.disabled = true;
+  const solarGrid = document.getElementById("solartransfer-summary-grid");
+  if (solarGrid) clearChildren(solarGrid);
+  const solarTbody = document.getElementById("solartransfer-checks-tbody");
+  if (solarTbody) clearChildren(solarTbody);
   const autoGrid = document.getElementById("auto-summary-grid");
   if (autoGrid) clearChildren(autoGrid);
   const autoTbody = document.getElementById("auto-checks-tbody");
@@ -53597,6 +53640,272 @@ function wireFiberAbsPanelEvents(): void {
       if (gen === fiberAbsCopyGen) {
         copyMdBtn.textContent = "Copy Fiber ABS Memo";
         showErrorBanner("Clipboard write blocked by browser — download Fiber ABS .xlsx instead.");
+      }
+    }
+  });
+}
+
+// ── v20.2.0: 77th Super-Engine — Institutional Utility-Scale Solar + IRA §6418 Tax-Credit Transferability Drawer ──
+let solarTransferCopyGen = 0;
+let solarTransferCopyTimer: ReturnType<typeof setTimeout> | null = null;
+
+function resetSolarTransferCopyState(): void {
+  solarTransferCopyGen++;
+  if (solarTransferCopyTimer) {
+    clearTimeout(solarTransferCopyTimer);
+    solarTransferCopyTimer = null;
+  }
+  const btn = document.getElementById("solartransfer-copy-md-btn");
+  if (btn) btn.textContent = "Copy Solar §6418 Memo";
+}
+
+function closeSolarTransferPanel(): void {
+  const panel = document.getElementById("solartransfer-panel");
+  if (panel && !panel.classList.contains("hidden")) {
+    const restoreFocus = document.activeElement instanceof Node && panel.contains(document.activeElement);
+    panel.classList.add("hidden");
+    const openBtn = document.getElementById("open-solartransfer-btn");
+    openBtn?.setAttribute("aria-expanded", "false");
+    resetSolarTransferCopyState();
+    if (restoreFocus) (openBtn as HTMLButtonElement | null)?.focus();
+  }
+}
+
+function recomputeAndRenderSolarTransferPanel(): void {
+  const summaryEl = document.getElementById("solartransfer-summary");
+  const gridEl = document.getElementById("solartransfer-summary-grid");
+  const tbody = document.getElementById("solartransfer-checks-tbody");
+  const exportBtn = document.getElementById("solartransfer-export-xlsx-btn") as HTMLButtonElement | null;
+  const copyBtn = document.getElementById("solartransfer-copy-md-btn") as HTMLButtonElement | null;
+  if (!summaryEl || !gridEl || !tbody) return;
+  resetSolarTransferCopyState();
+  clearChildren(gridEl);
+  clearChildren(tbody);
+
+  const activePdfRaw = state.pdfModel && (state.pdfModel.tables.length > 0 || state.pdfModel.narrativeClaims.length > 0) ? state.pdfModel : undefined;
+  const activePdf = activePdfRaw
+    ? applyTableScaleOverrides(activePdfRaw, state.tableScaleOverrides, state.roundingMode)
+    : undefined;
+  if (!state.xlsxModel && !activePdf) {
+    summaryEl.textContent = "Upload an Excel (.xlsx / .xlsm / .csv / .tsv) or PDF Utility-Scale Solar / IRA §6418 Tax-Credit Transfer model first.";
+    if (exportBtn) exportBtn.disabled = true;
+    if (copyBtn) copyBtn.disabled = true;
+    state.solarTransferReport = null;
+    return;
+  }
+
+  const matDollars = Number(state.materialityMicro) / 1_000_000;
+  const matSelectEl = document.getElementById("materiality-select") as HTMLSelectElement | null;
+  const explicitZeroMat = Boolean(matSelectEl && (matSelectEl.value === "custom" || matSelectEl.value === "0") && matDollars === 0);
+  const opts = { materiality: matDollars > 0 ? matDollars : explicitZeroMat ? 0 : undefined };
+  let report = state.xlsxModel
+    ? auditSolarTaxCreditTransfer(state.xlsxModel, opts)
+    : auditSolarTaxCreditTransfer(activePdf!, opts);
+  if (report.overallStatus === "INCOMPLETE" && state.xlsxModel && activePdf) {
+    const pdfRep = auditSolarTaxCreditTransfer(activePdf, opts);
+    if (pdfRep.overallStatus !== "INCOMPLETE") report = pdfRep;
+  }
+  state.solarTransferReport = report;
+
+  const cleanUiText = (s: string): string =>
+    s.replace(/[\x00-\x1f\x7f-\x9f\u00AD\u061C\u200B-\u200F\u2028-\u202E\u2060-\u2069\uFEFF]/g, "");
+
+  if (report.overallStatus === "INCOMPLETE") {
+    summaryEl.textContent = cleanUiText(report.warnings[0] || "No Utility-Scale Solar or IRA §6418 Tax-Credit Transfer schedule detected.");
+    if (exportBtn) exportBtn.disabled = true;
+    if (copyBtn) copyBtn.disabled = true;
+    return;
+  }
+  if (exportBtn) exportBtn.disabled = false;
+  if (copyBtn) copyBtn.disabled = false;
+
+  const m = report.metrics;
+  const ccy = report.currency || "USD";
+  const ccySym =
+    ccy === "USD" ? "$" : ccy === "EUR" ? "€" : ccy === "GBP" ? "£" : ccy === "JPY" ? "¥" : ccy === "CAD" ? "C$" : ccy === "AUD" ? "A$" : ccy === "NZD" ? "NZ$" : ccy === "HKD" ? "HK$" : ccy === "SGD" ? "S$" : ccy === "INR" ? "₹" : ccy === "KRW" ? "₩" : ccy === "CNY" ? "CN¥" : ccy === "CHF" ? "CHF " : ccy === "BRL" ? "R$" : ccy === "MXN" ? "MX$" : ccy === "TWD" ? "NT$" : `${ccy} `;
+  const isZeroDec = ccy === "JPY" || ccy === "KRW";
+  const fm = (v?: number) => {
+    if (v === undefined || !Number.isFinite(v)) return "—";
+    const neg = v < 0;
+    const a = Math.abs(v);
+    const body = a >= 1e12 ? `${(a / 1e12).toFixed(2)}T` : a >= 1e9 ? `${(a / 1e9).toFixed(2)}B` : a >= 1e6 ? `${(a / 1e6).toFixed(2)}M` : a >= 1e3 ? `${(a / 1e3).toFixed(2)}K` : isZeroDec ? Math.round(a).toLocaleString("en-US") : a.toFixed(2);
+    return `${neg ? "-" : ""}${ccySym}${body}`;
+  };
+  const fp = (v?: number) => (v !== undefined && Number.isFinite(v) ? `${v.toFixed(1)}%` : "—");
+  const fx = (v?: number) => (v !== undefined && Number.isFinite(v) ? `${v.toFixed(2)}x` : "—");
+  const warnSuffix = report.warnings.length > 0 ? ` · ⚠ ${report.warnings.length} note${report.warnings.length === 1 ? "" : "s"}` : "";
+  summaryEl.textContent = `Solar §6418 ${m.solarScore}/100 (${m.solarGrade}) · ${report.overallStatus} · ITC ${fp(m.effectiveItcRatePct)} · Price ${m.transferPriceCentsPerDollar !== undefined ? `${m.transferPriceCentsPerDollar.toFixed(1)}¢/$` : "—"} · P50 DSCR ${fx(m.p50Dscr)} · ${report.passCount} Pass · ${report.watchCount} Watch · ${report.failCount} Fail${warnSuffix}`;
+
+  const cardSt = (list: SolarTransferAuditReport["checks"]): "PASS" | "WATCH" | "FAIL" | "N/A" =>
+    list.length === 0 ? "N/A" : list.some((c) => c.status === "FAIL") ? "FAIL" : list.some((c) => c.status === "WATCH") ? "WATCH" : "PASS";
+  const addCard = (title: string, status: "PASS" | "WATCH" | "FAIL" | "N/A", lines: string[]) => {
+    const card = el("div", "covenant-card");
+    const head = el("div", "covenant-card-head");
+    head.appendChild(el("strong", "", title));
+    head.appendChild(
+      el(
+        "span",
+        `sev-badge ${status === "FAIL" ? "sev-red" : status === "WATCH" ? "sev-amber" : status === "N/A" ? "" : "sev-green"}`,
+        status,
+      ),
+    );
+    card.appendChild(head);
+    for (const ln of lines) card.appendChild(el("div", "mono-sm", ln));
+    gridEl.appendChild(card);
+  };
+
+  const cErr = report.checks.filter((c) => c.category === "Formula & Integrity Gate" && c.status !== "PASS");
+  const cPv = report.checks.filter((c) => c.category === "Solar PV Physics, Yield & EPC CapEx");
+  const cItc = report.checks.filter((c) => c.category === "IRA §48E/§45Y Credit Stack, FMV Step-Up & §6418 Proceeds");
+  const cBr = report.checks.filter((c) => c.category === "§6418 Pricing, Recapture Insurance & Bridge Loan");
+  const cDebt = report.checks.filter((c) => c.category === "PPA Revenue, CFADS & Project Debt Coverage");
+  const cBuy = report.checks.filter((c) => c.category === "§6418 Corporate Tax-Credit Buyer Credit & Concentration");
+
+  if (cErr.length > 0) {
+    const errFail = cErr.some((c) => c.status === "FAIL");
+    addCard("Formula & Bounds Integrity Gate", errFail ? "FAIL" : "WATCH", [
+      `${cErr.length} integrity check${cErr.length === 1 ? "" : "s"} flagged on Solar §6418 sheets`,
+      errFail ? "§6418 tax-credit transfer closing blocked" : "Stale cached formula cells detected — recalculate workbook",
+    ]);
+  }
+  addCard("Solar PV Physics & EPC", cardSt(cPv), [
+    `DC: ${m.dcCapacityMw !== undefined ? `${m.dcCapacityMw.toFixed(1)} MWdc` : "—"} · DC:AC ${fx(m.dcAcRatio)} · P50 NCF ${fp(m.p50CapacityFactorPct)}`,
+    `P50 Gen: ${m.annualP50GenGwh !== undefined ? `${m.annualP50GenGwh.toFixed(1)} GWh` : "—"} · EPC: ${m.epcCostPerWdc !== undefined ? `${ccySym}${m.epcCostPerWdc.toFixed(2)}/Wdc` : "—"}`,
+  ]);
+  addCard("§48E ITC & §6418 Proceeds", cardSt(cItc), [
+    `ITC Rate: ${fp(m.effectiveItcRatePct)} · FMV Step-Up: ${fp(m.fmvStepUpPct)}`,
+    `Gross ITC: ${fm(m.grossTaxCredit)} · Net §6418: ${fm(m.netTransferProceeds)}`,
+  ]);
+  addCard("§6418 Pricing & TCTBL Bridge", cardSt(cBr), [
+    `Price: ${m.transferPriceCentsPerDollar !== undefined ? `${m.transferPriceCentsPerDollar.toFixed(1)}¢/$` : "—"} · Fees/Ins: ${fp(m.transferFeeAndInsurancePct)}`,
+    `Bridge: ${fm(m.taxCreditBridgeLoan)} (${fp(m.bridgeAdvanceRatePct)} adv.)`,
+  ]);
+  addCard("PPA CFADS, DSCR & §50 Ins.", cardSt(cDebt), [
+    `CFADS: ${fm(m.projectCfads)} · P50/P90 DSCR: ${fx(m.p50Dscr)} / ${fx(m.p90Dscr)}`,
+    `LLCR: ${fx(m.llcr)} · §50 Recapture Ins: ${fp(m.recaptureInsuranceCoveragePct)}`,
+  ]);
+  if (cBuy.length > 0 || report.buyers.length > 0) {
+    addCard("§6418 Corporate Buyers", cardSt(cBuy), [
+      `Buyers: ${report.buyers.length} · IG Share: ${fp(m.igBuyerSharePct)}`,
+      `Top Buyer: ${fp(m.maxBuyerSharePct)}${m.maxBuyerName ? ` (${cleanUiText(m.maxBuyerName)})` : ""}`,
+    ]);
+  }
+  if (report.warnings.length > 0) {
+    const warnLines = report.warnings.slice(0, 4).map(cleanUiText);
+    if (report.warnings.length > 4) warnLines.push(`(+${report.warnings.length - 4} more note${report.warnings.length - 4 === 1 ? "" : "s"})`);
+    addCard("Audit Scope Notes", "WATCH", warnLines);
+  }
+
+  const validSheetNames = new Set((state.xlsxModel?.sheets ?? []).map((s) => s.name.toLowerCase()));
+  for (const c of report.checks) {
+    const tr = el("tr");
+    tr.appendChild(el("td", "mono-sm", cleanUiText(c.id)));
+    const tdDesc = el("td");
+    tdDesc.appendChild(el("div", "fw-600", cleanUiText(c.title)));
+    tdDesc.appendChild(el("div", "mono-sm muted", cleanUiText(c.detail)));
+    tr.appendChild(tdDesc);
+    tr.appendChild(el("td", "mono-sm", cleanUiText(c.expected ?? "—")));
+    tr.appendChild(el("td", "mono-sm", cleanUiText(c.actual ?? "—")));
+    const tdRefs = el("td");
+    const seenRefKeys = new Set<string>();
+    const uniqRefs = c.refs.filter((r) => {
+      const k = `${r.sheet}!${r.address}`;
+      if (seenRefKeys.has(k)) return false;
+      seenRefKeys.add(k);
+      return true;
+    });
+    if (uniqRefs.length === 0) {
+      tdRefs.appendChild(el("span", "mono-sm muted", "—"));
+    } else {
+      uniqRefs.forEach((r, idx) => {
+        if (idx > 0) tdRefs.appendChild(document.createTextNode(" "));
+        if (validSheetNames.has(r.sheet.toLowerCase())) {
+          const btn = el("button", "cell-jump-btn mono-sm", cleanUiText(`${r.sheet}!${r.address}`));
+          btn.type = "button";
+          btn.addEventListener("click", () => jumpToWorkbookCell(r.sheet, r.address));
+          tdRefs.appendChild(btn);
+        } else {
+          tdRefs.appendChild(el("span", "mono-sm muted", cleanUiText(`${r.sheet}!${r.address}`)));
+        }
+      });
+    }
+    tr.appendChild(tdRefs);
+    const tdSt = el("td");
+    tdSt.appendChild(
+      el(
+        "span",
+        `sev-badge ${c.status === "FAIL" ? "sev-red" : c.status === "WATCH" ? "sev-amber" : "sev-green"}`,
+        c.status,
+      ),
+    );
+    tr.appendChild(tdSt);
+    tbody.appendChild(tr);
+  }
+}
+
+function wireSolarTransferPanelEvents(): void {
+  const openBtn = document.getElementById("open-solartransfer-btn");
+  const closeBtn = document.getElementById("close-solartransfer-btn");
+  const panel = document.getElementById("solartransfer-panel");
+  const exportXlsxBtn = document.getElementById("solartransfer-export-xlsx-btn");
+  const copyMdBtn = document.getElementById("solartransfer-copy-md-btn");
+
+  openBtn?.addEventListener("click", () => {
+    if (!panel) return;
+    const isHidden = panel.classList.contains("hidden");
+    if (isHidden) {
+      panel.classList.remove("hidden");
+      openBtn.setAttribute("aria-expanded", "true");
+      recomputeAndRenderSolarTransferPanel();
+    } else {
+      closeSolarTransferPanel();
+    }
+  });
+  closeBtn?.addEventListener("click", () => closeSolarTransferPanel());
+
+  exportXlsxBtn?.addEventListener("click", () => {
+    if (!state.solarTransferReport) recomputeAndRenderSolarTransferPanel();
+    if (!state.solarTransferReport || state.solarTransferReport.overallStatus === "INCOMPLETE") return;
+    try {
+      const bytes = exportSolarTaxCreditTransferAuditXlsx(state.solarTransferReport, state.engagement);
+      const base =
+        state.solarTransferReport.sourceName
+          .replace(/\.(?:xlsx|xlsm|csv|tsv|pdf)$/i, "")
+          .replace(/[^A-Za-z0-9._-]+/g, "_")
+          .replace(/^\.+/, "")
+          .slice(0, 48) || "solar_6418";
+      triggerDownload(bytes, `${base}_Solar_6418_Audit.xlsx`, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+    } catch (err) {
+      showErrorBanner(`Solar §6418 .xlsx export failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  });
+
+  copyMdBtn?.addEventListener("click", async () => {
+    if (!state.solarTransferReport) recomputeAndRenderSolarTransferPanel();
+    if (!state.solarTransferReport || state.solarTransferReport.overallStatus === "INCOMPLETE") return;
+    const gen = ++solarTransferCopyGen;
+    if (solarTransferCopyTimer) {
+      clearTimeout(solarTransferCopyTimer);
+      solarTransferCopyTimer = null;
+    }
+    const md = formatSolarTaxCreditTransferMarkdown(state.solarTransferReport)
+      .replace(/\r\n?/g, "\n")
+      .replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f\u00AD\u061C\u200B-\u200F\u2028-\u202E\u2060-\u2069\uFEFF]/g, "?");
+    copyMdBtn.textContent = "Copy Solar §6418 Memo";
+    try {
+      await navigator.clipboard.writeText(md);
+      if (gen !== solarTransferCopyGen || panel?.classList.contains("hidden")) return;
+      copyMdBtn.textContent = "Copied Solar §6418 Memo ✓";
+      if (solarTransferCopyTimer) clearTimeout(solarTransferCopyTimer);
+      solarTransferCopyTimer = setTimeout(() => {
+        if (gen !== solarTransferCopyGen) return;
+        copyMdBtn.textContent = "Copy Solar §6418 Memo";
+        solarTransferCopyTimer = null;
+      }, 2000);
+    } catch {
+      if (gen === solarTransferCopyGen) {
+        copyMdBtn.textContent = "Copy Solar §6418 Memo";
+        showErrorBanner("Clipboard write blocked by browser — download Solar §6418 .xlsx instead.");
       }
     }
   });

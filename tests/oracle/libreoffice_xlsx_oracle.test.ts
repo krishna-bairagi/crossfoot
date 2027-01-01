@@ -56,7 +56,7 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
     expect(wb.unsupportedFormulaCount).toBe(1);
   });
 
-  test("2,110 financial, bond, quant/statistical, date, logical, lookup & text Excel functions + surgical OOXML byte-preservation verified (with live LibreOffice Calc parity when installed)", async () => {
+  test("2,120 financial, bond, quant/statistical, date, logical, lookup & text Excel functions + surgical OOXML byte-preservation verified (with live LibreOffice Calc parity when installed)", async () => {
     const dir = mkdtempSync(join(tmpdir(), "cf-lo-oracle-"));
     try {
       const rawBytes = buildCleanXlsxBytes([
@@ -2375,6 +2375,17 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
             ["TV_V201_FB", { formula: '=TIMEVALUE("17:38:42")' }],
             ["LN_V201_FB", { formula: '=LEN("Crossfoot Fiber ABS 2110")' }],
             ["TM_V201_FB", { formula: '=TRIM("  Crossfoot   FTTH   ABS  ")' }],
+            // v20.2.0 (2,120 CANONICAL HANDLER ALIASES!! · 2,120/2,120 STRICTLY UNIQUE LIVE CALC ROWS · 77 ENTERPRISE SUPER-ENGINES!!): +10 Non-Duplicate Calc-24.2-native Text rows cross-asserted directly against v20.2.0 COM.MICROSOFT.{UPPER,LOWER,PROPER,CLEAN,CHAR,CODE,LEFT,RIGHT,MID,EXACT}!
+            ["UP_V202_SX", { formula: '=UPPER("solar 6418 itc transfer")' }],
+            ["LO_V202_SX", { formula: '=LOWER("SOLAR 6418 ITC BRIDGE")' }],
+            ["PR_V202_SX", { formula: '=PROPER("utility solar tax credit")' }],
+            ["CL_V202_SX", { formula: '=CLEAN("Solar"&CHAR(10)&"6418"&CHAR(9)&"ITC")' }],
+            ["CH_V202_SX", { formula: "=CHAR(83)" }],
+            ["CD_V202_SX", { formula: '=CODE("Solar6418")' }],
+            ["LF_V202_SX", { formula: '=LEFT("Solar6418ITC",9)' }],
+            ["RT_V202_SX", { formula: '=RIGHT("Solar6418ITC",7)' }],
+            ["MD_V202_SX", { formula: '=MID("Solar6418ITC",6,4)' }],
+            ["EX_V202_SX", { formula: '=EXACT("Solar6418","Solar6418")' }],
           ],
         },
       ]);
@@ -4799,6 +4810,17 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
         2109: (17 * 3600 + 38 * 60 + 42) / 86400, // COM.MICROSOFT.TIMEVALUE("17:38:42")
         2110: 24, // COM.MICROSOFT.LEN("Crossfoot Fiber ABS 2110") = 24 exact
         2111: "Crossfoot FTTH ABS", // COM.MICROSOFT.TRIM("  Crossfoot   FTTH   ABS  ")
+        // v20.2.0 (2,120 CANONICAL FNS!! · 2,120/2,120 STRICTLY UNIQUE LIVE CALC ROWS · 77 SUPER-ENGINES!!):
+        2112: "SOLAR 6418 ITC TRANSFER", // COM.MICROSOFT.UPPER("solar 6418 itc transfer")
+        2113: "solar 6418 itc bridge", // COM.MICROSOFT.LOWER("SOLAR 6418 ITC BRIDGE")
+        2114: "Utility Solar Tax Credit", // COM.MICROSOFT.PROPER("utility solar tax credit")
+        2115: "Solar6418ITC", // COM.MICROSOFT.CLEAN("Solar"&CHAR(10)&"6418"&CHAR(9)&"ITC")
+        2116: "S", // COM.MICROSOFT.CHAR(83)
+        2117: 83, // COM.MICROSOFT.CODE("Solar6418")
+        2118: "Solar6418", // COM.MICROSOFT.LEFT("Solar6418ITC",9)
+        2119: "6418ITC", // COM.MICROSOFT.RIGHT("Solar6418ITC",7)
+        2120: "6418", // COM.MICROSOFT.MID("Solar6418ITC",6,4)
+        2121: true, // COM.MICROSOFT.EXACT("Solar6418","Solar6418")
       };
 
       const parsedLocal = await parseXlsxBytes(rawBytes, "local.xlsx");
@@ -6861,6 +6883,31 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
         }
       }
 
+      // v20.2.0 (2,120 FNS!! · 77 SUPER-ENGINES!!): Cross-assert ALL 10 new OASIS OpenFormula COM.MICROSOFT.* Text handlers directly against B2112..B2121!
+      const v202CrossPairs: Array<[number, string]> = [
+        [2112, '=COM.MICROSOFT.UPPER("solar 6418 itc transfer")'],
+        [2113, '=COM.MICROSOFT.LOWER("SOLAR 6418 ITC BRIDGE")'],
+        [2114, '=COM.MICROSOFT.PROPER("utility solar tax credit")'],
+        [2115, '=COM.MICROSOFT.CLEAN("Solar"&CHAR(10)&"6418"&CHAR(9)&"ITC")'],
+        [2116, "=COM.MICROSOFT.CHAR(83)"],
+        [2117, '=COM.MICROSOFT.CODE("Solar6418")'],
+        [2118, '=COM.MICROSOFT.LEFT("Solar6418ITC",9)'],
+        [2119, '=COM.MICROSOFT.RIGHT("Solar6418ITC",7)'],
+        [2120, '=COM.MICROSOFT.MID("Solar6418ITC",6,4)'],
+        [2121, '=COM.MICROSOFT.EXACT("Solar6418","Solar6418")'],
+      ];
+      for (const [rowNum, addFormula] of v202CrossPairs) {
+        const addRes = evaluateFormula(addFormula, legacyCrossCtx);
+        expect(addRes.status).toBe("OK");
+        const oracleRaw = localModel.cells.get(`B${rowNum}`)!.evaluatedValue;
+        if (typeof oracleRaw === "string" || typeof oracleRaw === "boolean") {
+          expect(addRes.value).toBe(oracleRaw);
+        } else {
+          const localTol = Math.max(1e-10, 1e-13 * Math.abs(Number(oracleRaw)));
+          expect(Math.abs(Number(addRes.value) - Number(oracleRaw))).toBeLessThanOrEqual(localTol);
+        }
+      }
+
       // Surgical OOXML Export: original `xl/styles.xml` and `xl/worksheets/sheet1.xml` MUST be 100% BYTE-FOR-BYTE UNTOUCHED!
       const pack = await generateSamplePackBinary("meridian-board-pack");
       const pdf = await extractPdfFinancials(pack.pdfBytes, pdfjsLegacy as unknown as PdfJsModuleLike, {
@@ -6901,7 +6948,7 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
         expect(existsSync(loOutPath)).toBe(true);
         const parsedLo = await parseXlsxBytes(new Uint8Array(readFileSync(loOutPath)), "lo_recalc.xlsx");
         const modelSheet = parsedLo.sheets.find((s) => s.name === "Model")!;
-        // Verify EVERY SINGLE ONE of the 2110 oracle rows (B2..B2111) against REAL LibreOffice Calc!!
+        // Verify EVERY SINGLE ONE of the 2120 oracle rows (B2..B2121) against REAL LibreOffice Calc!!
         for (const rowStr of Object.keys(expectedByRow)) {
           const r = Number(rowStr);
           const cell = modelSheet.cells.get(`B${r}`)!;
@@ -6925,8 +6972,8 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
             expect(Math.abs(cell.evaluatedValue - cell.cachedValue)).toBeLessThanOrEqual(loTol);
           }
         }
-        // RT126-22: Cross-assert v13.6.0..v20.1.0 *_ADD & COM.MICROSOFT.* handlers directly against REAL LibreOffice Calc cached values!
-        for (const [rowNum, addFormula] of [...v136CrossPairs, ...v137CrossPairs, ...v138CrossPairs, ...v139CrossPairs, ...v140CrossPairs, ...v141CrossPairs, ...v142CrossPairs, ...v143CrossPairs, ...v144CrossPairs, ...v145CrossPairs, ...v146CrossPairs, ...v147CrossPairs, ...v148CrossPairs, ...v149CrossPairs, ...v150CrossPairs, ...v151CrossPairs, ...v152CrossPairs, ...v153CrossPairs, ...v154CrossPairs, ...v155CrossPairs, ...v156CrossPairs, ...v157CrossPairs, ...v158CrossPairs, ...v159CrossPairs, ...v160CrossPairs, ...v161CrossPairs, ...v162CrossPairs, ...v163CrossPairs, ...v164CrossPairs, ...v165CrossPairs, ...v166CrossPairs, ...v167CrossPairs, ...v168CrossPairs, ...v169CrossPairs, ...v170CrossPairs, ...v171CrossPairs, ...v172CrossPairs, ...v173CrossPairs, ...v174CrossPairs, ...v175CrossPairs, ...v176CrossPairs, ...v180CrossPairs, ...v181CrossPairs, ...v182CrossPairs, ...v183CrossPairs, ...v184CrossPairs, ...v185CrossPairs, ...v186CrossPairs, ...v187CrossPairs, ...v188CrossPairs, ...v189CrossPairs, ...v190CrossPairs, ...v191CrossPairs, ...v192CrossPairs, ...v193CrossPairs, ...v194CrossPairs, ...v195CrossPairs, ...v196CrossPairs, ...v197CrossPairs, ...v198CrossPairs, ...v199CrossPairs, ...v200CrossPairs, ...v201CrossPairs]) {
+        // RT126-22: Cross-assert v13.6.0..v20.2.0 *_ADD & COM.MICROSOFT.* handlers directly against REAL LibreOffice Calc cached values!
+        for (const [rowNum, addFormula] of [...v136CrossPairs, ...v137CrossPairs, ...v138CrossPairs, ...v139CrossPairs, ...v140CrossPairs, ...v141CrossPairs, ...v142CrossPairs, ...v143CrossPairs, ...v144CrossPairs, ...v145CrossPairs, ...v146CrossPairs, ...v147CrossPairs, ...v148CrossPairs, ...v149CrossPairs, ...v150CrossPairs, ...v151CrossPairs, ...v152CrossPairs, ...v153CrossPairs, ...v154CrossPairs, ...v155CrossPairs, ...v156CrossPairs, ...v157CrossPairs, ...v158CrossPairs, ...v159CrossPairs, ...v160CrossPairs, ...v161CrossPairs, ...v162CrossPairs, ...v163CrossPairs, ...v164CrossPairs, ...v165CrossPairs, ...v166CrossPairs, ...v167CrossPairs, ...v168CrossPairs, ...v169CrossPairs, ...v170CrossPairs, ...v171CrossPairs, ...v172CrossPairs, ...v173CrossPairs, ...v174CrossPairs, ...v175CrossPairs, ...v176CrossPairs, ...v180CrossPairs, ...v181CrossPairs, ...v182CrossPairs, ...v183CrossPairs, ...v184CrossPairs, ...v185CrossPairs, ...v186CrossPairs, ...v187CrossPairs, ...v188CrossPairs, ...v189CrossPairs, ...v190CrossPairs, ...v191CrossPairs, ...v192CrossPairs, ...v193CrossPairs, ...v194CrossPairs, ...v195CrossPairs, ...v196CrossPairs, ...v197CrossPairs, ...v198CrossPairs, ...v199CrossPairs, ...v200CrossPairs, ...v201CrossPairs, ...v202CrossPairs]) {
           const addRes = evaluateFormula(addFormula, legacyCrossCtx);
           expect(addRes.status).toBe("OK");
           const calcRaw = modelSheet.cells.get(`B${rowNum}`)!.cachedValue;
