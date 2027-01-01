@@ -317,6 +317,7 @@ import {
   type CriticalMineralsReport,
   type LngLiquefactionReport,
   type OffshoreWindAuditReport,
+  type NuclearSmrAuditReport,
   type SaasCohortAuditReport,
   type EngagementMetadata,
   type ForensicAuditReport,
@@ -28993,5 +28994,149 @@ export function exportOffshoreWindAuditXlsx(
   return buildCleanXlsxBytes([
     { name: "_Crossfoot_OffshoreWind_Audit", rows: [...metaRows, ...summaryRows, ...checkRows, ...warningRows] },
     { name: "_Crossfoot_OW_Offtakers", rows: offtakerRows },
+  ]);
+}
+
+/**
+ * Export Institutional Nuclear-SMR, Uprate & Baseload Zero-Carbon Power-Plant Project-Finance Audit
+ * to live-formula 2-tab `.xlsx` (`_Crossfoot_NuclearSMR_Audit` + `_Crossfoot_NUC_Offtakers`).
+ */
+export function exportNuclearSmrAuditXlsx(
+  report: NuclearSmrAuditReport,
+  engagement?: EngagementMetadata,
+): Uint8Array {
+  const safeText = (v: unknown): string => {
+    const clean = String(v ?? "")
+      .replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g, " ")
+      .replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f\u00AD\u061C\u200B-\u200F\u2028-\u202E\u2060-\u2069\uFEFF]/g, "")
+      .replace(/\s+/g, " ")
+      .trim()
+      .slice(0, 32_760);
+    return /^[=+\-@\t\r]/.test(clean) ? `'${clean}` : clean;
+  };
+  const ccy = report.currency || "USD";
+  const isZeroDec = ccy === "JPY" || ccy === "KRW";
+  const moneyStyleIdx = ccy === "USD" ? 7 : isZeroDec ? 8 : 5;
+  const pctStyleIdx = 4;
+  const decStyleIdx = 5;
+  const intStyleIdx = 8;
+
+  const moneyCell = (v: number | undefined): SimpleSheetInput["rows"][number][number] =>
+    v !== undefined && Number.isFinite(v) ? { value: isZeroDec ? Math.round(v) : v, styleIdx: moneyStyleIdx } : "—";
+  const pctCell = (v: number | undefined): SimpleSheetInput["rows"][number][number] =>
+    v !== undefined && Number.isFinite(v) ? { value: v / 100, styleIdx: pctStyleIdx } : "—";
+  const decCell = (v: number | undefined): SimpleSheetInput["rows"][number][number] =>
+    v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: decStyleIdx } : "—";
+  const intCell = (v: number | undefined): SimpleSheetInput["rows"][number][number] =>
+    v !== undefined && Number.isFinite(v) ? { value: Math.round(v), styleIdx: intStyleIdx } : "—";
+
+  const m = report.metrics;
+  const metaRows: SimpleSheetInput["rows"] = [
+    ["Crossfoot Institutional Nuclear-SMR, Uprate & Baseload Power-Plant Audit", `v${report.engineVersion}`],
+    ["Plant / Sponsor", safeText(engagement?.clientName || report.sourceName)],
+    ["Period / Currency", safeText(`${engagement?.engagementPeriod || report.periodLabel} (${ccy})`)],
+    ["Prepared By / Reviewer", safeText(`${engagement?.preparedBy || "Crossfoot Engine"} / ${engagement?.reviewer || "Nuclear Project Finance"}`)],
+    ["Nuclear SMR Integrity Score / Verdict", `${m.nuclearScore}/100 (${m.nuclearGrade}) · ${report.overallStatus}`],
+    ["Modules / Net MWe / Efficiency (%) / CF (%) / TWh", intCell(m.reactorCount), decCell(m.electricCapacityMwe), pctCell(m.thermalEfficiencyPct), pctCell(m.capacityFactorPct), decCell(m.annualGenerationTwh)],
+    [safeText(`Overnight CapEx / Unit CapEx (${ccy}/kW) / Funding / DOE LPO Debt`), moneyCell(m.totalOvernightCapex), decCell(m.unitCapexPerKw), moneyCell(m.totalFundingSources), moneyCell(m.doeLpoSeniorDebt)],
+    [],
+  ];
+
+  const firstCheckRow = metaRows.length + 13; // 21
+  const lastCheckRow = Math.max(firstCheckRow, firstCheckRow + report.checks.length - 1);
+  const hasChecks = report.checks.length > 0;
+  const fTotal = hasChecks ? `=COUNTA(A${firstCheckRow}:A${lastCheckRow})` : "=0";
+  const fPass = hasChecks ? `=COUNTIF(F${firstCheckRow}:F${lastCheckRow},"PASS")` : "=0";
+  const fWarn = hasChecks ? `=COUNTIF(F${firstCheckRow}:F${lastCheckRow},"WATCH")` : "=0";
+  const fFail = hasChecks ? `=COUNTIF(F${firstCheckRow}:F${lastCheckRow},"FAIL")` : "=0";
+
+  const summaryRows: SimpleSheetInput["rows"] = [
+    ["Metric", "Value", "Formula / Metric 2", "Metric 3", "Metric 4"],
+    ["Total Checks Evaluated", { formula: fTotal, value: report.checks.length }, "Live COUNTA over Nuclear SMR proof ledger"],
+    ["PASS Checks", { formula: fPass, value: report.passCount }, "Live COUNTIF = PASS"],
+    ["WATCH Checks", { formula: fWarn, value: report.warningCount }, "Live COUNTIF = WATCH"],
+    ["FAIL Checks", { formula: fFail, value: report.failCount }, "Live COUNTIF = FAIL"],
+    ["Live Formula Verdict", { formula: `=IF(B10=0,"INCOMPLETE",IF(B13>0,"FAIL",IF(B12>0,"WATCH","PASS")))`, value: report.overallStatus }, "Auto-recalculates in Excel & Calc"],
+    [safeText(`CFE Strike (${ccy}/MWh) / §45U-Y PTC (${ccy}/MWh) / Annual Rev / CFADS`), decCell(m.ppaStrikePricePerMwh), decCell(m.ptc45uCreditPerMwh), moneyCell(m.annualPowerRevenue), moneyCell(m.projectCfads)],
+    ["PPA Share (%) / PPA Term (Yrs) / NRC License (Yrs) / NDTF Funded (%)", pctCell(m.contractedPpaSharePct), decCell(m.ppaRemainingTermYrs), decCell(m.nrcLicenseRemainingYrs), pctCell(m.ndtfFundedRatioPct)],
+    ["Project DSCR (x) / LLCR (x) / IG Offtaker Mix (%) / Offtakers", decCell(m.projectDscr), decCell(m.llcr), pctCell(m.igOfftakerSharePct), { value: report.offtakers.length, styleIdx: intStyleIdx }],
+    ["Nuclear SMR Scope", "Thermal Efficiency · Baseload CF & TWh · Overnight $/kW · DOE LPO S&U · 24/7 CFE PPA & §45U/Y PTC · NRC License · NDTF Adequacy · DSCR/LLCR", "Crossfoot v19.9.0 · 74th Super-Engine · 2,090 Canonical Functions"],
+    [],
+    ["Check ID", "Category", "Proof / Check", "Expected", "Actual", "Status", "Source Refs", "Detail"],
+  ];
+
+  const checkRows: SimpleSheetInput["rows"] = report.checks.map((c) => {
+    const uniqRefs = [...new Set(c.refs.map((r) => `${r.sheet}!${r.address}`))];
+    return [
+      safeText(c.id),
+      safeText(c.category),
+      safeText(c.title),
+      safeText(c.expected ?? "—"),
+      safeText(c.actual ?? "—"),
+      safeText(c.status),
+      safeText(uniqRefs.join(", ") || "—"),
+      safeText(c.detail),
+    ];
+  });
+
+  const offtakerRows: SimpleSheetInput["rows"] = [
+    ["24/7 CFE Offtaker / Counterparty", "Group", "Credit Rating", "Regulated / Sov.", "Allocated MWe", safeText(`Annual Revenue (${ccy})`), "Share (%)", "Term (Yrs)"],
+  ];
+
+  if (report.offtakers.length > 0) {
+    let sumMw = 0;
+    let hasMw = false;
+    let sumRev = 0;
+    let hasRev = false;
+    let sumSh = 0;
+    let hasSh = false;
+    const firstRow = 2;
+    for (const o of report.offtakers) {
+      if (o.allocatedMwe !== undefined && Number.isFinite(o.allocatedMwe)) { sumMw += o.allocatedMwe; hasMw = true; }
+      if (o.annualRevenue !== undefined && Number.isFinite(o.annualRevenue)) { sumRev += isZeroDec ? Math.round(o.annualRevenue) : o.annualRevenue; hasRev = true; }
+      if (o.allocationSharePct !== undefined && Number.isFinite(o.allocationSharePct)) { sumSh += o.allocationSharePct; hasSh = true; }
+      offtakerRows.push([
+        safeText(o.buyer),
+        safeText(o.buyerGroup),
+        safeText(o.creditRating ?? "—"),
+        o.isRegulatedOrSovereign ? "Yes" : "No",
+        decCell(o.allocatedMwe),
+        moneyCell(o.annualRevenue),
+        pctCell(o.allocationSharePct),
+        decCell(o.remainingTermYrs),
+      ]);
+    }
+    const lastRow = firstRow + report.offtakers.length - 1;
+    offtakerRows.push([
+      "Total Offtakers",
+      "—",
+      "—",
+      "—",
+      hasMw ? { formula: `=SUM(E${firstRow}:E${lastRow})`, value: sumMw, styleIdx: decStyleIdx } : "—",
+      hasRev ? { formula: `=SUM(F${firstRow}:F${lastRow})`, value: isZeroDec ? Math.round(sumRev) : sumRev, styleIdx: moneyStyleIdx } : "—",
+      hasSh ? { formula: `=SUM(G${firstRow}:G${lastRow})`, value: sumSh / 100, styleIdx: pctStyleIdx } : "—",
+      "—",
+    ]);
+  } else {
+    offtakerRows.push([
+      "Consolidated Nuclear SMR / Power Plant (No Offtaker Schedule)",
+      "—",
+      "—",
+      "—",
+      decCell(m.electricCapacityMwe),
+      "—",
+      "—",
+      decCell(m.ppaRemainingTermYrs),
+    ]);
+  }
+
+  const warningRows: SimpleSheetInput["rows"] =
+    report.warnings.length > 0
+      ? [[], ["Warnings / Scope Notes", "Detail"], ...report.warnings.map((w, i) => [`WARN-${i + 1}`, safeText(w)])]
+      : [];
+
+  return buildCleanXlsxBytes([
+    { name: "_Crossfoot_NuclearSMR_Audit", rows: [...metaRows, ...summaryRows, ...checkRows, ...warningRows] },
+    { name: "_Crossfoot_NUC_Offtakers", rows: offtakerRows },
   ]);
 }

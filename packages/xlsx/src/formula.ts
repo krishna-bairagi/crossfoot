@@ -1780,6 +1780,8 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     "LEFT_ADD", "RIGHT_ADD", "MID_ADD", "EXACT_ADD", "REPT_ADD",
     // v14.4.0 (1,570 CANONICAL FNS!!): +5 Multi-Arg Search, Replace & Concat *_ADD handlers (multi-arg broadcast)
     "FIND_ADD", "SEARCH_ADD", "SUBSTITUTE_ADD", "REPLACE_ADD", "CONCATENATE_ADD",
+    // v19.9.0 (2,090 CANONICAL FNS!!): +7 Scalar Financial TVM COM.MICROSOFT.* handlers (multi-arg broadcast)
+    "COM.MICROSOFT.PMT", "COM.MICROSOFT.FV", "COM.MICROSOFT.PV", "COM.MICROSOFT.RATE", "COM.MICROSOFT.NPER", "COM.MICROSOFT.IPMT", "COM.MICROSOFT.PPMT",
   ]);
   const isWorkdayIntlFn =
     fn === "NETWORKDAYS.INTL" ||
@@ -2075,6 +2077,13 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       fn === "COM.MICROSOFT.FLOOR" ||
       fn === "COM.MICROSOFT.CEILING" ||
       fn === "COM.MICROSOFT.ROMAN" ||
+      fn === "COM.MICROSOFT.PMT" ||
+      fn === "COM.MICROSOFT.FV" ||
+      fn === "COM.MICROSOFT.PV" ||
+      fn === "COM.MICROSOFT.RATE" ||
+      fn === "COM.MICROSOFT.NPER" ||
+      fn === "COM.MICROSOFT.IPMT" ||
+      fn === "COM.MICROSOFT.PPMT" ||
       fn === "TO_TEXT_ADD" ||
       fn === "TO_PERCENT_ADD" ||
       fn === "TO_DOLLARS_ADD" ||
@@ -2258,6 +2267,13 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       fn === "COM.MICROSOFT.FLOOR" ||
       fn === "COM.MICROSOFT.CEILING" ||
       fn === "COM.MICROSOFT.ROMAN" ||
+      fn === "COM.MICROSOFT.PMT" ||
+      fn === "COM.MICROSOFT.FV" ||
+      fn === "COM.MICROSOFT.PV" ||
+      fn === "COM.MICROSOFT.RATE" ||
+      fn === "COM.MICROSOFT.NPER" ||
+      fn === "COM.MICROSOFT.IPMT" ||
+      fn === "COM.MICROSOFT.PPMT" ||
       fn === "TO_TEXT_ADD" ||
       fn === "TO_PERCENT_ADD" ||
       fn === "TO_DOLLARS_ADD" ||
@@ -2354,7 +2370,14 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       fn === "COM.MICROSOFT.TRUNC" ||
       fn === "COM.MICROSOFT.FLOOR" ||
       fn === "COM.MICROSOFT.CEILING" ||
-      fn === "COM.MICROSOFT.ROMAN";
+      fn === "COM.MICROSOFT.ROMAN" ||
+      fn === "COM.MICROSOFT.PMT" ||
+      fn === "COM.MICROSOFT.FV" ||
+      fn === "COM.MICROSOFT.PV" ||
+      fn === "COM.MICROSOFT.RATE" ||
+      fn === "COM.MICROSOFT.NPER" ||
+      fn === "COM.MICROSOFT.IPMT" ||
+      fn === "COM.MICROSOFT.PPMT";
     // RT175-06: Memoize resolveDefinedName case-insensitively across has3dRef + evaluatedArgs for single-pass broadcast!
     let bcCtx = ctx;
     if (isV174SkipDynBroadcast && ctx.resolveDefinedName) {
@@ -4192,34 +4215,55 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     }
     case "NPV":
     case "NPV_ADD":
-    case "LEGACY.NPV": {
-      const isStrictNpv = fn === "LEGACY.NPV" || fn === "NPV_ADD";
+    case "LEGACY.NPV":
+    case "COM.MICROSOFT.NPV": {
+      const isComNpv = fn === "COM.MICROSOFT.NPV";
+      const isStrictNpv = fn === "LEGACY.NPV" || fn === "NPV_ADD" || isComNpv;
       if (args.length < 2) return { status: "ERROR", errorCode: "#VALUE!" };
       if (isStrictNpv && args.some((a) => a.kind === "empty_arg")) return { status: "ERROR", errorCode: "#VALUE!" };
-      const rRes = evaluateAst(args[0]!, ctx);
-      if (rRes.status !== "OK") return rRes;
-      if (fn === "NPV_ADD" && rRes.matrixErrors) { const fe = Object.values(rRes.matrixErrors)[0]; if (fe) return { status: "ERROR", errorCode: fe }; }
+      let npvCtx = ctx;
+      if (isComNpv) {
+        const prep = prepareComStatSinglePass(args, ctx);
+        if (!prep.ok) return prep.err;
+        npvCtx = prep.evalCtx;
+      }
+      const rRes = isComNpv ? evalComScalarSinglePass(args[0]!, npvCtx) : evaluateAst(args[0]!, npvCtx);
+      if (rRes.status !== "OK") {
+        return rRes.status === "UNSUPPORTED"
+          ? { status: "UNSUPPORTED", ...(rRes.reason ? { reason: rRes.reason } : {}) }
+          : { status: "ERROR", ...(rRes.errorCode ? { errorCode: rRes.errorCode } : { errorCode: "#VALUE!" }) };
+      }
+      if ((fn === "NPV_ADD" || isComNpv) && rRes.matrixErrors) { const fe = Object.values(rRes.matrixErrors)[0]; if (fe) return { status: "ERROR", errorCode: fe }; }
       if (rRes.matrix && (rRes.matrix.length > 1 || (rRes.matrix[0]?.length ?? 0) > 1)) {
         return { status: "ERROR", errorCode: "#VALUE!" };
       }
-      if (isStrictNpv && (typeof rRes.value === "boolean" || rRes.lambda || (fn === "NPV_ADD" && rRes.matrix))) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (isStrictNpv && (typeof rRes.value === "boolean" || rRes.lambda || ((fn === "NPV_ADD" || isComNpv) && rRes.matrix))) return { status: "ERROR", errorCode: "#VALUE!" };
       const rate = toArithNum(rRes.value);
       if (Number.isNaN(rate)) return { status: "ERROR", errorCode: "#VALUE!" };
-      if (fn === "NPV_ADD" && !Number.isFinite(rate)) return { status: "ERROR", errorCode: "#NUM!" };
+      if ((fn === "NPV_ADD" || isComNpv) && !Number.isFinite(rate)) return { status: "ERROR", errorCode: "#NUM!" };
       if (rate === -1) return { status: "ERROR", errorCode: "#DIV/0!" };
-      // RT3-08 + RT71-13: Direct scalar args coerce/error on non-numeric text; single-cell refs, ranges & dynamic matrices skip text/blanks like Excel!
+      // RT3-08 + RT71-13 + v19.9.0: Single-pass collectComArrayNumbers for COM.MICROSOFT.NPV!
       const cfNums: number[] = [];
       for (const a of args.slice(1)) {
-        const refN = a.kind === "range" ? a : resolveAstToRefNode(a, ctx);
+        if (isComNpv) {
+          const err = collectComArrayNumbers(a, npvCtx, cfNums);
+          if (err) {
+            return err.status === "UNSUPPORTED"
+              ? { status: "UNSUPPORTED", ...(err.reason ? { reason: err.reason } : {}) }
+              : { status: "ERROR", ...(err.errorCode ? { errorCode: err.errorCode } : { errorCode: "#VALUE!" }) };
+          }
+          continue;
+        }
+        const refN = a.kind === "range" ? a : resolveAstToRefNode(a, npvCtx);
         if (refN?.kind === "range") {
-          const r = collectRangeCells(refN, ctx);
+          const r = collectRangeCells(refN, npvCtx);
           if (r.status !== "OK") return r;
           for (const v of r.values) {
             if (fn === "NPV_ADD" && typeof v === "number" && !Number.isFinite(v)) return { status: "ERROR", errorCode: "#NUM!" };
             if (typeof v === "number" && Number.isFinite(v)) cfNums.push(v);
           }
         } else {
-          const r = evaluateAst(a, ctx);
+          const r = evaluateAst(a, npvCtx);
           if (r.status !== "OK") return r;
           if (r.matrix) {
             if (r.matrixErrors) {
@@ -4254,19 +4298,29 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     }
     case "PMT":
     case "PMT_ADD":
-    case "LEGACY.PMT": {
-      const isStrictPmt = fn === "LEGACY.PMT" || fn === "PMT_ADD";
+    case "LEGACY.PMT":
+    case "COM.MICROSOFT.PMT": {
+      const isComPmt = fn === "COM.MICROSOFT.PMT";
+      const isAddPmt = fn === "PMT_ADD" || isComPmt;
+      const isStrictPmt = fn === "LEGACY.PMT" || isAddPmt;
       if (args.length < 3 || args.length > 5) return { status: "ERROR", errorCode: "#VALUE!" };
       if (isStrictPmt && (args[0]!.kind === "empty_arg" || args[1]!.kind === "empty_arg" || args[2]!.kind === "empty_arg")) {
         return { status: "ERROR", errorCode: "#VALUE!" };
       }
-      const rRes = evaluateAst(args[0]!, ctx);
-      if (rRes.status !== "OK") return rRes;
-      const nRes = evaluateAst(args[1]!, ctx);
-      if (nRes.status !== "OK") return nRes;
-      const pvRes = evaluateAst(args[2]!, ctx);
-      if (pvRes.status !== "OK") return pvRes;
-      if (fn === "PMT_ADD") {
+      let pmtCtx = ctx;
+      if (isComPmt) {
+        const prep = prepareComStatSinglePass(args, ctx);
+        if (!prep.ok) return prep.err;
+        pmtCtx = prep.evalCtx;
+      }
+      const evPmtArg = (a: ExprNode) => (isComPmt ? evalComScalarSinglePass(a, pmtCtx) : evaluateAst(a, pmtCtx));
+      const rRes = evPmtArg(args[0]!);
+      if (rRes.status !== "OK") return rRes.status === "UNSUPPORTED" ? { status: "UNSUPPORTED", ...(rRes.reason ? { reason: rRes.reason } : {}) } : { status: "ERROR", ...(rRes.errorCode ? { errorCode: rRes.errorCode } : { errorCode: "#VALUE!" }) };
+      const nRes = evPmtArg(args[1]!);
+      if (nRes.status !== "OK") return nRes.status === "UNSUPPORTED" ? { status: "UNSUPPORTED", ...(nRes.reason ? { reason: nRes.reason } : {}) } : { status: "ERROR", ...(nRes.errorCode ? { errorCode: nRes.errorCode } : { errorCode: "#VALUE!" }) };
+      const pvRes = evPmtArg(args[2]!);
+      if (pvRes.status !== "OK") return pvRes.status === "UNSUPPORTED" ? { status: "UNSUPPORTED", ...(pvRes.reason ? { reason: pvRes.reason } : {}) } : { status: "ERROR", ...(pvRes.errorCode ? { errorCode: pvRes.errorCode } : { errorCode: "#VALUE!" }) };
+      if (isAddPmt) {
         for (const rr of [rRes, nRes, pvRes]) {
           if (rr.matrixErrors) { const fe = Object.values(rr.matrixErrors)[0]; if (fe) return { status: "ERROR", errorCode: fe }; }
           if (rr.matrix || rr.lambda) return { status: "ERROR", errorCode: "#VALUE!" };
@@ -4277,23 +4331,23 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       }
       let fv = 0;
       if (args[3] && args[3].kind !== "empty_arg") {
-        const fvRes = evaluateAst(args[3], ctx);
-        if (fvRes.status !== "OK") return fvRes;
-        if (fn === "PMT_ADD" && fvRes.matrixErrors) { const fe = Object.values(fvRes.matrixErrors)[0]; if (fe) return { status: "ERROR", errorCode: fe }; }
-        if (fn === "PMT_ADD" && (fvRes.matrix || fvRes.lambda)) return { status: "ERROR", errorCode: "#VALUE!" };
+        const fvRes = evPmtArg(args[3]);
+        if (fvRes.status !== "OK") return fvRes.status === "UNSUPPORTED" ? { status: "UNSUPPORTED", ...(fvRes.reason ? { reason: fvRes.reason } : {}) } : { status: "ERROR", ...(fvRes.errorCode ? { errorCode: fvRes.errorCode } : { errorCode: "#VALUE!" }) };
+        if (isAddPmt && fvRes.matrixErrors) { const fe = Object.values(fvRes.matrixErrors)[0]; if (fe) return { status: "ERROR", errorCode: fe }; }
+        if (isAddPmt && (fvRes.matrix || fvRes.lambda)) return { status: "ERROR", errorCode: "#VALUE!" };
         if (isStrictPmt && typeof fvRes.value === "boolean") return { status: "ERROR", errorCode: "#VALUE!" };
         fv = toArithNum(fvRes.value);
       }
       let pmtType = 0;
       if (args[4] && args[4].kind !== "empty_arg") {
-        const tRes = evaluateAst(args[4], ctx);
-        if (tRes.status !== "OK") return tRes;
-        if (fn === "PMT_ADD" && tRes.matrixErrors) { const fe = Object.values(tRes.matrixErrors)[0]; if (fe) return { status: "ERROR", errorCode: fe }; }
-        if (fn === "PMT_ADD" && (tRes.matrix || tRes.lambda)) return { status: "ERROR", errorCode: "#VALUE!" };
+        const tRes = evPmtArg(args[4]);
+        if (tRes.status !== "OK") return tRes.status === "UNSUPPORTED" ? { status: "UNSUPPORTED", ...(tRes.reason ? { reason: tRes.reason } : {}) } : { status: "ERROR", ...(tRes.errorCode ? { errorCode: tRes.errorCode } : { errorCode: "#VALUE!" }) };
+        if (isAddPmt && tRes.matrixErrors) { const fe = Object.values(tRes.matrixErrors)[0]; if (fe) return { status: "ERROR", errorCode: fe }; }
+        if (isAddPmt && (tRes.matrix || tRes.lambda)) return { status: "ERROR", errorCode: "#VALUE!" };
         if (isStrictPmt && typeof tRes.value === "boolean") return { status: "ERROR", errorCode: "#VALUE!" };
         const tNum = toArithNum(tRes.value);
         if (Number.isNaN(tNum)) return { status: "ERROR", errorCode: "#VALUE!" };
-        if (fn === "PMT_ADD" && !Number.isFinite(tNum)) return { status: "ERROR", errorCode: "#NUM!" };
+        if (isAddPmt && !Number.isFinite(tNum)) return { status: "ERROR", errorCode: "#NUM!" };
         pmtType = tNum !== 0 ? 1 : 0;
       }
       const rate = toArithNum(rRes.value);
@@ -4310,32 +4364,49 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
         const res = -(pv + fv) / nper;
         return Number.isFinite(res) ? { status: "OK", value: res } : { status: "ERROR", errorCode: "#NUM!" };
       }
-      // RT3-06 + RT124-14: Guard rate <= -1 and use cancellation-free expm1/log1p near rate = 0!
+      // RT3-06 + RT124-14 + RT186-11: Guard rate <= -1, use cancellation-free expm1/log1p near rate=0, and overflow-safe invTerm/annPv for large nper (rate > 0)!
       if (rate <= -1) return { status: "ERROR", errorCode: "#NUM!" };
       const nLog = nper * Math.log1p(rate);
-      const term = Math.exp(nLog);
-      const exm1 = Math.expm1(nLog);
-      if (!Number.isFinite(term) || exm1 === 0) return { status: "ERROR", errorCode: "#NUM!" };
-      const pmt = (rate / exm1) * -(pv * term + fv);
+      let pmt: number;
+      if (rate > 0 && nLog > 700) {
+        const invTerm = Math.exp(-nLog);
+        const annPv = -Math.expm1(-nLog) / rate;
+        pmt = -(pv + fv * invTerm) / annPv;
+      } else {
+        const term = Math.exp(nLog);
+        const exm1 = Math.expm1(nLog);
+        if (!Number.isFinite(term) || exm1 === 0) return { status: "ERROR", errorCode: "#NUM!" };
+        pmt = (rate / exm1) * -(pv * term + fv);
+      }
       const finalPmt = pmtType === 1 ? pmt / (1 + rate) : pmt;
       if (!Number.isFinite(finalPmt)) return { status: "ERROR", errorCode: "#NUM!" };
       return { status: "OK", value: finalPmt };
     }
     case "FV":
     case "FV_ADD":
-    case "LEGACY.FV": {
-      const isStrictFv = fn === "LEGACY.FV" || fn === "FV_ADD";
+    case "LEGACY.FV":
+    case "COM.MICROSOFT.FV": {
+      const isComFv = fn === "COM.MICROSOFT.FV";
+      const isAddFv = fn === "FV_ADD" || isComFv;
+      const isStrictFv = fn === "LEGACY.FV" || isAddFv;
       if (args.length < 3 || args.length > 5) return { status: "ERROR", errorCode: "#VALUE!" };
       if (isStrictFv && (args[0]!.kind === "empty_arg" || args[1]!.kind === "empty_arg" || args[2]!.kind === "empty_arg")) {
         return { status: "ERROR", errorCode: "#VALUE!" };
       }
-      const rRes = evaluateAst(args[0]!, ctx);
-      if (rRes.status !== "OK") return rRes;
-      const nRes = evaluateAst(args[1]!, ctx);
-      if (nRes.status !== "OK") return nRes;
-      const pRes = evaluateAst(args[2]!, ctx);
-      if (pRes.status !== "OK") return pRes;
-      if (fn === "FV_ADD") {
+      let fvCtx = ctx;
+      if (isComFv) {
+        const prep = prepareComStatSinglePass(args, ctx);
+        if (!prep.ok) return prep.err;
+        fvCtx = prep.evalCtx;
+      }
+      const evFvArg = (a: ExprNode) => (isComFv ? evalComScalarSinglePass(a, fvCtx) : evaluateAst(a, fvCtx));
+      const rRes = evFvArg(args[0]!);
+      if (rRes.status !== "OK") return rRes.status === "UNSUPPORTED" ? { status: "UNSUPPORTED", ...(rRes.reason ? { reason: rRes.reason } : {}) } : { status: "ERROR", ...(rRes.errorCode ? { errorCode: rRes.errorCode } : { errorCode: "#VALUE!" }) };
+      const nRes = evFvArg(args[1]!);
+      if (nRes.status !== "OK") return nRes.status === "UNSUPPORTED" ? { status: "UNSUPPORTED", ...(nRes.reason ? { reason: nRes.reason } : {}) } : { status: "ERROR", ...(nRes.errorCode ? { errorCode: nRes.errorCode } : { errorCode: "#VALUE!" }) };
+      const pRes = evFvArg(args[2]!);
+      if (pRes.status !== "OK") return pRes.status === "UNSUPPORTED" ? { status: "UNSUPPORTED", ...(pRes.reason ? { reason: pRes.reason } : {}) } : { status: "ERROR", ...(pRes.errorCode ? { errorCode: pRes.errorCode } : { errorCode: "#VALUE!" }) };
+      if (isAddFv) {
         for (const rr of [rRes, nRes, pRes]) {
           if (rr.matrixErrors) { const fe = Object.values(rr.matrixErrors)[0]; if (fe) return { status: "ERROR", errorCode: fe }; }
           if (rr.matrix || rr.lambda) return { status: "ERROR", errorCode: "#VALUE!" };
@@ -4346,23 +4417,23 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       }
       let pv = 0;
       if (args[3] && args[3].kind !== "empty_arg") {
-        const pvRes = evaluateAst(args[3], ctx);
-        if (pvRes.status !== "OK") return pvRes;
-        if (fn === "FV_ADD" && pvRes.matrixErrors) { const fe = Object.values(pvRes.matrixErrors)[0]; if (fe) return { status: "ERROR", errorCode: fe }; }
-        if (fn === "FV_ADD" && (pvRes.matrix || pvRes.lambda)) return { status: "ERROR", errorCode: "#VALUE!" };
+        const pvRes = evFvArg(args[3]);
+        if (pvRes.status !== "OK") return pvRes.status === "UNSUPPORTED" ? { status: "UNSUPPORTED", ...(pvRes.reason ? { reason: pvRes.reason } : {}) } : { status: "ERROR", ...(pvRes.errorCode ? { errorCode: pvRes.errorCode } : { errorCode: "#VALUE!" }) };
+        if (isAddFv && pvRes.matrixErrors) { const fe = Object.values(pvRes.matrixErrors)[0]; if (fe) return { status: "ERROR", errorCode: fe }; }
+        if (isAddFv && (pvRes.matrix || pvRes.lambda)) return { status: "ERROR", errorCode: "#VALUE!" };
         if (isStrictFv && typeof pvRes.value === "boolean") return { status: "ERROR", errorCode: "#VALUE!" };
         pv = toArithNum(pvRes.value);
       }
       let pType = 0;
       if (args[4] && args[4].kind !== "empty_arg") {
-        const tRes = evaluateAst(args[4], ctx);
-        if (tRes.status !== "OK") return tRes;
-        if (fn === "FV_ADD" && tRes.matrixErrors) { const fe = Object.values(tRes.matrixErrors)[0]; if (fe) return { status: "ERROR", errorCode: fe }; }
-        if (fn === "FV_ADD" && (tRes.matrix || tRes.lambda)) return { status: "ERROR", errorCode: "#VALUE!" };
+        const tRes = evFvArg(args[4]);
+        if (tRes.status !== "OK") return tRes.status === "UNSUPPORTED" ? { status: "UNSUPPORTED", ...(tRes.reason ? { reason: tRes.reason } : {}) } : { status: "ERROR", ...(tRes.errorCode ? { errorCode: tRes.errorCode } : { errorCode: "#VALUE!" }) };
+        if (isAddFv && tRes.matrixErrors) { const fe = Object.values(tRes.matrixErrors)[0]; if (fe) return { status: "ERROR", errorCode: fe }; }
+        if (isAddFv && (tRes.matrix || tRes.lambda)) return { status: "ERROR", errorCode: "#VALUE!" };
         if (isStrictFv && typeof tRes.value === "boolean") return { status: "ERROR", errorCode: "#VALUE!" };
         const tn = toArithNum(tRes.value);
         if (Number.isNaN(tn)) return { status: "ERROR", errorCode: "#VALUE!" };
-        if (fn === "FV_ADD" && !Number.isFinite(tn)) return { status: "ERROR", errorCode: "#NUM!" };
+        if (isAddFv && !Number.isFinite(tn)) return { status: "ERROR", errorCode: "#NUM!" };
         pType = tn !== 0 ? 1 : 0;
       }
       const rate = toArithNum(rRes.value);
@@ -4385,19 +4456,29 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     }
     case "PV":
     case "PV_ADD":
-    case "LEGACY.PV": {
-      const isStrictPv = fn === "LEGACY.PV" || fn === "PV_ADD";
+    case "LEGACY.PV":
+    case "COM.MICROSOFT.PV": {
+      const isComPv = fn === "COM.MICROSOFT.PV";
+      const isAddPv = fn === "PV_ADD" || isComPv;
+      const isStrictPv = fn === "LEGACY.PV" || isAddPv;
       if (args.length < 3 || args.length > 5) return { status: "ERROR", errorCode: "#VALUE!" };
       if (isStrictPv && (args[0]!.kind === "empty_arg" || args[1]!.kind === "empty_arg" || args[2]!.kind === "empty_arg")) {
         return { status: "ERROR", errorCode: "#VALUE!" };
       }
-      const rRes = evaluateAst(args[0]!, ctx);
-      if (rRes.status !== "OK") return rRes;
-      const nRes = evaluateAst(args[1]!, ctx);
-      if (nRes.status !== "OK") return nRes;
-      const pRes = evaluateAst(args[2]!, ctx);
-      if (pRes.status !== "OK") return pRes;
-      if (fn === "PV_ADD") {
+      let pvCtx = ctx;
+      if (isComPv) {
+        const prep = prepareComStatSinglePass(args, ctx);
+        if (!prep.ok) return prep.err;
+        pvCtx = prep.evalCtx;
+      }
+      const evPvArg = (a: ExprNode) => (isComPv ? evalComScalarSinglePass(a, pvCtx) : evaluateAst(a, pvCtx));
+      const rRes = evPvArg(args[0]!);
+      if (rRes.status !== "OK") return rRes.status === "UNSUPPORTED" ? { status: "UNSUPPORTED", ...(rRes.reason ? { reason: rRes.reason } : {}) } : { status: "ERROR", ...(rRes.errorCode ? { errorCode: rRes.errorCode } : { errorCode: "#VALUE!" }) };
+      const nRes = evPvArg(args[1]!);
+      if (nRes.status !== "OK") return nRes.status === "UNSUPPORTED" ? { status: "UNSUPPORTED", ...(nRes.reason ? { reason: nRes.reason } : {}) } : { status: "ERROR", ...(nRes.errorCode ? { errorCode: nRes.errorCode } : { errorCode: "#VALUE!" }) };
+      const pRes = evPvArg(args[2]!);
+      if (pRes.status !== "OK") return pRes.status === "UNSUPPORTED" ? { status: "UNSUPPORTED", ...(pRes.reason ? { reason: pRes.reason } : {}) } : { status: "ERROR", ...(pRes.errorCode ? { errorCode: pRes.errorCode } : { errorCode: "#VALUE!" }) };
+      if (isAddPv) {
         for (const rr of [rRes, nRes, pRes]) {
           if (rr.matrixErrors) { const fe = Object.values(rr.matrixErrors)[0]; if (fe) return { status: "ERROR", errorCode: fe }; }
           if (rr.matrix || rr.lambda) return { status: "ERROR", errorCode: "#VALUE!" };
@@ -4408,23 +4489,23 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       }
       let fv = 0;
       if (args[3] && args[3].kind !== "empty_arg") {
-        const fvRes = evaluateAst(args[3], ctx);
-        if (fvRes.status !== "OK") return fvRes;
-        if (fn === "PV_ADD" && fvRes.matrixErrors) { const fe = Object.values(fvRes.matrixErrors)[0]; if (fe) return { status: "ERROR", errorCode: fe }; }
-        if (fn === "PV_ADD" && (fvRes.matrix || fvRes.lambda)) return { status: "ERROR", errorCode: "#VALUE!" };
+        const fvRes = evPvArg(args[3]);
+        if (fvRes.status !== "OK") return fvRes.status === "UNSUPPORTED" ? { status: "UNSUPPORTED", ...(fvRes.reason ? { reason: fvRes.reason } : {}) } : { status: "ERROR", ...(fvRes.errorCode ? { errorCode: fvRes.errorCode } : { errorCode: "#VALUE!" }) };
+        if (isAddPv && fvRes.matrixErrors) { const fe = Object.values(fvRes.matrixErrors)[0]; if (fe) return { status: "ERROR", errorCode: fe }; }
+        if (isAddPv && (fvRes.matrix || fvRes.lambda)) return { status: "ERROR", errorCode: "#VALUE!" };
         if (isStrictPv && typeof fvRes.value === "boolean") return { status: "ERROR", errorCode: "#VALUE!" };
         fv = toArithNum(fvRes.value);
       }
       let pType = 0;
       if (args[4] && args[4].kind !== "empty_arg") {
-        const tRes = evaluateAst(args[4], ctx);
-        if (tRes.status !== "OK") return tRes;
-        if (fn === "PV_ADD" && tRes.matrixErrors) { const fe = Object.values(tRes.matrixErrors)[0]; if (fe) return { status: "ERROR", errorCode: fe }; }
-        if (fn === "PV_ADD" && (tRes.matrix || tRes.lambda)) return { status: "ERROR", errorCode: "#VALUE!" };
+        const tRes = evPvArg(args[4]);
+        if (tRes.status !== "OK") return tRes.status === "UNSUPPORTED" ? { status: "UNSUPPORTED", ...(tRes.reason ? { reason: tRes.reason } : {}) } : { status: "ERROR", ...(tRes.errorCode ? { errorCode: tRes.errorCode } : { errorCode: "#VALUE!" }) };
+        if (isAddPv && tRes.matrixErrors) { const fe = Object.values(tRes.matrixErrors)[0]; if (fe) return { status: "ERROR", errorCode: fe }; }
+        if (isAddPv && (tRes.matrix || tRes.lambda)) return { status: "ERROR", errorCode: "#VALUE!" };
         if (isStrictPv && typeof tRes.value === "boolean") return { status: "ERROR", errorCode: "#VALUE!" };
         const tn = toArithNum(tRes.value);
         if (Number.isNaN(tn)) return { status: "ERROR", errorCode: "#VALUE!" };
-        if (fn === "PV_ADD" && !Number.isFinite(tn)) return { status: "ERROR", errorCode: "#NUM!" };
+        if (isAddPv && !Number.isFinite(tn)) return { status: "ERROR", errorCode: "#NUM!" };
         pType = tn !== 0 ? 1 : 0;
       }
       const rate = toArithNum(rRes.value);
@@ -4433,36 +4514,64 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       if (Number.isNaN(rate) || Number.isNaN(nper) || Number.isNaN(pmt) || Number.isNaN(fv)) {
         return { status: "ERROR", errorCode: "#VALUE!" };
       }
-      // RT4-13: Cancellation-free evaluation near rate = 0 using expm1 / log1p
+      // RT4-13 + RT186-11: Cancellation-free near rate=0 AND overflow-safe invTerm/annPv for large nper (rate > 0)!
       if (Math.abs(rate) < 1e-15) {
         const out = -(fv + pmt * nper);
         return Number.isFinite(out) ? { status: "OK", value: out } : { status: "ERROR", errorCode: "#NUM!" };
       }
       if (rate <= -1) return { status: "ERROR", errorCode: "#NUM!" };
       const nLog = nper * Math.log1p(rate);
-      const term = Math.exp(nLog);
-      if (!Number.isFinite(term) || term === 0) return { status: "ERROR", errorCode: "#NUM!" };
-      const annuity = Math.expm1(nLog) / rate;
-      const pv = -(fv + pmt * (1 + rate * pType) * annuity) / term;
+      let pv: number;
+      if (rate > 0 && nLog > 700) {
+        const invTerm = Math.exp(-nLog);
+        const annPv = -Math.expm1(-nLog) / rate;
+        pv = -(fv * invTerm + pmt * (1 + rate * pType) * annPv);
+      } else {
+        const term = Math.exp(nLog);
+        if (!Number.isFinite(term) || term === 0) return { status: "ERROR", errorCode: "#NUM!" };
+        const annuity = Math.expm1(nLog) / rate;
+        pv = -(fv + pmt * (1 + rate * pType) * annuity) / term;
+      }
       return Number.isFinite(pv) ? { status: "OK", value: pv } : { status: "ERROR", errorCode: "#NUM!" };
     }
     case "IRR":
     case "IRR_ADD":
-    case "LEGACY.IRR": {
-      const isStrictIrr = fn === "LEGACY.IRR" || fn === "IRR_ADD";
+    case "LEGACY.IRR":
+    case "COM.MICROSOFT.IRR": {
+      const isComIrr = fn === "COM.MICROSOFT.IRR";
+      const isAddIrr = fn === "IRR_ADD" || isComIrr;
+      const isStrictIrr = fn === "LEGACY.IRR" || isAddIrr;
       if (args.length < 1 || args.length > 2) return { status: "ERROR", errorCode: "#VALUE!" };
+      // RT186-12: COM.MICROSOFT.IRR allows trailing empty_arg guess (defaults to 0.1) just like IRR & COM.MICROSOFT.{PV,PMT,RATE}!
       if (isStrictIrr && (args[0]!.kind === "empty_arg" || (fn === "IRR_ADD" && args[1]?.kind === "empty_arg"))) return { status: "ERROR", errorCode: "#VALUE!" };
-      const cfs = collectNums([args[0]!], { rejectNonFinite: fn === "IRR_ADD" });
-      if (cfs.status !== "OK") return cfs;
+      let irrCtx = ctx;
+      let irrNums: number[];
+      if (isComIrr) {
+        const prep = prepareComStatSinglePass(args, ctx);
+        if (!prep.ok) return prep.err;
+        irrCtx = prep.evalCtx;
+        irrNums = [];
+        const err = collectComArrayNumbers(args[0]!, irrCtx, irrNums);
+        if (err) {
+          return err.status === "UNSUPPORTED"
+            ? { status: "UNSUPPORTED", ...(err.reason ? { reason: err.reason } : {}) }
+            : { status: "ERROR", ...(err.errorCode ? { errorCode: err.errorCode } : { errorCode: "#VALUE!" }) };
+        }
+      } else {
+        const cfs = collectNums([args[0]!], { rejectNonFinite: fn === "IRR_ADD" });
+        if (cfs.status !== "OK") return cfs;
+        irrNums = cfs.nums;
+      }
+      const cfs = { nums: irrNums };
       const hasPos = cfs.nums.some((v) => v > 0);
       const hasNeg = cfs.nums.some((v) => v < 0);
       if (!hasPos || !hasNeg) return { status: "ERROR", errorCode: "#NUM!" };
       let guess = 0.1;
       if (args[1] && args[1].kind !== "empty_arg") {
-        const gRes = evaluateAst(args[1], ctx);
-        if (gRes.status !== "OK") return gRes;
-        if (fn === "IRR_ADD" && gRes.matrixErrors) { const fe = Object.values(gRes.matrixErrors)[0]; if (fe) return { status: "ERROR", errorCode: fe }; }
-        if (isStrictIrr && (typeof gRes.value === "boolean" || gRes.lambda || (fn === "IRR_ADD" && gRes.matrix))) return { status: "ERROR", errorCode: "#VALUE!" };
+        const gRes = isComIrr ? evalComScalarSinglePass(args[1], irrCtx) : evaluateAst(args[1], irrCtx);
+        if (gRes.status !== "OK") return gRes.status === "UNSUPPORTED" ? { status: "UNSUPPORTED", ...(gRes.reason ? { reason: gRes.reason } : {}) } : { status: "ERROR", ...(gRes.errorCode ? { errorCode: gRes.errorCode } : { errorCode: "#VALUE!" }) };
+        if (isAddIrr && gRes.matrixErrors) { const fe = Object.values(gRes.matrixErrors)[0]; if (fe) return { status: "ERROR", errorCode: fe }; }
+        if (isStrictIrr && (typeof gRes.value === "boolean" || gRes.lambda || (isAddIrr && gRes.matrix))) return { status: "ERROR", errorCode: "#VALUE!" };
         guess = toArithNum(gRes.value);
         // RT4-04: Non-numeric guess -> #VALUE!, invalid domain guess <= -1 -> #NUM!
         if (Number.isNaN(guess)) return { status: "ERROR", errorCode: "#VALUE!" };
@@ -4542,19 +4651,29 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     }
     case "RATE":
     case "RATE_ADD":
-    case "LEGACY.RATE": {
-      const isStrictRate = fn === "LEGACY.RATE" || fn === "RATE_ADD";
+    case "LEGACY.RATE":
+    case "COM.MICROSOFT.RATE": {
+      const isComRate = fn === "COM.MICROSOFT.RATE";
+      const isAddRate = fn === "RATE_ADD" || isComRate;
+      const isStrictRate = fn === "LEGACY.RATE" || isAddRate;
       if (args.length < 3 || args.length > 6) return { status: "ERROR", errorCode: "#VALUE!" };
       if (isStrictRate && (args[0]!.kind === "empty_arg" || args[1]!.kind === "empty_arg" || args[2]!.kind === "empty_arg")) {
         return { status: "ERROR", errorCode: "#VALUE!" };
       }
-      const nRes = evaluateAst(args[0]!, ctx);
-      if (nRes.status !== "OK") return nRes;
-      const pRes = evaluateAst(args[1]!, ctx);
-      if (pRes.status !== "OK") return pRes;
-      const pvRes = evaluateAst(args[2]!, ctx);
-      if (pvRes.status !== "OK") return pvRes;
-      if (fn === "RATE_ADD") {
+      let rateCtx = ctx;
+      if (isComRate) {
+        const prep = prepareComStatSinglePass(args, ctx);
+        if (!prep.ok) return prep.err;
+        rateCtx = prep.evalCtx;
+      }
+      const evRateArg = (a: ExprNode) => (isComRate ? evalComScalarSinglePass(a, rateCtx) : evaluateAst(a, rateCtx));
+      const nRes = evRateArg(args[0]!);
+      if (nRes.status !== "OK") return nRes.status === "UNSUPPORTED" ? { status: "UNSUPPORTED", ...(nRes.reason ? { reason: nRes.reason } : {}) } : { status: "ERROR", ...(nRes.errorCode ? { errorCode: nRes.errorCode } : { errorCode: "#VALUE!" }) };
+      const pRes = evRateArg(args[1]!);
+      if (pRes.status !== "OK") return pRes.status === "UNSUPPORTED" ? { status: "UNSUPPORTED", ...(pRes.reason ? { reason: pRes.reason } : {}) } : { status: "ERROR", ...(pRes.errorCode ? { errorCode: pRes.errorCode } : { errorCode: "#VALUE!" }) };
+      const pvRes = evRateArg(args[2]!);
+      if (pvRes.status !== "OK") return pvRes.status === "UNSUPPORTED" ? { status: "UNSUPPORTED", ...(pvRes.reason ? { reason: pvRes.reason } : {}) } : { status: "ERROR", ...(pvRes.errorCode ? { errorCode: pvRes.errorCode } : { errorCode: "#VALUE!" }) };
+      if (isAddRate) {
         for (const rr of [nRes, pRes, pvRes]) {
           if (rr.matrixErrors) { const fe = Object.values(rr.matrixErrors)[0]; if (fe) return { status: "ERROR", errorCode: fe }; }
           if (rr.matrix || rr.lambda) return { status: "ERROR", errorCode: "#VALUE!" };
@@ -4565,31 +4684,31 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       }
       let fv = 0;
       if (args[3] && args[3].kind !== "empty_arg") {
-        const fvRes = evaluateAst(args[3], ctx);
-        if (fvRes.status !== "OK") return fvRes;
-        if (fn === "RATE_ADD" && fvRes.matrixErrors) { const fe = Object.values(fvRes.matrixErrors)[0]; if (fe) return { status: "ERROR", errorCode: fe }; }
-        if (fn === "RATE_ADD" && (fvRes.matrix || fvRes.lambda)) return { status: "ERROR", errorCode: "#VALUE!" };
+        const fvRes = evRateArg(args[3]);
+        if (fvRes.status !== "OK") return fvRes.status === "UNSUPPORTED" ? { status: "UNSUPPORTED", ...(fvRes.reason ? { reason: fvRes.reason } : {}) } : { status: "ERROR", ...(fvRes.errorCode ? { errorCode: fvRes.errorCode } : { errorCode: "#VALUE!" }) };
+        if (isAddRate && fvRes.matrixErrors) { const fe = Object.values(fvRes.matrixErrors)[0]; if (fe) return { status: "ERROR", errorCode: fe }; }
+        if (isAddRate && (fvRes.matrix || fvRes.lambda)) return { status: "ERROR", errorCode: "#VALUE!" };
         if (isStrictRate && typeof fvRes.value === "boolean") return { status: "ERROR", errorCode: "#VALUE!" };
         fv = toArithNum(fvRes.value);
       }
       let pType = 0;
       if (args[4] && args[4].kind !== "empty_arg") {
-        const tRes = evaluateAst(args[4], ctx);
-        if (tRes.status !== "OK") return tRes;
-        if (fn === "RATE_ADD" && tRes.matrixErrors) { const fe = Object.values(tRes.matrixErrors)[0]; if (fe) return { status: "ERROR", errorCode: fe }; }
-        if (fn === "RATE_ADD" && (tRes.matrix || tRes.lambda)) return { status: "ERROR", errorCode: "#VALUE!" };
+        const tRes = evRateArg(args[4]);
+        if (tRes.status !== "OK") return tRes.status === "UNSUPPORTED" ? { status: "UNSUPPORTED", ...(tRes.reason ? { reason: tRes.reason } : {}) } : { status: "ERROR", ...(tRes.errorCode ? { errorCode: tRes.errorCode } : { errorCode: "#VALUE!" }) };
+        if (isAddRate && tRes.matrixErrors) { const fe = Object.values(tRes.matrixErrors)[0]; if (fe) return { status: "ERROR", errorCode: fe }; }
+        if (isAddRate && (tRes.matrix || tRes.lambda)) return { status: "ERROR", errorCode: "#VALUE!" };
         if (isStrictRate && typeof tRes.value === "boolean") return { status: "ERROR", errorCode: "#VALUE!" };
         const tn = toArithNum(tRes.value);
         if (Number.isNaN(tn)) return { status: "ERROR", errorCode: "#VALUE!" };
-        if (fn === "RATE_ADD" && !Number.isFinite(tn)) return { status: "ERROR", errorCode: "#NUM!" };
+        if (isAddRate && !Number.isFinite(tn)) return { status: "ERROR", errorCode: "#NUM!" };
         pType = tn !== 0 ? 1 : 0;
       }
       let r = 0.1;
       if (args[5] && args[5].kind !== "empty_arg") {
-        const gRes = evaluateAst(args[5], ctx);
-        if (gRes.status !== "OK") return gRes;
-        if (fn === "RATE_ADD" && gRes.matrixErrors) { const fe = Object.values(gRes.matrixErrors)[0]; if (fe) return { status: "ERROR", errorCode: fe }; }
-        if (fn === "RATE_ADD" && (gRes.matrix || gRes.lambda)) return { status: "ERROR", errorCode: "#VALUE!" };
+        const gRes = evRateArg(args[5]);
+        if (gRes.status !== "OK") return gRes.status === "UNSUPPORTED" ? { status: "UNSUPPORTED", ...(gRes.reason ? { reason: gRes.reason } : {}) } : { status: "ERROR", ...(gRes.errorCode ? { errorCode: gRes.errorCode } : { errorCode: "#VALUE!" }) };
+        if (isAddRate && gRes.matrixErrors) { const fe = Object.values(gRes.matrixErrors)[0]; if (fe) return { status: "ERROR", errorCode: fe }; }
+        if (isAddRate && (gRes.matrix || gRes.lambda)) return { status: "ERROR", errorCode: "#VALUE!" };
         if (isStrictRate && typeof gRes.value === "boolean") return { status: "ERROR", errorCode: "#VALUE!" };
         r = toArithNum(gRes.value);
       }
@@ -4601,6 +4720,10 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
         return { status: "ERROR", errorCode: "#VALUE!" };
       }
       if (!Number.isFinite(nper) || !Number.isFinite(pmt) || !Number.isFinite(pv) || !Number.isFinite(fv) || !Number.isFinite(r) || nper <= 0 || r <= -1) {
+        return { status: "ERROR", errorCode: "#NUM!" };
+      }
+      // RT186-12: All-zero cashflows (pv === 0 && pmt === 0 && fv === 0) have indeterminate rate -> #NUM!
+      if (pv === 0 && pmt === 0 && fv === 0) {
         return { status: "ERROR", errorCode: "#NUM!" };
       }
       const scale = Math.max(1e-300, Math.abs(pv), Math.abs(fv), Math.abs(pmt * nper));
@@ -4936,19 +5059,29 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     }
     case "NPER":
     case "NPER_ADD":
-    case "LEGACY.NPER": {
-      const isStrictNper = fn === "LEGACY.NPER" || fn === "NPER_ADD";
+    case "LEGACY.NPER":
+    case "COM.MICROSOFT.NPER": {
+      const isComNper = fn === "COM.MICROSOFT.NPER";
+      const isAddNper = fn === "NPER_ADD" || isComNper;
+      const isStrictNper = fn === "LEGACY.NPER" || isAddNper;
       if (args.length < 3 || args.length > 5) return { status: "ERROR", errorCode: "#VALUE!" };
       if (isStrictNper && (args[0]!.kind === "empty_arg" || args[1]!.kind === "empty_arg" || args[2]!.kind === "empty_arg")) {
         return { status: "ERROR", errorCode: "#VALUE!" };
       }
-      const rRes = evaluateAst(args[0]!, ctx);
-      if (rRes.status !== "OK") return rRes;
-      const pRes = evaluateAst(args[1]!, ctx);
-      if (pRes.status !== "OK") return pRes;
-      const pvRes = evaluateAst(args[2]!, ctx);
-      if (pvRes.status !== "OK") return pvRes;
-      if (fn === "NPER_ADD") {
+      let nperCtx = ctx;
+      if (isComNper) {
+        const prep = prepareComStatSinglePass(args, ctx);
+        if (!prep.ok) return prep.err;
+        nperCtx = prep.evalCtx;
+      }
+      const evNperArg = (a: ExprNode) => (isComNper ? evalComScalarSinglePass(a, nperCtx) : evaluateAst(a, nperCtx));
+      const rRes = evNperArg(args[0]!);
+      if (rRes.status !== "OK") return rRes.status === "UNSUPPORTED" ? { status: "UNSUPPORTED", ...(rRes.reason ? { reason: rRes.reason } : {}) } : { status: "ERROR", ...(rRes.errorCode ? { errorCode: rRes.errorCode } : { errorCode: "#VALUE!" }) };
+      const pRes = evNperArg(args[1]!);
+      if (pRes.status !== "OK") return pRes.status === "UNSUPPORTED" ? { status: "UNSUPPORTED", ...(pRes.reason ? { reason: pRes.reason } : {}) } : { status: "ERROR", ...(pRes.errorCode ? { errorCode: pRes.errorCode } : { errorCode: "#VALUE!" }) };
+      const pvRes = evNperArg(args[2]!);
+      if (pvRes.status !== "OK") return pvRes.status === "UNSUPPORTED" ? { status: "UNSUPPORTED", ...(pvRes.reason ? { reason: pvRes.reason } : {}) } : { status: "ERROR", ...(pvRes.errorCode ? { errorCode: pvRes.errorCode } : { errorCode: "#VALUE!" }) };
+      if (isAddNper) {
         for (const rr of [rRes, pRes, pvRes]) {
           if (rr.matrixErrors) { const fe = Object.values(rr.matrixErrors)[0]; if (fe) return { status: "ERROR", errorCode: fe }; }
           if (rr.matrix || rr.lambda) return { status: "ERROR", errorCode: "#VALUE!" };
@@ -4959,23 +5092,23 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       }
       let fv = 0;
       if (args[3] && args[3].kind !== "empty_arg") {
-        const fvRes = evaluateAst(args[3], ctx);
-        if (fvRes.status !== "OK") return fvRes;
-        if (fn === "NPER_ADD" && fvRes.matrixErrors) { const fe = Object.values(fvRes.matrixErrors)[0]; if (fe) return { status: "ERROR", errorCode: fe }; }
-        if (fn === "NPER_ADD" && (fvRes.matrix || fvRes.lambda)) return { status: "ERROR", errorCode: "#VALUE!" };
+        const fvRes = evNperArg(args[3]);
+        if (fvRes.status !== "OK") return fvRes.status === "UNSUPPORTED" ? { status: "UNSUPPORTED", ...(fvRes.reason ? { reason: fvRes.reason } : {}) } : { status: "ERROR", ...(fvRes.errorCode ? { errorCode: fvRes.errorCode } : { errorCode: "#VALUE!" }) };
+        if (isAddNper && fvRes.matrixErrors) { const fe = Object.values(fvRes.matrixErrors)[0]; if (fe) return { status: "ERROR", errorCode: fe }; }
+        if (isAddNper && (fvRes.matrix || fvRes.lambda)) return { status: "ERROR", errorCode: "#VALUE!" };
         if (isStrictNper && typeof fvRes.value === "boolean") return { status: "ERROR", errorCode: "#VALUE!" };
         fv = toArithNum(fvRes.value);
       }
       let pType = 0;
       if (args[4] && args[4].kind !== "empty_arg") {
-        const tRes = evaluateAst(args[4], ctx);
-        if (tRes.status !== "OK") return tRes;
-        if (fn === "NPER_ADD" && tRes.matrixErrors) { const fe = Object.values(tRes.matrixErrors)[0]; if (fe) return { status: "ERROR", errorCode: fe }; }
-        if (fn === "NPER_ADD" && (tRes.matrix || tRes.lambda)) return { status: "ERROR", errorCode: "#VALUE!" };
+        const tRes = evNperArg(args[4]);
+        if (tRes.status !== "OK") return tRes.status === "UNSUPPORTED" ? { status: "UNSUPPORTED", ...(tRes.reason ? { reason: tRes.reason } : {}) } : { status: "ERROR", ...(tRes.errorCode ? { errorCode: tRes.errorCode } : { errorCode: "#VALUE!" }) };
+        if (isAddNper && tRes.matrixErrors) { const fe = Object.values(tRes.matrixErrors)[0]; if (fe) return { status: "ERROR", errorCode: fe }; }
+        if (isAddNper && (tRes.matrix || tRes.lambda)) return { status: "ERROR", errorCode: "#VALUE!" };
         if (isStrictNper && typeof tRes.value === "boolean") return { status: "ERROR", errorCode: "#VALUE!" };
         const tn = toArithNum(tRes.value);
         if (Number.isNaN(tn)) return { status: "ERROR", errorCode: "#VALUE!" };
-        if (fn === "NPER_ADD" && !Number.isFinite(tn)) return { status: "ERROR", errorCode: "#NUM!" };
+        if (isAddNper && !Number.isFinite(tn)) return { status: "ERROR", errorCode: "#NUM!" };
         pType = tn !== 0 ? 1 : 0;
       }
       const rate = toArithNum(rRes.value);
@@ -5005,23 +5138,33 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     case "IPMT":
     case "IPMT_ADD":
     case "LEGACY.IPMT":
+    case "COM.MICROSOFT.IPMT":
     case "PPMT":
     case "PPMT_ADD":
-    case "LEGACY.PPMT": {
+    case "LEGACY.PPMT":
+    case "COM.MICROSOFT.PPMT": {
       if (args.length < 4 || args.length > 6) return { status: "ERROR", errorCode: "#VALUE!" };
-      const isAddIp = fn === "IPMT_ADD" || fn === "PPMT_ADD";
+      const isComIp = fn === "COM.MICROSOFT.IPMT" || fn === "COM.MICROSOFT.PPMT";
+      const isAddIp = fn === "IPMT_ADD" || fn === "PPMT_ADD" || isComIp;
       const isLegIp = fn === "LEGACY.IPMT" || fn === "LEGACY.PPMT" || isAddIp;
       if (isLegIp && (args[0]!.kind === "empty_arg" || args[1]!.kind === "empty_arg" || args[2]!.kind === "empty_arg" || args[3]!.kind === "empty_arg")) {
         return { status: "ERROR", errorCode: "#VALUE!" };
       }
-      const rRes = evaluateAst(args[0]!, ctx);
-      if (rRes.status !== "OK") return rRes;
-      const perRes = evaluateAst(args[1]!, ctx);
-      if (perRes.status !== "OK") return perRes;
-      const nRes = evaluateAst(args[2]!, ctx);
-      if (nRes.status !== "OK") return nRes;
-      const pvRes = evaluateAst(args[3]!, ctx);
-      if (pvRes.status !== "OK") return pvRes;
+      let ipCtx = ctx;
+      if (isComIp) {
+        const prep = prepareComStatSinglePass(args, ctx);
+        if (!prep.ok) return prep.err;
+        ipCtx = prep.evalCtx;
+      }
+      const evIpArg = (a: ExprNode) => (isComIp ? evalComScalarSinglePass(a, ipCtx) : evaluateAst(a, ipCtx));
+      const rRes = evIpArg(args[0]!);
+      if (rRes.status !== "OK") return rRes.status === "UNSUPPORTED" ? { status: "UNSUPPORTED", ...(rRes.reason ? { reason: rRes.reason } : {}) } : { status: "ERROR", ...(rRes.errorCode ? { errorCode: rRes.errorCode } : { errorCode: "#VALUE!" }) };
+      const perRes = evIpArg(args[1]!);
+      if (perRes.status !== "OK") return perRes.status === "UNSUPPORTED" ? { status: "UNSUPPORTED", ...(perRes.reason ? { reason: perRes.reason } : {}) } : { status: "ERROR", ...(perRes.errorCode ? { errorCode: perRes.errorCode } : { errorCode: "#VALUE!" }) };
+      const nRes = evIpArg(args[2]!);
+      if (nRes.status !== "OK") return nRes.status === "UNSUPPORTED" ? { status: "UNSUPPORTED", ...(nRes.reason ? { reason: nRes.reason } : {}) } : { status: "ERROR", ...(nRes.errorCode ? { errorCode: nRes.errorCode } : { errorCode: "#VALUE!" }) };
+      const pvRes = evIpArg(args[3]!);
+      if (pvRes.status !== "OK") return pvRes.status === "UNSUPPORTED" ? { status: "UNSUPPORTED", ...(pvRes.reason ? { reason: pvRes.reason } : {}) } : { status: "ERROR", ...(pvRes.errorCode ? { errorCode: pvRes.errorCode } : { errorCode: "#VALUE!" }) };
       if (isAddIp) {
         for (const rr of [rRes, perRes, nRes, pvRes]) {
           if (rr.matrixErrors) { const fe = Object.values(rr.matrixErrors)[0]; if (fe) return { status: "ERROR", errorCode: fe }; }
@@ -5033,8 +5176,8 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       }
       let fv = 0;
       if (args[4] && args[4].kind !== "empty_arg") {
-        const fvRes = evaluateAst(args[4], ctx);
-        if (fvRes.status !== "OK") return fvRes;
+        const fvRes = evIpArg(args[4]);
+        if (fvRes.status !== "OK") return fvRes.status === "UNSUPPORTED" ? { status: "UNSUPPORTED", ...(fvRes.reason ? { reason: fvRes.reason } : {}) } : { status: "ERROR", ...(fvRes.errorCode ? { errorCode: fvRes.errorCode } : { errorCode: "#VALUE!" }) };
         if (isAddIp && fvRes.matrixErrors) { const fe = Object.values(fvRes.matrixErrors)[0]; if (fe) return { status: "ERROR", errorCode: fe }; }
         if (isAddIp && (fvRes.matrix || fvRes.lambda)) return { status: "ERROR", errorCode: "#VALUE!" };
         if (isLegIp && typeof fvRes.value === "boolean") return { status: "ERROR", errorCode: "#VALUE!" };
@@ -5042,8 +5185,8 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       }
       let pType = 0;
       if (args[5] && args[5].kind !== "empty_arg") {
-        const tRes = evaluateAst(args[5], ctx);
-        if (tRes.status !== "OK") return tRes;
+        const tRes = evIpArg(args[5]);
+        if (tRes.status !== "OK") return tRes.status === "UNSUPPORTED" ? { status: "UNSUPPORTED", ...(tRes.reason ? { reason: tRes.reason } : {}) } : { status: "ERROR", ...(tRes.errorCode ? { errorCode: tRes.errorCode } : { errorCode: "#VALUE!" }) };
         if (isAddIp && tRes.matrixErrors) { const fe = Object.values(tRes.matrixErrors)[0]; if (fe) return { status: "ERROR", errorCode: fe }; }
         if (isAddIp && (tRes.matrix || tRes.lambda)) return { status: "ERROR", errorCode: "#VALUE!" };
         if (isLegIp && typeof tRes.value === "boolean") return { status: "ERROR", errorCode: "#VALUE!" };
@@ -5065,10 +5208,16 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
         pmt = -(pv + fv) / nper;
       } else {
         const nLog = nper * Math.log1p(rate);
-        const term = Math.exp(nLog);
-        const exm1 = Math.expm1(nLog);
-        if (!Number.isFinite(term) || exm1 === 0) return { status: "ERROR", errorCode: "#NUM!" };
-        pmt = ((rate / exm1) * -(pv * term + fv)) / (1 + rate * pType);
+        if (rate > 0 && nLog > 700) {
+          const invTerm = Math.exp(-nLog);
+          const annPv = -Math.expm1(-nLog) / rate;
+          pmt = -(pv + fv * invTerm) / (annPv * (1 + rate * pType));
+        } else {
+          const term = Math.exp(nLog);
+          const exm1 = Math.expm1(nLog);
+          if (!Number.isFinite(term) || exm1 === 0) return { status: "ERROR", errorCode: "#NUM!" };
+          pmt = ((rate / exm1) * -(pv * term + fv)) / (1 + rate * pType);
+        }
       }
       if (!Number.isFinite(pmt)) return { status: "ERROR", errorCode: "#NUM!" };
       let ipmt: number;
@@ -5077,12 +5226,20 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       } else {
         const k = per - 1;
         const kLog = k * Math.log1p(rate);
-        const termK = Math.exp(kLog);
-        const annK = Math.expm1(kLog) / rate;
-        const fvBefore = -(pv * termK + pmt * (1 + rate * pType) * annK);
-        ipmt = pType === 1 ? (fvBefore / (1 + rate)) * rate : fvBefore * rate;
+        if (rate > 0 && kLog > 700) {
+          const remLog = (nper - k) * Math.log1p(rate);
+          const invRem = Math.exp(-remLog);
+          const annRem = -Math.expm1(-remLog) / rate;
+          const pvRem = -(fv * invRem + pmt * (1 + rate * pType) * annRem);
+          ipmt = pType === 1 ? (pvRem / (1 + rate)) * rate : pvRem * rate;
+        } else {
+          const termK = Math.exp(kLog);
+          const annK = Math.expm1(kLog) / rate;
+          const fvBefore = -(pv * termK + pmt * (1 + rate * pType) * annK);
+          ipmt = pType === 1 ? (fvBefore / (1 + rate)) * rate : fvBefore * rate;
+        }
       }
-      const out = fn === "IPMT" || fn === "IPMT_ADD" || fn === "LEGACY.IPMT" ? ipmt : pmt - ipmt;
+      const out = fn === "IPMT" || fn === "IPMT_ADD" || fn === "LEGACY.IPMT" || fn === "COM.MICROSOFT.IPMT" ? ipmt : pmt - ipmt;
       return Number.isFinite(out) ? { status: "OK", value: out } : { status: "ERROR", errorCode: "#NUM!" };
     }
     case "SLN":
@@ -5866,17 +6023,37 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     }
     case "MIRR":
     case "MIRR_ADD":
-    case "LEGACY.MIRR": {
-      const isStrictMirr = fn === "LEGACY.MIRR" || fn === "MIRR_ADD";
+    case "LEGACY.MIRR":
+    case "COM.MICROSOFT.MIRR": {
+      const isComMirr = fn === "COM.MICROSOFT.MIRR";
+      const isAddMirr = fn === "MIRR_ADD" || isComMirr;
+      const isStrictMirr = fn === "LEGACY.MIRR" || isAddMirr;
       if (args.length !== 3) return { status: "ERROR", errorCode: "#VALUE!" };
       if (isStrictMirr && args.some((a) => a.kind === "empty_arg")) return { status: "ERROR", errorCode: "#VALUE!" };
-      const cfs = collectNums([args[0]!], { rejectNonFinite: fn === "MIRR_ADD" });
-      if (cfs.status !== "OK") return cfs;
-      const finRes = evaluateAst(args[1]!, ctx);
-      if (finRes.status !== "OK") return finRes;
-      const reinvRes = evaluateAst(args[2]!, ctx);
-      if (reinvRes.status !== "OK") return reinvRes;
-      if (fn === "MIRR_ADD") {
+      let mirrCtx = ctx;
+      let mirrNums: number[];
+      if (isComMirr) {
+        const prep = prepareComStatSinglePass(args, ctx);
+        if (!prep.ok) return prep.err;
+        mirrCtx = prep.evalCtx;
+        mirrNums = [];
+        const err = collectComArrayNumbers(args[0]!, mirrCtx, mirrNums);
+        if (err) {
+          return err.status === "UNSUPPORTED"
+            ? { status: "UNSUPPORTED", ...(err.reason ? { reason: err.reason } : {}) }
+            : { status: "ERROR", ...(err.errorCode ? { errorCode: err.errorCode } : { errorCode: "#VALUE!" }) };
+        }
+      } else {
+        const rawCfs = collectNums([args[0]!], { rejectNonFinite: fn === "MIRR_ADD" });
+        if (rawCfs.status !== "OK") return rawCfs;
+        mirrNums = rawCfs.nums;
+      }
+      const cfs = { nums: mirrNums };
+      const finRes = isComMirr ? evalComScalarSinglePass(args[1]!, mirrCtx) : evaluateAst(args[1]!, mirrCtx);
+      if (finRes.status !== "OK") return finRes.status === "UNSUPPORTED" ? { status: "UNSUPPORTED", ...(finRes.reason ? { reason: finRes.reason } : {}) } : { status: "ERROR", ...(finRes.errorCode ? { errorCode: finRes.errorCode } : { errorCode: "#VALUE!" }) };
+      const reinvRes = isComMirr ? evalComScalarSinglePass(args[2]!, mirrCtx) : evaluateAst(args[2]!, mirrCtx);
+      if (reinvRes.status !== "OK") return reinvRes.status === "UNSUPPORTED" ? { status: "UNSUPPORTED", ...(reinvRes.reason ? { reason: reinvRes.reason } : {}) } : { status: "ERROR", ...(reinvRes.errorCode ? { errorCode: reinvRes.errorCode } : { errorCode: "#VALUE!" }) };
+      if (isAddMirr) {
         for (const rr of [finRes, reinvRes]) {
           if (rr.matrixErrors) { const fe = Object.values(rr.matrixErrors)[0]; if (fe) return { status: "ERROR", errorCode: fe }; }
           if (rr.matrix || rr.lambda) return { status: "ERROR", errorCode: "#VALUE!" };
@@ -5888,7 +6065,7 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       const finRate = toArithNum(finRes.value);
       const reinvRate = toArithNum(reinvRes.value);
       if (Number.isNaN(finRate) || Number.isNaN(reinvRate)) return { status: "ERROR", errorCode: "#VALUE!" };
-      if (fn === "MIRR_ADD" && (!Number.isFinite(finRate) || !Number.isFinite(reinvRate))) return { status: "ERROR", errorCode: "#NUM!" };
+      if (isAddMirr && (!Number.isFinite(finRate) || !Number.isFinite(reinvRate))) return { status: "ERROR", errorCode: "#NUM!" };
       if (finRate <= -1 || reinvRate <= -1 || cfs.nums.length < 2) return { status: "ERROR", errorCode: "#DIV/0!" };
       // RT6-11: Log-sum-exp overflow-free MIRR for arbitrarily long schedules!
       const n = cfs.nums.length;

@@ -56,7 +56,7 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
     expect(wb.unsupportedFormulaCount).toBe(1);
   });
 
-  test("2,080 financial, bond, quant/statistical, date, logical, lookup & text Excel functions + surgical OOXML byte-preservation verified (with live LibreOffice Calc parity when installed)", async () => {
+  test("2,090 financial, bond, quant/statistical, date, logical, lookup & text Excel functions + surgical OOXML byte-preservation verified (with live LibreOffice Calc parity when installed)", async () => {
     const dir = mkdtempSync(join(tmpdir(), "cf-lo-oracle-"));
     try {
       const rawBytes = buildCleanXlsxBytes([
@@ -2342,6 +2342,17 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
             ["SYX_V198_OW", { formula: "=STEYX(Data!C2:C5,Data!H2:H5)" }],
             ["TRP_V198_OW", { formula: "=INDEX(TRANSPOSE(Data!C2:D5),1,4)" }],
             ["SMP_V198_OW", { formula: "=SUMPRODUCT(Data!E2:E5,Data!D2:D5)" }],
+            // v19.9.0 (2,090 CANONICAL HANDLER ALIASES!! · 2,090/2,090 STRICTLY UNIQUE LIVE CALC ROWS · 74 ENTERPRISE SUPER-ENGINES!!): +10 Non-Duplicate Calc-24.2-native Financial TVM rows cross-asserted directly against v19.9.0 COM.MICROSOFT.{PV,FV,PMT,IPMT,PPMT,NPER,RATE,NPV,IRR,MIRR}!
+            ["PV_V199_NS", { formula: "=PV(0.07,8,-1500,0,0)" }],
+            ["FV_V199_NS", { formula: "=FV(0.07,8,-1500,-2000,0)" }],
+            ["PMT_V199_NS", { formula: "=PMT(0.07,8,10000,0,0)" }],
+            ["IPM_V199_NS", { formula: "=IPMT(0.07,2,8,10000,0,0)" }],
+            ["PPM_V199_NS", { formula: "=PPMT(0.07,2,8,10000,0,0)" }],
+            ["NPR_V199_NS", { formula: "=NPER(0.07,-1674.6776274011906,10000,0,0)" }],
+            ["RAT_V199_NS", { formula: "=RATE(8,-1674.6776274011906,10000,0,0,0.1)" }],
+            ["NPV_V199_NS", { formula: "=NPV(0.07,Data!C2:C5)" }],
+            ["IRR_V199_NS", { formula: "=IRR(Data!E2:E5,0.22)" }],
+            ["MRR_V199_NS", { formula: "=MIRR(Data!E2:E5,0.07,0.09)" }],
           ],
         },
       ]);
@@ -4733,6 +4744,17 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
         2079: Math.sqrt(35250), // COM.MICROSOFT.STEYX(Data!C2:C5, Data!H2:H5) = sqrt(35250)
         2080: 400, // INDEX(COM.MICROSOFT.TRANSPOSE(Data!C2:D5), 1, 4) = 400 exact
         2081: 2100, // COM.MICROSOFT.SUMPRODUCT(Data!E2:E5, Data!D2:D5) = 2100 exact
+        // v19.9.0 (2,090 CANONICAL FNS!! · 2,090/2,090 STRICTLY UNIQUE LIVE CALC ROWS · 74 SUPER-ENGINES!!):
+        2082: 1500 * (1 - Math.pow(1.07, -8)) / 0.07, // COM.MICROSOFT.PV(0.07,8,-1500,0,0)
+        2083: 2000 * Math.pow(1.07, 8) + 1500 * (Math.pow(1.07, 8) - 1) / 0.07, // COM.MICROSOFT.FV(0.07,8,-1500,-2000,0)
+        2084: -10000 * 0.07 / (1 - Math.pow(1.07, -8)), // COM.MICROSOFT.PMT(0.07,8,10000,0,0)
+        2085: (() => { const pmt = -10000 * 0.07 / (1 - Math.pow(1.07, -8)); const bal1 = 10000 * 1.07 + pmt; return -bal1 * 0.07; })(), // COM.MICROSOFT.IPMT(0.07,2,8,10000,0,0)
+        2086: (() => { const pmt = -10000 * 0.07 / (1 - Math.pow(1.07, -8)); const bal1 = 10000 * 1.07 + pmt; return pmt - (-bal1 * 0.07); })(), // COM.MICROSOFT.PPMT(0.07,2,8,10000,0,0)
+        2087: 8, // COM.MICROSOFT.NPER(0.07,-1674.6776274011906,10000,0,0) = 8 exact
+        2088: 0.07, // COM.MICROSOFT.RATE(8,-1674.6776274011906,10000,0,0,0.1) = 0.07 exact
+        2089: 1200 / 1.07 + 850 / 1.07 ** 2 + 950 / 1.07 ** 3 + 400 / 1.07 ** 4, // COM.MICROSOFT.NPV(0.07,Data!C2:C5)
+        2090: 0.21647785418429014, // COM.MICROSOFT.IRR(Data!E2:E5,0.22)
+        2091: Math.pow((400 * 1.09 ** 2 + 500 * 1.09 + 600) / 1000, 1 / 3) - 1, // COM.MICROSOFT.MIRR(Data!E2:E5,0.07,0.09)
       };
 
       const parsedLocal = await parseXlsxBytes(rawBytes, "local.xlsx");
@@ -6728,6 +6750,27 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
         expect(Math.abs(Number(addRes.value) - Number(oracleRaw))).toBeLessThanOrEqual(localTol);
       }
 
+      // v19.9.0 (2,090 FNS!! · 74 SUPER-ENGINES!!): Cross-assert ALL 10 new OASIS OpenFormula COM.MICROSOFT.* Financial TVM handlers directly against B2082..B2091!
+      const v199CrossPairs: Array<[number, string]> = [
+        [2082, "=COM.MICROSOFT.PV(0.07,8,-1500,0,0)"],
+        [2083, "=COM.MICROSOFT.FV(0.07,8,-1500,-2000,0)"],
+        [2084, "=COM.MICROSOFT.PMT(0.07,8,10000,0,0)"],
+        [2085, "=COM.MICROSOFT.IPMT(0.07,2,8,10000,0,0)"],
+        [2086, "=COM.MICROSOFT.PPMT(0.07,2,8,10000,0,0)"],
+        [2087, "=COM.MICROSOFT.NPER(0.07,-1674.6776274011906,10000,0,0)"],
+        [2088, "=COM.MICROSOFT.RATE(8,-1674.6776274011906,10000,0,0,0.1)"],
+        [2089, "=COM.MICROSOFT.NPV(0.07,Data!C2:C5)"],
+        [2090, "=COM.MICROSOFT.IRR(Data!E2:E5,0.22)"],
+        [2091, "=COM.MICROSOFT.MIRR(Data!E2:E5,0.07,0.09)"],
+      ];
+      for (const [rowNum, addFormula] of v199CrossPairs) {
+        const addRes = evaluateFormula(addFormula, legacyCrossCtx);
+        expect(addRes.status).toBe("OK");
+        const oracleRaw = localModel.cells.get(`B${rowNum}`)!.evaluatedValue;
+        const localTol = Math.max(1e-10, 1e-13 * Math.abs(Number(oracleRaw)));
+        expect(Math.abs(Number(addRes.value) - Number(oracleRaw))).toBeLessThanOrEqual(localTol);
+      }
+
       // Surgical OOXML Export: original `xl/styles.xml` and `xl/worksheets/sheet1.xml` MUST be 100% BYTE-FOR-BYTE UNTOUCHED!
       const pack = await generateSamplePackBinary("meridian-board-pack");
       const pdf = await extractPdfFinancials(pack.pdfBytes, pdfjsLegacy as unknown as PdfJsModuleLike, {
@@ -6768,7 +6811,7 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
         expect(existsSync(loOutPath)).toBe(true);
         const parsedLo = await parseXlsxBytes(new Uint8Array(readFileSync(loOutPath)), "lo_recalc.xlsx");
         const modelSheet = parsedLo.sheets.find((s) => s.name === "Model")!;
-        // Verify EVERY SINGLE ONE of the 2080 oracle rows (B2..B2081) against REAL LibreOffice Calc!!
+        // Verify EVERY SINGLE ONE of the 2090 oracle rows (B2..B2091) against REAL LibreOffice Calc!!
         for (const rowStr of Object.keys(expectedByRow)) {
           const r = Number(rowStr);
           const cell = modelSheet.cells.get(`B${r}`)!;
