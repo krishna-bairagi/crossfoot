@@ -393,6 +393,7 @@
         <button id="open-munirev-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="munirev-panel" title="Audit Institutional Municipal &amp; Infrastructure Tax-Exempt Revenue Bond Indentures (Airports, Toll Roads, Water/Sewer: Pledged Revenues, Senior &amp; All-In Rate Covenants, Additional Bonds Test [ABT] MADS, IRS §148(d) 3-Prong DSRF, DCOH &amp; Multi-Series Bond Schedule — Super-Engine #49 · 1,840 Fns!!)">Muni Rev Bonds</button>
         <button id="open-wbs-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="wbs-panel" title="Audit Institutional Franchise Whole-Business Securitization (WBS) Master Trusts (Systemwide Sales = Units &times; AUV, Royalty Revenue, Securitized Net Cash Flow [SNCF], 4-Tier Cash-Trap/Rapid-Amort/Mgr-Term Triggers, Debt/SNCF, ARD Wall, 3-Mo Interest Reserve &amp; VFN/A-2 Tranches — HISTORIC Super-Engine #50 · 1,850 Fns!!)">Franchise WBS</button>
         <button id="open-ccabs-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="ccabs-panel" title="Audit Institutional Credit-Card &amp; Merchant-Acquiring Master Trust ABS Securitizations (Principal Receivables, Dodd-Frank Reg RR Seller's Interest &gt;= 5%, Monthly Payment Rate [MPR], Portfolio Yield, Base Rate, Net Charge-Offs, 3M Rolling Excess Spread Early Amortization Trigger, Delinquency/Dilution &amp; Class A/B/C Subordination — Super-Engine #51 · 1,860 Fns!!)">Card Master Trust</button>
+        <button id="open-slabs-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="slabs-panel" title="Audit Institutional Student-Loan &amp; Education Finance ABS Securitizations (FFELP &amp; Private Student Loan Master Trusts: Total &amp; Senior Parity Ratios, Reserve &amp; Cap-I Accounts, WAC/SAP/Net Excess Spread, Borrower Repayment/Forbearance Mix, Federal DOE Guarantee &amp; CPR Legal Final Extension Risk — Super-Engine #52 · 1,870 Fns!!)">Student Loan ABS</button>
         <button id="open-dealroom-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="dealroom-panel" title="Run Unified 100-Pillar Institutional IC Deal-Room Diligence Suite &amp; Composite Score">IC Deal-Room Suite</button>
         <button id="open-model-diff-btn" class="mini-btn" type="button" title="Compare Excel Model v1 vs v2 cell-by-cell & formula-by-formula">Excel v1 vs v2 Diff</button>
         <button id="rollover-btn" class="mini-btn hidden" type="button">Compare Prior Q3 (Rollover)</button>
@@ -5163,6 +5164,37 @@
       </div>
     </section>
 
+    <!-- v17.4.0 (1,870 CANONICAL FUNCTIONS · 52nd ENTERPRISE SUPER-ENGINE!!): Interactive Student-Loan & Education Finance ABS Drawer -->
+    <section id="slabs-panel" class="panel slabs-panel hidden" role="region" aria-label="Institutional Student-Loan & Education Finance ABS Audit">
+      <div class="panel-head">
+        <div class="pane-controls">
+          <h2>Student-Loan &amp; Education Finance ABS (FFELP / Private)</h2>
+          <span id="slabs-summary" class="mono-sm" aria-live="polite"></span>
+        </div>
+        <div class="pane-controls">
+          <button id="slabs-export-xlsx-btn" class="mini-btn" type="button" disabled>SLABS .xlsx</button>
+          <button id="slabs-copy-md-btn" class="mini-btn" type="button" disabled>Copy SLABS Memo</button>
+          <button id="close-slabs-btn" class="mini-btn" type="button">Close</button>
+        </div>
+      </div>
+      <div id="slabs-summary-grid" class="covenants-grid"></div>
+      <div class="table-wrap">
+        <table class="audit-table">
+          <thead>
+            <tr>
+              <th>ID</th>
+              <th>Trust Assets, Total &amp; Senior Parity Ratios, Reserve &amp; Cap-I, WAC/SAP Excess Spread, Borrower Status Mix, FFELP Guarantee &amp; Note Tranches</th>
+              <th>Expected</th>
+              <th>Actual</th>
+              <th>Cells</th>
+              <th>Status</th>
+            </tr>
+          </thead>
+          <tbody id="slabs-checks-tbody"></tbody>
+        </table>
+      </div>
+    </section>
+
     <!-- v3.0.0 / v12.2.0: Unified 100-Pillar Institutional IC Deal-Room Diligence Suite Drawer (100×1% = 100% EXACT!) -->
     <section id="dealroom-panel" class="panel dealroom-panel hidden">
       <div class="panel-head">
@@ -5438,7 +5470,7 @@
   </div>
 
   <footer class="footer">
-    <div><strong>Crossfoot v17.3.0</strong> &mdash; Automated mathematical tie-out (not a GAAP audit opinion or attestation). 100% client-side verification (<code>CSP connect-src 'none'</code>).</div>
+    <div><strong>Crossfoot v17.4.0</strong> &mdash; Automated mathematical tie-out (not a GAAP audit opinion or attestation). 100% client-side verification (<code>CSP connect-src 'none'</code>).</div>
   </footer>
 
   <script type="module" src="./main.js"></script>

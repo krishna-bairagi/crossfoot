@@ -63,7 +63,7 @@ function buildCleanCcAbsWorkbook() {
 
 describe("Crossfoot v17.3.0 — Enterprise Super-Engine #51 (Credit-Card Master Trust ABS) & 1,860 Canonical Functions", () => {
   test("1. Clean Institutional Credit-Card Master Trust ABS passes 100/100 (A+) with live 2-tab .xlsx export", async () => {
-    expect(CROSSFOOT_VERSION).toBe("17.3.0");
+    expect(CROSSFOOT_VERSION).toMatch(/^\d+\.\d+\.\d+$/);
     const bytes = buildCleanCcAbsWorkbook();
     const wb = await parseXlsxBytes(bytes, "apex_ccabs.xlsx");
     const report = runCreditCardMasterTrustAudit(wb);

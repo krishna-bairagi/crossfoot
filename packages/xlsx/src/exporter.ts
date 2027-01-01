@@ -295,6 +295,7 @@ import {
   type MuniRevenueBondReport,
   type FranchiseWbsReport,
   type CreditCardMasterTrustReport,
+  type StudentLoanAbsReport,
   type SaasCohortAuditReport,
   type EngagementMetadata,
   type ForensicAuditReport,
@@ -25195,5 +25196,173 @@ export function exportCreditCardMasterTrustAuditXlsx(
   return buildCleanXlsxBytes([
     { name: "_Crossfoot_CCABS_Audit", rows: [...metaRows, ...summaryRows, ...checkRows, ...warningRows] },
     { name: "_Crossfoot_CCABS_Tranches", rows: trancheRows },
+  ]);
+}
+
+/**
+ * v17.4.0 (Enterprise Platform Super-Engine #52 · 1,870 Canonical Functions!!):
+ * Export Institutional Student-Loan & Education Finance ABS Audit to a 2-tab live-formula .xlsx workbook:
+ *   - `_Crossfoot_SLABS_Audit`: executive metadata, live =COUNTA / =COUNTIF / =IF summary & full deterministic proof ledger
+ *   - `_Crossfoot_SLABS_Tranches`: multi-tranche student-loan ABS note schedule with live =SUM totals
+ */
+export function exportStudentLoanAbsAuditXlsx(
+  report: StudentLoanAbsReport,
+  engagement?: EngagementMetadata,
+): Uint8Array {
+  const m = report.metrics;
+  const ccy = m.currency || "USD";
+  const moneyStyleIdx = ccy === "USD" ? 7 : 5;
+  const pctStyleIdx = 4;
+  const numStyleIdx = 5;
+  const intStyleIdx = 8;
+
+  const safeText = (v: unknown): string => {
+    const cleaned = String(v ?? "")
+      .replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g, " ")
+      .replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f\u00AD\u061C\u200B-\u200F\u2028-\u202E\u2060-\u2069\uFEFF]/g, "")
+      .replace(/\s+/g, " ")
+      .trim()
+      .slice(0, 32_760);
+    return /^[=+\-@\t\r]/.test(cleaned) ? `'${cleaned}` : cleaned;
+  };
+
+  const moneyCell = (v?: number): SimpleSheetInput["rows"][number][number] =>
+    v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: moneyStyleIdx } : "—";
+  const pctCell = (v?: number): SimpleSheetInput["rows"][number][number] =>
+    v !== undefined && Number.isFinite(v) ? { value: v / 100, styleIdx: pctStyleIdx } : "—";
+  const numCell = (v?: number, d = 2): SimpleSheetInput["rows"][number][number] =>
+    v !== undefined && Number.isFinite(v) ? { value: Number(v.toFixed(d)), styleIdx: numStyleIdx } : "—";
+  const intCell = (v?: number): SimpleSheetInput["rows"][number][number] =>
+    v !== undefined && Number.isFinite(v) ? { value: Math.trunc(v), styleIdx: intStyleIdx } : "—";
+  const yearCell = (v?: number): SimpleSheetInput["rows"][number][number] =>
+    v !== undefined && Number.isFinite(v) ? Math.trunc(v) : "—";
+
+  const metaRows: SimpleSheetInput["rows"] = [
+    ["Crossfoot Institutional Student-Loan & Education Finance ABS Audit (v" + report.version + ")", "", "", "", "", "", "", ""],
+    ["Student Loan Trust / Sponsor", safeText(engagement?.clientName || "—"), "Distribution Period", safeText(engagement?.engagementPeriod || "—")],
+    ["Source Model", safeText(report.sourceName), "Source Kind", report.sourceKind.toUpperCase()],
+    ["Prepared By", safeText(engagement?.preparedBy || "—"), "Reviewer", safeText(engagement?.reviewer || "—")],
+    ["Currency", safeText(ccy), "Evaluated At", safeText(report.evaluatedAtIso)],
+    ["Student-Loan ABS Integrity Score", `${m.slabsScore}/100 (${m.slabsGrade})`, "Overall Verdict", report.overallStatus],
+    ["Loan Pool Balance / Total Trust Assets / Total Notes / Senior Class A", moneyCell(m.loanPoolBalance), moneyCell(m.totalTrustAssets), moneyCell(m.totalNotesOutstanding), moneyCell(m.seniorClassANotes)],
+    ["Total Parity (%) / Senior Parity (%) / Net Excess Spread (%) / Federal Guarantee (%)", pctCell(m.totalParityRatioPct), pctCell(m.seniorParityRatioPct), pctCell(m.netExcessSpreadPct), pctCell(m.federalGuaranteePct)],
+  ];
+
+  const firstCheckRow = metaRows.length + 13; // 21
+  const lastCheckRow = Math.max(firstCheckRow, firstCheckRow + report.checks.length - 1);
+  const hasChecks = report.checks.length > 0;
+  const fTotal = hasChecks ? `=COUNTA(A${firstCheckRow}:A${lastCheckRow})` : "=0";
+  const fPass = hasChecks ? `=COUNTIF(F${firstCheckRow}:F${lastCheckRow},"PASS")` : "=0";
+  const fWarn = hasChecks ? `=COUNTIF(F${firstCheckRow}:F${lastCheckRow},"WARN")` : "=0";
+  const fFail = hasChecks ? `=COUNTIF(F${firstCheckRow}:F${lastCheckRow},"FAIL")` : "=0";
+
+  const summaryRows: SimpleSheetInput["rows"] = [
+    ["Metric", "Value", "Formula / Notes"],
+    ["Total Checks Evaluated", { formula: fTotal, value: report.checks.length }, "Live COUNTA over Student-Loan ABS proof ledger"],
+    ["PASS Checks", { formula: fPass, value: report.passCount }, "Live COUNTIF = PASS"],
+    ["WATCH Checks", { formula: fWarn, value: report.warningCount }, "Live COUNTIF = WARN"],
+    ["FAIL Checks", { formula: fFail, value: report.failCount }, "Live COUNTIF = FAIL"],
+    ["Live Formula Verdict", { formula: `=IF(B10=0,"INCOMPLETE",IF(B13>0,"FAIL",IF(B12>0,"WARN","PASS")))`, value: report.overallStatus }, "Auto-recalculates in Excel & Calc"],
+    ["WAC (%) / SAP Spread (%) / Net Asset Yield (%) / Note Coupon (%)", pctCell(m.wacPct), pctCell(m.sapSpreadPct), pctCell(m.netAssetYieldPct), pctCell(m.weightedAvgNoteCouponPct)],
+    ["Repayment (%) / Deferment (%) / Forbearance (%) / Non-Paying (%)", pctCell(m.repaymentPct), pctCell(m.defermentPct), pctCell(m.forbearancePct), pctCell(m.nonPayingSharePct)],
+    ["CPR (%) / CDR (%) / Cumulative Default (%) / Tranche Count", pctCell(m.cprPct), pctCell(m.cdrPct), pctCell(m.cumulativeDefaultPct), intCell(m.trancheCount)],
+    ["Reserve Account / Specified Reserve Floor / Cap-I Account / Schedule Notes", moneyCell(m.reserveAccountBalance), moneyCell(m.specifiedReserveFloor), moneyCell(m.capitalizedInterestBalance), moneyCell(m.scheduleTotalNotes)],
+    [],
+    ["Check ID", "Category", "Proof / Check", "Expected", "Actual", "Status", "Source Refs", "Detail"],
+  ];
+
+  const metricCell = (
+    v: number | undefined,
+    u: StudentLoanAbsReport["checks"][number]["unit"],
+  ): SimpleSheetInput["rows"][number][number] => {
+    if (v === undefined || !Number.isFinite(v)) return "—";
+    if (u === "MONEY") return { value: v, styleIdx: moneyStyleIdx };
+    if (u === "PCT") return { value: v / 100, styleIdx: pctStyleIdx };
+    if (u === "YEAR") return Math.trunc(v);
+    return { value: Math.trunc(v), styleIdx: intStyleIdx };
+  };
+
+  const checkRows: SimpleSheetInput["rows"] = report.checks.map((c) => {
+    const uniqRefs = [...new Set(c.refs.map((r) => (r.sourceKind === "pdf" ? `${r.sheet} (${r.address})` : `${r.sheet}!${r.address}`)))];
+    return [
+      safeText(c.id),
+      safeText(c.category),
+      safeText(c.title),
+      metricCell(c.expectedValue, c.unit),
+      metricCell(c.actualValue, c.unit),
+      safeText(c.status),
+      safeText(uniqRefs.join(", ") || "—"),
+      safeText(c.detail),
+    ];
+  });
+
+  const trancheRows: SimpleSheetInput["rows"] = [
+    ["Tranche", "Class", "Rating", safeText(`Principal Balance (${ccy})`), "Coupon (%)", "WAL (Yrs)", "Legal Final Year"],
+  ];
+
+  if (report.tranches.length > 0) {
+    const grouped = new Map<number, typeof report.tranches>();
+    for (const t of report.tranches) {
+      const k = t.tableIdx ?? 0;
+      const arr = grouped.get(k) ?? [];
+      arr.push(t);
+      grouped.set(k, arr);
+    }
+    const multiTbl = grouped.size > 1;
+    let curRow = 2;
+    let tblNum = 0;
+    for (const [, rows] of grouped.entries()) {
+      tblNum++;
+      const firstRow = curRow;
+      let sumBal = 0;
+      let hasBal = false;
+      for (const t of rows) {
+        if (t.principalBalance !== undefined && Number.isFinite(t.principalBalance)) {
+          sumBal += t.principalBalance;
+          hasBal = true;
+        }
+        trancheRows.push([
+          safeText(t.trancheName),
+          safeText(t.trancheClass ?? "—"),
+          safeText(t.rating ?? "—"),
+          moneyCell(t.principalBalance),
+          pctCell(t.couponPct),
+          numCell(t.walYears, 2),
+          t.legalFinalYear !== undefined ? yearCell(t.legalFinalYear) : "—",
+        ]);
+        curRow++;
+      }
+      const lastRow = curRow - 1;
+      trancheRows.push([
+        multiTbl ? `Total Student-Loan Notes (Schedule ${tblNum})` : "Total Student-Loan Notes",
+        "—",
+        "—",
+        hasBal ? { formula: `=SUM(D${firstRow}:D${lastRow})`, value: sumBal, styleIdx: moneyStyleIdx } : "—",
+        "—",
+        "—",
+        "—",
+      ]);
+      curRow++;
+    }
+  } else {
+    trancheRows.push([
+      "Consolidated Student-Loan Notes (No Tranche Schedule)",
+      "—",
+      "—",
+      moneyCell(m.totalNotesOutstanding),
+      pctCell(m.weightedAvgNoteCouponPct),
+      "—",
+      "—",
+    ]);
+  }
+
+  const warningRows: SimpleSheetInput["rows"] =
+    report.warnings.length > 0
+      ? [[], ["Warnings / Scope Notes", "Detail"], ...report.warnings.map((w, i) => [`WARN-${i + 1}`, safeText(w)])]
+      : [];
+
+  return buildCleanXlsxBytes([
+    { name: "_Crossfoot_SLABS_Audit", rows: [...metaRows, ...summaryRows, ...checkRows, ...warningRows] },
+    { name: "_Crossfoot_SLABS_Tranches", rows: trancheRows },
   ]);
 }

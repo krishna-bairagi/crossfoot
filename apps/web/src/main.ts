@@ -394,6 +394,10 @@ import {
   renderCreditCardMasterTrustMarkdown,
   runCreditCardMasterTrustAudit,
   runCreditCardMasterTrustAuditFromPdf,
+  formatStudentLoanAbsMoney,
+  renderStudentLoanAbsMarkdown,
+  runStudentLoanAbsAudit,
+  runStudentLoanAbsAuditFromPdf,
   formatChemUnitMoney,
   buildSaasAuditMemoMarkdown,
   buildSignOffLedgerCsv,
@@ -669,6 +673,7 @@ import {
   type MuniRevenueBondReport,
   type FranchiseWbsReport,
   type CreditCardMasterTrustReport,
+  type StudentLoanAbsReport,
   type ReviewerSignOff,
   type RoundingMode,
   type SaasCohortAuditReport,
@@ -834,6 +839,7 @@ import {
   exportMuniRevenueBondAuditXlsx,
   exportFranchiseWbsAuditXlsx,
   exportCreditCardMasterTrustAuditXlsx,
+  exportStudentLoanAbsAuditXlsx,
   exportSaasCohortAuditXlsx,
   exportSensitivityXlsx,
   exportSurgicalAuditedXlsx,
@@ -1088,6 +1094,7 @@ interface StudioState {
   muniRevReport: MuniRevenueBondReport | null;
   franchiseWbsReport: FranchiseWbsReport | null;
   creditCardMasterTrustReport: CreditCardMasterTrustReport | null;
+  studentLoanAbsReport: StudentLoanAbsReport | null;
   dealRoomReport: DealRoomDiligenceReport | null;
   activeExcelRiskKind: string | null;
   excelRiskCursor: number;
@@ -1285,6 +1292,7 @@ const state: StudioState = {
   muniRevReport: null,
   franchiseWbsReport: null,
   creditCardMasterTrustReport: null,
+  studentLoanAbsReport: null,
   dealRoomReport: null,
   activeExcelRiskKind: null,
   excelRiskCursor: 0,
@@ -2060,6 +2068,8 @@ async function switchActiveBinderDoc(idx: number): Promise<void> {
   resetWbsCopyState();
   state.creditCardMasterTrustReport = null;
   resetCcabsCopyState();
+  state.studentLoanAbsReport = null;
+  resetSlabsCopyState();
   divRecapCopyGen++;
   if (divRecapCopyTimer) {
     clearTimeout(divRecapCopyTimer);
@@ -2300,6 +2310,8 @@ async function loadSamplePack(packId: string, opts?: { preserveBanner?: boolean 
   resetWbsCopyState();
   state.creditCardMasterTrustReport = null;
   resetCcabsCopyState();
+  state.studentLoanAbsReport = null;
+  resetSlabsCopyState();
   document.getElementById("binder-panel")?.classList.add("hidden");
   document.getElementById("model-diff-panel")?.classList.add("hidden");
   document.getElementById("export-model-diff-xlsx-btn")?.classList.add("hidden");
@@ -2679,6 +2691,12 @@ function recomputeReportAndRender(): void {
     else {
       state.creditCardMasterTrustReport = null;
       resetCcabsCopyState();
+    }
+    const slabsPanelSolo = document.getElementById("slabs-panel");
+    if (slabsPanelSolo && !slabsPanelSolo.classList.contains("hidden")) recomputeAndRenderSlabsPanel();
+    else {
+      state.studentLoanAbsReport = null;
+      resetSlabsCopyState();
     }
     return;
   }
@@ -3685,6 +3703,13 @@ function recomputeReportAndRender(): void {
   } else {
     state.creditCardMasterTrustReport = null;
     resetCcabsCopyState();
+  }
+  const slabsPanel = document.getElementById("slabs-panel");
+  if (slabsPanel && !slabsPanel.classList.contains("hidden")) {
+    recomputeAndRenderSlabsPanel();
+  } else {
+    state.studentLoanAbsReport = null;
+    resetSlabsCopyState();
   }
   // RT11-15: Keep #ixbrl-facts-view synced on materiality/rounding/recipe changes!
   if (state.ixbrlResult) {
@@ -4930,6 +4955,8 @@ function resetByodSessionState(): void {
   resetWbsCopyState();
   state.creditCardMasterTrustReport = null;
   resetCcabsCopyState();
+  state.studentLoanAbsReport = null;
+  resetSlabsCopyState();
   document.getElementById("binder-panel")?.classList.add("hidden");
   document.getElementById("model-diff-panel")?.classList.add("hidden");
   document.getElementById("export-model-diff-xlsx-btn")?.classList.add("hidden");
@@ -5951,6 +5978,7 @@ function wireEvents(): void {
       closeMuniRevPanel();
       closeWbsPanel();
       closeCcabsPanel();
+      closeSlabsPanel();
       return;
     }
 
@@ -6649,6 +6677,7 @@ function wireEvents(): void {
   wireMuniRevPanelEvents();
   wireWbsPanelEvents();
   wireCcabsPanelEvents();
+  wireSlabsPanelEvents();
   wireDealRoomPanelEvents();
   wireManualSnipDrag();
 }
@@ -6835,6 +6864,8 @@ function resetAllEngineReportState(): void {
   resetWbsCopyState();
   state.creditCardMasterTrustReport = null;
   resetCcabsCopyState();
+  state.studentLoanAbsReport = null;
+  resetSlabsCopyState();
   state.dealRoomReport = null;
   lastSensWorkbookFileName = "";
 }
@@ -9104,6 +9135,20 @@ function resetEnterpriseDrawersDomPart2(): void {
   if (ccabsGrid) clearChildren(ccabsGrid);
   const ccabsTbody = document.getElementById("ccabs-checks-tbody");
   if (ccabsTbody) clearChildren(ccabsTbody);
+  document.getElementById("slabs-panel")?.classList.add("hidden");
+  document.getElementById("open-slabs-btn")?.setAttribute("aria-expanded", "false");
+  state.studentLoanAbsReport = null;
+  const slabsSummary = document.getElementById("slabs-summary");
+  if (slabsSummary) slabsSummary.textContent = "";
+  const slabsExpBtn = document.getElementById("slabs-export-xlsx-btn") as HTMLButtonElement | null;
+  if (slabsExpBtn) slabsExpBtn.disabled = true;
+  const slabsCopyBtn = document.getElementById("slabs-copy-md-btn") as HTMLButtonElement | null;
+  resetSlabsCopyState();
+  if (slabsCopyBtn) slabsCopyBtn.disabled = true;
+  const slabsGrid = document.getElementById("slabs-summary-grid");
+  if (slabsGrid) clearChildren(slabsGrid);
+  const slabsTbody = document.getElementById("slabs-checks-tbody");
+  if (slabsTbody) clearChildren(slabsTbody);
   const autoGrid = document.getElementById("auto-summary-grid");
   if (autoGrid) clearChildren(autoGrid);
   const autoTbody = document.getElementById("auto-checks-tbody");
@@ -45703,6 +45748,257 @@ function wireCcabsPanelEvents(): void {
       if (gen === ccabsCopyGen) {
         copyMdBtn.textContent = "Copy CCABS Memo";
         showErrorBanner("Clipboard write blocked by browser — download CCABS .xlsx instead.");
+      }
+    }
+  });
+}
+
+// ── v17.4.0 (Super-Engine #52 · 1,870 Canonical Functions): Institutional Student-Loan & Education Finance ABS Drawer ──
+let slabsCopyGen = 0;
+let slabsCopyTimer: ReturnType<typeof setTimeout> | null = null;
+
+function resetSlabsCopyState(): void {
+  slabsCopyGen++;
+  if (slabsCopyTimer) {
+    clearTimeout(slabsCopyTimer);
+    slabsCopyTimer = null;
+  }
+  const btn = document.getElementById("slabs-copy-md-btn");
+  if (btn) btn.textContent = "Copy SLABS Memo";
+}
+
+function closeSlabsPanel(): void {
+  const panel = document.getElementById("slabs-panel");
+  if (panel && !panel.classList.contains("hidden")) {
+    const restoreFocus = document.activeElement instanceof Node && panel.contains(document.activeElement);
+    panel.classList.add("hidden");
+    const openBtn = document.getElementById("open-slabs-btn");
+    openBtn?.setAttribute("aria-expanded", "false");
+    resetSlabsCopyState();
+    if (restoreFocus) (openBtn as HTMLButtonElement | null)?.focus();
+  }
+}
+
+function recomputeAndRenderSlabsPanel(): void {
+  const summaryEl = document.getElementById("slabs-summary");
+  const gridEl = document.getElementById("slabs-summary-grid");
+  const tbody = document.getElementById("slabs-checks-tbody");
+  const exportBtn = document.getElementById("slabs-export-xlsx-btn") as HTMLButtonElement | null;
+  const copyBtn = document.getElementById("slabs-copy-md-btn") as HTMLButtonElement | null;
+  if (!summaryEl || !gridEl || !tbody) return;
+  resetSlabsCopyState();
+  clearChildren(gridEl);
+  clearChildren(tbody);
+
+  const activePdfRaw = state.pdfModel && (state.pdfModel.tables.length > 0 || state.pdfModel.narrativeClaims.length > 0) ? state.pdfModel : undefined;
+  const activePdf = activePdfRaw
+    ? applyTableScaleOverrides(activePdfRaw, state.tableScaleOverrides, state.roundingMode)
+    : undefined;
+  if (!state.xlsxModel && !activePdf) {
+    summaryEl.textContent = "Upload an Excel (.xlsx / .csv) or PDF Student-Loan & Education Finance ABS model first.";
+    if (exportBtn) exportBtn.disabled = true;
+    if (copyBtn) copyBtn.disabled = true;
+    state.studentLoanAbsReport = null;
+    return;
+  }
+
+  const matDollars = Number(state.materialityMicro) / 1_000_000;
+  const matSelectEl = document.getElementById("materiality-select") as HTMLSelectElement | null;
+  const explicitZeroMat = Boolean(matSelectEl && (matSelectEl.value === "custom" || matSelectEl.value === "0") && matDollars === 0);
+  const opts = { materiality: matDollars > 0 ? matDollars : explicitZeroMat ? 0 : undefined };
+  let report = state.xlsxModel
+    ? runStudentLoanAbsAudit(state.xlsxModel, opts, "xlsx")
+    : runStudentLoanAbsAuditFromPdf(activePdf!, opts);
+  if (report.overallStatus === "INCOMPLETE" && state.xlsxModel && activePdf) {
+    const pdfRep = runStudentLoanAbsAuditFromPdf(activePdf, opts);
+    if (pdfRep.overallStatus !== "INCOMPLETE") report = pdfRep;
+  }
+  state.studentLoanAbsReport = report;
+
+  if (report.overallStatus === "INCOMPLETE") {
+    summaryEl.textContent = report.warnings[0] || "No Student-Loan ABS model detected.";
+    if (exportBtn) exportBtn.disabled = true;
+    if (copyBtn) copyBtn.disabled = true;
+    return;
+  }
+  if (exportBtn) exportBtn.disabled = false;
+  if (copyBtn) copyBtn.disabled = false;
+
+  const m = report.metrics;
+  const ccy = m.currency || "USD";
+  const fm = (v?: number) => (v !== undefined && Number.isFinite(v) ? formatStudentLoanAbsMoney(v, ccy) : "—");
+  const fp = (v?: number) => (v !== undefined && Number.isFinite(v) ? `${v.toFixed(2)}%` : "—");
+  const warnSuffix = report.warnings.length > 0 ? ` · ⚠ ${report.warnings.length} note${report.warnings.length === 1 ? "" : "s"}` : "";
+  summaryEl.textContent = `Student Loan ABS ${m.slabsScore}/100 (${m.slabsGrade}) · ${report.overallStatus} · Total Parity ${fp(m.totalParityRatioPct)} · Senior Parity ${fp(m.seniorParityRatioPct)} · Forbearance ${fp(m.forbearancePct)} · ${report.passCount} Pass · ${report.warningCount} Watch · ${report.failCount} Fail${warnSuffix}`;
+
+  const cardSt = (list: StudentLoanAbsReport["checks"]): "PASS" | "WARN" | "FAIL" | "N/A" =>
+    list.length === 0 ? "N/A" : list.some((c) => c.status === "FAIL") ? "FAIL" : list.some((c) => c.status === "WARN") ? "WARN" : "PASS";
+  const addCard = (title: string, status: "PASS" | "WARN" | "FAIL" | "N/A", lines: string[]) => {
+    const card = el("div", "covenant-card");
+    const head = el("div", "covenant-card-head");
+    head.appendChild(el("strong", "", title));
+    head.appendChild(
+      el(
+        "span",
+        `sev-badge ${status === "FAIL" ? "sev-red" : status === "WARN" ? "sev-amber" : status === "N/A" ? "" : "sev-green"}`,
+        status === "WARN" ? "WATCH" : status,
+      ),
+    );
+    card.appendChild(head);
+    for (const ln of lines) card.appendChild(el("div", "mono-sm", ln));
+    gridEl.appendChild(card);
+  };
+
+  const cErr = report.checks.filter((c) => c.kind === "SLABS_FORMULA_INTEGRITY" && c.status === "FAIL");
+  const cPar = report.checks.filter((c) => c.kind === "SLABS_PARITY_WATERFALL");
+  const cYld = report.checks.filter((c) => c.kind === "SLABS_YIELD_SPREAD");
+  const cBor = report.checks.filter((c) => c.kind === "SLABS_BORROWER_CREDIT");
+  const cSch = report.checks.filter((c) => c.kind === "SLABS_TRANCHE_SCHEDULE");
+
+  if (cErr.length > 0) {
+    addCard("Formula Integrity Gate", "FAIL", [
+      `${cErr.length} live formula error check failed on Student-Loan ABS sheets`,
+      "Monthly Servicer Distribution Report cannot issue until formula errors are fixed",
+    ]);
+  }
+  addCard("Trust Assets & Parity Ratios", cardSt(cPar), [
+    `Assets: ${fm(m.totalTrustAssets)} · Notes: ${fm(m.totalNotesOutstanding)}`,
+    `Total Parity: ${fp(m.totalParityRatioPct)} · Senior Parity: ${fp(m.seniorParityRatioPct)}`,
+  ]);
+  addCard("Yield, SAP & Net Excess Spread", cardSt(cYld), [
+    `WAC: ${fp(m.wacPct)} · SAP: ${fp(m.sapSpreadPct)} · Net Yield: ${fp(m.netAssetYieldPct)}`,
+    `Note Coupon: ${fp(m.weightedAvgNoteCouponPct)} · Net Excess Spread: ${fp(m.netExcessSpreadPct)}`,
+  ]);
+  addCard("Borrower Mix & FFELP Credit", cardSt(cBor), [
+    `Repayment: ${fp(m.repaymentPct)} · Forbearance: ${fp(m.forbearancePct)} · Non-Paying: ${fp(m.nonPayingSharePct)}`,
+    `Guarantee: ${fp(m.federalGuaranteePct)} · CPR: ${fp(m.cprPct)} · Cum Default: ${fp(m.cumulativeDefaultPct)}`,
+  ]);
+  if (cSch.length > 0) {
+    addCard("Student-Loan Note Schedule", cardSt(cSch), [
+      `Tranches: ${m.trancheCount} · Schedule Notes: ${fm(m.scheduleTotalNotes)}`,
+      `Class A Sum: ${fm(m.scheduleClassANotes)} · Wtd Coupon: ${fp(m.scheduleWeightedCouponPct)}`,
+    ]);
+  }
+
+  const fmtVal = (v: number | undefined, unit: StudentLoanAbsReport["checks"][number]["unit"], c: string) => {
+    if (v === undefined || !Number.isFinite(v)) return "—";
+    if (unit === "PCT") return `${v.toFixed(2)}%`;
+    if (unit === "YEAR") return String(Math.trunc(v));
+    if (unit === "COUNT") return v.toLocaleString("en-US", { maximumFractionDigits: 0 });
+    return formatStudentLoanAbsMoney(v, c);
+  };
+
+  const validSheetNames = new Set((state.xlsxModel?.sheets ?? []).map((s) => s.name.toLowerCase()));
+  for (const c of report.checks) {
+    const tr = el("tr");
+    tr.appendChild(el("td", "mono-sm", c.id));
+    const tdDesc = el("td");
+    tdDesc.appendChild(el("div", "fw-600", c.title));
+    tdDesc.appendChild(el("div", "mono-sm muted", c.detail));
+    tr.appendChild(tdDesc);
+    tr.appendChild(el("td", "mono-sm", fmtVal(c.expectedValue, c.unit, c.currency || ccy)));
+    tr.appendChild(el("td", "mono-sm", fmtVal(c.actualValue, c.unit, c.currency || ccy)));
+    const tdRefs = el("td");
+    const seenRefKeys = new Set<string>();
+    const uniqRefs = c.refs.filter((r) => {
+      const k = `${r.sourceKind ?? "xlsx"}:${r.sheet}!${r.address}`;
+      if (seenRefKeys.has(k)) return false;
+      seenRefKeys.add(k);
+      return true;
+    });
+    if (uniqRefs.length === 0) {
+      tdRefs.appendChild(el("span", "mono-sm muted", "—"));
+    } else {
+      uniqRefs.forEach((r, idx) => {
+        if (idx > 0) tdRefs.appendChild(document.createTextNode(" "));
+        if (r.sourceKind !== "pdf" && validSheetNames.has(r.sheet.toLowerCase())) {
+          const btn = el("button", "cell-jump-btn mono-sm", `${r.sheet}!${r.address}`);
+          btn.type = "button";
+          btn.addEventListener("click", () => jumpToWorkbookCell(r.sheet, r.address));
+          tdRefs.appendChild(btn);
+        } else {
+          const refText = r.sourceKind === "pdf" ? `${r.sheet} (${r.address})` : `${r.sheet}!${r.address}`;
+          tdRefs.appendChild(el("span", "mono-sm muted", refText));
+        }
+      });
+    }
+    tr.appendChild(tdRefs);
+    const tdSt = el("td");
+    tdSt.appendChild(
+      el(
+        "span",
+        `sev-badge ${c.status === "FAIL" ? "sev-red" : c.status === "WARN" ? "sev-amber" : "sev-green"}`,
+        c.status === "WARN" ? "WATCH" : c.status,
+      ),
+    );
+    tr.appendChild(tdSt);
+    tbody.appendChild(tr);
+  }
+}
+
+function wireSlabsPanelEvents(): void {
+  const openBtn = document.getElementById("open-slabs-btn");
+  const closeBtn = document.getElementById("close-slabs-btn");
+  const panel = document.getElementById("slabs-panel");
+  const exportXlsxBtn = document.getElementById("slabs-export-xlsx-btn");
+  const copyMdBtn = document.getElementById("slabs-copy-md-btn");
+
+  openBtn?.addEventListener("click", () => {
+    if (!panel) return;
+    const isHidden = panel.classList.contains("hidden");
+    if (isHidden) {
+      panel.classList.remove("hidden");
+      openBtn.setAttribute("aria-expanded", "true");
+      recomputeAndRenderSlabsPanel();
+    } else {
+      closeSlabsPanel();
+    }
+  });
+  closeBtn?.addEventListener("click", () => closeSlabsPanel());
+
+  exportXlsxBtn?.addEventListener("click", () => {
+    if (!state.studentLoanAbsReport) recomputeAndRenderSlabsPanel();
+    if (!state.studentLoanAbsReport || state.studentLoanAbsReport.overallStatus === "INCOMPLETE") return;
+    try {
+      const bytes = exportStudentLoanAbsAuditXlsx(state.studentLoanAbsReport, state.engagement);
+      const base =
+        state.studentLoanAbsReport.sourceName
+          .replace(/\.(?:xlsx|csv|tsv|pdf)$/i, "")
+          .replace(/[^A-Za-z0-9._-]+/g, "_")
+          .replace(/^\.+/, "")
+          .slice(0, 48) || "student_loan_abs";
+      triggerDownload(bytes, `${base}_SLABS_Audit.xlsx`, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+    } catch (err) {
+      showErrorBanner(`SLABS .xlsx export failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  });
+
+  copyMdBtn?.addEventListener("click", async () => {
+    if (!state.studentLoanAbsReport) recomputeAndRenderSlabsPanel();
+    if (!state.studentLoanAbsReport || state.studentLoanAbsReport.overallStatus === "INCOMPLETE") return;
+    const gen = ++slabsCopyGen;
+    if (slabsCopyTimer) {
+      clearTimeout(slabsCopyTimer);
+      slabsCopyTimer = null;
+    }
+    const md = renderStudentLoanAbsMarkdown(state.studentLoanAbsReport, state.engagement)
+      .replace(/\r\n?/g, "\n")
+      .replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f\u00AD\u061C\u200B-\u200F\u2028-\u202E\u2060-\u2069\uFEFF]/g, "?");
+    copyMdBtn.textContent = "Copy SLABS Memo";
+    try {
+      await navigator.clipboard.writeText(md);
+      if (gen !== slabsCopyGen || panel?.classList.contains("hidden")) return;
+      copyMdBtn.textContent = "Copied SLABS Memo ✓";
+      if (slabsCopyTimer) clearTimeout(slabsCopyTimer);
+      slabsCopyTimer = setTimeout(() => {
+        if (gen !== slabsCopyGen) return;
+        copyMdBtn.textContent = "Copy SLABS Memo";
+        slabsCopyTimer = null;
+      }, 2000);
+    } catch {
+      if (gen === slabsCopyGen) {
+        copyMdBtn.textContent = "Copy SLABS Memo";
+        showErrorBanner("Clipboard write blocked by browser — download SLABS .xlsx instead.");
       }
     }
   });
