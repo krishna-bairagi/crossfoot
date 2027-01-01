@@ -174,4 +174,5 @@ export * from "./sportsStadiumEngine.ts";
 export * from "./powerPpaAbsEngine.ts";
 export * from "./continuationVehicleEngine.ts";
 export * from "./ccpClearingEngine.ts";
+export * from "./semiconductorFabEngine.ts";
 export * from "./dealRoom.ts";

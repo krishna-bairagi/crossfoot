@@ -309,6 +309,7 @@ import {
   type PowerPpaAbsReport,
   type ContinuationVehicleReport,
   type CcpClearingReport,
+  type SemiconductorFabReport,
   type SaasCohortAuditReport,
   type EngagementMetadata,
   type ForensicAuditReport,
@@ -27595,5 +27596,170 @@ export function exportCcpClearingAuditXlsx(
   return buildCleanXlsxBytes([
     { name: "_Crossfoot_CCP_Audit", rows: [...metaRows, ...summaryRows, ...checkRows, ...warningRows] },
     { name: "_Crossfoot_CCP_Members", rows: memberRows },
+  ]);
+}
+
+/**
+ * Crossfoot v19.1.0 (66th Enterprise Super-Engine · 2,010 Canonical Functions!!):
+ * Export Institutional Semiconductor-Fab, CHIPS-Act Grant & EUV Tool-CapEx Audit to live-formula 2-tab `.xlsx`
+ * (`_Crossfoot_SemiFab_Audit` with live `=COUNTA`/`=COUNTIF`/`=IF` + `_Crossfoot_SemiFab_Pkgs` with live `=SUM`).
+ */
+export function exportSemiconductorFabAuditXlsx(
+  report: SemiconductorFabReport,
+  engagement?: EngagementMetadata,
+): Uint8Array {
+  const safeText = (v: unknown): string => {
+    const clean = String(v ?? "")
+      .replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g, " ")
+      .replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f\u00AD\u061C\u200B-\u200F\u2028-\u202E\u2060-\u2069\uFEFF]/g, "")
+      .replace(/\s+/g, " ")
+      .trim()
+      .slice(0, 32_760);
+    return /^[=+\-@\t\r]/.test(clean) ? `'${clean}` : clean;
+  };
+  const ccy = report.currency || "USD";
+  const isZeroDec = ccy === "JPY" || ccy === "KRW";
+  const moneyStyleIdx = ccy === "USD" ? 7 : isZeroDec ? 8 : 5;
+  const pctStyleIdx = 4;
+  const decStyleIdx = 5;
+  const intStyleIdx = 8;
+
+  const moneyCell = (v: number | undefined): SimpleSheetInput["rows"][number][number] =>
+    v !== undefined && Number.isFinite(v) ? { value: isZeroDec ? Math.round(v) : v, styleIdx: moneyStyleIdx } : "—";
+  const pctCell = (v: number | undefined): SimpleSheetInput["rows"][number][number] =>
+    v !== undefined && Number.isFinite(v) ? { value: v / 100, styleIdx: pctStyleIdx } : "—";
+  const multCell = (v: number | undefined): SimpleSheetInput["rows"][number][number] =>
+    v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: decStyleIdx } : "—";
+  const intCell = (v: number | undefined): SimpleSheetInput["rows"][number][number] =>
+    v !== undefined && Number.isFinite(v) ? { value: Math.round(v), styleIdx: intStyleIdx } : "—";
+
+  const m = report.metrics;
+  const metaRows: SimpleSheetInput["rows"] = [
+    ["Crossfoot Institutional Semiconductor-Fab, CHIPS-Act Grant & EUV Tool-CapEx Audit", `v${report.version}`],
+    ["Foundry / Mega-Fab Project", safeText(engagement?.clientName || report.sourceName)],
+    ["Period / Currency", safeText(`${engagement?.engagementPeriod || report.periodLabel} (${ccy})`)],
+    ["Prepared By / Reviewer", safeText(`${engagement?.preparedBy || "Crossfoot Engine"} / ${engagement?.reviewer || "Infra & Semiconductor Project Finance"}`)],
+    ["Semi-Fab Integrity Score / Verdict", `${m.semifabScore}/100 (${m.semifabGrade}) · ${report.overallStatus}`],
+    ["Total Fab CapEx / EUV Tool CapEx / EUV Share (%) / CHIPS Direct Grant", moneyCell(m.totalFabCapex), moneyCell(m.euvToolCapex), pctCell(m.euvCapexSharePct), moneyCell(m.chipsDirectGrant)],
+    ["§48D ITC Credit / Subsidy Stack (%) / Sponsor Equity / Senior Project Debt", moneyCell(m.itc48dCredit), pctCell(m.subsidySharePct), moneyCell(m.sponsorEquity), moneyCell(m.seniorProjectDebt)],
+    [],
+  ];
+
+  const firstCheckRow = metaRows.length + 13; // 21
+  const lastCheckRow = Math.max(firstCheckRow, firstCheckRow + report.checks.length - 1);
+  const hasChecks = report.checks.length > 0;
+  const fTotal = hasChecks ? `=COUNTA(A${firstCheckRow}:A${lastCheckRow})` : "=0";
+  const fPass = hasChecks ? `=COUNTIF(F${firstCheckRow}:F${lastCheckRow},"PASS")` : "=0";
+  const fWarn = hasChecks ? `=COUNTIF(F${firstCheckRow}:F${lastCheckRow},"WARN")` : "=0";
+  const fFail = hasChecks ? `=COUNTIF(F${firstCheckRow}:F${lastCheckRow},"FAIL")` : "=0";
+
+  const summaryRows: SimpleSheetInput["rows"] = [
+    ["Metric", "Value", "Formula / Metric 2", "Metric 3", "Metric 4"],
+    ["Total Checks Evaluated", { formula: fTotal, value: report.checks.length }, "Live COUNTA over Semiconductor-Fab proof ledger"],
+    ["PASS Checks", { formula: fPass, value: report.passCount }, "Live COUNTIF = PASS"],
+    ["WATCH Checks", { formula: fWarn, value: report.warningCount }, "Live COUNTIF = WARN"],
+    ["FAIL Checks", { formula: fFail, value: report.failCount }, "Live COUNTIF = FAIL"],
+    ["Live Formula Verdict", { formula: `=IF(B10=0,"INCOMPLETE",IF(B13>0,"FAIL",IF(B12>0,"WARN","PASS")))`, value: report.overallStatus }, "Auto-recalculates in Excel & Calc"],
+    ["Wafer Capacity (WSPM) / Fab Utilization (%) / Die Yield (%) / Take-or-Pay Offtake (%)", intCell(m.waferCapacityWspm), pctCell(m.fabUtilizationPct), pctCell(m.waferYieldPct), pctCell(m.offtakeCoveragePct)],
+    ["Fab CFADS / Annual Debt Service / Project DSCR (x) / Customer Prepayments", moneyCell(m.fabCfads), moneyCell(m.annualDebtService), multCell(m.fabDscrX), moneyCell(m.customerPrepayments)],
+    ["Schedule Packages / Sum CapEx / Sum WSPM / Max Offtaker Share (%)", { value: m.packageCount, styleIdx: intStyleIdx }, moneyCell(m.scheduleSumCapex), intCell(m.scheduleSumWspm), pctCell(m.maxOfftakerSharePct)],
+    ["CHIPS / Foundry Regulatory Scope", "CHIPS Grant · §48D ITC · EUV CapEx · WSPM · Utilization · Yield · DSCR", "Crossfoot v19.1.0 · 2,010 Canonical Functions"],
+    [],
+    ["Check ID", "Category", "Proof / Check", "Expected", "Actual", "Status", "Source Refs", "Detail"],
+  ];
+
+  const metricCell = (
+    v: number | undefined,
+    u: SemiconductorFabReport["checks"][number]["unit"],
+  ): SimpleSheetInput["rows"][number][number] => {
+    if (v === undefined || !Number.isFinite(v)) return "—";
+    if (u === "MONEY") return { value: isZeroDec ? Math.round(v) : v, styleIdx: moneyStyleIdx };
+    if (u === "PCT") return { value: v / 100, styleIdx: pctStyleIdx };
+    if (u === "MULTIPLE") return { value: v, styleIdx: decStyleIdx };
+    return { value: Math.round(v), styleIdx: intStyleIdx };
+  };
+
+  const checkRows: SimpleSheetInput["rows"] = report.checks.map((c) => {
+    const uniqRefs = [...new Set(c.refs.map((r) => (r.sourceKind === "pdf" ? `${r.sheet} (${r.address})` : `${r.sheet}!${r.address}`)))];
+    return [
+      safeText(c.id),
+      safeText(c.category),
+      safeText(c.title),
+      metricCell(c.expectedValue, c.unit),
+      metricCell(c.actualValue, c.unit),
+      safeText(c.status),
+      safeText(uniqRefs.join(", ") || "—"),
+      safeText(c.detail),
+    ];
+  });
+
+  const pkgRows: SimpleSheetInput["rows"] = [
+    ["Fab Module / Package / Offtaker", "Process Node", safeText(`CapEx (${ccy})`), "Wafer Capacity (WSPM)", "Offtake Share (%)"],
+  ];
+
+  if (report.packages.length > 0) {
+    const grouped = new Map<number, typeof report.packages>();
+    for (const pkg of report.packages) {
+      const k = pkg.tableIdx ?? 0;
+      const arr = grouped.get(k) ?? [];
+      arr.push(pkg);
+      grouped.set(k, arr);
+    }
+    const multiTbl = grouped.size > 1;
+    let curRow = 2;
+    let tblNum = 0;
+    for (const [, rows] of grouped.entries()) {
+      tblNum++;
+      const firstRow = curRow;
+      let sumCap = 0;
+      let hasCap = false;
+      let sumWspm = 0;
+      let hasWspm = false;
+      for (const pkg of rows) {
+        if (pkg.capexAmount !== undefined && Number.isFinite(pkg.capexAmount)) {
+          sumCap += isZeroDec ? Math.round(pkg.capexAmount) : pkg.capexAmount;
+          hasCap = true;
+        }
+        if (pkg.wspmCapacity !== undefined && Number.isFinite(pkg.wspmCapacity)) {
+          sumWspm += Math.round(pkg.wspmCapacity);
+          hasWspm = true;
+        }
+        pkgRows.push([
+          safeText(pkg.packageName),
+          safeText(pkg.processNode ?? "—"),
+          moneyCell(pkg.capexAmount),
+          intCell(pkg.wspmCapacity),
+          pctCell(pkg.offtakeSharePct),
+        ]);
+        curRow++;
+      }
+      const lastRow = curRow - 1;
+      pkgRows.push([
+        multiTbl ? `Total Fab Packages (Schedule ${tblNum})` : "Total Fab Packages",
+        "—",
+        hasCap ? { formula: `=SUM(C${firstRow}:C${lastRow})`, value: isZeroDec ? Math.round(sumCap) : sumCap, styleIdx: moneyStyleIdx } : "—",
+        hasWspm ? { formula: `=SUM(D${firstRow}:D${lastRow})`, value: Math.round(sumWspm), styleIdx: intStyleIdx } : "—",
+        "—",
+      ]);
+      curRow++;
+    }
+  } else {
+    pkgRows.push([
+      "Consolidated Mega-Fab Project (No Package Schedule)",
+      "—",
+      moneyCell(m.totalFabCapex),
+      intCell(m.waferCapacityWspm),
+      pctCell(m.offtakeCoveragePct),
+    ]);
+  }
+
+  const warningRows: SimpleSheetInput["rows"] =
+    report.warnings.length > 0
+      ? [[], ["Warnings / Scope Notes", "Detail"], ...report.warnings.map((w, i) => [`WARN-${i + 1}`, safeText(w)])]
+      : [];
+
+  return buildCleanXlsxBytes([
+    { name: "_Crossfoot_SemiFab_Audit", rows: [...metaRows, ...summaryRows, ...checkRows, ...warningRows] },
+    { name: "_Crossfoot_SemiFab_Pkgs", rows: pkgRows },
   ]);
 }
