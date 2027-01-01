@@ -319,6 +319,7 @@ import {
   type OffshoreWindAuditReport,
   type NuclearSmrAuditReport,
   type RmbsWarehouseAuditReport,
+  type FiberBroadbandAbsAuditReport,
   type SaasCohortAuditReport,
   type EngagementMetadata,
   type ForensicAuditReport,
@@ -29280,5 +29281,146 @@ export function exportRmbsWarehouseAuditXlsx(
   return buildCleanXlsxBytes([
     { name: "_Crossfoot_RMBS_Warehouse", rows: [...metaRows, ...summaryRows, ...checkRows, ...warningRows] },
     { name: "_Crossfoot_RMBS_Origs", rows: origRows },
+  ]);
+}
+
+/**
+ * Export Institutional FTTH Broadband & Fiber-Network ABS Credit Audit
+ * to live-formula 2-tab `.xlsx` (`_Crossfoot_Fiber_ABS` + `_Crossfoot_FTTH_Markets`).
+ */
+export function exportFiberBroadbandAbsAuditXlsx(
+  report: FiberBroadbandAbsAuditReport,
+  engagement?: EngagementMetadata,
+): Uint8Array {
+  const safeText = (v: unknown): string => {
+    const clean = String(v ?? "")
+      .replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g, " ")
+      .replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f\u00AD\u061C\u200B-\u200F\u2028-\u202E\u2060-\u2069\uFEFF]/g, "")
+      .replace(/\s+/g, " ")
+      .trim()
+      .slice(0, 32_760);
+    return /^[=+\-@\t\r]/.test(clean) ? `'${clean}` : clean;
+  };
+  const ccy = report.currency || "USD";
+  const isZeroDec = ccy === "JPY" || ccy === "KRW";
+  const moneyStyleIdx = ccy === "USD" ? 7 : isZeroDec ? 8 : 5;
+  const pctStyleIdx = 4;
+  const decStyleIdx = 5;
+  const intStyleIdx = 8;
+
+  const moneyCell = (v: number | undefined): SimpleSheetInput["rows"][number][number] =>
+    v !== undefined && Number.isFinite(v) ? { value: isZeroDec ? Math.round(v) : v, styleIdx: moneyStyleIdx } : "—";
+  const pctCell = (v: number | undefined): SimpleSheetInput["rows"][number][number] =>
+    v !== undefined && Number.isFinite(v) ? { value: v / 100, styleIdx: pctStyleIdx } : "—";
+  const decCell = (v: number | undefined): SimpleSheetInput["rows"][number][number] =>
+    v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: decStyleIdx } : "—";
+  const intCell = (v: number | undefined): SimpleSheetInput["rows"][number][number] =>
+    v !== undefined && Number.isFinite(v) ? { value: Math.round(v), styleIdx: intStyleIdx } : "—";
+
+  const m = report.metrics;
+  const metaRows: SimpleSheetInput["rows"] = [
+    ["Crossfoot Institutional FTTH Broadband & Fiber-Network ABS Credit Audit", safeText(`v${report.engineVersion}`)],
+    ["Issuer / Fiber OpCo", safeText(engagement?.clientName || report.sourceName)],
+    ["Period / Currency", safeText(`${engagement?.engagementPeriod || report.periodLabel} (${ccy})`)],
+    ["Prepared By / Reviewer", safeText(`${engagement?.preparedBy || "Crossfoot Engine"} / ${engagement?.reviewer || "Digital Infra ABS"}`)],
+    ["Fiber ABS Integrity Score / Verdict", `${m.fiberScore}/100 (${m.fiberGrade}) · ${report.overallStatus}`],
+    ["Ending Passings / Active Subscribers / Penetration (%) / Monthly Churn (%)", intCell(m.endingPassings), intCell(m.endingSubscribers), pctCell(m.penetrationPct), pctCell(m.monthlyChurnPct)],
+    ["Total Fiber Revenue / Fiber EBITDA / EBITDA Margin (%) / Monthly ARPU", moneyCell(m.totalFiberRevenue), moneyCell(m.fiberEbitda), pctCell(m.ebitdaMarginPct), moneyCell(m.monthlyArpu)],
+    [],
+  ];
+
+  const firstCheckRow = metaRows.length + 13; // 21
+  const lastCheckRow = Math.max(firstCheckRow, firstCheckRow + report.checks.length - 1);
+  const hasChecks = report.checks.length > 0;
+  const fTotal = hasChecks ? `=COUNTA(A${firstCheckRow}:A${lastCheckRow})` : "=0";
+  const fPass = hasChecks ? `=COUNTIF(F${firstCheckRow}:F${lastCheckRow},"PASS")` : "=0";
+  const fWarn = hasChecks ? `=COUNTIF(F${firstCheckRow}:F${lastCheckRow},"WATCH")` : "=0";
+  const fFail = hasChecks ? `=COUNTIF(F${firstCheckRow}:F${lastCheckRow},"FAIL")` : "=0";
+
+  const summaryRows: SimpleSheetInput["rows"] = [
+    ["Metric", "Value", "Formula / Metric 2", "Metric 3", "Metric 4"],
+    ["Total Checks Evaluated", { formula: fTotal, value: report.checks.length }, "Live COUNTA over Fiber ABS proof ledger"],
+    ["PASS Checks", { formula: fPass, value: report.passCount }, "Live COUNTIF = PASS"],
+    ["WATCH Checks", { formula: fWarn, value: report.watchCount }, "Live COUNTIF = WATCH"],
+    ["FAIL Checks", { formula: fFail, value: report.failCount }, "Live COUNTIF = FAIL"],
+    ["Live Formula Verdict", { formula: `=IF(B10=0,"INCOMPLETE",IF(B13>0,"FAIL",IF(B12>0,"WATCH","PASS")))`, value: report.overallStatus }, "Auto-recalculates in Excel & Calc"],
+    ["Total ABS Debt / Net ABS Debt / Net Leverage (x) / ABS DSCR (x)", moneyCell(m.totalAbsDebt), moneyCell(m.netAbsDebt), decCell(m.netLeverageX), decCell(m.absDscr)],
+    ["Cost/Passing / Cost/Drop / Debt/Passing / Debt/Subscriber", moneyCell(m.costPerPassing), moneyCell(m.costPerDrop), moneyCell(m.debtPerPassing), moneyCell(m.debtPerSubscriber)],
+    ["Interest Reserve (mos) / ARD Term (yrs) / Overbuilder Overlap (%) / Markets", decCell(m.interestReserveMonths), decCell(m.ardRemainingYrs), pctCell(m.weightedOverbuilderOverlapPct), { value: report.markets.length, styleIdx: intStyleIdx }],
+    ["Fiber ABS Scope", "Passings & Subs Rollforwards · Penetration & Churn · ARPU Revenue & EBITDA · Build/Drop Unit Economics · Tranche Sum · Debt/Passing · Net Leverage · ABS DSCR · ARD & Reserves · MSA Concentration", "Crossfoot v20.1.0 · 76th Super-Engine · 2,110 Canonical Functions"],
+    [],
+    ["Check ID", "Category", "Proof / Check", "Expected", "Actual", "Status", "Source Refs", "Detail"],
+  ];
+
+  const checkRows: SimpleSheetInput["rows"] = report.checks.map((c) => {
+    const uniqRefs = [...new Set(c.refs.map((r) => `${r.sheet}!${r.address}`))];
+    return [
+      safeText(c.id),
+      safeText(c.category),
+      safeText(c.title),
+      safeText(c.expected ?? "—"),
+      safeText(c.actual ?? "—"),
+      safeText(c.status),
+      safeText(uniqRefs.join(", ") || "—"),
+      safeText(c.detail),
+    ];
+  });
+
+  const mktRows: SimpleSheetInput["rows"] = [
+    ["Market / MSA", "Group", "Fiber Passings", "Subscribers", "Penetration (%)", "Share (%)", "Overbuilder Overlap (%)"],
+  ];
+
+  if (report.markets.length > 0) {
+    let sumPass = 0;
+    let hasPass = false;
+    let sumSubs = 0;
+    let hasSubs = false;
+    let sumSh = 0;
+    let hasSh = false;
+    const firstRow = 2;
+    for (const mk of report.markets) {
+      if (mk.passings !== undefined && Number.isFinite(mk.passings)) { sumPass += Math.round(mk.passings); hasPass = true; }
+      if (mk.subscribers !== undefined && Number.isFinite(mk.subscribers)) { sumSubs += Math.round(mk.subscribers); hasSubs = true; }
+      if (mk.sharePct !== undefined && Number.isFinite(mk.sharePct)) { sumSh += mk.sharePct; hasSh = true; }
+      mktRows.push([
+        safeText(mk.market) || "—",
+        safeText(mk.marketGroup) || "—",
+        intCell(mk.passings),
+        intCell(mk.subscribers),
+        pctCell(mk.penetrationPct),
+        pctCell(mk.sharePct),
+        pctCell(mk.overbuilderOverlapPct),
+      ]);
+    }
+    const lastRow = firstRow + report.markets.length - 1;
+    mktRows.push([
+      "Total Markets",
+      "—",
+      hasPass ? { formula: `=SUM(C${firstRow}:C${lastRow})`, value: sumPass, styleIdx: intStyleIdx } : "—",
+      hasSubs ? { formula: `=SUM(D${firstRow}:D${lastRow})`, value: sumSubs, styleIdx: intStyleIdx } : "—",
+      "—",
+      hasSh ? { formula: `=SUM(F${firstRow}:F${lastRow})`, value: sumSh / 100, styleIdx: pctStyleIdx } : "—",
+      "—",
+    ]);
+  } else {
+    mktRows.push([
+      "Consolidated FTTH Fiber Network (No MSA Schedule)",
+      "—",
+      intCell(m.endingPassings),
+      intCell(m.endingSubscribers),
+      pctCell(m.penetrationPct),
+      "—",
+      pctCell(m.weightedOverbuilderOverlapPct),
+    ]);
+  }
+
+  const warningRows: SimpleSheetInput["rows"] =
+    report.warnings.length > 0
+      ? [[], ["Warnings / Scope Notes", "Detail"], ...report.warnings.map((w, i) => [`WARN-${i + 1}`, safeText(w)])]
+      : [];
+
+  return buildCleanXlsxBytes([
+    { name: "_Crossfoot_Fiber_ABS", rows: [...metaRows, ...summaryRows, ...checkRows, ...warningRows] },
+    { name: "_Crossfoot_FTTH_Markets", rows: mktRows },
   ]);
 }

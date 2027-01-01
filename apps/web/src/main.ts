@@ -444,6 +444,8 @@ import {
   runNuclearSmrAudit,
   auditRmbsWarehouse,
   formatRmbsWarehouseAuditMarkdown,
+  auditFiberBroadbandAbs,
+  formatFiberBroadbandAbsMarkdown,
   formatChemUnitMoney,
   buildSaasAuditMemoMarkdown,
   buildSignOffLedgerCsv,
@@ -743,6 +745,7 @@ import {
   type OffshoreWindAuditReport,
   type NuclearSmrAuditReport,
   type RmbsWarehouseAuditReport,
+  type FiberBroadbandAbsAuditReport,
   type ReviewerSignOff,
   type RoundingMode,
   type SaasCohortAuditReport,
@@ -932,6 +935,7 @@ import {
   exportOffshoreWindAuditXlsx,
   exportNuclearSmrAuditXlsx,
   exportRmbsWarehouseAuditXlsx,
+  exportFiberBroadbandAbsAuditXlsx,
   exportSaasCohortAuditXlsx,
   exportSensitivityXlsx,
   exportSurgicalAuditedXlsx,
@@ -1210,6 +1214,7 @@ interface StudioState {
   offshoreWindReport: OffshoreWindAuditReport | null;
   nuclearSmrReport: NuclearSmrAuditReport | null;
   rmbsWarehouseReport: RmbsWarehouseAuditReport | null;
+  fiberAbsReport: FiberBroadbandAbsAuditReport | null;
   dealRoomReport: DealRoomDiligenceReport | null;
   activeExcelRiskKind: string | null;
   excelRiskCursor: number;
@@ -1431,6 +1436,7 @@ const state: StudioState = {
   offshoreWindReport: null,
   nuclearSmrReport: null,
   rmbsWarehouseReport: null,
+  fiberAbsReport: null,
   dealRoomReport: null,
   activeExcelRiskKind: null,
   excelRiskCursor: 0,
@@ -2254,6 +2260,8 @@ async function switchActiveBinderDoc(idx: number): Promise<void> {
   resetNuclearSmrCopyState();
   state.rmbsWarehouseReport = null;
   resetRmbsWarehouseCopyState();
+  state.fiberAbsReport = null;
+  resetFiberAbsCopyState();
   divRecapCopyGen++;
   if (divRecapCopyTimer) {
     clearTimeout(divRecapCopyTimer);
@@ -2542,6 +2550,8 @@ async function loadSamplePack(packId: string, opts?: { preserveBanner?: boolean 
   resetNuclearSmrCopyState();
   state.rmbsWarehouseReport = null;
   resetRmbsWarehouseCopyState();
+  state.fiberAbsReport = null;
+  resetFiberAbsCopyState();
   document.getElementById("binder-panel")?.classList.add("hidden");
   document.getElementById("model-diff-panel")?.classList.add("hidden");
   document.getElementById("export-model-diff-xlsx-btn")?.classList.add("hidden");
@@ -3065,6 +3075,12 @@ function recomputeReportAndRender(): void {
     else {
       state.rmbsWarehouseReport = null;
       resetRmbsWarehouseCopyState();
+    }
+    const fiberPanelSolo = document.getElementById("fiberabs-panel");
+    if (fiberPanelSolo && !fiberPanelSolo.classList.contains("hidden")) recomputeAndRenderFiberAbsPanel();
+    else {
+      state.fiberAbsReport = null;
+      resetFiberAbsCopyState();
     }
     return;
   }
@@ -4239,6 +4255,13 @@ function recomputeReportAndRender(): void {
   } else {
     state.rmbsWarehouseReport = null;
     resetRmbsWarehouseCopyState();
+  }
+  const fiberAbsPanel = document.getElementById("fiberabs-panel");
+  if (fiberAbsPanel && !fiberAbsPanel.classList.contains("hidden")) {
+    recomputeAndRenderFiberAbsPanel();
+  } else {
+    state.fiberAbsReport = null;
+    resetFiberAbsCopyState();
   }
   // RT11-15: Keep #ixbrl-facts-view synced on materiality/rounding/recipe changes!
   if (state.ixbrlResult) {
@@ -5532,6 +5555,8 @@ function resetByodSessionState(): void {
   resetNuclearSmrCopyState();
   state.rmbsWarehouseReport = null;
   resetRmbsWarehouseCopyState();
+  state.fiberAbsReport = null;
+  resetFiberAbsCopyState();
   document.getElementById("binder-panel")?.classList.add("hidden");
   document.getElementById("model-diff-panel")?.classList.add("hidden");
   document.getElementById("export-model-diff-xlsx-btn")?.classList.add("hidden");
@@ -6577,6 +6602,7 @@ function wireEvents(): void {
       closeOffshoreWindPanel();
       closeNuclearSmrPanel();
       closeRmbsWarehousePanel();
+      closeFiberAbsPanel();
       return;
     }
 
@@ -7299,6 +7325,7 @@ function wireEvents(): void {
   wireOffshoreWindPanelEvents();
   wireNuclearSmrPanelEvents();
   wireRmbsWarehousePanelEvents();
+  wireFiberAbsPanelEvents();
   wireDealRoomPanelEvents();
   wireManualSnipDrag();
 }
@@ -7533,6 +7560,8 @@ function resetAllEngineReportState(): void {
   resetNuclearSmrCopyState();
   state.rmbsWarehouseReport = null;
   resetRmbsWarehouseCopyState();
+  state.fiberAbsReport = null;
+  resetFiberAbsCopyState();
   state.dealRoomReport = null;
   lastSensWorkbookFileName = "";
 }
@@ -10138,6 +10167,20 @@ function resetEnterpriseDrawersDomPart2(): void {
   if (rmbsWGrid) clearChildren(rmbsWGrid);
   const rmbsWTbody = document.getElementById("rmbswarehouse-checks-tbody");
   if (rmbsWTbody) clearChildren(rmbsWTbody);
+  document.getElementById("fiberabs-panel")?.classList.add("hidden");
+  document.getElementById("open-fiberabs-btn")?.setAttribute("aria-expanded", "false");
+  state.fiberAbsReport = null;
+  const fiberSummary = document.getElementById("fiberabs-summary");
+  if (fiberSummary) fiberSummary.textContent = "";
+  const fiberExpBtn = document.getElementById("fiberabs-export-xlsx-btn") as HTMLButtonElement | null;
+  if (fiberExpBtn) fiberExpBtn.disabled = true;
+  const fiberCopyBtn = document.getElementById("fiberabs-copy-md-btn") as HTMLButtonElement | null;
+  resetFiberAbsCopyState();
+  if (fiberCopyBtn) fiberCopyBtn.disabled = true;
+  const fiberGrid = document.getElementById("fiberabs-summary-grid");
+  if (fiberGrid) clearChildren(fiberGrid);
+  const fiberTbody = document.getElementById("fiberabs-checks-tbody");
+  if (fiberTbody) clearChildren(fiberTbody);
   const autoGrid = document.getElementById("auto-summary-grid");
   if (autoGrid) clearChildren(autoGrid);
   const autoTbody = document.getElementById("auto-checks-tbody");
@@ -53288,6 +53331,272 @@ function wireRmbsWarehousePanelEvents(): void {
       if (gen === rmbsWCopyGen) {
         copyMdBtn.textContent = "Copy RMBS Warehouse Memo";
         showErrorBanner("Clipboard write blocked by browser — download RMBS Warehouse .xlsx instead.");
+      }
+    }
+  });
+}
+
+// ── v20.1.0: 76th Super-Engine — Institutional FTTH Broadband & Fiber-Network ABS Drawer ──
+let fiberAbsCopyGen = 0;
+let fiberAbsCopyTimer: ReturnType<typeof setTimeout> | null = null;
+
+function resetFiberAbsCopyState(): void {
+  fiberAbsCopyGen++;
+  if (fiberAbsCopyTimer) {
+    clearTimeout(fiberAbsCopyTimer);
+    fiberAbsCopyTimer = null;
+  }
+  const btn = document.getElementById("fiberabs-copy-md-btn");
+  if (btn) btn.textContent = "Copy Fiber ABS Memo";
+}
+
+function closeFiberAbsPanel(): void {
+  const panel = document.getElementById("fiberabs-panel");
+  if (panel && !panel.classList.contains("hidden")) {
+    const restoreFocus = document.activeElement instanceof Node && panel.contains(document.activeElement);
+    panel.classList.add("hidden");
+    const openBtn = document.getElementById("open-fiberabs-btn");
+    openBtn?.setAttribute("aria-expanded", "false");
+    resetFiberAbsCopyState();
+    if (restoreFocus) (openBtn as HTMLButtonElement | null)?.focus();
+  }
+}
+
+function recomputeAndRenderFiberAbsPanel(): void {
+  const summaryEl = document.getElementById("fiberabs-summary");
+  const gridEl = document.getElementById("fiberabs-summary-grid");
+  const tbody = document.getElementById("fiberabs-checks-tbody");
+  const exportBtn = document.getElementById("fiberabs-export-xlsx-btn") as HTMLButtonElement | null;
+  const copyBtn = document.getElementById("fiberabs-copy-md-btn") as HTMLButtonElement | null;
+  if (!summaryEl || !gridEl || !tbody) return;
+  resetFiberAbsCopyState();
+  clearChildren(gridEl);
+  clearChildren(tbody);
+
+  const activePdfRaw = state.pdfModel && (state.pdfModel.tables.length > 0 || state.pdfModel.narrativeClaims.length > 0) ? state.pdfModel : undefined;
+  const activePdf = activePdfRaw
+    ? applyTableScaleOverrides(activePdfRaw, state.tableScaleOverrides, state.roundingMode)
+    : undefined;
+  if (!state.xlsxModel && !activePdf) {
+    summaryEl.textContent = "Upload an Excel (.xlsx / .xlsm / .csv / .tsv) or PDF FTTH Fiber Broadband / Fiber ABS model first.";
+    if (exportBtn) exportBtn.disabled = true;
+    if (copyBtn) copyBtn.disabled = true;
+    state.fiberAbsReport = null;
+    return;
+  }
+
+  const matDollars = Number(state.materialityMicro) / 1_000_000;
+  const matSelectEl = document.getElementById("materiality-select") as HTMLSelectElement | null;
+  const explicitZeroMat = Boolean(matSelectEl && (matSelectEl.value === "custom" || matSelectEl.value === "0") && matDollars === 0);
+  const opts = { materiality: matDollars > 0 ? matDollars : explicitZeroMat ? 0 : undefined };
+  let report = state.xlsxModel
+    ? auditFiberBroadbandAbs(state.xlsxModel, opts)
+    : auditFiberBroadbandAbs(activePdf!, opts);
+  if (report.overallStatus === "INCOMPLETE" && state.xlsxModel && activePdf) {
+    const pdfRep = auditFiberBroadbandAbs(activePdf, opts);
+    if (pdfRep.overallStatus !== "INCOMPLETE") report = pdfRep;
+  }
+  state.fiberAbsReport = report;
+
+  const cleanUiText = (s: string): string =>
+    s.replace(/[\x00-\x1f\x7f-\x9f\u00AD\u061C\u200B-\u200F\u2028-\u202E\u2060-\u2069\uFEFF]/g, "");
+
+  if (report.overallStatus === "INCOMPLETE") {
+    summaryEl.textContent = cleanUiText(report.warnings[0] || "No FTTH Broadband or Fiber-Network ABS schedule detected.");
+    if (exportBtn) exportBtn.disabled = true;
+    if (copyBtn) copyBtn.disabled = true;
+    return;
+  }
+  if (exportBtn) exportBtn.disabled = false;
+  if (copyBtn) copyBtn.disabled = false;
+
+  const m = report.metrics;
+  const ccy = report.currency || "USD";
+  const ccySym =
+    ccy === "USD" ? "$" : ccy === "EUR" ? "€" : ccy === "GBP" ? "£" : ccy === "JPY" ? "¥" : ccy === "CAD" ? "C$" : ccy === "AUD" ? "A$" : ccy === "NZD" ? "NZ$" : ccy === "HKD" ? "HK$" : ccy === "SGD" ? "S$" : ccy === "INR" ? "₹" : ccy === "KRW" ? "₩" : ccy === "CNY" ? "CN¥" : ccy === "CHF" ? "CHF " : ccy === "BRL" ? "R$" : ccy === "MXN" ? "MX$" : ccy === "TWD" ? "NT$" : `${ccy} `;
+  const isZeroDec = ccy === "JPY" || ccy === "KRW";
+  const fm = (v?: number) => {
+    if (v === undefined || !Number.isFinite(v)) return "—";
+    const neg = v < 0;
+    const a = Math.abs(v);
+    const body = a >= 1e12 ? `${(a / 1e12).toFixed(2)}T` : a >= 1e9 ? `${(a / 1e9).toFixed(2)}B` : a >= 1e6 ? `${(a / 1e6).toFixed(2)}M` : a >= 1e3 ? `${(a / 1e3).toFixed(2)}K` : isZeroDec ? Math.round(a).toLocaleString("en-US") : a.toFixed(2);
+    return `${neg ? "-" : ""}${ccySym}${body}`;
+  };
+  const fc = (v?: number) => {
+    if (v === undefined || !Number.isFinite(v)) return "—";
+    const a = Math.abs(v);
+    return a >= 1e6 ? `${(v / 1e6).toFixed(2)}M` : a >= 1e3 ? `${(v / 1e3).toFixed(1)}K` : Math.round(v).toLocaleString("en-US");
+  };
+  const fp = (v?: number) => (v !== undefined && Number.isFinite(v) ? `${v.toFixed(1)}%` : "—");
+  const fx = (v?: number) => (v !== undefined && Number.isFinite(v) ? `${v.toFixed(2)}x` : "—");
+  const warnSuffix = report.warnings.length > 0 ? ` · ⚠ ${report.warnings.length} note${report.warnings.length === 1 ? "" : "s"}` : "";
+  summaryEl.textContent = `Fiber ABS ${m.fiberScore}/100 (${m.fiberGrade}) · ${report.overallStatus} · Pen ${fp(m.penetrationPct)} · DSCR ${fx(m.absDscr)} · Lev ${fx(m.netLeverageX)} · ${report.passCount} Pass · ${report.watchCount} Watch · ${report.failCount} Fail${warnSuffix}`;
+
+  const cardSt = (list: FiberBroadbandAbsAuditReport["checks"]): "PASS" | "WATCH" | "FAIL" | "N/A" =>
+    list.length === 0 ? "N/A" : list.some((c) => c.status === "FAIL") ? "FAIL" : list.some((c) => c.status === "WATCH") ? "WATCH" : "PASS";
+  const addCard = (title: string, status: "PASS" | "WATCH" | "FAIL" | "N/A", lines: string[]) => {
+    const card = el("div", "covenant-card");
+    const head = el("div", "covenant-card-head");
+    head.appendChild(el("strong", "", title));
+    head.appendChild(
+      el(
+        "span",
+        `sev-badge ${status === "FAIL" ? "sev-red" : status === "WATCH" ? "sev-amber" : status === "N/A" ? "" : "sev-green"}`,
+        status,
+      ),
+    );
+    card.appendChild(head);
+    for (const ln of lines) card.appendChild(el("div", "mono-sm", ln));
+    gridEl.appendChild(card);
+  };
+
+  const cErr = report.checks.filter((c) => c.category === "Formula & Integrity Gate" && c.status !== "PASS");
+  const cNet = report.checks.filter((c) => c.category === "Network Build, Penetration & Churn");
+  const cUnit = report.checks.filter((c) => c.category === "ARPU, Revenue Stack, EBITDA & Unit Economics");
+  const cDebt = report.checks.filter((c) => c.category === "Fiber ABS Capital Structure, Leverage & DSCR");
+  const cMkt = report.checks.filter((c) => c.category === "MSA Geographic Concentration & Overbuilder Risk");
+
+  if (cErr.length > 0) {
+    const errFail = cErr.some((c) => c.status === "FAIL");
+    addCard("Formula & Bounds Integrity Gate", errFail ? "FAIL" : "WATCH", [
+      `${cErr.length} integrity check${cErr.length === 1 ? "" : "s"} flagged on Fiber ABS sheets`,
+      errFail ? "Securitization trust closing blocked" : "Stale cached formula cells detected — recalculate workbook",
+    ]);
+  }
+  addCard("FTTH Network & Churn", cardSt(cNet), [
+    `Passings: ${fc(m.endingPassings)} · Subs: ${fc(m.endingSubscribers)}`,
+    `Penetration: ${fp(m.penetrationPct)} · Churn: ${fp(m.monthlyChurnPct)}/mo`,
+  ]);
+  addCard("ARPU, EBITDA & Unit Econ", cardSt(cUnit), [
+    `ARPU: ${fm(m.monthlyArpu)} · EBITDA: ${fm(m.fiberEbitda)} (${fp(m.ebitdaMarginPct)})`,
+    `Cost/Pass: ${fm(m.costPerPassing)} · Payback: ${m.unleveredPaybackYrs !== undefined ? `${m.unleveredPaybackYrs.toFixed(1)} yrs` : "—"}`,
+  ]);
+  addCard("Fiber ABS Debt & DSCR", cardSt(cDebt), [
+    `ABS Debt: ${fm(m.totalAbsDebt)} · Net Lev: ${fx(m.netLeverageX)}`,
+    `DSCR: ${fx(m.absDscr)} · Reserve: ${m.interestReserveMonths !== undefined ? `${m.interestReserveMonths.toFixed(1)}m` : "—"} · ARD: ${m.ardRemainingYrs !== undefined ? `${m.ardRemainingYrs.toFixed(1)}y` : "—"}`,
+  ]);
+  if (cMkt.length > 0 || report.markets.length > 0) {
+    addCard("MSA & Overbuilder Risk", cardSt(cMkt), [
+      `Markets: ${report.markets.length} · Overlap: ${fp(m.weightedOverbuilderOverlapPct)}`,
+      `Top MSA: ${fp(m.maxMarketSharePct)}${m.maxMarketName ? ` (${cleanUiText(m.maxMarketName)})` : ""}`,
+    ]);
+  }
+  if (report.warnings.length > 0) {
+    const warnLines = report.warnings.slice(0, 4).map(cleanUiText);
+    if (report.warnings.length > 4) warnLines.push(`(+${report.warnings.length - 4} more note${report.warnings.length - 4 === 1 ? "" : "s"})`);
+    addCard("Audit Scope Notes", "WATCH", warnLines);
+  }
+
+  const validSheetNames = new Set((state.xlsxModel?.sheets ?? []).map((s) => s.name.toLowerCase()));
+  for (const c of report.checks) {
+    const tr = el("tr");
+    tr.appendChild(el("td", "mono-sm", cleanUiText(c.id)));
+    const tdDesc = el("td");
+    tdDesc.appendChild(el("div", "fw-600", cleanUiText(c.title)));
+    tdDesc.appendChild(el("div", "mono-sm muted", cleanUiText(c.detail)));
+    tr.appendChild(tdDesc);
+    tr.appendChild(el("td", "mono-sm", cleanUiText(c.expected ?? "—")));
+    tr.appendChild(el("td", "mono-sm", cleanUiText(c.actual ?? "—")));
+    const tdRefs = el("td");
+    const seenRefKeys = new Set<string>();
+    const uniqRefs = c.refs.filter((r) => {
+      const k = `${r.sheet}!${r.address}`;
+      if (seenRefKeys.has(k)) return false;
+      seenRefKeys.add(k);
+      return true;
+    });
+    if (uniqRefs.length === 0) {
+      tdRefs.appendChild(el("span", "mono-sm muted", "—"));
+    } else {
+      uniqRefs.forEach((r, idx) => {
+        if (idx > 0) tdRefs.appendChild(document.createTextNode(" "));
+        if (validSheetNames.has(r.sheet.toLowerCase())) {
+          const btn = el("button", "cell-jump-btn mono-sm", cleanUiText(`${r.sheet}!${r.address}`));
+          btn.type = "button";
+          btn.addEventListener("click", () => jumpToWorkbookCell(r.sheet, r.address));
+          tdRefs.appendChild(btn);
+        } else {
+          tdRefs.appendChild(el("span", "mono-sm muted", cleanUiText(`${r.sheet}!${r.address}`)));
+        }
+      });
+    }
+    tr.appendChild(tdRefs);
+    const tdSt = el("td");
+    tdSt.appendChild(
+      el(
+        "span",
+        `sev-badge ${c.status === "FAIL" ? "sev-red" : c.status === "WATCH" ? "sev-amber" : "sev-green"}`,
+        c.status,
+      ),
+    );
+    tr.appendChild(tdSt);
+    tbody.appendChild(tr);
+  }
+}
+
+function wireFiberAbsPanelEvents(): void {
+  const openBtn = document.getElementById("open-fiberabs-btn");
+  const closeBtn = document.getElementById("close-fiberabs-btn");
+  const panel = document.getElementById("fiberabs-panel");
+  const exportXlsxBtn = document.getElementById("fiberabs-export-xlsx-btn");
+  const copyMdBtn = document.getElementById("fiberabs-copy-md-btn");
+
+  openBtn?.addEventListener("click", () => {
+    if (!panel) return;
+    const isHidden = panel.classList.contains("hidden");
+    if (isHidden) {
+      panel.classList.remove("hidden");
+      openBtn.setAttribute("aria-expanded", "true");
+      recomputeAndRenderFiberAbsPanel();
+    } else {
+      closeFiberAbsPanel();
+    }
+  });
+  closeBtn?.addEventListener("click", () => closeFiberAbsPanel());
+
+  exportXlsxBtn?.addEventListener("click", () => {
+    if (!state.fiberAbsReport) recomputeAndRenderFiberAbsPanel();
+    if (!state.fiberAbsReport || state.fiberAbsReport.overallStatus === "INCOMPLETE") return;
+    try {
+      const bytes = exportFiberBroadbandAbsAuditXlsx(state.fiberAbsReport, state.engagement);
+      const base =
+        state.fiberAbsReport.sourceName
+          .replace(/\.(?:xlsx|xlsm|csv|tsv|pdf)$/i, "")
+          .replace(/[^A-Za-z0-9._-]+/g, "_")
+          .replace(/^\.+/, "")
+          .slice(0, 48) || "fiber_abs";
+      triggerDownload(bytes, `${base}_Fiber_ABS_Audit.xlsx`, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+    } catch (err) {
+      showErrorBanner(`Fiber ABS .xlsx export failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  });
+
+  copyMdBtn?.addEventListener("click", async () => {
+    if (!state.fiberAbsReport) recomputeAndRenderFiberAbsPanel();
+    if (!state.fiberAbsReport || state.fiberAbsReport.overallStatus === "INCOMPLETE") return;
+    const gen = ++fiberAbsCopyGen;
+    if (fiberAbsCopyTimer) {
+      clearTimeout(fiberAbsCopyTimer);
+      fiberAbsCopyTimer = null;
+    }
+    const md = formatFiberBroadbandAbsMarkdown(state.fiberAbsReport)
+      .replace(/\r\n?/g, "\n")
+      .replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f\u00AD\u061C\u200B-\u200F\u2028-\u202E\u2060-\u2069\uFEFF]/g, "?");
+    copyMdBtn.textContent = "Copy Fiber ABS Memo";
+    try {
+      await navigator.clipboard.writeText(md);
+      if (gen !== fiberAbsCopyGen || panel?.classList.contains("hidden")) return;
+      copyMdBtn.textContent = "Copied Fiber ABS Memo ✓";
+      if (fiberAbsCopyTimer) clearTimeout(fiberAbsCopyTimer);
+      fiberAbsCopyTimer = setTimeout(() => {
+        if (gen !== fiberAbsCopyGen) return;
+        copyMdBtn.textContent = "Copy Fiber ABS Memo";
+        fiberAbsCopyTimer = null;
+      }, 2000);
+    } catch {
+      if (gen === fiberAbsCopyGen) {
+        copyMdBtn.textContent = "Copy Fiber ABS Memo";
+        showErrorBanner("Clipboard write blocked by browser — download Fiber ABS .xlsx instead.");
       }
     }
   });

@@ -1518,6 +1518,7 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     "YEAR", "MONTH", "DAY", "HOUR", "MINUTE", "SECOND", "WEEKDAY", "WEEKNUM", "ISOWEEKNUM", "TIMEVALUE",
     "LEGACY.YEAR", "LEGACY.MONTH", "LEGACY.DAY", "LEGACY.HOUR", "LEGACY.MINUTE", "LEGACY.SECOND",
     "LEGACY.WEEKDAY", "COM.MICROSOFT.WEEKDAY", "LEGACY.WEEKNUM", "LEGACY.ISOWEEKNUM", "LEGACY.TIMEVALUE",
+    "COM.MICROSOFT.YEAR", "COM.MICROSOFT.MONTH", "COM.MICROSOFT.DAY", "COM.MICROSOFT.HOUR", "COM.MICROSOFT.MINUTE", "COM.MICROSOFT.SECOND", "COM.MICROSOFT.DATEVALUE", "COM.MICROSOFT.TIMEVALUE", "COM.MICROSOFT.LEN", "COM.MICROSOFT.TRIM",
     "LEGACY.IMEXP", "LEGACY.IMLN", "LEGACY.IMLOG10", "LEGACY.IMLOG2", "LEGACY.IMSQRT", "LEGACY.IMSIN", "LEGACY.IMCOS", "LEGACY.IMTAN", "LEGACY.IMSINH", "LEGACY.IMCOSH",
     "LEGACY.IMCSC", "LEGACY.IMSEC", "LEGACY.IMCOT", "LEGACY.IMCSCH", "LEGACY.IMSECH", "LEGACY.IMTANH", "LEGACY.IMCOTH", "LEGACY.IMASIN", "LEGACY.IMACOS", "LEGACY.IMATAN",
     "LEGACY.IMASINH", "LEGACY.IMACOSH", "LEGACY.IMATANH", "LEGACY.IMLOG", "LEGACY.HEX2BIN",
@@ -1740,6 +1741,7 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     "LEGACY.DATE", "LEGACY.TIME", "LEGACY.DAYS", "LEGACY.DAYS360", "LEGACY.DATEDIF",
     "LEGACY.YEAR", "LEGACY.MONTH", "LEGACY.DAY", "LEGACY.HOUR", "LEGACY.MINUTE", "LEGACY.SECOND",
     "LEGACY.WEEKDAY", "COM.MICROSOFT.WEEKDAY", "LEGACY.WEEKNUM", "LEGACY.ISOWEEKNUM", "LEGACY.TIMEVALUE",
+    "COM.MICROSOFT.YEAR", "COM.MICROSOFT.MONTH", "COM.MICROSOFT.DAY", "COM.MICROSOFT.HOUR", "COM.MICROSOFT.MINUTE", "COM.MICROSOFT.SECOND", "COM.MICROSOFT.DATEVALUE", "COM.MICROSOFT.TIMEVALUE", "COM.MICROSOFT.LEN", "COM.MICROSOFT.TRIM",
     "LEGACY.LEFT", "LEGACY.RIGHT", "LEGACY.MID", "LEGACY.FIND", "LEGACY.SEARCH", "LEGACY.SUBSTITUTE", "LEGACY.REPLACE",
     "LEFT", "RIGHT", "MID", "FIND", "SEARCH", "SUBSTITUTE", "REPLACE",
     "LEGACY.REPT", "LEGACY.EXACT", "LEGACY.TEXT", "LEGACY.CONCATENATE", "REPT", "EXACT", "TEXT", "CONCATENATE",
@@ -2096,6 +2098,16 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       fn === "COM.MICROSOFT.TIME" ||
       fn === "COM.MICROSOFT.DATEDIF" ||
       fn === "COM.MICROSOFT.WEEKDAY" ||
+      fn === "COM.MICROSOFT.YEAR" ||
+      fn === "COM.MICROSOFT.MONTH" ||
+      fn === "COM.MICROSOFT.DAY" ||
+      fn === "COM.MICROSOFT.HOUR" ||
+      fn === "COM.MICROSOFT.MINUTE" ||
+      fn === "COM.MICROSOFT.SECOND" ||
+      fn === "COM.MICROSOFT.DATEVALUE" ||
+      fn === "COM.MICROSOFT.TIMEVALUE" ||
+      fn === "COM.MICROSOFT.LEN" ||
+      fn === "COM.MICROSOFT.TRIM" ||
       fn === "TO_TEXT_ADD" ||
       fn === "TO_PERCENT_ADD" ||
       fn === "TO_DOLLARS_ADD" ||
@@ -2296,6 +2308,16 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       fn === "COM.MICROSOFT.TIME" ||
       fn === "COM.MICROSOFT.DATEDIF" ||
       fn === "COM.MICROSOFT.WEEKDAY" ||
+      fn === "COM.MICROSOFT.YEAR" ||
+      fn === "COM.MICROSOFT.MONTH" ||
+      fn === "COM.MICROSOFT.DAY" ||
+      fn === "COM.MICROSOFT.HOUR" ||
+      fn === "COM.MICROSOFT.MINUTE" ||
+      fn === "COM.MICROSOFT.SECOND" ||
+      fn === "COM.MICROSOFT.DATEVALUE" ||
+      fn === "COM.MICROSOFT.TIMEVALUE" ||
+      fn === "COM.MICROSOFT.LEN" ||
+      fn === "COM.MICROSOFT.TRIM" ||
       fn === "TO_TEXT_ADD" ||
       fn === "TO_PERCENT_ADD" ||
       fn === "TO_DOLLARS_ADD" ||
@@ -2409,7 +2431,17 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       fn === "COM.MICROSOFT.DATE" ||
       fn === "COM.MICROSOFT.TIME" ||
       fn === "COM.MICROSOFT.DATEDIF" ||
-      fn === "COM.MICROSOFT.WEEKDAY";
+      fn === "COM.MICROSOFT.WEEKDAY" ||
+      fn === "COM.MICROSOFT.YEAR" ||
+      fn === "COM.MICROSOFT.MONTH" ||
+      fn === "COM.MICROSOFT.DAY" ||
+      fn === "COM.MICROSOFT.HOUR" ||
+      fn === "COM.MICROSOFT.MINUTE" ||
+      fn === "COM.MICROSOFT.SECOND" ||
+      fn === "COM.MICROSOFT.DATEVALUE" ||
+      fn === "COM.MICROSOFT.TIMEVALUE" ||
+      fn === "COM.MICROSOFT.LEN" ||
+      fn === "COM.MICROSOFT.TRIM";
     // RT175-06: Memoize resolveDefinedName case-insensitively across has3dRef + evaluatedArgs for single-pass broadcast!
     let bcCtx = ctx;
     if (isV174SkipDynBroadcast && ctx.resolveDefinedName) {
@@ -2441,7 +2473,9 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     let cols = 1;
     for (let ai = 0; ai < broadcastLimit; ai++) {
       const r = evaluatedArgs[ai]!;
-      if (r.status === "UNSUPPORTED") return r;
+      if (r.status === "UNSUPPORTED") {
+        return { status: "UNSUPPORTED", ...(r.reason ? { reason: r.reason } : {}) };
+      }
       if (r.status === "OK" && r.lambda) return { status: "ERROR", errorCode: "#VALUE!" };
       if (r.status === "OK" && r.matrix) {
         hasMatrixArg = true;
@@ -8445,19 +8479,37 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     case "YEAR":
     case "YEAR_ADD":
     case "LEGACY.YEAR":
+    case "COM.MICROSOFT.YEAR":
     case "MONTH":
     case "MONTH_ADD":
     case "LEGACY.MONTH":
+    case "COM.MICROSOFT.MONTH":
     case "DAY":
     case "DAY_ADD":
-    case "LEGACY.DAY": {
+    case "LEGACY.DAY":
+    case "COM.MICROSOFT.DAY": {
       if (args.length !== 1) return { status: "ERROR", errorCode: "#VALUE!" };
-      const isAddYmd = fn.endsWith("_ADD");
+      const isComYmd = fn === "COM.MICROSOFT.YEAR" || fn === "COM.MICROSOFT.MONTH" || fn === "COM.MICROSOFT.DAY";
+      const isAddYmd = fn.endsWith("_ADD") || isComYmd;
       const isLegYmd = fn.startsWith("LEGACY.") || isAddYmd;
       if (isLegYmd && args[0]!.kind === "empty_arg") return { status: "ERROR", errorCode: "#VALUE!" };
-      if (isAddYmd && (args[0]!.kind === "range" || resolveAstToRefNode(args[0]!, ctx)?.kind === "range")) return { status: "ERROR", errorCode: "#VALUE!" };
-      const dRes = evaluateAst(args[0]!, ctx);
-      if (dRes.status !== "OK") return dRes;
+      let ymdCtx = ctx;
+      if (isComYmd) {
+        const prep = prepareComStatSinglePass(args, ctx);
+        if (!prep.ok) return prep.err;
+        ymdCtx = prep.evalCtx;
+      } else if (isAddYmd && (args[0]!.kind === "range" || resolveAstToRefNode(args[0]!, ctx)?.kind === "range")) {
+        return { status: "ERROR", errorCode: "#VALUE!" };
+      }
+      const dRes = isComYmd ? evalComScalarSinglePass(args[0]!, ymdCtx) : evaluateAst(args[0]!, ymdCtx);
+      if (dRes.status !== "OK") {
+        if (isComYmd) {
+          return dRes.status === "UNSUPPORTED"
+            ? { status: "UNSUPPORTED", ...(dRes.reason ? { reason: dRes.reason } : {}) }
+            : { status: "ERROR", errorCode: dRes.errorCode ?? "#VALUE!" };
+        }
+        return dRes;
+      }
       if (isAddYmd && dRes.matrixErrors) { const fe = Object.values(dRes.matrixErrors)[0]; if (fe) return { status: "ERROR", errorCode: fe }; }
       if (isAddYmd && (dRes.matrix || dRes.lambda)) return { status: "ERROR", errorCode: "#VALUE!" };
       if (isLegYmd && typeof dRes.value === "boolean") return { status: "ERROR", errorCode: "#VALUE!" };
@@ -8466,8 +8518,8 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       if (isAddYmd && !Number.isFinite(serial)) return { status: "ERROR", errorCode: "#NUM!" };
       const ymd = excelSerialToYmd(serial);
       if (!ymd) return { status: "ERROR", errorCode: "#NUM!" };
-      if (fn === "YEAR" || fn === "YEAR_ADD" || fn === "LEGACY.YEAR") return { status: "OK", value: ymd.y };
-      if (fn === "MONTH" || fn === "MONTH_ADD" || fn === "LEGACY.MONTH") return { status: "OK", value: ymd.m };
+      if (fn === "YEAR" || fn === "YEAR_ADD" || fn === "LEGACY.YEAR" || fn === "COM.MICROSOFT.YEAR") return { status: "OK", value: ymd.y };
+      if (fn === "MONTH" || fn === "MONTH_ADD" || fn === "LEGACY.MONTH" || fn === "COM.MICROSOFT.MONTH") return { status: "OK", value: ymd.m };
       return { status: "OK", value: ymd.d };
     }
     case "EOMONTH":
@@ -10838,9 +10890,11 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     case "LEN":
     case "LEN_ADD":
     case "LEGACY.LEN":
+    case "COM.MICROSOFT.LEN":
     case "TRIM":
     case "TRIM_ADD":
     case "LEGACY.TRIM":
+    case "COM.MICROSOFT.TRIM":
     case "UPPER":
     case "UPPER_ADD":
     case "LEGACY.UPPER":
@@ -10848,10 +10902,20 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     case "LOWER_ADD":
     case "LEGACY.LOWER": {
       if (args.length !== 1) return { status: "ERROR", errorCode: "#VALUE!" };
-      const isAddUnaryTxt = fn === "LEN_ADD" || fn === "TRIM_ADD" || fn === "UPPER_ADD" || fn === "LOWER_ADD";
+      const isComUnaryTxt = fn === "COM.MICROSOFT.LEN" || fn === "COM.MICROSOFT.TRIM";
+      const isAddUnaryTxt = fn === "LEN_ADD" || fn === "TRIM_ADD" || fn === "UPPER_ADD" || fn === "LOWER_ADD" || isComUnaryTxt;
       if ((fn.startsWith("LEGACY.") || isAddUnaryTxt) && args[0]!.kind === "empty_arg") return { status: "ERROR", errorCode: "#VALUE!" };
       let tRes: EvalResult;
-      if (isAddUnaryTxt) {
+      if (isComUnaryTxt) {
+        const prep = prepareComStatSinglePass(args, ctx);
+        if (!prep.ok) return prep.err;
+        tRes = evalComScalarSinglePass(args[0]!, prep.evalCtx, { allowBoolean: true });
+        if (tRes.status !== "OK") {
+          return tRes.status === "UNSUPPORTED"
+            ? { status: "UNSUPPORTED", ...(tRes.reason ? { reason: tRes.reason } : {}) }
+            : { status: "ERROR", errorCode: tRes.errorCode ?? "#VALUE!" };
+        }
+      } else if (isAddUnaryTxt) {
         const a0 = args[0]!;
         const refN = a0.kind === "name" ? (resolveAstToRefNode(a0, ctx) ?? a0) : a0;
         if (refN.kind === "ref" && Boolean(refN.ref.sheetEnd || refN.ref.sheet?.includes(":"))) {
@@ -10888,9 +10952,12 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
         tRes = evaluateAst(args[0]!, ctx);
         if (tRes.status !== "OK") return tRes;
       }
+      if (isComUnaryTxt && typeof tRes.value === "number" && !Number.isFinite(tRes.value)) {
+        return { status: "ERROR", errorCode: "#NUM!" };
+      }
       const str = toExcelText(tRes.value);
-      if (fn === "LEN" || fn === "LEN_ADD" || fn === "LEGACY.LEN") return { status: "OK", value: str.length };
-      if (fn === "TRIM" || fn === "TRIM_ADD" || fn === "LEGACY.TRIM") {
+      if (fn === "LEN" || fn === "LEN_ADD" || fn === "LEGACY.LEN" || fn === "COM.MICROSOFT.LEN") return { status: "OK", value: str.length };
+      if (fn === "TRIM" || fn === "TRIM_ADD" || fn === "LEGACY.TRIM" || fn === "COM.MICROSOFT.TRIM") {
         // Excel TRIM strips leading/trailing ASCII space (0x20) & collapses internal ASCII space runs to 1 space
         return { status: "OK", value: str.replace(/^ +| +$/g, "").replace(/ {2,}/g, " ") };
       }
@@ -18235,19 +18302,37 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     case "HOUR":
     case "HOUR_ADD":
     case "LEGACY.HOUR":
+    case "COM.MICROSOFT.HOUR":
     case "MINUTE":
     case "MINUTE_ADD":
     case "LEGACY.MINUTE":
+    case "COM.MICROSOFT.MINUTE":
     case "SECOND":
     case "SECOND_ADD":
-    case "LEGACY.SECOND": {
+    case "LEGACY.SECOND":
+    case "COM.MICROSOFT.SECOND": {
       if (args.length !== 1) return { status: "ERROR", errorCode: "#VALUE!" };
-      const isAddHms = fn.endsWith("_ADD");
+      const isComHms = fn === "COM.MICROSOFT.HOUR" || fn === "COM.MICROSOFT.MINUTE" || fn === "COM.MICROSOFT.SECOND";
+      const isAddHms = fn.endsWith("_ADD") || isComHms;
       const isLegHms = fn.startsWith("LEGACY.") || isAddHms;
       if (isLegHms && args[0]!.kind === "empty_arg") return { status: "ERROR", errorCode: "#VALUE!" };
-      if (isAddHms && (args[0]!.kind === "range" || resolveAstToRefNode(args[0]!, ctx)?.kind === "range")) return { status: "ERROR", errorCode: "#VALUE!" };
-      const r0 = evaluateAst(args[0]!, ctx);
-      if (r0.status !== "OK") return r0;
+      let hmsCtx = ctx;
+      if (isComHms) {
+        const prep = prepareComStatSinglePass(args, ctx);
+        if (!prep.ok) return prep.err;
+        hmsCtx = prep.evalCtx;
+      } else if (isAddHms && (args[0]!.kind === "range" || resolveAstToRefNode(args[0]!, ctx)?.kind === "range")) {
+        return { status: "ERROR", errorCode: "#VALUE!" };
+      }
+      const r0 = isComHms ? evalComScalarSinglePass(args[0]!, hmsCtx) : evaluateAst(args[0]!, hmsCtx);
+      if (r0.status !== "OK") {
+        if (isComHms) {
+          return r0.status === "UNSUPPORTED"
+            ? { status: "UNSUPPORTED", ...(r0.reason ? { reason: r0.reason } : {}) }
+            : { status: "ERROR", errorCode: r0.errorCode ?? "#VALUE!" };
+        }
+        return r0;
+      }
       if (isAddHms && r0.matrixErrors) { const fe = Object.values(r0.matrixErrors)[0]; if (fe) return { status: "ERROR", errorCode: fe }; }
       if (isAddHms && (r0.matrix || r0.lambda)) return { status: "ERROR", errorCode: "#VALUE!" };
       if (isLegHms && typeof r0.value === "boolean") return { status: "ERROR", errorCode: "#VALUE!" };
@@ -18274,19 +18359,35 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       if (!Number.isFinite(serial) || serial < 0) return { status: "ERROR", errorCode: "#NUM!" };
       const frac = serial - Math.floor(serial);
       const totalSec = Math.round(frac * 86400) % 86400;
-      if (fn === "HOUR" || fn === "HOUR_ADD" || fn === "LEGACY.HOUR") return { status: "OK", value: Math.floor(totalSec / 3600) };
-      if (fn === "MINUTE" || fn === "MINUTE_ADD" || fn === "LEGACY.MINUTE") return { status: "OK", value: Math.floor((totalSec % 3600) / 60) };
+      if (fn === "HOUR" || fn === "HOUR_ADD" || fn === "LEGACY.HOUR" || fn === "COM.MICROSOFT.HOUR") return { status: "OK", value: Math.floor(totalSec / 3600) };
+      if (fn === "MINUTE" || fn === "MINUTE_ADD" || fn === "LEGACY.MINUTE" || fn === "COM.MICROSOFT.MINUTE") return { status: "OK", value: Math.floor((totalSec % 3600) / 60) };
       return { status: "OK", value: totalSec % 60 };
     }
     case "TIMEVALUE":
     case "TIMEVALUE_ADD":
-    case "LEGACY.TIMEVALUE": {
+    case "LEGACY.TIMEVALUE":
+    case "COM.MICROSOFT.TIMEVALUE": {
       if (args.length !== 1) return { status: "ERROR", errorCode: "#VALUE!" };
-      const isAddTv = fn === "TIMEVALUE_ADD";
+      const isComTv = fn === "COM.MICROSOFT.TIMEVALUE";
+      const isAddTv = fn === "TIMEVALUE_ADD" || isComTv;
       if ((fn === "LEGACY.TIMEVALUE" || isAddTv) && args[0]!.kind === "empty_arg") return { status: "ERROR", errorCode: "#VALUE!" };
-      if (isAddTv && (args[0]!.kind === "range" || resolveAstToRefNode(args[0]!, ctx)?.kind === "range")) return { status: "ERROR", errorCode: "#VALUE!" };
-      const r0 = evaluateAst(args[0]!, ctx);
-      if (r0.status !== "OK") return r0;
+      let tvCtx = ctx;
+      if (isComTv) {
+        const prep = prepareComStatSinglePass(args, ctx);
+        if (!prep.ok) return prep.err;
+        tvCtx = prep.evalCtx;
+      } else if (isAddTv && (args[0]!.kind === "range" || resolveAstToRefNode(args[0]!, ctx)?.kind === "range")) {
+        return { status: "ERROR", errorCode: "#VALUE!" };
+      }
+      const r0 = isComTv ? evalComScalarSinglePass(args[0]!, tvCtx) : evaluateAst(args[0]!, tvCtx);
+      if (r0.status !== "OK") {
+        if (isComTv) {
+          return r0.status === "UNSUPPORTED"
+            ? { status: "UNSUPPORTED", ...(r0.reason ? { reason: r0.reason } : {}) }
+            : { status: "ERROR", errorCode: r0.errorCode ?? "#VALUE!" };
+        }
+        return r0;
+      }
       if (isAddTv && r0.matrixErrors) { const fe = Object.values(r0.matrixErrors)[0]; if (fe) return { status: "ERROR", errorCode: fe }; }
       if (isAddTv && (r0.matrix || r0.lambda)) return { status: "ERROR", errorCode: "#VALUE!" };
       if (typeof r0.value !== "string") return { status: "ERROR", errorCode: "#VALUE!" };
@@ -18295,13 +18396,29 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     }
     case "DATEVALUE":
     case "DATEVALUE_ADD":
-    case "LEGACY.DATEVALUE": {
+    case "LEGACY.DATEVALUE":
+    case "COM.MICROSOFT.DATEVALUE": {
       if (args.length !== 1) return { status: "ERROR", errorCode: "#VALUE!" };
-      const isAddDv = fn === "DATEVALUE_ADD";
+      const isComDv = fn === "COM.MICROSOFT.DATEVALUE";
+      const isAddDv = fn === "DATEVALUE_ADD" || isComDv;
       if ((fn === "LEGACY.DATEVALUE" || isAddDv) && args[0]!.kind === "empty_arg") return { status: "ERROR", errorCode: "#VALUE!" };
-      if (isAddDv && (args[0]!.kind === "range" || resolveAstToRefNode(args[0]!, ctx)?.kind === "range")) return { status: "ERROR", errorCode: "#VALUE!" };
-      const r0 = evaluateAst(args[0]!, ctx);
-      if (r0.status !== "OK") return r0;
+      let dvCtx = ctx;
+      if (isComDv) {
+        const prep = prepareComStatSinglePass(args, ctx);
+        if (!prep.ok) return prep.err;
+        dvCtx = prep.evalCtx;
+      } else if (isAddDv && (args[0]!.kind === "range" || resolveAstToRefNode(args[0]!, ctx)?.kind === "range")) {
+        return { status: "ERROR", errorCode: "#VALUE!" };
+      }
+      const r0 = isComDv ? evalComScalarSinglePass(args[0]!, dvCtx) : evaluateAst(args[0]!, dvCtx);
+      if (r0.status !== "OK") {
+        if (isComDv) {
+          return r0.status === "UNSUPPORTED"
+            ? { status: "UNSUPPORTED", ...(r0.reason ? { reason: r0.reason } : {}) }
+            : { status: "ERROR", errorCode: r0.errorCode ?? "#VALUE!" };
+        }
+        return r0;
+      }
       if (isAddDv && r0.matrixErrors) { const fe = Object.values(r0.matrixErrors)[0]; if (fe) return { status: "ERROR", errorCode: fe }; }
       if (isAddDv && (r0.matrix || r0.lambda)) return { status: "ERROR", errorCode: "#VALUE!" };
       if (typeof r0.value !== "string") return { status: "ERROR", errorCode: "#VALUE!" };

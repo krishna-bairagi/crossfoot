@@ -184,4 +184,5 @@ export * from "./lngLiquefactionEngine.ts";
 export * from "./offshoreWindEngine.ts";
 export * from "./nuclearSmrEngine.ts";
 export * from "./rmbsWarehouseEngine.ts";
+export * from "./fiberBroadbandAbsEngine.ts";
 export * from "./dealRoom.ts";

@@ -417,6 +417,7 @@
         <button id="open-offshorewind-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="offshorewind-panel" title="Audit Institutional Offshore-Wind, HVDC Subsea-Interconnector &amp; Regulated-Transmission Project-Finance Models (WTG Count × Rating, P50/P90 Net Capacity Factor &amp; GWh Yield, Offshore CapEx &amp; $/kW, Sources &amp; Uses Tie, CfD Strike Revenue &amp; CFADS, Seabed/BOEM Lease Tail, P50/P90 DSCR, LLCR &amp; Sovereign CfD Counterparty Mix — Super-Engine #73 · 2,080 CANONICAL Fns!!)">Offshore Wind</button>
         <button id="open-nuclearsmr-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="nuclearsmr-panel" title="Audit Institutional Nuclear-SMR, Uprate &amp; Baseload Zero-Carbon Power-Plant Project-Finance Models (Thermal-to-Electric Efficiency, Baseload CF &amp; TWh Yield, Overnight CapEx &amp; $/kW, DOE LPO Sources &amp; Uses, 24/7 CFE PPA &amp; IRA §45U/§45Y PTC, NRC License Tail, NDTF Adequacy &amp; DSCR/LLCR — Super-Engine #74 · 2,090 CANONICAL Fns!!)">Nuclear SMR</button>
         <button id="open-rmbswarehouse-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="rmbswarehouse-panel" title="Audit Institutional Whole-Loan Mortgage Warehouse, Non-QM Jumbo &amp; RMBS-Securitization Credit-Facility Models (Eligible UPB &amp; Borrowing Base Bridge, MTM Haircut, Margin Call Gate, Wet/Aged Sublimits, WA FICO/LTV/DTI/DSCR, Carry Spread &amp; NII, RMBS Takeout Price, Seller/Servicer TNW &amp; Liquidity Covenants &amp; Originator Concentration — LANDMARK Super-Engine #75 · 2,100 CANONICAL Fns!!)">RMBS Warehouse</button>
+        <button id="open-fiberabs-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="fiberabs-panel" title="Audit Institutional Fiber-to-the-Home (FTTH) Broadband &amp; Fiber-Network ABS Credit Models (Passings/Subscribers Rollforwards, Penetration &amp; Monthly Churn, ARPU Revenue &amp; EBITDA Margin, Build/Drop Cost &amp; Unlevered Payback, ABS Tranche Sum, Debt/Passing, Net Leverage, ABS DSCR, ARD &amp; Reserves, MSA Concentration &amp; Overbuilder Overlap — Super-Engine #76 · 2,110 CANONICAL Fns!!)">Fiber ABS</button>
         <button id="open-dealroom-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="dealroom-panel" title="Run Unified 100-Pillar Institutional IC Deal-Room Diligence Suite &amp; Composite Score">IC Deal-Room Suite</button>
         <button id="open-model-diff-btn" class="mini-btn" type="button" title="Compare Excel Model v1 vs v2 cell-by-cell & formula-by-formula">Excel v1 vs v2 Diff</button>
         <button id="rollover-btn" class="mini-btn hidden" type="button">Compare Prior Q3 (Rollover)</button>
@@ -5931,6 +5932,37 @@
       </div>
     </section>
 
+    <!-- v20.1.0 (2,110 CANONICAL FUNCTIONS!! · 76th ENTERPRISE SUPER-ENGINE!!): Interactive FTTH Broadband & Fiber-Network ABS Drawer -->
+    <section id="fiberabs-panel" class="panel fiberabs-panel hidden" role="region" aria-label="Institutional FTTH Broadband &amp; Fiber-Network ABS Credit Audit">
+      <div class="panel-head">
+        <div class="pane-controls">
+          <h2>FTTH Broadband &amp; Fiber-Network ABS Credit Audit</h2>
+          <span id="fiberabs-summary" class="mono-sm" aria-live="polite"></span>
+        </div>
+        <div class="pane-controls">
+          <button id="fiberabs-export-xlsx-btn" class="mini-btn" type="button" disabled>Fiber ABS .xlsx</button>
+          <button id="fiberabs-copy-md-btn" class="mini-btn" type="button" disabled>Copy Fiber ABS Memo</button>
+          <button id="close-fiberabs-btn" class="mini-btn" type="button">Close</button>
+        </div>
+      </div>
+      <div id="fiberabs-summary-grid" class="covenants-grid"></div>
+      <div class="table-wrap">
+        <table class="audit-table">
+          <thead>
+            <tr>
+              <th>ID</th>
+              <th>FTTH Passings &amp; Penetration, Churn, ARPU Revenue &amp; EBITDA, Build/Drop Unit Economics, ABS Capital Structure, Leverage, DSCR, ARD &amp; MSA Overbuilder Risk</th>
+              <th>Expected</th>
+              <th>Actual</th>
+              <th>Cells</th>
+              <th>Status</th>
+            </tr>
+          </thead>
+          <tbody id="fiberabs-checks-tbody"></tbody>
+        </table>
+      </div>
+    </section>
+
     <!-- v3.0.0 / v12.2.0: Unified 100-Pillar Institutional IC Deal-Room Diligence Suite Drawer (100×1% = 100% EXACT!) -->
     <section id="dealroom-panel" class="panel dealroom-panel hidden">
       <div class="panel-head">
@@ -6206,7 +6238,7 @@
   </div>
 
   <footer class="footer">
-    <div><strong>Crossfoot v20.0.0</strong> &mdash; Automated mathematical tie-out (not a GAAP audit opinion or attestation). 100% client-side verification (<code>CSP connect-src 'none'</code>).</div>
+    <div><strong>Crossfoot v20.1.0</strong> &mdash; Automated mathematical tie-out (not a GAAP audit opinion or attestation). 100% client-side verification (<code>CSP connect-src 'none'</code>).</div>
   </footer>
 
   <script type="module" src="./main.js"></script>
