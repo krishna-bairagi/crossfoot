@@ -324,6 +324,8 @@ import {
   renderPharmaRoyaltyRnpvMarkdown,
   runTaxEquityFlipAudit,
   renderTaxEquityFlipMarkdown,
+  runGpuCloudSpvDebtAudit,
+  renderGpuCloudSpvDebtMarkdown,
   runSaasCohortAudit,
   runThreeStatementModelAudit,
   runValuationAudit,
@@ -480,6 +482,7 @@ import {
   exportShippingFleetDebtAuditXlsx,
   exportPharmaRoyaltyRnpvAuditXlsx,
   exportTaxEquityFlipAuditXlsx,
+  exportGpuCloudSpvDebtAuditXlsx,
   exportSaasCohortAuditXlsx,
   exportSensitivityXlsx,
   exportSurgicalAuditedXlsx,
@@ -716,6 +719,13 @@ const VALUE_FLAGS = new Set([
   "max-dro-pct",
   "min-backlev-dscr",
   "min-p99-dscr",
+  "max-gpu-ltv",
+  "max-useful-life",
+  "max-residual-pct",
+  "min-utilization",
+  "min-take-or-pay",
+  "max-pue",
+  "max-offtaker-pct",
   "currency",
   "rounding",
   "locale",
@@ -1398,6 +1408,9 @@ Usage:
   crossfoot taxeq <model.xlsx|csv|tsv|pdf>
     [--min-flip-irr <pct>] [--max-flip-years <yrs>] [--max-dro-pct <pct>] [--min-backlev-dscr <x>] [--min-p99-dscr <x>] [--materiality <$>] [--currency <ISO>] [--client <name>] [--period <label>] [--prepared-by <init>] [--reviewer <init>]
     [--out-xlsx <taxeq_flip_audit.xlsx>] [--out-memo <taxeq_flip_audit.md>] [--json] [--fail-on-red]
+  crossfoot gpuspv <model.xlsx|csv|tsv|pdf>
+    [--max-gpu-ltv <pct>] [--max-useful-life <yrs>] [--max-residual-pct <pct>] [--min-utilization <pct>] [--min-take-or-pay <pct>] [--max-pue <x>] [--min-dscr <x>] [--max-offtaker-pct <pct>] [--materiality <$>] [--currency <ISO>] [--client <name>] [--period <label>] [--prepared-by <init>] [--reviewer <init>]
+    [--out-xlsx <gpu_spv_audit.xlsx>] [--out-memo <gpu_spv_audit.md>] [--json] [--fail-on-red]
 
   crossfoot diligence <filing.pdf|ixbrl.htm|model.xlsx|csv> [companion.xlsx|pdf]
     [--period <label>] [--prior-period <label>] [--current-period <label>] [--materiality <$>]
@@ -1842,7 +1855,7 @@ export async function runCli(argv: string[]): Promise<number> {
 
   const matStr = String(flags.get("materiality") ?? "0");
   // RT23-19: Commands with decimal dollar materiality (`debt`, `captable`, `saas`, `fx`, `valuation`, `diligence`) validate materiality directly!
-  const DECIMAL_MAT_CMDS = new Set(["taxeq", "royalty", "shipping", "credebt", "carbon", "subline", "ppp", "eetc", "tradefin", "swf", "vdebt", "ldi", "alm", "fxderiv", "prime", "basel", "cmbs", "reins", "treasury", "attrib", "muni", "commodity", "fof", "clo", "rewaterfall", "abl", "convarb", "unitranche", "spinoff", "divrecap", "projfin", "rx", "capalloc", "bdc", "datacenter", "lending", "cloud", "edtech", "waste", "consulting", "entertainment", "marketplace", "chem", "wealth", "industrial", "agricpg", "healthcare", "media", "payments", "logistics", "defense", "auto", "semi", "pharma", "utility", "retail", "telecom", "airline", "bank", "reit", "extractive", "fundnav", "insurance", "saleleaseback", "securities", "govgrants", "securitize", "swcap", "capint", "convertible", "discops", "bondamort", "fairvalue", "equity", "cashflow", "consolidate", "provisions", "segment", "hedge", "goodwill", "pension", "cecl", "inventory", "ppe", "sbc", "tax", "revrec", "lease", "merger", "debt", "captable", "saas", "fx", "valuation", "diligence"]);
+  const DECIMAL_MAT_CMDS = new Set(["gpuspv", "taxeq", "royalty", "shipping", "credebt", "carbon", "subline", "ppp", "eetc", "tradefin", "swf", "vdebt", "ldi", "alm", "fxderiv", "prime", "basel", "cmbs", "reins", "treasury", "attrib", "muni", "commodity", "fof", "clo", "rewaterfall", "abl", "convarb", "unitranche", "spinoff", "divrecap", "projfin", "rx", "capalloc", "bdc", "datacenter", "lending", "cloud", "edtech", "waste", "consulting", "entertainment", "marketplace", "chem", "wealth", "industrial", "agricpg", "healthcare", "media", "payments", "logistics", "defense", "auto", "semi", "pharma", "utility", "retail", "telecom", "airline", "bank", "reit", "extractive", "fundnav", "insurance", "saleleaseback", "securities", "govgrants", "securitize", "swcap", "capint", "convertible", "discops", "bondamort", "fairvalue", "equity", "cashflow", "consolidate", "provisions", "segment", "hedge", "goodwill", "pension", "cecl", "inventory", "ppe", "sbc", "tax", "revrec", "lease", "merger", "debt", "captable", "saas", "fx", "valuation", "diligence"]);
   let materialityMicro = 0n;
   if (!DECIMAL_MAT_CMDS.has(cmd ?? "")) {
     if (!/^\d+$/.test(matStr)) {
@@ -22872,6 +22885,243 @@ export async function runCli(argv: string[]): Promise<number> {
       console.log(safeMd);
     }
     return flags.get("fail-on-red") && (taxEqReport.failCount > 0 || taxEqReport.overallStatus === "INCOMPLETE") ? 2 : 0;
+  }
+
+  if (cmd === "gpuspv") {
+    const ALLOWED_GPU_FLAGS = new Set([
+      "max-gpu-ltv",
+      "max-useful-life",
+      "max-residual-pct",
+      "min-utilization",
+      "min-take-or-pay",
+      "max-pue",
+      "min-dscr",
+      "max-offtaker-pct",
+      "materiality",
+      "currency",
+      "client",
+      "period",
+      "prepared-by",
+      "reviewer",
+      "out-xlsx",
+      "out-memo",
+      "json",
+      "fail-on-red",
+    ]);
+    const cleanErrVal = (v: unknown, maxLen = 200) =>
+      String(v ?? "").replace(/[\x00-\x1f\x7f-\x9f\u00AD\u061C\u200B-\u200F\u2028-\u202E\u2060-\u2069\uFEFF]/g, "?").slice(0, maxLen);
+    for (const k of flags.keys()) {
+      if (!ALLOWED_GPU_FLAGS.has(k)) {
+        console.error(`Error: Unknown flag '--${cleanErrVal(k)}' for 'crossfoot gpuspv'.`);
+        return 1;
+      }
+    }
+    const modelPath = positionals[0];
+    if (!modelPath || positionals.length > 1) {
+      console.error(
+        "Usage: crossfoot gpuspv <model.xlsx|csv|tsv|pdf> [--max-gpu-ltv <pct>] [--max-useful-life <yrs>] [--max-residual-pct <pct>] [--min-utilization <pct>] [--min-take-or-pay <pct>] [--max-pue <x>] [--min-dscr <x>] [--max-offtaker-pct <pct>] [--materiality <$>] [--currency <ISO>] [--client <name>] [--period <label>] [--prepared-by <init>] [--reviewer <init>] [--out-xlsx <path>] [--out-memo <path>] [--json] [--fail-on-red]",
+      );
+      return 1;
+    }
+
+    const VALID_GPU_CURRENCIES = new Set([
+      "USD", "EUR", "GBP", "JPY", "CAD", "AUD", "NZD", "CHF", "INR", "KRW", "SEK", "NOK", "DKK", "HKD", "SGD", "CNY", "ZAR", "BRL", "MXN", "TWD", "PLN", "AED", "SAR",
+    ]);
+    let gpuCurrency: string | undefined;
+    if (flags.has("currency")) {
+      const rawC = String(flags.get("currency") ?? "").trim().toUpperCase();
+      if (!VALID_GPU_CURRENCIES.has(rawC)) {
+        console.error(`Error: --currency must be a supported ISO-4217 code (got "${cleanErrVal(rawC)}").`);
+        return 1;
+      }
+      gpuCurrency = rawC;
+    }
+
+    const parseGpuOpt = (
+      name: string,
+      minVal: number,
+      maxVal: number,
+      sufRe: RegExp,
+      boundKind: "floor" | "ceiling",
+      boundNote: string,
+    ): number | undefined | "ERR" => {
+      if (!flags.has(name)) return undefined;
+      const raw = String(flags.get(name) ?? "").trim();
+      const s = raw.replace(sufRe, "").trim();
+      if (!/^[+-]?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?$/.test(s)) {
+        console.error(`Error: --${name} must be a finite number in [${minVal}, ${maxVal}] (got "${cleanErrVal(raw)}").`);
+        return "ERR";
+      }
+      const n = Number(s);
+      if (!Number.isFinite(n) || n < minVal || n > maxVal) {
+        console.error(`Error: --${name} must be in [${minVal}, ${maxVal}] (got "${cleanErrVal(raw)}").`);
+        if (Number.isFinite(n) && ((boundKind === "floor" && n < minVal) || (boundKind === "ceiling" && n > maxVal))) {
+          console.error(boundNote);
+        }
+        return "ERR";
+      }
+      return n;
+    };
+
+    const maxGpuLtvOpt = parseGpuOpt("max-gpu-ltv", 20, 85, /%$/, "ceiling", "NOTE: 85.0% is the non-overridable GPU silicon collateral advance-rate ceiling.");
+    if (maxGpuLtvOpt === "ERR") return 1;
+    const maxLifeOpt = parseGpuOpt("max-useful-life", 2, 6, /(?:y|yrs?|years?)$/i, "ceiling", "NOTE: 6.0 years is the non-overridable GPU silicon obsolescence useful-life ceiling.");
+    if (maxLifeOpt === "ERR") return 1;
+    const maxResidOpt = parseGpuOpt("max-residual-pct", 0, 35, /%$/, "ceiling", "NOTE: 35.0% is the non-overridable terminal GPU residual value ceiling.");
+    if (maxResidOpt === "ERR") return 1;
+    const minUtilOpt = parseGpuOpt("min-utilization", 70, 99, /%$/, "floor", "NOTE: 70.0% is the non-overridable AI compute cluster utilization break-even floor.");
+    if (minUtilOpt === "ERR") return 1;
+    const minTopOpt = parseGpuOpt("min-take-or-pay", 60, 100, /%$/, "floor", "NOTE: 60.0% is the non-overridable take-or-pay contracted revenue coverage floor.");
+    if (minTopOpt === "ERR") return 1;
+    const maxPueOpt = parseGpuOpt("max-pue", 1.05, 1.55, /x$/i, "ceiling", "NOTE: 1.55 is the non-overridable AI data-center PUE thermal ceiling.");
+    if (maxPueOpt === "ERR") return 1;
+    const minDscrOpt = parseGpuOpt("min-dscr", 1.1, 5, /x$/i, "floor", "NOTE: 1.10x is the non-overridable GPU SPV DSCR default covenant floor.");
+    if (minDscrOpt === "ERR") return 1;
+    const maxOfftakerOpt = parseGpuOpt("max-offtaker-pct", 10, 75, /%$/, "ceiling", "NOTE: 75.0% is the non-overridable single-offtaker concentration ceiling.");
+    if (maxOfftakerOpt === "ERR") return 1;
+
+    let matOpt: number | undefined;
+    if (flags.has("materiality")) {
+      const rawM = String(flags.get("materiality") ?? "").trim();
+      if (!/^\+?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?$/.test(rawM)) {
+        console.error(`Error: --materiality must be a non-negative finite number (got "${cleanErrVal(rawM)}").`);
+        return 1;
+      }
+      const mVal = Number(rawM);
+      if (!Number.isFinite(mVal) || mVal < 0 || mVal > 1e15) {
+        console.error(`Error: --materiality must be a finite number in [0, 1e15] (got "${cleanErrVal(rawM)}").`);
+        return 1;
+      }
+      matOpt = mVal;
+    }
+
+    for (const sf of ["client", "period", "prepared-by", "reviewer"] as const) {
+      if (flags.has(sf) && (typeof flags.get(sf) !== "string" || !String(flags.get(sf)).trim())) {
+        console.error(`Error: --${sf} requires a non-empty value.`);
+        return 1;
+      }
+    }
+
+    const rawOutXlsx = flags.get("out-xlsx");
+    const rawOutMemo = flags.get("out-memo");
+    const outXlsx = typeof rawOutXlsx === "string" ? rawOutXlsx.trim() : undefined;
+    const outMemo = typeof rawOutMemo === "string" ? rawOutMemo.trim() : undefined;
+    if (typeof rawOutXlsx === "string" && (!outXlsx || !outXlsx.toLowerCase().endsWith(".xlsx") || /^\.xlsx$/i.test(basename(outXlsx)))) {
+      console.error(`Error: --out-xlsx must end with .xlsx and have a filename (got "${cleanErrVal(rawOutXlsx)}").`);
+      return 1;
+    }
+    if (typeof rawOutMemo === "string" && (!outMemo || !/\.(?:md|markdown|txt)$/i.test(outMemo) || /^\.(?:md|markdown|txt)$/i.test(basename(outMemo)))) {
+      console.error(`Error: --out-memo must end with .md, .markdown, or .txt and have a filename (got "${cleanErrVal(rawOutMemo)}").`);
+      return 1;
+    }
+    const colErr = findOutputPathCollision([
+      ["out-xlsx", outXlsx],
+      ["out-memo", outMemo],
+    ]);
+    if (colErr) {
+      console.error(`Error: ${cleanErrVal(colErr)}`);
+      return 1;
+    }
+    try {
+      if (outXlsx) assertNotOverwritingInputs(outXlsx, [modelPath]);
+      if (outMemo) assertNotOverwritingInputs(outMemo, [modelPath]);
+    } catch (err) {
+      console.error(`Error: ${cleanErrVal(err instanceof Error ? err.message : String(err))}`);
+      return 1;
+    }
+
+    let xlsxModel: Parameters<typeof runGpuCloudSpvDebtAudit>[0]["xlsxModel"];
+    let pdfModel: Parameters<typeof runGpuCloudSpvDebtAudit>[0]["pdfModel"];
+    const mLow = modelPath.toLowerCase();
+    try {
+      if (mLow.endsWith(".xlsx")) {
+        const b = readBoundedFile(modelPath, MAX_XLSX_BYTES, "XLSX");
+        xlsxModel = await parseXlsxBytes(b, basename(modelPath));
+      } else if (mLow.endsWith(".csv") || mLow.endsWith(".tsv")) {
+        const b = readBoundedFile(modelPath, MAX_XLSX_BYTES, "CSV/TSV");
+        let txt: string;
+        try {
+          txt = new TextDecoder("utf-8", { fatal: true }).decode(b);
+        } catch {
+          console.error("Error: CSV/TSV model is not valid UTF-8.");
+          return 1;
+        }
+        xlsxModel = await parseCsvWorkbook(txt, basename(modelPath));
+      } else if (mLow.endsWith(".pdf")) {
+        const b = readBoundedFile(modelPath, MAX_PDF_BYTES, "PDF");
+        pdfModel = await extractPdfFinancials(b, pdfjs, { fileName: basename(modelPath) });
+      } else {
+        console.error("Error: input to 'crossfoot gpuspv' must be an .xlsx, .csv, .tsv, or .pdf AI Data-Center / GPU-Backed SPV model.");
+        return 1;
+      }
+    } catch (err) {
+      console.error(`Error reading '${cleanErrVal(modelPath)}': ${cleanErrVal(err instanceof Error ? err.message : String(err))}`);
+      return 1;
+    }
+
+    const engagement = {
+      clientName: typeof flags.get("client") === "string" ? String(flags.get("client")).trim() : undefined,
+      engagementPeriod: typeof flags.get("period") === "string" ? String(flags.get("period")).trim() : undefined,
+      preparedBy: typeof flags.get("prepared-by") === "string" ? String(flags.get("prepared-by")).trim() : undefined,
+      reviewer: typeof flags.get("reviewer") === "string" ? String(flags.get("reviewer")).trim() : undefined,
+    };
+
+    const gpuReport = runGpuCloudSpvDebtAudit({
+      xlsxModel,
+      pdfModel,
+      options: {
+        currency: gpuCurrency,
+        materiality: matOpt,
+        maxGpuLtvPct: maxGpuLtvOpt,
+        maxUsefulLifeYears: maxLifeOpt,
+        maxResidualPct: maxResidOpt,
+        minUtilizationPct: minUtilOpt,
+        minTakeOrPayPct: minTopOpt,
+        maxPue: maxPueOpt,
+        minDscrX: minDscrOpt,
+        maxOfftakerPct: maxOfftakerOpt,
+      },
+    });
+    const safeMd = renderGpuCloudSpvDebtMarkdown(gpuReport, engagement)
+      .replace(/\r\n?/g, "\n")
+      .replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f\u00AD\u061C\u200B-\u200F\u2028-\u202E\u2060-\u2069\uFEFF]/g, "?");
+    if (outXlsx) {
+      if (gpuReport.overallStatus === "INCOMPLETE") {
+        console.error("WARNING: GPU-Backed SPV Debt Audit is INCOMPLETE (0 checks); skipping empty --out-xlsx write.");
+      } else {
+        try {
+          writeFileSync(outXlsx, exportGpuCloudSpvDebtAuditXlsx(gpuReport, engagement));
+        } catch (err) {
+          console.error(`Error writing '${cleanErrVal(outXlsx)}': ${cleanErrVal(err instanceof Error ? err.message : String(err))}`);
+          return 1;
+        }
+      }
+    }
+    if (outMemo) {
+      if (gpuReport.overallStatus === "INCOMPLETE") {
+        console.error("WARNING: GPU-Backed SPV Debt Audit is INCOMPLETE (0 checks); skipping empty --out-memo write.");
+      } else {
+        try {
+          writeFileSync(outMemo, safeMd, "utf-8");
+        } catch (err) {
+          console.error(`Error writing '${cleanErrVal(outMemo)}': ${cleanErrVal(err instanceof Error ? err.message : String(err))}`);
+          return 1;
+        }
+      }
+    }
+
+    if (flags.get("json")) {
+      console.log(
+        JSON.stringify(gpuReport, null, 2).replace(
+          /[\x7f-\x9f\u00AD\u061C\u200B-\u200F\u2028-\u202E\u2060-\u2069\uFEFF]/g,
+          (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`,
+        ),
+      );
+    } else {
+      for (const w of gpuReport.warnings) console.error(`WARNING: ${cleanErrVal(w, 1024)}`);
+      console.log(safeMd);
+    }
+    return flags.get("fail-on-red") && (gpuReport.failCount > 0 || gpuReport.overallStatus === "INCOMPLETE") ? 2 : 0;
   }
 
   if (cmd === "covenants") {

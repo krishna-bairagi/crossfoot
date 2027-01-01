@@ -370,6 +370,9 @@ import {
   formatTaxEqMoney,
   renderTaxEquityFlipMarkdown,
   runTaxEquityFlipAudit,
+  formatGpuMoney,
+  renderGpuCloudSpvDebtMarkdown,
+  runGpuCloudSpvDebtAudit,
   formatChemUnitMoney,
   buildSaasAuditMemoMarkdown,
   buildSignOffLedgerCsv,
@@ -638,6 +641,7 @@ import {
   type ShipDebtAuditReport,
   type PharmaRoyaltyAuditReport,
   type TaxEquityFlipAuditReport,
+  type GpuSpvAuditReport,
   type ReviewerSignOff,
   type RoundingMode,
   type SaasCohortAuditReport,
@@ -796,6 +800,7 @@ import {
   exportShippingFleetDebtAuditXlsx,
   exportPharmaRoyaltyRnpvAuditXlsx,
   exportTaxEquityFlipAuditXlsx,
+  exportGpuCloudSpvDebtAuditXlsx,
   exportSaasCohortAuditXlsx,
   exportSensitivityXlsx,
   exportSurgicalAuditedXlsx,
@@ -1043,6 +1048,7 @@ interface StudioState {
   shippingReport: ShipDebtAuditReport | null;
   royaltyReport: PharmaRoyaltyAuditReport | null;
   taxEqReport: TaxEquityFlipAuditReport | null;
+  gpuSpvReport: GpuSpvAuditReport | null;
   dealRoomReport: DealRoomDiligenceReport | null;
   activeExcelRiskKind: string | null;
   excelRiskCursor: number;
@@ -1233,6 +1239,7 @@ const state: StudioState = {
   shippingReport: null,
   royaltyReport: null,
   taxEqReport: null,
+  gpuSpvReport: null,
   dealRoomReport: null,
   activeExcelRiskKind: null,
   excelRiskCursor: 0,
@@ -1994,6 +2001,8 @@ async function switchActiveBinderDoc(idx: number): Promise<void> {
   resetRoyaltyCopyState();
   state.taxEqReport = null;
   resetTaxEqCopyState();
+  state.gpuSpvReport = null;
+  resetGpuSpvCopyState();
   divRecapCopyGen++;
   if (divRecapCopyTimer) {
     clearTimeout(divRecapCopyTimer);
@@ -2220,6 +2229,8 @@ async function loadSamplePack(packId: string, opts?: { preserveBanner?: boolean 
   resetRoyaltyCopyState();
   state.taxEqReport = null;
   resetTaxEqCopyState();
+  state.gpuSpvReport = null;
+  resetGpuSpvCopyState();
   document.getElementById("binder-panel")?.classList.add("hidden");
   document.getElementById("model-diff-panel")?.classList.add("hidden");
   document.getElementById("export-model-diff-xlsx-btn")?.classList.add("hidden");
@@ -2557,6 +2568,12 @@ function recomputeReportAndRender(): void {
     else {
       state.taxEqReport = null;
       resetTaxEqCopyState();
+    }
+    const gpuSpvPanelSolo = document.getElementById("gpuspv-panel");
+    if (gpuSpvPanelSolo && !gpuSpvPanelSolo.classList.contains("hidden")) recomputeAndRenderGpuSpvPanel();
+    else {
+      state.gpuSpvReport = null;
+      resetGpuSpvCopyState();
     }
     return;
   }
@@ -3514,6 +3531,13 @@ function recomputeReportAndRender(): void {
   } else {
     state.taxEqReport = null;
     resetTaxEqCopyState();
+  }
+  const gpuSpvPanel = document.getElementById("gpuspv-panel");
+  if (gpuSpvPanel && !gpuSpvPanel.classList.contains("hidden")) {
+    recomputeAndRenderGpuSpvPanel();
+  } else {
+    state.gpuSpvReport = null;
+    resetGpuSpvCopyState();
   }
   // RT11-15: Keep #ixbrl-facts-view synced on materiality/rounding/recipe changes!
   if (state.ixbrlResult) {
@@ -4745,6 +4769,8 @@ function resetByodSessionState(): void {
   resetRoyaltyCopyState();
   state.taxEqReport = null;
   resetTaxEqCopyState();
+  state.gpuSpvReport = null;
+  resetGpuSpvCopyState();
   document.getElementById("binder-panel")?.classList.add("hidden");
   document.getElementById("model-diff-panel")?.classList.add("hidden");
   document.getElementById("export-model-diff-xlsx-btn")?.classList.add("hidden");
@@ -5759,6 +5785,7 @@ function wireEvents(): void {
       closeShippingPanel();
       closeRoyaltyPanel();
       closeTaxEqPanel();
+      closeGpuSpvPanel();
       return;
     }
 
@@ -6450,6 +6477,7 @@ function wireEvents(): void {
   wireShippingPanelEvents();
   wireRoyaltyPanelEvents();
   wireTaxEqPanelEvents();
+  wireGpuSpvPanelEvents();
   wireDealRoomPanelEvents();
   wireManualSnipDrag();
 }
@@ -6622,6 +6650,8 @@ function resetSensitivityAndRiskUi(): void {
   resetRoyaltyCopyState();
   state.taxEqReport = null;
   resetTaxEqCopyState();
+  state.gpuSpvReport = null;
+  resetGpuSpvCopyState();
   state.dealRoomReport = null;
   lastSensWorkbookFileName = "";
   const sensPanel = document.getElementById("sensitivity-panel");
@@ -8785,6 +8815,20 @@ function resetSensitivityAndRiskUi(): void {
   if (teGrid) clearChildren(teGrid);
   const teTbody = document.getElementById("taxeq-checks-tbody");
   if (teTbody) clearChildren(teTbody);
+  document.getElementById("gpuspv-panel")?.classList.add("hidden");
+  document.getElementById("open-gpuspv-btn")?.setAttribute("aria-expanded", "false");
+  state.gpuSpvReport = null;
+  const gpuSummary = document.getElementById("gpuspv-summary");
+  if (gpuSummary) gpuSummary.textContent = "";
+  const gpuExpBtn = document.getElementById("gpuspv-export-xlsx-btn") as HTMLButtonElement | null;
+  if (gpuExpBtn) gpuExpBtn.disabled = true;
+  const gpuCopyBtn = document.getElementById("gpuspv-copy-md-btn") as HTMLButtonElement | null;
+  resetGpuSpvCopyState();
+  if (gpuCopyBtn) gpuCopyBtn.disabled = true;
+  const gpuGrid = document.getElementById("gpuspv-summary-grid");
+  if (gpuGrid) clearChildren(gpuGrid);
+  const gpuTbody = document.getElementById("gpuspv-checks-tbody");
+  if (gpuTbody) clearChildren(gpuTbody);
   const autoGrid = document.getElementById("auto-summary-grid");
   if (autoGrid) clearChildren(autoGrid);
   const autoTbody = document.getElementById("auto-checks-tbody");
@@ -43654,6 +43698,255 @@ function wireTaxEqPanelEvents(): void {
       if (gen === taxEqCopyGen) {
         copyMdBtn.textContent = "Copy Tax-Equity Memo";
         showErrorBanner("Clipboard write blocked by browser — download Tax-Equity .xlsx instead.");
+      }
+    }
+  });
+}
+
+// ── LANDMARK v16.7.0 (HISTORIC 1,800 CANONICAL FNS · 45th ENTERPRISE SUPER-ENGINE): AI Data-Center & NeoCloud GPU-Backed SPV Debt Drawer ──
+let gpuSpvCopyGen = 0;
+let gpuSpvCopyTimer: ReturnType<typeof setTimeout> | null = null;
+
+function resetGpuSpvCopyState(): void {
+  gpuSpvCopyGen++;
+  if (gpuSpvCopyTimer) {
+    clearTimeout(gpuSpvCopyTimer);
+    gpuSpvCopyTimer = null;
+  }
+  const copyBtn = document.getElementById("gpuspv-copy-md-btn");
+  if (copyBtn) copyBtn.textContent = "Copy GPU SPV Memo";
+}
+
+function closeGpuSpvPanel(): void {
+  const panel = document.getElementById("gpuspv-panel");
+  const openBtn = document.getElementById("open-gpuspv-btn");
+  if (panel) panel.classList.add("hidden");
+  if (openBtn) openBtn.setAttribute("aria-expanded", "false");
+  resetGpuSpvCopyState();
+}
+
+function recomputeAndRenderGpuSpvPanel(): void {
+  const summaryEl = document.getElementById("gpuspv-summary");
+  const gridEl = document.getElementById("gpuspv-summary-grid");
+  const tbody = document.getElementById("gpuspv-checks-tbody");
+  const exportBtn = document.getElementById("gpuspv-export-xlsx-btn") as HTMLButtonElement | null;
+  const copyBtn = document.getElementById("gpuspv-copy-md-btn") as HTMLButtonElement | null;
+  if (!summaryEl || !gridEl || !tbody) return;
+  resetGpuSpvCopyState();
+  clearChildren(gridEl);
+  clearChildren(tbody);
+
+  const activePdfRaw = state.pdfModel && (state.pdfModel.tables.length > 0 || state.pdfModel.narrativeClaims.length > 0) ? state.pdfModel : undefined;
+  const activePdf = activePdfRaw
+    ? applyTableScaleOverrides(activePdfRaw, state.tableScaleOverrides, state.roundingMode)
+    : undefined;
+  if (!state.xlsxModel && !activePdf) {
+    summaryEl.textContent = "Upload an Excel (.xlsx / .csv) or PDF AI Data-Center / GPU-Backed SPV Debt model first.";
+    if (exportBtn) exportBtn.disabled = true;
+    if (copyBtn) copyBtn.disabled = true;
+    state.gpuSpvReport = null;
+    return;
+  }
+
+  const matDollars = Number(state.materialityMicro) / 1_000_000;
+  const matSelectEl = document.getElementById("materiality-select") as HTMLSelectElement | null;
+  const explicitZeroMat = Boolean(matSelectEl && matSelectEl.value === "custom" && matDollars === 0);
+  const report = runGpuCloudSpvDebtAudit({
+    xlsxModel: state.xlsxModel ?? undefined,
+    pdfModel: activePdf,
+    options: { materiality: matDollars > 0 ? matDollars : explicitZeroMat ? 0 : undefined },
+  });
+  state.gpuSpvReport = report;
+
+  if (report.overallStatus === "INCOMPLETE") {
+    summaryEl.textContent = report.warnings[0] || "No Institutional AI Data-Center / GPU-Backed SPV Debt model detected.";
+    if (exportBtn) exportBtn.disabled = true;
+    if (copyBtn) copyBtn.disabled = true;
+    return;
+  }
+  if (exportBtn) exportBtn.disabled = false;
+  if (copyBtn) copyBtn.disabled = false;
+
+  const m = report.metrics;
+  const ccy = m.currency || "USD";
+  const fm = (v?: number) => (v !== undefined && Number.isFinite(v) ? formatGpuMoney(v, ccy) : "—");
+  const fp = (v?: number) => (v !== undefined && Number.isFinite(v) ? `${v.toFixed(2)}%` : "—");
+  const fx = (v?: number) => (v !== undefined && Number.isFinite(v) ? `${v.toFixed(2)}x` : "—");
+  const warnSuffix = report.warnings.length > 0 ? ` · ⚠ ${report.warnings.length} note${report.warnings.length === 1 ? "" : "s"}` : "";
+  summaryEl.textContent = `GPU SPV ${m.gpuSpvScore}/100 (${m.gpuSpvGrade}) · ${report.overallStatus} · LTV ${fp(m.gpuLtvPct)} · Util ${fp(m.clusterUtilizationPct)} · PUE ${m.pueRatio !== undefined ? m.pueRatio.toFixed(2) : "—"} · DSCR ${fx(m.gpuSpvDscrX)} · ${report.passCount} Pass · ${report.warningCount} Watch · ${report.failCount} Fail${warnSuffix}`;
+
+  const cardSt = (list: GpuSpvAuditReport["checks"]): "PASS" | "WARNING" | "FAIL" | "N/A" =>
+    list.length === 0 ? "N/A" : list.some((c) => c.status === "FAIL") ? "FAIL" : list.some((c) => c.status === "WARNING") ? "WARNING" : "PASS";
+  const addCard = (title: string, status: "PASS" | "WARNING" | "FAIL" | "N/A", lines: string[]) => {
+    const card = el("div", "covenant-card");
+    const head = el("div", "covenant-card-head");
+    head.appendChild(el("strong", "", title));
+    head.appendChild(
+      el(
+        "span",
+        `sev-badge ${status === "FAIL" ? "sev-red" : status === "WARNING" ? "sev-amber" : status === "N/A" ? "" : "sev-green"}`,
+        status === "WARNING" ? "WATCH" : status,
+      ),
+    );
+    card.appendChild(head);
+    for (const ln of lines) card.appendChild(el("div", "mono-sm", ln));
+    gridEl.appendChild(card);
+  };
+
+  const cErr = report.checks.filter((c) => c.kind === "GPU_EVAL_ERROR");
+  const cCol = report.checks.filter((c) => c.kind === "GPU_COLLATERAL_LTV");
+  const cEco = report.checks.filter((c) => c.kind === "GPU_COMPUTE_ECONOMICS");
+  const cCrd = report.checks.filter((c) => c.kind === "GPU_SPV_CREDIT");
+  const cSch = report.checks.filter((c) => c.kind === "GPU_CLUSTER_SCHEDULE");
+
+  if (cErr.length > 0) {
+    addCard("Formula Integrity Gate", "FAIL", [
+      `${cErr.length} live formula error${cErr.length === 1 ? "" : "s"} detected on GPU SPV sheets`,
+      "GPU-backed SPV borrowing certificates cannot close until broken formulas are fixed",
+    ]);
+  }
+  addCard("GPU Collateral, LTV & Residual", cardSt(cCol), [
+    `GPUs: ${m.totalGpuCount !== undefined ? m.totalGpuCount.toLocaleString("en-US") : "—"} · HW Cost: ${fm(m.totalHardwareCost)} · SPV Debt: ${fm(m.gpuSpvDebt)}`,
+    `LTV: ${fp(m.gpuLtvPct)} · Useful Life: ${m.usefulLifeYears !== undefined ? `${m.usefulLifeYears.toFixed(1)} yrs` : "—"} · Residual: ${fp(m.residualValuePct)}`,
+  ]);
+  addCard("Compute Economics & Power", cardSt(cEco), [
+    `Rate: ${m.effectiveRatePerGpuHr !== undefined ? `${ccy} ${m.effectiveRatePerGpuHr.toFixed(2)}/hr` : "—"} · Util: ${fp(m.clusterUtilizationPct)} · Take-or-Pay: ${fp(m.takeOrPayCoveragePct)}`,
+    `IT Power: ${m.totalItPowerMw !== undefined ? `${m.totalItPowerMw.toFixed(1)} MW` : "—"} · PUE: ${m.pueRatio !== undefined ? m.pueRatio.toFixed(2) : "—"} · EBITDA: ${fm(m.annualClusterEbitda)}`,
+  ]);
+  addCard("SPV DSCR, Tenor & Concentration", cardSt(cCrd), [
+    `SPV DSCR: ${fx(m.gpuSpvDscrX)} · Debt Service: ${fm(m.annualSpvDebtService)}`,
+    `Debt Tenor: ${m.debtTenorYears !== undefined ? `${m.debtTenorYears.toFixed(1)}y` : "—"} vs Contract: ${m.contractTermYears !== undefined ? `${m.contractTermYears.toFixed(1)}y` : "—"} · Top Offtaker: ${fp(m.singleOfftakerPct)}`,
+  ]);
+  if (cSch.length > 0) {
+    addCard("GPU Cluster Fleet Schedule", cardSt(cSch), [
+      `Clusters: ${m.clusterCount} · Schedule GPUs: ${m.scheduleTotalGpuCount !== undefined ? m.scheduleTotalGpuCount.toLocaleString("en-US") : "—"}`,
+      `Schedule Cost: ${fm(m.scheduleTotalHardwareCost)} · Debt: ${fm(m.scheduleTotalDebt)}`,
+    ]);
+  }
+
+  const fmtVal = (v: number | undefined, unit: GpuSpvAuditReport["checks"][number]["unit"], c: string) => {
+    if (v === undefined || !Number.isFinite(v)) return "—";
+    if (unit === "PCT") return `${v.toFixed(2)}%`;
+    if (unit === "X") return `${v.toFixed(2)}x`;
+    if (unit === "YRS") return `${v.toFixed(1)} yrs`;
+    if (unit === "COUNT") return v.toLocaleString("en-US", { maximumFractionDigits: 0 });
+    if (unit === "MW") return `${v.toFixed(1)} MW`;
+    if (unit === "RATE_HR") return `${c} ${v.toFixed(2)}/hr`;
+    if (unit === "RATE_MWH") return `${c} ${v.toFixed(2)}/MWh`;
+    return formatGpuMoney(v, c);
+  };
+
+  const validSheetNames = new Set((state.xlsxModel?.sheets ?? []).map((s) => s.name.toLowerCase()));
+  for (const c of report.checks) {
+    const tr = el("tr");
+    tr.appendChild(el("td", "mono-sm", c.id));
+    const tdDesc = el("td");
+    tdDesc.appendChild(el("div", "fw-600", c.title));
+    tdDesc.appendChild(el("div", "mono-sm muted", c.detail));
+    tr.appendChild(tdDesc);
+    tr.appendChild(el("td", "mono-sm", fmtVal(c.expectedValue, c.unit, c.currency || ccy)));
+    tr.appendChild(el("td", "mono-sm", fmtVal(c.actualValue, c.unit, c.currency || ccy)));
+    const tdRefs = el("td");
+    const seenRefKeys = new Set<string>();
+    const uniqRefs = c.refs.filter((r) => {
+      const k = `${r.sourceKind ?? "xlsx"}:${r.sheet}!${r.address}`;
+      if (seenRefKeys.has(k)) return false;
+      seenRefKeys.add(k);
+      return true;
+    });
+    if (uniqRefs.length === 0) {
+      tdRefs.appendChild(el("span", "mono-sm muted", "—"));
+    } else {
+      uniqRefs.forEach((r, idx) => {
+        if (idx > 0) tdRefs.appendChild(document.createTextNode(" "));
+        if (r.sourceKind !== "pdf" && validSheetNames.has(r.sheet.toLowerCase())) {
+          const btn = el("button", "cell-jump-btn mono-sm", `${r.sheet}!${r.address}`);
+          btn.type = "button";
+          btn.addEventListener("click", () => jumpToWorkbookCell(r.sheet, r.address));
+          tdRefs.appendChild(btn);
+        } else {
+          const refText = r.sourceKind === "pdf" ? `${r.sheet} (${r.address})` : `${r.sheet}!${r.address}`;
+          tdRefs.appendChild(el("span", "mono-sm muted", refText));
+        }
+      });
+    }
+    tr.appendChild(tdRefs);
+    const tdSt = el("td");
+    tdSt.appendChild(
+      el(
+        "span",
+        `sev-badge ${c.status === "FAIL" ? "sev-red" : c.status === "WARNING" ? "sev-amber" : "sev-green"}`,
+        c.status === "WARNING" ? "WATCH" : c.status,
+      ),
+    );
+    tr.appendChild(tdSt);
+    tbody.appendChild(tr);
+  }
+}
+
+function wireGpuSpvPanelEvents(): void {
+  const openBtn = document.getElementById("open-gpuspv-btn");
+  const closeBtn = document.getElementById("close-gpuspv-btn");
+  const panel = document.getElementById("gpuspv-panel");
+  const exportXlsxBtn = document.getElementById("gpuspv-export-xlsx-btn");
+  const copyMdBtn = document.getElementById("gpuspv-copy-md-btn");
+
+  openBtn?.addEventListener("click", () => {
+    if (!panel) return;
+    const isHidden = panel.classList.contains("hidden");
+    if (isHidden) {
+      panel.classList.remove("hidden");
+      openBtn.setAttribute("aria-expanded", "true");
+      recomputeAndRenderGpuSpvPanel();
+    } else {
+      closeGpuSpvPanel();
+    }
+  });
+  closeBtn?.addEventListener("click", () => closeGpuSpvPanel());
+
+  exportXlsxBtn?.addEventListener("click", () => {
+    if (!state.gpuSpvReport) recomputeAndRenderGpuSpvPanel();
+    if (!state.gpuSpvReport || state.gpuSpvReport.overallStatus === "INCOMPLETE") return;
+    try {
+      const bytes = exportGpuCloudSpvDebtAuditXlsx(state.gpuSpvReport, state.engagement);
+      const base =
+        state.gpuSpvReport.sourceName
+          .replace(/\.(?:xlsx|csv|tsv|pdf)$/i, "")
+          .replace(/[^A-Za-z0-9._-]+/g, "_")
+          .replace(/^\.+/, "")
+          .slice(0, 48) || "gpu_spv_debt";
+      triggerDownload(bytes, `${base}_GPU_SPV_Audit.xlsx`, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+    } catch (err) {
+      showErrorBanner(`GPU SPV .xlsx export failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  });
+
+  copyMdBtn?.addEventListener("click", async () => {
+    if (!state.gpuSpvReport) recomputeAndRenderGpuSpvPanel();
+    if (!state.gpuSpvReport || state.gpuSpvReport.overallStatus === "INCOMPLETE") return;
+    const gen = ++gpuSpvCopyGen;
+    if (gpuSpvCopyTimer) {
+      clearTimeout(gpuSpvCopyTimer);
+      gpuSpvCopyTimer = null;
+    }
+    const md = renderGpuCloudSpvDebtMarkdown(state.gpuSpvReport, state.engagement)
+      .replace(/\r\n?/g, "\n")
+      .replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f\u00AD\u061C\u200B-\u200F\u2028-\u202E\u2060-\u2069\uFEFF]/g, "?");
+    copyMdBtn.textContent = "Copy GPU SPV Memo";
+    try {
+      await navigator.clipboard.writeText(md);
+      if (gen !== gpuSpvCopyGen || panel?.classList.contains("hidden")) return;
+      copyMdBtn.textContent = "Copied GPU SPV Memo ✓";
+      if (gpuSpvCopyTimer) clearTimeout(gpuSpvCopyTimer);
+      gpuSpvCopyTimer = setTimeout(() => {
+        if (gen !== gpuSpvCopyGen) return;
+        copyMdBtn.textContent = "Copy GPU SPV Memo";
+        gpuSpvCopyTimer = null;
+      }, 2000);
+    } catch {
+      if (gen === gpuSpvCopyGen) {
+        copyMdBtn.textContent = "Copy GPU SPV Memo";
+        showErrorBanner("Clipboard write blocked by browser — download GPU SPV .xlsx instead.");
       }
     }
   });

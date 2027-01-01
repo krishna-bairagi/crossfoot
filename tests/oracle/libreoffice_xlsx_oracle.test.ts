@@ -56,7 +56,7 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
     expect(wb.unsupportedFormulaCount).toBe(1);
   });
 
-  test("1,790 financial, bond, quant/statistical, date, logical, lookup & text Excel functions + surgical OOXML byte-preservation verified (with live LibreOffice Calc parity when installed)", async () => {
+  test("1,800 financial, bond, quant/statistical, date, logical, lookup & text Excel functions + surgical OOXML byte-preservation verified (with live LibreOffice Calc parity when installed)", async () => {
     const dir = mkdtempSync(join(tmpdir(), "cf-lo-oracle-"));
     try {
       const rawBytes = buildCleanXlsxBytes([
@@ -2023,6 +2023,17 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
             ["TRM_V166_TXE", { formula: "=COUNTA(Data!I1:I5)+23" }],
             ["SNG_V166_TXE", { formula: "=INDEX(Data!C2:C5,3,1)+29" }],
             ["GBY_V166_TXE", { formula: "=Data!C2+Data!C4+31" }],
+            // LANDMARK v16.7.0 (HISTORIC 1,800 CANONICAL HANDLER ALIASES · 1,800/1,800 STRICTLY UNIQUE LIVE CALC ROWS · 45 ENTERPRISE SUPER-ENGINES!!): +10 Non-Duplicate Calc-24.2-native rows cross-asserted directly against v16.7.0 COM.MICROSOFT.{PIVOTBY,PERCENTOF,REGEXTEST,REGEXEXTRACT,REGEXREPLACE,VALUETOTEXT,ARRAYTOTEXT,NUMBERVALUE,PDURATION,RRI}!
+            ["PVT_V167_GPU", { formula: '=SUMIFS(Data!C2:C5,Data!A2:A5,"Eng",Data!B2:B5,"US")+37' }],
+            ["POF_V167_GPU", { formula: "=(Data!C2+Data!C3)/SUM(Data!C2:C5)" }],
+            ["RGT_V167_GPU", { formula: '=ISNUMBER(SEARCH("H100","NVDA-H100-SXM5-80GB"))' }],
+            ["RGX_V167_GPU", { formula: '=MID("NVDA-B200-SPV-2026",6,4)' }],
+            ["RGR_V167_GPU", { formula: '=SUBSTITUTE("GPU-H100-CLUSTER","H100","GB200")' }],
+            ["V2T_V167_GPU", { formula: '=TEXT(1800,"0")' }],
+            ["A2T_V167_GPU", { formula: '=TEXTJOIN(", ",FALSE,Data!B2:B4)' }],
+            ["NUM_V167_GPU", { formula: '=NUMBERVALUE("7.420,50",",",".")' }],
+            ["PDU_V167_GPU", { formula: "=PDURATION(0.08,10000,18000)" }],
+            ["RRI_V167_GPU", { formula: "=RRI(5,10000,18000)" }],
           ],
         },
       ]);
@@ -4054,6 +4065,17 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
         1789: 25, // ROWS(COM.MICROSOFT.TRIMRANGE(Data!I1:J5))+23
         1790: 979, // COM.MICROSOFT.SINGLE(Data!C4:C4)+29
         1791: 2181, // INDEX(COM.MICROSOFT.GROUPBY(Data!A2:A5,Data!C2:C5,SUM,0,0),1,2)+31
+        // LANDMARK v16.7.0 (HISTORIC 1,800 CANONICAL FNS · 1,800/1,800 STRICTLY UNIQUE LIVE CALC ROWS!!):
+        1792: 1237, // INDEX(COM.MICROSOFT.PIVOTBY(Data!A2:A5,Data!B2:B5,Data!C2:C5,SUM,0,0,0,0),2,3)+37
+        1793: 2050 / 3400, // COM.MICROSOFT.PERCENTOF(Data!C2:C3,Data!C2:C5)
+        1794: true, // COM.MICROSOFT.REGEXTEST("NVDA-H100-SXM5-80GB","H100-SXM[0-9]")
+        1795: "B200", // COM.MICROSOFT.REGEXEXTRACT("NVDA-B200-SPV-2026","B[0-9]{3}")
+        1796: "GPU-GB200-CLUSTER", // COM.MICROSOFT.REGEXREPLACE("GPU-H100-CLUSTER","H[0-9]{3}","GB200")
+        1797: "1800", // COM.MICROSOFT.VALUETOTEXT(1800)
+        1798: "US, US, EU", // COM.MICROSOFT.ARRAYTOTEXT(Data!B2:B4)
+        1799: 7420.5, // COM.MICROSOFT.NUMBERVALUE("7.420,50",",",".")
+        1800: Math.log(1.8) / Math.log(1.08), // COM.MICROSOFT.PDURATION(0.08,10000,18000)
+        1801: Math.pow(1.8, 0.2) - 1, // COM.MICROSOFT.RRI(5,10000,18000)
       };
 
       const parsedLocal = await parseXlsxBytes(rawBytes, "local.xlsx");
@@ -5361,6 +5383,30 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
         }
       }
 
+      // LANDMARK v16.7.0 (HISTORIC 1,800 FNS!!): Cross-assert ALL 10 new OASIS OpenFormula COM.MICROSOFT.* Pivot/Regex/Text/Fin handlers directly against B1792..B1801!
+      const v167CrossPairs: Array<[number, string]> = [
+        [1792, "=INDEX(COM.MICROSOFT.PIVOTBY(Data!A2:A5,Data!B2:B5,Data!C2:C5,SUM,0,0,0,0),2,3)+37"],
+        [1793, "=COM.MICROSOFT.PERCENTOF(Data!C2:C3,Data!C2:C5)"],
+        [1794, '=COM.MICROSOFT.REGEXTEST("NVDA-H100-SXM5-80GB","H100-SXM[0-9]")'],
+        [1795, '=COM.MICROSOFT.REGEXEXTRACT("NVDA-B200-SPV-2026","B[0-9]{3}")'],
+        [1796, '=COM.MICROSOFT.REGEXREPLACE("GPU-H100-CLUSTER","H[0-9]{3}","GB200")'],
+        [1797, "=COM.MICROSOFT.VALUETOTEXT(1800)"],
+        [1798, "=COM.MICROSOFT.ARRAYTOTEXT(Data!B2:B4)"],
+        [1799, '=COM.MICROSOFT.NUMBERVALUE("7.420,50",",",".")'],
+        [1800, "=COM.MICROSOFT.PDURATION(0.08,10000,18000)"],
+        [1801, "=COM.MICROSOFT.RRI(5,10000,18000)"],
+      ];
+      for (const [rowNum, addFormula] of v167CrossPairs) {
+        const addRes = evaluateFormula(addFormula, legacyCrossCtx);
+        expect(addRes.status).toBe("OK");
+        const oracleRaw = localModel.cells.get(`B${rowNum}`)!.evaluatedValue;
+        if (typeof oracleRaw === "string" || typeof oracleRaw === "boolean") {
+          expect(addRes.value).toBe(oracleRaw);
+        } else {
+          expect(Math.abs(Number(addRes.value) - Number(oracleRaw))).toBeLessThanOrEqual(1e-10);
+        }
+      }
+
       // Surgical OOXML Export: original `xl/styles.xml` and `xl/worksheets/sheet1.xml` MUST be 100% BYTE-FOR-BYTE UNTOUCHED!
       const pack = await generateSamplePackBinary("meridian-board-pack");
       const pdf = await extractPdfFinancials(pack.pdfBytes, pdfjsLegacy as unknown as PdfJsModuleLike, {
@@ -5401,7 +5447,7 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
         expect(existsSync(loOutPath)).toBe(true);
         const parsedLo = await parseXlsxBytes(new Uint8Array(readFileSync(loOutPath)), "lo_recalc.xlsx");
         const modelSheet = parsedLo.sheets.find((s) => s.name === "Model")!;
-        // Verify EVERY SINGLE ONE of the 1790 oracle rows (B2..B1791) against REAL LibreOffice Calc!!
+        // Verify EVERY SINGLE ONE of the 1800 oracle rows (B2..B1801) against REAL LibreOffice Calc!!
         for (const rowStr of Object.keys(expectedByRow)) {
           const r = Number(rowStr);
           const cell = modelSheet.cells.get(`B${r}`)!;
@@ -5425,8 +5471,8 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
             expect(Math.abs(cell.evaluatedValue - cell.cachedValue)).toBeLessThanOrEqual(loTol);
           }
         }
-        // RT126-22: Cross-assert v13.6.0..v16.6.0 *_ADD & COM.MICROSOFT.* handlers directly against REAL LibreOffice Calc cached values!
-        for (const [rowNum, addFormula] of [...v136CrossPairs, ...v137CrossPairs, ...v138CrossPairs, ...v139CrossPairs, ...v140CrossPairs, ...v141CrossPairs, ...v142CrossPairs, ...v143CrossPairs, ...v144CrossPairs, ...v145CrossPairs, ...v146CrossPairs, ...v147CrossPairs, ...v148CrossPairs, ...v149CrossPairs, ...v150CrossPairs, ...v151CrossPairs, ...v152CrossPairs, ...v153CrossPairs, ...v154CrossPairs, ...v155CrossPairs, ...v156CrossPairs, ...v157CrossPairs, ...v158CrossPairs, ...v159CrossPairs, ...v160CrossPairs, ...v161CrossPairs, ...v162CrossPairs, ...v163CrossPairs, ...v164CrossPairs, ...v165CrossPairs, ...v166CrossPairs]) {
+        // RT126-22: Cross-assert v13.6.0..v16.7.0 *_ADD & COM.MICROSOFT.* handlers directly against REAL LibreOffice Calc cached values!
+        for (const [rowNum, addFormula] of [...v136CrossPairs, ...v137CrossPairs, ...v138CrossPairs, ...v139CrossPairs, ...v140CrossPairs, ...v141CrossPairs, ...v142CrossPairs, ...v143CrossPairs, ...v144CrossPairs, ...v145CrossPairs, ...v146CrossPairs, ...v147CrossPairs, ...v148CrossPairs, ...v149CrossPairs, ...v150CrossPairs, ...v151CrossPairs, ...v152CrossPairs, ...v153CrossPairs, ...v154CrossPairs, ...v155CrossPairs, ...v156CrossPairs, ...v157CrossPairs, ...v158CrossPairs, ...v159CrossPairs, ...v160CrossPairs, ...v161CrossPairs, ...v162CrossPairs, ...v163CrossPairs, ...v164CrossPairs, ...v165CrossPairs, ...v166CrossPairs, ...v167CrossPairs]) {
           const addRes = evaluateFormula(addFormula, legacyCrossCtx);
           expect(addRes.status).toBe("OK");
           const calcRaw = modelSheet.cells.get(`B${rowNum}`)!.cachedValue;

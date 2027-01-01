@@ -1339,6 +1339,8 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     "ISDATE_ADD", "ISEMAIL_ADD", "ISURL_ADD", "EPOCHTODATE_ADD",
     // v15.9.0 (1,720 CANONICAL FNS!!): +5 Unary Coercion *_ADD broadcast
     "TO_TEXT_ADD", "TO_PERCENT_ADD", "TO_DOLLARS_ADD", "TO_PURE_NUMBER_ADD", "TO_DATE_ADD",
+    // LANDMARK v16.7.0 (HISTORIC 1,800 CANONICAL FNS!!): 1-arg COM.MICROSOFT.* broadcast
+    "COM.MICROSOFT.NUMBERVALUE", "COM.MICROSOFT.VALUETOTEXT",
   ]);
   // RT36-04 + RT37-15 + RT42-14 + v5.4.0: Full multi-arg elementwise broadcast inside ARRAYFORMULA!
   const ELEMENTWISE_MULTIARG_FNS = new Set([
@@ -1373,6 +1375,9 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     "GTE_ADD", "LT_ADD", "LTE_ADD", "ISBETWEEN_ADD", "EPOCHTODATE_ADD",
     // v15.8.0 (1,710 CANONICAL FNS!!): +5 Multi-Arg Regex & Text-Conversion *_ADD broadcast
     "REGEXMATCH_ADD", "REGEXTEST_ADD", "REGEXEXTRACT_ADD", "REGEXREPLACE_ADD", "VALUETOTEXT_ADD",
+    // LANDMARK v16.7.0 (HISTORIC 1,800 CANONICAL FNS!!): COM.MICROSOFT.* Regex/NumberValue/Fin broadcast
+    "COM.MICROSOFT.REGEXTEST", "COM.MICROSOFT.REGEXEXTRACT", "COM.MICROSOFT.REGEXREPLACE",
+    "COM.MICROSOFT.VALUETOTEXT", "COM.MICROSOFT.NUMBERVALUE", "COM.MICROSOFT.PDURATION", "COM.MICROSOFT.RRI",
     "DAYS360_ADD", "BASE_ADD", "DECIMAL_ADD",
     "T.INV.LT", "CHISQ.INV.LT", "F.INV.LT", "ROMAN_ADD", "COMBINA_ADD", "PERMUTATIONA_ADD",
     "NORM.DIST.LT", "LOGNORM.DIST.LT", "GAMMA.DIST.LT", "BINOM.DIST.LT", "POISSON.DIST.LT",
@@ -1586,6 +1591,13 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       fn === "REGEXEXTRACT_ADD" ||
       fn === "REGEXREPLACE_ADD" ||
       fn === "VALUETOTEXT_ADD" ||
+      fn === "COM.MICROSOFT.REGEXTEST" ||
+      fn === "COM.MICROSOFT.REGEXEXTRACT" ||
+      fn === "COM.MICROSOFT.REGEXREPLACE" ||
+      fn === "COM.MICROSOFT.VALUETOTEXT" ||
+      fn === "COM.MICROSOFT.NUMBERVALUE" ||
+      fn === "COM.MICROSOFT.PDURATION" ||
+      fn === "COM.MICROSOFT.RRI" ||
       fn === "TO_TEXT_ADD" ||
       fn === "TO_PERCENT_ADD" ||
       fn === "TO_DOLLARS_ADD" ||
@@ -1615,6 +1627,13 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       fn === "REGEXEXTRACT_ADD" ||
       fn === "REGEXREPLACE_ADD" ||
       fn === "VALUETOTEXT_ADD" ||
+      fn === "COM.MICROSOFT.REGEXTEST" ||
+      fn === "COM.MICROSOFT.REGEXEXTRACT" ||
+      fn === "COM.MICROSOFT.REGEXREPLACE" ||
+      fn === "COM.MICROSOFT.VALUETOTEXT" ||
+      fn === "COM.MICROSOFT.NUMBERVALUE" ||
+      fn === "COM.MICROSOFT.PDURATION" ||
+      fn === "COM.MICROSOFT.RRI" ||
       fn === "TO_TEXT_ADD" ||
       fn === "TO_PERCENT_ADD" ||
       fn === "TO_DOLLARS_ADD" ||
@@ -1714,7 +1733,7 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
             row.push(null);
           } else if (res.status === "UNSUPPORTED") {
             return res;
-          } else if (fn === "REGEXEXTRACT_ADD" && res.matrix && (res.matrix.length > 1 || (res.matrix[0]?.length ?? 0) > 1)) {
+          } else if ((fn === "REGEXEXTRACT_ADD" || fn === "COM.MICROSOFT.REGEXEXTRACT") && res.matrix && (res.matrix.length > 1 || (res.matrix[0]?.length ?? 0) > 1)) {
             // RT148-19: Multi-match / multi-group spills cannot nest inside ARRAYFORMULA elementwise cells!
             matrixErrors[`${r},${c}`] = "#VALUE!";
             row.push(null);
@@ -5920,16 +5939,17 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     }
     case "PDURATION":
     case "PDURATION_ADD":
+    case "COM.MICROSOFT.PDURATION":
     case "G_DURATION":
     case "G_DURATION_ADD":
     case "LEGACY.G_DURATION":
     case "LEGACY.PDURATION": {
       if (args.length !== 3) return { status: "ERROR", errorCode: "#VALUE!" };
-      const isLegacyPdur = fn === "LEGACY.PDURATION" || fn === "LEGACY.G_DURATION" || fn === "PDURATION_ADD" || fn === "G_DURATION_ADD";
+      const isLegacyPdur = fn === "LEGACY.PDURATION" || fn === "LEGACY.G_DURATION" || fn === "PDURATION_ADD" || fn === "G_DURATION_ADD" || fn === "COM.MICROSOFT.PDURATION";
       if (isLegacyPdur && args.some((a) => a.kind === "empty_arg")) return { status: "ERROR", errorCode: "#VALUE!" };
-      if (fn === "G_DURATION_ADD" && args.some((a) => has3dRef(a, ctx))) return { status: "ERROR", errorCode: "#VALUE!" };
+      if ((fn === "G_DURATION_ADD" || fn === "COM.MICROSOFT.PDURATION") && args.some((a) => has3dRef(a, ctx, 0, true))) return { status: "ERROR", errorCode: "#VALUE!" };
       const evalGdurArg = (a: ExprNode): EvalResult => {
-        if (fn !== "G_DURATION_ADD") return evaluateAst(a, ctx);
+        if (fn !== "G_DURATION_ADD" && fn !== "COM.MICROSOFT.PDURATION") return evaluateAst(a, ctx);
         const refN = a.kind === "name" ? (resolveAstToRefNode(a, ctx) ?? a) : a;
         if (refN.kind === "range") {
           if (refN.start.col !== refN.end.col || refN.start.row !== refN.end.row) return { status: "ERROR", errorCode: "#VALUE!" };
@@ -5970,15 +5990,19 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     }
     case "RRI":
     case "RRI_ADD":
+    case "COM.MICROSOFT.RRI":
     case "LEGACY.RRI": {
       if (args.length !== 3) return { status: "ERROR", errorCode: "#VALUE!" };
-      const isStrictRri = fn === "LEGACY.RRI" || fn === "RRI_ADD";
+      const isStrictRri = fn === "LEGACY.RRI" || fn === "RRI_ADD" || fn === "COM.MICROSOFT.RRI";
       if (isStrictRri && args.some((a) => a.kind === "empty_arg")) return { status: "ERROR", errorCode: "#VALUE!" };
-      const nRes = evaluateAst(args[0]!, ctx);
+      if (fn === "COM.MICROSOFT.RRI" && args.some((a) => has3dRef(a, ctx, 0, true))) return { status: "ERROR", errorCode: "#VALUE!" };
+      const evalRriArg = (a: ExprNode): EvalResult =>
+        fn === "COM.MICROSOFT.RRI" ? evalStrictAddScalar(a, ctx, true) : evaluateAst(a, ctx);
+      const nRes = evalRriArg(args[0]!);
       if (nRes.status !== "OK") return nRes;
-      const pvRes = evaluateAst(args[1]!, ctx);
+      const pvRes = evalRriArg(args[1]!);
       if (pvRes.status !== "OK") return pvRes;
-      const fvRes = evaluateAst(args[2]!, ctx);
+      const fvRes = evalRriArg(args[2]!);
       if (fvRes.status !== "OK") return fvRes;
       if (nRes.lambda || pvRes.lambda || fvRes.lambda) return { status: "ERROR", errorCode: "#VALUE!" };
       if (isStrictRri && (typeof nRes.value === "boolean" || typeof pvRes.value === "boolean" || typeof fvRes.value === "boolean")) {
@@ -12895,15 +12919,19 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     }
     case "NUMBERVALUE":
     case "NUMBERVALUE_ADD":
+    case "COM.MICROSOFT.NUMBERVALUE":
     case "LEGACY.NUMBERVALUE": {
       if (args.length < 1 || args.length > 3) return { status: "ERROR", errorCode: "#VALUE!" };
-      if ((fn === "LEGACY.NUMBERVALUE" || fn === "NUMBERVALUE_ADD") && args.some((a) => a.kind === "empty_arg")) return { status: "ERROR", errorCode: "#VALUE!" };
-      const r0 = evaluateAst(args[0]!, ctx);
+      if ((fn === "LEGACY.NUMBERVALUE" || fn === "NUMBERVALUE_ADD" || fn === "COM.MICROSOFT.NUMBERVALUE") && args.some((a) => a.kind === "empty_arg")) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (fn === "COM.MICROSOFT.NUMBERVALUE" && args.some((a) => has3dRef(a, ctx, 0, true))) return { status: "ERROR", errorCode: "#VALUE!" };
+      const evalNvArg = (a: ExprNode): EvalResult =>
+        fn === "COM.MICROSOFT.NUMBERVALUE" ? evalStrictAddScalar(a, ctx, true) : evaluateAst(a, ctx);
+      const r0 = evalNvArg(args[0]!);
       if (r0.status !== "OK") return r0;
       if (r0.lambda || typeof r0.value === "boolean") return { status: "ERROR", errorCode: "#VALUE!" };
       let decSep = ".";
       if (args[1] && args[1].kind !== "empty_arg") {
-        const r1 = evaluateAst(args[1], ctx);
+        const r1 = evalNvArg(args[1]);
         if (r1.status !== "OK") return r1;
         if (r1.lambda || typeof r1.value === "boolean") return { status: "ERROR", errorCode: "#VALUE!" };
         const dStr = toExcelText(r1.value);
@@ -12913,7 +12941,7 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       // RT18-14 + RT107-02: When 3rd arg `group_separator` is omitted (and `decSep === ","`) OR explicitly `""`, disable group separator cleanly!
       let grpSep = decSep === "," ? "" : ",";
       if (args[2] && args[2].kind !== "empty_arg") {
-        const r2 = evaluateAst(args[2], ctx);
+        const r2 = evalNvArg(args[2]);
         if (r2.status !== "OK") return r2;
         if (r2.lambda || typeof r2.value === "boolean") return { status: "ERROR", errorCode: "#VALUE!" };
         const gStr = toExcelText(r2.value);
@@ -12959,6 +12987,9 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
         }
       }
       const cleanInt = grpSep ? intPartRaw.split(grpSep).join("") : intPartRaw;
+      if (decSep !== "." && (cleanInt.includes(".") || fracPartRaw.includes("."))) {
+        return { status: "ERROR", errorCode: "#VALUE!" };
+      }
       const canonical = firstDec === -1 ? cleanInt : `${cleanInt}.${fracPartRaw}`;
       if (!/^[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?$/.test(canonical)) {
         return { status: "ERROR", errorCode: "#VALUE!" };
@@ -17255,9 +17286,10 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     }
     case "VALUETOTEXT":
     case "VALUETOTEXT_ADD":
+    case "COM.MICROSOFT.VALUETOTEXT":
     case "LEGACY.VALUETOTEXT": {
       if (args.length < 1 || args.length > 2) return { status: "ERROR", errorCode: "#VALUE!" };
-      const isAddVt = fn === "VALUETOTEXT_ADD";
+      const isAddVt = fn === "VALUETOTEXT_ADD" || fn === "COM.MICROSOFT.VALUETOTEXT";
       if (isAddVt) {
         if (args[0]!.kind === "empty_arg" || args.some((a) => has3dRef(a, ctx, 0, true))) {
           return { status: "ERROR", errorCode: "#VALUE!" };
@@ -17315,9 +17347,10 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     }
     case "ARRAYTOTEXT":
     case "ARRAYTOTEXT_ADD":
+    case "COM.MICROSOFT.ARRAYTOTEXT":
     case "LEGACY.ARRAYTOTEXT": {
       if (args.length < 1 || args.length > 2) return { status: "ERROR", errorCode: "#VALUE!" };
-      const isAddAt = fn === "ARRAYTOTEXT_ADD";
+      const isAddAt = fn === "ARRAYTOTEXT_ADD" || fn === "COM.MICROSOFT.ARRAYTOTEXT";
       if (isAddAt) {
         if (args[0]!.kind === "empty_arg" || args.some((a) => has3dRef(a, ctx, 0, true))) {
           return { status: "ERROR", errorCode: "#VALUE!" };
@@ -18093,9 +18126,10 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     }
     case "PERCENTOF":
     case "PERCENTOF_ADD":
+    case "COM.MICROSOFT.PERCENTOF":
     case "LEGACY.PERCENTOF": {
       if (args.length !== 2) return { status: "ERROR", errorCode: "#VALUE!" };
-      const isAddPctOf = fn === "PERCENTOF_ADD";
+      const isAddPctOf = fn === "PERCENTOF_ADD" || fn === "COM.MICROSOFT.PERCENTOF";
       const isLegPctOf = fn === "LEGACY.PERCENTOF" || isAddPctOf;
       if (isLegPctOf && (args[0]!.kind === "empty_arg" || args[1]!.kind === "empty_arg")) {
         return { status: "ERROR", errorCode: "#VALUE!" };
@@ -18778,9 +18812,10 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     }
     case "REGEXTEST":
     case "REGEXTEST_ADD":
+    case "COM.MICROSOFT.REGEXTEST":
     case "LEGACY.REGEXTEST": {
       if (args.length < 2 || args.length > 3) return { status: "ERROR", errorCode: "#VALUE!" };
-      const isAddRt = fn === "REGEXTEST_ADD";
+      const isAddRt = fn === "REGEXTEST_ADD" || fn === "COM.MICROSOFT.REGEXTEST";
       const isLegRt = fn === "LEGACY.REGEXTEST";
       if (isAddRt && args.some((a) => has3dRef(a, ctx, 0, true))) return { status: "ERROR", errorCode: "#VALUE!" };
       if ((isLegRt || isAddRt) && (args[0]!.kind === "empty_arg" || args[1]!.kind === "empty_arg")) return { status: "ERROR", errorCode: "#VALUE!" };
@@ -18808,7 +18843,7 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
         return { status: "ERROR", errorCode: "#VALUE!" };
       }
       try {
-        const needsUnicode = /\\[pPu]\{/.test(pat);
+        const needsUnicode = /(?<!\\)(?:\\\\)*\\[pPu]\{/.test(pat);
         const flags = (caseInsensitive ? "i" : "") + (needsUnicode ? "u" : "");
         const re = new RegExp(pat, flags);
         return { status: "OK", value: re.test(text) };
@@ -18818,9 +18853,10 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     }
     case "REGEXEXTRACT":
     case "REGEXEXTRACT_ADD":
+    case "COM.MICROSOFT.REGEXEXTRACT":
     case "LEGACY.REGEXEXTRACT": {
       if (args.length < 2 || args.length > 4) return { status: "ERROR", errorCode: "#VALUE!" };
-      const isAddRe = fn === "REGEXEXTRACT_ADD";
+      const isAddRe = fn === "REGEXEXTRACT_ADD" || fn === "COM.MICROSOFT.REGEXEXTRACT";
       const isLegRe = fn === "LEGACY.REGEXEXTRACT";
       if (isAddRe && args.some((a) => has3dRef(a, ctx, 0, true))) return { status: "ERROR", errorCode: "#VALUE!" };
       if ((isLegRe || isAddRe) && (args[0]!.kind === "empty_arg" || args[1]!.kind === "empty_arg")) return { status: "ERROR", errorCode: "#VALUE!" };
@@ -18858,7 +18894,7 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
         return { status: "ERROR", errorCode: "#VALUE!" };
       }
       try {
-        const needsUnicode = /\\[pPu]\{/.test(pat);
+        const needsUnicode = /(?<!\\)(?:\\\\)*\\[pPu]\{/.test(pat);
         const uFlag = needsUnicode ? "u" : "";
         if (returnMode === 1) {
           const re = new RegExp(pat, (caseInsensitive ? "gi" : "g") + uFlag);
@@ -18887,9 +18923,10 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     }
     case "REGEXREPLACE":
     case "REGEXREPLACE_ADD":
+    case "COM.MICROSOFT.REGEXREPLACE":
     case "LEGACY.REGEXREPLACE": {
       if (args.length < 3 || args.length > 5) return { status: "ERROR", errorCode: "#VALUE!" };
-      const isAddRr = fn === "REGEXREPLACE_ADD";
+      const isAddRr = fn === "REGEXREPLACE_ADD" || fn === "COM.MICROSOFT.REGEXREPLACE";
       const isLegRr = fn === "LEGACY.REGEXREPLACE";
       if (isAddRr && args.some((a) => has3dRef(a, ctx, 0, true))) return { status: "ERROR", errorCode: "#VALUE!" };
       if ((isLegRr || isAddRr) && (args[0]!.kind === "empty_arg" || args[1]!.kind === "empty_arg" || args[2]!.kind === "empty_arg")) {
@@ -18932,7 +18969,7 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
         return { status: "ERROR", errorCode: "#VALUE!" };
       }
       try {
-        const needsUnicode = /\\[pPu]\{/.test(pat);
+        const needsUnicode = /(?<!\\)(?:\\\\)*\\[pPu]\{/.test(pat);
         const re = new RegExp(pat, (caseInsensitive ? "gi" : "g") + (needsUnicode ? "u" : ""));
         const matches: Array<{ index: number; len: number; groups: string[] }> = [];
         let m: RegExpExecArray | null;
@@ -18947,7 +18984,12 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
           repl.replace(/\$(?:\$|0|[1-9]\d?)/g, (tok) => {
             if (tok === "$$") return "$";
             const idx = Number(tok.slice(1));
-            return idx < groups.length ? (groups[idx] ?? "") : "";
+            if (idx < groups.length) return groups[idx] ?? "";
+            if (tok.length === 3) {
+              const firstDigit = Number(tok[1]);
+              if (firstDigit < groups.length) return (groups[firstDigit] ?? "") + tok[2]!;
+            }
+            return "";
           });
         if (occurrence === 0) {
           let out = "";
@@ -21502,6 +21544,7 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     case "LEGACY.GROUPBY":
     case "PIVOTBY":
     case "PIVOTBY_ADD":
+    case "COM.MICROSOFT.PIVOTBY":
     case "LEGACY.PIVOTBY": {
       const isAddGb = fn.endsWith("_ADD") || fn.startsWith("COM.MICROSOFT.");
       if (isAddGb && args.some((a) => has3dRef(a, ctx, 0, true))) return { status: "ERROR", errorCode: "#VALUE!" };
@@ -23457,6 +23500,13 @@ function isUnsafeRegexPattern(pat: string): boolean {
     const ch = pat[i]!;
     if (ch === "\\") {
       if (!inClass && i + 1 < pat.length && /[1-9]/.test(pat[i + 1]!)) return true;
+      if (i + 2 < pat.length && (pat[i + 1] === "p" || pat[i + 1] === "P" || pat[i + 1] === "u") && pat[i + 2] === "{") {
+        const endB = pat.indexOf("}", i + 3);
+        if (endB > i + 2) {
+          i = endB + 1;
+          continue;
+        }
+      }
       i += 2;
       continue;
     }
@@ -25670,14 +25720,17 @@ function evaluateGroupOrPivotBy(
     return { status: "UNSUPPORTED", reason: `PIVOTBY output (${estOutCells} cells) exceeds safety cap.` };
   }
 
-  const sortedRows = [...rowKeysMap.entries()].sort((a, b) => {
-    const cmp = compareKeyTuples(a[1], b[1]);
-    return rowSortOrder < 0 ? -cmp : cmp;
-  });
-  const sortedCols = [...colKeysMap.entries()].sort((a, b) => {
-    const cmp = compareKeyTuples(a[1], b[1]);
-    return colSortOrder < 0 ? -cmp : cmp;
-  });
+  const compareBySortOrder = (a: EvalScalar[], b: EvalScalar[], sortOrder: number): number => {
+    const colIdx = Math.abs(sortOrder) - 1;
+    if (colIdx > 0 && colIdx < a.length && colIdx < b.length) {
+      const cPrimary = excelCompareScalars(a[colIdx] ?? null, b[colIdx] ?? null);
+      if (cPrimary !== 0) return sortOrder < 0 ? -cPrimary : cPrimary;
+    }
+    const cmp = compareKeyTuples(a, b);
+    return sortOrder < 0 ? -cmp : cmp;
+  };
+  const sortedRows = [...rowKeysMap.entries()].sort((a, b) => compareBySortOrder(a[1], b[1], rowSortOrder));
+  const sortedCols = [...colKeysMap.entries()].sort((a, b) => compareBySortOrder(a[1], b[1], colSortOrder));
 
   const colLabels = sortedCols.map(([, ck]) => (ck.length === 1 ? ck[0] ?? "" : ck.map((x) => String(x ?? "")).join(" / ")));
   const out: EvalScalar[][] = [];
