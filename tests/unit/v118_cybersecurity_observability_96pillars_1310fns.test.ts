@@ -284,7 +284,7 @@ describe("Crossfoot v11.8.0 — Institutional Cybersecurity, Identity & Observab
       expect(html).toContain('id="open-cyber-btn"');
       expect(html).toContain('id="cyber-panel"');
       expect(html).toMatch(/\b(?:\d{2,3})\s+Pillars/);
-      expect(html).toMatch(/Crossfoot v11\.[8-9]\.0|Crossfoot v1[2-9]\./);
+      expect(html).toMatch(/Crossfoot v\d+\.\d+\.\d+/);
       expect(html).not.toMatch(/\sstyle=/i);
     } finally {
       rmSync(dir, { recursive: true, force: true });

@@ -1517,7 +1517,7 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     "LEGACY.IMREAL", "LEGACY.IMAGINARY", "LEGACY.IMABS", "LEGACY.IMARGUMENT", "LEGACY.IMCONJUGATE",
     "YEAR", "MONTH", "DAY", "HOUR", "MINUTE", "SECOND", "WEEKDAY", "WEEKNUM", "ISOWEEKNUM", "TIMEVALUE",
     "LEGACY.YEAR", "LEGACY.MONTH", "LEGACY.DAY", "LEGACY.HOUR", "LEGACY.MINUTE", "LEGACY.SECOND",
-    "LEGACY.WEEKDAY", "LEGACY.WEEKNUM", "LEGACY.ISOWEEKNUM", "LEGACY.TIMEVALUE",
+    "LEGACY.WEEKDAY", "COM.MICROSOFT.WEEKDAY", "LEGACY.WEEKNUM", "LEGACY.ISOWEEKNUM", "LEGACY.TIMEVALUE",
     "LEGACY.IMEXP", "LEGACY.IMLN", "LEGACY.IMLOG10", "LEGACY.IMLOG2", "LEGACY.IMSQRT", "LEGACY.IMSIN", "LEGACY.IMCOS", "LEGACY.IMTAN", "LEGACY.IMSINH", "LEGACY.IMCOSH",
     "LEGACY.IMCSC", "LEGACY.IMSEC", "LEGACY.IMCOT", "LEGACY.IMCSCH", "LEGACY.IMSECH", "LEGACY.IMTANH", "LEGACY.IMCOTH", "LEGACY.IMASIN", "LEGACY.IMACOS", "LEGACY.IMATAN",
     "LEGACY.IMASINH", "LEGACY.IMACOSH", "LEGACY.IMATANH", "LEGACY.IMLOG", "LEGACY.HEX2BIN",
@@ -1739,7 +1739,7 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     "LEGACY.DB", "LEGACY.VDB", "LEGACY.ISPMT", "LEGACY.PDURATION", "LEGACY.RRI",
     "LEGACY.DATE", "LEGACY.TIME", "LEGACY.DAYS", "LEGACY.DAYS360", "LEGACY.DATEDIF",
     "LEGACY.YEAR", "LEGACY.MONTH", "LEGACY.DAY", "LEGACY.HOUR", "LEGACY.MINUTE", "LEGACY.SECOND",
-    "LEGACY.WEEKDAY", "LEGACY.WEEKNUM", "LEGACY.ISOWEEKNUM", "LEGACY.TIMEVALUE",
+    "LEGACY.WEEKDAY", "COM.MICROSOFT.WEEKDAY", "LEGACY.WEEKNUM", "LEGACY.ISOWEEKNUM", "LEGACY.TIMEVALUE",
     "LEGACY.LEFT", "LEGACY.RIGHT", "LEGACY.MID", "LEGACY.FIND", "LEGACY.SEARCH", "LEGACY.SUBSTITUTE", "LEGACY.REPLACE",
     "LEFT", "RIGHT", "MID", "FIND", "SEARCH", "SUBSTITUTE", "REPLACE",
     "LEGACY.REPT", "LEGACY.EXACT", "LEGACY.TEXT", "LEGACY.CONCATENATE", "REPT", "EXACT", "TEXT", "CONCATENATE",
@@ -1782,6 +1782,8 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     "FIND_ADD", "SEARCH_ADD", "SUBSTITUTE_ADD", "REPLACE_ADD", "CONCATENATE_ADD",
     // v19.9.0 (2,090 CANONICAL FNS!!): +7 Scalar Financial TVM COM.MICROSOFT.* handlers (multi-arg broadcast)
     "COM.MICROSOFT.PMT", "COM.MICROSOFT.FV", "COM.MICROSOFT.PV", "COM.MICROSOFT.RATE", "COM.MICROSOFT.NPER", "COM.MICROSOFT.IPMT", "COM.MICROSOFT.PPMT",
+    // LANDMARK v20.0.0 (2,100 CANONICAL FNS!!): +10 Depreciation, Interest & Date COM.MICROSOFT.* handlers (multi-arg broadcast)
+    "COM.MICROSOFT.SLN", "COM.MICROSOFT.SYD", "COM.MICROSOFT.DB", "COM.MICROSOFT.DDB", "COM.MICROSOFT.VDB", "COM.MICROSOFT.ISPMT", "COM.MICROSOFT.DATE", "COM.MICROSOFT.TIME", "COM.MICROSOFT.DATEDIF", "COM.MICROSOFT.WEEKDAY",
   ]);
   const isWorkdayIntlFn =
     fn === "NETWORKDAYS.INTL" ||
@@ -2084,6 +2086,16 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       fn === "COM.MICROSOFT.NPER" ||
       fn === "COM.MICROSOFT.IPMT" ||
       fn === "COM.MICROSOFT.PPMT" ||
+      fn === "COM.MICROSOFT.SLN" ||
+      fn === "COM.MICROSOFT.SYD" ||
+      fn === "COM.MICROSOFT.DB" ||
+      fn === "COM.MICROSOFT.DDB" ||
+      fn === "COM.MICROSOFT.VDB" ||
+      fn === "COM.MICROSOFT.ISPMT" ||
+      fn === "COM.MICROSOFT.DATE" ||
+      fn === "COM.MICROSOFT.TIME" ||
+      fn === "COM.MICROSOFT.DATEDIF" ||
+      fn === "COM.MICROSOFT.WEEKDAY" ||
       fn === "TO_TEXT_ADD" ||
       fn === "TO_PERCENT_ADD" ||
       fn === "TO_DOLLARS_ADD" ||
@@ -2274,6 +2286,16 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       fn === "COM.MICROSOFT.NPER" ||
       fn === "COM.MICROSOFT.IPMT" ||
       fn === "COM.MICROSOFT.PPMT" ||
+      fn === "COM.MICROSOFT.SLN" ||
+      fn === "COM.MICROSOFT.SYD" ||
+      fn === "COM.MICROSOFT.DB" ||
+      fn === "COM.MICROSOFT.DDB" ||
+      fn === "COM.MICROSOFT.VDB" ||
+      fn === "COM.MICROSOFT.ISPMT" ||
+      fn === "COM.MICROSOFT.DATE" ||
+      fn === "COM.MICROSOFT.TIME" ||
+      fn === "COM.MICROSOFT.DATEDIF" ||
+      fn === "COM.MICROSOFT.WEEKDAY" ||
       fn === "TO_TEXT_ADD" ||
       fn === "TO_PERCENT_ADD" ||
       fn === "TO_DOLLARS_ADD" ||
@@ -2377,7 +2399,17 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       fn === "COM.MICROSOFT.RATE" ||
       fn === "COM.MICROSOFT.NPER" ||
       fn === "COM.MICROSOFT.IPMT" ||
-      fn === "COM.MICROSOFT.PPMT";
+      fn === "COM.MICROSOFT.PPMT" ||
+      fn === "COM.MICROSOFT.SLN" ||
+      fn === "COM.MICROSOFT.SYD" ||
+      fn === "COM.MICROSOFT.DB" ||
+      fn === "COM.MICROSOFT.DDB" ||
+      fn === "COM.MICROSOFT.VDB" ||
+      fn === "COM.MICROSOFT.ISPMT" ||
+      fn === "COM.MICROSOFT.DATE" ||
+      fn === "COM.MICROSOFT.TIME" ||
+      fn === "COM.MICROSOFT.DATEDIF" ||
+      fn === "COM.MICROSOFT.WEEKDAY";
     // RT175-06: Memoize resolveDefinedName case-insensitively across has3dRef + evaluatedArgs for single-pass broadcast!
     let bcCtx = ctx;
     if (isV174SkipDynBroadcast && ctx.resolveDefinedName) {
@@ -2435,7 +2467,7 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     if (!hasMatrixArg && isSinglePassScalarForward) {
       const firstErr = evaluatedArgs.find((r) => r.status === "ERROR");
       if (firstErr && firstErr.status === "ERROR") {
-        return { status: "ERROR", errorCode: firstErr.errorCode };
+        return { status: "ERROR", errorCode: firstErr.errorCode ?? "#VALUE!" };
       }
       // RT178-05: Dispatch already-evaluated scalar args directly so volatile/defined-name/OFFSET args inside ARRAYFORMULA evaluate strictly ONCE!
       const scalarToExprOnce = (v: EvalScalar): ExprNode =>
@@ -5244,17 +5276,31 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     }
     case "SLN":
     case "SLN_ADD":
-    case "LEGACY.SLN": {
-      const isStrictSln = fn === "LEGACY.SLN" || fn === "SLN_ADD";
+    case "LEGACY.SLN":
+    case "COM.MICROSOFT.SLN": {
+      const isComSln = fn === "COM.MICROSOFT.SLN";
+      const isAddSln = fn === "SLN_ADD" || isComSln;
+      const isStrictSln = fn === "LEGACY.SLN" || isAddSln;
       if (args.length !== 3) return { status: "ERROR", errorCode: "#VALUE!" };
       if (args.some((a) => a.kind === "empty_arg")) return { status: "ERROR", errorCode: "#VALUE!" };
-      const cRes = evaluateAst(args[0]!, ctx);
-      if (cRes.status !== "OK") return cRes;
-      const sRes = evaluateAst(args[1]!, ctx);
-      if (sRes.status !== "OK") return sRes;
-      const lRes = evaluateAst(args[2]!, ctx);
-      if (lRes.status !== "OK") return lRes;
-      if (fn === "SLN_ADD") {
+      let slnCtx = ctx;
+      if (isComSln) {
+        const prep = prepareComStatSinglePass(args, ctx);
+        if (!prep.ok) return prep.err;
+        slnCtx = prep.evalCtx;
+      }
+      const evSln = (a: ExprNode) => (isComSln ? evalComScalarSinglePass(a, slnCtx) : evaluateAst(a, slnCtx));
+      const cleanErrSln = (r: EvalResult): EvalResult =>
+        r.status === "UNSUPPORTED"
+          ? { status: "UNSUPPORTED", ...(r.reason ? { reason: r.reason } : {}) }
+          : { status: "ERROR", errorCode: r.errorCode ?? "#VALUE!" };
+      const cRes = evSln(args[0]!);
+      if (cRes.status !== "OK") return isComSln ? cleanErrSln(cRes) : cRes;
+      const sRes = evSln(args[1]!);
+      if (sRes.status !== "OK") return isComSln ? cleanErrSln(sRes) : sRes;
+      const lRes = evSln(args[2]!);
+      if (lRes.status !== "OK") return isComSln ? cleanErrSln(lRes) : lRes;
+      if (isAddSln) {
         for (const rr of [cRes, sRes, lRes]) {
           if (rr.matrixErrors) { const fe = Object.values(rr.matrixErrors)[0]; if (fe) return { status: "ERROR", errorCode: fe }; }
           if (rr.matrix || rr.lambda) return { status: "ERROR", errorCode: "#VALUE!" };
@@ -5269,7 +5315,7 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       if (Number.isNaN(cost) || Number.isNaN(salvage) || Number.isNaN(life)) {
         return { status: "ERROR", errorCode: "#VALUE!" };
       }
-      if (fn === "SLN_ADD" && (!Number.isFinite(cost) || !Number.isFinite(salvage) || !Number.isFinite(life))) {
+      if (isAddSln && (!Number.isFinite(cost) || !Number.isFinite(salvage) || !Number.isFinite(life))) {
         return { status: "ERROR", errorCode: "#NUM!" };
       }
       if (life === 0) return { status: "ERROR", errorCode: "#DIV/0!" };
@@ -5278,19 +5324,33 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     }
     case "DDB":
     case "DDB_ADD":
-    case "LEGACY.DDB": {
-      const isStrictDdb = fn === "LEGACY.DDB" || fn === "DDB_ADD";
+    case "LEGACY.DDB":
+    case "COM.MICROSOFT.DDB": {
+      const isComDdb = fn === "COM.MICROSOFT.DDB";
+      const isAddDdb = fn === "DDB_ADD" || isComDdb;
+      const isStrictDdb = fn === "LEGACY.DDB" || isAddDdb;
       if (args.length < 4 || args.length > 5) return { status: "ERROR", errorCode: "#VALUE!" };
       if (args.slice(0, 4).some((a) => a.kind === "empty_arg")) return { status: "ERROR", errorCode: "#VALUE!" };
-      const cRes = evaluateAst(args[0]!, ctx);
-      if (cRes.status !== "OK") return cRes;
-      const sRes = evaluateAst(args[1]!, ctx);
-      if (sRes.status !== "OK") return sRes;
-      const lRes = evaluateAst(args[2]!, ctx);
-      if (lRes.status !== "OK") return lRes;
-      const pRes = evaluateAst(args[3]!, ctx);
-      if (pRes.status !== "OK") return pRes;
-      if (fn === "DDB_ADD") {
+      let ddbCtx = ctx;
+      if (isComDdb) {
+        const prep = prepareComStatSinglePass(args, ctx);
+        if (!prep.ok) return prep.err;
+        ddbCtx = prep.evalCtx;
+      }
+      const evDdb = (a: ExprNode) => (isComDdb ? evalComScalarSinglePass(a, ddbCtx) : evaluateAst(a, ddbCtx));
+      const cleanErrDdb = (r: EvalResult): EvalResult =>
+        r.status === "UNSUPPORTED"
+          ? { status: "UNSUPPORTED", ...(r.reason ? { reason: r.reason } : {}) }
+          : { status: "ERROR", errorCode: r.errorCode ?? "#VALUE!" };
+      const cRes = evDdb(args[0]!);
+      if (cRes.status !== "OK") return isComDdb ? cleanErrDdb(cRes) : cRes;
+      const sRes = evDdb(args[1]!);
+      if (sRes.status !== "OK") return isComDdb ? cleanErrDdb(sRes) : sRes;
+      const lRes = evDdb(args[2]!);
+      if (lRes.status !== "OK") return isComDdb ? cleanErrDdb(lRes) : lRes;
+      const pRes = evDdb(args[3]!);
+      if (pRes.status !== "OK") return isComDdb ? cleanErrDdb(pRes) : pRes;
+      if (isAddDdb) {
         for (const rr of [cRes, sRes, lRes, pRes]) {
           if (rr.matrixErrors) { const fe = Object.values(rr.matrixErrors)[0]; if (fe) return { status: "ERROR", errorCode: fe }; }
           if (rr.matrix || rr.lambda) return { status: "ERROR", errorCode: "#VALUE!" };
@@ -5307,10 +5367,10 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       }
       let factor = 2;
       if (args[4] && args[4].kind !== "empty_arg") {
-        const fRes = evaluateAst(args[4], ctx);
-        if (fRes.status !== "OK") return fRes;
-        if (fn === "DDB_ADD" && fRes.matrixErrors) { const fe = Object.values(fRes.matrixErrors)[0]; if (fe) return { status: "ERROR", errorCode: fe }; }
-        if (fn === "DDB_ADD" && (fRes.matrix || fRes.lambda)) return { status: "ERROR", errorCode: "#VALUE!" };
+        const fRes = evDdb(args[4]);
+        if (fRes.status !== "OK") return isComDdb ? cleanErrDdb(fRes) : fRes;
+        if (isAddDdb && fRes.matrixErrors) { const fe = Object.values(fRes.matrixErrors)[0]; if (fe) return { status: "ERROR", errorCode: fe }; }
+        if (isAddDdb && (fRes.matrix || fRes.lambda)) return { status: "ERROR", errorCode: "#VALUE!" };
         if (isStrictDdb && typeof fRes.value === "boolean") return { status: "ERROR", errorCode: "#VALUE!" };
         factor = toArithNum(fRes.value);
       }
@@ -5328,7 +5388,7 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
         return { status: "ERROR", errorCode: "#VALUE!" };
       }
       if (
-        fn === "DDB_ADD" &&
+        isAddDdb &&
         (!Number.isFinite(cost) || !Number.isFinite(salvage) || !Number.isFinite(life) || !Number.isFinite(period) || !Number.isFinite(factor))
       ) {
         return { status: "ERROR", errorCode: "#NUM!" };
@@ -5350,19 +5410,33 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     }
     case "SYD":
     case "SYD_ADD":
-    case "LEGACY.SYD": {
-      const isStrictSyd = fn === "LEGACY.SYD" || fn === "SYD_ADD";
+    case "LEGACY.SYD":
+    case "COM.MICROSOFT.SYD": {
+      const isComSyd = fn === "COM.MICROSOFT.SYD";
+      const isAddSyd = fn === "SYD_ADD" || isComSyd;
+      const isStrictSyd = fn === "LEGACY.SYD" || isAddSyd;
       if (args.length !== 4) return { status: "ERROR", errorCode: "#VALUE!" };
       if (args.some((a) => a.kind === "empty_arg")) return { status: "ERROR", errorCode: "#VALUE!" };
-      const cRes = evaluateAst(args[0]!, ctx);
-      if (cRes.status !== "OK") return cRes;
-      const sRes = evaluateAst(args[1]!, ctx);
-      if (sRes.status !== "OK") return sRes;
-      const lRes = evaluateAst(args[2]!, ctx);
-      if (lRes.status !== "OK") return lRes;
-      const pRes = evaluateAst(args[3]!, ctx);
-      if (pRes.status !== "OK") return pRes;
-      if (fn === "SYD_ADD") {
+      let sydCtx = ctx;
+      if (isComSyd) {
+        const prep = prepareComStatSinglePass(args, ctx);
+        if (!prep.ok) return prep.err;
+        sydCtx = prep.evalCtx;
+      }
+      const evSyd = (a: ExprNode) => (isComSyd ? evalComScalarSinglePass(a, sydCtx) : evaluateAst(a, sydCtx));
+      const cleanErrSyd = (r: EvalResult): EvalResult =>
+        r.status === "UNSUPPORTED"
+          ? { status: "UNSUPPORTED", ...(r.reason ? { reason: r.reason } : {}) }
+          : { status: "ERROR", errorCode: r.errorCode ?? "#VALUE!" };
+      const cRes = evSyd(args[0]!);
+      if (cRes.status !== "OK") return isComSyd ? cleanErrSyd(cRes) : cRes;
+      const sRes = evSyd(args[1]!);
+      if (sRes.status !== "OK") return isComSyd ? cleanErrSyd(sRes) : sRes;
+      const lRes = evSyd(args[2]!);
+      if (lRes.status !== "OK") return isComSyd ? cleanErrSyd(lRes) : lRes;
+      const pRes = evSyd(args[3]!);
+      if (pRes.status !== "OK") return isComSyd ? cleanErrSyd(pRes) : pRes;
+      if (isAddSyd) {
         for (const rr of [cRes, sRes, lRes, pRes]) {
           if (rr.matrixErrors) { const fe = Object.values(rr.matrixErrors)[0]; if (fe) return { status: "ERROR", errorCode: fe }; }
           if (rr.matrix || rr.lambda) return { status: "ERROR", errorCode: "#VALUE!" };
@@ -5384,7 +5458,7 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       if (Number.isNaN(cost) || Number.isNaN(salvage) || Number.isNaN(life) || Number.isNaN(per)) {
         return { status: "ERROR", errorCode: "#VALUE!" };
       }
-      if (fn === "SYD_ADD" && (!Number.isFinite(cost) || !Number.isFinite(salvage) || !Number.isFinite(life) || !Number.isFinite(per))) {
+      if (isAddSyd && (!Number.isFinite(cost) || !Number.isFinite(salvage) || !Number.isFinite(life) || !Number.isFinite(per))) {
         return { status: "ERROR", errorCode: "#NUM!" };
       }
       if (life <= 0 || per <= 0 || per > life) return { status: "ERROR", errorCode: "#NUM!" };
@@ -7541,22 +7615,36 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     }
     case "DB":
     case "DB_ADD":
-    case "LEGACY.DB": {
+    case "LEGACY.DB":
+    case "COM.MICROSOFT.DB": {
       // Fixed-declining balance depreciation (exact Excel 3-decimal rate rounding)
-      const isStrictDb = fn === "LEGACY.DB" || fn === "DB_ADD";
+      const isComDb = fn === "COM.MICROSOFT.DB";
+      const isAddDb = fn === "DB_ADD" || isComDb;
+      const isStrictDb = fn === "LEGACY.DB" || isAddDb;
       if (args.length < 4 || args.length > 5) return { status: "ERROR", errorCode: "#VALUE!" };
       if (isStrictDb && (args[0]!.kind === "empty_arg" || args[1]!.kind === "empty_arg" || args[2]!.kind === "empty_arg" || args[3]!.kind === "empty_arg")) {
         return { status: "ERROR", errorCode: "#VALUE!" };
       }
-      const cRes = evaluateAst(args[0]!, ctx);
-      if (cRes.status !== "OK") return cRes;
-      const sRes = evaluateAst(args[1]!, ctx);
-      if (sRes.status !== "OK") return sRes;
-      const lRes = evaluateAst(args[2]!, ctx);
-      if (lRes.status !== "OK") return lRes;
-      const pRes = evaluateAst(args[3]!, ctx);
-      if (pRes.status !== "OK") return pRes;
-      if (fn === "DB_ADD") {
+      let dbCtx = ctx;
+      if (isComDb) {
+        const prep = prepareComStatSinglePass(args, ctx);
+        if (!prep.ok) return prep.err;
+        dbCtx = prep.evalCtx;
+      }
+      const evDb = (a: ExprNode) => (isComDb ? evalComScalarSinglePass(a, dbCtx) : evaluateAst(a, dbCtx));
+      const cleanErrDb = (r: EvalResult): EvalResult =>
+        r.status === "UNSUPPORTED"
+          ? { status: "UNSUPPORTED", ...(r.reason ? { reason: r.reason } : {}) }
+          : { status: "ERROR", errorCode: r.errorCode ?? "#VALUE!" };
+      const cRes = evDb(args[0]!);
+      if (cRes.status !== "OK") return isComDb ? cleanErrDb(cRes) : cRes;
+      const sRes = evDb(args[1]!);
+      if (sRes.status !== "OK") return isComDb ? cleanErrDb(sRes) : sRes;
+      const lRes = evDb(args[2]!);
+      if (lRes.status !== "OK") return isComDb ? cleanErrDb(lRes) : lRes;
+      const pRes = evDb(args[3]!);
+      if (pRes.status !== "OK") return isComDb ? cleanErrDb(pRes) : pRes;
+      if (isAddDb) {
         for (const rr of [cRes, sRes, lRes, pRes]) {
           if (rr.matrixErrors) { const fe = Object.values(rr.matrixErrors)[0]; if (fe) return { status: "ERROR", errorCode: fe }; }
           if (rr.matrix || rr.lambda) return { status: "ERROR", errorCode: "#VALUE!" };
@@ -7567,10 +7655,10 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       }
       let month = 12;
       if (args[4] && args[4].kind !== "empty_arg") {
-        const mRes = evaluateAst(args[4], ctx);
-        if (mRes.status !== "OK") return mRes;
-        if (fn === "DB_ADD" && mRes.matrixErrors) { const fe = Object.values(mRes.matrixErrors)[0]; if (fe) return { status: "ERROR", errorCode: fe }; }
-        if (fn === "DB_ADD" && (mRes.matrix || mRes.lambda)) return { status: "ERROR", errorCode: "#VALUE!" };
+        const mRes = evDb(args[4]);
+        if (mRes.status !== "OK") return isComDb ? cleanErrDb(mRes) : mRes;
+        if (isAddDb && mRes.matrixErrors) { const fe = Object.values(mRes.matrixErrors)[0]; if (fe) return { status: "ERROR", errorCode: fe }; }
+        if (isAddDb && (mRes.matrix || mRes.lambda)) return { status: "ERROR", errorCode: "#VALUE!" };
         if (isStrictDb && typeof mRes.value === "boolean") return { status: "ERROR", errorCode: "#VALUE!" };
         month = toArithNum(mRes.value);
       }
@@ -7588,7 +7676,7 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
         return { status: "ERROR", errorCode: "#VALUE!" };
       }
       if (
-        fn === "DB_ADD" &&
+        isAddDb &&
         (!Number.isFinite(cost) || !Number.isFinite(salvage) || !Number.isFinite(life) || !Number.isFinite(period) || !Number.isFinite(month))
       ) {
         return { status: "ERROR", errorCode: "#NUM!" };
@@ -7642,19 +7730,33 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     }
     case "ISPMT":
     case "ISPMT_ADD":
-    case "LEGACY.ISPMT": {
-      const isStrictIspmt = fn === "LEGACY.ISPMT" || fn === "ISPMT_ADD";
+    case "LEGACY.ISPMT":
+    case "COM.MICROSOFT.ISPMT": {
+      const isComIspmt = fn === "COM.MICROSOFT.ISPMT";
+      const isAddIspmt = fn === "ISPMT_ADD" || isComIspmt;
+      const isStrictIspmt = fn === "LEGACY.ISPMT" || isAddIspmt;
       if (args.length !== 4) return { status: "ERROR", errorCode: "#VALUE!" };
       if (isStrictIspmt && args.some((a) => a.kind === "empty_arg")) return { status: "ERROR", errorCode: "#VALUE!" };
-      const rRes = evaluateAst(args[0]!, ctx);
-      if (rRes.status !== "OK") return rRes;
-      const pRes = evaluateAst(args[1]!, ctx);
-      if (pRes.status !== "OK") return pRes;
-      const nRes = evaluateAst(args[2]!, ctx);
-      if (nRes.status !== "OK") return nRes;
-      const pvRes = evaluateAst(args[3]!, ctx);
-      if (pvRes.status !== "OK") return pvRes;
-      if (fn === "ISPMT_ADD") {
+      let ispmtCtx = ctx;
+      if (isComIspmt) {
+        const prep = prepareComStatSinglePass(args, ctx);
+        if (!prep.ok) return prep.err;
+        ispmtCtx = prep.evalCtx;
+      }
+      const evIspmt = (a: ExprNode) => (isComIspmt ? evalComScalarSinglePass(a, ispmtCtx) : evaluateAst(a, ispmtCtx));
+      const cleanErrIspmt = (r: EvalResult): EvalResult =>
+        r.status === "UNSUPPORTED"
+          ? { status: "UNSUPPORTED", ...(r.reason ? { reason: r.reason } : {}) }
+          : { status: "ERROR", errorCode: r.errorCode ?? "#VALUE!" };
+      const rRes = evIspmt(args[0]!);
+      if (rRes.status !== "OK") return isComIspmt ? cleanErrIspmt(rRes) : rRes;
+      const pRes = evIspmt(args[1]!);
+      if (pRes.status !== "OK") return isComIspmt ? cleanErrIspmt(pRes) : pRes;
+      const nRes = evIspmt(args[2]!);
+      if (nRes.status !== "OK") return isComIspmt ? cleanErrIspmt(nRes) : nRes;
+      const pvRes = evIspmt(args[3]!);
+      if (pvRes.status !== "OK") return isComIspmt ? cleanErrIspmt(pvRes) : pvRes;
+      if (isAddIspmt) {
         for (const rr of [rRes, pRes, nRes, pvRes]) {
           if (rr.matrixErrors) { const fe = Object.values(rr.matrixErrors)[0]; if (fe) return { status: "ERROR", errorCode: fe }; }
           if (rr.matrix || rr.lambda) return { status: "ERROR", errorCode: "#VALUE!" };
@@ -8299,17 +8401,31 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     }
     case "DATE":
     case "DATE_ADD":
-    case "LEGACY.DATE": {
-      const isStrictDt = fn === "LEGACY.DATE" || fn === "DATE_ADD";
+    case "LEGACY.DATE":
+    case "COM.MICROSOFT.DATE": {
+      const isComDt = fn === "COM.MICROSOFT.DATE";
+      const isAddDt = fn === "DATE_ADD" || isComDt;
+      const isStrictDt = fn === "LEGACY.DATE" || isAddDt;
       if (args.length !== 3) return { status: "ERROR", errorCode: "#VALUE!" };
       if (isStrictDt && args.some((a) => a.kind === "empty_arg")) return { status: "ERROR", errorCode: "#VALUE!" };
-      const yRes = evaluateAst(args[0]!, ctx);
-      if (yRes.status !== "OK") return yRes;
-      const mRes = evaluateAst(args[1]!, ctx);
-      if (mRes.status !== "OK") return mRes;
-      const dRes = evaluateAst(args[2]!, ctx);
-      if (dRes.status !== "OK") return dRes;
-      if (fn === "DATE_ADD") {
+      let dtCtx = ctx;
+      if (isComDt) {
+        const prep = prepareComStatSinglePass(args, ctx);
+        if (!prep.ok) return prep.err;
+        dtCtx = prep.evalCtx;
+      }
+      const evDt = (a: ExprNode) => (isComDt ? evalComScalarSinglePass(a, dtCtx) : evaluateAst(a, dtCtx));
+      const cleanErrDt = (r: EvalResult): EvalResult =>
+        r.status === "UNSUPPORTED"
+          ? { status: "UNSUPPORTED", ...(r.reason ? { reason: r.reason } : {}) }
+          : { status: "ERROR", errorCode: r.errorCode ?? "#VALUE!" };
+      const yRes = evDt(args[0]!);
+      if (yRes.status !== "OK") return isComDt ? cleanErrDt(yRes) : yRes;
+      const mRes = evDt(args[1]!);
+      if (mRes.status !== "OK") return isComDt ? cleanErrDt(mRes) : mRes;
+      const dRes = evDt(args[2]!);
+      if (dRes.status !== "OK") return isComDt ? cleanErrDt(dRes) : dRes;
+      if (isAddDt) {
         for (const rr of [yRes, mRes, dRes]) {
           if (rr.matrixErrors) { const fe = Object.values(rr.matrixErrors)[0]; if (fe) return { status: "ERROR", errorCode: fe }; }
           if (rr.matrix || rr.lambda) return { status: "ERROR", errorCode: "#VALUE!" };
@@ -8322,7 +8438,7 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       const m = toArithNum(mRes.value);
       const d = toArithNum(dRes.value);
       if (Number.isNaN(y) || Number.isNaN(m) || Number.isNaN(d)) return { status: "ERROR", errorCode: "#VALUE!" };
-      if (fn === "DATE_ADD" && (!Number.isFinite(y) || !Number.isFinite(m) || !Number.isFinite(d))) return { status: "ERROR", errorCode: "#NUM!" };
+      if (isAddDt && (!Number.isFinite(y) || !Number.isFinite(m) || !Number.isFinite(d))) return { status: "ERROR", errorCode: "#NUM!" };
       const serial = ymdToExcelSerial(y, m, d);
       return serial === null ? { status: "ERROR", errorCode: "#NUM!" } : { status: "OK", value: serial };
     }
@@ -9046,29 +9162,43 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     }
     case "WEEKDAY":
     case "WEEKDAY_ADD":
-    case "LEGACY.WEEKDAY": {
-      const isStrictWd = fn === "LEGACY.WEEKDAY" || fn === "WEEKDAY_ADD";
+    case "LEGACY.WEEKDAY":
+    case "COM.MICROSOFT.WEEKDAY": {
+      const isComWd = fn === "COM.MICROSOFT.WEEKDAY";
+      const isAddWd = fn === "WEEKDAY_ADD" || isComWd;
+      const isStrictWd = fn === "LEGACY.WEEKDAY" || isAddWd;
       if (args.length < 1 || args.length > 2) return { status: "ERROR", errorCode: "#VALUE!" };
       if (isStrictWd && args[0]!.kind === "empty_arg") return { status: "ERROR", errorCode: "#VALUE!" };
-      const sRes = evaluateAst(args[0]!, ctx);
-      if (sRes.status !== "OK") return sRes;
-      if (fn === "WEEKDAY_ADD" && sRes.matrixErrors) { const fe = Object.values(sRes.matrixErrors)[0]; if (fe) return { status: "ERROR", errorCode: fe }; }
-      if (isStrictWd && (typeof sRes.value === "boolean" || sRes.lambda || (fn === "WEEKDAY_ADD" && sRes.matrix))) return { status: "ERROR", errorCode: "#VALUE!" };
+      let wdCtx = ctx;
+      if (isComWd) {
+        const prep = prepareComStatSinglePass(args, ctx);
+        if (!prep.ok) return prep.err;
+        wdCtx = prep.evalCtx;
+      }
+      const evWd = (a: ExprNode) => (isComWd ? evalComScalarSinglePass(a, wdCtx) : evaluateAst(a, wdCtx));
+      const cleanErrWd = (r: EvalResult): EvalResult =>
+        r.status === "UNSUPPORTED"
+          ? { status: "UNSUPPORTED", ...(r.reason ? { reason: r.reason } : {}) }
+          : { status: "ERROR", errorCode: r.errorCode ?? "#VALUE!" };
+      const sRes = evWd(args[0]!);
+      if (sRes.status !== "OK") return isComWd ? cleanErrWd(sRes) : sRes;
+      if (isAddWd && sRes.matrixErrors) { const fe = Object.values(sRes.matrixErrors)[0]; if (fe) return { status: "ERROR", errorCode: fe }; }
+      if (isStrictWd && (typeof sRes.value === "boolean" || sRes.lambda || (isAddWd && sRes.matrix))) return { status: "ERROR", errorCode: "#VALUE!" };
       let retType = 1;
       if (args[1]) {
         if (args[1].kind === "empty_arg") {
           if (isStrictWd) return { status: "ERROR", errorCode: "#NUM!" };
         } else {
-          const tRes = evaluateAst(args[1], ctx);
-          if (tRes.status !== "OK") return tRes;
-          if (fn === "WEEKDAY_ADD" && tRes.matrixErrors) { const fe = Object.values(tRes.matrixErrors)[0]; if (fe) return { status: "ERROR", errorCode: fe }; }
-          if (isStrictWd && (typeof tRes.value === "boolean" || tRes.lambda || (fn === "WEEKDAY_ADD" && tRes.matrix))) return { status: "ERROR", errorCode: "#VALUE!" };
+          const tRes = evWd(args[1]);
+          if (tRes.status !== "OK") return isComWd ? cleanErrWd(tRes) : tRes;
+          if (isAddWd && tRes.matrixErrors) { const fe = Object.values(tRes.matrixErrors)[0]; if (fe) return { status: "ERROR", errorCode: fe }; }
+          if (isStrictWd && (typeof tRes.value === "boolean" || tRes.lambda || (isAddWd && tRes.matrix))) return { status: "ERROR", errorCode: "#VALUE!" };
           retType = toArithNum(tRes.value);
         }
       }
       const rawSerial = parseExcelDateArg(sRes.value);
       if (Number.isNaN(rawSerial) || Number.isNaN(retType)) return { status: "ERROR", errorCode: "#VALUE!" };
-      if (rawSerial < 0 || rawSerial >= 2958466) return { status: "ERROR", errorCode: "#NUM!" };
+      if (!Number.isFinite(rawSerial) || !Number.isFinite(retType) || rawSerial < 0 || rawSerial >= 2958466) return { status: "ERROR", errorCode: "#NUM!" };
       const sInt = Math.trunc(rawSerial);
       const rt = Math.trunc(retType);
       // Excel serial 0 = Sat (dow=6), serial 1 = Sun (dow=0), serial 61 (1900-03-01) = Thu (dow=4)
@@ -10796,17 +10926,31 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     // ── v2.3.0: Financial Model Date Interval & Text Parsing Functions (158 total!) ──
     case "DATEDIF":
     case "DATEDIF_ADD":
-    case "LEGACY.DATEDIF": {
-      const isStrictDd = fn === "LEGACY.DATEDIF" || fn === "DATEDIF_ADD";
+    case "LEGACY.DATEDIF":
+    case "COM.MICROSOFT.DATEDIF": {
+      const isComDd = fn === "COM.MICROSOFT.DATEDIF";
+      const isAddDd = fn === "DATEDIF_ADD" || isComDd;
+      const isStrictDd = fn === "LEGACY.DATEDIF" || isAddDd;
       if (args.length !== 3) return { status: "ERROR", errorCode: "#VALUE!" };
       if (isStrictDd && args.some((a) => a.kind === "empty_arg")) return { status: "ERROR", errorCode: "#VALUE!" };
-      const sRes = evaluateAst(args[0]!, ctx);
-      if (sRes.status !== "OK") return sRes;
-      const eRes = evaluateAst(args[1]!, ctx);
-      if (eRes.status !== "OK") return eRes;
-      const uRes = evaluateAst(args[2]!, ctx);
-      if (uRes.status !== "OK") return uRes;
-      if (fn === "DATEDIF_ADD") {
+      let ddCtx = ctx;
+      if (isComDd) {
+        const prep = prepareComStatSinglePass(args, ctx);
+        if (!prep.ok) return prep.err;
+        ddCtx = prep.evalCtx;
+      }
+      const evDd = (a: ExprNode) => (isComDd ? evalComScalarSinglePass(a, ddCtx) : evaluateAst(a, ddCtx));
+      const cleanErrDd = (r: EvalResult): EvalResult =>
+        r.status === "UNSUPPORTED"
+          ? { status: "UNSUPPORTED", ...(r.reason ? { reason: r.reason } : {}) }
+          : { status: "ERROR", errorCode: r.errorCode ?? "#VALUE!" };
+      const sRes = evDd(args[0]!);
+      if (sRes.status !== "OK") return isComDd ? cleanErrDd(sRes) : sRes;
+      const eRes = evDd(args[1]!);
+      if (eRes.status !== "OK") return isComDd ? cleanErrDd(eRes) : eRes;
+      const uRes = evDd(args[2]!);
+      if (uRes.status !== "OK") return isComDd ? cleanErrDd(uRes) : uRes;
+      if (isAddDd) {
         for (const rr of [sRes, eRes, uRes]) {
           if (rr.matrixErrors) { const fe = Object.values(rr.matrixErrors)[0]; if (fe) return { status: "ERROR", errorCode: fe }; }
           if (rr.matrix || rr.lambda) return { status: "ERROR", errorCode: "#VALUE!" };
@@ -10818,7 +10962,7 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       const rawStart = parseExcelDateArg(sRes.value);
       const rawEnd = parseExcelDateArg(eRes.value);
       if (Number.isNaN(rawStart) || Number.isNaN(rawEnd)) return { status: "ERROR", errorCode: "#VALUE!" };
-      if (rawStart < 0 || rawEnd < 0 || rawStart >= 2958466 || rawEnd >= 2958466) {
+      if (!Number.isFinite(rawStart) || !Number.isFinite(rawEnd) || rawStart < 0 || rawEnd < 0 || rawStart >= 2958466 || rawEnd >= 2958466) {
         return { status: "ERROR", errorCode: "#NUM!" };
       }
       const sInt = Math.trunc(rawStart);
@@ -11604,15 +11748,30 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     }
     case "VDB":
     case "VDB_ADD":
-    case "LEGACY.VDB": {
-      const isStrictVdb = fn === "LEGACY.VDB" || fn === "VDB_ADD";
+    case "LEGACY.VDB":
+    case "COM.MICROSOFT.VDB": {
+      const isComVdb = fn === "COM.MICROSOFT.VDB";
+      const isAddVdb = fn === "VDB_ADD" || isComVdb;
+      const isStrictVdb = fn === "LEGACY.VDB" || isAddVdb;
       if (args.length < 5 || args.length > 7) return { status: "ERROR", errorCode: "#VALUE!" };
       if (isStrictVdb && args.slice(0, 5).some((a) => a.kind === "empty_arg")) {
         return { status: "ERROR", errorCode: "#VALUE!" };
       }
-      const evals = args.map((a) => (a.kind === "empty_arg" ? { status: "OK" as const, value: null } : evaluateAst(a, ctx)));
-      for (const r of evals) if (r.status !== "OK") return r;
-      if (fn === "VDB_ADD") {
+      let vdbCtx = ctx;
+      if (isComVdb) {
+        const prep = prepareComStatSinglePass(args, ctx);
+        if (!prep.ok) return prep.err;
+        vdbCtx = prep.evalCtx;
+      }
+      const evVdb = (a: ExprNode, idx: number) =>
+        isComVdb ? evalComScalarSinglePass(a, vdbCtx, { allowBoolean: idx === 6 }) : evaluateAst(a, vdbCtx);
+      const cleanErrVdb = (r: EvalResult): EvalResult =>
+        r.status === "UNSUPPORTED"
+          ? { status: "UNSUPPORTED", ...(r.reason ? { reason: r.reason } : {}) }
+          : { status: "ERROR", errorCode: r.errorCode ?? "#VALUE!" };
+      const evals = args.map((a, idx) => (a.kind === "empty_arg" ? { status: "OK" as const, value: null } : evVdb(a, idx)));
+      for (const r of evals) if (r.status !== "OK") return isComVdb ? cleanErrVdb(r) : r;
+      if (isAddVdb) {
         for (const r of evals) {
           if (r.matrixErrors) { const fe = Object.values(r.matrixErrors)[0]; if (fe) return { status: "ERROR", errorCode: fe }; }
           if (r.matrix || r.lambda) return { status: "ERROR", errorCode: "#VALUE!" };
@@ -11636,7 +11795,7 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
         return { status: "ERROR", errorCode: "#VALUE!" };
       }
       if (
-        fn === "VDB_ADD" &&
+        isAddVdb &&
         ([cost, salvage, life, startP, endP, factor].some((v) => !Number.isFinite(v)) ||
           (typeof evals[6]?.value === "number" && !Number.isFinite(evals[6]!.value)))
       ) {
@@ -18021,17 +18180,31 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     }
     case "TIME":
     case "TIME_ADD":
-    case "LEGACY.TIME": {
-      const isStrictTm = fn === "LEGACY.TIME" || fn === "TIME_ADD";
+    case "LEGACY.TIME":
+    case "COM.MICROSOFT.TIME": {
+      const isComTm = fn === "COM.MICROSOFT.TIME";
+      const isAddTm = fn === "TIME_ADD" || isComTm;
+      const isStrictTm = fn === "LEGACY.TIME" || isAddTm;
       if (args.length !== 3) return { status: "ERROR", errorCode: "#VALUE!" };
       if (isStrictTm && args.some((a) => a.kind === "empty_arg")) return { status: "ERROR", errorCode: "#VALUE!" };
-      const r0 = evaluateAst(args[0]!, ctx);
-      if (r0.status !== "OK") return r0;
-      const r1 = evaluateAst(args[1]!, ctx);
-      if (r1.status !== "OK") return r1;
-      const r2 = evaluateAst(args[2]!, ctx);
-      if (r2.status !== "OK") return r2;
-      if (fn === "TIME_ADD") {
+      let tmCtx = ctx;
+      if (isComTm) {
+        const prep = prepareComStatSinglePass(args, ctx);
+        if (!prep.ok) return prep.err;
+        tmCtx = prep.evalCtx;
+      }
+      const evTm = (a: ExprNode) => (isComTm ? evalComScalarSinglePass(a, tmCtx) : evaluateAst(a, tmCtx));
+      const cleanErrTm = (r: EvalResult): EvalResult =>
+        r.status === "UNSUPPORTED"
+          ? { status: "UNSUPPORTED", ...(r.reason ? { reason: r.reason } : {}) }
+          : { status: "ERROR", errorCode: r.errorCode ?? "#VALUE!" };
+      const r0 = evTm(args[0]!);
+      if (r0.status !== "OK") return isComTm ? cleanErrTm(r0) : r0;
+      const r1 = evTm(args[1]!);
+      if (r1.status !== "OK") return isComTm ? cleanErrTm(r1) : r1;
+      const r2 = evTm(args[2]!);
+      if (r2.status !== "OK") return isComTm ? cleanErrTm(r2) : r2;
+      if (isAddTm) {
         for (const rr of [r0, r1, r2]) {
           if (rr.matrixErrors) { const fe = Object.values(rr.matrixErrors)[0]; if (fe) return { status: "ERROR", errorCode: fe }; }
           if (rr.matrix || rr.lambda) return { status: "ERROR", errorCode: "#VALUE!" };

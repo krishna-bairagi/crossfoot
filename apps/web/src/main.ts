@@ -442,6 +442,8 @@ import {
   runOffshoreWindAudit,
   renderNuclearSmrMarkdown,
   runNuclearSmrAudit,
+  auditRmbsWarehouse,
+  formatRmbsWarehouseAuditMarkdown,
   formatChemUnitMoney,
   buildSaasAuditMemoMarkdown,
   buildSignOffLedgerCsv,
@@ -740,6 +742,7 @@ import {
   type LngLiquefactionReport,
   type OffshoreWindAuditReport,
   type NuclearSmrAuditReport,
+  type RmbsWarehouseAuditReport,
   type ReviewerSignOff,
   type RoundingMode,
   type SaasCohortAuditReport,
@@ -928,6 +931,7 @@ import {
   exportLngLiquefactionAuditXlsx,
   exportOffshoreWindAuditXlsx,
   exportNuclearSmrAuditXlsx,
+  exportRmbsWarehouseAuditXlsx,
   exportSaasCohortAuditXlsx,
   exportSensitivityXlsx,
   exportSurgicalAuditedXlsx,
@@ -1205,6 +1209,7 @@ interface StudioState {
   lngLiquefactionReport: LngLiquefactionReport | null;
   offshoreWindReport: OffshoreWindAuditReport | null;
   nuclearSmrReport: NuclearSmrAuditReport | null;
+  rmbsWarehouseReport: RmbsWarehouseAuditReport | null;
   dealRoomReport: DealRoomDiligenceReport | null;
   activeExcelRiskKind: string | null;
   excelRiskCursor: number;
@@ -1425,6 +1430,7 @@ const state: StudioState = {
   lngLiquefactionReport: null,
   offshoreWindReport: null,
   nuclearSmrReport: null,
+  rmbsWarehouseReport: null,
   dealRoomReport: null,
   activeExcelRiskKind: null,
   excelRiskCursor: 0,
@@ -2246,6 +2252,8 @@ async function switchActiveBinderDoc(idx: number): Promise<void> {
   resetOffshoreWindCopyState();
   state.nuclearSmrReport = null;
   resetNuclearSmrCopyState();
+  state.rmbsWarehouseReport = null;
+  resetRmbsWarehouseCopyState();
   divRecapCopyGen++;
   if (divRecapCopyTimer) {
     clearTimeout(divRecapCopyTimer);
@@ -2532,6 +2540,8 @@ async function loadSamplePack(packId: string, opts?: { preserveBanner?: boolean 
   resetOffshoreWindCopyState();
   state.nuclearSmrReport = null;
   resetNuclearSmrCopyState();
+  state.rmbsWarehouseReport = null;
+  resetRmbsWarehouseCopyState();
   document.getElementById("binder-panel")?.classList.add("hidden");
   document.getElementById("model-diff-panel")?.classList.add("hidden");
   document.getElementById("export-model-diff-xlsx-btn")?.classList.add("hidden");
@@ -3049,6 +3059,12 @@ function recomputeReportAndRender(): void {
     else {
       state.nuclearSmrReport = null;
       resetNuclearSmrCopyState();
+    }
+    const rmbsPanelSolo = document.getElementById("rmbswarehouse-panel");
+    if (rmbsPanelSolo && !rmbsPanelSolo.classList.contains("hidden")) recomputeAndRenderRmbsWarehousePanel();
+    else {
+      state.rmbsWarehouseReport = null;
+      resetRmbsWarehouseCopyState();
     }
     return;
   }
@@ -4216,6 +4232,13 @@ function recomputeReportAndRender(): void {
   } else {
     state.nuclearSmrReport = null;
     resetNuclearSmrCopyState();
+  }
+  const rmbsWPanel = document.getElementById("rmbswarehouse-panel");
+  if (rmbsWPanel && !rmbsWPanel.classList.contains("hidden")) {
+    recomputeAndRenderRmbsWarehousePanel();
+  } else {
+    state.rmbsWarehouseReport = null;
+    resetRmbsWarehouseCopyState();
   }
   // RT11-15: Keep #ixbrl-facts-view synced on materiality/rounding/recipe changes!
   if (state.ixbrlResult) {
@@ -5507,6 +5530,8 @@ function resetByodSessionState(): void {
   resetOffshoreWindCopyState();
   state.nuclearSmrReport = null;
   resetNuclearSmrCopyState();
+  state.rmbsWarehouseReport = null;
+  resetRmbsWarehouseCopyState();
   document.getElementById("binder-panel")?.classList.add("hidden");
   document.getElementById("model-diff-panel")?.classList.add("hidden");
   document.getElementById("export-model-diff-xlsx-btn")?.classList.add("hidden");
@@ -6551,6 +6576,7 @@ function wireEvents(): void {
       closeLngPanel();
       closeOffshoreWindPanel();
       closeNuclearSmrPanel();
+      closeRmbsWarehousePanel();
       return;
     }
 
@@ -7272,6 +7298,7 @@ function wireEvents(): void {
   wireLngPanelEvents();
   wireOffshoreWindPanelEvents();
   wireNuclearSmrPanelEvents();
+  wireRmbsWarehousePanelEvents();
   wireDealRoomPanelEvents();
   wireManualSnipDrag();
 }
@@ -7504,6 +7531,8 @@ function resetAllEngineReportState(): void {
   resetOffshoreWindCopyState();
   state.nuclearSmrReport = null;
   resetNuclearSmrCopyState();
+  state.rmbsWarehouseReport = null;
+  resetRmbsWarehouseCopyState();
   state.dealRoomReport = null;
   lastSensWorkbookFileName = "";
 }
@@ -10095,6 +10124,20 @@ function resetEnterpriseDrawersDomPart2(): void {
   if (nucSmrGrid) clearChildren(nucSmrGrid);
   const nucSmrTbody = document.getElementById("nuclearsmr-checks-tbody");
   if (nucSmrTbody) clearChildren(nucSmrTbody);
+  document.getElementById("rmbswarehouse-panel")?.classList.add("hidden");
+  document.getElementById("open-rmbswarehouse-btn")?.setAttribute("aria-expanded", "false");
+  state.rmbsWarehouseReport = null;
+  const rmbsWSummary = document.getElementById("rmbswarehouse-summary");
+  if (rmbsWSummary) rmbsWSummary.textContent = "";
+  const rmbsWExpBtn = document.getElementById("rmbswarehouse-export-xlsx-btn") as HTMLButtonElement | null;
+  if (rmbsWExpBtn) rmbsWExpBtn.disabled = true;
+  const rmbsWCopyBtn = document.getElementById("rmbswarehouse-copy-md-btn") as HTMLButtonElement | null;
+  resetRmbsWarehouseCopyState();
+  if (rmbsWCopyBtn) rmbsWCopyBtn.disabled = true;
+  const rmbsWGrid = document.getElementById("rmbswarehouse-summary-grid");
+  if (rmbsWGrid) clearChildren(rmbsWGrid);
+  const rmbsWTbody = document.getElementById("rmbswarehouse-checks-tbody");
+  if (rmbsWTbody) clearChildren(rmbsWTbody);
   const autoGrid = document.getElementById("auto-summary-grid");
   if (autoGrid) clearChildren(autoGrid);
   const autoTbody = document.getElementById("auto-checks-tbody");
@@ -52974,6 +53017,277 @@ function wireNuclearSmrPanelEvents(): void {
       if (gen === nucSmrCopyGen) {
         copyMdBtn.textContent = "Copy Nuclear SMR Memo";
         showErrorBanner("Clipboard write blocked by browser — download Nuclear SMR .xlsx instead.");
+      }
+    }
+  });
+}
+
+// ── LANDMARK v20.0.0: 75th Super-Engine — Institutional Mortgage Warehouse, Non-QM & RMBS Credit-Facility Drawer ──
+let rmbsWCopyGen = 0;
+let rmbsWCopyTimer: ReturnType<typeof setTimeout> | null = null;
+
+function resetRmbsWarehouseCopyState(): void {
+  rmbsWCopyGen++;
+  if (rmbsWCopyTimer) {
+    clearTimeout(rmbsWCopyTimer);
+    rmbsWCopyTimer = null;
+  }
+  const btn = document.getElementById("rmbswarehouse-copy-md-btn");
+  if (btn) btn.textContent = "Copy RMBS Warehouse Memo";
+}
+
+function closeRmbsWarehousePanel(): void {
+  const panel = document.getElementById("rmbswarehouse-panel");
+  if (panel && !panel.classList.contains("hidden")) {
+    const restoreFocus = document.activeElement instanceof Node && panel.contains(document.activeElement);
+    panel.classList.add("hidden");
+    const openBtn = document.getElementById("open-rmbswarehouse-btn");
+    openBtn?.setAttribute("aria-expanded", "false");
+    resetRmbsWarehouseCopyState();
+    if (restoreFocus) (openBtn as HTMLButtonElement | null)?.focus();
+  }
+}
+
+function recomputeAndRenderRmbsWarehousePanel(): void {
+  const summaryEl = document.getElementById("rmbswarehouse-summary");
+  const gridEl = document.getElementById("rmbswarehouse-summary-grid");
+  const tbody = document.getElementById("rmbswarehouse-checks-tbody");
+  const exportBtn = document.getElementById("rmbswarehouse-export-xlsx-btn") as HTMLButtonElement | null;
+  const copyBtn = document.getElementById("rmbswarehouse-copy-md-btn") as HTMLButtonElement | null;
+  if (!summaryEl || !gridEl || !tbody) return;
+  resetRmbsWarehouseCopyState();
+  clearChildren(gridEl);
+  clearChildren(tbody);
+
+  const activePdfRaw = state.pdfModel && (state.pdfModel.tables.length > 0 || state.pdfModel.narrativeClaims.length > 0) ? state.pdfModel : undefined;
+  const activePdf = activePdfRaw
+    ? applyTableScaleOverrides(activePdfRaw, state.tableScaleOverrides, state.roundingMode)
+    : undefined;
+  if (!state.xlsxModel && !activePdf) {
+    summaryEl.textContent = "Upload an Excel (.xlsx / .xlsm / .csv / .tsv) or PDF Mortgage Warehouse / Non-QM / RMBS credit-facility model first.";
+    if (exportBtn) exportBtn.disabled = true;
+    if (copyBtn) copyBtn.disabled = true;
+    state.rmbsWarehouseReport = null;
+    return;
+  }
+
+  const matDollars = Number(state.materialityMicro) / 1_000_000;
+  const matSelectEl = document.getElementById("materiality-select") as HTMLSelectElement | null;
+  const explicitZeroMat = Boolean(matSelectEl && (matSelectEl.value === "custom" || matSelectEl.value === "0") && matDollars === 0);
+  const opts = { materiality: matDollars > 0 ? matDollars : explicitZeroMat ? 0 : undefined };
+  let report = state.xlsxModel
+    ? auditRmbsWarehouse(state.xlsxModel, opts)
+    : auditRmbsWarehouse(activePdf!, opts);
+  if (report.overallStatus === "INCOMPLETE" && state.xlsxModel && activePdf) {
+    const pdfRep = auditRmbsWarehouse(activePdf, opts);
+    if (pdfRep.overallStatus !== "INCOMPLETE") report = pdfRep;
+  }
+  state.rmbsWarehouseReport = report;
+
+  const cleanUiText = (s: string): string =>
+    s.replace(/[\x00-\x1f\x7f-\x9f\u00AD\u061C\u200B-\u200F\u2028-\u202E\u2060-\u2069\uFEFF]/g, "");
+
+  if (report.overallStatus === "INCOMPLETE") {
+    summaryEl.textContent = cleanUiText(report.warnings[0] || "No Mortgage Warehouse, Non-QM Jumbo, or RMBS facility schedule detected.");
+    if (exportBtn) exportBtn.disabled = true;
+    if (copyBtn) copyBtn.disabled = true;
+    return;
+  }
+  if (exportBtn) exportBtn.disabled = false;
+  if (copyBtn) copyBtn.disabled = false;
+
+  const m = report.metrics;
+  const ccy = report.currency || "USD";
+  const ccySym =
+    ccy === "USD" ? "$" : ccy === "EUR" ? "€" : ccy === "GBP" ? "£" : ccy === "JPY" ? "¥" : ccy === "CAD" ? "C$" : ccy === "AUD" ? "A$" : ccy === "NZD" ? "NZ$" : ccy === "HKD" ? "HK$" : ccy === "SGD" ? "S$" : ccy === "INR" ? "₹" : ccy === "KRW" ? "₩" : ccy === "CNY" ? "CN¥" : ccy === "CHF" ? "CHF " : ccy === "BRL" ? "R$" : ccy === "MXN" ? "MX$" : ccy === "TWD" ? "NT$" : `${ccy} `;
+  const isZeroDec = ccy === "JPY" || ccy === "KRW";
+  const fm = (v?: number) => {
+    if (v === undefined || !Number.isFinite(v)) return "—";
+    const neg = v < 0;
+    const a = Math.abs(v);
+    const body = a >= 1e12 ? `${(a / 1e12).toFixed(2)}T` : a >= 1e9 ? `${(a / 1e9).toFixed(2)}B` : a >= 1e6 ? `${(a / 1e6).toFixed(2)}M` : a >= 1e3 ? `${(a / 1e3).toFixed(2)}K` : isZeroDec ? Math.round(a).toLocaleString("en-US") : a.toFixed(2);
+    return `${neg ? "-" : ""}${ccySym}${body}`;
+  };
+  const fp = (v?: number) => (v !== undefined && Number.isFinite(v) ? `${v.toFixed(1)}%` : "—");
+  const fx = (v?: number) => (v !== undefined && Number.isFinite(v) ? `${v.toFixed(2)}x` : "—");
+  const fbps = (v?: number) => (v !== undefined && Number.isFinite(v) ? `${v.toFixed(0)} bps` : "—");
+  const warnSuffix = report.warnings.length > 0 ? ` · ⚠ ${report.warnings.length} note${report.warnings.length === 1 ? "" : "s"}` : "";
+  summaryEl.textContent = `RMBS Warehouse ${m.rmbsScore}/100 (${m.rmbsGrade}) · ${report.overallStatus} · BB ${fm(m.borrowingBase)} vs Drawn ${fm(m.drawnBalance)} · FICO ${m.waFico !== undefined ? Math.round(m.waFico) : "—"} · Carry ${fbps(m.netCarrySpreadBps)} · ${report.passCount} Pass · ${report.watchCount} Watch · ${report.failCount} Fail${warnSuffix}`;
+
+  const cardSt = (list: RmbsWarehouseAuditReport["checks"]): "PASS" | "WATCH" | "FAIL" | "N/A" =>
+    list.length === 0 ? "N/A" : list.some((c) => c.status === "FAIL") ? "FAIL" : list.some((c) => c.status === "WATCH") ? "WATCH" : "PASS";
+  const addCard = (title: string, status: "PASS" | "WATCH" | "FAIL" | "N/A", lines: string[]) => {
+    const card = el("div", "covenant-card");
+    const head = el("div", "covenant-card-head");
+    head.appendChild(el("strong", "", title));
+    head.appendChild(
+      el(
+        "span",
+        `sev-badge ${status === "FAIL" ? "sev-red" : status === "WATCH" ? "sev-amber" : status === "N/A" ? "" : "sev-green"}`,
+        status,
+      ),
+    );
+    card.appendChild(head);
+    for (const ln of lines) card.appendChild(el("div", "mono-sm", ln));
+    gridEl.appendChild(card);
+  };
+
+  const cErr = report.checks.filter((c) => c.category === "Formula & Integrity Gate" && c.status === "FAIL");
+  const cBb = report.checks.filter((c) => c.category === "Collateral Pool & Borrowing Base");
+  const cCap = report.checks.filter((c) => c.category === "Facility Capacity, Margin Call & Sublimits");
+  const cCred = report.checks.filter((c) => c.category === "Whole-Loan Credit Quality & Delinquency");
+  const cCarry = report.checks.filter((c) => c.category === "Carry Spread, NII & RMBS Execution");
+  const cCov = report.checks.filter((c) => c.category === "Seller/Servicer Financial Covenants");
+  const cOrig = report.checks.filter((c) => c.category === "Originator Concentration & Approval");
+
+  if (cErr.length > 0) {
+    addCard("Formula & Bounds Integrity Gate", "FAIL", [
+      `${cErr.length} integrity check failed on RMBS Warehouse sheets`,
+      "Warehouse advance & securitization funding blocked",
+    ]);
+  }
+  addCard("Borrowing Base & Collateral", cardSt(cBb), [
+    `Eligible UPB: ${fm(m.eligibleUpb)} · MTM Value: ${fm(m.marketValue)}`,
+    `Advance Rate: ${fp(m.advanceRatePct)} · Borrowing Base: ${fm(m.borrowingBase)}`,
+  ]);
+  addCard("Capacity, Margin & Sublimits", cardSt(cCap), [
+    `Drawn: ${fm(m.drawnBalance)} / Commit: ${fm(m.facilityCommitment)}`,
+    `Wet: ${fp(m.wetFundingPct)} · Aged >60d: ${fp(m.agedLoanPct)} · Dwell: ${m.avgDwellDays !== undefined ? `${m.avgDwellDays.toFixed(0)}d` : "—"}`,
+  ]);
+  addCard("Credit Quality & DQ", cardSt(cCred), [
+    `WA FICO: ${m.waFico !== undefined ? Math.round(m.waFico) : "—"} · WA LTV: ${fp(m.waLtvPct)} · WA DTI: ${fp(m.waDtiPct)}`,
+    `WA DSCR: ${fx(m.waDscr)} · 30+ DQ: ${fp(m.dq30PlusPct)}`,
+  ]);
+  addCard("Carry Spread & Takeout", cardSt(cCarry), [
+    `WAC: ${fp(m.waCouponPct)} · Repo: ${fp(m.warehouseRatePct)} · Carry: ${fbps(m.netCarrySpreadBps)}`,
+    `Ann. NII: ${fm(m.netInterestIncome)} · RMBS Price: ${m.secExecutionPrice !== undefined ? `${m.secExecutionPrice.toFixed(2)} pts` : "—"}`,
+  ]);
+  addCard("Seller/Servicer Covenants", cardSt(cCov), [
+    `Adjusted TNW: ${fm(m.tangibleNetWorth)} · Liquidity: ${fm(m.unrestrictedLiquidity)}`,
+    `Total Debt / TNW: ${fx(m.debtToTnwRatio)}`,
+  ]);
+  if (cOrig.length > 0 || report.originators.length > 0) {
+    addCard("Originator Concentration", cardSt(cOrig), [
+      `Originators: ${report.originators.length} · Unapproved: ${m.unapprovedOriginatorCount}`,
+      `Top Originator: ${fp(m.maxOriginatorSharePct)}${m.maxOriginatorName ? ` (${cleanUiText(m.maxOriginatorName)})` : ""}`,
+    ]);
+  }
+  if (report.warnings.length > 0) {
+    const warnLines = report.warnings.slice(0, 4).map(cleanUiText);
+    if (report.warnings.length > 4) warnLines.push(`(+${report.warnings.length - 4} more note${report.warnings.length - 4 === 1 ? "" : "s"})`);
+    addCard("Audit Scope Notes", "WATCH", warnLines);
+  }
+
+  const validSheetNames = new Set((state.xlsxModel?.sheets ?? []).map((s) => s.name.toLowerCase()));
+  for (const c of report.checks) {
+    const tr = el("tr");
+    tr.appendChild(el("td", "mono-sm", cleanUiText(c.id)));
+    const tdDesc = el("td");
+    tdDesc.appendChild(el("div", "fw-600", cleanUiText(c.title)));
+    tdDesc.appendChild(el("div", "mono-sm muted", cleanUiText(c.detail)));
+    tr.appendChild(tdDesc);
+    tr.appendChild(el("td", "mono-sm", cleanUiText(c.expected ?? "—")));
+    tr.appendChild(el("td", "mono-sm", cleanUiText(c.actual ?? "—")));
+    const tdRefs = el("td");
+    const seenRefKeys = new Set<string>();
+    const uniqRefs = c.refs.filter((r) => {
+      const k = `${r.sheet}!${r.address}`;
+      if (seenRefKeys.has(k)) return false;
+      seenRefKeys.add(k);
+      return true;
+    });
+    if (uniqRefs.length === 0) {
+      tdRefs.appendChild(el("span", "mono-sm muted", "—"));
+    } else {
+      uniqRefs.forEach((r, idx) => {
+        if (idx > 0) tdRefs.appendChild(document.createTextNode(" "));
+        if (validSheetNames.has(r.sheet.toLowerCase())) {
+          const btn = el("button", "cell-jump-btn mono-sm", cleanUiText(`${r.sheet}!${r.address}`));
+          btn.type = "button";
+          btn.addEventListener("click", () => jumpToWorkbookCell(r.sheet, r.address));
+          tdRefs.appendChild(btn);
+        } else {
+          tdRefs.appendChild(el("span", "mono-sm muted", cleanUiText(`${r.sheet}!${r.address}`)));
+        }
+      });
+    }
+    tr.appendChild(tdRefs);
+    const tdSt = el("td");
+    tdSt.appendChild(
+      el(
+        "span",
+        `sev-badge ${c.status === "FAIL" ? "sev-red" : c.status === "WATCH" ? "sev-amber" : "sev-green"}`,
+        c.status,
+      ),
+    );
+    tr.appendChild(tdSt);
+    tbody.appendChild(tr);
+  }
+}
+
+function wireRmbsWarehousePanelEvents(): void {
+  const openBtn = document.getElementById("open-rmbswarehouse-btn");
+  const closeBtn = document.getElementById("close-rmbswarehouse-btn");
+  const panel = document.getElementById("rmbswarehouse-panel");
+  const exportXlsxBtn = document.getElementById("rmbswarehouse-export-xlsx-btn");
+  const copyMdBtn = document.getElementById("rmbswarehouse-copy-md-btn");
+
+  openBtn?.addEventListener("click", () => {
+    if (!panel) return;
+    const isHidden = panel.classList.contains("hidden");
+    if (isHidden) {
+      panel.classList.remove("hidden");
+      openBtn.setAttribute("aria-expanded", "true");
+      recomputeAndRenderRmbsWarehousePanel();
+    } else {
+      closeRmbsWarehousePanel();
+    }
+  });
+  closeBtn?.addEventListener("click", () => closeRmbsWarehousePanel());
+
+  exportXlsxBtn?.addEventListener("click", () => {
+    if (!state.rmbsWarehouseReport) recomputeAndRenderRmbsWarehousePanel();
+    if (!state.rmbsWarehouseReport || state.rmbsWarehouseReport.overallStatus === "INCOMPLETE") return;
+    try {
+      const bytes = exportRmbsWarehouseAuditXlsx(state.rmbsWarehouseReport, state.engagement);
+      const base =
+        state.rmbsWarehouseReport.sourceName
+          .replace(/\.(?:xlsx|xlsm|csv|tsv|pdf)$/i, "")
+          .replace(/[^A-Za-z0-9._-]+/g, "_")
+          .replace(/^\.+/, "")
+          .slice(0, 48) || "rmbs_warehouse";
+      triggerDownload(bytes, `${base}_RMBS_Warehouse_Audit.xlsx`, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+    } catch (err) {
+      showErrorBanner(`RMBS Warehouse .xlsx export failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  });
+
+  copyMdBtn?.addEventListener("click", async () => {
+    if (!state.rmbsWarehouseReport) recomputeAndRenderRmbsWarehousePanel();
+    if (!state.rmbsWarehouseReport || state.rmbsWarehouseReport.overallStatus === "INCOMPLETE") return;
+    const gen = ++rmbsWCopyGen;
+    if (rmbsWCopyTimer) {
+      clearTimeout(rmbsWCopyTimer);
+      rmbsWCopyTimer = null;
+    }
+    const md = formatRmbsWarehouseAuditMarkdown(state.rmbsWarehouseReport)
+      .replace(/\r\n?/g, "\n")
+      .replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f\u00AD\u061C\u200B-\u200F\u2028-\u202E\u2060-\u2069\uFEFF]/g, "?");
+    copyMdBtn.textContent = "Copy RMBS Warehouse Memo";
+    try {
+      await navigator.clipboard.writeText(md);
+      if (gen !== rmbsWCopyGen || panel?.classList.contains("hidden")) return;
+      copyMdBtn.textContent = "Copied RMBS Warehouse Memo ✓";
+      if (rmbsWCopyTimer) clearTimeout(rmbsWCopyTimer);
+      rmbsWCopyTimer = setTimeout(() => {
+        if (gen !== rmbsWCopyGen) return;
+        copyMdBtn.textContent = "Copy RMBS Warehouse Memo";
+        rmbsWCopyTimer = null;
+      }, 2000);
+    } catch {
+      if (gen === rmbsWCopyGen) {
+        copyMdBtn.textContent = "Copy RMBS Warehouse Memo";
+        showErrorBanner("Clipboard write blocked by browser — download RMBS Warehouse .xlsx instead.");
       }
     }
   });

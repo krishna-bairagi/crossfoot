@@ -284,7 +284,7 @@ describe("Crossfoot v12.1.0 — Institutional Clinical Diagnostics, Reference La
       expect(html).toContain('id="open-diag-btn"');
       expect(html).toContain('id="diag-panel"');
       expect(html).toMatch(/\b(?:99|10\d) Pillars/);
-      expect(html).toMatch(/Crossfoot v1[2-9]\./);
+      expect(html).toMatch(/Crossfoot v\d+\.\d+\.\d+/);
       expect(html).not.toMatch(/\sstyle=/i);
     } finally {
       rmSync(dir, { recursive: true, force: true });

@@ -157,7 +157,7 @@ describe("Crossfoot v12.6.0 — Institutional Board Deck & Earnings Release Narr
   });
 
   test("CLI `crossfoot factcheck` end-to-end + Web Studio v12.6.0 DOM & Strict CSP invariants", () => {
-    expect(CROSSFOOT_VERSION).toMatch(/^1[2-9]\.\d+\.\d+$/);
+    expect(CROSSFOOT_VERSION).toMatch(/^\d+\.\d+\.\d+$/);
     const dir = mkdtempSync(join(tmpdir(), "cf_v126_nfc_"));
     try {
       const modelPath = join(dir, "model.xlsx");

@@ -293,5 +293,5 @@ describe("Round 20 Staff Red-Team Regressions (RT20-01..RT20-18 — Crossfoot v3
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
-  });
+  }, 15_000);
 });

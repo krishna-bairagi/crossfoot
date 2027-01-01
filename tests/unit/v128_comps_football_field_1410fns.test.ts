@@ -95,7 +95,7 @@ function buildBrokenCompsWorkbook() {
 
 describe("Crossfoot v12.8.0 — 1,410 CANONICAL FUNCTIONS & Public Comps / Precedent M&A / Football-Field Engine", () => {
   test("clean Public Comps, Precedent M&A & Football-Field workbook passes all EV Bridge, Multiple, Mean/Median/Q1/Q3, Premium & Range checks", async () => {
-    expect(CROSSFOOT_VERSION).toMatch(/^1(?:2\.(?:[89]|\d{2})|[3-9]\.\d+)\.0$/);
+    expect(CROSSFOOT_VERSION).toMatch(/^\d+\.\d+\.\d+$/);
     const wb = await parseXlsxBytes(buildCleanCompsWorkbook(), "saas_comps.xlsx");
     const rep = runCompsFootballFieldAudit({ xlsxModel: wb, sourceName: "saas_comps.xlsx" });
 
@@ -214,7 +214,7 @@ describe("Crossfoot v12.8.0 — 1,410 CANONICAL FUNCTIONS & Public Comps / Prece
     const mainTs = readFileSync(join(import.meta.dir, "../../apps/web/src/main.ts"), "utf-8");
     expect(html).toContain('id="open-comps-btn"');
     expect(html).toContain('id="comps-panel"');
-    expect(html).toMatch(/Crossfoot v1(?:2\.(?:[89]|\d{2})|[3-9]\.\d+)\.0/);
+    expect(html).toMatch(/Crossfoot v\d+\.\d+\.\d+/);
     expect(html).not.toMatch(/style\s*=/i);
     expect(mainTs).toContain("wireCompsPanelEvents()");
     expect(mainTs).not.toMatch(/\.innerHTML\s*=/);

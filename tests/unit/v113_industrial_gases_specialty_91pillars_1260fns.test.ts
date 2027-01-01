@@ -275,9 +275,9 @@ describe("Crossfoot v11.3.0 — Institutional Industrial Gases, Specialty Coatin
       expect(html).toContain('id="open-indgas-btn"');
       expect(html).toContain('id="indgas-panel"');
       expect(html).toMatch(/\b(?:\d{2,3})\s+Pillars/);
-      expect(html).toMatch(/Crossfoot v1[1-9]\.\d+\.\d+/);
+      expect(html).toMatch(/Crossfoot v\d+\.\d+\.\d+/);
       expect(html).not.toMatch(/\sstyle="/i);
-      expect(CROSSFOOT_VERSION).toMatch(/^1[1-9]\.\d+\.\d+$/);
+      expect(CROSSFOOT_VERSION).toMatch(/^\d+\.\d+\.\d+$/);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

@@ -171,7 +171,7 @@ describe("Crossfoot v12.5.0 — Institutional 13-Week Direct Cash Flow (TWCF), L
   });
 
   test("CLI `crossfoot liquidity` end-to-end + Web Studio v12.5.0 DOM & Strict CSP invariants", () => {
-    expect(CROSSFOOT_VERSION).toMatch(/^1[2-9]\.\d+\.\d+$/);
+    expect(CROSSFOOT_VERSION).toMatch(/^\d+\.\d+\.\d+$/);
     const dir = mkdtempSync(join(tmpdir(), "cf_v125_liq_"));
     try {
       const inPath = join(dir, "liq_13w.xlsx");

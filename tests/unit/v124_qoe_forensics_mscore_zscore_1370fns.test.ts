@@ -234,7 +234,7 @@ describe("Crossfoot v12.4.0 — Institutional Quality of Earnings (QoE), Beneish
       expect(html).toContain('id="open-qoe-btn"');
       expect(html).toContain('id="qoe-panel"');
       expect(html).toContain("100 Pillars");
-      expect(html).toMatch(/Crossfoot v1[2-9]\.\d+\.\d+/);
+      expect(html).toMatch(/Crossfoot v\d+\.\d+\.\d+/);
       expect(html).not.toMatch(/\sstyle=/i);
     } finally {
       rmSync(dir, { recursive: true, force: true });

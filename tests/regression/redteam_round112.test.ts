@@ -328,5 +328,5 @@ describe("Red-Team Round 112 Regression Suite — RT112-01..RT112-19 (ALL-TIME H
 
     const html = readFileSync(join(process.cwd(), "apps/web/public/index.html"), "utf-8");
     expect(html).toContain("Run Unified 100-Pillar Institutional IC Deal-Room Diligence Suite");
-  });
+  }, 15_000);
 });

@@ -298,8 +298,8 @@ describe("Crossfoot v11.0.0 — MEGA MILESTONE (100th Red-Team Edition): Institu
       expect(parsedXlsx.sheets.map((s) => s.name)).toEqual(["_Crossfoot_Storage_Audit", "_Crossfoot_Storage_Sched"]);
 
       const html = readFileSync(join(process.cwd(), "apps/web/public/index.html"), "utf8");
-      expect(CROSSFOOT_VERSION).toMatch(/^1[1-9]\.\d+\./);
-      expect(html).toMatch(/Crossfoot v1[1-9]\.\d+\./);
+      expect(CROSSFOOT_VERSION).toMatch(/^\d+\.\d+\.\d+$/);
+      expect(html).toMatch(/Crossfoot v\d+\.\d+\.\d+/);
       expect(html).toContain('id="open-storage-btn"');
       expect(html).toContain('id="storage-panel"');
       expect(html).toMatch(/\b(?:\d{2,3})\s+Pillars/);

@@ -274,7 +274,7 @@ describe("Crossfoot v11.6.0 — Institutional Water, Wastewater & Environmental 
       expect(html).toContain('id="open-water-btn"');
       expect(html).toContain('id="water-panel"');
       expect(html).toMatch(/\b(?:\d{2,3})\s+Pillars/);
-      expect(html).toMatch(/Crossfoot v11\.[6-9]\.0|Crossfoot v1[2-9]\./);
+      expect(html).toMatch(/Crossfoot v\d+\.\d+\.\d+/);
       expect(html).not.toMatch(/\sstyle=/i);
     } finally {
       rmSync(dir, { recursive: true, force: true });

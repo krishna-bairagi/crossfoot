@@ -318,6 +318,7 @@ import {
   type LngLiquefactionReport,
   type OffshoreWindAuditReport,
   type NuclearSmrAuditReport,
+  type RmbsWarehouseAuditReport,
   type SaasCohortAuditReport,
   type EngagementMetadata,
   type ForensicAuditReport,
@@ -29138,5 +29139,146 @@ export function exportNuclearSmrAuditXlsx(
   return buildCleanXlsxBytes([
     { name: "_Crossfoot_NuclearSMR_Audit", rows: [...metaRows, ...summaryRows, ...checkRows, ...warningRows] },
     { name: "_Crossfoot_NUC_Offtakers", rows: offtakerRows },
+  ]);
+}
+
+/**
+ * Export Institutional Whole-Loan Mortgage Warehouse, Non-QM Jumbo & RMBS-Securitization Facility Audit
+ * to live-formula 2-tab `.xlsx` (`_Crossfoot_RMBS_Warehouse` + `_Crossfoot_RMBS_Origs`).
+ */
+export function exportRmbsWarehouseAuditXlsx(
+  report: RmbsWarehouseAuditReport,
+  engagement?: EngagementMetadata,
+): Uint8Array {
+  const safeText = (v: unknown): string => {
+    const clean = String(v ?? "")
+      .replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g, " ")
+      .replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f\u00AD\u061C\u200B-\u200F\u2028-\u202E\u2060-\u2069\uFEFF]/g, "")
+      .replace(/\s+/g, " ")
+      .trim()
+      .slice(0, 32_760);
+    return /^[=+\-@\t\r]/.test(clean) ? `'${clean}` : clean;
+  };
+  const ccy = report.currency || "USD";
+  const isZeroDec = ccy === "JPY" || ccy === "KRW";
+  const moneyStyleIdx = ccy === "USD" ? 7 : isZeroDec ? 8 : 5;
+  const pctStyleIdx = 4;
+  const decStyleIdx = 5;
+  const intStyleIdx = 8;
+
+  const moneyCell = (v: number | undefined): SimpleSheetInput["rows"][number][number] =>
+    v !== undefined && Number.isFinite(v) ? { value: isZeroDec ? Math.round(v) : v, styleIdx: moneyStyleIdx } : "—";
+  const pctCell = (v: number | undefined): SimpleSheetInput["rows"][number][number] =>
+    v !== undefined && Number.isFinite(v) ? { value: v / 100, styleIdx: pctStyleIdx } : "—";
+  const decCell = (v: number | undefined): SimpleSheetInput["rows"][number][number] =>
+    v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: decStyleIdx } : "—";
+  const intCell = (v: number | undefined): SimpleSheetInput["rows"][number][number] =>
+    v !== undefined && Number.isFinite(v) ? { value: Math.round(v), styleIdx: intStyleIdx } : "—";
+
+  const m = report.metrics;
+  const metaRows: SimpleSheetInput["rows"] = [
+    ["Crossfoot Institutional Whole-Loan Mortgage Warehouse & RMBS Credit-Facility Audit", `v${report.engineVersion}`],
+    ["Issuer / Seller-Servicer", safeText(engagement?.clientName || report.sourceName)],
+    ["Tape Date / Currency", safeText(`${engagement?.engagementPeriod || report.periodLabel} (${ccy})`)],
+    ["Prepared By / Reviewer", safeText(`${engagement?.preparedBy || "Crossfoot Engine"} / ${engagement?.reviewer || "RMBS Warehouse Finance"}`)],
+    ["RMBS Warehouse Integrity Score / Verdict", `${m.rmbsScore}/100 (${m.rmbsGrade}) · ${report.overallStatus}`],
+    ["Total Pool UPB / Eligible UPB / Market Value / Advance Rate (%)", moneyCell(m.totalPoolUpb), moneyCell(m.eligibleUpb), moneyCell(m.marketValue), pctCell(m.advanceRatePct)],
+    ["Borrowing Base / Facility Commitment / Drawn Balance / Available Capacity", moneyCell(m.borrowingBase), moneyCell(m.facilityCommitment), moneyCell(m.drawnBalance), moneyCell(m.availableCapacity)],
+    [],
+  ];
+
+  const firstCheckRow = metaRows.length + 13; // 21
+  const lastCheckRow = Math.max(firstCheckRow, firstCheckRow + report.checks.length - 1);
+  const hasChecks = report.checks.length > 0;
+  const fTotal = hasChecks ? `=COUNTA(A${firstCheckRow}:A${lastCheckRow})` : "=0";
+  const fPass = hasChecks ? `=COUNTIF(F${firstCheckRow}:F${lastCheckRow},"PASS")` : "=0";
+  const fWarn = hasChecks ? `=COUNTIF(F${firstCheckRow}:F${lastCheckRow},"WATCH")` : "=0";
+  const fFail = hasChecks ? `=COUNTIF(F${firstCheckRow}:F${lastCheckRow},"FAIL")` : "=0";
+
+  const summaryRows: SimpleSheetInput["rows"] = [
+    ["Metric", "Value", "Formula / Metric 2", "Metric 3", "Metric 4"],
+    ["Total Checks Evaluated", { formula: fTotal, value: report.checks.length }, "Live COUNTA over RMBS Warehouse proof ledger"],
+    ["PASS Checks", { formula: fPass, value: report.passCount }, "Live COUNTIF = PASS"],
+    ["WATCH Checks", { formula: fWarn, value: report.watchCount }, "Live COUNTIF = WATCH"],
+    ["FAIL Checks", { formula: fFail, value: report.failCount }, "Live COUNTIF = FAIL"],
+    ["Live Formula Verdict", { formula: `=IF(B10=0,"INCOMPLETE",IF(B13>0,"FAIL",IF(B12>0,"WATCH","PASS")))`, value: report.overallStatus }, "Auto-recalculates in Excel & Calc"],
+    ["WA FICO / WA LTV (%) / WA DTI (%) / 30+ DQ (%)", intCell(m.waFico), pctCell(m.waLtvPct), pctCell(m.waDtiPct), pctCell(m.dq30PlusPct)],
+    ["Wet-Funded (%) / Aged >60d (%) / Avg Dwell (d) / Carry Spread (bps)", pctCell(m.wetFundingPct), pctCell(m.agedLoanPct), decCell(m.avgDwellDays), decCell(m.netCarrySpreadBps)],
+    ["Adjusted TNW / Liquidity / Debt-to-TNW (x) / Originators", moneyCell(m.tangibleNetWorth), moneyCell(m.unrestrictedLiquidity), decCell(m.debtToTnwRatio), { value: report.originators.length, styleIdx: intStyleIdx }],
+    ["RMBS Warehouse Scope", "Borrowing Base · MTM Haircut · Margin Call · Wet/Aged Sublimits · WA FICO/LTV/DTI/DSCR · Carry Spread & NII · RMBS Takeout · TNW & Liquidity Covenants · Originators", "Crossfoot v20.0.0 · 75th Super-Engine · 2,100 Canonical Functions"],
+    [],
+    ["Check ID", "Category", "Proof / Check", "Expected", "Actual", "Status", "Source Refs", "Detail"],
+  ];
+
+  const checkRows: SimpleSheetInput["rows"] = report.checks.map((c) => {
+    const uniqRefs = [...new Set(c.refs.map((r) => `${r.sheet}!${r.address}`))];
+    return [
+      safeText(c.id),
+      safeText(c.category),
+      safeText(c.title),
+      safeText(c.expected ?? "—"),
+      safeText(c.actual ?? "—"),
+      safeText(c.status),
+      safeText(uniqRefs.join(", ") || "—"),
+      safeText(c.detail),
+    ];
+  });
+
+  const origRows: SimpleSheetInput["rows"] = [
+    ["Originator / Correspondent", "Group", "Approved", safeText(`Pool UPB (${ccy})`), "Share (%)", "WA FICO", "WA LTV (%)", "30+ DQ (%)"],
+  ];
+
+  if (report.originators.length > 0) {
+    let sumUpb = 0;
+    let hasUpb = false;
+    let sumSh = 0;
+    let hasSh = false;
+    const firstRow = 2;
+    for (const o of report.originators) {
+      if (o.upb !== undefined && Number.isFinite(o.upb)) { sumUpb += isZeroDec ? Math.round(o.upb) : o.upb; hasUpb = true; }
+      if (o.sharePct !== undefined && Number.isFinite(o.sharePct)) { sumSh += o.sharePct; hasSh = true; }
+      origRows.push([
+        safeText(o.originator) || "—",
+        safeText(o.originatorGroup) || "—",
+        o.approved ? "Yes" : "No",
+        moneyCell(o.upb),
+        pctCell(o.sharePct),
+        intCell(o.waFico),
+        pctCell(o.waLtvPct),
+        pctCell(o.dq30PlusPct),
+      ]);
+    }
+    const lastRow = firstRow + report.originators.length - 1;
+    origRows.push([
+      "Total Originators",
+      "—",
+      "—",
+      hasUpb ? { formula: `=SUM(D${firstRow}:D${lastRow})`, value: isZeroDec ? Math.round(sumUpb) : sumUpb, styleIdx: moneyStyleIdx } : "—",
+      hasSh ? { formula: `=SUM(E${firstRow}:E${lastRow})`, value: sumSh / 100, styleIdx: pctStyleIdx } : "—",
+      "—",
+      "—",
+      "—",
+    ]);
+  } else {
+    origRows.push([
+      "Consolidated Mortgage Warehouse Pool (No Originator Schedule)",
+      "—",
+      "—",
+      "—",
+      "—",
+      intCell(m.waFico),
+      pctCell(m.waLtvPct),
+      pctCell(m.dq30PlusPct),
+    ]);
+  }
+
+  const warningRows: SimpleSheetInput["rows"] =
+    report.warnings.length > 0
+      ? [[], ["Warnings / Scope Notes", "Detail"], ...report.warnings.map((w, i) => [`WARN-${i + 1}`, safeText(w)])]
+      : [];
+
+  return buildCleanXlsxBytes([
+    { name: "_Crossfoot_RMBS_Warehouse", rows: [...metaRows, ...summaryRows, ...checkRows, ...warningRows] },
+    { name: "_Crossfoot_RMBS_Origs", rows: origRows },
   ]);
 }

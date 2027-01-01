@@ -276,7 +276,7 @@ describe("Crossfoot v12.3.0 — Cross-Pillar Institutional Consistency & Contrad
       expect(html).toContain('id="open-xpillar-btn"');
       expect(html).toContain('id="xpillar-panel"');
       expect(html).toContain("100 Pillars");
-      expect(html).toMatch(/Crossfoot v1[2-9]\./);
+      expect(html).toMatch(/Crossfoot v\d+\.\d+\.\d+/);
       expect(html).not.toMatch(/\sstyle=/i);
     } finally {
       rmSync(dir, { recursive: true, force: true });
