@@ -311,6 +311,7 @@ import {
   type CcpClearingReport,
   type SemiconductorFabReport,
   type BessStorageReport,
+  type TelecomTowerReport,
   type SaasCohortAuditReport,
   type EngagementMetadata,
   type ForensicAuditReport,
@@ -27940,5 +27941,182 @@ export function exportBessStorageAuditXlsx(
   return buildCleanXlsxBytes([
     { name: "_Crossfoot_BESS_Audit", rows: [...metaRows, ...summaryRows, ...checkRows, ...warningRows] },
     { name: "_Crossfoot_BESS_Sites", rows: siteRows },
+  ]);
+}
+
+/**
+ * Crossfoot v19.3.0 (68th Enterprise Super-Engine · 2,030 Canonical Functions!!):
+ * Export Institutional Telecom-Tower, Subsea-Fiber & Digital-Infra ABS Audit to live-formula 2-tab `.xlsx`
+ * (`_Crossfoot_Tower_Audit` with live `=COUNTA`/`=COUNTIF`/`=IF` + `_Crossfoot_Tower_MNOs` with live `=SUM`).
+ */
+export function exportTelecomTowerAuditXlsx(
+  report: TelecomTowerReport,
+  engagement?: EngagementMetadata,
+): Uint8Array {
+  const safeText = (v: unknown): string => {
+    const clean = String(v ?? "")
+      .replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g, " ")
+      .replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f\u00AD\u061C\u200B-\u200F\u2028-\u202E\u2060-\u2069\uFEFF]/g, "")
+      .replace(/\s+/g, " ")
+      .trim()
+      .slice(0, 32_760);
+    return /^[=+\-@\t\r]/.test(clean) ? `'${clean}` : clean;
+  };
+  const ccy = report.currency || "USD";
+  const isZeroDec = ccy === "JPY" || ccy === "KRW";
+  const moneyStyleIdx = ccy === "USD" ? 7 : isZeroDec ? 8 : 5;
+  const pctStyleIdx = 4;
+  const decStyleIdx = 5;
+  const intStyleIdx = 8;
+
+  const moneyCell = (v: number | undefined): SimpleSheetInput["rows"][number][number] =>
+    v !== undefined && Number.isFinite(v) ? { value: isZeroDec ? Math.round(v) : v, styleIdx: moneyStyleIdx } : "—";
+  const pctCell = (v: number | undefined): SimpleSheetInput["rows"][number][number] =>
+    v !== undefined && Number.isFinite(v) ? { value: v / 100, styleIdx: pctStyleIdx } : "—";
+  const decCell = (v: number | undefined): SimpleSheetInput["rows"][number][number] =>
+    v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: decStyleIdx } : "—";
+  const intCell = (v: number | undefined): SimpleSheetInput["rows"][number][number] =>
+    v !== undefined && Number.isFinite(v) ? { value: Math.round(v), styleIdx: intStyleIdx } : "—";
+
+  const m = report.metrics;
+  const metaRows: SimpleSheetInput["rows"] = [
+    ["Crossfoot Institutional Telecom-Tower, Subsea-Fiber & Digital-Infra ABS Audit", `v${report.version}`],
+    ["Portfolio / Issuer", safeText(engagement?.clientName || report.sourceName)],
+    ["Period / Currency", safeText(`${engagement?.engagementPeriod || report.periodLabel} (${ccy})`)],
+    ["Prepared By / Reviewer", safeText(`${engagement?.preparedBy || "Crossfoot Engine"} / ${engagement?.reviewer || "Digital Infrastructure ABS"}`)],
+    ["Digital-Infra Integrity Score / Verdict", `${m.towerScore}/100 (${m.towerGrade}) · ${report.overallStatus}`],
+    ["Tower Sites / Tenant Leases / Tenancy Ratio (x) / Site Leasing Revenue", intCell(m.totalTowerSites), intCell(m.totalTenantLeases), decCell(m.tenancyRatioX), moneyCell(m.siteLeasingRevenue)],
+    ["Tower Cash Flow (TCF) / TCF Margin (%) / MLA WALT (Yrs) / Escalator (%)", moneyCell(m.towerCashFlow), pctCell(m.tcfMarginPct), decCell(m.mlaWaltYears), pctCell(m.annualEscalatorPct)],
+    [],
+  ];
+
+  const firstCheckRow = metaRows.length + 13; // 21
+  const lastCheckRow = Math.max(firstCheckRow, firstCheckRow + report.checks.length - 1);
+  const hasChecks = report.checks.length > 0;
+  const fTotal = hasChecks ? `=COUNTA(A${firstCheckRow}:A${lastCheckRow})` : "=0";
+  const fPass = hasChecks ? `=COUNTIF(F${firstCheckRow}:F${lastCheckRow},"PASS")` : "=0";
+  const fWarn = hasChecks ? `=COUNTIF(F${firstCheckRow}:F${lastCheckRow},"WARN")` : "=0";
+  const fFail = hasChecks ? `=COUNTIF(F${firstCheckRow}:F${lastCheckRow},"FAIL")` : "=0";
+
+  const summaryRows: SimpleSheetInput["rows"] = [
+    ["Metric", "Value", "Formula / Metric 2", "Metric 3", "Metric 4"],
+    ["Total Checks Evaluated", { formula: fTotal, value: report.checks.length }, "Live COUNTA over Telecom-Tower ABS proof ledger"],
+    ["PASS Checks", { formula: fPass, value: report.passCount }, "Live COUNTIF = PASS"],
+    ["WATCH Checks", { formula: fWarn, value: report.warningCount }, "Live COUNTIF = WARN"],
+    ["FAIL Checks", { formula: fFail, value: report.failCount }, "Live COUNTIF = FAIL"],
+    ["Live Formula Verdict", { formula: `=IF(B10=0,"INCOMPLETE",IF(B13>0,"FAIL",IF(B12>0,"WARN","PASS")))`, value: report.overallStatus }, "Auto-recalculates in Excel & Calc"],
+    ["Ground-Lease Control (%) / Maint CapEx / Maint CapEx (%) / Owned Sites", pctCell(m.groundControlPct), moneyCell(m.maintenanceCapex), pctCell(m.maintCapexPct), intCell(m.ownedEasementSites)],
+    ["ABS Notes Balance / Appraised Value / ABS LTV (%) / ABS DSCR (x)", moneyCell(m.absNotesBalance), moneyCell(m.appraisedPortfolioValue), pctCell(m.absLtvPct), decCell(m.absDscrX)],
+    ["MNO Tenants / Schedule Sum Rent / Max Single-MNO Share (%) / Annual Debt Service", { value: m.tenantCount, styleIdx: intStyleIdx }, moneyCell(m.scheduleSumRent), pctCell(m.maxMnoSharePct), moneyCell(m.annualAbsDebtService)],
+    ["Digital-Infra ABS Scope", "Tenancy · Site Leasing · TCF Margin · MLA WALT · Ground Control · Maint CapEx · ABS DSCR & LTV · MNO Concentration", "Crossfoot v19.3.0 · 2,030 Canonical Functions"],
+    [],
+    ["Check ID", "Category", "Proof / Check", "Expected", "Actual", "Status", "Source Refs", "Detail"],
+  ];
+
+  const metricCell = (
+    v: number | undefined,
+    u: TelecomTowerReport["checks"][number]["unit"],
+  ): SimpleSheetInput["rows"][number][number] => {
+    if (v === undefined || !Number.isFinite(v)) return "—";
+    if (u === "MONEY") return { value: isZeroDec ? Math.round(v) : v, styleIdx: moneyStyleIdx };
+    if (u === "PCT") return { value: v / 100, styleIdx: pctStyleIdx };
+    if (u === "MULTIPLE" || u === "YEARS") return { value: v, styleIdx: decStyleIdx };
+    return { value: Math.round(v), styleIdx: intStyleIdx };
+  };
+
+  const checkRows: SimpleSheetInput["rows"] = report.checks.map((c) => {
+    const uniqRefs = [...new Set(c.refs.map((r) => (r.sourceKind === "pdf" ? `${r.sheet} (${r.address})` : `${r.sheet}!${r.address}`)))];
+    return [
+      safeText(c.id),
+      safeText(c.category),
+      safeText(c.title),
+      metricCell(c.expectedValue, c.unit),
+      metricCell(c.actualValue, c.unit),
+      safeText(c.status),
+      safeText(uniqRefs.join(", ") || "—"),
+      safeText(c.detail),
+    ];
+  });
+
+  const tenantRows: SimpleSheetInput["rows"] = [
+    ["Tenant / Counterparty", "Carrier Group", "Credit Rating", safeText(`Annualized Rent (${ccy})`), "Sites Occupied", "Revenue Share (%)", "WALT (Yrs)"],
+  ];
+
+  if (report.tenants.length > 0) {
+    const grouped = new Map<number, typeof report.tenants>();
+    for (const t of report.tenants) {
+      const k = t.tableIdx ?? 0;
+      const arr = grouped.get(k) ?? [];
+      arr.push(t);
+      grouped.set(k, arr);
+    }
+    const multiTbl = grouped.size > 1;
+    let curRow = 2;
+    let tblNum = 0;
+    for (const [, rows] of grouped.entries()) {
+      tblNum++;
+      const firstRow = curRow;
+      let sumRent = 0;
+      let hasRent = false;
+      let sumSites = 0;
+      let hasSites = false;
+      let sumSh = 0;
+      let hasSh = false;
+      for (const t of rows) {
+        if (t.annualizedRent !== undefined && Number.isFinite(t.annualizedRent)) {
+          sumRent += isZeroDec ? Math.round(t.annualizedRent) : t.annualizedRent;
+          hasRent = true;
+        }
+        if (t.sitesOccupied !== undefined && Number.isFinite(t.sitesOccupied)) {
+          sumSites += Math.round(t.sitesOccupied);
+          hasSites = true;
+        }
+        if (t.portfolioSharePct !== undefined && Number.isFinite(t.portfolioSharePct)) {
+          sumSh += t.portfolioSharePct;
+          hasSh = true;
+        }
+        tenantRows.push([
+          safeText(t.tenantName),
+          safeText(t.carrierGroup ?? "—"),
+          safeText(t.creditRating ?? "—"),
+          moneyCell(t.annualizedRent),
+          intCell(t.sitesOccupied),
+          pctCell(t.portfolioSharePct),
+          decCell(t.remainingTermYrs),
+        ]);
+        curRow++;
+      }
+      const lastRow = curRow - 1;
+      tenantRows.push([
+        multiTbl ? `Total MNO Schedule (Table ${tblNum})` : "Total MNO Schedule",
+        "—",
+        "—",
+        hasRent ? { formula: `=SUM(D${firstRow}:D${lastRow})`, value: isZeroDec ? Math.round(sumRent) : sumRent, styleIdx: moneyStyleIdx } : "—",
+        hasSites ? { formula: `=SUM(E${firstRow}:E${lastRow})`, value: sumSites, styleIdx: intStyleIdx } : "—",
+        hasSh ? { formula: `=SUM(F${firstRow}:F${lastRow})`, value: sumSh / 100, styleIdx: pctStyleIdx } : "—",
+        "—",
+      ]);
+      curRow++;
+    }
+  } else {
+    tenantRows.push([
+      "Consolidated Digital-Infra Portfolio (No MNO Schedule)",
+      "—",
+      "—",
+      moneyCell(m.siteLeasingRevenue),
+      intCell(m.totalTowerSites),
+      "—",
+      decCell(m.mlaWaltYears),
+    ]);
+  }
+
+  const warningRows: SimpleSheetInput["rows"] =
+    report.warnings.length > 0
+      ? [[], ["Warnings / Scope Notes", "Detail"], ...report.warnings.map((w, i) => [`WARN-${i + 1}`, safeText(w)])]
+      : [];
+
+  return buildCleanXlsxBytes([
+    { name: "_Crossfoot_Tower_Audit", rows: [...metaRows, ...summaryRows, ...checkRows, ...warningRows] },
+    { name: "_Crossfoot_Tower_MNOs", rows: tenantRows },
   ]);
 }

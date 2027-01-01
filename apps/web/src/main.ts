@@ -428,6 +428,8 @@ import {
   runSemiconductorFabAudit,
   renderBessStorageMarkdown,
   runBessStorageAudit,
+  renderTelecomTowerMarkdown,
+  runTelecomTowerAudit,
   formatChemUnitMoney,
   buildSaasAuditMemoMarkdown,
   buildSignOffLedgerCsv,
@@ -719,6 +721,7 @@ import {
   type CcpClearingReport,
   type SemiconductorFabReport,
   type BessStorageReport,
+  type TelecomTowerReport,
   type ReviewerSignOff,
   type RoundingMode,
   type SaasCohortAuditReport,
@@ -900,6 +903,7 @@ import {
   exportCcpClearingAuditXlsx,
   exportSemiconductorFabAuditXlsx,
   exportBessStorageAuditXlsx,
+  exportTelecomTowerAuditXlsx,
   exportSaasCohortAuditXlsx,
   exportSensitivityXlsx,
   exportSurgicalAuditedXlsx,
@@ -1170,6 +1174,7 @@ interface StudioState {
   ccpClearingReport: CcpClearingReport | null;
   semiconductorFabReport: SemiconductorFabReport | null;
   bessStorageReport: BessStorageReport | null;
+  telecomTowerReport: TelecomTowerReport | null;
   dealRoomReport: DealRoomDiligenceReport | null;
   activeExcelRiskKind: string | null;
   excelRiskCursor: number;
@@ -1383,6 +1388,7 @@ const state: StudioState = {
   ccpClearingReport: null,
   semiconductorFabReport: null,
   bessStorageReport: null,
+  telecomTowerReport: null,
   dealRoomReport: null,
   activeExcelRiskKind: null,
   excelRiskCursor: 0,
@@ -2190,6 +2196,8 @@ async function switchActiveBinderDoc(idx: number): Promise<void> {
   resetSemiFabCopyState();
   state.bessStorageReport = null;
   resetBessCopyState();
+  state.telecomTowerReport = null;
+  resetTowerCopyState();
   divRecapCopyGen++;
   if (divRecapCopyTimer) {
     clearTimeout(divRecapCopyTimer);
@@ -2462,6 +2470,8 @@ async function loadSamplePack(packId: string, opts?: { preserveBanner?: boolean 
   resetSemiFabCopyState();
   state.bessStorageReport = null;
   resetBessCopyState();
+  state.telecomTowerReport = null;
+  resetTowerCopyState();
   document.getElementById("binder-panel")?.classList.add("hidden");
   document.getElementById("model-diff-panel")?.classList.add("hidden");
   document.getElementById("export-model-diff-xlsx-btn")?.classList.add("hidden");
@@ -2937,6 +2947,12 @@ function recomputeReportAndRender(): void {
     else {
       state.bessStorageReport = null;
       resetBessCopyState();
+    }
+    const towerPanelSolo = document.getElementById("tower-panel");
+    if (towerPanelSolo && !towerPanelSolo.classList.contains("hidden")) recomputeAndRenderTowerPanel();
+    else {
+      state.telecomTowerReport = null;
+      resetTowerCopyState();
     }
     return;
   }
@@ -4055,6 +4071,13 @@ function recomputeReportAndRender(): void {
   } else {
     state.bessStorageReport = null;
     resetBessCopyState();
+  }
+  const towerPanel = document.getElementById("tower-panel");
+  if (towerPanel && !towerPanel.classList.contains("hidden")) {
+    recomputeAndRenderTowerPanel();
+  } else {
+    state.telecomTowerReport = null;
+    resetTowerCopyState();
   }
   // RT11-15: Keep #ixbrl-facts-view synced on materiality/rounding/recipe changes!
   if (state.ixbrlResult) {
@@ -5332,6 +5355,8 @@ function resetByodSessionState(): void {
   resetSemiFabCopyState();
   state.bessStorageReport = null;
   resetBessCopyState();
+  state.telecomTowerReport = null;
+  resetTowerCopyState();
   document.getElementById("binder-panel")?.classList.add("hidden");
   document.getElementById("model-diff-panel")?.classList.add("hidden");
   document.getElementById("export-model-diff-xlsx-btn")?.classList.add("hidden");
@@ -6369,6 +6394,7 @@ function wireEvents(): void {
       closeCcpPanel();
       closeSemiFabPanel();
       closeBessPanel();
+      closeTowerPanel();
       return;
     }
 
@@ -7083,6 +7109,7 @@ function wireEvents(): void {
   wireCcpPanelEvents();
   wireSemiFabPanelEvents();
   wireBessPanelEvents();
+  wireTowerPanelEvents();
   wireDealRoomPanelEvents();
   wireManualSnipDrag();
 }
@@ -7301,6 +7328,8 @@ function resetAllEngineReportState(): void {
   resetSemiFabCopyState();
   state.bessStorageReport = null;
   resetBessCopyState();
+  state.telecomTowerReport = null;
+  resetTowerCopyState();
   state.dealRoomReport = null;
   lastSensWorkbookFileName = "";
 }
@@ -9794,6 +9823,20 @@ function resetEnterpriseDrawersDomPart2(): void {
   if (bessGrid) clearChildren(bessGrid);
   const bessTbody = document.getElementById("bess-checks-tbody");
   if (bessTbody) clearChildren(bessTbody);
+  document.getElementById("tower-panel")?.classList.add("hidden");
+  document.getElementById("open-tower-btn")?.setAttribute("aria-expanded", "false");
+  state.telecomTowerReport = null;
+  const towerSummary = document.getElementById("tower-summary");
+  if (towerSummary) towerSummary.textContent = "";
+  const towerExpBtn = document.getElementById("tower-export-xlsx-btn") as HTMLButtonElement | null;
+  if (towerExpBtn) towerExpBtn.disabled = true;
+  const towerCopyBtn = document.getElementById("tower-copy-md-btn") as HTMLButtonElement | null;
+  resetTowerCopyState();
+  if (towerCopyBtn) towerCopyBtn.disabled = true;
+  const towerGrid = document.getElementById("tower-summary-grid");
+  if (towerGrid) clearChildren(towerGrid);
+  const towerTbody = document.getElementById("tower-checks-tbody");
+  if (towerTbody) clearChildren(towerTbody);
   const autoGrid = document.getElementById("auto-summary-grid");
   if (autoGrid) clearChildren(autoGrid);
   const autoTbody = document.getElementById("auto-checks-tbody");
@@ -49407,7 +49450,7 @@ function recomputeAndRenderPowerPpaPanel(): void {
   const m = report.metrics;
   const ccy = report.currency || "USD";
   const ccySym =
-    ccy === "USD" ? "$" : ccy === "EUR" ? "€" : ccy === "GBP" ? "£" : ccy === "JPY" ? "¥" : ccy === "CAD" ? "C$" : ccy === "AUD" ? "A$" : ccy === "NZD" ? "NZ$" : ccy === "HKD" ? "HK$" : ccy === "SGD" ? "S$" : ccy === "INR" ? "₹" : ccy === "KRW" ? "₩" : `${ccy} `;
+    ccy === "USD" ? "$" : ccy === "EUR" ? "€" : ccy === "GBP" ? "£" : ccy === "JPY" ? "¥" : ccy === "CAD" ? "C$" : ccy === "AUD" ? "A$" : ccy === "NZD" ? "NZ$" : ccy === "HKD" ? "HK$" : ccy === "SGD" ? "S$" : ccy === "INR" ? "₹" : ccy === "KRW" ? "₩" : ccy === "CNY" ? "CN¥" : ccy === "CHF" ? "CHF " : ccy === "BRL" ? "R$" : ccy === "MXN" ? "MX$" : `${ccy} `;
   const isZeroDec = ccy === "JPY" || ccy === "KRW";
   const fm = (v?: number) => {
     if (v === undefined || !Number.isFinite(v)) return "—";
@@ -49684,7 +49727,7 @@ function recomputeAndRenderContVehPanel(): void {
   const m = report.metrics;
   const ccy = report.currency || "USD";
   const ccySym =
-    ccy === "USD" ? "$" : ccy === "EUR" ? "€" : ccy === "GBP" ? "£" : ccy === "JPY" ? "¥" : ccy === "CAD" ? "C$" : ccy === "AUD" ? "A$" : ccy === "NZD" ? "NZ$" : ccy === "HKD" ? "HK$" : ccy === "SGD" ? "S$" : ccy === "INR" ? "₹" : ccy === "KRW" ? "₩" : `${ccy} `;
+    ccy === "USD" ? "$" : ccy === "EUR" ? "€" : ccy === "GBP" ? "£" : ccy === "JPY" ? "¥" : ccy === "CAD" ? "C$" : ccy === "AUD" ? "A$" : ccy === "NZD" ? "NZ$" : ccy === "HKD" ? "HK$" : ccy === "SGD" ? "S$" : ccy === "INR" ? "₹" : ccy === "KRW" ? "₩" : ccy === "CNY" ? "CN¥" : ccy === "CHF" ? "CHF " : ccy === "BRL" ? "R$" : ccy === "MXN" ? "MX$" : `${ccy} `;
   const isZeroDec = ccy === "JPY" || ccy === "KRW";
   const fm = (v?: number) => {
     if (v === undefined || !Number.isFinite(v)) return "—";
@@ -49953,7 +49996,7 @@ function recomputeAndRenderCcpPanel(): void {
   const m = report.metrics;
   const ccy = report.currency || "USD";
   const ccySym =
-    ccy === "USD" ? "$" : ccy === "EUR" ? "€" : ccy === "GBP" ? "£" : ccy === "JPY" ? "¥" : ccy === "CAD" ? "C$" : ccy === "AUD" ? "A$" : ccy === "NZD" ? "NZ$" : ccy === "HKD" ? "HK$" : ccy === "SGD" ? "S$" : ccy === "INR" ? "₹" : ccy === "KRW" ? "₩" : `${ccy} `;
+    ccy === "USD" ? "$" : ccy === "EUR" ? "€" : ccy === "GBP" ? "£" : ccy === "JPY" ? "¥" : ccy === "CAD" ? "C$" : ccy === "AUD" ? "A$" : ccy === "NZD" ? "NZ$" : ccy === "HKD" ? "HK$" : ccy === "SGD" ? "S$" : ccy === "INR" ? "₹" : ccy === "KRW" ? "₩" : ccy === "CNY" ? "CN¥" : ccy === "CHF" ? "CHF " : ccy === "BRL" ? "R$" : ccy === "MXN" ? "MX$" : `${ccy} `;
   const isZeroDec = ccy === "JPY" || ccy === "KRW";
   const fm = (v?: number) => {
     if (v === undefined || !Number.isFinite(v)) return "—";
@@ -50496,7 +50539,7 @@ function recomputeAndRenderBessPanel(): void {
   const m = report.metrics;
   const ccy = report.currency || "USD";
   const ccySym =
-    ccy === "USD" ? "$" : ccy === "EUR" ? "€" : ccy === "GBP" ? "£" : ccy === "JPY" ? "¥" : ccy === "CAD" ? "C$" : ccy === "AUD" ? "A$" : ccy === "NZD" ? "NZ$" : ccy === "HKD" ? "HK$" : ccy === "SGD" ? "S$" : ccy === "INR" ? "₹" : ccy === "KRW" ? "₩" : `${ccy} `;
+    ccy === "USD" ? "$" : ccy === "EUR" ? "€" : ccy === "GBP" ? "£" : ccy === "JPY" ? "¥" : ccy === "CAD" ? "C$" : ccy === "AUD" ? "A$" : ccy === "NZD" ? "NZ$" : ccy === "HKD" ? "HK$" : ccy === "SGD" ? "S$" : ccy === "INR" ? "₹" : ccy === "KRW" ? "₩" : ccy === "CNY" ? "CN¥" : ccy === "CHF" ? "CHF " : ccy === "BRL" ? "R$" : ccy === "MXN" ? "MX$" : `${ccy} `;
   const isZeroDec = ccy === "JPY" || ccy === "KRW";
   const fm = (v?: number) => {
     if (v === undefined || !Number.isFinite(v)) return "—";
@@ -50690,6 +50733,287 @@ function wireBessPanelEvents(): void {
       if (gen === bessCopyGen) {
         copyMdBtn.textContent = "Copy BESS Memo";
         showErrorBanner("Clipboard write blocked by browser — download BESS .xlsx instead.");
+      }
+    }
+  });
+}
+
+// ── v19.3.0 (68th Enterprise Super-Engine · 2,030 CANONICAL FUNCTIONS!!): Telecom-Tower, Subsea-Fiber & Digital-Infra ABS Drawer ──
+let towerCopyTimer: ReturnType<typeof setTimeout> | null = null;
+let towerCopyGen = 0;
+
+function resetTowerCopyState(): void {
+  towerCopyGen++;
+  if (towerCopyTimer) {
+    clearTimeout(towerCopyTimer);
+    towerCopyTimer = null;
+  }
+  const btn = document.getElementById("tower-copy-md-btn");
+  if (btn) btn.textContent = "Copy Tower Memo";
+}
+
+function closeTowerPanel(): void {
+  const panel = document.getElementById("tower-panel");
+  if (panel && !panel.classList.contains("hidden")) {
+    const restoreFocus = document.activeElement instanceof Node && panel.contains(document.activeElement);
+    panel.classList.add("hidden");
+    const openBtn = document.getElementById("open-tower-btn");
+    openBtn?.setAttribute("aria-expanded", "false");
+    resetTowerCopyState();
+    if (restoreFocus) (openBtn as HTMLButtonElement | null)?.focus();
+  }
+}
+
+function recomputeAndRenderTowerPanel(): void {
+  const summaryEl = document.getElementById("tower-summary");
+  const gridEl = document.getElementById("tower-summary-grid");
+  const tbody = document.getElementById("tower-checks-tbody");
+  const exportBtn = document.getElementById("tower-export-xlsx-btn") as HTMLButtonElement | null;
+  const copyBtn = document.getElementById("tower-copy-md-btn") as HTMLButtonElement | null;
+  if (!summaryEl || !gridEl || !tbody) return;
+  resetTowerCopyState();
+  clearChildren(gridEl);
+  clearChildren(tbody);
+
+  const activePdfRaw = state.pdfModel && (state.pdfModel.tables.length > 0 || state.pdfModel.narrativeClaims.length > 0) ? state.pdfModel : undefined;
+  const activePdf = activePdfRaw
+    ? applyTableScaleOverrides(activePdfRaw, state.tableScaleOverrides, state.roundingMode)
+    : undefined;
+  if (!state.xlsxModel && !activePdf) {
+    summaryEl.textContent = "Upload an Excel (.xlsx / .xlsm / .csv / .tsv) or PDF Telecom-Tower / Digital-Infra ABS model first.";
+    if (exportBtn) exportBtn.disabled = true;
+    if (copyBtn) copyBtn.disabled = true;
+    state.telecomTowerReport = null;
+    return;
+  }
+
+  const matDollars = Number(state.materialityMicro) / 1_000_000;
+  const matSelectEl = document.getElementById("materiality-select") as HTMLSelectElement | null;
+  const explicitZeroMat = Boolean(matSelectEl && (matSelectEl.value === "custom" || matSelectEl.value === "0") && matDollars === 0);
+  const opts = { materialityDollars: matDollars > 0 ? matDollars : explicitZeroMat ? 0 : undefined };
+  let report = state.xlsxModel
+    ? runTelecomTowerAudit(state.xlsxModel, opts)
+    : runTelecomTowerAudit(activePdf!, opts);
+  if (report.overallStatus === "INCOMPLETE" && state.xlsxModel && activePdf) {
+    const pdfRep = runTelecomTowerAudit(activePdf, opts);
+    if (pdfRep.overallStatus !== "INCOMPLETE") report = pdfRep;
+  }
+  state.telecomTowerReport = report;
+
+  const cleanUiText = (s: string): string =>
+    s.replace(/[\x00-\x1f\x7f-\x9f\u00AD\u061C\u200B-\u200F\u2028-\u202E\u2060-\u2069\uFEFF]/g, "");
+
+  if (report.overallStatus === "INCOMPLETE") {
+    summaryEl.textContent = cleanUiText(report.warnings[0] || "No Telecom-Tower or Digital-Infra ABS schedule detected.");
+    if (exportBtn) exportBtn.disabled = true;
+    if (copyBtn) copyBtn.disabled = true;
+    return;
+  }
+  if (exportBtn) exportBtn.disabled = false;
+  if (copyBtn) copyBtn.disabled = false;
+
+  const m = report.metrics;
+  const ccy = report.currency || "USD";
+  const ccySym =
+    ccy === "USD" ? "$" : ccy === "EUR" ? "€" : ccy === "GBP" ? "£" : ccy === "JPY" ? "¥" : ccy === "CAD" ? "C$" : ccy === "AUD" ? "A$" : ccy === "NZD" ? "NZ$" : ccy === "HKD" ? "HK$" : ccy === "SGD" ? "S$" : ccy === "INR" ? "₹" : ccy === "KRW" ? "₩" : ccy === "CNY" ? "CN¥" : ccy === "CHF" ? "CHF " : ccy === "BRL" ? "R$" : ccy === "MXN" ? "MX$" : `${ccy} `;
+  const isZeroDec = ccy === "JPY" || ccy === "KRW";
+  const fm = (v?: number) => {
+    if (v === undefined || !Number.isFinite(v)) return "—";
+    const neg = v < 0;
+    const a = Math.abs(v);
+    const body = a >= 1e12 ? `${(a / 1e12).toFixed(2)}T` : a >= 1e9 ? `${(a / 1e9).toFixed(2)}B` : a >= 1e6 ? `${(a / 1e6).toFixed(2)}M` : a >= 1e3 ? `${(a / 1e3).toFixed(2)}K` : isZeroDec ? Math.round(a).toLocaleString("en-US") : a.toFixed(2);
+    return `${neg ? "-" : ""}${ccySym}${body}`;
+  };
+  const fp = (v?: number) => (v !== undefined && Number.isFinite(v) ? `${v.toFixed(2)}%` : "—");
+  const fx = (v?: number) => (v !== undefined && Number.isFinite(v) ? `${v.toFixed(2)}x` : "—");
+  const fy = (v?: number) => (v !== undefined && Number.isFinite(v) ? `${v.toFixed(2)} yrs` : "—");
+  const warnSuffix = report.warnings.length > 0 ? ` · ⚠ ${report.warnings.length} note${report.warnings.length === 1 ? "" : "s"}` : "";
+  summaryEl.textContent = `Tower ABS ${m.towerScore}/100 (${m.towerGrade}) · ${report.overallStatus} · Tenancy ${fx(m.tenancyRatioX)} · TCF ${fm(m.towerCashFlow)} (${fp(m.tcfMarginPct)}) · WALT ${fy(m.mlaWaltYears)} · DSCR ${fx(m.absDscrX)} · LTV ${fp(m.absLtvPct)} · ${report.passCount} Pass · ${report.warningCount} Watch · ${report.failCount} Fail${warnSuffix}`;
+
+  const cardSt = (list: TelecomTowerReport["checks"]): "PASS" | "WARN" | "FAIL" | "N/A" =>
+    list.length === 0 ? "N/A" : list.some((c) => c.status === "FAIL") ? "FAIL" : list.some((c) => c.status === "WARN") ? "WARN" : "PASS";
+  const addCard = (title: string, status: "PASS" | "WARN" | "FAIL" | "N/A", lines: string[]) => {
+    const card = el("div", "covenant-card");
+    const head = el("div", "covenant-card-head");
+    head.appendChild(el("strong", "", title));
+    head.appendChild(
+      el(
+        "span",
+        `sev-badge ${status === "FAIL" ? "sev-red" : status === "WARN" ? "sev-amber" : status === "N/A" ? "" : "sev-green"}`,
+        status === "WARN" ? "WATCH" : status,
+      ),
+    );
+    card.appendChild(head);
+    for (const ln of lines) card.appendChild(el("div", "mono-sm", ln));
+    gridEl.appendChild(card);
+  };
+
+  const cErr = report.checks.filter((c) => c.kind === "TOWER_FORMULA_INTEGRITY" && c.status === "FAIL");
+  const cTen = report.checks.filter((c) => c.kind === "TOWER_TENANCY");
+  const cTcf = report.checks.filter((c) => c.kind === "TOWER_TCF_BRIDGE");
+  const cMla = report.checks.filter((c) => c.kind === "TOWER_MLA_WALT");
+  const cGnd = report.checks.filter((c) => c.kind === "TOWER_GROUND_LEASE");
+  const cAbs = report.checks.filter((c) => c.kind === "TOWER_ABS_DSCR_LTV");
+  const cMno = report.checks.filter((c) => c.kind === "TOWER_MNO_CONCENTRATION");
+
+  if (cErr.length > 0) {
+    addCard("Formula & Physical Bounds Gate", "FAIL", [
+      `${cErr.length} integrity check failed on Digital-Infra ABS sheets`,
+      "Securitization closing sign-off blocked",
+    ]);
+  }
+  addCard("Tower Portfolio & Tenancy", cardSt(cTen), [
+    `Sites: ${m.totalTowerSites !== undefined ? Math.round(m.totalTowerSites).toLocaleString("en-US") : "—"} · Leases: ${m.totalTenantLeases !== undefined ? Math.round(m.totalTenantLeases).toLocaleString("en-US") : "—"}`,
+    `Tenancy Ratio: ${fx(m.tenancyRatioX)}`,
+  ]);
+  addCard("Site Leasing & TCF Margin", cardSt(cTcf), [
+    `Site Rev: ${fm(m.siteLeasingRevenue)} · Ground Rent: ${fm(m.groundRentExpense)}`,
+    `Tower Cash Flow (TCF): ${fm(m.towerCashFlow)} (${fp(m.tcfMarginPct)})`,
+  ]);
+  addCard("MLA WALT & Escalators", cardSt(cMla), [
+    `Anchor MLA WALT: ${fy(m.mlaWaltYears)}`,
+    `Contractual Annual Escalator: ${fp(m.annualEscalatorPct)}/yr`,
+  ]);
+  addCard("Ground Control & Maint CapEx", cardSt(cGnd), [
+    `Fee-Owned / Easement Control: ${fp(m.groundControlPct)}`,
+    `Maint CapEx: ${fm(m.maintenanceCapex)} (${fp(m.maintCapexPct)} of Rev)`,
+  ]);
+  addCard("ABS DSCR & LTV Covenants", cardSt(cAbs), [
+    `ABS Notes: ${fm(m.absNotesBalance)} · Value: ${fm(m.appraisedPortfolioValue)} · LTV: ${fp(m.absLtvPct)}`,
+    `Debt Service: ${fm(m.annualAbsDebtService)} · ABS DSCR: ${fx(m.absDscrX)}`,
+  ]);
+  if (cMno.length > 0 || report.tenants.length > 0) {
+    addCard("MNO Schedule & Concentration", cardSt(cMno), [
+      `Tenants: ${m.tenantCount} · Schedule Rent Sum: ${fm(m.scheduleSumRent)}`,
+      `Max Single-MNO Share: ${fp(m.maxMnoSharePct)}`,
+    ]);
+  }
+  if (report.warnings.length > 0) {
+    const warnLines = report.warnings.slice(0, 4).map(cleanUiText);
+    if (report.warnings.length > 4) warnLines.push(`(+${report.warnings.length - 4} more note${report.warnings.length - 4 === 1 ? "" : "s"})`);
+    addCard("Audit Scope Notes", "WARN", warnLines);
+  }
+
+  const fmtVal = (v: number | undefined, unit: TelecomTowerReport["checks"][number]["unit"]) => {
+    if (v === undefined || !Number.isFinite(v)) return "—";
+    if (unit === "PCT") return `${v.toFixed(2)}%`;
+    if (unit === "MULTIPLE") return `${v.toFixed(2)}x`;
+    if (unit === "YEARS") return `${v.toFixed(2)} yrs`;
+    if (unit === "COUNT") return v.toLocaleString("en-US", { maximumFractionDigits: 0 });
+    return fm(v);
+  };
+
+  const validSheetNames = new Set((state.xlsxModel?.sheets ?? []).map((s) => s.name.toLowerCase()));
+  for (const c of report.checks) {
+    const tr = el("tr");
+    tr.appendChild(el("td", "mono-sm", cleanUiText(c.id)));
+    const tdDesc = el("td");
+    tdDesc.appendChild(el("div", "fw-600", cleanUiText(c.title)));
+    tdDesc.appendChild(el("div", "mono-sm muted", cleanUiText(c.detail)));
+    tr.appendChild(tdDesc);
+    tr.appendChild(el("td", "mono-sm", fmtVal(c.expectedValue, c.unit)));
+    tr.appendChild(el("td", "mono-sm", fmtVal(c.actualValue, c.unit)));
+    const tdRefs = el("td");
+    const seenRefKeys = new Set<string>();
+    const uniqRefs = c.refs.filter((r) => {
+      const k = `${r.sourceKind ?? "xlsx"}:${r.sheet}!${r.address}`;
+      if (seenRefKeys.has(k)) return false;
+      seenRefKeys.add(k);
+      return true;
+    });
+    if (uniqRefs.length === 0) {
+      tdRefs.appendChild(el("span", "mono-sm muted", "—"));
+    } else {
+      uniqRefs.forEach((r, idx) => {
+        if (idx > 0) tdRefs.appendChild(document.createTextNode(" "));
+        if (r.sourceKind !== "pdf" && validSheetNames.has(r.sheet.toLowerCase())) {
+          const btn = el("button", "cell-jump-btn mono-sm", cleanUiText(`${r.sheet}!${r.address}`));
+          btn.type = "button";
+          btn.addEventListener("click", () => jumpToWorkbookCell(r.sheet, r.address));
+          tdRefs.appendChild(btn);
+        } else {
+          const refText = r.sourceKind === "pdf" ? `${r.sheet} (${r.address})` : `${r.sheet}!${r.address}`;
+          tdRefs.appendChild(el("span", "mono-sm muted", cleanUiText(refText)));
+        }
+      });
+    }
+    tr.appendChild(tdRefs);
+    const tdSt = el("td");
+    tdSt.appendChild(
+      el(
+        "span",
+        `sev-badge ${c.status === "FAIL" ? "sev-red" : c.status === "WARN" ? "sev-amber" : "sev-green"}`,
+        c.status === "WARN" ? "WATCH" : c.status,
+      ),
+    );
+    tr.appendChild(tdSt);
+    tbody.appendChild(tr);
+  }
+}
+
+function wireTowerPanelEvents(): void {
+  const openBtn = document.getElementById("open-tower-btn");
+  const closeBtn = document.getElementById("close-tower-btn");
+  const panel = document.getElementById("tower-panel");
+  const exportXlsxBtn = document.getElementById("tower-export-xlsx-btn");
+  const copyMdBtn = document.getElementById("tower-copy-md-btn");
+
+  openBtn?.addEventListener("click", () => {
+    if (!panel) return;
+    const isHidden = panel.classList.contains("hidden");
+    if (isHidden) {
+      panel.classList.remove("hidden");
+      openBtn.setAttribute("aria-expanded", "true");
+      recomputeAndRenderTowerPanel();
+    } else {
+      closeTowerPanel();
+    }
+  });
+  closeBtn?.addEventListener("click", () => closeTowerPanel());
+
+  exportXlsxBtn?.addEventListener("click", () => {
+    if (!state.telecomTowerReport) recomputeAndRenderTowerPanel();
+    if (!state.telecomTowerReport || state.telecomTowerReport.overallStatus === "INCOMPLETE") return;
+    try {
+      const bytes = exportTelecomTowerAuditXlsx(state.telecomTowerReport, state.engagement);
+      const base =
+        state.telecomTowerReport.sourceName
+          .replace(/\.(?:xlsx|xlsm|csv|tsv|pdf)$/i, "")
+          .replace(/[^A-Za-z0-9._-]+/g, "_")
+          .replace(/^\.+/, "")
+          .slice(0, 48) || "telecom_tower";
+      triggerDownload(bytes, `${base}_Tower_ABS_Audit.xlsx`, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+    } catch (err) {
+      showErrorBanner(`Tower .xlsx export failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  });
+
+  copyMdBtn?.addEventListener("click", async () => {
+    if (!state.telecomTowerReport) recomputeAndRenderTowerPanel();
+    if (!state.telecomTowerReport || state.telecomTowerReport.overallStatus === "INCOMPLETE") return;
+    const gen = ++towerCopyGen;
+    if (towerCopyTimer) {
+      clearTimeout(towerCopyTimer);
+      towerCopyTimer = null;
+    }
+    const md = renderTelecomTowerMarkdown(state.telecomTowerReport, state.engagement)
+      .replace(/\r\n?/g, "\n")
+      .replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f\u00AD\u061C\u200B-\u200F\u2028-\u202E\u2060-\u2069\uFEFF]/g, "?");
+    copyMdBtn.textContent = "Copy Tower Memo";
+    try {
+      await navigator.clipboard.writeText(md);
+      if (gen !== towerCopyGen || panel?.classList.contains("hidden")) return;
+      copyMdBtn.textContent = "Copied Tower Memo ✓";
+      if (towerCopyTimer) clearTimeout(towerCopyTimer);
+      towerCopyTimer = setTimeout(() => {
+        if (gen !== towerCopyGen) return;
+        copyMdBtn.textContent = "Copy Tower Memo";
+        towerCopyTimer = null;
+      }, 2000);
+    } catch {
+      if (gen === towerCopyGen) {
+        copyMdBtn.textContent = "Copy Tower Memo";
+        showErrorBanner("Clipboard write blocked by browser — download Tower .xlsx instead.");
       }
     }
   });

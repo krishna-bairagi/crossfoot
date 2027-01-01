@@ -176,4 +176,5 @@ export * from "./continuationVehicleEngine.ts";
 export * from "./ccpClearingEngine.ts";
 export * from "./semiconductorFabEngine.ts";
 export * from "./bessStorageEngine.ts";
+export * from "./telecomTowerEngine.ts";
 export * from "./dealRoom.ts";
