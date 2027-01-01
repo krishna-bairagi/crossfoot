@@ -6444,6 +6444,7 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     case "LEGACY.STDEV.P":
     case "STDEVP":
     case "STDEVP_ADD":
+    case "COM.MICROSOFT.STDEVP":
     case "LEGACY.STDEVP":
     case "VAR.P":
     case "VAR.P_ADD":
@@ -6451,8 +6452,9 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     case "LEGACY.VAR.P":
     case "VARP":
     case "VARP_ADD":
+    case "COM.MICROSOFT.VARP":
     case "LEGACY.VARP": {
-      const isComP = fn === "COM.MICROSOFT.STDEV.P" || fn === "COM.MICROSOFT.VAR.P";
+      const isComP = fn === "COM.MICROSOFT.STDEV.P" || fn === "COM.MICROSOFT.VAR.P" || fn === "COM.MICROSOFT.STDEVP" || fn === "COM.MICROSOFT.VARP";
       const isAddP = fn === "STDEV.P_ADD" || fn === "STDEVP_ADD" || fn === "VAR.P_ADD" || fn === "VARP_ADD" || isComP;
       const isLegacyP = isAddP || fn === "LEGACY.STDEV.P" || fn === "LEGACY.STDEVP" || fn === "LEGACY.VAR.P" || fn === "LEGACY.VARP";
       if (isLegacyP && args.length < 1) return { status: "ERROR", errorCode: "#VALUE!" };
@@ -6461,9 +6463,13 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       if (isComP) {
         const prep = prepareComStatSinglePass(args, ctx);
         if (!prep.ok) return prep.err;
+        const allowDirectBooleans = fn === "COM.MICROSOFT.STDEVP" || fn === "COM.MICROSOFT.VARP";
         for (const a of args) {
-          const err = collectComArrayNumbers(a, prep.evalCtx, nums);
-          if (err) return err;
+          const err = collectComArrayNumbers(a, prep.evalCtx, nums, { allowDirectBooleans });
+          if (err) {
+            if (err.status === "UNSUPPORTED") return { status: "UNSUPPORTED", reason: err.reason };
+            return { status: "ERROR", errorCode: err.errorCode };
+          }
         }
       } else {
       for (const a of args) {
@@ -6523,7 +6529,7 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
         sumSqScaled += d * d;
       }
       const varScaled = sumSqScaled / nums.length;
-      if (fn === "STDEV.P" || fn === "STDEV.P_ADD" || fn === "COM.MICROSOFT.STDEV.P" || fn === "LEGACY.STDEV.P" || fn === "STDEVP" || fn === "STDEVP_ADD" || fn === "LEGACY.STDEVP") {
+      if (fn === "STDEV.P" || fn === "STDEV.P_ADD" || fn === "COM.MICROSOFT.STDEV.P" || fn === "LEGACY.STDEV.P" || fn === "STDEVP" || fn === "STDEVP_ADD" || fn === "COM.MICROSOFT.STDEVP" || fn === "LEGACY.STDEVP") {
         const sd = Math.sqrt(varScaled) * scale;
         return Number.isFinite(sd) ? { status: "OK", value: sd } : { status: "ERROR", errorCode: "#NUM!" };
       }
@@ -6532,14 +6538,29 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     }
     case "GEOMEAN":
     case "GEOMEAN_ADD":
+    case "COM.MICROSOFT.GEOMEAN":
     case "LEGACY.GEOMEAN":
     case "HARMEAN":
     case "HARMEAN_ADD":
+    case "COM.MICROSOFT.HARMEAN":
     case "LEGACY.HARMEAN": {
       if (args.length < 1) return { status: "ERROR", errorCode: "#VALUE!" };
-      const isAddMean = fn === "GEOMEAN_ADD" || fn === "HARMEAN_ADD";
+      const isComMean = fn === "COM.MICROSOFT.GEOMEAN" || fn === "COM.MICROSOFT.HARMEAN";
+      const isAddMean = fn === "GEOMEAN_ADD" || fn === "HARMEAN_ADD" || isComMean;
       const isLegacyMean = fn === "LEGACY.GEOMEAN" || fn === "LEGACY.HARMEAN" || isAddMean;
+      if (isComMean && args.some((a) => a.kind === "empty_arg")) return { status: "ERROR", errorCode: "#VALUE!" };
       const nums: number[] = [];
+      if (isComMean) {
+        const prep = prepareComStatSinglePass(args, ctx);
+        if (!prep.ok) return prep.err;
+        for (const a of args) {
+          const err = collectComArrayNumbers(a, prep.evalCtx, nums, { allowDirectBooleans: true });
+          if (err) {
+            if (err.status === "UNSUPPORTED") return { status: "UNSUPPORTED", reason: err.reason };
+            return { status: "ERROR", errorCode: err.errorCode };
+          }
+        }
+      } else {
       for (const a of args) {
         if (a.kind === "empty_arg") {
           if (isAddMean) return { status: "ERROR", errorCode: "#VALUE!" };
@@ -6575,8 +6596,9 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
           }
         }
       }
+      }
       if (nums.length === 0 || nums.some((v) => v <= 0)) return { status: "ERROR", errorCode: "#NUM!" };
-      if (fn === "GEOMEAN" || fn === "GEOMEAN_ADD" || fn === "LEGACY.GEOMEAN") {
+      if (fn === "GEOMEAN" || fn === "GEOMEAN_ADD" || fn === "COM.MICROSOFT.GEOMEAN" || fn === "LEGACY.GEOMEAN") {
         // Log-sum overflow-free geometric mean
         let logSum = 0;
         for (const v of nums) logSum += Math.log(v);
@@ -7575,21 +7597,38 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     }
     case "AVEDEV":
     case "AVEDEV_ADD":
+    case "COM.MICROSOFT.AVEDEV":
     case "LEGACY.AVEDEV":
     case "DEVSQ":
     case "DEVSQ_ADD":
+    case "COM.MICROSOFT.DEVSQ":
     case "LEGACY.DEVSQ":
     case "SKEW":
     case "SKEW_ADD":
+    case "COM.MICROSOFT.SKEW":
     case "LEGACY.SKEW":
     case "KURT":
     case "KURT_ADD":
+    case "COM.MICROSOFT.KURT":
     case "LEGACY.KURT": {
       // RT8-18: Consistent `#VALUE!` on 0 arguments!
       if (args.length < 1) return { status: "ERROR", errorCode: "#VALUE!" };
-      const isAddDev = fn.endsWith("_ADD");
+      const isComDev = fn === "COM.MICROSOFT.AVEDEV" || fn === "COM.MICROSOFT.DEVSQ" || fn === "COM.MICROSOFT.SKEW" || fn === "COM.MICROSOFT.KURT";
+      const isAddDev = fn.endsWith("_ADD") || isComDev;
       const isLegacyDev = fn === "LEGACY.AVEDEV" || fn === "LEGACY.DEVSQ" || isAddDev;
+      if (isComDev && args.some((a) => a.kind === "empty_arg")) return { status: "ERROR", errorCode: "#VALUE!" };
       const nums: number[] = [];
+      if (isComDev) {
+        const prep = prepareComStatSinglePass(args, ctx);
+        if (!prep.ok) return prep.err;
+        for (const a of args) {
+          const err = collectComArrayNumbers(a, prep.evalCtx, nums, { allowDirectBooleans: true });
+          if (err) {
+            if (err.status === "UNSUPPORTED") return { status: "UNSUPPORTED", reason: err.reason };
+            return { status: "ERROR", errorCode: err.errorCode };
+          }
+        }
+      } else {
       for (const a of args) {
         if (a.kind === "empty_arg") {
           if (isAddDev) return { status: "ERROR", errorCode: "#VALUE!" };
@@ -7625,8 +7664,9 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
           }
         }
       }
+      }
       const n = nums.length;
-      if (fn === "AVEDEV" || fn === "AVEDEV_ADD" || fn === "LEGACY.AVEDEV") {
+      if (fn === "AVEDEV" || fn === "AVEDEV_ADD" || fn === "COM.MICROSOFT.AVEDEV" || fn === "LEGACY.AVEDEV") {
         if (n === 0) return { status: "ERROR", errorCode: "#NUM!" };
         let maxAbs = 0;
         for (const x of nums) maxAbs = Math.max(maxAbs, Math.abs(x));
@@ -7639,7 +7679,7 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
         const out = (absDevS / n) * maxAbs;
         return Number.isFinite(out) ? { status: "OK", value: out } : { status: "ERROR", errorCode: "#NUM!" };
       }
-      if (fn === "DEVSQ" || fn === "DEVSQ_ADD" || fn === "LEGACY.DEVSQ") {
+      if (fn === "DEVSQ" || fn === "DEVSQ_ADD" || fn === "COM.MICROSOFT.DEVSQ" || fn === "LEGACY.DEVSQ") {
         if (n === 0) return { status: "ERROR", errorCode: "#NUM!" };
         let maxAbs = 0;
         for (const x of nums) maxAbs = Math.max(maxAbs, Math.abs(x));
@@ -7655,7 +7695,7 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
         const out = sqS * maxAbs * maxAbs;
         return Number.isFinite(out) ? { status: "OK", value: out } : { status: "ERROR", errorCode: "#NUM!" };
       }
-      if (fn === "SKEW" || fn === "SKEW_ADD" || fn === "LEGACY.SKEW") {
+      if (fn === "SKEW" || fn === "SKEW_ADD" || fn === "COM.MICROSOFT.SKEW" || fn === "LEGACY.SKEW") {
         if (n < 3) return { status: "ERROR", errorCode: "#DIV/0!" };
         let maxAbs = 0;
         for (const x of nums) maxAbs = Math.max(maxAbs, Math.abs(x));
@@ -18694,19 +18734,49 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     }
     case "MMULT":
     case "MMULT_ADD":
+    case "COM.MICROSOFT.MMULT":
     case "LEGACY.MMULT": {
       if (args.length !== 2) return { status: "ERROR", errorCode: "#VALUE!" };
-      const isStrictMmult = fn === "LEGACY.MMULT" || fn === "MMULT_ADD";
+      const isComMmult = fn === "COM.MICROSOFT.MMULT";
+      const isStrictMmult = fn === "LEGACY.MMULT" || fn === "MMULT_ADD" || isComMmult;
       if (isStrictMmult && (args[0]!.kind === "empty_arg" || args[1]!.kind === "empty_arg")) return { status: "ERROR", errorCode: "#VALUE!" };
       if (fn === "MMULT_ADD" && (has3dRef(args[0]!, ctx) || has3dRef(args[1]!, ctx))) return { status: "ERROR", errorCode: "#VALUE!" };
-      const m1 = getRangeMatrix(args[0]!, ctx, { allowErrors: true });
-      if (m1.status !== "OK") return m1;
-      if (m1.matrixErrors) {
-        const firstErr = Object.values(m1.matrixErrors)[0];
-        if (firstErr) return { status: "ERROR", errorCode: firstErr };
+      type MatRes = { status: "OK" | "UNSUPPORTED" | "ERROR"; matrix: EvalScalar[][]; matrixErrors?: Record<string, string>; errorCode?: string; reason?: string };
+      const readComMat = (arg: ExprNode, evalCtx: EvalContext): MatRes => {
+        if (arg.kind === "range" || arg.kind === "ref") {
+          if (isRef3d(arg, evalCtx.currentSheet)) return { status: "ERROR", matrix: [], errorCode: "#VALUE!" };
+          return getRangeMatrix(arg, evalCtx, { allowErrors: true });
+        }
+        const ev = evaluateAst(arg, { ...evalCtx, _arrayContext: true });
+        if (ev.status !== "OK") return { status: ev.status, matrix: [], ...(ev.errorCode ? { errorCode: ev.errorCode } : {}), ...(ev.reason ? { reason: ev.reason } : {}) };
+        if (ev.refNode && isRef3d(ev.refNode, evalCtx.currentSheet)) return { status: "ERROR", matrix: [], errorCode: "#VALUE!" };
+        if (ev.lambda) return { status: "ERROR", matrix: [], errorCode: "#VALUE!" };
+        return ev.matrix
+          ? { status: "OK", matrix: ev.matrix, matrixErrors: ev.matrixErrors }
+          : { status: "OK", matrix: [[ev.value ?? null]] };
+      };
+      let m1: MatRes;
+      let m2: MatRes;
+      if (isComMmult) {
+        const prep = prepareComStatSinglePass(args, ctx);
+        if (!prep.ok) return prep.err;
+        m1 = readComMat(args[0]!, prep.evalCtx);
+        if (m1.status !== "OK") return { status: m1.status, ...(m1.errorCode ? { errorCode: m1.errorCode } : {}), ...(m1.reason ? { reason: m1.reason } : {}) };
+        if (m1.matrixErrors) {
+          const firstErr = Object.values(m1.matrixErrors)[0];
+          if (firstErr) return { status: "ERROR", errorCode: firstErr };
+        }
+        m2 = readComMat(args[1]!, prep.evalCtx);
+      } else {
+        m1 = getRangeMatrix(args[0]!, ctx, { allowErrors: true });
+        if (m1.status !== "OK") return m1;
+        if (m1.matrixErrors) {
+          const firstErr = Object.values(m1.matrixErrors)[0];
+          if (firstErr) return { status: "ERROR", errorCode: firstErr };
+        }
+        m2 = getRangeMatrix(args[1]!, ctx, { allowErrors: true });
       }
-      const m2 = getRangeMatrix(args[1]!, ctx, { allowErrors: true });
-      if (m2.status !== "OK") return m2;
+      if (m2.status !== "OK") return isComMmult ? { status: m2.status, ...(m2.errorCode ? { errorCode: m2.errorCode } : {}), ...(m2.reason ? { reason: m2.reason } : {}) } : m2;
       if (m2.matrixErrors) {
         const firstErr = Object.values(m2.matrixErrors)[0];
         if (firstErr) return { status: "ERROR", errorCode: firstErr };
@@ -18756,13 +18826,32 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     }
     case "MINVERSE":
     case "MINVERSE_ADD":
+    case "COM.MICROSOFT.MINVERSE":
     case "LEGACY.MINVERSE": {
       if (args.length !== 1) return { status: "ERROR", errorCode: "#VALUE!" };
-      const isStrictMinv = fn === "LEGACY.MINVERSE" || fn === "MINVERSE_ADD";
+      const isComMinv = fn === "COM.MICROSOFT.MINVERSE";
+      const isStrictMinv = fn === "LEGACY.MINVERSE" || fn === "MINVERSE_ADD" || isComMinv;
       if (isStrictMinv && args[0]!.kind === "empty_arg") return { status: "ERROR", errorCode: "#VALUE!" };
       if (fn === "MINVERSE_ADD" && has3dRef(args[0]!, ctx)) return { status: "ERROR", errorCode: "#VALUE!" };
-      const gm = getRangeMatrix(args[0]!, ctx, { allowErrors: true });
-      if (gm.status !== "OK") return gm;
+      let gm: { status: "OK" | "UNSUPPORTED" | "ERROR"; matrix: EvalScalar[][]; matrixErrors?: Record<string, string>; errorCode?: string; reason?: string };
+      if (isComMinv) {
+        const prep = prepareComStatSinglePass(args, ctx);
+        if (!prep.ok) return prep.err;
+        const arg0 = args[0]!;
+        if (arg0.kind === "range" || arg0.kind === "ref") {
+          if (isRef3d(arg0, prep.evalCtx.currentSheet)) return { status: "ERROR", errorCode: "#VALUE!" };
+          gm = getRangeMatrix(arg0, prep.evalCtx, { allowErrors: true });
+        } else {
+          const ev = evaluateAst(arg0, { ...prep.evalCtx, _arrayContext: true });
+          if (ev.status !== "OK") return { status: ev.status, ...(ev.errorCode ? { errorCode: ev.errorCode } : {}), ...(ev.reason ? { reason: ev.reason } : {}) };
+          if (ev.refNode && isRef3d(ev.refNode, prep.evalCtx.currentSheet)) return { status: "ERROR", errorCode: "#VALUE!" };
+          if (ev.lambda) return { status: "ERROR", errorCode: "#VALUE!" };
+          gm = ev.matrix ? { status: "OK", matrix: ev.matrix, matrixErrors: ev.matrixErrors } : { status: "OK", matrix: [[ev.value ?? null]] };
+        }
+      } else {
+        gm = getRangeMatrix(args[0]!, ctx, { allowErrors: true });
+      }
+      if (gm.status !== "OK") return isComMinv ? { status: gm.status, ...(gm.errorCode ? { errorCode: gm.errorCode } : {}), ...(gm.reason ? { reason: gm.reason } : {}) } : gm;
       if (gm.matrixErrors) {
         const firstErr = Object.values(gm.matrixErrors)[0];
         if (firstErr) return { status: "ERROR", errorCode: firstErr };

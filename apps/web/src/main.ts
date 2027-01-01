@@ -434,6 +434,8 @@ import {
   runCleanHydrogenAudit,
   renderAviationEngineAbsMarkdown,
   runAviationEngineAbsAudit,
+  renderCriticalMineralsMarkdown,
+  runCriticalMineralsAudit,
   formatChemUnitMoney,
   buildSaasAuditMemoMarkdown,
   buildSignOffLedgerCsv,
@@ -728,6 +730,7 @@ import {
   type TelecomTowerReport,
   type CleanHydrogenReport,
   type AviationEngineAbsReport,
+  type CriticalMineralsReport,
   type ReviewerSignOff,
   type RoundingMode,
   type SaasCohortAuditReport,
@@ -912,6 +915,7 @@ import {
   exportTelecomTowerAuditXlsx,
   exportCleanHydrogenAuditXlsx,
   exportAviationEngineAbsAuditXlsx,
+  exportCriticalMineralsAuditXlsx,
   exportSaasCohortAuditXlsx,
   exportSensitivityXlsx,
   exportSurgicalAuditedXlsx,
@@ -1185,6 +1189,7 @@ interface StudioState {
   telecomTowerReport: TelecomTowerReport | null;
   cleanHydrogenReport: CleanHydrogenReport | null;
   aviationEngineAbsReport: AviationEngineAbsReport | null;
+  criticalMineralsReport: CriticalMineralsReport | null;
   dealRoomReport: DealRoomDiligenceReport | null;
   activeExcelRiskKind: string | null;
   excelRiskCursor: number;
@@ -1401,6 +1406,7 @@ const state: StudioState = {
   telecomTowerReport: null,
   cleanHydrogenReport: null,
   aviationEngineAbsReport: null,
+  criticalMineralsReport: null,
   dealRoomReport: null,
   activeExcelRiskKind: null,
   excelRiskCursor: 0,
@@ -2214,6 +2220,8 @@ async function switchActiveBinderDoc(idx: number): Promise<void> {
   resetHydrogenCopyState();
   state.aviationEngineAbsReport = null;
   resetEngineAbsCopyState();
+  state.criticalMineralsReport = null;
+  resetMineralsCopyState();
   divRecapCopyGen++;
   if (divRecapCopyTimer) {
     clearTimeout(divRecapCopyTimer);
@@ -2492,6 +2500,8 @@ async function loadSamplePack(packId: string, opts?: { preserveBanner?: boolean 
   resetHydrogenCopyState();
   state.aviationEngineAbsReport = null;
   resetEngineAbsCopyState();
+  state.criticalMineralsReport = null;
+  resetMineralsCopyState();
   document.getElementById("binder-panel")?.classList.add("hidden");
   document.getElementById("model-diff-panel")?.classList.add("hidden");
   document.getElementById("export-model-diff-xlsx-btn")?.classList.add("hidden");
@@ -2985,6 +2995,12 @@ function recomputeReportAndRender(): void {
     else {
       state.aviationEngineAbsReport = null;
       resetEngineAbsCopyState();
+    }
+    const minPanelSolo = document.getElementById("minerals-panel");
+    if (minPanelSolo && !minPanelSolo.classList.contains("hidden")) recomputeAndRenderMineralsPanel();
+    else {
+      state.criticalMineralsReport = null;
+      resetMineralsCopyState();
     }
     return;
   }
@@ -4124,6 +4140,13 @@ function recomputeReportAndRender(): void {
   } else {
     state.aviationEngineAbsReport = null;
     resetEngineAbsCopyState();
+  }
+  const minPanel = document.getElementById("minerals-panel");
+  if (minPanel && !minPanel.classList.contains("hidden")) {
+    recomputeAndRenderMineralsPanel();
+  } else {
+    state.criticalMineralsReport = null;
+    resetMineralsCopyState();
   }
   // RT11-15: Keep #ixbrl-facts-view synced on materiality/rounding/recipe changes!
   if (state.ixbrlResult) {
@@ -5407,6 +5430,8 @@ function resetByodSessionState(): void {
   resetHydrogenCopyState();
   state.aviationEngineAbsReport = null;
   resetEngineAbsCopyState();
+  state.criticalMineralsReport = null;
+  resetMineralsCopyState();
   document.getElementById("binder-panel")?.classList.add("hidden");
   document.getElementById("model-diff-panel")?.classList.add("hidden");
   document.getElementById("export-model-diff-xlsx-btn")?.classList.add("hidden");
@@ -6447,6 +6472,7 @@ function wireEvents(): void {
       closeTowerPanel();
       closeHydrogenPanel();
       closeEngineAbsPanel();
+      closeMineralsPanel();
       return;
     }
 
@@ -7164,6 +7190,7 @@ function wireEvents(): void {
   wireTowerPanelEvents();
   wireHydrogenPanelEvents();
   wireEngineAbsPanelEvents();
+  wireMineralsPanelEvents();
   wireDealRoomPanelEvents();
   wireManualSnipDrag();
 }
@@ -7388,6 +7415,8 @@ function resetAllEngineReportState(): void {
   resetHydrogenCopyState();
   state.aviationEngineAbsReport = null;
   resetEngineAbsCopyState();
+  state.criticalMineralsReport = null;
+  resetMineralsCopyState();
   state.dealRoomReport = null;
   lastSensWorkbookFileName = "";
 }
@@ -9923,6 +9952,20 @@ function resetEnterpriseDrawersDomPart2(): void {
   if (engGrid) clearChildren(engGrid);
   const engTbody = document.getElementById("engineabs-checks-tbody");
   if (engTbody) clearChildren(engTbody);
+  document.getElementById("minerals-panel")?.classList.add("hidden");
+  document.getElementById("open-minerals-btn")?.setAttribute("aria-expanded", "false");
+  state.criticalMineralsReport = null;
+  const minSummary = document.getElementById("minerals-summary");
+  if (minSummary) minSummary.textContent = "";
+  const minExpBtn = document.getElementById("minerals-export-xlsx-btn") as HTMLButtonElement | null;
+  if (minExpBtn) minExpBtn.disabled = true;
+  const minCopyBtn = document.getElementById("minerals-copy-md-btn") as HTMLButtonElement | null;
+  resetMineralsCopyState();
+  if (minCopyBtn) minCopyBtn.disabled = true;
+  const minGrid = document.getElementById("minerals-summary-grid");
+  if (minGrid) clearChildren(minGrid);
+  const minTbody = document.getElementById("minerals-checks-tbody");
+  if (minTbody) clearChildren(minTbody);
   const autoGrid = document.getElementById("auto-summary-grid");
   if (autoGrid) clearChildren(autoGrid);
   const autoTbody = document.getElementById("auto-checks-tbody");
@@ -51679,6 +51722,292 @@ function wireEngineAbsPanelEvents(): void {
       if (gen === engineAbsCopyGen) {
         copyMdBtn.textContent = "Copy Engine Memo";
         showErrorBanner("Clipboard write blocked by browser — download Engine ABS .xlsx instead.");
+      }
+    }
+  });
+}
+
+// ── v19.6.0 (71st Enterprise Super-Engine · 2,060 CANONICAL FUNCTIONS!!): Critical-Minerals, Lithium/Copper & Strategic-Metal Offtake / Streaming Drawer ──
+let mineralsCopyGen = 0;
+let mineralsCopyTimer: ReturnType<typeof setTimeout> | null = null;
+
+function resetMineralsCopyState(): void {
+  mineralsCopyGen++;
+  if (mineralsCopyTimer) {
+    clearTimeout(mineralsCopyTimer);
+    mineralsCopyTimer = null;
+  }
+  const btn = document.getElementById("minerals-copy-md-btn");
+  if (btn) btn.textContent = "Copy Minerals Memo";
+}
+
+function closeMineralsPanel(): void {
+  const panel = document.getElementById("minerals-panel");
+  if (panel && !panel.classList.contains("hidden")) {
+    const restoreFocus = document.activeElement instanceof Node && panel.contains(document.activeElement);
+    panel.classList.add("hidden");
+    const openBtn = document.getElementById("open-minerals-btn");
+    openBtn?.setAttribute("aria-expanded", "false");
+    resetMineralsCopyState();
+    if (restoreFocus) (openBtn as HTMLButtonElement | null)?.focus();
+  }
+}
+
+function recomputeAndRenderMineralsPanel(): void {
+  const summaryEl = document.getElementById("minerals-summary");
+  const gridEl = document.getElementById("minerals-summary-grid");
+  const tbody = document.getElementById("minerals-checks-tbody");
+  const exportBtn = document.getElementById("minerals-export-xlsx-btn") as HTMLButtonElement | null;
+  const copyBtn = document.getElementById("minerals-copy-md-btn") as HTMLButtonElement | null;
+  if (!summaryEl || !gridEl || !tbody) return;
+  resetMineralsCopyState();
+  clearChildren(gridEl);
+  clearChildren(tbody);
+
+  const activePdfRaw = state.pdfModel && (state.pdfModel.tables.length > 0 || state.pdfModel.narrativeClaims.length > 0) ? state.pdfModel : undefined;
+  const activePdf = activePdfRaw
+    ? applyTableScaleOverrides(activePdfRaw, state.tableScaleOverrides, state.roundingMode)
+    : undefined;
+  if (!state.xlsxModel && !activePdf) {
+    summaryEl.textContent = "Upload an Excel (.xlsx / .xlsm / .csv / .tsv) or PDF Critical-Minerals / Lithium / Copper Offtake model first.";
+    if (exportBtn) exportBtn.disabled = true;
+    if (copyBtn) copyBtn.disabled = true;
+    state.criticalMineralsReport = null;
+    return;
+  }
+
+  const matDollars = Number(state.materialityMicro) / 1_000_000;
+  const matSelectEl = document.getElementById("materiality-select") as HTMLSelectElement | null;
+  const explicitZeroMat = Boolean(matSelectEl && (matSelectEl.value === "custom" || matSelectEl.value === "0") && matDollars === 0);
+  const opts = { materialityDollars: matDollars > 0 ? matDollars : explicitZeroMat ? 0 : undefined };
+  let report = state.xlsxModel
+    ? runCriticalMineralsAudit(state.xlsxModel, opts)
+    : runCriticalMineralsAudit(activePdf!, opts);
+  if (report.overallStatus === "INCOMPLETE" && state.xlsxModel && activePdf) {
+    const pdfRep = runCriticalMineralsAudit(activePdf, opts);
+    if (pdfRep.overallStatus !== "INCOMPLETE") report = pdfRep;
+  }
+  state.criticalMineralsReport = report;
+
+  const cleanUiText = (s: string): string =>
+    s.replace(/[\x00-\x1f\x7f-\x9f\u00AD\u061C\u200B-\u200F\u2028-\u202E\u2060-\u2069\uFEFF]/g, "");
+
+  if (report.overallStatus === "INCOMPLETE") {
+    summaryEl.textContent = cleanUiText(report.warnings[0] || "No Critical-Minerals, Lithium/Copper, or Strategic-Metal Offtake schedule detected.");
+    if (exportBtn) exportBtn.disabled = true;
+    if (copyBtn) copyBtn.disabled = true;
+    return;
+  }
+  if (exportBtn) exportBtn.disabled = false;
+  if (copyBtn) copyBtn.disabled = false;
+
+  const m = report.metrics;
+  const ccy = report.currency || "USD";
+  const ccySym =
+    ccy === "USD" ? "$" : ccy === "EUR" ? "€" : ccy === "GBP" ? "£" : ccy === "JPY" ? "¥" : ccy === "CAD" ? "C$" : ccy === "AUD" ? "A$" : ccy === "NZD" ? "NZ$" : ccy === "HKD" ? "HK$" : ccy === "SGD" ? "S$" : ccy === "INR" ? "₹" : ccy === "KRW" ? "₩" : ccy === "CNY" ? "CN¥" : ccy === "CHF" ? "CHF " : ccy === "BRL" ? "R$" : ccy === "MXN" ? "MX$" : `${ccy} `;
+  const isZeroDec = ccy === "JPY" || ccy === "KRW";
+  const fm = (v?: number) => {
+    if (v === undefined || !Number.isFinite(v)) return "—";
+    const neg = v < 0;
+    const a = Math.abs(v);
+    const body = a >= 1e12 ? `${(a / 1e12).toFixed(2)}T` : a >= 1e9 ? `${(a / 1e9).toFixed(2)}B` : a >= 1e6 ? `${(a / 1e6).toFixed(2)}M` : a >= 1e3 ? `${(a / 1e3).toFixed(2)}K` : isZeroDec ? Math.round(a).toLocaleString("en-US") : a.toFixed(2);
+    return `${neg ? "-" : ""}${ccySym}${body}`;
+  };
+  const fp = (v?: number) => (v !== undefined && Number.isFinite(v) ? `${v.toFixed(2)}%` : "—");
+  const fx = (v?: number) => (v !== undefined && Number.isFinite(v) ? `${v.toFixed(2)}x` : "—");
+  const fy = (v?: number) => (v !== undefined && Number.isFinite(v) ? `${v.toFixed(1)} yrs` : "—");
+  const ft = (v?: number) => (v !== undefined && Number.isFinite(v) ? (Math.abs(v) >= 1e6 ? `${(v / 1e6).toFixed(2)} Mt` : Math.abs(v) >= 1e4 ? `${(v / 1e3).toFixed(1)} kt` : `${Math.round(v).toLocaleString("en-US")} t`) : "—");
+  const fpt = (v?: number) => (v !== undefined && Number.isFinite(v) ? `${ccySym}${v.toLocaleString("en-US", { maximumFractionDigits: 2 })}/t` : "—");
+  const warnSuffix = report.warnings.length > 0 ? ` · ⚠ ${report.warnings.length} note${report.warnings.length === 1 ? "" : "s"}` : "";
+  summaryEl.textContent = `Minerals ${m.mineralsScore}/100 (${m.mineralsGrade}) · ${report.overallStatus} · Output ${ft(m.payableMetalTonnes)}/yr · AISC ${fpt(m.aiscPerTonne)} · DSCR ${fx(m.projectDscrX)} · LOM ${fy(m.reserveLifeYears)} · ${report.passCount} Pass · ${report.warningCount} Watch · ${report.failCount} Fail${warnSuffix}`;
+
+  const cardSt = (list: CriticalMineralsReport["checks"]): "PASS" | "WARN" | "FAIL" | "N/A" =>
+    list.length === 0 ? "N/A" : list.some((c) => c.status === "FAIL") ? "FAIL" : list.some((c) => c.status === "WARN") ? "WARN" : "PASS";
+  const addCard = (title: string, status: "PASS" | "WARN" | "FAIL" | "N/A", lines: string[]) => {
+    const card = el("div", "covenant-card");
+    const head = el("div", "covenant-card-head");
+    head.appendChild(el("strong", "", title));
+    head.appendChild(
+      el(
+        "span",
+        `sev-badge ${status === "FAIL" ? "sev-red" : status === "WARN" ? "sev-amber" : status === "N/A" ? "" : "sev-green"}`,
+        status === "WARN" ? "WATCH" : status,
+      ),
+    );
+    card.appendChild(head);
+    for (const ln of lines) card.appendChild(el("div", "mono-sm", ln));
+    gridEl.appendChild(card);
+  };
+
+  const cErr = report.checks.filter((c) => c.kind === "MIN_FORMULA_INTEGRITY" && c.status === "FAIL");
+  const cMet = report.checks.filter((c) => c.kind === "MIN_METALLURGY_PHYSICS");
+  const cCap = report.checks.filter((c) => c.kind === "MIN_CAPEX_FUNDING");
+  const cAisc = report.checks.filter((c) => c.kind === "MIN_AISC_MARGIN");
+  const cStr = report.checks.filter((c) => c.kind === "MIN_STREAM_ROYALTY");
+  const cOff = report.checks.filter((c) => c.kind === "MIN_OFFTAKE_RESERVES");
+  const cDebt = report.checks.filter((c) => c.kind === "MIN_DSCR_LLCR");
+  const cOem = report.checks.filter((c) => c.kind === "MIN_OFFTAKER_SCHEDULE");
+
+  if (cErr.length > 0) {
+    addCard("Formula & Physical Bounds Gate", "FAIL", [
+      `${cErr.length} integrity check failed on Critical-Minerals sheets`,
+      "FID / DOE LPO / project-debt financial close blocked",
+    ]);
+  }
+  addCard("Metallurgical Mass-Balance", cardSt(cMet), [
+    `Ore: ${ft(m.oreThroughputTonnes)} · Grade: ${fp(m.headGradePct)} · Recovery: ${fp(m.recoveryRatePct)}`,
+    `Annual Payable Metal Output: ${ft(m.payableMetalTonnes)}/yr`,
+  ]);
+  addCard("CapEx & Funding Stack", cardSt(cCap), [
+    `Total CapEx: ${fm(m.totalProjectCapex)} · Funding: ${fm(m.totalFundingSources)}`,
+    `Project Debt: ${fm(m.projectDebtDrawn)} · OEM Prepay/Stream: ${fm(m.oemPrepayStreamDeposit)}`,
+  ]);
+  addCard("AISC & Cost-Curve Margin", cardSt(cAisc), [
+    `Realized Price: ${fpt(m.realizedOfftakePricePerTonne)} · AISC: ${fpt(m.aiscPerTonne)}`,
+    `Net Margin: ${fpt(m.unitMarginPerTonne)} · AISC/Price: ${fp(m.aiscToPricePct)}`,
+  ]);
+  addCard("Streaming, Offtake & LOM", cardSt([...cStr, ...cOff]), [
+    `Stream/Royalty: ${fp(m.streamRoyaltyBurdenPct)} · Contracted: ${fp(m.contractedOfftakePct)}`,
+    `Offtake WALT: ${fy(m.offtakeWaltYears)} · Reserve Life (LOM): ${fy(m.reserveLifeYears)}`,
+  ]);
+  addCard("Project Debt Coverage", cardSt(cDebt), [
+    `CFADS: ${fm(m.projectCfads)} · Debt Service: ${fm(m.annualDebtService)}`,
+    `Project DSCR: ${fx(m.projectDscrX)} · LLCR: ${fx(m.projectLlcrX)}`,
+  ]);
+  if (cOem.length > 0 || report.offtakers.length > 0) {
+    addCard("OEM Offtaker Concentration", cardSt(cOem), [
+      `Offtakers: ${m.offtakerCount} · Schedule Sum: ${ft(m.scheduleSumTonnes)}`,
+      `Max Single-OEM Share: ${fp(m.maxOfftakerSharePct)}`,
+    ]);
+  }
+  if (report.warnings.length > 0) {
+    const warnLines = report.warnings.slice(0, 4).map(cleanUiText);
+    if (report.warnings.length > 4) warnLines.push(`(+${report.warnings.length - 4} more note${report.warnings.length - 4 === 1 ? "" : "s"})`);
+    addCard("Audit Scope Notes", "WARN", warnLines);
+  }
+
+  const fmtVal = (v: number | undefined, unit: CriticalMineralsReport["checks"][number]["unit"]) => {
+    if (v === undefined || !Number.isFinite(v)) return "—";
+    if (unit === "PCT") return `${v.toFixed(2)}%`;
+    if (unit === "MULTIPLE") return `${v.toFixed(2)}x`;
+    if (unit === "YEARS") return `${v.toFixed(2)} yrs`;
+    if (unit === "TONNES") return ft(v);
+    if (unit === "PER_TONNE") return fpt(v);
+    if (unit === "COUNT") return v.toLocaleString("en-US", { maximumFractionDigits: 0 });
+    return fm(v);
+  };
+
+  const validSheetNames = new Set((state.xlsxModel?.sheets ?? []).map((s) => s.name.toLowerCase()));
+  for (const c of report.checks) {
+    const tr = el("tr");
+    tr.appendChild(el("td", "mono-sm", cleanUiText(c.id)));
+    const tdDesc = el("td");
+    tdDesc.appendChild(el("div", "fw-600", cleanUiText(c.title)));
+    tdDesc.appendChild(el("div", "mono-sm muted", cleanUiText(c.detail)));
+    tr.appendChild(tdDesc);
+    tr.appendChild(el("td", "mono-sm", fmtVal(c.expectedValue, c.unit)));
+    tr.appendChild(el("td", "mono-sm", fmtVal(c.actualValue, c.unit)));
+    const tdRefs = el("td");
+    const seenRefKeys = new Set<string>();
+    const uniqRefs = c.refs.filter((r) => {
+      const k = `${r.sourceKind ?? "xlsx"}:${r.sheet}!${r.address}`;
+      if (seenRefKeys.has(k)) return false;
+      seenRefKeys.add(k);
+      return true;
+    });
+    if (uniqRefs.length === 0) {
+      tdRefs.appendChild(el("span", "mono-sm muted", "—"));
+    } else {
+      uniqRefs.forEach((r, idx) => {
+        if (idx > 0) tdRefs.appendChild(document.createTextNode(" "));
+        if (r.sourceKind !== "pdf" && validSheetNames.has(r.sheet.toLowerCase())) {
+          const btn = el("button", "cell-jump-btn mono-sm", cleanUiText(`${r.sheet}!${r.address}`));
+          btn.type = "button";
+          btn.addEventListener("click", () => jumpToWorkbookCell(r.sheet, r.address));
+          tdRefs.appendChild(btn);
+        } else {
+          const refText = r.sourceKind === "pdf" ? `${r.sheet} (${r.address})` : `${r.sheet}!${r.address}`;
+          tdRefs.appendChild(el("span", "mono-sm muted", cleanUiText(refText)));
+        }
+      });
+    }
+    tr.appendChild(tdRefs);
+    const tdSt = el("td");
+    tdSt.appendChild(
+      el(
+        "span",
+        `sev-badge ${c.status === "FAIL" ? "sev-red" : c.status === "WARN" ? "sev-amber" : "sev-green"}`,
+        c.status === "WARN" ? "WATCH" : c.status,
+      ),
+    );
+    tr.appendChild(tdSt);
+    tbody.appendChild(tr);
+  }
+}
+
+function wireMineralsPanelEvents(): void {
+  const openBtn = document.getElementById("open-minerals-btn");
+  const closeBtn = document.getElementById("close-minerals-btn");
+  const panel = document.getElementById("minerals-panel");
+  const exportXlsxBtn = document.getElementById("minerals-export-xlsx-btn");
+  const copyMdBtn = document.getElementById("minerals-copy-md-btn");
+
+  openBtn?.addEventListener("click", () => {
+    if (!panel) return;
+    const isHidden = panel.classList.contains("hidden");
+    if (isHidden) {
+      panel.classList.remove("hidden");
+      openBtn.setAttribute("aria-expanded", "true");
+      recomputeAndRenderMineralsPanel();
+    } else {
+      closeMineralsPanel();
+    }
+  });
+  closeBtn?.addEventListener("click", () => closeMineralsPanel());
+
+  exportXlsxBtn?.addEventListener("click", () => {
+    if (!state.criticalMineralsReport) recomputeAndRenderMineralsPanel();
+    if (!state.criticalMineralsReport || state.criticalMineralsReport.overallStatus === "INCOMPLETE") return;
+    try {
+      const bytes = exportCriticalMineralsAuditXlsx(state.criticalMineralsReport, state.engagement);
+      const base =
+        state.criticalMineralsReport.sourceName
+          .replace(/\.(?:xlsx|xlsm|csv|tsv|pdf)$/i, "")
+          .replace(/[^A-Za-z0-9._-]+/g, "_")
+          .replace(/^\.+/, "")
+          .slice(0, 48) || "critical_minerals";
+      triggerDownload(bytes, `${base}_Minerals_Audit.xlsx`, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+    } catch (err) {
+      showErrorBanner(`Minerals .xlsx export failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  });
+
+  copyMdBtn?.addEventListener("click", async () => {
+    if (!state.criticalMineralsReport) recomputeAndRenderMineralsPanel();
+    if (!state.criticalMineralsReport || state.criticalMineralsReport.overallStatus === "INCOMPLETE") return;
+    const gen = ++mineralsCopyGen;
+    if (mineralsCopyTimer) {
+      clearTimeout(mineralsCopyTimer);
+      mineralsCopyTimer = null;
+    }
+    const md = renderCriticalMineralsMarkdown(state.criticalMineralsReport, state.engagement)
+      .replace(/\r\n?/g, "\n")
+      .replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f\u00AD\u061C\u200B-\u200F\u2028-\u202E\u2060-\u2069\uFEFF]/g, "?");
+    copyMdBtn.textContent = "Copy Minerals Memo";
+    try {
+      await navigator.clipboard.writeText(md);
+      if (gen !== mineralsCopyGen || panel?.classList.contains("hidden")) return;
+      copyMdBtn.textContent = "Copied Minerals Memo ✓";
+      if (mineralsCopyTimer) clearTimeout(mineralsCopyTimer);
+      mineralsCopyTimer = setTimeout(() => {
+        if (gen !== mineralsCopyGen) return;
+        copyMdBtn.textContent = "Copy Minerals Memo";
+        mineralsCopyTimer = null;
+      }, 2000);
+    } catch {
+      if (gen === mineralsCopyGen) {
+        copyMdBtn.textContent = "Copy Minerals Memo";
+        showErrorBanner("Clipboard write blocked by browser — download Minerals .xlsx instead.");
       }
     }
   });

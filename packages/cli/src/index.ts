@@ -383,6 +383,8 @@ import {
   renderCleanHydrogenMarkdown,
   runAviationEngineAbsAudit,
   renderAviationEngineAbsMarkdown,
+  runCriticalMineralsAudit,
+  renderCriticalMineralsMarkdown,
   runSaasCohortAudit,
   runThreeStatementModelAudit,
   runValuationAudit,
@@ -565,6 +567,7 @@ import {
   exportTelecomTowerAuditXlsx,
   exportCleanHydrogenAuditXlsx,
   exportAviationEngineAbsAuditXlsx,
+  exportCriticalMineralsAuditXlsx,
   exportSaasCohortAuditXlsx,
   exportSensitivityXlsx,
   exportSurgicalAuditedXlsx,
@@ -923,6 +926,12 @@ const VALUE_FLAGS = new Set([
   "min-greentime-pct",
   "min-engine-walt-yrs",
   "max-lessee-share-pct",
+  "min-recovery-pct",
+  "max-aisc-price-pct",
+  "max-stream-burden-pct",
+  "min-reserve-life-yrs",
+  "min-minerals-dscr-x",
+  "max-oem-share-pct",
   "currency",
   "rounding",
   "locale",
@@ -1683,6 +1692,9 @@ Usage:
   crossfoot engineabs <model.xlsx|xlsm|csv|tsv|pdf>
     [--max-fleet-age-yrs <yrs>] [--min-lrf-pct <pct>] [--min-engine-util-pct <pct>] [--min-greentime-pct <pct>] [--min-engine-walt-yrs <yrs>] [--min-abs-dscr-x <x>] [--max-abs-ltv-pct <pct>] [--max-lessee-share-pct <pct>] [--materiality <$>] [--currency <ISO>] [--client <name>] [--period <label>] [--prepared-by <init>] [--reviewer <init>]
     [--out-xlsx <engineabs_audit.xlsx>] [--out-memo <engineabs_audit.md>] [--json] [--fail-on-red]
+  crossfoot minerals <model.xlsx|xlsm|csv|tsv|pdf>
+    [--min-recovery-pct <pct>] [--max-aisc-price-pct <pct>] [--max-stream-burden-pct <pct>] [--min-offtake-share-pct <pct>] [--min-offtake-walt-yrs <yrs>] [--min-reserve-life-yrs <yrs>] [--min-minerals-dscr-x <x>] [--max-oem-share-pct <pct>] [--materiality <$>] [--currency <ISO>] [--client <name>] [--period <label>] [--prepared-by <init>] [--reviewer <init>]
+    [--out-xlsx <minerals_audit.xlsx>] [--out-memo <minerals_audit.md>] [--json] [--fail-on-red]
 
   crossfoot diligence <filing.pdf|ixbrl.htm|model.xlsx|csv> [companion.xlsx|pdf]
     [--period <label>] [--prior-period <label>] [--current-period <label>] [--materiality <$>]
@@ -2127,7 +2139,7 @@ export async function runCli(argv: string[]): Promise<number> {
 
   const matStr = String(flags.get("materiality") ?? "0");
   // RT23-19: Commands with decimal dollar materiality (`debt`, `captable`, `saas`, `fx`, `valuation`, `diligence`) validate materiality directly!
-  const DECIMAL_MAT_CMDS = new Set(["engineabs", "hydrogen", "tower", "bess", "semifab", "ccp", "contveh", "powerppa", "stadium", "eca", "lifeset", "music", "elabs", "litfin", "msr", "eln", "timo", "ils", "slabs", "ccabs", "wbs", "munirev", "por", "autoabs", "mediaip", "gpuspv", "taxeq", "royalty", "shipping", "credebt", "carbon", "subline", "ppp", "eetc", "tradefin", "swf", "vdebt", "ldi", "alm", "fxderiv", "prime", "basel", "cmbs", "reins", "treasury", "attrib", "muni", "commodity", "fof", "clo", "rewaterfall", "abl", "convarb", "unitranche", "spinoff", "divrecap", "projfin", "rx", "capalloc", "bdc", "datacenter", "lending", "cloud", "edtech", "waste", "consulting", "entertainment", "marketplace", "chem", "wealth", "industrial", "agricpg", "healthcare", "media", "payments", "logistics", "defense", "auto", "semi", "pharma", "utility", "retail", "telecom", "airline", "bank", "reit", "extractive", "fundnav", "insurance", "saleleaseback", "securities", "govgrants", "securitize", "swcap", "capint", "convertible", "discops", "bondamort", "fairvalue", "equity", "cashflow", "consolidate", "provisions", "segment", "hedge", "goodwill", "pension", "cecl", "inventory", "ppe", "sbc", "tax", "revrec", "lease", "merger", "debt", "captable", "saas", "fx", "valuation", "diligence"]);
+  const DECIMAL_MAT_CMDS = new Set(["minerals", "engineabs", "hydrogen", "tower", "bess", "semifab", "ccp", "contveh", "powerppa", "stadium", "eca", "lifeset", "music", "elabs", "litfin", "msr", "eln", "timo", "ils", "slabs", "ccabs", "wbs", "munirev", "por", "autoabs", "mediaip", "gpuspv", "taxeq", "royalty", "shipping", "credebt", "carbon", "subline", "ppp", "eetc", "tradefin", "swf", "vdebt", "ldi", "alm", "fxderiv", "prime", "basel", "cmbs", "reins", "treasury", "attrib", "muni", "commodity", "fof", "clo", "rewaterfall", "abl", "convarb", "unitranche", "spinoff", "divrecap", "projfin", "rx", "capalloc", "bdc", "datacenter", "lending", "cloud", "edtech", "waste", "consulting", "entertainment", "marketplace", "chem", "wealth", "industrial", "agricpg", "healthcare", "media", "payments", "logistics", "defense", "auto", "semi", "pharma", "utility", "retail", "telecom", "airline", "bank", "reit", "extractive", "fundnav", "insurance", "saleleaseback", "securities", "govgrants", "securitize", "swcap", "capint", "convertible", "discops", "bondamort", "fairvalue", "equity", "cashflow", "consolidate", "provisions", "segment", "hedge", "goodwill", "pension", "cecl", "inventory", "ppe", "sbc", "tax", "revrec", "lease", "merger", "debt", "captable", "saas", "fx", "valuation", "diligence"]);
   let materialityMicro = 0n;
   if (!DECIMAL_MAT_CMDS.has(cmd ?? "")) {
     if (!/^\d+$/.test(matStr)) {
@@ -28835,6 +28847,231 @@ export async function runCli(argv: string[]): Promise<number> {
       console.log(safeMd);
     }
     return flags.get("fail-on-red") && (engReport.failCount > 0 || engReport.overallStatus === "INCOMPLETE") ? 2 : 0;
+  }
+
+  if (cmd === "minerals") {
+    const ALLOWED_MIN_FLAGS = new Set([
+      "min-recovery-pct",
+      "max-aisc-price-pct",
+      "max-stream-burden-pct",
+      "min-offtake-share-pct",
+      "min-offtake-walt-yrs",
+      "min-reserve-life-yrs",
+      "min-minerals-dscr-x",
+      "max-oem-share-pct",
+      "materiality",
+      "currency",
+      "client",
+      "period",
+      "prepared-by",
+      "reviewer",
+      "out-xlsx",
+      "out-memo",
+      "json",
+      "fail-on-red",
+    ]);
+    const cleanErrVal = (v: unknown, maxLen = 200) =>
+      String(v ?? "").replace(/[\x00-\x1f\x7f-\x9f\u00AD\u061C\u200B-\u200F\u2028-\u202E\u2060-\u2069\uFEFF]/g, "?").slice(0, maxLen);
+    for (const k of flags.keys()) {
+      if (!ALLOWED_MIN_FLAGS.has(k)) {
+        console.error(`Error: Unknown flag '--${cleanErrVal(k)}' for 'crossfoot minerals'.`);
+        return 1;
+      }
+    }
+    const modelPath = positionals[0];
+    if (!modelPath || positionals.length > 1) {
+      console.error(
+        "Usage: crossfoot minerals <model.xlsx|xlsm|csv|tsv|pdf> [--min-recovery-pct <pct>] [--max-aisc-price-pct <pct>] [--max-stream-burden-pct <pct>] [--min-offtake-share-pct <pct>] [--min-offtake-walt-yrs <yrs>] [--min-reserve-life-yrs <yrs>] [--min-minerals-dscr-x <x>] [--max-oem-share-pct <pct>] [--materiality <$>] [--currency <ISO>] [--client <name>] [--period <label>] [--prepared-by <init>] [--reviewer <init>] [--out-xlsx <path>] [--out-memo <path>] [--json] [--fail-on-red]",
+      );
+      return 1;
+    }
+
+    const VALID_MIN_CURRENCIES = new Set([
+      "USD", "EUR", "GBP", "JPY", "AUD", "CAD", "NZD", "CHF", "INR", "KRW", "SEK", "NOK", "DKK", "HKD", "SGD", "CNY", "ZAR", "BRL", "MXN", "TWD", "PLN", "AED", "SAR",
+    ]);
+    let minCurrency: string | undefined;
+    if (flags.has("currency")) {
+      const rawC = String(flags.get("currency") ?? "").trim().toUpperCase();
+      if (!VALID_MIN_CURRENCIES.has(rawC)) {
+        console.error(`Error: --currency must be a supported ISO-4217 code (got "${cleanErrVal(rawC)}").`);
+        return 1;
+      }
+      minCurrency = rawC;
+    }
+
+    const parseMinOpt = (name: string, minVal: number, maxVal: number, note?: string): { ok: true; val?: number } | { ok: false } => {
+      if (!flags.has(name)) return { ok: true, val: undefined };
+      const raw = String(flags.get(name) ?? "").trim();
+      if (!/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/.test(raw)) {
+        console.error(`Error: --${name} must be a number in [${minVal}, ${maxVal}] (got "${cleanErrVal(raw)}").${note ? ` ${note}` : ""}`);
+        return { ok: false };
+      }
+      const n = Number(raw);
+      if (!Number.isFinite(n) || n < minVal || n > maxVal) {
+        console.error(`Error: --${name} must be in [${minVal}, ${maxVal}] (got "${cleanErrVal(raw)}").${note ? ` ${note}` : ""}`);
+        return { ok: false };
+      }
+      return { ok: true, val: n };
+    };
+
+    const minRec = parseMinOpt("min-recovery-pct", 40, 100, "NOTE: 80.0% is bankable recovery floor; < 65.0% is process-risk breach.");
+    if (!minRec.ok) return 1;
+    const maxAisc = parseMinOpt("max-aisc-price-pct", 25, 100, "NOTE: 65.0% is cost-curve ceiling; > 85.0% is severe squeeze.");
+    if (!maxAisc.ok) return 1;
+    const maxStream = parseMinOpt("max-stream-burden-pct", 2, 50, "NOTE: 15.0% is stream/royalty ceiling; > 25.0% is excessive encumbrance.");
+    if (!maxStream.ok) return 1;
+    const minOfftake = parseMinOpt("min-offtake-share-pct", 20, 100, "NOTE: 70.0% is OEM offtake floor; < 45.0% is unhedged breach.");
+    if (!minOfftake.ok) return 1;
+    const minWalt = parseMinOpt("min-offtake-walt-yrs", 1, 25, "NOTE: 5.0 yrs is WALT floor; < 2.5 yrs is re-contracting cliff.");
+    if (!minWalt.ok) return 1;
+    const minLom = parseMinOpt("min-reserve-life-yrs", 3, 50, "NOTE: 12.0 yrs is LOM floor; < 7.0 yrs is reserve depletion cliff.");
+    if (!minLom.ok) return 1;
+    const minDscr = parseMinOpt("min-minerals-dscr-x", 1.05, 4.0, "NOTE: 1.40x is project DSCR covenant; < 1.15x is default breach.");
+    if (!minDscr.ok) return 1;
+    const maxOem = parseMinOpt("max-oem-share-pct", 15, 95, "NOTE: 45.0% is single-OEM ceiling; > 65.0% is hard counterparty breach.");
+    if (!maxOem.ok) return 1;
+
+    let matOpt: number | undefined;
+    if (flags.has("materiality")) {
+      const rawM = String(flags.get("materiality") ?? "").trim();
+      if (!/^\+?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/.test(rawM)) {
+        console.error(`Error: --materiality must be a non-negative finite number (got "${cleanErrVal(rawM)}").`);
+        return 1;
+      }
+      const mVal = Number(rawM);
+      if (!Number.isFinite(mVal) || mVal < 0 || mVal > 1e15) {
+        console.error(`Error: --materiality must be a finite number in [0, 1e15] (got "${cleanErrVal(rawM)}").`);
+        return 1;
+      }
+      matOpt = mVal;
+    }
+
+    for (const sf of ["client", "period", "prepared-by", "reviewer"] as const) {
+      if (flags.has(sf) && (typeof flags.get(sf) !== "string" || !String(flags.get(sf)).trim())) {
+        console.error(`Error: --${sf} requires a non-empty value.`);
+        return 1;
+      }
+    }
+
+    const rawOutXlsx = flags.get("out-xlsx");
+    const rawOutMemo = flags.get("out-memo");
+    const outXlsx = typeof rawOutXlsx === "string" ? rawOutXlsx.trim() : undefined;
+    const outMemo = typeof rawOutMemo === "string" ? rawOutMemo.trim() : undefined;
+    if (flags.has("out-xlsx") && (!outXlsx || !outXlsx.toLowerCase().endsWith(".xlsx") || /^\.xlsx$/i.test(basename(outXlsx)))) {
+      console.error(`Error: --out-xlsx must end with .xlsx and have a filename (got "${cleanErrVal(rawOutXlsx)}").`);
+      return 1;
+    }
+    if (flags.has("out-memo") && (!outMemo || !/\.(?:md|markdown|txt)$/i.test(outMemo) || /^\.(?:md|markdown|txt)$/i.test(basename(outMemo)))) {
+      console.error(`Error: --out-memo must end with .md, .markdown, or .txt and have a filename (got "${cleanErrVal(rawOutMemo)}").`);
+      return 1;
+    }
+    const colErr = findOutputPathCollision([
+      ["out-xlsx", outXlsx],
+      ["out-memo", outMemo],
+    ]);
+    if (colErr) {
+      console.error(`Error: ${cleanErrVal(colErr)}`);
+      return 1;
+    }
+    try {
+      if (outXlsx) assertNotOverwritingInputs(outXlsx, [modelPath]);
+      if (outMemo) assertNotOverwritingInputs(outMemo, [modelPath]);
+    } catch (err) {
+      console.error(`Error: ${cleanErrVal(err instanceof Error ? err.message : String(err))}`);
+      return 1;
+    }
+
+    const engagement = {
+      clientName: typeof flags.get("client") === "string" ? String(flags.get("client")).trim() : undefined,
+      engagementPeriod: typeof flags.get("period") === "string" ? String(flags.get("period")).trim() : undefined,
+      preparedBy: typeof flags.get("prepared-by") === "string" ? String(flags.get("prepared-by")).trim() : undefined,
+      reviewer: typeof flags.get("reviewer") === "string" ? String(flags.get("reviewer")).trim() : undefined,
+    };
+
+    const opts = {
+      materialityDollars: matOpt,
+      minRecoveryPct: minRec.val,
+      maxAiscToPricePct: maxAisc.val,
+      maxStreamBurdenPct: maxStream.val,
+      minOfftakeSharePct: minOfftake.val,
+      minOfftakeWaltYears: minWalt.val,
+      minReserveLifeYears: minLom.val,
+      minProjectDscrX: minDscr.val,
+      maxSingleOfftakerPct: maxOem.val,
+      currency: minCurrency,
+    };
+
+    let minReport;
+    try {
+      const mLow = modelPath.toLowerCase();
+      if (mLow.endsWith(".xlsx") || mLow.endsWith(".xlsm")) {
+        const b = readBoundedFile(modelPath, MAX_XLSX_BYTES, "XLSX");
+        const wb = await parseXlsxBytes(b, basename(modelPath));
+        minReport = runCriticalMineralsAudit(wb, opts);
+      } else if (mLow.endsWith(".csv") || mLow.endsWith(".tsv")) {
+        const b = readBoundedFile(modelPath, MAX_XLSX_BYTES, "CSV/TSV");
+        let txt: string;
+        try {
+          txt = new TextDecoder("utf-8", { fatal: true }).decode(b);
+        } catch {
+          console.error("Error: CSV/TSV model is not valid UTF-8.");
+          return 1;
+        }
+        const wb = await parseCsvWorkbook(txt, basename(modelPath));
+        minReport = runCriticalMineralsAudit(wb, opts);
+      } else if (mLow.endsWith(".pdf")) {
+        const b = readBoundedFile(modelPath, MAX_PDF_BYTES, "PDF");
+        const pdfModel = await extractPdfFinancials(b, pdfjs, { fileName: basename(modelPath) });
+        minReport = runCriticalMineralsAudit(pdfModel, opts);
+      } else {
+        console.error("Error: input to 'crossfoot minerals' must be an .xlsx, .xlsm, .csv, .tsv, or .pdf Critical-Minerals / Offtake / Streaming model.");
+        return 1;
+      }
+    } catch (err) {
+      console.error(`Error reading '${cleanErrVal(modelPath)}': ${cleanErrVal(err instanceof Error ? err.message : String(err))}`);
+      return 1;
+    }
+
+    const safeMd = renderCriticalMineralsMarkdown(minReport, engagement)
+      .replace(/\r\n?/g, "\n")
+      .replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f\u00AD\u061C\u200B-\u200F\u2028-\u202E\u2060-\u2069\uFEFF]/g, "?");
+    if (outXlsx) {
+      if (minReport.overallStatus === "INCOMPLETE") {
+        console.error("WARNING: Critical-Minerals Audit is INCOMPLETE (0 checks); skipping empty --out-xlsx write.");
+      } else {
+        try {
+          writeFileSync(outXlsx, exportCriticalMineralsAuditXlsx(minReport, engagement));
+        } catch (err) {
+          console.error(`Error writing '${cleanErrVal(outXlsx)}': ${cleanErrVal(err instanceof Error ? err.message : String(err))}`);
+          return 1;
+        }
+      }
+    }
+    if (outMemo) {
+      if (minReport.overallStatus === "INCOMPLETE") {
+        console.error("WARNING: Critical-Minerals Audit is INCOMPLETE (0 checks); skipping empty --out-memo write.");
+      } else {
+        try {
+          writeFileSync(outMemo, safeMd, "utf-8");
+        } catch (err) {
+          console.error(`Error writing '${cleanErrVal(outMemo)}': ${cleanErrVal(err instanceof Error ? err.message : String(err))}`);
+          return 1;
+        }
+      }
+    }
+
+    if (flags.get("json")) {
+      console.log(
+        JSON.stringify(minReport, null, 2).replace(
+          /[\x7f-\x9f\u00AD\u061C\u200B-\u200F\u2028-\u202E\u2060-\u2069\uFEFF]/g,
+          (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`,
+        ),
+      );
+    } else {
+      for (const w of minReport.warnings) console.error(`WARNING: ${cleanErrVal(w, 1024)}`);
+      console.log(safeMd);
+    }
+    return flags.get("fail-on-red") && (minReport.failCount > 0 || minReport.overallStatus === "INCOMPLETE") ? 2 : 0;
   }
 
   if (cmd === "covenants") {
