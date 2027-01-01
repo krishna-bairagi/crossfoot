@@ -300,6 +300,7 @@ import {
   type NaturalCapitalTimoReport,
   type StructuredNotesElnReport,
   type MsrValuationReport,
+  type LitigationFinanceReport,
   type SaasCohortAuditReport,
   type EngagementMetadata,
   type ForensicAuditReport,
@@ -26080,5 +26081,184 @@ export function exportMsrValuationAuditXlsx(
   return buildCleanXlsxBytes([
     { name: "_Crossfoot_MSR_Audit", rows: [...metaRows, ...summaryRows, ...checkRows, ...warningRows] },
     { name: "_Crossfoot_MSR_Cohorts", rows: cohortRows },
+  ]);
+}
+
+/**
+ * v18.2.0 (57th Enterprise Super-Engine · 1,920 Canonical Functions!):
+ * Export Institutional Litigation Finance & Legal-Claim Portfolio Valuation / Waterfall Audit Workbook
+ * (`_Crossfoot_LitFin_Audit` with live `=COUNTA`/`=COUNTIF`/`=IF` formulas + `_Crossfoot_LitFin_Docket` with live `=SUM`).
+ */
+export function exportLitigationFinanceAuditXlsx(
+  report: LitigationFinanceReport,
+  engagement?: EngagementMetadata,
+): Uint8Array {
+  const safeText = (v: unknown): string => {
+    const clean = String(v ?? "")
+      .replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g, " ")
+      .replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f\u00AD\u061C\u200B-\u200F\u2028-\u202E\u2060-\u2069\uFEFF]/g, "")
+      .replace(/\s+/g, " ")
+      .trim()
+      .slice(0, 32_760);
+    return /^[=+\-@\t\r]/.test(clean) ? `'${clean}` : clean;
+  };
+  const ccy = report.currency || "USD";
+  const isZeroDec = ccy === "JPY" || ccy === "KRW";
+  const moneyStyleIdx = ccy === "USD" ? 7 : isZeroDec ? 8 : 5;
+  const pctStyleIdx = 4;
+  const numStyleIdx = 5;
+  const intStyleIdx = 8;
+
+  const moneyCell = (v: number | undefined): SimpleSheetInput["rows"][number][number] =>
+    v !== undefined && Number.isFinite(v) ? { value: isZeroDec ? Math.round(v) : v, styleIdx: moneyStyleIdx } : "—";
+  const pctCell = (v: number | undefined): SimpleSheetInput["rows"][number][number] =>
+    v !== undefined && Number.isFinite(v) ? { value: v / 100, styleIdx: pctStyleIdx } : "—";
+  const numCell = (v: number | undefined, dec = 2): SimpleSheetInput["rows"][number][number] =>
+    v !== undefined && Number.isFinite(v) ? { value: Number(v.toFixed(dec)), styleIdx: numStyleIdx } : "—";
+
+  const m = report.metrics;
+  const metaRows: SimpleSheetInput["rows"] = [
+    ["Crossfoot Institutional Litigation Finance & Legal-Claim Portfolio Audit", `v${report.version}`],
+    ["Litigation Fund / Portfolio", safeText(engagement?.clientName || report.sourceName)],
+    ["Period / Currency", safeText(`${engagement?.engagementPeriod || report.periodLabel} (${ccy})`)],
+    ["Prepared By / Reviewer", safeText(`${engagement?.preparedBy || "Crossfoot Engine"} / ${engagement?.reviewer || "Institutional Legal Finance"}`)],
+    ["LitFin Integrity Score / Verdict", `${m.lfScore}/100 (${m.lfGrade}) · ${report.overallStatus}`],
+    ["Total Commitments / Deployed Capital / Undrawn Commitments / Active Cost Basis", moneyCell(m.totalCommitments), moneyCell(m.deployedCapital), moneyCell(m.undrawnCommitments), moneyCell(m.activeCostBasis)],
+    ["Portfolio Fair Value / Net Unrealized Gain / Markup Multiple (x) / Realized Proceeds", moneyCell(m.portfolioFairValue), moneyCell(m.netUnrealizedGain), numCell(m.markupMultipleX, 2), moneyCell(m.realizedProceeds)],
+    [],
+  ];
+
+  const firstCheckRow = metaRows.length + 13; // 21
+  const lastCheckRow = Math.max(firstCheckRow, firstCheckRow + report.checks.length - 1);
+  const hasChecks = report.checks.length > 0;
+  const fTotal = hasChecks ? `=COUNTA(A${firstCheckRow}:A${lastCheckRow})` : "=0";
+  const fPass = hasChecks ? `=COUNTIF(F${firstCheckRow}:F${lastCheckRow},"PASS")` : "=0";
+  const fWarn = hasChecks ? `=COUNTIF(F${firstCheckRow}:F${lastCheckRow},"WARN")` : "=0";
+  const fFail = hasChecks ? `=COUNTIF(F${firstCheckRow}:F${lastCheckRow},"FAIL")` : "=0";
+
+  const summaryRows: SimpleSheetInput["rows"] = [
+    ["Metric", "Value", "Formula / Notes"],
+    ["Total Checks Evaluated", { formula: fTotal, value: report.checks.length }, "Live COUNTA over Litigation Finance proof ledger"],
+    ["PASS Checks", { formula: fPass, value: report.passCount }, "Live COUNTIF = PASS"],
+    ["WATCH Checks", { formula: fWarn, value: report.warningCount }, "Live COUNTIF = WARN"],
+    ["FAIL Checks", { formula: fFail, value: report.failCount }, "Live COUNTIF = FAIL"],
+    ["Live Formula Verdict", { formula: `=IF(B10=0,"INCOMPLETE",IF(B13>0,"FAIL",IF(B12>0,"WARN","PASS")))`, value: report.overallStatus }, "Auto-recalculates in Excel & Calc"],
+    ["DPI (x) / RVPI (x) / TVPI (x) / Realized Loss Rate (%)", numCell(m.dpiX, 2), numCell(m.rvpiX, 2), numCell(m.tvpiX, 2), pctCell(m.lossRatePct)],
+    ["Realized ROIC (%) / Realized IRR (%) / Weighted-Avg Duration (Yrs) / Unfunded Coverage (%)", pctCell(m.realizedRoicPct), pctCell(m.realizedIrrPct), numCell(m.weightedAvgDurationYrs, 2), pctCell(m.unfundedCoveragePct)],
+    ["Gross Settlement / Counsel Fee / ATE Premium / Funder Priority / Claimant Net", moneyCell(m.grossAwardOrSettlement), moneyCell(m.counselContingencyFee), moneyCell(m.ateInsurancePremium), moneyCell(m.funderPriorityReturn), moneyCell(m.claimantNetRecovery)],
+    ["Unrestricted Cash / Undrawn Credit Facility / Max Single-Case (%) / Max Law-Firm (%)", moneyCell(m.unrestrictedCash), moneyCell(m.undrawnCreditFacility), pctCell(m.maxSingleCaseSharePct), pctCell(m.maxLawFirmSharePct)],
+    [],
+    ["Check ID", "Category", "Proof / Check", "Expected", "Actual", "Status", "Source Refs", "Detail"],
+  ];
+
+  const metricCell = (
+    v: number | undefined,
+    u: LitigationFinanceReport["checks"][number]["unit"],
+  ): SimpleSheetInput["rows"][number][number] => {
+    if (v === undefined || !Number.isFinite(v)) return "—";
+    if (u === "MONEY") return { value: isZeroDec ? Math.round(v) : v, styleIdx: moneyStyleIdx };
+    if (u === "PCT") return { value: v / 100, styleIdx: pctStyleIdx };
+    if (u === "MULT" || u === "YEARS") return { value: Number(v.toFixed(2)), styleIdx: numStyleIdx };
+    return { value: Math.trunc(v), styleIdx: intStyleIdx };
+  };
+
+  const checkRows: SimpleSheetInput["rows"] = report.checks.map((c) => {
+    const uniqRefs = [...new Set(c.refs.map((r) => (r.sourceKind === "pdf" ? `${r.sheet} (${r.address})` : `${r.sheet}!${r.address}`)))];
+    return [
+      safeText(c.id),
+      safeText(c.category),
+      safeText(c.title),
+      metricCell(c.expectedValue, c.unit),
+      metricCell(c.actualValue, c.unit),
+      safeText(c.status),
+      safeText(uniqRefs.join(", ") || "—"),
+      safeText(c.detail),
+    ];
+  });
+
+  const docketRows: SimpleSheetInput["rows"] = [
+    ["Matter / Case Name", "Jurisdiction", "Law Firm", "Stage", safeText(`Deployed Cost (${ccy})`), safeText(`Damages Claimed (${ccy})`), "Win Prob (%)", safeText(`Fair Value (${ccy})`)],
+  ];
+
+  if (report.matters.length > 0) {
+    const grouped = new Map<number, typeof report.matters>();
+    for (const mt of report.matters) {
+      const k = mt.tableIdx ?? 0;
+      const arr = grouped.get(k) ?? [];
+      arr.push(mt);
+      grouped.set(k, arr);
+    }
+    const multiTbl = grouped.size > 1;
+    let curRow = 2;
+    let tblNum = 0;
+    for (const [, rows] of grouped.entries()) {
+      tblNum++;
+      const firstRow = curRow;
+      let sumCost = 0;
+      let hasCost = false;
+      let sumDmg = 0;
+      let hasDmg = false;
+      let sumFv = 0;
+      let hasFv = false;
+      for (const mt of rows) {
+        // RT169-06: Accumulate rounded detail values under isZeroDec (JPY/KRW) so cached =SUM(...) matches live evaluation with zero STALE_CACHE!
+        if (mt.deployedCost !== undefined && Number.isFinite(mt.deployedCost)) {
+          sumCost += isZeroDec ? Math.round(mt.deployedCost) : mt.deployedCost;
+          hasCost = true;
+        }
+        if (mt.damagesClaimed !== undefined && Number.isFinite(mt.damagesClaimed)) {
+          sumDmg += isZeroDec ? Math.round(mt.damagesClaimed) : mt.damagesClaimed;
+          hasDmg = true;
+        }
+        if (mt.fairValue !== undefined && Number.isFinite(mt.fairValue)) {
+          sumFv += isZeroDec ? Math.round(mt.fairValue) : mt.fairValue;
+          hasFv = true;
+        }
+        docketRows.push([
+          safeText(mt.matterName),
+          safeText(mt.jurisdiction ?? "—"),
+          safeText(mt.lawFirm ?? "—"),
+          safeText(mt.stage ?? "—"),
+          moneyCell(mt.deployedCost),
+          moneyCell(mt.damagesClaimed),
+          pctCell(mt.winProbPct),
+          moneyCell(mt.fairValue),
+        ]);
+        curRow++;
+      }
+      const lastRow = curRow - 1;
+      docketRows.push([
+        multiTbl ? `Total Case Docket (Schedule ${tblNum})` : "Total Case Docket",
+        "—",
+        "—",
+        "—",
+        hasCost ? { formula: `=SUM(E${firstRow}:E${lastRow})`, value: isZeroDec ? Math.round(sumCost) : sumCost, styleIdx: moneyStyleIdx } : "—",
+        hasDmg ? { formula: `=SUM(F${firstRow}:F${lastRow})`, value: isZeroDec ? Math.round(sumDmg) : sumDmg, styleIdx: moneyStyleIdx } : "—",
+        "—",
+        hasFv ? { formula: `=SUM(H${firstRow}:H${lastRow})`, value: isZeroDec ? Math.round(sumFv) : sumFv, styleIdx: moneyStyleIdx } : "—",
+      ]);
+      curRow++;
+    }
+  } else {
+    docketRows.push([
+      "Consolidated Litigation Portfolio (No Matter Schedule)",
+      "—",
+      "—",
+      "—",
+      moneyCell(m.activeCostBasis),
+      "—",
+      "—",
+      moneyCell(m.portfolioFairValue),
+    ]);
+  }
+
+  const warningRows: SimpleSheetInput["rows"] =
+    report.warnings.length > 0
+      ? [[], ["Warnings / Scope Notes", "Detail"], ...report.warnings.map((w, i) => [`WARN-${i + 1}`, safeText(w)])]
+      : [];
+
+  return buildCleanXlsxBytes([
+    { name: "_Crossfoot_LitFin_Audit", rows: [...metaRows, ...summaryRows, ...checkRows, ...warningRows] },
+    { name: "_Crossfoot_LitFin_Docket", rows: docketRows },
   ]);
 }
