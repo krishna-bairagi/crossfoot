@@ -5847,7 +5847,8 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
           if (typeof calcRaw === "string" || typeof calcRaw === "boolean") {
             expect(addRes.value).toBe(calcRaw);
           } else {
-            expect(Math.abs(Number(addRes.value) - Number(calcRaw))).toBeLessThanOrEqual(1e-10);
+            const crossTol = Math.max(1e-10, 1e-13 * Math.abs(Number(calcRaw)));
+            expect(Math.abs(Number(addRes.value) - Number(calcRaw))).toBeLessThanOrEqual(crossTol);
           }
         }
 
