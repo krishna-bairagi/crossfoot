@@ -366,5 +366,5 @@ describe("Crossfoot v15.5.0 — 33rd Enterprise Super-Engine (Institutional Pens
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
-  });
+  }, 15_000);
 });

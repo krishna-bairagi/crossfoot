@@ -452,6 +452,8 @@ import {
   formatCpaceAssessmentBondMarkdown,
   auditGeothermalEgs,
   formatGeothermalEgsMarkdown,
+  auditSafBiorefinery,
+  formatSafBiorefineryMarkdown,
   formatChemUnitMoney,
   buildSaasAuditMemoMarkdown,
   buildSignOffLedgerCsv,
@@ -755,6 +757,7 @@ import {
   type SolarTransferAuditReport,
   type CpaceAuditReport,
   type GeothermalAuditReport,
+  type SafAuditReport,
   type ReviewerSignOff,
   type RoundingMode,
   type SaasCohortAuditReport,
@@ -948,6 +951,7 @@ import {
   exportSolarTaxCreditTransferAuditXlsx,
   exportCpaceAssessmentBondAuditXlsx,
   exportGeothermalEgsAuditXlsx,
+  exportSafBiorefineryAuditXlsx,
   exportSaasCohortAuditXlsx,
   exportSensitivityXlsx,
   exportSurgicalAuditedXlsx,
@@ -1230,6 +1234,7 @@ interface StudioState {
   solarTransferReport: SolarTransferAuditReport | null;
   cpaceReport: CpaceAuditReport | null;
   geothermalReport: GeothermalAuditReport | null;
+  safReport: SafAuditReport | null;
   dealRoomReport: DealRoomDiligenceReport | null;
   activeExcelRiskKind: string | null;
   excelRiskCursor: number;
@@ -1455,6 +1460,7 @@ const state: StudioState = {
   solarTransferReport: null,
   cpaceReport: null,
   geothermalReport: null,
+  safReport: null,
   dealRoomReport: null,
   activeExcelRiskKind: null,
   excelRiskCursor: 0,
@@ -2286,6 +2292,8 @@ async function switchActiveBinderDoc(idx: number): Promise<void> {
   resetCpaceCopyState();
   state.geothermalReport = null;
   resetGeothermalCopyState();
+  state.safReport = null;
+  resetSafCopyState();
   divRecapCopyGen++;
   if (divRecapCopyTimer) {
     clearTimeout(divRecapCopyTimer);
@@ -2582,6 +2590,8 @@ async function loadSamplePack(packId: string, opts?: { preserveBanner?: boolean 
   resetCpaceCopyState();
   state.geothermalReport = null;
   resetGeothermalCopyState();
+  state.safReport = null;
+  resetSafCopyState();
   document.getElementById("binder-panel")?.classList.add("hidden");
   document.getElementById("model-diff-panel")?.classList.add("hidden");
   document.getElementById("export-model-diff-xlsx-btn")?.classList.add("hidden");
@@ -3129,6 +3139,12 @@ function recomputeReportAndRender(): void {
     else {
       state.geothermalReport = null;
       resetGeothermalCopyState();
+    }
+    const safPanelSolo = document.getElementById("saf-panel");
+    if (safPanelSolo && !safPanelSolo.classList.contains("hidden")) recomputeAndRenderSafPanel();
+    else {
+      state.safReport = null;
+      resetSafCopyState();
     }
     return;
   }
@@ -4331,6 +4347,13 @@ function recomputeReportAndRender(): void {
   } else {
     state.geothermalReport = null;
     resetGeothermalCopyState();
+  }
+  const safPanel = document.getElementById("saf-panel");
+  if (safPanel && !safPanel.classList.contains("hidden")) {
+    recomputeAndRenderSafPanel();
+  } else {
+    state.safReport = null;
+    resetSafCopyState();
   }
   // RT11-15: Keep #ixbrl-facts-view synced on materiality/rounding/recipe changes!
   if (state.ixbrlResult) {
@@ -5632,6 +5655,8 @@ function resetByodSessionState(): void {
   resetCpaceCopyState();
   state.geothermalReport = null;
   resetGeothermalCopyState();
+  state.safReport = null;
+  resetSafCopyState();
   document.getElementById("binder-panel")?.classList.add("hidden");
   document.getElementById("model-diff-panel")?.classList.add("hidden");
   document.getElementById("export-model-diff-xlsx-btn")?.classList.add("hidden");
@@ -6681,6 +6706,7 @@ function wireEvents(): void {
       closeSolarTransferPanel();
       closeCpacePanel();
       closeGeothermalPanel();
+      closeSafPanel();
       return;
     }
 
@@ -7407,6 +7433,7 @@ function wireEvents(): void {
   wireSolarTransferPanelEvents();
   wireCpacePanelEvents();
   wireGeothermalPanelEvents();
+  wireSafPanelEvents();
   wireDealRoomPanelEvents();
   wireManualSnipDrag();
 }
@@ -7649,6 +7676,8 @@ function resetAllEngineReportState(): void {
   resetCpaceCopyState();
   state.geothermalReport = null;
   resetGeothermalCopyState();
+  state.safReport = null;
+  resetSafCopyState();
   state.dealRoomReport = null;
   lastSensWorkbookFileName = "";
 }
@@ -10310,6 +10339,20 @@ function resetEnterpriseDrawersDomPart2(): void {
   if (geoGrid) clearChildren(geoGrid);
   const geoTbody = document.getElementById("geothermal-checks-tbody");
   if (geoTbody) clearChildren(geoTbody);
+  document.getElementById("saf-panel")?.classList.add("hidden");
+  document.getElementById("open-saf-btn")?.setAttribute("aria-expanded", "false");
+  state.safReport = null;
+  const safSummary = document.getElementById("saf-summary");
+  if (safSummary) safSummary.textContent = "";
+  const safExpBtn = document.getElementById("saf-export-xlsx-btn") as HTMLButtonElement | null;
+  if (safExpBtn) safExpBtn.disabled = true;
+  const safCopyBtn = document.getElementById("saf-copy-md-btn") as HTMLButtonElement | null;
+  resetSafCopyState();
+  if (safCopyBtn) safCopyBtn.disabled = true;
+  const safGrid = document.getElementById("saf-summary-grid");
+  if (safGrid) clearChildren(safGrid);
+  const safTbody = document.getElementById("saf-checks-tbody");
+  if (safTbody) clearChildren(safTbody);
   const autoGrid = document.getElementById("auto-summary-grid");
   if (autoGrid) clearChildren(autoGrid);
   const autoTbody = document.getElementById("auto-checks-tbody");
@@ -54524,6 +54567,274 @@ function wireGeothermalPanelEvents(): void {
       if (gen === geothermalCopyGen) {
         copyMdBtn.textContent = "Copy Geothermal Memo";
         showErrorBanner("Clipboard write blocked by browser — download Geothermal EGS .xlsx instead.");
+      }
+    }
+  });
+}
+
+// ── LANDMARK v20.5.0: 80th Super-Engine — Institutional Aviation SAF Biorefinery & IRA §45Z Project-Finance Drawer ──
+let safCopyGen = 0;
+let safCopyTimer: ReturnType<typeof setTimeout> | null = null;
+
+function resetSafCopyState(): void {
+  safCopyGen++;
+  if (safCopyTimer) {
+    clearTimeout(safCopyTimer);
+    safCopyTimer = null;
+  }
+  const btn = document.getElementById("saf-copy-md-btn");
+  if (btn) btn.textContent = "Copy SAF Memo";
+}
+
+function closeSafPanel(): void {
+  const panel = document.getElementById("saf-panel");
+  if (panel && !panel.classList.contains("hidden")) {
+    const restoreFocus = document.activeElement instanceof Node && panel.contains(document.activeElement);
+    panel.classList.add("hidden");
+    const openBtn = document.getElementById("open-saf-btn");
+    openBtn?.setAttribute("aria-expanded", "false");
+    resetSafCopyState();
+    if (restoreFocus) (openBtn as HTMLButtonElement | null)?.focus();
+  }
+}
+
+function recomputeAndRenderSafPanel(): void {
+  const summaryEl = document.getElementById("saf-summary");
+  const gridEl = document.getElementById("saf-summary-grid");
+  const tbody = document.getElementById("saf-checks-tbody");
+  const exportBtn = document.getElementById("saf-export-xlsx-btn") as HTMLButtonElement | null;
+  const copyBtn = document.getElementById("saf-copy-md-btn") as HTMLButtonElement | null;
+  if (!summaryEl || !gridEl || !tbody) return;
+  resetSafCopyState();
+  clearChildren(gridEl);
+  clearChildren(tbody);
+
+  const activePdfRaw = state.pdfModel && (state.pdfModel.tables.length > 0 || state.pdfModel.narrativeClaims.length > 0) ? state.pdfModel : undefined;
+  const activePdf = activePdfRaw
+    ? applyTableScaleOverrides(activePdfRaw, state.tableScaleOverrides, state.roundingMode)
+    : undefined;
+  if (!state.xlsxModel && !activePdf) {
+    summaryEl.textContent = "Upload an Excel (.xlsx / .xlsm / .csv / .tsv) or PDF Aviation SAF Biorefinery / §45Z model first.";
+    if (exportBtn) exportBtn.disabled = true;
+    if (copyBtn) copyBtn.disabled = true;
+    state.safReport = null;
+    return;
+  }
+
+  const matDollars = Number(state.materialityMicro) / 1_000_000;
+  const matSelectEl = document.getElementById("materiality-select") as HTMLSelectElement | null;
+  const explicitZeroMat = Boolean(matSelectEl && (matSelectEl.value === "custom" || matSelectEl.value === "0") && matDollars === 0);
+  const opts = { materiality: matDollars > 0 ? matDollars : explicitZeroMat ? 0 : undefined };
+  let report = state.xlsxModel
+    ? auditSafBiorefinery(state.xlsxModel, opts)
+    : auditSafBiorefinery(activePdf!, opts);
+  if (report.overallStatus === "INCOMPLETE" && state.xlsxModel && activePdf) {
+    const pdfRep = auditSafBiorefinery(activePdf, opts);
+    if (pdfRep.overallStatus !== "INCOMPLETE") report = pdfRep;
+  }
+  state.safReport = report;
+
+  const cleanUiText = (s: string): string =>
+    s.replace(/[\x00-\x1f\x7f-\x9f\u00AD\u061C\u200B-\u200F\u2028-\u202E\u2060-\u2069\uFEFF]/g, "");
+
+  if (report.overallStatus === "INCOMPLETE") {
+    summaryEl.textContent = cleanUiText(report.warnings[0] || "No Aviation SAF Biorefinery / §45Z schedule detected.");
+    if (exportBtn) exportBtn.disabled = true;
+    if (copyBtn) copyBtn.disabled = true;
+    return;
+  }
+  if (exportBtn) exportBtn.disabled = false;
+  if (copyBtn) copyBtn.disabled = false;
+
+  const m = report.metrics;
+  const ccy = report.currency || "USD";
+  const ccySym =
+    ccy === "USD" ? "$" : ccy === "EUR" ? "€" : ccy === "GBP" ? "£" : ccy === "JPY" ? "¥" : ccy === "CAD" ? "C$" : ccy === "AUD" ? "A$" : ccy === "NZD" ? "NZ$" : ccy === "HKD" ? "HK$" : ccy === "SGD" ? "S$" : ccy === "INR" ? "₹" : ccy === "KRW" ? "₩" : ccy === "CNY" ? "CN¥" : ccy === "CHF" ? "CHF " : ccy === "BRL" ? "R$" : ccy === "MXN" ? "MX$" : ccy === "TWD" ? "NT$" : `${ccy} `;
+  const isZeroDec = ccy === "JPY" || ccy === "KRW";
+  const fm = (v?: number) => {
+    if (v === undefined || !Number.isFinite(v)) return "—";
+    const neg = v < 0;
+    const a = Math.abs(v);
+    const body = a >= 1e12 ? `${(a / 1e12).toFixed(2)}T` : a >= 1e9 ? `${(a / 1e9).toFixed(2)}B` : a >= 1e6 ? `${(a / 1e6).toFixed(2)}M` : a >= 1e3 ? `${(a / 1e3).toFixed(2)}K` : isZeroDec ? Math.round(a).toLocaleString("en-US") : a.toFixed(2);
+    return `${neg ? "-" : ""}${ccySym}${body}`;
+  };
+  const fp = (v?: number) => (v !== undefined && Number.isFinite(v) ? `${v.toFixed(1)}%` : "—");
+  const fx = (v?: number) => (v !== undefined && Number.isFinite(v) ? `${v.toFixed(2)}x` : "—");
+  const warnSuffix = report.warnings.length > 0 ? ` · ⚠ ${report.warnings.length} note${report.warnings.length === 1 ? "" : "s"}` : "";
+  summaryEl.textContent = `SAF Biorefinery ${m.safScore}/100 (${m.safGrade}) · ${report.overallStatus} · Output ${m.annualSafOutputMmgy !== undefined ? `${m.annualSafOutputMmgy.toFixed(1)} MMgy` : "—"} · CI ${m.carbonIntensityScore !== undefined ? m.carbonIntensityScore.toFixed(1) : "—"} · DSCR ${fx(m.projectDscr)} · LLCR ${fx(m.llcr)} · ${report.passCount} Pass · ${report.watchCount} Watch · ${report.failCount} Fail${warnSuffix}`;
+
+  const cardSt = (list: SafAuditReport["checks"]): "PASS" | "WATCH" | "FAIL" | "N/A" =>
+    list.length === 0 ? "N/A" : list.some((c) => c.status === "FAIL") ? "FAIL" : list.some((c) => c.status === "WATCH") ? "WATCH" : "PASS";
+  const addCard = (title: string, status: "PASS" | "WATCH" | "FAIL" | "N/A", lines: string[]) => {
+    const card = el("div", "covenant-card");
+    const head = el("div", "covenant-card-head");
+    head.appendChild(el("strong", "", title));
+    head.appendChild(
+      el(
+        "span",
+        `sev-badge ${status === "FAIL" ? "sev-red" : status === "WATCH" ? "sev-amber" : status === "N/A" ? "" : "sev-green"}`,
+        status,
+      ),
+    );
+    card.appendChild(head);
+    for (const ln of lines) card.appendChild(el("div", "mono-sm", ln));
+    gridEl.appendChild(card);
+  };
+
+  const cErr = report.checks.filter((c) => c.category === "Formula & Integrity Gate" && c.status !== "PASS");
+  const cThru = report.checks.filter((c) => c.category === "Throughput, Lifecycle CI, §45Z PTC & Biorefinery CapEx");
+  const cRev = report.checks.filter((c) => c.category === "SAF Revenue Stack, Feedstock Crush CFADS & Capital Stack");
+  const cDebt = report.checks.filter((c) => c.category === "Project Debt Sizing (DSCR/LLCR), DSRA & Offtake Tenor");
+  const cSup = report.checks.filter((c) => c.category === "Feedstock Supply Security & Take-or-Pay Coverage");
+  const cOff = report.checks.filter((c) => c.category === "Airline Offtaker Credit & Concentration");
+
+  if (cErr.length > 0) {
+    const errFail = cErr.some((c) => c.status === "FAIL");
+    addCard("Formula & Bounds Integrity Gate", errFail ? "FAIL" : "WATCH", [
+      `${cErr.length} integrity check${cErr.length === 1 ? "" : "s"} flagged on SAF sheets`,
+      errFail ? "SAF biorefinery project-finance closing blocked" : "Stale cached formula cells detected — recalculate workbook",
+    ]);
+  }
+  addCard("Throughput, CI & §45Z PTC", cardSt(cThru), [
+    `Output: ${m.annualSafOutputMmgy !== undefined ? `${m.annualSafOutputMmgy.toFixed(1)} MMgy` : "—"} · Util: ${fp(m.utilizationPct)} · CI: ${m.carbonIntensityScore !== undefined ? `${m.carbonIntensityScore.toFixed(1)}` : "—"}`,
+    `§45Z: ${m.claimed45zCreditPerGal !== undefined ? `${ccySym}${m.claimed45zCreditPerGal.toFixed(2)}/gal` : "—"} (Cap ${m.statutory45zMaxPerGal !== undefined ? `${ccySym}${m.statutory45zMaxPerGal.toFixed(2)}` : "—"}) · CapEx: ${fm(m.totalProjectCapex)}`,
+  ]);
+  addCard("SAF Revenue, Crush CFADS & LTC", cardSt(cRev), [
+    `Rev: ${fm(m.totalAnnualRevenue)} · CFADS: ${fm(m.projectCfads)}`,
+    `Senior Debt: ${fm(m.seniorProjectDebt)} · LTC: ${fp(m.leverageLtcPct)}`,
+  ]);
+  addCard("Project DSCR, LLCR & WALT", cardSt(cDebt), [
+    `DSCR: ${fx(m.projectDscr)} · LLCR: ${fx(m.llcr)}`,
+    `DSRA: ${m.dsraMonths !== undefined ? `${m.dsraMonths.toFixed(1)} mos` : "—"} · Offtake WALT: ${m.offtakeWaltYrs !== undefined ? `${m.offtakeWaltYrs.toFixed(1)}y` : "—"}`,
+  ]);
+  if (cSup.length > 0) {
+    addCard("Feedstock & Take-or-Pay", cardSt(cSup), [
+      `Feedstock Supply Coverage: ${fp(m.feedstockCoveragePct)}`,
+      `Airline Take-or-Pay Coverage: ${fp(m.takeOrPayCoveragePct)}`,
+    ]);
+  }
+  if (cOff.length > 0 || report.offtakers.length > 0) {
+    addCard("Airline Offtaker Credit Mix", cardSt(cOff), [
+      `Offtakers: ${report.offtakers.length} · IG Share: ${fp(m.igOfftakerSharePct)}`,
+      `Top Buyer: ${fp(m.maxOfftakerSharePct)}${m.maxOfftakerName ? ` (${cleanUiText(m.maxOfftakerName)})` : ""}`,
+    ]);
+  }
+  if (report.warnings.length > 0) {
+    const warnLines = report.warnings.slice(0, 4).map(cleanUiText);
+    if (report.warnings.length > 4) warnLines.push(`(+${report.warnings.length - 4} more note${report.warnings.length - 4 === 1 ? "" : "s"})`);
+    addCard("Audit Scope Notes", "WATCH", warnLines);
+  }
+
+  const validSheetNames = new Set((state.xlsxModel?.sheets ?? []).map((s) => s.name.toLowerCase()));
+  for (const c of report.checks) {
+    const tr = el("tr");
+    tr.appendChild(el("td", "mono-sm", cleanUiText(c.id)));
+    const tdDesc = el("td");
+    tdDesc.appendChild(el("div", "fw-600", cleanUiText(c.title)));
+    tdDesc.appendChild(el("div", "mono-sm muted", cleanUiText(c.detail)));
+    tr.appendChild(tdDesc);
+    tr.appendChild(el("td", "mono-sm", cleanUiText(c.expected ?? "—")));
+    tr.appendChild(el("td", "mono-sm", cleanUiText(c.actual ?? "—")));
+    const tdRefs = el("td");
+    const seenRefKeys = new Set<string>();
+    const uniqRefs = c.refs.filter((r) => {
+      const k = `${r.sheet}!${r.address}`;
+      if (seenRefKeys.has(k)) return false;
+      seenRefKeys.add(k);
+      return true;
+    });
+    if (uniqRefs.length === 0) {
+      tdRefs.appendChild(el("span", "mono-sm muted", "—"));
+    } else {
+      uniqRefs.forEach((r, idx) => {
+        if (idx > 0) tdRefs.appendChild(document.createTextNode(" "));
+        if (validSheetNames.has(r.sheet.toLowerCase())) {
+          const btn = el("button", "cell-jump-btn mono-sm", cleanUiText(`${r.sheet}!${r.address}`));
+          btn.type = "button";
+          btn.addEventListener("click", () => jumpToWorkbookCell(r.sheet, r.address));
+          tdRefs.appendChild(btn);
+        } else {
+          tdRefs.appendChild(el("span", "mono-sm muted", cleanUiText(`${r.sheet}!${r.address}`)));
+        }
+      });
+    }
+    tr.appendChild(tdRefs);
+    const tdSt = el("td");
+    tdSt.appendChild(
+      el(
+        "span",
+        `sev-badge ${c.status === "FAIL" ? "sev-red" : c.status === "WATCH" ? "sev-amber" : "sev-green"}`,
+        c.status,
+      ),
+    );
+    tr.appendChild(tdSt);
+    tbody.appendChild(tr);
+  }
+}
+
+function wireSafPanelEvents(): void {
+  const openBtn = document.getElementById("open-saf-btn");
+  const closeBtn = document.getElementById("close-saf-btn");
+  const panel = document.getElementById("saf-panel");
+  const exportXlsxBtn = document.getElementById("saf-export-xlsx-btn");
+  const copyMdBtn = document.getElementById("saf-copy-md-btn");
+
+  openBtn?.addEventListener("click", () => {
+    if (!panel) return;
+    const isHidden = panel.classList.contains("hidden");
+    if (isHidden) {
+      panel.classList.remove("hidden");
+      openBtn.setAttribute("aria-expanded", "true");
+      recomputeAndRenderSafPanel();
+    } else {
+      closeSafPanel();
+    }
+  });
+  closeBtn?.addEventListener("click", () => closeSafPanel());
+
+  exportXlsxBtn?.addEventListener("click", () => {
+    if (!state.safReport) recomputeAndRenderSafPanel();
+    if (!state.safReport || state.safReport.overallStatus === "INCOMPLETE") return;
+    try {
+      const bytes = exportSafBiorefineryAuditXlsx(state.safReport, state.engagement);
+      const base =
+        state.safReport.sourceName
+          .replace(/\.(?:xlsx|xlsm|csv|tsv|pdf)$/i, "")
+          .replace(/[^A-Za-z0-9._-]+/g, "_")
+          .replace(/^\.+/, "")
+          .slice(0, 48) || "saf_biorefinery";
+      triggerDownload(bytes, `${base}_SAF_Biorefinery_Audit.xlsx`, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+    } catch (err) {
+      showErrorBanner(`SAF Biorefinery .xlsx export failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  });
+
+  copyMdBtn?.addEventListener("click", async () => {
+    if (!state.safReport) recomputeAndRenderSafPanel();
+    if (!state.safReport || state.safReport.overallStatus === "INCOMPLETE") return;
+    const gen = ++safCopyGen;
+    if (safCopyTimer) {
+      clearTimeout(safCopyTimer);
+      safCopyTimer = null;
+    }
+    const md = formatSafBiorefineryMarkdown(state.safReport)
+      .replace(/\r\n?/g, "\n")
+      .replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f\u00AD\u061C\u200B-\u200F\u2028-\u202E\u2060-\u2069\uFEFF]/g, "?");
+    copyMdBtn.textContent = "Copy SAF Memo";
+    try {
+      await navigator.clipboard.writeText(md);
+      if (gen !== safCopyGen || panel?.classList.contains("hidden")) return;
+      copyMdBtn.textContent = "Copied SAF Memo ✓";
+      if (safCopyTimer) clearTimeout(safCopyTimer);
+      safCopyTimer = setTimeout(() => {
+        if (gen !== safCopyGen) return;
+        copyMdBtn.textContent = "Copy SAF Memo";
+        safCopyTimer = null;
+      }, 2000);
+    } catch {
+      if (gen === safCopyGen) {
+        copyMdBtn.textContent = "Copy SAF Memo";
+        showErrorBanner("Clipboard write blocked by browser — download SAF Biorefinery .xlsx instead.");
       }
     }
   });

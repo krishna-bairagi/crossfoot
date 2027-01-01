@@ -1005,11 +1005,129 @@ function evalStrictAddScalar(node: ExprNode, ctx: EvalContext, rejectBool = fals
  *  - NEVER double-evaluates volatile `OFFSET`/`INDIRECT`/defined-name args (even when they fail with `#REF!`).
  *  - Accepts single-cell range scalar args like `C1:C1` cleanly (no `UNSUPPORTED`).
  */
-function cleanComErr(res: EvalResult): EvalResult {
+function cleanComErr(res: { status: string; errorCode?: string; reason?: string }): { status: "ERROR"; errorCode: string; reason?: string } {
   if (res.status === "ERROR" && /^Circular\b/i.test(res.reason ?? "")) {
     return { status: "ERROR", errorCode: res.errorCode ?? "#REF!", reason: res.reason };
   }
   return { status: "ERROR", errorCode: res.errorCode ?? "#VALUE!" };
+}
+
+/**
+ * RT192-06/07: Single-pass strict reference resolver for COM.MICROSOFT.{COUNTIF,SUMIF,AVERAGEIF,ROWS,LOOKUP}.
+ * Evaluates dynamic ref-producing expressions (OFFSET/INDIRECT/INDEX/CHOOSE/IF/defined names) STRICTLY ONCE,
+ * preserving #REF!/#DIV/0!/Circular errors instead of swallowing them to #VALUE!.
+ */
+function resolveComRefNodeStrict(
+  node: ExprNode,
+  ctx: EvalContext,
+  depth = 0,
+):
+  | { kind: "ref"; refNode: Extract<ExprNode, { kind: "ref" | "range" }> }
+  | { kind: "non_ref" }
+  | { kind: "err"; err: EvalResult } {
+  const curDepth = Math.max(depth, ctx._refDepth ?? 0);
+  if (curDepth > 12) return { kind: "err", err: { status: "ERROR", errorCode: "#REF!", reason: "Circular reference resolution depth exceeded." } };
+  if (node.kind === "ref" || node.kind === "range") {
+    if (isRef3d(node, ctx.currentSheet)) return { kind: "err", err: { status: "ERROR", errorCode: "#VALUE!" } };
+    return { kind: "ref", refNode: node };
+  }
+  if (node.kind === "name") {
+    const raw = ctx.resolveDefinedName?.(node.name);
+    if (!raw) return { kind: "err", err: { status: "ERROR", errorCode: "#NAME?" } };
+    const clean = raw.trim().startsWith("=") ? raw.trim().slice(1) : raw.trim();
+    const parsed = parseFormulaAst(clean);
+    if (!parsed.ast) {
+      return parsed.unsupportedReason
+        ? { kind: "err", err: { status: "UNSUPPORTED", reason: parsed.unsupportedReason } }
+        : { kind: "non_ref" };
+    }
+    return resolveComRefNodeStrict(parsed.ast, { ...ctx, _refDepth: curDepth + 1 }, curDepth + 1);
+  }
+  if (node.kind !== "call") return { kind: "non_ref" };
+  const childCtx: EvalContext = { ...ctx, _refDepth: curDepth + 1 };
+  if (node.fn === "OFFSET" || node.fn === "OFFSET_ADD" || node.fn === "LEGACY.OFFSET" || node.fn === "COM.MICROSOFT.OFFSET") {
+    const isStrict = node.fn !== "OFFSET";
+    const r = resolveOffsetRefNode(node.args, childCtx, isStrict);
+    if (r.status !== "OK") return { kind: "err", err: r.status === "ERROR" ? cleanComErr(r) : { status: "UNSUPPORTED", ...(r.reason ? { reason: r.reason } : {}) } };
+    if (!r.refNode || isRef3d(r.refNode, ctx.currentSheet)) return { kind: "err", err: { status: "ERROR", errorCode: "#VALUE!" } };
+    return { kind: "ref", refNode: r.refNode };
+  }
+  if (node.fn === "INDIRECT" || node.fn === "INDIRECT_ADD" || node.fn === "LEGACY.INDIRECT" || node.fn === "COM.MICROSOFT.INDIRECT") {
+    const isStrict = node.fn !== "INDIRECT";
+    const r = resolveIndirectRefNode(node.args, childCtx, isStrict);
+    if (r.status !== "OK") return { kind: "err", err: r.status === "ERROR" ? cleanComErr(r) : { status: "UNSUPPORTED", ...(r.reason ? { reason: r.reason } : {}) } };
+    if (!r.refNode || isRef3d(r.refNode, ctx.currentSheet)) return { kind: "err", err: { status: "ERROR", errorCode: "#VALUE!" } };
+    return { kind: "ref", refNode: r.refNode };
+  }
+  if (node.fn === "IF" || node.fn === "IF_ADD" || node.fn === "LEGACY.IF" || node.fn === "COM.MICROSOFT.IF") {
+    if (node.args.length < 2 || node.args.length > 3) return { kind: "err", err: { status: "ERROR", errorCode: "#VALUE!" } };
+    const condRes = evaluateAst(node.args[0]!, childCtx);
+    if (condRes.status !== "OK") return { kind: "err", err: condRes.status === "ERROR" ? cleanComErr(condRes) : { status: "UNSUPPORTED", ...(condRes.reason ? { reason: condRes.reason } : {}) } };
+    if (condRes.lambda || (condRes.matrix && (condRes.matrix.length !== 1 || condRes.matrix[0]!.length !== 1))) return { kind: "err", err: { status: "ERROR", errorCode: "#VALUE!" } };
+    const cv = condRes.matrix ? condRes.matrix[0]![0] ?? null : condRes.value ?? null;
+    const truthy = typeof cv === "boolean" ? cv : typeof cv === "number" ? (Number.isFinite(cv) ? cv !== 0 : null) : cv === null ? false : null;
+    if (truthy === null) return { kind: "err", err: { status: "ERROR", errorCode: "#VALUE!" } };
+    const branch = truthy ? node.args[1]! : node.args[2];
+    if (!branch) return { kind: "non_ref" };
+    return resolveComRefNodeStrict(branch, childCtx, curDepth + 1);
+  }
+  if (node.fn === "CHOOSE" || node.fn === "CHOOSE_ADD" || node.fn === "LEGACY.CHOOSE" || node.fn === "COM.MICROSOFT.CHOOSE") {
+    if (node.args.length < 2) return { kind: "err", err: { status: "ERROR", errorCode: "#VALUE!" } };
+    const idxRes = evaluateAst(node.args[0]!, childCtx);
+    if (idxRes.status !== "OK") return { kind: "err", err: idxRes.status === "ERROR" ? cleanComErr(idxRes) : { status: "UNSUPPORTED", ...(idxRes.reason ? { reason: idxRes.reason } : {}) } };
+    if (idxRes.lambda || typeof idxRes.value === "boolean") return { kind: "err", err: { status: "ERROR", errorCode: "#VALUE!" } };
+    const cn = toComArithNum(idxRes.value);
+    if (!cn.ok) return { kind: "err", err: { status: "ERROR", errorCode: cn.errorCode } };
+    const idx = Math.trunc(cn.num);
+    if (idx < 1 || idx >= node.args.length) return { kind: "err", err: { status: "ERROR", errorCode: "#VALUE!" } };
+    return resolveComRefNodeStrict(node.args[idx]!, childCtx, curDepth + 1);
+  }
+  if (node.fn === "INDEX" || node.fn === "INDEX_ADD" || node.fn === "LEGACY.INDEX" || node.fn === "COM.MICROSOFT.INDEX") {
+    if (node.args.length < 2 || node.args.length > 3) return { kind: "err", err: { status: "ERROR", errorCode: "#VALUE!" } };
+    const base = resolveComRefNodeStrict(node.args[0]!, childCtx, curDepth + 1);
+    if (base.kind !== "ref") return base;
+    const baseRef = base.refNode;
+    const rRes = evalComScalarSinglePass(node.args[1]!, childCtx, { allowBoolean: false });
+    if (rRes.status !== "OK") return { kind: "err", err: rRes.status === "ERROR" ? cleanComErr(rRes) : { status: "UNSUPPORTED", ...(rRes.reason ? { reason: rRes.reason } : {}) } };
+    const rCn = toComArithNum(rRes.value);
+    if (!rCn.ok) return { kind: "err", err: { status: "ERROR", errorCode: rCn.errorCode } };
+    const rIdx = Math.trunc(rCn.num);
+    if (rIdx < 0) return { kind: "err", err: { status: "ERROR", errorCode: "#VALUE!" } };
+    const baseSh = baseRef.kind === "ref" ? baseRef.ref.sheet : baseRef.start.sheet;
+    const r1 = baseRef.kind === "ref" ? baseRef.ref.row : Math.min(baseRef.start.row, baseRef.end.row);
+    const r2 = baseRef.kind === "ref" ? baseRef.ref.row : Math.max(baseRef.start.row, baseRef.end.row);
+    const c1 = baseRef.kind === "ref" ? baseRef.ref.col : Math.min(baseRef.start.col, baseRef.end.col);
+    const c2 = baseRef.kind === "ref" ? baseRef.ref.col : Math.max(baseRef.start.col, baseRef.end.col);
+    const nRows = r2 - r1 + 1;
+    const nCols = c2 - c1 + 1;
+    let cIdx = 1;
+    if (node.args[2] && node.args[2].kind !== "empty_arg") {
+      const cRes = evalComScalarSinglePass(node.args[2]!, childCtx, { allowBoolean: false });
+      if (cRes.status !== "OK") return { kind: "err", err: cRes.status === "ERROR" ? cleanComErr(cRes) : { status: "UNSUPPORTED", ...(cRes.reason ? { reason: cRes.reason } : {}) } };
+      const cCn = toComArithNum(cRes.value);
+      if (!cCn.ok) return { kind: "err", err: { status: "ERROR", errorCode: cCn.errorCode } };
+      cIdx = Math.trunc(cCn.num);
+      if (cIdx < 0) return { kind: "err", err: { status: "ERROR", errorCode: "#VALUE!" } };
+    } else if (nRows === 1 && nCols > 1) {
+      if (rIdx === 0) return { kind: "ref", refNode: baseRef };
+      if (rIdx > nCols) return { kind: "err", err: { status: "ERROR", errorCode: "#REF!" } };
+      return { kind: "ref", refNode: { kind: "ref", ref: { sheet: baseSh, col: c1 + rIdx - 1, row: r1, colAbs: false, rowAbs: false } } };
+    } else if (nRows > 1 && nCols > 1) {
+      return rIdx === 0 ? { kind: "ref", refNode: baseRef } : { kind: "err", err: { status: "ERROR", errorCode: "#REF!" } };
+    }
+    if (rIdx === 0 && cIdx === 0) return { kind: "ref", refNode: baseRef };
+    if (rIdx === 0) {
+      if (cIdx < 1 || cIdx > nCols) return { kind: "err", err: { status: "ERROR", errorCode: "#REF!" } };
+      return { kind: "ref", refNode: { kind: "range", start: { sheet: baseSh, col: c1 + cIdx - 1, row: r1, colAbs: false, rowAbs: false }, end: { sheet: baseSh, col: c1 + cIdx - 1, row: r2, colAbs: false, rowAbs: false } } };
+    }
+    if (cIdx === 0) {
+      if (rIdx < 1 || rIdx > nRows) return { kind: "err", err: { status: "ERROR", errorCode: "#REF!" } };
+      return { kind: "ref", refNode: { kind: "range", start: { sheet: baseSh, col: c1, row: r1 + rIdx - 1, colAbs: false, rowAbs: false }, end: { sheet: baseSh, col: c2, row: r1 + rIdx - 1, colAbs: false, rowAbs: false } } };
+    }
+    if (rIdx > nRows || cIdx > nCols) return { kind: "err", err: { status: "ERROR", errorCode: "#REF!" } };
+    return { kind: "ref", refNode: { kind: "ref", ref: { sheet: baseSh, col: c1 + cIdx - 1, row: r1 + rIdx - 1, colAbs: false, rowAbs: false } } };
+  }
+  return { kind: "non_ref" };
 }
 
 function prepareComStatSinglePass(
@@ -1204,7 +1322,12 @@ function evalComScalarSinglePass(
 function getRangeMatrix(
   node: ExprNode,
   ctx: EvalContext,
-  opts?: { allowErrors?: boolean; allowTopLevelError?: boolean },
+  opts?: {
+    allowErrors?: boolean;
+    allowTopLevelError?: boolean;
+    preResolvedRef?: Extract<ExprNode, { kind: "ref" | "range" }>;
+    strict3dError?: boolean;
+  },
 ): {
   status: "OK" | "UNSUPPORTED" | "ERROR";
   matrix: EvalScalar[][];
@@ -1214,7 +1337,7 @@ function getRangeMatrix(
 } {
   const allowErrs = Boolean(opts?.allowErrors);
   const allowTopErr = opts?.allowTopLevelError ?? true;
-  const refNode = resolveAstToRefNode(node, ctx);
+  const refNode = opts?.preResolvedRef ?? resolveAstToRefNode(node, ctx);
   if (!refNode) {
     const s = evaluateAst(node, ctx);
     if (s.status !== "OK") {
@@ -1233,7 +1356,8 @@ function getRangeMatrix(
     }
     return { status: "OK", matrix: [[s.value ?? null]] };
   }
-  if (isRef3d(refNode)) {
+  if (isRef3d(refNode, ctx.currentSheet)) {
+    if (opts?.strict3dError) return { status: "ERROR", matrix: [], errorCode: "#VALUE!" };
     return { status: "UNSUPPORTED", matrix: [], reason: "3D sheet range reference is not modeled." };
   }
   if (refNode.kind === "ref") {
@@ -3129,26 +3253,46 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     }
     case "COUNTIF":
     case "COUNTIF_ADD":
-    case "LEGACY.COUNTIF": {
-      const isStrictCif = fn === "LEGACY.COUNTIF" || fn === "COUNTIF_ADD";
+    case "LEGACY.COUNTIF":
+    case "COM.MICROSOFT.COUNTIF": {
+      const isComCif = fn === "COM.MICROSOFT.COUNTIF";
+      const isStrictCif = fn === "LEGACY.COUNTIF" || fn === "COUNTIF_ADD" || isComCif;
       if (isStrictCif ? args.length !== 2 || args.some((a) => a.kind === "empty_arg") : args.length < 2) {
         return { status: "ERROR", errorCode: "#VALUE!" };
       }
-      const cifRef = resolveAstToRefNode(args[0]!, ctx);
-      if (isStrictCif && !cifRef) {
-        return { status: "ERROR", errorCode: "#VALUE!" };
+      let cifCtx = ctx;
+      let cifPreRef: Extract<ExprNode, { kind: "ref" | "range" }> | undefined;
+      if (isComCif) {
+        const prep = prepareComStatSinglePass(args, ctx);
+        if (!prep.ok) return prep.err;
+        cifCtx = prep.evalCtx;
+        const resolved = resolveComRefNodeStrict(args[0]!, cifCtx);
+        if (resolved.kind === "err") return resolved.err;
+        if (resolved.kind !== "ref") return { status: "ERROR", errorCode: "#VALUE!" };
+        cifPreRef = resolved.refNode;
+      } else {
+        const cifRef = resolveAstToRefNode(args[0]!, cifCtx);
+        if (isStrictCif && !cifRef) {
+          return { status: "ERROR", errorCode: "#VALUE!" };
+        }
+        if (fn === "COUNTIF_ADD" && cifRef && isRef3d(cifRef, cifCtx.currentSheet)) {
+          return { status: "ERROR", errorCode: "#VALUE!" };
+        }
       }
-      if (fn === "COUNTIF_ADD" && cifRef && ((cifRef.kind === "range" && (cifRef.start.sheetEnd || cifRef.end.sheetEnd)) || (cifRef.kind === "ref" && cifRef.ref.sheetEnd))) {
-        return { status: "ERROR", errorCode: "#VALUE!" };
+      const crit = isComCif ? evalComScalarSinglePass(args[1]!, cifCtx, { allowBoolean: true }) : evaluateAst(args[1]!, cifCtx);
+      if (crit.status !== "OK") {
+        if (isComCif) return crit.status === "ERROR" ? cleanComErr(crit) : { status: "UNSUPPORTED", ...(crit.reason ? { reason: crit.reason } : {}) };
+        return crit;
       }
-      const crit = evaluateAst(args[1]!, ctx);
-      if (crit.status !== "OK") return crit;
       if (fn === "COUNTIF_ADD" && crit.matrixErrors) { const fe = Object.values(crit.matrixErrors)[0]; if (fe) return { status: "ERROR", errorCode: fe }; }
       if (fn === "COUNTIF_ADD" && (crit.matrix || crit.lambda)) return { status: "ERROR", errorCode: "#VALUE!" };
-      if (fn === "COUNTIF_ADD") {
-        // RT128-05: Allow error cells in criteria range without crashing (matching Excel/Calc COUNTIF)!
-        const cm = getRangeMatrix(args[0]!, ctx, { allowErrors: true, allowTopLevelError: false });
-        if (cm.status !== "OK") return cm;
+      if (fn === "COUNTIF_ADD" || isComCif) {
+        // RT128-05 + RT192-06/07: Single-pass preResolvedRef, allow error cells in criteria range without crashing!
+        const cm = getRangeMatrix(args[0]!, cifCtx, { allowErrors: true, allowTopLevelError: false, ...(cifPreRef ? { preResolvedRef: cifPreRef } : {}), strict3dError: isComCif });
+        if (cm.status !== "OK") {
+          if (isComCif) return cm.status === "ERROR" ? cleanComErr(cm) : { status: "UNSUPPORTED", ...(cm.reason ? { reason: cm.reason } : {}) };
+          return cm;
+        }
         const critVal = crit.value ?? null;
         let count = 0;
         for (let r = 0; r < cm.matrix.length; r++) {
@@ -4123,42 +4267,69 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     }
     case "SUMIF":
     case "SUMIF_ADD":
-    case "LEGACY.SUMIF": {
-      const isStrictSif = fn === "LEGACY.SUMIF" || fn === "SUMIF_ADD";
+    case "LEGACY.SUMIF":
+    case "COM.MICROSOFT.SUMIF": {
+      const isComSif = fn === "COM.MICROSOFT.SUMIF";
+      const isAddSif = fn === "SUMIF_ADD" || isComSif;
+      const isStrictSif = fn === "LEGACY.SUMIF" || isAddSif;
       if (args.length < 2 || args.length > 3 || (isStrictSif && args.some((a) => a.kind === "empty_arg"))) {
         return { status: "ERROR", errorCode: "#VALUE!" };
       }
-      const r0Sif = resolveAstToRefNode(args[0]!, ctx);
-      const r2Sif = args[2] ? resolveAstToRefNode(args[2], ctx) : null;
-      if (isStrictSif) {
-        if (!r0Sif) return { status: "ERROR", errorCode: "#VALUE!" };
-        if (args[2] && !r2Sif) return { status: "ERROR", errorCode: "#VALUE!" };
-      }
-      if (fn === "SUMIF_ADD") {
-        if (r0Sif && ((r0Sif.kind === "range" && (r0Sif.start.sheetEnd || r0Sif.end.sheetEnd)) || (r0Sif.kind === "ref" && r0Sif.ref.sheetEnd))) {
-          return { status: "ERROR", errorCode: "#VALUE!" };
+      let sifCtx = ctx;
+      let sifPreRef0: Extract<ExprNode, { kind: "ref" | "range" }> | undefined;
+      let sifPreRef2: Extract<ExprNode, { kind: "ref" | "range" }> | undefined;
+      if (isComSif) {
+        const prep = prepareComStatSinglePass(args, ctx);
+        if (!prep.ok) return prep.err;
+        sifCtx = prep.evalCtx;
+        const r0 = resolveComRefNodeStrict(args[0]!, sifCtx);
+        if (r0.kind === "err") return r0.err;
+        if (r0.kind !== "ref") return { status: "ERROR", errorCode: "#VALUE!" };
+        sifPreRef0 = r0.refNode;
+        if (args[2]) {
+          const r2 = resolveComRefNodeStrict(args[2], sifCtx);
+          if (r2.kind === "err") return r2.err;
+          if (r2.kind !== "ref") return { status: "ERROR", errorCode: "#VALUE!" };
+          sifPreRef2 = r2.refNode;
         }
-        if (r2Sif && ((r2Sif.kind === "range" && (r2Sif.start.sheetEnd || r2Sif.end.sheetEnd)) || (r2Sif.kind === "ref" && r2Sif.ref.sheetEnd))) {
-          return { status: "ERROR", errorCode: "#VALUE!" };
+      } else {
+        const r0Sif = resolveAstToRefNode(args[0]!, sifCtx);
+        const r2Sif = args[2] ? resolveAstToRefNode(args[2], sifCtx) : null;
+        if (isStrictSif) {
+          if (!r0Sif) return { status: "ERROR", errorCode: "#VALUE!" };
+          if (args[2] && !r2Sif) return { status: "ERROR", errorCode: "#VALUE!" };
+        }
+        if (isAddSif) {
+          if (r0Sif && isRef3d(r0Sif, sifCtx.currentSheet)) return { status: "ERROR", errorCode: "#VALUE!" };
+          if (r2Sif && isRef3d(r2Sif, sifCtx.currentSheet)) return { status: "ERROR", errorCode: "#VALUE!" };
         }
       }
-      // RT80-11, RT128-05 & RT128-06: Exact 2D shape validation, allowErrors on non-matching rows & balanced overflow-safe summation!
+      // RT80-11, RT128-05, RT128-06 & RT192-06/07/10: Single-pass preResolvedRef, error-criteria matching & balanced overflow-safe summation!
       const critMat =
-        fn === "SUMIF_ADD"
-          ? getRangeMatrix(args[0]!, ctx, { allowErrors: true, allowTopLevelError: false })
-          : getRangeMatrix(args[0]!, ctx);
-      if (critMat.status !== "OK") return critMat;
-      const crit = evaluateAst(args[1]!, ctx);
-      if (crit.status !== "OK") return crit;
+        isAddSif
+          ? getRangeMatrix(args[0]!, sifCtx, { allowErrors: true, allowTopLevelError: false, ...(sifPreRef0 ? { preResolvedRef: sifPreRef0 } : {}), strict3dError: isComSif })
+          : getRangeMatrix(args[0]!, sifCtx);
+      if (critMat.status !== "OK") {
+        if (isComSif) return critMat.status === "ERROR" ? cleanComErr(critMat) : { status: "UNSUPPORTED", ...(critMat.reason ? { reason: critMat.reason } : {}) };
+        return critMat;
+      }
+      const crit = isComSif ? evalComScalarSinglePass(args[1]!, sifCtx, { allowBoolean: true }) : evaluateAst(args[1]!, sifCtx);
+      if (crit.status !== "OK") {
+        if (isComSif) return crit.status === "ERROR" ? cleanComErr(crit) : { status: "UNSUPPORTED", ...(crit.reason ? { reason: crit.reason } : {}) };
+        return crit;
+      }
       if (fn === "SUMIF_ADD" && crit.matrixErrors) { const fe = Object.values(crit.matrixErrors)[0]; if (fe) return { status: "ERROR", errorCode: fe }; }
       if (fn === "SUMIF_ADD" && (crit.matrix || crit.lambda)) return { status: "ERROR", errorCode: "#VALUE!" };
       const sumMat =
         args[2] && args[2].kind !== "empty_arg"
-          ? fn === "SUMIF_ADD"
-            ? getRangeMatrix(args[2], ctx, { allowErrors: true, allowTopLevelError: false })
-            : getRangeMatrix(args[2], ctx)
+          ? isAddSif
+            ? getRangeMatrix(args[2], sifCtx, { allowErrors: true, allowTopLevelError: false, ...(sifPreRef2 ? { preResolvedRef: sifPreRef2 } : {}), strict3dError: isComSif })
+            : getRangeMatrix(args[2], sifCtx)
           : critMat;
-      if (sumMat.status !== "OK") return sumMat;
+      if (sumMat.status !== "OK") {
+        if (isComSif) return sumMat.status === "ERROR" ? cleanComErr(sumMat) : { status: "UNSUPPORTED", ...(sumMat.reason ? { reason: sumMat.reason } : {}) };
+        return sumMat;
+      }
       if (
         sumMat.matrix.length !== critMat.matrix.length ||
         (sumMat.matrix[0]?.length ?? 0) !== (critMat.matrix[0]?.length ?? 0)
@@ -4171,20 +4342,23 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
         const sRow = sumMat.matrix[r]!;
         for (let c = 0; c < cRow.length; c++) {
           const cellKey = `${r},${c}`;
-          if (critMat.matrixErrors?.[cellKey]) continue;
-          if (matchesCriteria(cRow[c] ?? null, crit.value ?? null)) {
+          const critErr = critMat.matrixErrors?.[cellKey];
+          const isMatch = critErr
+            ? isComSif && typeof crit.value === "string" && matchesCriteria(critErr, crit.value)
+            : matchesCriteria(cRow[c] ?? null, crit.value ?? null);
+          if (isMatch) {
             const sumErr = sumMat.matrixErrors?.[cellKey];
             if (sumErr) return { status: "ERROR", errorCode: sumErr };
             const sv = sRow[c];
             if (typeof sv === "number") {
-              if (!Number.isFinite(sv)) { if (fn === "SUMIF_ADD") return { status: "ERROR", errorCode: "#NUM!" }; continue; }
+              if (!Number.isFinite(sv)) { if (isAddSif) return { status: "ERROR", errorCode: "#NUM!" }; continue; }
               matchedSumVals.push(sv);
             }
           }
         }
       }
       let total = matchedSumVals.reduce((a, b) => a + b, 0);
-      if (fn === "SUMIF_ADD" && !Number.isFinite(total)) {
+      if (isAddSif && !Number.isFinite(total)) {
         const pos = matchedSumVals.filter((x) => x >= 0);
         const neg = matchedSumVals.filter((x) => x < 0);
         let acc = 0;
@@ -4197,7 +4371,7 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
         }
         total = acc;
       }
-      return fn === "SUMIF_ADD" && !Number.isFinite(total) ? { status: "ERROR", errorCode: "#NUM!" } : { status: "OK", value: total };
+      return isAddSif && !Number.isFinite(total) ? { status: "ERROR", errorCode: "#NUM!" } : { status: "OK", value: total };
     }
     case "SUMIFS":
     case "SUMIFS_ADD":
@@ -6955,42 +7129,69 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     }
     case "AVERAGEIF":
     case "AVERAGEIF_ADD":
-    case "LEGACY.AVERAGEIF": {
-      const isStrictAif = fn === "LEGACY.AVERAGEIF" || fn === "AVERAGEIF_ADD";
+    case "LEGACY.AVERAGEIF":
+    case "COM.MICROSOFT.AVERAGEIF": {
+      const isComAif = fn === "COM.MICROSOFT.AVERAGEIF";
+      const isAddAif = fn === "AVERAGEIF_ADD" || isComAif;
+      const isStrictAif = fn === "LEGACY.AVERAGEIF" || isAddAif;
       if (args.length < 2 || args.length > 3 || (isStrictAif && args.some((a) => a.kind === "empty_arg"))) {
         return { status: "ERROR", errorCode: "#VALUE!" };
       }
-      const r0Aif = resolveAstToRefNode(args[0]!, ctx);
-      const r2Aif = args[2] ? resolveAstToRefNode(args[2], ctx) : null;
-      if (isStrictAif) {
-        if (!r0Aif) return { status: "ERROR", errorCode: "#VALUE!" };
-        if (args[2] && !r2Aif) return { status: "ERROR", errorCode: "#VALUE!" };
-      }
-      if (fn === "AVERAGEIF_ADD") {
-        if (r0Aif && ((r0Aif.kind === "range" && (r0Aif.start.sheetEnd || r0Aif.end.sheetEnd)) || (r0Aif.kind === "ref" && r0Aif.ref.sheetEnd))) {
-          return { status: "ERROR", errorCode: "#VALUE!" };
+      let aifCtx = ctx;
+      let aifPreRef0: Extract<ExprNode, { kind: "ref" | "range" }> | undefined;
+      let aifPreRef2: Extract<ExprNode, { kind: "ref" | "range" }> | undefined;
+      if (isComAif) {
+        const prep = prepareComStatSinglePass(args, ctx);
+        if (!prep.ok) return prep.err;
+        aifCtx = prep.evalCtx;
+        const r0 = resolveComRefNodeStrict(args[0]!, aifCtx);
+        if (r0.kind === "err") return r0.err;
+        if (r0.kind !== "ref") return { status: "ERROR", errorCode: "#VALUE!" };
+        aifPreRef0 = r0.refNode;
+        if (args[2]) {
+          const r2 = resolveComRefNodeStrict(args[2], aifCtx);
+          if (r2.kind === "err") return r2.err;
+          if (r2.kind !== "ref") return { status: "ERROR", errorCode: "#VALUE!" };
+          aifPreRef2 = r2.refNode;
         }
-        if (r2Aif && ((r2Aif.kind === "range" && (r2Aif.start.sheetEnd || r2Aif.end.sheetEnd)) || (r2Aif.kind === "ref" && r2Aif.ref.sheetEnd))) {
-          return { status: "ERROR", errorCode: "#VALUE!" };
+      } else {
+        const r0Aif = resolveAstToRefNode(args[0]!, aifCtx);
+        const r2Aif = args[2] ? resolveAstToRefNode(args[2], aifCtx) : null;
+        if (isStrictAif) {
+          if (!r0Aif) return { status: "ERROR", errorCode: "#VALUE!" };
+          if (args[2] && !r2Aif) return { status: "ERROR", errorCode: "#VALUE!" };
+        }
+        if (isAddAif) {
+          if (r0Aif && isRef3d(r0Aif, aifCtx.currentSheet)) return { status: "ERROR", errorCode: "#VALUE!" };
+          if (r2Aif && isRef3d(r2Aif, aifCtx.currentSheet)) return { status: "ERROR", errorCode: "#VALUE!" };
         }
       }
-      // RT7-06, RT7-09 & RT128-05: Exact 2D shape validation, allowErrors on non-matching rows & overflow-safe scaled average!
+      // RT7-06, RT7-09, RT128-05 & RT192-06/07/10: Single-pass preResolvedRef, error-criteria matching & overflow-safe scaled average!
       const critMat =
-        fn === "AVERAGEIF_ADD"
-          ? getRangeMatrix(args[0]!, ctx, { allowErrors: true, allowTopLevelError: false })
-          : getRangeMatrix(args[0]!, ctx);
-      if (critMat.status !== "OK") return critMat;
-      const crit = evaluateAst(args[1]!, ctx);
-      if (crit.status !== "OK") return crit;
+        isAddAif
+          ? getRangeMatrix(args[0]!, aifCtx, { allowErrors: true, allowTopLevelError: false, ...(aifPreRef0 ? { preResolvedRef: aifPreRef0 } : {}), strict3dError: isComAif })
+          : getRangeMatrix(args[0]!, aifCtx);
+      if (critMat.status !== "OK") {
+        if (isComAif) return critMat.status === "ERROR" ? cleanComErr(critMat) : { status: "UNSUPPORTED", ...(critMat.reason ? { reason: critMat.reason } : {}) };
+        return critMat;
+      }
+      const crit = isComAif ? evalComScalarSinglePass(args[1]!, aifCtx, { allowBoolean: true }) : evaluateAst(args[1]!, aifCtx);
+      if (crit.status !== "OK") {
+        if (isComAif) return crit.status === "ERROR" ? cleanComErr(crit) : { status: "UNSUPPORTED", ...(crit.reason ? { reason: crit.reason } : {}) };
+        return crit;
+      }
       if (fn === "AVERAGEIF_ADD" && crit.matrixErrors) { const fe = Object.values(crit.matrixErrors)[0]; if (fe) return { status: "ERROR", errorCode: fe }; }
       if (fn === "AVERAGEIF_ADD" && (crit.matrix || crit.lambda)) return { status: "ERROR", errorCode: "#VALUE!" };
       const avgMat =
         args[2] && args[2].kind !== "empty_arg"
-          ? fn === "AVERAGEIF_ADD"
-            ? getRangeMatrix(args[2], ctx, { allowErrors: true, allowTopLevelError: false })
-            : getRangeMatrix(args[2], ctx)
+          ? isAddAif
+            ? getRangeMatrix(args[2], aifCtx, { allowErrors: true, allowTopLevelError: false, ...(aifPreRef2 ? { preResolvedRef: aifPreRef2 } : {}), strict3dError: isComAif })
+            : getRangeMatrix(args[2], aifCtx)
           : critMat;
-      if (avgMat.status !== "OK") return avgMat;
+      if (avgMat.status !== "OK") {
+        if (isComAif) return avgMat.status === "ERROR" ? cleanComErr(avgMat) : { status: "UNSUPPORTED", ...(avgMat.reason ? { reason: avgMat.reason } : {}) };
+        return avgMat;
+      }
       if (
         avgMat.matrix.length !== critMat.matrix.length ||
         (avgMat.matrix[0]?.length ?? 0) !== (critMat.matrix[0]?.length ?? 0)
@@ -7003,13 +7204,16 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
         const aRow = avgMat.matrix[r]!;
         for (let c = 0; c < cRow.length; c++) {
           const cellKey = `${r},${c}`;
-          if (critMat.matrixErrors?.[cellKey]) continue;
-          if (matchesCriteria(cRow[c] ?? null, crit.value ?? null)) {
+          const critErr = critMat.matrixErrors?.[cellKey];
+          const isMatch = critErr
+            ? isComAif && typeof crit.value === "string" && matchesCriteria(critErr, crit.value)
+            : matchesCriteria(cRow[c] ?? null, crit.value ?? null);
+          if (isMatch) {
             const avgErr = avgMat.matrixErrors?.[cellKey];
             if (avgErr) return { status: "ERROR", errorCode: avgErr };
             const av = aRow[c];
             if (typeof av === "number") {
-              if (!Number.isFinite(av)) { if (fn === "AVERAGEIF_ADD") return { status: "ERROR", errorCode: "#NUM!" }; continue; }
+              if (!Number.isFinite(av)) { if (isAddAif) return { status: "ERROR", errorCode: "#NUM!" }; continue; }
               matched.push(av);
             }
           }
@@ -7531,9 +7735,55 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     }
     case "CHOOSE":
     case "CHOOSE_ADD":
-    case "LEGACY.CHOOSE": {
+    case "LEGACY.CHOOSE":
+    case "COM.MICROSOFT.CHOOSE": {
       if (args.length < 2) return { status: "ERROR", errorCode: "#VALUE!" };
+      const isComChoose = fn === "COM.MICROSOFT.CHOOSE";
       const isAddChoose = fn === "CHOOSE_ADD";
+      if (isComChoose) {
+        if (args[0]!.kind === "empty_arg") return { status: "ERROR", errorCode: "#VALUE!" };
+        const prep = prepareComStatSinglePass([args[0]!], ctx);
+        if (!prep.ok) return prep.err;
+        const idxRes = evalComScalarSinglePass(args[0]!, prep.evalCtx, { allowBoolean: false });
+        if (idxRes.status === "ERROR") return cleanComErr(idxRes);
+        if (idxRes.status !== "OK") return { status: "UNSUPPORTED", ...(idxRes.reason ? { reason: idxRes.reason } : {}) };
+        const cn = toComArithNum(idxRes.value);
+        if (!cn.ok) return { status: "ERROR", errorCode: cn.errorCode };
+        const idx = Math.trunc(cn.num);
+        if (idx < 1 || idx >= args.length) return { status: "ERROR", errorCode: "#VALUE!" };
+        const targetArg = args[idx]!;
+        if (targetArg.kind === "empty_arg") return { status: "ERROR", errorCode: "#VALUE!" };
+        const prepB = prepareComStatSinglePass([targetArg], prep.evalCtx);
+        if (!prepB.ok) return prepB.err;
+        const refB = targetArg.kind === "name" ? (resolveAstToRefNode(targetArg, prepB.evalCtx) ?? targetArg) : targetArg;
+        let chosenRes: EvalResult;
+        if (refB.kind === "range" && !ctx._arrayContext) {
+          if (isRef3d(refB, prepB.evalCtx.currentSheet) || refB.start.col !== refB.end.col || refB.start.row !== refB.end.row) {
+            return { status: "ERROR", errorCode: "#VALUE!" };
+          }
+          chosenRes = prepB.evalCtx.getCellValue(refB.start.sheet ?? prepB.evalCtx.currentSheet, refB.start.col, refB.start.row);
+        } else {
+          chosenRes = evaluateAst(targetArg, prepB.evalCtx);
+        }
+        if (chosenRes.status === "ERROR") return cleanComErr(chosenRes);
+        if (chosenRes.status !== "OK") return { status: "UNSUPPORTED", ...(chosenRes.reason ? { reason: chosenRes.reason } : {}) };
+        if (chosenRes.refNode && isRef3d(chosenRes.refNode, prepB.evalCtx.currentSheet)) return { status: "ERROR", errorCode: "#VALUE!" };
+        // RT192-09: Outside _arrayContext, never leak multi-cell matrix/refNode from direct OFFSET(...) branch!
+        if (!ctx._arrayContext && chosenRes.matrix) {
+          if (chosenRes.matrixErrors) {
+            const fe = Object.values(chosenRes.matrixErrors)[0];
+            if (fe) return { status: "ERROR", errorCode: fe };
+          }
+          if (chosenRes.matrix.length !== 1 || (chosenRes.matrix[0]?.length ?? 0) !== 1) {
+            return { status: "ERROR", errorCode: "#VALUE!" };
+          }
+          return { status: "OK", value: chosenRes.matrix[0]![0]! };
+        }
+        if (ctx._arrayContext && targetArg.kind === "ref" && !chosenRes.refNode) {
+          return { ...chosenRes, refNode: targetArg };
+        }
+        return chosenRes;
+      }
       if ((fn === "LEGACY.CHOOSE" || isAddChoose) && args[0]!.kind === "empty_arg") return { status: "ERROR", errorCode: "#VALUE!" };
       if (isAddChoose && args.some((a) => has3dRef(a, ctx))) return { status: "ERROR", errorCode: "#VALUE!" };
       const idxRes = evaluateAst(args[0]!, ctx);
@@ -7562,29 +7812,53 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     }
     case "INDEX":
     case "INDEX_ADD":
-    case "LEGACY.INDEX": {
+    case "LEGACY.INDEX":
+    case "COM.MICROSOFT.INDEX": {
       if (args.length < 2 || args.length > 3) return { status: "ERROR", errorCode: "#VALUE!" };
-      const isAddIndex = fn === "INDEX_ADD";
+      const isComIndex = fn === "COM.MICROSOFT.INDEX";
+      const isAddIndex = fn === "INDEX_ADD" || isComIndex;
       if ((fn === "LEGACY.INDEX" || isAddIndex) && (args[0]!.kind === "empty_arg" || args[1]!.kind === "empty_arg")) return { status: "ERROR", errorCode: "#VALUE!" };
-      if (isAddIndex && args.some((a) => has3dRef(a, ctx))) return { status: "ERROR", errorCode: "#VALUE!" };
-      // RT78-06 + RT82-09: Allow per-cell errors in ranges while propagating top-level non-ref errors (MINVERSE/MMULT/MDETERM #NUM!/#VALUE!) directly!
-      const mat = getRangeMatrix(args[0]!, ctx, { allowErrors: true, allowTopLevelError: false });
+      if (isComIndex && args[2]?.kind === "empty_arg") return { status: "ERROR", errorCode: "#VALUE!" };
+      let idxCtx = ctx;
+      if (isComIndex) {
+        const prep = prepareComStatSinglePass(args, ctx);
+        if (!prep.ok) return prep.err;
+        idxCtx = prep.evalCtx;
+      } else if (isAddIndex && args.some((a) => has3dRef(a, ctx))) {
+        return { status: "ERROR", errorCode: "#VALUE!" };
+      }
+      // RT78-06 + RT82-09 + RT192-11: Allow per-cell errors in ranges while propagating top-level errors & rejecting dynamic 3D refs with #VALUE! for COM.MICROSOFT.INDEX!
+      const idxBaseRef = isComIndex ? resolveComRefNodeStrict(args[0]!, idxCtx) : null;
+      if (idxBaseRef && idxBaseRef.kind === "err") return idxBaseRef.err;
+      const idxPreRef = idxBaseRef && idxBaseRef.kind === "ref" ? idxBaseRef.refNode : undefined;
+      const mat = getRangeMatrix(args[0]!, idxCtx, { allowErrors: true, allowTopLevelError: false, ...(idxPreRef ? { preResolvedRef: idxPreRef } : {}), strict3dError: isComIndex });
       if (mat.status !== "OK") {
+        if (isComIndex) return mat.status === "ERROR" ? cleanComErr(mat) : { status: "UNSUPPORTED", ...(mat.reason ? { reason: mat.reason } : {}) };
         return mat.status === "ERROR"
           ? { status: "ERROR", errorCode: mat.errorCode ?? "#VALUE!", ...(mat.reason ? { reason: mat.reason } : {}) }
           : { status: "UNSUPPORTED", reason: mat.reason ?? "Unsupported INDEX source." };
       }
-      const rRes = evaluateAst(args[1]!, ctx);
-      if (rRes.status !== "OK") return rRes;
-      if (isAddIndex) {
+      const rRes = isComIndex ? evalComScalarSinglePass(args[1]!, idxCtx, { allowBoolean: false }) : evaluateAst(args[1]!, idxCtx);
+      if (rRes.status !== "OK") {
+        if (isComIndex) return rRes.status === "ERROR" ? cleanComErr(rRes) : { status: "UNSUPPORTED", ...(rRes.reason ? { reason: rRes.reason } : {}) };
+        return rRes;
+      }
+      if (fn === "INDEX_ADD") {
         if (rRes.lambda) return { status: "ERROR", errorCode: "#VALUE!" };
         if (rRes.matrixErrors) { const fe = Object.values(rRes.matrixErrors)[0]; if (fe) return { status: "ERROR", errorCode: fe }; }
         if (rRes.matrix && (rRes.matrix.length !== 1 || rRes.matrix[0]!.length !== 1)) return { status: "ERROR", errorCode: "#VALUE!" };
       }
-      const rVal = isAddIndex && rRes.matrix ? rRes.matrix[0]![0]! : rRes.value;
+      const rVal = fn === "INDEX_ADD" && rRes.matrix ? rRes.matrix[0]![0]! : rRes.value;
       if ((fn === "LEGACY.INDEX" || isAddIndex) && typeof rVal === "boolean") return { status: "ERROR", errorCode: "#VALUE!" };
-      const rNum = toArithNum(rVal);
-      if (Number.isNaN(rNum) || !Number.isFinite(rNum)) return { status: "ERROR", errorCode: "#VALUE!" };
+      let rNum: number;
+      if (isComIndex) {
+        const cn = toComArithNum(rVal);
+        if (!cn.ok) return { status: "ERROR", errorCode: cn.errorCode };
+        rNum = cn.num;
+      } else {
+        rNum = toArithNum(rVal);
+        if (Number.isNaN(rNum) || !Number.isFinite(rNum)) return { status: "ERROR", errorCode: "#VALUE!" };
+      }
       const rIdx = Math.trunc(rNum);
       if (rIdx < 0) return { status: "ERROR", errorCode: "#VALUE!" };
       const nRows = mat.matrix.length;
@@ -7592,37 +7866,56 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       const hasColArg = Boolean(args[2] && args[2].kind !== "empty_arg");
       let cIdx = 1;
       if (hasColArg) {
-        const cRes = evaluateAst(args[2]!, ctx);
-        if (cRes.status !== "OK") return cRes;
-        if (isAddIndex) {
+        const cRes = isComIndex ? evalComScalarSinglePass(args[2]!, idxCtx, { allowBoolean: false }) : evaluateAst(args[2]!, idxCtx);
+        if (cRes.status !== "OK") {
+          if (isComIndex) return cRes.status === "ERROR" ? cleanComErr(cRes) : { status: "UNSUPPORTED", ...(cRes.reason ? { reason: cRes.reason } : {}) };
+          return cRes;
+        }
+        if (fn === "INDEX_ADD") {
           if (cRes.lambda) return { status: "ERROR", errorCode: "#VALUE!" };
           if (cRes.matrixErrors) { const fe = Object.values(cRes.matrixErrors)[0]; if (fe) return { status: "ERROR", errorCode: fe }; }
           if (cRes.matrix && (cRes.matrix.length !== 1 || cRes.matrix[0]!.length !== 1)) return { status: "ERROR", errorCode: "#VALUE!" };
         }
-        const cVal = isAddIndex && cRes.matrix ? cRes.matrix[0]![0]! : cRes.value;
+        const cVal = fn === "INDEX_ADD" && cRes.matrix ? cRes.matrix[0]![0]! : cRes.value;
         if ((fn === "LEGACY.INDEX" || isAddIndex) && typeof cVal === "boolean") return { status: "ERROR", errorCode: "#VALUE!" };
-        const cNum = toArithNum(cVal);
-        if (Number.isNaN(cNum) || !Number.isFinite(cNum)) return { status: "ERROR", errorCode: "#VALUE!" };
+        let cNum: number;
+        if (isComIndex) {
+          const cn = toComArithNum(cVal);
+          if (!cn.ok) return { status: "ERROR", errorCode: cn.errorCode };
+          cNum = cn.num;
+        } else {
+          cNum = toArithNum(cVal);
+          if (Number.isNaN(cNum) || !Number.isFinite(cNum)) return { status: "ERROR", errorCode: "#VALUE!" };
+        }
         cIdx = Math.trunc(cNum);
         if (cIdx < 0) return { status: "ERROR", errorCode: "#VALUE!" };
       } else if (nRows === 1 && nCols > 1) {
         if (rIdx === 0) {
-          return { status: "OK", value: mat.matrix[0]![0] ?? null, matrix: mat.matrix, matrixErrors: mat.matrixErrors };
+          return { status: "OK", value: mat.matrix[0]![0] ?? null, matrix: mat.matrix, ...(mat.matrixErrors && Object.keys(mat.matrixErrors).length ? { matrixErrors: mat.matrixErrors } : {}) };
         }
         const err1 = mat.matrixErrors?.[`0,${rIdx - 1}`];
         if (err1) return { status: "ERROR", errorCode: err1 };
         const val = mat.matrix[0]![rIdx - 1];
-        return val !== undefined ? { status: "OK", value: val } : { status: "ERROR", errorCode: "#REF!" };
+        if (val === undefined) return { status: "ERROR", errorCode: "#REF!" };
+        // RT192-11: Preserve refNode on horizontal 1×N INDEX (including defined names!) in _arrayContext!
+        const horizBase = idxPreRef ?? (args[0]!.kind === "range" ? args[0]! : undefined);
+        if (ctx._arrayContext && horizBase?.kind === "range") {
+          const sh = horizBase.start.sheet ?? idxCtx.currentSheet;
+          const c1 = Math.min(horizBase.start.col, horizBase.end.col);
+          const r1 = Math.min(horizBase.start.row, horizBase.end.row);
+          return { status: "OK", value: val, refNode: { kind: "ref", ref: { sheet: sh, col: c1 + rIdx - 1, row: r1, colAbs: false, rowAbs: false } } };
+        }
+        return { status: "OK", value: val };
       } else if (nRows > 1 && nCols > 1) {
         // RT78-08: 2-arg INDEX on a 2D range returns #REF! in Excel/Calc (unless rIdx === 0)!
         if (rIdx === 0) {
-          return { status: "OK", value: mat.matrix[0]![0] ?? null, matrix: mat.matrix, matrixErrors: mat.matrixErrors };
+          return { status: "OK", value: mat.matrix[0]![0] ?? null, matrix: mat.matrix, ...(mat.matrixErrors && Object.keys(mat.matrixErrors).length ? { matrixErrors: mat.matrixErrors } : {}) };
         }
         return { status: "ERROR", errorCode: "#REF!" };
       }
       // RT78-08: Support full-column (`rIdx === 0`) and full-row (`cIdx === 0`) matrix slices!
       if (rIdx === 0 && cIdx === 0) {
-        return { status: "OK", value: mat.matrix[0]?.[0] ?? null, matrix: mat.matrix, matrixErrors: mat.matrixErrors };
+        return { status: "OK", value: mat.matrix[0]?.[0] ?? null, matrix: mat.matrix, ...(mat.matrixErrors && Object.keys(mat.matrixErrors).length ? { matrixErrors: mat.matrixErrors } : {}) };
       }
       if (rIdx === 0) {
         if (cIdx < 1 || cIdx > nCols) return { status: "ERROR", errorCode: "#REF!" };
@@ -7633,7 +7926,7 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
           if (e) sliceErrs[`${r},0`] = e;
           slice.push([mat.matrix[r]![cIdx - 1] ?? null]);
         }
-        return { status: "OK", value: slice[0]?.[0] ?? null, matrix: slice, matrixErrors: Object.keys(sliceErrs).length ? sliceErrs : undefined };
+        return { status: "OK", value: slice[0]?.[0] ?? null, matrix: slice, ...(Object.keys(sliceErrs).length ? { matrixErrors: sliceErrs } : {}) };
       }
       if (cIdx === 0) {
         if (rIdx < 1 || rIdx > nRows) return { status: "ERROR", errorCode: "#REF!" };
@@ -7644,59 +7937,84 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
           if (e) sliceErrs[`0,${c}`] = e;
           sliceRow.push(mat.matrix[rIdx - 1]![c] ?? null);
         }
-        return { status: "OK", value: sliceRow[0] ?? null, matrix: [sliceRow], matrixErrors: Object.keys(sliceErrs).length ? sliceErrs : undefined };
+        return { status: "OK", value: sliceRow[0] ?? null, matrix: [sliceRow], ...(Object.keys(sliceErrs).length ? { matrixErrors: sliceErrs } : {}) };
       }
       const err2 = mat.matrixErrors?.[`${rIdx - 1},${cIdx - 1}`];
       if (err2) return { status: "ERROR", errorCode: err2 };
       const val = mat.matrix[rIdx - 1]?.[cIdx - 1];
       if (val === undefined) return { status: "ERROR", errorCode: "#REF!" };
-      // RT180-07: Preserve refNode on single-cell INDEX from static range/ref in array/stat collection context so COM.MICROSOFT.PRODUCT treats cell text/booleans as cell refs without polluting top-level INDEX objects!
-      if (ctx._arrayContext && args[0]!.kind === "range") {
-        const sh = args[0]!.start.sheet ?? ctx.currentSheet;
-        const c1 = Math.min(args[0]!.start.col, args[0]!.end.col);
-        const r1 = Math.min(args[0]!.start.row, args[0]!.end.row);
+      // RT180-07 + RT192-11: Preserve refNode on single-cell INDEX (including defined-name ranges!) in array/stat collection context!
+      const refSrc = idxPreRef ?? (args[0]!.kind === "range" || args[0]!.kind === "ref" ? args[0]! : undefined);
+      if (ctx._arrayContext && refSrc?.kind === "range") {
+        const sh = refSrc.start.sheet ?? idxCtx.currentSheet;
+        const c1 = Math.min(refSrc.start.col, refSrc.end.col);
+        const r1 = Math.min(refSrc.start.row, refSrc.end.row);
         return { status: "OK", value: val, refNode: { kind: "ref", ref: { sheet: sh, col: c1 + cIdx - 1, row: r1 + rIdx - 1, colAbs: false, rowAbs: false } } };
       }
-      if (ctx._arrayContext && args[0]!.kind === "ref" && rIdx === 1 && cIdx === 1) {
-        return { status: "OK", value: val, refNode: args[0]! };
+      if (ctx._arrayContext && refSrc?.kind === "ref" && rIdx === 1 && cIdx === 1) {
+        return { status: "OK", value: val, refNode: refSrc };
       }
       return { status: "OK", value: val };
     }
     case "MATCH":
     case "MATCH_ADD":
-    case "LEGACY.MATCH": {
+    case "LEGACY.MATCH":
+    case "COM.MICROSOFT.MATCH": {
       if (args.length < 2 || args.length > 3) return { status: "ERROR", errorCode: "#VALUE!" };
-      const isAddMatch = fn === "MATCH_ADD";
+      const isComMatch = fn === "COM.MICROSOFT.MATCH";
+      const isAddMatch = fn === "MATCH_ADD" || isComMatch;
       if ((fn === "LEGACY.MATCH" || isAddMatch) && args.some((a) => a.kind === "empty_arg")) return { status: "ERROR", errorCode: "#VALUE!" };
-      if (isAddMatch && args.some((a) => has3dRef(a, ctx))) return { status: "ERROR", errorCode: "#VALUE!" };
-      const lookup = evaluateAst(args[0]!, ctx);
-      if (lookup.status !== "OK") return lookup;
-      if (isAddMatch) {
+      let matchCtx = ctx;
+      if (isComMatch) {
+        const prep = prepareComStatSinglePass(args, ctx);
+        if (!prep.ok) return prep.err;
+        matchCtx = prep.evalCtx;
+      } else if (isAddMatch && args.some((a) => has3dRef(a, ctx))) {
+        return { status: "ERROR", errorCode: "#VALUE!" };
+      }
+      const lookup = isComMatch ? evalComScalarSinglePass(args[0]!, matchCtx, { allowBoolean: true }) : evaluateAst(args[0]!, matchCtx);
+      if (lookup.status !== "OK") {
+        if (isComMatch) return lookup.status === "ERROR" ? cleanComErr(lookup) : { status: "UNSUPPORTED", ...(lookup.reason ? { reason: lookup.reason } : {}) };
+        return lookup;
+      }
+      if (fn === "MATCH_ADD") {
         if (lookup.lambda) return { status: "ERROR", errorCode: "#VALUE!" };
         if (lookup.matrixErrors) { const fe = Object.values(lookup.matrixErrors)[0]; if (fe) return { status: "ERROR", errorCode: fe }; }
         if (lookup.matrix && (lookup.matrix.length !== 1 || lookup.matrix[0]!.length !== 1)) return { status: "ERROR", errorCode: "#VALUE!" };
       }
-      const lookupVal = isAddMatch && lookup.matrix ? lookup.matrix[0]![0]! : lookup.value;
-      // RT78-06 & RT78-07 & RT137-07: Use getRangeMatrix with allowErrors:true and allowTopLevelError:false for MATCH_ADD so top-level #DIV/0! propagates instead of masking as #N/A!
-      const mat = getRangeMatrix(args[1]!, ctx, isAddMatch ? { allowErrors: true, allowTopLevelError: false } : { allowErrors: true });
-      if (mat.status !== "OK") return mat;
+      const lookupVal = fn === "MATCH_ADD" && lookup.matrix ? lookup.matrix[0]![0]! : lookup.value;
+      // RT78-06 & RT78-07 & RT137-07: Use getRangeMatrix with allowErrors:true and allowTopLevelError:false for MATCH_ADD/COM.MICROSOFT.MATCH so top-level #DIV/0! propagates instead of masking as #N/A!
+      const mat = getRangeMatrix(args[1]!, matchCtx, isAddMatch ? { allowErrors: true, allowTopLevelError: false, strict3dError: isComMatch } : { allowErrors: true });
+      if (mat.status !== "OK") {
+        if (isComMatch) return mat.status === "ERROR" ? cleanComErr(mat) : { status: "UNSUPPORTED", ...(mat.reason ? { reason: mat.reason } : {}) };
+        return mat;
+      }
       const nR = mat.matrix.length;
       const nC = mat.matrix[0]?.length ?? 0;
       if (nR > 1 && nC > 1) return { status: "ERROR", errorCode: "#N/A" };
       let matchType = 1;
       if (args[2]) {
-        const mtRes = evaluateAst(args[2]!, ctx);
-        if (mtRes.status !== "OK") return mtRes; // RT2-18: propagate errors instead of coercing to 0!
-        if (isAddMatch) {
+        const mtRes = isComMatch ? evalComScalarSinglePass(args[2]!, matchCtx, { allowBoolean: false }) : evaluateAst(args[2]!, matchCtx);
+        if (mtRes.status !== "OK") {
+          if (isComMatch) return mtRes.status === "ERROR" ? cleanComErr(mtRes) : { status: "UNSUPPORTED", ...(mtRes.reason ? { reason: mtRes.reason } : {}) };
+          return mtRes; // RT2-18: propagate errors instead of coercing to 0!
+        }
+        if (fn === "MATCH_ADD") {
           if (mtRes.lambda) return { status: "ERROR", errorCode: "#VALUE!" };
           if (mtRes.matrixErrors) { const fe = Object.values(mtRes.matrixErrors)[0]; if (fe) return { status: "ERROR", errorCode: fe }; }
           if (mtRes.matrix && (mtRes.matrix.length !== 1 || mtRes.matrix[0]!.length !== 1)) return { status: "ERROR", errorCode: "#VALUE!" };
         }
-        const mtVal = isAddMatch && mtRes.matrix ? mtRes.matrix[0]![0]! : mtRes.value;
+        const mtVal = fn === "MATCH_ADD" && mtRes.matrix ? mtRes.matrix[0]![0]! : mtRes.value;
         if ((fn === "LEGACY.MATCH" || isAddMatch) && typeof mtVal === "boolean") return { status: "ERROR", errorCode: "#VALUE!" };
-        const mtNum = toArithNum(mtVal);
-        if (Number.isNaN(mtNum) || !Number.isFinite(mtNum)) return { status: "ERROR", errorCode: "#VALUE!" };
-        matchType = Math.trunc(mtNum);
+        if (isComMatch) {
+          const cn = toComArithNum(mtVal);
+          if (!cn.ok) return { status: "ERROR", errorCode: cn.errorCode };
+          matchType = Math.trunc(cn.num);
+        } else {
+          const mtNum = toArithNum(mtVal);
+          if (Number.isNaN(mtNum) || !Number.isFinite(mtNum)) return { status: "ERROR", errorCode: "#VALUE!" };
+          matchType = Math.trunc(mtNum);
+        }
       }
       if (matchType === 0) {
         const len = nR === 1 ? nC : nR;
@@ -7714,47 +8032,79 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     }
     case "VLOOKUP":
     case "VLOOKUP_ADD":
-    case "LEGACY.VLOOKUP": {
+    case "LEGACY.VLOOKUP":
+    case "COM.MICROSOFT.VLOOKUP": {
       if (args.length < 3 || args.length > 4) return { status: "ERROR", errorCode: "#VALUE!" };
-      const isAddVlookup = fn === "VLOOKUP_ADD";
+      const isComVlookup = fn === "COM.MICROSOFT.VLOOKUP";
+      const isAddVlookup = fn === "VLOOKUP_ADD" || isComVlookup;
       if ((fn === "LEGACY.VLOOKUP" || isAddVlookup) && args.some((a) => a.kind === "empty_arg")) return { status: "ERROR", errorCode: "#VALUE!" };
-      if (isAddVlookup && args.some((a) => has3dRef(a, ctx))) return { status: "ERROR", errorCode: "#VALUE!" };
-      const key = evaluateAst(args[0]!, ctx);
-      if (key.status !== "OK") return key;
-      if (isAddVlookup) {
+      let vlCtx = ctx;
+      if (isComVlookup) {
+        const prep = prepareComStatSinglePass(args, ctx);
+        if (!prep.ok) return prep.err;
+        vlCtx = prep.evalCtx;
+      } else if (isAddVlookup && args.some((a) => has3dRef(a, ctx))) {
+        return { status: "ERROR", errorCode: "#VALUE!" };
+      }
+      const key = isComVlookup ? evalComScalarSinglePass(args[0]!, vlCtx, { allowBoolean: true }) : evaluateAst(args[0]!, vlCtx);
+      if (key.status !== "OK") {
+        if (isComVlookup) return key.status === "ERROR" ? cleanComErr(key) : { status: "UNSUPPORTED", ...(key.reason ? { reason: key.reason } : {}) };
+        return key;
+      }
+      if (fn === "VLOOKUP_ADD") {
         if (key.lambda) return { status: "ERROR", errorCode: "#VALUE!" };
         if (key.matrixErrors) { const fe = Object.values(key.matrixErrors)[0]; if (fe) return { status: "ERROR", errorCode: fe }; }
         if (key.matrix && (key.matrix.length !== 1 || key.matrix[0]!.length !== 1)) return { status: "ERROR", errorCode: "#VALUE!" };
       }
-      const keyVal = isAddVlookup && key.matrix ? key.matrix[0]![0]! : key.value;
-      // RT78-06 & RT78-07 & RT137-07: Pass allowErrors:true (and allowTopLevelError:false for VLOOKUP_ADD) so top-level errors propagate directly!
-      const mat = getRangeMatrix(args[1]!, ctx, isAddVlookup ? { allowErrors: true, allowTopLevelError: false } : { allowErrors: true });
-      if (mat.status !== "OK") return mat;
-      const colRes = evaluateAst(args[2]!, ctx);
-      if (colRes.status !== "OK") return colRes;
-      if (isAddVlookup) {
+      const keyVal = fn === "VLOOKUP_ADD" && key.matrix ? key.matrix[0]![0]! : key.value;
+      // RT78-06 & RT78-07 & RT137-07: Pass allowErrors:true (and allowTopLevelError:false for VLOOKUP_ADD/COM.MICROSOFT.VLOOKUP) so top-level errors propagate directly!
+      const mat = getRangeMatrix(args[1]!, vlCtx, isAddVlookup ? { allowErrors: true, allowTopLevelError: false, strict3dError: isComVlookup } : { allowErrors: true });
+      if (mat.status !== "OK") {
+        if (isComVlookup) return mat.status === "ERROR" ? cleanComErr(mat) : { status: "UNSUPPORTED", ...(mat.reason ? { reason: mat.reason } : {}) };
+        return mat;
+      }
+      const colRes = isComVlookup ? evalComScalarSinglePass(args[2]!, vlCtx, { allowBoolean: false }) : evaluateAst(args[2]!, vlCtx);
+      if (colRes.status !== "OK") {
+        if (isComVlookup) return colRes.status === "ERROR" ? cleanComErr(colRes) : { status: "UNSUPPORTED", ...(colRes.reason ? { reason: colRes.reason } : {}) };
+        return colRes;
+      }
+      if (fn === "VLOOKUP_ADD") {
         if (colRes.lambda) return { status: "ERROR", errorCode: "#VALUE!" };
         if (colRes.matrixErrors) { const fe = Object.values(colRes.matrixErrors)[0]; if (fe) return { status: "ERROR", errorCode: fe }; }
         if (colRes.matrix && (colRes.matrix.length !== 1 || colRes.matrix[0]!.length !== 1)) return { status: "ERROR", errorCode: "#VALUE!" };
       }
-      const colVal = isAddVlookup && colRes.matrix ? colRes.matrix[0]![0]! : colRes.value;
+      const colVal = fn === "VLOOKUP_ADD" && colRes.matrix ? colRes.matrix[0]![0]! : colRes.value;
       if ((fn === "LEGACY.VLOOKUP" || isAddVlookup) && typeof colVal === "boolean") return { status: "ERROR", errorCode: "#VALUE!" };
-      const colNum = toArithNum(colVal);
-      if (Number.isNaN(colNum) || !Number.isFinite(colNum)) return { status: "ERROR", errorCode: "#VALUE!" };
+      let colNum: number;
+      if (isComVlookup) {
+        const cn = toComArithNum(colVal);
+        if (!cn.ok) return { status: "ERROR", errorCode: cn.errorCode };
+        colNum = cn.num;
+      } else {
+        colNum = toArithNum(colVal);
+        if (Number.isNaN(colNum) || !Number.isFinite(colNum)) return { status: "ERROR", errorCode: "#VALUE!" };
+      }
       const colIdx = Math.trunc(colNum);
       if (colIdx < 1) return { status: "ERROR", errorCode: "#VALUE!" };
       let exactOnly = false;
       if (args[3]) {
-        const modeRes = evaluateAst(args[3]!, ctx);
-        if (modeRes.status !== "OK") return modeRes; // RT2-18: propagate errors!
-        if (isAddVlookup) {
+        const modeRes = isComVlookup ? evalComScalarSinglePass(args[3]!, vlCtx, { allowBoolean: true }) : evaluateAst(args[3]!, vlCtx);
+        if (modeRes.status !== "OK") {
+          if (isComVlookup) return modeRes.status === "ERROR" ? cleanComErr(modeRes) : { status: "UNSUPPORTED", ...(modeRes.reason ? { reason: modeRes.reason } : {}) };
+          return modeRes; // RT2-18: propagate errors!
+        }
+        if (fn === "VLOOKUP_ADD") {
           if (modeRes.lambda) return { status: "ERROR", errorCode: "#VALUE!" };
           if (modeRes.matrixErrors) { const fe = Object.values(modeRes.matrixErrors)[0]; if (fe) return { status: "ERROR", errorCode: fe }; }
           if (modeRes.matrix && (modeRes.matrix.length !== 1 || modeRes.matrix[0]!.length !== 1)) return { status: "ERROR", errorCode: "#VALUE!" };
         }
-        const mVal = isAddVlookup && modeRes.matrix ? modeRes.matrix[0]![0]! : modeRes.value;
+        const mVal = fn === "VLOOKUP_ADD" && modeRes.matrix ? modeRes.matrix[0]![0]! : modeRes.value;
         if (typeof mVal === "boolean") {
           exactOnly = mVal === false;
+        } else if (isComVlookup) {
+          const cn = toComArithNum(mVal);
+          if (!cn.ok) return { status: "ERROR", errorCode: cn.errorCode };
+          exactOnly = cn.num === 0;
         } else {
           const modeNum = toArithNum(mVal);
           if (Number.isNaN(modeNum)) return { status: "ERROR", errorCode: "#VALUE!" };
@@ -7776,47 +8126,79 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     }
     case "HLOOKUP":
     case "HLOOKUP_ADD":
-    case "LEGACY.HLOOKUP": {
+    case "LEGACY.HLOOKUP":
+    case "COM.MICROSOFT.HLOOKUP": {
       if (args.length < 3 || args.length > 4) return { status: "ERROR", errorCode: "#VALUE!" };
-      const isAddHlookup = fn === "HLOOKUP_ADD";
+      const isComHlookup = fn === "COM.MICROSOFT.HLOOKUP";
+      const isAddHlookup = fn === "HLOOKUP_ADD" || isComHlookup;
       if ((fn === "LEGACY.HLOOKUP" || isAddHlookup) && args.some((a) => a.kind === "empty_arg")) return { status: "ERROR", errorCode: "#VALUE!" };
-      if (isAddHlookup && args.some((a) => has3dRef(a, ctx))) return { status: "ERROR", errorCode: "#VALUE!" };
-      const key = evaluateAst(args[0]!, ctx);
-      if (key.status !== "OK") return key;
-      if (isAddHlookup) {
+      let hlCtx = ctx;
+      if (isComHlookup) {
+        const prep = prepareComStatSinglePass(args, ctx);
+        if (!prep.ok) return prep.err;
+        hlCtx = prep.evalCtx;
+      } else if (isAddHlookup && args.some((a) => has3dRef(a, ctx))) {
+        return { status: "ERROR", errorCode: "#VALUE!" };
+      }
+      const key = isComHlookup ? evalComScalarSinglePass(args[0]!, hlCtx, { allowBoolean: true }) : evaluateAst(args[0]!, hlCtx);
+      if (key.status !== "OK") {
+        if (isComHlookup) return key.status === "ERROR" ? cleanComErr(key) : { status: "UNSUPPORTED", ...(key.reason ? { reason: key.reason } : {}) };
+        return key;
+      }
+      if (fn === "HLOOKUP_ADD") {
         if (key.lambda) return { status: "ERROR", errorCode: "#VALUE!" };
         if (key.matrixErrors) { const fe = Object.values(key.matrixErrors)[0]; if (fe) return { status: "ERROR", errorCode: fe }; }
         if (key.matrix && (key.matrix.length !== 1 || key.matrix[0]!.length !== 1)) return { status: "ERROR", errorCode: "#VALUE!" };
       }
-      const keyVal = isAddHlookup && key.matrix ? key.matrix[0]![0]! : key.value;
-      // RT78-06 & RT78-07 & RT137-07: Pass allowErrors:true (and allowTopLevelError:false for HLOOKUP_ADD) so top-level errors propagate directly!
-      const mat = getRangeMatrix(args[1]!, ctx, isAddHlookup ? { allowErrors: true, allowTopLevelError: false } : { allowErrors: true });
-      if (mat.status !== "OK") return mat;
-      const rowRes = evaluateAst(args[2]!, ctx);
-      if (rowRes.status !== "OK") return rowRes;
-      if (isAddHlookup) {
+      const keyVal = fn === "HLOOKUP_ADD" && key.matrix ? key.matrix[0]![0]! : key.value;
+      // RT78-06 & RT78-07 & RT137-07: Pass allowErrors:true (and allowTopLevelError:false for HLOOKUP_ADD/COM.MICROSOFT.HLOOKUP) so top-level errors propagate directly!
+      const mat = getRangeMatrix(args[1]!, hlCtx, isAddHlookup ? { allowErrors: true, allowTopLevelError: false, strict3dError: isComHlookup } : { allowErrors: true });
+      if (mat.status !== "OK") {
+        if (isComHlookup) return mat.status === "ERROR" ? cleanComErr(mat) : { status: "UNSUPPORTED", ...(mat.reason ? { reason: mat.reason } : {}) };
+        return mat;
+      }
+      const rowRes = isComHlookup ? evalComScalarSinglePass(args[2]!, hlCtx, { allowBoolean: false }) : evaluateAst(args[2]!, hlCtx);
+      if (rowRes.status !== "OK") {
+        if (isComHlookup) return rowRes.status === "ERROR" ? cleanComErr(rowRes) : { status: "UNSUPPORTED", ...(rowRes.reason ? { reason: rowRes.reason } : {}) };
+        return rowRes;
+      }
+      if (fn === "HLOOKUP_ADD") {
         if (rowRes.lambda) return { status: "ERROR", errorCode: "#VALUE!" };
         if (rowRes.matrixErrors) { const fe = Object.values(rowRes.matrixErrors)[0]; if (fe) return { status: "ERROR", errorCode: fe }; }
         if (rowRes.matrix && (rowRes.matrix.length !== 1 || rowRes.matrix[0]!.length !== 1)) return { status: "ERROR", errorCode: "#VALUE!" };
       }
-      const rVal = isAddHlookup && rowRes.matrix ? rowRes.matrix[0]![0]! : rowRes.value;
+      const rVal = fn === "HLOOKUP_ADD" && rowRes.matrix ? rowRes.matrix[0]![0]! : rowRes.value;
       if ((fn === "LEGACY.HLOOKUP" || isAddHlookup) && typeof rVal === "boolean") return { status: "ERROR", errorCode: "#VALUE!" };
-      const rowNum = toArithNum(rVal);
-      if (Number.isNaN(rowNum) || !Number.isFinite(rowNum)) return { status: "ERROR", errorCode: "#VALUE!" };
+      let rowNum: number;
+      if (isComHlookup) {
+        const cn = toComArithNum(rVal);
+        if (!cn.ok) return { status: "ERROR", errorCode: cn.errorCode };
+        rowNum = cn.num;
+      } else {
+        rowNum = toArithNum(rVal);
+        if (Number.isNaN(rowNum) || !Number.isFinite(rowNum)) return { status: "ERROR", errorCode: "#VALUE!" };
+      }
       const rowIdx = Math.trunc(rowNum);
       if (rowIdx < 1) return { status: "ERROR", errorCode: "#VALUE!" };
       let exactOnly = false;
       if (args[3]) {
-        const modeRes = evaluateAst(args[3]!, ctx);
-        if (modeRes.status !== "OK") return modeRes; // RT2-18: propagate errors!
-        if (isAddHlookup) {
+        const modeRes = isComHlookup ? evalComScalarSinglePass(args[3]!, hlCtx, { allowBoolean: true }) : evaluateAst(args[3]!, hlCtx);
+        if (modeRes.status !== "OK") {
+          if (isComHlookup) return modeRes.status === "ERROR" ? cleanComErr(modeRes) : { status: "UNSUPPORTED", ...(modeRes.reason ? { reason: modeRes.reason } : {}) };
+          return modeRes; // RT2-18: propagate errors!
+        }
+        if (fn === "HLOOKUP_ADD") {
           if (modeRes.lambda) return { status: "ERROR", errorCode: "#VALUE!" };
           if (modeRes.matrixErrors) { const fe = Object.values(modeRes.matrixErrors)[0]; if (fe) return { status: "ERROR", errorCode: fe }; }
           if (modeRes.matrix && (modeRes.matrix.length !== 1 || modeRes.matrix[0]!.length !== 1)) return { status: "ERROR", errorCode: "#VALUE!" };
         }
-        const mVal = isAddHlookup && modeRes.matrix ? modeRes.matrix[0]![0]! : modeRes.value;
+        const mVal = fn === "HLOOKUP_ADD" && modeRes.matrix ? modeRes.matrix[0]![0]! : modeRes.value;
         if (typeof mVal === "boolean") {
           exactOnly = mVal === false;
+        } else if (isComHlookup) {
+          const cn = toComArithNum(mVal);
+          if (!cn.ok) return { status: "ERROR", errorCode: cn.errorCode };
+          exactOnly = cn.num === 0;
         } else {
           const modeNum = toArithNum(mVal);
           if (Number.isNaN(modeNum)) return { status: "ERROR", errorCode: "#VALUE!" };
@@ -18416,18 +18798,48 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     case "ROWS":
     case "ROWS_ADD":
     case "LEGACY.ROWS":
+    case "COM.MICROSOFT.ROWS":
     case "COLUMNS":
     case "COLUMNS_ADD":
     case "LEGACY.COLUMNS": {
       if (args.length !== 1) return { status: "ERROR", errorCode: "#VALUE!" };
-      const isAddRCs = fn === "ROWS_ADD" || fn === "COLUMNS_ADD";
+      const isComRows = fn === "COM.MICROSOFT.ROWS";
+      const isAddRCs = fn === "ROWS_ADD" || fn === "COLUMNS_ADD" || isComRows;
       if ((fn === "LEGACY.ROWS" || fn === "LEGACY.COLUMNS" || isAddRCs) && args[0]!.kind === "empty_arg") {
         return { status: "ERROR", errorCode: "#VALUE!" };
       }
-      if (isAddRCs && has3dRef(args[0]!, ctx)) return { status: "ERROR", errorCode: "#VALUE!" };
-      const isRows = fn === "ROWS" || fn === "ROWS_ADD" || fn === "LEGACY.ROWS";
-      const refNode = resolveAstToRefNode(args[0]!, ctx);
+      let rcCtx = ctx;
+      if (isComRows) {
+        const prep = prepareComStatSinglePass(args, ctx);
+        if (!prep.ok) return prep.err;
+        rcCtx = prep.evalCtx;
+      } else if (isAddRCs && has3dRef(args[0]!, ctx)) {
+        return { status: "ERROR", errorCode: "#VALUE!" };
+      }
+      const isRows = fn === "ROWS" || fn === "ROWS_ADD" || fn === "LEGACY.ROWS" || isComRows;
+      if (isComRows) {
+        const resR = resolveComRefNodeStrict(args[0]!, rcCtx);
+        if (resR.kind === "err") return resR.err;
+        if (resR.kind === "ref") {
+          const rn = resR.refNode;
+          return {
+            status: "OK",
+            value: rn.kind === "range" ? Math.abs(rn.end.row - rn.start.row) + 1 : 1,
+          };
+        }
+        const ev = evaluateAst(args[0]!, { ...rcCtx, _arrayContext: true });
+        if (ev.status !== "OK") {
+          return ev.status === "ERROR" ? cleanComErr(ev) : { status: "UNSUPPORTED", ...(ev.reason ? { reason: ev.reason } : {}) };
+        }
+        if (ev.refNode && isRef3d(ev.refNode, rcCtx.currentSheet)) return { status: "ERROR", errorCode: "#VALUE!" };
+        if (ev.lambda) return { status: "ERROR", errorCode: "#VALUE!" };
+        if (ev.matrix) return { status: "OK", value: ev.matrix.length };
+        if (typeof ev.value === "string") return { status: "ERROR", errorCode: "#VALUE!" };
+        return { status: "OK", value: 1 };
+      }
+      const refNode = resolveAstToRefNode(args[0]!, rcCtx);
       if (refNode?.kind === "range") {
+        if (isComRows && isRef3d(refNode, rcCtx.currentSheet)) return { status: "ERROR", errorCode: "#VALUE!" };
         return {
           status: "OK",
           value: isRows
@@ -18435,9 +18847,16 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
             : Math.abs(refNode.end.col - refNode.start.col) + 1,
         };
       }
-      if (refNode?.kind === "ref") return { status: "OK", value: 1 };
-      const ev = evaluateAst(args[0]!, ctx);
-      if (ev.status !== "OK") return ev;
+      if (refNode?.kind === "ref") {
+        if (isComRows && isRef3d(refNode, rcCtx.currentSheet)) return { status: "ERROR", errorCode: "#VALUE!" };
+        return { status: "OK", value: 1 };
+      }
+      const ev = evaluateAst(args[0]!, isComRows ? { ...rcCtx, _arrayContext: true } : rcCtx);
+      if (ev.status !== "OK") {
+        if (isComRows) return ev.status === "ERROR" ? cleanComErr(ev) : { status: "UNSUPPORTED", ...(ev.reason ? { reason: ev.reason } : {}) };
+        return ev;
+      }
+      if (isComRows && ev.refNode && isRef3d(ev.refNode, rcCtx.currentSheet)) return { status: "ERROR", errorCode: "#VALUE!" };
       if (isAddRCs && ev.lambda) return { status: "ERROR", errorCode: "#VALUE!" };
       if (ev.matrix) {
         return { status: "OK", value: isRows ? ev.matrix.length : (ev.matrix[0]?.length ?? 0) };
@@ -19239,28 +19658,64 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     }
     case "LOOKUP":
     case "LOOKUP_ADD":
-    case "LEGACY.LOOKUP": {
+    case "LEGACY.LOOKUP":
+    case "COM.MICROSOFT.LOOKUP": {
       if (args.length < 2 || args.length > 3) return { status: "ERROR", errorCode: "#VALUE!" };
-      const isAddLookup = fn === "LOOKUP_ADD";
+      const isComLookup = fn === "COM.MICROSOFT.LOOKUP";
+      const isAddLookup = fn === "LOOKUP_ADD" || isComLookup;
       if ((fn === "LEGACY.LOOKUP" || isAddLookup) && args.some((a) => a.kind === "empty_arg")) return { status: "ERROR", errorCode: "#VALUE!" };
-      if (isAddLookup && args.some((a) => has3dRef(a, ctx))) return { status: "ERROR", errorCode: "#VALUE!" };
-      const lvRes = evaluateAst(args[0]!, ctx);
-      if (lvRes.status !== "OK") return lvRes;
-      if (isAddLookup) {
+      let lkCtx = ctx;
+      if (isComLookup) {
+        const prep = prepareComStatSinglePass(args, ctx);
+        if (!prep.ok) return prep.err;
+        lkCtx = prep.evalCtx;
+      } else if (isAddLookup && args.some((a) => has3dRef(a, ctx))) {
+        return { status: "ERROR", errorCode: "#VALUE!" };
+      }
+      const lvRes = isComLookup ? evalComScalarSinglePass(args[0]!, lkCtx, { allowBoolean: true }) : evaluateAst(args[0]!, lkCtx);
+      if (lvRes.status !== "OK") {
+        if (isComLookup) return lvRes.status === "ERROR" ? cleanComErr(lvRes) : { status: "UNSUPPORTED", ...(lvRes.reason ? { reason: lvRes.reason } : {}) };
+        return lvRes;
+      }
+      if (fn === "LOOKUP_ADD") {
         if (lvRes.lambda) return { status: "ERROR", errorCode: "#VALUE!" };
         if (lvRes.matrixErrors) { const fe = Object.values(lvRes.matrixErrors)[0]; if (fe) return { status: "ERROR", errorCode: fe }; }
         if (lvRes.matrix && (lvRes.matrix.length !== 1 || lvRes.matrix[0]!.length !== 1)) return { status: "ERROR", errorCode: "#VALUE!" };
       }
-      const lvRaw = isAddLookup && lvRes.matrix ? lvRes.matrix[0]![0]! : lvRes.value;
+      const lvRaw = fn === "LOOKUP_ADD" && lvRes.matrix ? lvRes.matrix[0]![0]! : lvRes.value;
       // RT21-10: Coerce blank cell ref lookup_value (null) to 0 (matches Excel/Calc!)
       const lv: EvalScalar = lvRaw === null || lvRaw === undefined ? 0 : lvRaw;
       const readLookupGrid = (
         arg: ExprNode,
       ): { status: "OK"; rows: number; cols: number; grid: LazyCell[][] } | { status: "ERROR" | "UNSUPPORTED"; errorCode?: string; reason?: string } => {
-        const refN = resolveAstToRefNode(arg, ctx);
-        if (refN) return readRefOrRangeMatrix2DLazy(refN, ctx);
+        if (isComLookup) {
+          const resR = resolveComRefNodeStrict(arg, lkCtx);
+          if (resR.kind === "err") {
+            return resR.err.status === "ERROR" ? cleanComErr(resR.err) : { status: "UNSUPPORTED", ...(resR.err.reason ? { reason: resR.err.reason } : {}) };
+          }
+          if (resR.kind === "ref") {
+            const lr = readRefOrRangeMatrix2DLazy(resR.refNode, lkCtx);
+            if (lr.status !== "OK") {
+              return lr.status === "ERROR" ? cleanComErr(lr) : { status: "UNSUPPORTED", ...(lr.reason ? { reason: lr.reason } : {}) };
+            }
+            return lr;
+          }
+          const mat = getRangeMatrix(arg, lkCtx, { allowErrors: true, allowTopLevelError: false, strict3dError: true });
+          if (mat.status !== "OK") {
+            return mat.status === "ERROR" ? cleanComErr(mat) : { status: "UNSUPPORTED", ...(mat.reason ? { reason: mat.reason } : {}) };
+          }
+          const grid: LazyCell[][] = mat.matrix.map((row, r) =>
+            row.map((val, c) => {
+              const err = mat.matrixErrors?.[`${r},${c}`];
+              return err ? { status: "ERROR" as const, errorCode: err } : { status: "OK" as const, value: val ?? null };
+            }),
+          );
+          return { status: "OK", rows: grid.length, cols: grid[0]?.length ?? 0, grid };
+        }
+        const refN = resolveAstToRefNode(arg, lkCtx);
+        if (refN) return readRefOrRangeMatrix2DLazy(refN, lkCtx);
         // RT78-16 & RT137-07: Support array literals & dynamic arrays (VSTACK/HSTACK/SEQUENCE), propagating top-level errors for LOOKUP_ADD!
-        const mat = getRangeMatrix(arg, ctx, isAddLookup ? { allowErrors: true, allowTopLevelError: false } : { allowErrors: true });
+        const mat = getRangeMatrix(arg, lkCtx, isAddLookup ? { allowErrors: true, allowTopLevelError: false } : { allowErrors: true });
         if (mat.status !== "OK") return { status: mat.status, errorCode: mat.errorCode, reason: mat.reason };
         const grid: LazyCell[][] = mat.matrix.map((row, r) =>
           row.map((val, c) => {
@@ -19297,6 +19752,9 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       let matchIdx = -1;
       for (let i = 0; i < lookupArr.length; i++) {
         const cell = lookupArr[i]!;
+        if (cell.status === "ERROR" && isComLookup && /^Circular\b/i.test(cell.reason ?? "")) {
+          return cleanComErr(cell);
+        }
         if (cell.status !== "OK") continue;
         const cur = cell.value;
         if (cur === null || cur === undefined) continue;
@@ -19314,7 +19772,10 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       }
       if (matchIdx < 0 || matchIdx >= resultArr.length) return { status: "ERROR", errorCode: "#N/A" };
       const outCell = resultArr[matchIdx]!;
-      if (outCell.status !== "OK") return outCell;
+      if (outCell.status !== "OK") {
+        if (isComLookup) return outCell.status === "ERROR" ? cleanComErr(outCell) : { status: "UNSUPPORTED", ...(outCell.reason ? { reason: outCell.reason } : {}) };
+        return outCell;
+      }
       return { status: "OK", value: outCell.value === undefined || outCell.value === null ? 0 : outCell.value };
     }
     case "MDETERM":
@@ -26640,12 +27101,12 @@ function excelConvertUnit(val: number, fromUnit: string, toUnit: string): number
 
 type LazyCell =
   | { status: "OK"; value: EvalScalar }
-  | { status: "ERROR"; errorCode: string }
+  | { status: "ERROR"; errorCode: string; reason?: string }
   | { status: "UNSUPPORTED"; reason: string };
 
 type LazyMatrix2DResult =
   | { status: "OK"; rows: number; cols: number; grid: LazyCell[][] }
-  | { status: "ERROR"; errorCode: string }
+  | { status: "ERROR"; errorCode: string; reason?: string }
   | { status: "UNSUPPORTED"; reason: string };
 
 function readRefOrRangeMatrix2DLazy(
@@ -26657,7 +27118,7 @@ function readRefOrRangeMatrix2DLazy(
   const ev = ctx.getCellValue(sh, node.ref.col, node.ref.row);
   const cell: LazyCell =
     ev.status === "ERROR"
-      ? { status: "ERROR", errorCode: ev.errorCode ?? "#VALUE!" }
+      ? { status: "ERROR", errorCode: ev.errorCode ?? "#VALUE!", ...(ev.reason ? { reason: ev.reason } : {}) }
       : ev.status === "UNSUPPORTED"
         ? { status: "UNSUPPORTED", reason: ev.reason ?? "Unsupported cell" }
         : { status: "OK", value: ev.value ?? null };
@@ -26687,7 +27148,7 @@ function readRangeMatrix2DLazy(
     const rowArr: LazyCell[] = [];
     for (let c = c1; c <= c2; c++) {
       const ev = ctx.getCellValue(sheet, c, r);
-      if (ev.status === "ERROR") rowArr.push({ status: "ERROR", errorCode: ev.errorCode ?? "#VALUE!" });
+      if (ev.status === "ERROR") rowArr.push({ status: "ERROR", errorCode: ev.errorCode ?? "#VALUE!", ...(ev.reason ? { reason: ev.reason } : {}) });
       else if (ev.status === "UNSUPPORTED") rowArr.push({ status: "UNSUPPORTED", reason: ev.reason ?? "Unsupported cell" });
       else rowArr.push({ status: "OK", value: ev.value ?? null });
     }
@@ -27137,9 +27598,9 @@ function resolveAstToRefNode(
     const r = resolveIndirectRefNode(node.args, { ...ctx, _refDepth: curDepth + 1 }, isStrictInd);
     return r.status === "OK" && r.refNode ? r.refNode : null;
   }
-  // RT78-18 & RT137-06: Resolve INDEX, INDEX_ADD, CHOOSE & IF reference returns with full strictness & 3D preservation!
-  if (node.kind === "call" && (node.fn === "INDEX" || node.fn === "INDEX_ADD" || node.fn === "LEGACY.INDEX") && node.args.length >= 2 && node.args.length <= 3) {
-    const isStrictIdx = node.fn === "LEGACY.INDEX" || node.fn === "INDEX_ADD";
+  // RT78-18 & RT137-06 & RT192-07: Resolve INDEX, INDEX_ADD, COM.MICROSOFT.INDEX, CHOOSE, COM.MICROSOFT.CHOOSE & IF, COM.MICROSOFT.IF reference returns!
+  if (node.kind === "call" && (node.fn === "INDEX" || node.fn === "INDEX_ADD" || node.fn === "LEGACY.INDEX" || node.fn === "COM.MICROSOFT.INDEX") && node.args.length >= 2 && node.args.length <= 3) {
+    const isStrictIdx = node.fn === "LEGACY.INDEX" || node.fn === "INDEX_ADD" || node.fn === "COM.MICROSOFT.INDEX";
     if (isStrictIdx && (node.args[0]!.kind === "empty_arg" || node.args[1]!.kind === "empty_arg")) return null;
     const childCtx: EvalContext = { ...ctx, _refDepth: curDepth + 1 };
     const baseRef = resolveAstToRefNode(node.args[0]!, childCtx, curDepth + 1);
@@ -27204,16 +27665,16 @@ function resolveAstToRefNode(
     if (rIdx > nRows || cIdx > nCols) return null;
     return { kind: "ref", ref: { sheet: baseSh, col: c1 + cIdx - 1, row: r1 + rIdx - 1, colAbs: false, rowAbs: false } };
   }
-  if (node.kind === "call" && (node.fn === "CHOOSE" || node.fn === "CHOOSE_ADD" || node.fn === "LEGACY.CHOOSE") && node.args.length >= 2) {
+  if (node.kind === "call" && (node.fn === "CHOOSE" || node.fn === "CHOOSE_ADD" || node.fn === "LEGACY.CHOOSE" || node.fn === "COM.MICROSOFT.CHOOSE") && node.args.length >= 2) {
     const childCtx: EvalContext = { ...ctx, _refDepth: curDepth + 1 };
     const idxRes = evaluateAst(node.args[0]!, childCtx);
     if (idxRes.status !== "OK") return null;
-    if ((node.fn === "LEGACY.CHOOSE" || node.fn === "CHOOSE_ADD") && typeof idxRes.value === "boolean") return null;
+    if ((node.fn === "LEGACY.CHOOSE" || node.fn === "CHOOSE_ADD" || node.fn === "COM.MICROSOFT.CHOOSE") && typeof idxRes.value === "boolean") return null;
     const n = Math.trunc(toArithNum(idxRes.value));
     if (!Number.isFinite(n) || n < 1 || n >= node.args.length) return null;
     return resolveAstToRefNode(node.args[n]!, childCtx, curDepth + 1);
   }
-  if (node.kind === "call" && (node.fn === "IF" || node.fn === "IF_ADD" || node.fn === "LEGACY.IF") && node.args.length >= 2 && node.args.length <= 3) {
+  if (node.kind === "call" && (node.fn === "IF" || node.fn === "IF_ADD" || node.fn === "LEGACY.IF" || node.fn === "COM.MICROSOFT.IF") && node.args.length >= 2 && node.args.length <= 3) {
     const childCtx: EvalContext = { ...ctx, _refDepth: curDepth + 1 };
     const condRes = evaluateAst(node.args[0]!, childCtx);
     if (condRes.status !== "OK") return null;

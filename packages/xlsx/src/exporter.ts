@@ -323,6 +323,7 @@ import {
   type SolarTransferAuditReport,
   type CpaceAuditReport,
   type GeothermalAuditReport,
+  type SafAuditReport,
   type SaasCohortAuditReport,
   type EngagementMetadata,
   type ForensicAuditReport,
@@ -29897,5 +29898,156 @@ export function exportGeothermalEgsAuditXlsx(
   return buildCleanXlsxBytes([
     { name: "_Crossfoot_Geothermal_EGS", rows: [...metaRows, ...summaryRows, ...checkRows, ...warningRows] },
     { name: "_Crossfoot_Geo_Offtakers", rows: offtakerRows },
+  ]);
+}
+
+/**
+ * Export Institutional Aviation Sustainable-Fuel (SAF) Biorefinery, IRA §45Z & Airline Offtake Audit
+ * to live-formula 2-tab `.xlsx` (`_Crossfoot_SAF_Biorefinery` + `_Crossfoot_SAF_Offtakers`).
+ */
+export function exportSafBiorefineryAuditXlsx(
+  report: SafAuditReport,
+  engagement?: EngagementMetadata,
+): Uint8Array {
+  const safeText = (v: unknown): string => {
+    const clean = String(v ?? "")
+      .replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g, " ")
+      .replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f\u00AD\u061C\u200B-\u200F\u2028-\u202E\u2060-\u2069\uFEFF]/g, "")
+      .replace(/\s+/g, " ")
+      .trim()
+      .slice(0, 32_760);
+    return /^[=+\-@\t\r]/.test(clean) ? `'${clean}` : clean;
+  };
+  const ccy = report.currency || "USD";
+  const isZeroDec = ccy === "JPY" || ccy === "KRW";
+  const moneyStyleIdx = ccy === "USD" ? 7 : isZeroDec ? 8 : 5;
+  const pctStyleIdx = 4;
+  const decStyleIdx = 5;
+
+  const moneyCell = (v: number | undefined): SimpleSheetInput["rows"][number][number] =>
+    v !== undefined && Number.isFinite(v) ? { value: isZeroDec ? Math.round(v) : v, styleIdx: moneyStyleIdx } : "—";
+  const pctCell = (v: number | undefined): SimpleSheetInput["rows"][number][number] =>
+    v !== undefined && Number.isFinite(v) ? { value: v / 100, styleIdx: pctStyleIdx } : "—";
+  const decCell = (v: number | undefined): SimpleSheetInput["rows"][number][number] =>
+    v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: decStyleIdx } : "—";
+
+  const m = report.metrics;
+  const metaRows: SimpleSheetInput["rows"] = [
+    ["Crossfoot Institutional Aviation SAF Biorefinery & IRA §45Z Project-Finance Audit", safeText(`v${report.engineVersion}`)],
+    ["Biorefinery / SAF SPV", safeText(engagement?.clientName || report.sourceName)],
+    ["Period / Currency", safeText(`${engagement?.engagementPeriod || report.periodLabel} (${ccy})`)],
+    ["Prepared By / Reviewer", safeText(`${engagement?.preparedBy || "Crossfoot Engine"} / ${engagement?.reviewer || "Clean Fuels & Aviation Finance Desk"}`)],
+    ["SAF Biorefinery Integrity Score / Verdict", `${m.safScore}/100 (${m.safGrade}) · ${report.overallStatus}`],
+    ["Nameplate / SAF Output (MMgy) / Utilization (%) / Lifecycle CI (kg CO2e/MMBtu)", decCell(m.nameplateCapacityMmgy), decCell(m.annualSafOutputMmgy), pctCell(m.utilizationPct), decCell(m.carbonIntensityScore)],
+    ["Statutory §45Z Max / Claimed §45Z ($/gal) / Total CapEx / Unit CapEx ($/gal-yr)", decCell(m.statutory45zMaxPerGal), decCell(m.claimed45zCreditPerGal), moneyCell(m.totalProjectCapex), decCell(m.unitCapexPerGalYr)],
+    [],
+  ];
+
+  const firstCheckRow = metaRows.length + 13; // 21
+  const lastCheckRow = Math.max(firstCheckRow, firstCheckRow + report.checks.length - 1);
+  const hasChecks = report.checks.length > 0;
+  const fTotal = hasChecks ? `=COUNTA(A${firstCheckRow}:A${lastCheckRow})` : "=0";
+  const fPass = hasChecks ? `=COUNTIF(F${firstCheckRow}:F${lastCheckRow},"PASS")` : "=0";
+  const fWarn = hasChecks ? `=COUNTIF(F${firstCheckRow}:F${lastCheckRow},"WATCH")` : "=0";
+  const fFail = hasChecks ? `=COUNTIF(F${firstCheckRow}:F${lastCheckRow},"FAIL")` : "=0";
+
+  const summaryRows: SimpleSheetInput["rows"] = [
+    ["Metric", "Value", "Formula / Metric 2", "Metric 3", "Metric 4"],
+    ["Total Checks Evaluated", { formula: fTotal, value: report.checks.length }, "Live COUNTA over SAF Biorefinery proof ledger"],
+    ["PASS Checks", { formula: fPass, value: report.passCount }, "Live COUNTIF = PASS"],
+    ["WATCH Checks", { formula: fWarn, value: report.watchCount }, "Live COUNTIF = WATCH"],
+    ["FAIL Checks", { formula: fFail, value: report.failCount }, "Live COUNTIF = FAIL"],
+    ["Live Formula Verdict", { formula: `=IF(B10=0,"INCOMPLETE",IF(B13>0,"FAIL",IF(B12>0,"WATCH","PASS")))`, value: report.overallStatus }, "Auto-recalculates in Excel & Calc"],
+    ["Total Annual Revenue / Project CFADS / Senior Debt / Leverage LTC (%)", moneyCell(m.totalAnnualRevenue), moneyCell(m.projectCfads), moneyCell(m.seniorProjectDebt), pctCell(m.leverageLtcPct)],
+    ["Project DSCR (x) / LLCR (x) / DSRA Runway (mos) / Offtake WALT (yrs)", decCell(m.projectDscr), decCell(m.llcr), decCell(m.dsraMonths), decCell(m.offtakeWaltYrs)],
+    ["Feedstock Cov (%) / Take-or-Pay (%) / IG Offtakers (%) / Top Buyer (%)", pctCell(m.feedstockCoveragePct), pctCell(m.takeOrPayCoveragePct), pctCell(m.igOfftakerSharePct), pctCell(m.maxOfftakerSharePct)],
+    ["SAF Biorefinery Scope", "Nameplate Throughput & Utilization · Statutory IRA §45Z PTC ($1.75×(50-CI)/50) & CI < 50 · EPC+Pre-Treatment CapEx $/gal-yr · Jet-A+Green Premium+§45Z+LCFS/RINs Revenue · Feedstock Crush CFADS · Sources=Uses & LTC · DSCR/LLCR/DSRA/WALT · Feedstock & Take-or-Pay Coverage · Airline IG Credit Mix", "Crossfoot v20.5.0 · LANDMARK 80th Super-Engine · 2,150 Canonical Functions"],
+    [],
+    ["Check ID", "Category", "Proof / Check", "Expected", "Actual", "Status", "Source Refs", "Detail"],
+  ];
+
+  const checkRows: SimpleSheetInput["rows"] = report.checks.map((c) => {
+    const uniqRefs = [...new Set(c.refs.map((r) => `${r.sheet}!${r.address}`))];
+    return [
+      safeText(c.id),
+      safeText(c.category),
+      safeText(c.title),
+      safeText(c.expected ?? "—"),
+      safeText(c.actual ?? "—"),
+      safeText(c.status),
+      safeText(uniqRefs.join(", ") || "—"),
+      safeText(c.detail),
+    ];
+  });
+
+  const offtakerRows: SimpleSheetInput["rows"] = [
+    ["Airline / Corporate Offtaker", "Offtaker Group", "Credit Rating", "IG", "Contracted MMgy", "SAF Price ($/gal)", "Share (%)"],
+  ];
+
+  if (report.offtakers.length > 0) {
+    let sumVol = 0;
+    let hasVol = false;
+    let sumSh = 0;
+    let hasSh = false;
+    let sumPriceW = 0;
+    let allPrice = true;
+    const firstRow = 2;
+    for (const o of report.offtakers) {
+      if (o.contractedMmgy !== undefined && Number.isFinite(o.contractedMmgy)) {
+        sumVol += o.contractedMmgy;
+        hasVol = true;
+        if (o.pricePerGal !== undefined && Number.isFinite(o.pricePerGal)) {
+          sumPriceW += o.contractedMmgy * o.pricePerGal;
+        } else {
+          allPrice = false;
+        }
+      } else {
+        allPrice = false;
+      }
+      if (o.sharePct !== undefined && Number.isFinite(o.sharePct)) {
+        sumSh += o.sharePct;
+        hasSh = true;
+      }
+      offtakerRows.push([
+        safeText(o.offtaker) || "—",
+        safeText(o.offtakerGroup) || "—",
+        safeText(o.creditRating ?? "—"),
+        o.isInvestmentGrade ? "Yes" : "No",
+        decCell(o.contractedMmgy),
+        decCell(o.pricePerGal),
+        pctCell(o.sharePct),
+      ]);
+    }
+    const lastRow = firstRow + report.offtakers.length - 1;
+    const waPrice = hasVol && allPrice && sumVol > 0 ? sumPriceW / sumVol : undefined;
+    offtakerRows.push([
+      "Total Airline SAF Offtakers",
+      "—",
+      "—",
+      "—",
+      hasVol ? { formula: `=SUM(E${firstRow}:E${lastRow})`, value: sumVol, styleIdx: decStyleIdx } : "—",
+      waPrice !== undefined ? { formula: `=SUMPRODUCT(E${firstRow}:E${lastRow},F${firstRow}:F${lastRow})/SUM(E${firstRow}:E${lastRow})`, value: waPrice, styleIdx: decStyleIdx } : "—",
+      hasSh ? { formula: `=SUM(G${firstRow}:G${lastRow})`, value: sumSh / 100, styleIdx: pctStyleIdx } : "—",
+    ]);
+  } else {
+    offtakerRows.push([
+      "Consolidated SAF Offtake Book (No Airline Schedule)",
+      "—",
+      "—",
+      "—",
+      decCell(m.annualSafOutputMmgy),
+      decCell(m.blendedSafPricePerGal),
+      "—",
+    ]);
+  }
+
+  const warningRows: SimpleSheetInput["rows"] =
+    report.warnings.length > 0
+      ? [[], ["Warnings / Scope Notes", "Detail"], ...report.warnings.map((w, i) => [`WARN-${i + 1}`, safeText(w)])]
+      : [];
+
+  return buildCleanXlsxBytes([
+    { name: "_Crossfoot_SAF_Biorefinery", rows: [...metaRows, ...summaryRows, ...checkRows, ...warningRows] },
+    { name: "_Crossfoot_SAF_Offtakers", rows: offtakerRows },
   ]);
 }
