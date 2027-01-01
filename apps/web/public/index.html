@@ -413,6 +413,7 @@
         <button id="open-hydrogen-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="hydrogen-panel" title="Audit Institutional Green-Hydrogen, Clean-Ammonia &amp; Carbon-Capture (§45V / §45Q) Project-Finance Models (Electrolyzer Mass-Balance Physics, SEC kWh/kg, Statutory IRA §45V CI Tier Cap, LCOH Unit Margin, Take-or-Pay Offtake Floor, WALT, Project DSCR &amp; Offtaker Concentration — Super-Engine #69 · 2,040 CANONICAL Fns!!)">H2 &amp; §45V/Q</button>
         <button id="open-engineabs-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="engineabs-panel" title="Audit Institutional Aircraft-Engine, Cargo-Conversion (P2F) &amp; Aviation-MRO Lease-Pool ABS Models (ISTAT Half-Life + Maint Adj = Maint-Adjusted CMV, WA Fleet Age, Pool Revenue/NPCF, Monthly LRF, Utilization, Green-Time/LLP Remaining, WALT, ABS DSCR/LTV &amp; Airline Lessee Concentration — LANDMARK Super-Engine #70 · 2,050 CANONICAL Fns!!)">Engine ABS</button>
         <button id="open-minerals-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="minerals-panel" title="Audit Institutional Critical-Minerals, Lithium-Brine / Copper-Smelter &amp; Strategic-Metal Offtake / Streaming Project-Finance Models (Mass-Balance Recovery Physics, CapEx &amp; DOE/OEM Prepay Stack, AISC Unit Margin, Stream/Royalty Burden, Take-or-Pay Offtake Floor, WALT, Reserve Life LOM, DSCR/LLCR &amp; Single-OEM Concentration — Super-Engine #71 · 2,060 CANONICAL Fns!!)">Critical Minerals</button>
+        <button id="open-lng-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="lng-panel" title="Audit Institutional LNG-Liquefaction, FSRU Regasification &amp; Energy-Export Terminal Project-Finance Models (Train Nameplate × Availability, EPC CapEx &amp; $/tpa, Fixed Liquefaction Toll 51.7M MMBtu/MTPA, CFADS, Long-Term SPA Coverage, WALT, IG Buyer Mix, DSCR/LLCR &amp; Single-Buyer Concentration — Super-Engine #72 · 2,070 CANONICAL Fns!!)">LNG Terminal</button>
         <button id="open-dealroom-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="dealroom-panel" title="Run Unified 100-Pillar Institutional IC Deal-Room Diligence Suite &amp; Composite Score">IC Deal-Room Suite</button>
         <button id="open-model-diff-btn" class="mini-btn" type="button" title="Compare Excel Model v1 vs v2 cell-by-cell & formula-by-formula">Excel v1 vs v2 Diff</button>
         <button id="rollover-btn" class="mini-btn hidden" type="button">Compare Prior Q3 (Rollover)</button>
@@ -5803,6 +5804,37 @@
       </div>
     </section>
 
+    <!-- v19.7.0 (2,070 CANONICAL FUNCTIONS!! · 72nd ENTERPRISE SUPER-ENGINE!!): Interactive LNG-Liquefaction, FSRU & Energy-Export Terminal Drawer -->
+    <section id="lng-panel" class="panel lng-panel hidden" role="region" aria-label="Institutional LNG-Liquefaction, FSRU Regasification &amp; Energy-Export Terminal Audit">
+      <div class="panel-head">
+        <div class="pane-controls">
+          <h2>LNG-Liquefaction, FSRU &amp; Energy-Export Terminal Audit</h2>
+          <span id="lng-summary" class="mono-sm" aria-live="polite"></span>
+        </div>
+        <div class="pane-controls">
+          <button id="lng-export-xlsx-btn" class="mini-btn" type="button" disabled>LNG .xlsx</button>
+          <button id="lng-copy-md-btn" class="mini-btn" type="button" disabled>Copy LNG Memo</button>
+          <button id="close-lng-btn" class="mini-btn" type="button">Close</button>
+        </div>
+      </div>
+      <div id="lng-summary-grid" class="covenants-grid"></div>
+      <div class="table-wrap">
+        <table class="audit-table">
+          <thead>
+            <tr>
+              <th>ID</th>
+              <th>Train Availability, EPC CapEx &amp; $/tpa, Fixed Toll (51.7M MMBtu), CFADS, SPA Take-or-Pay, WALT, IG Buyer Mix, DSCR/LLCR &amp; Buyer Concentration</th>
+              <th>Expected</th>
+              <th>Actual</th>
+              <th>Cells</th>
+              <th>Status</th>
+            </tr>
+          </thead>
+          <tbody id="lng-checks-tbody"></tbody>
+        </table>
+      </div>
+    </section>
+
     <!-- v3.0.0 / v12.2.0: Unified 100-Pillar Institutional IC Deal-Room Diligence Suite Drawer (100×1% = 100% EXACT!) -->
     <section id="dealroom-panel" class="panel dealroom-panel hidden">
       <div class="panel-head">
@@ -6078,7 +6110,7 @@
   </div>
 
   <footer class="footer">
-    <div><strong>Crossfoot v19.6.0</strong> &mdash; Automated mathematical tie-out (not a GAAP audit opinion or attestation). 100% client-side verification (<code>CSP connect-src 'none'</code>).</div>
+    <div><strong>Crossfoot v19.7.0</strong> &mdash; Automated mathematical tie-out (not a GAAP audit opinion or attestation). 100% client-side verification (<code>CSP connect-src 'none'</code>).</div>
   </footer>
 
   <script type="module" src="./main.js"></script>

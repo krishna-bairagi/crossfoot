@@ -315,6 +315,7 @@ import {
   type CleanHydrogenReport,
   type AviationEngineAbsReport,
   type CriticalMineralsReport,
+  type LngLiquefactionReport,
   type SaasCohortAuditReport,
   type EngagementMetadata,
   type ForensicAuditReport,
@@ -28661,5 +28662,182 @@ export function exportCriticalMineralsAuditXlsx(
   return buildCleanXlsxBytes([
     { name: "_Crossfoot_Minerals_Audit", rows: [...metaRows, ...summaryRows, ...checkRows, ...warningRows] },
     { name: "_Crossfoot_Minerals_OEMs", rows: oemRows },
+  ]);
+}
+
+/**
+ * Crossfoot v19.7.0 (72nd Enterprise Super-Engine · 2,070 Canonical Functions!!):
+ * Export Institutional LNG-Liquefaction, FSRU Regasification & Energy-Export Terminal Audit
+ * to live-formula 2-tab `.xlsx` (`_Crossfoot_LNG_Audit` with live `=COUNTA`/`=COUNTIF`/`=IF` + `_Crossfoot_LNG_SPAs` with live `=SUM`).
+ */
+export function exportLngLiquefactionAuditXlsx(
+  report: LngLiquefactionReport,
+  engagement?: EngagementMetadata,
+): Uint8Array {
+  const safeText = (v: unknown): string => {
+    const clean = String(v ?? "")
+      .replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g, " ")
+      .replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f\u00AD\u061C\u200B-\u200F\u2028-\u202E\u2060-\u2069\uFEFF]/g, "")
+      .replace(/\s+/g, " ")
+      .trim()
+      .slice(0, 32_760);
+    return /^[=+\-@\t\r]/.test(clean) ? `'${clean}` : clean;
+  };
+  const ccy = report.currency || "USD";
+  const isZeroDec = ccy === "JPY" || ccy === "KRW";
+  const moneyStyleIdx = ccy === "USD" ? 7 : isZeroDec ? 8 : 5;
+  const pctStyleIdx = 4;
+  const decStyleIdx = 5;
+  const intStyleIdx = 8;
+
+  const moneyCell = (v: number | undefined): SimpleSheetInput["rows"][number][number] =>
+    v !== undefined && Number.isFinite(v) ? { value: isZeroDec ? Math.round(v) : v, styleIdx: moneyStyleIdx } : "—";
+  const pctCell = (v: number | undefined): SimpleSheetInput["rows"][number][number] =>
+    v !== undefined && Number.isFinite(v) ? { value: v / 100, styleIdx: pctStyleIdx } : "—";
+  const decCell = (v: number | undefined): SimpleSheetInput["rows"][number][number] =>
+    v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: decStyleIdx } : "—";
+  const intCell = (v: number | undefined): SimpleSheetInput["rows"][number][number] =>
+    v !== undefined && Number.isFinite(v) ? { value: Math.round(v), styleIdx: intStyleIdx } : "—";
+
+  const m = report.metrics;
+  const metaRows: SimpleSheetInput["rows"] = [
+    ["Crossfoot Institutional LNG-Liquefaction, FSRU & Energy-Export Terminal Audit", `v${report.version}`],
+    ["Terminal / Sponsor", safeText(engagement?.clientName || report.sourceName)],
+    ["Period / Currency", safeText(`${engagement?.engagementPeriod || report.periodLabel} (${ccy})`)],
+    ["Prepared By / Reviewer", safeText(`${engagement?.preparedBy || "Crossfoot Engine"} / ${engagement?.reviewer || "LNG Project Finance"}`)],
+    ["LNG Integrity Score / Verdict", `${m.lngScore}/100 (${m.lngGrade}) · ${report.overallStatus}`],
+    ["Trains / Nameplate (MTPA) / Availability (%) / Export Output (MTPA)", intCell(m.trainCount), decCell(m.nameplateCapacityMtpa), pctCell(m.plantAvailabilityPct), decCell(m.annualLngExportMtpa)],
+    [safeText(`Total CapEx / Unit CapEx (${ccy}/tpa) / Total Funding / Project Debt`), moneyCell(m.totalProjectCapex), decCell(m.unitCapexPerTpa), moneyCell(m.totalFundingSources), moneyCell(m.projectDebtDrawn)],
+    [],
+  ];
+
+  const firstCheckRow = metaRows.length + 13; // 21
+  const lastCheckRow = Math.max(firstCheckRow, firstCheckRow + report.checks.length - 1);
+  const hasChecks = report.checks.length > 0;
+  const fTotal = hasChecks ? `=COUNTA(A${firstCheckRow}:A${lastCheckRow})` : "=0";
+  const fPass = hasChecks ? `=COUNTIF(F${firstCheckRow}:F${lastCheckRow},"PASS")` : "=0";
+  const fWarn = hasChecks ? `=COUNTIF(F${firstCheckRow}:F${lastCheckRow},"WARN")` : "=0";
+  const fFail = hasChecks ? `=COUNTIF(F${firstCheckRow}:F${lastCheckRow},"FAIL")` : "=0";
+
+  const summaryRows: SimpleSheetInput["rows"] = [
+    ["Metric", "Value", "Formula / Metric 2", "Metric 3", "Metric 4"],
+    ["Total Checks Evaluated", { formula: fTotal, value: report.checks.length }, "Live COUNTA over LNG Liquefaction proof ledger"],
+    ["PASS Checks", { formula: fPass, value: report.passCount }, "Live COUNTIF = PASS"],
+    ["WATCH Checks", { formula: fWarn, value: report.warningCount }, "Live COUNTIF = WARN"],
+    ["FAIL Checks", { formula: fFail, value: report.failCount }, "Live COUNTIF = FAIL"],
+    ["Live Formula Verdict", { formula: `=IF(B10=0,"INCOMPLETE",IF(B13>0,"FAIL",IF(B12>0,"WARN","PASS")))`, value: report.overallStatus }, "Auto-recalculates in Excel & Calc"],
+    [safeText(`Fixed Toll (${ccy}/MMBtu) / Fixed Toll Rev / Project CFADS / DSCR (x)`), decCell(m.fixedLiquefactionFeePerMmbtu), moneyCell(m.fixedTollRevenue), moneyCell(m.projectCfads), decCell(m.projectDscrX)],
+    ["SPA Coverage (%) / SPA WALT (Yrs) / IG Buyer Share (%) / LLCR (x)", pctCell(m.contractedSpaCoveragePct), decCell(m.spaWaltYears), pctCell(m.igOfftakerSharePct), decCell(m.projectLlcrX)],
+    ["SPA Buyers / Schedule Sum MTPA / Schedule Sum Rev / Max Buyer Share (%)", { value: m.buyerCount, styleIdx: intStyleIdx }, decCell(m.scheduleSumMtpa), moneyCell(m.scheduleSumRevenue), pctCell(m.maxBuyerSharePct)],
+    ["LNG Terminal Scope", "Train Availability · EPC CapEx & $/tpa · Fixed Toll 51.7M MMBtu · CFADS · SPA Take-or-Pay · WALT · IG Mix · DSCR/LLCR · Buyer Mix", "Crossfoot v19.7.0 · 72nd Super-Engine · 2,070 Canonical Functions"],
+    [],
+    ["Check ID", "Category", "Proof / Check", "Expected", "Actual", "Status", "Source Refs", "Detail"],
+  ];
+
+  const metricCell = (
+    v: number | undefined,
+    u: LngLiquefactionReport["checks"][number]["unit"],
+  ): SimpleSheetInput["rows"][number][number] => {
+    if (v === undefined || !Number.isFinite(v)) return "—";
+    if (u === "MONEY") return { value: isZeroDec ? Math.round(v) : v, styleIdx: moneyStyleIdx };
+    if (u === "PCT") return { value: v / 100, styleIdx: pctStyleIdx };
+    if (u === "MULTIPLE" || u === "YEARS" || u === "MTPA" || u === "PER_TPA" || u === "PER_MMBTU") return { value: v, styleIdx: decStyleIdx };
+    return { value: Math.round(v), styleIdx: intStyleIdx };
+  };
+
+  const checkRows: SimpleSheetInput["rows"] = report.checks.map((c) => {
+    const uniqRefs = [...new Set(c.refs.map((r) => (r.sourceKind === "pdf" ? `${r.sheet} (${r.address})` : `${r.sheet}!${r.address}`)))];
+    return [
+      safeText(c.id),
+      safeText(c.category),
+      safeText(c.title),
+      metricCell(c.expectedValue, c.unit),
+      metricCell(c.actualValue, c.unit),
+      safeText(c.status),
+      safeText(uniqRefs.join(", ") || "—"),
+      safeText(c.detail),
+    ];
+  });
+
+  const buyerRows: SimpleSheetInput["rows"] = [
+    ["SPA Buyer", "Buyer Group", "Credit Rating", "Contracted MTPA", safeText(`Annual Toll Revenue (${ccy})`), "Allocation Share (%)", "Term (Yrs)"],
+  ];
+
+  if (report.buyers.length > 0) {
+    const grouped = new Map<number, typeof report.buyers>();
+    for (const b of report.buyers) {
+      const k = b.tableIdx ?? 0;
+      const arr = grouped.get(k) ?? [];
+      arr.push(b);
+      grouped.set(k, arr);
+    }
+    const multiTbl = grouped.size > 1;
+    let curRow = 2;
+    let tblNum = 0;
+    for (const [, rows] of grouped.entries()) {
+      tblNum++;
+      const firstRow = curRow;
+      let sumMtpa = 0;
+      let hasMtpa = false;
+      let sumRev = 0;
+      let hasRev = false;
+      let sumSh = 0;
+      let hasSh = false;
+      for (const b of rows) {
+        if (b.contractedMtpa !== undefined && Number.isFinite(b.contractedMtpa)) {
+          sumMtpa += b.contractedMtpa;
+          hasMtpa = true;
+        }
+        if (b.annualTollRevenue !== undefined && Number.isFinite(b.annualTollRevenue)) {
+          sumRev += isZeroDec ? Math.round(b.annualTollRevenue) : b.annualTollRevenue;
+          hasRev = true;
+        }
+        if (b.portfolioSharePct !== undefined && Number.isFinite(b.portfolioSharePct)) {
+          sumSh += b.portfolioSharePct;
+          hasSh = true;
+        }
+        buyerRows.push([
+          safeText(b.buyerName),
+          safeText(b.buyerGroup ?? "—"),
+          safeText(b.creditRating ?? "—"),
+          decCell(b.contractedMtpa),
+          moneyCell(b.annualTollRevenue),
+          pctCell(b.portfolioSharePct),
+          decCell(b.contractTermYrs),
+        ]);
+        curRow++;
+      }
+      const lastRow = curRow - 1;
+      buyerRows.push([
+        multiTbl ? `Total SPA Buyers (Schedule ${tblNum})` : "Total SPA Buyers",
+        "—",
+        "—",
+        hasMtpa ? { formula: `=SUM(D${firstRow}:D${lastRow})`, value: sumMtpa, styleIdx: decStyleIdx } : "—",
+        hasRev ? { formula: `=SUM(E${firstRow}:E${lastRow})`, value: isZeroDec ? Math.round(sumRev) : sumRev, styleIdx: moneyStyleIdx } : "—",
+        hasSh ? { formula: `=SUM(F${firstRow}:F${lastRow})`, value: sumSh / 100, styleIdx: pctStyleIdx } : "—",
+        "—",
+      ]);
+      curRow++;
+    }
+  } else {
+    buyerRows.push([
+      "Consolidated LNG Liquefaction Terminal (No SPA Buyer Schedule)",
+      "—",
+      "—",
+      decCell(m.contractedSpaMtpa ?? m.nameplateCapacityMtpa),
+      "—",
+      "—",
+      decCell(m.spaWaltYears),
+    ]);
+  }
+
+  const warningRows: SimpleSheetInput["rows"] =
+    report.warnings.length > 0
+      ? [[], ["Warnings / Scope Notes", "Detail"], ...report.warnings.map((w, i) => [`WARN-${i + 1}`, safeText(w)])]
+      : [];
+
+  return buildCleanXlsxBytes([
+    { name: "_Crossfoot_LNG_Audit", rows: [...metaRows, ...summaryRows, ...checkRows, ...warningRows] },
+    { name: "_Crossfoot_LNG_SPAs", rows: buyerRows },
   ]);
 }

@@ -180,4 +180,5 @@ export * from "./telecomTowerEngine.ts";
 export * from "./cleanHydrogenEngine.ts";
 export * from "./aviationEngineAbsEngine.ts";
 export * from "./criticalMineralsOfftakeEngine.ts";
+export * from "./lngLiquefactionEngine.ts";
 export * from "./dealRoom.ts";

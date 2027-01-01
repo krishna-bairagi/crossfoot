@@ -436,6 +436,8 @@ import {
   runAviationEngineAbsAudit,
   renderCriticalMineralsMarkdown,
   runCriticalMineralsAudit,
+  renderLngLiquefactionMarkdown,
+  runLngLiquefactionAudit,
   formatChemUnitMoney,
   buildSaasAuditMemoMarkdown,
   buildSignOffLedgerCsv,
@@ -731,6 +733,7 @@ import {
   type CleanHydrogenReport,
   type AviationEngineAbsReport,
   type CriticalMineralsReport,
+  type LngLiquefactionReport,
   type ReviewerSignOff,
   type RoundingMode,
   type SaasCohortAuditReport,
@@ -916,6 +919,7 @@ import {
   exportCleanHydrogenAuditXlsx,
   exportAviationEngineAbsAuditXlsx,
   exportCriticalMineralsAuditXlsx,
+  exportLngLiquefactionAuditXlsx,
   exportSaasCohortAuditXlsx,
   exportSensitivityXlsx,
   exportSurgicalAuditedXlsx,
@@ -1190,6 +1194,7 @@ interface StudioState {
   cleanHydrogenReport: CleanHydrogenReport | null;
   aviationEngineAbsReport: AviationEngineAbsReport | null;
   criticalMineralsReport: CriticalMineralsReport | null;
+  lngLiquefactionReport: LngLiquefactionReport | null;
   dealRoomReport: DealRoomDiligenceReport | null;
   activeExcelRiskKind: string | null;
   excelRiskCursor: number;
@@ -1407,6 +1412,7 @@ const state: StudioState = {
   cleanHydrogenReport: null,
   aviationEngineAbsReport: null,
   criticalMineralsReport: null,
+  lngLiquefactionReport: null,
   dealRoomReport: null,
   activeExcelRiskKind: null,
   excelRiskCursor: 0,
@@ -2222,6 +2228,8 @@ async function switchActiveBinderDoc(idx: number): Promise<void> {
   resetEngineAbsCopyState();
   state.criticalMineralsReport = null;
   resetMineralsCopyState();
+  state.lngLiquefactionReport = null;
+  resetLngCopyState();
   divRecapCopyGen++;
   if (divRecapCopyTimer) {
     clearTimeout(divRecapCopyTimer);
@@ -2502,6 +2510,8 @@ async function loadSamplePack(packId: string, opts?: { preserveBanner?: boolean 
   resetEngineAbsCopyState();
   state.criticalMineralsReport = null;
   resetMineralsCopyState();
+  state.lngLiquefactionReport = null;
+  resetLngCopyState();
   document.getElementById("binder-panel")?.classList.add("hidden");
   document.getElementById("model-diff-panel")?.classList.add("hidden");
   document.getElementById("export-model-diff-xlsx-btn")?.classList.add("hidden");
@@ -3001,6 +3011,12 @@ function recomputeReportAndRender(): void {
     else {
       state.criticalMineralsReport = null;
       resetMineralsCopyState();
+    }
+    const lngPanelSolo = document.getElementById("lng-panel");
+    if (lngPanelSolo && !lngPanelSolo.classList.contains("hidden")) recomputeAndRenderLngPanel();
+    else {
+      state.lngLiquefactionReport = null;
+      resetLngCopyState();
     }
     return;
   }
@@ -4147,6 +4163,13 @@ function recomputeReportAndRender(): void {
   } else {
     state.criticalMineralsReport = null;
     resetMineralsCopyState();
+  }
+  const lngPanel = document.getElementById("lng-panel");
+  if (lngPanel && !lngPanel.classList.contains("hidden")) {
+    recomputeAndRenderLngPanel();
+  } else {
+    state.lngLiquefactionReport = null;
+    resetLngCopyState();
   }
   // RT11-15: Keep #ixbrl-facts-view synced on materiality/rounding/recipe changes!
   if (state.ixbrlResult) {
@@ -5432,6 +5455,8 @@ function resetByodSessionState(): void {
   resetEngineAbsCopyState();
   state.criticalMineralsReport = null;
   resetMineralsCopyState();
+  state.lngLiquefactionReport = null;
+  resetLngCopyState();
   document.getElementById("binder-panel")?.classList.add("hidden");
   document.getElementById("model-diff-panel")?.classList.add("hidden");
   document.getElementById("export-model-diff-xlsx-btn")?.classList.add("hidden");
@@ -6473,6 +6498,7 @@ function wireEvents(): void {
       closeHydrogenPanel();
       closeEngineAbsPanel();
       closeMineralsPanel();
+      closeLngPanel();
       return;
     }
 
@@ -7191,6 +7217,7 @@ function wireEvents(): void {
   wireHydrogenPanelEvents();
   wireEngineAbsPanelEvents();
   wireMineralsPanelEvents();
+  wireLngPanelEvents();
   wireDealRoomPanelEvents();
   wireManualSnipDrag();
 }
@@ -7417,6 +7444,8 @@ function resetAllEngineReportState(): void {
   resetEngineAbsCopyState();
   state.criticalMineralsReport = null;
   resetMineralsCopyState();
+  state.lngLiquefactionReport = null;
+  resetLngCopyState();
   state.dealRoomReport = null;
   lastSensWorkbookFileName = "";
 }
@@ -9966,6 +9995,20 @@ function resetEnterpriseDrawersDomPart2(): void {
   if (minGrid) clearChildren(minGrid);
   const minTbody = document.getElementById("minerals-checks-tbody");
   if (minTbody) clearChildren(minTbody);
+  document.getElementById("lng-panel")?.classList.add("hidden");
+  document.getElementById("open-lng-btn")?.setAttribute("aria-expanded", "false");
+  state.lngLiquefactionReport = null;
+  const lngSummary = document.getElementById("lng-summary");
+  if (lngSummary) lngSummary.textContent = "";
+  const lngExpBtn = document.getElementById("lng-export-xlsx-btn") as HTMLButtonElement | null;
+  if (lngExpBtn) lngExpBtn.disabled = true;
+  const lngCopyBtn = document.getElementById("lng-copy-md-btn") as HTMLButtonElement | null;
+  resetLngCopyState();
+  if (lngCopyBtn) lngCopyBtn.disabled = true;
+  const lngGrid = document.getElementById("lng-summary-grid");
+  if (lngGrid) clearChildren(lngGrid);
+  const lngTbody = document.getElementById("lng-checks-tbody");
+  if (lngTbody) clearChildren(lngTbody);
   const autoGrid = document.getElementById("auto-summary-grid");
   if (autoGrid) clearChildren(autoGrid);
   const autoTbody = document.getElementById("auto-checks-tbody");
@@ -52008,6 +52051,293 @@ function wireMineralsPanelEvents(): void {
       if (gen === mineralsCopyGen) {
         copyMdBtn.textContent = "Copy Minerals Memo";
         showErrorBanner("Clipboard write blocked by browser — download Minerals .xlsx instead.");
+      }
+    }
+  });
+}
+
+// ── v19.7.0 (72nd Enterprise Super-Engine · 2,070 CANONICAL FUNCTIONS!!): LNG-Liquefaction, FSRU & Energy-Export Terminal Drawer ──
+let lngCopyGen = 0;
+let lngCopyTimer: ReturnType<typeof setTimeout> | null = null;
+
+function resetLngCopyState(): void {
+  lngCopyGen++;
+  if (lngCopyTimer) {
+    clearTimeout(lngCopyTimer);
+    lngCopyTimer = null;
+  }
+  const btn = document.getElementById("lng-copy-md-btn");
+  if (btn) btn.textContent = "Copy LNG Memo";
+}
+
+function closeLngPanel(): void {
+  const panel = document.getElementById("lng-panel");
+  if (panel && !panel.classList.contains("hidden")) {
+    const restoreFocus = document.activeElement instanceof Node && panel.contains(document.activeElement);
+    panel.classList.add("hidden");
+    const openBtn = document.getElementById("open-lng-btn");
+    openBtn?.setAttribute("aria-expanded", "false");
+    resetLngCopyState();
+    if (restoreFocus) (openBtn as HTMLButtonElement | null)?.focus();
+  }
+}
+
+function recomputeAndRenderLngPanel(): void {
+  const summaryEl = document.getElementById("lng-summary");
+  const gridEl = document.getElementById("lng-summary-grid");
+  const tbody = document.getElementById("lng-checks-tbody");
+  const exportBtn = document.getElementById("lng-export-xlsx-btn") as HTMLButtonElement | null;
+  const copyBtn = document.getElementById("lng-copy-md-btn") as HTMLButtonElement | null;
+  if (!summaryEl || !gridEl || !tbody) return;
+  resetLngCopyState();
+  clearChildren(gridEl);
+  clearChildren(tbody);
+
+  const activePdfRaw = state.pdfModel && (state.pdfModel.tables.length > 0 || state.pdfModel.narrativeClaims.length > 0) ? state.pdfModel : undefined;
+  const activePdf = activePdfRaw
+    ? applyTableScaleOverrides(activePdfRaw, state.tableScaleOverrides, state.roundingMode)
+    : undefined;
+  if (!state.xlsxModel && !activePdf) {
+    summaryEl.textContent = "Upload an Excel (.xlsx / .xlsm / .csv / .tsv) or PDF LNG-Liquefaction / FSRU Terminal model first.";
+    if (exportBtn) exportBtn.disabled = true;
+    if (copyBtn) copyBtn.disabled = true;
+    state.lngLiquefactionReport = null;
+    return;
+  }
+
+  const matDollars = Number(state.materialityMicro) / 1_000_000;
+  const matSelectEl = document.getElementById("materiality-select") as HTMLSelectElement | null;
+  const explicitZeroMat = Boolean(matSelectEl && (matSelectEl.value === "custom" || matSelectEl.value === "0") && matDollars === 0);
+  const opts = { materialityDollars: matDollars > 0 ? matDollars : explicitZeroMat ? 0 : undefined };
+  let report = state.xlsxModel
+    ? runLngLiquefactionAudit(state.xlsxModel, opts)
+    : runLngLiquefactionAudit(activePdf!, opts);
+  if (report.overallStatus === "INCOMPLETE" && state.xlsxModel && activePdf) {
+    const pdfRep = runLngLiquefactionAudit(activePdf, opts);
+    if (pdfRep.overallStatus !== "INCOMPLETE") report = pdfRep;
+  }
+  state.lngLiquefactionReport = report;
+
+  const cleanUiText = (s: string): string =>
+    s.replace(/[\x00-\x1f\x7f-\x9f\u00AD\u061C\u200B-\u200F\u2028-\u202E\u2060-\u2069\uFEFF]/g, "");
+
+  if (report.overallStatus === "INCOMPLETE") {
+    summaryEl.textContent = cleanUiText(report.warnings[0] || "No LNG-Liquefaction, FSRU, or Energy-Export Terminal schedule detected.");
+    if (exportBtn) exportBtn.disabled = true;
+    if (copyBtn) copyBtn.disabled = true;
+    return;
+  }
+  if (exportBtn) exportBtn.disabled = false;
+  if (copyBtn) copyBtn.disabled = false;
+
+  const m = report.metrics;
+  const ccy = report.currency || "USD";
+  const ccySym =
+    ccy === "USD" ? "$" : ccy === "EUR" ? "€" : ccy === "GBP" ? "£" : ccy === "JPY" ? "¥" : ccy === "CAD" ? "C$" : ccy === "AUD" ? "A$" : ccy === "NZD" ? "NZ$" : ccy === "HKD" ? "HK$" : ccy === "SGD" ? "S$" : ccy === "INR" ? "₹" : ccy === "KRW" ? "₩" : ccy === "CNY" ? "CN¥" : ccy === "CHF" ? "CHF " : ccy === "BRL" ? "R$" : ccy === "MXN" ? "MX$" : `${ccy} `;
+  const isZeroDec = ccy === "JPY" || ccy === "KRW";
+  const fm = (v?: number) => {
+    if (v === undefined || !Number.isFinite(v)) return "—";
+    const neg = v < 0;
+    const a = Math.abs(v);
+    const body = a >= 1e12 ? `${(a / 1e12).toFixed(2)}T` : a >= 1e9 ? `${(a / 1e9).toFixed(2)}B` : a >= 1e6 ? `${(a / 1e6).toFixed(2)}M` : a >= 1e3 ? `${(a / 1e3).toFixed(2)}K` : isZeroDec ? Math.round(a).toLocaleString("en-US") : a.toFixed(2);
+    return `${neg ? "-" : ""}${ccySym}${body}`;
+  };
+  const fp = (v?: number) => (v !== undefined && Number.isFinite(v) ? `${v.toFixed(2)}%` : "—");
+  const fx = (v?: number) => (v !== undefined && Number.isFinite(v) ? `${v.toFixed(2)}x` : "—");
+  const fy = (v?: number) => (v !== undefined && Number.isFinite(v) ? `${v.toFixed(1)} yrs` : "—");
+  const fmtpa = (v?: number) => (v !== undefined && Number.isFinite(v) ? `${v.toFixed(2)} MTPA` : "—");
+  const ftpa = (v?: number) => (v !== undefined && Number.isFinite(v) ? `${ccySym}${Math.round(v).toLocaleString("en-US")}/tpa` : "—");
+  const fmm = (v?: number) => (v !== undefined && Number.isFinite(v) ? `${ccySym}${v.toFixed(2)}/MMBtu` : "—");
+  const warnSuffix = report.warnings.length > 0 ? ` · ⚠ ${report.warnings.length} note${report.warnings.length === 1 ? "" : "s"}` : "";
+  summaryEl.textContent = `LNG ${m.lngScore}/100 (${m.lngGrade}) · ${report.overallStatus} · ${fmtpa(m.nameplateCapacityMtpa)} · ${ftpa(m.unitCapexPerTpa)} · DSCR ${fx(m.projectDscrX)} · SPA ${fp(m.contractedSpaCoveragePct)} · ${report.passCount} Pass · ${report.warningCount} Watch · ${report.failCount} Fail${warnSuffix}`;
+
+  const cardSt = (list: LngLiquefactionReport["checks"]): "PASS" | "WARN" | "FAIL" | "N/A" =>
+    list.length === 0 ? "N/A" : list.some((c) => c.status === "FAIL") ? "FAIL" : list.some((c) => c.status === "WARN") ? "WARN" : "PASS";
+  const addCard = (title: string, status: "PASS" | "WARN" | "FAIL" | "N/A", lines: string[]) => {
+    const card = el("div", "covenant-card");
+    const head = el("div", "covenant-card-head");
+    head.appendChild(el("strong", "", title));
+    head.appendChild(
+      el(
+        "span",
+        `sev-badge ${status === "FAIL" ? "sev-red" : status === "WARN" ? "sev-amber" : status === "N/A" ? "" : "sev-green"}`,
+        status === "WARN" ? "WATCH" : status,
+      ),
+    );
+    card.appendChild(head);
+    for (const ln of lines) card.appendChild(el("div", "mono-sm", ln));
+    gridEl.appendChild(card);
+  };
+
+  const cErr = report.checks.filter((c) => c.kind === "LNG_FORMULA_INTEGRITY" && c.status === "FAIL");
+  const cCap = report.checks.filter((c) => c.kind === "LNG_CAPACITY_PHYSICS");
+  const cEpc = report.checks.filter((c) => c.kind === "LNG_CAPEX_FUNDING");
+  const cToll = report.checks.filter((c) => c.kind === "LNG_TOLL_CFADS");
+  const cSpa = report.checks.filter((c) => c.kind === "LNG_SPA_CREDIT");
+  const cDebt = report.checks.filter((c) => c.kind === "LNG_DSCR_LLCR");
+  const cBuy = report.checks.filter((c) => c.kind === "LNG_BUYER_SCHEDULE");
+
+  if (cErr.length > 0) {
+    addCard("Formula & Bounds Integrity Gate", "FAIL", [
+      `${cErr.length} integrity check failed on LNG Terminal sheets`,
+      "FID / Rule 144A project-bond closing blocked",
+    ]);
+  }
+  addCard("Train Capacity & Availability", cardSt(cCap), [
+    `Nameplate: ${fmtpa(m.nameplateCapacityMtpa)} · Availability: ${fp(m.plantAvailabilityPct)}`,
+    `Annual LNG Export Output: ${fmtpa(m.annualLngExportMtpa)}`,
+  ]);
+  addCard("EPC CapEx, $/tpa & Funding", cardSt(cEpc), [
+    `Total CapEx: ${fm(m.totalProjectCapex)} · Unit Cost: ${ftpa(m.unitCapexPerTpa)}`,
+    `Total Funding: ${fm(m.totalFundingSources)} · Debt: ${fm(m.projectDebtDrawn)}`,
+  ]);
+  addCard("Fixed Liquefaction Toll & CFADS", cardSt(cToll), [
+    `Fixed Toll: ${fmm(m.fixedLiquefactionFeePerMmbtu)} · Fixed Rev: ${fm(m.fixedTollRevenue)}`,
+    `Annual O&M: ${fm(m.annualOmExpense)} · Project CFADS: ${fm(m.projectCfads)}`,
+  ]);
+  addCard("Long-Term SPA & Buyer Credit", cardSt(cSpa), [
+    `SPA Coverage: ${fp(m.contractedSpaCoveragePct)} · WALT: ${fy(m.spaWaltYears)}`,
+    `Investment-Grade Buyer Share: ${fp(m.igOfftakerSharePct)}`,
+  ]);
+  addCard("Project Debt Coverage", cardSt(cDebt), [
+    `CFADS: ${fm(m.projectCfads)} · Debt Service: ${fm(m.annualDebtService)}`,
+    `Project DSCR: ${fx(m.projectDscrX)} · LLCR: ${fx(m.projectLlcrX)}`,
+  ]);
+  if (cBuy.length > 0 || report.buyers.length > 0) {
+    addCard("SPA Buyer Concentration", cardSt(cBuy), [
+      `SPA Buyers: ${m.buyerCount} · Schedule Sum: ${fmtpa(m.scheduleSumMtpa)}`,
+      `Max Single-Buyer Share: ${fp(m.maxBuyerSharePct)}`,
+    ]);
+  }
+  if (report.warnings.length > 0) {
+    const warnLines = report.warnings.slice(0, 4).map(cleanUiText);
+    if (report.warnings.length > 4) warnLines.push(`(+${report.warnings.length - 4} more note${report.warnings.length - 4 === 1 ? "" : "s"})`);
+    addCard("Audit Scope Notes", "WARN", warnLines);
+  }
+
+  const fmtVal = (v: number | undefined, unit: LngLiquefactionReport["checks"][number]["unit"]) => {
+    if (v === undefined || !Number.isFinite(v)) return "—";
+    if (unit === "PCT") return `${v.toFixed(2)}%`;
+    if (unit === "MULTIPLE") return `${v.toFixed(2)}x`;
+    if (unit === "YEARS") return `${v.toFixed(2)} yrs`;
+    if (unit === "MTPA") return fmtpa(v);
+    if (unit === "PER_TPA") return ftpa(v);
+    if (unit === "PER_MMBTU") return fmm(v);
+    if (unit === "COUNT") return v.toLocaleString("en-US", { maximumFractionDigits: 0 });
+    return fm(v);
+  };
+
+  const validSheetNames = new Set((state.xlsxModel?.sheets ?? []).map((s) => s.name.toLowerCase()));
+  for (const c of report.checks) {
+    const tr = el("tr");
+    tr.appendChild(el("td", "mono-sm", cleanUiText(c.id)));
+    const tdDesc = el("td");
+    tdDesc.appendChild(el("div", "fw-600", cleanUiText(c.title)));
+    tdDesc.appendChild(el("div", "mono-sm muted", cleanUiText(c.detail)));
+    tr.appendChild(tdDesc);
+    tr.appendChild(el("td", "mono-sm", fmtVal(c.expectedValue, c.unit)));
+    tr.appendChild(el("td", "mono-sm", fmtVal(c.actualValue, c.unit)));
+    const tdRefs = el("td");
+    const seenRefKeys = new Set<string>();
+    const uniqRefs = c.refs.filter((r) => {
+      const k = `${r.sourceKind ?? "xlsx"}:${r.sheet}!${r.address}`;
+      if (seenRefKeys.has(k)) return false;
+      seenRefKeys.add(k);
+      return true;
+    });
+    if (uniqRefs.length === 0) {
+      tdRefs.appendChild(el("span", "mono-sm muted", "—"));
+    } else {
+      uniqRefs.forEach((r, idx) => {
+        if (idx > 0) tdRefs.appendChild(document.createTextNode(" "));
+        if (r.sourceKind !== "pdf" && validSheetNames.has(r.sheet.toLowerCase())) {
+          const btn = el("button", "cell-jump-btn mono-sm", cleanUiText(`${r.sheet}!${r.address}`));
+          btn.type = "button";
+          btn.addEventListener("click", () => jumpToWorkbookCell(r.sheet, r.address));
+          tdRefs.appendChild(btn);
+        } else {
+          const refText = r.sourceKind === "pdf" ? `${r.sheet} (${r.address})` : `${r.sheet}!${r.address}`;
+          tdRefs.appendChild(el("span", "mono-sm muted", cleanUiText(refText)));
+        }
+      });
+    }
+    tr.appendChild(tdRefs);
+    const tdSt = el("td");
+    tdSt.appendChild(
+      el(
+        "span",
+        `sev-badge ${c.status === "FAIL" ? "sev-red" : c.status === "WARN" ? "sev-amber" : "sev-green"}`,
+        c.status === "WARN" ? "WATCH" : c.status,
+      ),
+    );
+    tr.appendChild(tdSt);
+    tbody.appendChild(tr);
+  }
+}
+
+function wireLngPanelEvents(): void {
+  const openBtn = document.getElementById("open-lng-btn");
+  const closeBtn = document.getElementById("close-lng-btn");
+  const panel = document.getElementById("lng-panel");
+  const exportXlsxBtn = document.getElementById("lng-export-xlsx-btn");
+  const copyMdBtn = document.getElementById("lng-copy-md-btn");
+
+  openBtn?.addEventListener("click", () => {
+    if (!panel) return;
+    const isHidden = panel.classList.contains("hidden");
+    if (isHidden) {
+      panel.classList.remove("hidden");
+      openBtn.setAttribute("aria-expanded", "true");
+      recomputeAndRenderLngPanel();
+    } else {
+      closeLngPanel();
+    }
+  });
+  closeBtn?.addEventListener("click", () => closeLngPanel());
+
+  exportXlsxBtn?.addEventListener("click", () => {
+    if (!state.lngLiquefactionReport) recomputeAndRenderLngPanel();
+    if (!state.lngLiquefactionReport || state.lngLiquefactionReport.overallStatus === "INCOMPLETE") return;
+    try {
+      const bytes = exportLngLiquefactionAuditXlsx(state.lngLiquefactionReport, state.engagement);
+      const base =
+        state.lngLiquefactionReport.sourceName
+          .replace(/\.(?:xlsx|xlsm|csv|tsv|pdf)$/i, "")
+          .replace(/[^A-Za-z0-9._-]+/g, "_")
+          .replace(/^\.+/, "")
+          .slice(0, 48) || "lng_liquefaction";
+      triggerDownload(bytes, `${base}_LNG_Terminal_Audit.xlsx`, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+    } catch (err) {
+      showErrorBanner(`LNG .xlsx export failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  });
+
+  copyMdBtn?.addEventListener("click", async () => {
+    if (!state.lngLiquefactionReport) recomputeAndRenderLngPanel();
+    if (!state.lngLiquefactionReport || state.lngLiquefactionReport.overallStatus === "INCOMPLETE") return;
+    const gen = ++lngCopyGen;
+    if (lngCopyTimer) {
+      clearTimeout(lngCopyTimer);
+      lngCopyTimer = null;
+    }
+    const md = renderLngLiquefactionMarkdown(state.lngLiquefactionReport, state.engagement)
+      .replace(/\r\n?/g, "\n")
+      .replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f\u00AD\u061C\u200B-\u200F\u2028-\u202E\u2060-\u2069\uFEFF]/g, "?");
+    copyMdBtn.textContent = "Copy LNG Memo";
+    try {
+      await navigator.clipboard.writeText(md);
+      if (gen !== lngCopyGen || panel?.classList.contains("hidden")) return;
+      copyMdBtn.textContent = "Copied LNG Memo ✓";
+      if (lngCopyTimer) clearTimeout(lngCopyTimer);
+      lngCopyTimer = setTimeout(() => {
+        if (gen !== lngCopyGen) return;
+        copyMdBtn.textContent = "Copy LNG Memo";
+        lngCopyTimer = null;
+      }, 2000);
+    } catch {
+      if (gen === lngCopyGen) {
+        copyMdBtn.textContent = "Copy LNG Memo";
+        showErrorBanner("Clipboard write blocked by browser — download LNG .xlsx instead.");
       }
     }
   });
