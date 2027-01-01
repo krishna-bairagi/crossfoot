@@ -458,6 +458,8 @@ import {
   formatDacCarbonRemovalMarkdown,
   auditDesalinationWater,
   formatDesalinationWaterMarkdown,
+  auditRailcarLeaseAbs,
+  formatRailcarLeaseAbsMarkdown,
   formatChemUnitMoney,
   buildSaasAuditMemoMarkdown,
   buildSignOffLedgerCsv,
@@ -764,6 +766,7 @@ import {
   type SafAuditReport,
   type DacAuditReport,
   type DesalAuditReport,
+  type RailcarAbsAuditReport,
   type ReviewerSignOff,
   type RoundingMode,
   type SaasCohortAuditReport,
@@ -960,6 +963,7 @@ import {
   exportSafBiorefineryAuditXlsx,
   exportDacCarbonRemovalAuditXlsx,
   exportDesalinationWaterAuditXlsx,
+  exportRailcarLeaseAbsAuditXlsx,
   exportSaasCohortAuditXlsx,
   exportSensitivityXlsx,
   exportSurgicalAuditedXlsx,
@@ -1245,6 +1249,7 @@ interface StudioState {
   safReport: SafAuditReport | null;
   dacReport: DacAuditReport | null;
   desalReport: DesalAuditReport | null;
+  railcarReport: RailcarAbsAuditReport | null;
   dealRoomReport: DealRoomDiligenceReport | null;
   activeExcelRiskKind: string | null;
   excelRiskCursor: number;
@@ -1473,6 +1478,7 @@ const state: StudioState = {
   safReport: null,
   dacReport: null,
   desalReport: null,
+  railcarReport: null,
   dealRoomReport: null,
   activeExcelRiskKind: null,
   excelRiskCursor: 0,
@@ -2310,6 +2316,8 @@ async function switchActiveBinderDoc(idx: number): Promise<void> {
   resetDacCopyState();
   state.desalReport = null;
   resetDesalCopyState();
+  state.railcarReport = null;
+  resetRailcarCopyState();
   divRecapCopyGen++;
   if (divRecapCopyTimer) {
     clearTimeout(divRecapCopyTimer);
@@ -2612,6 +2620,8 @@ async function loadSamplePack(packId: string, opts?: { preserveBanner?: boolean 
   resetDacCopyState();
   state.desalReport = null;
   resetDesalCopyState();
+  state.railcarReport = null;
+  resetRailcarCopyState();
   document.getElementById("binder-panel")?.classList.add("hidden");
   document.getElementById("model-diff-panel")?.classList.add("hidden");
   document.getElementById("export-model-diff-xlsx-btn")?.classList.add("hidden");
@@ -3177,6 +3187,12 @@ function recomputeReportAndRender(): void {
     else {
       state.desalReport = null;
       resetDesalCopyState();
+    }
+    const railcarPanelSolo = document.getElementById("railcar-panel");
+    if (railcarPanelSolo && !railcarPanelSolo.classList.contains("hidden")) recomputeAndRenderRailcarPanel();
+    else {
+      state.railcarReport = null;
+      resetRailcarCopyState();
     }
     return;
   }
@@ -4400,6 +4416,13 @@ function recomputeReportAndRender(): void {
   } else {
     state.desalReport = null;
     resetDesalCopyState();
+  }
+  const railcarPanel = document.getElementById("railcar-panel");
+  if (railcarPanel && !railcarPanel.classList.contains("hidden")) {
+    recomputeAndRenderRailcarPanel();
+  } else {
+    state.railcarReport = null;
+    resetRailcarCopyState();
   }
   // RT11-15: Keep #ixbrl-facts-view synced on materiality/rounding/recipe changes!
   if (state.ixbrlResult) {
@@ -5707,6 +5730,8 @@ function resetByodSessionState(): void {
   resetDacCopyState();
   state.desalReport = null;
   resetDesalCopyState();
+  state.railcarReport = null;
+  resetRailcarCopyState();
   document.getElementById("binder-panel")?.classList.add("hidden");
   document.getElementById("model-diff-panel")?.classList.add("hidden");
   document.getElementById("export-model-diff-xlsx-btn")?.classList.add("hidden");
@@ -6759,6 +6784,7 @@ function wireEvents(): void {
       closeSafPanel();
       closeDacPanel();
       closeDesalPanel();
+      closeRailcarPanel();
       return;
     }
 
@@ -7488,6 +7514,7 @@ function wireEvents(): void {
   wireSafPanelEvents();
   wireDacPanelEvents();
   wireDesalPanelEvents();
+  wireRailcarPanelEvents();
   wireDealRoomPanelEvents();
   wireManualSnipDrag();
 }
@@ -7736,6 +7763,8 @@ function resetAllEngineReportState(): void {
   resetDacCopyState();
   state.desalReport = null;
   resetDesalCopyState();
+  state.railcarReport = null;
+  resetRailcarCopyState();
   state.dealRoomReport = null;
   lastSensWorkbookFileName = "";
 }
@@ -10439,6 +10468,20 @@ function resetEnterpriseDrawersDomPart2(): void {
   if (desalGrid) clearChildren(desalGrid);
   const desalTbody = document.getElementById("desal-checks-tbody");
   if (desalTbody) clearChildren(desalTbody);
+  document.getElementById("railcar-panel")?.classList.add("hidden");
+  document.getElementById("open-railcar-btn")?.setAttribute("aria-expanded", "false");
+  state.railcarReport = null;
+  const railcarSummary = document.getElementById("railcar-summary");
+  if (railcarSummary) railcarSummary.textContent = "";
+  const railcarExpBtn = document.getElementById("railcar-export-xlsx-btn") as HTMLButtonElement | null;
+  if (railcarExpBtn) railcarExpBtn.disabled = true;
+  const railcarCopyBtn = document.getElementById("railcar-copy-md-btn") as HTMLButtonElement | null;
+  resetRailcarCopyState();
+  if (railcarCopyBtn) railcarCopyBtn.disabled = true;
+  const railcarGrid = document.getElementById("railcar-summary-grid");
+  if (railcarGrid) clearChildren(railcarGrid);
+  const railcarTbody = document.getElementById("railcar-checks-tbody");
+  if (railcarTbody) clearChildren(railcarTbody);
   const autoGrid = document.getElementById("auto-summary-grid");
   if (autoGrid) clearChildren(autoGrid);
   const autoTbody = document.getElementById("auto-checks-tbody");
@@ -52850,7 +52893,7 @@ function recomputeAndRenderOffshoreWindPanel(): void {
   const m = report.metrics;
   const ccy = report.currency || "USD";
   const ccySym =
-    ccy === "USD" ? "$" : ccy === "EUR" ? "€" : ccy === "GBP" ? "£" : ccy === "JPY" ? "¥" : ccy === "CAD" ? "C$" : ccy === "AUD" ? "A$" : ccy === "NZD" ? "NZ$" : ccy === "HKD" ? "HK$" : ccy === "SGD" ? "S$" : ccy === "INR" ? "₹" : ccy === "KRW" ? "₩" : ccy === "CNY" ? "CN¥" : ccy === "CHF" ? "CHF " : ccy === "BRL" ? "R$" : ccy === "MXN" ? "MX$" : ccy === "TWD" ? "NT$" : `${ccy} `;
+    ccy === "USD" ? "$" : ccy === "EUR" ? "€" : ccy === "GBP" ? "£" : ccy === "JPY" ? "¥" : ccy === "CAD" ? "C$" : ccy === "AUD" ? "A$" : ccy === "NZD" ? "NZ$" : ccy === "HKD" ? "HK$" : ccy === "SGD" ? "S$" : ccy === "INR" ? "₹" : ccy === "KRW" ? "₩" : ccy === "CNY" ? "CN¥" : ccy === "CHF" ? "CHF " : ccy === "BRL" ? "R$" : ccy === "MXN" ? "MX$" : ccy === "TWD" ? "NT$" : ccy === "ZAR" ? "R" : `${ccy} `;
   const isZeroDec = ccy === "JPY" || ccy === "KRW";
   const fm = (v?: number) => {
     if (v === undefined || !Number.isFinite(v)) return "—";
@@ -53125,7 +53168,7 @@ function recomputeAndRenderNuclearSmrPanel(): void {
   const m = report.metrics;
   const ccy = report.currency || "USD";
   const ccySym =
-    ccy === "USD" ? "$" : ccy === "EUR" ? "€" : ccy === "GBP" ? "£" : ccy === "JPY" ? "¥" : ccy === "CAD" ? "C$" : ccy === "AUD" ? "A$" : ccy === "NZD" ? "NZ$" : ccy === "HKD" ? "HK$" : ccy === "SGD" ? "S$" : ccy === "INR" ? "₹" : ccy === "KRW" ? "₩" : ccy === "CNY" ? "CN¥" : ccy === "CHF" ? "CHF " : ccy === "BRL" ? "R$" : ccy === "MXN" ? "MX$" : ccy === "TWD" ? "NT$" : `${ccy} `;
+    ccy === "USD" ? "$" : ccy === "EUR" ? "€" : ccy === "GBP" ? "£" : ccy === "JPY" ? "¥" : ccy === "CAD" ? "C$" : ccy === "AUD" ? "A$" : ccy === "NZD" ? "NZ$" : ccy === "HKD" ? "HK$" : ccy === "SGD" ? "S$" : ccy === "INR" ? "₹" : ccy === "KRW" ? "₩" : ccy === "CNY" ? "CN¥" : ccy === "CHF" ? "CHF " : ccy === "BRL" ? "R$" : ccy === "MXN" ? "MX$" : ccy === "TWD" ? "NT$" : ccy === "ZAR" ? "R" : `${ccy} `;
   const isZeroDec = ccy === "JPY" || ccy === "KRW";
   const fm = (v?: number) => {
     if (v === undefined || !Number.isFinite(v)) return "—";
@@ -53400,7 +53443,7 @@ function recomputeAndRenderRmbsWarehousePanel(): void {
   const m = report.metrics;
   const ccy = report.currency || "USD";
   const ccySym =
-    ccy === "USD" ? "$" : ccy === "EUR" ? "€" : ccy === "GBP" ? "£" : ccy === "JPY" ? "¥" : ccy === "CAD" ? "C$" : ccy === "AUD" ? "A$" : ccy === "NZD" ? "NZ$" : ccy === "HKD" ? "HK$" : ccy === "SGD" ? "S$" : ccy === "INR" ? "₹" : ccy === "KRW" ? "₩" : ccy === "CNY" ? "CN¥" : ccy === "CHF" ? "CHF " : ccy === "BRL" ? "R$" : ccy === "MXN" ? "MX$" : ccy === "TWD" ? "NT$" : `${ccy} `;
+    ccy === "USD" ? "$" : ccy === "EUR" ? "€" : ccy === "GBP" ? "£" : ccy === "JPY" ? "¥" : ccy === "CAD" ? "C$" : ccy === "AUD" ? "A$" : ccy === "NZD" ? "NZ$" : ccy === "HKD" ? "HK$" : ccy === "SGD" ? "S$" : ccy === "INR" ? "₹" : ccy === "KRW" ? "₩" : ccy === "CNY" ? "CN¥" : ccy === "CHF" ? "CHF " : ccy === "BRL" ? "R$" : ccy === "MXN" ? "MX$" : ccy === "TWD" ? "NT$" : ccy === "ZAR" ? "R" : `${ccy} `;
   const isZeroDec = ccy === "JPY" || ccy === "KRW";
   const fm = (v?: number) => {
     if (v === undefined || !Number.isFinite(v)) return "—";
@@ -53671,7 +53714,7 @@ function recomputeAndRenderFiberAbsPanel(): void {
   const m = report.metrics;
   const ccy = report.currency || "USD";
   const ccySym =
-    ccy === "USD" ? "$" : ccy === "EUR" ? "€" : ccy === "GBP" ? "£" : ccy === "JPY" ? "¥" : ccy === "CAD" ? "C$" : ccy === "AUD" ? "A$" : ccy === "NZD" ? "NZ$" : ccy === "HKD" ? "HK$" : ccy === "SGD" ? "S$" : ccy === "INR" ? "₹" : ccy === "KRW" ? "₩" : ccy === "CNY" ? "CN¥" : ccy === "CHF" ? "CHF " : ccy === "BRL" ? "R$" : ccy === "MXN" ? "MX$" : ccy === "TWD" ? "NT$" : `${ccy} `;
+    ccy === "USD" ? "$" : ccy === "EUR" ? "€" : ccy === "GBP" ? "£" : ccy === "JPY" ? "¥" : ccy === "CAD" ? "C$" : ccy === "AUD" ? "A$" : ccy === "NZD" ? "NZ$" : ccy === "HKD" ? "HK$" : ccy === "SGD" ? "S$" : ccy === "INR" ? "₹" : ccy === "KRW" ? "₩" : ccy === "CNY" ? "CN¥" : ccy === "CHF" ? "CHF " : ccy === "BRL" ? "R$" : ccy === "MXN" ? "MX$" : ccy === "TWD" ? "NT$" : ccy === "ZAR" ? "R" : `${ccy} `;
   const isZeroDec = ccy === "JPY" || ccy === "KRW";
   const fm = (v?: number) => {
     if (v === undefined || !Number.isFinite(v)) return "—";
@@ -53937,7 +53980,7 @@ function recomputeAndRenderSolarTransferPanel(): void {
   const m = report.metrics;
   const ccy = report.currency || "USD";
   const ccySym =
-    ccy === "USD" ? "$" : ccy === "EUR" ? "€" : ccy === "GBP" ? "£" : ccy === "JPY" ? "¥" : ccy === "CAD" ? "C$" : ccy === "AUD" ? "A$" : ccy === "NZD" ? "NZ$" : ccy === "HKD" ? "HK$" : ccy === "SGD" ? "S$" : ccy === "INR" ? "₹" : ccy === "KRW" ? "₩" : ccy === "CNY" ? "CN¥" : ccy === "CHF" ? "CHF " : ccy === "BRL" ? "R$" : ccy === "MXN" ? "MX$" : ccy === "TWD" ? "NT$" : `${ccy} `;
+    ccy === "USD" ? "$" : ccy === "EUR" ? "€" : ccy === "GBP" ? "£" : ccy === "JPY" ? "¥" : ccy === "CAD" ? "C$" : ccy === "AUD" ? "A$" : ccy === "NZD" ? "NZ$" : ccy === "HKD" ? "HK$" : ccy === "SGD" ? "S$" : ccy === "INR" ? "₹" : ccy === "KRW" ? "₩" : ccy === "CNY" ? "CN¥" : ccy === "CHF" ? "CHF " : ccy === "BRL" ? "R$" : ccy === "MXN" ? "MX$" : ccy === "TWD" ? "NT$" : ccy === "ZAR" ? "R" : `${ccy} `;
   const isZeroDec = ccy === "JPY" || ccy === "KRW";
   const fm = (v?: number) => {
     if (v === undefined || !Number.isFinite(v)) return "—";
@@ -54203,7 +54246,7 @@ function recomputeAndRenderCpacePanel(): void {
   const m = report.metrics;
   const ccy = report.currency || "USD";
   const ccySym =
-    ccy === "USD" ? "$" : ccy === "EUR" ? "€" : ccy === "GBP" ? "£" : ccy === "JPY" ? "¥" : ccy === "CAD" ? "C$" : ccy === "AUD" ? "A$" : ccy === "NZD" ? "NZ$" : ccy === "HKD" ? "HK$" : ccy === "SGD" ? "S$" : ccy === "INR" ? "₹" : ccy === "KRW" ? "₩" : ccy === "CNY" ? "CN¥" : ccy === "CHF" ? "CHF " : ccy === "BRL" ? "R$" : ccy === "MXN" ? "MX$" : ccy === "TWD" ? "NT$" : `${ccy} `;
+    ccy === "USD" ? "$" : ccy === "EUR" ? "€" : ccy === "GBP" ? "£" : ccy === "JPY" ? "¥" : ccy === "CAD" ? "C$" : ccy === "AUD" ? "A$" : ccy === "NZD" ? "NZ$" : ccy === "HKD" ? "HK$" : ccy === "SGD" ? "S$" : ccy === "INR" ? "₹" : ccy === "KRW" ? "₩" : ccy === "CNY" ? "CN¥" : ccy === "CHF" ? "CHF " : ccy === "BRL" ? "R$" : ccy === "MXN" ? "MX$" : ccy === "TWD" ? "NT$" : ccy === "ZAR" ? "R" : `${ccy} `;
   const isZeroDec = ccy === "JPY" || ccy === "KRW";
   const fm = (v?: number) => {
     if (v === undefined || !Number.isFinite(v)) return "—";
@@ -54469,7 +54512,7 @@ function recomputeAndRenderGeothermalPanel(): void {
   const m = report.metrics;
   const ccy = report.currency || "USD";
   const ccySym =
-    ccy === "USD" ? "$" : ccy === "EUR" ? "€" : ccy === "GBP" ? "£" : ccy === "JPY" ? "¥" : ccy === "CAD" ? "C$" : ccy === "AUD" ? "A$" : ccy === "NZD" ? "NZ$" : ccy === "HKD" ? "HK$" : ccy === "SGD" ? "S$" : ccy === "INR" ? "₹" : ccy === "KRW" ? "₩" : ccy === "CNY" ? "CN¥" : ccy === "CHF" ? "CHF " : ccy === "BRL" ? "R$" : ccy === "MXN" ? "MX$" : ccy === "TWD" ? "NT$" : `${ccy} `;
+    ccy === "USD" ? "$" : ccy === "EUR" ? "€" : ccy === "GBP" ? "£" : ccy === "JPY" ? "¥" : ccy === "CAD" ? "C$" : ccy === "AUD" ? "A$" : ccy === "NZD" ? "NZ$" : ccy === "HKD" ? "HK$" : ccy === "SGD" ? "S$" : ccy === "INR" ? "₹" : ccy === "KRW" ? "₩" : ccy === "CNY" ? "CN¥" : ccy === "CHF" ? "CHF " : ccy === "BRL" ? "R$" : ccy === "MXN" ? "MX$" : ccy === "TWD" ? "NT$" : ccy === "ZAR" ? "R" : `${ccy} `;
   const isZeroDec = ccy === "JPY" || ccy === "KRW";
   const fm = (v?: number) => {
     if (v === undefined || !Number.isFinite(v)) return "—";
@@ -54735,7 +54778,7 @@ function recomputeAndRenderSafPanel(): void {
   const m = report.metrics;
   const ccy = report.currency || "USD";
   const ccySym =
-    ccy === "USD" ? "$" : ccy === "EUR" ? "€" : ccy === "GBP" ? "£" : ccy === "JPY" ? "¥" : ccy === "CAD" ? "C$" : ccy === "AUD" ? "A$" : ccy === "NZD" ? "NZ$" : ccy === "HKD" ? "HK$" : ccy === "SGD" ? "S$" : ccy === "INR" ? "₹" : ccy === "KRW" ? "₩" : ccy === "CNY" ? "CN¥" : ccy === "CHF" ? "CHF " : ccy === "BRL" ? "R$" : ccy === "MXN" ? "MX$" : ccy === "TWD" ? "NT$" : `${ccy} `;
+    ccy === "USD" ? "$" : ccy === "EUR" ? "€" : ccy === "GBP" ? "£" : ccy === "JPY" ? "¥" : ccy === "CAD" ? "C$" : ccy === "AUD" ? "A$" : ccy === "NZD" ? "NZ$" : ccy === "HKD" ? "HK$" : ccy === "SGD" ? "S$" : ccy === "INR" ? "₹" : ccy === "KRW" ? "₩" : ccy === "CNY" ? "CN¥" : ccy === "CHF" ? "CHF " : ccy === "BRL" ? "R$" : ccy === "MXN" ? "MX$" : ccy === "TWD" ? "NT$" : ccy === "ZAR" ? "R" : `${ccy} `;
   const isZeroDec = ccy === "JPY" || ccy === "KRW";
   const fm = (v?: number) => {
     if (v === undefined || !Number.isFinite(v)) return "—";
@@ -55002,7 +55045,7 @@ function recomputeAndRenderDacPanel(): void {
   const m = report.metrics;
   const ccy = report.currency || "USD";
   const ccySym =
-    ccy === "USD" ? "$" : ccy === "EUR" ? "€" : ccy === "GBP" ? "£" : ccy === "JPY" ? "¥" : ccy === "CAD" ? "C$" : ccy === "AUD" ? "A$" : ccy === "NZD" ? "NZ$" : ccy === "HKD" ? "HK$" : ccy === "SGD" ? "S$" : ccy === "INR" ? "₹" : ccy === "KRW" ? "₩" : ccy === "CNY" ? "CN¥" : ccy === "CHF" ? "CHF " : ccy === "BRL" ? "R$" : ccy === "MXN" ? "MX$" : ccy === "TWD" ? "NT$" : `${ccy} `;
+    ccy === "USD" ? "$" : ccy === "EUR" ? "€" : ccy === "GBP" ? "£" : ccy === "JPY" ? "¥" : ccy === "CAD" ? "C$" : ccy === "AUD" ? "A$" : ccy === "NZD" ? "NZ$" : ccy === "HKD" ? "HK$" : ccy === "SGD" ? "S$" : ccy === "INR" ? "₹" : ccy === "KRW" ? "₩" : ccy === "CNY" ? "CN¥" : ccy === "CHF" ? "CHF " : ccy === "BRL" ? "R$" : ccy === "MXN" ? "MX$" : ccy === "TWD" ? "NT$" : ccy === "ZAR" ? "R" : `${ccy} `;
   const isZeroDec = ccy === "JPY" || ccy === "KRW";
   const fm = (v?: number) => {
     if (v === undefined || !Number.isFinite(v)) return "—";
@@ -55453,6 +55496,266 @@ function wireDesalPanelEvents(): void {
       if (gen === desalCopyGen) {
         copyMdBtn.textContent = "Copy Desal Memo";
         showErrorBanner("Clipboard write blocked by browser — download Desalination .xlsx instead.");
+      }
+    }
+  });
+}
+
+let railcarCopyTimer: ReturnType<typeof setTimeout> | null = null;
+let railcarCopyGen = 0;
+
+function resetRailcarCopyState(): void {
+  railcarCopyGen++;
+  if (railcarCopyTimer) {
+    clearTimeout(railcarCopyTimer);
+    railcarCopyTimer = null;
+  }
+  const btn = document.getElementById("railcar-copy-md-btn");
+  if (btn) btn.textContent = "Copy Railcar Memo";
+}
+
+function closeRailcarPanel(): void {
+  const panel = document.getElementById("railcar-panel");
+  if (panel && !panel.classList.contains("hidden")) {
+    const restoreFocus = document.activeElement instanceof Node && panel.contains(document.activeElement);
+    panel.classList.add("hidden");
+    const openBtn = document.getElementById("open-railcar-btn");
+    openBtn?.setAttribute("aria-expanded", "false");
+    resetRailcarCopyState();
+    if (restoreFocus) (openBtn as HTMLButtonElement | null)?.focus();
+  }
+}
+
+function recomputeAndRenderRailcarPanel(): void {
+  const summaryEl = document.getElementById("railcar-summary");
+  const gridEl = document.getElementById("railcar-summary-grid");
+  const tbody = document.getElementById("railcar-checks-tbody");
+  const exportBtn = document.getElementById("railcar-export-xlsx-btn") as HTMLButtonElement | null;
+  const copyBtn = document.getElementById("railcar-copy-md-btn") as HTMLButtonElement | null;
+  if (!summaryEl || !gridEl || !tbody) return;
+  resetRailcarCopyState();
+  clearChildren(gridEl);
+  clearChildren(tbody);
+
+  const activePdfRaw = state.pdfModel && (state.pdfModel.tables.length > 0 || state.pdfModel.narrativeClaims.length > 0) ? state.pdfModel : undefined;
+  const activePdf = activePdfRaw
+    ? applyTableScaleOverrides(activePdfRaw, state.tableScaleOverrides, state.roundingMode)
+    : undefined;
+  if (!state.xlsxModel && !activePdf) {
+    summaryEl.textContent = "Upload an Excel (.xlsx / .xlsm / .csv / .tsv) or PDF Railcar / Rolling-Stock Operating-Lease ABS model first.";
+    if (exportBtn) exportBtn.disabled = true;
+    if (copyBtn) copyBtn.disabled = true;
+    state.railcarReport = null;
+    return;
+  }
+
+  const matDollars = Number(state.materialityMicro) / 1_000_000;
+  const matSelectEl = document.getElementById("materiality-select") as HTMLSelectElement | null;
+  const explicitZeroMat = Boolean(matSelectEl && (matSelectEl.value === "custom" || matSelectEl.value === "0") && matDollars === 0);
+  const opts = { materialityAbs: matDollars > 0 ? matDollars : explicitZeroMat ? 0 : undefined };
+  let report = state.xlsxModel
+    ? auditRailcarLeaseAbs(state.xlsxModel, opts)
+    : auditRailcarLeaseAbs(activePdf!, opts);
+  if (report.overallStatus === "INCOMPLETE" && state.xlsxModel && activePdf) {
+    const pdfRep = auditRailcarLeaseAbs(activePdf, opts);
+    if (pdfRep.overallStatus !== "INCOMPLETE") report = pdfRep;
+  }
+  state.railcarReport = report;
+
+  const cleanUiText = (s: string): string =>
+    s.replace(/[\x00-\x1f\x7f-\x9f\u00AD\u061C\u200B-\u200F\u2028-\u202E\u2060-\u2069\uFEFF]/g, "");
+
+  if (report.overallStatus === "INCOMPLETE") {
+    summaryEl.textContent = cleanUiText(report.warnings[0] || "No Railcar / Rolling-Stock ABS schedule detected.");
+    if (exportBtn) exportBtn.disabled = true;
+    if (copyBtn) copyBtn.disabled = true;
+    return;
+  }
+  if (exportBtn) exportBtn.disabled = false;
+  if (copyBtn) copyBtn.disabled = false;
+
+  const m = report.metrics;
+  const ccy = report.currency || "USD";
+  const ccySym =
+    ccy === "USD" ? "$" : ccy === "EUR" ? "€" : ccy === "GBP" ? "£" : ccy === "JPY" ? "¥" : ccy === "CAD" ? "C$" : ccy === "AUD" ? "A$" : ccy === "NZD" ? "NZ$" : ccy === "HKD" ? "HK$" : ccy === "SGD" ? "S$" : ccy === "INR" ? "₹" : ccy === "KRW" ? "₩" : ccy === "CNY" ? "CN¥" : ccy === "CHF" ? "CHF " : ccy === "BRL" ? "R$" : ccy === "MXN" ? "MX$" : ccy === "TWD" ? "NT$" : ccy === "ZAR" ? "R" : `${ccy} `;
+  const isZeroDec = ccy === "JPY" || ccy === "KRW";
+  const fm = (v?: number) => {
+    if (v === undefined || !Number.isFinite(v)) return "—";
+    const neg = v < 0;
+    const a = Math.abs(v);
+    const body = a >= 1e12 ? `${(a / 1e12).toFixed(2)}T` : a >= 1e9 ? `${(a / 1e9).toFixed(2)}B` : a >= 1e6 ? `${(a / 1e6).toFixed(2)}M` : a >= 1e3 ? `${(a / 1e3).toFixed(2)}K` : isZeroDec ? Math.round(a).toLocaleString("en-US") : a.toFixed(2);
+    return `${neg ? "-" : ""}${ccySym}${body}`;
+  };
+  const fp = (v?: number) => (v !== undefined && Number.isFinite(v) ? `${v.toFixed(1)}%` : "—");
+  const fx = (v?: number) => (v !== undefined && Number.isFinite(v) ? `${v.toFixed(2)}x` : "—");
+  const warnSuffix = report.warnings.length > 0 ? ` · ⚠ ${report.warnings.length} note${report.warnings.length === 1 ? "" : "s"}` : "";
+  summaryEl.textContent = `Railcar ABS ${m.railcarScore}/100 (${m.railcarGrade}) · ${report.overallStatus} · Fleet ${m.totalFleetCars !== undefined ? `${Math.round(m.totalFleetCars).toLocaleString("en-US")} cars` : "—"} (${fp(m.fleetUtilizationPct)} Util) · LTV ${fp(m.totalLtvPct)} · DSCR ${fx(m.absDscr)} · LRA ${m.liquidityReserveMonths !== undefined ? `${m.liquidityReserveMonths.toFixed(1)} mos` : "—"} · ${report.passCount} Pass · ${report.watchCount} Watch · ${report.failCount} Fail${warnSuffix}`;
+
+  const cardSt = (list: RailcarAbsAuditReport["checks"]): "PASS" | "WATCH" | "FAIL" | "N/A" =>
+    list.length === 0 ? "N/A" : list.some((c) => c.status === "FAIL") ? "FAIL" : list.some((c) => c.status === "WATCH") ? "WATCH" : "PASS";
+  const addCard = (title: string, status: "PASS" | "WATCH" | "FAIL" | "N/A", lines: string[]) => {
+    const card = el("div", "covenant-card");
+    const head = el("div", "covenant-card-head");
+    head.appendChild(el("strong", "", title));
+    head.appendChild(
+      el(
+        "span",
+        `sev-badge ${status === "FAIL" ? "sev-red" : status === "WATCH" ? "sev-amber" : status === "N/A" ? "" : "sev-green"}`,
+        status,
+      ),
+    );
+    card.appendChild(head);
+    for (const ln of lines) card.appendChild(el("div", "mono-sm", ln));
+    gridEl.appendChild(card);
+  };
+
+  const cErr = report.checks.filter((c) => c.category === "Formula & Integrity Gate" && c.status !== "PASS");
+  const cFleet = report.checks.filter((c) => c.category === "Fleet Utilization, AAR Useful Life & Appraised Valuation");
+  const cNcf = report.checks.filter((c) => c.category === "Maintenance/HM-201 NCF Bridge & ABS Capital Stack (LTV/OC)");
+  const cDebt = report.checks.filter((c) => c.category === "ABS DSCR Triggers, 9-Month Liquidity Reserve & WALT");
+  const cLes = report.checks.filter((c) => c.category === "Lessee Credit Quality & Fleet Concentration");
+
+  if (cErr.length > 0) {
+    const errFail = cErr.some((c) => c.status === "FAIL");
+    addCard("Formula & Bounds Integrity Gate", errFail ? "FAIL" : "WATCH", [
+      `${cErr.length} integrity check${cErr.length === 1 ? "" : "s"} flagged on Railcar ABS sheets`,
+      errFail ? "Railcar ABS securitization closing blocked" : "Stale cached formula cells detected — recalculate workbook",
+    ]);
+  }
+  addCard("Fleet, AAR Life & AFV", cardSt(cFleet), [
+    `Util: ${fp(m.fleetUtilizationPct)} · Age: ${m.waFleetAgeYrs !== undefined ? `${m.waFleetAgeYrs.toFixed(1)}y` : "—"} · RUL: ${m.waRemainingUsefulLifeYrs !== undefined ? `${m.waRemainingUsefulLifeYrs.toFixed(1)}y` : "—"}`,
+    `AFV: ${fm(m.appraisedFleetValue)} · Rent: ${fm(m.avgMonthlyLeaseRate)}/mo`,
+  ]);
+  addCard("NCF Bridge, LTV & OC", cardSt(cNcf), [
+    `NCF: ${fm(m.netCashFlow)} · Maint: ${fp(m.maintenanceToRevPct)}`,
+    `Sr LTV: ${fp(m.seniorLtvPct)} · Tot LTV: ${fp(m.totalLtvPct)} · OC: ${fp(m.overcollateralizationPct)}`,
+  ]);
+  addCard("ABS DSCR, 9-Mo LRA & WALT", cardSt(cDebt), [
+    `DSCR: ${fx(m.absDscr)} · LRA: ${m.liquidityReserveMonths !== undefined ? `${m.liquidityReserveMonths.toFixed(1)} mos` : "—"}`,
+    `Lease WALT: ${m.leaseWaltYrs !== undefined ? `${m.leaseWaltYrs.toFixed(1)}y` : "—"} · ARD: ${m.ardYrs !== undefined ? `${m.ardYrs.toFixed(1)}y` : "—"}`,
+  ]);
+  if (cLes.length > 0 || report.lessees.length > 0) {
+    addCard("Lessee Credit & Tank Mix", cardSt(cLes), [
+      `Lessees: ${report.lessees.length} · IG: ${fp(m.igLesseeSharePct)} · Tank: ${fp(m.tankCarSharePct)}`,
+      `Top Lessee: ${fp(m.maxLesseeSharePct)}${m.maxLesseeName ? ` (${cleanUiText(m.maxLesseeName)})` : ""}`,
+    ]);
+  }
+  if (report.warnings.length > 0) {
+    const warnLines = report.warnings.slice(0, 4).map(cleanUiText);
+    if (report.warnings.length > 4) warnLines.push(`(+${report.warnings.length - 4} more note${report.warnings.length - 4 === 1 ? "" : "s"})`);
+    addCard("Audit Scope Notes", "WATCH", warnLines);
+  }
+
+  const validSheetNames = new Set((state.xlsxModel?.sheets ?? []).map((s) => s.name.toLowerCase()));
+  for (const c of report.checks) {
+    const tr = el("tr");
+    tr.appendChild(el("td", "mono-sm", cleanUiText(c.id)));
+    const tdDesc = el("td");
+    tdDesc.appendChild(el("div", "fw-600", cleanUiText(c.title)));
+    tdDesc.appendChild(el("div", "mono-sm muted", cleanUiText(c.detail)));
+    tr.appendChild(tdDesc);
+    tr.appendChild(el("td", "mono-sm", cleanUiText(c.expected ?? "—")));
+    tr.appendChild(el("td", "mono-sm", cleanUiText(c.actual ?? "—")));
+    const tdRefs = el("td");
+    const seenRefKeys = new Set<string>();
+    const uniqRefs = c.refs.filter((r) => {
+      const k = `${r.sheet}!${r.address}`;
+      if (seenRefKeys.has(k)) return false;
+      seenRefKeys.add(k);
+      return true;
+    });
+    if (uniqRefs.length === 0) {
+      tdRefs.appendChild(el("span", "mono-sm muted", "—"));
+    } else {
+      uniqRefs.forEach((r, idx) => {
+        if (idx > 0) tdRefs.appendChild(document.createTextNode(" "));
+        if (validSheetNames.has(r.sheet.toLowerCase())) {
+          const btn = el("button", "cell-jump-btn mono-sm", cleanUiText(`${r.sheet}!${r.address}`));
+          btn.type = "button";
+          btn.addEventListener("click", () => jumpToWorkbookCell(r.sheet, r.address));
+          tdRefs.appendChild(btn);
+        } else {
+          tdRefs.appendChild(el("span", "mono-sm muted", cleanUiText(`${r.sheet}!${r.address}`)));
+        }
+      });
+    }
+    tr.appendChild(tdRefs);
+    const tdSt = el("td");
+    tdSt.appendChild(
+      el(
+        "span",
+        `sev-badge ${c.status === "FAIL" ? "sev-red" : c.status === "WATCH" ? "sev-amber" : "sev-green"}`,
+        c.status,
+      ),
+    );
+    tr.appendChild(tdSt);
+    tbody.appendChild(tr);
+  }
+}
+
+function wireRailcarPanelEvents(): void {
+  const openBtn = document.getElementById("open-railcar-btn");
+  const closeBtn = document.getElementById("close-railcar-btn");
+  const panel = document.getElementById("railcar-panel");
+  const exportXlsxBtn = document.getElementById("railcar-export-xlsx-btn");
+  const copyMdBtn = document.getElementById("railcar-copy-md-btn");
+
+  openBtn?.addEventListener("click", () => {
+    if (!panel) return;
+    const isHidden = panel.classList.contains("hidden");
+    if (isHidden) {
+      panel.classList.remove("hidden");
+      openBtn.setAttribute("aria-expanded", "true");
+      recomputeAndRenderRailcarPanel();
+    } else {
+      closeRailcarPanel();
+    }
+  });
+  closeBtn?.addEventListener("click", () => closeRailcarPanel());
+
+  exportXlsxBtn?.addEventListener("click", () => {
+    if (!state.railcarReport) recomputeAndRenderRailcarPanel();
+    if (!state.railcarReport || state.railcarReport.overallStatus === "INCOMPLETE") return;
+    try {
+      const bytes = exportRailcarLeaseAbsAuditXlsx(state.railcarReport, state.engagement);
+      const base =
+        state.railcarReport.sourceName
+          .replace(/\.(?:xlsx|xlsm|csv|tsv|pdf)$/i, "")
+          .replace(/[^A-Za-z0-9._-]+/g, "_")
+          .replace(/^\.+/, "")
+          .slice(0, 48) || "railcar_abs";
+      triggerDownload(bytes, `${base}_Railcar_ABS_Audit.xlsx`, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+    } catch (err) {
+      showErrorBanner(`Railcar ABS .xlsx export failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  });
+
+  copyMdBtn?.addEventListener("click", async () => {
+    if (!state.railcarReport) recomputeAndRenderRailcarPanel();
+    if (!state.railcarReport || state.railcarReport.overallStatus === "INCOMPLETE") return;
+    const gen = ++railcarCopyGen;
+    if (railcarCopyTimer) {
+      clearTimeout(railcarCopyTimer);
+      railcarCopyTimer = null;
+    }
+    const md = formatRailcarLeaseAbsMarkdown(state.railcarReport)
+      .replace(/\r\n?/g, "\n")
+      .replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f\u00AD\u061C\u200B-\u200F\u2028-\u202E\u2060-\u2069\uFEFF]/g, "?");
+    copyMdBtn.textContent = "Copy Railcar Memo";
+    try {
+      await navigator.clipboard.writeText(md);
+      if (gen !== railcarCopyGen || panel?.classList.contains("hidden")) return;
+      copyMdBtn.textContent = "Copied Railcar Memo ✓";
+      if (railcarCopyTimer) clearTimeout(railcarCopyTimer);
+      railcarCopyTimer = setTimeout(() => {
+        if (gen !== railcarCopyGen) return;
+        copyMdBtn.textContent = "Copy Railcar Memo";
+        railcarCopyTimer = null;
+      }, 2000);
+    } catch {
+      if (gen === railcarCopyGen) {
+        copyMdBtn.textContent = "Copy Railcar Memo";
+        showErrorBanner("Clipboard write blocked by browser — download Railcar ABS .xlsx instead.");
       }
     }
   });

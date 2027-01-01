@@ -424,6 +424,7 @@
         <button id="open-saf-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="saf-panel" title="Audit Institutional Aviation Sustainable-Fuel (SAF) Biorefinery, IRA §45Z Clean-Fuel PTC &amp; Airline Offtake Project-Finance Models (Nameplate Throughput &amp; Utilization, Statutory §45Z Cap $1.75×(50-CI)/50 &amp; CI &lt; 50, EPC+Pre-Treatment CapEx $/gal-yr, Jet-A + Green Premium + §45Z + LCFS/RINs Revenue, Feedstock Crush CFADS, Sources=Uses &amp; LTC, DSCR/LLCR/DSRA/WALT, Feedstock &amp; Take-or-Pay Coverage &amp; Airline IG Mix — LANDMARK Super-Engine #80 · 2,150 CANONICAL Fns!!)">SAF Biorefinery</button>
         <button id="open-dac-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="dac-panel" title="Audit Institutional Direct-Air-Capture (DAC) &amp; Engineered Carbon-Removal (CDR) Project-Finance, IRA §45Q ($180/t) &amp; Frontier/Corporate AMC Offtake Models (Gross Capture vs Parasitic Emissions &amp; Net CDR Mass-Balance, Thermal GJ/t &amp; Electric kWh/t Intensity &amp; LCOC, Statutory 26 U.S.C. §45Q $180/t Seq / $130/t Util &amp; 1,000 t/yr Floor, CDR+§45Q Revenue Stack &amp; CFADS, Sources=Uses &amp; LTC, DSCR/LLCR/DSRA/WALT, EPA Class VI Injection Headroom &amp; 1,000-yr Permanence, Sorbent/Water Ops &amp; IG CDR Buyer Mix — Super-Engine #81 · 2,160 CANONICAL Fns!!)">DAC &amp; §45Q CDR</button>
         <button id="open-desal-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="desal-panel" title="Audit Institutional Desalination (SWRO) &amp; Water-Reclamation IWP/WPA Project-Finance Models (SWRO Nameplate m³/d &amp; MIGD, Availability >= 95% &amp; Mm³/yr Mass-Balance, Specific Energy SEC kWh/m³ Osmotic Floor &amp; Membrane Recovery 40-55%, EPC+Marine CapEx, WPA Two-Part Tariff Capacity >= 55% + Variable Revenue, CFADS, Sources=Uses &amp; LTC, DSCR/LLCR/DSRA, WPA Concession Tail &amp; Sovereign Water Authority IG Mix — Super-Engine #82 · 2,170 CANONICAL Fns!!)">Desalination IWP</button>
+        <button id="open-railcar-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="railcar-panel" title="Audit Institutional Railcar, Intermodal Container &amp; Freight-Rolling-Stock Operating-Lease ABS Models (Fleet Utilization >= 92%, AAR Rule 88 Age &amp; Useful Life, Appraised Fleet Value AFV &amp; Lease Revenue Tie, Full-Service Maint &amp; HM-201 Reserve to NCF Bridge, Class A/B Tranche Sum, Senior/Total LTV &amp; OC, ABS DSCR Cash-Trap/Rapid-Amort Triggers, 9-Month Liquidity Reserve LRA, Lease WALT &amp; IG Lessee Mix — Super-Engine #83 · 2,180 CANONICAL Fns!!)">Railcar ABS</button>
         <button id="open-dealroom-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="dealroom-panel" title="Run Unified 100-Pillar Institutional IC Deal-Room Diligence Suite &amp; Composite Score">IC Deal-Room Suite</button>
         <button id="open-model-diff-btn" class="mini-btn" type="button" title="Compare Excel Model v1 vs v2 cell-by-cell & formula-by-formula">Excel v1 vs v2 Diff</button>
         <button id="rollover-btn" class="mini-btn hidden" type="button">Compare Prior Q3 (Rollover)</button>
@@ -6155,6 +6156,37 @@
       </div>
     </section>
 
+    <!-- v20.8.0 (2,180 CANONICAL FUNCTIONS!! · 83rd ENTERPRISE SUPER-ENGINE!!): Interactive Railcar & Rolling-Stock Operating-Lease ABS Drawer -->
+    <section id="railcar-panel" class="panel railcar-panel hidden" role="region" aria-label="Institutional Railcar &amp; Rolling-Stock Operating-Lease ABS Audit">
+      <div class="panel-head">
+        <div class="pane-controls">
+          <h2>Railcar &amp; Rolling-Stock Operating-Lease ABS Audit</h2>
+          <span id="railcar-summary" class="mono-sm" aria-live="polite"></span>
+        </div>
+        <div class="pane-controls">
+          <button id="railcar-export-xlsx-btn" class="mini-btn" type="button" disabled>Railcar ABS .xlsx</button>
+          <button id="railcar-copy-md-btn" class="mini-btn" type="button" disabled>Copy Railcar Memo</button>
+          <button id="close-railcar-btn" class="mini-btn" type="button">Close</button>
+        </div>
+      </div>
+      <div id="railcar-summary-grid" class="covenants-grid"></div>
+      <div class="table-wrap">
+        <table class="audit-table">
+          <thead>
+            <tr>
+              <th>ID</th>
+              <th>Fleet Utilization &amp; AAR Rule 88 Life, AFV &amp; Lease Revenue, Maint/HM-201 NCF Bridge, Class A/B LTV &amp; OC, ABS DSCR Triggers, 9-Mo LRA &amp; WALT, Lessee IG Mix &amp; Tank Concentration</th>
+              <th>Expected</th>
+              <th>Actual</th>
+              <th>Cells</th>
+              <th>Status</th>
+            </tr>
+          </thead>
+          <tbody id="railcar-checks-tbody"></tbody>
+        </table>
+      </div>
+    </section>
+
     <!-- v3.0.0 / v12.2.0: Unified 100-Pillar Institutional IC Deal-Room Diligence Suite Drawer (100×1% = 100% EXACT!) -->
     <section id="dealroom-panel" class="panel dealroom-panel hidden">
       <div class="panel-head">
@@ -6430,7 +6462,7 @@
   </div>
 
   <footer class="footer">
-    <div><strong>Crossfoot v20.7.0</strong> &mdash; Automated mathematical tie-out (not a GAAP audit opinion or attestation). 100% client-side verification (<code>CSP connect-src 'none'</code>).</div>
+    <div><strong>Crossfoot v20.8.0</strong> &mdash; Automated mathematical tie-out (not a GAAP audit opinion or attestation). 100% client-side verification (<code>CSP connect-src 'none'</code>).</div>
   </footer>
 
   <script type="module" src="./main.js"></script>

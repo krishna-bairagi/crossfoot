@@ -12621,18 +12621,30 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     case "NORMSDIST":
     case "NORMSDIST_ADD":
     case "LEGACY.NORMSDIST":
+    case "COM.MICROSOFT.NORMSDIST":
     case "NORM.S.DIST":
     case "NORM.S.DIST_ADD":
     case "COM.MICROSOFT.NORM.S.DIST":
     case "LEGACY.NORM.S.DIST":
     case "NORM.S.DIST.LT":
     case "NORM.S.DIST.LT_ADD": {
-      const isComNsd = fn === "COM.MICROSOFT.NORM.S.DIST";
+      const isComLegacyNsd = fn === "COM.MICROSOFT.NORMSDIST";
+      const isComNsd = fn === "COM.MICROSOFT.NORM.S.DIST" || isComLegacyNsd;
       const isAddNsdLt = fn === "NORM.S.DIST.LT_ADD";
       const isAddNsd = fn === "NORM.S.DIST_ADD" || fn === "NORMSDIST_ADD" || isAddNsdLt || isComNsd;
-      if ((fn === "NORMSDIST" || fn === "NORMSDIST_ADD" || fn === "LEGACY.NORMSDIST" || fn === "NORM.S.DIST.LT" || isAddNsdLt) && args.length !== 1) return { status: "ERROR", errorCode: "#VALUE!" };
-      if ((fn === "NORM.S.DIST" || fn === "NORM.S.DIST_ADD" || isComNsd || fn === "LEGACY.NORM.S.DIST") && args.length !== 2) return { status: "ERROR", errorCode: "#VALUE!" };
+      if ((fn === "NORMSDIST" || fn === "NORMSDIST_ADD" || fn === "LEGACY.NORMSDIST" || isComLegacyNsd || fn === "NORM.S.DIST.LT" || isAddNsdLt) && args.length !== 1) return { status: "ERROR", errorCode: "#VALUE!" };
+      if ((fn === "NORM.S.DIST" || fn === "NORM.S.DIST_ADD" || fn === "COM.MICROSOFT.NORM.S.DIST" || fn === "LEGACY.NORM.S.DIST") && args.length !== 2) return { status: "ERROR", errorCode: "#VALUE!" };
       if ((fn === "NORM.S.DIST.LT" || isAddNsd || fn === "LEGACY.NORM.S.DIST") && args.some((a) => a.kind === "empty_arg")) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (isComLegacyNsd) {
+        const prep = prepareComStatSinglePass(args, ctx);
+        if (!prep.ok) return prep.err;
+        const zRes = evalComScalarSinglePass(args[0]!, prep.evalCtx, { allowBoolean: false });
+        if (zRes.status !== "OK") return zRes.status === "ERROR" ? cleanComErr(zRes) : { status: "UNSUPPORTED", ...(zRes.reason ? { reason: zRes.reason } : {}) };
+        const zCn = toComArithNum(zRes.value);
+        if (!zCn.ok) return { status: "ERROR", errorCode: zCn.errorCode };
+        const out = normalCdf(zCn.num);
+        return Number.isFinite(out) ? { status: "OK", value: out } : { status: "ERROR", errorCode: "#NUM!" };
+      }
       if ((isAddNsdLt || isComNsd) && args.some((a) => has3dRef(a, ctx, 0, isComNsd))) return { status: "ERROR", errorCode: "#VALUE!" };
       if (isAddNsd && args.some((a) => {
         const rn = (isAddNsdLt || isComNsd) && a.kind === "name" ? (resolveAstToRefNode(a, ctx) ?? a) : a;
@@ -12680,12 +12692,45 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     case "NORMDIST":
     case "NORMDIST_ADD":
     case "LEGACY.NORMDIST":
+    case "COM.MICROSOFT.NORMDIST":
     case "NORM.DIST":
     case "NORM.DIST_ADD":
     case "COM.MICROSOFT.NORM.DIST":
     case "LEGACY.NORM.DIST":
     case "NORM.DIST.LT":
     case "NORM.DIST.LT_ADD": {
+      const isComLegacyNd = fn === "COM.MICROSOFT.NORMDIST";
+      if (isComLegacyNd) {
+        if (args.length !== 4 || args.some((a) => a.kind === "empty_arg")) return { status: "ERROR", errorCode: "#VALUE!" };
+        const prep = prepareComStatSinglePass(args, ctx);
+        if (!prep.ok) return prep.err;
+        const ev0 = evalComScalarSinglePass(args[0]!, prep.evalCtx, { allowBoolean: false });
+        if (ev0.status !== "OK") return ev0.status === "ERROR" ? cleanComErr(ev0) : { status: "UNSUPPORTED", ...(ev0.reason ? { reason: ev0.reason } : {}) };
+        const ev1 = evalComScalarSinglePass(args[1]!, prep.evalCtx, { allowBoolean: false });
+        if (ev1.status !== "OK") return ev1.status === "ERROR" ? cleanComErr(ev1) : { status: "UNSUPPORTED", ...(ev1.reason ? { reason: ev1.reason } : {}) };
+        const ev2 = evalComScalarSinglePass(args[2]!, prep.evalCtx, { allowBoolean: false });
+        if (ev2.status !== "OK") return ev2.status === "ERROR" ? cleanComErr(ev2) : { status: "UNSUPPORTED", ...(ev2.reason ? { reason: ev2.reason } : {}) };
+        const ev3 = evalComScalarSinglePass(args[3]!, prep.evalCtx, { allowBoolean: true });
+        if (ev3.status !== "OK") return ev3.status === "ERROR" ? cleanComErr(ev3) : { status: "UNSUPPORTED", ...(ev3.reason ? { reason: ev3.reason } : {}) };
+        const xCn = toComArithNum(ev0.value);
+        if (!xCn.ok) return { status: "ERROR", errorCode: xCn.errorCode };
+        const mCn = toComArithNum(ev1.value);
+        if (!mCn.ok) return { status: "ERROR", errorCode: mCn.errorCode };
+        const sCn = toComArithNum(ev2.value);
+        if (!sCn.ok) return { status: "ERROR", errorCode: sCn.errorCode };
+        if (typeof ev3.value === "number" && !Number.isFinite(ev3.value)) return { status: "ERROR", errorCode: "#NUM!" };
+        const cum = toExcelBoolFlag(ev3.value);
+        if (cum === null) {
+          if (typeof ev3.value === "string" && /^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i.test(ev3.value.trim()) && !Number.isFinite(Number(ev3.value.trim()))) {
+            return { status: "ERROR", errorCode: "#NUM!" };
+          }
+          return { status: "ERROR", errorCode: "#VALUE!" };
+        }
+        if (sCn.num <= 0) return { status: "ERROR", errorCode: "#NUM!" };
+        const z = (xCn.num - mCn.num) / sCn.num;
+        const out = cum ? normalCdf(z) : normalPdf(z) / sCn.num;
+        return Number.isFinite(out) ? { status: "OK", value: out } : { status: "ERROR", errorCode: "#NUM!" };
+      }
       const isComNd = fn === "COM.MICROSOFT.NORM.DIST";
       const isAddNdLt = fn === "NORM.DIST.LT_ADD";
       const isLt = fn === "NORM.DIST.LT" || isAddNdLt;
@@ -12732,10 +12777,23 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     case "NORMSINV":
     case "NORMSINV_ADD":
     case "LEGACY.NORMSINV":
+    case "COM.MICROSOFT.NORMSINV":
     case "NORM.S.INV":
     case "NORM.S.INV_ADD":
     case "COM.MICROSOFT.NORM.S.INV":
     case "LEGACY.NORM.S.INV": {
+      if (fn === "COM.MICROSOFT.NORMSINV") {
+        if (args.length !== 1 || args[0]!.kind === "empty_arg") return { status: "ERROR", errorCode: "#VALUE!" };
+        const prep = prepareComStatSinglePass(args, ctx);
+        if (!prep.ok) return prep.err;
+        const pRes = evalComScalarSinglePass(args[0]!, prep.evalCtx, { allowBoolean: false });
+        if (pRes.status !== "OK") return pRes.status === "ERROR" ? cleanComErr(pRes) : { status: "UNSUPPORTED", ...(pRes.reason ? { reason: pRes.reason } : {}) };
+        const pCn = toComArithNum(pRes.value);
+        if (!pCn.ok) return { status: "ERROR", errorCode: pCn.errorCode };
+        if (pCn.num <= 0 || pCn.num >= 1) return { status: "ERROR", errorCode: "#NUM!" };
+        const out = normalInvCdf(pCn.num);
+        return Number.isFinite(out) ? { status: "OK", value: out } : { status: "ERROR", errorCode: "#NUM!" };
+      }
       const isComNsi = fn === "COM.MICROSOFT.NORM.S.INV";
       const isAddNsi = fn === "NORM.S.INV_ADD" || fn === "NORMSINV_ADD" || isComNsi;
       if (args.length !== 1) return { status: "ERROR", errorCode: "#VALUE!" };
@@ -12764,10 +12822,31 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     case "NORMINV":
     case "NORMINV_ADD":
     case "LEGACY.NORMINV":
+    case "COM.MICROSOFT.NORMINV":
     case "NORM.INV":
     case "NORM.INV_ADD":
     case "COM.MICROSOFT.NORM.INV":
     case "LEGACY.NORM.INV": {
+      if (fn === "COM.MICROSOFT.NORMINV") {
+        if (args.length !== 3 || args.some((a) => a.kind === "empty_arg")) return { status: "ERROR", errorCode: "#VALUE!" };
+        const prep = prepareComStatSinglePass(args, ctx);
+        if (!prep.ok) return prep.err;
+        const ev0 = evalComScalarSinglePass(args[0]!, prep.evalCtx, { allowBoolean: false });
+        if (ev0.status !== "OK") return ev0.status === "ERROR" ? cleanComErr(ev0) : { status: "UNSUPPORTED", ...(ev0.reason ? { reason: ev0.reason } : {}) };
+        const ev1 = evalComScalarSinglePass(args[1]!, prep.evalCtx, { allowBoolean: false });
+        if (ev1.status !== "OK") return ev1.status === "ERROR" ? cleanComErr(ev1) : { status: "UNSUPPORTED", ...(ev1.reason ? { reason: ev1.reason } : {}) };
+        const ev2 = evalComScalarSinglePass(args[2]!, prep.evalCtx, { allowBoolean: false });
+        if (ev2.status !== "OK") return ev2.status === "ERROR" ? cleanComErr(ev2) : { status: "UNSUPPORTED", ...(ev2.reason ? { reason: ev2.reason } : {}) };
+        const pCn = toComArithNum(ev0.value);
+        if (!pCn.ok) return { status: "ERROR", errorCode: pCn.errorCode };
+        const mCn = toComArithNum(ev1.value);
+        if (!mCn.ok) return { status: "ERROR", errorCode: mCn.errorCode };
+        const sCn = toComArithNum(ev2.value);
+        if (!sCn.ok) return { status: "ERROR", errorCode: sCn.errorCode };
+        if (pCn.num <= 0 || pCn.num >= 1 || sCn.num <= 0) return { status: "ERROR", errorCode: "#NUM!" };
+        const out = mCn.num + sCn.num * normalInvCdf(pCn.num);
+        return Number.isFinite(out) ? { status: "OK", value: out } : { status: "ERROR", errorCode: "#NUM!" };
+      }
       const isComNi = fn === "COM.MICROSOFT.NORM.INV";
       const isAddNi = fn === "NORM.INV_ADD" || fn === "NORMINV_ADD" || isComNi;
       if (args.length !== 3) return { status: "ERROR", errorCode: "#VALUE!" };
@@ -12807,12 +12886,33 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     case "LOGNORMDIST":
     case "LOGNORMDIST_ADD":
     case "LEGACY.LOGNORMDIST":
+    case "COM.MICROSOFT.LOGNORMDIST":
     case "LOGNORM.DIST":
     case "LOGNORM.DIST_ADD":
     case "COM.MICROSOFT.LOGNORM.DIST":
     case "LEGACY.LOGNORM.DIST":
     case "LOGNORM.DIST.LT":
     case "LOGNORM.DIST.LT_ADD": {
+      if (fn === "COM.MICROSOFT.LOGNORMDIST") {
+        if (args.length !== 3 || args.some((a) => a.kind === "empty_arg")) return { status: "ERROR", errorCode: "#VALUE!" };
+        const prep = prepareComStatSinglePass(args, ctx);
+        if (!prep.ok) return prep.err;
+        const ev0 = evalComScalarSinglePass(args[0]!, prep.evalCtx, { allowBoolean: false });
+        if (ev0.status !== "OK") return ev0.status === "ERROR" ? cleanComErr(ev0) : { status: "UNSUPPORTED", ...(ev0.reason ? { reason: ev0.reason } : {}) };
+        const ev1 = evalComScalarSinglePass(args[1]!, prep.evalCtx, { allowBoolean: false });
+        if (ev1.status !== "OK") return ev1.status === "ERROR" ? cleanComErr(ev1) : { status: "UNSUPPORTED", ...(ev1.reason ? { reason: ev1.reason } : {}) };
+        const ev2 = evalComScalarSinglePass(args[2]!, prep.evalCtx, { allowBoolean: false });
+        if (ev2.status !== "OK") return ev2.status === "ERROR" ? cleanComErr(ev2) : { status: "UNSUPPORTED", ...(ev2.reason ? { reason: ev2.reason } : {}) };
+        const xCn = toComArithNum(ev0.value);
+        if (!xCn.ok) return { status: "ERROR", errorCode: xCn.errorCode };
+        const mCn = toComArithNum(ev1.value);
+        if (!mCn.ok) return { status: "ERROR", errorCode: mCn.errorCode };
+        const sCn = toComArithNum(ev2.value);
+        if (!sCn.ok) return { status: "ERROR", errorCode: sCn.errorCode };
+        if (xCn.num <= 0 || sCn.num <= 0) return { status: "ERROR", errorCode: "#NUM!" };
+        const out = normalCdf((Math.log(xCn.num) - mCn.num) / sCn.num);
+        return Number.isFinite(out) ? { status: "OK", value: out } : { status: "ERROR", errorCode: "#NUM!" };
+      }
       const isComLnd = fn === "COM.MICROSOFT.LOGNORM.DIST";
       const isAddLndLt = fn === "LOGNORM.DIST.LT_ADD";
       const isAddLnd = fn === "LOGNORM.DIST_ADD" || fn === "LOGNORMDIST_ADD" || isAddLndLt || isComLnd;
@@ -12860,6 +12960,7 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     case "LOGINV":
     case "LOGINV_ADD":
     case "LEGACY.LOGINV":
+    case "COM.MICROSOFT.LOGINV":
     case "LOGNORMINV":
     case "LOGNORMINV_ADD":
     case "LEGACY.LOGNORMINV":
@@ -12867,6 +12968,26 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     case "LOGNORM.INV_ADD":
     case "COM.MICROSOFT.LOGNORM.INV":
     case "LEGACY.LOGNORM.INV": {
+      if (fn === "COM.MICROSOFT.LOGINV") {
+        if (args.length !== 3 || args.some((a) => a.kind === "empty_arg")) return { status: "ERROR", errorCode: "#VALUE!" };
+        const prep = prepareComStatSinglePass(args, ctx);
+        if (!prep.ok) return prep.err;
+        const ev0 = evalComScalarSinglePass(args[0]!, prep.evalCtx, { allowBoolean: false });
+        if (ev0.status !== "OK") return ev0.status === "ERROR" ? cleanComErr(ev0) : { status: "UNSUPPORTED", ...(ev0.reason ? { reason: ev0.reason } : {}) };
+        const ev1 = evalComScalarSinglePass(args[1]!, prep.evalCtx, { allowBoolean: false });
+        if (ev1.status !== "OK") return ev1.status === "ERROR" ? cleanComErr(ev1) : { status: "UNSUPPORTED", ...(ev1.reason ? { reason: ev1.reason } : {}) };
+        const ev2 = evalComScalarSinglePass(args[2]!, prep.evalCtx, { allowBoolean: false });
+        if (ev2.status !== "OK") return ev2.status === "ERROR" ? cleanComErr(ev2) : { status: "UNSUPPORTED", ...(ev2.reason ? { reason: ev2.reason } : {}) };
+        const pCn = toComArithNum(ev0.value);
+        if (!pCn.ok) return { status: "ERROR", errorCode: pCn.errorCode };
+        const mCn = toComArithNum(ev1.value);
+        if (!mCn.ok) return { status: "ERROR", errorCode: mCn.errorCode };
+        const sCn = toComArithNum(ev2.value);
+        if (!sCn.ok) return { status: "ERROR", errorCode: sCn.errorCode };
+        if (pCn.num <= 0 || pCn.num >= 1 || sCn.num <= 0) return { status: "ERROR", errorCode: "#NUM!" };
+        const out = Math.exp(mCn.num + sCn.num * normalInvCdf(pCn.num));
+        return Number.isFinite(out) ? { status: "OK", value: out } : { status: "ERROR", errorCode: "#NUM!" };
+      }
       const isComLni = fn === "COM.MICROSOFT.LOGNORM.INV";
       const isAddLni = fn === "LOGNORM.INV_ADD" || fn === "LOGINV_ADD" || fn === "LOGNORMINV_ADD" || isComLni;
       if ((fn === "LOGNORMINV_ADD" || isComLni) && args.some((a) => has3dRef(a, ctx, 0, isComLni, undefined, isComLni))) return { status: "ERROR", errorCode: "#VALUE!" };
@@ -13467,12 +13588,72 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     case "GAMMADIST":
     case "GAMMADIST_ADD":
     case "LEGACY.GAMMADIST":
+    case "COM.MICROSOFT.GAMMADIST":
     case "GAMMA.DIST":
     case "GAMMA.DIST_ADD":
     case "COM.MICROSOFT.GAMMA.DIST":
     case "LEGACY.GAMMA.DIST":
     case "GAMMA.DIST.LT":
     case "GAMMA.DIST.LT_ADD": {
+      if (fn === "COM.MICROSOFT.GAMMADIST") {
+        if (args.length !== 4 || args.some((a) => a.kind === "empty_arg")) return { status: "ERROR", errorCode: "#VALUE!" };
+        const prep = prepareComStatSinglePass(args, ctx);
+        if (!prep.ok) return prep.err;
+        const ev0 = evalComScalarSinglePass(args[0]!, prep.evalCtx, { allowBoolean: false });
+        if (ev0.status !== "OK") return ev0.status === "ERROR" ? cleanComErr(ev0) : { status: "UNSUPPORTED", ...(ev0.reason ? { reason: ev0.reason } : {}) };
+        const ev1 = evalComScalarSinglePass(args[1]!, prep.evalCtx, { allowBoolean: false });
+        if (ev1.status !== "OK") return ev1.status === "ERROR" ? cleanComErr(ev1) : { status: "UNSUPPORTED", ...(ev1.reason ? { reason: ev1.reason } : {}) };
+        const ev2 = evalComScalarSinglePass(args[2]!, prep.evalCtx, { allowBoolean: false });
+        if (ev2.status !== "OK") return ev2.status === "ERROR" ? cleanComErr(ev2) : { status: "UNSUPPORTED", ...(ev2.reason ? { reason: ev2.reason } : {}) };
+        const ev3 = evalComScalarSinglePass(args[3]!, prep.evalCtx, { allowBoolean: true });
+        if (ev3.status !== "OK") return ev3.status === "ERROR" ? cleanComErr(ev3) : { status: "UNSUPPORTED", ...(ev3.reason ? { reason: ev3.reason } : {}) };
+        const xCn = toComArithNum(ev0.value);
+        if (!xCn.ok) return { status: "ERROR", errorCode: xCn.errorCode };
+        const aCn = toComArithNum(ev1.value);
+        if (!aCn.ok) return { status: "ERROR", errorCode: aCn.errorCode };
+        const bCn = toComArithNum(ev2.value);
+        if (!bCn.ok) return { status: "ERROR", errorCode: bCn.errorCode };
+        if (typeof ev3.value === "number" && !Number.isFinite(ev3.value)) return { status: "ERROR", errorCode: "#NUM!" };
+        const cum = toExcelBoolFlag(ev3.value);
+        if (cum === null) {
+          if (typeof ev3.value === "string" && /^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i.test(ev3.value.trim()) && !Number.isFinite(Number(ev3.value.trim()))) {
+            return { status: "ERROR", errorCode: "#NUM!" };
+          }
+          return { status: "ERROR", errorCode: "#VALUE!" };
+        }
+        const x = xCn.num, alpha = aCn.num, beta = bCn.num;
+        if (x < 0 || alpha <= 0 || beta <= 0) return { status: "ERROR", errorCode: "#NUM!" };
+        if (cum) {
+          const out = x === 0 ? 0 : gammaP(alpha, x / beta);
+          return Number.isFinite(out) ? { status: "OK", value: out } : { status: "ERROR", errorCode: "#NUM!" };
+        }
+        if (x === 0) {
+          if (alpha === 1) {
+            const v = 1 / beta;
+            return Number.isFinite(v) ? { status: "OK", value: v } : { status: "ERROR", errorCode: "#NUM!" };
+          }
+          return alpha > 1 ? { status: "OK", value: 0 } : { status: "ERROR", errorCode: "#NUM!" };
+        }
+        let logPdf: number;
+        if (alpha >= 1e6) {
+          const ratio = x / (alpha * beta);
+          if (ratio < 1e-12) {
+            const logRatio = Math.log(x) - Math.log(alpha) - Math.log(beta);
+            logPdf = -0.5 * Math.log(2 * Math.PI * alpha) - Math.log(beta) - 1 / (12 * alpha) + (alpha - 1) * logRatio + alpha * (1 - ratio);
+          } else {
+            const delta = ratio - 1;
+            const core =
+              Math.abs(delta) < 1e-3
+                ? -alpha * delta * delta * (0.5 - delta * (1 / 3 - delta * (0.25 - delta * (0.2 - delta / 6))))
+                : alpha * (Math.log1p(delta) - delta);
+            logPdf = -0.5 * Math.log(2 * Math.PI * alpha) - Math.log(beta) - 1 / (12 * alpha) - Math.log1p(delta) + core;
+          }
+        } else {
+          logPdf = (alpha - 1) * Math.log(x) - x / beta - alpha * Math.log(beta) - gammaLnLanczos(alpha);
+        }
+        const out = logPdf < -745 ? 0 : Math.exp(logPdf);
+        return Number.isFinite(out) ? { status: "OK", value: out } : { status: "ERROR", errorCode: "#NUM!" };
+      }
       const isComGamma = fn === "COM.MICROSOFT.GAMMA.DIST";
       const isAddGammaLt = fn === "GAMMA.DIST.LT_ADD";
       const isAddGamma = fn === "GAMMA.DIST_ADD" || fn === "GAMMADIST_ADD" || isAddGammaLt || isComGamma;
@@ -13521,7 +13702,10 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
         return Number.isFinite(out) ? { status: "OK", value: out } : { status: "ERROR", errorCode: "#NUM!" };
       }
       if (x === 0) {
-        if (alpha === 1) return { status: "OK", value: 1 / beta };
+        if (alpha === 1) {
+          const v = 1 / beta;
+          return Number.isFinite(v) ? { status: "OK", value: v } : { status: "ERROR", errorCode: "#NUM!" };
+        }
         if (alpha > 1) return { status: "OK", value: 0 };
         return { status: "ERROR", errorCode: "#NUM!" };
       }
@@ -13638,12 +13822,57 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     case "BINOMDIST":
     case "BINOMDIST_ADD":
     case "LEGACY.BINOMDIST":
+    case "COM.MICROSOFT.BINOMDIST":
     case "BINOM.DIST":
     case "BINOM.DIST_ADD":
     case "COM.MICROSOFT.BINOM.DIST":
     case "LEGACY.BINOM.DIST":
     case "BINOM.DIST.LT":
     case "BINOM.DIST.LT_ADD": {
+      if (fn === "COM.MICROSOFT.BINOMDIST") {
+        if (args.length !== 4 || args.some((a) => a.kind === "empty_arg")) return { status: "ERROR", errorCode: "#VALUE!" };
+        const prep = prepareComStatSinglePass(args, ctx);
+        if (!prep.ok) return prep.err;
+        const ev0 = evalComScalarSinglePass(args[0]!, prep.evalCtx, { allowBoolean: false });
+        if (ev0.status !== "OK") return ev0.status === "ERROR" ? cleanComErr(ev0) : { status: "UNSUPPORTED", ...(ev0.reason ? { reason: ev0.reason } : {}) };
+        const ev1 = evalComScalarSinglePass(args[1]!, prep.evalCtx, { allowBoolean: false });
+        if (ev1.status !== "OK") return ev1.status === "ERROR" ? cleanComErr(ev1) : { status: "UNSUPPORTED", ...(ev1.reason ? { reason: ev1.reason } : {}) };
+        const ev2 = evalComScalarSinglePass(args[2]!, prep.evalCtx, { allowBoolean: false });
+        if (ev2.status !== "OK") return ev2.status === "ERROR" ? cleanComErr(ev2) : { status: "UNSUPPORTED", ...(ev2.reason ? { reason: ev2.reason } : {}) };
+        const ev3 = evalComScalarSinglePass(args[3]!, prep.evalCtx, { allowBoolean: true });
+        if (ev3.status !== "OK") return ev3.status === "ERROR" ? cleanComErr(ev3) : { status: "UNSUPPORTED", ...(ev3.reason ? { reason: ev3.reason } : {}) };
+        const kCn = toComArithNum(ev0.value);
+        if (!kCn.ok) return { status: "ERROR", errorCode: kCn.errorCode };
+        const nCn = toComArithNum(ev1.value);
+        if (!nCn.ok) return { status: "ERROR", errorCode: nCn.errorCode };
+        const pCn = toComArithNum(ev2.value);
+        if (!pCn.ok) return { status: "ERROR", errorCode: pCn.errorCode };
+        if (typeof ev3.value === "number" && !Number.isFinite(ev3.value)) return { status: "ERROR", errorCode: "#NUM!" };
+        const cum = toExcelBoolFlag(ev3.value);
+        if (cum === null) {
+          if (typeof ev3.value === "string" && /^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i.test(ev3.value.trim()) && !Number.isFinite(Number(ev3.value.trim()))) {
+            return { status: "ERROR", errorCode: "#NUM!" };
+          }
+          return { status: "ERROR", errorCode: "#VALUE!" };
+        }
+        if (kCn.num < 0 || nCn.num < 0 || pCn.num < 0 || pCn.num > 1) return { status: "ERROR", errorCode: "#NUM!" };
+        const k = Math.trunc(kCn.num), n = Math.trunc(nCn.num), p = pCn.num;
+        if (k > n) return { status: "ERROR", errorCode: "#NUM!" };
+        if (p === 0) return { status: "OK", value: cum ? 1 : k === 0 ? 1 : 0 };
+        if (p === 1) return { status: "OK", value: k === n ? 1 : 0 };
+        if (n === 0 || (cum && k === n)) return { status: "OK", value: 1 };
+        if (n > 100_000) return { status: "UNSUPPORTED", reason: `BINOMDIST trials (${n}) exceeds 100,000 safety cap.` };
+        const pmf = (j: number) => Math.min(1, Math.max(0, Math.exp(gammaLnLanczos(n + 1) - gammaLnLanczos(j + 1) - gammaLnLanczos(n - j + 1) + j * Math.log(p) + (n - j) * Math.log1p(-p))));
+        if (!cum) return { status: "OK", value: pmf(k) };
+        if (k <= n - k - 1) {
+          let acc = 0;
+          for (let j = 0; j <= k; j++) acc += pmf(j);
+          return { status: "OK", value: Math.min(1, Math.max(0, acc)) };
+        }
+        let tail = 0;
+        for (let j = k + 1; j <= n; j++) tail += pmf(j);
+        return { status: "OK", value: Math.min(1, Math.max(0, 1 - tail)) };
+      }
       const isComBinom = fn === "COM.MICROSOFT.BINOM.DIST";
       const isAddBinomLt = fn === "BINOM.DIST.LT_ADD";
       const isAddBinom = fn === "BINOM.DIST_ADD" || fn === "BINOMDIST_ADD" || isAddBinomLt || isComBinom;
@@ -13717,12 +13946,59 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     case "POISSON":
     case "POISSON_ADD":
     case "LEGACY.POISSON":
+    case "COM.MICROSOFT.POISSON":
     case "POISSON.DIST":
     case "POISSON.DIST_ADD":
     case "COM.MICROSOFT.POISSON.DIST":
     case "LEGACY.POISSON.DIST":
     case "POISSON.DIST.LT":
     case "POISSON.DIST.LT_ADD": {
+      if (fn === "COM.MICROSOFT.POISSON") {
+        if (args.length !== 3 || args.some((a) => a.kind === "empty_arg")) return { status: "ERROR", errorCode: "#VALUE!" };
+        const prep = prepareComStatSinglePass(args, ctx);
+        if (!prep.ok) return prep.err;
+        const ev0 = evalComScalarSinglePass(args[0]!, prep.evalCtx, { allowBoolean: false });
+        if (ev0.status !== "OK") return ev0.status === "ERROR" ? cleanComErr(ev0) : { status: "UNSUPPORTED", ...(ev0.reason ? { reason: ev0.reason } : {}) };
+        const ev1 = evalComScalarSinglePass(args[1]!, prep.evalCtx, { allowBoolean: false });
+        if (ev1.status !== "OK") return ev1.status === "ERROR" ? cleanComErr(ev1) : { status: "UNSUPPORTED", ...(ev1.reason ? { reason: ev1.reason } : {}) };
+        const ev2 = evalComScalarSinglePass(args[2]!, prep.evalCtx, { allowBoolean: true });
+        if (ev2.status !== "OK") return ev2.status === "ERROR" ? cleanComErr(ev2) : { status: "UNSUPPORTED", ...(ev2.reason ? { reason: ev2.reason } : {}) };
+        const kCn = toComArithNum(ev0.value);
+        if (!kCn.ok) return { status: "ERROR", errorCode: kCn.errorCode };
+        const mCn = toComArithNum(ev1.value);
+        if (!mCn.ok) return { status: "ERROR", errorCode: mCn.errorCode };
+        if (typeof ev2.value === "number" && !Number.isFinite(ev2.value)) return { status: "ERROR", errorCode: "#NUM!" };
+        const cum = toExcelBoolFlag(ev2.value);
+        if (cum === null) {
+          if (typeof ev2.value === "string" && /^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i.test(ev2.value.trim()) && !Number.isFinite(Number(ev2.value.trim()))) {
+            return { status: "ERROR", errorCode: "#NUM!" };
+          }
+          return { status: "ERROR", errorCode: "#VALUE!" };
+        }
+        if (kCn.num < 0 || mCn.num < 0) return { status: "ERROR", errorCode: "#NUM!" };
+        const k = Math.trunc(kCn.num), mean = mCn.num;
+        if (mean === 0) return { status: "OK", value: cum ? 1 : k === 0 ? 1 : 0 };
+        const computeComPoisPmf = (): number => {
+          let logPmf: number;
+          if (k >= 1e6) {
+            const delta = mean / k - 1;
+            const core =
+              Math.abs(delta) < 1e-3
+                ? -k * delta * delta * (0.5 - delta * (1 / 3 - delta * (0.25 - delta * (0.2 - delta / 6))))
+                : k * (Math.log1p(delta) - delta);
+            logPmf = -0.5 * Math.log(2 * Math.PI * k) - (k < 1e12 ? 1 / (12 * k) : 0) + core;
+          } else {
+            logPmf = k * Math.log(mean) - mean - gammaLnLanczos(k + 1);
+          }
+          return logPmf < -745 ? 0 : Math.min(1, Math.max(0, Math.exp(logPmf)));
+        };
+        if (!cum) {
+          const out = computeComPoisPmf();
+          return Number.isFinite(out) ? { status: "OK", value: out } : { status: "ERROR", errorCode: "#NUM!" };
+        }
+        const out = k >= 1e12 ? Math.min(1, gammaQ(k, mean) + computeComPoisPmf()) : gammaQ(k + 1, mean);
+        return Number.isFinite(out) ? { status: "OK", value: Math.min(1, Math.max(0, out)) } : { status: "ERROR", errorCode: "#NUM!" };
+      }
       const isComPois = fn === "COM.MICROSOFT.POISSON.DIST";
       const isAddPoisLt = fn === "POISSON.DIST.LT_ADD";
       const isAddPois = fn === "POISSON.DIST_ADD" || fn === "POISSON_ADD" || isAddPoisLt || isComPois;
@@ -15634,7 +15910,29 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     case "LEGACY.GAMMA.INV":
     case "GAMMAINV":
     case "GAMMAINV_ADD":
-    case "LEGACY.GAMMAINV": {
+    case "LEGACY.GAMMAINV":
+    case "COM.MICROSOFT.GAMMAINV": {
+      if (fn === "COM.MICROSOFT.GAMMAINV") {
+        if (args.length !== 3 || args.some((a) => a.kind === "empty_arg")) return { status: "ERROR", errorCode: "#VALUE!" };
+        const prep = prepareComStatSinglePass(args, ctx);
+        if (!prep.ok) return prep.err;
+        const ev0 = evalComScalarSinglePass(args[0]!, prep.evalCtx, { allowBoolean: false });
+        if (ev0.status !== "OK") return ev0.status === "ERROR" ? cleanComErr(ev0) : { status: "UNSUPPORTED", ...(ev0.reason ? { reason: ev0.reason } : {}) };
+        const ev1 = evalComScalarSinglePass(args[1]!, prep.evalCtx, { allowBoolean: false });
+        if (ev1.status !== "OK") return ev1.status === "ERROR" ? cleanComErr(ev1) : { status: "UNSUPPORTED", ...(ev1.reason ? { reason: ev1.reason } : {}) };
+        const ev2 = evalComScalarSinglePass(args[2]!, prep.evalCtx, { allowBoolean: false });
+        if (ev2.status !== "OK") return ev2.status === "ERROR" ? cleanComErr(ev2) : { status: "UNSUPPORTED", ...(ev2.reason ? { reason: ev2.reason } : {}) };
+        const pCn = toComArithNum(ev0.value);
+        if (!pCn.ok) return { status: "ERROR", errorCode: pCn.errorCode };
+        const aCn = toComArithNum(ev1.value);
+        if (!aCn.ok) return { status: "ERROR", errorCode: aCn.errorCode };
+        const bCn = toComArithNum(ev2.value);
+        if (!bCn.ok) return { status: "ERROR", errorCode: bCn.errorCode };
+        if (pCn.num < 0 || pCn.num >= 1 || aCn.num <= 0 || bCn.num <= 0) return { status: "ERROR", errorCode: "#NUM!" };
+        if (pCn.num === 0) return { status: "OK", value: 0 };
+        const out = bCn.num * gammaInvTail(pCn.num, aCn.num, false);
+        return Number.isFinite(out) ? { status: "OK", value: out } : { status: "ERROR", errorCode: "#NUM!" };
+      }
       const isComGammaInv = fn === "COM.MICROSOFT.GAMMA.INV";
       const isAddGammaInv = fn === "GAMMA.INV_ADD" || fn === "GAMMAINV_ADD" || isComGammaInv;
       if (args.length !== 3) return { status: "ERROR", errorCode: "#VALUE!" };

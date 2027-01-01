@@ -191,4 +191,5 @@ export * from "./geothermalEgsEngine.ts";
 export * from "./safBiorefineryEngine.ts";
 export * from "./dacCarbonRemovalEngine.ts";
 export * from "./desalinationWaterEngine.ts";
+export * from "./railcarLeaseAbsEngine.ts";
 export * from "./dealRoom.ts";

@@ -326,6 +326,7 @@ import {
   type SafAuditReport,
   type DacAuditReport,
   type DesalAuditReport,
+  type RailcarAbsAuditReport,
   type SaasCohortAuditReport,
   type EngagementMetadata,
   type ForensicAuditReport,
@@ -30356,5 +30357,159 @@ export function exportDesalinationWaterAuditXlsx(
   return buildCleanXlsxBytes([
     { name: "_Crossfoot_Desal_IWP", rows: [...metaRows, ...summaryRows, ...checkRows, ...warningRows] },
     { name: "_Crossfoot_Desal_Offtakers", rows: offtakerRows },
+  ]);
+}
+
+/**
+ * Export Institutional Railcar & Rolling-Stock Operating-Lease ABS Audit
+ * to live-formula 2-tab `.xlsx` (`_Crossfoot_Railcar_ABS` + `_Crossfoot_Railcar_Lessees`).
+ */
+export function exportRailcarLeaseAbsAuditXlsx(
+  report: RailcarAbsAuditReport,
+  engagement?: EngagementMetadata,
+): Uint8Array {
+  const safeText = (v: unknown): string => {
+    const clean = String(v ?? "")
+      .replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g, " ")
+      .replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f\u00AD\u061C\u200B-\u200F\u2028-\u202E\u2060-\u2069\uFEFF]/g, "")
+      .replace(/\s+/g, " ")
+      .trim()
+      .slice(0, 32_760);
+    return /^[=+\-@\t\r]/.test(clean) ? `'${clean}` : clean;
+  };
+  const ccy = report.currency || "USD";
+  const isZeroDec = ccy === "JPY" || ccy === "KRW";
+  const moneyStyleIdx = ccy === "USD" ? 7 : isZeroDec ? 8 : 5;
+  const pctStyleIdx = 4;
+  const decStyleIdx = 5;
+  const rateStyleIdx = ccy === "USD" ? 7 : isZeroDec ? moneyStyleIdx : decStyleIdx;
+
+  const moneyCell = (v: number | undefined): SimpleSheetInput["rows"][number][number] =>
+    v !== undefined && Number.isFinite(v) ? { value: isZeroDec ? Math.round(v) : v, styleIdx: moneyStyleIdx } : "—";
+  const rateCell = (v: number | undefined): SimpleSheetInput["rows"][number][number] =>
+    v !== undefined && Number.isFinite(v) ? { value: isZeroDec ? Math.round(v) : v, styleIdx: rateStyleIdx } : "—";
+  const pctCell = (v: number | undefined): SimpleSheetInput["rows"][number][number] =>
+    v !== undefined && Number.isFinite(v) ? { value: v / 100, styleIdx: pctStyleIdx } : "—";
+  const decCell = (v: number | undefined): SimpleSheetInput["rows"][number][number] =>
+    v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: decStyleIdx } : "—";
+
+  const m = report.metrics;
+  const metaRows: SimpleSheetInput["rows"] = [
+    ["Crossfoot Institutional Railcar & Rolling-Stock Operating-Lease ABS Audit", safeText(`v${report.engineVersion}`)],
+    ["Railcar ABS Trust / Series", safeText(engagement?.clientName || report.sourceName)],
+    ["Period / Currency", safeText(`${engagement?.engagementPeriod || report.periodLabel} (${ccy})`)],
+    ["Prepared By / Reviewer", safeText(`${engagement?.preparedBy || "Crossfoot Engine"} / ${engagement?.reviewer || "Transportation ABS & Rail Finance Desk"}`)],
+    ["Railcar ABS Integrity Score / Verdict", `${m.railcarScore}/100 (${m.railcarGrade}) · ${report.overallStatus}`],
+    ["Total Fleet (Cars) / Utilization (%) / WA Age (yrs) / WA RUL (yrs)", decCell(m.totalFleetCars), pctCell(m.fleetUtilizationPct), decCell(m.waFleetAgeYrs), decCell(m.waRemainingUsefulLifeYrs)],
+    [`Appraised Fleet Value (AFV) / Monthly Rent (${ccy}/mo) / Total ABS Notes / Total LTV (%)`, moneyCell(m.appraisedFleetValue), rateCell(m.avgMonthlyLeaseRate), moneyCell(m.totalAbsNotes), pctCell(m.totalLtvPct)],
+    [],
+  ];
+
+  const firstCheckRow = metaRows.length + 13; // 21
+  const lastCheckRow = Math.max(firstCheckRow, firstCheckRow + report.checks.length - 1);
+  const hasChecks = report.checks.length > 0;
+  const fTotal = hasChecks ? `=COUNTA(A${firstCheckRow}:A${lastCheckRow})` : "=0";
+  const fPass = hasChecks ? `=COUNTIF(F${firstCheckRow}:F${lastCheckRow},"PASS")` : "=0";
+  const fWarn = hasChecks ? `=COUNTIF(F${firstCheckRow}:F${lastCheckRow},"WATCH")` : "=0";
+  const fFail = hasChecks ? `=COUNTIF(F${firstCheckRow}:F${lastCheckRow},"FAIL")` : "=0";
+
+  const summaryRows: SimpleSheetInput["rows"] = [
+    ["Metric", "Value", "Formula / Metric 2", "Metric 3", "Metric 4"],
+    ["Total Checks Evaluated", { formula: fTotal, value: report.checks.length }, "Live COUNTA over Railcar ABS proof ledger"],
+    ["PASS Checks", { formula: fPass, value: report.passCount }, "Live COUNTIF = PASS"],
+    ["WATCH Checks", { formula: fWarn, value: report.watchCount }, "Live COUNTIF = WATCH"],
+    ["FAIL Checks", { formula: fFail, value: report.failCount }, "Live COUNTIF = FAIL"],
+    ["Live Formula Verdict", { formula: `=IF(B10=0,"INCOMPLETE",IF(B13>0,"FAIL",IF(B12>0,"WATCH","PASS")))`, value: report.overallStatus }, "Auto-recalculates in Excel & Calc"],
+    ["Gross Lease Revenue / Fleet Expenses / Net Cash Flow (NCF) / Maint Burden (%)", moneyCell(m.totalGrossRevenue), moneyCell(m.totalFleetExpenses), moneyCell(m.netCashFlow), pctCell(m.maintenanceToRevPct)],
+    ["ABS DSCR (x) / 9-Mo LRA Runway (mos) / Lease WALT (yrs) / OC Cushion (%)", decCell(m.absDscr), decCell(m.liquidityReserveMonths), decCell(m.leaseWaltYrs), pctCell(m.overcollateralizationPct)],
+    ["Senior LTV (%) / Tank Car Share (%) / IG Lessees (%) / Top Lessee (%)", pctCell(m.seniorLtvPct), pctCell(m.tankCarSharePct), pctCell(m.igLesseeSharePct), pctCell(m.maxLesseeSharePct)],
+    ["Railcar ABS Audit Scope", "Fleet Utilization & Car Rollforward · AAR Rule 88 Age/Useful Life · AFV & Lease Revenue Tie · Full-Service Maint/HM-201 Reserve to NCF Bridge · Class A/B Tranche Sum, Senior/Total LTV & OC · DSCR Cash-Trap/Rapid-Amort Triggers · 9-Month Liquidity Reserve (LRA) & WALT · Subsidiary-Normalized Lessee IG Mix & Tank Concentration", "Crossfoot v20.8.0 · 83rd Super-Engine · 2,180 Canonical Functions"],
+    [],
+    ["Check ID", "Category", "Proof / Check", "Expected", "Actual", "Status", "Source Refs", "Detail"],
+  ];
+
+  const checkRows: SimpleSheetInput["rows"] = report.checks.map((c) => {
+    const uniqRefs = [...new Set(c.refs.map((r) => `${r.sheet}!${r.address}`))];
+    return [
+      safeText(c.id),
+      safeText(c.category),
+      safeText(c.title),
+      safeText(c.expected ?? "—"),
+      safeText(c.actual ?? "—"),
+      safeText(c.status),
+      safeText(uniqRefs.join(", ") || "—"),
+      safeText(c.detail),
+    ];
+  });
+
+  const lesseeRows: SimpleSheetInput["rows"] = [
+    ["Railcar Lessee", "Lessee Group", "Credit Rating", "IG", "Cars", `Monthly Rent (${ccy}/mo)`, "Share (%)"],
+  ];
+
+  if (report.lessees.length > 0) {
+    let sumCars = 0;
+    let hasCars = false;
+    let sumSh = 0;
+    let hasSh = false;
+    let sumRentW = 0;
+    let allRent = true;
+    const firstRow = 2;
+    for (const o of report.lessees) {
+      if (o.carCount !== undefined && Number.isFinite(o.carCount)) {
+        sumCars += o.carCount;
+        hasCars = true;
+        if (o.monthlyRatePerCar !== undefined && Number.isFinite(o.monthlyRatePerCar)) {
+          sumRentW += o.carCount * o.monthlyRatePerCar;
+        } else {
+          allRent = false;
+        }
+      } else {
+        allRent = false;
+      }
+      if (o.sharePct !== undefined && Number.isFinite(o.sharePct)) {
+        sumSh += o.sharePct;
+        hasSh = true;
+      }
+      lesseeRows.push([
+        safeText(o.lessee) || "—",
+        safeText(o.lesseeGroup) || "—",
+        safeText(o.creditRating ?? "—"),
+        o.isInvestmentGrade === true ? "Yes" : o.isInvestmentGrade === false ? "No" : "Unrated",
+        decCell(o.carCount),
+        rateCell(o.monthlyRatePerCar),
+        pctCell(o.sharePct),
+      ]);
+    }
+    const lastRow = firstRow + report.lessees.length - 1;
+    const waRent = hasCars && allRent && sumCars > 0 ? sumRentW / sumCars : undefined;
+    lesseeRows.push([
+      "Total Scheduled Railcar Lessees",
+      "—",
+      "—",
+      "—",
+      hasCars ? { formula: `=SUM(E${firstRow}:E${lastRow})`, value: sumCars, styleIdx: decStyleIdx } : "—",
+      waRent !== undefined ? { formula: `=SUMPRODUCT(E${firstRow}:E${lastRow},F${firstRow}:F${lastRow})/SUM(E${firstRow}:E${lastRow})`, value: waRent, styleIdx: rateStyleIdx } : "—",
+      hasSh ? { formula: `=SUM(G${firstRow}:G${lastRow})`, value: sumSh / 100, styleIdx: pctStyleIdx } : "—",
+    ]);
+  } else {
+    lesseeRows.push([
+      "Consolidated Railcar Lessee Pool (No Schedule)",
+      "—",
+      "—",
+      "—",
+      decCell(m.totalFleetCars),
+      rateCell(m.avgMonthlyLeaseRate),
+      "—",
+    ]);
+  }
+
+  const warningRows: SimpleSheetInput["rows"] =
+    report.warnings.length > 0
+      ? [[], ["Warnings / Scope Notes", "Detail"], ...report.warnings.map((w, i) => [`WARN-${i + 1}`, safeText(w)])]
+      : [];
+
+  return buildCleanXlsxBytes([
+    { name: "_Crossfoot_Railcar_ABS", rows: [...metaRows, ...summaryRows, ...checkRows, ...warningRows] },
+    { name: "_Crossfoot_Railcar_Lessees", rows: lesseeRows },
   ]);
 }
