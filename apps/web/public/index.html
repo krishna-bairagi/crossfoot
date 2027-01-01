@@ -397,6 +397,7 @@
         <button id="open-ils-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="ils-panel" title="Audit Institutional Insurance-Linked Securities (ILS), Rule 144A Catastrophe Bonds &amp; Collateralized Reinsurance Sidecars (SPV 100% Collateral Trust Coverage, Attachment/Exhaustion Layer Width, AP >= EL >= EP Probability Monotonicity, Risk Spread &amp; Risk Multiple, Trapped Collateral, Extension Spread &amp; Multi-Class Tranches — Super-Engine #53 · 1,880 Fns!!)">Cat Bond / ILS</button>
         <button id="open-timo-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="timo-panel" title="Audit Institutional Timberland, Farmland &amp; Natural-Capital TIMO / REIT Appraisals (IAS 41 Standing Timber &amp; Bare Land GAV, Land-Bank Conservation, Biological Inventory Roll-Forward, Harvest-to-Growth Sustainability, Stumpage Revenue, NCREIF Total Return, FSC/SFI Certification, Carbon Sequestration &amp; Multi-Region Tracts — Super-Engine #54 · 1,890 Fns!!)">TIMO / Natural Cap</button>
         <button id="open-eln-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="eln-panel" title="Audit Institutional Structured Products, Autocallable Equity-Linked Notes (ELN), Barrier Reverse Convertibles (BRC) &amp; Principal-Protected Notes (ZCB Bond Floor + Embedded Option + Fees = Issue Price, SEC Item 402 / PRIIPs Estimated Initial Value, Autocall &gt;= Coupon &gt;= Knock-In Barrier Monotonicity, Worst-Of Basket &amp; Redemption Payoff, Issuer 5Y CDS &amp; Implied Vol — HISTORIC Super-Engine #55 · 1,900 Fns!!)">Structured ELN</button>
+        <button id="open-msr-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="msr-panel" title="Audit Institutional Mortgage-Servicing Rights (MSR) Valuation, Prepayment (CPR/OAS), Servicing-Advance Facilities &amp; Agency FHFA Covenants (Total UPB, MSR Fair Value &amp; Multiple, Escrow Float Income, Cost-to-Service NOI, ASC 860-50 Roll-Forward, MSR Advance Rate, FHFA Net Worth &amp; Liquidity, DV01 Hedge Ratio &amp; Agency Cohorts — Super-Engine #56 · 1,910 Fns!!)">MSR Valuation</button>
         <button id="open-dealroom-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="dealroom-panel" title="Run Unified 100-Pillar Institutional IC Deal-Room Diligence Suite &amp; Composite Score">IC Deal-Room Suite</button>
         <button id="open-model-diff-btn" class="mini-btn" type="button" title="Compare Excel Model v1 vs v2 cell-by-cell & formula-by-formula">Excel v1 vs v2 Diff</button>
         <button id="rollover-btn" class="mini-btn hidden" type="button">Compare Prior Q3 (Rollover)</button>
@@ -5291,6 +5292,37 @@
       </div>
     </section>
 
+    <!-- v18.1.0 (1,910 CANONICAL FUNCTIONS · 56th ENTERPRISE SUPER-ENGINE!!): Interactive Mortgage-Servicing Rights (MSR) Valuation & Agency Covenant Drawer -->
+    <section id="msr-panel" class="panel msr-panel hidden" role="region" aria-label="Institutional Mortgage-Servicing Rights (MSR) Valuation & Agency Covenant Audit">
+      <div class="panel-head">
+        <div class="pane-controls">
+          <h2>Mortgage-Servicing Rights (MSR) Valuation &amp; Covenants</h2>
+          <span id="msr-summary" class="mono-sm" aria-live="polite"></span>
+        </div>
+        <div class="pane-controls">
+          <button id="msr-export-xlsx-btn" class="mini-btn" type="button" disabled>MSR .xlsx</button>
+          <button id="msr-copy-md-btn" class="mini-btn" type="button" disabled>Copy MSR Memo</button>
+          <button id="close-msr-btn" class="mini-btn" type="button">Close</button>
+        </div>
+      </div>
+      <div id="msr-summary-grid" class="covenants-grid"></div>
+      <div class="table-wrap">
+        <table class="audit-table">
+          <thead>
+            <tr>
+              <th>ID</th>
+              <th>UPB &amp; MSR Multiple, Escrow Float, Cost-to-Service NOI, ASC 860-50 Roll-Forward, Advance Rate, FHFA Agency Covenants, CPR &amp; DV01 Hedge</th>
+              <th>Expected</th>
+              <th>Actual</th>
+              <th>Cells</th>
+              <th>Status</th>
+            </tr>
+          </thead>
+          <tbody id="msr-checks-tbody"></tbody>
+        </table>
+      </div>
+    </section>
+
     <!-- v3.0.0 / v12.2.0: Unified 100-Pillar Institutional IC Deal-Room Diligence Suite Drawer (100×1% = 100% EXACT!) -->
     <section id="dealroom-panel" class="panel dealroom-panel hidden">
       <div class="panel-head">
@@ -5566,7 +5598,7 @@
   </div>
 
   <footer class="footer">
-    <div><strong>Crossfoot v18.0.0</strong> &mdash; Automated mathematical tie-out (not a GAAP audit opinion or attestation). 100% client-side verification (<code>CSP connect-src 'none'</code>).</div>
+    <div><strong>Crossfoot v18.1.0</strong> &mdash; Automated mathematical tie-out (not a GAAP audit opinion or attestation). 100% client-side verification (<code>CSP connect-src 'none'</code>).</div>
   </footer>
 
   <script type="module" src="./main.js"></script>

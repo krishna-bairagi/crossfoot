@@ -299,6 +299,7 @@ import {
   type CatBondIlsReport,
   type NaturalCapitalTimoReport,
   type StructuredNotesElnReport,
+  type MsrValuationReport,
   type SaasCohortAuditReport,
   type EngagementMetadata,
   type ForensicAuditReport,
@@ -25897,5 +25898,187 @@ export function exportStructuredNotesElnAuditXlsx(
   return buildCleanXlsxBytes([
     { name: "_Crossfoot_ELN_Audit", rows: [...metaRows, ...summaryRows, ...checkRows, ...warningRows] },
     { name: "_Crossfoot_ELN_Basket", rows: basketRows },
+  ]);
+}
+
+/**
+ * v18.1.0 (56th Enterprise Super-Engine · 1,910 Canonical Functions!):
+ * Export Institutional Mortgage-Servicing Rights (MSR) Valuation, Prepayment (CPR/OAS),
+ * FHFA Agency Covenants & Escrow-Float Audit Workbook
+ * (`_Crossfoot_MSR_Audit` with live `=COUNTA`/`=COUNTIF`/`=IF` formulas + `_Crossfoot_MSR_Cohorts`).
+ */
+export function exportMsrValuationAuditXlsx(
+  report: MsrValuationReport,
+  engagement?: EngagementMetadata,
+): Uint8Array {
+  const safeText = (v: unknown): string => {
+    const clean = String(v ?? "")
+      .replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g, " ")
+      .replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f\u00AD\u061C\u200B-\u200F\u2028-\u202E\u2060-\u2069\uFEFF]/g, "")
+      .replace(/\s+/g, " ")
+      .trim()
+      .slice(0, 32_760);
+    return /^[=+\-@\t\r]/.test(clean) ? `'${clean}` : clean;
+  };
+  const ccy = report.currency || "USD";
+  const isZeroDec = ccy === "JPY" || ccy === "KRW";
+  const moneyStyleIdx = ccy === "USD" ? 7 : isZeroDec ? 8 : 5;
+  const pctStyleIdx = 4;
+  const numStyleIdx = 5;
+  const intStyleIdx = 8;
+
+  const moneyCell = (v: number | undefined): SimpleSheetInput["rows"][number][number] =>
+    v !== undefined && Number.isFinite(v) ? { value: isZeroDec ? Math.round(v) : v, styleIdx: moneyStyleIdx } : "—";
+  const pctCell = (v: number | undefined): SimpleSheetInput["rows"][number][number] =>
+    v !== undefined && Number.isFinite(v) ? { value: v / 100, styleIdx: pctStyleIdx } : "—";
+  const intCell = (v: number | undefined): SimpleSheetInput["rows"][number][number] =>
+    v !== undefined && Number.isFinite(v) ? { value: Math.trunc(v), styleIdx: intStyleIdx } : "—";
+  const numCell = (v: number | undefined, dec = 2): SimpleSheetInput["rows"][number][number] =>
+    v !== undefined && Number.isFinite(v) ? { value: Number(v.toFixed(dec)), styleIdx: numStyleIdx } : "—";
+
+  const m = report.metrics;
+  const metaRows: SimpleSheetInput["rows"] = [
+    ["Crossfoot Institutional Mortgage-Servicing Rights (MSR) Valuation & Agency Covenant Audit", `v${report.version}`],
+    ["MSR Servicer / Portfolio", safeText(engagement?.clientName || report.sourceName)],
+    ["Period / Currency", safeText(`${engagement?.engagementPeriod || report.periodLabel} (${ccy})`)],
+    ["Prepared By / Reviewer", safeText(`${engagement?.preparedBy || "Crossfoot Engine"} / ${engagement?.reviewer || "Institutional Mortgage Finance"}`)],
+    ["MSR Integrity Score / Verdict", `${m.msrScore}/100 (${m.msrGrade}) · ${report.overallStatus}`],
+    ["Total Servicing UPB / MSR Fair Value / Price (% UPB) / Multiple (x)", moneyCell(m.totalUpb), moneyCell(m.msrFairValue), pctCell(m.msrPricePctUpb), numCell(m.msrMultipleX, 2)],
+    ["Net Servicing Fee (bps) / Loan Count / Cost per Loan / Net Servicing NOI", numCell(m.netServicingFeeBps, 1), intCell(m.loanCount), moneyCell(m.costPerLoan), moneyCell(m.netServicingNoi)],
+    [],
+  ];
+
+  const firstCheckRow = metaRows.length + 13; // 21
+  const lastCheckRow = Math.max(firstCheckRow, firstCheckRow + report.checks.length - 1);
+  const hasChecks = report.checks.length > 0;
+  const fTotal = hasChecks ? `=COUNTA(A${firstCheckRow}:A${lastCheckRow})` : "=0";
+  const fPass = hasChecks ? `=COUNTIF(F${firstCheckRow}:F${lastCheckRow},"PASS")` : "=0";
+  const fWarn = hasChecks ? `=COUNTIF(F${firstCheckRow}:F${lastCheckRow},"WARN")` : "=0";
+  const fFail = hasChecks ? `=COUNTIF(F${firstCheckRow}:F${lastCheckRow},"FAIL")` : "=0";
+
+  const summaryRows: SimpleSheetInput["rows"] = [
+    ["Metric", "Value", "Formula / Notes"],
+    ["Total Checks Evaluated", { formula: fTotal, value: report.checks.length }, "Live COUNTA over MSR valuation & covenant proof ledger"],
+    ["PASS Checks", { formula: fPass, value: report.passCount }, "Live COUNTIF = PASS"],
+    ["WATCH Checks", { formula: fWarn, value: report.warningCount }, "Live COUNTIF = WARN"],
+    ["FAIL Checks", { formula: fFail, value: report.failCount }, "Live COUNTIF = FAIL"],
+    ["Live Formula Verdict", { formula: `=IF(B10=0,"INCOMPLETE",IF(B13>0,"FAIL",IF(B12>0,"WARN","PASS")))`, value: report.overallStatus }, "Auto-recalculates in Excel & Calc"],
+    ["Total Servicing Revenue / Escrow Float Income / Direct Cost / Drawn MSR Debt", moneyCell(m.totalServicingRevenue), moneyCell(m.escrowFloatIncome), moneyCell(m.directServicingCost), moneyCell(m.drawnMsrDebt)],
+    ["MSR Advance Rate (%) / Tangible Net Worth / TNW Ratio (%) / Liquidity", pctCell(m.advanceRatePct), moneyCell(m.tangibleNetWorth), pctCell(m.netWorthRatioPct), moneyCell(m.unrestrictedLiquidity)],
+    ["WAC (%) / PMMS (%) / CPR (%) / 60+ Day DQ (%)", pctCell(m.wacPct), pctCell(m.pmmsRatePct), pctCell(m.cprPct), pctCell(m.dq60Pct)],
+    ["MSR DV01 / Hedge DV01 / Net DV01 / Hedge Ratio (%)", moneyCell(m.msrDv01), moneyCell(m.hedgeDv01), moneyCell(m.netDv01), pctCell(m.hedgeRatioPct)],
+    [],
+    ["Check ID", "Category", "Proof / Check", "Expected", "Actual", "Status", "Source Refs", "Detail"],
+  ];
+
+  const metricCell = (
+    v: number | undefined,
+    u: MsrValuationReport["checks"][number]["unit"],
+  ): SimpleSheetInput["rows"][number][number] => {
+    if (v === undefined || !Number.isFinite(v)) return "—";
+    if (u === "MONEY" || u === "PER_LOAN") return { value: isZeroDec ? Math.round(v) : v, styleIdx: moneyStyleIdx };
+    if (u === "PCT") return { value: v / 100, styleIdx: pctStyleIdx };
+    if (u === "BPS") return { value: Number(v.toFixed(1)), styleIdx: numStyleIdx };
+    if (u === "MULT") return { value: Number(v.toFixed(2)), styleIdx: numStyleIdx };
+    return { value: Math.trunc(v), styleIdx: intStyleIdx };
+  };
+
+  const checkRows: SimpleSheetInput["rows"] = report.checks.map((c) => {
+    const uniqRefs = [...new Set(c.refs.map((r) => (r.sourceKind === "pdf" ? `${r.sheet} (${r.address})` : `${r.sheet}!${r.address}`)))];
+    return [
+      safeText(c.id),
+      safeText(c.category),
+      safeText(c.title),
+      metricCell(c.expectedValue, c.unit),
+      metricCell(c.actualValue, c.unit),
+      safeText(c.status),
+      safeText(uniqRefs.join(", ") || "—"),
+      safeText(c.detail),
+    ];
+  });
+
+  const cohortRows: SimpleSheetInput["rows"] = [
+    ["Agency / Cohort", safeText(`UPB (${ccy})`), "Loan Count", "WAC (%)", "Net Fee (bps)", "CPR (%)", "Price (% UPB)", safeText(`MSR Fair Value (${ccy})`)],
+  ];
+
+  if (report.cohorts.length > 0) {
+    const grouped = new Map<number, typeof report.cohorts>();
+    for (const co of report.cohorts) {
+      const k = co.tableIdx ?? 0;
+      const arr = grouped.get(k) ?? [];
+      arr.push(co);
+      grouped.set(k, arr);
+    }
+    const multiTbl = grouped.size > 1;
+    let curRow = 2;
+    let tblNum = 0;
+    for (const [, rows] of grouped.entries()) {
+      tblNum++;
+      const firstRow = curRow;
+      let sumUpb = 0;
+      let hasUpb = false;
+      let sumLoans = 0;
+      let hasLoans = false;
+      let sumFv = 0;
+      let hasFv = false;
+      for (const co of rows) {
+        if (co.upb !== undefined && Number.isFinite(co.upb)) {
+          sumUpb += co.upb;
+          hasUpb = true;
+        }
+        if (co.loanCount !== undefined && Number.isFinite(co.loanCount)) {
+          sumLoans += co.loanCount;
+          hasLoans = true;
+        }
+        if (co.fairValue !== undefined && Number.isFinite(co.fairValue)) {
+          sumFv += co.fairValue;
+          hasFv = true;
+        }
+        cohortRows.push([
+          safeText(co.agency),
+          moneyCell(co.upb),
+          intCell(co.loanCount),
+          pctCell(co.wacPct),
+          numCell(co.netServicingFeeBps, 1),
+          pctCell(co.cprPct),
+          pctCell(co.pricePctUpb),
+          moneyCell(co.fairValue),
+        ]);
+        curRow++;
+      }
+      const lastRow = curRow - 1;
+      cohortRows.push([
+        multiTbl ? `Total MSR Portfolio (Schedule ${tblNum})` : "Total MSR Portfolio",
+        hasUpb ? { formula: `=SUM(B${firstRow}:B${lastRow})`, value: isZeroDec ? Math.round(sumUpb) : sumUpb, styleIdx: moneyStyleIdx } : "—",
+        hasLoans ? { formula: `=SUM(C${firstRow}:C${lastRow})`, value: sumLoans, styleIdx: intStyleIdx } : "—",
+        "—",
+        "—",
+        "—",
+        "—",
+        hasFv ? { formula: `=SUM(H${firstRow}:H${lastRow})`, value: isZeroDec ? Math.round(sumFv) : sumFv, styleIdx: moneyStyleIdx } : "—",
+      ]);
+      curRow++;
+    }
+  } else {
+    cohortRows.push([
+      "Consolidated MSR Portfolio (No Cohort Schedule)",
+      moneyCell(m.totalUpb),
+      intCell(m.loanCount),
+      pctCell(m.wacPct),
+      numCell(m.netServicingFeeBps, 1),
+      pctCell(m.cprPct),
+      pctCell(m.msrPricePctUpb),
+      moneyCell(m.msrFairValue),
+    ]);
+  }
+
+  const warningRows: SimpleSheetInput["rows"] =
+    report.warnings.length > 0
+      ? [[], ["Warnings / Scope Notes", "Detail"], ...report.warnings.map((w, i) => [`WARN-${i + 1}`, safeText(w)])]
+      : [];
+
+  return buildCleanXlsxBytes([
+    { name: "_Crossfoot_MSR_Audit", rows: [...metaRows, ...summaryRows, ...checkRows, ...warningRows] },
+    { name: "_Crossfoot_MSR_Cohorts", rows: cohortRows },
   ]);
 }

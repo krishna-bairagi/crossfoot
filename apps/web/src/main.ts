@@ -404,6 +404,8 @@ import {
   runNaturalCapitalTimoAudit,
   renderStructuredNotesElnMarkdown,
   runStructuredNotesElnAudit,
+  renderMsrValuationMarkdown,
+  runMsrValuationAudit,
   formatChemUnitMoney,
   buildSaasAuditMemoMarkdown,
   buildSignOffLedgerCsv,
@@ -683,6 +685,7 @@ import {
   type CatBondIlsReport,
   type NaturalCapitalTimoReport,
   type StructuredNotesElnReport,
+  type MsrValuationReport,
   type ReviewerSignOff,
   type RoundingMode,
   type SaasCohortAuditReport,
@@ -852,6 +855,7 @@ import {
   exportCatBondIlsAuditXlsx,
   exportNaturalCapitalTimoAuditXlsx,
   exportStructuredNotesElnAuditXlsx,
+  exportMsrValuationAuditXlsx,
   exportSaasCohortAuditXlsx,
   exportSensitivityXlsx,
   exportSurgicalAuditedXlsx,
@@ -1110,6 +1114,7 @@ interface StudioState {
   catBondIlsReport: CatBondIlsReport | null;
   naturalCapitalTimoReport: NaturalCapitalTimoReport | null;
   structuredNotesElnReport: StructuredNotesElnReport | null;
+  msrValuationReport: MsrValuationReport | null;
   dealRoomReport: DealRoomDiligenceReport | null;
   activeExcelRiskKind: string | null;
   excelRiskCursor: number;
@@ -1311,6 +1316,7 @@ const state: StudioState = {
   catBondIlsReport: null,
   naturalCapitalTimoReport: null,
   structuredNotesElnReport: null,
+  msrValuationReport: null,
   dealRoomReport: null,
   activeExcelRiskKind: null,
   excelRiskCursor: 0,
@@ -2094,6 +2100,8 @@ async function switchActiveBinderDoc(idx: number): Promise<void> {
   resetTimoCopyState();
   state.structuredNotesElnReport = null;
   resetElnCopyState();
+  state.msrValuationReport = null;
+  resetMsrCopyState();
   divRecapCopyGen++;
   if (divRecapCopyTimer) {
     clearTimeout(divRecapCopyTimer);
@@ -2342,6 +2350,8 @@ async function loadSamplePack(packId: string, opts?: { preserveBanner?: boolean 
   resetTimoCopyState();
   state.structuredNotesElnReport = null;
   resetElnCopyState();
+  state.msrValuationReport = null;
+  resetMsrCopyState();
   document.getElementById("binder-panel")?.classList.add("hidden");
   document.getElementById("model-diff-panel")?.classList.add("hidden");
   document.getElementById("export-model-diff-xlsx-btn")?.classList.add("hidden");
@@ -2745,6 +2755,12 @@ function recomputeReportAndRender(): void {
     else {
       state.structuredNotesElnReport = null;
       resetElnCopyState();
+    }
+    const msrPanelSolo = document.getElementById("msr-panel");
+    if (msrPanelSolo && !msrPanelSolo.classList.contains("hidden")) recomputeAndRenderMsrPanel();
+    else {
+      state.msrValuationReport = null;
+      resetMsrCopyState();
     }
     return;
   }
@@ -3779,6 +3795,13 @@ function recomputeReportAndRender(): void {
   } else {
     state.structuredNotesElnReport = null;
     resetElnCopyState();
+  }
+  const msrPanel = document.getElementById("msr-panel");
+  if (msrPanel && !msrPanel.classList.contains("hidden")) {
+    recomputeAndRenderMsrPanel();
+  } else {
+    state.msrValuationReport = null;
+    resetMsrCopyState();
   }
   // RT11-15: Keep #ixbrl-facts-view synced on materiality/rounding/recipe changes!
   if (state.ixbrlResult) {
@@ -5032,6 +5055,8 @@ function resetByodSessionState(): void {
   resetTimoCopyState();
   state.structuredNotesElnReport = null;
   resetElnCopyState();
+  state.msrValuationReport = null;
+  resetMsrCopyState();
   document.getElementById("binder-panel")?.classList.add("hidden");
   document.getElementById("model-diff-panel")?.classList.add("hidden");
   document.getElementById("export-model-diff-xlsx-btn")?.classList.add("hidden");
@@ -6057,6 +6082,7 @@ function wireEvents(): void {
       closeIlsPanel();
       closeTimoPanel();
       closeElnPanel();
+      closeMsrPanel();
       return;
     }
 
@@ -6759,6 +6785,7 @@ function wireEvents(): void {
   wireIlsPanelEvents();
   wireTimoPanelEvents();
   wireElnPanelEvents();
+  wireMsrPanelEvents();
   wireDealRoomPanelEvents();
   wireManualSnipDrag();
 }
@@ -6953,6 +6980,8 @@ function resetAllEngineReportState(): void {
   resetTimoCopyState();
   state.structuredNotesElnReport = null;
   resetElnCopyState();
+  state.msrValuationReport = null;
+  resetMsrCopyState();
   state.dealRoomReport = null;
   lastSensWorkbookFileName = "";
 }
@@ -9278,6 +9307,20 @@ function resetEnterpriseDrawersDomPart2(): void {
   if (elnGrid) clearChildren(elnGrid);
   const elnTbody = document.getElementById("eln-checks-tbody");
   if (elnTbody) clearChildren(elnTbody);
+  document.getElementById("msr-panel")?.classList.add("hidden");
+  document.getElementById("open-msr-btn")?.setAttribute("aria-expanded", "false");
+  state.msrValuationReport = null;
+  const msrSummary = document.getElementById("msr-summary");
+  if (msrSummary) msrSummary.textContent = "";
+  const msrExpBtn = document.getElementById("msr-export-xlsx-btn") as HTMLButtonElement | null;
+  if (msrExpBtn) msrExpBtn.disabled = true;
+  const msrCopyBtn = document.getElementById("msr-copy-md-btn") as HTMLButtonElement | null;
+  resetMsrCopyState();
+  if (msrCopyBtn) msrCopyBtn.disabled = true;
+  const msrGrid = document.getElementById("msr-summary-grid");
+  if (msrGrid) clearChildren(msrGrid);
+  const msrTbody = document.getElementById("msr-checks-tbody");
+  if (msrTbody) clearChildren(msrTbody);
   const autoGrid = document.getElementById("auto-summary-grid");
   if (autoGrid) clearChildren(autoGrid);
   const autoTbody = document.getElementById("auto-checks-tbody");
@@ -46918,6 +46961,273 @@ function wireElnPanelEvents(): void {
       if (gen === elnCopyGen) {
         copyMdBtn.textContent = "Copy ELN Memo";
         showErrorBanner("Clipboard write blocked by browser — download ELN .xlsx instead.");
+      }
+    }
+  });
+}
+
+// ── v18.1.0 (Super-Engine #56 · 1,910 Canonical Functions): Institutional Mortgage-Servicing Rights (MSR) Valuation & Agency Covenant Drawer ──
+let msrCopyGen = 0;
+let msrCopyTimer: ReturnType<typeof setTimeout> | null = null;
+
+function resetMsrCopyState(): void {
+  msrCopyGen++;
+  if (msrCopyTimer) {
+    clearTimeout(msrCopyTimer);
+    msrCopyTimer = null;
+  }
+  const btn = document.getElementById("msr-copy-md-btn");
+  if (btn) btn.textContent = "Copy MSR Memo";
+}
+
+function closeMsrPanel(): void {
+  const panel = document.getElementById("msr-panel");
+  if (panel && !panel.classList.contains("hidden")) {
+    const restoreFocus = document.activeElement instanceof Node && panel.contains(document.activeElement);
+    panel.classList.add("hidden");
+    const openBtn = document.getElementById("open-msr-btn");
+    openBtn?.setAttribute("aria-expanded", "false");
+    resetMsrCopyState();
+    if (restoreFocus) (openBtn as HTMLButtonElement | null)?.focus();
+  }
+}
+
+function recomputeAndRenderMsrPanel(): void {
+  const summaryEl = document.getElementById("msr-summary");
+  const gridEl = document.getElementById("msr-summary-grid");
+  const tbody = document.getElementById("msr-checks-tbody");
+  const exportBtn = document.getElementById("msr-export-xlsx-btn") as HTMLButtonElement | null;
+  const copyBtn = document.getElementById("msr-copy-md-btn") as HTMLButtonElement | null;
+  if (!summaryEl || !gridEl || !tbody) return;
+  resetMsrCopyState();
+  clearChildren(gridEl);
+  clearChildren(tbody);
+
+  const activePdfRaw = state.pdfModel && (state.pdfModel.tables.length > 0 || state.pdfModel.narrativeClaims.length > 0) ? state.pdfModel : undefined;
+  const activePdf = activePdfRaw
+    ? applyTableScaleOverrides(activePdfRaw, state.tableScaleOverrides, state.roundingMode)
+    : undefined;
+  if (!state.xlsxModel && !activePdf) {
+    summaryEl.textContent = "Upload an Excel (.xlsx / .csv) or PDF Mortgage-Servicing Rights (MSR) model first.";
+    if (exportBtn) exportBtn.disabled = true;
+    if (copyBtn) copyBtn.disabled = true;
+    state.msrValuationReport = null;
+    return;
+  }
+
+  const matDollars = Number(state.materialityMicro) / 1_000_000;
+  const matSelectEl = document.getElementById("materiality-select") as HTMLSelectElement | null;
+  const explicitZeroMat = Boolean(matSelectEl && (matSelectEl.value === "custom" || matSelectEl.value === "0") && matDollars === 0);
+  const opts = { materialityDollars: matDollars > 0 ? matDollars : explicitZeroMat ? 0 : undefined };
+  let report = state.xlsxModel
+    ? runMsrValuationAudit(state.xlsxModel, opts)
+    : runMsrValuationAudit(activePdf!, opts);
+  if (report.overallStatus === "INCOMPLETE" && state.xlsxModel && activePdf) {
+    const pdfRep = runMsrValuationAudit(activePdf, opts);
+    if (pdfRep.overallStatus !== "INCOMPLETE") report = pdfRep;
+  }
+  state.msrValuationReport = report;
+
+  if (report.overallStatus === "INCOMPLETE") {
+    summaryEl.textContent = report.warnings[0] || "No Mortgage-Servicing Rights (MSR) schedule detected.";
+    if (exportBtn) exportBtn.disabled = true;
+    if (copyBtn) copyBtn.disabled = true;
+    return;
+  }
+  if (exportBtn) exportBtn.disabled = false;
+  if (copyBtn) copyBtn.disabled = false;
+
+  const m = report.metrics;
+  const ccy = report.currency || "USD";
+  const ccySym =
+    ccy === "USD" ? "$" : ccy === "EUR" ? "€" : ccy === "GBP" ? "£" : ccy === "JPY" ? "¥" : ccy === "CAD" ? "C$" : ccy === "AUD" ? "A$" : ccy === "NZD" ? "NZ$" : ccy === "HKD" ? "HK$" : ccy === "SGD" ? "S$" : `${ccy} `;
+  const isZeroDec = ccy === "JPY" || ccy === "KRW";
+  const fm = (v?: number) => {
+    if (v === undefined || !Number.isFinite(v)) return "—";
+    const neg = v < 0;
+    const a = Math.abs(v);
+    const body = a >= 1e12 ? `${(a / 1e12).toFixed(2)}T` : a >= 1e9 ? `${(a / 1e9).toFixed(2)}B` : a >= 1e6 ? `${(a / 1e6).toFixed(2)}M` : a >= 1e3 ? `${(a / 1e3).toFixed(2)}K` : isZeroDec ? Math.round(a).toLocaleString("en-US") : a.toFixed(2);
+    return `${neg ? "-" : ""}${ccySym}${body}`;
+  };
+  const fp = (v?: number) => (v !== undefined && Number.isFinite(v) ? `${v.toFixed(2)}%` : "—");
+  const fb = (v?: number) => (v !== undefined && Number.isFinite(v) ? `${v.toFixed(1)} bps` : "—");
+  const fx = (v?: number) => (v !== undefined && Number.isFinite(v) ? `${v.toFixed(2)}x` : "—");
+  const warnSuffix = report.warnings.length > 0 ? ` · ⚠ ${report.warnings.length} note${report.warnings.length === 1 ? "" : "s"}` : "";
+  summaryEl.textContent = `MSR Valuation ${m.msrScore}/100 (${m.msrGrade}) · ${report.overallStatus} · UPB ${fm(m.totalUpb)} · Fair Value ${fm(m.msrFairValue)} (${fx(m.msrMultipleX)}) · Adv Rate ${fp(m.advanceRatePct)} · ${report.passCount} Pass · ${report.warningCount} Watch · ${report.failCount} Fail${warnSuffix}`;
+
+  const cardSt = (list: MsrValuationReport["checks"]): "PASS" | "WARN" | "FAIL" | "N/A" =>
+    list.length === 0 ? "N/A" : list.some((c) => c.status === "FAIL") ? "FAIL" : list.some((c) => c.status === "WARN") ? "WARN" : "PASS";
+  const addCard = (title: string, status: "PASS" | "WARN" | "FAIL" | "N/A", lines: string[]) => {
+    const card = el("div", "covenant-card");
+    const head = el("div", "covenant-card-head");
+    head.appendChild(el("strong", "", title));
+    head.appendChild(
+      el(
+        "span",
+        `sev-badge ${status === "FAIL" ? "sev-red" : status === "WARN" ? "sev-amber" : status === "N/A" ? "" : "sev-green"}`,
+        status === "WARN" ? "WATCH" : status,
+      ),
+    );
+    card.appendChild(head);
+    for (const ln of lines) card.appendChild(el("div", "mono-sm", ln));
+    gridEl.appendChild(card);
+  };
+
+  const cErr = report.checks.filter((c) => c.kind === "MSR_FORMULA_INTEGRITY" && c.status === "FAIL");
+  const cVal = report.checks.filter((c) => c.kind === "MSR_UPB_VALUATION" || c.kind === "MSR_COHORT_SCHEDULE");
+  const cEcon = report.checks.filter((c) => c.kind === "MSR_ECONOMICS_NOI");
+  const cFin = report.checks.filter((c) => c.kind === "MSR_ROLLFORWARD_FINANCING" || c.kind === "MSR_AGENCY_COVENANTS");
+  const cRisk = report.checks.filter((c) => c.kind === "MSR_PREPAY_HEDGE");
+
+  if (cErr.length > 0) {
+    addCard("Formula & Data Integrity Gate", "FAIL", [
+      `${cErr.length} integrity check failed on MSR Valuation sheets`,
+      "ASC 860-50 fair-value sign-off & FHFA certification blocked until resolved",
+    ]);
+  }
+  addCard("UPB, Fair Value & Agency Cohorts", cardSt(cVal), [
+    `UPB: ${fm(m.totalUpb)} · Fair Value: ${fm(m.msrFairValue)} (${fp(m.msrPricePctUpb)})`,
+    `Net Fee: ${fb(m.netServicingFeeBps)} · Multiple: ${fx(m.msrMultipleX)} · Cohorts: ${m.cohortCount}`,
+  ]);
+  addCard("Servicing Economics & Escrow Float", cardSt(cEcon), [
+    `Revenue: ${fm(m.totalServicingRevenue)} · Escrow Float: ${fm(m.escrowFloatIncome)}`,
+    `Direct Cost: ${fm(m.directServicingCost)} · Net NOI: ${fm(m.netServicingNoi)}`,
+  ]);
+  addCard("MSR Financing & FHFA Covenants", cardSt(cFin), [
+    `MSR Debt: ${fm(m.drawnMsrDebt)} · Advance Rate: ${fp(m.advanceRatePct)}`,
+    `TNW: ${fm(m.tangibleNetWorth)} (${fp(m.netWorthRatioPct)}) · Liq: ${fm(m.unrestrictedLiquidity)}`,
+  ]);
+  if (cRisk.length > 0) {
+    addCard("Prepayment (CPR), DQ & DV01 Hedge", cardSt(cRisk), [
+      `WAC: ${fp(m.wacPct)} · PMMS: ${fp(m.pmmsRatePct)} · CPR: ${fp(m.cprPct)}`,
+      `60+ DQ: ${fp(m.dq60Pct)} · Hedge Ratio: ${fp(m.hedgeRatioPct)}`,
+    ]);
+  }
+  if (report.warnings.length > 0) {
+    addCard("Audit Scope Notes", "WARN", report.warnings.slice(0, 4));
+  }
+
+  const fmtVal = (v: number | undefined, unit: MsrValuationReport["checks"][number]["unit"]) => {
+    if (v === undefined || !Number.isFinite(v)) return "—";
+    if (unit === "PCT") return `${v.toFixed(2)}%`;
+    if (unit === "BPS") return `${v.toFixed(1)} bps`;
+    if (unit === "MULT") return `${v.toFixed(2)}x`;
+    if (unit === "PER_LOAN") return `${ccySym}${v.toFixed(2)}/loan`;
+    if (unit === "COUNT") return v.toLocaleString("en-US", { maximumFractionDigits: 0 });
+    return fm(v);
+  };
+
+  const validSheetNames = new Set((state.xlsxModel?.sheets ?? []).map((s) => s.name.toLowerCase()));
+  for (const c of report.checks) {
+    const tr = el("tr");
+    tr.appendChild(el("td", "mono-sm", c.id));
+    const tdDesc = el("td");
+    tdDesc.appendChild(el("div", "fw-600", c.title));
+    tdDesc.appendChild(el("div", "mono-sm muted", c.detail));
+    tr.appendChild(tdDesc);
+    tr.appendChild(el("td", "mono-sm", fmtVal(c.expectedValue, c.unit)));
+    tr.appendChild(el("td", "mono-sm", fmtVal(c.actualValue, c.unit)));
+    const tdRefs = el("td");
+    const seenRefKeys = new Set<string>();
+    const uniqRefs = c.refs.filter((r) => {
+      const k = `${r.sourceKind ?? "xlsx"}:${r.sheet}!${r.address}`;
+      if (seenRefKeys.has(k)) return false;
+      seenRefKeys.add(k);
+      return true;
+    });
+    if (uniqRefs.length === 0) {
+      tdRefs.appendChild(el("span", "mono-sm muted", "—"));
+    } else {
+      uniqRefs.forEach((r, idx) => {
+        if (idx > 0) tdRefs.appendChild(document.createTextNode(" "));
+        if (r.sourceKind !== "pdf" && validSheetNames.has(r.sheet.toLowerCase())) {
+          const btn = el("button", "cell-jump-btn mono-sm", `${r.sheet}!${r.address}`);
+          btn.type = "button";
+          btn.addEventListener("click", () => jumpToWorkbookCell(r.sheet, r.address));
+          tdRefs.appendChild(btn);
+        } else {
+          const refText = r.sourceKind === "pdf" ? `${r.sheet} (${r.address})` : `${r.sheet}!${r.address}`;
+          tdRefs.appendChild(el("span", "mono-sm muted", refText));
+        }
+      });
+    }
+    tr.appendChild(tdRefs);
+    const tdSt = el("td");
+    tdSt.appendChild(
+      el(
+        "span",
+        `sev-badge ${c.status === "FAIL" ? "sev-red" : c.status === "WARN" ? "sev-amber" : "sev-green"}`,
+        c.status === "WARN" ? "WATCH" : c.status,
+      ),
+    );
+    tr.appendChild(tdSt);
+    tbody.appendChild(tr);
+  }
+}
+
+function wireMsrPanelEvents(): void {
+  const openBtn = document.getElementById("open-msr-btn");
+  const closeBtn = document.getElementById("close-msr-btn");
+  const panel = document.getElementById("msr-panel");
+  const exportXlsxBtn = document.getElementById("msr-export-xlsx-btn");
+  const copyMdBtn = document.getElementById("msr-copy-md-btn");
+
+  openBtn?.addEventListener("click", () => {
+    if (!panel) return;
+    const isHidden = panel.classList.contains("hidden");
+    if (isHidden) {
+      panel.classList.remove("hidden");
+      openBtn.setAttribute("aria-expanded", "true");
+      recomputeAndRenderMsrPanel();
+    } else {
+      closeMsrPanel();
+    }
+  });
+  closeBtn?.addEventListener("click", () => closeMsrPanel());
+
+  exportXlsxBtn?.addEventListener("click", () => {
+    if (!state.msrValuationReport) recomputeAndRenderMsrPanel();
+    if (!state.msrValuationReport || state.msrValuationReport.overallStatus === "INCOMPLETE") return;
+    try {
+      const bytes = exportMsrValuationAuditXlsx(state.msrValuationReport, state.engagement);
+      const base =
+        state.msrValuationReport.sourceName
+          .replace(/\.(?:xlsx|xlsm|csv|tsv|pdf)$/i, "")
+          .replace(/[^A-Za-z0-9._-]+/g, "_")
+          .replace(/^\.+/, "")
+          .slice(0, 48) || "msr_valuation";
+      triggerDownload(bytes, `${base}_MSR_Audit.xlsx`, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+    } catch (err) {
+      showErrorBanner(`MSR .xlsx export failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  });
+
+  copyMdBtn?.addEventListener("click", async () => {
+    if (!state.msrValuationReport) recomputeAndRenderMsrPanel();
+    if (!state.msrValuationReport || state.msrValuationReport.overallStatus === "INCOMPLETE") return;
+    const gen = ++msrCopyGen;
+    if (msrCopyTimer) {
+      clearTimeout(msrCopyTimer);
+      msrCopyTimer = null;
+    }
+    const md = renderMsrValuationMarkdown(state.msrValuationReport, state.engagement)
+      .replace(/\r\n?/g, "\n")
+      .replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f\u00AD\u061C\u200B-\u200F\u2028-\u202E\u2060-\u2069\uFEFF]/g, "?");
+    copyMdBtn.textContent = "Copy MSR Memo";
+    try {
+      await navigator.clipboard.writeText(md);
+      if (gen !== msrCopyGen || panel?.classList.contains("hidden")) return;
+      copyMdBtn.textContent = "Copied MSR Memo ✓";
+      if (msrCopyTimer) clearTimeout(msrCopyTimer);
+      msrCopyTimer = setTimeout(() => {
+        if (gen !== msrCopyGen) return;
+        copyMdBtn.textContent = "Copy MSR Memo";
+        msrCopyTimer = null;
+      }, 2000);
+    } catch {
+      if (gen === msrCopyGen) {
+        copyMdBtn.textContent = "Copy MSR Memo";
+        showErrorBanner("Clipboard write blocked by browser — download MSR .xlsx instead.");
       }
     }
   });
