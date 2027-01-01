@@ -8692,27 +8692,37 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     // ── v2.2.0: Fixed-Income Bond / Coupon Math, Business-Day Calendar & Financial Model Text Functions (142 total!) ──
     case "ACCRINTM":
     case "ACCRINTM_ADD":
-    case "LEGACY.ACCRINTM": {
+    case "LEGACY.ACCRINTM":
+    case "COM.MICROSOFT.ACCRINTM": {
+      const isComAccrM = fn === "COM.MICROSOFT.ACCRINTM";
+      const isStrictAccrM = fn === "LEGACY.ACCRINTM" || isComAccrM;
       if (args.length < 3 || args.length > 5) return { status: "ERROR", errorCode: "#VALUE!" };
-      if (fn === "LEGACY.ACCRINTM" && (args[0]!.kind === "empty_arg" || args[1]!.kind === "empty_arg" || args[2]!.kind === "empty_arg")) {
+      if (isStrictAccrM && (args[0]!.kind === "empty_arg" || args[1]!.kind === "empty_arg" || args[2]!.kind === "empty_arg")) {
         return { status: "ERROR", errorCode: "#VALUE!" };
       }
-      const iRes = evaluateAst(args[0]!, ctx);
+      let amCtx = ctx;
+      if (isComAccrM) {
+        const prep = prepareComStatSinglePass(args, ctx);
+        if (!prep.ok) return prep.err;
+        amCtx = prep.evalCtx;
+      }
+      const evScalar = (a: ExprNode) => (isComAccrM ? evalComScalarSinglePass(a, amCtx) : evaluateAst(a, amCtx));
+      const iRes = evScalar(args[0]!);
       if (iRes.status !== "OK") return iRes;
-      const sRes = evaluateAst(args[1]!, ctx);
+      const sRes = evScalar(args[1]!);
       if (sRes.status !== "OK") return sRes;
-      const rRes = evaluateAst(args[2]!, ctx);
+      const rRes = evScalar(args[2]!);
       if (rRes.status !== "OK") return rRes;
-      const parRes = args[3] && args[3].kind !== "empty_arg" ? evaluateAst(args[3], ctx) : { status: "OK" as const, value: 1000 };
+      const parRes = args[3] && args[3].kind !== "empty_arg" ? evScalar(args[3]) : { status: "OK" as const, value: 1000 };
       if (parRes.status !== "OK") return parRes;
-      const bRes = args[4] && args[4].kind !== "empty_arg" ? evaluateAst(args[4], ctx) : { status: "OK" as const, value: 0 };
+      const bRes = args[4] && args[4].kind !== "empty_arg" ? evScalar(args[4]) : { status: "OK" as const, value: 0 };
       if (bRes.status !== "OK") return bRes;
       if (
         typeof iRes.value === "boolean" ||
         typeof sRes.value === "boolean" ||
         iRes.value === "" ||
         sRes.value === "" ||
-        (fn === "LEGACY.ACCRINTM" &&
+        (isStrictAccrM &&
           (typeof rRes.value === "boolean" || typeof parRes.value === "boolean" || typeof bRes.value === "boolean"))
       ) {
         return { status: "ERROR", errorCode: "#VALUE!" };
@@ -8724,6 +8734,9 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       const rawBasis = toArithNum(bRes.value);
       if ([rawIssue, rawSet, rate, par, rawBasis].some((x) => Number.isNaN(x))) {
         return { status: "ERROR", errorCode: "#VALUE!" };
+      }
+      if ([rawIssue, rawSet, rate, par, rawBasis].some((x) => !Number.isFinite(x))) {
+        return { status: "ERROR", errorCode: "#NUM!" };
       }
       if (rawIssue < 0 || rawSet < 0 || rawIssue >= 2958466 || rawSet >= 2958466) {
         return { status: "ERROR", errorCode: "#NUM!" };
@@ -8742,32 +8755,46 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     case "COUPNUM":
     case "COUPNUM_ADD":
     case "LEGACY.COUPNUM":
+    case "COM.MICROSOFT.COUPNUM":
     case "COUPDAYS":
     case "COUPDAYS_ADD":
     case "LEGACY.COUPDAYS":
+    case "COM.MICROSOFT.COUPDAYS":
     case "COUPDAYBS":
     case "COUPDAYBS_ADD":
     case "LEGACY.COUPDAYBS":
+    case "COM.MICROSOFT.COUPDAYBS":
     case "COUPDAYSNC":
     case "COUPDAYSNC_ADD":
     case "LEGACY.COUPDAYSNC":
+    case "COM.MICROSOFT.COUPDAYSNC":
     case "COUPPCD":
     case "COUPPCD_ADD":
     case "LEGACY.COUPPCD":
+    case "COM.MICROSOFT.COUPPCD":
     case "COUPNCD":
     case "COUPNCD_ADD":
-    case "LEGACY.COUPNCD": {
+    case "LEGACY.COUPNCD":
+    case "COM.MICROSOFT.COUPNCD": {
+      const isComCoup = fn.startsWith("COM.MICROSOFT.");
       if (args.length < 3 || args.length > 4) return { status: "ERROR", errorCode: "#VALUE!" };
       if (args.slice(0, 3).some((a) => a.kind === "empty_arg")) {
         return { status: "ERROR", errorCode: "#VALUE!" };
       }
-      const sRes = evaluateAst(args[0]!, ctx);
+      let cpCtx = ctx;
+      if (isComCoup) {
+        const prep = prepareComStatSinglePass(args, ctx);
+        if (!prep.ok) return prep.err;
+        cpCtx = prep.evalCtx;
+      }
+      const evScalar = (a: ExprNode) => (isComCoup ? evalComScalarSinglePass(a, cpCtx) : evaluateAst(a, cpCtx));
+      const sRes = evScalar(args[0]!);
       if (sRes.status !== "OK") return sRes;
-      const mRes = evaluateAst(args[1]!, ctx);
+      const mRes = evScalar(args[1]!);
       if (mRes.status !== "OK") return mRes;
-      const fRes = evaluateAst(args[2]!, ctx);
+      const fRes = evScalar(args[2]!);
       if (fRes.status !== "OK") return fRes;
-      const bRes = args[3] && args[3].kind !== "empty_arg" ? evaluateAst(args[3], ctx) : { status: "OK" as const, value: 0 };
+      const bRes = args[3] && args[3].kind !== "empty_arg" ? evScalar(args[3]) : { status: "OK" as const, value: 0 };
       if (bRes.status !== "OK") return bRes;
       if (
         typeof sRes.value === "boolean" ||
@@ -8786,13 +8813,16 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       if ([rawSet, rawMat, rawFreq, rawBasis].some((x) => Number.isNaN(x))) {
         return { status: "ERROR", errorCode: "#VALUE!" };
       }
+      if ([rawSet, rawMat, rawFreq, rawBasis].some((x) => !Number.isFinite(x))) {
+        return { status: "ERROR", errorCode: "#NUM!" };
+      }
       const sched = computeBondCouponSchedule(rawSet, rawMat, rawFreq, rawBasis);
       if (!sched) return { status: "ERROR", errorCode: "#NUM!" };
-      if (fn === "COUPNUM" || fn === "COUPNUM_ADD" || fn === "LEGACY.COUPNUM") return { status: "OK", value: sched.coupNum };
-      if (fn === "COUPDAYS" || fn === "COUPDAYS_ADD" || fn === "LEGACY.COUPDAYS") return { status: "OK", value: sched.coupDays };
-      if (fn === "COUPDAYBS" || fn === "COUPDAYBS_ADD" || fn === "LEGACY.COUPDAYBS") return { status: "OK", value: sched.coupDayBs };
-      if (fn === "COUPDAYSNC" || fn === "COUPDAYSNC_ADD" || fn === "LEGACY.COUPDAYSNC") return { status: "OK", value: sched.coupDaysNc };
-      if (fn === "COUPPCD" || fn === "COUPPCD_ADD" || fn === "LEGACY.COUPPCD") {
+      if (fn === "COUPNUM" || fn === "COUPNUM_ADD" || fn === "LEGACY.COUPNUM" || fn === "COM.MICROSOFT.COUPNUM") return { status: "OK", value: sched.coupNum };
+      if (fn === "COUPDAYS" || fn === "COUPDAYS_ADD" || fn === "LEGACY.COUPDAYS" || fn === "COM.MICROSOFT.COUPDAYS") return { status: "OK", value: sched.coupDays };
+      if (fn === "COUPDAYBS" || fn === "COUPDAYBS_ADD" || fn === "LEGACY.COUPDAYBS" || fn === "COM.MICROSOFT.COUPDAYBS") return { status: "OK", value: sched.coupDayBs };
+      if (fn === "COUPDAYSNC" || fn === "COUPDAYSNC_ADD" || fn === "LEGACY.COUPDAYSNC" || fn === "COM.MICROSOFT.COUPDAYSNC") return { status: "OK", value: sched.coupDaysNc };
+      if (fn === "COUPPCD" || fn === "COUPPCD_ADD" || fn === "LEGACY.COUPPCD" || fn === "COM.MICROSOFT.COUPPCD") {
         if (sched.pcd < 0) return { status: "ERROR", errorCode: "#NUM!" };
         return { status: "OK", value: sched.pcd };
       }
@@ -8926,12 +8956,27 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     case "DURATION":
     case "DURATION_ADD":
     case "LEGACY.DURATION":
+    case "COM.MICROSOFT.DURATION":
     case "MDURATION":
     case "MDURATION_ADD":
-    case "LEGACY.MDURATION": {
+    case "LEGACY.MDURATION":
+    case "COM.MICROSOFT.MDURATION": {
+      const isComDur = fn === "COM.MICROSOFT.DURATION" || fn === "COM.MICROSOFT.MDURATION";
       if (args.length < 5 || args.length > 6) return { status: "ERROR", errorCode: "#VALUE!" };
       if (args.slice(0, 5).some((a) => a.kind === "empty_arg")) return { status: "ERROR", errorCode: "#VALUE!" };
-      const evals = args.map((a) => (a.kind === "empty_arg" ? { status: "OK" as const, value: null } : evaluateAst(a, ctx)));
+      let durCtx = ctx;
+      if (isComDur) {
+        const prep = prepareComStatSinglePass(args, ctx);
+        if (!prep.ok) return prep.err;
+        durCtx = prep.evalCtx;
+      }
+      const evals = args.map((a) =>
+        a.kind === "empty_arg"
+          ? { status: "OK" as const, value: null }
+          : isComDur
+            ? evalComScalarSinglePass(a, durCtx)
+            : evaluateAst(a, durCtx),
+      );
       for (const r of evals) if (r.status !== "OK") return r;
       const [sV, mV, cV, yV, fV, bV] = evals.map((r) => (r.status === "OK" ? r.value : null));
       if (
@@ -8949,6 +8994,9 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       const rawBasis = bV === null || bV === undefined ? 0 : toArithNum(bV);
       if ([rawSet, rawMat, coupon, yld, rawFreq, rawBasis].some((x) => Number.isNaN(x))) {
         return { status: "ERROR", errorCode: "#VALUE!" };
+      }
+      if ([rawSet, rawMat, coupon, yld, rawFreq, rawBasis].some((x) => !Number.isFinite(x))) {
+        return { status: "ERROR", errorCode: "#NUM!" };
       }
       if (coupon < 0 || yld < 0) return { status: "ERROR", errorCode: "#NUM!" };
       const sched = computeBondCouponSchedule(rawSet, rawMat, rawFreq, rawBasis);
@@ -9001,7 +9049,7 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
         return { status: "ERROR", errorCode: "#NUM!" };
       }
       const macDur = weighted / pv;
-      const out = fn === "MDURATION" || fn === "MDURATION_ADD" || fn === "LEGACY.MDURATION" ? macDur / (1 + yld / freq) : macDur;
+      const out = fn === "MDURATION" || fn === "MDURATION_ADD" || fn === "LEGACY.MDURATION" || fn === "COM.MICROSOFT.MDURATION" ? macDur / (1 + yld / freq) : macDur;
       return Number.isFinite(out) ? { status: "OK", value: out } : { status: "ERROR", errorCode: "#NUM!" };
     }
     case "WORKDAY":
@@ -12866,15 +12914,50 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     }
     case "ACCRINT":
     case "ACCRINT_ADD":
-    case "LEGACY.ACCRINT": {
+    case "LEGACY.ACCRINT":
+    case "COM.MICROSOFT.ACCRINT": {
       // ACCRINT(issue, first_interest, settlement, rate, par, frequency, [basis], [calc_method])
+      const isComAccr = fn === "COM.MICROSOFT.ACCRINT";
+      const isStrictAccr = fn === "LEGACY.ACCRINT" || isComAccr;
       if (args.length < 6 || args.length > 8) return { status: "ERROR", errorCode: "#VALUE!" };
-      if (fn === "LEGACY.ACCRINT" && args.slice(0, 6).some((a) => a.kind === "empty_arg")) {
+      if (isStrictAccr && args.slice(0, 6).some((a) => a.kind === "empty_arg")) {
         return { status: "ERROR", errorCode: "#VALUE!" };
       }
-      const evals = args.map((a) => (a.kind === "empty_arg" ? { status: "OK" as const, value: null } : evaluateAst(a, ctx)));
+      let accrCtx = ctx;
+      if (isComAccr) {
+        const prep = prepareComStatSinglePass(args, ctx);
+        if (!prep.ok) return prep.err;
+        accrCtx = prep.evalCtx;
+      }
+      const evals: EvalResult[] = args.map((a, idx) => {
+        if (a.kind === "empty_arg") return { status: "OK" as const, value: null };
+        if (!isComAccr) return evaluateAst(a, accrCtx);
+        if (idx < 7) return evalComScalarSinglePass(a, accrCtx);
+        // args[7] (calc_method) accepts boolean TRUE/FALSE or single-cell range C1:C1!
+        if (a.kind === "range") {
+          if (isRef3d(a, accrCtx.currentSheet) || a.start.col !== a.end.col || a.start.row !== a.end.row) {
+            return { status: "ERROR", errorCode: "#VALUE!" };
+          }
+          const r = accrCtx.getCellValue(a.start.sheet ?? accrCtx.currentSheet, a.start.col, a.start.row);
+          if (r.status !== "OK") return r;
+          return r.lambda ? { status: "ERROR", errorCode: "#VALUE!" } : r;
+        }
+        const r = evaluateAst(a, { ...accrCtx, _arrayContext: true });
+        if (r.status !== "OK") return r;
+        if (r.refNode && isRef3d(r.refNode, accrCtx.currentSheet)) return { status: "ERROR", errorCode: "#VALUE!" };
+        if (r.matrixErrors) {
+          const fe = Object.values(r.matrixErrors)[0];
+          if (fe) return { status: "ERROR", errorCode: fe };
+        }
+        if (r.lambda) return { status: "ERROR", errorCode: "#VALUE!" };
+        if (r.matrix) {
+          if (r.matrix.length !== 1 || (r.matrix[0]?.length ?? 0) !== 1) return { status: "ERROR", errorCode: "#VALUE!" };
+          return { status: "OK", value: r.matrix[0]![0]! };
+        }
+        return r;
+      });
       for (const r of evals) if (r.status !== "OK") return r;
-      if (fn === "LEGACY.ACCRINT" && evals.slice(0, 7).some((e) => typeof e.value === "boolean")) {
+      if (isStrictAccr && evals.slice(0, 7).some((e) => typeof e.value === "boolean")) {
         return { status: "ERROR", errorCode: "#VALUE!" };
       }
       const issueRaw = parseExcelDateArg(evals[0]!.value);
@@ -12884,12 +12967,24 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       const par = toArithNum(evals[4]!.value);
       const rawFreq = toArithNum(evals[5]!.value);
       const rawBasis = args[6] && args[6]!.kind !== "empty_arg" ? toArithNum(evals[6]!.value) : 0;
-      const calcMethod = args[7] && args[7]!.kind !== "empty_arg" ? toExcelBoolFlag(evals[7]!.value) : true;
+      // RT170-10: Explicit empty 8th placeholder arg in COM.MICROSOFT.ACCRINT(...,) evaluates as FALSE (0); omitted 8th arg defaults to TRUE!
+      const calcMethod =
+        args[7] && args[7]!.kind !== "empty_arg"
+          ? toExcelBoolFlag(evals[7]!.value)
+          : isComAccr && args[7]?.kind === "empty_arg"
+            ? false
+            : true;
       if (
         [issueRaw, firstIntRaw, settleRaw, rate, par, rawFreq, rawBasis].some((v) => Number.isNaN(v)) ||
         calcMethod === null
       ) {
         return { status: "ERROR", errorCode: "#VALUE!" };
+      }
+      if ([issueRaw, firstIntRaw, settleRaw, rate, par, rawFreq, rawBasis].some((v) => !Number.isFinite(v))) {
+        return { status: "ERROR", errorCode: "#NUM!" };
+      }
+      if (issueRaw >= 2958466 || firstIntRaw >= 2958466 || settleRaw >= 2958466) {
+        return { status: "ERROR", errorCode: "#NUM!" };
       }
       const issue = Math.trunc(issueRaw);
       const firstInt = Math.trunc(firstIntRaw);
@@ -12915,7 +13010,9 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       const startDate = !calcMethod && settle > firstInt ? firstInt : issue;
       const yf = computeExcelYearFrac(startDate, settle, basis);
       if (yf === null || !Number.isFinite(yf)) return { status: "ERROR", errorCode: "#NUM!" };
-      return { status: "OK", value: par * rate * yf };
+      // RT170-07: Guard overflow on final par * rate * yf product with #NUM!
+      const out = par * rate * yf;
+      return Number.isFinite(out) ? { status: "OK", value: out } : { status: "ERROR", errorCode: "#NUM!" };
     }
     case "MODE":
     case "MODE_ADD":

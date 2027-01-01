@@ -399,6 +399,7 @@
         <button id="open-eln-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="eln-panel" title="Audit Institutional Structured Products, Autocallable Equity-Linked Notes (ELN), Barrier Reverse Convertibles (BRC) &amp; Principal-Protected Notes (ZCB Bond Floor + Embedded Option + Fees = Issue Price, SEC Item 402 / PRIIPs Estimated Initial Value, Autocall &gt;= Coupon &gt;= Knock-In Barrier Monotonicity, Worst-Of Basket &amp; Redemption Payoff, Issuer 5Y CDS &amp; Implied Vol — HISTORIC Super-Engine #55 · 1,900 Fns!!)">Structured ELN</button>
         <button id="open-msr-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="msr-panel" title="Audit Institutional Mortgage-Servicing Rights (MSR) Valuation, Prepayment (CPR/OAS), Servicing-Advance Facilities &amp; Agency FHFA Covenants (Total UPB, MSR Fair Value &amp; Multiple, Escrow Float Income, Cost-to-Service NOI, ASC 860-50 Roll-Forward, MSR Advance Rate, FHFA Net Worth &amp; Liquidity, DV01 Hedge Ratio &amp; Agency Cohorts — Super-Engine #56 · 1,910 Fns!!)">MSR Valuation</button>
         <button id="open-litfin-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="litfin-panel" title="Audit Institutional Litigation Finance &amp; Legal-Claim Portfolio Valuation / Waterfall (Commitments/Deployed/Undrawn Bridge, ASC 820/IFRS 13 Level 3 Fair Value &amp; Markup Multiple, DPI/RVPI/TVPI, Realized ROIC/IRR, Loss Rate, Settlement Waterfall, Unfunded Liquidity Coverage &amp; Case Docket Concentration — Super-Engine #57 · 1,920 Fns!!)">Litigation Finance</button>
+        <button id="open-elabs-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="elabs-panel" title="Audit Institutional Equipment-Lease &amp; Fleet-Finance ABS Securitization (Aggregate Securitization Value [ASV], Residual Value Share, Overcollateralization &amp; Reserve Account, Total Hard Credit Enhancement, Net Excess Spread, Residual Realization, CNL/60+ DQ Triggers, Fleet Utilization, Tranche Schedule &amp; Obligor Concentration — Super-Engine #58 · 1,930 Fns!!)">Equip-Lease ABS</button>
         <button id="open-dealroom-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="dealroom-panel" title="Run Unified 100-Pillar Institutional IC Deal-Room Diligence Suite &amp; Composite Score">IC Deal-Room Suite</button>
         <button id="open-model-diff-btn" class="mini-btn" type="button" title="Compare Excel Model v1 vs v2 cell-by-cell & formula-by-formula">Excel v1 vs v2 Diff</button>
         <button id="rollover-btn" class="mini-btn hidden" type="button">Compare Prior Q3 (Rollover)</button>
@@ -5355,6 +5356,37 @@
       </div>
     </section>
 
+    <!-- v18.3.0 (1,930 CANONICAL FUNCTIONS · 58th ENTERPRISE SUPER-ENGINE!!): Interactive Equipment-Lease & Fleet-Finance ABS Securitization Drawer -->
+    <section id="elabs-panel" class="panel elabs-panel hidden" role="region" aria-label="Institutional Equipment-Lease & Fleet-Finance ABS Securitization Audit">
+      <div class="panel-head">
+        <div class="pane-controls">
+          <h2>Equipment-Lease &amp; Fleet-Finance ABS Audit</h2>
+          <span id="elabs-summary" class="mono-sm" aria-live="polite"></span>
+        </div>
+        <div class="pane-controls">
+          <button id="elabs-export-xlsx-btn" class="mini-btn" type="button" disabled>Equip-ABS .xlsx</button>
+          <button id="elabs-copy-md-btn" class="mini-btn" type="button" disabled>Copy ELABS Memo</button>
+          <button id="close-elabs-btn" class="mini-btn" type="button">Close</button>
+        </div>
+      </div>
+      <div id="elabs-summary-grid" class="covenants-grid"></div>
+      <div class="table-wrap">
+        <table class="audit-table">
+          <thead>
+            <tr>
+              <th>ID</th>
+              <th>ASV &amp; Residual Share, Overcollateralization, Hard Credit Enhancement, Excess Spread, Residual Realization, CNL/DQ Triggers, Fleet Utilization &amp; Obligor Concentration</th>
+              <th>Expected</th>
+              <th>Actual</th>
+              <th>Cells</th>
+              <th>Status</th>
+            </tr>
+          </thead>
+          <tbody id="elabs-checks-tbody"></tbody>
+        </table>
+      </div>
+    </section>
+
     <!-- v3.0.0 / v12.2.0: Unified 100-Pillar Institutional IC Deal-Room Diligence Suite Drawer (100×1% = 100% EXACT!) -->
     <section id="dealroom-panel" class="panel dealroom-panel hidden">
       <div class="panel-head">
@@ -5630,7 +5662,7 @@
   </div>
 
   <footer class="footer">
-    <div><strong>Crossfoot v18.2.0</strong> &mdash; Automated mathematical tie-out (not a GAAP audit opinion or attestation). 100% client-side verification (<code>CSP connect-src 'none'</code>).</div>
+    <div><strong>Crossfoot v18.3.0</strong> &mdash; Automated mathematical tie-out (not a GAAP audit opinion or attestation). 100% client-side verification (<code>CSP connect-src 'none'</code>).</div>
   </footer>
 
   <script type="module" src="./main.js"></script>

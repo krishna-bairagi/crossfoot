@@ -166,4 +166,5 @@ export * from "./naturalCapitalTimoEngine.ts";
 export * from "./structuredNotesElnEngine.ts";
 export * from "./msrValuationEngine.ts";
 export * from "./litigationFinanceEngine.ts";
+export * from "./equipmentLeaseAbsEngine.ts";
 export * from "./dealRoom.ts";

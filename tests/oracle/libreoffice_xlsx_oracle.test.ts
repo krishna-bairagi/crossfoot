@@ -56,7 +56,7 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
     expect(wb.unsupportedFormulaCount).toBe(1);
   });
 
-  test("1,920 financial, bond, quant/statistical, date, logical, lookup & text Excel functions + surgical OOXML byte-preservation verified (with live LibreOffice Calc parity when installed)", async () => {
+  test("1,930 financial, bond, quant/statistical, date, logical, lookup & text Excel functions + surgical OOXML byte-preservation verified (with live LibreOffice Calc parity when installed)", async () => {
     const dir = mkdtempSync(join(tmpdir(), "cf-lo-oracle-"));
     try {
       const rawBytes = buildCleanXlsxBytes([
@@ -2166,6 +2166,17 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
             ["YFR_V182_LF", { formula: "=YEARFRAC(DATE(2026,2,10),DATE(2026,11,25),3)" }],
             ["EOM_V182_LF", { formula: "=EOMONTH(DATE(2026,4,10),5)" }],
             ["EDA_V182_LF", { formula: "=EDATE(DATE(2026,4,10),5)" }],
+            // v18.3.0 (1,930 CANONICAL HANDLER ALIASES · 1,930/1,930 STRICTLY UNIQUE LIVE CALC ROWS · 58 ENTERPRISE SUPER-ENGINES!!): +10 Non-Duplicate Calc-24.2-native Bond & Coupon rows cross-asserted directly against v18.3.0 COM.MICROSOFT.{ACCRINT,ACCRINTM,COUPDAYBS,COUPDAYS,COUPDAYSNC,COUPNCD,COUPNUM,COUPPCD,DURATION,MDURATION}!
+            ["ACI_V183_EL", { formula: "=ACCRINT(DATE(2026,1,15),DATE(2026,7,15),DATE(2026,4,15),0.065,1000,2,0)" }],
+            ["ACM_V183_EL", { formula: "=ACCRINTM(DATE(2026,1,15),DATE(2026,7,15),0.065,2000,0)" }],
+            ["CDB_V183_EL", { formula: "=COUPDAYBS(DATE(2026,3,20),DATE(2030,1,15),2,1)" }],
+            ["CDY_V183_EL", { formula: "=COUPDAYS(DATE(2026,3,20),DATE(2030,1,15),2,1)" }],
+            ["CDN_V183_EL", { formula: "=COUPDAYSNC(DATE(2026,3,20),DATE(2030,1,15),2,1)" }],
+            ["CNC_V183_EL", { formula: "=COUPNCD(DATE(2026,3,20),DATE(2030,1,15),2,1)" }],
+            ["CNM_V183_EL", { formula: "=COUPNUM(DATE(2026,3,20),DATE(2030,1,15),2,1)" }],
+            ["CPC_V183_EL", { formula: "=COUPPCD(DATE(2026,3,20),DATE(2030,1,15),2,1)" }],
+            ["DUR_V183_EL", { formula: "=DURATION(DATE(2026,1,15),DATE(2030,1,15),0.065,0.055,2,0)" }],
+            ["MDR_V183_EL", { formula: "=MDURATION(DATE(2026,1,15),DATE(2030,1,15),0.065,0.055,2,0)" }],
           ],
         },
       ]);
@@ -4354,6 +4365,37 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
         1919: 288 / 365, // COM.MICROSOFT.YEARFRAC(DATE(2026,2,10),DATE(2026,11,25),3)
         1920: 46295, // COM.MICROSOFT.EOMONTH(DATE(2026,4,10),5) = 2026-09-30
         1921: 46275, // COM.MICROSOFT.EDATE(DATE(2026,4,10),5) = 2026-09-10
+        // v18.3.0 (1,930 CANONICAL FNS · 1,930/1,930 STRICTLY UNIQUE LIVE CALC ROWS · 58 SUPER-ENGINES!!):
+        1922: 16.25, // COM.MICROSOFT.ACCRINT(2026-01-15, 2026-07-15, 2026-04-15, 6.5%, 1000, 2, 0)
+        1923: 65, // COM.MICROSOFT.ACCRINTM(2026-01-15, 2026-07-15, 6.5%, 2000, 0)
+        1924: 64, // COM.MICROSOFT.COUPDAYBS(2026-03-20, 2030-01-15, 2, 1)
+        1925: 181, // COM.MICROSOFT.COUPDAYS(2026-03-20, 2030-01-15, 2, 1)
+        1926: 117, // COM.MICROSOFT.COUPDAYSNC(2026-03-20, 2030-01-15, 2, 1)
+        1927: 46218, // COM.MICROSOFT.COUPNCD(2026-03-20, 2030-01-15, 2, 1) = 2026-07-15
+        1928: 8, // COM.MICROSOFT.COUPNUM(2026-03-20, 2030-01-15, 2, 1)
+        1929: 46037, // COM.MICROSOFT.COUPPCD(2026-03-20, 2030-01-15, 2, 1) = 2026-01-15
+        1930: (() => {
+          let pv = 0;
+          let w = 0;
+          for (let k = 1; k <= 8; k++) {
+            const cf = k === 8 ? 103.25 : 3.25;
+            const df = Math.pow(1 + 0.055 / 2, -k);
+            pv += cf * df;
+            w += (k / 2) * cf * df;
+          }
+          return w / pv;
+        })(), // COM.MICROSOFT.DURATION(2026-01-15, 2030-01-15, 6.5%, 5.5%, 2, 0)
+        1931: (() => {
+          let pv = 0;
+          let w = 0;
+          for (let k = 1; k <= 8; k++) {
+            const cf = k === 8 ? 103.25 : 3.25;
+            const df = Math.pow(1 + 0.055 / 2, -k);
+            pv += cf * df;
+            w += (k / 2) * cf * df;
+          }
+          return w / pv / (1 + 0.055 / 2);
+        })(), // COM.MICROSOFT.MDURATION(2026-01-15, 2030-01-15, 6.5%, 5.5%, 2, 0)
       };
 
       const parsedLocal = await parseXlsxBytes(rawBytes, "local.xlsx");
@@ -5977,6 +6019,31 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
         }
       }
 
+      // v18.3.0 (1,930 FNS · 58 SUPER-ENGINES!!): Cross-assert ALL 10 new OASIS OpenFormula COM.MICROSOFT.* Bond & Coupon handlers directly against B1922..B1931!
+      const v183CrossPairs: Array<[number, string]> = [
+        [1922, "=COM.MICROSOFT.ACCRINT(DATE(2026,1,15),DATE(2026,7,15),DATE(2026,4,15),0.065,1000,2,0)"],
+        [1923, "=COM.MICROSOFT.ACCRINTM(DATE(2026,1,15),DATE(2026,7,15),0.065,2000,0)"],
+        [1924, "=COM.MICROSOFT.COUPDAYBS(DATE(2026,3,20),DATE(2030,1,15),2,1)"],
+        [1925, "=COM.MICROSOFT.COUPDAYS(DATE(2026,3,20),DATE(2030,1,15),2,1)"],
+        [1926, "=COM.MICROSOFT.COUPDAYSNC(DATE(2026,3,20),DATE(2030,1,15),2,1)"],
+        [1927, "=COM.MICROSOFT.COUPNCD(DATE(2026,3,20),DATE(2030,1,15),2,1)"],
+        [1928, "=COM.MICROSOFT.COUPNUM(DATE(2026,3,20),DATE(2030,1,15),2,1)"],
+        [1929, "=COM.MICROSOFT.COUPPCD(DATE(2026,3,20),DATE(2030,1,15),2,1)"],
+        [1930, "=COM.MICROSOFT.DURATION(DATE(2026,1,15),DATE(2030,1,15),0.065,0.055,2,0)"],
+        [1931, "=COM.MICROSOFT.MDURATION(DATE(2026,1,15),DATE(2030,1,15),0.065,0.055,2,0)"],
+      ];
+      for (const [rowNum, addFormula] of v183CrossPairs) {
+        const addRes = evaluateFormula(addFormula, legacyCrossCtx);
+        expect(addRes.status).toBe("OK");
+        const oracleRaw = localModel.cells.get(`B${rowNum}`)!.evaluatedValue;
+        if (typeof oracleRaw === "string" || typeof oracleRaw === "boolean") {
+          expect(addRes.value).toBe(oracleRaw);
+        } else {
+          const localTol = Math.max(1e-10, 1e-13 * Math.abs(Number(oracleRaw)));
+          expect(Math.abs(Number(addRes.value) - Number(oracleRaw))).toBeLessThanOrEqual(localTol);
+        }
+      }
+
       // Surgical OOXML Export: original `xl/styles.xml` and `xl/worksheets/sheet1.xml` MUST be 100% BYTE-FOR-BYTE UNTOUCHED!
       const pack = await generateSamplePackBinary("meridian-board-pack");
       const pdf = await extractPdfFinancials(pack.pdfBytes, pdfjsLegacy as unknown as PdfJsModuleLike, {
@@ -6041,8 +6108,8 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
             expect(Math.abs(cell.evaluatedValue - cell.cachedValue)).toBeLessThanOrEqual(loTol);
           }
         }
-        // RT126-22: Cross-assert v13.6.0..v18.2.0 *_ADD & COM.MICROSOFT.* handlers directly against REAL LibreOffice Calc cached values!
-        for (const [rowNum, addFormula] of [...v136CrossPairs, ...v137CrossPairs, ...v138CrossPairs, ...v139CrossPairs, ...v140CrossPairs, ...v141CrossPairs, ...v142CrossPairs, ...v143CrossPairs, ...v144CrossPairs, ...v145CrossPairs, ...v146CrossPairs, ...v147CrossPairs, ...v148CrossPairs, ...v149CrossPairs, ...v150CrossPairs, ...v151CrossPairs, ...v152CrossPairs, ...v153CrossPairs, ...v154CrossPairs, ...v155CrossPairs, ...v156CrossPairs, ...v157CrossPairs, ...v158CrossPairs, ...v159CrossPairs, ...v160CrossPairs, ...v161CrossPairs, ...v162CrossPairs, ...v163CrossPairs, ...v164CrossPairs, ...v165CrossPairs, ...v166CrossPairs, ...v167CrossPairs, ...v168CrossPairs, ...v169CrossPairs, ...v170CrossPairs, ...v171CrossPairs, ...v172CrossPairs, ...v173CrossPairs, ...v174CrossPairs, ...v175CrossPairs, ...v176CrossPairs, ...v180CrossPairs, ...v181CrossPairs, ...v182CrossPairs]) {
+        // RT126-22: Cross-assert v13.6.0..v18.3.0 *_ADD & COM.MICROSOFT.* handlers directly against REAL LibreOffice Calc cached values!
+        for (const [rowNum, addFormula] of [...v136CrossPairs, ...v137CrossPairs, ...v138CrossPairs, ...v139CrossPairs, ...v140CrossPairs, ...v141CrossPairs, ...v142CrossPairs, ...v143CrossPairs, ...v144CrossPairs, ...v145CrossPairs, ...v146CrossPairs, ...v147CrossPairs, ...v148CrossPairs, ...v149CrossPairs, ...v150CrossPairs, ...v151CrossPairs, ...v152CrossPairs, ...v153CrossPairs, ...v154CrossPairs, ...v155CrossPairs, ...v156CrossPairs, ...v157CrossPairs, ...v158CrossPairs, ...v159CrossPairs, ...v160CrossPairs, ...v161CrossPairs, ...v162CrossPairs, ...v163CrossPairs, ...v164CrossPairs, ...v165CrossPairs, ...v166CrossPairs, ...v167CrossPairs, ...v168CrossPairs, ...v169CrossPairs, ...v170CrossPairs, ...v171CrossPairs, ...v172CrossPairs, ...v173CrossPairs, ...v174CrossPairs, ...v175CrossPairs, ...v176CrossPairs, ...v180CrossPairs, ...v181CrossPairs, ...v182CrossPairs, ...v183CrossPairs]) {
           const addRes = evaluateFormula(addFormula, legacyCrossCtx);
           expect(addRes.status).toBe("OK");
           const calcRaw = modelSheet.cells.get(`B${rowNum}`)!.cachedValue;

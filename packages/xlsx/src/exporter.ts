@@ -301,6 +301,7 @@ import {
   type StructuredNotesElnReport,
   type MsrValuationReport,
   type LitigationFinanceReport,
+  type EquipmentLeaseAbsReport,
   type SaasCohortAuditReport,
   type EngagementMetadata,
   type ForensicAuditReport,
@@ -26260,5 +26261,158 @@ export function exportLitigationFinanceAuditXlsx(
   return buildCleanXlsxBytes([
     { name: "_Crossfoot_LitFin_Audit", rows: [...metaRows, ...summaryRows, ...checkRows, ...warningRows] },
     { name: "_Crossfoot_LitFin_Docket", rows: docketRows },
+  ]);
+}
+
+/**
+ * v18.3.0 (58th Enterprise Super-Engine · 1,930 Canonical Functions!):
+ * Export Institutional Equipment-Lease & Fleet-Finance ABS Securitization Audit Workbook
+ * (`_Crossfoot_ELABS_Audit` with live `=COUNTA`/`=COUNTIF`/`=IF` + `_Crossfoot_ELABS_Tranches` with live `=SUM`).
+ */
+export function exportEquipmentLeaseAbsAuditXlsx(
+  report: EquipmentLeaseAbsReport,
+  engagement?: EngagementMetadata,
+): Uint8Array {
+  const safeText = (v: unknown): string => {
+    const clean = String(v ?? "")
+      .replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g, " ")
+      .replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f\u00AD\u061C\u200B-\u200F\u2028-\u202E\u2060-\u2069\uFEFF]/g, "")
+      .replace(/\s+/g, " ")
+      .trim()
+      .slice(0, 32_760);
+    return /^[=+\-@\t\r]/.test(clean) ? `'${clean}` : clean;
+  };
+  const ccy = report.currency || "USD";
+  const isZeroDec = ccy === "JPY" || ccy === "KRW";
+  const moneyStyleIdx = ccy === "USD" ? 7 : isZeroDec ? 8 : 5;
+  const pctStyleIdx = 4;
+  const intStyleIdx = 8;
+
+  const moneyCell = (v: number | undefined): SimpleSheetInput["rows"][number][number] =>
+    v !== undefined && Number.isFinite(v) ? { value: isZeroDec ? Math.round(v) : v, styleIdx: moneyStyleIdx } : "—";
+  const pctCell = (v: number | undefined): SimpleSheetInput["rows"][number][number] =>
+    v !== undefined && Number.isFinite(v) ? { value: v / 100, styleIdx: pctStyleIdx } : "—";
+
+  const m = report.metrics;
+  const metaRows: SimpleSheetInput["rows"] = [
+    ["Crossfoot Institutional Equipment-Lease & Fleet-Finance ABS Audit", `v${report.version}`],
+    ["Securitization Trust / Issuer", safeText(engagement?.clientName || report.sourceName)],
+    ["Period / Currency", safeText(`${engagement?.engagementPeriod || report.periodLabel} (${ccy})`)],
+    ["Prepared By / Reviewer", safeText(`${engagement?.preparedBy || "Crossfoot Engine"} / ${engagement?.reviewer || "Structured Asset-Backed Finance"}`)],
+    ["ELABS Integrity Score / Verdict", `${m.elabsScore}/100 (${m.elabsGrade}) · ${report.overallStatus}`],
+    ["Aggregate Securitization Value / Lease Receivables / Residual Value / Residual Share (%)", moneyCell(m.aggregateSecuritizationValue), moneyCell(m.discountedLeaseReceivables), moneyCell(m.discountedResidualValue), pctCell(m.residualSharePct)],
+    ["Total Notes Balance / Overcollateralization / OC Ratio (%) / Total Hard CE (%)", moneyCell(m.totalNotesBalance), moneyCell(m.overcollateralizationAmt), pctCell(m.ocRatioPct), pctCell(m.totalCreditEnhancementPct)],
+    [],
+  ];
+
+  const firstCheckRow = metaRows.length + 13; // 21
+  const lastCheckRow = Math.max(firstCheckRow, firstCheckRow + report.checks.length - 1);
+  const hasChecks = report.checks.length > 0;
+  const fTotal = hasChecks ? `=COUNTA(A${firstCheckRow}:A${lastCheckRow})` : "=0";
+  const fPass = hasChecks ? `=COUNTIF(F${firstCheckRow}:F${lastCheckRow},"PASS")` : "=0";
+  const fWarn = hasChecks ? `=COUNTIF(F${firstCheckRow}:F${lastCheckRow},"WARN")` : "=0";
+  const fFail = hasChecks ? `=COUNTIF(F${firstCheckRow}:F${lastCheckRow},"FAIL")` : "=0";
+
+  const summaryRows: SimpleSheetInput["rows"] = [
+    ["Metric", "Value", "Formula / Notes"],
+    ["Total Checks Evaluated", { formula: fTotal, value: report.checks.length }, "Live COUNTA over Equipment-Lease ABS proof ledger"],
+    ["PASS Checks", { formula: fPass, value: report.passCount }, "Live COUNTIF = PASS"],
+    ["WATCH Checks", { formula: fWarn, value: report.warningCount }, "Live COUNTIF = WARN"],
+    ["FAIL Checks", { formula: fFail, value: report.failCount }, "Live COUNTIF = FAIL"],
+    ["Live Formula Verdict", { formula: `=IF(B10=0,"INCOMPLETE",IF(B13>0,"FAIL",IF(B12>0,"WARN","PASS")))`, value: report.overallStatus }, "Auto-recalculates in Excel & Calc"],
+    ["Subordination (%) / Reserve Account / Reserve (%) / Net Excess Spread (%)", pctCell(m.subordinationPct), moneyCell(m.reserveAccountBalance), pctCell(m.reserveAccountPct), pctCell(m.netExcessSpreadPct)],
+    ["WA Lease Yield (%) / WA Note Coupon (%) / Servicing Fee (%) / Residual Realization (%)", pctCell(m.waLeaseYieldPct), pctCell(m.waNoteCouponPct), pctCell(m.servicingFeePct), pctCell(m.residualRealizationPct)],
+    ["Cumulative Net Loss (%) / 60+ Day DQ (%) / Fleet Utilization (%) / Max Obligor (%)", pctCell(m.cumulativeNetLossPct), pctCell(m.delinquency60Pct), pctCell(m.fleetUtilizationPct), pctCell(m.maxObligorSharePct)],
+    ["Booked Residual / Actual Residual Proceeds / Tranche Count / Obligor Count", moneyCell(m.bookedResidualValue), moneyCell(m.actualResidualProceeds), { value: m.trancheCount, styleIdx: intStyleIdx }, { value: m.obligorCount, styleIdx: intStyleIdx }],
+    [],
+    ["Check ID", "Category", "Proof / Check", "Expected", "Actual", "Status", "Source Refs", "Detail"],
+  ];
+
+  const metricCell = (
+    v: number | undefined,
+    u: EquipmentLeaseAbsReport["checks"][number]["unit"],
+  ): SimpleSheetInput["rows"][number][number] => {
+    if (v === undefined || !Number.isFinite(v)) return "—";
+    if (u === "MONEY") return { value: isZeroDec ? Math.round(v) : v, styleIdx: moneyStyleIdx };
+    if (u === "PCT") return { value: v / 100, styleIdx: pctStyleIdx };
+    return { value: Math.trunc(v), styleIdx: intStyleIdx };
+  };
+
+  const checkRows: SimpleSheetInput["rows"] = report.checks.map((c) => {
+    const uniqRefs = [...new Set(c.refs.map((r) => (r.sourceKind === "pdf" ? `${r.sheet} (${r.address})` : `${r.sheet}!${r.address}`)))];
+    return [
+      safeText(c.id),
+      safeText(c.category),
+      safeText(c.title),
+      metricCell(c.expectedValue, c.unit),
+      metricCell(c.actualValue, c.unit),
+      safeText(c.status),
+      safeText(uniqRefs.join(", ") || "—"),
+      safeText(c.detail),
+    ];
+  });
+
+  const trancheRows: SimpleSheetInput["rows"] = [
+    ["ABS Tranche / Class", "Rating", safeText(`Note Balance (${ccy})`), "Coupon (%)", "Subordination (%)"],
+  ];
+
+  if (report.tranches.length > 0) {
+    const grouped = new Map<number, typeof report.tranches>();
+    for (const tr of report.tranches) {
+      const k = tr.tableIdx ?? 0;
+      const arr = grouped.get(k) ?? [];
+      arr.push(tr);
+      grouped.set(k, arr);
+    }
+    const multiTbl = grouped.size > 1;
+    let curRow = 2;
+    let tblNum = 0;
+    for (const [, rows] of grouped.entries()) {
+      tblNum++;
+      const firstRow = curRow;
+      let sumBal = 0;
+      let hasBal = false;
+      for (const tr of rows) {
+        if (tr.balance !== undefined && Number.isFinite(tr.balance)) {
+          sumBal += isZeroDec ? Math.round(tr.balance) : tr.balance;
+          hasBal = true;
+        }
+        trancheRows.push([
+          safeText(tr.trancheName),
+          safeText(tr.rating ?? "—"),
+          moneyCell(tr.balance),
+          pctCell(tr.couponPct),
+          pctCell(tr.subordinationPct),
+        ]);
+        curRow++;
+      }
+      const lastRow = curRow - 1;
+      trancheRows.push([
+        multiTbl ? `Total Offered ABS Notes (Schedule ${tblNum})` : "Total Offered ABS Notes",
+        "—",
+        hasBal ? { formula: `=SUM(C${firstRow}:C${lastRow})`, value: isZeroDec ? Math.round(sumBal) : sumBal, styleIdx: moneyStyleIdx } : "—",
+        "—",
+        "—",
+      ]);
+      curRow++;
+    }
+  } else {
+    trancheRows.push([
+      "Consolidated ABS Notes (No Tranche Schedule)",
+      "—",
+      moneyCell(m.totalNotesBalance),
+      pctCell(m.waNoteCouponPct),
+      pctCell(m.subordinationPct),
+    ]);
+  }
+
+  const warningRows: SimpleSheetInput["rows"] =
+    report.warnings.length > 0
+      ? [[], ["Warnings / Scope Notes", "Detail"], ...report.warnings.map((w, i) => [`WARN-${i + 1}`, safeText(w)])]
+      : [];
+
+  return buildCleanXlsxBytes([
+    { name: "_Crossfoot_ELABS_Audit", rows: [...metaRows, ...summaryRows, ...checkRows, ...warningRows] },
+    { name: "_Crossfoot_ELABS_Tranches", rows: trancheRows },
   ]);
 }

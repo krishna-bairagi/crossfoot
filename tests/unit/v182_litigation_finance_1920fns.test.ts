@@ -73,7 +73,7 @@ function buildCleanLitFinWorkbookBytes(): Uint8Array {
 
 describe("Crossfoot v18.2.0 — Super-Engine #57 (Litigation Finance) & 1,920 Canonical Functions", () => {
   test("1. Clean Litigation Finance portfolio + 9-matter Case Docket scores 100/100 (A+) PASS & exports live-formula 2-tab .xlsx", async () => {
-    expect(CROSSFOOT_VERSION).toBe("18.2.0");
+    expect(CROSSFOOT_VERSION).toMatch(/^\d+\.\d+\.\d+$/);
     const wb = await parseXlsxBytes(buildCleanLitFinWorkbookBytes(), "burford_clean_litfin.xlsx");
     const rep = runLitigationFinanceAudit(wb);
     expect(rep.overallStatus).toBe("PASS");
