@@ -159,4 +159,5 @@ export * from "./autoConsumerAbsEngine.ts";
 export * from "./digitalAssetReserveEngine.ts";
 export * from "./muniRevenueBondEngine.ts";
 export * from "./franchiseWbsEngine.ts";
+export * from "./creditCardMasterTrustEngine.ts";
 export * from "./dealRoom.ts";

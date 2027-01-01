@@ -390,6 +390,10 @@ import {
   renderFranchiseWbsMarkdown,
   runFranchiseWbsAudit,
   runFranchiseWbsAuditFromPdf,
+  formatCreditCardMasterTrustMoney,
+  renderCreditCardMasterTrustMarkdown,
+  runCreditCardMasterTrustAudit,
+  runCreditCardMasterTrustAuditFromPdf,
   formatChemUnitMoney,
   buildSaasAuditMemoMarkdown,
   buildSignOffLedgerCsv,
@@ -664,6 +668,7 @@ import {
   type DigitalAssetReserveReport,
   type MuniRevenueBondReport,
   type FranchiseWbsReport,
+  type CreditCardMasterTrustReport,
   type ReviewerSignOff,
   type RoundingMode,
   type SaasCohortAuditReport,
@@ -828,6 +833,7 @@ import {
   exportDigitalAssetReserveAuditXlsx,
   exportMuniRevenueBondAuditXlsx,
   exportFranchiseWbsAuditXlsx,
+  exportCreditCardMasterTrustAuditXlsx,
   exportSaasCohortAuditXlsx,
   exportSensitivityXlsx,
   exportSurgicalAuditedXlsx,
@@ -1081,6 +1087,7 @@ interface StudioState {
   porReport: DigitalAssetReserveReport | null;
   muniRevReport: MuniRevenueBondReport | null;
   franchiseWbsReport: FranchiseWbsReport | null;
+  creditCardMasterTrustReport: CreditCardMasterTrustReport | null;
   dealRoomReport: DealRoomDiligenceReport | null;
   activeExcelRiskKind: string | null;
   excelRiskCursor: number;
@@ -1277,6 +1284,7 @@ const state: StudioState = {
   porReport: null,
   muniRevReport: null,
   franchiseWbsReport: null,
+  creditCardMasterTrustReport: null,
   dealRoomReport: null,
   activeExcelRiskKind: null,
   excelRiskCursor: 0,
@@ -2050,6 +2058,8 @@ async function switchActiveBinderDoc(idx: number): Promise<void> {
   resetMuniRevCopyState();
   state.franchiseWbsReport = null;
   resetWbsCopyState();
+  state.creditCardMasterTrustReport = null;
+  resetCcabsCopyState();
   divRecapCopyGen++;
   if (divRecapCopyTimer) {
     clearTimeout(divRecapCopyTimer);
@@ -2288,6 +2298,8 @@ async function loadSamplePack(packId: string, opts?: { preserveBanner?: boolean 
   resetMuniRevCopyState();
   state.franchiseWbsReport = null;
   resetWbsCopyState();
+  state.creditCardMasterTrustReport = null;
+  resetCcabsCopyState();
   document.getElementById("binder-panel")?.classList.add("hidden");
   document.getElementById("model-diff-panel")?.classList.add("hidden");
   document.getElementById("export-model-diff-xlsx-btn")?.classList.add("hidden");
@@ -2661,6 +2673,12 @@ function recomputeReportAndRender(): void {
     else {
       state.franchiseWbsReport = null;
       resetWbsCopyState();
+    }
+    const ccabsPanelSolo = document.getElementById("ccabs-panel");
+    if (ccabsPanelSolo && !ccabsPanelSolo.classList.contains("hidden")) recomputeAndRenderCcabsPanel();
+    else {
+      state.creditCardMasterTrustReport = null;
+      resetCcabsCopyState();
     }
     return;
   }
@@ -3660,6 +3678,13 @@ function recomputeReportAndRender(): void {
   } else {
     state.franchiseWbsReport = null;
     resetWbsCopyState();
+  }
+  const ccabsPanel = document.getElementById("ccabs-panel");
+  if (ccabsPanel && !ccabsPanel.classList.contains("hidden")) {
+    recomputeAndRenderCcabsPanel();
+  } else {
+    state.creditCardMasterTrustReport = null;
+    resetCcabsCopyState();
   }
   // RT11-15: Keep #ixbrl-facts-view synced on materiality/rounding/recipe changes!
   if (state.ixbrlResult) {
@@ -4903,6 +4928,8 @@ function resetByodSessionState(): void {
   resetMuniRevCopyState();
   state.franchiseWbsReport = null;
   resetWbsCopyState();
+  state.creditCardMasterTrustReport = null;
+  resetCcabsCopyState();
   document.getElementById("binder-panel")?.classList.add("hidden");
   document.getElementById("model-diff-panel")?.classList.add("hidden");
   document.getElementById("export-model-diff-xlsx-btn")?.classList.add("hidden");
@@ -5923,6 +5950,7 @@ function wireEvents(): void {
       closePorPanel();
       closeMuniRevPanel();
       closeWbsPanel();
+      closeCcabsPanel();
       return;
     }
 
@@ -6620,6 +6648,7 @@ function wireEvents(): void {
   wirePorPanelEvents();
   wireMuniRevPanelEvents();
   wireWbsPanelEvents();
+  wireCcabsPanelEvents();
   wireDealRoomPanelEvents();
   wireManualSnipDrag();
 }
@@ -6804,6 +6833,8 @@ function resetAllEngineReportState(): void {
   resetMuniRevCopyState();
   state.franchiseWbsReport = null;
   resetWbsCopyState();
+  state.creditCardMasterTrustReport = null;
+  resetCcabsCopyState();
   state.dealRoomReport = null;
   lastSensWorkbookFileName = "";
 }
@@ -9059,6 +9090,20 @@ function resetEnterpriseDrawersDomPart2(): void {
   if (wbsGrid) clearChildren(wbsGrid);
   const wbsTbody = document.getElementById("wbs-checks-tbody");
   if (wbsTbody) clearChildren(wbsTbody);
+  document.getElementById("ccabs-panel")?.classList.add("hidden");
+  document.getElementById("open-ccabs-btn")?.setAttribute("aria-expanded", "false");
+  state.creditCardMasterTrustReport = null;
+  const ccabsSummary = document.getElementById("ccabs-summary");
+  if (ccabsSummary) ccabsSummary.textContent = "";
+  const ccabsExpBtn = document.getElementById("ccabs-export-xlsx-btn") as HTMLButtonElement | null;
+  if (ccabsExpBtn) ccabsExpBtn.disabled = true;
+  const ccabsCopyBtn = document.getElementById("ccabs-copy-md-btn") as HTMLButtonElement | null;
+  resetCcabsCopyState();
+  if (ccabsCopyBtn) ccabsCopyBtn.disabled = true;
+  const ccabsGrid = document.getElementById("ccabs-summary-grid");
+  if (ccabsGrid) clearChildren(ccabsGrid);
+  const ccabsTbody = document.getElementById("ccabs-checks-tbody");
+  if (ccabsTbody) clearChildren(ccabsTbody);
   const autoGrid = document.getElementById("auto-summary-grid");
   if (autoGrid) clearChildren(autoGrid);
   const autoTbody = document.getElementById("auto-checks-tbody");
@@ -45406,6 +45451,258 @@ function wireWbsPanelEvents(): void {
       if (gen === wbsCopyGen) {
         copyMdBtn.textContent = "Copy WBS Memo";
         showErrorBanner("Clipboard write blocked by browser — download WBS .xlsx instead.");
+      }
+    }
+  });
+}
+
+// ── v17.3.0 (Super-Engine #51 · 1,860 Canonical Functions): Institutional Credit-Card & Merchant-Acquiring Master Trust ABS Drawer ──
+let ccabsCopyGen = 0;
+let ccabsCopyTimer: ReturnType<typeof setTimeout> | null = null;
+
+function resetCcabsCopyState(): void {
+  ccabsCopyGen++;
+  if (ccabsCopyTimer) {
+    clearTimeout(ccabsCopyTimer);
+    ccabsCopyTimer = null;
+  }
+  const btn = document.getElementById("ccabs-copy-md-btn");
+  if (btn) btn.textContent = "Copy CCABS Memo";
+}
+
+function closeCcabsPanel(): void {
+  const panel = document.getElementById("ccabs-panel");
+  if (panel && !panel.classList.contains("hidden")) {
+    const restoreFocus = document.activeElement instanceof Node && panel.contains(document.activeElement);
+    panel.classList.add("hidden");
+    const openBtn = document.getElementById("open-ccabs-btn");
+    openBtn?.setAttribute("aria-expanded", "false");
+    resetCcabsCopyState();
+    if (restoreFocus) (openBtn as HTMLButtonElement | null)?.focus();
+  }
+}
+
+function recomputeAndRenderCcabsPanel(): void {
+  const summaryEl = document.getElementById("ccabs-summary");
+  const gridEl = document.getElementById("ccabs-summary-grid");
+  const tbody = document.getElementById("ccabs-checks-tbody");
+  const exportBtn = document.getElementById("ccabs-export-xlsx-btn") as HTMLButtonElement | null;
+  const copyBtn = document.getElementById("ccabs-copy-md-btn") as HTMLButtonElement | null;
+  if (!summaryEl || !gridEl || !tbody) return;
+  resetCcabsCopyState();
+  clearChildren(gridEl);
+  clearChildren(tbody);
+
+  const activePdfRaw = state.pdfModel && (state.pdfModel.tables.length > 0 || state.pdfModel.narrativeClaims.length > 0) ? state.pdfModel : undefined;
+  const activePdf = activePdfRaw
+    ? applyTableScaleOverrides(activePdfRaw, state.tableScaleOverrides, state.roundingMode)
+    : undefined;
+  if (!state.xlsxModel && !activePdf) {
+    summaryEl.textContent = "Upload an Excel (.xlsx / .csv) or PDF Credit-Card & Merchant-Acquiring Master Trust ABS model first.";
+    if (exportBtn) exportBtn.disabled = true;
+    if (copyBtn) copyBtn.disabled = true;
+    state.creditCardMasterTrustReport = null;
+    return;
+  }
+
+  const matDollars = Number(state.materialityMicro) / 1_000_000;
+  const matSelectEl = document.getElementById("materiality-select") as HTMLSelectElement | null;
+  const explicitZeroMat = Boolean(matSelectEl && (matSelectEl.value === "custom" || matSelectEl.value === "0") && matDollars === 0);
+  const opts = { materiality: matDollars > 0 ? matDollars : explicitZeroMat ? 0 : undefined };
+  let report = state.xlsxModel
+    ? runCreditCardMasterTrustAudit(state.xlsxModel, opts, "xlsx")
+    : runCreditCardMasterTrustAuditFromPdf(activePdf!, opts);
+  // RT163-13: In paired mode, if the Excel workbook is non-CCABS (INCOMPLETE) and a PDF is loaded, fall back to the PDF!
+  if (report.overallStatus === "INCOMPLETE" && state.xlsxModel && activePdf) {
+    const pdfRep = runCreditCardMasterTrustAuditFromPdf(activePdf, opts);
+    if (pdfRep.overallStatus !== "INCOMPLETE") report = pdfRep;
+  }
+  state.creditCardMasterTrustReport = report;
+
+  if (report.overallStatus === "INCOMPLETE") {
+    summaryEl.textContent = report.warnings[0] || "No Credit-Card Master Trust ABS model detected.";
+    if (exportBtn) exportBtn.disabled = true;
+    if (copyBtn) copyBtn.disabled = true;
+    return;
+  }
+  if (exportBtn) exportBtn.disabled = false;
+  if (copyBtn) copyBtn.disabled = false;
+
+  const m = report.metrics;
+  const ccy = m.currency || "USD";
+  const fm = (v?: number) => (v !== undefined && Number.isFinite(v) ? formatCreditCardMasterTrustMoney(v, ccy) : "—");
+  const fp = (v?: number) => (v !== undefined && Number.isFinite(v) ? `${v.toFixed(2)}%` : "—");
+  const warnSuffix = report.warnings.length > 0 ? ` · ⚠ ${report.warnings.length} note${report.warnings.length === 1 ? "" : "s"}` : "";
+  summaryEl.textContent = `Card Master Trust ${m.ccabsScore}/100 (${m.ccabsGrade}) · ${report.overallStatus} · Seller's Int ${fp(m.sellersInterestPct)} · MPR ${fp(m.monthlyPaymentRatePct)} · 3M Spread ${fp(m.threeMonthExcessSpreadPct ?? m.currentExcessSpreadPct)} · ${report.passCount} Pass · ${report.warningCount} Watch · ${report.failCount} Fail${warnSuffix}`;
+
+  const cardSt = (list: CreditCardMasterTrustReport["checks"]): "PASS" | "WARN" | "FAIL" | "N/A" =>
+    list.length === 0 ? "N/A" : list.some((c) => c.status === "FAIL") ? "FAIL" : list.some((c) => c.status === "WARN") ? "WARN" : "PASS";
+  const addCard = (title: string, status: "PASS" | "WARN" | "FAIL" | "N/A", lines: string[]) => {
+    const card = el("div", "covenant-card");
+    const head = el("div", "covenant-card-head");
+    head.appendChild(el("strong", "", title));
+    head.appendChild(
+      el(
+        "span",
+        `sev-badge ${status === "FAIL" ? "sev-red" : status === "WARN" ? "sev-amber" : status === "N/A" ? "" : "sev-green"}`,
+        status === "WARN" ? "WATCH" : status,
+      ),
+    );
+    card.appendChild(head);
+    for (const ln of lines) card.appendChild(el("div", "mono-sm", ln));
+    gridEl.appendChild(card);
+  };
+
+  const cErr = report.checks.filter((c) => c.kind === "CCABS_FORMULA_INTEGRITY" && c.status === "FAIL");
+  const cPool = report.checks.filter((c) => c.kind === "CCABS_POOL_RETENTION");
+  const cSpd = report.checks.filter((c) => c.kind === "CCABS_YIELD_SPREAD");
+  const cEnh = report.checks.filter((c) => c.kind === "CCABS_COLLATERAL_ENHANCEMENT");
+  const cSch = report.checks.filter((c) => c.kind === "CCABS_TRANCHE_SCHEDULE");
+
+  if (cErr.length > 0) {
+    addCard("Formula Integrity Gate", "FAIL", [
+      `${cErr.length} live formula error check failed on Master Trust sheets`,
+      "Monthly Servicer Certificate cannot issue until formula errors are fixed",
+    ]);
+  }
+  addCard("Pool & Reg RR Risk Retention", cardSt(cPool), [
+    `Principal Rec: ${fm(m.principalReceivables)} · Invested Notes: ${fm(m.totalInvestedNotes)}`,
+    `Seller's Interest: ${fm(m.sellersInterestAmount)} (${fp(m.sellersInterestPct)})`,
+  ]);
+  addCard("Yield, Base Rate & Excess Spread", cardSt(cSpd), [
+    `Yield: ${fp(m.portfolioYieldPct)} · Base Rate: ${fp(m.baseRatePct)} · NCO: ${fp(m.netChargeOffPct)}`,
+    `Current Spread: ${fp(m.currentExcessSpreadPct)} · 3M Rolling: ${fp(m.threeMonthExcessSpreadPct)}`,
+  ]);
+  addCard("MPR, Delinquency & Hard CE", cardSt(cEnh), [
+    `MPR: ${fp(m.monthlyPaymentRatePct)} · 30+/60+ DQ: ${fp(m.delinquency30PlusPct)} / ${fp(m.delinquency60PlusPct)} · Dilution: ${fp(m.dilutionRatePct)}`,
+    `Class A Sub: ${fp(m.classASubordinationPct)} · Total Hard CE: ${fp(m.classATotalCePct)}`,
+  ]);
+  if (cSch.length > 0) {
+    addCard("Master Trust Note Schedule", cardSt(cSch), [
+      `Tranches: ${m.trancheCount} · Schedule Invested: ${fm(m.scheduleTotalInvested)}`,
+      `Class A Sum: ${fm(m.scheduleClassAInvested)} · Wtd Coupon: ${fp(m.scheduleWeightedCouponPct)}`,
+    ]);
+  }
+
+  const fmtVal = (v: number | undefined, unit: CreditCardMasterTrustReport["checks"][number]["unit"], c: string) => {
+    if (v === undefined || !Number.isFinite(v)) return "—";
+    if (unit === "PCT") return `${v.toFixed(2)}%`;
+    if (unit === "YEAR") return String(Math.trunc(v));
+    if (unit === "COUNT") return v.toLocaleString("en-US", { maximumFractionDigits: 0 });
+    return formatCreditCardMasterTrustMoney(v, c);
+  };
+
+  const validSheetNames = new Set((state.xlsxModel?.sheets ?? []).map((s) => s.name.toLowerCase()));
+  for (const c of report.checks) {
+    const tr = el("tr");
+    tr.appendChild(el("td", "mono-sm", c.id));
+    const tdDesc = el("td");
+    tdDesc.appendChild(el("div", "fw-600", c.title));
+    tdDesc.appendChild(el("div", "mono-sm muted", c.detail));
+    tr.appendChild(tdDesc);
+    tr.appendChild(el("td", "mono-sm", fmtVal(c.expectedValue, c.unit, c.currency || ccy)));
+    tr.appendChild(el("td", "mono-sm", fmtVal(c.actualValue, c.unit, c.currency || ccy)));
+    const tdRefs = el("td");
+    const seenRefKeys = new Set<string>();
+    const uniqRefs = c.refs.filter((r) => {
+      const k = `${r.sourceKind ?? "xlsx"}:${r.sheet}!${r.address}`;
+      if (seenRefKeys.has(k)) return false;
+      seenRefKeys.add(k);
+      return true;
+    });
+    if (uniqRefs.length === 0) {
+      tdRefs.appendChild(el("span", "mono-sm muted", "—"));
+    } else {
+      uniqRefs.forEach((r, idx) => {
+        if (idx > 0) tdRefs.appendChild(document.createTextNode(" "));
+        if (r.sourceKind !== "pdf" && validSheetNames.has(r.sheet.toLowerCase())) {
+          const btn = el("button", "cell-jump-btn mono-sm", `${r.sheet}!${r.address}`);
+          btn.type = "button";
+          btn.addEventListener("click", () => jumpToWorkbookCell(r.sheet, r.address));
+          tdRefs.appendChild(btn);
+        } else {
+          const refText = r.sourceKind === "pdf" ? `${r.sheet} (${r.address})` : `${r.sheet}!${r.address}`;
+          tdRefs.appendChild(el("span", "mono-sm muted", refText));
+        }
+      });
+    }
+    tr.appendChild(tdRefs);
+    const tdSt = el("td");
+    tdSt.appendChild(
+      el(
+        "span",
+        `sev-badge ${c.status === "FAIL" ? "sev-red" : c.status === "WARN" ? "sev-amber" : "sev-green"}`,
+        c.status === "WARN" ? "WATCH" : c.status,
+      ),
+    );
+    tr.appendChild(tdSt);
+    tbody.appendChild(tr);
+  }
+}
+
+function wireCcabsPanelEvents(): void {
+  const openBtn = document.getElementById("open-ccabs-btn");
+  const closeBtn = document.getElementById("close-ccabs-btn");
+  const panel = document.getElementById("ccabs-panel");
+  const exportXlsxBtn = document.getElementById("ccabs-export-xlsx-btn");
+  const copyMdBtn = document.getElementById("ccabs-copy-md-btn");
+
+  openBtn?.addEventListener("click", () => {
+    if (!panel) return;
+    const isHidden = panel.classList.contains("hidden");
+    if (isHidden) {
+      panel.classList.remove("hidden");
+      openBtn.setAttribute("aria-expanded", "true");
+      recomputeAndRenderCcabsPanel();
+    } else {
+      closeCcabsPanel();
+    }
+  });
+  closeBtn?.addEventListener("click", () => closeCcabsPanel());
+
+  exportXlsxBtn?.addEventListener("click", () => {
+    if (!state.creditCardMasterTrustReport) recomputeAndRenderCcabsPanel();
+    if (!state.creditCardMasterTrustReport || state.creditCardMasterTrustReport.overallStatus === "INCOMPLETE") return;
+    try {
+      const bytes = exportCreditCardMasterTrustAuditXlsx(state.creditCardMasterTrustReport, state.engagement);
+      const base =
+        state.creditCardMasterTrustReport.sourceName
+          .replace(/\.(?:xlsx|csv|tsv|pdf)$/i, "")
+          .replace(/[^A-Za-z0-9._-]+/g, "_")
+          .replace(/^\.+/, "")
+          .slice(0, 48) || "cc_master_trust";
+      triggerDownload(bytes, `${base}_CCABS_Audit.xlsx`, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+    } catch (err) {
+      showErrorBanner(`CCABS .xlsx export failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  });
+
+  copyMdBtn?.addEventListener("click", async () => {
+    if (!state.creditCardMasterTrustReport) recomputeAndRenderCcabsPanel();
+    if (!state.creditCardMasterTrustReport || state.creditCardMasterTrustReport.overallStatus === "INCOMPLETE") return;
+    const gen = ++ccabsCopyGen;
+    if (ccabsCopyTimer) {
+      clearTimeout(ccabsCopyTimer);
+      ccabsCopyTimer = null;
+    }
+    const md = renderCreditCardMasterTrustMarkdown(state.creditCardMasterTrustReport, state.engagement)
+      .replace(/\r\n?/g, "\n")
+      .replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f\u00AD\u061C\u200B-\u200F\u2028-\u202E\u2060-\u2069\uFEFF]/g, "?");
+    copyMdBtn.textContent = "Copy CCABS Memo";
+    try {
+      await navigator.clipboard.writeText(md);
+      if (gen !== ccabsCopyGen || panel?.classList.contains("hidden")) return;
+      copyMdBtn.textContent = "Copied CCABS Memo ✓";
+      if (ccabsCopyTimer) clearTimeout(ccabsCopyTimer);
+      ccabsCopyTimer = setTimeout(() => {
+        if (gen !== ccabsCopyGen) return;
+        copyMdBtn.textContent = "Copy CCABS Memo";
+        ccabsCopyTimer = null;
+      }, 2000);
+    } catch {
+      if (gen === ccabsCopyGen) {
+        copyMdBtn.textContent = "Copy CCABS Memo";
+        showErrorBanner("Clipboard write blocked by browser — download CCABS .xlsx instead.");
       }
     }
   });

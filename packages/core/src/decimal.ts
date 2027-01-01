@@ -367,10 +367,11 @@ export function detectScaleBanner(text: string): bigint {
  */
 export function detectRowScaleOverride(rowLabel: string): bigint | undefined {
   const lower = rowLabel.toLowerCase().trim();
-  // RT162-01: Exempt WBS unit/store counts, leverage (Debt/SNCF), remaining years to ARD, and exact-$ / $K AUV from $M PDF banners!
+  // RT162-01 + RT163-03: Exempt WBS unit/store counts, leverage (Debt/SNCF), remaining years to ARD, and CCABS revolving rates from $M PDF banners
+  // while NEVER stripping $M/$MM/$K/$B banners from monetary lines like "Base Rate Loans ($M)", "Base Rate Interest Expense", "30+ Day Delinquencies", "Portfolio Yield ($M)", "Total System Units ($M)", or "Total Unitranche Principal"!
   if (
-    /\b(?:(?:total\s+(?:system\s+)?|franchised\s+)(?:units?|stores?|restaurants?|locations?)|system\s+(?:unit|store)\s+count|(?:senior\s+)?wbs\s+leverage|debt\s*\/\s*sncf|(?:remaining\s+)?years?\s+to\s+(?:nearest\s+)?ard|ard\s+remaining\s+(?:term|years?))\b/.test(lower) &&
-    !/\b(?:in\s+(?:millions?|thousands?|billions?))\b|\(\s*(?:mm|bn|k|000s?)\s*\)/i.test(lower)
+    /\b(?:(?:total\s+(?:system\s+)?|franchised\s+)(?:units?|stores?|restaurants?|locations?)\b|system\s+(?:unit|store)\s+count\b|(?:senior\s+)?wbs\s+leverage\b|debt\s*\/\s*sncf\b|(?:remaining\s+)?years?\s+to\s+(?:nearest\s+)?ard\b|ard\s+remaining\s+(?:term|years?)\b|monthly\s+payment\s+rate\b|\bmpr\b|portfolio\s+yield\b|(?:master\s+trust\s+|series\s+)?base\s+rate\b(?!\s+(?:loans?|interest|facility|facilities|debt|borrowings?|expense|swap|notes?|credit|line|revolver))|(?:gross|net)\s+charge[\s-]*off\s*(?:\(\s*%\s*\)|%|\b(?:rate|pct|percent)\b)|(?:30\+|60\+)\s*(?:day(?:s)?\s+)?delinquenc(?:y|ies)\s*(?:\(\s*%\s*\)|%|\b(?:rate|pct|percent)\b)|dilution\s*(?:\(\s*%\s*\)|%|\b(?:rate|pct|percent)\b)|(?:seller'?s?|transferor'?s?)\s+interest\s*(?:\(\s*%\s*\)|%|\b(?:pct|percent|ratio|share)\b))/.test(lower) &&
+    !/\b(?:in\s+(?:millions?|thousands?|billions?)|dollars?|amount|balance|loans?|interest\s+expense|facility|facilities|debt(?!\s*\/\s*sncf)|borrowings?|expense|cost)\b|\(\s*(?:(?:us|ca|au|hk|s|c|a)?[$€£¥₹]|usd|eur|gbp|cad|aud|chf|jpy|cny|inr|sgd|hkd)?\s*(?:mm?|bn?|k|000s?|millions?|thousands?|billions?)\s*\)|\(\s*(?:[$€£¥₹]|usd|eur|gbp|cad|aud|chf)\s*\)/i.test(lower)
   ) {
     return 1n;
   }
