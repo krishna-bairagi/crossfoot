@@ -307,6 +307,7 @@ import {
   type EcaProjectBondReport,
   type SportsStadiumReport,
   type PowerPpaAbsReport,
+  type ContinuationVehicleReport,
   type SaasCohortAuditReport,
   type EngagementMetadata,
   type ForensicAuditReport,
@@ -27268,5 +27269,171 @@ export function exportPowerPpaAbsAuditXlsx(
   return buildCleanXlsxBytes([
     { name: "_Crossfoot_PowerPPA_Audit", rows: [...metaRows, ...summaryRows, ...checkRows, ...warningRows] },
     { name: "_Crossfoot_PowerPPA_Leases", rows: leaseRows },
+  ]);
+}
+
+/**
+ * v18.9.0 (64th Enterprise Super-Engine · 1,990 Canonical Functions):
+ * Export Institutional Venture-Secondaries, GP-Led Continuation-Vehicle (CV) & NAV-Loan Audit to a live-formula 2-tab `.xlsx` workbook
+ * (`_Crossfoot_ContVeh_Audit` with live `=COUNTA`/`=COUNTIF`/`=IF` + `_Crossfoot_ContVeh_Assets` with live `=SUM`).
+ */
+export function exportContinuationVehicleAuditXlsx(
+  report: ContinuationVehicleReport,
+  engagement?: EngagementMetadata,
+): Uint8Array {
+  const safeText = (v: unknown): string => {
+    const clean = String(v ?? "")
+      .replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g, " ")
+      .replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f\u00AD\u061C\u200B-\u200F\u2028-\u202E\u2060-\u2069\uFEFF]/g, "")
+      .replace(/\s+/g, " ")
+      .trim()
+      .slice(0, 32_760);
+    return /^[=+\-@\t\r]/.test(clean) ? `'${clean}` : clean;
+  };
+  const ccy = report.currency || "USD";
+  const isZeroDec = ccy === "JPY" || ccy === "KRW";
+  const moneyStyleIdx = ccy === "USD" ? 7 : isZeroDec ? 8 : 5;
+  const pctStyleIdx = 4;
+  const numStyleIdx = 5;
+  const intStyleIdx = 8;
+
+  const moneyCell = (v: number | undefined): SimpleSheetInput["rows"][number][number] =>
+    v !== undefined && Number.isFinite(v) ? { value: isZeroDec ? Math.round(v) : v, styleIdx: moneyStyleIdx } : "—";
+  const pctCell = (v: number | undefined): SimpleSheetInput["rows"][number][number] =>
+    v !== undefined && Number.isFinite(v) ? { value: v / 100, styleIdx: pctStyleIdx } : "—";
+  const numCell = (v: number | undefined): SimpleSheetInput["rows"][number][number] =>
+    v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: numStyleIdx } : "—";
+
+  const m = report.metrics;
+  const metaRows: SimpleSheetInput["rows"] = [
+    ["Crossfoot Institutional Venture-Secondaries, GP-Led Continuation-Vehicle (CV) & NAV-Loan Audit", `v${report.version}`],
+    ["Continuation Vehicle / Sponsor", safeText(engagement?.clientName || report.sourceName)],
+    ["Period / Currency", safeText(`${engagement?.engagementPeriod || report.periodLabel} (${ccy})`)],
+    ["Prepared By / Reviewer", safeText(`${engagement?.preparedBy || "Crossfoot Engine"} / ${engagement?.reviewer || "Secondaries & GP-Led Advisory"}`)],
+    ["CV Integrity Score / Verdict", `${m.cvScore}/100 (${m.cvGrade}) · ${report.overallStatus}`],
+    ["Reference NAV / CV Purchase Price / Purchase Discount (%) / Total CV Capitalization", moneyCell(m.referenceNav), moneyCell(m.cvPurchasePrice), pctCell(m.purchaseDiscountPct), moneyCell(m.totalCvCapitalization)],
+    ["New Secondary LP / Rolling LP Equity / GP Rollover Capital / NAV-Loan Debt", moneyCell(m.newSecondaryLpCapital), moneyCell(m.rollingLpEquity), moneyCell(m.gpRolloverCapital), moneyCell(m.navLoanDebt)],
+    [],
+  ];
+
+  const firstCheckRow = metaRows.length + 13; // 21
+  const lastCheckRow = Math.max(firstCheckRow, firstCheckRow + report.checks.length - 1);
+  const hasChecks = report.checks.length > 0;
+  const fTotal = hasChecks ? `=COUNTA(A${firstCheckRow}:A${lastCheckRow})` : "=0";
+  const fPass = hasChecks ? `=COUNTIF(F${firstCheckRow}:F${lastCheckRow},"PASS")` : "=0";
+  const fWarn = hasChecks ? `=COUNTIF(F${firstCheckRow}:F${lastCheckRow},"WARN")` : "=0";
+  const fFail = hasChecks ? `=COUNTIF(F${firstCheckRow}:F${lastCheckRow},"FAIL")` : "=0";
+
+  const summaryRows: SimpleSheetInput["rows"] = [
+    ["Metric", "Value", "Formula / Notes"],
+    ["Total Checks Evaluated", { formula: fTotal, value: report.checks.length }, "Live COUNTA over Continuation-Vehicle proof ledger"],
+    ["PASS Checks", { formula: fPass, value: report.passCount }, "Live COUNTIF = PASS"],
+    ["WATCH Checks", { formula: fWarn, value: report.warningCount }, "Live COUNTIF = WARN"],
+    ["FAIL Checks", { formula: fFail, value: report.failCount }, "Live COUNTIF = FAIL"],
+    ["Live Formula Verdict", { formula: `=IF(B10=0,"INCOMPLETE",IF(B13>0,"FAIL",IF(B12>0,"WARN","PASS")))`, value: report.overallStatus }, "Auto-recalculates in Excel & Calc"],
+    ["Crystallized Carry / GP Rollover (%) / LP Liquidity (%) / Status-Quo Roll (%)", moneyCell(m.crystallizedCarry), pctCell(m.gpRolloverPct), pctCell(m.lpLiquidityElectionPct), pctCell(m.lpStatusQuoRollPct)],
+    ["NAV-Loan LTV (%) / NAV Annual Interest / Available CF / NAV Coverage (x)", pctCell(m.navLoanLtvPct), moneyCell(m.navLoanAnnualInterest), moneyCell(m.cvCashFlowAvailable), numCell(m.navLoanCoverageX)],
+    ["Preferred Return Hurdle (%) / CV Base Carry (%) / Asset Count / Max Asset Share (%)", pctCell(m.prefReturnHurdlePct), pctCell(m.cvCarryRatePct), { value: m.assetCount, styleIdx: intStyleIdx }, pctCell(m.maxAssetSharePct)],
+    ["Schedule Sum Transfer Value", moneyCell(m.scheduleSumTransferVal), "Underlying portfolio asset tie-out"],
+    [],
+    ["Check ID", "Category", "Proof / Check", "Expected", "Actual", "Status", "Source Refs", "Detail"],
+  ];
+
+  const metricCell = (
+    v: number | undefined,
+    u: ContinuationVehicleReport["checks"][number]["unit"],
+  ): SimpleSheetInput["rows"][number][number] => {
+    if (v === undefined || !Number.isFinite(v)) return "—";
+    if (u === "MONEY") return { value: isZeroDec ? Math.round(v) : v, styleIdx: moneyStyleIdx };
+    if (u === "PCT") return { value: v / 100, styleIdx: pctStyleIdx };
+    if (u === "MULT") return { value: v, styleIdx: numStyleIdx };
+    return { value: Math.trunc(v), styleIdx: intStyleIdx };
+  };
+
+  const checkRows: SimpleSheetInput["rows"] = report.checks.map((c) => {
+    const uniqRefs = [...new Set(c.refs.map((r) => (r.sourceKind === "pdf" ? `${r.sheet} (${r.address})` : `${r.sheet}!${r.address}`)))];
+    return [
+      safeText(c.id),
+      safeText(c.category),
+      safeText(c.title),
+      metricCell(c.expectedValue, c.unit),
+      metricCell(c.actualValue, c.unit),
+      safeText(c.status),
+      safeText(uniqRefs.join(", ") || "—"),
+      safeText(c.detail),
+    ];
+  });
+
+  const assetRows: SimpleSheetInput["rows"] = [
+    ["Portfolio Company", "Sector", "Vintage", safeText(`Reference NAV (${ccy})`), safeText(`CV Transfer Value (${ccy})`), "Discount (%)"],
+  ];
+
+  if (report.assets.length > 0) {
+    const grouped = new Map<number, typeof report.assets>();
+    for (const a of report.assets) {
+      const k = a.tableIdx ?? 0;
+      const arr = grouped.get(k) ?? [];
+      arr.push(a);
+      grouped.set(k, arr);
+    }
+    const multiTbl = grouped.size > 1;
+    let curRow = 2;
+    let tblNum = 0;
+    for (const [, rows] of grouped.entries()) {
+      tblNum++;
+      const firstRow = curRow;
+      let sumNav = 0;
+      let hasNav = false;
+      let sumVal = 0;
+      let hasVal = false;
+      for (const a of rows) {
+        if (a.referenceNav !== undefined && Number.isFinite(a.referenceNav)) {
+          sumNav += isZeroDec ? Math.round(a.referenceNav) : a.referenceNav;
+          hasNav = true;
+        }
+        if (a.cvTransferValue !== undefined && Number.isFinite(a.cvTransferValue)) {
+          sumVal += isZeroDec ? Math.round(a.cvTransferValue) : a.cvTransferValue;
+          hasVal = true;
+        }
+        assetRows.push([
+          safeText(a.assetName),
+          safeText(a.sector ?? "—"),
+          safeText(a.vintageYear ?? "—"),
+          moneyCell(a.referenceNav),
+          moneyCell(a.cvTransferValue),
+          pctCell(a.discountPct),
+        ]);
+        curRow++;
+      }
+      const lastRow = curRow - 1;
+      assetRows.push([
+        multiTbl ? `Total CV Portfolio Assets (Schedule ${tblNum})` : "Total CV Portfolio Assets",
+        "—",
+        "—",
+        hasNav ? { formula: `=SUM(D${firstRow}:D${lastRow})`, value: isZeroDec ? Math.round(sumNav) : sumNav, styleIdx: moneyStyleIdx } : "—",
+        hasVal ? { formula: `=SUM(E${firstRow}:E${lastRow})`, value: isZeroDec ? Math.round(sumVal) : sumVal, styleIdx: moneyStyleIdx } : "—",
+        "—",
+      ]);
+      curRow++;
+    }
+  } else {
+    assetRows.push([
+      "Consolidated Continuation Vehicle (No Asset Schedule)",
+      "—",
+      "—",
+      moneyCell(m.referenceNav),
+      moneyCell(m.cvPurchasePrice),
+      pctCell(m.purchaseDiscountPct),
+    ]);
+  }
+
+  const warningRows: SimpleSheetInput["rows"] =
+    report.warnings.length > 0
+      ? [[], ["Warnings / Scope Notes", "Detail"], ...report.warnings.map((w, i) => [`WARN-${i + 1}`, safeText(w)])]
+      : [];
+
+  return buildCleanXlsxBytes([
+    { name: "_Crossfoot_ContVeh_Audit", rows: [...metaRows, ...summaryRows, ...checkRows, ...warningRows] },
+    { name: "_Crossfoot_ContVeh_Assets", rows: assetRows },
   ]);
 }

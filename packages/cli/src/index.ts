@@ -369,6 +369,8 @@ import {
   renderSportsStadiumMarkdown,
   runPowerPpaAbsAudit,
   renderPowerPpaAbsMarkdown,
+  runContinuationVehicleAudit,
+  renderContinuationVehicleMarkdown,
   runSaasCohortAudit,
   runThreeStatementModelAudit,
   runValuationAudit,
@@ -544,6 +546,7 @@ import {
   exportEcaProjectBondAuditXlsx,
   exportSportsStadiumAuditXlsx,
   exportPowerPpaAbsAuditXlsx,
+  exportContinuationVehicleAuditXlsx,
   exportSaasCohortAuditXlsx,
   exportSensitivityXlsx,
   exportSurgicalAuditedXlsx,
@@ -865,6 +868,10 @@ const VALUE_FLAGS = new Set([
   "min-power-dscr-x",
   "max-power-ltv-pct",
   "min-ppa-term-yrs",
+  "min-gp-rollover-pct",
+  "max-nav-ltv-pct",
+  "max-cv-discount-pct",
+  "max-cv-carry-pct",
   "currency",
   "rounding",
   "locale",
@@ -1604,6 +1611,9 @@ Usage:
   crossfoot powerppa <model.xlsx|xlsm|csv|tsv|pdf>
     [--max-pue-x <x>] [--min-power-dscr-x <x>] [--max-power-ltv-pct <pct>] [--min-ppa-term-yrs <yrs>] [--materiality <$>] [--currency <ISO>] [--client <name>] [--period <label>] [--prepared-by <init>] [--reviewer <init>]
     [--out-xlsx <powerppa_audit.xlsx>] [--out-memo <powerppa_audit.md>] [--json] [--fail-on-red]
+  crossfoot contveh <model.xlsx|xlsm|csv|tsv|pdf>
+    [--min-gp-rollover-pct <pct>] [--max-nav-ltv-pct <pct>] [--max-cv-discount-pct <pct>] [--max-cv-carry-pct <pct>] [--materiality <$>] [--currency <ISO>] [--client <name>] [--period <label>] [--prepared-by <init>] [--reviewer <init>]
+    [--out-xlsx <contveh_audit.xlsx>] [--out-memo <contveh_audit.md>] [--json] [--fail-on-red]
 
   crossfoot diligence <filing.pdf|ixbrl.htm|model.xlsx|csv> [companion.xlsx|pdf]
     [--period <label>] [--prior-period <label>] [--current-period <label>] [--materiality <$>]
@@ -2048,7 +2058,7 @@ export async function runCli(argv: string[]): Promise<number> {
 
   const matStr = String(flags.get("materiality") ?? "0");
   // RT23-19: Commands with decimal dollar materiality (`debt`, `captable`, `saas`, `fx`, `valuation`, `diligence`) validate materiality directly!
-  const DECIMAL_MAT_CMDS = new Set(["powerppa", "stadium", "eca", "lifeset", "music", "elabs", "litfin", "msr", "eln", "timo", "ils", "slabs", "ccabs", "wbs", "munirev", "por", "autoabs", "mediaip", "gpuspv", "taxeq", "royalty", "shipping", "credebt", "carbon", "subline", "ppp", "eetc", "tradefin", "swf", "vdebt", "ldi", "alm", "fxderiv", "prime", "basel", "cmbs", "reins", "treasury", "attrib", "muni", "commodity", "fof", "clo", "rewaterfall", "abl", "convarb", "unitranche", "spinoff", "divrecap", "projfin", "rx", "capalloc", "bdc", "datacenter", "lending", "cloud", "edtech", "waste", "consulting", "entertainment", "marketplace", "chem", "wealth", "industrial", "agricpg", "healthcare", "media", "payments", "logistics", "defense", "auto", "semi", "pharma", "utility", "retail", "telecom", "airline", "bank", "reit", "extractive", "fundnav", "insurance", "saleleaseback", "securities", "govgrants", "securitize", "swcap", "capint", "convertible", "discops", "bondamort", "fairvalue", "equity", "cashflow", "consolidate", "provisions", "segment", "hedge", "goodwill", "pension", "cecl", "inventory", "ppe", "sbc", "tax", "revrec", "lease", "merger", "debt", "captable", "saas", "fx", "valuation", "diligence"]);
+  const DECIMAL_MAT_CMDS = new Set(["contveh", "powerppa", "stadium", "eca", "lifeset", "music", "elabs", "litfin", "msr", "eln", "timo", "ils", "slabs", "ccabs", "wbs", "munirev", "por", "autoabs", "mediaip", "gpuspv", "taxeq", "royalty", "shipping", "credebt", "carbon", "subline", "ppp", "eetc", "tradefin", "swf", "vdebt", "ldi", "alm", "fxderiv", "prime", "basel", "cmbs", "reins", "treasury", "attrib", "muni", "commodity", "fof", "clo", "rewaterfall", "abl", "convarb", "unitranche", "spinoff", "divrecap", "projfin", "rx", "capalloc", "bdc", "datacenter", "lending", "cloud", "edtech", "waste", "consulting", "entertainment", "marketplace", "chem", "wealth", "industrial", "agricpg", "healthcare", "media", "payments", "logistics", "defense", "auto", "semi", "pharma", "utility", "retail", "telecom", "airline", "bank", "reit", "extractive", "fundnav", "insurance", "saleleaseback", "securities", "govgrants", "securitize", "swcap", "capint", "convertible", "discops", "bondamort", "fairvalue", "equity", "cashflow", "consolidate", "provisions", "segment", "hedge", "goodwill", "pension", "cecl", "inventory", "ppe", "sbc", "tax", "revrec", "lease", "merger", "debt", "captable", "saas", "fx", "valuation", "diligence"]);
   let materialityMicro = 0n;
   if (!DECIMAL_MAT_CMDS.has(cmd ?? "")) {
     if (!/^\d+$/.test(matStr)) {
@@ -27249,6 +27259,215 @@ export async function runCli(argv: string[]): Promise<number> {
       console.log(safeMd);
     }
     return flags.get("fail-on-red") && (pppaReport.failCount > 0 || pppaReport.overallStatus === "INCOMPLETE") ? 2 : 0;
+  }
+
+  if (cmd === "contveh") {
+    const ALLOWED_CV_FLAGS = new Set([
+      "min-gp-rollover-pct",
+      "max-nav-ltv-pct",
+      "max-cv-discount-pct",
+      "max-cv-carry-pct",
+      "materiality",
+      "currency",
+      "client",
+      "period",
+      "prepared-by",
+      "reviewer",
+      "out-xlsx",
+      "out-memo",
+      "json",
+      "fail-on-red",
+    ]);
+    const cleanErrVal = (v: unknown, maxLen = 200) =>
+      String(v ?? "").replace(/[\x00-\x1f\x7f-\x9f\u00AD\u061C\u200B-\u200F\u2028-\u202E\u2060-\u2069\uFEFF]/g, "?").slice(0, maxLen);
+    for (const k of flags.keys()) {
+      if (!ALLOWED_CV_FLAGS.has(k)) {
+        console.error(`Error: Unknown flag '--${cleanErrVal(k)}' for 'crossfoot contveh'.`);
+        return 1;
+      }
+    }
+    const modelPath = positionals[0];
+    if (!modelPath || positionals.length > 1) {
+      console.error(
+        "Usage: crossfoot contveh <model.xlsx|xlsm|csv|tsv|pdf> [--min-gp-rollover-pct <pct>] [--max-nav-ltv-pct <pct>] [--max-cv-discount-pct <pct>] [--max-cv-carry-pct <pct>] [--materiality <$>] [--currency <ISO>] [--client <name>] [--period <label>] [--prepared-by <init>] [--reviewer <init>] [--out-xlsx <path>] [--out-memo <path>] [--json] [--fail-on-red]",
+      );
+      return 1;
+    }
+
+    const VALID_CV_CURRENCIES = new Set([
+      "USD", "EUR", "GBP", "JPY", "CAD", "AUD", "NZD", "CHF", "INR", "KRW", "SEK", "NOK", "DKK", "HKD", "SGD", "CNY", "ZAR", "BRL", "MXN", "TWD", "PLN", "AED", "SAR",
+    ]);
+    let cvCurrency: string | undefined;
+    if (flags.has("currency")) {
+      const rawC = String(flags.get("currency") ?? "").trim().toUpperCase();
+      if (!VALID_CV_CURRENCIES.has(rawC)) {
+        console.error(`Error: --currency must be a supported ISO-4217 code (got "${cleanErrVal(rawC)}").`);
+        return 1;
+      }
+      cvCurrency = rawC;
+    }
+
+    const parseCvOpt = (name: string, minVal: number, maxVal: number, note?: string): { ok: true; val?: number } | { ok: false } => {
+      if (!flags.has(name)) return { ok: true, val: undefined };
+      const raw = String(flags.get(name) ?? "").trim();
+      if (!/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/.test(raw)) {
+        console.error(`Error: --${name} must be a number in [${minVal}, ${maxVal}] (got "${cleanErrVal(raw)}").${note ? ` ${note}` : ""}`);
+        return { ok: false };
+      }
+      const n = Number(raw);
+      if (!Number.isFinite(n) || n < minVal || n > maxVal) {
+        console.error(`Error: --${name} must be in [${minVal}, ${maxVal}] (got "${cleanErrVal(raw)}").${note ? ` ${note}` : ""}`);
+        return { ok: false };
+      }
+      return { ok: true, val: n };
+    };
+
+    const minGpRoll = parseCvOpt("min-gp-rollover-pct", 25, 100, "NOTE: 50.0% is the hard ILPA GP carry rollover floor.");
+    if (!minGpRoll.ok) return 1;
+    const maxLtv = parseCvOpt("max-nav-ltv-pct", 5, 60, "NOTE: 40.0% is the hard NAV-loan LTV breach ceiling.");
+    if (!maxLtv.ok) return 1;
+    const maxDisc = parseCvOpt("max-cv-discount-pct", 5, 50, "NOTE: 35.0% is the hard deep-discount LPAC conflict cap.");
+    if (!maxDisc.ok) return 1;
+    const maxCarry = parseCvOpt("max-cv-carry-pct", 10, 35, "NOTE: 25.0% is the hard CV base carry ceiling.");
+    if (!maxCarry.ok) return 1;
+
+    let matOpt: number | undefined;
+    if (flags.has("materiality")) {
+      const rawM = String(flags.get("materiality") ?? "").trim();
+      if (!/^\+?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/.test(rawM)) {
+        console.error(`Error: --materiality must be a non-negative finite number (got "${cleanErrVal(rawM)}").`);
+        return 1;
+      }
+      const mVal = Number(rawM);
+      if (!Number.isFinite(mVal) || mVal < 0 || mVal > 1e15) {
+        console.error(`Error: --materiality must be a finite number in [0, 1e15] (got "${cleanErrVal(rawM)}").`);
+        return 1;
+      }
+      matOpt = mVal;
+    }
+
+    for (const sf of ["client", "period", "prepared-by", "reviewer"] as const) {
+      if (flags.has(sf) && (typeof flags.get(sf) !== "string" || !String(flags.get(sf)).trim())) {
+        console.error(`Error: --${sf} requires a non-empty value.`);
+        return 1;
+      }
+    }
+
+    const rawOutXlsx = flags.get("out-xlsx");
+    const rawOutMemo = flags.get("out-memo");
+    const outXlsx = typeof rawOutXlsx === "string" ? rawOutXlsx.trim() : undefined;
+    const outMemo = typeof rawOutMemo === "string" ? rawOutMemo.trim() : undefined;
+    if (flags.has("out-xlsx") && (!outXlsx || !outXlsx.toLowerCase().endsWith(".xlsx") || /^\.xlsx$/i.test(basename(outXlsx)))) {
+      console.error(`Error: --out-xlsx must end with .xlsx and have a filename (got "${cleanErrVal(rawOutXlsx)}").`);
+      return 1;
+    }
+    if (flags.has("out-memo") && (!outMemo || !/\.(?:md|markdown|txt)$/i.test(outMemo) || /^\.(?:md|markdown|txt)$/i.test(basename(outMemo)))) {
+      console.error(`Error: --out-memo must end with .md, .markdown, or .txt and have a filename (got "${cleanErrVal(rawOutMemo)}").`);
+      return 1;
+    }
+    const colErr = findOutputPathCollision([
+      ["out-xlsx", outXlsx],
+      ["out-memo", outMemo],
+    ]);
+    if (colErr) {
+      console.error(`Error: ${cleanErrVal(colErr)}`);
+      return 1;
+    }
+    try {
+      if (outXlsx) assertNotOverwritingInputs(outXlsx, [modelPath]);
+      if (outMemo) assertNotOverwritingInputs(outMemo, [modelPath]);
+    } catch (err) {
+      console.error(`Error: ${cleanErrVal(err instanceof Error ? err.message : String(err))}`);
+      return 1;
+    }
+
+    const engagement = {
+      clientName: typeof flags.get("client") === "string" ? String(flags.get("client")).trim() : undefined,
+      engagementPeriod: typeof flags.get("period") === "string" ? String(flags.get("period")).trim() : undefined,
+      preparedBy: typeof flags.get("prepared-by") === "string" ? String(flags.get("prepared-by")).trim() : undefined,
+      reviewer: typeof flags.get("reviewer") === "string" ? String(flags.get("reviewer")).trim() : undefined,
+    };
+
+    const opts = {
+      materialityDollars: matOpt,
+      minGpRolloverPct: minGpRoll.val,
+      maxNavLtvPct: maxLtv.val,
+      maxCvDiscountPct: maxDisc.val,
+      maxCvCarryPct: maxCarry.val,
+      currency: cvCurrency,
+    };
+
+    let cvReport;
+    try {
+      const mLow = modelPath.toLowerCase();
+      if (mLow.endsWith(".xlsx") || mLow.endsWith(".xlsm")) {
+        const b = readBoundedFile(modelPath, MAX_XLSX_BYTES, "XLSX");
+        const wb = await parseXlsxBytes(b, basename(modelPath));
+        cvReport = runContinuationVehicleAudit(wb, opts);
+      } else if (mLow.endsWith(".csv") || mLow.endsWith(".tsv")) {
+        const b = readBoundedFile(modelPath, MAX_XLSX_BYTES, "CSV/TSV");
+        let txt: string;
+        try {
+          txt = new TextDecoder("utf-8", { fatal: true }).decode(b);
+        } catch {
+          console.error("Error: CSV/TSV model is not valid UTF-8.");
+          return 1;
+        }
+        const wb = await parseCsvWorkbook(txt, basename(modelPath));
+        cvReport = runContinuationVehicleAudit(wb, opts);
+      } else if (mLow.endsWith(".pdf")) {
+        const b = readBoundedFile(modelPath, MAX_PDF_BYTES, "PDF");
+        const pdfModel = await extractPdfFinancials(b, pdfjs, { fileName: basename(modelPath) });
+        cvReport = runContinuationVehicleAudit(pdfModel, opts);
+      } else {
+        console.error("Error: input to 'crossfoot contveh' must be an .xlsx, .xlsm, .csv, .tsv, or .pdf Continuation-Vehicle model.");
+        return 1;
+      }
+    } catch (err) {
+      console.error(`Error reading '${cleanErrVal(modelPath)}': ${cleanErrVal(err instanceof Error ? err.message : String(err))}`);
+      return 1;
+    }
+
+    const safeMd = renderContinuationVehicleMarkdown(cvReport, engagement)
+      .replace(/\r\n?/g, "\n")
+      .replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f\u00AD\u061C\u200B-\u200F\u2028-\u202E\u2060-\u2069\uFEFF]/g, "?");
+    if (outXlsx) {
+      if (cvReport.overallStatus === "INCOMPLETE") {
+        console.error("WARNING: Continuation-Vehicle Audit is INCOMPLETE (0 checks); skipping empty --out-xlsx write.");
+      } else {
+        try {
+          writeFileSync(outXlsx, exportContinuationVehicleAuditXlsx(cvReport, engagement));
+        } catch (err) {
+          console.error(`Error writing '${cleanErrVal(outXlsx)}': ${cleanErrVal(err instanceof Error ? err.message : String(err))}`);
+          return 1;
+        }
+      }
+    }
+    if (outMemo) {
+      if (cvReport.overallStatus === "INCOMPLETE") {
+        console.error("WARNING: Continuation-Vehicle Audit is INCOMPLETE (0 checks); skipping empty --out-memo write.");
+      } else {
+        try {
+          writeFileSync(outMemo, safeMd, "utf-8");
+        } catch (err) {
+          console.error(`Error writing '${cleanErrVal(outMemo)}': ${cleanErrVal(err instanceof Error ? err.message : String(err))}`);
+          return 1;
+        }
+      }
+    }
+
+    if (flags.get("json")) {
+      console.log(
+        JSON.stringify(cvReport, null, 2).replace(
+          /[\x7f-\x9f\u00AD\u061C\u200B-\u200F\u2028-\u202E\u2060-\u2069\uFEFF]/g,
+          (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`,
+        ),
+      );
+    } else {
+      for (const w of cvReport.warnings) console.error(`WARNING: ${cleanErrVal(w, 1024)}`);
+      console.log(safeMd);
+    }
+    return flags.get("fail-on-red") && (cvReport.failCount > 0 || cvReport.overallStatus === "INCOMPLETE") ? 2 : 0;
   }
 
   if (cmd === "covenants") {

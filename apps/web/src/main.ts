@@ -420,6 +420,8 @@ import {
   runSportsStadiumAudit,
   renderPowerPpaAbsMarkdown,
   runPowerPpaAbsAudit,
+  renderContinuationVehicleMarkdown,
+  runContinuationVehicleAudit,
   formatChemUnitMoney,
   buildSaasAuditMemoMarkdown,
   buildSignOffLedgerCsv,
@@ -707,6 +709,7 @@ import {
   type EcaProjectBondReport,
   type SportsStadiumReport,
   type PowerPpaAbsReport,
+  type ContinuationVehicleReport,
   type ReviewerSignOff,
   type RoundingMode,
   type SaasCohortAuditReport,
@@ -884,6 +887,7 @@ import {
   exportEcaProjectBondAuditXlsx,
   exportSportsStadiumAuditXlsx,
   exportPowerPpaAbsAuditXlsx,
+  exportContinuationVehicleAuditXlsx,
   exportSaasCohortAuditXlsx,
   exportSensitivityXlsx,
   exportSurgicalAuditedXlsx,
@@ -1150,6 +1154,7 @@ interface StudioState {
   ecaProjectBondReport: EcaProjectBondReport | null;
   sportsStadiumReport: SportsStadiumReport | null;
   powerPpaAbsReport: PowerPpaAbsReport | null;
+  continuationVehicleReport: ContinuationVehicleReport | null;
   dealRoomReport: DealRoomDiligenceReport | null;
   activeExcelRiskKind: string | null;
   excelRiskCursor: number;
@@ -1359,6 +1364,7 @@ const state: StudioState = {
   ecaProjectBondReport: null,
   sportsStadiumReport: null,
   powerPpaAbsReport: null,
+  continuationVehicleReport: null,
   dealRoomReport: null,
   activeExcelRiskKind: null,
   excelRiskCursor: 0,
@@ -2158,6 +2164,8 @@ async function switchActiveBinderDoc(idx: number): Promise<void> {
   resetStadiumCopyState();
   state.powerPpaAbsReport = null;
   resetPowerPpaCopyState();
+  state.continuationVehicleReport = null;
+  resetContVehCopyState();
   divRecapCopyGen++;
   if (divRecapCopyTimer) {
     clearTimeout(divRecapCopyTimer);
@@ -2422,6 +2430,8 @@ async function loadSamplePack(packId: string, opts?: { preserveBanner?: boolean 
   resetStadiumCopyState();
   state.powerPpaAbsReport = null;
   resetPowerPpaCopyState();
+  state.continuationVehicleReport = null;
+  resetContVehCopyState();
   document.getElementById("binder-panel")?.classList.add("hidden");
   document.getElementById("model-diff-panel")?.classList.add("hidden");
   document.getElementById("export-model-diff-xlsx-btn")?.classList.add("hidden");
@@ -2873,6 +2883,12 @@ function recomputeReportAndRender(): void {
     else {
       state.powerPpaAbsReport = null;
       resetPowerPpaCopyState();
+    }
+    const contVehPanelSolo = document.getElementById("contveh-panel");
+    if (contVehPanelSolo && !contVehPanelSolo.classList.contains("hidden")) recomputeAndRenderContVehPanel();
+    else {
+      state.continuationVehicleReport = null;
+      resetContVehCopyState();
     }
     return;
   }
@@ -3963,6 +3979,13 @@ function recomputeReportAndRender(): void {
   } else {
     state.powerPpaAbsReport = null;
     resetPowerPpaCopyState();
+  }
+  const contVehPanel = document.getElementById("contveh-panel");
+  if (contVehPanel && !contVehPanel.classList.contains("hidden")) {
+    recomputeAndRenderContVehPanel();
+  } else {
+    state.continuationVehicleReport = null;
+    resetContVehCopyState();
   }
   // RT11-15: Keep #ixbrl-facts-view synced on materiality/rounding/recipe changes!
   if (state.ixbrlResult) {
@@ -5232,6 +5255,8 @@ function resetByodSessionState(): void {
   resetStadiumCopyState();
   state.powerPpaAbsReport = null;
   resetPowerPpaCopyState();
+  state.continuationVehicleReport = null;
+  resetContVehCopyState();
   document.getElementById("binder-panel")?.classList.add("hidden");
   document.getElementById("model-diff-panel")?.classList.add("hidden");
   document.getElementById("export-model-diff-xlsx-btn")?.classList.add("hidden");
@@ -6265,6 +6290,7 @@ function wireEvents(): void {
       closeEcaPanel();
       closeStadiumPanel();
       closePowerPpaPanel();
+      closeContVehPanel();
       return;
     }
 
@@ -6975,6 +7001,7 @@ function wireEvents(): void {
   wireEcaPanelEvents();
   wireStadiumPanelEvents();
   wirePowerPpaPanelEvents();
+  wireContVehPanelEvents();
   wireDealRoomPanelEvents();
   wireManualSnipDrag();
 }
@@ -7185,6 +7212,8 @@ function resetAllEngineReportState(): void {
   resetStadiumCopyState();
   state.powerPpaAbsReport = null;
   resetPowerPpaCopyState();
+  state.continuationVehicleReport = null;
+  resetContVehCopyState();
   state.dealRoomReport = null;
   lastSensWorkbookFileName = "";
 }
@@ -9622,6 +9651,20 @@ function resetEnterpriseDrawersDomPart2(): void {
   if (powerPpaGrid) clearChildren(powerPpaGrid);
   const powerPpaTbody = document.getElementById("powerppa-checks-tbody");
   if (powerPpaTbody) clearChildren(powerPpaTbody);
+  document.getElementById("contveh-panel")?.classList.add("hidden");
+  document.getElementById("open-contveh-btn")?.setAttribute("aria-expanded", "false");
+  state.continuationVehicleReport = null;
+  const contVehSummary = document.getElementById("contveh-summary");
+  if (contVehSummary) contVehSummary.textContent = "";
+  const contVehExpBtn = document.getElementById("contveh-export-xlsx-btn") as HTMLButtonElement | null;
+  if (contVehExpBtn) contVehExpBtn.disabled = true;
+  const contVehCopyBtn = document.getElementById("contveh-copy-md-btn") as HTMLButtonElement | null;
+  resetContVehCopyState();
+  if (contVehCopyBtn) contVehCopyBtn.disabled = true;
+  const contVehGrid = document.getElementById("contveh-summary-grid");
+  if (contVehGrid) clearChildren(contVehGrid);
+  const contVehTbody = document.getElementById("contveh-checks-tbody");
+  if (contVehTbody) clearChildren(contVehTbody);
   const autoGrid = document.getElementById("auto-summary-grid");
   if (autoGrid) clearChildren(autoGrid);
   const autoTbody = document.getElementById("auto-checks-tbody");
@@ -49430,6 +49473,275 @@ function wirePowerPpaPanelEvents(): void {
       if (gen === powerPpaCopyGen) {
         copyMdBtn.textContent = "Copy Power-PPA Memo";
         showErrorBanner("Clipboard write blocked by browser — download Power-PPA .xlsx instead.");
+      }
+    }
+  });
+}
+
+// ── v18.9.0 (64th Enterprise Super-Engine · 1,990 Canonical Functions!!): Venture-Secondaries, GP-Led Continuation-Vehicle (CV) & NAV-Loan Drawer ──
+let contVehCopyTimer: ReturnType<typeof setTimeout> | null = null;
+let contVehCopyGen = 0;
+
+function resetContVehCopyState(): void {
+  contVehCopyGen++;
+  if (contVehCopyTimer) {
+    clearTimeout(contVehCopyTimer);
+    contVehCopyTimer = null;
+  }
+  const btn = document.getElementById("contveh-copy-md-btn");
+  if (btn) btn.textContent = "Copy CV Memo";
+}
+
+function closeContVehPanel(): void {
+  const panel = document.getElementById("contveh-panel");
+  if (panel && !panel.classList.contains("hidden")) {
+    const restoreFocus = document.activeElement instanceof Node && panel.contains(document.activeElement);
+    panel.classList.add("hidden");
+    const openBtn = document.getElementById("open-contveh-btn");
+    openBtn?.setAttribute("aria-expanded", "false");
+    resetContVehCopyState();
+    if (restoreFocus) (openBtn as HTMLButtonElement | null)?.focus();
+  }
+}
+
+function recomputeAndRenderContVehPanel(): void {
+  const summaryEl = document.getElementById("contveh-summary");
+  const gridEl = document.getElementById("contveh-summary-grid");
+  const tbody = document.getElementById("contveh-checks-tbody");
+  const exportBtn = document.getElementById("contveh-export-xlsx-btn") as HTMLButtonElement | null;
+  const copyBtn = document.getElementById("contveh-copy-md-btn") as HTMLButtonElement | null;
+  if (!summaryEl || !gridEl || !tbody) return;
+  resetContVehCopyState();
+  clearChildren(gridEl);
+  clearChildren(tbody);
+
+  const activePdfRaw = state.pdfModel && (state.pdfModel.tables.length > 0 || state.pdfModel.narrativeClaims.length > 0) ? state.pdfModel : undefined;
+  const activePdf = activePdfRaw
+    ? applyTableScaleOverrides(activePdfRaw, state.tableScaleOverrides, state.roundingMode)
+    : undefined;
+  if (!state.xlsxModel && !activePdf) {
+    summaryEl.textContent = "Upload an Excel (.xlsx / .xlsm / .csv / .tsv) or PDF Continuation-Vehicle / NAV-Loan model first.";
+    if (exportBtn) exportBtn.disabled = true;
+    if (copyBtn) copyBtn.disabled = true;
+    state.continuationVehicleReport = null;
+    return;
+  }
+
+  const matDollars = Number(state.materialityMicro) / 1_000_000;
+  const matSelectEl = document.getElementById("materiality-select") as HTMLSelectElement | null;
+  const explicitZeroMat = Boolean(matSelectEl && (matSelectEl.value === "custom" || matSelectEl.value === "0") && matDollars === 0);
+  const opts = { materialityDollars: matDollars > 0 ? matDollars : explicitZeroMat ? 0 : undefined };
+  let report = state.xlsxModel
+    ? runContinuationVehicleAudit(state.xlsxModel, opts)
+    : runContinuationVehicleAudit(activePdf!, opts);
+  if (report.overallStatus === "INCOMPLETE" && state.xlsxModel && activePdf) {
+    const pdfRep = runContinuationVehicleAudit(activePdf, opts);
+    if (pdfRep.overallStatus !== "INCOMPLETE") report = pdfRep;
+  }
+  state.continuationVehicleReport = report;
+
+  const cleanUiText = (s: string): string =>
+    s.replace(/[\x00-\x1f\x7f-\x9f\u00AD\u061C\u200B-\u200F\u2028-\u202E\u2060-\u2069\uFEFF]/g, "");
+
+  if (report.overallStatus === "INCOMPLETE") {
+    summaryEl.textContent = cleanUiText(report.warnings[0] || "No Continuation-Vehicle / GP-Led Secondary schedule detected.");
+    if (exportBtn) exportBtn.disabled = true;
+    if (copyBtn) copyBtn.disabled = true;
+    return;
+  }
+  if (exportBtn) exportBtn.disabled = false;
+  if (copyBtn) copyBtn.disabled = false;
+
+  const m = report.metrics;
+  const ccy = report.currency || "USD";
+  const ccySym =
+    ccy === "USD" ? "$" : ccy === "EUR" ? "€" : ccy === "GBP" ? "£" : ccy === "JPY" ? "¥" : ccy === "CAD" ? "C$" : ccy === "AUD" ? "A$" : ccy === "NZD" ? "NZ$" : ccy === "HKD" ? "HK$" : ccy === "SGD" ? "S$" : ccy === "INR" ? "₹" : ccy === "KRW" ? "₩" : `${ccy} `;
+  const isZeroDec = ccy === "JPY" || ccy === "KRW";
+  const fm = (v?: number) => {
+    if (v === undefined || !Number.isFinite(v)) return "—";
+    const neg = v < 0;
+    const a = Math.abs(v);
+    const body = a >= 1e12 ? `${(a / 1e12).toFixed(2)}T` : a >= 1e9 ? `${(a / 1e9).toFixed(2)}B` : a >= 1e6 ? `${(a / 1e6).toFixed(2)}M` : a >= 1e3 ? `${(a / 1e3).toFixed(2)}K` : isZeroDec ? Math.round(a).toLocaleString("en-US") : a.toFixed(2);
+    return `${neg ? "-" : ""}${ccySym}${body}`;
+  };
+  const fp = (v?: number) => (v !== undefined && Number.isFinite(v) ? `${v.toFixed(2)}%` : "—");
+  const fx = (v?: number) => (v !== undefined && Number.isFinite(v) ? `${v.toFixed(2)}x` : "—");
+  const warnSuffix = report.warnings.length > 0 ? ` · ⚠ ${report.warnings.length} note${report.warnings.length === 1 ? "" : "s"}` : "";
+  summaryEl.textContent = `Continuation CV ${m.cvScore}/100 (${m.cvGrade}) · ${report.overallStatus} · Price ${fm(m.cvPurchasePrice)} · Disc ${fp(m.purchaseDiscountPct)} · GP Roll ${fp(m.gpRolloverPct)} · NAV LTV ${fp(m.navLoanLtvPct)} · ${report.passCount} Pass · ${report.warningCount} Watch · ${report.failCount} Fail${warnSuffix}`;
+
+  const cardSt = (list: ContinuationVehicleReport["checks"]): "PASS" | "WARN" | "FAIL" | "N/A" =>
+    list.length === 0 ? "N/A" : list.some((c) => c.status === "FAIL") ? "FAIL" : list.some((c) => c.status === "WARN") ? "WARN" : "PASS";
+  const addCard = (title: string, status: "PASS" | "WARN" | "FAIL" | "N/A", lines: string[]) => {
+    const card = el("div", "covenant-card");
+    const head = el("div", "covenant-card-head");
+    head.appendChild(el("strong", "", title));
+    head.appendChild(
+      el(
+        "span",
+        `sev-badge ${status === "FAIL" ? "sev-red" : status === "WARN" ? "sev-amber" : status === "N/A" ? "" : "sev-green"}`,
+        status === "WARN" ? "WATCH" : status,
+      ),
+    );
+    card.appendChild(head);
+    for (const ln of lines) card.appendChild(el("div", "mono-sm", ln));
+    gridEl.appendChild(card);
+  };
+
+  const cErr = report.checks.filter((c) => c.kind === "CV_FORMULA_INTEGRITY" && c.status === "FAIL");
+  const cCap = report.checks.filter((c) => c.kind === "CV_PRICING_CAPITALIZATION");
+  const cAln = report.checks.filter((c) => c.kind === "CV_GP_LP_ALIGNMENT");
+  const cNav = report.checks.filter((c) => c.kind === "CV_NAV_LOAN_WATERFALL");
+  const cSch = report.checks.filter((c) => c.kind === "CV_ASSET_SCHEDULE");
+
+  if (cErr.length > 0) {
+    addCard("Formula & CV Bounds Gate", "FAIL", [
+      `${cErr.length} integrity check failed on Continuation-Vehicle sheets`,
+      "LPAC fairness-opinion sign-off & secondary close blocked",
+    ]);
+  }
+  addCard("CV Pricing & Capitalization", cardSt(cCap), [
+    `Ref NAV: ${fm(m.referenceNav)} · Purchase Price: ${fm(m.cvPurchasePrice)} · Disc: ${fp(m.purchaseDiscountPct)}`,
+    `Total Cap: ${fm(m.totalCvCapitalization)} · New LP: ${fm(m.newSecondaryLpCapital)} · Roll LP: ${fm(m.rollingLpEquity)}`,
+  ]);
+  addCard("ILPA GP Alignment & LP Split", cardSt(cAln), [
+    `GP Rollover: ${fm(m.gpRolloverCapital)} / Carry ${fm(m.crystallizedCarry)} (${fp(m.gpRolloverPct)})`,
+    `LP Liquidity: ${fp(m.lpLiquidityElectionPct)} · Status-Quo Roll: ${fp(m.lpStatusQuoRollPct)}`,
+  ]);
+  addCard("NAV-Loan Credit & Waterfall", cardSt(cNav), [
+    `NAV Loan: ${fm(m.navLoanDebt)} · LTV: ${fp(m.navLoanLtvPct)} · Coverage: ${fx(m.navLoanCoverageX)}`,
+    `Pref Hurdle: ${fp(m.prefReturnHurdlePct)} · CV Base Carry: ${fp(m.cvCarryRatePct)}`,
+  ]);
+  if (cSch.length > 0) {
+    addCard("Portfolio Company Schedule", cardSt(cSch), [
+      `Assets: ${m.assetCount} · Sum Transfer Value: ${fm(m.scheduleSumTransferVal)}`,
+      `Max Single-Asset Share: ${fp(m.maxAssetSharePct)}`,
+    ]);
+  }
+  if (report.warnings.length > 0) {
+    const warnLines = report.warnings.slice(0, 4).map(cleanUiText);
+    if (report.warnings.length > 4) warnLines.push(`(+${report.warnings.length - 4} more note${report.warnings.length - 4 === 1 ? "" : "s"})`);
+    addCard("Audit Scope Notes", "WARN", warnLines);
+  }
+
+  const fmtVal = (v: number | undefined, unit: ContinuationVehicleReport["checks"][number]["unit"]) => {
+    if (v === undefined || !Number.isFinite(v)) return "—";
+    if (unit === "PCT") return `${v.toFixed(2)}%`;
+    if (unit === "MULT") return `${v.toFixed(2)}x`;
+    if (unit === "COUNT") return v.toLocaleString("en-US", { maximumFractionDigits: 0 });
+    return fm(v);
+  };
+
+  const validSheetNames = new Set((state.xlsxModel?.sheets ?? []).map((s) => s.name.toLowerCase()));
+  for (const c of report.checks) {
+    const tr = el("tr");
+    tr.appendChild(el("td", "mono-sm", cleanUiText(c.id)));
+    const tdDesc = el("td");
+    tdDesc.appendChild(el("div", "fw-600", cleanUiText(c.title)));
+    tdDesc.appendChild(el("div", "mono-sm muted", cleanUiText(c.detail)));
+    tr.appendChild(tdDesc);
+    tr.appendChild(el("td", "mono-sm", fmtVal(c.expectedValue, c.unit)));
+    tr.appendChild(el("td", "mono-sm", fmtVal(c.actualValue, c.unit)));
+    const tdRefs = el("td");
+    const seenRefKeys = new Set<string>();
+    const uniqRefs = c.refs.filter((r) => {
+      const k = `${r.sourceKind ?? "xlsx"}:${r.sheet}!${r.address}`;
+      if (seenRefKeys.has(k)) return false;
+      seenRefKeys.add(k);
+      return true;
+    });
+    if (uniqRefs.length === 0) {
+      tdRefs.appendChild(el("span", "mono-sm muted", "—"));
+    } else {
+      uniqRefs.forEach((r, idx) => {
+        if (idx > 0) tdRefs.appendChild(document.createTextNode(" "));
+        if (r.sourceKind !== "pdf" && validSheetNames.has(r.sheet.toLowerCase())) {
+          const btn = el("button", "cell-jump-btn mono-sm", cleanUiText(`${r.sheet}!${r.address}`));
+          btn.type = "button";
+          btn.addEventListener("click", () => jumpToWorkbookCell(r.sheet, r.address));
+          tdRefs.appendChild(btn);
+        } else {
+          const refText = r.sourceKind === "pdf" ? `${r.sheet} (${r.address})` : `${r.sheet}!${r.address}`;
+          tdRefs.appendChild(el("span", "mono-sm muted", cleanUiText(refText)));
+        }
+      });
+    }
+    tr.appendChild(tdRefs);
+    const tdSt = el("td");
+    tdSt.appendChild(
+      el(
+        "span",
+        `sev-badge ${c.status === "FAIL" ? "sev-red" : c.status === "WARN" ? "sev-amber" : "sev-green"}`,
+        c.status === "WARN" ? "WATCH" : c.status,
+      ),
+    );
+    tr.appendChild(tdSt);
+    tbody.appendChild(tr);
+  }
+}
+
+function wireContVehPanelEvents(): void {
+  const openBtn = document.getElementById("open-contveh-btn");
+  const closeBtn = document.getElementById("close-contveh-btn");
+  const panel = document.getElementById("contveh-panel");
+  const exportXlsxBtn = document.getElementById("contveh-export-xlsx-btn");
+  const copyMdBtn = document.getElementById("contveh-copy-md-btn");
+
+  openBtn?.addEventListener("click", () => {
+    if (!panel) return;
+    const isHidden = panel.classList.contains("hidden");
+    if (isHidden) {
+      panel.classList.remove("hidden");
+      openBtn.setAttribute("aria-expanded", "true");
+      recomputeAndRenderContVehPanel();
+    } else {
+      closeContVehPanel();
+    }
+  });
+  closeBtn?.addEventListener("click", () => closeContVehPanel());
+
+  exportXlsxBtn?.addEventListener("click", () => {
+    if (!state.continuationVehicleReport) recomputeAndRenderContVehPanel();
+    if (!state.continuationVehicleReport || state.continuationVehicleReport.overallStatus === "INCOMPLETE") return;
+    try {
+      const bytes = exportContinuationVehicleAuditXlsx(state.continuationVehicleReport, state.engagement);
+      const base =
+        state.continuationVehicleReport.sourceName
+          .replace(/\.(?:xlsx|xlsm|csv|tsv|pdf)$/i, "")
+          .replace(/[^A-Za-z0-9._-]+/g, "_")
+          .replace(/^\.+/, "")
+          .slice(0, 48) || "continuation_vehicle";
+      triggerDownload(bytes, `${base}_ContVeh_Audit.xlsx`, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+    } catch (err) {
+      showErrorBanner(`CV .xlsx export failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  });
+
+  copyMdBtn?.addEventListener("click", async () => {
+    if (!state.continuationVehicleReport) recomputeAndRenderContVehPanel();
+    if (!state.continuationVehicleReport || state.continuationVehicleReport.overallStatus === "INCOMPLETE") return;
+    const gen = ++contVehCopyGen;
+    if (contVehCopyTimer) {
+      clearTimeout(contVehCopyTimer);
+      contVehCopyTimer = null;
+    }
+    const md = renderContinuationVehicleMarkdown(state.continuationVehicleReport, state.engagement)
+      .replace(/\r\n?/g, "\n")
+      .replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f\u00AD\u061C\u200B-\u200F\u2028-\u202E\u2060-\u2069\uFEFF]/g, "?");
+    copyMdBtn.textContent = "Copy CV Memo";
+    try {
+      await navigator.clipboard.writeText(md);
+      if (gen !== contVehCopyGen || panel?.classList.contains("hidden")) return;
+      copyMdBtn.textContent = "Copied CV Memo ✓";
+      if (contVehCopyTimer) clearTimeout(contVehCopyTimer);
+      contVehCopyTimer = setTimeout(() => {
+        if (gen !== contVehCopyGen) return;
+        copyMdBtn.textContent = "Copy CV Memo";
+        contVehCopyTimer = null;
+      }, 2000);
+    } catch {
+      if (gen === contVehCopyGen) {
+        copyMdBtn.textContent = "Copy CV Memo";
+        showErrorBanner("Clipboard write blocked by browser — download CV .xlsx instead.");
       }
     }
   });

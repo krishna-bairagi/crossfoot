@@ -1491,6 +1491,7 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     "COM.MICROSOFT.BIN2DEC", "COM.MICROSOFT.HEX2DEC", "COM.MICROSOFT.OCT2DEC",
     "COM.MICROSOFT.IMABS", "COM.MICROSOFT.IMAGINARY", "COM.MICROSOFT.IMARGUMENT", "COM.MICROSOFT.IMCONJUGATE",
     "COM.MICROSOFT.IMCOS", "COM.MICROSOFT.IMEXP", "COM.MICROSOFT.IMLN", "COM.MICROSOFT.IMLOG10", "COM.MICROSOFT.IMLOG2",
+    "COM.MICROSOFT.IMREAL", "COM.MICROSOFT.IMSIN", "COM.MICROSOFT.IMSQRT", "COM.MICROSOFT.FACTDOUBLE",
     // LANDMARK v17.0.0 (1,830 CANONICAL FNS!!): 1-arg COM.MICROSOFT.* Trig/Hyperbolic/Normal broadcast
     "COM.MICROSOFT.COT", "COM.MICROSOFT.COTH", "COM.MICROSOFT.ACOT", "COM.MICROSOFT.ACOTH",
     "COM.MICROSOFT.CSC", "COM.MICROSOFT.CSCH", "COM.MICROSOFT.SEC", "COM.MICROSOFT.SECH",
@@ -1542,7 +1543,7 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     "COM.MICROSOFT.BIN2HEX", "COM.MICROSOFT.BIN2OCT", "COM.MICROSOFT.OCT2BIN", "COM.MICROSOFT.OCT2HEX", "COM.MICROSOFT.HEX2BIN", "COM.MICROSOFT.HEX2OCT",
     "COM.MICROSOFT.BESSELI", "COM.MICROSOFT.BESSELJ", "COM.MICROSOFT.BESSELK", "COM.MICROSOFT.BESSELY",
     "COM.MICROSOFT.DELTA", "COM.MICROSOFT.GESTEP", "COM.MICROSOFT.CONVERT", "COM.MICROSOFT.COMPLEX",
-    "COM.MICROSOFT.IMDIV",
+    "COM.MICROSOFT.IMDIV", "COM.MICROSOFT.IMPOWER", "COM.MICROSOFT.IMSUB",
     "COM.MICROSOFT.BITAND", "COM.MICROSOFT.BITOR", "COM.MICROSOFT.BITXOR", "COM.MICROSOFT.BITLSHIFT", "COM.MICROSOFT.BITRSHIFT",
     // v17.1.0 (1,840 CANONICAL FNS!!): Multi-arg COM.MICROSOFT.* Chi-Square & F-Distribution broadcast
     "COM.MICROSOFT.CHISQ.DIST", "COM.MICROSOFT.CHISQ.DIST.RT", "COM.MICROSOFT.CHISQ.INV", "COM.MICROSOFT.CHISQ.INV.RT",
@@ -1722,7 +1723,9 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
                 fn === "COM.MICROSOFT.BESSELY" ||
                 fn === "COM.MICROSOFT.DELTA" ||
                 fn === "COM.MICROSOFT.GESTEP" ||
-                fn === "COM.MICROSOFT.IMDIV"
+                fn === "COM.MICROSOFT.IMDIV" ||
+                fn === "COM.MICROSOFT.IMPOWER" ||
+                fn === "COM.MICROSOFT.IMSUB"
               ? 2
               : 7;
   if (
@@ -1886,6 +1889,12 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       fn === "COM.MICROSOFT.IMLN" ||
       fn === "COM.MICROSOFT.IMLOG10" ||
       fn === "COM.MICROSOFT.IMLOG2" ||
+      fn === "COM.MICROSOFT.IMPOWER" ||
+      fn === "COM.MICROSOFT.IMREAL" ||
+      fn === "COM.MICROSOFT.IMSIN" ||
+      fn === "COM.MICROSOFT.IMSQRT" ||
+      fn === "COM.MICROSOFT.IMSUB" ||
+      fn === "COM.MICROSOFT.FACTDOUBLE" ||
       fn === "TO_TEXT_ADD" ||
       fn === "TO_PERCENT_ADD" ||
       fn === "TO_DOLLARS_ADD" ||
@@ -2015,6 +2024,12 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       fn === "COM.MICROSOFT.IMLN" ||
       fn === "COM.MICROSOFT.IMLOG10" ||
       fn === "COM.MICROSOFT.IMLOG2" ||
+      fn === "COM.MICROSOFT.IMPOWER" ||
+      fn === "COM.MICROSOFT.IMREAL" ||
+      fn === "COM.MICROSOFT.IMSIN" ||
+      fn === "COM.MICROSOFT.IMSQRT" ||
+      fn === "COM.MICROSOFT.IMSUB" ||
+      fn === "COM.MICROSOFT.FACTDOUBLE" ||
       fn === "TO_TEXT_ADD" ||
       fn === "TO_PERCENT_ADD" ||
       fn === "TO_DOLLARS_ADD" ||
@@ -2057,7 +2072,13 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       fn === "COM.MICROSOFT.IMEXP" ||
       fn === "COM.MICROSOFT.IMLN" ||
       fn === "COM.MICROSOFT.IMLOG10" ||
-      fn === "COM.MICROSOFT.IMLOG2";
+      fn === "COM.MICROSOFT.IMLOG2" ||
+      fn === "COM.MICROSOFT.IMPOWER" ||
+      fn === "COM.MICROSOFT.IMREAL" ||
+      fn === "COM.MICROSOFT.IMSIN" ||
+      fn === "COM.MICROSOFT.IMSQRT" ||
+      fn === "COM.MICROSOFT.IMSUB" ||
+      fn === "COM.MICROSOFT.FACTDOUBLE";
     // RT175-06: Memoize resolveDefinedName case-insensitively across has3dRef + evaluatedArgs for single-pass broadcast!
     let bcCtx = ctx;
     if (isV174SkipDynBroadcast && ctx.resolveDefinedName) {
@@ -10816,20 +10837,30 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     case "GCD":
     case "GCD_ADD":
     case "LEGACY.GCD":
+    case "COM.MICROSOFT.GCD":
     case "LCM":
     case "LCM_ADD":
-    case "LEGACY.LCM": {
+    case "LEGACY.LCM":
+    case "COM.MICROSOFT.LCM": {
       if (args.length < 1) return { status: "ERROR", errorCode: "#VALUE!" };
+      const isComGl = fn === "COM.MICROSOFT.GCD" || fn === "COM.MICROSOFT.LCM";
+      let glCtx = ctx;
+      if (isComGl) {
+        const prep = prepareComStatSinglePass(args, ctx);
+        if (!prep.ok) return prep.err;
+        glCtx = prep.evalCtx;
+      }
       const nums: bigint[] = [];
       for (const arg of args) {
         if (arg.kind === "empty_arg") {
-          if (fn === "LEGACY.GCD" || fn === "LEGACY.LCM") return { status: "ERROR", errorCode: "#VALUE!" };
+          if (fn === "LEGACY.GCD" || fn === "LEGACY.LCM" || isComGl) return { status: "ERROR", errorCode: "#VALUE!" };
           nums.push(0n);
           continue;
         }
-        if (arg.kind === "range") {
-          const cells = collectRangeCells(arg, ctx);
-          if (cells.status !== "OK") return cells;
+        const refNode = resolveAstToRefNode(arg, glCtx);
+        if (refNode && refNode.kind === "range") {
+          const cells = collectRangeCells(refNode, glCtx);
+          if (cells.status !== "OK") return isComGl && cells.status === "ERROR" ? { status: "ERROR", errorCode: cells.errorCode } : cells;
           for (const v of cells.values) {
             if (v === null || v === undefined || typeof v === "boolean") continue;
             if (typeof v === "string") continue;
@@ -10837,8 +10868,8 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
             nums.push(BigInt(Math.trunc(v)));
           }
         } else {
-          const r = evaluateAst(arg, ctx);
-          if (r.status !== "OK") return r;
+          const r = evaluateAst(arg, glCtx);
+          if (r.status !== "OK") return isComGl && r.status === "ERROR" ? { status: "ERROR", errorCode: r.errorCode } : r;
           if (r.matrix) {
             for (let rr = 0; rr < r.matrix.length; rr++) {
               const row = r.matrix[rr]!;
@@ -10871,7 +10902,7 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
         }
         return x;
       };
-      if (fn === "GCD" || fn === "GCD_ADD" || fn === "LEGACY.GCD") {
+      if (fn === "GCD" || fn === "GCD_ADD" || fn === "LEGACY.GCD" || fn === "COM.MICROSOFT.GCD") {
         let acc = nums[0]!;
         for (let i = 1; i < nums.length; i++) acc = bigGcd(acc, nums[i]!);
         return { status: "OK", value: Number(acc) };
@@ -14323,10 +14354,19 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     }
     case "FACTDOUBLE":
     case "FACTDOUBLE_ADD":
-    case "LEGACY.FACTDOUBLE": {
+    case "LEGACY.FACTDOUBLE":
+    case "COM.MICROSOFT.FACTDOUBLE": {
       if (args.length !== 1) return { status: "ERROR", errorCode: "#VALUE!" };
-      if (fn === "LEGACY.FACTDOUBLE" && args[0]!.kind === "empty_arg") return { status: "ERROR", errorCode: "#VALUE!" };
-      const r0 = evaluateAst(args[0]!, ctx);
+      const isComFd = fn === "COM.MICROSOFT.FACTDOUBLE";
+      if ((fn === "LEGACY.FACTDOUBLE" || isComFd) && args[0]!.kind === "empty_arg") return { status: "ERROR", errorCode: "#VALUE!" };
+      let r0: EvalResult;
+      if (isComFd) {
+        const prep = prepareComStatSinglePass(args, ctx);
+        if (!prep.ok) return prep.err;
+        r0 = evalComScalarSinglePass(args[0]!, prep.evalCtx);
+      } else {
+        r0 = evaluateAst(args[0]!, ctx);
+      }
       if (r0.status !== "OK") return r0;
       if (typeof r0.value === "boolean") return { status: "ERROR", errorCode: "#VALUE!" };
       const rawN = toArithNum(r0.value);
@@ -15400,6 +15440,7 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     case "IMREAL":
     case "IMREAL_ADD":
     case "LEGACY.IMREAL":
+    case "COM.MICROSOFT.IMREAL":
     case "IMAGINARY":
     case "IMAGINARY_ADD":
     case "LEGACY.IMAGINARY":
@@ -15432,7 +15473,7 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       if (r0.status !== "OK") return r0;
       const z = parseExcelComplex(r0.value);
       if (!z.ok) return { status: "ERROR", errorCode: z.errorCode };
-      if (fn === "IMREAL" || fn === "IMREAL_ADD" || fn === "LEGACY.IMREAL") return { status: "OK", value: z.re === 0 ? 0 : z.re };
+      if (fn === "IMREAL" || fn === "IMREAL_ADD" || fn === "LEGACY.IMREAL" || fn === "COM.MICROSOFT.IMREAL") return { status: "OK", value: z.re === 0 ? 0 : z.re };
       if (fn === "IMAGINARY" || fn === "IMAGINARY_ADD" || fn === "LEGACY.IMAGINARY" || fn === "COM.MICROSOFT.IMAGINARY") return { status: "OK", value: z.im === 0 ? 0 : z.im };
       if (fn === "IMABS" || fn === "IMABS_ADD" || fn === "LEGACY.IMABS" || fn === "COM.MICROSOFT.IMABS") {
         const h = Math.hypot(z.re, z.im);
@@ -15449,12 +15490,13 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     case "IMSUB":
     case "IMSUB_ADD":
     case "LEGACY.IMSUB":
+    case "COM.MICROSOFT.IMSUB":
     case "IMDIV":
     case "IMDIV_ADD":
     case "LEGACY.IMDIV":
     case "COM.MICROSOFT.IMDIV": {
       if (args.length !== 2) return { status: "ERROR", errorCode: "#VALUE!" };
-      const isComImDiv = fn === "COM.MICROSOFT.IMDIV";
+      const isComImDiv = fn === "COM.MICROSOFT.IMDIV" || fn === "COM.MICROSOFT.IMSUB";
       if ((fn.startsWith("LEGACY.") || isComImDiv) && (args[0]!.kind === "empty_arg" || args[1]!.kind === "empty_arg")) {
         return { status: "ERROR", errorCode: "#VALUE!" };
       }
@@ -15479,7 +15521,7 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       if (!z2.ok) return { status: "ERROR", errorCode: z2.errorCode };
       if (z1.suffix && z2.suffix && z1.suffix !== z2.suffix) return { status: "ERROR", errorCode: "#VALUE!" };
       const suf = z1.suffix ?? z2.suffix ?? "i";
-      if (fn === "IMSUB" || fn === "IMSUB_ADD" || fn === "LEGACY.IMSUB") {
+      if (fn === "IMSUB" || fn === "IMSUB_ADD" || fn === "LEGACY.IMSUB" || fn === "COM.MICROSOFT.IMSUB") {
         const re = z1.re - z2.re;
         const im = z1.im - z2.im;
         // RT19-05: Never leak `"Infinity"` (`IMSUB("1E308","-1E308")` -> `#NUM!`)!
@@ -15518,36 +15560,45 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     case "IMSUM":
     case "IMSUM_ADD":
     case "LEGACY.IMSUM":
+    case "COM.MICROSOFT.IMSUM":
     case "IMPRODUCT":
     case "IMPRODUCT_ADD":
-    case "LEGACY.IMPRODUCT": {
+    case "LEGACY.IMPRODUCT":
+    case "COM.MICROSOFT.IMPRODUCT": {
       if (args.length < 1) return { status: "ERROR", errorCode: "#VALUE!" };
-      if (fn.startsWith("LEGACY.") && args.some((a) => a.kind === "empty_arg")) {
+      const isComSp = fn === "COM.MICROSOFT.IMSUM" || fn === "COM.MICROSOFT.IMPRODUCT";
+      if ((fn.startsWith("LEGACY.") || isComSp) && args.some((a) => a.kind === "empty_arg")) {
         return { status: "ERROR", errorCode: "#VALUE!" };
       }
-      const isSum = fn === "IMSUM" || fn === "IMSUM_ADD" || fn === "LEGACY.IMSUM";
+      let spCtx = ctx;
+      if (isComSp) {
+        const prep = prepareComStatSinglePass(args, ctx);
+        if (!prep.ok) return prep.err;
+        spCtx = prep.evalCtx;
+      }
+      const isSum = fn === "IMSUM" || fn === "IMSUM_ADD" || fn === "LEGACY.IMSUM" || fn === "COM.MICROSOFT.IMSUM";
       let accRe = isSum ? 0 : 1;
       let accIm = 0;
       let suf: "i" | "j" | undefined;
       for (const a of args) {
         if (a.kind === "empty_arg") continue;
         const vals: EvalScalar[] = [];
-        const refNode = resolveAstToRefNode(a, ctx);
+        const refNode = resolveAstToRefNode(a, spCtx);
         if (refNode && refNode.kind === "range") {
-          const collected = collectRawCellsForStats(refNode, ctx);
-          if (collected.error) return collected.error;
+          const collected = collectRawCellsForStats(refNode, spCtx);
+          if (collected.error) return isComSp && collected.error.status === "ERROR" ? { status: "ERROR", errorCode: collected.error.errorCode } : collected.error;
           for (const cv of collected.values) {
             if (cv === null || cv === "") continue;
             vals.push(cv);
           }
         } else {
-          const ev = evaluateAst(a, ctx);
-          if (ev.status !== "OK") return ev;
+          const ev = evaluateAst(a, spCtx);
+          if (ev.status !== "OK") return isComSp && ev.status === "ERROR" ? { status: "ERROR", errorCode: ev.errorCode } : ev;
           if (ev.matrix) {
             for (let ri = 0; ri < ev.matrix.length; ri++) {
               const row = ev.matrix[ri]!;
               for (let ci = 0; ci < row.length; ci++) {
-                const cellErr = ev.matrixErrors?.[ri]?.[ci];
+                const cellErr = ev.matrixErrors?.[`${ri},${ci}`];
                 if (cellErr) return { status: "ERROR", errorCode: cellErr };
                 const cv = row[ci];
                 if (cv === null || cv === undefined || cv === "") continue;
@@ -15599,9 +15650,11 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     case "IMSQRT":
     case "IMSQRT_ADD":
     case "LEGACY.IMSQRT":
+    case "COM.MICROSOFT.IMSQRT":
     case "IMSIN":
     case "IMSIN_ADD":
     case "LEGACY.IMSIN":
+    case "COM.MICROSOFT.IMSIN":
     case "IMCOS":
     case "IMCOS_ADD":
     case "LEGACY.IMCOS":
@@ -15691,7 +15744,7 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
               : Math.LN2;
         re = lnR / div;
         im = theta / div;
-      } else if (fn === "IMSQRT" || fn === "IMSQRT_ADD" || fn === "LEGACY.IMSQRT") {
+      } else if (fn === "IMSQRT" || fn === "IMSQRT_ADD" || fn === "LEGACY.IMSQRT" || fn === "COM.MICROSOFT.IMSQRT") {
         // RT20-11: Pre-scale by sqrt(m) so IMSQRT("1.5e308+1.5e308i") never overflows r to Infinity!
         if (a === 0 && b === 0) return { status: "OK", value: "0" };
         const m = Math.max(Math.abs(a), Math.abs(b));
@@ -15705,7 +15758,7 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
           im = b < 0 ? -absIm : absIm;
           re = absIm === 0 ? 0 : Math.abs(b) / (2 * absIm);
         }
-      } else if (fn === "IMSIN" || fn === "IMSIN_ADD" || fn === "LEGACY.IMSIN") {
+      } else if (fn === "IMSIN" || fn === "IMSIN_ADD" || fn === "LEGACY.IMSIN" || fn === "COM.MICROSOFT.IMSIN") {
         re = Math.sin(a) * Math.cosh(b);
         im = Math.cos(a) * Math.sinh(b);
       } else if (fn === "IMCOS" || fn === "IMCOS_ADD" || fn === "LEGACY.IMCOS" || fn === "COM.MICROSOFT.IMCOS") {
@@ -15828,15 +15881,28 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     }
     case "IMPOWER":
     case "IMPOWER_ADD":
-    case "LEGACY.IMPOWER": {
+    case "LEGACY.IMPOWER":
+    case "COM.MICROSOFT.IMPOWER": {
       if (args.length !== 2) return { status: "ERROR", errorCode: "#VALUE!" };
-      if (fn === "LEGACY.IMPOWER" && (args[0]!.kind === "empty_arg" || args[1]!.kind === "empty_arg")) {
+      const isComPow = fn === "COM.MICROSOFT.IMPOWER";
+      if ((fn === "LEGACY.IMPOWER" || isComPow) && (args[0]!.kind === "empty_arg" || args[1]!.kind === "empty_arg")) {
         return { status: "ERROR", errorCode: "#VALUE!" };
       }
-      const r0 = evaluateAst(args[0]!, ctx);
-      if (r0.status !== "OK") return r0;
-      const r1 = evaluateAst(args[1]!, ctx);
-      if (r1.status !== "OK") return r1;
+      let r0: EvalResult;
+      let r1: EvalResult;
+      if (isComPow) {
+        const prep = prepareComStatSinglePass(args, ctx);
+        if (!prep.ok) return prep.err;
+        r0 = evalComScalarSinglePass(args[0]!, prep.evalCtx);
+        if (r0.status !== "OK") return r0;
+        r1 = evalComScalarSinglePass(args[1]!, prep.evalCtx);
+        if (r1.status !== "OK") return r1;
+      } else {
+        r0 = evaluateAst(args[0]!, ctx);
+        if (r0.status !== "OK") return r0;
+        r1 = evaluateAst(args[1]!, ctx);
+        if (r1.status !== "OK") return r1;
+      }
       if (typeof r1.value === "boolean") return { status: "ERROR", errorCode: "#VALUE!" };
       const z = parseExcelComplex(r0.value);
       if (!z.ok) return { status: "ERROR", errorCode: z.errorCode };

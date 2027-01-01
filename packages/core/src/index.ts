@@ -172,4 +172,5 @@ export * from "./lifeSettlementEngine.ts";
 export * from "./ecaProjectBondEngine.ts";
 export * from "./sportsStadiumEngine.ts";
 export * from "./powerPpaAbsEngine.ts";
+export * from "./continuationVehicleEngine.ts";
 export * from "./dealRoom.ts";
