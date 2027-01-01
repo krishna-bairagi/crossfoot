@@ -168,4 +168,5 @@ export * from "./msrValuationEngine.ts";
 export * from "./litigationFinanceEngine.ts";
 export * from "./equipmentLeaseAbsEngine.ts";
 export * from "./musicCatalogEngine.ts";
+export * from "./lifeSettlementEngine.ts";
 export * from "./dealRoom.ts";

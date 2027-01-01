@@ -303,6 +303,7 @@ import {
   type LitigationFinanceReport,
   type EquipmentLeaseAbsReport,
   type MusicCatalogReport,
+  type LifeSettlementReport,
   type SaasCohortAuditReport,
   type EngagementMetadata,
   type ForensicAuditReport,
@@ -26584,5 +26585,183 @@ export function exportMusicCatalogAuditXlsx(
   return buildCleanXlsxBytes([
     { name: "_Crossfoot_Music_Audit", rows: [...metaRows, ...summaryRows, ...checkRows, ...warningRows] },
     { name: "_Crossfoot_Music_Catalogs", rows: catalogRows },
+  ]);
+}
+
+/**
+ * v18.5.0 (LANDMARK 60th Enterprise Super-Engine · 1,950 Canonical Functions):
+ * Export Institutional Life-Settlement, Longevity-Swap & Mortality-Bond Actuarial Audit to a live-formula 2-tab `.xlsx` workbook
+ * (`_Crossfoot_LifeSet_Audit` with live `=COUNTA`/`=COUNTIF`/`=IF` + `_Crossfoot_LifeSet_Policies` with live `=SUM`).
+ */
+export function exportLifeSettlementAuditXlsx(
+  report: LifeSettlementReport,
+  engagement?: EngagementMetadata,
+): Uint8Array {
+  const safeText = (v: unknown): string => {
+    const clean = String(v ?? "")
+      .replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g, " ")
+      .replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f\u00AD\u061C\u200B-\u200F\u2028-\u202E\u2060-\u2069\uFEFF]/g, "")
+      .replace(/\s+/g, " ")
+      .trim()
+      .slice(0, 32_760);
+    return /^[=+\-@\t\r]/.test(clean) ? `'${clean}` : clean;
+  };
+  const ccy = report.currency || "USD";
+  const isZeroDec = ccy === "JPY" || ccy === "KRW";
+  const moneyStyleIdx = ccy === "USD" ? 7 : isZeroDec ? 8 : 5;
+  const pctStyleIdx = 4;
+  const numStyleIdx = 5;
+  const intStyleIdx = 8;
+
+  const moneyCell = (v: number | undefined): SimpleSheetInput["rows"][number][number] =>
+    v !== undefined && Number.isFinite(v) ? { value: isZeroDec ? Math.round(v) : v, styleIdx: moneyStyleIdx } : "—";
+  const pctCell = (v: number | undefined): SimpleSheetInput["rows"][number][number] =>
+    v !== undefined && Number.isFinite(v) ? { value: v / 100, styleIdx: pctStyleIdx } : "—";
+  const numCell = (v: number | undefined): SimpleSheetInput["rows"][number][number] =>
+    v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: numStyleIdx } : "—";
+
+  const m = report.metrics;
+  const metaRows: SimpleSheetInput["rows"] = [
+    ["Crossfoot Institutional Life-Settlement, Longevity-Swap & Mortality-Bond Audit", `v${report.version}`],
+    ["Life-Settlement Fund / Longevity Vehicle", safeText(engagement?.clientName || report.sourceName)],
+    ["Period / Currency", safeText(`${engagement?.engagementPeriod || report.periodLabel} (${ccy})`)],
+    ["Prepared By / Reviewer", safeText(`${engagement?.preparedBy || "Crossfoot Engine"} / ${engagement?.reviewer || "Actuarial Longevity Finance"}`)],
+    ["LifeSet Integrity Score / Verdict", `${m.lsScore}/100 (${m.lsGrade}) · ${report.overallStatus}`],
+    ["Total Face Value / Portfolio Fair Value / FV-to-Face (%) / Valuation IRR (%)", moneyCell(m.totalFaceValue), moneyCell(m.portfolioFairValue), pctCell(m.fvToFacePct), pctCell(m.discountRateIrrPct)],
+    ["WA Life Expectancy (yrs) / WA Insured Age (yrs) / A/E Mortality (%) / Reserve Runway (mos)", numCell(m.waLifeExpectancyYrs), numCell(m.waInsuredAgeYrs), pctCell(m.aeMortalityRatioPct), numCell(m.reserveRunwayMonths)],
+    [],
+  ];
+
+  const firstCheckRow = metaRows.length + 13; // 21
+  const lastCheckRow = Math.max(firstCheckRow, firstCheckRow + report.checks.length - 1);
+  const hasChecks = report.checks.length > 0;
+  const fTotal = hasChecks ? `=COUNTA(A${firstCheckRow}:A${lastCheckRow})` : "=0";
+  const fPass = hasChecks ? `=COUNTIF(F${firstCheckRow}:F${lastCheckRow},"PASS")` : "=0";
+  const fWarn = hasChecks ? `=COUNTIF(F${firstCheckRow}:F${lastCheckRow},"WARN")` : "=0";
+  const fFail = hasChecks ? `=COUNTIF(F${firstCheckRow}:F${lastCheckRow},"FAIL")` : "=0";
+
+  const summaryRows: SimpleSheetInput["rows"] = [
+    ["Metric", "Value", "Formula / Notes"],
+    ["Total Checks Evaluated", { formula: fTotal, value: report.checks.length }, "Live COUNTA over Life-Settlement actuarial ledger"],
+    ["PASS Checks", { formula: fPass, value: report.passCount }, "Live COUNTIF = PASS"],
+    ["WATCH Checks", { formula: fWarn, value: report.warningCount }, "Live COUNTIF = WARN"],
+    ["FAIL Checks", { formula: fFail, value: report.failCount }, "Live COUNTIF = FAIL"],
+    ["Live Formula Verdict", { formula: `=IF(B10=0,"INCOMPLETE",IF(B13>0,"FAIL",IF(B12>0,"WARN","PASS")))`, value: report.overallStatus }, "Auto-recalculates in Excel & Calc"],
+    ["PV Death Benefits / PV Future Premiums / PV Servicing / Annual Premiums", moneyCell(m.pvDeathBenefits), moneyCell(m.pvFuturePremiums), moneyCell(m.pvServicingCosts), moneyCell(m.annualPremiums)],
+    ["Premium Reserve / COI Drag (%) / Credit Facility Debt / Facility LTV (%)", moneyCell(m.premiumReserve), pctCell(m.premiumToFacePct), moneyCell(m.creditFacilityDebt), pctCell(m.facilityLtvPct)],
+    ["Actual Maturities / Expected Maturities / Fund NAV / Max Carrier (%)", moneyCell(m.actualMaturities), moneyCell(m.expectedMaturities), moneyCell(m.fundNav), pctCell(m.maxCarrierSharePct)],
+    ["Policy Count / Schedule Sum Face / Schedule Sum FV / Max Policy (%)", { value: m.policyCount, styleIdx: intStyleIdx }, moneyCell(m.scheduleSumFaceValue), moneyCell(m.scheduleSumFairValue), pctCell(m.maxPolicySharePct)],
+    [],
+    ["Check ID", "Category", "Proof / Check", "Expected", "Actual", "Status", "Source Refs", "Detail"],
+  ];
+
+  const metricCell = (
+    v: number | undefined,
+    u: LifeSettlementReport["checks"][number]["unit"],
+  ): SimpleSheetInput["rows"][number][number] => {
+    if (v === undefined || !Number.isFinite(v)) return "—";
+    if (u === "MONEY") return { value: isZeroDec ? Math.round(v) : v, styleIdx: moneyStyleIdx };
+    if (u === "PCT") return { value: v / 100, styleIdx: pctStyleIdx };
+    if (u === "YEARS" || u === "MONTHS") return { value: v, styleIdx: numStyleIdx };
+    return { value: Math.trunc(v), styleIdx: intStyleIdx };
+  };
+
+  const checkRows: SimpleSheetInput["rows"] = report.checks.map((c) => {
+    const uniqRefs = [...new Set(c.refs.map((r) => (r.sourceKind === "pdf" ? `${r.sheet} (${r.address})` : `${r.sheet}!${r.address}`)))];
+    return [
+      safeText(c.id),
+      safeText(c.category),
+      safeText(c.title),
+      metricCell(c.expectedValue, c.unit),
+      metricCell(c.actualValue, c.unit),
+      safeText(c.status),
+      safeText(uniqRefs.join(", ") || "—"),
+      safeText(c.detail),
+    ];
+  });
+
+  const policyRows: SimpleSheetInput["rows"] = [
+    ["Policy ID", "Issuing Carrier", "Rating", "Insured Age", "LE (Months)", safeText(`Face Value (${ccy})`), safeText(`Fair Value (${ccy})`), safeText(`Annual Premium (${ccy})`)],
+  ];
+
+  if (report.policies.length > 0) {
+    const grouped = new Map<number, typeof report.policies>();
+    for (const p of report.policies) {
+      const k = p.tableIdx ?? 0;
+      const arr = grouped.get(k) ?? [];
+      arr.push(p);
+      grouped.set(k, arr);
+    }
+    const multiTbl = grouped.size > 1;
+    let curRow = 2;
+    let tblNum = 0;
+    for (const [, rows] of grouped.entries()) {
+      tblNum++;
+      const firstRow = curRow;
+      let sumFace = 0;
+      let hasFace = false;
+      let sumFv = 0;
+      let hasFv = false;
+      let sumPrem = 0;
+      let hasPrem = false;
+      for (const p of rows) {
+        if (p.faceValue !== undefined && Number.isFinite(p.faceValue)) {
+          sumFace += isZeroDec ? Math.round(p.faceValue) : p.faceValue;
+          hasFace = true;
+        }
+        if (p.fairValue !== undefined && Number.isFinite(p.fairValue)) {
+          sumFv += isZeroDec ? Math.round(p.fairValue) : p.fairValue;
+          hasFv = true;
+        }
+        if (p.annualPremium !== undefined && Number.isFinite(p.annualPremium)) {
+          sumPrem += isZeroDec ? Math.round(p.annualPremium) : p.annualPremium;
+          hasPrem = true;
+        }
+        policyRows.push([
+          safeText(p.policyId),
+          safeText(p.carrier ?? "—"),
+          safeText(p.carrierRating ?? "—"),
+          numCell(p.insuredAge),
+          numCell(p.leMonths),
+          moneyCell(p.faceValue),
+          moneyCell(p.fairValue),
+          moneyCell(p.annualPremium),
+        ]);
+        curRow++;
+      }
+      const lastRow = curRow - 1;
+      policyRows.push([
+        multiTbl ? `Total Life Settlement Portfolio (Schedule ${tblNum})` : "Total Life Settlement Portfolio",
+        "—",
+        "—",
+        "—",
+        "—",
+        hasFace ? { formula: `=SUM(F${firstRow}:F${lastRow})`, value: isZeroDec ? Math.round(sumFace) : sumFace, styleIdx: moneyStyleIdx } : "—",
+        hasFv ? { formula: `=SUM(G${firstRow}:G${lastRow})`, value: isZeroDec ? Math.round(sumFv) : sumFv, styleIdx: moneyStyleIdx } : "—",
+        hasPrem ? { formula: `=SUM(H${firstRow}:H${lastRow})`, value: isZeroDec ? Math.round(sumPrem) : sumPrem, styleIdx: moneyStyleIdx } : "—",
+      ]);
+      curRow++;
+    }
+  } else {
+    policyRows.push([
+      "Consolidated Life Settlement Portfolio (No Policy Tape)",
+      "—",
+      "—",
+      numCell(m.waInsuredAgeYrs),
+      m.waLifeExpectancyYrs !== undefined ? numCell(m.waLifeExpectancyYrs * 12) : "—",
+      moneyCell(m.totalFaceValue),
+      moneyCell(m.portfolioFairValue),
+      moneyCell(m.annualPremiums),
+    ]);
+  }
+
+  const warningRows: SimpleSheetInput["rows"] =
+    report.warnings.length > 0
+      ? [[], ["Warnings / Scope Notes", "Detail"], ...report.warnings.map((w, i) => [`WARN-${i + 1}`, safeText(w)])]
+      : [];
+
+  return buildCleanXlsxBytes([
+    { name: "_Crossfoot_LifeSet_Audit", rows: [...metaRows, ...summaryRows, ...checkRows, ...warningRows] },
+    { name: "_Crossfoot_LifeSet_Policies", rows: policyRows },
   ]);
 }

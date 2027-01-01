@@ -401,6 +401,7 @@
         <button id="open-litfin-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="litfin-panel" title="Audit Institutional Litigation Finance &amp; Legal-Claim Portfolio Valuation / Waterfall (Commitments/Deployed/Undrawn Bridge, ASC 820/IFRS 13 Level 3 Fair Value &amp; Markup Multiple, DPI/RVPI/TVPI, Realized ROIC/IRR, Loss Rate, Settlement Waterfall, Unfunded Liquidity Coverage &amp; Case Docket Concentration — Super-Engine #57 · 1,920 Fns!!)">Litigation Finance</button>
         <button id="open-elabs-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="elabs-panel" title="Audit Institutional Equipment-Lease &amp; Fleet-Finance ABS Securitization (Aggregate Securitization Value [ASV], Residual Value Share, Overcollateralization &amp; Reserve Account, Total Hard Credit Enhancement, Net Excess Spread, Residual Realization, CNL/60+ DQ Triggers, Fleet Utilization, Tranche Schedule &amp; Obligor Concentration — Super-Engine #58 · 1,930 Fns!!)">Equip-Lease ABS</button>
         <button id="open-music-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="music-panel" title="Audit Institutional Music-Catalog, Publishing &amp; Streaming Royalty Valuation (Gross Royalty Revenue, Net Publisher's Share [NPS], Catalog NPS Valuation Multiple, Implied Catalog Yield &amp; DCF WACC, Streaming Share &amp; Vintage Seasoning, Annual Decay Rate, Securitization LTV, Royalty DSCR, Operative NAV / Share, Catalog Schedule &amp; Artist Concentration — Super-Engine #59 · 1,940 Fns!!)">Music Catalog</button>
+        <button id="open-lifeset-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="lifeset-panel" title="Audit Institutional Life-Settlement, Longevity-Swap &amp; Mortality-Bond Actuarial Models (PV Death Benefits / Future Premiums Bridge, FV/Face Discipline, Weighted-Average Life Expectancy [LE], Actual-to-Expected [A/E] Mortality Ratio, Valuation IRR, COI Drag, Premium Reserve Runway, Credit Facility LTV, Fund NAV &amp; Carrier Concentration — LANDMARK Super-Engine #60 · 1,950 Fns!!)">Life Settlements</button>
         <button id="open-dealroom-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="dealroom-panel" title="Run Unified 100-Pillar Institutional IC Deal-Room Diligence Suite &amp; Composite Score">IC Deal-Room Suite</button>
         <button id="open-model-diff-btn" class="mini-btn" type="button" title="Compare Excel Model v1 vs v2 cell-by-cell & formula-by-formula">Excel v1 vs v2 Diff</button>
         <button id="rollover-btn" class="mini-btn hidden" type="button">Compare Prior Q3 (Rollover)</button>
@@ -5419,6 +5420,37 @@
       </div>
     </section>
 
+    <!-- v18.5.0 (LANDMARK 1,950 CANONICAL FUNCTIONS · 60th ENTERPRISE SUPER-ENGINE!!): Interactive Life-Settlement, Longevity-Swap & Mortality-Bond Actuarial Drawer -->
+    <section id="lifeset-panel" class="panel lifeset-panel hidden" role="region" aria-label="Institutional Life-Settlement, Longevity-Swap &amp; Mortality-Bond Actuarial Audit">
+      <div class="panel-head">
+        <div class="pane-controls">
+          <h2>Life-Settlement, Longevity-Swap &amp; Mortality-Bond Audit</h2>
+          <span id="lifeset-summary" class="mono-sm" aria-live="polite"></span>
+        </div>
+        <div class="pane-controls">
+          <button id="lifeset-export-xlsx-btn" class="mini-btn" type="button" disabled>LifeSet .xlsx</button>
+          <button id="lifeset-copy-md-btn" class="mini-btn" type="button" disabled>Copy LifeSet Memo</button>
+          <button id="close-lifeset-btn" class="mini-btn" type="button">Close</button>
+        </div>
+      </div>
+      <div id="lifeset-summary-grid" class="covenants-grid"></div>
+      <div class="table-wrap">
+        <table class="audit-table">
+          <thead>
+            <tr>
+              <th>ID</th>
+              <th>Actuarial DCF Bridge, FV/Face Mark Discipline, Life Expectancy (LE), A/E Mortality Ratio, IRR Floor, COI Drag, Premium Reserve Runway, Facility LTV, Fund NAV &amp; Carrier Concentration</th>
+              <th>Expected</th>
+              <th>Actual</th>
+              <th>Cells</th>
+              <th>Status</th>
+            </tr>
+          </thead>
+          <tbody id="lifeset-checks-tbody"></tbody>
+        </table>
+      </div>
+    </section>
+
     <!-- v3.0.0 / v12.2.0: Unified 100-Pillar Institutional IC Deal-Room Diligence Suite Drawer (100×1% = 100% EXACT!) -->
     <section id="dealroom-panel" class="panel dealroom-panel hidden">
       <div class="panel-head">
@@ -5694,7 +5726,7 @@
   </div>
 
   <footer class="footer">
-    <div><strong>Crossfoot v18.4.0</strong> &mdash; Automated mathematical tie-out (not a GAAP audit opinion or attestation). 100% client-side verification (<code>CSP connect-src 'none'</code>).</div>
+    <div><strong>Crossfoot v18.5.0</strong> &mdash; Automated mathematical tie-out (not a GAAP audit opinion or attestation). 100% client-side verification (<code>CSP connect-src 'none'</code>).</div>
   </footer>
 
   <script type="module" src="./main.js"></script>

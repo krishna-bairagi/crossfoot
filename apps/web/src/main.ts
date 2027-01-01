@@ -412,6 +412,8 @@ import {
   runEquipmentLeaseAbsAudit,
   renderMusicCatalogMarkdown,
   runMusicCatalogAudit,
+  renderLifeSettlementMarkdown,
+  runLifeSettlementAudit,
   formatChemUnitMoney,
   buildSaasAuditMemoMarkdown,
   buildSignOffLedgerCsv,
@@ -695,6 +697,7 @@ import {
   type LitigationFinanceReport,
   type EquipmentLeaseAbsReport,
   type MusicCatalogReport,
+  type LifeSettlementReport,
   type ReviewerSignOff,
   type RoundingMode,
   type SaasCohortAuditReport,
@@ -868,6 +871,7 @@ import {
   exportLitigationFinanceAuditXlsx,
   exportEquipmentLeaseAbsAuditXlsx,
   exportMusicCatalogAuditXlsx,
+  exportLifeSettlementAuditXlsx,
   exportSaasCohortAuditXlsx,
   exportSensitivityXlsx,
   exportSurgicalAuditedXlsx,
@@ -1130,6 +1134,7 @@ interface StudioState {
   litigationFinanceReport: LitigationFinanceReport | null;
   equipmentLeaseAbsReport: EquipmentLeaseAbsReport | null;
   musicCatalogReport: MusicCatalogReport | null;
+  lifeSettlementReport: LifeSettlementReport | null;
   dealRoomReport: DealRoomDiligenceReport | null;
   activeExcelRiskKind: string | null;
   excelRiskCursor: number;
@@ -1335,6 +1340,7 @@ const state: StudioState = {
   litigationFinanceReport: null,
   equipmentLeaseAbsReport: null,
   musicCatalogReport: null,
+  lifeSettlementReport: null,
   dealRoomReport: null,
   activeExcelRiskKind: null,
   excelRiskCursor: 0,
@@ -2126,6 +2132,8 @@ async function switchActiveBinderDoc(idx: number): Promise<void> {
   resetElabsCopyState();
   state.musicCatalogReport = null;
   resetMusicCopyState();
+  state.lifeSettlementReport = null;
+  resetLifeSetCopyState();
   divRecapCopyGen++;
   if (divRecapCopyTimer) {
     clearTimeout(divRecapCopyTimer);
@@ -2382,6 +2390,8 @@ async function loadSamplePack(packId: string, opts?: { preserveBanner?: boolean 
   resetElabsCopyState();
   state.musicCatalogReport = null;
   resetMusicCopyState();
+  state.lifeSettlementReport = null;
+  resetLifeSetCopyState();
   document.getElementById("binder-panel")?.classList.add("hidden");
   document.getElementById("model-diff-panel")?.classList.add("hidden");
   document.getElementById("export-model-diff-xlsx-btn")?.classList.add("hidden");
@@ -2809,6 +2819,12 @@ function recomputeReportAndRender(): void {
     else {
       state.musicCatalogReport = null;
       resetMusicCopyState();
+    }
+    const lifeSetPanelSolo = document.getElementById("lifeset-panel");
+    if (lifeSetPanelSolo && !lifeSetPanelSolo.classList.contains("hidden")) recomputeAndRenderLifeSetPanel();
+    else {
+      state.lifeSettlementReport = null;
+      resetLifeSetCopyState();
     }
     return;
   }
@@ -3871,6 +3887,13 @@ function recomputeReportAndRender(): void {
   } else {
     state.musicCatalogReport = null;
     resetMusicCopyState();
+  }
+  const lifeSetPanel = document.getElementById("lifeset-panel");
+  if (lifeSetPanel && !lifeSetPanel.classList.contains("hidden")) {
+    recomputeAndRenderLifeSetPanel();
+  } else {
+    state.lifeSettlementReport = null;
+    resetLifeSetCopyState();
   }
   // RT11-15: Keep #ixbrl-facts-view synced on materiality/rounding/recipe changes!
   if (state.ixbrlResult) {
@@ -5132,6 +5155,8 @@ function resetByodSessionState(): void {
   resetElabsCopyState();
   state.musicCatalogReport = null;
   resetMusicCopyState();
+  state.lifeSettlementReport = null;
+  resetLifeSetCopyState();
   document.getElementById("binder-panel")?.classList.add("hidden");
   document.getElementById("model-diff-panel")?.classList.add("hidden");
   document.getElementById("export-model-diff-xlsx-btn")?.classList.add("hidden");
@@ -6161,6 +6186,7 @@ function wireEvents(): void {
       closeLitFinPanel();
       closeElabsPanel();
       closeMusicPanel();
+      closeLifeSetPanel();
       return;
     }
 
@@ -6867,6 +6893,7 @@ function wireEvents(): void {
   wireLitFinPanelEvents();
   wireElabsPanelEvents();
   wireMusicPanelEvents();
+  wireLifeSetPanelEvents();
   wireDealRoomPanelEvents();
   wireManualSnipDrag();
 }
@@ -7069,6 +7096,8 @@ function resetAllEngineReportState(): void {
   resetElabsCopyState();
   state.musicCatalogReport = null;
   resetMusicCopyState();
+  state.lifeSettlementReport = null;
+  resetLifeSetCopyState();
   state.dealRoomReport = null;
   lastSensWorkbookFileName = "";
 }
@@ -9450,6 +9479,20 @@ function resetEnterpriseDrawersDomPart2(): void {
   if (musicGrid) clearChildren(musicGrid);
   const musicTbody = document.getElementById("music-checks-tbody");
   if (musicTbody) clearChildren(musicTbody);
+  document.getElementById("lifeset-panel")?.classList.add("hidden");
+  document.getElementById("open-lifeset-btn")?.setAttribute("aria-expanded", "false");
+  state.lifeSettlementReport = null;
+  const lifeSetSummary = document.getElementById("lifeset-summary");
+  if (lifeSetSummary) lifeSetSummary.textContent = "";
+  const lifeSetExpBtn = document.getElementById("lifeset-export-xlsx-btn") as HTMLButtonElement | null;
+  if (lifeSetExpBtn) lifeSetExpBtn.disabled = true;
+  const lifeSetCopyBtn = document.getElementById("lifeset-copy-md-btn") as HTMLButtonElement | null;
+  resetLifeSetCopyState();
+  if (lifeSetCopyBtn) lifeSetCopyBtn.disabled = true;
+  const lifeSetGrid = document.getElementById("lifeset-summary-grid");
+  if (lifeSetGrid) clearChildren(lifeSetGrid);
+  const lifeSetTbody = document.getElementById("lifeset-checks-tbody");
+  if (lifeSetTbody) clearChildren(lifeSetTbody);
   const autoGrid = document.getElementById("auto-summary-grid");
   if (autoGrid) clearChildren(autoGrid);
   const autoTbody = document.getElementById("auto-checks-tbody");
@@ -48161,6 +48204,275 @@ function wireMusicPanelEvents(): void {
       if (gen === musicCopyGen) {
         copyMdBtn.textContent = "Copy Music Memo";
         showErrorBanner("Clipboard write blocked by browser — download Music .xlsx instead.");
+      }
+    }
+  });
+}
+
+// ── v18.5.0 (LANDMARK Super-Engine #60 · 1,950 Canonical Functions): Institutional Life-Settlement, Longevity-Swap & Mortality-Bond Drawer ──
+let lifeSetCopyGen = 0;
+let lifeSetCopyTimer: ReturnType<typeof setTimeout> | null = null;
+
+function resetLifeSetCopyState(): void {
+  lifeSetCopyGen++;
+  if (lifeSetCopyTimer) {
+    clearTimeout(lifeSetCopyTimer);
+    lifeSetCopyTimer = null;
+  }
+  const btn = document.getElementById("lifeset-copy-md-btn");
+  if (btn) btn.textContent = "Copy LifeSet Memo";
+}
+
+function closeLifeSetPanel(): void {
+  const panel = document.getElementById("lifeset-panel");
+  if (panel && !panel.classList.contains("hidden")) {
+    const restoreFocus = document.activeElement instanceof Node && panel.contains(document.activeElement);
+    panel.classList.add("hidden");
+    const openBtn = document.getElementById("open-lifeset-btn");
+    openBtn?.setAttribute("aria-expanded", "false");
+    resetLifeSetCopyState();
+    if (restoreFocus) (openBtn as HTMLButtonElement | null)?.focus();
+  }
+}
+
+function recomputeAndRenderLifeSetPanel(): void {
+  const summaryEl = document.getElementById("lifeset-summary");
+  const gridEl = document.getElementById("lifeset-summary-grid");
+  const tbody = document.getElementById("lifeset-checks-tbody");
+  const exportBtn = document.getElementById("lifeset-export-xlsx-btn") as HTMLButtonElement | null;
+  const copyBtn = document.getElementById("lifeset-copy-md-btn") as HTMLButtonElement | null;
+  if (!summaryEl || !gridEl || !tbody) return;
+  resetLifeSetCopyState();
+  clearChildren(gridEl);
+  clearChildren(tbody);
+
+  const activePdfRaw = state.pdfModel && (state.pdfModel.tables.length > 0 || state.pdfModel.narrativeClaims.length > 0) ? state.pdfModel : undefined;
+  const activePdf = activePdfRaw
+    ? applyTableScaleOverrides(activePdfRaw, state.tableScaleOverrides, state.roundingMode)
+    : undefined;
+  if (!state.xlsxModel && !activePdf) {
+    summaryEl.textContent = "Upload an Excel (.xlsx / .xlsm / .csv / .tsv) or PDF Life-Settlement / Longevity model first.";
+    if (exportBtn) exportBtn.disabled = true;
+    if (copyBtn) copyBtn.disabled = true;
+    state.lifeSettlementReport = null;
+    return;
+  }
+
+  const matDollars = Number(state.materialityMicro) / 1_000_000;
+  const matSelectEl = document.getElementById("materiality-select") as HTMLSelectElement | null;
+  const explicitZeroMat = Boolean(matSelectEl && (matSelectEl.value === "custom" || matSelectEl.value === "0") && matDollars === 0);
+  const opts = { materialityDollars: matDollars > 0 ? matDollars : explicitZeroMat ? 0 : undefined };
+  let report = state.xlsxModel
+    ? runLifeSettlementAudit(state.xlsxModel, opts)
+    : runLifeSettlementAudit(activePdf!, opts);
+  if (report.overallStatus === "INCOMPLETE" && state.xlsxModel && activePdf) {
+    const pdfRep = runLifeSettlementAudit(activePdf, opts);
+    if (pdfRep.overallStatus !== "INCOMPLETE") report = pdfRep;
+  }
+  state.lifeSettlementReport = report;
+
+  const cleanUiText = (s: string): string =>
+    s.replace(/[\x00-\x1f\x7f-\x9f\u00AD\u061C\u200B-\u200F\u2028-\u202E\u2060-\u2069\uFEFF]/g, "");
+
+  if (report.overallStatus === "INCOMPLETE") {
+    summaryEl.textContent = cleanUiText(report.warnings[0] || "No Life-Settlement / Longevity-Swap actuarial schedule detected.");
+    if (exportBtn) exportBtn.disabled = true;
+    if (copyBtn) copyBtn.disabled = true;
+    return;
+  }
+  if (exportBtn) exportBtn.disabled = false;
+  if (copyBtn) copyBtn.disabled = false;
+
+  const m = report.metrics;
+  const ccy = report.currency || "USD";
+  const ccySym =
+    ccy === "USD" ? "$" : ccy === "EUR" ? "€" : ccy === "GBP" ? "£" : ccy === "JPY" ? "¥" : ccy === "CAD" ? "C$" : ccy === "AUD" ? "A$" : ccy === "NZD" ? "NZ$" : ccy === "HKD" ? "HK$" : ccy === "SGD" ? "S$" : `${ccy} `;
+  const isZeroDec = ccy === "JPY" || ccy === "KRW";
+  const fm = (v?: number) => {
+    if (v === undefined || !Number.isFinite(v)) return "—";
+    const neg = v < 0;
+    const a = Math.abs(v);
+    const body = a >= 1e12 ? `${(a / 1e12).toFixed(2)}T` : a >= 1e9 ? `${(a / 1e9).toFixed(2)}B` : a >= 1e6 ? `${(a / 1e6).toFixed(2)}M` : a >= 1e3 ? `${(a / 1e3).toFixed(2)}K` : isZeroDec ? Math.round(a).toLocaleString("en-US") : a.toFixed(2);
+    return `${neg ? "-" : ""}${ccySym}${body}`;
+  };
+  const fp = (v?: number) => (v !== undefined && Number.isFinite(v) ? `${v.toFixed(2)}%` : "—");
+  const fy = (v?: number) => (v !== undefined && Number.isFinite(v) ? `${v.toFixed(1)} yrs` : "—");
+  const fmo = (v?: number) => (v !== undefined && Number.isFinite(v) ? `${v.toFixed(1)} mos` : "—");
+  const warnSuffix = report.warnings.length > 0 ? ` · ⚠ ${report.warnings.length} note${report.warnings.length === 1 ? "" : "s"}` : "";
+  summaryEl.textContent = `Life Settlements ${m.lsScore}/100 (${m.lsGrade}) · ${report.overallStatus} · Face ${fm(m.totalFaceValue)} · FV ${fm(m.portfolioFairValue)} (${fp(m.fvToFacePct)}) · LE ${fy(m.waLifeExpectancyYrs)} · A/E ${fp(m.aeMortalityRatioPct)} · ${report.passCount} Pass · ${report.warningCount} Watch · ${report.failCount} Fail${warnSuffix}`;
+
+  const cardSt = (list: LifeSettlementReport["checks"]): "PASS" | "WARN" | "FAIL" | "N/A" =>
+    list.length === 0 ? "N/A" : list.some((c) => c.status === "FAIL") ? "FAIL" : list.some((c) => c.status === "WARN") ? "WARN" : "PASS";
+  const addCard = (title: string, status: "PASS" | "WARN" | "FAIL" | "N/A", lines: string[]) => {
+    const card = el("div", "covenant-card");
+    const head = el("div", "covenant-card-head");
+    head.appendChild(el("strong", "", title));
+    head.appendChild(
+      el(
+        "span",
+        `sev-badge ${status === "FAIL" ? "sev-red" : status === "WARN" ? "sev-amber" : status === "N/A" ? "" : "sev-green"}`,
+        status === "WARN" ? "WATCH" : status,
+      ),
+    );
+    card.appendChild(head);
+    for (const ln of lines) card.appendChild(el("div", "mono-sm", ln));
+    gridEl.appendChild(card);
+  };
+
+  const cErr = report.checks.filter((c) => c.kind === "LS_FORMULA_INTEGRITY" && c.status === "FAIL");
+  const cVal = report.checks.filter((c) => c.kind === "LS_VALUATION_BRIDGE");
+  const cMort = report.checks.filter((c) => c.kind === "LS_MORTALITY_LONGEVITY");
+  const cLiq = report.checks.filter((c) => c.kind === "LS_LIQUIDITY_LEVERAGE");
+  const cSch = report.checks.filter((c) => c.kind === "LS_POLICY_SCHEDULE");
+
+  if (cErr.length > 0) {
+    addCard("Formula & Actuarial Bounds Gate", "FAIL", [
+      `${cErr.length} integrity check failed on Life-Settlement sheets`,
+      "Actuarial NAV certification & warehouse borrowing-base sign-off blocked",
+    ]);
+  }
+  addCard("Actuarial DCF & Mark-to-Face", cardSt(cVal), [
+    `Face: ${fm(m.totalFaceValue)} · Fair Value: ${fm(m.portfolioFairValue)} (${fp(m.fvToFacePct)})`,
+    `IRR: ${fp(m.discountRateIrrPct)} · PV Death: ${fm(m.pvDeathBenefits)} · PV Prem: ${fm(m.pvFuturePremiums)}`,
+  ]);
+  addCard("Mortality & Longevity Experience", cardSt(cMort), [
+    `WA LE: ${fy(m.waLifeExpectancyYrs)} · WA Insured Age: ${fy(m.waInsuredAgeYrs)}`,
+    `A/E Mortality: ${fp(m.aeMortalityRatioPct)} · Actual: ${fm(m.actualMaturities)} / Exp: ${fm(m.expectedMaturities)}`,
+  ]);
+  addCard("Premium Reserve & Facility LTV", cardSt(cLiq), [
+    `Annual Prem: ${fm(m.annualPremiums)} (${fp(m.premiumToFacePct)}) · Runway: ${fmo(m.reserveRunwayMonths)}`,
+    `Reserve: ${fm(m.premiumReserve)} · Debt: ${fm(m.creditFacilityDebt)} (${fp(m.facilityLtvPct)}) · NAV: ${fm(m.fundNav)}`,
+  ]);
+  if (cSch.length > 0) {
+    addCard("Policy Tape & Carrier Exposure", cardSt(cSch), [
+      `Policies: ${m.policyCount} · Tape Face: ${fm(m.scheduleSumFaceValue)} · Tape FV: ${fm(m.scheduleSumFairValue)}`,
+      `Max Policy: ${fp(m.maxPolicySharePct)} · Max Carrier: ${fp(m.maxCarrierSharePct)}`,
+    ]);
+  }
+  if (report.warnings.length > 0) {
+    addCard("Audit Scope Notes", "WARN", report.warnings.slice(0, 4).map(cleanUiText));
+  }
+
+  const fmtVal = (v: number | undefined, unit: LifeSettlementReport["checks"][number]["unit"]) => {
+    if (v === undefined || !Number.isFinite(v)) return "—";
+    if (unit === "PCT") return `${v.toFixed(2)}%`;
+    if (unit === "YEARS") return `${v.toFixed(1)} yrs`;
+    if (unit === "MONTHS") return `${v.toFixed(1)} mos`;
+    if (unit === "COUNT") return v.toLocaleString("en-US", { maximumFractionDigits: 0 });
+    return fm(v);
+  };
+
+  const validSheetNames = new Set((state.xlsxModel?.sheets ?? []).map((s) => s.name.toLowerCase()));
+  for (const c of report.checks) {
+    const tr = el("tr");
+    tr.appendChild(el("td", "mono-sm", cleanUiText(c.id)));
+    const tdDesc = el("td");
+    tdDesc.appendChild(el("div", "fw-600", cleanUiText(c.title)));
+    tdDesc.appendChild(el("div", "mono-sm muted", cleanUiText(c.detail)));
+    tr.appendChild(tdDesc);
+    tr.appendChild(el("td", "mono-sm", fmtVal(c.expectedValue, c.unit)));
+    tr.appendChild(el("td", "mono-sm", fmtVal(c.actualValue, c.unit)));
+    const tdRefs = el("td");
+    const seenRefKeys = new Set<string>();
+    const uniqRefs = c.refs.filter((r) => {
+      const k = `${r.sourceKind ?? "xlsx"}:${r.sheet}!${r.address}`;
+      if (seenRefKeys.has(k)) return false;
+      seenRefKeys.add(k);
+      return true;
+    });
+    if (uniqRefs.length === 0) {
+      tdRefs.appendChild(el("span", "mono-sm muted", "—"));
+    } else {
+      uniqRefs.forEach((r, idx) => {
+        if (idx > 0) tdRefs.appendChild(document.createTextNode(" "));
+        if (r.sourceKind !== "pdf" && validSheetNames.has(r.sheet.toLowerCase())) {
+          const btn = el("button", "cell-jump-btn mono-sm", cleanUiText(`${r.sheet}!${r.address}`));
+          btn.type = "button";
+          btn.addEventListener("click", () => jumpToWorkbookCell(r.sheet, r.address));
+          tdRefs.appendChild(btn);
+        } else {
+          const refText = r.sourceKind === "pdf" ? `${r.sheet} (${r.address})` : `${r.sheet}!${r.address}`;
+          tdRefs.appendChild(el("span", "mono-sm muted", cleanUiText(refText)));
+        }
+      });
+    }
+    tr.appendChild(tdRefs);
+    const tdSt = el("td");
+    tdSt.appendChild(
+      el(
+        "span",
+        `sev-badge ${c.status === "FAIL" ? "sev-red" : c.status === "WARN" ? "sev-amber" : "sev-green"}`,
+        c.status === "WARN" ? "WATCH" : c.status,
+      ),
+    );
+    tr.appendChild(tdSt);
+    tbody.appendChild(tr);
+  }
+}
+
+function wireLifeSetPanelEvents(): void {
+  const openBtn = document.getElementById("open-lifeset-btn");
+  const closeBtn = document.getElementById("close-lifeset-btn");
+  const panel = document.getElementById("lifeset-panel");
+  const exportXlsxBtn = document.getElementById("lifeset-export-xlsx-btn");
+  const copyMdBtn = document.getElementById("lifeset-copy-md-btn");
+
+  openBtn?.addEventListener("click", () => {
+    if (!panel) return;
+    const isHidden = panel.classList.contains("hidden");
+    if (isHidden) {
+      panel.classList.remove("hidden");
+      openBtn.setAttribute("aria-expanded", "true");
+      recomputeAndRenderLifeSetPanel();
+    } else {
+      closeLifeSetPanel();
+    }
+  });
+  closeBtn?.addEventListener("click", () => closeLifeSetPanel());
+
+  exportXlsxBtn?.addEventListener("click", () => {
+    if (!state.lifeSettlementReport) recomputeAndRenderLifeSetPanel();
+    if (!state.lifeSettlementReport || state.lifeSettlementReport.overallStatus === "INCOMPLETE") return;
+    try {
+      const bytes = exportLifeSettlementAuditXlsx(state.lifeSettlementReport, state.engagement);
+      const base =
+        state.lifeSettlementReport.sourceName
+          .replace(/\.(?:xlsx|xlsm|csv|tsv|pdf)$/i, "")
+          .replace(/[^A-Za-z0-9._-]+/g, "_")
+          .replace(/^\.+/, "")
+          .slice(0, 48) || "life_settlement";
+      triggerDownload(bytes, `${base}_LifeSet_Audit.xlsx`, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+    } catch (err) {
+      showErrorBanner(`LifeSet .xlsx export failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  });
+
+  copyMdBtn?.addEventListener("click", async () => {
+    if (!state.lifeSettlementReport) recomputeAndRenderLifeSetPanel();
+    if (!state.lifeSettlementReport || state.lifeSettlementReport.overallStatus === "INCOMPLETE") return;
+    const gen = ++lifeSetCopyGen;
+    if (lifeSetCopyTimer) {
+      clearTimeout(lifeSetCopyTimer);
+      lifeSetCopyTimer = null;
+    }
+    const md = renderLifeSettlementMarkdown(state.lifeSettlementReport, state.engagement)
+      .replace(/\r\n?/g, "\n")
+      .replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f\u00AD\u061C\u200B-\u200F\u2028-\u202E\u2060-\u2069\uFEFF]/g, "?");
+    copyMdBtn.textContent = "Copy LifeSet Memo";
+    try {
+      await navigator.clipboard.writeText(md);
+      if (gen !== lifeSetCopyGen || panel?.classList.contains("hidden")) return;
+      copyMdBtn.textContent = "Copied LifeSet Memo ✓";
+      if (lifeSetCopyTimer) clearTimeout(lifeSetCopyTimer);
+      lifeSetCopyTimer = setTimeout(() => {
+        if (gen !== lifeSetCopyGen) return;
+        copyMdBtn.textContent = "Copy LifeSet Memo";
+        lifeSetCopyTimer = null;
+      }, 2000);
+    } catch {
+      if (gen === lifeSetCopyGen) {
+        copyMdBtn.textContent = "Copy LifeSet Memo";
+        showErrorBanner("Clipboard write blocked by browser — download LifeSet .xlsx instead.");
       }
     }
   });

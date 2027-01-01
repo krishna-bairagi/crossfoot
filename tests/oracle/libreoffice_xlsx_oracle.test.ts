@@ -56,7 +56,7 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
     expect(wb.unsupportedFormulaCount).toBe(1);
   });
 
-  test("1,940 financial, bond, quant/statistical, date, logical, lookup & text Excel functions + surgical OOXML byte-preservation verified (with live LibreOffice Calc parity when installed)", async () => {
+  test("1,950 financial, bond, quant/statistical, date, logical, lookup & text Excel functions + surgical OOXML byte-preservation verified (with live LibreOffice Calc parity when installed)", async () => {
     const dir = mkdtempSync(join(tmpdir(), "cf-lo-oracle-"));
     try {
       const rawBytes = buildCleanXlsxBytes([
@@ -2188,6 +2188,17 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
             ["INR_V184_MC", { formula: "=INTRATE(DATE(2026,3,15),DATE(2026,9,15),9600,10000,0)" }],
             ["RCV_V184_MC", { formula: "=RECEIVED(DATE(2026,3,15),DATE(2026,9,15),9600,0.04,0)" }],
             ["TBQ_V184_MC", { formula: "=TBILLEQ(DATE(2026,4,15),DATE(2026,7,15),0.048)" }],
+            // v18.5.0 (LANDMARK 1,950 CANONICAL HANDLER ALIASES · 1,950/1,950 STRICTLY UNIQUE LIVE CALC ROWS · 60 ENTERPRISE SUPER-ENGINES!!): +10 Non-Duplicate Calc-24.2-native T-Bill, Fractional Dollar, French Amortization & Business-Day rows cross-asserted directly against v18.5.0 COM.MICROSOFT.{TBILLPRICE,TBILLYIELD,DOLLARDE,DOLLARFR,AMORDEGRC,AMORLINC,DAYS360,NETWORKDAYS,WORKDAY,WEEKNUM}!
+            ["TBP_V185_LS", { formula: "=TBILLPRICE(DATE(2026,4,15),DATE(2026,7,15),0.048)" }],
+            ["TBY_V185_LS", { formula: "=TBILLYIELD(DATE(2026,4,15),DATE(2026,7,15),98.78666666666666)" }],
+            ["DDE_V185_LS", { formula: "=DOLLARDE(108.24,32)" }],
+            ["DFR_V185_LS", { formula: "=DOLLARFR(108.75,32)" }],
+            ["AMD_V185_LS", { formula: "=AMORDEGRC(8000,DATE(2026,4,1),DATE(2026,12,31),1000,1,0.15,0)" }],
+            ["AML_V185_LS", { formula: "=AMORLINC(8000,DATE(2026,4,1),DATE(2026,12,31),1000,1,0.15,0)" }],
+            ["D36_V185_LS", { formula: "=DAYS360(DATE(2026,4,15),DATE(2026,10,15),FALSE)" }],
+            ["NWD_V185_LS", { formula: "=NETWORKDAYS(DATE(2026,5,4),DATE(2026,5,29),DATE(2026,5,25))" }],
+            ["WKD_V185_LS", { formula: "=WORKDAY(DATE(2026,5,4),10,DATE(2026,5,11))" }],
+            ["WKN_V185_LS", { formula: "=WEEKNUM(DATE(2026,6,15),2)" }],
           ],
         },
       ]);
@@ -4425,6 +4436,17 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
         1939: 1 / 12, // COM.MICROSOFT.INTRATE(2026-03-15, 2026-09-15, 9600, 10000, 0) = 400/9600 * 2 = 1/12 exact
         1940: 9600 / 0.98, // COM.MICROSOFT.RECEIVED(2026-03-15, 2026-09-15, 9600, 4%, 0)
         1941: (365 * 0.048) / (360 - 0.048 * 91), // COM.MICROSOFT.TBILLEQ(2026-04-15, 2026-07-15, 4.8%) (Actual=91 & Calc DAYS360(s,m+1)=91!)
+        // v18.5.0 (LANDMARK 1,950 CANONICAL FNS · 1,950/1,950 STRICTLY UNIQUE LIVE CALC ROWS · 60 SUPER-ENGINES!!):
+        1942: 100 * (1 - (0.048 * 91) / 360), // COM.MICROSOFT.TBILLPRICE(2026-04-15, 2026-07-15, 4.8%)
+        1943: ((100 - 98.78666666666666) / 98.78666666666666) * (360 / 91), // COM.MICROSOFT.TBILLYIELD(2026-04-15, 2026-07-15, 98.78666666666666)
+        1944: 108.75, // COM.MICROSOFT.DOLLARDE(108.24, 32) = 108 + 24/32 exact
+        1945: 108.24, // COM.MICROSOFT.DOLLARFR(108.75, 32) = 108.24 exact
+        1946: 2156, // COM.MICROSOFT.AMORDEGRC(8000, 2026-04-01, 2026-12-31, 1000, 1, 0.15, 0): dep0=2250, rem=5750, round(5750*0.375)=2156
+        1947: 1200, // COM.MICROSOFT.AMORLINC(8000, 2026-04-01, 2026-12-31, 1000, 1, 0.15, 0) = 8000*0.15 = 1200 exact
+        1948: 180, // COM.MICROSOFT.DAYS360(2026-04-15, 2026-10-15, FALSE) = 180 exact
+        1949: 19, // COM.MICROSOFT.NETWORKDAYS(2026-05-04, 2026-05-29, 2026-05-25) = 19 exact
+        1950: 46161, // COM.MICROSOFT.WORKDAY(2026-05-04, 10, 2026-05-11) = 2026-05-19 exact
+        1951: 25, // COM.MICROSOFT.WEEKNUM(2026-06-15, 2) = 25 exact
       };
 
       const parsedLocal = await parseXlsxBytes(rawBytes, "local.xlsx");
@@ -6098,6 +6120,31 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
         }
       }
 
+      // v18.5.0 (LANDMARK 1,950 FNS · 60 SUPER-ENGINES!!): Cross-assert ALL 10 new OASIS OpenFormula COM.MICROSOFT.* T-Bill, Dollar, Amortization & Business-Day handlers directly against B1942..B1951!
+      const v185CrossPairs: Array<[number, string]> = [
+        [1942, "=COM.MICROSOFT.TBILLPRICE(DATE(2026,4,15),DATE(2026,7,15),0.048)"],
+        [1943, "=COM.MICROSOFT.TBILLYIELD(DATE(2026,4,15),DATE(2026,7,15),98.78666666666666)"],
+        [1944, "=COM.MICROSOFT.DOLLARDE(108.24,32)"],
+        [1945, "=COM.MICROSOFT.DOLLARFR(108.75,32)"],
+        [1946, "=COM.MICROSOFT.AMORDEGRC(8000,DATE(2026,4,1),DATE(2026,12,31),1000,1,0.15,0)"],
+        [1947, "=COM.MICROSOFT.AMORLINC(8000,DATE(2026,4,1),DATE(2026,12,31),1000,1,0.15,0)"],
+        [1948, "=COM.MICROSOFT.DAYS360(DATE(2026,4,15),DATE(2026,10,15),FALSE)"],
+        [1949, "=COM.MICROSOFT.NETWORKDAYS(DATE(2026,5,4),DATE(2026,5,29),DATE(2026,5,25))"],
+        [1950, "=COM.MICROSOFT.WORKDAY(DATE(2026,5,4),10,DATE(2026,5,11))"],
+        [1951, "=COM.MICROSOFT.WEEKNUM(DATE(2026,6,15),2)"],
+      ];
+      for (const [rowNum, addFormula] of v185CrossPairs) {
+        const addRes = evaluateFormula(addFormula, legacyCrossCtx);
+        expect(addRes.status).toBe("OK");
+        const oracleRaw = localModel.cells.get(`B${rowNum}`)!.evaluatedValue;
+        if (typeof oracleRaw === "string" || typeof oracleRaw === "boolean") {
+          expect(addRes.value).toBe(oracleRaw);
+        } else {
+          const localTol = Math.max(1e-10, 1e-13 * Math.abs(Number(oracleRaw)));
+          expect(Math.abs(Number(addRes.value) - Number(oracleRaw))).toBeLessThanOrEqual(localTol);
+        }
+      }
+
       // Surgical OOXML Export: original `xl/styles.xml` and `xl/worksheets/sheet1.xml` MUST be 100% BYTE-FOR-BYTE UNTOUCHED!
       const pack = await generateSamplePackBinary("meridian-board-pack");
       const pdf = await extractPdfFinancials(pack.pdfBytes, pdfjsLegacy as unknown as PdfJsModuleLike, {
@@ -6162,8 +6209,8 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
             expect(Math.abs(cell.evaluatedValue - cell.cachedValue)).toBeLessThanOrEqual(loTol);
           }
         }
-        // RT126-22: Cross-assert v13.6.0..v18.4.0 *_ADD & COM.MICROSOFT.* handlers directly against REAL LibreOffice Calc cached values!
-        for (const [rowNum, addFormula] of [...v136CrossPairs, ...v137CrossPairs, ...v138CrossPairs, ...v139CrossPairs, ...v140CrossPairs, ...v141CrossPairs, ...v142CrossPairs, ...v143CrossPairs, ...v144CrossPairs, ...v145CrossPairs, ...v146CrossPairs, ...v147CrossPairs, ...v148CrossPairs, ...v149CrossPairs, ...v150CrossPairs, ...v151CrossPairs, ...v152CrossPairs, ...v153CrossPairs, ...v154CrossPairs, ...v155CrossPairs, ...v156CrossPairs, ...v157CrossPairs, ...v158CrossPairs, ...v159CrossPairs, ...v160CrossPairs, ...v161CrossPairs, ...v162CrossPairs, ...v163CrossPairs, ...v164CrossPairs, ...v165CrossPairs, ...v166CrossPairs, ...v167CrossPairs, ...v168CrossPairs, ...v169CrossPairs, ...v170CrossPairs, ...v171CrossPairs, ...v172CrossPairs, ...v173CrossPairs, ...v174CrossPairs, ...v175CrossPairs, ...v176CrossPairs, ...v180CrossPairs, ...v181CrossPairs, ...v182CrossPairs, ...v183CrossPairs, ...v184CrossPairs]) {
+        // RT126-22: Cross-assert v13.6.0..v18.5.0 *_ADD & COM.MICROSOFT.* handlers directly against REAL LibreOffice Calc cached values!
+        for (const [rowNum, addFormula] of [...v136CrossPairs, ...v137CrossPairs, ...v138CrossPairs, ...v139CrossPairs, ...v140CrossPairs, ...v141CrossPairs, ...v142CrossPairs, ...v143CrossPairs, ...v144CrossPairs, ...v145CrossPairs, ...v146CrossPairs, ...v147CrossPairs, ...v148CrossPairs, ...v149CrossPairs, ...v150CrossPairs, ...v151CrossPairs, ...v152CrossPairs, ...v153CrossPairs, ...v154CrossPairs, ...v155CrossPairs, ...v156CrossPairs, ...v157CrossPairs, ...v158CrossPairs, ...v159CrossPairs, ...v160CrossPairs, ...v161CrossPairs, ...v162CrossPairs, ...v163CrossPairs, ...v164CrossPairs, ...v165CrossPairs, ...v166CrossPairs, ...v167CrossPairs, ...v168CrossPairs, ...v169CrossPairs, ...v170CrossPairs, ...v171CrossPairs, ...v172CrossPairs, ...v173CrossPairs, ...v174CrossPairs, ...v175CrossPairs, ...v176CrossPairs, ...v180CrossPairs, ...v181CrossPairs, ...v182CrossPairs, ...v183CrossPairs, ...v184CrossPairs, ...v185CrossPairs]) {
           const addRes = evaluateFormula(addFormula, legacyCrossCtx);
           expect(addRes.status).toBe("OK");
           const calcRaw = modelSheet.cells.get(`B${rowNum}`)!.cachedValue;
