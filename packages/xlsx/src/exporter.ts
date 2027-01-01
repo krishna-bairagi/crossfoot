@@ -296,6 +296,7 @@ import {
   type FranchiseWbsReport,
   type CreditCardMasterTrustReport,
   type StudentLoanAbsReport,
+  type CatBondIlsReport,
   type SaasCohortAuditReport,
   type EngagementMetadata,
   type ForensicAuditReport,
@@ -25364,5 +25365,178 @@ export function exportStudentLoanAbsAuditXlsx(
   return buildCleanXlsxBytes([
     { name: "_Crossfoot_SLABS_Audit", rows: [...metaRows, ...summaryRows, ...checkRows, ...warningRows] },
     { name: "_Crossfoot_SLABS_Tranches", rows: trancheRows },
+  ]);
+}
+
+/**
+ * v17.5.0: Export Institutional Insurance-Linked Securities (ILS), Rule 144A Catastrophe Bond
+ * & Collateralized Reinsurance Sidecar Trust Audit to a 2-tab live-formula `.xlsx` workbook
+ * (`_Crossfoot_ILS_Audit` + `_Crossfoot_ILS_Tranches`).
+ */
+export function exportCatBondIlsAuditXlsx(
+  report: CatBondIlsReport,
+  engagement?: EngagementMetadata,
+): Uint8Array {
+  // RT165-16: Full lone-surrogate, C0/C1/BiDi/zero-width sanitization + 32,760-char Excel cell cap!
+  const safeText = (v: unknown): string => {
+    const clean = String(v ?? "")
+      .replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g, " ")
+      .replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f\u00AD\u061C\u200B-\u200F\u2028-\u202E\u2060-\u2069\uFEFF]/g, "")
+      .replace(/\s+/g, " ")
+      .trim()
+      .slice(0, 32_760);
+    return /^[=+\-@\t\r]/.test(clean) ? `'${clean}` : clean;
+  };
+  const ccy = report.currency || "USD";
+  // RT165-02: Style 7 is `$#,##0.00` (USD) and Style 5 is `#,##0.00` (currency-neutral for EUR/GBP/CHF/JPY)!
+  const moneyStyleIdx = ccy === "USD" ? 7 : 5;
+  const pctStyleIdx = 4;
+  const numStyleIdx = 5;
+  const intStyleIdx = 8;
+
+  const moneyCell = (v: number | undefined): SimpleSheetInput["rows"][number][number] =>
+    v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: moneyStyleIdx } : "—";
+  const pctCell = (v: number | undefined): SimpleSheetInput["rows"][number][number] =>
+    v !== undefined && Number.isFinite(v) ? { value: v / 100, styleIdx: pctStyleIdx } : "—";
+  const intCell = (v: number | undefined): SimpleSheetInput["rows"][number][number] =>
+    v !== undefined && Number.isFinite(v) ? { value: Math.trunc(v), styleIdx: intStyleIdx } : "—";
+  const yearCell = (v: number | undefined): SimpleSheetInput["rows"][number][number] =>
+    v !== undefined && Number.isFinite(v) ? Math.trunc(v) : "—";
+  const numCell = (v: number | undefined, dec = 2): SimpleSheetInput["rows"][number][number] =>
+    v !== undefined && Number.isFinite(v) ? { value: Number(v.toFixed(dec)), styleIdx: numStyleIdx } : "—";
+
+  const m = report.metrics;
+  const metaRows: SimpleSheetInput["rows"] = [
+    ["Crossfoot Institutional Insurance-Linked Securities (ILS) & Rule 144A Catastrophe Bond Audit", `v${report.version}`],
+    ["Cat Bond / ILS SPV", safeText(engagement?.clientName || report.sourceName)],
+    ["Period / Currency", `${safeText(engagement?.engagementPeriod || report.periodLabel)} (${safeText(ccy)})`],
+    ["Prepared By / Reviewer", `${safeText(engagement?.preparedBy || "Crossfoot Engine")} / ${safeText(engagement?.reviewer || "Institutional Risk")}`],
+    ["ILS Integrity Score / Verdict", `${m.ilsScore}/100 (${m.ilsGrade}) · ${report.overallStatus}`],
+    ["Principal Notional / Collateral Trust Assets / Coverage (%)", moneyCell(m.principalNotional), moneyCell(m.collateralTrustAssets), pctCell(m.collateralCoveragePct)],
+    ["Attachment Point / Exhaustion Point / Layer Width", moneyCell(m.attachmentPoint), moneyCell(m.exhaustionPoint), moneyCell(m.layerWidth)],
+    [],
+  ];
+
+  const firstCheckRow = metaRows.length + 13; // 21
+  const lastCheckRow = Math.max(firstCheckRow, firstCheckRow + report.checks.length - 1);
+  const hasChecks = report.checks.length > 0;
+  const fTotal = hasChecks ? `=COUNTA(A${firstCheckRow}:A${lastCheckRow})` : "=0";
+  const fPass = hasChecks ? `=COUNTIF(F${firstCheckRow}:F${lastCheckRow},"PASS")` : "=0";
+  const fWarn = hasChecks ? `=COUNTIF(F${firstCheckRow}:F${lastCheckRow},"WARN")` : "=0";
+  const fFail = hasChecks ? `=COUNTIF(F${firstCheckRow}:F${lastCheckRow},"FAIL")` : "=0";
+
+  const summaryRows: SimpleSheetInput["rows"] = [
+    ["Metric", "Value", "Formula / Notes"],
+    ["Total Checks Evaluated", { formula: fTotal, value: report.checks.length }, "Live COUNTA over ILS / Cat Bond proof ledger"],
+    ["PASS Checks", { formula: fPass, value: report.passCount }, "Live COUNTIF = PASS"],
+    ["WATCH Checks", { formula: fWarn, value: report.warningCount }, "Live COUNTIF = WARN"],
+    ["FAIL Checks", { formula: fFail, value: report.failCount }, "Live COUNTIF = FAIL"],
+    ["Live Formula Verdict", { formula: `=IF(B10=0,"INCOMPLETE",IF(B13>0,"FAIL",IF(B12>0,"WARN","PASS")))`, value: report.overallStatus }, "Auto-recalculates in Excel & Calc"],
+    ["Attachment Prob (%) / Expected Loss (%) / Exhaustion Prob (%)", pctCell(m.attachmentProbabilityPct), pctCell(m.expectedLossPct), pctCell(m.exhaustionProbabilityPct)],
+    ["Collateral Yield (%) / Risk Spread (%) / Total Coupon (%) / Risk Multiple", pctCell(m.collateralYieldPct), pctCell(m.riskSpreadPct), pctCell(m.totalCouponPct), numCell(m.riskMultiple, 2)],
+    ["Net Excess Spread (%) / Trapped Collateral (%) / Extension Spread (bps) / Tranches", pctCell(m.netExcessSpreadPct), pctCell(m.trappedCollateralPct), intCell(m.extensionSpreadBps), intCell(m.trancheCount)],
+    ["Treasury MMF Collateral / Cash Collateral / 1-in-100 PML / 1-in-250 PML", moneyCell(m.treasuryMmfCollateral), moneyCell(m.cashCollateral), moneyCell(m.pml100), moneyCell(m.pml250)],
+    [],
+    ["Check ID", "Category", "Proof / Check", "Expected", "Actual", "Status", "Source Refs", "Detail"],
+  ];
+
+  const metricCell = (
+    v: number | undefined,
+    u: CatBondIlsReport["checks"][number]["unit"],
+  ): SimpleSheetInput["rows"][number][number] => {
+    if (v === undefined || !Number.isFinite(v)) return "—";
+    if (u === "MONEY") return { value: v, styleIdx: moneyStyleIdx };
+    if (u === "PCT") return { value: v / 100, styleIdx: pctStyleIdx };
+    if (u === "MULT") return { value: Number(v.toFixed(2)), styleIdx: numStyleIdx };
+    if (u === "BPS") return { value: Number(v.toFixed(2)), styleIdx: numStyleIdx };
+    if (u === "YEAR") return Math.trunc(v);
+    return { value: Math.trunc(v), styleIdx: intStyleIdx };
+  };
+
+  const checkRows: SimpleSheetInput["rows"] = report.checks.map((c) => {
+    const uniqRefs = [...new Set(c.refs.map((r) => (r.sourceKind === "pdf" ? `${r.sheet} (${r.address})` : `${r.sheet}!${r.address}`)))];
+    return [
+      safeText(c.id),
+      safeText(c.category),
+      safeText(c.title),
+      metricCell(c.expectedValue, c.unit),
+      metricCell(c.actualValue, c.unit),
+      safeText(c.status),
+      safeText(uniqRefs.join(", ") || "—"),
+      safeText(c.detail),
+    ];
+  });
+
+  const trancheRows: SimpleSheetInput["rows"] = [
+    ["Tranche", "Class", "Trigger", safeText(`Principal Notional (${ccy})`), "Expected Loss (%)", "Risk Spread (%)", "Risk Multiple (x)", "Maturity Year"],
+  ];
+
+  if (report.tranches.length > 0) {
+    const grouped = new Map<number, typeof report.tranches>();
+    for (const t of report.tranches) {
+      const k = t.tableIdx ?? 0;
+      const arr = grouped.get(k) ?? [];
+      arr.push(t);
+      grouped.set(k, arr);
+    }
+    const multiTbl = grouped.size > 1;
+    let curRow = 2;
+    let tblNum = 0;
+    for (const [, rows] of grouped.entries()) {
+      tblNum++;
+      const firstRow = curRow;
+      let sumBal = 0;
+      let hasBal = false;
+      for (const t of rows) {
+        if (t.principalNotional !== undefined && Number.isFinite(t.principalNotional)) {
+          sumBal += t.principalNotional;
+          hasBal = true;
+        }
+        trancheRows.push([
+          safeText(t.trancheName),
+          safeText(t.trancheClass ?? "—"),
+          safeText(t.triggerType ?? "—"),
+          moneyCell(t.principalNotional),
+          pctCell(t.expectedLossPct),
+          pctCell(t.riskSpreadPct),
+          numCell(t.riskMultiple, 2),
+          t.maturityYear !== undefined ? yearCell(t.maturityYear) : "—",
+        ]);
+        curRow++;
+      }
+      const lastRow = curRow - 1;
+      trancheRows.push([
+        multiTbl ? `Total Cat Bond Notional (Schedule ${tblNum})` : "Total Cat Bond Notional",
+        "—",
+        "—",
+        hasBal ? { formula: `=SUM(D${firstRow}:D${lastRow})`, value: sumBal, styleIdx: moneyStyleIdx } : "—",
+        "—",
+        "—",
+        "—",
+        "—",
+      ]);
+      curRow++;
+    }
+  } else {
+    trancheRows.push([
+      "Consolidated Cat Bond SPV Notional (No Tranche Schedule)",
+      "—",
+      "—",
+      moneyCell(m.principalNotional),
+      pctCell(m.expectedLossPct),
+      pctCell(m.riskSpreadPct),
+      numCell(m.riskMultiple, 2),
+      "—",
+    ]);
+  }
+
+  const warningRows: SimpleSheetInput["rows"] =
+    report.warnings.length > 0
+      ? [[], ["Warnings / Scope Notes", "Detail"], ...report.warnings.map((w, i) => [`WARN-${i + 1}`, safeText(w)])]
+      : [];
+
+  return buildCleanXlsxBytes([
+    { name: "_Crossfoot_ILS_Audit", rows: [...metaRows, ...summaryRows, ...checkRows, ...warningRows] },
+    { name: "_Crossfoot_ILS_Tranches", rows: trancheRows },
   ]);
 }

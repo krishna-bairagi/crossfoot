@@ -394,6 +394,7 @@
         <button id="open-wbs-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="wbs-panel" title="Audit Institutional Franchise Whole-Business Securitization (WBS) Master Trusts (Systemwide Sales = Units &times; AUV, Royalty Revenue, Securitized Net Cash Flow [SNCF], 4-Tier Cash-Trap/Rapid-Amort/Mgr-Term Triggers, Debt/SNCF, ARD Wall, 3-Mo Interest Reserve &amp; VFN/A-2 Tranches — HISTORIC Super-Engine #50 · 1,850 Fns!!)">Franchise WBS</button>
         <button id="open-ccabs-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="ccabs-panel" title="Audit Institutional Credit-Card &amp; Merchant-Acquiring Master Trust ABS Securitizations (Principal Receivables, Dodd-Frank Reg RR Seller's Interest &gt;= 5%, Monthly Payment Rate [MPR], Portfolio Yield, Base Rate, Net Charge-Offs, 3M Rolling Excess Spread Early Amortization Trigger, Delinquency/Dilution &amp; Class A/B/C Subordination — Super-Engine #51 · 1,860 Fns!!)">Card Master Trust</button>
         <button id="open-slabs-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="slabs-panel" title="Audit Institutional Student-Loan &amp; Education Finance ABS Securitizations (FFELP &amp; Private Student Loan Master Trusts: Total &amp; Senior Parity Ratios, Reserve &amp; Cap-I Accounts, WAC/SAP/Net Excess Spread, Borrower Repayment/Forbearance Mix, Federal DOE Guarantee &amp; CPR Legal Final Extension Risk — Super-Engine #52 · 1,870 Fns!!)">Student Loan ABS</button>
+        <button id="open-ils-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="ils-panel" title="Audit Institutional Insurance-Linked Securities (ILS), Rule 144A Catastrophe Bonds &amp; Collateralized Reinsurance Sidecars (SPV 100% Collateral Trust Coverage, Attachment/Exhaustion Layer Width, AP >= EL >= EP Probability Monotonicity, Risk Spread &amp; Risk Multiple, Trapped Collateral, Extension Spread &amp; Multi-Class Tranches — Super-Engine #53 · 1,880 Fns!!)">Cat Bond / ILS</button>
         <button id="open-dealroom-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="dealroom-panel" title="Run Unified 100-Pillar Institutional IC Deal-Room Diligence Suite &amp; Composite Score">IC Deal-Room Suite</button>
         <button id="open-model-diff-btn" class="mini-btn" type="button" title="Compare Excel Model v1 vs v2 cell-by-cell & formula-by-formula">Excel v1 vs v2 Diff</button>
         <button id="rollover-btn" class="mini-btn hidden" type="button">Compare Prior Q3 (Rollover)</button>
@@ -5195,6 +5196,37 @@
       </div>
     </section>
 
+    <!-- v17.5.0 (1,880 CANONICAL FUNCTIONS · 53rd ENTERPRISE SUPER-ENGINE!!): Interactive Insurance-Linked Securities (ILS) & Rule 144A Catastrophe Bond Drawer -->
+    <section id="ils-panel" class="panel ils-panel hidden" role="region" aria-label="Institutional Insurance-Linked Securities (ILS) & Catastrophe Bond Audit">
+      <div class="panel-head">
+        <div class="pane-controls">
+          <h2>Insurance-Linked Securities (ILS) &amp; Rule 144A Catastrophe Bonds</h2>
+          <span id="ils-summary" class="mono-sm" aria-live="polite"></span>
+        </div>
+        <div class="pane-controls">
+          <button id="ils-export-xlsx-btn" class="mini-btn" type="button" disabled>ILS .xlsx</button>
+          <button id="ils-copy-md-btn" class="mini-btn" type="button" disabled>Copy ILS Memo</button>
+          <button id="close-ils-btn" class="mini-btn" type="button">Close</button>
+        </div>
+      </div>
+      <div id="ils-summary-grid" class="covenants-grid"></div>
+      <div class="table-wrap">
+        <table class="audit-table">
+          <thead>
+            <tr>
+              <th>ID</th>
+              <th>SPV 100% Collateral Trust, Layer Attachment/Exhaustion, AP/EL/EP Monotonicity, Risk Spread &amp; Multiple, Trapped Collateral &amp; Multi-Class Tranches</th>
+              <th>Expected</th>
+              <th>Actual</th>
+              <th>Cells</th>
+              <th>Status</th>
+            </tr>
+          </thead>
+          <tbody id="ils-checks-tbody"></tbody>
+        </table>
+      </div>
+    </section>
+
     <!-- v3.0.0 / v12.2.0: Unified 100-Pillar Institutional IC Deal-Room Diligence Suite Drawer (100×1% = 100% EXACT!) -->
     <section id="dealroom-panel" class="panel dealroom-panel hidden">
       <div class="panel-head">
@@ -5470,7 +5502,7 @@
   </div>
 
   <footer class="footer">
-    <div><strong>Crossfoot v17.4.0</strong> &mdash; Automated mathematical tie-out (not a GAAP audit opinion or attestation). 100% client-side verification (<code>CSP connect-src 'none'</code>).</div>
+    <div><strong>Crossfoot v17.5.0</strong> &mdash; Automated mathematical tie-out (not a GAAP audit opinion or attestation). 100% client-side verification (<code>CSP connect-src 'none'</code>).</div>
   </footer>
 
   <script type="module" src="./main.js"></script>

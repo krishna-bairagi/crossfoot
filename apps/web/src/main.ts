@@ -398,6 +398,8 @@ import {
   renderStudentLoanAbsMarkdown,
   runStudentLoanAbsAudit,
   runStudentLoanAbsAuditFromPdf,
+  renderCatBondIlsMarkdown,
+  runCatBondIlsAudit,
   formatChemUnitMoney,
   buildSaasAuditMemoMarkdown,
   buildSignOffLedgerCsv,
@@ -674,6 +676,7 @@ import {
   type FranchiseWbsReport,
   type CreditCardMasterTrustReport,
   type StudentLoanAbsReport,
+  type CatBondIlsReport,
   type ReviewerSignOff,
   type RoundingMode,
   type SaasCohortAuditReport,
@@ -840,6 +843,7 @@ import {
   exportFranchiseWbsAuditXlsx,
   exportCreditCardMasterTrustAuditXlsx,
   exportStudentLoanAbsAuditXlsx,
+  exportCatBondIlsAuditXlsx,
   exportSaasCohortAuditXlsx,
   exportSensitivityXlsx,
   exportSurgicalAuditedXlsx,
@@ -1095,6 +1099,7 @@ interface StudioState {
   franchiseWbsReport: FranchiseWbsReport | null;
   creditCardMasterTrustReport: CreditCardMasterTrustReport | null;
   studentLoanAbsReport: StudentLoanAbsReport | null;
+  catBondIlsReport: CatBondIlsReport | null;
   dealRoomReport: DealRoomDiligenceReport | null;
   activeExcelRiskKind: string | null;
   excelRiskCursor: number;
@@ -1293,6 +1298,7 @@ const state: StudioState = {
   franchiseWbsReport: null,
   creditCardMasterTrustReport: null,
   studentLoanAbsReport: null,
+  catBondIlsReport: null,
   dealRoomReport: null,
   activeExcelRiskKind: null,
   excelRiskCursor: 0,
@@ -2070,6 +2076,8 @@ async function switchActiveBinderDoc(idx: number): Promise<void> {
   resetCcabsCopyState();
   state.studentLoanAbsReport = null;
   resetSlabsCopyState();
+  state.catBondIlsReport = null;
+  resetIlsCopyState();
   divRecapCopyGen++;
   if (divRecapCopyTimer) {
     clearTimeout(divRecapCopyTimer);
@@ -2312,6 +2320,8 @@ async function loadSamplePack(packId: string, opts?: { preserveBanner?: boolean 
   resetCcabsCopyState();
   state.studentLoanAbsReport = null;
   resetSlabsCopyState();
+  state.catBondIlsReport = null;
+  resetIlsCopyState();
   document.getElementById("binder-panel")?.classList.add("hidden");
   document.getElementById("model-diff-panel")?.classList.add("hidden");
   document.getElementById("export-model-diff-xlsx-btn")?.classList.add("hidden");
@@ -2697,6 +2707,12 @@ function recomputeReportAndRender(): void {
     else {
       state.studentLoanAbsReport = null;
       resetSlabsCopyState();
+    }
+    const ilsPanelSolo = document.getElementById("ils-panel");
+    if (ilsPanelSolo && !ilsPanelSolo.classList.contains("hidden")) recomputeAndRenderIlsPanel();
+    else {
+      state.catBondIlsReport = null;
+      resetIlsCopyState();
     }
     return;
   }
@@ -3710,6 +3726,13 @@ function recomputeReportAndRender(): void {
   } else {
     state.studentLoanAbsReport = null;
     resetSlabsCopyState();
+  }
+  const ilsPanel = document.getElementById("ils-panel");
+  if (ilsPanel && !ilsPanel.classList.contains("hidden")) {
+    recomputeAndRenderIlsPanel();
+  } else {
+    state.catBondIlsReport = null;
+    resetIlsCopyState();
   }
   // RT11-15: Keep #ixbrl-facts-view synced on materiality/rounding/recipe changes!
   if (state.ixbrlResult) {
@@ -4957,6 +4980,8 @@ function resetByodSessionState(): void {
   resetCcabsCopyState();
   state.studentLoanAbsReport = null;
   resetSlabsCopyState();
+  state.catBondIlsReport = null;
+  resetIlsCopyState();
   document.getElementById("binder-panel")?.classList.add("hidden");
   document.getElementById("model-diff-panel")?.classList.add("hidden");
   document.getElementById("export-model-diff-xlsx-btn")?.classList.add("hidden");
@@ -5979,6 +6004,7 @@ function wireEvents(): void {
       closeWbsPanel();
       closeCcabsPanel();
       closeSlabsPanel();
+      closeIlsPanel();
       return;
     }
 
@@ -6678,6 +6704,7 @@ function wireEvents(): void {
   wireWbsPanelEvents();
   wireCcabsPanelEvents();
   wireSlabsPanelEvents();
+  wireIlsPanelEvents();
   wireDealRoomPanelEvents();
   wireManualSnipDrag();
 }
@@ -6866,6 +6893,8 @@ function resetAllEngineReportState(): void {
   resetCcabsCopyState();
   state.studentLoanAbsReport = null;
   resetSlabsCopyState();
+  state.catBondIlsReport = null;
+  resetIlsCopyState();
   state.dealRoomReport = null;
   lastSensWorkbookFileName = "";
 }
@@ -9149,6 +9178,20 @@ function resetEnterpriseDrawersDomPart2(): void {
   if (slabsGrid) clearChildren(slabsGrid);
   const slabsTbody = document.getElementById("slabs-checks-tbody");
   if (slabsTbody) clearChildren(slabsTbody);
+  document.getElementById("ils-panel")?.classList.add("hidden");
+  document.getElementById("open-ils-btn")?.setAttribute("aria-expanded", "false");
+  state.catBondIlsReport = null;
+  const ilsSummary = document.getElementById("ils-summary");
+  if (ilsSummary) ilsSummary.textContent = "";
+  const ilsExpBtn = document.getElementById("ils-export-xlsx-btn") as HTMLButtonElement | null;
+  if (ilsExpBtn) ilsExpBtn.disabled = true;
+  const ilsCopyBtn = document.getElementById("ils-copy-md-btn") as HTMLButtonElement | null;
+  resetIlsCopyState();
+  if (ilsCopyBtn) ilsCopyBtn.disabled = true;
+  const ilsGrid = document.getElementById("ils-summary-grid");
+  if (ilsGrid) clearChildren(ilsGrid);
+  const ilsTbody = document.getElementById("ils-checks-tbody");
+  if (ilsTbody) clearChildren(ilsTbody);
   const autoGrid = document.getElementById("auto-summary-grid");
   if (autoGrid) clearChildren(autoGrid);
   const autoTbody = document.getElementById("auto-checks-tbody");
@@ -45999,6 +46042,268 @@ function wireSlabsPanelEvents(): void {
       if (gen === slabsCopyGen) {
         copyMdBtn.textContent = "Copy SLABS Memo";
         showErrorBanner("Clipboard write blocked by browser — download SLABS .xlsx instead.");
+      }
+    }
+  });
+}
+
+// ── v17.5.0 (Super-Engine #53 · 1,880 Canonical Functions): Institutional ILS & Rule 144A Catastrophe Bond Drawer ──
+let ilsCopyGen = 0;
+let ilsCopyTimer: ReturnType<typeof setTimeout> | null = null;
+
+function resetIlsCopyState(): void {
+  ilsCopyGen++;
+  if (ilsCopyTimer) {
+    clearTimeout(ilsCopyTimer);
+    ilsCopyTimer = null;
+  }
+  const btn = document.getElementById("ils-copy-md-btn");
+  if (btn) btn.textContent = "Copy ILS Memo";
+}
+
+function closeIlsPanel(): void {
+  const panel = document.getElementById("ils-panel");
+  if (panel && !panel.classList.contains("hidden")) {
+    const restoreFocus = document.activeElement instanceof Node && panel.contains(document.activeElement);
+    panel.classList.add("hidden");
+    const openBtn = document.getElementById("open-ils-btn");
+    openBtn?.setAttribute("aria-expanded", "false");
+    resetIlsCopyState();
+    if (restoreFocus) (openBtn as HTMLButtonElement | null)?.focus();
+  }
+}
+
+function recomputeAndRenderIlsPanel(): void {
+  const summaryEl = document.getElementById("ils-summary");
+  const gridEl = document.getElementById("ils-summary-grid");
+  const tbody = document.getElementById("ils-checks-tbody");
+  const exportBtn = document.getElementById("ils-export-xlsx-btn") as HTMLButtonElement | null;
+  const copyBtn = document.getElementById("ils-copy-md-btn") as HTMLButtonElement | null;
+  if (!summaryEl || !gridEl || !tbody) return;
+  resetIlsCopyState();
+  clearChildren(gridEl);
+  clearChildren(tbody);
+
+  const activePdfRaw = state.pdfModel && (state.pdfModel.tables.length > 0 || state.pdfModel.narrativeClaims.length > 0) ? state.pdfModel : undefined;
+  const activePdf = activePdfRaw
+    ? applyTableScaleOverrides(activePdfRaw, state.tableScaleOverrides, state.roundingMode)
+    : undefined;
+  if (!state.xlsxModel && !activePdf) {
+    summaryEl.textContent = "Upload an Excel (.xlsx / .csv) or PDF Insurance-Linked Securities (ILS) / Catastrophe Bond model first.";
+    if (exportBtn) exportBtn.disabled = true;
+    if (copyBtn) copyBtn.disabled = true;
+    state.catBondIlsReport = null;
+    return;
+  }
+
+  const matDollars = Number(state.materialityMicro) / 1_000_000;
+  const matSelectEl = document.getElementById("materiality-select") as HTMLSelectElement | null;
+  const explicitZeroMat = Boolean(matSelectEl && (matSelectEl.value === "custom" || matSelectEl.value === "0") && matDollars === 0);
+  const opts = { materialityDollars: matDollars > 0 ? matDollars : explicitZeroMat ? 0 : undefined };
+  let report = state.xlsxModel
+    ? runCatBondIlsAudit(state.xlsxModel, opts)
+    : runCatBondIlsAudit(activePdf!, opts);
+  if (report.overallStatus === "INCOMPLETE" && state.xlsxModel && activePdf) {
+    const pdfRep = runCatBondIlsAudit(activePdf, opts);
+    if (pdfRep.overallStatus !== "INCOMPLETE") report = pdfRep;
+  }
+  state.catBondIlsReport = report;
+
+  if (report.overallStatus === "INCOMPLETE") {
+    summaryEl.textContent = report.warnings[0] || "No ILS / Catastrophe Bond schedule detected.";
+    if (exportBtn) exportBtn.disabled = true;
+    if (copyBtn) copyBtn.disabled = true;
+    return;
+  }
+  if (exportBtn) exportBtn.disabled = false;
+  if (copyBtn) copyBtn.disabled = false;
+
+  const m = report.metrics;
+  const ccy = report.currency || "USD";
+  const fm = (v?: number) => {
+    if (v === undefined || !Number.isFinite(v)) return "—";
+    const sym = ccy === "EUR" ? "€" : ccy === "GBP" ? "£" : ccy === "JPY" ? "¥" : ccy === "CHF" ? "CHF " : "$";
+    const neg = v < 0;
+    const a = Math.abs(v);
+    const body = a >= 1e9 ? `${(a / 1e9).toFixed(2)}B` : a >= 1e6 ? `${(a / 1e6).toFixed(2)}M` : a >= 1e3 ? `${(a / 1e3).toFixed(2)}K` : a.toFixed(2);
+    return `${neg ? "-" : ""}${sym}${body}`;
+  };
+  const fp = (v?: number) => (v !== undefined && Number.isFinite(v) ? `${v.toFixed(2)}%` : "—");
+  const fx = (v?: number) => (v !== undefined && Number.isFinite(v) ? `${v.toFixed(2)}x` : "—");
+  const warnSuffix = report.warnings.length > 0 ? ` · ⚠ ${report.warnings.length} note${report.warnings.length === 1 ? "" : "s"}` : "";
+  summaryEl.textContent = `Cat Bond / ILS ${m.ilsScore}/100 (${m.ilsGrade}) · ${report.overallStatus} · Collateral ${fp(m.collateralCoveragePct)} · EL ${fp(m.expectedLossPct)} · Spread ${fp(m.riskSpreadPct)} (${fx(m.riskMultiple)}) · ${report.passCount} Pass · ${report.warningCount} Watch · ${report.failCount} Fail${warnSuffix}`;
+
+  const cardSt = (list: CatBondIlsReport["checks"]): "PASS" | "WARN" | "FAIL" | "N/A" =>
+    list.length === 0 ? "N/A" : list.some((c) => c.status === "FAIL") ? "FAIL" : list.some((c) => c.status === "WARN") ? "WARN" : "PASS";
+  const addCard = (title: string, status: "PASS" | "WARN" | "FAIL" | "N/A", lines: string[]) => {
+    const card = el("div", "covenant-card");
+    const head = el("div", "covenant-card-head");
+    head.appendChild(el("strong", "", title));
+    head.appendChild(
+      el(
+        "span",
+        `sev-badge ${status === "FAIL" ? "sev-red" : status === "WARN" ? "sev-amber" : status === "N/A" ? "" : "sev-green"}`,
+        status === "WARN" ? "WATCH" : status,
+      ),
+    );
+    card.appendChild(head);
+    for (const ln of lines) card.appendChild(el("div", "mono-sm", ln));
+    gridEl.appendChild(card);
+  };
+
+  const cErr = report.checks.filter((c) => c.kind === "ILS_FORMULA_INTEGRITY" && c.status === "FAIL");
+  const cCol = report.checks.filter((c) => c.kind === "ILS_COLLATERAL_TRUST");
+  const cRsk = report.checks.filter((c) => c.kind === "ILS_RISK_MODEL");
+  const cCpn = report.checks.filter((c) => c.kind === "ILS_COUPON_SPREAD");
+  const cTrp = report.checks.filter((c) => c.kind === "ILS_TRAPPING_EROSION");
+  const cSch = report.checks.filter((c) => c.kind === "ILS_TRANCHE_SCHEDULE");
+
+  if (cErr.length > 0) {
+    addCard("Formula & Data Integrity Gate", "FAIL", [
+      `${cErr.length} integrity check failed on ILS / Cat Bond sheets`,
+      "Rule 144A SPV collateral report cannot sign off until resolved",
+    ]);
+  }
+  addCard("SPV 100% Collateral Trust & Layer", cardSt(cCol), [
+    `Notional: ${fm(m.principalNotional)} · Trust Assets: ${fm(m.collateralTrustAssets)} (${fp(m.collateralCoveragePct)})`,
+    `Attachment: ${fm(m.attachmentPoint)} · Exhaustion: ${fm(m.exhaustionPoint)}`,
+  ]);
+  addCard("Actuarial Risk Model (AIR / RMS)", cardSt(cRsk), [
+    `AP: ${fp(m.attachmentProbabilityPct)} · EL: ${fp(m.expectedLossPct)} · EP: ${fp(m.exhaustionProbabilityPct)}`,
+    `1-in-100 PML: ${fm(m.pml100)} · 1-in-250 PML: ${fm(m.pml250)}`,
+  ]);
+  addCard("Coupon, Risk Spread & Multiple", cardSt(cCpn), [
+    `Collateral Yield: ${fp(m.collateralYieldPct)} · Risk Spread: ${fp(m.riskSpreadPct)} · Coupon: ${fp(m.totalCouponPct)}`,
+    `Risk Multiple: ${fx(m.riskMultiple)} · Net Excess Spread: ${fp(m.netExcessSpreadPct)}`,
+  ]);
+  if (cTrp.length > 0 || cSch.length > 0) {
+    addCard("Trapping & Multi-Class Schedule", cardSt([...cTrp, ...cSch]), [
+      `Trapped: ${fm(m.trappedCollateral)} (${fp(m.trappedCollateralPct)}) · Ext Spread: ${m.extensionSpreadBps !== undefined ? `${m.extensionSpreadBps.toFixed(0)} bps` : "—"}`,
+      `Tranches: ${m.trancheCount} · Schedule Notional: ${fm(m.scheduleTotalNotional)}`,
+    ]);
+  }
+
+  const fmtVal = (v: number | undefined, unit: CatBondIlsReport["checks"][number]["unit"]) => {
+    if (v === undefined || !Number.isFinite(v)) return "—";
+    if (unit === "PCT") return `${v.toFixed(2)}%`;
+    if (unit === "MULT") return `${v.toFixed(2)}x`;
+    if (unit === "BPS") return `${v.toFixed(0)} bps`;
+    if (unit === "YEAR") return String(Math.trunc(v));
+    if (unit === "COUNT") return v.toLocaleString("en-US", { maximumFractionDigits: 0 });
+    return fm(v);
+  };
+
+  const validSheetNames = new Set((state.xlsxModel?.sheets ?? []).map((s) => s.name.toLowerCase()));
+  for (const c of report.checks) {
+    const tr = el("tr");
+    tr.appendChild(el("td", "mono-sm", c.id));
+    const tdDesc = el("td");
+    tdDesc.appendChild(el("div", "fw-600", c.title));
+    tdDesc.appendChild(el("div", "mono-sm muted", c.detail));
+    tr.appendChild(tdDesc);
+    tr.appendChild(el("td", "mono-sm", fmtVal(c.expectedValue, c.unit)));
+    tr.appendChild(el("td", "mono-sm", fmtVal(c.actualValue, c.unit)));
+    const tdRefs = el("td");
+    const seenRefKeys = new Set<string>();
+    const uniqRefs = c.refs.filter((r) => {
+      const k = `${r.sourceKind ?? "xlsx"}:${r.sheet}!${r.address}`;
+      if (seenRefKeys.has(k)) return false;
+      seenRefKeys.add(k);
+      return true;
+    });
+    if (uniqRefs.length === 0) {
+      tdRefs.appendChild(el("span", "mono-sm muted", "—"));
+    } else {
+      uniqRefs.forEach((r, idx) => {
+        if (idx > 0) tdRefs.appendChild(document.createTextNode(" "));
+        if (r.sourceKind !== "pdf" && validSheetNames.has(r.sheet.toLowerCase())) {
+          const btn = el("button", "cell-jump-btn mono-sm", `${r.sheet}!${r.address}`);
+          btn.type = "button";
+          btn.addEventListener("click", () => jumpToWorkbookCell(r.sheet, r.address));
+          tdRefs.appendChild(btn);
+        } else {
+          const refText = r.sourceKind === "pdf" ? `${r.sheet} (${r.address})` : `${r.sheet}!${r.address}`;
+          tdRefs.appendChild(el("span", "mono-sm muted", refText));
+        }
+      });
+    }
+    tr.appendChild(tdRefs);
+    const tdSt = el("td");
+    tdSt.appendChild(
+      el(
+        "span",
+        `sev-badge ${c.status === "FAIL" ? "sev-red" : c.status === "WARN" ? "sev-amber" : "sev-green"}`,
+        c.status === "WARN" ? "WATCH" : c.status,
+      ),
+    );
+    tr.appendChild(tdSt);
+    tbody.appendChild(tr);
+  }
+}
+
+function wireIlsPanelEvents(): void {
+  const openBtn = document.getElementById("open-ils-btn");
+  const closeBtn = document.getElementById("close-ils-btn");
+  const panel = document.getElementById("ils-panel");
+  const exportXlsxBtn = document.getElementById("ils-export-xlsx-btn");
+  const copyMdBtn = document.getElementById("ils-copy-md-btn");
+
+  openBtn?.addEventListener("click", () => {
+    if (!panel) return;
+    const isHidden = panel.classList.contains("hidden");
+    if (isHidden) {
+      panel.classList.remove("hidden");
+      openBtn.setAttribute("aria-expanded", "true");
+      recomputeAndRenderIlsPanel();
+    } else {
+      closeIlsPanel();
+    }
+  });
+  closeBtn?.addEventListener("click", () => closeIlsPanel());
+
+  exportXlsxBtn?.addEventListener("click", () => {
+    if (!state.catBondIlsReport) recomputeAndRenderIlsPanel();
+    if (!state.catBondIlsReport || state.catBondIlsReport.overallStatus === "INCOMPLETE") return;
+    try {
+      const bytes = exportCatBondIlsAuditXlsx(state.catBondIlsReport, state.engagement);
+      const base =
+        state.catBondIlsReport.sourceName
+          .replace(/\.(?:xlsx|csv|tsv|pdf)$/i, "")
+          .replace(/[^A-Za-z0-9._-]+/g, "_")
+          .replace(/^\.+/, "")
+          .slice(0, 48) || "cat_bond_ils";
+      triggerDownload(bytes, `${base}_ILS_Audit.xlsx`, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+    } catch (err) {
+      showErrorBanner(`ILS .xlsx export failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  });
+
+  copyMdBtn?.addEventListener("click", async () => {
+    if (!state.catBondIlsReport) recomputeAndRenderIlsPanel();
+    if (!state.catBondIlsReport || state.catBondIlsReport.overallStatus === "INCOMPLETE") return;
+    const gen = ++ilsCopyGen;
+    if (ilsCopyTimer) {
+      clearTimeout(ilsCopyTimer);
+      ilsCopyTimer = null;
+    }
+    const md = renderCatBondIlsMarkdown(state.catBondIlsReport, state.engagement)
+      .replace(/\r\n?/g, "\n")
+      .replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f\u00AD\u061C\u200B-\u200F\u2028-\u202E\u2060-\u2069\uFEFF]/g, "?");
+    copyMdBtn.textContent = "Copy ILS Memo";
+    try {
+      await navigator.clipboard.writeText(md);
+      if (gen !== ilsCopyGen || panel?.classList.contains("hidden")) return;
+      copyMdBtn.textContent = "Copied ILS Memo ✓";
+      if (ilsCopyTimer) clearTimeout(ilsCopyTimer);
+      ilsCopyTimer = setTimeout(() => {
+        if (gen !== ilsCopyGen) return;
+        copyMdBtn.textContent = "Copy ILS Memo";
+        ilsCopyTimer = null;
+      }, 2000);
+    } catch {
+      if (gen === ilsCopyGen) {
+        copyMdBtn.textContent = "Copy ILS Memo";
+        showErrorBanner("Clipboard write blocked by browser — download ILS .xlsx instead.");
       }
     }
   });

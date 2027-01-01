@@ -963,6 +963,127 @@ function evalStrictAddScalar(node: ExprNode, ctx: EvalContext, rejectBool = fals
   return r;
 }
 
+/**
+ * RT165-05 + RT165-07: Single-evaluation 3D-ref probe + FIFO defined-name replay + array/scalar extractors
+ * for OASIS OpenFormula `COM.MICROSOFT.*` statistical quantile/rank/variance handlers:
+ *  - Rejects ALL nested 3D refs (`VSTACK`, `HSTACK`, `LET`, `LAMBDA`, `INDEX`, defined names) with `#VALUE!`.
+ *  - NEVER double-evaluates volatile `OFFSET`/`INDIRECT`/defined-name args (even when they fail with `#REF!`).
+ *  - Accepts single-cell range scalar args like `C1:C1` cleanly (no `UNSUPPORTED`).
+ */
+function prepareComStatSinglePass(
+  args: ExprNode[],
+  ctx: EvalContext,
+): { ok: false; err: EvalResult } | { ok: true; evalCtx: EvalContext } {
+  const defNameQueue = new Map<string, Array<string | undefined>>();
+  const probeCtx: EvalContext = ctx.resolveDefinedName
+    ? {
+        ...ctx,
+        resolveDefinedName: (name: string) => {
+          const v = ctx.resolveDefinedName!(name);
+          const q = defNameQueue.get(name);
+          if (q) q.push(v);
+          else defNameQueue.set(name, [v]);
+          return v;
+        },
+      }
+    : ctx;
+  if (args.some((a) => has3dRef(a, probeCtx, 0, true, undefined, true))) {
+    return { ok: false, err: { status: "ERROR", errorCode: "#VALUE!" } };
+  }
+  const evalCtx: EvalContext =
+    ctx.resolveDefinedName && defNameQueue.size > 0
+      ? {
+          ...ctx,
+          resolveDefinedName: (name: string) => {
+            const q = defNameQueue.get(name);
+            if (q && q.length > 0) return q.shift();
+            return ctx.resolveDefinedName!(name);
+          },
+        }
+      : ctx;
+  return { ok: true, evalCtx };
+}
+
+function collectComArrayNumbers(
+  arg: ExprNode,
+  evalCtx: EvalContext,
+  outNums: number[],
+): EvalResult | null {
+  if (arg.kind === "range" || arg.kind === "ref") {
+    if (isRef3d(arg, evalCtx.currentSheet)) return { status: "ERROR", errorCode: "#VALUE!" };
+    const r = collectRangeCells(arg, evalCtx);
+    if (r.status !== "OK") return r;
+    for (const v of r.values) {
+      if (typeof v === "number") {
+        if (!Number.isFinite(v)) return { status: "ERROR", errorCode: "#NUM!" };
+        outNums.push(v);
+      }
+    }
+    return null;
+  }
+  const ev = evaluateAst(arg, { ...evalCtx, _arrayContext: true });
+  if (ev.status !== "OK") return ev;
+  if (ev.refNode && isRef3d(ev.refNode, evalCtx.currentSheet)) {
+    return { status: "ERROR", errorCode: "#VALUE!" };
+  }
+  if (ev.matrix) {
+    if (ev.matrixErrors) {
+      const firstErr = Object.values(ev.matrixErrors)[0];
+      if (firstErr) return { status: "ERROR", errorCode: firstErr };
+    }
+    for (const row of ev.matrix) {
+      for (const v of row) {
+        if (typeof v === "number") {
+          if (!Number.isFinite(v)) return { status: "ERROR", errorCode: "#NUM!" };
+          outNums.push(v);
+        }
+      }
+    }
+    return null;
+  }
+  if (ev.refNode) {
+    if (typeof ev.value === "number") {
+      if (!Number.isFinite(ev.value)) return { status: "ERROR", errorCode: "#NUM!" };
+      outNums.push(ev.value);
+    }
+    return null;
+  }
+  if (ev.lambda || typeof ev.value === "boolean") return { status: "ERROR", errorCode: "#VALUE!" };
+  const n = toArithNum(ev.value);
+  if (Number.isNaN(n)) return { status: "ERROR", errorCode: "#VALUE!" };
+  if (!Number.isFinite(n)) return { status: "ERROR", errorCode: "#NUM!" };
+  outNums.push(n);
+  return null;
+}
+
+function evalComScalarSinglePass(node: ExprNode, evalCtx: EvalContext): EvalResult {
+  if (node.kind === "range") {
+    if (isRef3d(node, evalCtx.currentSheet) || node.start.col !== node.end.col || node.start.row !== node.end.row) {
+      return { status: "ERROR", errorCode: "#VALUE!" };
+    }
+    const r = evalCtx.getCellValue(node.start.sheet ?? evalCtx.currentSheet, node.start.col, node.start.row);
+    if (r.status !== "OK") return r;
+    if (r.lambda || typeof r.value === "boolean") return { status: "ERROR", errorCode: "#VALUE!" };
+    return r;
+  }
+  const r = evaluateAst(node, { ...evalCtx, _arrayContext: true });
+  if (r.status !== "OK") return r;
+  if (r.refNode && isRef3d(r.refNode, evalCtx.currentSheet)) return { status: "ERROR", errorCode: "#VALUE!" };
+  if (r.matrixErrors) {
+    const fe = Object.values(r.matrixErrors)[0];
+    if (fe) return { status: "ERROR", errorCode: fe };
+  }
+  if (r.lambda) return { status: "ERROR", errorCode: "#VALUE!" };
+  if (r.matrix) {
+    if (r.matrix.length !== 1 || (r.matrix[0]?.length ?? 0) !== 1) return { status: "ERROR", errorCode: "#VALUE!" };
+    const v = r.matrix[0]![0]!;
+    if (typeof v === "boolean") return { status: "ERROR", errorCode: "#VALUE!" };
+    return { status: "OK", value: v };
+  }
+  if (typeof r.value === "boolean") return { status: "ERROR", errorCode: "#VALUE!" };
+  return r;
+}
+
 function getRangeMatrix(
   node: ExprNode,
   ctx: EvalContext,
@@ -3785,6 +3906,7 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     case "LEGACY.STDEV":
     case "STDEV.S":
     case "STDEV.S_ADD":
+    case "COM.MICROSOFT.STDEV.S":
     case "LEGACY.STDEV.S":
     case "VAR":
     case "VAR_ADD":
@@ -3792,16 +3914,25 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     case "VAR.S":
     case "VAR.S_ADD":
     case "LEGACY.VAR.S": {
-      const isAddSv = fn === "MEDIAN_ADD" || fn === "STDEV_ADD" || fn === "STDEV.S_ADD" || fn === "VAR_ADD" || fn === "VAR.S_ADD";
+      const isComSv = fn === "COM.MICROSOFT.STDEV.S";
+      const isAddSv = fn === "MEDIAN_ADD" || fn === "STDEV_ADD" || fn === "STDEV.S_ADD" || fn === "VAR_ADD" || fn === "VAR.S_ADD" || isComSv;
       if ((isAddSv || fn === "LEGACY.MEDIAN" || fn === "LEGACY.STDEV" || fn === "LEGACY.STDEV.S" || fn === "LEGACY.VAR" || fn === "LEGACY.VAR.S") && args.length < 1) {
         return { status: "ERROR", errorCode: "#VALUE!" };
       }
       if ((isAddSv || fn === "LEGACY.STDEV.S" || fn === "LEGACY.VAR.S") && args.some((a) => a.kind === "empty_arg")) {
         return { status: "ERROR", errorCode: "#VALUE!" };
       }
-      // RT4-14 + RT46-08 + RT46-09 + RT53-17: Unwrap dynamic-array matrices (e.g. VSTACK), reject direct booleans & guard non-finite on LEGACY.*/_ADD!
+      // RT4-14 + RT46-08 + RT46-09 + RT53-17 + RT165-05: Unwrap dynamic-array matrices, reject direct booleans, single-pass 3D & volatile guard on COM.MICROSOFT.STDEV.S!
       const isLegacySv = isAddSv || fn === "LEGACY.MEDIAN" || fn === "LEGACY.STDEV" || fn === "LEGACY.STDEV.S" || fn === "LEGACY.VAR" || fn === "LEGACY.VAR.S";
       const nums: number[] = [];
+      if (isComSv) {
+        const prep = prepareComStatSinglePass(args, ctx);
+        if (!prep.ok) return prep.err;
+        for (const a of args) {
+          const err = collectComArrayNumbers(a, prep.evalCtx, nums);
+          if (err) return err;
+        }
+      } else {
       for (const a of args) {
         if (a.kind === "empty_arg") {
           if (fn === "LEGACY.MEDIAN") nums.push(0);
@@ -3809,7 +3940,8 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
         }
         const resolvedRefM = a.kind === "name" || a.kind === "call" ? resolveAstToRefNode(a, ctx) : null;
         if (a.kind === "range" || a.kind === "ref" || resolvedRefM !== null) {
-          const r = collectRangeCells(resolvedRefM ?? a, ctx);
+          const refNodeSv = resolvedRefM ?? a;
+          const r = collectRangeCells(refNodeSv, ctx);
           if (r.status !== "OK") return r;
           for (const v of r.values) {
             if (typeof v === "number") {
@@ -3848,6 +3980,7 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
           }
         }
       }
+      }
       if (fn === "MEDIAN" || fn === "MEDIAN_ADD" || fn === "LEGACY.MEDIAN") {
         if (nums.length === 0) return { status: "ERROR", errorCode: "#NUM!" };
         const sorted = [...nums].sort((a, b) => a - b);
@@ -3873,7 +4006,7 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
         sumSqScaled += d * d;
       }
       const varScaled = sumSqScaled / (nums.length - 1);
-      if (fn === "STDEV" || fn === "STDEV_ADD" || fn === "LEGACY.STDEV" || fn === "STDEV.S" || fn === "STDEV.S_ADD" || fn === "LEGACY.STDEV.S") {
+      if (fn === "STDEV" || fn === "STDEV_ADD" || fn === "LEGACY.STDEV" || fn === "STDEV.S" || fn === "STDEV.S_ADD" || fn === "COM.MICROSOFT.STDEV.S" || fn === "LEGACY.STDEV.S") {
         const sd = Math.sqrt(varScaled) * scale;
         return Number.isFinite(sd) ? { status: "OK", value: sd } : { status: "ERROR", errorCode: "#NUM!" };
       }
@@ -4349,15 +4482,25 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     case "LEGACY.PERCENTILE":
     case "PERCENTILE.INC":
     case "PERCENTILE.INC_ADD":
+    case "COM.MICROSOFT.PERCENTILE.INC":
     case "LEGACY.PERCENTILE.INC": {
       if (args.length !== 2) return { status: "ERROR", errorCode: "#VALUE!" };
       if (args[0]!.kind === "empty_arg" || args[1]!.kind === "empty_arg") {
         return { status: "ERROR", errorCode: "#VALUE!" };
       }
-      const isAddPct = fn === "PERCENTILE.INC_ADD" || fn === "PERCENTILE_ADD";
+      const isComPct = fn === "COM.MICROSOFT.PERCENTILE.INC";
+      const isAddPct = fn === "PERCENTILE.INC_ADD" || fn === "PERCENTILE_ADD" || isComPct;
       const isLegacyPct = isAddPct || fn === "LEGACY.PERCENTILE" || fn === "LEGACY.PERCENTILE.INC";
-      // RT5-15 + RT46-08 + RT46-09 + RT117-10/13/22: Unwrap VSTACK/matrices, reject non-finite & non-scalar k!
+      // RT5-15 + RT46-08 + RT46-09 + RT117-10/13/22 + RT165-05/07: Single-pass 3D, volatile & scalar-range parity for COM.MICROSOFT.PERCENTILE.INC!
       const nums: number[] = [];
+      let kRes: EvalResult;
+      if (isComPct) {
+        const prep = prepareComStatSinglePass(args, ctx);
+        if (!prep.ok) return prep.err;
+        const err = collectComArrayNumbers(args[0]!, prep.evalCtx, nums);
+        if (err) return err;
+        kRes = evalComScalarSinglePass(args[1]!, prep.evalCtx);
+      } else {
       const a0 = args[0]!;
       const resolvedA0Pct =
         a0.kind === "name" || (a0.kind === "call" && /^(?:LEGACY\.)?(?:OFFSET|INDIRECT|INDEX|CHOOSE|IF|IFS|SWITCH|XLOOKUP)$/.test(a0.fn))
@@ -4365,12 +4508,8 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
           : null;
       if (a0.kind === "range" || a0.kind === "ref" || resolvedA0Pct !== null) {
         const refNodePct = resolvedA0Pct ?? a0;
-        // RT128-07: Reject 3D sheet ranges in PERCENTILE_ADD / PERCENTILE.INC_ADD with #VALUE! instead of UNSUPPORTED!
-        if (
-          isAddPct &&
-          ((refNodePct.kind === "range" && (refNodePct.start.sheetEnd || refNodePct.end.sheetEnd)) ||
-            (refNodePct.kind === "ref" && refNodePct.ref.sheetEnd))
-        ) {
+        // RT128-07: Reject 3D sheet ranges in PERCENTILE_ADD / PERCENTILE.INC_ADD / COM.MICROSOFT.PERCENTILE.INC with #VALUE!
+        if (isAddPct && isRef3d(refNodePct, ctx.currentSheet)) {
           return { status: "ERROR", errorCode: "#VALUE!" };
         }
         const r = collectRangeCells(refNodePct, ctx);
@@ -4405,7 +4544,8 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
           nums.push(n);
         }
       }
-      const kRes = evaluateAst(args[1]!, ctx);
+      kRes = evaluateAst(args[1]!, ctx);
+      }
       if (kRes.status !== "OK") return kRes;
       if (isAddPct && kRes.matrixErrors) {
         const firstErr = Object.values(kRes.matrixErrors)[0];
@@ -4432,13 +4572,21 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     case "LEGACY.RANK":
     case "RANK.EQ":
     case "RANK.EQ_ADD":
+    case "COM.MICROSOFT.RANK.EQ":
     case "LEGACY.RANK.EQ": {
       if (args.length < 2 || args.length > 3) return { status: "ERROR", errorCode: "#VALUE!" };
       if (args[0]!.kind === "empty_arg" || args[1]!.kind === "empty_arg") return { status: "ERROR", errorCode: "#VALUE!" };
-      const isAddRk = fn === "RANK.EQ_ADD" || fn === "RANK_ADD";
+      const isComRk = fn === "COM.MICROSOFT.RANK.EQ";
+      const isAddRk = fn === "RANK.EQ_ADD" || fn === "RANK_ADD" || isComRk;
       if ((fn === "LEGACY.RANK.EQ" || isAddRk) && args.some((a) => a.kind === "empty_arg")) return { status: "ERROR", errorCode: "#VALUE!" };
       const isLegacyRk = isAddRk || fn === "LEGACY.RANK" || fn === "LEGACY.RANK.EQ";
-      const numRes = evaluateAst(args[0]!, ctx);
+      let rkEvalCtx = ctx;
+      if (isComRk) {
+        const prep = prepareComStatSinglePass(args, ctx);
+        if (!prep.ok) return prep.err;
+        rkEvalCtx = prep.evalCtx;
+      }
+      const numRes = isComRk ? evalComScalarSinglePass(args[0]!, rkEvalCtx) : evaluateAst(args[0]!, ctx);
       if (numRes.status !== "OK") return numRes;
       if (isAddRk && numRes.matrixErrors) {
         const firstErr = Object.values(numRes.matrixErrors)[0];
@@ -4452,13 +4600,18 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       if (Number.isNaN(num)) return { status: "ERROR", errorCode: "#VALUE!" };
       if (isAddRk && !Number.isFinite(num)) return { status: "ERROR", errorCode: "#NUM!" };
       const rNums: number[] = [];
+      if (isComRk) {
+        const err = collectComArrayNumbers(args[1]!, rkEvalCtx, rNums);
+        if (err) return err;
+      } else {
       const a1 = args[1]!;
       const resolvedA1Rk =
         a1.kind === "name" || (a1.kind === "call" && /^(?:LEGACY\.)?(?:OFFSET|INDIRECT|INDEX|CHOOSE|IF|IFS|SWITCH|XLOOKUP)$/.test(a1.fn))
           ? resolveAstToRefNode(a1, ctx)
           : null;
       if (a1.kind === "range" || a1.kind === "ref" || resolvedA1Rk !== null) {
-        const refCells = collectRangeCells(resolvedA1Rk ?? a1, ctx);
+        const refNodeRk = resolvedA1Rk ?? a1;
+        const refCells = collectRangeCells(refNodeRk, ctx);
         if (refCells.status !== "OK") return refCells;
         for (const v of refCells.values) {
           if (typeof v === "number") {
@@ -4490,9 +4643,10 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
           else rNums.push(n1);
         }
       }
+      }
       let order = 0;
       if (args[2] && args[2].kind !== "empty_arg") {
-        const oRes = evaluateAst(args[2], ctx);
+        const oRes = isComRk ? evalComScalarSinglePass(args[2], rkEvalCtx) : evaluateAst(args[2], ctx);
         if (oRes.status !== "OK") return oRes;
         if (isAddRk && oRes.matrixErrors) {
           const firstErr = Object.values(oRes.matrixErrors)[0];
@@ -4687,19 +4841,30 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     }
     case "PERCENTILE.EXC":
     case "PERCENTILE.EXC_ADD":
+    case "COM.MICROSOFT.PERCENTILE.EXC":
     case "LEGACY.PERCENTILE.EXC": {
       if (args.length !== 2) return { status: "ERROR", errorCode: "#VALUE!" };
       if (args[0]!.kind === "empty_arg" || args[1]!.kind === "empty_arg") return { status: "ERROR", errorCode: "#VALUE!" };
-      const isAddPe = fn === "PERCENTILE.EXC_ADD";
+      const isComPe = fn === "COM.MICROSOFT.PERCENTILE.EXC";
+      const isAddPe = fn === "PERCENTILE.EXC_ADD" || isComPe;
       const isLegacyPe = isAddPe || fn === "LEGACY.PERCENTILE.EXC";
       const nums: number[] = [];
+      let kRes: EvalResult;
+      if (isComPe) {
+        const prep = prepareComStatSinglePass(args, ctx);
+        if (!prep.ok) return prep.err;
+        const err = collectComArrayNumbers(args[0]!, prep.evalCtx, nums);
+        if (err) return err;
+        kRes = evalComScalarSinglePass(args[1]!, prep.evalCtx);
+      } else {
       const a0 = args[0]!;
       const resolvedA0Pe =
         a0.kind === "name" || (a0.kind === "call" && /^(?:LEGACY\.)?(?:OFFSET|INDIRECT|INDEX|CHOOSE|IF|IFS|SWITCH|XLOOKUP)$/.test(a0.fn))
           ? resolveAstToRefNode(a0, ctx)
           : null;
       if (a0.kind === "range" || a0.kind === "ref" || resolvedA0Pe !== null) {
-        const r = collectRangeCells(resolvedA0Pe ?? a0, ctx);
+        const refNodePe = resolvedA0Pe ?? a0;
+        const r = collectRangeCells(refNodePe, ctx);
         if (r.status !== "OK") return r;
         for (const v of r.values) {
           if (typeof v === "number") {
@@ -4731,7 +4896,8 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
           nums.push(n);
         }
       }
-      const kRes = evaluateAst(args[1]!, ctx);
+      kRes = evaluateAst(args[1]!, ctx);
+      }
       if (kRes.status !== "OK") return kRes;
       if (isAddPe && kRes.matrixErrors) {
         const firstErr = Object.values(kRes.matrixErrors)[0];
@@ -4763,14 +4929,24 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     case "LEGACY.QUARTILE":
     case "QUARTILE.INC":
     case "QUARTILE.INC_ADD":
+    case "COM.MICROSOFT.QUARTILE.INC":
     case "LEGACY.QUARTILE.INC": {
       if (args.length !== 2) return { status: "ERROR", errorCode: "#VALUE!" };
       if (args[0]!.kind === "empty_arg" || args[1]!.kind === "empty_arg") {
         return { status: "ERROR", errorCode: "#VALUE!" };
       }
-      const isAddQ = fn === "QUARTILE.INC_ADD" || fn === "QUARTILE_ADD";
+      const isComQ = fn === "COM.MICROSOFT.QUARTILE.INC";
+      const isAddQ = fn === "QUARTILE.INC_ADD" || fn === "QUARTILE_ADD" || isComQ;
       const isLegacyQ = isAddQ || fn === "LEGACY.QUARTILE" || fn === "LEGACY.QUARTILE.INC";
       const nums: number[] = [];
+      let qRes: EvalResult;
+      if (isComQ) {
+        const prep = prepareComStatSinglePass(args, ctx);
+        if (!prep.ok) return prep.err;
+        const err = collectComArrayNumbers(args[0]!, prep.evalCtx, nums);
+        if (err) return err;
+        qRes = evalComScalarSinglePass(args[1]!, prep.evalCtx);
+      } else {
       const a0 = args[0]!;
       const resolvedA0Q =
         a0.kind === "name" || (a0.kind === "call" && /^(?:LEGACY\.)?(?:OFFSET|INDIRECT|INDEX|CHOOSE|IF|IFS|SWITCH|XLOOKUP)$/.test(a0.fn))
@@ -4778,12 +4954,8 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
           : null;
       if (a0.kind === "range" || a0.kind === "ref" || resolvedA0Q !== null) {
         const refNodeQ = resolvedA0Q ?? a0;
-        // RT128-07: Reject 3D sheet ranges in QUARTILE_ADD / QUARTILE.INC_ADD with #VALUE! instead of UNSUPPORTED!
-        if (
-          isAddQ &&
-          ((refNodeQ.kind === "range" && (refNodeQ.start.sheetEnd || refNodeQ.end.sheetEnd)) ||
-            (refNodeQ.kind === "ref" && refNodeQ.ref.sheetEnd))
-        ) {
+        // RT128-07: Reject 3D sheet ranges in QUARTILE_ADD / QUARTILE.INC_ADD / COM.MICROSOFT.QUARTILE.INC with #VALUE!
+        if (isAddQ && isRef3d(refNodeQ, ctx.currentSheet)) {
           return { status: "ERROR", errorCode: "#VALUE!" };
         }
         const r = collectRangeCells(refNodeQ, ctx);
@@ -4818,7 +4990,8 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
           nums.push(n);
         }
       }
-      const qRes = evaluateAst(args[1]!, ctx);
+      qRes = evaluateAst(args[1]!, ctx);
+      }
       if (qRes.status !== "OK") return qRes;
       if (isAddQ && qRes.matrixErrors) {
         const firstErr = Object.values(qRes.matrixErrors)[0];
@@ -5235,21 +5408,32 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     }
     case "STDEV.P":
     case "STDEV.P_ADD":
+    case "COM.MICROSOFT.STDEV.P":
     case "LEGACY.STDEV.P":
     case "STDEVP":
     case "STDEVP_ADD":
     case "LEGACY.STDEVP":
     case "VAR.P":
     case "VAR.P_ADD":
+    case "COM.MICROSOFT.VAR.P":
     case "LEGACY.VAR.P":
     case "VARP":
     case "VARP_ADD":
     case "LEGACY.VARP": {
-      const isAddP = fn === "STDEV.P_ADD" || fn === "STDEVP_ADD" || fn === "VAR.P_ADD" || fn === "VARP_ADD";
+      const isComP = fn === "COM.MICROSOFT.STDEV.P" || fn === "COM.MICROSOFT.VAR.P";
+      const isAddP = fn === "STDEV.P_ADD" || fn === "STDEVP_ADD" || fn === "VAR.P_ADD" || fn === "VARP_ADD" || isComP;
       const isLegacyP = isAddP || fn === "LEGACY.STDEV.P" || fn === "LEGACY.STDEVP" || fn === "LEGACY.VAR.P" || fn === "LEGACY.VARP";
       if (isLegacyP && args.length < 1) return { status: "ERROR", errorCode: "#VALUE!" };
       if ((isAddP || fn === "LEGACY.STDEV.P" || fn === "LEGACY.VAR.P") && args.some((a) => a.kind === "empty_arg")) return { status: "ERROR", errorCode: "#VALUE!" };
       const nums: number[] = [];
+      if (isComP) {
+        const prep = prepareComStatSinglePass(args, ctx);
+        if (!prep.ok) return prep.err;
+        for (const a of args) {
+          const err = collectComArrayNumbers(a, prep.evalCtx, nums);
+          if (err) return err;
+        }
+      } else {
       for (const a of args) {
         if (a.kind === "empty_arg") continue;
         const resolvedRefM =
@@ -5257,7 +5441,8 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
             ? resolveAstToRefNode(a, ctx)
             : null;
         if (a.kind === "range" || a.kind === "ref" || resolvedRefM !== null) {
-          const r = collectRangeCells(resolvedRefM ?? a, ctx);
+          const refNodeP = resolvedRefM ?? a;
+          const r = collectRangeCells(refNodeP, ctx);
           if (r.status !== "OK") return r;
           for (const v of r.values) {
             if (typeof v === "number") {
@@ -5290,6 +5475,7 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
           }
         }
       }
+      }
       if (nums.length < 1) return { status: "ERROR", errorCode: "#DIV/0!" };
       let maxAbs = 0;
       for (const x of nums) maxAbs = Math.max(maxAbs, Math.abs(x));
@@ -5305,7 +5491,7 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
         sumSqScaled += d * d;
       }
       const varScaled = sumSqScaled / nums.length;
-      if (fn === "STDEV.P" || fn === "STDEV.P_ADD" || fn === "LEGACY.STDEV.P" || fn === "STDEVP" || fn === "STDEVP_ADD" || fn === "LEGACY.STDEVP") {
+      if (fn === "STDEV.P" || fn === "STDEV.P_ADD" || fn === "COM.MICROSOFT.STDEV.P" || fn === "LEGACY.STDEV.P" || fn === "STDEVP" || fn === "STDEVP_ADD" || fn === "LEGACY.STDEVP") {
         const sd = Math.sqrt(varScaled) * scale;
         return Number.isFinite(sd) ? { status: "OK", value: sd } : { status: "ERROR", errorCode: "#NUM!" };
       }
@@ -6446,21 +6632,34 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     case "LEGACY.PERCENTRANK":
     case "PERCENTRANK.INC":
     case "PERCENTRANK.INC_ADD":
+    case "COM.MICROSOFT.PERCENTRANK.INC":
     case "LEGACY.PERCENTRANK.INC": {
       if (args.length < 2 || args.length > 3) return { status: "ERROR", errorCode: "#VALUE!" };
       if (args[0]!.kind === "empty_arg" || args[1]!.kind === "empty_arg") return { status: "ERROR", errorCode: "#VALUE!" };
-      const isAddPr = fn === "PERCENTRANK.INC_ADD" || fn === "PERCENTRANK_ADD";
+      const isComPr = fn === "COM.MICROSOFT.PERCENTRANK.INC";
+      const isAddPr = fn === "PERCENTRANK.INC_ADD" || fn === "PERCENTRANK_ADD" || isComPr;
       if ((fn === "LEGACY.PERCENTRANK.INC" || isAddPr) && args.some((a) => a.kind === "empty_arg")) return { status: "ERROR", errorCode: "#VALUE!" };
       const isLegacyPr = isAddPr || fn === "LEGACY.PERCENTRANK" || fn === "LEGACY.PERCENTRANK.INC";
-      // RT8-17 + RT46-08 + RT46-09 + RT117-10/13/22: Unwrap VSTACK/matrices & guard non-scalar/non-finite args!
-      const a0 = args[0]!;
+      // RT8-17 + RT46-08 + RT46-09 + RT117-10/13/22 + RT165-05/06/07: Single-pass 3D, volatile & scalar-range parity!
       const nums: number[] = [];
+      let prEvalCtx = ctx;
+      let xRes: EvalResult;
+      if (isComPr) {
+        const prep = prepareComStatSinglePass(args, ctx);
+        if (!prep.ok) return prep.err;
+        prEvalCtx = prep.evalCtx;
+        const err = collectComArrayNumbers(args[0]!, prEvalCtx, nums);
+        if (err) return err;
+        xRes = evalComScalarSinglePass(args[1]!, prEvalCtx);
+      } else {
+      const a0 = args[0]!;
       const resolvedA0Pr =
         a0.kind === "name" || (a0.kind === "call" && /^(?:LEGACY\.)?(?:OFFSET|INDIRECT|INDEX|CHOOSE|IF|IFS|SWITCH|XLOOKUP)$/.test(a0.fn))
           ? resolveAstToRefNode(a0, ctx)
           : null;
       if (a0.kind === "range" || a0.kind === "ref" || resolvedA0Pr !== null) {
-        const arrRes = collectRangeCells(resolvedA0Pr ?? a0, ctx);
+        const refNodePr = resolvedA0Pr ?? a0;
+        const arrRes = collectRangeCells(refNodePr, ctx);
         if (arrRes.status !== "OK") return arrRes;
         for (const v of arrRes.values) {
           if (typeof v === "number") {
@@ -6492,7 +6691,8 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
           nums.push(n0);
         }
       }
-      const xRes = evaluateAst(args[1]!, ctx);
+      xRes = evaluateAst(args[1]!, ctx);
+      }
       if (xRes.status !== "OK") return xRes;
       if (isAddPr && xRes.matrixErrors) {
         const firstErr = Object.values(xRes.matrixErrors)[0];
@@ -6507,7 +6707,7 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       if (!Number.isFinite(x)) return { status: "ERROR", errorCode: "#NUM!" };
       let sig = 3;
       if (args[2] && args[2].kind !== "empty_arg") {
-        const sRes = evaluateAst(args[2], ctx);
+        const sRes = isComPr ? evalComScalarSinglePass(args[2], prEvalCtx) : evaluateAst(args[2], ctx);
         if (sRes.status !== "OK") return sRes;
         if (isAddPr && sRes.matrixErrors) {
           const firstErr = Object.values(sRes.matrixErrors)[0];
@@ -6568,11 +6768,14 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
           rawRank = (loIdx + frac) / (n - 1);
         }
       }
-      // RT8-11 + RT129-20: Scaled IEEE-754 representation epsilon without rounding x < max up to 1!
+      // RT8-11 + RT129-20 + RT165-06: Clamp negative float drift (sig >= 14 near nums[0]) & normalize -0 -> 0!
+      if (rawRank < 0) rawRank = 0;
+      if (rawRank > 1) rawRank = 1;
       const factor = Math.pow(10, Math.min(sig, 15));
       const scaled = rawRank * factor;
       let trunc = Math.trunc(scaled + 4 * Number.EPSILON * Math.max(1, scaled)) / factor;
       if (rawRank < 1 && trunc >= 1) trunc = (factor - 1) / factor;
+      if (trunc === 0) trunc = 0;
       return Number.isFinite(trunc) ? { status: "OK", value: trunc } : { status: "ERROR", errorCode: "#NUM!" };
     }
     case "IFNA":
@@ -7367,19 +7570,30 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     }
     case "QUARTILE.EXC":
     case "QUARTILE.EXC_ADD":
+    case "COM.MICROSOFT.QUARTILE.EXC":
     case "LEGACY.QUARTILE.EXC": {
       if (args.length !== 2) return { status: "ERROR", errorCode: "#VALUE!" };
       if (args[0]!.kind === "empty_arg" || args[1]!.kind === "empty_arg") return { status: "ERROR", errorCode: "#VALUE!" };
-      const isAddQe = fn === "QUARTILE.EXC_ADD";
+      const isComQe = fn === "COM.MICROSOFT.QUARTILE.EXC";
+      const isAddQe = fn === "QUARTILE.EXC_ADD" || isComQe;
       const isLegacyQe = isAddQe || fn === "LEGACY.QUARTILE.EXC";
-      const a0 = args[0]!;
       const nums: number[] = [];
+      let qRes: EvalResult;
+      if (isComQe) {
+        const prep = prepareComStatSinglePass(args, ctx);
+        if (!prep.ok) return prep.err;
+        const err = collectComArrayNumbers(args[0]!, prep.evalCtx, nums);
+        if (err) return err;
+        qRes = evalComScalarSinglePass(args[1]!, prep.evalCtx);
+      } else {
+      const a0 = args[0]!;
       const resolvedA0Qe =
         a0.kind === "name" || (a0.kind === "call" && /^(?:LEGACY\.)?(?:OFFSET|INDIRECT|INDEX|CHOOSE|IF|IFS|SWITCH|XLOOKUP)$/.test(a0.fn))
           ? resolveAstToRefNode(a0, ctx)
           : null;
       if (a0.kind === "range" || a0.kind === "ref" || resolvedA0Qe !== null) {
-        const r = collectRangeCells(resolvedA0Qe ?? a0, ctx);
+        const refNodeQe = resolvedA0Qe ?? a0;
+        const r = collectRangeCells(refNodeQe, ctx);
         if (r.status !== "OK") return r;
         for (const v of r.values) {
           if (typeof v === "number") {
@@ -7411,7 +7625,8 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
           nums.push(n0);
         }
       }
-      const qRes = evaluateAst(args[1]!, ctx);
+      qRes = evaluateAst(args[1]!, ctx);
+      }
       if (qRes.status !== "OK") return qRes;
       if (isAddQe && qRes.matrixErrors) {
         const firstErr = Object.values(qRes.matrixErrors)[0];
@@ -7443,20 +7658,33 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     }
     case "PERCENTRANK.EXC":
     case "PERCENTRANK.EXC_ADD":
+    case "COM.MICROSOFT.PERCENTRANK.EXC":
     case "LEGACY.PERCENTRANK.EXC": {
       if (args.length < 2 || args.length > 3) return { status: "ERROR", errorCode: "#VALUE!" };
       if (args[0]!.kind === "empty_arg" || args[1]!.kind === "empty_arg") return { status: "ERROR", errorCode: "#VALUE!" };
-      const isAddPre = fn === "PERCENTRANK.EXC_ADD";
+      const isComPre = fn === "COM.MICROSOFT.PERCENTRANK.EXC";
+      const isAddPre = fn === "PERCENTRANK.EXC_ADD" || isComPre;
       if ((fn === "LEGACY.PERCENTRANK.EXC" || isAddPre) && args.some((a) => a.kind === "empty_arg")) return { status: "ERROR", errorCode: "#VALUE!" };
       const isLegacyPre = isAddPre || fn === "LEGACY.PERCENTRANK.EXC";
-      const a0 = args[0]!;
       const nums: number[] = [];
+      let preEvalCtx = ctx;
+      let xRes: EvalResult;
+      if (isComPre) {
+        const prep = prepareComStatSinglePass(args, ctx);
+        if (!prep.ok) return prep.err;
+        preEvalCtx = prep.evalCtx;
+        const err = collectComArrayNumbers(args[0]!, preEvalCtx, nums);
+        if (err) return err;
+        xRes = evalComScalarSinglePass(args[1]!, preEvalCtx);
+      } else {
+      const a0 = args[0]!;
       const resolvedA0Pre =
         a0.kind === "name" || (a0.kind === "call" && /^(?:LEGACY\.)?(?:OFFSET|INDIRECT|INDEX|CHOOSE|IF|IFS|SWITCH|XLOOKUP)$/.test(a0.fn))
           ? resolveAstToRefNode(a0, ctx)
           : null;
       if (a0.kind === "range" || a0.kind === "ref" || resolvedA0Pre !== null) {
-        const r = collectRangeCells(resolvedA0Pre ?? a0, ctx);
+        const refNodePre = resolvedA0Pre ?? a0;
+        const r = collectRangeCells(refNodePre, ctx);
         if (r.status !== "OK") return r;
         for (const v of r.values) {
           if (typeof v === "number") {
@@ -7488,7 +7716,8 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
           nums.push(n0);
         }
       }
-      const xRes = evaluateAst(args[1]!, ctx);
+      xRes = evaluateAst(args[1]!, ctx);
+      }
       if (xRes.status !== "OK") return xRes;
       if (isAddPre && xRes.matrixErrors) {
         const firstErr = Object.values(xRes.matrixErrors)[0];
@@ -7503,7 +7732,7 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       if (!Number.isFinite(x)) return { status: "ERROR", errorCode: "#NUM!" };
       let sig = 3;
       if (args[2] && args[2].kind !== "empty_arg") {
-        const sRes = evaluateAst(args[2], ctx);
+        const sRes = isComPre ? evalComScalarSinglePass(args[2], preEvalCtx) : evaluateAst(args[2], ctx);
         if (sRes.status !== "OK") return sRes;
         if (isAddPre && sRes.matrixErrors) {
           const firstErr = Object.values(sRes.matrixErrors)[0];
@@ -7556,9 +7785,12 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
                 })();
         rawRank = (loIdx + 1 + frac) / (n + 1);
       }
+      if (rawRank < 0) rawRank = 0;
+      if (rawRank > 1) rawRank = 1;
       const factor = Math.pow(10, Math.min(sig, 15));
       const scaled = rawRank * factor;
-      const trunc = Math.trunc(scaled + 4 * Number.EPSILON * Math.max(1, scaled)) / factor;
+      let trunc = Math.trunc(scaled + 4 * Number.EPSILON * Math.max(1, scaled)) / factor;
+      if (trunc === 0) trunc = 0;
       return Number.isFinite(trunc) ? { status: "OK", value: trunc } : { status: "ERROR", errorCode: "#NUM!" };
     }
     case "CEILING.MATH":
