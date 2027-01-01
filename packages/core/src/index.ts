@@ -163,4 +163,5 @@ export * from "./creditCardMasterTrustEngine.ts";
 export * from "./studentLoanAbsEngine.ts";
 export * from "./catBondIlsEngine.ts";
 export * from "./naturalCapitalTimoEngine.ts";
+export * from "./structuredNotesElnEngine.ts";
 export * from "./dealRoom.ts";

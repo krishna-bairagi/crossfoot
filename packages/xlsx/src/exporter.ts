@@ -298,6 +298,7 @@ import {
   type StudentLoanAbsReport,
   type CatBondIlsReport,
   type NaturalCapitalTimoReport,
+  type StructuredNotesElnReport,
   type SaasCohortAuditReport,
   type EngagementMetadata,
   type ForensicAuditReport,
@@ -25710,5 +25711,191 @@ export function exportNaturalCapitalTimoAuditXlsx(
   return buildCleanXlsxBytes([
     { name: "_Crossfoot_TIMO_Audit", rows: [...metaRows, ...summaryRows, ...checkRows, ...warningRows] },
     { name: "_Crossfoot_TIMO_Tracts", rows: tractRows },
+  ]);
+}
+
+/**
+ * HISTORIC v18.0.0 (55th Enterprise Super-Engine · 1,900 Canonical Functions!):
+ * Export Institutional Structured Products, Autocallable Equity-Linked Notes (ELN),
+ * Barrier Reverse Convertibles (BRC) & Principal-Protected Notes (PPN) Audit Workbook
+ * (`_Crossfoot_ELN_Audit` with live `=COUNTA`/`=COUNTIF`/`=IF` formulas + `_Crossfoot_ELN_Basket`).
+ */
+export function exportStructuredNotesElnAuditXlsx(
+  report: StructuredNotesElnReport,
+  engagement?: EngagementMetadata,
+): Uint8Array {
+  const safeText = (v: unknown): string => {
+    const clean = String(v ?? "")
+      .replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g, " ")
+      .replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f\u00AD\u061C\u200B-\u200F\u2028-\u202E\u2060-\u2069\uFEFF]/g, "")
+      .replace(/\s+/g, " ")
+      .trim()
+      .slice(0, 32_760);
+    return /^[=+\-@\t\r]/.test(clean) ? `'${clean}` : clean;
+  };
+  const ccy = report.currency || "USD";
+  const isZeroDec = ccy === "JPY" || ccy === "KRW";
+  const moneyStyleIdx = ccy === "USD" ? 7 : isZeroDec ? 8 : 5;
+  const pctStyleIdx = 4;
+  const numStyleIdx = 5;
+  const intStyleIdx = 8;
+
+  const moneyCell = (v: number | undefined): SimpleSheetInput["rows"][number][number] =>
+    v !== undefined && Number.isFinite(v) ? { value: isZeroDec ? Math.round(v) : v, styleIdx: moneyStyleIdx } : "—";
+  const pctCell = (v: number | undefined): SimpleSheetInput["rows"][number][number] =>
+    v !== undefined && Number.isFinite(v) ? { value: v / 100, styleIdx: pctStyleIdx } : "—";
+  const intCell = (v: number | undefined): SimpleSheetInput["rows"][number][number] =>
+    v !== undefined && Number.isFinite(v) ? { value: Math.trunc(v), styleIdx: intStyleIdx } : "—";
+  const numCell = (v: number | undefined, dec = 2): SimpleSheetInput["rows"][number][number] =>
+    v !== undefined && Number.isFinite(v) ? { value: Number(v.toFixed(dec)), styleIdx: numStyleIdx } : "—";
+  const monthsCell = (v: number | undefined): SimpleSheetInput["rows"][number][number] =>
+    v !== undefined && Number.isFinite(v)
+      ? Number.isInteger(v)
+        ? { value: v, styleIdx: intStyleIdx }
+        : { value: Number(v.toFixed(1)), styleIdx: numStyleIdx }
+      : "—";
+
+  const m = report.metrics;
+  const metaRows: SimpleSheetInput["rows"] = [
+    ["Crossfoot Institutional Structured Products, Autocallable ELN & BRC Audit", `v${report.version}`],
+    ["Structured Note / Issuer", safeText(engagement?.clientName || report.sourceName)],
+    ["Period / Currency", safeText(`${engagement?.engagementPeriod || report.periodLabel} (${ccy})`)],
+    ["Prepared By / Reviewer", safeText(`${engagement?.preparedBy || "Crossfoot Engine"} / ${engagement?.reviewer || "Institutional Structured Products"}`)],
+    ["ELN Integrity Score / Verdict", `${m.elnScore}/100 (${m.elnGrade}) · ${report.overallStatus}`],
+    ["Principal Notional / Current MtM Value / Dirty Price (%) / Issue Price (%)", moneyCell(m.principalNotional), moneyCell(m.currentMtmValue), pctCell(m.currentDirtyPricePct), pctCell(m.issuePricePct)],
+    ["ZCB Bond Floor (%) / Embedded Option (%) / Upfront Fee (%) / Est. Initial Value (%)", pctCell(m.zcbBondFloorPct), pctCell(m.embeddedOptionValuePct), pctCell(m.upfrontFeePct), pctCell(m.estimatedInitialValuePct)],
+    [],
+  ];
+
+  const firstCheckRow = metaRows.length + 13; // 21
+  const lastCheckRow = Math.max(firstCheckRow, firstCheckRow + report.checks.length - 1);
+  const hasChecks = report.checks.length > 0;
+  const fTotal = hasChecks ? `=COUNTA(A${firstCheckRow}:A${lastCheckRow})` : "=0";
+  const fPass = hasChecks ? `=COUNTIF(F${firstCheckRow}:F${lastCheckRow},"PASS")` : "=0";
+  const fWarn = hasChecks ? `=COUNTIF(F${firstCheckRow}:F${lastCheckRow},"WARN")` : "=0";
+  const fFail = hasChecks ? `=COUNTIF(F${firstCheckRow}:F${lastCheckRow},"FAIL")` : "=0";
+
+  const summaryRows: SimpleSheetInput["rows"] = [
+    ["Metric", "Value", "Formula / Notes"],
+    ["Total Checks Evaluated", { formula: fTotal, value: report.checks.length }, "Live COUNTA over Structured Note / ELN proof ledger"],
+    ["PASS Checks", { formula: fPass, value: report.passCount }, "Live COUNTIF = PASS"],
+    ["WATCH Checks", { formula: fWarn, value: report.warningCount }, "Live COUNTIF = WARN"],
+    ["FAIL Checks", { formula: fFail, value: report.failCount }, "Live COUNTIF = FAIL"],
+    ["Live Formula Verdict", { formula: `=IF(B10=0,"INCOMPLETE",IF(B13>0,"FAIL",IF(B12>0,"WARN","PASS")))`, value: report.overallStatus }, "Auto-recalculates in Excel & Calc"],
+    ["Autocall Barrier (%) / Coupon Barrier (%) / Knock-In Barrier (%) / Downside Buffer (%)", pctCell(m.autocallBarrierPct), pctCell(m.couponBarrierPct), pctCell(m.knockInBarrierPct), pctCell(m.downsideBufferPct)],
+    ["Annualized Coupon (%) / Risk-Free Rate (%) / Issuer 5Y CDS (bps) / Implied Vol (%)", pctCell(m.annualizedCouponPct), pctCell(m.riskFreeRatePct), numCell(m.issuerCdsBps, 1), pctCell(m.impliedVolPct)],
+    ["Worst-Of Performance (%) / Implied Redemption (%) / Tenor (Months) / Non-Call (Months)", pctCell(m.worstOfPerfPct), pctCell(m.impliedRedemptionPct), monthsCell(m.tenorMonths), monthsCell(m.nonCallMonths)],
+    ["Underlying Count / KI Breached Count / Note Delta / Worst-Of Ticker", intCell(m.underlyingCount), intCell(m.kiBreachedCount), numCell(m.noteDelta, 3), safeText(m.worstOfTicker ?? "—")],
+    [],
+    ["Check ID", "Category", "Proof / Check", "Expected", "Actual", "Status", "Source Refs", "Detail"],
+  ];
+
+  const metricCell = (
+    v: number | undefined,
+    u: StructuredNotesElnReport["checks"][number]["unit"],
+  ): SimpleSheetInput["rows"][number][number] => {
+    if (v === undefined || !Number.isFinite(v)) return "—";
+    if (u === "MONEY") return { value: isZeroDec ? Math.round(v) : v, styleIdx: moneyStyleIdx };
+    if (u === "PCT") return { value: v / 100, styleIdx: pctStyleIdx };
+    if (u === "BPS") return { value: Number(v.toFixed(1)), styleIdx: numStyleIdx };
+    if (u === "MONTHS") return Number.isInteger(v) ? { value: v, styleIdx: intStyleIdx } : { value: Number(v.toFixed(1)), styleIdx: numStyleIdx };
+    if (u === "NUM") return { value: Number(v.toFixed(3)), styleIdx: numStyleIdx };
+    return { value: Math.trunc(v), styleIdx: intStyleIdx };
+  };
+
+  const checkRows: SimpleSheetInput["rows"] = report.checks.map((c) => {
+    const uniqRefs = [...new Set(c.refs.map((r) => (r.sourceKind === "pdf" ? `${r.sheet} (${r.address})` : `${r.sheet}!${r.address}`)))];
+    return [
+      safeText(c.id),
+      safeText(c.category),
+      safeText(c.title),
+      metricCell(c.expectedValue, c.unit),
+      metricCell(c.actualValue, c.unit),
+      safeText(c.status),
+      safeText(uniqRefs.join(", ") || "—"),
+      safeText(c.detail),
+    ];
+  });
+
+  const basketRows: SimpleSheetInput["rows"] = [
+    ["Ticker", "Asset Name", "Initial Fixing", "Current Spot", "Reported Perf (%)", "Computed Perf (%)", "KI Level", "Distance to KI (pp)"],
+  ];
+
+  if (report.underlyings.length > 0) {
+    const grouped = new Map<number, typeof report.underlyings>();
+    for (const u of report.underlyings) {
+      const k = u.tableIdx ?? 0;
+      const arr = grouped.get(k) ?? [];
+      arr.push(u);
+      grouped.set(k, arr);
+    }
+    const multiTbl = grouped.size > 1;
+    let curRow = 2;
+    let tblNum = 0;
+    for (const [, rows] of grouped.entries()) {
+      tblNum++;
+      const firstRow = curRow;
+      let minRep: number | undefined;
+      let minComp: number | undefined;
+      for (const u of rows) {
+        if (u.reportedPerfPct !== undefined && Number.isFinite(u.reportedPerfPct)) {
+          minRep = minRep === undefined ? u.reportedPerfPct : Math.min(minRep, u.reportedPerfPct);
+        }
+        if (u.computedPerfPct !== undefined && Number.isFinite(u.computedPerfPct)) {
+          minComp = minComp === undefined ? u.computedPerfPct : Math.min(minComp, u.computedPerfPct);
+        }
+        basketRows.push([
+          safeText(u.ticker),
+          safeText(u.assetName ?? "—"),
+          numCell(u.initialFixing, 2),
+          numCell(u.currentPrice, 2),
+          pctCell(u.reportedPerfPct),
+          pctCell(u.computedPerfPct),
+          numCell(u.kiBarrierLevel, 2),
+          numCell(u.distanceToKiPct, 2),
+        ]);
+        curRow++;
+      }
+      const lastRow = curRow - 1;
+      // RT167-04: Emit =MIN(E..:E..) strictly when Reported Perf is populated & =MIN(F..:F..) strictly when Computed Perf is populated (zero STALE_CACHE!)
+      basketRows.push([
+        multiTbl ? `Worst-Of Basket Minimum (Schedule ${tblNum})` : "Worst-Of Basket Minimum",
+        "—",
+        "—",
+        "—",
+        minRep !== undefined
+          ? { formula: `=MIN(E${firstRow}:E${lastRow})`, value: minRep / 100, styleIdx: pctStyleIdx }
+          : "—",
+        minComp !== undefined
+          ? { formula: `=MIN(F${firstRow}:F${lastRow})`, value: minComp / 100, styleIdx: pctStyleIdx }
+          : "—",
+        "—",
+        "—",
+      ]);
+      curRow++;
+    }
+  } else {
+    basketRows.push([
+      safeText(m.worstOfTicker ?? "Single / Consolidated Underlying"),
+      "—",
+      "—",
+      "—",
+      pctCell(m.worstOfPerfPct),
+      pctCell(m.worstOfPerfPct),
+      "—",
+      m.worstOfPerfPct !== undefined && m.knockInBarrierPct !== undefined
+        ? numCell(m.worstOfPerfPct - m.knockInBarrierPct, 2)
+        : "—",
+    ]);
+  }
+
+  const warningRows: SimpleSheetInput["rows"] =
+    report.warnings.length > 0
+      ? [[], ["Warnings / Scope Notes", "Detail"], ...report.warnings.map((w, i) => [`WARN-${i + 1}`, safeText(w)])]
+      : [];
+
+  return buildCleanXlsxBytes([
+    { name: "_Crossfoot_ELN_Audit", rows: [...metaRows, ...summaryRows, ...checkRows, ...warningRows] },
+    { name: "_Crossfoot_ELN_Basket", rows: basketRows },
   ]);
 }

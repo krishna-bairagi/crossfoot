@@ -396,6 +396,7 @@
         <button id="open-slabs-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="slabs-panel" title="Audit Institutional Student-Loan &amp; Education Finance ABS Securitizations (FFELP &amp; Private Student Loan Master Trusts: Total &amp; Senior Parity Ratios, Reserve &amp; Cap-I Accounts, WAC/SAP/Net Excess Spread, Borrower Repayment/Forbearance Mix, Federal DOE Guarantee &amp; CPR Legal Final Extension Risk — Super-Engine #52 · 1,870 Fns!!)">Student Loan ABS</button>
         <button id="open-ils-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="ils-panel" title="Audit Institutional Insurance-Linked Securities (ILS), Rule 144A Catastrophe Bonds &amp; Collateralized Reinsurance Sidecars (SPV 100% Collateral Trust Coverage, Attachment/Exhaustion Layer Width, AP >= EL >= EP Probability Monotonicity, Risk Spread &amp; Risk Multiple, Trapped Collateral, Extension Spread &amp; Multi-Class Tranches — Super-Engine #53 · 1,880 Fns!!)">Cat Bond / ILS</button>
         <button id="open-timo-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="timo-panel" title="Audit Institutional Timberland, Farmland &amp; Natural-Capital TIMO / REIT Appraisals (IAS 41 Standing Timber &amp; Bare Land GAV, Land-Bank Conservation, Biological Inventory Roll-Forward, Harvest-to-Growth Sustainability, Stumpage Revenue, NCREIF Total Return, FSC/SFI Certification, Carbon Sequestration &amp; Multi-Region Tracts — Super-Engine #54 · 1,890 Fns!!)">TIMO / Natural Cap</button>
+        <button id="open-eln-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="eln-panel" title="Audit Institutional Structured Products, Autocallable Equity-Linked Notes (ELN), Barrier Reverse Convertibles (BRC) &amp; Principal-Protected Notes (ZCB Bond Floor + Embedded Option + Fees = Issue Price, SEC Item 402 / PRIIPs Estimated Initial Value, Autocall &gt;= Coupon &gt;= Knock-In Barrier Monotonicity, Worst-Of Basket &amp; Redemption Payoff, Issuer 5Y CDS &amp; Implied Vol — HISTORIC Super-Engine #55 · 1,900 Fns!!)">Structured ELN</button>
         <button id="open-dealroom-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="dealroom-panel" title="Run Unified 100-Pillar Institutional IC Deal-Room Diligence Suite &amp; Composite Score">IC Deal-Room Suite</button>
         <button id="open-model-diff-btn" class="mini-btn" type="button" title="Compare Excel Model v1 vs v2 cell-by-cell & formula-by-formula">Excel v1 vs v2 Diff</button>
         <button id="rollover-btn" class="mini-btn hidden" type="button">Compare Prior Q3 (Rollover)</button>
@@ -5259,6 +5260,37 @@
       </div>
     </section>
 
+    <!-- HISTORIC v18.0.0 (1,900 CANONICAL FUNCTIONS · 55th ENTERPRISE SUPER-ENGINE!!): Interactive Structured Products, Autocallable ELN & BRC Drawer -->
+    <section id="eln-panel" class="panel eln-panel hidden" role="region" aria-label="Institutional Structured Products, Autocallable ELN & BRC Audit">
+      <div class="panel-head">
+        <div class="pane-controls">
+          <h2>Structured Products, Autocallable ELN &amp; BRC</h2>
+          <span id="eln-summary" class="mono-sm" aria-live="polite"></span>
+        </div>
+        <div class="pane-controls">
+          <button id="eln-export-xlsx-btn" class="mini-btn" type="button" disabled>ELN .xlsx</button>
+          <button id="eln-copy-md-btn" class="mini-btn" type="button" disabled>Copy ELN Memo</button>
+          <button id="close-eln-btn" class="mini-btn" type="button">Close</button>
+        </div>
+      </div>
+      <div id="eln-summary-grid" class="covenants-grid"></div>
+      <div class="table-wrap">
+        <table class="audit-table">
+          <thead>
+            <tr>
+              <th>ID</th>
+              <th>ZCB Bond Floor + Embedded Option Decomposition, SEC/PRIIPs Fair Value, Barrier Hierarchy, Worst-Of Basket, Implied Payoff &amp; Issuer CDS</th>
+              <th>Expected</th>
+              <th>Actual</th>
+              <th>Cells</th>
+              <th>Status</th>
+            </tr>
+          </thead>
+          <tbody id="eln-checks-tbody"></tbody>
+        </table>
+      </div>
+    </section>
+
     <!-- v3.0.0 / v12.2.0: Unified 100-Pillar Institutional IC Deal-Room Diligence Suite Drawer (100×1% = 100% EXACT!) -->
     <section id="dealroom-panel" class="panel dealroom-panel hidden">
       <div class="panel-head">
@@ -5534,7 +5566,7 @@
   </div>
 
   <footer class="footer">
-    <div><strong>Crossfoot v17.6.0</strong> &mdash; Automated mathematical tie-out (not a GAAP audit opinion or attestation). 100% client-side verification (<code>CSP connect-src 'none'</code>).</div>
+    <div><strong>Crossfoot v18.0.0</strong> &mdash; Automated mathematical tie-out (not a GAAP audit opinion or attestation). 100% client-side verification (<code>CSP connect-src 'none'</code>).</div>
   </footer>
 
   <script type="module" src="./main.js"></script>
