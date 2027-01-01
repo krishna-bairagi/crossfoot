@@ -1487,6 +1487,8 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     "COM.MICROSOFT.CEILING.MATH", "COM.MICROSOFT.FLOOR.MATH", "COM.MICROSOFT.ISO.CEILING",
     // v16.9.0 (1,820 CANONICAL FNS!!): 1-arg COM.MICROSOFT.ARABIC broadcast
     "COM.MICROSOFT.ARABIC",
+    // v18.6.0 (RT173-07): 1-arg COM.MICROSOFT.* base-conversion broadcast
+    "COM.MICROSOFT.BIN2DEC", "COM.MICROSOFT.HEX2DEC",
     // LANDMARK v17.0.0 (1,830 CANONICAL FNS!!): 1-arg COM.MICROSOFT.* Trig/Hyperbolic/Normal broadcast
     "COM.MICROSOFT.COT", "COM.MICROSOFT.COTH", "COM.MICROSOFT.ACOT", "COM.MICROSOFT.ACOTH",
     "COM.MICROSOFT.CSC", "COM.MICROSOFT.CSCH", "COM.MICROSOFT.SEC", "COM.MICROSOFT.SECH",
@@ -1533,6 +1535,9 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     "COM.MICROSOFT.DAYS", "COM.MICROSOFT.CEILING.MATH", "COM.MICROSOFT.FLOOR.MATH", "COM.MICROSOFT.ISO.CEILING",
     // v16.9.0 (1,820 CANONICAL FNS!!): Multi-arg COM.MICROSOFT.* Base/Comb/Bitwise broadcast
     "COM.MICROSOFT.BASE", "COM.MICROSOFT.DECIMAL", "COM.MICROSOFT.COMBINA", "COM.MICROSOFT.PERMUTATIONA",
+    // v18.6.0 (RT173-07): 1-or-2-arg COM.MICROSOFT.* base-conversion broadcast
+    "COM.MICROSOFT.DEC2BIN", "COM.MICROSOFT.DEC2HEX", "COM.MICROSOFT.DEC2OCT",
+    "COM.MICROSOFT.BIN2HEX", "COM.MICROSOFT.BIN2OCT", "COM.MICROSOFT.OCT2BIN", "COM.MICROSOFT.HEX2BIN", "COM.MICROSOFT.HEX2OCT",
     "COM.MICROSOFT.BITAND", "COM.MICROSOFT.BITOR", "COM.MICROSOFT.BITXOR", "COM.MICROSOFT.BITLSHIFT", "COM.MICROSOFT.BITRSHIFT",
     // v17.1.0 (1,840 CANONICAL FNS!!): Multi-arg COM.MICROSOFT.* Chi-Square & F-Distribution broadcast
     "COM.MICROSOFT.CHISQ.DIST", "COM.MICROSOFT.CHISQ.DIST.RT", "COM.MICROSOFT.CHISQ.INV", "COM.MICROSOFT.CHISQ.INV.RT",
@@ -13733,19 +13738,28 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     case "BIN2DEC":
     case "BIN2DEC_ADD":
     case "LEGACY.BIN2DEC":
+    case "COM.MICROSOFT.BIN2DEC":
     case "HEX2DEC":
     case "HEX2DEC_ADD":
-    case "LEGACY.HEX2DEC": {
+    case "LEGACY.HEX2DEC":
+    case "COM.MICROSOFT.HEX2DEC": {
+      const isComB2d = fn === "COM.MICROSOFT.BIN2DEC" || fn === "COM.MICROSOFT.HEX2DEC";
       if (args.length !== 1) return { status: "ERROR", errorCode: "#VALUE!" };
-      if (fn.startsWith("LEGACY.") && (args[0]!.kind === "empty_arg" || (args[1] && args[1].kind === "empty_arg"))) {
+      if ((fn.startsWith("LEGACY.") || isComB2d) && (args[0]!.kind === "empty_arg" || (args[1] && args[1].kind === "empty_arg"))) {
         return { status: "ERROR", errorCode: "#VALUE!" };
       }
-      const r0 = evaluateAst(args[0]!, ctx);
+      let b2dCtx = ctx;
+      if (isComB2d) {
+        const prep = prepareComStatSinglePass(args, ctx);
+        if (!prep.ok) return prep.err;
+        b2dCtx = prep.evalCtx;
+      }
+      const r0 = isComB2d ? evalComScalarSinglePass(args[0]!, b2dCtx) : evaluateAst(args[0]!, b2dCtx);
       if (r0.status !== "OK") return r0;
       if (typeof r0.value === "boolean") return { status: "ERROR", errorCode: "#VALUE!" };
       // RT18-09: Blank cell ref (`null`) coerces to "0" in Excel/Calc (literal `""` stays `#NUM!`)!
       const s = r0.value === null ? "0" : toExcelText(r0.value).trim().toUpperCase();
-      if (fn === "BIN2DEC" || fn === "BIN2DEC_ADD" || fn === "LEGACY.BIN2DEC") {
+      if (fn === "BIN2DEC" || fn === "BIN2DEC_ADD" || fn === "LEGACY.BIN2DEC" || fn === "COM.MICROSOFT.BIN2DEC") {
         if (!/^[01]{1,10}$/.test(s)) return { status: "ERROR", errorCode: "#NUM!" };
         const val = parseInt(s, 2);
         return { status: "OK", value: s.length === 10 && s[0] === "1" ? val - 1024 : val };
@@ -13758,14 +13772,24 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     case "DEC2BIN":
     case "DEC2BIN_ADD":
     case "LEGACY.DEC2BIN":
+    case "COM.MICROSOFT.DEC2BIN":
     case "DEC2HEX":
     case "DEC2HEX_ADD":
-    case "LEGACY.DEC2HEX": {
+    case "LEGACY.DEC2HEX":
+    case "COM.MICROSOFT.DEC2HEX": {
+      const isComD2bh = fn === "COM.MICROSOFT.DEC2BIN" || fn === "COM.MICROSOFT.DEC2HEX";
       if (args.length < 1 || args.length > 2) return { status: "ERROR", errorCode: "#VALUE!" };
-      if (fn.startsWith("LEGACY.") && (args[0]!.kind === "empty_arg" || (args[1] && args[1].kind === "empty_arg"))) {
+      if ((fn.startsWith("LEGACY.") || isComD2bh) && (args[0]!.kind === "empty_arg" || (args[1] && args[1].kind === "empty_arg"))) {
         return { status: "ERROR", errorCode: "#VALUE!" };
       }
-      const r0 = evaluateAst(args[0]!, ctx);
+      let d2bhCtx = ctx;
+      if (isComD2bh) {
+        const prep = prepareComStatSinglePass(args, ctx);
+        if (!prep.ok) return prep.err;
+        d2bhCtx = prep.evalCtx;
+      }
+      const evD2bh = (a: ExprNode) => (isComD2bh ? evalComScalarSinglePass(a, d2bhCtx) : evaluateAst(a, d2bhCtx));
+      const r0 = evD2bh(args[0]!);
       if (r0.status !== "OK") return r0;
       if (typeof r0.value === "boolean") return { status: "ERROR", errorCode: "#VALUE!" };
       const rawN = toArithNum(r0.value);
@@ -13773,18 +13797,19 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       const n = Math.trunc(rawN);
       let places: number | null = null;
       if (args[1] && args[1].kind !== "empty_arg") {
-        const r1 = evaluateAst(args[1], ctx);
+        const r1 = evD2bh(args[1]);
         if (r1.status !== "OK") return r1;
         if (typeof r1.value === "boolean") return { status: "ERROR", errorCode: "#VALUE!" };
         const pNum = toArithNum(r1.value);
         if (Number.isNaN(pNum)) return { status: "ERROR", errorCode: "#VALUE!" };
-        // RT17-18: Excel ignores `places` when `number < 0`!
+        // RT17-18 & RT173-10: Excel ignores `places` when `number < 0`!
         if (n >= 0) {
+          if (!Number.isFinite(pNum)) return { status: "ERROR", errorCode: "#NUM!" };
           places = Math.trunc(pNum);
           if (places <= 0 || places > 10) return { status: "ERROR", errorCode: "#NUM!" };
         }
       }
-      if (fn === "DEC2BIN" || fn === "DEC2BIN_ADD" || fn === "LEGACY.DEC2BIN") {
+      if (fn === "DEC2BIN" || fn === "DEC2BIN_ADD" || fn === "LEGACY.DEC2BIN" || fn === "COM.MICROSOFT.DEC2BIN") {
         if (!Number.isFinite(rawN) || n < -512 || n > 511) return { status: "ERROR", errorCode: "#NUM!" };
         if (n < 0) return { status: "OK", value: (1024 + n).toString(2) };
         const s = n.toString(2);
@@ -13989,12 +14014,21 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     }
     case "DEC2OCT":
     case "DEC2OCT_ADD":
-    case "LEGACY.DEC2OCT": {
+    case "LEGACY.DEC2OCT":
+    case "COM.MICROSOFT.DEC2OCT": {
+      const isComD2o = fn === "COM.MICROSOFT.DEC2OCT";
       if (args.length < 1 || args.length > 2) return { status: "ERROR", errorCode: "#VALUE!" };
-      if (fn === "LEGACY.DEC2OCT" && (args[0]!.kind === "empty_arg" || (args[1] && args[1].kind === "empty_arg"))) {
+      if ((fn === "LEGACY.DEC2OCT" || isComD2o) && (args[0]!.kind === "empty_arg" || (args[1] && args[1].kind === "empty_arg"))) {
         return { status: "ERROR", errorCode: "#VALUE!" };
       }
-      const r0 = evaluateAst(args[0]!, ctx);
+      let d2oCtx = ctx;
+      if (isComD2o) {
+        const prep = prepareComStatSinglePass(args, ctx);
+        if (!prep.ok) return prep.err;
+        d2oCtx = prep.evalCtx;
+      }
+      const evD2o = (a: ExprNode) => (isComD2o ? evalComScalarSinglePass(a, d2oCtx) : evaluateAst(a, d2oCtx));
+      const r0 = evD2o(args[0]!);
       if (r0.status !== "OK") return r0;
       if (typeof r0.value === "boolean") return { status: "ERROR", errorCode: "#VALUE!" };
       const rawN = toArithNum(r0.value);
@@ -14002,12 +14036,13 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       const n = Math.trunc(rawN);
       let places: number | null = null;
       if (args[1] && args[1].kind !== "empty_arg") {
-        const r1 = evaluateAst(args[1], ctx);
+        const r1 = evD2o(args[1]);
         if (r1.status !== "OK") return r1;
         if (typeof r1.value === "boolean") return { status: "ERROR", errorCode: "#VALUE!" };
         const pNum = toArithNum(r1.value);
         if (Number.isNaN(pNum)) return { status: "ERROR", errorCode: "#VALUE!" };
         if (n >= 0) {
+          if (!Number.isFinite(pNum)) return { status: "ERROR", errorCode: "#NUM!" };
           places = Math.trunc(pNum);
           if (places <= 0 || places > 10) return { status: "ERROR", errorCode: "#NUM!" };
         }
@@ -14023,27 +14058,40 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     case "BIN2HEX":
     case "BIN2HEX_ADD":
     case "LEGACY.BIN2HEX":
+    case "COM.MICROSOFT.BIN2HEX":
     case "BIN2OCT":
     case "BIN2OCT_ADD":
     case "LEGACY.BIN2OCT":
+    case "COM.MICROSOFT.BIN2OCT":
     case "OCT2BIN":
     case "OCT2BIN_ADD":
     case "LEGACY.OCT2BIN":
+    case "COM.MICROSOFT.OCT2BIN":
     case "OCT2HEX":
     case "OCT2HEX_ADD":
     case "LEGACY.OCT2HEX":
     case "HEX2BIN":
     case "HEX2BIN_ADD":
     case "LEGACY.HEX2BIN":
+    case "COM.MICROSOFT.HEX2BIN":
     case "HEX2OCT":
     case "HEX2OCT_ADD":
-    case "LEGACY.HEX2OCT": {
-      const baseFn = fn.replace(/^LEGACY\./, "").replace(/_ADD$/, "");
+    case "LEGACY.HEX2OCT":
+    case "COM.MICROSOFT.HEX2OCT": {
+      const isComConv = fn.startsWith("COM.MICROSOFT.");
+      const baseFn = fn.replace(/^LEGACY\./, "").replace(/^COM\.MICROSOFT\./, "").replace(/_ADD$/, "");
       if (args.length < 1 || args.length > 2) return { status: "ERROR", errorCode: "#VALUE!" };
-      if (fn.startsWith("LEGACY.") && (args[0]!.kind === "empty_arg" || (args[1] && args[1].kind === "empty_arg"))) {
+      if ((fn.startsWith("LEGACY.") || isComConv) && (args[0]!.kind === "empty_arg" || (args[1] && args[1].kind === "empty_arg"))) {
         return { status: "ERROR", errorCode: "#VALUE!" };
       }
-      const r0 = evaluateAst(args[0]!, ctx);
+      let convCtx = ctx;
+      if (isComConv) {
+        const prep = prepareComStatSinglePass(args, ctx);
+        if (!prep.ok) return prep.err;
+        convCtx = prep.evalCtx;
+      }
+      const evConv = (a: ExprNode) => (isComConv ? evalComScalarSinglePass(a, convCtx) : evaluateAst(a, convCtx));
+      const r0 = evConv(args[0]!);
       if (r0.status !== "OK") return r0;
       if (typeof r0.value === "boolean") return { status: "ERROR", errorCode: "#VALUE!" };
       // RT18-09: Blank cell ref (`null`) coerces to "0" in all base converters!
@@ -14064,12 +14112,13 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       }
       let places: number | null = null;
       if (args[1] && args[1].kind !== "empty_arg") {
-        const r1 = evaluateAst(args[1], ctx);
+        const r1 = evConv(args[1]);
         if (r1.status !== "OK") return r1;
         if (typeof r1.value === "boolean") return { status: "ERROR", errorCode: "#VALUE!" };
         const pNum = toArithNum(r1.value);
         if (Number.isNaN(pNum)) return { status: "ERROR", errorCode: "#VALUE!" };
         if (nBig >= 0n) {
+          if (!Number.isFinite(pNum)) return { status: "ERROR", errorCode: "#NUM!" };
           places = Math.trunc(pNum);
           if (places <= 0 || places > 10) return { status: "ERROR", errorCode: "#NUM!" };
         }

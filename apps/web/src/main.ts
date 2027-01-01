@@ -414,6 +414,8 @@ import {
   runMusicCatalogAudit,
   renderLifeSettlementMarkdown,
   runLifeSettlementAudit,
+  renderEcaProjectBondMarkdown,
+  runEcaProjectBondAudit,
   formatChemUnitMoney,
   buildSaasAuditMemoMarkdown,
   buildSignOffLedgerCsv,
@@ -698,6 +700,7 @@ import {
   type EquipmentLeaseAbsReport,
   type MusicCatalogReport,
   type LifeSettlementReport,
+  type EcaProjectBondReport,
   type ReviewerSignOff,
   type RoundingMode,
   type SaasCohortAuditReport,
@@ -872,6 +875,7 @@ import {
   exportEquipmentLeaseAbsAuditXlsx,
   exportMusicCatalogAuditXlsx,
   exportLifeSettlementAuditXlsx,
+  exportEcaProjectBondAuditXlsx,
   exportSaasCohortAuditXlsx,
   exportSensitivityXlsx,
   exportSurgicalAuditedXlsx,
@@ -1135,6 +1139,7 @@ interface StudioState {
   equipmentLeaseAbsReport: EquipmentLeaseAbsReport | null;
   musicCatalogReport: MusicCatalogReport | null;
   lifeSettlementReport: LifeSettlementReport | null;
+  ecaProjectBondReport: EcaProjectBondReport | null;
   dealRoomReport: DealRoomDiligenceReport | null;
   activeExcelRiskKind: string | null;
   excelRiskCursor: number;
@@ -1341,6 +1346,7 @@ const state: StudioState = {
   equipmentLeaseAbsReport: null,
   musicCatalogReport: null,
   lifeSettlementReport: null,
+  ecaProjectBondReport: null,
   dealRoomReport: null,
   activeExcelRiskKind: null,
   excelRiskCursor: 0,
@@ -2134,6 +2140,8 @@ async function switchActiveBinderDoc(idx: number): Promise<void> {
   resetMusicCopyState();
   state.lifeSettlementReport = null;
   resetLifeSetCopyState();
+  state.ecaProjectBondReport = null;
+  resetEcaCopyState();
   divRecapCopyGen++;
   if (divRecapCopyTimer) {
     clearTimeout(divRecapCopyTimer);
@@ -2392,6 +2400,8 @@ async function loadSamplePack(packId: string, opts?: { preserveBanner?: boolean 
   resetMusicCopyState();
   state.lifeSettlementReport = null;
   resetLifeSetCopyState();
+  state.ecaProjectBondReport = null;
+  resetEcaCopyState();
   document.getElementById("binder-panel")?.classList.add("hidden");
   document.getElementById("model-diff-panel")?.classList.add("hidden");
   document.getElementById("export-model-diff-xlsx-btn")?.classList.add("hidden");
@@ -2825,6 +2835,12 @@ function recomputeReportAndRender(): void {
     else {
       state.lifeSettlementReport = null;
       resetLifeSetCopyState();
+    }
+    const ecaPanelSolo = document.getElementById("eca-panel");
+    if (ecaPanelSolo && !ecaPanelSolo.classList.contains("hidden")) recomputeAndRenderEcaPanel();
+    else {
+      state.ecaProjectBondReport = null;
+      resetEcaCopyState();
     }
     return;
   }
@@ -3894,6 +3910,13 @@ function recomputeReportAndRender(): void {
   } else {
     state.lifeSettlementReport = null;
     resetLifeSetCopyState();
+  }
+  const ecaPanel = document.getElementById("eca-panel");
+  if (ecaPanel && !ecaPanel.classList.contains("hidden")) {
+    recomputeAndRenderEcaPanel();
+  } else {
+    state.ecaProjectBondReport = null;
+    resetEcaCopyState();
   }
   // RT11-15: Keep #ixbrl-facts-view synced on materiality/rounding/recipe changes!
   if (state.ixbrlResult) {
@@ -5157,6 +5180,8 @@ function resetByodSessionState(): void {
   resetMusicCopyState();
   state.lifeSettlementReport = null;
   resetLifeSetCopyState();
+  state.ecaProjectBondReport = null;
+  resetEcaCopyState();
   document.getElementById("binder-panel")?.classList.add("hidden");
   document.getElementById("model-diff-panel")?.classList.add("hidden");
   document.getElementById("export-model-diff-xlsx-btn")?.classList.add("hidden");
@@ -6187,6 +6212,7 @@ function wireEvents(): void {
       closeElabsPanel();
       closeMusicPanel();
       closeLifeSetPanel();
+      closeEcaPanel();
       return;
     }
 
@@ -6894,6 +6920,7 @@ function wireEvents(): void {
   wireElabsPanelEvents();
   wireMusicPanelEvents();
   wireLifeSetPanelEvents();
+  wireEcaPanelEvents();
   wireDealRoomPanelEvents();
   wireManualSnipDrag();
 }
@@ -7098,6 +7125,8 @@ function resetAllEngineReportState(): void {
   resetMusicCopyState();
   state.lifeSettlementReport = null;
   resetLifeSetCopyState();
+  state.ecaProjectBondReport = null;
+  resetEcaCopyState();
   state.dealRoomReport = null;
   lastSensWorkbookFileName = "";
 }
@@ -9493,6 +9522,20 @@ function resetEnterpriseDrawersDomPart2(): void {
   if (lifeSetGrid) clearChildren(lifeSetGrid);
   const lifeSetTbody = document.getElementById("lifeset-checks-tbody");
   if (lifeSetTbody) clearChildren(lifeSetTbody);
+  document.getElementById("eca-panel")?.classList.add("hidden");
+  document.getElementById("open-eca-btn")?.setAttribute("aria-expanded", "false");
+  state.ecaProjectBondReport = null;
+  const ecaSummary = document.getElementById("eca-summary");
+  if (ecaSummary) ecaSummary.textContent = "";
+  const ecaExpBtn = document.getElementById("eca-export-xlsx-btn") as HTMLButtonElement | null;
+  if (ecaExpBtn) ecaExpBtn.disabled = true;
+  const ecaCopyBtn = document.getElementById("eca-copy-md-btn") as HTMLButtonElement | null;
+  resetEcaCopyState();
+  if (ecaCopyBtn) ecaCopyBtn.disabled = true;
+  const ecaGrid = document.getElementById("eca-summary-grid");
+  if (ecaGrid) clearChildren(ecaGrid);
+  const ecaTbody = document.getElementById("eca-checks-tbody");
+  if (ecaTbody) clearChildren(ecaTbody);
   const autoGrid = document.getElementById("auto-summary-grid");
   if (autoGrid) clearChildren(autoGrid);
   const autoTbody = document.getElementById("auto-checks-tbody");
@@ -48473,6 +48516,278 @@ function wireLifeSetPanelEvents(): void {
       if (gen === lifeSetCopyGen) {
         copyMdBtn.textContent = "Copy LifeSet Memo";
         showErrorBanner("Clipboard write blocked by browser — download LifeSet .xlsx instead.");
+      }
+    }
+  });
+}
+
+// ── v18.6.0 (Super-Engine #61 · 1,960 Canonical Functions): Institutional Export-Credit Agency (ECA) & Sovereign Project-Bond Drawer ──
+let ecaCopyGen = 0;
+let ecaCopyTimer: ReturnType<typeof setTimeout> | null = null;
+
+function resetEcaCopyState(): void {
+  ecaCopyGen++;
+  if (ecaCopyTimer) {
+    clearTimeout(ecaCopyTimer);
+    ecaCopyTimer = null;
+  }
+  const btn = document.getElementById("eca-copy-md-btn");
+  if (btn) btn.textContent = "Copy ECA Memo";
+}
+
+function closeEcaPanel(): void {
+  const panel = document.getElementById("eca-panel");
+  if (panel && !panel.classList.contains("hidden")) {
+    const restoreFocus = document.activeElement instanceof Node && panel.contains(document.activeElement);
+    panel.classList.add("hidden");
+    const openBtn = document.getElementById("open-eca-btn");
+    openBtn?.setAttribute("aria-expanded", "false");
+    resetEcaCopyState();
+    if (restoreFocus) (openBtn as HTMLButtonElement | null)?.focus();
+  }
+}
+
+function recomputeAndRenderEcaPanel(): void {
+  const summaryEl = document.getElementById("eca-summary");
+  const gridEl = document.getElementById("eca-summary-grid");
+  const tbody = document.getElementById("eca-checks-tbody");
+  const exportBtn = document.getElementById("eca-export-xlsx-btn") as HTMLButtonElement | null;
+  const copyBtn = document.getElementById("eca-copy-md-btn") as HTMLButtonElement | null;
+  if (!summaryEl || !gridEl || !tbody) return;
+  resetEcaCopyState();
+  clearChildren(gridEl);
+  clearChildren(tbody);
+
+  const activePdfRaw = state.pdfModel && (state.pdfModel.tables.length > 0 || state.pdfModel.narrativeClaims.length > 0) ? state.pdfModel : undefined;
+  const activePdf = activePdfRaw
+    ? applyTableScaleOverrides(activePdfRaw, state.tableScaleOverrides, state.roundingMode)
+    : undefined;
+  if (!state.xlsxModel && !activePdf) {
+    summaryEl.textContent = "Upload an Excel (.xlsx / .xlsm / .csv / .tsv) or PDF ECA Project-Bond model first.";
+    if (exportBtn) exportBtn.disabled = true;
+    if (copyBtn) copyBtn.disabled = true;
+    state.ecaProjectBondReport = null;
+    return;
+  }
+
+  const matDollars = Number(state.materialityMicro) / 1_000_000;
+  const matSelectEl = document.getElementById("materiality-select") as HTMLSelectElement | null;
+  const explicitZeroMat = Boolean(matSelectEl && (matSelectEl.value === "custom" || matSelectEl.value === "0") && matDollars === 0);
+  const opts = { materialityDollars: matDollars > 0 ? matDollars : explicitZeroMat ? 0 : undefined };
+  let report = state.xlsxModel
+    ? runEcaProjectBondAudit(state.xlsxModel, opts)
+    : runEcaProjectBondAudit(activePdf!, opts);
+  if (report.overallStatus === "INCOMPLETE" && state.xlsxModel && activePdf) {
+    const pdfRep = runEcaProjectBondAudit(activePdf, opts);
+    if (pdfRep.overallStatus !== "INCOMPLETE") report = pdfRep;
+  }
+  state.ecaProjectBondReport = report;
+
+  const cleanUiText = (s: string): string =>
+    s.replace(/[\x00-\x1f\x7f-\x9f\u00AD\u061C\u200B-\u200F\u2028-\u202E\u2060-\u2069\uFEFF]/g, "");
+
+  if (report.overallStatus === "INCOMPLETE") {
+    summaryEl.textContent = cleanUiText(report.warnings[0] || "No Export-Credit Agency (ECA) Project-Bond schedule detected.");
+    if (exportBtn) exportBtn.disabled = true;
+    if (copyBtn) copyBtn.disabled = true;
+    return;
+  }
+  if (exportBtn) exportBtn.disabled = false;
+  if (copyBtn) copyBtn.disabled = false;
+
+  const m = report.metrics;
+  const ccy = report.currency || "USD";
+  const ccySym =
+    ccy === "USD" ? "$" : ccy === "EUR" ? "€" : ccy === "GBP" ? "£" : ccy === "JPY" ? "¥" : ccy === "CAD" ? "C$" : ccy === "AUD" ? "A$" : ccy === "NZD" ? "NZ$" : ccy === "HKD" ? "HK$" : ccy === "SGD" ? "S$" : `${ccy} `;
+  const isZeroDec = ccy === "JPY" || ccy === "KRW";
+  const fm = (v?: number) => {
+    if (v === undefined || !Number.isFinite(v)) return "—";
+    const neg = v < 0;
+    const a = Math.abs(v);
+    const body = a >= 1e12 ? `${(a / 1e12).toFixed(2)}T` : a >= 1e9 ? `${(a / 1e9).toFixed(2)}B` : a >= 1e6 ? `${(a / 1e6).toFixed(2)}M` : a >= 1e3 ? `${(a / 1e3).toFixed(2)}K` : isZeroDec ? Math.round(a).toLocaleString("en-US") : a.toFixed(2);
+    return `${neg ? "-" : ""}${ccySym}${body}`;
+  };
+  const fp = (v?: number) => (v !== undefined && Number.isFinite(v) ? `${v.toFixed(2)}%` : "—");
+  const fx = (v?: number) => (v !== undefined && Number.isFinite(v) ? `${v.toFixed(2)}x` : "—");
+  const fy = (v?: number) => (v !== undefined && Number.isFinite(v) ? `${v.toFixed(1)} yrs` : "—");
+  const fmo = (v?: number) => (v !== undefined && Number.isFinite(v) ? `${v.toFixed(1)} mos` : "—");
+  const warnSuffix = report.warnings.length > 0 ? ` · ⚠ ${report.warnings.length} note${report.warnings.length === 1 ? "" : "s"}` : "";
+  summaryEl.textContent = `ECA Project Bond ${m.ecaScore}/100 (${m.ecaGrade}) · ${report.overallStatus} · Facility ${fm(m.totalExportFacility)} · Cover ${fp(m.ecaCoverPct)} · ADSCR ${fx(m.adscrX)} · Tenor ${fy(m.repaymentTenorYrs)} · ${report.passCount} Pass · ${report.warningCount} Watch · ${report.failCount} Fail${warnSuffix}`;
+
+  const cardSt = (list: EcaProjectBondReport["checks"]): "PASS" | "WARN" | "FAIL" | "N/A" =>
+    list.length === 0 ? "N/A" : list.some((c) => c.status === "FAIL") ? "FAIL" : list.some((c) => c.status === "WARN") ? "WARN" : "PASS";
+  const addCard = (title: string, status: "PASS" | "WARN" | "FAIL" | "N/A", lines: string[]) => {
+    const card = el("div", "covenant-card");
+    const head = el("div", "covenant-card-head");
+    head.appendChild(el("strong", "", title));
+    head.appendChild(
+      el(
+        "span",
+        `sev-badge ${status === "FAIL" ? "sev-red" : status === "WARN" ? "sev-amber" : status === "N/A" ? "" : "sev-green"}`,
+        status === "WARN" ? "WATCH" : status,
+      ),
+    );
+    card.appendChild(head);
+    for (const ln of lines) card.appendChild(el("div", "mono-sm", ln));
+    gridEl.appendChild(card);
+  };
+
+  const cErr = report.checks.filter((c) => c.kind === "ECA_FORMULA_INTEGRITY" && c.status === "FAIL");
+  const cOecd = report.checks.filter((c) => c.kind === "ECA_OECD_COVER");
+  const cPrc = report.checks.filter((c) => c.kind === "ECA_PRICING_COVERAGE");
+  const cSov = report.checks.filter((c) => c.kind === "ECA_SOVEREIGN_TENOR");
+  const cSyn = report.checks.filter((c) => c.kind === "ECA_SYNDICATE_SCHEDULE");
+
+  if (cErr.length > 0) {
+    addCard("Formula & OECD Bounds Gate", "FAIL", [
+      `${cErr.length} integrity check failed on ECA Project-Bond sheets`,
+      "Export-credit agency guarantee sign-off & financial close blocked",
+    ]);
+  }
+  addCard("OECD Cover & Down Payment", cardSt(cOecd), [
+    `Contract: ${fm(m.exportContractValue)} · Down Pay: ${fm(m.buyerDownPayment)} (${fp(m.downPaymentPct)})`,
+    `Facility: ${fm(m.totalExportFacility)} · ECA Covered: ${fm(m.ecaCoveredTranche)} (${fp(m.ecaCoverPct)})`,
+  ]);
+  addCard("CIRR Pricing, Coverage & DSRA", cardSt(cPrc), [
+    `All-In Cost: ${fp(m.allInFundingCostPct)} · CIRR: ${fp(m.cirrBaseRatePct)} · ECA Prem: ${fp(m.annualizedEcaPremiumPct)}`,
+    `ADSCR: ${fx(m.adscrX)} · LLCR: ${fx(m.llcrX)} · DSRA: ${fm(m.dsraBalance)} (${fmo(m.dsraCoverageMonths)})`,
+  ]);
+  addCard("Sovereign Credit & OECD Tenor", cardSt(cSov), [
+    `Political Cover: ${fp(m.politicalRiskCoverPct)} · Sov 5Y CDS: ${m.sovereignCdsBps !== undefined ? `${Math.round(m.sovereignCdsBps)} bps` : "—"}`,
+    `Repayment Tenor: ${fy(m.repaymentTenorYrs)}`,
+  ]);
+  if (cSyn.length > 0) {
+    addCard("Multi-ECA Syndicate Schedule", cardSt(cSyn), [
+      `Tranches: ${m.trancheCount} · Sum Principal: ${fm(m.scheduleSumPrincipal)} · Sum Covered: ${fm(m.scheduleSumCovered)}`,
+      `Max Single ECA Share: ${fp(m.maxAgencySharePct)}`,
+    ]);
+  }
+  if (report.warnings.length > 0) {
+    addCard("Audit Scope Notes", "WARN", report.warnings.slice(0, 4).map(cleanUiText));
+  }
+
+  const fmtVal = (v: number | undefined, unit: EcaProjectBondReport["checks"][number]["unit"]) => {
+    if (v === undefined || !Number.isFinite(v)) return "—";
+    if (unit === "PCT") return `${v.toFixed(2)}%`;
+    if (unit === "MULT") return `${v.toFixed(2)}x`;
+    if (unit === "YEARS") return `${v.toFixed(1)} yrs`;
+    if (unit === "MONTHS") return `${v.toFixed(1)} mos`;
+    if (unit === "BPS") return `${Math.round(v)} bps`;
+    if (unit === "COUNT") return v.toLocaleString("en-US", { maximumFractionDigits: 0 });
+    return fm(v);
+  };
+
+  const validSheetNames = new Set((state.xlsxModel?.sheets ?? []).map((s) => s.name.toLowerCase()));
+  for (const c of report.checks) {
+    const tr = el("tr");
+    tr.appendChild(el("td", "mono-sm", cleanUiText(c.id)));
+    const tdDesc = el("td");
+    tdDesc.appendChild(el("div", "fw-600", cleanUiText(c.title)));
+    tdDesc.appendChild(el("div", "mono-sm muted", cleanUiText(c.detail)));
+    tr.appendChild(tdDesc);
+    tr.appendChild(el("td", "mono-sm", fmtVal(c.expectedValue, c.unit)));
+    tr.appendChild(el("td", "mono-sm", fmtVal(c.actualValue, c.unit)));
+    const tdRefs = el("td");
+    const seenRefKeys = new Set<string>();
+    const uniqRefs = c.refs.filter((r) => {
+      const k = `${r.sourceKind ?? "xlsx"}:${r.sheet}!${r.address}`;
+      if (seenRefKeys.has(k)) return false;
+      seenRefKeys.add(k);
+      return true;
+    });
+    if (uniqRefs.length === 0) {
+      tdRefs.appendChild(el("span", "mono-sm muted", "—"));
+    } else {
+      uniqRefs.forEach((r, idx) => {
+        if (idx > 0) tdRefs.appendChild(document.createTextNode(" "));
+        if (r.sourceKind !== "pdf" && validSheetNames.has(r.sheet.toLowerCase())) {
+          const btn = el("button", "cell-jump-btn mono-sm", cleanUiText(`${r.sheet}!${r.address}`));
+          btn.type = "button";
+          btn.addEventListener("click", () => jumpToWorkbookCell(r.sheet, r.address));
+          tdRefs.appendChild(btn);
+        } else {
+          const refText = r.sourceKind === "pdf" ? `${r.sheet} (${r.address})` : `${r.sheet}!${r.address}`;
+          tdRefs.appendChild(el("span", "mono-sm muted", cleanUiText(refText)));
+        }
+      });
+    }
+    tr.appendChild(tdRefs);
+    const tdSt = el("td");
+    tdSt.appendChild(
+      el(
+        "span",
+        `sev-badge ${c.status === "FAIL" ? "sev-red" : c.status === "WARN" ? "sev-amber" : "sev-green"}`,
+        c.status === "WARN" ? "WATCH" : c.status,
+      ),
+    );
+    tr.appendChild(tdSt);
+    tbody.appendChild(tr);
+  }
+}
+
+function wireEcaPanelEvents(): void {
+  const openBtn = document.getElementById("open-eca-btn");
+  const closeBtn = document.getElementById("close-eca-btn");
+  const panel = document.getElementById("eca-panel");
+  const exportXlsxBtn = document.getElementById("eca-export-xlsx-btn");
+  const copyMdBtn = document.getElementById("eca-copy-md-btn");
+
+  openBtn?.addEventListener("click", () => {
+    if (!panel) return;
+    const isHidden = panel.classList.contains("hidden");
+    if (isHidden) {
+      panel.classList.remove("hidden");
+      openBtn.setAttribute("aria-expanded", "true");
+      recomputeAndRenderEcaPanel();
+    } else {
+      closeEcaPanel();
+    }
+  });
+  closeBtn?.addEventListener("click", () => closeEcaPanel());
+
+  exportXlsxBtn?.addEventListener("click", () => {
+    if (!state.ecaProjectBondReport) recomputeAndRenderEcaPanel();
+    if (!state.ecaProjectBondReport || state.ecaProjectBondReport.overallStatus === "INCOMPLETE") return;
+    try {
+      const bytes = exportEcaProjectBondAuditXlsx(state.ecaProjectBondReport, state.engagement);
+      const base =
+        state.ecaProjectBondReport.sourceName
+          .replace(/\.(?:xlsx|xlsm|csv|tsv|pdf)$/i, "")
+          .replace(/[^A-Za-z0-9._-]+/g, "_")
+          .replace(/^\.+/, "")
+          .slice(0, 48) || "eca_project_bond";
+      triggerDownload(bytes, `${base}_ECA_Audit.xlsx`, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+    } catch (err) {
+      showErrorBanner(`ECA .xlsx export failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  });
+
+  copyMdBtn?.addEventListener("click", async () => {
+    if (!state.ecaProjectBondReport) recomputeAndRenderEcaPanel();
+    if (!state.ecaProjectBondReport || state.ecaProjectBondReport.overallStatus === "INCOMPLETE") return;
+    const gen = ++ecaCopyGen;
+    if (ecaCopyTimer) {
+      clearTimeout(ecaCopyTimer);
+      ecaCopyTimer = null;
+    }
+    const md = renderEcaProjectBondMarkdown(state.ecaProjectBondReport, state.engagement)
+      .replace(/\r\n?/g, "\n")
+      .replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f\u00AD\u061C\u200B-\u200F\u2028-\u202E\u2060-\u2069\uFEFF]/g, "?");
+    copyMdBtn.textContent = "Copy ECA Memo";
+    try {
+      await navigator.clipboard.writeText(md);
+      if (gen !== ecaCopyGen || panel?.classList.contains("hidden")) return;
+      copyMdBtn.textContent = "Copied ECA Memo ✓";
+      if (ecaCopyTimer) clearTimeout(ecaCopyTimer);
+      ecaCopyTimer = setTimeout(() => {
+        if (gen !== ecaCopyGen) return;
+        copyMdBtn.textContent = "Copy ECA Memo";
+        ecaCopyTimer = null;
+      }, 2000);
+    } catch {
+      if (gen === ecaCopyGen) {
+        copyMdBtn.textContent = "Copy ECA Memo";
+        showErrorBanner("Clipboard write blocked by browser — download ECA .xlsx instead.");
       }
     }
   });

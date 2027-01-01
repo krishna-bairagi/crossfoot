@@ -304,6 +304,7 @@ import {
   type EquipmentLeaseAbsReport,
   type MusicCatalogReport,
   type LifeSettlementReport,
+  type EcaProjectBondReport,
   type SaasCohortAuditReport,
   type EngagementMetadata,
   type ForensicAuditReport,
@@ -26763,5 +26764,175 @@ export function exportLifeSettlementAuditXlsx(
   return buildCleanXlsxBytes([
     { name: "_Crossfoot_LifeSet_Audit", rows: [...metaRows, ...summaryRows, ...checkRows, ...warningRows] },
     { name: "_Crossfoot_LifeSet_Policies", rows: policyRows },
+  ]);
+}
+
+/**
+ * v18.6.0 (61st Enterprise Super-Engine · 1,960 Canonical Functions):
+ * Export Institutional Export-Credit Agency (ECA) & Sovereign-Guaranteed Project-Bond Audit to a live-formula 2-tab `.xlsx` workbook
+ * (`_Crossfoot_ECA_Audit` with live `=COUNTA`/`=COUNTIF`/`=IF` + `_Crossfoot_ECA_Tranches` with live `=SUM`).
+ */
+export function exportEcaProjectBondAuditXlsx(
+  report: EcaProjectBondReport,
+  engagement?: EngagementMetadata,
+): Uint8Array {
+  const safeText = (v: unknown): string => {
+    const clean = String(v ?? "")
+      .replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g, " ")
+      .replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f\u00AD\u061C\u200B-\u200F\u2028-\u202E\u2060-\u2069\uFEFF]/g, "")
+      .replace(/\s+/g, " ")
+      .trim()
+      .slice(0, 32_760);
+    return /^[=+\-@\t\r]/.test(clean) ? `'${clean}` : clean;
+  };
+  const ccy = report.currency || "USD";
+  const isZeroDec = ccy === "JPY" || ccy === "KRW";
+  const moneyStyleIdx = ccy === "USD" ? 7 : isZeroDec ? 8 : 5;
+  const pctStyleIdx = 4;
+  const numStyleIdx = 5;
+  const intStyleIdx = 8;
+
+  const moneyCell = (v: number | undefined): SimpleSheetInput["rows"][number][number] =>
+    v !== undefined && Number.isFinite(v) ? { value: isZeroDec ? Math.round(v) : v, styleIdx: moneyStyleIdx } : "—";
+  const pctCell = (v: number | undefined): SimpleSheetInput["rows"][number][number] =>
+    v !== undefined && Number.isFinite(v) ? { value: v / 100, styleIdx: pctStyleIdx } : "—";
+  const numCell = (v: number | undefined): SimpleSheetInput["rows"][number][number] =>
+    v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: numStyleIdx } : "—";
+
+  const m = report.metrics;
+  const metaRows: SimpleSheetInput["rows"] = [
+    ["Crossfoot Institutional Export-Credit Agency (ECA) & Sovereign Project-Bond Audit", `v${report.version}`],
+    ["Project / Sovereign Borrower", safeText(engagement?.clientName || report.sourceName)],
+    ["Period / Currency", safeText(`${engagement?.engagementPeriod || report.periodLabel} (${ccy})`)],
+    ["Prepared By / Reviewer", safeText(`${engagement?.preparedBy || "Crossfoot Engine"} / ${engagement?.reviewer || "Export & Project Finance"}`)],
+    ["ECA Integrity Score / Verdict", `${m.ecaScore}/100 (${m.ecaGrade}) · ${report.overallStatus}`],
+    ["Export Contract Value / Buyer Down Payment / Down Payment (%) / Total Export Facility", moneyCell(m.exportContractValue), moneyCell(m.buyerDownPayment), pctCell(m.downPaymentPct), moneyCell(m.totalExportFacility)],
+    ["ECA Covered Tranche / Commercial Tranche / ECA Cover (%) / Repayment Tenor (yrs)", moneyCell(m.ecaCoveredTranche), moneyCell(m.commercialTranche), pctCell(m.ecaCoverPct), numCell(m.repaymentTenorYrs)],
+    [],
+  ];
+
+  const firstCheckRow = metaRows.length + 13; // 21
+  const lastCheckRow = Math.max(firstCheckRow, firstCheckRow + report.checks.length - 1);
+  const hasChecks = report.checks.length > 0;
+  const fTotal = hasChecks ? `=COUNTA(A${firstCheckRow}:A${lastCheckRow})` : "=0";
+  const fPass = hasChecks ? `=COUNTIF(F${firstCheckRow}:F${lastCheckRow},"PASS")` : "=0";
+  const fWarn = hasChecks ? `=COUNTIF(F${firstCheckRow}:F${lastCheckRow},"WARN")` : "=0";
+  const fFail = hasChecks ? `=COUNTIF(F${firstCheckRow}:F${lastCheckRow},"FAIL")` : "=0";
+
+  const summaryRows: SimpleSheetInput["rows"] = [
+    ["Metric", "Value", "Formula / Notes"],
+    ["Total Checks Evaluated", { formula: fTotal, value: report.checks.length }, "Live COUNTA over ECA Project-Bond proof ledger"],
+    ["PASS Checks", { formula: fPass, value: report.passCount }, "Live COUNTIF = PASS"],
+    ["WATCH Checks", { formula: fWarn, value: report.warningCount }, "Live COUNTIF = WARN"],
+    ["FAIL Checks", { formula: fFail, value: report.failCount }, "Live COUNTIF = FAIL"],
+    ["Live Formula Verdict", { formula: `=IF(B10=0,"INCOMPLETE",IF(B13>0,"FAIL",IF(B12>0,"WARN","PASS")))`, value: report.overallStatus }, "Auto-recalculates in Excel & Calc"],
+    ["CIRR Base Rate (%) / Commercial Margin (%) / ECA Premium (%) / All-In Funding Cost (%)", pctCell(m.cirrBaseRatePct), pctCell(m.commercialMarginPct), pctCell(m.annualizedEcaPremiumPct), pctCell(m.allInFundingCostPct)],
+    ["CFADS / Annual Debt Service / ADSCR (x) / LLCR (x)", moneyCell(m.cfads), moneyCell(m.annualDebtService), numCell(m.adscrX), numCell(m.llcrX)],
+    ["DSRA Balance / DSRA Coverage (mos) / Political Risk Cover (%) / Sovereign 5Y CDS (bps)", moneyCell(m.dsraBalance), numCell(m.dsraCoverageMonths), pctCell(m.politicalRiskCoverPct), m.sovereignCdsBps !== undefined && Number.isFinite(m.sovereignCdsBps) ? { value: Math.round(m.sovereignCdsBps), styleIdx: intStyleIdx } : "—"],
+    ["Tranche Count / Schedule Sum Principal / Schedule Sum Covered / Max Agency Share (%)", { value: m.trancheCount, styleIdx: intStyleIdx }, moneyCell(m.scheduleSumPrincipal), moneyCell(m.scheduleSumCovered), pctCell(m.maxAgencySharePct)],
+    [],
+    ["Check ID", "Category", "Proof / Check", "Expected", "Actual", "Status", "Source Refs", "Detail"],
+  ];
+
+  const metricCell = (
+    v: number | undefined,
+    u: EcaProjectBondReport["checks"][number]["unit"],
+  ): SimpleSheetInput["rows"][number][number] => {
+    if (v === undefined || !Number.isFinite(v)) return "—";
+    if (u === "MONEY") return { value: isZeroDec ? Math.round(v) : v, styleIdx: moneyStyleIdx };
+    if (u === "PCT") return { value: v / 100, styleIdx: pctStyleIdx };
+    if (u === "MULT" || u === "YEARS" || u === "MONTHS") return { value: v, styleIdx: numStyleIdx };
+    if (u === "BPS") return { value: Math.round(v), styleIdx: intStyleIdx };
+    return { value: Math.trunc(v), styleIdx: intStyleIdx };
+  };
+
+  const checkRows: SimpleSheetInput["rows"] = report.checks.map((c) => {
+    const uniqRefs = [...new Set(c.refs.map((r) => (r.sourceKind === "pdf" ? `${r.sheet} (${r.address})` : `${r.sheet}!${r.address}`)))];
+    return [
+      safeText(c.id),
+      safeText(c.category),
+      safeText(c.title),
+      metricCell(c.expectedValue, c.unit),
+      metricCell(c.actualValue, c.unit),
+      safeText(c.status),
+      safeText(uniqRefs.join(", ") || "—"),
+      safeText(c.detail),
+    ];
+  });
+
+  const trancheRows: SimpleSheetInput["rows"] = [
+    ["Tranche / Series", "ECA Guarantor", "Sovereign Rating", safeText(`Principal (${ccy})`), safeText(`ECA Covered (${ccy})`), "Cover (%)", "Tenor (Yrs)"],
+  ];
+
+  if (report.tranches.length > 0) {
+    const grouped = new Map<number, typeof report.tranches>();
+    for (const tr of report.tranches) {
+      const k = tr.tableIdx ?? 0;
+      const arr = grouped.get(k) ?? [];
+      arr.push(tr);
+      grouped.set(k, arr);
+    }
+    const multiTbl = grouped.size > 1;
+    let curRow = 2;
+    let tblNum = 0;
+    for (const [, rows] of grouped.entries()) {
+      tblNum++;
+      const firstRow = curRow;
+      let sumPrin = 0;
+      let hasPrin = false;
+      let sumCov = 0;
+      let hasCov = false;
+      for (const tr of rows) {
+        if (tr.principal !== undefined && Number.isFinite(tr.principal)) {
+          sumPrin += isZeroDec ? Math.round(tr.principal) : tr.principal;
+          hasPrin = true;
+        }
+        if (tr.ecaCoveredAmt !== undefined && Number.isFinite(tr.ecaCoveredAmt)) {
+          sumCov += isZeroDec ? Math.round(tr.ecaCoveredAmt) : tr.ecaCoveredAmt;
+          hasCov = true;
+        }
+        trancheRows.push([
+          safeText(tr.trancheName),
+          safeText(tr.agency ?? "—"),
+          safeText(tr.sovereignRating ?? "—"),
+          moneyCell(tr.principal),
+          moneyCell(tr.ecaCoveredAmt),
+          pctCell(tr.coverPct),
+          numCell(tr.tenorYrs),
+        ]);
+        curRow++;
+      }
+      const lastRow = curRow - 1;
+      trancheRows.push([
+        multiTbl ? `Total Export Facility (Schedule ${tblNum})` : "Total Export Facility",
+        "—",
+        "—",
+        hasPrin ? { formula: `=SUM(D${firstRow}:D${lastRow})`, value: isZeroDec ? Math.round(sumPrin) : sumPrin, styleIdx: moneyStyleIdx } : "—",
+        hasCov ? { formula: `=SUM(E${firstRow}:E${lastRow})`, value: isZeroDec ? Math.round(sumCov) : sumCov, styleIdx: moneyStyleIdx } : "—",
+        "—",
+        "—",
+      ]);
+      curRow++;
+    }
+  } else {
+    trancheRows.push([
+      "Consolidated ECA Facility (No Syndicate Schedule)",
+      "—",
+      "—",
+      moneyCell(m.totalExportFacility),
+      moneyCell(m.ecaCoveredTranche),
+      pctCell(m.ecaCoverPct),
+      numCell(m.repaymentTenorYrs),
+    ]);
+  }
+
+  const warningRows: SimpleSheetInput["rows"] =
+    report.warnings.length > 0
+      ? [[], ["Warnings / Scope Notes", "Detail"], ...report.warnings.map((w, i) => [`WARN-${i + 1}`, safeText(w)])]
+      : [];
+
+  return buildCleanXlsxBytes([
+    { name: "_Crossfoot_ECA_Audit", rows: [...metaRows, ...summaryRows, ...checkRows, ...warningRows] },
+    { name: "_Crossfoot_ECA_Tranches", rows: trancheRows },
   ]);
 }
