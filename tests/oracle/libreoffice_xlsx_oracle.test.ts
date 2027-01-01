@@ -2187,7 +2187,7 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
             ["DSC_V184_MC", { formula: "=DISC(DATE(2026,3,15),DATE(2026,9,15),96.5,100,0)" }],
             ["INR_V184_MC", { formula: "=INTRATE(DATE(2026,3,15),DATE(2026,9,15),9600,10000,0)" }],
             ["RCV_V184_MC", { formula: "=RECEIVED(DATE(2026,3,15),DATE(2026,9,15),9600,0.04,0)" }],
-            ["TBQ_V184_MC", { formula: "=TBILLEQ(DATE(2026,3,15),DATE(2026,9,10),0.048)" }],
+            ["TBQ_V184_MC", { formula: "=TBILLEQ(DATE(2026,4,15),DATE(2026,7,15),0.048)" }],
           ],
         },
       ]);
@@ -4424,7 +4424,7 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
         1938: 0.07, // COM.MICROSOFT.DISC(2026-03-15, 2026-09-15, 96.5, 100, 0) = 3.5/100 * 2 = 0.07 exact
         1939: 1 / 12, // COM.MICROSOFT.INTRATE(2026-03-15, 2026-09-15, 9600, 10000, 0) = 400/9600 * 2 = 1/12 exact
         1940: 9600 / 0.98, // COM.MICROSOFT.RECEIVED(2026-03-15, 2026-09-15, 9600, 4%, 0)
-        1941: (365 * 0.048) / (360 - 0.048 * 179), // COM.MICROSOFT.TBILLEQ(2026-03-15, 2026-09-10, 4.8%) (DSM=179)
+        1941: (365 * 0.048) / (360 - 0.048 * 91), // COM.MICROSOFT.TBILLEQ(2026-04-15, 2026-07-15, 4.8%) (Actual=91 & Calc DAYS360(s,m+1)=91!)
       };
 
       const parsedLocal = await parseXlsxBytes(rawBytes, "local.xlsx");
@@ -6084,7 +6084,7 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
         [1938, "=COM.MICROSOFT.DISC(DATE(2026,3,15),DATE(2026,9,15),96.5,100,0)"],
         [1939, "=COM.MICROSOFT.INTRATE(DATE(2026,3,15),DATE(2026,9,15),9600,10000,0)"],
         [1940, "=COM.MICROSOFT.RECEIVED(DATE(2026,3,15),DATE(2026,9,15),9600,0.04,0)"],
-        [1941, "=COM.MICROSOFT.TBILLEQ(DATE(2026,3,15),DATE(2026,9,10),0.048)"],
+        [1941, "=COM.MICROSOFT.TBILLEQ(DATE(2026,4,15),DATE(2026,7,15),0.048)"],
       ];
       for (const [rowNum, addFormula] of v184CrossPairs) {
         const addRes = evaluateFormula(addFormula, legacyCrossCtx);

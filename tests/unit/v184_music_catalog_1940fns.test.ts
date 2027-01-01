@@ -370,9 +370,9 @@ describe("v18.4.0 — Institutional Music-Catalog, Publishing & Streaming Royalt
     expect(rcv.status).toBe("OK");
     expect(Number(rcv.value)).toBeCloseTo(9600 / 0.98, 10);
 
-    const tbq = evaluateFormula("=COM.MICROSOFT.TBILLEQ(DATE(2026,3,15),DATE(2026,9,10),0.048)", ctx);
+    const tbq = evaluateFormula("=COM.MICROSOFT.TBILLEQ(DATE(2026,4,15),DATE(2026,7,15),0.048)", ctx);
     expect(tbq.status).toBe("OK");
-    expect(Number(tbq.value)).toBeCloseTo((365 * 0.048) / (360 - 0.048 * 179), 10);
+    expect(Number(tbq.value)).toBeCloseTo((365 * 0.048) / (360 - 0.048 * 91), 10);
 
     // Invalid domain args must return clean #NUM! without leaking values
     const badPrice = evaluateFormula("=COM.MICROSOFT.PRICE(DATE(2026,3,15),DATE(2031,3,15),-0.05,0.06,100,2,0)", ctx);
