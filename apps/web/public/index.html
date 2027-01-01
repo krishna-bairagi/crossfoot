@@ -410,6 +410,7 @@
         <button id="open-semifab-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="semifab-panel" title="Audit Institutional Semiconductor-Fab, CHIPS-Act Grant &amp; EUV Tool-CapEx Financing Models (Sources &amp; Uses CapEx Bridge, CHIPS Direct Grant + §48D ITC Subsidy Stack, EUV Tool-CapEx Intensity, Wafer-Fab Utilization, Leading-Edge Die Yield, Take-or-Pay Offtake Coverage, Project-Debt DSCR &amp; WSPM/Offtaker Concentration — Super-Engine #66 · 2,010 CANONICAL Fns!!)">Semi Fab</button>
         <button id="open-bess-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="bess-panel" title="Audit Institutional Battery-Energy-Storage (BESS), Grid-Scale Arbitrage &amp; Tolling Project-Finance Models (MW×Hrs=MWh Bridge, $/kWh CapEx, Tolling Revenue Floor, Round-Trip Efficiency, Cell Degradation, Augmentation Reserve, §48E Standalone ITC, Project DSCR &amp; ISO Concentration — Super-Engine #67 · 2,020 CANONICAL Fns!!)">BESS Storage</button>
         <button id="open-tower-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="tower-panel" title="Audit Institutional Telecom-Tower, Subsea-Fiber &amp; Digital-Infra ABS Models (Tenancy Ratio, Site Leasing Revenue Stack, Tower Cash Flow Margin, MLA WALT, Escalator, Ground-Lease Control, Maint CapEx, ABS DSCR &amp; LTV, Single-MNO Concentration — Super-Engine #68 · 2,030 CANONICAL Fns!!)">Tower ABS</button>
+        <button id="open-hydrogen-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="hydrogen-panel" title="Audit Institutional Green-Hydrogen, Clean-Ammonia &amp; Carbon-Capture (§45V / §45Q) Project-Finance Models (Electrolyzer Mass-Balance Physics, SEC kWh/kg, Statutory IRA §45V CI Tier Cap, LCOH Unit Margin, Take-or-Pay Offtake Floor, WALT, Project DSCR &amp; Offtaker Concentration — Super-Engine #69 · 2,040 CANONICAL Fns!!)">H2 &amp; §45V/Q</button>
         <button id="open-dealroom-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="dealroom-panel" title="Run Unified 100-Pillar Institutional IC Deal-Room Diligence Suite &amp; Composite Score">IC Deal-Room Suite</button>
         <button id="open-model-diff-btn" class="mini-btn" type="button" title="Compare Excel Model v1 vs v2 cell-by-cell & formula-by-formula">Excel v1 vs v2 Diff</button>
         <button id="rollover-btn" class="mini-btn hidden" type="button">Compare Prior Q3 (Rollover)</button>
@@ -5707,6 +5708,37 @@
       </div>
     </section>
 
+    <!-- v19.4.0 (2,040 CANONICAL FUNCTIONS!! · 69th ENTERPRISE SUPER-ENGINE!!): Interactive Green-Hydrogen, Clean-Ammonia & Carbon-Capture (§45V / §45Q) Drawer -->
+    <section id="hydrogen-panel" class="panel hydrogen-panel hidden" role="region" aria-label="Institutional Green-Hydrogen, Clean-Ammonia &amp; Carbon-Capture (§45V / §45Q) Audit">
+      <div class="panel-head">
+        <div class="pane-controls">
+          <h2>Green-Hydrogen, Clean-Ammonia &amp; Carbon-Capture (§45V / §45Q) Audit</h2>
+          <span id="hydrogen-summary" class="mono-sm" aria-live="polite"></span>
+        </div>
+        <div class="pane-controls">
+          <button id="hydrogen-export-xlsx-btn" class="mini-btn" type="button" disabled>H2 .xlsx</button>
+          <button id="hydrogen-copy-md-btn" class="mini-btn" type="button" disabled>Copy H2 Memo</button>
+          <button id="close-hydrogen-btn" class="mini-btn" type="button">Close</button>
+        </div>
+      </div>
+      <div id="hydrogen-summary-grid" class="covenants-grid"></div>
+      <div class="table-wrap">
+        <table class="audit-table">
+          <thead>
+            <tr>
+              <th>ID</th>
+              <th>Electrolyzer Physics, SEC, CapEx/Funding, Statutory §45V/§45Q CI Tier, LCOH Unit Margin, Take-or-Pay Offtake, DSCR &amp; Offtaker Concentration</th>
+              <th>Expected</th>
+              <th>Actual</th>
+              <th>Cells</th>
+              <th>Status</th>
+            </tr>
+          </thead>
+          <tbody id="hydrogen-checks-tbody"></tbody>
+        </table>
+      </div>
+    </section>
+
     <!-- v3.0.0 / v12.2.0: Unified 100-Pillar Institutional IC Deal-Room Diligence Suite Drawer (100×1% = 100% EXACT!) -->
     <section id="dealroom-panel" class="panel dealroom-panel hidden">
       <div class="panel-head">
@@ -5982,7 +6014,7 @@
   </div>
 
   <footer class="footer">
-    <div><strong>Crossfoot v19.3.0</strong> &mdash; Automated mathematical tie-out (not a GAAP audit opinion or attestation). 100% client-side verification (<code>CSP connect-src 'none'</code>).</div>
+    <div><strong>Crossfoot v19.4.0</strong> &mdash; Automated mathematical tie-out (not a GAAP audit opinion or attestation). 100% client-side verification (<code>CSP connect-src 'none'</code>).</div>
   </footer>
 
   <script type="module" src="./main.js"></script>

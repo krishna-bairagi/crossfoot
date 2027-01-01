@@ -430,6 +430,8 @@ import {
   runBessStorageAudit,
   renderTelecomTowerMarkdown,
   runTelecomTowerAudit,
+  renderCleanHydrogenMarkdown,
+  runCleanHydrogenAudit,
   formatChemUnitMoney,
   buildSaasAuditMemoMarkdown,
   buildSignOffLedgerCsv,
@@ -722,6 +724,7 @@ import {
   type SemiconductorFabReport,
   type BessStorageReport,
   type TelecomTowerReport,
+  type CleanHydrogenReport,
   type ReviewerSignOff,
   type RoundingMode,
   type SaasCohortAuditReport,
@@ -904,6 +907,7 @@ import {
   exportSemiconductorFabAuditXlsx,
   exportBessStorageAuditXlsx,
   exportTelecomTowerAuditXlsx,
+  exportCleanHydrogenAuditXlsx,
   exportSaasCohortAuditXlsx,
   exportSensitivityXlsx,
   exportSurgicalAuditedXlsx,
@@ -1175,6 +1179,7 @@ interface StudioState {
   semiconductorFabReport: SemiconductorFabReport | null;
   bessStorageReport: BessStorageReport | null;
   telecomTowerReport: TelecomTowerReport | null;
+  cleanHydrogenReport: CleanHydrogenReport | null;
   dealRoomReport: DealRoomDiligenceReport | null;
   activeExcelRiskKind: string | null;
   excelRiskCursor: number;
@@ -1389,6 +1394,7 @@ const state: StudioState = {
   semiconductorFabReport: null,
   bessStorageReport: null,
   telecomTowerReport: null,
+  cleanHydrogenReport: null,
   dealRoomReport: null,
   activeExcelRiskKind: null,
   excelRiskCursor: 0,
@@ -2198,6 +2204,8 @@ async function switchActiveBinderDoc(idx: number): Promise<void> {
   resetBessCopyState();
   state.telecomTowerReport = null;
   resetTowerCopyState();
+  state.cleanHydrogenReport = null;
+  resetHydrogenCopyState();
   divRecapCopyGen++;
   if (divRecapCopyTimer) {
     clearTimeout(divRecapCopyTimer);
@@ -2472,6 +2480,8 @@ async function loadSamplePack(packId: string, opts?: { preserveBanner?: boolean 
   resetBessCopyState();
   state.telecomTowerReport = null;
   resetTowerCopyState();
+  state.cleanHydrogenReport = null;
+  resetHydrogenCopyState();
   document.getElementById("binder-panel")?.classList.add("hidden");
   document.getElementById("model-diff-panel")?.classList.add("hidden");
   document.getElementById("export-model-diff-xlsx-btn")?.classList.add("hidden");
@@ -2953,6 +2963,12 @@ function recomputeReportAndRender(): void {
     else {
       state.telecomTowerReport = null;
       resetTowerCopyState();
+    }
+    const h2PanelSolo = document.getElementById("hydrogen-panel");
+    if (h2PanelSolo && !h2PanelSolo.classList.contains("hidden")) recomputeAndRenderHydrogenPanel();
+    else {
+      state.cleanHydrogenReport = null;
+      resetHydrogenCopyState();
     }
     return;
   }
@@ -4078,6 +4094,13 @@ function recomputeReportAndRender(): void {
   } else {
     state.telecomTowerReport = null;
     resetTowerCopyState();
+  }
+  const h2Panel = document.getElementById("hydrogen-panel");
+  if (h2Panel && !h2Panel.classList.contains("hidden")) {
+    recomputeAndRenderHydrogenPanel();
+  } else {
+    state.cleanHydrogenReport = null;
+    resetHydrogenCopyState();
   }
   // RT11-15: Keep #ixbrl-facts-view synced on materiality/rounding/recipe changes!
   if (state.ixbrlResult) {
@@ -5357,6 +5380,8 @@ function resetByodSessionState(): void {
   resetBessCopyState();
   state.telecomTowerReport = null;
   resetTowerCopyState();
+  state.cleanHydrogenReport = null;
+  resetHydrogenCopyState();
   document.getElementById("binder-panel")?.classList.add("hidden");
   document.getElementById("model-diff-panel")?.classList.add("hidden");
   document.getElementById("export-model-diff-xlsx-btn")?.classList.add("hidden");
@@ -6395,6 +6420,7 @@ function wireEvents(): void {
       closeSemiFabPanel();
       closeBessPanel();
       closeTowerPanel();
+      closeHydrogenPanel();
       return;
     }
 
@@ -7110,6 +7136,7 @@ function wireEvents(): void {
   wireSemiFabPanelEvents();
   wireBessPanelEvents();
   wireTowerPanelEvents();
+  wireHydrogenPanelEvents();
   wireDealRoomPanelEvents();
   wireManualSnipDrag();
 }
@@ -7330,6 +7357,8 @@ function resetAllEngineReportState(): void {
   resetBessCopyState();
   state.telecomTowerReport = null;
   resetTowerCopyState();
+  state.cleanHydrogenReport = null;
+  resetHydrogenCopyState();
   state.dealRoomReport = null;
   lastSensWorkbookFileName = "";
 }
@@ -9837,6 +9866,20 @@ function resetEnterpriseDrawersDomPart2(): void {
   if (towerGrid) clearChildren(towerGrid);
   const towerTbody = document.getElementById("tower-checks-tbody");
   if (towerTbody) clearChildren(towerTbody);
+  document.getElementById("hydrogen-panel")?.classList.add("hidden");
+  document.getElementById("open-hydrogen-btn")?.setAttribute("aria-expanded", "false");
+  state.cleanHydrogenReport = null;
+  const h2Summary = document.getElementById("hydrogen-summary");
+  if (h2Summary) h2Summary.textContent = "";
+  const h2ExpBtn = document.getElementById("hydrogen-export-xlsx-btn") as HTMLButtonElement | null;
+  if (h2ExpBtn) h2ExpBtn.disabled = true;
+  const h2CopyBtn = document.getElementById("hydrogen-copy-md-btn") as HTMLButtonElement | null;
+  resetHydrogenCopyState();
+  if (h2CopyBtn) h2CopyBtn.disabled = true;
+  const h2Grid = document.getElementById("hydrogen-summary-grid");
+  if (h2Grid) clearChildren(h2Grid);
+  const h2Tbody = document.getElementById("hydrogen-checks-tbody");
+  if (h2Tbody) clearChildren(h2Tbody);
   const autoGrid = document.getElementById("auto-summary-grid");
   if (autoGrid) clearChildren(autoGrid);
   const autoTbody = document.getElementById("auto-checks-tbody");
@@ -51014,6 +51057,304 @@ function wireTowerPanelEvents(): void {
       if (gen === towerCopyGen) {
         copyMdBtn.textContent = "Copy Tower Memo";
         showErrorBanner("Clipboard write blocked by browser — download Tower .xlsx instead.");
+      }
+    }
+  });
+}
+
+// ── v19.4.0 (69th Enterprise Super-Engine · 2,040 CANONICAL FUNCTIONS!!): Green-Hydrogen, Clean-Ammonia & Carbon-Capture (§45V / §45Q) Drawer ──
+let hydrogenCopyTimer: ReturnType<typeof setTimeout> | null = null;
+let hydrogenCopyGen = 0;
+
+function resetHydrogenCopyState(): void {
+  hydrogenCopyGen++;
+  if (hydrogenCopyTimer) {
+    clearTimeout(hydrogenCopyTimer);
+    hydrogenCopyTimer = null;
+  }
+  const btn = document.getElementById("hydrogen-copy-md-btn");
+  if (btn) btn.textContent = "Copy H2 Memo";
+}
+
+function closeHydrogenPanel(): void {
+  const panel = document.getElementById("hydrogen-panel");
+  if (panel && !panel.classList.contains("hidden")) {
+    const restoreFocus = document.activeElement instanceof Node && panel.contains(document.activeElement);
+    panel.classList.add("hidden");
+    const openBtn = document.getElementById("open-hydrogen-btn");
+    openBtn?.setAttribute("aria-expanded", "false");
+    resetHydrogenCopyState();
+    if (restoreFocus) (openBtn as HTMLButtonElement | null)?.focus();
+  }
+}
+
+function recomputeAndRenderHydrogenPanel(): void {
+  const summaryEl = document.getElementById("hydrogen-summary");
+  const gridEl = document.getElementById("hydrogen-summary-grid");
+  const tbody = document.getElementById("hydrogen-checks-tbody");
+  const exportBtn = document.getElementById("hydrogen-export-xlsx-btn") as HTMLButtonElement | null;
+  const copyBtn = document.getElementById("hydrogen-copy-md-btn") as HTMLButtonElement | null;
+  if (!summaryEl || !gridEl || !tbody) return;
+  resetHydrogenCopyState();
+  clearChildren(gridEl);
+  clearChildren(tbody);
+
+  const activePdfRaw = state.pdfModel && (state.pdfModel.tables.length > 0 || state.pdfModel.narrativeClaims.length > 0) ? state.pdfModel : undefined;
+  const activePdf = activePdfRaw
+    ? applyTableScaleOverrides(activePdfRaw, state.tableScaleOverrides, state.roundingMode)
+    : undefined;
+  if (!state.xlsxModel && !activePdf) {
+    summaryEl.textContent = "Upload an Excel (.xlsx / .xlsm / .csv / .tsv) or PDF Green-Hydrogen / §45V / §45Q project model first.";
+    if (exportBtn) exportBtn.disabled = true;
+    if (copyBtn) copyBtn.disabled = true;
+    state.cleanHydrogenReport = null;
+    return;
+  }
+
+  const matDollars = Number(state.materialityMicro) / 1_000_000;
+  const matSelectEl = document.getElementById("materiality-select") as HTMLSelectElement | null;
+  const explicitZeroMat = Boolean(matSelectEl && (matSelectEl.value === "custom" || matSelectEl.value === "0") && matDollars === 0);
+  const opts = { materialityDollars: matDollars > 0 ? matDollars : explicitZeroMat ? 0 : undefined };
+  let report = state.xlsxModel
+    ? runCleanHydrogenAudit(state.xlsxModel, opts)
+    : runCleanHydrogenAudit(activePdf!, opts);
+  if (report.overallStatus === "INCOMPLETE" && state.xlsxModel && activePdf) {
+    const pdfRep = runCleanHydrogenAudit(activePdf, opts);
+    if (pdfRep.overallStatus !== "INCOMPLETE") report = pdfRep;
+  }
+  state.cleanHydrogenReport = report;
+
+  const cleanUiText = (s: string): string =>
+    s.replace(/[\x00-\x1f\x7f-\x9f\u00AD\u061C\u200B-\u200F\u2028-\u202E\u2060-\u2069\uFEFF]/g, "");
+
+  if (report.overallStatus === "INCOMPLETE") {
+    summaryEl.textContent = cleanUiText(report.warnings[0] || "No Green-Hydrogen, Clean-Ammonia, or §45V/§45Q schedule detected.");
+    if (exportBtn) exportBtn.disabled = true;
+    if (copyBtn) copyBtn.disabled = true;
+    return;
+  }
+  if (exportBtn) exportBtn.disabled = false;
+  if (copyBtn) copyBtn.disabled = false;
+
+  const m = report.metrics;
+  const ccy = report.currency || "USD";
+  const ccySym =
+    ccy === "USD" ? "$" : ccy === "EUR" ? "€" : ccy === "GBP" ? "£" : ccy === "JPY" ? "¥" : ccy === "CAD" ? "C$" : ccy === "AUD" ? "A$" : ccy === "NZD" ? "NZ$" : ccy === "HKD" ? "HK$" : ccy === "SGD" ? "S$" : ccy === "INR" ? "₹" : ccy === "KRW" ? "₩" : ccy === "CNY" ? "CN¥" : ccy === "CHF" ? "CHF " : ccy === "BRL" ? "R$" : ccy === "MXN" ? "MX$" : `${ccy} `;
+  const isZeroDec = ccy === "JPY" || ccy === "KRW";
+  const fm = (v?: number) => {
+    if (v === undefined || !Number.isFinite(v)) return "—";
+    const neg = v < 0;
+    const a = Math.abs(v);
+    const body = a >= 1e12 ? `${(a / 1e12).toFixed(2)}T` : a >= 1e9 ? `${(a / 1e9).toFixed(2)}B` : a >= 1e6 ? `${(a / 1e6).toFixed(2)}M` : a >= 1e3 ? `${(a / 1e3).toFixed(2)}K` : isZeroDec ? Math.round(a).toLocaleString("en-US") : a.toFixed(2);
+    return `${neg ? "-" : ""}${ccySym}${body}`;
+  };
+  const fp = (v?: number) => (v !== undefined && Number.isFinite(v) ? `${v.toFixed(2)}%` : "—");
+  const fx = (v?: number) => (v !== undefined && Number.isFinite(v) ? `${v.toFixed(2)}x` : "—");
+  const fkg = (v?: number) => (v !== undefined && Number.isFinite(v) ? `${ccySym}${v.toFixed(2)}/kg` : "—");
+  const fmt = (v?: number) => (v !== undefined && Number.isFinite(v) ? `${Math.round(v).toLocaleString("en-US")} MT` : "—");
+  const warnSuffix = report.warnings.length > 0 ? ` · ⚠ ${report.warnings.length} note${report.warnings.length === 1 ? "" : "s"}` : "";
+  const primaryMt = m.annualH2ProductionMt ?? m.annualCo2CapturedMt;
+  const primaryMtLbl = m.annualH2ProductionMt !== undefined ? "H2" : m.annualCo2CapturedMt !== undefined ? "CO2" : "Output";
+  const rateSummary =
+    m.sec45vRatePerKg !== undefined
+      ? `§45V ${fkg(m.sec45vRatePerKg)}`
+      : m.sec45qRatePerMt !== undefined
+        ? `§45Q ${ccySym}${m.sec45qRatePerMt.toFixed(0)}/MT`
+        : `LCOH ${fkg(m.lcohPerKg)}`;
+  summaryEl.textContent = `H2/§45V ${m.hydrogenScore}/100 (${m.hydrogenGrade}) · ${report.overallStatus} · ${fmt(primaryMt)}/yr ${primaryMtLbl} · ${rateSummary} · DSCR ${fx(m.projectDscrX)} · ${report.passCount} Pass · ${report.warningCount} Watch · ${report.failCount} Fail${warnSuffix}`;
+
+  const cardSt = (list: CleanHydrogenReport["checks"]): "PASS" | "WARN" | "FAIL" | "N/A" =>
+    list.length === 0 ? "N/A" : list.some((c) => c.status === "FAIL") ? "FAIL" : list.some((c) => c.status === "WARN") ? "WARN" : "PASS";
+  const addCard = (title: string, status: "PASS" | "WARN" | "FAIL" | "N/A", lines: string[]) => {
+    const card = el("div", "covenant-card");
+    const head = el("div", "covenant-card-head");
+    head.appendChild(el("strong", "", title));
+    head.appendChild(
+      el(
+        "span",
+        `sev-badge ${status === "FAIL" ? "sev-red" : status === "WARN" ? "sev-amber" : status === "N/A" ? "" : "sev-green"}`,
+        status === "WARN" ? "WATCH" : status,
+      ),
+    );
+    card.appendChild(head);
+    for (const ln of lines) card.appendChild(el("div", "mono-sm", ln));
+    gridEl.appendChild(card);
+  };
+
+  const cErr = report.checks.filter((c) => c.kind === "H2_FORMULA_INTEGRITY" && c.status === "FAIL");
+  const cPhys = report.checks.filter((c) => c.kind === "H2_PHYSICS_ELECTROLYZER");
+  const cCap = report.checks.filter((c) => c.kind === "H2_CAPEX_FUNDING");
+  const c45v = report.checks.filter((c) => c.kind === "H2_CARBON_45V_45Q");
+  const cEcon = report.checks.filter((c) => c.kind === "H2_UNIT_ECONOMICS");
+  const cDebt = report.checks.filter((c) => c.kind === "H2_OFFTAKE_DSCR");
+  const cOff = report.checks.filter((c) => c.kind === "H2_OFFTAKER_SCHEDULE");
+
+  if (cErr.length > 0) {
+    addCard("Formula & Physical Bounds Gate", "FAIL", [
+      `${cErr.length} integrity check failed on Clean-Hydrogen sheets`,
+      "FID / DOE LPO financial close blocked",
+    ]);
+  }
+  addCard("Electrolyzer / Capture Physics", cardSt(cPhys), [
+    `Capacity: ${m.electrolyzerCapacityMw !== undefined ? `${m.electrolyzerCapacityMw} MW` : "—"} · CF: ${fp(m.capacityFactorPct)} · SEC: ${m.specificEnergyKwhPerKg !== undefined ? `${m.specificEnergyKwhPerKg.toFixed(1)} kWh/kg` : "—"}`,
+    m.annualH2ProductionMt !== undefined
+      ? `Annual H2 Output: ${fmt(m.annualH2ProductionMt)}/yr`
+      : `Annual CO2 Captured: ${fmt(m.annualCo2CapturedMt)}/yr`,
+  ]);
+  addCard("CapEx & Funding Stack", cardSt(cCap), [
+    `Total CapEx: ${fm(m.totalProjectCapex)} · Funding: ${fm(m.totalFundingSources)}`,
+    `Debt: ${fm(m.projectDebtDrawn)} · Tax Equity/Grants: ${fm(m.taxEquityGrants)}`,
+  ]);
+  addCard("Carbon Intensity & §45V/§45Q", cardSt(c45v), [
+    m.sec45qRatePerMt !== undefined && m.sec45vRatePerKg === undefined
+      ? `§45Q Rate: ${ccySym}${m.sec45qRatePerMt.toFixed(2)}/MT · CO2 Captured: ${fmt(m.annualCo2CapturedMt)}/yr`
+      : `Lifecycle CI: ${m.carbonIntensityKgCo2PerKg !== undefined ? `${m.carbonIntensityKgCo2PerKg.toFixed(2)} kg CO2e/kg` : "—"} · §45V Rate: ${fkg(m.sec45vRatePerKg)}`,
+    `Annual Tax-Credit Proceeds: ${fm(m.annualTaxCreditRevenue)}`,
+  ]);
+  addCard("LCOH & Unit Economics", cardSt(cEcon), [
+    `LCOH: ${fkg(m.lcohPerKg)} · Offtake Price: ${fkg(m.offtakePricePerKg)}`,
+    `All-In Unit Margin: ${fkg(m.unitMarginPerKg)}`,
+  ]);
+  addCard("Offtake Floor, WALT & DSCR", cardSt(cDebt), [
+    `Contracted: ${fp(m.contractedOfftakePct)} · WALT: ${m.offtakeWaltYears !== undefined ? `${m.offtakeWaltYears.toFixed(1)} yrs` : "—"}`,
+    `CFADS: ${fm(m.projectCfads)} · Debt Service: ${fm(m.annualDebtService)} · DSCR: ${fx(m.projectDscrX)}`,
+  ]);
+  if (cOff.length > 0 || report.offtakers.length > 0) {
+    addCard("Offtaker Schedule & Mix", cardSt(cOff), [
+      `Offtakers: ${m.offtakerCount} · Schedule Sum: ${fmt(m.scheduleSumVolumeMt)}`,
+      `Max Single-Offtaker Share: ${fp(m.maxOfftakerSharePct)}`,
+    ]);
+  }
+  if (report.warnings.length > 0) {
+    const warnLines = report.warnings.slice(0, 4).map(cleanUiText);
+    if (report.warnings.length > 4) warnLines.push(`(+${report.warnings.length - 4} more note${report.warnings.length - 4 === 1 ? "" : "s"})`);
+    addCard("Audit Scope Notes", "WARN", warnLines);
+  }
+
+  const fmtVal = (v: number | undefined, unit: CleanHydrogenReport["checks"][number]["unit"]) => {
+    if (v === undefined || !Number.isFinite(v)) return "—";
+    if (unit === "PCT") return `${v.toFixed(2)}%`;
+    if (unit === "MULTIPLE") return `${v.toFixed(2)}x`;
+    if (unit === "YEARS") return `${v.toFixed(2)} yrs`;
+    if (unit === "MT") return `${Math.round(v).toLocaleString("en-US")} MT`;
+    if (unit === "PER_KG") return `${ccySym}${v.toFixed(2)}/kg`;
+    if (unit === "KWH_KG") return `${v.toFixed(1)} kWh/kg`;
+    if (unit === "CI") return `${v.toFixed(2)} kg CO2e/kg`;
+    if (unit === "COUNT") return v.toLocaleString("en-US", { maximumFractionDigits: 0 });
+    return fm(v);
+  };
+
+  const validSheetNames = new Set((state.xlsxModel?.sheets ?? []).map((s) => s.name.toLowerCase()));
+  for (const c of report.checks) {
+    const tr = el("tr");
+    tr.appendChild(el("td", "mono-sm", cleanUiText(c.id)));
+    const tdDesc = el("td");
+    tdDesc.appendChild(el("div", "fw-600", cleanUiText(c.title)));
+    tdDesc.appendChild(el("div", "mono-sm muted", cleanUiText(c.detail)));
+    tr.appendChild(tdDesc);
+    tr.appendChild(el("td", "mono-sm", fmtVal(c.expectedValue, c.unit)));
+    tr.appendChild(el("td", "mono-sm", fmtVal(c.actualValue, c.unit)));
+    const tdRefs = el("td");
+    const seenRefKeys = new Set<string>();
+    const uniqRefs = c.refs.filter((r) => {
+      const k = `${r.sourceKind ?? "xlsx"}:${r.sheet}!${r.address}`;
+      if (seenRefKeys.has(k)) return false;
+      seenRefKeys.add(k);
+      return true;
+    });
+    if (uniqRefs.length === 0) {
+      tdRefs.appendChild(el("span", "mono-sm muted", "—"));
+    } else {
+      uniqRefs.forEach((r, idx) => {
+        if (idx > 0) tdRefs.appendChild(document.createTextNode(" "));
+        if (r.sourceKind !== "pdf" && validSheetNames.has(r.sheet.toLowerCase())) {
+          const btn = el("button", "cell-jump-btn mono-sm", cleanUiText(`${r.sheet}!${r.address}`));
+          btn.type = "button";
+          btn.addEventListener("click", () => jumpToWorkbookCell(r.sheet, r.address));
+          tdRefs.appendChild(btn);
+        } else {
+          const refText = r.sourceKind === "pdf" ? `${r.sheet} (${r.address})` : `${r.sheet}!${r.address}`;
+          tdRefs.appendChild(el("span", "mono-sm muted", cleanUiText(refText)));
+        }
+      });
+    }
+    tr.appendChild(tdRefs);
+    const tdSt = el("td");
+    tdSt.appendChild(
+      el(
+        "span",
+        `sev-badge ${c.status === "FAIL" ? "sev-red" : c.status === "WARN" ? "sev-amber" : "sev-green"}`,
+        c.status === "WARN" ? "WATCH" : c.status,
+      ),
+    );
+    tr.appendChild(tdSt);
+    tbody.appendChild(tr);
+  }
+}
+
+function wireHydrogenPanelEvents(): void {
+  const openBtn = document.getElementById("open-hydrogen-btn");
+  const closeBtn = document.getElementById("close-hydrogen-btn");
+  const panel = document.getElementById("hydrogen-panel");
+  const exportXlsxBtn = document.getElementById("hydrogen-export-xlsx-btn");
+  const copyMdBtn = document.getElementById("hydrogen-copy-md-btn");
+
+  openBtn?.addEventListener("click", () => {
+    if (!panel) return;
+    const isHidden = panel.classList.contains("hidden");
+    if (isHidden) {
+      panel.classList.remove("hidden");
+      openBtn.setAttribute("aria-expanded", "true");
+      recomputeAndRenderHydrogenPanel();
+    } else {
+      closeHydrogenPanel();
+    }
+  });
+  closeBtn?.addEventListener("click", () => closeHydrogenPanel());
+
+  exportXlsxBtn?.addEventListener("click", () => {
+    if (!state.cleanHydrogenReport) recomputeAndRenderHydrogenPanel();
+    if (!state.cleanHydrogenReport || state.cleanHydrogenReport.overallStatus === "INCOMPLETE") return;
+    try {
+      const bytes = exportCleanHydrogenAuditXlsx(state.cleanHydrogenReport, state.engagement);
+      const base =
+        state.cleanHydrogenReport.sourceName
+          .replace(/\.(?:xlsx|xlsm|csv|tsv|pdf)$/i, "")
+          .replace(/[^A-Za-z0-9._-]+/g, "_")
+          .replace(/^\.+/, "")
+          .slice(0, 48) || "clean_hydrogen";
+      triggerDownload(bytes, `${base}_H2_45V_Audit.xlsx`, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+    } catch (err) {
+      showErrorBanner(`H2 .xlsx export failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  });
+
+  copyMdBtn?.addEventListener("click", async () => {
+    if (!state.cleanHydrogenReport) recomputeAndRenderHydrogenPanel();
+    if (!state.cleanHydrogenReport || state.cleanHydrogenReport.overallStatus === "INCOMPLETE") return;
+    const gen = ++hydrogenCopyGen;
+    if (hydrogenCopyTimer) {
+      clearTimeout(hydrogenCopyTimer);
+      hydrogenCopyTimer = null;
+    }
+    const md = renderCleanHydrogenMarkdown(state.cleanHydrogenReport, state.engagement)
+      .replace(/\r\n?/g, "\n")
+      .replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f\u00AD\u061C\u200B-\u200F\u2028-\u202E\u2060-\u2069\uFEFF]/g, "?");
+    copyMdBtn.textContent = "Copy H2 Memo";
+    try {
+      await navigator.clipboard.writeText(md);
+      if (gen !== hydrogenCopyGen || panel?.classList.contains("hidden")) return;
+      copyMdBtn.textContent = "Copied H2 Memo ✓";
+      if (hydrogenCopyTimer) clearTimeout(hydrogenCopyTimer);
+      hydrogenCopyTimer = setTimeout(() => {
+        if (gen !== hydrogenCopyGen) return;
+        copyMdBtn.textContent = "Copy H2 Memo";
+        hydrogenCopyTimer = null;
+      }, 2000);
+    } catch {
+      if (gen === hydrogenCopyGen) {
+        copyMdBtn.textContent = "Copy H2 Memo";
+        showErrorBanner("Clipboard write blocked by browser — download H2 .xlsx instead.");
       }
     }
   });

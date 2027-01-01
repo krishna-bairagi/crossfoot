@@ -177,4 +177,5 @@ export * from "./ccpClearingEngine.ts";
 export * from "./semiconductorFabEngine.ts";
 export * from "./bessStorageEngine.ts";
 export * from "./telecomTowerEngine.ts";
+export * from "./cleanHydrogenEngine.ts";
 export * from "./dealRoom.ts";

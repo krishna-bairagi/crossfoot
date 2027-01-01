@@ -312,6 +312,7 @@ import {
   type SemiconductorFabReport,
   type BessStorageReport,
   type TelecomTowerReport,
+  type CleanHydrogenReport,
   type SaasCohortAuditReport,
   type EngagementMetadata,
   type ForensicAuditReport,
@@ -28118,5 +28119,182 @@ export function exportTelecomTowerAuditXlsx(
   return buildCleanXlsxBytes([
     { name: "_Crossfoot_Tower_Audit", rows: [...metaRows, ...summaryRows, ...checkRows, ...warningRows] },
     { name: "_Crossfoot_Tower_MNOs", rows: tenantRows },
+  ]);
+}
+
+/**
+ * Crossfoot v19.4.0 (69th Enterprise Super-Engine · 2,040 Canonical Functions!!):
+ * Export Institutional Green-Hydrogen, Clean-Ammonia & Carbon-Capture (§45V / §45Q) Audit to live-formula 2-tab `.xlsx`
+ * (`_Crossfoot_H2_Audit` with live `=COUNTA`/`=COUNTIF`/`=IF` + `_Crossfoot_H2_Offtakers` with live `=SUM`).
+ */
+export function exportCleanHydrogenAuditXlsx(
+  report: CleanHydrogenReport,
+  engagement?: EngagementMetadata,
+): Uint8Array {
+  const safeText = (v: unknown): string => {
+    const clean = String(v ?? "")
+      .replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g, " ")
+      .replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f\u00AD\u061C\u200B-\u200F\u2028-\u202E\u2060-\u2069\uFEFF]/g, "")
+      .replace(/\s+/g, " ")
+      .trim()
+      .slice(0, 32_760);
+    return /^[=+\-@\t\r]/.test(clean) ? `'${clean}` : clean;
+  };
+  const ccy = report.currency || "USD";
+  const isZeroDec = ccy === "JPY" || ccy === "KRW";
+  const moneyStyleIdx = ccy === "USD" ? 7 : isZeroDec ? 8 : 5;
+  const pctStyleIdx = 4;
+  const decStyleIdx = 5;
+  const intStyleIdx = 8;
+
+  const moneyCell = (v: number | undefined): SimpleSheetInput["rows"][number][number] =>
+    v !== undefined && Number.isFinite(v) ? { value: isZeroDec ? Math.round(v) : v, styleIdx: moneyStyleIdx } : "—";
+  const pctCell = (v: number | undefined): SimpleSheetInput["rows"][number][number] =>
+    v !== undefined && Number.isFinite(v) ? { value: v / 100, styleIdx: pctStyleIdx } : "—";
+  const decCell = (v: number | undefined): SimpleSheetInput["rows"][number][number] =>
+    v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: decStyleIdx } : "—";
+  const intCell = (v: number | undefined): SimpleSheetInput["rows"][number][number] =>
+    v !== undefined && Number.isFinite(v) ? { value: Math.round(v), styleIdx: intStyleIdx } : "—";
+
+  const m = report.metrics;
+  const metaRows: SimpleSheetInput["rows"] = [
+    ["Crossfoot Institutional Green-Hydrogen, Clean-Ammonia & Carbon-Capture (§45V / §45Q) Audit", `v${report.version}`],
+    ["Project / Sponsor", safeText(engagement?.clientName || report.sourceName)],
+    ["Period / Currency", safeText(`${engagement?.engagementPeriod || report.periodLabel} (${ccy})`)],
+    ["Prepared By / Reviewer", safeText(`${engagement?.preparedBy || "Crossfoot Engine"} / ${engagement?.reviewer || "Clean-Molecule Project Finance"}`)],
+    ["Clean-Molecule Integrity Score / Verdict", `${m.hydrogenScore}/100 (${m.hydrogenGrade}) · ${report.overallStatus}`],
+    ["Electrolyzer (MW) / Capacity Factor (%) / SEC (kWh/kg) / Annual H2 (MT)", decCell(m.electrolyzerCapacityMw), pctCell(m.capacityFactorPct), decCell(m.specificEnergyKwhPerKg), intCell(m.annualH2ProductionMt)],
+    ["Total Project CapEx / Total Funding / Carbon Intensity / §45V Rate", moneyCell(m.totalProjectCapex), moneyCell(m.totalFundingSources), decCell(m.carbonIntensityKgCo2PerKg), decCell(m.sec45vRatePerKg)],
+    [],
+  ];
+
+  const firstCheckRow = metaRows.length + 13; // 21
+  const lastCheckRow = Math.max(firstCheckRow, firstCheckRow + report.checks.length - 1);
+  const hasChecks = report.checks.length > 0;
+  const fTotal = hasChecks ? `=COUNTA(A${firstCheckRow}:A${lastCheckRow})` : "=0";
+  const fPass = hasChecks ? `=COUNTIF(F${firstCheckRow}:F${lastCheckRow},"PASS")` : "=0";
+  const fWarn = hasChecks ? `=COUNTIF(F${firstCheckRow}:F${lastCheckRow},"WARN")` : "=0";
+  const fFail = hasChecks ? `=COUNTIF(F${firstCheckRow}:F${lastCheckRow},"FAIL")` : "=0";
+
+  const summaryRows: SimpleSheetInput["rows"] = [
+    ["Metric", "Value", "Formula / Metric 2", "Metric 3", "Metric 4"],
+    ["Total Checks Evaluated", { formula: fTotal, value: report.checks.length }, "Live COUNTA over Clean-Hydrogen §45V/§45Q proof ledger"],
+    ["PASS Checks", { formula: fPass, value: report.passCount }, "Live COUNTIF = PASS"],
+    ["WATCH Checks", { formula: fWarn, value: report.warningCount }, "Live COUNTIF = WARN"],
+    ["FAIL Checks", { formula: fFail, value: report.failCount }, "Live COUNTIF = FAIL"],
+    ["Live Formula Verdict", { formula: `=IF(B10=0,"INCOMPLETE",IF(B13>0,"FAIL",IF(B12>0,"WARN","PASS")))`, value: report.overallStatus }, "Auto-recalculates in Excel & Calc"],
+    [safeText(`LCOH (${ccy}/kg) / Offtake Price (${ccy}/kg) / Net Margin (${ccy}/kg) / Annual Tax Credits`), decCell(m.lcohPerKg), decCell(m.offtakePricePerKg), decCell(m.unitMarginPerKg), moneyCell(m.annualTaxCreditRevenue)],
+    ["Contracted Offtake (%) / Offtake WALT (Yrs) / CFADS / Project DSCR (x)", pctCell(m.contractedOfftakePct), decCell(m.offtakeWaltYears), moneyCell(m.projectCfads), decCell(m.projectDscrX)],
+    ["Offtakers / Schedule Sum MT / Schedule Sum Rev / Max Offtaker Share (%)", { value: m.offtakerCount, styleIdx: intStyleIdx }, intCell(m.scheduleSumVolumeMt), moneyCell(m.scheduleSumRevenue), pctCell(m.maxOfftakerSharePct)],
+    ["Clean-Molecule Scope", "Electrolyzer Mass-Balance · SEC · CapEx/Funding · §45V CI Tier · LCOH Margin · Take-or-Pay · DSCR · Offtaker Concentration", "Crossfoot v19.4.0 · 2,040 Canonical Functions"],
+    [],
+    ["Check ID", "Category", "Proof / Check", "Expected", "Actual", "Status", "Source Refs", "Detail"],
+  ];
+
+  const metricCell = (
+    v: number | undefined,
+    u: CleanHydrogenReport["checks"][number]["unit"],
+  ): SimpleSheetInput["rows"][number][number] => {
+    if (v === undefined || !Number.isFinite(v)) return "—";
+    if (u === "MONEY") return { value: isZeroDec ? Math.round(v) : v, styleIdx: moneyStyleIdx };
+    if (u === "PCT") return { value: v / 100, styleIdx: pctStyleIdx };
+    if (u === "MULTIPLE" || u === "YEARS" || u === "PER_KG" || u === "KWH_KG" || u === "CI") return { value: v, styleIdx: decStyleIdx };
+    return { value: Math.round(v), styleIdx: intStyleIdx };
+  };
+
+  const checkRows: SimpleSheetInput["rows"] = report.checks.map((c) => {
+    const uniqRefs = [...new Set(c.refs.map((r) => (r.sourceKind === "pdf" ? `${r.sheet} (${r.address})` : `${r.sheet}!${r.address}`)))];
+    return [
+      safeText(c.id),
+      safeText(c.category),
+      safeText(c.title),
+      metricCell(c.expectedValue, c.unit),
+      metricCell(c.actualValue, c.unit),
+      safeText(c.status),
+      safeText(uniqRefs.join(", ") || "—"),
+      safeText(c.detail),
+    ];
+  });
+
+  const offtakerRows: SimpleSheetInput["rows"] = [
+    ["Offtaker / Buyer", "Counterparty Group", "Credit Rating", "Annual Volume (MT)", safeText(`Annual Revenue (${ccy})`), "Allocation Share (%)", "Term (Yrs)"],
+  ];
+
+  if (report.offtakers.length > 0) {
+    const grouped = new Map<number, typeof report.offtakers>();
+    for (const o of report.offtakers) {
+      const k = o.tableIdx ?? 0;
+      const arr = grouped.get(k) ?? [];
+      arr.push(o);
+      grouped.set(k, arr);
+    }
+    const multiTbl = grouped.size > 1;
+    let curRow = 2;
+    let tblNum = 0;
+    for (const [, rows] of grouped.entries()) {
+      tblNum++;
+      const firstRow = curRow;
+      let sumVol = 0;
+      let hasVol = false;
+      let sumRev = 0;
+      let hasRev = false;
+      let sumSh = 0;
+      let hasSh = false;
+      for (const o of rows) {
+        if (o.annualVolumeMt !== undefined && Number.isFinite(o.annualVolumeMt)) {
+          sumVol += Math.round(o.annualVolumeMt);
+          hasVol = true;
+        }
+        if (o.annualRevenue !== undefined && Number.isFinite(o.annualRevenue)) {
+          sumRev += isZeroDec ? Math.round(o.annualRevenue) : o.annualRevenue;
+          hasRev = true;
+        }
+        if (o.portfolioSharePct !== undefined && Number.isFinite(o.portfolioSharePct)) {
+          sumSh += o.portfolioSharePct;
+          hasSh = true;
+        }
+        offtakerRows.push([
+          safeText(o.offtakerName),
+          safeText(o.counterpartyGroup ?? "—"),
+          safeText(o.creditRating ?? "—"),
+          intCell(o.annualVolumeMt),
+          moneyCell(o.annualRevenue),
+          pctCell(o.portfolioSharePct),
+          decCell(o.contractTermYrs),
+        ]);
+        curRow++;
+      }
+      const lastRow = curRow - 1;
+      offtakerRows.push([
+        multiTbl ? `Total Offtakers (Schedule ${tblNum})` : "Total Offtakers",
+        "—",
+        "—",
+        hasVol ? { formula: `=SUM(D${firstRow}:D${lastRow})`, value: sumVol, styleIdx: intStyleIdx } : "—",
+        hasRev ? { formula: `=SUM(E${firstRow}:E${lastRow})`, value: isZeroDec ? Math.round(sumRev) : sumRev, styleIdx: moneyStyleIdx } : "—",
+        hasSh ? { formula: `=SUM(F${firstRow}:F${lastRow})`, value: sumSh / 100, styleIdx: pctStyleIdx } : "—",
+        "—",
+      ]);
+      curRow++;
+    }
+  } else {
+    offtakerRows.push([
+      "Consolidated Clean-Molecule Project (No Offtaker Schedule)",
+      "—",
+      "—",
+      intCell(m.annualH2ProductionMt ?? m.annualCo2CapturedMt),
+      "—",
+      "—",
+      decCell(m.offtakeWaltYears),
+    ]);
+  }
+
+  const warningRows: SimpleSheetInput["rows"] =
+    report.warnings.length > 0
+      ? [[], ["Warnings / Scope Notes", "Detail"], ...report.warnings.map((w, i) => [`WARN-${i + 1}`, safeText(w)])]
+      : [];
+
+  return buildCleanXlsxBytes([
+    { name: "_Crossfoot_H2_Audit", rows: [...metaRows, ...summaryRows, ...checkRows, ...warningRows] },
+    { name: "_Crossfoot_H2_Offtakers", rows: offtakerRows },
   ]);
 }
