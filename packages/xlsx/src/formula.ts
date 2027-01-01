@@ -1346,6 +1346,10 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     "COM.MICROSOFT.CEILING.MATH", "COM.MICROSOFT.FLOOR.MATH", "COM.MICROSOFT.ISO.CEILING",
     // v16.9.0 (1,820 CANONICAL FNS!!): 1-arg COM.MICROSOFT.ARABIC broadcast
     "COM.MICROSOFT.ARABIC",
+    // LANDMARK v17.0.0 (1,830 CANONICAL FNS!!): 1-arg COM.MICROSOFT.* Trig/Hyperbolic/Normal broadcast
+    "COM.MICROSOFT.COT", "COM.MICROSOFT.COTH", "COM.MICROSOFT.ACOT", "COM.MICROSOFT.ACOTH",
+    "COM.MICROSOFT.CSC", "COM.MICROSOFT.CSCH", "COM.MICROSOFT.SEC", "COM.MICROSOFT.SECH",
+    "COM.MICROSOFT.GAUSS", "COM.MICROSOFT.PHI",
   ]);
   // RT36-04 + RT37-15 + RT42-14 + v5.4.0: Full multi-arg elementwise broadcast inside ARRAYFORMULA!
   const ELEMENTWISE_MULTIARG_FNS = new Set([
@@ -1625,6 +1629,16 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       fn === "COM.MICROSOFT.BITXOR" ||
       fn === "COM.MICROSOFT.BITLSHIFT" ||
       fn === "COM.MICROSOFT.BITRSHIFT" ||
+      fn === "COM.MICROSOFT.COT" ||
+      fn === "COM.MICROSOFT.COTH" ||
+      fn === "COM.MICROSOFT.ACOT" ||
+      fn === "COM.MICROSOFT.ACOTH" ||
+      fn === "COM.MICROSOFT.CSC" ||
+      fn === "COM.MICROSOFT.CSCH" ||
+      fn === "COM.MICROSOFT.SEC" ||
+      fn === "COM.MICROSOFT.SECH" ||
+      fn === "COM.MICROSOFT.GAUSS" ||
+      fn === "COM.MICROSOFT.PHI" ||
       fn === "TO_TEXT_ADD" ||
       fn === "TO_PERCENT_ADD" ||
       fn === "TO_DOLLARS_ADD" ||
@@ -1678,6 +1692,16 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       fn === "COM.MICROSOFT.BITXOR" ||
       fn === "COM.MICROSOFT.BITLSHIFT" ||
       fn === "COM.MICROSOFT.BITRSHIFT" ||
+      fn === "COM.MICROSOFT.COT" ||
+      fn === "COM.MICROSOFT.COTH" ||
+      fn === "COM.MICROSOFT.ACOT" ||
+      fn === "COM.MICROSOFT.ACOTH" ||
+      fn === "COM.MICROSOFT.CSC" ||
+      fn === "COM.MICROSOFT.CSCH" ||
+      fn === "COM.MICROSOFT.SEC" ||
+      fn === "COM.MICROSOFT.SECH" ||
+      fn === "COM.MICROSOFT.GAUSS" ||
+      fn === "COM.MICROSOFT.PHI" ||
       fn === "TO_TEXT_ADD" ||
       fn === "TO_PERCENT_ADD" ||
       fn === "TO_DOLLARS_ADD" ||
@@ -10901,14 +10925,17 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     }
     case "PHI":
     case "PHI_ADD":
+    case "COM.MICROSOFT.PHI":
     case "LEGACY.PHI": {
       if (args.length !== 1) return { status: "ERROR", errorCode: "#VALUE!" };
-      const isStrictPhi = fn === "LEGACY.PHI" || fn === "PHI_ADD";
+      const isComPhi = fn === "COM.MICROSOFT.PHI";
+      const isStrictPhi = fn === "LEGACY.PHI" || fn === "PHI_ADD" || isComPhi;
       if (isStrictPhi && args[0]!.kind === "empty_arg") return { status: "ERROR", errorCode: "#VALUE!" };
+      if (isComPhi && has3dRef(args[0]!, ctx, 0, true)) return { status: "ERROR", errorCode: "#VALUE!" };
       if (fn === "PHI_ADD" && (args[0]!.kind === "range" || (args[0]!.kind === "name" && resolveAstToRefNode(args[0]!, ctx)?.kind === "range"))) {
         return { status: "ERROR", errorCode: "#VALUE!" };
       }
-      const r = evaluateAst(args[0]!, ctx);
+      const r = isComPhi ? evalStrictAddScalar(args[0]!, ctx, true) : evaluateAst(args[0]!, ctx);
       if (r.status !== "OK") return r;
       if (r.lambda || (isStrictPhi && (r.matrix || typeof r.value === "boolean"))) return { status: "ERROR", errorCode: "#VALUE!" };
       const x = toArithNum(r.value);
@@ -10918,13 +10945,16 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     }
     case "GAUSS":
     case "GAUSS_ADD":
+    case "COM.MICROSOFT.GAUSS":
     case "LEGACY.GAUSS": {
       if (args.length !== 1) return { status: "ERROR", errorCode: "#VALUE!" };
-      const isStrictGauss = fn === "LEGACY.GAUSS" || fn === "GAUSS_ADD";
+      const isComGauss = fn === "COM.MICROSOFT.GAUSS";
+      const isStrictGauss = fn === "LEGACY.GAUSS" || fn === "GAUSS_ADD" || isComGauss;
       if (isStrictGauss && args[0]!.kind === "empty_arg") return { status: "ERROR", errorCode: "#VALUE!" };
-      const r = evaluateAst(args[0]!, ctx);
+      if (isComGauss && has3dRef(args[0]!, ctx, 0, true)) return { status: "ERROR", errorCode: "#VALUE!" };
+      const r = isComGauss ? evalStrictAddScalar(args[0]!, ctx, true) : evaluateAst(args[0]!, ctx);
       if (r.status !== "OK") return r;
-      if (r.lambda || (isStrictGauss && typeof r.value === "boolean")) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (r.lambda || (isStrictGauss && (r.matrix || typeof r.value === "boolean"))) return { status: "ERROR", errorCode: "#VALUE!" };
       const z = toArithNum(r.value);
       if (Number.isNaN(z)) return { status: "ERROR", errorCode: "#VALUE!" };
       if (!Number.isFinite(z)) return { status: "ERROR", errorCode: "#NUM!" };
@@ -13488,39 +13518,49 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     // --- v2.9.0: LANDMARK +22 Institutional Excel Functions (286 -> 308 — SMASHED 300+!!), hardened through RT19 ---
     case "CSC":
     case "CSC_ADD":
+    case "COM.MICROSOFT.CSC":
     case "LEGACY.CSC":
     case "SEC":
     case "SEC_ADD":
+    case "COM.MICROSOFT.SEC":
     case "LEGACY.SEC":
     case "COT":
     case "COT_ADD":
+    case "COM.MICROSOFT.COT":
     case "LEGACY.COT":
     case "ACOT":
     case "ACOT_ADD":
+    case "COM.MICROSOFT.ACOT":
     case "LEGACY.ACOT":
     case "CSCH":
     case "CSCH_ADD":
+    case "COM.MICROSOFT.CSCH":
     case "LEGACY.CSCH":
     case "SECH":
     case "SECH_ADD":
+    case "COM.MICROSOFT.SECH":
     case "LEGACY.SECH":
     case "COTH":
     case "COTH_ADD":
+    case "COM.MICROSOFT.COTH":
     case "LEGACY.COTH":
     case "ACOTH":
     case "ACOTH_ADD":
+    case "COM.MICROSOFT.ACOTH":
     case "LEGACY.ACOTH": {
       if (args.length !== 1) return { status: "ERROR", errorCode: "#VALUE!" };
-      if (fn.startsWith("LEGACY.") && (args[0]!.kind === "empty_arg" || (args[1] && args[1].kind === "empty_arg"))) {
+      const isComTrig = fn.startsWith("COM.MICROSOFT.");
+      if ((fn.startsWith("LEGACY.") || isComTrig) && (args[0]!.kind === "empty_arg" || (args[1] && args[1].kind === "empty_arg"))) {
         return { status: "ERROR", errorCode: "#VALUE!" };
       }
-      const r0 = evaluateAst(args[0]!, ctx);
+      if (isComTrig && has3dRef(args[0]!, ctx, 0, true)) return { status: "ERROR", errorCode: "#VALUE!" };
+      const r0 = isComTrig ? evalStrictAddScalar(args[0]!, ctx, true) : evaluateAst(args[0]!, ctx);
       if (r0.status !== "OK") return r0;
-      if ((fn.endsWith("_ADD") || fn.startsWith("LEGACY.")) && typeof r0.value === "boolean") return { status: "ERROR", errorCode: "#VALUE!" };
+      if ((fn.endsWith("_ADD") || fn.startsWith("LEGACY.") || isComTrig) && typeof r0.value === "boolean") return { status: "ERROR", errorCode: "#VALUE!" };
       const x = toArithNum(r0.value);
       if (Number.isNaN(x)) return { status: "ERROR", errorCode: "#VALUE!" };
       if (!Number.isFinite(x)) return { status: "ERROR", errorCode: "#NUM!" };
-      const baseFn = fn.endsWith("_ADD") ? fn.slice(0, -4) : fn.startsWith("LEGACY.") ? fn.slice(7) : fn;
+      const baseFn = fn.replace(/^(?:LEGACY\.|COM\.MICROSOFT\.)|_ADD$/g, "");
       if (baseFn === "CSC" || baseFn === "SEC" || baseFn === "COT") {
         if (Math.abs(x) >= 134_217_728) return { status: "ERROR", errorCode: "#NUM!" }; // 2^27 Excel limit
         // RT19-16: Only exact zero denominator (`x===0` / `s===0` / `c===0`) is `#DIV/0!`, preserving `CSC(1e-16) = 1e16`!

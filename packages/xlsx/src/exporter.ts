@@ -291,6 +291,7 @@ import {
   type GpuSpvAuditReport,
   type MediaIpSecuritizationReport,
   type AutoConsumerAbsReport,
+  type DigitalAssetReserveReport,
   type SaasCohortAuditReport,
   type EngagementMetadata,
   type ForensicAuditReport,
@@ -24498,5 +24499,171 @@ export function exportAutoConsumerAbsAuditXlsx(
   return buildCleanXlsxBytes([
     { name: "_Crossfoot_AutoABS_Audit", rows: [...metaRows, ...summaryRows, ...checkRows, ...warningRows] },
     { name: "_Crossfoot_ABS_Tranches", rows: trancheRows },
+  ]);
+}
+
+/**
+ * Export Institutional Crypto Exchange, Stablecoin Issuer & Digital-Asset Custodian Proof-of-Reserves Audit (LANDMARK v17.0.0 — Super-Engine #48)
+ * as a 2-tab live-formula `.xlsx` workbook:
+ *   - `_Crossfoot_PoR_Audit`: executive metadata, live =COUNTA / =COUNTIF / =IF summary & full deterministic proof ledger
+ *   - `_Crossfoot_PoR_Custodians`: per-custodian reserve balance, share, WAM & encumbered schedule with live =SUM totals
+ */
+export function exportDigitalAssetReserveAuditXlsx(
+  report: DigitalAssetReserveReport,
+  engagement?: EngagementMetadata,
+): Uint8Array {
+  const m = report.metrics;
+  const ccy = m.currency || "USD";
+  const moneyStyleIdx = ccy === "USD" ? 7 : 5;
+  const pctStyleIdx = 4;
+  const numStyleIdx = 5;
+
+  const safeText = (v: unknown): string => {
+    const cleaned = String(v ?? "")
+      .replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g, " ")
+      .replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f\u00AD\u061C\u200B-\u200F\u2028-\u202E\u2060-\u2069\uFEFF]/g, "")
+      .replace(/\s+/g, " ")
+      .trim()
+      .slice(0, 32_760);
+    return /^[=+\-@\t\r]/.test(cleaned) ? `'${cleaned}` : cleaned;
+  };
+
+  const moneyCell = (v?: number): SimpleSheetInput["rows"][number][number] =>
+    v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: moneyStyleIdx } : "—";
+  const pctCell = (v?: number): SimpleSheetInput["rows"][number][number] =>
+    v !== undefined && Number.isFinite(v) ? { value: v / 100, styleIdx: pctStyleIdx } : "—";
+  const numCell = (v?: number, d = 2): SimpleSheetInput["rows"][number][number] =>
+    v !== undefined && Number.isFinite(v) ? { value: Number(v.toFixed(d)), styleIdx: numStyleIdx } : "—";
+
+  const metaRows: SimpleSheetInput["rows"] = [
+    ["Crossfoot Institutional Digital-Asset & Stablecoin Proof-of-Reserves (PoR) Audit (v" + report.version + ")", "", "", "", "", "", "", ""],
+    ["Issuer / Custodian", safeText(engagement?.clientName || "—"), "Snapshot / Period", safeText(engagement?.engagementPeriod || "—")],
+    ["Source Model", safeText(report.sourceName), "Source Kind", report.sourceKind.toUpperCase()],
+    ["Prepared By", safeText(engagement?.preparedBy || "—"), "Reviewer", safeText(engagement?.reviewer || "—")],
+    ["Currency", safeText(ccy), "Evaluated At", safeText(report.evaluatedAtIso)],
+    ["Proof-of-Reserves Integrity Score", `${m.porScore}/100 (${m.porGrade})`, "Overall Verdict", report.overallStatus],
+    ["Total Reserves / Circulating Liabilities / Backing Ratio / HQLA (%)", moneyCell(m.totalReserveAssets), moneyCell(m.circulatingTokenLiabilities), pctCell(m.reserveBackingRatioPct), pctCell(m.hqlaSharePct)],
+    ["WAM (days) / Single Bank Max (%) / Encumbered (%) / Attest Age (days)", numCell(m.reserveWamDays, 1), pctCell(m.singleBankConcentrationPct), pctCell(m.encumberedReservePct), numCell(m.attestationAgeDays, 0)],
+  ];
+
+  const firstCheckRow = metaRows.length + 13; // 21
+  const lastCheckRow = Math.max(firstCheckRow, firstCheckRow + report.checks.length - 1);
+  const hasChecks = report.checks.length > 0;
+  const fTotal = hasChecks ? `=COUNTA(A${firstCheckRow}:A${lastCheckRow})` : "=0";
+  const fPass = hasChecks ? `=COUNTIF(F${firstCheckRow}:F${lastCheckRow},"PASS")` : "=0";
+  const fWarn = hasChecks ? `=COUNTIF(F${firstCheckRow}:F${lastCheckRow},"WARN")` : "=0";
+  const fFail = hasChecks ? `=COUNTIF(F${firstCheckRow}:F${lastCheckRow},"FAIL")` : "=0";
+
+  const summaryRows: SimpleSheetInput["rows"] = [
+    ["Metric", "Value", "Formula / Notes"],
+    ["Total Checks Evaluated", { formula: fTotal, value: report.checks.length }, "Live COUNTA over Proof-of-Reserves audit ledger"],
+    ["PASS Checks", { formula: fPass, value: report.passCount }, "Live COUNTIF = PASS"],
+    ["WATCH Checks", { formula: fWarn, value: report.warningCount }, "Live COUNTIF = WARN"],
+    ["FAIL Checks", { formula: fFail, value: report.failCount }, "Live COUNTIF = FAIL"],
+    ["Live Formula Verdict", { formula: `=IF(B10=0,"INCOMPLETE",IF(B13>0,"FAIL",IF(B12>0,"WARN","PASS")))`, value: report.overallStatus }, "Auto-recalculates in Excel & Calc"],
+    ["T-Bills & Repo / Cash & Deposits / MMF / Risk Assets", moneyCell(m.treasuryBillsAndRepo), moneyCell(m.cashAndBankDeposits), moneyCell(m.moneyMarketFunds), moneyCell(m.otherRiskAssets)],
+    ["Net Excess Reserves / Merkle Verified Liabilities / Yield Income", moneyCell(m.netExcessReserves), moneyCell(m.merkleVerifiedLiabilities), moneyCell(m.annualReserveYieldIncome)],
+    ["Risk Asset (%) / Same-Day Liquidity (%) / Weighted Yield (%)", pctCell(m.riskAssetSharePct), pctCell(m.sameDayLiquidityPct), pctCell(m.weightedAvgYieldPct)],
+    ["Custodian Row Count / Schedule Total Reserves", numCell(m.custodianCount, 0), moneyCell(m.scheduleTotalReserves)],
+    [],
+    ["Check ID", "Category", "Proof / Check", "Expected", "Actual", "Status", "Source Refs", "Detail"],
+  ];
+
+  const metricCell = (
+    v: number | undefined,
+    u: DigitalAssetReserveReport["checks"][number]["unit"],
+  ): SimpleSheetInput["rows"][number][number] => {
+    if (v === undefined || !Number.isFinite(v)) return "—";
+    if (u === "MONEY") return { value: v, styleIdx: moneyStyleIdx };
+    if (u === "PCT") return { value: v / 100, styleIdx: pctStyleIdx };
+    if (u === "COUNT") return { value: Number(v.toFixed(0)), styleIdx: numStyleIdx };
+    return { value: Number(v.toFixed(1)), styleIdx: numStyleIdx };
+  };
+
+  const checkRows: SimpleSheetInput["rows"] = report.checks.map((c) => {
+    const uniqRefs = [...new Set(c.refs.map((r) => (r.sourceKind === "pdf" ? `${r.sheet} (${r.address})` : `${r.sheet}!${r.address}`)))];
+    return [
+      safeText(c.id),
+      safeText(c.category),
+      safeText(c.title),
+      metricCell(c.expectedValue, c.unit),
+      metricCell(c.actualValue, c.unit),
+      safeText(c.status),
+      safeText(uniqRefs.join(", ") || "—"),
+      safeText(c.detail),
+    ];
+  });
+
+  const custodianRows: SimpleSheetInput["rows"] = [
+    ["Custodian / Bank", "Asset Type", safeText(`Reserve Balance (${ccy})`), "Reserve Share (%)", "WAM (days)", "Encumbered (%)"],
+  ];
+
+  if (report.custodians.length > 0) {
+    const grouped = new Map<number, typeof report.custodians>();
+    for (const r of report.custodians) {
+      const k = r.tableIdx ?? 0;
+      const arr = grouped.get(k) ?? [];
+      arr.push(r);
+      grouped.set(k, arr);
+    }
+    const multiTbl = grouped.size > 1;
+    let curRow = 2;
+    let tblNum = 0;
+    for (const [, rows] of grouped.entries()) {
+      tblNum++;
+      const firstRow = curRow;
+      let sumBal = 0;
+      let hasBal = false;
+      let sumShare = 0;
+      let hasShare = false;
+      for (const cust of rows) {
+        if (cust.reserveBalance !== undefined && Number.isFinite(cust.reserveBalance)) {
+          sumBal += cust.reserveBalance;
+          hasBal = true;
+        }
+        if (cust.reserveSharePct !== undefined && Number.isFinite(cust.reserveSharePct)) {
+          sumShare += cust.reserveSharePct / 100;
+          hasShare = true;
+        }
+        custodianRows.push([
+          safeText(cust.custodianName),
+          safeText(cust.assetType ?? "—"),
+          moneyCell(cust.reserveBalance),
+          pctCell(cust.reserveSharePct),
+          numCell(cust.wamDays, 1),
+          pctCell(cust.encumberedPct),
+        ]);
+        curRow++;
+      }
+      const lastRow = curRow - 1;
+      custodianRows.push([
+        multiTbl ? `Total Custodied Reserves (Schedule ${tblNum})` : "Total Custodied Reserves",
+        "—",
+        hasBal ? { formula: `=SUM(C${firstRow}:C${lastRow})`, value: sumBal, styleIdx: moneyStyleIdx } : "—",
+        hasShare ? { formula: `=SUM(D${firstRow}:D${lastRow})`, value: Number(sumShare.toFixed(6)), styleIdx: pctStyleIdx } : "—",
+        "—",
+        "—",
+      ]);
+      curRow++;
+    }
+  } else {
+    custodianRows.push([
+      "Consolidated Reserves (No Custodian Schedule)",
+      "—",
+      moneyCell(m.totalReserveAssets),
+      m.totalReserveAssets !== undefined ? pctCell(100) : "—",
+      numCell(m.reserveWamDays, 1),
+      pctCell(m.encumberedReservePct),
+    ]);
+  }
+
+  const warningRows: SimpleSheetInput["rows"] =
+    report.warnings.length > 0
+      ? [[], ["Warnings / Scope Notes", "Detail"], ...report.warnings.map((w, i) => [`WARN-${i + 1}`, safeText(w)])]
+      : [];
+
+  return buildCleanXlsxBytes([
+    { name: "_Crossfoot_PoR_Audit", rows: [...metaRows, ...summaryRows, ...checkRows, ...warningRows] },
+    { name: "_Crossfoot_PoR_Custodians", rows: custodianRows },
   ]);
 }
