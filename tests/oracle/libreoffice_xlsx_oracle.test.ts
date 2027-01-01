@@ -2039,7 +2039,7 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
             ["IWN_V168_MIP", { formula: "=ISOWEEKNUM(DATE(2026,9,17))" }],
             ["UCH_V168_MIP", { formula: "=UNICHAR(9835)" }],
             ["UCD_V168_MIP", { formula: '=UNICODE("WBS-2026")' }],
-            ["FMT_V168_MIP", { formula: "=FORMULATEXT(B1793)" }],
+            ["FMT_V168_MIP", { formula: "=FORMULATEXT(B1797)" }],
             ["SHT_V168_MIP", { formula: "=SHEET(Data!C3)" }],
             ["SHS_V168_MIP", { formula: "=SHEETS(Data!B2:C5)" }],
             ["CMT_V168_MIP", { formula: "=CEILING.MATH(-17.3,5,1)" }],
@@ -4092,7 +4092,7 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
         1803: 38, // COM.MICROSOFT.ISOWEEKNUM(DATE(2026,9,17))
         1804: "♫", // COM.MICROSOFT.UNICHAR(9835)
         1805: 87, // COM.MICROSOFT.UNICODE("WBS-2026")
-        1806: "=(Data!C2+Data!C3)/SUM(Data!C2:C5)", // COM.MICROSOFT.FORMULATEXT(B1793)
+        1806: '=TEXT(1800,"0")', // COM.MICROSOFT.FORMULATEXT(B1797)
         1807: 1, // COM.MICROSOFT.SHEET(Data!C3)
         1808: 1, // COM.MICROSOFT.SHEETS(Data!B2:C5)
         1809: -20, // COM.MICROSOFT.CEILING.MATH(-17.3,5,1)
@@ -5435,7 +5435,7 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
         [1803, "=COM.MICROSOFT.ISOWEEKNUM(DATE(2026,9,17))"],
         [1804, "=COM.MICROSOFT.UNICHAR(9835)"],
         [1805, '=COM.MICROSOFT.UNICODE("WBS-2026")'],
-        [1806, "=COM.MICROSOFT.FORMULATEXT(B1793)"],
+        [1806, "=COM.MICROSOFT.FORMULATEXT(B1797)"],
         [1807, "=COM.MICROSOFT.SHEET(Data!C3)"],
         [1808, "=COM.MICROSOFT.SHEETS(Data!B2:C5)"],
         [1809, "=COM.MICROSOFT.CEILING.MATH(-17.3,5,1)"],
