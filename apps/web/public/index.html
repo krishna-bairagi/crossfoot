@@ -390,6 +390,7 @@
         <button id="open-mediaip-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="mediaip-panel" title="Audit Institutional Music Catalog, Film Library &amp; Sports Media Rights IP Securitization (WBS, NPS/NLS Decay Curve, Streaming Mix, Advance-Rate LTV, Cash-Trap &amp; Rapid-Amort DSCR — Super-Engine #46 · 1,810 Fns!!)">Media IP WBS</button>
         <button id="open-autoabs-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="autoabs-panel" title="Audit Institutional Auto Loan, Equipment &amp; Consumer Credit ABS Securitization (Pool Balance, OC, Reserve, Hard Credit Enhancement, WAC/Excess Spread, FICO, 60+ DQ, CNL Trigger &amp; Loss Coverage — Super-Engine #47 · 1,820 Fns!!)">Auto/Consumer ABS</button>
         <button id="open-por-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="por-panel" title="Audit Institutional Stablecoin, Crypto Exchange &amp; Digital-Asset Custodian Proof-of-Reserves (GENIUS Act / MiCA 1:1 Reserve Backing, HQLA T-Bills, WAM &lt;= 93d, Bank Concentration, Zero Rehypothecation &amp; Merkle Liabilities — Super-Engine #48 · 1,830 Fns!!)">Stablecoin PoR</button>
+        <button id="open-munirev-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="munirev-panel" title="Audit Institutional Municipal &amp; Infrastructure Tax-Exempt Revenue Bond Indentures (Airports, Toll Roads, Water/Sewer: Pledged Revenues, Senior &amp; All-In Rate Covenants, Additional Bonds Test [ABT] MADS, IRS §148(d) 3-Prong DSRF, DCOH &amp; Multi-Series Bond Schedule — Super-Engine #49 · 1,840 Fns!!)">Muni Rev Bonds</button>
         <button id="open-dealroom-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="dealroom-panel" title="Run Unified 100-Pillar Institutional IC Deal-Room Diligence Suite &amp; Composite Score">IC Deal-Room Suite</button>
         <button id="open-model-diff-btn" class="mini-btn" type="button" title="Compare Excel Model v1 vs v2 cell-by-cell & formula-by-formula">Excel v1 vs v2 Diff</button>
         <button id="rollover-btn" class="mini-btn hidden" type="button">Compare Prior Q3 (Rollover)</button>
@@ -5067,6 +5068,37 @@
       </div>
     </section>
 
+    <!-- v17.1.0 (1,840 CANONICAL FUNCTIONS · 49th ENTERPRISE SUPER-ENGINE): Interactive Municipal & Infrastructure Tax-Exempt Revenue Bond Indenture Drawer -->
+    <section id="munirev-panel" class="panel munirev-panel hidden" role="region" aria-label="Institutional Municipal and Infrastructure Revenue Bond Indenture Audit">
+      <div class="panel-head">
+        <div class="pane-controls">
+          <h2>Municipal &amp; Infrastructure Tax-Exempt Revenue Bond Indenture</h2>
+          <span id="munirev-summary" class="mono-sm" aria-live="polite"></span>
+        </div>
+        <div class="pane-controls">
+          <button id="munirev-export-xlsx-btn" class="mini-btn" type="button" disabled>Muni Rev .xlsx</button>
+          <button id="munirev-copy-md-btn" class="mini-btn" type="button" disabled>Copy Indenture Memo</button>
+          <button id="close-munirev-btn" class="mini-btn" type="button">Close</button>
+        </div>
+      </div>
+      <div id="munirev-summary-grid" class="covenants-grid"></div>
+      <div class="table-wrap">
+        <table class="audit-table">
+          <thead>
+            <tr>
+              <th>ID</th>
+              <th>Net Pledged Revenues, Senior &amp; All-In Rate Covenants, Additional Bonds Test (ABT) MADS, IRS §148(d) 3-Prong DSRF, DCOH &amp; Series Schedule</th>
+              <th>Expected</th>
+              <th>Actual</th>
+              <th>Cells</th>
+              <th>Status</th>
+            </tr>
+          </thead>
+          <tbody id="munirev-checks-tbody"></tbody>
+        </table>
+      </div>
+    </section>
+
     <!-- v3.0.0 / v12.2.0: Unified 100-Pillar Institutional IC Deal-Room Diligence Suite Drawer (100×1% = 100% EXACT!) -->
     <section id="dealroom-panel" class="panel dealroom-panel hidden">
       <div class="panel-head">
@@ -5342,7 +5374,7 @@
   </div>
 
   <footer class="footer">
-    <div><strong>Crossfoot v17.0.0</strong> &mdash; Automated mathematical tie-out (not a GAAP audit opinion or attestation). 100% client-side verification (<code>CSP connect-src 'none'</code>).</div>
+    <div><strong>Crossfoot v17.1.0</strong> &mdash; Automated mathematical tie-out (not a GAAP audit opinion or attestation). 100% client-side verification (<code>CSP connect-src 'none'</code>).</div>
   </footer>
 
   <script type="module" src="./main.js"></script>

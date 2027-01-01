@@ -382,6 +382,10 @@ import {
   formatDigitalReserveMoney,
   renderDigitalAssetReserveMarkdown,
   runDigitalAssetReserveAudit,
+  formatMuniRevMoney,
+  renderMuniRevenueBondMarkdown,
+  runMuniRevenueBondAudit,
+  runMuniRevenueBondAuditFromPdf,
   formatChemUnitMoney,
   buildSaasAuditMemoMarkdown,
   buildSignOffLedgerCsv,
@@ -654,6 +658,7 @@ import {
   type MediaIpSecuritizationReport,
   type AutoConsumerAbsReport,
   type DigitalAssetReserveReport,
+  type MuniRevenueBondReport,
   type ReviewerSignOff,
   type RoundingMode,
   type SaasCohortAuditReport,
@@ -816,6 +821,7 @@ import {
   exportMediaIpSecuritizationAuditXlsx,
   exportAutoConsumerAbsAuditXlsx,
   exportDigitalAssetReserveAuditXlsx,
+  exportMuniRevenueBondAuditXlsx,
   exportSaasCohortAuditXlsx,
   exportSensitivityXlsx,
   exportSurgicalAuditedXlsx,
@@ -1067,6 +1073,7 @@ interface StudioState {
   mediaIpReport: MediaIpSecuritizationReport | null;
   autoAbsReport: AutoConsumerAbsReport | null;
   porReport: DigitalAssetReserveReport | null;
+  muniRevReport: MuniRevenueBondReport | null;
   dealRoomReport: DealRoomDiligenceReport | null;
   activeExcelRiskKind: string | null;
   excelRiskCursor: number;
@@ -1261,6 +1268,7 @@ const state: StudioState = {
   mediaIpReport: null,
   autoAbsReport: null,
   porReport: null,
+  muniRevReport: null,
   dealRoomReport: null,
   activeExcelRiskKind: null,
   excelRiskCursor: 0,
@@ -2030,6 +2038,8 @@ async function switchActiveBinderDoc(idx: number): Promise<void> {
   resetAutoAbsCopyState();
   state.porReport = null;
   resetPorCopyState();
+  state.muniRevReport = null;
+  resetMuniRevCopyState();
   divRecapCopyGen++;
   if (divRecapCopyTimer) {
     clearTimeout(divRecapCopyTimer);
@@ -2264,6 +2274,8 @@ async function loadSamplePack(packId: string, opts?: { preserveBanner?: boolean 
   resetAutoAbsCopyState();
   state.porReport = null;
   resetPorCopyState();
+  state.muniRevReport = null;
+  resetMuniRevCopyState();
   document.getElementById("binder-panel")?.classList.add("hidden");
   document.getElementById("model-diff-panel")?.classList.add("hidden");
   document.getElementById("export-model-diff-xlsx-btn")?.classList.add("hidden");
@@ -2625,6 +2637,12 @@ function recomputeReportAndRender(): void {
     else {
       state.porReport = null;
       resetPorCopyState();
+    }
+    const muniRevPanelSolo = document.getElementById("munirev-panel");
+    if (muniRevPanelSolo && !muniRevPanelSolo.classList.contains("hidden")) recomputeAndRenderMuniRevPanel();
+    else {
+      state.muniRevReport = null;
+      resetMuniRevCopyState();
     }
     return;
   }
@@ -3610,6 +3628,13 @@ function recomputeReportAndRender(): void {
   } else {
     state.porReport = null;
     resetPorCopyState();
+  }
+  const muniRevPanel = document.getElementById("munirev-panel");
+  if (muniRevPanel && !muniRevPanel.classList.contains("hidden")) {
+    recomputeAndRenderMuniRevPanel();
+  } else {
+    state.muniRevReport = null;
+    resetMuniRevCopyState();
   }
   // RT11-15: Keep #ixbrl-facts-view synced on materiality/rounding/recipe changes!
   if (state.ixbrlResult) {
@@ -4849,6 +4874,8 @@ function resetByodSessionState(): void {
   resetAutoAbsCopyState();
   state.porReport = null;
   resetPorCopyState();
+  state.muniRevReport = null;
+  resetMuniRevCopyState();
   document.getElementById("binder-panel")?.classList.add("hidden");
   document.getElementById("model-diff-panel")?.classList.add("hidden");
   document.getElementById("export-model-diff-xlsx-btn")?.classList.add("hidden");
@@ -5867,6 +5894,7 @@ function wireEvents(): void {
       closeMediaIpPanel();
       closeAutoAbsPanel();
       closePorPanel();
+      closeMuniRevPanel();
       return;
     }
 
@@ -6562,12 +6590,13 @@ function wireEvents(): void {
   wireMediaIpPanelEvents();
   wireAutoAbsPanelEvents();
   wirePorPanelEvents();
+  wireMuniRevPanelEvents();
   wireDealRoomPanelEvents();
   wireManualSnipDrag();
 }
 
 // ── v2.2.0: Interactive Excel Formula Risk & Audit Filter Bar (RT12-04 & RT12-11 hardened!) ──
-function resetSensitivityAndRiskUi(): void {
+function resetAllEngineReportState(): void {
   state.activeExcelRiskKind = null;
   state.excelRiskCursor = 0;
   state.sensitivityResult = null;
@@ -6742,8 +6771,14 @@ function resetSensitivityAndRiskUi(): void {
   resetAutoAbsCopyState();
   state.porReport = null;
   resetPorCopyState();
+  state.muniRevReport = null;
+  resetMuniRevCopyState();
   state.dealRoomReport = null;
   lastSensWorkbookFileName = "";
+}
+
+function resetSensitivityAndRiskUi(): void {
+  resetAllEngineReportState();
   const sensPanel = document.getElementById("sensitivity-panel");
   if (sensPanel) sensPanel.classList.add("hidden");
   document.getElementById("open-sensitivity-btn")?.setAttribute("aria-expanded", "false");
@@ -7870,6 +7905,10 @@ function resetSensitivityAndRiskUi(): void {
   if (timberGrid) clearChildren(timberGrid);
   const timberTbody = document.getElementById("timber-checks-tbody");
   if (timberTbody) clearChildren(timberTbody);
+  resetEnterpriseDrawersDomPart2();
+}
+
+function resetEnterpriseDrawersDomPart2(): void {
   document.getElementById("ofs-panel")?.classList.add("hidden");
   document.getElementById("open-ofs-btn")?.setAttribute("aria-expanded", "false");
   const ofsSummary = document.getElementById("ofs-summary");
@@ -8961,6 +9000,20 @@ function resetSensitivityAndRiskUi(): void {
   if (porGrid) clearChildren(porGrid);
   const porTbody = document.getElementById("por-checks-tbody");
   if (porTbody) clearChildren(porTbody);
+  document.getElementById("munirev-panel")?.classList.add("hidden");
+  document.getElementById("open-munirev-btn")?.setAttribute("aria-expanded", "false");
+  state.muniRevReport = null;
+  const muniRevSummary = document.getElementById("munirev-summary");
+  if (muniRevSummary) muniRevSummary.textContent = "";
+  const muniRevExpBtn = document.getElementById("munirev-export-xlsx-btn") as HTMLButtonElement | null;
+  if (muniRevExpBtn) muniRevExpBtn.disabled = true;
+  const muniRevCopyBtn = document.getElementById("munirev-copy-md-btn") as HTMLButtonElement | null;
+  resetMuniRevCopyState();
+  if (muniRevCopyBtn) muniRevCopyBtn.disabled = true;
+  const muniRevGrid = document.getElementById("munirev-summary-grid");
+  if (muniRevGrid) clearChildren(muniRevGrid);
+  const muniRevTbody = document.getElementById("munirev-checks-tbody");
+  if (muniRevTbody) clearChildren(muniRevTbody);
   const autoGrid = document.getElementById("auto-summary-grid");
   if (autoGrid) clearChildren(autoGrid);
   const autoTbody = document.getElementById("auto-checks-tbody");
@@ -44817,6 +44870,252 @@ function wirePorPanelEvents(): void {
       if (gen === porCopyGen) {
         copyMdBtn.textContent = "Copy PoR Memo";
         showErrorBanner("Clipboard write blocked by browser — download PoR .xlsx instead.");
+      }
+    }
+  });
+}
+
+// ── v17.1.0 (1,840 CANONICAL FUNCTIONS · 49th ENTERPRISE SUPER-ENGINE): Municipal & Infrastructure Tax-Exempt Revenue Bond Indenture Drawer ──
+let muniRevCopyGen = 0;
+let muniRevCopyTimer: ReturnType<typeof setTimeout> | null = null;
+
+function resetMuniRevCopyState(): void {
+  muniRevCopyGen++;
+  if (muniRevCopyTimer) {
+    clearTimeout(muniRevCopyTimer);
+    muniRevCopyTimer = null;
+  }
+  const copyBtn = document.getElementById("munirev-copy-md-btn");
+  if (copyBtn) copyBtn.textContent = "Copy Indenture Memo";
+}
+
+function closeMuniRevPanel(): void {
+  const panel = document.getElementById("munirev-panel");
+  const openBtn = document.getElementById("open-munirev-btn");
+  if (panel) panel.classList.add("hidden");
+  if (openBtn) openBtn.setAttribute("aria-expanded", "false");
+  resetMuniRevCopyState();
+}
+
+function recomputeAndRenderMuniRevPanel(): void {
+  const summaryEl = document.getElementById("munirev-summary");
+  const gridEl = document.getElementById("munirev-summary-grid");
+  const tbody = document.getElementById("munirev-checks-tbody");
+  const exportBtn = document.getElementById("munirev-export-xlsx-btn") as HTMLButtonElement | null;
+  const copyBtn = document.getElementById("munirev-copy-md-btn") as HTMLButtonElement | null;
+  if (!summaryEl || !gridEl || !tbody) return;
+  resetMuniRevCopyState();
+  clearChildren(gridEl);
+  clearChildren(tbody);
+
+  const activePdfRaw = state.pdfModel && (state.pdfModel.tables.length > 0 || state.pdfModel.narrativeClaims.length > 0) ? state.pdfModel : undefined;
+  const activePdf = activePdfRaw
+    ? applyTableScaleOverrides(activePdfRaw, state.tableScaleOverrides, state.roundingMode)
+    : undefined;
+  if (!state.xlsxModel && !activePdf) {
+    summaryEl.textContent = "Upload an Excel (.xlsx / .csv) or PDF Municipal Revenue Bond Indenture schedule first.";
+    if (exportBtn) exportBtn.disabled = true;
+    if (copyBtn) copyBtn.disabled = true;
+    state.muniRevReport = null;
+    return;
+  }
+
+  const matDollars = Number(state.materialityMicro) / 1_000_000;
+  const matSelectEl = document.getElementById("materiality-select") as HTMLSelectElement | null;
+  const explicitZeroMat = Boolean(matSelectEl && matSelectEl.value === "custom" && matDollars === 0);
+  const opts = { materiality: matDollars > 0 ? matDollars : explicitZeroMat ? 0 : undefined };
+  const report = state.xlsxModel
+    ? runMuniRevenueBondAudit(state.xlsxModel, opts, "xlsx")
+    : runMuniRevenueBondAuditFromPdf(activePdf!, opts);
+  state.muniRevReport = report;
+
+  if (report.overallStatus === "INCOMPLETE") {
+    summaryEl.textContent = report.warnings[0] || "No Municipal Revenue Bond Indenture schedule detected.";
+    if (exportBtn) exportBtn.disabled = true;
+    if (copyBtn) copyBtn.disabled = true;
+    return;
+  }
+  if (exportBtn) exportBtn.disabled = false;
+  if (copyBtn) copyBtn.disabled = false;
+
+  const m = report.metrics;
+  const ccy = m.currency || "USD";
+  const fm = (v?: number) => (v !== undefined && Number.isFinite(v) ? formatMuniRevMoney(v, ccy) : "—");
+  const fp = (v?: number) => (v !== undefined && Number.isFinite(v) ? `${v.toFixed(2)}%` : "—");
+  const fx = (v?: number) => (v !== undefined && Number.isFinite(v) ? `${v.toFixed(2)}x` : "—");
+  const warnSuffix = report.warnings.length > 0 ? ` · ⚠ ${report.warnings.length} note${report.warnings.length === 1 ? "" : "s"}` : "";
+  summaryEl.textContent = `Muni Rev Bond ${m.muniRevScore}/100 (${m.muniRevGrade}) · ${report.overallStatus} · Sr DSCR ${fx(m.seniorDscr)} · ABT ${fx(m.abtCoverageRatio)} · DCOH ${m.daysCashOnHand !== undefined ? `${m.daysCashOnHand.toFixed(0)}d` : "—"} · ${report.passCount} Pass · ${report.warningCount} Watch · ${report.failCount} Fail${warnSuffix}`;
+
+  const cardSt = (list: MuniRevenueBondReport["checks"]): "PASS" | "WARN" | "FAIL" | "N/A" =>
+    list.length === 0 ? "N/A" : list.some((c) => c.status === "FAIL") ? "FAIL" : list.some((c) => c.status === "WARN") ? "WARN" : "PASS";
+  const addCard = (title: string, status: "PASS" | "WARN" | "FAIL" | "N/A", lines: string[]) => {
+    const card = el("div", "covenant-card");
+    const head = el("div", "covenant-card-head");
+    head.appendChild(el("strong", "", title));
+    head.appendChild(
+      el(
+        "span",
+        `sev-badge ${status === "FAIL" ? "sev-red" : status === "WARN" ? "sev-amber" : status === "N/A" ? "" : "sev-green"}`,
+        status === "WARN" ? "WATCH" : status,
+      ),
+    );
+    card.appendChild(head);
+    for (const ln of lines) card.appendChild(el("div", "mono-sm", ln));
+    gridEl.appendChild(card);
+  };
+
+  const cErr = report.checks.filter((c) => c.kind === "MUNI_FORMULA_INTEGRITY" && c.status === "FAIL");
+  const cRev = report.checks.filter((c) => c.kind === "MUNI_REVENUE_PLEDGE");
+  const cCov = report.checks.filter((c) => c.kind === "MUNI_RATE_COVENANT");
+  const cAbt = report.checks.filter((c) => c.kind === "MUNI_ABT_DSRF");
+  const cLiq = report.checks.filter((c) => c.kind === "MUNI_LIQUIDITY_WATERFALL");
+  const cSch = report.checks.filter((c) => c.kind === "MUNI_BOND_SCHEDULE");
+
+  if (cErr.length > 0) {
+    addCard("Formula Integrity Gate", "FAIL", [
+      `${cErr.length} live formula error check failed on indenture sheets`,
+      "Bond trustee certificate cannot clear until formula errors are fixed",
+    ]);
+  }
+  addCard("Pledged Revenues & Rate Covenants", cardSt([...cRev, ...cCov]), [
+    `Gross: ${fm(m.grossOperatingRevenues)} · O&M: ${fm(m.omExpenses)} · Net Pledged: ${fm(m.netPledgedRevenues)}`,
+    `Senior DSCR: ${fx(m.seniorDscr)} · All-In DSCR: ${fx(m.allInDscr)}`,
+  ]);
+  addCard("Additional Bonds Test & IRS DSRF", cardSt(cAbt), [
+    `Pro-Forma MADS: ${fm(m.proFormaMads)} · ABT Coverage: ${fx(m.abtCoverageRatio)}`,
+    `IRS 3-Prong Cap: ${fm(m.dsrfIrs3ProngCap)} · DSRF Funded: ${fm(m.dsrfFunded)}`,
+  ]);
+  addCard("Liquidity (DCOH) & Flow-of-Funds", cardSt(cLiq), [
+    `Unrestricted Cash: ${fm(m.unrestrictedCash)} · DCOH: ${m.daysCashOnHand !== undefined ? `${m.daysCashOnHand.toFixed(1)} days` : "—"}`,
+    `R&R Deposit: ${fm(m.renewalReplacementDeposit)} · Debt/Plant: ${fp(m.debtToPlantPct)}`,
+  ]);
+  if (cSch.length > 0) {
+    addCard("Multi-Series Revenue Bond Schedule", cardSt(cSch), [
+      `Series: ${m.seriesCount} · Schedule Par: ${fm(m.scheduleTotalPar)}`,
+      `Schedule Annual DS: ${fm(m.scheduleTotalAnnualDs)} · Senior: ${fm(m.scheduleSeniorAnnualDs)}`,
+    ]);
+  }
+
+  const fmtVal = (v: number | undefined, unit: MuniRevenueBondReport["checks"][number]["unit"], c: string) => {
+    if (v === undefined || !Number.isFinite(v)) return "—";
+    if (unit === "PCT") return `${v.toFixed(2)}%`;
+    if (unit === "MULTIPLE") return `${v.toFixed(2)}x`;
+    if (unit === "DAYS") return `${v.toFixed(1)} d`;
+    if (unit === "COUNT") return v.toLocaleString("en-US", { maximumFractionDigits: 0 });
+    return formatMuniRevMoney(v, c);
+  };
+
+  const validSheetNames = new Set((state.xlsxModel?.sheets ?? []).map((s) => s.name.toLowerCase()));
+  for (const c of report.checks) {
+    const tr = el("tr");
+    tr.appendChild(el("td", "mono-sm", c.id));
+    const tdDesc = el("td");
+    tdDesc.appendChild(el("div", "fw-600", c.title));
+    tdDesc.appendChild(el("div", "mono-sm muted", c.detail));
+    tr.appendChild(tdDesc);
+    tr.appendChild(el("td", "mono-sm", fmtVal(c.expectedValue, c.unit, c.currency || ccy)));
+    tr.appendChild(el("td", "mono-sm", fmtVal(c.actualValue, c.unit, c.currency || ccy)));
+    const tdRefs = el("td");
+    const seenRefKeys = new Set<string>();
+    const uniqRefs = c.refs.filter((r) => {
+      const k = `${r.sourceKind ?? "xlsx"}:${r.sheet}!${r.address}`;
+      if (seenRefKeys.has(k)) return false;
+      seenRefKeys.add(k);
+      return true;
+    });
+    if (uniqRefs.length === 0) {
+      tdRefs.appendChild(el("span", "mono-sm muted", "—"));
+    } else {
+      uniqRefs.forEach((r, idx) => {
+        if (idx > 0) tdRefs.appendChild(document.createTextNode(" "));
+        if (r.sourceKind !== "pdf" && validSheetNames.has(r.sheet.toLowerCase())) {
+          const btn = el("button", "cell-jump-btn mono-sm", `${r.sheet}!${r.address}`);
+          btn.type = "button";
+          btn.addEventListener("click", () => jumpToWorkbookCell(r.sheet, r.address));
+          tdRefs.appendChild(btn);
+        } else {
+          const refText = r.sourceKind === "pdf" ? `${r.sheet} (${r.address})` : `${r.sheet}!${r.address}`;
+          tdRefs.appendChild(el("span", "mono-sm muted", refText));
+        }
+      });
+    }
+    tr.appendChild(tdRefs);
+    const tdSt = el("td");
+    tdSt.appendChild(
+      el(
+        "span",
+        `sev-badge ${c.status === "FAIL" ? "sev-red" : c.status === "WARN" ? "sev-amber" : "sev-green"}`,
+        c.status === "WARN" ? "WATCH" : c.status,
+      ),
+    );
+    tr.appendChild(tdSt);
+    tbody.appendChild(tr);
+  }
+}
+
+function wireMuniRevPanelEvents(): void {
+  const openBtn = document.getElementById("open-munirev-btn");
+  const closeBtn = document.getElementById("close-munirev-btn");
+  const panel = document.getElementById("munirev-panel");
+  const exportXlsxBtn = document.getElementById("munirev-export-xlsx-btn");
+  const copyMdBtn = document.getElementById("munirev-copy-md-btn");
+
+  openBtn?.addEventListener("click", () => {
+    if (!panel) return;
+    const isHidden = panel.classList.contains("hidden");
+    if (isHidden) {
+      panel.classList.remove("hidden");
+      openBtn.setAttribute("aria-expanded", "true");
+      recomputeAndRenderMuniRevPanel();
+    } else {
+      closeMuniRevPanel();
+    }
+  });
+  closeBtn?.addEventListener("click", () => closeMuniRevPanel());
+
+  exportXlsxBtn?.addEventListener("click", () => {
+    if (!state.muniRevReport) recomputeAndRenderMuniRevPanel();
+    if (!state.muniRevReport || state.muniRevReport.overallStatus === "INCOMPLETE") return;
+    try {
+      const bytes = exportMuniRevenueBondAuditXlsx(state.muniRevReport, state.engagement);
+      const base =
+        state.muniRevReport.sourceName
+          .replace(/\.(?:xlsx|csv|tsv|pdf)$/i, "")
+          .replace(/[^A-Za-z0-9._-]+/g, "_")
+          .replace(/^\.+/, "")
+          .slice(0, 48) || "muni_rev_bond";
+      triggerDownload(bytes, `${base}_MuniRev_Audit.xlsx`, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+    } catch (err) {
+      showErrorBanner(`Muni Rev .xlsx export failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  });
+
+  copyMdBtn?.addEventListener("click", async () => {
+    if (!state.muniRevReport) recomputeAndRenderMuniRevPanel();
+    if (!state.muniRevReport || state.muniRevReport.overallStatus === "INCOMPLETE") return;
+    const gen = ++muniRevCopyGen;
+    if (muniRevCopyTimer) {
+      clearTimeout(muniRevCopyTimer);
+      muniRevCopyTimer = null;
+    }
+    const md = renderMuniRevenueBondMarkdown(state.muniRevReport, state.engagement)
+      .replace(/\r\n?/g, "\n")
+      .replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f\u00AD\u061C\u200B-\u200F\u2028-\u202E\u2060-\u2069\uFEFF]/g, "?");
+    copyMdBtn.textContent = "Copy Indenture Memo";
+    try {
+      await navigator.clipboard.writeText(md);
+      if (gen !== muniRevCopyGen || panel?.classList.contains("hidden")) return;
+      copyMdBtn.textContent = "Copied Indenture Memo ✓";
+      if (muniRevCopyTimer) clearTimeout(muniRevCopyTimer);
+      muniRevCopyTimer = setTimeout(() => {
+        if (gen !== muniRevCopyGen) return;
+        copyMdBtn.textContent = "Copy Indenture Memo";
+        muniRevCopyTimer = null;
+      }, 2000);
+    } catch {
+      if (gen === muniRevCopyGen) {
+        copyMdBtn.textContent = "Copy Indenture Memo";
+        showErrorBanner("Clipboard write blocked by browser — download Muni Rev .xlsx instead.");
       }
     }
   });

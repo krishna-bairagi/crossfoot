@@ -292,6 +292,7 @@ import {
   type MediaIpSecuritizationReport,
   type AutoConsumerAbsReport,
   type DigitalAssetReserveReport,
+  type MuniRevenueBondReport,
   type SaasCohortAuditReport,
   type EngagementMetadata,
   type ForensicAuditReport,
@@ -24665,5 +24666,186 @@ export function exportDigitalAssetReserveAuditXlsx(
   return buildCleanXlsxBytes([
     { name: "_Crossfoot_PoR_Audit", rows: [...metaRows, ...summaryRows, ...checkRows, ...warningRows] },
     { name: "_Crossfoot_PoR_Custodians", rows: custodianRows },
+  ]);
+}
+
+/**
+ * v17.1.0 (Enterprise Platform Super-Engine #49 · 1,840 Canonical Functions):
+ * Export Institutional Municipal & Infrastructure Tax-Exempt Revenue Bond Indenture Audit to a 2-tab live-formula .xlsx workbook:
+ *   - `_Crossfoot_MuniRev_Audit`: executive metadata, live =COUNTA / =COUNTIF / =IF summary & full deterministic proof ledger
+ *   - `_Crossfoot_MuniRev_Series`: multi-series bond debt schedule with live =SUM totals for Par, Annual DS & MADS
+ */
+export function exportMuniRevenueBondAuditXlsx(
+  report: MuniRevenueBondReport,
+  engagement?: EngagementMetadata,
+): Uint8Array {
+  const m = report.metrics;
+  const ccy = m.currency || "USD";
+  const moneyStyleIdx = ccy === "USD" ? 7 : 5;
+  const pctStyleIdx = 4;
+  const numStyleIdx = 5;
+  const intStyleIdx = 8; // RT161-14: Integer count formatting (#,##0) without .00 decimals!
+
+  const safeText = (v: unknown): string => {
+    const cleaned = String(v ?? "")
+      .replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g, " ")
+      .replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f\u00AD\u061C\u200B-\u200F\u2028-\u202E\u2060-\u2069\uFEFF]/g, "")
+      .replace(/\s+/g, " ")
+      .trim()
+      .slice(0, 32_760);
+    return /^[=+\-@\t\r]/.test(cleaned) ? `'${cleaned}` : cleaned;
+  };
+
+  const moneyCell = (v?: number): SimpleSheetInput["rows"][number][number] =>
+    v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: moneyStyleIdx } : "—";
+  const pctCell = (v?: number): SimpleSheetInput["rows"][number][number] =>
+    v !== undefined && Number.isFinite(v) ? { value: v / 100, styleIdx: pctStyleIdx } : "—";
+  const numCell = (v?: number, d = 2): SimpleSheetInput["rows"][number][number] =>
+    v !== undefined && Number.isFinite(v) ? { value: Number(v.toFixed(d)), styleIdx: numStyleIdx } : "—";
+  const intCell = (v?: number): SimpleSheetInput["rows"][number][number] =>
+    v !== undefined && Number.isFinite(v) ? { value: Math.trunc(v), styleIdx: intStyleIdx } : "—";
+  const yearCell = (v?: number): SimpleSheetInput["rows"][number][number] =>
+    v !== undefined && Number.isFinite(v) ? Math.trunc(v) : "—";
+
+  const metaRows: SimpleSheetInput["rows"] = [
+    ["Crossfoot Institutional Municipal & Infrastructure Revenue Bond Indenture Audit (v" + report.version + ")", "", "", "", "", "", "", ""],
+    ["Issuer / Obligor", safeText(engagement?.clientName || "—"), "Fiscal Period", safeText(engagement?.engagementPeriod || "—")],
+    ["Source Model", safeText(report.sourceName), "Source Kind", report.sourceKind.toUpperCase()],
+    ["Prepared By", safeText(engagement?.preparedBy || "—"), "Reviewer", safeText(engagement?.reviewer || "—")],
+    ["Currency", safeText(ccy), "Evaluated At", safeText(report.evaluatedAtIso)],
+    ["Revenue Bond Indenture Score", `${m.muniRevScore}/100 (${m.muniRevGrade})`, "Overall Verdict", report.overallStatus],
+    ["Gross Revenues / O&M Expenses / Net Pledged Revenues / Senior DS", moneyCell(m.grossOperatingRevenues), moneyCell(m.omExpenses), moneyCell(m.netPledgedRevenues), moneyCell(m.seniorDebtService)],
+    ["Senior DSCR (x) / All-In DSCR (x) / ABT MADS Cov (x) / DCOH (days)", numCell(m.seniorDscr, 2), numCell(m.allInDscr, 2), numCell(m.abtCoverageRatio, 2), numCell(m.daysCashOnHand, 1)],
+  ];
+
+  const firstCheckRow = metaRows.length + 13; // 21
+  const lastCheckRow = Math.max(firstCheckRow, firstCheckRow + report.checks.length - 1);
+  const hasChecks = report.checks.length > 0;
+  const fTotal = hasChecks ? `=COUNTA(A${firstCheckRow}:A${lastCheckRow})` : "=0";
+  const fPass = hasChecks ? `=COUNTIF(F${firstCheckRow}:F${lastCheckRow},"PASS")` : "=0";
+  const fWarn = hasChecks ? `=COUNTIF(F${firstCheckRow}:F${lastCheckRow},"WARN")` : "=0";
+  const fFail = hasChecks ? `=COUNTIF(F${firstCheckRow}:F${lastCheckRow},"FAIL")` : "=0";
+
+  const summaryRows: SimpleSheetInput["rows"] = [
+    ["Metric", "Value", "Formula / Notes"],
+    ["Total Checks Evaluated", { formula: fTotal, value: report.checks.length }, "Live COUNTA over Muni Revenue Bond indenture ledger"],
+    ["PASS Checks", { formula: fPass, value: report.passCount }, "Live COUNTIF = PASS"],
+    ["WATCH Checks", { formula: fWarn, value: report.warningCount }, "Live COUNTIF = WARN"],
+    ["FAIL Checks", { formula: fFail, value: report.failCount }, "Live COUNTIF = FAIL"],
+    ["Live Formula Verdict", { formula: `=IF(B10=0,"INCOMPLETE",IF(B13>0,"FAIL",IF(B12>0,"WARN","PASS")))`, value: report.overallStatus }, "Auto-recalculates in Excel & Calc"],
+    ["Total All-In DS / Pro-Forma MADS / IRS 3-Prong DSRF Cap / DSRF Funded", moneyCell(m.totalAllInDebtService), moneyCell(m.proFormaMads), moneyCell(m.dsrfIrs3ProngCap), moneyCell(m.dsrfFunded)],
+    ["Unrestricted Cash / R&R Deposit / Residual Surplus / Net Plant", moneyCell(m.unrestrictedCash), moneyCell(m.renewalReplacementDeposit), moneyCell(m.residualSurplusCashFlow), moneyCell(m.netPlantInService)],
+    ["Total Bonds Par / Debt-to-Plant (%) / Schedule Total Par / Series Count", moneyCell(m.totalRevenueBondsPar), pctCell(m.debtToPlantPct), moneyCell(m.scheduleTotalPar), intCell(m.seriesCount)],
+    ["Subordinate DS / DSRF Required / Schedule Annual DS", moneyCell(m.subordinateDebtService), moneyCell(m.dsrfRequired), moneyCell(m.scheduleTotalAnnualDs)],
+    [],
+    ["Check ID", "Category", "Proof / Check", "Expected", "Actual", "Status", "Source Refs", "Detail"],
+  ];
+
+  const metricCell = (
+    v: number | undefined,
+    u: MuniRevenueBondReport["checks"][number]["unit"],
+  ): SimpleSheetInput["rows"][number][number] => {
+    if (v === undefined || !Number.isFinite(v)) return "—";
+    if (u === "MONEY") return { value: v, styleIdx: moneyStyleIdx };
+    if (u === "PCT") return { value: v / 100, styleIdx: pctStyleIdx };
+    if (u === "COUNT") return { value: Math.trunc(v), styleIdx: intStyleIdx };
+    if (u === "DAYS") return { value: Number(v.toFixed(1)), styleIdx: numStyleIdx };
+    return { value: Number(v.toFixed(2)), styleIdx: numStyleIdx };
+  };
+
+  const checkRows: SimpleSheetInput["rows"] = report.checks.map((c) => {
+    const uniqRefs = [...new Set(c.refs.map((r) => (r.sourceKind === "pdf" ? `${r.sheet} (${r.address})` : `${r.sheet}!${r.address}`)))];
+    return [
+      safeText(c.id),
+      safeText(c.category),
+      safeText(c.title),
+      metricCell(c.expectedValue, c.unit),
+      metricCell(c.actualValue, c.unit),
+      safeText(c.status),
+      safeText(uniqRefs.join(", ") || "—"),
+      safeText(c.detail),
+    ];
+  });
+
+  const seriesRows: SimpleSheetInput["rows"] = [
+    ["Bond Series", "Lien Tier", safeText(`Par Outstanding (${ccy})`), "Coupon (%)", safeText(`Annual Debt Service (${ccy})`), safeText(`MADS (${ccy})`), "Final Maturity"],
+  ];
+
+  if (report.series.length > 0) {
+    const grouped = new Map<number, typeof report.series>();
+    for (const s of report.series) {
+      const k = s.tableIdx ?? 0;
+      const arr = grouped.get(k) ?? [];
+      arr.push(s);
+      grouped.set(k, arr);
+    }
+    const multiTbl = grouped.size > 1;
+    let curRow = 2;
+    let tblNum = 0;
+    for (const [, rows] of grouped.entries()) {
+      tblNum++;
+      const firstRow = curRow;
+      let sumPar = 0;
+      let hasPar = false;
+      let sumDs = 0;
+      let hasDs = false;
+      let sumMads = 0;
+      let hasMads = false;
+      for (const s of rows) {
+        if (s.parOutstanding !== undefined && Number.isFinite(s.parOutstanding)) {
+          sumPar += s.parOutstanding;
+          hasPar = true;
+        }
+        if (s.annualDebtService !== undefined && Number.isFinite(s.annualDebtService)) {
+          sumDs += s.annualDebtService;
+          hasDs = true;
+        }
+        if (s.madsContribution !== undefined && Number.isFinite(s.madsContribution)) {
+          sumMads += s.madsContribution;
+          hasMads = true;
+        }
+        seriesRows.push([
+          safeText(s.seriesName),
+          safeText(s.lienTier ?? "—"),
+          moneyCell(s.parOutstanding),
+          pctCell(s.couponPct),
+          moneyCell(s.annualDebtService),
+          moneyCell(s.madsContribution),
+          s.finalMaturityYear !== undefined ? yearCell(s.finalMaturityYear) : "—",
+        ]);
+        curRow++;
+      }
+      const lastRow = curRow - 1;
+      seriesRows.push([
+        multiTbl ? `Total Revenue Bonds (Schedule ${tblNum})` : "Total Revenue Bonds",
+        "—",
+        hasPar ? { formula: `=SUM(C${firstRow}:C${lastRow})`, value: sumPar, styleIdx: moneyStyleIdx } : "—",
+        "—",
+        hasDs ? { formula: `=SUM(E${firstRow}:E${lastRow})`, value: sumDs, styleIdx: moneyStyleIdx } : "—",
+        hasMads ? { formula: `=SUM(F${firstRow}:F${lastRow})`, value: sumMads, styleIdx: moneyStyleIdx } : "—",
+        "—",
+      ]);
+      curRow++;
+    }
+  } else {
+    seriesRows.push([
+      "Consolidated Revenue Bonds (No Series Schedule)",
+      "—",
+      moneyCell(m.totalRevenueBondsPar),
+      "—",
+      moneyCell(m.totalAllInDebtService),
+      moneyCell(m.proFormaMads),
+      "—",
+    ]);
+  }
+
+  const warningRows: SimpleSheetInput["rows"] =
+    report.warnings.length > 0
+      ? [[], ["Warnings / Scope Notes", "Detail"], ...report.warnings.map((w, i) => [`WARN-${i + 1}`, safeText(w)])]
+      : [];
+
+  return buildCleanXlsxBytes([
+    { name: "_Crossfoot_MuniRev_Audit", rows: [...metaRows, ...summaryRows, ...checkRows, ...warningRows] },
+    { name: "_Crossfoot_MuniRev_Series", rows: seriesRows },
   ]);
 }

@@ -157,4 +157,5 @@ export * from "./gpuCloudSpvDebtEngine.ts";
 export * from "./mediaIpSecuritizationEngine.ts";
 export * from "./autoConsumerAbsEngine.ts";
 export * from "./digitalAssetReserveEngine.ts";
+export * from "./muniRevenueBondEngine.ts";
 export * from "./dealRoom.ts";
