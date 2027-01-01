@@ -448,6 +448,8 @@ import {
   formatFiberBroadbandAbsMarkdown,
   auditSolarTaxCreditTransfer,
   formatSolarTaxCreditTransferMarkdown,
+  auditCpaceAssessmentBond,
+  formatCpaceAssessmentBondMarkdown,
   formatChemUnitMoney,
   buildSaasAuditMemoMarkdown,
   buildSignOffLedgerCsv,
@@ -749,6 +751,7 @@ import {
   type RmbsWarehouseAuditReport,
   type FiberBroadbandAbsAuditReport,
   type SolarTransferAuditReport,
+  type CpaceAuditReport,
   type ReviewerSignOff,
   type RoundingMode,
   type SaasCohortAuditReport,
@@ -940,6 +943,7 @@ import {
   exportRmbsWarehouseAuditXlsx,
   exportFiberBroadbandAbsAuditXlsx,
   exportSolarTaxCreditTransferAuditXlsx,
+  exportCpaceAssessmentBondAuditXlsx,
   exportSaasCohortAuditXlsx,
   exportSensitivityXlsx,
   exportSurgicalAuditedXlsx,
@@ -1220,6 +1224,7 @@ interface StudioState {
   rmbsWarehouseReport: RmbsWarehouseAuditReport | null;
   fiberAbsReport: FiberBroadbandAbsAuditReport | null;
   solarTransferReport: SolarTransferAuditReport | null;
+  cpaceReport: CpaceAuditReport | null;
   dealRoomReport: DealRoomDiligenceReport | null;
   activeExcelRiskKind: string | null;
   excelRiskCursor: number;
@@ -1443,6 +1448,7 @@ const state: StudioState = {
   rmbsWarehouseReport: null,
   fiberAbsReport: null,
   solarTransferReport: null,
+  cpaceReport: null,
   dealRoomReport: null,
   activeExcelRiskKind: null,
   excelRiskCursor: 0,
@@ -2270,6 +2276,8 @@ async function switchActiveBinderDoc(idx: number): Promise<void> {
   resetFiberAbsCopyState();
   state.solarTransferReport = null;
   resetSolarTransferCopyState();
+  state.cpaceReport = null;
+  resetCpaceCopyState();
   divRecapCopyGen++;
   if (divRecapCopyTimer) {
     clearTimeout(divRecapCopyTimer);
@@ -2562,6 +2570,8 @@ async function loadSamplePack(packId: string, opts?: { preserveBanner?: boolean 
   resetFiberAbsCopyState();
   state.solarTransferReport = null;
   resetSolarTransferCopyState();
+  state.cpaceReport = null;
+  resetCpaceCopyState();
   document.getElementById("binder-panel")?.classList.add("hidden");
   document.getElementById("model-diff-panel")?.classList.add("hidden");
   document.getElementById("export-model-diff-xlsx-btn")?.classList.add("hidden");
@@ -3097,6 +3107,12 @@ function recomputeReportAndRender(): void {
     else {
       state.solarTransferReport = null;
       resetSolarTransferCopyState();
+    }
+    const cpacePanelSolo = document.getElementById("cpace-panel");
+    if (cpacePanelSolo && !cpacePanelSolo.classList.contains("hidden")) recomputeAndRenderCpacePanel();
+    else {
+      state.cpaceReport = null;
+      resetCpaceCopyState();
     }
     return;
   }
@@ -4285,6 +4301,13 @@ function recomputeReportAndRender(): void {
   } else {
     state.solarTransferReport = null;
     resetSolarTransferCopyState();
+  }
+  const cpacePanel = document.getElementById("cpace-panel");
+  if (cpacePanel && !cpacePanel.classList.contains("hidden")) {
+    recomputeAndRenderCpacePanel();
+  } else {
+    state.cpaceReport = null;
+    resetCpaceCopyState();
   }
   // RT11-15: Keep #ixbrl-facts-view synced on materiality/rounding/recipe changes!
   if (state.ixbrlResult) {
@@ -5582,6 +5605,8 @@ function resetByodSessionState(): void {
   resetFiberAbsCopyState();
   state.solarTransferReport = null;
   resetSolarTransferCopyState();
+  state.cpaceReport = null;
+  resetCpaceCopyState();
   document.getElementById("binder-panel")?.classList.add("hidden");
   document.getElementById("model-diff-panel")?.classList.add("hidden");
   document.getElementById("export-model-diff-xlsx-btn")?.classList.add("hidden");
@@ -6629,6 +6654,7 @@ function wireEvents(): void {
       closeRmbsWarehousePanel();
       closeFiberAbsPanel();
       closeSolarTransferPanel();
+      closeCpacePanel();
       return;
     }
 
@@ -7353,6 +7379,7 @@ function wireEvents(): void {
   wireRmbsWarehousePanelEvents();
   wireFiberAbsPanelEvents();
   wireSolarTransferPanelEvents();
+  wireCpacePanelEvents();
   wireDealRoomPanelEvents();
   wireManualSnipDrag();
 }
@@ -7591,6 +7618,8 @@ function resetAllEngineReportState(): void {
   resetFiberAbsCopyState();
   state.solarTransferReport = null;
   resetSolarTransferCopyState();
+  state.cpaceReport = null;
+  resetCpaceCopyState();
   state.dealRoomReport = null;
   lastSensWorkbookFileName = "";
 }
@@ -10224,6 +10253,20 @@ function resetEnterpriseDrawersDomPart2(): void {
   if (solarGrid) clearChildren(solarGrid);
   const solarTbody = document.getElementById("solartransfer-checks-tbody");
   if (solarTbody) clearChildren(solarTbody);
+  document.getElementById("cpace-panel")?.classList.add("hidden");
+  document.getElementById("open-cpace-btn")?.setAttribute("aria-expanded", "false");
+  state.cpaceReport = null;
+  const cpaceSummary = document.getElementById("cpace-summary");
+  if (cpaceSummary) cpaceSummary.textContent = "";
+  const cpaceExpBtn = document.getElementById("cpace-export-xlsx-btn") as HTMLButtonElement | null;
+  if (cpaceExpBtn) cpaceExpBtn.disabled = true;
+  const cpaceCopyBtn = document.getElementById("cpace-copy-md-btn") as HTMLButtonElement | null;
+  resetCpaceCopyState();
+  if (cpaceCopyBtn) cpaceCopyBtn.disabled = true;
+  const cpaceGrid = document.getElementById("cpace-summary-grid");
+  if (cpaceGrid) clearChildren(cpaceGrid);
+  const cpaceTbody = document.getElementById("cpace-checks-tbody");
+  if (cpaceTbody) clearChildren(cpaceTbody);
   const autoGrid = document.getElementById("auto-summary-grid");
   if (autoGrid) clearChildren(autoGrid);
   const autoTbody = document.getElementById("auto-checks-tbody");
@@ -53906,6 +53949,272 @@ function wireSolarTransferPanelEvents(): void {
       if (gen === solarTransferCopyGen) {
         copyMdBtn.textContent = "Copy Solar §6418 Memo";
         showErrorBanner("Clipboard write blocked by browser — download Solar §6418 .xlsx instead.");
+      }
+    }
+  });
+}
+
+// ── v20.3.0: 78th Super-Engine — Institutional Commercial PACE (C-PACE) Assessment Bond & ABS Drawer ──
+let cpaceCopyGen = 0;
+let cpaceCopyTimer: ReturnType<typeof setTimeout> | null = null;
+
+function resetCpaceCopyState(): void {
+  cpaceCopyGen++;
+  if (cpaceCopyTimer) {
+    clearTimeout(cpaceCopyTimer);
+    cpaceCopyTimer = null;
+  }
+  const btn = document.getElementById("cpace-copy-md-btn");
+  if (btn) btn.textContent = "Copy C-PACE Memo";
+}
+
+function closeCpacePanel(): void {
+  const panel = document.getElementById("cpace-panel");
+  if (panel && !panel.classList.contains("hidden")) {
+    const restoreFocus = document.activeElement instanceof Node && panel.contains(document.activeElement);
+    panel.classList.add("hidden");
+    const openBtn = document.getElementById("open-cpace-btn");
+    openBtn?.setAttribute("aria-expanded", "false");
+    resetCpaceCopyState();
+    if (restoreFocus) (openBtn as HTMLButtonElement | null)?.focus();
+  }
+}
+
+function recomputeAndRenderCpacePanel(): void {
+  const summaryEl = document.getElementById("cpace-summary");
+  const gridEl = document.getElementById("cpace-summary-grid");
+  const tbody = document.getElementById("cpace-checks-tbody");
+  const exportBtn = document.getElementById("cpace-export-xlsx-btn") as HTMLButtonElement | null;
+  const copyBtn = document.getElementById("cpace-copy-md-btn") as HTMLButtonElement | null;
+  if (!summaryEl || !gridEl || !tbody) return;
+  resetCpaceCopyState();
+  clearChildren(gridEl);
+  clearChildren(tbody);
+
+  const activePdfRaw = state.pdfModel && (state.pdfModel.tables.length > 0 || state.pdfModel.narrativeClaims.length > 0) ? state.pdfModel : undefined;
+  const activePdf = activePdfRaw
+    ? applyTableScaleOverrides(activePdfRaw, state.tableScaleOverrides, state.roundingMode)
+    : undefined;
+  if (!state.xlsxModel && !activePdf) {
+    summaryEl.textContent = "Upload an Excel (.xlsx / .xlsm / .csv / .tsv) or PDF Commercial PACE (C-PACE) Assessment Bond model first.";
+    if (exportBtn) exportBtn.disabled = true;
+    if (copyBtn) copyBtn.disabled = true;
+    state.cpaceReport = null;
+    return;
+  }
+
+  const matDollars = Number(state.materialityMicro) / 1_000_000;
+  const matSelectEl = document.getElementById("materiality-select") as HTMLSelectElement | null;
+  const explicitZeroMat = Boolean(matSelectEl && (matSelectEl.value === "custom" || matSelectEl.value === "0") && matDollars === 0);
+  const opts = { materiality: matDollars > 0 ? matDollars : explicitZeroMat ? 0 : undefined };
+  let report = state.xlsxModel
+    ? auditCpaceAssessmentBond(state.xlsxModel, opts)
+    : auditCpaceAssessmentBond(activePdf!, opts);
+  if (report.overallStatus === "INCOMPLETE" && state.xlsxModel && activePdf) {
+    const pdfRep = auditCpaceAssessmentBond(activePdf, opts);
+    if (pdfRep.overallStatus !== "INCOMPLETE") report = pdfRep;
+  }
+  state.cpaceReport = report;
+
+  const cleanUiText = (s: string): string =>
+    s.replace(/[\x00-\x1f\x7f-\x9f\u00AD\u061C\u200B-\u200F\u2028-\u202E\u2060-\u2069\uFEFF]/g, "");
+
+  if (report.overallStatus === "INCOMPLETE") {
+    summaryEl.textContent = cleanUiText(report.warnings[0] || "No Commercial PACE (C-PACE) Assessment Bond schedule detected.");
+    if (exportBtn) exportBtn.disabled = true;
+    if (copyBtn) copyBtn.disabled = true;
+    return;
+  }
+  if (exportBtn) exportBtn.disabled = false;
+  if (copyBtn) copyBtn.disabled = false;
+
+  const m = report.metrics;
+  const ccy = report.currency || "USD";
+  const ccySym =
+    ccy === "USD" ? "$" : ccy === "EUR" ? "€" : ccy === "GBP" ? "£" : ccy === "JPY" ? "¥" : ccy === "CAD" ? "C$" : ccy === "AUD" ? "A$" : ccy === "NZD" ? "NZ$" : ccy === "HKD" ? "HK$" : ccy === "SGD" ? "S$" : ccy === "INR" ? "₹" : ccy === "KRW" ? "₩" : ccy === "CNY" ? "CN¥" : ccy === "CHF" ? "CHF " : ccy === "BRL" ? "R$" : ccy === "MXN" ? "MX$" : ccy === "TWD" ? "NT$" : `${ccy} `;
+  const isZeroDec = ccy === "JPY" || ccy === "KRW";
+  const fm = (v?: number) => {
+    if (v === undefined || !Number.isFinite(v)) return "—";
+    const neg = v < 0;
+    const a = Math.abs(v);
+    const body = a >= 1e12 ? `${(a / 1e12).toFixed(2)}T` : a >= 1e9 ? `${(a / 1e9).toFixed(2)}B` : a >= 1e6 ? `${(a / 1e6).toFixed(2)}M` : a >= 1e3 ? `${(a / 1e3).toFixed(2)}K` : isZeroDec ? Math.round(a).toLocaleString("en-US") : a.toFixed(2);
+    return `${neg ? "-" : ""}${ccySym}${body}`;
+  };
+  const fp = (v?: number) => (v !== undefined && Number.isFinite(v) ? `${v.toFixed(1)}%` : "—");
+  const fx = (v?: number) => (v !== undefined && Number.isFinite(v) ? `${v.toFixed(2)}x` : "—");
+  const warnSuffix = report.warnings.length > 0 ? ` · ⚠ ${report.warnings.length} note${report.warnings.length === 1 ? "" : "s"}` : "";
+  summaryEl.textContent = `C-PACE ABS ${m.cpaceScore}/100 (${m.cpaceGrade}) · ${report.overallStatus} · LTV ${fp(m.paceLtvPct)} · SIR ${fx(m.savingsToInvestmentRatio)} · OC ${fp(m.initialOcPct)} · ABS DSCR ${fx(m.absDscr)} · ${report.passCount} Pass · ${report.watchCount} Watch · ${report.failCount} Fail${warnSuffix}`;
+
+  const cardSt = (list: CpaceAuditReport["checks"]): "PASS" | "WATCH" | "FAIL" | "N/A" =>
+    list.length === 0 ? "N/A" : list.some((c) => c.status === "FAIL") ? "FAIL" : list.some((c) => c.status === "WATCH") ? "WATCH" : "PASS";
+  const addCard = (title: string, status: "PASS" | "WATCH" | "FAIL" | "N/A", lines: string[]) => {
+    const card = el("div", "covenant-card");
+    const head = el("div", "covenant-card-head");
+    head.appendChild(el("strong", "", title));
+    head.appendChild(
+      el(
+        "span",
+        `sev-badge ${status === "FAIL" ? "sev-red" : status === "WATCH" ? "sev-amber" : status === "N/A" ? "" : "sev-green"}`,
+        status,
+      ),
+    );
+    card.appendChild(head);
+    for (const ln of lines) card.appendChild(el("div", "mono-sm", ln));
+    gridEl.appendChild(card);
+  };
+
+  const cErr = report.checks.filter((c) => c.category === "Formula & Integrity Gate" && c.status !== "PASS");
+  const cLtv = report.checks.filter((c) => c.category === "C-PACE Lien-to-Value, CLTV & Lender Consent");
+  const cSir = report.checks.filter((c) => c.category === "Statutory SIR, Useful Life & Cap-I Reserve");
+  const cNoi = report.checks.filter((c) => c.category === "Property NOI, Combined DSCR & Tax Collections");
+  const cAbs = report.checks.filter((c) => c.category === "C-PACE ABS Capital Structure, OC & Excess Spread");
+  const cPool = report.checks.filter((c) => c.category === "Pool Property & State Geographic Concentration");
+
+  if (cErr.length > 0) {
+    const errFail = cErr.some((c) => c.status === "FAIL");
+    addCard("Formula & Bounds Integrity Gate", errFail ? "FAIL" : "WATCH", [
+      `${cErr.length} integrity check${cErr.length === 1 ? "" : "s"} flagged on C-PACE sheets`,
+      errFail ? "C-PACE ABS securitization closing blocked" : "Stale cached formula cells detected — recalculate workbook",
+    ]);
+  }
+  addCard("Lien-to-Value & Consent", cardSt(cLtv), [
+    `Pool: ${fm(m.poolAssessmentBalance)} · PACE LTV: ${fp(m.paceLtvPct)} · CLTV: ${fp(m.combinedLtvPct)}`,
+    `Senior Mortgage Lender Consent: ${fp(m.lenderConsentPct)}`,
+  ]);
+  addCard("Statutory SIR & Useful Life", cardSt(cSir), [
+    `SIR: ${fx(m.savingsToInvestmentRatio)} · Term: ${m.assessmentTermYrs !== undefined ? `${m.assessmentTermYrs.toFixed(1)}y` : "—"} vs WUL: ${m.weightedAvgUsefulLifeYrs !== undefined ? `${m.weightedAvgUsefulLifeYrs.toFixed(1)}y` : "—"}`,
+    `Cap-I Reserve Runway: ${m.capInterestMonths !== undefined ? `${m.capInterestMonths.toFixed(1)} mos` : "—"}`,
+  ]);
+  addCard("NOI, DSCR & Tax Remittance", cardSt(cNoi), [
+    `NOI: ${fm(m.annualPropertyNoi)} · Combined DSCR: ${fx(m.combinedDscr)}`,
+    `Tax Collection: ${fp(m.taxCollectionRatePct)} · Delinquency: ${fp(m.taxDelinquencyPct)}`,
+  ]);
+  addCard("C-PACE ABS Tranches & OC", cardSt(cAbs), [
+    `Notes: ${fm(m.totalAbsNotes)} · OC: ${fp(m.initialOcPct)} · Spread: ${m.excessSpreadBps !== undefined ? `${m.excessSpreadBps.toFixed(0)} bps` : "—"}`,
+    `Reserve: ${fp(m.liquidityReservePct)} · ABS DSCR: ${fx(m.absDscr)}`,
+  ]);
+  if (cPool.length > 0 || report.assets.length > 0) {
+    addCard("Pool & State Diversity", cardSt(cPool), [
+      `Properties: ${report.assets.length} · Top Property: ${fp(m.maxPropertySharePct)}${m.maxPropertyName ? ` (${cleanUiText(m.maxPropertyName)})` : ""}`,
+      `Top State: ${fp(m.maxStateSharePct)}${m.maxStateName ? ` (${cleanUiText(m.maxStateName)})` : ""}`,
+    ]);
+  }
+  if (report.warnings.length > 0) {
+    const warnLines = report.warnings.slice(0, 4).map(cleanUiText);
+    if (report.warnings.length > 4) warnLines.push(`(+${report.warnings.length - 4} more note${report.warnings.length - 4 === 1 ? "" : "s"})`);
+    addCard("Audit Scope Notes", "WATCH", warnLines);
+  }
+
+  const validSheetNames = new Set((state.xlsxModel?.sheets ?? []).map((s) => s.name.toLowerCase()));
+  for (const c of report.checks) {
+    const tr = el("tr");
+    tr.appendChild(el("td", "mono-sm", cleanUiText(c.id)));
+    const tdDesc = el("td");
+    tdDesc.appendChild(el("div", "fw-600", cleanUiText(c.title)));
+    tdDesc.appendChild(el("div", "mono-sm muted", cleanUiText(c.detail)));
+    tr.appendChild(tdDesc);
+    tr.appendChild(el("td", "mono-sm", cleanUiText(c.expected ?? "—")));
+    tr.appendChild(el("td", "mono-sm", cleanUiText(c.actual ?? "—")));
+    const tdRefs = el("td");
+    const seenRefKeys = new Set<string>();
+    const uniqRefs = c.refs.filter((r) => {
+      const k = `${r.sheet}!${r.address}`;
+      if (seenRefKeys.has(k)) return false;
+      seenRefKeys.add(k);
+      return true;
+    });
+    if (uniqRefs.length === 0) {
+      tdRefs.appendChild(el("span", "mono-sm muted", "—"));
+    } else {
+      uniqRefs.forEach((r, idx) => {
+        if (idx > 0) tdRefs.appendChild(document.createTextNode(" "));
+        if (validSheetNames.has(r.sheet.toLowerCase())) {
+          const btn = el("button", "cell-jump-btn mono-sm", cleanUiText(`${r.sheet}!${r.address}`));
+          btn.type = "button";
+          btn.addEventListener("click", () => jumpToWorkbookCell(r.sheet, r.address));
+          tdRefs.appendChild(btn);
+        } else {
+          tdRefs.appendChild(el("span", "mono-sm muted", cleanUiText(`${r.sheet}!${r.address}`)));
+        }
+      });
+    }
+    tr.appendChild(tdRefs);
+    const tdSt = el("td");
+    tdSt.appendChild(
+      el(
+        "span",
+        `sev-badge ${c.status === "FAIL" ? "sev-red" : c.status === "WATCH" ? "sev-amber" : "sev-green"}`,
+        c.status,
+      ),
+    );
+    tr.appendChild(tdSt);
+    tbody.appendChild(tr);
+  }
+}
+
+function wireCpacePanelEvents(): void {
+  const openBtn = document.getElementById("open-cpace-btn");
+  const closeBtn = document.getElementById("close-cpace-btn");
+  const panel = document.getElementById("cpace-panel");
+  const exportXlsxBtn = document.getElementById("cpace-export-xlsx-btn");
+  const copyMdBtn = document.getElementById("cpace-copy-md-btn");
+
+  openBtn?.addEventListener("click", () => {
+    if (!panel) return;
+    const isHidden = panel.classList.contains("hidden");
+    if (isHidden) {
+      panel.classList.remove("hidden");
+      openBtn.setAttribute("aria-expanded", "true");
+      recomputeAndRenderCpacePanel();
+    } else {
+      closeCpacePanel();
+    }
+  });
+  closeBtn?.addEventListener("click", () => closeCpacePanel());
+
+  exportXlsxBtn?.addEventListener("click", () => {
+    if (!state.cpaceReport) recomputeAndRenderCpacePanel();
+    if (!state.cpaceReport || state.cpaceReport.overallStatus === "INCOMPLETE") return;
+    try {
+      const bytes = exportCpaceAssessmentBondAuditXlsx(state.cpaceReport, state.engagement);
+      const base =
+        state.cpaceReport.sourceName
+          .replace(/\.(?:xlsx|xlsm|csv|tsv|pdf)$/i, "")
+          .replace(/[^A-Za-z0-9._-]+/g, "_")
+          .replace(/^\.+/, "")
+          .slice(0, 48) || "cpace_abs";
+      triggerDownload(bytes, `${base}_CPACE_ABS_Audit.xlsx`, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+    } catch (err) {
+      showErrorBanner(`C-PACE ABS .xlsx export failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  });
+
+  copyMdBtn?.addEventListener("click", async () => {
+    if (!state.cpaceReport) recomputeAndRenderCpacePanel();
+    if (!state.cpaceReport || state.cpaceReport.overallStatus === "INCOMPLETE") return;
+    const gen = ++cpaceCopyGen;
+    if (cpaceCopyTimer) {
+      clearTimeout(cpaceCopyTimer);
+      cpaceCopyTimer = null;
+    }
+    const md = formatCpaceAssessmentBondMarkdown(state.cpaceReport)
+      .replace(/\r\n?/g, "\n")
+      .replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f\u00AD\u061C\u200B-\u200F\u2028-\u202E\u2060-\u2069\uFEFF]/g, "?");
+    copyMdBtn.textContent = "Copy C-PACE Memo";
+    try {
+      await navigator.clipboard.writeText(md);
+      if (gen !== cpaceCopyGen || panel?.classList.contains("hidden")) return;
+      copyMdBtn.textContent = "Copied C-PACE Memo ✓";
+      if (cpaceCopyTimer) clearTimeout(cpaceCopyTimer);
+      cpaceCopyTimer = setTimeout(() => {
+        if (gen !== cpaceCopyGen) return;
+        copyMdBtn.textContent = "Copy C-PACE Memo";
+        cpaceCopyTimer = null;
+      }, 2000);
+    } catch {
+      if (gen === cpaceCopyGen) {
+        copyMdBtn.textContent = "Copy C-PACE Memo";
+        showErrorBanner("Clipboard write blocked by browser — download C-PACE ABS .xlsx instead.");
       }
     }
   });

@@ -321,6 +321,7 @@ import {
   type RmbsWarehouseAuditReport,
   type FiberBroadbandAbsAuditReport,
   type SolarTransferAuditReport,
+  type CpaceAuditReport,
   type SaasCohortAuditReport,
   type EngagementMetadata,
   type ForensicAuditReport,
@@ -29579,5 +29580,170 @@ export function exportSolarTaxCreditTransferAuditXlsx(
   return buildCleanXlsxBytes([
     { name: "_Crossfoot_Solar_6418", rows: [...metaRows, ...summaryRows, ...checkRows, ...warningRows] },
     { name: "_Crossfoot_6418_Buyers", rows: buyerRows },
+  ]);
+}
+
+/**
+ * Export Institutional Commercial PACE (C-PACE) Assessment Bond & Green-Building Retrofit ABS Audit
+ * to live-formula 2-tab `.xlsx` (`_Crossfoot_CPACE_ABS` + `_Crossfoot_CPACE_Assets`).
+ */
+export function exportCpaceAssessmentBondAuditXlsx(
+  report: CpaceAuditReport,
+  engagement?: EngagementMetadata,
+): Uint8Array {
+  const safeText = (v: unknown): string => {
+    const clean = String(v ?? "")
+      .replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g, " ")
+      .replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f\u00AD\u061C\u200B-\u200F\u2028-\u202E\u2060-\u2069\uFEFF]/g, "")
+      .replace(/\s+/g, " ")
+      .trim()
+      .slice(0, 32_760);
+    return /^[=+\-@\t\r]/.test(clean) ? `'${clean}` : clean;
+  };
+  const ccy = report.currency || "USD";
+  const isZeroDec = ccy === "JPY" || ccy === "KRW";
+  const moneyStyleIdx = ccy === "USD" ? 7 : isZeroDec ? 8 : 5;
+  const pctStyleIdx = 4;
+  const decStyleIdx = 5;
+
+  const moneyCell = (v: number | undefined): SimpleSheetInput["rows"][number][number] =>
+    v !== undefined && Number.isFinite(v) ? { value: isZeroDec ? Math.round(v) : v, styleIdx: moneyStyleIdx } : "—";
+  const pctCell = (v: number | undefined): SimpleSheetInput["rows"][number][number] =>
+    v !== undefined && Number.isFinite(v) ? { value: v / 100, styleIdx: pctStyleIdx } : "—";
+  const decCell = (v: number | undefined): SimpleSheetInput["rows"][number][number] =>
+    v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: decStyleIdx } : "—";
+
+  const m = report.metrics;
+  const metaRows: SimpleSheetInput["rows"] = [
+    ["Crossfoot Institutional Commercial PACE (C-PACE) Assessment Bond & ABS Audit", safeText(`v${report.engineVersion}`)],
+    ["Issuer / C-PACE Trust", safeText(engagement?.clientName || report.sourceName)],
+    ["Period / Currency", safeText(`${engagement?.engagementPeriod || report.periodLabel} (${ccy})`)],
+    ["Prepared By / Reviewer", safeText(`${engagement?.preparedBy || "Crossfoot Engine"} / ${engagement?.reviewer || "Green ABS & PACE Desk"}`)],
+    ["C-PACE ABS Integrity Score / Verdict", `${m.cpaceScore}/100 (${m.cpaceGrade}) · ${report.overallStatus}`],
+    ["Pool Assessment Balance / Property Value / PACE LTV (%) / Combined LTV (%)", moneyCell(m.poolAssessmentBalance), moneyCell(m.totalPropertyValue), pctCell(m.paceLtvPct), pctCell(m.combinedLtvPct)],
+    ["Lender Consent (%) / Statutory SIR (x) / Assessment Term (yrs) / Useful Life (yrs)", pctCell(m.lenderConsentPct), decCell(m.savingsToInvestmentRatio), decCell(m.assessmentTermYrs), decCell(m.weightedAvgUsefulLifeYrs)],
+    [],
+  ];
+
+  const firstCheckRow = metaRows.length + 13; // 21
+  const lastCheckRow = Math.max(firstCheckRow, firstCheckRow + report.checks.length - 1);
+  const hasChecks = report.checks.length > 0;
+  const fTotal = hasChecks ? `=COUNTA(A${firstCheckRow}:A${lastCheckRow})` : "=0";
+  const fPass = hasChecks ? `=COUNTIF(F${firstCheckRow}:F${lastCheckRow},"PASS")` : "=0";
+  const fWarn = hasChecks ? `=COUNTIF(F${firstCheckRow}:F${lastCheckRow},"WATCH")` : "=0";
+  const fFail = hasChecks ? `=COUNTIF(F${firstCheckRow}:F${lastCheckRow},"FAIL")` : "=0";
+
+  const summaryRows: SimpleSheetInput["rows"] = [
+    ["Metric", "Value", "Formula / Metric 2", "Metric 3", "Metric 4"],
+    ["Total Checks Evaluated", { formula: fTotal, value: report.checks.length }, "Live COUNTA over C-PACE proof ledger"],
+    ["PASS Checks", { formula: fPass, value: report.passCount }, "Live COUNTIF = PASS"],
+    ["WATCH Checks", { formula: fWarn, value: report.watchCount }, "Live COUNTIF = WATCH"],
+    ["FAIL Checks", { formula: fFail, value: report.failCount }, "Live COUNTIF = FAIL"],
+    ["Live Formula Verdict", { formula: `=IF(B10=0,"INCOMPLETE",IF(B13>0,"FAIL",IF(B12>0,"WATCH","PASS")))`, value: report.overallStatus }, "Auto-recalculates in Excel & Calc"],
+    ["Total ABS Notes / Initial OC (%) / Excess Spread (bps) / Reserve (%)", moneyCell(m.totalAbsNotes), pctCell(m.initialOcPct), decCell(m.excessSpreadBps), pctCell(m.liquidityReservePct)],
+    ["Property NOI / Combined DSCR (x) / Tax Collection (%) / Delinquency (%)", moneyCell(m.annualPropertyNoi), decCell(m.combinedDscr), pctCell(m.taxCollectionRatePct), pctCell(m.taxDelinquencyPct)],
+    ["ABS Bond DSCR (x) / Cap-I Runway (mos) / Top Property (%) / Top State (%)", decCell(m.absDscr), decCell(m.capInterestMonths), pctCell(m.maxPropertySharePct), pctCell(m.maxStateSharePct)],
+    ["C-PACE Scope", "PACE LTV & CLTV · 100% Senior Lender Consent · Statutory SIR >= 1.0x · Term <= Useful Life · Cap-I Runway · Combined DSCR · Tax Collection & Delinq · ABS Tranches, OC & Excess Spread · Asset & State Concentration", "Crossfoot v20.3.0 · 78th Super-Engine · 2,130 Canonical Functions"],
+    [],
+    ["Check ID", "Category", "Proof / Check", "Expected", "Actual", "Status", "Source Refs", "Detail"],
+  ];
+
+  const checkRows: SimpleSheetInput["rows"] = report.checks.map((c) => {
+    const uniqRefs = [...new Set(c.refs.map((r) => `${r.sheet}!${r.address}`))];
+    return [
+      safeText(c.id),
+      safeText(c.category),
+      safeText(c.title),
+      safeText(c.expected ?? "—"),
+      safeText(c.actual ?? "—"),
+      safeText(c.status),
+      safeText(uniqRefs.join(", ") || "—"),
+      safeText(c.detail),
+    ];
+  });
+
+  const assetRows: SimpleSheetInput["rows"] = [
+    ["Property", "State", "Type", "Assessment Balance", "Property Value", "PACE LTV (%)", "SIR (x)", "Lender Consent", "Share (%)"],
+  ];
+
+  if (report.assets.length > 0) {
+    let sumBal = 0;
+    let hasBal = false;
+    let sumVal = 0;
+    let hasVal = false;
+    let allVal = true;
+    let sumSh = 0;
+    let hasSh = false;
+    let sumSirW = 0;
+    let allSir = true;
+    const firstRow = 2;
+    for (const a of report.assets) {
+      if (a.assessmentBalance !== undefined && Number.isFinite(a.assessmentBalance)) {
+        const bVal = isZeroDec ? Math.round(a.assessmentBalance) : a.assessmentBalance;
+        sumBal += bVal;
+        hasBal = true;
+        if (a.sir !== undefined && Number.isFinite(a.sir)) sumSirW += bVal * a.sir;
+        else allSir = false;
+      } else {
+        allSir = false;
+        allVal = false;
+      }
+      if (a.propertyValue !== undefined && Number.isFinite(a.propertyValue) && a.propertyValue > 0) {
+        sumVal += isZeroDec ? Math.round(a.propertyValue) : a.propertyValue;
+        hasVal = true;
+      } else {
+        allVal = false;
+      }
+      if (a.sharePct !== undefined && Number.isFinite(a.sharePct)) {
+        sumSh += a.sharePct;
+        hasSh = true;
+      }
+      assetRows.push([
+        safeText(a.property) || "—",
+        safeText(a.state ?? "—"),
+        safeText(a.propertyType ?? "—"),
+        moneyCell(a.assessmentBalance),
+        moneyCell(a.propertyValue),
+        pctCell(a.paceLtvPct),
+        decCell(a.sir),
+        a.lenderConsent === true ? "Yes" : a.lenderConsent === false ? "No" : "—",
+        pctCell(a.sharePct),
+      ]);
+    }
+    const lastRow = firstRow + report.assets.length - 1;
+    const waSir = hasBal && allSir && sumBal > 0 ? sumSirW / sumBal : undefined;
+    assetRows.push([
+      "Total C-PACE Pool",
+      "—",
+      "—",
+      hasBal ? { formula: `=SUM(D${firstRow}:D${lastRow})`, value: sumBal, styleIdx: moneyStyleIdx } : "—",
+      hasVal ? { formula: `=SUM(E${firstRow}:E${lastRow})`, value: sumVal, styleIdx: moneyStyleIdx } : "—",
+      hasBal && hasVal && allVal && sumVal > 0 ? { formula: `=SUM(D${firstRow}:D${lastRow})/SUM(E${firstRow}:E${lastRow})`, value: sumBal / sumVal, styleIdx: pctStyleIdx } : "—",
+      waSir !== undefined ? { formula: `=SUMPRODUCT(D${firstRow}:D${lastRow},G${firstRow}:G${lastRow})/SUM(D${firstRow}:D${lastRow})`, value: waSir, styleIdx: decStyleIdx } : "—",
+      "—",
+      hasSh ? { formula: `=SUM(I${firstRow}:I${lastRow})`, value: sumSh / 100, styleIdx: pctStyleIdx } : "—",
+    ]);
+  } else {
+    assetRows.push([
+      "Consolidated C-PACE Assessment Pool (No Property Schedule)",
+      "—",
+      "—",
+      moneyCell(m.poolAssessmentBalance),
+      moneyCell(m.totalPropertyValue),
+      pctCell(m.paceLtvPct),
+      decCell(m.savingsToInvestmentRatio),
+      "—",
+      "—",
+    ]);
+  }
+
+  const warningRows: SimpleSheetInput["rows"] =
+    report.warnings.length > 0
+      ? [[], ["Warnings / Scope Notes", "Detail"], ...report.warnings.map((w, i) => [`WARN-${i + 1}`, safeText(w)])]
+      : [];
+
+  return buildCleanXlsxBytes([
+    { name: "_Crossfoot_CPACE_ABS", rows: [...metaRows, ...summaryRows, ...checkRows, ...warningRows] },
+    { name: "_Crossfoot_CPACE_Assets", rows: assetRows },
   ]);
 }
