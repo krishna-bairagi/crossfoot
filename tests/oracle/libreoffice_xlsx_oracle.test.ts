@@ -56,7 +56,7 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
     expect(wb.unsupportedFormulaCount).toBe(1);
   });
 
-  test("2,070 financial, bond, quant/statistical, date, logical, lookup & text Excel functions + surgical OOXML byte-preservation verified (with live LibreOffice Calc parity when installed)", async () => {
+  test("2,080 financial, bond, quant/statistical, date, logical, lookup & text Excel functions + surgical OOXML byte-preservation verified (with live LibreOffice Calc parity when installed)", async () => {
     const dir = mkdtempSync(join(tmpdir(), "cf-lo-oracle-"));
     try {
       const rawBytes = buildCleanXlsxBytes([
@@ -2331,6 +2331,17 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
             ["FIV_V197_LN", { formula: "=FISHERINV(0.75)" }],
             ["SDZ_V197_LN", { formula: "=STANDARDIZE(74,50,8)" }],
             ["CBL_V197_LN", { formula: "=COUNTBLANK(Data!I2:L4)" }],
+            // v19.8.0 (2,080 CANONICAL HANDLER ALIASES!! · 2,080/2,080 STRICTLY UNIQUE LIVE CALC ROWS · 73 ENTERPRISE SUPER-ENGINES!!): +10 Non-Duplicate Calc-24.2-native Regression/Covariance/Matrix/Dot-Product rows cross-asserted directly against v19.8.0 COM.MICROSOFT.{SLOPE,INTERCEPT,RSQ,CORREL,PEARSON,COVAR,FORECAST,STEYX,TRANSPOSE,SUMPRODUCT}!
+            ["SLP_V198_OW", { formula: "=SLOPE(Data!C2:C5,Data!H2:H5)" }],
+            ["ICP_V198_OW", { formula: "=INTERCEPT(Data!C2:C5,Data!H2:H5)" }],
+            ["RSQ_V198_OW", { formula: "=RSQ(Data!C2:C5,Data!H2:H5)" }],
+            ["CRL_V198_OW", { formula: "=CORREL(Data!C2:C5,Data!H2:H5)" }],
+            ["PRS_V198_OW", { formula: "=PEARSON(Data!C2:C5,Data!H2:H5)" }],
+            ["CVR_V198_OW", { formula: "=COVAR(Data!C2:C5,Data!H2:H5)" }],
+            ["FRC_V198_OW", { formula: "=FORECAST(0.5,Data!C2:C5,Data!H2:H5)" }],
+            ["SYX_V198_OW", { formula: "=STEYX(Data!C2:C5,Data!H2:H5)" }],
+            ["TRP_V198_OW", { formula: "=INDEX(TRANSPOSE(Data!C2:D5),1,4)" }],
+            ["SMP_V198_OW", { formula: "=SUMPRODUCT(Data!E2:E5,Data!D2:D5)" }],
           ],
         },
       ]);
@@ -4711,6 +4722,17 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
         2069: Math.tanh(0.75), // COM.MICROSOFT.FISHERINV(0.75)
         2070: 3, // COM.MICROSOFT.STANDARDIZE(74, 50, 8) = 3 exact
         2071: 9, // COM.MICROSOFT.COUNTBLANK(Data!I2:L4) = 9 exact
+        // v19.8.0 (2,080 CANONICAL FNS!! · 2,080/2,080 STRICTLY UNIQUE LIVE CALC ROWS · 73 SUPER-ENGINES!!):
+        2072: -2300, // COM.MICROSOFT.SLOPE(Data!C2:C5, Data!H2:H5) = -2300 exact
+        2073: 1425, // COM.MICROSOFT.INTERCEPT(Data!C2:C5, Data!H2:H5) = 1425 exact
+        2074: 529 / 670, // COM.MICROSOFT.RSQ(Data!C2:C5, Data!H2:H5) = 13225/16750 exact
+        2075: -115 / Math.sqrt(16750), // COM.MICROSOFT.CORREL(Data!C2:C5, Data!H2:H5)
+        2076: -115 / Math.sqrt(16750), // COM.MICROSOFT.PEARSON(Data!C2:C5, Data!H2:H5)
+        2077: -28.75, // COM.MICROSOFT.COVAR(Data!C2:C5, Data!H2:H5) = -28.75 exact
+        2078: 275, // COM.MICROSOFT.FORECAST(0.5, Data!C2:C5, Data!H2:H5) = 275 exact
+        2079: Math.sqrt(35250), // COM.MICROSOFT.STEYX(Data!C2:C5, Data!H2:H5) = sqrt(35250)
+        2080: 400, // INDEX(COM.MICROSOFT.TRANSPOSE(Data!C2:D5), 1, 4) = 400 exact
+        2081: 2100, // COM.MICROSOFT.SUMPRODUCT(Data!E2:E5, Data!D2:D5) = 2100 exact
       };
 
       const parsedLocal = await parseXlsxBytes(rawBytes, "local.xlsx");
@@ -6685,6 +6707,27 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
         expect(Math.abs(Number(addRes.value) - Number(oracleRaw))).toBeLessThanOrEqual(localTol);
       }
 
+      // v19.8.0 (2,080 FNS!! · 73 SUPER-ENGINES!!): Cross-assert ALL 10 new OASIS OpenFormula COM.MICROSOFT.* Regression/Covariance/Matrix/Dot-Product handlers directly against B2072..B2081!
+      const v198CrossPairs: Array<[number, string]> = [
+        [2072, "=COM.MICROSOFT.SLOPE(Data!C2:C5,Data!H2:H5)"],
+        [2073, "=COM.MICROSOFT.INTERCEPT(Data!C2:C5,Data!H2:H5)"],
+        [2074, "=COM.MICROSOFT.RSQ(Data!C2:C5,Data!H2:H5)"],
+        [2075, "=COM.MICROSOFT.CORREL(Data!C2:C5,Data!H2:H5)"],
+        [2076, "=COM.MICROSOFT.PEARSON(Data!C2:C5,Data!H2:H5)"],
+        [2077, "=COM.MICROSOFT.COVAR(Data!C2:C5,Data!H2:H5)"],
+        [2078, "=COM.MICROSOFT.FORECAST(0.5,Data!C2:C5,Data!H2:H5)"],
+        [2079, "=COM.MICROSOFT.STEYX(Data!C2:C5,Data!H2:H5)"],
+        [2080, "=INDEX(COM.MICROSOFT.TRANSPOSE(Data!C2:D5),1,4)"],
+        [2081, "=COM.MICROSOFT.SUMPRODUCT(Data!E2:E5,Data!D2:D5)"],
+      ];
+      for (const [rowNum, addFormula] of v198CrossPairs) {
+        const addRes = evaluateFormula(addFormula, legacyCrossCtx);
+        expect(addRes.status).toBe("OK");
+        const oracleRaw = localModel.cells.get(`B${rowNum}`)!.evaluatedValue;
+        const localTol = Math.max(1e-10, 1e-13 * Math.abs(Number(oracleRaw)));
+        expect(Math.abs(Number(addRes.value) - Number(oracleRaw))).toBeLessThanOrEqual(localTol);
+      }
+
       // Surgical OOXML Export: original `xl/styles.xml` and `xl/worksheets/sheet1.xml` MUST be 100% BYTE-FOR-BYTE UNTOUCHED!
       const pack = await generateSamplePackBinary("meridian-board-pack");
       const pdf = await extractPdfFinancials(pack.pdfBytes, pdfjsLegacy as unknown as PdfJsModuleLike, {
@@ -6725,7 +6768,7 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
         expect(existsSync(loOutPath)).toBe(true);
         const parsedLo = await parseXlsxBytes(new Uint8Array(readFileSync(loOutPath)), "lo_recalc.xlsx");
         const modelSheet = parsedLo.sheets.find((s) => s.name === "Model")!;
-        // Verify EVERY SINGLE ONE of the 2070 oracle rows (B2..B2071) against REAL LibreOffice Calc!!
+        // Verify EVERY SINGLE ONE of the 2080 oracle rows (B2..B2081) against REAL LibreOffice Calc!!
         for (const rowStr of Object.keys(expectedByRow)) {
           const r = Number(rowStr);
           const cell = modelSheet.cells.get(`B${r}`)!;

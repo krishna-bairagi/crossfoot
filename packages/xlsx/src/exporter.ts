@@ -316,6 +316,7 @@ import {
   type AviationEngineAbsReport,
   type CriticalMineralsReport,
   type LngLiquefactionReport,
+  type OffshoreWindAuditReport,
   type SaasCohortAuditReport,
   type EngagementMetadata,
   type ForensicAuditReport,
@@ -28839,5 +28840,158 @@ export function exportLngLiquefactionAuditXlsx(
   return buildCleanXlsxBytes([
     { name: "_Crossfoot_LNG_Audit", rows: [...metaRows, ...summaryRows, ...checkRows, ...warningRows] },
     { name: "_Crossfoot_LNG_SPAs", rows: buyerRows },
+  ]);
+}
+
+/**
+ * Export Institutional Offshore-Wind, HVDC Subsea-Interconnector & Regulated-Transmission
+ * Project-Finance Audit to live-formula 2-tab `.xlsx` (`_Crossfoot_OffshoreWind_Audit` + `_Crossfoot_OW_Offtakers`).
+ */
+export function exportOffshoreWindAuditXlsx(
+  report: OffshoreWindAuditReport,
+  engagement?: EngagementMetadata,
+): Uint8Array {
+  const safeText = (v: unknown): string => {
+    const clean = String(v ?? "")
+      .replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g, " ")
+      .replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f\u00AD\u061C\u200B-\u200F\u2028-\u202E\u2060-\u2069\uFEFF]/g, "")
+      .replace(/\s+/g, " ")
+      .trim()
+      .slice(0, 32_760);
+    return /^[=+\-@\t\r]/.test(clean) ? `'${clean}` : clean;
+  };
+  const ccy = report.currency || "USD";
+  const isZeroDec = ccy === "JPY" || ccy === "KRW";
+  const moneyStyleIdx = ccy === "USD" ? 7 : isZeroDec ? 8 : 5;
+  const pctStyleIdx = 4;
+  const decStyleIdx = 5;
+  const intStyleIdx = 8;
+
+  const moneyCell = (v: number | undefined): SimpleSheetInput["rows"][number][number] =>
+    v !== undefined && Number.isFinite(v) ? { value: isZeroDec ? Math.round(v) : v, styleIdx: moneyStyleIdx } : "—";
+  const pctCell = (v: number | undefined): SimpleSheetInput["rows"][number][number] =>
+    v !== undefined && Number.isFinite(v) ? { value: v / 100, styleIdx: pctStyleIdx } : "—";
+  const decCell = (v: number | undefined): SimpleSheetInput["rows"][number][number] =>
+    v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: decStyleIdx } : "—";
+  const intCell = (v: number | undefined): SimpleSheetInput["rows"][number][number] =>
+    v !== undefined && Number.isFinite(v) ? { value: Math.round(v), styleIdx: intStyleIdx } : "—";
+
+  const m = report.metrics;
+  const metaRows: SimpleSheetInput["rows"] = [
+    ["Crossfoot Institutional Offshore-Wind, HVDC Subsea & Regulated-Transmission Audit", `v${report.engineVersion}`],
+    ["Project / Sponsor", safeText(engagement?.clientName || report.sourceName)],
+    ["Period / Currency", safeText(`${engagement?.engagementPeriod || report.periodLabel} (${ccy})`)],
+    ["Prepared By / Reviewer", safeText(`${engagement?.preparedBy || "Crossfoot Engine"} / ${engagement?.reviewer || "Offshore Wind Project Finance"}`)],
+    ["Offshore Wind Integrity Score / Verdict", `${m.offshoreScore}/100 (${m.offshoreGrade}) · ${report.overallStatus}`],
+    ["WTGs / Nameplate (MW) / P50 NCF (%) / P50 Yield (GWh)", intCell(m.turbineCount), decCell(m.nameplateCapacityMw), pctCell(m.p50NetCapacityFactorPct), decCell(m.annualP50GenerationGwh)],
+    [safeText(`Total CapEx / Unit CapEx (${ccy}/kW) / Total Funding / Senior Debt`), moneyCell(m.totalProjectCapex), decCell(m.unitCapexPerKw), moneyCell(m.totalFundingSources), moneyCell(m.seniorProjectDebt)],
+    [],
+  ];
+
+  const firstCheckRow = metaRows.length + 13; // 21
+  const lastCheckRow = Math.max(firstCheckRow, firstCheckRow + report.checks.length - 1);
+  const hasChecks = report.checks.length > 0;
+  const fTotal = hasChecks ? `=COUNTA(A${firstCheckRow}:A${lastCheckRow})` : "=0";
+  const fPass = hasChecks ? `=COUNTIF(F${firstCheckRow}:F${lastCheckRow},"PASS")` : "=0";
+  const fWarn = hasChecks ? `=COUNTIF(F${firstCheckRow}:F${lastCheckRow},"WATCH")` : "=0";
+  const fFail = hasChecks ? `=COUNTIF(F${firstCheckRow}:F${lastCheckRow},"FAIL")` : "=0";
+
+  const summaryRows: SimpleSheetInput["rows"] = [
+    ["Metric", "Value", "Formula / Metric 2", "Metric 3", "Metric 4"],
+    ["Total Checks Evaluated", { formula: fTotal, value: report.checks.length }, "Live COUNTA over Offshore Wind proof ledger"],
+    ["PASS Checks", { formula: fPass, value: report.passCount }, "Live COUNTIF = PASS"],
+    ["WATCH Checks", { formula: fWarn, value: report.warningCount }, "Live COUNTIF = WATCH"],
+    ["FAIL Checks", { formula: fFail, value: report.failCount }, "Live COUNTIF = FAIL"],
+    ["Live Formula Verdict", { formula: `=IF(B10=0,"INCOMPLETE",IF(B13>0,"FAIL",IF(B12>0,"WATCH","PASS")))`, value: report.overallStatus }, "Auto-recalculates in Excel & Calc"],
+    [safeText(`CfD Strike (${ccy}/MWh) / Contracted Rev / Project CFADS / P50 DSCR (x)`), decCell(m.cfdStrikePricePerMwh), moneyCell(m.annualContractedRevenue), moneyCell(m.projectCfads), decCell(m.p50Dscr)],
+    ["CfD Share (%) / CfD Term (Yrs) / Seabed Lease (Yrs) / P90 DSCR (x)", pctCell(m.cfdContractedSharePct), decCell(m.cfdRemainingTermYrs), decCell(m.seabedLeaseRemainingYrs), decCell(m.p90Dscr)],
+    ["LLCR (x) / IG Offtaker Mix (%) / Max Buyer Share (%) / Offtakers", decCell(m.llcr), pctCell(m.igOfftakerSharePct), pctCell(m.maxSingleBuyerSharePct), { value: report.offtakers.length, styleIdx: intStyleIdx }],
+    ["Offshore Wind Scope", "WTG MW · P50/P90 Yield · EPC $/kW · S&U Tie · CfD Strike & CFADS · Seabed Lease Tail · P50/P90 DSCR & LLCR · Sovereign CfD Mix", "Crossfoot v19.8.0 · 73rd Super-Engine · 2,080 Canonical Functions"],
+    [],
+    ["Check ID", "Category", "Proof / Check", "Expected", "Actual", "Status", "Source Refs", "Detail"],
+  ];
+
+  const checkRows: SimpleSheetInput["rows"] = report.checks.map((c) => {
+    const uniqRefs = [...new Set(c.refs.map((r) => `${r.sheet}!${r.address}`))];
+    return [
+      safeText(c.id),
+      safeText(c.category),
+      safeText(c.title),
+      safeText(c.expected ?? "—"),
+      safeText(c.actual ?? "—"),
+      safeText(c.status),
+      safeText(uniqRefs.join(", ") || "—"),
+      safeText(c.detail),
+    ];
+  });
+
+  const offtakerRows: SimpleSheetInput["rows"] = [
+    ["Offtaker / CfD Counterparty", "Group", "Credit Rating", "Sovereign / Reg.", "Allocated MW", safeText(`Annual Revenue (${ccy})`), "Share (%)", "Term (Yrs)"],
+  ];
+
+  if (report.offtakers.length > 0) {
+    let sumMw = 0;
+    let hasMw = false;
+    let sumRev = 0;
+    let hasRev = false;
+    let sumSh = 0;
+    let hasSh = false;
+    const firstRow = 2;
+    for (const o of report.offtakers) {
+      if (o.allocatedMw !== undefined && Number.isFinite(o.allocatedMw)) {
+        sumMw += o.allocatedMw;
+        hasMw = true;
+      }
+      if (o.annualRevenue !== undefined && Number.isFinite(o.annualRevenue)) {
+        sumRev += isZeroDec ? Math.round(o.annualRevenue) : o.annualRevenue;
+        hasRev = true;
+      }
+      if (o.allocationSharePct !== undefined && Number.isFinite(o.allocationSharePct)) {
+        sumSh += o.allocationSharePct;
+        hasSh = true;
+      }
+      offtakerRows.push([
+        safeText(o.buyer),
+        safeText(o.buyerGroup),
+        safeText(o.creditRating ?? "—"),
+        o.isSovereignOrRegulated ? "Yes" : "No",
+        decCell(o.allocatedMw),
+        moneyCell(o.annualRevenue),
+        pctCell(o.allocationSharePct),
+        decCell(o.remainingTermYrs),
+      ]);
+    }
+    const lastRow = firstRow + report.offtakers.length - 1;
+    offtakerRows.push([
+      "Total Offtakers",
+      "—",
+      "—",
+      "—",
+      hasMw ? { formula: `=SUM(E${firstRow}:E${lastRow})`, value: sumMw, styleIdx: decStyleIdx } : "—",
+      hasRev ? { formula: `=SUM(F${firstRow}:F${lastRow})`, value: isZeroDec ? Math.round(sumRev) : sumRev, styleIdx: moneyStyleIdx } : "—",
+      hasSh ? { formula: `=SUM(G${firstRow}:G${lastRow})`, value: sumSh / 100, styleIdx: pctStyleIdx } : "—",
+      "—",
+    ]);
+  } else {
+    offtakerRows.push([
+      "Consolidated Offshore Wind / HVDC Asset (No Offtaker Schedule)",
+      "—",
+      "—",
+      "—",
+      decCell(m.nameplateCapacityMw),
+      "—",
+      "—",
+      decCell(m.cfdRemainingTermYrs),
+    ]);
+  }
+
+  const warningRows: SimpleSheetInput["rows"] =
+    report.warnings.length > 0
+      ? [[], ["Warnings / Scope Notes", "Detail"], ...report.warnings.map((w, i) => [`WARN-${i + 1}`, safeText(w)])]
+      : [];
+
+  return buildCleanXlsxBytes([
+    { name: "_Crossfoot_OffshoreWind_Audit", rows: [...metaRows, ...summaryRows, ...checkRows, ...warningRows] },
+    { name: "_Crossfoot_OW_Offtakers", rows: offtakerRows },
   ]);
 }

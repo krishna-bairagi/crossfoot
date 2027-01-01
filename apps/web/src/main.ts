@@ -438,6 +438,8 @@ import {
   runCriticalMineralsAudit,
   renderLngLiquefactionMarkdown,
   runLngLiquefactionAudit,
+  renderOffshoreWindMarkdown,
+  runOffshoreWindAudit,
   formatChemUnitMoney,
   buildSaasAuditMemoMarkdown,
   buildSignOffLedgerCsv,
@@ -734,6 +736,7 @@ import {
   type AviationEngineAbsReport,
   type CriticalMineralsReport,
   type LngLiquefactionReport,
+  type OffshoreWindAuditReport,
   type ReviewerSignOff,
   type RoundingMode,
   type SaasCohortAuditReport,
@@ -920,6 +923,7 @@ import {
   exportAviationEngineAbsAuditXlsx,
   exportCriticalMineralsAuditXlsx,
   exportLngLiquefactionAuditXlsx,
+  exportOffshoreWindAuditXlsx,
   exportSaasCohortAuditXlsx,
   exportSensitivityXlsx,
   exportSurgicalAuditedXlsx,
@@ -1195,6 +1199,7 @@ interface StudioState {
   aviationEngineAbsReport: AviationEngineAbsReport | null;
   criticalMineralsReport: CriticalMineralsReport | null;
   lngLiquefactionReport: LngLiquefactionReport | null;
+  offshoreWindReport: OffshoreWindAuditReport | null;
   dealRoomReport: DealRoomDiligenceReport | null;
   activeExcelRiskKind: string | null;
   excelRiskCursor: number;
@@ -1413,6 +1418,7 @@ const state: StudioState = {
   aviationEngineAbsReport: null,
   criticalMineralsReport: null,
   lngLiquefactionReport: null,
+  offshoreWindReport: null,
   dealRoomReport: null,
   activeExcelRiskKind: null,
   excelRiskCursor: 0,
@@ -2230,6 +2236,8 @@ async function switchActiveBinderDoc(idx: number): Promise<void> {
   resetMineralsCopyState();
   state.lngLiquefactionReport = null;
   resetLngCopyState();
+  state.offshoreWindReport = null;
+  resetOffshoreWindCopyState();
   divRecapCopyGen++;
   if (divRecapCopyTimer) {
     clearTimeout(divRecapCopyTimer);
@@ -2512,6 +2520,8 @@ async function loadSamplePack(packId: string, opts?: { preserveBanner?: boolean 
   resetMineralsCopyState();
   state.lngLiquefactionReport = null;
   resetLngCopyState();
+  state.offshoreWindReport = null;
+  resetOffshoreWindCopyState();
   document.getElementById("binder-panel")?.classList.add("hidden");
   document.getElementById("model-diff-panel")?.classList.add("hidden");
   document.getElementById("export-model-diff-xlsx-btn")?.classList.add("hidden");
@@ -3017,6 +3027,12 @@ function recomputeReportAndRender(): void {
     else {
       state.lngLiquefactionReport = null;
       resetLngCopyState();
+    }
+    const owPanelSolo = document.getElementById("offshorewind-panel");
+    if (owPanelSolo && !owPanelSolo.classList.contains("hidden")) recomputeAndRenderOffshoreWindPanel();
+    else {
+      state.offshoreWindReport = null;
+      resetOffshoreWindCopyState();
     }
     return;
   }
@@ -4170,6 +4186,13 @@ function recomputeReportAndRender(): void {
   } else {
     state.lngLiquefactionReport = null;
     resetLngCopyState();
+  }
+  const owPanel = document.getElementById("offshorewind-panel");
+  if (owPanel && !owPanel.classList.contains("hidden")) {
+    recomputeAndRenderOffshoreWindPanel();
+  } else {
+    state.offshoreWindReport = null;
+    resetOffshoreWindCopyState();
   }
   // RT11-15: Keep #ixbrl-facts-view synced on materiality/rounding/recipe changes!
   if (state.ixbrlResult) {
@@ -5457,6 +5480,8 @@ function resetByodSessionState(): void {
   resetMineralsCopyState();
   state.lngLiquefactionReport = null;
   resetLngCopyState();
+  state.offshoreWindReport = null;
+  resetOffshoreWindCopyState();
   document.getElementById("binder-panel")?.classList.add("hidden");
   document.getElementById("model-diff-panel")?.classList.add("hidden");
   document.getElementById("export-model-diff-xlsx-btn")?.classList.add("hidden");
@@ -6499,6 +6524,7 @@ function wireEvents(): void {
       closeEngineAbsPanel();
       closeMineralsPanel();
       closeLngPanel();
+      closeOffshoreWindPanel();
       return;
     }
 
@@ -7218,6 +7244,7 @@ function wireEvents(): void {
   wireEngineAbsPanelEvents();
   wireMineralsPanelEvents();
   wireLngPanelEvents();
+  wireOffshoreWindPanelEvents();
   wireDealRoomPanelEvents();
   wireManualSnipDrag();
 }
@@ -7446,6 +7473,8 @@ function resetAllEngineReportState(): void {
   resetMineralsCopyState();
   state.lngLiquefactionReport = null;
   resetLngCopyState();
+  state.offshoreWindReport = null;
+  resetOffshoreWindCopyState();
   state.dealRoomReport = null;
   lastSensWorkbookFileName = "";
 }
@@ -10009,6 +10038,20 @@ function resetEnterpriseDrawersDomPart2(): void {
   if (lngGrid) clearChildren(lngGrid);
   const lngTbody = document.getElementById("lng-checks-tbody");
   if (lngTbody) clearChildren(lngTbody);
+  document.getElementById("offshorewind-panel")?.classList.add("hidden");
+  document.getElementById("open-offshorewind-btn")?.setAttribute("aria-expanded", "false");
+  state.offshoreWindReport = null;
+  const owSummary = document.getElementById("offshorewind-summary");
+  if (owSummary) owSummary.textContent = "";
+  const owExpBtn = document.getElementById("offshorewind-export-xlsx-btn") as HTMLButtonElement | null;
+  if (owExpBtn) owExpBtn.disabled = true;
+  const owCopyBtn = document.getElementById("offshorewind-copy-md-btn") as HTMLButtonElement | null;
+  resetOffshoreWindCopyState();
+  if (owCopyBtn) owCopyBtn.disabled = true;
+  const owGrid = document.getElementById("offshorewind-summary-grid");
+  if (owGrid) clearChildren(owGrid);
+  const owTbody = document.getElementById("offshorewind-checks-tbody");
+  if (owTbody) clearChildren(owTbody);
   const autoGrid = document.getElementById("auto-summary-grid");
   if (autoGrid) clearChildren(autoGrid);
   const autoTbody = document.getElementById("auto-checks-tbody");
@@ -52338,6 +52381,281 @@ function wireLngPanelEvents(): void {
       if (gen === lngCopyGen) {
         copyMdBtn.textContent = "Copy LNG Memo";
         showErrorBanner("Clipboard write blocked by browser — download LNG .xlsx instead.");
+      }
+    }
+  });
+}
+
+// ── v19.8.0 (2,080 CANONICAL FNS!! · 73rd SUPER-ENGINE!!): Offshore-Wind, HVDC Subsea & Regulated-Transmission Drawer ──
+let owCopyGen = 0;
+let owCopyTimer: ReturnType<typeof setTimeout> | null = null;
+
+function resetOffshoreWindCopyState(): void {
+  owCopyGen++;
+  if (owCopyTimer) {
+    clearTimeout(owCopyTimer);
+    owCopyTimer = null;
+  }
+  const btn = document.getElementById("offshorewind-copy-md-btn");
+  if (btn) btn.textContent = "Copy Offshore Wind Memo";
+}
+
+function closeOffshoreWindPanel(): void {
+  const panel = document.getElementById("offshorewind-panel");
+  if (panel && !panel.classList.contains("hidden")) {
+    const restoreFocus = document.activeElement instanceof Node && panel.contains(document.activeElement);
+    panel.classList.add("hidden");
+    const openBtn = document.getElementById("open-offshorewind-btn");
+    openBtn?.setAttribute("aria-expanded", "false");
+    resetOffshoreWindCopyState();
+    if (restoreFocus) (openBtn as HTMLButtonElement | null)?.focus();
+  }
+}
+
+function recomputeAndRenderOffshoreWindPanel(): void {
+  const summaryEl = document.getElementById("offshorewind-summary");
+  const gridEl = document.getElementById("offshorewind-summary-grid");
+  const tbody = document.getElementById("offshorewind-checks-tbody");
+  const exportBtn = document.getElementById("offshorewind-export-xlsx-btn") as HTMLButtonElement | null;
+  const copyBtn = document.getElementById("offshorewind-copy-md-btn") as HTMLButtonElement | null;
+  if (!summaryEl || !gridEl || !tbody) return;
+  resetOffshoreWindCopyState();
+  clearChildren(gridEl);
+  clearChildren(tbody);
+
+  const activePdfRaw = state.pdfModel && (state.pdfModel.tables.length > 0 || state.pdfModel.narrativeClaims.length > 0) ? state.pdfModel : undefined;
+  const activePdf = activePdfRaw
+    ? applyTableScaleOverrides(activePdfRaw, state.tableScaleOverrides, state.roundingMode)
+    : undefined;
+  if (!state.xlsxModel && !activePdf) {
+    summaryEl.textContent = "Upload an Excel (.xlsx / .xlsm / .csv / .tsv) or PDF Offshore-Wind / HVDC model first.";
+    if (exportBtn) exportBtn.disabled = true;
+    if (copyBtn) copyBtn.disabled = true;
+    state.offshoreWindReport = null;
+    return;
+  }
+
+  const matDollars = Number(state.materialityMicro) / 1_000_000;
+  const matSelectEl = document.getElementById("materiality-select") as HTMLSelectElement | null;
+  const explicitZeroMat = Boolean(matSelectEl && (matSelectEl.value === "custom" || matSelectEl.value === "0") && matDollars === 0);
+  const opts = { materiality: matDollars > 0 ? matDollars : explicitZeroMat ? 0 : undefined };
+  let report = state.xlsxModel
+    ? runOffshoreWindAudit(state.xlsxModel, opts)
+    : runOffshoreWindAudit(activePdf!, opts);
+  if (report.overallStatus === "INCOMPLETE" && state.xlsxModel && activePdf) {
+    const pdfRep = runOffshoreWindAudit(activePdf, opts);
+    if (pdfRep.overallStatus !== "INCOMPLETE") report = pdfRep;
+  }
+  state.offshoreWindReport = report;
+
+  const cleanUiText = (s: string): string =>
+    s.replace(/[\x00-\x1f\x7f-\x9f\u00AD\u061C\u200B-\u200F\u2028-\u202E\u2060-\u2069\uFEFF]/g, "");
+
+  if (report.overallStatus === "INCOMPLETE") {
+    summaryEl.textContent = cleanUiText(report.warnings[0] || "No Offshore-Wind, HVDC Subsea, or OFTO Regulated-Transmission schedule detected.");
+    if (exportBtn) exportBtn.disabled = true;
+    if (copyBtn) copyBtn.disabled = true;
+    return;
+  }
+  if (exportBtn) exportBtn.disabled = false;
+  if (copyBtn) copyBtn.disabled = false;
+
+  const m = report.metrics;
+  const ccy = report.currency || "USD";
+  const ccySym =
+    ccy === "USD" ? "$" : ccy === "EUR" ? "€" : ccy === "GBP" ? "£" : ccy === "JPY" ? "¥" : ccy === "CAD" ? "C$" : ccy === "AUD" ? "A$" : ccy === "NZD" ? "NZ$" : ccy === "HKD" ? "HK$" : ccy === "SGD" ? "S$" : ccy === "INR" ? "₹" : ccy === "KRW" ? "₩" : ccy === "CNY" ? "CN¥" : ccy === "CHF" ? "CHF " : ccy === "BRL" ? "R$" : ccy === "MXN" ? "MX$" : ccy === "TWD" ? "NT$" : `${ccy} `;
+  const isZeroDec = ccy === "JPY" || ccy === "KRW";
+  const fm = (v?: number) => {
+    if (v === undefined || !Number.isFinite(v)) return "—";
+    const neg = v < 0;
+    const a = Math.abs(v);
+    const body = a >= 1e12 ? `${(a / 1e12).toFixed(2)}T` : a >= 1e9 ? `${(a / 1e9).toFixed(2)}B` : a >= 1e6 ? `${(a / 1e6).toFixed(2)}M` : a >= 1e3 ? `${(a / 1e3).toFixed(2)}K` : isZeroDec ? Math.round(a).toLocaleString("en-US") : a.toFixed(2);
+    return `${neg ? "-" : ""}${ccySym}${body}`;
+  };
+  const fp = (v?: number) => (v !== undefined && Number.isFinite(v) ? `${v.toFixed(1)}%` : "—");
+  const fx = (v?: number) => (v !== undefined && Number.isFinite(v) ? `${v.toFixed(2)}x` : "—");
+  const fy = (v?: number) => (v !== undefined && Number.isFinite(v) ? `${v.toFixed(1)} yrs` : "—");
+  const fmw = (v?: number) => (v !== undefined && Number.isFinite(v) ? `${v.toFixed(0)} MW` : "—");
+  const fgwh = (v?: number) => (v !== undefined && Number.isFinite(v) ? `${v.toFixed(1)} GWh` : "—");
+  const fkw = (v?: number) => (v !== undefined && Number.isFinite(v) ? `${ccySym}${Math.round(v).toLocaleString("en-US")}/kW` : "—");
+  const fmwh = (v?: number) => (v !== undefined && Number.isFinite(v) ? `${ccySym}${v.toFixed(2)}/MWh` : "—");
+  const warnSuffix = report.warnings.length > 0 ? ` · ⚠ ${report.warnings.length} note${report.warnings.length === 1 ? "" : "s"}` : "";
+  summaryEl.textContent = `Offshore Wind ${m.offshoreScore}/100 (${m.offshoreGrade}) · ${report.overallStatus} · ${fmw(m.nameplateCapacityMw)} · ${fkw(m.unitCapexPerKw)} · P50 DSCR ${fx(m.p50Dscr)} · CfD ${fp(m.cfdContractedSharePct)} · ${report.passCount} Pass · ${report.warningCount} Watch · ${report.failCount} Fail${warnSuffix}`;
+
+  const cardSt = (list: OffshoreWindAuditReport["checks"]): "PASS" | "WATCH" | "FAIL" | "N/A" =>
+    list.length === 0 ? "N/A" : list.some((c) => c.status === "FAIL") ? "FAIL" : list.some((c) => c.status === "WATCH") ? "WATCH" : "PASS";
+  const addCard = (title: string, status: "PASS" | "WATCH" | "FAIL" | "N/A", lines: string[]) => {
+    const card = el("div", "covenant-card");
+    const head = el("div", "covenant-card-head");
+    head.appendChild(el("strong", "", title));
+    head.appendChild(
+      el(
+        "span",
+        `sev-badge ${status === "FAIL" ? "sev-red" : status === "WATCH" ? "sev-amber" : status === "N/A" ? "" : "sev-green"}`,
+        status,
+      ),
+    );
+    card.appendChild(head);
+    for (const ln of lines) card.appendChild(el("div", "mono-sm", ln));
+    gridEl.appendChild(card);
+  };
+
+  const cErr = report.checks.filter((c) => c.category === "Formula & Integrity Gate" && c.status === "FAIL");
+  const cCap = report.checks.filter((c) => c.category === "Wind Farm Capacity & Energy Yield");
+  const cEpc = report.checks.filter((c) => c.category === "Offshore CapEx, $/kW & Funding Stack");
+  const cRev = report.checks.filter((c) => c.category === "CfD / Regulated Revenue & CFADS");
+  const cTen = report.checks.filter((c) => c.category === "CfD Tenor & Seabed Lease Tail");
+  const cDebt = report.checks.filter((c) => c.category === "Project Debt Coverage (P50/P90 DSCR & LLCR)");
+  const cOff = report.checks.filter((c) => c.category === "Offtaker Credit & Sovereign CfD Concentration");
+
+  if (cErr.length > 0) {
+    addCard("Formula & Bounds Integrity Gate", "FAIL", [
+      `${cErr.length} integrity check failed on Offshore Wind sheets`,
+      "FID / Project-Finance financial close blocked",
+    ]);
+  }
+  addCard("Wind Farm Capacity & Yield", cardSt(cCap), [
+    `Nameplate: ${fmw(m.nameplateCapacityMw)} · P50 NCF: ${fp(m.p50NetCapacityFactorPct)}`,
+    `Annual P50 Generation: ${fgwh(m.annualP50GenerationGwh)}`,
+  ]);
+  addCard("Offshore CapEx, $/kW & Funding", cardSt(cEpc), [
+    `Total CapEx: ${fm(m.totalProjectCapex)} · Unit Cost: ${fkw(m.unitCapexPerKw)}`,
+    `Total Funding: ${fm(m.totalFundingSources)} · Debt: ${fm(m.seniorProjectDebt)}`,
+  ]);
+  addCard("CfD Strike Revenue & CFADS", cardSt(cRev), [
+    `CfD Strike: ${fmwh(m.cfdStrikePricePerMwh)} · Contracted Rev: ${fm(m.annualContractedRevenue)}`,
+    `Annual O&M: ${fm(m.annualOmExpense)} · Project CFADS: ${fm(m.projectCfads)}`,
+  ]);
+  addCard("CfD Tenor & Seabed Lease", cardSt(cTen), [
+    `CfD Share: ${fp(m.cfdContractedSharePct)} · CfD Term: ${fy(m.cfdRemainingTermYrs)}`,
+    `Seabed / BOEM Lease Remaining: ${fy(m.seabedLeaseRemainingYrs)}`,
+  ]);
+  addCard("P50 / P90 DSCR & LLCR", cardSt(cDebt), [
+    `P50 DSCR: ${fx(m.p50Dscr)} · P90 DSCR: ${fx(m.p90Dscr)}`,
+    `LLCR: ${fx(m.llcr)} · Debt Service: ${fm(m.annualDebtService)}`,
+  ]);
+  if (cOff.length > 0 || report.offtakers.length > 0) {
+    addCard("Offtaker Credit & Sovereign CfD", cardSt(cOff), [
+      `IG Mix: ${fp(m.igOfftakerSharePct)} · Counterparties: ${report.offtakers.length}`,
+      `Top Buyer: ${fp(m.maxSingleBuyerSharePct)}${m.maxSingleBuyerName ? ` (${cleanUiText(m.maxSingleBuyerName)})` : ""}`,
+    ]);
+  }
+  if (report.warnings.length > 0) {
+    const warnLines = report.warnings.slice(0, 4).map(cleanUiText);
+    if (report.warnings.length > 4) warnLines.push(`(+${report.warnings.length - 4} more note${report.warnings.length - 4 === 1 ? "" : "s"})`);
+    addCard("Audit Scope Notes", "WATCH", warnLines);
+  }
+
+  const validSheetNames = new Set((state.xlsxModel?.sheets ?? []).map((s) => s.name.toLowerCase()));
+  for (const c of report.checks) {
+    const tr = el("tr");
+    tr.appendChild(el("td", "mono-sm", cleanUiText(c.id)));
+    const tdDesc = el("td");
+    tdDesc.appendChild(el("div", "fw-600", cleanUiText(c.title)));
+    tdDesc.appendChild(el("div", "mono-sm muted", cleanUiText(c.detail)));
+    tr.appendChild(tdDesc);
+    tr.appendChild(el("td", "mono-sm", cleanUiText(c.expected ?? "—")));
+    tr.appendChild(el("td", "mono-sm", cleanUiText(c.actual ?? "—")));
+    const tdRefs = el("td");
+    const seenRefKeys = new Set<string>();
+    const uniqRefs = c.refs.filter((r) => {
+      const k = `${r.sheet}!${r.address}`;
+      if (seenRefKeys.has(k)) return false;
+      seenRefKeys.add(k);
+      return true;
+    });
+    if (uniqRefs.length === 0) {
+      tdRefs.appendChild(el("span", "mono-sm muted", "—"));
+    } else {
+      uniqRefs.forEach((r, idx) => {
+        if (idx > 0) tdRefs.appendChild(document.createTextNode(" "));
+        if (validSheetNames.has(r.sheet.toLowerCase())) {
+          const btn = el("button", "cell-jump-btn mono-sm", cleanUiText(`${r.sheet}!${r.address}`));
+          btn.type = "button";
+          btn.addEventListener("click", () => jumpToWorkbookCell(r.sheet, r.address));
+          tdRefs.appendChild(btn);
+        } else {
+          tdRefs.appendChild(el("span", "mono-sm muted", cleanUiText(`${r.sheet}!${r.address}`)));
+        }
+      });
+    }
+    tr.appendChild(tdRefs);
+    const tdSt = el("td");
+    tdSt.appendChild(
+      el(
+        "span",
+        `sev-badge ${c.status === "FAIL" ? "sev-red" : c.status === "WATCH" ? "sev-amber" : "sev-green"}`,
+        c.status,
+      ),
+    );
+    tr.appendChild(tdSt);
+    tbody.appendChild(tr);
+  }
+}
+
+function wireOffshoreWindPanelEvents(): void {
+  const openBtn = document.getElementById("open-offshorewind-btn");
+  const closeBtn = document.getElementById("close-offshorewind-btn");
+  const panel = document.getElementById("offshorewind-panel");
+  const exportXlsxBtn = document.getElementById("offshorewind-export-xlsx-btn");
+  const copyMdBtn = document.getElementById("offshorewind-copy-md-btn");
+
+  openBtn?.addEventListener("click", () => {
+    if (!panel) return;
+    const isHidden = panel.classList.contains("hidden");
+    if (isHidden) {
+      panel.classList.remove("hidden");
+      openBtn.setAttribute("aria-expanded", "true");
+      recomputeAndRenderOffshoreWindPanel();
+    } else {
+      closeOffshoreWindPanel();
+    }
+  });
+  closeBtn?.addEventListener("click", () => closeOffshoreWindPanel());
+
+  exportXlsxBtn?.addEventListener("click", () => {
+    if (!state.offshoreWindReport) recomputeAndRenderOffshoreWindPanel();
+    if (!state.offshoreWindReport || state.offshoreWindReport.overallStatus === "INCOMPLETE") return;
+    try {
+      const bytes = exportOffshoreWindAuditXlsx(state.offshoreWindReport, state.engagement);
+      const base =
+        state.offshoreWindReport.sourceName
+          .replace(/\.(?:xlsx|xlsm|csv|tsv|pdf)$/i, "")
+          .replace(/[^A-Za-z0-9._-]+/g, "_")
+          .replace(/^\.+/, "")
+          .slice(0, 48) || "offshore_wind";
+      triggerDownload(bytes, `${base}_OffshoreWind_Audit.xlsx`, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+    } catch (err) {
+      showErrorBanner(`Offshore Wind .xlsx export failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  });
+
+  copyMdBtn?.addEventListener("click", async () => {
+    if (!state.offshoreWindReport) recomputeAndRenderOffshoreWindPanel();
+    if (!state.offshoreWindReport || state.offshoreWindReport.overallStatus === "INCOMPLETE") return;
+    const gen = ++owCopyGen;
+    if (owCopyTimer) {
+      clearTimeout(owCopyTimer);
+      owCopyTimer = null;
+    }
+    const md = renderOffshoreWindMarkdown(state.offshoreWindReport)
+      .replace(/\r\n?/g, "\n")
+      .replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f\u00AD\u061C\u200B-\u200F\u2028-\u202E\u2060-\u2069\uFEFF]/g, "?");
+    copyMdBtn.textContent = "Copy Offshore Wind Memo";
+    try {
+      await navigator.clipboard.writeText(md);
+      if (gen !== owCopyGen || panel?.classList.contains("hidden")) return;
+      copyMdBtn.textContent = "Copied Offshore Wind Memo ✓";
+      if (owCopyTimer) clearTimeout(owCopyTimer);
+      owCopyTimer = setTimeout(() => {
+        if (gen !== owCopyGen) return;
+        copyMdBtn.textContent = "Copy Offshore Wind Memo";
+        owCopyTimer = null;
+      }, 2000);
+    } catch {
+      if (gen === owCopyGen) {
+        copyMdBtn.textContent = "Copy Offshore Wind Memo";
+        showErrorBanner("Clipboard write blocked by browser — download Offshore Wind .xlsx instead.");
       }
     }
   });
