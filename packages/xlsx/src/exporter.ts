@@ -324,6 +324,7 @@ import {
   type CpaceAuditReport,
   type GeothermalAuditReport,
   type SafAuditReport,
+  type DacAuditReport,
   type SaasCohortAuditReport,
   type EngagementMetadata,
   type ForensicAuditReport,
@@ -30026,7 +30027,7 @@ export function exportSafBiorefineryAuditXlsx(
       "—",
       "—",
       hasVol ? { formula: `=SUM(E${firstRow}:E${lastRow})`, value: sumVol, styleIdx: decStyleIdx } : "—",
-      waPrice !== undefined ? { formula: `=SUMPRODUCT(E${firstRow}:E${lastRow},F${firstRow}:F${lastRow})/SUM(E${firstRow}:E${lastRow})`, value: waPrice, styleIdx: decStyleIdx } : "—",
+      waPrice !== undefined ? { formula: `=SUMPRODUCT(E${firstRow}:E${lastRow},F${firstRow}:F${lastRow})/SUM(E${firstRow}:E${lastRow})`, value: isZeroDec ? Math.round(waPrice) : waPrice, styleIdx: moneyStyleIdx } : "—",
       hasSh ? { formula: `=SUM(G${firstRow}:G${lastRow})`, value: sumSh / 100, styleIdx: pctStyleIdx } : "—",
     ]);
   } else {
@@ -30049,5 +30050,156 @@ export function exportSafBiorefineryAuditXlsx(
   return buildCleanXlsxBytes([
     { name: "_Crossfoot_SAF_Biorefinery", rows: [...metaRows, ...summaryRows, ...checkRows, ...warningRows] },
     { name: "_Crossfoot_SAF_Offtakers", rows: offtakerRows },
+  ]);
+}
+
+/**
+ * Export Institutional Direct-Air-Capture (DAC) & Engineered Carbon-Removal (CDR) Project-Finance Audit
+ * to live-formula 2-tab `.xlsx` (`_Crossfoot_DAC_CDR` + `_Crossfoot_DAC_Offtakers`).
+ */
+export function exportDacCarbonRemovalAuditXlsx(
+  report: DacAuditReport,
+  engagement?: EngagementMetadata,
+): Uint8Array {
+  const safeText = (v: unknown): string => {
+    const clean = String(v ?? "")
+      .replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g, " ")
+      .replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f\u00AD\u061C\u200B-\u200F\u2028-\u202E\u2060-\u2069\uFEFF]/g, "")
+      .replace(/\s+/g, " ")
+      .trim()
+      .slice(0, 32_760);
+    return /^[=+\-@\t\r]/.test(clean) ? `'${clean}` : clean;
+  };
+  const ccy = report.currency || "USD";
+  const isZeroDec = ccy === "JPY" || ccy === "KRW";
+  const moneyStyleIdx = ccy === "USD" ? 7 : isZeroDec ? 8 : 5;
+  const pctStyleIdx = 4;
+  const decStyleIdx = 5;
+
+  const moneyCell = (v: number | undefined): SimpleSheetInput["rows"][number][number] =>
+    v !== undefined && Number.isFinite(v) ? { value: isZeroDec ? Math.round(v) : v, styleIdx: moneyStyleIdx } : "—";
+  const pctCell = (v: number | undefined): SimpleSheetInput["rows"][number][number] =>
+    v !== undefined && Number.isFinite(v) ? { value: v / 100, styleIdx: pctStyleIdx } : "—";
+  const decCell = (v: number | undefined): SimpleSheetInput["rows"][number][number] =>
+    v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: decStyleIdx } : "—";
+
+  const m = report.metrics;
+  const metaRows: SimpleSheetInput["rows"] = [
+    ["Crossfoot Institutional Direct-Air-Capture (DAC) & IRA §45Q Project-Finance Audit", safeText(`v${report.engineVersion}`)],
+    ["DAC Facility / CDR SPV", safeText(engagement?.clientName || report.sourceName)],
+    ["Period / Currency / Pathway", safeText(`${engagement?.engagementPeriod || report.periodLabel} (${ccy} · ${m.pathway})`)],
+    ["Prepared By / Reviewer", safeText(`${engagement?.preparedBy || "Crossfoot Engine"} / ${engagement?.reviewer || "Carbon Removal & Project Finance Desk"}`)],
+    ["DAC / CDR Integrity Score / Verdict", `${m.dacScore}/100 (${m.dacGrade}) · ${report.overallStatus}`],
+    ["Nameplate / Gross Captured / Net Removed (tCO2/yr) / Parasitic (%)", decCell(m.nameplateCapacityTpy), decCell(m.grossCapturedTpy), decCell(m.netRemovedTpy), pctCell(m.parasiticSharePct)],
+    [`Statutory §45Q Base / Claimed §45Q (${ccy}/t) / Total CapEx / Unit CapEx (${ccy}/t-yr)`, moneyCell(m.statutory45qMaxPerTon), moneyCell(m.claimed45qCreditPerTon), moneyCell(m.totalProjectCapex), moneyCell(m.unitCapexPerTpy)],
+    [],
+  ];
+
+  const firstCheckRow = metaRows.length + 13; // 21
+  const lastCheckRow = Math.max(firstCheckRow, firstCheckRow + report.checks.length - 1);
+  const hasChecks = report.checks.length > 0;
+  const fTotal = hasChecks ? `=COUNTA(A${firstCheckRow}:A${lastCheckRow})` : "=0";
+  const fPass = hasChecks ? `=COUNTIF(F${firstCheckRow}:F${lastCheckRow},"PASS")` : "=0";
+  const fWarn = hasChecks ? `=COUNTIF(F${firstCheckRow}:F${lastCheckRow},"WATCH")` : "=0";
+  const fFail = hasChecks ? `=COUNTIF(F${firstCheckRow}:F${lastCheckRow},"FAIL")` : "=0";
+
+  const summaryRows: SimpleSheetInput["rows"] = [
+    ["Metric", "Value", "Formula / Metric 2", "Metric 3", "Metric 4"],
+    ["Total Checks Evaluated", { formula: fTotal, value: report.checks.length }, "Live COUNTA over DAC / CDR proof ledger"],
+    ["PASS Checks", { formula: fPass, value: report.passCount }, "Live COUNTIF = PASS"],
+    ["WATCH Checks", { formula: fWarn, value: report.watchCount }, "Live COUNTIF = WATCH"],
+    ["FAIL Checks", { formula: fFail, value: report.failCount }, "Live COUNTIF = FAIL"],
+    ["Live Formula Verdict", { formula: `=IF(B10=0,"INCOMPLETE",IF(B13>0,"FAIL",IF(B12>0,"WATCH","PASS")))`, value: report.overallStatus }, "Auto-recalculates in Excel & Calc"],
+    ["Total Annual Revenue / Project CFADS / Senior Debt / Leverage LTC (%)", moneyCell(m.totalAnnualRevenue), moneyCell(m.projectCfads), moneyCell(m.seniorProjectDebt), pctCell(m.leverageLtcPct)],
+    ["Project DSCR (x) / LLCR (x) / DSRA Runway (mos) / Offtake WALT (yrs)", decCell(m.projectDscr), decCell(m.llcr), decCell(m.dsraMonths), decCell(m.offtakeWaltYrs)],
+    ["Class VI Capacity (t/yr) / Permanence (yrs) / IG Buyers (%) / Top Buyer (%)", decCell(m.classViInjectionCapacityTpy), decCell(m.permanenceYrs), pctCell(m.igOfftakerSharePct), pctCell(m.maxOfftakerSharePct)],
+    ["DAC / CDR Audit Scope", "Nameplate & Gross-vs-Parasitic Net CO2 Removal · Thermal (GJ/t) & Electric (kWh/t) Intensity & LCOC · Statutory 26 U.S.C. §45Q ($180/t Seq / $130/t Util & 1,000 t/yr Floor) · CDR+§45Q Revenue Stack & CFADS · Sources=Uses & LTC · DSCR/LLCR/DSRA/WALT · EPA Class VI Injection Headroom & 1,000-yr Permanence · Sorbent/Water Ops · Subsidiary-Normalized CDR Buyer Credit Mix", "Crossfoot v20.6.0 · 81st Super-Engine · 2,160 Canonical Functions"],
+    [],
+    ["Check ID", "Category", "Proof / Check", "Expected", "Actual", "Status", "Source Refs", "Detail"],
+  ];
+
+  const checkRows: SimpleSheetInput["rows"] = report.checks.map((c) => {
+    const uniqRefs = [...new Set(c.refs.map((r) => `${r.sheet}!${r.address}`))];
+    return [
+      safeText(c.id),
+      safeText(c.category),
+      safeText(c.title),
+      safeText(c.expected ?? "—"),
+      safeText(c.actual ?? "—"),
+      safeText(c.status),
+      safeText(uniqRefs.join(", ") || "—"),
+      safeText(c.detail),
+    ];
+  });
+
+  const offtakerRows: SimpleSheetInput["rows"] = [
+    ["Corporate / AMC CDR Buyer", "Buyer Group", "Credit Rating", "IG", "Contracted tCO2/yr", `CDR Price (${ccy}/t)`, "Share (%)"],
+  ];
+
+  if (report.offtakers.length > 0) {
+    let sumVol = 0;
+    let hasVol = false;
+    let sumSh = 0;
+    let hasSh = false;
+    let sumPriceW = 0;
+    let allPrice = true;
+    const firstRow = 2;
+    for (const o of report.offtakers) {
+      if (o.contractedTpy !== undefined && Number.isFinite(o.contractedTpy)) {
+        sumVol += o.contractedTpy;
+        hasVol = true;
+        if (o.pricePerTon !== undefined && Number.isFinite(o.pricePerTon)) {
+          sumPriceW += o.contractedTpy * o.pricePerTon;
+        } else {
+          allPrice = false;
+        }
+      } else {
+        allPrice = false;
+      }
+      if (o.sharePct !== undefined && Number.isFinite(o.sharePct)) {
+        sumSh += o.sharePct;
+        hasSh = true;
+      }
+      offtakerRows.push([
+        safeText(o.offtaker) || "—",
+        safeText(o.offtakerGroup) || "—",
+        safeText(o.creditRating ?? "—"),
+        o.isInvestmentGrade === true ? "Yes" : o.isInvestmentGrade === false ? "No" : "Unrated",
+        decCell(o.contractedTpy),
+        moneyCell(o.pricePerTon),
+        pctCell(o.sharePct),
+      ]);
+    }
+    const lastRow = firstRow + report.offtakers.length - 1;
+    const waPrice = hasVol && allPrice && sumVol > 0 ? sumPriceW / sumVol : undefined;
+    offtakerRows.push([
+      "Total Corporate / AMC CDR Buyers",
+      "—",
+      "—",
+      "—",
+      hasVol ? { formula: `=SUM(E${firstRow}:E${lastRow})`, value: sumVol, styleIdx: decStyleIdx } : "—",
+      waPrice !== undefined ? { formula: `=SUMPRODUCT(E${firstRow}:E${lastRow},F${firstRow}:F${lastRow})/SUM(E${firstRow}:E${lastRow})`, value: isZeroDec ? Math.round(waPrice) : waPrice, styleIdx: moneyStyleIdx } : "—",
+      hasSh ? { formula: `=SUM(G${firstRow}:G${lastRow})`, value: sumSh / 100, styleIdx: pctStyleIdx } : "—",
+    ]);
+  } else {
+    offtakerRows.push([
+      "Consolidated CDR Offtake Book (No Buyer Schedule)",
+      "—",
+      "—",
+      "—",
+      decCell(m.netRemovedTpy),
+      decCell(m.blendedCdrPricePerTon),
+      "—",
+    ]);
+  }
+
+  const warningRows: SimpleSheetInput["rows"] =
+    report.warnings.length > 0
+      ? [[], ["Warnings / Scope Notes", "Detail"], ...report.warnings.map((w, i) => [`WARN-${i + 1}`, safeText(w)])]
+      : [];
+
+  return buildCleanXlsxBytes([
+    { name: "_Crossfoot_DAC_CDR", rows: [...metaRows, ...summaryRows, ...checkRows, ...warningRows] },
+    { name: "_Crossfoot_DAC_Offtakers", rows: offtakerRows },
   ]);
 }

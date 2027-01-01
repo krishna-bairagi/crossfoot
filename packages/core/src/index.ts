@@ -189,4 +189,5 @@ export * from "./solarTaxCreditTransferEngine.ts";
 export * from "./cpaceAssessmentBondEngine.ts";
 export * from "./geothermalEgsEngine.ts";
 export * from "./safBiorefineryEngine.ts";
+export * from "./dacCarbonRemovalEngine.ts";
 export * from "./dealRoom.ts";

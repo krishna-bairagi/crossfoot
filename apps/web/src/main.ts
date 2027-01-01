@@ -454,6 +454,8 @@ import {
   formatGeothermalEgsMarkdown,
   auditSafBiorefinery,
   formatSafBiorefineryMarkdown,
+  auditDacCarbonRemoval,
+  formatDacCarbonRemovalMarkdown,
   formatChemUnitMoney,
   buildSaasAuditMemoMarkdown,
   buildSignOffLedgerCsv,
@@ -758,6 +760,7 @@ import {
   type CpaceAuditReport,
   type GeothermalAuditReport,
   type SafAuditReport,
+  type DacAuditReport,
   type ReviewerSignOff,
   type RoundingMode,
   type SaasCohortAuditReport,
@@ -952,6 +955,7 @@ import {
   exportCpaceAssessmentBondAuditXlsx,
   exportGeothermalEgsAuditXlsx,
   exportSafBiorefineryAuditXlsx,
+  exportDacCarbonRemovalAuditXlsx,
   exportSaasCohortAuditXlsx,
   exportSensitivityXlsx,
   exportSurgicalAuditedXlsx,
@@ -1235,6 +1239,7 @@ interface StudioState {
   cpaceReport: CpaceAuditReport | null;
   geothermalReport: GeothermalAuditReport | null;
   safReport: SafAuditReport | null;
+  dacReport: DacAuditReport | null;
   dealRoomReport: DealRoomDiligenceReport | null;
   activeExcelRiskKind: string | null;
   excelRiskCursor: number;
@@ -1461,6 +1466,7 @@ const state: StudioState = {
   cpaceReport: null,
   geothermalReport: null,
   safReport: null,
+  dacReport: null,
   dealRoomReport: null,
   activeExcelRiskKind: null,
   excelRiskCursor: 0,
@@ -2294,6 +2300,8 @@ async function switchActiveBinderDoc(idx: number): Promise<void> {
   resetGeothermalCopyState();
   state.safReport = null;
   resetSafCopyState();
+  state.dacReport = null;
+  resetDacCopyState();
   divRecapCopyGen++;
   if (divRecapCopyTimer) {
     clearTimeout(divRecapCopyTimer);
@@ -2592,6 +2600,8 @@ async function loadSamplePack(packId: string, opts?: { preserveBanner?: boolean 
   resetGeothermalCopyState();
   state.safReport = null;
   resetSafCopyState();
+  state.dacReport = null;
+  resetDacCopyState();
   document.getElementById("binder-panel")?.classList.add("hidden");
   document.getElementById("model-diff-panel")?.classList.add("hidden");
   document.getElementById("export-model-diff-xlsx-btn")?.classList.add("hidden");
@@ -3145,6 +3155,12 @@ function recomputeReportAndRender(): void {
     else {
       state.safReport = null;
       resetSafCopyState();
+    }
+    const dacPanelSolo = document.getElementById("dac-panel");
+    if (dacPanelSolo && !dacPanelSolo.classList.contains("hidden")) recomputeAndRenderDacPanel();
+    else {
+      state.dacReport = null;
+      resetDacCopyState();
     }
     return;
   }
@@ -4354,6 +4370,13 @@ function recomputeReportAndRender(): void {
   } else {
     state.safReport = null;
     resetSafCopyState();
+  }
+  const dacPanel = document.getElementById("dac-panel");
+  if (dacPanel && !dacPanel.classList.contains("hidden")) {
+    recomputeAndRenderDacPanel();
+  } else {
+    state.dacReport = null;
+    resetDacCopyState();
   }
   // RT11-15: Keep #ixbrl-facts-view synced on materiality/rounding/recipe changes!
   if (state.ixbrlResult) {
@@ -5657,6 +5680,8 @@ function resetByodSessionState(): void {
   resetGeothermalCopyState();
   state.safReport = null;
   resetSafCopyState();
+  state.dacReport = null;
+  resetDacCopyState();
   document.getElementById("binder-panel")?.classList.add("hidden");
   document.getElementById("model-diff-panel")?.classList.add("hidden");
   document.getElementById("export-model-diff-xlsx-btn")?.classList.add("hidden");
@@ -6707,6 +6732,7 @@ function wireEvents(): void {
       closeCpacePanel();
       closeGeothermalPanel();
       closeSafPanel();
+      closeDacPanel();
       return;
     }
 
@@ -7434,6 +7460,7 @@ function wireEvents(): void {
   wireCpacePanelEvents();
   wireGeothermalPanelEvents();
   wireSafPanelEvents();
+  wireDacPanelEvents();
   wireDealRoomPanelEvents();
   wireManualSnipDrag();
 }
@@ -7678,6 +7705,8 @@ function resetAllEngineReportState(): void {
   resetGeothermalCopyState();
   state.safReport = null;
   resetSafCopyState();
+  state.dacReport = null;
+  resetDacCopyState();
   state.dealRoomReport = null;
   lastSensWorkbookFileName = "";
 }
@@ -10353,6 +10382,20 @@ function resetEnterpriseDrawersDomPart2(): void {
   if (safGrid) clearChildren(safGrid);
   const safTbody = document.getElementById("saf-checks-tbody");
   if (safTbody) clearChildren(safTbody);
+  document.getElementById("dac-panel")?.classList.add("hidden");
+  document.getElementById("open-dac-btn")?.setAttribute("aria-expanded", "false");
+  state.dacReport = null;
+  const dacSummary = document.getElementById("dac-summary");
+  if (dacSummary) dacSummary.textContent = "";
+  const dacExpBtn = document.getElementById("dac-export-xlsx-btn") as HTMLButtonElement | null;
+  if (dacExpBtn) dacExpBtn.disabled = true;
+  const dacCopyBtn = document.getElementById("dac-copy-md-btn") as HTMLButtonElement | null;
+  resetDacCopyState();
+  if (dacCopyBtn) dacCopyBtn.disabled = true;
+  const dacGrid = document.getElementById("dac-summary-grid");
+  if (dacGrid) clearChildren(dacGrid);
+  const dacTbody = document.getElementById("dac-checks-tbody");
+  if (dacTbody) clearChildren(dacTbody);
   const autoGrid = document.getElementById("auto-summary-grid");
   if (autoGrid) clearChildren(autoGrid);
   const autoTbody = document.getElementById("auto-checks-tbody");
@@ -54835,6 +54878,278 @@ function wireSafPanelEvents(): void {
       if (gen === safCopyGen) {
         copyMdBtn.textContent = "Copy SAF Memo";
         showErrorBanner("Clipboard write blocked by browser — download SAF Biorefinery .xlsx instead.");
+      }
+    }
+  });
+}
+
+let dacCopyTimer: ReturnType<typeof setTimeout> | null = null;
+let dacCopyGen = 0;
+
+function resetDacCopyState(): void {
+  dacCopyGen++;
+  if (dacCopyTimer) {
+    clearTimeout(dacCopyTimer);
+    dacCopyTimer = null;
+  }
+  const btn = document.getElementById("dac-copy-md-btn");
+  if (btn) btn.textContent = "Copy DAC Memo";
+}
+
+function closeDacPanel(): void {
+  const panel = document.getElementById("dac-panel");
+  if (panel && !panel.classList.contains("hidden")) {
+    const restoreFocus = document.activeElement instanceof Node && panel.contains(document.activeElement);
+    panel.classList.add("hidden");
+    const openBtn = document.getElementById("open-dac-btn");
+    openBtn?.setAttribute("aria-expanded", "false");
+    resetDacCopyState();
+    if (restoreFocus) (openBtn as HTMLButtonElement | null)?.focus();
+  }
+}
+
+function recomputeAndRenderDacPanel(): void {
+  const summaryEl = document.getElementById("dac-summary");
+  const gridEl = document.getElementById("dac-summary-grid");
+  const tbody = document.getElementById("dac-checks-tbody");
+  const exportBtn = document.getElementById("dac-export-xlsx-btn") as HTMLButtonElement | null;
+  const copyBtn = document.getElementById("dac-copy-md-btn") as HTMLButtonElement | null;
+  if (!summaryEl || !gridEl || !tbody) return;
+  resetDacCopyState();
+  clearChildren(gridEl);
+  clearChildren(tbody);
+
+  const activePdfRaw = state.pdfModel && (state.pdfModel.tables.length > 0 || state.pdfModel.narrativeClaims.length > 0) ? state.pdfModel : undefined;
+  const activePdf = activePdfRaw
+    ? applyTableScaleOverrides(activePdfRaw, state.tableScaleOverrides, state.roundingMode)
+    : undefined;
+  if (!state.xlsxModel && !activePdf) {
+    summaryEl.textContent = "Upload an Excel (.xlsx / .xlsm / .csv / .tsv) or PDF Direct-Air-Capture (DAC) / IRA §45Q model first.";
+    if (exportBtn) exportBtn.disabled = true;
+    if (copyBtn) copyBtn.disabled = true;
+    state.dacReport = null;
+    return;
+  }
+
+  const matDollars = Number(state.materialityMicro) / 1_000_000;
+  const matSelectEl = document.getElementById("materiality-select") as HTMLSelectElement | null;
+  const explicitZeroMat = Boolean(matSelectEl && (matSelectEl.value === "custom" || matSelectEl.value === "0") && matDollars === 0);
+  const opts = { materialityAbs: matDollars > 0 ? matDollars : explicitZeroMat ? 0 : undefined };
+  let report = state.xlsxModel
+    ? auditDacCarbonRemoval(state.xlsxModel, opts)
+    : auditDacCarbonRemoval(activePdf!, opts);
+  if (report.overallStatus === "INCOMPLETE" && state.xlsxModel && activePdf) {
+    const pdfRep = auditDacCarbonRemoval(activePdf, opts);
+    if (pdfRep.overallStatus !== "INCOMPLETE") report = pdfRep;
+  }
+  state.dacReport = report;
+
+  const cleanUiText = (s: string): string =>
+    s.replace(/[\x00-\x1f\x7f-\x9f\u00AD\u061C\u200B-\u200F\u2028-\u202E\u2060-\u2069\uFEFF]/g, "");
+
+  if (report.overallStatus === "INCOMPLETE") {
+    summaryEl.textContent = cleanUiText(report.warnings[0] || "No Direct-Air-Capture (DAC) / IRA §45Q schedule detected.");
+    if (exportBtn) exportBtn.disabled = true;
+    if (copyBtn) copyBtn.disabled = true;
+    return;
+  }
+  if (exportBtn) exportBtn.disabled = false;
+  if (copyBtn) copyBtn.disabled = false;
+
+  const m = report.metrics;
+  const ccy = report.currency || "USD";
+  const ccySym =
+    ccy === "USD" ? "$" : ccy === "EUR" ? "€" : ccy === "GBP" ? "£" : ccy === "JPY" ? "¥" : ccy === "CAD" ? "C$" : ccy === "AUD" ? "A$" : ccy === "NZD" ? "NZ$" : ccy === "HKD" ? "HK$" : ccy === "SGD" ? "S$" : ccy === "INR" ? "₹" : ccy === "KRW" ? "₩" : ccy === "CNY" ? "CN¥" : ccy === "CHF" ? "CHF " : ccy === "BRL" ? "R$" : ccy === "MXN" ? "MX$" : ccy === "TWD" ? "NT$" : `${ccy} `;
+  const isZeroDec = ccy === "JPY" || ccy === "KRW";
+  const fm = (v?: number) => {
+    if (v === undefined || !Number.isFinite(v)) return "—";
+    const neg = v < 0;
+    const a = Math.abs(v);
+    const body = a >= 1e12 ? `${(a / 1e12).toFixed(2)}T` : a >= 1e9 ? `${(a / 1e9).toFixed(2)}B` : a >= 1e6 ? `${(a / 1e6).toFixed(2)}M` : a >= 1e3 ? `${(a / 1e3).toFixed(2)}K` : isZeroDec ? Math.round(a).toLocaleString("en-US") : a.toFixed(2);
+    return `${neg ? "-" : ""}${ccySym}${body}`;
+  };
+  const ft = (v?: number) => {
+    if (v === undefined || !Number.isFinite(v)) return "—";
+    const a = Math.abs(v);
+    return a >= 1e6 ? `${(v / 1e6).toFixed(2)} Mt/yr` : a >= 1e3 ? `${(v / 1e3).toFixed(1)} kt/yr` : `${v.toFixed(0)} t/yr`;
+  };
+  const fp = (v?: number) => (v !== undefined && Number.isFinite(v) ? `${v.toFixed(1)}%` : "—");
+  const fx = (v?: number) => (v !== undefined && Number.isFinite(v) ? `${v.toFixed(2)}x` : "—");
+  const warnSuffix = report.warnings.length > 0 ? ` · ⚠ ${report.warnings.length} note${report.warnings.length === 1 ? "" : "s"}` : "";
+  summaryEl.textContent = `DAC / CDR ${m.dacScore}/100 (${m.dacGrade}) · ${report.overallStatus} · Net CDR ${ft(m.netRemovedTpy)} · §45Q ${m.claimed45qCreditPerTon !== undefined ? `${ccySym}${m.claimed45qCreditPerTon.toFixed(0)}/t` : "—"} · DSCR ${fx(m.projectDscr)} · LLCR ${fx(m.llcr)} · ${report.passCount} Pass · ${report.watchCount} Watch · ${report.failCount} Fail${warnSuffix}`;
+
+  const cardSt = (list: DacAuditReport["checks"]): "PASS" | "WATCH" | "FAIL" | "N/A" =>
+    list.length === 0 ? "N/A" : list.some((c) => c.status === "FAIL") ? "FAIL" : list.some((c) => c.status === "WATCH") ? "WATCH" : "PASS";
+  const addCard = (title: string, status: "PASS" | "WATCH" | "FAIL" | "N/A", lines: string[]) => {
+    const card = el("div", "covenant-card");
+    const head = el("div", "covenant-card-head");
+    head.appendChild(el("strong", "", title));
+    head.appendChild(
+      el(
+        "span",
+        `sev-badge ${status === "FAIL" ? "sev-red" : status === "WATCH" ? "sev-amber" : status === "N/A" ? "" : "sev-green"}`,
+        status,
+      ),
+    );
+    card.appendChild(head);
+    for (const ln of lines) card.appendChild(el("div", "mono-sm", ln));
+    gridEl.appendChild(card);
+  };
+
+  const cErr = report.checks.filter((c) => c.category === "Formula & Integrity Gate" && c.status !== "PASS");
+  const cMass = report.checks.filter((c) => c.category === "Capture Mass-Balance, Parasitic Emissions & Energy Intensity");
+  const cRev = report.checks.filter((c) => c.category === "IRA §45Q Tax Credit, CDR Revenue Stack, CFADS & Capital Stack");
+  const cDebt = report.checks.filter((c) => c.category === "Project Debt Sizing (DSCR/LLCR), DSRA & Offtake Tenor");
+  const cSeq = report.checks.filter((c) => c.category === "Class VI Sequestration, Permanence & Sorbent/Water Ops");
+  const cOff = report.checks.filter((c) => c.category === "CDR Offtaker Credit & Concentration");
+
+  if (cErr.length > 0) {
+    const errFail = cErr.some((c) => c.status === "FAIL");
+    addCard("Formula & Bounds Integrity Gate", errFail ? "FAIL" : "WATCH", [
+      `${cErr.length} integrity check${cErr.length === 1 ? "" : "s"} flagged on DAC sheets`,
+      errFail ? "DAC / CDR project-finance closing blocked" : "Stale cached formula cells detected — recalculate workbook",
+    ]);
+  }
+  addCard("Mass-Balance & Energy", cardSt(cMass), [
+    `Gross: ${ft(m.grossCapturedTpy)} · Net: ${ft(m.netRemovedTpy)} · Parasitic: ${fp(m.parasiticSharePct)}`,
+    `Thermal: ${m.thermalEnergyGjPerT !== undefined ? `${m.thermalEnergyGjPerT.toFixed(1)} GJ/t` : "—"} · CapEx: ${fm(m.totalProjectCapex)}`,
+  ]);
+  addCard("§45Q Credit, CFADS & LTC", cardSt(cRev), [
+    `§45Q: ${m.claimed45qCreditPerTon !== undefined ? `${ccySym}${m.claimed45qCreditPerTon.toFixed(0)}/t` : "—"} · Rev: ${fm(m.totalAnnualRevenue)}`,
+    `CFADS: ${fm(m.projectCfads)} · Senior LTC: ${fp(m.leverageLtcPct)}`,
+  ]);
+  addCard("Project DSCR, LLCR & WALT", cardSt(cDebt), [
+    `DSCR: ${fx(m.projectDscr)} · LLCR: ${fx(m.llcr)}`,
+    `DSRA: ${m.dsraMonths !== undefined ? `${m.dsraMonths.toFixed(1)} mos` : "—"} · Offtake WALT: ${m.offtakeWaltYrs !== undefined ? `${m.offtakeWaltYrs.toFixed(1)}y` : "—"}`,
+  ]);
+  if (cSeq.length > 0) {
+    addCard("Class VI & Sorbent Ops", cardSt(cSeq), [
+      `Class VI: ${ft(m.classViInjectionCapacityTpy)} (${fx(m.classViHeadroomRatio)}) · Perm: ${m.permanenceYrs !== undefined ? `${m.permanenceYrs.toFixed(0)}y` : "—"}`,
+      `Sorbent: ${m.sorbentLifetimeYrs !== undefined ? `${m.sorbentLifetimeYrs.toFixed(1)}y` : "—"} · Water: ${m.waterIntensityTPerT !== undefined ? `${m.waterIntensityTPerT.toFixed(1)} t/t` : "—"}`,
+    ]);
+  }
+  if (cOff.length > 0 || report.offtakers.length > 0) {
+    addCard("CDR Offtaker Credit Mix", cardSt(cOff), [
+      `Buyers: ${report.offtakers.length} · IG Share: ${fp(m.igOfftakerSharePct)}`,
+      `Top Buyer: ${fp(m.maxOfftakerSharePct)}${m.maxOfftakerName ? ` (${cleanUiText(m.maxOfftakerName)})` : ""}`,
+    ]);
+  }
+  if (report.warnings.length > 0) {
+    const warnLines = report.warnings.slice(0, 4).map(cleanUiText);
+    if (report.warnings.length > 4) warnLines.push(`(+${report.warnings.length - 4} more note${report.warnings.length - 4 === 1 ? "" : "s"})`);
+    addCard("Audit Scope Notes", "WATCH", warnLines);
+  }
+
+  const validSheetNames = new Set((state.xlsxModel?.sheets ?? []).map((s) => s.name.toLowerCase()));
+  for (const c of report.checks) {
+    const tr = el("tr");
+    tr.appendChild(el("td", "mono-sm", cleanUiText(c.id)));
+    const tdDesc = el("td");
+    tdDesc.appendChild(el("div", "fw-600", cleanUiText(c.title)));
+    tdDesc.appendChild(el("div", "mono-sm muted", cleanUiText(c.detail)));
+    tr.appendChild(tdDesc);
+    tr.appendChild(el("td", "mono-sm", cleanUiText(c.expected ?? "—")));
+    tr.appendChild(el("td", "mono-sm", cleanUiText(c.actual ?? "—")));
+    const tdRefs = el("td");
+    const seenRefKeys = new Set<string>();
+    const uniqRefs = c.refs.filter((r) => {
+      const k = `${r.sheet}!${r.address}`;
+      if (seenRefKeys.has(k)) return false;
+      seenRefKeys.add(k);
+      return true;
+    });
+    if (uniqRefs.length === 0) {
+      tdRefs.appendChild(el("span", "mono-sm muted", "—"));
+    } else {
+      uniqRefs.forEach((r, idx) => {
+        if (idx > 0) tdRefs.appendChild(document.createTextNode(" "));
+        if (validSheetNames.has(r.sheet.toLowerCase())) {
+          const btn = el("button", "cell-jump-btn mono-sm", cleanUiText(`${r.sheet}!${r.address}`));
+          btn.type = "button";
+          btn.addEventListener("click", () => jumpToWorkbookCell(r.sheet, r.address));
+          tdRefs.appendChild(btn);
+        } else {
+          tdRefs.appendChild(el("span", "mono-sm muted", cleanUiText(`${r.sheet}!${r.address}`)));
+        }
+      });
+    }
+    tr.appendChild(tdRefs);
+    const tdSt = el("td");
+    tdSt.appendChild(
+      el(
+        "span",
+        `sev-badge ${c.status === "FAIL" ? "sev-red" : c.status === "WATCH" ? "sev-amber" : "sev-green"}`,
+        c.status,
+      ),
+    );
+    tr.appendChild(tdSt);
+    tbody.appendChild(tr);
+  }
+}
+
+function wireDacPanelEvents(): void {
+  const openBtn = document.getElementById("open-dac-btn");
+  const closeBtn = document.getElementById("close-dac-btn");
+  const panel = document.getElementById("dac-panel");
+  const exportXlsxBtn = document.getElementById("dac-export-xlsx-btn");
+  const copyMdBtn = document.getElementById("dac-copy-md-btn");
+
+  openBtn?.addEventListener("click", () => {
+    if (!panel) return;
+    const isHidden = panel.classList.contains("hidden");
+    if (isHidden) {
+      panel.classList.remove("hidden");
+      openBtn.setAttribute("aria-expanded", "true");
+      recomputeAndRenderDacPanel();
+    } else {
+      closeDacPanel();
+    }
+  });
+  closeBtn?.addEventListener("click", () => closeDacPanel());
+
+  exportXlsxBtn?.addEventListener("click", () => {
+    if (!state.dacReport) recomputeAndRenderDacPanel();
+    if (!state.dacReport || state.dacReport.overallStatus === "INCOMPLETE") return;
+    try {
+      const bytes = exportDacCarbonRemovalAuditXlsx(state.dacReport, state.engagement);
+      const base =
+        state.dacReport.sourceName
+          .replace(/\.(?:xlsx|xlsm|csv|tsv|pdf)$/i, "")
+          .replace(/[^A-Za-z0-9._-]+/g, "_")
+          .replace(/^\.+/, "")
+          .slice(0, 48) || "dac_carbon_removal";
+      triggerDownload(bytes, `${base}_DAC_CDR_Audit.xlsx`, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+    } catch (err) {
+      showErrorBanner(`DAC / CDR .xlsx export failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  });
+
+  copyMdBtn?.addEventListener("click", async () => {
+    if (!state.dacReport) recomputeAndRenderDacPanel();
+    if (!state.dacReport || state.dacReport.overallStatus === "INCOMPLETE") return;
+    const gen = ++dacCopyGen;
+    if (dacCopyTimer) {
+      clearTimeout(dacCopyTimer);
+      dacCopyTimer = null;
+    }
+    const md = formatDacCarbonRemovalMarkdown(state.dacReport)
+      .replace(/\r\n?/g, "\n")
+      .replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f\u00AD\u061C\u200B-\u200F\u2028-\u202E\u2060-\u2069\uFEFF]/g, "?");
+    copyMdBtn.textContent = "Copy DAC Memo";
+    try {
+      await navigator.clipboard.writeText(md);
+      if (gen !== dacCopyGen || panel?.classList.contains("hidden")) return;
+      copyMdBtn.textContent = "Copied DAC Memo ✓";
+      if (dacCopyTimer) clearTimeout(dacCopyTimer);
+      dacCopyTimer = setTimeout(() => {
+        if (gen !== dacCopyGen) return;
+        copyMdBtn.textContent = "Copy DAC Memo";
+        dacCopyTimer = null;
+      }, 2000);
+    } catch {
+      if (gen === dacCopyGen) {
+        copyMdBtn.textContent = "Copy DAC Memo";
+        showErrorBanner("Clipboard write blocked by browser — download DAC / CDR .xlsx instead.");
       }
     }
   });

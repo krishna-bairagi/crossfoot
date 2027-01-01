@@ -403,6 +403,8 @@ import {
   formatGeothermalEgsMarkdown,
   auditSafBiorefinery,
   formatSafBiorefineryMarkdown,
+  auditDacCarbonRemoval,
+  formatDacCarbonRemovalMarkdown,
   runSaasCohortAudit,
   runThreeStatementModelAudit,
   runValuationAudit,
@@ -595,6 +597,7 @@ import {
   exportCpaceAssessmentBondAuditXlsx,
   exportGeothermalEgsAuditXlsx,
   exportSafBiorefineryAuditXlsx,
+  exportDacCarbonRemovalAuditXlsx,
   exportSaasCohortAuditXlsx,
   exportSensitivityXlsx,
   exportSurgicalAuditedXlsx,
@@ -1048,6 +1051,9 @@ const VALUE_FLAGS = new Set([
   "min-offtake-walt-yrs",
   "min-feedstock-cov-pct",
   "min-take-or-pay-pct",
+  "max-parasitic-pct",
+  "max-capex-tpy",
+  "min-contracted-offtake-pct",
   "currency",
   "rounding",
   "locale",
@@ -2282,7 +2288,7 @@ export async function runCli(argv: string[]): Promise<number> {
 
   const matStr = String(flags.get("materiality") ?? "0");
   // RT23-19: Commands with decimal dollar materiality (`debt`, `captable`, `saas`, `fx`, `valuation`, `diligence`) validate materiality directly!
-  const DECIMAL_MAT_CMDS = new Set(["saf", "geothermal", "cpace", "solartransfer", "fiberabs", "rmbswarehouse", "nuclearsmr", "offshorewind", "lng", "minerals", "engineabs", "hydrogen", "tower", "bess", "semifab", "ccp", "contveh", "powerppa", "stadium", "eca", "lifeset", "music", "elabs", "litfin", "msr", "eln", "timo", "ils", "slabs", "ccabs", "wbs", "munirev", "por", "autoabs", "mediaip", "gpuspv", "taxeq", "royalty", "shipping", "credebt", "carbon", "subline", "ppp", "eetc", "tradefin", "swf", "vdebt", "ldi", "alm", "fxderiv", "prime", "basel", "cmbs", "reins", "treasury", "attrib", "muni", "commodity", "fof", "clo", "rewaterfall", "abl", "convarb", "unitranche", "spinoff", "divrecap", "projfin", "rx", "capalloc", "bdc", "datacenter", "lending", "cloud", "edtech", "waste", "consulting", "entertainment", "marketplace", "chem", "wealth", "industrial", "agricpg", "healthcare", "media", "payments", "logistics", "defense", "auto", "semi", "pharma", "utility", "retail", "telecom", "airline", "bank", "reit", "extractive", "fundnav", "insurance", "saleleaseback", "securities", "govgrants", "securitize", "swcap", "capint", "convertible", "discops", "bondamort", "fairvalue", "equity", "cashflow", "consolidate", "provisions", "segment", "hedge", "goodwill", "pension", "cecl", "inventory", "ppe", "sbc", "tax", "revrec", "lease", "merger", "debt", "captable", "saas", "fx", "valuation", "diligence"]);
+  const DECIMAL_MAT_CMDS = new Set(["dac", "saf", "geothermal", "cpace", "solartransfer", "fiberabs", "rmbswarehouse", "nuclearsmr", "offshorewind", "lng", "minerals", "engineabs", "hydrogen", "tower", "bess", "semifab", "ccp", "contveh", "powerppa", "stadium", "eca", "lifeset", "music", "elabs", "litfin", "msr", "eln", "timo", "ils", "slabs", "ccabs", "wbs", "munirev", "por", "autoabs", "mediaip", "gpuspv", "taxeq", "royalty", "shipping", "credebt", "carbon", "subline", "ppp", "eetc", "tradefin", "swf", "vdebt", "ldi", "alm", "fxderiv", "prime", "basel", "cmbs", "reins", "treasury", "attrib", "muni", "commodity", "fof", "clo", "rewaterfall", "abl", "convarb", "unitranche", "spinoff", "divrecap", "projfin", "rx", "capalloc", "bdc", "datacenter", "lending", "cloud", "edtech", "waste", "consulting", "entertainment", "marketplace", "chem", "wealth", "industrial", "agricpg", "healthcare", "media", "payments", "logistics", "defense", "auto", "semi", "pharma", "utility", "retail", "telecom", "airline", "bank", "reit", "extractive", "fundnav", "insurance", "saleleaseback", "securities", "govgrants", "securitize", "swcap", "capint", "convertible", "discops", "bondamort", "fairvalue", "equity", "cashflow", "consolidate", "provisions", "segment", "hedge", "goodwill", "pension", "cecl", "inventory", "ppe", "sbc", "tax", "revrec", "lease", "merger", "debt", "captable", "saas", "fx", "valuation", "diligence"]);
   let materialityMicro = 0n;
   if (!DECIMAL_MAT_CMDS.has(cmd ?? "")) {
     if (!/^\d+$/.test(matStr)) {
@@ -31436,6 +31442,263 @@ export async function runCli(argv: string[]): Promise<number> {
       console.log(safeMd);
     }
     return flags.get("fail-on-red") && (safReport.failCount > 0 || safReport.overallStatus === "INCOMPLETE") ? 2 : 0;
+  }
+
+  if (cmd === "dac") {
+    const ALLOWED_DAC_FLAGS = new Set([
+      "min-util-pct",
+      "max-parasitic-pct",
+      "max-capex-tpy",
+      "max-ltc-pct",
+      "min-dscr",
+      "min-llcr",
+      "min-dsra-mos",
+      "min-offtake-walt-yrs",
+      "min-contracted-offtake-pct",
+      "min-ig-offtaker-pct",
+      "max-single-offtaker-pct",
+      "materiality",
+      "currency",
+      "client",
+      "period",
+      "prepared-by",
+      "reviewer",
+      "out-xlsx",
+      "out-memo",
+      "json",
+      "fail-on-red",
+    ]);
+    const cleanErrVal = (v: unknown, maxLen = 200) =>
+      String(v ?? "").replace(/[\x00-\x1f\x7f-\x9f\u00AD\u061C\u200B-\u200F\u2028-\u202E\u2060-\u2069\uFEFF]/g, "?").slice(0, maxLen);
+    for (const k of flags.keys()) {
+      if (!ALLOWED_DAC_FLAGS.has(k)) {
+        console.error(`Error: Unknown flag '--${cleanErrVal(k)}' for 'crossfoot dac'.`);
+        return 1;
+      }
+    }
+    const modelPath = positionals[0];
+    if (!modelPath || positionals.length > 1) {
+      console.error(
+        "Usage: crossfoot dac <model.xlsx|xlsm|csv|tsv|pdf> [--min-util-pct <pct>] [--max-parasitic-pct <pct>] [--max-capex-tpy <$/t-yr>] [--max-ltc-pct <pct>] [--min-dscr <x>] [--min-llcr <x>] [--min-dsra-mos <mos>] [--min-offtake-walt-yrs <yrs>] [--min-contracted-offtake-pct <pct>] [--min-ig-offtaker-pct <pct>] [--max-single-offtaker-pct <pct>] [--materiality <$>] [--currency <ISO>] [--client <name>] [--period <label>] [--prepared-by <init>] [--reviewer <init>] [--out-xlsx <path>] [--out-memo <path>] [--json] [--fail-on-red]",
+      );
+      return 1;
+    }
+
+    const VALID_DAC_CURRENCIES = new Set([
+      "USD", "EUR", "GBP", "JPY", "AUD", "CAD", "NZD", "CHF", "INR", "KRW", "SEK", "NOK", "DKK", "HKD", "SGD", "CNY", "ZAR", "BRL", "MXN", "TWD", "PLN", "AED", "SAR",
+    ]);
+    let dacCurrency: string | undefined;
+    if (flags.has("currency")) {
+      const rawC = String(flags.get("currency") ?? "").trim().toUpperCase();
+      if (!VALID_DAC_CURRENCIES.has(rawC)) {
+        console.error(`Error: --currency must be a supported ISO-4217 code (got "${cleanErrVal(rawC)}").`);
+        return 1;
+      }
+      dacCurrency = rawC;
+    }
+
+    const parseDacOpt = (name: string, minVal: number, maxVal: number): { ok: true; val?: number } | { ok: false } => {
+      if (!flags.has(name)) return { ok: true, val: undefined };
+      const raw = String(flags.get(name) ?? "").trim();
+      if (!/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/.test(raw)) {
+        console.error(`Error: --${name} must be a number in [${minVal}, ${maxVal}] (got "${cleanErrVal(raw)}").`);
+        return { ok: false };
+      }
+      const n = Number(raw);
+      if (!Number.isFinite(n) || n < minVal || n > maxVal) {
+        console.error(`Error: --${name} must be in [${minVal}, ${maxVal}] (got "${cleanErrVal(raw)}").`);
+        return { ok: false };
+      }
+      return { ok: true, val: n };
+    };
+
+    const maxCapexTpyBound =
+      dacCurrency === undefined || dacCurrency === "JPY" || dacCurrency === "KRW"
+        ? 5_000_000
+        : dacCurrency === "INR" || dacCurrency === "MXN" || dacCurrency === "ZAR" || dacCurrency === "TWD"
+          ? 500_000
+          : 50_000;
+    const minUtil = parseDacOpt("min-util-pct", 30, 100);
+    if (!minUtil.ok) return 1;
+    const maxParasitic = parseDacOpt("max-parasitic-pct", 0, 80);
+    if (!maxParasitic.ok) return 1;
+    const maxCapexTpy = parseDacOpt("max-capex-tpy", 50, maxCapexTpyBound);
+    if (!maxCapexTpy.ok) return 1;
+    const maxLtc = parseDacOpt("max-ltc-pct", 10, 95);
+    if (!maxLtc.ok) return 1;
+    const minDscr = parseDacOpt("min-dscr", 1.0, 5.0);
+    if (!minDscr.ok) return 1;
+    const minLlcr = parseDacOpt("min-llcr", 1.0, 5.0);
+    if (!minLlcr.ok) return 1;
+    const minDsra = parseDacOpt("min-dsra-mos", 0, 36);
+    if (!minDsra.ok) return 1;
+    const minWalt = parseDacOpt("min-offtake-walt-yrs", 1, 30);
+    if (!minWalt.ok) return 1;
+    const minContOff = parseDacOpt("min-contracted-offtake-pct", 0, 100);
+    if (!minContOff.ok) return 1;
+    const minIg = parseDacOpt("min-ig-offtaker-pct", 0, 100);
+    if (!minIg.ok) return 1;
+    const maxSingleOff = parseDacOpt("max-single-offtaker-pct", 5, 100);
+    if (!maxSingleOff.ok) return 1;
+
+    let matOpt: number | undefined;
+    if (flags.has("materiality")) {
+      const rawM = String(flags.get("materiality") ?? "").trim();
+      if (!/^\+?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/.test(rawM)) {
+        console.error(`Error: --materiality must be a non-negative finite number (got "${cleanErrVal(rawM)}").`);
+        return 1;
+      }
+      const mVal = Number(rawM);
+      if (!Number.isFinite(mVal) || mVal < 0 || mVal > 1e15) {
+        console.error(`Error: --materiality must be a finite number in [0, 1e15] (got "${cleanErrVal(rawM)}").`);
+        return 1;
+      }
+      matOpt = mVal;
+    }
+
+    for (const sf of ["client", "period", "prepared-by", "reviewer"] as const) {
+      if (flags.has(sf) && (typeof flags.get(sf) !== "string" || !String(flags.get(sf)).trim())) {
+        console.error(`Error: --${sf} requires a non-empty value.`);
+        return 1;
+      }
+    }
+
+    const rawOutXlsx = flags.get("out-xlsx");
+    const rawOutMemo = flags.get("out-memo");
+    const outXlsx = typeof rawOutXlsx === "string" ? rawOutXlsx.trim() : undefined;
+    const outMemo = typeof rawOutMemo === "string" ? rawOutMemo.trim() : undefined;
+    if (flags.has("out-xlsx") && (!outXlsx || !outXlsx.toLowerCase().endsWith(".xlsx") || /^\.xlsx$/i.test(basename(outXlsx)))) {
+      console.error(`Error: --out-xlsx must end with .xlsx and have a filename (got "${cleanErrVal(rawOutXlsx)}").`);
+      return 1;
+    }
+    if (flags.has("out-memo") && (!outMemo || !/\.(?:md|markdown|txt)$/i.test(outMemo) || /^\.(?:md|markdown|txt)$/i.test(basename(outMemo)))) {
+      console.error(`Error: --out-memo must end with .md, .markdown, or .txt and have a filename (got "${cleanErrVal(rawOutMemo)}").`);
+      return 1;
+    }
+    const colErr = findOutputPathCollision([
+      ["out-xlsx", outXlsx],
+      ["out-memo", outMemo],
+    ]);
+    if (colErr) {
+      console.error(`Error: ${cleanErrVal(colErr)}`);
+      return 1;
+    }
+    try {
+      if (outXlsx) assertNotOverwritingInputs(outXlsx, [modelPath]);
+      if (outMemo) assertNotOverwritingInputs(outMemo, [modelPath]);
+    } catch (err) {
+      console.error(`Error: ${cleanErrVal(err instanceof Error ? err.message : String(err))}`);
+      return 1;
+    }
+
+    const engagement = {
+      clientName: typeof flags.get("client") === "string" ? String(flags.get("client")).trim() : undefined,
+      engagementPeriod: typeof flags.get("period") === "string" ? String(flags.get("period")).trim() : undefined,
+      preparedBy: typeof flags.get("prepared-by") === "string" ? String(flags.get("prepared-by")).trim() : undefined,
+      reviewer: typeof flags.get("reviewer") === "string" ? String(flags.get("reviewer")).trim() : undefined,
+    };
+
+    const opts = {
+      materialityAbs: matOpt,
+      minUtilizationPct: minUtil.val,
+      maxParasiticPct: maxParasitic.val,
+      maxCapexPerTpy: maxCapexTpy.val,
+      maxLeverageLtcPct: maxLtc.val,
+      minDscr: minDscr.val,
+      minLlcr: minLlcr.val,
+      minDsraMonths: minDsra.val,
+      minOfftakeWaltYrs: minWalt.val,
+      minContractedOfftakePct: minContOff.val,
+      minIgOfftakerPct: minIg.val,
+      maxOfftakerConcPct: maxSingleOff.val,
+      currency: dacCurrency,
+    };
+
+    let dacReport;
+    try {
+      const mLow = modelPath.toLowerCase();
+      if (mLow.endsWith(".xlsx") || mLow.endsWith(".xlsm")) {
+        const b = readBoundedFile(modelPath, MAX_XLSX_BYTES, "XLSX");
+        const wb = await parseXlsxBytes(b, basename(modelPath));
+        dacReport = auditDacCarbonRemoval(wb, opts);
+      } else if (mLow.endsWith(".csv") || mLow.endsWith(".tsv")) {
+        const b = readBoundedFile(modelPath, MAX_XLSX_BYTES, "CSV/TSV");
+        let txt: string;
+        try {
+          txt = new TextDecoder("utf-8", { fatal: true }).decode(b);
+        } catch {
+          console.error("Error: CSV/TSV model is not valid UTF-8.");
+          return 1;
+        }
+        const wb = await parseCsvWorkbook(txt, basename(modelPath));
+        dacReport = auditDacCarbonRemoval(wb, opts);
+      } else if (mLow.endsWith(".pdf")) {
+        const b = readBoundedFile(modelPath, MAX_PDF_BYTES, "PDF");
+        const pdfModel = await extractPdfFinancials(b, pdfjs, { fileName: basename(modelPath) });
+        dacReport = auditDacCarbonRemoval(pdfModel, opts);
+      } else {
+        console.error("Error: input to 'crossfoot dac' must be an .xlsx, .xlsm, .csv, .tsv, or .pdf DAC / CDR model.");
+        return 1;
+      }
+    } catch (err) {
+      console.error(`Error reading '${cleanErrVal(modelPath)}': ${cleanErrVal(err instanceof Error ? err.message : String(err))}`);
+      return 1;
+    }
+
+    if (dacCurrency === undefined && maxCapexTpy.val !== undefined) {
+      const detCcy = dacReport.currency || "USD";
+      const detBound =
+        detCcy === "JPY" || detCcy === "KRW"
+          ? 5_000_000
+          : detCcy === "INR" || detCcy === "MXN" || detCcy === "ZAR" || detCcy === "TWD"
+            ? 500_000
+            : 50_000;
+      if (maxCapexTpy.val > detBound) {
+        console.error(`Error: --max-capex-tpy must be in [50, ${detBound}] for ${detCcy} (got "${maxCapexTpy.val}").`);
+        return 1;
+      }
+    }
+
+    const safeMd = formatDacCarbonRemovalMarkdown(dacReport)
+      .replace(/\r\n?/g, "\n")
+      .replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f\u00AD\u061C\u200B-\u200F\u2028-\u202E\u2060-\u2069\uFEFF]/g, "?");
+    if (outXlsx) {
+      if (dacReport.overallStatus === "INCOMPLETE") {
+        console.error("WARNING: DAC / CDR Audit is INCOMPLETE (0 checks); skipping empty --out-xlsx write.");
+      } else {
+        try {
+          writeFileSync(outXlsx, exportDacCarbonRemovalAuditXlsx(dacReport, engagement));
+        } catch (err) {
+          console.error(`Error writing '${cleanErrVal(outXlsx)}': ${cleanErrVal(err instanceof Error ? err.message : String(err))}`);
+          return 1;
+        }
+      }
+    }
+    if (outMemo) {
+      if (dacReport.overallStatus === "INCOMPLETE") {
+        console.error("WARNING: DAC / CDR Audit is INCOMPLETE (0 checks); skipping empty --out-memo write.");
+      } else {
+        try {
+          writeFileSync(outMemo, safeMd, "utf-8");
+        } catch (err) {
+          console.error(`Error writing '${cleanErrVal(outMemo)}': ${cleanErrVal(err instanceof Error ? err.message : String(err))}`);
+          return 1;
+        }
+      }
+    }
+
+    if (flags.get("json")) {
+      console.log(
+        JSON.stringify(dacReport, null, 2).replace(
+          /[\x7f-\x9f\u00AD\u061C\u200B-\u200F\u2028-\u202E\u2060-\u2069\uFEFF]/g,
+          (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`,
+        ),
+      );
+    } else {
+      for (const w of dacReport.warnings) console.error(`WARNING: ${cleanErrVal(w, 1024)}`);
+      console.log(safeMd);
+    }
+    return flags.get("fail-on-red") && (dacReport.failCount > 0 || dacReport.overallStatus === "INCOMPLETE") ? 2 : 0;
   }
 
   if (cmd === "covenants") {
