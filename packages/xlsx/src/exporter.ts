@@ -293,6 +293,7 @@ import {
   type AutoConsumerAbsReport,
   type DigitalAssetReserveReport,
   type MuniRevenueBondReport,
+  type FranchiseWbsReport,
   type SaasCohortAuditReport,
   type EngagementMetadata,
   type ForensicAuditReport,
@@ -24847,5 +24848,186 @@ export function exportMuniRevenueBondAuditXlsx(
   return buildCleanXlsxBytes([
     { name: "_Crossfoot_MuniRev_Audit", rows: [...metaRows, ...summaryRows, ...checkRows, ...warningRows] },
     { name: "_Crossfoot_MuniRev_Series", rows: seriesRows },
+  ]);
+}
+
+/**
+ * HISTORIC v17.2.0 (Enterprise Platform Super-Engine #50 · 1,850 Canonical Functions!!):
+ * Export Institutional Franchise Whole-Business Securitization (WBS) Audit to a 2-tab live-formula .xlsx workbook:
+ *   - `_Crossfoot_WBS_Audit`: executive metadata, live =COUNTA / =COUNTIF / =IF summary & full deterministic proof ledger
+ *   - `_Crossfoot_WBS_Tranches`: multi-series WBS notes & VFN tranche schedule with live =SUM totals
+ */
+export function exportFranchiseWbsAuditXlsx(
+  report: FranchiseWbsReport,
+  engagement?: EngagementMetadata,
+): Uint8Array {
+  const m = report.metrics;
+  const ccy = m.currency || "USD";
+  const moneyStyleIdx = ccy === "USD" ? 7 : 5;
+  const pctStyleIdx = 4;
+  const numStyleIdx = 5;
+  const intStyleIdx = 8;
+
+  const safeText = (v: unknown): string => {
+    const cleaned = String(v ?? "")
+      .replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g, " ")
+      .replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f\u00AD\u061C\u200B-\u200F\u2028-\u202E\u2060-\u2069\uFEFF]/g, "")
+      .replace(/\s+/g, " ")
+      .trim()
+      .slice(0, 32_760);
+    return /^[=+\-@\t\r]/.test(cleaned) ? `'${cleaned}` : cleaned;
+  };
+
+  const moneyCell = (v?: number): SimpleSheetInput["rows"][number][number] =>
+    v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: moneyStyleIdx } : "—";
+  const pctCell = (v?: number): SimpleSheetInput["rows"][number][number] =>
+    v !== undefined && Number.isFinite(v) ? { value: v / 100, styleIdx: pctStyleIdx } : "—";
+  const numCell = (v?: number, d = 2): SimpleSheetInput["rows"][number][number] =>
+    v !== undefined && Number.isFinite(v) ? { value: Number(v.toFixed(d)), styleIdx: numStyleIdx } : "—";
+  const intCell = (v?: number): SimpleSheetInput["rows"][number][number] =>
+    v !== undefined && Number.isFinite(v) ? { value: Math.trunc(v), styleIdx: intStyleIdx } : "—";
+  const yearCell = (v?: number): SimpleSheetInput["rows"][number][number] =>
+    v !== undefined && Number.isFinite(v) ? Math.trunc(v) : "—";
+
+  const metaRows: SimpleSheetInput["rows"] = [
+    ["Crossfoot Institutional Franchise Whole-Business Securitization (WBS) Audit (v" + report.version + ")", "", "", "", "", "", "", ""],
+    ["Master Issuer / Brand", safeText(engagement?.clientName || "—"), "Quarterly Period", safeText(engagement?.engagementPeriod || "—")],
+    ["Source Model", safeText(report.sourceName), "Source Kind", report.sourceKind.toUpperCase()],
+    ["Prepared By", safeText(engagement?.preparedBy || "—"), "Reviewer", safeText(engagement?.reviewer || "—")],
+    ["Currency", safeText(ccy), "Evaluated At", safeText(report.evaluatedAtIso)],
+    ["Franchise WBS Integrity Score", `${m.wbsScore}/100 (${m.wbsGrade})`, "Overall Verdict", report.overallStatus],
+    ["Systemwide Sales / Franchise Royalties / SNCF / Total P&I DS", moneyCell(m.systemwideSales), moneyCell(m.franchiseRoyaltyRevenue), moneyCell(m.securitizedNetCashFlow), moneyCell(m.totalPiDebtService)],
+    ["P&I DSCR (x) / IO DSCR (x) / Senior WBS Lev (x) / Franchised Mix (%)", numCell(m.piDscr, 2), numCell(m.ioDscr, 2), numCell(m.seniorWbsLeverage, 2), pctCell(m.franchisedMixPct)],
+  ];
+
+  const firstCheckRow = metaRows.length + 13; // 21
+  const lastCheckRow = Math.max(firstCheckRow, firstCheckRow + report.checks.length - 1);
+  const hasChecks = report.checks.length > 0;
+  const fTotal = hasChecks ? `=COUNTA(A${firstCheckRow}:A${lastCheckRow})` : "=0";
+  const fPass = hasChecks ? `=COUNTIF(F${firstCheckRow}:F${lastCheckRow},"PASS")` : "=0";
+  const fWarn = hasChecks ? `=COUNTIF(F${firstCheckRow}:F${lastCheckRow},"WARN")` : "=0";
+  const fFail = hasChecks ? `=COUNTIF(F${firstCheckRow}:F${lastCheckRow},"FAIL")` : "=0";
+
+  const summaryRows: SimpleSheetInput["rows"] = [
+    ["Metric", "Value", "Formula / Notes"],
+    ["Total Checks Evaluated", { formula: fTotal, value: report.checks.length }, "Live COUNTA over Franchise WBS indenture ledger"],
+    ["PASS Checks", { formula: fPass, value: report.passCount }, "Live COUNTIF = PASS"],
+    ["WATCH Checks", { formula: fWarn, value: report.warningCount }, "Live COUNTIF = WARN"],
+    ["FAIL Checks", { formula: fFail, value: report.failCount }, "Live COUNTIF = FAIL"],
+    ["Live Formula Verdict", { formula: `=IF(B10=0,"INCOMPLETE",IF(B13>0,"FAIL",IF(B12>0,"WARN","PASS")))`, value: report.overallStatus }, "Auto-recalculates in Excel & Calc"],
+    ["Total WBS Par / Annual Interest / Scheduled Amort / IRA Funded", moneyCell(m.totalWbsNotesPar), moneyCell(m.annualInterestExpense), moneyCell(m.scheduledAmortization), moneyCell(m.interestReserveFunded)],
+    ["Total Units / AUV / Royalty Rate (%) / SSS Growth (%)", intCell(m.totalUnits), moneyCell(m.avgUnitVolume), pctCell(m.effectiveRoyaltyRatePct), pctCell(m.sameStoreSalesPct)],
+    ["Years to ARD / Top Franchisee (%) / Schedule Par / Tranche Count", numCell(m.yearsToArd, 1), pctCell(m.topFranchiseeConcentrationPct), moneyCell(m.scheduleTotalPar), intCell(m.trancheCount)],
+    ["Supply-Chain Margin / Co-Store EBITDA / Manager G&A / IRA Required", moneyCell(m.supplyChainAndOtherMargin), moneyCell(m.companyStoreEbitda), moneyCell(m.managerGnaExpenses), moneyCell(m.interestReserveRequired)],
+    [],
+    ["Check ID", "Category", "Proof / Check", "Expected", "Actual", "Status", "Source Refs", "Detail"],
+  ];
+
+  const metricCell = (
+    v: number | undefined,
+    u: FranchiseWbsReport["checks"][number]["unit"],
+  ): SimpleSheetInput["rows"][number][number] => {
+    if (v === undefined || !Number.isFinite(v)) return "—";
+    if (u === "MONEY") return { value: v, styleIdx: moneyStyleIdx };
+    if (u === "PCT") return { value: v / 100, styleIdx: pctStyleIdx };
+    if (u === "COUNT") return { value: Math.trunc(v), styleIdx: intStyleIdx };
+    if (u === "YEARS") return { value: Number(v.toFixed(1)), styleIdx: numStyleIdx };
+    return { value: Number(v.toFixed(2)), styleIdx: numStyleIdx };
+  };
+
+  const checkRows: SimpleSheetInput["rows"] = report.checks.map((c) => {
+    const uniqRefs = [...new Set(c.refs.map((r) => (r.sourceKind === "pdf" ? `${r.sheet} (${r.address})` : `${r.sheet}!${r.address}`)))];
+    return [
+      safeText(c.id),
+      safeText(c.category),
+      safeText(c.title),
+      metricCell(c.expectedValue, c.unit),
+      metricCell(c.actualValue, c.unit),
+      safeText(c.status),
+      safeText(uniqRefs.join(", ") || "—"),
+      safeText(c.detail),
+    ];
+  });
+
+  const trancheRows: SimpleSheetInput["rows"] = [
+    ["Tranche / Series", "Class", safeText(`Par Outstanding (${ccy})`), "Coupon (%)", safeText(`Annual Interest (${ccy})`), safeText(`Scheduled Amort (${ccy})`), "ARD Year"],
+  ];
+
+  if (report.tranches.length > 0) {
+    const grouped = new Map<number, typeof report.tranches>();
+    for (const t of report.tranches) {
+      const k = t.tableIdx ?? 0;
+      const arr = grouped.get(k) ?? [];
+      arr.push(t);
+      grouped.set(k, arr);
+    }
+    const multiTbl = grouped.size > 1;
+    let curRow = 2;
+    let tblNum = 0;
+    for (const [, rows] of grouped.entries()) {
+      tblNum++;
+      const firstRow = curRow;
+      let sumPar = 0;
+      let hasPar = false;
+      let sumInt = 0;
+      let hasInt = false;
+      let sumAmort = 0;
+      let hasAmort = false;
+      for (const t of rows) {
+        if (t.parOutstanding !== undefined && Number.isFinite(t.parOutstanding)) {
+          sumPar += t.parOutstanding;
+          hasPar = true;
+        }
+        if (t.annualInterest !== undefined && Number.isFinite(t.annualInterest)) {
+          sumInt += t.annualInterest;
+          hasInt = true;
+        }
+        if (t.scheduledAmort !== undefined && Number.isFinite(t.scheduledAmort)) {
+          sumAmort += t.scheduledAmort;
+          hasAmort = true;
+        }
+        trancheRows.push([
+          safeText(t.trancheName),
+          safeText(t.trancheClass ?? "—"),
+          moneyCell(t.parOutstanding),
+          pctCell(t.couponPct),
+          moneyCell(t.annualInterest),
+          moneyCell(t.scheduledAmort),
+          t.ardYear !== undefined ? yearCell(t.ardYear) : "—",
+        ]);
+        curRow++;
+      }
+      const lastRow = curRow - 1;
+      trancheRows.push([
+        multiTbl ? `Total WBS Notes (Schedule ${tblNum})` : "Total WBS Notes",
+        "—",
+        hasPar ? { formula: `=SUM(C${firstRow}:C${lastRow})`, value: sumPar, styleIdx: moneyStyleIdx } : "—",
+        "—",
+        hasInt ? { formula: `=SUM(E${firstRow}:E${lastRow})`, value: sumInt, styleIdx: moneyStyleIdx } : "—",
+        hasAmort ? { formula: `=SUM(F${firstRow}:F${lastRow})`, value: sumAmort, styleIdx: moneyStyleIdx } : "—",
+        "—",
+      ]);
+      curRow++;
+    }
+  } else {
+    trancheRows.push([
+      "Consolidated WBS Master Trust (No Tranche Schedule)",
+      "—",
+      moneyCell(m.totalWbsNotesPar),
+      "—",
+      moneyCell(m.annualInterestExpense),
+      moneyCell(m.scheduledAmortization),
+      "—",
+    ]);
+  }
+
+  const warningRows: SimpleSheetInput["rows"] =
+    report.warnings.length > 0
+      ? [[], ["Warnings / Scope Notes", "Detail"], ...report.warnings.map((w, i) => [`WARN-${i + 1}`, safeText(w)])]
+      : [];
+
+  return buildCleanXlsxBytes([
+    { name: "_Crossfoot_WBS_Audit", rows: [...metaRows, ...summaryRows, ...checkRows, ...warningRows] },
+    { name: "_Crossfoot_WBS_Tranches", rows: trancheRows },
   ]);
 }

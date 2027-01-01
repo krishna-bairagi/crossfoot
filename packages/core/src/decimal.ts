@@ -347,13 +347,13 @@ export function detectScaleBanner(text: string): bigint {
   // Reject non-monetary prose counts ("millions of API calls", "thousands of users")
   if (/\b(?:thousands?|millions?|billions?)\s+of\b/.test(lower)) return 1n;
 
-  if (/\(\s*(?:[$€£¥]|usd|eur|gbp)?\s*(?:in\s+)?billions?\s*\)|\b(?:[$€£¥]|usd|eur|gbp)?\s*in\s+billions?\b|\(\s*[$€£¥]b\s*\)|\bin\s+[$€£¥]b\b/i.test(lower)) {
+  if (/\(\s*(?:(?:us|ca|au|hk|s|c|a)?[$€£¥₹]|usd|eur|gbp|cad|aud|chf|cny|inr|sgd|hkd)?\s*(?:in\s+)?billions?\s*\)|\b(?:(?:us|ca|au|hk|s|c|a)?[$€£¥₹]|usd|eur|gbp|cad|aud|chf|cny|inr|sgd|hkd)?\s*in\s+billions?\b|\(\s*(?:(?:us|ca|au|hk|s|c|a)?[$€£¥₹]|usd|eur|gbp|cad|aud|chf|cny|inr|sgd|hkd)\s*bn?\s*\)|\bin\s+(?:[$€£¥₹]|usd|eur|gbp|cad|aud|chf)\s*bn?\b/i.test(lower)) {
     return 1_000_000_000n;
   }
-  if (/\(\s*(?:[$€£¥]|usd|eur|gbp)?\s*(?:in\s+)?(?:millions?|mm)\s*\)|\b(?:[$€£¥]|usd|eur|gbp)?\s*in\s+(?:millions?|mm)\b|\(\s*(?:in\s+)?[$€£¥]mm?\s*\)|\bin\s+[$€£¥]mm?\b/i.test(lower)) {
+  if (/\(\s*(?:(?:us|ca|au|hk|s|c|a)?[$€£¥₹]|usd|eur|gbp|cad|aud|chf|cny|inr|sgd|hkd)?\s*(?:in\s+)?(?:millions?|mm)\s*\)|\b(?:(?:us|ca|au|hk|s|c|a)?[$€£¥₹]|usd|eur|gbp|cad|aud|chf|cny|inr|sgd|hkd)?\s*in\s+(?:millions?|mm)\b|\(\s*(?:in\s+)?(?:(?:us|ca|au|hk|s|c|a)?[$€£¥₹]|usd|eur|gbp|cad|aud|chf|cny|inr|sgd|hkd)\s*mm?\s*\)|\bin\s+(?:[$€£¥₹]|usd|eur|gbp|cad|aud|chf)\s*mm?\b/i.test(lower)) {
     return 1_000_000n;
   }
-  if (/\(\s*(?:[$€£¥]|usd|eur|gbp)?\s*(?:in\s+)?(?:thousands?|'?000'?s?)\s*\)|\b(?:[$€£¥]|usd|eur|gbp)?\s*in\s+(?:thousands?|'?000'?s?)\b|\(\s*(?:in\s+)?[$€£¥](?:k|'?000'?s?)\s*\)|\bin\s+[$€£¥](?:k|'?000'?s?)\b|(?:[$€£¥]|usd|eur|gbp)\s*'000\b/i.test(lower)) {
+  if (/\(\s*(?:(?:us|ca|au|hk|s|c|a)?[$€£¥₹]|usd|eur|gbp|cad|aud|chf|cny|inr|sgd|hkd)?\s*(?:in\s+)?(?:thousands?|'?000'?s?)\s*\)|\b(?:(?:us|ca|au|hk|s|c|a)?[$€£¥₹]|usd|eur|gbp|cad|aud|chf|cny|inr|sgd|hkd)?\s*in\s+(?:thousands?|'?000'?s?)\b|\(\s*(?:in\s+)?(?:(?:us|ca|au|hk|s|c|a)?[$€£¥₹]|usd|eur|gbp|cad|aud|chf|cny|inr|sgd|hkd)\s*(?:k|'?000'?s?)\s*\)|\bin\s+(?:[$€£¥₹]|usd|eur|gbp|cad|aud|chf)\s*(?:k|'?000'?s?)\b|(?:[$€£¥₹]|usd|eur|gbp|cad|aud|chf)\s*'000\b/i.test(lower)) {
     return 1_000n;
   }
   return 1n;
@@ -367,6 +367,17 @@ export function detectScaleBanner(text: string): bigint {
  */
 export function detectRowScaleOverride(rowLabel: string): bigint | undefined {
   const lower = rowLabel.toLowerCase().trim();
+  // RT162-01: Exempt WBS unit/store counts, leverage (Debt/SNCF), remaining years to ARD, and exact-$ / $K AUV from $M PDF banners!
+  if (
+    /\b(?:(?:total\s+(?:system\s+)?|franchised\s+)(?:units?|stores?|restaurants?|locations?)|system\s+(?:unit|store)\s+count|(?:senior\s+)?wbs\s+leverage|debt\s*\/\s*sncf|(?:remaining\s+)?years?\s+to\s+(?:nearest\s+)?ard|ard\s+remaining\s+(?:term|years?))\b/.test(lower) &&
+    !/\b(?:in\s+(?:millions?|thousands?|billions?))\b|\(\s*(?:mm|bn|k|000s?)\s*\)/i.test(lower)
+  ) {
+    return 1n;
+  }
+  if (/\b(?:average\s+unit\s+volume|\bauv\b)\b/.test(lower)) {
+    if (/\(\s*(?:[$€£¥₹]|usd|eur|gbp|cad|aud|chf)?\s*(?:k|000s?|thousands?)\s*\)/i.test(lower)) return 1_000n;
+    if (/\(\s*(?:[$€£¥₹]|usd|eur|gbp|cad|aud|chf)\s*\)/i.test(lower)) return 1n;
+  }
   // RT123-01 + RT124-02 + RT130-02 + RT132-02 + RT133-02 + RT133-11: Exempt per-share prices, multiples, free float, YoC/LTC & CLO OC/IC/WAS/WARF/WAL ratios BEFORE dollar-noun guard,
   // while keeping monetary total/cost/adjustment/haircut/shortfall lines ("Bond Floor Adjustment ($M)", "CCC Excess Haircut", "WAS Adjustment ($M)", "OC Test Shortfall") scaled!
   if (

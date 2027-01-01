@@ -386,6 +386,10 @@ import {
   renderMuniRevenueBondMarkdown,
   runMuniRevenueBondAudit,
   runMuniRevenueBondAuditFromPdf,
+  formatFranchiseWbsMoney,
+  renderFranchiseWbsMarkdown,
+  runFranchiseWbsAudit,
+  runFranchiseWbsAuditFromPdf,
   formatChemUnitMoney,
   buildSaasAuditMemoMarkdown,
   buildSignOffLedgerCsv,
@@ -659,6 +663,7 @@ import {
   type AutoConsumerAbsReport,
   type DigitalAssetReserveReport,
   type MuniRevenueBondReport,
+  type FranchiseWbsReport,
   type ReviewerSignOff,
   type RoundingMode,
   type SaasCohortAuditReport,
@@ -822,6 +827,7 @@ import {
   exportAutoConsumerAbsAuditXlsx,
   exportDigitalAssetReserveAuditXlsx,
   exportMuniRevenueBondAuditXlsx,
+  exportFranchiseWbsAuditXlsx,
   exportSaasCohortAuditXlsx,
   exportSensitivityXlsx,
   exportSurgicalAuditedXlsx,
@@ -1074,6 +1080,7 @@ interface StudioState {
   autoAbsReport: AutoConsumerAbsReport | null;
   porReport: DigitalAssetReserveReport | null;
   muniRevReport: MuniRevenueBondReport | null;
+  franchiseWbsReport: FranchiseWbsReport | null;
   dealRoomReport: DealRoomDiligenceReport | null;
   activeExcelRiskKind: string | null;
   excelRiskCursor: number;
@@ -1269,6 +1276,7 @@ const state: StudioState = {
   autoAbsReport: null,
   porReport: null,
   muniRevReport: null,
+  franchiseWbsReport: null,
   dealRoomReport: null,
   activeExcelRiskKind: null,
   excelRiskCursor: 0,
@@ -2040,6 +2048,8 @@ async function switchActiveBinderDoc(idx: number): Promise<void> {
   resetPorCopyState();
   state.muniRevReport = null;
   resetMuniRevCopyState();
+  state.franchiseWbsReport = null;
+  resetWbsCopyState();
   divRecapCopyGen++;
   if (divRecapCopyTimer) {
     clearTimeout(divRecapCopyTimer);
@@ -2276,6 +2286,8 @@ async function loadSamplePack(packId: string, opts?: { preserveBanner?: boolean 
   resetPorCopyState();
   state.muniRevReport = null;
   resetMuniRevCopyState();
+  state.franchiseWbsReport = null;
+  resetWbsCopyState();
   document.getElementById("binder-panel")?.classList.add("hidden");
   document.getElementById("model-diff-panel")?.classList.add("hidden");
   document.getElementById("export-model-diff-xlsx-btn")?.classList.add("hidden");
@@ -2643,6 +2655,12 @@ function recomputeReportAndRender(): void {
     else {
       state.muniRevReport = null;
       resetMuniRevCopyState();
+    }
+    const wbsPanelSolo = document.getElementById("wbs-panel");
+    if (wbsPanelSolo && !wbsPanelSolo.classList.contains("hidden")) recomputeAndRenderWbsPanel();
+    else {
+      state.franchiseWbsReport = null;
+      resetWbsCopyState();
     }
     return;
   }
@@ -3635,6 +3653,13 @@ function recomputeReportAndRender(): void {
   } else {
     state.muniRevReport = null;
     resetMuniRevCopyState();
+  }
+  const wbsPanel = document.getElementById("wbs-panel");
+  if (wbsPanel && !wbsPanel.classList.contains("hidden")) {
+    recomputeAndRenderWbsPanel();
+  } else {
+    state.franchiseWbsReport = null;
+    resetWbsCopyState();
   }
   // RT11-15: Keep #ixbrl-facts-view synced on materiality/rounding/recipe changes!
   if (state.ixbrlResult) {
@@ -4876,6 +4901,8 @@ function resetByodSessionState(): void {
   resetPorCopyState();
   state.muniRevReport = null;
   resetMuniRevCopyState();
+  state.franchiseWbsReport = null;
+  resetWbsCopyState();
   document.getElementById("binder-panel")?.classList.add("hidden");
   document.getElementById("model-diff-panel")?.classList.add("hidden");
   document.getElementById("export-model-diff-xlsx-btn")?.classList.add("hidden");
@@ -5895,6 +5922,7 @@ function wireEvents(): void {
       closeAutoAbsPanel();
       closePorPanel();
       closeMuniRevPanel();
+      closeWbsPanel();
       return;
     }
 
@@ -6591,6 +6619,7 @@ function wireEvents(): void {
   wireAutoAbsPanelEvents();
   wirePorPanelEvents();
   wireMuniRevPanelEvents();
+  wireWbsPanelEvents();
   wireDealRoomPanelEvents();
   wireManualSnipDrag();
 }
@@ -6773,6 +6802,8 @@ function resetAllEngineReportState(): void {
   resetPorCopyState();
   state.muniRevReport = null;
   resetMuniRevCopyState();
+  state.franchiseWbsReport = null;
+  resetWbsCopyState();
   state.dealRoomReport = null;
   lastSensWorkbookFileName = "";
 }
@@ -9014,6 +9045,20 @@ function resetEnterpriseDrawersDomPart2(): void {
   if (muniRevGrid) clearChildren(muniRevGrid);
   const muniRevTbody = document.getElementById("munirev-checks-tbody");
   if (muniRevTbody) clearChildren(muniRevTbody);
+  document.getElementById("wbs-panel")?.classList.add("hidden");
+  document.getElementById("open-wbs-btn")?.setAttribute("aria-expanded", "false");
+  state.franchiseWbsReport = null;
+  const wbsSummary = document.getElementById("wbs-summary");
+  if (wbsSummary) wbsSummary.textContent = "";
+  const wbsExpBtn = document.getElementById("wbs-export-xlsx-btn") as HTMLButtonElement | null;
+  if (wbsExpBtn) wbsExpBtn.disabled = true;
+  const wbsCopyBtn = document.getElementById("wbs-copy-md-btn") as HTMLButtonElement | null;
+  resetWbsCopyState();
+  if (wbsCopyBtn) wbsCopyBtn.disabled = true;
+  const wbsGrid = document.getElementById("wbs-summary-grid");
+  if (wbsGrid) clearChildren(wbsGrid);
+  const wbsTbody = document.getElementById("wbs-checks-tbody");
+  if (wbsTbody) clearChildren(wbsTbody);
   const autoGrid = document.getElementById("auto-summary-grid");
   if (autoGrid) clearChildren(autoGrid);
   const autoTbody = document.getElementById("auto-checks-tbody");
@@ -45116,6 +45161,251 @@ function wireMuniRevPanelEvents(): void {
       if (gen === muniRevCopyGen) {
         copyMdBtn.textContent = "Copy Indenture Memo";
         showErrorBanner("Clipboard write blocked by browser — download Muni Rev .xlsx instead.");
+      }
+    }
+  });
+}
+
+// ── HISTORIC v17.2.0 (1,850 CANONICAL FUNCTIONS · 50th ENTERPRISE SUPER-ENGINE!!): Franchise Whole-Business Securitization (WBS) Drawer ──
+let wbsCopyGen = 0;
+let wbsCopyTimer: ReturnType<typeof setTimeout> | null = null;
+
+function resetWbsCopyState(): void {
+  wbsCopyGen++;
+  if (wbsCopyTimer) {
+    clearTimeout(wbsCopyTimer);
+    wbsCopyTimer = null;
+  }
+  const copyBtn = document.getElementById("wbs-copy-md-btn");
+  if (copyBtn) copyBtn.textContent = "Copy WBS Memo";
+}
+
+function closeWbsPanel(): void {
+  const panel = document.getElementById("wbs-panel");
+  const openBtn = document.getElementById("open-wbs-btn");
+  if (panel) panel.classList.add("hidden");
+  if (openBtn) openBtn.setAttribute("aria-expanded", "false");
+  resetWbsCopyState();
+}
+
+function recomputeAndRenderWbsPanel(): void {
+  const summaryEl = document.getElementById("wbs-summary");
+  const gridEl = document.getElementById("wbs-summary-grid");
+  const tbody = document.getElementById("wbs-checks-tbody");
+  const exportBtn = document.getElementById("wbs-export-xlsx-btn") as HTMLButtonElement | null;
+  const copyBtn = document.getElementById("wbs-copy-md-btn") as HTMLButtonElement | null;
+  if (!summaryEl || !gridEl || !tbody) return;
+  resetWbsCopyState();
+  clearChildren(gridEl);
+  clearChildren(tbody);
+
+  const activePdfRaw = state.pdfModel && (state.pdfModel.tables.length > 0 || state.pdfModel.narrativeClaims.length > 0) ? state.pdfModel : undefined;
+  const activePdf = activePdfRaw
+    ? applyTableScaleOverrides(activePdfRaw, state.tableScaleOverrides, state.roundingMode)
+    : undefined;
+  if (!state.xlsxModel && !activePdf) {
+    summaryEl.textContent = "Upload an Excel (.xlsx / .csv) or PDF Franchise Whole-Business Securitization (WBS) model first.";
+    if (exportBtn) exportBtn.disabled = true;
+    if (copyBtn) copyBtn.disabled = true;
+    state.franchiseWbsReport = null;
+    return;
+  }
+
+  const matDollars = Number(state.materialityMicro) / 1_000_000;
+  const matSelectEl = document.getElementById("materiality-select") as HTMLSelectElement | null;
+  const explicitZeroMat = Boolean(matSelectEl && matSelectEl.value === "custom" && matDollars === 0);
+  const opts = { materiality: matDollars > 0 ? matDollars : explicitZeroMat ? 0 : undefined };
+  const report = state.xlsxModel
+    ? runFranchiseWbsAudit(state.xlsxModel, opts, "xlsx")
+    : runFranchiseWbsAuditFromPdf(activePdf!, opts);
+  state.franchiseWbsReport = report;
+
+  if (report.overallStatus === "INCOMPLETE") {
+    summaryEl.textContent = report.warnings[0] || "No Franchise Whole-Business Securitization (WBS) model detected.";
+    if (exportBtn) exportBtn.disabled = true;
+    if (copyBtn) copyBtn.disabled = true;
+    return;
+  }
+  if (exportBtn) exportBtn.disabled = false;
+  if (copyBtn) copyBtn.disabled = false;
+
+  const m = report.metrics;
+  const ccy = m.currency || "USD";
+  const fm = (v?: number) => (v !== undefined && Number.isFinite(v) ? formatFranchiseWbsMoney(v, ccy) : "—");
+  const fp = (v?: number) => (v !== undefined && Number.isFinite(v) ? `${v.toFixed(2)}%` : "—");
+  const fx = (v?: number) => (v !== undefined && Number.isFinite(v) ? `${v.toFixed(2)}x` : "—");
+  const warnSuffix = report.warnings.length > 0 ? ` · ⚠ ${report.warnings.length} note${report.warnings.length === 1 ? "" : "s"}` : "";
+  summaryEl.textContent = `Franchise WBS ${m.wbsScore}/100 (${m.wbsGrade}) · ${report.overallStatus} · P&I DSCR ${fx(m.piDscr)} · Lev ${fx(m.seniorWbsLeverage)} · Franchised ${fp(m.franchisedMixPct)} · ${report.passCount} Pass · ${report.warningCount} Watch · ${report.failCount} Fail${warnSuffix}`;
+
+  const cardSt = (list: FranchiseWbsReport["checks"]): "PASS" | "WARN" | "FAIL" | "N/A" =>
+    list.length === 0 ? "N/A" : list.some((c) => c.status === "FAIL") ? "FAIL" : list.some((c) => c.status === "WARN") ? "WARN" : "PASS";
+  const addCard = (title: string, status: "PASS" | "WARN" | "FAIL" | "N/A", lines: string[]) => {
+    const card = el("div", "covenant-card");
+    const head = el("div", "covenant-card-head");
+    head.appendChild(el("strong", "", title));
+    head.appendChild(
+      el(
+        "span",
+        `sev-badge ${status === "FAIL" ? "sev-red" : status === "WARN" ? "sev-amber" : status === "N/A" ? "" : "sev-green"}`,
+        status === "WARN" ? "WATCH" : status,
+      ),
+    );
+    card.appendChild(head);
+    for (const ln of lines) card.appendChild(el("div", "mono-sm", ln));
+    gridEl.appendChild(card);
+  };
+
+  const cErr = report.checks.filter((c) => c.kind === "WBS_FORMULA_INTEGRITY" && c.status === "FAIL");
+  const cSys = report.checks.filter((c) => c.kind === "WBS_SYSTEM_ROYALTY");
+  const cTri = report.checks.filter((c) => c.kind === "WBS_SNCF_TRIGGERS");
+  const cLev = report.checks.filter((c) => c.kind === "WBS_LEVERAGE_RESERVE");
+  const cSch = report.checks.filter((c) => c.kind === "WBS_TRANCHE_SCHEDULE");
+
+  if (cErr.length > 0) {
+    addCard("Formula Integrity Gate", "FAIL", [
+      `${cErr.length} live formula error check failed on WBS sheets`,
+      "Quarterly Manager Certificate cannot issue until formula errors are fixed",
+    ]);
+  }
+  addCard("Systemwide Sales & Royalties", cardSt(cSys), [
+    `Sales: ${fm(m.systemwideSales)} · Royalties: ${fm(m.franchiseRoyaltyRevenue)} (${fp(m.effectiveRoyaltyRatePct)})`,
+    `Units: ${m.totalUnits !== undefined ? m.totalUnits.toLocaleString("en-US") : "—"} · AUV: ${fm(m.avgUnitVolume)} · SSS: ${fp(m.sameStoreSalesPct)}`,
+  ]);
+  addCard("SNCF & Indenture Triggers", cardSt(cTri), [
+    `SNCF: ${fm(m.securitizedNetCashFlow)} · P&I DS: ${fm(m.totalPiDebtService)}`,
+    `P&I DSCR: ${fx(m.piDscr)} · IO DSCR: ${fx(m.ioDscr)}`,
+  ]);
+  addCard("Leverage, ARD & Interest Reserve", cardSt(cLev), [
+    `WBS Par: ${fm(m.totalWbsNotesPar)} · Debt/SNCF: ${fx(m.seniorWbsLeverage)} · ARD: ${m.yearsToArd !== undefined ? `${m.yearsToArd.toFixed(1)}y` : "—"}`,
+    `IRA Funded: ${fm(m.interestReserveFunded)} · Top Franchisee: ${fp(m.topFranchiseeConcentrationPct)}`,
+  ]);
+  if (cSch.length > 0) {
+    addCard("Multi-Series WBS Tranches", cardSt(cSch), [
+      `Tranches: ${m.trancheCount} · Schedule Par: ${fm(m.scheduleTotalPar)}`,
+      `Interest: ${fm(m.scheduleTotalInterest)} · Amort: ${fm(m.scheduleTotalAmort)}`,
+    ]);
+  }
+
+  const fmtVal = (v: number | undefined, unit: FranchiseWbsReport["checks"][number]["unit"], c: string) => {
+    if (v === undefined || !Number.isFinite(v)) return "—";
+    if (unit === "PCT") return `${v.toFixed(2)}%`;
+    if (unit === "MULTIPLE") return `${v.toFixed(2)}x`;
+    if (unit === "YEARS") return `${v.toFixed(1)} yrs`;
+    if (unit === "COUNT") return v.toLocaleString("en-US", { maximumFractionDigits: 0 });
+    return formatFranchiseWbsMoney(v, c);
+  };
+
+  const validSheetNames = new Set((state.xlsxModel?.sheets ?? []).map((s) => s.name.toLowerCase()));
+  for (const c of report.checks) {
+    const tr = el("tr");
+    tr.appendChild(el("td", "mono-sm", c.id));
+    const tdDesc = el("td");
+    tdDesc.appendChild(el("div", "fw-600", c.title));
+    tdDesc.appendChild(el("div", "mono-sm muted", c.detail));
+    tr.appendChild(tdDesc);
+    tr.appendChild(el("td", "mono-sm", fmtVal(c.expectedValue, c.unit, c.currency || ccy)));
+    tr.appendChild(el("td", "mono-sm", fmtVal(c.actualValue, c.unit, c.currency || ccy)));
+    const tdRefs = el("td");
+    const seenRefKeys = new Set<string>();
+    const uniqRefs = c.refs.filter((r) => {
+      const k = `${r.sourceKind ?? "xlsx"}:${r.sheet}!${r.address}`;
+      if (seenRefKeys.has(k)) return false;
+      seenRefKeys.add(k);
+      return true;
+    });
+    if (uniqRefs.length === 0) {
+      tdRefs.appendChild(el("span", "mono-sm muted", "—"));
+    } else {
+      uniqRefs.forEach((r, idx) => {
+        if (idx > 0) tdRefs.appendChild(document.createTextNode(" "));
+        if (r.sourceKind !== "pdf" && validSheetNames.has(r.sheet.toLowerCase())) {
+          const btn = el("button", "cell-jump-btn mono-sm", `${r.sheet}!${r.address}`);
+          btn.type = "button";
+          btn.addEventListener("click", () => jumpToWorkbookCell(r.sheet, r.address));
+          tdRefs.appendChild(btn);
+        } else {
+          const refText = r.sourceKind === "pdf" ? `${r.sheet} (${r.address})` : `${r.sheet}!${r.address}`;
+          tdRefs.appendChild(el("span", "mono-sm muted", refText));
+        }
+      });
+    }
+    tr.appendChild(tdRefs);
+    const tdSt = el("td");
+    tdSt.appendChild(
+      el(
+        "span",
+        `sev-badge ${c.status === "FAIL" ? "sev-red" : c.status === "WARN" ? "sev-amber" : "sev-green"}`,
+        c.status === "WARN" ? "WATCH" : c.status,
+      ),
+    );
+    tr.appendChild(tdSt);
+    tbody.appendChild(tr);
+  }
+}
+
+function wireWbsPanelEvents(): void {
+  const openBtn = document.getElementById("open-wbs-btn");
+  const closeBtn = document.getElementById("close-wbs-btn");
+  const panel = document.getElementById("wbs-panel");
+  const exportXlsxBtn = document.getElementById("wbs-export-xlsx-btn");
+  const copyMdBtn = document.getElementById("wbs-copy-md-btn");
+
+  openBtn?.addEventListener("click", () => {
+    if (!panel) return;
+    const isHidden = panel.classList.contains("hidden");
+    if (isHidden) {
+      panel.classList.remove("hidden");
+      openBtn.setAttribute("aria-expanded", "true");
+      recomputeAndRenderWbsPanel();
+    } else {
+      closeWbsPanel();
+    }
+  });
+  closeBtn?.addEventListener("click", () => closeWbsPanel());
+
+  exportXlsxBtn?.addEventListener("click", () => {
+    if (!state.franchiseWbsReport) recomputeAndRenderWbsPanel();
+    if (!state.franchiseWbsReport || state.franchiseWbsReport.overallStatus === "INCOMPLETE") return;
+    try {
+      const bytes = exportFranchiseWbsAuditXlsx(state.franchiseWbsReport, state.engagement);
+      const base =
+        state.franchiseWbsReport.sourceName
+          .replace(/\.(?:xlsx|csv|tsv|pdf)$/i, "")
+          .replace(/[^A-Za-z0-9._-]+/g, "_")
+          .replace(/^\.+/, "")
+          .slice(0, 48) || "franchise_wbs";
+      triggerDownload(bytes, `${base}_WBS_Audit.xlsx`, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+    } catch (err) {
+      showErrorBanner(`WBS .xlsx export failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  });
+
+  copyMdBtn?.addEventListener("click", async () => {
+    if (!state.franchiseWbsReport) recomputeAndRenderWbsPanel();
+    if (!state.franchiseWbsReport || state.franchiseWbsReport.overallStatus === "INCOMPLETE") return;
+    const gen = ++wbsCopyGen;
+    if (wbsCopyTimer) {
+      clearTimeout(wbsCopyTimer);
+      wbsCopyTimer = null;
+    }
+    const md = renderFranchiseWbsMarkdown(state.franchiseWbsReport, state.engagement)
+      .replace(/\r\n?/g, "\n")
+      .replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f\u00AD\u061C\u200B-\u200F\u2028-\u202E\u2060-\u2069\uFEFF]/g, "?");
+    copyMdBtn.textContent = "Copy WBS Memo";
+    try {
+      await navigator.clipboard.writeText(md);
+      if (gen !== wbsCopyGen || panel?.classList.contains("hidden")) return;
+      copyMdBtn.textContent = "Copied WBS Memo ✓";
+      if (wbsCopyTimer) clearTimeout(wbsCopyTimer);
+      wbsCopyTimer = setTimeout(() => {
+        if (gen !== wbsCopyGen) return;
+        copyMdBtn.textContent = "Copy WBS Memo";
+        wbsCopyTimer = null;
+      }, 2000);
+    } catch {
+      if (gen === wbsCopyGen) {
+        copyMdBtn.textContent = "Copy WBS Memo";
+        showErrorBanner("Clipboard write blocked by browser — download WBS .xlsx instead.");
       }
     }
   });

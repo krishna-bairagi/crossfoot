@@ -843,15 +843,24 @@ function collectRangeCells(
   return { status: "OK", values: [single.value ?? null] };
 }
 
-function isRef3d(rn: ExprNode): boolean {
+// RT162-13: Case-insensitive & implicit-start-sheet aware 3D / same-sheet range checks!
+function isSameSheetRange(rn: Extract<ExprNode, { kind: "range" }>, currentSheet: string): boolean {
+  if (rn.start.sheetEnd || rn.end.sheetEnd || rn.start.sheet?.includes(":") || rn.end.sheet?.includes(":")) return false;
+  if (!rn.end.sheet) return true;
+  const s1 = (rn.start.sheet ?? currentSheet).toLowerCase();
+  const s2 = rn.end.sheet.toLowerCase();
+  return s1 === s2;
+}
+
+function isRef3d(rn: ExprNode, currentSheet?: string): boolean {
   if (rn.kind === "ref") return Boolean(rn.ref.sheetEnd || rn.ref.sheet?.includes(":"));
   if (rn.kind === "range") {
-    return (
-      Boolean(rn.start.sheetEnd || rn.end.sheetEnd) ||
-      Boolean(rn.start.sheet?.includes(":")) ||
-      Boolean(rn.end.sheet?.includes(":")) ||
-      Boolean(rn.end.sheet && rn.start.sheet && rn.start.sheet.toLowerCase() !== rn.end.sheet.toLowerCase())
-    );
+    if (rn.start.sheetEnd || rn.end.sheetEnd || rn.start.sheet?.includes(":") || rn.end.sheet?.includes(":")) return true;
+    if (rn.end.sheet) {
+      const s1 = (rn.start.sheet ?? currentSheet ?? "").toLowerCase();
+      const s2 = rn.end.sheet.toLowerCase();
+      if (s1 && s1 !== s2) return true;
+    }
   }
   return false;
 }
@@ -865,7 +874,7 @@ function has3dRef(
   skipDynamicRefResolve = false,
 ): boolean {
   if (depth > 16) return false;
-  if (isRef3d(node)) return true;
+  if (isRef3d(node, ctx.currentSheet)) return true;
   // RT143-10 + RT144-07 + RT145-09 + RT146-11: Recurse into unary, binary, calls & defined-name bodies so 3D refs always reject cleanly with #VALUE!
   if (node.kind === "unary") return has3dRef(node.arg, ctx, depth + 1, strictAllCalls, visitedNames, skipDynamicRefResolve);
   if (node.kind === "binary") return has3dRef(node.left, ctx, depth + 1, strictAllCalls, visitedNames, skipDynamicRefResolve) || has3dRef(node.right, ctx, depth + 1, strictAllCalls, visitedNames, skipDynamicRefResolve);
@@ -1352,6 +1361,7 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     "COM.MICROSOFT.COT", "COM.MICROSOFT.COTH", "COM.MICROSOFT.ACOT", "COM.MICROSOFT.ACOTH",
     "COM.MICROSOFT.CSC", "COM.MICROSOFT.CSCH", "COM.MICROSOFT.SEC", "COM.MICROSOFT.SECH",
     "COM.MICROSOFT.GAUSS", "COM.MICROSOFT.PHI",
+    "COM.MICROSOFT.NORM.S.INV",
   ]);
   // RT36-04 + RT37-15 + RT42-14 + v5.4.0: Full multi-arg elementwise broadcast inside ARRAYFORMULA!
   const ELEMENTWISE_MULTIARG_FNS = new Set([
@@ -1397,6 +1407,9 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     // v17.1.0 (1,840 CANONICAL FNS!!): Multi-arg COM.MICROSOFT.* Chi-Square & F-Distribution broadcast
     "COM.MICROSOFT.CHISQ.DIST", "COM.MICROSOFT.CHISQ.DIST.RT", "COM.MICROSOFT.CHISQ.INV", "COM.MICROSOFT.CHISQ.INV.RT",
     "COM.MICROSOFT.F.DIST", "COM.MICROSOFT.F.DIST.RT", "COM.MICROSOFT.F.INV", "COM.MICROSOFT.F.INV.RT",
+    // HISTORIC v17.2.0 (1,850 CANONICAL FNS · 50 SUPER-ENGINES!!): Multi-arg COM.MICROSOFT.* Normal & Student-t broadcast
+    "COM.MICROSOFT.NORM.S.DIST", "COM.MICROSOFT.NORM.DIST", "COM.MICROSOFT.NORM.INV",
+    "COM.MICROSOFT.T.DIST", "COM.MICROSOFT.T.DIST.2T", "COM.MICROSOFT.T.DIST.RT", "COM.MICROSOFT.T.INV", "COM.MICROSOFT.T.INV.2T",
     "DAYS360_ADD", "BASE_ADD", "DECIMAL_ADD",
     "T.INV.LT", "CHISQ.INV.LT", "F.INV.LT", "ROMAN_ADD", "COMBINA_ADD", "PERMUTATIONA_ADD",
     "NORM.DIST.LT", "LOGNORM.DIST.LT", "GAMMA.DIST.LT", "BINOM.DIST.LT", "POISSON.DIST.LT",
@@ -1652,6 +1665,15 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       fn === "COM.MICROSOFT.F.DIST.RT" ||
       fn === "COM.MICROSOFT.F.INV" ||
       fn === "COM.MICROSOFT.F.INV.RT" ||
+      fn === "COM.MICROSOFT.NORM.S.DIST" ||
+      fn === "COM.MICROSOFT.NORM.DIST" ||
+      fn === "COM.MICROSOFT.NORM.S.INV" ||
+      fn === "COM.MICROSOFT.NORM.INV" ||
+      fn === "COM.MICROSOFT.T.DIST" ||
+      fn === "COM.MICROSOFT.T.DIST.2T" ||
+      fn === "COM.MICROSOFT.T.DIST.RT" ||
+      fn === "COM.MICROSOFT.T.INV" ||
+      fn === "COM.MICROSOFT.T.INV.2T" ||
       fn === "TO_TEXT_ADD" ||
       fn === "TO_PERCENT_ADD" ||
       fn === "TO_DOLLARS_ADD" ||
@@ -1725,6 +1747,16 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       fn === "COM.MICROSOFT.F.INV" ||
       fn === "COM.MICROSOFT.F.INV.RT" ||
       fn === "COM.MICROSOFT.F.TEST" ||
+      fn === "COM.MICROSOFT.NORM.S.DIST" ||
+      fn === "COM.MICROSOFT.NORM.DIST" ||
+      fn === "COM.MICROSOFT.NORM.S.INV" ||
+      fn === "COM.MICROSOFT.NORM.INV" ||
+      fn === "COM.MICROSOFT.T.DIST" ||
+      fn === "COM.MICROSOFT.T.DIST.2T" ||
+      fn === "COM.MICROSOFT.T.DIST.RT" ||
+      fn === "COM.MICROSOFT.T.INV" ||
+      fn === "COM.MICROSOFT.T.INV.2T" ||
+      fn === "COM.MICROSOFT.T.TEST" ||
       fn === "TO_TEXT_ADD" ||
       fn === "TO_PERCENT_ADD" ||
       fn === "TO_DOLLARS_ADD" ||
@@ -9112,22 +9144,24 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     case "LEGACY.NORMSDIST":
     case "NORM.S.DIST":
     case "NORM.S.DIST_ADD":
+    case "COM.MICROSOFT.NORM.S.DIST":
     case "LEGACY.NORM.S.DIST":
     case "NORM.S.DIST.LT":
     case "NORM.S.DIST.LT_ADD": {
+      const isComNsd = fn === "COM.MICROSOFT.NORM.S.DIST";
       const isAddNsdLt = fn === "NORM.S.DIST.LT_ADD";
-      const isAddNsd = fn === "NORM.S.DIST_ADD" || fn === "NORMSDIST_ADD" || isAddNsdLt;
+      const isAddNsd = fn === "NORM.S.DIST_ADD" || fn === "NORMSDIST_ADD" || isAddNsdLt || isComNsd;
       if ((fn === "NORMSDIST" || fn === "NORMSDIST_ADD" || fn === "LEGACY.NORMSDIST" || fn === "NORM.S.DIST.LT" || isAddNsdLt) && args.length !== 1) return { status: "ERROR", errorCode: "#VALUE!" };
-      if ((fn === "NORM.S.DIST" || fn === "NORM.S.DIST_ADD" || fn === "LEGACY.NORM.S.DIST") && args.length !== 2) return { status: "ERROR", errorCode: "#VALUE!" };
+      if ((fn === "NORM.S.DIST" || fn === "NORM.S.DIST_ADD" || isComNsd || fn === "LEGACY.NORM.S.DIST") && args.length !== 2) return { status: "ERROR", errorCode: "#VALUE!" };
       if ((fn === "NORM.S.DIST.LT" || isAddNsd || fn === "LEGACY.NORM.S.DIST") && args.some((a) => a.kind === "empty_arg")) return { status: "ERROR", errorCode: "#VALUE!" };
-      if (isAddNsdLt && args.some((a) => has3dRef(a, ctx))) return { status: "ERROR", errorCode: "#VALUE!" };
+      if ((isAddNsdLt || isComNsd) && args.some((a) => has3dRef(a, ctx, 0, isComNsd))) return { status: "ERROR", errorCode: "#VALUE!" };
       if (isAddNsd && args.some((a) => {
-        const rn = isAddNsdLt && a.kind === "name" ? (resolveAstToRefNode(a, ctx) ?? a) : a;
-        return rn.kind === "range" && (Boolean(rn.start.sheet?.includes(":")) || (rn.end.sheet && rn.start.sheet !== rn.end.sheet) || rn.start.col !== rn.end.col || rn.start.row !== rn.end.row);
+        const rn = (isAddNsdLt || isComNsd) && a.kind === "name" ? (resolveAstToRefNode(a, ctx) ?? a) : a;
+        return rn.kind === "range" && (!isSameSheetRange(rn, ctx.currentSheet) || rn.start.col !== rn.end.col || rn.start.row !== rn.end.row);
       })) return { status: "ERROR", errorCode: "#VALUE!" };
       const zArg = args[0]!;
-      const zRef = isAddNsdLt && zArg.kind === "name" ? (resolveAstToRefNode(zArg, ctx) ?? zArg) : zArg;
-      const zRes = zRef.kind === "range" && zRef.start.col === zRef.end.col && zRef.start.row === zRef.end.row && !zRef.start.sheet?.includes(":") && (!zRef.end.sheet || zRef.start.sheet === zRef.end.sheet)
+      const zRef = (isAddNsdLt || isComNsd) && zArg.kind === "name" ? (resolveAstToRefNode(zArg, ctx) ?? zArg) : zArg;
+      const zRes = zRef.kind === "range" && zRef.start.col === zRef.end.col && zRef.start.row === zRef.end.row && isSameSheetRange(zRef, ctx.currentSheet)
         ? ctx.getCellValue(zRef.start.sheet ?? ctx.currentSheet, zRef.start.col, zRef.start.row)
         : evaluateAst(zArg, ctx);
       if (zRes.status !== "OK") return zRes;
@@ -9136,16 +9170,17 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
         if (firstErr) return { status: "ERROR", errorCode: firstErr };
       }
       if (isAddNsd && zRes.matrix && (zRes.matrix.length !== 1 || (zRes.matrix[0]?.length ?? 0) !== 1)) return { status: "ERROR", errorCode: "#VALUE!" };
-      const zVal = isAddNsdLt && zRes.matrix ? zRes.matrix[0]![0]! : zRes.value;
+      const zVal = (isAddNsdLt || isComNsd) && zRes.matrix ? zRes.matrix[0]![0]! : zRes.value;
       if (zRes.lambda || ((fn === "NORM.S.DIST.LT" || isAddNsd || fn === "LEGACY.NORM.S.DIST") && typeof zVal === "boolean")) return { status: "ERROR", errorCode: "#VALUE!" };
       const z = toArithNum(zVal);
       if (Number.isNaN(z)) return { status: "ERROR", errorCode: "#VALUE!" };
       if ((fn === "NORM.S.DIST.LT" || isAddNsd || fn === "LEGACY.NORM.S.DIST") && !Number.isFinite(z)) return { status: "ERROR", errorCode: "#NUM!" };
       let cumulative = true;
-      if (fn === "NORM.S.DIST" || fn === "NORM.S.DIST_ADD" || fn === "LEGACY.NORM.S.DIST") {
+      if (fn === "NORM.S.DIST" || fn === "NORM.S.DIST_ADD" || isComNsd || fn === "LEGACY.NORM.S.DIST") {
         const cArg = args[1]!;
-        const cRes = cArg.kind === "range" && cArg.start.col === cArg.end.col && cArg.start.row === cArg.end.row && !cArg.start.sheet?.includes(":") && (!cArg.end.sheet || cArg.start.sheet === cArg.end.sheet)
-          ? ctx.getCellValue(cArg.start.sheet ?? ctx.currentSheet, cArg.start.col, cArg.start.row)
+        const cRef = isComNsd && cArg.kind === "name" ? (resolveAstToRefNode(cArg, ctx) ?? cArg) : cArg;
+        const cRes = cRef.kind === "range" && cRef.start.col === cRef.end.col && cRef.start.row === cRef.end.row && isSameSheetRange(cRef, ctx.currentSheet)
+          ? ctx.getCellValue(cRef.start.sheet ?? ctx.currentSheet, cRef.start.col, cRef.start.row)
           : evaluateAst(cArg, ctx);
         if (cRes.status !== "OK") return cRes;
         if (isAddNsd && cRes.matrixErrors) {
@@ -9154,8 +9189,9 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
         }
         if (isAddNsd && cRes.matrix && (cRes.matrix.length !== 1 || (cRes.matrix[0]?.length ?? 0) !== 1)) return { status: "ERROR", errorCode: "#VALUE!" };
         if (cRes.lambda) return { status: "ERROR", errorCode: "#VALUE!" };
-        if (isAddNsd && typeof cRes.value === "number" && !Number.isFinite(cRes.value)) return { status: "ERROR", errorCode: "#NUM!" };
-        const cb = toExcelBoolFlag(cRes.value);
+        const cVal = isComNsd && cRes.matrix ? cRes.matrix[0]![0]! : cRes.value;
+        if (isAddNsd && typeof cVal === "number" && !Number.isFinite(cVal)) return { status: "ERROR", errorCode: "#NUM!" };
+        const cb = toExcelBoolFlag(cVal);
         if (cb === null) return { status: "ERROR", errorCode: "#VALUE!" };
         cumulative = cb;
       }
@@ -9167,22 +9203,24 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     case "LEGACY.NORMDIST":
     case "NORM.DIST":
     case "NORM.DIST_ADD":
+    case "COM.MICROSOFT.NORM.DIST":
     case "LEGACY.NORM.DIST":
     case "NORM.DIST.LT":
     case "NORM.DIST.LT_ADD": {
+      const isComNd = fn === "COM.MICROSOFT.NORM.DIST";
       const isAddNdLt = fn === "NORM.DIST.LT_ADD";
       const isLt = fn === "NORM.DIST.LT" || isAddNdLt;
-      const isAddNd = fn === "NORM.DIST_ADD" || fn === "NORMDIST_ADD" || isAddNdLt;
+      const isAddNd = fn === "NORM.DIST_ADD" || fn === "NORMDIST_ADD" || isAddNdLt || isComNd;
       if (args.length !== (isLt ? 3 : 4)) return { status: "ERROR", errorCode: "#VALUE!" };
       if ((isLt || isAddNd || fn === "LEGACY.NORM.DIST") && args.some((a) => a.kind === "empty_arg")) return { status: "ERROR", errorCode: "#VALUE!" };
-      if (isAddNdLt && args.some((a) => has3dRef(a, ctx))) return { status: "ERROR", errorCode: "#VALUE!" };
+      if ((isAddNdLt || isComNd) && args.some((a) => has3dRef(a, ctx, 0, isComNd))) return { status: "ERROR", errorCode: "#VALUE!" };
       if (isAddNd && args.some((a) => {
-        const rn = isAddNdLt && a.kind === "name" ? (resolveAstToRefNode(a, ctx) ?? a) : a;
-        return rn.kind === "range" && (Boolean(rn.start.sheet?.includes(":")) || (rn.end.sheet && rn.start.sheet !== rn.end.sheet) || rn.start.col !== rn.end.col || rn.start.row !== rn.end.row);
+        const rn = (isAddNdLt || isComNd) && a.kind === "name" ? (resolveAstToRefNode(a, ctx) ?? a) : a;
+        return rn.kind === "range" && (!isSameSheetRange(rn, ctx.currentSheet) || rn.start.col !== rn.end.col || rn.start.row !== rn.end.row);
       })) return { status: "ERROR", errorCode: "#VALUE!" };
       const evals = args.map((a) => {
-        const rn = isAddNdLt && a.kind === "name" ? (resolveAstToRefNode(a, ctx) ?? a) : a;
-        return rn.kind === "range" && rn.start.col === rn.end.col && rn.start.row === rn.end.row && !rn.start.sheet?.includes(":") && (!rn.end.sheet || rn.start.sheet === rn.end.sheet)
+        const rn = (isAddNdLt || isComNd) && a.kind === "name" ? (resolveAstToRefNode(a, ctx) ?? a) : a;
+        return rn.kind === "range" && rn.start.col === rn.end.col && rn.start.row === rn.end.row && isSameSheetRange(rn, ctx.currentSheet)
           ? ctx.getCellValue(rn.start.sheet ?? ctx.currentSheet, rn.start.col, rn.start.row)
           : evaluateAst(a, ctx);
       });
@@ -9195,7 +9233,7 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
         if (isAddNd && r.matrix && (r.matrix.length !== 1 || (r.matrix[0]?.length ?? 0) !== 1)) return { status: "ERROR", errorCode: "#VALUE!" };
         if (r.lambda) return { status: "ERROR", errorCode: "#VALUE!" };
       }
-      const ndVals = evals.map((r) => (isAddNdLt && r.matrix ? r.matrix[0]![0]! : r.value));
+      const ndVals = evals.map((r) => ((isAddNdLt || isComNd) && r.matrix ? r.matrix[0]![0]! : r.value));
       if (typeof ndVals[0] === "boolean" || typeof ndVals[1] === "boolean" || typeof ndVals[2] === "boolean") {
         return { status: "ERROR", errorCode: "#VALUE!" };
       }
@@ -9217,14 +9255,18 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     case "LEGACY.NORMSINV":
     case "NORM.S.INV":
     case "NORM.S.INV_ADD":
+    case "COM.MICROSOFT.NORM.S.INV":
     case "LEGACY.NORM.S.INV": {
-      const isAddNsi = fn === "NORM.S.INV_ADD" || fn === "NORMSINV_ADD";
+      const isComNsi = fn === "COM.MICROSOFT.NORM.S.INV";
+      const isAddNsi = fn === "NORM.S.INV_ADD" || fn === "NORMSINV_ADD" || isComNsi;
       if (args.length !== 1) return { status: "ERROR", errorCode: "#VALUE!" };
       if ((fn === "LEGACY.NORM.S.INV" || isAddNsi) && args[0]!.kind === "empty_arg") return { status: "ERROR", errorCode: "#VALUE!" };
-      if (isAddNsi && args[0]!.kind === "range" && (Boolean(args[0]!.start.sheet?.includes(":")) || (args[0]!.end.sheet && args[0]!.start.sheet !== args[0]!.end.sheet) || args[0]!.start.col !== args[0]!.end.col || args[0]!.start.row !== args[0]!.end.row)) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (isComNsi && has3dRef(args[0]!, ctx, 0, true)) return { status: "ERROR", errorCode: "#VALUE!" };
       const pArg = args[0]!;
-      const pRes = pArg.kind === "range" && pArg.start.col === pArg.end.col && pArg.start.row === pArg.end.row && !pArg.start.sheet?.includes(":") && (!pArg.end.sheet || pArg.start.sheet === pArg.end.sheet)
-        ? ctx.getCellValue(pArg.start.sheet ?? ctx.currentSheet, pArg.start.col, pArg.start.row)
+      const pRef = isComNsi && pArg.kind === "name" ? (resolveAstToRefNode(pArg, ctx) ?? pArg) : pArg;
+      if (isAddNsi && pRef.kind === "range" && (!isSameSheetRange(pRef, ctx.currentSheet) || pRef.start.col !== pRef.end.col || pRef.start.row !== pRef.end.row)) return { status: "ERROR", errorCode: "#VALUE!" };
+      const pRes = pRef.kind === "range" && pRef.start.col === pRef.end.col && pRef.start.row === pRef.end.row && isSameSheetRange(pRef, ctx.currentSheet)
+        ? ctx.getCellValue(pRef.start.sheet ?? ctx.currentSheet, pRef.start.col, pRef.start.row)
         : evaluateAst(pArg, ctx);
       if (pRes.status !== "OK") return pRes;
       if (isAddNsi && pRes.matrixErrors) {
@@ -9232,8 +9274,9 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
         if (firstErr) return { status: "ERROR", errorCode: firstErr };
       }
       if (isAddNsi && pRes.matrix && (pRes.matrix.length !== 1 || (pRes.matrix[0]?.length ?? 0) !== 1)) return { status: "ERROR", errorCode: "#VALUE!" };
-      if (pRes.lambda || typeof pRes.value === "boolean") return { status: "ERROR", errorCode: "#VALUE!" };
-      const p = toArithNum(pRes.value);
+      const pVal = isComNsi && pRes.matrix ? pRes.matrix[0]![0]! : pRes.value;
+      if (pRes.lambda || typeof pVal === "boolean") return { status: "ERROR", errorCode: "#VALUE!" };
+      const p = toArithNum(pVal);
       if (Number.isNaN(p)) return { status: "ERROR", errorCode: "#VALUE!" };
       if (!Number.isFinite(p) || p <= 0 || p >= 1) return { status: "ERROR", errorCode: "#NUM!" };
       const out = normalInvCdf(p);
@@ -9244,16 +9287,23 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     case "LEGACY.NORMINV":
     case "NORM.INV":
     case "NORM.INV_ADD":
+    case "COM.MICROSOFT.NORM.INV":
     case "LEGACY.NORM.INV": {
-      const isAddNi = fn === "NORM.INV_ADD" || fn === "NORMINV_ADD";
+      const isComNi = fn === "COM.MICROSOFT.NORM.INV";
+      const isAddNi = fn === "NORM.INV_ADD" || fn === "NORMINV_ADD" || isComNi;
       if (args.length !== 3) return { status: "ERROR", errorCode: "#VALUE!" };
       if ((fn === "LEGACY.NORM.INV" || isAddNi) && args.some((a) => a.kind === "empty_arg")) return { status: "ERROR", errorCode: "#VALUE!" };
-      if (isAddNi && args.some((a) => a.kind === "range" && (Boolean(a.start.sheet?.includes(":")) || (a.end.sheet && a.start.sheet !== a.end.sheet) || a.start.col !== a.end.col || a.start.row !== a.end.row))) return { status: "ERROR", errorCode: "#VALUE!" };
-      const evals = args.map((a) =>
-        a.kind === "range" && a.start.col === a.end.col && a.start.row === a.end.row && !a.start.sheet?.includes(":") && (!a.end.sheet || a.start.sheet === a.end.sheet)
-          ? ctx.getCellValue(a.start.sheet ?? ctx.currentSheet, a.start.col, a.start.row)
-          : evaluateAst(a, ctx),
-      );
+      if (isComNi && args.some((a) => has3dRef(a, ctx, 0, true))) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (isAddNi && args.some((a) => {
+        const rn = isComNi && a.kind === "name" ? (resolveAstToRefNode(a, ctx) ?? a) : a;
+        return rn.kind === "range" && (!isSameSheetRange(rn, ctx.currentSheet) || rn.start.col !== rn.end.col || rn.start.row !== rn.end.row);
+      })) return { status: "ERROR", errorCode: "#VALUE!" };
+      const evals = args.map((a) => {
+        const rn = isComNi && a.kind === "name" ? (resolveAstToRefNode(a, ctx) ?? a) : a;
+        return rn.kind === "range" && rn.start.col === rn.end.col && rn.start.row === rn.end.row && isSameSheetRange(rn, ctx.currentSheet)
+          ? ctx.getCellValue(rn.start.sheet ?? ctx.currentSheet, rn.start.col, rn.start.row)
+          : evaluateAst(a, ctx);
+      });
       for (const r of evals) {
         if (r.status !== "OK") return r;
         if (isAddNi && r.matrixErrors) {
@@ -9263,10 +9313,11 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
         if (isAddNi && r.matrix && (r.matrix.length !== 1 || (r.matrix[0]?.length ?? 0) !== 1)) return { status: "ERROR", errorCode: "#VALUE!" };
         if (r.lambda) return { status: "ERROR", errorCode: "#VALUE!" };
       }
-      if (evals.some((r) => typeof r.value === "boolean")) return { status: "ERROR", errorCode: "#VALUE!" };
-      const p = toArithNum(evals[0]!.value);
-      const mean = toArithNum(evals[1]!.value);
-      const sd = toArithNum(evals[2]!.value);
+      const niVals = evals.map((r) => (isComNi && r.matrix ? r.matrix[0]![0]! : r.value));
+      if (niVals.some((v) => typeof v === "boolean")) return { status: "ERROR", errorCode: "#VALUE!" };
+      const p = toArithNum(niVals[0]);
+      const mean = toArithNum(niVals[1]);
+      const sd = toArithNum(niVals[2]);
       if (Number.isNaN(p) || Number.isNaN(mean) || Number.isNaN(sd)) return { status: "ERROR", errorCode: "#VALUE!" };
       if (!Number.isFinite(p) || !Number.isFinite(mean) || !Number.isFinite(sd) || p <= 0 || p >= 1 || sd <= 0) {
         return { status: "ERROR", errorCode: "#NUM!" };
@@ -11250,22 +11301,26 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     }
     case "T.DIST":
     case "T.DIST_ADD":
+    case "COM.MICROSOFT.T.DIST":
     case "LEGACY.T.DIST":
     case "T.DIST.LT":
     case "T.DIST.LT_ADD":
     case "T.DIST.2T":
     case "T.DIST.2T_ADD":
+    case "COM.MICROSOFT.T.DIST.2T":
     case "LEGACY.T.DIST.2T":
     case "T.DIST.RT":
     case "T.DIST.RT_ADD":
+    case "COM.MICROSOFT.T.DIST.RT":
     case "LEGACY.T.DIST.RT":
     case "TDIST":
     case "TDIST_ADD":
     case "LEGACY.TDIST": {
+      const isComTDist = fn === "COM.MICROSOFT.T.DIST" || fn === "COM.MICROSOFT.T.DIST.2T" || fn === "COM.MICROSOFT.T.DIST.RT";
       const isAddTDistLt = fn === "T.DIST.LT_ADD";
-      const isAddTDist = fn === "T.DIST_ADD";
-      const isAddTDist2T = fn === "T.DIST.2T_ADD";
-      const isAddTDistRt = fn === "T.DIST.RT_ADD";
+      const isAddTDist = fn === "T.DIST_ADD" || fn === "COM.MICROSOFT.T.DIST";
+      const isAddTDist2T = fn === "T.DIST.2T_ADD" || fn === "COM.MICROSOFT.T.DIST.2T";
+      const isAddTDistRt = fn === "T.DIST.RT_ADD" || fn === "COM.MICROSOFT.T.DIST.RT";
       const isAddTDistLegacy = fn === "TDIST_ADD";
       const isAddTAny = isAddTDist || isAddTDistLt || isAddTDist2T || isAddTDistRt || isAddTDistLegacy;
       const isLegacyTDist = isAddTAny || fn === "LEGACY.T.DIST" || fn === "LEGACY.T.DIST.2T" || fn === "LEGACY.T.DIST.RT";
@@ -11275,14 +11330,14 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
         if (args.length !== 2) return { status: "ERROR", errorCode: "#VALUE!" };
       }
       if ((fn === "T.DIST.LT" || isLegacyTDist) && args.some((a) => a.kind === "empty_arg")) return { status: "ERROR", errorCode: "#VALUE!" };
-      if (isAddTDistLt && args.some((a) => has3dRef(a, ctx))) return { status: "ERROR", errorCode: "#VALUE!" };
+      if ((isAddTDistLt || isComTDist) && args.some((a) => has3dRef(a, ctx, 0, isComTDist))) return { status: "ERROR", errorCode: "#VALUE!" };
       if (isAddTAny && args.some((a) => {
-        const rn = isAddTDistLt && a.kind === "name" ? (resolveAstToRefNode(a, ctx) ?? a) : a;
-        return rn.kind === "range" && (Boolean(rn.start.sheetEnd || rn.end.sheetEnd) || Boolean(rn.start.sheet?.includes(":")) || (rn.end.sheet && rn.start.sheet !== rn.end.sheet) || rn.start.col !== rn.end.col || rn.start.row !== rn.end.row);
+        const rn = (isAddTDistLt || isComTDist) && a.kind === "name" ? (resolveAstToRefNode(a, ctx) ?? a) : a;
+        return rn.kind === "range" && (!isSameSheetRange(rn, ctx.currentSheet) || rn.start.col !== rn.end.col || rn.start.row !== rn.end.row);
       })) return { status: "ERROR", errorCode: "#VALUE!" };
       const evals = args.map((a) => {
-        const rn = isAddTDistLt && a.kind === "name" ? (resolveAstToRefNode(a, ctx) ?? a) : a;
-        return rn.kind === "range" && rn.start.col === rn.end.col && rn.start.row === rn.end.row && !rn.start.sheetEnd && !rn.end.sheetEnd && !rn.start.sheet?.includes(":") && (!rn.end.sheet || rn.start.sheet === rn.end.sheet)
+        const rn = (isAddTDistLt || isComTDist) && a.kind === "name" ? (resolveAstToRefNode(a, ctx) ?? a) : a;
+        return rn.kind === "range" && rn.start.col === rn.end.col && rn.start.row === rn.end.row && isSameSheetRange(rn, ctx.currentSheet)
           ? ctx.getCellValue(rn.start.sheet ?? ctx.currentSheet, rn.start.col, rn.start.row)
           : evaluateAst(a, ctx);
       });
@@ -11292,7 +11347,7 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
         if (isAddTAny && r.matrix && (r.matrix.length !== 1 || (r.matrix[0]?.length ?? 0) !== 1)) return { status: "ERROR", errorCode: "#VALUE!" };
         if (r.lambda) return { status: "ERROR", errorCode: "#VALUE!" };
       }
-      const tdVals = evals.map((r) => (isAddTDistLt && r.matrix ? r.matrix[0]![0]! : r.value));
+      const tdVals = evals.map((r) => ((isAddTDistLt || isComTDist) && r.matrix ? r.matrix[0]![0]! : r.value));
       if ((fn === "T.DIST.LT" || isLegacyTDist) && (typeof tdVals[0] === "boolean" || typeof tdVals[1] === "boolean" || (isAddTDistLegacy && typeof tdVals[2] === "boolean"))) {
         return { status: "ERROR", errorCode: "#VALUE!" };
       }
@@ -11334,29 +11389,32 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     }
     case "T.INV":
     case "T.INV_ADD":
+    case "COM.MICROSOFT.T.INV":
     case "LEGACY.T.INV":
     case "T.INV.LT":
     case "T.INV.LT_ADD":
     case "T.INV.2T":
     case "T.INV.2T_ADD":
+    case "COM.MICROSOFT.T.INV.2T":
     case "LEGACY.T.INV.2T":
     case "TINV":
     case "TINV_ADD":
     case "LEGACY.TINV": {
+      const isComTInv = fn === "COM.MICROSOFT.T.INV" || fn === "COM.MICROSOFT.T.INV.2T";
       const isAddTInvLt = fn === "T.INV.LT_ADD";
-      const isAddTInv = fn === "T.INV_ADD" || isAddTInvLt;
-      const isAddTInv2T = fn === "T.INV.2T_ADD" || fn === "TINV_ADD";
+      const isAddTInv = fn === "T.INV_ADD" || fn === "COM.MICROSOFT.T.INV" || isAddTInvLt;
+      const isAddTInv2T = fn === "T.INV.2T_ADD" || fn === "COM.MICROSOFT.T.INV.2T" || fn === "TINV_ADD";
       const isAddTInvAny = isAddTInv || isAddTInv2T;
       if (args.length !== 2) return { status: "ERROR", errorCode: "#VALUE!" };
       if ((isAddTInvAny || fn === "LEGACY.T.INV" || fn === "LEGACY.T.INV.2T") && args.some((a) => a.kind === "empty_arg")) return { status: "ERROR", errorCode: "#VALUE!" };
-      if (isAddTInvLt && args.some((a) => has3dRef(a, ctx))) return { status: "ERROR", errorCode: "#VALUE!" };
+      if ((isAddTInvLt || isComTInv) && args.some((a) => has3dRef(a, ctx, 0, isComTInv))) return { status: "ERROR", errorCode: "#VALUE!" };
       if (isAddTInvAny && args.some((a) => {
-        const rn = isAddTInvLt && a.kind === "name" ? (resolveAstToRefNode(a, ctx) ?? a) : a;
-        return rn.kind === "range" && (Boolean(rn.start.sheetEnd || rn.end.sheetEnd) || Boolean(rn.start.sheet?.includes(":")) || (rn.end.sheet && rn.start.sheet !== rn.end.sheet) || rn.start.col !== rn.end.col || rn.start.row !== rn.end.row);
+        const rn = (isAddTInvLt || isComTInv) && a.kind === "name" ? (resolveAstToRefNode(a, ctx) ?? a) : a;
+        return rn.kind === "range" && (!isSameSheetRange(rn, ctx.currentSheet) || rn.start.col !== rn.end.col || rn.start.row !== rn.end.row);
       })) return { status: "ERROR", errorCode: "#VALUE!" };
       const evalTInvArg = (a: ExprNode) => {
-        const rn = isAddTInvLt && a.kind === "name" ? (resolveAstToRefNode(a, ctx) ?? a) : a;
-        return rn.kind === "range" && rn.start.col === rn.end.col && rn.start.row === rn.end.row && !rn.start.sheetEnd && !rn.end.sheetEnd && !rn.start.sheet?.includes(":") && (!rn.end.sheet || rn.start.sheet === rn.end.sheet)
+        const rn = (isAddTInvLt || isComTInv) && a.kind === "name" ? (resolveAstToRefNode(a, ctx) ?? a) : a;
+        return rn.kind === "range" && rn.start.col === rn.end.col && rn.start.row === rn.end.row && isSameSheetRange(rn, ctx.currentSheet)
           ? ctx.getCellValue(rn.start.sheet ?? ctx.currentSheet, rn.start.col, rn.start.row)
           : evaluateAst(a, ctx);
       };
@@ -11370,8 +11428,8 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
         if ((r0.matrix && (r0.matrix.length !== 1 || (r0.matrix[0]?.length ?? 0) !== 1)) || (r1.matrix && (r1.matrix.length !== 1 || (r1.matrix[0]?.length ?? 0) !== 1))) return { status: "ERROR", errorCode: "#VALUE!" };
       }
       if (r0.lambda || r1.lambda) return { status: "ERROR", errorCode: "#VALUE!" };
-      const tiV0 = isAddTInvLt && r0.matrix ? r0.matrix[0]![0]! : r0.value;
-      const tiV1 = isAddTInvLt && r1.matrix ? r1.matrix[0]![0]! : r1.value;
+      const tiV0 = (isAddTInvLt || isComTInv) && r0.matrix ? r0.matrix[0]![0]! : r0.value;
+      const tiV1 = (isAddTInvLt || isComTInv) && r1.matrix ? r1.matrix[0]![0]! : r1.value;
       // RT43-05: Reject boolean arguments on T.INV / T.INV_ADD / T.INV.LT / T.INV.LT_ADD / T.INV.2T / TINV / LEGACY.TINV / LEGACY.T.INV* with #VALUE!
       if (typeof tiV0 === "boolean" || typeof tiV1 === "boolean") {
         return { status: "ERROR", errorCode: "#VALUE!" };
@@ -13655,16 +13713,20 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     case "LEGACY.TTEST":
     case "T.TEST":
     case "T.TEST_ADD":
+    case "COM.MICROSOFT.T.TEST":
     case "LEGACY.T.TEST": {
-      const isAddTt = fn === "T.TEST_ADD" || fn === "TTEST_ADD";
+      const isComTt = fn === "COM.MICROSOFT.T.TEST";
+      const isAddTt = fn === "T.TEST_ADD" || fn === "TTEST_ADD" || isComTt;
       const isStrictTt = fn === "LEGACY.T.TEST" || isAddTt;
       if (args.length !== 4) return { status: "ERROR", errorCode: "#VALUE!" };
       if (isStrictTt && args.some((a) => a.kind === "empty_arg")) return { status: "ERROR", errorCode: "#VALUE!" };
-      // RT132-15: Reject multi-cell/3D scalar ranges on tails/type args with #VALUE!
+      if (isComTt && args.some((a) => has3dRef(a, ctx, 0, true, undefined, true))) return { status: "ERROR", errorCode: "#VALUE!" };
+      // RT132-15 + RT162-13: Reject multi-cell/3D scalar ranges on tails/type args (case-insensitive same-sheet check)!
       const evalTtScalar = (a: ExprNode): EvalResult => {
-        if (a.kind === "range") {
-          const isSingle = a.start.col === a.end.col && a.start.row === a.end.row && !a.start.sheetEnd && !a.end.sheetEnd && !a.start.sheet?.includes(":") && (!a.end.sheet || a.start.sheet === a.end.sheet);
-          if (isSingle) return ctx.getCellValue(a.start.sheet ?? ctx.currentSheet, a.start.col, a.start.row);
+        const rn = isComTt && a.kind === "name" ? (resolveAstToRefNode(a, ctx) ?? a) : a;
+        if (rn.kind === "range") {
+          const isSingle = rn.start.col === rn.end.col && rn.start.row === rn.end.row && isSameSheetRange(rn, ctx.currentSheet);
+          if (isSingle) return ctx.getCellValue(rn.start.sheet ?? ctx.currentSheet, rn.start.col, rn.start.row);
           if (isAddTt) return { status: "ERROR", errorCode: "#VALUE!" };
         }
         return evaluateAst(a, ctx);
@@ -13679,24 +13741,57 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
           if ((rr.matrix && (rr.matrix.length !== 1 || (rr.matrix[0]?.length ?? 0) !== 1)) || rr.lambda) return { status: "ERROR", errorCode: "#VALUE!" };
         }
       }
-      if (isStrictTt && (typeof rTails.value === "boolean" || typeof rType.value === "boolean")) {
+      const tailsV = isComTt && rTails.matrix ? rTails.matrix[0]![0]! : rTails.value;
+      const typeV = isComTt && rType.matrix ? rType.matrix[0]![0]! : rType.value;
+      if (isStrictTt && (typeof tailsV === "boolean" || typeof typeV === "boolean")) {
         return { status: "ERROR", errorCode: "#VALUE!" };
       }
-      const rawTails = toArithNum(rTails.value);
-      const rawType = toArithNum(rType.value);
+      const rawTails = toArithNum(tailsV);
+      const rawType = toArithNum(typeV);
       if (Number.isNaN(rawTails) || Number.isNaN(rawType)) return { status: "ERROR", errorCode: "#VALUE!" };
       const tails = Math.trunc(rawTails);
       const tType = Math.trunc(rawType);
       if ((tails !== 1 && tails !== 2) || (tType !== 1 && tType !== 2 && tType !== 3)) {
         return { status: "ERROR", errorCode: "#NUM!" };
       }
-      // RT132-16: Resolve refNode ONCE (no double-eval on volatile ref-returning IF(RAND()>0.5,...))!
+      // RT132-16 + RT162-07: Single-evaluation for volatile IF/CHOOSE expressions whether chosen branch is a ref OR a computed matrix (zero double RAND()!)
       const extractTtArg = (a: ExprNode): { values: EvalScalar[]; rows: number; cols: number; error?: EvalResult } => {
-        const refNode = a.kind === "range" || a.kind === "ref" ? a : resolveAstToRefNode(a, ctx);
+        let target: ExprNode = a;
+        let unwrapDepth = 0;
+        while (target.kind === "call" && unwrapDepth < 8) {
+          if ((target.fn === "IF" || target.fn === "IF_ADD" || target.fn === "LEGACY.IF") && target.args.length >= 2 && target.args.length <= 3) {
+            const condRes = evaluateAst(target.args[0]!, ctx);
+            if (condRes.status !== "OK") return { values: [], rows: 0, cols: 0, error: condRes };
+            const cv = condRes.value;
+            const truthy = typeof cv === "boolean" ? cv : typeof cv === "number" ? cv !== 0 : cv === null ? false : null;
+            if (truthy === null) return { values: [], rows: 0, cols: 0, error: { status: "ERROR", errorCode: "#VALUE!" } };
+            const branch = truthy ? target.args[1]! : target.args[2];
+            if (!branch) return { values: [false], rows: 1, cols: 1 };
+            target = branch;
+            unwrapDepth++;
+            continue;
+          }
+          if ((target.fn === "CHOOSE" || target.fn === "CHOOSE_ADD" || target.fn === "LEGACY.CHOOSE") && target.args.length >= 2) {
+            const idxRes = evaluateAst(target.args[0]!, ctx);
+            if (idxRes.status !== "OK") return { values: [], rows: 0, cols: 0, error: idxRes };
+            const idxNum = Math.trunc(toArithNum(idxRes.value));
+            if (!Number.isFinite(idxNum) || idxNum < 1 || idxNum >= target.args.length) {
+              return { values: [], rows: 0, cols: 0, error: { status: "ERROR", errorCode: "#VALUE!" } };
+            }
+            target = target.args[idxNum]!;
+            unwrapDepth++;
+            continue;
+          }
+          break;
+        }
+        const refNode = target.kind === "range" || target.kind === "ref" ? target : resolveAstToRefNode(target, ctx);
         if (refNode) {
+          if (isComTt && isRef3d(refNode, ctx.currentSheet)) {
+            return { values: [], rows: 0, cols: 0, error: { status: "ERROR", errorCode: "#VALUE!" } };
+          }
           return collectRawCellsForStats(refNode, ctx);
         }
-        const ev = evaluateAst(a, ctx);
+        const ev = evaluateAst(target, ctx);
         if (ev.status !== "OK") return { values: [], rows: 0, cols: 0, error: ev };
         if (ev.matrixErrors) { const fe = Object.values(ev.matrixErrors)[0]; if (fe) return { values: [], rows: 0, cols: 0, error: { status: "ERROR", errorCode: fe } }; }
         if (isStrictTt && (ev.lambda || (!ev.matrix && typeof ev.value === "boolean"))) {
@@ -22548,7 +22643,7 @@ function collectRawCellsForStats(
 ): { values: EvalScalar[]; rows: number; cols: number; error?: EvalResult } {
   const resolved = resolveAstToRefNode(node, ctx);
   if (resolved?.kind === "range") {
-    if (resolved.start.sheetEnd || resolved.end.sheetEnd || (resolved.end.sheet && resolved.start.sheet !== resolved.end.sheet)) {
+    if (!isSameSheetRange(resolved, ctx.currentSheet)) {
       return { values: [], rows: 0, cols: 0, error: { status: "UNSUPPORTED", reason: "3D sheet ranges are not supported in statistical array functions." } };
     }
     const sh = resolved.start.sheet ?? ctx.currentSheet;

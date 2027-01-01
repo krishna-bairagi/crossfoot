@@ -391,6 +391,7 @@
         <button id="open-autoabs-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="autoabs-panel" title="Audit Institutional Auto Loan, Equipment &amp; Consumer Credit ABS Securitization (Pool Balance, OC, Reserve, Hard Credit Enhancement, WAC/Excess Spread, FICO, 60+ DQ, CNL Trigger &amp; Loss Coverage — Super-Engine #47 · 1,820 Fns!!)">Auto/Consumer ABS</button>
         <button id="open-por-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="por-panel" title="Audit Institutional Stablecoin, Crypto Exchange &amp; Digital-Asset Custodian Proof-of-Reserves (GENIUS Act / MiCA 1:1 Reserve Backing, HQLA T-Bills, WAM &lt;= 93d, Bank Concentration, Zero Rehypothecation &amp; Merkle Liabilities — Super-Engine #48 · 1,830 Fns!!)">Stablecoin PoR</button>
         <button id="open-munirev-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="munirev-panel" title="Audit Institutional Municipal &amp; Infrastructure Tax-Exempt Revenue Bond Indentures (Airports, Toll Roads, Water/Sewer: Pledged Revenues, Senior &amp; All-In Rate Covenants, Additional Bonds Test [ABT] MADS, IRS §148(d) 3-Prong DSRF, DCOH &amp; Multi-Series Bond Schedule — Super-Engine #49 · 1,840 Fns!!)">Muni Rev Bonds</button>
+        <button id="open-wbs-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="wbs-panel" title="Audit Institutional Franchise Whole-Business Securitization (WBS) Master Trusts (Systemwide Sales = Units &times; AUV, Royalty Revenue, Securitized Net Cash Flow [SNCF], 4-Tier Cash-Trap/Rapid-Amort/Mgr-Term Triggers, Debt/SNCF, ARD Wall, 3-Mo Interest Reserve &amp; VFN/A-2 Tranches — HISTORIC Super-Engine #50 · 1,850 Fns!!)">Franchise WBS</button>
         <button id="open-dealroom-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="dealroom-panel" title="Run Unified 100-Pillar Institutional IC Deal-Room Diligence Suite &amp; Composite Score">IC Deal-Room Suite</button>
         <button id="open-model-diff-btn" class="mini-btn" type="button" title="Compare Excel Model v1 vs v2 cell-by-cell & formula-by-formula">Excel v1 vs v2 Diff</button>
         <button id="rollover-btn" class="mini-btn hidden" type="button">Compare Prior Q3 (Rollover)</button>
@@ -5099,6 +5100,37 @@
       </div>
     </section>
 
+    <!-- HISTORIC v17.2.0 (1,850 CANONICAL FUNCTIONS · 50th ENTERPRISE SUPER-ENGINE!!): Interactive Franchise Whole-Business Securitization (WBS) Drawer -->
+    <section id="wbs-panel" class="panel wbs-panel hidden" role="region" aria-label="Institutional Franchise Whole-Business Securitization Audit">
+      <div class="panel-head">
+        <div class="pane-controls">
+          <h2>Franchise Whole-Business Securitization (WBS) Master Trust</h2>
+          <span id="wbs-summary" class="mono-sm" aria-live="polite"></span>
+        </div>
+        <div class="pane-controls">
+          <button id="wbs-export-xlsx-btn" class="mini-btn" type="button" disabled>WBS .xlsx</button>
+          <button id="wbs-copy-md-btn" class="mini-btn" type="button" disabled>Copy WBS Memo</button>
+          <button id="close-wbs-btn" class="mini-btn" type="button">Close</button>
+        </div>
+      </div>
+      <div id="wbs-summary-grid" class="covenants-grid"></div>
+      <div class="table-wrap">
+        <table class="audit-table">
+          <thead>
+            <tr>
+              <th>ID</th>
+              <th>Systemwide Sales, Franchise Royalties, SNCF Waterfall, Cash-Trap / Rapid-Amort / Manager-Term Triggers, ARD Wall, IRA &amp; VFN/A-2 Tranches</th>
+              <th>Expected</th>
+              <th>Actual</th>
+              <th>Cells</th>
+              <th>Status</th>
+            </tr>
+          </thead>
+          <tbody id="wbs-checks-tbody"></tbody>
+        </table>
+      </div>
+    </section>
+
     <!-- v3.0.0 / v12.2.0: Unified 100-Pillar Institutional IC Deal-Room Diligence Suite Drawer (100×1% = 100% EXACT!) -->
     <section id="dealroom-panel" class="panel dealroom-panel hidden">
       <div class="panel-head">
@@ -5374,7 +5406,7 @@
   </div>
 
   <footer class="footer">
-    <div><strong>Crossfoot v17.1.0</strong> &mdash; Automated mathematical tie-out (not a GAAP audit opinion or attestation). 100% client-side verification (<code>CSP connect-src 'none'</code>).</div>
+    <div><strong>Crossfoot v17.2.0</strong> &mdash; Automated mathematical tie-out (not a GAAP audit opinion or attestation). 100% client-side verification (<code>CSP connect-src 'none'</code>).</div>
   </footer>
 
   <script type="module" src="./main.js"></script>
