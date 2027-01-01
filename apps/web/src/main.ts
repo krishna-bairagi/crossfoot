@@ -416,6 +416,8 @@ import {
   runLifeSettlementAudit,
   renderEcaProjectBondMarkdown,
   runEcaProjectBondAudit,
+  renderSportsStadiumMarkdown,
+  runSportsStadiumAudit,
   formatChemUnitMoney,
   buildSaasAuditMemoMarkdown,
   buildSignOffLedgerCsv,
@@ -701,6 +703,7 @@ import {
   type MusicCatalogReport,
   type LifeSettlementReport,
   type EcaProjectBondReport,
+  type SportsStadiumReport,
   type ReviewerSignOff,
   type RoundingMode,
   type SaasCohortAuditReport,
@@ -876,6 +879,7 @@ import {
   exportMusicCatalogAuditXlsx,
   exportLifeSettlementAuditXlsx,
   exportEcaProjectBondAuditXlsx,
+  exportSportsStadiumAuditXlsx,
   exportSaasCohortAuditXlsx,
   exportSensitivityXlsx,
   exportSurgicalAuditedXlsx,
@@ -1140,6 +1144,7 @@ interface StudioState {
   musicCatalogReport: MusicCatalogReport | null;
   lifeSettlementReport: LifeSettlementReport | null;
   ecaProjectBondReport: EcaProjectBondReport | null;
+  sportsStadiumReport: SportsStadiumReport | null;
   dealRoomReport: DealRoomDiligenceReport | null;
   activeExcelRiskKind: string | null;
   excelRiskCursor: number;
@@ -1347,6 +1352,7 @@ const state: StudioState = {
   musicCatalogReport: null,
   lifeSettlementReport: null,
   ecaProjectBondReport: null,
+  sportsStadiumReport: null,
   dealRoomReport: null,
   activeExcelRiskKind: null,
   excelRiskCursor: 0,
@@ -2142,6 +2148,8 @@ async function switchActiveBinderDoc(idx: number): Promise<void> {
   resetLifeSetCopyState();
   state.ecaProjectBondReport = null;
   resetEcaCopyState();
+  state.sportsStadiumReport = null;
+  resetStadiumCopyState();
   divRecapCopyGen++;
   if (divRecapCopyTimer) {
     clearTimeout(divRecapCopyTimer);
@@ -2402,6 +2410,8 @@ async function loadSamplePack(packId: string, opts?: { preserveBanner?: boolean 
   resetLifeSetCopyState();
   state.ecaProjectBondReport = null;
   resetEcaCopyState();
+  state.sportsStadiumReport = null;
+  resetStadiumCopyState();
   document.getElementById("binder-panel")?.classList.add("hidden");
   document.getElementById("model-diff-panel")?.classList.add("hidden");
   document.getElementById("export-model-diff-xlsx-btn")?.classList.add("hidden");
@@ -2841,6 +2851,12 @@ function recomputeReportAndRender(): void {
     else {
       state.ecaProjectBondReport = null;
       resetEcaCopyState();
+    }
+    const stadiumPanelSolo = document.getElementById("stadium-panel");
+    if (stadiumPanelSolo && !stadiumPanelSolo.classList.contains("hidden")) recomputeAndRenderStadiumPanel();
+    else {
+      state.sportsStadiumReport = null;
+      resetStadiumCopyState();
     }
     return;
   }
@@ -3917,6 +3933,13 @@ function recomputeReportAndRender(): void {
   } else {
     state.ecaProjectBondReport = null;
     resetEcaCopyState();
+  }
+  const stadiumPanel = document.getElementById("stadium-panel");
+  if (stadiumPanel && !stadiumPanel.classList.contains("hidden")) {
+    recomputeAndRenderStadiumPanel();
+  } else {
+    state.sportsStadiumReport = null;
+    resetStadiumCopyState();
   }
   // RT11-15: Keep #ixbrl-facts-view synced on materiality/rounding/recipe changes!
   if (state.ixbrlResult) {
@@ -5182,6 +5205,8 @@ function resetByodSessionState(): void {
   resetLifeSetCopyState();
   state.ecaProjectBondReport = null;
   resetEcaCopyState();
+  state.sportsStadiumReport = null;
+  resetStadiumCopyState();
   document.getElementById("binder-panel")?.classList.add("hidden");
   document.getElementById("model-diff-panel")?.classList.add("hidden");
   document.getElementById("export-model-diff-xlsx-btn")?.classList.add("hidden");
@@ -6213,6 +6238,7 @@ function wireEvents(): void {
       closeMusicPanel();
       closeLifeSetPanel();
       closeEcaPanel();
+      closeStadiumPanel();
       return;
     }
 
@@ -6921,6 +6947,7 @@ function wireEvents(): void {
   wireMusicPanelEvents();
   wireLifeSetPanelEvents();
   wireEcaPanelEvents();
+  wireStadiumPanelEvents();
   wireDealRoomPanelEvents();
   wireManualSnipDrag();
 }
@@ -7127,6 +7154,8 @@ function resetAllEngineReportState(): void {
   resetLifeSetCopyState();
   state.ecaProjectBondReport = null;
   resetEcaCopyState();
+  state.sportsStadiumReport = null;
+  resetStadiumCopyState();
   state.dealRoomReport = null;
   lastSensWorkbookFileName = "";
 }
@@ -9536,6 +9565,20 @@ function resetEnterpriseDrawersDomPart2(): void {
   if (ecaGrid) clearChildren(ecaGrid);
   const ecaTbody = document.getElementById("eca-checks-tbody");
   if (ecaTbody) clearChildren(ecaTbody);
+  document.getElementById("stadium-panel")?.classList.add("hidden");
+  document.getElementById("open-stadium-btn")?.setAttribute("aria-expanded", "false");
+  state.sportsStadiumReport = null;
+  const stadiumSummary = document.getElementById("stadium-summary");
+  if (stadiumSummary) stadiumSummary.textContent = "";
+  const stadiumExpBtn = document.getElementById("stadium-export-xlsx-btn") as HTMLButtonElement | null;
+  if (stadiumExpBtn) stadiumExpBtn.disabled = true;
+  const stadiumCopyBtn = document.getElementById("stadium-copy-md-btn") as HTMLButtonElement | null;
+  resetStadiumCopyState();
+  if (stadiumCopyBtn) stadiumCopyBtn.disabled = true;
+  const stadiumGrid = document.getElementById("stadium-summary-grid");
+  if (stadiumGrid) clearChildren(stadiumGrid);
+  const stadiumTbody = document.getElementById("stadium-checks-tbody");
+  if (stadiumTbody) clearChildren(stadiumTbody);
   const autoGrid = document.getElementById("auto-summary-grid");
   if (autoGrid) clearChildren(autoGrid);
   const autoTbody = document.getElementById("auto-checks-tbody");
@@ -48123,7 +48166,9 @@ function recomputeAndRenderMusicPanel(): void {
   const cleanUiText = (s: string): string =>
     s.replace(/[\x00-\x1f\x7f-\x9f\u00AD\u061C\u200B-\u200F\u2028-\u202E\u2060-\u2069\uFEFF]/g, "");
   if (report.warnings.length > 0) {
-    addCard("Audit Scope Notes", "WARN", report.warnings.slice(0, 4).map(cleanUiText));
+    const warnLines = report.warnings.slice(0, 4).map(cleanUiText);
+    if (report.warnings.length > 4) warnLines.push(`(+${report.warnings.length - 4} more note${report.warnings.length - 4 === 1 ? "" : "s"})`);
+    addCard("Audit Scope Notes", "WARN", warnLines);
   }
 
   const fmtVal = (v: number | undefined, unit: MusicCatalogReport["checks"][number]["unit"]) => {
@@ -48393,7 +48438,9 @@ function recomputeAndRenderLifeSetPanel(): void {
     ]);
   }
   if (report.warnings.length > 0) {
-    addCard("Audit Scope Notes", "WARN", report.warnings.slice(0, 4).map(cleanUiText));
+    const warnLines = report.warnings.slice(0, 4).map(cleanUiText);
+    if (report.warnings.length > 4) warnLines.push(`(+${report.warnings.length - 4} more note${report.warnings.length - 4 === 1 ? "" : "s"})`);
+    addCard("Audit Scope Notes", "WARN", warnLines);
   }
 
   const fmtVal = (v: number | undefined, unit: LifeSettlementReport["checks"][number]["unit"]) => {
@@ -48663,7 +48710,9 @@ function recomputeAndRenderEcaPanel(): void {
     ]);
   }
   if (report.warnings.length > 0) {
-    addCard("Audit Scope Notes", "WARN", report.warnings.slice(0, 4).map(cleanUiText));
+    const warnLines = report.warnings.slice(0, 4).map(cleanUiText);
+    if (report.warnings.length > 4) warnLines.push(`(+${report.warnings.length - 4} more note${report.warnings.length - 4 === 1 ? "" : "s"})`);
+    addCard("Audit Scope Notes", "WARN", warnLines);
   }
 
   const fmtVal = (v: number | undefined, unit: EcaProjectBondReport["checks"][number]["unit"]) => {
@@ -48788,6 +48837,279 @@ function wireEcaPanelEvents(): void {
       if (gen === ecaCopyGen) {
         copyMdBtn.textContent = "Copy ECA Memo";
         showErrorBanner("Clipboard write blocked by browser — download ECA .xlsx instead.");
+      }
+    }
+  });
+}
+
+// ── v18.7.0 (62nd Enterprise Super-Engine · 1,970 Canonical Functions!!): Sports-Media, Stadium-Financing & Broadcast-Rights Audit Drawer ──
+let stadiumCopyTimer: ReturnType<typeof setTimeout> | null = null;
+let stadiumCopyGen = 0;
+
+function resetStadiumCopyState(): void {
+  stadiumCopyGen++;
+  if (stadiumCopyTimer) {
+    clearTimeout(stadiumCopyTimer);
+    stadiumCopyTimer = null;
+  }
+  const btn = document.getElementById("stadium-copy-md-btn");
+  if (btn) btn.textContent = "Copy Stadium Memo";
+}
+
+function closeStadiumPanel(): void {
+  const panel = document.getElementById("stadium-panel");
+  if (panel && !panel.classList.contains("hidden")) {
+    const restoreFocus = document.activeElement instanceof Node && panel.contains(document.activeElement);
+    panel.classList.add("hidden");
+    const openBtn = document.getElementById("open-stadium-btn");
+    openBtn?.setAttribute("aria-expanded", "false");
+    resetStadiumCopyState();
+    if (restoreFocus) (openBtn as HTMLButtonElement | null)?.focus();
+  }
+}
+
+function recomputeAndRenderStadiumPanel(): void {
+  const summaryEl = document.getElementById("stadium-summary");
+  const gridEl = document.getElementById("stadium-summary-grid");
+  const tbody = document.getElementById("stadium-checks-tbody");
+  const exportBtn = document.getElementById("stadium-export-xlsx-btn") as HTMLButtonElement | null;
+  const copyBtn = document.getElementById("stadium-copy-md-btn") as HTMLButtonElement | null;
+  if (!summaryEl || !gridEl || !tbody) return;
+  resetStadiumCopyState();
+  clearChildren(gridEl);
+  clearChildren(tbody);
+
+  const activePdfRaw = state.pdfModel && (state.pdfModel.tables.length > 0 || state.pdfModel.narrativeClaims.length > 0) ? state.pdfModel : undefined;
+  const activePdf = activePdfRaw
+    ? applyTableScaleOverrides(activePdfRaw, state.tableScaleOverrides, state.roundingMode)
+    : undefined;
+  if (!state.xlsxModel && !activePdf) {
+    summaryEl.textContent = "Upload an Excel (.xlsx / .xlsm / .csv / .tsv) or PDF Sports-Media / Stadium Financing model first.";
+    if (exportBtn) exportBtn.disabled = true;
+    if (copyBtn) copyBtn.disabled = true;
+    state.sportsStadiumReport = null;
+    return;
+  }
+
+  const matDollars = Number(state.materialityMicro) / 1_000_000;
+  const matSelectEl = document.getElementById("materiality-select") as HTMLSelectElement | null;
+  const explicitZeroMat = Boolean(matSelectEl && (matSelectEl.value === "custom" || matSelectEl.value === "0") && matDollars === 0);
+  const opts = { materialityDollars: matDollars > 0 ? matDollars : explicitZeroMat ? 0 : undefined };
+  let report = state.xlsxModel
+    ? runSportsStadiumAudit(state.xlsxModel, opts)
+    : runSportsStadiumAudit(activePdf!, opts);
+  if (report.overallStatus === "INCOMPLETE" && state.xlsxModel && activePdf) {
+    const pdfRep = runSportsStadiumAudit(activePdf, opts);
+    if (pdfRep.overallStatus !== "INCOMPLETE") report = pdfRep;
+  }
+  state.sportsStadiumReport = report;
+
+  const cleanUiText = (s: string): string =>
+    s.replace(/[\x00-\x1f\x7f-\x9f\u00AD\u061C\u200B-\u200F\u2028-\u202E\u2060-\u2069\uFEFF]/g, "");
+
+  if (report.overallStatus === "INCOMPLETE") {
+    summaryEl.textContent = cleanUiText(report.warnings[0] || "No Sports-Media / Stadium Financing schedule detected.");
+    if (exportBtn) exportBtn.disabled = true;
+    if (copyBtn) copyBtn.disabled = true;
+    return;
+  }
+  if (exportBtn) exportBtn.disabled = false;
+  if (copyBtn) copyBtn.disabled = false;
+
+  const m = report.metrics;
+  const ccy = report.currency || "USD";
+  const ccySym =
+    ccy === "USD" ? "$" : ccy === "EUR" ? "€" : ccy === "GBP" ? "£" : ccy === "JPY" ? "¥" : ccy === "CAD" ? "C$" : ccy === "AUD" ? "A$" : ccy === "NZD" ? "NZ$" : ccy === "HKD" ? "HK$" : ccy === "SGD" ? "S$" : `${ccy} `;
+  const isZeroDec = ccy === "JPY" || ccy === "KRW";
+  const fm = (v?: number) => {
+    if (v === undefined || !Number.isFinite(v)) return "—";
+    const neg = v < 0;
+    const a = Math.abs(v);
+    const body = a >= 1e12 ? `${(a / 1e12).toFixed(2)}T` : a >= 1e9 ? `${(a / 1e9).toFixed(2)}B` : a >= 1e6 ? `${(a / 1e6).toFixed(2)}M` : a >= 1e3 ? `${(a / 1e3).toFixed(2)}K` : isZeroDec ? Math.round(a).toLocaleString("en-US") : a.toFixed(2);
+    return `${neg ? "-" : ""}${ccySym}${body}`;
+  };
+  const fp = (v?: number) => (v !== undefined && Number.isFinite(v) ? `${v.toFixed(2)}%` : "—");
+  const fx = (v?: number) => (v !== undefined && Number.isFinite(v) ? `${v.toFixed(2)}x` : "—");
+  const fy = (v?: number) => (v !== undefined && Number.isFinite(v) ? `${v.toFixed(1)} yrs` : "—");
+  const fmo = (v?: number) => (v !== undefined && Number.isFinite(v) ? `${v.toFixed(1)} mos` : "—");
+  const warnSuffix = report.warnings.length > 0 ? ` · ⚠ ${report.warnings.length} note${report.warnings.length === 1 ? "" : "s"}` : "";
+  summaryEl.textContent = `Sports Stadium ${m.stadScore}/100 (${m.stadGrade}) · ${report.overallStatus} · Rev ${fm(m.totalFranchiseRev)} · DSCR ${fx(m.stadiumDscrX)} · LTV ${fp(m.stadiumLtvPct)} · Payroll ${fp(m.payrollToRevPct)} · ${report.passCount} Pass · ${report.warningCount} Watch · ${report.failCount} Fail${warnSuffix}`;
+
+  const cardSt = (list: SportsStadiumReport["checks"]): "PASS" | "WARN" | "FAIL" | "N/A" =>
+    list.length === 0 ? "N/A" : list.some((c) => c.status === "FAIL") ? "FAIL" : list.some((c) => c.status === "WARN") ? "WARN" : "PASS";
+  const addCard = (title: string, status: "PASS" | "WARN" | "FAIL" | "N/A", lines: string[]) => {
+    const card = el("div", "covenant-card");
+    const head = el("div", "covenant-card-head");
+    head.appendChild(el("strong", "", title));
+    head.appendChild(
+      el(
+        "span",
+        `sev-badge ${status === "FAIL" ? "sev-red" : status === "WARN" ? "sev-amber" : status === "N/A" ? "" : "sev-green"}`,
+        status === "WARN" ? "WATCH" : status,
+      ),
+    );
+    card.appendChild(head);
+    for (const ln of lines) card.appendChild(el("div", "mono-sm", ln));
+    gridEl.appendChild(card);
+  };
+
+  const cErr = report.checks.filter((c) => c.kind === "STAD_FORMULA_INTEGRITY" && c.status === "FAIL");
+  const cRev = report.checks.filter((c) => c.kind === "STAD_REVENUE_PAYROLL");
+  const cCov = report.checks.filter((c) => c.kind === "STAD_COVERAGE_LEVERAGE");
+  const cMed = report.checks.filter((c) => c.kind === "STAD_MEDIA_OPERATIONS");
+  const cSch = report.checks.filter((c) => c.kind === "STAD_CONTRACT_SCHEDULE");
+
+  if (cErr.length > 0) {
+    addCard("Formula & League Bounds Gate", "FAIL", [
+      `${cErr.length} integrity check failed on Sports-Media / Stadium sheets`,
+      "Stadium bond rating sign-off & league debt approval blocked",
+    ]);
+  }
+  addCard("Franchise Revenue & Payroll", cardSt(cRev), [
+    `Total Rev: ${fm(m.totalFranchiseRev)} · Broadcast: ${fm(m.broadcastRightsRev)} (${fp(m.broadcastSharePct)})`,
+    `EBITDA: ${fm(m.franchiseEbitda)} · Payroll: ${fm(m.playerPayroll)} (${fp(m.payrollToRevPct)})`,
+  ]);
+  addCard("Stadium Bond Coverage & LTV", cardSt(cCov), [
+    `Pledged CF: ${fm(m.pledgedCashFlow)} · Debt Svc: ${fm(m.annualDebtService)} · DSCR: ${fx(m.stadiumDscrX)}`,
+    `Stadium Debt: ${fm(m.totalStadiumDebt)} · EV: ${fm(m.franchiseEv)} · LTV: ${fp(m.stadiumLtvPct)} · Debt/EBITDA: ${fx(m.debtToEbitdaX)}`,
+  ]);
+  addCard("Media Term, DSRA & Operations", cardSt(cMed), [
+    `Media Remaining Term: ${fy(m.mediaContractTermYrs)} · Attendance: ${fp(m.attendanceOccupancyPct)}`,
+    `DSRA Balance: ${fm(m.dsraBalance)} (${fmo(m.dsraCoverageMonths)})`,
+  ]);
+  if (cSch.length > 0) {
+    addCard("Broadcast & Naming Schedule", cardSt(cSch), [
+      `Contracts: ${m.contractCount} · Schedule Sum Annual: ${fm(m.scheduleSumAnnualValue)}`,
+      `Max Single Broadcaster Share: ${fp(m.maxBroadcasterSharePct)}`,
+    ]);
+  }
+  if (report.warnings.length > 0) {
+    const warnLines = report.warnings.slice(0, 4).map(cleanUiText);
+    if (report.warnings.length > 4) warnLines.push(`(+${report.warnings.length - 4} more note${report.warnings.length - 4 === 1 ? "" : "s"})`);
+    addCard("Audit Scope Notes", "WARN", warnLines);
+  }
+
+  const fmtVal = (v: number | undefined, unit: SportsStadiumReport["checks"][number]["unit"]) => {
+    if (v === undefined || !Number.isFinite(v)) return "—";
+    if (unit === "PCT") return `${v.toFixed(2)}%`;
+    if (unit === "MULT") return `${v.toFixed(2)}x`;
+    if (unit === "YEARS") return `${v.toFixed(1)} yrs`;
+    if (unit === "MONTHS") return `${v.toFixed(1)} mos`;
+    if (unit === "COUNT") return v.toLocaleString("en-US", { maximumFractionDigits: 0 });
+    return fm(v);
+  };
+
+  const validSheetNames = new Set((state.xlsxModel?.sheets ?? []).map((s) => s.name.toLowerCase()));
+  for (const c of report.checks) {
+    const tr = el("tr");
+    tr.appendChild(el("td", "mono-sm", cleanUiText(c.id)));
+    const tdDesc = el("td");
+    tdDesc.appendChild(el("div", "fw-600", cleanUiText(c.title)));
+    tdDesc.appendChild(el("div", "mono-sm muted", cleanUiText(c.detail)));
+    tr.appendChild(tdDesc);
+    tr.appendChild(el("td", "mono-sm", fmtVal(c.expectedValue, c.unit)));
+    tr.appendChild(el("td", "mono-sm", fmtVal(c.actualValue, c.unit)));
+    const tdRefs = el("td");
+    const seenRefKeys = new Set<string>();
+    const uniqRefs = c.refs.filter((r) => {
+      const k = `${r.sourceKind ?? "xlsx"}:${r.sheet}!${r.address}`;
+      if (seenRefKeys.has(k)) return false;
+      seenRefKeys.add(k);
+      return true;
+    });
+    if (uniqRefs.length === 0) {
+      tdRefs.appendChild(el("span", "mono-sm muted", "—"));
+    } else {
+      uniqRefs.forEach((r, idx) => {
+        if (idx > 0) tdRefs.appendChild(document.createTextNode(" "));
+        if (r.sourceKind !== "pdf" && validSheetNames.has(r.sheet.toLowerCase())) {
+          const btn = el("button", "cell-jump-btn mono-sm", cleanUiText(`${r.sheet}!${r.address}`));
+          btn.type = "button";
+          btn.addEventListener("click", () => jumpToWorkbookCell(r.sheet, r.address));
+          tdRefs.appendChild(btn);
+        } else {
+          const refText = r.sourceKind === "pdf" ? `${r.sheet} (${r.address})` : `${r.sheet}!${r.address}`;
+          tdRefs.appendChild(el("span", "mono-sm muted", cleanUiText(refText)));
+        }
+      });
+    }
+    tr.appendChild(tdRefs);
+    const tdSt = el("td");
+    tdSt.appendChild(
+      el(
+        "span",
+        `sev-badge ${c.status === "FAIL" ? "sev-red" : c.status === "WARN" ? "sev-amber" : "sev-green"}`,
+        c.status === "WARN" ? "WATCH" : c.status,
+      ),
+    );
+    tr.appendChild(tdSt);
+    tbody.appendChild(tr);
+  }
+}
+
+function wireStadiumPanelEvents(): void {
+  const openBtn = document.getElementById("open-stadium-btn");
+  const closeBtn = document.getElementById("close-stadium-btn");
+  const panel = document.getElementById("stadium-panel");
+  const exportXlsxBtn = document.getElementById("stadium-export-xlsx-btn");
+  const copyMdBtn = document.getElementById("stadium-copy-md-btn");
+
+  openBtn?.addEventListener("click", () => {
+    if (!panel) return;
+    const isHidden = panel.classList.contains("hidden");
+    if (isHidden) {
+      panel.classList.remove("hidden");
+      openBtn.setAttribute("aria-expanded", "true");
+      recomputeAndRenderStadiumPanel();
+    } else {
+      closeStadiumPanel();
+    }
+  });
+  closeBtn?.addEventListener("click", () => closeStadiumPanel());
+
+  exportXlsxBtn?.addEventListener("click", () => {
+    if (!state.sportsStadiumReport) recomputeAndRenderStadiumPanel();
+    if (!state.sportsStadiumReport || state.sportsStadiumReport.overallStatus === "INCOMPLETE") return;
+    try {
+      const bytes = exportSportsStadiumAuditXlsx(state.sportsStadiumReport, state.engagement);
+      const base =
+        state.sportsStadiumReport.sourceName
+          .replace(/\.(?:xlsx|xlsm|csv|tsv|pdf)$/i, "")
+          .replace(/[^A-Za-z0-9._-]+/g, "_")
+          .replace(/^\.+/, "")
+          .slice(0, 48) || "sports_stadium";
+      triggerDownload(bytes, `${base}_Stadium_Audit.xlsx`, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+    } catch (err) {
+      showErrorBanner(`Stadium .xlsx export failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  });
+
+  copyMdBtn?.addEventListener("click", async () => {
+    if (!state.sportsStadiumReport) recomputeAndRenderStadiumPanel();
+    if (!state.sportsStadiumReport || state.sportsStadiumReport.overallStatus === "INCOMPLETE") return;
+    const gen = ++stadiumCopyGen;
+    if (stadiumCopyTimer) {
+      clearTimeout(stadiumCopyTimer);
+      stadiumCopyTimer = null;
+    }
+    const md = renderSportsStadiumMarkdown(state.sportsStadiumReport, state.engagement)
+      .replace(/\r\n?/g, "\n")
+      .replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f\u00AD\u061C\u200B-\u200F\u2028-\u202E\u2060-\u2069\uFEFF]/g, "?");
+    copyMdBtn.textContent = "Copy Stadium Memo";
+    try {
+      await navigator.clipboard.writeText(md);
+      if (gen !== stadiumCopyGen || panel?.classList.contains("hidden")) return;
+      copyMdBtn.textContent = "Copied Stadium Memo ✓";
+      if (stadiumCopyTimer) clearTimeout(stadiumCopyTimer);
+      stadiumCopyTimer = setTimeout(() => {
+        if (gen !== stadiumCopyGen) return;
+        copyMdBtn.textContent = "Copy Stadium Memo";
+        stadiumCopyTimer = null;
+      }, 2000);
+    } catch {
+      if (gen === stadiumCopyGen) {
+        copyMdBtn.textContent = "Copy Stadium Memo";
+        showErrorBanner("Clipboard write blocked by browser — download Stadium .xlsx instead.");
       }
     }
   });

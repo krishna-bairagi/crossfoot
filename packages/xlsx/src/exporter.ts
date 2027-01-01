@@ -305,6 +305,7 @@ import {
   type MusicCatalogReport,
   type LifeSettlementReport,
   type EcaProjectBondReport,
+  type SportsStadiumReport,
   type SaasCohortAuditReport,
   type EngagementMetadata,
   type ForensicAuditReport,
@@ -26934,5 +26935,171 @@ export function exportEcaProjectBondAuditXlsx(
   return buildCleanXlsxBytes([
     { name: "_Crossfoot_ECA_Audit", rows: [...metaRows, ...summaryRows, ...checkRows, ...warningRows] },
     { name: "_Crossfoot_ECA_Tranches", rows: trancheRows },
+  ]);
+}
+
+/**
+ * v18.7.0 (62nd Enterprise Super-Engine · 1,970 Canonical Functions):
+ * Export Institutional Sports-Media, Stadium-Financing & Broadcast-Rights Securitization Audit to a live-formula 2-tab `.xlsx` workbook
+ * (`_Crossfoot_Stadium_Audit` with live `=COUNTA`/`=COUNTIF`/`=IF` + `_Crossfoot_Stadium_Contracts` with live `=SUM`).
+ */
+export function exportSportsStadiumAuditXlsx(
+  report: SportsStadiumReport,
+  engagement?: EngagementMetadata,
+): Uint8Array {
+  const safeText = (v: unknown): string => {
+    const clean = String(v ?? "")
+      .replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g, " ")
+      .replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f\u00AD\u061C\u200B-\u200F\u2028-\u202E\u2060-\u2069\uFEFF]/g, "")
+      .replace(/\s+/g, " ")
+      .trim()
+      .slice(0, 32_760);
+    return /^[=+\-@\t\r]/.test(clean) ? `'${clean}` : clean;
+  };
+  const ccy = report.currency || "USD";
+  const isZeroDec = ccy === "JPY" || ccy === "KRW";
+  const moneyStyleIdx = ccy === "USD" ? 7 : isZeroDec ? 8 : 5;
+  const pctStyleIdx = 4;
+  const numStyleIdx = 5;
+  const intStyleIdx = 8;
+
+  const moneyCell = (v: number | undefined): SimpleSheetInput["rows"][number][number] =>
+    v !== undefined && Number.isFinite(v) ? { value: isZeroDec ? Math.round(v) : v, styleIdx: moneyStyleIdx } : "—";
+  const pctCell = (v: number | undefined): SimpleSheetInput["rows"][number][number] =>
+    v !== undefined && Number.isFinite(v) ? { value: v / 100, styleIdx: pctStyleIdx } : "—";
+  const numCell = (v: number | undefined): SimpleSheetInput["rows"][number][number] =>
+    v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: numStyleIdx } : "—";
+
+  const m = report.metrics;
+  const metaRows: SimpleSheetInput["rows"] = [
+    ["Crossfoot Institutional Sports-Media, Stadium-Financing & Broadcast-Rights Audit", `v${report.version}`],
+    ["Franchise / Stadium Issuer", safeText(engagement?.clientName || report.sourceName)],
+    ["Period / Currency", safeText(`${engagement?.engagementPeriod || report.periodLabel} (${ccy})`)],
+    ["Prepared By / Reviewer", safeText(`${engagement?.preparedBy || "Crossfoot Engine"} / ${engagement?.reviewer || "Sports & Media Finance"}`)],
+    ["Stadium Integrity Score / Verdict", `${m.stadScore}/100 (${m.stadGrade}) · ${report.overallStatus}`],
+    ["Broadcast Rights / Matchday Ticketing / Premium Suites & PSL / Sponsorship & Naming", moneyCell(m.broadcastRightsRev), moneyCell(m.matchdayTicketingRev), moneyCell(m.premiumSuitesPslRev), moneyCell(m.sponsorshipNamingRev)],
+    ["Total Franchise Revenue / Broadcast Share (%) / Player Payroll / Payroll-to-Rev (%)", moneyCell(m.totalFranchiseRev), pctCell(m.broadcastSharePct), moneyCell(m.playerPayroll), pctCell(m.payrollToRevPct)],
+    [],
+  ];
+
+  const firstCheckRow = metaRows.length + 13; // 21
+  const lastCheckRow = Math.max(firstCheckRow, firstCheckRow + report.checks.length - 1);
+  const hasChecks = report.checks.length > 0;
+  const fTotal = hasChecks ? `=COUNTA(A${firstCheckRow}:A${lastCheckRow})` : "=0";
+  const fPass = hasChecks ? `=COUNTIF(F${firstCheckRow}:F${lastCheckRow},"PASS")` : "=0";
+  const fWarn = hasChecks ? `=COUNTIF(F${firstCheckRow}:F${lastCheckRow},"WARN")` : "=0";
+  const fFail = hasChecks ? `=COUNTIF(F${firstCheckRow}:F${lastCheckRow},"FAIL")` : "=0";
+
+  const summaryRows: SimpleSheetInput["rows"] = [
+    ["Metric", "Value", "Formula / Notes"],
+    ["Total Checks Evaluated", { formula: fTotal, value: report.checks.length }, "Live COUNTA over Sports-Media & Stadium proof ledger"],
+    ["PASS Checks", { formula: fPass, value: report.passCount }, "Live COUNTIF = PASS"],
+    ["WATCH Checks", { formula: fWarn, value: report.warningCount }, "Live COUNTIF = WARN"],
+    ["FAIL Checks", { formula: fFail, value: report.failCount }, "Live COUNTIF = FAIL"],
+    ["Live Formula Verdict", { formula: `=IF(B10=0,"INCOMPLETE",IF(B13>0,"FAIL",IF(B12>0,"WARN","PASS")))`, value: report.overallStatus }, "Auto-recalculates in Excel & Calc"],
+    ["Stadium OpEx / Franchise EBITDA / Pledged Cash Flow / Annual Debt Service", moneyCell(m.stadiumOpex), moneyCell(m.franchiseEbitda), moneyCell(m.pledgedCashFlow), moneyCell(m.annualDebtService)],
+    ["Stadium DSCR (x) / Total Stadium Debt / Franchise EV / Stadium LTV (%)", numCell(m.stadiumDscrX), moneyCell(m.totalStadiumDebt), moneyCell(m.franchiseEv), pctCell(m.stadiumLtvPct)],
+    ["Debt / EBITDA (x) / Media Contract Term (yrs) / DSRA Coverage (mos) / Attendance (%)", numCell(m.debtToEbitdaX), numCell(m.mediaContractTermYrs), numCell(m.dsraCoverageMonths), pctCell(m.attendanceOccupancyPct)],
+    ["Media Contracts / Schedule Sum Annual Value / Max Broadcaster Share (%) / DSRA Balance", { value: m.contractCount, styleIdx: intStyleIdx }, moneyCell(m.scheduleSumAnnualValue), pctCell(m.maxBroadcasterSharePct), moneyCell(m.dsraBalance)],
+    [],
+    ["Check ID", "Category", "Proof / Check", "Expected", "Actual", "Status", "Source Refs", "Detail"],
+  ];
+
+  const metricCell = (
+    v: number | undefined,
+    u: SportsStadiumReport["checks"][number]["unit"],
+  ): SimpleSheetInput["rows"][number][number] => {
+    if (v === undefined || !Number.isFinite(v)) return "—";
+    if (u === "MONEY") return { value: isZeroDec ? Math.round(v) : v, styleIdx: moneyStyleIdx };
+    if (u === "PCT") return { value: v / 100, styleIdx: pctStyleIdx };
+    if (u === "MULT" || u === "YEARS" || u === "MONTHS") return { value: v, styleIdx: numStyleIdx };
+    return { value: Math.trunc(v), styleIdx: intStyleIdx };
+  };
+
+  const checkRows: SimpleSheetInput["rows"] = report.checks.map((c) => {
+    const uniqRefs = [...new Set(c.refs.map((r) => (r.sourceKind === "pdf" ? `${r.sheet} (${r.address})` : `${r.sheet}!${r.address}`)))];
+    return [
+      safeText(c.id),
+      safeText(c.category),
+      safeText(c.title),
+      metricCell(c.expectedValue, c.unit),
+      metricCell(c.actualValue, c.unit),
+      safeText(c.status),
+      safeText(uniqRefs.join(", ") || "—"),
+      safeText(c.detail),
+    ];
+  });
+
+  const contractRows: SimpleSheetInput["rows"] = [
+    ["Media / Rights Contract", "Broadcaster / Sponsor", "Category", "Remaining Term (Yrs)", safeText(`Annual Value (${ccy})`), safeText(`Total Value (${ccy})`)],
+  ];
+
+  if (report.contracts.length > 0) {
+    const grouped = new Map<number, typeof report.contracts>();
+    for (const ct of report.contracts) {
+      const k = ct.tableIdx ?? 0;
+      const arr = grouped.get(k) ?? [];
+      arr.push(ct);
+      grouped.set(k, arr);
+    }
+    const multiTbl = grouped.size > 1;
+    let curRow = 2;
+    let tblNum = 0;
+    for (const [, rows] of grouped.entries()) {
+      tblNum++;
+      const firstRow = curRow;
+      let sumAnn = 0;
+      let hasAnn = false;
+      let sumTot = 0;
+      let hasTot = false;
+      for (const ct of rows) {
+        if (ct.annualValue !== undefined && Number.isFinite(ct.annualValue)) {
+          sumAnn += isZeroDec ? Math.round(ct.annualValue) : ct.annualValue;
+          hasAnn = true;
+        }
+        if (ct.totalValue !== undefined && Number.isFinite(ct.totalValue)) {
+          sumTot += isZeroDec ? Math.round(ct.totalValue) : ct.totalValue;
+          hasTot = true;
+        }
+        contractRows.push([
+          safeText(ct.contractName),
+          safeText(ct.counterparty ?? "—"),
+          safeText(ct.rightsCategory ?? "—"),
+          numCell(ct.remainingYrs),
+          moneyCell(ct.annualValue),
+          moneyCell(ct.totalValue),
+        ]);
+        curRow++;
+      }
+      const lastRow = curRow - 1;
+      contractRows.push([
+        multiTbl ? `Total Media & Rights Contracts (Schedule ${tblNum})` : "Total Media & Rights Contracts",
+        "—",
+        "—",
+        "—",
+        hasAnn ? { formula: `=SUM(E${firstRow}:E${lastRow})`, value: isZeroDec ? Math.round(sumAnn) : sumAnn, styleIdx: moneyStyleIdx } : "—",
+        hasTot ? { formula: `=SUM(F${firstRow}:F${lastRow})`, value: isZeroDec ? Math.round(sumTot) : sumTot, styleIdx: moneyStyleIdx } : "—",
+      ]);
+      curRow++;
+    }
+  } else {
+    contractRows.push([
+      "Consolidated Broadcast Rights (No Contract Schedule)",
+      "—",
+      "—",
+      numCell(m.mediaContractTermYrs),
+      moneyCell(m.broadcastRightsRev),
+      "—",
+    ]);
+  }
+
+  const warningRows: SimpleSheetInput["rows"] =
+    report.warnings.length > 0
+      ? [[], ["Warnings / Scope Notes", "Detail"], ...report.warnings.map((w, i) => [`WARN-${i + 1}`, safeText(w)])]
+      : [];
+
+  return buildCleanXlsxBytes([
+    { name: "_Crossfoot_Stadium_Audit", rows: [...metaRows, ...summaryRows, ...checkRows, ...warningRows] },
+    { name: "_Crossfoot_Stadium_Contracts", rows: contractRows },
   ]);
 }

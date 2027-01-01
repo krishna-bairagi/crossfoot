@@ -1487,8 +1487,8 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     "COM.MICROSOFT.CEILING.MATH", "COM.MICROSOFT.FLOOR.MATH", "COM.MICROSOFT.ISO.CEILING",
     // v16.9.0 (1,820 CANONICAL FNS!!): 1-arg COM.MICROSOFT.ARABIC broadcast
     "COM.MICROSOFT.ARABIC",
-    // v18.6.0 (RT173-07): 1-arg COM.MICROSOFT.* base-conversion broadcast
-    "COM.MICROSOFT.BIN2DEC", "COM.MICROSOFT.HEX2DEC",
+    // v18.6.0 (RT173-07) + v18.7.0: 1-arg COM.MICROSOFT.* base-conversion broadcast
+    "COM.MICROSOFT.BIN2DEC", "COM.MICROSOFT.HEX2DEC", "COM.MICROSOFT.OCT2DEC",
     // LANDMARK v17.0.0 (1,830 CANONICAL FNS!!): 1-arg COM.MICROSOFT.* Trig/Hyperbolic/Normal broadcast
     "COM.MICROSOFT.COT", "COM.MICROSOFT.COTH", "COM.MICROSOFT.ACOT", "COM.MICROSOFT.ACOTH",
     "COM.MICROSOFT.CSC", "COM.MICROSOFT.CSCH", "COM.MICROSOFT.SEC", "COM.MICROSOFT.SECH",
@@ -1535,9 +1535,11 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     "COM.MICROSOFT.DAYS", "COM.MICROSOFT.CEILING.MATH", "COM.MICROSOFT.FLOOR.MATH", "COM.MICROSOFT.ISO.CEILING",
     // v16.9.0 (1,820 CANONICAL FNS!!): Multi-arg COM.MICROSOFT.* Base/Comb/Bitwise broadcast
     "COM.MICROSOFT.BASE", "COM.MICROSOFT.DECIMAL", "COM.MICROSOFT.COMBINA", "COM.MICROSOFT.PERMUTATIONA",
-    // v18.6.0 (RT173-07): 1-or-2-arg COM.MICROSOFT.* base-conversion broadcast
+    // v18.6.0 (RT173-07) + v18.7.0: multi-arg COM.MICROSOFT.* engineering/Bessel/convert/complex broadcast
     "COM.MICROSOFT.DEC2BIN", "COM.MICROSOFT.DEC2HEX", "COM.MICROSOFT.DEC2OCT",
-    "COM.MICROSOFT.BIN2HEX", "COM.MICROSOFT.BIN2OCT", "COM.MICROSOFT.OCT2BIN", "COM.MICROSOFT.HEX2BIN", "COM.MICROSOFT.HEX2OCT",
+    "COM.MICROSOFT.BIN2HEX", "COM.MICROSOFT.BIN2OCT", "COM.MICROSOFT.OCT2BIN", "COM.MICROSOFT.OCT2HEX", "COM.MICROSOFT.HEX2BIN", "COM.MICROSOFT.HEX2OCT",
+    "COM.MICROSOFT.BESSELI", "COM.MICROSOFT.BESSELJ", "COM.MICROSOFT.BESSELK", "COM.MICROSOFT.BESSELY",
+    "COM.MICROSOFT.DELTA", "COM.MICROSOFT.GESTEP", "COM.MICROSOFT.CONVERT", "COM.MICROSOFT.COMPLEX",
     "COM.MICROSOFT.BITAND", "COM.MICROSOFT.BITOR", "COM.MICROSOFT.BITXOR", "COM.MICROSOFT.BITLSHIFT", "COM.MICROSOFT.BITRSHIFT",
     // v17.1.0 (1,840 CANONICAL FNS!!): Multi-arg COM.MICROSOFT.* Chi-Square & F-Distribution broadcast
     "COM.MICROSOFT.CHISQ.DIST", "COM.MICROSOFT.CHISQ.DIST.RT", "COM.MICROSOFT.CHISQ.INV", "COM.MICROSOFT.CHISQ.INV.RT",
@@ -1698,9 +1700,27 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
         ? 8
         : isWorkdayIntlFn
           ? 4
-          : isWorkdayHolidayFn
+          : isWorkdayHolidayFn ||
+              fn === "COM.MICROSOFT.CONVERT" ||
+              fn === "COM.MICROSOFT.COMPLEX"
             ? 3
-            : 7;
+            : fn === "COM.MICROSOFT.BIN2HEX" ||
+                fn === "COM.MICROSOFT.BIN2OCT" ||
+                fn === "COM.MICROSOFT.DEC2BIN" ||
+                fn === "COM.MICROSOFT.DEC2HEX" ||
+                fn === "COM.MICROSOFT.DEC2OCT" ||
+                fn === "COM.MICROSOFT.HEX2BIN" ||
+                fn === "COM.MICROSOFT.HEX2OCT" ||
+                fn === "COM.MICROSOFT.OCT2BIN" ||
+                fn === "COM.MICROSOFT.OCT2HEX" ||
+                fn === "COM.MICROSOFT.BESSELI" ||
+                fn === "COM.MICROSOFT.BESSELJ" ||
+                fn === "COM.MICROSOFT.BESSELK" ||
+                fn === "COM.MICROSOFT.BESSELY" ||
+                fn === "COM.MICROSOFT.DELTA" ||
+                fn === "COM.MICROSOFT.GESTEP"
+              ? 2
+              : 7;
   if (
     ctx._arrayContext &&
     ((ELEMENTWISE_UNARY_FNS.has(fn) && args.length === 1) ||
@@ -1832,6 +1852,26 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       fn === "COM.MICROSOFT.HYPGEOM.DIST" ||
       fn === "COM.MICROSOFT.CONFIDENCE.NORM" ||
       fn === "COM.MICROSOFT.CONFIDENCE.T" ||
+      fn === "COM.MICROSOFT.BIN2DEC" ||
+      fn === "COM.MICROSOFT.BIN2HEX" ||
+      fn === "COM.MICROSOFT.BIN2OCT" ||
+      fn === "COM.MICROSOFT.DEC2BIN" ||
+      fn === "COM.MICROSOFT.DEC2HEX" ||
+      fn === "COM.MICROSOFT.DEC2OCT" ||
+      fn === "COM.MICROSOFT.HEX2BIN" ||
+      fn === "COM.MICROSOFT.HEX2DEC" ||
+      fn === "COM.MICROSOFT.HEX2OCT" ||
+      fn === "COM.MICROSOFT.OCT2BIN" ||
+      fn === "COM.MICROSOFT.OCT2DEC" ||
+      fn === "COM.MICROSOFT.OCT2HEX" ||
+      fn === "COM.MICROSOFT.BESSELI" ||
+      fn === "COM.MICROSOFT.BESSELJ" ||
+      fn === "COM.MICROSOFT.BESSELK" ||
+      fn === "COM.MICROSOFT.BESSELY" ||
+      fn === "COM.MICROSOFT.DELTA" ||
+      fn === "COM.MICROSOFT.GESTEP" ||
+      fn === "COM.MICROSOFT.CONVERT" ||
+      fn === "COM.MICROSOFT.COMPLEX" ||
       fn === "TO_TEXT_ADD" ||
       fn === "TO_PERCENT_ADD" ||
       fn === "TO_DOLLARS_ADD" ||
@@ -1931,19 +1971,59 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       fn === "COM.MICROSOFT.HYPGEOM.DIST" ||
       fn === "COM.MICROSOFT.CONFIDENCE.NORM" ||
       fn === "COM.MICROSOFT.CONFIDENCE.T" ||
+      fn === "COM.MICROSOFT.BIN2DEC" ||
+      fn === "COM.MICROSOFT.BIN2HEX" ||
+      fn === "COM.MICROSOFT.BIN2OCT" ||
+      fn === "COM.MICROSOFT.DEC2BIN" ||
+      fn === "COM.MICROSOFT.DEC2HEX" ||
+      fn === "COM.MICROSOFT.DEC2OCT" ||
+      fn === "COM.MICROSOFT.HEX2BIN" ||
+      fn === "COM.MICROSOFT.HEX2DEC" ||
+      fn === "COM.MICROSOFT.HEX2OCT" ||
+      fn === "COM.MICROSOFT.OCT2BIN" ||
+      fn === "COM.MICROSOFT.OCT2DEC" ||
+      fn === "COM.MICROSOFT.OCT2HEX" ||
+      fn === "COM.MICROSOFT.BESSELI" ||
+      fn === "COM.MICROSOFT.BESSELJ" ||
+      fn === "COM.MICROSOFT.BESSELK" ||
+      fn === "COM.MICROSOFT.BESSELY" ||
+      fn === "COM.MICROSOFT.DELTA" ||
+      fn === "COM.MICROSOFT.GESTEP" ||
+      fn === "COM.MICROSOFT.CONVERT" ||
+      fn === "COM.MICROSOFT.COMPLEX" ||
       fn === "TO_TEXT_ADD" ||
       fn === "TO_PERCENT_ADD" ||
       fn === "TO_DOLLARS_ADD" ||
       fn === "TO_PURE_NUMBER_ADD" ||
       fn === "TO_DATE_ADD";
-    // RT164-11 + RT164-15: Skip dynamic ref resolution in pre-check for v17.4.0 broadcast COM.MICROSOFT.* fns so volatile OFFSET/IF args evaluate only once!
+    // RT164-11 + RT164-15 + RT174-10: Skip dynamic ref resolution in pre-check for broadcast COM.MICROSOFT.* fns so volatile OFFSET/IF args evaluate only once!
     const isV174SkipDynBroadcast =
       fn === "COM.MICROSOFT.LOGNORM.DIST" ||
       fn === "COM.MICROSOFT.LOGNORM.INV" ||
       fn === "COM.MICROSOFT.NEGBINOM.DIST" ||
       fn === "COM.MICROSOFT.HYPGEOM.DIST" ||
       fn === "COM.MICROSOFT.CONFIDENCE.NORM" ||
-      fn === "COM.MICROSOFT.CONFIDENCE.T";
+      fn === "COM.MICROSOFT.CONFIDENCE.T" ||
+      fn === "COM.MICROSOFT.BIN2DEC" ||
+      fn === "COM.MICROSOFT.BIN2HEX" ||
+      fn === "COM.MICROSOFT.BIN2OCT" ||
+      fn === "COM.MICROSOFT.DEC2BIN" ||
+      fn === "COM.MICROSOFT.DEC2HEX" ||
+      fn === "COM.MICROSOFT.DEC2OCT" ||
+      fn === "COM.MICROSOFT.HEX2BIN" ||
+      fn === "COM.MICROSOFT.HEX2DEC" ||
+      fn === "COM.MICROSOFT.HEX2OCT" ||
+      fn === "COM.MICROSOFT.OCT2BIN" ||
+      fn === "COM.MICROSOFT.OCT2DEC" ||
+      fn === "COM.MICROSOFT.OCT2HEX" ||
+      fn === "COM.MICROSOFT.BESSELI" ||
+      fn === "COM.MICROSOFT.BESSELJ" ||
+      fn === "COM.MICROSOFT.BESSELK" ||
+      fn === "COM.MICROSOFT.BESSELY" ||
+      fn === "COM.MICROSOFT.DELTA" ||
+      fn === "COM.MICROSOFT.GESTEP" ||
+      fn === "COM.MICROSOFT.CONVERT" ||
+      fn === "COM.MICROSOFT.COMPLEX";
     if (isAddStrict3dBroadcast && args.some((a) => has3dRef(a, ctx, 0, isAddStrict3dAllCalls, undefined, isV174SkipDynBroadcast))) {
       return { status: "ERROR", errorCode: "#VALUE!" };
     }
@@ -14000,10 +14080,18 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     // --- v2.8.0: +26 Institutional Excel Functions (260 -> 286!) ---
     case "OCT2DEC":
     case "OCT2DEC_ADD":
-    case "LEGACY.OCT2DEC": {
+    case "LEGACY.OCT2DEC":
+    case "COM.MICROSOFT.OCT2DEC": {
+      const isComO2d = fn === "COM.MICROSOFT.OCT2DEC";
       if (args.length !== 1) return { status: "ERROR", errorCode: "#VALUE!" };
-      if (fn === "LEGACY.OCT2DEC" && args[0]!.kind === "empty_arg") return { status: "ERROR", errorCode: "#VALUE!" };
-      const r0 = evaluateAst(args[0]!, ctx);
+      if ((fn === "LEGACY.OCT2DEC" || isComO2d) && args[0]!.kind === "empty_arg") return { status: "ERROR", errorCode: "#VALUE!" };
+      let o2dCtx = ctx;
+      if (isComO2d) {
+        const prep = prepareComStatSinglePass(args, ctx);
+        if (!prep.ok) return prep.err;
+        o2dCtx = prep.evalCtx;
+      }
+      const r0 = isComO2d ? evalComScalarSinglePass(args[0]!, o2dCtx) : evaluateAst(args[0]!, o2dCtx);
       if (r0.status !== "OK") return r0;
       if (typeof r0.value === "boolean") return { status: "ERROR", errorCode: "#VALUE!" };
       // RT18-09: Blank cell ref (`null`) coerces to "0" (literal `""` stays `#NUM!`)!
@@ -14070,6 +14158,7 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     case "OCT2HEX":
     case "OCT2HEX_ADD":
     case "LEGACY.OCT2HEX":
+    case "COM.MICROSOFT.OCT2HEX":
     case "HEX2BIN":
     case "HEX2BIN_ADD":
     case "LEGACY.HEX2BIN":
@@ -15175,44 +15264,65 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     case "DELTA":
     case "DELTA_ADD":
     case "LEGACY.DELTA":
+    case "COM.MICROSOFT.DELTA":
     case "GESTEP":
     case "GESTEP_ADD":
-    case "LEGACY.GESTEP": {
+    case "LEGACY.GESTEP":
+    case "COM.MICROSOFT.GESTEP": {
+      const isComDg = fn === "COM.MICROSOFT.DELTA" || fn === "COM.MICROSOFT.GESTEP";
       if (args.length < 1 || args.length > 2) return { status: "ERROR", errorCode: "#VALUE!" };
-      if ((fn === "LEGACY.DELTA" || fn === "LEGACY.GESTEP") && (args[0]!.kind === "empty_arg" || (args[1] && args[1].kind === "empty_arg"))) {
+      if ((fn === "LEGACY.DELTA" || fn === "LEGACY.GESTEP" || isComDg) && (args[0]!.kind === "empty_arg" || (args[1] && args[1].kind === "empty_arg"))) {
         return { status: "ERROR", errorCode: "#VALUE!" };
       }
-      const r0 = evaluateAst(args[0]!, ctx);
+      let dgCtx = ctx;
+      if (isComDg) {
+        const prep = prepareComStatSinglePass(args, ctx);
+        if (!prep.ok) return prep.err;
+        dgCtx = prep.evalCtx;
+      }
+      const evDg = (a: ExprNode) => (isComDg ? evalComScalarSinglePass(a, dgCtx) : evaluateAst(a, dgCtx));
+      const r0 = evDg(args[0]!);
       if (r0.status !== "OK") return r0;
       // RT19-17: Excel Analysis ToolPak `DELTA` & `GESTEP` reject text strings AND booleans (`#VALUE!`)!
       if (typeof r0.value === "boolean" || typeof r0.value === "string") {
         return { status: "ERROR", errorCode: "#VALUE!" };
       }
       const n1 = r0.value === null || r0.value === undefined ? 0 : r0.value;
+      if (!Number.isFinite(n1)) return { status: "ERROR", errorCode: "#NUM!" };
       let n2 = 0;
       if (args[1] && args[1].kind !== "empty_arg") {
-        const r1 = evaluateAst(args[1], ctx);
+        const r1 = evDg(args[1]);
         if (r1.status !== "OK") return r1;
         if (typeof r1.value === "boolean" || typeof r1.value === "string") {
           return { status: "ERROR", errorCode: "#VALUE!" };
         }
         n2 = r1.value === null || r1.value === undefined ? 0 : r1.value;
+        if (!Number.isFinite(n2)) return { status: "ERROR", errorCode: "#NUM!" };
       }
       return {
         status: "OK",
-        value: fn === "DELTA" || fn === "DELTA_ADD" || fn === "LEGACY.DELTA" ? (n1 === n2 ? 1 : 0) : n1 >= n2 ? 1 : 0,
+        value: fn === "DELTA" || fn === "DELTA_ADD" || fn === "LEGACY.DELTA" || fn === "COM.MICROSOFT.DELTA" ? (n1 === n2 ? 1 : 0) : n1 >= n2 ? 1 : 0,
       };
     }
     case "COMPLEX":
     case "COMPLEX_ADD":
-    case "LEGACY.COMPLEX": {
+    case "LEGACY.COMPLEX":
+    case "COM.MICROSOFT.COMPLEX": {
+      const isComCpx = fn === "COM.MICROSOFT.COMPLEX";
       if (args.length < 2 || args.length > 3) return { status: "ERROR", errorCode: "#VALUE!" };
-      if (fn === "LEGACY.COMPLEX" && (args[0]!.kind === "empty_arg" || args[1]!.kind === "empty_arg" || (args[2] && args[2].kind === "empty_arg"))) {
+      if ((fn === "LEGACY.COMPLEX" || isComCpx) && (args[0]!.kind === "empty_arg" || args[1]!.kind === "empty_arg" || (args[2] && args[2].kind === "empty_arg"))) {
         return { status: "ERROR", errorCode: "#VALUE!" };
       }
-      const r0 = evaluateAst(args[0]!, ctx);
+      let cpxCtx = ctx;
+      if (isComCpx) {
+        const prep = prepareComStatSinglePass(args, ctx);
+        if (!prep.ok) return prep.err;
+        cpxCtx = prep.evalCtx;
+      }
+      const evCpx = (a: ExprNode) => (isComCpx ? evalComScalarSinglePass(a, cpxCtx) : evaluateAst(a, cpxCtx));
+      const r0 = evCpx(args[0]!);
       if (r0.status !== "OK") return r0;
-      const r1 = evaluateAst(args[1]!, ctx);
+      const r1 = evCpx(args[1]!);
       if (r1.status !== "OK") return r1;
       if (typeof r0.value === "boolean" || typeof r1.value === "boolean") {
         return { status: "ERROR", errorCode: "#VALUE!" };
@@ -15223,7 +15333,7 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       if (!Number.isFinite(re) || !Number.isFinite(im)) return { status: "ERROR", errorCode: "#NUM!" };
       let suffix: "i" | "j" = "i";
       if (args[2] && args[2].kind !== "empty_arg") {
-        const r2 = evaluateAst(args[2], ctx);
+        const r2 = evCpx(args[2]);
         if (r2.status !== "OK") return r2;
         const s = toExcelText(r2.value);
         if (s !== "i" && s !== "j") return { status: "ERROR", errorCode: "#VALUE!" };
@@ -17242,22 +17352,34 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     case "BESSELI":
     case "BESSELI_ADD":
     case "LEGACY.BESSELI":
+    case "COM.MICROSOFT.BESSELI":
     case "BESSELJ":
     case "BESSELJ_ADD":
     case "LEGACY.BESSELJ":
+    case "COM.MICROSOFT.BESSELJ":
     case "BESSELK":
     case "BESSELK_ADD":
     case "LEGACY.BESSELK":
+    case "COM.MICROSOFT.BESSELK":
     case "BESSELY":
     case "BESSELY_ADD":
-    case "LEGACY.BESSELY": {
+    case "LEGACY.BESSELY":
+    case "COM.MICROSOFT.BESSELY": {
+      const isComBes = fn.startsWith("COM.MICROSOFT.");
       if (args.length !== 2) return { status: "ERROR", errorCode: "#VALUE!" };
-      if (fn.startsWith("LEGACY.") && (args[0]!.kind === "empty_arg" || args[1]!.kind === "empty_arg")) {
+      if ((fn.startsWith("LEGACY.") || isComBes) && (args[0]!.kind === "empty_arg" || args[1]!.kind === "empty_arg")) {
         return { status: "ERROR", errorCode: "#VALUE!" };
       }
-      const xRes = evaluateAst(args[0]!, ctx);
+      let besCtx = ctx;
+      if (isComBes) {
+        const prep = prepareComStatSinglePass(args, ctx);
+        if (!prep.ok) return prep.err;
+        besCtx = prep.evalCtx;
+      }
+      const evBes = (a: ExprNode) => (isComBes ? evalComScalarSinglePass(a, besCtx) : evaluateAst(a, besCtx));
+      const xRes = evBes(args[0]!);
       if (xRes.status !== "OK") return xRes;
-      const nRes = evaluateAst(args[1]!, ctx);
+      const nRes = evBes(args[1]!);
       if (nRes.status !== "OK") return nRes;
       if (typeof xRes.value === "boolean" || typeof nRes.value === "boolean") {
         return { status: "ERROR", errorCode: "#VALUE!" };
@@ -17269,9 +17391,9 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       const n = Math.trunc(rawN);
       if (n > 200) return { status: "ERROR", errorCode: "#NUM!" };
       let out: number;
-      if (fn === "BESSELI" || fn === "BESSELI_ADD" || fn === "LEGACY.BESSELI") out = besselI(x, n);
-      else if (fn === "BESSELJ" || fn === "BESSELJ_ADD" || fn === "LEGACY.BESSELJ") out = besselJ(x, n);
-      else if (fn === "BESSELK" || fn === "BESSELK_ADD" || fn === "LEGACY.BESSELK") {
+      if (fn === "BESSELI" || fn === "BESSELI_ADD" || fn === "LEGACY.BESSELI" || fn === "COM.MICROSOFT.BESSELI") out = besselI(x, n);
+      else if (fn === "BESSELJ" || fn === "BESSELJ_ADD" || fn === "LEGACY.BESSELJ" || fn === "COM.MICROSOFT.BESSELJ") out = besselJ(x, n);
+      else if (fn === "BESSELK" || fn === "BESSELK_ADD" || fn === "LEGACY.BESSELK" || fn === "COM.MICROSOFT.BESSELK") {
         if (x <= 0) return { status: "ERROR", errorCode: "#NUM!" };
         out = besselK(x, n);
       } else {
@@ -17434,16 +17556,25 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     }
     case "CONVERT":
     case "CONVERT_ADD":
-    case "LEGACY.CONVERT": {
+    case "LEGACY.CONVERT":
+    case "COM.MICROSOFT.CONVERT": {
+      const isComCvt = fn === "COM.MICROSOFT.CONVERT";
       if (args.length !== 3) return { status: "ERROR", errorCode: "#VALUE!" };
-      if (fn === "LEGACY.CONVERT" && (args[0]!.kind === "empty_arg" || args[1]!.kind === "empty_arg" || args[2]!.kind === "empty_arg")) {
+      if ((fn === "LEGACY.CONVERT" || isComCvt) && (args[0]!.kind === "empty_arg" || args[1]!.kind === "empty_arg" || args[2]!.kind === "empty_arg")) {
         return { status: "ERROR", errorCode: "#VALUE!" };
       }
-      const nRes = evaluateAst(args[0]!, ctx);
+      let cvtCtx = ctx;
+      if (isComCvt) {
+        const prep = prepareComStatSinglePass(args, ctx);
+        if (!prep.ok) return prep.err;
+        cvtCtx = prep.evalCtx;
+      }
+      const evCvt = (a: ExprNode) => (isComCvt ? evalComScalarSinglePass(a, cvtCtx) : evaluateAst(a, cvtCtx));
+      const nRes = evCvt(args[0]!);
       if (nRes.status !== "OK") return nRes;
-      const fRes = evaluateAst(args[1]!, ctx);
+      const fRes = evCvt(args[1]!);
       if (fRes.status !== "OK") return fRes;
-      const tRes = evaluateAst(args[2]!, ctx);
+      const tRes = evCvt(args[2]!);
       if (tRes.status !== "OK") return tRes;
       if (typeof nRes.value === "boolean") return { status: "ERROR", errorCode: "#VALUE!" };
       const num = toArithNum(nRes.value);
@@ -23535,7 +23666,6 @@ function besselK(x: number, n: number): number {
 
 /** v3.2.0: Excel `CONVERT(number, from_unit, to_unit)` across Mass, Distance, Time, Temp, Volume, Area, Info, Speed, Energy, Power & Pressure + SI prefixes! */
 function excelConvertUnit(val: number, fromUnit: string, toUnit: string): number | null {
-  if (fromUnit === toUnit) return val;
   // Temperature (affine, not linear!)
   const tempToK = (v: number, u: string): number | null => {
     if (u === "C" || u === "cel") return v + 273.15;
@@ -23554,7 +23684,7 @@ function excelConvertUnit(val: number, fromUnit: string, toUnit: string): number
     return null;
   };
   const tk = tempToK(val, fromUnit);
-  if (tk !== null) return kToTemp(tk, toUnit);
+  if (tk !== null) return fromUnit === toUnit ? val : kToTemp(tk, toUnit);
 
   const LINEAR_UNITS: Record<string, { dim: string; toBase: number; si?: boolean }> = {
     // Mass (base: g)
@@ -23656,6 +23786,8 @@ function excelConvertUnit(val: number, fromUnit: string, toUnit: string): number
   const fu = resolveUnit(fromUnit);
   const tu = resolveUnit(toUnit);
   if (!fu || !tu || fu.dim !== tu.dim) return null;
+  // RT174-09: Only return exact identity AFTER validating that fromUnit is a real unit!
+  if (fromUnit === toUnit) return val;
   return (val * fu.toBase) / tu.toBase;
 }
 

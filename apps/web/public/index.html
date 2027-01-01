@@ -403,6 +403,7 @@
         <button id="open-music-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="music-panel" title="Audit Institutional Music-Catalog, Publishing &amp; Streaming Royalty Valuation (Gross Royalty Revenue, Net Publisher's Share [NPS], Catalog NPS Valuation Multiple, Implied Catalog Yield &amp; DCF WACC, Streaming Share &amp; Vintage Seasoning, Annual Decay Rate, Securitization LTV, Royalty DSCR, Operative NAV / Share, Catalog Schedule &amp; Artist Concentration — Super-Engine #59 · 1,940 Fns!!)">Music Catalog</button>
         <button id="open-lifeset-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="lifeset-panel" title="Audit Institutional Life-Settlement, Longevity-Swap &amp; Mortality-Bond Actuarial Models (PV Death Benefits / Future Premiums Bridge, FV/Face Discipline, Weighted-Average Life Expectancy [LE], Actual-to-Expected [A/E] Mortality Ratio, Valuation IRR, COI Drag, Premium Reserve Runway, Credit Facility LTV, Fund NAV &amp; Carrier Concentration — LANDMARK Super-Engine #60 · 1,950 Fns!!)">Life Settlements</button>
         <button id="open-eca-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="eca-panel" title="Audit Institutional Export-Credit Agency (ECA) &amp; Sovereign-Guaranteed Project-Bond Models (OECD 85% Cover Cap, 15% Buyer Cash Down Payment, CIRR + Margin + ECA Premium All-In Funding Cost, ADSCR/LLCR, DSRA Months, Political-Risk Cover, Sovereign 5Y CDS, OECD Repayment Tenor &amp; Multi-ECA Syndicate Schedule — Super-Engine #61 · 1,960 Fns!!)">ECA Project Bond</button>
+        <button id="open-stadium-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="stadium-panel" title="Audit Institutional Sports-Media, Stadium-Financing &amp; Broadcast-Rights Securitization Models (Broadcast/Matchday/Suites/Naming Revenue Bridge, Player Payroll-to-Revenue Cap, Stadium Bond DSCR, Franchise LTV &amp; Debt/EBITDA, Media Contract Remaining Term, DSRA Months, Attendance/Suite Occupancy &amp; Broadcast Contract Schedule — Super-Engine #62 · 1,970 Fns!!)">Sports Stadium</button>
         <button id="open-dealroom-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="dealroom-panel" title="Run Unified 100-Pillar Institutional IC Deal-Room Diligence Suite &amp; Composite Score">IC Deal-Room Suite</button>
         <button id="open-model-diff-btn" class="mini-btn" type="button" title="Compare Excel Model v1 vs v2 cell-by-cell & formula-by-formula">Excel v1 vs v2 Diff</button>
         <button id="rollover-btn" class="mini-btn hidden" type="button">Compare Prior Q3 (Rollover)</button>
@@ -5483,6 +5484,37 @@
       </div>
     </section>
 
+    <!-- v18.7.0 (1,970 CANONICAL FUNCTIONS · 62nd ENTERPRISE SUPER-ENGINE!!): Interactive Sports-Media, Stadium-Financing & Broadcast-Rights Securitization Drawer -->
+    <section id="stadium-panel" class="panel stadium-panel hidden" role="region" aria-label="Institutional Sports-Media, Stadium-Financing &amp; Broadcast-Rights Audit">
+      <div class="panel-head">
+        <div class="pane-controls">
+          <h2>Sports-Media, Stadium-Financing &amp; Broadcast-Rights Audit</h2>
+          <span id="stadium-summary" class="mono-sm" aria-live="polite"></span>
+        </div>
+        <div class="pane-controls">
+          <button id="stadium-export-xlsx-btn" class="mini-btn" type="button" disabled>Stadium .xlsx</button>
+          <button id="stadium-copy-md-btn" class="mini-btn" type="button" disabled>Copy Stadium Memo</button>
+          <button id="close-stadium-btn" class="mini-btn" type="button">Close</button>
+        </div>
+      </div>
+      <div id="stadium-summary-grid" class="covenants-grid"></div>
+      <div class="table-wrap">
+        <table class="audit-table">
+          <thead>
+            <tr>
+              <th>ID</th>
+              <th>Franchise Revenue Bridge, Player Payroll Cap, Stadium DSCR, Franchise LTV &amp; Debt/EBITDA, Media Term, DSRA Runway, Attendance &amp; Broadcast Contract Schedule</th>
+              <th>Expected</th>
+              <th>Actual</th>
+              <th>Cells</th>
+              <th>Status</th>
+            </tr>
+          </thead>
+          <tbody id="stadium-checks-tbody"></tbody>
+        </table>
+      </div>
+    </section>
+
     <!-- v3.0.0 / v12.2.0: Unified 100-Pillar Institutional IC Deal-Room Diligence Suite Drawer (100×1% = 100% EXACT!) -->
     <section id="dealroom-panel" class="panel dealroom-panel hidden">
       <div class="panel-head">
@@ -5758,7 +5790,7 @@
   </div>
 
   <footer class="footer">
-    <div><strong>Crossfoot v18.6.0</strong> &mdash; Automated mathematical tie-out (not a GAAP audit opinion or attestation). 100% client-side verification (<code>CSP connect-src 'none'</code>).</div>
+    <div><strong>Crossfoot v18.7.0</strong> &mdash; Automated mathematical tie-out (not a GAAP audit opinion or attestation). 100% client-side verification (<code>CSP connect-src 'none'</code>).</div>
   </footer>
 
   <script type="module" src="./main.js"></script>
