@@ -367,6 +367,9 @@ import {
   formatPharmaRoyaltyMoney,
   renderPharmaRoyaltyRnpvMarkdown,
   runPharmaRoyaltyRnpvAudit,
+  formatTaxEqMoney,
+  renderTaxEquityFlipMarkdown,
+  runTaxEquityFlipAudit,
   formatChemUnitMoney,
   buildSaasAuditMemoMarkdown,
   buildSignOffLedgerCsv,
@@ -634,6 +637,7 @@ import {
   type CreDebtAuditReport,
   type ShipDebtAuditReport,
   type PharmaRoyaltyAuditReport,
+  type TaxEquityFlipAuditReport,
   type ReviewerSignOff,
   type RoundingMode,
   type SaasCohortAuditReport,
@@ -791,6 +795,7 @@ import {
   exportCreDebtConstructionAuditXlsx,
   exportShippingFleetDebtAuditXlsx,
   exportPharmaRoyaltyRnpvAuditXlsx,
+  exportTaxEquityFlipAuditXlsx,
   exportSaasCohortAuditXlsx,
   exportSensitivityXlsx,
   exportSurgicalAuditedXlsx,
@@ -1037,6 +1042,7 @@ interface StudioState {
   creDebtReport: CreDebtAuditReport | null;
   shippingReport: ShipDebtAuditReport | null;
   royaltyReport: PharmaRoyaltyAuditReport | null;
+  taxEqReport: TaxEquityFlipAuditReport | null;
   dealRoomReport: DealRoomDiligenceReport | null;
   activeExcelRiskKind: string | null;
   excelRiskCursor: number;
@@ -1226,6 +1232,7 @@ const state: StudioState = {
   creDebtReport: null,
   shippingReport: null,
   royaltyReport: null,
+  taxEqReport: null,
   dealRoomReport: null,
   activeExcelRiskKind: null,
   excelRiskCursor: 0,
@@ -1985,6 +1992,8 @@ async function switchActiveBinderDoc(idx: number): Promise<void> {
   resetShippingCopyState();
   state.royaltyReport = null;
   resetRoyaltyCopyState();
+  state.taxEqReport = null;
+  resetTaxEqCopyState();
   divRecapCopyGen++;
   if (divRecapCopyTimer) {
     clearTimeout(divRecapCopyTimer);
@@ -2209,6 +2218,8 @@ async function loadSamplePack(packId: string, opts?: { preserveBanner?: boolean 
   resetShippingCopyState();
   state.royaltyReport = null;
   resetRoyaltyCopyState();
+  state.taxEqReport = null;
+  resetTaxEqCopyState();
   document.getElementById("binder-panel")?.classList.add("hidden");
   document.getElementById("model-diff-panel")?.classList.add("hidden");
   document.getElementById("export-model-diff-xlsx-btn")?.classList.add("hidden");
@@ -2540,6 +2551,12 @@ function recomputeReportAndRender(): void {
     else {
       state.royaltyReport = null;
       resetRoyaltyCopyState();
+    }
+    const taxEqPanelSolo = document.getElementById("taxeq-panel");
+    if (taxEqPanelSolo && !taxEqPanelSolo.classList.contains("hidden")) recomputeAndRenderTaxEqPanel();
+    else {
+      state.taxEqReport = null;
+      resetTaxEqCopyState();
     }
     return;
   }
@@ -3490,6 +3507,13 @@ function recomputeReportAndRender(): void {
   } else {
     state.royaltyReport = null;
     resetRoyaltyCopyState();
+  }
+  const taxEqPanel = document.getElementById("taxeq-panel");
+  if (taxEqPanel && !taxEqPanel.classList.contains("hidden")) {
+    recomputeAndRenderTaxEqPanel();
+  } else {
+    state.taxEqReport = null;
+    resetTaxEqCopyState();
   }
   // RT11-15: Keep #ixbrl-facts-view synced on materiality/rounding/recipe changes!
   if (state.ixbrlResult) {
@@ -4719,6 +4743,8 @@ function resetByodSessionState(): void {
   resetShippingCopyState();
   state.royaltyReport = null;
   resetRoyaltyCopyState();
+  state.taxEqReport = null;
+  resetTaxEqCopyState();
   document.getElementById("binder-panel")?.classList.add("hidden");
   document.getElementById("model-diff-panel")?.classList.add("hidden");
   document.getElementById("export-model-diff-xlsx-btn")?.classList.add("hidden");
@@ -5732,6 +5758,7 @@ function wireEvents(): void {
       closeCreDebtPanel();
       closeShippingPanel();
       closeRoyaltyPanel();
+      closeTaxEqPanel();
       return;
     }
 
@@ -6422,6 +6449,7 @@ function wireEvents(): void {
   wireCreDebtPanelEvents();
   wireShippingPanelEvents();
   wireRoyaltyPanelEvents();
+  wireTaxEqPanelEvents();
   wireDealRoomPanelEvents();
   wireManualSnipDrag();
 }
@@ -6592,6 +6620,8 @@ function resetSensitivityAndRiskUi(): void {
   resetShippingCopyState();
   state.royaltyReport = null;
   resetRoyaltyCopyState();
+  state.taxEqReport = null;
+  resetTaxEqCopyState();
   state.dealRoomReport = null;
   lastSensWorkbookFileName = "";
   const sensPanel = document.getElementById("sensitivity-panel");
@@ -8741,6 +8771,20 @@ function resetSensitivityAndRiskUi(): void {
   if (royGrid) clearChildren(royGrid);
   const royTbody = document.getElementById("royalty-checks-tbody");
   if (royTbody) clearChildren(royTbody);
+  document.getElementById("taxeq-panel")?.classList.add("hidden");
+  document.getElementById("open-taxeq-btn")?.setAttribute("aria-expanded", "false");
+  state.taxEqReport = null;
+  const teSummary = document.getElementById("taxeq-summary");
+  if (teSummary) teSummary.textContent = "";
+  const teExpBtn = document.getElementById("taxeq-export-xlsx-btn") as HTMLButtonElement | null;
+  if (teExpBtn) teExpBtn.disabled = true;
+  const teCopyBtn = document.getElementById("taxeq-copy-md-btn") as HTMLButtonElement | null;
+  resetTaxEqCopyState();
+  if (teCopyBtn) teCopyBtn.disabled = true;
+  const teGrid = document.getElementById("taxeq-summary-grid");
+  if (teGrid) clearChildren(teGrid);
+  const teTbody = document.getElementById("taxeq-checks-tbody");
+  if (teTbody) clearChildren(teTbody);
   const autoGrid = document.getElementById("auto-summary-grid");
   if (autoGrid) clearChildren(autoGrid);
   const autoTbody = document.getElementById("auto-checks-tbody");
@@ -43363,6 +43407,253 @@ function wireRoyaltyPanelEvents(): void {
       if (gen === royaltyCopyGen) {
         copyMdBtn.textContent = "Copy Royalty Memo";
         showErrorBanner("Clipboard write blocked by browser — download Royalty .xlsx instead.");
+      }
+    }
+  });
+}
+
+// ── v16.6.0 (1,790 CANONICAL FNS · 44th ENTERPRISE SUPER-ENGINE): Renewable Energy & Tax-Equity Partnership Flip (IRS Rev. Proc. 2007-65) Drawer ──
+let taxEqCopyGen = 0;
+let taxEqCopyTimer: ReturnType<typeof setTimeout> | null = null;
+
+function resetTaxEqCopyState(): void {
+  taxEqCopyGen++;
+  if (taxEqCopyTimer) {
+    clearTimeout(taxEqCopyTimer);
+    taxEqCopyTimer = null;
+  }
+  const copyBtn = document.getElementById("taxeq-copy-md-btn");
+  if (copyBtn) copyBtn.textContent = "Copy Tax-Equity Memo";
+}
+
+function closeTaxEqPanel(): void {
+  const panel = document.getElementById("taxeq-panel");
+  const openBtn = document.getElementById("open-taxeq-btn");
+  if (panel) panel.classList.add("hidden");
+  if (openBtn) openBtn.setAttribute("aria-expanded", "false");
+  resetTaxEqCopyState();
+}
+
+function recomputeAndRenderTaxEqPanel(): void {
+  const summaryEl = document.getElementById("taxeq-summary");
+  const gridEl = document.getElementById("taxeq-summary-grid");
+  const tbody = document.getElementById("taxeq-checks-tbody");
+  const exportBtn = document.getElementById("taxeq-export-xlsx-btn") as HTMLButtonElement | null;
+  const copyBtn = document.getElementById("taxeq-copy-md-btn") as HTMLButtonElement | null;
+  if (!summaryEl || !gridEl || !tbody) return;
+  resetTaxEqCopyState();
+  clearChildren(gridEl);
+  clearChildren(tbody);
+
+  const activePdfRaw = state.pdfModel && (state.pdfModel.tables.length > 0 || state.pdfModel.narrativeClaims.length > 0) ? state.pdfModel : undefined;
+  const activePdf = activePdfRaw
+    ? applyTableScaleOverrides(activePdfRaw, state.tableScaleOverrides, state.roundingMode)
+    : undefined;
+  if (!state.xlsxModel && !activePdf) {
+    summaryEl.textContent = "Upload an Excel (.xlsx / .csv) or PDF Renewable Energy / Tax-Equity Partnership Flip model first.";
+    if (exportBtn) exportBtn.disabled = true;
+    if (copyBtn) copyBtn.disabled = true;
+    state.taxEqReport = null;
+    return;
+  }
+
+  const matDollars = Number(state.materialityMicro) / 1_000_000;
+  const matSelectEl = document.getElementById("materiality-select") as HTMLSelectElement | null;
+  const explicitZeroMat = Boolean(matSelectEl && matSelectEl.value === "custom" && matDollars === 0);
+  const report = runTaxEquityFlipAudit({
+    xlsxModel: state.xlsxModel ?? undefined,
+    pdfModel: activePdf,
+    options: { materiality: matDollars > 0 ? matDollars : explicitZeroMat ? 0 : undefined },
+  });
+  state.taxEqReport = report;
+
+  if (report.overallStatus === "INCOMPLETE") {
+    summaryEl.textContent = report.warnings[0] || "No Institutional Renewable Energy / Tax-Equity Flip model detected.";
+    if (exportBtn) exportBtn.disabled = true;
+    if (copyBtn) copyBtn.disabled = true;
+    return;
+  }
+  if (exportBtn) exportBtn.disabled = false;
+  if (copyBtn) copyBtn.disabled = false;
+
+  const m = report.metrics;
+  const ccy = m.currency || "USD";
+  const fm = (v?: number) => (v !== undefined && Number.isFinite(v) ? formatTaxEqMoney(v, ccy) : "—");
+  const fp = (v?: number) => (v !== undefined && Number.isFinite(v) ? `${v.toFixed(2)}%` : "—");
+  const fx = (v?: number) => (v !== undefined && Number.isFinite(v) ? `${v.toFixed(2)}x` : "—");
+  const warnSuffix = report.warnings.length > 0 ? ` · ⚠ ${report.warnings.length} note${report.warnings.length === 1 ? "" : "s"}` : "";
+  summaryEl.textContent = `Tax-Equity Flip ${m.taxEqScore}/100 (${m.taxEqGrade}) · ${report.overallStatus} · Pre/Post ${fp(m.tePreFlipTaxPct)}/${fp(m.tePostFlipTaxPct)} · Flip IRR ${fp(m.targetFlipIrrPct)} · ITC ${fm(m.totalItcAmount)} · BL DSCR ${fx(m.backLeverageDscrX)} · ${report.passCount} Pass · ${report.warningCount} Watch · ${report.failCount} Fail${warnSuffix}`;
+
+  const cardSt = (list: TaxEquityFlipAuditReport["checks"]): "PASS" | "WARNING" | "FAIL" | "N/A" =>
+    list.length === 0 ? "N/A" : list.some((c) => c.status === "FAIL") ? "FAIL" : list.some((c) => c.status === "WARNING") ? "WARNING" : "PASS";
+  const addCard = (title: string, status: "PASS" | "WARNING" | "FAIL" | "N/A", lines: string[]) => {
+    const card = el("div", "covenant-card");
+    const head = el("div", "covenant-card-head");
+    head.appendChild(el("strong", "", title));
+    head.appendChild(
+      el(
+        "span",
+        `sev-badge ${status === "FAIL" ? "sev-red" : status === "WARNING" ? "sev-amber" : status === "N/A" ? "" : "sev-green"}`,
+        status === "WARNING" ? "WATCH" : status,
+      ),
+    );
+    card.appendChild(head);
+    for (const ln of lines) card.appendChild(el("div", "mono-sm", ln));
+    gridEl.appendChild(card);
+  };
+
+  const cErr = report.checks.filter((c) => c.kind === "TAXEQ_EVAL_ERROR");
+  const cFlip = report.checks.filter((c) => c.kind === "TAXEQ_REVPROC_FLIP");
+  const cCred = report.checks.filter((c) => c.kind === "TAXEQ_CREDITS_BASIS");
+  const cHlbv = report.checks.filter((c) => c.kind === "TAXEQ_HLBV_DSCR");
+  const cSched = report.checks.filter((c) => c.kind === "TAXEQ_PROJECT_SCHEDULE");
+
+  if (cErr.length > 0) {
+    addCard("Formula Integrity Gate", "FAIL", [
+      `${cErr.length} live formula error${cErr.length === 1 ? "" : "s"} detected on Tax-Equity Flip sheets`,
+      "Rev. Proc. 2007-65 tax opinions & HLBV schedules cannot close until broken formulas are fixed",
+    ]);
+  }
+  addCard("IRS Rev. Proc. 2007-65 Flip", cardSt(cFlip), [
+    `Pre-Flip: ${fp(m.tePreFlipTaxPct)} TE / ${fp(m.sponsorPreFlipTaxPct)} Sponsor · Post-Flip: ${fp(m.tePostFlipTaxPct)} TE`,
+    `Flip IRR: ${fp(m.targetFlipIrrPct)} · Flip Year: ${m.expectedFlipYears !== undefined ? `${m.expectedFlipYears.toFixed(1)} yrs` : "—"} · Sponsor Share: ${fp(m.sponsorEquitySharePct)}`,
+  ]);
+  addCard("IRA ITC / PTC & §50(c) Basis", cardSt(cCred), [
+    `CapEx: ${fm(m.totalProjectCapex)} · ITC: ${fm(m.totalItcAmount)} (${fp(m.itcRatePct)}) · MACRS Basis: ${fm(m.macrsDepreciableBasis)}`,
+    `TE Contrib: ${fm(m.teContribution)} (${fx(m.teContributionPerCreditX)}) · Sponsor Eq: ${fm(m.sponsorEquity)}`,
+  ]);
+  addCard("HLBV, DRO & Back-Lev DSCR", cardSt(cHlbv), [
+    `HLBV End Cap: ${fm(m.hlbvEndCapital)} · DRO Cap: ${fp(m.droCapPct)}`,
+    `Back-Lev DSCR: ${fx(m.backLeverageDscrX)} · P99 DSCR: ${fx(m.p99DscrX)}`,
+  ]);
+  if (cSched.length > 0) {
+    addCard("Portfolio Project Schedule", cardSt(cSched), [
+      `Projects: ${m.projectCount} · Schedule CapEx: ${fm(m.scheduleTotalCapex)}`,
+      `Schedule TE Contrib: ${fm(m.scheduleTotalTeContribution)} · ITC: ${fm(m.scheduleTotalItc)}`,
+    ]);
+  }
+
+  const fmtVal = (v: number | undefined, unit: TaxEquityFlipAuditReport["checks"][number]["unit"], c: string) => {
+    if (v === undefined || !Number.isFinite(v)) return "—";
+    if (unit === "PCT") return `${v.toFixed(2)}%`;
+    if (unit === "X") return `${v.toFixed(2)}x`;
+    if (unit === "YRS") return `${v.toFixed(1)} yrs`;
+    if (unit === "MWH") return `${v.toFixed(0)} MWh`;
+    if (unit === "RATE_MWH") return `${c} ${v.toFixed(2)}/MWh`;
+    return formatTaxEqMoney(v, c);
+  };
+
+  const validSheetNames = new Set((state.xlsxModel?.sheets ?? []).map((s) => s.name.toLowerCase()));
+  for (const c of report.checks) {
+    const tr = el("tr");
+    tr.appendChild(el("td", "mono-sm", c.id));
+    const tdDesc = el("td");
+    tdDesc.appendChild(el("div", "fw-600", c.title));
+    tdDesc.appendChild(el("div", "mono-sm muted", c.detail));
+    tr.appendChild(tdDesc);
+    tr.appendChild(el("td", "mono-sm", fmtVal(c.expectedValue, c.unit, c.currency || ccy)));
+    tr.appendChild(el("td", "mono-sm", fmtVal(c.actualValue, c.unit, c.currency || ccy)));
+    const tdRefs = el("td");
+    const seenRefKeys = new Set<string>();
+    const uniqRefs = c.refs.filter((r) => {
+      const k = `${r.sourceKind ?? "xlsx"}:${r.sheet}!${r.address}`;
+      if (seenRefKeys.has(k)) return false;
+      seenRefKeys.add(k);
+      return true;
+    });
+    if (uniqRefs.length === 0) {
+      tdRefs.appendChild(el("span", "mono-sm muted", "—"));
+    } else {
+      uniqRefs.forEach((r, idx) => {
+        if (idx > 0) tdRefs.appendChild(document.createTextNode(" "));
+        if (r.sourceKind !== "pdf" && validSheetNames.has(r.sheet.toLowerCase())) {
+          const btn = el("button", "cell-jump-btn mono-sm", `${r.sheet}!${r.address}`);
+          btn.type = "button";
+          btn.addEventListener("click", () => jumpToWorkbookCell(r.sheet, r.address));
+          tdRefs.appendChild(btn);
+        } else {
+          const refText = r.sourceKind === "pdf" ? `${r.sheet} (${r.address})` : `${r.sheet}!${r.address}`;
+          tdRefs.appendChild(el("span", "mono-sm muted", refText));
+        }
+      });
+    }
+    tr.appendChild(tdRefs);
+    const tdSt = el("td");
+    tdSt.appendChild(
+      el(
+        "span",
+        `sev-badge ${c.status === "FAIL" ? "sev-red" : c.status === "WARNING" ? "sev-amber" : "sev-green"}`,
+        c.status === "WARNING" ? "WATCH" : c.status,
+      ),
+    );
+    tr.appendChild(tdSt);
+    tbody.appendChild(tr);
+  }
+}
+
+function wireTaxEqPanelEvents(): void {
+  const openBtn = document.getElementById("open-taxeq-btn");
+  const closeBtn = document.getElementById("close-taxeq-btn");
+  const panel = document.getElementById("taxeq-panel");
+  const exportXlsxBtn = document.getElementById("taxeq-export-xlsx-btn");
+  const copyMdBtn = document.getElementById("taxeq-copy-md-btn");
+
+  openBtn?.addEventListener("click", () => {
+    if (!panel) return;
+    const isHidden = panel.classList.contains("hidden");
+    if (isHidden) {
+      panel.classList.remove("hidden");
+      openBtn.setAttribute("aria-expanded", "true");
+      recomputeAndRenderTaxEqPanel();
+    } else {
+      closeTaxEqPanel();
+    }
+  });
+  closeBtn?.addEventListener("click", () => closeTaxEqPanel());
+
+  exportXlsxBtn?.addEventListener("click", () => {
+    if (!state.taxEqReport) recomputeAndRenderTaxEqPanel();
+    if (!state.taxEqReport || state.taxEqReport.overallStatus === "INCOMPLETE") return;
+    try {
+      const bytes = exportTaxEquityFlipAuditXlsx(state.taxEqReport, state.engagement);
+      const base =
+        state.taxEqReport.sourceName
+          .replace(/\.(?:xlsx|csv|tsv|pdf)$/i, "")
+          .replace(/[^A-Za-z0-9._-]+/g, "_")
+          .replace(/^\.+/, "")
+          .slice(0, 48) || "tax_equity_flip";
+      triggerDownload(bytes, `${base}_TaxEquity_Flip_Audit.xlsx`, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+    } catch (err) {
+      showErrorBanner(`Tax-Equity .xlsx export failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  });
+
+  copyMdBtn?.addEventListener("click", async () => {
+    if (!state.taxEqReport) recomputeAndRenderTaxEqPanel();
+    if (!state.taxEqReport || state.taxEqReport.overallStatus === "INCOMPLETE") return;
+    const gen = ++taxEqCopyGen;
+    if (taxEqCopyTimer) {
+      clearTimeout(taxEqCopyTimer);
+      taxEqCopyTimer = null;
+    }
+    const md = renderTaxEquityFlipMarkdown(state.taxEqReport, state.engagement)
+      .replace(/\r\n?/g, "\n")
+      .replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f\u00AD\u061C\u200B-\u200F\u2028-\u202E\u2060-\u2069\uFEFF]/g, "?");
+    copyMdBtn.textContent = "Copy Tax-Equity Memo";
+    try {
+      await navigator.clipboard.writeText(md);
+      if (gen !== taxEqCopyGen || panel?.classList.contains("hidden")) return;
+      copyMdBtn.textContent = "Copied Tax-Equity Memo ✓";
+      if (taxEqCopyTimer) clearTimeout(taxEqCopyTimer);
+      taxEqCopyTimer = setTimeout(() => {
+        if (gen !== taxEqCopyGen) return;
+        copyMdBtn.textContent = "Copy Tax-Equity Memo";
+        taxEqCopyTimer = null;
+      }, 2000);
+    } catch {
+      if (gen === taxEqCopyGen) {
+        copyMdBtn.textContent = "Copy Tax-Equity Memo";
+        showErrorBanner("Clipboard write blocked by browser — download Tax-Equity .xlsx instead.");
       }
     }
   });

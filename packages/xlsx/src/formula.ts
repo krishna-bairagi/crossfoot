@@ -18252,9 +18252,10 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     // REGEXTEST, REGEXEXTRACT, REGEXREPLACE, SINGLE, ASC, JIS, RAND, RANDBETWEEN, RANDARRAY,
     // FORECAST.ETS, FORECAST.ETS.CONFINT, FORECAST.ETS.SEASONALITY, FORECAST.ETS.STAT!
     case "LAMBDA":
+    case "COM.MICROSOFT.LAMBDA":
     case "LEGACY.LAMBDA": {
       if (args.length < 1 || args.length > 254) return { status: "ERROR", errorCode: "#VALUE!" };
-      if (fn === "LEGACY.LAMBDA" && args[args.length - 1]!.kind === "empty_arg") {
+      if ((fn === "LEGACY.LAMBDA" || fn === "COM.MICROSOFT.LAMBDA") && args[args.length - 1]!.kind === "empty_arg") {
         return { status: "ERROR", errorCode: "#VALUE!" };
       }
       const params: string[] = [];
@@ -18285,9 +18286,10 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     }
     case "ISOMITTED":
     case "ISOMITTED_ADD":
+    case "COM.MICROSOFT.ISOMITTED":
     case "LEGACY.ISOMITTED": {
       if (args.length !== 1) return { status: "ERROR", errorCode: "#VALUE!" };
-      if (fn === "ISOMITTED_ADD" && has3dRef(args[0]!, ctx, 0, true)) return { status: "ERROR", errorCode: "#VALUE!" };
+      if ((fn === "ISOMITTED_ADD" || fn === "COM.MICROSOFT.ISOMITTED") && has3dRef(args[0]!, ctx, 0, true)) return { status: "ERROR", errorCode: "#VALUE!" };
       const a = args[0]!;
       if (a.kind === "empty_arg") return { status: "OK", value: true };
       if (a.kind === "name") {
@@ -18301,10 +18303,11 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     }
     case "MAP":
     case "MAP_ADD":
+    case "COM.MICROSOFT.MAP":
     case "LEGACY.MAP": {
       if (args.length < 2) return { status: "ERROR", errorCode: "#VALUE!" };
       const isLegMap = fn === "LEGACY.MAP";
-      const isAddMap = fn === "MAP_ADD";
+      const isAddMap = fn === "MAP_ADD" || fn === "COM.MICROSOFT.MAP";
       if (isAddMap && args.some((a) => has3dRef(a, ctx, 0, true))) return { status: "ERROR", errorCode: "#VALUE!" };
       const arrCount = args.length - 1;
       const mats: Array<{ matrix: EvalScalar[][]; matrixErrors?: Record<string, string> }> = [];
@@ -18366,10 +18369,11 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     }
     case "REDUCE":
     case "REDUCE_ADD":
+    case "COM.MICROSOFT.REDUCE":
     case "LEGACY.REDUCE": {
       if (args.length !== 3) return { status: "ERROR", errorCode: "#VALUE!" };
       const isLegRed = fn === "LEGACY.REDUCE";
-      const isAddRed = fn === "REDUCE_ADD";
+      const isAddRed = fn === "REDUCE_ADD" || fn === "COM.MICROSOFT.REDUCE";
       if (isAddRed && args.some((a) => has3dRef(a, ctx, 0, true))) return { status: "ERROR", errorCode: "#VALUE!" };
       if (isLegRed && args[0]!.kind === "empty_arg") return { status: "ERROR", errorCode: "#VALUE!" };
       const omittedInit = args[0]!.kind === "empty_arg";
@@ -18441,10 +18445,11 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     }
     case "SCAN":
     case "SCAN_ADD":
+    case "COM.MICROSOFT.SCAN":
     case "LEGACY.SCAN": {
       if (args.length !== 3) return { status: "ERROR", errorCode: "#VALUE!" };
       const isLegScan = fn === "LEGACY.SCAN";
-      const isAddScan = fn === "SCAN_ADD";
+      const isAddScan = fn === "SCAN_ADD" || fn === "COM.MICROSOFT.SCAN";
       if (isAddScan && args.some((a) => has3dRef(a, ctx, 0, true))) return { status: "ERROR", errorCode: "#VALUE!" };
       if (isLegScan && args[0]!.kind === "empty_arg") return { status: "ERROR", errorCode: "#VALUE!" };
       const omittedInit = args[0]!.kind === "empty_arg";
@@ -18525,6 +18530,7 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
             row.push(null);
           } else if (isNonScalarLambdaResult(acc)) {
             matrixErrors[`${r},${c}`] = "#CALC!";
+            acc = { status: "ERROR", errorCode: "#CALC!" };
             row.push(null);
           } else if (acc.matrixErrors?.["0,0"]) {
             // RT150-01: Preserve 1x1 matrixErrors in SCAN!
@@ -18547,14 +18553,16 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     }
     case "BYROW":
     case "BYROW_ADD":
+    case "COM.MICROSOFT.BYROW":
     case "LEGACY.BYROW":
     case "BYCOL":
     case "BYCOL_ADD":
+    case "COM.MICROSOFT.BYCOL":
     case "LEGACY.BYCOL": {
       if (args.length !== 2) return { status: "ERROR", errorCode: "#VALUE!" };
       const isLegBy = fn.startsWith("LEGACY.");
-      const isAddBy = fn.endsWith("_ADD");
-      const isByRow = fn === "BYROW" || fn === "BYROW_ADD" || fn === "LEGACY.BYROW";
+      const isAddBy = fn.endsWith("_ADD") || fn.startsWith("COM.MICROSOFT.");
+      const isByRow = fn === "BYROW" || fn === "BYROW_ADD" || fn === "COM.MICROSOFT.BYROW" || fn === "LEGACY.BYROW";
       if (isAddBy && args.some((a) => has3dRef(a, ctx, 0, true))) return { status: "ERROR", errorCode: "#VALUE!" };
       if ((isLegBy || isAddBy) && args[0]!.kind === "empty_arg") return { status: "ERROR", errorCode: "#VALUE!" };
       const gm = getRangeMatrix(args[0]!, ctx, { allowErrors: true, allowTopLevelError: !isAddBy });
@@ -18633,10 +18641,11 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     }
     case "MAKEARRAY":
     case "MAKEARRAY_ADD":
+    case "COM.MICROSOFT.MAKEARRAY":
     case "LEGACY.MAKEARRAY": {
       if (args.length !== 3) return { status: "ERROR", errorCode: "#VALUE!" };
       const isLegMa = fn === "LEGACY.MAKEARRAY";
-      const isAddMa = fn === "MAKEARRAY_ADD";
+      const isAddMa = fn === "MAKEARRAY_ADD" || fn === "COM.MICROSOFT.MAKEARRAY";
       if (isAddMa && args.some((a) => has3dRef(a, ctx, 0, true))) return { status: "ERROR", errorCode: "#VALUE!" };
       if (isAddMa && (args[0]!.kind === "empty_arg" || args[1]!.kind === "empty_arg" || args[2]!.kind === "empty_arg")) {
         return { status: "ERROR", errorCode: "#VALUE!" };
@@ -18702,10 +18711,11 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     }
     case "TRIMRANGE":
     case "TRIMRANGE_ADD":
+    case "COM.MICROSOFT.TRIMRANGE":
     case "LEGACY.TRIMRANGE": {
       if (args.length < 1 || args.length > 3) return { status: "ERROR", errorCode: "#VALUE!" };
       const isLegTrim = fn === "LEGACY.TRIMRANGE";
-      const isAddTrim = fn === "TRIMRANGE_ADD";
+      const isAddTrim = fn === "TRIMRANGE_ADD" || fn === "COM.MICROSOFT.TRIMRANGE";
       if (isAddTrim && args.some((a) => has3dRef(a, ctx, 0, true))) return { status: "ERROR", errorCode: "#VALUE!" };
       if ((isLegTrim || isAddTrim) && args[0]!.kind === "empty_arg") return { status: "ERROR", errorCode: "#VALUE!" };
       const gm = getRangeMatrix(args[0]!, ctx, { allowErrors: true, allowTopLevelError: !isAddTrim });
@@ -18961,10 +18971,11 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     }
     case "SINGLE":
     case "SINGLE_ADD":
+    case "COM.MICROSOFT.SINGLE":
     case "LEGACY.SINGLE": {
       if (args.length !== 1) return { status: "ERROR", errorCode: "#VALUE!" };
-      const isLegSingle = fn === "LEGACY.SINGLE" || fn === "SINGLE_ADD";
-      if (fn === "SINGLE_ADD" && has3dRef(args[0]!, ctx, 0, true)) return { status: "ERROR", errorCode: "#VALUE!" };
+      const isLegSingle = fn === "LEGACY.SINGLE" || fn === "SINGLE_ADD" || fn === "COM.MICROSOFT.SINGLE";
+      if ((fn === "SINGLE_ADD" || fn === "COM.MICROSOFT.SINGLE") && has3dRef(args[0]!, ctx, 0, true)) return { status: "ERROR", errorCode: "#VALUE!" };
       if (isLegSingle && args[0]!.kind === "empty_arg") return { status: "ERROR", errorCode: "#VALUE!" };
       // RT25-21 + RT98-13(c): Proper implicit intersection; on LEGACY.SINGLE reject 2D ranges or 1D ranges without matching currentRow/currentCol with #VALUE!
       const refNode = resolveAstToRefNode(args[0]!, ctx, ctx._refDepth);
@@ -21045,7 +21056,7 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
               }
               return false;
             }
-            if ((baseFn === "VSTACK" || baseFn === "HSTACK" || baseFn === "TOCOL" || baseFn === "TOROW" || baseFn === "TAKE" || baseFn === "DROP" || baseFn === "CHOOSEROWS" || baseFn === "CHOOSECOLS" || baseFn === "WRAPROWS" || baseFn === "WRAPCOLS") && n.args.length >= 1) {
+            if ((baseFn === "VSTACK" || baseFn === "HSTACK" || baseFn === "TOCOL" || baseFn === "TOROW" || baseFn === "TAKE" || baseFn === "DROP" || baseFn === "CHOOSEROWS" || baseFn === "CHOOSECOLS" || baseFn === "WRAPROWS" || baseFn === "WRAPCOLS" || baseFn === "TRIMRANGE" || baseFn === "SINGLE") && n.args.length >= 1) {
               return isDateExpr(n.args[0]!, depth + 1, seenNames, letDates);
             }
             if (baseFn === "LET" && n.args.length >= 3 && n.args.length % 2 === 1) {
@@ -21487,11 +21498,12 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     }
     case "GROUPBY":
     case "GROUPBY_ADD":
+    case "COM.MICROSOFT.GROUPBY":
     case "LEGACY.GROUPBY":
     case "PIVOTBY":
     case "PIVOTBY_ADD":
     case "LEGACY.PIVOTBY": {
-      const isAddGb = fn.endsWith("_ADD");
+      const isAddGb = fn.endsWith("_ADD") || fn.startsWith("COM.MICROSOFT.");
       if (isAddGb && args.some((a) => has3dRef(a, ctx, 0, true))) return { status: "ERROR", errorCode: "#VALUE!" };
       const strictLegacy = fn.startsWith("LEGACY.") || isAddGb;
       const baseGb = fn.startsWith("PIVOTBY") || fn.endsWith("PIVOTBY") ? "PIVOTBY" : "GROUPBY";
@@ -23539,11 +23551,11 @@ function isNonScalarLambdaResult(res: EvalResult): boolean {
 function collectIsOmittedParamNames(node: ExprNode, out = new Set<string>(), shadowed = new Set<string>()): Set<string> {
   switch (node.kind) {
     case "call": {
-      if ((node.fn === "ISOMITTED" || node.fn === "ISOMITTED_ADD" || node.fn === "LEGACY.ISOMITTED") && node.args.length === 1 && node.args[0]!.kind === "name") {
+      if ((node.fn === "ISOMITTED" || node.fn === "ISOMITTED_ADD" || node.fn === "COM.MICROSOFT.ISOMITTED" || node.fn === "LEGACY.ISOMITTED") && node.args.length === 1 && node.args[0]!.kind === "name") {
         const pname = node.args[0]!.name.replace(/^_xlpm\./i, "").toLowerCase();
         if (!shadowed.has(pname)) out.add(pname);
       }
-      if ((node.fn === "LAMBDA" || node.fn === "LEGACY.LAMBDA") && node.args.length >= 1) {
+      if ((node.fn === "LAMBDA" || node.fn === "COM.MICROSOFT.LAMBDA" || node.fn === "LEGACY.LAMBDA") && node.args.length >= 1) {
         const nextShadowed = new Set(shadowed);
         for (let i = 0; i < node.args.length - 1; i++) {
           const p = node.args[i]!;
@@ -25394,7 +25406,7 @@ function parseGroupByFuncArg(
   ctx: EvalContext,
 ): { kind: "eta"; fn: string } | { kind: "lambda"; lambda: ExcelLambdaClosure } | EvalResult {
   if (node.kind === "name") {
-    const up = node.name.replace(/^_xlfn\.|_xlpm\./i, "").toUpperCase().replace(/^LEGACY\./, "");
+    const up = node.name.replace(/^_xlfn\.|_xlpm\./i, "").toUpperCase().replace(/^(?:LEGACY|COM\.MICROSOFT)\./, "");
     const norm = up === "PERCENTOF_ADD" ? "PERCENTOF" : up;
     if (["SUM", "AVERAGE", "COUNT", "COUNTA", "MIN", "MAX", "PRODUCT", "MEDIAN", "PERCENTOF"].includes(norm)) {
       return { kind: "eta", fn: norm };
