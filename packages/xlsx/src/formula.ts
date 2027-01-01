@@ -1497,6 +1497,9 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     // v19.1.0 (2,010 CANONICAL FNS!!): 1-arg COM.MICROSOFT.* trig/inverse-trig/hyperbolic broadcast
     "COM.MICROSOFT.ACOS", "COM.MICROSOFT.ACOSH", "COM.MICROSOFT.ASIN", "COM.MICROSOFT.ASINH",
     "COM.MICROSOFT.ATAN", "COM.MICROSOFT.ATANH", "COM.MICROSOFT.COS", "COM.MICROSOFT.COSH", "COM.MICROSOFT.SIN",
+    // v19.2.0 (2,020 CANONICAL FNS!!): 1-arg COM.MICROSOFT.* hyperbolic/tan/angle/exp/log broadcast
+    "COM.MICROSOFT.SINH", "COM.MICROSOFT.TAN", "COM.MICROSOFT.TANH", "COM.MICROSOFT.DEGREES",
+    "COM.MICROSOFT.RADIANS", "COM.MICROSOFT.EXP", "COM.MICROSOFT.LN", "COM.MICROSOFT.LOG", "COM.MICROSOFT.LOG10",
     // LANDMARK v17.0.0 (1,830 CANONICAL FNS!!): 1-arg COM.MICROSOFT.* Trig/Hyperbolic/Normal broadcast
     "COM.MICROSOFT.COT", "COM.MICROSOFT.COTH", "COM.MICROSOFT.ACOT", "COM.MICROSOFT.ACOTH",
     "COM.MICROSOFT.CSC", "COM.MICROSOFT.CSCH", "COM.MICROSOFT.SEC", "COM.MICROSOFT.SECH",
@@ -1553,6 +1556,8 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     "COM.MICROSOFT.MROUND", "COM.MICROSOFT.QUOTIENT", "COM.MICROSOFT.ERF",
     // v19.1.0 (2,010 CANONICAL FNS!!): 2-arg COM.MICROSOFT.ATAN2 broadcast
     "COM.MICROSOFT.ATAN2",
+    // v19.2.0 (2,020 CANONICAL FNS!!): 2-arg COM.MICROSOFT.LOG broadcast
+    "COM.MICROSOFT.LOG",
     "COM.MICROSOFT.BITAND", "COM.MICROSOFT.BITOR", "COM.MICROSOFT.BITXOR", "COM.MICROSOFT.BITLSHIFT", "COM.MICROSOFT.BITRSHIFT",
     // v17.1.0 (1,840 CANONICAL FNS!!): Multi-arg COM.MICROSOFT.* Chi-Square & F-Distribution broadcast
     "COM.MICROSOFT.CHISQ.DIST", "COM.MICROSOFT.CHISQ.DIST.RT", "COM.MICROSOFT.CHISQ.INV", "COM.MICROSOFT.CHISQ.INV.RT",
@@ -1738,7 +1743,8 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
                 fn === "COM.MICROSOFT.MROUND" ||
                 fn === "COM.MICROSOFT.QUOTIENT" ||
                 fn === "COM.MICROSOFT.ERF" ||
-                fn === "COM.MICROSOFT.ATAN2"
+                fn === "COM.MICROSOFT.ATAN2" ||
+                fn === "COM.MICROSOFT.LOG"
               ? 2
               : 7;
   if (
@@ -1926,6 +1932,15 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       fn === "COM.MICROSOFT.COS" ||
       fn === "COM.MICROSOFT.COSH" ||
       fn === "COM.MICROSOFT.SIN" ||
+      fn === "COM.MICROSOFT.SINH" ||
+      fn === "COM.MICROSOFT.TAN" ||
+      fn === "COM.MICROSOFT.TANH" ||
+      fn === "COM.MICROSOFT.DEGREES" ||
+      fn === "COM.MICROSOFT.RADIANS" ||
+      fn === "COM.MICROSOFT.EXP" ||
+      fn === "COM.MICROSOFT.LN" ||
+      fn === "COM.MICROSOFT.LOG" ||
+      fn === "COM.MICROSOFT.LOG10" ||
       fn === "TO_TEXT_ADD" ||
       fn === "TO_PERCENT_ADD" ||
       fn === "TO_DOLLARS_ADD" ||
@@ -2079,6 +2094,15 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       fn === "COM.MICROSOFT.COS" ||
       fn === "COM.MICROSOFT.COSH" ||
       fn === "COM.MICROSOFT.SIN" ||
+      fn === "COM.MICROSOFT.SINH" ||
+      fn === "COM.MICROSOFT.TAN" ||
+      fn === "COM.MICROSOFT.TANH" ||
+      fn === "COM.MICROSOFT.DEGREES" ||
+      fn === "COM.MICROSOFT.RADIANS" ||
+      fn === "COM.MICROSOFT.EXP" ||
+      fn === "COM.MICROSOFT.LN" ||
+      fn === "COM.MICROSOFT.LOG" ||
+      fn === "COM.MICROSOFT.LOG10" ||
       fn === "TO_TEXT_ADD" ||
       fn === "TO_PERCENT_ADD" ||
       fn === "TO_DOLLARS_ADD" ||
@@ -2145,7 +2169,16 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       fn === "COM.MICROSOFT.ATANH" ||
       fn === "COM.MICROSOFT.COS" ||
       fn === "COM.MICROSOFT.COSH" ||
-      fn === "COM.MICROSOFT.SIN";
+      fn === "COM.MICROSOFT.SIN" ||
+      fn === "COM.MICROSOFT.SINH" ||
+      fn === "COM.MICROSOFT.TAN" ||
+      fn === "COM.MICROSOFT.TANH" ||
+      fn === "COM.MICROSOFT.DEGREES" ||
+      fn === "COM.MICROSOFT.RADIANS" ||
+      fn === "COM.MICROSOFT.EXP" ||
+      fn === "COM.MICROSOFT.LN" ||
+      fn === "COM.MICROSOFT.LOG" ||
+      fn === "COM.MICROSOFT.LOG10";
     // RT175-06: Memoize resolveDefinedName case-insensitively across has3dRef + evaluatedArgs for single-pass broadcast!
     let bcCtx = ctx;
     if (isV174SkipDynBroadcast && ctx.resolveDefinedName) {
@@ -4192,12 +4225,21 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     }
     case "LN":
     case "LN_ADD":
-    case "LEGACY.LN": {
-      const isStrictLn = fn === "LEGACY.LN" || fn === "LN_ADD";
+    case "LEGACY.LN":
+    case "COM.MICROSOFT.LN": {
+      const isComLn = fn === "COM.MICROSOFT.LN";
+      const isStrictLn = fn === "LEGACY.LN" || fn === "LN_ADD" || isComLn;
       if (args.length < 1) return { status: "ERROR", errorCode: "#VALUE!" };
       if (isStrictLn && (args.length !== 1 || args[0]!.kind === "empty_arg")) return { status: "ERROR", errorCode: "#VALUE!" };
       if (fn === "LN_ADD" && (args[0]!.kind === "range" || (args[0]!.kind === "name" && resolveAstToRefNode(args[0]!, ctx)?.kind === "range"))) return { status: "ERROR", errorCode: "#VALUE!" };
-      const a = evaluateAst(args[0]!, ctx);
+      let a: EvalResult;
+      if (isComLn) {
+        const prep = prepareComStatSinglePass(args, ctx);
+        if (!prep.ok) return prep.err;
+        a = evalComScalarSinglePass(args[0]!, prep.evalCtx);
+      } else {
+        a = evaluateAst(args[0]!, ctx);
+      }
       if (a.status !== "OK") return a;
       if (a.lambda || (isStrictLn && (typeof a.value === "boolean" || a.matrix))) return { status: "ERROR", errorCode: "#VALUE!" };
       const n = toArithNum(a.value);
@@ -4207,14 +4249,25 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     }
     case "LOG":
     case "LOG_ADD":
-    case "LEGACY.LOG": {
-      const isStrictLog = fn === "LEGACY.LOG" || fn === "LOG_ADD";
+    case "LEGACY.LOG":
+    case "COM.MICROSOFT.LOG": {
+      const isComLog = fn === "COM.MICROSOFT.LOG";
+      const isStrictLog = fn === "LEGACY.LOG" || fn === "LOG_ADD" || isComLog;
       if (args.length < 1) return { status: "ERROR", errorCode: "#VALUE!" };
       if (isStrictLog && (args.length > 2 || args[0]!.kind === "empty_arg")) return { status: "ERROR", errorCode: "#VALUE!" };
       if (fn === "LOG_ADD" && args.some((a) => a.kind === "range" || (a.kind === "name" && resolveAstToRefNode(a, ctx)?.kind === "range"))) {
         return { status: "ERROR", errorCode: "#VALUE!" };
       }
-      const a = evaluateAst(args[0]!, ctx);
+      let logCtx = ctx;
+      let a: EvalResult;
+      if (isComLog) {
+        const prep = prepareComStatSinglePass(args, ctx);
+        if (!prep.ok) return prep.err;
+        logCtx = prep.evalCtx;
+        a = evalComScalarSinglePass(args[0]!, logCtx);
+      } else {
+        a = evaluateAst(args[0]!, ctx);
+      }
       if (a.status !== "OK") return a;
       if (a.lambda || (isStrictLog && (typeof a.value === "boolean" || a.matrix))) return { status: "ERROR", errorCode: "#VALUE!" };
       const n = toArithNum(a.value);
@@ -4223,7 +4276,7 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
         if (args[1].kind === "empty_arg") {
           if (isStrictLog) return { status: "ERROR", errorCode: "#VALUE!" };
         } else {
-          const b = evaluateAst(args[1], ctx);
+          const b = isComLog ? evalComScalarSinglePass(args[1], logCtx) : evaluateAst(args[1], ctx);
           if (b.status !== "OK") return b;
           if (b.lambda || (isStrictLog && (typeof b.value === "boolean" || b.matrix))) return { status: "ERROR", errorCode: "#VALUE!" };
           base = toArithNum(b.value);
@@ -4237,12 +4290,21 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     }
     case "EXP":
     case "EXP_ADD":
-    case "LEGACY.EXP": {
-      const isStrictExp = fn === "LEGACY.EXP" || fn === "EXP_ADD";
+    case "LEGACY.EXP":
+    case "COM.MICROSOFT.EXP": {
+      const isComExp = fn === "COM.MICROSOFT.EXP";
+      const isStrictExp = fn === "LEGACY.EXP" || fn === "EXP_ADD" || isComExp;
       if (isStrictExp ? args.length !== 1 : args.length < 1) return { status: "ERROR", errorCode: "#VALUE!" };
       if (isStrictExp && args[0]!.kind === "empty_arg") return { status: "ERROR", errorCode: "#VALUE!" };
       if (fn === "EXP_ADD" && (args[0]!.kind === "range" || (args[0]!.kind === "name" && resolveAstToRefNode(args[0]!, ctx)?.kind === "range"))) return { status: "ERROR", errorCode: "#VALUE!" };
-      const a = evaluateAst(args[0]!, ctx);
+      let a: EvalResult;
+      if (isComExp) {
+        const prep = prepareComStatSinglePass(args, ctx);
+        if (!prep.ok) return prep.err;
+        a = evalComScalarSinglePass(args[0]!, prep.evalCtx);
+      } else {
+        a = evaluateAst(args[0]!, ctx);
+      }
       if (a.status !== "OK") return a;
       if (a.lambda || (isStrictExp && (typeof a.value === "boolean" || a.matrix))) return { status: "ERROR", errorCode: "#VALUE!" };
       const n = toArithNum(a.value);
@@ -8939,12 +9001,21 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     }
     case "LOG10":
     case "LOG10_ADD":
-    case "LEGACY.LOG10": {
-      const isStrictL10 = fn === "LEGACY.LOG10" || fn === "LOG10_ADD";
+    case "LEGACY.LOG10":
+    case "COM.MICROSOFT.LOG10": {
+      const isComL10 = fn === "COM.MICROSOFT.LOG10";
+      const isStrictL10 = fn === "LEGACY.LOG10" || fn === "LOG10_ADD" || isComL10;
       if (args.length < 1) return { status: "ERROR", errorCode: "#VALUE!" };
       if (isStrictL10 && (args.length !== 1 || args[0]!.kind === "empty_arg")) return { status: "ERROR", errorCode: "#VALUE!" };
       if (fn === "LOG10_ADD" && (args[0]!.kind === "range" || (args[0]!.kind === "name" && resolveAstToRefNode(args[0]!, ctx)?.kind === "range"))) return { status: "ERROR", errorCode: "#VALUE!" };
-      const r = evaluateAst(args[0]!, ctx);
+      let r: EvalResult;
+      if (isComL10) {
+        const prep = prepareComStatSinglePass(args, ctx);
+        if (!prep.ok) return prep.err;
+        r = evalComScalarSinglePass(args[0]!, prep.evalCtx);
+      } else {
+        r = evaluateAst(args[0]!, ctx);
+      }
       if (r.status !== "OK") return r;
       if (r.lambda || (isStrictL10 && (typeof r.value === "boolean" || r.matrix))) return { status: "ERROR", errorCode: "#VALUE!" };
       const n = toArithNum(r.value);
@@ -11678,16 +11749,19 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     }
     case "PI":
     case "PI_ADD":
-    case "LEGACY.PI": {
+    case "LEGACY.PI":
+    case "COM.MICROSOFT.PI": {
       if (args.length !== 0) return { status: "ERROR", errorCode: "#VALUE!" };
       return { status: "OK", value: Math.PI };
     }
     case "DEGREES":
     case "DEGREES_ADD":
     case "LEGACY.DEGREES":
+    case "COM.MICROSOFT.DEGREES":
     case "RADIANS":
     case "RADIANS_ADD":
     case "LEGACY.RADIANS":
+    case "COM.MICROSOFT.RADIANS":
     case "SIN":
     case "SIN_ADD":
     case "LEGACY.SIN":
@@ -11699,6 +11773,7 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     case "TAN":
     case "TAN_ADD":
     case "LEGACY.TAN":
+    case "COM.MICROSOFT.TAN":
     case "ASIN":
     case "ASIN_ADD":
     case "LEGACY.ASIN":
@@ -12413,6 +12488,7 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     case "SINH":
     case "SINH_ADD":
     case "LEGACY.SINH":
+    case "COM.MICROSOFT.SINH":
     case "COSH":
     case "COSH_ADD":
     case "LEGACY.COSH":
@@ -12420,6 +12496,7 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     case "TANH":
     case "TANH_ADD":
     case "LEGACY.TANH":
+    case "COM.MICROSOFT.TANH":
     case "ASINH":
     case "ASINH_ADD":
     case "LEGACY.ASINH":

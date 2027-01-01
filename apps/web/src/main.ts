@@ -426,6 +426,8 @@ import {
   runCcpClearingAudit,
   renderSemiconductorFabMarkdown,
   runSemiconductorFabAudit,
+  renderBessStorageMarkdown,
+  runBessStorageAudit,
   formatChemUnitMoney,
   buildSaasAuditMemoMarkdown,
   buildSignOffLedgerCsv,
@@ -716,6 +718,7 @@ import {
   type ContinuationVehicleReport,
   type CcpClearingReport,
   type SemiconductorFabReport,
+  type BessStorageReport,
   type ReviewerSignOff,
   type RoundingMode,
   type SaasCohortAuditReport,
@@ -896,6 +899,7 @@ import {
   exportContinuationVehicleAuditXlsx,
   exportCcpClearingAuditXlsx,
   exportSemiconductorFabAuditXlsx,
+  exportBessStorageAuditXlsx,
   exportSaasCohortAuditXlsx,
   exportSensitivityXlsx,
   exportSurgicalAuditedXlsx,
@@ -1165,6 +1169,7 @@ interface StudioState {
   continuationVehicleReport: ContinuationVehicleReport | null;
   ccpClearingReport: CcpClearingReport | null;
   semiconductorFabReport: SemiconductorFabReport | null;
+  bessStorageReport: BessStorageReport | null;
   dealRoomReport: DealRoomDiligenceReport | null;
   activeExcelRiskKind: string | null;
   excelRiskCursor: number;
@@ -1377,6 +1382,7 @@ const state: StudioState = {
   continuationVehicleReport: null,
   ccpClearingReport: null,
   semiconductorFabReport: null,
+  bessStorageReport: null,
   dealRoomReport: null,
   activeExcelRiskKind: null,
   excelRiskCursor: 0,
@@ -2182,6 +2188,8 @@ async function switchActiveBinderDoc(idx: number): Promise<void> {
   resetCcpCopyState();
   state.semiconductorFabReport = null;
   resetSemiFabCopyState();
+  state.bessStorageReport = null;
+  resetBessCopyState();
   divRecapCopyGen++;
   if (divRecapCopyTimer) {
     clearTimeout(divRecapCopyTimer);
@@ -2452,6 +2460,8 @@ async function loadSamplePack(packId: string, opts?: { preserveBanner?: boolean 
   resetCcpCopyState();
   state.semiconductorFabReport = null;
   resetSemiFabCopyState();
+  state.bessStorageReport = null;
+  resetBessCopyState();
   document.getElementById("binder-panel")?.classList.add("hidden");
   document.getElementById("model-diff-panel")?.classList.add("hidden");
   document.getElementById("export-model-diff-xlsx-btn")?.classList.add("hidden");
@@ -2921,6 +2931,12 @@ function recomputeReportAndRender(): void {
     else {
       state.semiconductorFabReport = null;
       resetSemiFabCopyState();
+    }
+    const bessPanelSolo = document.getElementById("bess-panel");
+    if (bessPanelSolo && !bessPanelSolo.classList.contains("hidden")) recomputeAndRenderBessPanel();
+    else {
+      state.bessStorageReport = null;
+      resetBessCopyState();
     }
     return;
   }
@@ -4032,6 +4048,13 @@ function recomputeReportAndRender(): void {
   } else {
     state.semiconductorFabReport = null;
     resetSemiFabCopyState();
+  }
+  const bessPanel = document.getElementById("bess-panel");
+  if (bessPanel && !bessPanel.classList.contains("hidden")) {
+    recomputeAndRenderBessPanel();
+  } else {
+    state.bessStorageReport = null;
+    resetBessCopyState();
   }
   // RT11-15: Keep #ixbrl-facts-view synced on materiality/rounding/recipe changes!
   if (state.ixbrlResult) {
@@ -5307,6 +5330,8 @@ function resetByodSessionState(): void {
   resetCcpCopyState();
   state.semiconductorFabReport = null;
   resetSemiFabCopyState();
+  state.bessStorageReport = null;
+  resetBessCopyState();
   document.getElementById("binder-panel")?.classList.add("hidden");
   document.getElementById("model-diff-panel")?.classList.add("hidden");
   document.getElementById("export-model-diff-xlsx-btn")?.classList.add("hidden");
@@ -6343,6 +6368,7 @@ function wireEvents(): void {
       closeContVehPanel();
       closeCcpPanel();
       closeSemiFabPanel();
+      closeBessPanel();
       return;
     }
 
@@ -7056,6 +7082,7 @@ function wireEvents(): void {
   wireContVehPanelEvents();
   wireCcpPanelEvents();
   wireSemiFabPanelEvents();
+  wireBessPanelEvents();
   wireDealRoomPanelEvents();
   wireManualSnipDrag();
 }
@@ -7272,6 +7299,8 @@ function resetAllEngineReportState(): void {
   resetCcpCopyState();
   state.semiconductorFabReport = null;
   resetSemiFabCopyState();
+  state.bessStorageReport = null;
+  resetBessCopyState();
   state.dealRoomReport = null;
   lastSensWorkbookFileName = "";
 }
@@ -9751,6 +9780,20 @@ function resetEnterpriseDrawersDomPart2(): void {
   if (sfGrid) clearChildren(sfGrid);
   const sfTbody = document.getElementById("semifab-checks-tbody");
   if (sfTbody) clearChildren(sfTbody);
+  document.getElementById("bess-panel")?.classList.add("hidden");
+  document.getElementById("open-bess-btn")?.setAttribute("aria-expanded", "false");
+  state.bessStorageReport = null;
+  const bessSummary = document.getElementById("bess-summary");
+  if (bessSummary) bessSummary.textContent = "";
+  const bessExpBtn = document.getElementById("bess-export-xlsx-btn") as HTMLButtonElement | null;
+  if (bessExpBtn) bessExpBtn.disabled = true;
+  const bessCopyBtn = document.getElementById("bess-copy-md-btn") as HTMLButtonElement | null;
+  resetBessCopyState();
+  if (bessCopyBtn) bessCopyBtn.disabled = true;
+  const bessGrid = document.getElementById("bess-summary-grid");
+  if (bessGrid) clearChildren(bessGrid);
+  const bessTbody = document.getElementById("bess-checks-tbody");
+  if (bessTbody) clearChildren(bessTbody);
   const autoGrid = document.getElementById("auto-summary-grid");
   if (autoGrid) clearChildren(autoGrid);
   const autoTbody = document.getElementById("auto-checks-tbody");
@@ -50371,6 +50414,282 @@ function wireSemiFabPanelEvents(): void {
       if (gen === semiFabCopyGen) {
         copyMdBtn.textContent = "Copy SemiFab Memo";
         showErrorBanner("Clipboard write blocked by browser — download SemiFab .xlsx instead.");
+      }
+    }
+  });
+}
+
+// ── v19.2.0 (67th Enterprise Super-Engine · 2,020 CANONICAL FUNCTIONS!!): Battery-Energy-Storage (BESS), Grid Arbitrage & Tolling Drawer ──
+let bessCopyTimer: ReturnType<typeof setTimeout> | null = null;
+let bessCopyGen = 0;
+
+function resetBessCopyState(): void {
+  bessCopyGen++;
+  if (bessCopyTimer) {
+    clearTimeout(bessCopyTimer);
+    bessCopyTimer = null;
+  }
+  const btn = document.getElementById("bess-copy-md-btn");
+  if (btn) btn.textContent = "Copy BESS Memo";
+}
+
+function closeBessPanel(): void {
+  const panel = document.getElementById("bess-panel");
+  if (panel && !panel.classList.contains("hidden")) {
+    const restoreFocus = document.activeElement instanceof Node && panel.contains(document.activeElement);
+    panel.classList.add("hidden");
+    const openBtn = document.getElementById("open-bess-btn");
+    openBtn?.setAttribute("aria-expanded", "false");
+    resetBessCopyState();
+    if (restoreFocus) (openBtn as HTMLButtonElement | null)?.focus();
+  }
+}
+
+function recomputeAndRenderBessPanel(): void {
+  const summaryEl = document.getElementById("bess-summary");
+  const gridEl = document.getElementById("bess-summary-grid");
+  const tbody = document.getElementById("bess-checks-tbody");
+  const exportBtn = document.getElementById("bess-export-xlsx-btn") as HTMLButtonElement | null;
+  const copyBtn = document.getElementById("bess-copy-md-btn") as HTMLButtonElement | null;
+  if (!summaryEl || !gridEl || !tbody) return;
+  resetBessCopyState();
+  clearChildren(gridEl);
+  clearChildren(tbody);
+
+  const activePdfRaw = state.pdfModel && (state.pdfModel.tables.length > 0 || state.pdfModel.narrativeClaims.length > 0) ? state.pdfModel : undefined;
+  const activePdf = activePdfRaw
+    ? applyTableScaleOverrides(activePdfRaw, state.tableScaleOverrides, state.roundingMode)
+    : undefined;
+  if (!state.xlsxModel && !activePdf) {
+    summaryEl.textContent = "Upload an Excel (.xlsx / .xlsm / .csv / .tsv) or PDF BESS Storage / Tolling project model first.";
+    if (exportBtn) exportBtn.disabled = true;
+    if (copyBtn) copyBtn.disabled = true;
+    state.bessStorageReport = null;
+    return;
+  }
+
+  const matDollars = Number(state.materialityMicro) / 1_000_000;
+  const matSelectEl = document.getElementById("materiality-select") as HTMLSelectElement | null;
+  const explicitZeroMat = Boolean(matSelectEl && (matSelectEl.value === "custom" || matSelectEl.value === "0") && matDollars === 0);
+  const opts = { materialityDollars: matDollars > 0 ? matDollars : explicitZeroMat ? 0 : undefined };
+  let report = state.xlsxModel
+    ? runBessStorageAudit(state.xlsxModel, opts)
+    : runBessStorageAudit(activePdf!, opts);
+  if (report.overallStatus === "INCOMPLETE" && state.xlsxModel && activePdf) {
+    const pdfRep = runBessStorageAudit(activePdf, opts);
+    if (pdfRep.overallStatus !== "INCOMPLETE") report = pdfRep;
+  }
+  state.bessStorageReport = report;
+
+  const cleanUiText = (s: string): string =>
+    s.replace(/[\x00-\x1f\x7f-\x9f\u00AD\u061C\u200B-\u200F\u2028-\u202E\u2060-\u2069\uFEFF]/g, "");
+
+  if (report.overallStatus === "INCOMPLETE") {
+    summaryEl.textContent = cleanUiText(report.warnings[0] || "No Battery-Energy-Storage (BESS) schedule detected.");
+    if (exportBtn) exportBtn.disabled = true;
+    if (copyBtn) copyBtn.disabled = true;
+    return;
+  }
+  if (exportBtn) exportBtn.disabled = false;
+  if (copyBtn) copyBtn.disabled = false;
+
+  const m = report.metrics;
+  const ccy = report.currency || "USD";
+  const ccySym =
+    ccy === "USD" ? "$" : ccy === "EUR" ? "€" : ccy === "GBP" ? "£" : ccy === "JPY" ? "¥" : ccy === "CAD" ? "C$" : ccy === "AUD" ? "A$" : ccy === "NZD" ? "NZ$" : ccy === "HKD" ? "HK$" : ccy === "SGD" ? "S$" : ccy === "INR" ? "₹" : ccy === "KRW" ? "₩" : `${ccy} `;
+  const isZeroDec = ccy === "JPY" || ccy === "KRW";
+  const fm = (v?: number) => {
+    if (v === undefined || !Number.isFinite(v)) return "—";
+    const neg = v < 0;
+    const a = Math.abs(v);
+    const body = a >= 1e12 ? `${(a / 1e12).toFixed(2)}T` : a >= 1e9 ? `${(a / 1e9).toFixed(2)}B` : a >= 1e6 ? `${(a / 1e6).toFixed(2)}M` : a >= 1e3 ? `${(a / 1e3).toFixed(2)}K` : isZeroDec ? Math.round(a).toLocaleString("en-US") : a.toFixed(2);
+    return `${neg ? "-" : ""}${ccySym}${body}`;
+  };
+  const fp = (v?: number) => (v !== undefined && Number.isFinite(v) ? `${v.toFixed(2)}%` : "—");
+  const fx = (v?: number) => (v !== undefined && Number.isFinite(v) ? `${v.toFixed(2)}x` : "—");
+  const fmwh = (v?: number) => (v !== undefined && Number.isFinite(v) ? `${v.toLocaleString("en-US", { maximumFractionDigits: 1 })} MWh` : "—");
+  const warnSuffix = report.warnings.length > 0 ? ` · ⚠ ${report.warnings.length} note${report.warnings.length === 1 ? "" : "s"}` : "";
+  summaryEl.textContent = `BESS ${m.bessScore}/100 (${m.bessGrade}) · ${report.overallStatus} · ${fmwh(m.energyCapacityMwh)} · CapEx ${fm(m.totalBessCapex)} · Tolling ${fp(m.contractedTollingPct)} · RTE ${fp(m.roundTripEfficiencyPct)} · DSCR ${fx(m.bessDscrX)} · ${report.passCount} Pass · ${report.warningCount} Watch · ${report.failCount} Fail${warnSuffix}`;
+
+  const cardSt = (list: BessStorageReport["checks"]): "PASS" | "WARN" | "FAIL" | "N/A" =>
+    list.length === 0 ? "N/A" : list.some((c) => c.status === "FAIL") ? "FAIL" : list.some((c) => c.status === "WARN") ? "WARN" : "PASS";
+  const addCard = (title: string, status: "PASS" | "WARN" | "FAIL" | "N/A", lines: string[]) => {
+    const card = el("div", "covenant-card");
+    const head = el("div", "covenant-card-head");
+    head.appendChild(el("strong", "", title));
+    head.appendChild(
+      el(
+        "span",
+        `sev-badge ${status === "FAIL" ? "sev-red" : status === "WARN" ? "sev-amber" : status === "N/A" ? "" : "sev-green"}`,
+        status === "WARN" ? "WATCH" : status,
+      ),
+    );
+    card.appendChild(head);
+    for (const ln of lines) card.appendChild(el("div", "mono-sm", ln));
+    gridEl.appendChild(card);
+  };
+
+  const cErr = report.checks.filter((c) => c.kind === "BESS_FORMULA_INTEGRITY" && c.status === "FAIL");
+  const cCap = report.checks.filter((c) => c.kind === "BESS_CAPACITY_CAPEX");
+  const cRev = report.checks.filter((c) => c.kind === "BESS_REVENUE_TOLLING");
+  const cTech = report.checks.filter((c) => c.kind === "BESS_TECH_AUGMENTATION");
+  const cDebt = report.checks.filter((c) => c.kind === "BESS_DSCR_ITC");
+  const cSite = report.checks.filter((c) => c.kind === "BESS_SITE_SCHEDULE");
+
+  if (cErr.length > 0) {
+    addCard("Formula & Physical Bounds Gate", "FAIL", [
+      `${cErr.length} integrity check failed on BESS Storage sheets`,
+      "Grid-scale storage financial close sign-off blocked",
+    ]);
+  }
+  addCard("Capacity & Installed CapEx", cardSt(cCap), [
+    `Power: ${m.powerCapacityMw !== undefined ? `${m.powerCapacityMw} MW` : "—"} × ${m.storageDurationHrs !== undefined ? `${m.storageDurationHrs} hrs` : "—"} = ${fmwh(m.energyCapacityMwh)}`,
+    `Total CapEx: ${fm(m.totalBessCapex)} · Cost: ${m.installedCostPerKwh !== undefined ? `${ccySym}${m.installedCostPerKwh}/kWh` : "—"}`,
+  ]);
+  addCard("Revenue Stack & Tolling Floor", cardSt(cRev), [
+    `Total Rev: ${fm(m.totalAnnualRevenue)} · Tolling: ${fm(m.tollingRevenue)} · Arb: ${fm(m.arbitrageRevenue)}`,
+    `Contracted Tolling Share: ${fp(m.contractedTollingPct)}`,
+  ]);
+  addCard("RTE, Degradation & Augmentation", cardSt(cTech), [
+    `RTE: ${fp(m.roundTripEfficiencyPct)} · Degradation: ${fp(m.annualDegradationPct)}/yr`,
+    `Augmentation Reserve Coverage: ${fp(m.augmentationReservePct)}`,
+  ]);
+  addCard("Project DSCR & §48E ITC", cardSt(cDebt), [
+    `CFADS: ${fm(m.bessCfads)} · Debt Service: ${fm(m.annualDebtService)} · DSCR: ${fx(m.bessDscrX)}`,
+    `§48E Standalone ITC: ${fm(m.itc48eCredit)} (${fp(m.itcSharePct)})`,
+  ]);
+  if (cSite.length > 0) {
+    addCard("Portfolio Sites & ISO Mix", cardSt(cSite), [
+      `Sites: ${m.siteCount} · Sum CapEx: ${fm(m.scheduleSumCapex)} · Sum MWh: ${fmwh(m.scheduleSumMwh)}`,
+      `Max Single-ISO Share: ${fp(m.maxIsoSharePct)}`,
+    ]);
+  }
+  if (report.warnings.length > 0) {
+    const warnLines = report.warnings.slice(0, 4).map(cleanUiText);
+    if (report.warnings.length > 4) warnLines.push(`(+${report.warnings.length - 4} more note${report.warnings.length - 4 === 1 ? "" : "s"})`);
+    addCard("Audit Scope Notes", "WARN", warnLines);
+  }
+
+  const fmtVal = (v: number | undefined, unit: BessStorageReport["checks"][number]["unit"]) => {
+    if (v === undefined || !Number.isFinite(v)) return "—";
+    if (unit === "PCT") return `${v.toFixed(2)}%`;
+    if (unit === "MULTIPLE") return `${v.toFixed(2)}x`;
+    if (unit === "MWH") return `${v.toLocaleString("en-US", { maximumFractionDigits: 1 })} MWh`;
+    if (unit === "COUNT") return v.toLocaleString("en-US", { maximumFractionDigits: 0 });
+    return fm(v);
+  };
+
+  const validSheetNames = new Set((state.xlsxModel?.sheets ?? []).map((s) => s.name.toLowerCase()));
+  for (const c of report.checks) {
+    const tr = el("tr");
+    tr.appendChild(el("td", "mono-sm", cleanUiText(c.id)));
+    const tdDesc = el("td");
+    tdDesc.appendChild(el("div", "fw-600", cleanUiText(c.title)));
+    tdDesc.appendChild(el("div", "mono-sm muted", cleanUiText(c.detail)));
+    tr.appendChild(tdDesc);
+    tr.appendChild(el("td", "mono-sm", fmtVal(c.expectedValue, c.unit)));
+    tr.appendChild(el("td", "mono-sm", fmtVal(c.actualValue, c.unit)));
+    const tdRefs = el("td");
+    const seenRefKeys = new Set<string>();
+    const uniqRefs = c.refs.filter((r) => {
+      const k = `${r.sourceKind ?? "xlsx"}:${r.sheet}!${r.address}`;
+      if (seenRefKeys.has(k)) return false;
+      seenRefKeys.add(k);
+      return true;
+    });
+    if (uniqRefs.length === 0) {
+      tdRefs.appendChild(el("span", "mono-sm muted", "—"));
+    } else {
+      uniqRefs.forEach((r, idx) => {
+        if (idx > 0) tdRefs.appendChild(document.createTextNode(" "));
+        if (r.sourceKind !== "pdf" && validSheetNames.has(r.sheet.toLowerCase())) {
+          const btn = el("button", "cell-jump-btn mono-sm", cleanUiText(`${r.sheet}!${r.address}`));
+          btn.type = "button";
+          btn.addEventListener("click", () => jumpToWorkbookCell(r.sheet, r.address));
+          tdRefs.appendChild(btn);
+        } else {
+          const refText = r.sourceKind === "pdf" ? `${r.sheet} (${r.address})` : `${r.sheet}!${r.address}`;
+          tdRefs.appendChild(el("span", "mono-sm muted", cleanUiText(refText)));
+        }
+      });
+    }
+    tr.appendChild(tdRefs);
+    const tdSt = el("td");
+    tdSt.appendChild(
+      el(
+        "span",
+        `sev-badge ${c.status === "FAIL" ? "sev-red" : c.status === "WARN" ? "sev-amber" : "sev-green"}`,
+        c.status === "WARN" ? "WATCH" : c.status,
+      ),
+    );
+    tr.appendChild(tdSt);
+    tbody.appendChild(tr);
+  }
+}
+
+function wireBessPanelEvents(): void {
+  const openBtn = document.getElementById("open-bess-btn");
+  const closeBtn = document.getElementById("close-bess-btn");
+  const panel = document.getElementById("bess-panel");
+  const exportXlsxBtn = document.getElementById("bess-export-xlsx-btn");
+  const copyMdBtn = document.getElementById("bess-copy-md-btn");
+
+  openBtn?.addEventListener("click", () => {
+    if (!panel) return;
+    const isHidden = panel.classList.contains("hidden");
+    if (isHidden) {
+      panel.classList.remove("hidden");
+      openBtn.setAttribute("aria-expanded", "true");
+      recomputeAndRenderBessPanel();
+    } else {
+      closeBessPanel();
+    }
+  });
+  closeBtn?.addEventListener("click", () => closeBessPanel());
+
+  exportXlsxBtn?.addEventListener("click", () => {
+    if (!state.bessStorageReport) recomputeAndRenderBessPanel();
+    if (!state.bessStorageReport || state.bessStorageReport.overallStatus === "INCOMPLETE") return;
+    try {
+      const bytes = exportBessStorageAuditXlsx(state.bessStorageReport, state.engagement);
+      const base =
+        state.bessStorageReport.sourceName
+          .replace(/\.(?:xlsx|xlsm|csv|tsv|pdf)$/i, "")
+          .replace(/[^A-Za-z0-9._-]+/g, "_")
+          .replace(/^\.+/, "")
+          .slice(0, 48) || "bess_storage";
+      triggerDownload(bytes, `${base}_BESS_Audit.xlsx`, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+    } catch (err) {
+      showErrorBanner(`BESS .xlsx export failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  });
+
+  copyMdBtn?.addEventListener("click", async () => {
+    if (!state.bessStorageReport) recomputeAndRenderBessPanel();
+    if (!state.bessStorageReport || state.bessStorageReport.overallStatus === "INCOMPLETE") return;
+    const gen = ++bessCopyGen;
+    if (bessCopyTimer) {
+      clearTimeout(bessCopyTimer);
+      bessCopyTimer = null;
+    }
+    const md = renderBessStorageMarkdown(state.bessStorageReport, state.engagement)
+      .replace(/\r\n?/g, "\n")
+      .replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f\u00AD\u061C\u200B-\u200F\u2028-\u202E\u2060-\u2069\uFEFF]/g, "?");
+    copyMdBtn.textContent = "Copy BESS Memo";
+    try {
+      await navigator.clipboard.writeText(md);
+      if (gen !== bessCopyGen || panel?.classList.contains("hidden")) return;
+      copyMdBtn.textContent = "Copied BESS Memo ✓";
+      if (bessCopyTimer) clearTimeout(bessCopyTimer);
+      bessCopyTimer = setTimeout(() => {
+        if (gen !== bessCopyGen) return;
+        copyMdBtn.textContent = "Copy BESS Memo";
+        bessCopyTimer = null;
+      }, 2000);
+    } catch {
+      if (gen === bessCopyGen) {
+        copyMdBtn.textContent = "Copy BESS Memo";
+        showErrorBanner("Clipboard write blocked by browser — download BESS .xlsx instead.");
       }
     }
   });

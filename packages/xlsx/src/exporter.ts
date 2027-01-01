@@ -310,6 +310,7 @@ import {
   type ContinuationVehicleReport,
   type CcpClearingReport,
   type SemiconductorFabReport,
+  type BessStorageReport,
   type SaasCohortAuditReport,
   type EngagementMetadata,
   type ForensicAuditReport,
@@ -27761,5 +27762,183 @@ export function exportSemiconductorFabAuditXlsx(
   return buildCleanXlsxBytes([
     { name: "_Crossfoot_SemiFab_Audit", rows: [...metaRows, ...summaryRows, ...checkRows, ...warningRows] },
     { name: "_Crossfoot_SemiFab_Pkgs", rows: pkgRows },
+  ]);
+}
+
+/**
+ * Crossfoot v19.2.0 (67th Enterprise Super-Engine · 2,020 Canonical Functions!!):
+ * Export Institutional Battery-Energy-Storage (BESS), Grid Arbitrage & Tolling Project-Finance Audit to live-formula 2-tab `.xlsx`
+ * (`_Crossfoot_BESS_Audit` with live `=COUNTA`/`=COUNTIF`/`=IF` + `_Crossfoot_BESS_Sites` with live `=SUM`).
+ */
+export function exportBessStorageAuditXlsx(
+  report: BessStorageReport,
+  engagement?: EngagementMetadata,
+): Uint8Array {
+  const safeText = (v: unknown): string => {
+    const clean = String(v ?? "")
+      .replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g, " ")
+      .replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f\u00AD\u061C\u200B-\u200F\u2028-\u202E\u2060-\u2069\uFEFF]/g, "")
+      .replace(/\s+/g, " ")
+      .trim()
+      .slice(0, 32_760);
+    return /^[=+\-@\t\r]/.test(clean) ? `'${clean}` : clean;
+  };
+  const ccy = report.currency || "USD";
+  const isZeroDec = ccy === "JPY" || ccy === "KRW";
+  const moneyStyleIdx = ccy === "USD" ? 7 : isZeroDec ? 8 : 5;
+  const pctStyleIdx = 4;
+  const decStyleIdx = 5;
+  const intStyleIdx = 8;
+
+  const moneyCell = (v: number | undefined): SimpleSheetInput["rows"][number][number] =>
+    v !== undefined && Number.isFinite(v) ? { value: isZeroDec ? Math.round(v) : v, styleIdx: moneyStyleIdx } : "—";
+  const pctCell = (v: number | undefined): SimpleSheetInput["rows"][number][number] =>
+    v !== undefined && Number.isFinite(v) ? { value: v / 100, styleIdx: pctStyleIdx } : "—";
+  const decCell = (v: number | undefined): SimpleSheetInput["rows"][number][number] =>
+    v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: decStyleIdx } : "—";
+
+  const m = report.metrics;
+  const metaRows: SimpleSheetInput["rows"] = [
+    ["Crossfoot Institutional Battery-Energy-Storage (BESS), Grid Arbitrage & Tolling Audit", `v${report.version}`],
+    ["BESS Project / Sponsor", safeText(engagement?.clientName || report.sourceName)],
+    ["Period / Currency", safeText(`${engagement?.engagementPeriod || report.periodLabel} (${ccy})`)],
+    ["Prepared By / Reviewer", safeText(`${engagement?.preparedBy || "Crossfoot Engine"} / ${engagement?.reviewer || "Energy Storage Project Finance"}`)],
+    ["BESS Integrity Score / Verdict", `${m.bessScore}/100 (${m.bessGrade}) · ${report.overallStatus}`],
+    ["Power (MW) / Duration (Hrs) / Energy (MWh) / Total BESS CapEx", decCell(m.powerCapacityMw), decCell(m.storageDurationHrs), decCell(m.energyCapacityMwh), moneyCell(m.totalBessCapex)],
+    ["Installed Cost ($/kWh) / Total Revenue / Tolling Share (%) / §48E ITC (%)", decCell(m.installedCostPerKwh), moneyCell(m.totalAnnualRevenue), pctCell(m.contractedTollingPct), pctCell(m.itcSharePct)],
+    [],
+  ];
+
+  const firstCheckRow = metaRows.length + 13; // 21
+  const lastCheckRow = Math.max(firstCheckRow, firstCheckRow + report.checks.length - 1);
+  const hasChecks = report.checks.length > 0;
+  const fTotal = hasChecks ? `=COUNTA(A${firstCheckRow}:A${lastCheckRow})` : "=0";
+  const fPass = hasChecks ? `=COUNTIF(F${firstCheckRow}:F${lastCheckRow},"PASS")` : "=0";
+  const fWarn = hasChecks ? `=COUNTIF(F${firstCheckRow}:F${lastCheckRow},"WARN")` : "=0";
+  const fFail = hasChecks ? `=COUNTIF(F${firstCheckRow}:F${lastCheckRow},"FAIL")` : "=0";
+
+  const summaryRows: SimpleSheetInput["rows"] = [
+    ["Metric", "Value", "Formula / Metric 2", "Metric 3", "Metric 4"],
+    ["Total Checks Evaluated", { formula: fTotal, value: report.checks.length }, "Live COUNTA over BESS Storage proof ledger"],
+    ["PASS Checks", { formula: fPass, value: report.passCount }, "Live COUNTIF = PASS"],
+    ["WATCH Checks", { formula: fWarn, value: report.warningCount }, "Live COUNTIF = WARN"],
+    ["FAIL Checks", { formula: fFail, value: report.failCount }, "Live COUNTIF = FAIL"],
+    ["Live Formula Verdict", { formula: `=IF(B10=0,"INCOMPLETE",IF(B13>0,"FAIL",IF(B12>0,"WARN","PASS")))`, value: report.overallStatus }, "Auto-recalculates in Excel & Calc"],
+    ["Round-Trip Efficiency (%) / Degradation (%/yr) / Augmentation Reserve (%) / §48E ITC", pctCell(m.roundTripEfficiencyPct), pctCell(m.annualDegradationPct), pctCell(m.augmentationReservePct), moneyCell(m.itc48eCredit)],
+    ["BESS CFADS / Annual Debt Service / Project DSCR (x) / Tolling Revenue", moneyCell(m.bessCfads), moneyCell(m.annualDebtService), decCell(m.bessDscrX), moneyCell(m.tollingRevenue)],
+    ["Sites / Schedule Sum CapEx / Schedule Sum MWh / Max ISO Share (%)", { value: m.siteCount, styleIdx: intStyleIdx }, moneyCell(m.scheduleSumCapex), decCell(m.scheduleSumMwh), pctCell(m.maxIsoSharePct)],
+    ["Grid Storage Scope", "MW×Hrs=MWh · $/kWh · Tolling Floor · RTE · Degradation · Augmentation · §48E ITC · DSCR", "Crossfoot v19.2.0 · 2,020 Canonical Functions"],
+    [],
+    ["Check ID", "Category", "Proof / Check", "Expected", "Actual", "Status", "Source Refs", "Detail"],
+  ];
+
+  const metricCell = (
+    v: number | undefined,
+    u: BessStorageReport["checks"][number]["unit"],
+  ): SimpleSheetInput["rows"][number][number] => {
+    if (v === undefined || !Number.isFinite(v)) return "—";
+    if (u === "MONEY") return { value: isZeroDec ? Math.round(v) : v, styleIdx: moneyStyleIdx };
+    if (u === "PCT") return { value: v / 100, styleIdx: pctStyleIdx };
+    if (u === "MULTIPLE" || u === "MWH") return { value: v, styleIdx: decStyleIdx };
+    return { value: Math.round(v), styleIdx: intStyleIdx };
+  };
+
+  const checkRows: SimpleSheetInput["rows"] = report.checks.map((c) => {
+    const uniqRefs = [...new Set(c.refs.map((r) => (r.sourceKind === "pdf" ? `${r.sheet} (${r.address})` : `${r.sheet}!${r.address}`)))];
+    return [
+      safeText(c.id),
+      safeText(c.category),
+      safeText(c.title),
+      metricCell(c.expectedValue, c.unit),
+      metricCell(c.actualValue, c.unit),
+      safeText(c.status),
+      safeText(uniqRefs.join(", ") || "—"),
+      safeText(c.detail),
+    ];
+  });
+
+  const siteRows: SimpleSheetInput["rows"] = [
+    ["BESS Site / Project", "ISO / Grid Market", "Power (MW)", "Energy Capacity (MWh)", safeText(`CapEx (${ccy})`), "Portfolio Share (%)"],
+  ];
+
+  if (report.sites.length > 0) {
+    const grouped = new Map<number, typeof report.sites>();
+    for (const s of report.sites) {
+      const k = s.tableIdx ?? 0;
+      const arr = grouped.get(k) ?? [];
+      arr.push(s);
+      grouped.set(k, arr);
+    }
+    const multiTbl = grouped.size > 1;
+    let curRow = 2;
+    let tblNum = 0;
+    for (const [, rows] of grouped.entries()) {
+      tblNum++;
+      const firstRow = curRow;
+      let sumMw = 0;
+      let hasMw = false;
+      let sumMwh = 0;
+      let hasMwh = false;
+      let sumCap = 0;
+      let hasCap = false;
+      let sumSh = 0;
+      let hasSh = false;
+      for (const s of rows) {
+        if (s.powerMw !== undefined && Number.isFinite(s.powerMw)) {
+          sumMw += s.powerMw;
+          hasMw = true;
+        }
+        if (s.energyMwh !== undefined && Number.isFinite(s.energyMwh)) {
+          sumMwh += s.energyMwh;
+          hasMwh = true;
+        }
+        if (s.capexAmount !== undefined && Number.isFinite(s.capexAmount)) {
+          sumCap += isZeroDec ? Math.round(s.capexAmount) : s.capexAmount;
+          hasCap = true;
+        }
+        if (s.portfolioSharePct !== undefined && Number.isFinite(s.portfolioSharePct)) {
+          sumSh += s.portfolioSharePct;
+          hasSh = true;
+        }
+        siteRows.push([
+          safeText(s.siteName),
+          safeText(s.isoMarket ?? "—"),
+          decCell(s.powerMw),
+          decCell(s.energyMwh),
+          moneyCell(s.capexAmount),
+          pctCell(s.portfolioSharePct),
+        ]);
+        curRow++;
+      }
+      const lastRow = curRow - 1;
+      siteRows.push([
+        multiTbl ? `Total BESS Sites (Schedule ${tblNum})` : "Total BESS Sites",
+        "—",
+        hasMw ? { formula: `=SUM(C${firstRow}:C${lastRow})`, value: sumMw, styleIdx: decStyleIdx } : "—",
+        hasMwh ? { formula: `=SUM(D${firstRow}:D${lastRow})`, value: sumMwh, styleIdx: decStyleIdx } : "—",
+        hasCap ? { formula: `=SUM(E${firstRow}:E${lastRow})`, value: isZeroDec ? Math.round(sumCap) : sumCap, styleIdx: moneyStyleIdx } : "—",
+        hasSh ? { formula: `=SUM(F${firstRow}:F${lastRow})`, value: sumSh / 100, styleIdx: pctStyleIdx } : "—",
+      ]);
+      curRow++;
+    }
+  } else {
+    siteRows.push([
+      "Consolidated BESS Project (No Site Schedule)",
+      "—",
+      decCell(m.powerCapacityMw),
+      decCell(m.energyCapacityMwh),
+      moneyCell(m.totalBessCapex),
+      pctCell(m.contractedTollingPct),
+    ]);
+  }
+
+  const warningRows: SimpleSheetInput["rows"] =
+    report.warnings.length > 0
+      ? [[], ["Warnings / Scope Notes", "Detail"], ...report.warnings.map((w, i) => [`WARN-${i + 1}`, safeText(w)])]
+      : [];
+
+  return buildCleanXlsxBytes([
+    { name: "_Crossfoot_BESS_Audit", rows: [...metaRows, ...summaryRows, ...checkRows, ...warningRows] },
+    { name: "_Crossfoot_BESS_Sites", rows: siteRows },
   ]);
 }

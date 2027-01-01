@@ -408,6 +408,7 @@
         <button id="open-contveh-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="contveh-panel" title="Audit Institutional Venture-Secondaries, GP-Led Continuation-Vehicle (CV) &amp; NAV-Loan Waterfall Models (Reference NAV vs CV Purchase Discount, Sources &amp; Uses Capitalization Bridge, ILPA GP Carry Rollover, LP Liquidity vs Status-Quo Election Split, NAV-Loan LTV &amp; Interest Coverage, Preferred Return Hurdle, Carry Cap &amp; Portfolio Asset Schedule — Super-Engine #64 · 1,990 Fns!!)">Continuation CV</button>
         <button id="open-ccp-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="ccp-panel" title="Audit Institutional Central-Counterparty (CCP) Clearinghouse Initial-Margin, Default-Fund &amp; PFMI Cover-2 Stress Models (Prefunded Default Waterfall Bridge, PFMI Principle 4 Cover-2 Stress Adequacy, EMIR Art. 45 Skin-in-the-Game Floor, PFMI P6 IM Backtest Coverage, APC Margin Buffer, PFMI P7 QLR Cover-2 Liquidity &amp; Clearing-Member Concentration — HISTORIC Super-Engine #65 · 2,000 CANONICAL Fns!!)">CCP Cover-2</button>
         <button id="open-semifab-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="semifab-panel" title="Audit Institutional Semiconductor-Fab, CHIPS-Act Grant &amp; EUV Tool-CapEx Financing Models (Sources &amp; Uses CapEx Bridge, CHIPS Direct Grant + §48D ITC Subsidy Stack, EUV Tool-CapEx Intensity, Wafer-Fab Utilization, Leading-Edge Die Yield, Take-or-Pay Offtake Coverage, Project-Debt DSCR &amp; WSPM/Offtaker Concentration — Super-Engine #66 · 2,010 CANONICAL Fns!!)">Semi Fab</button>
+        <button id="open-bess-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="bess-panel" title="Audit Institutional Battery-Energy-Storage (BESS), Grid-Scale Arbitrage &amp; Tolling Project-Finance Models (MW×Hrs=MWh Bridge, $/kWh CapEx, Tolling Revenue Floor, Round-Trip Efficiency, Cell Degradation, Augmentation Reserve, §48E Standalone ITC, Project DSCR &amp; ISO Concentration — Super-Engine #67 · 2,020 CANONICAL Fns!!)">BESS Storage</button>
         <button id="open-dealroom-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="dealroom-panel" title="Run Unified 100-Pillar Institutional IC Deal-Room Diligence Suite &amp; Composite Score">IC Deal-Room Suite</button>
         <button id="open-model-diff-btn" class="mini-btn" type="button" title="Compare Excel Model v1 vs v2 cell-by-cell & formula-by-formula">Excel v1 vs v2 Diff</button>
         <button id="rollover-btn" class="mini-btn hidden" type="button">Compare Prior Q3 (Rollover)</button>
@@ -5643,6 +5644,37 @@
       </div>
     </section>
 
+    <!-- v19.2.0 (2,020 CANONICAL FUNCTIONS!! · 67th ENTERPRISE SUPER-ENGINE!!): Interactive Battery-Energy-Storage (BESS), Grid Arbitrage & Tolling Project-Finance Drawer -->
+    <section id="bess-panel" class="panel bess-panel hidden" role="region" aria-label="Institutional Battery-Energy-Storage (BESS), Grid Arbitrage &amp; Tolling Audit">
+      <div class="panel-head">
+        <div class="pane-controls">
+          <h2>Battery-Energy-Storage (BESS), Grid Arbitrage &amp; Tolling Audit</h2>
+          <span id="bess-summary" class="mono-sm" aria-live="polite"></span>
+        </div>
+        <div class="pane-controls">
+          <button id="bess-export-xlsx-btn" class="mini-btn" type="button" disabled>BESS .xlsx</button>
+          <button id="bess-copy-md-btn" class="mini-btn" type="button" disabled>Copy BESS Memo</button>
+          <button id="close-bess-btn" class="mini-btn" type="button">Close</button>
+        </div>
+      </div>
+      <div id="bess-summary-grid" class="covenants-grid"></div>
+      <div class="table-wrap">
+        <table class="audit-table">
+          <thead>
+            <tr>
+              <th>ID</th>
+              <th>MW×Hrs=MWh Bridge, $/kWh CapEx, Tolling Revenue Floor, Round-Trip Efficiency, Cell Degradation, Augmentation Reserve, §48E ITC &amp; ISO Concentration</th>
+              <th>Expected</th>
+              <th>Actual</th>
+              <th>Cells</th>
+              <th>Status</th>
+            </tr>
+          </thead>
+          <tbody id="bess-checks-tbody"></tbody>
+        </table>
+      </div>
+    </section>
+
     <!-- v3.0.0 / v12.2.0: Unified 100-Pillar Institutional IC Deal-Room Diligence Suite Drawer (100×1% = 100% EXACT!) -->
     <section id="dealroom-panel" class="panel dealroom-panel hidden">
       <div class="panel-head">
@@ -5918,7 +5950,7 @@
   </div>
 
   <footer class="footer">
-    <div><strong>Crossfoot v19.1.0</strong> &mdash; Automated mathematical tie-out (not a GAAP audit opinion or attestation). 100% client-side verification (<code>CSP connect-src 'none'</code>).</div>
+    <div><strong>Crossfoot v19.2.0</strong> &mdash; Automated mathematical tie-out (not a GAAP audit opinion or attestation). 100% client-side verification (<code>CSP connect-src 'none'</code>).</div>
   </footer>
 
   <script type="module" src="./main.js"></script>
